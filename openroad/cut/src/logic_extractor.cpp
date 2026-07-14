@@ -94,7 +94,7 @@ std::vector<sta::Vertex*> LogicExtractorFactory::GetCutVertices(
   return cut_vertices;
 }
 
-std::vector<sta::Pin*> LogicExtractorFactory::GetPrimaryInputs(
+std::vector<const sta::Pin*> LogicExtractorFactory::GetPrimaryInputs(
     std::vector<sta::Vertex*>& cut_vertices)
 {
   sta::dbNetwork* network = open_sta_->getDbNetwork();
@@ -108,7 +108,7 @@ std::vector<sta::Pin*> LogicExtractorFactory::GetPrimaryInputs(
     endpoint_vertex.insert(vertex);
   }
 
-  std::vector<sta::Pin*> primary_inputs;
+  std::vector<const sta::Pin*> primary_inputs;
   for (sta::Vertex* vertex : cut_vertices) {
     // If the pins in the cutset are primary outputs don't call it
     // a primary input
@@ -266,7 +266,7 @@ std::vector<sta::Vertex*> LogicExtractorFactory::AddMissingVertices(
   return result;
 }
 
-std::vector<sta::Pin*> LogicExtractorFactory::GetPrimaryOutputs(
+std::vector<const sta::Pin*> LogicExtractorFactory::GetPrimaryOutputs(
     std::vector<sta::Vertex*>& cut_vertices)
 {
   sta::dbNetwork* network = open_sta_->getDbNetwork();
@@ -276,7 +276,7 @@ std::vector<sta::Pin*> LogicExtractorFactory::GetPrimaryOutputs(
     cut_set_vertices.insert(vertex->pin());
   }
 
-  std::vector<sta::Pin*> primary_outputs;
+  std::vector<const sta::Pin*> primary_outputs;
   primary_outputs.reserve(endpoints_.size());
   // Append any and all endpoints to the primary outputs.
   for (sta::Vertex* vertex : endpoints_) {
@@ -295,9 +295,7 @@ std::vector<sta::Pin*> LogicExtractorFactory::GetPrimaryOutputs(
       const sta::Pin* connected_pin = pin_iterator->next();
       // Pin is not in our cutset, and therefore is a primary output.
       if (!cut_set_vertices.contains(connected_pin)) {
-        sta::VertexId vertex_id = network->vertexId(connected_pin);
-        sta::Vertex* vertex = network->graph()->vertex(vertex_id);
-        primary_outputs.push_back(vertex->pin());
+        primary_outputs.push_back(connected_pin);
       }
     }
   }
@@ -329,14 +327,14 @@ sta::InstanceSet LogicExtractorFactory::GetCutInstances(
   return cut_instances;
 }
 
-std::vector<sta::Pin*> LogicExtractorFactory::FilterUndrivenOutputs(
-    std::vector<sta::Pin*>& primary_outputs,
+std::vector<const sta::Pin*> LogicExtractorFactory::FilterUndrivenOutputs(
+    std::vector<const sta::Pin*>& primary_outputs,
     sta::InstanceSet& cut_instances)
 {
   sta::dbNetwork* network = open_sta_->getDbNetwork();
   sta::PinSet filtered_pin_set(network);
 
-  for (sta::Pin* pin : primary_outputs) {
+  for (const sta::Pin* pin : primary_outputs) {
     auto pin_iterator = std::unique_ptr<sta::PinConnectedPinIterator>(
         network->connectedPinIterator(pin));
     while (pin_iterator->hasNext()) {
@@ -357,10 +355,10 @@ std::vector<sta::Pin*> LogicExtractorFactory::FilterUndrivenOutputs(
     }
   }
 
-  std::vector<sta::Pin*> filtered_output_pins;
+  std::vector<const sta::Pin*> filtered_output_pins;
   filtered_output_pins.reserve(filtered_pin_set.size());
   for (const sta::Pin* pin : filtered_pin_set) {
-    filtered_output_pins.push_back(const_cast<sta::Pin*>(pin));
+    filtered_output_pins.push_back(pin);
   }
 
   return filtered_output_pins;
@@ -430,14 +428,14 @@ sta::Net* LogicExtractorFactory::ResolveModuleNet(sta::Net* net,
 }
 
 std::vector<sta::Net*> LogicExtractorFactory::ConvertIoPinsToNets(
-    std::vector<sta::Pin*>& primary_io_pins,
+    std::vector<const sta::Pin*>& primary_io_pins,
     odb::dbModule* module)
 {
   sta::dbNetwork* network = open_sta_->getDbNetwork();
 
   std::unordered_set<sta::Net*> primary_input_nets;
   primary_input_nets.reserve(primary_io_pins.size());
-  for (sta::Pin* pin : primary_io_pins) {
+  for (const sta::Pin* pin : primary_io_pins) {
     sta::Net* net = nullptr;
     // check if this pin is a terminal
     sta::Term* term = network->term(pin);
@@ -474,14 +472,15 @@ LogicCut LogicExtractorFactory::BuildLogicCut(AbcLibrary& abc_network,
   cut_vertices = AddMissingVertices(cut_vertices, abc_network, module);
   cut_vertices = FilterVerticesOnEndpointCells(cut_vertices);
 
-  std::vector<sta::Pin*> primary_inputs = GetPrimaryInputs(cut_vertices);
-  std::vector<sta::Pin*> primary_outputs = GetPrimaryOutputs(cut_vertices);
+  std::vector<const sta::Pin*> primary_inputs = GetPrimaryInputs(cut_vertices);
+  std::vector<const sta::Pin*> primary_outputs
+      = GetPrimaryOutputs(cut_vertices);
   sta::InstanceSet cut_instances = GetCutInstances(cut_vertices);
 
   // Remove primary outputs who are undriven. This can happen when a flop feeds
   // into another flop where the logic cone is essentially just a wire. Just
   // remove them.
-  std::vector<sta::Pin*> filtered_primary_outputs
+  std::vector<const sta::Pin*> filtered_primary_outputs
       = FilterUndrivenOutputs(primary_outputs, cut_instances);
 
   std::vector<sta::Net*> primary_input_nets

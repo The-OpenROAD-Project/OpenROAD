@@ -56,20 +56,20 @@ class LogicExtractorFactory
 
  private:
   // Process vertices from BFS STA output to find the primary inputs.
-  std::vector<sta::Pin*> GetPrimaryInputs(
+  std::vector<const sta::Pin*> GetPrimaryInputs(
       std::vector<sta::Vertex*>& cut_vertices);
-  std::vector<sta::Pin*> GetPrimaryOutputs(
+  std::vector<const sta::Pin*> GetPrimaryOutputs(
       std::vector<sta::Vertex*>& cut_vertices);
   std::vector<sta::Vertex*> GetCutVertices(AbcLibrary& abc_network,
                                            odb::dbModule* module);
   sta::InstanceSet GetCutInstances(std::vector<sta::Vertex*>& cut_vertices);
-  std::vector<sta::Pin*> FilterUndrivenOutputs(
-      std::vector<sta::Pin*>& primary_outputs,
+  std::vector<const sta::Pin*> FilterUndrivenOutputs(
+      std::vector<const sta::Pin*>& primary_outputs,
       sta::InstanceSet& cut_instances);
   std::vector<sta::Vertex*> FilterVerticesOnEndpointCells(
       const std::vector<sta::Vertex*>& cut_vertices);
   std::vector<sta::Net*> ConvertIoPinsToNets(
-      std::vector<sta::Pin*>& primary_io_pins,
+      std::vector<const sta::Pin*>& primary_io_pins,
       odb::dbModule* module);
   std::vector<sta::Vertex*> AddMissingVertices(
       std::vector<sta::Vertex*>& cut_vertices,
