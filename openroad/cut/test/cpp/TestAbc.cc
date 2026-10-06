@@ -31,6 +31,7 @@
 #include "sta/Graph.hh"
 #include "sta/Liberty.hh"
 #include "sta/NetworkClass.hh"
+#include "sta/PortDirection.hh"
 #include "sta/SdcClass.hh"
 #include "sta/Sta.hh"
 #include "sta/Units.hh"
@@ -115,19 +116,22 @@ class AbcTest : public tst::Fixture
                     /*mode=*/sta_->cmdMode());
   }
 
-  void LoadVerilog(const std::string& file_name, const std::string& top = "top")
+  void LoadVerilog(const std::string& file_name,
+                   const std::string& top = "top",
+                   bool hierarchy = false)
   {
     // Assumes module name is "top" and clock name is "clk"
+    sta::dbNetwork* network = sta_->getDbNetwork();
+    if (hierarchy) {
+      network->setHierarchy();
+    }
     ord::dbVerilogNetwork verilog_network(sta_.get());
 
     sta::VerilogReader verilog_reader(&verilog_network);
     verilog_reader.read(getFilePath(file_name));
 
-    ord::dbLinkDesign(top.c_str(),
-                      &verilog_network,
-                      db_.get(),
-                      &logger_,
-                      /*hierarchy = */ false);
+    ord::dbLinkDesign(
+        top.c_str(), &verilog_network, db_.get(), &logger_, hierarchy);
 
     sta_->postReadDb(db_.get());
 
@@ -449,6 +453,145 @@ TEST_F(AbcTest, ExtractsCutWithCombinationalEndpointCorrectly)
   }
   EXPECT_EQ(outputs,
             (std::set<std::string>{"gclk2", "gclk3", "w", "const0", "w4"}));
+}
+
+TEST_F(AbcTest, ExtractsHierarchicalModuleCutsCorrectly)
+{
+  AbcLibraryFactory factory(&logger_);
+  factory.AddDbSta(sta_.get());
+  AbcLibrary abc_library = factory.Build();
+
+  LoadVerilog(testPath("hierarchical_cut.v"), "top", /*hierarchy=*/true);
+
+  sta::dbNetwork* network = sta_->getDbNetwork();
+  odb::dbBlock* block = db_->getChip()->getBlock();
+  odb::dbModule* top = block->getTopModule();
+  ASSERT_NE(top, nullptr);
+  ASSERT_NE(top->findModInst("child1"), nullptr);
+  ASSERT_NE(top->findModInst("child2"), nullptr);
+  odb::dbModule* child1 = top->findModInst("child1")->getMaster();
+  odb::dbModule* child2 = top->findModInst("child2")->getMaster();
+  ASSERT_NE(child2->findModInst("nested_child"), nullptr);
+  odb::dbModule* nested_child
+      = child2->findModInst("nested_child")->getMaster();
+
+  struct ExpectedCut
+  {
+    odb::dbModule* module;
+    std::set<std::string> instances;
+    std::set<std::string> inputs;
+    std::set<std::string> outputs;
+  };
+
+  const std::array<ExpectedCut, 4> expected_cuts = {
+      {
+          {
+              .module = top,
+              .instances = {"gate1", "gate2", "gate3"},
+              .inputs = {"child1_o", "child1_o2", "child2_o"},
+              .outputs = {"w1", "w2", "w3"},
+          },
+          {
+              .module = child1,
+              .instances = {"gate1"},
+              .inputs = {"a", "b"},
+              .outputs = {"o"},
+          },
+          {
+              .module = child2,
+              .instances = {"gate1", "gate2"},
+              .inputs = {"a", "b", "nested_o"},
+              .outputs = {"w1", "w2"},
+          },
+          {
+              .module = nested_child,
+              .instances = {"gate1", "gate2", "gate3"},
+              .inputs = {"a", "b"},
+              .outputs = {"w3"},
+          },
+      },
+  };
+
+  for (const ExpectedCut& expected : expected_cuts) {
+    LogicExtractorFactory extractor(sta_.get(), &logger_);
+    for (sta::Vertex* vertex : sta_->endpoints()) {
+      odb::dbITerm* iterm = nullptr;
+      odb::dbBTerm* bterm = nullptr;
+      odb::dbModITerm* moditerm = nullptr;
+      network->staToDb(vertex->pin(), iterm, bterm, moditerm);
+      if (iterm != nullptr && iterm->getInst()->getModule() == expected.module
+          && network->direction(vertex->pin())->isInput()) {
+        extractor.AppendEndpoint(vertex);
+      }
+    }
+    LogicCut cut = extractor.BuildLogicCut(abc_library, expected.module);
+
+    std::set<std::string> instances;
+    for (const sta::Instance* inst : cut.cut_instances()) {
+      instances.insert(network->name(inst));
+    }
+    EXPECT_EQ(instances, expected.instances);
+
+    std::set<std::string> inputs;
+    for (const sta::Net* net : cut.primary_inputs()) {
+      inputs.insert(network->name(net));
+
+      odb::dbNet* flat_net = nullptr;
+      odb::dbModNet* mod_net = nullptr;
+      network->staToDb(net, flat_net, mod_net);
+      if (mod_net != nullptr) {
+        // Primary IO that goes in/out of a module is a mod net,
+        // assert that this is a fragment of module connection that
+        // lies in the selected module, not on the other end of the
+        // connection in the other module
+        EXPECT_EQ(mod_net->getParent(), expected.module);
+      }
+    }
+    EXPECT_EQ(inputs, expected.inputs);
+
+    std::set<std::string> outputs;
+    for (const sta::Net* net : cut.primary_outputs()) {
+      outputs.insert(network->name(net));
+
+      odb::dbNet* flat_net = nullptr;
+      odb::dbModNet* mod_net = nullptr;
+      network->staToDb(net, flat_net, mod_net);
+      if (mod_net != nullptr) {
+        // Primary IO that goes in/out of a module is a mod net,
+        // assert that this is a fragment of module connection that
+        // lies in the selected module, not on the other end of the
+        // connection in the other module
+        EXPECT_EQ(mod_net->getParent(), expected.module);
+      }
+    }
+    EXPECT_EQ(outputs, expected.outputs);
+  }
+}
+
+TEST_F(AbcTest, EnsureThatConstCellsFromOtherModulesAreNotInHierarchicalCut)
+{
+  AbcLibraryFactory factory(&logger_);
+  factory.AddDbSta(sta_.get());
+  AbcLibrary abc_library = factory.Build();
+
+  LoadVerilog(testPath("hierarchical_cut_const_across_modules.v"),
+              "top",
+              /*hierarchy=*/true);
+  sta_->searchPreamble();
+
+  sta::dbNetwork* network = sta_->getDbNetwork();
+  odb::dbBlock* block = db_->getChip()->getBlock();
+  odb::dbModule* child
+      = block->getTopModule()->findModInst("child")->getMaster();
+
+  LogicExtractorFactory extractor(sta_.get(), &logger_);
+  extractor.AppendEndpoint(
+      network->graph()->pinDrvrVertex(network->findPin("child/or_gate/A1")));
+  extractor.AppendEndpoint(
+      network->graph()->pinDrvrVertex(network->findPin("child/flop/D")));
+  LogicCut cut = extractor.BuildLogicCut(abc_library, child);
+
+  EXPECT_EQ(cut.cut_instances().size(), 0);
 }
 
 TEST_F(AbcTest, ExtractsEmptyCutSetCorrectly)
