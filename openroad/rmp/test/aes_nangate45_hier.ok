@@ -1,0 +1,338 @@
+[INFO ODB-0227] LEF file: ./Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0227] LEF file: ./Nangate45/Nangate45_stdcell.lef, created 135 library cells
+[WARNING ORD-0011] Hierarchical flow (-hier) is currently in development and may cause multiple issues. Do not use in production environments.
+[WARNING STA-0441] set_input_delay relative to a clock defined on the same port/pin not allowed.
+-- Before --
+
+Cell type report:                       Count       Area
+  Buffer                                   24      19.15
+  Inverter                                247     131.40
+  Sequential cell                         530    2396.66
+  Multi-Input combinational cell        11224   13564.14
+  Total                                 12025   16111.35
+[-0.798, -0.682): ********************* (108)
+[-0.682, -0.566): ************ (63)
+[-0.566, -0.450): ***************************** (150)
+[-0.450, -0.333): ************ (63)
+[-0.333, -0.217):  (0)
+[-0.217, -0.101):  (0)
+[-0.101,  0.015):  (0)
+[ 0.015,  0.131): * (2)
+[ 0.131,  0.247): ** (12)
+[ 0.247,  0.363]: ************************************************** (261)
+Startpoint: sa23[3]$_DFF_P_
+            (rising edge-triggered flip-flop clocked by core_clock)
+Endpoint: sa11[3]$_DFF_P_
+          (rising edge-triggered flip-flop clocked by core_clock)
+Path Group: core_clock
+Path Type: max
+
+  Delay    Time   Description
+---------------------------------------------------------
+   0.00    0.00   clock core_clock (rise edge)
+   0.00    0.00   clock network delay (ideal)
+   0.00    0.00 ^ sa23[3]$_DFF_P_/CK (DFF_X1)
+   0.32    0.32 ^ sa23[3]$_DFF_P_/Q (DFF_X1)
+   0.16    0.48 v us23/_0990_/ZN (INV_X1)
+   0.15    0.63 ^ us23/_0544_/ZN (NOR2_X1)
+   0.02    0.65 v us23/_0810_/ZN (OAI21_X1)
+   0.09    0.74 ^ us23/_0812_/ZN (AOI221_X1)
+   0.02    0.76 v us23/_0813_/ZN (NOR3_X1)
+   0.22    0.97 ^ us23/_0843_/ZN (AOI221_X1)
+   0.06    1.03 v _1900_/ZN (XNOR2_X1)
+   0.07    1.10 v _1902_/Z (XOR2_X1)
+   0.04    1.14 v _1905_/ZN (XNOR2_X1)
+   0.06    1.20 v _1906_/Z (MUX2_X1)
+   0.06    1.26 v _1907_/Z (XOR2_X1)
+   0.00    1.26 v sa11[3]$_DFF_P_/D (DFF_X1)
+           1.26   data arrival time
+
+   0.50    0.50   clock core_clock (rise edge)
+   0.00    0.50   clock network delay (ideal)
+   0.00    0.50   clock reconvergence pessimism
+           0.50 ^ sa11[3]$_DFF_P_/CK (DFF_X1)
+  -0.04    0.46   library setup time
+           0.46   data required time
+---------------------------------------------------------
+           0.46   data required time
+          -1.26   data arrival time
+---------------------------------------------------------
+          -0.80   slack (VIOLATED)
+
+
+wns max -0.80
+tns max -222.15
+-- After --
+
+[WARNING CUT-0021] Leakage power doesn't exist for cell LOGIC0_X1
+[WARNING CUT-0021] Leakage power doesn't exist for cell LOGIC1_X1
+Derived GENLIB library "NangateOpenCellLibrary" with 92 gates.
+The number of nodes on the critical paths =   1930  (78.26 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    448  (56.57 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+[WARNING RMP-1032] Logic cut is empty after extraction, nothing to do.
+The number of nodes on the critical paths =    149  (16.56 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    149  (16.56 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    149  (16.56 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    149  (16.56 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    149  (16.56 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    149  (16.56 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    149  (16.56 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    149  (16.56 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    149  (16.56 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    149  (16.56 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    149  (16.56 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    149  (16.56 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    149  (16.56 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    149  (16.56 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    149  (16.56 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    149  (16.56 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    149  (16.56 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    149  (16.56 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    149  (16.56 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    149  (16.56 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+[-0.314, -0.246): ******************* (99)
+[-0.246, -0.179): ************* (69)
+[-0.179, -0.111): **************** (85)
+[-0.111, -0.043): ********** (50)
+[-0.043,  0.025): **************** (81)
+[ 0.025,  0.092):  (0)
+[ 0.092,  0.160): * (6)
+[ 0.160,  0.228): * (5)
+[ 0.228,  0.296): * (4)
+[ 0.296,  0.363]: ************************************************** (260)
+Cell type report:                       Count       Area
+  Buffer                                 1646    1771.29
+  Inverter                               1389     738.95
+  Sequential cell                         530    2396.66
+  Multi-Input combinational cell        17023   15811.31
+  Total                                 20588   20718.21
+Startpoint: sa02[4]$_DFF_P_
+            (rising edge-triggered flip-flop clocked by core_clock)
+Endpoint: sa02[4]$_DFF_P_
+          (rising edge-triggered flip-flop clocked by core_clock)
+Path Group: core_clock
+Path Type: max
+
+  Delay    Time   Description
+---------------------------------------------------------
+   0.00    0.00   clock core_clock (rise edge)
+   0.00    0.00   clock network delay (ideal)
+   0.00    0.00 ^ sa02[4]$_DFF_P_/CK (DFF_X1)
+   0.08    0.08 ^ sa02[4]$_DFF_P_/Q (DFF_X1)
+   0.04    0.12 ^ us02/cut_15006/Z (CLKBUF_X2)
+   0.02    0.15 v us02/cut_15013/ZN (INV_X1)
+   0.06    0.20 ^ us02/cut_15081/ZN (NOR2_X1)
+   0.03    0.23 v us02/cut_15082/ZN (INV_X1)
+   0.04    0.27 ^ us02/cut_15679/ZN (AOI21_X1)
+   0.01    0.28 v us02/cut_15680/ZN (NOR2_X1)
+   0.02    0.30 ^ us02/cut_15681/ZN (NOR2_X1)
+   0.01    0.31 v us02/cut_15682/ZN (NOR2_X1)
+   0.03    0.34 ^ us02/cut_15683/ZN (NOR2_X1)
+   0.01    0.35 v us02/cut_15684/ZN (NOR2_X1)
+   0.08    0.43 ^ us02/_0843_/ZN (AOI221_X1)
+   0.03    0.47 ^ cut_315/Z (BUF_X4)
+   0.11    0.58 ^ cut_788/Z (XOR2_X1)
+   0.05    0.63 ^ cut_1691/ZN (XNOR2_X1)
+   0.05    0.68 ^ cut_1692/Z (XOR2_X1)
+   0.02    0.70 v cut_1694/ZN (NAND2_X1)
+   0.03    0.73 v cut_1695/ZN (AND2_X1)
+   0.04    0.77 v cut_1696/ZN (OR2_X1)
+   0.01    0.78 ^ cut_1699/ZN (NAND2_X1)
+   0.00    0.78 ^ sa02[4]$_DFF_P_/D (DFF_X1)
+           0.78   data arrival time
+
+   0.50    0.50   clock core_clock (rise edge)
+   0.00    0.50   clock network delay (ideal)
+   0.00    0.50   clock reconvergence pessimism
+           0.50 ^ sa02[4]$_DFF_P_/CK (DFF_X1)
+  -0.03    0.47   library setup time
+           0.47   data required time
+---------------------------------------------------------
+           0.47   data required time
+          -0.78   data arrival time
+---------------------------------------------------------
+          -0.31   slack (VIOLATED)
+
+
+wns max -0.31
+tns max -60.52
+[WARNING CUT-0021] Leakage power doesn't exist for cell LOGIC0_X1
+[WARNING CUT-0021] Leakage power doesn't exist for cell LOGIC1_X1
+Derived GENLIB library "NangateOpenCellLibrary" with 92 gates.
+The number of nodes on the critical paths =   2024  (76.09 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    576  (64.29 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+[WARNING RMP-1032] Logic cut is empty after extraction, nothing to do.
+The number of nodes on the critical paths =    421  (47.20 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    421  (47.20 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    421  (47.20 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    421  (47.20 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    421  (47.20 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    421  (47.20 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    421  (47.20 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    421  (47.20 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    421  (47.20 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    421  (47.20 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    421  (47.20 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    421  (47.20 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    421  (47.20 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    421  (47.20 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    421  (47.20 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    421  (47.20 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    421  (47.20 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    421  (47.20 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    421  (47.20 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+The number of nodes on the critical paths =    421  (47.20 %)
+The cell delays are multiplied by the factor: <num_fanins> ^ (2.50).
+Cannot meet the target required times (1.00). Continue anyway.
+[-0.340, -0.270): ****************** (93)
+[-0.270, -0.200): ********** (52)
+[-0.200, -0.129): ************** (71)
+[-0.129, -0.059): **************** (85)
+[-0.059,  0.011): **************** (83)
+[ 0.011,  0.082):  (0)
+[ 0.082,  0.152): * (5)
+[ 0.152,  0.223): * (6)
+[ 0.223,  0.293): * (4)
+[ 0.293,  0.363]: ************************************************** (260)
+Cell type report:                       Count       Area
+  Buffer                                 1701    1833.27
+  Inverter                               1250     665.00
+  Sequential cell                         530    2396.66
+  Multi-Input combinational cell        17060   15852.54
+  Total                                 20541   20747.47
+Startpoint: sa21[3]$_DFF_P_
+            (rising edge-triggered flip-flop clocked by core_clock)
+Endpoint: sa23[3]$_DFF_P_
+          (rising edge-triggered flip-flop clocked by core_clock)
+Path Group: core_clock
+Path Type: max
+
+  Delay    Time   Description
+---------------------------------------------------------
+   0.00    0.00   clock core_clock (rise edge)
+   0.00    0.00   clock network delay (ideal)
+   0.00    0.00 ^ sa21[3]$_DFF_P_/CK (DFF_X1)
+   0.08    0.08 ^ sa21[3]$_DFF_P_/Q (DFF_X1)
+   0.04    0.12 ^ us21/cut_64459/Z (CLKBUF_X2)
+   0.01    0.13 v us21/cut_64503/ZN (INV_X1)
+   0.03    0.16 v us21/cut_64504/Z (BUF_X2)
+   0.07    0.23 ^ us21/cut_64571/ZN (NOR2_X1)
+   0.03    0.26 v us21/cut_64594/ZN (INV_X1)
+   0.04    0.30 ^ us21/cut_64658/ZN (NOR2_X1)
+   0.02    0.31 v us21/cut_65128/ZN (OAI21_X1)
+   0.02    0.34 ^ us21/cut_65129/ZN (NAND2_X1)
+   0.01    0.35 v us21/cut_65130/ZN (NAND2_X1)
+   0.02    0.37 ^ us21/cut_65142/ZN (NOR2_X1)
+   0.01    0.38 v us21/cut_65143/ZN (NOR2_X1)
+   0.10    0.48 ^ us21/_0843_/ZN (AOI221_X1)
+   0.12    0.60 ^ cut_38164/Z (XOR2_X1)
+   0.05    0.66 ^ cut_38165/ZN (XNOR2_X1)
+   0.05    0.71 ^ cut_38172/Z (XOR2_X1)
+   0.02    0.72 v cut_38173/ZN (NAND2_X1)
+   0.03    0.75 v cut_38175/ZN (AND2_X1)
+   0.04    0.79 v cut_38176/ZN (OR2_X1)
+   0.02    0.81 ^ cut_38177/ZN (NAND2_X1)
+   0.00    0.81 ^ sa23[3]$_DFF_P_/D (DFF_X1)
+           0.81   data arrival time
+
+   0.50    0.50   clock core_clock (rise edge)
+   0.00    0.50   clock network delay (ideal)
+   0.00    0.50   clock reconvergence pessimism
+           0.50 ^ sa23[3]$_DFF_P_/CK (DFF_X1)
+  -0.03    0.47   library setup time
+           0.47   data required time
+---------------------------------------------------------
+           0.47   data required time
+          -0.81   data arrival time
+---------------------------------------------------------
+          -0.34   slack (VIOLATED)
+
+
+wns max -0.34
+tns max -63.44
