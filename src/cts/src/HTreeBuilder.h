@@ -31,6 +31,7 @@ class SegmentBuilder
                  const Point<double>& root,
                  const Point<double>& target,
                  const std::vector<unsigned>& techCharWires,
+                 const LevelBuffering::Plan* modelPlan,
                  Clock& clock,
                  ClockSubNet& drivingSubNet,
                  const TechChar& techChar,
@@ -50,6 +51,7 @@ class SegmentBuilder
   const Point<double> root_;
   const Point<double> target_;
   const std::vector<unsigned> techCharWires_;
+  const LevelBuffering::Plan* modelPlan_ = nullptr;
   const TechChar* techChar_;
   const unsigned techCharDistUnit_;
   Clock* clock_;
@@ -130,6 +132,13 @@ class HTreeBuilder : public TreeBuilder
 
     double getLargestSinkRegionHPWL(unsigned wireSegmentUnit) const;
 
+    // Buffering chosen by the load-driven model, when -buffering model is in
+    // effect.  Empty means the LUT wire segments above are authoritative.
+    // SegmentBuilder prefers this when it is set.
+    void setModelPlan(const LevelBuffering::Plan& plan) { modelPlan_ = plan; }
+    const LevelBuffering::Plan& getModelPlan() const { return modelPlan_; }
+    bool hasModelPlan() const { return modelPlan_.feasible; }
+
     void setOutputSlew(unsigned slew) { outputSlew_ = slew; }
     unsigned getOutputSlew() const { return outputSlew_; }
     void setOutputCap(unsigned cap) { outputCap_ = cap; }
@@ -141,6 +150,7 @@ class HTreeBuilder : public TreeBuilder
 
    private:
     double length_;
+    LevelBuffering::Plan modelPlan_;
     unsigned outputSlew_ = 0;
     unsigned outputCap_ = 0;
     unsigned remainingLength_ = 0;
@@ -163,6 +173,11 @@ class HTreeBuilder : public TreeBuilder
   }
 
   void run() override;
+  // Pass B: solve the bottom-up load recurrence over the levels this builder
+  // just laid out, and attach the result to each LevelTopology.
+  void applyModelBuffering();
+  std::vector<float> getPredictedLevelLoads() const override;
+  std::vector<LevelInfo> getLevelInfo() const override;
   Point<double> legalizeOneBuffer(Point<double> bufferLoc,
                                   const std::string& bufferName) override;
   void findLegalLocations(const Point<double>& parentPoint,
@@ -385,6 +400,20 @@ class HTreeBuilder : public TreeBuilder
   int wireSegmentUnit_ = 0;
   unsigned minInputCap_ = 0;
   unsigned numMaxLeafSinks_ = 0;
+  // Leaf-stage statistics gathered during preSinkClustering: what one leaf
+  // buffer drives, in pin capacitance and in star wirelength out to its
+  // cluster.  The model needs these because nothing below the deepest trunk
+  // level is otherwise represented; see applyModelBuffering().
+  void reportClusterStats() const;
+  double dbgSizeSum_ = 0.0, dbgSizeSqSum_ = 0.0;
+  double dbgSizeMin_ = 1e30, dbgSizeMax_ = 0.0;
+  double dbgPinN_ = 0.0, dbgPinSum_ = 0.0, dbgPinSqSum_ = 0.0;
+  double dbgPinMin_ = 1e30, dbgPinMax_ = 0.0;
+  unsigned leafClusterCount_ = 0;
+  double leafClusterLoadSum_ = 0.0;
+  double leafClusterLoadSqSum_ = 0.0;
+  double leafClusterWireSum_ = 0.0;
+
   unsigned minLengthSinkRegion_ = 0;
   unsigned clockTreeMaxDepth_ = 0;
   static constexpr int min_clustering_sinks_ = 200;

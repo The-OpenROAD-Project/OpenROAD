@@ -949,8 +949,16 @@ void TechChar::trimSortBufferList(std::vector<std::string>& buffers)
     }
   }
 
-  // Trim buffer list only if this was inferred
-  if (options_->isBufferListInferred()) {
+  // Trim buffer list only if this was inferred.
+  //
+  // Not in model mode.  This keeps only cells whose max cap lies between the
+  // root and sink buffers', and when inference picks the same cell for both --
+  // the common case on a single-family library -- that interval is a point and
+  // every other candidate is erased.  The LUT does not care, since it
+  // characterizes one buffer anyway, but it would leave the load-driven
+  // selector with a single drive strength to choose from, which is the one
+  // thing it needs a range of.
+  if (options_->isBufferListInferred() && !options_->isModelBuffering()) {
     // trim buffer list to keep only buffers needed between sink and root
     std::string sinkBuf = options_->getSinkBuffer();
     std::string rootBuf = options_->getRootBuffer();
@@ -1838,6 +1846,33 @@ unsigned TechChar::normalizeCharResults(float value,
   *min = std::min(*min, normVal);
   *max = std::max(*max, normVal);
   return normVal;
+}
+
+void TechChar::createGeometryOnly()
+{
+  const bool is_hierarchical = db_network_->hasHierarchy();
+  if (is_hierarchical) {
+    db_network_->disableHierarchy();
+  }
+  initCharacterization();
+  // initCharacterization stands up a scratch block for the sweep; nothing
+  // here needs it.
+  if (charBlock_ != nullptr) {
+    odb::dbBlock::destroy(charBlock_);
+    charBlock_ = nullptr;
+  }
+  if (is_hierarchical) {
+    db_network_->setHierarchy();
+  }
+  debugPrint(logger_,
+             CTS,
+             "tech char",
+             1,
+             "characterization skipped: lengthUnit {} dbu, wire RC {:.4e} "
+             "ohm/dbu {:.4e} F/dbu",
+             lengthUnit_,
+             resPerDBU_,
+             capPerDBU_);
 }
 
 void TechChar::create()

@@ -405,6 +405,7 @@ sta::define_cmd_args "clock_tree_synthesis" {[-wire_unit unit]
                                              [-dont_use_dummy_load] \
                                              [-delay_buffer_derate] \
                                              [-library] \
+                                             [-buffering lut|model] \
                                              [-repair_clock_nets] \
                                              [-no_insertion_delay]
 }
@@ -419,13 +420,22 @@ proc clock_tree_synthesis { args } {
           -macro_clustering_size -macro_clustering_max_diameter \
           -sink_clustering_levels -tree_buf \
           -apply_ndr \
-          -sink_buffer_max_cap_derate -delay_buffer_derate -library} \
+          -sink_buffer_max_cap_derate -delay_buffer_derate -library \
+          -buffering} \
     flags {-post_cts_disable -sink_clustering_enable -balance_levels \
            -obstruction_aware -no_obstruction_aware \
            -dont_use_dummy_load -repair_clock_nets -no_insertion_delay
   }
 
   sta::check_argc_eq0 "clock_tree_synthesis" $args
+
+  if { [info exists keys(-buffering)] } {
+    set mode $keys(-buffering)
+    if { $mode ni {lut model} } {
+      utl::error CTS 544 "-buffering must be lut or model."
+    }
+    cts::set_buffering_mode $mode
+  }
 
   if { [info exists keys(-library)] } {
     set cts_library $keys(-library)

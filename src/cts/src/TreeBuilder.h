@@ -13,6 +13,7 @@
 
 #include "Clock.h"
 #include "CtsOptions.h"
+#include "LevelBuffering.h"
 #include "TechChar.h"
 #include "Util.h"
 #include "boost/functional/hash.hpp"
@@ -75,9 +76,30 @@ class TreeBuilder
   virtual ~TreeBuilder() = default;
 
   virtual void run() = 0;
+  // Instrumentation: the load, in farads, that each tree level was assumed to
+  // be driving when its buffers were picked.  Index i corresponds to
+  // ClockSubNet tree level i.  Empty for builders that do not model levels.
+  virtual std::vector<float> getPredictedLevelLoads() const { return {}; }
+
+  // Per-level geometry and the buffering the LUT path chose, root first, so
+  // the bottom-up model can be run against the same tree for comparison.
+  struct LevelInfo
+  {
+    double length_dbu = 0.0;
+    int fanout = 1;              // branches each parent at this level drives
+    unsigned buffers = 0;        // buffers the LUT path put on one segment
+    std::string master;          // first buffer master on the segment
+    float predicted_load = 0.0;  // farads, the load the LUT assumed
+  };
+  virtual std::vector<LevelInfo> getLevelInfo() const { return {}; }
   void mergeBlockages();
   void initBlockages();
   void setTechChar(TechChar& techChar) { techChar_ = &techChar; }
+  // Owned by TritonCTS; null unless -buffering model is in effect.
+  void setLevelBuffering(const LevelBuffering* buffering)
+  {
+    levelBuffering_ = buffering;
+  }
   const Clock& getClock() const { return clock_; }
   Clock& getClock() { return clock_; }
   void addChild(TreeBuilder* child) { children_.emplace_back(child); }
@@ -233,6 +255,7 @@ class TreeBuilder
   CtsOptions* options_ = nullptr;
   Clock clock_;
   TechChar* techChar_ = nullptr;
+  const LevelBuffering* levelBuffering_ = nullptr;
   TreeBuilder* parent_;
   std::vector<TreeBuilder*> children_;
   // Tree buffer levels. Number of buffers inserted in first leg of the HTree

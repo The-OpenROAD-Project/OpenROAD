@@ -51,6 +51,7 @@ class TreeBuilder;
 class Clock;
 class ClockSubNet;
 class HTreeBuilder;
+class ClockDelayModel;
 
 class TritonCTS
 {
@@ -219,6 +220,14 @@ class TritonCTS
   void setAllClocksPropagated();
   void repairClockNets();
   void balanceMacroRegisterLatencies();
+  void reportLoadModelAccuracy();
+  double driverLoadCap(ClockSubNet& subNet) const;
+  void reportShadowBuffering();
+  void validateDelayModel();
+  void profileDelayModel(const ClockDelayModel& model,
+                         sta::LibertyCell* buffer,
+                         double load,
+                         double in_slew);
 
   sta::dbSta* openSta_ = nullptr;
   sta::dbNetwork* network_ = nullptr;

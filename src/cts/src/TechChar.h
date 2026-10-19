@@ -141,6 +141,13 @@ class TechChar
 
   void create();
 
+  // Everything the H-tree needs from this class when the load-driven model is
+  // doing the buffering: the coordinate system (lengthUnit) and the clock wire
+  // RC.  Both come out of initCharacterization() before any sweep runs --
+  // lengthUnit is charBuf->getHeight() * 10 / 2, pure geometry off the buffer
+  // master.  The LUT itself, and the STA sweep that fills it, are skipped.
+  void createGeometryOnly();
+
   void report() const;
   void reportSegment(unsigned key) const;
   void reportSegments(uint8_t length, uint8_t load, uint8_t outputSlew) const;
@@ -170,6 +177,13 @@ class TechChar
   void createFakeEntries(unsigned length, unsigned fakeLength);
 
   double getCapPerDBU() const { return capPerDBU_; }
+  // Farads per unit of the normalized load index used in the LUT key.
+  float getCapStepSize() const { return charCapStepSize_; }
+  // Seconds per unit of the normalized slew index.
+  float getSlewStepSize() const { return charSlewStepSize_; }
+  // Seconds per unit of the normalized delay index. characterizationPostProcess
+  // stores arrival as ceil(seconds / (charSlewStepSize_ / 5)).
+  float getDelayStepSize() const { return charSlewStepSize_ / 5; }
   utl::Logger* getLogger() { return options_->getLogger(); }
 
   sta::ArcDelay computeBufferDelay(const std::string& driver,
