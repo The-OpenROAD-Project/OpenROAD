@@ -385,9 +385,12 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
     const double in_slew,
     const double child_span_dbu,
     const bool tail,
-    const LeafStage* leaf) const
+    const LeafStage* leaf,
+    const double limit_load) const
 {
   std::vector<Option> options;
+  // Limits hold on the heaviest branch, not just the mean one.
+  const bool check_heaviest = limit_load > load_cap;
 
   // Longest wire the most restrictive candidate can drive.  rsz's
   // findMaxWireLength() takes the same minimum over buffers, and
@@ -499,6 +502,10 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
   if (tightest_len > 0.0 && unbuffered_span > tightest_len) {
     unbuffered.feasible = false;
   }
+  if (unbuffered.feasible && check_heaviest
+      && !evaluate(nullptr, 0, length_dbu, limit_load, in_slew).feasible) {
+    unbuffered.feasible = false;
+  }
   if (unbuffered.feasible) {
     Option option{unbuffered, unbuffered.in_cap, 0.0, 0.0, -1};
     option.span_dbu = unbuffered_span;
@@ -537,6 +544,11 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
       // The last buffer of this segment drives its own stage plus whatever
       // unbuffered levels hang below, so bound that, not just the stage.
       if (max_len > 0.0 && (length_dbu / count) + child_span_dbu > max_len) {
+        continue;
+      }
+      if (check_heaviest
+          && !evaluate(master, count, length_dbu, limit_load, in_slew, tail)
+                  .feasible) {
         continue;
       }
       best_delay = plan.delay;
@@ -605,6 +617,7 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
     const std::vector<int>& fanouts,
     const double leaf_load,
     const double leaf_load_sigma,
+    const double leaf_load_max,
     const double root_slew,
     const LeafStage& leaf) const
 {
@@ -665,7 +678,8 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
                              slews[k],
                              /* child_span_dbu */ 0.0,
                              /* tail */ true,
-                             leaf.valid() ? &leaf : nullptr);
+                             leaf.valid() ? &leaf : nullptr,
+                             leaf_load_max);
         std::vector<Option> buffered;
         for (const Option& option : frontier[k]) {
           if (option.plan.count > 0) {

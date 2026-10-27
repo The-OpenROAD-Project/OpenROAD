@@ -125,6 +125,7 @@ class LevelBuffering
                           const std::vector<int>& fanouts,
                           double leaf_load,
                           double leaf_load_sigma,
+                          double leaf_load_max,
                           double root_slew,
                           const LeafStage& leaf) const;
 
@@ -166,7 +167,8 @@ class LevelBuffering
                              double in_slew,
                              double child_span_dbu = 0.0,
                              bool tail = false,
-                             const LeafStage* leaf = nullptr) const;
+                             const LeafStage* leaf = nullptr,
+                             double limit_load = 0.0) const;
 
   // Delay and slew of the leaf stage entered with in_slew.  Uses the real
   // calculator over the cluster star, so it is the same machinery as any

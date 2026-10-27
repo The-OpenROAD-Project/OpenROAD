@@ -105,7 +105,13 @@ void HTreeBuilder::preSinkClustering(
   if (sinks.size() <= min_clustering_sinks
       || !(options_->getSinkClustering())) {
     topLevelSinksClustered_ = sinks;
+    if (!secondLevel) {
+      sinksClustered_ = false;
+    }
     return;
+  }
+  if (!secondLevel) {
+    sinksClustered_ = true;
   }
 
   SinkClustering matching(options_, techChar_, this);
@@ -1495,45 +1501,53 @@ void HTreeBuilder::applyModelBuffering()
     parentBranches = std::max(branches, 1u);
   }
 
-  // Leaf load: what the deepest trunk level actually drives.
-  //
-  // The H-tree is built over *clustered* sinks -- preSinkClustering replaces
-  // the registers with one representative per cluster, each fed by its own
-  // leaf buffer -- so a deepest-level branch drives (clusters under it) leaf
-  // buffer input pins.  computeBranchingPoints has already assigned those
-  // representatives to branches by the time this runs, so the average is
-  // measurable rather than guessed.
-  //
-  // The previous estimate, sinkBufferInputCap * clusterSize, conflated the
-  // *size* of a cluster with the *number* of clusters a branch drives.  Those
-  // are unrelated quantities, and the error propagates into every level above
-  // through the recurrence.
+  // Leaf load: what each deepest trunk branch drives.  A clustered tree
+  // drives one leaf buffer per cluster; an unclustered one drives its sinks
+  // directly, e.g. macro clock pins.
   const LevelTopology& leafTopology = topologyForEachLevel_.back();
-  double clusterSum = 0.0;
-  double clusterSqSum = 0.0;
+  const double sinkBufCap = options_->getSinkBufferInputCap();
+  double loadSum = 0.0;
+  double loadSqSum = 0.0;
+  double loadMax = 0.0;
+  double pointSum = 0.0;
   unsigned branchesWithSinks = 0;
   leafTopology.forEachBranchingPoint([&](unsigned idx, Point<double>) {
-    const size_t clusters = leafTopology.getBranchSinksLocations(idx).size();
-    if (clusters > 0) {
-      clusterSum += static_cast<double>(clusters);
-      clusterSqSum += static_cast<double>(clusters) * clusters;
-      ++branchesWithSinks;
+    const std::vector<Point<double>>& locs
+        = leafTopology.getBranchSinksLocations(idx);
+    if (locs.empty()) {
+      return;
     }
+    double load = 0.0;
+    if (sinksClustered_) {
+      load = locs.size() * sinkBufCap;
+    } else {
+      for (const Point<double>& loc : locs) {
+        const auto it = mapLocationToSink_.find(loc);
+        if (it != mapLocationToSink_.end()) {
+          load += it->second->getInputCap();
+        }
+      }
+    }
+    loadSum += load;
+    loadSqSum += load * load;
+    loadMax = std::max(loadMax, load);
+    pointSum += static_cast<double>(locs.size());
+    ++branchesWithSinks;
   });
 
-  const double sinkBufCap = options_->getSinkBufferInputCap();
   double leafLoad = 0.0;
   // Dispersion of the leaf load, not just its mean.  Branches do not carry
-  // equal numbers of clusters -- on ariane136 they range over 63 to 1752 --
-  // and it is that spread, propagated up through any level the planner leaves
+  // equal loads -- on ariane136 they range over 63 to 1752 clusters -- and it
+  // is that spread, propagated up through any level the planner leaves
   // unbuffered, that shows up as skew.
   double leafLoadSigma = 0.0;
-  if (branchesWithSinks > 0 && sinkBufCap > 0.0) {
-    const double mean = clusterSum / branchesWithSinks;
-    const double variance
-        = std::max(0.0, clusterSqSum / branchesWithSinks - mean * mean);
-    leafLoad = mean * sinkBufCap;
-    leafLoadSigma = std::sqrt(variance) * sinkBufCap;
+  // Heaviest branch, for the feasibility checks.
+  double leafLoadMax = 0.0;
+  if (branchesWithSinks > 0 && loadSum > 0.0) {
+    leafLoad = loadSum / branchesWithSinks;
+    leafLoadSigma = std::sqrt(
+        std::max(0.0, loadSqSum / branchesWithSinks - leafLoad * leafLoad));
+    leafLoadMax = loadMax;
   } else {
     // Nothing measurable; fall back to the old nominal figure.
     const unsigned clusterSize = options_->getSinkClusteringSize() > 0
@@ -1545,15 +1559,14 @@ void HTreeBuilder::applyModelBuffering()
              CTS,
              "shadow",
              1,
-             "leaf load {:.4e} F from {:.1f} clusters/branch over {} branches "
-             "(nominal would be {:.4e})",
+             "leaf load {:.4e} F (sigma {:.4e}, max {:.4e}) from {:.1f} {}/"
+             "branch over {} branches",
              leafLoad,
-             branchesWithSinks > 0 ? clusterSum / branchesWithSinks : 0.0,
-             branchesWithSinks,
-             sinkBufCap
-                 * (options_->getSinkClusteringSize() > 0
-                        ? options_->getSinkClusteringSize()
-                        : numMaxLeafSinks_));
+             leafLoadSigma,
+             leafLoadMax,
+             branchesWithSinks > 0 ? pointSum / branchesWithSinks : 0.0,
+             sinksClustered_ ? "leaf buffers" : "sinks",
+             branchesWithSinks);
   if (leafLoad <= 0.0) {
     logger_->warn(CTS,
                   545,
@@ -1596,15 +1609,18 @@ void HTreeBuilder::applyModelBuffering()
                                fanouts,
                                leafLoad,
                                leafLoadSigma,
+                               std::max(leafLoadMax, leafLoad),
                                /* root_slew */ 0.0,
                                leaf);
 
   if (logger_->debugCheck(CTS, "shadow", 1)) {
     logger_->report(
-        "Model buffering, clock {} (leaf load {:.4e} F, sigma {:.4e} F):",
+        "Model buffering, clock {} (leaf load {:.4e} F, sigma {:.4e} F, "
+        "max {:.4e} F):",
         clock_.getName(),
         leafLoad,
-        leafLoadSigma);
+        leafLoadSigma,
+        std::max(leafLoadMax, leafLoad));
     logger_->report("{:>5} {:>10} {:>4} {:>7} {:>12} {:>12} {:>12} {:>18}",
                     "level",
                     "len(dbu)",

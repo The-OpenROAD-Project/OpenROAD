@@ -396,6 +396,8 @@ class HTreeBuilder : public TreeBuilder
   std::vector<LevelTopology> topologyForEachLevel_;
   std::map<Point<double>, ClockInst*> mapLocationToSink_;
   std::vector<std::pair<float, float>> topLevelSinksClustered_;
+  // True when preSinkClustering replaced the sinks with leaf buffers.
+  bool sinksClustered_ = false;
 
   int wireSegmentUnit_ = 0;
   unsigned minInputCap_ = 0;

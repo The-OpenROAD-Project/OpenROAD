@@ -3284,6 +3284,7 @@ void TritonCTS::reportShadowBuffering()
                           // there is no branch population to take a dispersion
                           // over; the skew term is simply inactive here.
                           /* leaf_load_sigma */ 0.0,
+                          /* leaf_load_max */ leaf_load,
                           root_slew,
                           // Diagnostic path: no clustering information here.
                           LevelBuffering::LeafStage());
