@@ -53,6 +53,13 @@ struct TimingPathSummary
   std::vector<TimingNode> capture_nodes;
 };
 
+// Which clock of a path the slack histogram's clock filter matches.
+enum class ClockMode
+{
+  kCapture,
+  kLaunch
+};
+
 struct SlackHistogramBin
 {
   float lower;       // bin lower edge (user units)
@@ -154,13 +161,14 @@ class TimingReport
       float slack_min = -std::numeric_limits<float>::max(),
       float slack_max = std::numeric_limits<float>::max()) const;
 
-  // `path_groups` stacks one `series` entry per group over shared bins; an
-  // endpoint in several groups counts once, in the one where it is worst.
+  // `path_groups` stacks one `series` entry per group, each endpoint in its
+  // worst group; `clock_mode` picks the clock that `clock_name` must match.
   SlackHistogramResult getSlackHistogram(
       bool is_setup,
       const std::string& path_group = "",
       const std::string& clock_name = "",
-      const std::vector<std::string>& path_groups = {}) const;
+      const std::vector<std::string>& path_groups = {},
+      ClockMode clock_mode = ClockMode::kCapture) const;
 
   ChartFilters getChartFilters() const;
 

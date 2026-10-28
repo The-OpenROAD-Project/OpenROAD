@@ -4704,11 +4704,16 @@ WebSocketResponse TimingHandler::handleSlackHistogram(
         path_groups.emplace_back(e.as_string());
       }
     }
+    const ClockMode clock_mode
+        = jsonOr<std::string>(req.json, "clock_mode", "capture") == "launch"
+              ? ClockMode::kLaunch
+              : ClockMode::kCapture;
     auto histogram = timing_report_->getSlackHistogram(
         req.json.at("is_setup").as_bool(),
         jsonOr<std::string>(req.json, "path_group", ""),
         jsonOr<std::string>(req.json, "clock_name", ""),
-        path_groups);
+        path_groups,
+        clock_mode);
     writePayload(resp, serializeSlackHistogram(histogram));
   } catch (const std::exception& e) {
     resp.type = WebSocketResponse::kError;

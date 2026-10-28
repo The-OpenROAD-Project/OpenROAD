@@ -576,7 +576,8 @@ Histogram of endpoint slacks for one side of the timing report.
 | `is_setup`    | `bool`     |    ✓     | Setup vs hold endpoints.                                                                          |
 | `path_group`  | `string`   |          | If non-empty, restrict to this path group. Default: all. Ignored when `path_groups` is non-empty. |
 | `path_groups` | `string[]` |          | If non-empty, restrict to these path groups; see `series` below.                                  |
-| `clock_name`  | `string`   |          | If non-empty, restrict to this clock. Default: all.                                               |
+| `clock_name`  | `string`   |          | If non-empty, restrict to the paths of this clock; see `clock_mode`. Default: all.                |
+| `clock_mode`  | `string`   |          | `capture` (default) or `launch`: which clock of a path `clock_name` matches.                      |
 
 **Response (JSON):**
 ```json
@@ -594,7 +595,12 @@ entry per group, in request order, with `counts` parallel to `bins`. An
 endpoint in several of the groups is counted once, in the group where
 its slack is worst (ties go to the earlier group), so the `counts` of a
 bin sum to its `bins[i].count` and `total_endpoints` counts distinct
-endpoints. `clock_name` applies within each group.
+endpoints.
+
+With `clock_name`, a path counts when that clock captures it
+(`clock_mode` `capture`) or launches it (`launch`), within the selected
+path groups if there are any. Without a path group the filter covers
+every constrained path, including those in a `group_path`.
 
 ### `chart_filters`
 
