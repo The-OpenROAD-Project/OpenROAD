@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
@@ -270,6 +271,17 @@ class SlackHistogramGroupsTest : public tst::Nangate45Fixture
                     sta_->cmdMode());
 
     // Late enough that in2reg is the worse path into ff2/D.
+    setInputDelay(0.8f);
+
+    groupPathFrom("r2r", iterm("ff1", "CK"));
+    groupPathFrom("i2r", bterm("in"));
+    groupPathTo("g1", iterm("ff2", "D"));
+    groupPathTo("g2", iterm("ff2", "D"));
+  }
+
+  // Input delay on `in` relative to clk, in ns.
+  void setInputDelay(float delay)
+  {
     sta_->setInputDelay(bterm("in"),
                         sta::RiseFallBoth::riseFall(),
                         sdc_->findClock("clk"),
@@ -278,18 +290,9 @@ class SlackHistogramGroupsTest : public tst::Nangate45Fixture
                         false,
                         false,
                         sta::MinMaxAll::all(),
-                        true,
-                        0.8f * period,
+                        false,
+                        sta_->units()->timeUnit()->userToSta(delay),
                         sdc_);
-
-    groupPathFrom("r2r", iterm("ff1", "CK"));
-    groupPathFrom("i2r", bterm("in"));
-    groupPathTo("g1", iterm("ff2", "D"));
-    groupPathTo("g2", iterm("ff2", "D"));
-
-    // The filtered histogram visits existing paths; the GUIs have found the
-    // arrivals (unfiltered histogram) before any group is selected.
-    sta_->updateTiming(false);
   }
 
   sta::Pin* bterm(const char* name) const
@@ -342,6 +345,17 @@ class SlackHistogramGroupsTest : public tst::Nangate45Fixture
     return sum;
   }
 
+  // Lower edge of the first non-empty bin; NaN when there is none.
+  static float binLower(const SlackHistogramResult& h)
+  {
+    for (const SlackHistogramBin& bin : h.bins) {
+      if (bin.count > 0) {
+        return bin.lower;
+      }
+    }
+    return std::numeric_limits<float>::quiet_NaN();
+  }
+
   sta::dbNetwork* network_ = nullptr;
   sta::Sdc* sdc_ = nullptr;
 };
@@ -380,6 +394,36 @@ TEST_F(SlackHistogramGroupsTest, SamePathEndInTwoGroupsGoesToFirstSelected)
   EXPECT_EQ(g2_first.series[0].name, "g2");
   EXPECT_EQ(seriesTotal(g2_first.series[0]), 1);
   EXPECT_EQ(seriesTotal(g2_first.series[1]), 0);
+}
+
+TEST_F(SlackHistogramGroupsTest, FilteredHistogramFindsArrivalsOnItsOwn)
+{
+  TimingReport report(sta_.get());
+  EXPECT_EQ(report.getSlackHistogram(true, "i2r").total_endpoints, 1);
+}
+
+TEST_F(SlackHistogramGroupsTest, FilteredHistogramFollowsInputDelayChange)
+{
+  sta_->updateTiming(false);  // up to date before the change
+  TimingReport report(sta_.get());
+  const float before = binLower(report.getSlackHistogram(true, "i2r"));
+
+  setInputDelay(0.1f);
+  const float after = binLower(report.getSlackHistogram(true, "i2r"));
+
+  EXPECT_GT(after, before + 0.5f);
+}
+
+TEST_F(SlackHistogramGroupsTest, FilteredHistogramSeesNewGroupPath)
+{
+  sta_->updateTiming(false);  // up to date before the change
+  TimingReport report(sta_.get());
+  ASSERT_EQ(report.getSlackHistogram(true, "i2r").total_endpoints, 1);
+
+  groupPathTo("late", iterm("ff1", "D"));
+
+  EXPECT_EQ(report.getSlackHistogram(true, "late").total_endpoints, 1);
+  EXPECT_EQ(report.getSlackHistogram(true, "i2r").total_endpoints, 1);
 }
 
 }  // namespace

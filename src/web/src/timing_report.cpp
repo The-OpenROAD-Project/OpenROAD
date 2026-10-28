@@ -514,7 +514,8 @@ SlackHistogramResult TimingReport::getSlackHistogram(
   }
 
   sta_->ensureGraph();
-  sta_->searchPreamble();
+  // The filtered histograms visit stored paths; bring arrivals up to date.
+  sta_->updateTiming(false);
   result.time_unit = sta_->units()->timeUnit()->scaleAbbrevSuffix();
 
   const float time_scale = sta_->units()->timeUnit()->scale();
