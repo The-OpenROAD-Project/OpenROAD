@@ -1316,15 +1316,8 @@ void HTreeBuilder::run()
   clockTreeMaxDepth_ = options_->getClockTreeMaxDepth();
   minInputCap_ = techChar_->getActualMinInputCap();
   numMaxLeafSinks_ = options_->getNumMaxLeafSinks();
-  // The minimum sink region only ever existed because the LUT had no entries
-  // below minSegmentLength -- which is why hitting it triggers
-  // createFakeEntries and then sets minLengthSinkRegion_ = 1 for every
-  // remaining level anyway. The model is continuous in length and needs no such
-  // floor, so start at 1: finer segment quantization, and the stop criterion
-  // becomes sink count, which is the one that means anything.  This is also the
-  // last quantity in model mode that reads from characterization.
-  minLengthSinkRegion_
-      = options_->isModelBuffering() ? 1 : techChar_->getMinSegmentLength() * 2;
+  // Same in both modes so the buffering engine does not change the topology.
+  minLengthSinkRegion_ = techChar_->getMinSegmentLength() * 2;
 
   initSinkRegion();
 

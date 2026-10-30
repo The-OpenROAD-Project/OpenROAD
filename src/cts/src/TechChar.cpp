@@ -1855,6 +1855,10 @@ void TechChar::createGeometryOnly()
     db_network_->disableHierarchy();
   }
   initCharacterization();
+  // What compileLut() would derive: the shortest characterized wirelength is
+  // one wire segment unit.  Keeps the H-tree geometry identical to LUT mode.
+  initLengthUnits();
+  minSegmentLength_ = toInternalLengthUnit(1);
   // initCharacterization stands up a scratch block for the sweep; nothing
   // here needs it.
   if (charBlock_ != nullptr) {
