@@ -75,6 +75,8 @@ class LevelBuffering
   // has odb but not sta, so it cannot do this itself.
   sta::LibertyCell* findCell(const std::string& name) const;
 
+  double wireCapPerDbu() const;
+
   // Buffering for a segment of length_dbu driving load_cap farads, entered
   // with in_slew.  Minimizes delay subject to each stage meeting the master's
   // max wire length; ties break toward fewer and smaller buffers.

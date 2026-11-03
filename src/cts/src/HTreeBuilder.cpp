@@ -1496,23 +1496,39 @@ void HTreeBuilder::applyModelBuffering()
 
   // Leaf load: what each deepest trunk branch drives.  A clustered tree
   // drives one leaf buffer per cluster; an unclustered one drives its sinks
-  // directly, e.g. macro clock pins.
+  // directly, e.g. macro clock pins.  Either way the branch also drives the
+  // net out to them, estimated from its HPWL.
   const LevelTopology& leafTopology = topologyForEachLevel_.back();
   const double sinkBufCap = options_->getSinkBufferInputCap();
+  const double capPerDbu = levelBuffering_->wireCapPerDbu();
   double loadSum = 0.0;
   double loadSqSum = 0.0;
   double loadMax = 0.0;
   double pointSum = 0.0;
+  double wireCapSum = 0.0;
   unsigned branchesWithSinks = 0;
-  leafTopology.forEachBranchingPoint([&](unsigned idx, Point<double>) {
+  leafTopology.forEachBranchingPoint([&](unsigned idx, Point<double> branch) {
     const std::vector<Point<double>>& locs
         = leafTopology.getBranchSinksLocations(idx);
     if (locs.empty()) {
       return;
     }
-    double load = 0.0;
+    double xMin = branch.getX();
+    double xMax = xMin;
+    double yMin = branch.getY();
+    double yMax = yMin;
+    for (const Point<double>& loc : locs) {
+      xMin = std::min(xMin, loc.getX());
+      xMax = std::max(xMax, loc.getX());
+      yMin = std::min(yMin, loc.getY());
+      yMax = std::max(yMax, loc.getY());
+    }
+    const double wireCap
+        = capPerDbu * (xMax - xMin + yMax - yMin) * wireSegmentUnit_;
+    wireCapSum += wireCap;
+    double load = wireCap;
     if (sinksClustered_) {
-      load = locs.size() * sinkBufCap;
+      load += locs.size() * sinkBufCap;
     } else {
       for (const Point<double>& loc : locs) {
         const auto it = mapLocationToSink_.find(loc);
@@ -1552,11 +1568,12 @@ void HTreeBuilder::applyModelBuffering()
              CTS,
              "shadow",
              1,
-             "leaf load {:.4e} F (sigma {:.4e}, max {:.4e}) from {:.1f} {}/"
-             "branch over {} branches",
+             "leaf load {:.4e} F (sigma {:.4e}, max {:.4e}, wire {:.4e}) "
+             "from {:.1f} {}/branch over {} branches",
              leafLoad,
              leafLoadSigma,
              leafLoadMax,
+             branchesWithSinks > 0 ? wireCapSum / branchesWithSinks : 0.0,
              branchesWithSinks > 0 ? pointSum / branchesWithSinks : 0.0,
              sinksClustered_ ? "leaf buffers" : "sinks",
              branchesWithSinks);

@@ -358,6 +358,11 @@ sta::LibertyCell* LevelBuffering::findCell(const std::string& name) const
   return model_->findCell(name);
 }
 
+double LevelBuffering::wireCapPerDbu() const
+{
+  return model_->capPerDBU();
+}
+
 ClockDelayModel::StageResult LevelBuffering::leafStage(
     const LeafStage& leaf,
     const double in_slew) const
