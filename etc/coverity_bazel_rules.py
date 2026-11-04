@@ -43,7 +43,33 @@ PATCHES = [
         "generate_build_json.bzl",
         "# Copyright 2024 Black Duck Software, Inc. All rights reserved.\n",
         "# Copyright 2024 Black Duck Software, Inc. All rights reserved.\n"
-        'load("@rules_cc//cc/common:cc_common.bzl", "cc_common")\n',
+        'load("@rules_cc//cc/common:cc_common.bzl", "cc_common")\n'
+        'load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")\n',
+    ),
+    (
+        "generate_build_json.bzl",
+        "    # Collect the arg and env files into a depset\n"
+        "    required_files = depset(direct=arg_files + env_files)\n",
+        "    # Collect the arg and env files into a depset. The replay reads every\n"
+        "    # header from disk, but a compile action lists generated headers and\n"
+        "    # virtual includes as scheduling dependencies that action.inputs omits,\n"
+        "    # so the build.json action also depends on the compilation context.\n"
+        "    required_files = depset(\n"
+        "        direct=arg_files + env_files, transitive=header_inputs(tgt, ctx)\n"
+        "    )\n",
+    ),
+    (
+        "generate_build_json.bzl",
+        "\ndef extract_args_and_env(ctx, action, idx):\n",
+        "\n"
+        "def header_inputs(tgt, ctx):\n"
+        '    """Return the header depsets that the replay of this target reads."""\n'
+        "    if CcInfo in tgt:\n"
+        "        return [tgt[CcInfo].compilation_context.headers]\n"
+        '    deps = getattr(ctx.rule.attr, "deps", [])\n'
+        "    return [d[CcInfo].compilation_context.headers for d in deps if CcInfo in d]\n"
+        "\n\n"
+        "def extract_args_and_env(ctx, action, idx):\n",
     ),
     (
         "generate_build_json.bzl",

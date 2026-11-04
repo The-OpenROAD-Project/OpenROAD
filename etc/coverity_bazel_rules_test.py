@@ -66,6 +66,8 @@ class CoverityBazelRulesTest(unittest.TestCase):
             self.assertNotIn("apple", aspect)
             self.assertIn("def cov_argv(argv):", aspect)
             self.assertIn('"\\n".join(cov_argv(action.argv) + [""])', aspect)
+            self.assertIn("def header_inputs(tgt, ctx):", aspect)
+            self.assertIn("transitive=header_inputs(tgt, ctx)", aspect)
 
     def test_prepare_replaces_a_previous_output(self):
         with tempfile.TemporaryDirectory() as tmp:
