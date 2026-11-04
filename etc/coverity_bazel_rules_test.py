@@ -68,6 +68,7 @@ class CoverityBazelRulesTest(unittest.TestCase):
             self.assertIn('"\\n".join(cov_argv(action.argv) + [""])', aspect)
             self.assertIn("def header_inputs(tgt, ctx):", aspect)
             self.assertIn("transitive=header_inputs(tgt, ctx)", aspect)
+            self.assertIn("+ [action.inputs for action in relevant_actions]", aspect)
 
     def test_prepare_replaces_a_previous_output(self):
         with tempfile.TemporaryDirectory() as tmp:

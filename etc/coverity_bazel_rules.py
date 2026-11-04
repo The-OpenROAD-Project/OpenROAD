@@ -51,11 +51,14 @@ PATCHES = [
         "    # Collect the arg and env files into a depset\n"
         "    required_files = depset(direct=arg_files + env_files)\n",
         "    # Collect the arg and env files into a depset. The replay reads every\n"
-        "    # header from disk, but a compile action lists generated headers and\n"
-        "    # virtual includes as scheduling dependencies that action.inputs omits,\n"
-        "    # so the build.json action also depends on the compilation context.\n"
+        "    # source and header from disk, but a cached helper action leaves its\n"
+        "    # inputs unmaterialized, and a compile action lists generated headers\n"
+        "    # and virtual includes as scheduling dependencies that action.inputs\n"
+        "    # omits. This action always runs locally, so it depends on both.\n"
         "    required_files = depset(\n"
-        "        direct=arg_files + env_files, transitive=header_inputs(tgt, ctx)\n"
+        "        direct=arg_files + env_files,\n"
+        "        transitive=header_inputs(tgt, ctx)\n"
+        "        + [action.inputs for action in relevant_actions],\n"
         "    )\n",
     ),
     (
