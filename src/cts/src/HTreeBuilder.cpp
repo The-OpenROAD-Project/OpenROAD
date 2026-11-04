@@ -1614,14 +1614,17 @@ void HTreeBuilder::applyModelBuffering()
                leafClusterCount_);
   }
 
-  const std::vector<LevelBuffering::Plan> plans
-      = levelBuffering_->solve(lengths,
-                               fanouts,
-                               leafLoad,
-                               leafLoadSigma,
-                               std::max(leafLoadMax, leafLoad),
-                               /* root_slew */ 0.0,
-                               leaf);
+  LevelBuffering::RootStage root;
+  const std::vector<LevelBuffering::Plan> plans = levelBuffering_->solve(
+      lengths,
+      fanouts,
+      leafLoad,
+      leafLoadSigma,
+      std::max(leafLoadMax, leafLoad),
+      /* root_slew */ 0.0,
+      leaf,
+      levelBuffering_->findCell(options_->getRootBuffer()),
+      &root);
 
   if (logger_->debugCheck(CTS, "shadow", 1)) {
     logger_->report(
@@ -1631,6 +1634,13 @@ void HTreeBuilder::applyModelBuffering()
         leafLoad,
         leafLoadSigma,
         std::max(leafLoadMax, leafLoad));
+    if (root.cell != nullptr) {
+      logger_->report("root {} driving {:.4e} F: delay {:.4e} out_slew {:.4e}",
+                      root.cell->name(),
+                      root.load,
+                      root.delay,
+                      root.out_slew);
+    }
     logger_->report("{:>5} {:>10} {:>4} {:>7} {:>12} {:>12} {:>12} {:>18}",
                     "level",
                     "len(dbu)",
@@ -1643,7 +1653,7 @@ void HTreeBuilder::applyModelBuffering()
     for (size_t k = 0; k < plans.size(); ++k) {
       logger_->report(
           "{:>5} {:>10.0f} {:>4} {:>7} {:>12.4e} {:>12.4e} {:>12.4e} {:>18}",
-          k,
+          k + 1,  // tree level; the root is level 0
           lengths[k],
           fanouts[k],
           plans[k].feasible ? plans[k].count : -1,

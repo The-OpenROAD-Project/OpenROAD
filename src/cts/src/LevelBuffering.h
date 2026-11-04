@@ -123,13 +123,27 @@ class LevelBuffering
     bool valid() const { return cell != nullptr && load > 0.0; }
   };
 
+  // The level-0 buffer that drives fanouts[0] level-1 segments.
+  struct RootStage
+  {
+    sta::LibertyCell* cell = nullptr;
+    double load = 0.0;
+    double delay = 0.0;
+    double out_slew = 0.0;
+  };
+
+  // root_cell: the root master actually built.  When set, root_slew is the
+  // edge at its input and level 1 is entered with the root's output edge on
+  // that option's load.  When null, root_slew is the edge entering level 1.
   std::vector<Plan> solve(const std::vector<double>& lengths_dbu,
                           const std::vector<int>& fanouts,
                           double leaf_load,
                           double leaf_load_sigma,
                           double leaf_load_max,
                           double root_slew,
-                          const LeafStage& leaf) const;
+                          const LeafStage& leaf,
+                          sta::LibertyCell* root_cell = nullptr,
+                          RootStage* root = nullptr) const;
 
  private:
   // One entry on a level's Pareto frontier: a choice at this level plus the
@@ -162,7 +176,8 @@ class LevelBuffering
   };
 
   // Candidate options for one level given the load it must drive, and the
-  // dispersion of that load across branches.
+  // dispersion of that load across branches.  With root_cell set the level is
+  // driven by the root, and in_slew is the root's input edge.
   std::vector<Option> expand(double length_dbu,
                              double load_cap,
                              double load_sigma,
@@ -170,13 +185,21 @@ class LevelBuffering
                              double child_span_dbu = 0.0,
                              bool tail = false,
                              const LeafStage* leaf = nullptr,
-                             double limit_load = 0.0) const;
+                             double limit_load = 0.0,
+                             sta::LibertyCell* root_cell = nullptr,
+                             double root_fanout = 1.0) const;
 
   // Delay and slew of the leaf stage entered with in_slew.  Uses the real
   // calculator over the cluster star, so it is the same machinery as any
   // buffered trunk stage.
   ClockDelayModel::StageResult leafStage(const LeafStage& leaf,
                                          double in_slew) const;
+
+  // The root driving root_fanout level-1 segments of seg_in_cap each.
+  ClockDelayModel::Result rootDrive(sta::LibertyCell* root_cell,
+                                    double root_fanout,
+                                    double seg_in_cap,
+                                    double in_slew) const;
 
   // Drop options that another option beats on every axis.
   static void prune(std::vector<Option>& options);

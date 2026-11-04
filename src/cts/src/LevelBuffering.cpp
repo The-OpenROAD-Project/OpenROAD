@@ -383,6 +383,14 @@ ClockDelayModel::StageResult LevelBuffering::leafStage(
   return r;
 }
 
+ClockDelayModel::Result LevelBuffering::rootDrive(sta::LibertyCell* root_cell,
+                                                  const double root_fanout,
+                                                  const double seg_in_cap,
+                                                  const double in_slew) const
+{
+  return model_->bufferDelay(root_cell, root_fanout * seg_in_cap, in_slew);
+}
+
 std::vector<LevelBuffering::Option> LevelBuffering::expand(
     const double length_dbu,
     const double load_cap,
@@ -391,11 +399,28 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
     const double child_span_dbu,
     const bool tail,
     const LeafStage* leaf,
-    const double limit_load) const
+    const double limit_load,
+    sta::LibertyCell* root_cell,
+    const double root_fanout) const
 {
   std::vector<Option> options;
   // Limits hold on the heaviest branch, not just the mean one.
   const bool check_heaviest = limit_load > load_cap;
+
+  // Edge entering this level for one candidate.  Driven by the root, it is
+  // the root's output on the load that candidate presents; in_cap does not
+  // depend on slew, so one evaluation at the input edge gives that load.
+  const auto entry_slew = [&](sta::LibertyCell* master, const int count) {
+    if (root_cell == nullptr) {
+      return in_slew;
+    }
+    const Plan probe
+        = evaluate(master, count, length_dbu, load_cap, in_slew, tail);
+    if (!probe.feasible) {
+      return in_slew;
+    }
+    return rootDrive(root_cell, root_fanout, probe.in_cap, in_slew).out_slew;
+  };
 
   // Longest wire the most restrictive candidate can drive.  rsz's
   // findMaxWireLength() takes the same minimum over buffers, and
@@ -425,13 +450,14 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
   // the tree -- is never priced anywhere.
   const auto sensitivity = [&](const Plan& plan,
                                sta::LibertyCell* master,
-                               const int count) {
+                               const int count,
+                               const double slew) {
     if (load_sigma <= 0.0 || load_cap <= 0.0) {
       return 0.0;
     }
     const double step = 0.05 * load_cap;
     const Plan bumped
-        = evaluate(master, count, length_dbu, load_cap + step, in_slew, tail);
+        = evaluate(master, count, length_dbu, load_cap + step, slew, tail);
     if (!bumped.feasible) {
       return 0.0;
     }
@@ -500,7 +526,8 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
     return s;
   };
 
-  Plan unbuffered = evaluate(nullptr, 0, length_dbu, load_cap, in_slew);
+  const double unbuffered_slew = entry_slew(nullptr, 0);
+  Plan unbuffered = evaluate(nullptr, 0, length_dbu, load_cap, unbuffered_slew);
   // The parent's net reaches across this segment and everything unbuffered
   // below it.  Past the bound, rsz would buffer it after the fact.
   const double unbuffered_span = length_dbu + child_span_dbu;
@@ -508,7 +535,8 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
     unbuffered.feasible = false;
   }
   if (unbuffered.feasible && check_heaviest
-      && !evaluate(nullptr, 0, length_dbu, limit_load, in_slew).feasible) {
+      && !evaluate(nullptr, 0, length_dbu, limit_load, unbuffered_slew)
+              .feasible) {
     unbuffered.feasible = false;
   }
   if (unbuffered.feasible) {
@@ -517,7 +545,7 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
     // Unbuffered, the parent sees the subtree itself, so the dispersion passes
     // through undamped as well as costing delay here.
     option.in_cap_sigma = load_sigma;
-    option.skew = sensitivity(unbuffered, nullptr, 0);
+    option.skew = sensitivity(unbuffered, nullptr, 0, unbuffered_slew);
     options.push_back(option);
   }
 
@@ -537,7 +565,8 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
 
     double best_delay = 0.0;
     for (int count = min_count; count <= kMaxBuffersPerSegment; ++count) {
-      Plan plan = evaluate(master, count, length_dbu, load_cap, in_slew, tail);
+      const double slew = entry_slew(master, count);
+      Plan plan = evaluate(master, count, length_dbu, load_cap, slew, tail);
       if (!plan.feasible) {
         continue;
       }
@@ -552,7 +581,7 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
         continue;
       }
       if (check_heaviest
-          && !evaluate(master, count, length_dbu, limit_load, in_slew, tail)
+          && !evaluate(master, count, length_dbu, limit_load, slew, tail)
                   .feasible) {
         continue;
       }
@@ -565,7 +594,7 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
       // value a buffer adds beyond drive strength, and it is what the old
       // delay+area objective never priced.  The stage still pays for the
       // dispersion it drives itself.
-      option.skew = sensitivity(plan, master, count);
+      option.skew = sensitivity(plan, master, count, slew);
       options.push_back(option);
     }
   }
@@ -624,13 +653,17 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
     const double leaf_load_sigma,
     const double leaf_load_max,
     const double root_slew,
-    const LeafStage& leaf) const
+    const LeafStage& leaf,
+    sta::LibertyCell* root_cell,
+    RootStage* root) const
 {
   const int levels = static_cast<int>(lengths_dbu.size());
   std::vector<Plan> plans(levels);
   if (levels == 0) {
     return plans;
   }
+  // The root drives fanouts[0] level-1 segments.
+  const double root_fanout = std::max(fanouts[0], 1);
 
   // Instances of each level's segment in the whole tree, so area is counted
   // per tree rather than per path.  fanouts[k] is level-k segments per
@@ -684,7 +717,9 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
                              /* child_span_dbu */ 0.0,
                              /* tail */ true,
                              leaf.valid() ? &leaf : nullptr,
-                             leaf_load_max);
+                             leaf_load_max,
+                             k == 0 ? root_cell : nullptr,
+                             root_fanout);
         std::vector<Option> buffered;
         for (const Option& option : frontier[k]) {
           if (option.plan.count > 0) {
@@ -740,8 +775,16 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
           // The parent's net fans out to `fan` copies of whatever wire the
           // child leaves unbuffered.
           const double child_span = fan * child.span_dbu;
-          std::vector<Option> here
-              = expand(lengths_dbu[k], load, load_sigma, slews[k], child_span);
+          std::vector<Option> here = expand(lengths_dbu[k],
+                                            load,
+                                            load_sigma,
+                                            slews[k],
+                                            child_span,
+                                            /* tail */ false,
+                                            /* leaf */ nullptr,
+                                            /* limit_load */ 0.0,
+                                            k == 0 ? root_cell : nullptr,
+                                            root_fanout);
           for (Option& option : here) {
             option.delay = child.delay + option.plan.delay;
             option.area = child.area + option.plan.area * branches[k];
@@ -771,15 +814,21 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
     // blind spot the greedy rule had, just relocated to the root -- which is
     // why the DP alone did not change the answer.
     //
-    // The charge uses the fastest master available on that load, so it is a
-    // lower bound on what the real root driver will pay.
+    // The root drives root_fanout copies of frontier[0]'s in_cap.  With the
+    // root master known it is charged directly; otherwise the fastest master
+    // on that load stands in, a lower bound on what the real root pays.
     const auto root_cost = [&](const Option& option) {
       double best = 0.0;
-      for (sta::LibertyCell* master : buffers_) {
-        const double delay
-            = model_->bufferDelay(master, option.in_cap, root_slew).delay;
-        if (best == 0.0 || delay < best) {
-          best = delay;
+      if (root_cell != nullptr) {
+        best
+            = rootDrive(root_cell, root_fanout, option.in_cap, root_slew).delay;
+      } else {
+        for (sta::LibertyCell* master : buffers_) {
+          const double delay
+              = rootDrive(master, root_fanout, option.in_cap, root_slew).delay;
+          if (best == 0.0 || delay < best) {
+            best = delay;
+          }
         }
       }
       return option.delay + best + kSkewWeight * option.skew;
@@ -874,6 +923,17 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
   // worth taking -- see LoadDrivenBufferingPlan.md.  What it does fix is the
   // plan being lied about, which is the primary diagnostic for all of this.
   double slew = root_slew;
+  if (root_cell != nullptr && plans[0].feasible) {
+    const ClockDelayModel::Result drive
+        = rootDrive(root_cell, root_fanout, plans[0].in_cap, root_slew);
+    slew = drive.out_slew;
+    if (root != nullptr) {
+      root->cell = root_cell;
+      root->load = root_fanout * plans[0].in_cap;
+      root->delay = drive.delay;
+      root->out_slew = drive.out_slew;
+    }
+  }
   for (int k = 0; k < levels; ++k) {
     if (!plans[k].feasible) {
       break;
