@@ -14,6 +14,8 @@ usage: $0 static <TOKEN>
                             Bazel and upload it. static-bazel is an alias.
                             COVERITY_CC selects the host clang that records
                             the commands (default /usr/lib/llvm-18/bin/clang).
+                            COVERITY_JOBS limits the replay processes
+                            (default: the CPU count).
   upload <TOKEN> [VERSION]  Upload an existing openroad.tgz capture.
   test                      Run the tests for this script.
 
@@ -51,7 +53,10 @@ _coverity_bazel() {
     # module errors that cov-emit cannot handle, so the capture turns them
     # off. The host compiler warns on flags that the hermetic one accepts.
     local cc="${COVERITY_CC:-/usr/lib/llvm-18/bin/clang}"
-    cov-build --dir cov-int --bazel bazelisk build \
+    # cov-build replays with one process per host CPU, which ignores a
+    # container CPU limit, and 48 replay processes need more than 64 GiB.
+    local jobs="${COVERITY_JOBS:-$(getconf _NPROCESSORS_ONLN)}"
+    cov-build --dir cov-int "--replay-processes=${jobs}" --bazel bazelisk build \
         "${rules_args[@]}" \
         --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0 \
         "--repo_env=CC=${cc}" \

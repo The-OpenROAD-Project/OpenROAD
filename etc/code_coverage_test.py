@@ -26,7 +26,9 @@ class CodeCoverageTest(unittest.TestCase):
                 self.assertTrue(archive_exists)
                 self.assertEqual(version, "0123456789abcdef\n")
                 self.assertIn(
-                    "cov-build --dir cov-int --bazel bazelisk build", commands
+                    f"cov-build --dir cov-int --replay-processes={os.cpu_count()}"
+                    " --bazel bazelisk build",
+                    commands,
                 )
                 self.assertIn("--inject_repository=rules_coverity=", commands)
                 self.assertIn(
@@ -52,6 +54,12 @@ class CodeCoverageTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--repo_env=CC=/opt/llvm/bin/clang ", commands)
         self.assertIn("--repo_env=CXX=/opt/llvm/bin/clang++ ", commands)
+
+    def test_static_limits_the_replay_processes(self):
+        result, _, _, commands = self._run("static", extra_env={"COVERITY_JOBS": "24"})
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("cov-build --dir cov-int --replay-processes=24 --bazel", commands)
 
     def test_no_argument_shows_usage(self):
         result, archive_exists, _, commands = self._run(None)
