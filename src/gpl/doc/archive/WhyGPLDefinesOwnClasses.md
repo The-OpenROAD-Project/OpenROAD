@@ -1,5 +1,8 @@
 # 为什么 GPL 要单独定义 class Instance, Pin, Net 而不是直接使用 ODB 中的 class？
 
+> 历史学习笔记（2026-11-07 归档）：数据模型设计要点已并入开发者入门；本文的对象大小、缓存命中率及加速倍数未作实测验证，不应作为性能结论。
+> 源码摘录、行号和接口可能已变化，以当前源码为准。当前入口：[开发者入门](../GlobalPlacementOnboarding.md)。
+
 > **源文件**: `src/gpl/src/placerBase.h` (GPL 轻量类定义), `src/gpl/src/placerBase.cpp` (初始化与转换层)
 > **对比对象**: `src/odb/include/odb/db.h` (ODB 公开 API), `src/odb/src/db/dbInst.h`, `src/odb/src/db/dbNet.h` 等 (ODB 内部数据结构)
 > **模块**: OpenROAD GPL (Global Placement) 全局布局器

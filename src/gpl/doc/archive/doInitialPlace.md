@@ -1,5 +1,8 @@
 # Replace::doInitialPlace 技术文档
 
+> 历史学习笔记（2026-11-07 归档）：初始布局调用链已并入开发者入门；保留本文的算法推导供深入阅读参考。
+> 源码摘录、行号和接口可能已变化，以当前源码为准。当前入口：[开发者入门](../GlobalPlacementOnboarding.md)。
+
 ## 1. 概述
 
 `Replace::doInitialPlace` 是 OpenROAD GPL (Global Placement) 模块中**初始布局**的入口函数。它负责在合法化（legalization）和详细布局（detailed placement）之前，为所有可布放的标准单元实例计算一个近似最优的初始位置。

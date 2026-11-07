@@ -1,5 +1,8 @@
 # PlacerBase 初始化过程详解
 
+> 历史学习笔记（2026-11-07 归档）：区域数据初始化要点已并入开发者入门；保留本文供历史源码阅读参考。
+> 源码摘录、行号和接口可能已变化，以当前源码为准。当前入口：[开发者入门](../GlobalPlacementOnboarding.md)。
+
 > 模块：GPL (Global Placement)
 > 源文件：`src/gpl/src/placerBase.h`, `src/gpl/src/placerBase.cpp`
 

@@ -1,5 +1,8 @@
 # PlacerBaseCommon::init() 初始化流程文档
 
+> 历史学习笔记（2026-11-07 归档）：共享数据初始化要点已并入开发者入门；保留本文供历史源码阅读参考。
+> 源码摘录、行号和接口可能已变化，以当前源码为准。当前入口：[开发者入门](../GlobalPlacementOnboarding.md)。
+
 > 源文件：`src/gpl/src/placerBase.cpp`（第 752–998 行）
 > 模块：OpenROAD GPL（全局布局器 Global Placement）主数据结构初始化
 > 调用时机：在 `PlacerBaseCommon` 构造函数末尾被直接调用，负责把 OpenDB 中的物理设计数据转换为 GPL 内部使用的 `Instance` / `Pin` / `Net` / `Die` 数据结构。

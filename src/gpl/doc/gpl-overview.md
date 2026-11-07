@@ -2,7 +2,7 @@
 
 `gpl`（Global Placement，全局布局）在给定版图空间内安排单元的整体分布，尽量让相连的单元靠近、空间利用均衡，并兼顾时序和后续可布线性。其结果为详细布局和布线提供基础。
 
-本文依据 OpenROAD 提交 `a5a08e8356` 的文档与源码编写。配置说明见 [GPL README](../README.md)。
+本文依据 OpenROAD 提交 `a5a08e8356` 的文档与源码编写。配置说明见 [GPL README](../README.md)，源码阅读与测试路径见 [开发者入门](GlobalPlacementOnboarding.md)。
 
 ## 1. 为什么布局会影响芯片性能？
 
