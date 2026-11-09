@@ -39,6 +39,8 @@ global_placement
 | 非线性布局 | [nesterovBase.cpp](../src/nesterovBase.cpp)、[nesterovPlace.cpp](../src/nesterovPlace.cpp)：线长/密度计算、迭代、回退与收敛 |
 | 可选反馈 | [timingBase.cpp](../src/timingBase.cpp)、[routeBase.cpp](../src/routeBase.cpp)：关键网络加权、单元面积膨胀及状态恢复 |
 
+初始布局的执行流程、B2B 矩阵推导和收敛条件见 [Replace::doInitialPlace 技术文档](doInitialPlace.md)。
+
 ## 3. 先分清数据模型
 
 OpenDB 保存设计数据；GPL 的自有对象承载布局所需的几何缓存、索引和算法状态。这样可以统一处理引脚类型、表达虚拟对象，并将迭代状态与数据库对象分开。具体性能收益需要测量，不能仅凭类大小推断。
