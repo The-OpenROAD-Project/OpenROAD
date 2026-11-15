@@ -32,6 +32,7 @@ foreach {id options} {
   64 {-storage_cell DFFASRHQNx1_ASAP7_75t_R -reset_value -1}
   64 {-storage_cell DFFASRHQNx1_ASAP7_75t_R -reset_value 0x}
   100 {-storage_cell DFFASRHQNx1_ASAP7_75t_R -reset_value 0x1ff}
+  112 {-bit_read_rows_per_segment 8}
 } {
   set args [dict merge $base $options]
   if { ![catch { generate_ram {*}$args } message] } {

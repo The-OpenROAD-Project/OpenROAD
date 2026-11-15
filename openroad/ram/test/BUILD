@@ -41,6 +41,7 @@ PASSFAIL_TESTS = [
     "fold_ten_groups_asap7",
     "fold_odd_groups_asap7",
     "read_drive_asap7",
+    "segmentation_nangate45",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
@@ -152,6 +153,11 @@ filegroup(
                 "//test:asap7_nldm_data",
             ],
             "reset_nangate45": [
+                "Nangate45/Nangate45.lef",
+                "Nangate45/Nangate45_tech.lef",
+                "Nangate45/Nangate45_typ.lib",
+            ],
+            "segmentation_nangate45": [
                 "Nangate45/Nangate45.lef",
                 "Nangate45/Nangate45_tech.lef",
                 "Nangate45/Nangate45_typ.lib",
