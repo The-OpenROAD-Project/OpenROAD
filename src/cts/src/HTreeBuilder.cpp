@@ -1579,7 +1579,7 @@ void HTreeBuilder::applyModelBuffering()
              branchesWithSinks);
   if (leafLoad <= 0.0) {
     logger_->warn(CTS,
-                  545,
+                  552,
                   "Cannot estimate leaf load for clock {}; keeping "
                   "characterization-based buffering.",
                   clock_.getName());

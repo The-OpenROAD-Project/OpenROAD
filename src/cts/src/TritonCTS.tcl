@@ -434,7 +434,7 @@ proc clock_tree_synthesis { args } {
   if { [info exists keys(-buffering)] } {
     set mode $keys(-buffering)
     if { $mode ni {lut model} } {
-      utl::error CTS 544 "-buffering must be lut or model."
+      utl::error CTS 549 "-buffering must be lut or model."
     }
     cts::set_buffering_mode $mode
   }
