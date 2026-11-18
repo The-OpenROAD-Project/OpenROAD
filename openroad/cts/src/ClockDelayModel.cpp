@@ -181,11 +181,11 @@ bool ClockDelayModel::ensureScratch() const
   }
   debugPrint(logger_, CTS, "shadow", 1, "delay-calc scratch network ready");
 
-  sta::StringSeq scene_names;
-  for (sta::Scene* s : sta_->scenes()) {
-    scene_names.emplace_back(s->name().c_str());
+  // Same scenes in the same order so liberty indices line up with sta_.
+  for (const sta::Scene* s : sta_->scenes()) {
+    scratch_sta_->makeScene(s->name(), "default", {}, {}, "", "");
   }
-  scratch_sta_->makeScenes(scene_names);
+  scratch_sta_->setCmdScene(scratch_sta_->scenes()[0]);
   return true;
 }
 
