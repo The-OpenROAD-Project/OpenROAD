@@ -21,6 +21,7 @@
 #include "map/mio/mio.h"
 #include "map/scl/sclLib.h"
 #include "misc/vec/vecPtr.h"
+#include "odb/db.h"
 #include "sta/Liberty.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/PortDirection.hh"
@@ -416,11 +417,15 @@ class StaNetlistInserter
   StaNetlistInserter(abc::Abc_Ntk_t* abc_network,
                      sta::dbNetwork* network,
                      sta::Instance* parent_instance,
+                     std::vector<sta::Net*>& primary_inputs,
+                     std::vector<sta::Net*>& primary_outputs,
                      utl::UniqueName& unique_name,
                      utl::Logger* logger)
       : abc_network_(abc_network),
         network_(network),
         parent_instance_(parent_instance),
+        primary_inputs_(primary_inputs),
+        primary_outputs_(primary_outputs),
         unique_name_(unique_name),
         logger_(logger)
   {
@@ -446,13 +451,20 @@ class StaNetlistInserter
       const std::unordered_map<abc::Mio_Gate_t*, std::vector<std::string>>&
           gate_to_port_order);
 
+  void ConnectInstancePortToNet(sta::Instance* instance,
+                                sta::LibertyPort* port,
+                                sta::Net* sta_net);
+
   abc::Abc_Ntk_t* abc_network_;
   sta::dbNetwork* network_;
   sta::Instance* parent_instance_;
+  std::vector<sta::Net*>& primary_inputs_;
+  std::vector<sta::Net*>& primary_outputs_;
   utl::UniqueName& unique_name_;
   utl::Logger* logger_;
   std::unordered_map<abc::Abc_Obj_t*, sta::Instance*> instances_;
   std::unordered_map<abc::Abc_Obj_t*, sta::Net*> nets_;
+  std::unordered_map<sta::Net*, odb::dbNet*> mod_net_to_flat_net_;
 };
 
 void StaNetlistInserter::CreateInstances()
@@ -490,6 +502,20 @@ void StaNetlistInserter::CreateInstances()
 
 void StaNetlistInserter::CreateNets()
 {
+  std::unordered_map<std::string, sta::Net*> path_name_to_pi;
+  std::unordered_map<std::string, sta::Net*> path_name_to_po;
+
+  if (network_->hasHierarchy()) {
+    // In hierarchical designs `network->findNet(network->pathName(net))` might
+    // return nullptr due to name differences between `network->pathName(net)`
+    // and what `network->findNet()` expects. Use separate map instead
+    for (sta::Net* pi_net : primary_inputs_) {
+      path_name_to_pi[network_->pathName(pi_net)] = pi_net;
+    }
+    for (sta::Net* po_net : primary_outputs_) {
+      path_name_to_po[network_->pathName(po_net)] = po_net;
+    }
+  }
   // Get primary input and output nets
   for (int i = 0; i < abc::Abc_NtkObjNumMax(abc_network_); i++) {
     abc::Abc_Obj_t* node_obj = abc::Abc_NtkObj(abc_network_, i);
@@ -514,7 +540,23 @@ void StaNetlistInserter::CreateNets()
     }
 
     const std::string net_name = abc::Abc_ObjName(net_obj);
-    sta::Net* net = network_->findNet(net_name);
+    sta::Net* net = nullptr;
+    if (network_->hasHierarchy()) {
+      if (abc::Abc_ObjIsPo(node_obj)) {
+        if (auto po_it = path_name_to_po.find(net_name);
+            po_it != path_name_to_po.end()) {
+          net = po_it->second;
+        }
+      } else if (abc::Abc_ObjIsPi(node_obj)) {
+        if (auto pi_it = path_name_to_pi.find(net_name);
+            pi_it != path_name_to_pi.end()) {
+          net = pi_it->second;
+        }
+      }
+    } else {
+      net = network_->findNet(net_name);
+    }
+
     if (!net) {
       logger_->error(utl::CUT, 34, "Cannot find primary net {}", net_name);
     }
@@ -537,6 +579,26 @@ void StaNetlistInserter::CreateNets()
                                           parent_instance_);
     nets_[node_obj] = sta_net;
   }
+
+  // Preserve mod net to flat net mapping at the cut boundary before removal
+  // of the cut, to be able to assocciate them later while connecting
+  // resynthesized cut, because deleting cut might break this association
+  for (const auto& [_, sta_net] : nets_) {
+    odb::dbNet* flat_net = nullptr;
+    odb::dbModNet* mod_net = nullptr;
+    network_->staToDb(sta_net, flat_net, mod_net);
+    if (mod_net != nullptr) {
+      if (odb::dbNet* related_net = mod_net->findRelatedNet();
+          related_net != nullptr) {
+        mod_net_to_flat_net_[sta_net] = related_net;
+      } else {
+        logger_->error(utl::CUT,
+                       57,
+                       "Mod net {} has no related flat net",
+                       mod_net->getName());
+      }
+    }
+  }
 }
 
 void StaNetlistInserter::ConnectInstances()
@@ -557,6 +619,26 @@ void StaNetlistInserter::ConnectInstances()
 
   for (const auto& [abc_obj, sta_instance] : sorted_new_instances) {
     ConnectInstance(abc_obj, sta_instance, gate_to_port_order);
+  }
+}
+
+void StaNetlistInserter::ConnectInstancePortToNet(sta::Instance* instance,
+                                                  sta::LibertyPort* port,
+                                                  sta::Net* sta_net)
+{
+  sta::Pin* pin = network_->findPin(instance, port->name());
+  if (pin == nullptr) {
+    logger_->error(utl::CUT,
+                   56,
+                   "Cannot find pin {}/{}.",
+                   network_->pathName(instance),
+                   port->name());
+  }
+  if (auto it = mod_net_to_flat_net_.find(sta_net);
+      it != mod_net_to_flat_net_.end()) {
+    network_->connectPin(pin, network_->dbToSta(it->second), sta_net);
+  } else {
+    network_->connectPin(pin, sta_net);
   }
 }
 
@@ -609,7 +691,7 @@ void StaNetlistInserter::ConnectInstance(
                      abc::Abc_ObjName(net));
     }
 
-    network_->connect(sta_instance, port, nets_.at(net));
+    ConnectInstancePortToNet(sta_instance, port, nets_.at(net));
     i++;
   }
 
@@ -637,7 +719,7 @@ void StaNetlistInserter::ConnectInstance(
                    abc::Abc_ObjName(net));
   }
 
-  network_->connect(sta_instance, output_port, nets_.at(net));
+  ConnectInstancePortToNet(sta_instance, output_port, nets_.at(net));
 }
 
 void DeleteExistingLogicCut(sta::dbNetwork* network,
@@ -765,8 +847,13 @@ void LogicCut::InsertMappedAbcNetwork(abc::Abc_Ntk_t* abc_network,
 
   sta::Instance* parent_instance
       = GetLogicalParentInstance(cut_instances_, network, logger);
-  StaNetlistInserter inserter(
-      abc_network, network, parent_instance, unique_name, logger);
+  StaNetlistInserter inserter(abc_network,
+                              network,
+                              parent_instance,
+                              primary_inputs_,
+                              primary_outputs_,
+                              unique_name,
+                              logger);
   inserter.CreateInstances();
   inserter.CreateNets();
 

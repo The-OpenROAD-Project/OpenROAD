@@ -12,6 +12,8 @@
 #include "cut/logic_cut.h"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "odb/PtrSetMap.h"
+#include "odb/db.h"
 #include "sta/Bfs.hh"
 #include "sta/Graph.hh"
 #include "sta/GraphClass.hh"
@@ -60,7 +62,8 @@ LogicExtractorFactory& LogicExtractorFactory::AppendEndpoint(
 }
 
 std::vector<sta::Vertex*> LogicExtractorFactory::GetCutVertices(
-    AbcLibrary& abc_network)
+    AbcLibrary& abc_network,
+    odb::dbModule* module)
 {
   cut::SearchPredCombAbcSupport pred(
       open_sta_, &abc_network, open_sta_->graph());
@@ -69,11 +72,24 @@ std::vector<sta::Vertex*> LogicExtractorFactory::GetCutVertices(
     iter.enqueue(end_point);
   }
 
+  sta::dbNetwork* network = open_sta_->getDbNetwork();
+
   std::vector<sta::Vertex*> cut_vertices;
   while (iter.hasNext()) {
     sta::Vertex* vertex = iter.next();
-    iter.enqueueAdjacentVertices(vertex);
-    cut_vertices.push_back(vertex);
+    if (module == nullptr) {
+      iter.enqueueAdjacentVertices(vertex);
+      cut_vertices.push_back(vertex);
+    } else {
+      odb::dbITerm* iterm = nullptr;
+      odb::dbBTerm* bterm = nullptr;
+      odb::dbModITerm* moditerm = nullptr;
+      network->staToDb(vertex->pin(), iterm, bterm, moditerm);
+      if (iterm && iterm->getInst()->getModule() == module) {
+        iter.enqueueAdjacentVertices(vertex);
+        cut_vertices.push_back(vertex);
+      }
+    }
   }
   return cut_vertices;
 }
@@ -179,7 +195,8 @@ sta::Vertex* GetConstantVertexIfExists(sta::dbNetwork* network,
 // included remove the while loop below.
 std::vector<sta::Vertex*> LogicExtractorFactory::AddMissingVertices(
     std::vector<sta::Vertex*>& cut_vertices,
-    AbcLibrary& abc_library)
+    AbcLibrary& abc_library,
+    odb::dbModule* module)
 {
   std::vector<sta::Vertex*> result(cut_vertices.begin(), cut_vertices.end());
   sta::dbNetwork* network = open_sta_->getDbNetwork();
@@ -229,6 +246,17 @@ std::vector<sta::Vertex*> LogicExtractorFactory::AddMissingVertices(
           = GetConstantVertexIfExists(network, vertex, abc_library, logger_);
       if (!constant_vertex) {
         continue;
+      }
+
+      // Don't pull vertices from other modules in hierarchical mode
+      if (module != nullptr) {
+        odb::dbITerm* iterm = nullptr;
+        odb::dbBTerm* bterm = nullptr;
+        odb::dbModITerm* moditerm = nullptr;
+        network->staToDb(constant_vertex->pin(), iterm, bterm, moditerm);
+        if (iterm && iterm->getInst()->getModule() != module) {
+          continue;
+        }
       }
 
       result.push_back(constant_vertex);
@@ -359,8 +387,51 @@ std::vector<sta::Vertex*> LogicExtractorFactory::FilterVerticesOnEndpointCells(
   return result;
 }
 
+// If net is dbModNet find a dbModNet that is a part of the same connection in
+// selected module
+sta::Net* LogicExtractorFactory::ResolveModuleNet(sta::Net* net,
+                                                  odb::dbModule* module)
+{
+  sta::dbNetwork* network = open_sta_->getDbNetwork();
+
+  if (module == nullptr) {
+    return net;
+  }
+
+  odb::dbNet* flat_net = nullptr;
+  odb::dbModNet* mod_net = nullptr;
+  network->staToDb(net, flat_net, mod_net);
+
+  if (mod_net != nullptr && mod_net->getParent() == module) {
+    return net;
+  }
+
+  if (flat_net == nullptr) {
+    if (mod_net == nullptr) {
+      return net;
+    }
+    flat_net = mod_net->findRelatedNet();
+    if (flat_net == nullptr) {
+      return net;
+    }
+  } else {
+    return net;
+  }
+
+  odb::PtrSet<odb::dbModNet> related_mod_nets;
+  flat_net->findRelatedModNets(related_mod_nets);
+  for (odb::dbModNet* related_mod_net : related_mod_nets) {
+    if (related_mod_net->getParent() == module) {
+      return network->dbToSta(related_mod_net);
+    }
+  }
+
+  return network->dbToSta(flat_net);
+}
+
 std::vector<sta::Net*> LogicExtractorFactory::ConvertIoPinsToNets(
-    std::vector<sta::Pin*>& primary_io_pins)
+    std::vector<sta::Pin*>& primary_io_pins,
+    odb::dbModule* module)
 {
   sta::dbNetwork* network = open_sta_->getDbNetwork();
 
@@ -383,7 +454,7 @@ std::vector<sta::Net*> LogicExtractorFactory::ConvertIoPinsToNets(
                      network->name(pin));
     }
 
-    primary_input_nets.insert(net);
+    primary_input_nets.insert(ResolveModuleNet(net, module));
   }
 
   std::vector<sta::Net*> result;
@@ -392,14 +463,15 @@ std::vector<sta::Net*> LogicExtractorFactory::ConvertIoPinsToNets(
   return result;
 }
 
-LogicCut LogicExtractorFactory::BuildLogicCut(AbcLibrary& abc_network)
+LogicCut LogicExtractorFactory::BuildLogicCut(AbcLibrary& abc_network,
+                                              odb::dbModule* module)
 {
   open_sta_->ensureGraph();
   open_sta_->ensureLevelized();
 
-  std::vector<sta::Vertex*> cut_vertices = GetCutVertices(abc_network);
+  std::vector<sta::Vertex*> cut_vertices = GetCutVertices(abc_network, module);
   // Dealing with constant cells 1/0 and disabled timing paths.
-  cut_vertices = AddMissingVertices(cut_vertices, abc_network);
+  cut_vertices = AddMissingVertices(cut_vertices, abc_network, module);
   cut_vertices = FilterVerticesOnEndpointCells(cut_vertices);
 
   std::vector<sta::Pin*> primary_inputs = GetPrimaryInputs(cut_vertices);
@@ -413,9 +485,9 @@ LogicCut LogicExtractorFactory::BuildLogicCut(AbcLibrary& abc_network)
       = FilterUndrivenOutputs(primary_outputs, cut_instances);
 
   std::vector<sta::Net*> primary_input_nets
-      = ConvertIoPinsToNets(primary_inputs);
+      = ConvertIoPinsToNets(primary_inputs, module);
   std::vector<sta::Net*> primary_output_nets
-      = ConvertIoPinsToNets(filtered_primary_outputs);
+      = ConvertIoPinsToNets(filtered_primary_outputs, module);
 
   return LogicCut(std::move(primary_input_nets),
                   std::move(primary_output_nets),
