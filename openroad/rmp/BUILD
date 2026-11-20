@@ -23,6 +23,7 @@ cc_library(
         "//openroad/cut",
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
+        "//openroad/odb/src/db",
         "//openroad/rsz",
         "//openroad/sta:opensta_lib",
         "//openroad/utl",

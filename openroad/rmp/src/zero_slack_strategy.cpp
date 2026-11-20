@@ -47,6 +47,9 @@ void ZeroSlackStrategy::OptimizeDesign(sta::dbSta* sta,
     return;
   }
 
+  auto modules = network->block()->getModules();
+  auto module_endpoints = AssignVerticesToModules(network, candidate_vertices);
+
   cut::AbcLibraryFactory factory(logger);
   factory.AddDbSta(sta);
   factory.AddResizer(resizer);
@@ -58,27 +61,30 @@ void ZeroSlackStrategy::OptimizeDesign(sta::dbSta* sta,
   sta->search()->arrivalsInvalid();
   sta->search()->endpointsInvalid();
 
-  cut::LogicExtractorFactory logic_extractor(sta, logger);
-  for (sta::Vertex* negative_endpoint : candidate_vertices) {
-    logic_extractor.AppendEndpoint(negative_endpoint);
+  for (auto* mod : modules) {
+    cut::LogicExtractorFactory logic_extractor(sta, logger);
+    for (sta::Vertex* negative_endpoint : module_endpoints[mod]) {
+      logic_extractor.AppendEndpoint(negative_endpoint);
+    }
+
+    cut::LogicCut cut = logic_extractor.BuildLogicCut(abc_library, mod);
+
+    if (cut.IsEmpty()) {
+      logger->warn(utl::RMP,
+                   1032,
+                   "Logic cut is empty after extraction, nothing to do.");
+      continue;
+    }
+
+    utl::UniquePtrWithDeleter<abc::Abc_Ntk_t> mapped_abc_network
+        = cut.BuildMappedAbcNetwork(abc_library, network, logger);
+
+    DelayOptimizationStrategy strategy;
+    utl::UniquePtrWithDeleter<abc::Abc_Ntk_t> remapped
+        = strategy.Optimize(mapped_abc_network.get(), abc_library, logger);
+
+    cut.InsertMappedAbcNetwork(
+        remapped.get(), abc_library, network, name_generator, logger);
   }
-
-  cut::LogicCut cut = logic_extractor.BuildLogicCut(abc_library);
-
-  if (cut.IsEmpty()) {
-    logger->warn(
-        utl::RMP, 1032, "Logic cut is empty after extraction, nothing to do.");
-    return;
-  }
-
-  utl::UniquePtrWithDeleter<abc::Abc_Ntk_t> mapped_abc_network
-      = cut.BuildMappedAbcNetwork(abc_library, network, logger);
-
-  DelayOptimizationStrategy strategy;
-  utl::UniquePtrWithDeleter<abc::Abc_Ntk_t> remapped
-      = strategy.Optimize(mapped_abc_network.get(), abc_library, logger);
-
-  cut.InsertMappedAbcNetwork(
-      remapped.get(), abc_library, network, name_generator, logger);
 }
 }  // namespace rmp
