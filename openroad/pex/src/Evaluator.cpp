@@ -533,19 +533,43 @@ class Wire
 
   // The covers below and above a span, each side's crossings sharing as
   // they do with the other side's cover.
-  std::pair<Cover, Cover> coversOn(const int x0, const int x1) const
-  {
-    const Cover below = coverOn(true, x0, x1);
-    const Cover above = coverOn(false, x0, x1);
-    return {coverOn(true, x0, x1, &above), coverOn(false, x0, x1, &below)};
-  }
+  std::pair<Cover, Cover> coversOn(int x0, int x1) const;
 
   // The cover on a side: the nearest layer with a run over the piece, or
   // else the layer whose crossings keep the largest share.
   // A side's crossings keep less where a cover on the other side pulls
   // the field to it: with `other`, the crossing table with a plane on that
   // cover's layer blends in by its share.
-  Cover coverOn(bool below, int x0, int x1, const Cover* other = nullptr) const;
+  // `sl` and `sr` are the span's neighbor spacings in µm (negative: none).
+  Cover coverOn(bool below,
+                int x0,
+                int x1,
+                double sl,
+                double sr,
+                const Cover* other = nullptr) const;
+
+  // What a layer's runs `runs` give the span [x0, x1] with neighbor
+  // spacings `sl` and `sr`: the run covering all of it (an index into
+  // runs, or -1), else the partial cover of its crossings with no plane
+  // opposite. Kept for the last span asked about.
+  struct Scan
+  {
+    bool done = false;
+    int full = -1;
+    Cover plain;
+  };
+  const Scan& scanOn(int layer,
+                     const std::vector<Run>& runs,
+                     int x0,
+                     int x1,
+                     double sl,
+                     double sr) const;
+
+  // The cover of a run of `layer` over the whole span, which depends only
+  // on the run (its index `k` in runs_): its reach joined with the layer's
+  // runs touching it, and, when the joined runs only cross the wire, the
+  // share a crossing keeps.
+  const Cover& fullCover(int layer, size_t k) const;
 
   // The weighted cover states of a piece: (rest, 1 - share) and (layer,
   // share) on each side, where rest is open unless a farther layer covers
@@ -763,6 +787,10 @@ class Wire
   std::set<int> cuts_;
   // A piece's place on each of the layer's lateral grids, by grid.
   mutable std::vector<std::optional<LateralPoint>> points_;
+  // scanOn's span and its scans by layer, and fullCover's by layer and run.
+  mutable std::pair<int, int> scan_span_{0, 0};
+  mutable std::vector<Scan> scans_;
+  mutable std::map<int, std::vector<std::optional<Cover>>> full_;
 };
 
 void Wire::estimate()
@@ -984,16 +1012,94 @@ bool Wire::coveredOn(const int layer, const int x0, const int x1) const
   return false;
 }
 
-Cover Wire::coverOn(const bool below,
-                    const int x0,
-                    const int x1,
-                    const Cover* other) const
+std::pair<Cover, Cover> Wire::coversOn(const int x0, const int x1) const
 {
   // The neighbors over the span, which hold the crossings' reach.
   const Lateral* l = nearest(left_, x0, x1);
   const Lateral* r = nearest(right_, x0, x1);
   const double sl = l == nullptr ? -1 : l->gap / dbu_;
   const double sr = r == nullptr ? -1 : r->gap / dbu_;
+  const Cover below = coverOn(true, x0, x1, sl, sr);
+  const Cover above = coverOn(false, x0, x1, sl, sr);
+  return {coverOn(true, x0, x1, sl, sr, &above),
+          coverOn(false, x0, x1, sl, sr, &below)};
+}
+
+const Wire::Scan& Wire::scanOn(const int layer,
+                               const std::vector<Run>& runs,
+                               const int x0,
+                               const int x1,
+                               const double sl,
+                               const double sr) const
+{
+  if (scan_span_ != std::pair{x0, x1} || scans_.empty()) {
+    scan_span_ = {x0, x1};
+    scans_.assign(layers_.size(), {});
+  }
+  Scan& scan = scans_[layer];
+  if (scan.done) {
+    return scan;
+  }
+  scan.done = true;
+  for (size_t k = 0; k < runs.size(); k++) {
+    if (runs[k].a0 <= x0 && runs[k].a1 >= x1) {
+      scan.full = static_cast<int>(k);
+      return scan;
+    }
+  }
+  scan.plain = partialCover(
+      tables_, layer, tables_.crossing(layer), runs, x0, x1, sl, sr, dbu_);
+  return scan;
+}
+
+const Cover& Wire::fullCover(const int layer, const size_t k) const
+{
+  const std::vector<Run>& runs = runs_.at(layer);
+  std::vector<std::optional<Cover>>& covers = full_[layer];
+  covers.resize(runs.size());
+  std::optional<Cover>& slot = covers[k];
+  if (slot.has_value()) {
+    return slot.value();
+  }
+  const Run& r = runs[k];
+  Cover full;
+  full.layer = layer;
+  full.share = full.cross = 1;
+  full.nets[r.box] = 1;
+  full.reach0 = r.e0;
+  full.reach1 = r.e1;
+  for (bool grew = true; grew;) {
+    grew = false;
+    for (const Run& q : runs) {
+      if (q.e0 <= full.reach1 && q.e1 >= full.reach0
+          && (q.e0 < full.reach0 || q.e1 > full.reach1)) {
+        full.reach0 = std::min<int64_t>(full.reach0, q.e0);
+        full.reach1 = std::max<int64_t>(full.reach1, q.e1);
+        grew = true;
+      }
+    }
+  }
+  // A box crossing the wire keeps as much of a plane's effect as it runs
+  // past the wire's sides; under the crossing that does not depend on the
+  // neighbors.
+  const CrossingTable* plain = tables_.crossing(layer);
+  if (full.reach1 - full.reach0 <= int64_t{r.past_lo} + r.past_hi + w_
+      && plain != nullptr) {
+    const CrossingShare f = Model::crossingReach(
+        *plain, *plain, 0, 0, r.past_lo / dbu_, r.past_hi / dbu_, -1, -1);
+    full.share = std::clamp(f.total, 0.0, 1.0);
+    full.cross = std::clamp(f.cross, 0.0, 1.0);
+  }
+  return slot.emplace(std::move(full));
+}
+
+Cover Wire::coverOn(const bool below,
+                    const int x0,
+                    const int x1,
+                    const double sl,
+                    const double sr,
+                    const Cover* other) const
+{
   Cover best;
   for (int l = below ? shape_.layer - 1 : shape_.layer + 1;
        l >= 0 && std::cmp_less(l, layers_.size());
@@ -1002,47 +1108,19 @@ Cover Wire::coverOn(const bool below,
     if (it == runs_.end()) {
       continue;
     }
-    for (const Run& r : it->second) {
-      if (r.a0 <= x0 && r.a1 >= x1) {
-        Cover full;
-        full.layer = l;
-        full.share = full.cross = 1;
-        full.nets[r.box] = 1;
-        full.reach0 = r.e0;
-        full.reach1 = r.e1;
-        for (bool grew = true; grew;) {
-          grew = false;
-          for (const Run& q : it->second) {
-            if (q.e0 <= full.reach1 && q.e1 >= full.reach0
-                && (q.e0 < full.reach0 || q.e1 > full.reach1)) {
-              full.reach0 = std::min<int64_t>(full.reach0, q.e0);
-              full.reach1 = std::max<int64_t>(full.reach1, q.e1);
-              grew = true;
-            }
-          }
-        }
-        // A box crossing the wire keeps as much of a plane's effect as
-        // it runs past the wire's sides.
-        const CrossingTable* plain = tables_.crossing(l);
-        if (full.reach1 - full.reach0 <= int64_t{r.past_lo} + r.past_hi + w_
-            && plain != nullptr) {
-          const CrossingShare f = Model::crossingReach(
-              *plain, *plain, 0, 0, r.past_lo / dbu_, r.past_hi / dbu_, sl, sr);
-          full.share = std::clamp(f.total, 0.0, 1.0);
-          full.cross = std::clamp(f.cross, 0.0, 1.0);
-        }
-        if (best.share > 0) {
-          best.rest = full.layer;
-          best.rest_nets = full.nets;
-          best.rest_reach0 = full.reach0;
-          best.rest_reach1 = full.reach1;
-          return best;
-        }
-        return full;
+    const Scan& scan = scanOn(l, it->second, x0, x1, sl, sr);
+    if (scan.full >= 0) {
+      const Cover& full = fullCover(l, scan.full);
+      if (best.share > 0) {
+        best.rest = full.layer;
+        best.rest_nets = full.nets;
+        best.rest_reach0 = full.reach0;
+        best.rest_reach1 = full.reach1;
+        return best;
       }
+      return full;
     }
-    Cover partial = partialCover(
-        tables_, l, tables_.crossing(l), it->second, x0, x1, sl, sr, dbu_);
+    Cover partial = scan.plain;
     if (other != nullptr && other->share > 0 && other->layer >= 0) {
       const CrossingTable* planed = tables_.crossing(l, other->layer);
       if (planed != nullptr) {
@@ -1152,10 +1230,11 @@ PieceCaps Wire::pieceCaps(const Cover& below,
       [&](const State& state, const double weight, const bool b, const bool t) {
         auto lookup = [&](const LayerTables::Lateral& l) {
           const LateralTable& table = tables_.lateralTable(l);
-          if (!points_[l.grid]) {
-            points_[l.grid] = Model::lateralPoint(table, w_um_, sl, sr);
+          std::optional<LateralPoint>& point = points_[l.grid];
+          if (!point.has_value()) {
+            point.emplace(Model::lateralPoint(table, w_um_, sl, sr));
           }
-          return Model::lateral(table, *points_[l.grid]);
+          return Model::lateral(table, point.value());
         };
         caps.ground_below_only
             += weight * lookup(tables_.lateral(state.below, -1)).ground;
@@ -1271,23 +1350,15 @@ double Wire::openTo(const int k,
   double open = 1;
   const int step = k < shape_.layer ? -1 : 1;
   for (int j = shape_.layer + step; j != k; j += step) {
-    if (coveredOn(j, x0, x1)) {
+    const auto runs = runs_.find(j);
+    if (runs == runs_.end()) {
+      continue;
+    }
+    const Scan& scan = scanOn(j, runs->second, x0, x1, sl, sr);
+    if (scan.full >= 0) {
       return 0;
     }
-    const auto runs = runs_.find(j);
-    if (runs != runs_.end()) {
-      open *= 1
-              - partialCover(tables_,
-                             j,
-                             tables_.crossing(j),
-                             runs->second,
-                             x0,
-                             x1,
-                             sl,
-                             sr,
-                             dbu_)
-                    .share;
-    }
+    open *= 1 - scan.plain.share;
   }
   return open;
 }
