@@ -474,8 +474,30 @@ class Wire
   }
 
   // Lateral candidates with their gap, cover runs by layer, and the cuts
-  // where any of them starts or ends.
+  // where any of them starts or ends and changes what a piece looks up.
   void collect();
+
+  // Keeps as cuts the candidates (where a box across the wire starts or
+  // ends, and where the wire sees a neighbor beside it do so) across which
+  // a piece's lookups change: the span a longer box of the net counts, the
+  // nearest neighbor on a side, the nearest parallel wire on a nearby
+  // layer, or a run of a layer that no nearer layer covers on both sides
+  // of it. Elsewhere the pieces on either side see the same boxes.
+  void pruneCuts(std::vector<int>& candidates);
+
+  // The elementary piece starting at x among the sorted `candidates`
+  // inside the wire (piece p runs from candidate p - 1 to candidate p),
+  // or one past the last piece at the wire's end.
+  int pieceAt(const std::vector<int>& candidates, int x) const;
+
+  // Marks in `keep` the candidates where a run of a layer starts or ends
+  // that no run of a layer between it and the wire covers across.
+  void keepRunEdges(const std::vector<int>& candidates,
+                    std::vector<bool>& keep) const;
+
+  // Adds box i, across the wire, as a run of its layer over [a0, a1] along
+  // the wire.
+  void addRun(int i, int a0, int a1);
 
   // A box past an end of the wire: kept in `past_start` or `past_end` when
   // it is the nearest on its layer covering the wire's line there.
@@ -656,8 +678,7 @@ class Wire
   // with it the total and the parts to the covers and ground that go with
   // it. Another end nearby keeps the length shorter: a shape facing the
   // end across a gap, or the wire's own end. Extends the spans of the
-  // other nets' neighbors so, and cuts the wire where each neighbor's span
-  // ends.
+  // other nets' neighbors so.
   void extendNeighbors();
 
   // How far the neighbor `n` on the left (or right) looks to run on past
@@ -876,7 +897,7 @@ void Wire::addCorners(const int x0,
 
 void Wire::collect()
 {
-  cuts_ = {a0_, a1_};
+  std::vector<int> candidates;
   // On each other layer, the nearest box covering the wire's line past
   // each end: the end pieces and the ends take a share of it.
   // Boxes past the layer's reaches change no lookup and are skipped, so
@@ -942,37 +963,202 @@ void Wire::collect()
           continue;
         }
       } else {
-        runs_[s.layer].push_back({
-            .box = i,
-            .a0 = o0,
-            .a1 = o1,
-            .e0 = lo(s, a_),
-            .e1 = hi(s, a_),
-            .past_lo = p0_ - lo(s, p_),
-            .past_hi = hi(s, p_) - p1_,
-        });
+        addRun(i, o0, o1);
       }
     } else {
       continue;
     }
-    cuts_.insert(o0);
-    cuts_.insert(o1);
+    candidates.push_back(o0);
+    candidates.push_back(o1);
   }
   for (const auto* past : {&past_start, &past_end}) {
     for (const auto& [layer, i] : *past) {
-      const EvalBox& s = boxes_[i];
-      runs_[layer].push_back({
-          .box = i,
-          .a0 = lo(s, a_),
-          .a1 = hi(s, a_),
-          .e0 = lo(s, a_),
-          .e1 = hi(s, a_),
-          .past_lo = p0_ - lo(s, p_),
-          .past_hi = hi(s, p_) - p1_,
-      });
+      addRun(i, lo(boxes_[i], a_), hi(boxes_[i], a_));
     }
   }
   extendNeighbors();
+  pruneCuts(candidates);
+}
+
+void Wire::addRun(const int i, const int a0, const int a1)
+{
+  const EvalBox& s = boxes_[i];
+  runs_[s.layer].push_back({
+      .box = i,
+      .a0 = a0,
+      .a1 = a1,
+      .e0 = lo(s, a_),
+      .e1 = hi(s, a_),
+      .past_lo = p0_ - lo(s, p_),
+      .past_hi = hi(s, p_) - p1_,
+  });
+}
+
+namespace {
+
+// Boxes beside a wire over its elementary pieces [from, to), at a gap.
+struct PieceSpan
+{
+  int from;
+  int to;
+  int gap;
+};
+
+// Marks keep[p - 1] for each piece p > 0 whose nearest span differs from
+// piece p - 1's: the one of least gap over it, the first of those in
+// order, as Wire::nearest and Wire::nearestParallel choose.
+void markNearestChanges(const std::vector<PieceSpan>& spans,
+                        const int pieces,
+                        std::vector<bool>& keep)
+{
+  std::vector<std::vector<int>> starts(pieces + 1);
+  std::vector<std::vector<int>> ends(pieces + 1);
+  for (size_t q = 0; q < spans.size(); q++) {
+    if (spans[q].from < spans[q].to) {
+      starts[spans[q].from].push_back(static_cast<int>(q));
+      ends[spans[q].to].push_back(static_cast<int>(q));
+    }
+  }
+  std::set<std::pair<int, int>> active;
+  int previous = -1;
+  for (int p = 0; p < pieces; p++) {
+    for (const int q : ends[p]) {
+      active.erase({spans[q].gap, q});
+    }
+    for (const int q : starts[p]) {
+      active.insert({spans[q].gap, q});
+    }
+    const int now = active.empty() ? -1 : active.begin()->second;
+    if (p > 0 && now != previous) {
+      keep[p - 1] = true;
+    }
+    previous = now;
+  }
+}
+
+}  // namespace
+
+int Wire::pieceAt(const std::vector<int>& candidates, const int x) const
+{
+  if (x >= a1_) {
+    return static_cast<int>(candidates.size()) + 1;
+  }
+  return static_cast<int>(std::ranges::upper_bound(candidates, x)
+                          - candidates.begin());
+}
+
+void Wire::pruneCuts(std::vector<int>& candidates)
+{
+  for (const std::vector<Lateral>* side : {&left_, &right_}) {
+    for (const Lateral& n : *side) {
+      candidates.push_back(n.a0);
+      candidates.push_back(n.a1);
+    }
+  }
+  std::ranges::sort(candidates);
+  const auto [first, last] = std::ranges::unique(candidates);
+  candidates.erase(first, last);
+  std::erase_if(candidates, [&](const int x) { return x <= a0_ || x >= a1_; });
+  cuts_ = {a0_, a1_};
+  const int pieces = static_cast<int>(candidates.size()) + 1;
+  std::vector<bool> keep(candidates.size(), false);
+  std::vector<PieceSpan> spans;
+  for (const std::vector<Lateral>* side : {&left_, &right_}) {
+    spans.clear();
+    for (const Lateral& l : *side) {
+      spans.push_back({
+          .from = pieceAt(candidates, l.a0),
+          .to = pieceAt(candidates, l.a1),
+          .gap = l.gap,
+      });
+    }
+    markNearestChanges(spans, pieces, keep);
+  }
+  for (const auto& [k, boxes] : parallels_) {
+    for (const bool right_side : {false, true}) {
+      spans.clear();
+      for (const int b : boxes) {
+        const EvalBox& s = boxes_[b];
+        const int gap = right_side ? lo(s, p_) - p1_ : p0_ - hi(s, p_);
+        // Out of the table's gaps: never nearest, kept for the order.
+        if (2 * int64_t{gap} < -w_ || gap > diagonal_reach_[k]) {
+          spans.push_back({.from = 0, .to = 0, .gap = 0});
+          continue;
+        }
+        spans.push_back({
+            .from = pieceAt(candidates, std::max(a0_, lo(s, a_))),
+            .to = pieceAt(candidates, std::min(a1_, hi(s, a_))),
+            .gap = gap,
+        });
+      }
+      markNearestChanges(spans, pieces, keep);
+    }
+  }
+  for (const auto& [o0, o1] : inside_) {
+    for (const int x : {o0, o1}) {
+      const auto it = std::ranges::lower_bound(candidates, x);
+      if (it != candidates.end() && *it == x) {
+        keep[it - candidates.begin()] = true;
+      }
+    }
+  }
+  keepRunEdges(candidates, keep);
+  for (size_t c = 0; c < candidates.size(); c++) {
+    if (keep[c]) {
+      cuts_.insert(candidates[c]);
+    }
+  }
+}
+
+void Wire::keepRunEdges(const std::vector<int>& candidates,
+                        std::vector<bool>& keep) const
+{
+  // Per layer, the runs over each piece, those ending at each bound (piece
+  // p starts at bound p), and whether a run starts or ends there.
+  const int pieces = static_cast<int>(candidates.size()) + 1;
+  const int n = static_cast<int>(layers_.size());
+  std::vector<std::vector<int>> over(n);
+  std::vector<std::vector<int>> ending(n);
+  std::vector<std::vector<bool>> edge(n);
+  for (const auto& [layer, runs] : runs_) {
+    std::vector<int> diff(pieces + 1, 0);
+    ending[layer].assign(pieces + 1, 0);
+    edge[layer].assign(pieces + 1, false);
+    for (const Run& r : runs) {
+      if (r.a1 <= a0_ || r.a0 >= a1_) {
+        continue;
+      }
+      const int from = pieceAt(candidates, r.a0);
+      const int to = pieceAt(candidates, r.a1);
+      diff[from]++;
+      diff[to]--;
+      ending[layer][to]++;
+      edge[layer][from] = true;
+      edge[layer][to] = true;
+    }
+    over[layer].assign(pieces, 0);
+    int count = 0;
+    for (int p = 0; p < pieces; p++) {
+      count += diff[p];
+      over[layer][p] = count;
+    }
+  }
+  for (size_t c = 0; c < candidates.size(); c++) {
+    // Candidate c is bound c + 1, between pieces c and c + 1; a run of a
+    // layer between covering both shields it.
+    const int b = static_cast<int>(c) + 1;
+    for (const auto& [layer, runs] : runs_) {
+      if (keep[c] || !edge[layer][b]) {
+        continue;
+      }
+      const int step = layer < shape_.layer ? -1 : 1;
+      bool shielded = false;
+      for (int j = shape_.layer + step; j != layer && !shielded; j += step) {
+        shielded = !over[j].empty() && over[j][c] - ending[j][b] > 0;
+      }
+      keep[c] = !shielded;
+    }
+  }
 }
 
 void Wire::notePast(const int i,
@@ -1615,12 +1801,6 @@ void Wire::extendNeighbors()
   }
   for (const Extension& e : extensions) {
     (e.at_lo ? e.neighbor->a0 : e.neighbor->a1) += e.at_lo ? -e.by : e.by;
-  }
-  for (const std::vector<Lateral>* side : {&left_, &right_}) {
-    for (const Lateral& n : *side) {
-      cuts_.insert(n.a0);
-      cuts_.insert(n.a1);
-    }
   }
 }
 
