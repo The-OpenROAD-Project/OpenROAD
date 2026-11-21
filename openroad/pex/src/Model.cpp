@@ -390,6 +390,15 @@ LateralCap Model::lateral(const LateralKey& key,
     throw std::out_of_range("no lateral table for layer " + key.layer
                             + " below " + key.below + " above " + key.above);
   }
+  return lateral(*table, width, left, right);
+}
+
+LateralCap Model::lateral(const LateralTable& lateral_table,
+                          const double width,
+                          const double left,
+                          const double right)
+{
+  const LateralTable* table = &lateral_table;
   const Bracket w = bracketLinear(table->widths(), width);
   // Past the widest wire, the ground and the plane couplings grow with the
   // width along the last segment; the lateral couplings stay.
@@ -535,7 +544,14 @@ CrossingShare Model::crossingKept(const CrossingKey& key,
                                   const double left,
                                   const double right) const
 {
-  const CrossingTable& t = requireCrossing(*this, key);
+  return crossingKept(requireCrossing(*this, key), d, left, right);
+}
+
+CrossingShare Model::crossingKept(const CrossingTable& t,
+                                  const double d,
+                                  const double left,
+                                  const double right)
+{
   if (d <= 0) {
     return {0, 0};
   }
@@ -578,16 +594,29 @@ CrossingShare Model::crossingReach(const CrossingKey& key,
                                    const double left,
                                    const double right) const
 {
-  const CrossingTable* t = &requireCrossing(*this, key);
+  const CrossingTable& table = requireCrossing(*this, key);
+  const CrossingTable* t = &table;
   if (!t->hasReach() && !key.opposite.empty()) {
     if (const CrossingTable* plain = crossing({key.layer, key.cover, ""})) {
       t = plain;
     }
   }
-  if (!t->hasReach()) {
+  return crossingReach(table, *t, from, to, extent_a, extent_b, left, right);
+}
+
+CrossingShare Model::crossingReach(const CrossingTable& table,
+                                   const CrossingTable& reach,
+                                   const double from,
+                                   const double to,
+                                   const double extent_a,
+                                   const double extent_b,
+                                   const double left,
+                                   const double right)
+{
+  if (!reach.hasReach()) {
     return {1, 1};
   }
-  const CrossingReach& r = t->reach();
+  const CrossingReach& r = reach.reach();
   auto ratio = [&](const double d, const double e) {
     if (e >= r.extents.back()) {
       return CrossingShare{1, 1};
@@ -616,8 +645,8 @@ CrossingShare Model::crossingReach(const CrossingKey& key,
   }
   const double d0 = std::max(0.0, from);
   const CrossingShare at_from = both(d0);
-  const CrossingShare k0 = crossingKept(key, d0, left, right);
-  const CrossingShare k1 = crossingKept(key, to, left, right);
+  const CrossingShare k0 = crossingKept(table, d0, left, right);
+  const CrossingShare k1 = crossingKept(table, to, left, right);
   auto part = [&](const double kept0,
                   const double kept1,
                   const double ratio0,
@@ -655,6 +684,16 @@ DiagonalCap Model::diagonal(const DiagonalKey& key,
     throw std::out_of_range("no diagonal table for layer " + key.layer
                             + " beside " + key.other);
   }
+  return diagonal(*t, width, gap, spacing, far_spacing);
+}
+
+DiagonalCap Model::diagonal(const DiagonalTable& table,
+                            const double width,
+                            const double gap,
+                            const double spacing,
+                            const double far_spacing)
+{
+  const DiagonalTable* t = &table;
   // Past the last gap the parallel wire adds nothing, so that what a
   // piece sees ends at a known distance (Evaluator::radius).
   if (gap > t->gaps().back()) {
@@ -707,6 +746,12 @@ Corners Model::corners(const LateralKey& key, const double width) const
     throw std::out_of_range("no end table for layer " + key.layer + " below "
                             + key.below + " above " + key.above);
   }
+  return corners(*t, width);
+}
+
+Corners Model::corners(const EndTable& table, const double width)
+{
+  const EndTable* t = &table;
   if (!t->hasCorners()) {
     return {};
   }
@@ -732,6 +777,16 @@ EndCap Model::end(const LateralKey& key,
     throw std::out_of_range("no end table for layer " + key.layer + " below "
                             + key.below + " above " + key.above);
   }
+  return end(*t, width, left, right, gap);
+}
+
+EndCap Model::end(const EndTable& table,
+                  const double width,
+                  const double left,
+                  const double right,
+                  const double gap)
+{
+  const EndTable* t = &table;
   const Bracket w = bracketLinear(t->widths(), width);
   const Bracket g = bracketSpacing(t->gaps(), gap);
   auto couple = [](const double a, const double b, const double u) {

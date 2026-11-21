@@ -376,6 +376,11 @@ class Model
                      double width,
                      double left,
                      double right) const;
+  // The same on a table already found.
+  static LateralCap lateral(const LateralTable& table,
+                            double width,
+                            double left,
+                            double right);
 
   CrossingTable& addCrossing(const CrossingKey& key, CrossingTable table);
   const CrossingTable* crossing(const CrossingKey& key) const;
@@ -395,6 +400,10 @@ class Model
                              double d,
                              double left = -1,
                              double right = -1) const;
+  static CrossingShare crossingKept(const CrossingTable& table,
+                                    double d,
+                                    double left,
+                                    double right);
   // The share over a gap between two crossings: 1 at a gap of 0, else the
   // kept amount over the gap, so it falls as 1 / gap past the last
   // tabulated gap.
@@ -429,6 +438,15 @@ class Model
                               double extent_b,
                               double left = -1,
                               double right = -1) const;
+  // The same on a table already found, with the reach from `reach`.
+  static CrossingShare crossingReach(const CrossingTable& table,
+                                     const CrossingTable& reach,
+                                     double from,
+                                     double to,
+                                     double extent_a,
+                                     double extent_b,
+                                     double left,
+                                     double right);
 
   DiagonalTable& addDiagonal(const DiagonalKey& key, DiagonalTable table);
   const DiagonalTable* diagonal(const DiagonalKey& key) const;
@@ -446,12 +464,18 @@ class Model
                        double gap,
                        double spacing,
                        double far_spacing) const;
+  static DiagonalCap diagonal(const DiagonalTable& table,
+                              double width,
+                              double gap,
+                              double spacing,
+                              double far_spacing);
 
   EndTable& addEnd(const LateralKey& key, EndTable table);
   // The context's corners, linear in the width and clamped to the table's
   // range; none when its end table holds no corners. Throws
   // std::out_of_range when the context has no end table.
   Corners corners(const LateralKey& key, double width) const;
+  static Corners corners(const EndTable& table, double width);
   const EndTable* end(const LateralKey& key) const;
   const std::map<LateralKey, EndTable>& ends() const { return ends_; }
   // What one line end adds: linear in the width, and in the logarithms
@@ -468,6 +492,11 @@ class Model
              double left = -1,
              double right = -1,
              double gap = -1) const;
+  static EndCap end(const EndTable& table,
+                    double width,
+                    double left,
+                    double right,
+                    double gap);
   double endExcess(const LateralKey& key, double width) const
   {
     return end(key, width).total;
