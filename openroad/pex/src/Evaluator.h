@@ -110,6 +110,7 @@ class LayerTables
     const LateralTable* table;  // null if even the open context is missing
     int below;                  // the context after falling back
     int above;
+    int grid = -1;  // the same for tables on the same grids
   };
   struct End
   {
@@ -134,6 +135,7 @@ class LayerTables
   {
     return lateral_[pair(below, above)];
   }
+  int gridCount() const { return grid_count_; }
   const End& end(const int below, const int above) const
   {
     return end_[pair(below, above)];
@@ -169,6 +171,7 @@ class LayerTables
   int layer_;
   int count_;
   std::vector<Lateral> lateral_;
+  int grid_count_ = 0;
   std::vector<End> end_;
   std::vector<std::vector<Part>> parts_;
   std::vector<std::string> crossing_covers_;  // by layer: the tabulated name

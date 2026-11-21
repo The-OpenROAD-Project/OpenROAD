@@ -320,14 +320,6 @@ const LateralTable* Model::lateral(const LateralKey& key) const
 
 namespace {
 
-// value = (1 - t) * v[lo] + t * v[hi]
-struct Bracket
-{
-  int lo;
-  int hi;
-  double t;
-};
-
 // The grid interval around x, interpolating in the logarithm; x is clamped
 // to the grid.
 Bracket bracketLog(const std::vector<double>& grid, const double x)
@@ -393,25 +385,46 @@ LateralCap Model::lateral(const LateralKey& key,
   return lateral(*table, width, left, right);
 }
 
-LateralCap Model::lateral(const LateralTable& lateral_table,
+LateralCap Model::lateral(const LateralTable& table,
                           const double width,
                           const double left,
                           const double right)
 {
-  const LateralTable* table = &lateral_table;
-  const Bracket w = bracketLinear(table->widths(), width);
+  return lateral(table, lateralPoint(table, width, left, right));
+}
+
+LateralPoint Model::lateralPoint(const LateralTable& table,
+                                 const double width,
+                                 const double left,
+                                 const double right)
+{
+  LateralPoint p;
+  p.width = bracketLinear(table.widths(), width);
   // Past the widest wire, the ground and the plane couplings grow with the
   // width along the last segment; the lateral couplings stay.
-  Bracket wx = w;
-  const int nw = static_cast<int>(table->widths().size());
-  if (nw >= 2 && width > table->widths().back()) {
-    wx = {nw - 2,
-          nw - 1,
-          (width - table->widths()[nw - 2])
-              / (table->widths()[nw - 1] - table->widths()[nw - 2])};
+  p.extended = p.width;
+  const int nw = static_cast<int>(table.widths().size());
+  if (nw >= 2 && width > table.widths().back()) {
+    const std::vector<double>& ws = table.widths();
+    p.extended = {
+        .lo = nw - 2,
+        .hi = nw - 1,
+        .t = (width - ws[nw - 2]) / (ws[nw - 1] - ws[nw - 2]),
+    };
   }
-  const Bracket l = bracketSpacing(table->spacings(), left);
-  const Bracket r = bracketSpacing(table->spacings(), right);
+  p.left = bracketSpacing(table.spacings(), left);
+  p.right = bracketSpacing(table.spacings(), right);
+  return p;
+}
+
+LateralCap Model::lateral(const LateralTable& lateral_table,
+                          const LateralPoint& point)
+{
+  const LateralTable* table = &lateral_table;
+  const Bracket& w = point.width;
+  const Bracket& wx = point.extended;
+  const Bracket& l = point.left;
+  const Bracket& r = point.right;
   // A coupling interpolates geometrically along its own side's spacing
   // when both ends are positive.
   auto couple = [](const double a, const double b, const double t) {
@@ -449,8 +462,10 @@ LateralCap Model::lateral(const LateralTable& lateral_table,
   out.ground = (1 - wx.t) * a.ground + wx.t * b.ground;
   out.below = (1 - wx.t) * a.below + wx.t * b.below;
   out.above = (1 - wx.t) * a.above + wx.t * b.above;
-  const LateralCap c = overLeft(w.lo);
-  const LateralCap d = overLeft(w.hi);
+  // Within the widths the two brackets are one.
+  const bool same = wx.lo == w.lo && wx.hi == w.hi && wx.t == w.t;
+  const LateralCap c = same ? a : overLeft(w.lo);
+  const LateralCap d = same ? b : overLeft(w.hi);
   out.left = (1 - w.t) * c.left + w.t * d.left;
   out.right = (1 - w.t) * c.right + w.t * d.right;
   return out;
@@ -613,6 +628,28 @@ CrossingShare Model::crossingReach(const CrossingTable& table,
                                    const double left,
                                    const double right)
 {
+  if (!reach.hasReach() || to <= 0) {
+    const CrossingShare none;
+    return crossingReachKept(reach, from, to, extent_a, extent_b, none, none);
+  }
+  return crossingReachKept(
+      reach,
+      from,
+      to,
+      extent_a,
+      extent_b,
+      crossingKept(table, std::max(0.0, from), left, right),
+      crossingKept(table, to, left, right));
+}
+
+CrossingShare Model::crossingReachKept(const CrossingTable& reach,
+                                       const double from,
+                                       const double to,
+                                       const double extent_a,
+                                       const double extent_b,
+                                       const CrossingShare& kept_from,
+                                       const CrossingShare& kept_to)
+{
   if (!reach.hasReach()) {
     return {1, 1};
   }
@@ -645,8 +682,8 @@ CrossingShare Model::crossingReach(const CrossingTable& table,
   }
   const double d0 = std::max(0.0, from);
   const CrossingShare at_from = both(d0);
-  const CrossingShare k0 = crossingKept(table, d0, left, right);
-  const CrossingShare k1 = crossingKept(table, to, left, right);
+  const CrossingShare& k0 = kept_from;
+  const CrossingShare& k1 = kept_to;
   auto part = [&](const double kept0,
                   const double kept1,
                   const double ratio0,

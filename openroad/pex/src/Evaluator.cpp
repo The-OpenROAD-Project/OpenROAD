@@ -11,6 +11,7 @@
 #include <limits>
 #include <map>
 #include <numeric>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -61,6 +62,20 @@ LayerTables::LayerTables(const fsv::Stack& stack,
     return model.lateral(
         {.layer = name, .below = nameOf(b), .above = nameOf(a)});
   };
+  std::vector<const LateralTable*> grids;
+  auto gridOf = [&](const LateralTable* table) {
+    if (table == nullptr) {
+      return -1;
+    }
+    for (size_t g = 0; g < grids.size(); g++) {
+      if (grids[g]->widths() == table->widths()
+          && grids[g]->spacings() == table->spacings()) {
+        return static_cast<int>(g);
+      }
+    }
+    grids.push_back(table);
+    return static_cast<int>(grids.size()) - 1;
+  };
   const size_t pairs = static_cast<size_t>(n + 1) * (n + 1);
   lateral_.resize(pairs);
   end_.resize(pairs);
@@ -76,6 +91,7 @@ LayerTables::LayerTables(const fsv::Stack& stack,
           l = {.table = lateralAt(-1, -1), .below = -1, .above = -1};
         }
       }
+      l.grid = gridOf(l.table);
       lateral_[pair(b, a)] = l;
       const LateralKey end_key{
           .layer = name,
@@ -90,6 +106,7 @@ LayerTables::LayerTables(const fsv::Stack& stack,
       end_[pair(b, a)] = e;
     }
   }
+  grid_count_ = static_cast<int>(grids.size());
   const CoverMap map(stack, model, layers[layer]);
   parts_.resize(n + 1);
   crossing_covers_.resize(n);
@@ -280,47 +297,43 @@ Cover partialCover(const LayerTables& tables,
     }
   }
   const double len = (x1 - x0) / dbu;
-  // The one-sided share integrated from the crossing's edge out to d.
-  auto integral = [&](const int64_t d, const bool cross) {
-    const CrossingShare k = Model::crossingKept(*table, d / dbu, left, right);
-    return cross ? k.cross : k.total;
-  };
   double total = 0;
   double cross = 0;
-  auto reach = [&](const Run& r, const int64_t from, const int64_t to) {
+  // The one-sided share integrated from a crossing's edge over [near, far]
+  // (both at least 0), as much as the crossing's reach keeps.
+  auto add = [&](const Run& r, const int64_t near, const int64_t far) {
+    const CrossingShare k0
+        = Model::crossingKept(*table, near / dbu, left, right);
+    const CrossingShare k1
+        = Model::crossingKept(*table, far / dbu, left, right);
     const CrossingTable& plain = tables.crossingTable(layer);
-    return Model::crossingReach(plain,
-                                plain,
-                                from / dbu,
-                                to / dbu,
-                                r.past_lo / dbu,
-                                r.past_hi / dbu,
-                                left,
-                                right);
+    // The reach's kept amounts are the plain table's, found above for it.
+    const CrossingShare f = table == &plain
+                                ? Model::crossingReachKept(plain,
+                                                           near / dbu,
+                                                           far / dbu,
+                                                           r.past_lo / dbu,
+                                                           r.past_hi / dbu,
+                                                           k0,
+                                                           k1)
+                                : Model::crossingReach(plain,
+                                                       plain,
+                                                       near / dbu,
+                                                       far / dbu,
+                                                       r.past_lo / dbu,
+                                                       r.past_hi / dbu,
+                                                       left,
+                                                       right);
+    const double c = f.cross * (k1.cross - k0.cross);
+    total += f.total * (k1.total - k0.total);
+    cross += c;
+    cover.nets[r.box] += c;
   };
   if (before != nullptr) {
-    const CrossingShare f = reach(*before, x0 - before->a1, x1 - before->a1);
-    const double t = f.total
-                     * (integral(x1 - before->a1, false)
-                        - integral(x0 - before->a1, false));
-    const double c
-        = f.cross
-          * (integral(x1 - before->a1, true) - integral(x0 - before->a1, true));
-    total += t;
-    cross += c;
-    cover.nets[before->box] += c;
+    add(*before, x0 - before->a1, x1 - before->a1);
   }
   if (after != nullptr) {
-    const CrossingShare f = reach(*after, after->a0 - x1, after->a0 - x0);
-    const double t
-        = f.total
-          * (integral(after->a0 - x0, false) - integral(after->a0 - x1, false));
-    const double c
-        = f.cross
-          * (integral(after->a0 - x0, true) - integral(after->a0 - x1, true));
-    total += t;
-    cross += c;
-    cover.nets[after->box] += c;
+    add(*after, after->a0 - x1, after->a0 - x0);
   }
   cover.share = total / (2 * len);
   cover.cross = cross / (2 * len);
@@ -748,6 +761,8 @@ class Wire
   // Spans along the wire that a longer box of the net counts.
   std::vector<std::pair<int, int>> inside_;
   std::set<int> cuts_;
+  // A piece's place on each of the layer's lateral grids, by grid.
+  mutable std::vector<std::optional<LateralPoint>> points_;
 };
 
 void Wire::estimate()
@@ -1130,12 +1145,17 @@ PieceCaps Wire::pieceCaps(const Cover& below,
                           const double sr) const
 {
   PieceCaps caps;
+  points_.assign(tables_.gridCount(), std::nullopt);
   forStates(
       below,
       above,
       [&](const State& state, const double weight, const bool b, const bool t) {
         auto lookup = [&](const LayerTables::Lateral& l) {
-          return Model::lateral(tables_.lateralTable(l), w_um_, sl, sr);
+          const LateralTable& table = tables_.lateralTable(l);
+          if (!points_[l.grid]) {
+            points_[l.grid] = Model::lateralPoint(table, w_um_, sl, sr);
+          }
+          return Model::lateral(table, *points_[l.grid]);
         };
         caps.ground_below_only
             += weight * lookup(tables_.lateral(state.below, -1)).ground;
