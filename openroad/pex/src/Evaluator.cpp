@@ -605,6 +605,10 @@ class Wire
   // the parallel wires on nearby layers beside the piece.
   void addPiece(int x0, int x1, const Cover& below, const Cover& above) const;
 
+  // The lateral table l's result for the wire at gaps sl and sr.
+  LateralCap lateralCap(const LayerTables::Lateral& l,
+                        double sl,
+                        double sr) const;
   PieceCaps pieceCaps(const Cover& below,
                       const Cover& above,
                       double sl,
@@ -806,8 +810,17 @@ class Wire
   // Spans along the wire that a longer box of the net counts.
   std::vector<std::pair<int, int>> inside_;
   std::set<int> cuts_;
-  // A piece's place on each of the layer's lateral grids, by grid.
-  mutable std::vector<std::optional<LateralPoint>> points_;
+  // The lateral lookups at the last piece's gaps, which most pieces
+  // share with the one before: the place on each of the layer's lateral
+  // grids, by grid, and each table's result.
+  struct LateralLookups
+  {
+    double sl = std::numeric_limits<double>::quiet_NaN();
+    double sr = std::numeric_limits<double>::quiet_NaN();
+    std::vector<std::optional<LateralPoint>> points;
+    std::vector<std::pair<const LateralTable*, LateralCap>> caps;
+  };
+  mutable LateralLookups lateral_lookups_;
   // scanOn's span and its scans by layer, and fullCover's by layer and run.
   mutable std::pair<int, int> scan_span_{0, 0};
   mutable std::vector<Scan> scans_;
@@ -1403,24 +1416,44 @@ void Wire::addPiece(const int x0,
   coupleNets(above.nets, Source::kCover, len * to_above);
 }
 
+LateralCap Wire::lateralCap(const LayerTables::Lateral& l,
+                            const double sl,
+                            const double sr) const
+{
+  LateralLookups& lookups = lateral_lookups_;
+  if (lookups.sl != sl || lookups.sr != sr) {
+    lookups.sl = sl;
+    lookups.sr = sr;
+    lookups.points.assign(tables_.gridCount(), std::nullopt);
+    lookups.caps.clear();
+  }
+  const LateralTable& table = tables_.lateralTable(l);
+  for (const auto& [cached, cap] : lookups.caps) {
+    if (cached == &table) {
+      return cap;
+    }
+  }
+  std::optional<LateralPoint>& point = lookups.points[l.grid];
+  if (!point.has_value()) {
+    point.emplace(Model::lateralPoint(table, w_um_, sl, sr));
+  }
+  const LateralCap cap = Model::lateral(table, point.value());
+  lookups.caps.emplace_back(&table, cap);
+  return cap;
+}
+
 PieceCaps Wire::pieceCaps(const Cover& below,
                           const Cover& above,
                           const double sl,
                           const double sr) const
 {
   PieceCaps caps;
-  points_.assign(tables_.gridCount(), std::nullopt);
   forStates(
       below,
       above,
       [&](const State& state, const double weight, const bool b, const bool t) {
         auto lookup = [&](const LayerTables::Lateral& l) {
-          const LateralTable& table = tables_.lateralTable(l);
-          std::optional<LateralPoint>& point = points_[l.grid];
-          if (!point.has_value()) {
-            point.emplace(Model::lateralPoint(table, w_um_, sl, sr));
-          }
-          return Model::lateral(table, point.value());
+          return lateralCap(l, sl, sr);
         };
         caps.ground_below_only
             += weight * lookup(tables_.lateral(state.below, -1)).ground;
@@ -1470,10 +1503,7 @@ void Wire::addDiagonals(const int x0,
   // taken from ground scales by the piece's ground with that side's cover
   // alone over the ground with no cover. Its coupling stays, since the
   // wire beside is nearer than the cover.
-  const double open_ground
-      = Model::lateral(
-            tables_.lateralTable(tables_.lateral(-1, -1)), w_um_, sl, sr)
-            .ground;
+  const double open_ground = lateralCap(tables_.lateral(-1, -1), sl, sr).ground;
   auto ratio = [&](const double g) {
     return open_ground > 0 ? std::clamp(g / open_ground, 0.0, 1.0) : 1.0;
   };
