@@ -5,6 +5,7 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_python//python:defs.bzl", "py_test")
 load("//test:regression.bzl", "regression_test")
 load("//test:regression_coverage_test.bzl", "regression_coverage_test")
+load("//test:tsan_cc_test.bzl", "tsan_cc_test")
 
 package(features = ["layering_check"])
 
@@ -14,6 +15,53 @@ cc_test(
     deps = [
         "//:openroad_lib",
         "//:ord",
+        "@googletest//:gtest",
+    ],
+)
+
+tsan_cc_test(
+    name = "parallel_pd_flow_test",
+    size = "large",
+    srcs = ["parallel_pd_flow_test.cc"],
+    # No gtest_main: ABC (linked via :openroad_lib) ships its own main() that
+    # wins over gtest_main; parallel_pd_flow_test.cc defines its own.
+    data = [
+        "gcd_sky130hd.v",
+        "sky130hd/sky130_fd_sc_hd__tt_025C_1v80.lib",
+        "sky130hd/sky130_fd_sc_hd_merged.lef",
+        "sky130hd/sky130hd.rcx_rules",
+        "sky130hd/sky130hd.tlef",
+        "sky130hd/sky130hd_std_cell.lef",
+        "sky130hd/sky130hd_tt.lib",
+        "//openroad/fin/test:fill.json",
+    ],
+    tags = [
+        "cpu:4",
+        "nobuilder",
+        "norapid",
+        "notap",
+    ],
+    deps = [
+        "//:openroad_lib",
+        "//:ord",
+        "//openroad/ant",
+        "//openroad/cts",
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/dpl",
+        "//openroad/drt",
+        "//openroad/est",
+        "//openroad/fin",
+        "//openroad/gpl",
+        "//openroad/grt",
+        "//openroad/ifp",
+        "//openroad/odb/src/db",
+        "//openroad/pdn",
+        "//openroad/ppl",
+        "//openroad/rcx",
+        "//openroad/rsz",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tap",
         "@googletest//:gtest",
     ],
 )
