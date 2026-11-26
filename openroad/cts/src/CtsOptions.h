@@ -125,7 +125,6 @@ class CtsOptions : public odb::dbBlockCallBackObj
     kModel
   };
   void setBufferingMode(BufferingMode mode) { bufferingMode_ = mode; }
-  BufferingMode getBufferingMode() const { return bufferingMode_; }
   bool isModelBuffering() const
   {
     return bufferingMode_ == BufferingMode::kModel;

@@ -13,7 +13,6 @@
 #include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
 #include "sta/Scene.hh"
-#include "utl/Logger.h"
 
 namespace sta {
 class dbSta;
@@ -28,8 +27,7 @@ class ClockDelayModel
  public:
   ClockDelayModel(rsz::Resizer* resizer,
                   sta::dbSta* sta,
-                  est::EstimateParasitics* estimate_parasitics,
-                  utl::Logger* logger);
+                  est::EstimateParasitics* estimate_parasitics);
 
   struct Result
   {
@@ -76,23 +74,15 @@ class ClockDelayModel
   // Liberty cell by name.
   sta::LibertyCell* findCell(const std::string& name) const;
 
-  utl::Logger* logger() const { return logger_; }
-  double slewFactor() const { return slew_factor_; }
-
-  double resPerDBU() const { return res_per_dbu_; }
   double capPerDBU() const { return cap_per_dbu_; }
 
  private:
-  double computeSlewFactor() const;
   bool ensureScratch() const;
 
   rsz::Resizer* resizer_;
   sta::dbSta* sta_;
-  utl::Logger* logger_;
   const sta::Scene* scene_ = nullptr;
   const sta::MinMax* min_max_ = nullptr;
-  // RC-to-transition factor.
-  double slew_factor_ = 0.0;
   double res_per_dbu_ = 0.0;  // ohms/dbu
   double cap_per_dbu_ = 0.0;  // farads/dbu
   mutable std::unordered_map<sta::LibertyCell*, double> max_wire_length_;

@@ -13,21 +13,16 @@
 #include "sta/Scene.hh"
 #include "sta/TimingArc.hh"
 #include "sta/Transition.hh"
-#include "utl/Logger.h"
 
 namespace cts {
 
 // RC-to-transition factor for 10%-90% slew thresholds.
-static constexpr double kSlewFactorFallback = 2.1972246;  // ln(9)
+static constexpr double kSlewFactor = 2.1972246;  // ln(9)
 
 ClockDelayModel::ClockDelayModel(rsz::Resizer* resizer,
                                  sta::dbSta* sta,
-                                 est::EstimateParasitics* estimate_parasitics,
-                                 utl::Logger* logger)
-    : resizer_(resizer),
-      sta_(sta),
-      logger_(logger),
-      estimate_parasitics_(estimate_parasitics)
+                                 est::EstimateParasitics* estimate_parasitics)
+    : resizer_(resizer), sta_(sta), estimate_parasitics_(estimate_parasitics)
 {
   scene_ = sta_->cmdScene();
   min_max_ = sta::MinMax::max();
@@ -38,41 +33,6 @@ ClockDelayModel::ClockDelayModel(rsz::Resizer* resizer,
       = estimate_parasitics->wireClkCapacitance(scene_) * 1e-6 / dbu_per_micron;
   res_per_dbu_
       = estimate_parasitics->wireClkResistance(scene_) * 1e-6 / dbu_per_micron;
-
-  // ln(9) rather than computeSlewFactor(), which matches the timer worse.
-  slew_factor_ = kSlewFactorFallback;
-}
-
-// RC-to-transition factor from the default library's slew thresholds and
-// derate.
-double ClockDelayModel::computeSlewFactor() const
-{
-  const sta::LibertyLibrary* lib = sta_->network()->defaultLibertyLibrary();
-  if (lib == nullptr) {
-    return kSlewFactorFallback;
-  }
-
-  double factor = 0.0;
-  for (const sta::RiseFall* rf : sta::RiseFall::range()) {
-    // Cast both edges as a 1->0 transition.
-    double th_low, th_high;
-    if (rf == sta::RiseFall::rise()) {
-      th_low = 1.0 - lib->slewUpperThreshold(rf);
-      th_high = 1.0 - lib->slewLowerThreshold(rf);
-    } else {
-      th_low = lib->slewLowerThreshold(rf);
-      th_high = lib->slewUpperThreshold(rf);
-    }
-    if (!(th_low > 0.0) || !(th_high > 0.0)) {
-      continue;
-    }
-    const double derate = lib->slewDerateFromLibrary();
-    const double rf_factor = (-std::log(th_low) + std::log(th_high))
-                             / (derate > 0.0 ? derate : 1.0);
-    factor = std::max(factor, rf_factor);
-  }
-
-  return factor > 0.0 ? factor : kSlewFactorFallback;
 }
 
 ClockDelayModel::Result ClockDelayModel::bufferDelay(sta::LibertyCell* buffer,
@@ -254,7 +214,7 @@ ClockDelayModel::Result ClockDelayModel::wireDelay(const double length_dbu,
 
   result.delay = tau;
   // Wire and input slew combine in quadrature.
-  const double wire_slew = slew_factor_ * tau;
+  const double wire_slew = kSlewFactor * tau;
   result.out_slew = std::sqrt(in_slew * in_slew + wire_slew * wire_slew);
   return result;
 }

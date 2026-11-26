@@ -344,7 +344,7 @@ void TritonCTS::buildClockTrees()
       logger_->error(CTS, 547, "No usable clock buffers for -buffering model.");
     }
     model = std::make_unique<ClockDelayModel>(
-        resizer_, openSta_, estimate_parasitics_, logger_);
+        resizer_, openSta_, estimate_parasitics_);
     buffering = std::make_unique<LevelBuffering>(model.get(), buffers);
     logger_->info(CTS,
                   548,

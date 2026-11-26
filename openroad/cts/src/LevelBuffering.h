@@ -40,10 +40,6 @@ class LevelBuffering
 
   double wireCapPerDbu() const;
 
-  // Buffering for a segment of length_dbu driving load_cap farads, entered
-  // with in_slew: the smallest area within kDelayTolerance of the best delay.
-  Plan select(double length_dbu, double load_cap, double in_slew) const;
-
   // The sink buffer below the deepest trunk level driving its cluster.
   struct LeafStage
   {

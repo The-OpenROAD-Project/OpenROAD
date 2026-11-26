@@ -205,72 +205,6 @@ LevelBuffering::Plan LevelBuffering::evaluate(sta::LibertyCell* master,
   return plan;
 }
 
-LevelBuffering::Plan LevelBuffering::select(const double length_dbu,
-                                            const double load_cap,
-                                            const double in_slew) const
-{
-  std::vector<Plan> feasible;
-
-  const Plan unbuffered = evaluate(nullptr, 0, length_dbu, load_cap, in_slew);
-  if (unbuffered.feasible) {
-    feasible.push_back(unbuffered);
-  }
-
-  for (sta::LibertyCell* master : buffers_) {
-    if (master == nullptr) {
-      continue;
-    }
-    // Fewest buffers that keep every stage within the master's max length.
-    const double max_len = model_->maxWireLength(master);
-    int min_count = 1;
-    if (max_len > 0.0) {
-      min_count
-          = std::max(1, static_cast<int>(std::ceil(length_dbu / max_len)));
-    }
-    if (min_count > kMaxBuffersPerSegment) {
-      continue;
-    }
-
-    double best_for_master = 0.0;
-    for (int count = min_count; count <= kMaxBuffersPerSegment; ++count) {
-      const Plan plan = evaluate(master, count, length_dbu, load_cap, in_slew);
-      if (!plan.feasible) {
-        // A larger count may still meet the limits.
-        continue;
-      }
-      // Delay is convex in count; stop once it rises.
-      if (best_for_master > 0.0 && plan.delay > best_for_master) {
-        break;
-      }
-      best_for_master = plan.delay;
-      feasible.push_back(plan);
-    }
-  }
-
-  if (feasible.empty()) {
-    return Plan{};
-  }
-
-  double best_delay = feasible.front().delay;
-  for (const Plan& plan : feasible) {
-    best_delay = std::min(best_delay, plan.delay);
-  }
-
-  const double budget = best_delay * (1.0 + kDelayTolerance);
-  const Plan* cheapest = nullptr;
-  for (const Plan& plan : feasible) {
-    if (plan.delay > budget) {
-      continue;
-    }
-    if (cheapest == nullptr || plan.area < cheapest->area
-        || (plan.area == cheapest->area && plan.delay < cheapest->delay)) {
-      cheapest = &plan;
-    }
-  }
-
-  return cheapest ? *cheapest : feasible.front();
-}
-
 sta::LibertyCell* LevelBuffering::findCell(const std::string& name) const
 {
   for (sta::LibertyCell* cell : buffers_) {
@@ -673,34 +607,6 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
       slews[k] = slew;
       slew = plans[k].out_slew;
     }
-  }
-
-  // Recompute each level's delay and out_slew top-down from the slew its
-  // parent delivers; the choices are unchanged.
-  double slew = root_slew;
-  if (root_cell != nullptr && plans[0].feasible) {
-    const ClockDelayModel::Result drive
-        = rootDrive(root_cell, root_fanout, plans[0].in_cap, root_slew);
-    slew = drive.out_slew;
-  }
-  for (int k = 0; k < levels; ++k) {
-    if (!plans[k].feasible) {
-      break;
-    }
-    const double load = (k + 1 < levels)
-                            ? std::max(fanouts[k + 1], 1) * plans[k + 1].in_cap
-                            : leaf_load;
-    const Plan settled = evaluate(plans[k].master,
-                                  plans[k].count,
-                                  lengths_dbu[k],
-                                  load,
-                                  slew,
-                                  /* tail */ k == levels - 1);
-    if (settled.feasible) {
-      plans[k].delay = settled.delay;
-      plans[k].out_slew = settled.out_slew;
-    }
-    slew = plans[k].out_slew;
   }
 
   return plans;
