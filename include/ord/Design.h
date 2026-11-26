@@ -219,8 +219,12 @@ class Design
 
   Tech* tech_;
 
-  // Single-thread access to the interpreter in evalTclString
+  // Held while evaluating Tcl in evalTclString and while building a Tech:
+  // SWIG's generated init rebuilds process-wide method tables that running
+  // Tcl commands read, so the two must not overlap.
   static absl::Mutex interp_mutex;
+
+  friend class Tech;
 };
 
 }  // namespace ord
