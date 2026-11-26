@@ -132,9 +132,8 @@ class HTreeBuilder : public TreeBuilder
 
     double getLargestSinkRegionHPWL(unsigned wireSegmentUnit) const;
 
-    // Buffering chosen by the load-driven model, when -buffering model is in
-    // effect.  Empty means the LUT wire segments above are authoritative.
-    // SegmentBuilder prefers this when it is set.
+    // Plan from LevelBuffering; when set, SegmentBuilder uses it instead of
+    // the wire segments.
     void setModelPlan(const LevelBuffering::Plan& plan) { modelPlan_ = plan; }
     const LevelBuffering::Plan& getModelPlan() const { return modelPlan_; }
     bool hasModelPlan() const { return modelPlan_.feasible; }
@@ -173,8 +172,7 @@ class HTreeBuilder : public TreeBuilder
   }
 
   void run() override;
-  // Pass B: solve the bottom-up load recurrence over the levels this builder
-  // just laid out, and attach the result to each LevelTopology.
+  // Solves LevelBuffering over the laid-out levels and sets each level's plan.
   void applyModelBuffering();
   Point<double> legalizeOneBuffer(Point<double> bufferLoc,
                                   const std::string& bufferName) override;
@@ -400,10 +398,7 @@ class HTreeBuilder : public TreeBuilder
   int wireSegmentUnit_ = 0;
   unsigned minInputCap_ = 0;
   unsigned numMaxLeafSinks_ = 0;
-  // Leaf-stage statistics gathered during preSinkClustering: what one leaf
-  // buffer drives, in pin capacitance and in star wirelength out to its
-  // cluster.  The model needs these because nothing below the deepest trunk
-  // level is otherwise represented; see applyModelBuffering().
+  // Per-cluster pin capacitance and star wirelength from preSinkClustering.
   unsigned leafClusterCount_ = 0;
   double leafClusterLoadSum_ = 0.0;
   double leafClusterLoadSqSum_ = 0.0;

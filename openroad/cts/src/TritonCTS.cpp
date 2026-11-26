@@ -283,9 +283,7 @@ void TritonCTS::setupCharacterization()
                                          network_,
                                          logger_);
   if (options_->isModelBuffering()) {
-    // The model path reads nothing the sweep produces; see the TechChar audit
-    // in LoadDrivenBufferingPlan.md.  Characterization is 44% - 83% of CTS
-    // runtime.
+    // Model mode does not use the characterization table.
     techChar_->createGeometryOnly();
   } else {
     techChar_->create();
@@ -332,9 +330,7 @@ void TritonCTS::findClockRoots()
 
 void TritonCTS::buildClockTrees()
 {
-  // Built once and shared: the delay model memoizes per-cell results that are
-  // expensive to recompute (maxWireLength is ~3000x a bufferDelay), and the
-  // candidate list is the same for every tree.
+  // One delay model and candidate list shared by all trees.
   std::unique_ptr<ClockDelayModel> model;
   std::unique_ptr<LevelBuffering> buffering;
   if (options_->isModelBuffering()) {

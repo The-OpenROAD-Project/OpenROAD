@@ -949,15 +949,7 @@ void TechChar::trimSortBufferList(std::vector<std::string>& buffers)
     }
   }
 
-  // Trim buffer list only if this was inferred.
-  //
-  // Not in model mode.  This keeps only cells whose max cap lies between the
-  // root and sink buffers', and when inference picks the same cell for both --
-  // the common case on a single-family library -- that interval is a point and
-  // every other candidate is erased.  The LUT does not care, since it
-  // characterizes one buffer anyway, but it would leave the load-driven
-  // selector with a single drive strength to choose from, which is the one
-  // thing it needs a range of.
+  // Trim buffer list only if this was inferred; model mode keeps all buffers.
   if (options_->isBufferListInferred() && !options_->isModelBuffering()) {
     // trim buffer list to keep only buffers needed between sink and root
     std::string sinkBuf = options_->getSinkBuffer();
@@ -1856,12 +1848,10 @@ void TechChar::createGeometryOnly()
     db_network_->disableHierarchy();
   }
   initCharacterization();
-  // What compileLut() would derive: the shortest characterized wirelength is
-  // one wire segment unit.  Keeps the H-tree geometry identical to LUT mode.
+  // One wire segment unit, the minimum length compileLut() derives.
   initLengthUnits();
   minSegmentLength_ = toInternalLengthUnit(1);
-  // initCharacterization stands up a scratch block for the sweep; nothing
-  // here needs it.
+  // Drop the characterization scratch block.
   if (charBlock_ != nullptr) {
     odb::dbBlock::destroy(charBlock_);
     charBlock_ = nullptr;

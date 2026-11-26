@@ -210,13 +210,7 @@ void HTreeBuilder::preSinkClustering(
         addSecondLevelSinkDriver(&rootBuffer);
       }
 
-      // Leaf-stage statistics for the load-driven model.  This is the one
-      // place the cluster's membership and geometry are both in hand: what
-      // this leaf buffer will drive is exactly clusterClockInsts, over the
-      // star from its own legalized position out to each of them.  Everything
-      // below the deepest trunk level is invisible to LevelBuffering
-      // otherwise, so it is collected here and handed over in
-      // applyModelBuffering().
+      // Accumulate the cluster's pin capacitance and star wirelength.
       if (!secondLevel) {
         double pinCap = 0.0;
         double starLen = 0.0;
@@ -1288,7 +1282,7 @@ void HTreeBuilder::run()
   clockTreeMaxDepth_ = options_->getClockTreeMaxDepth();
   minInputCap_ = techChar_->getActualMinInputCap();
   numMaxLeafSinks_ = options_->getNumMaxLeafSinks();
-  // Same in both modes so the buffering engine does not change the topology.
+  // Independent of the buffering mode.
   minLengthSinkRegion_ = techChar_->getMinSegmentLength() * 2;
 
   initSinkRegion();
@@ -1388,10 +1382,8 @@ void HTreeBuilder::run()
   // clang-format on
 }
 
-// Pass B: the level loop above has fixed the geometry, so the lengths and
-// fanouts are known.  Solve the load recurrence leaf-to-root over them and
-// attach a plan to each level.  Geometry is untouched -- only the electrical
-// choice changes -- which is what keeps this A/B-able against the LUT path.
+// Solves the level buffering from the levels' lengths, fanouts, and leaf load,
+// and sets the plan on each feasible level.  The geometry is unchanged.
 void HTreeBuilder::applyModelBuffering()
 {
   if (levelBuffering_ == nullptr || topologyForEachLevel_.empty()) {
@@ -1413,10 +1405,8 @@ void HTreeBuilder::applyModelBuffering()
     parentBranches = std::max(branches, 1u);
   }
 
-  // Leaf load: what each deepest trunk branch drives.  A clustered tree
-  // drives one leaf buffer per cluster; an unclustered one drives its sinks
-  // directly, e.g. macro clock pins.  Either way the branch also drives the
-  // net out to them, estimated from its HPWL.
+  // Load of each deepest branch: its leaf buffers or sink pins, plus a wire
+  // estimated from its HPWL.
   const LevelTopology& leafTopology = topologyForEachLevel_.back();
   const double sinkBufCap = options_->getSinkBufferInputCap();
   const double capPerDbu = levelBuffering_->wireCapPerDbu();
@@ -1460,10 +1450,7 @@ void HTreeBuilder::applyModelBuffering()
   });
 
   double leafLoad = 0.0;
-  // Dispersion of the leaf load, not just its mean.  Branches do not carry
-  // equal loads -- on ariane136 they range over 63 to 1752 clusters -- and it
-  // is that spread, propagated up through any level the planner leaves
-  // unbuffered, that shows up as skew.
+  // Standard deviation of the leaf load across branches.
   double leafLoadSigma = 0.0;
   // Heaviest branch, for the feasibility checks.
   double leafLoadMax = 0.0;
@@ -1473,7 +1460,7 @@ void HTreeBuilder::applyModelBuffering()
         std::max(0.0, loadSqSum / branchesWithSinks - leafLoad * leafLoad));
     leafLoadMax = loadMax;
   } else {
-    // Nothing measurable; fall back to the old nominal figure.
+    // No branch loads: sink buffer input cap times the cluster size.
     const unsigned clusterSize = options_->getSinkClusteringSize() > 0
                                      ? options_->getSinkClusteringSize()
                                      : numMaxLeafSinks_;
@@ -1488,11 +1475,7 @@ void HTreeBuilder::applyModelBuffering()
     return;
   }
 
-  // What one leaf buffer drives, from the statistics preSinkClustering
-  // gathered.  Everything below the deepest trunk level is otherwise absent
-  // from the model, which leaves the slew-dispersion term taking its
-  // d(delay)/d(slew) from the driving stage as a stand-in and gives the
-  // deepest level no representation of the wire it actually fans out into.
+  // Leaf stage from the cluster statistics.
   LevelBuffering::LeafStage leaf;
   if (leafClusterCount_ > 0) {
     const double n = leafClusterCount_;
@@ -2491,12 +2474,9 @@ void SegmentBuilder::build(const std::string& forceBuffer)
   const bool isLowToHiX = root_.getX() < target_.getX();
   const bool isLowToHiY = root_.getY() < target_.getY();
 
-  // The load-driven model describes the segment as a master plus offsets along
-  // it, rather than as a list of characterized wire segments.  Same placement
-  // machinery, different source for where the buffers go and what they are.
+  // Model plan: buffers of the plan's master at its offsets along the segment.
   if (modelPlan_ != nullptr && modelPlan_->feasible) {
-    // An empty plan is a decision, not a gap: the model chose to leave this
-    // level as plain wire.  master is null in that case.
+    // No offsets: the segment is plain wire.
     if (modelPlan_->offsets.empty()) {
       return;
     }

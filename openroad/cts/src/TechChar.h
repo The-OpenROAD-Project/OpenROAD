@@ -141,11 +141,7 @@ class TechChar
 
   void create();
 
-  // Everything the H-tree needs from this class when the load-driven model is
-  // doing the buffering: the coordinate system (lengthUnit) and the clock wire
-  // RC.  Both come out of initCharacterization() before any sweep runs --
-  // lengthUnit is charBuf->getHeight() * 10 / 2, pure geometry off the buffer
-  // master.  The LUT itself, and the STA sweep that fills it, are skipped.
+  // Sets up the length unit and clock wire RC without characterizing the LUT.
   void createGeometryOnly();
 
   void report() const;

@@ -167,11 +167,7 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
                              const sta::Net* net,
                              sta::SpefWriter* spef_writer = nullptr,
                              sta::ArcDelayCalc* arc_delay_calc = nullptr);
-  // is_clk selects the clock layer's RC over the signal layer's, matching what
-  // estimateWireParasiticSteiner already does per net.  The two can be far
-  // apart -- on sky130 the signal layer is 50x more resistive than the clock
-  // layer -- so a caller building a scratch network for a clock net has to say
-  // so, or it gets numbers for the wrong metal.
+  // is_clk uses the clock layer RC instead of the signal layer's.
   void makeWireParasitic(sta::Net* net,
                          sta::Pin* drvr_pin,
                          sta::Pin* load_pin,

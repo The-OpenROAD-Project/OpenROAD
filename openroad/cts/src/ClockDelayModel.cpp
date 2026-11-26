@@ -17,11 +17,7 @@
 
 namespace cts {
 
-// Fallback only.  ln(9) is the RC-to-transition factor for a library that
-// measures slew 10%-90% with no derate; libraries that measure 20%-80% and
-// derate, as ASAP7 does, need a different one.  Resizer computes the correct
-// factor from the library's own thresholds (computeSlewShapeFactor), so prefer
-// that and keep this for the case where it is unavailable.
+// RC-to-transition factor for 10%-90% slew thresholds.
 static constexpr double kSlewFactorFallback = 2.1972246;  // ln(9)
 
 ClockDelayModel::ClockDelayModel(rsz::Resizer* resizer,
@@ -36,32 +32,19 @@ ClockDelayModel::ClockDelayModel(rsz::Resizer* resizer,
   scene_ = sta_->cmdScene();
   min_max_ = sta::MinMax::max();
 
-  // Same source and conversion TechChar::initClockLayerResCap uses, so the two
-  // are directly comparable.
+  // Clock layer RC per dbu, as in TechChar::initClockLayerResCap.
   const double dbu_per_micron = sta_->db()->getTech()->getDbUnitsPerMicron();
   cap_per_dbu_
       = estimate_parasitics->wireClkCapacitance(scene_) * 1e-6 / dbu_per_micron;
   res_per_dbu_
       = estimate_parasitics->wireClkResistance(scene_) * 1e-6 / dbu_per_micron;
 
-  // Slew shape factor from the library's own slew thresholds and derate.
-  //
-  // Deliberately recomputed here rather than read from
-  // Resizer::getSlewRCFactor().  That value is only populated by
-  // resizePreamble(), which repair_design runs but a CTS-only invocation does
-  // not -- so reading it silently yields 0 in some flows and a real number in
-  // others.  Same hazard as findTargetLoad() and tgt_slews_.
-  // Measured: both the library-derived factor and linear accumulation made the
-  // fit worse, so keep ln(9) with quadrature combination.  See the plan doc --
-  // the principled derivation and the empirical fit disagree here and the
-  // reason is not understood.
+  // ln(9) rather than computeSlewFactor(), which matches the timer worse.
   slew_factor_ = kSlewFactorFallback;
 }
 
-// How many RC time constants one library-reported slew spans, assuming a
-// first-order response v(t) = exp(-t/RC).  Mirrors
-// Resizer::computeSlewShapeFactor() but without its 10% pessimism: this is a
-// model used to rank candidates, so accuracy is wanted rather than margin.
+// RC-to-transition factor from the default library's slew thresholds and
+// derate.
 double ClockDelayModel::computeSlewFactor() const
 {
   const sta::LibertyLibrary* lib = sta_->network()->defaultLibertyLibrary();
@@ -126,9 +109,7 @@ ClockDelayModel::Result ClockDelayModel::bufferDelay(sta::LibertyCell* buffer,
   return result;
 }
 
-// Scratch block plus block-STA, built once.  Mirrors what
-// Resizer::bufferWireDelay does per call; the point of holding it is that the
-// setup cost is paid once instead of 266us - 1.8ms every evaluation.
+// Builds the scratch block and its STA once; returns false if that fails.
 bool ClockDelayModel::ensureScratch() const
 {
   if (scratch_sta_) {
@@ -198,35 +179,18 @@ ClockDelayModel::StageResult ClockDelayModel::stageDelay(
   sta::LoadPinIndexMap load_pin_index_map(net_api);
   load_pin_index_map[load_pin] = 0;
 
-  // The session's configured calculator -- dmp_ceff_elmore, arnoldi, whatever
-  // the flow selected.  Agreeing with the timer that will judge the tree is
-  // worth more than being accurate against some other model.
   sta::ArcDelayCalc* dcalc = scratch_sta_->arcDelayCalc();
   sta::Scene* scene = scratch_sta_->cmdScene();
 
   const double length_m = resizer_->dbuToMeters(static_cast<int>(length_dbu));
 
   double best_delay = 0.0, best_slew = 0.0;
-  // is_clk: these are clock nets, and the layers are far apart -- on sky130 the
-  // signal layer is 50x more resistive than the clock layer (8.9290e-04 against
-  // 1.7810e-05 ohm/dbu), 2.4x on nangate45 and 3.1x on ASAP7.  Taking the
-  // signal figure made every buffered stage look far slower than it is, while
-  // the unbuffered branch went through wireDelay and correctly used the clock
-  // figure -- a systematic bias against buffering, in the comparison the DP
-  // exists to make.
   estimate_parasitics_->makeWireParasitic(
       net, drvr_pin, load_pin, length_m, scene, /* is_clk */ true);
 
-  // Put the extra load into the parasitic network rather than relying on the
-  // load_cap argument to gateDelay.  Once a parasitic is supplied, DMP and
-  // Arnoldi derive effective capacitance from the RC network and ignore that
-  // scalar entirely, so passing it there made a buffered stage's delay
-  // completely independent of what it drives -- a 5% load bump moved the
-  // result by exactly zero.  Grounding the capacitance at the load node is
-  // what the calculator actually reads.
-  //
-  // This has to happen on the unreduced network, before findParasitic below:
-  // that returns the reduced pi-model, whose nodes are not the network's.
+  // extra_load goes on the load node because gateDelay ignores its load_cap
+  // argument when given a parasitic; this must precede findParasitic, which
+  // returns the reduced network.
   if (extra_load > 0.0) {
     sta::Parasitics* parasitics = scene->parasitics(min_max_);
     if (sta::Parasitic* network = parasitics->findParasiticNetwork(net)) {
@@ -289,11 +253,7 @@ ClockDelayModel::Result ClockDelayModel::wireDelay(const double length_dbu,
   const double tau = res * (cap / 2.0 + load_cap);
 
   result.delay = tau;
-  // Quadrature, not linear accumulation.  rsz adds slew contributions linearly
-  // (RepairDesign subtracts each from a budget), and copying that looked
-  // principled -- but a budget is a conservative bound for constraint checking,
-  // not an accuracy-optimal estimator, and measurement says so: linear left
-  // sky130hd unchanged (13.0% -> 13.2%) and took nangate45 from 7.1% to 48.3%.
+  // Wire and input slew combine in quadrature.
   const double wire_slew = slew_factor_ * tau;
   result.out_slew = std::sqrt(in_slew * in_slew + wire_slew * wire_slew);
   return result;
@@ -305,12 +265,6 @@ double ClockDelayModel::maxWireLength(sta::LibertyCell* buffer) const
     return 0.0;
   }
 
-  // Memoized because this is ~3000x the cost of bufferDelay: findMaxWireLength
-  // binary searches, standing up a scratch STA circuit at every step (measured
-  // at 0.5ms on nangate45 and 2.0ms on sky130hd, against 170ns for
-  // bufferDelay).  It depends only on the cell and the scene, so calling it
-  // once per master is enough -- but calling it inside a buffering loop would
-  // dominate the runtime completely.
   const auto it = max_wire_length_.find(buffer);
   if (it != max_wire_length_.end()) {
     return it->second;
@@ -348,12 +302,7 @@ double ClockDelayModel::maxSlew(sta::LibertyCell* buffer) const
   if (output == nullptr) {
     return 0.0;
   }
-  // Not output->slewLimit(): that reads only the port's own max_transition and
-  // reports "no limit" when the library states one globally.  nangate45
-  // declares no per-pin max_transition at all, just a library-level
-  // default_max_transition, so the port query made every candidate look
-  // slew-unconstrained.  findSlewLimit walks the chain the timer uses: SDC
-  // design limit, then the port, then the library default.
+  // SDC limit, then the pin's, then the library default.
   float limit = 0.0;
   bool exists = false;
   sta_->findSlewLimit(output, scene_, min_max_, limit, exists);
@@ -370,10 +319,7 @@ double ClockDelayModel::maxLoad(sta::LibertyCell* buffer) const
   if (output == nullptr) {
     return 0.0;
   }
-  // Same chain as maxSlew, hand-rolled because Sta exposes no public
-  // findCapacitanceLimit.  nangate45 does declare per-pin max_capacitance so
-  // the port query alone happened to work here, but a library that states only
-  // default_max_capacitance would silently go unconstrained.
+  // Pin limit, then the library default.
   float limit = 0.0;
   bool exists = false;
   output->capacitanceLimit(min_max_, limit, exists);

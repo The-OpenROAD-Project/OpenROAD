@@ -117,10 +117,8 @@ class CtsOptions : public odb::dbBlockCallBackObj
   int getSlewSteps() const { return slewSteps_; }
   void setClockTreeMaxDepth(unsigned depth) { clockTreeMaxDepth_ = depth; }
   unsigned getClockTreeMaxDepth() const { return clockTreeMaxDepth_; }
-  // Which engine picks the buffering for H-tree level segments.  kLut is the
-  // historical top-down characterization lookup; kModel is the bottom-up,
-  // load-driven pass (LoadDrivenBufferingPlan.md).  kLut remains the default
-  // until the model has been validated across ORFS.
+  // Engine selecting the H-tree level buffering: kLut reads the
+  // characterization table, kModel uses LevelBuffering.
   enum class BufferingMode
   {
     kLut,
