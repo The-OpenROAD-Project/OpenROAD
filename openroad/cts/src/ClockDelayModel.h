@@ -109,7 +109,6 @@ class ClockDelayModel
 
   utl::Logger* logger() const { return logger_; }
   double slewFactor() const { return slew_factor_; }
-  void reportStageUsage() const;
 
   double resPerDBU() const { return res_per_dbu_; }
   double capPerDBU() const { return cap_per_dbu_; }
@@ -136,8 +135,6 @@ class ClockDelayModel
   mutable odb::dbBlock* scratch_block_ = nullptr;
   mutable std::unique_ptr<sta::dbSta> scratch_sta_;
   mutable bool scratch_failed_ = false;
-  mutable unsigned stage_calls_ = 0;
-  mutable unsigned stage_fallbacks_ = 0;
 };
 
 }  // namespace cts

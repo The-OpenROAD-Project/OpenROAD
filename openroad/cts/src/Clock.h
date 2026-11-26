@@ -98,7 +98,6 @@ class ClockSubNet
   std::deque<ClockInst*> instances_;
   std::unordered_map<ClockInst*, unsigned> mapInstToIdx_;
   bool leafLevel_ = false;
-  int level_ = -1;
   odb::dbNet* netObj_ = nullptr;
 
  public:
@@ -106,8 +105,6 @@ class ClockSubNet
 
   void setNetObj(odb::dbNet* net) { netObj_ = net; }
   odb::dbNet* getNetObj() { return netObj_; }
-  void setTreeLevel(int level) { level_ = level; }
-  int getTreeLevel() { return level_; }
   void setLeafLevel(bool isLeaf) { leafLevel_ = isLeaf; }
   bool isLeafLevel() const { return leafLevel_; }
 

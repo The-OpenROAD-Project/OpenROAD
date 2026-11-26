@@ -10,8 +10,6 @@
 #include <string>
 #include <utility>
 
-#include "utl/Logger.h"
-
 namespace cts {
 
 // Cap on buffers per segment.  A segment needing more than this is better
@@ -508,22 +506,7 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
     // The two paths share one cause -- the same load deviation -- and push the
     // same way, so they add rather than combining in quadrature.  Levels are
     // independent of each other and still combine in quadrature in solve().
-    const double s = (d_delay_dcap + d_slew_dcap * d_delay_dslew) * load_sigma;
-    debugPrint(model_->logger(),
-               utl::CTS,
-               "sens",
-               1,
-               "sens len {:.0f} load {:.3e} sigma {:.3e} count {} "
-               "dD/dC {:.3e} dS/dC {:.3e} dD/dS {:.3f} skew {:.4e}",
-               length_dbu,
-               load_cap,
-               load_sigma,
-               count,
-               d_delay_dcap,
-               d_slew_dcap,
-               d_delay_dslew,
-               s);
-    return s;
+    return (d_delay_dcap + d_slew_dcap * d_delay_dslew) * load_sigma;
   };
 
   const double unbuffered_slew = entry_slew(nullptr, 0);
@@ -654,8 +637,7 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
     const double leaf_load_max,
     const double root_slew,
     const LeafStage& leaf,
-    sta::LibertyCell* root_cell,
-    RootStage* root) const
+    sta::LibertyCell* root_cell) const
 {
   const int levels = static_cast<int>(lengths_dbu.size());
   std::vector<Plan> plans(levels);
@@ -869,18 +851,6 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
     if (chosen == nullptr) {
       chosen = &frontier[0].front();
     }
-    debugPrint(model_->logger(),
-               utl::CTS,
-               "shadow",
-               1,
-               "sweep {}: chain delay {:.4e} skew {:.4e} area {:.1f} of {} "
-               "frontier options, budget {:.4e}",
-               sweep,
-               chosen->delay,
-               chosen->skew,
-               chosen->area,
-               frontier[0].size(),
-               budget);
 
     // Walk the back-pointers to recover the per-level choices.
     int index = static_cast<int>(chosen - frontier[0].data());
@@ -927,12 +897,6 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
     const ClockDelayModel::Result drive
         = rootDrive(root_cell, root_fanout, plans[0].in_cap, root_slew);
     slew = drive.out_slew;
-    if (root != nullptr) {
-      root->cell = root_cell;
-      root->load = root_fanout * plans[0].in_cap;
-      root->delay = drive.delay;
-      root->out_slew = drive.out_slew;
-    }
   }
   for (int k = 0; k < levels; ++k) {
     if (!plans[k].feasible) {

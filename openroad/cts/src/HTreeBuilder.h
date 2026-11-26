@@ -176,8 +176,6 @@ class HTreeBuilder : public TreeBuilder
   // Pass B: solve the bottom-up load recurrence over the levels this builder
   // just laid out, and attach the result to each LevelTopology.
   void applyModelBuffering();
-  std::vector<float> getPredictedLevelLoads() const override;
-  std::vector<LevelInfo> getLevelInfo() const override;
   Point<double> legalizeOneBuffer(Point<double> bufferLoc,
                                   const std::string& bufferName) override;
   void findLegalLocations(const Point<double>& parentPoint,
@@ -406,11 +404,6 @@ class HTreeBuilder : public TreeBuilder
   // buffer drives, in pin capacitance and in star wirelength out to its
   // cluster.  The model needs these because nothing below the deepest trunk
   // level is otherwise represented; see applyModelBuffering().
-  void reportClusterStats() const;
-  double dbgSizeSum_ = 0.0, dbgSizeSqSum_ = 0.0;
-  double dbgSizeMin_ = 1e30, dbgSizeMax_ = 0.0;
-  double dbgPinN_ = 0.0, dbgPinSum_ = 0.0, dbgPinSqSum_ = 0.0;
-  double dbgPinMin_ = 1e30, dbgPinMax_ = 0.0;
   unsigned leafClusterCount_ = 0;
   double leafClusterLoadSum_ = 0.0;
   double leafClusterLoadSqSum_ = 0.0;

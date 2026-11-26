@@ -36,37 +36,6 @@ Point<double> HTreeBuilder::legalizeOneBuffer(Point<double> bufferLoc,
   return resolveLocationCollision(legalLoc);
 }
 
-void HTreeBuilder::reportClusterStats() const
-{
-  if (dbgPinN_ == 0 || leafClusterCount_ == 0) {
-    return;
-  }
-  const double n = leafClusterCount_;
-  const double sm = dbgSizeSum_ / n;
-  const double ss = std::sqrt(std::max(0.0, dbgSizeSqSum_ / n - sm * sm));
-  const double pm = dbgPinSum_ / dbgPinN_;
-  const double ps = std::sqrt(std::max(0.0, dbgPinSqSum_ / dbgPinN_ - pm * pm));
-  debugPrint(
-      logger_,
-      CTS,
-      "shadow",
-      1,
-      "leaf clusters {}: size mean {:.2f} sigma {:.2f} ({:.0f}%) "
-      "min {:.0f} max {:.0f} | sink pin cap mean {:.4e} sigma {:.4e} ({:.0f}%) "
-      "min {:.4e} max {:.4e}",
-      leafClusterCount_,
-      sm,
-      ss,
-      100 * ss / sm,
-      dbgSizeMin_,
-      dbgSizeMax_,
-      pm,
-      ps,
-      100 * ps / pm,
-      dbgPinMin_,
-      dbgPinMax_);
-}
-
 void HTreeBuilder::preSinkClustering(
     const std::vector<std::pair<float, float>>& sinks,
     const std::vector<const ClockInst*>& sinkInsts,
@@ -262,22 +231,6 @@ void HTreeBuilder::preSinkClustering(
         leafClusterLoadSum_ += pinCap;
         leafClusterLoadSqSum_ += pinCap * pinCap;
         leafClusterWireSum_ += starLen;
-        // Cluster size and sink pin cap dispersion, kept apart on purpose: the
-        // first is large and the second is not, and conflating them misreads
-        // where leaf variation comes from.
-        dbgSizeSum_ += clusterClockInsts.size();
-        dbgSizeSqSum_
-            += (double) clusterClockInsts.size() * clusterClockInsts.size();
-        dbgSizeMin_ = std::min<double>(dbgSizeMin_, clusterClockInsts.size());
-        dbgSizeMax_ = std::max<double>(dbgSizeMax_, clusterClockInsts.size());
-        for (const ClockInst* sk : clusterClockInsts) {
-          const double c = sk->getInputCap();
-          dbgPinN_++;
-          dbgPinSum_ += c;
-          dbgPinSqSum_ += c * c;
-          dbgPinMin_ = std::min(dbgPinMin_, c);
-          dbgPinMax_ = std::max(dbgPinMax_, c);
-        }
       }
 
       baseName = secondLevel ? "clknet_leaf2_" : "clknet_leaf_";
@@ -1435,59 +1388,6 @@ void HTreeBuilder::run()
   // clang-format on
 }
 
-// Instrumentation for the load-driven buffering work (see
-// LoadDrivenBufferingPlan.md).  computeLevelTopology() ends with
-// setOutputCap(inputCap), which is the load the last segment of that level's
-// chain was selected to drive.  createClockSubNets() labels the subnet ending
-// that chain with setTreeLevel(levelIdx).  So level i here is directly
-// comparable to the actual load on the subnets at tree level i.
-std::vector<float> HTreeBuilder::getPredictedLevelLoads() const
-{
-  const float capStep = techChar_->getCapStepSize();
-  std::vector<float> loads;
-  loads.reserve(topologyForEachLevel_.size());
-  for (const LevelTopology& topology : topologyForEachLevel_) {
-    // getOutputCap() is a normalized LUT index, not farads.
-    loads.push_back(topology.getOutputCap() * capStep);
-  }
-  return loads;
-}
-
-// Per-level geometry plus what the LUT path chose, so the bottom-up model can
-// be run against the same tree.
-std::vector<TreeBuilder::LevelInfo> HTreeBuilder::getLevelInfo() const
-{
-  const float capStep = techChar_->getCapStepSize();
-  std::vector<LevelInfo> info;
-  info.reserve(topologyForEachLevel_.size());
-
-  unsigned parentBranches = 1;
-  for (const LevelTopology& topology : topologyForEachLevel_) {
-    LevelInfo level;
-    // getLength() is in techChar length units; wireSegmentUnit_ converts to
-    // dbu (initSinkRegion sets it to techChar_->getLengthUnit()).
-    level.length_dbu = topology.getLength() * wireSegmentUnit_;
-    level.predicted_load = topology.getOutputCap() * capStep;
-
-    unsigned branches = 0;
-    topology.forEachBranchingPoint(
-        [&](unsigned, Point<double>) { ++branches; });
-    level.fanout
-        = std::max<int>(1, static_cast<int>(branches / parentBranches));
-    parentBranches = std::max(branches, 1u);
-
-    for (const unsigned key : topology.getWireSegments()) {
-      const WireSegment& seg = techChar_->getWireSegment(key);
-      level.buffers += seg.getNumBuffers();
-      if (level.master.empty() && seg.getNumBuffers() > 0) {
-        level.master = seg.getBufferMaster(0);
-      }
-    }
-    info.push_back(level);
-  }
-  return info;
-}
-
 // Pass B: the level loop above has fixed the geometry, so the lengths and
 // fanouts are known.  Solve the load recurrence leaf-to-root over them and
 // attach a plan to each level.  Geometry is untouched -- only the electrical
@@ -1523,8 +1423,6 @@ void HTreeBuilder::applyModelBuffering()
   double loadSum = 0.0;
   double loadSqSum = 0.0;
   double loadMax = 0.0;
-  double pointSum = 0.0;
-  double wireCapSum = 0.0;
   unsigned branchesWithSinks = 0;
   leafTopology.forEachBranchingPoint([&](unsigned idx, Point<double> branch) {
     const std::vector<Point<double>>& locs
@@ -1544,7 +1442,6 @@ void HTreeBuilder::applyModelBuffering()
     }
     const double wireCap
         = capPerDbu * (xMax - xMin + yMax - yMin) * wireSegmentUnit_;
-    wireCapSum += wireCap;
     double load = wireCap;
     if (sinksClustered_) {
       load += locs.size() * sinkBufCap;
@@ -1559,7 +1456,6 @@ void HTreeBuilder::applyModelBuffering()
     loadSum += load;
     loadSqSum += load * load;
     loadMax = std::max(loadMax, load);
-    pointSum += static_cast<double>(locs.size());
     ++branchesWithSinks;
   });
 
@@ -1583,19 +1479,6 @@ void HTreeBuilder::applyModelBuffering()
                                      : numMaxLeafSinks_;
     leafLoad = sinkBufCap * clusterSize;
   }
-  debugPrint(logger_,
-             CTS,
-             "shadow",
-             1,
-             "leaf load {:.4e} F (sigma {:.4e}, max {:.4e}, wire {:.4e}) "
-             "from {:.1f} {}/branch over {} branches",
-             leafLoad,
-             leafLoadSigma,
-             leafLoadMax,
-             branchesWithSinks > 0 ? wireCapSum / branchesWithSinks : 0.0,
-             branchesWithSinks > 0 ? pointSum / branchesWithSinks : 0.0,
-             sinksClustered_ ? "leaf buffers" : "sinks",
-             branchesWithSinks);
   if (leafLoad <= 0.0) {
     logger_->warn(CTS,
                   552,
@@ -1610,7 +1493,6 @@ void HTreeBuilder::applyModelBuffering()
   // from the model, which leaves the slew-dispersion term taking its
   // d(delay)/d(slew) from the driving stage as a stand-in and gives the
   // deepest level no representation of the wire it actually fans out into.
-  reportClusterStats();
   LevelBuffering::LeafStage leaf;
   if (leafClusterCount_ > 0) {
     const double n = leafClusterCount_;
@@ -1620,20 +1502,8 @@ void HTreeBuilder::applyModelBuffering()
     leaf.load = mean;
     leaf.load_sigma = std::sqrt(var);
     leaf.wire_dbu = leafClusterWireSum_ / n;
-    debugPrint(logger_,
-               CTS,
-               "shadow",
-               1,
-               "leaf stage: {} driving {:.4e} F (sigma {:.4e}) over {:.0f} dbu "
-               "across {} clusters",
-               options_->getSinkBuffer(),
-               leaf.load,
-               leaf.load_sigma,
-               leaf.wire_dbu,
-               leafClusterCount_);
   }
 
-  LevelBuffering::RootStage root;
   const std::vector<LevelBuffering::Plan> plans = levelBuffering_->solve(
       lengths,
       fanouts,
@@ -1642,46 +1512,7 @@ void HTreeBuilder::applyModelBuffering()
       std::max(leafLoadMax, leafLoad),
       /* root_slew */ 0.0,
       leaf,
-      levelBuffering_->findCell(options_->getRootBuffer()),
-      &root);
-
-  if (logger_->debugCheck(CTS, "shadow", 1)) {
-    logger_->report(
-        "Model buffering, clock {} (leaf load {:.4e} F, sigma {:.4e} F, "
-        "max {:.4e} F):",
-        clock_.getName(),
-        leafLoad,
-        leafLoadSigma,
-        std::max(leafLoadMax, leafLoad));
-    if (root.cell != nullptr) {
-      logger_->report("root {} driving {:.4e} F: delay {:.4e} out_slew {:.4e}",
-                      root.cell->name(),
-                      root.load,
-                      root.delay,
-                      root.out_slew);
-    }
-    logger_->report("{:>5} {:>10} {:>4} {:>7} {:>12} {:>12} {:>12} {:>18}",
-                    "level",
-                    "len(dbu)",
-                    "fan",
-                    "count",
-                    "delay",
-                    "out_slew",
-                    "in_cap",
-                    "master");
-    for (size_t k = 0; k < plans.size(); ++k) {
-      logger_->report(
-          "{:>5} {:>10.0f} {:>4} {:>7} {:>12.4e} {:>12.4e} {:>12.4e} {:>18}",
-          k + 1,  // tree level; the root is level 0
-          lengths[k],
-          fanouts[k],
-          plans[k].feasible ? plans[k].count : -1,
-          plans[k].delay,
-          plans[k].out_slew,
-          plans[k].in_cap,
-          plans[k].master ? plans[k].master->name() : "(unbuffered)");
-    }
-  }
+      levelBuffering_->findCell(options_->getRootBuffer()));
 
   for (size_t k = 0; k < plans.size(); ++k) {
     if (!plans[k].feasible) {
@@ -2351,7 +2182,6 @@ void HTreeBuilder::createClockSubNets()
 
   addTreeLevelBuffer(&rootBuffer);
   ClockSubNet& rootClockSubNet = clock_.addSubNet("clknet_0");
-  rootClockSubNet.setTreeLevel(0);
   rootClockSubNet.addInst(rootBuffer);
   treeBufLevels_++;
 
@@ -2458,11 +2288,6 @@ void HTreeBuilder::createClockSubNets()
           wireSegmentUnit_,
           this);
 
-      // Set clock tree level the first time only.
-      if (builder.getDrivingSubNet()->getTreeLevel() < 0) {
-        builder.getDrivingSubNet()->setTreeLevel(levelIdx);
-      }
-
       if (!options_->getTreeBuffer().empty()) {
         builder.build(options_->getTreeBuffer());
       } else {
@@ -2533,7 +2358,6 @@ void HTreeBuilder::createSingleBufferClockNet()
 
   addTreeLevelBuffer(&rootBuffer);
   ClockSubNet& clockSubNet = clock_.addSubNet("clknet_0");
-  clockSubNet.setTreeLevel(0);
   clockSubNet.addInst(rootBuffer);
 
   clock_.forEachSink([&](ClockInst& inst) { clockSubNet.addInst(inst); });

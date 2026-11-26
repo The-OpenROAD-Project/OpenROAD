@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cassert>
 #include <cctype>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -53,15 +52,12 @@
 #include "sta/GraphDelayCalc.hh"
 #include "sta/Liberty.hh"
 #include "sta/LibertyClass.hh"
-#include "sta/MinMax.hh"
 #include "sta/Mode.hh"
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/PathEnd.hh"
 #include "sta/PatternMatch.hh"
 #include "sta/PortDirection.hh"
-#include "sta/PowerClass.hh"
-#include "sta/Scene.hh"
 #include "sta/Sdc.hh"
 #include "stt/SteinerTreeBuilder.h"
 #include "utl/Logger.h"
@@ -101,12 +97,7 @@ void TritonCTS::runTritonCts()
   odb::dbBlock* block = chip->getBlock();
   options_->addOwner(block);
 
-  const auto cts_start = std::chrono::steady_clock::now();
-  const auto char_start = std::chrono::steady_clock::now();
   setupCharacterization();
-  const double char_s = std::chrono::duration<double>(
-                            std::chrono::steady_clock::now() - char_start)
-                            .count();
   findClockRoots();
   populateTritonCTS();
   if (builders_.empty()) {
@@ -116,33 +107,14 @@ void TritonCTS::runTritonCts()
       // Walks the LUT, which model mode does not build.
       checkCharacterization();
     }
-    validateDelayModel();
     buildClockTrees();
     writeDataToDb();
     setAllClocksPropagated();
-    // After parasitics are estimated, before repairClockNets() alters the tree.
-    reportLoadModelAccuracy();
-    reportShadowBuffering();
     if (options_->getRepairClockNets()) {
       repairClockNets();
     }
     balanceMacroRegisterLatencies();
   }
-
-  const double cts_s = std::chrono::duration<double>(
-                           std::chrono::steady_clock::now() - cts_start)
-                           .count();
-  // Debug rather than info: this is a wall-clock measurement, so emitting it
-  // unconditionally puts a nondeterministic line into every golden log and
-  // fails all 55 cts regression tests on timing noise alone.
-  debugPrint(logger_,
-             CTS,
-             "profile",
-             1,
-             "CTS took {:.1f}s, of which characterization {:.1f}s ({:.0f}%).",
-             cts_s,
-             char_s,
-             cts_s > 0.0 ? 100.0 * char_s / cts_s : 0.0);
 
   // reset
   techChar_.reset();
@@ -383,20 +355,6 @@ void TritonCTS::buildClockTrees()
                   "Load-driven level buffering enabled with {} candidate "
                   "buffer(s).",
                   buffers.size());
-    for (sta::LibertyCell* cell : buffers) {
-      debugPrint(logger_,
-                 CTS,
-                 "shadow",
-                 1,
-                 "candidate {}: in_cap {:.4e} maxLoad {:.4e} maxWireLen {:.0f} "
-                 "maxSlew {:.4e} area {:.1f}",
-                 cell->name(),
-                 model->inputCap(cell),
-                 model->maxLoad(cell),
-                 model->maxWireLength(cell),
-                 model->maxSlew(cell),
-                 model->area(cell));
-    }
   }
 
   for (auto& builder : builders_) {
@@ -406,9 +364,6 @@ void TritonCTS::buildClockTrees()
     builder->setLevelBuffering(buffering.get());
     builder->initBlockages();
     builder->run();
-  }
-  if (model && logger_->debugCheck(CTS, "shadow", 1)) {
-    model->reportStageUsage();
   }
 }
 
@@ -3307,514 +3262,6 @@ double TritonCTS::getMaxDelayBufferDelay(double extra_out_cap)
     max_delay = std::max(max_delay, delay);
   }
   return max_delay;
-}
-
-// The load the timer sees on subNet: downstream pin caps plus wire parasitics.
-// Returns -1 if it cannot be determined, which is not the same as a load of 0.
-//
-// Deliberately goes through the net's driving iterm rather than
-// getSingleOutput(), which filters on staClockNets_ -- that set holds the
-// pre-CTS clock nets, so it rejects every subnet CTS just created.
-double TritonCTS::driverLoadCap(ClockSubNet& subNet) const
-{
-  odb::dbNet* net = subNet.getNetObj();
-  if (net == nullptr) {
-    return -1.0;
-  }
-
-  odb::dbITerm* driver = net->getFirstOutput();
-  if (driver == nullptr) {
-    return -1.0;
-  }
-
-  const sta::Pin* pin = network_->dbToSta(driver);
-  if (pin == nullptr) {
-    return -1.0;
-  }
-
-  return openSta_->graphDelayCalc()->loadCap(
-      pin, openSta_->cmdScene(), sta::MinMax::max());
-}
-
-// Instrumentation for the load-driven buffering work; see
-// LoadDrivenBufferingPlan.md.
-//
-// HTreeBuilder picks buffers top-down, before the subtree under a level
-// exists, so the load a level drives is never derived from the tree:
-// computeMinDelaySegment() sweeps the LUT's load axis and keeps whichever
-// bucket minimizes delay (HTreeBuilder.cpp:1650,1732), and
-// computeLevelTopology() then feeds that number forward as the next level's
-// input cap (:1596).  There is no fanout term, no downstream wire cap and no
-// sink cap anywhere in that path.  This reports the load each level was
-// assumed to drive against the load actually on the tree once it is built.
-//
-// Must run after setAllClocksPropagated(), which writes the tree to the db and
-// estimates parasitics -- both are needed before the timer can report a load.
-// Must run before repairClockNets(), which would otherwise change the tree
-// being measured.
-void TritonCTS::reportLoadModelAccuracy()
-{
-  if (!logger_->debugCheck(CTS, "load model", 1)) {
-    return;
-  }
-
-  for (auto& builder : builders_) {
-    const std::vector<float> predicted = builder->getPredictedLevelLoads();
-    if (predicted.empty()) {
-      continue;
-    }
-
-    // Actual load per tree level, one entry per driver at that level.  This is
-    // the timer's own number, so it includes wire parasitics and needs no
-    // wirelength model of our own.
-    //
-    // Only one subnet per level chain gets a tree level in createClockSubNets()
-    // (it is set once, on the first branch to reach that level).  Everything
-    // else -- the intra-chain nets between buffers and the leaf nets feeding
-    // the sinks -- comes back as level -1.  Those are bucketed separately
-    // rather than dropped, because the leaf nets carry the largest loads in
-    // the tree and silently omitting them would overstate the coverage here.
-    std::map<int, std::vector<double>> actual;
-    std::vector<double> unleveled;
-    unsigned total = 0, unknown = 0;
-    builder->getClock().forEachSubNet([&](ClockSubNet& subNet) {
-      ++total;
-      const double cap = driverLoadCap(subNet);
-      if (cap < 0.0) {
-        ++unknown;
-        return;
-      }
-      const int level = subNet.getTreeLevel();
-      if (level < 0) {
-        unleveled.push_back(cap);
-      } else {
-        actual[level].push_back(cap);
-      }
-    });
-
-    logger_->report("Load model accuracy, clock {} (farads):",
-                    builder->getClock().getName());
-    logger_->report("{:>5} {:>12} {:>6} {:>12} {:>12} {:>12} {:>10}",
-                    "level",
-                    "predicted",
-                    "drivers",
-                    "actual min",
-                    "actual mean",
-                    "actual max",
-                    "mean/pred");
-
-    for (int level = 0; level < static_cast<int>(predicted.size()); ++level) {
-      const auto it = actual.find(level);
-      if (it == actual.end() || it->second.empty()) {
-        continue;
-      }
-      const std::vector<double>& loads = it->second;
-      double lo = loads[0], hi = loads[0], sum = 0.0;
-      for (const double load : loads) {
-        lo = std::min(lo, load);
-        hi = std::max(hi, load);
-        sum += load;
-      }
-      const double mean = sum / loads.size();
-      const double pred = predicted[level];
-      logger_->report(
-          "{:>5} {:>12.4e} {:>6} {:>12.4e} {:>12.4e} {:>12.4e} "
-          "{:>10.2f}",
-          level,
-          pred,
-          loads.size(),
-          lo,
-          mean,
-          hi,
-          pred > 0.0 ? mean / pred : 0.0);
-    }
-
-    if (!unleveled.empty()) {
-      double lo = unleveled[0], hi = unleveled[0], sum = 0.0;
-      for (const double load : unleveled) {
-        lo = std::min(lo, load);
-        hi = std::max(hi, load);
-        sum += load;
-      }
-      logger_->report(
-          "{:>5} {:>12} {:>6} {:>12.4e} {:>12.4e} {:>12.4e} "
-          "{:>10}",
-          "n/a",
-          "none",
-          unleveled.size(),
-          lo,
-          sum / unleveled.size(),
-          hi,
-          "-");
-    }
-
-    logger_->report(
-        "  {} subnets total: {} leveled, {} unleveled (intra-chain and leaf), "
-        "{} with no timer load",
-        total,
-        total - unleveled.size() - unknown,
-        unleveled.size(),
-        unknown);
-  }
-}
-
-// Where does clock skew actually come from?  Level plans are uniform per
-// level, so trunk branches should match each other and any spread ought to be
-// in the leaf region.  Measure it: walk root-to-sink, take the timer's arrival
-// at each stage, attribute each per-stage delta to the region of the buffer
-// that drove it, and report the distribution over all sinks.
-//
-// Reports the distribution rather than the worst pair.  report_clock_skew
-// names a single pair of sinks, which can move between runs while the bulk of
-// the tree is unchanged -- on ibex_sky130hd it reported a 32% regression while
-// the actual distribution improved 26%.
-
-// Phase 1 of LoadDrivenBufferingPlan.md: check the on-demand delay model
-// against a ground-truth oracle over a wire length sweep.
-void TritonCTS::validateDelayModel()
-{
-  if (!logger_->debugCheck(CTS, "delay model", 1)) {
-    return;
-  }
-
-  // The characterization LUT cannot serve as the oracle here: all of its
-  // pure-wire entries carry delay 0 (560 of 560 on both aes_nangate45 and
-  // jpeg_sky130hd), because characterizationPostProcess reads arrival at the
-  // output port of a circuit that has no driving cell.  Use
-  // Resizer::cellWireDelay instead, which builds a real driver-wire-load
-  // circuit with parasitics and measures it.
-  sta::LibertyCell* buffer
-      = network_->findLibertyCell(options_->getRootBuffer().c_str());
-  if (buffer == nullptr) {
-    logger_->report("Delay model validation: no root buffer cell.");
-    return;
-  }
-  sta::LibertyPort *bufIn = nullptr, *bufOut = nullptr;
-  buffer->bufferPorts(bufIn, bufOut);
-  if (bufIn == nullptr || bufOut == nullptr) {
-    logger_->report("Delay model validation: {} has no buffer ports.",
-                    buffer->name());
-    return;
-  }
-
-  const ClockDelayModel model(
-      resizer_, openSta_, estimate_parasitics_, logger_);
-  const double max_len_dbu = model.maxWireLength(buffer);
-  if (max_len_dbu <= 0.0) {
-    logger_->report("Delay model validation: no max wire length for {}.",
-                    buffer->name());
-    return;
-  }
-
-  // cellWireDelay drives the arc with the resizer's target slew, so use the
-  // same input slew in the model or the comparison is apples to oranges.
-  // findTargetLoads() is protected; targetSlew() is already initialized by the
-  // resizer before CTS runs in the standard flow.
-  const double load_pin_cap = bufIn->capacitance();
-  const double in_slew = std::max(
-      static_cast<double>(resizer_->targetSlew(sta::RiseFall::rise())),
-      static_cast<double>(resizer_->targetSlew(sta::RiseFall::fall())));
-
-  logger_->report(
-      "Delay model vs Resizer::cellWireDelay, {} driving {} over 0 - {:.1f}um:",
-      buffer->name(),
-      buffer->name(),
-      resizer_->dbuToMeters(static_cast<int>(max_len_dbu)) * 1e6);
-  logger_->report("{:>10} {:>12} {:>12} {:>8} {:>12} {:>12} {:>8}",
-                  "len(um)",
-                  "oracle dly",
-                  "model dly",
-                  "err",
-                  "oracle slew",
-                  "model slew",
-                  "err");
-
-  double worst_delay_err = 0.0, worst_slew_err = 0.0;
-  for (int step = 1; step <= 8; ++step) {
-    const double len_dbu = max_len_dbu * step / 8.0;
-    const double len_m = resizer_->dbuToMeters(static_cast<int>(len_dbu));
-
-    // bufferWireDelay makes and destroys its own scratch block and dbSta.
-    sta::Delay oracle_delay = 0.0;
-    sta::Slew oracle_slew = 0.0;
-    resizer_->bufferWireDelay(buffer, len_m, oracle_delay, oracle_slew);
-
-    // Model: gate driving (wire cap + load pin cap), then the wire itself.
-    const double wire_cap = model.capPerDBU() * len_dbu;
-    const ClockDelayModel::Result gate
-        = model.bufferDelay(buffer, wire_cap + load_pin_cap, in_slew);
-    const ClockDelayModel::Result wire
-        = model.wireDelay(len_dbu, load_pin_cap, gate.out_slew);
-    const double model_delay = gate.delay + wire.delay;
-    const double model_slew = wire.out_slew;
-
-    // Same stage through the session's configured ArcDelayCalc.
-    const ClockDelayModel::StageResult sr
-        = model.stageDelay(buffer, len_dbu, load_pin_cap, in_slew);
-
-    const double d_err = oracle_delay > 0.0
-                             ? (model_delay - oracle_delay) / oracle_delay
-                             : 0.0;
-    const double s_err
-        = oracle_slew > 0.0 ? (model_slew - oracle_slew) / oracle_slew : 0.0;
-    worst_delay_err = std::max(worst_delay_err, std::abs(d_err));
-    worst_slew_err = std::max(worst_slew_err, std::abs(s_err));
-
-    const double sd_err = (sr.valid && oracle_delay > 0.0)
-                              ? (sr.delay - oracle_delay) / oracle_delay
-                              : 0.0;
-    const double ss_err = (sr.valid && oracle_slew > 0.0)
-                              ? (sr.out_slew - oracle_slew) / oracle_slew
-                              : 0.0;
-    logger_->report(
-        "{:>10.1f} {:>12.4e} {:>12.4e} {:>+7.1f}% {:>12.4e} {:>12.4e} "
-        "{:>+7.1f}%  | dcalc {:>+7.1f}% {:>+7.1f}%",
-        len_m * 1e6,
-        static_cast<double>(oracle_delay),
-        model_delay,
-        100 * d_err,
-        static_cast<double>(oracle_slew),
-        model_slew,
-        100 * s_err,
-        100 * sd_err,
-        100 * ss_err);
-  }
-  logger_->report("  worst |error|: delay {:.1f}%  slew {:.1f}%",
-                  100 * worst_delay_err,
-                  100 * worst_slew_err);
-
-  profileDelayModel(model, buffer, load_pin_cap, in_slew);
-}
-
-// Phase 3 turns tree depth into a search, re-running the bottom-up pass for
-// several candidate depths, so the per-call cost of the model decides whether
-// that is free or prohibitive.  Loads are varied per iteration so this measures
-// realistic cache behavior rather than one hot entry.
-void TritonCTS::profileDelayModel(const ClockDelayModel& model,
-                                  sta::LibertyCell* buffer,
-                                  const double load,
-                                  const double in_slew)
-{
-  // Accumulated so the compiler cannot discard the calls.
-  double sink = 0.0;
-
-  const auto time_ns = [&](const char* name, int iters, auto&& fn) {
-    const auto start = std::chrono::steady_clock::now();
-    for (int i = 0; i < iters; ++i) {
-      fn(i);
-    }
-    const auto elapsed = std::chrono::steady_clock::now() - start;
-    const double ns
-        = std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count()
-          / static_cast<double>(iters);
-    logger_->report(
-        "  {:<22} {:>12.0f} ns/call  ({} iterations)", name, ns, iters);
-    return ns;
-  };
-
-  logger_->report("Delay model cost:");
-  const double wire_ns = time_ns("wireDelay", 200000, [&](int i) {
-    sink += model.wireDelay(1000.0 + i % 64, load, in_slew).delay;
-  });
-  const double buf_ns = time_ns("bufferDelay", 200000, [&](int i) {
-    sink += model.bufferDelay(buffer, load * (1.0 + (i % 64) * 0.01), in_slew)
-                .delay;
-  });
-  time_ns("stageDelay(dcalc)", 2000, [&](int i) {
-    sink += model.stageDelay(buffer, 1000.0 + i % 64, load, in_slew).delay;
-  });
-  time_ns(
-      "maxWireLength", 200, [&](int) { sink += model.maxWireLength(buffer); });
-  time_ns("bufferWireDelay(oracle)", 20, [&](int i) {
-    sta::Delay d = 0.0;
-    sta::Slew s = 0.0;
-    resizer_->bufferWireDelay(buffer, 1e-4 * (1 + i % 4), d, s);
-    sink += d;
-  });
-
-  // A pass B evaluation is roughly one bufferDelay plus one wireDelay per
-  // candidate master per level.
-  logger_->report(
-      "  => ~{:.0f} ns per candidate evaluation; {:.1f} ms for a 10-level tree "
-      "x 8 masters x 100 depth trials",
-      wire_ns + buf_ns,
-      (wire_ns + buf_ns) * 10 * 8 * 100 / 1e6);
-  debugPrint(logger_, CTS, "delay model", 2, "checksum {}", sink);
-}
-
-// Where is the clock tree, really?  Level buffers are only 9% - 16% of
-// instances but 67% - 83% of the stages on a root-to-sink path, so the two
-// regions matter for different things.  This attributes instances, area and
-// depth to each so the buffering work can be aimed correctly.
-//
-// "level" is the H-tree trunk (TreeBuilder::tree_level_buffers_, populated by
-// SegmentBuilder::build); "leaf" is the sink-clustering region
-// (first/second-level sink drivers).  Anything else is a dummy load or a cell
-// CTS adopted rather than created.
-
-// Phase 2 of LoadDrivenBufferingPlan.md, in shadow mode: run the bottom-up
-// load recurrence over the tree that was just built and report what it would
-// have chosen, without changing anything.  This validates the recurrence
-// against real trees before it is wired into construction.
-//
-// The leaf load is measured from the built tree rather than assumed, so the
-// recurrence starts from the same reality the timer sees.
-void TritonCTS::reportShadowBuffering()
-{
-  if (!logger_->debugCheck(CTS, "shadow", 1)) {
-    return;
-  }
-
-  std::vector<sta::LibertyCell*> buffers;
-  for (const std::string& name : options_->getBufferList()) {
-    if (sta::LibertyCell* cell = network_->findLibertyCell(name.c_str())) {
-      buffers.push_back(cell);
-    }
-  }
-  if (buffers.empty()) {
-    logger_->report("Shadow buffering: no usable buffers in -buf_list.");
-    return;
-  }
-
-  const ClockDelayModel model(
-      resizer_, openSta_, estimate_parasitics_, logger_);
-  const LevelBuffering buffering(&model, buffers);
-
-  sta::LibertyPort *seed_in = nullptr, *seed_out = nullptr;
-  buffers[0]->bufferPorts(seed_in, seed_out);
-  const double root_slew
-      = model.bufferDelay(buffers[0], seed_in->capacitance(), 0.0).out_slew;
-
-  for (auto& builder : builders_) {
-    const std::vector<TreeBuilder::LevelInfo> info = builder->getLevelInfo();
-    if (info.empty()) {
-      logger_->report("Shadow buffering, clock {}: no level topology.",
-                      builder->getClock().getName());
-      continue;
-    }
-
-    // Leaf load: the largest actual load at the deepest level that has any
-    // labeled subnet.  That is not necessarily info.size()-1 -- setTreeLevel
-    // is only applied to branches that end up with sinks, so the bottom
-    // levels of the topology can carry no label at all (jpeg_sky130hd has 7
-    // levels of topology but labels only 4).  Solve over the labeled depth so
-    // the recurrence and its seed describe the same tree.
-    double leaf_load = 0.0;
-    int deepest = -1;
-    for (int level = static_cast<int>(info.size()) - 1;
-         level >= 0 && deepest < 0;
-         --level) {
-      double load = 0.0;
-      builder->getClock().forEachSubNet([&](ClockSubNet& subNet) {
-        if (subNet.getTreeLevel() == level) {
-          load = std::max(load, driverLoadCap(subNet));
-        }
-      });
-      if (load > 0.0) {
-        deepest = level;
-        leaf_load = load;
-      }
-    }
-    if (deepest < 0) {
-      logger_->report("Shadow buffering, clock {}: no measurable load.",
-                      builder->getClock().getName());
-      continue;
-    }
-
-    std::vector<double> lengths;
-    std::vector<int> fanouts;
-    for (int level = 0; level <= deepest; ++level) {
-      lengths.push_back(info[level].length_dbu);
-      fanouts.push_back(info[level].fanout);
-    }
-
-    const std::vector<LevelBuffering::Plan> plans
-        = buffering.solve(lengths,
-                          fanouts,
-                          leaf_load,
-                          // This report measures one already-built tree, so
-                          // there is no branch population to take a dispersion
-                          // over; the skew term is simply inactive here.
-                          /* leaf_load_sigma */ 0.0,
-                          /* leaf_load_max */ leaf_load,
-                          root_slew,
-                          // Diagnostic path: no clustering information here.
-                          LevelBuffering::LeafStage());
-
-    logger_->report(
-        "Shadow buffering, clock {} (leaf load {:.4e} F at level {} of {}, {} "
-        "candidate master{}):",
-        builder->getClock().getName(),
-        leaf_load,
-        deepest,
-        info.size() - 1,
-        buffers.size(),
-        buffers.size() == 1 ? "" : "s");
-    // Compare buffers on a root-to-sink path and the model's path delay.
-    // Level *loads* are not comparable between the two schemes -- head
-    // placement hands the parent no wire, fractional offsets do -- but what
-    // a path costs is.
-    logger_->report("{:>5} {:>10} {:>4} {:>7} {:>9} {:>12} {:>10} {:>18}",
-                    "level",
-                    "len(dbu)",
-                    "fan",
-                    "lut buf",
-                    "model buf",
-                    "model delay",
-                    "area",
-                    "model master");
-
-    unsigned lut_path_buffers = 0, model_path_buffers = 0;
-    double model_path_delay = 0.0, model_path_area = 0.0;
-    bool all_feasible = true;
-
-    for (size_t k = 0; k < plans.size(); ++k) {
-      const LevelBuffering::Plan& plan = plans[k];
-      lut_path_buffers += info[k].buffers;
-      if (!plan.feasible) {
-        all_feasible = false;
-        logger_->report(
-            "{:>5} {:>10.0f} {:>4} {:>7} {:>9} {:>12} {:>10} {:>18}",
-            k,
-            info[k].length_dbu,
-            info[k].fanout,
-            info[k].buffers,
-            "-",
-            "INFEASIBLE",
-            "-",
-            "-");
-        continue;
-      }
-      model_path_buffers += plan.count;
-      model_path_delay += plan.delay;
-      model_path_area += plan.area;
-      logger_->report(
-          "{:>5} {:>10.0f} {:>4} {:>7} {:>9} {:>12.4e} {:>10.1f} {:>18}",
-          k,
-          info[k].length_dbu,
-          info[k].fanout,
-          info[k].buffers,
-          plan.count,
-          plan.delay,
-          plan.area,
-          plan.master ? plan.master->name() : "(unbuffered)");
-    }
-
-    if (all_feasible) {
-      logger_->report(
-          "  per root-to-sink path: lut {} buffers, model {} buffers "
-          "({:+.0f}%); model path delay {:.4e} s, area {:.1f}",
-          lut_path_buffers,
-          model_path_buffers,
-          lut_path_buffers > 0 ? 100.0
-                                     * (static_cast<double>(model_path_buffers)
-                                        - lut_path_buffers)
-                                     / lut_path_buffers
-                               : 0.0,
-          model_path_delay,
-          model_path_area);
-    }
-  }
 }
 
 // Balance macro cell latencies with register latencies.

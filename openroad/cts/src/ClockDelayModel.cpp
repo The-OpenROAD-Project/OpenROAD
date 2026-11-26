@@ -17,8 +17,6 @@
 
 namespace cts {
 
-using utl::CTS;
-
 // Fallback only.  ln(9) is the RC-to-transition factor for a library that
 // measures slew 10%-90% with no derate; libraries that measure 20%-80% and
 // derate, as ASAP7 does, need a different one.  Resizer computes the correct
@@ -58,23 +56,6 @@ ClockDelayModel::ClockDelayModel(rsz::Resizer* resizer,
   // the principled derivation and the empirical fit disagree here and the
   // reason is not understood.
   slew_factor_ = kSlewFactorFallback;
-
-  // TechChar already warns (CTS-104) when these are zero; don't duplicate it.
-  debugPrint(
-      logger_,
-      CTS,
-      "shadow",
-      1,
-      // Signal RC is reported alongside only so the gap between the two
-      // layers is visible; everything here uses the clock figures.
-      "clock wire RC: {:.4e} ohm/dbu, {:.4e} F/dbu, slew factor {:.4f}"
-      " (signal layer, for comparison: {:.4e} ohm/dbu, {:.4e} F/dbu)",
-      res_per_dbu_,
-      cap_per_dbu_,
-      slew_factor_,
-      estimate_parasitics->wireSignalResistance(scene_) * 1e-6 / dbu_per_micron,
-      estimate_parasitics->wireSignalCapacitance(scene_) * 1e-6
-          / dbu_per_micron);
 }
 
 // How many RC time constants one library-reported slew spans, assuming a
@@ -161,7 +142,6 @@ bool ClockDelayModel::ensureScratch() const
       = sta_->db()->getChip() ? sta_->db()->getChip()->getBlock() : nullptr;
   if (parent == nullptr) {
     scratch_failed_ = true;
-    debugPrint(logger_, CTS, "shadow", 1, "delay-calc scratch: no block");
     return false;
   }
 
@@ -179,7 +159,6 @@ bool ClockDelayModel::ensureScratch() const
     scratch_failed_ = true;
     return false;
   }
-  debugPrint(logger_, CTS, "shadow", 1, "delay-calc scratch network ready");
 
   // Same scenes in the same order so liberty indices line up with sta_.
   for (const sta::Scene* s : sta_->scenes()) {
@@ -197,7 +176,6 @@ ClockDelayModel::StageResult ClockDelayModel::stageDelay(
 {
   StageResult result;
   if (driver == nullptr || !ensureScratch()) {
-    ++stage_fallbacks_;
     return result;
   }
 
@@ -291,23 +269,9 @@ ClockDelayModel::StageResult ClockDelayModel::stageDelay(
   scratch_sta_->deleteInstance(load);
   scratch_sta_->deleteNet(net);
 
-  if (result.valid) {
-    ++stage_calls_;
-  } else {
-    ++stage_fallbacks_;
-  }
   result.delay = best_delay;
   result.out_slew = best_slew;
   return result;
-}
-
-void ClockDelayModel::reportStageUsage() const
-{
-  logger_->report(
-      "  delay calc: {} stage evaluations via ArcDelayCalc, {} "
-      "fell back to the closed form",
-      stage_calls_,
-      stage_fallbacks_);
 }
 
 ClockDelayModel::Result ClockDelayModel::wireDelay(const double length_dbu,

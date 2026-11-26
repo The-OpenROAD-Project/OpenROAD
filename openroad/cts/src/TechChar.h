@@ -177,13 +177,6 @@ class TechChar
   void createFakeEntries(unsigned length, unsigned fakeLength);
 
   double getCapPerDBU() const { return capPerDBU_; }
-  // Farads per unit of the normalized load index used in the LUT key.
-  float getCapStepSize() const { return charCapStepSize_; }
-  // Seconds per unit of the normalized slew index.
-  float getSlewStepSize() const { return charSlewStepSize_; }
-  // Seconds per unit of the normalized delay index. characterizationPostProcess
-  // stores arrival as ceil(seconds / (charSlewStepSize_ / 5)).
-  float getDelayStepSize() const { return charSlewStepSize_ / 5; }
   utl::Logger* getLogger() { return options_->getLogger(); }
 
   sta::ArcDelay computeBufferDelay(const std::string& driver,

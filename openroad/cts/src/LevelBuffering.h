@@ -123,15 +123,6 @@ class LevelBuffering
     bool valid() const { return cell != nullptr && load > 0.0; }
   };
 
-  // The level-0 buffer that drives fanouts[0] level-1 segments.
-  struct RootStage
-  {
-    sta::LibertyCell* cell = nullptr;
-    double load = 0.0;
-    double delay = 0.0;
-    double out_slew = 0.0;
-  };
-
   // root_cell: the root master actually built.  When set, root_slew is the
   // edge at its input and level 1 is entered with the root's output edge on
   // that option's load.  When null, root_slew is the edge entering level 1.
@@ -142,8 +133,7 @@ class LevelBuffering
                           double leaf_load_max,
                           double root_slew,
                           const LeafStage& leaf,
-                          sta::LibertyCell* root_cell = nullptr,
-                          RootStage* root = nullptr) const;
+                          sta::LibertyCell* root_cell = nullptr) const;
 
  private:
   // One entry on a level's Pareto frontier: a choice at this level plus the

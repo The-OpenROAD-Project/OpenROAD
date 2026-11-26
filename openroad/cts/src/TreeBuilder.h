@@ -76,22 +76,6 @@ class TreeBuilder
   virtual ~TreeBuilder() = default;
 
   virtual void run() = 0;
-  // Instrumentation: the load, in farads, that each tree level was assumed to
-  // be driving when its buffers were picked.  Index i corresponds to
-  // ClockSubNet tree level i.  Empty for builders that do not model levels.
-  virtual std::vector<float> getPredictedLevelLoads() const { return {}; }
-
-  // Per-level geometry and the buffering the LUT path chose, root first, so
-  // the bottom-up model can be run against the same tree for comparison.
-  struct LevelInfo
-  {
-    double length_dbu = 0.0;
-    int fanout = 1;              // branches each parent at this level drives
-    unsigned buffers = 0;        // buffers the LUT path put on one segment
-    std::string master;          // first buffer master on the segment
-    float predicted_load = 0.0;  // farads, the load the LUT assumed
-  };
-  virtual std::vector<LevelInfo> getLevelInfo() const { return {}; }
   void mergeBlockages();
   void initBlockages();
   void setTechChar(TechChar& techChar) { techChar_ = &techChar; }

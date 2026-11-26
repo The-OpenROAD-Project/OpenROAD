@@ -52,7 +52,6 @@ class TreeBuilder;
 class Clock;
 class ClockSubNet;
 class HTreeBuilder;
-class ClockDelayModel;
 
 class TritonCTS
 {
@@ -235,14 +234,6 @@ class TritonCTS
   // useful-skew max_skew before computeSkewBudget. Returns 0 when no buffer
   // has a usable delay.
   double getMaxDelayBufferDelay(double extra_out_cap);
-  void reportLoadModelAccuracy();
-  double driverLoadCap(ClockSubNet& subNet) const;
-  void reportShadowBuffering();
-  void validateDelayModel();
-  void profileDelayModel(const ClockDelayModel& model,
-                         sta::LibertyCell* buffer,
-                         double load,
-                         double in_slew);
 
   // ---- clock gate sinks ----
   using ClockPins = std::vector<std::pair<odb::Point, odb::dbITerm*>>;
