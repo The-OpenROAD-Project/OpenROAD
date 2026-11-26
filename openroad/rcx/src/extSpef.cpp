@@ -1697,7 +1697,9 @@ std::string SpefHeader::string(utl::Logger* logger) const
   out << "*DESIGN \"" << design_name << "\"\n";
 
   const std::time_t current_time = std::time(nullptr);
-  const std::tm* local_time = std::localtime(&current_time);
+  // localtime returns a buffer shared by all threads; use the reentrant form.
+  std::tm local_tm{};
+  const std::tm* local_time = localtime_r(&current_time, &local_tm);
 
   out << "*DATE \"";
 
