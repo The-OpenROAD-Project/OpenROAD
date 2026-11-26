@@ -5,6 +5,7 @@
 
 #include <signal.h>  // NOLINT(modernize-deprecated-headers): for sigaction
 
+#include <atomic>
 #include <csignal>
 #include <ctime>
 #include <memory>
@@ -18,12 +19,21 @@
 
 namespace utl {
 
-bool Progress::batch_mode_{false};
+std::atomic<bool> Progress::batch_mode_{false};
 
-static Progress::ProgressHalt* signal_halt = nullptr;
+namespace {
+ABSL_CONST_INIT absl::Mutex signal_halt_mutex(absl::kConstInit);
+std::atomic<Progress::ProgressHalt*> active_signal_halt{nullptr};
+struct sigaction orig_sigaction;
+bool handler_installed = false;
+// Bumped on every control+C; reporters in all instances compare against it.
+std::atomic<uint64_t> sigint_count{0};
+}  // namespace
 
 static void controlC_handler(int sig)
 {
+  Progress::ProgressHalt* signal_halt = active_signal_halt.load();
+  sigint_count++;
   if (signal_halt == nullptr) {
     return;
   }
@@ -65,24 +75,38 @@ Progress::Progress(Logger* logger) : logger_(logger)
   signal_halt_.progress = this;
   signal_halt_.logger = logger_;
 
-  prev_signal_halt_ = signal_halt;
-  signal_halt = &signal_halt_;
+  const absl::MutexLock lock(&signal_halt_mutex);
+  prev_signal_halt_ = active_signal_halt.load();
+  active_signal_halt.store(&signal_halt_);
 
-  if (!batch_mode_) {
+  if (!batch_mode_ && !handler_installed) {
     struct sigaction act;
     act.sa_handler = controlC_handler;
     sigemptyset(&act.sa_mask);
     act.sa_flags = 0;
-    sigaction(SIGINT, &act, &signal_halt_.orig_sigaction);
+    sigaction(SIGINT, &act, &orig_sigaction);
+    handler_installed = true;
   }
 }
 
 Progress::~Progress()
 {
-  if (!batch_mode_) {
-    sigaction(SIGINT, &signal_halt_.orig_sigaction, nullptr);
+  const absl::MutexLock lock(&signal_halt_mutex);
+  if (active_signal_halt.load() == &signal_halt_) {
+    active_signal_halt.store(prev_signal_halt_);
+  } else {
+    for (ProgressHalt* halt = active_signal_halt.load(); halt != nullptr;
+         halt = halt->progress->prev_signal_halt_) {
+      if (halt->progress->prev_signal_halt_ == &signal_halt_) {
+        halt->progress->prev_signal_halt_ = prev_signal_halt_;
+        break;
+      }
+    }
   }
-  signal_halt = prev_signal_halt_;
+  if (handler_installed && active_signal_halt.load() == nullptr) {
+    sigaction(SIGINT, &orig_sigaction, nullptr);
+    handler_installed = false;
+  }
 }
 
 std::shared_ptr<ProgressReporter> Progress::startIterationReporting(
@@ -201,8 +225,17 @@ ProgressReporter::ProgressReporter(Progress* progress,
                                    ReportType type,
                                    Logger* logger,
                                    const std::string& name)
-    : progress_(progress), logger_(logger), name_(name), type_(type)
+    : progress_(progress),
+      logger_(logger),
+      name_(name),
+      type_(type),
+      start_sigint_count_(sigint_count.load())
 {
+}
+
+bool ProgressReporter::checkInterrupt() const
+{
+  return interrupt_ || sigint_count.load() != start_sigint_count_;
 }
 
 ProgressReporter::~ProgressReporter()
@@ -265,7 +298,7 @@ bool ProgressReporter::hasInterrupt()
 {
   progress_->update(this);
 
-  return interrupt_;
+  return checkInterrupt();
 }
 
 std::optional<std::string> ProgressReporter::getMessage()
@@ -278,7 +311,7 @@ std::optional<std::string> ProgressReporter::getMessage()
       if (value_ % interval == 0) {
         return fmt::format("{} iteration{}: {}",
                            name_,
-                           interrupt_ ? "*" : "",
+                           checkInterrupt() ? "*" : "",
                            static_cast<int>(value_));
       }
       break;
@@ -293,7 +326,7 @@ std::optional<std::string> ProgressReporter::getMessage()
         }
 
         return fmt::format(
-            "{}{}: {:3.1f}%", name_, interrupt_ ? "*" : "", perc);
+            "{}{}: {:3.1f}%", name_, checkInterrupt() ? "*" : "", perc);
       }
       break;
     }

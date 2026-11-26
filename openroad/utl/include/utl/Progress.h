@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <csignal>
+#include <cstdint>
 #include <ctime>
 #include <memory>
 #include <optional>
@@ -28,8 +29,6 @@ class Progress
   {
     Progress* progress = nullptr;
     Logger* logger = nullptr;
-
-    struct sigaction orig_sigaction;
 
     std::queue<std::time_t> interrupts;
     constexpr static int max_idle_interrupts = 2;
@@ -89,7 +88,7 @@ class Progress
   absl::Mutex reporters_lock_;
   std::vector<std::weak_ptr<ProgressReporter>> reporters_;
 
-  static bool batch_mode_;
+  static std::atomic<bool> batch_mode_;
 };
 
 class ProgressReporter
@@ -129,8 +128,9 @@ class ProgressReporter
   // returns true is an interrupt has been requested and allows for some
   // progressing
   bool hasInterrupt();
-  // returns true is an interrupt has been requested
-  bool checkInterrupt() const { return interrupt_; };
+  // returns true is an interrupt has been requested, for this reporter or by
+  // control+C anywhere in the process since it started
+  bool checkInterrupt() const;
 
   // call at the end of reporting, if db_modified is true generates a warning if
   // an interrupt was requested, returns true is an interrupt has been requested
@@ -158,6 +158,8 @@ class ProgressReporter
 
   std::optional<int> total_work_;
   std::optional<int> report_interval_;
+
+  const uint64_t start_sigint_count_;
 
   // these can change during calls
   std::atomic<bool> interrupt_ = false;
