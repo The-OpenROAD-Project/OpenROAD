@@ -320,6 +320,9 @@ class OpenRoad
   utl::ServiceRegistry* service_registry_ = nullptr;
 
   int threads_ = 1;
+  // True only for the first OpenRoad in the process; it alone drives the
+  // GUI singleton and owns the web server.
+  bool owns_gui_ = false;
 
   static thread_local OpenRoad* app_;
 
