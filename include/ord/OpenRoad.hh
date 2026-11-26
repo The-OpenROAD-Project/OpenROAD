@@ -159,6 +159,7 @@ class OpenRoad
   // This accessor should ONLY be used for tcl commands.
   // Tools should use their initialization functions to get the
   // OpenRoad object and/or any other tools they need to reference.
+  // Returns the calling thread's OpenRoad.
   static OpenRoad* openRoad();
   static void setOpenRoad(OpenRoad* app, bool reinit_ok = false);
   void init(Tcl_Interp* tcl_interp,
@@ -320,7 +321,7 @@ class OpenRoad
 
   int threads_ = 1;
 
-  static OpenRoad* app_;
+  static thread_local OpenRoad* app_;
 
   friend class Tech;
 };

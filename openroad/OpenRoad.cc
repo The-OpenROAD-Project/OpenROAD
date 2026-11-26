@@ -115,7 +115,7 @@ using odb::dbTech;
 
 using utl::ORD;
 
-OpenRoad* OpenRoad::app_ = nullptr;
+thread_local OpenRoad* OpenRoad::app_ = nullptr;
 
 OpenRoad::OpenRoad()
 {
