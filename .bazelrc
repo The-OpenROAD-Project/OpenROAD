@@ -431,4 +431,8 @@ test:mull-shard --test_sharding_strategy=forced=64
 test:mull-shard --local_test_jobs=HOST_CPUS*.25
 test:mull-shard --test_timeout=14400
 
+# TSan can't see libomp's spin-wait synchronization; Archer reports it instead.
+build:tsan --per_file_copt=.*external/openmp[+]/.*@-fno-sanitize=thread
+build:tsan --test_env=TSAN_OPTIONS=ignore_noninstrumented_modules=1
+
 try-import %workspace%/user.bazelrc

@@ -1,0 +1,14 @@
+--- a/BUILD.bazel
++++ b/BUILD.bazel
+@@ -216,3 +216,11 @@ expand_template(
+     } | OMP_VERSION_STRINGS,
+     template = "runtime/src/kmp_config.h.cmake",
+ )
++
++cc_library(
++    name = "archer",
++    srcs = ["tools/archer/ompt-tsan.cpp"],
++    alwayslink = True,
++    visibility = ["//visibility:public"],
++    deps = [":openmp"],
++)

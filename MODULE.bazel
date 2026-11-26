@@ -153,6 +153,15 @@ bazel_dep(name = "libdeflate", version = "1.26")
 bazel_dep(name = "openmp", version = "21.1.5.bcr.4")
 bazel_dep(name = "kokkos", version = "5.2.2")
 bazel_dep(name = "kokkos_fft", version = "2.0.0")
+
+# Add an archer target, the OMPT tool that makes OpenMP's synchronization
+# visible to ThreadSanitizer (linked in under --config=tsan).
+single_version_override(
+    module_name = "openmp",
+    patch_strip = 1,
+    patches = ["//bazel/openmp-patches:0001-add-archer-target.patch"],
+)
+
 bazel_dep(name = "or-tools", version = "9.15")
 
 # scip reaches the build transitively (or-tools -> scip), which asks for
