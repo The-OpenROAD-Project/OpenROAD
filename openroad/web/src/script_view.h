@@ -91,6 +91,8 @@ class ScriptView : public GuiBackend
   void clearHighlighted(int highlight_group) override;
   // The DRC viewer's category, kept by name as DRCWidget does.
   void selectMarkers(odb::dbMarkerCategory* markers) override;
+  // A map Gui drops is no longer shown, so no pointer to it is kept.
+  void unregisterHeatMap(HeatMapDataSource* heatmap) override;
 
   // Shared with the web viewer, so the browser's renderer toggles and Tcl's
   // agree.
@@ -248,7 +250,7 @@ class ScriptView : public GuiBackend
   SelectionSet selection_;
   HighlightSet highlights_;
   std::string marker_category_;
-  std::string shown_heat_map_;
+  HeatMapDataSource* shown_heat_map_ = nullptr;
   std::vector<odb::dbChip*> watched_chips_;
   std::vector<odb::dbBlock*> watched_;
   std::vector<std::unique_ptr<MarkerWatcher>> marker_watchers_;
