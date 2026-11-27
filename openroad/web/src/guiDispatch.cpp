@@ -1161,8 +1161,13 @@ void Gui::unregisterHeatMap(HeatMapDataSource* heatmap)
     unregisterRenderer(renderer_itr->second.get());
     heat_map_renderers_.erase(renderer_itr);
   }
-  if (auto* backend = activeBackend()) {
+  GuiBackend* backend = activeBackend();
+  if (backend != nullptr) {
     backend->unregisterHeatMap(heatmap);
+  }
+  // The script view shows heat maps too, with or without a Qt window.
+  if (script_view_ != nullptr && script_view_ != backend) {
+    script_view_->unregisterHeatMap(heatmap);
   }
   heat_maps_.erase(heatmap);
 }

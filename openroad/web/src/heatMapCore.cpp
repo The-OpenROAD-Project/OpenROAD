@@ -1459,7 +1459,8 @@ class HeatMapRenderer : public Renderer
                       {""});
   }
 
-  // Also runs from ~HeatMapDataSource, through its unregister callback.
+  // Also runs from ~HeatMapDataSource, through its unregister callback, where
+  // hide() reaches only the base's onHide.
   ~HeatMapRenderer() override
   {
     if (!first_paint_) {
