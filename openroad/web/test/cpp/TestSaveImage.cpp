@@ -1581,8 +1581,8 @@ TEST_F(SaveImageViewTest, DrcMarkersAreDrawn)
   for (int y = static_cast<int>((105000 - 65000) * scale);
        y < static_cast<int>((105000 - 35000) * scale);
        ++y) {
-    for (int x = static_cast<int>(35000 * scale) + 5;
-         x < static_cast<int>(65000 * scale) + 5;
+    for (int x = static_cast<int>((35000 + 5000) * scale);
+         x < static_cast<int>((65000 + 5000) * scale);
          ++x) {
       const size_t i = (static_cast<size_t>(y) * w + x) * 4;
       if (pixels[i] > before[i] + 20) {
