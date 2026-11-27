@@ -1459,6 +1459,14 @@ class HeatMapRenderer : public Renderer
                       {""});
   }
 
+  // Also runs from ~HeatMapDataSource, through its unregister callback.
+  ~HeatMapRenderer() override
+  {
+    if (!first_paint_) {
+      datasource_.hide();
+    }
+  }
+
   const char* getDisplayControlGroupName() override { return kHeatMapGroup; }
 
   void drawObjects(Painter& painter) override

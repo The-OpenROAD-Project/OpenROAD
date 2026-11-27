@@ -1584,8 +1584,8 @@ TEST_F(SaveImageViewTest, DrcMarkersAreDrawn)
   for (int y = static_cast<int>((105000 - 65000) * scale);
        y < static_cast<int>((105000 - 35000) * scale);
        ++y) {
-    for (int x = static_cast<int>(35000 * scale) + 5;
-         x < static_cast<int>(65000 * scale) + 5;
+    for (int x = static_cast<int>((35000 + 5000) * scale);
+         x < static_cast<int>((65000 + 5000) * scale);
          ++x) {
       const size_t i = (static_cast<size_t>(y) * w + x) * 4;
       if (pixels[i] > before[i] + 20) {
@@ -1617,8 +1617,9 @@ namespace {
 class UniformHeatMap : public HeatMapDataSource
 {
  public:
-  explicit UniformHeatMap(utl::Logger* logger)
-      : HeatMapDataSource(logger, "Uniform", "Uniform")
+  explicit UniformHeatMap(utl::Logger* logger,
+                          const std::string& name = "Uniform")
+      : HeatMapDataSource(logger, name, name)
   {
   }
 
@@ -1638,6 +1639,18 @@ class UniformHeatMap : public HeatMapDataSource
   {
     base = new_data;
   }
+};
+
+// No bins at all, so it draws nothing; its name sorts before "Uniform".
+class BlankHeatMap : public UniformHeatMap
+{
+ public:
+  explicit BlankHeatMap(utl::Logger* logger) : UniformHeatMap(logger, "Blank")
+  {
+  }
+
+ protected:
+  bool populateMap() override { return true; }
 };
 
 }  // namespace
@@ -1805,6 +1818,61 @@ TEST_F(SaveImageTest, TimingPathIsDrawnAsQtDraws)
              capture,
              {.data = false, .launch_clock = false, .capture_clock = false}),
       plain);
+}
+
+// An image's option turns its map on over the one the controls show, as Qt's
+// exclusive heat map rows would.
+TEST_F(SaveImageViewTest, AnImagesHeatMapOptionWins)
+{
+  UniformHeatMap uniform(getLogger());
+  uniform.setChip(chip_);
+  BlankHeatMap blank(getLogger());
+  blank.setChip(chip_);
+  Gui* gui = Gui::get();
+  gui->registerHeatMap(&uniform);
+  gui->registerHeatMap(&blank);
+
+  gui->setDisplayControlsVisible("Heat Maps/Uniform", true);
+  const std::string uniform_shown = save("uniform_shown");
+  gui->setDisplayControlsVisible("Heat Maps/Blank", true);
+  const std::string blank_shown = save("blank_shown");
+  ASSERT_NE(readBytes(blank_shown), readBytes(uniform_shown));
+  EXPECT_EQ(readBytes(save("uniform_option", {{"Heat Maps/Uniform", true}})),
+            readBytes(uniform_shown));
+
+  gui->unregisterHeatMap(&blank);
+  gui->unregisterHeatMap(&uniform);
+}
+
+// The image draws the RUDY or routing congestion map it shows itself, so the
+// tiles' own layer for it does not draw it again.
+TEST_F(SaveImageViewTest, AShownCongestionMapIsDrawnOnce)
+{
+  auto* logger = getLogger();
+  registerHeatMapSource(
+      "Estimated Congestion (RUDY)", "RUDY", "RUDY", [logger]() {
+        return std::make_shared<TestRUDYHeatMap>(logger);
+      });
+  registerHeatMapSource(
+      "Routing Congestion", "Routing", "RoutingCongestion", [logger]() {
+        return std::make_shared<TestRoutingCongestionHeatMap>(logger);
+      });
+  TestRUDYHeatMap rudy(logger);
+  TestRoutingCongestionHeatMap routing(logger);
+  const std::vector<std::pair<HeatMapDataSource*, std::string>> cases
+      = {{&rudy, "rudy"}, {&routing, "routing_congestion"}};
+  Gui* gui = Gui::get();
+  for (const auto& [heat_map, flag] : cases) {
+    heat_map->setChip(chip_);
+    gui->registerHeatMap(heat_map);
+    const std::string control = "Heat Maps/" + heat_map->getName();
+    gui->setDisplayControlsVisible(control, true);
+    EXPECT_EQ(readBytes(save(flag + "_and_map", {{flag, true}})),
+              readBytes(save(flag + "_map")))
+        << heat_map->getName();
+    gui->setDisplayControlsVisible(control, false);
+    gui->unregisterHeatMap(heat_map);
+  }
 }
 
 }  // namespace
