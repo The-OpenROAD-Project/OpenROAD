@@ -298,9 +298,13 @@ ScriptView::Frame ScriptView::frame(
   frame.vis.setFlags(flags);
   frame.background = background_;
   frame.heat_map = activeHeatMapLocked(renderer_overrides);
+  // Drawn as the heat map, so not again by the tiles' own layer for it.
   if (frame.heat_map != nullptr && frame.heat_map->getShortName() == "RUDY") {
-    // Drawn as the heat map, so not again by the tiles' own RUDY layer.
     frame.vis.rudy = false;
+  }
+  if (frame.heat_map != nullptr
+      && frame.heat_map->getShortName() == "Routing") {
+    frame.vis.routing_congestion = false;
   }
   showHeatMapLocked(frame.heat_map);
   watchBlockLocked();

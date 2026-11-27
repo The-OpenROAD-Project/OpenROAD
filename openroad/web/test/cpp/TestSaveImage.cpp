@@ -1724,5 +1724,36 @@ TEST_F(SaveImageViewTest, AnImagesHeatMapOptionWins)
   gui->unregisterHeatMap(&uniform);
 }
 
+// The image draws the RUDY or routing congestion map it shows itself, so the
+// tiles' own layer for it does not draw it again.
+TEST_F(SaveImageViewTest, AShownCongestionMapIsDrawnOnce)
+{
+  auto* logger = getLogger();
+  registerHeatMapSource(
+      "Estimated Congestion (RUDY)", "RUDY", "RUDY", [logger]() {
+        return std::make_shared<TestRUDYHeatMap>(logger);
+      });
+  registerHeatMapSource(
+      "Routing Congestion", "Routing", "RoutingCongestion", [logger]() {
+        return std::make_shared<TestRoutingCongestionHeatMap>(logger);
+      });
+  TestRUDYHeatMap rudy(logger);
+  TestRoutingCongestionHeatMap routing(logger);
+  const std::vector<std::pair<HeatMapDataSource*, std::string>> cases
+      = {{&rudy, "rudy"}, {&routing, "routing_congestion"}};
+  Gui* gui = Gui::get();
+  for (const auto& [heat_map, flag] : cases) {
+    heat_map->setChip(chip_);
+    gui->registerHeatMap(heat_map);
+    const std::string control = "Heat Maps/" + heat_map->getName();
+    gui->setDisplayControlsVisible(control, true);
+    EXPECT_EQ(readBytes(save(flag + "_and_map", {{flag, true}})),
+              readBytes(save(flag + "_map")))
+        << heat_map->getName();
+    gui->setDisplayControlsVisible(control, false);
+    gui->unregisterHeatMap(heat_map);
+  }
+}
+
 }  // namespace
 }  // namespace web
