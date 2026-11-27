@@ -97,6 +97,8 @@ class ScriptView : public GuiBackend
   void clearHighlighted(int highlight_group) override;
   // The DRC viewer's category, kept by name as DRCWidget does.
   void selectMarkers(odb::dbMarkerCategory* markers) override;
+  // A map Gui drops is no longer shown, so no pointer to it is kept.
+  void unregisterHeatMap(HeatMapDataSource* heatmap) override;
   // The path the timing report would show first, taken now as Qt's is.
   void showWorstTimingPath(bool setup) override;
   void clearTimingPath() override;
@@ -260,7 +262,7 @@ class ScriptView : public GuiBackend
   SelectionSet selection_;
   HighlightSet highlights_;
   std::string marker_category_;
-  std::string shown_heat_map_;
+  HeatMapDataSource* shown_heat_map_ = nullptr;
   std::optional<TimingPathSummary> timing_path_;
   std::vector<odb::dbChip*> watched_chips_;
   std::vector<odb::dbBlock*> watched_;

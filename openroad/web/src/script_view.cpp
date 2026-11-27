@@ -384,20 +384,25 @@ HeatMapDataSource* ScriptView::activeHeatMapLocked(
 
 void ScriptView::showHeatMapLocked(HeatMapDataSource* heat_map)
 {
-  const std::string name = heat_map != nullptr ? heat_map->getName() : "";
-  if (name == shown_heat_map_) {
+  if (heat_map == shown_heat_map_) {
     return;
   }
-  for (HeatMapDataSource* source : Gui::get()->getHeatMaps()) {
-    if (source->getName() == shown_heat_map_) {
-      source->hide();
-    }
+  if (shown_heat_map_ != nullptr) {
+    shown_heat_map_->hide();
   }
   if (heat_map != nullptr) {
     heat_map->ensureMap();
     heat_map->show();
   }
-  shown_heat_map_ = name;
+  shown_heat_map_ = heat_map;
+}
+
+void ScriptView::unregisterHeatMap(HeatMapDataSource* heatmap)
+{
+  const std::scoped_lock lock(mutex_);
+  if (heatmap == shown_heat_map_) {
+    showHeatMapLocked(nullptr);
+  }
 }
 
 void ScriptView::watchBlockLocked()
