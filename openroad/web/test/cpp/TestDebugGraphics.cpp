@@ -581,6 +581,32 @@ TEST(WebRasterizerTest, CircleHonorsCosmeticPenWidth)
   EXPECT_EQ(alpha_at(wide_image, 128, screen_y), 0) << "no brush, no fill";
 }
 
+// A radius far past the tile at deep zoom is bounded, not overflowed: the
+// circle covers the whole tile.
+TEST(WebRasterizerTest, AHugeCircleFillsTheTile)
+{
+  std::unique_ptr<odb::dbDatabase, void (*)(odb::dbDatabase*)> db(
+      odb::dbDatabase::create(), odb::dbDatabase::destroy);
+  TileGenerator gen(db.get(), /*sta=*/nullptr, /*logger=*/nullptr);
+  const odb::Rect dbu_tile(0, 0, 128, 128);
+  const TileFrame frame{
+      .origin_x = 0.0, .origin_y = 0.0, .scale = 2.0, .cull = dbu_tile};
+
+  WebPainter painter(dbu_tile, 2.0);
+  painter.setPen(web::Painter::kRed, /*cosmetic=*/true, /*width=*/1);
+  painter.setBrush(web::Painter::kBlue);
+  painter.drawCircle(64, 64, 2'000'000'000);
+  std::vector<unsigned char> image(256 * 256 * 4, 0);
+  gen.rasterizeWebPainterOps(image, painter.ops(), frame);
+
+  for (const auto& [x, y] : {std::pair{0, 0}, {255, 0}, {0, 255}, {255, 255}}) {
+    const auto* p = &image[(y * 256 + x) * 4];
+    EXPECT_EQ((std::array<unsigned char, 4>{p[0], p[1], p[2], p[3]}),
+              (std::array<unsigned char, 4>{0, 0, 255, 255}))
+        << x << "," << y;
+  }
+}
+
 //------------------------------------------------------------------------------
 // Per-renderer display controls.  web::Renderer::checkDisplayControl routes
 // "Group/Name" here through Gui::checkDisplayControlsVisible when there is no

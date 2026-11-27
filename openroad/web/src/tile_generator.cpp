@@ -7596,7 +7596,8 @@ void TileGenerator::rasterizeWebPainterOp(std::vector<unsigned char>& image,
     drawCircle(image,
                toPxX(c->cx, frame),
                toPxY(c->cy, frame, dim),
-               std::max(1, static_cast<int>(c->r * scale)),
+               // Bounded as toPxX/toPxY bound the center, so cx ± r fits.
+               static_cast<int>(std::clamp(c->r * scale, 1.0, 1.0e7)),
                c->pen.color.a > 0 ? &pen : nullptr,
                penWidthPx(c->pen, scale),
                fills ? &fill : nullptr,
@@ -7945,8 +7946,17 @@ void TileGenerator::drawCircle(std::vector<unsigned char>& image,
   if (pen == nullptr) {
     return;
   }
-  if (width <= 1) {
-    // Midpoint circle.
+  const int stroke = std::max(width, 1);
+  const double inner = std::max(0.0, r - stroke / 2.0);
+  const double outer = r + stroke / 2.0;
+  const int reach = static_cast<int>(std::ceil(outer));
+  if (cx + reach < 0 || cx - reach >= dim || cy + reach < 0
+      || cy - reach >= dim) {
+    return;
+  }
+  // The midpoint walk takes O(r) steps; past the buffer's size the ring below,
+  // which visits only the buffer, is cheaper.
+  if (stroke == 1 && r <= dim) {
     int dx = r;
     int dy = 0;
     int err = 1 - dx;
@@ -7969,9 +7979,6 @@ void TileGenerator::drawCircle(std::vector<unsigned char>& image,
     }
     return;
   }
-  const double inner = std::max(0.0, r - width / 2.0);
-  const double outer = r + width / 2.0;
-  const int reach = static_cast<int>(std::ceil(outer));
   for (int y = std::max(cy - reach, 0); y <= std::min(cy + reach, dim - 1);
        ++y) {
     for (int x = std::max(cx - reach, 0); x <= std::min(cx + reach, dim - 1);
