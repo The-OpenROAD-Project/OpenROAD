@@ -238,6 +238,13 @@ void Builder::build()
                             : std::max(est_scene_width, min_time_scale);
 
   buildTree(tree_, static_cast<int>(bin_center_.size()) / 2);
+  // A clock that reaches no register has no driver: an empty scene, which the
+  // bounds below would turn into infinities.
+  if (diagram_.nodes.empty()) {
+    diagram_.scene_min = diagram_.scene_max = {.x = 0, .y = 0};
+    diagram_.min_delay = diagram_.max_delay = 0;
+    return;
+  }
 
   // QGraphicsScene::itemsBoundingRect, then ClockTreeView::build's margins.
   Box scene;

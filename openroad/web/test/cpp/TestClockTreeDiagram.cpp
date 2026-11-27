@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <map>
 #include <memory>
@@ -130,6 +132,25 @@ TEST_F(ClockTreeDiagramTest, TheImageIsTheSizeAskedOnWhite)
     dark += pixel(0, y).r < 200 ? 1 : 0;
   }
   EXPECT_GT(dark, kHeight / 2) << "the time scale's edge";
+}
+
+// A clock that reaches no register has no node: an empty scene, drawn as a
+// blank image.
+TEST_F(ClockTreeDiagramTest, AClockWithNoTreeIsBlank)
+{
+  const std::vector<std::unique_ptr<ClockTree>> built = trees();
+  ASSERT_FALSE(built.empty());
+  const ClockTree empty(built.front()->getClock(), sta_->getDbNetwork());
+  const ClockTreeDiagram diagram = layoutClockTreeDiagram(empty);
+  EXPECT_TRUE(diagram.nodes.empty());
+  EXPECT_TRUE(std::isfinite(diagram.scene_min.x));
+  EXPECT_TRUE(std::isfinite(diagram.scene_max.y));
+
+  TileGenerator tiles(getDb(), /*sta=*/nullptr, getLogger());
+  const std::vector<unsigned char> image
+      = renderClockTreeDiagram(diagram, 40, 30, tiles);
+  EXPECT_TRUE(std::ranges::all_of(
+      image, [](const unsigned char channel) { return channel == 255; }));
 }
 
 // Clock gates are circles, filled lighter than their outline as Qt fills them:
