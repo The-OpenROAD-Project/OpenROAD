@@ -30,6 +30,7 @@ class dbBPin;
 class dbBTerm;
 class dbChip;
 class dbDatabase;
+class dbDft;
 class dbGroup;
 class dbInst;
 class dbITerm;
@@ -66,6 +67,8 @@ class ScriptView : public GuiBackend
 {
  public:
   ScriptView(odb::dbDatabase* db, sta::dbSta* sta, utl::Logger* logger);
+  // Hides the heat map it shows, as one of the map's viewers.
+  ~ScriptView() override;
 
   void redraw() override {}
   void pause(int /* timeout_ms */) override {}
@@ -241,6 +244,7 @@ class ScriptView : public GuiBackend
     {
       view_->forget();
     }
+    void inDbDftPreReset(odb::dbDft* /* dft */) override { view_->forget(); }
 
    private:
     ScriptView* view_;

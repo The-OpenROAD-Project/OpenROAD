@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <any>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -15,6 +16,8 @@
 #include "tst/nangate45_fixture.h"
 #include "web/core.h"
 #include "web/descriptor_registry.h"
+#include "web/heatMap.h"
+#include "web_painter.h"
 #include "web_viewer_hook.h"
 
 namespace web {
@@ -283,6 +286,78 @@ TEST_F(ScriptViewTest, StdcellsTakesThePhysicalAndOtherCells)
   EXPECT_FALSE(vis.std_other);
 }
 
+// Counts the show and hide hooks its viewers' calls lead to.
+class CountingHeatMap : public HeatMapDataSource
+{
+ public:
+  explicit CountingHeatMap(utl::Logger* logger)
+      : HeatMapDataSource(logger, "Counting", "Counting")
+  {
+  }
+
+  void onShow() override { ++shows; }
+  void onHide() override { ++hides; }
+
+  int shows = 0;
+  int hides = 0;
+
+ protected:
+  bool populateMap() override { return true; }
+  void combineMapData(bool /* base_has_value */,
+                      double& base,
+                      const double new_data,
+                      double /* data_area */,
+                      double /* intersection_area */,
+                      double /* rect_area */) override
+  {
+    base = new_data;
+  }
+};
+
+// A script view is one of a heat map's viewers: going, it hides the map it
+// shows.
+TEST_F(ScriptViewTest, GoingHidesTheHeatMapItShows)
+{
+  CountingHeatMap heat_map(getLogger());
+  heat_map.setChip(chip_);
+  Gui::get()->registerHeatMap(&heat_map);
+  {
+    ScriptView view(getDb(), getSta(), getLogger());
+    view.setDisplayControlVisible("Heat Maps/Counting", true);
+    EXPECT_EQ(view.frame().heat_map, &heat_map);
+    EXPECT_EQ(heat_map.shows, 1);
+    EXPECT_EQ(heat_map.hides, 0);
+  }
+  EXPECT_EQ(heat_map.hides, 1);
+  Gui::get()->unregisterHeatMap(&heat_map);
+}
+
+// So is the renderer the map is registered with, once it has drawn it.
+TEST_F(ScriptViewTest, UnregisteringAHeatMapHidesWhatItsRendererShowed)
+{
+  CountingHeatMap heat_map(getLogger());
+  heat_map.setChip(chip_);
+  Gui* gui = Gui::get();
+  GuiBackend* previous = gui->getScriptView();
+  gui->setScriptView(&view_);
+  const std::set<Renderer*> before = gui->renderers();
+  gui->registerHeatMap(&heat_map);
+  Renderer* renderer = nullptr;
+  for (Renderer* added : gui->renderers()) {
+    if (!before.contains(added)) {
+      renderer = added;
+    }
+  }
+  ASSERT_NE(renderer, nullptr);
+  view_.setDisplayControlVisible("Heat Maps/Counting", true);
+  WebPainter painter(block_->getDieArea(), 1.0);
+  renderer->drawObjects(painter);
+  EXPECT_EQ(heat_map.shows, 1);
+  gui->unregisterHeatMap(&heat_map);
+  EXPECT_EQ(heat_map.hides, 1);
+  gui->setScriptView(previous);
+}
+
 class ScriptViewSelectionTest : public ScriptViewTest
 {
  protected:
@@ -404,6 +479,21 @@ TEST_F(ScriptViewSelectionTest, RewritingAccessPointsDropsTheSelection)
   ASSERT_EQ(view_.frame().selection.size(), 1);
   inst_->getMaster()->clearPinAccess(0);
   iterm->setAccessPoint(mpin, odb::dbAccessPoint::create(block_, mpin, 0));
+  EXPECT_TRUE(view_.frame().selection.empty());
+}
+
+// As insert_dft does again: the scan chains and their scan insts all go.
+TEST_F(ScriptViewSelectionTest, ResettingTheScanChainsDropsTheSelection)
+{
+  odb::dbScanChain* chain = odb::dbScanChain::create(block_->getDft());
+  odb::dbScanList* list
+      = odb::dbScanList::create(odb::dbScanPartition::create(chain));
+  odb::dbScanInst* scan_inst = list->add(inst_);
+  auto* registry = DescriptorRegistry::instance();
+  view_.addSelected(registry->makeSelected(scan_inst));
+  view_.addSelected(registry->makeSelected(chain));
+  ASSERT_EQ(view_.frame().selection.size(), 2);
+  block_->getDft()->reset();
   EXPECT_TRUE(view_.frame().selection.empty());
 }
 
