@@ -132,6 +132,37 @@ TEST_F(ClockTreeDiagramTest, TheImageIsTheSizeAskedOnWhite)
   EXPECT_GT(dark, kHeight / 2) << "the time scale's edge";
 }
 
+// Clock gates are circles, filled lighter than their outline as Qt fills them:
+// a circle covers more than the buffer triangle of the same size.
+TEST_F(ClockTreeDiagramTest, ClockGatesAreFilled)
+{
+  TileGenerator tiles(getDb(), /*sta=*/nullptr, getLogger());
+  constexpr int kWidth = 300;
+  constexpr int kHeight = 200;
+  auto count = [&](const ClockTreeDiagram& diagram, const Color& color) {
+    const std::vector<unsigned char> image
+        = renderClockTreeDiagram(diagram, kWidth, kHeight, tiles);
+    int n = 0;
+    for (size_t i = 0; i + 3 < image.size(); i += 4) {
+      n += image[i] == color.r && image[i + 1] == color.g
+                   && image[i + 2] == color.b
+               ? 1
+               : 0;
+    }
+    return n;
+  };
+  ClockTreeDiagram diagram = layout();
+  const int buffers = count(diagram, {.r = 127, .g = 127, .b = 255, .a = 255});
+  ASSERT_GT(buffers, 0);
+  for (Node& node : diagram.nodes) {
+    if (node.kind == Kind::kBuffer) {
+      node.kind = Kind::kClockGate;
+    }
+  }
+  EXPECT_GT(count(diagram, {.r = 255, .g = 127, .b = 255, .a = 255}), buffers)
+      << "Qt::magenta lighter";
+}
+
 class ScriptViewClockImageTest : public ClockTreeTest
 {
  protected:

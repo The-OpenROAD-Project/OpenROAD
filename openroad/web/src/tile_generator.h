@@ -1251,6 +1251,21 @@ class TileGenerator
                          const Color& c,
                          int dim = -1);
 
+  // QPainter::drawEllipse's circle around tile pixel (cx, cy): `fill`, when
+  // given, inside radius r, then a `width`-pixel `pen`, when given, centered on
+  // r.  ox/oy anchor the fill's pattern, as in drawFilledRect.
+  static void drawCircle(std::vector<unsigned char>& image,
+                         int cx,
+                         int cy,
+                         int r,
+                         const Color* pen,
+                         int width,
+                         const Color* fill,
+                         FillPattern pattern,
+                         int ox,
+                         int oy,
+                         int dim);
+
   // Endpoints are tile-pixel coordinates, in double so that a segment far
   // outside the tile keeps its exact SLOPE: the clip below runs on the values
   // as given and only its (in-bounds) result is rounded.  Converting an oblique

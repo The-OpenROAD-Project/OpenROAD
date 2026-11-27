@@ -7589,34 +7589,21 @@ void TileGenerator::rasterizeWebPainterOp(std::vector<unsigned char>& image,
              toTileColor(l->pen.color),
              penWidthPx(l->pen, scale));
   } else if (const auto* c = std::get_if<DrawCircleOp>(&op)) {
-    // Simple midpoint circle (outline only).
-    const int cx = toPxX(c->cx, frame);
-    const int cy = toPxY(c->cy, frame, dim);
-    const int pr = std::max(1, static_cast<int>(c->r * scale));
-    if (c->pen.color.a == 0) {
-      return;
-    }
     const Color pen = toTileColor(c->pen.color);
-    int dx = pr;
-    int dy = 0;
-    int err = 1 - dx;
-    while (dx >= dy) {
-      blendPixel(image, cx + dx, cy + dy, pen);
-      blendPixel(image, cx + dy, cy + dx, pen);
-      blendPixel(image, cx - dy, cy + dx, pen);
-      blendPixel(image, cx - dx, cy + dy, pen);
-      blendPixel(image, cx - dx, cy - dy, pen);
-      blendPixel(image, cx - dy, cy - dx, pen);
-      blendPixel(image, cx + dy, cy - dx, pen);
-      blendPixel(image, cx + dx, cy - dy, pen);
-      ++dy;
-      if (err < 0) {
-        err += 2 * dy + 1;
-      } else {
-        --dx;
-        err += 2 * (dy - dx) + 1;
-      }
-    }
+    const Color fill = toTileColor(c->brush.color);
+    const bool fills
+        = c->brush.style != web::Painter::Brush::kNone && c->brush.color.a > 0;
+    drawCircle(image,
+               toPxX(c->cx, frame),
+               toPxY(c->cy, frame, dim),
+               std::max(1, static_cast<int>(c->r * scale)),
+               c->pen.color.a > 0 ? &pen : nullptr,
+               penWidthPx(c->pen, scale),
+               fills ? &fill : nullptr,
+               painterFill(c->brush.style),
+               patternAnchor(frame.origin_x, scale),
+               patternAnchor(frame.origin_y, scale),
+               dim);
   } else if (const auto* xop = std::get_if<DrawXOp>(&op)) {
     if (xop->pen.color.a == 0) {
       return;
@@ -7927,6 +7914,76 @@ void TileGenerator::blendPixel(std::vector<unsigned char>& image,
   }
   const int i = (y * dim + x) * 4;
   compositePixel(&image[i], c);
+}
+
+void TileGenerator::drawCircle(std::vector<unsigned char>& image,
+                               const int cx,
+                               const int cy,
+                               const int r,
+                               const Color* pen,
+                               const int width,
+                               const Color* fill,
+                               const FillPattern pattern,
+                               const int ox,
+                               const int oy,
+                               const int dim)
+{
+  const double r2 = static_cast<double>(r) * r;
+  if (fill != nullptr) {
+    for (int y = std::max(cy - r, 0); y <= std::min(cy + r, dim - 1); ++y) {
+      const double dy = y - cy;
+      const int half = static_cast<int>(std::sqrt(r2 - dy * dy));
+      for (int x = std::max(cx - half, 0); x <= std::min(cx + half, dim - 1);
+           ++x) {
+        // Rows count from the bottom, as the rect fill's pattern does.
+        if (patternCovers(pattern, x + ox, dim - 1 - y + oy)) {
+          blendPixel(image, x, y, *fill, dim);
+        }
+      }
+    }
+  }
+  if (pen == nullptr) {
+    return;
+  }
+  if (width <= 1) {
+    // Midpoint circle.
+    int dx = r;
+    int dy = 0;
+    int err = 1 - dx;
+    while (dx >= dy) {
+      blendPixel(image, cx + dx, cy + dy, *pen, dim);
+      blendPixel(image, cx + dy, cy + dx, *pen, dim);
+      blendPixel(image, cx - dy, cy + dx, *pen, dim);
+      blendPixel(image, cx - dx, cy + dy, *pen, dim);
+      blendPixel(image, cx - dx, cy - dy, *pen, dim);
+      blendPixel(image, cx - dy, cy - dx, *pen, dim);
+      blendPixel(image, cx + dy, cy - dx, *pen, dim);
+      blendPixel(image, cx + dx, cy - dy, *pen, dim);
+      ++dy;
+      if (err < 0) {
+        err += 2 * dy + 1;
+      } else {
+        --dx;
+        err += 2 * (dy - dx) + 1;
+      }
+    }
+    return;
+  }
+  const double inner = std::max(0.0, r - width / 2.0);
+  const double outer = r + width / 2.0;
+  const int reach = static_cast<int>(std::ceil(outer));
+  for (int y = std::max(cy - reach, 0); y <= std::min(cy + reach, dim - 1);
+       ++y) {
+    for (int x = std::max(cx - reach, 0); x <= std::min(cx + reach, dim - 1);
+         ++x) {
+      const double dx = x - cx;
+      const double dy = y - cy;
+      const double d2 = dx * dx + dy * dy;
+      if (d2 >= inner * inner && d2 < outer * outer) {
+        blendPixel(image, x, y, *pen, dim);
+      }
+    }
+  }
 }
 
 void TileGenerator::drawFilledRect(std::vector<unsigned char>& buffer,
