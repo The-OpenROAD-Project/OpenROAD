@@ -51,6 +51,12 @@ ScriptView::ScriptView(odb::dbDatabase* db, utl::Logger* logger)
   }
 }
 
+ScriptView::~ScriptView()
+{
+  const std::scoped_lock lock(mutex_);
+  showHeatMapLocked(nullptr);
+}
+
 void ScriptView::refreshLocked()
 {
   tree_.addDesignRows(db_);

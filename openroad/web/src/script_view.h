@@ -57,6 +57,8 @@ class ScriptView : public GuiBackend
 {
  public:
   ScriptView(odb::dbDatabase* db, utl::Logger* logger);
+  // Hides the heat map it shows, as one of the map's viewers.
+  ~ScriptView() override;
 
   void redraw() override {}
   void pause(int /* timeout_ms */) override {}
