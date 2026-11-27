@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <any>
+#include <memory>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -355,6 +356,32 @@ TEST_F(ScriptViewTest, UnregisteringAHeatMapHidesWhatItsRendererShowed)
   EXPECT_EQ(heat_map.shows, 1);
   gui->unregisterHeatMap(&heat_map);
   EXPECT_EQ(heat_map.hides, 1);
+  gui->setScriptView(previous);
+}
+
+// A map Gui drops is no longer the one shown, so another of the same name, as
+// a debug renderer makes on each run, is shown afresh.
+TEST_F(ScriptViewTest, ADroppedHeatMapIsNoLongerShown)
+{
+  Gui* gui = Gui::get();
+  GuiBackend* previous = gui->getScriptView();
+  gui->setScriptView(&view_);
+  auto first = std::make_unique<CountingHeatMap>(getLogger());
+  first->setChip(chip_);
+  gui->registerHeatMap(first.get());
+  view_.setDisplayControlVisible("Heat Maps/Counting", true);
+  EXPECT_EQ(view_.frame().heat_map, first.get());
+  gui->unregisterHeatMap(first.get());
+  EXPECT_EQ(first->hides, 1);
+  first.reset();
+
+  CountingHeatMap second(getLogger());
+  second.setChip(chip_);
+  gui->registerHeatMap(&second);
+  view_.setDisplayControlVisible("Heat Maps/Counting", true);
+  EXPECT_EQ(view_.frame().heat_map, &second);
+  EXPECT_EQ(second.shows, 1);
+  gui->unregisterHeatMap(&second);
   gui->setScriptView(previous);
 }
 
