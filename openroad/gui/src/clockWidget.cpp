@@ -1520,7 +1520,7 @@ void ClockTreeView::updateColorDepth(int depth)
 ////////////////
 
 ClockWidget::ClockWidget(QWidget* parent)
-    : QDockWidget(web::kClockTreeViewerTitle, parent),
+    : QDockWidget(QString::fromUtf8(web::kClockTreeViewerTitle), parent),
       logger_(nullptr),
       block_(nullptr),
       sta_(nullptr),
