@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -151,6 +152,28 @@ TEST_F(ClockTreeDiagramTest, AClockWithNoTreeIsBlank)
       = renderClockTreeDiagram(diagram, 40, 30, tiles);
   EXPECT_TRUE(std::ranges::all_of(
       image, [](const unsigned char channel) { return channel == 255; }));
+}
+
+// With no room inside fitInView's margin Qt keeps the scale at 1, so the tree
+// spreads across a thin image instead of collapsing to its center.
+TEST_F(ClockTreeDiagramTest, ATinyImageKeepsQtsScale)
+{
+  const ClockTreeDiagram diagram = layout();
+  TileGenerator tiles(getDb(), /*sta=*/nullptr, getLogger());
+  constexpr int kWidth = 300;
+  constexpr int kHeight = 4;
+  const std::vector<unsigned char> image
+      = renderClockTreeDiagram(diagram, kWidth, kHeight, tiles);
+  std::set<int> columns;
+  for (int y = 0; y < kHeight; ++y) {
+    for (int x = 1; x < kWidth; ++x) {
+      const size_t i = 4 * (static_cast<size_t>(y) * kWidth + x);
+      if (image[i] != 255 || image[i + 1] != 255 || image[i + 2] != 255) {
+        columns.insert(x);
+      }
+    }
+  }
+  EXPECT_GT(columns.size(), 3) << "beyond the time scale's edge";
 }
 
 // Clock gates are circles, filled lighter than their outline as Qt fills them:
