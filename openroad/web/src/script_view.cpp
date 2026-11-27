@@ -570,10 +570,22 @@ void ScriptView::saveClockTreeImage(const std::string& clock_name,
   // ClockWidget sizes the image as the viewer is; a script view has no
   // viewer, so a size not given is save_image -web's default width.
   constexpr int kDefaultSize = 1024;
-  clock_tree_image_writer_(*tree,
-                           filename,
-                           width_px.value_or(kDefaultSize),
-                           height_px.value_or(kDefaultSize));
+  // The diagram is drawn at twice its size, which this keeps within
+  // save_image -web's 16384 pixels a side.
+  constexpr int kMaxSize = 8192;
+  int width = width_px.value_or(kDefaultSize);
+  int height = height_px.value_or(kDefaultSize);
+  if (width > kMaxSize || height > kMaxSize) {
+    logger_->warn(utl::WEB,
+                  144,
+                  "Clock tree image {}x{} exceeds max {}; clamping.",
+                  width,
+                  height,
+                  kMaxSize);
+    width = std::min(width, kMaxSize);
+    height = std::min(height, kMaxSize);
+  }
+  clock_tree_image_writer_(*tree, filename, width, height);
 }
 
 void ScriptView::showClockTreesRowLocked(const bool show)

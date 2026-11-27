@@ -232,6 +232,18 @@ TEST_F(ScriptViewClockImageTest, SavesTheClockAndLeavesTheViewerAsItWas)
   EXPECT_EQ(view_.frame().clock_tree->getClock()->name(), "clk");
 }
 
+// As save_image -web, a size too large to draw is clamped, with a warning.
+TEST_F(ScriptViewClockImageTest, AHugeSizeIsClamped)
+{
+  getLogger()->redirectStringBegin();
+  view_.saveClockTreeImage("clk", "tree.png", "", 100000, std::nullopt);
+  EXPECT_NE(getLogger()->redirectStringEnd().find("WEB-0144"),
+            std::string::npos);
+  ASSERT_EQ(saved_.size(), 1);
+  EXPECT_EQ(saved_[0].width, 8192);
+  EXPECT_EQ(saved_[0].height, 1024);
+}
+
 TEST_F(ScriptViewClockImageTest, AnUnknownSceneOrClockIsAnError)
 {
   EXPECT_THROW(view_.saveClockTreeImage(
