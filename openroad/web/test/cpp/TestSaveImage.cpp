@@ -1614,8 +1614,9 @@ namespace {
 class UniformHeatMap : public HeatMapDataSource
 {
  public:
-  explicit UniformHeatMap(utl::Logger* logger)
-      : HeatMapDataSource(logger, "Uniform", "Uniform")
+  explicit UniformHeatMap(utl::Logger* logger,
+                          const std::string& name = "Uniform")
+      : HeatMapDataSource(logger, name, name)
   {
   }
 
@@ -1635,6 +1636,18 @@ class UniformHeatMap : public HeatMapDataSource
   {
     base = new_data;
   }
+};
+
+// No bins at all, so it draws nothing; its name sorts before "Uniform".
+class BlankHeatMap : public UniformHeatMap
+{
+ public:
+  explicit BlankHeatMap(utl::Logger* logger) : UniformHeatMap(logger, "Blank")
+  {
+  }
+
+ protected:
+  bool populateMap() override { return true; }
 };
 
 }  // namespace
@@ -1685,6 +1698,30 @@ TEST_F(SaveImageViewTest, HeatMapAndLegendAreDrawn)
   gui->setDisplayControlsVisible("Heat Maps/Uniform", true);
   EXPECT_EQ(readBytes(via_option), readBytes(save("legend_again")));
   gui->unregisterHeatMap(&heat_map);
+}
+
+// An image's option turns its map on over the one the controls show, as Qt's
+// exclusive heat map rows would.
+TEST_F(SaveImageViewTest, AnImagesHeatMapOptionWins)
+{
+  UniformHeatMap uniform(getLogger());
+  uniform.setChip(chip_);
+  BlankHeatMap blank(getLogger());
+  blank.setChip(chip_);
+  Gui* gui = Gui::get();
+  gui->registerHeatMap(&uniform);
+  gui->registerHeatMap(&blank);
+
+  gui->setDisplayControlsVisible("Heat Maps/Uniform", true);
+  const std::string uniform_shown = save("uniform_shown");
+  gui->setDisplayControlsVisible("Heat Maps/Blank", true);
+  const std::string blank_shown = save("blank_shown");
+  ASSERT_NE(readBytes(blank_shown), readBytes(uniform_shown));
+  EXPECT_EQ(readBytes(save("uniform_option", {{"Heat Maps/Uniform", true}})),
+            readBytes(uniform_shown));
+
+  gui->unregisterHeatMap(&blank);
+  gui->unregisterHeatMap(&uniform);
 }
 
 }  // namespace

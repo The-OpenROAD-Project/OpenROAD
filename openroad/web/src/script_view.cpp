@@ -335,14 +335,20 @@ HeatMapDataSource* ScriptView::activeHeatMapLocked(
   std::vector<HeatMapDataSource*> sources(Gui::get()->getHeatMaps().begin(),
                                           Gui::get()->getHeatMaps().end());
   std::ranges::sort(sources, {}, &HeatMapDataSource::getName);
+  auto path = [](const HeatMapDataSource* source) {
+    return std::string(kHeatMapGroup) + "/" + source->getName();
+  };
+  // A map an image's options turn on wins, as Qt's exclusive rows switch the
+  // others off.
   for (HeatMapDataSource* source : sources) {
-    const std::string path
-        = std::string(kHeatMapGroup) + "/" + source->getName();
-    const auto it = overrides.find(path);
-    const bool on = it != overrides.end()
-                        ? it->second
-                        : renderer_controls_.check(path, false);
-    if (on) {
+    const auto it = overrides.find(path(source));
+    if (it != overrides.end() && it->second) {
+      return source;
+    }
+  }
+  for (HeatMapDataSource* source : sources) {
+    if (!overrides.contains(path(source))
+        && renderer_controls_.check(path(source), false)) {
       return source;
     }
   }
