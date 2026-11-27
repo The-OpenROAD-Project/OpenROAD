@@ -67,6 +67,12 @@ ScriptView::ScriptView(odb::dbDatabase* db,
   }
 }
 
+ScriptView::~ScriptView()
+{
+  const std::scoped_lock lock(mutex_);
+  showHeatMapLocked(nullptr);
+}
+
 void ScriptView::refreshLocked()
 {
   tree_.addDesignRows(db_);
@@ -314,9 +320,13 @@ ScriptView::Frame ScriptView::frame(
   frame.vis.setFlags(flags);
   frame.background = background_;
   frame.heat_map = activeHeatMapLocked(renderer_overrides);
+  // Drawn as the heat map, so not again by the tiles' own layer for it.
   if (frame.heat_map != nullptr && frame.heat_map->getShortName() == "RUDY") {
-    // Drawn as the heat map, so not again by the tiles' own RUDY layer.
     frame.vis.rudy = false;
+  }
+  if (frame.heat_map != nullptr
+      && frame.heat_map->getShortName() == "Routing") {
+    frame.vis.routing_congestion = false;
   }
   showHeatMapLocked(frame.heat_map);
   watchBlockLocked();
@@ -366,14 +376,20 @@ HeatMapDataSource* ScriptView::activeHeatMapLocked(
   std::vector<HeatMapDataSource*> sources(Gui::get()->getHeatMaps().begin(),
                                           Gui::get()->getHeatMaps().end());
   std::ranges::sort(sources, {}, &HeatMapDataSource::getName);
+  auto path = [](const HeatMapDataSource* source) {
+    return std::string(kHeatMapGroup) + "/" + source->getName();
+  };
+  // A map an image's options turn on wins, as Qt's exclusive rows switch the
+  // others off.
   for (HeatMapDataSource* source : sources) {
-    const std::string path
-        = std::string(kHeatMapGroup) + "/" + source->getName();
-    const auto it = overrides.find(path);
-    const bool on = it != overrides.end()
-                        ? it->second
-                        : renderer_controls_.check(path, false);
-    if (on) {
+    const auto it = overrides.find(path(source));
+    if (it != overrides.end() && it->second) {
+      return source;
+    }
+  }
+  for (HeatMapDataSource* source : sources) {
+    if (!overrides.contains(path(source))
+        && renderer_controls_.check(path(source), false)) {
       return source;
     }
   }
