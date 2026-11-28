@@ -262,6 +262,13 @@ dbMatrix<dbGCellGrid::GCellData>& _dbGCellGrid::get(
   return iter->second;
 }
 
+const dbMatrix<dbGCellGrid::GCellData>* _dbGCellGrid::find(
+    const dbId<_dbTechLayer>& lid) const
+{
+  const auto it = congestion_map_.find(lid);
+  return it == congestion_map_.end() ? nullptr : &it->second;
+}
+
 dbTechLayer* _dbGCellGrid::getLayer(const dbId<_dbTechLayer>& lid) const
 {
   _dbGCellGrid* obj = (_dbGCellGrid*) this;
@@ -400,18 +407,24 @@ float dbGCellGrid::getCapacity(dbTechLayer* layer,
                                uint32_t x_idx,
                                uint32_t y_idx) const
 {
-  _dbGCellGrid* _grid = (_dbGCellGrid*) this;
-  uint32_t lid = layer->getId();
-  return _grid->get(lid)(x_idx, y_idx).capacity;
+  const _dbGCellGrid* grid = (const _dbGCellGrid*) this;
+  const dbMatrix<GCellData>* matrix = grid->find(layer->getId());
+  if (matrix == nullptr) {
+    return 0;
+  }
+  return (*matrix)(x_idx, y_idx).capacity;
 }
 
 float dbGCellGrid::getUsage(dbTechLayer* layer,
                             uint32_t x_idx,
                             uint32_t y_idx) const
 {
-  _dbGCellGrid* _grid = (_dbGCellGrid*) this;
-  uint32_t lid = layer->getId();
-  return _grid->get(lid)(x_idx, y_idx).usage;
+  const _dbGCellGrid* grid = (const _dbGCellGrid*) this;
+  const dbMatrix<GCellData>* matrix = grid->find(layer->getId());
+  if (matrix == nullptr) {
+    return 0;
+  }
+  return (*matrix)(x_idx, y_idx).usage;
 }
 
 void dbGCellGrid::setCapacity(dbTechLayer* layer,

@@ -597,7 +597,7 @@ void dbWireEncoder::end()
   wire_->flags_.normalized_connectivity = 0;
 
   // Should we calculate the bbox???
-  ((_dbBlock*) block_)->flags_.valid_bbox = 0;
+  ((_dbBlock*) block_)->invalidate_bbox();
   point_cnt_ = 0;
 
   for (auto callback : ((_dbBlock*) block_)->callbacks_) {

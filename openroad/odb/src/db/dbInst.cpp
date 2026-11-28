@@ -451,7 +451,7 @@ void dbInst::setOrigin(int x, int y)
     block->journal_->endAction();
   }
 
-  block->flags_.valid_bbox = 0;
+  block->invalidate_bbox();
   for (auto callback : block->callbacks_) {
     callback->inDbPostMoveInst(this);
   }
@@ -541,7 +541,7 @@ void dbInst::setOrient(dbOrientType orient)
         this, _dbInst::kFlags, prev_flags, flagsToUInt(inst));
   }
 
-  block->flags_.valid_bbox = 0;
+  block->invalidate_bbox();
   for (auto callback : block->callbacks_) {
     callback->inDbPostMoveInst(this);
   }
@@ -568,7 +568,7 @@ void dbInst::setPlacementStatus(dbPlacementStatus status)
 
   uint32_t prev_flags = flagsToUInt(inst);
   inst->flags_.status = status.getValue();
-  block->flags_.valid_bbox = 0;
+  block->invalidate_bbox();
 
   debugPrint(getImpl()->getLogger(),
              utl::ODB,

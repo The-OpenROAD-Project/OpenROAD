@@ -111,9 +111,6 @@ void _dbBusPort::collectMemInfo(MemInfo& info) const
 
 _dbBusPort::~_dbBusPort()
 {
-  // User Code Begin Destructor
-  delete members_iter_;
-  // User Code End Destructor
 }
 
 ////////////////////////////////////////////////////////////////////
@@ -271,11 +268,8 @@ dbBusPort* dbBusPort::create(dbModule* parentModule,
 dbSet<dbModBTerm> dbBusPort::getBusPortMembers() const
 {
   const _dbBusPort* obj = (const _dbBusPort*) this;
-  if (obj->members_iter_ == nullptr) {
-    _dbBlock* block = (_dbBlock*) obj->getOwner();
-    obj->members_iter_ = new dbModuleBusPortModBTermItr(block->modbterm_tbl_);
-  }
-  return dbSet<dbModBTerm>(this, obj->members_iter_);
+  const _dbBlock* block = (const _dbBlock*) obj->getOwner();
+  return dbSet<dbModBTerm>(this, block->bus_port_member_itr_);
 }
 
 // User Code End dbBusPortPublicMethods

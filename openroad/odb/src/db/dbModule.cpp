@@ -138,9 +138,6 @@ _dbModule::~_dbModule()
   if (name_) {
     free(name_);
   }
-  // User Code Begin Destructor
-  delete _port_iter;
-  // User Code End Destructor
 }
 
 ////////////////////////////////////////////////////////////////////
@@ -362,11 +359,8 @@ dbSet<dbModInst> dbModule::getModInsts() const
 dbSet<dbModBTerm> dbModule::getPorts() const
 {
   const _dbModule* obj = (const _dbModule*) this;
-  if (obj->_port_iter == nullptr) {
-    _dbBlock* block = (_dbBlock*) obj->getOwner();
-    obj->_port_iter = new dbModulePortItr(block->modbterm_tbl_);
-  }
-  return dbSet<dbModBTerm>(this, obj->_port_iter);
+  const _dbBlock* block = (const _dbBlock*) obj->getOwner();
+  return dbSet<dbModBTerm>(this, block->module_port_itr_);
 }
 
 //

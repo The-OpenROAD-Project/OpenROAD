@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <cerrno>
 #include <climits>
@@ -21,6 +22,7 @@
 #include <iterator>
 #include <list>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <ostream>
 #include <set>
@@ -82,6 +84,7 @@
 #include "dbModInst.h"
 #include "dbModNet.h"
 #include "dbModule.h"
+#include "dbModuleBusPortModBTermItr.h"
 #include "dbModuleInstItr.h"
 #include "dbModuleModBTermItr.h"
 #include "dbModuleModInstItr.h"
@@ -91,6 +94,7 @@
 #include "dbModuleModNetItr.h"
 #include "dbModuleModNetModBTermItr.h"
 #include "dbModuleModNetModITermItr.h"
+#include "dbModulePortItr.h"
 #include "dbNameCache.h"
 #include "dbNet.h"
 #include "dbNetTrack.h"
@@ -161,8 +165,6 @@ template class dbHashTable<_dbMarkerCategory>;
 
 _dbBlock::_dbBlock(_dbDatabase* db)
 {
-  flags_.valid_bbox = 0;
-  flags_.spare_bits = 0;
   def_units_ = 100;
   dbu_per_micron_ = 1000;
   hier_delimiter_ = '/';
@@ -385,6 +387,8 @@ _dbBlock::_dbBlock(_dbDatabase* db)
   module_modnet_moditerm_itr_ = new dbModuleModNetModITermItr(moditerm_tbl_);
   module_modnet_iterm_itr_ = new dbModuleModNetITermItr(iterm_tbl_);
   module_modnet_bterm_itr_ = new dbModuleModNetBTermItr(bterm_tbl_);
+  module_port_itr_ = new dbModulePortItr(modbterm_tbl_);
+  bus_port_member_itr_ = new dbModuleBusPortModBTermItr(modbterm_tbl_);
 
   region_group_itr_ = new dbRegionGroupItr(group_tbl_);
 
@@ -486,6 +490,8 @@ _dbBlock::~_dbBlock()
   delete module_modnet_moditerm_itr_;
   delete module_modnet_iterm_itr_;
   delete module_modnet_bterm_itr_;
+  delete module_port_itr_;
+  delete bus_port_member_itr_;
   delete region_group_itr_;
   delete group_itr_;
   delete guide_itr_;
@@ -1166,7 +1172,7 @@ void _dbBlock::add_rect(const Rect& rect)
 {
   _dbBox* box = box_tbl_->getPtr(bbox_);
 
-  if (flags_.valid_bbox) {
+  if (bbox_valid_) {
     box->shape_.rect.merge(rect);
   }
 }
@@ -1174,7 +1180,7 @@ void _dbBlock::add_oct(const Oct& oct)
 {
   _dbBox* box = box_tbl_->getPtr(bbox_);
 
-  if (flags_.valid_bbox) {
+  if (bbox_valid_) {
     box->shape_.rect.merge(oct);
   }
 }
@@ -1183,17 +1189,13 @@ void _dbBlock::remove_rect(const Rect& rect)
 {
   _dbBox* box = box_tbl_->getPtr(bbox_);
 
-  if (flags_.valid_bbox) {
-    flags_.valid_bbox = box->shape_.rect.inside(rect);
+  if (bbox_valid_ && !box->shape_.rect.inside(rect)) {
+    bbox_valid_ = false;
   }
 }
 
 bool _dbBlock::operator==(const _dbBlock& rhs) const
 {
-  if (flags_.valid_bbox != rhs.flags_.valid_bbox) {
-    return false;
-  }
-
   if (def_units_ != rhs.def_units_) {
     return false;
   }
@@ -1544,12 +1546,22 @@ dbBox* dbBlock::getBBox() const
 {
   const _dbBlock* block = (const _dbBlock*) this;
 
-  if (block->flags_.valid_bbox == 0) {
-    block->ComputeBBox();
-  }
+  block->ensureBBox();
 
   _dbBox* bbox = block->box_tbl_->getPtr(block->bbox_);
   return (dbBox*) bbox;
+}
+
+void _dbBlock::ensureBBox() const
+{
+  if (bbox_valid_.load(std::memory_order_acquire)) {
+    return;
+  }
+  const std::scoped_lock lock(bbox_mutex_);
+  if (!bbox_valid_.load(std::memory_order_relaxed)) {
+    ComputeBBox();
+    bbox_valid_.store(true, std::memory_order_release);
+  }
 }
 
 void _dbBlock::ComputeBBox() const
@@ -1595,8 +1607,6 @@ void _dbBlock::ComputeBBox() const
   if (bbox->shape_.rect.xMin() == INT_MAX) {  // empty block
     bbox->shape_.rect.reset(0, 0, 0, 0);
   }
-
-  flags_.valid_bbox = 1;
 }
 
 dbDatabase* dbBlock::getDataBase() const

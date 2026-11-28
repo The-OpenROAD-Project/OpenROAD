@@ -165,7 +165,7 @@ void dbBPin::setPlacementStatus(dbPlacementStatus status)
   }
 
   bpin->flags_.status = status.getValue();
-  block->flags_.valid_bbox = 0;
+  block->invalidate_bbox();
 }
 
 bool dbBPin::hasEffectiveWidth() const

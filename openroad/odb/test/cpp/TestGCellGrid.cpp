@@ -23,6 +23,9 @@ TEST_F(SimpleDbFixture, test_default)
   EXPECT_EQ(grid->getXIdx(15), 1);
   EXPECT_EQ(grid->getXIdx(210), 19);
   EXPECT_EQ(grid->getCapacity(l1, 0, 0), 0);
+  EXPECT_EQ(grid->getUsage(l1, 0, 0), 0);
+  // Reads leave the congestion map unchanged.
+  EXPECT_EQ(grid->getLayerCongestionMap(l1).numRows(), 0);
   grid->setCapacity(l1, 0, 0, 20);
   EXPECT_EQ(grid->getCapacity(l1, 0, 0), 20);
   grid->addGridPatternX(30, 20, 10);

@@ -11,7 +11,6 @@
 // User Code Begin Includes
 #include <cmath>
 
-#include "dbModuleBusPortModBTermItr.h"
 #include "dbVector.h"
 // User Code End Includes
 
@@ -44,10 +43,6 @@ class _dbBusPort : public _dbObject
   dbId<_dbModBTerm> members_;
   dbId<_dbModBTerm> last_;
   dbId<_dbModule> parent_;
-
-  // User Code Begin Fields
-  mutable dbModuleBusPortModBTermItr* members_iter_ = nullptr;
-  // User Code End Fields
 };
 dbIStream& operator>>(dbIStream& stream, _dbBusPort& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbBusPort& obj);

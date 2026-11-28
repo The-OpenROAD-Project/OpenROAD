@@ -399,7 +399,7 @@ void dbObstruction::destroy(dbObstruction* obstruction)
   dbProperty::destroyProperties(box);
   block->box_tbl_->destroy(box);
   block->obstruction_tbl_->destroy(obs);
-  block->flags_.valid_bbox = 0;
+  block->invalidate_bbox();
 }
 
 dbSet<dbObstruction>::iterator dbObstruction::destroy(
