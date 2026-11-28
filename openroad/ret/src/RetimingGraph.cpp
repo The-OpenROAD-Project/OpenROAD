@@ -106,14 +106,13 @@ RetimingGraph::RetimingGraph(odb::dbDatabase* db,
 {
 }
 
-void RetimingGraph::build(const bool move_sdc_registers,
-                          std::vector<odb::dbMaster*> new_cells)
+void RetimingGraph::build(std::vector<odb::dbMaster*> new_cells)
 {
   findClockPeriod();
   new_cells_ = std::move(new_cells);
   odb::dbBlock* block = db_->getChip()->getBlock();
   findSharedNets(block);
-  findSdcCells(block, move_sdc_registers);
+  findSdcCells(block);
   addGates();
   const int n = size();
   for (int v = 0; v < n; ++v) {
@@ -154,14 +153,19 @@ void RetimingGraph::findSharedNets(odb::dbBlock* block)
   }
 }
 
-void RetimingGraph::findSdcCells(odb::dbBlock* block,
-                                 const bool move_sdc_registers)
+void RetimingGraph::findSdcCells(odb::dbBlock* block)
 {
+  std::unordered_set<odb::dbInst*> listed;
+  for (const sta::Mode* mode : sta_->modes()) {
+    for (const sta::ExceptionPath* exception : mode->sdc()->exceptions()) {
+      addExceptionCells(exception, listed);
+    }
+  }
   for (odb::dbInst* inst : block->getInsts()) {
-    // A gate keeps what names it as a cell; a register would lose it, which
-    // the caller can allow.
+    // A gate keeps what names it as a cell; a register would lose it, so
+    // only one that path delays or path groups list may move.
     const bool named_register = inst->getMaster()->isSequential()
-                                && !move_sdc_registers
+                                && !listed.contains(inst)
                                 && hasCellConstraint(sta_, inst);
     if (named_register || hasPinConstraint(sta_, inst)
         || hasDisabledEdge(sta_, inst)) {
@@ -171,20 +175,13 @@ void RetimingGraph::findSdcCells(odb::dbBlock* block,
   for (odb::dbInst* inst : portDelayReferenceCells(sta_)) {
     sdc_cells_.insert(inst);
   }
-  for (const sta::Mode* mode : sta_->modes()) {
-    for (const sta::ExceptionPath* exception : mode->sdc()->exceptions()) {
-      addExceptionCells(exception, move_sdc_registers);
-    }
-  }
 }
 
 void RetimingGraph::addExceptionCells(const sta::ExceptionPath* exception,
-                                      const bool move_sdc_registers)
+                                      std::unordered_set<odb::dbInst*>& listed)
 {
   sta::dbNetwork* network = sta_->getDbNetwork();
-  const bool releases
-      = move_sdc_registers
-        && (exception->isPathDelay() || exception->isGroupPath());
+  const bool releases = exception->isPathDelay() || exception->isGroupPath();
   sta::ExceptionPtIterator pt_iter(exception);
   while (pt_iter.hasNext()) {
     sta::ExceptionPt* point = pt_iter.next();
@@ -195,9 +192,11 @@ void RetimingGraph::addExceptionCells(const sta::ExceptionPath* exception,
         continue;
       }
       // Listed as a cell: a -from or -to that does not name this pin.
-      const bool listed
+      const bool as_cell
           = !point->isThru() && (pins == nullptr || !pins->contains(pin));
-      if (!(releases && listed && inst->getMaster()->isSequential())) {
+      if (releases && as_cell && inst->getMaster()->isSequential()) {
+        listed.insert(inst);
+      } else {
         sdc_cells_.insert(inst);
       }
     }

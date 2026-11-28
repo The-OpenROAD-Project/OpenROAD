@@ -51,8 +51,8 @@ asynchronous set or reset, and anything marked don't-touch or fixed never
 move, and neither does a register chain whose output reaches a primary
 output or a control pin of another register (those read the chain at its
 current depth). Registers the SDC names stay too, except those it names only
-as cells in a path delay or a path group when `-move_sdc_registers` is
-given. Registers fed by one net are rebuilt together on one clock net, so a
+as cells in a path delay or a path group, as `-to [all_registers]` does.
+Registers fed by one net are rebuilt together on one clock net, so a
 register also stays when it shares its input net with one of these or with
 a register on another clock net. A gate fed through such a register,
 connected to a primary input or output, driving a control pin of a register,
@@ -64,7 +64,6 @@ plain combinational gates are. The design must have one clock defined with
 retime
     [-max_moves count]
     [-margin fraction]
-    [-move_sdc_registers]
 ```
 
 #### Options
@@ -73,7 +72,6 @@ retime
 | ----- | ----- |
 | `-max_moves` | Stop after this many accepted register moves. `0` means unlimited. Default unlimited. |
 | `-margin` | The slack a move must gain, as a fraction of the clock period. Default `0.002`. |
-| `-move_sdc_registers` | Also move registers that the SDC names as cells in a path delay or a path group, as `-to [all_registers]` does. Whatever names a register that moves is dropped with it; see Limitations. |
 
 New registers are named `ret_ff_N`, their tie cells `ret_tie_N` and new
 nets `ret_net_N`. The log shows the slack after each round. `retime` stops
@@ -108,9 +106,9 @@ computed: the result is equivalent from the reset state only when the moved
 registers have no defined initial value, so verify the result with
 sequential equivalence checking.
 
-With `-move_sdc_registers`, a register that moves leaves the SDC lists that
-named it, and a new register is in none of them: run the commands that build
-those lists again after `retime`. With several scenes the search reads the
+A register that moves leaves the path delays and path groups that listed it,
+with anything else set on it, and a new register is in none of them: read
+the SDC again after `retime`. With several scenes the search reads the
 current one, and STA judges all of them.
 
 ## License

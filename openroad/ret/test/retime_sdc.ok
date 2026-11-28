@@ -24,10 +24,7 @@ derate on r1
 input delay from r1/CK
 [INFO RET-0014] Retiming graph: 6 gates, 5 edges, 2 registers, 3 pinned gates, 0 fenced registers.
 [INFO RET-0053] Retime: slides 0, rounds 0, WNS -0.0503, TNS -0.0503, registers 2, placed 0, resized 0.
-path delay from r1 to r2
-[INFO RET-0014] Retiming graph: 6 gates, 5 edges, 2 registers, 3 pinned gates, 0 fenced registers.
-[INFO RET-0053] Retime: slides 0, rounds 0, WNS -0.1003, TNS -0.1003, registers 2, placed 0, resized 0.
-path margin from r1 to r2 -move_sdc_registers
+path margin from r1 to r2
 [INFO RET-0014] Retiming graph: 6 gates, 5 edges, 2 registers, 3 pinned gates, 0 fenced registers.
 [INFO RET-0053] Retime: slides 0, rounds 0, WNS -0.0703, TNS -0.0703, registers 2, placed 0, resized 0.
 path margin through g2
@@ -48,7 +45,7 @@ r2/D (DFF_X1)                           0.0421    0.1084   -0.0663 (VIOLATED)
 hold multicycle through g2
 [INFO RET-0014] Retiming graph: 6 gates, 5 edges, 2 registers, 3 pinned gates, 0 fenced registers.
 [INFO RET-0053] Retime: slides 0, rounds 0, WNS -0.0463, TNS -0.0463, registers 2, placed 0, resized 0.
-path delay through g2 -move_sdc_registers
+path delay through g2
 [INFO RET-0014] Retiming graph: 6 gates, 5 edges, 2 registers, 3 pinned gates, 0 fenced registers.
 [INFO RET-0053] Retime: slides 0, rounds 0, WNS -0.0963, TNS -0.0963, registers 2, placed 0, resized 0.
 max_delay/setup group clk
@@ -58,13 +55,7 @@ Endpoint                                 Delay     Delay     Slack
 ------------------------------------------------------------------
 r2/D (DFF_X1)                           0.0121    0.1084   -0.0963 (VIOLATED)
 
-path delay to all registers
-[INFO RET-0014] Retiming graph: 6 gates, 5 edges, 2 registers, 3 pinned gates, 0 fenced registers.
-[INFO RET-0053] Retime: slides 0, rounds 0, WNS -0.0463, TNS -0.0463, registers 2, placed 0, resized 0.
-path group of all registers
-[INFO RET-0014] Retiming graph: 6 gates, 5 edges, 2 registers, 3 pinned gates, 0 fenced registers.
-[INFO RET-0053] Retime: slides 0, rounds 0, WNS -0.0463, TNS -0.0463, registers 2, placed 0, resized 0.
-path delay and path group -move_sdc_registers
+path delay and path group
 [INFO RET-0014] Retiming graph: 6 gates, 5 edges, 2 registers, 2 pinned gates, 0 fenced registers.
  Round | Proposed | Trials | Kept |         WNS |           TNS | Registers
 ---------------------------------------------------------------------------

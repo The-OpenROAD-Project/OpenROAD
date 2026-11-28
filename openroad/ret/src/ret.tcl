@@ -2,12 +2,11 @@
 # Copyright (c) 2026, The OpenROAD Authors
 
 sta::define_cmd_args "retime" {[-max_moves count]\
-                               [-margin fraction]\
-                               [-move_sdc_registers]}
+                               [-margin fraction]}
 
 proc retime { args } {
   sta::parse_key_args "retime" args \
-    keys {-max_moves -margin} flags {-move_sdc_registers}
+    keys {-max_moves -margin} flags {}
   sta::check_argc_eq0 "retime" $args
 
   set max_moves 0
@@ -21,5 +20,5 @@ proc retime { args } {
     sta::check_positive_float "-margin" $margin
   }
 
-  ret::retime_cmd $max_moves $margin [info exists flags(-move_sdc_registers)]
+  ret::retime_cmd $max_moves $margin
 }

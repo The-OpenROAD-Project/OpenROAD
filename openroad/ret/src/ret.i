@@ -14,12 +14,9 @@ namespace ret {
 
 void
 retime_cmd(int max_moves,
-           double margin,
-           bool move_sdc_registers)
+           double margin)
 {
-  const RetimeOptions options{.max_moves = max_moves,
-                              .margin = margin,
-                              .move_sdc_registers = move_sdc_registers};
+  const RetimeOptions options{.max_moves = max_moves, .margin = margin};
   ord::OpenRoad::openRoad()->getRetimer()->retime(options);
 }
 
