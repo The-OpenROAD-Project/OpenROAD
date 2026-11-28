@@ -616,7 +616,8 @@ BnetPtr Rebuffer::cheapestTree(const BnetPtr& timing_tree,
   utl::DebugScopedTimer timer(size_ra_runtime_);
   BnetPtr cheapest = timing_tree;
   for (int i = 0; i < 5 && cheapest; i++) {
-    cheapest = recoverArea(cheapest, -FixedDelay::INF, ((float) (1 + i)) / 5);
+    cheapest = recoverArea(
+        cheapest, -FixedDelay::INF, static_cast<float>(1 + i) / 5);
   }
   return cheapest;
 }
