@@ -7,6 +7,7 @@
 
 #include "dbCore.h"
 #include "dbDatabase.h"
+#include "dbGridLines.h"
 #include "dbVector.h"
 #include "odb/dbId.h"
 #include "odb/dbTypes.h"
@@ -58,9 +59,9 @@ class _dbTrackGrid : public _dbObject
   dbVector<bool> samemask_;
   dbId<_dbTechLayer> next_grid_;
 
-  // Transient
-  mutable std::vector<int> grid_x_;
-  mutable std::vector<int> grid_y_;
+  // Sorted, unique lines of all patterns; rebuilt on load, not saved.
+  std::vector<int> grid_x_;
+  std::vector<int> grid_y_;
 };
 
 inline _dbTrackGrid::_dbTrackGrid(_dbDatabase*, const _dbTrackGrid& g)
@@ -73,7 +74,9 @@ inline _dbTrackGrid::_dbTrackGrid(_dbDatabase*, const _dbTrackGrid& g)
       y_step_(g.y_step_),
       first_mask_(g.first_mask_),
       samemask_(g.samemask_),
-      next_grid_(g.next_grid_)
+      next_grid_(g.next_grid_),
+      grid_x_(g.grid_x_),
+      grid_y_(g.grid_y_)
 {
 }
 
@@ -114,6 +117,8 @@ inline dbIStream& operator>>(dbIStream& stream, _dbTrackGrid& grid)
     grid.samemask_.push_back(false);
   }
   stream >> grid.next_grid_;
+  buildGridLines(grid.x_origin_, grid.x_count_, grid.x_step_, grid.grid_x_);
+  buildGridLines(grid.y_origin_, grid.y_count_, grid.y_step_, grid.grid_y_);
   return stream;
 }
 

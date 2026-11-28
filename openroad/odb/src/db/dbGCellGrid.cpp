@@ -22,10 +22,10 @@
 #include <vector>
 
 #include "dbBlock.h"
+#include "dbGridLines.h"
 #include "dbTech.h"
 #include "odb/dbSet.h"
 #include "odb/dbTypes.h"
-#include "utl/algorithms.h"
 // User Code End Includes
 namespace odb {
 template class dbTable<_dbGCellGrid>;
@@ -142,6 +142,15 @@ dbIStream& operator>>(dbIStream& stream, _dbGCellGrid& obj)
         obj.get(lid)(coord.first, coord.second) = data;
       }
     }
+  }
+  // Databases written before the grid was built eagerly may hold a stale grid.
+  if (!obj.flags_.x_grid_valid) {
+    buildGridLines(obj.x_origin_, obj.x_count_, obj.x_step_, obj.x_grid_);
+    obj.flags_.x_grid_valid = true;
+  }
+  if (!obj.flags_.y_grid_valid) {
+    buildGridLines(obj.y_origin_, obj.y_count_, obj.y_step_, obj.y_grid_);
+    obj.flags_.y_grid_valid = true;
   }
   // User Code End >>
   return stream;
@@ -274,68 +283,12 @@ dbTechLayer* _dbGCellGrid::getLayer(const dbId<_dbTechLayer>& lid) const
 void dbGCellGrid::getGridX(std::vector<int>& x_grid) const
 {
   const _dbGCellGrid* grid = (const _dbGCellGrid*) this;
-  if (grid->flags_.x_grid_valid) {
-    x_grid = grid->x_grid_;
-    return;
-  }
-  grid->x_grid_.clear();
-  uint32_t i;
-  for (i = 0; i < grid->x_origin_.size(); ++i) {
-    int j;
-
-    int x = grid->x_origin_[i];
-    int count = grid->x_count_[i];
-    int step = grid->x_step_[i];
-
-    for (j = 0; j < count; ++j) {
-      grid->x_grid_.push_back(x);
-      x += step;
-    }
-  }
-  grid->flags_.x_grid_valid = true;
-  // empty grid
-  if (grid->x_grid_.begin() == grid->x_grid_.end()) {
-    x_grid = grid->x_grid_;
-    return;
-  }
-
-  // sort coords in asscending order
-  utl::sort_and_unique(grid->x_grid_);
   x_grid = grid->x_grid_;
 }
 
 void dbGCellGrid::getGridY(std::vector<int>& y_grid) const
 {
   const _dbGCellGrid* grid = (const _dbGCellGrid*) this;
-  if (grid->flags_.y_grid_valid) {
-    y_grid = grid->y_grid_;
-    return;
-  }
-  grid->y_grid_.clear();
-
-  uint32_t i;
-
-  for (i = 0; i < grid->y_origin_.size(); ++i) {
-    int j;
-
-    int y = grid->y_origin_[i];
-    int count = grid->y_count_[i];
-    int step = grid->y_step_[i];
-
-    for (j = 0; j < count; ++j) {
-      grid->y_grid_.push_back(y);
-      y += step;
-    }
-  }
-  grid->flags_.y_grid_valid = true;
-  // empty grid
-  if (grid->y_grid_.begin() == grid->y_grid_.end()) {
-    y_grid = grid->y_grid_;
-    return;
-  }
-
-  // sort coords in asscending order
-  utl::sort_and_unique(grid->y_grid_);
   y_grid = grid->y_grid_;
 }
 
@@ -350,7 +303,8 @@ void dbGCellGrid::addGridPatternX(int origin_x, int line_count, int step)
   grid->x_origin_.push_back(origin_x);
   grid->x_count_.push_back(line_count);
   grid->x_step_.push_back(step);
-  grid->flags_.x_grid_valid = false;
+  addGridLines(origin_x, line_count, step, grid->x_grid_);
+  grid->flags_.x_grid_valid = true;
   resetCongestionMap();
 }
 
@@ -360,7 +314,8 @@ void dbGCellGrid::addGridPatternY(int origin_y, int line_count, int step)
   grid->y_origin_.push_back(origin_y);
   grid->y_count_.push_back(line_count);
   grid->y_step_.push_back(step);
-  grid->flags_.y_grid_valid = false;
+  addGridLines(origin_y, line_count, step, grid->y_grid_);
+  grid->flags_.y_grid_valid = true;
   resetCongestionMap();
 }
 

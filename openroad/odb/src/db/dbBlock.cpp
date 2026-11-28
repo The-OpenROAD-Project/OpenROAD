@@ -28,6 +28,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -3113,36 +3114,18 @@ void dbBlock::destroyParasitics(std::vector<dbNet*>& nets)
 void dbBlock::getCcHaloNets(std::vector<dbNet*>& changedNets,
                             std::vector<dbNet*>& ccHaloNets) const
 {
-  uint32_t jj;
-  dbNet* ccNet;
-  for (jj = 0; jj < changedNets.size(); jj++) {
-    changedNets[jj]->setMark(true);
-  }
-  for (jj = 0; jj < changedNets.size(); jj++) {
-    for (dbCapNode* capn : changedNets[jj]->getCapNodes()) {
-      dbSet<dbCCSeg> ccSegs = capn->getCCSegs();
-      for (auto ccitr = ccSegs.begin(); ccitr != ccSegs.end();) {
-        dbCCSeg* cc = *ccitr;
-        ++ccitr;
+  std::unordered_set<const dbNet*> seen(changedNets.begin(), changedNets.end());
+  for (dbNet* changed_net : changedNets) {
+    for (dbCapNode* capn : changed_net->getCapNodes()) {
+      for (dbCCSeg* cc : capn->getCCSegs()) {
         dbCapNode* tcap = cc->getSourceCapNode();
-        if (tcap != capn) {
-          ccNet = tcap->getNet();
-        } else {
-          ccNet = cc->getTargetCapNode()->getNet();
+        dbNet* ccNet = (tcap != capn) ? tcap->getNet()
+                                      : cc->getTargetCapNode()->getNet();
+        if (seen.insert(ccNet).second) {
+          ccHaloNets.push_back(ccNet);
         }
-        if (ccNet->isMarked()) {
-          continue;
-        }
-        ccNet->setMark(true);
-        ccHaloNets.push_back(ccNet);
       }
     }
-  }
-  for (jj = 0; jj < changedNets.size(); jj++) {
-    changedNets[jj]->setMark(false);
-  }
-  for (jj = 0; jj < ccHaloNets.size(); jj++) {
-    ccHaloNets[jj]->setMark(false);
   }
 }
 

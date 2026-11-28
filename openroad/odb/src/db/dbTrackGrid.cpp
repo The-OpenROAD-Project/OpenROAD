@@ -3,7 +3,6 @@
 
 #include "dbTrackGrid.h"
 
-#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
@@ -13,6 +12,7 @@
 #include "dbChip.h"
 #include "dbCore.h"
 #include "dbDatabase.h"
+#include "dbGridLines.h"
 #include "dbTable.h"
 #include "dbTech.h"
 #include "dbTechLayer.h"
@@ -20,7 +20,6 @@
 #include "odb/dbSet.h"
 #include "odb/dbTypes.h"
 #include "utl/Logger.h"
-#include "utl/algorithms.h"
 
 namespace odb {
 
@@ -87,31 +86,6 @@ dbTechLayer* dbTrackGrid::getTechLayer() const
 const std::vector<int>& dbTrackGrid::getGridX() const
 {
   const _dbTrackGrid* grid = (const _dbTrackGrid*) this;
-
-  if (grid->grid_x_.empty()) {
-    uint32_t i;
-
-    for (i = 0; i < grid->x_origin_.size(); ++i) {
-      int j;
-
-      int x = grid->x_origin_[i];
-      int count = grid->x_count_[i];
-      int step = grid->x_step_[i];
-
-      for (j = 0; j < count; ++j) {
-        grid->grid_x_.push_back(x);
-        x += step;
-      }
-    }
-
-    // empty grid
-    if (grid->grid_x_.begin() == grid->grid_x_.end()) {
-      return grid->grid_x_;
-    }
-
-    utl::sort_and_unique(grid->grid_x_);
-  }
-
   return grid->grid_x_;
 }
 
@@ -126,31 +100,6 @@ void dbTrackGrid::getGridX(std::vector<int>& x_grid) const
 const std::vector<int>& dbTrackGrid::getGridY() const
 {
   const _dbTrackGrid* grid = (const _dbTrackGrid*) this;
-
-  if (grid->grid_y_.empty()) {
-    uint32_t i;
-
-    for (i = 0; i < grid->y_origin_.size(); ++i) {
-      int j;
-
-      int y = grid->y_origin_[i];
-      int count = grid->y_count_[i];
-      int step = grid->y_step_[i];
-
-      for (j = 0; j < count; ++j) {
-        grid->grid_y_.push_back(y);
-        y += step;
-      }
-    }
-
-    // empty grid
-    if (grid->grid_y_.begin() == grid->grid_y_.end()) {
-      return grid->grid_y_;
-    }
-
-    utl::sort_and_unique(grid->grid_y_);
-  }
-
   return grid->grid_y_;
 }
 
@@ -180,7 +129,7 @@ void dbTrackGrid::addGridPatternX(int origin_x,
   grid->first_mask_.push_back(first_mask);
   grid->samemask_.push_back(samemask);
 
-  grid->grid_x_.clear();
+  addGridLines(origin_x, line_count, step, grid->grid_x_);
 }
 
 void dbTrackGrid::addGridPatternY(int origin_y,
@@ -196,7 +145,7 @@ void dbTrackGrid::addGridPatternY(int origin_y,
   grid->first_mask_.push_back(first_mask);
   grid->samemask_.push_back(samemask);
 
-  grid->grid_y_.clear();
+  addGridLines(origin_y, line_count, step, grid->grid_y_);
 }
 
 int dbTrackGrid::getNumGridPatternsX() const

@@ -1678,35 +1678,21 @@ void dbNet::getCouplingNets(const uint32_t corner,
                             const double ccThreshold,
                             odb::PtrSet<dbNet>& cnets) const
 {
-  std::vector<dbNet*> inets;
-  std::vector<double> netccap;
+  odb::PtrMap<dbNet, double> net_ccap;
 
   for (dbCapNode* n : getCapNodes()) {
     for (dbCCSeg* cc : n->getCCSegs()) {
-      const double cccap = cc->getCapacitance(corner);
       dbNet* tnet = cc->getSourceCapNode()->getNet();
       if (tnet == this) {
         tnet = cc->getTargetCapNode()->getNet();
       }
-      if (tnet->isMarked()) {
-        for (uint32_t ii = 0; ii < inets.size(); ii++) {
-          if (inets[ii] == tnet) {
-            netccap[ii] += cccap;
-            break;
-          }
-        }
-        continue;
-      }
-      netccap.push_back(cccap);
-      inets.push_back(tnet);
-      tnet->setMark(true);
+      net_ccap[tnet] += cc->getCapacitance(corner);
     }
   }
-  for (uint32_t ii = 0; ii < inets.size(); ii++) {
-    if (netccap[ii] >= ccThreshold && cnets.find(inets[ii]) == cnets.end()) {
-      cnets.insert(inets[ii]);
+  for (const auto& [net, ccap] : net_ccap) {
+    if (ccap >= ccThreshold) {
+      cnets.insert(net);
     }
-    inets[ii]->setMark(false);
   }
 }
 

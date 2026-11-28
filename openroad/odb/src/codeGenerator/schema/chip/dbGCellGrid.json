@@ -47,31 +47,27 @@
       "name": "x_grid_",
       "type": "dbVector<int>",
       "flags": [
-        "private",
-        "mutable"
+        "private"
       ]
     },
     {
       "name": "y_grid_",
       "type": "dbVector<int>",
       "flags": [
-        "private",
-        "mutable"
+        "private"
       ]
     },
     {
       "name": "x_grid_valid",
       "flags": [
-        "private",
-        "mutable"
+        "private"
       ],
       "type": "bit"
     },
     {
       "name": "y_grid_valid",
       "flags": [
-        "private",
-        "mutable"
+        "private"
       ],
       "type": "bit"
     },

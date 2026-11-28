@@ -26,8 +26,8 @@ class _dbTechLayer;
 
 struct dbGCellGridFlags
 {
-  mutable bool x_grid_valid : 1;
-  mutable bool y_grid_valid : 1;
+  bool x_grid_valid : 1;
+  bool y_grid_valid : 1;
   uint32_t spare_bits : 30;
 };
 
@@ -52,8 +52,8 @@ class _dbGCellGrid : public _dbObject
   dbVector<int> y_origin_;
   dbVector<int> y_count_;
   dbVector<int> y_step_;
-  mutable dbVector<int> x_grid_;
-  mutable dbVector<int> y_grid_;
+  dbVector<int> x_grid_;
+  dbVector<int> y_grid_;
   std::map<dbId<_dbTechLayer>, dbMatrix<dbGCellGrid::GCellData>>
       congestion_map_;
 };
