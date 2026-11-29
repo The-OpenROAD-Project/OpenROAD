@@ -571,8 +571,7 @@ dbSite* dbMaster::getSite() const
   }
 
   _dbDatabase* db = impl(getDb());
-  _dbLib* lib
-      = static_cast<_dbLib*>(db->lib_tbl_->getPtr(master->lib_for_site_));
+  _dbLib* lib = db->lib_tbl_->getPtr(master->lib_for_site_);
 
   return pub(lib->site_tbl_->getPtr(master->site_));
 }

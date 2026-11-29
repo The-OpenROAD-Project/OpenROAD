@@ -226,12 +226,10 @@ void dbChipNet::destroy(dbChipNet* net)
     chip->nets_ = _net->chip_net_next_;
   } else {
     _dbChipNet* prev = nullptr;
-    _dbChipNet* current
-        = static_cast<_dbChipNet*>(db->chip_net_tbl_->getPtr(chip->nets_));
+    _dbChipNet* current = db->chip_net_tbl_->getPtr(chip->nets_);
     while (current && current != _net) {
       prev = current;
-      current = static_cast<_dbChipNet*>(
-          db->chip_net_tbl_->getPtr(current->chip_net_next_));
+      current = db->chip_net_tbl_->getPtr(current->chip_net_next_);
     }
     if (current && prev) {
       prev->chip_net_next_ = current->chip_net_next_;

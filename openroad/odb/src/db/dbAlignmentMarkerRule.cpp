@@ -115,7 +115,7 @@ dbMaster* dbAlignmentMarkerRule::getMasterA() const
     return nullptr;
   }
   _dbDatabase* db = obj->getDatabase();
-  auto* lib = static_cast<_dbLib*>(db->lib_tbl_->getPtr(obj->lib_a_));
+  auto* lib = db->lib_tbl_->getPtr(obj->lib_a_);
   return pub(lib->master_tbl_->getPtr(obj->master_a_));
 }
 
@@ -126,7 +126,7 @@ dbMaster* dbAlignmentMarkerRule::getMasterB() const
     return nullptr;
   }
   _dbDatabase* db = obj->getDatabase();
-  auto* lib = static_cast<_dbLib*>(db->lib_tbl_->getPtr(obj->lib_b_));
+  auto* lib = db->lib_tbl_->getPtr(obj->lib_b_);
   return pub(lib->master_tbl_->getPtr(obj->master_b_));
 }
 

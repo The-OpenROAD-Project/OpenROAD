@@ -183,7 +183,7 @@ std::variant<dbBTerm*, dbITerm*> dbScanInst::getScanEnable() const
 {
   const _dbScanInst* scan_inst = impl(this);
   _dbBlock* block = static_cast<_dbBlock*>(scan_inst->getOwner());
-  _dbDft* dft = static_cast<_dbDft*>(block->dft_tbl_->getPtr(block->dft_));
+  _dbDft* dft = block->dft_tbl_->getPtr(block->dft_);
   const dbScanPin* scan_enable
       = pub(dft->scan_pins_->getPtr(scan_inst->scan_enable_));
   return scan_enable->getPin();
@@ -215,7 +215,7 @@ dbScanInst::AccessPins dbScanInst::getAccessPins() const
   AccessPins access_pins;
   const _dbScanInst* scan_inst = impl(this);
   _dbBlock* block = static_cast<_dbBlock*>(scan_inst->getOwner());
-  _dbDft* dft = static_cast<_dbDft*>(block->dft_tbl_->getPtr(block->dft_));
+  _dbDft* dft = block->dft_tbl_->getPtr(block->dft_);
 
   const auto& [scan_in_id, scan_out_id] = scan_inst->access_pins_;
 

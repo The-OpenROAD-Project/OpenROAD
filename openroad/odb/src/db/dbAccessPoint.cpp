@@ -330,8 +330,8 @@ dbMPin* dbAccessPoint::getMPin() const
     return nullptr;
   }
   _dbDatabase* db = obj->getDatabase();
-  auto lib = static_cast<_dbLib*>(db->lib_tbl_->getPtr(obj->lib_));
-  auto master = static_cast<_dbMaster*>(lib->master_tbl_->getPtr(obj->master_));
+  _dbLib* lib = db->lib_tbl_->getPtr(obj->lib_);
+  _dbMaster* master = lib->master_tbl_->getPtr(obj->master_);
   return pub(master->mpin_tbl_->getPtr(obj->mpin_));
 }
 

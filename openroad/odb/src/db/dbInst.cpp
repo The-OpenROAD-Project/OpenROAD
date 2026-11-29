@@ -1323,8 +1323,8 @@ dbChipBump* dbInst::getChipBump() const
     return nullptr;
   }
   _dbChip* chip = impl(getBlock()->getChip());
-  _dbChipRegion* chip_region = static_cast<_dbChipRegion*>(
-      chip->chip_region_tbl_->getPtr(inst->chip_region_));
+  _dbChipRegion* chip_region
+      = chip->chip_region_tbl_->getPtr(inst->chip_region_);
   return pub(chip_region->chip_bump_tbl_->getPtr(inst->bump_));
 }
 

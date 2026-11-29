@@ -300,8 +300,7 @@ uint32_t dbBoxItr<page_size>::next(uint32_t id, dbObject* /* parent */) const
     }
     if (box_pbox->flags_.owner_type == dbBoxOwner::MPIN) {
       _dbMaster* master = static_cast<_dbMaster*>(box_pbox->getOwner());
-      _dbMPin* pin
-          = static_cast<_dbMPin*>(master->mpin_tbl_->getPtr(box_pbox->owner_));
+      _dbMPin* pin = master->mpin_tbl_->getPtr(box_pbox->owner_);
       return pin->geoms_;
     }
 

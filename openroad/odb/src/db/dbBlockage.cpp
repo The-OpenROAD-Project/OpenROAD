@@ -215,8 +215,7 @@ dbBlockage* dbBlockage::create(dbBlock* block,
   bkg->bbox_ = box->getOID();
 
   // Update bounding box of block
-  _dbBox* bbox
-      = static_cast<_dbBox*>(block_impl->box_tbl_->getPtr(block_impl->bbox_));
+  _dbBox* bbox = block_impl->box_tbl_->getPtr(block_impl->bbox_);
   bbox->shape_.rect.merge(box->shape_.rect);
   for (auto callback : block_impl->callbacks_) {
     callback->inDbBlockageCreate(pub(bkg));
