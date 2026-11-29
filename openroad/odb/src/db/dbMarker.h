@@ -90,5 +90,19 @@ dbOStream& operator<<(dbOStream& stream, const _dbMarker& obj);
 dbIStream& operator>>(dbIStream& stream, _dbMarker::ShapeType& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbMarker::ShapeType& obj);
 // User Code End General
+class dbMarker;
+
+template <>
+struct dbImplType<dbMarker>
+{
+  using type = _dbMarker;
+};
+
+template <>
+struct dbPublicType<_dbMarker>
+{
+  using type = dbMarker;
+};
+
 }  // namespace odb
    // Generator Code End Header

@@ -79,4 +79,18 @@ inline _dbMTerm::_dbMTerm(_dbDatabase*)
   sta_port_ = nullptr;
 }
 
+class dbMTerm;
+
+template <>
+struct dbImplType<dbMTerm>
+{
+  using type = _dbMTerm;
+};
+
+template <>
+struct dbPublicType<_dbMTerm>
+{
+  using type = dbMTerm;
+};
+
 }  // namespace odb

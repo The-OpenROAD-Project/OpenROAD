@@ -356,4 +356,18 @@ dbIStream& operator>>(dbIStream& stream, _dbBTermGroup& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbBTermTopLayerGrid& obj);
 dbIStream& operator>>(dbIStream& stream, _dbBTermTopLayerGrid& obj);
 
+class dbBlock;
+
+template <>
+struct dbImplType<dbBlock>
+{
+  using type = _dbBlock;
+};
+
+template <>
+struct dbPublicType<_dbBlock>
+{
+  using type = dbBlock;
+};
+
 }  // namespace odb

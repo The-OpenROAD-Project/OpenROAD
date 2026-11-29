@@ -44,4 +44,18 @@ dbOStream& operator<<(dbOStream& stream, const std::tm& tm);
 
 dbIStream& operator>>(dbIStream& stream, _dbGDSLib& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbGDSLib& obj);
+class dbGDSLib;
+
+template <>
+struct dbImplType<dbGDSLib>
+{
+  using type = _dbGDSLib;
+};
+
+template <>
+struct dbPublicType<_dbGDSLib>
+{
+  using type = dbGDSLib;
+};
+
 }  // namespace odb

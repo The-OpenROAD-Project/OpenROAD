@@ -135,4 +135,18 @@ inline dbIStream& operator>>(dbIStream& stream, _dbITerm& iterm)
   return stream;
 }
 
+class dbITerm;
+
+template <>
+struct dbImplType<dbITerm>
+{
+  using type = _dbITerm;
+};
+
+template <>
+struct dbPublicType<_dbITerm>
+{
+  using type = dbITerm;
+};
+
 }  // namespace odb

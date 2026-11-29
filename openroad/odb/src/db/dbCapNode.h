@@ -109,4 +109,18 @@ inline dbIStream& operator>>(dbIStream& stream, _dbCapNode& seg)
   return stream;
 }
 
+class dbCapNode;
+
+template <>
+struct dbImplType<dbCapNode>
+{
+  using type = _dbCapNode;
+};
+
+template <>
+struct dbPublicType<_dbCapNode>
+{
+  using type = dbCapNode;
+};
+
 }  // namespace odb

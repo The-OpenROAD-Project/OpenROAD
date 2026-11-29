@@ -72,5 +72,19 @@ class _dbGlobalConnect : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbGlobalConnect& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbGlobalConnect& obj);
+class dbGlobalConnect;
+
+template <>
+struct dbImplType<dbGlobalConnect>
+{
+  using type = _dbGlobalConnect;
+};
+
+template <>
+struct dbPublicType<_dbGlobalConnect>
+{
+  using type = dbGlobalConnect;
+};
+
 }  // namespace odb
    // Generator Code End Header

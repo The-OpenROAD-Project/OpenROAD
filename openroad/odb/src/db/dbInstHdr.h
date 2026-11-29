@@ -54,4 +54,16 @@ class _dbInstHdr : public _dbObject
 dbOStream& operator<<(dbOStream& stream, const _dbInstHdr& inst_hdr);
 dbIStream& operator>>(dbIStream& stream, _dbInstHdr& inst_hdr);
 
+template <>
+struct dbImplType<dbInstHdr>
+{
+  using type = _dbInstHdr;
+};
+
+template <>
+struct dbPublicType<_dbInstHdr>
+{
+  using type = dbInstHdr;
+};
+
 }  // namespace odb
