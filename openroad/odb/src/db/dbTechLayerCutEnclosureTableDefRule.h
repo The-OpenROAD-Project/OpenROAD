@@ -38,6 +38,7 @@ dbIStream& operator>>(dbIStream& stream,
                       _dbTechLayerCutEnclosureTableDefRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerCutEnclosureTableDefRule& obj);
+
 class dbTechLayerCutEnclosureTableDefRule;
 
 template <>

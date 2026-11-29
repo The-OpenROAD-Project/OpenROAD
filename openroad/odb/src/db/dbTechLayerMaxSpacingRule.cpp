@@ -164,7 +164,7 @@ void dbTechLayerMaxSpacingRule::destroy(dbTechLayerMaxSpacingRule* obj)
 
 bool dbTechLayerMaxSpacingRule::hasCutClass() const
 {
-  _dbTechLayerMaxSpacingRule* obj = (_dbTechLayerMaxSpacingRule*) this;
+  const _dbTechLayerMaxSpacingRule* obj = impl(this);
   return (!obj->cut_class_.empty());
 }
 // User Code End dbTechLayerMaxSpacingRulePublicMethods

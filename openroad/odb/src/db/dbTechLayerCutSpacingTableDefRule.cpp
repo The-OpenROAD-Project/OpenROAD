@@ -8,7 +8,6 @@
 #include <cstring>
 #include <map>
 #include <string>
-#include <tuple>
 
 #include "dbCore.h"
 #include "dbDatabase.h"
@@ -669,8 +668,7 @@ void dbTechLayerCutSpacingTableDefRule::addPrlForAlignedCutEntry(
     const std::string& from,
     const std::string& to)
 {
-  _dbTechLayerCutSpacingTableDefRule* obj
-      = (_dbTechLayerCutSpacingTableDefRule*) this;
+  _dbTechLayerCutSpacingTableDefRule* obj = impl(this);
   obj->prl_for_aligned_cut_tbl_.push_back({from, to});
 }
 
@@ -678,8 +676,7 @@ void dbTechLayerCutSpacingTableDefRule::addCenterToCenterEntry(
     const std::string& from,
     const std::string& to)
 {
-  _dbTechLayerCutSpacingTableDefRule* obj
-      = (_dbTechLayerCutSpacingTableDefRule*) this;
+  _dbTechLayerCutSpacingTableDefRule* obj = impl(this);
   obj->center_to_center_tbl_.push_back({from, to});
 }
 
@@ -687,8 +684,7 @@ void dbTechLayerCutSpacingTableDefRule::addCenterAndEdgeEntry(
     const std::string& from,
     const std::string& to)
 {
-  _dbTechLayerCutSpacingTableDefRule* obj
-      = (_dbTechLayerCutSpacingTableDefRule*) this;
+  _dbTechLayerCutSpacingTableDefRule* obj = impl(this);
   obj->center_and_edge_tbl_.push_back({from, to});
 }
 
@@ -696,8 +692,7 @@ void dbTechLayerCutSpacingTableDefRule::addPrlEntry(const std::string& from,
                                                     const std::string& to,
                                                     int ccPrl)
 {
-  _dbTechLayerCutSpacingTableDefRule* obj
-      = (_dbTechLayerCutSpacingTableDefRule*) this;
+  _dbTechLayerCutSpacingTableDefRule* obj = impl(this);
   obj->prl_tbl_.push_back({from, to, ccPrl});
 }
 
@@ -705,8 +700,7 @@ void dbTechLayerCutSpacingTableDefRule::addEndExtensionEntry(
     const std::string& cls,
     int ext)
 {
-  _dbTechLayerCutSpacingTableDefRule* obj
-      = (_dbTechLayerCutSpacingTableDefRule*) this;
+  _dbTechLayerCutSpacingTableDefRule* obj = impl(this);
   obj->end_extension_tbl_.push_back({cls, ext});
 }
 
@@ -714,8 +708,7 @@ void dbTechLayerCutSpacingTableDefRule::addSideExtensionEntry(
     const std::string& cls,
     int ext)
 {
-  _dbTechLayerCutSpacingTableDefRule* obj
-      = (_dbTechLayerCutSpacingTableDefRule*) this;
+  _dbTechLayerCutSpacingTableDefRule* obj = impl(this);
   obj->side_extension_tbl_.push_back({cls, ext});
 }
 
@@ -723,8 +716,7 @@ void dbTechLayerCutSpacingTableDefRule::addExactElignedEntry(
     const std::string& cls,
     int spacing)
 {
-  _dbTechLayerCutSpacingTableDefRule* obj
-      = (_dbTechLayerCutSpacingTableDefRule*) this;
+  _dbTechLayerCutSpacingTableDefRule* obj = impl(this);
   obj->exact_aligned_spacing_tbl_.push_back({cls, spacing});
 }
 
@@ -732,8 +724,7 @@ void dbTechLayerCutSpacingTableDefRule::addNonOppEncSpacingEntry(
     const std::string& cls,
     int spacing)
 {
-  _dbTechLayerCutSpacingTableDefRule* obj
-      = (_dbTechLayerCutSpacingTableDefRule*) this;
+  _dbTechLayerCutSpacingTableDefRule* obj = impl(this);
   obj->non_opp_enc_spacing_tbl_.push_back({cls, spacing});
 }
 
@@ -743,21 +734,19 @@ void dbTechLayerCutSpacingTableDefRule::addOppEncSpacingEntry(
     int rsz2,
     int spacing)
 {
-  _dbTechLayerCutSpacingTableDefRule* obj
-      = (_dbTechLayerCutSpacingTableDefRule*) this;
+  _dbTechLayerCutSpacingTableDefRule* obj = impl(this);
   obj->opp_enc_spacing_tbl_.push_back({cls, rsz1, rsz2, spacing});
 }
 
 dbTechLayer* dbTechLayerCutSpacingTableDefRule::getSecondLayer() const
 {
-  _dbTechLayerCutSpacingTableDefRule* obj
-      = (_dbTechLayerCutSpacingTableDefRule*) this;
+  const _dbTechLayerCutSpacingTableDefRule* obj = impl(this);
   if (obj->second_layer_ == 0) {
     return nullptr;
   }
-  _dbTechLayer* layer = (_dbTechLayer*) obj->getOwner();
-  _dbTech* _tech = (_dbTech*) layer->getOwner();
-  return (dbTechLayer*) _tech->layer_tbl_->getPtr(obj->second_layer_);
+  _dbTechLayer* layer = static_cast<_dbTechLayer*>(obj->getOwner());
+  _dbTech* _tech = static_cast<_dbTech*>(layer->getOwner());
+  return pub(_tech->layer_tbl_->getPtr(obj->second_layer_));
 }
 
 void dbTechLayerCutSpacingTableDefRule::setSpacingTable(
@@ -765,8 +754,7 @@ void dbTechLayerCutSpacingTableDefRule::setSpacingTable(
     const std::map<std::string, uint32_t>& row_map,
     const std::map<std::string, uint32_t>& col_map)
 {
-  _dbTechLayerCutSpacingTableDefRule* obj
-      = (_dbTechLayerCutSpacingTableDefRule*) this;
+  _dbTechLayerCutSpacingTableDefRule* obj = impl(this);
   obj->row_map_ = row_map;
   obj->col_map_ = col_map;
   for (const auto& spacing : table) {
@@ -781,8 +769,7 @@ void dbTechLayerCutSpacingTableDefRule::getSpacingTable(
     std::map<std::string, uint32_t>& row_map,
     std::map<std::string, uint32_t>& col_map) const
 {
-  const _dbTechLayerCutSpacingTableDefRule* obj
-      = (const _dbTechLayerCutSpacingTableDefRule*) this;
+  const _dbTechLayerCutSpacingTableDefRule* obj = impl(this);
   row_map = obj->row_map_;
   col_map = obj->col_map_;
   table.clear();
@@ -794,18 +781,18 @@ void dbTechLayerCutSpacingTableDefRule::getSpacingTable(
 int dbTechLayerCutSpacingTableDefRule::getMaxSpacing(std::string cutClass,
                                                      bool SIDE) const
 {
-  _dbTechLayerCutSpacingTableDefRule* obj
-      = (_dbTechLayerCutSpacingTableDefRule*) this;
+  const _dbTechLayerCutSpacingTableDefRule* obj = impl(this);
   if (SIDE) {
     cutClass += "/SIDE";
   } else {
     cutClass += "/END";
   }
 
-  if (obj->col_map_.find(cutClass) == obj->col_map_.end()) {
+  const auto col = obj->col_map_.find(cutClass);
+  if (col == obj->col_map_.end()) {
     return obj->default_;
   }
-  auto colIdx = obj->col_map_[cutClass];
+  auto colIdx = col->second;
   auto spc = 0;
   for (const auto& row : obj->spacing_tbl_) {
     spc = std::max({spc, row[colIdx].first, row[colIdx].second});
@@ -830,8 +817,7 @@ bool dbTechLayerCutSpacingTableDefRule::isCenterToCenter(
     const std::string& cutClass1,
     const std::string& cutClass2) const
 {
-  const _dbTechLayerCutSpacingTableDefRule* obj
-      = (const _dbTechLayerCutSpacingTableDefRule*) this;
+  const _dbTechLayerCutSpacingTableDefRule* obj = impl(this);
   for (auto& [class1, class2] : obj->center_to_center_tbl_) {
     if ((class1 == cutClass1 || class1 == "ALL")
         && (class2 == cutClass2 || class2 == "ALL")) {
@@ -848,8 +834,7 @@ bool dbTechLayerCutSpacingTableDefRule::isCenterToCenter(
 int dbTechLayerCutSpacingTableDefRule::getExactAlignedSpacing(
     const std::string& cutClass) const
 {
-  _dbTechLayerCutSpacingTableDefRule* obj
-      = (_dbTechLayerCutSpacingTableDefRule*) this;
+  const _dbTechLayerCutSpacingTableDefRule* obj = impl(this);
   for (auto& [cls, spc] : obj->exact_aligned_spacing_tbl_) {
     if (cls == cutClass) {
       return spc;
@@ -862,8 +847,7 @@ bool dbTechLayerCutSpacingTableDefRule::isPrlForAlignedCutClasses(
     const std::string& cutClass1,
     const std::string& cutClass2) const
 {
-  const _dbTechLayerCutSpacingTableDefRule* obj
-      = (const _dbTechLayerCutSpacingTableDefRule*) this;
+  const _dbTechLayerCutSpacingTableDefRule* obj = impl(this);
   for (auto& [class1, class2] : obj->prl_for_aligned_cut_tbl_) {
     if ((class1 == cutClass1 || class1 == "ALL")
         && (class2 == cutClass2 || class2 == "ALL")) {
@@ -877,8 +861,7 @@ int dbTechLayerCutSpacingTableDefRule::getPrlEntry(
     const std::string& cutClass1,
     const std::string& cutClass2) const
 {
-  const _dbTechLayerCutSpacingTableDefRule* obj
-      = (const _dbTechLayerCutSpacingTableDefRule*) this;
+  const _dbTechLayerCutSpacingTableDefRule* obj = impl(this);
   for (const auto& [class1, class2, prl] : obj->prl_tbl_) {
     if ((class1 == cutClass1 || class1 == "ALL")
         && (class2 == cutClass2 || class2 == "ALL")) {
@@ -896,8 +879,7 @@ bool dbTechLayerCutSpacingTableDefRule::isCenterAndEdge(
     const std::string& cutClass1,
     const std::string& cutClass2) const
 {
-  const _dbTechLayerCutSpacingTableDefRule* obj
-      = (const _dbTechLayerCutSpacingTableDefRule*) this;
+  const _dbTechLayerCutSpacingTableDefRule* obj = impl(this);
   for (auto& [class1, class2] : obj->center_and_edge_tbl_) {
     if ((class1 == cutClass1 || class1 == "ALL")
         && (class2 == cutClass2 || class2 == "ALL")) {
@@ -912,29 +894,29 @@ bool dbTechLayerCutSpacingTableDefRule::isCenterAndEdge(
 }
 
 int dbTechLayerCutSpacingTableDefRule::getSpacing(
-    std::string c1,
+    std::string class1,
     bool SIDE1,
-    std::string c2,
+    std::string class2,
     bool SIDE2,
     LOOKUP_STRATEGY strategy) const
 {
-  _dbTechLayerCutSpacingTableDefRule* obj
-      = (_dbTechLayerCutSpacingTableDefRule*) this;
+  const _dbTechLayerCutSpacingTableDefRule* obj = impl(this);
   if (SIDE1) {
-    c1 += "/SIDE";
+    class1 += "/SIDE";
   } else {
-    c1 += "/END";
+    class1 += "/END";
   }
 
   if (SIDE2) {
-    c2 += "/SIDE";
+    class2 += "/SIDE";
   } else {
-    c2 += "/END";
+    class2 += "/END";
   }
   std::pair<int, int> res;
-  if (obj->row_map_.find(c2) != obj->row_map_.end()
-      && obj->col_map_.find(c1) != obj->col_map_.end()) {
-    res = obj->spacing_tbl_[obj->row_map_[c2]][obj->col_map_[c1]];
+  const auto row = obj->row_map_.find(class2);
+  const auto col = obj->col_map_.find(class1);
+  if (row != obj->row_map_.end() && col != obj->col_map_.end()) {
+    res = obj->spacing_tbl_[row->second][col->second];
   } else {
     res = {obj->default_, obj->default_};
   }
@@ -954,18 +936,16 @@ int dbTechLayerCutSpacingTableDefRule::getSpacing(
 
 dbTechLayer* dbTechLayerCutSpacingTableDefRule::getTechLayer() const
 {
-  _dbTechLayerCutSpacingTableDefRule* obj
-      = (_dbTechLayerCutSpacingTableDefRule*) this;
-  return (odb::dbTechLayer*) obj->getOwner();
+  const _dbTechLayerCutSpacingTableDefRule* obj = impl(this);
+  return static_cast<odb::dbTechLayer*>(obj->getOwner());
 }
 dbTechLayerCutSpacingTableDefRule*
 dbTechLayerCutSpacingTableDefRule::getTechLayerCutSpacingTableDefSubRule(
     dbTechLayer* parent,
     uint32_t dbid)
 {
-  _dbTechLayer* _parent = (_dbTechLayer*) parent;
-  return (dbTechLayerCutSpacingTableDefRule*)
-      _parent->cut_spacing_table_def_tbl_->getPtr(dbid);
+  _dbTechLayer* _parent = impl(parent);
+  return pub(_parent->cut_spacing_table_def_tbl_->getPtr(dbid));
 }
 // User Code End dbTechLayerCutSpacingTableDefRulePublicMethods
 }  // namespace odb

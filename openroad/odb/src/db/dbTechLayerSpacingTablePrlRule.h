@@ -61,6 +61,7 @@ class _dbTechLayerSpacingTablePrlRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerSpacingTablePrlRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerSpacingTablePrlRule& obj);
+
 class dbTechLayerSpacingTablePrlRule;
 
 template <>

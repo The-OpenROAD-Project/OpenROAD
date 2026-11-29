@@ -9,6 +9,7 @@
 #include <sstream>
 #include <string>
 
+#include "dbCore.h"
 #include "dbDatabase.h"
 #include "odb/db.h"
 #include "odb/geom.h"
@@ -23,7 +24,7 @@ void dbOStream::pushScope(const std::string& name)
   if (db_->getLogger()->debugCheck(utl::ODB, "io_size", 1)) {
     scope_pos = pos();
   }
-  scopes_.push_back({name, scope_pos});
+  scopes_.push_back({.name = name, .start_pos = scope_pos});
 }
 
 void dbOStream::popScope()
@@ -164,7 +165,7 @@ dbOStream::dbOStream(_dbDatabase* db, std::ostream& f) : f_(f)
   lef_dist_factor_ = 0.001;
   lef_area_factor_ = 0.000001;
 
-  dbTech* tech = ((dbDatabase*) db)->getTech();
+  dbTech* tech = pub(db)->getTech();
 
   if (tech && tech->getLefUnits() == 2000) {
     lef_dist_factor_ = 0.0005;
@@ -179,7 +180,7 @@ dbIStream::dbIStream(_dbDatabase* db, std::istream& f) : f_(f)
   lef_dist_factor_ = 0.001;
   lef_area_factor_ = 0.000001;
 
-  dbTech* tech = ((dbDatabase*) db)->getTech();
+  dbTech* tech = pub(db)->getTech();
 
   if (tech && tech->getLefUnits() == 2000) {
     lef_dist_factor_ = 0.0005;

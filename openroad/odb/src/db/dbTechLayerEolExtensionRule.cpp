@@ -40,7 +40,7 @@ bool _dbTechLayerEolExtensionRule::operator<(
 {
   // User Code Begin <
   if (spacing_ >= rhs.spacing_) {
-    return false;
+    return false;  // NOLINT(readability-simplify-boolean-expr)
   }
   // User Code End <
   return true;
@@ -147,15 +147,15 @@ void dbTechLayerEolExtensionRule::destroy(dbTechLayerEolExtensionRule* obj)
 
 void dbTechLayerEolExtensionRule::addEntry(int eol, int ext)
 {
-  _dbTechLayerEolExtensionRule* obj = (_dbTechLayerEolExtensionRule*) this;
+  _dbTechLayerEolExtensionRule* obj = impl(this);
   obj->extension_tbl_.push_back({eol, ext});
 }
 dbTechLayerEolExtensionRule*
 dbTechLayerEolExtensionRule::getTechLayerEolExtensionRule(dbTechLayer* inly,
                                                           uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return (dbTechLayerEolExtensionRule*) layer->eol_ext_rules_tbl_->getPtr(dbid);
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->eol_ext_rules_tbl_->getPtr(dbid));
 }
 // User Code End dbTechLayerEolExtensionRulePublicMethods
 }  // namespace odb

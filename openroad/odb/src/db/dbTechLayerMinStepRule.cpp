@@ -402,8 +402,8 @@ dbTechLayerMinStepRule* dbTechLayerMinStepRule::getTechLayerMinStepRule(
     dbTechLayer* inly,
     uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return (dbTechLayerMinStepRule*) layer->minstep_rules_tbl_->getPtr(dbid);
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->minstep_rules_tbl_->getPtr(dbid));
 }
 // User Code End dbTechLayerMinStepRulePublicMethods
 }  // namespace odb

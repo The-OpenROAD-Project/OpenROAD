@@ -281,14 +281,14 @@ void dbTechLayerAreaRule::destroy(dbTechLayerAreaRule* obj)
 // User Code Begin dbTechLayerAreaRulePublicMethods
 void dbTechLayerAreaRule::setTrimLayer(dbTechLayer* trim_layer)
 {
-  _dbTechLayerAreaRule* obj = (_dbTechLayerAreaRule*) this;
+  _dbTechLayerAreaRule* obj = impl(this);
 
   obj->trim_layer_ = trim_layer->getImpl()->getOID();
 }
 
 dbTechLayer* dbTechLayerAreaRule::getTrimLayer() const
 {
-  _dbTechLayerAreaRule* obj = (_dbTechLayerAreaRule*) this;
+  const _dbTechLayerAreaRule* obj = impl(this);
   if (!obj->trim_layer_.isValid()) {
     return nullptr;
   }

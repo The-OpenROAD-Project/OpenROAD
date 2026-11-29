@@ -181,6 +181,7 @@ class _dbTechLayer : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayer& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayer& obj);
+
 class dbTechLayer;
 
 template <>

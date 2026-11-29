@@ -88,6 +88,7 @@ dbIStream& operator>>(dbIStream& stream,
                       _dbTechLayerCutSpacingTableDefRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerCutSpacingTableDefRule& obj);
+
 class dbTechLayerCutSpacingTableDefRule;
 
 template <>

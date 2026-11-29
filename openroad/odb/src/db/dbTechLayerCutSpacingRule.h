@@ -103,6 +103,7 @@ class _dbTechLayerCutSpacingRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerCutSpacingRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerCutSpacingRule& obj);
+
 class dbTechLayerCutSpacingRule;
 
 template <>

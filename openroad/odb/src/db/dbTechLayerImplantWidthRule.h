@@ -50,6 +50,7 @@ class _dbTechLayerImplantWidthRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerImplantWidthRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerImplantWidthRule& obj);
+
 class dbTechLayerImplantWidthRule;
 
 template <>

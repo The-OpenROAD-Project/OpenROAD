@@ -51,6 +51,7 @@ class _dbTechLayerMinStepRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerMinStepRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerMinStepRule& obj);
+
 class dbTechLayerMinStepRule;
 
 template <>

@@ -42,6 +42,7 @@ class _dbTechLayerCoreEdgeLengthRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerCoreEdgeLengthRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerCoreEdgeLengthRule& obj);
+
 class dbTechLayerCoreEdgeLengthRule;
 
 template <>

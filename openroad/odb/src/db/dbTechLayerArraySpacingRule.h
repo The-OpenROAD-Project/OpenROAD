@@ -49,6 +49,7 @@ class _dbTechLayerArraySpacingRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerArraySpacingRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerArraySpacingRule& obj);
+
 class dbTechLayerArraySpacingRule;
 
 template <>

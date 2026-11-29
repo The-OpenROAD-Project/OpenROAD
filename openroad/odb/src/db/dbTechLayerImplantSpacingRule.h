@@ -49,6 +49,7 @@ class _dbTechLayerImplantSpacingRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerImplantSpacingRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerImplantSpacingRule& obj);
+
 class dbTechLayerImplantSpacingRule;
 
 template <>

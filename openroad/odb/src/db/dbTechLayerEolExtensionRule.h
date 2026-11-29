@@ -43,6 +43,7 @@ class _dbTechLayerEolExtensionRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerEolExtensionRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerEolExtensionRule& obj);
+
 class dbTechLayerEolExtensionRule;
 
 template <>

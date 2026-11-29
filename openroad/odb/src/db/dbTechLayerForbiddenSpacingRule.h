@@ -36,6 +36,7 @@ class _dbTechLayerForbiddenSpacingRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerForbiddenSpacingRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerForbiddenSpacingRule& obj);
+
 class dbTechLayerForbiddenSpacingRule;
 
 template <>

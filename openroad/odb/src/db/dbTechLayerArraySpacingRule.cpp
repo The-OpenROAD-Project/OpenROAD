@@ -266,34 +266,32 @@ void dbTechLayerArraySpacingRule::destroy(dbTechLayerArraySpacingRule* obj)
 
 void dbTechLayerArraySpacingRule::setCutsArraySpacing(int num_cuts, int spacing)
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  _dbTechLayerArraySpacingRule* obj = impl(this);
   obj->array_spacing_map_[num_cuts] = spacing;
 }
 
 const std::map<int, int>& dbTechLayerArraySpacingRule::getCutsArraySpacing()
     const
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  const _dbTechLayerArraySpacingRule* obj = impl(this);
   return obj->array_spacing_map_;
 }
 
 dbTechLayerCutClassRule* dbTechLayerArraySpacingRule::getCutClass() const
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  const _dbTechLayerArraySpacingRule* obj = impl(this);
   if (!obj->cut_class_.isValid()) {
     return nullptr;
   }
-  _dbTechLayer* layer = (_dbTechLayer*) obj->getOwner();
-  return (dbTechLayerCutClassRule*) layer->cut_class_rules_tbl_->getPtr(
-      obj->cut_class_);
+  _dbTechLayer* layer = static_cast<_dbTechLayer*>(obj->getOwner());
+  return pub(layer->cut_class_rules_tbl_->getPtr(obj->cut_class_));
 }
 dbTechLayerArraySpacingRule*
 dbTechLayerArraySpacingRule::getTechLayerArraySpacingRule(dbTechLayer* inly,
                                                           uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return ((dbTechLayerArraySpacingRule*)
-              layer->array_spacing_rules_tbl_->getPtr(dbid));
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->array_spacing_rules_tbl_->getPtr(dbid));
 }
 // User Code End dbTechLayerArraySpacingRulePublicMethods
 }  // namespace odb

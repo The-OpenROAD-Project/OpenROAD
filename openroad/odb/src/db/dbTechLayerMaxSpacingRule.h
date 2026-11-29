@@ -34,6 +34,7 @@ class _dbTechLayerMaxSpacingRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerMaxSpacingRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerMaxSpacingRule& obj);
+
 class dbTechLayerMaxSpacingRule;
 
 template <>

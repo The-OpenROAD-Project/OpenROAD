@@ -46,6 +46,7 @@ class _dbTechLayerEolKeepOutRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerEolKeepOutRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerEolKeepOutRule& obj);
+
 class dbTechLayerEolKeepOutRule;
 
 template <>

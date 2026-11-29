@@ -12,7 +12,6 @@
 #include "dbTech.h"
 #include "dbTechLayer.h"
 #include "odb/db.h"
-#include "spdlog/fmt/ostr.h"
 
 namespace odb {
 
@@ -124,7 +123,7 @@ bool _dbTechV55InfluenceEntry::operator==(
 
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerSpacingRule& rule)
 {
-  uint32_t* bit_field = (uint32_t*) &rule.flags_;
+  const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&rule.flags_);
   stream << *bit_field;
   stream << rule.spacing_;
   stream << rule.length_or_influence_;
@@ -140,7 +139,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbTechLayerSpacingRule& rule)
 
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerSpacingRule& rule)
 {
-  uint32_t* bit_field = (uint32_t*) &rule.flags_;
+  uint32_t* bit_field = reinterpret_cast<uint32_t*>(&rule.flags_);
   stream >> *bit_field;
   stream >> rule.spacing_;
   stream >> rule.length_or_influence_;
@@ -192,85 +191,85 @@ dbIStream& operator>>(dbIStream& stream, _dbTechV55InfluenceEntry& infitem)
 
 uint32_t dbTechLayerSpacingRule::getSpacing() const
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  const _dbTechLayerSpacingRule* _lsp = impl(this);
   return _lsp->spacing_;
 }
 
 void dbTechLayerSpacingRule::setSpacing(uint32_t spacing)
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  _dbTechLayerSpacingRule* _lsp = impl(this);
   _lsp->spacing_ = spacing;
 }
 
 bool dbTechLayerSpacingRule::getCutStacking() const
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  const _dbTechLayerSpacingRule* _lsp = impl(this);
   return _lsp->flags_.cut_stacking;
 }
 
 void dbTechLayerSpacingRule::setCutStacking(bool stacking)
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  _dbTechLayerSpacingRule* _lsp = impl(this);
   _lsp->flags_.cut_stacking = stacking;
 }
 
 bool dbTechLayerSpacingRule::getCutCenterToCenter() const
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  const _dbTechLayerSpacingRule* _lsp = impl(this);
   return _lsp->flags_.cut_center_to_center;
 }
 
 void dbTechLayerSpacingRule::setCutCenterToCenter(bool c2c)
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  _dbTechLayerSpacingRule* _lsp = impl(this);
   _lsp->flags_.cut_center_to_center = c2c;
 }
 
 bool dbTechLayerSpacingRule::getCutSameNet() const
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  const _dbTechLayerSpacingRule* _lsp = impl(this);
   return _lsp->flags_.cut_same_net;
 }
 
 void dbTechLayerSpacingRule::setCutSameNet(bool same_net)
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  _dbTechLayerSpacingRule* _lsp = impl(this);
   _lsp->flags_.cut_same_net = same_net;
 }
 
 bool dbTechLayerSpacingRule::getCutParallelOverlap() const
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  const _dbTechLayerSpacingRule* _lsp = impl(this);
   return _lsp->flags_.cut_parallel_overlap;
 }
 
 void dbTechLayerSpacingRule::setCutParallelOverlap(bool overlap)
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  _dbTechLayerSpacingRule* _lsp = impl(this);
   _lsp->flags_.cut_parallel_overlap = overlap;
 }
 
 int64_t dbTechLayerSpacingRule::getCutArea() const
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  const _dbTechLayerSpacingRule* _lsp = impl(this);
   return _lsp->cut_area_;
 }
 
 void dbTechLayerSpacingRule::setCutArea(int64_t area)
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  _dbTechLayerSpacingRule* _lsp = impl(this);
   _lsp->cut_area_ = area;
 }
 
 bool dbTechLayerSpacingRule::isUnconditional() const
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  const _dbTechLayerSpacingRule* _lsp = impl(this);
   return (_lsp->flags_.rule == _dbTechLayerSpacingRule::kDefault);
 }
 
 bool dbTechLayerSpacingRule::getLengthThreshold(uint32_t& threshold) const
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  const _dbTechLayerSpacingRule* _lsp = impl(this);
   if ((_lsp->flags_.rule != _dbTechLayerSpacingRule::kLengthThreshold)
       && (_lsp->flags_.rule
           != _dbTechLayerSpacingRule::kLengthThresholdRange)) {
@@ -284,7 +283,7 @@ bool dbTechLayerSpacingRule::getLengthThreshold(uint32_t& threshold) const
 bool dbTechLayerSpacingRule::getLengthThresholdRange(uint32_t& rmin,
                                                      uint32_t& rmax) const
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  const _dbTechLayerSpacingRule* _lsp = impl(this);
   if (_lsp->flags_.rule != _dbTechLayerSpacingRule::kLengthThresholdRange) {
     return false;
   }
@@ -295,7 +294,7 @@ bool dbTechLayerSpacingRule::getLengthThresholdRange(uint32_t& rmin,
 }
 bool dbTechLayerSpacingRule::hasRange() const
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  const _dbTechLayerSpacingRule* _lsp = impl(this);
   return (_lsp->flags_.rule == _dbTechLayerSpacingRule::kRangeOnly)
          || (_lsp->flags_.rule == _dbTechLayerSpacingRule::kRangeRange)
          || (_lsp->flags_.rule == _dbTechLayerSpacingRule::kRangeUseLength)
@@ -306,7 +305,7 @@ bool dbTechLayerSpacingRule::hasRange() const
 
 bool dbTechLayerSpacingRule::hasLengthThreshold() const
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  const _dbTechLayerSpacingRule* _lsp = impl(this);
   return (_lsp->flags_.rule == _dbTechLayerSpacingRule::kLengthThreshold)
          || (_lsp->flags_.rule
              == _dbTechLayerSpacingRule::kLengthThresholdRange);
@@ -314,31 +313,31 @@ bool dbTechLayerSpacingRule::hasLengthThreshold() const
 
 void dbTechLayerSpacingRule::setSpacingNotchLengthValid(bool val)
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  _dbTechLayerSpacingRule* _lsp = impl(this);
   _lsp->flags_.notch_length = val;
 }
 
 void dbTechLayerSpacingRule::setSpacingEndOfNotchWidthValid(bool val)
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  _dbTechLayerSpacingRule* _lsp = impl(this);
   _lsp->flags_.end_of_notch_width = val;
 }
 
 bool dbTechLayerSpacingRule::hasSpacingNotchLength() const
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  const _dbTechLayerSpacingRule* _lsp = impl(this);
   return _lsp->flags_.notch_length;
 }
 
 bool dbTechLayerSpacingRule::hasSpacingEndOfNotchWidth() const
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  const _dbTechLayerSpacingRule* _lsp = impl(this);
   return _lsp->flags_.end_of_notch_width;
 }
 
 bool dbTechLayerSpacingRule::getRange(uint32_t& rmin, uint32_t& rmax) const
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  const _dbTechLayerSpacingRule* _lsp = impl(this);
   if ((_lsp->flags_.rule != _dbTechLayerSpacingRule::kRangeOnly)
       && (_lsp->flags_.rule != _dbTechLayerSpacingRule::kRangeRange)
       && (_lsp->flags_.rule != _dbTechLayerSpacingRule::kRangeUseLength)
@@ -354,13 +353,13 @@ bool dbTechLayerSpacingRule::getRange(uint32_t& rmin, uint32_t& rmax) const
 
 bool dbTechLayerSpacingRule::hasUseLengthThreshold() const
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  const _dbTechLayerSpacingRule* _lsp = impl(this);
   return (_lsp->flags_.rule == _dbTechLayerSpacingRule::kRangeUseLength);
 }
 
 bool dbTechLayerSpacingRule::getInfluence(uint32_t& influence) const
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  const _dbTechLayerSpacingRule* _lsp = impl(this);
   if ((_lsp->flags_.rule != _dbTechLayerSpacingRule::kRangeInfluence)
       && (_lsp->flags_.rule != _dbTechLayerSpacingRule::kRangeInfluenceRange)) {
     return false;
@@ -373,7 +372,7 @@ bool dbTechLayerSpacingRule::getInfluence(uint32_t& influence) const
 bool dbTechLayerSpacingRule::getInfluenceRange(uint32_t& rmin,
                                                uint32_t& rmax) const
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  const _dbTechLayerSpacingRule* _lsp = impl(this);
   if (_lsp->flags_.rule != _dbTechLayerSpacingRule::kRangeInfluenceRange) {
     return false;
   }
@@ -385,7 +384,7 @@ bool dbTechLayerSpacingRule::getInfluenceRange(uint32_t& rmin,
 
 bool dbTechLayerSpacingRule::getRangeRange(uint32_t& rmin, uint32_t& rmax) const
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  const _dbTechLayerSpacingRule* _lsp = impl(this);
   if (_lsp->flags_.rule != _dbTechLayerSpacingRule::kRangeRange) {
     return false;
   }
@@ -400,7 +399,7 @@ bool dbTechLayerSpacingRule::getAdjacentCuts(uint32_t& numcuts,
                                              uint32_t& spacing,
                                              bool& except_same_pgnet) const
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  const _dbTechLayerSpacingRule* _lsp = impl(this);
 
   if (_lsp->flags_.rule != _dbTechLayerSpacingRule::kAdjacentCutsInfluence) {
     return false;
@@ -415,20 +414,20 @@ bool dbTechLayerSpacingRule::getAdjacentCuts(uint32_t& numcuts,
 
 bool dbTechLayerSpacingRule::getCutLayer4Spacing(dbTechLayer*& outly) const
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  const _dbTechLayerSpacingRule* _lsp = impl(this);
   if (_lsp->flags_.rule != _dbTechLayerSpacingRule::kCutLayerBelow) {
     return false;
   }
 
-  dbTechLayer* tmply = (dbTechLayer*) _lsp->getOwner();
-  dbTech* tmptech = (dbTech*) tmply->getImpl()->getOwner();
+  dbTechLayer* tmply = static_cast<dbTechLayer*>(_lsp->getOwner());
+  dbTech* tmptech = static_cast<dbTech*>(tmply->getImpl()->getOwner());
   outly = odb::dbTechLayer::getTechLayer(tmptech, _lsp->cut_layer_below_);
   return true;
 }
 
 void dbTechLayerSpacingRule::setLengthThreshold(uint32_t threshold)
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  _dbTechLayerSpacingRule* _lsp = impl(this);
   assert((_lsp->flags_.rule != _dbTechLayerSpacingRule::kRangeOnly)
          && (_lsp->flags_.rule != _dbTechLayerSpacingRule::kRangeRange)
          && (_lsp->flags_.rule != _dbTechLayerSpacingRule::kRangeUseLength)
@@ -449,7 +448,7 @@ void dbTechLayerSpacingRule::setLengthThreshold(uint32_t threshold)
 void dbTechLayerSpacingRule::setLengthThresholdRange(uint32_t rmin,
                                                      uint32_t rmax)
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  _dbTechLayerSpacingRule* _lsp = impl(this);
   assert(
       (_lsp->flags_.rule != _dbTechLayerSpacingRule::kRangeOnly)
       && (_lsp->flags_.rule != _dbTechLayerSpacingRule::kRangeRange)
@@ -464,7 +463,7 @@ void dbTechLayerSpacingRule::setLengthThresholdRange(uint32_t rmin,
 
 void dbTechLayerSpacingRule::setRange(uint32_t rmin, uint32_t rmax)
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  _dbTechLayerSpacingRule* _lsp = impl(this);
   assert(
       (_lsp->flags_.rule != _dbTechLayerSpacingRule::kLengthThreshold)
       && (_lsp->flags_.rule != _dbTechLayerSpacingRule::kLengthThresholdRange));
@@ -479,7 +478,7 @@ void dbTechLayerSpacingRule::setRange(uint32_t rmin, uint32_t rmax)
 
 void dbTechLayerSpacingRule::setUseLengthThreshold()
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  _dbTechLayerSpacingRule* _lsp = impl(this);
   assert(
       (_lsp->flags_.rule != _dbTechLayerSpacingRule::kLengthThreshold)
       && (_lsp->flags_.rule != _dbTechLayerSpacingRule::kLengthThresholdRange)
@@ -492,7 +491,7 @@ void dbTechLayerSpacingRule::setUseLengthThreshold()
 
 void dbTechLayerSpacingRule::setInfluence(uint32_t influence)
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  _dbTechLayerSpacingRule* _lsp = impl(this);
   assert(
       (_lsp->flags_.rule != _dbTechLayerSpacingRule::kLengthThreshold)
       && (_lsp->flags_.rule != _dbTechLayerSpacingRule::kLengthThresholdRange)
@@ -512,7 +511,7 @@ void dbTechLayerSpacingRule::setInfluence(uint32_t influence)
 
 void dbTechLayerSpacingRule::setInfluenceRange(uint32_t rmin, uint32_t rmax)
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  _dbTechLayerSpacingRule* _lsp = impl(this);
   assert(
       (_lsp->flags_.rule != _dbTechLayerSpacingRule::kLengthThreshold)
       && (_lsp->flags_.rule != _dbTechLayerSpacingRule::kLengthThresholdRange)
@@ -526,7 +525,7 @@ void dbTechLayerSpacingRule::setInfluenceRange(uint32_t rmin, uint32_t rmax)
 
 void dbTechLayerSpacingRule::setRangeRange(uint32_t rmin, uint32_t rmax)
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  _dbTechLayerSpacingRule* _lsp = impl(this);
   assert(
       (_lsp->flags_.rule != _dbTechLayerSpacingRule::kLengthThreshold)
       && (_lsp->flags_.rule != _dbTechLayerSpacingRule::kLengthThresholdRange)
@@ -546,7 +545,7 @@ void dbTechLayerSpacingRule::setEol(uint32_t width,
                                     uint32_t parallelWithin,
                                     bool twoEdges)
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  _dbTechLayerSpacingRule* _lsp = impl(this);
   assert(
       (_lsp->flags_.rule != _dbTechLayerSpacingRule::kLengthThreshold)
       && (_lsp->flags_.rule != _dbTechLayerSpacingRule::kLengthThresholdRange)
@@ -576,7 +575,7 @@ bool dbTechLayerSpacingRule::getEol(uint32_t& width,
                                     uint32_t& parallelWithin,
                                     bool& twoEdges) const
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  const _dbTechLayerSpacingRule* _lsp = impl(this);
 
   if (_lsp->flags_.rule != _dbTechLayerSpacingRule::kEndOfLine
       && _lsp->flags_.rule != _dbTechLayerSpacingRule::kEndOfLineParallel
@@ -604,13 +603,13 @@ bool dbTechLayerSpacingRule::getEol(uint32_t& width,
 
 void dbTechLayerSpacingRule::setSameNetPgOnly(bool pgonly)
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  _dbTechLayerSpacingRule* _lsp = impl(this);
   _lsp->flags_.except_same_pgnet = pgonly;
 }
 
 bool dbTechLayerSpacingRule::getSameNetPgOnly() const
 {
-  const _dbTechLayerSpacingRule* _lsp = (const _dbTechLayerSpacingRule*) this;
+  const _dbTechLayerSpacingRule* _lsp = impl(this);
   return _lsp->flags_.except_same_pgnet;
 }
 
@@ -619,7 +618,7 @@ void dbTechLayerSpacingRule::setAdjacentCuts(uint32_t numcuts,
                                              uint32_t spacing,
                                              bool except_same_pgnet)
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  _dbTechLayerSpacingRule* _lsp = impl(this);
 
   assert((_lsp->flags_.rule == _dbTechLayerSpacingRule::kDefault)
          || (_lsp->flags_.rule
@@ -634,13 +633,14 @@ void dbTechLayerSpacingRule::setAdjacentCuts(uint32_t numcuts,
 
 void dbTechLayerSpacingRule::setCutLayer4Spacing(dbTechLayer* cutly)
 {
-  _dbTechLayerSpacingRule* _lsp = (_dbTechLayerSpacingRule*) this;
+  _dbTechLayerSpacingRule* _lsp = impl(this);
   assert((_lsp->flags_.rule == _dbTechLayerSpacingRule::kDefault)
          || (_lsp->flags_.rule == _dbTechLayerSpacingRule::kCutLayerBelow));
 
-  [[maybe_unused]] dbTechLayer* tmply = (dbTechLayer*) _lsp->getOwner();
+  [[maybe_unused]] dbTechLayer* tmply
+      = static_cast<dbTechLayer*>(_lsp->getOwner());
   assert(cutly->getNumber() < tmply->getNumber());
-  _dbTechLayer* ct_ly = (_dbTechLayer*) cutly;
+  _dbTechLayer* ct_ly = impl(cutly);
 
   _lsp->flags_.rule = _dbTechLayerSpacingRule::kCutLayerBelow;
   _lsp->cut_layer_below_ = ct_ly->getOID();
@@ -648,19 +648,19 @@ void dbTechLayerSpacingRule::setCutLayer4Spacing(dbTechLayer* cutly)
 
 dbTechLayerSpacingRule* dbTechLayerSpacingRule::create(dbTechLayer* inly)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
+  _dbTechLayer* layer = impl(inly);
   _dbTechLayerSpacingRule* newrule = layer->spacing_rules_tbl_->create();
   newrule->layer_ = inly->getImpl()->getOID();
 
-  return ((dbTechLayerSpacingRule*) newrule);
+  return pub(newrule);
 }
 
 dbTechLayerSpacingRule* dbTechLayerSpacingRule::getTechLayerSpacingRule(
     dbTechLayer* inly,
     uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return (dbTechLayerSpacingRule*) layer->spacing_rules_tbl_->getPtr(dbid);
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->spacing_rules_tbl_->getPtr(dbid));
 }
 
 ////////////////////////////////////////////////////////////////////
@@ -673,7 +673,7 @@ bool dbTechV55InfluenceEntry::getV55InfluenceEntry(uint32_t& width,
                                                    uint32_t& within,
                                                    uint32_t& spacing) const
 {
-  _dbTechV55InfluenceEntry* _v55ie = (_dbTechV55InfluenceEntry*) this;
+  const _dbTechV55InfluenceEntry* _v55ie = impl(this);
   width = _v55ie->width_;
   within = _v55ie->within_;
   spacing = _v55ie->spacing_;
@@ -684,7 +684,7 @@ void dbTechV55InfluenceEntry::setV55InfluenceEntry(const uint32_t& width,
                                                    const uint32_t& within,
                                                    const uint32_t& spacing)
 {
-  _dbTechV55InfluenceEntry* _v55ie = (_dbTechV55InfluenceEntry*) this;
+  _dbTechV55InfluenceEntry* _v55ie = impl(this);
   _v55ie->width_ = width;
   _v55ie->within_ = within;
   _v55ie->spacing_ = spacing;
@@ -692,17 +692,17 @@ void dbTechV55InfluenceEntry::setV55InfluenceEntry(const uint32_t& width,
 
 dbTechV55InfluenceEntry* dbTechV55InfluenceEntry::create(dbTechLayer* inly)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
+  _dbTechLayer* layer = impl(inly);
   _dbTechV55InfluenceEntry* newitem = layer->v55inf_tbl_->create();
-  return ((dbTechV55InfluenceEntry*) newitem);
+  return pub(newitem);
 }
 
 dbTechV55InfluenceEntry* dbTechV55InfluenceEntry::getV55InfluenceEntry(
     dbTechLayer* inly,
-    uint32_t oid)
+    uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return (dbTechV55InfluenceEntry*) layer->v55inf_tbl_->getPtr(oid);
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->v55inf_tbl_->getPtr(dbid));
 }
 
 }  // namespace odb

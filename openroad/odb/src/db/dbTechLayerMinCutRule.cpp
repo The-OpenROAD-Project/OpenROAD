@@ -407,15 +407,15 @@ void dbTechLayerMinCutRule::destroy(dbTechLayerMinCutRule* obj)
 void dbTechLayerMinCutRule::setCutsPerCutClass(const std::string& cut_class,
                                                int num_cuts)
 {
-  _dbTechLayerMinCutRule* obj = (_dbTechLayerMinCutRule*) this;
+  _dbTechLayerMinCutRule* obj = impl(this);
   obj->cut_class_cuts_map_[cut_class] = num_cuts;
 }
 dbTechLayerMinCutRule* dbTechLayerMinCutRule::getTechLayerMinCutRule(
     dbTechLayer* inly,
     uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return ((dbTechLayerMinCutRule*) layer->min_cuts_rules_tbl_->getPtr(dbid));
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->min_cuts_rules_tbl_->getPtr(dbid));
 }
 // User Code End dbTechLayerMinCutRulePublicMethods
 }  // namespace odb

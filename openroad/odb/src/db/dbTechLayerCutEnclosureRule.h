@@ -80,6 +80,7 @@ class _dbTechLayerCutEnclosureRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerCutEnclosureRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerCutEnclosureRule& obj);
+
 class dbTechLayerCutEnclosureRule;
 
 template <>

@@ -16,7 +16,7 @@
 #include "odb/db.h"
 // User Code Begin Includes
 #include "dbCommon.h"
-#include "dbHashTable.hpp"
+#include "dbHashTable.hpp"  // IWYU pragma: keep
 // User Code End Includes
 namespace odb {
 template class dbTable<_dbTechLayerCutClassRule>;
@@ -208,27 +208,27 @@ dbTechLayerCutClassRule* dbTechLayerCutClassRule::create(dbTechLayer* _layer,
   if (_layer->findTechLayerCutClassRule(name) != nullptr) {
     return nullptr;
   }
-  _dbTechLayer* layer = (_dbTechLayer*) _layer;
+  _dbTechLayer* layer = impl(_layer);
   _dbTechLayerCutClassRule* newrule = layer->cut_class_rules_tbl_->create();
   newrule->name_ = safe_strdup(name);
   layer->cut_class_rules_hash_.insert(newrule);
-  return ((dbTechLayerCutClassRule*) newrule);
+  return pub(newrule);
 }
 
 dbTechLayerCutClassRule* dbTechLayerCutClassRule::getTechLayerCutClassRule(
     dbTechLayer* inly,
     uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return (dbTechLayerCutClassRule*) layer->cut_class_rules_tbl_->getPtr(dbid);
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->cut_class_rules_tbl_->getPtr(dbid));
 }
 void dbTechLayerCutClassRule::destroy(dbTechLayerCutClassRule* rule)
 {
-  _dbTechLayerCutClassRule* _rule = (_dbTechLayerCutClassRule*) rule;
-  _dbTechLayer* layer = (_dbTechLayer*) _rule->getOwner();
+  _dbTechLayerCutClassRule* _rule = impl(rule);
+  _dbTechLayer* layer = static_cast<_dbTechLayer*>(_rule->getOwner());
   layer->cut_class_rules_hash_.remove(_rule);
   dbProperty::destroyProperties(rule);
-  layer->cut_class_rules_tbl_->destroy((_dbTechLayerCutClassRule*) rule);
+  layer->cut_class_rules_tbl_->destroy(impl(rule));
 }
 // User Code End dbTechLayerCutClassRulePublicMethods
 }  // namespace odb

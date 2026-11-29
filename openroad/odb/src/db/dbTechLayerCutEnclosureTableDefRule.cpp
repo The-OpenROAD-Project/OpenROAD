@@ -4,6 +4,8 @@
 // Generator Code Begin Cpp
 #include "dbTechLayerCutEnclosureTableDefRule.h"
 
+#include <vector>
+
 #include "dbCore.h"
 #include "dbDatabase.h"
 #include "dbProperty.h"
@@ -11,6 +13,7 @@
 #include "dbTechLayer.h"
 #include "dbTechLayerCutClassRule.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
 namespace odb {
 template class dbTable<_dbTechLayerCutEnclosureTableDefRule>;
 // User Code Begin Static
@@ -197,31 +200,27 @@ void dbTechLayerCutEnclosureTableDefRule::destroy(
 // User Code Begin dbTechLayerCutEnclosureTableDefRulePublicMethods
 void dbTechLayerCutEnclosureTableDefRule::addDefaultRow(const DefaultRow& row)
 {
-  _dbTechLayerCutEnclosureTableDefRule* obj
-      = (_dbTechLayerCutEnclosureTableDefRule*) this;
+  _dbTechLayerCutEnclosureTableDefRule* obj = impl(this);
   obj->default_rows_.push_back(row);
 }
 
 void dbTechLayerCutEnclosureTableDefRule::addWidthRow(const WidthRow& row)
 {
-  _dbTechLayerCutEnclosureTableDefRule* obj
-      = (_dbTechLayerCutEnclosureTableDefRule*) this;
+  _dbTechLayerCutEnclosureTableDefRule* obj = impl(this);
   obj->width_rows_.push_back(row);
 }
 
 void dbTechLayerCutEnclosureTableDefRule::getDefaultRows(
     std::vector<DefaultRow>& rows) const
 {
-  _dbTechLayerCutEnclosureTableDefRule* obj
-      = (_dbTechLayerCutEnclosureTableDefRule*) this;
+  const _dbTechLayerCutEnclosureTableDefRule* obj = impl(this);
   rows.assign(obj->default_rows_.begin(), obj->default_rows_.end());
 }
 
 void dbTechLayerCutEnclosureTableDefRule::getWidthRows(
     std::vector<WidthRow>& rows) const
 {
-  _dbTechLayerCutEnclosureTableDefRule* obj
-      = (_dbTechLayerCutEnclosureTableDefRule*) this;
+  const _dbTechLayerCutEnclosureTableDefRule* obj = impl(this);
   rows.assign(obj->width_rows_.begin(), obj->width_rows_.end());
 }
 // User Code End dbTechLayerCutEnclosureTableDefRulePublicMethods

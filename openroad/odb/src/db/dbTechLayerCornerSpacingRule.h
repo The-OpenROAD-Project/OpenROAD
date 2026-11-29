@@ -66,6 +66,7 @@ class _dbTechLayerCornerSpacingRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerCornerSpacingRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerCornerSpacingRule& obj);
+
 class dbTechLayerCornerSpacingRule;
 
 template <>

@@ -293,9 +293,8 @@ dbTechLayerEolKeepOutRule*
 dbTechLayerEolKeepOutRule::getTechLayerEolKeepOutRule(dbTechLayer* inly,
                                                       uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return (dbTechLayerEolKeepOutRule*) layer->eol_keep_out_rules_tbl_->getPtr(
-      dbid);
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->eol_keep_out_rules_tbl_->getPtr(dbid));
 }
 // User Code End dbTechLayerEolKeepOutRulePublicMethods
 }  // namespace odb

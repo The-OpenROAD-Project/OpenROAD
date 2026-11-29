@@ -52,6 +52,7 @@ class _dbTechLayerKeepOutZoneRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerKeepOutZoneRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerKeepOutZoneRule& obj);
+
 class dbTechLayerKeepOutZoneRule;
 
 template <>

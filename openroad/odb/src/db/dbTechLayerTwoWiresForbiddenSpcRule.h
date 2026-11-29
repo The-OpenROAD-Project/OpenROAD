@@ -44,6 +44,7 @@ dbIStream& operator>>(dbIStream& stream,
                       _dbTechLayerTwoWiresForbiddenSpcRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerTwoWiresForbiddenSpcRule& obj);
+
 class dbTechLayerTwoWiresForbiddenSpcRule;
 
 template <>

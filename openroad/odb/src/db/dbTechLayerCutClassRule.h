@@ -45,6 +45,7 @@ class _dbTechLayerCutClassRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerCutClassRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerCutClassRule& obj);
+
 class dbTechLayerCutClassRule;
 
 template <>

@@ -49,6 +49,7 @@ class _dbTechLayerAreaRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerAreaRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerAreaRule& obj);
+
 class dbTechLayerAreaRule;
 
 template <>

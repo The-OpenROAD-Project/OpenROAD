@@ -54,6 +54,7 @@ class _dbTechLayerMinCutRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerMinCutRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerMinCutRule& obj);
+
 class dbTechLayerMinCutRule;
 
 template <>
