@@ -3,12 +3,9 @@
 
 #include <cassert>
 
-#include "dbBlock.h"
 #include "dbDatabase.h"
 #include "dbNet.h"
-#include "dbTable.h"
 #include "dbWire.h"
-#include "dbWireOpcode.h"
 #include "odb/db.h"
 #include "odb/dbShape.h"
 #include "odb/dbWireCodec.h"
@@ -137,7 +134,7 @@ bool dbWirePathItr::getNextPath(dbWirePath& path)
 
     path.rule = rule_;
     if (lyr_rule) {
-      dw_ = lyr_rule->getWidth() >> 1;
+      dw_ = lyr_rule->getWidth() / 2;
     } else {
       dw_ = decoder_.getLayer()->getWidth() >> 1;
     }
@@ -176,10 +173,10 @@ inline void dbWirePathItr::getTerms(dbWirePathShape& s)
   }
 }
 
-bool dbWirePathItr::getNextShape(dbWirePathShape& s)
+bool dbWirePathItr::getNextShape(dbWirePathShape& shape)
 {
-  s.iterm = nullptr;
-  s.bterm = nullptr;
+  shape.iterm = nullptr;
+  shape.bterm = nullptr;
 nextOpCode:
   switch (opcode_) {
     case dbWireDecoder::PATH:
@@ -198,22 +195,22 @@ nextOpCode:
       int cur_x;
       int cur_y;
       decoder_.getPoint(cur_x, cur_y);
-      s.junction_id = decoder_.getJunctionId();
-      s.point.setX(cur_x);
-      s.point.setY(cur_y);
-      s.layer = decoder_.getLayer();
-      s.shape.setSegment(prev_x_,
-                         prev_y_,
-                         prev_ext_,
-                         has_prev_ext_,
-                         cur_x,
-                         cur_y,
-                         0,
-                         false,
-                         dw_,
-                         dw_,
-                         s.layer);
-      getTerms(s);
+      shape.junction_id = decoder_.getJunctionId();
+      shape.point.setX(cur_x);
+      shape.point.setY(cur_y);
+      shape.layer = decoder_.getLayer();
+      shape.shape.setSegment(prev_x_,
+                             prev_y_,
+                             prev_ext_,
+                             has_prev_ext_,
+                             cur_x,
+                             cur_y,
+                             0,
+                             false,
+                             dw_,
+                             dw_,
+                             shape.layer);
+      getTerms(shape);
 
       prev_x_ = cur_x;
       prev_y_ = cur_y;
@@ -239,22 +236,22 @@ nextOpCode:
         goto nextOpCode;
       }
 
-      s.junction_id = decoder_.getJunctionId();
-      s.point.setX(cur_x);
-      s.point.setY(cur_y);
-      s.layer = decoder_.getLayer();
-      s.shape.setSegment(prev_x_,
-                         prev_y_,
-                         prev_ext_,
-                         has_prev_ext_,
-                         cur_x,
-                         cur_y,
-                         cur_ext,
-                         true,
-                         dw_,
-                         dw_,
-                         s.layer);
-      getTerms(s);
+      shape.junction_id = decoder_.getJunctionId();
+      shape.point.setX(cur_x);
+      shape.point.setY(cur_y);
+      shape.layer = decoder_.getLayer();
+      shape.shape.setSegment(prev_x_,
+                             prev_y_,
+                             prev_ext_,
+                             has_prev_ext_,
+                             cur_x,
+                             cur_y,
+                             cur_ext,
+                             true,
+                             dw_,
+                             dw_,
+                             shape.layer);
+      getTerms(shape);
 
       prev_x_ = cur_x;
       prev_y_ = cur_y;
@@ -272,17 +269,17 @@ nextOpCode:
       int xmax = b.xMax() + prev_x_;
       int ymax = b.yMax() + prev_y_;
       Rect r(xmin, ymin, xmax, ymax);
-      s.junction_id = decoder_.getJunctionId();
-      s.point.setX(prev_x_);
-      s.point.setY(prev_y_);
-      s.layer = decoder_.getLayer();
-      s.shape.setVia(via, r);
-      getTerms(s);
+      shape.junction_id = decoder_.getJunctionId();
+      shape.point.setX(prev_x_);
+      shape.point.setY(prev_y_);
+      shape.layer = decoder_.getLayer();
+      shape.shape.setVia(via, r);
+      getTerms(shape);
       dw_ = decoder_.getLayer()->getWidth() >> 1;
       if (rule_) {
         dbTechLayerRule* lyr_rule = rule_->getLayerRule(decoder_.getLayer());
         if (lyr_rule) {
-          dw_ = lyr_rule->getWidth() >> 1;
+          dw_ = lyr_rule->getWidth() / 2;
         }
       }
       prev_ext_ = 0;
@@ -300,17 +297,17 @@ nextOpCode:
       int xmax = b.xMax() + prev_x_;
       int ymax = b.yMax() + prev_y_;
       Rect r(xmin, ymin, xmax, ymax);
-      s.junction_id = decoder_.getJunctionId();
-      s.point.setX(prev_x_);
-      s.point.setY(prev_y_);
-      s.layer = decoder_.getLayer();
-      s.shape.setVia(via, r);
-      getTerms(s);
+      shape.junction_id = decoder_.getJunctionId();
+      shape.point.setX(prev_x_);
+      shape.point.setY(prev_y_);
+      shape.layer = decoder_.getLayer();
+      shape.shape.setVia(via, r);
+      getTerms(shape);
       dw_ = decoder_.getLayer()->getWidth() >> 1;
       if (rule_) {
         dbTechLayerRule* lyr_rule = rule_->getLayerRule(decoder_.getLayer());
         if (lyr_rule) {
-          dw_ = lyr_rule->getWidth() >> 1;
+          dw_ = lyr_rule->getWidth() / 2;
         }
       }
       prev_ext_ = 0;
@@ -320,7 +317,7 @@ nextOpCode:
 
     case dbWireDecoder::RULE: {
       dbTechLayerRule* rule = decoder_.getRule();
-      dw_ = rule->getWidth() >> 1;
+      dw_ = rule->getWidth() / 2;
       opcode_ = decoder_.next();
       goto nextOpCode;
     }

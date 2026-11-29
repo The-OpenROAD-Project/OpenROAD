@@ -11,9 +11,7 @@
 #include "dbModBTerm.h"
 #include "dbModule.h"
 #include "dbTable.h"
-// User Code Begin Includes
 #include "odb/dbObject.h"
-// User Code End Includes
 
 namespace odb {
 
@@ -48,7 +46,7 @@ uint32_t dbModulePortItr::size(dbObject* parent) const
   uint32_t cnt = 0;
 
   for (id = dbModulePortItr::begin(parent); id != dbModulePortItr::end(parent);
-       id = dbModulePortItr::next(id)) {
+       id = dbModulePortItr::next(id, parent)) {
     ++cnt;
   }
 
@@ -58,7 +56,7 @@ uint32_t dbModulePortItr::size(dbObject* parent) const
 uint32_t dbModulePortItr::begin(dbObject* parent) const
 {
   // User Code Begin begin
-  _dbModule* _module = (_dbModule*) parent;
+  _dbModule* _module = static_cast<_dbModule*>(parent);
   return _module->modbterms_;
   // User Code End begin
 }
@@ -68,12 +66,12 @@ uint32_t dbModulePortItr::end(dbObject* /* unused: parent */) const
   return 0;
 }
 
-uint32_t dbModulePortItr::next(uint32_t id, ...) const
+uint32_t dbModulePortItr::next(uint32_t id, dbObject* /* parent */) const
 {
   // User Code Begin next
   _dbModBTerm* modbterm = modbterm_tbl_->getPtr(id);
   if (modbterm->busPort_ != 0) {
-    _dbBlock* block = (_dbBlock*) modbterm->getOwner();
+    _dbBlock* block = static_cast<_dbBlock*>(modbterm->getOwner());
     _dbBusPort* bus_port = block->busport_tbl_->getPtr(modbterm->busPort_);
     if (bus_port) {
       modbterm = modbterm_tbl_->getPtr(bus_port->last_);
@@ -86,7 +84,7 @@ uint32_t dbModulePortItr::next(uint32_t id, ...) const
   // User Code End next
 }
 
-dbObject* dbModulePortItr::getObject(uint32_t id, ...)
+dbObject* dbModulePortItr::getObject(uint32_t id, dbObject* /* parent */)
 {
   return modbterm_tbl_->getPtr(id);
 }

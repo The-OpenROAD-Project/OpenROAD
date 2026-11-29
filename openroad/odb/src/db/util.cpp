@@ -3,6 +3,8 @@
 
 #include "odb/util.h"
 
+#include <fmt/format.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -18,7 +20,6 @@
 
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
-#include "odb/dbCCSegSet.h"
 #include "odb/dbShape.h"
 #include "odb/dbTypes.h"
 #include "utl/Logger.h"
@@ -136,7 +137,7 @@ static void cutRow(dbBlock* block,
 
     // Right-side: pull the last valid segment left if its right edge
     // creates a step too small for an endcap corner cell.
-    auto rseg = std::find_if(segments.rbegin(), segments.rend(), isValid);
+    auto rseg = std::ranges::find_if(std::views::reverse(segments), isValid);
     if (rseg != segments.rend()) {
       const int actual_end
           = rseg->first
@@ -176,7 +177,7 @@ int makeSiteLoc(int x, double site_width, bool at_left_from_macro, int offset)
 }
 
 template <typename T>
-bool hasOverflow(T a, T b)
+static bool hasOverflow(T a, T b)
 {
   return (b > 0 && a > std::numeric_limits<T>::max() - b)
          || (b < 0 && a < std::numeric_limits<T>::lowest() - b);
@@ -195,13 +196,13 @@ void cutRows(dbBlock* block,
   }
   auto rows = block->getRows();
   const int initial_rows_count = rows.size();
-  const std::int64_t initial_sites_count
-      = std::accumulate(rows.begin(),
-                        rows.end(),
-                        (std::int64_t) 0,
-                        [&](std::int64_t sum, dbRow* row) {
-                          return sum + (std::int64_t) row->getSiteCount();
-                        });
+  const std::int64_t initial_sites_count = std::accumulate(
+      rows.begin(),
+      rows.end(),
+      static_cast<std::int64_t>(0),
+      [&](std::int64_t sum, dbRow* row) {
+        return sum + static_cast<std::int64_t>(row->getSiteCount());
+      });
 
   odb::PtrMap<dbRow, int> placed_row_insts;
   for (dbInst* inst : block->getInsts()) {
@@ -352,7 +353,7 @@ void cutRows(dbBlock* block,
       continue;
     }
 
-    if (placed_row_insts.find(row) != placed_row_insts.end()) {
+    if (placed_row_insts.contains(row)) {
       logger->warn(utl::ODB,
                    386,
                    "{} contains {} placed instances and will not be cut.",
@@ -363,13 +364,13 @@ void cutRows(dbBlock* block,
     cutRow(block, row, row_blockage_xs, min_row_width);
   }
 
-  const std::int64_t final_sites_count
-      = std::accumulate(rows.begin(),
-                        rows.end(),
-                        (std::int64_t) 0,
-                        [&](std::int64_t sum, dbRow* row) {
-                          return sum + (std::int64_t) row->getSiteCount();
-                        });
+  const std::int64_t final_sites_count = std::accumulate(
+      rows.begin(),
+      rows.end(),
+      static_cast<std::int64_t>(0),
+      [&](std::int64_t sum, dbRow* row) {
+        return sum + static_cast<std::int64_t>(row->getSiteCount());
+      });
 
   logger->info(utl::ODB,
                303,
@@ -411,8 +412,15 @@ void set_bterm_top_layer_grid(dbBlock* block,
                               int keepout)
 {
   Polygon polygon_region(region);
-  dbBlock::dbBTermTopLayerGrid top_layer_grid
-      = {layer, x_step, y_step, polygon_region, width, height, keepout};
+  dbBlock::dbBTermTopLayerGrid top_layer_grid = {
+      .layer = layer,
+      .x_step = x_step,
+      .y_step = y_step,
+      .region = polygon_region,
+      .pin_width = width,
+      .pin_height = height,
+      .keepout = keepout,
+  };
   block->setBTermTopLayerGrid(top_layer_grid);
 }
 

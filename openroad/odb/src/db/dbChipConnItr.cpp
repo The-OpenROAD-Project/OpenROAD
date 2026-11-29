@@ -9,9 +9,7 @@
 #include "dbChip.h"
 #include "dbChipConn.h"
 #include "dbTable.h"
-// User Code Begin Includes
 #include "odb/dbObject.h"
-// User Code End Includes
 
 namespace odb {
 
@@ -34,7 +32,7 @@ bool dbChipConnItr::orderReversed() const
 void dbChipConnItr::reverse(dbObject* parent)
 {
   // User Code Begin reverse
-  _dbChip* chip = (_dbChip*) parent;
+  _dbChip* chip = static_cast<_dbChip*>(parent);
   uint32_t id = chip->conns_;
   uint32_t list = 0;
 
@@ -60,7 +58,7 @@ uint32_t dbChipConnItr::size(dbObject* parent) const
   uint32_t cnt = 0;
 
   for (id = dbChipConnItr::begin(parent); id != dbChipConnItr::end(parent);
-       id = dbChipConnItr::next(id)) {
+       id = dbChipConnItr::next(id, parent)) {
     ++cnt;
   }
 
@@ -70,7 +68,7 @@ uint32_t dbChipConnItr::size(dbObject* parent) const
 uint32_t dbChipConnItr::begin(dbObject* parent) const
 {
   // User Code Begin begin
-  _dbChip* chip = (_dbChip*) parent;
+  _dbChip* chip = static_cast<_dbChip*>(parent);
   return chip->conns_;
   // User Code End begin
 }
@@ -80,7 +78,7 @@ uint32_t dbChipConnItr::end(dbObject* /* unused: parent */) const
   return 0;
 }
 
-uint32_t dbChipConnItr::next(uint32_t id, ...) const
+uint32_t dbChipConnItr::next(uint32_t id, dbObject* /* parent */) const
 {
   // User Code Begin next
   _dbChipConn* chipconn = chip_conn_tbl_->getPtr(id);
@@ -88,7 +86,7 @@ uint32_t dbChipConnItr::next(uint32_t id, ...) const
   // User Code End next
 }
 
-dbObject* dbChipConnItr::getObject(uint32_t id, ...)
+dbObject* dbChipConnItr::getObject(uint32_t id, dbObject* /* parent */)
 {
   return chip_conn_tbl_->getPtr(id);
 }

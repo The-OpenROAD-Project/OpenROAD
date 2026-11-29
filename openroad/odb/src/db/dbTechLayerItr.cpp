@@ -37,7 +37,7 @@ uint32_t dbTechLayerItr::size(dbObject* parent) const
   uint32_t cnt = 0;
 
   for (id = dbTechLayerItr::begin(parent); id != dbTechLayerItr::end(parent);
-       id = dbTechLayerItr::next(id)) {
+       id = dbTechLayerItr::next(id, parent)) {
     ++cnt;
   }
 
@@ -46,8 +46,8 @@ uint32_t dbTechLayerItr::size(dbObject* parent) const
 
 uint32_t dbTechLayerItr::begin(dbObject* parent) const
 {
-  _dbTech* tech = (_dbTech*) parent;
-  return (uint32_t) tech->bottom_;
+  _dbTech* tech = static_cast<_dbTech*>(parent);
+  return static_cast<uint32_t>(tech->bottom_);
 }
 
 uint32_t dbTechLayerItr::end(dbObject* /* unused: parent */) const
@@ -55,13 +55,13 @@ uint32_t dbTechLayerItr::end(dbObject* /* unused: parent */) const
   return 0;
 }
 
-uint32_t dbTechLayerItr::next(uint32_t id, ...) const
+uint32_t dbTechLayerItr::next(uint32_t id, dbObject* /* parent */) const
 {
   _dbTechLayer* layer = layer_tbl_->getPtr(id);
   return layer->upper_;
 }
 
-dbObject* dbTechLayerItr::getObject(uint32_t id, ...)
+dbObject* dbTechLayerItr::getObject(uint32_t id, dbObject* /* parent */)
 {
   return layer_tbl_->getPtr(id);
 }

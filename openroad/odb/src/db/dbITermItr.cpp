@@ -8,7 +8,6 @@
 #include "dbBlock.h"
 #include "dbITerm.h"
 #include "dbInst.h"
-#include "dbInstHdr.h"
 #include "dbNet.h"
 #include "dbTable.h"
 #include "odb/dbId.h"
@@ -34,7 +33,7 @@ bool dbNetITermItr::orderReversed() const
 
 void dbNetITermItr::reverse(dbObject* parent)
 {
-  _dbNet* net = (_dbNet*) parent;
+  _dbNet* net = static_cast<_dbNet*>(parent);
   uint32_t id = net->iterms_;
   uint32_t list = 0;
 
@@ -70,7 +69,7 @@ uint32_t dbNetITermItr::size(dbObject* parent) const
   uint32_t cnt = 0;
 
   for (id = dbNetITermItr::begin(parent); id != dbNetITermItr::end(parent);
-       id = dbNetITermItr::next(id)) {
+       id = dbNetITermItr::next(id, parent)) {
     ++cnt;
   }
 
@@ -79,8 +78,8 @@ uint32_t dbNetITermItr::size(dbObject* parent) const
 
 uint32_t dbNetITermItr::begin(dbObject* parent) const
 {
-  _dbNet* net = (_dbNet*) parent;
-  return (uint32_t) net->iterms_;
+  _dbNet* net = static_cast<_dbNet*>(parent);
+  return static_cast<uint32_t>(net->iterms_);
 }
 
 uint32_t dbNetITermItr::end(dbObject* /* unused: parent */) const
@@ -88,13 +87,13 @@ uint32_t dbNetITermItr::end(dbObject* /* unused: parent */) const
   return 0;
 }
 
-uint32_t dbNetITermItr::next(uint32_t id, ...) const
+uint32_t dbNetITermItr::next(uint32_t id, dbObject* /* parent */) const
 {
   _dbITerm* iterm = iterm_tbl_->getPtr(id);
   return iterm->next_net_iterm_;
 }
 
-dbObject* dbNetITermItr::getObject(uint32_t id, ...)
+dbObject* dbNetITermItr::getObject(uint32_t id, dbObject* /* parent */)
 {
   return iterm_tbl_->getPtr(id);
 }
@@ -130,7 +129,7 @@ uint32_t dbInstITermItr::size(dbObject* parent) const
   uint32_t cnt = 0;
 
   for (id = dbInstITermItr::begin(parent); id != dbInstITermItr::end(parent);
-       id = dbInstITermItr::next(id)) {
+       id = dbInstITermItr::next(id, parent)) {
     ++cnt;
   }
 
@@ -139,7 +138,7 @@ uint32_t dbInstITermItr::size(dbObject* parent) const
 
 uint32_t dbInstITermItr::begin(dbObject* parent) const
 {
-  _dbInst* inst = (_dbInst*) parent;
+  _dbInst* inst = static_cast<_dbInst*>(parent);
 
   if (inst->iterms_.empty()) {
     return 0;
@@ -153,10 +152,10 @@ uint32_t dbInstITermItr::end(dbObject* /* unused: parent */) const
   return 0;
 }
 
-uint32_t dbInstITermItr::next(uint32_t id, ...) const
+uint32_t dbInstITermItr::next(uint32_t id, dbObject* /* parent */) const
 {
   _dbITerm* iterm = _iterm_tbl->getPtr(id);
-  _dbBlock* block = (_dbBlock*) iterm->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(iterm->getOwner());
   _dbInst* inst = block->inst_tbl_->getPtr(iterm->inst_);
   uint32_t cnt = inst->iterms_.size();
   uint32_t idx = iterm->flags_.mterm_idx + 1;
@@ -169,7 +168,7 @@ uint32_t dbInstITermItr::next(uint32_t id, ...) const
   return next;
 }
 
-dbObject* dbInstITermItr::getObject(uint32_t id, ...)
+dbObject* dbInstITermItr::getObject(uint32_t id, dbObject* /* parent */)
 {
   return _iterm_tbl->getPtr(id);
 }

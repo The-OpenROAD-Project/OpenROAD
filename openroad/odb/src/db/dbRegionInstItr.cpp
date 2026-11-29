@@ -31,7 +31,7 @@ bool dbRegionInstItr::orderReversed() const
 
 void dbRegionInstItr::reverse(dbObject* parent)
 {
-  _dbRegion* region = (_dbRegion*) parent;
+  _dbRegion* region = static_cast<_dbRegion*>(parent);
   uint32_t id = region->insts_;
   uint32_t list = 0;
 
@@ -67,7 +67,7 @@ uint32_t dbRegionInstItr::size(dbObject* parent) const
   uint32_t cnt = 0;
 
   for (id = dbRegionInstItr::begin(parent); id != dbRegionInstItr::end(parent);
-       id = dbRegionInstItr::next(id)) {
+       id = dbRegionInstItr::next(id, parent)) {
     ++cnt;
   }
 
@@ -76,8 +76,8 @@ uint32_t dbRegionInstItr::size(dbObject* parent) const
 
 uint32_t dbRegionInstItr::begin(dbObject* parent) const
 {
-  _dbRegion* region = (_dbRegion*) parent;
-  return (uint32_t) region->insts_;
+  _dbRegion* region = static_cast<_dbRegion*>(parent);
+  return static_cast<uint32_t>(region->insts_);
 }
 
 uint32_t dbRegionInstItr::end(dbObject* /* unused: parent */) const
@@ -85,13 +85,13 @@ uint32_t dbRegionInstItr::end(dbObject* /* unused: parent */) const
   return 0;
 }
 
-uint32_t dbRegionInstItr::next(uint32_t id, ...) const
+uint32_t dbRegionInstItr::next(uint32_t id, dbObject* /* parent */) const
 {
   _dbInst* inst = inst_tbl_->getPtr(id);
   return inst->region_next_;
 }
 
-dbObject* dbRegionInstItr::getObject(uint32_t id, ...)
+dbObject* dbRegionInstItr::getObject(uint32_t id, dbObject* /* parent */)
 {
   return inst_tbl_->getPtr(id);
 }

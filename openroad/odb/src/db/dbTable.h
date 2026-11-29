@@ -74,9 +74,13 @@ class dbTable final : public dbObjectTable, public dbIterator
   uint32_t size(dbObject* parent) const override;
   uint32_t begin(dbObject* parent) const override;
   uint32_t end(dbObject* parent) const override;
-  uint32_t next(uint32_t id, ...) const override;
-  dbObject* getObject(uint32_t id, ...) override;
-  bool validObject(uint32_t id, ...) override { return validId(id); }
+  uint32_t next(uint32_t id, dbObject* parent) const override;
+  dbObject* getObject(uint32_t id) override;
+  dbObject* getObject(uint32_t id, dbObject* /* parent */) override
+  {
+    return getObject(id);
+  }
+  bool validObject(uint32_t id) override { return validId(id); }
 
  private:
   void resizePageTbl();

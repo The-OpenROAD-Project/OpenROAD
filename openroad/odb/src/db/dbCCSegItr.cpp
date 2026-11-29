@@ -3,7 +3,6 @@
 
 #include "dbCCSegItr.h"
 
-#include <cstdarg>
 #include <cstdint>
 
 #include "dbBlock.h"
@@ -32,7 +31,7 @@ bool dbCCSegItr::orderReversed() const
 
 void dbCCSegItr::reverse(dbObject* parent)
 {
-  _dbCapNode* node = (_dbCapNode*) parent;
+  _dbCapNode* node = static_cast<_dbCapNode*>(parent);
   uint32_t id = node->cc_segs_;
   uint32_t pid = parent->getId();
   uint32_t list = 0;
@@ -59,7 +58,7 @@ uint32_t dbCCSegItr::size(dbObject* parent) const
   uint32_t cnt = 0;
 
   for (id = dbCCSegItr::begin(parent); id != dbCCSegItr::end(parent);
-       id = dbCCSegItr::next(id)) {
+       id = dbCCSegItr::next(id, parent)) {
     ++cnt;
   }
 
@@ -68,7 +67,7 @@ uint32_t dbCCSegItr::size(dbObject* parent) const
 
 uint32_t dbCCSegItr::begin(dbObject* parent) const
 {
-  _dbCapNode* node = (_dbCapNode*) parent;
+  _dbCapNode* node = static_cast<_dbCapNode*>(parent);
   return node->cc_segs_;
 }
 
@@ -77,17 +76,14 @@ uint32_t dbCCSegItr::end(dbObject* /* unused: parent */) const
   return 0;
 }
 
-uint32_t dbCCSegItr::next(uint32_t id, ...) const
+uint32_t dbCCSegItr::next(uint32_t id, dbObject* parent) const
 {
-  va_list ap;
-  va_start(ap, id);
-  uint32_t pid = va_arg(ap, uint32_t);
-  va_end(ap);
+  // The parent is the cap node whose cc segs are iterated.
   _dbCCSeg* seg = seg_tbl_->getPtr(id);
-  return seg->next(pid);
+  return seg->next(parent->getId());
 }
 
-dbObject* dbCCSegItr::getObject(uint32_t id, ...)
+dbObject* dbCCSegItr::getObject(uint32_t id, dbObject* /* parent */)
 {
   return seg_tbl_->getPtr(id);
 }

@@ -2,10 +2,11 @@
 // Copyright (c) 2019-2025, The OpenROAD Authors
 
 #include <cassert>
+#include <utility>
 
 #include "dbBlock.h"
+#include "dbCore.h"
 #include "dbNet.h"
-#include "dbTable.h"
 #include "dbWire.h"
 #include "dbWireOpcode.h"
 #include "odb/db.h"
@@ -45,7 +46,7 @@ inline unsigned char dbWireShapeItr::peekOp()
 
 void dbWireShapeItr::begin(const dbWire* wire)
 {
-  wire_ = (const _dbWire*) wire;
+  wire_ = impl(wire);
   block_ = wire->getBlock();
   tech_ = block_->getTech();
   idx_ = 0;
@@ -67,7 +68,7 @@ bool dbWireShapeItr::next(dbShape& shape)
 nextOpCode:
   shape_id_ = idx_;
 
-  if (idx_ == (int) wire_->opcodes_.size()) {
+  if (std::cmp_equal(idx_, wire_->opcodes_.size())) {
     return false;
   }
 
@@ -101,11 +102,11 @@ nextOpCode:
       if (opcode & WOP_BLOCK_RULE) {
         dbTechLayerRule* rule
             = dbTechLayerRule::getTechLayerRule(block_, operand);
-        dw_ = rule->getWidth() >> 1;
+        dw_ = rule->getWidth() / 2;
       } else {
         dbTechLayerRule* rule
             = dbTechLayerRule::getTechLayerRule(tech_, operand);
-        dw_ = rule->getWidth() >> 1;
+        dw_ = rule->getWidth() / 2;
       }
 
       has_width_ = true;

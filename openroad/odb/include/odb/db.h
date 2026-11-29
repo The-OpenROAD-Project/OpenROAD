@@ -20,11 +20,8 @@
 #include <vector>
 
 #include "odb/PtrSetMap.h"
-#include "odb/dbBlockSet.h"
-#include "odb/dbCCSegSet.h"
 #include "odb/dbDatabaseObserver.h"
 #include "odb/dbMatrix.h"
-#include "odb/dbNetSet.h"
 #include "odb/dbObject.h"
 #include "odb/dbSet.h"
 #include "odb/dbTypes.h"

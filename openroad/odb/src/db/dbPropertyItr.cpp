@@ -59,7 +59,7 @@ uint32_t dbPropertyItr::size(dbObject* parent) const
   uint32_t cnt = 0;
 
   for (id = dbPropertyItr::begin(parent); id != dbPropertyItr::end(parent);
-       id = dbPropertyItr::next(id)) {
+       id = dbPropertyItr::next(id, parent)) {
     ++cnt;
   }
 
@@ -78,13 +78,13 @@ uint32_t dbPropertyItr::end(dbObject* /* unused: parent */) const
   return 0;
 }
 
-uint32_t dbPropertyItr::next(uint32_t id, ...) const
+uint32_t dbPropertyItr::next(uint32_t id, dbObject* /* parent */) const
 {
   _dbProperty* prop = prop_tbl_->getPtr(id);
   return prop->next_;
 }
 
-dbObject* dbPropertyItr::getObject(uint32_t id, ...)
+dbObject* dbPropertyItr::getObject(uint32_t id, dbObject* /* parent */)
 {
   return prop_tbl_->getPtr(id);
 }

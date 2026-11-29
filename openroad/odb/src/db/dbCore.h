@@ -247,8 +247,8 @@ class dbObjectTable
     prop_list_.setAttr(oid, propList);
   }
 
-  virtual dbObject* getObject(uint32_t id, ...) = 0;
-  virtual bool validObject(uint32_t id, ...) = 0;
+  virtual dbObject* getObject(uint32_t id) = 0;
+  virtual bool validObject(uint32_t id) = 0;
 
   dbObjectTable* getObjectTable(dbObjectType type)
   {
@@ -311,12 +311,12 @@ inline dbObjectTable::dbObjectTable(_dbDatabase* db,
 
 inline _dbObject* dbObject::getImpl()
 {
-  return (_dbObject*) this;
+  return impl(this);
 }
 
 inline const _dbObject* dbObject::getImpl() const
 {
-  return (_dbObject*) this;
+  return impl(this);
 }
 
 inline uint32_t _dbObject::getOID() const
