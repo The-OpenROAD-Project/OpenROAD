@@ -49,4 +49,18 @@ class _dbObstruction : public _dbObject
 dbOStream& operator<<(dbOStream& stream, const _dbObstruction& obs);
 dbIStream& operator>>(dbIStream& stream, _dbObstruction& obs);
 
+class dbObstruction;
+
+template <>
+struct dbImplType<dbObstruction>
+{
+  using type = _dbObstruction;
+};
+
+template <>
+struct dbPublicType<_dbObstruction>
+{
+  using type = dbObstruction;
+};
+
 }  // namespace odb

@@ -53,5 +53,19 @@ class _dbScanChain : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbScanChain& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbScanChain& obj);
+class dbScanChain;
+
+template <>
+struct dbImplType<dbScanChain>
+{
+  using type = _dbScanChain;
+};
+
+template <>
+struct dbPublicType<_dbScanChain>
+{
+  using type = dbScanChain;
+};
+
 }  // namespace odb
    // Generator Code End Header

@@ -69,4 +69,18 @@ class _dbTechLayerRule : public _dbObject
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerRule& rule);
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerRule& rule);
 
+class dbTechLayerRule;
+
+template <>
+struct dbImplType<dbTechLayerRule>
+{
+  using type = _dbTechLayerRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerRule>
+{
+  using type = dbTechLayerRule;
+};
+
 }  // namespace odb

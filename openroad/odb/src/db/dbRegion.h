@@ -50,4 +50,18 @@ class _dbRegion : public _dbObject
 dbOStream& operator<<(dbOStream& stream, const _dbRegion& r);
 dbIStream& operator>>(dbIStream& stream, _dbRegion& r);
 
+class dbRegion;
+
+template <>
+struct dbImplType<dbRegion>
+{
+  using type = _dbRegion;
+};
+
+template <>
+struct dbPublicType<_dbRegion>
+{
+  using type = dbRegion;
+};
+
 }  // namespace odb

@@ -61,4 +61,18 @@ class _dbSite : public _dbObject
 
 dbOStream& operator<<(dbOStream& stream, const _dbSite& site);
 dbIStream& operator>>(dbIStream& stream, _dbSite& site);
+class dbSite;
+
+template <>
+struct dbImplType<dbSite>
+{
+  using type = _dbSite;
+};
+
+template <>
+struct dbPublicType<_dbSite>
+{
+  using type = dbSite;
+};
+
 }  // namespace odb

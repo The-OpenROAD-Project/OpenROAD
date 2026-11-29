@@ -80,4 +80,18 @@ inline dbIStream& operator>>(dbIStream& stream, _dbSWire& wire)
   return stream;
 }
 
+class dbSWire;
+
+template <>
+struct dbImplType<dbSWire>
+{
+  using type = _dbSWire;
+};
+
+template <>
+struct dbPublicType<_dbSWire>
+{
+  using type = dbSWire;
+};
+
 }  // namespace odb
