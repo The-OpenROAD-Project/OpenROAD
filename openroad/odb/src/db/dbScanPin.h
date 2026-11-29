@@ -31,6 +31,7 @@ class _dbScanPin : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbScanPin& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbScanPin& obj);
+
 class dbScanPin;
 
 template <>

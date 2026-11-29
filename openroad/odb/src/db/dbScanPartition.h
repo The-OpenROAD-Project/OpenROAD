@@ -40,6 +40,7 @@ class _dbScanPartition : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbScanPartition& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbScanPartition& obj);
+
 class dbScanPartition;
 
 template <>

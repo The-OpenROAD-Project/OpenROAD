@@ -36,6 +36,7 @@ class _dbMasterEdgeType : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbMasterEdgeType& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbMasterEdgeType& obj);
+
 class dbMasterEdgeType;
 
 template <>

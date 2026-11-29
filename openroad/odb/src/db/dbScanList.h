@@ -33,6 +33,7 @@ class _dbScanList : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbScanList& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbScanList& obj);
+
 class dbScanList;
 
 template <>

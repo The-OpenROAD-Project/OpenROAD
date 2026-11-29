@@ -53,6 +53,7 @@ class _dbModInst : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbModInst& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbModInst& obj);
+
 class dbModInst;
 
 template <>

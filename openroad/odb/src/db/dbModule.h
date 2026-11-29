@@ -97,6 +97,7 @@ class _dbModule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbModule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbModule& obj);
+
 class dbModule;
 
 template <>

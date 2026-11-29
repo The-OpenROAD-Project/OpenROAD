@@ -44,6 +44,7 @@ class _dbMetalWidthViaMap : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbMetalWidthViaMap& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbMetalWidthViaMap& obj);
+
 class dbMetalWidthViaMap;
 
 template <>

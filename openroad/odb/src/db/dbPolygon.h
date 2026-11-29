@@ -50,6 +50,7 @@ class _dbPolygon : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbPolygon& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbPolygon& obj);
+
 class dbPolygon;
 
 template <>

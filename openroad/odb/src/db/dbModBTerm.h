@@ -47,6 +47,7 @@ class _dbModBTerm : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbModBTerm& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbModBTerm& obj);
+
 class dbModBTerm;
 
 template <>

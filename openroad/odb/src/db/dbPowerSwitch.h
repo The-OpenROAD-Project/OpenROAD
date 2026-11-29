@@ -49,6 +49,7 @@ class _dbPowerSwitch : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbPowerSwitch& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbPowerSwitch& obj);
+
 class dbPowerSwitch;
 
 template <>

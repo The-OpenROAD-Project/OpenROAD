@@ -6,6 +6,7 @@
 #include <cstring>
 #include <vector>
 
+#include "dbCore.h"
 #include "dbTechLayer.h"
 #include "dbTechVia.h"
 #include "dbVia.h"
@@ -26,8 +27,8 @@ bool dbShape::operator<(const dbShape& rhs)
 
   switch (type_) {
     case VIA: {
-      _dbVia* lhs_via = (_dbVia*) via_;
-      _dbVia* rhs_via = (_dbVia*) rhs.via_;
+      _dbVia* lhs_via = static_cast<_dbVia*>(via_);
+      _dbVia* rhs_via = static_cast<_dbVia*>(rhs.via_);
 
       int r = strcmp(lhs_via->name_, rhs_via->name_);
 
@@ -43,8 +44,8 @@ bool dbShape::operator<(const dbShape& rhs)
     }
 
     case TECH_VIA: {
-      _dbTechVia* lhs_via = (_dbTechVia*) via_;
-      _dbTechVia* rhs_via = (_dbTechVia*) rhs.via_;
+      _dbTechVia* lhs_via = static_cast<_dbTechVia*>(via_);
+      _dbTechVia* rhs_via = static_cast<_dbTechVia*>(rhs.via_);
 
       int r = strcmp(lhs_via->name_, rhs_via->name_);
 
@@ -59,8 +60,8 @@ bool dbShape::operator<(const dbShape& rhs)
     }
 
     case SEGMENT: {
-      _dbTechLayer* lhs_lay = (_dbTechLayer*) layer_;
-      _dbTechLayer* rhs_lay = (_dbTechLayer*) rhs.layer_;
+      _dbTechLayer* lhs_lay = impl(layer_);
+      _dbTechLayer* rhs_lay = impl(rhs.layer_);
 
       int r = strcmp(lhs_lay->name_, rhs_lay->name_);
 
@@ -75,8 +76,8 @@ bool dbShape::operator<(const dbShape& rhs)
     }
 
     case TECH_VIA_BOX: {
-      _dbTechVia* lhs_via = (_dbTechVia*) via_;
-      _dbTechVia* rhs_via = (_dbTechVia*) rhs.via_;
+      _dbTechVia* lhs_via = static_cast<_dbTechVia*>(via_);
+      _dbTechVia* rhs_via = static_cast<_dbTechVia*>(rhs.via_);
 
       int r = strcmp(lhs_via->name_, rhs_via->name_);
 
@@ -88,8 +89,8 @@ bool dbShape::operator<(const dbShape& rhs)
         return false;
       }
 
-      _dbTechLayer* lhs_lay = (_dbTechLayer*) layer_;
-      _dbTechLayer* rhs_lay = (_dbTechLayer*) rhs.layer_;
+      _dbTechLayer* lhs_lay = impl(layer_);
+      _dbTechLayer* rhs_lay = impl(rhs.layer_);
 
       r = strcmp(lhs_lay->name_, rhs_lay->name_);
 
@@ -104,8 +105,8 @@ bool dbShape::operator<(const dbShape& rhs)
     }
 
     case VIA_BOX: {
-      _dbVia* lhs_via = (_dbVia*) via_;
-      _dbVia* rhs_via = (_dbVia*) rhs.via_;
+      _dbVia* lhs_via = static_cast<_dbVia*>(via_);
+      _dbVia* rhs_via = static_cast<_dbVia*>(rhs.via_);
 
       int r = strcmp(lhs_via->name_, rhs_via->name_);
 
@@ -117,8 +118,8 @@ bool dbShape::operator<(const dbShape& rhs)
         return false;
       }
 
-      _dbTechLayer* lhs_lay = (_dbTechLayer*) layer_;
-      _dbTechLayer* rhs_lay = (_dbTechLayer*) rhs.layer_;
+      _dbTechLayer* lhs_lay = impl(layer_);
+      _dbTechLayer* rhs_lay = impl(rhs.layer_);
 
       r = strcmp(lhs_lay->name_, rhs_lay->name_);
 
@@ -171,31 +172,31 @@ Point dbShape::getViaXY() const
   return {x, y};
 }
 
-void dbShape::getViaBoxes(const dbShape& via, std::vector<dbShape>& shapes)
+void dbShape::getViaBoxes(const dbShape& via, std::vector<dbShape>& boxes)
 {
   if (via.getTechVia()) {
     int x, y;
     via.getViaXY(x, y);
-    shapes.clear();
+    boxes.clear();
     dbTechVia* v = via.getTechVia();
 
     for (dbBox* box : v->getBoxes()) {
       Rect b = box->getBox();
       b.moveDelta(x, y);
       dbShape shape(v, box->getTechLayer(), b);
-      shapes.push_back(shape);
+      boxes.push_back(shape);
     }
   } else if (via.getVia()) {
     int x, y;
     via.getViaXY(x, y);
-    shapes.clear();
+    boxes.clear();
     dbVia* v = via.getVia();
 
     for (dbBox* box : v->getBoxes()) {
       Rect b = box->getBox();
       b.moveDelta(x, y);
       dbShape shape(v, box->getTechLayer(), b);
-      shapes.push_back(shape);
+      boxes.push_back(shape);
     }
   }
 }

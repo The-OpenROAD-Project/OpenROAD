@@ -4,13 +4,11 @@
 // Generator Code Begin Cpp
 #include "dbScanList.h"
 
-#include <cstdint>
-
 #include "dbCore.h"
 #include "dbDatabase.h"
 #include "dbDft.h"
 #include "dbScanChain.h"
-#include "dbScanListScanInstItr.h"
+#include "dbScanListScanInstItr.h"  // IWYU pragma: keep
 #include "dbScanPartition.h"
 #include "dbTable.h"
 #include "odb/db.h"
@@ -78,11 +76,13 @@ void _dbScanList::collectMemInfo(MemInfo& info) const
 // User Code Begin dbScanListPublicMethods
 dbSet<dbScanInst> dbScanList::getScanInsts() const
 {
-  _dbScanList* scan_list = (_dbScanList*) this;
-  _dbScanPartition* scan_partition = (_dbScanPartition*) scan_list->getOwner();
-  _dbScanChain* scan_chain = (_dbScanChain*) scan_partition->getOwner();
-  _dbDft* dft = (_dbDft*) scan_chain->getOwner();
-  _dbBlock* block = (_dbBlock*) dft->getOwner();
+  const _dbScanList* scan_list = impl(this);
+  _dbScanPartition* scan_partition
+      = static_cast<_dbScanPartition*>(scan_list->getOwner());
+  _dbScanChain* scan_chain
+      = static_cast<_dbScanChain*>(scan_partition->getOwner());
+  _dbDft* dft = static_cast<_dbDft*>(scan_chain->getOwner());
+  _dbBlock* block = static_cast<_dbBlock*>(dft->getOwner());
   return dbSet<dbScanInst>(scan_list, block->scan_list_scan_inst_itr_);
 }
 
@@ -95,14 +95,14 @@ dbScanInst* dbScanList::add(dbInst* inst)
 
 void dbScanList::clear()
 {
-  _dbScanList* list = (_dbScanList*) this;
+  _dbScanList* list = impl(this);
   list->first_scan_inst_ = 0;
 }
 
 dbScanList* dbScanList::create(dbScanPartition* scan_partition)
 {
-  _dbScanPartition* obj = (_dbScanPartition*) scan_partition;
-  return (dbScanList*) obj->scan_lists_->create();
+  _dbScanPartition* obj = impl(scan_partition);
+  return pub(obj->scan_lists_->create());
 }
 // User Code End dbScanListPublicMethods
 }  // namespace odb

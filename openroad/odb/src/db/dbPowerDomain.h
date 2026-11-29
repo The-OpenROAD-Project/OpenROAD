@@ -50,6 +50,7 @@ class _dbPowerDomain : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbPowerDomain& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbPowerDomain& obj);
+
 class dbPowerDomain;
 
 template <>

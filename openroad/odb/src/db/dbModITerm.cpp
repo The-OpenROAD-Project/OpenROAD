@@ -9,7 +9,7 @@
 #include "dbBlock.h"
 #include "dbCore.h"
 #include "dbDatabase.h"
-#include "dbHashTable.hpp"
+#include "dbHashTable.hpp"  // IWYU pragma: keep
 #include "dbJournal.h"
 #include "dbModBTerm.h"
 #include "dbModInst.h"
@@ -277,10 +277,10 @@ dbModITerm* dbModITerm::create(dbModInst* parentInstance,
   return reinterpret_cast<dbModITerm*>(moditerm);
 }
 
-void dbModITerm::connect(dbModNet* net)
+void dbModITerm::connect(dbModNet* modnet)
 {
   _dbModITerm* _moditerm = reinterpret_cast<_dbModITerm*>(this);
-  _dbModNet* _modnet = reinterpret_cast<_dbModNet*>(net);
+  _dbModNet* _modnet = reinterpret_cast<_dbModNet*>(modnet);
   _dbBlock* _block = static_cast<_dbBlock*>(_moditerm->getOwner());
   // already connected.
   if (_moditerm->mod_net_ == _modnet->getId()) {
@@ -294,7 +294,7 @@ void dbModITerm::connect(dbModNet* net)
   }
 
   for (auto callback : _block->callbacks_) {
-    callback->inDbModITermPreConnect(this, net);
+    callback->inDbModITermPreConnect(this, modnet);
   }
   _moditerm->mod_net_ = _modnet->getId();
   // append to net moditerms

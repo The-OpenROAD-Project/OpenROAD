@@ -50,6 +50,7 @@ class _dbModNet : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbModNet& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbModNet& obj);
+
 class dbModNet;
 
 template <>

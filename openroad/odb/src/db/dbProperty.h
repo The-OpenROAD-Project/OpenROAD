@@ -69,6 +69,7 @@ class _dbProperty : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbProperty& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbProperty& obj);
+
 class dbProperty;
 
 template <>

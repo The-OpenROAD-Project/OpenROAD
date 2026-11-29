@@ -30,7 +30,7 @@ class _dbRegion : public _dbObject
 {
  public:
   _dbRegion(_dbDatabase*);
-  _dbRegion(_dbDatabase*, const _dbRegion& b);
+  _dbRegion(_dbDatabase*, const _dbRegion& region);
   ~_dbRegion();
 
   bool operator==(const _dbRegion& rhs) const;

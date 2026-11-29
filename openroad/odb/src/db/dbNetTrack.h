@@ -36,6 +36,7 @@ class _dbNetTrack : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbNetTrack& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbNetTrack& obj);
+
 class dbNetTrack;
 
 template <>
