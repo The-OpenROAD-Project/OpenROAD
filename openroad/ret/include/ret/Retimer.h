@@ -31,10 +31,10 @@ class Logger;
 namespace ret {
 
 class Discards;
-class Retime;
-class RetimerPlacer;
-class RetimingGraph;
-class SequentialUnmapper;
+class RetimeSearch;
+class RetimePlacer;
+class RetimeGraph;
+class RegisterUnmapper;
 struct RegisterClass;
 
 struct RetimeOptions
@@ -43,7 +43,7 @@ struct RetimeOptions
   double margin = 0.002;  // the gain a slide must make, x the clock period
 };
 
-// Forward register retiming: Retime proposes slides on a delay model read
+// Forward register retiming: RetimeSearch proposes slides on a delay model read
 // from STA and StaCheck keeps what STA confirms.
 class Retimer
 {
@@ -113,7 +113,7 @@ class Retimer
   void runRounds(odb::dbBlock* block, est::IncrementalParasiticsGuard& guard);
   void reportUnplaced(odb::dbBlock* block, int unplaced_before) const;
 
-  const RetimingGraph& syncGraph();
+  const RetimeGraph& syncGraph();
   // False when none was unmapped.
   bool unmap(const std::unordered_set<odb::dbInst*>& registers,
              est::IncrementalParasiticsGuard& guard);
@@ -122,69 +122,67 @@ class Retimer
   int applySlides(const std::vector<odb::dbInst*>& slides,
                   int max_moves,
                   est::IncrementalParasiticsGuard& guard);
-  Retime runSearch(const RetimingGraph& graph, int max_moves) const;
+  RetimeSearch runSearch(const RetimeGraph& graph, int max_moves) const;
   int applyAfterUnmapping(const std::vector<int>& r,
                           int slides,
                           const std::unordered_set<odb::dbInst*>& movers,
                           int max_moves,
                           est::IncrementalParasiticsGuard& guard);
 
-  Plan planRebuild(const RetimingGraph& graph, const std::vector<int>& r) const;
-  std::vector<Group> changedGroups(const RetimingGraph& graph,
+  Plan planRebuild(const RetimeGraph& graph, const std::vector<int>& r) const;
+  std::vector<Group> changedGroups(const RetimeGraph& graph,
                                    const std::vector<int>& r,
                                    const std::vector<int>& slid) const;
-  static void addSink(const RetimingGraph& graph,
-                      const Sink& sink,
-                      Group& group);
+  static void addSink(const RetimeGraph& graph, const Sink& sink, Group& group);
   // Applies the retiming, or returns the registers to unmap first.
-  std::unordered_set<odb::dbInst*> applyOrMovers(const RetimingGraph& graph,
+  std::unordered_set<odb::dbInst*> applyOrMovers(const RetimeGraph& graph,
                                                  const std::vector<int>& r);
-  std::unordered_set<odb::dbInst*> moversToUnmap(const RetimingGraph& graph,
+  std::unordered_set<odb::dbInst*> moversToUnmap(const RetimeGraph& graph,
                                                  const Plan& plan) const;
-  void addGroupMovers(const RetimingGraph& graph,
+  void addGroupMovers(const RetimeGraph& graph,
                       const Group& group,
                       std::unordered_set<odb::dbInst*>& movers) const;
 
   // The original registers standing for the j-th register upstream of gate v
   // under retiming r; a nullptr marks a position never filled.
   static const std::vector<odb::dbInst*>& originRegisters(
-      const RetimingGraph& graph,
+      const RetimeGraph& graph,
       const std::vector<int>& r,
       int v,
       int j,
       Origins& known);
   static std::vector<odb::dbInst*> originRegistersOnEdge(
-      const RetimingGraph& graph,
+      const RetimeGraph& graph,
       const std::vector<int>& r,
       int u,
       int k,
       int j,
       Origins& known);
-  static std::vector<odb::dbInst*> faninOrigins(const RetimingGraph& graph,
+  static std::vector<odb::dbInst*> faninOrigins(const RetimeGraph& graph,
                                                 const std::vector<int>& r,
                                                 int gate,
                                                 int j,
                                                 Origins& known);
 
-  void applyRetiming(const RetimingGraph& graph,
+  void applyRetiming(const RetimeGraph& graph,
                      const std::vector<int>& r,
                      const Plan& plan);
-  static std::vector<odb::dbInst*> chainOrigins(const RetimingGraph& graph,
+  static std::vector<odb::dbInst*> chainOrigins(const RetimeGraph& graph,
                                                 const std::vector<int>& r,
                                                 const Sink& sink,
                                                 int p,
                                                 Origins& known);
-  Chain planChain(const RetimingGraph& graph,
+  Chain planChain(const RetimeGraph& graph,
                   const std::vector<int>& r,
                   const Group& group,
                   Origins& known) const;
-  void checkRebuildable(const RetimingGraph& graph, const Group& group) const;
+  void checkRebuildable(const RetimeGraph& graph, const Group& group) const;
   // False when cls cannot be one class with those taken at the depth before.
   static bool takeAtDepth(const RegisterClass& cls,
                           int depth,
                           Chain& chain,
                           std::vector<bool>& plain_at);
-  void checkCrossings(const RetimingGraph& graph, const Plan& plan) const;
+  void checkCrossings(const RetimeGraph& graph, const Plan& plan) const;
   void rebuildGroup(const Group& group, const Chain& chain);
   void removeRegister(odb::dbInst* inst);
   ModNets groupModNets(const Group& group, const Chain& chain) const;
@@ -204,12 +202,12 @@ class Retimer
   est::EstimateParasitics* estimate_parasitics_ = nullptr;
   rsz::Resizer* resizer_ = nullptr;
   utl::Logger* logger_ = nullptr;
-  std::unique_ptr<SequentialUnmapper> unmapper_;
-  std::unique_ptr<RetimerPlacer> placer_;
+  std::unique_ptr<RegisterUnmapper> unmapper_;
+  std::unique_ptr<RetimePlacer> placer_;
   std::unique_ptr<Discards> discards_;
 
   RetimeOptions options_;
-  std::unique_ptr<RetimingGraph> graph_;
+  std::unique_ptr<RetimeGraph> graph_;
   // Of the last trial.
   std::vector<int> trial_sources_;
   int gates_before_ = 0;

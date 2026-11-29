@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "RetimerPlacer.h"
+#include "RetimePlacer.h"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbBlockCallBackObj.h"
@@ -75,7 +75,7 @@ class StaCheck
 
   StaCheck(sta::dbSta* sta,
            utl::Logger* logger,
-           RetimerPlacer* placer,
+           RetimePlacer* placer,
            odb::dbBlock* block,
            est::IncrementalParasiticsGuard* guard,
            Discards* discards,
@@ -135,7 +135,7 @@ class StaCheck
 
   sta::dbSta* sta_ = nullptr;
   utl::Logger* logger_ = nullptr;
-  RetimerPlacer* placer_ = nullptr;
+  RetimePlacer* placer_ = nullptr;
   odb::dbBlock* block_ = nullptr;
   est::IncrementalParasiticsGuard* guard_ = nullptr;
   Discards* discards_ = nullptr;

@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "RegisterUtils.h"
-#include "RetimerPlacer.h"
+#include "RetimePlacer.h"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
 #include "est/EstimateParasitics.h"
@@ -122,7 +122,7 @@ std::vector<odb::dbInst*> NewCells::inBlockOrder() const
 
 StaCheck::StaCheck(sta::dbSta* sta,
                    utl::Logger* logger,
-                   RetimerPlacer* placer,
+                   RetimePlacer* placer,
                    odb::dbBlock* block,
                    est::IncrementalParasiticsGuard* guard,
                    Discards* discards,

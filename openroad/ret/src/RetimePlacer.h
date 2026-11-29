@@ -35,12 +35,12 @@ struct PlaceStats
 
 // Places the cells retime created at the middle of the placed cells they
 // connect to and chooses the cell of each new register.
-class RetimerPlacer
+class RetimePlacer
 {
  public:
-  RetimerPlacer(sta::dbSta* sta,
-                est::EstimateParasitics* estimate_parasitics,
-                rsz::Resizer* resizer);
+  RetimePlacer(sta::dbSta* sta,
+               est::EstimateParasitics* estimate_parasitics,
+               rsz::Resizer* resizer);
 
   // Once per retime call: the libraries and the don't-use cells can change.
   void prepare();

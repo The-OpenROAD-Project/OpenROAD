@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-#include "SequentialUnmapper.h"
+#include "RegisterUnmapper.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -118,16 +118,16 @@ odb::dbMTerm* constantPin(const sta::LibertyCell* cell,
 
 }  // namespace
 
-SequentialUnmapper::SequentialUnmapper(odb::dbDatabase* db,
-                                       sta::dbSta* sta,
-                                       utl::Logger* logger,
-                                       rsz::Resizer* resizer)
+RegisterUnmapper::RegisterUnmapper(odb::dbDatabase* db,
+                                   sta::dbSta* sta,
+                                   utl::Logger* logger,
+                                   rsz::Resizer* resizer)
     : db_(db), sta_(sta), logger_(logger), resizer_(resizer)
 {
 }
 
-odb::dbMaster* SequentialUnmapper::usableMaster(const sta::LibertyCell* cell,
-                                                const bool tie) const
+odb::dbMaster* RegisterUnmapper::usableMaster(const sta::LibertyCell* cell,
+                                              const bool tie) const
 {
   odb::dbMaster* master = db_->findMaster(cell->name().c_str());
   const bool usable = isUsableCell(cell, tie ? nullptr : resizer_)
@@ -136,7 +136,7 @@ odb::dbMaster* SequentialUnmapper::usableMaster(const sta::LibertyCell* cell,
   return usable ? master : nullptr;
 }
 
-bool SequentialUnmapper::prepare()
+bool RegisterUnmapper::prepare()
 {
   skip_reported_ = false;
   bool ok = true;
@@ -175,7 +175,7 @@ bool SequentialUnmapper::prepare()
   return ok;
 }
 
-std::vector<odb::dbMaster*> SequentialUnmapper::newCellMasters() const
+std::vector<odb::dbMaster*> RegisterUnmapper::newCellMasters() const
 {
   std::vector<odb::dbMaster*> masters;
   for (odb::dbMaster* master : {
@@ -193,7 +193,7 @@ std::vector<odb::dbMaster*> SequentialUnmapper::newCellMasters() const
   return masters;
 }
 
-void SequentialUnmapper::reportTiedBase() const
+void RegisterUnmapper::reportTiedBase() const
 {
   std::string ties;
   for (const auto& [mterm, high] : base_.ties) {
@@ -209,7 +209,7 @@ void SequentialUnmapper::reportTiedBase() const
   }
 }
 
-SequentialUnmapper::BaseRegister SequentialUnmapper::baseRegister(
+RegisterUnmapper::BaseRegister RegisterUnmapper::baseRegister(
     const sta::LibertyCell* cell,
     const bool negedge) const
 {
@@ -238,14 +238,14 @@ SequentialUnmapper::BaseRegister SequentialUnmapper::baseRegister(
   return {.master = master, .data = data_pin, .output = output_pin, .ties = {}};
 }
 
-SequentialUnmapper::BaseRegister SequentialUnmapper::findBaseRegister(
+RegisterUnmapper::BaseRegister RegisterUnmapper::findBaseRegister(
     const bool negedge) const
 {
   BaseRegister base = plainBaseRegister(negedge);
   return base.master != nullptr ? base : tiedBaseRegister(negedge);
 }
 
-SequentialUnmapper::BaseRegister SequentialUnmapper::plainBaseRegister(
+RegisterUnmapper::BaseRegister RegisterUnmapper::plainBaseRegister(
     const bool negedge) const
 {
   BaseRegister best;
@@ -281,9 +281,9 @@ SequentialUnmapper::BaseRegister SequentialUnmapper::plainBaseRegister(
   return best;
 }
 
-bool SequentialUnmapper::tieControls(const sta::LibertyCell* cell,
-                                     BaseRegister& base,
-                                     float& area) const
+bool RegisterUnmapper::tieControls(const sta::LibertyCell* cell,
+                                   BaseRegister& base,
+                                   float& area) const
 {
   const std::optional<PinConstants> constants
       = inactiveAsyncControls(cell, singleSequential(cell));
@@ -303,7 +303,7 @@ bool SequentialUnmapper::tieControls(const sta::LibertyCell* cell,
   return true;
 }
 
-SequentialUnmapper::BaseRegister SequentialUnmapper::tiedBaseRegister(
+RegisterUnmapper::BaseRegister RegisterUnmapper::tiedBaseRegister(
     const bool negedge) const
 {
   BaseRegister best;
@@ -326,8 +326,8 @@ SequentialUnmapper::BaseRegister SequentialUnmapper::tiedBaseRegister(
   return best;
 }
 
-odb::dbMaster* SequentialUnmapper::smallestGate(const sta::FuncExpr::Op op,
-                                                const int inputs) const
+odb::dbMaster* RegisterUnmapper::smallestGate(const sta::FuncExpr::Op op,
+                                              const int inputs) const
 {
   odb::dbMaster* best = nullptr;
   float best_area = 0.0f;
@@ -348,8 +348,7 @@ odb::dbMaster* SequentialUnmapper::smallestGate(const sta::FuncExpr::Op op,
   return best;
 }
 
-SequentialUnmapper::TieCell SequentialUnmapper::findTieCell(
-    const bool one) const
+RegisterUnmapper::TieCell RegisterUnmapper::findTieCell(const bool one) const
 {
   TieCell best;
   for (sta::LibertyCell* cell : libertyCells(sta_)) {
@@ -367,8 +366,8 @@ SequentialUnmapper::TieCell SequentialUnmapper::findTieCell(
   return best;
 }
 
-int SequentialUnmapper::run(const std::unordered_set<odb::dbInst*>* candidates,
-                            Discards* discards)
+int RegisterUnmapper::run(const std::unordered_set<odb::dbInst*>* candidates,
+                          Discards* discards)
 {
   Discards own_discards;
   discards_ = discards != nullptr ? discards : &own_discards;
@@ -387,7 +386,7 @@ int SequentialUnmapper::run(const std::unordered_set<odb::dbInst*>* candidates,
   return unmapped_;
 }
 
-std::vector<SequentialUnmapper::Register> SequentialUnmapper::collectRegisters(
+std::vector<RegisterUnmapper::Register> RegisterUnmapper::collectRegisters(
     const std::unordered_set<odb::dbInst*>* candidates,
     Untouched& untouched) const
 {
@@ -425,7 +424,7 @@ std::vector<SequentialUnmapper::Register> SequentialUnmapper::collectRegisters(
   return registers;
 }
 
-void SequentialUnmapper::reportRun(const Untouched& untouched)
+void RegisterUnmapper::reportRun(const Untouched& untouched)
 {
   logger_->info(utl::RET, 8, "Unmapped {} registers.", unmapped_);
   if (skipped_ > 0 && !skip_reported_) {
@@ -451,7 +450,7 @@ void SequentialUnmapper::reportRun(const Untouched& untouched)
   }
 }
 
-bool SequentialUnmapper::canSynthesize(const sta::FuncExpr* expr) const
+bool RegisterUnmapper::canSynthesize(const sta::FuncExpr* expr) const
 {
   if (expr == nullptr) {
     return false;
@@ -475,8 +474,7 @@ bool SequentialUnmapper::canSynthesize(const sta::FuncExpr* expr) const
   return false;
 }
 
-void SequentialUnmapper::decompose(odb::dbInst* inst,
-                                   const sta::Sequential* seq)
+void RegisterUnmapper::decompose(odb::dbInst* inst, const sta::Sequential* seq)
 {
   selectRegister(inst, seq);
   const std::vector<LoadedOutput> outputs = loadedOutputs(inst, seq);
@@ -507,7 +505,7 @@ void SequentialUnmapper::decompose(odb::dbInst* inst,
   ++unmapped_;
 }
 
-void SequentialUnmapper::skip(odb::dbInst* inst, const char* reason)
+void RegisterUnmapper::skip(odb::dbInst* inst, const char* reason)
 {
   debugPrint(logger_,
              utl::RET,
@@ -520,8 +518,8 @@ void SequentialUnmapper::skip(odb::dbInst* inst, const char* reason)
   ++skipped_;
 }
 
-void SequentialUnmapper::selectRegister(odb::dbInst* inst,
-                                        const sta::Sequential* seq)
+void RegisterUnmapper::selectRegister(odb::dbInst* inst,
+                                      const sta::Sequential* seq)
 {
   register_ = inst;
   parent_ = parentInstance(sta_, inst);
@@ -544,7 +542,7 @@ void SequentialUnmapper::selectRegister(odb::dbInst* inst,
   }
 }
 
-std::vector<SequentialUnmapper::LoadedOutput> SequentialUnmapper::loadedOutputs(
+std::vector<RegisterUnmapper::LoadedOutput> RegisterUnmapper::loadedOutputs(
     odb::dbInst* inst,
     const sta::Sequential* seq) const
 {
@@ -560,9 +558,9 @@ std::vector<SequentialUnmapper::LoadedOutput> SequentialUnmapper::loadedOutputs(
   return outputs;
 }
 
-bool SequentialUnmapper::makeBaseRegister(const BaseRegister& base,
-                                          odb::dbNet* clock_net,
-                                          const sta::FuncExpr* next_state)
+bool RegisterUnmapper::makeBaseRegister(const BaseRegister& base,
+                                        odb::dbNet* clock_net,
+                                        const sta::FuncExpr* next_state)
 {
   odb::dbInst* flop
       = makeCell(sta_, parent_, "unmap_ff", base.master, register_);
@@ -590,9 +588,9 @@ bool SequentialUnmapper::makeBaseRegister(const BaseRegister& base,
   return true;
 }
 
-std::vector<SequentialUnmapper::OutputMove>
-SequentialUnmapper::collectOutputMoves(odb::dbInst* inst,
-                                       const std::vector<LoadedOutput>& outputs)
+std::vector<RegisterUnmapper::OutputMove> RegisterUnmapper::collectOutputMoves(
+    odb::dbInst* inst,
+    const std::vector<LoadedOutput>& outputs)
 {
   std::vector<OutputMove> moves;
   for (const LoadedOutput& output : outputs) {
@@ -614,7 +612,7 @@ SequentialUnmapper::collectOutputMoves(odb::dbInst* inst,
   return moves;
 }
 
-void SequentialUnmapper::applyOutputMoves(const std::vector<OutputMove>& moves)
+void RegisterUnmapper::applyOutputMoves(const std::vector<OutputMove>& moves)
 {
   std::unordered_set<odb::dbNet*> discarded;
   for (const OutputMove& move : moves) {
@@ -631,7 +629,7 @@ void SequentialUnmapper::applyOutputMoves(const std::vector<OutputMove>& moves)
   }
 }
 
-odb::dbNet* SequentialUnmapper::synthesize(const sta::FuncExpr* expr)
+odb::dbNet* RegisterUnmapper::synthesize(const sta::FuncExpr* expr)
 {
   switch (expr->op()) {
     case sta::FuncExpr::Op::port: {
@@ -673,9 +671,9 @@ odb::dbNet* SequentialUnmapper::synthesize(const sta::FuncExpr* expr)
   return nullptr;
 }
 
-odb::dbNet* SequentialUnmapper::makeGate(const char* base_name,
-                                         odb::dbMaster* master,
-                                         const std::vector<odb::dbNet*>& inputs)
+odb::dbNet* RegisterUnmapper::makeGate(const char* base_name,
+                                       odb::dbMaster* master,
+                                       const std::vector<odb::dbNet*>& inputs)
 {
   odb::dbInst* gate = makeCell(sta_, parent_, base_name, master, register_);
   odb::dbNet* output = makeNet(sta_, parent_, "unmap_net");
@@ -690,32 +688,32 @@ odb::dbNet* SequentialUnmapper::makeGate(const char* base_name,
   return output;
 }
 
-odb::dbNet* SequentialUnmapper::makeInverter(odb::dbNet* input)
+odb::dbNet* RegisterUnmapper::makeInverter(odb::dbNet* input)
 {
   return makeGate("unmap_inv", inv_master_, {input});
 }
 
-odb::dbNet* SequentialUnmapper::makeAnd(odb::dbNet* a, odb::dbNet* b)
+odb::dbNet* RegisterUnmapper::makeAnd(odb::dbNet* a, odb::dbNet* b)
 {
   return makeGate("unmap_and", and2_master_, {a, b});
 }
 
-odb::dbNet* SequentialUnmapper::makeOr(odb::dbNet* a, odb::dbNet* b)
+odb::dbNet* RegisterUnmapper::makeOr(odb::dbNet* a, odb::dbNet* b)
 {
   return makeGate("unmap_or", or2_master_, {a, b});
 }
 
-odb::dbNet* SequentialUnmapper::makeTie(const bool one)
+odb::dbNet* RegisterUnmapper::makeTie(const bool one)
 {
   return makeTieNet(
       parent_, one ? "unmap_tie1" : "unmap_tie0", "unmap_net", one, register_);
 }
 
-odb::dbNet* SequentialUnmapper::makeTieNet(sta::Instance* parent,
-                                           const char* cell_name,
-                                           const char* net_name,
-                                           const bool one,
-                                           odb::dbInst* like) const
+odb::dbNet* RegisterUnmapper::makeTieNet(sta::Instance* parent,
+                                         const char* cell_name,
+                                         const char* net_name,
+                                         const bool one,
+                                         odb::dbInst* like) const
 {
   const TieCell& cell = tieCell(one);
   odb::dbInst* tie = makeCell(sta_, parent, cell_name, cell.master, like);

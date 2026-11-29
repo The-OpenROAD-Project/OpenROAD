@@ -1,13 +1,14 @@
 /* ========================================================================== */
-/* sequnmap_tie_multi.lib: hand sized liberty for unit testing SequentialUnmapper. */
-/* Tie discovery, multi output case: MULTIE has HI and LO on one cell, the sky130 conb_1 shape, */
-/* and the SMALLEST area, so both tie slots must select it and mkTie must pick the pin by stored mterm. */
-/* DFF_P_TIE0 and DFF_P_TIE1 carry constant leaves 0 and 1 to reach the tie builder. */
-/* DFF_P, INV, AND2, OR2 are the support cells prepare needs. */
+/* register_unmap_tie_sized.lib: hand sized liberty for unit testing RegisterUnmapper. */
+/* Tie discovery, sizing case: several single output ties per constant, x2 listed BEFORE x1 */
+/* so a first match scan picks the wrong one. The smallest, TIE1x1 and TIE0x1 at area 1.0, */
+/* must win and MULTIE at area 3.0 must LOSE. Two smaller cells must LOSE too: TIE0Z drives */
+/* its constant through a tri-state output, and the output of TIE0NP has no pin in the LEF. */
+/* DFF_P_TIE0 and DFF_P_TIE1 carry the constant leaves, DFF_P, INV, AND2, OR2 support prepare. */
 /* One scalar timing arc per signal pin: the unmapper builds only from cells */
 /* STA times.  It reads functions, not delays. */
 /* ========================================================================== */
-library (sequnmap_tie_multi) {
+library (register_unmap_tie_sized) {
   delay_model : table_lookup;
   time_unit : "1ns";
   voltage_unit : "1V";
@@ -70,18 +71,39 @@ library (sequnmap_tie_multi) {
     }
   }
 
-  cell (TIE1) {
+  cell (TIE1x2) {
+    area : 2.0;
+    pin (Y) { direction : output; function : "1"; }
+  }
+
+  cell (TIE1x1) {
     area : 1.0;
     pin (Y) { direction : output; function : "1"; }
   }
 
-  cell (TIE0) {
+  cell (TIE0x2) {
+    area : 2.0;
+    pin (Y) { direction : output; function : "0"; }
+  }
+
+  cell (TIE0x1) {
     area : 1.0;
     pin (Y) { direction : output; function : "0"; }
   }
 
-  cell (MULTIE) {
+  cell (TIE0Z) {
     area : 0.5;
+    pin (EN) { direction : input; capacitance : 0.001; }
+    pin (Y) { direction : output; function : "0"; three_state : "!EN"; }
+  }
+
+  cell (TIE0NP) {
+    area : 0.25;
+    pin (Z) { direction : output; function : "0"; }
+  }
+
+  cell (MULTIE) {
+    area : 3.0;
     pin (HI) { direction : output; function : "1"; }
     pin (LO) { direction : output; function : "0"; }
   }

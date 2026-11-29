@@ -6,7 +6,7 @@
 #include <numeric>
 #include <vector>
 
-#include "Retime.h"
+#include "RetimeSearch.h"
 #include "gtest/gtest.h"
 
 namespace {

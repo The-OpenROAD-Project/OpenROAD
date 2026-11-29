@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "SequentialUnmapper.h"
+#include "RegisterUnmapper.h"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
 #include "gtest/gtest.h"
@@ -23,7 +23,7 @@
 
 namespace ret {
 
-// Fixture for the SequentialUnmapper unit tests.
+// Fixture for the RegisterUnmapper unit tests.
 //
 // Tests load their own hand-made library pair(s) with setUpChipForTest,
 // build a tiny netlist with makeCell and the port builders, run the
@@ -33,7 +33,7 @@ namespace ret {
 //     the base flop's D pin against the original cell's liberty next_state.
 //     This checks what unmapping promises (same function) without depending
 //     on which gates were used to build it.
-class SequentialUnmapperFixture : public tst::Fixture
+class RegisterUnmapperFixture : public tst::Fixture
 {
  public:
   using LibPair = std::pair<const char*, const char*>;   // (lef, lib)
@@ -44,21 +44,22 @@ class SequentialUnmapperFixture : public tst::Fixture
 
   // Library pairs shared by the test files; the first LEF loaded creates
   // the tech, later LEFs are macros-only.
-  static constexpr LibPair kBasic{"sequnmap_basic.lef", "sequnmap_basic.lib"};
-  static constexpr LibPair kTieMulti{"sequnmap_tie_multi.lef",
-                                     "sequnmap_tie_multi.lib"};
-  static constexpr LibPair kTieSized{"sequnmap_tie_sized.lef",
-                                     "sequnmap_tie_sized.lib"};
-  static constexpr LibPair kNegedge{"sequnmap_seq_active_low.lef",
-                                    "sequnmap_seq_active_low.lib"};
-  static constexpr LibPair kPinMismatch{"sequnmap_pin_mismatch.lef",
-                                        "sequnmap_pin_mismatch.lib"};
+  static constexpr LibPair kBasic{"register_unmap_basic.lef",
+                                  "register_unmap_basic.lib"};
+  static constexpr LibPair kTieMulti{"register_unmap_tie_multi.lef",
+                                     "register_unmap_tie_multi.lib"};
+  static constexpr LibPair kTieSized{"register_unmap_tie_sized.lef",
+                                     "register_unmap_tie_sized.lib"};
+  static constexpr LibPair kNegedge{"register_unmap_seq_active_low.lef",
+                                    "register_unmap_seq_active_low.lib"};
+  static constexpr LibPair kPinMismatch{"register_unmap_pin_mismatch.lef",
+                                        "register_unmap_pin_mismatch.lib"};
   // No plain flip-flop; self-contained, so it is loaded alone.
-  static constexpr LibPair kAsyncOnly{"sequnmap_async_only.lef",
-                                      "sequnmap_async_only.lib"};
+  static constexpr LibPair kAsyncOnly{"register_unmap_async_only.lef",
+                                      "register_unmap_async_only.lib"};
   // Flops with two outputs, layered on kBasic.
-  static constexpr LibPair kTwoOutputs{"sequnmap_two_outputs.lef",
-                                       "sequnmap_two_outputs.lib"};
+  static constexpr LibPair kTwoOutputs{"register_unmap_two_outputs.lef",
+                                       "register_unmap_two_outputs.lib"};
 
  protected:
   // Load one or more (lef, lib) pairs, then create the chip and block.
@@ -120,7 +121,7 @@ class SequentialUnmapperFixture : public tst::Fixture
   // in ASSERT_NO_FATAL_FAILURE.
   void unmapAll(const int unmapped)
   {
-    SequentialUnmapper unmapper(getDb(), getSta(), getLogger());
+    RegisterUnmapper unmapper(getDb(), getSta(), getLogger());
     ASSERT_TRUE(unmapper.prepare()) << "no base register or no inverter found";
     EXPECT_EQ(unmapper.run(), unmapped);
     expectSane();

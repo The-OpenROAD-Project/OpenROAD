@@ -58,13 +58,13 @@ odb::dbNet* chainNet(const EdgePhys& phys);
 
 // Leiserson-Saxe retiming graph: vertices are combinational gates,
 // registers are edge weights.
-class RetimingGraph
+class RetimeGraph
 {
  public:
-  RetimingGraph(odb::dbDatabase* db,
-                sta::dbSta* sta,
-                rsz::Resizer* resizer,
-                utl::Logger* logger);
+  RetimeGraph(odb::dbDatabase* db,
+              sta::dbSta* sta,
+              rsz::Resizer* resizer,
+              utl::Logger* logger);
 
   // new_cells: the cells a retiming can create.
   void build(std::vector<odb::dbMaster*> new_cells);

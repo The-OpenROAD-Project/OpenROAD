@@ -12,7 +12,7 @@
 
 #include "RegisterTiming.h"
 #include "RegisterUtils.h"
-#include "RetimingGraph.h"
+#include "RetimeGraph.h"
 #include "odb/db.h"
 
 namespace sta {
@@ -31,15 +31,15 @@ namespace ret {
 
 // Forward retiming on a delay model read from STA.  A slide r[v] -= 1 moves
 // the registers on the inputs of gate v to its output.
-class Retime
+class RetimeSearch
 {
  public:
   using CellsOf = std::function<std::vector<odb::dbMaster*>(odb::dbMaster*)>;
-  Retime(const RetimingGraph* graph,
-         sta::dbSta* sta,
-         utl::Logger* logger,
-         odb::dbMTerm* flop_d_mterm,
-         CellsOf cells_of);
+  RetimeSearch(const RetimeGraph* graph,
+               sta::dbSta* sta,
+               utl::Logger* logger,
+               odb::dbMTerm* flop_d_mterm,
+               CellsOf cells_of);
 
   // max_moves <= 0: unlimited.  margin_fraction: of the clock period.
   void run(int max_moves, double margin_fraction);
@@ -103,7 +103,7 @@ class Retime
   static constexpr double kUnreached = -1e30;
   static constexpr double kNegInf = -std::numeric_limits<double>::infinity();
 
-  // The search (Retime.cpp).
+  // The search (RetimeSearch.cpp).
   void search(int max_moves, double margin_fraction);
   std::optional<Slide> pickSlide(double margin);
   void rankSlides();
@@ -155,7 +155,7 @@ class Retime
   void visitMarked(bool forward, const std::function<void(int)>& visit);
   int markedDependencies(int t, bool forward) const;
 
-  // The delay model (RetimeModel.cpp), read from STA.
+  // The delay model (RetimeSearchModel.cpp), read from STA.
   void buildModel();
   void resolveFlopDCap();
 
@@ -225,7 +225,7 @@ class Retime
   // -inf when STA does not constrain the pin.
   double endShiftAt(const sta::Pin* pin, double arrival) const;
 
-  const RetimingGraph* graph_ = nullptr;
+  const RetimeGraph* graph_ = nullptr;
   sta::dbSta* sta_ = nullptr;
   utl::Logger* logger_ = nullptr;
 

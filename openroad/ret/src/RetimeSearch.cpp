@@ -3,7 +3,7 @@
 
 // The search: the slides, and the arrivals and tails they change.
 
-#include "Retime.h"
+#include "RetimeSearch.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -14,18 +14,18 @@
 #include <utility>
 #include <vector>
 
-#include "RetimingGraph.h"
+#include "RetimeGraph.h"
 #include "odb/db.h"
 #include "utl/Logger.h"
 #include "utl/algorithms.h"
 
 namespace ret {
 
-Retime::Retime(const RetimingGraph* graph,
-               sta::dbSta* sta,
-               utl::Logger* logger,
-               odb::dbMTerm* flop_d_mterm,
-               CellsOf cells_of)
+RetimeSearch::RetimeSearch(const RetimeGraph* graph,
+                           sta::dbSta* sta,
+                           utl::Logger* logger,
+                           odb::dbMTerm* flop_d_mterm,
+                           CellsOf cells_of)
     : graph_(graph),
       sta_(sta),
       logger_(logger),
@@ -35,7 +35,7 @@ Retime::Retime(const RetimingGraph* graph,
 {
 }
 
-void Retime::Scratch::init(const int n)
+void RetimeSearch::Scratch::init(const int n)
 {
   queue.assign(n, 0);
   marked.clear();
@@ -45,7 +45,7 @@ void Retime::Scratch::init(const int n)
   saved_arrivals.reserve(n);
 }
 
-void Retime::run(const int max_moves, const double margin_fraction)
+void RetimeSearch::run(const int max_moves, const double margin_fraction)
 {
   const int n = graph_->size();
   r_.assign(n, 0);
@@ -60,13 +60,13 @@ void Retime::run(const int max_moves, const double margin_fraction)
   rankSlides();
 }
 
-void Retime::FailingGates::init(const int n)
+void RetimeSearch::FailingGates::init(const int n)
 {
   order.clear();
   slacks.assign(n, 0.0);
 }
 
-void Retime::FailingGates::set(const int gate, const double slack)
+void RetimeSearch::FailingGates::set(const int gate, const double slack)
 {
   const double negative = std::min(slack, 0.0);
   if (negative == slacks[gate]) {
@@ -81,7 +81,7 @@ void Retime::FailingGates::set(const int gate, const double slack)
   slacks[gate] = negative;
 }
 
-void Retime::updateFailing()
+void RetimeSearch::updateFailing()
 {
   for (const int v : scratch_.marked) {
     negative_.set(v, negativeSlackAt(v));
@@ -89,7 +89,7 @@ void Retime::updateFailing()
   }
 }
 
-void Retime::search(const int max_moves, const double margin_fraction)
+void RetimeSearch::search(const int max_moves, const double margin_fraction)
 {
   const int cap = max_moves <= 0 ? std::numeric_limits<int>::max() : max_moves;
   const double margin = margin_fraction * graph_->clockPeriod();
@@ -120,7 +120,7 @@ void Retime::search(const int max_moves, const double margin_fraction)
   }
 }
 
-std::optional<Retime::Slide> Retime::pickSlide(const double margin)
+std::optional<RetimeSearch::Slide> RetimeSearch::pickSlide(const double margin)
 {
   const double worst
       = negative_.order.empty() ? 0.0 : negative_.order.begin()->slack;
@@ -136,7 +136,7 @@ std::optional<Retime::Slide> Retime::pickSlide(const double margin)
   return std::nullopt;
 }
 
-std::vector<std::vector<int>> Retime::slideNeeds() const
+std::vector<std::vector<int>> RetimeSearch::slideNeeds() const
 {
   const int count = getMoves();
   std::vector<std::vector<int>> needs(count);
@@ -161,8 +161,9 @@ std::vector<std::vector<int>> Retime::slideNeeds() const
   return needs;
 }
 
-std::vector<int> Retime::pathOf(const int end,
-                                const std::vector<std::vector<int>>& needs)
+std::vector<int> RetimeSearch::pathOf(
+    const int end,
+    const std::vector<std::vector<int>>& needs)
 {
   std::vector<int> path = {end};
   for (size_t next = 0; next < path.size(); ++next) {
@@ -176,7 +177,7 @@ std::vector<int> Retime::pathOf(const int end,
   return path;
 }
 
-void Retime::rankSlides()
+void RetimeSearch::rankSlides()
 {
   const int count = getMoves();
   const std::vector<std::vector<int>> needs = slideNeeds();
@@ -265,7 +266,7 @@ std::vector<int> rankPaths(const std::vector<std::vector<int>>& paths,
   return ranked;
 }
 
-Retime::SlideEffect Retime::slideEffect(const int v)
+RetimeSearch::SlideEffect RetimeSearch::slideEffect(const int v)
 {
   SlideEffect effect;
   applySlide(v);
@@ -282,7 +283,7 @@ Retime::SlideEffect Retime::slideEffect(const int v)
   return effect;
 }
 
-double Retime::negativeSlackAt(const int t) const
+double RetimeSearch::negativeSlackAt(const int t) const
 {
   if (!hasEndpoint(t)) {
     return 0.0;
@@ -290,12 +291,12 @@ double Retime::negativeSlackAt(const int t) const
   return std::min(slackOf(arrivals_[t], endShift(t)), 0.0);
 }
 
-double Retime::slackThrough(const int v) const
+double RetimeSearch::slackThrough(const int v) const
 {
   return slackOf(arrivals_[v], tails_[v]);
 }
 
-double Retime::slackOf(const double arrival, const double tail) const
+double RetimeSearch::slackOf(const double arrival, const double tail) const
 {
   if (arrival <= kUnreached / 2 || tail == kNegInf) {
     return std::numeric_limits<double>::infinity();
@@ -303,12 +304,12 @@ double Retime::slackOf(const double arrival, const double tail) const
   return requiredTime() - (arrival + tail);
 }
 
-double Retime::requiredTime() const
+double RetimeSearch::requiredTime() const
 {
   return launch_offset_ + graph_->clockPeriod();
 }
 
-double Retime::endShift(const int v) const
+double RetimeSearch::endShift(const int v) const
 {
   const bool fixed = fixed_end_shift_[v] > kNegInf;
   double shift = fixed ? fixed_end_shift_[v] : 0.0;
@@ -321,7 +322,7 @@ double Retime::endShift(const int v) const
   return shift;
 }
 
-bool Retime::forwardMovable(const int v) const
+bool RetimeSearch::forwardMovable(const int v) const
 {
   return !graph_->pinned()[v] && !fanin_[v].empty()
          && !outputRegisteredInGraph(v)
@@ -330,34 +331,34 @@ bool Retime::forwardMovable(const int v) const
             });
 }
 
-bool Retime::outputRegistered(const int v) const
+bool RetimeSearch::outputRegistered(const int v) const
 {
   return std::ranges::any_of(
       graph_->adj()[v], [&](const Edge& e) { return registersOn(v, e) >= 1; });
 }
 
-bool Retime::outputRegisteredInGraph(const int v) const
+bool RetimeSearch::outputRegisteredInGraph(const int v) const
 {
   return std::ranges::any_of(graph_->adj()[v],
                              [](const Edge& e) { return e.weight > 0; });
 }
 
-bool Retime::hasEndpoint(const int v) const
+bool RetimeSearch::hasEndpoint(const int v) const
 {
   return outputRegistered(v) || fixed_end_shift_[v] > kNegInf;
 }
 
-bool Retime::isCombinational(const int u, const Edge& e) const
+bool RetimeSearch::isCombinational(const int u, const Edge& e) const
 {
   return registersOn(u, e) == 0;
 }
 
-bool Retime::isCombinational(const int t, const FaninEdge& fe) const
+bool RetimeSearch::isCombinational(const int t, const FaninEdge& fe) const
 {
   return registersOn(t, fe) == 0;
 }
 
-void Retime::applySlide(const int v)
+void RetimeSearch::applySlide(const int v)
 {
   r_[v] -= 1;
   markWithFanins(v);
@@ -368,7 +369,7 @@ void Retime::applySlide(const int v)
   propagateArrivals();
 }
 
-void Retime::undoSlide(const int v)
+void RetimeSearch::undoSlide(const int v)
 {
   r_[v] += 1;
   const Scratch& s = scratch_;
@@ -377,13 +378,13 @@ void Retime::undoSlide(const int v)
   }
 }
 
-void Retime::computeArrivals()
+void RetimeSearch::computeArrivals()
 {
   markAll();
   propagateArrivals();
 }
 
-void Retime::propagateArrivals()
+void RetimeSearch::propagateArrivals()
 {
   Scratch& s = scratch_;
   s.saved_arrivals.clear();
@@ -399,7 +400,7 @@ void Retime::propagateArrivals()
   }
 }
 
-void Retime::setArrival(const int t)
+void RetimeSearch::setArrival(const int t)
 {
   const bool registered = outputRegistered(t);
   double a = kUnreached;
@@ -416,7 +417,7 @@ void Retime::setArrival(const int t)
   arrivals_[t] = std::max(a, pinned_floor_[t]);
 }
 
-double Retime::launchArrival(const int t, const FaninEdge& fe) const
+double RetimeSearch::launchArrival(const int t, const FaninEdge& fe) const
 {
   // Untouched ends: the registers on the edge are the ones STA timed.
   if (r_[fe.source] == 0 && r_[t] == 0) {
@@ -425,7 +426,7 @@ double Retime::launchArrival(const int t, const FaninEdge& fe) const
   return new_launch_[fe.source] + fe.wire;
 }
 
-void Retime::computeTails()
+void RetimeSearch::computeTails()
 {
   const int n = graph_->size();
   tails_.assign(n, kNegInf);
@@ -434,7 +435,7 @@ void Retime::computeTails()
   loops_ = !propagateTails();
 }
 
-void Retime::updateTails(const int v)
+void RetimeSearch::updateTails(const int v)
 {
   if (loops_) {
     computeTails();
@@ -445,7 +446,7 @@ void Retime::updateTails(const int v)
   propagateTails();
 }
 
-bool Retime::propagateTails()
+bool RetimeSearch::propagateTails()
 {
   Scratch& s = scratch_;
   visitMarked(/*forward=*/false, [this](const int u) { setTail(u); });
@@ -462,7 +463,7 @@ bool Retime::propagateTails()
   return all_visited;
 }
 
-void Retime::setTail(const int u)
+void RetimeSearch::setTail(const int u)
 {
   double tail = hasEndpoint(u) ? endShift(u) : kNegInf;
   double out_tail = kNegInf;
@@ -483,7 +484,7 @@ void Retime::setTail(const int u)
   out_tails_[u] = out_tail;
 }
 
-void Retime::mark(const int t)
+void RetimeSearch::mark(const int t)
 {
   Scratch& s = scratch_;
   if (!s.is_marked[t]) {
@@ -492,7 +493,7 @@ void Retime::mark(const int t)
   }
 }
 
-void Retime::markAll()
+void RetimeSearch::markAll()
 {
   scratch_.marked.clear();
   const int n = graph_->size();
@@ -501,7 +502,7 @@ void Retime::markAll()
   }
 }
 
-void Retime::markWithFanins(const int v)
+void RetimeSearch::markWithFanins(const int v)
 {
   scratch_.marked.clear();
   mark(v);
@@ -510,7 +511,7 @@ void Retime::markWithFanins(const int v)
   }
 }
 
-void Retime::markDownstream()
+void RetimeSearch::markDownstream()
 {
   // mark() appends to the list being read.
   size_t next = 0;
@@ -524,7 +525,7 @@ void Retime::markDownstream()
   }
 }
 
-void Retime::markUpstream()
+void RetimeSearch::markUpstream()
 {
   size_t next = 0;
   while (next < scratch_.marked.size()) {
@@ -537,8 +538,8 @@ void Retime::markUpstream()
   }
 }
 
-void Retime::visitMarked(const bool forward,
-                         const std::function<void(int)>& visit)
+void RetimeSearch::visitMarked(const bool forward,
+                               const std::function<void(int)>& visit)
 {
   Scratch& s = scratch_;
   int tail = 0;
@@ -574,7 +575,7 @@ void Retime::visitMarked(const bool forward,
   }
 }
 
-int Retime::markedDependencies(const int t, const bool forward) const
+int RetimeSearch::markedDependencies(const int t, const bool forward) const
 {
   const Scratch& s = scratch_;
   if (forward) {

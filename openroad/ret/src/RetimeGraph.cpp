@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-#include "RetimingGraph.h"
+#include "RetimeGraph.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -98,15 +98,15 @@ odb::dbNet* chainNet(const EdgePhys& phys)
                               : phys.entries.front()->getNet();
 }
 
-RetimingGraph::RetimingGraph(odb::dbDatabase* db,
-                             sta::dbSta* sta,
-                             rsz::Resizer* resizer,
-                             utl::Logger* logger)
+RetimeGraph::RetimeGraph(odb::dbDatabase* db,
+                         sta::dbSta* sta,
+                         rsz::Resizer* resizer,
+                         utl::Logger* logger)
     : db_(db), sta_(sta), resizer_(resizer), logger_(logger)
 {
 }
 
-void RetimingGraph::build(std::vector<odb::dbMaster*> new_cells)
+void RetimeGraph::build(std::vector<odb::dbMaster*> new_cells)
 {
   findClockPeriod();
   new_cells_ = std::move(new_cells);
@@ -122,7 +122,7 @@ void RetimingGraph::build(std::vector<odb::dbMaster*> new_cells)
   fence();
 }
 
-void RetimingGraph::findClockPeriod()
+void RetimeGraph::findClockPeriod()
 {
   int clocks = 0;
   for (sta::Clock* clock : sta_->cmdScene()->sdc()->clocks()) {
@@ -144,7 +144,7 @@ void RetimingGraph::findClockPeriod()
   }
 }
 
-void RetimingGraph::findSharedNets(odb::dbBlock* block)
+void RetimeGraph::findSharedNets(odb::dbBlock* block)
 {
   for (odb::dbNet* net : block->getNets()) {
     if (hasSecondDriver(net)) {
@@ -153,7 +153,7 @@ void RetimingGraph::findSharedNets(odb::dbBlock* block)
   }
 }
 
-void RetimingGraph::findSdcCells(odb::dbBlock* block)
+void RetimeGraph::findSdcCells(odb::dbBlock* block)
 {
   std::unordered_set<odb::dbInst*> listed;
   for (const sta::Mode* mode : sta_->modes()) {
@@ -177,8 +177,8 @@ void RetimingGraph::findSdcCells(odb::dbBlock* block)
   }
 }
 
-void RetimingGraph::addExceptionCells(const sta::ExceptionPath* exception,
-                                      std::unordered_set<odb::dbInst*>& listed)
+void RetimeGraph::addExceptionCells(const sta::ExceptionPath* exception,
+                                    std::unordered_set<odb::dbInst*>& listed)
 {
   sta::dbNetwork* network = sta_->getDbNetwork();
   const bool releases = exception->isPathDelay() || exception->isGroupPath();
@@ -203,7 +203,7 @@ void RetimingGraph::addExceptionCells(const sta::ExceptionPath* exception,
   }
 }
 
-void RetimingGraph::addGates()
+void RetimeGraph::addGates()
 {
   for (odb::dbInst* inst : db_->getChip()->getBlock()->getInsts()) {
     if (!index_.contains(inst) && isGate(inst)) {
@@ -219,7 +219,7 @@ void RetimingGraph::addGates()
   }
 }
 
-bool RetimingGraph::isGate(odb::dbInst* inst) const
+bool RetimeGraph::isGate(odb::dbInst* inst) const
 {
   if (inst->getMaster()->isSequential()) {
     return false;
@@ -245,7 +245,7 @@ bool RetimingGraph::isGate(odb::dbInst* inst) const
   return false;
 }
 
-bool RetimingGraph::selfDual(odb::dbInst* gate)
+bool RetimeGraph::selfDual(odb::dbInst* gate)
 {
   odb::dbMaster* master = gate->getMaster();
   auto it = self_dual_master_.find(master);
@@ -265,7 +265,7 @@ bool RetimingGraph::selfDual(odb::dbInst* gate)
   return true;
 }
 
-void RetimingGraph::walkFrom(const int source)
+void RetimeGraph::walkFrom(const int source)
 {
   clearEdges(source);
   EdgePhys chain{};
@@ -275,7 +275,7 @@ void RetimingGraph::walkFrom(const int source)
   linkEdges(source);
 }
 
-void RetimingGraph::clearEdges(const int source)
+void RetimeGraph::clearEdges(const int source)
 {
   for (odb::dbInst* flop : fenced_from_[source]) {
     fenced_.erase(flop);
@@ -287,8 +287,8 @@ void RetimingGraph::clearEdges(const int source)
   walk_fence_[source] = false;
 }
 
-void RetimingGraph::findReached(odb::dbInst* source,
-                                std::unordered_set<odb::dbInst*>& reached) const
+void RetimeGraph::findReached(odb::dbInst* source,
+                              std::unordered_set<odb::dbInst*>& reached) const
 {
   std::vector<odb::dbInst*> open = {source};
   while (!open.empty()) {
@@ -310,10 +310,10 @@ void RetimingGraph::findReached(odb::dbInst* source,
   }
 }
 
-void RetimingGraph::walkFanout(const int source,
-                               odb::dbInst* current,
-                               EdgePhys& chain,
-                               const std::unordered_set<odb::dbInst*>& reached)
+void RetimeGraph::walkFanout(const int source,
+                             odb::dbInst* current,
+                             EdgePhys& chain,
+                             const std::unordered_set<odb::dbInst*>& reached)
 {
   for (odb::dbITerm* out_pin : current->getITerms()) {
     if (drivesNet(out_pin)) {
@@ -322,10 +322,10 @@ void RetimingGraph::walkFanout(const int source,
   }
 }
 
-void RetimingGraph::walkNet(const int source,
-                            odb::dbITerm* driver,
-                            EdgePhys& chain,
-                            const std::unordered_set<odb::dbInst*>& reached)
+void RetimeGraph::walkNet(const int source,
+                          odb::dbITerm* driver,
+                          EdgePhys& chain,
+                          const std::unordered_set<odb::dbInst*>& reached)
 {
   odb::dbNet* net = driver->getNet();
   if (isFencingNet(net)) {
@@ -352,10 +352,10 @@ void RetimingGraph::walkNet(const int source,
   }
 }
 
-void RetimingGraph::walkThrough(const int source,
-                                odb::dbITerm* entry,
-                                EdgePhys& chain,
-                                const std::unordered_set<odb::dbInst*>& reached)
+void RetimeGraph::walkThrough(const int source,
+                              odb::dbITerm* entry,
+                              EdgePhys& chain,
+                              const std::unordered_set<odb::dbInst*>& reached)
 {
   odb::dbInst* reg = entry->getInst();
   // An edge holds one chain of registers: where two meet, or one loops, each
@@ -372,10 +372,10 @@ void RetimingGraph::walkThrough(const int source,
   chain.entries.pop_back();
 }
 
-void RetimingGraph::addEdge(const int source,
-                            odb::dbITerm* driver,
-                            odb::dbITerm* sink,
-                            const EdgePhys& chain)
+void RetimeGraph::addEdge(const int source,
+                          odb::dbITerm* driver,
+                          odb::dbITerm* sink,
+                          const EdgePhys& chain)
 {
   const int target = indexOf(sink->getInst());
   if (target < 0) {
@@ -391,7 +391,7 @@ void RetimingGraph::addEdge(const int source,
   });
 }
 
-void RetimingGraph::fenceChain(const int source, const EdgePhys& chain)
+void RetimeGraph::fenceChain(const int source, const EdgePhys& chain)
 {
   walk_fence_[source] = true;
   fenced_.insert(chain.flops.begin(), chain.flops.end());
@@ -399,7 +399,7 @@ void RetimingGraph::fenceChain(const int source, const EdgePhys& chain)
       fenced_from_[source].end(), chain.flops.begin(), chain.flops.end());
 }
 
-bool RetimingGraph::isFencingNet(odb::dbNet* net) const
+bool RetimeGraph::isFencingNet(odb::dbNet* net) const
 {
   if (!net->getBTerms().empty() || shared_nets_.contains(net)) {
     return true;
@@ -423,7 +423,7 @@ bool RetimingGraph::isFencingNet(odb::dbNet* net) const
   return false;
 }
 
-bool RetimingGraph::continuesThrough(odb::dbInst* reg, odb::dbITerm* pin) const
+bool RetimeGraph::continuesThrough(odb::dbInst* reg, odb::dbITerm* pin) const
 {
   const RegisterClass& cls = regClass(reg);
   if (cls.negedge || cls.scan) {
@@ -435,7 +435,7 @@ bool RetimingGraph::continuesThrough(odb::dbInst* reg, odb::dbITerm* pin) const
   return isRegisterDataPin(sta_, pin);
 }
 
-bool RetimingGraph::reconverges(
+bool RetimeGraph::reconverges(
     odb::dbInst* reg,
     const std::unordered_set<odb::dbInst*>& reached) const
 {
@@ -458,7 +458,7 @@ bool RetimingGraph::reconverges(
   return false;
 }
 
-void RetimingGraph::unlinkEdges(const int source)
+void RetimeGraph::unlinkEdges(const int source)
 {
   for (const Edge& e : adj_[source]) {
     // A gate an undone unmapping added is gone already.
@@ -469,7 +469,7 @@ void RetimingGraph::unlinkEdges(const int source)
   }
 }
 
-void RetimingGraph::linkEdges(const int source)
+void RetimeGraph::linkEdges(const int source)
 {
   const int edge_count = static_cast<int>(adj_[source].size());
   for (int k = 0; k < edge_count; ++k) {
@@ -479,7 +479,7 @@ void RetimingGraph::linkEdges(const int source)
   }
 }
 
-void RetimingGraph::pinGates()
+void RetimeGraph::pinGates()
 {
   const int n = size();
   pinned_.assign(n, false);
@@ -496,7 +496,7 @@ void RetimingGraph::pinGates()
   fixed_pinned_ = pinned_;
 }
 
-void RetimingGraph::pinAtPorts(const int v)
+void RetimeGraph::pinAtPorts(const int v)
 {
   for (odb::dbITerm* pin : nodes_[v]->getITerms()) {
     odb::dbNet* net = pin->getNet();
@@ -513,7 +513,7 @@ void RetimingGraph::pinAtPorts(const int v)
   }
 }
 
-void RetimingGraph::pinDontTouch(const int v)
+void RetimeGraph::pinDontTouch(const int v)
 {
   odb::dbInst* gate = nodes_[v];
   if (!gate->isDoNotTouch()
@@ -535,7 +535,7 @@ void RetimingGraph::pinDontTouch(const int v)
   }
 }
 
-void RetimingGraph::pinUnmodeledInputs()
+void RetimeGraph::pinUnmodeledInputs()
 {
   const int n = size();
   for (int v = 0; v < n; ++v) {
@@ -545,7 +545,7 @@ void RetimingGraph::pinUnmodeledInputs()
   }
 }
 
-std::vector<odb::dbITerm*> RetimingGraph::unmodeledInputs(const int v) const
+std::vector<odb::dbITerm*> RetimeGraph::unmodeledInputs(const int v) const
 {
   std::vector<odb::dbITerm*> pins;
   for (odb::dbITerm* pin : nodes_[v]->getITerms()) {
@@ -559,7 +559,7 @@ std::vector<odb::dbITerm*> RetimingGraph::unmodeledInputs(const int v) const
   return pins;
 }
 
-void RetimingGraph::fence()
+void RetimeGraph::fence()
 {
   pinned_ = fixed_pinned_;
   const int n = size();
@@ -572,7 +572,7 @@ void RetimingGraph::fence()
   fenceModules();
 }
 
-void RetimingGraph::fenceDontTouch()
+void RetimeGraph::fenceDontTouch()
 {
   const std::unordered_set<odb::dbNet*> fixed_nets = fixedChainNets();
   const int n = size();
@@ -601,7 +601,7 @@ void RetimingGraph::fenceDontTouch()
   }
 }
 
-std::unordered_set<odb::dbNet*> RetimingGraph::fixedChainNets() const
+std::unordered_set<odb::dbNet*> RetimeGraph::fixedChainNets() const
 {
   std::unordered_set<odb::dbNet*> fixed_nets;
   std::unordered_map<odb::dbNet*, const RegisterClass*> net_domain;
@@ -620,7 +620,7 @@ std::unordered_set<odb::dbNet*> RetimingGraph::fixedChainNets() const
   return fixed_nets;
 }
 
-void RetimingGraph::fenceModules()
+void RetimeGraph::fenceModules()
 {
   if (!sta_->getDbNetwork()->hasHierarchy()) {
     return;
@@ -641,7 +641,7 @@ void RetimingGraph::fenceModules()
   }
 }
 
-std::unordered_set<odb::dbNet*> RetimingGraph::moduleCrossingNets() const
+std::unordered_set<odb::dbNet*> RetimeGraph::moduleCrossingNets() const
 {
   std::unordered_set<odb::dbNet*> crossing_nets;
   const int n = size();
@@ -664,8 +664,8 @@ std::unordered_set<odb::dbNet*> RetimingGraph::moduleCrossingNets() const
   return crossing_nets;
 }
 
-std::vector<int> RetimingGraph::update(std::vector<int> sources,
-                                       const bool gates_changed)
+std::vector<int> RetimeGraph::update(std::vector<int> sources,
+                                     const bool gates_changed)
 {
   // A new register or net can take the address of a deleted one.
   reg_class_.clear();
@@ -684,7 +684,7 @@ std::vector<int> RetimingGraph::update(std::vector<int> sources,
   return sources;
 }
 
-void RetimingGraph::addNewGates(std::vector<int>& sources)
+void RetimeGraph::addNewGates(std::vector<int>& sources)
 {
   const int old_size = size();
   addGates();
@@ -703,7 +703,7 @@ void RetimingGraph::addNewGates(std::vector<int>& sources)
   }
 }
 
-int RetimingGraph::sourceOfNet(odb::dbNet* net) const
+int RetimeGraph::sourceOfNet(odb::dbNet* net) const
 {
   std::unordered_set<odb::dbNet*> seen;
   while (net != nullptr && seen.insert(net).second) {
@@ -721,7 +721,7 @@ int RetimingGraph::sourceOfNet(odb::dbNet* net) const
   return -1;
 }
 
-std::vector<int> RetimingGraph::sourcesOf(
+std::vector<int> RetimeGraph::sourcesOf(
     const std::unordered_set<odb::dbInst*>& registers) const
 {
   std::vector<int> sources;
@@ -739,7 +739,7 @@ std::vector<int> RetimingGraph::sourcesOf(
   return sources;
 }
 
-void RetimingGraph::truncate(const int gates)
+void RetimeGraph::truncate(const int gates)
 {
   const int n = size();
   for (int v = gates; v < n; ++v) {
@@ -755,13 +755,13 @@ void RetimingGraph::truncate(const int gates)
   self_dual_.resize(gates);
 }
 
-int RetimingGraph::indexOf(odb::dbInst* gate) const
+int RetimeGraph::indexOf(odb::dbInst* gate) const
 {
   const auto it = index_.find(gate);
   return it != index_.end() ? it->second : -1;
 }
 
-const RegisterClass& RetimingGraph::regClass(odb::dbInst* reg) const
+const RegisterClass& RetimeGraph::regClass(odb::dbInst* reg) const
 {
   auto it = reg_class_.find(reg);
   if (it == reg_class_.end()) {
@@ -770,7 +770,7 @@ const RegisterClass& RetimingGraph::regClass(odb::dbInst* reg) const
   return it->second;
 }
 
-bool RetimingGraph::oneClass(const std::vector<odb::dbInst*>& registers) const
+bool RetimeGraph::oneClass(const std::vector<odb::dbInst*>& registers) const
 {
   for (size_t i = 1; i < registers.size(); ++i) {
     if (!sameRegisterClass(regClass(registers[0]), regClass(registers[i]))) {
@@ -780,8 +780,8 @@ bool RetimingGraph::oneClass(const std::vector<odb::dbInst*>& registers) const
   return true;
 }
 
-bool RetimingGraph::moveKeepsClass(const std::vector<odb::dbInst*>& registers,
-                                   const int v) const
+bool RetimeGraph::moveKeepsClass(const std::vector<odb::dbInst*>& registers,
+                                 const int v) const
 {
   return oneClass(registers)
          && (registers.empty()
@@ -789,21 +789,21 @@ bool RetimingGraph::moveKeepsClass(const std::vector<odb::dbInst*>& registers,
              || self_dual_[v]);
 }
 
-bool RetimingGraph::neverMoves(odb::dbInst* reg) const
+bool RetimeGraph::neverMoves(odb::dbInst* reg) const
 {
   return fenced_.contains(reg) || sdc_cells_.contains(reg) || isHeld(reg)
          || isDontTouchRegister(sta_, reg) || readsSharedNet(reg)
          || hasConstantData(reg) || !suppliesFit(reg);
 }
 
-bool RetimingGraph::readsSharedNet(odb::dbInst* reg) const
+bool RetimeGraph::readsSharedNet(odb::dbInst* reg) const
 {
   return std::ranges::any_of(reg->getITerms(), [&](odb::dbITerm* pin) {
     return isSignalInput(pin) && shared_nets_.contains(pin->getNet());
   });
 }
 
-bool RetimingGraph::hasConstantData(odb::dbInst* reg) const
+bool RetimeGraph::hasConstantData(odb::dbInst* reg) const
 {
   odb::dbMTerm* data = regClass(reg).data;
   if (data == nullptr) {
@@ -815,7 +815,7 @@ bool RetimingGraph::hasConstantData(odb::dbInst* reg) const
   });
 }
 
-bool RetimingGraph::suppliesFit(odb::dbInst* reg) const
+bool RetimeGraph::suppliesFit(odb::dbInst* reg) const
 {
   odb::dbMaster* master = reg->getMaster();
   auto it = has_new_supply_pins_.find(master);
@@ -829,7 +829,7 @@ bool RetimingGraph::suppliesFit(odb::dbInst* reg) const
   return it->second || hasOneSupplyNetPerKind(reg);
 }
 
-void RetimingGraph::report() const
+void RetimeGraph::report() const
 {
   int total_edges = 0;
   for (const std::vector<Edge>& edges : adj_) {

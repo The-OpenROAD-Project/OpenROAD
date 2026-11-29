@@ -15,11 +15,11 @@
 #include <utility>
 #include <vector>
 
+#include "RegisterUnmapper.h"
 #include "RegisterUtils.h"
-#include "Retime.h"
-#include "RetimerPlacer.h"
-#include "RetimingGraph.h"
-#include "SequentialUnmapper.h"
+#include "RetimeGraph.h"
+#include "RetimePlacer.h"
+#include "RetimeSearch.h"
 #include "StaCheck.h"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
@@ -82,7 +82,7 @@ int unplacedCount(odb::dbBlock* block)
 
 // The gates with an edge whose register count can change, in index order:
 // the slid gates and the gates that drive them.
-std::vector<int> sourcesOfChangedEdges(const RetimingGraph& graph,
+std::vector<int> sourcesOfChangedEdges(const RetimeGraph& graph,
                                        const std::vector<int>& slid)
 {
   std::vector<int> sources = slid;
@@ -98,7 +98,7 @@ std::vector<int> sourcesOfChangedEdges(const RetimingGraph& graph,
 // Which of a net's class groups a chain belongs to: the one whose first
 // register is the same class as this chain's.  A chain without a register
 // goes with the first group.
-int classBranch(const RetimingGraph& graph,
+int classBranch(const RetimeGraph& graph,
                 const std::vector<odb::dbInst*>& flops,
                 std::vector<odb::dbInst*>& heads)
 {
@@ -117,7 +117,7 @@ int classBranch(const RetimingGraph& graph,
   return count;
 }
 
-void addClassedMovers(const RetimingGraph& graph,
+void addClassedMovers(const RetimeGraph& graph,
                       const std::vector<odb::dbInst*>& registers,
                       std::unordered_set<odb::dbInst*>& movers)
 {
@@ -171,7 +171,7 @@ GateInputs gateInputs(odb::dbInst* gate)
 
 // The lag of a gate the unmapping added: that of the gate behind its only
 // input.  r: the lags of the gates there were before.
-std::optional<int> lagOfNewGate(const RetimingGraph& graph,
+std::optional<int> lagOfNewGate(const RetimeGraph& graph,
                                 const std::vector<int>& r,
                                 odb::dbInst* gate)
 {
@@ -199,7 +199,7 @@ std::optional<int> lagOfNewGate(const RetimingGraph& graph,
 
 // The lags with one for each gate the unmapping added; nullopt when a new
 // gate's lag cannot be traced.
-std::optional<std::vector<int>> extendLag(const RetimingGraph& graph,
+std::optional<std::vector<int>> extendLag(const RetimeGraph& graph,
                                           const std::vector<int>& r)
 {
   std::vector<int> extended = r;
@@ -216,7 +216,7 @@ std::optional<std::vector<int>> extendLag(const RetimingGraph& graph,
 
 // The j-th register upstream of the edge's sink came through its source:
 // the edge held none and the source was crossed at least j times.
-bool cameThroughSource(const RetimingGraph& graph,
+bool cameThroughSource(const RetimeGraph& graph,
                        const std::vector<int>& r,
                        const int u,
                        const int k,
@@ -250,9 +250,9 @@ Retimer::Retimer(odb::dbDatabase* db,
       estimate_parasitics_(estimate_parasitics),
       resizer_(resizer),
       logger_(logger),
-      unmapper_(std::make_unique<SequentialUnmapper>(db, sta, logger, resizer)),
+      unmapper_(std::make_unique<RegisterUnmapper>(db, sta, logger, resizer)),
       placer_(
-          std::make_unique<RetimerPlacer>(sta, estimate_parasitics, resizer)),
+          std::make_unique<RetimePlacer>(sta, estimate_parasitics, resizer)),
       discards_(std::make_unique<Discards>())
 {
 }
@@ -363,10 +363,10 @@ void Retimer::reportUnplaced(odb::dbBlock* block,
   }
 }
 
-const RetimingGraph& Retimer::syncGraph()
+const RetimeGraph& Retimer::syncGraph()
 {
   if (graph_ == nullptr) {
-    graph_ = std::make_unique<RetimingGraph>(db_, sta_, resizer_, logger_);
+    graph_ = std::make_unique<RetimeGraph>(db_, sta_, resizer_, logger_);
     graph_->build(unmapper_->newCellMasters());
   } else {
     const bool gates_dropped
@@ -402,14 +402,14 @@ bool Retimer::unmap(const std::unordered_set<odb::dbInst*>& registers,
 std::vector<odb::dbInst*> Retimer::proposeSlides(odb::dbBlock* block,
                                                  const int max_moves)
 {
-  const RetimingGraph& graph = syncGraph();
+  const RetimeGraph& graph = syncGraph();
   if (report_graph_) {
     report_graph_ = false;
     graph.report();
   }
   clock_net_ = findClockNet(block);
 
-  const Retime search = runSearch(graph, max_moves);
+  const RetimeSearch search = runSearch(graph, max_moves);
   std::vector<odb::dbInst*> slides;
   for (const int v : search.getSlides()) {
     slides.push_back(graph.nodes()[v]);
@@ -421,7 +421,7 @@ int Retimer::applySlides(const std::vector<odb::dbInst*>& slides,
                          const int max_moves,
                          est::IncrementalParasiticsGuard& guard)
 {
-  const RetimingGraph& graph = syncGraph();
+  const RetimeGraph& graph = syncGraph();
   gates_before_ = graph.size();
   std::vector<int> r(gates_before_, 0);
   for (odb::dbInst* gate : slides) {
@@ -436,15 +436,16 @@ int Retimer::applySlides(const std::vector<odb::dbInst*>& slides,
   return applyAfterUnmapping(r, count, movers, max_moves, guard);
 }
 
-Retime Retimer::runSearch(const RetimingGraph& graph, const int max_moves) const
+RetimeSearch Retimer::runSearch(const RetimeGraph& graph,
+                                const int max_moves) const
 {
-  Retime search(&graph,
-                sta_,
-                logger_,
-                unmapper_->getBaseSequentialDMTerm(),
-                [this](odb::dbMaster* master) {
-                  return placer_->masterAndEquivalents(master);
-                });
+  RetimeSearch search(&graph,
+                      sta_,
+                      logger_,
+                      unmapper_->getBaseRegisterDMTerm(),
+                      [this](odb::dbMaster* master) {
+                        return placer_->masterAndEquivalents(master);
+                      });
   search.run(max_moves, options_.margin);
   return search;
 }
@@ -460,7 +461,7 @@ int Retimer::applyAfterUnmapping(const std::vector<int>& r,
   if (!unmap(movers, guard)) {
     return -slides;
   }
-  const RetimingGraph& graph = *graph_;
+  const RetimeGraph& graph = *graph_;
   const std::optional<std::vector<int>> extended = extendLag(graph, r);
   if (extended && applyOrMovers(graph, *extended).empty()) {
     return slides;
@@ -469,7 +470,7 @@ int Retimer::applyAfterUnmapping(const std::vector<int>& r,
   // Ends: each pass rebuilds at least one register as the base flip-flop,
   // which never needs unmapping again, or returns.
   while (true) {
-    const Retime search = runSearch(graph, max_moves);
+    const RetimeSearch search = runSearch(graph, max_moves);
     const int moves = search.getMoves();
     const std::unordered_set<odb::dbInst*> more
         = applyOrMovers(graph, search.getRetiming());
@@ -509,7 +510,7 @@ void Retimer::warnNegedgeRegisters(odb::dbBlock* block) const
 }
 
 std::vector<odb::dbInst*> Retimer::originRegistersOnEdge(
-    const RetimingGraph& graph,
+    const RetimeGraph& graph,
     const std::vector<int>& r,
     const int u,
     const int k,
@@ -526,7 +527,7 @@ std::vector<odb::dbInst*> Retimer::originRegistersOnEdge(
 }
 
 const std::vector<odb::dbInst*>& Retimer::originRegisters(
-    const RetimingGraph& graph,
+    const RetimeGraph& graph,
     const std::vector<int>& r,
     const int v,
     const int j,
@@ -560,7 +561,7 @@ const std::vector<odb::dbInst*>& Retimer::originRegisters(
   return known.at({v, j});
 }
 
-std::vector<odb::dbInst*> Retimer::faninOrigins(const RetimingGraph& graph,
+std::vector<odb::dbInst*> Retimer::faninOrigins(const RetimeGraph& graph,
                                                 const std::vector<int>& r,
                                                 const int gate,
                                                 const int j,
@@ -581,7 +582,7 @@ std::vector<odb::dbInst*> Retimer::faninOrigins(const RetimingGraph& graph,
   return registers;
 }
 
-Retimer::Plan Retimer::planRebuild(const RetimingGraph& graph,
+Retimer::Plan Retimer::planRebuild(const RetimeGraph& graph,
                                    const std::vector<int>& r) const
 {
   const std::vector<int> slid = slidGates(r);
@@ -602,7 +603,7 @@ Retimer::Plan Retimer::planRebuild(const RetimingGraph& graph,
 }
 
 std::vector<Retimer::Group> Retimer::changedGroups(
-    const RetimingGraph& graph,
+    const RetimeGraph& graph,
     const std::vector<int>& r,
     const std::vector<int>& slid) const
 {
@@ -639,9 +640,7 @@ std::vector<Retimer::Group> Retimer::changedGroups(
   return groups;
 }
 
-void Retimer::addSink(const RetimingGraph& graph,
-                      const Sink& sink,
-                      Group& group)
+void Retimer::addSink(const RetimeGraph& graph, const Sink& sink, Group& group)
 {
   group.sinks.push_back(sink);
   if (sink.registers != graph.adj()[sink.source][sink.edge].weight) {
@@ -659,7 +658,7 @@ void Retimer::addSink(const RetimingGraph& graph,
   }
 }
 
-void Retimer::addGroupMovers(const RetimingGraph& graph,
+void Retimer::addGroupMovers(const RetimeGraph& graph,
                              const Group& group,
                              std::unordered_set<odb::dbInst*>& movers) const
 {
@@ -667,7 +666,7 @@ void Retimer::addGroupMovers(const RetimingGraph& graph,
     const RegisterClass& cls = graph.regClass(flop);
     if (cls.kind == RegisterKind::kOther
         || (cls.kind == RegisterKind::kPlain
-            && flop->getMaster() != unmapper_->getBaseSequentialMaster())) {
+            && flop->getMaster() != unmapper_->getBaseRegisterMaster())) {
       movers.insert(flop);
     }
   }
@@ -689,7 +688,7 @@ void Retimer::addGroupMovers(const RetimingGraph& graph,
 }
 
 std::unordered_set<odb::dbInst*> Retimer::moversToUnmap(
-    const RetimingGraph& graph,
+    const RetimeGraph& graph,
     const Plan& plan) const
 {
   std::unordered_set<odb::dbInst*> movers;
@@ -708,7 +707,7 @@ std::unordered_set<odb::dbInst*> Retimer::moversToUnmap(
 }
 
 std::unordered_set<odb::dbInst*> Retimer::applyOrMovers(
-    const RetimingGraph& graph,
+    const RetimeGraph& graph,
     const std::vector<int>& r)
 {
   const Plan plan = planRebuild(graph, r);
@@ -787,9 +786,9 @@ void Retimer::connectRegister(odb::dbInst* ff,
                               const ModNets& mod_nets)
 {
   odb::dbMTerm* data
-      = cls != nullptr ? cls->data : unmapper_->getBaseSequentialDMTerm();
+      = cls != nullptr ? cls->data : unmapper_->getBaseRegisterDMTerm();
   odb::dbMTerm* output
-      = cls != nullptr ? cls->output : unmapper_->getBaseSequentialQMTerm();
+      = cls != nullptr ? cls->output : unmapper_->getBaseRegisterQMTerm();
   odb::dbITerm* clock = registerClockPin(sta_, ff);
   for (odb::dbITerm* iterm : ff->getITerms()) {
     if (iterm->getSigType().isSupply()) {
@@ -813,7 +812,7 @@ void Retimer::connectRegister(odb::dbInst* ff,
 
 void Retimer::tieBaseControls(odb::dbInst* ff, sta::Instance* parent)
 {
-  for (const auto& [mterm, high] : unmapper_->getBaseSequentialTies()) {
+  for (const auto& [mterm, high] : unmapper_->getBaseRegisterTies()) {
     ff->getITerm(mterm)->connect(
         unmapper_->makeTieNet(parent, "ret_tie", "ret_net", high, ff));
   }
@@ -834,7 +833,7 @@ std::vector<odb::dbNet*> Retimer::buildChain(odb::dbNet* driver_net,
   for (int k = 1; k <= depth; ++k) {
     const RegisterClass* cls = chain.classes[k - 1];
     odb::dbMaster* master
-        = cls != nullptr ? cls->master : unmapper_->getBaseSequentialMaster();
+        = cls != nullptr ? cls->master : unmapper_->getBaseRegisterMaster();
     odb::dbInst* ff = makeCell(sta_, parent, "ret_ff", master, chain.origin);
     odb::dbNet* out = makeNet(sta_, parent, "ret_net");
     connectRegister(ff, cls, nets[k - 1], out, chain.clock_net, mod_nets);
@@ -846,7 +845,7 @@ std::vector<odb::dbNet*> Retimer::buildChain(odb::dbNet* driver_net,
   return nets;
 }
 
-std::vector<odb::dbInst*> Retimer::chainOrigins(const RetimingGraph& graph,
+std::vector<odb::dbInst*> Retimer::chainOrigins(const RetimeGraph& graph,
                                                 const std::vector<int>& r,
                                                 const Sink& sink,
                                                 const int p,
@@ -861,7 +860,7 @@ std::vector<odb::dbInst*> Retimer::chainOrigins(const RetimingGraph& graph,
                                known);
 }
 
-Retimer::Chain Retimer::planChain(const RetimingGraph& graph,
+Retimer::Chain Retimer::planChain(const RetimeGraph& graph,
                                   const std::vector<int>& r,
                                   const Group& group,
                                   Origins& known) const
@@ -901,7 +900,7 @@ Retimer::Chain Retimer::planChain(const RetimingGraph& graph,
   return chain;
 }
 
-void Retimer::checkRebuildable(const RetimingGraph& graph,
+void Retimer::checkRebuildable(const RetimeGraph& graph,
                                const Group& group) const
 {
   for (odb::dbInst* flop : group.flops) {
@@ -935,7 +934,7 @@ bool Retimer::takeAtDepth(const RegisterClass& cls,
          && (taken == nullptr || sameRegisterClass(*taken, cls));
 }
 
-void Retimer::checkCrossings(const RetimingGraph& graph, const Plan& plan) const
+void Retimer::checkCrossings(const RetimeGraph& graph, const Plan& plan) const
 {
   for (const Crossing& crossing : plan.crossings) {
     if (!crossing.filled
@@ -967,7 +966,7 @@ void Retimer::rebuildGroup(const Group& group, const Chain& chain)
   }
 }
 
-void Retimer::applyRetiming(const RetimingGraph& graph,
+void Retimer::applyRetiming(const RetimeGraph& graph,
                             const std::vector<int>& r,
                             const Plan& plan)
 {

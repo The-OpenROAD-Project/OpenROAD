@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-#include "RetimerPlacer.h"
+#include "RetimePlacer.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -48,21 +48,21 @@ bool onSignalNet(odb::dbITerm* pin)
 
 }  // namespace
 
-RetimerPlacer::RetimerPlacer(sta::dbSta* sta,
-                             est::EstimateParasitics* estimate_parasitics,
-                             rsz::Resizer* resizer)
+RetimePlacer::RetimePlacer(sta::dbSta* sta,
+                           est::EstimateParasitics* estimate_parasitics,
+                           rsz::Resizer* resizer)
     : sta_(sta), estimate_parasitics_(estimate_parasitics), resizer_(resizer)
 {
 }
 
-void RetimerPlacer::prepare()
+void RetimePlacer::prepare()
 {
   equivalent_masters_.clear();
   // The resizer reads the core it keeps a cell in.
   resizer_->initBlock();
 }
 
-std::vector<odb::dbMaster*> RetimerPlacer::masterAndEquivalents(
+std::vector<odb::dbMaster*> RetimePlacer::masterAndEquivalents(
     odb::dbMaster* master)
 {
   std::vector<odb::dbMaster*> masters = {master};
@@ -71,7 +71,7 @@ std::vector<odb::dbMaster*> RetimerPlacer::masterAndEquivalents(
   return masters;
 }
 
-std::optional<odb::Rect> RetimerPlacer::neighborBox(odb::dbInst* inst) const
+std::optional<odb::Rect> RetimePlacer::neighborBox(odb::dbInst* inst) const
 {
   const bool sequential = inst->getMaster()->isSequential();
   odb::dbITerm* data = sequential ? registerDataPin(sta_, inst) : nullptr;
@@ -98,7 +98,7 @@ std::optional<odb::Rect> RetimerPlacer::neighborBox(odb::dbInst* inst) const
   return box;
 }
 
-void RetimerPlacer::centerAt(odb::dbInst* inst, const odb::Point& center)
+void RetimePlacer::centerAt(odb::dbInst* inst, const odb::Point& center)
 {
   odb::dbMaster* master = inst->getMaster();
   const int half_width = static_cast<int>(master->getWidth()) / 2;
@@ -110,7 +110,7 @@ void RetimerPlacer::centerAt(odb::dbInst* inst, const odb::Point& center)
   }
 }
 
-const std::vector<odb::dbMaster*>& RetimerPlacer::equivalentMasters(
+const std::vector<odb::dbMaster*>& RetimePlacer::equivalentMasters(
     odb::dbMaster* master)
 {
   const auto found = equivalent_masters_.find(master);
@@ -120,7 +120,7 @@ const std::vector<odb::dbMaster*>& RetimerPlacer::equivalentMasters(
   return equivalent_masters_[master] = findEquivalentMasters(master);
 }
 
-std::vector<odb::dbMaster*> RetimerPlacer::findEquivalentMasters(
+std::vector<odb::dbMaster*> RetimePlacer::findEquivalentMasters(
     odb::dbMaster* master) const
 {
   sta::dbNetwork* network = sta_->getDbNetwork();
@@ -152,7 +152,7 @@ std::vector<odb::dbMaster*> RetimerPlacer::findEquivalentMasters(
   return masters;
 }
 
-std::vector<RetimerPlacer::CellChoice> RetimerPlacer::cellChoices(
+std::vector<RetimePlacer::CellChoice> RetimePlacer::cellChoices(
     const std::vector<odb::dbInst*>& registers)
 {
   std::vector<CellChoice> choices;
@@ -172,9 +172,9 @@ std::vector<RetimerPlacer::CellChoice> RetimerPlacer::cellChoices(
   return choices;
 }
 
-void RetimerPlacer::tryRank(std::vector<CellChoice>& choices,
-                            const size_t rank,
-                            est::IncrementalParasiticsGuard& guard)
+void RetimePlacer::tryRank(std::vector<CellChoice>& choices,
+                           const size_t rank,
+                           est::IncrementalParasiticsGuard& guard)
 {
   std::vector<CellChoice*> swapped;
   for (CellChoice& choice : choices) {
@@ -196,7 +196,7 @@ void RetimerPlacer::tryRank(std::vector<CellChoice>& choices,
   }
 }
 
-int RetimerPlacer::swapToBest(const std::vector<CellChoice>& choices)
+int RetimePlacer::swapToBest(const std::vector<CellChoice>& choices)
 {
   int changed = 0;
   for (const CellChoice& choice : choices) {
@@ -208,8 +208,8 @@ int RetimerPlacer::swapToBest(const std::vector<CellChoice>& choices)
   return changed;
 }
 
-int RetimerPlacer::chooseCells(const std::vector<odb::dbInst*>& registers,
-                               est::IncrementalParasiticsGuard& guard)
+int RetimePlacer::chooseCells(const std::vector<odb::dbInst*>& registers,
+                              est::IncrementalParasiticsGuard& guard)
 {
   guard.update();
   std::vector<CellChoice> choices = cellChoices(registers);
@@ -223,7 +223,7 @@ int RetimerPlacer::chooseCells(const std::vector<odb::dbInst*>& registers,
   return swapToBest(choices);
 }
 
-RetimerPlacer::PinSlack RetimerPlacer::pinSlack(odb::dbInst* inst) const
+RetimePlacer::PinSlack RetimePlacer::pinSlack(odb::dbInst* inst) const
 {
   sta::Graph* graph = sta_->ensureGraph();
   sta::dbNetwork* network = sta_->getDbNetwork();
@@ -249,7 +249,7 @@ RetimerPlacer::PinSlack RetimerPlacer::pinSlack(odb::dbInst* inst) const
   return pin_slack;
 }
 
-bool RetimerPlacer::betterSlack(const PinSlack& a, const PinSlack& b)
+bool RetimePlacer::betterSlack(const PinSlack& a, const PinSlack& b)
 {
   if (a.worst > b.worst + kStaSlackEps) {
     return true;
@@ -257,8 +257,8 @@ bool RetimerPlacer::betterSlack(const PinSlack& a, const PinSlack& b)
   return a.worst > b.worst - kStaSlackEps && a.sum > b.sum + kStaSlackEps;
 }
 
-PlaceStats RetimerPlacer::placeNewCells(const std::vector<odb::dbInst*>& cells,
-                                        est::IncrementalParasiticsGuard& guard)
+PlaceStats RetimePlacer::placeNewCells(const std::vector<odb::dbInst*>& cells,
+                                       est::IncrementalParasiticsGuard& guard)
 {
   PlaceStats stats;
   std::vector<odb::dbInst*> new_registers;

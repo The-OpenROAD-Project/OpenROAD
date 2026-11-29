@@ -2,7 +2,7 @@ VERSION 5.8 ;
 BUSBITCHARS "[]" ;
 DIVIDERCHAR "/" ;
 
-# Macros-only LEF, layered on the tech that sequnmap_basic.lef creates.
+# Macros-only LEF, layered on the tech that register_unmap_basic.lef creates.
 
 MACRO DFF_P_QQN
   CLASS CORE ; ORIGIN 0 0 ; SIZE 1.0 BY 1.0 ; SITE core ;

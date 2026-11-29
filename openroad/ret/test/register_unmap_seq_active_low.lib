@@ -1,5 +1,5 @@
 /* ========================================================================== */
-/* sequnmap_seq_active_low.lib: NEGATIVE EDGE flops, layered on sequnmap_basic. */
+/* register_unmap_seq_active_low.lib: NEGATIVE EDGE flops, layered on register_unmap_basic. */
 /* Load the basic pair first, it creates the tech, then this pair on top with */
 /* loadLibaryLef and a second readLiberty. Every find scan then sees both. */
 /*   DFF_N        plain, falling edge, asap7 DFFLQx4 shape */
@@ -15,7 +15,7 @@
 /* One scalar timing arc per signal pin: the unmapper builds only from cells */
 /* STA times.  It reads functions, not delays. */
 /* ========================================================================== */
-library (sequnmap_seq_active_low) {
+library (register_unmap_seq_active_low) {
   delay_model : table_lookup;
   time_unit : "1ns";
   voltage_unit : "1V";

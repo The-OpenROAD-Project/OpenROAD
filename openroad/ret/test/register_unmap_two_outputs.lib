@@ -1,12 +1,12 @@
 /* ========================================================================== */
-/* sequnmap_two_outputs.lib: two flops with two outputs, layered on */
-/* sequnmap_basic, for unit testing SequentialUnmapper: */
+/* register_unmap_two_outputs.lib: two flops with two outputs, layered on */
+/* register_unmap_basic, for unit testing RegisterUnmapper: */
 /*   DFF_P_QQN  publishes the state on Q and !state on QN */
 /*   DFF_P_ODD  Q publishes the state, Y a function of the state and D */
 /* One scalar timing arc per signal pin: the unmapper builds only from cells */
 /* STA times.  It reads functions, not delays. */
 /* ========================================================================== */
-library (sequnmap_two_outputs) {
+library (register_unmap_two_outputs) {
   delay_model : table_lookup;
   time_unit : "1ns";
   voltage_unit : "1V";

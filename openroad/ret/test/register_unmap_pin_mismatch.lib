@@ -1,6 +1,6 @@
 /* ========================================================================== */
-/* sequnmap_pin_mismatch.lib: cells whose LEF pins are not their liberty pins, */
-/* layered on sequnmap_basic.  Each is a TRAP priced below the basic cell it */
+/* register_unmap_pin_mismatch.lib: cells whose LEF pins are not their liberty pins, */
+/* layered on register_unmap_basic.  Each is a TRAP priced below the basic cell it */
 /* stands in for, and none may be the cell of a new instance: */
 /*   INV_DIR      Y is an inout pin in LEF */
 /*   AND2_EXTRA   LEF has an input EXTRA, listed before A and B */
@@ -10,7 +10,7 @@
 /* One scalar timing arc per signal pin: the unmapper builds only from cells */
 /* STA times.  It reads functions, not delays. */
 /* ========================================================================== */
-library (sequnmap_pin_mismatch) {
+library (register_unmap_pin_mismatch) {
   delay_model : table_lookup;
   time_unit : "1ns";
   voltage_unit : "1V";

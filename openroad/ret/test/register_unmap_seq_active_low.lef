@@ -2,7 +2,7 @@ VERSION 5.8 ;
 BUSBITCHARS "[]" ;
 DIVIDERCHAR "/" ;
 
-# Macros-only LEF, layered on the tech that sequnmap_basic.lef creates.
+# Macros-only LEF, layered on the tech that register_unmap_basic.lef creates.
 # Load with loadLibaryLef(tech, ...) AFTER the basic pair; LAYER met1 and
 # SITE core come from that tech.
 

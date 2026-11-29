@@ -117,15 +117,15 @@ filegroup(
 ) for test_name in TESTS]
 
 cc_test(
-    name = "TestSequentialUnmapper",
+    name = "TestRegisterUnmapper",
     srcs = [
-        "SequentialUnmapperFixture.h",
-        "TestSequentialUnmapperCells.cpp",
-        "TestSequentialUnmapperRun.cpp",
+        "RegisterUnmapperFixture.h",
+        "TestRegisterUnmapperCells.cpp",
+        "TestRegisterUnmapperRun.cpp",
     ],
     data = glob([
-        "sequnmap_*.lef",
-        "sequnmap_*.lib",
+        "register_unmap_*.lef",
+        "register_unmap_*.lib",
     ]),
     deps = [
         "//openroad/dbSta",
@@ -141,8 +141,8 @@ cc_test(
 )
 
 cc_test(
-    name = "TestRetimeRank",
-    srcs = ["TestRetimeRank.cpp"],
+    name = "TestRetimeSearchRank",
+    srcs = ["TestRetimeSearchRank.cpp"],
     deps = [
         "//openroad/ret:ret_internal",
         "@googletest//:gtest",

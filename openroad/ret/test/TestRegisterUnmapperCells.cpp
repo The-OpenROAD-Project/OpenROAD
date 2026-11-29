@@ -8,19 +8,19 @@
 
 #include <string>
 
-#include "SequentialUnmapper.h"
-#include "SequentialUnmapperFixture.h"
+#include "RegisterUnmapper.h"
+#include "RegisterUnmapperFixture.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "sta/Liberty.hh"
 
 namespace {
 
-class SequentialUnmapperCellTest : public ret::SequentialUnmapperFixture
+class RegisterUnmapperCellTest : public ret::RegisterUnmapperFixture
 {
 };
 
-TEST_F(SequentialUnmapperCellTest, FixtureLoads)
+TEST_F(RegisterUnmapperCellTest, FixtureLoads)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic}));
   EXPECT_NE(getDb()->findMaster("DFF_P"), nullptr);
@@ -36,22 +36,21 @@ TEST_F(SequentialUnmapperCellTest, FixtureLoads)
 // clock pin, not the smaller DFF_P_SL with an input a new register would
 // leave open, not the smaller DFF_P_NA without timing arcs, and not the
 // smaller negedge DFF_N.
-TEST_F(SequentialUnmapperCellTest, PicksPlainPosedgeBase)
+TEST_F(RegisterUnmapperCellTest, PicksPlainPosedgeBase)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic, kNegedge}));
-  ret::SequentialUnmapper unmapper(getDb(), getSta(), getLogger());
+  ret::RegisterUnmapper unmapper(getDb(), getSta(), getLogger());
   ASSERT_TRUE(unmapper.prepare()) << "no base register or no inverter found";
-  ASSERT_NE(unmapper.getBaseSequentialMaster(), nullptr);
-  EXPECT_EQ(unmapper.getBaseSequentialMaster()->getName(),
-            std::string("DFF_P"));
-  ASSERT_NE(unmapper.getNegedgeSequentialMaster(), nullptr);
-  EXPECT_EQ(unmapper.getNegedgeSequentialMaster()->getName(),
+  ASSERT_NE(unmapper.getBaseRegisterMaster(), nullptr);
+  EXPECT_EQ(unmapper.getBaseRegisterMaster()->getName(), std::string("DFF_P"));
+  ASSERT_NE(unmapper.getNegedgeRegisterMaster(), nullptr);
+  EXPECT_EQ(unmapper.getNegedgeRegisterMaster()->getName(),
             std::string("DFF_N"));
 }
 
 // A flop with a second pin marked as a clock is left alone: the unmapper
 // tells the clock pin of a cell from its other pins by the mark.
-TEST_F(SequentialUnmapperCellTest, SkipsSecondClockPin)
+TEST_F(RegisterUnmapperCellTest, SkipsSecondClockPin)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic}));
   makeInputPorts({"d1", "g1", "clk"});
@@ -67,7 +66,7 @@ TEST_F(SequentialUnmapperCellTest, SkipsSecondClockPin)
 }
 
 // A flop with a tri-state output is left alone: the base cell always drives.
-TEST_F(SequentialUnmapperCellTest, SkipsTristateOutput)
+TEST_F(RegisterUnmapperCellTest, SkipsTristateOutput)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic}));
   makeInputPorts({"d1", "oe1", "clk"});
@@ -86,7 +85,7 @@ TEST_F(SequentialUnmapperCellTest, SkipsTristateOutput)
 // missing pin, another direction) is never the cell of a new instance: the
 // enable flop unmaps to the cells of the basic library, not to the cheaper
 // ones of kPinMismatch.
-TEST_F(SequentialUnmapperCellTest, SkipsCellsWithOtherLefPins)
+TEST_F(RegisterUnmapperCellTest, SkipsCellsWithOtherLefPins)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic, kPinMismatch}));
   makeInputPorts({"d1", "e1", "clk"});
@@ -95,10 +94,9 @@ TEST_F(SequentialUnmapperCellTest, SkipsCellsWithOtherLefPins)
            {{"d1", "D"}, {"e1", "EN"}, {"clk", "CK"}, {"q1", "Q"}});
   makeOutputPort("q1");
 
-  ret::SequentialUnmapper unmapper(getDb(), getSta(), getLogger());
+  ret::RegisterUnmapper unmapper(getDb(), getSta(), getLogger());
   ASSERT_TRUE(unmapper.prepare());
-  EXPECT_EQ(unmapper.getBaseSequentialMaster()->getName(),
-            std::string("DFF_P"));
+  EXPECT_EQ(unmapper.getBaseRegisterMaster()->getName(), std::string("DFF_P"));
   EXPECT_EQ(unmapper.getTieMaster(true)->getName(), std::string("TIE1"));
   unmapper.run();
   expectSane();
@@ -110,7 +108,7 @@ TEST_F(SequentialUnmapperCellTest, SkipsCellsWithOtherLefPins)
 }
 
 // DFF_P is already the base cell: rebuilt as-is, loads and port follow.
-TEST_F(SequentialUnmapperCellTest, PlainFlop)
+TEST_F(RegisterUnmapperCellTest, PlainFlop)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic}));
   makeInputPorts({"d1", "clk"});
@@ -140,7 +138,7 @@ TEST_F(SequentialUnmapperCellTest, PlainFlop)
 
 // DFF_P_QN stores D and publishes the inverted state: one inverter on the
 // output side (port <- INV <- base.Q), and the D cone is plain D.
-TEST_F(SequentialUnmapperCellTest, InvertedOutput)
+TEST_F(RegisterUnmapperCellTest, InvertedOutput)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic}));
   makeInputPorts({"d1", "clk"});
@@ -165,7 +163,7 @@ TEST_F(SequentialUnmapperCellTest, InvertedOutput)
 
 // DFF_P_ND stores !D and reads the state directly: one inverter on the
 // INPUT side, and the port reads base.Q straight.
-TEST_F(SequentialUnmapperCellTest, InvertedData)
+TEST_F(RegisterUnmapperCellTest, InvertedData)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic}));
   makeInputPorts({"d1", "clk"});
@@ -186,7 +184,7 @@ TEST_F(SequentialUnmapperCellTest, InvertedData)
 
 // DFFE_PP: next_state "(D * EN) + (IQ * !EN)" becomes INV + 2 AND2 + OR2;
 // the truth table proves the hold path at every EN=0 row.
-TEST_F(SequentialUnmapperCellTest, EnableFlop)
+TEST_F(RegisterUnmapperCellTest, EnableFlop)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic}));
   makeInputPorts({"d1", "e1", "clk"});
@@ -206,7 +204,7 @@ TEST_F(SequentialUnmapperCellTest, EnableFlop)
 // ---- negative-edge cells --------------------------------------------------
 
 // A plain negedge flop stays on the negedge base cell.
-TEST_F(SequentialUnmapperCellTest, NegedgePlainFlop)
+TEST_F(RegisterUnmapperCellTest, NegedgePlainFlop)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic, kNegedge}));
   makeInputPorts({"d1", "clk"});
@@ -218,7 +216,7 @@ TEST_F(SequentialUnmapperCellTest, NegedgePlainFlop)
   EXPECT_EQ(countMaster("DFF_P"), 0);
 }
 
-TEST_F(SequentialUnmapperCellTest, NegedgeEnableFlop)
+TEST_F(RegisterUnmapperCellTest, NegedgeEnableFlop)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic, kNegedge}));
   makeInputPorts({"d1", "e1", "clk"});
@@ -237,7 +235,7 @@ TEST_F(SequentialUnmapperCellTest, NegedgeEnableFlop)
 }
 
 // Negedge flop with inverted data and inverted output: two inverters.
-TEST_F(SequentialUnmapperCellTest, NegedgeInvertedDataAndOutput)
+TEST_F(RegisterUnmapperCellTest, NegedgeInvertedDataAndOutput)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic, kNegedge}));
   makeInputPorts({"d1", "clk"});
@@ -253,7 +251,7 @@ TEST_F(SequentialUnmapperCellTest, NegedgeInvertedDataAndOutput)
 
 // Negedge enable flop with inverted data: next_state
 // "!((D + !EN) * (!IQ + EN))".
-TEST_F(SequentialUnmapperCellTest, NegedgeEnableInvertedData)
+TEST_F(RegisterUnmapperCellTest, NegedgeEnableInvertedData)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic, kNegedge}));
   makeInputPorts({"d1", "e1", "clk"});
@@ -272,7 +270,7 @@ TEST_F(SequentialUnmapperCellTest, NegedgeEnableInvertedData)
 }
 
 // XOR in next_state: "IQ ^ (EN * (D ^ IQ))" expands to AND/OR/INV only.
-TEST_F(SequentialUnmapperCellTest, XorNextState)
+TEST_F(RegisterUnmapperCellTest, XorNextState)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic, kNegedge}));
   makeInputPorts({"d1", "e1", "clk"});
@@ -292,7 +290,7 @@ TEST_F(SequentialUnmapperCellTest, XorNextState)
 
 // ---- cells that are left alone -------------------------------------------
 
-TEST_F(SequentialUnmapperCellTest, SkipsAsyncReset)
+TEST_F(RegisterUnmapperCellTest, SkipsAsyncReset)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic}));
   makeInputPorts({"d1", "r1", "clk"});
@@ -311,7 +309,7 @@ TEST_F(SequentialUnmapperCellTest, SkipsAsyncReset)
 
 // A reset held high by a tie cell never fires: the register is unmapped
 // like a plain one, and the tie cell that only it read goes with it.
-TEST_F(SequentialUnmapperCellTest, UnmapsTiedAsyncReset)
+TEST_F(RegisterUnmapperCellTest, UnmapsTiedAsyncReset)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic}));
   makeInputPorts({"d1", "clk"});
@@ -333,21 +331,21 @@ TEST_F(SequentialUnmapperCellTest, UnmapsTiedAsyncReset)
 // DFFSR_PNN (4.5 + two ties), not the synchronous-reset SDFF_PP0 or the
 // enable DFFE_PP, not DFF_PN0_HC with its heavier D pin, and not DFF_PD0 or
 // DFF_PC0 (3.0), whose reset reads the data or the clock pin too.
-TEST_F(SequentialUnmapperCellTest, PicksTiedBase)
+TEST_F(RegisterUnmapperCellTest, PicksTiedBase)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kAsyncOnly}));
-  ret::SequentialUnmapper unmapper(getDb(), getSta(), getLogger());
+  ret::RegisterUnmapper unmapper(getDb(), getSta(), getLogger());
   ASSERT_TRUE(unmapper.prepare());
-  ASSERT_NE(unmapper.getBaseSequentialMaster(), nullptr);
-  EXPECT_EQ(unmapper.getBaseSequentialMaster()->getName(),
+  ASSERT_NE(unmapper.getBaseRegisterMaster(), nullptr);
+  EXPECT_EQ(unmapper.getBaseRegisterMaster()->getName(),
             std::string("DFF_PN0"));
-  ASSERT_NE(unmapper.getNegedgeSequentialMaster(), nullptr);
-  EXPECT_EQ(unmapper.getNegedgeSequentialMaster()->getName(),
+  ASSERT_NE(unmapper.getNegedgeRegisterMaster(), nullptr);
+  EXPECT_EQ(unmapper.getNegedgeRegisterMaster()->getName(),
             std::string("DFF_NP0"));
 }
 
 // An enable flop unmaps to DFF_PN0 with its active-low reset tied high.
-TEST_F(SequentialUnmapperCellTest, TiedBaseGetsTieHigh)
+TEST_F(RegisterUnmapperCellTest, TiedBaseGetsTieHigh)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kAsyncOnly}));
   makeInputPorts({"d1", "e1", "clk"});
@@ -370,7 +368,7 @@ TEST_F(SequentialUnmapperCellTest, TiedBaseGetsTieHigh)
 
 // The negedge base cell DFF_NP0 has an active-high reset: tied low.  The
 // register unmapped here already is one, so its old tie cell is replaced.
-TEST_F(SequentialUnmapperCellTest, TiedBaseGetsTieLow)
+TEST_F(RegisterUnmapperCellTest, TiedBaseGetsTieLow)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kAsyncOnly}));
   makeInputPorts({"d1", "clk"});
@@ -396,7 +394,7 @@ TEST_F(SequentialUnmapperCellTest, TiedBaseGetsTieLow)
 
 // DFF_P_TIE0: next_state "(D + 0)" needs a tie-low; the sized library has
 // TIE0x2 listed before the smaller TIE0x1, and the smaller one must win.
-TEST_F(SequentialUnmapperCellTest, SmallestTieCell)
+TEST_F(RegisterUnmapperCellTest, SmallestTieCell)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kTieSized}));
   makeInputPorts({"d1", "clk"});
@@ -413,7 +411,7 @@ TEST_F(SequentialUnmapperCellTest, SmallestTieCell)
 
 // On a two-output tie cell (MULTIE: HI and LO pins) the zero leaf must be
 // wired to the LO pin.
-TEST_F(SequentialUnmapperCellTest, TwoOutputTieLow)
+TEST_F(RegisterUnmapperCellTest, TwoOutputTieLow)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kTieMulti}));
   makeInputPorts({"d1", "clk"});
@@ -436,7 +434,7 @@ TEST_F(SequentialUnmapperCellTest, TwoOutputTieLow)
 }
 
 // The one leaf must be wired to the HI pin.
-TEST_F(SequentialUnmapperCellTest, TwoOutputTieHigh)
+TEST_F(RegisterUnmapperCellTest, TwoOutputTieHigh)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kTieMulti}));
   makeInputPorts({"d1", "clk"});

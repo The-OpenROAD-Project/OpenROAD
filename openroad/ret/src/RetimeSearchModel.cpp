@@ -12,8 +12,8 @@
 
 #include "RegisterTiming.h"
 #include "RegisterUtils.h"
-#include "Retime.h"
-#include "RetimingGraph.h"
+#include "RetimeGraph.h"
+#include "RetimeSearch.h"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
 #include "odb/db.h"
@@ -138,7 +138,7 @@ const sta::Pin* regClkPin(sta::dbSta* sta, odb::dbInst* reg)
 
 }  // namespace
 
-void Retime::buildModel()
+void RetimeSearch::buildModel()
 {
   sta_->updateTiming(/*full=*/false);
   scenes_ = {sta_->cmdScene()};
@@ -155,7 +155,7 @@ void Retime::buildModel()
   computeEndpoints();
 }
 
-void Retime::resolveFlopDCap()
+void RetimeSearch::resolveFlopDCap()
 {
   const sta::dbNetwork* network = sta_->getDbNetwork();
   const sta::LibertyPort* d
@@ -169,7 +169,7 @@ void Retime::resolveFlopDCap()
   }
 }
 
-void Retime::buildEdges()
+void RetimeSearch::buildEdges()
 {
   const int n = graph_->size();
   fanin_.assign(n, {});
@@ -201,7 +201,7 @@ void Retime::buildEdges()
   }
 }
 
-float Retime::wireDelay(const EdgePhys& phys) const
+float RetimeSearch::wireDelay(const EdgePhys& phys) const
 {
   float wire = std::max(pinArrival(phys.sink) - pinArrival(phys.driver), 0.0f);
   for (odb::dbITerm* entry : phys.entries) {
@@ -213,26 +213,27 @@ float Retime::wireDelay(const EdgePhys& phys) const
   return wire;
 }
 
-float Retime::pinArrival(odb::dbITerm* db_pin) const
+float RetimeSearch::pinArrival(odb::dbITerm* db_pin) const
 {
   const sta::Pin* pin = sta_->getDbNetwork()->dbToSta(db_pin);
   sta::Vertex* vertex = sta_->ensureGraph()->pinLoadVertex(pin);
   return vertex != nullptr ? latestArrival(vertex) : 0.0f;
 }
 
-float Retime::arrivalAt(sta::Vertex* vertex, const sta::RiseFall* rf) const
+float RetimeSearch::arrivalAt(sta::Vertex* vertex,
+                              const sta::RiseFall* rf) const
 {
   return sta::delayAsFloat(
       sta_->arrival(vertex, rf->asRiseFallBoth(), scenes_, sta::MinMax::max()));
 }
 
-float Retime::latestArrival(sta::Vertex* vertex) const
+float RetimeSearch::latestArrival(sta::Vertex* vertex) const
 {
   return sta::delayAsFloat(sta_->arrival(
       vertex, sta::RiseFallBoth::riseFall(), scenes_, sta::MinMax::max()));
 }
 
-float Retime::slowestStaArc(odb::dbITerm* input_pin) const
+float RetimeSearch::slowestStaArc(odb::dbITerm* input_pin) const
 {
   const sta::Pin* pin = sta_->getDbNetwork()->dbToSta(input_pin);
   const sta::Graph* graph = sta_->ensureGraph();
@@ -255,7 +256,7 @@ float Retime::slowestStaArc(odb::dbITerm* input_pin) const
   return slowest;
 }
 
-void Retime::computePinnedFloors()
+void RetimeSearch::computePinnedFloors()
 {
   const int n = graph_->size();
   pinned_floor_.assign(n, kUnreached);
@@ -271,7 +272,7 @@ void Retime::computePinnedFloors()
   }
 }
 
-void Retime::computeLatestOutputs()
+void RetimeSearch::computeLatestOutputs()
 {
   const int n = graph_->size();
   latest_output_.assign(n, nullptr);
@@ -280,7 +281,7 @@ void Retime::computeLatestOutputs()
   }
 }
 
-odb::dbITerm* Retime::latestOutput(const int v) const
+odb::dbITerm* RetimeSearch::latestOutput(const int v) const
 {
   odb::dbITerm* latest = nullptr;
   for (odb::dbITerm* iterm : graph_->nodes()[v]->getITerms()) {
@@ -292,7 +293,7 @@ odb::dbITerm* Retime::latestOutput(const int v) const
   return latest;
 }
 
-void Retime::computeGateArcs()
+void RetimeSearch::computeGateArcs()
 {
   const int n = graph_->size();
   for (int v = 0; v < n; ++v) {
@@ -315,7 +316,7 @@ void Retime::computeGateArcs()
   }
 }
 
-std::optional<TableArc> Retime::characterizeArc(
+std::optional<TableArc> RetimeSearch::characterizeArc(
     const int v,
     odb::dbITerm* input,
     const float load,
@@ -344,13 +345,13 @@ std::optional<TableArc> Retime::characterizeArc(
   return slowest;
 }
 
-float Retime::pinCap(odb::dbITerm* pin) const
+float RetimeSearch::pinCap(odb::dbITerm* pin) const
 {
   const sta::LibertyPort* port = libertyPort(sta_, pin);
   return port != nullptr ? sceneCap(scenes_.front(), port) : 0.0f;
 }
 
-void Retime::calibrateArcs(const int t)
+void RetimeSearch::calibrateArcs(const int t)
 {
   odb::dbITerm* output = latest_output_[t];
   if (output == nullptr || fanin_[t].empty()) {
@@ -377,7 +378,8 @@ void Retime::calibrateArcs(const int t)
   }
 }
 
-double Retime::modeledOutputArrival(const int t, const bool registered) const
+double RetimeSearch::modeledOutputArrival(const int t,
+                                          const bool registered) const
 {
   double latest = kNegInf;
   for (odb::dbITerm* iterm : graph_->nodes()[t]->getITerms()) {
@@ -396,8 +398,8 @@ double Retime::modeledOutputArrival(const int t, const bool registered) const
   return latest;
 }
 
-std::optional<float> Retime::staArc(odb::dbITerm* input,
-                                    odb::dbITerm* output) const
+std::optional<float> RetimeSearch::staArc(odb::dbITerm* input,
+                                          odb::dbITerm* output) const
 {
   sta::dbNetwork* network = sta_->getDbNetwork();
   const sta::Graph* graph = sta_->ensureGraph();
@@ -422,7 +424,7 @@ std::optional<float> Retime::staArc(odb::dbITerm* input,
   return std::max(std::min(*via, out_latest) - in_latest, 0.0f);
 }
 
-void Retime::computeCrossExtra()
+void RetimeSearch::computeCrossExtra()
 {
   // Read once per driver and per net, not per edge: one net can be on
   // thousands of edges.
@@ -462,10 +464,10 @@ void Retime::computeCrossExtra()
   }
 }
 
-float Retime::crossExtra(const int t,
-                         const FaninEdge& fe,
-                         const float source_load,
-                         const float new_load) const
+float RetimeSearch::crossExtra(const int t,
+                               const FaninEdge& fe,
+                               const float source_load,
+                               const float new_load) const
 {
   float slew = -1.0f;
   const float source_extra
@@ -475,7 +477,7 @@ float Retime::crossExtra(const int t,
   return source_extra + gate_extra;
 }
 
-odb::dbITerm* Retime::edgeSource(const FaninEdge& fe) const
+odb::dbITerm* RetimeSearch::edgeSource(const FaninEdge& fe) const
 {
   odb::dbITerm* source = fe.phys->driver;
   if (!fe.phys->flops.empty()) {
@@ -487,7 +489,7 @@ odb::dbITerm* Retime::edgeSource(const FaninEdge& fe) const
   return source;
 }
 
-Retime::NetReaders Retime::netReaders(odb::dbNet* net) const
+RetimeSearch::NetReaders RetimeSearch::netReaders(odb::dbNet* net) const
 {
   NetReaders readers;
   readers.count = static_cast<int>(
@@ -503,9 +505,9 @@ Retime::NetReaders Retime::netReaders(odb::dbNet* net) const
   return readers;
 }
 
-float Retime::sourceLoadAfterSlide(const FaninEdge& fe,
-                                   const float source_load,
-                                   const NetReaders& readers) const
+float RetimeSearch::sourceLoadAfterSlide(const FaninEdge& fe,
+                                         const float source_load,
+                                         const NetReaders& readers) const
 {
   // The gate takes its share of the wire the last register drove.
   const float load = source_load + pinCap(fe.sink)
@@ -517,17 +519,17 @@ float Retime::sourceLoadAfterSlide(const FaninEdge& fe,
   return std::max(load - pinCap(fe.phys->entries.front()), 0.0f);
 }
 
-float Retime::loadCap(odb::dbITerm* driver) const
+float RetimeSearch::loadCap(odb::dbITerm* driver) const
 {
   return sta_->graphDelayCalc()->loadCap(sta_->getDbNetwork()->dbToSta(driver),
                                          scenes_.front(),
                                          sta::MinMax::max());
 }
 
-float Retime::slowdownAtLoad(const int u,
-                             const float load,
-                             const float new_load,
-                             float& slew) const
+float RetimeSearch::slowdownAtLoad(const int u,
+                                   const float load,
+                                   const float new_load,
+                                   float& slew) const
 {
   float slowdown = 0.0f;
   slew = -1.0f;
@@ -547,9 +549,9 @@ float Retime::slowdownAtLoad(const int u,
   return slowdown;
 }
 
-float Retime::slowdownAtSlew(const int t,
-                             odb::dbITerm* sink,
-                             const float slew) const
+float RetimeSearch::slowdownAtSlew(const int t,
+                                   odb::dbITerm* sink,
+                                   const float slew) const
 {
   const std::optional<TableArc> now
       = dropNanDelay(characterizeArc(t, sink, flop_d_cap_));
@@ -558,7 +560,7 @@ float Retime::slowdownAtSlew(const int t,
   return now && then ? then->delay - now->delay : 0.0f;
 }
 
-void Retime::computeLaunch()
+void RetimeSearch::computeLaunch()
 {
   sampleLaunchOffset();
   const float offset = static_cast<float>(launch_offset_);
@@ -576,7 +578,7 @@ void Retime::computeLaunch()
   }
 }
 
-void Retime::sampleLaunchOffset()
+void RetimeSearch::sampleLaunchOffset()
 {
   const int n = graph_->size();
   clock_slew_ = 0.0f;
@@ -598,7 +600,7 @@ void Retime::sampleLaunchOffset()
   }
 }
 
-void Retime::sampleLaunch(odb::dbInst* flop, std::vector<float>& offsets)
+void RetimeSearch::sampleLaunch(odb::dbInst* flop, std::vector<float>& offsets)
 {
   const sta::Pin* clock = regClkPin(sta_, flop);
   if (clock == nullptr) {
@@ -620,7 +622,7 @@ void Retime::sampleLaunch(odb::dbInst* flop, std::vector<float>& offsets)
   }
 }
 
-odb::dbITerm* Retime::firstOutput(const int v) const
+odb::dbITerm* RetimeSearch::firstOutput(const int v) const
 {
   for (odb::dbITerm* iterm : graph_->nodes()[v]->getITerms()) {
     if (drivesNet(iterm)) {
@@ -630,8 +632,8 @@ odb::dbITerm* Retime::firstOutput(const int v) const
   return nullptr;
 }
 
-Retime::LaunchCell Retime::fastestLaunchCell(const int u,
-                                             const float load) const
+RetimeSearch::LaunchCell RetimeSearch::fastestLaunchCell(const int u,
+                                                         const float load) const
 {
   LaunchCell fastest;
   for (sta::LibertyCell* cell : newRegisterCells(u)) {
@@ -645,7 +647,7 @@ Retime::LaunchCell Retime::fastestLaunchCell(const int u,
   return fastest;
 }
 
-std::vector<sta::LibertyCell*> Retime::newRegisterCells(const int u) const
+std::vector<sta::LibertyCell*> RetimeSearch::newRegisterCells(const int u) const
 {
   std::vector<sta::LibertyCell*> cells;
   const auto add = [&](odb::dbMaster* master) {
@@ -671,7 +673,7 @@ std::vector<sta::LibertyCell*> Retime::newRegisterCells(const int u) const
   return cells;
 }
 
-std::vector<odb::dbInst*> Retime::registersInto(const int t) const
+std::vector<odb::dbInst*> RetimeSearch::registersInto(const int t) const
 {
   std::vector<odb::dbInst*> registers;
   for (const FaninEdge& fe : fanin_[t]) {
@@ -681,7 +683,7 @@ std::vector<odb::dbInst*> Retime::registersInto(const int t) const
   return registers;
 }
 
-void Retime::computeDriverShifts()
+void RetimeSearch::computeDriverShifts()
 {
   const int n = graph_->size();
   for (int t = 0; t < n; ++t) {
@@ -700,7 +702,7 @@ void Retime::computeDriverShifts()
   }
 }
 
-void Retime::computeEndpoints()
+void RetimeSearch::computeEndpoints()
 {
   sta::dbNetwork* network = sta_->getDbNetwork();
   const int n = graph_->size();
@@ -724,7 +726,7 @@ void Retime::computeEndpoints()
   }
 }
 
-double Retime::registerEndShift(const int v, const double arrival) const
+double RetimeSearch::registerEndShift(const int v, const double arrival) const
 {
   sta::dbNetwork* network = sta_->getDbNetwork();
   double shift = kNegInf;
@@ -737,7 +739,7 @@ double Retime::registerEndShift(const int v, const double arrival) const
   return shift;
 }
 
-double Retime::fixedEndShift(const int v, const double arrival) const
+double RetimeSearch::fixedEndShift(const int v, const double arrival) const
 {
   sta::dbNetwork* network = sta_->getDbNetwork();
   std::unordered_set<odb::dbITerm*> on_edges;
@@ -767,7 +769,7 @@ double Retime::fixedEndShift(const int v, const double arrival) const
   return shift;
 }
 
-double Retime::endShiftAt(const sta::Pin* pin, const double arrival) const
+double RetimeSearch::endShiftAt(const sta::Pin* pin, const double arrival) const
 {
   sta::Vertex* vertex = sta_->ensureGraph()->pinLoadVertex(pin);
   if (vertex == nullptr || !sta_->search()->isEndpoint(vertex)) {

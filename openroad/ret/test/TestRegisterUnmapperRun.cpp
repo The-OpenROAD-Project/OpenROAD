@@ -7,15 +7,15 @@
 #include <string>
 #include <unordered_set>
 
-#include "SequentialUnmapper.h"
-#include "SequentialUnmapperFixture.h"
+#include "RegisterUnmapper.h"
+#include "RegisterUnmapperFixture.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "tst/fixture.h"
 
 namespace {
 
-class SequentialUnmapperRunTest : public ret::SequentialUnmapperFixture
+class RegisterUnmapperRunTest : public ret::RegisterUnmapperFixture
 {
 };
 
@@ -27,7 +27,7 @@ class SequentialUnmapperRunTest : public ret::SequentialUnmapperFixture
 //   d2 ──┐                                   d2 ──┐
 //        ├─►[DFFE_NP ff2]──► q2                   ├─►[mux]──►[DFF_N]──► q2
 //   e2 ──┘                                   e2 ──┘
-TEST_F(SequentialUnmapperRunTest, MixedEdgesOneRun)
+TEST_F(RegisterUnmapperRunTest, MixedEdgesOneRun)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic, kNegedge}));
   makeInputPorts({"d1", "e1", "d2", "e2", "clk"});
@@ -63,7 +63,7 @@ TEST_F(SequentialUnmapperRunTest, MixedEdgesOneRun)
 }
 
 // run(&candidates) must touch only the listed registers.
-TEST_F(SequentialUnmapperRunTest, CandidateFilter)
+TEST_F(RegisterUnmapperRunTest, CandidateFilter)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic}));
   makeInputPorts({"d1", "d2", "clk"});
@@ -76,7 +76,7 @@ TEST_F(SequentialUnmapperRunTest, CandidateFilter)
   ASSERT_NE(ff1, nullptr);
   ASSERT_NE(ff2, nullptr);
 
-  ret::SequentialUnmapper unmapper(getDb(), getSta(), getLogger());
+  ret::RegisterUnmapper unmapper(getDb(), getSta(), getLogger());
   ASSERT_TRUE(unmapper.prepare());
   const std::unordered_set<odb::dbInst*> candidates = {ff1};
   unmapper.run(&candidates);
@@ -98,7 +98,7 @@ TEST_F(SequentialUnmapperRunTest, CandidateFilter)
 
 // Two flops of the same cell in one run(), sharing the enable net; every
 // new instance name must be unique.
-TEST_F(SequentialUnmapperRunTest, SharedEnableTwoFlops)
+TEST_F(RegisterUnmapperRunTest, SharedEnableTwoFlops)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic}));
   makeInputPorts({"d1", "d2", "e1", "clk"});
@@ -138,7 +138,7 @@ TEST_F(SequentialUnmapperRunTest, SharedEnableTwoFlops)
 
 // One flop whose output fans out to two gates and a port: every load moves
 // to the rebuilt net and the unrelated input of the AND2 is untouched.
-TEST_F(SequentialUnmapperRunTest, FanoutPreserved)
+TEST_F(RegisterUnmapperRunTest, FanoutPreserved)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic}));
   makeInputPorts({"d1", "x1", "clk"});
@@ -182,7 +182,7 @@ TEST_F(SequentialUnmapperRunTest, FanoutPreserved)
 }
 
 // A register whose next state reads an unconnected input is left alone.
-TEST_F(SequentialUnmapperRunTest, UnconnectedInputIsSkipped)
+TEST_F(RegisterUnmapperRunTest, UnconnectedInputIsSkipped)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic}));
   makeInputPorts({"d1", "clk"});
@@ -192,7 +192,7 @@ TEST_F(SequentialUnmapperRunTest, UnconnectedInputIsSkipped)
   ASSERT_NE(ff, nullptr);
 
   // Not unmapAll: the netlist checks reject the open input.
-  ret::SequentialUnmapper unmapper(getDb(), getSta(), getLogger());
+  ret::RegisterUnmapper unmapper(getDb(), getSta(), getLogger());
   ASSERT_TRUE(unmapper.prepare());
   EXPECT_EQ(unmapper.run(), 0);
   EXPECT_EQ(block_->findInst("ff1"), ff);
@@ -204,7 +204,7 @@ TEST_F(SequentialUnmapperRunTest, UnconnectedInputIsSkipped)
 // In a hierarchical netlist the cells that replace a register are created
 // in the register's module: ff1 is in `child` (instance u1), ff2 in the top
 // module, and each one's base flop and gates stay where it was.
-TEST_F(SequentialUnmapperRunTest, CellsStayInTheRegistersModule)
+TEST_F(RegisterUnmapperRunTest, CellsStayInTheRegistersModule)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic}));
   getDb()->setHierarchy(true);
@@ -254,7 +254,7 @@ TEST_F(SequentialUnmapperRunTest, CellsStayInTheRegistersModule)
 
 // A flop with Q and QN both loaded: the Q loads read the base flop, the QN
 // loads an inverter of it, and both old nets are deleted.
-TEST_F(SequentialUnmapperRunTest, BothOutputsLoaded)
+TEST_F(RegisterUnmapperRunTest, BothOutputsLoaded)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic, kTwoOutputs}));
   makeInputPorts({"d1", "clk"});
@@ -283,7 +283,7 @@ TEST_F(SequentialUnmapperRunTest, BothOutputsLoaded)
 
 // An inverted output with no load gets no inverter, and its net goes with
 // the register.
-TEST_F(SequentialUnmapperRunTest, UnloadedOutputGetsNoInverter)
+TEST_F(RegisterUnmapperRunTest, UnloadedOutputGetsNoInverter)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic, kTwoOutputs}));
   makeInputPorts({"d1", "clk"});
@@ -300,7 +300,7 @@ TEST_F(SequentialUnmapperRunTest, UnloadedOutputGetsNoInverter)
 }
 
 // A register with an output that does not read the state is left alone.
-TEST_F(SequentialUnmapperRunTest, OutputNotReadingStateIsSkipped)
+TEST_F(RegisterUnmapperRunTest, OutputNotReadingStateIsSkipped)
 {
   ASSERT_NO_FATAL_FAILURE(setUpChipForTest({kBasic, kTwoOutputs}));
   makeInputPorts({"d1", "clk"});

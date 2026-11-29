@@ -34,7 +34,7 @@ class Discards;
 // Rewrites synchronous registers as a plain D flip-flop plus logic
 // (inverters, 2-input ANDs and ORs, and tie cells) computing the cell's
 // liberty `next_state`.
-class SequentialUnmapper
+class RegisterUnmapper
 {
  public:
   struct PinTie
@@ -45,10 +45,10 @@ class SequentialUnmapper
   using PinTies = std::vector<PinTie>;
 
   // resizer: nullptr ignores set_dont_use.
-  SequentialUnmapper(odb::dbDatabase* db,
-                     sta::dbSta* sta,
-                     utl::Logger* logger,
-                     rsz::Resizer* resizer = nullptr);
+  RegisterUnmapper(odb::dbDatabase* db,
+                   sta::dbSta* sta,
+                   utl::Logger* logger,
+                   rsz::Resizer* resizer = nullptr);
 
   // False, after a warning, when a cell new instances are made of is missing.
   bool prepare();
@@ -58,11 +58,11 @@ class SequentialUnmapper
   int run(const std::unordered_set<odb::dbInst*>* candidates = nullptr,
           Discards* discards = nullptr);
 
-  odb::dbMaster* getBaseSequentialMaster() const { return base_.master; }
-  odb::dbMTerm* getBaseSequentialDMTerm() const { return base_.data; }
-  odb::dbMTerm* getBaseSequentialQMTerm() const { return base_.output; }
-  const PinTies& getBaseSequentialTies() const { return base_.ties; }
-  odb::dbMaster* getNegedgeSequentialMaster() const
+  odb::dbMaster* getBaseRegisterMaster() const { return base_.master; }
+  odb::dbMTerm* getBaseRegisterDMTerm() const { return base_.data; }
+  odb::dbMTerm* getBaseRegisterQMTerm() const { return base_.output; }
+  const PinTies& getBaseRegisterTies() const { return base_.ties; }
+  odb::dbMaster* getNegedgeRegisterMaster() const
   {
     return negedge_base_.master;
   }
