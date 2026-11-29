@@ -34,5 +34,20 @@ class _dbTechLayerMaxSpacingRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerMaxSpacingRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerMaxSpacingRule& obj);
+
+class dbTechLayerMaxSpacingRule;
+
+template <>
+struct dbImplType<dbTechLayerMaxSpacingRule>
+{
+  using type = _dbTechLayerMaxSpacingRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerMaxSpacingRule>
+{
+  using type = dbTechLayerMaxSpacingRule;
+};
+
 }  // namespace odb
    // Generator Code End Header

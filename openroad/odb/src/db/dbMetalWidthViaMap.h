@@ -44,5 +44,20 @@ class _dbMetalWidthViaMap : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbMetalWidthViaMap& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbMetalWidthViaMap& obj);
+
+class dbMetalWidthViaMap;
+
+template <>
+struct dbImplType<dbMetalWidthViaMap>
+{
+  using type = _dbMetalWidthViaMap;
+};
+
+template <>
+struct dbPublicType<_dbMetalWidthViaMap>
+{
+  using type = dbMetalWidthViaMap;
+};
+
 }  // namespace odb
    // Generator Code End Header

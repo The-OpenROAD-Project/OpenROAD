@@ -189,4 +189,32 @@ class _dbTechAntennaPinModel : public _dbObject
 dbOStream& operator<<(dbOStream& stream, const _dbTechAntennaPinModel& inmod);
 dbIStream& operator>>(dbIStream& stream, _dbTechAntennaPinModel& inmod);
 
+class dbTechAntennaPinModel;
+
+template <>
+struct dbImplType<dbTechAntennaPinModel>
+{
+  using type = _dbTechAntennaPinModel;
+};
+
+template <>
+struct dbPublicType<_dbTechAntennaPinModel>
+{
+  using type = dbTechAntennaPinModel;
+};
+
+class dbTechLayerAntennaRule;
+
+template <>
+struct dbImplType<dbTechLayerAntennaRule>
+{
+  using type = _dbTechLayerAntennaRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerAntennaRule>
+{
+  using type = dbTechLayerAntennaRule;
+};
+
 }  // namespace odb

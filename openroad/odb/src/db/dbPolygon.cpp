@@ -145,15 +145,15 @@ int dbPolygon::getMinSpacing() const
 // User Code Begin dbPolygonPublicMethods
 dbTechLayer* dbPolygon::getTechLayer() const
 {
-  const _dbPolygon* box = (const _dbPolygon*) this;
-  _dbMaster* master = (_dbMaster*) getImpl()->getOwner();
-  _dbLib* lib = (_dbLib*) master->getOwner();
+  const _dbPolygon* box = impl(this);
+  _dbMaster* master = static_cast<_dbMaster*>(getImpl()->getOwner());
+  _dbLib* lib = static_cast<_dbLib*>(master->getOwner());
   _dbTech* tech = lib->getTech();
-  return (dbTechLayer*) tech->layer_tbl_->getPtr(box->flags_.layer_id);
+  return pub(tech->layer_tbl_->getPtr(box->flags_.layer_id));
 }
 
-dbPolygon* dbPolygon::create(dbMaster* master_,
-                             dbTechLayer* layer_,
+dbPolygon* dbPolygon::create(dbMaster* master,
+                             dbTechLayer* layer,
                              const std::vector<Point>& polygon)
 {
   const Polygon poly = _dbPolygon::checkPolygon(polygon);
@@ -161,27 +161,27 @@ dbPolygon* dbPolygon::create(dbMaster* master_,
     return nullptr;
   }
 
-  _dbMaster* master = (_dbMaster*) master_;
-  _dbPolygon* box = master->poly_box_tbl_->create();
+  _dbMaster* master_impl = impl(master);
+  _dbPolygon* box = master_impl->poly_box_tbl_->create();
 
   box->flags_.owner_type = dbBoxOwner::MASTER;
-  box->owner_ = master->getOID();
+  box->owner_ = master_impl->getOID();
 
-  box->flags_.layer_id = layer_->getImpl()->getOID();
+  box->flags_.layer_id = layer->getImpl()->getOID();
   box->polygon_ = poly;
 
   // link box to master
-  box->next_pbox_ = master->poly_obstructions_;
-  master->poly_obstructions_ = box->getOID();
+  box->next_pbox_ = master_impl->poly_obstructions_;
+  master_impl->poly_obstructions_ = box->getOID();
 
   // decompose polygon
   box->decompose();
 
-  return (dbPolygon*) box;
+  return pub(box);
 }
 
-dbPolygon* dbPolygon::create(dbMPin* pin_,
-                             dbTechLayer* layer_,
+dbPolygon* dbPolygon::create(dbMPin* pin,
+                             dbTechLayer* layer,
                              const std::vector<Point>& polygon)
 {
   const Polygon poly = _dbPolygon::checkPolygon(polygon);
@@ -189,24 +189,24 @@ dbPolygon* dbPolygon::create(dbMPin* pin_,
     return nullptr;
   }
 
-  _dbMPin* pin = (_dbMPin*) pin_;
-  _dbMaster* master = (_dbMaster*) pin->getOwner();
+  _dbMPin* pin_impl = impl(pin);
+  _dbMaster* master = static_cast<_dbMaster*>(pin_impl->getOwner());
   _dbPolygon* box = master->poly_box_tbl_->create();
 
   box->flags_.owner_type = dbBoxOwner::MPIN;
-  box->owner_ = pin->getOID();
+  box->owner_ = pin_impl->getOID();
 
-  box->flags_.layer_id = layer_->getImpl()->getOID();
+  box->flags_.layer_id = layer->getImpl()->getOID();
   box->polygon_ = poly;
 
   // link box to box
-  box->next_pbox_ = pin->poly_geoms_;
-  pin->poly_geoms_ = box->getOID();
+  box->next_pbox_ = pin_impl->poly_geoms_;
+  pin_impl->poly_geoms_ = box->getOID();
 
   // decompose polygon
   box->decompose();
 
-  return (dbPolygon*) box;
+  return pub(box);
 }
 
 Polygon _dbPolygon::checkPolygon(const std::vector<Point>& polygon)
@@ -223,7 +223,7 @@ void _dbPolygon::decompose()
   std::vector<Rect> rects;
   decompose_polygon(polygon_.getPoints(), rects);
 
-  dbPolygon* polygon = (dbPolygon*) this;
+  dbPolygon* polygon = pub(this);
   for (Rect& r : rects) {
     dbBox::create(polygon, r.xMin(), r.yMin(), r.xMax(), r.yMax());
   }
@@ -238,14 +238,14 @@ void _dbPolygon::decompose()
 
 dbSet<dbBox> dbPolygon::getGeometry() const
 {
-  const _dbPolygon* pbox = (const _dbPolygon*) this;
-  _dbMaster* master = (_dbMaster*) pbox->getOwner();
+  const _dbPolygon* pbox = impl(this);
+  _dbMaster* master = static_cast<_dbMaster*>(pbox->getOwner());
   return dbSet<dbBox>(pbox, master->pbox_box_itr_);
 }
 
 void dbPolygon::setDesignRuleWidth(int design_rule_width)
 {
-  _dbPolygon* obj = (_dbPolygon*) this;
+  _dbPolygon* obj = impl(this);
 
   obj->design_rule_width_ = design_rule_width;
 
@@ -256,7 +256,7 @@ void dbPolygon::setDesignRuleWidth(int design_rule_width)
 
 void dbPolygon::setMinSpacing(int min_spacing)
 {
-  _dbPolygon* obj = (_dbPolygon*) this;
+  _dbPolygon* obj = impl(this);
 
   obj->min_spacing_ = min_spacing;
 

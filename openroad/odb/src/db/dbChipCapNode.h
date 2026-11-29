@@ -33,5 +33,20 @@ class _dbChipCapNode : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbChipCapNode& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbChipCapNode& obj);
+
+class dbChipCapNode;
+
+template <>
+struct dbImplType<dbChipCapNode>
+{
+  using type = _dbChipCapNode;
+};
+
+template <>
+struct dbPublicType<_dbChipCapNode>
+{
+  using type = dbChipCapNode;
+};
+
 }  // namespace odb
 // Generator Code End Header

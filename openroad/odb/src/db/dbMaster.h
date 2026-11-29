@@ -89,4 +89,18 @@ class _dbMaster : public _dbObject
 dbOStream& operator<<(dbOStream& stream, const _dbMaster& master);
 dbIStream& operator>>(dbIStream& stream, _dbMaster& master);
 
+class dbMaster;
+
+template <>
+struct dbImplType<dbMaster>
+{
+  using type = _dbMaster;
+};
+
+template <>
+struct dbPublicType<_dbMaster>
+{
+  using type = dbMaster;
+};
+
 }  // namespace odb

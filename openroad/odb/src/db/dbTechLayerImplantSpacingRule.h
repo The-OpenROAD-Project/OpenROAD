@@ -49,5 +49,20 @@ class _dbTechLayerImplantSpacingRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerImplantSpacingRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerImplantSpacingRule& obj);
+
+class dbTechLayerImplantSpacingRule;
+
+template <>
+struct dbImplType<dbTechLayerImplantSpacingRule>
+{
+  using type = _dbTechLayerImplantSpacingRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerImplantSpacingRule>
+{
+  using type = dbTechLayerImplantSpacingRule;
+};
+
 }  // namespace odb
 // Generator Code End Header

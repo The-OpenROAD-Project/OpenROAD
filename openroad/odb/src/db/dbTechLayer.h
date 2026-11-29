@@ -181,5 +181,20 @@ class _dbTechLayer : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayer& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayer& obj);
+
+class dbTechLayer;
+
+template <>
+struct dbImplType<dbTechLayer>
+{
+  using type = _dbTechLayer;
+};
+
+template <>
+struct dbPublicType<_dbTechLayer>
+{
+  using type = dbTechLayer;
+};
+
 }  // namespace odb
    // Generator Code End Header

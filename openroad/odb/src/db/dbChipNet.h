@@ -42,5 +42,20 @@ class _dbChipNet : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbChipNet& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbChipNet& obj);
+
+class dbChipNet;
+
+template <>
+struct dbImplType<dbChipNet>
+{
+  using type = _dbChipNet;
+};
+
+template <>
+struct dbPublicType<_dbChipNet>
+{
+  using type = dbChipNet;
+};
+
 }  // namespace odb
 // Generator Code End Header

@@ -31,5 +31,20 @@ class _dbScanPin : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbScanPin& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbScanPin& obj);
+
+class dbScanPin;
+
+template <>
+struct dbImplType<dbScanPin>
+{
+  using type = _dbScanPin;
+};
+
+template <>
+struct dbPublicType<_dbScanPin>
+{
+  using type = dbScanPin;
+};
+
 }  // namespace odb
    // Generator Code End Header

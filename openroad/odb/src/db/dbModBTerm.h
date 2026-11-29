@@ -47,5 +47,20 @@ class _dbModBTerm : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbModBTerm& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbModBTerm& obj);
+
+class dbModBTerm;
+
+template <>
+struct dbImplType<dbModBTerm>
+{
+  using type = _dbModBTerm;
+};
+
+template <>
+struct dbPublicType<_dbModBTerm>
+{
+  using type = dbModBTerm;
+};
+
 }  // namespace odb
    // Generator Code End Header

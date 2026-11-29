@@ -163,48 +163,43 @@ int dbTechLayerForbiddenSpacingRule::getTwoEdges() const
 
 bool dbTechLayerForbiddenSpacingRule::hasWidth() const
 {
-  const _dbTechLayerForbiddenSpacingRule* obj
-      = (const _dbTechLayerForbiddenSpacingRule*) this;
+  const _dbTechLayerForbiddenSpacingRule* obj = impl(this);
   return obj->width_ != 0;
 }
 
 bool dbTechLayerForbiddenSpacingRule::hasWithin() const
 {
-  const _dbTechLayerForbiddenSpacingRule* obj
-      = (const _dbTechLayerForbiddenSpacingRule*) this;
+  const _dbTechLayerForbiddenSpacingRule* obj = impl(this);
   return obj->within_ != 0;
 }
 
 bool dbTechLayerForbiddenSpacingRule::hasPrl() const
 {
-  const _dbTechLayerForbiddenSpacingRule* obj
-      = (const _dbTechLayerForbiddenSpacingRule*) this;
+  const _dbTechLayerForbiddenSpacingRule* obj = impl(this);
   return obj->prl_ != 0;
 }
 
 bool dbTechLayerForbiddenSpacingRule::hasTwoEdges() const
 {
-  const _dbTechLayerForbiddenSpacingRule* obj
-      = (const _dbTechLayerForbiddenSpacingRule*) this;
+  const _dbTechLayerForbiddenSpacingRule* obj = impl(this);
   return obj->two_edges_ != 0;
 }
 
 dbTechLayerForbiddenSpacingRule* dbTechLayerForbiddenSpacingRule::create(
     dbTechLayer* _layer)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) _layer;
+  _dbTechLayer* layer = impl(_layer);
   _dbTechLayerForbiddenSpacingRule* newrule
       = layer->forbidden_spacing_rules_tbl_->create();
-  return ((dbTechLayerForbiddenSpacingRule*) newrule);
+  return pub(newrule);
 }
 
 void dbTechLayerForbiddenSpacingRule::destroy(
     dbTechLayerForbiddenSpacingRule* rule)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) rule->getImpl()->getOwner();
+  _dbTechLayer* layer = static_cast<_dbTechLayer*>(rule->getImpl()->getOwner());
   dbProperty::destroyProperties(rule);
-  layer->forbidden_spacing_rules_tbl_->destroy(
-      (_dbTechLayerForbiddenSpacingRule*) rule);
+  layer->forbidden_spacing_rules_tbl_->destroy(impl(rule));
 }
 
 // User Code End dbTechLayerForbiddenSpacingRulePublicMethods

@@ -40,5 +40,20 @@ class _dbChipConn : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbChipConn& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbChipConn& obj);
+
+class dbChipConn;
+
+template <>
+struct dbImplType<dbChipConn>
+{
+  using type = _dbChipConn;
+};
+
+template <>
+struct dbPublicType<_dbChipConn>
+{
+  using type = dbChipConn;
+};
+
 }  // namespace odb
 // Generator Code End Header

@@ -26,14 +26,12 @@ class _dbBusPort : public _dbObject
  public:
   _dbBusPort(_dbDatabase*);
 
-  ~_dbBusPort();
-
   bool operator==(const _dbBusPort& rhs) const;
   bool operator!=(const _dbBusPort& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbBusPort& rhs) const;
   void collectMemInfo(MemInfo& info) const;
   // User Code Begin Methods
-  int size() { return abs(from_ - to_) + 1; }
+  int size() const { return abs(from_ - to_) + 1; }
   // User Code End Methods
 
   uint32_t flags_;
@@ -46,5 +44,20 @@ class _dbBusPort : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbBusPort& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbBusPort& obj);
+
+class dbBusPort;
+
+template <>
+struct dbImplType<dbBusPort>
+{
+  using type = _dbBusPort;
+};
+
+template <>
+struct dbPublicType<_dbBusPort>
+{
+  using type = dbBusPort;
+};
+
 }  // namespace odb
    // Generator Code End Header

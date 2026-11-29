@@ -14,7 +14,6 @@
 #include "dbName.h"
 #include "dbTable.h"
 #include "odb/dbObject.h"
-#include "odb/dbSet.h"
 
 namespace odb {
 
@@ -41,7 +40,7 @@ _dbName::_dbName(_dbDatabase*)
 _dbName::~_dbName()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 }
 

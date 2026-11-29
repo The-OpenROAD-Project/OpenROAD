@@ -112,4 +112,18 @@ inline dbIStream& operator>>(dbIStream& stream, _dbRow& row)
   return stream;
 }
 
+class dbRow;
+
+template <>
+struct dbImplType<dbRow>
+{
+  using type = _dbRow;
+};
+
+template <>
+struct dbPublicType<_dbRow>
+{
+  using type = dbRow;
+};
+
 }  // namespace odb

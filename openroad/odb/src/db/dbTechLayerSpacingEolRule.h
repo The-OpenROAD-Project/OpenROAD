@@ -109,5 +109,20 @@ class _dbTechLayerSpacingEolRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerSpacingEolRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerSpacingEolRule& obj);
+
+class dbTechLayerSpacingEolRule;
+
+template <>
+struct dbImplType<dbTechLayerSpacingEolRule>
+{
+  using type = _dbTechLayerSpacingEolRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerSpacingEolRule>
+{
+  using type = dbTechLayerSpacingEolRule;
+};
+
 }  // namespace odb
    // Generator Code End Header

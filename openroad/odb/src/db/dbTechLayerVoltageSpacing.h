@@ -39,5 +39,20 @@ class _dbTechLayerVoltageSpacing : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerVoltageSpacing& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerVoltageSpacing& obj);
+
+class dbTechLayerVoltageSpacing;
+
+template <>
+struct dbImplType<dbTechLayerVoltageSpacing>
+{
+  using type = _dbTechLayerVoltageSpacing;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerVoltageSpacing>
+{
+  using type = dbTechLayerVoltageSpacing;
+};
+
 }  // namespace odb
 // Generator Code End Header

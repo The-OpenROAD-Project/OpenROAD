@@ -40,5 +40,20 @@ class _dbGuide : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbGuide& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbGuide& obj);
+
+class dbGuide;
+
+template <>
+struct dbImplType<dbGuide>
+{
+  using type = _dbGuide;
+};
+
+template <>
+struct dbPublicType<_dbGuide>
+{
+  using type = dbGuide;
+};
+
 }  // namespace odb
 // Generator Code End Header

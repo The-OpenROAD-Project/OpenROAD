@@ -122,4 +122,32 @@ inline _dbTechMinEncRule::_dbTechMinEncRule(_dbDatabase* /* unused: db */)
 dbOStream& operator<<(dbOStream& stream, const _dbTechMinEncRule& rule);
 dbIStream& operator>>(dbIStream& stream, _dbTechMinEncRule& rule);
 
+class dbTechMinCutRule;
+
+template <>
+struct dbImplType<dbTechMinCutRule>
+{
+  using type = _dbTechMinCutRule;
+};
+
+template <>
+struct dbPublicType<_dbTechMinCutRule>
+{
+  using type = dbTechMinCutRule;
+};
+
+class dbTechMinEncRule;
+
+template <>
+struct dbImplType<dbTechMinEncRule>
+{
+  using type = _dbTechMinEncRule;
+};
+
+template <>
+struct dbPublicType<_dbTechMinEncRule>
+{
+  using type = dbTechMinEncRule;
+};
+
 }  // namespace odb

@@ -3,6 +3,8 @@
 
 #include "dbTech.h"
 
+#include <fmt/format.h>
+
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -215,61 +217,89 @@ _dbTech::_dbTech(_dbDatabase* db)
   version_ = 5.4;
 
   layer_tbl_ = new dbTable<_dbTechLayer>(
-      db, this, (GetObjTbl_t) &_dbTech::getObjectTable, dbTechLayerObj);
+      db,
+      this,
+      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
+      dbTechLayerObj);
 
   via_tbl_ = new dbTable<_dbTechVia>(
-      db, this, (GetObjTbl_t) &_dbTech::getObjectTable, dbTechViaObj);
+      db,
+      this,
+      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
+      dbTechViaObj);
 
   non_default_rule_tbl_ = new dbTable<_dbTechNonDefaultRule, 4>(
       db,
       this,
-      (GetObjTbl_t) &_dbTech::getObjectTable,
+      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
       dbTechNonDefaultRuleObj);
 
   layer_rule_tbl_ = new dbTable<_dbTechLayerRule, 4>(
-      db, this, (GetObjTbl_t) &_dbTech::getObjectTable, dbTechLayerRuleObj);
+      db,
+      this,
+      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
+      dbTechLayerRuleObj);
 
   box_tbl_ = new dbTable<_dbBox>(
-      db, this, (GetObjTbl_t) &_dbTech::getObjectTable, dbBoxObj);
+      db, this, static_cast<GetObjTbl_t>(&_dbTech::getObjectTable), dbBoxObj);
 
   samenet_rule_tbl_ = new dbTable<_dbTechSameNetRule, 16>(
-      db, this, (GetObjTbl_t) &_dbTech::getObjectTable, dbTechSameNetRuleObj);
+      db,
+      this,
+      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
+      dbTechSameNetRuleObj);
 
   antenna_rule_tbl_ = new dbTable<_dbTechLayerAntennaRule, 16>(
       db,
       this,
-      (GetObjTbl_t) &_dbTech::getObjectTable,
+      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
       dbTechLayerAntennaRuleObj);
 
   via_rule_tbl_ = new dbTable<_dbTechViaRule, 16>(
-      db, this, (GetObjTbl_t) &_dbTech::getObjectTable, dbTechViaRuleObj);
+      db,
+      this,
+      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
+      dbTechViaRuleObj);
 
   via_layer_rule_tbl_ = new dbTable<_dbTechViaLayerRule, 16>(
-      db, this, (GetObjTbl_t) &_dbTech::getObjectTable, dbTechViaLayerRuleObj);
+      db,
+      this,
+      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
+      dbTechViaLayerRuleObj);
 
   via_generate_rule_tbl_ = new dbTable<_dbTechViaGenerateRule, 16>(
       db,
       this,
-      (GetObjTbl_t) &_dbTech::getObjectTable,
+      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
       dbTechViaGenerateRuleObj);
 
   prop_tbl_ = new dbTable<_dbProperty>(
-      db, this, (GetObjTbl_t) &_dbTech::getObjectTable, dbPropertyObj);
+      db,
+      this,
+      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
+      dbPropertyObj);
 
   metal_width_via_map_tbl_ = new dbTable<_dbMetalWidthViaMap>(
-      db, this, (GetObjTbl_t) &_dbTech::getObjectTable, dbMetalWidthViaMapObj);
+      db,
+      this,
+      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
+      dbMetalWidthViaMapObj);
 
   cell_edge_spacing_tbl_ = new dbTable<_dbCellEdgeSpacing>(
-      db, this, (GetObjTbl_t) &_dbTech::getObjectTable, dbCellEdgeSpacingObj);
+      db,
+      this,
+      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
+      dbCellEdgeSpacingObj);
 
   via_hash_.setTable(via_tbl_);
 
-  name_cache_
-      = new _dbNameCache(db, this, (GetObjTbl_t) &_dbTech::getObjectTable);
+  name_cache_ = new _dbNameCache(
+      db, this, static_cast<GetObjTbl_t>(&_dbTech::getObjectTable));
 
   layer_itr_ = new dbTechLayerItr(layer_tbl_);
 
-  box_itr_ = new dbBoxItr(box_tbl_, (dbTable<_dbPolygon>*) nullptr, false);
+  box_itr_ = new dbBoxItr(
+      box_tbl_, static_cast<dbTable<_dbPolygon>*>(nullptr), false);
 
   prop_itr_ = new dbPropertyItr(prop_tbl_);
 }
@@ -305,7 +335,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbTech& tech)
   stream << tech.lef_units_;
   stream << tech.manufacturing_grid_;
 
-  uint32_t* bit_field = (uint32_t*) &tech.flags_;
+  const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&tech.flags_);
   stream << *bit_field;
 
   stream << tech.getLefVersion();
@@ -352,7 +382,7 @@ dbIStream& operator>>(dbIStream& stream, _dbTech& tech)
   }
   stream >> tech.manufacturing_grid_;
 
-  uint32_t* bit_field = (uint32_t*) &tech.flags_;
+  uint32_t* bit_field = reinterpret_cast<uint32_t*>(&tech.flags_);
   stream >> *bit_field;
 
   double lef_version;
@@ -392,7 +422,7 @@ dbIStream& operator>>(dbIStream& stream, _dbTech& tech)
 
 std::string dbTech::getName() const
 {
-  const auto* tech = (const _dbTech*) this;
+  const auto* tech = impl(this);
   return tech->name_;
 }
 
@@ -403,9 +433,10 @@ double _dbTech::getLefVersion() const
 
 std::string _dbTech::getLefVersionStr() const
 {
-  int major_version = (int) floor(version_);
-  int minor_version = ((int) floor(version_ * 10.0)) - (major_version * 10);
-  int opt_minor_version = ((int) floor(version_ * 1000.0))
+  int major_version = static_cast<int>(floor(version_));
+  int minor_version
+      = (static_cast<int>(floor(version_ * 10.0))) - (major_version * 10);
+  int opt_minor_version = (static_cast<int>(floor(version_ * 1000.0)))
                           - (major_version * 1000) - (minor_version * 100);
 
   if (opt_minor_version > 0) {
@@ -468,7 +499,7 @@ dbObjectTable* _dbTech::getObjectTable(dbObjectType type)
 
 dbSet<dbTechLayer> dbTech::getLayers() const
 {
-  const _dbTech* tech = (const _dbTech*) this;
+  const _dbTech* tech = impl(this);
   return dbSet<dbTechLayer>(tech, tech->layer_itr_);
 }
 
@@ -539,89 +570,89 @@ int dbTech::getDbUnitsPerMicron() const
 
 dbSet<dbTechVia> dbTech::getVias() const
 {
-  const _dbTech* tech = (const _dbTech*) this;
+  const _dbTech* tech = impl(this);
   return dbSet<dbTechVia>(tech, tech->via_tbl_);
 }
 
 dbTechVia* dbTech::findVia(const char* name) const
 {
-  const _dbTech* tech = (const _dbTech*) this;
-  return (dbTechVia*) tech->via_hash_.find(name);
+  const _dbTech* tech = impl(this);
+  return pub(tech->via_hash_.find(name));
 }
 
 int dbTech::getLefUnits() const
 {
-  const _dbTech* tech = (const _dbTech*) this;
+  const _dbTech* tech = impl(this);
   return tech->lef_units_;
 }
 
 void dbTech::setLefUnits(int units)
 {
-  _dbTech* tech = (_dbTech*) this;
+  _dbTech* tech = impl(this);
   tech->lef_units_ = units;
 }
 
 double dbTech::getLefVersion() const
 {
-  _dbTech* tech = (_dbTech*) this;
+  const _dbTech* tech = impl(this);
   return tech->getLefVersion();
 }
 
 std::string dbTech::getLefVersionStr() const
 {
-  _dbTech* tech = (_dbTech*) this;
+  const _dbTech* tech = impl(this);
   return tech->getLefVersionStr();
 }
 
 void dbTech::setLefVersion(double inver)
 {
-  _dbTech* tech = (_dbTech*) this;
+  _dbTech* tech = impl(this);
   tech->setLefVersion(inver);
 }
 
 bool dbTech::hasNoWireExtAtPin() const
 {
-  _dbTech* tech = (_dbTech*) this;
+  const _dbTech* tech = impl(this);
   return (tech->flags_.has_wire_ext == dbOnOffType::ON);
 }
 
 dbOnOffType dbTech::getNoWireExtAtPin() const
 {
-  _dbTech* tech = (_dbTech*) this;
+  const _dbTech* tech = impl(this);
   return (hasNoWireExtAtPin() ? dbOnOffType(tech->flags_.no_wire_ext)
                               : dbOnOffType(dbOnOffType::OFF));
 }
 
 void dbTech::setNoWireExtAtPin(dbOnOffType intyp)
 {
-  _dbTech* tech = (_dbTech*) this;
+  _dbTech* tech = impl(this);
   tech->flags_.has_wire_ext = dbOnOffType::ON;
   tech->flags_.no_wire_ext = intyp.getValue();
 }
 
 dbOnOffType dbTech::getNamesCaseSensitive() const
 {
-  _dbTech* tech = (_dbTech*) this;
+  const _dbTech* tech = impl(this);
 
-  return dbOnOffType((bool) tech->flags_.namecase);
+  return dbOnOffType(static_cast<bool>(tech->flags_.namecase));
   // return dbOnOffType(tech->flags_._namecase);
 }
 
 void dbTech::setNamesCaseSensitive(dbOnOffType intyp)
 {
-  _dbTech* tech = (_dbTech*) this;
+  _dbTech* tech = impl(this);
   tech->flags_.namecase = intyp.getValue();
 }
 
 bool dbTech::hasClearanceMeasure() const
 {
-  _dbTech* tech = (_dbTech*) this;
+  const _dbTech* tech = impl(this);
   return (tech->flags_.has_clearance_measure == dbOnOffType::ON);
 }
 
 dbClMeasureType dbTech::getClearanceMeasure() const
 {
-  _dbTech* tech = (_dbTech*) this;
+  const _dbTech* tech = impl(this);
   return (hasClearanceMeasure()
               ? dbClMeasureType(tech->flags_.clearance_measure)
               : dbClMeasureType(dbClMeasureType::EUCLIDEAN));
@@ -629,98 +660,98 @@ dbClMeasureType dbTech::getClearanceMeasure() const
 
 void dbTech::setClearanceMeasure(dbClMeasureType inmeas)
 {
-  _dbTech* tech = (_dbTech*) this;
+  _dbTech* tech = impl(this);
   tech->flags_.has_clearance_measure = dbOnOffType::ON;
   tech->flags_.clearance_measure = inmeas.getValue();
 }
 
 bool dbTech::hasUseMinSpacingObs() const
 {
-  _dbTech* tech = (_dbTech*) this;
+  const _dbTech* tech = impl(this);
   return (tech->flags_.has_use_min_spacing_obs == dbOnOffType::ON);
 }
 
 dbOnOffType dbTech::getUseMinSpacingObs() const
 {
-  _dbTech* tech = (_dbTech*) this;
+  const _dbTech* tech = impl(this);
   return (hasUseMinSpacingObs() ? dbOnOffType(tech->flags_.use_min_spacing_obs)
                                 : dbOnOffType(dbOnOffType::ON));
 }
 
-void dbTech::setUseMinSpacingObs(dbOnOffType intyp)
+void dbTech::setUseMinSpacingObs(dbOnOffType inval)
 {
-  _dbTech* tech = (_dbTech*) this;
+  _dbTech* tech = impl(this);
   tech->flags_.has_use_min_spacing_obs = dbOnOffType::ON;
-  tech->flags_.use_min_spacing_obs = intyp.getValue();
+  tech->flags_.use_min_spacing_obs = inval.getValue();
 }
 
 bool dbTech::hasUseMinSpacingPin() const
 {
-  _dbTech* tech = (_dbTech*) this;
+  const _dbTech* tech = impl(this);
   return (tech->flags_.has_use_min_spacing_pin == dbOnOffType::ON);
 }
 
 dbOnOffType dbTech::getUseMinSpacingPin() const
 {
-  _dbTech* tech = (_dbTech*) this;
+  const _dbTech* tech = impl(this);
   return (hasUseMinSpacingPin() ? dbOnOffType(tech->flags_.use_min_spacing_pin)
                                 : dbOnOffType(dbOnOffType::ON));
 }
 
-void dbTech::setUseMinSpacingPin(dbOnOffType intyp)
+void dbTech::setUseMinSpacingPin(dbOnOffType inval)
 {
-  _dbTech* tech = (_dbTech*) this;
+  _dbTech* tech = impl(this);
   tech->flags_.has_use_min_spacing_pin = dbOnOffType::ON;
-  tech->flags_.use_min_spacing_pin = intyp.getValue();
+  tech->flags_.use_min_spacing_pin = inval.getValue();
 }
 
 bool dbTech::hasManufacturingGrid() const
 {
-  _dbTech* tech = (_dbTech*) this;
+  const _dbTech* tech = impl(this);
   return (tech->manufacturing_grid_ > 0);
 }
 
 int dbTech::getManufacturingGrid() const
 {
-  _dbTech* tech = (_dbTech*) this;
+  const _dbTech* tech = impl(this);
   return tech->manufacturing_grid_;
 }
 
 void dbTech::setManufacturingGrid(int ingrd)
 {
-  _dbTech* tech = (_dbTech*) this;
+  _dbTech* tech = impl(this);
   tech->manufacturing_grid_ = ingrd;
 }
 
 int dbTech::getLayerCount() const
 {
-  const _dbTech* tech = (const _dbTech*) this;
+  const _dbTech* tech = impl(this);
   return tech->layer_cnt_;
 }
 
 int dbTech::getRoutingLayerCount() const
 {
-  const _dbTech* tech = (const _dbTech*) this;
+  const _dbTech* tech = impl(this);
   return tech->rlayer_cnt_;
 }
 
 int dbTech::getViaCount() const
 {
-  const _dbTech* tech = (const _dbTech*) this;
+  const _dbTech* tech = impl(this);
   return tech->via_cnt_;
 }
 
 dbSet<dbTechNonDefaultRule> dbTech::getNonDefaultRules() const
 {
-  const _dbTech* tech = (const _dbTech*) this;
+  const _dbTech* tech = impl(this);
   dbSet<dbTechNonDefaultRule> ndr(tech, tech->non_default_rule_tbl_);
   return ndr;
 }
 
-dbTechNonDefaultRule* dbTech::findNonDefaultRule(const char* name) const
+dbTechNonDefaultRule* dbTech::findNonDefaultRule(const char* rulename) const
 {
   for (dbTechNonDefaultRule* r : getNonDefaultRules()) {
-    if (strcmp(r->getConstName(), name) == 0) {
+    if (strcmp(r->getConstName(), rulename) == 0) {
       return r;
     }
   }
@@ -728,53 +759,53 @@ dbTechNonDefaultRule* dbTech::findNonDefaultRule(const char* name) const
   return nullptr;
 }
 
-dbTechSameNetRule* dbTech::findSameNetRule(dbTechLayer* l1_,
-                                           dbTechLayer* l2_) const
+dbTechSameNetRule* dbTech::findSameNetRule(dbTechLayer* l1,
+                                           dbTechLayer* l2) const
 {
-  const _dbTech* tech = (const _dbTech*) this;
-  _dbTechLayer* l1 = (_dbTechLayer*) l1_;
-  _dbTechLayer* l2 = (_dbTechLayer*) l2_;
+  const _dbTech* tech = impl(this);
+  _dbTechLayer* l1_impl = impl(l1);
+  _dbTechLayer* l2_impl = impl(l2);
   dbId<_dbTechSameNetRule> rule
-      = tech->samenet_matrix_(l1->number_, l2->number_);
+      = tech->samenet_matrix_(l1_impl->number_, l2_impl->number_);
 
   if (rule == 0) {
     return nullptr;
   }
 
-  return (dbTechSameNetRule*) tech->samenet_rule_tbl_->getPtr(rule);
+  return pub(tech->samenet_rule_tbl_->getPtr(rule));
 }
 
 void dbTech::getSameNetRules(std::vector<dbTechSameNetRule*>& rules) const
 {
-  const _dbTech* tech = (const _dbTech*) this;
+  const _dbTech* tech = impl(this);
   rules.clear();
 
   for (const auto& r : tech->samenet_rules_) {
-    rules.push_back((dbTechSameNetRule*) tech->samenet_rule_tbl_->getPtr(r));
+    rules.push_back(pub(tech->samenet_rule_tbl_->getPtr(r)));
   }
 }
 
 dbSet<dbTechViaRule> dbTech::getViaRules() const
 {
-  const _dbTech* tech = (const _dbTech*) this;
+  const _dbTech* tech = impl(this);
   return dbSet<dbTechViaRule>(tech, tech->via_rule_tbl_);
 }
 
 dbSet<dbTechViaGenerateRule> dbTech::getViaGenerateRules() const
 {
-  const _dbTech* tech = (const _dbTech*) this;
+  const _dbTech* tech = impl(this);
   return dbSet<dbTechViaGenerateRule>(tech, tech->via_generate_rule_tbl_);
 }
 
 dbSet<dbMetalWidthViaMap> dbTech::getMetalWidthViaMap() const
 {
-  const _dbTech* tech = (const _dbTech*) this;
+  const _dbTech* tech = impl(this);
   return dbSet<dbMetalWidthViaMap>(tech, tech->metal_width_via_map_tbl_);
 }
 
 dbSet<dbCellEdgeSpacing> dbTech::getCellEdgeSpacingTable() const
 {
-  const _dbTech* tech = (const _dbTech*) this;
+  const _dbTech* tech = impl(this);
   return dbSet<dbCellEdgeSpacing>(tech, tech->cell_edge_spacing_tbl_);
 }
 
@@ -857,27 +888,27 @@ void dbTech::checkLayer(bool typeChk,
     }
   }
 }
-dbTech* dbTech::create(dbDatabase* db_, const char* name)
+dbTech* dbTech::create(dbDatabase* db, const char* name)
 {
-  _dbDatabase* db = (_dbDatabase*) db_;
+  _dbDatabase* db_impl = impl(db);
 
-  _dbTech* tech = db->tech_tbl_->create();
+  _dbTech* tech = db_impl->tech_tbl_->create();
   tech->name_ = name;
-  return (dbTech*) tech;
+  return pub(tech);
 }
 
-dbTech* dbTech::getTech(dbDatabase* db_, uint32_t dbid_)
+dbTech* dbTech::getTech(dbDatabase* db, uint32_t oid)
 {
-  _dbDatabase* db = (_dbDatabase*) db_;
-  return (dbTech*) db->tech_tbl_->getPtr(dbid_);
+  _dbDatabase* db_impl = impl(db);
+  return pub(db_impl->tech_tbl_->getPtr(oid));
 }
 
-void dbTech::destroy(dbTech* tech_)
+void dbTech::destroy(dbTech* tech)
 {
-  _dbTech* tech = (_dbTech*) tech_;
-  _dbDatabase* db = tech->getDatabase();
-  dbProperty::destroyProperties(tech);
-  db->tech_tbl_->destroy(tech);
+  _dbTech* tech_impl = impl(tech);
+  _dbDatabase* db = tech_impl->getDatabase();
+  dbProperty::destroyProperties(tech_impl);
+  db->tech_tbl_->destroy(tech_impl);
 }
 
 void _dbTech::collectMemInfo(MemInfo& info) const

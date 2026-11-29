@@ -80,5 +80,20 @@ class _dbTechLayerCutEnclosureRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerCutEnclosureRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerCutEnclosureRule& obj);
+
+class dbTechLayerCutEnclosureRule;
+
+template <>
+struct dbImplType<dbTechLayerCutEnclosureRule>
+{
+  using type = _dbTechLayerCutEnclosureRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerCutEnclosureRule>
+{
+  using type = dbTechLayerCutEnclosureRule;
+};
+
 }  // namespace odb
    // Generator Code End Header

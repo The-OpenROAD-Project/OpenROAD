@@ -185,24 +185,36 @@ _dbMaster::_dbMaster(_dbDatabase* db)
   name_ = nullptr;
 
   mterm_tbl_ = new dbTable<_dbMTerm, 4>(
-      db, this, (GetObjTbl_t) &_dbMaster::getObjectTable, dbMTermObj);
+      db,
+      this,
+      static_cast<GetObjTbl_t>(&_dbMaster::getObjectTable),
+      dbMTermObj);
 
   mpin_tbl_ = new dbTable<_dbMPin, 4>(
-      db, this, (GetObjTbl_t) &_dbMaster::getObjectTable, dbMPinObj);
+      db,
+      this,
+      static_cast<GetObjTbl_t>(&_dbMaster::getObjectTable),
+      dbMPinObj);
 
   box_tbl_ = new dbTable<_dbBox, 8>(
-      db, this, (GetObjTbl_t) &_dbMaster::getObjectTable, dbBoxObj);
+      db, this, static_cast<GetObjTbl_t>(&_dbMaster::getObjectTable), dbBoxObj);
 
   poly_box_tbl_ = new dbTable<_dbPolygon, 8>(
-      db, this, (GetObjTbl_t) &_dbMaster::getObjectTable, dbPolygonObj);
+      db,
+      this,
+      static_cast<GetObjTbl_t>(&_dbMaster::getObjectTable),
+      dbPolygonObj);
 
   antenna_pin_model_tbl_ = new dbTable<_dbTechAntennaPinModel, 8>(
       db,
       this,
-      (GetObjTbl_t) &_dbMaster::getObjectTable,
+      static_cast<GetObjTbl_t>(&_dbMaster::getObjectTable),
       dbTechAntennaPinModelObj);
   edge_types_tbl_ = new dbTable<_dbMasterEdgeType, 8>(
-      db, this, (GetObjTbl_t) &_dbMaster::getObjectTable, dbMasterEdgeTypeObj);
+      db,
+      this,
+      static_cast<GetObjTbl_t>(&_dbMaster::getObjectTable),
+      dbMasterEdgeTypeObj);
 
   box_itr_ = new dbBoxItr<8>(box_tbl_, poly_box_tbl_, true);
 
@@ -231,13 +243,13 @@ _dbMaster::~_dbMaster()
   delete mpin_itr_;
 
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 }
 
 dbOStream& operator<<(dbOStream& stream, const _dbMaster& master)
 {
-  uint32_t* bit_field = (uint32_t*) &master.flags_;
+  const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&master.flags_);
   stream << *bit_field;
   stream << master.x_;
   stream << master.y_;
@@ -266,7 +278,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbMaster& master)
 dbIStream& operator>>(dbIStream& stream, _dbMaster& master)
 {
   _dbDatabase* db = master.getImpl()->getDatabase();
-  uint32_t* bit_field = (uint32_t*) &master.flags_;
+  uint32_t* bit_field = reinterpret_cast<uint32_t*>(&master.flags_);
   stream >> *bit_field;
   stream >> master.x_;
   stream >> master.y_;
@@ -338,63 +350,63 @@ dbObjectTable* _dbMaster::getObjectTable(dbObjectType type)
 
 std::string dbMaster::getName() const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
+  const _dbMaster* master = impl(this);
   return master->name_;
 }
 
 const char* dbMaster::getConstName() const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
+  const _dbMaster* master = impl(this);
   return master->name_;
 }
 
 Point dbMaster::getOrigin() const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
+  const _dbMaster* master = impl(this);
   return {master->x_, master->y_};
 }
 
 void dbMaster::setOrigin(int x, int y)
 {
-  _dbMaster* master = (_dbMaster*) this;
+  _dbMaster* master = impl(this);
   master->x_ = x;
   master->y_ = y;
 }
 
 void* dbMaster::staCell() const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
+  const _dbMaster* master = impl(this);
   return master->sta_cell_;
 }
 
 void dbMaster::staSetCell(void* cell)
 {
-  _dbMaster* master = (_dbMaster*) this;
+  _dbMaster* master = impl(this);
   master->sta_cell_ = cell;
 }
 
 uint32_t dbMaster::getWidth() const
 {
-  _dbMaster* master = (_dbMaster*) this;
+  const _dbMaster* master = impl(this);
   return master->width_;
 }
 
-void dbMaster::setWidth(uint32_t w)
+void dbMaster::setWidth(uint32_t width)
 {
-  _dbMaster* master = (_dbMaster*) this;
-  master->width_ = w;
+  _dbMaster* master = impl(this);
+  master->width_ = width;
 }
 
 uint32_t dbMaster::getHeight() const
 {
-  _dbMaster* master = (_dbMaster*) this;
+  const _dbMaster* master = impl(this);
   return master->height_;
 }
 
-void dbMaster::setHeight(uint32_t h)
+void dbMaster::setHeight(uint32_t height)
 {
-  _dbMaster* master = (_dbMaster*) this;
-  master->height_ = h;
+  _dbMaster* master = impl(this);
+  master->height_ = height;
 }
 
 int64_t dbMaster::getArea() const
@@ -404,61 +416,61 @@ int64_t dbMaster::getArea() const
 
 dbMasterType dbMaster::getType() const
 {
-  _dbMaster* master = (_dbMaster*) this;
+  const _dbMaster* master = impl(this);
   return dbMasterType(master->flags_.type);
 }
 
 void dbMaster::setType(dbMasterType type)
 {
-  _dbMaster* master = (_dbMaster*) this;
+  _dbMaster* master = impl(this);
   master->flags_.type = type.getValue();
 }
 
 dbMaster* dbMaster::getLEQ() const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
+  const _dbMaster* master = impl(this);
 
   if (master->leq_ == 0) {
     return nullptr;
   }
 
-  _dbLib* lib = (_dbLib*) master->getOwner();
-  return (dbMaster*) lib->master_tbl_->getPtr(master->leq_);
+  _dbLib* lib = static_cast<_dbLib*>(master->getOwner());
+  return pub(lib->master_tbl_->getPtr(master->leq_));
 }
 
-void dbMaster::setLEQ(dbMaster* leq)
+void dbMaster::setLEQ(dbMaster* master)
 {
-  _dbMaster* master = (_dbMaster*) this;
-  master->leq_ = leq->getImpl()->getOID();
+  _dbMaster* master_impl = impl(this);
+  master_impl->leq_ = master->getImpl()->getOID();
 }
 
 dbMaster* dbMaster::getEEQ() const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
+  const _dbMaster* master = impl(this);
 
   if (master->eeq_ == 0) {
     return nullptr;
   }
 
-  _dbLib* lib = (_dbLib*) master->getOwner();
-  return (dbMaster*) lib->master_tbl_->getPtr(master->eeq_);
+  _dbLib* lib = static_cast<_dbLib*>(master->getOwner());
+  return pub(lib->master_tbl_->getPtr(master->eeq_));
 }
 
-void dbMaster::setEEQ(dbMaster* eeq)
+void dbMaster::setEEQ(dbMaster* master)
 {
-  _dbMaster* master = (_dbMaster*) this;
-  master->eeq_ = eeq->getImpl()->getOID();
+  _dbMaster* master_impl = impl(this);
+  master_impl->eeq_ = master->getImpl()->getOID();
 }
 
 dbSet<dbMTerm> dbMaster::getMTerms() const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
+  const _dbMaster* master = impl(this);
   return dbSet<dbMTerm>(master, master->mterm_tbl_);
 }
 
 dbSet<dbMasterEdgeType> dbMaster::getEdgeTypes() const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
+  const _dbMaster* master = impl(this);
   return dbSet<dbMasterEdgeType>(master, master->edge_types_tbl_);
 }
 
@@ -473,8 +485,8 @@ void dbMaster::clearPinAccess(int pin_access_idx)
 
 dbMTerm* dbMaster::findMTerm(const char* name) const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
-  return (dbMTerm*) master->mterm_hash_.find(name);
+  const _dbMaster* master = impl(this);
+  return pub(master->mterm_hash_.find(name));
 }
 
 dbMTerm* dbMaster::findMTerm(dbBlock* block, const char* name) const
@@ -513,12 +525,12 @@ dbMTerm* dbMaster::findMTerm(dbBlock* block, const char* name) const
 
 dbLib* dbMaster::getLib() const
 {
-  return (dbLib*) getImpl()->getOwner();
+  return static_cast<dbLib*>(getImpl()->getOwner());
 }
 
 dbSet<dbBox> dbMaster::getObstructions(bool include_decomposed_polygons) const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
+  const _dbMaster* master = impl(this);
   if (include_decomposed_polygons) {
     return dbSet<dbBox>(master, master->box_itr_);
   }
@@ -527,82 +539,82 @@ dbSet<dbBox> dbMaster::getObstructions(bool include_decomposed_polygons) const
 
 dbSet<dbPolygon> dbMaster::getPolygonObstructions() const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
+  const _dbMaster* master = impl(this);
   return dbSet<dbPolygon>(master, master->pbox_itr_);
 }
 
 bool dbMaster::isFrozen() const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
+  const _dbMaster* master = impl(this);
   return master->flags_.frozen != 0;
 }
 
 int dbMaster::getMTermCount() const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
+  const _dbMaster* master = impl(this);
   return master->mterm_cnt_;
 }
 
 void dbMaster::setSite(dbSite* site)
 {
-  _dbMaster* master = (_dbMaster*) this;
+  _dbMaster* master = impl(this);
   master->lib_for_site_ = site->getLib()->getImpl()->getOID();
   master->site_ = site->getImpl()->getOID();
 }
 
 dbSite* dbMaster::getSite() const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
+  const _dbMaster* master = impl(this);
 
   if (master->site_ == 0) {
     return nullptr;
   }
 
-  _dbDatabase* db = (_dbDatabase*) getDb();
-  _dbLib* lib = (_dbLib*) db->lib_tbl_->getPtr(master->lib_for_site_);
+  _dbDatabase* db = impl(getDb());
+  _dbLib* lib = db->lib_tbl_->getPtr(master->lib_for_site_);
 
-  return (dbSite*) lib->site_tbl_->getPtr(master->site_);
+  return pub(lib->site_tbl_->getPtr(master->site_));
 }
 
 void dbMaster::setSymmetryX()
 {
-  _dbMaster* master = (_dbMaster*) this;
+  _dbMaster* master = impl(this);
   master->flags_.x_symmetry = 1;
 }
 
 bool dbMaster::getSymmetryX() const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
+  const _dbMaster* master = impl(this);
   return master->flags_.x_symmetry != 0;
 }
 
 void dbMaster::setSymmetryY()
 {
-  _dbMaster* master = (_dbMaster*) this;
+  _dbMaster* master = impl(this);
   master->flags_.y_symmetry = 1;
 }
 
 bool dbMaster::getSymmetryY() const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
+  const _dbMaster* master = impl(this);
   return master->flags_.y_symmetry != 0;
 }
 
 void dbMaster::setSymmetryR90()
 {
-  _dbMaster* master = (_dbMaster*) this;
+  _dbMaster* master = impl(this);
   master->flags_.R90_symmetry = 1;
 }
 
 bool dbMaster::getSymmetryR90() const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
+  const _dbMaster* master = impl(this);
   return master->flags_.R90_symmetry != 0;
 }
 
 void dbMaster::setFrozen()
 {
-  _dbMaster* master = (_dbMaster*) this;
+  _dbMaster* master = impl(this);
 
   if (master->flags_.frozen == 1) {
     return;
@@ -614,60 +626,60 @@ void dbMaster::setFrozen()
   // this id is used to index mterms on a inst-hdr
   int i = 0;
   for (dbMTerm* mterm : getMTerms()) {
-    ((_dbMTerm*) mterm)->order_id_ = i++;
+    impl(mterm)->order_id_ = i++;
   }
 }
 
 void dbMaster::setSequential(bool v)
 {
-  _dbMaster* master = (_dbMaster*) this;
+  _dbMaster* master = impl(this);
   master->flags_.sequential = v;
 }
 
 bool dbMaster::isSequential() const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
+  const _dbMaster* master = impl(this);
   return master->flags_.sequential;
 }
 void dbMaster::setMark(uint32_t mark)
 {
-  _dbMaster* master = (_dbMaster*) this;
+  _dbMaster* master = impl(this);
   master->flags_.mark = mark;
 }
 
 uint32_t dbMaster::isMarked() const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
+  const _dbMaster* master = impl(this);
   return master->flags_.mark;
 }
 
-void dbMaster::setSpecialPower(bool value)
+void dbMaster::setSpecialPower(bool v)
 {
-  _dbMaster* master = (_dbMaster*) this;
-  master->flags_.special_power = (value) ? 1 : 0;
+  _dbMaster* master = impl(this);
+  master->flags_.special_power = v ? 1 : 0;
 }
 
 void dbMaster::setBacksideBridge(bool is_bridge)
 {
-  _dbMaster* master = (_dbMaster*) this;
+  _dbMaster* master = impl(this);
   master->flags_.is_backside_bridge = is_bridge ? 1 : 0;
 }
 
 bool dbMaster::isBacksideBridge() const
 {
-  _dbMaster* master = (_dbMaster*) this;
+  const _dbMaster* master = impl(this);
   return master->flags_.is_backside_bridge == 1;
 }
 
 bool dbMaster::isSpecialPower() const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
+  const _dbMaster* master = impl(this);
   return master->flags_.special_power == 1;
 }
 
 void dbMaster::getPlacementBoundary(Rect& r) const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
+  const _dbMaster* master = impl(this);
   r = Rect(0, 0, master->width_, master->height_);
   dbTransform t(Point(-master->x_, -master->y_));
   t.apply(r);
@@ -676,13 +688,13 @@ void dbMaster::getPlacementBoundary(Rect& r) const
 void dbMaster::transform(dbTransform& t)
 {
   for (dbBox* box : getObstructions()) {
-    t.apply(((_dbBox*) box)->shape_.rect);
+    t.apply(impl(box)->shape_.rect);
   }
 
   for (dbMTerm* mterm : getMTerms()) {
     for (dbMPin* mpin : mterm->getMPins()) {
       for (dbBox* box : mpin->getGeometry()) {
-        t.apply(((_dbBox*) box)->shape_.rect);
+        t.apply(impl(box)->shape_.rect);
       }
     }
   }
@@ -690,31 +702,31 @@ void dbMaster::transform(dbTransform& t)
 
 int dbMaster::getMasterId() const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
+  const _dbMaster* master = impl(this);
   return master->id_;
 }
 
-dbMaster* dbMaster::create(dbLib* lib_, const char* name_)
+dbMaster* dbMaster::create(dbLib* lib, const char* name)
 {
-  if (lib_->findMaster(name_)) {
+  if (lib->findMaster(name)) {
     return nullptr;
   }
 
-  _dbLib* lib = (_dbLib*) lib_;
-  _dbDatabase* db = lib->getDatabase();
-  _dbMaster* master = lib->master_tbl_->create();
-  master->name_ = safe_strdup(name_);
+  _dbLib* lib_impl = impl(lib);
+  _dbDatabase* db = lib_impl->getDatabase();
+  _dbMaster* master = lib_impl->master_tbl_->create();
+  master->name_ = safe_strdup(name);
   master->id_ = db->master_id_++;
-  lib->master_hash_.insert(master);
-  return (dbMaster*) master;
+  lib_impl->master_hash_.insert(master);
+  return pub(master);
 }
 
 void dbMaster::destroy(dbMaster* master)
 {
   auto db = master->getDb();
-  _dbMaster* master_impl = (_dbMaster*) master;
+  _dbMaster* master_impl = impl(master);
   if (db->getChip() && db->getChip()->getBlock()) {
-    _dbBlock* block = (_dbBlock*) db->getChip()->getBlock();
+    _dbBlock* block = impl(db->getChip()->getBlock());
     _dbInstHdr* inst_hdr = block->inst_hdr_hash_.find(master_impl->id_);
     if (inst_hdr) {
       master->getImpl()->getLogger()->error(
@@ -725,22 +737,24 @@ void dbMaster::destroy(dbMaster* master)
     }
   }
 
-  _dbLib* lib = (_dbLib*) master->getLib();
+  _dbLib* lib = impl(master->getLib());
   lib->master_hash_.remove(master_impl);
   lib->master_tbl_->destroy(master_impl);
 }
 
-dbMaster* dbMaster::getMaster(dbLib* lib_, uint32_t dbid_)
+dbMaster* dbMaster::getMaster(dbLib* lib, uint32_t oid)
 {
-  _dbLib* lib = (_dbLib*) lib_;
-  return (dbMaster*) lib->master_tbl_->getPtr(dbid_);
+  _dbLib* lib_impl = impl(lib);
+  return pub(lib_impl->master_tbl_->getPtr(oid));
 }
 
 bool dbMaster::isFiller() const
 {
-  const _dbMaster* master = (const _dbMaster*) this;
+  const _dbMaster* master = impl(this);
 
-  switch (master->flags_.type) {
+  // A typed local, not the bitfield, so clang-tidy defers to -Wswitch.
+  const dbMasterType::Value type = master->flags_.type;
+  switch (type) {
     case dbMasterType::CORE_SPACER:
       return true;
     case dbMasterType::CORE:

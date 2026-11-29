@@ -80,4 +80,18 @@ inline dbIStream& operator>>(dbIStream& stream, _dbTechSameNetRule& rule)
   return stream;
 }
 
+class dbTechSameNetRule;
+
+template <>
+struct dbImplType<dbTechSameNetRule>
+{
+  using type = _dbTechSameNetRule;
+};
+
+template <>
+struct dbPublicType<_dbTechSameNetRule>
+{
+  using type = dbTechSameNetRule;
+};
+
 }  // namespace odb

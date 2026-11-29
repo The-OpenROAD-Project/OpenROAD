@@ -137,8 +137,8 @@ dbSet<dbScanChain> dbDft::getScanChains() const
 // User Code Begin dbDftPublicMethods
 void dbDft::reset()
 {
-  _dbDft* obj = (_dbDft*) this;
-  _dbBlock* block = (_dbBlock*) obj->getOwner();
+  _dbDft* obj = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(obj->getOwner());
 
   // Scan insts belong to the block, not to their scan list, so destroy them
   // before the chains that list them.
@@ -153,7 +153,7 @@ void dbDft::reset()
     }
   }
   for (dbScanInst* scan_inst : scan_insts) {
-    _dbScanInst* obj_scan_inst = (_dbScanInst*) scan_inst;
+    _dbScanInst* obj_scan_inst = impl(scan_inst);
     // Drop the instance's lookup entry so dbInst::getScanInst() no longer
     // finds the destroyed scan inst.
     auto itr = block->inst_scan_inst_map_.find(obj_scan_inst->inst_);

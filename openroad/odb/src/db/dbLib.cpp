@@ -3,6 +3,8 @@
 
 #include "dbLib.h"
 
+#include <fmt/format.h>
+
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -113,16 +115,19 @@ _dbLib::_dbLib(_dbDatabase* db)
   name_ = nullptr;
 
   master_tbl_ = new dbTable<_dbMaster>(
-      db, this, (GetObjTbl_t) &_dbLib::getObjectTable, dbMasterObj);
+      db, this, static_cast<GetObjTbl_t>(&_dbLib::getObjectTable), dbMasterObj);
 
   site_tbl_ = new dbTable<_dbSite>(
-      db, this, (GetObjTbl_t) &_dbLib::getObjectTable, dbSiteObj);
+      db, this, static_cast<GetObjTbl_t>(&_dbLib::getObjectTable), dbSiteObj);
 
   prop_tbl_ = new dbTable<_dbProperty>(
-      db, this, (GetObjTbl_t) &_dbLib::getObjectTable, dbPropertyObj);
+      db,
+      this,
+      static_cast<GetObjTbl_t>(&_dbLib::getObjectTable),
+      dbPropertyObj);
 
-  name_cache_
-      = new _dbNameCache(db, this, (GetObjTbl_t) &_dbLib::getObjectTable);
+  name_cache_ = new _dbNameCache(
+      db, this, static_cast<GetObjTbl_t>(&_dbLib::getObjectTable));
 
   prop_itr_ = new dbPropertyItr(prop_tbl_);
 
@@ -139,7 +144,7 @@ _dbLib::~_dbLib()
   delete prop_itr_;
 
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 }
 
@@ -211,20 +216,20 @@ dbObjectTable* _dbLib::getObjectTable(dbObjectType type)
 
 std::string dbLib::getName() const
 {
-  const _dbLib* lib = (const _dbLib*) this;
+  const _dbLib* lib = impl(this);
   return lib->name_;
 }
 
 const char* dbLib::getConstName() const
 {
-  const _dbLib* lib = (const _dbLib*) this;
+  const _dbLib* lib = impl(this);
   return lib->name_;
 }
 
 dbTech* dbLib::getTech() const
 {
-  const _dbLib* lib = (const _dbLib*) this;
-  return (dbTech*) lib->getTech();
+  const _dbLib* lib = impl(this);
+  return pub(lib->getTech());
 }
 
 _dbTech* _dbLib::getTech() const
@@ -235,99 +240,99 @@ _dbTech* _dbLib::getTech() const
 
 int dbLib::getDbUnitsPerMicron() const
 {
-  const _dbLib* lib = (const _dbLib*) this;
+  const _dbLib* lib = impl(this);
   return lib->dbu_per_micron_;
 }
 
 dbSet<dbMaster> dbLib::getMasters() const
 {
-  const _dbLib* lib = (const _dbLib*) this;
+  const _dbLib* lib = impl(this);
   return dbSet<dbMaster>(lib, lib->master_tbl_);
 }
 
 dbMaster* dbLib::findMaster(const char* name) const
 {
-  const _dbLib* lib = (const _dbLib*) this;
-  return (dbMaster*) lib->master_hash_.find(name);
+  const _dbLib* lib = impl(this);
+  return pub(lib->master_hash_.find(name));
 }
 
 dbSet<dbSite> dbLib::getSites() const
 {
-  const _dbLib* lib = (const _dbLib*) this;
+  const _dbLib* lib = impl(this);
   return dbSet<dbSite>(lib, lib->site_tbl_);
 }
 
 dbSite* dbLib::findSite(const char* name) const
 {
-  const _dbLib* lib = (const _dbLib*) this;
-  return (dbSite*) lib->site_hash_.find(name);
+  const _dbLib* lib = impl(this);
+  return pub(lib->site_hash_.find(name));
 }
 
 int dbLib::getLefUnits() const
 {
-  const _dbLib* lib = (const _dbLib*) this;
+  const _dbLib* lib = impl(this);
   return lib->lef_units_;
 }
 
 void dbLib::setLefUnits(int units)
 {
-  _dbLib* lib = (_dbLib*) this;
+  _dbLib* lib = impl(this);
   lib->lef_units_ = units;
 }
 
 char dbLib::getHierarchyDelimiter() const
 {
-  _dbLib* lib = (_dbLib*) this;
+  const _dbLib* lib = impl(this);
   return lib->hier_delimiter_;
 }
 
 void dbLib::setBusDelimiters(char left, char right)
 {
-  _dbLib* lib = (_dbLib*) this;
+  _dbLib* lib = impl(this);
   lib->left_bus_delimiter_ = left;
   lib->right_bus_delimiter_ = right;
 }
 
 void dbLib::getBusDelimiters(char& left, char& right) const
 {
-  const _dbLib* lib = (const _dbLib*) this;
+  const _dbLib* lib = impl(this);
   left = lib->left_bus_delimiter_;
   right = lib->right_bus_delimiter_;
 }
 
-dbLib* dbLib::create(dbDatabase* db_,
+dbLib* dbLib::create(dbDatabase* db,
                      const char* name,
                      dbTech* tech,
-                     char hier_delimiter)
+                     char hierarchy_delimiter)
 {
-  if (db_->findLib(name)) {
+  if (db->findLib(name)) {
     return nullptr;
   }
 
   if (tech == nullptr) {
     return nullptr;
   }
-  _dbDatabase* db = (_dbDatabase*) db_;
-  _dbLib* lib = db->lib_tbl_->create();
+  _dbDatabase* db_impl = impl(db);
+  _dbLib* lib = db_impl->lib_tbl_->create();
   lib->name_ = safe_strdup(name);
-  lib->hier_delimiter_ = hier_delimiter;
+  lib->hier_delimiter_ = hierarchy_delimiter;
   lib->dbu_per_micron_ = tech->getDbUnitsPerMicron();
   lib->tech_ = tech->getId();
-  return (dbLib*) lib;
+  return pub(lib);
 }
 
-dbLib* dbLib::getLib(dbDatabase* db_, uint32_t dbid_)
+dbLib* dbLib::getLib(dbDatabase* db, uint32_t oid)
 {
-  _dbDatabase* db = (_dbDatabase*) db_;
-  return (dbLib*) db->lib_tbl_->getPtr(dbid_);
+  _dbDatabase* db_impl = impl(db);
+  return pub(db_impl->lib_tbl_->getPtr(oid));
 }
 
-void dbLib::destroy(dbLib* lib_)
+void dbLib::destroy(dbLib* lib)
 {
-  _dbLib* lib = (_dbLib*) lib_;
-  _dbDatabase* db = lib->getDatabase();
-  dbProperty::destroyProperties(lib);
-  db->lib_tbl_->destroy(lib);
+  _dbLib* lib_impl = impl(lib);
+  _dbDatabase* db = lib_impl->getDatabase();
+  dbProperty::destroyProperties(lib_impl);
+  db->lib_tbl_->destroy(lib_impl);
 }
 
 void _dbLib::collectMemInfo(MemInfo& info) const

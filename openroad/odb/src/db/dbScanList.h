@@ -33,5 +33,20 @@ class _dbScanList : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbScanList& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbScanList& obj);
+
+class dbScanList;
+
+template <>
+struct dbImplType<dbScanList>
+{
+  using type = _dbScanList;
+};
+
+template <>
+struct dbPublicType<_dbScanList>
+{
+  using type = dbScanList;
+};
+
 }  // namespace odb
    // Generator Code End Header

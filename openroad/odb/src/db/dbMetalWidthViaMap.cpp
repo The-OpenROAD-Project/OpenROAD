@@ -215,33 +215,33 @@ bool dbMetalWidthViaMap::isPgVia() const
 
 dbTechLayer* dbMetalWidthViaMap::getCutLayer() const
 {
-  _dbMetalWidthViaMap* obj = (_dbMetalWidthViaMap*) this;
+  const _dbMetalWidthViaMap* obj = impl(this);
   if (!obj->cut_layer_.isValid()) {
     return nullptr;
   }
-  dbTech* tech = (dbTech*) obj->getOwner();
+  dbTech* tech = static_cast<dbTech*>(obj->getOwner());
   return dbTechLayer::getTechLayer(tech, obj->cut_layer_);
 }
 
 dbMetalWidthViaMap* dbMetalWidthViaMap::create(dbTech* tech)
 {
-  _dbTech* _tech = (_dbTech*) tech;
+  _dbTech* _tech = impl(tech);
   _dbMetalWidthViaMap* via_map = _tech->metal_width_via_map_tbl_->create();
-  return (dbMetalWidthViaMap*) via_map;
+  return pub(via_map);
 }
 
 void dbMetalWidthViaMap::destroy(dbMetalWidthViaMap* via_map)
 {
-  _dbTech* tech = (_dbTech*) via_map->getImpl()->getOwner();
+  _dbTech* tech = static_cast<_dbTech*>(via_map->getImpl()->getOwner());
   dbProperty::destroyProperties(via_map);
-  tech->metal_width_via_map_tbl_->destroy((_dbMetalWidthViaMap*) via_map);
+  tech->metal_width_via_map_tbl_->destroy(impl(via_map));
 }
 
 dbMetalWidthViaMap* dbMetalWidthViaMap::getMetalWidthViaMap(dbTech* tech,
                                                             uint32_t dbid)
 {
-  _dbTech* _tech = (_dbTech*) tech;
-  return (dbMetalWidthViaMap*) _tech->metal_width_via_map_tbl_->getPtr(dbid);
+  _dbTech* _tech = impl(tech);
+  return pub(_tech->metal_width_via_map_tbl_->getPtr(dbid));
 }
 
 // User Code End dbMetalWidthViaMapPublicMethods

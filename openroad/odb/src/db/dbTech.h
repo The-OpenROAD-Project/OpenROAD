@@ -112,4 +112,18 @@ class _dbTech : public _dbObject
 dbOStream& operator<<(dbOStream& stream, const _dbTech& tech);
 dbIStream& operator>>(dbIStream& stream, _dbTech& tech);
 
+class dbTech;
+
+template <>
+struct dbImplType<dbTech>
+{
+  using type = _dbTech;
+};
+
+template <>
+struct dbPublicType<_dbTech>
+{
+  using type = dbTech;
+};
+
 }  // namespace odb

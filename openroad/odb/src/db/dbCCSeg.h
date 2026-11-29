@@ -100,4 +100,18 @@ inline dbIStream& operator>>(dbIStream& stream, _dbCCSeg& seg)
   return stream;
 }
 
+class dbCCSeg;
+
+template <>
+struct dbImplType<dbCCSeg>
+{
+  using type = _dbCCSeg;
+};
+
+template <>
+struct dbPublicType<_dbCCSeg>
+{
+  using type = dbCCSeg;
+};
+
 }  // namespace odb

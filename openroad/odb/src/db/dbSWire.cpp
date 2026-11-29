@@ -58,8 +58,8 @@ bool _dbSWire::operator<(const _dbSWire& rhs) const
   }
 
   if ((shield_ != 0) && (rhs.shield_ != 0)) {
-    _dbBlock* lhs_blk = (_dbBlock*) getOwner();
-    _dbBlock* rhs_blk = (_dbBlock*) rhs.getOwner();
+    _dbBlock* lhs_blk = static_cast<_dbBlock*>(getOwner());
+    _dbBlock* rhs_blk = static_cast<_dbBlock*>(rhs.getOwner());
     _dbNet* lhs_net = lhs_blk->net_tbl_->getPtr(net_);
     _dbNet* rhs_net = rhs_blk->net_tbl_->getPtr(rhs.net_);
     int r = strcmp(lhs_net->name_, rhs_net->name_);
@@ -83,21 +83,21 @@ bool _dbSWire::operator<(const _dbSWire& rhs) const
 void _dbSWire::addSBox(_dbSBox* box)
 {
   box->owner_ = getOID();
-  box->next_box_ = (uint32_t) wires_;
+  box->next_box_ = static_cast<uint32_t>(wires_);
   wires_ = box->getOID();
-  _dbBlock* block = (_dbBlock*) getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(getOwner());
   for (auto callback : block->callbacks_) {
-    callback->inDbSWireAddSBox((dbSBox*) box);
+    callback->inDbSWireAddSBox(pub(box));
   }
 }
 
 void _dbSWire::removeSBox(_dbSBox* box)
 {
-  _dbBlock* block = (_dbBlock*) getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(getOwner());
   uint32_t boxid = box->getOID();
   if (boxid == wires_) {
     // at head of list, need to move head
-    wires_ = (uint32_t) box->next_box_;
+    wires_ = static_cast<uint32_t>(box->next_box_);
   } else {
     // in the middle of the list, need to iterate and relink
     dbId<_dbSBox> id = wires_;
@@ -118,83 +118,83 @@ void _dbSWire::removeSBox(_dbSBox* box)
   }
 
   for (auto callback : block->callbacks_) {
-    callback->inDbSWireRemoveSBox((dbSBox*) box);
+    callback->inDbSWireRemoveSBox(pub(box));
   }
 }
 
 dbBlock* dbSWire::getBlock() const
 {
-  return (dbBlock*) getImpl()->getOwner();
+  return static_cast<dbBlock*>(getImpl()->getOwner());
 }
 
 dbNet* dbSWire::getNet() const
 {
-  const _dbSWire* wire = (const _dbSWire*) this;
-  _dbBlock* block = (_dbBlock*) wire->getOwner();
-  return (dbNet*) block->net_tbl_->getPtr(wire->net_);
+  const _dbSWire* wire = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(wire->getOwner());
+  return pub(block->net_tbl_->getPtr(wire->net_));
 }
 
 void dbSWire::setWireType(dbWireType type)
 {
-  _dbSWire* wire = (_dbSWire*) this;
+  _dbSWire* wire = impl(this);
   wire->flags_.wire_type = type.getValue();
 }
 
 dbWireType dbSWire::getWireType() const
 {
-  const _dbSWire* wire = (const _dbSWire*) this;
+  const _dbSWire* wire = impl(this);
   return wire->flags_.wire_type;
 }
 
 dbNet* dbSWire::getShield() const
 {
-  const _dbSWire* wire = (const _dbSWire*) this;
+  const _dbSWire* wire = impl(this);
 
   if (wire->shield_ == 0) {
     return nullptr;
   }
 
-  _dbBlock* block = (_dbBlock*) wire->getOwner();
-  return (dbNet*) block->net_tbl_->getPtr(wire->shield_);
+  _dbBlock* block = static_cast<_dbBlock*>(wire->getOwner());
+  return pub(block->net_tbl_->getPtr(wire->shield_));
 }
 
 dbSet<dbSBox> dbSWire::getWires() const
 {
-  const _dbSWire* wire = (const _dbSWire*) this;
-  _dbBlock* block = (_dbBlock*) wire->getOwner();
+  const _dbSWire* wire = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(wire->getOwner());
   return dbSet<dbSBox>(wire, block->sbox_itr_);
 }
 
-dbSWire* dbSWire::create(dbNet* net_, dbWireType type, dbNet* shield_)
+dbSWire* dbSWire::create(dbNet* net, dbWireType type, dbNet* shield)
 {
-  _dbNet* net = (_dbNet*) net_;
-  _dbNet* shield = (_dbNet*) shield_;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbNet* net_impl = impl(net);
+  _dbNet* shield_impl = impl(shield);
+  _dbBlock* block = static_cast<_dbBlock*>(net_impl->getOwner());
 
   _dbSWire* wire = block->swire_tbl_->create();
   wire->flags_.wire_type = type.getValue();
-  wire->net_ = net->getOID();
-  wire->next_swire_ = net->swires_;
-  net->swires_ = wire->getOID();
+  wire->net_ = net_impl->getOID();
+  wire->next_swire_ = net_impl->swires_;
+  net_impl->swires_ = wire->getOID();
 
-  if (shield) {
-    wire->shield_ = shield->getOID();
+  if (shield_impl) {
+    wire->shield_ = shield_impl->getOID();
   }
   for (auto callback : block->callbacks_) {
-    callback->inDbSWireCreate((dbSWire*) wire);
+    callback->inDbSWireCreate(pub(wire));
   }
-  return (dbSWire*) wire;
+  return pub(wire);
 }
 
 static void destroySBoxes(_dbSWire* wire)
 {
-  _dbBlock* block = (_dbBlock*) wire->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(wire->getOwner());
   dbId<_dbSBox> id = wire->wires_;
   if (id == 0) {
     return;
   }
   for (auto callback : block->callbacks_) {
-    callback->inDbSWirePreDestroySBoxes((dbSWire*) wire);
+    callback->inDbSWirePreDestroySBoxes(pub(wire));
   }
   while (id != 0) {
     _dbSBox* box = block->sbox_tbl_->getPtr(id);
@@ -205,21 +205,21 @@ static void destroySBoxes(_dbSWire* wire)
   }
   block->invalidate_bbox();
   for (auto callback : block->callbacks_) {
-    callback->inDbSWirePostDestroySBoxes((dbSWire*) wire);
+    callback->inDbSWirePostDestroySBoxes(pub(wire));
   }
 }
 
-void dbSWire::destroy(dbSWire* wire_)
+void dbSWire::destroy(dbSWire* swire)
 {
-  _dbSWire* wire = (_dbSWire*) wire_;
-  _dbBlock* block = (_dbBlock*) wire->getOwner();
+  _dbSWire* wire = impl(swire);
+  _dbBlock* block = static_cast<_dbBlock*>(wire->getOwner());
   _dbNet* net = block->net_tbl_->getPtr(wire->net_);
   _dbSWire* prev = nullptr;
   dbId<_dbSWire> id;
   // destroy the sboxes
   destroySBoxes(wire);
   for (auto callback : block->callbacks_) {
-    callback->inDbSWireDestroy(wire_);
+    callback->inDbSWireDestroy(swire);
   }
   // unlink the swire
   for (id = net->swires_; id != 0; id = prev->next_swire_) {
@@ -248,10 +248,10 @@ dbSet<dbSWire>::iterator dbSWire::destroy(dbSet<dbSWire>::iterator& itr)
   return next;
 }
 
-dbSWire* dbSWire::getSWire(dbBlock* block_, uint32_t dbid_)
+dbSWire* dbSWire::getSWire(dbBlock* block, uint32_t oid)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbSWire*) block->swire_tbl_->getPtr(dbid_);
+  _dbBlock* block_impl = impl(block);
+  return pub(block_impl->swire_tbl_->getPtr(oid));
 }
 
 void _dbSWire::collectMemInfo(MemInfo& info) const

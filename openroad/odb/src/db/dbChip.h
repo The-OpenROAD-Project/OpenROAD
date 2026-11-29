@@ -100,5 +100,20 @@ class _dbChip : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbChip& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbChip& obj);
+
+class dbChip;
+
+template <>
+struct dbImplType<dbChip>
+{
+  using type = _dbChip;
+};
+
+template <>
+struct dbPublicType<_dbChip>
+{
+  using type = dbChip;
+};
+
 }  // namespace odb
 // Generator Code End Header

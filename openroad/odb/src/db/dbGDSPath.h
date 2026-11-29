@@ -39,5 +39,20 @@ class _dbGDSPath : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbGDSPath& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbGDSPath& obj);
+
+class dbGDSPath;
+
+template <>
+struct dbImplType<dbGDSPath>
+{
+  using type = _dbGDSPath;
+};
+
+template <>
+struct dbPublicType<_dbGDSPath>
+{
+  using type = dbGDSPath;
+};
+
 }  // namespace odb
    // Generator Code End Header

@@ -46,7 +46,7 @@ class _dbNameCache
   dbHashTable<_dbName> name_hash_;
 };
 
-dbOStream& operator<<(dbOStream& stream, const _dbNameCache& net);
-dbIStream& operator>>(dbIStream& stream, _dbNameCache& net);
+dbOStream& operator<<(dbOStream& stream, const _dbNameCache& cache);
+dbIStream& operator>>(dbIStream& stream, _dbNameCache& cache);
 
 }  // namespace odb

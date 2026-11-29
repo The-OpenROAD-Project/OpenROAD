@@ -123,52 +123,49 @@ int dbChipConn::getThickness() const
 
 dbChip* dbChipConn::getParentChip() const
 {
-  _dbChipConn* obj = (_dbChipConn*) this;
-  _dbDatabase* _db = (_dbDatabase*) obj->getOwner();
-  return (dbChip*) _db->chip_tbl_->getPtr(obj->chip_);
+  const _dbChipConn* obj = impl(this);
+  _dbDatabase* _db = static_cast<_dbDatabase*>(obj->getOwner());
+  return pub(_db->chip_tbl_->getPtr(obj->chip_));
 }
 
 dbChipRegionInst* dbChipConn::getTopRegion() const
 {
-  _dbChipConn* obj = (_dbChipConn*) this;
-  _dbDatabase* _db = (_dbDatabase*) obj->getOwner();
-  return (dbChipRegionInst*) _db->chip_region_inst_tbl_->getPtr(
-      obj->top_region_);
+  const _dbChipConn* obj = impl(this);
+  _dbDatabase* _db = static_cast<_dbDatabase*>(obj->getOwner());
+  return pub(_db->chip_region_inst_tbl_->getPtr(obj->top_region_));
 }
 
 dbChipRegionInst* dbChipConn::getBottomRegion() const
 {
-  _dbChipConn* obj = (_dbChipConn*) this;
-  _dbDatabase* _db = (_dbDatabase*) obj->getOwner();
+  const _dbChipConn* obj = impl(this);
+  _dbDatabase* _db = static_cast<_dbDatabase*>(obj->getOwner());
   if (!obj->bottom_region_.isValid()) {
     return nullptr;
   }
-  return (dbChipRegionInst*) _db->chip_region_inst_tbl_->getPtr(
-      obj->bottom_region_);
+  return pub(_db->chip_region_inst_tbl_->getPtr(obj->bottom_region_));
 }
 
 std::vector<dbChipInst*> dbChipConn::getTopRegionPath() const
 {
-  _dbChipConn* obj = (_dbChipConn*) this;
-  _dbDatabase* _db = (_dbDatabase*) obj->getOwner();
+  const _dbChipConn* obj = impl(this);
+  _dbDatabase* _db = static_cast<_dbDatabase*>(obj->getOwner());
   std::vector<dbChipInst*> top_region_path;
   top_region_path.reserve(obj->top_region_path_.size());
   for (const auto& chipinst_id : obj->top_region_path_) {
-    top_region_path.emplace_back(
-        (dbChipInst*) _db->chip_inst_tbl_->getPtr(chipinst_id));
+    top_region_path.emplace_back(pub(_db->chip_inst_tbl_->getPtr(chipinst_id)));
   }
   return top_region_path;
 }
 
 std::vector<dbChipInst*> dbChipConn::getBottomRegionPath() const
 {
-  _dbChipConn* obj = (_dbChipConn*) this;
-  _dbDatabase* _db = (_dbDatabase*) obj->getOwner();
+  const _dbChipConn* obj = impl(this);
+  _dbDatabase* _db = static_cast<_dbDatabase*>(obj->getOwner());
   std::vector<dbChipInst*> bottom_region_path;
   bottom_region_path.reserve(obj->bottom_region_path_.size());
   for (const auto& chipinst_id : obj->bottom_region_path_) {
     bottom_region_path.emplace_back(
-        (dbChipInst*) _db->chip_inst_tbl_->getPtr(chipinst_id));
+        pub(_db->chip_inst_tbl_->getPtr(chipinst_id)));
   }
   return bottom_region_path;
 }
@@ -177,7 +174,8 @@ static std::vector<dbId<_dbChipInst>> extractChipInstsPath(
     dbChip* parent_chip,
     const std::vector<dbChipInst*>& chip_insts)
 {
-  _dbDatabase* _db = (_dbDatabase*) parent_chip->getImpl()->getOwner();
+  _dbDatabase* _db
+      = static_cast<_dbDatabase*>(parent_chip->getImpl()->getOwner());
   utl::Logger* logger = _db->getLogger();
   std::vector<dbId<_dbChipInst>> chip_insts_path;
   chip_insts_path.reserve(chip_insts.size());
@@ -207,7 +205,8 @@ dbChipConn* dbChipConn::create(
   if (parent_chip == nullptr) {
     return nullptr;
   }
-  _dbDatabase* _db = (_dbDatabase*) parent_chip->getImpl()->getOwner();
+  _dbDatabase* _db
+      = static_cast<_dbDatabase*>(parent_chip->getImpl()->getOwner());
   if (top_region == nullptr || top_region_path.empty()) {
     _db->getLogger()->error(utl::ODB,
                             511,
@@ -239,8 +238,8 @@ dbChipConn* dbChipConn::create(
         "does not match bottom region",
         name);
   }
-  _dbChipConn* obj = (_dbChipConn*) _db->chip_conn_tbl_->create();
-  _dbChip* chip = (_dbChip*) parent_chip;
+  _dbChipConn* obj = static_cast<_dbChipConn*>(_db->chip_conn_tbl_->create());
+  _dbChip* chip = impl(parent_chip);
   obj->name_ = name;
   obj->thickness_ = 0;
   obj->chip_ = chip->getOID();
@@ -256,15 +255,15 @@ dbChipConn* dbChipConn::create(
 
   obj->chip_conn_next_ = chip->conns_;
   chip->conns_ = obj->getOID();
-  return (dbChipConn*) obj;
+  return pub(obj);
 }
 
 void dbChipConn::destroy(dbChipConn* chipConn)
 {
-  _dbChipConn* obj = (_dbChipConn*) chipConn;
-  _dbDatabase* _db = (_dbDatabase*) obj->getOwner();
+  _dbChipConn* obj = impl(chipConn);
+  _dbDatabase* _db = static_cast<_dbDatabase*>(obj->getOwner());
   // Remove from chip's list of connections
-  _dbChip* chip = (_dbChip*) chipConn->getParentChip();
+  _dbChip* chip = impl(chipConn->getParentChip());
   if (chip->conns_ == obj->getOID()) {
     chip->conns_ = obj->chip_conn_next_;
   } else {

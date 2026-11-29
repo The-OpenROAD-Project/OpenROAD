@@ -15,11 +15,10 @@
 #include "dbGDSPath.h"
 #include "dbGDSSRef.h"
 #include "dbGDSText.h"
-#include "dbHashTable.hpp"
+#include "dbHashTable.hpp"  // IWYU pragma: keep
 #include "dbTable.h"
 #include "odb/db.h"
 #include "odb/dbSet.h"
-#include "odb/dbTypes.h"
 // User Code Begin Includes
 #include "dbCommon.h"
 #include "odb/dbObject.h"
@@ -231,33 +230,33 @@ dbSet<dbGDSText> dbGDSStructure::getGDSTexts() const
 
 // User Code Begin dbGDSStructurePublicMethods
 
-dbGDSStructure* dbGDSStructure::create(dbGDSLib* lib_, const char* name_)
+dbGDSStructure* dbGDSStructure::create(dbGDSLib* lib, const char* name)
 {
-  if (lib_->findGDSStructure(name_)) {
+  if (lib->findGDSStructure(name)) {
     return nullptr;
   }
 
-  _dbGDSLib* lib = (_dbGDSLib*) lib_;
-  _dbGDSStructure* structure = lib->gdsstructure_tbl_->create();
-  structure->name_ = safe_strdup(name_);
+  _dbGDSLib* lib_impl = impl(lib);
+  _dbGDSStructure* structure = lib_impl->gdsstructure_tbl_->create();
+  structure->name_ = safe_strdup(name);
 
   // TODO: ID for structure
 
-  lib->gdsstructure_hash_.insert(structure);
-  return (dbGDSStructure*) structure;
+  lib_impl->gdsstructure_hash_.insert(structure);
+  return pub(structure);
 }
 
 void dbGDSStructure::destroy(dbGDSStructure* structure)
 {
-  _dbGDSStructure* str_impl = (_dbGDSStructure*) structure;
-  _dbGDSLib* lib = (_dbGDSLib*) structure->getGDSLib();
+  _dbGDSStructure* str_impl = impl(structure);
+  _dbGDSLib* lib = impl(structure->getGDSLib());
   lib->gdsstructure_hash_.remove(str_impl);
   lib->gdsstructure_tbl_->destroy(str_impl);
 }
 
 dbGDSLib* dbGDSStructure::getGDSLib() const
 {
-  return (dbGDSLib*) getImpl()->getOwner();
+  return static_cast<dbGDSLib*>(getImpl()->getOwner());
 }
 
 // User Code End dbGDSStructurePublicMethods

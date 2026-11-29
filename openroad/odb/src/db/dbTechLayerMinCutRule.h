@@ -54,5 +54,20 @@ class _dbTechLayerMinCutRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerMinCutRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerMinCutRule& obj);
+
+class dbTechLayerMinCutRule;
+
+template <>
+struct dbImplType<dbTechLayerMinCutRule>
+{
+  using type = _dbTechLayerMinCutRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerMinCutRule>
+{
+  using type = dbTechLayerMinCutRule;
+};
+
 }  // namespace odb
    // Generator Code End Header

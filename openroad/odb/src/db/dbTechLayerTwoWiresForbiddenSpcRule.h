@@ -44,5 +44,20 @@ dbIStream& operator>>(dbIStream& stream,
                       _dbTechLayerTwoWiresForbiddenSpcRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerTwoWiresForbiddenSpcRule& obj);
+
+class dbTechLayerTwoWiresForbiddenSpcRule;
+
+template <>
+struct dbImplType<dbTechLayerTwoWiresForbiddenSpcRule>
+{
+  using type = _dbTechLayerTwoWiresForbiddenSpcRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerTwoWiresForbiddenSpcRule>
+{
+  using type = dbTechLayerTwoWiresForbiddenSpcRule;
+};
+
 }  // namespace odb
    // Generator Code End Header

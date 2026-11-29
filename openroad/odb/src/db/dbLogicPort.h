@@ -34,5 +34,20 @@ class _dbLogicPort : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbLogicPort& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbLogicPort& obj);
+
+class dbLogicPort;
+
+template <>
+struct dbImplType<dbLogicPort>
+{
+  using type = _dbLogicPort;
+};
+
+template <>
+struct dbPublicType<_dbLogicPort>
+{
+  using type = dbLogicPort;
+};
+
 }  // namespace odb
    // Generator Code End Header

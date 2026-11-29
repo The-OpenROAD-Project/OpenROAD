@@ -36,5 +36,20 @@ class _dbUnfoldedChipBumpInst : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbUnfoldedChipBumpInst& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbUnfoldedChipBumpInst& obj);
+
+class dbUnfoldedChipBumpInst;
+
+template <>
+struct dbImplType<dbUnfoldedChipBumpInst>
+{
+  using type = _dbUnfoldedChipBumpInst;
+};
+
+template <>
+struct dbPublicType<_dbUnfoldedChipBumpInst>
+{
+  using type = dbUnfoldedChipBumpInst;
+};
+
 }  // namespace odb
 // Generator Code End Header

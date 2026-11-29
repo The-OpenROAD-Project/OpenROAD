@@ -12,10 +12,10 @@
 #include "dbBox.h"
 #include "dbCore.h"
 #include "dbDatabase.h"
-#include "dbGroupInstItr.h"
-#include "dbGroupItr.h"
-#include "dbGroupModInstItr.h"
-#include "dbHashTable.hpp"
+#include "dbGroupInstItr.h"     // IWYU pragma: keep
+#include "dbGroupItr.h"         // IWYU pragma: keep
+#include "dbGroupModInstItr.h"  // IWYU pragma: keep
+#include "dbHashTable.hpp"      // IWYU pragma: keep
 #include "dbInst.h"
 #include "dbModInst.h"
 #include "dbNet.h"
@@ -211,22 +211,22 @@ _dbBlock* groupBlock(dbGroup* group)
 
 void dbGroup::setType(dbGroupType type)
 {
-  _dbGroup* obj = (_dbGroup*) this;
+  _dbGroup* obj = impl(this);
 
-  obj->flags_.type = (uint32_t) type;
+  obj->flags_.type = static_cast<uint32_t>(type);
 }
 
 dbGroupType dbGroup::getType() const
 {
-  _dbGroup* obj = (_dbGroup*) this;
+  const _dbGroup* obj = impl(this);
 
-  return (dbGroupType::Value) obj->flags_.type;
+  return static_cast<dbGroupType::Value>(obj->flags_.type);
 }
 
 void dbGroup::addModInst(dbModInst* modinst)
 {
-  _dbGroup* _group = (_dbGroup*) this;
-  _dbModInst* _modinst = (_dbModInst*) modinst;
+  _dbGroup* _group = impl(this);
+  _dbModInst* _modinst = impl(modinst);
   if (_modinst->group_ != 0) {
     modinst->getGroup()->removeModInst(modinst);
   }
@@ -240,12 +240,12 @@ void dbGroup::addModInst(dbModInst* modinst)
 
 void dbGroup::removeModInst(dbModInst* modinst)
 {
-  _dbGroup* _group = (_dbGroup*) this;
-  _dbModInst* _modinst = (_dbModInst*) modinst;
+  _dbGroup* _group = impl(this);
+  _dbModInst* _modinst = impl(modinst);
   if (_modinst->group_ != _group->getOID()) {
     return;
   }
-  _dbBlock* _block = (_dbBlock*) _group->getOwner();
+  _dbBlock* _block = static_cast<_dbBlock*>(_group->getOwner());
   uint32_t id = _modinst->getOID();
   _dbModInst* prev = nullptr;
   uint32_t cur = _group->modinsts_;
@@ -271,15 +271,15 @@ void dbGroup::removeModInst(dbModInst* modinst)
 
 dbSet<dbModInst> dbGroup::getModInsts() const
 {
-  const _dbGroup* _group = (const _dbGroup*) this;
-  _dbBlock* block = (_dbBlock*) _group->getOwner();
+  const _dbGroup* _group = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(_group->getOwner());
   return dbSet<dbModInst>(_group, block->group_modinst_itr_);
 }
 
 void dbGroup::addInst(dbInst* inst)
 {
-  _dbGroup* _group = (_dbGroup*) this;
-  _dbInst* _inst = (_dbInst*) inst;
+  _dbGroup* _group = impl(this);
+  _dbInst* _inst = impl(inst);
   if (_inst->group_ != 0) {
     inst->getGroup()->removeInst(inst);
   }
@@ -293,12 +293,12 @@ void dbGroup::addInst(dbInst* inst)
 
 void dbGroup::removeInst(dbInst* inst)
 {
-  _dbGroup* _group = (_dbGroup*) this;
-  _dbInst* _inst = (_dbInst*) inst;
+  _dbGroup* _group = impl(this);
+  _dbInst* _inst = impl(inst);
   if (_inst->group_ != _group->getOID()) {
     return;
   }
-  _dbBlock* _block = (_dbBlock*) _group->getOwner();
+  _dbBlock* _block = static_cast<_dbBlock*>(_group->getOwner());
   uint32_t id = _inst->getOID();
   _dbInst* prev = nullptr;
   uint32_t cur = _group->insts_;
@@ -324,34 +324,34 @@ void dbGroup::removeInst(dbInst* inst)
 
 dbSet<dbInst> dbGroup::getInsts() const
 {
-  const _dbGroup* _group = (const _dbGroup*) this;
-  _dbBlock* block = (_dbBlock*) _group->getOwner();
+  const _dbGroup* _group = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(_group->getOwner());
   return dbSet<dbInst>(_group, block->group_inst_itr_);
 }
 
-void dbGroup::addGroup(dbGroup* child)
+void dbGroup::addGroup(dbGroup* group)
 {
-  _dbGroup* _group = (_dbGroup*) this;
-  _dbGroup* _child = (_dbGroup*) child;
+  _dbGroup* _group = impl(this);
+  _dbGroup* _child = impl(group);
   if (_child->parent_group_ != 0) {
-    child->getParentGroup()->removeGroup(child);
+    group->getParentGroup()->removeGroup(group);
   }
   _child->parent_group_ = _group->getOID();
   _child->group_next_ = _group->groups_;
   _group->groups_ = _child->getOID();
   for (auto callback : groupBlock(this)->callbacks_) {
-    callback->inDbGroupAddGroup(this, child);
+    callback->inDbGroupAddGroup(this, group);
   }
 }
 
-void dbGroup::removeGroup(dbGroup* child)
+void dbGroup::removeGroup(dbGroup* group)
 {
-  _dbGroup* _group = (_dbGroup*) this;
-  _dbGroup* _child = (_dbGroup*) child;
+  _dbGroup* _group = impl(this);
+  _dbGroup* _child = impl(group);
   if (_child->parent_group_ != _group->getOID()) {
     return;
   }
-  _dbBlock* _block = (_dbBlock*) _group->getOwner();
+  _dbBlock* _block = static_cast<_dbBlock*>(_group->getOwner());
   uint32_t id = _child->getOID();
   _dbGroup* prev = nullptr;
   uint32_t cur = _group->groups_;
@@ -371,21 +371,21 @@ void dbGroup::removeGroup(dbGroup* child)
   _child->parent_group_ = 0;
   _child->group_next_ = 0;
   for (auto callback : groupBlock(this)->callbacks_) {
-    callback->inDbGroupRemoveGroup(this, child);
+    callback->inDbGroupRemoveGroup(this, group);
   }
 }
 
 dbSet<dbGroup> dbGroup::getGroups() const
 {
-  const _dbGroup* _group = (const _dbGroup*) this;
-  _dbBlock* block = (_dbBlock*) _group->getOwner();
+  const _dbGroup* _group = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(_group->getOwner());
   return dbSet<dbGroup>(_group, block->group_itr_);
 }
 
 void dbGroup::addPowerNet(dbNet* net)
 {
-  _dbGroup* _group = (_dbGroup*) this;
-  _dbNet* _net = (_dbNet*) net;
+  _dbGroup* _group = impl(this);
+  _dbNet* _net = impl(net);
   const dbId<_dbNet> net_oid(_net->getOID());
   for (const dbId<_dbNet>& _child : _group->power_nets_) {
     if (_child == net_oid) {
@@ -406,8 +406,8 @@ void dbGroup::addPowerNet(dbNet* net)
 
 void dbGroup::addGroundNet(dbNet* net)
 {
-  _dbGroup* _group = (_dbGroup*) this;
-  _dbNet* _net = (_dbNet*) net;
+  _dbGroup* _group = impl(this);
+  _dbNet* _net = impl(net);
   const dbId<_dbNet> net_oid(_net->getOID());
   for (const dbId<_dbNet>& _child : _group->ground_nets_) {
     if (_child == net_oid) {
@@ -428,8 +428,8 @@ void dbGroup::addGroundNet(dbNet* net)
 
 void dbGroup::removeNet(dbNet* net)
 {
-  _dbGroup* _group = (_dbGroup*) this;
-  _dbNet* _net = (_dbNet*) net;
+  _dbGroup* _group = impl(this);
+  _dbNet* _net = impl(net);
   const dbId<_dbNet> net_oid(_net->getOID());
   bool found = false;
   if (auto it = std::ranges::find(_group->power_nets_, net_oid);
@@ -452,21 +452,21 @@ void dbGroup::removeNet(dbNet* net)
 
 dbSet<dbNet> dbGroup::getPowerNets() const
 {
-  const _dbGroup* _group = (const _dbGroup*) this;
-  _dbBlock* _block = (_dbBlock*) _group->getOwner();
+  const _dbGroup* _group = impl(this);
+  _dbBlock* _block = static_cast<_dbBlock*>(_group->getOwner());
   return dbSet<dbNet>(_group, _block->group_power_net_itr_);
 }
 
 dbSet<dbNet> dbGroup::getGroundNets() const
 {
-  const _dbGroup* _group = (const _dbGroup*) this;
-  _dbBlock* _block = (_dbBlock*) _group->getOwner();
+  const _dbGroup* _group = impl(this);
+  _dbBlock* _block = static_cast<_dbBlock*>(_group->getOwner());
   return dbSet<dbNet>(_group, _block->group_ground_net_itr_);
 }
 
 dbGroup* dbGroup::create(dbBlock* block, const char* name)
 {
-  _dbBlock* _block = (_dbBlock*) block;
+  _dbBlock* _block = impl(block);
   if (_block->group_hash_.hasMember(name)) {
     return nullptr;
   }
@@ -477,13 +477,13 @@ dbGroup* dbGroup::create(dbBlock* block, const char* name)
   for (auto callback : _block->callbacks_) {
     callback->inDbGroupCreate(reinterpret_cast<dbGroup*>(_group));
   }
-  return (dbGroup*) _group;
+  return pub(_group);
 }
 
 dbGroup* dbGroup::create(dbGroup* parent, const char* name)
 {
-  _dbGroup* _parent = (_dbGroup*) parent;
-  _dbBlock* _block = (_dbBlock*) _parent->getOwner();
+  _dbGroup* _parent = impl(parent);
+  _dbBlock* _block = static_cast<_dbBlock*>(_parent->getOwner());
   if (_block->group_hash_.hasMember(name)) {
     return nullptr;
   }
@@ -494,14 +494,14 @@ dbGroup* dbGroup::create(dbGroup* parent, const char* name)
   for (auto callback : _block->callbacks_) {
     callback->inDbGroupCreate(reinterpret_cast<dbGroup*>(_group));
   }
-  parent->addGroup((dbGroup*) _group);
-  return (dbGroup*) _group;
+  parent->addGroup(pub(_group));
+  return pub(_group);
 }
 
-dbGroup* dbGroup::create(dbRegion* region, const char* name)
+dbGroup* dbGroup::create(dbRegion* parent, const char* name)
 {
-  _dbRegion* _region = (_dbRegion*) region;
-  _dbBlock* _block = (_dbBlock*) _region->getOwner();
+  _dbRegion* _region = impl(parent);
+  _dbBlock* _block = static_cast<_dbBlock*>(_region->getOwner());
   if (_block->group_hash_.hasMember(name)) {
     return nullptr;
   }
@@ -512,14 +512,14 @@ dbGroup* dbGroup::create(dbRegion* region, const char* name)
   for (auto callback : _block->callbacks_) {
     callback->inDbGroupCreate(reinterpret_cast<dbGroup*>(_group));
   }
-  region->addGroup((dbGroup*) _group);
-  return (dbGroup*) _group;
+  parent->addGroup(pub(_group));
+  return pub(_group);
 }
 
 void dbGroup::destroy(dbGroup* group)
 {
-  _dbGroup* _group = (_dbGroup*) group;
-  _dbBlock* block = (_dbBlock*) _group->getOwner();
+  _dbGroup* _group = impl(group);
+  _dbBlock* block = static_cast<_dbBlock*>(_group->getOwner());
   while (!group->getInsts().empty()) {
     group->removeInst(*group->getInsts().begin());
   }
@@ -547,8 +547,8 @@ void dbGroup::destroy(dbGroup* group)
 
 dbGroup* dbGroup::getGroup(dbBlock* block_, uint32_t dbid_)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbGroup*) block->group_tbl_->getPtr(dbid_);
+  _dbBlock* block = impl(block_);
+  return pub(block->group_tbl_->getPtr(dbid_));
 }
 
 // User Code End dbGroupPublicMethods

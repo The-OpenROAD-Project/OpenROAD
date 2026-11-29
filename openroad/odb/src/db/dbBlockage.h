@@ -84,4 +84,18 @@ inline dbIStream& operator>>(dbIStream& stream, _dbBlockage& blockage)
   return stream;
 }
 
+class dbBlockage;
+
+template <>
+struct dbImplType<dbBlockage>
+{
+  using type = _dbBlockage;
+};
+
+template <>
+struct dbPublicType<_dbBlockage>
+{
+  using type = dbBlockage;
+};
+
 }  // namespace odb

@@ -50,5 +50,20 @@ class _dbModNet : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbModNet& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbModNet& obj);
+
+class dbModNet;
+
+template <>
+struct dbImplType<dbModNet>
+{
+  using type = _dbModNet;
+};
+
+template <>
+struct dbPublicType<_dbModNet>
+{
+  using type = dbModNet;
+};
+
 }  // namespace odb
    // Generator Code End Header

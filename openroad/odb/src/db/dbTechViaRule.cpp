@@ -16,7 +16,6 @@
 #include "dbTechLayer.h"
 #include "dbTechVia.h"
 #include "odb/db.h"
-#include "odb/dbSet.h"
 
 namespace odb {
 
@@ -69,13 +68,13 @@ _dbTechViaRule::_dbTechViaRule(_dbDatabase*)
 _dbTechViaRule::~_dbTechViaRule()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 }
 
 dbOStream& operator<<(dbOStream& stream, const _dbTechViaRule& v)
 {
-  uint32_t* bit_field = (uint32_t*) &v.flags_;
+  const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&v.flags_);
   stream << *bit_field;
   stream << v.name_;
   stream << v.layer_rules_;
@@ -85,7 +84,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbTechViaRule& v)
 
 dbIStream& operator>>(dbIStream& stream, _dbTechViaRule& v)
 {
-  uint32_t* bit_field = (uint32_t*) &v.flags_;
+  uint32_t* bit_field = reinterpret_cast<uint32_t*>(&v.flags_);
   stream >> *bit_field;
   stream >> v.name_;
   stream >> v.layer_rules_;
@@ -101,26 +100,26 @@ dbIStream& operator>>(dbIStream& stream, _dbTechViaRule& v)
 
 std::string dbTechViaRule::getName() const
 {
-  const _dbTechViaRule* via = (const _dbTechViaRule*) this;
+  const _dbTechViaRule* via = impl(this);
   return via->name_;
 }
 
 void dbTechViaRule::addVia(dbTechVia* via)
 {
-  _dbTechViaRule* rule = (_dbTechViaRule*) this;
+  _dbTechViaRule* rule = impl(this);
   rule->vias_.push_back(via->getImpl()->getOID());
 }
 
 uint32_t dbTechViaRule::getViaCount() const
 {
-  const _dbTechViaRule* rule = (const _dbTechViaRule*) this;
+  const _dbTechViaRule* rule = impl(this);
   return rule->vias_.size();
 }
 
 dbTechVia* dbTechViaRule::getVia(uint32_t idx) const
 {
-  const _dbTechViaRule* rule = (const _dbTechViaRule*) this;
-  dbTech* tech = (dbTech*) rule->getOwner();
+  const _dbTechViaRule* rule = impl(this);
+  dbTech* tech = static_cast<dbTech*>(rule->getOwner());
 
   if (idx >= rule->vias_.size()) {
     return nullptr;
@@ -132,14 +131,14 @@ dbTechVia* dbTechViaRule::getVia(uint32_t idx) const
 
 uint32_t dbTechViaRule::getViaLayerRuleCount() const
 {
-  const _dbTechViaRule* rule = (const _dbTechViaRule*) this;
+  const _dbTechViaRule* rule = impl(this);
   return rule->layer_rules_.size();
 }
 
 dbTechViaLayerRule* dbTechViaRule::getViaLayerRule(uint32_t idx) const
 {
-  const _dbTechViaRule* rule = (const _dbTechViaRule*) this;
-  dbTech* tech = (dbTech*) rule->getOwner();
+  const _dbTechViaRule* rule = impl(this);
+  dbTech* tech = static_cast<dbTech*>(rule->getOwner());
 
   if (idx >= rule->layer_rules_.size()) {
     return nullptr;
@@ -149,22 +148,22 @@ dbTechViaLayerRule* dbTechViaRule::getViaLayerRule(uint32_t idx) const
   return dbTechViaLayerRule::getTechViaLayerRule(tech, id);
 }
 
-dbTechViaRule* dbTechViaRule::create(dbTech* tech_, const char* name)
+dbTechViaRule* dbTechViaRule::create(dbTech* tech, const char* name)
 {
-  if (tech_->findViaRule(name)) {
+  if (tech->findViaRule(name)) {
     return nullptr;
   }
 
-  _dbTech* tech = (_dbTech*) tech_;
-  _dbTechViaRule* rule = tech->via_rule_tbl_->create();
+  _dbTech* tech_impl = impl(tech);
+  _dbTechViaRule* rule = tech_impl->via_rule_tbl_->create();
   rule->name_ = safe_strdup(name);
-  return (dbTechViaRule*) rule;
+  return pub(rule);
 }
 
-dbTechViaRule* dbTechViaRule::getTechViaRule(dbTech* tech_, uint32_t dbid_)
+dbTechViaRule* dbTechViaRule::getTechViaRule(dbTech* tech, uint32_t oid)
 {
-  _dbTech* tech = (_dbTech*) tech_;
-  return (dbTechViaRule*) tech->via_rule_tbl_->getPtr(dbid_);
+  _dbTech* tech_impl = impl(tech);
+  return pub(tech_impl->via_rule_tbl_->getPtr(oid));
 }
 
 void _dbTechViaRule::collectMemInfo(MemInfo& info) const

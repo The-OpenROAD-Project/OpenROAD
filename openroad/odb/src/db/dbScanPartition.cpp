@@ -65,6 +65,8 @@ dbOStream& operator<<(dbOStream& stream, const _dbScanPartition& obj)
 
 dbObjectTable* _dbScanPartition::getObjectTable(dbObjectType type)
 {
+  // A switch leaves room for user cases.
+  // NOLINTNEXTLINE(readability-trivial-switch)
   switch (type) {
     case dbScanListObj:
       return scan_lists_;
@@ -104,20 +106,20 @@ dbSet<dbScanList> dbScanPartition::getScanLists() const
 
 const std::string& dbScanPartition::getName() const
 {
-  _dbScanPartition* scan_partition = (_dbScanPartition*) this;
+  const _dbScanPartition* scan_partition = impl(this);
   return scan_partition->name_;
 }
 
 void dbScanPartition::setName(const std::string& name)
 {
-  _dbScanPartition* scan_partition = (_dbScanPartition*) this;
+  _dbScanPartition* scan_partition = impl(this);
   scan_partition->name_ = name;
 }
 
 dbScanPartition* dbScanPartition::create(dbScanChain* chain)
 {
-  _dbScanChain* scan_chain = (_dbScanChain*) chain;
-  return (dbScanPartition*) (scan_chain->scan_partitions_->create());
+  _dbScanChain* scan_chain = impl(chain);
+  return pub(scan_chain->scan_partitions_->create());
 }
 
 // User Code End dbScanPartitionPublicMethods

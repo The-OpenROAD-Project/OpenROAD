@@ -13,7 +13,6 @@
 #include "odb/db.h"
 // User Code Begin Includes
 #include <map>
-#include <set>
 #include <utility>
 #include <vector>
 
@@ -143,8 +142,8 @@ const std::string& dbGlobalConnect::getPinPattern() const
 
 std::vector<dbInst*> dbGlobalConnect::getInsts() const
 {
-  dbBlock* block = (dbBlock*) getImpl()->getOwner();
-  _dbGlobalConnect* obj = (_dbGlobalConnect*) this;
+  dbBlock* block = static_cast<dbBlock*>(getImpl()->getOwner());
+  const _dbGlobalConnect* obj = impl(this);
 
   const auto mterm_mapping = obj->getMTermMapping();
 
@@ -164,7 +163,7 @@ int dbGlobalConnect::connect(dbInst* inst, bool force)
     return 0;
   }
 
-  _dbGlobalConnect* obj = (_dbGlobalConnect*) this;
+  _dbGlobalConnect* obj = impl(this);
   if (!obj->appliesTo(inst)) {
     return 0;
   }
@@ -178,19 +177,19 @@ dbGlobalConnect* dbGlobalConnect::create(dbNet* net,
                                          const std::string& inst_pattern,
                                          const std::string& pin_pattern)
 {
-  _dbNet* dbnet = (_dbNet*) net;
+  _dbNet* dbnet = impl(net);
   utl::Logger* logger = dbnet->getImpl()->getLogger();
   _dbGlobalConnect::testRegex(logger, inst_pattern, "instance");
   _dbGlobalConnect::testRegex(logger, pin_pattern, "pin");
 
-  _dbBlock* block = (_dbBlock*) dbnet->getImpl()->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(dbnet->getImpl()->getOwner());
   _dbGlobalConnect* gc = block->global_connect_tbl_->create();
 
   gc->net_ = dbnet->getOID();
   if (region == nullptr) {
     gc->region_ = 0;
   } else {
-    _dbRegion* dbregion = (_dbRegion*) region;
+    _dbRegion* dbregion = impl(region);
     gc->region_ = dbregion->getOID();
   }
 
@@ -200,9 +199,8 @@ dbGlobalConnect* dbGlobalConnect::create(dbNet* net,
   gc->setupRegex();
 
   // check if global connect is identical to another
-  for (const dbGlobalConnect* check_gc :
-       ((dbBlock*) block)->getGlobalConnects()) {
-    const _dbGlobalConnect* db_check_gc = (const _dbGlobalConnect*) check_gc;
+  for (const dbGlobalConnect* check_gc : pub(block)->getGlobalConnects()) {
+    const _dbGlobalConnect* db_check_gc = impl(check_gc);
 
     if (db_check_gc->getOID() == gc->getOID()) {
       // dont compare with self
@@ -210,20 +208,21 @@ dbGlobalConnect* dbGlobalConnect::create(dbNet* net,
     }
 
     if (*db_check_gc == *gc) {
-      destroy((dbGlobalConnect*) gc);
+      destroy(pub(gc));
       gc = nullptr;
       break;
     }
   }
 
-  return ((dbGlobalConnect*) gc);
+  return pub(gc);
 }
 
-void dbGlobalConnect::destroy(dbGlobalConnect* gc)
+void dbGlobalConnect::destroy(dbGlobalConnect* global_connect)
 {
-  _dbBlock* block = (_dbBlock*) gc->getImpl()->getOwner();
-  _dbGlobalConnect* dbgc = (_dbGlobalConnect*) gc;
-  dbProperty::destroyProperties(gc);
+  _dbBlock* block
+      = static_cast<_dbBlock*>(global_connect->getImpl()->getOwner());
+  _dbGlobalConnect* dbgc = impl(global_connect);
+  dbProperty::destroyProperties(global_connect);
   block->global_connect_tbl_->destroy(dbgc);
 }
 
@@ -258,12 +257,13 @@ void _dbGlobalConnect::testRegex(utl::Logger* logger,
 }
 
 odb::PtrMap<dbMaster, odb::PtrSet<dbMTerm>> _dbGlobalConnect::getMTermMapping()
+    const
 {
   const std::regex pin_regex = std::regex(pin_pattern_);
 
   odb::PtrMap<dbMaster, odb::PtrSet<dbMTerm>> mapping;
 
-  dbDatabase* db = (dbDatabase*) getImpl()->getDatabase();
+  dbDatabase* db = pub(getImpl()->getDatabase());
   for (dbLib* lib : db->getLibs()) {
     for (dbMaster* master : lib->getMasters()) {
       odb::PtrSet<dbMTerm> mterms = getMTermMapping(master, pin_regex);
@@ -296,7 +296,7 @@ std::pair<odb::PtrSet<dbITerm>, odb::PtrSet<dbITerm>> _dbGlobalConnect::connect(
     bool force)
 {
   utl::Logger* logger = getImpl()->getLogger();
-  dbBlock* block = (dbBlock*) getImpl()->getOwner();
+  dbBlock* block = static_cast<dbBlock*>(getImpl()->getOwner());
   dbNet* net = odb::dbNet::getNet(block, net_);
 
   odb::PtrSet<dbITerm> iterms;
@@ -314,7 +314,7 @@ std::pair<odb::PtrSet<dbITerm>, odb::PtrSet<dbITerm>> _dbGlobalConnect::connect(
   const auto mterm_map = getMTermMapping();
 
   for (dbInst* inst : insts) {
-    _dbInst* dbinst = (_dbInst*) inst;
+    _dbInst* dbinst = impl(inst);
     if (region_ != 0 && region_ != dbinst->region_) {
       continue;
     }
@@ -368,7 +368,7 @@ bool _dbGlobalConnect::appliesTo(dbInst* inst) const
 
 bool _dbGlobalConnect::needsModification(dbInst* inst) const
 {
-  dbBlock* block = (dbBlock*) getImpl()->getOwner();
+  dbBlock* block = static_cast<dbBlock*>(getImpl()->getOwner());
   dbNet* net = odb::dbNet::getNet(block, net_);
 
   for (dbMTerm* mterm :

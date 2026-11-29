@@ -49,5 +49,20 @@ class _dbPowerSwitch : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbPowerSwitch& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbPowerSwitch& obj);
+
+class dbPowerSwitch;
+
+template <>
+struct dbImplType<dbPowerSwitch>
+{
+  using type = _dbPowerSwitch;
+};
+
+template <>
+struct dbPublicType<_dbPowerSwitch>
+{
+  using type = dbPowerSwitch;
+};
+
 }  // namespace odb
    // Generator Code End Header

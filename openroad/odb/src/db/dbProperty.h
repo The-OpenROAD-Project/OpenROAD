@@ -69,5 +69,55 @@ class _dbProperty : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbProperty& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbProperty& obj);
+
+class dbProperty;
+
+template <>
+struct dbImplType<dbProperty>
+{
+  using type = _dbProperty;
+};
+
+template <>
+struct dbPublicType<_dbProperty>
+{
+  using type = dbProperty;
+};
+
+// User Code Begin General
+// Each typed property is stored as a _dbProperty.
+class dbBoolProperty;
+
+template <>
+struct dbImplType<dbBoolProperty>
+{
+  using type = _dbProperty;
+};
+
+class dbStringProperty;
+
+template <>
+struct dbImplType<dbStringProperty>
+{
+  using type = _dbProperty;
+};
+
+class dbIntProperty;
+
+template <>
+struct dbImplType<dbIntProperty>
+{
+  using type = _dbProperty;
+};
+
+class dbDoubleProperty;
+
+template <>
+struct dbImplType<dbDoubleProperty>
+{
+  using type = _dbProperty;
+};
+
+// User Code End General
 }  // namespace odb
 // Generator Code End Header

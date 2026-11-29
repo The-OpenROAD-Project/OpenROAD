@@ -18,7 +18,6 @@
 #include <algorithm>
 #include <iterator>
 #include <map>
-#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -225,8 +224,7 @@ void dbTechLayerSpacingTablePrlRule::setTable(
     const std::vector<std::vector<int>>& spacing_tbl,
     const std::map<uint32_t, std::pair<int, int>>& excluded_map)
 {
-  _dbTechLayerSpacingTablePrlRule* obj
-      = (_dbTechLayerSpacingTablePrlRule*) this;
+  _dbTechLayerSpacingTablePrlRule* obj = impl(this);
   obj->width_tbl_ = width_tbl;
   obj->length_tbl_ = length_tbl;
   for (const auto& spacing : spacing_tbl) {
@@ -243,8 +241,7 @@ void dbTechLayerSpacingTablePrlRule::getTable(
     std::vector<std::vector<int>>& spacing_tbl,
     std::map<uint32_t, std::pair<int, int>>& excluded_map) const
 {
-  const _dbTechLayerSpacingTablePrlRule* obj
-      = (const _dbTechLayerSpacingTablePrlRule*) this;
+  const _dbTechLayerSpacingTablePrlRule* obj = impl(this);
   width_tbl = obj->width_tbl_;
   length_tbl = obj->length_tbl_;
   excluded_map = obj->_within_tbl_;
@@ -256,8 +253,7 @@ void dbTechLayerSpacingTablePrlRule::getTable(
 void dbTechLayerSpacingTablePrlRule::setSpacingTableInfluence(
     const std::vector<std::tuple<int, int, int>>& influence_tbl)
 {
-  _dbTechLayerSpacingTablePrlRule* obj
-      = (_dbTechLayerSpacingTablePrlRule*) this;
+  _dbTechLayerSpacingTablePrlRule* obj = impl(this);
   obj->influence_tbl_ = influence_tbl;
 }
 dbTechLayerSpacingTablePrlRule*
@@ -265,15 +261,13 @@ dbTechLayerSpacingTablePrlRule::getTechLayerSpacingTablePrlRule(
     dbTechLayer* inly,
     uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return (dbTechLayerSpacingTablePrlRule*)
-      layer->spacing_table_prl_rules_tbl_->getPtr(dbid);
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->spacing_table_prl_rules_tbl_->getPtr(dbid));
 }
 int dbTechLayerSpacingTablePrlRule::getSpacing(const int width,
                                                const int length) const
 {
-  _dbTechLayerSpacingTablePrlRule* obj
-      = (_dbTechLayerSpacingTablePrlRule*) this;
+  const _dbTechLayerSpacingTablePrlRule* obj = impl(this);
   uint32_t rowIdx = obj->getWidthIdx(width);
   uint32_t colIdx = obj->getLengthIdx(length);
   return obj->spacing_tbl_[rowIdx][colIdx];
@@ -281,17 +275,15 @@ int dbTechLayerSpacingTablePrlRule::getSpacing(const int width,
 
 bool dbTechLayerSpacingTablePrlRule::hasExceptWithin(int width) const
 {
-  _dbTechLayerSpacingTablePrlRule* obj
-      = (_dbTechLayerSpacingTablePrlRule*) this;
+  const _dbTechLayerSpacingTablePrlRule* obj = impl(this);
   uint32_t rowIdx = obj->getWidthIdx(width);
-  return (obj->_within_tbl_.find(rowIdx) != obj->_within_tbl_.end());
+  return obj->_within_tbl_.contains(rowIdx);
 }
 
 std::pair<int, int> dbTechLayerSpacingTablePrlRule::getExceptWithin(
     int width) const
 {
-  _dbTechLayerSpacingTablePrlRule* obj
-      = (_dbTechLayerSpacingTablePrlRule*) this;
+  const _dbTechLayerSpacingTablePrlRule* obj = impl(this);
   uint32_t rowIdx = obj->getWidthIdx(width);
   return obj->_within_tbl_.at(rowIdx);
 }

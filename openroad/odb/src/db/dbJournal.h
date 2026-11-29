@@ -192,8 +192,8 @@ class dbJournal
 
   dbObjectType popObjectType();
 
-  friend dbIStream& operator>>(dbIStream& stream, dbJournal& jrnl);
-  friend dbOStream& operator<<(dbOStream& stream, const dbJournal& jrnl);
+  friend dbIStream& operator>>(dbIStream& stream, dbJournal& journal);
+  friend dbOStream& operator<<(dbOStream& stream, const dbJournal& journal);
 
   dbBlock* block_;
   utl::Logger* logger_;
@@ -203,8 +203,8 @@ class dbJournal
   Action cur_action_{kCreateObject};
 };
 
-dbIStream& operator>>(dbIStream& stream, dbJournal& jrnl);
-dbOStream& operator<<(dbOStream& stream, const dbJournal& jrnl);
+dbIStream& operator>>(dbIStream& stream, dbJournal& journal);
+dbOStream& operator<<(dbOStream& stream, const dbJournal& journal);
 
 template <typename... Params>
 void dbJournal::record(const Action type, const Params&... params)

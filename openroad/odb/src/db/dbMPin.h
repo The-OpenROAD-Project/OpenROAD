@@ -43,4 +43,18 @@ class _dbMPin : public _dbObject
 dbOStream& operator<<(dbOStream& stream, const _dbMPin& mpin);
 dbIStream& operator>>(dbIStream& stream, _dbMPin& mpin);
 
+class dbMPin;
+
+template <>
+struct dbImplType<dbMPin>
+{
+  using type = _dbMPin;
+};
+
+template <>
+struct dbPublicType<_dbMPin>
+{
+  using type = dbMPin;
+};
+
 }  // namespace odb

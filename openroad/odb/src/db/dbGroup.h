@@ -53,5 +53,20 @@ class _dbGroup : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbGroup& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbGroup& obj);
+
+class dbGroup;
+
+template <>
+struct dbImplType<dbGroup>
+{
+  using type = _dbGroup;
+};
+
+template <>
+struct dbPublicType<_dbGroup>
+{
+  using type = dbGroup;
+};
+
 }  // namespace odb
    // Generator Code End Header

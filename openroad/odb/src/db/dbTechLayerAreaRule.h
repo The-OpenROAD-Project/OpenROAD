@@ -49,5 +49,20 @@ class _dbTechLayerAreaRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerAreaRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerAreaRule& obj);
+
+class dbTechLayerAreaRule;
+
+template <>
+struct dbImplType<dbTechLayerAreaRule>
+{
+  using type = _dbTechLayerAreaRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerAreaRule>
+{
+  using type = dbTechLayerAreaRule;
+};
+
 }  // namespace odb
    // Generator Code End Header

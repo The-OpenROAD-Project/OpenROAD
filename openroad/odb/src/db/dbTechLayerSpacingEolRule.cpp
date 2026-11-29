@@ -15,7 +15,6 @@
 #include "odb/db.h"
 // User Code Begin Includes
 #include "dbTech.h"
-#include "dbTechLayer.h"
 // User Code End Includes
 namespace odb {
 template class dbTable<_dbTechLayerSpacingEolRule>;
@@ -1618,9 +1617,8 @@ dbTechLayerSpacingEolRule*
 dbTechLayerSpacingEolRule::getTechLayerSpacingEolRule(dbTechLayer* inly,
                                                       uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return (dbTechLayerSpacingEolRule*) layer->spacing_eol_rules_tbl_->getPtr(
-      dbid);
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->spacing_eol_rules_tbl_->getPtr(dbid));
 }
 // User Code End dbTechLayerSpacingEolRulePublicMethods
 }  // namespace odb

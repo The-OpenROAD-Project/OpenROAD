@@ -39,5 +39,20 @@ class _dbAlignmentMarkerRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbAlignmentMarkerRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbAlignmentMarkerRule& obj);
+
+class dbAlignmentMarkerRule;
+
+template <>
+struct dbImplType<dbAlignmentMarkerRule>
+{
+  using type = _dbAlignmentMarkerRule;
+};
+
+template <>
+struct dbPublicType<_dbAlignmentMarkerRule>
+{
+  using type = dbAlignmentMarkerRule;
+};
+
 }  // namespace odb
 // Generator Code End Header

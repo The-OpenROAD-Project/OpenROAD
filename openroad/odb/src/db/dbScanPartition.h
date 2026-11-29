@@ -40,5 +40,20 @@ class _dbScanPartition : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbScanPartition& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbScanPartition& obj);
+
+class dbScanPartition;
+
+template <>
+struct dbImplType<dbScanPartition>
+{
+  using type = _dbScanPartition;
+};
+
+template <>
+struct dbPublicType<_dbScanPartition>
+{
+  using type = dbScanPartition;
+};
+
 }  // namespace odb
    // Generator Code End Header

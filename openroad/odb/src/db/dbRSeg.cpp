@@ -7,11 +7,11 @@
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
+#include <utility>
 #include <vector>
 
 #include "dbBlock.h"
 #include "dbCapNode.h"
-#include "dbCommon.h"
 #include "dbCore.h"
 #include "dbDatabase.h"
 #include "dbJournal.h"
@@ -68,18 +68,18 @@ bool _dbRSeg::operator==(const _dbRSeg& rhs) const
 
 double dbRSeg::getResistance(int corner) const
 {
-  const _dbRSeg* seg = (const _dbRSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  const _dbRSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
 
-  assert((corner >= 0) && ((uint32_t) corner < cornerCnt));
+  assert((corner >= 0) && std::cmp_less(corner, cornerCnt));
   return (*block->r_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + corner];
 }
 
 void dbRSeg::getAllRes(double* res) const
 {
-  const _dbRSeg* seg = (const _dbRSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  const _dbRSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
 
   for (uint32_t ii = 0; ii < cornerCnt; ii++) {
@@ -89,8 +89,8 @@ void dbRSeg::getAllRes(double* res) const
 
 void dbRSeg::addAllRes(double* res)
 {
-  _dbRSeg* seg = (_dbRSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbRSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
 
   for (uint32_t ii = 0; ii < cornerCnt; ii++) {
@@ -100,30 +100,30 @@ void dbRSeg::addAllRes(double* res)
 
 bool dbRSeg::updatedCap()
 {
-  _dbRSeg* seg = (_dbRSeg*) this;
+  _dbRSeg* seg = impl(this);
   return (seg->flags_.update_cap == 1);
 }
 bool dbRSeg::allocatedCap() const
 {
-  const _dbRSeg* seg = (const _dbRSeg*) this;
+  const _dbRSeg* seg = impl(this);
   return (seg->flags_.allocated_cap == 1);
 }
 
 bool dbRSeg::pathLowToHigh() const
 {
-  const _dbRSeg* seg = (const _dbRSeg*) this;
+  const _dbRSeg* seg = impl(this);
   return (seg->flags_.path_dir == 0);
 }
 
 void dbRSeg::addRSegCapacitance(dbRSeg* other)
 {
-  _dbRSeg* seg = (_dbRSeg*) this;
+  _dbRSeg* seg = impl(this);
   if (!seg->flags_.allocated_cap) {
     getTargetCapNode()->addCapnCapacitance(other->getTargetCapNode());
     return;
   }
-  _dbRSeg* oseg = (_dbRSeg*) other;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbRSeg* oseg = impl(other);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
   std::vector<double> prev_caps;
 
@@ -158,9 +158,9 @@ void dbRSeg::addRSegCapacitance(dbRSeg* other)
 
 void dbRSeg::addRSegResistance(dbRSeg* other)
 {
-  _dbRSeg* seg = (_dbRSeg*) this;
-  _dbRSeg* oseg = (_dbRSeg*) other;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbRSeg* seg = impl(this);
+  _dbRSeg* oseg = impl(other);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
   std::vector<double> prev_res;
 
@@ -195,15 +195,15 @@ void dbRSeg::addRSegResistance(dbRSeg* other)
 
 void dbRSeg::setResistance(double res, int corner)
 {
-  _dbRSeg* seg = (_dbRSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbRSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
-  assert((corner >= 0) && ((uint32_t) corner < cornerCnt));
+  assert((corner >= 0) && std::cmp_less(corner, cornerCnt));
 
   float& value
       = (*block->r_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + corner];
   float prev_value = value;
-  value = (float) res;
+  value = static_cast<float>(res);
 
   debugPrint(getImpl()->getLogger(),
              utl::ODB,
@@ -227,10 +227,10 @@ void dbRSeg::setResistance(double res, int corner)
 
 void dbRSeg::adjustResistance(float factor, int corner)
 {
-  _dbRSeg* seg = (_dbRSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbRSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
-  assert((corner >= 0) && ((uint32_t) corner < cornerCnt));
+  assert((corner >= 0) && std::cmp_less(corner, cornerCnt));
 
   float& value
       = (*block->r_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + corner];
@@ -259,7 +259,7 @@ void dbRSeg::adjustResistance(float factor, int corner)
 
 void dbRSeg::adjustResistance(float factor)
 {
-  _dbBlock* block = (_dbBlock*) getImpl()->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(getImpl()->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
   uint32_t corner;
   for (corner = 0; corner < cornerCnt; corner++) {
@@ -269,8 +269,8 @@ void dbRSeg::adjustResistance(float factor)
 
 void dbRSeg::setCapacitance(double cap, int corner)
 {
-  _dbRSeg* seg = (_dbRSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbRSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
 
   if (!seg->flags_.allocated_cap) {
@@ -283,11 +283,11 @@ void dbRSeg::setCapacitance(double cap, int corner)
     seg->flags_.update_cap = 0;
   }
 
-  assert((corner >= 0) && ((uint32_t) corner < cornerCnt));
+  assert((corner >= 0) && std::cmp_less(corner, cornerCnt));
   float& value
       = (*block->c_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + corner];
   float prev_value = value;
-  value = (float) cap;
+  value = static_cast<float>(cap);
 
   debugPrint(getImpl()->getLogger(),
              utl::ODB,
@@ -313,25 +313,25 @@ void dbRSeg::setCapacitance(double cap, int corner)
 
 void dbRSeg::adjustSourceCapacitance(float factor, uint32_t corner)
 {
-  _dbRSeg* seg = (_dbRSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbRSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
 
   if (seg->flags_.allocated_cap != 0) {
     return;
   }
-  dbCapNode* node = dbCapNode::getCapNode((dbBlock*) block, seg->source_);
+  dbCapNode* node = dbCapNode::getCapNode(pub(block), seg->source_);
   node->adjustCapacitance(factor, corner);
 }
 
 void dbRSeg::adjustCapacitance(float factor, uint32_t corner)
 {
-  _dbRSeg* seg = (_dbRSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbRSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
 
   if (seg->flags_.allocated_cap == 0) {
-    _dbBlock* block = (_dbBlock*) seg->getOwner();
-    dbCapNode* node = dbCapNode::getCapNode((dbBlock*) block, seg->target_);
+    _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
+    dbCapNode* node = dbCapNode::getCapNode(pub(block), seg->target_);
     node->adjustCapacitance(factor, corner);
   } else {
     float& value
@@ -364,7 +364,7 @@ void dbRSeg::adjustCapacitance(float factor, uint32_t corner)
 
 void dbRSeg::adjustCapacitance(float factor)
 {
-  _dbBlock* block = (_dbBlock*) getImpl()->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(getImpl()->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
   uint32_t corner;
   for (corner = 0; corner < cornerCnt; corner++) {
@@ -374,16 +374,16 @@ void dbRSeg::adjustCapacitance(float factor)
 
 double dbRSeg::getGroundCapacitance(int corner) const
 {
-  const _dbRSeg* seg = (const _dbRSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  const _dbRSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
 
   if (seg->flags_.allocated_cap == 0) {
-    _dbBlock* block = (_dbBlock*) seg->getOwner();
-    dbCapNode* node = dbCapNode::getCapNode((dbBlock*) block, seg->target_);
+    _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
+    dbCapNode* node = dbCapNode::getCapNode(pub(block), seg->target_);
     return node->getCapacitance(corner);
   }
-  assert((corner >= 0) && ((uint32_t) corner < cornerCnt));
+  assert((corner >= 0) && std::cmp_less(corner, cornerCnt));
   return (*block->c_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + corner];
 }
 
@@ -394,12 +394,12 @@ double dbRSeg::getTotalCapacitance(int corner) const
 
 void dbRSeg::getGndCap(double* gndcap, double* totalcap) const
 {
-  const _dbRSeg* seg = (const _dbRSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  const _dbRSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
   double gcap;
   if (seg->flags_.allocated_cap == 0) {
-    dbCapNode* node = dbCapNode::getCapNode((dbBlock*) block, seg->target_);
+    dbCapNode* node = dbCapNode::getCapNode(pub(block), seg->target_);
     node->getGndCap(gndcap, totalcap);
   } else {
     for (uint32_t ii = 0; ii < cornerCnt; ii++) {
@@ -416,12 +416,12 @@ void dbRSeg::getGndCap(double* gndcap, double* totalcap) const
 
 void dbRSeg::addGndCap(double* gndcap, double* totalcap)
 {
-  _dbRSeg* seg = (_dbRSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbRSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
   double gcap;
   if (seg->flags_.allocated_cap == 0) {
-    dbCapNode* node = dbCapNode::getCapNode((dbBlock*) block, seg->target_);
+    dbCapNode* node = dbCapNode::getCapNode(pub(block), seg->target_);
     node->addGndCap(gndcap, totalcap);
   } else {
     for (uint32_t ii = 0; ii < cornerCnt; ii++) {
@@ -438,7 +438,7 @@ void dbRSeg::addGndCap(double* gndcap, double* totalcap)
 
 dbCapNode* dbRSeg::getTargetCapNode() const
 {
-  _dbBlock* block = (_dbBlock*) getImpl()->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(getImpl()->getOwner());
   uint32_t target = getTargetNode();
 
   if (target == 0) {
@@ -446,12 +446,12 @@ dbCapNode* dbRSeg::getTargetCapNode() const
   }
 
   _dbCapNode* n = block->cap_node_tbl_->getPtr(target);
-  return (dbCapNode*) n;
+  return pub(n);
 }
 
 dbCapNode* dbRSeg::getSourceCapNode() const
 {
-  _dbBlock* block = (_dbBlock*) getImpl()->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(getImpl()->getOwner());
   uint32_t source = getSourceNode();
 
   if (source == 0) {
@@ -459,7 +459,7 @@ dbCapNode* dbRSeg::getSourceCapNode() const
   }
 
   _dbCapNode* n = block->cap_node_tbl_->getPtr(source);
-  return (dbCapNode*) n;
+  return pub(n);
 }
 
 double dbRSeg::getCapacitance(const int corner, const double miller_mult) const
@@ -534,13 +534,13 @@ bool dbRSeg::checkCC() const
 
 void dbRSeg::getCapTable(double* cap) const
 {
-  const _dbRSeg* seg = (const _dbRSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  const _dbRSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
 
   if (seg->flags_.allocated_cap == 0) {
-    _dbBlock* block = (_dbBlock*) seg->getOwner();
-    dbCapNode* node = dbCapNode::getCapNode((dbBlock*) block, seg->target_);
+    _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
+    dbCapNode* node = dbCapNode::getCapNode(pub(block), seg->target_);
     node->getCapTable(cap);
   } else {
     for (uint32_t ii = 0; ii < cornerCnt; ii++) {
@@ -552,20 +552,20 @@ void dbRSeg::getCapTable(double* cap) const
 
 uint32_t dbRSeg::getSourceNode() const
 {
-  const _dbRSeg* seg = (const _dbRSeg*) this;
+  const _dbRSeg* seg = impl(this);
   return seg->source_;
 }
 
-void dbRSeg::setNext(uint32_t rid)
+void dbRSeg::setNext(uint32_t next_id)
 {
-  _dbRSeg* seg = (_dbRSeg*) this;
-  seg->next_ = rid;
+  _dbRSeg* seg = impl(this);
+  seg->next_ = next_id;
 }
 
-void dbRSeg::setSourceNode(uint32_t source_node)
+void dbRSeg::setSourceNode(uint32_t nodeid)
 {
-  _dbRSeg* seg = (_dbRSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbRSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
 
   debugPrint(getImpl()->getLogger(),
              utl::ODB,
@@ -573,20 +573,19 @@ void dbRSeg::setSourceNode(uint32_t source_node)
              2,
              "EDIT: dbRSeg {}, setSourceNode {}",
              seg->getId(),
-             source_node);
+             nodeid);
 
   if (block->journal_) {
-    block->journal_->updateField(
-        this, _dbRSeg::kSource, seg->source_, source_node);
+    block->journal_->updateField(this, _dbRSeg::kSource, seg->source_, nodeid);
   }
 
-  seg->source_ = source_node;
+  seg->source_ = nodeid;
 }
 
-void dbRSeg::setTargetNode(uint32_t target_node)
+void dbRSeg::setTargetNode(uint32_t nodeid)
 {
-  _dbRSeg* seg = (_dbRSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbRSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
 
   debugPrint(getImpl()->getLogger(),
              utl::ODB,
@@ -594,38 +593,37 @@ void dbRSeg::setTargetNode(uint32_t target_node)
              2,
              "EDIT: dbRSeg {}, setTargetNode {}",
              seg->getId(),
-             target_node);
+             nodeid);
 
   if (block->journal_) {
-    block->journal_->updateField(
-        this, _dbRSeg::kTarget, seg->target_, target_node);
+    block->journal_->updateField(this, _dbRSeg::kTarget, seg->target_, nodeid);
   }
 
-  seg->target_ = target_node;
+  seg->target_ = nodeid;
 }
 
 uint32_t dbRSeg::getTargetNode() const
 {
-  const _dbRSeg* seg = (const _dbRSeg*) this;
+  const _dbRSeg* seg = impl(this);
   return seg->target_;
 }
 
 uint32_t dbRSeg::getShapeId() const
 {
-  const _dbRSeg* seg = (const _dbRSeg*) this;
-  dbBlock* block = (dbBlock*) seg->getOwner();
+  const _dbRSeg* seg = impl(this);
+  dbBlock* block = static_cast<dbBlock*>(seg->getOwner());
   dbCapNode* node = dbCapNode::getCapNode(block, seg->target_);
   return node->getShapeId();
 }
 
 void dbRSeg::setCoords(int x, int y)
 {
-  _dbRSeg* seg = (_dbRSeg*) this;
+  _dbRSeg* seg = impl(this);
   const int prev_x = seg->xcoord_;
   const int prev_y = seg->ycoord_;
   seg->xcoord_ = x;
   seg->ycoord_ = y;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   debugPrint(getImpl()->getLogger(),
              utl::ODB,
              "DB_EDIT",
@@ -649,7 +647,7 @@ void dbRSeg::setCoords(int x, int y)
 
 void dbRSeg::getCoords(int& x, int& y) const
 {
-  const _dbRSeg* seg = (const _dbRSeg*) this;
+  const _dbRSeg* seg = impl(this);
   // dbBlock * block = (dbBlock *) getOwner();
   //    dbCapNode *node= dbCapNode::getCapNode(block, seg->_target);
   //    if (node->getTermCoords(x, y))
@@ -672,40 +670,40 @@ uint32_t dbRSeg::getLengthWidth(uint32_t& w) const
 
 dbNet* dbRSeg::getNet() const
 {
-  const _dbRSeg* seg = (const _dbRSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
-  dbCapNode* node = dbCapNode::getCapNode((dbBlock*) block, seg->target_);
+  const _dbRSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
+  dbCapNode* node = dbCapNode::getCapNode(pub(block), seg->target_);
   return node->getNet();
 }
 
 void dbRSeg::updateShapeId(uint32_t nsid)
 {
-  _dbRSeg* seg = (_dbRSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
-  dbCapNode* node = dbCapNode::getCapNode((dbBlock*) block, seg->target_);
+  _dbRSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
+  dbCapNode* node = dbCapNode::getCapNode(pub(block), seg->target_);
   if (node->isITerm() || node->isBTerm()) {
     return;
   }
   node->setNode(nsid);
 }
 
-dbRSeg* dbRSeg::create(dbNet* net_,
+dbRSeg* dbRSeg::create(dbNet* net,
                        int x,
                        int y,
                        uint32_t path_dir,
                        bool allocate_cap)
 {
-  _dbNet* net = (_dbNet*) net_;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbNet* net_impl = impl(net);
+  _dbBlock* block = static_cast<_dbBlock*>(net_impl->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
 
-  debugPrint(net_->getImpl()->getLogger(),
+  debugPrint(net->getImpl()->getLogger(),
              utl::ODB,
              "DB_EDIT",
              2,
              "EDIT: dbRSeg create 2, net id {}, x: {}, y: {}, path_dir: {}, "
              "allocate_cap: {}",
-             net->getId(),
+             net_impl->getId(),
              x,
              y,
              path_dir,
@@ -714,7 +712,7 @@ dbRSeg* dbRSeg::create(dbNet* net_,
   if (block->journal_) {
     block->journal_->record(dbJournal::kCreateObject,
                             dbRSegObj,
-                            net->getId(),
+                            net_impl->getId(),
                             x,
                             y,
                             path_dir,
@@ -742,7 +740,7 @@ dbRSeg* dbRSeg::create(dbNet* net_,
     }
   } else {
     [[maybe_unused]] uint32_t resIdx
-        = block->r_val_tbl_->getIdx(cornerCnt, (float) 0.0);
+        = block->r_val_tbl_->getIdx(cornerCnt, 0.0f);
     assert((seg->getOID() - 1) * cornerCnt + 1 == resIdx);
   }
 
@@ -762,7 +760,7 @@ dbRSeg* dbRSeg::create(dbNet* net_,
       }
     } else {
       [[maybe_unused]] const uint32_t capIdx
-          = block->c_val_tbl_->getIdx(cornerCnt, (float) 0.0);
+          = block->c_val_tbl_->getIdx(cornerCnt, 0.0f);
       assert((seg->getOID() - 1) * cornerCnt + 1 == capIdx);
     }
 
@@ -798,9 +796,9 @@ dbRSeg* dbRSeg::create(dbNet* net_,
   //    }
   */
   // seg->_net = net->getOID();
-  seg->next_ = net->r_segs_;
-  net->r_segs_ = seg->getOID();
-  return (dbRSeg*) seg;
+  seg->next_ = net_impl->r_segs_;
+  net_impl->r_segs_ = seg->getOID();
+  return pub(seg);
 }
 bool dbRSeg::addToNet()
 {
@@ -814,56 +812,58 @@ bool dbRSeg::addToNet()
     }
   }
 
-  _dbCapNode* seg = (_dbCapNode*) cap_node;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
-  _dbNet* net = (_dbNet*) dbNet::getNet((dbBlock*) block, seg->net_);
+  _dbCapNode* seg = impl(cap_node);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
+  _dbNet* net = impl(dbNet::getNet(pub(block), seg->net_));
 
-  _dbRSeg* rseg = (_dbRSeg*) this;
+  _dbRSeg* rseg = impl(this);
   rseg->next_ = net->r_segs_;
   net->r_segs_ = rseg->getOID();
 
   return true;
 }
 
-void dbRSeg::destroy(dbRSeg* seg_, dbNet* net_)
+void dbRSeg::destroy(dbRSeg* seg, dbNet* net)
 {
-  _dbRSeg* seg = (_dbRSeg*) seg_;
-  _dbNet* net = (_dbNet*) net_;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbRSeg* seg_impl = impl(seg);
+  _dbNet* net_impl = impl(net);
+  _dbBlock* block = static_cast<_dbBlock*>(seg_impl->getOwner());
 
-  debugPrint(net_->getImpl()->getLogger(),
+  debugPrint(net->getImpl()->getLogger(),
              utl::ODB,
              "DB_EDIT",
              2,
              "EDIT: dbRSeg destroy seg {}, net {} ({})",
-             seg->getId(),
-             net->getId(),
+             seg_impl->getId(),
+             net_impl->getId(),
              (block->journal_ ? block->journal_->size() : 0));
 
   if (block->journal_) {
-    block->journal_->record(
-        dbJournal::kDeleteObject, dbRSegObj, seg->getId(), net->getId());
+    block->journal_->record(dbJournal::kDeleteObject,
+                            dbRSegObj,
+                            seg_impl->getId(),
+                            net_impl->getId());
   }
-  debugPrint(net_->getImpl()->getLogger(),
+  debugPrint(net->getImpl()->getLogger(),
              utl::ODB,
              "DB_EDIT",
              2,
              "EDIT: dbRSeg destroyed seg {}, net {} ({}) ({} {})",
-             seg->getId(),
-             net->getId(),
+             seg_impl->getId(),
+             net_impl->getId(),
              (block->journal_ ? block->journal_->size() : 0),
              (void*) block,
              (void*) (block->journal_));
 
-  dbId<_dbRSeg> c = net->r_segs_;
+  dbId<_dbRSeg> c = net_impl->r_segs_;
   _dbRSeg* p = nullptr;
 
   while (c != 0) {
     _dbRSeg* s = block->r_seg_tbl_->getPtr(c);
 
-    if (s == seg) {
+    if (s == seg_impl) {
       if (p == nullptr) {
-        net->r_segs_ = s->next_;
+        net_impl->r_segs_ = s->next_;
       } else {
         p->next_ = s->next_;
       }
@@ -873,33 +873,33 @@ void dbRSeg::destroy(dbRSeg* seg_, dbNet* net_)
     c = s->next_;
   }
 
-  dbProperty::destroyProperties(seg);
-  block->r_seg_tbl_->destroy(seg);
+  dbProperty::destroyProperties(seg_impl);
+  block->r_seg_tbl_->destroy(seg_impl);
 }
 
-void dbRSeg::destroyS(dbRSeg* seg_)
+void dbRSeg::destroyS(dbRSeg* seg)
 {
-  _dbRSeg* seg = (_dbRSeg*) seg_;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbRSeg* seg_impl = impl(seg);
+  _dbBlock* block = static_cast<_dbBlock*>(seg_impl->getOwner());
 
-  debugPrint(seg_->getImpl()->getLogger(),
+  debugPrint(seg->getImpl()->getLogger(),
              utl::ODB,
              "DB_EDIT",
              2,
              "EDIT: dbRSeg simple destroy seg {}",
-             seg->getId());
+             seg_impl->getId());
 
   if (block->journal_) {
     block->journal_->record(
-        dbJournal::kDeleteObject, dbRSegObj, seg->getId(), 0U);
+        dbJournal::kDeleteObject, dbRSegObj, seg_impl->getId(), 0U);
   }
-  dbProperty::destroyProperties(seg);
-  block->r_seg_tbl_->destroy(seg);
+  dbProperty::destroyProperties(seg_impl);
+  block->r_seg_tbl_->destroy(seg_impl);
 }
 
-void dbRSeg::destroy(dbRSeg* seg_)
+void dbRSeg::destroy(dbRSeg* seg)
 {
-  dbRSeg::destroy(seg_, seg_->getNet());
+  dbRSeg::destroy(seg, seg->getNet());
 }
 
 dbSet<dbRSeg>::iterator dbRSeg::destroy(dbSet<dbRSeg>::iterator& itr)
@@ -910,10 +910,10 @@ dbSet<dbRSeg>::iterator dbRSeg::destroy(dbSet<dbRSeg>::iterator& itr)
   return next;
 }
 
-dbRSeg* dbRSeg::getRSeg(dbBlock* block_, uint32_t dbid_)
+dbRSeg* dbRSeg::getRSeg(dbBlock* block, uint32_t oid)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbRSeg*) block->r_seg_tbl_->getPtr(dbid_);
+  _dbBlock* block_impl = impl(block);
+  return pub(block_impl->r_seg_tbl_->getPtr(oid));
 }
 
 void dbRSeg::mergeRCs(std::vector<dbRSeg*>& mrsegs)
@@ -971,7 +971,7 @@ void dbRSeg::mergeRCs(std::vector<dbRSeg*>& mrsegs)
       // dbCapNode::destroy(tgtCapNode, false/*destroyCC*/);
     }
   }
-  for (ii = 1; ii < (int) otherCapns.size(); ii++) {
+  for (ii = 1; std::cmp_less(ii, otherCapns.size()); ii++) {
     otherCapns[ii]->setSortIndex(0);
   }
   // finalRSeg->setNext(0);

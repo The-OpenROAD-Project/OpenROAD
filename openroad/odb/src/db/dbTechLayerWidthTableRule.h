@@ -39,5 +39,20 @@ class _dbTechLayerWidthTableRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerWidthTableRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerWidthTableRule& obj);
+
+class dbTechLayerWidthTableRule;
+
+template <>
+struct dbImplType<dbTechLayerWidthTableRule>
+{
+  using type = _dbTechLayerWidthTableRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerWidthTableRule>
+{
+  using type = dbTechLayerWidthTableRule;
+};
+
 }  // namespace odb
    // Generator Code End Header

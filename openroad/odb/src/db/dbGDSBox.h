@@ -37,5 +37,20 @@ class _dbGDSBox : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbGDSBox& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbGDSBox& obj);
+
+class dbGDSBox;
+
+template <>
+struct dbImplType<dbGDSBox>
+{
+  using type = _dbGDSBox;
+};
+
+template <>
+struct dbPublicType<_dbGDSBox>
+{
+  using type = dbGDSBox;
+};
+
 }  // namespace odb
    // Generator Code End Header

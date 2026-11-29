@@ -135,4 +135,18 @@ class _dbNet : public _dbObject
 dbOStream& operator<<(dbOStream& stream, const _dbNet& net);
 dbIStream& operator>>(dbIStream& stream, _dbNet& net);
 
+class dbNet;
+
+template <>
+struct dbImplType<dbNet>
+{
+  using type = _dbNet;
+};
+
+template <>
+struct dbPublicType<_dbNet>
+{
+  using type = dbNet;
+};
+
 }  // namespace odb

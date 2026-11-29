@@ -46,5 +46,20 @@ class _dbTechLayerEolKeepOutRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerEolKeepOutRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerEolKeepOutRule& obj);
+
+class dbTechLayerEolKeepOutRule;
+
+template <>
+struct dbImplType<dbTechLayerEolKeepOutRule>
+{
+  using type = _dbTechLayerEolKeepOutRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerEolKeepOutRule>
+{
+  using type = dbTechLayerEolKeepOutRule;
+};
+
 }  // namespace odb
    // Generator Code End Header

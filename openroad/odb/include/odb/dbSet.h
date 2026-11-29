@@ -11,10 +11,6 @@
 
 namespace odb {
 
-class dbBlock;
-class dbCCSeg;
-class dbNet;
-
 template <class T>
 class dbSet;
 
@@ -40,10 +36,12 @@ class dbSetIterator
   dbSetIterator<T> operator++(int);
 
  private:
-  dbSetIterator(dbIterator* itr, uint32_t id);
+  dbSetIterator(dbIterator* itr, uint32_t id, dbObject* parent);
 
   dbIterator* itr_{nullptr};
   uint32_t cur_{0};
+  // The object whose set is iterated; some iterators need it to step.
+  dbObject* parent_{nullptr};
 
   friend class dbSet<T>;
 };
@@ -101,12 +99,15 @@ class dbSet
   ///
   /// Return a begin() iterator.
   ///
-  iterator begin() const { return iterator(itr_, itr_->begin(parent_)); }
+  iterator begin() const
+  {
+    return iterator(itr_, itr_->begin(parent_), parent_);
+  }
 
   ///
   /// Return an end() iterator.
   ///
-  iterator end() const { return iterator(itr_, itr_->end(parent_)); }
+  iterator end() const { return iterator(itr_, itr_->end(parent_), parent_); }
 
   ///
   /// If this set is sequential, this function will return the database
@@ -188,16 +189,17 @@ class dbSet
 };
 
 template <class T>
-inline dbSetIterator<T>::dbSetIterator(dbIterator* itr, uint32_t id)
+inline dbSetIterator<T>::dbSetIterator(dbIterator* itr,
+                                       uint32_t id,
+                                       dbObject* parent)
+    : itr_(itr), cur_(id), parent_(parent)
 {
-  itr_ = itr;
-  cur_ = id;
 }
 
 template <class T>
 inline bool dbSetIterator<T>::operator==(const dbSetIterator& it) const
 {
-  return (itr_ == it.itr_) && (cur_ == it.cur_);
+  return (itr_ == it.itr_) && (cur_ == it.cur_) && (parent_ == it.parent_);
 }
 
 template <class T>
@@ -209,19 +211,19 @@ inline bool dbSetIterator<T>::operator!=(const dbSetIterator& it) const
 template <class T>
 inline T* dbSetIterator<T>::operator*() const
 {
-  return (T*) itr_->getObject(cur_);
+  return static_cast<T*>(itr_->getObject(cur_, parent_));
 }
 
 template <class T>
 inline T* dbSetIterator<T>::operator->() const
 {
-  return (T*) itr_->getObject(cur_);
+  return static_cast<T*>(itr_->getObject(cur_, parent_));
 }
 
 template <class T>
 inline dbSetIterator<T>& dbSetIterator<T>::operator++()
 {
-  cur_ = itr_->next(cur_);
+  cur_ = itr_->next(cur_, parent_);
   return *this;
 }
 
@@ -229,22 +231,8 @@ template <class T>
 inline dbSetIterator<T> dbSetIterator<T>::operator++(int)
 {
   dbSetIterator it(*this);
-  cur_ = itr_->next(cur_);
+  cur_ = itr_->next(cur_, parent_);
   return it;
 }
-
-// Specialization declarations
-template <>
-class dbSetIterator<dbBlock>;
-template <>
-class dbSet<dbBlock>;
-template <>
-class dbSetIterator<dbCCSeg>;
-template <>
-class dbSet<dbCCSeg>;
-template <>
-class dbSetIterator<dbNet>;
-template <>
-class dbSet<dbNet>;
 
 }  // namespace odb

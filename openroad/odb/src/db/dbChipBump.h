@@ -37,5 +37,20 @@ class _dbChipBump : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbChipBump& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbChipBump& obj);
+
+class dbChipBump;
+
+template <>
+struct dbImplType<dbChipBump>
+{
+  using type = _dbChipBump;
+};
+
+template <>
+struct dbPublicType<_dbChipBump>
+{
+  using type = dbChipBump;
+};
+
 }  // namespace odb
 // Generator Code End Header

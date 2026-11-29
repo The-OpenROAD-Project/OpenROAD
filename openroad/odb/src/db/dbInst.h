@@ -97,4 +97,18 @@ class _dbInst : public _dbObject
 dbOStream& operator<<(dbOStream& stream, const _dbInst& inst);
 dbIStream& operator>>(dbIStream& stream, _dbInst& inst);
 
+class dbInst;
+
+template <>
+struct dbImplType<dbInst>
+{
+  using type = _dbInst;
+};
+
+template <>
+struct dbPublicType<_dbInst>
+{
+  using type = dbInst;
+};
+
 }  // namespace odb

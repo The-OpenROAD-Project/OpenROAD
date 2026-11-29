@@ -30,7 +30,7 @@ class _dbRegion : public _dbObject
 {
  public:
   _dbRegion(_dbDatabase*);
-  _dbRegion(_dbDatabase*, const _dbRegion& b);
+  _dbRegion(_dbDatabase*, const _dbRegion& region);
   ~_dbRegion();
 
   bool operator==(const _dbRegion& rhs) const;
@@ -49,5 +49,19 @@ class _dbRegion : public _dbObject
 
 dbOStream& operator<<(dbOStream& stream, const _dbRegion& r);
 dbIStream& operator>>(dbIStream& stream, _dbRegion& r);
+
+class dbRegion;
+
+template <>
+struct dbImplType<dbRegion>
+{
+  using type = _dbRegion;
+};
+
+template <>
+struct dbPublicType<_dbRegion>
+{
+  using type = dbRegion;
+};
 
 }  // namespace odb

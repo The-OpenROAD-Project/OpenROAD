@@ -408,5 +408,20 @@ class _dbDatabase : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbDatabase& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbDatabase& obj);
+
+class dbDatabase;
+
+template <>
+struct dbImplType<dbDatabase>
+{
+  using type = _dbDatabase;
+};
+
+template <>
+struct dbPublicType<_dbDatabase>
+{
+  using type = dbDatabase;
+};
+
 }  // namespace odb
 // Generator Code End Header

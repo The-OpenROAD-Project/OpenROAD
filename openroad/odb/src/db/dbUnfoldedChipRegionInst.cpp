@@ -122,11 +122,10 @@ dbUnfoldedChipInst* dbUnfoldedChipRegionInst::getParentChip() const
 // User Code Begin dbUnfoldedChipRegionInstPublicMethods
 Cuboid dbUnfoldedChipRegionInst::getCuboid() const
 {
-  _dbUnfoldedChipRegionInst* obj = (_dbUnfoldedChipRegionInst*) this;
-  _dbDatabase* db = (_dbDatabase*) obj->getOwner();
+  const _dbUnfoldedChipRegionInst* obj = impl(this);
+  _dbDatabase* db = static_cast<_dbDatabase*>(obj->getOwner());
   dbChipRegionInst* reg_inst
-      = (dbChipRegionInst*) db->chip_region_inst_tbl_->getPtr(
-          obj->chip_region_inst_);
+      = pub(db->chip_region_inst_tbl_->getPtr(obj->chip_region_inst_));
   Cuboid c = reg_inst->getChipRegion()->getCuboid();
   _dbUnfoldedChipInst* parent
       = db->unfolded_chip_inst_tbl_->getPtr(obj->parent_chip_);
@@ -137,13 +136,13 @@ Cuboid dbUnfoldedChipRegionInst::getCuboid() const
 dbUnfoldedChipRegionInst::EffectiveSide
 dbUnfoldedChipRegionInst::getEffectiveSide() const
 {
-  _dbUnfoldedChipRegionInst* obj = (_dbUnfoldedChipRegionInst*) this;
+  const _dbUnfoldedChipRegionInst* obj = impl(this);
   return static_cast<EffectiveSide>(obj->flags_.effective_side_);
 }
 
 void dbUnfoldedChipRegionInst::setEffectiveSide(EffectiveSide side)
 {
-  _dbUnfoldedChipRegionInst* obj = (_dbUnfoldedChipRegionInst*) this;
+  _dbUnfoldedChipRegionInst* obj = impl(this);
   obj->flags_.effective_side_ = static_cast<uint32_t>(side);
 }
 
@@ -181,8 +180,8 @@ int dbUnfoldedChipRegionInst::getSurfaceZ() const
 
 dbSet<dbUnfoldedChipBumpInst> dbUnfoldedChipRegionInst::getBumps() const
 {
-  _dbUnfoldedChipRegionInst* obj = (_dbUnfoldedChipRegionInst*) this;
-  _dbDatabase* db = (_dbDatabase*) obj->getOwner();
+  const _dbUnfoldedChipRegionInst* obj = impl(this);
+  _dbDatabase* db = static_cast<_dbDatabase*>(obj->getOwner());
   return dbSet<dbUnfoldedChipBumpInst>(obj, db->unfolded_bump_itr_);
 }
 // User Code End dbUnfoldedChipRegionInstPublicMethods

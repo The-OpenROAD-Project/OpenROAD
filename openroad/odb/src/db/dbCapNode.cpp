@@ -5,6 +5,7 @@
 
 #include <cassert>
 #include <cstdint>
+#include <utility>  // IWYU pragma: keep (std::cmp_less in asserts)
 #include <vector>
 
 #include "dbBlock.h"
@@ -88,7 +89,7 @@ bool _dbCapNode::operator==(const _dbCapNode& rhs) const
 bool dbCapNode::needAdjustCC(double ccThreshHold) const
 {
   const uint32_t cornerCnt
-      = ((dbBlock*) getImpl()->getOwner())->getCornerCount();
+      = (static_cast<dbBlock*>(getImpl()->getOwner()))->getCornerCount();
   for (dbCCSeg* cc : getCCSegs()) {
     for (uint32_t corner = 0; corner < cornerCnt; corner++) {
       uint32_t cid;
@@ -107,7 +108,7 @@ bool dbCapNode::groundCC(float gndFactor)
 {
   bool grounded = false;
   const uint32_t vicNetId = getNet()->getId();
-  _dbBlock* block = (_dbBlock*) getImpl()->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(getImpl()->getOwner());
   const uint32_t cornerCnt = block->corners_per_block_;
   for (dbCCSeg* cc : getCCSegs()) {
     uint32_t cid;
@@ -165,8 +166,8 @@ void dbCapNode::adjustCC(uint32_t adjOrder,
 
 void dbCapNode::adjustCapacitance(float factor, uint32_t corner)
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
 
   assert(seg->flags_.foreign > 0);
@@ -198,7 +199,7 @@ void dbCapNode::adjustCapacitance(float factor, uint32_t corner)
 
 void dbCapNode::adjustCapacitance(float factor)
 {
-  _dbBlock* block = (_dbBlock*) getImpl()->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(getImpl()->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
   uint32_t corner;
   for (corner = 0; corner < cornerCnt; corner++) {
@@ -208,8 +209,8 @@ void dbCapNode::adjustCapacitance(float factor)
 
 double dbCapNode::getCapacitance(uint32_t corner) const
 {
-  const _dbCapNode* seg = (const _dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  const _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
 
   if (seg->flags_.foreign > 0) {
@@ -221,11 +222,11 @@ double dbCapNode::getCapacitance(uint32_t corner) const
 
 void dbCapNode::getGndCap(double* gndcap, double* totalcap) const
 {
-  const _dbCapNode* seg = (const _dbCapNode*) this;
+  const _dbCapNode* seg = impl(this);
   if (seg->flags_.foreign == 0) {
     return;
   }
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
   double gcap;
   for (uint32_t ii = 0; ii < cornerCnt; ii++) {
@@ -241,11 +242,11 @@ void dbCapNode::getGndCap(double* gndcap, double* totalcap) const
 
 void dbCapNode::addGndCap(double* gndcap, double* totalcap)
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
+  _dbCapNode* seg = impl(this);
   if (seg->flags_.foreign == 0) {
     return;
   }
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
   double gcap;
   for (uint32_t ii = 0; ii < cornerCnt; ii++) {
@@ -287,8 +288,8 @@ void dbCapNode::addGndTotalCap(double* gndcap,
 
 void dbCapNode::getCapTable(double* cap) const
 {
-  const _dbCapNode* seg = (const _dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  const _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
 
   for (uint32_t ii = 0; ii < cornerCnt; ii++) {
@@ -298,9 +299,9 @@ void dbCapNode::getCapTable(double* cap) const
 
 void dbCapNode::addCapnCapacitance(dbCapNode* other)
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
-  _dbCapNode* oseg = (_dbCapNode*) other;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCapNode* seg = impl(this);
+  _dbCapNode* oseg = impl(other);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
   std::vector<double> prev_caps;
   for (uint32_t corner = 0; corner < cornerCnt; corner++) {
@@ -334,14 +335,14 @@ void dbCapNode::addCapnCapacitance(dbCapNode* other)
 
 void dbCapNode::setCapacitance(double cap, int corner)
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
-  assert((corner >= 0) && ((uint32_t) corner < cornerCnt));
+  assert((corner >= 0) && std::cmp_less(corner, cornerCnt));
   float& value
       = (*block->c_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + corner];
   float prev_value = value;
-  value = (float) cap;
+  value = static_cast<float>(cap);
 
   debugPrint(getImpl()->getLogger(),
              utl::ODB,
@@ -366,14 +367,14 @@ void dbCapNode::setCapacitance(double cap, int corner)
 
 void dbCapNode::addCapacitance(double cap, int corner)
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
-  assert((corner >= 0) && ((uint32_t) corner < cornerCnt));
+  assert((corner >= 0) && std::cmp_less(corner, cornerCnt));
   float& value
       = (*block->c_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + corner];
   float prev_value = value;
-  value += (float) cap;
+  value += static_cast<float>(cap);
 
   debugPrint(getImpl()->getLogger(),
              utl::ODB,
@@ -398,28 +399,28 @@ void dbCapNode::addCapacitance(double cap, int corner)
 
 bool dbCapNode::isSelect() const
 {
-  const _dbCapNode* seg = (const _dbCapNode*) this;
+  const _dbCapNode* seg = impl(this);
   return seg->flags_.select > 0;
 }
 bool dbCapNode::isForeign() const
 {
-  const _dbCapNode* seg = (const _dbCapNode*) this;
+  const _dbCapNode* seg = impl(this);
   return seg->flags_.foreign > 0;
 }
 bool dbCapNode::isInternal() const
 {
-  const _dbCapNode* seg = (const _dbCapNode*) this;
+  const _dbCapNode* seg = impl(this);
   return seg->flags_.internal > 0;
 }
 bool dbCapNode::isTreeNode() const
 {
-  const _dbCapNode* seg = (const _dbCapNode*) this;
+  const _dbCapNode* seg = impl(this);
   uint32_t flags = seg->flags_.branch + seg->flags_.iterm + seg->flags_.bterm;
   return flags > 0;
 }
 bool dbCapNode::isBranch() const
 {
-  const _dbCapNode* seg = (const _dbCapNode*) this;
+  const _dbCapNode* seg = impl(this);
   return seg->flags_.branch > 0;
 }
 bool dbCapNode::isDangling() const
@@ -429,8 +430,8 @@ bool dbCapNode::isDangling() const
 
 dbITerm* dbCapNode::getITerm(dbBlock* mblock) const
 {
-  const _dbCapNode* seg = (const _dbCapNode*) this;
-  dbBlock* block = mblock ? mblock : (dbBlock*) seg->getOwner();
+  const _dbCapNode* seg = impl(this);
+  dbBlock* block = mblock ? mblock : static_cast<dbBlock*>(seg->getOwner());
   if (!seg->flags_.iterm) {
     return nullptr;
   }
@@ -438,8 +439,8 @@ dbITerm* dbCapNode::getITerm(dbBlock* mblock) const
 }
 dbBTerm* dbCapNode::getBTerm(dbBlock* mblock) const
 {
-  const _dbCapNode* seg = (const _dbCapNode*) this;
-  dbBlock* block = mblock ? mblock : (dbBlock*) seg->getOwner();
+  const _dbCapNode* seg = impl(this);
+  dbBlock* block = mblock ? mblock : static_cast<dbBlock*>(seg->getOwner());
   if (!seg->flags_.bterm) {
     return nullptr;
   }
@@ -447,8 +448,8 @@ dbBTerm* dbCapNode::getBTerm(dbBlock* mblock) const
 }
 bool dbCapNode::isSourceTerm(dbBlock* mblock) const
 {
-  const _dbCapNode* seg = (const _dbCapNode*) this;
-  dbBlock* block = mblock ? mblock : (dbBlock*) seg->getOwner();
+  const _dbCapNode* seg = impl(this);
+  dbBlock* block = mblock ? mblock : static_cast<dbBlock*>(seg->getOwner());
   dbIoType iotype;
   if (seg->flags_.iterm) {
     dbITerm* iterm = dbITerm::getITerm(block, seg->node_num_);
@@ -464,8 +465,8 @@ bool dbCapNode::isSourceTerm(dbBlock* mblock) const
 }
 bool dbCapNode::isInoutTerm(dbBlock* mblock) const
 {
-  const _dbCapNode* seg = (const _dbCapNode*) this;
-  dbBlock* block = mblock ? mblock : (dbBlock*) seg->getOwner();
+  const _dbCapNode* seg = impl(this);
+  dbBlock* block = mblock ? mblock : static_cast<dbBlock*>(seg->getOwner());
   if (seg->flags_.iterm) {
     dbITerm* iterm = dbITerm::getITerm(block, seg->node_num_);
     return iterm->getIoType() == dbIoType::INOUT;
@@ -478,24 +479,24 @@ bool dbCapNode::isInoutTerm(dbBlock* mblock) const
 }
 bool dbCapNode::isITerm() const
 {
-  const _dbCapNode* seg = (const _dbCapNode*) this;
+  const _dbCapNode* seg = impl(this);
   return seg->flags_.iterm > 0;
 }
 bool dbCapNode::isName() const
 {
-  const _dbCapNode* seg = (const _dbCapNode*) this;
+  const _dbCapNode* seg = impl(this);
   return seg->flags_.name > 0;
 }
 bool dbCapNode::isBTerm() const
 {
-  const _dbCapNode* seg = (const _dbCapNode*) this;
+  const _dbCapNode* seg = impl(this);
   return seg->flags_.bterm > 0;
 }
 
 void dbCapNode::resetBTermFlag()
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t prev_flags = flagsToUInt(seg);
   seg->flags_.bterm = 0;
 
@@ -513,8 +514,8 @@ void dbCapNode::resetBTermFlag()
 }
 void dbCapNode::resetITermFlag()
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t prev_flags = flagsToUInt(seg);
   seg->flags_.iterm = 0;
 
@@ -532,8 +533,8 @@ void dbCapNode::resetITermFlag()
 }
 void dbCapNode::resetNameFlag()
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t prev_flags = flagsToUInt(seg);
   seg->flags_.name = 0;
 
@@ -551,8 +552,8 @@ void dbCapNode::resetNameFlag()
 }
 void dbCapNode::resetInternalFlag()
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t prev_flags = flagsToUInt(seg);
   seg->flags_.internal = 0;
 
@@ -570,8 +571,8 @@ void dbCapNode::resetInternalFlag()
 }
 void dbCapNode::resetBranchFlag()
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t prev_flags = flagsToUInt(seg);
   seg->flags_.branch = 0;
 
@@ -589,8 +590,8 @@ void dbCapNode::resetBranchFlag()
 }
 void dbCapNode::resetForeignFlag()
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t prev_flags = flagsToUInt(seg);
   seg->flags_.foreign = 0;
 
@@ -608,8 +609,8 @@ void dbCapNode::resetForeignFlag()
 }
 void dbCapNode::setBTermFlag()
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t prev_flags = flagsToUInt(seg);
   seg->flags_.bterm = 1;
 
@@ -627,8 +628,8 @@ void dbCapNode::setBTermFlag()
 }
 void dbCapNode::setITermFlag()
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t prev_flags = flagsToUInt(seg);
   seg->flags_.iterm = 1;
 
@@ -646,8 +647,8 @@ void dbCapNode::setITermFlag()
 }
 uint32_t dbCapNode::incrChildrenCnt()
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t prev_flags = flagsToUInt(seg);
   seg->flags_.childrenCnt++;
 
@@ -666,18 +667,18 @@ uint32_t dbCapNode::incrChildrenCnt()
 }
 uint32_t dbCapNode::getChildrenCnt() const
 {
-  const _dbCapNode* seg = (const _dbCapNode*) this;
+  const _dbCapNode* seg = impl(this);
   return seg->flags_.childrenCnt;
 }
 void dbCapNode::setChildrenCnt(uint32_t cnt)
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
+  _dbCapNode* seg = impl(this);
   seg->flags_.childrenCnt = cnt;
 }
 void dbCapNode::setBranchFlag()
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t prev_flags = flagsToUInt(seg);
   seg->flags_.branch = 1;
 
@@ -695,8 +696,8 @@ void dbCapNode::setBranchFlag()
 }
 void dbCapNode::setNameFlag()
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t prev_flags = flagsToUInt(seg);
   seg->flags_.name = 1;
 
@@ -714,8 +715,8 @@ void dbCapNode::setNameFlag()
 }
 void dbCapNode::setInternalFlag()
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t prev_flags = flagsToUInt(seg);
   seg->flags_.internal = 1;
 
@@ -733,8 +734,8 @@ void dbCapNode::setInternalFlag()
 }
 void dbCapNode::setForeignFlag()
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t prev_flags = flagsToUInt(seg);
   seg->flags_.foreign = 1;
 
@@ -750,19 +751,19 @@ void dbCapNode::setForeignFlag()
         this, _dbCapNode::kFlags, prev_flags, flagsToUInt(seg));
   }
 }
-void dbCapNode::setSelect(bool val)
+void dbCapNode::setSelect(bool value)
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
+  _dbCapNode* seg = impl(this);
   //_dbBlock * block = (_dbBlock *) getOwner();
   // uint32_t prev_flags = flagsToUInt(seg);
-  seg->flags_.select = val ? 1 : 0;
+  seg->flags_.select = value ? 1 : 0;
 }
-void dbCapNode::setNode(uint32_t node)
+void dbCapNode::setNode(uint32_t nodeid)
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t prev_node = seg->node_num_;
-  seg->node_num_ = node;
+  seg->node_num_ = nodeid;
 
   debugPrint(getImpl()->getLogger(),
              utl::ODB,
@@ -771,22 +772,22 @@ void dbCapNode::setNode(uint32_t node)
              "EDIT: setNode, id: {}, prev_node: {}, new node: {}",
              getId(),
              prev_node,
-             node);
+             nodeid);
 
   if (block->journal_) {
-    block->journal_->updateField(this, _dbCapNode::kNodeNum, prev_node, node);
+    block->journal_->updateField(this, _dbCapNode::kNodeNum, prev_node, nodeid);
   }
 }
 uint32_t dbCapNode::getNode() const
 {
-  const _dbCapNode* seg = (const _dbCapNode*) this;
+  const _dbCapNode* seg = impl(this);
   return seg->node_num_;
 }
 
 uint32_t dbCapNode::getShapeId() const
 {
-  const _dbCapNode* seg = (const _dbCapNode*) this;
-  dbBlock* block = (dbBlock*) seg->getOwner();
+  const _dbCapNode* seg = impl(this);
+  dbBlock* block = static_cast<dbBlock*>(seg->getOwner());
   if (seg->flags_.internal > 0) {
     return seg->node_num_;
   }
@@ -806,14 +807,14 @@ uint32_t dbCapNode::getShapeId() const
 
 void dbCapNode::setSortIndex(uint32_t idx)
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
+  _dbCapNode* seg = impl(this);
   //_dbBlock * block = (_dbBlock *) getOwner();
   seg->flags_.sort_index = idx;
 }
 
 uint32_t dbCapNode::getSortIndex() const
 {
-  const _dbCapNode* seg = (const _dbCapNode*) this;
+  const _dbCapNode* seg = impl(this);
   //_dbBlock * block = (_dbBlock *) getOwner();
   return seg->flags_.sort_index;
 }
@@ -834,30 +835,30 @@ uint32_t dbCapNode::getSortIndex() const
 
 bool dbCapNode::getTermCoords(int& x, int& y, dbBlock* mblock) const
 {
-  const _dbCapNode* seg = (const _dbCapNode*) this;
-  dbBlock* block = mblock ? mblock : (dbBlock*) seg->getOwner();
+  const _dbCapNode* seg = impl(this);
+  dbBlock* block = mblock ? mblock : static_cast<dbBlock*>(seg->getOwner());
   if (seg->flags_.iterm > 0) {
     dbITerm* iterm = dbITerm::getITerm(block, seg->node_num_);
-    return (iterm->getAvgXY(&x, &y));
+    return iterm->getAvgXY(&x, &y);
   }
   if (seg->flags_.bterm > 0) {
     dbBTerm* bterm = dbBTerm::getBTerm(block, seg->node_num_);
-    return (bterm->getFirstPinLocation(x, y));
+    return bterm->getFirstPinLocation(x, y);
   }
   return false;
 }
 
 dbSet<dbCCSeg> dbCapNode::getCCSegs() const
 {
-  const _dbCapNode* seg = (const _dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  const _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   return dbSet<dbCCSeg>(seg, block->cc_seg_itr_);
 }
 
 void dbCapNode::setNext(uint32_t nextid)
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t prev_next = seg->next_;
   seg->next_ = nextid;
 
@@ -876,8 +877,8 @@ void dbCapNode::setNext(uint32_t nextid)
 }
 void dbCapNode::setNet(uint32_t netid)
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t prev_net = seg->net_;
   seg->net_ = netid;
 
@@ -909,10 +910,10 @@ dbCapNode::getNext(dbBlock *block_)
 }
 */
 
-dbCapNode* dbCapNode::create(dbNet* net_, uint32_t node, bool foreign)
+dbCapNode* dbCapNode::create(dbNet* net, uint32_t node, bool foreign)
 {
-  _dbNet* net = (_dbNet*) net_;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbNet* net_impl = impl(net);
+  _dbBlock* block = static_cast<_dbBlock*>(net_impl->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
   _dbCapNode* seg = block->cap_node_tbl_->create();
 
@@ -921,13 +922,16 @@ dbCapNode* dbCapNode::create(dbNet* net_, uint32_t node, bool foreign)
              "DB_EDIT",
              2,
              "EDIT: dbCapNode::create, net id: {}, node: {}, foreign: {}",
-             net->getId(),
+             net_impl->getId(),
              node,
              foreign);
 
   if (block->journal_) {
-    block->journal_->record(
-        dbJournal::kCreateObject, dbCapNodeObj, net->getId(), node, foreign);
+    block->journal_->record(dbJournal::kCreateObject,
+                            dbCapNodeObj,
+                            net_impl->getId(),
+                            node,
+                            foreign);
   }
 
   seg->node_num_ = node;
@@ -944,35 +948,36 @@ dbCapNode* dbCapNode::create(dbNet* net_, uint32_t node, bool foreign)
     } else {
       block->max_cap_node_id_ = seg->getOID();
       [[maybe_unused]] uint32_t capIdx
-          = block->c_val_tbl_->getIdx(cornerCnt, (float) 0.0);
+          = block->c_val_tbl_->getIdx(cornerCnt, 0.0f);
       assert((seg->getOID() - 1) * cornerCnt + 1 == capIdx);
     }
   }
-  seg->net_ = net->getOID();
-  seg->next_ = net->cap_nodes_;
-  net->cap_nodes_ = seg->getOID();
+  seg->net_ = net_impl->getOID();
+  seg->next_ = net_impl->cap_nodes_;
+  net_impl->cap_nodes_ = seg->getOID();
 
-  return (dbCapNode*) seg;
+  return pub(seg);
 }
 void dbCapNode::addToNet()
 {
-  _dbCapNode* seg = (_dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
-  _dbNet* net = (_dbNet*) dbNet::getNet((dbBlock*) block, seg->net_);
+  _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
+  _dbNet* net = impl(dbNet::getNet(pub(block), seg->net_));
 
   seg->next_ = net->cap_nodes_;
   net->cap_nodes_ = seg->getOID();
 }
 
-void dbCapNode::destroy(dbCapNode* seg_, bool destroyCC)
+void dbCapNode::destroy(dbCapNode* seg, bool destroyCC)
 {
-  _dbCapNode* seg = (_dbCapNode*) seg_;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
-  _dbNet* net = (_dbNet*) seg_->getNet();
+  _dbCapNode* seg_impl = impl(seg);
+  _dbBlock* block = static_cast<_dbBlock*>(seg_impl->getOwner());
+  _dbNet* net = impl(seg->getNet());
 
-  for (uint32_t sid = seg->cc_segs_; destroyCC && sid; sid = seg->cc_segs_) {
+  for (uint32_t sid = seg_impl->cc_segs_; destroyCC && sid;
+       sid = seg_impl->cc_segs_) {
     _dbCCSeg* s = block->cc_seg_tbl_->getPtr(sid);
-    dbCCSeg::destroy((dbCCSeg*) s);
+    dbCCSeg::destroy(pub(s));
   }
 
   // unlink the cap-node from the net cap-node list
@@ -982,7 +987,7 @@ void dbCapNode::destroy(dbCapNode* seg_, bool destroyCC)
   while (c != 0) {
     _dbCapNode* s = block->cap_node_tbl_->getPtr(c);
 
-    if (s == seg) {
+    if (s == seg_impl) {
       if (p == nullptr) {
         net->cap_nodes_ = s->next_;
       } else {
@@ -999,16 +1004,16 @@ void dbCapNode::destroy(dbCapNode* seg_, bool destroyCC)
              "DB_EDIT",
              2,
              "EDIT: dbCapNode::destroy, seg id: {}, net id: {}",
-             seg->getId(),
+             seg_impl->getId(),
              net->getId());
 
   if (block->journal_) {
     block->journal_->record(
-        dbJournal::kDeleteObject, dbCapNodeObj, seg->getId());
+        dbJournal::kDeleteObject, dbCapNodeObj, seg_impl->getId());
   }
 
-  dbProperty::destroyProperties(seg);
-  block->cap_node_tbl_->destroy(seg);
+  dbProperty::destroyProperties(seg_impl);
+  block->cap_node_tbl_->destroy(seg_impl);
 }
 
 dbSet<dbCapNode>::iterator dbCapNode::destroy(dbSet<dbCapNode>::iterator& itr)
@@ -1020,15 +1025,15 @@ dbSet<dbCapNode>::iterator dbCapNode::destroy(dbSet<dbCapNode>::iterator& itr)
 }
 dbNet* dbCapNode::getNet() const
 {
-  const _dbCapNode* seg = (const _dbCapNode*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
-  return dbNet::getNet((dbBlock*) block, seg->net_);
+  const _dbCapNode* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
+  return dbNet::getNet(pub(block), seg->net_);
 }
 
 void dbCapNode::printCC() const
 {
-  const _dbCapNode* node = (const _dbCapNode*) this;
-  dbBlock* block = (dbBlock*) node->getOwner();
+  const _dbCapNode* node = impl(this);
+  dbBlock* block = static_cast<dbBlock*>(node->getOwner());
   uint32_t ccn = node->cc_segs_;
   if (ccn == 0) {
     return;
@@ -1040,8 +1045,8 @@ void dbCapNode::printCC() const
 
 bool dbCapNode::checkCC() const
 {
-  const _dbCapNode* node = (const _dbCapNode*) this;
-  dbBlock* block = (dbBlock*) node->getOwner();
+  const _dbCapNode* node = impl(this);
+  dbBlock* block = static_cast<dbBlock*>(node->getOwner());
   uint32_t ccn = node->cc_segs_;
   if (ccn == 0) {
     return true;
@@ -1051,10 +1056,10 @@ bool dbCapNode::checkCC() const
   return rc;
 }
 
-dbCapNode* dbCapNode::getCapNode(dbBlock* block_, uint32_t dbid_)
+dbCapNode* dbCapNode::getCapNode(dbBlock* block, uint32_t oid)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbCapNode*) block->cap_node_tbl_->getPtr(dbid_);
+  _dbBlock* block_impl = impl(block);
+  return pub(block_impl->cap_node_tbl_->getPtr(oid));
 }
 
 void _dbCapNode::collectMemInfo(MemInfo& info) const

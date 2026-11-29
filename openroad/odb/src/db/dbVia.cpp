@@ -143,23 +143,23 @@ _dbVia::_dbVia(_dbDatabase*)
 _dbVia::~_dbVia()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 
   if (pattern_) {
-    free((void*) pattern_);
+    free(pattern_);
   }
 }
 
 _dbTech* _dbVia::getTech() const
 {
-  _dbBlock* block = (_dbBlock*) getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(getOwner());
   return block->getTech();
 }
 
 dbOStream& operator<<(dbOStream& stream, const _dbVia& v)
 {
-  uint32_t* bit_field = (uint32_t*) &v.flags_;
+  const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&v.flags_);
   stream << *bit_field;
   stream << v.name_;
   stream << v.pattern_;
@@ -175,7 +175,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbVia& v)
 
 dbIStream& operator>>(dbIStream& stream, _dbVia& v)
 {
-  uint32_t* bit_field = (uint32_t*) &v.flags_;
+  uint32_t* bit_field = reinterpret_cast<uint32_t*>(&v.flags_);
   stream >> *bit_field;
   stream >> v.name_;
   stream >> v.pattern_;
@@ -198,19 +198,19 @@ dbIStream& operator>>(dbIStream& stream, _dbVia& v)
 
 std::string dbVia::getName() const
 {
-  const _dbVia* via = (const _dbVia*) this;
+  const _dbVia* via = impl(this);
   return via->name_;
 }
 
 const char* dbVia::getConstName() const
 {
-  const _dbVia* via = (const _dbVia*) this;
+  const _dbVia* via = impl(this);
   return via->name_;
 }
 
 std::string dbVia::getPattern() const
 {
-  const _dbVia* via = (const _dbVia*) this;
+  const _dbVia* via = impl(this);
 
   if (via->pattern_ == nullptr) {
     return "";
@@ -219,50 +219,50 @@ std::string dbVia::getPattern() const
   return via->pattern_;
 }
 
-void dbVia::setPattern(const char* name)
+void dbVia::setPattern(const char* pattern)
 {
-  _dbVia* via = (_dbVia*) this;
+  _dbVia* via = impl(this);
 
   if (via->pattern_ != nullptr) {
     return;
   }
 
-  via->pattern_ = safe_strdup(name);
+  via->pattern_ = safe_strdup(pattern);
 }
 
 dbBlock* dbVia::getBlock() const
 {
-  return (dbBlock*) getImpl()->getOwner();
+  return static_cast<dbBlock*>(getImpl()->getOwner());
 }
 
 dbBox* dbVia::getBBox() const
 {
-  const _dbVia* via = (const _dbVia*) this;
+  const _dbVia* via = impl(this);
 
   if (via->bbox_ == 0) {
     return nullptr;
   }
 
-  _dbBlock* block = (_dbBlock*) via->getOwner();
-  return (dbBox*) block->box_tbl_->getPtr(via->bbox_);
+  _dbBlock* block = static_cast<_dbBlock*>(via->getOwner());
+  return pub(block->box_tbl_->getPtr(via->bbox_));
 }
 
 bool dbVia::isViaRotated() const
 {
-  const _dbVia* via = (const _dbVia*) this;
+  const _dbVia* via = impl(this);
   return via->flags_.is_rotated == 1;
 }
 
 dbOrientType dbVia::getOrient() const
 {
-  const _dbVia* via = (const _dbVia*) this;
+  const _dbVia* via = impl(this);
   dbOrientType o(via->flags_.orient);
   return o;
 }
 
 dbTechVia* dbVia::getTechVia() const
 {
-  const _dbVia* via = (const _dbVia*) this;
+  const _dbVia* via = impl(this);
 
   if ((via->flags_.is_rotated == 0) || (via->flags_.is_tech_via == 0)) {
     return nullptr;
@@ -270,68 +270,68 @@ dbTechVia* dbVia::getTechVia() const
 
   _dbTech* tech = via->getTech();
   _dbTechVia* v = tech->via_tbl_->getPtr(via->rotated_via_id_);
-  return (dbTechVia*) v;
+  return pub(v);
 }
 
 dbVia* dbVia::getBlockVia() const
 {
-  const _dbVia* via = (const _dbVia*) this;
+  const _dbVia* via = impl(this);
 
   if ((via->flags_.is_rotated == 0) || (via->flags_.is_tech_via == 1)) {
     return nullptr;
   }
 
-  _dbBlock* block = (_dbBlock*) via->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(via->getOwner());
   _dbVia* v = block->via_tbl_->getPtr(via->rotated_via_id_);
-  return (dbVia*) v;
+  return pub(v);
 }
 
 dbSet<dbBox> dbVia::getBoxes() const
 {
-  const _dbVia* via = (const _dbVia*) this;
-  _dbBlock* block = (_dbBlock*) via->getOwner();
+  const _dbVia* via = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(via->getOwner());
   return dbSet<dbBox>(via, block->box_itr_);
 }
 
 dbTechLayer* dbVia::getTopLayer() const
 {
-  const _dbVia* via = (const _dbVia*) this;
+  const _dbVia* via = impl(this);
 
   if (via->top_ == 0) {
     return nullptr;
   }
 
   _dbTech* tech = via->getTech();
-  return (dbTechLayer*) tech->layer_tbl_->getPtr(via->top_);
+  return pub(tech->layer_tbl_->getPtr(via->top_));
 }
 
 dbTechLayer* dbVia::getBottomLayer() const
 {
-  const _dbVia* via = (const _dbVia*) this;
+  const _dbVia* via = impl(this);
 
   if (via->bottom_ == 0) {
     return nullptr;
   }
 
   _dbTech* tech = via->getTech();
-  return (dbTechLayer*) tech->layer_tbl_->getPtr(via->bottom_);
+  return pub(tech->layer_tbl_->getPtr(via->bottom_));
 }
 
 bool dbVia::hasParams() const
 {
-  const _dbVia* via = (const _dbVia*) this;
+  const _dbVia* via = impl(this);
   return via->flags_.has_params == 1;
 }
 
 void dbVia::setViaGenerateRule(dbTechViaGenerateRule* rule)
 {
-  _dbVia* via = (_dbVia*) this;
+  _dbVia* via = impl(this);
   via->generate_rule_ = rule->getImpl()->getOID();
 }
 
 dbTechViaGenerateRule* dbVia::getViaGenerateRule() const
 {
-  const _dbVia* via = (const _dbVia*) this;
+  const _dbVia* via = impl(this);
 
   if (via->generate_rule_ == 0) {
     return nullptr;
@@ -339,13 +339,13 @@ dbTechViaGenerateRule* dbVia::getViaGenerateRule() const
 
   _dbTech* tech = via->getTech();
   auto rule = tech->via_generate_rule_tbl_->getPtr(via->generate_rule_);
-  return (dbTechViaGenerateRule*) rule;
+  return pub(rule);
 }
 
 void dbVia::setViaParams(const dbViaParams& params)
 {
-  _dbVia* via = (_dbVia*) this;
-  _dbBlock* block = (_dbBlock*) via->getOwner();
+  _dbVia* via = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(via->getOwner());
   via->flags_.has_params = 1;
 
   // Clear previous boxes
@@ -354,7 +354,7 @@ void dbVia::setViaParams(const dbViaParams& params)
 
   for (itr = boxes.begin(); itr != boxes.end();) {
     dbSet<dbBox>::iterator cur = itr++;
-    _dbBox* box = (_dbBox*) *cur;
+    _dbBox* box = impl(*cur);
     dbProperty::destroyProperties(box);
     block->box_tbl_->destroy(box);
   }
@@ -370,13 +370,13 @@ dbViaParams dbVia::getViaParams() const
 {
   dbViaParams params;
 
-  const _dbVia* via = (const _dbVia*) this;
+  const _dbVia* via = impl(this);
 
   if (via->flags_.has_params == 0) {
     params = dbViaParams();
   } else {
     params = via->via_params_;
-    params._tech = (dbTech*) via->getTech();
+    params._tech = pub(via->getTech());
   }
 
   return params;
@@ -384,87 +384,87 @@ dbViaParams dbVia::getViaParams() const
 
 void dbVia::setDefault(bool val)
 {
-  _dbVia* via = (_dbVia*) this;
+  _dbVia* via = impl(this);
   via->flags_.default_via = val;
 }
 
 bool dbVia::isDefault() const
 {
-  const _dbVia* via = (const _dbVia*) this;
+  const _dbVia* via = impl(this);
   return via->flags_.default_via;
 }
 
-dbVia* dbVia::create(dbBlock* block_, const char* name_)
+dbVia* dbVia::create(dbBlock* block, const char* name)
 {
-  if (block_->findVia(name_)) {
+  if (block->findVia(name)) {
     return nullptr;
   }
 
-  _dbBlock* block = (_dbBlock*) block_;
-  _dbVia* via = block->via_tbl_->create();
-  via->name_ = safe_strdup(name_);
-  return (dbVia*) via;
+  _dbBlock* block_impl = impl(block);
+  _dbVia* via = block_impl->via_tbl_->create();
+  via->name_ = safe_strdup(name);
+  return pub(via);
 }
 
 dbVia* dbVia::create(dbBlock* block,
                      const char* name,
-                     dbVia* blk_via,
-                     dbOrientType orient)
+                     dbVia* via,
+                     dbOrientType type)
 {
-  _dbVia* via = (_dbVia*) dbVia::create(block, name);
+  _dbVia* via_impl = impl(dbVia::create(block, name));
 
-  if (via == nullptr) {
+  if (via_impl == nullptr) {
     return nullptr;
   }
 
-  via->flags_.is_rotated = 1;
-  via->flags_.orient = orient;
-  via->rotated_via_id_ = blk_via->getId();
+  via_impl->flags_.is_rotated = 1;
+  via_impl->flags_.orient = type;
+  via_impl->rotated_via_id_ = via->getId();
 
-  dbTransform t(orient);
+  dbTransform t(type);
 
-  for (dbBox* box : blk_via->getBoxes()) {
+  for (dbBox* box : via->getBoxes()) {
     dbTechLayer* l = box->getTechLayer();
-    Rect r = ((_dbBox*) box)->shape_.rect;
+    Rect r = impl(box)->shape_.rect;
     t.apply(r);
-    dbBox::create((dbVia*) via, l, r.xMin(), r.yMin(), r.xMax(), r.yMax());
+    dbBox::create(pub(via_impl), l, r.xMin(), r.yMin(), r.xMax(), r.yMax());
   }
 
-  return (dbVia*) via;
+  return pub(via_impl);
 }
 
 dbVia* dbVia::create(dbBlock* block,
                      const char* name,
-                     dbTechVia* tech_via,
-                     dbOrientType orient)
+                     dbTechVia* via,
+                     dbOrientType type)
 {
-  _dbVia* via = (_dbVia*) dbVia::create(block, name);
+  _dbVia* via_impl = impl(dbVia::create(block, name));
 
-  if (via == nullptr) {
+  if (via_impl == nullptr) {
     return nullptr;
   }
 
-  via->flags_.is_rotated = 1;
-  via->flags_.is_tech_via = 1;
-  via->flags_.orient = orient;
-  via->rotated_via_id_ = tech_via->getId();
+  via_impl->flags_.is_rotated = 1;
+  via_impl->flags_.is_tech_via = 1;
+  via_impl->flags_.orient = type;
+  via_impl->rotated_via_id_ = via->getId();
 
-  dbTransform t(orient);
+  dbTransform t(type);
 
-  for (dbBox* box : tech_via->getBoxes()) {
+  for (dbBox* box : via->getBoxes()) {
     dbTechLayer* l = box->getTechLayer();
-    Rect r = ((_dbBox*) box)->shape_.rect;
+    Rect r = impl(box)->shape_.rect;
     t.apply(r);
-    dbBox::create((dbVia*) via, l, r.xMin(), r.yMin(), r.xMax(), r.yMax());
+    dbBox::create(pub(via_impl), l, r.xMin(), r.yMin(), r.xMax(), r.yMax());
   }
 
-  return (dbVia*) via;
+  return pub(via_impl);
 }
 
 static dbVia* copyVia(dbBlock* block_, dbVia* via_, bool copyRotatedVia)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  _dbVia* via = (_dbVia*) via_;
+  _dbBlock* block = impl(block_);
+  _dbVia* via = impl(via_);
 
   _dbVia* cvia = block->via_tbl_->create();
 
@@ -480,18 +480,18 @@ static dbVia* copyVia(dbBlock* block_, dbVia* via_, bool copyRotatedVia)
 
   for (dbBox* b : via_->getBoxes()) {
     dbTechLayer* l = b->getTechLayer();
-    dbBox::create((dbVia*) cvia, l, b->xMin(), b->yMin(), b->xMax(), b->yMax());
+    dbBox::create(pub(cvia), l, b->xMin(), b->yMin(), b->xMax(), b->yMax());
   }
 
   if (via->flags_.is_rotated) {
     if (via->flags_.is_tech_via) {
       cvia->rotated_via_id_ = via->rotated_via_id_;
     } else {
-      _dbVia* bv = (_dbVia*) via_->getBlockVia();
-      _dbVia* cbv = (_dbVia*) block_->findVia(bv->name_);
+      _dbVia* bv = impl(via_->getBlockVia());
+      _dbVia* cbv = impl(block_->findVia(bv->name_));
 
       if (copyRotatedVia && (cbv == nullptr)) {
-        cbv = (_dbVia*) copyVia(block_, (dbVia*) bv, true);
+        cbv = impl(copyVia(block_, pub(bv), true));
       }
 
       assert(cbv);
@@ -499,7 +499,7 @@ static dbVia* copyVia(dbBlock* block_, dbVia* via_, bool copyRotatedVia)
     }
   }
 
-  return (dbVia*) cvia;
+  return pub(cvia);
 }
 
 dbVia* dbVia::copy(dbBlock* dst, dbVia* src)
@@ -507,37 +507,33 @@ dbVia* dbVia::copy(dbBlock* dst, dbVia* src)
   return copyVia(dst, src, true);
 }
 
-bool dbVia::copy(dbBlock* dst_, dbBlock* src_)
+bool dbVia::copy(dbBlock* dst, dbBlock* src)
 {
   // copy non rotated via's first
-  for (dbVia* v : src_->getVias()) {
-    _dbVia* via = (_dbVia*) v;
+  for (dbVia* v : src->getVias()) {
+    _dbVia* via = impl(v);
 
-    if (!v->isViaRotated()) {
-      if (!dst_->findVia(via->name_)) {
-        copyVia(dst_, v, false);
-      }
+    if (!v->isViaRotated() && !dst->findVia(via->name_)) {
+      copyVia(dst, v, false);
     }
   }
 
   // copy rotated via's last
-  for (dbVia* v : src_->getVias()) {
-    _dbVia* via = (_dbVia*) v;
+  for (dbVia* v : src->getVias()) {
+    _dbVia* via = impl(v);
 
-    if (v->isViaRotated()) {
-      if (!dst_->findVia(via->name_)) {
-        copyVia(dst_, v, false);
-      }
+    if (v->isViaRotated() && !dst->findVia(via->name_)) {
+      copyVia(dst, v, false);
     }
   }
 
   return true;
 }
 
-dbVia* dbVia::getVia(dbBlock* block_, uint32_t dbid_)
+dbVia* dbVia::getVia(dbBlock* block, uint32_t oid)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbVia*) block->via_tbl_->getPtr(dbid_);
+  _dbBlock* block_impl = impl(block);
+  return pub(block_impl->via_tbl_->getPtr(oid));
 }
 
 void create_via_boxes(_dbVia* via, const dbViaParams& P)
@@ -577,8 +573,7 @@ void create_via_boxes(_dbVia* via, const dbViaParams& P)
     Rect& r = *itr;
     r.moveDelta(-dx, -dy);
     r.moveDelta(P.getXOrigin(), P.getYOrigin());
-    dbBox::create(
-        (dbVia*) via, cut_layer, r.xMin(), r.yMin(), r.xMax(), r.yMax());
+    dbBox::create(pub(via), cut_layer, r.xMin(), r.yMin(), r.xMax(), r.yMax());
   }
 
   int minX = -dx;
@@ -595,7 +590,7 @@ void create_via_boxes(_dbVia* via, const dbViaParams& P)
   int top_maxY
       = maxY + P.getYTopEnclosure() + P.getYOrigin() + P.getYTopOffset();
   dbBox::create(
-      (dbVia*) via, P.getTopLayer(), top_minX, top_minY, top_maxX, top_maxY);
+      pub(via), P.getTopLayer(), top_minX, top_minY, top_maxX, top_maxY);
 
   int bot_minX
       = minX - P.getXBottomEnclosure() + P.getXOrigin() + P.getXBottomOffset();
@@ -606,7 +601,7 @@ void create_via_boxes(_dbVia* via, const dbViaParams& P)
   int bot_maxY
       = maxY + P.getYBottomEnclosure() + P.getYOrigin() + P.getYBottomOffset();
   dbBox::create(
-      (dbVia*) via, P.getBottomLayer(), bot_minX, bot_minY, bot_maxX, bot_maxY);
+      pub(via), P.getBottomLayer(), bot_minX, bot_minY, bot_maxX, bot_maxY);
 }
 
 void _dbVia::collectMemInfo(MemInfo& info) const

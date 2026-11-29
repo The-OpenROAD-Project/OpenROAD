@@ -185,40 +185,40 @@ int16_t dbGDSARef::getNumColumns() const
 
 dbGDSStructure* dbGDSARef::getStructure() const
 {
-  _dbGDSARef* obj = (_dbGDSARef*) this;
+  const _dbGDSARef* obj = impl(this);
   if (obj->structure_ == 0) {
     return nullptr;
   }
-  _dbGDSStructure* parent = (_dbGDSStructure*) obj->getOwner();
-  _dbGDSLib* lib = (_dbGDSLib*) parent->getOwner();
-  return (dbGDSStructure*) lib->gdsstructure_tbl_->getPtr(obj->structure_);
+  _dbGDSStructure* parent = static_cast<_dbGDSStructure*>(obj->getOwner());
+  _dbGDSLib* lib = static_cast<_dbGDSLib*>(parent->getOwner());
+  return pub(lib->gdsstructure_tbl_->getPtr(obj->structure_));
 }
 
 const std::vector<std::pair<std::int16_t, std::string>>&
 dbGDSARef::getPropattr() const
 {
-  auto* obj = (_dbGDSARef*) this;
+  auto* obj = impl(this);
   return obj->propattr_;
 }
 
 void dbGDSARef::addPropattr(std::int16_t type, const std::string& value)
 {
-  auto* obj = (_dbGDSARef*) this;
+  auto* obj = impl(this);
   obj->propattr_.emplace_back(type, value);
 }
 
 dbGDSARef* dbGDSARef::create(dbGDSStructure* parent, dbGDSStructure* child)
 {
-  auto* obj = (_dbGDSStructure*) parent;
+  auto* obj = impl(parent);
   _dbGDSARef* aref = obj->arefs_->create();
   aref->structure_ = child->getImpl()->getOID();
-  return (dbGDSARef*) aref;
+  return pub(aref);
 }
 
 void dbGDSARef::destroy(dbGDSARef* aref)
 {
-  auto* obj = (_dbGDSARef*) aref;
-  auto* structure = (_dbGDSStructure*) obj->getOwner();
+  auto* obj = impl(aref);
+  auto* structure = static_cast<_dbGDSStructure*>(obj->getOwner());
   structure->arefs_->destroy(obj);
 }
 

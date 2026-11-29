@@ -110,29 +110,29 @@ int dbAlignmentMarkerRule::getTolerance() const
 
 dbMaster* dbAlignmentMarkerRule::getMasterA() const
 {
-  _dbAlignmentMarkerRule* obj = (_dbAlignmentMarkerRule*) this;
+  const _dbAlignmentMarkerRule* obj = impl(this);
   if (!obj->master_a_.isValid() || !obj->lib_a_.isValid()) {
     return nullptr;
   }
   _dbDatabase* db = obj->getDatabase();
-  auto* lib = (_dbLib*) db->lib_tbl_->getPtr(obj->lib_a_);
-  return (dbMaster*) lib->master_tbl_->getPtr(obj->master_a_);
+  auto* lib = db->lib_tbl_->getPtr(obj->lib_a_);
+  return pub(lib->master_tbl_->getPtr(obj->master_a_));
 }
 
 dbMaster* dbAlignmentMarkerRule::getMasterB() const
 {
-  _dbAlignmentMarkerRule* obj = (_dbAlignmentMarkerRule*) this;
+  const _dbAlignmentMarkerRule* obj = impl(this);
   if (!obj->master_b_.isValid() || !obj->lib_b_.isValid()) {
     return nullptr;
   }
   _dbDatabase* db = obj->getDatabase();
-  auto* lib = (_dbLib*) db->lib_tbl_->getPtr(obj->lib_b_);
-  return (dbMaster*) lib->master_tbl_->getPtr(obj->master_b_);
+  auto* lib = db->lib_tbl_->getPtr(obj->lib_b_);
+  return pub(lib->master_tbl_->getPtr(obj->master_b_));
 }
 
 std::vector<dbOrientType> dbAlignmentMarkerRule::getRelativeOrientations() const
 {
-  _dbAlignmentMarkerRule* obj = (_dbAlignmentMarkerRule*) this;
+  const _dbAlignmentMarkerRule* obj = impl(this);
   std::vector<dbOrientType> orients;
   orients.reserve(obj->rel_orients_.size());
   for (const auto rel_orient : obj->rel_orients_) {
@@ -160,7 +160,7 @@ std::vector<dbOrientType> dbAlignmentMarkerRule::getRelativeOrientations() const
 void dbAlignmentMarkerRule::setRelativeOrientations(
     const std::vector<dbOrientType>& relative_orientations)
 {
-  _dbAlignmentMarkerRule* obj = (_dbAlignmentMarkerRule*) this;
+  _dbAlignmentMarkerRule* obj = impl(this);
   obj->rel_orients_.clear();
   obj->rel_orients_.reserve(relative_orientations.size());
   for (const auto& relative_orient : relative_orientations) {
@@ -172,7 +172,7 @@ void dbAlignmentMarkerRule::setRelativeOrientations(
 void dbAlignmentMarkerRule::addRelativeOrientation(
     dbOrientType relative_orientation)
 {
-  _dbAlignmentMarkerRule* obj = (_dbAlignmentMarkerRule*) this;
+  _dbAlignmentMarkerRule* obj = impl(this);
   obj->rel_orients_.push_back(
       static_cast<uint8_t>(relative_orientation.getValue()));
 }
@@ -188,17 +188,17 @@ dbAlignmentMarkerRule* dbAlignmentMarkerRule::create(dbMaster* master_a,
   dbLib* lib_b = master_b->getLib();
 
   _dbAlignmentMarkerRule* rule = _db->alignment_marker_rule_tbl_->create();
-  rule->lib_a_ = ((_dbLib*) lib_a)->getOID();
-  rule->master_a_ = ((_dbMaster*) master_a)->getOID();
-  rule->lib_b_ = ((_dbLib*) lib_b)->getOID();
-  rule->master_b_ = ((_dbMaster*) master_b)->getOID();
-  return (dbAlignmentMarkerRule*) rule;
+  rule->lib_a_ = impl(lib_a)->getOID();
+  rule->master_a_ = impl(master_a)->getOID();
+  rule->lib_b_ = impl(lib_b)->getOID();
+  rule->master_b_ = impl(master_b)->getOID();
+  return pub(rule);
 }
 
 void dbAlignmentMarkerRule::destroy(
     dbAlignmentMarkerRule* alignment_marker_rule)
 {
-  auto* obj = (_dbAlignmentMarkerRule*) alignment_marker_rule;
+  auto* obj = impl(alignment_marker_rule);
   _dbDatabase* _db = obj->getDatabase();
   _db->alignment_marker_rule_tbl_->destroy(obj);
 }

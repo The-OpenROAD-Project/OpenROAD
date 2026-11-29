@@ -69,5 +69,20 @@ class _dbMarkerCategory : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbMarkerCategory& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbMarkerCategory& obj);
+
+class dbMarkerCategory;
+
+template <>
+struct dbImplType<dbMarkerCategory>
+{
+  using type = _dbMarkerCategory;
+};
+
+template <>
+struct dbPublicType<_dbMarkerCategory>
+{
+  using type = dbMarkerCategory;
+};
+
 }  // namespace odb
    // Generator Code End Header

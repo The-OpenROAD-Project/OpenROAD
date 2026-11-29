@@ -914,24 +914,24 @@ void dbTechLayerCutEnclosureRule::destroy(dbTechLayerCutEnclosureRule* obj)
 // User Code Begin dbTechLayerCutEnclosureRulePublicMethods
 void dbTechLayerCutEnclosureRule::setType(ENC_TYPE type)
 {
-  _dbTechLayerCutEnclosureRule* obj = (_dbTechLayerCutEnclosureRule*) this;
+  _dbTechLayerCutEnclosureRule* obj = impl(this);
 
-  obj->flags_.type = (uint32_t) type;
+  obj->flags_.type = static_cast<uint32_t>(type);
 }
 
 dbTechLayerCutEnclosureRule::ENC_TYPE dbTechLayerCutEnclosureRule::getType()
     const
 {
-  _dbTechLayerCutEnclosureRule* obj = (_dbTechLayerCutEnclosureRule*) this;
+  const _dbTechLayerCutEnclosureRule* obj = impl(this);
 
-  return (dbTechLayerCutEnclosureRule::ENC_TYPE) obj->flags_.type;
+  return static_cast<dbTechLayerCutEnclosureRule::ENC_TYPE>(obj->flags_.type);
 }
 dbTechLayerCutEnclosureRule*
 dbTechLayerCutEnclosureRule::getTechLayerCutEnclosureRule(dbTechLayer* inly,
                                                           uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return (dbTechLayerCutEnclosureRule*) layer->cut_enc_rules_tbl_->getPtr(dbid);
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->cut_enc_rules_tbl_->getPtr(dbid));
 }
 // User Code End dbTechLayerCutEnclosureRulePublicMethods
 }  // namespace odb

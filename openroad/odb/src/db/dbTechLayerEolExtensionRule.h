@@ -43,5 +43,20 @@ class _dbTechLayerEolExtensionRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerEolExtensionRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerEolExtensionRule& obj);
+
+class dbTechLayerEolExtensionRule;
+
+template <>
+struct dbImplType<dbTechLayerEolExtensionRule>
+{
+  using type = _dbTechLayerEolExtensionRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerEolExtensionRule>
+{
+  using type = dbTechLayerEolExtensionRule;
+};
+
 }  // namespace odb
    // Generator Code End Header

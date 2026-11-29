@@ -50,5 +50,20 @@ class _dbPolygon : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbPolygon& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbPolygon& obj);
+
+class dbPolygon;
+
+template <>
+struct dbImplType<dbPolygon>
+{
+  using type = _dbPolygon;
+};
+
+template <>
+struct dbPublicType<_dbPolygon>
+{
+  using type = dbPolygon;
+};
+
 }  // namespace odb
    // Generator Code End Header

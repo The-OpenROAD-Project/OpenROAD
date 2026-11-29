@@ -36,5 +36,20 @@ class _dbMasterEdgeType : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbMasterEdgeType& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbMasterEdgeType& obj);
+
+class dbMasterEdgeType;
+
+template <>
+struct dbImplType<dbMasterEdgeType>
+{
+  using type = _dbMasterEdgeType;
+};
+
+template <>
+struct dbPublicType<_dbMasterEdgeType>
+{
+  using type = dbMasterEdgeType;
+};
+
 }  // namespace odb
    // Generator Code End Header

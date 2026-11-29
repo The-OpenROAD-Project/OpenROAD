@@ -41,5 +41,20 @@ class _dbDft : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbDft& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbDft& obj);
+
+class dbDft;
+
+template <>
+struct dbImplType<dbDft>
+{
+  using type = _dbDft;
+};
+
+template <>
+struct dbPublicType<_dbDft>
+{
+  using type = dbDft;
+};
+
 }  // namespace odb
 // Generator Code End Header

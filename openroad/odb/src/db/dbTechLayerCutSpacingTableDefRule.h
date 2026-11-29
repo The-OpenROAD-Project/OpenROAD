@@ -88,5 +88,20 @@ dbIStream& operator>>(dbIStream& stream,
                       _dbTechLayerCutSpacingTableDefRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerCutSpacingTableDefRule& obj);
+
+class dbTechLayerCutSpacingTableDefRule;
+
+template <>
+struct dbImplType<dbTechLayerCutSpacingTableDefRule>
+{
+  using type = _dbTechLayerCutSpacingTableDefRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerCutSpacingTableDefRule>
+{
+  using type = dbTechLayerCutSpacingTableDefRule;
+};
+
 }  // namespace odb
    // Generator Code End Header

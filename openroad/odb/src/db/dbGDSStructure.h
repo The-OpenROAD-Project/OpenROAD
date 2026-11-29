@@ -50,5 +50,20 @@ class _dbGDSStructure : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbGDSStructure& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbGDSStructure& obj);
+
+class dbGDSStructure;
+
+template <>
+struct dbImplType<dbGDSStructure>
+{
+  using type = _dbGDSStructure;
+};
+
+template <>
+struct dbPublicType<_dbGDSStructure>
+{
+  using type = dbGDSStructure;
+};
+
 }  // namespace odb
    // Generator Code End Header

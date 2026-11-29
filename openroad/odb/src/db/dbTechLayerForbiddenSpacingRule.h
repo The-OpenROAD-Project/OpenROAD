@@ -36,5 +36,20 @@ class _dbTechLayerForbiddenSpacingRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerForbiddenSpacingRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerForbiddenSpacingRule& obj);
+
+class dbTechLayerForbiddenSpacingRule;
+
+template <>
+struct dbImplType<dbTechLayerForbiddenSpacingRule>
+{
+  using type = _dbTechLayerForbiddenSpacingRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerForbiddenSpacingRule>
+{
+  using type = dbTechLayerForbiddenSpacingRule;
+};
+
 }  // namespace odb
    // Generator Code End Header

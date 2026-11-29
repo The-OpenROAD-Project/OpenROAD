@@ -36,5 +36,20 @@ class _dbNetTrack : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbNetTrack& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbNetTrack& obj);
+
+class dbNetTrack;
+
+template <>
+struct dbImplType<dbNetTrack>
+{
+  using type = _dbNetTrack;
+};
+
+template <>
+struct dbPublicType<_dbNetTrack>
+{
+  using type = dbNetTrack;
+};
+
 }  // namespace odb
    // Generator Code End Header

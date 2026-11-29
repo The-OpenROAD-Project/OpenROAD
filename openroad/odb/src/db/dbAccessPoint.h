@@ -61,5 +61,20 @@ class _dbAccessPoint : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbAccessPoint& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbAccessPoint& obj);
+
+class dbAccessPoint;
+
+template <>
+struct dbImplType<dbAccessPoint>
+{
+  using type = _dbAccessPoint;
+};
+
+template <>
+struct dbPublicType<_dbAccessPoint>
+{
+  using type = dbAccessPoint;
+};
+
 }  // namespace odb
    // Generator Code End Header

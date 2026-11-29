@@ -86,6 +86,21 @@ class _dbMarker : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbMarker& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbMarker& obj);
+
+class dbMarker;
+
+template <>
+struct dbImplType<dbMarker>
+{
+  using type = _dbMarker;
+};
+
+template <>
+struct dbPublicType<_dbMarker>
+{
+  using type = dbMarker;
+};
+
 // User Code Begin General
 dbIStream& operator>>(dbIStream& stream, _dbMarker::ShapeType& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbMarker::ShapeType& obj);

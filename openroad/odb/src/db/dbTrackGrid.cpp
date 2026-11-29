@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <utility>  // IWYU pragma: keep (std::cmp_less in asserts)
 #include <vector>
 
 #include "dbBlock.h"
@@ -17,7 +18,6 @@
 #include "dbTech.h"
 #include "dbTechLayer.h"
 #include "odb/db.h"
-#include "odb/dbSet.h"
 #include "odb/dbTypes.h"
 #include "utl/Logger.h"
 
@@ -77,15 +77,15 @@ bool _dbTrackGrid::operator==(const _dbTrackGrid& rhs) const
 ////////////////////////////////////////////////////////////////////
 dbTechLayer* dbTrackGrid::getTechLayer() const
 {
-  const _dbTrackGrid* grid = (const _dbTrackGrid*) this;
-  _dbBlock* block = (_dbBlock*) grid->getOwner();
+  const _dbTrackGrid* grid = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(grid->getOwner());
   _dbTech* tech = block->getTech();
-  return (dbTechLayer*) tech->layer_tbl_->getPtr(grid->layer_);
+  return pub(tech->layer_tbl_->getPtr(grid->layer_));
 }
 
 const std::vector<int>& dbTrackGrid::getGridX() const
 {
-  const _dbTrackGrid* grid = (const _dbTrackGrid*) this;
+  const _dbTrackGrid* grid = impl(this);
   return grid->grid_x_;
 }
 
@@ -99,7 +99,7 @@ void dbTrackGrid::getGridX(std::vector<int>& x_grid) const
 
 const std::vector<int>& dbTrackGrid::getGridY() const
 {
-  const _dbTrackGrid* grid = (const _dbTrackGrid*) this;
+  const _dbTrackGrid* grid = impl(this);
   return grid->grid_y_;
 }
 
@@ -113,7 +113,7 @@ void dbTrackGrid::getGridY(std::vector<int>& y_grid) const
 
 dbBlock* dbTrackGrid::getBlock() const
 {
-  return (dbBlock*) getImpl()->getOwner();
+  return static_cast<dbBlock*>(getImpl()->getOwner());
 }
 
 void dbTrackGrid::addGridPatternX(int origin_x,
@@ -122,7 +122,7 @@ void dbTrackGrid::addGridPatternX(int origin_x,
                                   int first_mask,
                                   bool samemask)
 {
-  _dbTrackGrid* grid = (_dbTrackGrid*) this;
+  _dbTrackGrid* grid = impl(this);
   grid->x_origin_.push_back(origin_x);
   grid->x_count_.push_back(line_count);
   grid->x_step_.push_back(step);
@@ -138,7 +138,7 @@ void dbTrackGrid::addGridPatternY(int origin_y,
                                   int first_mask,
                                   bool samemask)
 {
-  _dbTrackGrid* grid = (_dbTrackGrid*) this;
+  _dbTrackGrid* grid = impl(this);
   grid->y_origin_.push_back(origin_y);
   grid->y_count_.push_back(line_count);
   grid->y_step_.push_back(step);
@@ -150,13 +150,13 @@ void dbTrackGrid::addGridPatternY(int origin_y,
 
 int dbTrackGrid::getNumGridPatternsX() const
 {
-  const _dbTrackGrid* grid = (const _dbTrackGrid*) this;
+  const _dbTrackGrid* grid = impl(this);
   return grid->x_origin_.size();
 }
 
 int dbTrackGrid::getNumGridPatternsY() const
 {
-  const _dbTrackGrid* grid = (const _dbTrackGrid*) this;
+  const _dbTrackGrid* grid = impl(this);
   return grid->y_origin_.size();
 }
 
@@ -165,8 +165,8 @@ void dbTrackGrid::getGridPatternX(int i,
                                   int& line_count,
                                   int& step) const
 {
-  const _dbTrackGrid* grid = (const _dbTrackGrid*) this;
-  assert(i < (int) grid->x_origin_.size());
+  const _dbTrackGrid* grid = impl(this);
+  assert(std::cmp_less(i, grid->x_origin_.size()));
   origin_x = grid->x_origin_[i];
   line_count = grid->x_count_[i];
   step = grid->x_step_[i];
@@ -179,8 +179,8 @@ void dbTrackGrid::getGridPatternX(int i,
                                   int& first_mask,
                                   bool& samemask) const
 {
-  const _dbTrackGrid* grid = (const _dbTrackGrid*) this;
-  assert(i < (int) grid->x_origin_.size());
+  const _dbTrackGrid* grid = impl(this);
+  assert(std::cmp_less(i, grid->x_origin_.size()));
   origin_x = grid->x_origin_[i];
   line_count = grid->x_count_[i];
   step = grid->x_step_[i];
@@ -193,8 +193,8 @@ void dbTrackGrid::getGridPatternY(int i,
                                   int& line_count,
                                   int& step) const
 {
-  const _dbTrackGrid* grid = (const _dbTrackGrid*) this;
-  assert(i < (int) grid->y_origin_.size());
+  const _dbTrackGrid* grid = impl(this);
+  assert(std::cmp_less(i, grid->y_origin_.size()));
   origin_y = grid->y_origin_[i];
   line_count = grid->y_count_[i];
   step = grid->y_step_[i];
@@ -207,8 +207,8 @@ void dbTrackGrid::getGridPatternY(int i,
                                   int& first_mask,
                                   bool& samemask) const
 {
-  const _dbTrackGrid* grid = (const _dbTrackGrid*) this;
-  assert(i < (int) grid->y_origin_.size());
+  const _dbTrackGrid* grid = impl(this);
+  assert(std::cmp_less(i, grid->y_origin_.size()));
   origin_y = grid->y_origin_[i];
   line_count = grid->y_count_[i];
   step = grid->y_step_[i];
@@ -229,7 +229,7 @@ void dbTrackGrid::getAverageTrackSpacing(int& track_step,
     if (getNumGridPatternsY() == 1) {
       getGridPatternY(0, track_init, num_tracks, track_step);
     } else if (getNumGridPatternsY() > 1) {
-      const _dbTrackGrid* track_grid = (const _dbTrackGrid*) this;
+      const _dbTrackGrid* track_grid = impl(this);
       track_grid->getAverageTrackPattern(
           false, track_init, num_tracks, track_step);
     } else {
@@ -242,7 +242,7 @@ void dbTrackGrid::getAverageTrackSpacing(int& track_step,
     if (getNumGridPatternsX() == 1) {
       getGridPatternX(0, track_init, num_tracks, track_step);
     } else if (getNumGridPatternsX() > 1) {
-      const _dbTrackGrid* track_grid = (const _dbTrackGrid*) this;
+      const _dbTrackGrid* track_grid = impl(this);
       track_grid->getAverageTrackPattern(
           true, track_init, num_tracks, track_step);
     } else {
@@ -257,28 +257,28 @@ void dbTrackGrid::getAverageTrackSpacing(int& track_step,
   }
 }
 
-dbTrackGrid* dbTrackGrid::create(dbBlock* block_, dbTechLayer* layer_)
+dbTrackGrid* dbTrackGrid::create(dbBlock* block, dbTechLayer* layer)
 {
-  _dbBlock* block = (_dbBlock*) block_;
+  _dbBlock* block_impl = impl(block);
 
-  if (block_->findTrackGrid(layer_)) {
+  if (block->findTrackGrid(layer)) {
     return nullptr;
   }
 
-  _dbTrackGrid* grid = block->track_grid_tbl_->create();
-  grid->layer_ = layer_->getImpl()->getOID();
-  return (dbTrackGrid*) grid;
+  _dbTrackGrid* grid = block_impl->track_grid_tbl_->create();
+  grid->layer_ = layer->getImpl()->getOID();
+  return pub(grid);
 }
 
-dbTrackGrid* dbTrackGrid::getTrackGrid(dbBlock* block_, uint32_t dbid_)
+dbTrackGrid* dbTrackGrid::getTrackGrid(dbBlock* block, uint32_t oid)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbTrackGrid*) block->track_grid_tbl_->getPtr(dbid_);
+  _dbBlock* block_impl = impl(block);
+  return pub(block_impl->track_grid_tbl_->getPtr(oid));
 }
 void dbTrackGrid::destroy(dbTrackGrid* grid_)
 {
-  _dbTrackGrid* grid = (_dbTrackGrid*) grid_;
-  _dbBlock* block = (_dbBlock*) grid->getOwner();
+  _dbTrackGrid* grid = impl(grid_);
+  _dbBlock* block = static_cast<_dbBlock*>(grid->getOwner());
   dbProperty::destroyProperties(grid);
   block->track_grid_tbl_->destroy(grid);
 }
@@ -304,7 +304,7 @@ void _dbTrackGrid::getAverageTrackPattern(bool is_x,
                                           int& track_step) const
 {
   std::vector<int> coordinates;
-  const dbTrackGrid* track_grid = (const dbTrackGrid*) this;
+  const dbTrackGrid* track_grid = pub(this);
   if (is_x) {
     track_grid->getGridX(coordinates);
   } else {
@@ -312,7 +312,7 @@ void _dbTrackGrid::getAverageTrackPattern(bool is_x,
   }
   const int span = coordinates.back() - coordinates.front();
   track_init = coordinates.front();
-  track_step = std::ceil((float) span / coordinates.size());
+  track_step = std::ceil(static_cast<float>(span) / coordinates.size());
   num_tracks = coordinates.size();
 }
 

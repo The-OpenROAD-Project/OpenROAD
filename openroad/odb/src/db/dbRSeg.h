@@ -110,4 +110,18 @@ inline dbIStream& operator>>(dbIStream& stream, _dbRSeg& seg)
   return stream;
 }
 
+class dbRSeg;
+
+template <>
+struct dbImplType<dbRSeg>
+{
+  using type = _dbRSeg;
+};
+
+template <>
+struct dbPublicType<_dbRSeg>
+{
+  using type = dbRSeg;
+};
+
 }  // namespace odb

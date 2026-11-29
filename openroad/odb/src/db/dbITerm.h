@@ -101,7 +101,7 @@ inline _dbITerm::_dbITerm(_dbDatabase*, const _dbITerm& i)
 
 inline dbOStream& operator<<(dbOStream& stream, const _dbITerm& iterm)
 {
-  uint32_t* bit_field = (uint32_t*) &iterm.flags_;
+  const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&iterm.flags_);
   stream << *bit_field;
   stream << iterm.ext_id_;
   stream << iterm.net_;
@@ -117,9 +117,9 @@ inline dbOStream& operator<<(dbOStream& stream, const _dbITerm& iterm)
 
 inline dbIStream& operator>>(dbIStream& stream, _dbITerm& iterm)
 {
-  dbBlock* block = (dbBlock*) (iterm.getOwner());
-  _dbDatabase* db = (_dbDatabase*) (block->getDataBase());
-  uint32_t* bit_field = (uint32_t*) &iterm.flags_;
+  dbBlock* block = static_cast<dbBlock*>(iterm.getOwner());
+  _dbDatabase* db = impl(block->getDataBase());
+  uint32_t* bit_field = reinterpret_cast<uint32_t*>(&iterm.flags_);
   stream >> *bit_field;
   stream >> iterm.ext_id_;
   stream >> iterm.net_;
@@ -134,5 +134,19 @@ inline dbIStream& operator>>(dbIStream& stream, _dbITerm& iterm)
   stream >> iterm.aps_;
   return stream;
 }
+
+class dbITerm;
+
+template <>
+struct dbImplType<dbITerm>
+{
+  using type = _dbITerm;
+};
+
+template <>
+struct dbPublicType<_dbITerm>
+{
+  using type = dbITerm;
+};
 
 }  // namespace odb

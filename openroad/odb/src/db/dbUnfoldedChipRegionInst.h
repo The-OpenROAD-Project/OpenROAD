@@ -44,5 +44,20 @@ class _dbUnfoldedChipRegionInst : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbUnfoldedChipRegionInst& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbUnfoldedChipRegionInst& obj);
+
+class dbUnfoldedChipRegionInst;
+
+template <>
+struct dbImplType<dbUnfoldedChipRegionInst>
+{
+  using type = _dbUnfoldedChipRegionInst;
+};
+
+template <>
+struct dbPublicType<_dbUnfoldedChipRegionInst>
+{
+  using type = dbUnfoldedChipRegionInst;
+};
+
 }  // namespace odb
 // Generator Code End Header

@@ -90,4 +90,18 @@ class _dbBTerm : public _dbObject
 dbOStream& operator<<(dbOStream& stream, const _dbBTerm& bterm);
 dbIStream& operator>>(dbIStream& stream, _dbBTerm& bterm);
 
+class dbBTerm;
+
+template <>
+struct dbImplType<dbBTerm>
+{
+  using type = _dbBTerm;
+};
+
+template <>
+struct dbPublicType<_dbBTerm>
+{
+  using type = dbBTerm;
+};
+
 }  // namespace odb

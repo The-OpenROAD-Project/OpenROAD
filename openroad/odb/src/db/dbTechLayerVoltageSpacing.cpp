@@ -145,13 +145,13 @@ void dbTechLayerVoltageSpacing::destroy(dbTechLayerVoltageSpacing* obj)
 // User Code Begin dbTechLayerVoltageSpacingPublicMethods
 void dbTechLayerVoltageSpacing::addEntry(float voltage, int spacing)
 {
-  _dbTechLayerVoltageSpacing* obj = (_dbTechLayerVoltageSpacing*) this;
+  _dbTechLayerVoltageSpacing* obj = impl(this);
   obj->table_[voltage] = spacing;
 }
 
 const std::map<float, int>& dbTechLayerVoltageSpacing::getTable() const
 {
-  _dbTechLayerVoltageSpacing* obj = (_dbTechLayerVoltageSpacing*) this;
+  const _dbTechLayerVoltageSpacing* obj = impl(this);
   return obj->table_;
 }
 // User Code End dbTechLayerVoltageSpacingPublicMethods

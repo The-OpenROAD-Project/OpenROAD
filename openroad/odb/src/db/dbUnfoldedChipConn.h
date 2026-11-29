@@ -35,5 +35,20 @@ class _dbUnfoldedChipConn : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbUnfoldedChipConn& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbUnfoldedChipConn& obj);
+
+class dbUnfoldedChipConn;
+
+template <>
+struct dbImplType<dbUnfoldedChipConn>
+{
+  using type = _dbUnfoldedChipConn;
+};
+
+template <>
+struct dbPublicType<_dbUnfoldedChipConn>
+{
+  using type = dbUnfoldedChipConn;
+};
+
 }  // namespace odb
 // Generator Code End Header

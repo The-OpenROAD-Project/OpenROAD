@@ -65,4 +65,18 @@ class _dbTechNonDefaultRule : public _dbObject
 dbOStream& operator<<(dbOStream& stream, const _dbTechNonDefaultRule& rule);
 dbIStream& operator>>(dbIStream& stream, _dbTechNonDefaultRule& rule);
 
+class dbTechNonDefaultRule;
+
+template <>
+struct dbImplType<dbTechNonDefaultRule>
+{
+  using type = _dbTechNonDefaultRule;
+};
+
+template <>
+struct dbPublicType<_dbTechNonDefaultRule>
+{
+  using type = dbTechNonDefaultRule;
+};
+
 }  // namespace odb

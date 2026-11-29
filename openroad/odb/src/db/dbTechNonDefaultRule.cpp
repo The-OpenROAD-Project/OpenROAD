@@ -55,13 +55,13 @@ _dbTechNonDefaultRule::_dbTechNonDefaultRule(_dbDatabase*)
 _dbTechNonDefaultRule::~_dbTechNonDefaultRule()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 }
 
 dbOStream& operator<<(dbOStream& stream, const _dbTechNonDefaultRule& rule)
 {
-  uint32_t* bit_field = (uint32_t*) &rule.flags_;
+  const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&rule.flags_);
   stream << *bit_field;
   stream << rule.name_;
   stream << rule.layer_rules_;
@@ -77,7 +77,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbTechNonDefaultRule& rule)
 
 dbIStream& operator>>(dbIStream& stream, _dbTechNonDefaultRule& rule)
 {
-  uint32_t* bit_field = (uint32_t*) &rule.flags_;
+  uint32_t* bit_field = reinterpret_cast<uint32_t*>(&rule.flags_);
   stream >> *bit_field;
   stream >> rule.name_;
   stream >> rule.layer_rules_;
@@ -148,7 +148,7 @@ bool _dbTechNonDefaultRule::operator==(const _dbTechNonDefaultRule& rhs) const
 _dbTech* _dbTechNonDefaultRule::getTech() const
 {
   if (flags_.block_rule == 0) {
-    return (_dbTech*) getOwner();
+    return static_cast<_dbTech*>(getOwner());
   }
 
   return getBlock()->getTech();
@@ -157,7 +157,7 @@ _dbTech* _dbTechNonDefaultRule::getTech() const
 _dbBlock* _dbTechNonDefaultRule::getBlock() const
 {
   assert(flags_.block_rule == 1);
-  return (_dbBlock*) getOwner();
+  return static_cast<_dbBlock*>(getOwner());
 }
 
 void _dbTechNonDefaultRule::collectMemInfo(MemInfo& info) const
@@ -189,49 +189,49 @@ bool _dbTechNonDefaultRule::operator<(const _dbTechNonDefaultRule& rhs) const
 
 std::string dbTechNonDefaultRule::getName() const
 {
-  const _dbTechNonDefaultRule* rule = (const _dbTechNonDefaultRule*) this;
+  const _dbTechNonDefaultRule* rule = impl(this);
   return rule->name_;
 }
 
 const char* dbTechNonDefaultRule::getConstName() const
 {
-  const _dbTechNonDefaultRule* rule = (const _dbTechNonDefaultRule*) this;
+  const _dbTechNonDefaultRule* rule = impl(this);
   return rule->name_;
 }
 
 bool dbTechNonDefaultRule::isBlockRule() const
 {
-  const _dbTechNonDefaultRule* rule = (const _dbTechNonDefaultRule*) this;
+  const _dbTechNonDefaultRule* rule = impl(this);
   return rule->flags_.block_rule == 1;
 }
 
-dbTechLayerRule* dbTechNonDefaultRule::getLayerRule(dbTechLayer* layer_) const
+dbTechLayerRule* dbTechNonDefaultRule::getLayerRule(dbTechLayer* layer) const
 {
-  const _dbTechNonDefaultRule* rule = (const _dbTechNonDefaultRule*) this;
-  _dbTechLayer* layer = (_dbTechLayer*) layer_;
-  dbId<_dbTechLayerRule> id = rule->layer_rules_[layer->number_];
+  const _dbTechNonDefaultRule* rule = impl(this);
+  _dbTechLayer* layer_impl = impl(layer);
+  dbId<_dbTechLayerRule> id = rule->layer_rules_[layer_impl->number_];
 
   if (id == 0) {
     return nullptr;
   }
 
   if (rule->flags_.block_rule == 0) {
-    return (dbTechLayerRule*) rule->getTech()->layer_rule_tbl_->getPtr(id);
+    return pub(rule->getTech()->layer_rule_tbl_->getPtr(id));
   }
-  return (dbTechLayerRule*) rule->getBlock()->layer_rule_tbl_->getPtr(id);
+  return pub(rule->getBlock()->layer_rule_tbl_->getPtr(id));
 }
 
 void dbTechNonDefaultRule::getLayerRules(
     std::vector<dbTechLayerRule*>& layer_rules) const
 {
-  const _dbTechNonDefaultRule* rule = (const _dbTechNonDefaultRule*) this;
+  const _dbTechNonDefaultRule* rule = impl(this);
 
   layer_rules.clear();
 
   auto add_rules = [rule, &layer_rules](auto& tbl) {
     for (const auto& id : rule->layer_rules_) {
       if (id.isValid()) {
-        layer_rules.push_back((dbTechLayerRule*) tbl->getPtr(id));
+        layer_rules.push_back(pub(tbl->getPtr(id)));
       }
     }
   };
@@ -245,7 +245,7 @@ void dbTechNonDefaultRule::getLayerRules(
 
 void dbTechNonDefaultRule::getVias(std::vector<dbTechVia*>& vias) const
 {
-  const _dbTechNonDefaultRule* rule = (const _dbTechNonDefaultRule*) this;
+  const _dbTechNonDefaultRule* rule = impl(this);
 
   vias.clear();
 
@@ -256,36 +256,36 @@ void dbTechNonDefaultRule::getVias(std::vector<dbTechVia*>& vias) const
   _dbTech* tech = rule->getTech();
 
   for (const auto& id : rule->vias_) {
-    vias.push_back((dbTechVia*) tech->via_tbl_->getPtr(id));
+    vias.push_back(pub(tech->via_tbl_->getPtr(id)));
   }
 }
 
-dbTechSameNetRule* dbTechNonDefaultRule::findSameNetRule(dbTechLayer* l1_,
-                                                         dbTechLayer* l2_) const
+dbTechSameNetRule* dbTechNonDefaultRule::findSameNetRule(dbTechLayer* l1,
+                                                         dbTechLayer* l2) const
 {
-  const _dbTechNonDefaultRule* ndrule = (const _dbTechNonDefaultRule*) this;
+  const _dbTechNonDefaultRule* ndrule = impl(this);
 
   if (ndrule->flags_.block_rule == 1) {  // not supported on block rules
     return nullptr;
   }
 
   _dbTech* tech = ndrule->getTech();
-  _dbTechLayer* l1 = (_dbTechLayer*) l1_;
-  _dbTechLayer* l2 = (_dbTechLayer*) l2_;
+  _dbTechLayer* l1_impl = impl(l1);
+  _dbTechLayer* l2_impl = impl(l2);
   dbId<_dbTechSameNetRule> rule
-      = ndrule->samenet_matrix_(l1->number_, l2->number_);
+      = ndrule->samenet_matrix_(l1_impl->number_, l2_impl->number_);
 
   if (rule == 0) {
     return nullptr;
   }
 
-  return (dbTechSameNetRule*) tech->samenet_rule_tbl_->getPtr(rule);
+  return pub(tech->samenet_rule_tbl_->getPtr(rule));
 }
 
 void dbTechNonDefaultRule::getSameNetRules(
     std::vector<dbTechSameNetRule*>& rules) const
 {
-  const _dbTechNonDefaultRule* ndrule = (const _dbTechNonDefaultRule*) this;
+  const _dbTechNonDefaultRule* ndrule = impl(this);
 
   rules.clear();
 
@@ -296,61 +296,61 @@ void dbTechNonDefaultRule::getSameNetRules(
   _dbTech* tech = ndrule->getTech();
 
   for (const auto& id : ndrule->samenet_rules_) {
-    rules.push_back((dbTechSameNetRule*) tech->samenet_rule_tbl_->getPtr(id));
+    rules.push_back(pub(tech->samenet_rule_tbl_->getPtr(id)));
   }
 }
 
 bool dbTechNonDefaultRule::getHardSpacing() const
 {
-  const _dbTechNonDefaultRule* rule = (const _dbTechNonDefaultRule*) this;
+  const _dbTechNonDefaultRule* rule = impl(this);
   return rule->flags_.hard_spacing == 1;
 }
 
 void dbTechNonDefaultRule::setHardSpacing(bool value)
 {
-  _dbTechNonDefaultRule* rule = (_dbTechNonDefaultRule*) this;
+  _dbTechNonDefaultRule* rule = impl(this);
   rule->flags_.hard_spacing = value;
 }
 
 void dbTechNonDefaultRule::addUseVia(dbTechVia* via)
 {
-  _dbTechNonDefaultRule* rule = (_dbTechNonDefaultRule*) this;
+  _dbTechNonDefaultRule* rule = impl(this);
   rule->use_vias_.push_back(via->getId());
 }
 
 void dbTechNonDefaultRule::getUseVias(std::vector<dbTechVia*>& vias) const
 {
-  const _dbTechNonDefaultRule* rule = (const _dbTechNonDefaultRule*) this;
+  const _dbTechNonDefaultRule* rule = impl(this);
   _dbTech* tech = rule->getTech();
 
   for (const auto& vid : rule->use_vias_) {
-    dbTechVia* via = dbTechVia::getTechVia((dbTech*) tech, vid);
+    dbTechVia* via = dbTechVia::getTechVia(pub(tech), vid);
     vias.push_back(via);
   }
 }
 
-void dbTechNonDefaultRule::addUseViaRule(dbTechViaGenerateRule* gen_rule)
+void dbTechNonDefaultRule::addUseViaRule(dbTechViaGenerateRule* rule)
 {
-  _dbTechNonDefaultRule* rule = (_dbTechNonDefaultRule*) this;
-  rule->use_rules_.push_back(gen_rule->getId());
+  _dbTechNonDefaultRule* rule_impl = impl(this);
+  rule_impl->use_rules_.push_back(rule->getId());
 }
 
 void dbTechNonDefaultRule::getUseViaRules(
     std::vector<dbTechViaGenerateRule*>& rules) const
 {
-  const _dbTechNonDefaultRule* rule = (const _dbTechNonDefaultRule*) this;
+  const _dbTechNonDefaultRule* rule = impl(this);
   _dbTech* tech = rule->getTech();
 
   for (const auto& rid : rule->use_rules_) {
     dbTechViaGenerateRule* rule
-        = dbTechViaGenerateRule::getTechViaGenerateRule((dbTech*) tech, rid);
+        = dbTechViaGenerateRule::getTechViaGenerateRule(pub(tech), rid);
     rules.push_back(rule);
   }
 }
 
 void dbTechNonDefaultRule::setMinCuts(dbTechLayer* cut_layer, const int count)
 {
-  _dbTechNonDefaultRule* rule = (_dbTechNonDefaultRule*) this;
+  _dbTechNonDefaultRule* rule = impl(this);
 
   const uint32_t id = cut_layer->getId();
   uint32_t idx = 0;
@@ -369,7 +369,7 @@ void dbTechNonDefaultRule::setMinCuts(dbTechLayer* cut_layer, const int count)
 
 bool dbTechNonDefaultRule::getMinCuts(dbTechLayer* cut_layer, int& count) const
 {
-  const _dbTechNonDefaultRule* rule = (const _dbTechNonDefaultRule*) this;
+  const _dbTechNonDefaultRule* rule = impl(this);
 
   const uint32_t id = cut_layer->getId();
   uint32_t idx = 0;
@@ -385,38 +385,38 @@ bool dbTechNonDefaultRule::getMinCuts(dbTechLayer* cut_layer, int& count) const
   return false;
 }
 
-dbTechNonDefaultRule* dbTechNonDefaultRule::create(dbTech* tech_,
-                                                   const char* name_)
+dbTechNonDefaultRule* dbTechNonDefaultRule::create(dbTech* tech,
+                                                   const char* name)
 {
-  if (tech_->findNonDefaultRule(name_)) {
+  if (tech->findNonDefaultRule(name)) {
     return nullptr;
   }
 
-  _dbTech* tech = (_dbTech*) tech_;
-  _dbTechNonDefaultRule* rule = tech->non_default_rule_tbl_->create();
-  rule->name_ = safe_strdup(name_);
-  rule->layer_rules_.resize(tech->layer_cnt_);
+  _dbTech* tech_impl = impl(tech);
+  _dbTechNonDefaultRule* rule = tech_impl->non_default_rule_tbl_->create();
+  rule->name_ = safe_strdup(name);
+  rule->layer_rules_.resize(tech_impl->layer_cnt_);
 
   int i;
-  for (i = 0; i < tech->layer_cnt_; ++i) {
+  for (i = 0; i < tech_impl->layer_cnt_; ++i) {
     rule->layer_rules_.push_back(0);
   }
 
-  return (dbTechNonDefaultRule*) rule;
+  return pub(rule);
 }
 
-dbTechNonDefaultRule* dbTechNonDefaultRule::create(dbBlock* block_,
-                                                   const char* name_)
+dbTechNonDefaultRule* dbTechNonDefaultRule::create(dbBlock* block,
+                                                   const char* name)
 {
-  if (block_->findNonDefaultRule(name_)) {
+  if (block->findNonDefaultRule(name)) {
     return nullptr;
   }
 
-  _dbBlock* block = (_dbBlock*) block_;
-  _dbTech* tech = (_dbTech*) block->getDb()->getTech();
-  _dbTechNonDefaultRule* rule = block->non_default_rule_tbl_->create();
+  _dbBlock* block_impl = impl(block);
+  _dbTech* tech = impl(block_impl->getDb()->getTech());
+  _dbTechNonDefaultRule* rule = block_impl->non_default_rule_tbl_->create();
 
-  rule->name_ = safe_strdup(name_);
+  rule->name_ = safe_strdup(name);
   rule->flags_.block_rule = 1;
   rule->layer_rules_.resize(tech->layer_cnt_);
 
@@ -425,23 +425,22 @@ dbTechNonDefaultRule* dbTechNonDefaultRule::create(dbBlock* block_,
     rule->layer_rules_.push_back(0);
   }
 
-  return (dbTechNonDefaultRule*) rule;
+  return pub(rule);
+}
+
+dbTechNonDefaultRule* dbTechNonDefaultRule::getTechNonDefaultRule(dbTech* tech,
+                                                                  uint32_t oid)
+{
+  _dbTech* tech_impl = impl(tech);
+  return pub(tech_impl->non_default_rule_tbl_->getPtr(oid));
 }
 
 dbTechNonDefaultRule* dbTechNonDefaultRule::getTechNonDefaultRule(
-    dbTech* tech_,
-    uint32_t dbid_)
+    dbBlock* block,
+    uint32_t oid)
 {
-  _dbTech* tech = (_dbTech*) tech_;
-  return (dbTechNonDefaultRule*) tech->non_default_rule_tbl_->getPtr(dbid_);
-}
-
-dbTechNonDefaultRule* dbTechNonDefaultRule::getTechNonDefaultRule(
-    dbBlock* block_,
-    uint32_t dbid_)
-{
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbTechNonDefaultRule*) block->non_default_rule_tbl_->getPtr(dbid_);
+  _dbBlock* block_impl = impl(block);
+  return pub(block_impl->non_default_rule_tbl_->getPtr(oid));
 }
 
 }  // namespace odb

@@ -38,7 +38,8 @@ class _dbScanChain : public _dbObject
   dbObjectTable* getObjectTable(dbObjectType type);
   void collectMemInfo(MemInfo& info) const;
   // User Code Begin Methods
-  std::variant<dbBTerm*, dbITerm*> getPin(const dbId<_dbScanPin>& scan_pin_id);
+  std::variant<dbBTerm*, dbITerm*> getPin(
+      const dbId<_dbScanPin>& scan_pin_id) const;
   void setPin(dbId<_dbScanPin> _dbScanChain::* field, dbBTerm* pin);
   void setPin(dbId<_dbScanPin> _dbScanChain::* field, dbITerm* pin);
   // User Code End Methods
@@ -53,5 +54,20 @@ class _dbScanChain : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbScanChain& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbScanChain& obj);
+
+class dbScanChain;
+
+template <>
+struct dbImplType<dbScanChain>
+{
+  using type = _dbScanChain;
+};
+
+template <>
+struct dbPublicType<_dbScanChain>
+{
+  using type = dbScanChain;
+};
+
 }  // namespace odb
    // Generator Code End Header

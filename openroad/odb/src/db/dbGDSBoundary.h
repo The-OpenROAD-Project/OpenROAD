@@ -37,5 +37,20 @@ class _dbGDSBoundary : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbGDSBoundary& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbGDSBoundary& obj);
+
+class dbGDSBoundary;
+
+template <>
+struct dbImplType<dbGDSBoundary>
+{
+  using type = _dbGDSBoundary;
+};
+
+template <>
+struct dbPublicType<_dbGDSBoundary>
+{
+  using type = dbGDSBoundary;
+};
+
 }  // namespace odb
    // Generator Code End Header

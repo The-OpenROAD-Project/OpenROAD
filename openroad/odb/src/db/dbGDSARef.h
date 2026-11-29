@@ -44,5 +44,20 @@ class _dbGDSARef : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbGDSARef& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbGDSARef& obj);
+
+class dbGDSARef;
+
+template <>
+struct dbImplType<dbGDSARef>
+{
+  using type = _dbGDSARef;
+};
+
+template <>
+struct dbPublicType<_dbGDSARef>
+{
+  using type = dbGDSARef;
+};
+
 }  // namespace odb
    // Generator Code End Header

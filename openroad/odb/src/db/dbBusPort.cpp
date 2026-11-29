@@ -4,19 +4,16 @@
 // Generator Code Begin Cpp
 #include "dbBusPort.h"
 
-#include <cstdint>
-
 #include "dbBlock.h"
 #include "dbCore.h"
 #include "dbDatabase.h"
-#include "dbHashTable.hpp"
+#include "dbHashTable.hpp"  // IWYU pragma: keep
 #include "dbModBTerm.h"
 #include "dbModITerm.h"
 #include "dbModNet.h"
 #include "dbModule.h"
-#include "dbModuleBusPortModBTermItr.h"
+#include "dbModuleBusPortModBTermItr.h"  // IWYU pragma: keep
 #include "dbTable.h"
-#include "dbVector.h"
 #include "odb/db.h"
 // User Code Begin Includes
 #include "odb/dbSet.h"
@@ -107,10 +104,6 @@ void _dbBusPort::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
-}
-
-_dbBusPort::~_dbBusPort()
-{
 }
 
 ////////////////////////////////////////////////////////////////////
@@ -235,7 +228,7 @@ dbModBTerm* dbBusPort::getBusIndexedElement(int index) const
 
 int dbBusPort::getSize() const
 {
-  _dbBusPort* obj = (_dbBusPort*) this;
+  const _dbBusPort* obj = impl(this);
   // we keep how the size is computed in the
   // database low level object so that if
   // we need to use it during low level
@@ -245,7 +238,7 @@ int dbBusPort::getSize() const
 
 bool dbBusPort::getUpdown() const
 {
-  _dbBusPort* obj = (_dbBusPort*) this;
+  const _dbBusPort* obj = impl(this);
   return obj->to_ >= obj->from_;
 }
 
@@ -254,21 +247,21 @@ dbBusPort* dbBusPort::create(dbModule* parentModule,
                              int from_ix,
                              int to_ix)
 {
-  _dbModule* module = (_dbModule*) parentModule;
-  _dbBlock* block = (_dbBlock*) module->getOwner();
+  _dbModule* module = impl(parentModule);
+  _dbBlock* block = static_cast<_dbBlock*>(module->getOwner());
   _dbBusPort* busport = block->busport_tbl_->create();
   busport->port_ = port->getId();
   busport->from_ = from_ix;
   busport->to_ = to_ix;
   busport->flags_ = 0U;
   busport->parent_ = module->getOID();
-  return (dbBusPort*) busport;
+  return pub(busport);
 }
 
 dbSet<dbModBTerm> dbBusPort::getBusPortMembers() const
 {
-  const _dbBusPort* obj = (const _dbBusPort*) this;
-  const _dbBlock* block = (const _dbBlock*) obj->getOwner();
+  const _dbBusPort* obj = impl(this);
+  const _dbBlock* block = static_cast<const _dbBlock*>(obj->getOwner());
   return dbSet<dbModBTerm>(this, block->bus_port_member_itr_);
 }
 

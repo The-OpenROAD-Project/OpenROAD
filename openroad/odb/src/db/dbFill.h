@@ -73,4 +73,18 @@ inline dbIStream& operator>>(dbIStream& stream, _dbFill& fill)
   return stream;
 }
 
+class dbFill;
+
+template <>
+struct dbImplType<dbFill>
+{
+  using type = _dbFill;
+};
+
+template <>
+struct dbPublicType<_dbFill>
+{
+  using type = dbFill;
+};
+
 }  // namespace odb

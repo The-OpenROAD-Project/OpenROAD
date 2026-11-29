@@ -55,4 +55,18 @@ class _dbLib : public _dbObject
 dbOStream& operator<<(dbOStream& stream, const _dbLib& lib);
 dbIStream& operator>>(dbIStream& stream, _dbLib& lib);
 
+class dbLib;
+
+template <>
+struct dbImplType<dbLib>
+{
+  using type = _dbLib;
+};
+
+template <>
+struct dbPublicType<_dbLib>
+{
+  using type = dbLib;
+};
+
 }  // namespace odb

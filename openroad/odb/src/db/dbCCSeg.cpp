@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cstdint>
 #include <optional>
+#include <utility>  // IWYU pragma: keep (std::cmp_less in asserts)
 #include <vector>
 
 #include "dbBlock.h"
@@ -65,8 +66,8 @@ bool _dbCCSeg::operator==(const _dbCCSeg& rhs) const
 
 void dbCCSeg::adjustCapacitance(float factor, int corner)
 {
-  _dbCCSeg* seg = (_dbCCSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCCSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
 
   float& value
       = (*block->cc_val_tbl_)[((seg->getOID() - 1) * block->corners_per_block_)
@@ -96,7 +97,7 @@ void dbCCSeg::adjustCapacitance(float factor, int corner)
 
 void dbCCSeg::adjustCapacitance(float factor)
 {
-  _dbBlock* block = (_dbBlock*) getImpl()->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(getImpl()->getOwner());
   uint32_t corner;
   for (corner = 0; corner < block->corners_per_block_; corner++) {
     adjustCapacitance(factor, corner);
@@ -105,29 +106,29 @@ void dbCCSeg::adjustCapacitance(float factor)
 
 double dbCCSeg::getCapacitance(int corner) const
 {
-  const _dbCCSeg* seg = (const _dbCCSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  const _dbCCSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
-  assert((corner >= 0) && ((uint32_t) corner < cornerCnt));
+  assert((corner >= 0) && std::cmp_less(corner, cornerCnt));
   return (*block->cc_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + corner];
 }
 
 void dbCCSeg::accAllCcCap(double* ttcap, double miller_mult) const
 {
-  const _dbCCSeg* seg = (const _dbCCSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  const _dbCCSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
   for (uint32_t ii = 0; ii < cornerCnt; ii++) {
     ttcap[ii]
-        += ((*block->cc_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + ii])
+        += (*block->cc_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + ii]
            * miller_mult;
   }
 }
 
 void dbCCSeg::getAllCcCap(double* ttcap) const
 {
-  const _dbCCSeg* seg = (const _dbCCSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  const _dbCCSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
   for (uint32_t ii = 0; ii < cornerCnt; ii++) {
     ttcap[ii]
@@ -137,8 +138,8 @@ void dbCCSeg::getAllCcCap(double* ttcap) const
 
 void dbCCSeg::setAllCcCap(double* ttcap)
 {
-  _dbCCSeg* seg = (_dbCCSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCCSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
   std::vector<double> prev_caps;
   if (block->journal_) {
@@ -169,15 +170,15 @@ void dbCCSeg::setAllCcCap(double* ttcap)
 
 void dbCCSeg::setCapacitance(double cap, int corner)
 {
-  _dbCCSeg* seg = (_dbCCSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCCSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
-  assert((corner >= 0) && ((uint32_t) corner < cornerCnt));
+  assert((corner >= 0) && std::cmp_less(corner, cornerCnt));
 
   float& value
       = (*block->cc_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + corner];
   float prev_value = value;
-  value = (float) cap;
+  value = static_cast<float>(cap);
 
   debugPrint(getImpl()->getLogger(),
              utl::ODB,
@@ -201,15 +202,15 @@ void dbCCSeg::setCapacitance(double cap, int corner)
 
 void dbCCSeg::addCapacitance(double cap, int corner)
 {
-  _dbCCSeg* seg = (_dbCCSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCCSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
-  assert((corner >= 0) && ((uint32_t) corner < cornerCnt));
+  assert((corner >= 0) && std::cmp_less(corner, cornerCnt));
 
   float& value
       = (*block->cc_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + corner];
   float prev_value = value;
-  value += (float) cap;
+  value += static_cast<float>(cap);
 
   debugPrint(getImpl()->getLogger(),
              utl::ODB,
@@ -233,9 +234,9 @@ void dbCCSeg::addCapacitance(double cap, int corner)
 
 void dbCCSeg::addCcCapacitance(dbCCSeg* other)
 {
-  _dbCCSeg* seg = (_dbCCSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
-  _dbCCSeg* oseg = (_dbCCSeg*) other;
+  _dbCCSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
+  _dbCCSeg* oseg = impl(other);
   uint32_t cornerCnt = block->corners_per_block_;
   std::vector<double> prev_caps;
   if (block->journal_) {
@@ -271,18 +272,18 @@ void dbCCSeg::addCcCapacitance(dbCCSeg* other)
 
 dbCapNode* dbCCSeg::getSourceCapNode() const
 {
-  const _dbCCSeg* seg = (const _dbCCSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  const _dbCCSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   _dbCapNode* n = block->cap_node_tbl_->getPtr(seg->cap_node_[0]);
-  return (dbCapNode*) n;
+  return pub(n);
 }
 
 dbCapNode* dbCCSeg::getTargetCapNode() const
 {
-  const _dbCCSeg* seg = (const _dbCCSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  const _dbCCSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   _dbCapNode* n = block->cap_node_tbl_->getPtr(seg->cap_node_[1]);
-  return (dbCapNode*) n;
+  return pub(n);
 }
 
 uint32_t dbCCSeg::getSourceNodeNum() const
@@ -329,31 +330,31 @@ dbNet* dbCCSeg::getTargetNet() const
 
 uint32_t dbCCSeg::getInfileCnt() const
 {
-  const _dbCCSeg* seg = (const _dbCCSeg*) this;
-  return (seg->flags_.inFileCnt);
+  const _dbCCSeg* seg = impl(this);
+  return seg->flags_.inFileCnt;
 }
 
 void dbCCSeg::incrInfileCnt()
 {
-  _dbCCSeg* seg = (_dbCCSeg*) this;
+  _dbCCSeg* seg = impl(this);
   seg->flags_.inFileCnt++;
 }
 
 bool dbCCSeg::isMarked() const
 {
-  const _dbCCSeg* seg = (const _dbCCSeg*) this;
+  const _dbCCSeg* seg = impl(this);
   return seg->flags_.mark == 1;
 }
 
 void dbCCSeg::setMark(bool value)
 {
-  _dbCCSeg* seg = (_dbCCSeg*) this;
-  seg->flags_.mark = (value) ? 1 : 0;
+  _dbCCSeg* seg = impl(this);
+  seg->flags_.mark = value ? 1 : 0;
 }
 
 void dbCCSeg::printCapnCC(uint32_t capn) const
 {
-  const _dbCCSeg* seg = (const _dbCCSeg*) this;
+  const _dbCCSeg* seg = impl(this);
   uint32_t sidx;
   if (capn == seg->cap_node_[0]) {
     sidx = 0;
@@ -366,8 +367,8 @@ void dbCCSeg::printCapnCC(uint32_t capn) const
                2,
                "ccSeg {} has capnd {} {}, not {} !",
                getId(),
-               (uint32_t) seg->cap_node_[0],
-               (uint32_t) seg->cap_node_[1],
+               seg->cap_node_[0].id(),
+               seg->cap_node_[1].id(),
                capn);
     return;
   }
@@ -376,21 +377,21 @@ void dbCCSeg::printCapnCC(uint32_t capn) const
       21,
       "    ccSeg={} capn0={} next0={} capn1={} next1={}",
       getId(),
-      (uint32_t) seg->cap_node_[0],
-      (uint32_t) seg->next_[0],
-      (uint32_t) seg->cap_node_[1],
-      (uint32_t) seg->next_[1]);
+      seg->cap_node_[0].id(),
+      seg->next_[0].id(),
+      seg->cap_node_[1].id(),
+      seg->next_[1].id());
   if (seg->next_[sidx] == 0) {
     return;
   }
-  dbBlock* block = (dbBlock*) seg->getOwner();
+  dbBlock* block = static_cast<dbBlock*>(seg->getOwner());
   dbCCSeg* nseg = getCCSeg(block, seg->next_[sidx]);
   nseg->printCapnCC(capn);
 }
 
 bool dbCCSeg::checkCapnCC(uint32_t capn) const
 {
-  const _dbCCSeg* seg = (const _dbCCSeg*) this;
+  const _dbCCSeg* seg = impl(this);
   uint32_t sidx;
   if (capn == seg->cap_node_[0]) {
     sidx = 0;
@@ -401,15 +402,15 @@ bool dbCCSeg::checkCapnCC(uint32_t capn) const
                                  22,
                                  "ccSeg {} has capnd {} {}, not {} !",
                                  getId(),
-                                 (uint32_t) seg->cap_node_[0],
-                                 (uint32_t) seg->cap_node_[1],
+                                 seg->cap_node_[0].id(),
+                                 seg->cap_node_[1].id(),
                                  capn);
     return false;
   }
   if (seg->next_[sidx] == 0) {
     return true;
   }
-  dbBlock* block = (dbBlock*) seg->getOwner();
+  dbBlock* block = static_cast<dbBlock*>(seg->getOwner());
   dbCCSeg* nseg = getCCSeg(block, seg->next_[sidx]);
   bool rc = nseg->checkCapnCC(capn);
   return rc;
@@ -492,24 +493,23 @@ static _dbCCSeg* findParallelCCSeg(_dbBlock* block,
 
 dbCCSeg* dbCCSeg::findCC(dbCapNode* nodeA, dbCapNode* nodeB)
 {
-  _dbBlock* block = (_dbBlock*) nodeA->getImpl()->getOwner();
-  _dbCCSeg* seg = findParallelCCSeg(
-      block, (_dbCapNode*) nodeA, (_dbCapNode*) nodeB, false);
-  return (dbCCSeg*) seg;
+  _dbBlock* block = static_cast<_dbBlock*>(nodeA->getImpl()->getOwner());
+  _dbCCSeg* seg = findParallelCCSeg(block, impl(nodeA), impl(nodeB), false);
+  return pub(seg);
 }
 
-dbCCSeg* dbCCSeg::create(dbCapNode* src_, dbCapNode* tgt_, bool mergeParallel)
+dbCCSeg* dbCCSeg::create(dbCapNode* nodeA, dbCapNode* nodeB, bool mergeParallel)
 {
-  _dbBlock* block = (_dbBlock*) src_->getImpl()->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(nodeA->getImpl()->getOwner());
 
-  uint32_t srcNetId = src_->getNet()->getImpl()->getOID();
-  uint32_t tgtNetId = tgt_->getNet()->getImpl()->getOID();
+  uint32_t srcNetId = nodeA->getNet()->getImpl()->getOID();
+  uint32_t tgtNetId = nodeB->getNet()->getImpl()->getOID();
 
-  _dbCapNode* src = (_dbCapNode*) src_;
-  _dbCapNode* tgt = (_dbCapNode*) tgt_;
+  _dbCapNode* src = impl(nodeA);
+  _dbCapNode* tgt = impl(nodeB);
   if (srcNetId > tgtNetId) {
-    src = (_dbCapNode*) tgt_;
-    tgt = (_dbCapNode*) src_;
+    src = impl(nodeB);
+    tgt = impl(nodeA);
   }
 
   debugPrint(block->getImpl()->getLogger(),
@@ -533,7 +533,7 @@ dbCCSeg* dbCCSeg::create(dbCapNode* src_, dbCapNode* tgt_, bool mergeParallel)
   if (mergeParallel) {
     seg = findParallelCCSeg(block, src, tgt, true);
     if (seg) {
-      return (dbCCSeg*) seg;
+      return pub(seg);
     }
   }
 
@@ -549,7 +549,7 @@ dbCCSeg* dbCCSeg::create(dbCapNode* src_, dbCapNode* tgt_, bool mergeParallel)
   } else {
     block->max_cc_seg_id_ = seg->getOID();
     [[maybe_unused]] uint32_t ccCapIdx
-        = block->cc_val_tbl_->getIdx(cornerCnt, (float) 0.0);
+        = block->cc_val_tbl_->getIdx(cornerCnt, 0.0f);
     assert((seg->getOID() - 1) * cornerCnt + 1 == ccCapIdx);
   }
 
@@ -560,7 +560,7 @@ dbCCSeg* dbCCSeg::create(dbCapNode* src_, dbCapNode* tgt_, bool mergeParallel)
   seg->cap_node_[1] = tgt->getOID();
   seg->next_[1] = tgt->cc_segs_;
   tgt->cc_segs_ = seg->getOID();
-  return (dbCCSeg*) seg;
+  return pub(seg);
 }
 
 // Removes s from node's list of cc segs.  Returns the id of the seg before s
@@ -595,9 +595,9 @@ static std::optional<uint32_t> unlink_cc_seg(_dbBlock* block,
 
 void dbCCSeg::unLink_cc_seg(dbCapNode* capn)
 {
-  _dbBlock* block = (_dbBlock*) getImpl()->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(getImpl()->getOwner());
   const std::optional<uint32_t> prev
-      = unlink_cc_seg(block, (_dbCapNode*) capn, (_dbCCSeg*) this);
+      = unlink_cc_seg(block, impl(capn), impl(this));
   debugPrint(getImpl()->getLogger(),
              utl::ODB,
              "DB_EDIT",
@@ -619,10 +619,10 @@ void dbCCSeg::unLink_cc_seg(dbCapNode* capn)
 
 void dbCCSeg::Link_cc_seg(dbCapNode* capn, uint32_t cseq)
 {
-  _dbBlock* block = (_dbBlock*) getImpl()->getOwner();
-  _dbCapNode* tgt = (_dbCapNode*) capn;
-  const uint32_t prev_next = ((_dbCCSeg*) this)->next_[cseq];
-  ((_dbCCSeg*) this)->next_[cseq] = tgt->cc_segs_;
+  _dbBlock* block = static_cast<_dbBlock*>(getImpl()->getOwner());
+  _dbCapNode* tgt = impl(capn);
+  const uint32_t prev_next = impl(this)->next_[cseq];
+  impl(this)->next_[cseq] = tgt->cc_segs_;
   tgt->cc_segs_ = getId();
 
   debugPrint(getImpl()->getLogger(),
@@ -647,8 +647,8 @@ void dbCCSeg::Link_cc_seg(dbCapNode* capn, uint32_t cseq)
 
 void dbCCSeg::disconnect(dbCCSeg* tcc_)
 {
-  _dbCCSeg* tcc = (_dbCCSeg*) tcc_;
-  dbBlock* block = (dbBlock*) tcc->getOwner();
+  _dbCCSeg* tcc = impl(tcc_);
+  dbBlock* block = static_cast<dbBlock*>(tcc->getOwner());
 
   dbCapNode* src = dbCapNode::getCapNode(block, tcc->cap_node_[0]);
   dbCapNode* tgt = dbCapNode::getCapNode(block, tcc->cap_node_[1]);
@@ -658,61 +658,61 @@ void dbCCSeg::disconnect(dbCCSeg* tcc_)
 
 void dbCCSeg::connect(dbCCSeg* tcc_)
 {
-  _dbCCSeg* tcc = (_dbCCSeg*) tcc_;
-  dbBlock* block = (dbBlock*) tcc->getOwner();
+  _dbCCSeg* tcc = impl(tcc_);
+  dbBlock* block = static_cast<dbBlock*>(tcc->getOwner());
 
   dbCapNode* src = dbCapNode::getCapNode(block, tcc->cap_node_[0]);
   dbCapNode* tgt = dbCapNode::getCapNode(block, tcc->cap_node_[1]);
   tcc_->Link_cc_seg(src, 0);
   tcc_->Link_cc_seg(tgt, 1);
 }
-void dbCCSeg::destroy(dbCCSeg* seg_)
+void dbCCSeg::destroy(dbCCSeg* seg)
 {
-  _dbCCSeg* seg = (_dbCCSeg*) seg_;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCCSeg* seg_impl = impl(seg);
+  _dbBlock* block = static_cast<_dbBlock*>(seg_impl->getOwner());
 
   debugPrint(block->getImpl()->getLogger(),
              utl::ODB,
              "DB_EDIT",
              2,
              "EDIT: dbCCSeg::destroy, seg id: {}",
-             seg->getId());
+             seg_impl->getId());
 
   if (block->journal_) {
     block->journal_->record(dbJournal::kDeleteObject,
                             dbCCSegObj,
-                            seg->getId(),
+                            seg_impl->getId(),
                             1U);  //  regular destroy
   }
 
-  _dbCapNode* src = block->cap_node_tbl_->getPtr(seg->cap_node_[0]);
-  _dbCapNode* tgt = block->cap_node_tbl_->getPtr(seg->cap_node_[1]);
-  unlink_cc_seg(block, src, seg);
-  unlink_cc_seg(block, tgt, seg);
-  dbProperty::destroyProperties(seg);
-  block->cc_seg_tbl_->destroy(seg);
+  _dbCapNode* src = block->cap_node_tbl_->getPtr(seg_impl->cap_node_[0]);
+  _dbCapNode* tgt = block->cap_node_tbl_->getPtr(seg_impl->cap_node_[1]);
+  unlink_cc_seg(block, src, seg_impl);
+  unlink_cc_seg(block, tgt, seg_impl);
+  dbProperty::destroyProperties(seg_impl);
+  block->cc_seg_tbl_->destroy(seg_impl);
 }
-void dbCCSeg::destroyS(dbCCSeg* seg_)
+void dbCCSeg::destroyS(dbCCSeg* seg)
 {
-  _dbCCSeg* seg = (_dbCCSeg*) seg_;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
+  _dbCCSeg* seg_impl = impl(seg);
+  _dbBlock* block = static_cast<_dbBlock*>(seg_impl->getOwner());
 
   debugPrint(block->getImpl()->getLogger(),
              utl::ODB,
              "DB_EDIT",
              2,
              "EDIT: dbCCSeg::destroy, seg id: {}",
-             seg->getId());
+             seg_impl->getId());
 
   if (block->journal_) {
     block->journal_->record(dbJournal::kDeleteObject,
                             dbCCSegObj,
-                            seg->getId(),
+                            seg_impl->getId(),
                             0U);  //  simple destroy
   }
 
-  dbProperty::destroyProperties(seg);
-  block->cc_seg_tbl_->destroy(seg);
+  dbProperty::destroyProperties(seg_impl);
+  block->cc_seg_tbl_->destroy(seg_impl);
 }
 
 dbSet<dbCCSeg>::iterator dbCCSeg::destroy(dbSet<dbCCSeg>::iterator& itr)
@@ -723,14 +723,14 @@ dbSet<dbCCSeg>::iterator dbCCSeg::destroy(dbSet<dbCCSeg>::iterator& itr)
   return next;
 }
 
-void dbCCSeg::swapCapnode(dbCapNode* orig_, dbCapNode* new_)
+void dbCCSeg::swapCapnode(dbCapNode* orig, dbCapNode* newn)
 {
-  _dbCCSeg* seg = (_dbCCSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
-  _dbCapNode* orig = (_dbCapNode*) orig_;
-  _dbCapNode* newn = (_dbCapNode*) new_;
-  uint32_t oid = orig->getOID();
-  uint32_t nid = newn->getOID();
+  _dbCCSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
+  _dbCapNode* orig_impl = impl(orig);
+  _dbCapNode* newn_impl = impl(newn);
+  uint32_t oid = orig_impl->getOID();
+  uint32_t nid = newn_impl->getOID();
   uint32_t sidx;
   if (oid == seg->cap_node_[0]) {
     sidx = 0;
@@ -744,11 +744,12 @@ void dbCCSeg::swapCapnode(dbCapNode* orig_, dbCapNode* new_)
         seg->getOID(),
         oid);
   }
-  const std::optional<uint32_t> orig_prev = unlink_cc_seg(block, orig, seg);
+  const std::optional<uint32_t> orig_prev
+      = unlink_cc_seg(block, orig_impl, seg);
   const uint32_t orig_next = seg->next_[sidx];
   seg->cap_node_[sidx] = nid;
-  seg->next_[sidx] = newn->cc_segs_;
-  newn->cc_segs_ = seg->getOID();
+  seg->next_[sidx] = newn_impl->cc_segs_;
+  newn_impl->cc_segs_ = seg->getOID();
   debugPrint(getImpl()->getLogger(),
              utl::ODB,
              "DB_EDIT",
@@ -775,17 +776,17 @@ void dbCCSeg::swapCapnode(dbCapNode* orig_, dbCapNode* new_)
 dbCapNode* dbCCSeg::getTheOtherCapn(const dbCapNode* oneCap,
                                     uint32_t& cid) const
 {
-  const _dbCCSeg* seg = (const _dbCCSeg*) this;
-  _dbBlock* block = (_dbBlock*) seg->getOwner();
-  cid = ((const _dbCapNode*) oneCap)->getOID() == seg->cap_node_[1] ? 0 : 1;
+  const _dbCCSeg* seg = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
+  cid = impl(oneCap)->getOID() == seg->cap_node_[1] ? 0 : 1;
   _dbCapNode* n = block->cap_node_tbl_->getPtr(seg->cap_node_[cid]);
-  return (dbCapNode*) n;
+  return pub(n);
 }
 
-dbCCSeg* dbCCSeg::getCCSeg(dbBlock* block_, uint32_t dbid_)
+dbCCSeg* dbCCSeg::getCCSeg(dbBlock* block, uint32_t oid)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbCCSeg*) block->cc_seg_tbl_->getPtr(dbid_);
+  _dbBlock* block_impl = impl(block);
+  return pub(block_impl->cc_seg_tbl_->getPtr(oid));
 }
 
 void _dbCCSeg::collectMemInfo(MemInfo& info) const

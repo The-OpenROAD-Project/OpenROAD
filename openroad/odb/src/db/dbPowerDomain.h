@@ -50,5 +50,20 @@ class _dbPowerDomain : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbPowerDomain& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbPowerDomain& obj);
+
+class dbPowerDomain;
+
+template <>
+struct dbImplType<dbPowerDomain>
+{
+  using type = _dbPowerDomain;
+};
+
+template <>
+struct dbPublicType<_dbPowerDomain>
+{
+  using type = dbPowerDomain;
+};
+
 }  // namespace odb
    // Generator Code End Header

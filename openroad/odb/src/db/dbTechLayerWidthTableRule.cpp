@@ -114,41 +114,41 @@ bool dbTechLayerWidthTableRule::isOrthogonal() const
 
 void dbTechLayerWidthTableRule::addWidth(int width)
 {
-  _dbTechLayerWidthTableRule* obj = (_dbTechLayerWidthTableRule*) this;
+  _dbTechLayerWidthTableRule* obj = impl(this);
   obj->width_tbl_.push_back(width);
 }
 
 std::vector<int> dbTechLayerWidthTableRule::getWidthTable() const
 {
-  _dbTechLayerWidthTableRule* obj = (_dbTechLayerWidthTableRule*) this;
+  const _dbTechLayerWidthTableRule* obj = impl(this);
   return obj->width_tbl_;
 }
 
-dbTechLayerWidthTableRule* dbTechLayerWidthTableRule::create(dbTechLayer* inly)
+dbTechLayerWidthTableRule* dbTechLayerWidthTableRule::create(dbTechLayer* layer)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  _dbTechLayerWidthTableRule* newrule = layer->width_table_rules_tbl_->create();
-  return ((dbTechLayerWidthTableRule*) newrule);
+  _dbTechLayer* layer_impl = impl(layer);
+  _dbTechLayerWidthTableRule* newrule
+      = layer_impl->width_table_rules_tbl_->create();
+  return pub(newrule);
 }
 
 dbTechLayerWidthTableRule*
 dbTechLayerWidthTableRule::getTechLayerWidthTableRule(dbTechLayer* inly,
                                                       uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return (
-      (dbTechLayerWidthTableRule*) layer->width_table_rules_tbl_->getPtr(dbid));
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->width_table_rules_tbl_->getPtr(dbid));
 }
 
 void dbTechLayerWidthTableRule::destroy(dbTechLayerWidthTableRule* rule)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) rule->getImpl()->getOwner();
+  _dbTechLayer* layer = static_cast<_dbTechLayer*>(rule->getImpl()->getOwner());
   if (rule->isWrongDirection()) {
     // reset wrong way width
     layer->wrong_way_width_ = layer->width_;
   }
   dbProperty::destroyProperties(rule);
-  layer->width_table_rules_tbl_->destroy((_dbTechLayerWidthTableRule*) rule);
+  layer->width_table_rules_tbl_->destroy(impl(rule));
 }
 
 // User Code End dbTechLayerWidthTableRulePublicMethods

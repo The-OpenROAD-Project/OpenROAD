@@ -215,21 +215,20 @@ bool dbTechLayerTwoWiresForbiddenSpcRule::isMaxExactSpanLength() const
 
 // User Code Begin dbTechLayerTwoWiresForbiddenSpcRulePublicMethods
 dbTechLayerTwoWiresForbiddenSpcRule*
-dbTechLayerTwoWiresForbiddenSpcRule::create(dbTechLayer* _layer)
+dbTechLayerTwoWiresForbiddenSpcRule::create(dbTechLayer* layer)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) _layer;
+  _dbTechLayer* layer_impl = impl(layer);
   _dbTechLayerTwoWiresForbiddenSpcRule* newrule
-      = layer->two_wires_forbidden_spc_rules_tbl_->create();
-  return ((dbTechLayerTwoWiresForbiddenSpcRule*) newrule);
+      = layer_impl->two_wires_forbidden_spc_rules_tbl_->create();
+  return pub(newrule);
 }
 
 void dbTechLayerTwoWiresForbiddenSpcRule::destroy(
     dbTechLayerTwoWiresForbiddenSpcRule* rule)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) rule->getImpl()->getOwner();
+  _dbTechLayer* layer = static_cast<_dbTechLayer*>(rule->getImpl()->getOwner());
   dbProperty::destroyProperties(rule);
-  layer->two_wires_forbidden_spc_rules_tbl_->destroy(
-      (_dbTechLayerTwoWiresForbiddenSpcRule*) rule);
+  layer->two_wires_forbidden_spc_rules_tbl_->destroy(impl(rule));
 }
 // User Code End dbTechLayerTwoWiresForbiddenSpcRulePublicMethods
 }  // namespace odb

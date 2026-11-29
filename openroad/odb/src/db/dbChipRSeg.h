@@ -34,5 +34,20 @@ class _dbChipRSeg : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbChipRSeg& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbChipRSeg& obj);
+
+class dbChipRSeg;
+
+template <>
+struct dbImplType<dbChipRSeg>
+{
+  using type = _dbChipRSeg;
+};
+
+template <>
+struct dbPublicType<_dbChipRSeg>
+{
+  using type = dbChipRSeg;
+};
+
 }  // namespace odb
 // Generator Code End Header

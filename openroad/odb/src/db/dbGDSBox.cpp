@@ -13,7 +13,6 @@
 #include "dbDatabase.h"
 #include "dbTable.h"
 #include "odb/db.h"
-#include "odb/dbTypes.h"
 // User Code Begin Includes
 #include "dbGDSStructure.h"
 #include "odb/geom.h"
@@ -129,26 +128,26 @@ Rect dbGDSBox::getBounds() const
 const std::vector<std::pair<std::int16_t, std::string>>& dbGDSBox::getPropattr()
     const
 {
-  auto* obj = (_dbGDSBox*) this;
+  auto* obj = impl(this);
   return obj->propattr_;
 }
 
 void dbGDSBox::addPropattr(std::int16_t type, const std::string& value)
 {
-  auto* obj = (_dbGDSBox*) this;
+  auto* obj = impl(this);
   obj->propattr_.emplace_back(type, value);
 }
 
 dbGDSBox* dbGDSBox::create(dbGDSStructure* structure)
 {
-  auto* obj = (_dbGDSStructure*) structure;
-  return (dbGDSBox*) obj->boxes_->create();
+  auto* obj = impl(structure);
+  return pub(obj->boxes_->create());
 }
 
 void dbGDSBox::destroy(dbGDSBox* box)
 {
-  auto* obj = (_dbGDSBox*) box;
-  auto* structure = (_dbGDSStructure*) obj->getOwner();
+  auto* obj = impl(box);
+  auto* structure = static_cast<_dbGDSStructure*>(obj->getOwner());
   structure->boxes_->destroy(obj);
 }
 // User Code End dbGDSBoxPublicMethods

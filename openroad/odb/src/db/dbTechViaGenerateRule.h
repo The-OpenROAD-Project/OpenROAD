@@ -57,4 +57,18 @@ class _dbTechViaGenerateRule : public _dbObject
 dbOStream& operator<<(dbOStream& stream, const _dbTechViaGenerateRule& v);
 dbIStream& operator>>(dbIStream& stream, _dbTechViaGenerateRule& v);
 
+class dbTechViaGenerateRule;
+
+template <>
+struct dbImplType<dbTechViaGenerateRule>
+{
+  using type = _dbTechViaGenerateRule;
+};
+
+template <>
+struct dbPublicType<_dbTechViaGenerateRule>
+{
+  using type = dbTechViaGenerateRule;
+};
+
 }  // namespace odb
