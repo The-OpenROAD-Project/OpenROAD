@@ -1869,7 +1869,7 @@ body.is-resizing-h * {
 }
 .tcl-input-row {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     background: var(--bg-input-deep);
     border-top: 1px solid var(--border);
     position: relative;
@@ -1888,6 +1888,13 @@ body.is-resizing-h * {
     padding: 6px 8px 6px 0;
     font-family: var(--font-mono);
     font-size: var(--fs-13);
+    line-height: 1.4;
+    /* A textarea: grows with pasted lines (see createTclConsole), then
+     * scrolls. */
+    resize: none;
+    max-height: 30vh;
+    overflow-y: auto;
+    white-space: pre;
 }
 
 /* Tcl completion popup */
