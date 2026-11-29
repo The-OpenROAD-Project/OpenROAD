@@ -178,16 +178,16 @@ bool dbHierInstShapeItr::iterate_inst(dbInst* inst, unsigned filter, int level)
       continue;
     }
 
-    if ((!isFiltered(filter, NET_SWIRE))
-        && (!iterate_swires(filter, net, draw_vias, draw_segments))) {
+    if (!isFiltered(filter, NET_SWIRE)
+        && !iterate_swires(filter, net, draw_vias, draw_segments)) {
       transforms_.pop_back();
       callback_->endNet();
       callback_->endInst();
       return false;
     }
 
-    if ((!isFiltered(filter, NET_WIRE))
-        && (!iterate_wire(filter, net, draw_vias, draw_segments))) {
+    if (!isFiltered(filter, NET_WIRE)
+        && !iterate_wire(filter, net, draw_vias, draw_segments)) {
       transforms_.pop_back();
       callback_->endNet();
       callback_->endInst();
