@@ -412,7 +412,7 @@ bool dbMarkerCategory::rename(const char* name)
       return false;
     }
 
-    chip->marker_categories_map_.erase(name);
+    chip->marker_categories_map_.erase(_category->name_);
 
     free(reinterpret_cast<void*>(_category->name_));
     _category->name_ = safe_strdup(name);

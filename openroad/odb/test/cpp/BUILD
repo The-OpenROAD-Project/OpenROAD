@@ -217,6 +217,17 @@ cc_test(
 )
 
 cc_test(
+    name = "TestMarkerCategory",
+    srcs = ["TestMarkerCategory.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/test/cpp/helper",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestMaster",
     srcs = ["TestMaster.cpp"],
     deps = [

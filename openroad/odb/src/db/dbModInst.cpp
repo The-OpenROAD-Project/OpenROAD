@@ -565,12 +565,12 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
     }
   }
 
-  // 2. Create a uniquified copy of new_module and its ports
+  // 2. Create a uniquified copy of module and its ports
   _dbModule::modBTMap mod_bt_map;
   dbModule* new_module_copy = dbModule::makeUniqueDbModule(
       module->getName(), this->getName(), getMaster()->getOwner());
   if (new_module_copy) {
-    // Copy module ports from new_module to new_module_copy.
+    // Copy module ports from module to new_module_copy.
     // - This allows dbModITerms to be connected to dbModBTerms when they are
     //   created later.
     _dbModule::copyModulePorts(  // NOLINT

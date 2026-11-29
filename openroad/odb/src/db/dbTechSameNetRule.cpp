@@ -95,7 +95,7 @@ dbTechSameNetRule* dbTechSameNetRule::create(dbTechLayer* layer1,
   _dbTechLayer* layer2_impl = impl(layer2);
   dbTech* tech_ = static_cast<dbTech*>(layer1_impl->getOwner());
   _dbTech* tech = impl(tech_);
-  assert(tech_ == (dbTech*) layer2_impl->getOwner());
+  assert(tech_ == static_cast<dbTech*>(layer2_impl->getOwner()));
 
   if (tech->samenet_rules_.empty()) {
     tech->samenet_matrix_.resize(tech->layer_cnt_, tech->layer_cnt_);
@@ -124,8 +124,8 @@ dbTechSameNetRule* dbTechSameNetRule::create(dbTechNonDefaultRule* rule,
   _dbTechLayer* layer2_impl = impl(layer2);
   dbTech* tech_ = static_cast<dbTech*>(layer1_impl->getOwner());
   _dbTech* tech = impl(tech_);
-  assert(tech_ == (dbTech*) layer2_impl->getOwner());
-  assert(tech_ == (dbTech*) ndrule->getOwner());
+  assert(tech_ == static_cast<dbTech*>(layer2_impl->getOwner()));
+  assert(tech_ == static_cast<dbTech*>(ndrule->getOwner()));
 
   if (ndrule->samenet_rules_.empty()) {
     ndrule->samenet_matrix_.resize(tech->layer_cnt_, tech->layer_cnt_);
