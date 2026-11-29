@@ -36,6 +36,7 @@ class _dbUnfoldedChipBumpInst : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbUnfoldedChipBumpInst& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbUnfoldedChipBumpInst& obj);
+
 class dbUnfoldedChipBumpInst;
 
 template <>

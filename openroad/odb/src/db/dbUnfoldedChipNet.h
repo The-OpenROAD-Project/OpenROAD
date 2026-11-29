@@ -35,6 +35,7 @@ class _dbUnfoldedChipNet : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbUnfoldedChipNet& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbUnfoldedChipNet& obj);
+
 class dbUnfoldedChipNet;
 
 template <>

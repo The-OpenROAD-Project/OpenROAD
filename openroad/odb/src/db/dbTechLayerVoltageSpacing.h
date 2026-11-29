@@ -39,6 +39,7 @@ class _dbTechLayerVoltageSpacing : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerVoltageSpacing& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerVoltageSpacing& obj);
+
 class dbTechLayerVoltageSpacing;
 
 template <>

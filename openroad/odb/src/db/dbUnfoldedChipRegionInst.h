@@ -44,6 +44,7 @@ class _dbUnfoldedChipRegionInst : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbUnfoldedChipRegionInst& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbUnfoldedChipRegionInst& obj);
+
 class dbUnfoldedChipRegionInst;
 
 template <>

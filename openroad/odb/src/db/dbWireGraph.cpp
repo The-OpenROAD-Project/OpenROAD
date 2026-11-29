@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "dbCore.h"
 #include "dbWire.h"
 #include "odb/db.h"
 #include "odb/dbObject.h"
@@ -23,9 +24,9 @@ static void addObject(dbWireEncoder& encoder, dbObject* obj)
   dbObjectType type = obj->getObjectType();
 
   if (type == dbITermObj) {
-    encoder.addITerm((dbITerm*) obj);
+    encoder.addITerm(static_cast<dbITerm*>(obj));
   } else if (type == dbBTermObj) {
-    encoder.addBTerm((dbBTerm*) obj);
+    encoder.addBTerm(static_cast<dbBTerm*>(obj));
   }
 }
 
@@ -196,7 +197,7 @@ void dbWireGraph::decode(dbWire* wire)
 {
   clear();
 
-  _dbWire* w = (_dbWire*) wire;
+  _dbWire* w = impl(wire);
   junction_map_.resize(w->opcodes_.size(), nullptr);
 
   dbTechLayer* cur_layer = nullptr;
@@ -283,12 +284,11 @@ void dbWireGraph::decode(dbWire* wire)
           prev->xy(prev_x, prev_y);
 
           // And check for the colinear cancelation of a extension.
-          if ((x == prev_x) && (y == prev_y)) {
-            if (prev_style.getType() == EndStyle::VARIABLE) {
-              prev_style.setExtended();
-              junction_map_[decoder.getJunctionId()] = prev;
-              break;
-            }
+          if (((x == prev_x) && (y == prev_y))
+              && (prev_style.getType() == EndStyle::VARIABLE)) {
+            prev_style.setExtended();
+            junction_map_[decoder.getJunctionId()] = prev;
+            break;
           }
 
           Node* cur = createNode(x, y, cur_layer);
@@ -381,7 +381,7 @@ void dbWireGraph::decode(dbWire* wire)
         if (prev->object_) {
           assert(prev->object_ == (dbObject*) decoder.getITerm());
         }
-        prev->object_ = (dbObject*) decoder.getITerm();
+        prev->object_ = static_cast<dbObject*>(decoder.getITerm());
         break;
       }
 
@@ -393,7 +393,7 @@ void dbWireGraph::decode(dbWire* wire)
         if (prev->object_) {
           assert(prev->object_ == (dbObject*) decoder.getBTerm());
         }
-        prev->object_ = (dbObject*) decoder.getBTerm();
+        prev->object_ = static_cast<dbObject*>(decoder.getBTerm());
         break;
       }
 
@@ -440,6 +440,7 @@ void dbWireGraph::encode(dbWire* wire)
   encoder.end();
 }
 
+namespace {
 class EdgeCmp
 {
  public:
@@ -448,6 +449,7 @@ class EdgeCmp
     return lhs.type() < rhs.type();
   }
 };
+}  // namespace
 
 void dbWireGraph::encodePath(dbWireEncoder& encoder,
                              std::vector<Edge*>& path,
@@ -530,7 +532,7 @@ void dbWireGraph::encodePath(dbWireEncoder& encoder, std::vector<Edge*>& path)
 
   switch (e->type_) {
     case Edge::SEGMENT: {
-      Segment* s = (Segment*) e;
+      Segment* s = static_cast<Segment*>(e);
 
       if (e->src_->jct_id_ == -1) {
         if (e->non_default_rule_ == nullptr) {
@@ -615,7 +617,7 @@ void dbWireGraph::encodePath(dbWireEncoder& encoder, std::vector<Edge*>& path)
         }
       }
 
-      TechVia* v = (TechVia*) e;
+      TechVia* v = static_cast<TechVia*>(e);
       e->tgt_->jct_id_ = encoder.addTechVia(v->via_);
 
       if (e->tgt_->object_ != nullptr) {
@@ -650,7 +652,7 @@ void dbWireGraph::encodePath(dbWireEncoder& encoder, std::vector<Edge*>& path)
         }
       }
 
-      Via* v = (Via*) e;
+      Via* v = static_cast<Via*>(e);
       e->tgt_->jct_id_ = encoder.addVia(v->via_);
 
       if (e->tgt_->object_ != nullptr) {
@@ -698,7 +700,7 @@ void dbWireGraph::encodePath(dbWireEncoder& encoder, std::vector<Edge*>& path)
 
     switch (e->type_) {
       case Edge::SEGMENT: {
-        Segment* s = (Segment*) e;
+        Segment* s = static_cast<Segment*>(e);
 
         if (is_short_or_vwire_path) {
           if (s->src_style_.getType() == EndStyle::EXTENDED) {
@@ -760,7 +762,7 @@ void dbWireGraph::encodePath(dbWireEncoder& encoder, std::vector<Edge*>& path)
 
         assert(e->src_->jct_id_ != -1);
 
-        TechVia* v = (TechVia*) e;
+        TechVia* v = static_cast<TechVia*>(e);
         e->tgt_->jct_id_ = encoder.addTechVia(v->via_);
 
         if (e->tgt_->object_ != nullptr) {
@@ -781,7 +783,7 @@ void dbWireGraph::encodePath(dbWireEncoder& encoder, std::vector<Edge*>& path)
 
         assert(e->src_->jct_id_ != -1);
 
-        Via* v = (Via*) e;
+        Via* v = static_cast<Via*>(e);
         e->tgt_->jct_id_ = encoder.addVia(v->via_);
 
         if (e->tgt_->object_ != nullptr) {

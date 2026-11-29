@@ -39,6 +39,7 @@ class _dbTechLayerWidthTableRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerWidthTableRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerWidthTableRule& obj);
+
 class dbTechLayerWidthTableRule;
 
 template <>

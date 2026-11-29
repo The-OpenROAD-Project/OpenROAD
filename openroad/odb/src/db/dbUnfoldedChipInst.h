@@ -40,6 +40,7 @@ class _dbUnfoldedChipInst : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbUnfoldedChipInst& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbUnfoldedChipInst& obj);
+
 class dbUnfoldedChipInst;
 
 template <>

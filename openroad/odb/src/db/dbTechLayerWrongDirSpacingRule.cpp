@@ -212,9 +212,8 @@ dbTechLayerWrongDirSpacingRule::getTechLayerWrongDirSpacingRule(
     dbTechLayer* inly,
     uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return (dbTechLayerWrongDirSpacingRule*)
-      layer->wrongdir_spacing_rules_tbl_->getPtr(dbid);
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->wrongdir_spacing_rules_tbl_->getPtr(dbid));
 }
 // User Code End dbTechLayerWrongDirSpacingRulePublicMethods
 }  // namespace odb

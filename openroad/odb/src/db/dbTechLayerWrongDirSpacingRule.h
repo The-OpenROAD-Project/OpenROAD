@@ -42,6 +42,7 @@ class _dbTechLayerWrongDirSpacingRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerWrongDirSpacingRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerWrongDirSpacingRule& obj);
+
 class dbTechLayerWrongDirSpacingRule;
 
 template <>

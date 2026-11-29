@@ -80,13 +80,12 @@ dbChipNet* dbUnfoldedChipNet::getChipNet() const
 std::vector<dbUnfoldedChipBumpInst*> dbUnfoldedChipNet::getConnectedBumps()
     const
 {
-  _dbUnfoldedChipNet* obj = (_dbUnfoldedChipNet*) this;
-  _dbDatabase* db = (_dbDatabase*) obj->getOwner();
+  const _dbUnfoldedChipNet* obj = impl(this);
+  _dbDatabase* db = static_cast<_dbDatabase*>(obj->getOwner());
   std::vector<dbUnfoldedChipBumpInst*> bumps;
   bumps.reserve(obj->connected_bumps_.size());
   for (const auto& id : obj->connected_bumps_) {
-    bumps.push_back(
-        (dbUnfoldedChipBumpInst*) db->unfolded_chip_bump_inst_tbl_->getPtr(id));
+    bumps.push_back(pub(db->unfolded_chip_bump_inst_tbl_->getPtr(id)));
   }
   return bumps;
 }

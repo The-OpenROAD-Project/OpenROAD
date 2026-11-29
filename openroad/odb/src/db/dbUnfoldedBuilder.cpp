@@ -15,6 +15,7 @@
 #include "dbChipNet.h"
 #include "dbChipRegion.h"
 #include "dbChipRegionInst.h"
+#include "dbCore.h"
 #include "dbDatabase.h"
 #include "dbTable.h"
 #include "dbUnfoldedChipBumpInst.h"
@@ -24,6 +25,7 @@
 #include "dbUnfoldedChipRegionInst.h"
 #include "odb/db.h"
 #include "odb/dbTransform.h"
+#include "odb/dbTypes.h"
 
 namespace odb {
 
@@ -81,7 +83,7 @@ void dbUnfoldedBuilder::build()
   region_map_.clear();
   bump_map_.clear();
 
-  dbChip* chip = ((dbDatabase*) db_)->getChip();
+  dbChip* chip = pub(db_)->getChip();
   if (chip == nullptr) {
     return;
   }
@@ -171,7 +173,7 @@ void dbUnfoldedBuilder::unfoldRegions(_dbUnfoldedChipInst* uf_chip,
     unfoldBumps(uf_region, region_inst);
   }
   // Inserts were head-first; reverse to restore source order.
-  ((dbUnfoldedChipInst*) uf_chip)->getRegions().reverse();
+  pub(uf_chip)->getRegions().reverse();
 }
 
 void dbUnfoldedBuilder::unfoldBumps(_dbUnfoldedChipRegionInst* uf_region,
@@ -193,7 +195,7 @@ void dbUnfoldedBuilder::unfoldBumps(_dbUnfoldedChipRegionInst* uf_region,
     chip_bump_map[bump_inst] = uf_bump->getOID();
   }
   // Inserts were head-first; reverse to restore source order.
-  ((dbUnfoldedChipRegionInst*) uf_region)->getBumps().reverse();
+  pub(uf_region)->getBumps().reverse();
 }
 
 _dbUnfoldedChipInst* dbUnfoldedBuilder::findUnfoldedChip(

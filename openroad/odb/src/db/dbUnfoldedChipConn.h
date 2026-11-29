@@ -35,6 +35,7 @@ class _dbUnfoldedChipConn : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbUnfoldedChipConn& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbUnfoldedChipConn& obj);
+
 class dbUnfoldedChipConn;
 
 template <>
