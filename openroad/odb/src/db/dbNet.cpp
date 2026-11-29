@@ -425,16 +425,15 @@ void dbNet::swapNetNames(dbNet* source, bool ok_to_journal)
 
   // allow undo..
   if (block->journal_ && ok_to_journal) {
-    block->journal_->beginAction(dbJournal::kSwapObject);
-    // a name
-    block->journal_->pushParam(dbNameObj);
-    // the type of name swap
-    block->journal_->pushParam(dbNetObj);
-    // stash the source and dest in that order,
-    // let undo reorder
-    block->journal_->pushParam(source_net->getId());
-    block->journal_->pushParam(dest_net->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kSwapObject,
+                            // a name
+                            dbNameObj,
+                            // the type of name swap
+                            dbNetObj,
+                            // stash the source and dest in that order,
+                            // let undo reorder
+                            source_net->getId(),
+                            dest_net->getId());
   }
 
   block->net_hash_.remove(dest_net);
@@ -1436,11 +1435,8 @@ void dbNet::reverseRSegs()
              getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbNetObj);
-    block->journal_->pushParam(getId());
-    block->journal_->pushParam(_dbNet::kReverseRSeg);
-    block->journal_->endAction();
+    block->journal_->record(
+        dbJournal::kUpdateField, dbNetObj, getId(), _dbNet::kReverseRSeg);
   }
 }
 
@@ -1470,13 +1466,12 @@ void dbNet::set1stRSegId(uint32_t rseg_id)
              rseg_id);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbNetObj);
-    block->journal_->pushParam(getId());
-    block->journal_->pushParam(_dbNet::kHeadRSeg);
-    block->journal_->pushParam(pid);
-    block->journal_->pushParam(rseg_id);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbNetObj,
+                            getId(),
+                            _dbNet::kHeadRSeg,
+                            pid,
+                            rseg_id);
   }
 }
 
@@ -1529,12 +1524,8 @@ void dbNet::setTermExtIds(int capId)  // 1: capNodeId, 0: reset
              getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbNetObj);
-    block->journal_->pushParam(getId());
-    block->journal_->pushParam(_dbNet::kTermExtId);
-    block->journal_->pushParam(capId);
-    block->journal_->endAction();
+    block->journal_->record(
+        dbJournal::kUpdateField, dbNetObj, getId(), _dbNet::kTermExtId, capId);
   }
 
   for (rc_itr = nodeSet.begin(); rc_itr != nodeSet.end(); ++rc_itr) {
@@ -1571,13 +1562,12 @@ void dbNet::set1stCapNodeId(uint32_t capn_id)
              capn_id);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbNetObj);
-    block->journal_->pushParam(getId());
-    block->journal_->pushParam(_dbNet::kHeadCapNode);
-    block->journal_->pushParam(pid);
-    block->journal_->pushParam(capn_id);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbNetObj,
+                            getId(),
+                            _dbNet::kHeadCapNode,
+                            pid,
+                            capn_id);
   }
 }
 
@@ -1860,15 +1850,14 @@ void dbNet::setNonDefaultRule(dbTechNonDefaultRule* rule)
   if (block->journal_) {
     // block->_journal->updateField(this, _dbNet::NON_DEFAULT_RULE, prev_rule,
     // net->_non_default_rule );
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(rule->getObjectType());
-    block->journal_->pushParam(rule->getId());
-    block->journal_->pushParam(_dbNet::kNonDefaultRule);
-    block->journal_->pushParam(prev_rule);
-    block->journal_->pushParam((uint32_t) net->non_default_rule_);
-    block->journal_->pushParam(prev_block_rule);
-    block->journal_->pushParam((bool) net->flags_.block_rule);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            rule->getObjectType(),
+                            rule->getId(),
+                            _dbNet::kNonDefaultRule,
+                            prev_rule,
+                            static_cast<uint32_t>(net->non_default_rule_),
+                            prev_block_rule,
+                            static_cast<bool>(net->flags_.block_rule));
   }
 }
 
@@ -2043,11 +2032,8 @@ dbNet* dbNet::create(dbBlock* block_, const char* name_, bool skipExistingCheck)
 
   _dbNet* net = block->net_tbl_->create();
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kCreateObject);
-    block->journal_->pushParam(dbNetObj);
-    block->journal_->pushParam(name_);
-    block->journal_->pushParam(net->getOID());
-    block->journal_->endAction();
+    block->journal_->record(
+        dbJournal::kCreateObject, dbNetObj, name_, net->getOID());
   }
 
   net->name_ = safe_strdup(name_);
@@ -2138,14 +2124,13 @@ void dbNet::destroy(dbNet* net_)
              net->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDeleteObject);
-    block->journal_->pushParam(dbNetObj);
-    block->journal_->pushParam(net_->getName());
-    block->journal_->pushParam(net->getOID());
     uint32_t* flags = (uint32_t*) &net->flags_;
-    block->journal_->pushParam(*flags);
-    block->journal_->pushParam(net->non_default_rule_);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kDeleteObject,
+                            dbNetObj,
+                            net_->getName(),
+                            net->getOID(),
+                            *flags,
+                            net->non_default_rule_);
   }
 
   for (auto cb : block->callbacks_) {

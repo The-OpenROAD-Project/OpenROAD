@@ -5,7 +5,6 @@
 
 #include <cassert>
 #include <cstdint>
-#include <cstdio>
 
 #include "dbBlock.h"
 #include "dbCapNode.h"
@@ -83,14 +82,13 @@ void dbCCSeg::adjustCapacitance(float factor, int corner)
              corner);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbCCSegObj);
-    block->journal_->pushParam(seg->getId());
-    block->journal_->pushParam(_dbCCSeg::kCapacitance);
-    block->journal_->pushParam(prev_value);
-    block->journal_->pushParam(value);
-    block->journal_->pushParam(0);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbCCSegObj,
+                            seg->getId(),
+                            _dbCCSeg::kCapacitance,
+                            prev_value,
+                            value,
+                            0);
   }
 }
 
@@ -153,20 +151,11 @@ void dbCCSeg::setAllCcCap(double* ttcap)
              ttcap[0]);
 
   if (block->journal_) {
-    char ccCaps[400];
-    int pos = 0;
-    ccCaps[0] = '\0';
-    for (uint32_t ii = 0; ii < cornerCnt; ii++) {
-      pos += sprintf(&ccCaps[pos], "%f ", ttcap[ii]);
-    }
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbCCSegObj);
-    block->journal_->pushParam(getId());
-    block->journal_->pushParam(_dbCCSeg::kSetAllCcCap);
-    for (uint32_t ii = 0; ii < cornerCnt; ii++) {
-      block->journal_->pushParam(ttcap[ii]);
-    }
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbCCSegObj,
+                            getId(),
+                            _dbCCSeg::kSetAllCcCap,
+                            dbJournal::UncountedDoubles{{ttcap, cornerCnt}});
   }
 }
 
@@ -192,14 +181,13 @@ void dbCCSeg::setCapacitance(double cap, int corner)
              corner);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbCCSegObj);
-    block->journal_->pushParam(seg->getId());
-    block->journal_->pushParam(_dbCCSeg::kCapacitance);
-    block->journal_->pushParam(prev_value);
-    block->journal_->pushParam(value);
-    block->journal_->pushParam(corner);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbCCSegObj,
+                            seg->getId(),
+                            _dbCCSeg::kCapacitance,
+                            prev_value,
+                            value,
+                            corner);
   }
 }
 
@@ -225,14 +213,13 @@ void dbCCSeg::addCapacitance(double cap, int corner)
              corner);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbCCSegObj);
-    block->journal_->pushParam(seg->getId());
-    block->journal_->pushParam(_dbCCSeg::kCapacitance);
-    block->journal_->pushParam(prev_value);
-    block->journal_->pushParam(value);
-    block->journal_->pushParam(corner);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbCCSegObj,
+                            seg->getId(),
+                            _dbCCSeg::kCapacitance,
+                            prev_value,
+                            value,
+                            corner);
   }
 }
 
@@ -260,12 +247,11 @@ void dbCCSeg::addCcCapacitance(dbCCSeg* other)
              oseg->getOID());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbCCSegObj);
-    block->journal_->pushParam(seg->getId());
-    block->journal_->pushParam(_dbCCSeg::kAddCcCapacitance);
-    block->journal_->pushParam(oseg->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbCCSegObj,
+                            seg->getId(),
+                            _dbCCSeg::kAddCcCapacitance,
+                            oseg->getId());
   }
 }
 
@@ -522,12 +508,11 @@ dbCCSeg* dbCCSeg::create(dbCapNode* src_, dbCapNode* tgt_, bool mergeParallel)
              mergeParallel);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kCreateObject);
-    block->journal_->pushParam(dbCCSegObj);
-    block->journal_->pushParam(src->getOID());
-    block->journal_->pushParam(tgt->getOID());
-    block->journal_->pushParam(mergeParallel);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kCreateObject,
+                            dbCCSegObj,
+                            src->getOID(),
+                            tgt->getOID(),
+                            mergeParallel);
   }
 
   _dbCCSeg* seg;
@@ -602,12 +587,11 @@ void dbCCSeg::unLink_cc_seg(dbCapNode* capn)
              capn->getId());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbCCSegObj);
-    block->journal_->pushParam(getId());
-    block->journal_->pushParam(_dbCCSeg::kUnlinkCcSeg);
-    block->journal_->pushParam(capn->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbCCSegObj,
+                            getId(),
+                            _dbCCSeg::kUnlinkCcSeg,
+                            capn->getId());
   }
 }
 
@@ -628,13 +612,12 @@ void dbCCSeg::Link_cc_seg(dbCapNode* capn, uint32_t cseq)
              cseq);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbCCSegObj);
-    block->journal_->pushParam(getId());
-    block->journal_->pushParam(_dbCCSeg::kLinkCcSeg);
-    block->journal_->pushParam(capn->getId());
-    block->journal_->pushParam(cseq);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbCCSegObj,
+                            getId(),
+                            _dbCCSeg::kLinkCcSeg,
+                            capn->getId(),
+                            cseq);
   }
 }
 
@@ -672,11 +655,10 @@ void dbCCSeg::destroy(dbCCSeg* seg_)
              seg->getId());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDeleteObject);
-    block->journal_->pushParam(dbCCSegObj);
-    block->journal_->pushParam(seg->getId());
-    block->journal_->pushParam((uint32_t) 1);  //  regular destroy
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kDeleteObject,
+                            dbCCSegObj,
+                            seg->getId(),
+                            1U);  //  regular destroy
   }
 
   _dbCapNode* src = block->cap_node_tbl_->getPtr(seg->cap_node_[0]);
@@ -699,11 +681,10 @@ void dbCCSeg::destroyS(dbCCSeg* seg_)
              seg->getId());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDeleteObject);
-    block->journal_->pushParam(dbCCSegObj);
-    block->journal_->pushParam(seg->getId());
-    block->journal_->pushParam((uint32_t) 0);  //  simple destroy
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kDeleteObject,
+                            dbCCSegObj,
+                            seg->getId(),
+                            0U);  //  simple destroy
   }
 
   dbProperty::destroyProperties(seg);
@@ -753,13 +734,12 @@ void dbCCSeg::swapCapnode(dbCapNode* orig_, dbCapNode* new_)
              nid);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbCCSegObj);
-    block->journal_->pushParam(seg->getId());
-    block->journal_->pushParam(_dbCCSeg::kSwapCapNode);
-    block->journal_->pushParam(oid);
-    block->journal_->pushParam(nid);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbCCSegObj,
+                            seg->getId(),
+                            _dbCCSeg::kSwapCapNode,
+                            oid,
+                            nid);
   }
 }
 

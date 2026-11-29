@@ -49,13 +49,12 @@ void dbJournal::updateField(dbObject* obj,
                             bool prev_value,
                             bool new_value)
 {
-  beginAction(kUpdateField);
-  log_.push(obj->getObjectType());
-  log_.push(obj->getId());
-  log_.push(field_id);
-  log_.push(prev_value);
-  log_.push(new_value);
-  endAction();
+  record(kUpdateField,
+         obj->getObjectType(),
+         obj->getId(),
+         field_id,
+         prev_value,
+         new_value);
 }
 
 void dbJournal::updateField(dbObject* obj,
@@ -63,13 +62,12 @@ void dbJournal::updateField(dbObject* obj,
                             char prev_value,
                             char new_value)
 {
-  beginAction(kUpdateField);
-  log_.push(obj->getObjectType());
-  log_.push(obj->getId());
-  log_.push(field_id);
-  log_.push(prev_value);
-  log_.push(new_value);
-  endAction();
+  record(kUpdateField,
+         obj->getObjectType(),
+         obj->getId(),
+         field_id,
+         prev_value,
+         new_value);
 }
 
 void dbJournal::updateField(dbObject* obj,
@@ -77,13 +75,12 @@ void dbJournal::updateField(dbObject* obj,
                             unsigned char prev_value,
                             unsigned char new_value)
 {
-  beginAction(kUpdateField);
-  log_.push(obj->getObjectType());
-  log_.push(obj->getId());
-  log_.push(field_id);
-  log_.push(prev_value);
-  log_.push(new_value);
-  endAction();
+  record(kUpdateField,
+         obj->getObjectType(),
+         obj->getId(),
+         field_id,
+         prev_value,
+         new_value);
 }
 
 void dbJournal::updateField(dbObject* obj,
@@ -91,13 +88,12 @@ void dbJournal::updateField(dbObject* obj,
                             int prev_value,
                             int new_value)
 {
-  beginAction(kUpdateField);
-  log_.push(obj->getObjectType());
-  log_.push(obj->getId());
-  log_.push(field_id);
-  log_.push(prev_value);
-  log_.push(new_value);
-  endAction();
+  record(kUpdateField,
+         obj->getObjectType(),
+         obj->getId(),
+         field_id,
+         prev_value,
+         new_value);
 }
 
 void dbJournal::updateField(dbObject* obj,
@@ -105,13 +101,12 @@ void dbJournal::updateField(dbObject* obj,
                             unsigned int prev_value,
                             unsigned int new_value)
 {
-  beginAction(kUpdateField);
-  log_.push(obj->getObjectType());
-  log_.push(obj->getId());
-  log_.push(field_id);
-  log_.push(prev_value);
-  log_.push(new_value);
-  endAction();
+  record(kUpdateField,
+         obj->getObjectType(),
+         obj->getId(),
+         field_id,
+         prev_value,
+         new_value);
 }
 
 void dbJournal::updateField(dbObject* obj,
@@ -119,13 +114,12 @@ void dbJournal::updateField(dbObject* obj,
                             float prev_value,
                             float new_value)
 {
-  beginAction(kUpdateField);
-  log_.push(obj->getObjectType());
-  log_.push(obj->getId());
-  log_.push(field_id);
-  log_.push(prev_value);
-  log_.push(new_value);
-  endAction();
+  record(kUpdateField,
+         obj->getObjectType(),
+         obj->getId(),
+         field_id,
+         prev_value,
+         new_value);
 }
 
 void dbJournal::updateField(dbObject* obj,
@@ -133,13 +127,12 @@ void dbJournal::updateField(dbObject* obj,
                             double prev_value,
                             double new_value)
 {
-  beginAction(kUpdateField);
-  log_.push(obj->getObjectType());
-  log_.push(obj->getId());
-  log_.push(field_id);
-  log_.push(prev_value);
-  log_.push(new_value);
-  endAction();
+  record(kUpdateField,
+         obj->getObjectType(),
+         obj->getId(),
+         field_id,
+         prev_value,
+         new_value);
 }
 
 void dbJournal::updateField(dbObject* obj,
@@ -147,13 +140,12 @@ void dbJournal::updateField(dbObject* obj,
                             const char* prev_value,
                             const char* new_value)
 {
-  beginAction(kUpdateField);
-  log_.push(obj->getObjectType());
-  log_.push(obj->getId());
-  log_.push(field_id);
-  log_.push(prev_value);
-  log_.push(new_value);
-  endAction();
+  record(kUpdateField,
+         obj->getObjectType(),
+         obj->getId(),
+         field_id,
+         prev_value,
+         new_value);
 }
 
 void dbJournal::beginAction(Action action)
@@ -210,6 +202,13 @@ void dbJournal::pushParam(const char* value)
 void dbJournal::pushParam(const std::string& value)
 {
   log_.push(value.c_str());
+}
+
+void dbJournal::pushParam(const UncountedDoubles doubles)
+{
+  for (const double value : doubles.values) {
+    log_.push(value);
+  }
 }
 
 void dbJournal::endAction()
@@ -2445,7 +2444,7 @@ dbJournal::InstAccessPoints dbJournal::getAccessPoints(dbInst* inst)
   return aps;
 }
 
-void dbJournal::pushAccessPoints(const InstAccessPoints& aps)
+void dbJournal::pushParam(const InstAccessPoints& aps)
 {
   pushParam(aps.pin_access_idx);
   pushParam(static_cast<uint32_t>(aps.iterm_aps.size()));

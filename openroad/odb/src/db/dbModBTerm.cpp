@@ -313,12 +313,11 @@ dbModBTerm* dbModBTerm::create(dbModule* parentModule, const char* name)
              modbterm->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kCreateObject);
-    block->journal_->pushParam(dbModBTermObj);
-    block->journal_->pushParam(name);
-    block->journal_->pushParam(modbterm->getId());
-    block->journal_->pushParam(module->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kCreateObject,
+                            dbModBTermObj,
+                            name,
+                            modbterm->getId(),
+                            module->getId());
   }
 
   for (auto callback : block->callbacks_) {
@@ -371,11 +370,8 @@ void dbModBTerm::connect(dbModNet* net)
              net->getDebugName());
 
   if (_block->journal_) {
-    _block->journal_->beginAction(dbJournal::kConnectObject);
-    _block->journal_->pushParam(dbModBTermObj);
-    _block->journal_->pushParam(getId());
-    _block->journal_->pushParam(net->getId());
-    _block->journal_->endAction();
+    _block->journal_->record(
+        dbJournal::kConnectObject, dbModBTermObj, getId(), net->getId());
   }
   for (auto callback : _block->callbacks_) {
     callback->inDbModBTermPostConnect(this);
@@ -405,11 +401,10 @@ void dbModBTerm::disconnect()
              mod_net->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDisconnectObject);
-    block->journal_->pushParam(dbModBTermObj);
-    block->journal_->pushParam(_modbterm->getId());
-    block->journal_->pushParam(_modbterm->modnet_);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kDisconnectObject,
+                            dbModBTermObj,
+                            _modbterm->getId(),
+                            _modbterm->modnet_);
   }
 
   if (_modbterm->prev_net_modbterm_ == 0) {
@@ -483,12 +478,11 @@ void dbModBTerm::destroy(dbModBTerm* val)
              val->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDeleteObject);
-    block->journal_->pushParam(dbModBTermObj);
-    block->journal_->pushParam(val->getName());
-    block->journal_->pushParam(val->getId());
-    block->journal_->pushParam(module->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kDeleteObject,
+                            dbModBTermObj,
+                            val->getName(),
+                            val->getId(),
+                            module->getId());
   }
 
   for (auto callback : block->callbacks_) {

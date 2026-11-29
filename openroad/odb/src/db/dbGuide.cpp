@@ -168,10 +168,8 @@ dbGuide* dbGuide::create(dbNet* net,
              box);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kCreateObject);
-    block->journal_->pushParam(dbGuideObj);
-    block->journal_->pushParam(guide->getOID());
-    block->journal_->endAction();
+    block->journal_->record(
+        dbJournal::kCreateObject, dbGuideObj, guide->getOID());
   }
 
   guide->layer_ = layer->getImpl()->getOID();
@@ -207,19 +205,18 @@ void dbGuide::destroy(dbGuide* guide)
              guide->getBox());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDeleteObject);
-    block->journal_->pushParam(dbGuideObj);
-    block->journal_->pushParam(net->getOID());
-    block->journal_->pushParam(_guide->box_.xMin());
-    block->journal_->pushParam(_guide->box_.yMin());
-    block->journal_->pushParam(_guide->box_.xMax());
-    block->journal_->pushParam(_guide->box_.yMax());
-    block->journal_->pushParam(_guide->layer_);
-    block->journal_->pushParam(_guide->via_layer_);
-    block->journal_->pushParam(_guide->is_congested_);
-    block->journal_->pushParam(_guide->is_jumper_);
-    block->journal_->pushParam(_guide->is_connect_to_term_);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kDeleteObject,
+                            dbGuideObj,
+                            net->getOID(),
+                            _guide->box_.xMin(),
+                            _guide->box_.yMin(),
+                            _guide->box_.xMax(),
+                            _guide->box_.yMax(),
+                            _guide->layer_,
+                            _guide->via_layer_,
+                            _guide->is_congested_,
+                            _guide->is_jumper_,
+                            _guide->is_connect_to_term_);
   }
 
   uint32_t id = _guide->getOID();

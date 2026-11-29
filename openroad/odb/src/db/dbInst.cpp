@@ -440,15 +440,14 @@ void dbInst::setOrigin(int x, int y)
              y);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(inst->getObjectType());
-    block->journal_->pushParam(inst->getId());
-    block->journal_->pushParam(_dbInst::kOrigin);
-    block->journal_->pushParam(prev_x);
-    block->journal_->pushParam(prev_y);
-    block->journal_->pushParam(inst->x_);
-    block->journal_->pushParam(inst->y_);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            inst->getObjectType(),
+                            inst->getId(),
+                            _dbInst::kOrigin,
+                            prev_x,
+                            prev_y,
+                            inst->x_,
+                            inst->y_);
   }
 
   block->invalidate_bbox();
@@ -1178,15 +1177,14 @@ bool dbInst::swapMaster(dbMaster* new_master_)
   if (block->journal_) {
     dbLib* old_lib = old_master_->getLib();
     dbLib* new_lib = new_master_->getLib();
-    block->journal_->beginAction(dbJournal::kSwapObject);
-    block->journal_->pushParam(dbInstObj);
-    block->journal_->pushParam(inst->getId());
-    block->journal_->pushParam(old_lib->getId());
-    block->journal_->pushParam(old_master_->getId());
-    block->journal_->pushParam(new_lib->getId());
-    block->journal_->pushParam(new_master_->getId());
-    block->journal_->pushAccessPoints(dbJournal::getAccessPoints(this));
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kSwapObject,
+                            dbInstObj,
+                            inst->getId(),
+                            old_lib->getId(),
+                            old_master_->getId(),
+                            new_lib->getId(),
+                            new_master_->getId(),
+                            dbJournal::getAccessPoints(this));
   }
 
   for (auto cb : block->callbacks_) {
@@ -1363,15 +1361,14 @@ dbInst* dbInst::create(dbBlock* block_,
 
   if (block->journal_) {
     dbLib* lib = master_->getLib();
-    block->journal_->beginAction(dbJournal::kCreateObject);
-    block->journal_->pushParam(dbInstObj);
-    block->journal_->pushParam(lib->getId());
-    block->journal_->pushParam(master_->getId());
-    block->journal_->pushParam(name_);
-    // need to add dbModNet
-    // dbModule (scope)
-    block->journal_->pushParam(inst_impl->getOID());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kCreateObject,
+                            dbInstObj,
+                            lib->getId(),
+                            master_->getId(),
+                            name_,
+                            // need to add dbModNet
+                            // dbModule (scope)
+                            inst_impl->getOID());
   }
 
   inst_impl->name_ = safe_strdup(name_);
@@ -1589,21 +1586,20 @@ void dbInst::destroy(dbInst* inst_)
 
   if (block->journal_) {
     auto master = inst_->getMaster();
-    block->journal_->beginAction(dbJournal::kDeleteObject);
-    block->journal_->pushParam(dbInstObj);
-    block->journal_->pushParam(master->getLib()->getId());
-    block->journal_->pushParam(master->getId());
-    block->journal_->pushParam(inst_->getName().c_str());
-    block->journal_->pushParam(inst_->getId());
     uint32_t* flags = (uint32_t*) &inst->flags_;
-    block->journal_->pushParam(*flags);
-    block->journal_->pushParam(inst->x_);
-    block->journal_->pushParam(inst->y_);
-    block->journal_->pushParam(inst->group_);
-    block->journal_->pushParam(inst->module_);
-    block->journal_->pushParam(inst->region_);
-    block->journal_->pushAccessPoints(access_points);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kDeleteObject,
+                            dbInstObj,
+                            master->getLib()->getId(),
+                            master->getId(),
+                            inst_->getName().c_str(),
+                            inst_->getId(),
+                            *flags,
+                            inst->x_,
+                            inst->y_,
+                            inst->group_,
+                            inst->module_,
+                            inst->region_,
+                            access_points);
   }
 
   dbRegion* region = inst_->getRegion();

@@ -366,12 +366,11 @@ dbModNet* dbModNet::create(dbModule* parent_module, const char* base_name)
              modnet->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kCreateObject);
-    block->journal_->pushParam(dbModNetObj);
-    block->journal_->pushParam(base_name);
-    block->journal_->pushParam(modnet->getId());
-    block->journal_->pushParam(parent->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kCreateObject,
+                            dbModNetObj,
+                            base_name,
+                            modnet->getId(),
+                            parent->getId());
   }
 
   for (auto cb : block->callbacks_) {
@@ -409,12 +408,11 @@ void dbModNet::destroy(dbModNet* mod_net)
 
   // journalling
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDeleteObject);
-    block->journal_->pushParam(dbModNetObj);
-    block->journal_->pushParam(mod_net->getName());
-    block->journal_->pushParam(mod_net->getId());
-    block->journal_->pushParam(module->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kDeleteObject,
+                            dbModNetObj,
+                            mod_net->getName(),
+                            mod_net->getId(),
+                            module->getId());
   }
 
   for (auto cb : block->callbacks_) {

@@ -186,14 +186,13 @@ void dbCapNode::adjustCapacitance(float factor, uint32_t corner)
              corner);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbCapNodeObj);
-    block->journal_->pushParam(seg->getId());
-    block->journal_->pushParam(_dbCapNode::kCapacitance);
-    block->journal_->pushParam(prev_value);
-    block->journal_->pushParam(value);
-    block->journal_->pushParam(0);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbCapNodeObj,
+                            seg->getId(),
+                            _dbCapNode::kCapacitance,
+                            prev_value,
+                            value,
+                            0);
   }
 }
 
@@ -320,12 +319,11 @@ void dbCapNode::addCapnCapacitance(dbCapNode* other)
              oseg->getId());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbCapNodeObj);
-    block->journal_->pushParam(seg->getId());
-    block->journal_->pushParam(_dbCapNode::kAddCapnCapacitance);
-    block->journal_->pushParam(oseg->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbCapNodeObj,
+                            seg->getId(),
+                            _dbCapNode::kAddCapnCapacitance,
+                            oseg->getId());
   }
 }
 
@@ -351,14 +349,13 @@ void dbCapNode::setCapacitance(double cap, int corner)
              value);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbCapNodeObj);
-    block->journal_->pushParam(seg->getId());
-    block->journal_->pushParam(_dbCapNode::kCapacitance);
-    block->journal_->pushParam(prev_value);
-    block->journal_->pushParam(value);
-    block->journal_->pushParam(corner);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbCapNodeObj,
+                            seg->getId(),
+                            _dbCapNode::kCapacitance,
+                            prev_value,
+                            value,
+                            corner);
   }
 }
 
@@ -384,14 +381,13 @@ void dbCapNode::addCapacitance(double cap, int corner)
              value);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbCapNodeObj);
-    block->journal_->pushParam(seg->getId());
-    block->journal_->pushParam(_dbCapNode::kCapacitance);
-    block->journal_->pushParam(prev_value);
-    block->journal_->pushParam(value);
-    block->journal_->pushParam(corner);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbCapNodeObj,
+                            seg->getId(),
+                            _dbCapNode::kCapacitance,
+                            prev_value,
+                            value,
+                            corner);
   }
 }
 
@@ -925,12 +921,8 @@ dbCapNode* dbCapNode::create(dbNet* net_, uint32_t node, bool foreign)
              foreign);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kCreateObject);
-    block->journal_->pushParam(dbCapNodeObj);
-    block->journal_->pushParam(net->getId());
-    block->journal_->pushParam(node);
-    block->journal_->pushParam(foreign);
-    block->journal_->endAction();
+    block->journal_->record(
+        dbJournal::kCreateObject, dbCapNodeObj, net->getId(), node, foreign);
   }
 
   seg->node_num_ = node;
@@ -1006,10 +998,8 @@ void dbCapNode::destroy(dbCapNode* seg_, bool destroyCC)
              net->getId());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDeleteObject);
-    block->journal_->pushParam(dbCapNodeObj);
-    block->journal_->pushParam(seg->getId());
-    block->journal_->endAction();
+    block->journal_->record(
+        dbJournal::kDeleteObject, dbCapNodeObj, seg->getId());
   }
 
   dbProperty::destroyProperties(seg);
