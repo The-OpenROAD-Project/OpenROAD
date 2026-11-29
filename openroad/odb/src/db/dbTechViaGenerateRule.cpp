@@ -67,7 +67,7 @@ _dbTechViaGenerateRule::_dbTechViaGenerateRule(_dbDatabase*)
 _dbTechViaGenerateRule::~_dbTechViaGenerateRule()
 {
   if (name_) {
-    free(reinterpret_cast<void*>(name_));
+    free(name_);
   }
 }
 

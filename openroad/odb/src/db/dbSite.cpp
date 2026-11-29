@@ -128,7 +128,7 @@ _dbSite::_dbSite(_dbDatabase*)
 _dbSite::~_dbSite()
 {
   if (name_) {
-    free(reinterpret_cast<void*>(name_));
+    free(name_);
   }
 }
 

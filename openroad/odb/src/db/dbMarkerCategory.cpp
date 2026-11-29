@@ -414,7 +414,7 @@ bool dbMarkerCategory::rename(const char* name)
 
     chip->marker_categories_map_.erase(_category->name_);
 
-    free(reinterpret_cast<void*>(_category->name_));
+    free(_category->name_);
     _category->name_ = safe_strdup(name);
 
     chip->marker_categories_map_[name] = _category->getImpl()->getId();
@@ -428,7 +428,7 @@ bool dbMarkerCategory::rename(const char* name)
 
     parent->categories_hash_.remove(_category);
 
-    free(reinterpret_cast<void*>(_category->name_));
+    free(_category->name_);
     _category->name_ = safe_strdup(name);
 
     parent->categories_hash_.insert(_category);

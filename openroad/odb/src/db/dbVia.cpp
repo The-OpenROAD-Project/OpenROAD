@@ -143,11 +143,11 @@ _dbVia::_dbVia(_dbDatabase*)
 _dbVia::~_dbVia()
 {
   if (name_) {
-    free(reinterpret_cast<void*>(name_));
+    free(name_);
   }
 
   if (pattern_) {
-    free(reinterpret_cast<void*>(pattern_));
+    free(pattern_);
   }
 }
 

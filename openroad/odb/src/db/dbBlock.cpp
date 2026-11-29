@@ -513,7 +513,7 @@ _dbBlock::_dbBlock(_dbDatabase* db)
 _dbBlock::~_dbBlock()
 {
   if (name_) {
-    free(reinterpret_cast<void*>(name_));
+    free(name_);
   }
   free(corner_name_list_);
 
@@ -640,7 +640,7 @@ void dbBlock::clear()
   // restore callbacks
   block->callbacks_.swap(callbacks);
 
-  free(reinterpret_cast<void*>(name));
+  free(name);
 
   if (block->journal_) {
     delete block->journal_;
@@ -2126,7 +2126,7 @@ dbModInst* dbBlock::findModInst(const char* path) const
     cur_mod = cur_inst->getMaster();
     token = strtok(nullptr, hier_delimiter);
   }
-  free(reinterpret_cast<void*>(_path));
+  free(_path);
   return cur_inst;
 }
 

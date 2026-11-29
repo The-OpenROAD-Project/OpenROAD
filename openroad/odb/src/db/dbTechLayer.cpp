@@ -965,7 +965,7 @@ _dbTechLayer::~_dbTechLayer()
   delete core_edge_length_rules_tbl_;
   // User Code Begin Destructor
   if (name_) {
-    free(reinterpret_cast<void*>(name_));
+    free(name_);
   }
 
   {
@@ -1484,7 +1484,7 @@ void dbTechLayer::setAlias(const char* alias)
   _dbTechLayer* layer = impl(this);
 
   if (layer->alias_) {
-    free(reinterpret_cast<void*>(layer->alias_));
+    free(layer->alias_);
   }
 
   layer->flags_.has_alias = true;

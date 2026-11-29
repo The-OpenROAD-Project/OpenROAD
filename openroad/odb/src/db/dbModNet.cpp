@@ -231,7 +231,7 @@ void dbModNet::rename(const char* new_name)
 
   _dbModule* parent = block->module_tbl_->getPtr(obj->parent_);
   parent->modnet_hash_.erase(obj->name_);
-  free(reinterpret_cast<void*>(obj->name_));
+  free(obj->name_);
   obj->name_ = safe_strdup(new_name);
   parent->modnet_hash_[new_name] = obj->getOID();
 }

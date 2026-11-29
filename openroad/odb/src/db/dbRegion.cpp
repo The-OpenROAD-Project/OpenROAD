@@ -55,7 +55,7 @@ _dbRegion::_dbRegion(_dbDatabase*, const _dbRegion& region)
 _dbRegion::~_dbRegion()
 {
   if (name_) {
-    free(reinterpret_cast<void*>(name_));
+    free(name_);
   }
 }
 

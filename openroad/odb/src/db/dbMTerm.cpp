@@ -112,7 +112,7 @@ bool _dbMTerm::operator==(const _dbMTerm& rhs) const
 _dbMTerm::~_dbMTerm()
 {
   if (name_) {
-    free(reinterpret_cast<void*>(name_));
+    free(name_);
   }
 
   for (auto elem : par_met_area_) {

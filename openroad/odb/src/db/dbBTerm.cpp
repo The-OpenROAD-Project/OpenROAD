@@ -88,7 +88,7 @@ _dbBTerm::_dbBTerm(_dbDatabase*, const _dbBTerm& b)
 _dbBTerm::~_dbBTerm()
 {
   if (name_) {
-    free(reinterpret_cast<void*>(name_));
+    free(name_);
   }
 }
 
@@ -268,7 +268,7 @@ bool dbBTerm::rename(const char* name)
   }
 
   block->bterm_hash_.remove(bterm);
-  free(reinterpret_cast<void*>(bterm->name_));
+  free(bterm->name_);
   bterm->name_ = safe_strdup(name);
   block->bterm_hash_.insert(bterm);
 

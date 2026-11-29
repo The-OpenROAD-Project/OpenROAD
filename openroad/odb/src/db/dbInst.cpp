@@ -143,7 +143,7 @@ _dbInst::_dbInst(_dbDatabase*, const _dbInst& i)
 _dbInst::~_dbInst()
 {
   if (name_) {
-    free(reinterpret_cast<void*>(name_));
+    free(name_);
   }
 }
 
@@ -386,7 +386,7 @@ bool dbInst::rename(const char* name)
   if (module) {
     impl(module)->dbinst_hash_.erase(old_name);
   }
-  free(reinterpret_cast<void*>(inst->name_));
+  free(inst->name_);
   inst->name_ = safe_strdup(name);
   block->inst_hash_.insert(inst);
   if (module) {

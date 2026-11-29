@@ -134,7 +134,7 @@ _dbNet::_dbNet(_dbDatabase* db)
 _dbNet::~_dbNet()
 {
   if (name_) {
-    free(reinterpret_cast<void*>(name_));
+    free(name_);
   }
 }
 
@@ -401,7 +401,7 @@ bool dbNet::rename(const char* name)
   }
 
   block->net_hash_.remove(net);
-  free(reinterpret_cast<void*>(net->name_));
+  free(net->name_);
   net->name_ = safe_strdup(name);
   block->net_hash_.insert(net);
 

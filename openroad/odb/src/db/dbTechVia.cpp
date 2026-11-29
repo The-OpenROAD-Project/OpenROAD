@@ -139,11 +139,11 @@ _dbTechVia::_dbTechVia(_dbDatabase*)
 _dbTechVia::~_dbTechVia()
 {
   if (name_) {
-    free(reinterpret_cast<void*>(name_));
+    free(name_);
   }
 
   if (pattern_) {
-    free(reinterpret_cast<void*>(pattern_));
+    free(pattern_);
   }
 }
 
@@ -340,7 +340,7 @@ void dbTechVia::setPattern(const char* pattern)
   _dbTechVia* via = impl(this);
 
   if (via->pattern_) {
-    free(reinterpret_cast<void*>(via->pattern_));
+    free(via->pattern_);
   }
 
   via->pattern_ = strdup(pattern);

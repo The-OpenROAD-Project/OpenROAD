@@ -40,7 +40,7 @@ _dbName::_dbName(_dbDatabase*)
 _dbName::~_dbName()
 {
   if (name_) {
-    free(reinterpret_cast<void*>(name_));
+    free(name_);
   }
 }
 

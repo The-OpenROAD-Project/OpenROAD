@@ -55,7 +55,7 @@ _dbTechNonDefaultRule::_dbTechNonDefaultRule(_dbDatabase*)
 _dbTechNonDefaultRule::~_dbTechNonDefaultRule()
 {
   if (name_) {
-    free(reinterpret_cast<void*>(name_));
+    free(name_);
   }
 }
 

@@ -243,7 +243,7 @@ _dbMaster::~_dbMaster()
   delete mpin_itr_;
 
   if (name_) {
-    free(reinterpret_cast<void*>(name_));
+    free(name_);
   }
 }
 
