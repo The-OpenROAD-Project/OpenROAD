@@ -41,6 +41,7 @@ COMPULSORY_TESTS = [
 ]
 
 PASSFAIL_TESTS = [
+    "eol_two_sides",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
@@ -136,6 +137,7 @@ filegroup(
     regression_test(
         name = test_name,
         size = "large" if test_name in BIG_TESTS else "small",
+        check_log = test_name not in PASSFAIL_TESTS,
         check_passfail = True if test_name in PASSFAIL_TESTS else False,
         data = [":" + test_name + "_resources"],
         visibility = ["//visibility:public"],
