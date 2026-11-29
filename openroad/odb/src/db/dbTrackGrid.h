@@ -122,4 +122,18 @@ inline dbIStream& operator>>(dbIStream& stream, _dbTrackGrid& grid)
   return stream;
 }
 
+class dbTrackGrid;
+
+template <>
+struct dbImplType<dbTrackGrid>
+{
+  using type = _dbTrackGrid;
+};
+
+template <>
+struct dbPublicType<_dbTrackGrid>
+{
+  using type = dbTrackGrid;
+};
+
 }  // namespace odb

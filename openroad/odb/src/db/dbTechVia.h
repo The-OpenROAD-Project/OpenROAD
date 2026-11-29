@@ -58,4 +58,18 @@ class _dbTechVia : public _dbObject
 dbOStream& operator<<(dbOStream& stream, const _dbTechVia& via);
 dbIStream& operator>>(dbIStream& stream, _dbTechVia& via);
 
+class dbTechVia;
+
+template <>
+struct dbImplType<dbTechVia>
+{
+  using type = _dbTechVia;
+};
+
+template <>
+struct dbPublicType<_dbTechVia>
+{
+  using type = dbTechVia;
+};
+
 }  // namespace odb

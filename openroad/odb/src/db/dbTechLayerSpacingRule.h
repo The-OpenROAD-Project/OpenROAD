@@ -150,4 +150,32 @@ dbOStream& operator<<(dbOStream& stream,
                       const _dbTechV55InfluenceEntry& infitem);
 dbIStream& operator>>(dbIStream& stream, _dbTechV55InfluenceEntry& infitem);
 
+class dbTechLayerSpacingRule;
+
+template <>
+struct dbImplType<dbTechLayerSpacingRule>
+{
+  using type = _dbTechLayerSpacingRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerSpacingRule>
+{
+  using type = dbTechLayerSpacingRule;
+};
+
+class dbTechV55InfluenceEntry;
+
+template <>
+struct dbImplType<dbTechV55InfluenceEntry>
+{
+  using type = _dbTechV55InfluenceEntry;
+};
+
+template <>
+struct dbPublicType<_dbTechV55InfluenceEntry>
+{
+  using type = dbTechV55InfluenceEntry;
+};
+
 }  // namespace odb
