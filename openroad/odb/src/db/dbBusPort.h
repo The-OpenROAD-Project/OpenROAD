@@ -11,7 +11,6 @@
 // User Code Begin Includes
 #include <cmath>
 
-#include "dbModuleBusPortModBTermItr.h"
 #include "dbVector.h"
 // User Code End Includes
 
@@ -32,7 +31,7 @@ class _dbBusPort : public _dbObject
   bool operator==(const _dbBusPort& rhs) const;
   bool operator!=(const _dbBusPort& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbBusPort& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
   // User Code Begin Methods
   int size() { return abs(from_ - to_) + 1; }
   // User Code End Methods
@@ -44,10 +43,6 @@ class _dbBusPort : public _dbObject
   dbId<_dbModBTerm> members_;
   dbId<_dbModBTerm> last_;
   dbId<_dbModule> parent_;
-
-  // User Code Begin Fields
-  dbModuleBusPortModBTermItr* members_iter_ = nullptr;
-  // User Code End Fields
 };
 dbIStream& operator>>(dbIStream& stream, _dbBusPort& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbBusPort& obj);

@@ -39,9 +39,13 @@ class _dbGCellGrid : public _dbObject
   bool operator==(const _dbGCellGrid& rhs) const;
   bool operator!=(const _dbGCellGrid& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbGCellGrid& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
   // User Code Begin Methods
+  // Returns the layer's matrix, creating it if needed.
   dbMatrix<dbGCellGrid::GCellData>& get(const dbId<_dbTechLayer>& lid);
+  // Returns the layer's matrix, or nullptr if it has none.
+  const dbMatrix<dbGCellGrid::GCellData>* find(
+      const dbId<_dbTechLayer>& lid) const;
   dbTechLayer* getLayer(const dbId<_dbTechLayer>& lid) const;
   // User Code End Methods
 

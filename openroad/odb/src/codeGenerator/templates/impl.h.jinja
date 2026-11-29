@@ -54,7 +54,7 @@ namespace odb {
     {% if klass.hasTables %}
     dbObjectTable* getObjectTable(dbObjectType type);
     {% endif %}
-    void collectMemInfo(MemInfo& info);
+    void collectMemInfo(MemInfo& info) const;
     // User Code Begin Methods
     // User Code End Methods
 
