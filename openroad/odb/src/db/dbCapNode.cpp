@@ -948,7 +948,7 @@ dbCapNode* dbCapNode::create(dbNet* net, uint32_t node, bool foreign)
     } else {
       block->max_cap_node_id_ = seg->getOID();
       [[maybe_unused]] uint32_t capIdx
-          = block->c_val_tbl_->getIdx(cornerCnt, static_cast<float>(0.0));
+          = block->c_val_tbl_->getIdx(cornerCnt, 0.0f);
       assert((seg->getOID() - 1) * cornerCnt + 1 == capIdx);
     }
   }

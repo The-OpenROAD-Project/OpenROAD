@@ -549,7 +549,7 @@ dbCCSeg* dbCCSeg::create(dbCapNode* nodeA, dbCapNode* nodeB, bool mergeParallel)
   } else {
     block->max_cc_seg_id_ = seg->getOID();
     [[maybe_unused]] uint32_t ccCapIdx
-        = block->cc_val_tbl_->getIdx(cornerCnt, static_cast<float>(0.0));
+        = block->cc_val_tbl_->getIdx(cornerCnt, 0.0f);
     assert((seg->getOID() - 1) * cornerCnt + 1 == ccCapIdx);
   }
 

@@ -740,7 +740,7 @@ dbRSeg* dbRSeg::create(dbNet* net,
     }
   } else {
     [[maybe_unused]] uint32_t resIdx
-        = block->r_val_tbl_->getIdx(cornerCnt, static_cast<float>(0.0));
+        = block->r_val_tbl_->getIdx(cornerCnt, 0.0f);
     assert((seg->getOID() - 1) * cornerCnt + 1 == resIdx);
   }
 
@@ -760,7 +760,7 @@ dbRSeg* dbRSeg::create(dbNet* net,
       }
     } else {
       [[maybe_unused]] const uint32_t capIdx
-          = block->c_val_tbl_->getIdx(cornerCnt, static_cast<float>(0.0));
+          = block->c_val_tbl_->getIdx(cornerCnt, 0.0f);
       assert((seg->getOID() - 1) * cornerCnt + 1 == capIdx);
     }
 
