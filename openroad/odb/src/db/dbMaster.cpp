@@ -753,9 +753,9 @@ bool dbMaster::isFiller() const
 {
   const _dbMaster* master = impl(this);
 
-  // Every enumerator is handled; no default keeps -Wswitch checking.
-  // NOLINTNEXTLINE(bugprone-unhandled-code-paths)
-  switch (master->flags_.type) {
+  // A typed local, not the bitfield, so clang-tidy defers to -Wswitch.
+  const dbMasterType::Value type = master->flags_.type;
+  switch (type) {
     case dbMasterType::CORE_SPACER:
       return true;
     case dbMasterType::CORE:

@@ -93,9 +93,9 @@ dbIStream& operator>>(dbIStream& stream, _dbProperty& obj)
   stream >> obj.next_;
   stream >> obj.owner_;
   // User Code Begin >>
-  // Every enumerator is handled; no default keeps -Wswitch checking.
-  // NOLINTNEXTLINE(bugprone-unhandled-code-paths)
-  switch (obj.flags_.type) {
+  // A typed local, not the bitfield, so clang-tidy defers to -Wswitch.
+  const PropTypeEnum type = obj.flags_.type;
+  switch (type) {
     case kDbBoolProp: {
       // Older versions of the spec treated bools as uints
       // retain backwards compatability
@@ -141,9 +141,9 @@ dbOStream& operator<<(dbOStream& stream, const _dbProperty& obj)
   stream << obj.next_;
   stream << obj.owner_;
   // User Code Begin <<
-  // Every enumerator is handled; no default keeps -Wswitch checking.
-  // NOLINTNEXTLINE(bugprone-unhandled-code-paths)
-  switch (obj.flags_.type) {
+  // A typed local, not the bitfield, so clang-tidy defers to -Wswitch.
+  const PropTypeEnum type = obj.flags_.type;
+  switch (type) {
     case kDbBoolProp:
       // Older versions of the spec treated bools as uints
       // retain backwards compatability

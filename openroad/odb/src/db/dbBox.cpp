@@ -302,9 +302,9 @@ _dbTechLayer* _dbBox::getTechLayer() const
     return nullptr;
   }
 
-  // Every enumerator is handled; no default keeps -Wswitch checking.
-  // NOLINTNEXTLINE(bugprone-unhandled-code-paths)
-  switch (flags_.owner_type) {
+  // A typed local, not the bitfield, so clang-tidy defers to -Wswitch.
+  const dbBoxOwner::Value owner_type = flags_.owner_type;
+  switch (owner_type) {
     case dbBoxOwner::UNKNOWN:
     case dbBoxOwner::BLOCKAGE:
     case dbBoxOwner::REGION:
@@ -347,9 +347,9 @@ _dbTechVia* _dbBox::getTechVia() const
     return nullptr;
   }
 
-  // Every enumerator is handled; no default keeps -Wswitch checking.
-  // NOLINTNEXTLINE(bugprone-unhandled-code-paths)
-  switch (flags_.owner_type) {
+  // A typed local, not the bitfield, so clang-tidy defers to -Wswitch.
+  const dbBoxOwner::Value owner_type = flags_.owner_type;
+  switch (owner_type) {
     case dbBoxOwner::UNKNOWN:
     case dbBoxOwner::BLOCKAGE:
     case dbBoxOwner::OBSTRUCTION:
@@ -392,9 +392,9 @@ _dbVia* _dbBox::getBlockVia() const
     return nullptr;
   }
 
-  // Every enumerator is handled; no default keeps -Wswitch checking.
-  // NOLINTNEXTLINE(bugprone-unhandled-code-paths)
-  switch (flags_.owner_type) {
+  // A typed local, not the bitfield, so clang-tidy defers to -Wswitch.
+  const dbBoxOwner::Value owner_type = flags_.owner_type;
+  switch (owner_type) {
     case dbBoxOwner::UNKNOWN:
     case dbBoxOwner::REGION:
     case dbBoxOwner::PBOX:
@@ -649,9 +649,9 @@ dbObject* dbBox::getBoxOwner() const
 
   dbObject* owner = getImpl()->getOwner();
 
-  // Every enumerator is handled; no default keeps -Wswitch checking.
-  // NOLINTNEXTLINE(bugprone-unhandled-code-paths)
-  switch (box->flags_.owner_type) {
+  // A typed local, not the bitfield, so clang-tidy defers to -Wswitch.
+  const dbBoxOwner::Value owner_type = box->flags_.owner_type;
+  switch (owner_type) {
     case dbBoxOwner::UNKNOWN:
       return nullptr;
 
@@ -1061,9 +1061,9 @@ dbBox* dbBox::create(dbInst* inst, int x1, int y1, int x2, int y2)
 void dbBox::destroy(dbBox* box)
 {
   _dbBox* db_box = impl(box);
-  // Every enumerator is handled; no default keeps -Wswitch checking.
-  // NOLINTNEXTLINE(bugprone-unhandled-code-paths)
-  switch (db_box->flags_.owner_type) {
+  // A typed local, not the bitfield, so clang-tidy defers to -Wswitch.
+  const dbBoxOwner::Value owner_type = db_box->flags_.owner_type;
+  switch (owner_type) {
     case dbBoxOwner::BPIN: {
       _dbBPin* pin = static_cast<_dbBPin*>(box->getBoxOwner());
       pin->removeBox(db_box);
