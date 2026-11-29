@@ -37,6 +37,7 @@ class _dbGDSBox : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbGDSBox& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbGDSBox& obj);
+
 class dbGDSBox;
 
 template <>

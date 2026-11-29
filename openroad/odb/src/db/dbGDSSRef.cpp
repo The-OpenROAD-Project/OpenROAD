@@ -111,40 +111,40 @@ dbGDSSTrans dbGDSSRef::getTransform() const
 
 dbGDSStructure* dbGDSSRef::getStructure() const
 {
-  _dbGDSSRef* obj = (_dbGDSSRef*) this;
+  const _dbGDSSRef* obj = impl(this);
   if (obj->structure_ == 0) {
     return nullptr;
   }
-  _dbGDSStructure* parent = (_dbGDSStructure*) obj->getOwner();
-  _dbGDSLib* lib = (_dbGDSLib*) parent->getOwner();
-  return (dbGDSStructure*) lib->gdsstructure_tbl_->getPtr(obj->structure_);
+  _dbGDSStructure* parent = static_cast<_dbGDSStructure*>(obj->getOwner());
+  _dbGDSLib* lib = static_cast<_dbGDSLib*>(parent->getOwner());
+  return pub(lib->gdsstructure_tbl_->getPtr(obj->structure_));
 }
 
 const std::vector<std::pair<std::int16_t, std::string>>&
 dbGDSSRef::getPropattr() const
 {
-  auto* obj = (_dbGDSSRef*) this;
+  auto* obj = impl(this);
   return obj->propattr_;
 }
 
 void dbGDSSRef::addPropattr(std::int16_t type, const std::string& value)
 {
-  auto* obj = (_dbGDSSRef*) this;
+  auto* obj = impl(this);
   obj->propattr_.emplace_back(type, value);
 }
 
 dbGDSSRef* dbGDSSRef::create(dbGDSStructure* parent, dbGDSStructure* child)
 {
-  auto* obj = (_dbGDSStructure*) parent;
+  auto* obj = impl(parent);
   _dbGDSSRef* sref = obj->srefs_->create();
   sref->structure_ = child->getImpl()->getOID();
-  return (dbGDSSRef*) sref;
+  return pub(sref);
 }
 
-void dbGDSSRef::destroy(dbGDSSRef* sRef)
+void dbGDSSRef::destroy(dbGDSSRef* sref)
 {
-  auto* obj = (_dbGDSSRef*) sRef;
-  auto* structure = (_dbGDSStructure*) obj->getOwner();
+  auto* obj = impl(sref);
+  auto* structure = static_cast<_dbGDSStructure*>(obj->getOwner());
   structure->srefs_->destroy(obj);
 }
 

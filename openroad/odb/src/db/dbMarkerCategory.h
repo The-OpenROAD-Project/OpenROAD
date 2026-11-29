@@ -69,6 +69,7 @@ class _dbMarkerCategory : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbMarkerCategory& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbMarkerCategory& obj);
+
 class dbMarkerCategory;
 
 template <>

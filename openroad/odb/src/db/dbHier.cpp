@@ -8,7 +8,7 @@
 #include "dbChip.h"
 #include "dbCore.h"
 #include "dbDatabase.h"
-#include "dbHashTable.hpp"
+#include "dbHashTable.hpp"  // IWYU pragma: keep
 #include "dbInst.h"
 #include "dbMTerm.h"
 #include "dbMaster.h"
@@ -41,10 +41,10 @@ _dbHier::_dbHier(_dbDatabase*)
 {
 }
 
-_dbHier::_dbHier(_dbDatabase*, const _dbHier& i)
-    : inst_(i.inst_),
-      child_block_(i.child_block_),
-      child_bterms_(i.child_bterms_)
+_dbHier::_dbHier(_dbDatabase*, const _dbHier& hier)
+    : inst_(hier.inst_),
+      child_block_(hier.child_block_),
+      child_bterms_(hier.child_bterms_)
 {
 }
 
@@ -66,13 +66,13 @@ dbIStream& operator>>(dbIStream& stream, _dbHier& hier)
 
 _dbHier* _dbHier::create(dbInst* inst_, dbBlock* child_)
 {
-  _dbInst* inst = (_dbInst*) inst_;
-  _dbBlock* child = (_dbBlock*) child_;
-  _dbBlock* parent = (_dbBlock*) inst->getOwner();
+  _dbInst* inst = impl(inst_);
+  _dbBlock* child = impl(child_);
+  _dbBlock* parent = static_cast<_dbBlock*>(inst->getOwner());
 
-  _dbMaster* master = (_dbMaster*) inst_->getMaster();
-  dbSet<dbBTerm> bterms = ((dbBlock*) child)->getBTerms();
-  dbSet<dbMTerm> mterms = ((dbMaster*) master)->getMTerms();
+  _dbMaster* master = impl(inst_->getMaster());
+  dbSet<dbBTerm> bterms = pub(child)->getBTerms();
+  dbSet<dbMTerm> mterms = pub(master)->getMTerms();
 
   // bterms do not map 1-to-1 to mterms.
   if (mterms.size() != bterms.size()) {
@@ -100,7 +100,7 @@ _dbHier* _dbHier::create(dbInst* inst_, dbBlock* child_)
 
   // create "up-hier" mapping to iterms
   for (dbBTerm* bterm : bterms) {
-    _dbBTerm* bterm_impl = (_dbBTerm*) bterm;
+    _dbBTerm* bterm_impl = impl(bterm);
     _dbMTerm* mterm = master->mterm_hash_.find(bterm_impl->name_);
     bterm_impl->parent_block_ = parent->getOID();
     bterm_impl->parent_iterm_ = inst->iterms_[mterm->order_id_];
@@ -118,8 +118,8 @@ _dbHier* _dbHier::create(dbInst* inst_, dbBlock* child_)
 
 void _dbHier::destroy(_dbHier* hier)
 {
-  _dbBlock* parent = (_dbBlock*) hier->getOwner();
-  _dbChip* chip = (_dbChip*) parent->getOwner();
+  _dbBlock* parent = static_cast<_dbBlock*>(hier->getOwner());
+  _dbChip* chip = static_cast<_dbChip*>(parent->getOwner());
   _dbBlock* child = chip->block_tbl_->getPtr(hier->child_block_);
   _dbInst* inst = parent->inst_tbl_->getPtr(hier->inst_);
 
@@ -127,8 +127,8 @@ void _dbHier::destroy(_dbHier* hier)
   inst->hierarchy_ = 0;
 
   // unbind child bterms from hier
-  for (dbBTerm* bterm : ((dbBlock*) child)->getBTerms()) {
-    _dbBTerm* bterm_impl = (_dbBTerm*) bterm;
+  for (dbBTerm* bterm : pub(child)->getBTerms()) {
+    _dbBTerm* bterm_impl = impl(bterm);
     bterm_impl->parent_block_ = 0;
     bterm_impl->parent_iterm_ = 0;
   }

@@ -118,7 +118,7 @@ inline dbOStream& operator<<(dbOStream& stream, const _dbITerm& iterm)
 inline dbIStream& operator>>(dbIStream& stream, _dbITerm& iterm)
 {
   dbBlock* block = (dbBlock*) (iterm.getOwner());
-  _dbDatabase* db = (_dbDatabase*) (block->getDataBase());
+  _dbDatabase* db = impl(block->getDataBase());
   uint32_t* bit_field = (uint32_t*) &iterm.flags_;
   stream >> *bit_field;
   stream >> iterm.ext_id_;

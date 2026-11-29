@@ -40,6 +40,7 @@ class _dbGuide : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbGuide& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbGuide& obj);
+
 class dbGuide;
 
 template <>

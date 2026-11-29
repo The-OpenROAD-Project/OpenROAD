@@ -63,9 +63,7 @@ class _dbGCellGrid : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbGCellGrid& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbGCellGrid& obj);
-// User Code Begin General
-dbIStream& operator>>(dbIStream& stream, dbGCellGrid::GCellData& obj);
-// User Code End General
+
 class dbGCellGrid;
 
 template <>
@@ -80,5 +78,8 @@ struct dbPublicType<_dbGCellGrid>
   using type = dbGCellGrid;
 };
 
+// User Code Begin General
+dbIStream& operator>>(dbIStream& stream, dbGCellGrid::GCellData& obj);
+// User Code End General
 }  // namespace odb
 // Generator Code End Header

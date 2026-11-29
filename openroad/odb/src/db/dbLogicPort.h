@@ -34,6 +34,7 @@ class _dbLogicPort : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbLogicPort& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbLogicPort& obj);
+
 class dbLogicPort;
 
 template <>

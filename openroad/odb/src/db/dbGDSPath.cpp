@@ -13,7 +13,6 @@
 #include "dbDatabase.h"
 #include "dbTable.h"
 #include "odb/db.h"
-#include "odb/dbTypes.h"
 #include "odb/geom.h"
 // User Code Begin Includes
 #include "dbGDSStructure.h"
@@ -166,32 +165,32 @@ int16_t dbGDSPath::getPathType() const
 const std::vector<std::pair<std::int16_t, std::string>>&
 dbGDSPath::getPropattr() const
 {
-  auto* obj = (_dbGDSPath*) this;
+  auto* obj = impl(this);
   return obj->propattr_;
 }
 
 void dbGDSPath::addPropattr(std::int16_t type, const std::string& value)
 {
-  auto* obj = (_dbGDSPath*) this;
+  auto* obj = impl(this);
   obj->propattr_.emplace_back(type, value);
 }
 
 const std::vector<Point>& dbGDSPath::getXY() const
 {
-  const auto* obj = (const _dbGDSPath*) this;
+  const auto* obj = impl(this);
   return obj->xy_;
 }
 
 dbGDSPath* dbGDSPath::create(dbGDSStructure* structure)
 {
-  auto* obj = (_dbGDSStructure*) structure;
-  return (dbGDSPath*) obj->paths_->create();
+  auto* obj = impl(structure);
+  return pub(obj->paths_->create());
 }
 
 void dbGDSPath::destroy(dbGDSPath* path)
 {
-  auto* obj = (_dbGDSPath*) path;
-  auto* structure = (_dbGDSStructure*) obj->getOwner();
+  auto* obj = impl(path);
+  auto* structure = static_cast<_dbGDSStructure*>(obj->getOwner());
   structure->paths_->destroy(obj);
 }
 // User Code End dbGDSPathPublicMethods

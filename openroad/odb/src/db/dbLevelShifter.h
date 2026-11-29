@@ -59,6 +59,7 @@ class _dbLevelShifter : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbLevelShifter& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbLevelShifter& obj);
+
 class dbLevelShifter;
 
 template <>

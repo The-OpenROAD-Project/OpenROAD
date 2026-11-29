@@ -40,6 +40,7 @@ class _dbGDSSRef : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbGDSSRef& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbGDSSRef& obj);
+
 class dbGDSSRef;
 
 template <>

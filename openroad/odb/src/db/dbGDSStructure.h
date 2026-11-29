@@ -50,6 +50,7 @@ class _dbGDSStructure : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbGDSStructure& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbGDSStructure& obj);
+
 class dbGDSStructure;
 
 template <>

@@ -13,7 +13,6 @@
 #include "dbDatabase.h"
 #include "dbTable.h"
 #include "odb/db.h"
-#include "odb/dbTypes.h"
 // User Code Begin Includes
 #include "dbGDSStructure.h"
 #include "odb/geom.h"
@@ -127,33 +126,33 @@ void dbGDSBoundary::getXy(std::vector<Point>& tbl) const
 // User Code Begin dbGDSBoundaryPublicMethods
 const std::vector<Point>& dbGDSBoundary::getXY() const
 {
-  const auto* obj = (const _dbGDSBoundary*) this;
+  const auto* obj = impl(this);
   return obj->xy_;
 }
 
 const std::vector<std::pair<std::int16_t, std::string>>&
 dbGDSBoundary::getPropattr() const
 {
-  auto* obj = (_dbGDSBoundary*) this;
+  auto* obj = impl(this);
   return obj->propattr_;
 }
 
 void dbGDSBoundary::addPropattr(std::int16_t type, const std::string& value)
 {
-  auto* obj = (_dbGDSBoundary*) this;
+  auto* obj = impl(this);
   obj->propattr_.emplace_back(type, value);
 }
 
 dbGDSBoundary* dbGDSBoundary::create(dbGDSStructure* structure)
 {
-  auto* obj = (_dbGDSStructure*) structure;
-  return (dbGDSBoundary*) obj->boundaries_->create();
+  auto* obj = impl(structure);
+  return pub(obj->boundaries_->create());
 }
 
 void dbGDSBoundary::destroy(dbGDSBoundary* boundary)
 {
-  auto* obj = (_dbGDSBoundary*) boundary;
-  auto* structure = (_dbGDSStructure*) obj->getOwner();
+  auto* obj = impl(boundary);
+  auto* structure = static_cast<_dbGDSStructure*>(obj->getOwner());
   structure->boundaries_->destroy(obj);
 }
 

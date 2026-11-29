@@ -10,12 +10,11 @@
 #include "dbBlock.h"
 #include "dbCore.h"
 #include "dbDatabase.h"
-#include "dbHashTable.hpp"
+#include "dbHashTable.hpp"  // IWYU pragma: keep
 #include "dbIsolation.h"
 #include "dbModInst.h"
 #include "dbPowerSwitch.h"
 #include "dbTable.h"
-#include "dbVector.h"
 #include "odb/db.h"
 // User Code Begin Includes
 #include "dbCommon.h"
@@ -109,7 +108,7 @@ dbLogicPort* dbLogicPort::create(dbBlock* block,
                                  const char* name,
                                  const std::string& direction)
 {
-  _dbBlock* _block = (_dbBlock*) block;
+  _dbBlock* _block = impl(block);
   if (_block->logicport_hash_.hasMember(name)) {
     return nullptr;
   }
@@ -123,7 +122,7 @@ dbLogicPort* dbLogicPort::create(dbBlock* block,
   }
 
   _block->logicport_hash_.insert(lp);
-  return (dbLogicPort*) lp;
+  return pub(lp);
 }
 
 void dbLogicPort::destroy(dbLogicPort* lp)

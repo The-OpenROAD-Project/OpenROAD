@@ -29,7 +29,7 @@ class dbInstHdr : public _dbObject
   dbMaster* getMaster();
 
   static dbInstHdr* create(dbBlock* block, dbMaster* master);
-  static void destroy(dbInstHdr* hdr);
+  static void destroy(dbInstHdr* inst_hdr);
 };
 
 class _dbInstHdr : public _dbObject

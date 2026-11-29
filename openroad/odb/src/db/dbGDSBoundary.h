@@ -37,6 +37,7 @@ class _dbGDSBoundary : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbGDSBoundary& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbGDSBoundary& obj);
+
 class dbGDSBoundary;
 
 template <>
