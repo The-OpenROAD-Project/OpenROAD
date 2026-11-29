@@ -471,7 +471,7 @@ class dbShapeItrCallback
 class dbHierInstShapeItr
 {
  public:
-  enum Filter
+  enum Filter : uint32_t
   {
     NONE = 0,
     BLOCK_PIN = 0x00001,

@@ -41,6 +41,7 @@ class _dbDft : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbDft& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbDft& obj);
+
 class dbDft;
 
 template <>

@@ -220,16 +220,16 @@ bool dbCellEdgeSpacing::isExact() const
 // User Code Begin dbCellEdgeSpacingPublicMethods
 dbCellEdgeSpacing* dbCellEdgeSpacing::create(dbTech* tech)
 {
-  _dbTech* _tech = (_dbTech*) tech;
+  _dbTech* _tech = impl(tech);
   auto entry = _tech->cell_edge_spacing_tbl_->create();
-  return (dbCellEdgeSpacing*) entry;
+  return pub(entry);
 }
 
 void dbCellEdgeSpacing::destroy(dbCellEdgeSpacing* entry)
 {
-  _dbTech* _tech = (_dbTech*) entry->getImpl()->getOwner();
+  _dbTech* _tech = static_cast<_dbTech*>(entry->getImpl()->getOwner());
   dbProperty::destroyProperties(entry);
-  _tech->cell_edge_spacing_tbl_->destroy((_dbCellEdgeSpacing*) entry);
+  _tech->cell_edge_spacing_tbl_->destroy(impl(entry));
 }
 // User Code End dbCellEdgeSpacingPublicMethods
 }  // namespace odb

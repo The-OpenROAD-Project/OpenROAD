@@ -97,15 +97,15 @@ const char* dbChipPath::getName() const
 // User Code Begin dbChipPathPublicMethods
 dbChip* dbChipPath::getChip() const
 {
-  _dbChipPath* obj = (_dbChipPath*) this;
-  return (dbChip*) obj->getOwner();
+  const _dbChipPath* obj = impl(this);
+  return static_cast<dbChip*>(obj->getOwner());
 }
 
 std::vector<dbChipPath::Entry> dbChipPath::getEntries() const
 {
-  _dbChipPath* obj = (_dbChipPath*) this;
-  _dbChip* chip = (_dbChip*) obj->getOwner();
-  _dbDatabase* db = (_dbDatabase*) chip->getOwner();
+  const _dbChipPath* obj = impl(this);
+  _dbChip* chip = static_cast<_dbChip*>(obj->getOwner());
+  _dbDatabase* db = static_cast<_dbDatabase*>(chip->getOwner());
 
   // Translate internal tuple storage to public Entry objects
   std::vector<Entry> entries;
@@ -114,11 +114,9 @@ std::vector<dbChipPath::Entry> dbChipPath::getEntries() const
     Entry entry;
     entry.chip_inst_path.reserve(path_ids.size());
     for (const dbId<_dbChipInst>& inst_id : path_ids) {
-      entry.chip_inst_path.push_back(
-          (dbChipInst*) db->chip_inst_tbl_->getPtr(inst_id));
+      entry.chip_inst_path.push_back(pub(db->chip_inst_tbl_->getPtr(inst_id)));
     }
-    entry.region
-        = (dbChipRegionInst*) db->chip_region_inst_tbl_->getPtr(region_id);
+    entry.region = pub(db->chip_region_inst_tbl_->getPtr(region_id));
     entry.negated = neg;
     entries.push_back(std::move(entry));
   }
@@ -129,23 +127,23 @@ void dbChipPath::addEntry(const std::vector<dbChipInst*>& chip_inst_path,
                           dbChipRegionInst* region,
                           bool negated)
 {
-  _dbChipPath* obj = (_dbChipPath*) this;
-  _dbChipRegionInst* _region = (_dbChipRegionInst*) region;
+  _dbChipPath* obj = impl(this);
+  _dbChipRegionInst* _region = impl(region);
 
   std::vector<dbId<_dbChipInst>> path_ids;
   path_ids.reserve(chip_inst_path.size());
   for (dbChipInst* inst : chip_inst_path) {
-    path_ids.emplace_back(((_dbChipInst*) inst)->getOID());
+    path_ids.emplace_back(impl(inst)->getOID());
   }
   obj->entries_.emplace_back(std::move(path_ids), _region->getOID(), negated);
 }
 
 dbChipPath* dbChipPath::create(dbChip* chip, const char* name)
 {
-  _dbChip* _chip = (_dbChip*) chip;
+  _dbChip* _chip = impl(chip);
   // Reject duplicate path names within the same chip
   if (_chip->chip_path_hash_.hasMember(name)) {
-    _dbDatabase* db = (_dbDatabase*) _chip->getOwner();
+    _dbDatabase* db = static_cast<_dbDatabase*>(_chip->getOwner());
     db->getLogger()->error(utl::ODB,
                            533,
                            "ChipPath {} already exists in chip {}",
@@ -155,13 +153,13 @@ dbChipPath* dbChipPath::create(dbChip* chip, const char* name)
   _dbChipPath* chip_path = _chip->chip_path_tbl_->create();
   chip_path->name_ = safe_strdup(name);
   _chip->chip_path_hash_.insert(chip_path);
-  return (dbChipPath*) chip_path;
+  return pub(chip_path);
 }
 
 void dbChipPath::destroy(dbChipPath* path)
 {
-  _dbChipPath* _path = (_dbChipPath*) path;
-  _dbChip* chip = (_dbChip*) _path->getOwner();
+  _dbChipPath* _path = impl(path);
+  _dbChip* chip = static_cast<_dbChip*>(_path->getOwner());
   chip->chip_path_hash_.remove(_path);
   chip->chip_path_tbl_->destroy(_path);
 }

@@ -38,6 +38,7 @@ class _dbChipPath : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbChipPath& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbChipPath& obj);
+
 class dbChipPath;
 
 template <>

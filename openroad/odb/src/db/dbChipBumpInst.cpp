@@ -76,19 +76,17 @@ void _dbChipBumpInst::collectMemInfo(MemInfo& info) const
 
 dbChipBump* dbChipBumpInst::getChipBump() const
 {
-  _dbChipBumpInst* obj = (_dbChipBumpInst*) this;
+  const _dbChipBumpInst* obj = impl(this);
   dbChipRegionInst* chip_region_inst = getChipRegionInst();
-  _dbChipRegion* chip_region
-      = (_dbChipRegion*) chip_region_inst->getChipRegion();
-  return (dbChipBump*) chip_region->chip_bump_tbl_->getPtr(obj->chip_bump_);
+  _dbChipRegion* chip_region = impl(chip_region_inst->getChipRegion());
+  return pub(chip_region->chip_bump_tbl_->getPtr(obj->chip_bump_));
 }
 
 dbChipRegionInst* dbChipBumpInst::getChipRegionInst() const
 {
-  _dbChipBumpInst* obj = (_dbChipBumpInst*) this;
+  const _dbChipBumpInst* obj = impl(this);
   _dbDatabase* db = obj->getDatabase();
-  return (dbChipRegionInst*) db->chip_region_inst_tbl_->getPtr(
-      obj->chip_region_inst_);
+  return pub(db->chip_region_inst_tbl_->getPtr(obj->chip_region_inst_));
 }
 
 // User Code End dbChipBumpInstPublicMethods

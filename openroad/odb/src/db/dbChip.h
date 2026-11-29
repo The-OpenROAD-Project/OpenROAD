@@ -100,6 +100,7 @@ class _dbChip : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbChip& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbChip& obj);
+
 class dbChip;
 
 template <>

@@ -34,6 +34,7 @@ class _dbChipRSeg : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbChipRSeg& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbChipRSeg& obj);
+
 class dbChipRSeg;
 
 template <>

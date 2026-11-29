@@ -39,6 +39,7 @@ class _dbAlignmentMarkerRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbAlignmentMarkerRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbAlignmentMarkerRule& obj);
+
 class dbAlignmentMarkerRule;
 
 template <>

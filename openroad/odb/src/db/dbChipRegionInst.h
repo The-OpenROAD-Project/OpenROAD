@@ -37,6 +37,7 @@ class _dbChipRegionInst : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbChipRegionInst& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbChipRegionInst& obj);
+
 class dbChipRegionInst;
 
 template <>

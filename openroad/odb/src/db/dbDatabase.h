@@ -408,6 +408,7 @@ class _dbDatabase : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbDatabase& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbDatabase& obj);
+
 class dbDatabase;
 
 template <>

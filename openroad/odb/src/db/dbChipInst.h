@@ -45,6 +45,7 @@ class _dbChipInst : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbChipInst& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbChipInst& obj);
+
 class dbChipInst;
 
 template <>

@@ -88,40 +88,41 @@ float dbChipCapNode::getCapacitance() const
 }
 
 // User Code Begin dbChipCapNodePublicMethods
-dbChipCapNode* dbChipCapNode::create(dbChipNet* chip_net_)
+dbChipCapNode* dbChipCapNode::create(dbChipNet* chip_net)
 {
-  if (!chip_net_) {
+  if (!chip_net) {
     return nullptr;
   }
 
-  _dbChipNet* chip_net = (_dbChipNet*) chip_net_;
-  _dbChip* chip = (_dbChip*) chip_net_->getChip();
+  _dbChipNet* chip_net_impl = impl(chip_net);
+  _dbChip* chip = impl(chip_net->getChip());
 
   _dbChipCapNode* cap_node = chip->chip_cap_node_tbl_->create();
-  cap_node->chip_net_ = chip_net->getOID();
+  cap_node->chip_net_ = chip_net_impl->getOID();
 
   // Add to the chip net's cap node list
-  cap_node->next_chip_net_cap_node_ = chip_net->first_cap_node_;
-  chip_net->first_cap_node_ = cap_node->getOID();
+  cap_node->next_chip_net_cap_node_ = chip_net_impl->first_cap_node_;
+  chip_net_impl->first_cap_node_ = cap_node->getOID();
 
-  return (dbChipCapNode*) cap_node;
+  return pub(cap_node);
 }
 
-void dbChipCapNode::destroy(dbChipCapNode* chip_cap_node_)
+void dbChipCapNode::destroy(dbChipCapNode* chip_cap_node)
 {
-  _dbChipCapNode* chip_cap_node = (_dbChipCapNode*) chip_cap_node_;
-  _dbChip* chip = (_dbChip*) chip_cap_node->getOwner();
+  _dbChipCapNode* chip_cap_node_impl = impl(chip_cap_node);
+  _dbChip* chip = static_cast<_dbChip*>(chip_cap_node_impl->getOwner());
   _dbDatabase* db = chip->getDatabase();
-  _dbChipNet* chip_net = db->chip_net_tbl_->getPtr(chip_cap_node->chip_net_);
+  _dbChipNet* chip_net
+      = db->chip_net_tbl_->getPtr(chip_cap_node_impl->chip_net_);
 
   // Remove the deleted cap node from the chip net's cap node list
-  if (chip_net->first_cap_node_ == chip_cap_node->getOID()) {
-    chip_net->first_cap_node_ = chip_cap_node->next_chip_net_cap_node_;
+  if (chip_net->first_cap_node_ == chip_cap_node_impl->getOID()) {
+    chip_net->first_cap_node_ = chip_cap_node_impl->next_chip_net_cap_node_;
   } else {
     _dbChipCapNode* previous_cap_node = nullptr;
     _dbChipCapNode* current_cap_node
         = chip->chip_cap_node_tbl_->getPtr(chip_net->first_cap_node_);
-    while (current_cap_node && current_cap_node != chip_cap_node) {
+    while (current_cap_node && current_cap_node != chip_cap_node_impl) {
       previous_cap_node = current_cap_node;
       current_cap_node = chip->chip_cap_node_tbl_->getPtr(
           current_cap_node->next_chip_net_cap_node_);
@@ -132,36 +133,35 @@ void dbChipCapNode::destroy(dbChipCapNode* chip_cap_node_)
     }
   }
 
-  chip->chip_cap_node_tbl_->destroy(chip_cap_node);
+  chip->chip_cap_node_tbl_->destroy(chip_cap_node_impl);
 }
 
 dbChipNet* dbChipCapNode::getChipNet() const
 {
-  _dbChipCapNode* chip_cap_node = (_dbChipCapNode*) this;
-  _dbChip* chip = (_dbChip*) chip_cap_node->getOwner();
+  const _dbChipCapNode* chip_cap_node = impl(this);
+  _dbChip* chip = static_cast<_dbChip*>(chip_cap_node->getOwner());
   _dbDatabase* db = chip->getDatabase();
   _dbChipNet* chip_net = db->chip_net_tbl_->getPtr(chip_cap_node->chip_net_);
-  return (dbChipNet*) chip_net;
+  return pub(chip_net);
 }
 
 dbChipBumpInst* dbChipCapNode::getChipBumpInst() const
 {
-  _dbChipCapNode* chip_cap_node = (_dbChipCapNode*) this;
+  const _dbChipCapNode* chip_cap_node = impl(this);
 
   if (chip_cap_node->chip_bump_inst_ == 0) {
     return nullptr;
   }
 
-  _dbChip* chip = (_dbChip*) chip_cap_node->getOwner();
+  _dbChip* chip = static_cast<_dbChip*>(chip_cap_node->getOwner());
   _dbDatabase* db = chip->getDatabase();
 
-  return (dbChipBumpInst*) db->chip_bump_inst_tbl_->getPtr(
-      chip_cap_node->chip_bump_inst_);
+  return pub(db->chip_bump_inst_tbl_->getPtr(chip_cap_node->chip_bump_inst_));
 }
 
 void dbChipCapNode::setChipBumpInst(dbChipBumpInst* chip_bump_inst)
 {
-  _dbChipCapNode* chip_cap_node = (_dbChipCapNode*) this;
+  _dbChipCapNode* chip_cap_node = impl(this);
   chip_cap_node->chip_bump_inst_ = chip_bump_inst->getId();
 }
 

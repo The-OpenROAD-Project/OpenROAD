@@ -61,6 +61,7 @@ class _dbAccessPoint : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbAccessPoint& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbAccessPoint& obj);
+
 class dbAccessPoint;
 
 template <>

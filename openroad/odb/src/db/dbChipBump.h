@@ -37,6 +37,7 @@ class _dbChipBump : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbChipBump& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbChipBump& obj);
+
 class dbChipBump;
 
 template <>

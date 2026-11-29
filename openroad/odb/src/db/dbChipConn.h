@@ -40,6 +40,7 @@ class _dbChipConn : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbChipConn& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbChipConn& obj);
+
 class dbChipConn;
 
 template <>
