@@ -152,7 +152,7 @@ void dbRSeg::addRSegCapacitance(dbRSeg* other)
                             seg->getId(),
                             _dbRSeg::kAddRSegCapacitance,
                             oseg->getId(),
-                            dbJournal::UncountedDoubles{prev_caps});
+                            dbJournal::CornerValues{prev_caps});
   }
 }
 
@@ -189,7 +189,7 @@ void dbRSeg::addRSegResistance(dbRSeg* other)
                             seg->getId(),
                             _dbRSeg::kAddRSegResistance,
                             oseg->getId(),
-                            dbJournal::UncountedDoubles{prev_res});
+                            dbJournal::CornerValues{prev_res});
   }
 }
 

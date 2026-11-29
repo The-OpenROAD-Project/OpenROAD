@@ -328,7 +328,7 @@ void dbCapNode::addCapnCapacitance(dbCapNode* other)
                             seg->getId(),
                             _dbCapNode::kAddCapnCapacitance,
                             oseg->getId(),
-                            dbJournal::UncountedDoubles{prev_caps});
+                            dbJournal::CornerValues{prev_caps});
   }
 }
 

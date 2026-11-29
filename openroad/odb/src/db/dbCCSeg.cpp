@@ -162,8 +162,8 @@ void dbCCSeg::setAllCcCap(double* ttcap)
                             dbCCSegObj,
                             getId(),
                             _dbCCSeg::kSetAllCcCap,
-                            dbJournal::UncountedDoubles{prev_caps},
-                            dbJournal::UncountedDoubles{{ttcap, cornerCnt}});
+                            dbJournal::CornerValues{prev_caps},
+                            dbJournal::CornerValues{{ttcap, cornerCnt}});
   }
 }
 
@@ -265,7 +265,7 @@ void dbCCSeg::addCcCapacitance(dbCCSeg* other)
                             seg->getId(),
                             _dbCCSeg::kAddCcCapacitance,
                             oseg->getId(),
-                            dbJournal::UncountedDoubles{prev_caps});
+                            dbJournal::CornerValues{prev_caps});
   }
 }
 
@@ -765,6 +765,7 @@ void dbCCSeg::swapCapnode(dbCapNode* orig_, dbCapNode* new_)
                             _dbCCSeg::kSwapCapNode,
                             oid,
                             nid,
+                            sidx,
                             orig_prev.has_value(),
                             orig_prev.value_or(0),
                             orig_next);

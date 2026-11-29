@@ -691,5 +691,40 @@ TEST_F(ParasiticsJournalFixture, test_undo_cc_seg_list_edits)
   EXPECT_EQ(seg3->getTargetCapNode(), node2);
 }
 
+TEST_F(ParasiticsJournalFixture, test_undo_cc_seg_swap_onto_other_end)
+{
+  dbCCSeg* seg = dbCCSeg::create(node1, node2);
+  const std::vector<dbCCSeg*> node1_segs = ccSegs(node1);
+  const std::vector<dbCCSeg*> node2_segs = ccSegs(node2);
+
+  // Both ends end up on node1, so undo can't tell which end changed.
+  in_eco([&]() { seg->swapCapnode(node2, node1); });
+
+  EXPECT_EQ(seg->getSourceCapNode(), node1);
+  EXPECT_EQ(seg->getTargetCapNode(), node2);
+  EXPECT_EQ(ccSegs(node1), node1_segs);
+  EXPECT_EQ(ccSegs(node2), node2_segs);
+}
+
+TEST_F(ParasiticsJournalFixture, test_undo_parasitic_links_and_flags)
+{
+  dbNet* other_net = dbNet::create(block, "other");
+  rseg1->setSourceNode(1);
+  rseg1->setTargetNode(2);
+  in_eco([&]() {
+    rseg1->setSourceNode(3);
+    rseg1->setTargetNode(4);
+    node1->setBTermFlag();
+    node1->setNode(7);
+    node1->setNet(other_net->getId());
+    node1->setNext(node2->getId());
+  });
+  EXPECT_EQ(rseg1->getSourceNode(), 1);
+  EXPECT_EQ(rseg1->getTargetNode(), 2);
+  EXPECT_FALSE(node1->isBTerm());
+  EXPECT_EQ(node1->getNode(), 1);
+  EXPECT_EQ(node1->getNet(), net);
+}
+
 }  // namespace
 }  // namespace odb

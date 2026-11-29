@@ -26,6 +26,7 @@ class dbMaster;
 class dbNet;
 class dbInst;
 class dbITerm;
+class _dbCapNode;
 
 class dbJournal
 {
@@ -55,9 +56,8 @@ class dbJournal
   };
   static InstAccessPoints getAccessPoints(dbInst* inst);
 
-  // Doubles recorded one after another with no count, so the reader must know
-  // the length.  Spelling the type makes that choice explicit at the call site.
-  struct UncountedDoubles
+  // One value per parasitic corner, recorded after their count.
+  struct CornerValues
   {
     std::span<const double> values;
   };
@@ -143,16 +143,18 @@ class dbJournal
   void pushParam(double value);
   void pushParam(const char* value);
   void pushParam(const std::string& value);
-  void pushParam(UncountedDoubles doubles);
+  void pushParam(CornerValues values);
   // Records access points that swapMaster or destroy clears, so undo can
   // restore them.
   void pushParam(const InstAccessPoints& aps);
   void endAction();
 
-  // Pops count doubles written as UncountedDoubles.
+  // Pops values written as CornerValues; their count must be count.
   std::vector<double> popDoubles(uint32_t count);
   // The number of values stored per parasitic object.
   uint32_t parasiticCornerCount() const;
+  // Undo of a cc seg link or swap needs the seg first in node's list.
+  void checkCcSegFirst(const _dbCapNode* node, uint32_t seg_id) const;
 
   void redo_createObject();
   void redo_deleteObject();
