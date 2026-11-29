@@ -661,11 +661,8 @@ dbBTerm* dbBTerm::create(dbNet* net_, const char* name)
   }
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kCreateObject);
-    block->journal_->pushParam(dbBTermObj);
-    block->journal_->pushParam(net->getId());
-    block->journal_->pushParam(name);
-    block->journal_->endAction();
+    block->journal_->record(
+        dbJournal::kCreateObject, dbBTermObj, net->getId(), name);
   }
 
   _dbBTerm* bterm = block->bterm_tbl_->create();
@@ -734,14 +731,13 @@ void _dbBTerm::connectModNet(_dbModNet* mod_net, _dbBlock* block)
              mod_net->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kConnectObject);
-    block->journal_->pushParam(dbBTermObj);
-    block->journal_->pushParam(bterm->getId());
-    // the flat net is left out
-    block->journal_->pushParam(0U);
-    // modnet
-    block->journal_->pushParam(mod_net->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kConnectObject,
+                            dbBTermObj,
+                            bterm->getId(),
+                            // the flat net is left out
+                            0U,
+                            // modnet
+                            mod_net->getId());
   }
 
   if (mod_net->bterms_ != 0) {
@@ -768,13 +764,12 @@ void _dbBTerm::connectNet(_dbNet* net, _dbBlock* block)
              net->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kConnectObject);
-    block->journal_->pushParam(dbBTermObj);
-    block->journal_->pushParam(bterm->getId());
-    block->journal_->pushParam(net->getId());
-    // modnet is left out, only flat net.
-    block->journal_->pushParam(0U);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kConnectObject,
+                            dbBTermObj,
+                            bterm->getId(),
+                            net->getId(),
+                            // modnet is left out, only flat net.
+                            0U);
   }
 
   for (auto callback : block->callbacks_) {
@@ -835,10 +830,8 @@ void dbBTerm::destroy(dbBTerm* bterm_)
              bterm->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDeleteObject);
-    block->journal_->pushParam(dbBTermObj);
-    block->journal_->pushParam(bterm_->getId());
-    block->journal_->endAction();
+    block->journal_->record(
+        dbJournal::kDeleteObject, dbBTermObj, bterm_->getId());
   }
 
   block->bterm_hash_.remove(bterm);
@@ -861,12 +854,11 @@ void _dbBTerm::disconnectNet(_dbBTerm* bterm, _dbBlock* block)
 
     // Journal
     if (block->journal_) {
-      block->journal_->beginAction(dbJournal::kDisconnectObject);
-      block->journal_->pushParam(dbBTermObj);
-      block->journal_->pushParam(bterm->getId());
-      block->journal_->pushParam(net->getId());
-      block->journal_->pushParam(0U);  // no modnet
-      block->journal_->endAction();
+      block->journal_->record(dbJournal::kDisconnectObject,
+                              dbBTermObj,
+                              bterm->getId(),
+                              net->getId(),
+                              0U);  // no modnet
     }
 
     // unlink bterm from the net
@@ -915,13 +907,12 @@ void _dbBTerm::disconnectModNet(_dbBTerm* bterm, _dbBlock* block)
                mod_net->getDebugName());
 
     if (block->journal_) {
-      block->journal_->beginAction(dbJournal::kDisconnectObject);
-      block->journal_->pushParam(dbBTermObj);
-      block->journal_->pushParam(bterm->getId());
-      // we are not considering the dbNet
-      block->journal_->pushParam(0U);
-      block->journal_->pushParam(mod_net->getId());
-      block->journal_->endAction();
+      block->journal_->record(dbJournal::kDisconnectObject,
+                              dbBTermObj,
+                              bterm->getId(),
+                              // we are not considering the dbNet
+                              0U,
+                              mod_net->getId());
     }
 
     uint32_t id = bterm->getOID();

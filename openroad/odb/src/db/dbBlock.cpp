@@ -2901,14 +2901,13 @@ void dbBlock::setCornerCount(int cornersStoredCnt,
              name_list);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbBlockObj);
-    block->journal_->pushParam(block->getId());
-    block->journal_->pushParam(_dbBlock::kCornerCount);
-    block->journal_->pushParam(cornersStoredCnt);
-    block->journal_->pushParam(extDbCnt);
-    block->journal_->pushParam(name_list);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbBlockObj,
+                            block->getId(),
+                            _dbBlock::kCornerCount,
+                            cornersStoredCnt,
+                            extDbCnt,
+                            name_list);
   }
   initParasiticsValueTables();
 
@@ -3171,13 +3170,12 @@ void dbBlock::writeDb(char* filename, int allNode)
              block->getId());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbBlockObj);
-    block->journal_->pushParam(block->getId());
-    block->journal_->pushParam(_dbBlock::kWriteDb);
-    block->journal_->pushParam(filename);
-    block->journal_->pushParam(allNode);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbBlockObj,
+                            block->getId(),
+                            _dbBlock::kWriteDb,
+                            filename,
+                            allNode);
   }
 }
 

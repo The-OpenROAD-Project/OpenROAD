@@ -143,12 +143,11 @@ void dbRSeg::addRSegCapacitance(dbRSeg* other)
              oseg->getId());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbRSegObj);
-    block->journal_->pushParam(seg->getId());
-    block->journal_->pushParam(_dbRSeg::kAddRSegCapacitance);
-    block->journal_->pushParam(oseg->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbRSegObj,
+                            seg->getId(),
+                            _dbRSeg::kAddRSegCapacitance,
+                            oseg->getId());
   }
 }
 
@@ -176,12 +175,11 @@ void dbRSeg::addRSegResistance(dbRSeg* other)
              oseg->getId());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbRSegObj);
-    block->journal_->pushParam(seg->getId());
-    block->journal_->pushParam(_dbRSeg::kAddRSegResistance);
-    block->journal_->pushParam(oseg->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbRSegObj,
+                            seg->getId(),
+                            _dbRSeg::kAddRSegResistance,
+                            oseg->getId());
   }
 }
 
@@ -207,14 +205,13 @@ void dbRSeg::setResistance(double res, int corner)
              corner);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbRSegObj);
-    block->journal_->pushParam(seg->getId());
-    block->journal_->pushParam(_dbRSeg::kResistance);
-    block->journal_->pushParam(prev_value);
-    block->journal_->pushParam(value);
-    block->journal_->pushParam(corner);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbRSegObj,
+                            seg->getId(),
+                            _dbRSeg::kResistance,
+                            prev_value,
+                            value,
+                            corner);
   }
 }
 
@@ -240,14 +237,13 @@ void dbRSeg::adjustResistance(float factor, int corner)
              corner);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbRSegObj);
-    block->journal_->pushParam(seg->getId());
-    block->journal_->pushParam(_dbRSeg::kResistance);
-    block->journal_->pushParam(prev_value);
-    block->journal_->pushParam(value);
-    block->journal_->pushParam(corner);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbRSegObj,
+                            seg->getId(),
+                            _dbRSeg::kResistance,
+                            prev_value,
+                            value,
+                            corner);
   }
 }
 
@@ -292,14 +288,13 @@ void dbRSeg::setCapacitance(double cap, int corner)
              corner);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbRSegObj);
-    block->journal_->pushParam(seg->getId());
-    block->journal_->pushParam(_dbRSeg::kCapacitance);
-    block->journal_->pushParam(prev_value);
-    block->journal_->pushParam(value);
-    block->journal_->pushParam(corner);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbRSegObj,
+                            seg->getId(),
+                            _dbRSeg::kCapacitance,
+                            prev_value,
+                            value,
+                            corner);
   }
 }
 
@@ -341,14 +336,13 @@ void dbRSeg::adjustCapacitance(float factor, uint32_t corner)
                0);
 
     if (block->journal_) {
-      block->journal_->beginAction(dbJournal::kUpdateField);
-      block->journal_->pushParam(dbRSegObj);
-      block->journal_->pushParam(seg->getId());
-      block->journal_->pushParam(_dbRSeg::kCapacitance);
-      block->journal_->pushParam(prev_value);
-      block->journal_->pushParam(value);
-      block->journal_->pushParam(0);
-      block->journal_->endAction();
+      block->journal_->record(dbJournal::kUpdateField,
+                              dbRSegObj,
+                              seg->getId(),
+                              _dbRSeg::kCapacitance,
+                              prev_value,
+                              value,
+                              0);
     }
   }
 }
@@ -627,15 +621,14 @@ void dbRSeg::setCoords(int x, int y)
              y);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbRSegObj);
-    block->journal_->pushParam(seg->getId());
-    block->journal_->pushParam(_dbRSeg::kCoordinates);
-    block->journal_->pushParam(prev_x);
-    block->journal_->pushParam(x);
-    block->journal_->pushParam(prev_y);
-    block->journal_->pushParam(y);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbRSegObj,
+                            seg->getId(),
+                            _dbRSeg::kCoordinates,
+                            prev_x,
+                            x,
+                            prev_y,
+                            y);
   }
 }
 
@@ -704,14 +697,13 @@ dbRSeg* dbRSeg::create(dbNet* net_,
              allocate_cap);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kCreateObject);
-    block->journal_->pushParam(dbRSegObj);
-    block->journal_->pushParam(net->getId());
-    block->journal_->pushParam(x);
-    block->journal_->pushParam(y);
-    block->journal_->pushParam(path_dir);
-    block->journal_->pushParam(allocate_cap);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kCreateObject,
+                            dbRSegObj,
+                            net->getId(),
+                            x,
+                            y,
+                            path_dir,
+                            allocate_cap);
   }
 
   _dbRSeg* seg = block->r_seg_tbl_->create();
@@ -834,11 +826,8 @@ void dbRSeg::destroy(dbRSeg* seg_, dbNet* net_)
              (block->journal_ ? block->journal_->size() : 0));
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDeleteObject);
-    block->journal_->pushParam(dbRSegObj);
-    block->journal_->pushParam(seg->getId());
-    block->journal_->pushParam(net->getId());
-    block->journal_->endAction();
+    block->journal_->record(
+        dbJournal::kDeleteObject, dbRSegObj, seg->getId(), net->getId());
   }
   debugPrint(net_->getImpl()->getLogger(),
              utl::ODB,
@@ -886,11 +875,8 @@ void dbRSeg::destroyS(dbRSeg* seg_)
              seg->getId());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDeleteObject);
-    block->journal_->pushParam(dbRSegObj);
-    block->journal_->pushParam(seg->getId());
-    block->journal_->pushParam((uint32_t) 0);
-    block->journal_->endAction();
+    block->journal_->record(
+        dbJournal::kDeleteObject, dbRSegObj, seg->getId(), 0U);
   }
   dbProperty::destroyProperties(seg);
   block->r_seg_tbl_->destroy(seg);

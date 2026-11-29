@@ -213,13 +213,12 @@ dbModInst* dbModInst::create(dbModule* parentModule,
   _dbModInst* modinst = block->modinst_tbl_->create();
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kCreateObject);
-    block->journal_->pushParam(dbModInstObj);
-    block->journal_->pushParam(name);
-    block->journal_->pushParam(modinst->getId());
-    block->journal_->pushParam(module->getId());
-    block->journal_->pushParam(master->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kCreateObject,
+                            dbModInstObj,
+                            name,
+                            modinst->getId(),
+                            module->getId(),
+                            master->getId());
   }
 
   modinst->name_ = safe_strdup(name);
@@ -309,14 +308,13 @@ void dbModInst::destroy(dbModInst* modinst)
 
   // Assure that dbModInst obj is restored first by being journalled last.
   if (_block->journal_) {
-    _block->journal_->beginAction(dbJournal::kDeleteObject);
-    _block->journal_->pushParam(dbModInstObj);
-    _block->journal_->pushParam(modinst->getName());
-    _block->journal_->pushParam(modinst->getId());
-    _block->journal_->pushParam(_module->getId());
-    _block->journal_->pushParam(_master->getId());
-    _block->journal_->pushParam(group);
-    _block->journal_->endAction();
+    _block->journal_->record(dbJournal::kDeleteObject,
+                             dbModInstObj,
+                             modinst->getName(),
+                             modinst->getId(),
+                             _module->getId(),
+                             _master->getId(),
+                             group);
   }
 
   // unlink from parent end

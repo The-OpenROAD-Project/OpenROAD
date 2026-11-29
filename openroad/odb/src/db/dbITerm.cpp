@@ -355,13 +355,12 @@ void dbITerm::connect(dbNet* net_)
              net->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kConnectObject);
-    block->journal_->pushParam(dbITermObj);
-    block->journal_->pushParam(getId());
-    block->journal_->pushParam(net_->getId());
-    // put in a fake modnet here
-    block->journal_->pushParam(0);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kConnectObject,
+                            dbITermObj,
+                            getId(),
+                            net_->getId(),
+                            // put in a fake modnet here
+                            0);
   }
 
   iterm->net_ = net->getOID();
@@ -431,12 +430,11 @@ void dbITerm::connect(dbModNet* mod_net)
              mod_net->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kConnectObject);
-    block->journal_->pushParam(dbITermObj);
-    block->journal_->pushParam(getId());
-    block->journal_->pushParam(0);  // empty slot for dbNet, just dbModNet
-    block->journal_->pushParam(_mod_net->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kConnectObject,
+                            dbITermObj,
+                            getId(),
+                            0,  // empty slot for dbNet, just dbModNet
+                            _mod_net->getId());
   }
 
   if (_mod_net->iterms_ != 0) {
@@ -496,12 +494,11 @@ void dbITerm::disconnect()
              (mod_net) ? mod_net->getDebugName() : "dbModNet(NULL)");
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDisconnectObject);
-    block->journal_->pushParam(dbITermObj);
-    block->journal_->pushParam(getId());
-    block->journal_->pushParam(net ? net->getOID() : 0U);
-    block->journal_->pushParam(mod_net_impl ? mod_net_impl->getOID() : 0U);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kDisconnectObject,
+                            dbITermObj,
+                            getId(),
+                            net ? net->getOID() : 0U,
+                            mod_net_impl ? mod_net_impl->getOID() : 0U);
   }
 
   for (auto callback : block->callbacks_) {
@@ -598,14 +595,13 @@ void dbITerm::disconnectDbNet()
              net->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDisconnectObject);
-    block->journal_->pushParam(dbITermObj);
-    block->journal_->pushParam(getId());
-    block->journal_->pushParam(net->getOID());
-    // Note we don't remove the mod net part here, just stub
-    // out the modnet id.
-    block->journal_->pushParam(0);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kDisconnectObject,
+                            dbITermObj,
+                            getId(),
+                            net->getOID(),
+                            // Note we don't remove the mod net part here, just
+                            // stub out the modnet id.
+                            0);
   }
 
   uint32_t id = iterm->getOID();
@@ -652,13 +648,12 @@ void dbITerm::disconnectDbModNet()
                mod_net->getDebugName());
 
     if (block->journal_) {
-      block->journal_->beginAction(dbJournal::kDisconnectObject);
-      block->journal_->pushParam(dbITermObj);
-      block->journal_->pushParam(getId());
-      // empty dbNet part, just the mod net being undone
-      block->journal_->pushParam(0);                  // no dbNet id
-      block->journal_->pushParam(mod_net->getOID());  // the modnet
-      block->journal_->endAction();
+      block->journal_->record(dbJournal::kDisconnectObject,
+                              dbITermObj,
+                              getId(),
+                              // empty dbNet part, just the mod net being undone
+                              0,                   // no dbNet id
+                              mod_net->getOID());  // the modnet
     }
 
     if (mod_net->iterms_ == getId()) {

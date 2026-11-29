@@ -406,11 +406,8 @@ dbModule* dbModule::create(dbBlock* block, const char* name)
              module->getDebugName());
 
   if (_block->journal_) {
-    _block->journal_->beginAction(dbJournal::kCreateObject);
-    _block->journal_->pushParam(dbModuleObj);
-    _block->journal_->pushParam(module->name_);
-    _block->journal_->pushParam(module->getId());
-    _block->journal_->endAction();
+    _block->journal_->record(
+        dbJournal::kCreateObject, dbModuleObj, module->name_, module->getId());
   }
 
   for (dbBlockCallBackObj* cb : _block->callbacks_) {
@@ -498,11 +495,10 @@ void dbModule::destroy(dbModule* module)
   // and properties deleted, so that on restore we have
   // dbModule to hang objects on.
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDeleteObject);
-    block->journal_->pushParam(dbModuleObj);
-    block->journal_->pushParam(module->getName());
-    block->journal_->pushParam(module->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kDeleteObject,
+                            dbModuleObj,
+                            module->getName(),
+                            module->getId());
   }
 
   block->module_hash_.remove(_module);

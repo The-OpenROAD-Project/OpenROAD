@@ -257,17 +257,12 @@ dbModITerm* dbModITerm::create(dbModInst* parentInstance,
              moditerm->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kCreateObject);
-    block->journal_->pushParam(dbModITermObj);
-    block->journal_->pushParam(name);
-    block->journal_->pushParam(moditerm->getId());
-    if (modbterm) {
-      block->journal_->pushParam(modbterm->getId());
-    } else {
-      block->journal_->pushParam(0U);
-    }
-    block->journal_->pushParam(parent->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kCreateObject,
+                            dbModITermObj,
+                            name,
+                            moditerm->getId(),
+                            modbterm ? modbterm->getId() : 0U,
+                            parent->getId());
   }
 
   if (modbterm) {
@@ -324,11 +319,8 @@ void dbModITerm::connect(dbModNet* net)
              _modnet->getDebugName());
 
   if (_block->journal_) {
-    _block->journal_->beginAction(dbJournal::kConnectObject);
-    _block->journal_->pushParam(dbModITermObj);
-    _block->journal_->pushParam(getId());
-    _block->journal_->pushParam(_modnet->getId());
-    _block->journal_->endAction();
+    _block->journal_->record(
+        dbJournal::kConnectObject, dbModITermObj, getId(), _modnet->getId());
   }
   for (auto callback : _block->callbacks_) {
     callback->inDbModITermPostConnect(this);
@@ -356,11 +348,10 @@ void dbModITerm::disconnect()
              _modnet->getDebugName());
 
   if (_block->journal_) {
-    _block->journal_->beginAction(dbJournal::kDisconnectObject);
-    _block->journal_->pushParam(dbModITermObj);
-    _block->journal_->pushParam(_moditerm->getId());
-    _block->journal_->pushParam(_moditerm->mod_net_);
-    _block->journal_->endAction();
+    _block->journal_->record(dbJournal::kDisconnectObject,
+                             dbModITermObj,
+                             _moditerm->getId(),
+                             _moditerm->mod_net_);
   }
 
   _dbModITerm* next_moditerm
@@ -410,13 +401,12 @@ void dbModITerm::destroy(dbModITerm* val)
              _moditerm->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDeleteObject);
-    block->journal_->pushParam(dbModITermObj);
-    block->journal_->pushParam(val->getName());
-    block->journal_->pushParam(val->getId());
-    block->journal_->pushParam(_moditerm->child_modbterm_);
-    block->journal_->pushParam(_moditerm->parent_);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kDeleteObject,
+                            dbModITermObj,
+                            val->getName(),
+                            val->getId(),
+                            _moditerm->child_modbterm_,
+                            _moditerm->parent_);
   }
 
   for (auto callback : block->callbacks_) {
