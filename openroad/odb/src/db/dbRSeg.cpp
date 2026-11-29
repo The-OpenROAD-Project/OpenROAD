@@ -124,13 +124,17 @@ void dbRSeg::addRSegCapacitance(dbRSeg* other)
   }
   _dbRSeg* oseg = (_dbRSeg*) other;
   _dbBlock* block = (_dbBlock*) seg->getOwner();
-  uint32_t cornerCnt = ((dbBlock*) block)->getCornerCount();
+  uint32_t cornerCnt = block->corners_per_block_;
+  std::vector<double> prev_caps;
 
   for (uint32_t corner = 0; corner < cornerCnt; corner++) {
     float& value
         = (*block->c_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + corner];
     float& ovalue
         = (*block->c_val_tbl_)[((oseg->getOID() - 1) * cornerCnt) + 1 + corner];
+    if (block->journal_) {
+      prev_caps.push_back(value);
+    }
     value += ovalue;
   }
 
@@ -147,7 +151,8 @@ void dbRSeg::addRSegCapacitance(dbRSeg* other)
                             dbRSegObj,
                             seg->getId(),
                             _dbRSeg::kAddRSegCapacitance,
-                            oseg->getId());
+                            oseg->getId(),
+                            dbJournal::UncountedDoubles{prev_caps});
   }
 }
 
@@ -157,12 +162,16 @@ void dbRSeg::addRSegResistance(dbRSeg* other)
   _dbRSeg* oseg = (_dbRSeg*) other;
   _dbBlock* block = (_dbBlock*) seg->getOwner();
   uint32_t cornerCnt = block->corners_per_block_;
+  std::vector<double> prev_res;
 
   for (uint32_t corner = 0; corner < cornerCnt; corner++) {
     float& value
         = (*block->r_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + corner];
     float& ovalue
         = (*block->r_val_tbl_)[((oseg->getOID() - 1) * cornerCnt) + 1 + corner];
+    if (block->journal_) {
+      prev_res.push_back(value);
+    }
     value += ovalue;
   }
 
@@ -179,7 +188,8 @@ void dbRSeg::addRSegResistance(dbRSeg* other)
                             dbRSegObj,
                             seg->getId(),
                             _dbRSeg::kAddRSegResistance,
-                            oseg->getId());
+                            oseg->getId(),
+                            dbJournal::UncountedDoubles{prev_res});
   }
 }
 
@@ -267,6 +277,7 @@ void dbRSeg::setCapacitance(double cap, int corner)
     fprintf(stdout, "WARNING: cap value storage is not allocated\n");
     return;
   }
+  const bool prev_update_cap = seg->flags_.update_cap;
   seg->flags_.update_cap = 1;
   if (cap == 0.0) {
     seg->flags_.update_cap = 0;
@@ -294,7 +305,9 @@ void dbRSeg::setCapacitance(double cap, int corner)
                             _dbRSeg::kCapacitance,
                             prev_value,
                             value,
-                            corner);
+                            corner,
+                            prev_update_cap,
+                            static_cast<bool>(seg->flags_.update_cap));
   }
 }
 
@@ -333,7 +346,7 @@ void dbRSeg::adjustCapacitance(float factor, uint32_t corner)
                "EDIT: dbRSeg {}, adjustCapacitance {}, corner {}",
                seg->getId(),
                value,
-               0);
+               corner);
 
     if (block->journal_) {
       block->journal_->record(dbJournal::kUpdateField,
@@ -342,7 +355,9 @@ void dbRSeg::adjustCapacitance(float factor, uint32_t corner)
                               _dbRSeg::kCapacitance,
                               prev_value,
                               value,
-                              0);
+                              static_cast<int>(corner),
+                              static_cast<bool>(seg->flags_.update_cap),
+                              static_cast<bool>(seg->flags_.update_cap));
     }
   }
 }

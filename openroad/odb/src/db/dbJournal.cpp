@@ -23,6 +23,7 @@
 #include "dbModNet.h"
 #include "dbModule.h"
 #include "dbNet.h"
+#include "dbPagedVector.h"
 #include "dbRSeg.h"
 #include "dbTable.h"
 #include "odb/db.h"
@@ -949,7 +950,7 @@ void dbJournal::redo_updateBlockField()
   log_.pop(block_id);
   int field;
   log_.pop(field);
-  switch ((_dbBlock::Field) field) {
+  switch (static_cast<_dbBlock::Field>(field)) {
     case _dbBlock::kCornerCount: {
       int cornerCount;
       log_.pop(cornerCount);
@@ -1405,6 +1406,10 @@ void dbJournal::redo_updateRSegField()
       log_.pop(prev_c);
       log_.pop(c);
       log_.pop(cnr);
+      bool prev_update_cap;
+      log_.pop(prev_update_cap);
+      bool update_cap;
+      log_.pop(update_cap);
       debugPrint(logger_,
                  utl::ODB,
                  "DB_ECO",
@@ -1415,12 +1420,15 @@ void dbJournal::redo_updateRSegField()
                  c,
                  cnr);
       ((dbRSeg*) rseg)->setCapacitance(c, cnr);
+      // adjustCapacitance leaves update_cap alone, unlike setCapacitance.
+      rseg->flags_.update_cap = update_cap;
       break;
     }
 
     case _dbRSeg::kAddRSegCapacitance: {
       uint32_t oseg_id;
       log_.pop(oseg_id);
+      popDoubles(parasiticCornerCount());  // the previous values, used by undo
       _dbRSeg* other = (_dbRSeg*) dbRSeg::getRSeg(block_, oseg_id);
       debugPrint(logger_,
                  utl::ODB,
@@ -1436,6 +1444,7 @@ void dbJournal::redo_updateRSegField()
     case _dbRSeg::kAddRSegResistance: {
       uint32_t oseg_id;
       log_.pop(oseg_id);
+      popDoubles(parasiticCornerCount());  // the previous values, used by undo
       _dbRSeg* other = (_dbRSeg*) dbRSeg::getRSeg(block_, oseg_id);
       debugPrint(logger_,
                  utl::ODB,
@@ -1537,6 +1546,7 @@ void dbJournal::redo_updateCapNodeField()
     case _dbCapNode::kAddCapnCapacitance: {
       uint32_t oseg_id;
       log_.pop(oseg_id);
+      popDoubles(parasiticCornerCount());  // the previous caps, used by undo
       _dbCapNode* other = (_dbCapNode*) dbCapNode::getCapNode(block_, oseg_id);
       debugPrint(logger_,
                  utl::ODB,
@@ -1630,6 +1640,7 @@ void dbJournal::redo_updateCCSegField()
     case _dbCCSeg::kAddCcCapacitance: {
       uint32_t oseg_id;
       log_.pop(oseg_id);
+      popDoubles(parasiticCornerCount());  // the previous caps, used by undo
       _dbCCSeg* other = (_dbCCSeg*) dbCCSeg::getCCSeg(block_, oseg_id);
       debugPrint(logger_,
                  utl::ODB,
@@ -1648,6 +1659,13 @@ void dbJournal::redo_updateCCSegField()
       _dbCapNode* orig = (_dbCapNode*) dbCapNode::getCapNode(block_, ocap_id);
       uint32_t ncap_id;
       log_.pop(ncap_id);
+      // The original list position, used by undo.
+      bool in_orig_list;
+      log_.pop(in_orig_list);
+      uint32_t orig_prev;
+      log_.pop(orig_prev);
+      uint32_t orig_next;
+      log_.pop(orig_next);
       _dbCapNode* newn = (_dbCapNode*) dbCapNode::getCapNode(block_, ncap_id);
       debugPrint(
           logger_,
@@ -1666,6 +1684,8 @@ void dbJournal::redo_updateCCSegField()
       log_.pop(cap_id);
       uint32_t cseq;
       log_.pop(cseq);
+      uint32_t prev_next;
+      log_.pop(prev_next);  // used by undo
       dbCapNode* capn = dbCapNode::getCapNode(block_, cap_id);
       debugPrint(logger_,
                  utl::ODB,
@@ -1681,6 +1701,8 @@ void dbJournal::redo_updateCCSegField()
     case _dbCCSeg::kUnlinkCcSeg: {
       uint32_t cap_id;
       log_.pop(cap_id);
+      uint32_t prev_id;
+      log_.pop(prev_id);  // used by undo
       dbCapNode* capn = dbCapNode::getCapNode(block_, cap_id);
       debugPrint(logger_,
                  utl::ODB,
@@ -1693,23 +1715,17 @@ void dbJournal::redo_updateCCSegField()
       break;
     }
     case _dbCCSeg::kSetAllCcCap: {
-      uint32_t cornerCnt = block_->getCornerCount();
-      double ttcap[ADS_MAX_CORNER];
-      char ccCaps[400];
-      ccCaps[0] = '\0';
-      int pos = 0;
-      for (uint32_t ii = 0; ii < cornerCnt; ii++) {
-        log_.pop(ttcap[ii]);
-        pos += sprintf(&ccCaps[pos], "%f ", ttcap[ii]);
-      }
+      const uint32_t count = parasiticCornerCount();
+      popDoubles(count);  // the previous caps, used by undo
+      std::vector<double> caps = popDoubles(count);
       debugPrint(logger_,
                  utl::ODB,
                  "DB_ECO",
                  2,
-                 "REDO ECO: dbCCSeg {}, setAllCcCap, caps: {}",
+                 "REDO ECO: dbCCSeg {}, setAllCcCap, {} corners",
                  seg_id,
-                 &ccCaps[0]);
-      ((dbCCSeg*) seg)->setAllCcCap(&ttcap[0]);
+                 count);
+      ((dbCCSeg*) seg)->setAllCcCap(caps.data());
       break;
     }
   }
@@ -1720,6 +1736,32 @@ dbObjectType dbJournal::popObjectType()
   int obj_type_value;
   log_.pop(obj_type_value);
   return static_cast<dbObjectType>(obj_type_value);
+}
+
+std::vector<double> dbJournal::popDoubles(const uint32_t count)
+{
+  std::vector<double> values(count);
+  for (double& value : values) {
+    log_.pop(value);
+  }
+  return values;
+}
+
+uint32_t dbJournal::parasiticCornerCount() const
+{
+  return ((const _dbBlock*) block_)->corners_per_block_;
+}
+
+// Writes values, one per corner, into the slice of a parasitic value table
+// that belongs to the object with id oid.
+static void setCornerValues(dbPagedVector<float, 4096, 12>* table,
+                            const uint32_t oid,
+                            const std::vector<double>& values)
+{
+  const uint32_t count = values.size();
+  for (uint32_t corner = 0; corner < count; corner++) {
+    (*table)[((oid - 1) * count) + 1 + corner] = values[corner];
+  }
 }
 
 //
@@ -2630,6 +2672,10 @@ void dbJournal::undo_updateField()
   auto obj_type = popObjectType();
 
   switch (obj_type) {
+    case dbBlockObj:
+      undo_updateBlockField();
+      break;
+
     case dbNetObj:
       undo_updateNetField();
       break;
@@ -2650,6 +2696,10 @@ void dbJournal::undo_updateField()
       undo_updateCapNodeField();
       break;
 
+    case dbCCSegObj:
+      undo_updateCCSegField();
+      break;
+
     case dbModNetObj:
       undo_updateModNetField();
       break;
@@ -2661,6 +2711,45 @@ void dbJournal::undo_updateField()
                         dbObject::getTypeName(obj_type));
       break;
     }
+  }
+}
+
+void dbJournal::undo_updateBlockField()
+{
+  uint32_t block_id;
+  log_.pop(block_id);
+  int field;
+  log_.pop(field);
+  switch (static_cast<_dbBlock::Field>(field)) {
+    case _dbBlock::kCornerCount:
+      logger_->critical(utl::ODB,
+                        477,
+                        "Undo of setCornerCount is not supported because it "
+                        "clears all parasitics.");
+      break;
+
+    case _dbBlock::kWriteDb: {
+      std::string name;
+      log_.pop(name);
+      int all_node;
+      log_.pop(all_node);
+      // A written file can't be unwritten.
+      debugPrint(logger_,
+                 utl::ODB,
+                 "DB_ECO",
+                 3,
+                 "UNDO ECO: dbBlock {}, writeDb {} left in place",
+                 block_id,
+                 name);
+      break;
+    }
+
+    default:
+      logger_->critical(utl::ODB,
+                        481,
+                        "No undo_updateBlockField support for field {}",
+                        field);
+      break;
   }
 }
 
@@ -2703,6 +2792,28 @@ void dbJournal::undo_updateNetField()
                  new_name,
                  prev_name);
       ((dbNet*) net)->rename(prev_name.c_str());
+      break;
+    }
+
+    case _dbNet::kNonDefaultRule: {
+      uint32_t prev_rule;
+      log_.pop(prev_rule);
+      uint32_t new_rule;
+      log_.pop(new_rule);
+      bool prev_block_rule;
+      log_.pop(prev_block_rule);
+      bool new_block_rule;
+      log_.pop(new_block_rule);
+      net->non_default_rule_ = prev_rule;
+      net->flags_.block_rule = prev_block_rule;
+      debugPrint(logger_,
+                 utl::ODB,
+                 "DB_ECO",
+                 3,
+                 "UNDO ECO: dbNet {}, updateNonDefaultRule: {} to {}",
+                 net_id,
+                 new_rule,
+                 prev_rule);
       break;
     }
 
@@ -2846,12 +2957,113 @@ void dbJournal::undo_updateRSegField()
 {
   uint32_t rseg_id;
   log_.pop(rseg_id);
-  //_dbRSeg * rseg = (_dbRSeg *) dbRSeg::getRSeg(_block, rseg_id );
+  _dbRSeg* rseg = (_dbRSeg*) dbRSeg::getRSeg(block_, rseg_id);
+  _dbBlock* block = (_dbBlock*) block_;
 
   int field;
   log_.pop(field);
 
   switch ((_dbRSeg::Field) field) {
+    case _dbRSeg::kResistance: {
+      float prev_r;
+      float r;
+      int cnr;
+      log_.pop(prev_r);
+      log_.pop(r);
+      log_.pop(cnr);
+      debugPrint(logger_,
+                 utl::ODB,
+                 "DB_ECO",
+                 3,
+                 "UNDO ECO: dbRSeg {}, updateResistance: {} to {},{}",
+                 rseg_id,
+                 r,
+                 prev_r,
+                 cnr);
+      ((dbRSeg*) rseg)->setResistance(prev_r, cnr);
+      break;
+    }
+
+    case _dbRSeg::kCapacitance: {
+      float prev_c;
+      float c;
+      int cnr;
+      log_.pop(prev_c);
+      log_.pop(c);
+      log_.pop(cnr);
+      bool prev_update_cap;
+      log_.pop(prev_update_cap);
+      bool update_cap;
+      log_.pop(update_cap);
+      debugPrint(logger_,
+                 utl::ODB,
+                 "DB_ECO",
+                 3,
+                 "UNDO ECO: dbRSeg {}, updateCapacitance: {} to {},{}",
+                 rseg_id,
+                 c,
+                 prev_c,
+                 cnr);
+      const uint32_t count = parasiticCornerCount();
+      (*block->c_val_tbl_)[((rseg->getOID() - 1) * count) + 1 + cnr] = prev_c;
+      rseg->flags_.update_cap = prev_update_cap;
+      break;
+    }
+
+    case _dbRSeg::kAddRSegCapacitance: {
+      uint32_t oseg_id;
+      log_.pop(oseg_id);
+      const std::vector<double> prev_caps = popDoubles(parasiticCornerCount());
+      debugPrint(logger_,
+                 utl::ODB,
+                 "DB_ECO",
+                 3,
+                 "UNDO ECO: dbRSeg {}, other dbRSeg {}, addRSegCapacitance",
+                 rseg_id,
+                 oseg_id);
+      setCornerValues(block->c_val_tbl_, rseg->getOID(), prev_caps);
+      break;
+    }
+
+    case _dbRSeg::kAddRSegResistance: {
+      uint32_t oseg_id;
+      log_.pop(oseg_id);
+      const std::vector<double> prev_res = popDoubles(parasiticCornerCount());
+      debugPrint(logger_,
+                 utl::ODB,
+                 "DB_ECO",
+                 3,
+                 "UNDO ECO: dbRSeg {}, other dbRSeg {}, addRSegResistance",
+                 rseg_id,
+                 oseg_id);
+      setCornerValues(block->r_val_tbl_, rseg->getOID(), prev_res);
+      break;
+    }
+
+    case _dbRSeg::kCoordinates: {
+      int prev_x;
+      int prev_y;
+      int x;
+      int y;
+      log_.pop(prev_x);
+      log_.pop(x);
+      log_.pop(prev_y);
+      log_.pop(y);
+      debugPrint(
+          logger_,
+          utl::ODB,
+          "DB_ECO",
+          3,
+          "UNDO ECO: dbRSeg {}, updateCoordinates x: {} to {}, y: {} to {}",
+          rseg_id,
+          x,
+          prev_x,
+          y,
+          prev_y);
+      ((dbRSeg*) rseg)->setCoords(prev_x, prev_y);
+      break;
+    }
+
     default: {
       logger_->critical(
           utl::ODB, 411, "No undo_updateRSegField support for field {}", field);
@@ -2863,13 +3075,49 @@ void dbJournal::undo_updateCapNodeField()
 {
   uint32_t node_id;
   log_.pop(node_id);
-  //_dbCapNode * node = (_dbCapNode *) dbCapNode::getCapNode(_block, node_id
-  //);
+  _dbCapNode* node = (_dbCapNode*) dbCapNode::getCapNode(block_, node_id);
 
   int field;
   log_.pop(field);
 
   switch ((_dbCapNode::Fields) field) {
+    case _dbCapNode::kCapacitance: {
+      float prev_c;
+      float c;
+      int cnr;
+      log_.pop(prev_c);
+      log_.pop(c);
+      log_.pop(cnr);
+      debugPrint(logger_,
+                 utl::ODB,
+                 "DB_ECO",
+                 3,
+                 "UNDO ECO: dbCapNode {}, updateCapacitance: {} to {},{}",
+                 node_id,
+                 c,
+                 prev_c,
+                 cnr);
+      ((dbCapNode*) node)->setCapacitance(prev_c, cnr);
+      break;
+    }
+
+    case _dbCapNode::kAddCapnCapacitance: {
+      uint32_t oseg_id;
+      log_.pop(oseg_id);
+      const std::vector<double> prev_caps = popDoubles(parasiticCornerCount());
+      debugPrint(logger_,
+                 utl::ODB,
+                 "DB_ECO",
+                 3,
+                 "UNDO ECO: dbCapNode {}, other dbCapNode {}, "
+                 "addCapnCapacitance",
+                 node_id,
+                 oseg_id);
+      setCornerValues(
+          ((_dbBlock*) block_)->c_val_tbl_, node->getOID(), prev_caps);
+      break;
+    }
+
     default: {
       logger_->critical(utl::ODB,
                         412,
@@ -2882,14 +3130,153 @@ void dbJournal::undo_updateCapNodeField()
 
 void dbJournal::undo_updateCCSegField()
 {
-  uint32_t node_id;
-  log_.pop(node_id);
-  //_dbCCSeg * node = (_dbCCSeg *) dbCCSeg::getCCSeg(_block, node_id );
+  uint32_t seg_id;
+  log_.pop(seg_id);
+  _dbCCSeg* seg = (_dbCCSeg*) dbCCSeg::getCCSeg(block_, seg_id);
+  _dbBlock* block = (_dbBlock*) block_;
 
   int field;
   log_.pop(field);
 
   switch ((_dbCCSeg::Fields) field) {
+    case _dbCCSeg::kCapacitance: {
+      float prev_c;
+      float c;
+      int cnr;
+      log_.pop(prev_c);
+      log_.pop(c);
+      log_.pop(cnr);
+      debugPrint(logger_,
+                 utl::ODB,
+                 "DB_ECO",
+                 3,
+                 "UNDO ECO: dbCCSeg {}, updateCapacitance: {} to {},{}",
+                 seg_id,
+                 c,
+                 prev_c,
+                 cnr);
+      ((dbCCSeg*) seg)->setCapacitance(prev_c, cnr);
+      break;
+    }
+
+    case _dbCCSeg::kSetAllCcCap: {
+      const uint32_t count = parasiticCornerCount();
+      std::vector<double> prev_caps = popDoubles(count);
+      popDoubles(count);  // the new caps
+      debugPrint(logger_,
+                 utl::ODB,
+                 "DB_ECO",
+                 3,
+                 "UNDO ECO: dbCCSeg {}, setAllCcCap",
+                 seg_id);
+      ((dbCCSeg*) seg)->setAllCcCap(prev_caps.data());
+      break;
+    }
+
+    case _dbCCSeg::kAddCcCapacitance: {
+      uint32_t oseg_id;
+      log_.pop(oseg_id);
+      std::vector<double> prev_caps = popDoubles(parasiticCornerCount());
+      debugPrint(logger_,
+                 utl::ODB,
+                 "DB_ECO",
+                 3,
+                 "UNDO ECO: dbCCSeg {}, other dbCCSeg {}, addCcCapacitance",
+                 seg_id,
+                 oseg_id);
+      ((dbCCSeg*) seg)->setAllCcCap(prev_caps.data());
+      break;
+    }
+
+    case _dbCCSeg::kSwapCapNode: {
+      uint32_t ocap_id;
+      log_.pop(ocap_id);
+      uint32_t ncap_id;
+      log_.pop(ncap_id);
+      bool in_orig_list;
+      log_.pop(in_orig_list);
+      uint32_t orig_prev;
+      log_.pop(orig_prev);
+      uint32_t orig_next;
+      log_.pop(orig_next);
+      debugPrint(logger_,
+                 utl::ODB,
+                 "DB_ECO",
+                 3,
+                 "UNDO ECO: dbCCSeg {}, origCapNode {}, newCapNode {}, "
+                 "swapCapnode",
+                 seg_id,
+                 ocap_id,
+                 ncap_id);
+      const int sidx = seg->cap_node_[0] == ncap_id ? 0 : 1;
+      // Later edits were undone first, so the seg is at the head of the new
+      // node's list.
+      _dbCapNode* newn = block->cap_node_tbl_->getPtr(ncap_id);
+      assert(newn->cc_segs_ == seg_id);
+      newn->cc_segs_ = seg->next_[sidx];
+      seg->cap_node_[sidx] = ocap_id;
+      seg->next_[sidx] = orig_next;
+      if (in_orig_list) {
+        _dbCapNode* orig = block->cap_node_tbl_->getPtr(ocap_id);
+        if (orig_prev == 0) {
+          orig->cc_segs_ = seg_id;
+        } else {
+          _dbCCSeg* prev = block->cc_seg_tbl_->getPtr(orig_prev);
+          prev->next(orig->getOID()) = seg_id;
+        }
+      }
+      break;
+    }
+
+    case _dbCCSeg::kLinkCcSeg: {
+      uint32_t cap_id;
+      log_.pop(cap_id);
+      uint32_t cseq;
+      log_.pop(cseq);
+      uint32_t prev_next;
+      log_.pop(prev_next);
+      debugPrint(logger_,
+                 utl::ODB,
+                 "DB_ECO",
+                 3,
+                 "UNDO ECO: dbCCSeg {}, Link_cc_seg, capNode {}, cseq {}",
+                 seg_id,
+                 cap_id,
+                 cseq);
+      // Later edits were undone first, so the seg is at the head of the list.
+      _dbCapNode* node = block->cap_node_tbl_->getPtr(cap_id);
+      assert(node->cc_segs_ == seg_id);
+      node->cc_segs_ = seg->next_[cseq];
+      seg->next_[cseq] = prev_next;
+      break;
+    }
+
+    case _dbCCSeg::kUnlinkCcSeg: {
+      uint32_t cap_id;
+      log_.pop(cap_id);
+      uint32_t prev_id;
+      log_.pop(prev_id);
+      debugPrint(logger_,
+                 utl::ODB,
+                 "DB_ECO",
+                 3,
+                 "UNDO ECO: dbCCSeg {}, unLink_cc_seg, capNode {}",
+                 seg_id,
+                 cap_id);
+      // Put the seg back after prev_id, or first when prev_id is 0.
+      _dbCapNode* node = block->cap_node_tbl_->getPtr(cap_id);
+      const dbId<_dbCapNode> cid = node->getOID();
+      if (prev_id == 0) {
+        seg->next(cid) = node->cc_segs_;
+        node->cc_segs_ = seg_id;
+      } else {
+        _dbCCSeg* prev = block->cc_seg_tbl_->getPtr(prev_id);
+        seg->next(cid) = prev->next(cid);
+        prev->next(cid) = seg_id;
+      }
+      break;
+    }
+
     default: {
       logger_->critical(utl::ODB,
                         413,

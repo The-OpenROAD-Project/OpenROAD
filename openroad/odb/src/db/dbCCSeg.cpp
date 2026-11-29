@@ -5,6 +5,8 @@
 
 #include <cassert>
 #include <cstdint>
+#include <optional>
+#include <vector>
 
 #include "dbBlock.h"
 #include "dbCapNode.h"
@@ -88,7 +90,7 @@ void dbCCSeg::adjustCapacitance(float factor, int corner)
                             _dbCCSeg::kCapacitance,
                             prev_value,
                             value,
-                            0);
+                            corner);
   }
 }
 
@@ -138,6 +140,11 @@ void dbCCSeg::setAllCcCap(double* ttcap)
   _dbCCSeg* seg = (_dbCCSeg*) this;
   _dbBlock* block = (_dbBlock*) seg->getOwner();
   uint32_t cornerCnt = block->corners_per_block_;
+  std::vector<double> prev_caps;
+  if (block->journal_) {
+    prev_caps.resize(cornerCnt);
+    getAllCcCap(prev_caps.data());
+  }
   for (uint32_t ii = 0; ii < cornerCnt; ii++) {
     (*block->cc_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + ii]
         = ttcap[ii];
@@ -155,6 +162,7 @@ void dbCCSeg::setAllCcCap(double* ttcap)
                             dbCCSegObj,
                             getId(),
                             _dbCCSeg::kSetAllCcCap,
+                            dbJournal::UncountedDoubles{prev_caps},
                             dbJournal::UncountedDoubles{{ttcap, cornerCnt}});
   }
 }
@@ -229,6 +237,11 @@ void dbCCSeg::addCcCapacitance(dbCCSeg* other)
   _dbBlock* block = (_dbBlock*) seg->getOwner();
   _dbCCSeg* oseg = (_dbCCSeg*) other;
   uint32_t cornerCnt = block->corners_per_block_;
+  std::vector<double> prev_caps;
+  if (block->journal_) {
+    prev_caps.resize(cornerCnt);
+    getAllCcCap(prev_caps.data());
+  }
 
   for (uint32_t ii = 0; ii < cornerCnt; ii++) {
     float& value
@@ -251,7 +264,8 @@ void dbCCSeg::addCcCapacitance(dbCCSeg* other)
                             dbCCSegObj,
                             seg->getId(),
                             _dbCCSeg::kAddCcCapacitance,
-                            oseg->getId());
+                            oseg->getId(),
+                            dbJournal::UncountedDoubles{prev_caps});
   }
 }
 
@@ -549,7 +563,11 @@ dbCCSeg* dbCCSeg::create(dbCapNode* src_, dbCapNode* tgt_, bool mergeParallel)
   return (dbCCSeg*) seg;
 }
 
-static void unlink_cc_seg(_dbBlock* block, _dbCapNode* node, _dbCCSeg* s)
+// Removes s from node's list of cc segs.  Returns the id of the seg before s
+// in the list (0 when s was first), or nullopt when s was not in the list.
+static std::optional<uint32_t> unlink_cc_seg(_dbBlock* block,
+                                             _dbCapNode* node,
+                                             _dbCCSeg* s)
 {
   dbId<_dbCapNode> cid = node->getOID();
   uint32_t prev = 0;
@@ -565,19 +583,21 @@ static void unlink_cc_seg(_dbBlock* block, _dbCapNode* node, _dbCCSeg* s)
         p->next(cid) = s->next(cid);
       }
 
-      break;
+      return prev;
     }
 
     _dbCCSeg* ncc = block->cc_seg_tbl_->getPtr(next);
     prev = next;
     next = ncc->next(cid);
   }
+  return std::nullopt;
 }
 
 void dbCCSeg::unLink_cc_seg(dbCapNode* capn)
 {
   _dbBlock* block = (_dbBlock*) getImpl()->getOwner();
-  unlink_cc_seg(block, (_dbCapNode*) capn, (_dbCCSeg*) this);
+  const std::optional<uint32_t> prev
+      = unlink_cc_seg(block, (_dbCapNode*) capn, (_dbCCSeg*) this);
   debugPrint(getImpl()->getLogger(),
              utl::ODB,
              "DB_EDIT",
@@ -586,12 +606,14 @@ void dbCCSeg::unLink_cc_seg(dbCapNode* capn)
              getId(),
              capn->getId());
 
-  if (block->journal_) {
+  // Nothing changed when the seg was not in the list.
+  if (block->journal_ && prev) {
     block->journal_->record(dbJournal::kUpdateField,
                             dbCCSegObj,
                             getId(),
                             _dbCCSeg::kUnlinkCcSeg,
-                            capn->getId());
+                            capn->getId(),
+                            *prev);
   }
 }
 
@@ -599,6 +621,7 @@ void dbCCSeg::Link_cc_seg(dbCapNode* capn, uint32_t cseq)
 {
   _dbBlock* block = (_dbBlock*) getImpl()->getOwner();
   _dbCapNode* tgt = (_dbCapNode*) capn;
+  const uint32_t prev_next = ((_dbCCSeg*) this)->next_[cseq];
   ((_dbCCSeg*) this)->next_[cseq] = tgt->cc_segs_;
   tgt->cc_segs_ = getId();
 
@@ -617,7 +640,8 @@ void dbCCSeg::Link_cc_seg(dbCapNode* capn, uint32_t cseq)
                             getId(),
                             _dbCCSeg::kLinkCcSeg,
                             capn->getId(),
-                            cseq);
+                            cseq,
+                            prev_next);
   }
 }
 
@@ -720,7 +744,8 @@ void dbCCSeg::swapCapnode(dbCapNode* orig_, dbCapNode* new_)
         seg->getOID(),
         oid);
   }
-  unlink_cc_seg(block, orig, seg);
+  const std::optional<uint32_t> orig_prev = unlink_cc_seg(block, orig, seg);
+  const uint32_t orig_next = seg->next_[sidx];
   seg->cap_node_[sidx] = nid;
   seg->next_[sidx] = newn->cc_segs_;
   newn->cc_segs_ = seg->getOID();
@@ -739,7 +764,10 @@ void dbCCSeg::swapCapnode(dbCapNode* orig_, dbCapNode* new_)
                             seg->getId(),
                             _dbCCSeg::kSwapCapNode,
                             oid,
-                            nid);
+                            nid,
+                            orig_prev.has_value(),
+                            orig_prev.value_or(0),
+                            orig_next);
   }
 }
 

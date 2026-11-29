@@ -149,6 +149,11 @@ class dbJournal
   void pushParam(const InstAccessPoints& aps);
   void endAction();
 
+  // Pops count doubles written as UncountedDoubles.
+  std::vector<double> popDoubles(uint32_t count);
+  // The number of values stored per parasitic object.
+  uint32_t parasiticCornerCount() const;
+
   void redo_createObject();
   void redo_deleteObject();
   void redo_connectObject();
@@ -174,6 +179,7 @@ class dbJournal
   // restore is true they are put back on inst's iterms.
   void popAccessPoints(dbInst* inst, bool restore);
   void undo_updateField();
+  void undo_updateBlockField();
   void undo_updateNetField();
   void undo_updateModNetField();
   void undo_updateInstField();

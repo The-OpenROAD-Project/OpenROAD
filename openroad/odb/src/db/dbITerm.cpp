@@ -360,7 +360,7 @@ void dbITerm::connect(dbNet* net_)
                             getId(),
                             net_->getId(),
                             // put in a fake modnet here
-                            0);
+                            0U);
   }
 
   iterm->net_ = net->getOID();
@@ -433,7 +433,7 @@ void dbITerm::connect(dbModNet* mod_net)
     block->journal_->record(dbJournal::kConnectObject,
                             dbITermObj,
                             getId(),
-                            0,  // empty slot for dbNet, just dbModNet
+                            0U,  // empty slot for dbNet, just dbModNet
                             _mod_net->getId());
   }
 
@@ -601,7 +601,7 @@ void dbITerm::disconnectDbNet()
                             net->getOID(),
                             // Note we don't remove the mod net part here, just
                             // stub out the modnet id.
-                            0);
+                            0U);
   }
 
   uint32_t id = iterm->getOID();
@@ -652,7 +652,7 @@ void dbITerm::disconnectDbModNet()
                               dbITermObj,
                               getId(),
                               // empty dbNet part, just the mod net being undone
-                              0,                   // no dbNet id
+                              0U,                  // no dbNet id
                               mod_net->getOID());  // the modnet
     }
 

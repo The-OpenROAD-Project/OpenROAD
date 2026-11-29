@@ -1848,11 +1848,9 @@ void dbNet::setNonDefaultRule(dbTechNonDefaultRule* rule)
              (rule) ? rule->getImpl()->getOID() : 0);
 
   if (block->journal_) {
-    // block->_journal->updateField(this, _dbNet::NON_DEFAULT_RULE, prev_rule,
-    // net->_non_default_rule );
     block->journal_->record(dbJournal::kUpdateField,
-                            rule->getObjectType(),
-                            rule->getId(),
+                            dbNetObj,
+                            getId(),
                             _dbNet::kNonDefaultRule,
                             prev_rule,
                             static_cast<uint32_t>(net->non_default_rule_),

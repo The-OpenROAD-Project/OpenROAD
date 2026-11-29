@@ -180,6 +180,7 @@ cc_test(
     deps = [
         "//openroad/odb/src/db",
         "//openroad/odb/test/cpp/helper",
+        "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

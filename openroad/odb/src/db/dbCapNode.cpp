@@ -192,7 +192,7 @@ void dbCapNode::adjustCapacitance(float factor, uint32_t corner)
                             _dbCapNode::kCapacitance,
                             prev_value,
                             value,
-                            0);
+                            static_cast<int>(corner));
   }
 }
 
@@ -302,11 +302,15 @@ void dbCapNode::addCapnCapacitance(dbCapNode* other)
   _dbCapNode* oseg = (_dbCapNode*) other;
   _dbBlock* block = (_dbBlock*) seg->getOwner();
   uint32_t cornerCnt = block->corners_per_block_;
+  std::vector<double> prev_caps;
   for (uint32_t corner = 0; corner < cornerCnt; corner++) {
     float& value
         = (*block->c_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + corner];
     float& ovalue
         = (*block->c_val_tbl_)[((oseg->getOID() - 1) * cornerCnt) + 1 + corner];
+    if (block->journal_) {
+      prev_caps.push_back(value);
+    }
     value += ovalue;
   }
 
@@ -323,7 +327,8 @@ void dbCapNode::addCapnCapacitance(dbCapNode* other)
                             dbCapNodeObj,
                             seg->getId(),
                             _dbCapNode::kAddCapnCapacitance,
-                            oseg->getId());
+                            oseg->getId(),
+                            dbJournal::UncountedDoubles{prev_caps});
   }
 }
 
