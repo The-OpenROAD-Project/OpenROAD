@@ -25,8 +25,9 @@ class _dbNameCache
   _dbNameCache(_dbDatabase* db,
                Owner* owner,
                dbObjectTable* (Owner::*m)(dbObjectType))
-      : _dbNameCache(new dbTable<_dbName>(db, owner, m, dbNameObj))
+      : name_tbl_(new dbTable<_dbName>(db, owner, m, dbNameObj))
   {
+    name_hash_.setTable(name_tbl_);
   }
   ~_dbNameCache();
 
@@ -49,9 +50,6 @@ class _dbNameCache
 
   dbTable<_dbName>* name_tbl_;
   dbHashTable<_dbName> name_hash_;
-
- private:
-  explicit _dbNameCache(dbTable<_dbName>* name_tbl);
 };
 
 dbOStream& operator<<(dbOStream& stream, const _dbNameCache& cache);

@@ -94,11 +94,6 @@ dbIStream& operator>>(dbIStream& stream, _dbName& name)
 // _dbNameCache
 /////////////////
 
-_dbNameCache::_dbNameCache(dbTable<_dbName>* name_tbl) : name_tbl_(name_tbl)
-{
-  name_hash_.setTable(name_tbl_);
-}
-
 _dbNameCache::~_dbNameCache()
 {
   delete name_tbl_;
