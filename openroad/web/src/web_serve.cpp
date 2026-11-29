@@ -327,11 +327,16 @@ void WebServer::installPauseHooks()
     }
     if (onScriptThread() && script_holds_gate_) {
       tcl_eval_->script_gate.open();
+    } else if (consoleCommandOnThisThread()) {
+      // A command typed in the browser paused: let tiles show its state.
+      tcl_eval_->script_gate.endCommand();
     }
   };
   hooks.leave = [this]() {
     if (onScriptThread() && script_holds_gate_) {
       tcl_eval_->script_gate.close();
+    } else if (consoleCommandOnThisThread()) {
+      tcl_eval_->script_gate.beginCommand();
     }
     tcl_eval_->pauseEnd();
   };
