@@ -1,5 +1,6 @@
 {
   "name": "dbMasterEdgeType",
+  "cpp_sys_includes": ["cstdint"],
   "type": "dbObject",
   "enums": [
     {

@@ -1,5 +1,6 @@
 {
     "name":"dbModule",
+  "cpp_sys_includes": ["fmt/format.h"],
     "needs_non_default_destructor" : "true",
     "fields":[
 	{

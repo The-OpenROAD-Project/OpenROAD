@@ -19,7 +19,7 @@
       "flags":["no-set"]
     }
   ],
-  "cpp_includes":["dbBlock.h","dbHashTable.hpp", "dbVector.h", "dbIsolation.h", "dbPowerSwitch.h", "dbModInst.h"],
+  "cpp_includes":["dbBlock.h","dbHashTable.hpp", "dbIsolation.h", "dbPowerSwitch.h", "dbModInst.h"],
   "h_includes": [
     "dbVector.h"
   ]

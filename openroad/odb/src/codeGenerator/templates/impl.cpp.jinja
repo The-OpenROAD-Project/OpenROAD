@@ -7,7 +7,7 @@
   #include <{{include}}>
 {% endfor %}
 {% for include in klass.cpp_includes %}
-  #include "{{include}}"
+  #include "{{include}}"{{ "  // IWYU pragma: keep" if include.endswith(".hpp") or include.endswith("Itr.h") else "" }}
 {% endfor %}
 // User Code Begin Includes
 // User Code End Includes
@@ -90,6 +90,10 @@ namespace odb {
   {% if klass.hasTables %}
   dbObjectTable* _{{klass.name}}::getObjectTable(dbObjectType type)
   {
+    {% if klass.fields | selectattr("table") | list | length == 1 %}
+    // A switch leaves room for user cases.
+    // NOLINTNEXTLINE(readability-trivial-switch)
+    {% endif %}
     switch (type) {
       {% for field in klass.fields %}
         {% if field.table %}

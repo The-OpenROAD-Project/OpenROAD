@@ -1,5 +1,6 @@
       {
 	  "name":"dbModNet",
+  "cpp_sys_includes": ["fmt/format.h"],
           "type":"dbObject",
 	  "fields":[
            {
@@ -54,7 +55,7 @@
 	  }
 
 	  ],
-	  "cpp_includes":["dbBlock.h","dbVector.h","dbModule.h","dbModInst.h","dbITerm.h", "dbModITerm.h","dbModBTerm.h","dbHashTable.hpp", "dbJournal.h"],
+	  "cpp_includes":["dbBlock.h","dbModule.h","dbModInst.h","dbITerm.h", "dbModITerm.h","dbModBTerm.h","dbHashTable.hpp", "dbJournal.h"],
 	  "h_includes": [
               "dbVector.h"
 	  ]
