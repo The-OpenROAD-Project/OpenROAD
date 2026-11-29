@@ -3045,7 +3045,7 @@ std::string dbBlock::getExtCornerName(const int corner) const
   if (block->num_ext_corners_ == 0) {
     return "";
   }
-  assert((corner >= 0) && (corner < block->num_ext_corners_));
+  assert((corner >= 0) && std::cmp_less(corner, block->num_ext_corners_));
 
   if (block->corner_name_list_ == nullptr) {
     return "";

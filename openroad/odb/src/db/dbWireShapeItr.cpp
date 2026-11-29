@@ -33,14 +33,14 @@ dbWireShapeItr::dbWireShapeItr()
 
 inline unsigned char dbWireShapeItr::nextOp(int& value)
 {
-  assert(idx_ < (int) wire_->length());
+  assert(std::cmp_less(idx_, wire_->length()));
   value = wire_->data_[idx_];
   return wire_->opcodes_[idx_++];
 }
 
 inline unsigned char dbWireShapeItr::peekOp()
 {
-  assert(idx_ < (int) wire_->length());
+  assert(std::cmp_less(idx_, wire_->length()));
   return wire_->opcodes_[idx_];
 }
 

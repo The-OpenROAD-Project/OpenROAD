@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <utility>  // IWYU pragma: keep (std::cmp_less in asserts)
 #include <vector>
 
 #include "dbBlock.h"
@@ -165,7 +166,7 @@ void dbTrackGrid::getGridPatternX(int i,
                                   int& step) const
 {
   const _dbTrackGrid* grid = impl(this);
-  assert(i < (int) grid->x_origin_.size());
+  assert(std::cmp_less(i, grid->x_origin_.size()));
   origin_x = grid->x_origin_[i];
   line_count = grid->x_count_[i];
   step = grid->x_step_[i];
@@ -179,7 +180,7 @@ void dbTrackGrid::getGridPatternX(int i,
                                   bool& samemask) const
 {
   const _dbTrackGrid* grid = impl(this);
-  assert(i < (int) grid->x_origin_.size());
+  assert(std::cmp_less(i, grid->x_origin_.size()));
   origin_x = grid->x_origin_[i];
   line_count = grid->x_count_[i];
   step = grid->x_step_[i];
@@ -193,7 +194,7 @@ void dbTrackGrid::getGridPatternY(int i,
                                   int& step) const
 {
   const _dbTrackGrid* grid = impl(this);
-  assert(i < (int) grid->y_origin_.size());
+  assert(std::cmp_less(i, grid->y_origin_.size()));
   origin_y = grid->y_origin_[i];
   line_count = grid->y_count_[i];
   step = grid->y_step_[i];
@@ -207,7 +208,7 @@ void dbTrackGrid::getGridPatternY(int i,
                                   bool& samemask) const
 {
   const _dbTrackGrid* grid = impl(this);
-  assert(i < (int) grid->y_origin_.size());
+  assert(std::cmp_less(i, grid->y_origin_.size()));
   origin_y = grid->y_origin_[i];
   line_count = grid->y_count_[i];
   step = grid->y_step_[i];

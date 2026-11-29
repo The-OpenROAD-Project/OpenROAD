@@ -72,7 +72,7 @@ double dbRSeg::getResistance(int corner) const
   _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
 
-  assert((corner >= 0) && ((uint32_t) corner < cornerCnt));
+  assert((corner >= 0) && std::cmp_less(corner, cornerCnt));
   return (*block->r_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + corner];
 }
 
@@ -198,7 +198,7 @@ void dbRSeg::setResistance(double res, int corner)
   _dbRSeg* seg = impl(this);
   _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
-  assert((corner >= 0) && ((uint32_t) corner < cornerCnt));
+  assert((corner >= 0) && std::cmp_less(corner, cornerCnt));
 
   float& value
       = (*block->r_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + corner];
@@ -230,7 +230,7 @@ void dbRSeg::adjustResistance(float factor, int corner)
   _dbRSeg* seg = impl(this);
   _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
-  assert((corner >= 0) && ((uint32_t) corner < cornerCnt));
+  assert((corner >= 0) && std::cmp_less(corner, cornerCnt));
 
   float& value
       = (*block->r_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + corner];
@@ -283,7 +283,7 @@ void dbRSeg::setCapacitance(double cap, int corner)
     seg->flags_.update_cap = 0;
   }
 
-  assert((corner >= 0) && ((uint32_t) corner < cornerCnt));
+  assert((corner >= 0) && std::cmp_less(corner, cornerCnt));
   float& value
       = (*block->c_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + corner];
   float prev_value = value;
@@ -383,7 +383,7 @@ double dbRSeg::getGroundCapacitance(int corner) const
     dbCapNode* node = dbCapNode::getCapNode(pub(block), seg->target_);
     return node->getCapacitance(corner);
   }
-  assert((corner >= 0) && ((uint32_t) corner < cornerCnt));
+  assert((corner >= 0) && std::cmp_less(corner, cornerCnt));
   return (*block->c_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + corner];
 }
 

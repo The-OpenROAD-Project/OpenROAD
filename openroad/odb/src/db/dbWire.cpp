@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cstdint>
 #include <optional>
+#include <utility>  // IWYU pragma: keep (std::cmp_less in asserts)
 #include <vector>
 
 #include "dbBlock.h"
@@ -211,7 +212,7 @@ std::optional<Rect> dbWire::getBBox() const
 void dbWire::getShape(int shape_id, dbShape& shape) const
 {
   const _dbWire* wire = impl(this);
-  assert((0 <= shape_id) && (shape_id < (int) wire->length()));
+  assert((0 <= shape_id) && std::cmp_less(shape_id, wire->length()));
   unsigned char opcode = wire->opcodes_[shape_id];
 
   switch (opcode & WOP_OPCODE_MASK) {
@@ -281,7 +282,7 @@ void dbWire::getShape(int shape_id, dbShape& shape) const
 Point dbWire::getCoord(int jid) const
 {
   const _dbWire* wire = impl(this);
-  assert((0 <= jid) && (jid < (int) wire->length()));
+  assert((0 <= jid) && std::cmp_less(jid, wire->length()));
   dbBlock* block = static_cast<dbBlock*>(wire->getOwner());
   dbTech* tech = getDb()->getTech();
   WirePoint pnt;
@@ -340,14 +341,14 @@ bool dbWire::setProperty(int jid, int property)
 int dbWire::getData(int idx) const
 {
   const _dbWire* wire = impl(this);
-  assert((0 <= idx) && (idx < (int) wire->length()));
+  assert((0 <= idx) && std::cmp_less(idx, wire->length()));
   return wire->data_[idx];
 }
 
 unsigned char dbWire::getOpcode(int idx) const
 {
   const _dbWire* wire = impl(this);
-  assert((0 <= idx) && (idx < (int) wire->length()));
+  assert((0 <= idx) && std::cmp_less(idx, wire->length()));
   return wire->opcodes_[idx];
 }
 
@@ -988,7 +989,7 @@ bool dbWire::getPrevVia(int shape_id, dbShape& shape) const
 {
   int idx = shape_id;
   const _dbWire* wire = impl(this);
-  assert((0 < idx) && (idx < (int) wire->length()));
+  assert((0 < idx) && std::cmp_less(idx, wire->length()));
 
   unsigned char opcode;
   opcode = getPrevOpcode(wire, idx);
@@ -1036,7 +1037,7 @@ bool dbWire::getNextVia(int shape_id, dbShape& shape) const
 {
   int idx = shape_id;
   const _dbWire* wire = impl(this);
-  assert((0 < idx) && (idx < (int) wire->length()));
+  assert((0 < idx) && std::cmp_less(idx, wire->length()));
   ++idx;
 
 nextOpCode:

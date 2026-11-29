@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cstdint>
 #include <optional>
+#include <utility>  // IWYU pragma: keep (std::cmp_less in asserts)
 #include <vector>
 
 #include "dbBlock.h"
@@ -108,7 +109,7 @@ double dbCCSeg::getCapacitance(int corner) const
   const _dbCCSeg* seg = impl(this);
   _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
-  assert((corner >= 0) && ((uint32_t) corner < cornerCnt));
+  assert((corner >= 0) && std::cmp_less(corner, cornerCnt));
   return (*block->cc_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + corner];
 }
 
@@ -172,7 +173,7 @@ void dbCCSeg::setCapacitance(double cap, int corner)
   _dbCCSeg* seg = impl(this);
   _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
-  assert((corner >= 0) && ((uint32_t) corner < cornerCnt));
+  assert((corner >= 0) && std::cmp_less(corner, cornerCnt));
 
   float& value
       = (*block->cc_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + corner];
@@ -204,7 +205,7 @@ void dbCCSeg::addCapacitance(double cap, int corner)
   _dbCCSeg* seg = impl(this);
   _dbBlock* block = static_cast<_dbBlock*>(seg->getOwner());
   uint32_t cornerCnt = block->corners_per_block_;
-  assert((corner >= 0) && ((uint32_t) corner < cornerCnt));
+  assert((corner >= 0) && std::cmp_less(corner, cornerCnt));
 
   float& value
       = (*block->cc_val_tbl_)[((seg->getOID() - 1) * cornerCnt) + 1 + corner];
@@ -366,8 +367,8 @@ void dbCCSeg::printCapnCC(uint32_t capn) const
                2,
                "ccSeg {} has capnd {} {}, not {} !",
                getId(),
-               (uint32_t) seg->cap_node_[0],
-               (uint32_t) seg->cap_node_[1],
+               seg->cap_node_[0].id(),
+               seg->cap_node_[1].id(),
                capn);
     return;
   }
@@ -376,10 +377,10 @@ void dbCCSeg::printCapnCC(uint32_t capn) const
       21,
       "    ccSeg={} capn0={} next0={} capn1={} next1={}",
       getId(),
-      static_cast<uint32_t>(seg->cap_node_[0]),
-      static_cast<uint32_t>(seg->next_[0]),
-      static_cast<uint32_t>(seg->cap_node_[1]),
-      static_cast<uint32_t>(seg->next_[1]));
+      seg->cap_node_[0].id(),
+      seg->next_[0].id(),
+      seg->cap_node_[1].id(),
+      seg->next_[1].id());
   if (seg->next_[sidx] == 0) {
     return;
   }
@@ -401,8 +402,8 @@ bool dbCCSeg::checkCapnCC(uint32_t capn) const
                                  22,
                                  "ccSeg {} has capnd {} {}, not {} !",
                                  getId(),
-                                 static_cast<uint32_t>(seg->cap_node_[0]),
-                                 static_cast<uint32_t>(seg->cap_node_[1]),
+                                 seg->cap_node_[0].id(),
+                                 seg->cap_node_[1].id(),
                                  capn);
     return false;
   }
