@@ -217,84 +217,46 @@ _dbTech::_dbTech(_dbDatabase* db)
   version_ = 5.4;
 
   layer_tbl_ = new dbTable<_dbTechLayer>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
-      dbTechLayerObj);
+      db, this, &_dbTech::getObjectTable, dbTechLayerObj);
 
   via_tbl_ = new dbTable<_dbTechVia>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
-      dbTechViaObj);
+      db, this, &_dbTech::getObjectTable, dbTechViaObj);
 
   non_default_rule_tbl_ = new dbTable<_dbTechNonDefaultRule, 4>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
-      dbTechNonDefaultRuleObj);
+      db, this, &_dbTech::getObjectTable, dbTechNonDefaultRuleObj);
 
   layer_rule_tbl_ = new dbTable<_dbTechLayerRule, 4>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
-      dbTechLayerRuleObj);
+      db, this, &_dbTech::getObjectTable, dbTechLayerRuleObj);
 
-  box_tbl_ = new dbTable<_dbBox>(
-      db, this, static_cast<GetObjTbl_t>(&_dbTech::getObjectTable), dbBoxObj);
+  box_tbl_ = new dbTable<_dbBox>(db, this, &_dbTech::getObjectTable, dbBoxObj);
 
   samenet_rule_tbl_ = new dbTable<_dbTechSameNetRule, 16>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
-      dbTechSameNetRuleObj);
+      db, this, &_dbTech::getObjectTable, dbTechSameNetRuleObj);
 
   antenna_rule_tbl_ = new dbTable<_dbTechLayerAntennaRule, 16>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
-      dbTechLayerAntennaRuleObj);
+      db, this, &_dbTech::getObjectTable, dbTechLayerAntennaRuleObj);
 
   via_rule_tbl_ = new dbTable<_dbTechViaRule, 16>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
-      dbTechViaRuleObj);
+      db, this, &_dbTech::getObjectTable, dbTechViaRuleObj);
 
   via_layer_rule_tbl_ = new dbTable<_dbTechViaLayerRule, 16>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
-      dbTechViaLayerRuleObj);
+      db, this, &_dbTech::getObjectTable, dbTechViaLayerRuleObj);
 
   via_generate_rule_tbl_ = new dbTable<_dbTechViaGenerateRule, 16>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
-      dbTechViaGenerateRuleObj);
+      db, this, &_dbTech::getObjectTable, dbTechViaGenerateRuleObj);
 
   prop_tbl_ = new dbTable<_dbProperty>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
-      dbPropertyObj);
+      db, this, &_dbTech::getObjectTable, dbPropertyObj);
 
   metal_width_via_map_tbl_ = new dbTable<_dbMetalWidthViaMap>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
-      dbMetalWidthViaMapObj);
+      db, this, &_dbTech::getObjectTable, dbMetalWidthViaMapObj);
 
   cell_edge_spacing_tbl_ = new dbTable<_dbCellEdgeSpacing>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTech::getObjectTable),
-      dbCellEdgeSpacingObj);
+      db, this, &_dbTech::getObjectTable, dbCellEdgeSpacingObj);
 
   via_hash_.setTable(via_tbl_);
 
-  name_cache_ = new _dbNameCache(
-      db, this, static_cast<GetObjTbl_t>(&_dbTech::getObjectTable));
+  name_cache_ = new _dbNameCache(db, this, &_dbTech::getObjectTable);
 
   layer_itr_ = new dbTechLayerItr(layer_tbl_);
 

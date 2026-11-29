@@ -193,71 +193,32 @@ _dbDatabase::_dbDatabase(_dbDatabase* db)
 {
   dbu_per_micron_ = 0;
   alignment_marker_rule_tbl_ = new dbTable<_dbAlignmentMarkerRule>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbAlignmentMarkerRuleObj);
+      this, this, &_dbDatabase::getObjectTable, dbAlignmentMarkerRuleObj);
   chip_tbl_ = new dbTable<_dbChip, 2>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbChipObj);
+      this, this, &_dbDatabase::getObjectTable, dbChipObj);
   chip_hash_.setTable(chip_tbl_);
   prop_tbl_ = new dbTable<_dbProperty>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbPropertyObj);
+      this, this, &_dbDatabase::getObjectTable, dbPropertyObj);
   chip_inst_tbl_ = new dbTable<_dbChipInst>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbChipInstObj);
+      this, this, &_dbDatabase::getObjectTable, dbChipInstObj);
   chip_region_inst_tbl_ = new dbTable<_dbChipRegionInst>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbChipRegionInstObj);
+      this, this, &_dbDatabase::getObjectTable, dbChipRegionInstObj);
   chip_conn_tbl_ = new dbTable<_dbChipConn>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbChipConnObj);
+      this, this, &_dbDatabase::getObjectTable, dbChipConnObj);
   chip_bump_inst_tbl_ = new dbTable<_dbChipBumpInst>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbChipBumpInstObj);
+      this, this, &_dbDatabase::getObjectTable, dbChipBumpInstObj);
   chip_net_tbl_ = new dbTable<_dbChipNet>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbChipNetObj);
+      this, this, &_dbDatabase::getObjectTable, dbChipNetObj);
   unfolded_chip_inst_tbl_ = new dbTable<_dbUnfoldedChipInst>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbUnfoldedChipInstObj);
+      this, this, &_dbDatabase::getObjectTable, dbUnfoldedChipInstObj);
   unfolded_chip_region_inst_tbl_ = new dbTable<_dbUnfoldedChipRegionInst>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbUnfoldedChipRegionInstObj);
+      this, this, &_dbDatabase::getObjectTable, dbUnfoldedChipRegionInstObj);
   unfolded_chip_bump_inst_tbl_ = new dbTable<_dbUnfoldedChipBumpInst>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbUnfoldedChipBumpInstObj);
+      this, this, &_dbDatabase::getObjectTable, dbUnfoldedChipBumpInstObj);
   unfolded_chip_conn_tbl_ = new dbTable<_dbUnfoldedChipConn>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbUnfoldedChipConnObj);
+      this, this, &_dbDatabase::getObjectTable, dbUnfoldedChipConnObj);
   unfolded_chip_net_tbl_ = new dbTable<_dbUnfoldedChipNet>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbUnfoldedChipNetObj);
+      this, this, &_dbDatabase::getObjectTable, dbUnfoldedChipNetObj);
   // User Code Begin Constructor
   magic1_ = kMagic1;
   magic2_ = kMagic2;
@@ -269,25 +230,15 @@ _dbDatabase::_dbDatabase(_dbDatabase* db)
   hierarchy_ = false;
 
   gds_lib_tbl_ = new dbTable<_dbGDSLib, 2>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbGdsLibObj);
+      this, this, &_dbDatabase::getObjectTable, dbGdsLibObj);
 
   tech_tbl_ = new dbTable<_dbTech, 2>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbTechObj);
+      this, this, &_dbDatabase::getObjectTable, dbTechObj);
 
-  lib_tbl_ = new dbTable<_dbLib>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbLibObj);
+  lib_tbl_
+      = new dbTable<_dbLib>(this, this, &_dbDatabase::getObjectTable, dbLibObj);
 
-  name_cache_ = new _dbNameCache(
-      this, this, static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable));
+  name_cache_ = new _dbNameCache(this, this, &_dbDatabase::getObjectTable);
 
   prop_itr_ = new dbPropertyItr(prop_tbl_);
 
@@ -641,37 +592,21 @@ _dbDatabase::_dbDatabase(_dbDatabase* /* unused: db */, int id)
   hierarchy_ = false;
 
   chip_tbl_ = new dbTable<_dbChip, 2>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbChipObj);
+      this, this, &_dbDatabase::getObjectTable, dbChipObj);
 
   gds_lib_tbl_ = new dbTable<_dbGDSLib, 2>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbGdsLibObj);
+      this, this, &_dbDatabase::getObjectTable, dbGdsLibObj);
 
   tech_tbl_ = new dbTable<_dbTech, 2>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbTechObj);
+      this, this, &_dbDatabase::getObjectTable, dbTechObj);
 
-  lib_tbl_ = new dbTable<_dbLib>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbLibObj);
+  lib_tbl_
+      = new dbTable<_dbLib>(this, this, &_dbDatabase::getObjectTable, dbLibObj);
 
   prop_tbl_ = new dbTable<_dbProperty>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbPropertyObj);
+      this, this, &_dbDatabase::getObjectTable, dbPropertyObj);
 
-  name_cache_ = new _dbNameCache(
-      this, this, static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable));
+  name_cache_ = new _dbNameCache(this, this, &_dbDatabase::getObjectTable);
 
   prop_itr_ = new dbPropertyItr(prop_tbl_);
 
@@ -1173,8 +1108,7 @@ dbDatabase* dbDatabase::create()
 {
   absl::MutexLock lock(dbTblMutex());
   if (db_tbl == nullptr) {
-    db_tbl = new dbTable<_dbDatabase>(
-        nullptr, nullptr, static_cast<GetObjTbl_t>(nullptr), dbDatabaseObj);
+    db_tbl = new dbTable<_dbDatabase>(dbDatabaseObj);
   }
 
   _dbDatabase* db = db_tbl->create();

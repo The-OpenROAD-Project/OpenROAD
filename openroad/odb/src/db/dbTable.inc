@@ -117,9 +117,26 @@ void dbTable<T, page_size>::clear()
 }
 
 template <class T, uint32_t page_size>
+template <class Owner>
+dbTable<T, page_size>::dbTable(_dbDatabase* db,
+                               Owner* owner,
+                               dbObjectTable* (Owner::*m)(dbObjectType),
+                               const dbObjectType type)
+    // dbObjectTable only calls m on owner, which is an Owner.
+    : dbTable(db, owner, static_cast<GetObjTbl_t>(m), type)
+{
+}
+
+template <class T, uint32_t page_size>
+dbTable<T, page_size>::dbTable(const dbObjectType type)
+    : dbTable(nullptr, nullptr, nullptr, type)
+{
+}
+
+template <class T, uint32_t page_size>
 dbTable<T, page_size>::dbTable(_dbDatabase* db,
                                dbObject* owner,
-                               dbObjectTable* (dbObject::*m)(dbObjectType),
+                               const GetObjTbl_t m,
                                const dbObjectType type)
     : dbObjectTable(db, owner, m, type, sizeof(T))
 {

@@ -185,36 +185,21 @@ _dbMaster::_dbMaster(_dbDatabase* db)
   name_ = nullptr;
 
   mterm_tbl_ = new dbTable<_dbMTerm, 4>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbMaster::getObjectTable),
-      dbMTermObj);
+      db, this, &_dbMaster::getObjectTable, dbMTermObj);
 
   mpin_tbl_ = new dbTable<_dbMPin, 4>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbMaster::getObjectTable),
-      dbMPinObj);
+      db, this, &_dbMaster::getObjectTable, dbMPinObj);
 
-  box_tbl_ = new dbTable<_dbBox, 8>(
-      db, this, static_cast<GetObjTbl_t>(&_dbMaster::getObjectTable), dbBoxObj);
+  box_tbl_
+      = new dbTable<_dbBox, 8>(db, this, &_dbMaster::getObjectTable, dbBoxObj);
 
   poly_box_tbl_ = new dbTable<_dbPolygon, 8>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbMaster::getObjectTable),
-      dbPolygonObj);
+      db, this, &_dbMaster::getObjectTable, dbPolygonObj);
 
   antenna_pin_model_tbl_ = new dbTable<_dbTechAntennaPinModel, 8>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbMaster::getObjectTable),
-      dbTechAntennaPinModelObj);
+      db, this, &_dbMaster::getObjectTable, dbTechAntennaPinModelObj);
   edge_types_tbl_ = new dbTable<_dbMasterEdgeType, 8>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbMaster::getObjectTable),
-      dbMasterEdgeTypeObj);
+      db, this, &_dbMaster::getObjectTable, dbMasterEdgeTypeObj);
 
   box_itr_ = new dbBoxItr<8>(box_tbl_, poly_box_tbl_, true);
 
@@ -306,7 +291,7 @@ dbIStream& operator>>(dbIStream& stream, _dbMaster& master)
   stream >> *master.mpin_tbl_;
   if (!db->isSchema(kSchemaRmTarget)) {
     // obsolete table is always unpopulated so type/values unimportant
-    dbTable<_dbMaster, 4> dummy(nullptr, nullptr, nullptr, dbDatabaseObj);
+    dbTable<_dbMaster, 4> dummy(dbDatabaseObj);
     stream >> dummy;
   }
   stream >> *master.box_tbl_;

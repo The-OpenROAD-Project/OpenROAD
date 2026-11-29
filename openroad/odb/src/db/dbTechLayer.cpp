@@ -404,132 +404,84 @@ _dbTechLayer::_dbTechLayer(_dbDatabase* db)
   wrong_way_min_width_ = 0;
   layer_adjustment_ = 0;
   cut_class_rules_tbl_ = new dbTable<_dbTechLayerCutClassRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerCutClassRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerCutClassRuleObj);
   cut_class_rules_hash_.setTable(cut_class_rules_tbl_);
   spacing_eol_rules_tbl_ = new dbTable<_dbTechLayerSpacingEolRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerSpacingEolRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerSpacingEolRuleObj);
   cut_spacing_rules_tbl_ = new dbTable<_dbTechLayerCutSpacingRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerCutSpacingRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerCutSpacingRuleObj);
   minstep_rules_tbl_ = new dbTable<_dbTechLayerMinStepRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerMinStepRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerMinStepRuleObj);
   corner_spacing_rules_tbl_ = new dbTable<_dbTechLayerCornerSpacingRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerCornerSpacingRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerCornerSpacingRuleObj);
   spacing_table_prl_rules_tbl_ = new dbTable<_dbTechLayerSpacingTablePrlRule>(
       db,
       this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
+      &_dbTechLayer::getObjectTable,
       dbTechLayerSpacingTablePrlRuleObj);
   cut_spacing_table_orth_tbl_
       = new dbTable<_dbTechLayerCutSpacingTableOrthRule>(
           db,
           this,
-          static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
+          &_dbTechLayer::getObjectTable,
           dbTechLayerCutSpacingTableOrthRuleObj);
   cut_spacing_table_def_tbl_ = new dbTable<_dbTechLayerCutSpacingTableDefRule>(
       db,
       this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
+      &_dbTechLayer::getObjectTable,
       dbTechLayerCutSpacingTableDefRuleObj);
   cut_enc_rules_tbl_ = new dbTable<_dbTechLayerCutEnclosureRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerCutEnclosureRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerCutEnclosureRuleObj);
   cut_enc_table_rules_tbl_ = new dbTable<_dbTechLayerCutEnclosureTableDefRule>(
       db,
       this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
+      &_dbTechLayer::getObjectTable,
       dbTechLayerCutEnclosureTableDefRuleObj);
   eol_ext_rules_tbl_ = new dbTable<_dbTechLayerEolExtensionRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerEolExtensionRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerEolExtensionRuleObj);
   array_spacing_rules_tbl_ = new dbTable<_dbTechLayerArraySpacingRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerArraySpacingRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerArraySpacingRuleObj);
   eol_keep_out_rules_tbl_ = new dbTable<_dbTechLayerEolKeepOutRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerEolKeepOutRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerEolKeepOutRuleObj);
   max_spacing_rules_tbl_ = new dbTable<_dbTechLayerMaxSpacingRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerMaxSpacingRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerMaxSpacingRuleObj);
   width_table_rules_tbl_ = new dbTable<_dbTechLayerWidthTableRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerWidthTableRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerWidthTableRuleObj);
   min_cuts_rules_tbl_ = new dbTable<_dbTechLayerMinCutRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerMinCutRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerMinCutRuleObj);
   area_rules_tbl_ = new dbTable<_dbTechLayerAreaRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerAreaRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerAreaRuleObj);
   forbidden_spacing_rules_tbl_ = new dbTable<_dbTechLayerForbiddenSpacingRule>(
       db,
       this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
+      &_dbTechLayer::getObjectTable,
       dbTechLayerForbiddenSpacingRuleObj);
   keepout_zone_rules_tbl_ = new dbTable<_dbTechLayerKeepOutZoneRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerKeepOutZoneRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerKeepOutZoneRuleObj);
   wrongdir_spacing_rules_tbl_ = new dbTable<_dbTechLayerWrongDirSpacingRule>(
       db,
       this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
+      &_dbTechLayer::getObjectTable,
       dbTechLayerWrongDirSpacingRuleObj);
   two_wires_forbidden_spc_rules_tbl_
       = new dbTable<_dbTechLayerTwoWiresForbiddenSpcRule>(
           db,
           this,
-          static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
+          &_dbTechLayer::getObjectTable,
           dbTechLayerTwoWiresForbiddenSpcRuleObj);
   voltage_spacing_rules_tbl_ = new dbTable<_dbTechLayerVoltageSpacing>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerVoltageSpacingObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerVoltageSpacingObj);
   implant_width_rules_tbl_ = new dbTable<_dbTechLayerImplantWidthRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerImplantWidthRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerImplantWidthRuleObj);
   implant_spacing_rules_tbl_ = new dbTable<_dbTechLayerImplantSpacingRule>(
       db,
       this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
+      &_dbTechLayer::getObjectTable,
       dbTechLayerImplantSpacingRuleObj);
   core_edge_length_rules_tbl_ = new dbTable<_dbTechLayerCoreEdgeLengthRule>(
       db,
       this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
+      &_dbTechLayer::getObjectTable,
       dbTechLayerCoreEdgeLengthRuleObj);
   // User Code Begin Constructor
   flags_.type = dbTechLayerType::ROUTING;
@@ -566,28 +518,16 @@ _dbTechLayer::_dbTechLayer(_dbDatabase* db)
   alias_ = nullptr;
 
   spacing_rules_tbl_ = new dbTable<_dbTechLayerSpacingRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerSpacingRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerSpacingRuleObj);
 
   min_cut_rules_tbl_ = new dbTable<_dbTechMinCutRule, 8>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechMinCutRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechMinCutRuleObj);
 
   min_enc_rules_tbl_ = new dbTable<_dbTechMinEncRule, 8>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechMinEncRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechMinEncRuleObj);
 
   v55inf_tbl_ = new dbTable<_dbTechV55InfluenceEntry, 8>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechV55InfluenceEntryObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechV55InfluenceEntryObj);
   // User Code End Constructor
 }
 

@@ -67,35 +67,17 @@ _dbGDSStructure::_dbGDSStructure(_dbDatabase* db)
 {
   name_ = nullptr;
   boundaries_ = new dbTable<_dbGDSBoundary>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbGDSStructure::getObjectTable),
-      dbGDSBoundaryObj);
+      db, this, &_dbGDSStructure::getObjectTable, dbGDSBoundaryObj);
   boxes_ = new dbTable<_dbGDSBox>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbGDSStructure::getObjectTable),
-      dbGDSBoxObj);
+      db, this, &_dbGDSStructure::getObjectTable, dbGDSBoxObj);
   paths_ = new dbTable<_dbGDSPath>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbGDSStructure::getObjectTable),
-      dbGDSPathObj);
+      db, this, &_dbGDSStructure::getObjectTable, dbGDSPathObj);
   srefs_ = new dbTable<_dbGDSSRef>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbGDSStructure::getObjectTable),
-      dbGDSSRefObj);
+      db, this, &_dbGDSStructure::getObjectTable, dbGDSSRefObj);
   arefs_ = new dbTable<_dbGDSARef>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbGDSStructure::getObjectTable),
-      dbGDSARefObj);
+      db, this, &_dbGDSStructure::getObjectTable, dbGDSARefObj);
   texts_ = new dbTable<_dbGDSText>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbGDSStructure::getObjectTable),
-      dbGDSTextObj);
+      db, this, &_dbGDSStructure::getObjectTable, dbGDSTextObj);
 }
 
 dbIStream& operator>>(dbIStream& stream, _dbGDSStructure& obj)
