@@ -660,7 +660,7 @@ void dbWireGraph::encodePath(dbWireEncoder& encoder, std::vector<Edge*>& path)
         if (is_short_or_vwire_path) {
           addJunction(encoder, e->src_, s->src_style_);
           is_short_or_vwire_path = false;
-        } else if (prev_style.getType() != s->src_style_.getType()) {
+        } else if (prev_style != s->src_style_) {
           // Reset the extension to this segment's style.
           addPoint(encoder, e->src_, s->src_style_);
         }
