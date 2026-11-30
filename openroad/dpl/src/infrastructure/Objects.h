@@ -35,7 +35,7 @@ class Master
 {
  public:
   bool isMultiRow() const;
-  const std::vector<MasterEdge>& getEdges() const;
+  const std::vector<MasterEdge>& getEdges(odb::dbOrientType orient) const;
   odb::Rect getBBox() const;
   int getBottomPowerType() const;
   int getTopPowerType() const;
@@ -60,7 +60,7 @@ class Master
   odb::dbMaster* db_master_{nullptr};
   odb::Rect boundary_box_;
   bool is_multi_row_{false};
-  std::vector<MasterEdge> edges_;
+  std::array<std::vector<MasterEdge>, 8> oriented_edges_;
   int bottom_pwr_{0};
   int top_pwr_{0};
   std::array<std::vector<PinShape>, kMaxPinLevel + 1> pin_shapes_;

@@ -12,6 +12,7 @@
 #include "dpl/Opendp.h"
 #include "infrastructure/architecture.h"
 #include "odb/db.h"
+#include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 
@@ -38,9 +39,10 @@ bool Master::isMultiRow() const
 {
   return is_multi_row_;
 }
-const std::vector<MasterEdge>& Master::getEdges() const
+const std::vector<MasterEdge>& Master::getEdges(
+    const odb::dbOrientType orient) const
 {
-  return edges_;
+  return oriented_edges_[orient.getValue()];
 }
 odb::Rect Master::getBBox() const
 {
@@ -60,11 +62,22 @@ void Master::setMultiRow(const bool in)
 }
 void Master::addEdge(const MasterEdge& edge)
 {
-  edges_.emplace_back(edge);
+  for (int i = 0; i < static_cast<int>(oriented_edges_.size()); ++i) {
+    const odb::dbOrientType orient(static_cast<odb::dbOrientType::Value>(i));
+    odb::Rect bbox = boundary_box_;
+    odb::dbTransform transform(orient);
+    transform.apply(bbox);
+    transform.setOffset({-bbox.xMin(), -bbox.yMin()});
+    odb::Rect rect = edge.getBBox();
+    transform.apply(rect);
+    oriented_edges_[i].emplace_back(edge.getEdgeType(), rect);
+  }
 }
 void Master::clearEdges()
 {
-  edges_.clear();
+  for (std::vector<MasterEdge>& edges : oriented_edges_) {
+    edges.clear();
+  }
 }
 void Master::setBBox(const odb::Rect box)
 {
