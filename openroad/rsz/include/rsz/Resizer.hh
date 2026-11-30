@@ -1031,6 +1031,10 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                             const odb::Point& loc);
 
   void insertBufferPostProcess(odb::dbInst* buffer_inst);
+  // Moves new cell inst off macros, hard halos, and hard blockages.
+  void moveOffObstructions(odb::dbInst* inst);
+  // Gcell grid, else kObstructionBinRows-row bins; null without obstructions.
+  const PlacementDensityGrid* obstructionGrid();
 
   void setLocation(odb::dbInst* db_inst, const odb::Point& pt);
   odb::Point clampLocToCore(const odb::Point& loc, odb::dbMaster* master) const;
@@ -1273,6 +1277,11 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   // Made by the first placementDensity() call on a block, and dropped by
   // releasePlacementDensityGrid().
   std::unique_ptr<PlacementDensityGrid> density_grid_;
+  // The grid obstructionGrid() makes without gcells.
+  std::unique_ptr<PlacementDensityGrid> row_bin_grid_;
+  static constexpr int kObstructionBinRows = 10;
+  // Cached hasObstructions(), reset by each command.
+  std::optional<bool> has_obstructions_;
 
   // Restrict default sizing such that one sizing move cannot increase area or
   // leakage by more than 4X.  Subsequent sizing moves can exceed the 4X limit.

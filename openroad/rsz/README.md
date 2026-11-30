@@ -5,6 +5,11 @@ the design area is `-max_utilization util` percent of the core area. `util`
 is between 0 and 100.  The `resizer` stops and reports an error if the max
 utilization is exceeded.
 
+With placement parasitics, a new cell that lands on a macro, a hard halo, or a
+hard placement blockage moves to the nearest spot on the rows clear of them,
+preferring one where the placement has room for it. With routing parasitics,
+the detailed placer moves it off macros instead.
+
 ## Commands
 
 ```{note}

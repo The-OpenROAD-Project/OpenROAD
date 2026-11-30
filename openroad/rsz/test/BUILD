@@ -26,6 +26,7 @@ TESTS = [
     "buffer_ports9",
     "buffer_varying_lengths",
     "buffer_varying_lengths_size_driver",
+    "buffers_off_macros",
     "clone_flat",
     "clone_hier",
     "clone_hier_cross",
