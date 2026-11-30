@@ -130,9 +130,6 @@ The following linters and formatters are planned for `//:lint_test` and
 - **Python ruff** — lint rules for Python scripts in `etc/`, `docs/`, tests
   (formatting is already covered by `//:fmt_py_test` / `//:tidy_py`)
 - **ShellCheck** — lint for bash scripts in `test/`, `bazel/`, `etc/`
-- **Duplicate message ID check** — replace Jenkins "Find Duplicated Message IDs" stage
-- **Doc consistency checks** — replace Jenkins "Documentation Checks" stage
-  (`man_tcl_check`, `readme_msgs_check`)
 
 The goal is to phase out hand-coded GitHub Actions YAML and Jenkins scripts in
 favor of Bazel-managed targets that are reproducible, version-pinned, and
@@ -142,8 +139,8 @@ testable locally with a single command.
 
 The Jenkins `bazel-ci` step runs every `//:lint_test` member as part of
 `bazel test ...`. A lint or format failure in this step fails the Jenkins pull
-request check. The Jenkins documentation and duplicate ID check stages can be
-retired once Bazel targets cover them.
+request check. The same step runs the Bazel documentation checks and
+`//:dup_id_test`.
 
 The auto-format step of `github-actions-on-master-push.yml` runs `//:tidy_cc`.
 The ODB generator check in `github-actions-are-odb-files-generated.yml` runs
