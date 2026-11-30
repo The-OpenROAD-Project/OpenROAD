@@ -16,7 +16,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "gtest/gtest.h"
-#include "helpers/TestDesignOptions.h"
+#include "helpers/LirTestUtils.h"
 #include "helpers/TestLiberty.h"
 #include "sta/FuncExpr.hh"
 #include "sta/Liberty.hh"
@@ -107,7 +107,7 @@ class WellFormedTest : public ::testing::Test
 
   TestLiberty lib_;  // outlives design_, which points to its cells
   lir::Design design_{kCheckWellFormed};
-  lir::Design::SingleWriteScope write_{design_};
+  lir::Design::ExclusiveWriteScope write_{design_};
 };
 
 class WellFormedCellTest : public WellFormedTest

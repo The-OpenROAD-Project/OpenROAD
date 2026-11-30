@@ -3,10 +3,10 @@
 
 // A design: the modules and the design-wide pools they share (names, 3-state
 // constants, operator specs, Liberty cells). The pools are kReadOnly (default;
-// no locks, no growth), kSingleWrite (one thread grows them) or
-// kParallelWrite (every access locks); switch with the *Scope classes while no
-// other thread uses the design. Modules are not synchronized: one thread at a
-// time owns a module, and only it may touch the module while it changes.
+// no locks, no growth), kExclusiveWrite (one thread grows them) or
+// kConcurrentWrite (every access locks); switch with the *Scope classes while
+// no other thread uses the design. Modules are not synchronized: one thread at
+// a time owns a module, and only it may touch the module while it changes.
 
 #pragma once
 
@@ -78,7 +78,7 @@ class Design
   // The returned reference stays valid for the lifetime of the design.
   Module& module(ModId id);
   const Module& module(ModId id) const;
-  // Not allowed in kParallelWrite mode.
+  // Not allowed in kConcurrentWrite mode.
   ModId findModule(NameId name) const;
   ModId findModule(std::string_view name) const;
   int numModules() const;
@@ -108,7 +108,7 @@ class Design
   // that is not a blackbox or an operator implementation and that no
   // live module instantiates), found by an O(objects) scan that is not
   // cached; else FailedPrecondition listing the candidates. Not allowed in
-  // kParallelWrite mode.
+  // kConcurrentWrite mode.
   absl::StatusOr<ModId> top() const;
 
   // Operator implementations.
@@ -145,20 +145,20 @@ class Design
   bool isWritable() const { return isModulesWritable() && isPoolsWritable(); }
   bool isModulesWritable() const;
   bool isPoolsWritable() const;
-  // True when both the module table and every pool are in kParallelWrite.
-  bool isParallelWrite() const;
-  bool isModulesParallelWrite() const;
-  bool isPoolsParallelWrite() const;
+  // True when both the module table and every pool are in kConcurrentWrite.
+  bool isConcurrentWrite() const;
+  bool isModulesConcurrentWrite() const;
+  bool isPoolsConcurrentWrite() const;
   // RAII scopes that set a mode and restore the previous one on exit
   // (defined below Design). Scopes nest. Call only while no other thread
   // uses the design.
-  class SingleWriteScope;
-  class ParallelWriteScope;
+  class ExclusiveWriteScope;
+  class ConcurrentWriteScope;
   class ReadOnlyScope;
-  class ModulesSingleWriteScope;
+  class ModulesExclusiveWriteScope;
   class ModulesReadOnlyScope;
-  class PoolsSingleWriteScope;
-  class PoolsParallelWriteScope;
+  class PoolsExclusiveWriteScope;
+  class PoolsConcurrentWriteScope;
   class PoolsReadOnlyScope;
 
   // Logger.
@@ -170,7 +170,7 @@ class Design
   // Memory and checksum.
   // Heap bytes of the modules and pools. No module may be edited meanwhile.
   size_t memoryBytes() const;
-  // Deterministic checksum of the design.
+  // Deterministic design checksum for debugging and divergence checks.
   uint64_t checksum() const;
 
  private:
@@ -180,12 +180,12 @@ class Design
   void setModulesMode(TableMode mode);
   void setPoolsMode(TableMode mode);
 
-  absl::Mutex* lockModulesIfParallel() const
+  absl::Mutex* lockModulesIfConcurrent() const
   {
-    return isModulesParallelWrite() ? &mutex_ : nullptr;
+    return isModulesConcurrentWrite() ? &mutex_ : nullptr;
   }
-  // Unlocked access: the caller holds `mutex_` (in kParallelWrite) or no
-  // other thread is writing (kReadOnly / kSingleWrite).
+  // Unlocked access: the caller holds `mutex_` (in kConcurrentWrite) or no
+  // other thread is writing (kReadOnly / kExclusiveWrite).
   Module& moduleAt(ModId id) const ABSL_NO_THREAD_SAFETY_ANALYSIS;
   ModId lookup(NameId name) const ABSL_NO_THREAD_SAFETY_ANALYSIS;
   int moduleCount() const ABSL_NO_THREAD_SAFETY_ANALYSIS;
@@ -194,7 +194,7 @@ class Design
   // Returns whether the removed module had an operator implementation.
   absl::StatusOr<bool> removeModuleUnlocked(ModId id)
       ABSL_NO_THREAD_SAFETY_ANALYSIS;
-  // Access to top_: storedTop() locks in kParallelWrite; storeTop() needs
+  // Access to top_: storedTop() locks in kConcurrentWrite; storeTop() needs
   // the caller to hold the lock, like moduleAt().
   std::optional<ModId> storedTop() const ABSL_NO_THREAD_SAFETY_ANALYSIS;
   void storeTop(std::optional<ModId> top) ABSL_NO_THREAD_SAFETY_ANALYSIS;
@@ -209,7 +209,7 @@ class Design
   OperatorPool operators_;
   LibCellTable cells_;
   std::atomic<TableMode> modules_mode_{TableMode::kReadOnly};
-  // Guards the module table in kParallelWrite mode.
+  // Guards the module table in kConcurrentWrite mode.
   mutable absl::Mutex mutex_;
   // unique_ptr keeps module addresses stable while the table grows.
   std::vector<std::unique_ptr<Module>> modules_ ABSL_GUARDED_BY(mutex_);
@@ -262,31 +262,35 @@ class [[nodiscard]] Design::ModeScope
 // Allows adding modules and pool entries on a single thread (no locks):
 //
 //   {
-//     Design::SingleWriteScope write(design);
+//     Design::ExclusiveWriteScope write(design);
 //     elaborate(design);      // adds modules and names without mutex locks
 //   }                         // read-only again
-class [[nodiscard]] Design::SingleWriteScope : public Design::ModeScope
+class [[nodiscard]] Design::ExclusiveWriteScope : public Design::ModeScope
 {
  public:
-  explicit SingleWriteScope(Design& design)
-      : ModeScope(design, TableMode::kSingleWrite, TableMode::kSingleWrite)
+  explicit ExclusiveWriteScope(Design& design)
+      : ModeScope(design,
+                  TableMode::kExclusiveWrite,
+                  TableMode::kExclusiveWrite)
   {
   }
 };
 
 // Allows adding modules and pool entries from multiple threads at once
 // (reads and writes take each table's mutex):
-class [[nodiscard]] Design::ParallelWriteScope : public Design::ModeScope
+class [[nodiscard]] Design::ConcurrentWriteScope : public Design::ModeScope
 {
  public:
-  explicit ParallelWriteScope(Design& design)
-      : ModeScope(design, TableMode::kParallelWrite, TableMode::kParallelWrite)
+  explicit ConcurrentWriteScope(Design& design)
+      : ModeScope(design,
+                  TableMode::kConcurrentWrite,
+                  TableMode::kConcurrentWrite)
   {
   }
 };
 
 // Makes the whole design read-only, e.g. to run workers from inside a
-// SingleWriteScope:
+// ExclusiveWriteScope:
 //
 //   {
 //     Design::ReadOnlyScope read_only(design);
@@ -301,11 +305,12 @@ class [[nodiscard]] Design::ReadOnlyScope : public Design::ModeScope
   }
 };
 
-class [[nodiscard]] Design::ModulesSingleWriteScope : public Design::ModeScope
+class [[nodiscard]] Design::ModulesExclusiveWriteScope
+    : public Design::ModeScope
 {
  public:
-  explicit ModulesSingleWriteScope(Design& design)
-      : ModeScope(design, TableMode::kSingleWrite, std::nullopt)
+  explicit ModulesExclusiveWriteScope(Design& design)
+      : ModeScope(design, TableMode::kExclusiveWrite, std::nullopt)
   {
   }
 };
@@ -321,22 +326,22 @@ class [[nodiscard]] Design::ModulesReadOnlyScope : public Design::ModeScope
 
 // Allows interning new names and constants on a single thread (no locks)
 // while leaving the module table's mode unchanged.
-class [[nodiscard]] Design::PoolsSingleWriteScope : public Design::ModeScope
+class [[nodiscard]] Design::PoolsExclusiveWriteScope : public Design::ModeScope
 {
  public:
-  explicit PoolsSingleWriteScope(Design& design)
-      : ModeScope(design, std::nullopt, TableMode::kSingleWrite)
+  explicit PoolsExclusiveWriteScope(Design& design)
+      : ModeScope(design, std::nullopt, TableMode::kExclusiveWrite)
   {
   }
 };
 
 // Allows interning new names and constants from several threads (pools take
 // their mutexes), leaving the module table's mode unchanged.
-class [[nodiscard]] Design::PoolsParallelWriteScope : public Design::ModeScope
+class [[nodiscard]] Design::PoolsConcurrentWriteScope : public Design::ModeScope
 {
  public:
-  explicit PoolsParallelWriteScope(Design& design)
-      : ModeScope(design, std::nullopt, TableMode::kParallelWrite)
+  explicit PoolsConcurrentWriteScope(Design& design)
+      : ModeScope(design, std::nullopt, TableMode::kConcurrentWrite)
   {
   }
 };
@@ -379,20 +384,20 @@ inline bool Design::isPoolsWritable() const
          && cells_.isWritable();
 }
 
-inline bool Design::isParallelWrite() const
+inline bool Design::isConcurrentWrite() const
 {
-  return isModulesParallelWrite() && isPoolsParallelWrite();
+  return isModulesConcurrentWrite() && isPoolsConcurrentWrite();
 }
 
-inline bool Design::isModulesParallelWrite() const
+inline bool Design::isModulesConcurrentWrite() const
 {
-  return modulesMode() == TableMode::kParallelWrite;
+  return modulesMode() == TableMode::kConcurrentWrite;
 }
 
-inline bool Design::isPoolsParallelWrite() const
+inline bool Design::isPoolsConcurrentWrite() const
 {
-  return names_.isParallelWrite() && consts_.isParallelWrite()
-         && operators_.isParallelWrite() && cells_.isParallelWrite();
+  return names_.isConcurrentWrite() && consts_.isConcurrentWrite()
+         && operators_.isConcurrentWrite() && cells_.isConcurrentWrite();
 }
 
 }  // namespace syn::lir

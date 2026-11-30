@@ -12,9 +12,8 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "gtest/gtest.h"
-#include "helpers/TestDesignOptions.h"
+#include "helpers/LirTestUtils.h"
 #include "helpers/TestLiberty.h"
-#include "helpers/TestModules.h"
 #include "sta/LibertyClass.hh"
 #include "syn/lir/Design.h"
 #include "syn/lir/Ids.h"
@@ -77,7 +76,7 @@ Module buildInverter(Design& design, std::string_view name)
 TEST(DesignTest, AddAndFindModules)
 {
   Design design(kCheckWellFormed);
-  Design::SingleWriteScope write(design);
+  Design::ExclusiveWriteScope write(design);
   const absl::StatusOr<ModId> inv
       = design.addModule(buildInverter(design, "inv"));
   const absl::StatusOr<ModId> top
@@ -96,7 +95,7 @@ TEST(DesignTest, AddAndFindModules)
 TEST(DesignTest, RejectsDuplicateNames)
 {
   Design design(kCheckWellFormed);
-  Design::SingleWriteScope write(design);
+  Design::ExclusiveWriteScope write(design);
   ASSERT_TRUE(design.addModule(buildInverter(design, "inv")).ok());
   const absl::StatusOr<ModId> again
       = design.addModule(buildInverter(design, "inv"));
@@ -106,7 +105,7 @@ TEST(DesignTest, RejectsDuplicateNames)
 TEST(DesignTest, AnonymousModulesAreAllowed)
 {
   Design design(kCheckWellFormed);
-  Design::SingleWriteScope write(design);
+  Design::ExclusiveWriteScope write(design);
   EXPECT_TRUE(design.addModule(Module()).ok());
   EXPECT_TRUE(design.addModule(Module()).ok());
   EXPECT_EQ(design.numModules(), 2);
@@ -115,7 +114,7 @@ TEST(DesignTest, AnonymousModulesAreAllowed)
 TEST(DesignTest, ReplaceModuleKeepsIdAndAddress)
 {
   Design design(kCheckWellFormed);
-  Design::SingleWriteScope write(design);
+  Design::ExclusiveWriteScope write(design);
   const ModId id = *design.addModule(buildInverter(design, "inv"));
   const Module* before = &design.module(id);
   // Add more modules so the table grows.
@@ -140,7 +139,7 @@ TEST(DesignTest, ReplaceModuleKeepsIdAndAddress)
 TEST(DesignTest, ReplaceModuleRefusesARemovedModule)
 {
   Design design(kCheckWellFormed);
-  Design::SingleWriteScope write(design);
+  Design::ExclusiveWriteScope write(design);
   const absl::StatusOr<ModId> leaf
       = design.addModule(buildInverter(design, "leaf"));
   ASSERT_TRUE(leaf.ok());
@@ -160,7 +159,7 @@ TEST(DesignTest, ConcurrentAddModule)
   constexpr int kThreads = 8;
   constexpr int kPerThread = 200;
   {
-    Design::ParallelWriteScope write(design);
+    Design::ConcurrentWriteScope write(design);
     std::vector<std::thread> threads;
     threads.reserve(kThreads);
     for (int t = 0; t < kThreads; ++t) {
@@ -196,7 +195,7 @@ TEST(DesignTest, ReadOnlyModeAllowsLookupsAndModuleReplacement)
 {
   Design design(kCheckWellFormed);
   {
-    Design::SingleWriteScope write(design);
+    Design::ExclusiveWriteScope write(design);
     EXPECT_FALSE(design.isReadOnly());
     EXPECT_FALSE(design.names().isReadOnly());
     ASSERT_TRUE(design.addModule(buildInverter(design, "inv")).ok());
@@ -211,7 +210,7 @@ TEST(DesignTest, ReadOnlyModeAllowsLookupsAndModuleReplacement)
   EXPECT_EQ(design.names().intern("inv"), design.module(inv).name());
   EXPECT_TRUE(design.replaceModule(inv, buildInverter(design, "inv")).ok());
   {
-    Design::SingleWriteScope write(design);
+    Design::ExclusiveWriteScope write(design);
     EXPECT_TRUE(design.addModule(buildInverter(design, "inv2")).ok());
   }
   EXPECT_EQ(design.numModules(), 2);
@@ -228,7 +227,7 @@ TEST(DesignTest, CellTableFollowsTheWriteScope)
   EXPECT_TRUE(design.cells().isReadOnly());
   LibCellId id;
   {
-    Design::SingleWriteScope write(design);
+    Design::ExclusiveWriteScope write(design);
     EXPECT_FALSE(design.cells().isReadOnly());
     id = design.cells().intern(inv);
   }
@@ -245,7 +244,7 @@ TEST(DesignTest, ScopesRestoreAndNest)
   EXPECT_TRUE(design.isModulesReadOnly());
   EXPECT_TRUE(design.isPoolsReadOnly());
   {
-    Design::SingleWriteScope write(design);
+    Design::ExclusiveWriteScope write(design);
     EXPECT_FALSE(design.isReadOnly());
     EXPECT_TRUE(design.isWritable());
     EXPECT_TRUE(design.isModulesWritable());
@@ -258,7 +257,7 @@ TEST(DesignTest, ScopesRestoreAndNest)
       EXPECT_TRUE(design.isPoolsReadOnly());
       EXPECT_TRUE(design.names().isReadOnly());
       {
-        Design::SingleWriteScope inner(design);
+        Design::ExclusiveWriteScope inner(design);
         EXPECT_FALSE(design.isReadOnly());
         EXPECT_TRUE(design.isWritable());
       }
@@ -295,33 +294,34 @@ TEST(DesignTest, ScopesRestoreAndNest)
   EXPECT_TRUE(design.names().isReadOnly());
 }
 
-TEST(DesignTest, PoolsSingleWriteScopeAllowsPoolWritesWhileModulesStayReadOnly)
+TEST(DesignTest,
+     PoolsExclusiveWriteScopeAllowsPoolWritesWhileModulesStayReadOnly)
 {
   Design design(kCheckWellFormed);
   ModId inv;
   {
-    Design::SingleWriteScope write(design);
+    Design::ExclusiveWriteScope write(design);
     inv = *design.addModule(buildInverter(design, "inv"));
   }
   ASSERT_TRUE(design.isReadOnly());
 
   {
-    Design::PoolsSingleWriteScope pools_write(design);
+    Design::PoolsExclusiveWriteScope pools_write(design);
     EXPECT_TRUE(design.isModulesReadOnly());
     EXPECT_FALSE(design.isModulesWritable());
     EXPECT_FALSE(design.isPoolsReadOnly());
     EXPECT_TRUE(design.isPoolsWritable());
-    EXPECT_FALSE(design.isPoolsParallelWrite());
+    EXPECT_FALSE(design.isPoolsConcurrentWrite());
     EXPECT_FALSE(design.isReadOnly());
     EXPECT_FALSE(design.isWritable());
     {
-      Design::PoolsParallelWriteScope parallel_pools(design);
+      Design::PoolsConcurrentWriteScope parallel_pools(design);
       EXPECT_TRUE(design.isModulesReadOnly());
       EXPECT_TRUE(design.isPoolsWritable());
-      EXPECT_TRUE(design.isPoolsParallelWrite());
-      EXPECT_FALSE(design.isParallelWrite());
+      EXPECT_TRUE(design.isPoolsConcurrentWrite());
+      EXPECT_FALSE(design.isConcurrentWrite());
     }
-    EXPECT_FALSE(design.isPoolsParallelWrite());
+    EXPECT_FALSE(design.isPoolsConcurrentWrite());
 
     // Pools accept new entries.
     const NameId fresh = design.names().intern("fresh_net");
@@ -345,35 +345,36 @@ TEST(DesignTest, PoolsSingleWriteScopeAllowsPoolWritesWhileModulesStayReadOnly)
     EXPECT_TRUE(design.replaceModule(inv, buildInverter(design, "inv")).ok());
   }
   {
-    Design::PoolsParallelWriteScope parallel_pools(design);
+    Design::PoolsConcurrentWriteScope parallel_pools(design);
     EXPECT_TRUE(design.isModulesReadOnly());
-    EXPECT_FALSE(design.isModulesParallelWrite());
+    EXPECT_FALSE(design.isModulesConcurrentWrite());
     EXPECT_TRUE(design.isPoolsWritable());
-    EXPECT_TRUE(design.isPoolsParallelWrite());
-    EXPECT_FALSE(design.isParallelWrite());
+    EXPECT_TRUE(design.isPoolsConcurrentWrite());
+    EXPECT_FALSE(design.isConcurrentWrite());
     EXPECT_EQ(design.findModule(design.module(inv).name()), inv);
   }
   {
-    Design::ParallelWriteScope parallel_all(design);
-    EXPECT_TRUE(design.isParallelWrite());
+    Design::ConcurrentWriteScope parallel_all(design);
+    EXPECT_TRUE(design.isConcurrentWrite());
   }
   EXPECT_TRUE(design.isReadOnly());
 }
 
-TEST(DesignTest, ModulesSingleWriteScopeAllowsModuleEditsWhilePoolsStayReadOnly)
+TEST(DesignTest,
+     ModulesExclusiveWriteScopeAllowsModuleEditsWhilePoolsStayReadOnly)
 {
   Design design(kCheckWellFormed);
   NameId clone_name;
   ModId inv;
   {
-    Design::SingleWriteScope write(design);
+    Design::ExclusiveWriteScope write(design);
     clone_name = design.names().intern("inv_clone");
     inv = *design.addModule(buildInverter(design, "inv"));
   }
   ASSERT_TRUE(design.isReadOnly());
 
   {
-    Design::ModulesSingleWriteScope modules_write(design);
+    Design::ModulesExclusiveWriteScope modules_write(design);
     EXPECT_FALSE(design.isModulesReadOnly());
     EXPECT_TRUE(design.isModulesWritable());
     EXPECT_TRUE(design.isPoolsReadOnly());
@@ -404,7 +405,7 @@ TEST(DesignTest, PoolsFollowTheDesignMode)
   ModId counter;
   ConstId one;
   {
-    Design::SingleWriteScope write(design);
+    Design::ExclusiveWriteScope write(design);
     EXPECT_FALSE(design.consts().isReadOnly());
     // 64 bits: wider than kMaxInlineConstWidth, so the constant is pooled.
     one = design.consts().internUint(64, 1);
@@ -462,7 +463,7 @@ TEST(DesignTest, SmallConstantsNeedNoPoolWrites)
 TEST(DesignTest, ParallelReadsInReadOnlyMode)
 {
   Design design(kCheckWellFormed);
-  Design::SingleWriteScope write(design);
+  Design::ExclusiveWriteScope write(design);
   constexpr int kModules = 200;
   for (int i = 0; i < kModules; ++i) {
     ASSERT_TRUE(
@@ -498,12 +499,12 @@ TEST(DesignTest, ParallelReadsInReadOnlyMode)
   EXPECT_EQ(checked.load(), int64_t{kThreads} * 20 * kModules);
 }
 
-// Parallel write mode: writers add modules while readers walk them; every
+// Concurrent write mode: writers add modules while readers walk them; every
 // access takes the design's mutex. Run under TSan.
 TEST(DesignTest, WriteModeReadsWhileAdding)
 {
   Design design(kCheckWellFormed);
-  Design::ParallelWriteScope write(design);
+  Design::ConcurrentWriteScope write(design);
   constexpr int kWriters = 4;
   constexpr int kReaders = 4;
   constexpr int kPerWriter = 300;
@@ -550,7 +551,7 @@ TEST(DesignTest, WriteModeReadsWhileAdding)
 TEST(ObjectNamesTest, ObjectsAndPlaceholdersCarryNames)
 {
   Design design(kCheckWellFormed);
-  Design::SingleWriteScope write(design);
+  Design::ExclusiveWriteScope write(design);
   NameInterner& names = design.names();
   ModuleBuilder b(names.intern("counter"));
   const ObjId p_count = b.addPlaceholder(8);
@@ -576,7 +577,7 @@ TEST(ObjectNamesTest, ObjectsAndPlaceholdersCarryNames)
 TEST(ObjectNamesTest, PortNamesAreStoredPerPort)
 {
   Design design(kCheckWellFormed);
-  Design::SingleWriteScope write(design);
+  Design::ExclusiveWriteScope write(design);
   NameInterner& names = design.names();
   ModuleBuilder b;
   const ObjId a = b.addPi(names.intern("a"), 1);
@@ -593,7 +594,7 @@ TEST(ObjectNamesTest, PortNamesAreStoredPerPort)
 TEST(DesignTest, RemoveModuleKeepsTheSlotAndReleasesTheName)
 {
   Design design(kCheckWellFormed);
-  Design::SingleWriteScope write(design);
+  Design::ExclusiveWriteScope write(design);
   const ModId inv = *design.addModule(buildInverter(design, "inv"));
   const ModId keep = *design.addModule(buildInverter(design, "keep"));
   ASSERT_TRUE(design.removeModule(inv).ok());
@@ -621,7 +622,7 @@ TEST(DesignTest, RemoveModuleKeepsTheSlotAndReleasesTheName)
 TEST(DesignTest, RemovedModulesCannotBeCopiedOrCleared)
 {
   Design design(kCheckWellFormed);
-  Design::SingleWriteScope write(design);
+  Design::ExclusiveWriteScope write(design);
   const ModId gone = *design.addModule(buildInverter(design, "gone"));
   ASSERT_TRUE(design.removeModule(gone).ok());
   const NameId copy_name = design.names().intern("gone_copy");
@@ -638,7 +639,7 @@ TEST(DesignTest, RemovedModulesCannotBeCopiedOrCleared)
 TEST(DesignTest, WellFormedRejectsInstancesOfRemovedModules)
 {
   Design design(kCheckWellFormed);
-  Design::SingleWriteScope write(design);
+  Design::ExclusiveWriteScope write(design);
   const ModId inv = *design.addModule(buildInverter(design, "inv"));
   ModuleBuilder builder(design.names().intern("top"));
   const ObjId a = builder.addPi(design.names().intern("a"), 1);
@@ -654,7 +655,7 @@ TEST(DesignTest, WellFormedRejectsInstancesOfRemovedModules)
 TEST(DesignTest, SetModuleAttributesInPlace)
 {
   Design design(kCheckWellFormed);
-  Design::SingleWriteScope write(design);
+  Design::ExclusiveWriteScope write(design);
   const ModId inv = *design.addModule(buildInverter(design, "inv"));
   const Module* address = &design.module(inv);
   const int64_t revision = design.module(inv).revision();
@@ -696,7 +697,7 @@ TEST(DesignTest, LoggerAccessorAndOpenRoadLogCall)
 TEST(DesignTest, ChecksumIsCanonicalOverUnorderedPools)
 {
   auto buildDesign = [](Design& design, bool reverse_pool_intern_order) {
-    Design::SingleWriteScope write(design);
+    Design::ExclusiveWriteScope write(design);
 
     const RegClass rc_a = RegClass::generic(
         RegFlags(),
@@ -778,7 +779,7 @@ TEST(DesignTest, ChecksumIsCanonicalOverUnorderedPools)
 TEST(DesignTest, ChecksumDependsOnFaninOrder)
 {
   auto buildWithFaninOrder = [](Design& design, bool swap_fanins) {
-    Design::SingleWriteScope write(design);
+    Design::ExclusiveWriteScope write(design);
     ModuleBuilder b(design.names().intern("m"));
     const ObjId a = b.addPi(design.names().intern("a"), 8);
     const ObjId c = b.addPi(design.names().intern("c"), 8);
@@ -802,8 +803,8 @@ TEST(DesignTest, ChecksumDependsOnModuleOrder)
   Design mod_order_1(kCheckWellFormed);
   Design mod_order_2(kCheckWellFormed);
   {
-    Design::SingleWriteScope w1(mod_order_1);
-    Design::SingleWriteScope w2(mod_order_2);
+    Design::ExclusiveWriteScope w1(mod_order_1);
+    Design::ExclusiveWriteScope w2(mod_order_2);
     ASSERT_TRUE(mod_order_1.addModule(buildInverter(mod_order_1, "m0")).ok());
     ASSERT_TRUE(mod_order_1.addModule(buildInverter(mod_order_1, "m1")).ok());
     ASSERT_TRUE(mod_order_2.addModule(buildInverter(mod_order_2, "m1")).ok());
@@ -850,7 +851,7 @@ ModId addOperatorImpl(Design& design, std::string_view name)
 TEST(DesignTopTest, SingleRootIsTheTop)
 {
   Design design(kCheckWellFormed);
-  Design::SingleWriteScope write(design);
+  Design::ExclusiveWriteScope write(design);
   const ModId leaf = *design.addModule(buildInverter(design, "leaf"));
   const ModId top = *design.addModule(buildParent(design, "top", leaf));
   const absl::StatusOr<ModId> found = design.top();
@@ -864,7 +865,7 @@ TEST(DesignTopTest, SingleRootIsTheTop)
 TEST(DesignTopTest, SetTopOverridesTheComputedRoot)
 {
   Design design(kCheckWellFormed);
-  Design::SingleWriteScope write(design);
+  Design::ExclusiveWriteScope write(design);
   const ModId leaf = *design.addModule(buildInverter(design, "leaf"));
   const ModId top = *design.addModule(buildParent(design, "top", leaf));
   ASSERT_TRUE(design.setTop(leaf).ok());
@@ -876,7 +877,7 @@ TEST(DesignTopTest, SetTopOverridesTheComputedRoot)
 TEST(DesignTopTest, SeveralRootsListTheCandidatesInModIdOrder)
 {
   Design design(kCheckWellFormed);
-  Design::SingleWriteScope write(design);
+  Design::ExclusiveWriteScope write(design);
   ASSERT_TRUE(design.addModule(buildInverter(design, "zeta")).ok());
   ASSERT_TRUE(design.addModule(buildInverter(design, "alpha")).ok());
   ASSERT_TRUE(design.addModule(Module()).ok());  // anonymous: module 2
@@ -889,7 +890,7 @@ TEST(DesignTopTest, SeveralRootsListTheCandidatesInModIdOrder)
 TEST(DesignTopTest, NoCandidateIsAnError)
 {
   Design design(kCheckWellFormed);
-  Design::SingleWriteScope write(design);
+  Design::ExclusiveWriteScope write(design);
   EXPECT_EQ(design.top().status().code(),
             absl::StatusCode::kFailedPrecondition);  // empty design
 
@@ -904,7 +905,7 @@ TEST(DesignTopTest, NoCandidateIsAnError)
 TEST(DesignTopTest, EveryModuleInstantiatedLeavesNoTop)
 {
   Design design(kCheckWellFormed);
-  Design::SingleWriteScope write(design);
+  Design::ExclusiveWriteScope write(design);
   // a and b instantiate each other (ill-formed, but a valid table).
   const ModId a = *design.addModule(buildParent(design, "a", ModId(1)));
   ASSERT_TRUE(design.addModule(buildParent(design, "b", a)).ok());
@@ -917,7 +918,7 @@ TEST(DesignTopTest, EveryModuleInstantiatedLeavesNoTop)
 TEST(DesignTopTest, UnusedBlackboxesAndOperatorImplsAreNotRoots)
 {
   Design design(kCheckWellFormed);
-  Design::SingleWriteScope write(design);
+  Design::ExclusiveWriteScope write(design);
   const ModId box = *design.addModule(buildInverter(design, "box"));
   ASSERT_TRUE(design.setModuleAttributes(box, {.blackbox = true}).ok());
   addOperatorImpl(design, "add8");
@@ -928,7 +929,7 @@ TEST(DesignTopTest, UnusedBlackboxesAndOperatorImplsAreNotRoots)
 TEST(DesignTopTest, SetTopRejectsBadModulesAndReadOnlyMode)
 {
   Design design(kCheckWellFormed);
-  Design::SingleWriteScope write(design);
+  Design::ExclusiveWriteScope write(design);
   const ModId top = *design.addModule(buildInverter(design, "top"));
   const ModId gone = *design.addModule(buildInverter(design, "gone"));
   ASSERT_TRUE(design.removeModule(gone).ok());
@@ -952,7 +953,7 @@ TEST(DesignTopTest, SetTopRejectsBadModulesAndReadOnlyMode)
 TEST(DesignTopTest, TheStoredTopCannotBeRemoved)
 {
   Design design(kCheckWellFormed);
-  Design::SingleWriteScope write(design);
+  Design::ExclusiveWriteScope write(design);
   const ModId top = *design.addModule(buildInverter(design, "top"));
   ASSERT_TRUE(design.setTop(top).ok());
   EXPECT_EQ(design.removeModule(top).code(),
@@ -972,7 +973,7 @@ TEST(DesignTopTest, TheStoredTopCannotBeRemoved)
 TEST(DesignTopTest, WellFormedChecksTheStoredTop)
 {
   Design design(kCheckWellFormed);
-  Design::SingleWriteScope write(design);
+  Design::ExclusiveWriteScope write(design);
   const ModId leaf = *design.addModule(buildInverter(design, "leaf"));
   const ModId top = *design.addModule(buildParent(design, "top", leaf));
   const ModId impl = addOperatorImpl(design, "add8");
@@ -1001,7 +1002,7 @@ TEST(DesignTopTest, WellFormedChecksTheStoredTop)
 TEST(DesignTopTest, ChecksumCoversTheStoredTop)
 {
   Design design(kCheckWellFormed);
-  Design::SingleWriteScope write(design);
+  Design::ExclusiveWriteScope write(design);
   const ModId leaf = *design.addModule(buildInverter(design, "leaf"));
   const ModId top = *design.addModule(buildParent(design, "top", leaf));
   const uint64_t unset = design.checksum();

@@ -430,7 +430,7 @@ class WellFormedChecker
     if (r.flags.is_signed && !hasSignedFlag(op)) {
       return fail(id, "signed flag on an op without signedness");
     }
-    if (r.flags.reserved != 0) {
+    if (r.flags.reserved) {
       return fail(id, "reserved flag bits set");
     }
     if (r.flags.mark1 || r.flags.mark2) {

@@ -12,9 +12,8 @@
 #include "absl/status/statusor.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "helpers/TestDesignOptions.h"
+#include "helpers/LirTestUtils.h"
 #include "helpers/TestLiberty.h"
-#include "helpers/TestModules.h"
 #include "helpers/WellFormedFixtures.h"
 #include "syn/lir/ConstPool.h"
 #include "syn/lir/Design.h"
@@ -492,7 +491,7 @@ TEST_F(WellFormedTest, ReportsResetNormalFormViolations)
   // not an assert in the pool.
   {
     ConstPool other;
-    other.setMode(TableMode::kSingleWrite);
+    other.setMode(TableMode::kExclusiveWrite);
     const ConstId unknown = other.internUint(40, 0b0110);
     ASSERT_EQ(unknown.rawIndex(), 0u);
     ASSERT_EQ(design_.consts().size(), 0u);
@@ -557,7 +556,7 @@ TEST(WellFormedDesignTest, SelfAndMutualInstantiation)
 {
   {
     Design design(kCheckWellFormed);
-    Design::SingleWriteScope write(design);
+    Design::ExclusiveWriteScope write(design);
     ModuleBuilder self(design.names().intern("self"));
     self.add(Op::kInst, 0, {}, 0);  // it will be ModId 0
     ASSERT_TRUE(design.addModule(*std::move(self).finish()).ok());
@@ -568,7 +567,7 @@ TEST(WellFormedDesignTest, SelfAndMutualInstantiation)
   }
   {
     Design design(kCheckWellFormed);
-    Design::SingleWriteScope write(design);
+    Design::ExclusiveWriteScope write(design);
     ModuleBuilder a(design.names().intern("a"));
     a.add(Op::kInst, 0, {}, 1);
     ModuleBuilder b(design.names().intern("b"));
@@ -584,7 +583,7 @@ TEST(WellFormedDesignTest, WorksInReadOnlyMode)
 {
   Design design(kCheckWellFormed);
   {
-    Design::SingleWriteScope write(design);
+    Design::ExclusiveWriteScope write(design);
     ModuleBuilder b(design.names().intern("m"));
     b.addPo(pn(design), b.add(Op::kNot, 1, {b.addPi(pn(design), 1)}));
     ASSERT_TRUE(design.addModule(*std::move(b).finish()).ok());
@@ -913,7 +912,7 @@ TEST_F(WellFormedTest, ReportsUnknownPoolReferences)
   const ConstId forty = design_.consts().internUint(40, 1);
   ASSERT_EQ(forty.rawIndex(), 0u);
   ConstPool other;
-  other.setMode(TableMode::kSingleWrite);
+  other.setMode(TableMode::kExclusiveWrite);
   const ConstId wide48 = other.internUint(48, 1);  // index 0, 48 bits
   ConstId far;
   for (int i = 0; i < 4; ++i) {

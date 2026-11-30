@@ -75,7 +75,7 @@ absl::StatusOr<ModId> Design::addModule(Module&& module)
     return absl::FailedPreconditionError(
         "addModule() called while the design is read-only");
   }
-  absl::MutexLockMaybe lock(lockModulesIfParallel());
+  absl::MutexLockMaybe lock(lockModulesIfConcurrent());
   return addModuleUnlocked(std::move(module));
 }
 
@@ -170,7 +170,7 @@ absl::Status Design::removeModule(ModId id)
   }
   absl::StatusOr<bool> had_impl;
   {
-    absl::MutexLockMaybe lock(lockModulesIfParallel());
+    absl::MutexLockMaybe lock(lockModulesIfConcurrent());
     had_impl = removeModuleUnlocked(id);
   }
   if (!had_impl.ok()) {
@@ -267,7 +267,7 @@ absl::Status Design::setTop(ModId id)
     return absl::FailedPreconditionError(
         "setTop() called while the design is read-only");
   }
-  absl::MutexLockMaybe lock(lockModulesIfParallel());
+  absl::MutexLockMaybe lock(lockModulesIfConcurrent());
   if (!id.isValid() || id.value() >= static_cast<uint32_t>(moduleCount())) {
     return absl::InvalidArgumentError(
         absl::StrCat("setTop(): no module with id ", id.value()));
@@ -296,15 +296,15 @@ absl::Status Design::setTop(ModId id)
 void Design::clearTop()
 {
   assert(isModulesWritable() && "Design::clearTop() needs write mode");
-  absl::MutexLockMaybe lock(lockModulesIfParallel());
+  absl::MutexLockMaybe lock(lockModulesIfConcurrent());
   storeTop(std::nullopt);
 }
 
 absl::StatusOr<ModId> Design::top() const
 {
   // The computed root would depend on thread scheduling.
-  assert(!isModulesParallelWrite()
-         && "Design::top() cannot be called in parallel write mode");
+  assert(!isModulesConcurrentWrite()
+         && "Design::top() cannot be called in concurrent write mode");
   if (const std::optional<ModId> stored = storedTop(); stored.has_value()) {
     return *stored;
   }
@@ -468,7 +468,7 @@ int Design::moduleCount() const
 
 std::optional<ModId> Design::storedTop() const
 {
-  absl::MutexLockMaybe lock(lockModulesIfParallel());
+  absl::MutexLockMaybe lock(lockModulesIfConcurrent());
   return top_;
 }
 
@@ -479,36 +479,36 @@ void Design::storeTop(std::optional<ModId> top)
 
 Module& Design::module(ModId id)
 {
-  absl::MutexLockMaybe lock(lockModulesIfParallel());
+  absl::MutexLockMaybe lock(lockModulesIfConcurrent());
   return moduleAt(id);
 }
 
 const Module& Design::module(ModId id) const
 {
-  absl::MutexLockMaybe lock(lockModulesIfParallel());
+  absl::MutexLockMaybe lock(lockModulesIfConcurrent());
   return moduleAt(id);
 }
 
 ModId Design::findModule(NameId name) const
 {
   // The result would depend on thread scheduling; locked so it cannot race.
-  assert(!isModulesParallelWrite()
-         && "Design::findModule() cannot be called in parallel write mode");
-  absl::MutexLockMaybe lock(lockModulesIfParallel());
+  assert(!isModulesConcurrentWrite()
+         && "Design::findModule() cannot be called in concurrent write mode");
+  absl::MutexLockMaybe lock(lockModulesIfConcurrent());
   return lookup(name);
 }
 
 ModId Design::findModule(std::string_view name) const
 {
-  assert(!isModulesParallelWrite()
-         && "Design::findModule() cannot be called in parallel write mode");
+  assert(!isModulesConcurrentWrite()
+         && "Design::findModule() cannot be called in concurrent write mode");
   const NameId id = names_.find(name);
   return id.isValid() ? findModule(id) : ModId();
 }
 
 int Design::numModules() const
 {
-  absl::MutexLockMaybe lock(lockModulesIfParallel());
+  absl::MutexLockMaybe lock(lockModulesIfConcurrent());
   return moduleCount();
 }
 

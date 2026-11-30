@@ -79,21 +79,13 @@ cc_test(
     ],
 )
 
-# kCheckWellFormed: the DesignOptions every test builds its designs with.
+# Core L-IR test utilities: kCheckWellFormed, addModuleOrFail, and
+# ModuleCapacity.
 cc_library(
-    name = "test_design_options",
+    name = "lir_test_utils",
     testonly = True,
-    hdrs = ["helpers/TestDesignOptions.h"],
-    includes = ["."],
-    deps = ["//openroad/syn/src/lir"],
-)
-
-# addModuleOrFail, and the ModuleCapacity guard.
-cc_library(
-    name = "test_modules",
-    testonly = True,
-    srcs = ["helpers/TestModules.cc"],
-    hdrs = ["helpers/TestModules.h"],
+    srcs = ["helpers/LirTestUtils.cc"],
+    hdrs = ["helpers/LirTestUtils.h"],
     includes = ["."],
     deps = [
         "//openroad/syn/src/lir",
@@ -116,7 +108,7 @@ cc_test(
     name = "module_builder_test",
     srcs = ["TestModuleBuilder.cc"],
     deps = [
-        ":test_modules",
+        ":lir_test_utils",
         "//openroad/syn/src/lir",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:statusor",
@@ -153,9 +145,8 @@ cc_test(
     name = "design_test",
     srcs = ["TestDesign.cc"],
     deps = [
-        ":test_design_options",
+        ":lir_test_utils",
         ":test_liberty",
-        ":test_modules",
         "//openroad/sta:opensta_lib",
         "//openroad/syn/src/lir",
         "//openroad/utl",
@@ -174,7 +165,7 @@ cc_library(
     hdrs = ["helpers/WellFormedFixtures.h"],
     includes = ["."],
     deps = [
-        ":test_design_options",
+        ":lir_test_utils",
         ":test_liberty",
         "//openroad/sta:opensta_lib",
         "//openroad/syn/src/lir",
@@ -189,9 +180,8 @@ cc_test(
     name = "well_formed_test",
     srcs = ["TestWellFormed.cc"],
     deps = [
-        ":test_design_options",
+        ":lir_test_utils",
         ":test_liberty",
-        ":test_modules",
         ":well_formed_fixtures",
         "//openroad/sta:opensta_lib",
         "//openroad/syn/src/lir",

@@ -50,8 +50,8 @@ struct ObjFlags
   // Has an entry in the source location table (Module::objSourceLoc). Dead
   // objects keep it until Editor::compact().
   bool has_loc : 1;
-  // Reserved for persistent flags. Zero.
-  uint8_t reserved : 1;
+  // Reserved for persistent flags. False.
+  bool reserved : 1;
   // Scratch marks; prefer a pass-local vector. Only a pass that holds the
   // Editor exclusively may use them, and it must clear them before
   // returning. Not thread-safe.
@@ -177,9 +177,6 @@ struct ModuleAttributes
   bool operator==(const ModuleAttributes&) const = default;
 };
 
-// Object attributes: ObjAttributes (ObjAttributes.h), stored behind
-// ObjFlags::has_attr; see objAttributes().
-
 class Module
 {
  public:
@@ -246,9 +243,9 @@ class Module
   RegClassId regClassId(ObjId reg_out) const;
   // Owner of a kFan (a kInst, kCell or kRegOut): its only fanin.
   ObjId fanOwner(ObjId fan) const;
-  // Output of its owner that a kFan carries: an output port of the child
-  // of a kInst, a Liberty output pin of a kCell or mapped kRegOut, or a
-  // RegOutput of a generic kRegOut (see fanRegOutput()).
+  // Output index of its owner that a kFan carries: an output port index of the
+  // child of a kInst, a Liberty output pin index of a kCell or mapped kRegOut,
+  // or a RegOutput of a generic kRegOut (see fanRegOutput()).
   int fanOutput(ObjId fan) const;
   // Output (QN or scan-out) that a kFan of a generic kRegOut carries.
   RegOutput fanRegOutput(ObjId fan) const;
@@ -259,9 +256,7 @@ class Module
   // Po objects in port order; portIndex(po) is the index in this list.
   std::span<const ObjId> outputs() const ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // Port names are part of the interface: every port of a well-formed module
-  // has one, unique among the module's inputs and outputs. They are stored
-  // by port, not in the object name column, so naming the ports does not
-  // allocate that column.
+  // has one, unique among the module's inputs and outputs.
   NameId inputName(int port) const;
   NameId outputName(int port) const;
 
@@ -278,7 +273,7 @@ class Module
   // its name names a net and is not its identity (not a kPi, kPo, kRegOut or
   // kLoopOut).
   bool takesNetName(ObjId id) const;
-  // Attributes of object `id`; none for most objects.
+  // Attributes of object `id` (ObjAttributes.h); none for most objects.
   ObjAttributes objAttributes(ObjId id) const;
   // True if some object (dead ones included) has attributes.
   bool hasObjAttributes() const { return !obj_attrs_.empty(); }
@@ -335,10 +330,9 @@ class Module
   size_t faninArenaSize() const { return fanins_.size(); }
   // Heap bytes held by this module (capacities, not sizes).
   size_t memoryBytes() const;
-  // Deterministic checksum of object `id`, from its id, fanin ids and the
-  // values (not handles) of its pooled data, resolved through `design`.
+  // Deterministic checksum of object `id` (ids and resolved pooled values).
   uint64_t objChecksum(const Design& design, ObjId id) const;
-  // Deterministic checksum of the module: metadata, ports and objects.
+  // Deterministic module checksum for debugging and divergence checks.
   uint64_t checksum(const Design& design) const;
 
  private:

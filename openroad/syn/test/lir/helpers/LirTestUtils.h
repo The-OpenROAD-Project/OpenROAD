@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-// Module helpers for L-IR tests: adding a built module to a design, and a
-// guard that lowers the module capacity.
+// Core L-IR test utilities: kCheckWellFormed, addModuleOrFail, and the
+// ModuleCapacity guard.
 
 #pragma once
 
@@ -12,6 +12,10 @@
 #include "syn/lir/ModuleBuilder.h"
 
 namespace syn::test {
+
+// Design options for L-IR tests, so install() and Editor::commit check each
+// edit.
+inline constexpr lir::DesignOptions kCheckWellFormed{.check_well_formed = true};
 
 // Finishes `builder` and adds the module to `design`. On failure, reports
 // it with ADD_FAILURE() and returns an invalid id.

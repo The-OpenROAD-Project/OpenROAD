@@ -15,7 +15,7 @@
 #include "absl/status/statusor.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "helpers/TestModules.h"
+#include "helpers/LirTestUtils.h"
 #include "syn/lir/ConstPool.h"
 #include "syn/lir/ConstView.h"
 #include "syn/lir/Design.h"
@@ -272,7 +272,7 @@ TEST(ModuleBuilderTest, SmallConstantsAreInline)
 TEST(ModuleBuilderTest, AddConstFromThePoolPicksInlineOrPooled)
 {
   ConstPool pool;
-  pool.setMode(TableMode::kSingleWrite);
+  pool.setMode(TableMode::kExclusiveWrite);
   const ConstId narrow_id = pool.internUint(16, 7);
   const ConstId wide_id = pool.internFill(100, LogicValue::kX);
   pool.setMode(TableMode::kReadOnly);  // adding existing values is a lookup
@@ -297,7 +297,7 @@ TEST(ModuleBuilderTest, AddConstFromThePoolPicksInlineOrPooled)
 TEST(ModuleBuilderTest, NewPooledValueInAReadOnlyPoolFails)
 {
   Design design;
-  const Design::SingleWriteScope write(design);
+  const Design::ExclusiveWriteScope write(design);
   ModId id;
   ObjId q;
   {
@@ -880,7 +880,7 @@ int countLoopOuts(const Module& m)
 TEST(ModuleBuilderTest, CutsSingleInstanceFeedbackCycle)
 {
   Design design;
-  const Design::SingleWriteScope write(design);
+  const Design::ExclusiveWriteScope write(design);
   // Child module with two independent paths: out0 = in0, out1 = in1.
   ModId child_id;
   {
@@ -924,7 +924,7 @@ TEST(ModuleBuilderTest, CutsSingleInstanceFeedbackCycle)
 TEST(ModuleBuilderTest, CutsMultiInstanceCycleAndPureGateCycle)
 {
   Design design;
-  const Design::SingleWriteScope write(design);
+  const Design::ExclusiveWriteScope write(design);
   ModId child_id;
   {
     ModuleBuilder cb(design.names().intern("child"));
@@ -973,7 +973,7 @@ TEST(ModuleBuilderTest, CutsMultiInstanceCycleAndPureGateCycle)
 TEST(ModuleBuilderTest, CutsCycleWithoutInstance)
 {
   Design design;
-  const Design::SingleWriteScope write(design);
+  const Design::ExclusiveWriteScope write(design);
   ModuleBuilder b(design.names().intern("ring"));
   const ObjId a = b.addPi(design.names().intern("a"), 1);
   const ObjId p = b.addPlaceholder(1);
@@ -997,7 +997,7 @@ TEST(ModuleBuilderTest, CutsCycleWithoutInstance)
 TEST(ModuleBuilderTest, CutsSelfLoopAndWordLevelCycle)
 {
   Design design;
-  const Design::SingleWriteScope write(design);
+  const Design::ExclusiveWriteScope write(design);
   {
     ModuleBuilder b(design.names().intern("self"));
     const ObjId p = b.addPlaceholder(1);
