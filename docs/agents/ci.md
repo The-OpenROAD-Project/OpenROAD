@@ -32,6 +32,9 @@ keep the other two.
 | `bazel-docs` | `bazelisk build //docs:man_pages` |
 | `bazel-nogui` | `bazelisk build --//:platform=cli //:openroad` |
 
+- `bazel-ci` includes every `//:lint_test` member: C++, Python, Tcl,
+  Bazel, and YAML format and lint. Run `bazelisk test //:lint_test` to
+  check these locally.
 - Flow tests are tagged `manual`, so `...` skips them; name them
   explicitly. Each checks `test/<design>_<platform>.metrics_limits`.
 - Jenkins also builds the Docker image on six Linux distros and
@@ -41,11 +44,7 @@ keep the other two.
   docs, nogui, and the Docker image builds still run.
 
 **GitHub Actions:**
-- C++ formatting across the repository (`bazelisk test //:fmt_cc_test`).
 - Clang-Tidy on the PR diff (see above).
-- Tcl lint, Bazel lint (buildifier), and Python format (black). Run
-  `bazelisk test //:lint_test` to check these locally, plus C++ and YAML
-  format.
 - `MODULE.bazel.lock` is up to date, generated ODB and web-bundle files
   are in sync, and no `.ok` file contains `Differences found`.
 - macOS Bazel build.
