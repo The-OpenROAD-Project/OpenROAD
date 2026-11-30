@@ -23,7 +23,6 @@ template class dbTable<_dbTechLayerImplantWidthRule>;
 bool _dbTechLayerImplantWidthRule::operator==(
     const _dbTechLayerImplantWidthRule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.layer_any != rhs.flags_.layer_any) {
     return false;
   }
@@ -58,7 +57,6 @@ bool _dbTechLayerImplantWidthRule::operator==(
   }
   // User Code End ==
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbTechLayerImplantWidthRule::operator<(

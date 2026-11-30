@@ -20,7 +20,7 @@
     {
       "name": "name_",
       "type": "uint32_t",
-      "flags": ["private", "no-destruct"]
+      "flags": ["private", "no-destruct", "cmpgt"]
     },
     {
       "name": "next_",

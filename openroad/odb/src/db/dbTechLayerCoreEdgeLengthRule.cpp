@@ -19,7 +19,6 @@ template class dbTable<_dbTechLayerCoreEdgeLengthRule>;
 bool _dbTechLayerCoreEdgeLengthRule::operator==(
     const _dbTechLayerCoreEdgeLengthRule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (min_length_ != rhs.min_length_) {
     return false;
   }
@@ -45,7 +44,6 @@ bool _dbTechLayerCoreEdgeLengthRule::operator==(
   }
   // User Code End ==
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbTechLayerCoreEdgeLengthRule::operator<(

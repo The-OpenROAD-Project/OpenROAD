@@ -5,7 +5,6 @@
 
 #include <fmt/base.h>
 #include <fmt/format.h>
-#include <string.h>  // NOLINT(modernize-deprecated-headers): for strdup()
 #include <unistd.h>
 
 #include <algorithm>
@@ -2018,7 +2017,7 @@ dbLevelShifter* dbBlock::findLevelShifter(const char* name) const
 dbModInst* dbBlock::findModInst(const char* path) const
 {
   char hier_delimiter[2] = {getHierarchyDelimiter(), '\0'};
-  char* _path = strdup(path);
+  char* _path = safe_strdup(path);
   dbModule* cur_mod = getTopModule();
   dbModInst* cur_inst = nullptr;
   char* token = strtok(_path, hier_delimiter);
@@ -2906,7 +2905,7 @@ void dbBlock::setCornerCount(int cornerCnt, int extDbCnt, const char* name_list)
     if (block->corner_name_list_) {
       free(block->corner_name_list_);
     }
-    block->corner_name_list_ = strdup(const_cast<char*>(name_list));
+    block->corner_name_list_ = safe_strdup(name_list);
   }
 }
 
@@ -2924,7 +2923,7 @@ void dbBlock::setCornerNameList(const char* name_list)
     free(block->corner_name_list_);
   }
 
-  block->corner_name_list_ = strdup(name_list);
+  block->corner_name_list_ = safe_strdup(name_list);
 }
 std::string dbBlock::getExtCornerName(const int corner) const
 {

@@ -3,8 +3,6 @@
 
 #include "dbMTerm.h"
 
-#include <string.h>  // NOLINT(modernize-deprecated-headers): for strdup()
-
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -12,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "dbCommon.h"
 #include "dbCore.h"
 #include "dbDatabase.h"
 #include "dbHashTable.hpp"  // IWYU pragma: keep
@@ -474,7 +473,7 @@ dbMTerm* dbMTerm::create(dbMaster* master,
   }
 
   _dbMTerm* mterm_impl = master_impl->mterm_tbl_->create();
-  mterm_impl->name_ = strdup(name);
+  mterm_impl->name_ = safe_strdup(name);
   mterm_impl->flags_.io_type = io_type.getValue();
   mterm_impl->flags_.shape_type = shape_type;
   master_impl->mterm_hash_.insert(mterm_impl);

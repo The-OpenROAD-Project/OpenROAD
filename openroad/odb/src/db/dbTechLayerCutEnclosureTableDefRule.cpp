@@ -38,11 +38,6 @@ static bool operator==(const dbTechLayerCutEnclosureTableDefRule::WidthRow& lhs,
 bool _dbTechLayerCutEnclosureTableDefRule::operator==(
     const _dbTechLayerCutEnclosureTableDefRule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
-  if (cut_class_ != rhs.cut_class_) {
-    return false;
-  }
-
   // User Code Begin ==
   if (default_rows_ != rhs.default_rows_) {
     return false;
@@ -51,8 +46,7 @@ bool _dbTechLayerCutEnclosureTableDefRule::operator==(
     return false;
   }
   // User Code End ==
-  return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
+  return cut_class_ == rhs.cut_class_;
 }
 
 bool _dbTechLayerCutEnclosureTableDefRule::operator<(

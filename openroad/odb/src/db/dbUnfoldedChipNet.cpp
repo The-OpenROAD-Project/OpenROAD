@@ -18,13 +18,7 @@ template class dbTable<_dbUnfoldedChipNet>;
 
 bool _dbUnfoldedChipNet::operator==(const _dbUnfoldedChipNet& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
-  if (chip_net_ != rhs.chip_net_) {
-    return false;
-  }
-
-  return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
+  return chip_net_ == rhs.chip_net_;
 }
 
 bool _dbUnfoldedChipNet::operator<(const _dbUnfoldedChipNet& rhs) const

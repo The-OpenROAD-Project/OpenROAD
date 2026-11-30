@@ -38,7 +38,6 @@ template class dbTable<_dbGroup>;
 
 bool _dbGroup::operator==(const _dbGroup& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.type != rhs.flags_.type) {
     return false;
   }
@@ -83,7 +82,6 @@ bool _dbGroup::operator==(const _dbGroup& rhs) const
   }
   // User Code End ==
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbGroup::operator<(const _dbGroup& rhs) const

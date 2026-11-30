@@ -25,7 +25,6 @@ template class dbTable<_dbUnfoldedChipRegionInst>;
 bool _dbUnfoldedChipRegionInst::operator==(
     const _dbUnfoldedChipRegionInst& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.effective_side_ != rhs.flags_.effective_side_) {
     return false;
   }
@@ -43,7 +42,6 @@ bool _dbUnfoldedChipRegionInst::operator==(
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbUnfoldedChipRegionInst::operator<(

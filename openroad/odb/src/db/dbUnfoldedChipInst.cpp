@@ -23,7 +23,6 @@ template class dbTable<_dbUnfoldedChipInst>;
 
 bool _dbUnfoldedChipInst::operator==(const _dbUnfoldedChipInst& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (name_ != rhs.name_) {
     return false;
   }
@@ -32,7 +31,6 @@ bool _dbUnfoldedChipInst::operator==(const _dbUnfoldedChipInst& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbUnfoldedChipInst::operator<(const _dbUnfoldedChipInst& rhs) const

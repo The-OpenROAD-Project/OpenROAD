@@ -17,7 +17,6 @@ template class dbTable<_dbChipRSeg>;
 
 bool _dbChipRSeg::operator==(const _dbChipRSeg& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (chip_net_ != rhs.chip_net_) {
     return false;
   }
@@ -35,7 +34,6 @@ bool _dbChipRSeg::operator==(const _dbChipRSeg& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbChipRSeg::operator<(const _dbChipRSeg& rhs) const

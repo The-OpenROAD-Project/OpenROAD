@@ -4,6 +4,8 @@
 // Generator Code Begin Cpp
 #include "dbModBTerm.h"
 
+#include <fmt/format.h>
+
 #include <cstdint>
 #include <cstdlib>
 
@@ -32,7 +34,6 @@ template class dbTable<_dbModBTerm>;
 
 bool _dbModBTerm::operator==(const _dbModBTerm& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (name_ != rhs.name_) {
     return false;
   }
@@ -65,7 +66,6 @@ bool _dbModBTerm::operator==(const _dbModBTerm& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbModBTerm::operator<(const _dbModBTerm& rhs) const
@@ -181,7 +181,7 @@ std::string dbModBTerm::getHierarchicalName() const
     return getName();
   }
 
-  return fmt::format("{}{}{}",  // NOLINT(misc-include-cleaner)
+  return fmt::format("{}{}{}",
                      parent->getModInst()->getHierarchicalName(),
                      block->getHierarchyDelimiter(),
                      getName());

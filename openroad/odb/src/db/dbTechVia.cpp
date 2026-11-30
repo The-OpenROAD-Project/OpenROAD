@@ -3,8 +3,6 @@
 
 #include "dbTechVia.h"
 
-#include <string.h>  // NOLINT(modernize-deprecated-headers): for strdup()
-
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -343,7 +341,7 @@ void dbTechVia::setPattern(const char* pattern)
     free(via->pattern_);
   }
 
-  via->pattern_ = strdup(pattern);
+  via->pattern_ = safe_strdup(pattern);
 }
 
 void dbTechVia::setViaParams(const dbViaParams& params)

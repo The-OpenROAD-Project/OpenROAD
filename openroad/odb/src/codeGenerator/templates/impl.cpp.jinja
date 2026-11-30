@@ -18,7 +18,11 @@ namespace odb {
     
   bool _{{klass.name}}::operator==(const _{{klass.name}}& rhs) const
   {
-    // NOLINTBEGIN(readability-simplify-boolean-expr)
+    {% if klass.equal_fields | length == 1 %}
+    //User Code Begin ==
+    //User Code End ==
+    return {{klass.equal_fields[0].left}} == {{klass.equal_fields[0].right}};
+    {% else %}
     {% for eq in klass.equal_fields %}
     if ({{eq.left}} != {{eq.right}}) {
       return false;
@@ -28,14 +32,16 @@ namespace odb {
     //User Code Begin ==
     //User Code End ==
     return true;
-    // NOLINTEND(readability-simplify-boolean-expr)
+    {% endif %}
   }
 
   bool _{{klass.name}}::operator<(const _{{klass.name}}& rhs) const
   {
     {% if klass.less_fields | length == 1 %}
-    // NOLINTBEGIN(readability-simplify-boolean-expr)
-    {% endif %}
+    //User Code Begin <
+    //User Code End <
+    return {{klass.less_fields[0].left}} < {{klass.less_fields[0].right}};
+    {% else %}
     {% for less in klass.less_fields %}
     if ({{less.left}} >= {{less.right}}) {
       return false;
@@ -45,8 +51,6 @@ namespace odb {
     //User Code Begin <
     //User Code End <
     return true;
-    {% if klass.less_fields | length == 1 %}
-    // NOLINTEND(readability-simplify-boolean-expr)
     {% endif %}
   }
 
