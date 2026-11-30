@@ -1377,8 +1377,6 @@ class dbBlock : public dbObject
 
   void clearUserInstFlags();
 
-  odb::PtrMap<dbTechLayer, dbTechVia*> getDefaultVias() const;
-
   ///
   /// Destroy all the routing wires from signal and clock nets in this block.
   ///
@@ -5974,6 +5972,13 @@ class dbTech : public dbObject
   /// Get the technolgy vias. This includes non-default-rule-vias.
   ///
   dbSet<dbTechVia> getVias() const;
+
+  ///
+  /// Returns the default via for each bottom routing layer: the vias with
+  /// an OR_DEFAULT property, or the first via on each routing layer when
+  /// none has one.
+  ///
+  PtrMap<dbTechLayer, dbTechVia*> getDefaultVias() const;
 
   ///
   /// Find the technology via.

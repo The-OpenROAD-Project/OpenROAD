@@ -2525,7 +2525,7 @@ void GlobalRouter::computeTrackConsumption(
 std::vector<LayerId> GlobalRouter::findTransitionLayers()
 {
   odb::PtrMap<odb::dbTechLayer, odb::dbTechVia*> default_vias
-      = block_->getDefaultVias();
+      = block_->getTech()->getDefaultVias();
   std::vector<LayerId> transition_layers;
   for (const auto [tech_layer, via] : default_vias) {
     if (tech_layer->getRoutingLevel() > getMaxRoutingLayer()) {
@@ -5617,7 +5617,7 @@ static void getViaDims(
 std::vector<std::pair<int, int>> GlobalRouter::calcLayerPitches(int max_layer)
 {
   odb::PtrMap<odb::dbTechLayer, odb::dbTechVia*> default_vias
-      = block_->getDefaultVias();
+      = block_->getTech()->getDefaultVias();
   odb::dbTech* tech = db_->getTech();
   std::vector<std::pair<int, int>> pitches(tech->getRoutingLayerCount() + 1);
   for (auto const& [level, layer] : routing_layers_) {

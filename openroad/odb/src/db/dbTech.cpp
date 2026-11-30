@@ -31,6 +31,7 @@
 #include "dbTechViaGenerateRule.h"
 #include "dbTechViaLayerRule.h"
 #include "dbTechViaRule.h"
+#include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbObject.h"
 #include "odb/dbSet.h"
@@ -534,6 +535,50 @@ dbSet<dbTechVia> dbTech::getVias() const
 {
   const _dbTech* tech = impl(this);
   return dbSet<dbTechVia>(tech, tech->via_tbl_);
+}
+
+PtrMap<dbTechLayer, dbTechVia*> dbTech::getDefaultVias() const
+{
+  dbSet<dbTechVia> vias = getVias();
+  PtrMap<dbTechLayer, dbTechVia*> default_vias;
+
+  for (dbTechVia* via : vias) {
+    dbStringProperty* prop = dbStringProperty::find(via, "OR_DEFAULT");
+
+    if (prop == nullptr) {
+      continue;
+    }
+    default_vias[via->getBottomLayer()] = via;
+  }
+
+  if (default_vias.empty()) {
+    utl::Logger* logger = getImpl()->getLogger();
+    debugPrint(
+        logger, utl::ODB, "get_default_vias", 1, "No OR_DEFAULT vias defined.");
+    for (dbTechVia* via : vias) {
+      dbTechLayer* tech_layer = via->getBottomLayer();
+      if (tech_layer != nullptr && tech_layer->getRoutingLevel() != 0
+          && !default_vias.contains(tech_layer)) {
+        debugPrint(logger,
+                   utl::ODB,
+                   "get_default_vias",
+                   1,
+                   "Via for layers {} and {}: {}",
+                   via->getBottomLayer()->getName(),
+                   via->getTopLayer()->getName(),
+                   via->getName());
+        default_vias[tech_layer] = via;
+        debugPrint(logger,
+                   utl::ODB,
+                   "get_default_vias",
+                   1,
+                   "Using via {} as default.",
+                   via->getConstName());
+      }
+    }
+  }
+
+  return default_vias;
 }
 
 dbTechVia* dbTech::findVia(const char* name) const
