@@ -85,6 +85,7 @@ struct NegCell
   bool fixed{false};
   int fence_id{-1};   // -1 → default region
   bool legal{false};  // updated each negotiation iteration
+  uint32_t legal_gen{0};
 };
 
 // ---------------------------------------------------------------------------
@@ -199,6 +200,9 @@ class NegotiationLegalizer
   void debugPause(const std::string& msg);
 
   [[nodiscard]] bool isCellLegal(int cell_idx) const;
+  void markFootprintDirty(int cell_idx, int x, int y);
+  [[nodiscard]] bool isCellDirty(int cell_idx) const;
+  void refreshDirtyCellLegality();
 
   // Negotiation pass
   void runNegotiation(const std::vector<int>& illegalCells);
@@ -349,6 +353,11 @@ class NegotiationLegalizer
   // Per-pixel "already bumped this call" marker for updateHistoryCosts().
   std::vector<uint32_t> hist_seen_stamp_;
   uint32_t hist_gen_{0};
+  int dirty_tiles_w_{0};
+  int drc_halo_x_{2};
+  int drc_halo_dbu_y_{0};
+  uint32_t dirty_gen_{1};
+  std::vector<uint32_t> dirty_tile_gen_;
 
   int current_iter_{0};  // updated at the start of each negotiationIter call
 

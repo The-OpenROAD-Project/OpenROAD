@@ -1312,6 +1312,7 @@ void PlacementDRC::makeCellEdgeSpacingTable(odb::dbTech* tech)
     edge_spacing_table_[idx2][idx1] = entry;
     max_edge_spacing_[idx1] = std::max(max_edge_spacing_[idx1], spc);
     max_edge_spacing_[idx2] = std::max(max_edge_spacing_[idx2], spc);
+    max_spacing_ = std::max(max_spacing_, spc);
   }
 }
 

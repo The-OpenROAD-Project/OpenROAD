@@ -155,14 +155,27 @@ void NegotiationLegalizer::legalize()
   // Sync all movable cells to the DPL Grid so PlacementDRC neighbour
   // lookups see the correct placement state.
   syncAllCellsToDplGrid();
+  dirty_tiles_w_ = grid_w_ / 8 + 1;
+  dirty_tile_gen_.assign(dirty_tiles_w_ * (grid_h_ / 8 + 1), 0);
+  ++dirty_gen_;
+  int max_pad = 2;
+  const Grid* g = dpl_grid_;
   for (int i = 0; i < static_cast<int>(cells_.size()); ++i) {
+    if (const Node* node = cells_[i].node; node && g) {
+      max_pad = std::max(max_pad,
+                         (g->gridPaddedWidth(node) - g->gridWidth(node)).v);
+    }
     if (!cells_[i].fixed) {
       cells_[i].legal = isCellLegal(i);
+      cells_[i].legal_gen = dirty_gen_;
       if (!cells_[i].legal) {
         illegal.push_back(i);
       }
     }
   }
+  const int spc = drc_engine_ ? drc_engine_->getMaxSpacing() : 0;
+  drc_halo_x_ = max_pad + (spc > 0 ? spc / site_width_ + 3 : 0);
+  drc_halo_dbu_y_ = spc > 0 ? spc + 1 : 0;
   debugPrint(
       logger_, utl::DPL, "negotiation", 1, "{} illegal cells", illegal.size());
 
@@ -196,6 +209,7 @@ void NegotiationLegalizer::legalize()
   // is correctly painted so subsequent DRC checks (numViolations, etc.)
   // see the true placement state.
   syncAllCellsToDplGrid();
+  refreshDirtyCellLegality();
 
   debugPause("Pause after negotiation pass");
 
@@ -1104,6 +1118,57 @@ int NegotiationLegalizer::maxDisplacement() const
     }
   }
   return mx;
+}
+
+void NegotiationLegalizer::markFootprintDirty(const int cell_idx,
+                                              const int x,
+                                              const int y)
+{
+  const NegCell& c = cells_[cell_idx];
+  const Grid* g = dpl_grid_;
+  const int y0 = drc_halo_dbu_y_ > 0
+                     ? g->gridSnapDownY(DbuY{row_y_dbu_[y] - drc_halo_dbu_y_}).v
+                     : y;
+  const int y1
+      = drc_halo_dbu_y_ > 0
+            ? g->gridEndY(DbuY{row_y_dbu_[y + c.height] + drc_halo_dbu_y_}).v
+            : y + c.height;
+  const int tx_hi = std::min(grid_w_ - 1, x + c.width + drc_halo_x_) / 8;
+  const int ty_hi = std::min(grid_h_ - 1, y1 + 2) / 8;
+  for (int ty = std::max(0, y0 - 2) / 8; ty <= ty_hi; ++ty) {
+    for (int tx = std::max(0, x - drc_halo_x_) / 8; tx <= tx_hi; ++tx) {
+      dirty_tile_gen_[ty * dirty_tiles_w_ + tx] = dirty_gen_;
+    }
+  }
+}
+
+bool NegotiationLegalizer::isCellDirty(const int cell_idx) const
+{
+  const NegCell& c = cells_[cell_idx];
+  if (c.legal_gen == 0) {
+    return true;
+  }
+  const int tx_hi = std::clamp(c.x + c.width - 1, 0, grid_w_ - 1) / 8;
+  const int ty_hi = std::clamp(c.y + c.height - 1, 0, grid_h_ - 1) / 8;
+  for (int ty = std::clamp(c.y, 0, grid_h_ - 1) / 8; ty <= ty_hi; ++ty) {
+    for (int tx = std::clamp(c.x, 0, grid_w_ - 1) / 8; tx <= tx_hi; ++tx) {
+      if (dirty_tile_gen_[ty * dirty_tiles_w_ + tx] >= c.legal_gen) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+void NegotiationLegalizer::refreshDirtyCellLegality()
+{
+  const uint32_t gen = ++dirty_gen_;
+  for (int i = 0; i < static_cast<int>(cells_.size()); ++i) {
+    if (!cells_[i].fixed && isCellDirty(i)) {
+      cells_[i].legal = isCellLegal(i);
+      cells_[i].legal_gen = gen;
+    }
+  }
 }
 
 int NegotiationLegalizer::numViolations() const
