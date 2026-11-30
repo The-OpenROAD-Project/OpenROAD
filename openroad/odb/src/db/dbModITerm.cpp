@@ -4,6 +4,8 @@
 // Generator Code Begin Cpp
 #include "dbModITerm.h"
 
+#include <fmt/format.h>
+
 #include <cstdlib>
 
 #include "dbBlock.h"
@@ -183,7 +185,7 @@ std::string dbModITerm::getHierarchicalName() const
     return getName();
   }
 
-  return fmt::format("{}{}{}",  // NOLINT(misc-include-cleaner)
+  return fmt::format("{}{}{}",
                      modinst->getHierarchicalName(),
                      block->getHierarchyDelimiter(),
                      getName());
