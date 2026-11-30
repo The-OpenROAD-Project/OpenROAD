@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -43,6 +44,11 @@ class MBFFTestPeer
   }
 
   static void ReadLibs(MBFF* uut) { uut->ReadLibs(); }
+
+  static MBFF::DataToOutputsMap GetPinMapping(MBFF* uut, odb::dbInst* tray)
+  {
+    return uut->GetPinMapping(tray);
+  }
 
   static void KMeans(MBFF* uut,
                      const std::vector<Flop>& flops,
@@ -203,6 +209,32 @@ TEST_F(MBFFTestFixture, RegisterAndLatchTraysUseDifferentMasks)
   // Then their sequential behavior must keep them in separate candidate pools.
   EXPECT_FALSE(
       MBFFTestPeer::HaveSameMask(mbff_.get(), register_tray, latch_tray));
+}
+
+TEST_F(MBFFTestFixture, PinMappingPairsEachDataPinWithItsOwnOutput)
+{
+  // Given a tray whose output bundle lists its members as (Q1, Q0), while
+  // D0 -> B0 -> Q0 and D1 -> B1 -> Q1 through separate ff groups.
+  loadLibaryLef(db_->getTech(),
+                "mbff_member_order",
+                getFilePath("openroad/openroad/gpl/test/library/test/"
+                            "mbff_member_order.lef"));
+  readLiberty(getFilePath(
+      "openroad/openroad/gpl/test/library/test/mbff_member_order.lib"));
+  odb::dbInst* tray = CreateTmpCell("tray", "mbff_member_order", "MBFF2QR");
+
+  // Then each D pin must map to the output of its own state, not to the
+  // output at the same position in port order.
+  std::map<std::string, std::string> d_to_q;
+  for (const auto& [d, outputs] :
+       MBFFTestPeer::GetPinMapping(mbff_.get(), tray)) {
+    ASSERT_NE(outputs.q, nullptr);
+    EXPECT_EQ(outputs.qn, nullptr);
+    d_to_q[d->name()] = outputs.q->name();
+  }
+  const std::map<std::string, std::string> expected
+      = {{"D0", "Q0"}, {"D1", "Q1"}};
+  EXPECT_EQ(d_to_q, expected);
 }
 
 TEST_F(MBFFTestFixture, ReadLibsSuccessfullyProcessesTestCells)
