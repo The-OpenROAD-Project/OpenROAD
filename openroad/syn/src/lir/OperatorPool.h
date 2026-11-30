@@ -49,7 +49,7 @@ class OperatorPool
   size_t size() const;
 
   // Returns the cached module for `key`, or an invalid id. Prefer
-  // Design::findOperatorModule. Not allowed in parallel-write mode.
+  // Design::findOperatorModule. Not allowed in concurrent-write mode.
   ModId findModule(const OperatorKey& key) const;
   // Caches `module` for `key`, replacing any previous entry (write mode).
   void cacheModule(const OperatorKey& key, ModId module);
@@ -62,14 +62,17 @@ class OperatorPool
   TableMode mode() const { return mode_.load(std::memory_order_relaxed); }
   bool isReadOnly() const { return mode() == TableMode::kReadOnly; }
   bool isWritable() const { return mode() != TableMode::kReadOnly; }
-  bool isParallelWrite() const { return mode() == TableMode::kParallelWrite; }
+  bool isConcurrentWrite() const
+  {
+    return mode() == TableMode::kConcurrentWrite;
+  }
   // Call only while no other thread uses the pool.
   void setMode(TableMode mode) { mode_.store(mode, std::memory_order_relaxed); }
 
  private:
-  absl::Mutex* lockIfParallel() const
+  absl::Mutex* lockIfConcurrent() const
   {
-    return isParallelWrite() ? &mutex_ : nullptr;
+    return isConcurrentWrite() ? &mutex_ : nullptr;
   }
   // Unlocked: the caller holds `mutex_` or no other thread is writing.
   OpSpecId lookup(const OpSpec& spec) const ABSL_NO_THREAD_SAFETY_ANALYSIS;
