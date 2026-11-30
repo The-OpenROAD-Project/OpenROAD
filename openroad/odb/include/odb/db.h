@@ -336,6 +336,14 @@ class dbBox : public dbObject
                        uint32_t mask = 0);
 
   ///
+  /// Same as above, with the box given as a Rect.
+  ///
+  static dbBox* create(dbBPin* bpin,
+                       dbTechLayer* layer,
+                       const Rect& rect,
+                       uint32_t mask = 0);
+
+  ///
   /// Add a box to a block-via.
   ///
   static dbBox* create(dbVia* via,
@@ -346,6 +354,11 @@ class dbBox : public dbObject
                        int y2);
 
   ///
+  /// Same as above, with the box given as a Rect.
+  ///
+  static dbBox* create(dbVia* via, dbTechLayer* layer, const Rect& rect);
+
+  ///
   /// Add an obstruction to a master.
   ///
   static dbBox* create(dbMaster* master,
@@ -354,6 +367,11 @@ class dbBox : public dbObject
                        int y1,
                        int x2,
                        int y2);
+
+  ///
+  /// Same as above, with the box given as a Rect.
+  ///
+  static dbBox* create(dbMaster* master, dbTechLayer* layer, const Rect& rect);
 
   ///
   /// Add a via obstrction to a master.
@@ -372,9 +390,19 @@ class dbBox : public dbObject
                        int y2);
 
   ///
+  /// Same as above, with the box given as a Rect.
+  ///
+  static dbBox* create(dbMPin* pin, dbTechLayer* layer, const Rect& rect);
+
+  ///
   /// Add a wire-shape to a polygon.
   ///
   static dbBox* create(dbPolygon* pbox, int x1, int y1, int x2, int y2);
+
+  ///
+  /// Same as above, with the box given as a Rect.
+  ///
+  static dbBox* create(dbPolygon* pbox, const Rect& rect);
 
   ///
   /// Add a via obstrction to a master-pin.
@@ -393,14 +421,29 @@ class dbBox : public dbObject
                        int y2);
 
   ///
+  /// Same as above, with the box given as a Rect.
+  ///
+  static dbBox* create(dbTechVia* via, dbTechLayer* layer, const Rect& rect);
+
+  ///
   /// Add a boundary to a region
   ///
   static dbBox* create(dbRegion* region, int x1, int y1, int x2, int y2);
 
   ///
+  /// Same as above, with the box given as a Rect.
+  ///
+  static dbBox* create(dbRegion* region, const Rect& rect);
+
+  ///
   /// Create a halo on an instance.
   ///
   static dbBox* create(dbInst* inst, int x1, int y1, int x2, int y2);
+
+  ///
+  /// Same as above, with the box given as a Rect.
+  ///
+  static dbBox* create(dbInst* inst, const Rect& rect);
 
   // Destroy box
   static void destroy(dbBox* box);
@@ -513,6 +556,16 @@ class dbSBox : public dbBox
                         int y1,
                         int x2,
                         int y2,
+                        dbWireShapeType type,
+                        Direction dir = UNDEFINED,
+                        int width = 0);
+
+  ///
+  /// Same as above, with the box given as a Rect.
+  ///
+  static dbSBox* create(dbSWire* swire,
+                        dbTechLayer* layer,
+                        const Rect& rect,
                         dbWireShapeType type,
                         Direction dir = UNDEFINED,
                         int width = 0);
@@ -1377,8 +1430,6 @@ class dbBlock : public dbObject
 
   void clearUserInstFlags();
 
-  odb::PtrMap<dbTechLayer, dbTechVia*> getDefaultVias() const;
-
   ///
   /// Destroy all the routing wires from signal and clock nets in this block.
   ///
@@ -2066,6 +2117,13 @@ class dbNet : public dbObject
   /// Returns true if this dbNet has its pins connected by abutment
   ///
   bool isConnectedByAbutment() const;
+
+  ///
+  /// Returns true if the signal routers own this net's routing: it is not a
+  /// supply or special net, has no special wires, and isn't connected by
+  /// abutment.
+  ///
+  bool needsSignalRouting() const;
 
   ///
   /// returns true if there are BTerms on net
@@ -4114,6 +4172,14 @@ class dbObstruction : public dbObject
                                dbInst* inst = nullptr);
 
   ///
+  /// Same as above, with the box given as a Rect.
+  ///
+  static dbObstruction* create(dbBlock* block,
+                               dbTechLayer* layer,
+                               const Rect& rect,
+                               dbInst* inst = nullptr);
+
+  ///
   /// Translate a database-id back to a pointer.
   ///
   static dbObstruction* getObstruction(dbBlock* block, uint32_t oid);
@@ -4196,6 +4262,13 @@ class dbBlockage : public dbObject
                             int y1,
                             int x2,
                             int y2,
+                            dbInst* inst = nullptr);
+
+  ///
+  /// Same as above, with the box given as a Rect.
+  ///
+  static dbBlockage* create(dbBlock* block,
+                            const Rect& rect,
                             dbInst* inst = nullptr);
 
   static void destroy(dbBlockage* blockage);
@@ -5056,6 +5129,15 @@ class dbFill : public dbObject
                         int y1,
                         int x2,
                         int y2);
+
+  ///
+  /// Same as above, with the box given as a Rect.
+  ///
+  static dbFill* create(dbBlock* block,
+                        bool needs_opc,
+                        uint32_t mask_number,
+                        dbTechLayer* layer,
+                        const Rect& rect);
 
   ///
   /// Destroy a fill.
@@ -5967,6 +6049,13 @@ class dbTech : public dbObject
   /// Get the technolgy vias. This includes non-default-rule-vias.
   ///
   dbSet<dbTechVia> getVias() const;
+
+  ///
+  /// Returns the default via for each bottom routing layer: the vias with
+  /// an OR_DEFAULT property, or the first via on each routing layer when
+  /// none has one.
+  ///
+  PtrMap<dbTechLayer, dbTechVia*> getDefaultVias() const;
 
   ///
   /// Find the technology via.

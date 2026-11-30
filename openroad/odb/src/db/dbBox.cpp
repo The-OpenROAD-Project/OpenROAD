@@ -795,6 +795,15 @@ dbBox* dbBox::create(dbBPin* bpin,
   return pub(box);
 }
 
+dbBox* dbBox::create(dbBPin* bpin,
+                     dbTechLayer* layer,
+                     const Rect& rect,
+                     const uint32_t mask)
+{
+  return create(
+      bpin, layer, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax(), mask);
+}
+
 dbBox* dbBox::create(dbVia* via,
                      dbTechLayer* layer,
                      int x1,
@@ -848,6 +857,11 @@ dbBox* dbBox::create(dbVia* via,
   return pub(box);
 }
 
+dbBox* dbBox::create(dbVia* via, dbTechLayer* layer, const Rect& rect)
+{
+  return create(via, layer, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax());
+}
+
 dbBox* dbBox::create(dbMaster* master,
                      dbTechLayer* layer,
                      int x1,
@@ -867,6 +881,12 @@ dbBox* dbBox::create(dbMaster* master,
   box->next_box_ = master_impl->obstructions_;
   master_impl->obstructions_ = box->getOID();
   return pub(box);
+}
+
+dbBox* dbBox::create(dbMaster* master, dbTechLayer* layer, const Rect& rect)
+{
+  return create(
+      master, layer, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax());
 }
 
 dbBox* dbBox::create(dbMaster* master, dbTechVia* via, int x, int y)
@@ -915,6 +935,11 @@ dbBox* dbBox::create(dbPolygon* pbox, int x1, int y1, int x2, int y2)
   return pub(box);
 }
 
+dbBox* dbBox::create(dbPolygon* pbox, const Rect& rect)
+{
+  return create(pbox, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax());
+}
+
 dbBox* dbBox::create(dbMPin* pin,
                      dbTechLayer* layer,
                      int x1,
@@ -935,6 +960,11 @@ dbBox* dbBox::create(dbMPin* pin,
   box->next_box_ = pin_impl->geoms_;
   pin_impl->geoms_ = box->getOID();
   return pub(box);
+}
+
+dbBox* dbBox::create(dbMPin* pin, dbTechLayer* layer, const Rect& rect)
+{
+  return create(pin, layer, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax());
 }
 
 dbBox* dbBox::create(dbMPin* pin, dbTechVia* via, int x, int y)
@@ -1021,6 +1051,11 @@ dbBox* dbBox::create(dbTechVia* via,
   return pub(box);
 }
 
+dbBox* dbBox::create(dbTechVia* via, dbTechLayer* layer, const Rect& rect)
+{
+  return create(via, layer, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax());
+}
+
 dbBox* dbBox::create(dbRegion* region, int x1, int y1, int x2, int y2)
 {
   _dbRegion* region_impl = impl(region);
@@ -1040,6 +1075,11 @@ dbBox* dbBox::create(dbRegion* region, int x1, int y1, int x2, int y2)
   return pub(box);
 }
 
+dbBox* dbBox::create(dbRegion* region, const Rect& rect)
+{
+  return create(region, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax());
+}
+
 dbBox* dbBox::create(dbInst* inst, int x1, int y1, int x2, int y2)
 {
   _dbInst* inst_impl = impl(inst);
@@ -1056,6 +1096,11 @@ dbBox* dbBox::create(dbInst* inst, int x1, int y1, int x2, int y2)
   box->shape_.rect.reset(x1, y1, x2, y2);
   inst_impl->halo_ = box->getOID();
   return pub(box);
+}
+
+dbBox* dbBox::create(dbInst* inst, const Rect& rect)
+{
+  return create(inst, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax());
 }
 
 void dbBox::destroy(dbBox* box)

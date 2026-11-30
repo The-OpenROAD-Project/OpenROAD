@@ -138,6 +138,22 @@ dbFill* dbFill::create(dbBlock* block,
   return pub(fill);
 }
 
+dbFill* dbFill::create(dbBlock* block,
+                       const bool needs_opc,
+                       const uint32_t mask_number,
+                       dbTechLayer* layer,
+                       const Rect& rect)
+{
+  return create(block,
+                needs_opc,
+                mask_number,
+                layer,
+                rect.xMin(),
+                rect.yMin(),
+                rect.xMax(),
+                rect.yMax());
+}
+
 void dbFill::destroy(dbFill* fill)
 {
   _dbFill* fill_impl = impl(fill);

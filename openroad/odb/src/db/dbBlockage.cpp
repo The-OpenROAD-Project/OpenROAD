@@ -223,6 +223,12 @@ dbBlockage* dbBlockage::create(dbBlock* block,
   return pub(bkg);
 }
 
+dbBlockage* dbBlockage::create(dbBlock* block, const Rect& rect, dbInst* inst)
+{
+  return create(
+      block, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax(), inst);
+}
+
 void dbBlockage::destroy(dbBlockage* blockage)
 {
   _dbBlockage* bkg = impl(blockage);

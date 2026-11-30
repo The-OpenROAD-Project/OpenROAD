@@ -427,7 +427,7 @@ dbVia* dbVia::create(dbBlock* block,
     dbTechLayer* l = box->getTechLayer();
     Rect r = impl(box)->shape_.rect;
     t.apply(r);
-    dbBox::create(pub(via_impl), l, r.xMin(), r.yMin(), r.xMax(), r.yMax());
+    dbBox::create(pub(via_impl), l, r);
   }
 
   return pub(via_impl);
@@ -455,7 +455,7 @@ dbVia* dbVia::create(dbBlock* block,
     dbTechLayer* l = box->getTechLayer();
     Rect r = impl(box)->shape_.rect;
     t.apply(r);
-    dbBox::create(pub(via_impl), l, r.xMin(), r.yMin(), r.xMax(), r.yMax());
+    dbBox::create(pub(via_impl), l, r);
   }
 
   return pub(via_impl);
@@ -480,7 +480,7 @@ static dbVia* copyVia(dbBlock* block_, dbVia* via_, bool copyRotatedVia)
 
   for (dbBox* b : via_->getBoxes()) {
     dbTechLayer* l = b->getTechLayer();
-    dbBox::create(pub(cvia), l, b->xMin(), b->yMin(), b->xMax(), b->yMax());
+    dbBox::create(pub(cvia), l, b->getBox());
   }
 
   if (via->flags_.is_rotated) {
@@ -573,7 +573,7 @@ void create_via_boxes(_dbVia* via, const dbViaParams& P)
     Rect& r = *itr;
     r.moveDelta(-dx, -dy);
     r.moveDelta(P.getXOrigin(), P.getYOrigin());
-    dbBox::create(pub(via), cut_layer, r.xMin(), r.yMin(), r.xMax(), r.yMax());
+    dbBox::create(pub(via), cut_layer, r);
   }
 
   int minX = -dx;

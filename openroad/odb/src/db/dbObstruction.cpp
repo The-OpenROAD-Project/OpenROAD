@@ -378,6 +378,15 @@ dbObstruction* dbObstruction::create(dbBlock* block,
   return pub(obs);
 }
 
+dbObstruction* dbObstruction::create(dbBlock* block,
+                                     dbTechLayer* layer,
+                                     const Rect& rect,
+                                     dbInst* inst)
+{
+  return create(
+      block, layer, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax(), inst);
+}
+
 void dbObstruction::destroy(dbObstruction* obstruction)
 {
   _dbObstruction* obs = impl(obstruction);

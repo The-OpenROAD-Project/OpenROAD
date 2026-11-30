@@ -2363,11 +2363,7 @@ void dbBlock::setDieArea(const Polygon& new_area)
     std::vector<Rect> blockages;
     decompose_polygon(blockage_area.getPoints(), blockages);
     for (odb::Rect& blockage_rect : blockages) {
-      dbBlockage* db_blockage = dbBlockage::create(this,
-                                                   blockage_rect.xMin(),
-                                                   blockage_rect.yMin(),
-                                                   blockage_rect.xMax(),
-                                                   blockage_rect.yMax());
+      dbBlockage* db_blockage = dbBlockage::create(this, blockage_rect);
       db_blockage->setIsSystemReserved(true);
 
       // Create routing blockages
@@ -2376,12 +2372,8 @@ void dbBlock::setDieArea(const Polygon& new_area)
           continue;
         }
 
-        dbObstruction* obs = dbObstruction::create(this,
-                                                   tech_layer,
-                                                   blockage_rect.xMin(),
-                                                   blockage_rect.yMin(),
-                                                   blockage_rect.xMax(),
-                                                   blockage_rect.yMax());
+        dbObstruction* obs
+            = dbObstruction::create(this, tech_layer, blockage_rect);
         obs->setIsSystemReserved(true);
       }
     }
@@ -3215,58 +3207,11 @@ void dbBlock::clearUserInstFlags()
   }
 }
 
-odb::PtrMap<dbTechLayer, odb::dbTechVia*> dbBlock::getDefaultVias() const
-{
-  odb::dbTech* tech = getTech();
-  odb::dbSet<odb::dbTechVia> vias = tech->getVias();
-  odb::PtrMap<dbTechLayer, odb::dbTechVia*> default_vias;
-
-  for (odb::dbTechVia* via : vias) {
-    odb::dbStringProperty* prop
-        = odb::dbStringProperty::find(via, "OR_DEFAULT");
-
-    if (prop == nullptr) {
-      continue;
-    }
-    default_vias[via->getBottomLayer()] = via;
-  }
-
-  if (default_vias.empty()) {
-    utl::Logger* logger = getImpl()->getLogger();
-    debugPrint(
-        logger, utl::ODB, "get_default_vias", 1, "No OR_DEFAULT vias defined.");
-    for (odb::dbTechVia* via : vias) {
-      dbTechLayer* tech_layer = via->getBottomLayer();
-      if (tech_layer != nullptr && tech_layer->getRoutingLevel() != 0
-          && !default_vias.contains(tech_layer)) {
-        debugPrint(logger,
-                   utl::ODB,
-                   "get_default_vias",
-                   1,
-                   "Via for layers {} and {}: {}",
-                   via->getBottomLayer()->getName(),
-                   via->getTopLayer()->getName(),
-                   via->getName());
-        default_vias[tech_layer] = via;
-        debugPrint(logger,
-                   utl::ODB,
-                   "get_default_vias",
-                   1,
-                   "Using via {} as default.",
-                   via->getConstName());
-      }
-    }
-  }
-
-  return default_vias;
-}
-
 void dbBlock::destroyRoutes()
 {
   dbBlock* block = this;
   for (odb::dbNet* db_net : block->getNets()) {
-    if (!db_net->getSigType().isSupply() && !db_net->isSpecial()
-        && db_net->getSWires().empty() && !db_net->isConnectedByAbutment()) {
+    if (db_net->needsSignalRouting()) {
       odb::dbWire* wire = db_net->getWire();
       if (wire != nullptr) {
         odb::dbWire::destroy(wire);

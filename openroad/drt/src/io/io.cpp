@@ -3855,19 +3855,16 @@ void io::Writer::writeViaDefToODB(odb::dbBlock* block,
   _db_via->setDefault(true);
   for (auto& fig : via->getLayer2Figs()) {
     odb::Rect box = fig->getBBox();
-    odb::dbBox::create(
-        _db_via, _layer2, box.xMin(), box.yMin(), box.xMax(), box.yMax());
+    odb::dbBox::create(_db_via, _layer2, box);
   }
   for (auto& fig : via->getCutFigs()) {
     odb::Rect box = fig->getBBox();
-    odb::dbBox::create(
-        _db_via, _cut_layer, box.xMin(), box.yMin(), box.xMax(), box.yMax());
+    odb::dbBox::create(_db_via, _cut_layer, box);
   }
 
   for (auto& fig : via->getLayer1Figs()) {
     odb::Rect box = fig->getBBox();
-    odb::dbBox::create(
-        _db_via, _layer1, box.xMin(), box.yMin(), box.xMax(), box.yMax());
+    odb::dbBox::create(_db_via, _layer1, box);
   }
 }
 
