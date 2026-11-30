@@ -2363,11 +2363,7 @@ void dbBlock::setDieArea(const Polygon& new_area)
     std::vector<Rect> blockages;
     decompose_polygon(blockage_area.getPoints(), blockages);
     for (odb::Rect& blockage_rect : blockages) {
-      dbBlockage* db_blockage = dbBlockage::create(this,
-                                                   blockage_rect.xMin(),
-                                                   blockage_rect.yMin(),
-                                                   blockage_rect.xMax(),
-                                                   blockage_rect.yMax());
+      dbBlockage* db_blockage = dbBlockage::create(this, blockage_rect);
       db_blockage->setIsSystemReserved(true);
 
       // Create routing blockages
@@ -2376,12 +2372,8 @@ void dbBlock::setDieArea(const Polygon& new_area)
           continue;
         }
 
-        dbObstruction* obs = dbObstruction::create(this,
-                                                   tech_layer,
-                                                   blockage_rect.xMin(),
-                                                   blockage_rect.yMin(),
-                                                   blockage_rect.xMax(),
-                                                   blockage_rect.yMax());
+        dbObstruction* obs
+            = dbObstruction::create(this, tech_layer, blockage_rect);
         obs->setIsSystemReserved(true);
       }
     }

@@ -493,7 +493,7 @@ void create_via_boxes(_dbTechVia* via, const dbViaParams& P)
   for (Rect& r : cutRects) {
     r.moveDelta(-dx, -dy);
     r.moveDelta(P.getXOrigin(), P.getYOrigin());
-    dbBox::create(pub(via), cut_layer, r.xMin(), r.yMin(), r.xMax(), r.yMax());
+    dbBox::create(pub(via), cut_layer, r);
   }
 
   int minX = -dx;

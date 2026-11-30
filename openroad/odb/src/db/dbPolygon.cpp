@@ -225,7 +225,7 @@ void _dbPolygon::decompose()
 
   dbPolygon* polygon = pub(this);
   for (Rect& r : rects) {
-    dbBox::create(polygon, r.xMin(), r.yMin(), r.xMax(), r.yMax());
+    dbBox::create(polygon, r);
   }
 
   dbSet<dbBox> geoms = polygon->getGeometry();

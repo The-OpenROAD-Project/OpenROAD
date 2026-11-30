@@ -261,6 +261,24 @@ dbSBox* dbSBox::create(dbSWire* swire,
 }
 
 dbSBox* dbSBox::create(dbSWire* swire,
+                       dbTechLayer* layer,
+                       const Rect& rect,
+                       const dbWireShapeType type,
+                       const Direction dir,
+                       const int width)
+{
+  return create(swire,
+                layer,
+                rect.xMin(),
+                rect.yMin(),
+                rect.xMax(),
+                rect.yMax(),
+                type,
+                dir,
+                width);
+}
+
+dbSBox* dbSBox::create(dbSWire* swire,
                        dbVia* via,
                        const int x,
                        const int y,
