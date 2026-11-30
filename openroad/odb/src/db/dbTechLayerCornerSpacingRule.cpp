@@ -23,7 +23,6 @@ template class dbTable<_dbTechLayerCornerSpacingRule>;
 bool _dbTechLayerCornerSpacingRule::operator==(
     const _dbTechLayerCornerSpacingRule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.corner_type != rhs.flags_.corner_type) {
     return false;
   }
@@ -90,7 +89,6 @@ bool _dbTechLayerCornerSpacingRule::operator==(
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbTechLayerCornerSpacingRule::operator<(

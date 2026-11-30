@@ -16,7 +16,6 @@ template class dbTable<_dbChipCapNode>;
 
 bool _dbChipCapNode::operator==(const _dbChipCapNode& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (chip_net_ != rhs.chip_net_) {
     return false;
   }
@@ -31,7 +30,6 @@ bool _dbChipCapNode::operator==(const _dbChipCapNode& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbChipCapNode::operator<(const _dbChipCapNode& rhs) const

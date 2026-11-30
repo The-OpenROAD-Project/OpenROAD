@@ -25,7 +25,6 @@ template class dbTable<_dbAlignmentMarkerRule>;
 
 bool _dbAlignmentMarkerRule::operator==(const _dbAlignmentMarkerRule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (lib_a_ != rhs.lib_a_) {
     return false;
   }
@@ -43,7 +42,6 @@ bool _dbAlignmentMarkerRule::operator==(const _dbAlignmentMarkerRule& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbAlignmentMarkerRule::operator<(const _dbAlignmentMarkerRule& rhs) const

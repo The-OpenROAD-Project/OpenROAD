@@ -46,7 +46,6 @@ template class dbTable<_dbModInst>;
 
 bool _dbModInst::operator==(const _dbModInst& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (name_ != rhs.name_) {
     return false;
   }
@@ -73,7 +72,6 @@ bool _dbModInst::operator==(const _dbModInst& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbModInst::operator<(const _dbModInst& rhs) const
@@ -573,10 +571,7 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
     // Copy module ports from module to new_module_copy.
     // - This allows dbModITerms to be connected to dbModBTerms when they are
     //   created later.
-    _dbModule::copyModulePorts(  // NOLINT
-        module,
-        new_module_copy,
-        mod_bt_map);
+    _dbModule::copyModulePorts(module, new_module_copy, mod_bt_map);
     debugRDPrint1("Created uniquified module {} in block {}",
                   new_module_copy->getName(),
                   new_module_copy->getOwner()->getName());
@@ -695,11 +690,7 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
   // 11. Deep copy contents of new_module to new_module_copy
   // - This will create internal nets and instances under new_module_copy
   // - But nets crossing the module boundary are not connected yet.
-  _dbModule::copy(  // NOLINT
-      module,
-      new_module_copy,
-      new_mod_inst,
-      mod_bt_map);
+  _dbModule::copy(module, new_module_copy, new_mod_inst, mod_bt_map);
   if (logger->debugCheck(utl::ODB, "replace_design", 2)) {
     for (dbInst* inst : new_module_copy->getInsts()) {
       logger->report("new_module_copy {} instance {} has the following iterms:",

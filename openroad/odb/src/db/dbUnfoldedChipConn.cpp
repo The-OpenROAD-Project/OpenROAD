@@ -15,7 +15,6 @@ template class dbTable<_dbUnfoldedChipConn>;
 
 bool _dbUnfoldedChipConn::operator==(const _dbUnfoldedChipConn& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (chip_conn_ != rhs.chip_conn_) {
     return false;
   }
@@ -27,7 +26,6 @@ bool _dbUnfoldedChipConn::operator==(const _dbUnfoldedChipConn& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbUnfoldedChipConn::operator<(const _dbUnfoldedChipConn& rhs) const

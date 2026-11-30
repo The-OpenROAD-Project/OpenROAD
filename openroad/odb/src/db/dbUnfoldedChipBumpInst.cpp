@@ -20,7 +20,6 @@ template class dbTable<_dbUnfoldedChipBumpInst>;
 bool _dbUnfoldedChipBumpInst::operator==(
     const _dbUnfoldedChipBumpInst& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (chip_bump_inst_ != rhs.chip_bump_inst_) {
     return false;
   }
@@ -32,7 +31,6 @@ bool _dbUnfoldedChipBumpInst::operator==(
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbUnfoldedChipBumpInst::operator<(

@@ -37,7 +37,6 @@ template class dbTable<_dbProperty>;
 
 bool _dbProperty::operator==(const _dbProperty& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.owner_type != rhs.flags_.owner_type) {
     return false;
   }
@@ -47,6 +46,9 @@ bool _dbProperty::operator==(const _dbProperty& rhs) const
   if (next_ != rhs.next_) {
     return false;
   }
+  if (value_ != rhs.value_) {
+    return false;
+  }
 
   // User Code Begin ==
   if ((flags_.owner_type != dbDatabaseObj)
@@ -54,23 +56,13 @@ bool _dbProperty::operator==(const _dbProperty& rhs) const
   {
     return false;
   }
-
-  if (value_ != rhs.value_) {
-    return false;
-  }
   // User Code End ==
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbProperty::operator<(const _dbProperty& rhs) const
 {
-  // User Code Begin <
-  if (name_ >= rhs.name_) {
-    return false;  // NOLINT(readability-simplify-boolean-expr)
-  }
-  // User Code End <
-  return true;
+  return name_ < rhs.name_;
 }
 
 _dbProperty::_dbProperty(_dbDatabase* db)
