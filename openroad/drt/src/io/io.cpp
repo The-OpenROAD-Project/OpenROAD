@@ -1658,9 +1658,9 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
           frLef58SpacingEndOfLineWithinMaxMinLengthConstraint>();
       within->setMaxMinLengthConstraint(len);
       if (rule->isMinLengthValid()) {
-        len->setLength(false, rule->getMinLength(), rule->isTwoEdgesValid());
+        len->setLength(false, rule->getMinLength(), rule->isTwoSidesValid());
       } else {
-        len->setLength(true, rule->getMaxLength(), rule->isTwoEdgesValid());
+        len->setLength(true, rule->getMaxLength(), rule->isTwoSidesValid());
       }
     }
     if (rule->isEncloseCutValid()) {
