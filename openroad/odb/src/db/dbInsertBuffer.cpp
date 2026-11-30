@@ -715,8 +715,7 @@ void dbInsertBuffer::populateReusableModNets(
 
     // Initialize tracing from the leaf terminal's module
     dbObject* trace_obj = load_obj;
-    dbModule* trace_module
-        = static_cast<dbITerm*>(trace_obj)->getInst()->getModule();
+    dbModule* trace_module = getModule(trace_obj);
 
     // Climb the hierarchy until the target common ancestor module is reached
     while (trace_module != target_module_) {
@@ -1568,13 +1567,7 @@ void dbInsertBuffer::rewireBufferLoadPins(
       // 1.2.2. Connect to a new modnet if driver & buf hiers are different
       dbObject* drvr = net_->getFirstDriverTerm();
       if (drvr) {
-        dbModule* drvr_mod = nullptr;
-        if (drvr->getObjectType() == dbITermObj) {
-          drvr_mod = static_cast<dbITerm*>(drvr)->getInst()->getModule();
-        } else if (drvr->getObjectType() == dbBTermObj) {
-          drvr_mod = block_->getTopModule();
-        }
-
+        dbModule* drvr_mod = getModule(drvr);
         if (drvr_mod != target_module_) {
           hierarchicalConnect(drvr, buf_input_iterm_);
           dlogConnectedBufferInputViaHierConnect(drvr);
