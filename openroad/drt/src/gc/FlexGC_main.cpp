@@ -2310,19 +2310,75 @@ void FlexGCWorker::Impl::checkMetalShape_addPatch(gcPin* pin, int min_area)
   // fix min area by adding patches
   frCoord gapArea = min_area - curr_area;
   bool prefDirIsVert = drWorker_->getDesign()->isVerticalLayer(layer_idx);
+  const frCoord mfg_grid = getTech()->getManufacturingGrid();
+  auto patch_length = [&](gcSegment* e) -> frCoord {
+    return ceil((float) gapArea / e->length() / mfg_grid) * mfg_grid;
+  };
+  // Spacing reach of a patched line end: the largest EOL or min spacing.
+  frLayer* layer = getTech()->getLayer(layer_idx);
+  frCoord reach = layer->getMinSpacingValue(
+      layer->getWidth(), layer->getWidth(), 0, false);
+  for (auto con : layer->getLef58SpacingEndOfLineConstraints()) {
+    reach = std::max(reach, con->getEolSpace());
+  }
+  for (auto con : layer->getEolSpacing()) {
+    reach = std::max(reach, con->getMinSpacing());
+  }
+  // A patch is blocked when another net's or a fixed shape lies within reach
+  // beyond its far end.
+  auto is_blocked = [&](gcSegment* e) {
+    const frCoord ext = patch_length(e) + reach - 1;
+    odb::Rect box(std::min(e->low().x(), e->high().x()),
+                  std::min(e->low().y(), e->high().y()),
+                  std::max(e->low().x(), e->high().x()),
+                  std::max(e->low().y(), e->high().y()));
+    switch (e->getOuterDir()) {
+      case frDirEnum::N:
+        box.set_yhi(box.yMax() + ext);
+        break;
+      case frDirEnum::S:
+        box.set_ylo(box.yMin() - ext);
+        break;
+      case frDirEnum::E:
+        box.set_xhi(box.xMax() + ext);
+        break;
+      case frDirEnum::W:
+        box.set_xlo(box.xMin() - ext);
+        break;
+      default:
+        break;
+    }
+    std::vector<rq_box_value_t<gcRect*>> results;
+    getWorkerRegionQuery().queryMaxRectangle(box, layer_idx, results);
+    return std::ranges::any_of(results, [&](const auto& result) {
+      return result.second->getNet() != pin->getNet();
+    });
+  };
   gcSegment* chosenEdg = nullptr;
-  // traverse polygon edges, searching for the best edge to amend a patch
+  bool chosen_blocked = false;
+  // traverse polygon edges, searching for the best edge to amend a patch:
+  // convex first, then a patch that stays clear of other shapes, then longer
   for (auto& edges : pin->getPolygonEdges()) {
     for (auto& e : edges) {
-      if (e->isVertical() != prefDirIsVert
-          && (!chosenEdg || bestSuitable(e.get(), chosenEdg) == e.get())) {
+      if (e->isVertical() == prefDirIsVert) {
+        continue;
+      }
+      const bool blocked = is_blocked(e.get());
+      bool better = !chosenEdg;
+      if (!better && isConvex(e.get()) != isConvex(chosenEdg)) {
+        better = isConvex(e.get());
+      } else if (!better && blocked != chosen_blocked) {
+        better = !blocked;
+      } else if (!better) {
+        better = bestSuitable(e.get(), chosenEdg) == e.get();
+      }
+      if (better) {
         chosenEdg = e.get();
+        chosen_blocked = blocked;
       }
     }
   }
-  frCoord length = ceil((float) gapArea / chosenEdg->length()
-                        / getTech()->getManufacturingGrid())
-                   * getTech()->getManufacturingGrid();
+  frCoord length = patch_length(chosenEdg);
   odb::Rect patchBx;
   odb::Point offset;  // the lower left corner of the patch box
   if (prefDirIsVert) {
