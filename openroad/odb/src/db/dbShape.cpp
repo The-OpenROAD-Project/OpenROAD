@@ -15,6 +15,20 @@
 
 namespace odb {
 
+void dbShape::setFromBox(const dbBox* box, const dbTransform& transform)
+{
+  Rect r = box->getBox();
+  transform.apply(r);
+
+  if (dbTechVia* tech_via = box->getTechVia()) {
+    setVia(tech_via, r);
+  } else if (dbVia* via = box->getBlockVia()) {
+    setVia(via, r);
+  } else {
+    setSegment(box->getTechLayer(), r);
+  }
+}
+
 bool dbShape::operator<(const dbShape& rhs)
 {
   if (type_ < rhs.type_) {
