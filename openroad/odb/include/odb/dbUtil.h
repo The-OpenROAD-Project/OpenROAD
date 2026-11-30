@@ -4,6 +4,7 @@
 #pragma once
 
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -174,13 +175,13 @@ void checkNetSanity(const NetType* net,
                    49,
                    "SanityCheck: dbNet '{}' has multiple drivers: {}",
                    net->getName(),
-                   drvr_info_list.size());
+                   fmt::join(drvr_info_list, ""));
     } else {
       logger->warn(utl::ODB,
                    481,  // Reusing error code from dbNet
                    "SanityCheck: dbModNet '{}' has multiple drivers: {}",
                    net->getHierarchicalName(),
-                   drvr_info_list.size());
+                   fmt::join(drvr_info_list, ""));
     }
   }
 
