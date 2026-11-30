@@ -490,7 +490,7 @@ class Rebuffer : public sta::dbStaState
 
   // Elmore factor for 20-80% slew thresholds.
   static constexpr float elmore_skew_factor_ = 1.39;
-  static constexpr float relaxation_factor_ = 0.01;
+  static constexpr float relaxation_factor_ = 0.05;
 
   double long_wire_stepping_runtime_ = 0;
 
