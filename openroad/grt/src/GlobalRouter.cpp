@@ -1001,8 +1001,7 @@ std::vector<int> GlobalRouter::routeLayerLengths(odb::dbNet* db_net)
   // dbu wirelength for wires, via count for vias
   std::vector<int> layer_lengths(tech->getLayerCount());
 
-  if (!db_net->getSigType().isSupply() && !db_net->isSpecial()
-      && db_net->getSWires().empty() && !db_net->isConnectedByAbutment()) {
+  if (db_net->needsSignalRouting()) {
     GRoute& route = routes[db_net];
     std::set<RoutePt> route_pts;
     // Compute wirelengths from route segments
@@ -5878,8 +5877,7 @@ void GlobalRouter::findClockNets(const std::vector<Net*>& nets,
 
 Net* GlobalRouter::addNet(odb::dbNet* db_net)
 {
-  if (!db_net->getSigType().isSupply() && !db_net->isSpecial()
-      && db_net->getSWires().empty() && !db_net->isConnectedByAbutment()) {
+  if (db_net->needsSignalRouting()) {
     Net* net = new Net(db_net, db_net->getWire() != nullptr);
     if (db_net_map_.contains(db_net)) {
       delete db_net_map_[db_net];
@@ -7290,9 +7288,7 @@ void GlobalRouter::reportLayerWireLengths(bool global_route,
     odb::dbSet<odb::dbNet> nets = block_->getNets();
     for (odb::dbNet* db_net : nets) {
       odb::dbWire* wire = db_net->getWire();
-      if (wire == nullptr || db_net->getSigType().isSupply()
-          || db_net->isSpecial() || !db_net->getSWires().empty()
-          || db_net->isConnectedByAbutment()) {
+      if (wire == nullptr || !db_net->needsSignalRouting()) {
         continue;
       }
 

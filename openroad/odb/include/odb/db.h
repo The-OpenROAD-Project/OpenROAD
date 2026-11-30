@@ -2068,6 +2068,13 @@ class dbNet : public dbObject
   bool isConnectedByAbutment() const;
 
   ///
+  /// Returns true if the signal routers own this net's routing: it is not a
+  /// supply or special net, has no special wires, and isn't connected by
+  /// abutment.
+  ///
+  bool needsSignalRouting() const;
+
+  ///
   /// returns true if there are BTerms on net
   bool isIO() const;
 

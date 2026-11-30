@@ -1322,6 +1322,12 @@ bool dbNet::isConnected(const dbModNet* other) const
   return isConnected(net);
 }
 
+bool dbNet::needsSignalRouting() const
+{
+  return !getSigType().isSupply() && !isSpecial() && getSWires().empty()
+         && !isConnectedByAbutment();
+}
+
 bool dbNet::isConnectedByAbutment() const
 {
   if (getITerms().hasMoreThan(2) || !getBTerms().empty()) {
