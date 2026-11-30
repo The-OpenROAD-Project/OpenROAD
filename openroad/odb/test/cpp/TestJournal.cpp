@@ -532,26 +532,34 @@ TEST_F(JournalFixture, test_undo_redo_net_non_default_rule)
   EXPECT_EQ(net->getNonDefaultRule(), rule);
 }
 
-// A net with parasitics stored for two corners.
+// A net with parasitics stored for two corners. Ground caps live either on
+// foreign cap nodes (as read from SPEF) or on the rsegs (as extracted), never
+// both: the two share c_val_tbl_ slots indexed by their own ids.
 class ParasiticsJournalFixture : public JournalFixture
 {
  protected:
-  ParasiticsJournalFixture()
+  ParasiticsJournalFixture() : ParasiticsJournalFixture(/*rseg_caps=*/false) {}
+
+  explicit ParasiticsJournalFixture(const bool rseg_caps)
+      : rseg_caps_(rseg_caps)
   {
     block->setCornerCount(2, 2, "c1 c2");
     net = dbNet::create(block, "pn");
-    node1 = dbCapNode::create(net, 1, true);
-    node2 = dbCapNode::create(net, 2, true);
-    node3 = dbCapNode::create(net, 3, true);
-    rseg1 = dbRSeg::create(net, 0, 0, 0, true);
-    rseg2 = dbRSeg::create(net, 0, 0, 0, true);
+    node1 = dbCapNode::create(net, 1, /*foreign=*/!rseg_caps);
+    node2 = dbCapNode::create(net, 2, /*foreign=*/!rseg_caps);
+    node3 = dbCapNode::create(net, 3, /*foreign=*/!rseg_caps);
+    rseg1 = dbRSeg::create(net, 0, 0, 0, /*allocate_cap=*/rseg_caps);
+    rseg2 = dbRSeg::create(net, 0, 0, 0, /*allocate_cap=*/rseg_caps);
     for (int corner = 0; corner < 2; corner++) {
-      node1->setCapacitance(1.0 + corner, corner);
-      node2->setCapacitance(3.0 + corner, corner);
       rseg1->setResistance(5.0 + corner, corner);
-      rseg1->setCapacitance(7.0 + corner, corner);
       rseg2->setResistance(9.0 + corner, corner);
-      rseg2->setCapacitance(11.0 + corner, corner);
+      if (rseg_caps) {
+        rseg1->setCapacitance(7.0 + corner, corner);
+        rseg2->setCapacitance(11.0 + corner, corner);
+      } else {
+        node1->setCapacitance(1.0 + corner, corner);
+        node2->setCapacitance(3.0 + corner, corner);
+      }
     }
   }
 
@@ -565,7 +573,9 @@ class ParasiticsJournalFixture : public JournalFixture
       }
       for (dbRSeg* rseg : {rseg1, rseg2}) {
         result.push_back(rseg->getResistance(corner));
-        result.push_back(rseg->getGroundCapacitance(corner));
+        if (rseg_caps_) {
+          result.push_back(rseg->getGroundCapacitance(corner));
+        }
       }
       for (dbCCSeg* seg : block->getCCSegs()) {
         result.push_back(seg->getCapacitance(corner));
@@ -607,9 +617,19 @@ class ParasiticsJournalFixture : public JournalFixture
   dbCapNode* node3;
   dbRSeg* rseg1;
   dbRSeg* rseg2;
+
+ private:
+  const bool rseg_caps_;
 };
 
-TEST_F(ParasiticsJournalFixture, test_undo_redo_rseg_values)
+// Ground caps stored on the rsegs, as extraction does.
+class RSegCapJournalFixture : public ParasiticsJournalFixture
+{
+ protected:
+  RSegCapJournalFixture() : ParasiticsJournalFixture(/*rseg_caps=*/true) {}
+};
+
+TEST_F(RSegCapJournalFixture, test_undo_redo_rseg_values)
 {
   checkUndoRedo([&]() {
     rseg1->setResistance(20.0, 1);
@@ -621,7 +641,7 @@ TEST_F(ParasiticsJournalFixture, test_undo_redo_rseg_values)
   });
 }
 
-TEST_F(ParasiticsJournalFixture, test_undo_rseg_coords_and_update_cap)
+TEST_F(RSegCapJournalFixture, test_undo_rseg_coords_and_update_cap)
 {
   rseg1->setCoords(10, 20);
   rseg1->setCapacitance(0.0, 0);
