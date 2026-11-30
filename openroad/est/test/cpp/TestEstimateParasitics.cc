@@ -648,31 +648,34 @@ TEST_F(TestEstimateParasitics, MakeWireParasiticLayerRc)
   constexpr double kLength = 1.0e-4;  // meters
   sta::Parasitics* parasitics = scene->parasitics(sta::MinMax::max());
 
-  // Total ground capacitance and resistance of the net's parasitic network.
-  const auto totals = [&](double& cap, double& res) {
-    sta::Parasitic* network = parasitics->findParasiticNetwork(net);
-    ASSERT_NE(network, nullptr);
-    cap = 0.0;
-    res = 0.0;
-    for (const sta::ParasiticNode* node : parasitics->nodes(network)) {
-      cap += parasitics->nodeGndCap(node);
-    }
-    for (const sta::ParasiticResistor* resistor :
-         parasitics->resistors(network)) {
-      res += parasitics->value(resistor);
-    }
-  };
+  // Total ground capacitance and resistance of a parasitic network.
+  const auto totals
+      = [&](const sta::Parasitic* network, double& cap, double& res) {
+          cap = 0.0;
+          res = 0.0;
+          for (const sta::ParasiticNode* node : parasitics->nodes(network)) {
+            cap += parasitics->nodeGndCap(node);
+          }
+          for (const sta::ParasiticResistor* resistor :
+               parasitics->resistors(network)) {
+            res += parasitics->value(resistor);
+          }
+        };
 
   double signal_cap = 0.0;
   double signal_res = 0.0;
   ep_.makeWireParasitic(net, drvr, load, kLength, scene);
-  totals(signal_cap, signal_res);
+  const sta::Parasitic* signal_network = parasitics->findParasiticNetwork(net);
+  ASSERT_NE(signal_network, nullptr);
+  totals(signal_network, signal_cap, signal_res);
   parasitics->deleteParasitics(net);
 
   double clk_cap = 0.0;
   double clk_res = 0.0;
   ep_.makeWireParasitic(net, drvr, load, kLength, scene, /*is_clk=*/true);
-  totals(clk_cap, clk_res);
+  const sta::Parasitic* clk_network = parasitics->findParasiticNetwork(net);
+  ASSERT_NE(clk_network, nullptr);
+  totals(clk_network, clk_cap, clk_res);
   parasitics->deleteParasitics(net);
 
   const double exp_signal_cap = kLength * ep_.wireSignalCapacitance(scene);
