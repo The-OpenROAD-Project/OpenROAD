@@ -1898,17 +1898,21 @@ void FlexDRWorker::identifyCongestionLevel()
 // past its initial count stops routing instead of running on (#11992): every
 // kMarkerGrowthCheckPeriod routed nets it counts its markers and stops once
 // they exceed markerGrowthLimit(initial markers).
-static constexpr int kMarkerGrowthCheckPeriod = 50;
+namespace {
 
-static int markerGrowthLimit(const int init_markers)
+constexpr int kMarkerGrowthCheckPeriod = 50;
+
+int markerGrowthLimit(const int init_markers)
 {
   return 10 * init_markers + 20;
 }
 
-static bool isMarkerGrowthCheck(const int num_routed)
+bool isMarkerGrowthCheck(const int num_routed)
 {
   return num_routed > 0 && num_routed % kMarkerGrowthCheckPeriod == 0;
 }
+
+}  // namespace
 
 // Counts the worker's markers with a full check; no routing decision reads the
 // markers it leaves in gcWorker_.
