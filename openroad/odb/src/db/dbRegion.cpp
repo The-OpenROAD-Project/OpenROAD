@@ -3,8 +3,6 @@
 
 #include "dbRegion.h"
 
-#include <string.h>  // NOLINT(modernize-deprecated-headers): for strdup()
-
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -48,7 +46,7 @@ _dbRegion::_dbRegion(_dbDatabase*, const _dbRegion& region)
       groups_(region.groups_)
 {
   if (region.name_) {
-    name_ = strdup(region.name_);
+    name_ = safe_strdup(region.name_);
   }
 }
 
