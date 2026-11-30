@@ -67,10 +67,7 @@ _dbChipRegion::_dbChipRegion(_dbDatabase* db)
   z_min_ = 0;
   z_max_ = 0;
   chip_bump_tbl_ = new dbTable<_dbChipBump>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbChipRegion::getObjectTable),
-      dbChipBumpObj);
+      db, this, &_dbChipRegion::getObjectTable, dbChipBumpObj);
 }
 
 dbIStream& operator>>(dbIStream& stream, _dbChipRegion& obj)

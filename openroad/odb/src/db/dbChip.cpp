@@ -182,41 +182,22 @@ _dbChip::_dbChip(_dbDatabase* db)
   scribe_line_south_ = 0;
   tsv_ = false;
   prop_tbl_ = new dbTable<_dbProperty>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbChip::getObjectTable),
-      dbPropertyObj);
+      db, this, &_dbChip::getObjectTable, dbPropertyObj);
   chip_region_tbl_ = new dbTable<_dbChipRegion>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbChip::getObjectTable),
-      dbChipRegionObj);
+      db, this, &_dbChip::getObjectTable, dbChipRegionObj);
   chip_cap_node_tbl_ = new dbTable<_dbChipCapNode>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbChip::getObjectTable),
-      dbChipCapNodeObj);
+      db, this, &_dbChip::getObjectTable, dbChipCapNodeObj);
   chip_r_seg_tbl_ = new dbTable<_dbChipRSeg>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbChip::getObjectTable),
-      dbChipRSegObj);
+      db, this, &_dbChip::getObjectTable, dbChipRSegObj);
   marker_categories_tbl_ = new dbTable<_dbMarkerCategory>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbChip::getObjectTable),
-      dbMarkerCategoryObj);
+      db, this, &_dbChip::getObjectTable, dbMarkerCategoryObj);
   chip_path_tbl_ = new dbTable<_dbChipPath>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbChip::getObjectTable),
-      dbChipPathObj);
+      db, this, &_dbChip::getObjectTable, dbChipPathObj);
   chip_path_hash_.setTable(chip_path_tbl_);
   // User Code Begin Constructor
-  block_tbl_ = new dbTable<_dbBlock>(
-      db, this, static_cast<GetObjTbl_t>(&_dbChip::getObjectTable), dbBlockObj);
-  name_cache_ = new _dbNameCache(
-      db, this, static_cast<GetObjTbl_t>(&_dbChip::getObjectTable));
+  block_tbl_
+      = new dbTable<_dbBlock>(db, this, &_dbChip::getObjectTable, dbBlockObj);
+  name_cache_ = new _dbNameCache(db, this, &_dbChip::getObjectTable);
 
   block_itr_ = new dbBlockItr(block_tbl_);
 

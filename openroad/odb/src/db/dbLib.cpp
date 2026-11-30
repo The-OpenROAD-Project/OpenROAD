@@ -114,20 +114,16 @@ _dbLib::_dbLib(_dbDatabase* db)
   spare_ = 0;
   name_ = nullptr;
 
-  master_tbl_ = new dbTable<_dbMaster>(
-      db, this, static_cast<GetObjTbl_t>(&_dbLib::getObjectTable), dbMasterObj);
+  master_tbl_
+      = new dbTable<_dbMaster>(db, this, &_dbLib::getObjectTable, dbMasterObj);
 
-  site_tbl_ = new dbTable<_dbSite>(
-      db, this, static_cast<GetObjTbl_t>(&_dbLib::getObjectTable), dbSiteObj);
+  site_tbl_
+      = new dbTable<_dbSite>(db, this, &_dbLib::getObjectTable, dbSiteObj);
 
   prop_tbl_ = new dbTable<_dbProperty>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbLib::getObjectTable),
-      dbPropertyObj);
+      db, this, &_dbLib::getObjectTable, dbPropertyObj);
 
-  name_cache_ = new _dbNameCache(
-      db, this, static_cast<GetObjTbl_t>(&_dbLib::getObjectTable));
+  name_cache_ = new _dbNameCache(db, this, &_dbLib::getObjectTable);
 
   prop_itr_ = new dbPropertyItr(prop_tbl_);
 

@@ -56,10 +56,7 @@ _dbGDSLib::_dbGDSLib(_dbDatabase* db)
   dbu_per_meter_ = 1e9;
 
   gdsstructure_tbl_ = new dbTable<_dbGDSStructure>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbGDSLib::getObjectTable),
-      dbGDSStructureObj);
+      db, this, &_dbGDSLib::getObjectTable, dbGDSStructureObj);
 
   gdsstructure_hash_.setTable(gdsstructure_tbl_);
 }

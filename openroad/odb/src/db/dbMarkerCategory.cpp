@@ -75,15 +75,9 @@ _dbMarkerCategory::_dbMarkerCategory(_dbDatabase* db)
   name_ = nullptr;
   max_markers_ = 10000;
   marker_tbl_ = new dbTable<_dbMarker>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbMarkerCategory::getObjectTable),
-      dbMarkerObj);
+      db, this, &_dbMarkerCategory::getObjectTable, dbMarkerObj);
   categories_tbl_ = new dbTable<_dbMarkerCategory>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbMarkerCategory::getObjectTable),
-      dbMarkerCategoryObj);
+      db, this, &_dbMarkerCategory::getObjectTable, dbMarkerCategoryObj);
   categories_hash_.setTable(categories_tbl_);
 }
 

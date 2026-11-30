@@ -94,15 +94,6 @@ dbIStream& operator>>(dbIStream& stream, _dbName& name)
 // _dbNameCache
 /////////////////
 
-_dbNameCache::_dbNameCache(_dbDatabase* db,
-                           dbObject* owner,
-                           dbObjectTable* (dbObject::*m)(dbObjectType))
-{
-  name_tbl_ = new dbTable<_dbName>(db, owner, m, dbNameObj);
-
-  name_hash_.setTable(name_tbl_);
-}
-
 _dbNameCache::~_dbNameCache()
 {
   delete name_tbl_;

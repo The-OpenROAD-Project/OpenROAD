@@ -62,10 +62,7 @@ bool _dbScanChain::operator<(const _dbScanChain& rhs) const
 _dbScanChain::_dbScanChain(_dbDatabase* db)
 {
   scan_partitions_ = new dbTable<_dbScanPartition>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbScanChain::getObjectTable),
-      dbScanPartitionObj);
+      db, this, &_dbScanChain::getObjectTable, dbScanPartitionObj);
 }
 
 dbIStream& operator>>(dbIStream& stream, _dbScanChain& obj)

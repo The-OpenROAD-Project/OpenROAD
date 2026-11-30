@@ -189,212 +189,122 @@ _dbBlock::_dbBlock(_dbDatabase* db)
   max_layer_for_clock_ = -2;
 
   currentCcAdjOrder_ = 0;
-  bterm_tbl_ = new dbTable<_dbBTerm>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbBTermObj);
+  bterm_tbl_
+      = new dbTable<_dbBTerm>(db, this, &_dbBlock::getObjectTable, dbBTermObj);
 
   iterm_tbl_ = new dbTable<_dbITerm, 1024>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbITermObj);
+      db, this, &_dbBlock::getObjectTable, dbITermObj);
 
-  net_tbl_ = new dbTable<_dbNet>(
-      db, this, static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable), dbNetObj);
+  net_tbl_ = new dbTable<_dbNet>(db, this, &_dbBlock::getObjectTable, dbNetObj);
 
   inst_hdr_tbl_ = new dbTable<_dbInstHdr>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbInstHdrObj);
+      db, this, &_dbBlock::getObjectTable, dbInstHdrObj);
 
-  inst_tbl_ = new dbTable<_dbInst>(
-      db, this, static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable), dbInstObj);
+  inst_tbl_
+      = new dbTable<_dbInst>(db, this, &_dbBlock::getObjectTable, dbInstObj);
 
   scan_inst_tbl_ = new dbTable<_dbScanInst>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbScanInstObj);
+      db, this, &_dbBlock::getObjectTable, dbScanInstObj);
 
   module_tbl_ = new dbTable<_dbModule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbModuleObj);
+      db, this, &_dbBlock::getObjectTable, dbModuleObj);
 
   modinst_tbl_ = new dbTable<_dbModInst>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbModInstObj);
+      db, this, &_dbBlock::getObjectTable, dbModInstObj);
 
   modbterm_tbl_ = new dbTable<_dbModBTerm>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbModBTermObj);
+      db, this, &_dbBlock::getObjectTable, dbModBTermObj);
 
   moditerm_tbl_ = new dbTable<_dbModITerm>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbModITermObj);
+      db, this, &_dbBlock::getObjectTable, dbModITermObj);
 
   modnet_tbl_ = new dbTable<_dbModNet>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbModNetObj);
+      db, this, &_dbBlock::getObjectTable, dbModNetObj);
 
   busport_tbl_ = new dbTable<_dbBusPort>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbBusPortObj);
+      db, this, &_dbBlock::getObjectTable, dbBusPortObj);
 
   powerdomain_tbl_ = new dbTable<_dbPowerDomain>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbPowerDomainObj);
+      db, this, &_dbBlock::getObjectTable, dbPowerDomainObj);
 
   logicport_tbl_ = new dbTable<_dbLogicPort>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbLogicPortObj);
+      db, this, &_dbBlock::getObjectTable, dbLogicPortObj);
 
   powerswitch_tbl_ = new dbTable<_dbPowerSwitch>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbPowerSwitchObj);
+      db, this, &_dbBlock::getObjectTable, dbPowerSwitchObj);
 
   isolation_tbl_ = new dbTable<_dbIsolation>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbIsolationObj);
+      db, this, &_dbBlock::getObjectTable, dbIsolationObj);
 
   levelshifter_tbl_ = new dbTable<_dbLevelShifter>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbLevelShifterObj);
+      db, this, &_dbBlock::getObjectTable, dbLevelShifterObj);
 
-  group_tbl_ = new dbTable<_dbGroup>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbGroupObj);
+  group_tbl_
+      = new dbTable<_dbGroup>(db, this, &_dbBlock::getObjectTable, dbGroupObj);
 
   ap_tbl_ = new dbTable<_dbAccessPoint>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbAccessPointObj);
+      db, this, &_dbBlock::getObjectTable, dbAccessPointObj);
 
   global_connect_tbl_ = new dbTable<_dbGlobalConnect>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbGlobalConnectObj);
+      db, this, &_dbBlock::getObjectTable, dbGlobalConnectObj);
 
-  guide_tbl_ = new dbTable<_dbGuide>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbGuideObj);
+  guide_tbl_
+      = new dbTable<_dbGuide>(db, this, &_dbBlock::getObjectTable, dbGuideObj);
 
   net_tracks_tbl_ = new dbTable<_dbNetTrack>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbNetTrackObj);
+      db, this, &_dbBlock::getObjectTable, dbNetTrackObj);
 
   box_tbl_ = new dbTable<_dbBox, 1024>(
-      db, this, static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable), dbBoxObj);
+      db, this, &_dbBlock::getObjectTable, dbBoxObj);
 
   via_tbl_ = new dbTable<_dbVia, 1024>(
-      db, this, static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable), dbViaObj);
+      db, this, &_dbBlock::getObjectTable, dbViaObj);
 
   gcell_grid_tbl_ = new dbTable<_dbGCellGrid>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbGCellGridObj);
+      db, this, &_dbBlock::getObjectTable, dbGCellGridObj);
 
   track_grid_tbl_ = new dbTable<_dbTrackGrid>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbTrackGridObj);
+      db, this, &_dbBlock::getObjectTable, dbTrackGridObj);
 
   obstruction_tbl_ = new dbTable<_dbObstruction>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbObstructionObj);
+      db, this, &_dbBlock::getObjectTable, dbObstructionObj);
 
   blockage_tbl_ = new dbTable<_dbBlockage>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbBlockageObj);
+      db, this, &_dbBlock::getObjectTable, dbBlockageObj);
 
-  wire_tbl_ = new dbTable<_dbWire>(
-      db, this, static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable), dbWireObj);
+  wire_tbl_
+      = new dbTable<_dbWire>(db, this, &_dbBlock::getObjectTable, dbWireObj);
 
-  swire_tbl_ = new dbTable<_dbSWire>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbSWireObj);
+  swire_tbl_
+      = new dbTable<_dbSWire>(db, this, &_dbBlock::getObjectTable, dbSWireObj);
 
-  sbox_tbl_ = new dbTable<_dbSBox>(
-      db, this, static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable), dbSBoxObj);
+  sbox_tbl_
+      = new dbTable<_dbSBox>(db, this, &_dbBlock::getObjectTable, dbSBoxObj);
 
-  row_tbl_ = new dbTable<_dbRow>(
-      db, this, static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable), dbRowObj);
+  row_tbl_ = new dbTable<_dbRow>(db, this, &_dbBlock::getObjectTable, dbRowObj);
 
-  fill_tbl_ = new dbTable<_dbFill>(
-      db, this, static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable), dbFillObj);
+  fill_tbl_
+      = new dbTable<_dbFill>(db, this, &_dbBlock::getObjectTable, dbFillObj);
 
   region_tbl_ = new dbTable<_dbRegion, 32>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbRegionObj);
+      db, this, &_dbBlock::getObjectTable, dbRegionObj);
 
   hier_tbl_ = new dbTable<_dbHier, 16>(
-      db, this, static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable), dbHierObj);
+      db, this, &_dbBlock::getObjectTable, dbHierObj);
 
-  bpin_tbl_ = new dbTable<_dbBPin>(
-      db, this, static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable), dbBPinObj);
+  bpin_tbl_
+      = new dbTable<_dbBPin>(db, this, &_dbBlock::getObjectTable, dbBPinObj);
 
   non_default_rule_tbl_ = new dbTable<_dbTechNonDefaultRule, 16>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbTechNonDefaultRuleObj);
+      db, this, &_dbBlock::getObjectTable, dbTechNonDefaultRuleObj);
 
   layer_rule_tbl_ = new dbTable<_dbTechLayerRule, 16>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbTechLayerRuleObj);
+      db, this, &_dbBlock::getObjectTable, dbTechLayerRuleObj);
 
   prop_tbl_ = new dbTable<_dbProperty>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbPropertyObj);
+      db, this, &_dbBlock::getObjectTable, dbPropertyObj);
 
-  name_cache_ = new _dbNameCache(
-      db, this, static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable));
+  name_cache_ = new _dbNameCache(db, this, &_dbBlock::getObjectTable);
 
   r_val_tbl_ = new dbPagedVector<float, 4096, 12>();
   r_val_tbl_->push_back(0.0);
@@ -406,28 +316,22 @@ _dbBlock::_dbBlock(_dbDatabase* db)
   cc_val_tbl_->push_back(0.0);
 
   cap_node_tbl_ = new dbTable<_dbCapNode, 4096>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbCapNodeObj);
+      db, this, &_dbBlock::getObjectTable, dbCapNodeObj);
 
   // We need to allocate the first cap-node (id == 1) to resolve a problem with
   // the extraction code (Hopefully this is temporary)
   cap_node_tbl_->create();
 
   r_seg_tbl_ = new dbTable<_dbRSeg, 4096>(
-      db, this, static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable), dbRSegObj);
+      db, this, &_dbBlock::getObjectTable, dbRSegObj);
 
   cc_seg_tbl_ = new dbTable<_dbCCSeg, 4096>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-      dbCCSegObj);
+      db, this, &_dbBlock::getObjectTable, dbCCSegObj);
 
   ext_control_ = new dbExtControl();
 
   dft_tbl_ = new dbTable<_dbDft, 4096>(
-      db, this, static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable), dbDftObj);
+      db, this, &_dbBlock::getObjectTable, dbDftObj);
   _dbDft* dft_ptr = dft_tbl_->create();
   dft_ptr->initialize();
   dft_ = dft_ptr->getId();
@@ -2927,10 +2831,7 @@ void dbBlock::initParasiticsValueTables()
   } else {
     delete block->cap_node_tbl_;
     block->cap_node_tbl_ = new dbTable<_dbCapNode, 4096>(
-        db,
-        block,
-        static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-        dbCapNodeObj);
+        db, block, &_dbBlock::getObjectTable, dbCapNodeObj);
   }
   block->max_cap_node_id_ = 0;
 
@@ -2939,10 +2840,7 @@ void dbBlock::initParasiticsValueTables()
   } else {
     delete block->r_seg_tbl_;
     block->r_seg_tbl_ = new dbTable<_dbRSeg, 4096>(
-        db,
-        block,
-        static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-        dbRSegObj);
+        db, block, &_dbBlock::getObjectTable, dbRSegObj);
   }
   block->max_rseg_id_ = 0;
 
@@ -2951,10 +2849,7 @@ void dbBlock::initParasiticsValueTables()
   } else {
     delete block->cc_seg_tbl_;
     block->cc_seg_tbl_ = new dbTable<_dbCCSeg, 4096>(
-        db,
-        block,
-        static_cast<GetObjTbl_t>(&_dbBlock::getObjectTable),
-        dbCCSegObj);
+        db, block, &_dbBlock::getObjectTable, dbCCSegObj);
   }
   block->max_cc_seg_id_ = 0;
 

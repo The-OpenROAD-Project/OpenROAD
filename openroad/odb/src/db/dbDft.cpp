@@ -48,15 +48,9 @@ _dbDft::_dbDft(_dbDatabase* db)
 {
   scan_inserted_ = false;
   scan_pins_ = new dbTable<_dbScanPin>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDft::getObjectTable),
-      dbScanPinObj);
+      db, this, &_dbDft::getObjectTable, dbScanPinObj);
   scan_chains_ = new dbTable<_dbScanChain>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDft::getObjectTable),
-      dbScanChainObj);
+      db, this, &_dbDft::getObjectTable, dbScanChainObj);
 }
 
 dbIStream& operator>>(dbIStream& stream, _dbDft& obj)

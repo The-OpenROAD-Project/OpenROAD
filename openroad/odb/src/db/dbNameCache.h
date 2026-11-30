@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "dbHashTable.h"
+#include "dbName.h"
 #include "dbTable.h"
 #include "odb/dbObject.h"
 
@@ -13,16 +14,21 @@ namespace odb {
 
 class dbOStream;
 class dbIStream;
-class _dbName;
 class _dbDatabase;
 struct MemInfo;
 
 class _dbNameCache
 {
  public:
+  // m is owner's getObjectTable; see the dbTable constructor.
+  template <class Owner>
   _dbNameCache(_dbDatabase* db,
-               dbObject* owner,
-               dbObjectTable* (dbObject::*m)(dbObjectType));
+               Owner* owner,
+               dbObjectTable* (Owner::*m)(dbObjectType))
+      : name_tbl_(new dbTable<_dbName>(db, owner, m, dbNameObj))
+  {
+    name_hash_.setTable(name_tbl_);
+  }
   ~_dbNameCache();
 
   bool operator==(const _dbNameCache& rhs) const;
