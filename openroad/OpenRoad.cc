@@ -7,6 +7,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -611,8 +612,10 @@ void OpenRoad::readDb(std::istream& stream)
 
 void OpenRoad::writeDb(std::ostream& stream)
 {
-  stream.exceptions(std::ofstream::failbit | std::ofstream::badbit);
   db_->write(stream);
+  if (stream.fail()) {
+    throw std::ios_base::failure("Failed to write OpenDB database");
+  }
 }
 
 void OpenRoad::writeDb(const char* filename,
