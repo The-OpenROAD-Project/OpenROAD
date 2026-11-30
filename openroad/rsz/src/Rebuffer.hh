@@ -4,13 +4,16 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <tuple>
+#include <unordered_set>
 #include <vector>
 
 #include "BufferedNet.hh"
@@ -180,7 +183,26 @@ class Rebuffer : public sta::dbStaState
   BufferedNetPtr sizeDriverWithTree(const sta::Pin* drvr_pin,
                                     const BufferedNetPtr& timing_tree,
                                     const BufferedNetPtr& area_tree,
-                                    FixedDelay slack_target);
+                                    FixedDelay slack_target,
+                                    sta::LibertyCell*& chosen_cell);
+  struct DriverPlan
+  {
+    sta::Pin* drvr_pin{nullptr};
+    odb::dbNet* db_net{nullptr};
+    BufferedNetPtr original_tree{};
+    BufferedNetPtr unbuffered_tree{};
+    BufferedNetPtr area_tree{};
+    BufferedNetPtr chosen_tree{};
+    sta::LibertyCell* chosen_cell{nullptr};
+    bool area_recovery_failed{false};
+  };
+  void planDrivers(std::vector<DriverPlan>& jobs,
+                   std::atomic<size_t>& next_job);
+  bool commitDrivers(
+      std::vector<DriverPlan>& jobs,
+      const std::function<void(const BufferedNetPtr&)>& record_loads,
+      std::unordered_set<const sta::Instance*>& resized_insts);
+  void finishFullyRebuffer(size_t total_pins, double sta_runtime);
   std::optional<FixedDelay> evaluateOption(const BufferedNetPtr& option,
                                            // Only used for debug print.
                                            int index);
@@ -492,6 +514,8 @@ class Rebuffer : public sta::dbStaState
   static constexpr float elmore_skew_factor_ = 1.39;
   static constexpr float relaxation_factor_ = 0.01;
 
+  double bft_runtime_ = 0;
+  double ra_runtime_ = 0;
   double long_wire_stepping_runtime_ = 0;
 
   // Choose the driver size together with the buffer tree in fullyRebuffer

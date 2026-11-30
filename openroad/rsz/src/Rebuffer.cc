@@ -4,6 +4,7 @@
 #include "Rebuffer.hh"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -19,6 +20,7 @@
 #include <vector>
 
 #include "BufferedNet.hh"
+#include "RebufferPlannerPool.hh"
 #include "RepairSetupProfiler.hh"
 #include "boost/functional/hash.hpp"
 #include "db_sta/dbNetwork.hh"
@@ -48,6 +50,7 @@
 #include "sta/Transition.hh"
 #include "sta/Units.hh"
 #include "utl/Logger.h"
+#include "utl/ThreadPool.h"
 #include "utl/timer.h"
 
 namespace rsz {
@@ -438,8 +441,10 @@ bool Rebuffer::upstreamSideLoadsOk(sta::LibertyCell* cell,
 BnetPtr Rebuffer::sizeDriverWithTree(const sta::Pin* drvr_pin,
                                      const BnetPtr& timing_tree,
                                      const BnetPtr& area_tree,
-                                     const FixedDelay slack_target)
+                                     const FixedDelay slack_target,
+                                     sta::LibertyCell*& chosen_cell)
 {
+  chosen_cell = nullptr;
   if (!size_driver_ || timing_tree->slackTransition() == nullptr
       || network_->isTopLevelPort(drvr_pin)) {
     return area_tree;
@@ -464,7 +469,7 @@ BnetPtr Rebuffer::sizeDriverWithTree(const sta::Pin* drvr_pin,
       cheapest = recoverArea(cheapest, -FixedDelay::INF, ((float) (1 + i)) / 5);
     }
   }
-  sta::LibertyCell* chosen_cell = current_cell;
+  chosen_cell = current_cell;
   BnetPtr chosen;
   {
     utl::DebugScopedTimer timer(size_eval_runtime_);
@@ -474,15 +479,11 @@ BnetPtr Rebuffer::sizeDriverWithTree(const sta::Pin* drvr_pin,
                                  chosen_cell);
   }
   if (!chosen) {
+    chosen_cell = nullptr;
     return area_tree;
   }
-  if (chosen_cell != current_cell) {
-    // The chosen tree was timed with the new cell; keep the option-off
-    // result if replaceCell finds no master for it.
-    if (!resizer_->replaceCell(drvr_inst, chosen_cell)) {
-      return area_tree;
-    }
-    driver_resize_count_++;
+  if (chosen_cell == current_cell) {
+    chosen_cell = nullptr;
   }
   return chosen;
 }
@@ -3038,7 +3039,9 @@ void Rebuffer::setPin(sta::Pin* drvr_pin)
 
 void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
 {
-  double sta_runtime = 0, bft_runtime = 0, ra_runtime = 0;
+  double sta_runtime = 0;
+  bft_runtime_ = 0;
+  ra_runtime_ = 0;
   long_wire_stepping_runtime_ = 0;
 
   init();
@@ -3074,6 +3077,9 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
               || !resizer_->isLogicStdCell(inst)
               || isPortBuffer(db_network_, inst))) {
         filtered_pins.push_back(drvr_pin);
+        if (size_driver_) {
+          resizer_->getSwappableCells(network_->libertyCell(inst));
+        }
       }
     }
   }
@@ -3157,6 +3163,39 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
     search_->findRequireds(drvr->level());
   };
 
+  const size_t pool_threads
+      = (user_pin == nullptr && resizer_->debug_pin_ == nullptr
+         && !logger_->debugCheck(RSZ, "rebuffer", 1) && sta_->threadCount() > 1
+         && filtered_pins.size() >= 1000)
+            ? static_cast<size_t>(sta_->threadCount())
+            : 0;
+  utl::ThreadPool worker_pool(pool_threads);
+  RebufferPlannerPool planners(*resizer_);
+  planners.reset(sta_->cmdScene(), pool_threads);
+  std::vector<DriverPlan> jobs;
+  std::unordered_set<odb::dbNet*> seen_nets;
+  bool aborted = false;
+
+  const std::function<bool()> flush_batch = [&]() {
+    if (jobs.empty()) {
+      return true;
+    }
+    std::atomic<size_t> next_job{0};
+    if (pool_threads > 0 && jobs.size() > 1) {
+      const std::vector<int> slots(std::min(pool_threads, jobs.size()));
+      worker_pool.parallelFor(slots, [&](int) {
+        const RebufferPlannerPool::Lease lease(planners);
+        lease.planner().planDrivers(jobs, next_job);
+      });
+    } else {
+      planDrivers(jobs, next_job);
+    }
+    const bool ok = commitDrivers(jobs, record_loads, resized_insts);
+    jobs.clear();
+    seen_nets.clear();
+    return ok;
+  };
+
   for (auto iter = 0; iter < filtered_pins.size(); iter++) {
     printProgress(iter, false, false, filtered_pins.size() - iter);
 
@@ -3172,13 +3211,23 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
 
     sta::Vertex* drvr = graph_->pinDrvrVertex(drvr_pin);
 
-    if (drvr->level() != timing_level) {
+    if (drvr->level() != timing_level
+        || (db_net != nullptr && !seen_nets.insert(db_net).second)) {
+      if (!flush_batch()) {
+        aborted = true;
+        break;
+      }
       timing_level = drvr->level();
       refresh_timing(drvr);
+      if (db_net != nullptr) {
+        seen_nets.insert(db_net);
+      }
     }
 
     // set rebuffering globals
-    setPin(drvr_pin);
+    if (pool_threads == 0) {
+      setPin(drvr_pin);
+    }
 
     debugPrint(logger_,
                RSZ,
@@ -3205,6 +3254,29 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
       record_loads(original_tree);
       refresh_timing(drvr);
     }
+    jobs.push_back(DriverPlan{drvr_pin,
+                              db_net,
+                              original_tree,
+                              resteiner(stripTreeBuffers(original_tree))});
+  }
+  if (!aborted) {
+    flush_batch();
+  }
+  propagate_edits();
+  finishFullyRebuffer(filtered_pins.size(), sta_runtime);
+}
+
+void Rebuffer::planDrivers(std::vector<DriverPlan>& jobs,
+                           std::atomic<size_t>& next_job)
+{
+  for (size_t idx = next_job.fetch_add(1, std::memory_order_relaxed);
+       idx < jobs.size();
+       idx = next_job.fetch_add(1, std::memory_order_relaxed)) {
+    DriverPlan& job = jobs[idx];
+    sta::Pin* drvr_pin = job.drvr_pin;
+    sta::Vertex* drvr = graph_->pinDrvrVertex(drvr_pin);
+    BnetPtr& original_tree = job.original_tree;
+    setPin(drvr_pin);
 
     bool debug = (drvr_pin == resizer_->debug_pin_);
     if (debug) {
@@ -3223,14 +3295,16 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
     // the full STA figure and our timing model estimate and we can compare
     sta::Delay original_tree_slack_error = slack - sta_slack;
 
-    BnetPtr unbuffered_tree = resteiner(stripTreeBuffers(original_tree));
-    BnetPtr timing_tree = unbuffered_tree;
+    BnetPtr timing_tree = job.unbuffered_tree;
 
     {
-      utl::DebugScopedTimer timer(bft_runtime);
+      utl::DebugScopedTimer timer(bft_runtime_);
       for (int i = 0; i < 3 && timing_tree; i++) {
         timing_tree = bufferForTiming(timing_tree);
         if (!timing_tree) {
+          if (countWorkerWarning(2005)) {
+            break;
+          }
           logger_->warn(
               RSZ,
               2005,
@@ -3295,7 +3369,7 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
 
     BnetPtr area_opt_tree = timing_tree;
     {
-      utl::DebugScopedTimer timer(ra_runtime);
+      utl::DebugScopedTimer timer(ra_runtime_);
       for (int i = 0; i < 5 && area_opt_tree; i++) {
         area_opt_tree
             = recoverArea(area_opt_tree, target_slack, ((float) (1 + i)) / 5);
@@ -3303,15 +3377,46 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
     }
 
     if (!area_opt_tree) {
-      printProgress(iter, true, false, filtered_pins.size() - iter - 1);
-      logger_->error(RSZ, 2004, "failed area recovery");
-      break;
+      job.area_recovery_failed = true;
+      continue;
     }
 
-    const int prev_resize_count = driver_resize_count_;
-    area_opt_tree = sizeDriverWithTree(
-        drvr_pin, timing_tree, area_opt_tree, target_slack);
-    const bool driver_resized = driver_resize_count_ != prev_resize_count;
+    job.area_tree = area_opt_tree;
+    job.chosen_tree = sizeDriverWithTree(
+        drvr_pin, timing_tree, area_opt_tree, target_slack, job.chosen_cell);
+
+    debugPrint(logger_, RSZ, "rebuffer", 2, "-------------------------------");
+
+    if (debug) {
+      logger_->setDebugLevel(RSZ, "rebuffer", 0);
+    }
+  }
+}
+
+bool Rebuffer::commitDrivers(
+    std::vector<DriverPlan>& jobs,
+    const std::function<void(const BnetPtr&)>& record_loads,
+    std::unordered_set<const sta::Instance*>& resized_insts)
+{
+  for (DriverPlan& job : jobs) {
+    if (job.area_recovery_failed) {
+      logger_->error(RSZ, 2004, "failed area recovery");
+      return false;
+    }
+    if (!job.chosen_tree) {
+      continue;
+    }
+    sta::Pin* drvr_pin = job.drvr_pin;
+    sta::Instance* drvr_inst = network_->instance(drvr_pin);
+    odb::dbNet* db_net = job.db_net;
+    BnetPtr& unbuffered_tree = job.unbuffered_tree;
+    const bool driver_resized
+        = job.chosen_cell != nullptr
+          && resizer_->replaceCell(drvr_inst, job.chosen_cell);
+    driver_resize_count_ += driver_resized;
+    BnetPtr area_opt_tree = (job.chosen_cell != nullptr && !driver_resized)
+                                ? job.area_tree
+                                : job.chosen_tree;
 
     sta::Instance* parent = db_network_->getOwningInstanceParent(drvr_pin);
     odb::dbITerm* drvr_op_iterm = nullptr;
@@ -3337,17 +3442,14 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
         resized_insts.insert(drvr_inst);
       }
     }
-
-    debugPrint(logger_, RSZ, "rebuffer", 2, "-------------------------------");
-
-    if (debug) {
-      logger_->setDebugLevel(RSZ, "rebuffer", 0);
-    }
   }
+  return true;
+}
 
-  propagate_edits();
-
-  printProgress(filtered_pins.size(), false, true, 0);
+void Rebuffer::finishFullyRebuffer(const size_t total_pins,
+                                   const double sta_runtime)
+{
+  printProgress(total_pins, false, true, 0);
   if (size_driver_) {
     logger_->info(RSZ,
                   2023,
@@ -3359,14 +3461,14 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
   debugPrint(logger_, RSZ, "rebuffer", 1, "----------");
   debugPrint(logger_, RSZ, "rebuffer", 1, "STA {:.2f}", sta_runtime);
   debugPrint(
-      logger_, RSZ, "rebuffer", 1, "Buffer for timing {:.2f}", bft_runtime);
+      logger_, RSZ, "rebuffer", 1, "Buffer for timing {:.2f}", bft_runtime_);
   debugPrint(logger_,
              RSZ,
              "rebuffer",
              1,
              "  of which long wire stepping {:.2f}",
              long_wire_stepping_runtime_);
-  debugPrint(logger_, RSZ, "rebuffer", 1, "Recover area {:.2f}", ra_runtime);
+  debugPrint(logger_, RSZ, "rebuffer", 1, "Recover area {:.2f}", ra_runtime_);
   debugPrint(logger_,
              RSZ,
              "rebuffer",
