@@ -140,19 +140,19 @@ testable locally with a single command.
 
 ## Relationship to CI
 
-Jenkins runs every `//:lint_test` member as part of `bazel test ...` in its
-`bazel-ci` step, so a lint or format failure fails the Jenkins pull request
-check. There is no separate GitHub Actions copy of these checks. The Jenkins
-documentation and duplicate ID check stages can be retired the same way once
-Bazel targets cover them.
+The Jenkins `bazel-ci` step runs every `//:lint_test` member as part of
+`bazel test ...`. A lint or format failure in this step fails the Jenkins pull
+request check. The Jenkins documentation and duplicate ID check stages can be
+retired once Bazel targets cover them.
+
 The auto-format step of `github-actions-on-master-push.yml` runs `//:tidy_cc`.
 The ODB generator check in `github-actions-are-odb-files-generated.yml` runs
 `//openroad/odb/src/codeGenerator:gen`, which uses the same clang-format.
 
-The auto-format step still installs its own `tclint`, `black`, and
-buildifier, so keep their versions in sync by hand with `bazel/requirements.in`,
-`bazel/requirements_black.in`, and the `buildifier_prebuilt` version in
-`MODULE.bazel`.
+The auto-format step has separate pins for `tclint`, `black`, and buildifier.
+A different formatter version can rewrite files that passed Jenkins.
+When updating a pin, check the corresponding version in `bazel/requirements.in`,
+`bazel/requirements_black.in`, or `MODULE.bazel`.
 
 C++ clang-tidy is provided via a separate Bazel aspect (`--config=lint`)
 rather than the `//:lint_test` umbrella. Aspects participate in Bazel's

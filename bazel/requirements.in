@@ -9,8 +9,8 @@ pandas==3.1.1
 tclint==0.9.0
 yamlfix==1.19.1
 
-# The clang-format GitHub workflows run //:fmt_cc_test and //:tidy_cc, so
-# this pin also sets the version that CI uses.
+# Jenkins runs //:fmt_cc_test and the master auto-format workflow runs
+# //:tidy_cc. Both targets use this pin.
 clang-format==23.1.2
 
 # Template engine for the ODB code generator.

@@ -32,9 +32,9 @@ keep the other two.
 | `bazel-docs` | `bazelisk build //docs:man_pages` |
 | `bazel-nogui` | `bazelisk build --//:platform=cli //:openroad` |
 
-- `bazel-ci` includes every `//:lint_test` member: C++, Python, Tcl,
-  Bazel, and YAML format and lint. Run `bazelisk test //:lint_test` to
-  check these locally.
+- `bazel-ci` checks C++, Python, Tcl, Bazel, and YAML formatting and lints
+  Tcl and Bazel files. Run `bazelisk test //:lint_test` to run these checks
+  locally.
 - Flow tests are tagged `manual`, so `...` skips them; name them
   explicitly. Each checks `test/<design>_<platform>.metrics_limits`.
 - Jenkins also builds the Docker image on six Linux distros and
