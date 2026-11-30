@@ -3706,8 +3706,10 @@ std::vector<RebufferTreePlan> Rebuffer::makeRebufferTreePlans(
   return plansFromBeam(beam, anchor, request, plan_limit);
 }
 
-int Rebuffer::applyRebufferTreePlan(const RebufferTreePlan& plan,
-                                    const char* instance_base_name)
+int Rebuffer::applyRebufferTreePlan(
+    const RebufferTreePlan& plan,
+    const char* instance_base_name,
+    std::vector<sta::Instance*>* inserted_buffers)
 {
   const ProfileScope profile("apply_buffer_tree");
   RepairSetupProfiler::event("buffer_tree_apply_requests");
@@ -3715,8 +3717,12 @@ int Rebuffer::applyRebufferTreePlan(const RebufferTreePlan& plan,
     return 0;
   }
 
-  return exportBufferTree(
-      plan.tree, plan.flat_net, 1, plan.parent, instance_base_name);
+  return exportBufferTree(plan.tree,
+                          plan.flat_net,
+                          1,
+                          plan.parent,
+                          instance_base_name,
+                          inserted_buffers);
 }
 
 int Rebuffer::rebufferPin(const sta::Pin* drvr_pin,

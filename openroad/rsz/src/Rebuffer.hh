@@ -132,8 +132,11 @@ class Rebuffer : public sta::dbStaState
       const sta::Pin* target_load_pin,
       int max_plans);
   // Materialize a scored tree in OpenDB and return its inserted-buffer count.
+  // Appends each inserted buffer to `inserted_buffers` when it is given.
   int applyRebufferTreePlan(const RebufferTreePlan& plan,
-                            const char* instance_base_name);
+                            const char* instance_base_name,
+                            std::vector<sta::Instance*>* inserted_buffers
+                            = nullptr);
 
  protected:
   // find_max_wire_length is false for a worker planner (see
