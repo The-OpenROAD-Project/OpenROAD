@@ -1,5 +1,6 @@
 {
     "name":"dbModInst",
+  "cpp_sys_includes": ["fmt/base.h", "fmt/format.h"],
     "fields":[
 	{
 	    "name":"name_",

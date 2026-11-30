@@ -18,7 +18,6 @@ template class dbTable<_dbCellEdgeSpacing>;
 
 bool _dbCellEdgeSpacing::operator==(const _dbCellEdgeSpacing& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.except_abutted != rhs.flags_.except_abutted) {
     return false;
   }
@@ -46,7 +45,6 @@ bool _dbCellEdgeSpacing::operator==(const _dbCellEdgeSpacing& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbCellEdgeSpacing::operator<(const _dbCellEdgeSpacing& rhs) const
@@ -84,7 +82,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbCellEdgeSpacing& obj)
   return stream;
 }
 
-void _dbCellEdgeSpacing::collectMemInfo(MemInfo& info)
+void _dbCellEdgeSpacing::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -220,16 +218,16 @@ bool dbCellEdgeSpacing::isExact() const
 // User Code Begin dbCellEdgeSpacingPublicMethods
 dbCellEdgeSpacing* dbCellEdgeSpacing::create(dbTech* tech)
 {
-  _dbTech* _tech = (_dbTech*) tech;
+  _dbTech* _tech = impl(tech);
   auto entry = _tech->cell_edge_spacing_tbl_->create();
-  return (dbCellEdgeSpacing*) entry;
+  return pub(entry);
 }
 
 void dbCellEdgeSpacing::destroy(dbCellEdgeSpacing* entry)
 {
-  _dbTech* _tech = (_dbTech*) entry->getImpl()->getOwner();
+  _dbTech* _tech = static_cast<_dbTech*>(entry->getImpl()->getOwner());
   dbProperty::destroyProperties(entry);
-  _tech->cell_edge_spacing_tbl_->destroy((_dbCellEdgeSpacing*) entry);
+  _tech->cell_edge_spacing_tbl_->destroy(impl(entry));
 }
 // User Code End dbCellEdgeSpacingPublicMethods
 }  // namespace odb

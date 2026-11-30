@@ -37,7 +37,7 @@ class _dbObstruction : public _dbObject
   bool operator==(const _dbObstruction& rhs) const;
   bool operator!=(const _dbObstruction& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbObstruction& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   _dbObstructionFlags flags_;
   dbId<_dbInst> inst_;
@@ -48,5 +48,19 @@ class _dbObstruction : public _dbObject
 
 dbOStream& operator<<(dbOStream& stream, const _dbObstruction& obs);
 dbIStream& operator>>(dbIStream& stream, _dbObstruction& obs);
+
+class dbObstruction;
+
+template <>
+struct dbImplType<dbObstruction>
+{
+  using type = _dbObstruction;
+};
+
+template <>
+struct dbPublicType<_dbObstruction>
+{
+  using type = dbObstruction;
+};
 
 }  // namespace odb

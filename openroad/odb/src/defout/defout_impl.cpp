@@ -1298,7 +1298,6 @@ void DefOut::Impl::writeNets(dbBlock* block)
   int net_cnt = 0;
   int snet_cnt = 0;
 
-  dbSet<dbNet>::iterator itr;
   dbMap<dbNet, char> regular_net(nets);
 
   auto sorted_nets = sortedSet(nets);

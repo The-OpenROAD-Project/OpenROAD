@@ -25,9 +25,9 @@
 #include <vector>
 
 #include "MplObserver.h"
+#include "SACore.h"
 #include "SACoreHardMacro.h"
 #include "SACoreSoftMacro.h"
-#include "SimulatedAnnealingCore.h"
 #include "boost/polygon/polygon.hpp"
 #include "clusterEngine.h"
 #include "db_sta/dbNetwork.hh"
@@ -239,8 +239,7 @@ void HierRTLMP::blockMacroChannels()
     hard_macro.setRealLocation(inst->getLocation());
 
     const odb::Rect box = hard_macro.getBBox();
-    odb::dbBlockage* blockage = odb::dbBlockage::create(
-        block_, box.xMin(), box.yMin(), box.xMax(), box.yMax(), inst);
+    odb::dbBlockage* blockage = odb::dbBlockage::create(block_, box, inst);
     blockage->setSoft();
 
     ++blockage_count;
@@ -2518,8 +2517,7 @@ void HierRTLMP::commitMacroPlacementToDb()
     if (inst->getHalo() == nullptr || !inst->getHalo()->isSoft()) {
       hard_macro->setRealLocation(inst->getLocation());
       odb::Rect box = hard_macro->getBBox();
-      odb::dbBlockage* blockage = odb::dbBlockage::create(
-          block_, box.xMin(), box.yMin(), box.xMax(), box.yMax(), inst);
+      odb::dbBlockage* blockage = odb::dbBlockage::create(block_, box, inst);
       blockage->setSoft();
     }
   }

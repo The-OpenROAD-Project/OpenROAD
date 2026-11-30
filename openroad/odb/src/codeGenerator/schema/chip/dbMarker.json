@@ -1,5 +1,6 @@
 {
   "name":"dbMarker",
+  "cpp_sys_includes": ["fmt/format.h"],
   "type":"dbObject",
   "fields":[
     {
@@ -35,7 +36,6 @@
     }
   ],
   "cpp_includes":[
-    "dbVector.h",
     "dbMarkerCategory.h",
     "dbBlock.h",
     "dbTech.h",

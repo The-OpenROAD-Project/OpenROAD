@@ -94,8 +94,7 @@ void Design::readNetlist()
 {
   int net_index = 0;
   for (odb::dbNet* db_net : block_->getNets()) {
-    if (db_net->isSpecial() || db_net->getSigType().isSupply()
-        || !db_net->getSWires().empty() || db_net->isConnectedByAbutment()) {
+    if (!db_net->needsSignalRouting()) {
       continue;
     }
     // Same selection as GlobalRouter::findNets: the timing update estimates
@@ -193,8 +192,7 @@ std::vector<CUGRPin> Design::makeNetPins(odb::dbNet* db_net)
 
 int Design::updateNet(odb::dbNet* db_net)
 {
-  if (db_net->isSpecial() || db_net->getSigType().isSupply()
-      || !db_net->getSWires().empty() || db_net->isConnectedByAbutment()) {
+  if (!db_net->needsSignalRouting()) {
     return -1;
   }
 
