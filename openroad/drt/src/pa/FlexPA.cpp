@@ -3,8 +3,10 @@
 
 #include "pa/FlexPA.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <set>
 #include <string>
@@ -29,6 +31,9 @@
 #include "frProfileTask.h"
 #include "gc/FlexGC.h"
 #include "odb/db.h"
+#include "odb/dbTransform.h"
+#include "odb/geom.h"
+#include "odb/pinGeometry.h"
 #include "omp.h"
 #include "pa/AbstractPAGraphics.h"
 #include "pa/FlexPA_unique.h"
@@ -204,6 +209,11 @@ void FlexPA::updateDirtyInsts()
     }
   }
   exception.rethrow();
+  for (frInst* inst : pattern_insts) {
+    if (odb::isPadOrMacro(inst->getDBInst()->getMaster())) {
+      setEdgePrefAccessPoints(inst);
+    }
+  }
   dirty_insts_.clear();
 }
 
@@ -284,6 +294,7 @@ void FlexPA::prep()
     }
   }
   prepPattern();
+  prepEdgePrefAccessPoints();
 }
 
 void FlexPA::prepPattern()
@@ -355,6 +366,75 @@ void FlexPA::prepPattern()
 
   std::vector<std::vector<frInst*>> inst_rows = computeInstRows();
   prepPatternInstRows(inst_rows);
+}
+
+void FlexPA::prepEdgePrefAccessPoints()
+{
+  ProfileTask profile("PA:edge");
+  for (const auto& unique_class : unique_insts_.getUniqueClasses()) {
+    for (frInst* inst : unique_class->getInsts()) {
+      if (odb::isPadOrMacro(inst->getDBInst()->getMaster())) {
+        setEdgePrefAccessPoints(inst);
+      }
+    }
+  }
+}
+
+void FlexPA::setEdgePrefAccessPoints(frInst* inst)
+{
+  const odb::dbTransform xform = inst->getNoRotationTransform();
+  const int pin_access_idx = inst->getPinAccessIdx();
+  for (auto& inst_term : inst->getInstTerms()) {
+    const auto& pins = inst_term->getTerm()->getPins();
+    const int num_pins = pins.size();
+    // Every slot must be assigned: preferred access points read from the db
+    // point into the pin access that init() cleared.
+    if (isSkipInstTerm(inst_term.get())) {
+      for (int pin_idx = 0; pin_idx < num_pins; pin_idx++) {
+        inst_term->setAccessPoint(pin_idx, nullptr);
+      }
+      continue;
+    }
+    odb::dbITerm* db_iterm
+        = inst->getDBInst()->findITerm(inst_term->getTerm()->getName().c_str());
+    const odb::PinEdge edge = odb::findITermEdge(db_iterm);
+    // Detailed routing skips access points above the top routing layer.
+    auto routable_aps = [&](const frMPin* pin) {
+      std::vector<frAccessPoint*> aps;
+      if (pin->hasPinAccess()) {
+        for (const auto& ap :
+             pin->getPinAccess(pin_access_idx)->getAccessPoints()) {
+          if (ap->getLayerNum() <= router_cfg_->TOP_ROUTING_LAYER) {
+            aps.push_back(ap.get());
+          }
+        }
+      }
+      return aps;
+    };
+    auto toward_edge = [&](const frAccessPoint* ap) {
+      odb::Point point = ap->getPoint();
+      xform.apply(point);
+      return odb::coordinateTowardEdge(edge, point);
+    };
+
+    int closest = std::numeric_limits<int>::min();
+    for (const auto& pin : pins) {
+      for (const frAccessPoint* ap : routable_aps(pin.get())) {
+        closest = std::max(closest, toward_edge(ap));
+      }
+    }
+    for (int pin_idx = 0; pin_idx < num_pins; pin_idx++) {
+      frAccessPoint* pref_ap = nullptr;
+      for (frAccessPoint* ap : routable_aps(pins[pin_idx].get())) {
+        if (toward_edge(ap) == closest) {
+          pref_ap = ap;
+          break;
+        }
+      }
+      inst_term->setAccessPoint(pin_idx, pref_ap);
+    }
+  }
+  inst->setHasPinAccessUpdate(true);
 }
 
 void FlexPA::setTargetInstances(const frCollection<odb::dbInst*>& insts)

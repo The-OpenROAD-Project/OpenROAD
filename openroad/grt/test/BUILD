@@ -73,6 +73,7 @@ TESTS = [
     "overlapping_edges",
     "pad_pin_edge",
     "pad_pin_edge_cugr",
+    "pad_pin_edge_drt",
     "pad_pin_edge_odb_roundtrip",
     "pad_pin_edge_restore_cugr",
     "pd1",

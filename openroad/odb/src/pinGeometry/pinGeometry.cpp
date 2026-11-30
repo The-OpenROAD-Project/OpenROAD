@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-#include "PinGeometry.h"
+#include "odb/pinGeometry.h"
 
 #include <algorithm>
 #include <limits>
@@ -13,11 +13,16 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 
-namespace grt {
+namespace odb {
+
+bool isPadOrMacro(const dbMaster* master)
+{
+  return master->isPad() || master->isBlock();
+}
 
 // Returns the distance from box to edge of bounds.
-static int distanceToEdge(const odb::Rect& bounds,
-                          const odb::Rect& box,
+static int distanceToEdge(const Rect& bounds,
+                          const Rect& box,
                           const PinEdge edge)
 {
   switch (edge) {
@@ -35,9 +40,7 @@ static int distanceToEdge(const odb::Rect& bounds,
   return std::numeric_limits<int>::max();
 }
 
-bool isClosestEdge(const odb::Rect& bounds,
-                   const odb::Rect& box,
-                   const PinEdge edge)
+bool isClosestEdge(const Rect& bounds, const Rect& box, const PinEdge edge)
 {
   const int min_dist = std::min({
       distanceToEdge(bounds, box, PinEdge::north),
@@ -49,7 +52,7 @@ bool isClosestEdge(const odb::Rect& bounds,
 }
 
 // Returns the edge of bounds closest to box; ties favor north, south, east.
-static PinEdge findClosestEdge(const odb::Rect& bounds, const odb::Rect& box)
+static PinEdge findClosestEdge(const Rect& bounds, const Rect& box)
 {
   if (isClosestEdge(bounds, box, PinEdge::north)) {
     return PinEdge::north;
@@ -63,14 +66,13 @@ static PinEdge findClosestEdge(const odb::Rect& bounds, const odb::Rect& box)
   return PinEdge::west;
 }
 
-PinEdge findPinEdge(const odb::Rect& bounds,
-                    const std::vector<odb::Rect>& boxes)
+PinEdge findPinEdge(const Rect& bounds, const std::vector<Rect>& boxes)
 {
   int n_count = 0;
   int s_count = 0;
   int e_count = 0;
   int w_count = 0;
-  for (const odb::Rect& box : boxes) {
+  for (const Rect& box : boxes) {
     const PinEdge edge = findClosestEdge(bounds, box);
     if (edge == PinEdge::north) {
       n_count += 1;
@@ -97,20 +99,19 @@ PinEdge findPinEdge(const odb::Rect& bounds,
   return PinEdge::west;
 }
 
-PinEdge findITermEdge(odb::dbITerm* iterm)
+PinEdge findITermEdge(dbITerm* iterm)
 {
-  odb::dbInst* inst = iterm->getInst();
-  const odb::dbTransform transform = inst->getTransform();
-  std::vector<odb::Rect> boxes;
-  for (odb::dbMPin* mpin : iterm->getMTerm()->getMPins()) {
-    for (odb::dbBox* box : mpin->getGeometry()) {
+  dbInst* inst = iterm->getInst();
+  const dbTransform transform = inst->getTransform();
+  std::vector<Rect> boxes;
+  for (dbMPin* mpin : iterm->getMTerm()->getMPins()) {
+    for (dbBox* box : mpin->getGeometry()) {
       // Via boxes have no layer.
-      odb::dbTechLayer* layer = box->getTechLayer();
-      if (layer == nullptr
-          || layer->getType() != odb::dbTechLayerType::ROUTING) {
+      dbTechLayer* layer = box->getTechLayer();
+      if (layer == nullptr || layer->getType() != dbTechLayerType::ROUTING) {
         continue;
       }
-      odb::Rect rect = box->getBox();
+      Rect rect = box->getBox();
       transform.apply(rect);
       boxes.push_back(rect);
     }
@@ -118,7 +119,7 @@ PinEdge findITermEdge(odb::dbITerm* iterm)
   return findPinEdge(inst->getBBox()->getBox(), boxes);
 }
 
-int coordinateTowardEdge(const PinEdge edge, const odb::Point& point)
+int coordinateTowardEdge(const PinEdge edge, const Point& point)
 {
   switch (edge) {
     case PinEdge::north:
@@ -135,21 +136,21 @@ int coordinateTowardEdge(const PinEdge edge, const odb::Point& point)
   return 0;
 }
 
-odb::dbITerm* findCoveringITerm(odb::dbBTerm* bterm)
+dbITerm* findCoveringITerm(dbBTerm* bterm)
 {
-  odb::dbNet* net = bterm->getNet();
+  dbNet* net = bterm->getNet();
   if (net == nullptr) {
     return nullptr;
   }
 
-  std::vector<std::pair<odb::dbTechLayer*, odb::Rect>> port_shapes;
-  for (odb::dbBPin* bpin : bterm->getBPins()) {
+  std::vector<std::pair<dbTechLayer*, Rect>> port_shapes;
+  for (dbBPin* bpin : bterm->getBPins()) {
     if (!bpin->getPlacementStatus().isPlaced()) {
       continue;
     }
-    for (odb::dbBox* box : bpin->getBoxes()) {
-      odb::dbTechLayer* layer = box->getTechLayer();
-      if (layer->getType() == odb::dbTechLayerType::ROUTING) {
+    for (dbBox* box : bpin->getBoxes()) {
+      dbTechLayer* layer = box->getTechLayer();
+      if (layer->getType() == dbTechLayerType::ROUTING) {
         port_shapes.emplace_back(layer, box->getBox());
       }
     }
@@ -158,16 +159,16 @@ odb::dbITerm* findCoveringITerm(odb::dbBTerm* bterm)
     return nullptr;
   }
 
-  for (odb::dbITerm* iterm : net->getITerms()) {
-    odb::dbInst* inst = iterm->getInst();
+  for (dbITerm* iterm : net->getITerms()) {
+    dbInst* inst = iterm->getInst();
     if (!inst->isPlaced()) {
       continue;
     }
-    const odb::dbTransform transform = inst->getTransform();
-    std::vector<std::pair<odb::dbTechLayer*, odb::Rect>> pin_shapes;
-    for (odb::dbMPin* mpin : iterm->getMTerm()->getMPins()) {
-      for (odb::dbBox* box : mpin->getGeometry()) {
-        odb::Rect rect = box->getBox();
+    const dbTransform transform = inst->getTransform();
+    std::vector<std::pair<dbTechLayer*, Rect>> pin_shapes;
+    for (dbMPin* mpin : iterm->getMTerm()->getMPins()) {
+      for (dbBox* box : mpin->getGeometry()) {
+        Rect rect = box->getBox();
         transform.apply(rect);
         pin_shapes.emplace_back(box->getTechLayer(), rect);
       }
@@ -187,4 +188,4 @@ odb::dbITerm* findCoveringITerm(odb::dbBTerm* bterm)
   return nullptr;
 }
 
-}  // namespace grt
+}  // namespace odb

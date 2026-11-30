@@ -748,6 +748,23 @@ class FlexPA
   void prepPattern();
 
   /**
+   * @brief Calls setEdgePrefAccessPoints for every pad and macro instance.
+   */
+  void prepEdgePrefAccessPoints();
+
+  /**
+   * @brief Prefers the access points closest to the cell edge each pin of a
+   * pad or macro instance lies on.
+   *
+   * @details Global routing connects these pins at the same edge (see
+   * odb/pinGeometry.h). A pin whose access points all lie farther from the
+   * edge than another pin of the same term gets no preferred access point.
+   *
+   * @param inst pad or macro instance
+   */
+  void setEdgePrefAccessPoints(frInst* inst);
+
+  /**
    * @brief generates valid access patterns for the unique inst, considers both
    * x and y of prepPatternInstHelper.
    *

@@ -36,7 +36,6 @@
 #include "Grid.h"
 #include "Net.h"
 #include "Pin.h"
-#include "PinGeometry.h"
 #include "RepairAntennas.h"
 #include "RoutingTracks.h"
 #include "boost/icl/interval.hpp"
@@ -56,6 +55,7 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "odb/geom_boost.h"
+#include "odb/pinGeometry.h"
 #include "sta/Clock.hh"
 #include "sta/Delay.hh"
 #include "sta/Liberty.hh"
@@ -1907,13 +1907,16 @@ bool GlobalRouter::findPinAccessPointPositions(
       access_points.insert(
           access_points.begin(), bpin_pas.begin(), bpin_pas.end());
     }
-  } else if (pin.isCorePin() && !all_access_points) {
-    access_points = pin.getITerm()->getPrefAccessPoints();
   } else {
-    // For non-core cells, DRT does not assign preferred APs.
-    // Use all APs to ensure the guides covering at least one AP.
-    for (const auto& [pin, aps] : pin.getITerm()->getAccessPoints()) {
-      access_points.insert(access_points.end(), aps.begin(), aps.end());
+    if (!all_access_points) {
+      access_points = pin.getITerm()->getPrefAccessPoints();
+    }
+    // DRT assigns preferred APs only to core, pad, and macro pins. Other
+    // pins use all APs to ensure the guides cover at least one AP.
+    if (access_points.empty() && (all_access_points || !pin.isCorePin())) {
+      for (const auto& [mpin, aps] : pin.getITerm()->getAccessPoints()) {
+        access_points.insert(access_points.end(), aps.begin(), aps.end());
+      }
     }
   }
 
@@ -1942,18 +1945,19 @@ bool GlobalRouter::findPinAccessPointPositions(
 
 // Keeps the access points whose grid positions are closest to edge.
 static void keepAccessPointsClosestToEdge(
-    const PinEdge edge,
+    const odb::PinEdge edge,
     std::map<int, std::vector<PointPair>>& ap_positions)
 {
   int closest = std::numeric_limits<int>::min();
   for (const auto& [layer, positions] : ap_positions) {
     for (const PointPair& position : positions) {
-      closest = std::max(closest, coordinateTowardEdge(edge, position.second));
+      closest
+          = std::max(closest, odb::coordinateTowardEdge(edge, position.second));
     }
   }
   for (auto& [layer, positions] : ap_positions) {
     std::erase_if(positions, [&](const PointPair& position) {
-      return coordinateTowardEdge(edge, position.second) != closest;
+      return odb::coordinateTowardEdge(edge, position.second) != closest;
     });
   }
   std::erase_if(ap_positions,
@@ -1997,7 +2001,7 @@ std::vector<RoutePt> GlobalRouter::findOnGridPositions(
 
       // if a macro/pad pin crosses multiple gcells, ensure the position closest
       // to the macro/pad boundary will be selected as its on grid position.
-      if (pin.getEdge() != PinEdge::none
+      if (pin.getEdge() != odb::PinEdge::none
           && pin_box_length >= grid_->getTileSize()) {
         pos_on_grid = grid_->getPositionOnGrid(
             pin.getPositionNearInstEdge(pin_box, rect_middle));
@@ -3021,14 +3025,15 @@ void GlobalRouter::addResourcesForPinAccess(const std::vector<Net*>& nets)
   for (const auto& net : nets) {
     if (net->isConnectedToPadOrMacro()) {
       for (const Pin& pin : net->getPins()) {
-        if (pin.isConnectedToPadOrMacro() && (pin.getEdge() != PinEdge::none)) {
+        if (pin.isConnectedToPadOrMacro()
+            && (pin.getEdge() != odb::PinEdge::none)) {
           const odb::Point& pos = pin.getOnGridPosition();
           int pin_x = ((pos.x() - grid_->getXMin()) / grid_->getTileSize());
           int pin_y = ((pos.y() - grid_->getYMin()) / grid_->getTileSize());
           const int layer = pin.getConnectionLayer();
           odb::dbTechLayer* tech_layer = tech->findRoutingLayer(layer);
           if (tech_layer->getDirection() == odb::dbTechLayerDir::VERTICAL) {
-            const bool north_pin = pin.getEdge() == PinEdge::north;
+            const bool north_pin = pin.getEdge() == odb::PinEdge::north;
             const int pin_y1 = north_pin ? pin_y : pin_y - 1;
             const int pin_y2 = north_pin ? pin_y + 1 : pin_y;
 
@@ -3044,7 +3049,7 @@ void GlobalRouter::addResourcesForPinAccess(const std::vector<Net*>& nets)
             fastroute_->addAdjustment(
                 pin_x, pin_y1, pin_x, pin_y2, layer, edge_cap + 1, false);
           } else {
-            const bool east_pin = pin.getEdge() == PinEdge::east;
+            const bool east_pin = pin.getEdge() == odb::PinEdge::east;
             const int pin_x1 = east_pin ? pin_x : pin_x - 1;
             const int pin_x2 = east_pin ? pin_x + 1 : pin_x;
 
@@ -3076,7 +3081,8 @@ bool GlobalRouter::isPinReachable(const Pin& pin, const odb::Point& pos_on_grid)
 
   // pins on the east and north edges of macros will always have enough
   // resources due to the function addResourcesForPinAccess.
-  if (pin.getEdge() == PinEdge::east || pin.getEdge() == PinEdge::north) {
+  if (pin.getEdge() == odb::PinEdge::east
+      || pin.getEdge() == odb::PinEdge::north) {
     return true;
   }
 
@@ -6055,10 +6061,9 @@ void GlobalRouter::makeItermPins(Net* net,
           "Net connected to instance of class COVER added for routing.");
     }
 
-    const bool connected_to_pad = type.isPad();
-    const bool connected_to_macro = master->isBlock();
+    const bool connected_to_pad_or_macro = odb::isPadOrMacro(master);
 
-    if (connected_to_pad || connected_to_macro) {
+    if (connected_to_pad_or_macro) {
       net->setIsConnectedToPadOrMacro(true);
     }
 
@@ -6110,11 +6115,7 @@ void GlobalRouter::makeItermPins(Net* net,
                      getLayerName(max_routing_layer, db_));
     }
 
-    Pin pin(iterm,
-            pin_pos,
-            pin_layers,
-            pin_boxes,
-            (connected_to_pad || connected_to_macro));
+    Pin pin(iterm, pin_pos, pin_layers, pin_boxes, connected_to_pad_or_macro);
 
     net->addPin(pin);
   }
