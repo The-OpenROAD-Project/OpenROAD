@@ -560,6 +560,19 @@ class FlexGCWorker::Impl
   bool checkMetalShape_lef58Area_rectWidth(gcPolygon* poly,
                                            odb::dbTechLayerAreaRule* db_rule);
   void checkMetalShape_addPatch(gcPin* pin, int min_area);
+  // Edge of pin to extend by a patch adding gap_area: convex first, then one
+  // whose patch stays clear of other shapes, then the longest.
+  gcSegment* checkMetalShape_addPatch_chooseEdge(gcPin* pin, frCoord gap_area);
+  // Whether a patch of length beyond edge comes within spacing of a shape
+  // outside pin.
+  bool checkMetalShape_addPatch_isBlocked(gcPin* pin,
+                                          gcSegment* edge,
+                                          frCoord length);
+  // Origin (the middle of edge) and offset box of a patch of length beyond
+  // edge.
+  std::pair<odb::Point, odb::Rect> checkMetalShape_addPatch_getBox(
+      gcSegment* edge,
+      frCoord length);
   void checkMetalShape_addMarker(gcPin* pin,
                                  frConstraint* con,
                                  const odb::Rect& bbox);

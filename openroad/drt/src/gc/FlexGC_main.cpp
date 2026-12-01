@@ -1676,19 +1676,6 @@ bool isConvex(gcSegment* s)
   return s->getLowCorner()->getType() == frCornerTypeEnum::CONVEX
          && s->getHighCorner()->getType() == frCornerTypeEnum::CONVEX;
 }
-gcSegment* bestSuitable(gcSegment* a, gcSegment* b)
-{
-  if (isConvex(a) && !isConvex(b)) {
-    return a;
-  }
-  if (isConvex(b) && !isConvex(a)) {
-    return b;
-  }
-  if (gtl::length(*a) > gtl::length(*b)) {
-    return a;
-  }
-  return b;
-}
 void FlexGCWorker::Impl::checkMetalShape_minArea(gcPin* pin,
                                                  bool allow_patching)
 {
@@ -2293,37 +2280,26 @@ bool FlexGCWorker::Impl::checkMetalShape_lef58Area_rectWidth(
   return false;
 }
 
-namespace gc_patch {
-bool isPatchValid(drPatchWire* pwire, const odb::Rect& boundary_box)
+namespace {
+// Length of a patch that adds gap_area beyond an edge of edge_length, rounded
+// up to the manufacturing grid.
+frCoord patchLength(const frCoord gap_area,
+                    const frCoord edge_length,
+                    const frCoord mfg_grid)
 {
-  return pwire->getBBox().intersects(boundary_box)
-         || boundary_box.intersects(pwire->getOrigin());
+  return ceil(static_cast<float>(gap_area) / edge_length / mfg_grid) * mfg_grid;
 }
-}  // namespace gc_patch
 
-void FlexGCWorker::Impl::checkMetalShape_addPatch(gcPin* pin, int min_area)
+// Keepout {reach, within} of a patched line end, approximating the EOL query
+// box of checkMetalEndOfLine_eol_hasEol_getQueryBox: reach is the largest min,
+// EOL, end-prl, or end-to-end spacing ahead of the end, and within is the
+// largest EOL window to either side of it.
+std::pair<frCoord, frCoord> patchKeepout(frLayer* layer)
 {
-  auto poly = pin->getPolygon();
-  auto layer_idx = poly->getLayerNum();
-  auto curr_area = gtl::area(*poly);
-
-  // fix min area by adding patches
-  frCoord gapArea = min_area - curr_area;
-  bool prefDirIsVert = drWorker_->getDesign()->isVerticalLayer(layer_idx);
-  const frCoord mfg_grid = getTech()->getManufacturingGrid();
-  auto patch_length = [&](gcSegment* e) -> frCoord {
-    return ceil(static_cast<float>(gapArea) / e->length() / mfg_grid)
-           * mfg_grid;
-  };
-  // Keepout of a patched line end, mirroring the EOL query box of
-  // checkMetalEndOfLine_eol_hasEol_getQueryBox: reach is the largest min,
-  // EOL, end-prl, or end-to-end spacing ahead of the end, and within is the
-  // largest EOL window to either side of it.
-  frLayer* layer = getTech()->getLayer(layer_idx);
   frCoord reach = layer->getMinSpacingValue(
       layer->getWidth(), layer->getWidth(), 0, false);
   frCoord within = 0;
-  for (auto con : layer->getLef58SpacingEndOfLineConstraints()) {
+  for (const auto* con : layer->getLef58SpacingEndOfLineConstraints()) {
     reach = std::max(reach, con->getEolSpace());
     if (!con->hasWithinConstraint()) {
       continue;
@@ -2341,13 +2317,67 @@ void FlexGCWorker::Impl::checkMetalShape_addPatch(gcPin* pin, int min_area)
       }
     }
   }
-  for (auto con : layer->getEolSpacing()) {
+  for (const auto* con : layer->getEolSpacing()) {
     reach = std::max(reach, con->getMinSpacing());
     within = std::max(within, con->getEolWithin());
   }
+  return {reach, within};
+}
+}  // namespace
+
+namespace gc_patch {
+bool isPatchValid(drPatchWire* pwire, const odb::Rect& boundary_box)
+{
+  return pwire->getBBox().intersects(boundary_box)
+         || boundary_box.intersects(pwire->getOrigin());
+}
+}  // namespace gc_patch
+
+std::pair<odb::Point, odb::Rect>
+FlexGCWorker::Impl::checkMetalShape_addPatch_getBox(gcSegment* edge,
+                                                    const frCoord length)
+{
+  odb::Rect offset_box;
+  odb::Point origin;  // the middle of edge
+  if (!edge->isVertical()) {
+    offset_box.set_xlo(-edge->length() / 2);
+    offset_box.set_xhi(edge->length() / 2);
+    origin.setX((edge->low().x() + edge->high().x()) / 2);
+    origin.setY(edge->low().y());
+    if (edge->getOuterDir() == frDirEnum::N) {
+      offset_box.set_yhi(length);
+    } else if (edge->getOuterDir() == frDirEnum::S) {
+      offset_box.set_ylo(-length);
+    } else {
+      logger_->error(
+          DRT, 4500, "Edge outer dir should be either North or South");
+    }
+  } else {
+    offset_box.set_ylo(-edge->length() / 2);
+    offset_box.set_yhi(edge->length() / 2);
+    origin.setX(edge->low().x());
+    origin.setY((edge->low().y() + edge->high().y()) / 2);
+    if (edge->getOuterDir() == frDirEnum::E) {
+      offset_box.set_xhi(length);
+    } else if (edge->getOuterDir() == frDirEnum::W) {
+      offset_box.set_xlo(-length);
+    } else {
+      logger_->error(DRT, 4501, "Edge outer dir should be either East or West");
+    }
+  }
+  return {origin, offset_box};
+}
+
+bool FlexGCWorker::Impl::checkMetalShape_addPatch_isBlocked(
+    gcPin* pin,
+    gcSegment* edge,
+    const frCoord length)
+{
+  const frLayerNum layer_idx = edge->getLayerNum();
+  const auto [reach, within] = patchKeepout(getTech()->getLayer(layer_idx));
   // GC checks spacing between separate pins of the same net, so any shape
   // outside this pin can block a patch.
-  auto hits_other_pin = [&](const odb::Rect& box) {
+  const auto hits_other_shape = [&](const odb::Rect& box) {
     std::vector<rq_box_value_t<gcRect*>> results;
     getWorkerRegionQuery().queryMaxRectangle(box, layer_idx, results);
     return std::ranges::any_of(results, [&](const auto& result) {
@@ -2356,104 +2386,99 @@ void FlexGCWorker::Impl::checkMetalShape_addPatch(gcPin* pin, int min_area)
   };
   // A patch is blocked when another shape lies in its path (the patch plus
   // reach beyond it) or in the side windows of its new line end.
-  auto is_blocked = [&](gcSegment* e) {
-    const frCoord len = patch_length(e);
-    const odb::Rect edge_box(
-        e->low().x(), e->low().y(), e->high().x(), e->high().y());
-    odb::Rect path = edge_box;
-    odb::Rect tip = edge_box;
-    switch (e->getOuterDir()) {
-      case frDirEnum::N:
-        path.set_yhi(edge_box.yMax() + len + reach - 1);
-        tip.init(edge_box.xMin() - within,
-                 edge_box.yMax() + len,
-                 edge_box.xMax() + within,
-                 path.yMax());
-        break;
-      case frDirEnum::S:
-        path.set_ylo(edge_box.yMin() - len - reach + 1);
-        tip.init(edge_box.xMin() - within,
-                 path.yMin(),
-                 edge_box.xMax() + within,
-                 edge_box.yMin() - len);
-        break;
-      case frDirEnum::E:
-        path.set_xhi(edge_box.xMax() + len + reach - 1);
-        tip.init(edge_box.xMax() + len,
-                 edge_box.yMin() - within,
-                 path.xMax(),
-                 edge_box.yMax() + within);
-        break;
-      case frDirEnum::W:
-        path.set_xlo(edge_box.xMin() - len - reach + 1);
-        tip.init(path.xMin(),
-                 edge_box.yMin() - within,
-                 edge_box.xMin() - len,
-                 edge_box.yMax() + within);
-        break;
-      default:
-        break;
-    }
-    return hits_other_pin(path) || (within > 0 && hits_other_pin(tip));
-  };
-  gcSegment* chosenEdg = nullptr;
-  bool chosen_blocked = false;
-  // traverse polygon edges, searching for the best edge to amend a patch:
-  // convex first, then a patch that stays clear of other shapes, then longer
+  const odb::Rect edge_box(
+      edge->low().x(), edge->low().y(), edge->high().x(), edge->high().y());
+  odb::Rect path = edge_box;
+  odb::Rect tip = edge_box;
+  switch (edge->getOuterDir()) {
+    case frDirEnum::N:
+      path.set_yhi(edge_box.yMax() + length + reach - 1);
+      tip.init(edge_box.xMin() - within,
+               edge_box.yMax() + length,
+               edge_box.xMax() + within,
+               path.yMax());
+      break;
+    case frDirEnum::S:
+      path.set_ylo(edge_box.yMin() - length - reach + 1);
+      tip.init(edge_box.xMin() - within,
+               path.yMin(),
+               edge_box.xMax() + within,
+               edge_box.yMin() - length);
+      break;
+    case frDirEnum::E:
+      path.set_xhi(edge_box.xMax() + length + reach - 1);
+      tip.init(edge_box.xMax() + length,
+               edge_box.yMin() - within,
+               path.xMax(),
+               edge_box.yMax() + within);
+      break;
+    case frDirEnum::W:
+      path.set_xlo(edge_box.xMin() - length - reach + 1);
+      tip.init(path.xMin(),
+               edge_box.yMin() - within,
+               edge_box.xMin() - length,
+               edge_box.yMax() + within);
+      break;
+    default:
+      break;
+  }
+  return hits_other_shape(path) || (within > 0 && hits_other_shape(tip));
+}
+
+gcSegment* FlexGCWorker::Impl::checkMetalShape_addPatch_chooseEdge(
+    gcPin* pin,
+    const frCoord gap_area)
+{
+  const frLayerNum layer_idx = pin->getPolygon()->getLayerNum();
+  const bool pref_dir_is_vert
+      = drWorker_->getDesign()->isVerticalLayer(layer_idx);
+  const frCoord mfg_grid = getTech()->getManufacturingGrid();
+  gcSegment* chosen = nullptr;
+  // convex, clear of other shapes, and edge length, compared in order
+  std::tuple<bool, bool, frCoord> chosen_rank;
   for (auto& edges : pin->getPolygonEdges()) {
-    for (auto& e : edges) {
-      // a concave edge never beats a convex one, so skip its blockage query
-      if (e->isVertical() == prefDirIsVert
-          || (chosenEdg && isConvex(chosenEdg) && !isConvex(e.get()))) {
+    for (auto& edge : edges) {
+      gcSegment* const e = edge.get();
+      if (e->isVertical() == pref_dir_is_vert) {
         continue;
       }
-      const bool blocked = is_blocked(e.get());
-      // the first candidate, or convex over concave, wins outright
-      bool better = true;
-      if (chosenEdg && isConvex(e.get()) == isConvex(chosenEdg)) {
-        better = blocked != chosen_blocked
-                     ? !blocked
-                     : bestSuitable(e.get(), chosenEdg) == e.get();
+      const frCoord length = patchLength(gap_area, e->length(), mfg_grid);
+      const bool convex = isConvex(e);
+      // skip the blockage query when the edge cannot win even if clear
+      if (chosen && std::make_tuple(convex, true, e->length()) <= chosen_rank) {
+        continue;
       }
-      if (better) {
-        chosenEdg = e.get();
-        chosen_blocked = blocked;
+      const auto rank
+          = std::make_tuple(convex,
+                            !checkMetalShape_addPatch_isBlocked(pin, e, length),
+                            e->length());
+      if (!chosen || rank > chosen_rank) {
+        chosen = e;
+        chosen_rank = rank;
       }
     }
   }
-  frCoord length = patch_length(chosenEdg);
-  odb::Rect patchBx;
-  odb::Point offset;  // the lower left corner of the patch box
-  if (prefDirIsVert) {
-    patchBx.set_xlo(-chosenEdg->length() / 2);
-    patchBx.set_xhi(chosenEdg->length() / 2);
-    offset.setX((chosenEdg->low().x() + chosenEdg->high().x()) / 2);
-    offset.setY(chosenEdg->low().y());
-    if (chosenEdg->getOuterDir() == frDirEnum::N) {
-      patchBx.set_yhi(length);
-    } else if (chosenEdg->getOuterDir() == frDirEnum::S) {
-      patchBx.set_ylo(-length);
-    } else {
-      logger_->error(
-          DRT, 4500, "Edge outer dir should be either North or South");
-    }
-  } else {
-    patchBx.set_ylo(-chosenEdg->length() / 2);
-    patchBx.set_yhi(chosenEdg->length() / 2);
-    offset.setX(chosenEdg->low().x());
-    offset.setY((chosenEdg->low().y() + chosenEdg->high().y()) / 2);
-    if (chosenEdg->getOuterDir() == frDirEnum::E) {
-      patchBx.set_xhi(length);
-    } else if (chosenEdg->getOuterDir() == frDirEnum::W) {
-      patchBx.set_xlo(-length);
-    } else {
-      logger_->error(DRT, 4501, "Edge outer dir should be either East or West");
-    }
-  }
+  return chosen;
+}
+
+void FlexGCWorker::Impl::checkMetalShape_addPatch(gcPin* pin, int min_area)
+{
+  auto poly = pin->getPolygon();
+  auto layer_idx = poly->getLayerNum();
+  auto curr_area = gtl::area(*poly);
+
+  // fix min area by adding patches
+  frCoord gapArea = min_area - curr_area;
+  gcSegment* const chosen_edge
+      = checkMetalShape_addPatch_chooseEdge(pin, gapArea);
+  const frCoord length = patchLength(
+      gapArea, chosen_edge->length(), getTech()->getManufacturingGrid());
+  const auto [origin, offset_box]
+      = checkMetalShape_addPatch_getBox(chosen_edge, length);
   auto patch = std::make_unique<drPatchWire>();
   patch->setLayerNum(layer_idx);
-  patch->setOrigin(offset);
-  patch->setOffsetBox(patchBx);
+  patch->setOrigin(origin);
+  patch->setOffsetBox(offset_box);
 
   // get drNet for patch
   gcNet* gc_net = pin->getNet();
