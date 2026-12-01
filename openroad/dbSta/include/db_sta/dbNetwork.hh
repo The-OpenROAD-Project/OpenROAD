@@ -610,6 +610,9 @@ class dbNetwork : public ConcreteNetwork
   std::set<const Cell*> hier_modules_;
   std::set<const Port*> concrete_ports_;
   std::unique_ptr<dbEditHierarchy> hierarchy_editor_;
+  // Returned by drivers() for a dbModNet with no flat dbNet. It is not
+  // cached, so a load that links such a net to a dbNet needs no eviction.
+  std::unique_ptr<PinSet> no_drivers_;
 
   // ---- 3DIC (3DBlox) state ----
   // Top dbChip of a 3Dbx design (hierarchical chip, no own dbBlock).
