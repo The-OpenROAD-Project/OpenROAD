@@ -122,7 +122,7 @@ class Retimer
   int applySlides(const std::vector<odb::dbInst*>& slides,
                   int max_moves,
                   est::IncrementalParasiticsGuard& guard);
-  RetimeSearch runSearch(const RetimeGraph& graph, int max_moves) const;
+  const RetimeSearch& runSearch(const RetimeGraph& graph, int max_moves);
   int applyAfterUnmapping(const std::vector<int>& r,
                           int slides,
                           const std::unordered_set<odb::dbInst*>& movers,
@@ -208,6 +208,7 @@ class Retimer
 
   RetimeOptions options_;
   std::unique_ptr<RetimeGraph> graph_;
+  std::unique_ptr<RetimeSearch> search_;
   // Of the last trial.
   std::vector<int> trial_sources_;
   int gates_before_ = 0;

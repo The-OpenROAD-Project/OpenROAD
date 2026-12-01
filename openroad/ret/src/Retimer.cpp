@@ -286,6 +286,7 @@ void Retimer::retime(const RetimeOptions& options)
 
   discards_->clear();
   report_graph_ = true;
+  search_.reset();
   graph_.reset();
 
   est::IncrementalParasiticsGuard guard(estimate_parasitics_);
@@ -343,9 +344,11 @@ void Retimer::runRounds(odb::dbBlock* block,
   } catch (...) {
     odb::dbDatabase::undoEco(block);
     discards_->clear();
+    search_.reset();
     throw;
   }
   odb::dbDatabase::commitEco(block);
+  search_.reset();
   graph_.reset();
 }
 
@@ -365,6 +368,9 @@ void Retimer::reportUnplaced(odb::dbBlock* block,
 
 const RetimeGraph& Retimer::syncGraph()
 {
+  if (trial_undone_ && search_ != nullptr) {
+    search_->discardTrialModel();
+  }
   if (graph_ == nullptr) {
     graph_ = std::make_unique<RetimeGraph>(db_, sta_, resizer_, logger_);
     graph_->build(unmapper_->newCellMasters());
@@ -378,7 +384,11 @@ const RetimeGraph& Retimer::syncGraph()
                     [&](const int u) { return u >= gates_before_; });
     }
     if (gates_dropped || !trial_sources_.empty()) {
-      graph_->update(trial_sources_, gates_dropped);
+      const std::vector<int> sources
+          = graph_->update(trial_sources_, gates_dropped);
+      if (search_ != nullptr) {
+        search_->graphUpdated(sources);
+      }
     }
   }
   trial_undone_ = false;
@@ -395,6 +405,7 @@ bool Retimer::unmap(const std::unordered_set<odb::dbInst*>& registers,
   }
   guard.update();
   const std::vector<int> read = graph_->update(sources, /*gates_changed=*/true);
+  search_->graphUpdated(read);
   trial_sources_.insert(trial_sources_.end(), read.begin(), read.end());
   return true;
 }
@@ -409,7 +420,7 @@ std::vector<odb::dbInst*> Retimer::proposeSlides(odb::dbBlock* block,
   }
   clock_net_ = findClockNet(block);
 
-  const RetimeSearch search = runSearch(graph, max_moves);
+  const RetimeSearch& search = runSearch(graph, max_moves);
   std::vector<odb::dbInst*> slides;
   for (const int v : search.getSlides()) {
     slides.push_back(graph.nodes()[v]);
@@ -436,18 +447,21 @@ int Retimer::applySlides(const std::vector<odb::dbInst*>& slides,
   return applyAfterUnmapping(r, count, movers, max_moves, guard);
 }
 
-RetimeSearch Retimer::runSearch(const RetimeGraph& graph,
-                                const int max_moves) const
+const RetimeSearch& Retimer::runSearch(const RetimeGraph& graph,
+                                       const int max_moves)
 {
-  RetimeSearch search(&graph,
-                      sta_,
-                      logger_,
-                      unmapper_->getBaseRegisterDMTerm(),
-                      [this](odb::dbMaster* master) {
-                        return placer_->masterAndEquivalents(master);
-                      });
-  search.run(max_moves, options_.margin);
-  return search;
+  if (search_ == nullptr) {
+    search_ = std::make_unique<RetimeSearch>(
+        &graph,
+        sta_,
+        logger_,
+        unmapper_->getBaseRegisterDMTerm(),
+        [this](odb::dbMaster* master) {
+          return placer_->masterAndEquivalents(master);
+        });
+  }
+  search_->run(max_moves, options_.margin);
+  return *search_;
 }
 
 int Retimer::applyAfterUnmapping(const std::vector<int>& r,
@@ -470,7 +484,7 @@ int Retimer::applyAfterUnmapping(const std::vector<int>& r,
   // Ends: each pass rebuilds at least one register as the base flip-flop,
   // which never needs unmapping again, or returns.
   while (true) {
-    const RetimeSearch search = runSearch(graph, max_moves);
+    const RetimeSearch& search = runSearch(graph, max_moves);
     const int moves = search.getMoves();
     const std::unordered_set<odb::dbInst*> more
         = applyOrMovers(graph, search.getRetiming());

@@ -4,7 +4,9 @@
 // The delay model of the search, read from STA.
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
@@ -30,6 +32,7 @@
 #include "sta/TimingRole.hh"
 #include "sta/Transition.hh"
 #include "utl/Logger.h"
+#include "utl/algorithms.h"
 
 namespace ret {
 
@@ -37,6 +40,11 @@ namespace {
 
 // STA has no arrival below this: its "none" is -sta::INF.
 constexpr float kNoArrival = -1e29f;
+
+bool sameFloat(const float a, const float b)
+{
+  return std::bit_cast<uint32_t>(a) == std::bit_cast<uint32_t>(b);
+}
 
 // A table with a repeated index value can give a NaN delay; it counts as no
 // arc.
@@ -138,14 +146,68 @@ const sta::Pin* regClkPin(sta::dbSta* sta, odb::dbInst* reg)
 
 }  // namespace
 
-void RetimeSearch::buildModel()
+void RetimeSearch::graphUpdated(const std::vector<int>& sources)
+{
+  changed_sources_.insert(
+      changed_sources_.end(), sources.begin(), sources.end());
+}
+
+void RetimeSearch::discardTrialModel()
+{
+  gate_arcs_.clear();
+  changed_sources_.clear();
+  edges_built_ = false;
+}
+
+bool RetimeSearch::FaninEdge::operator==(const FaninEdge& other) const
+{
+  return source == other.source && edge == other.edge && weight == other.weight
+         && sink == other.sink && sameFloat(wire, other.wire)
+         && sameFloat(arc_comb, other.arc_comb)
+         && sameFloat(arc_reg, other.arc_reg) && sameFloat(launch, other.launch)
+         && sameFloat(driver_shift, other.driver_shift)
+         && sameFloat(cross_extra, other.cross_extra);
+}
+
+bool RetimeSearch::sameModel(const RetimeSearch& other) const
+{
+  const auto same = [](const auto& a, const auto& b) {
+    return std::ranges::equal(a, b, [](const double x, const double y) {
+      return std::bit_cast<uint64_t>(x) == std::bit_cast<uint64_t>(y);
+    });
+  };
+  return fanin_ == other.fanin_ && fanout_ == other.fanout_
+         && latest_output_ == other.latest_output_
+         && launch_cell_ == other.launch_cell_
+         && same(pinned_floor_, other.pinned_floor_)
+         && same(new_launch_, other.new_launch_)
+         && same(new_setup_, other.new_setup_)
+         && same(orig_end_shift_, other.orig_end_shift_)
+         && same(fixed_end_shift_, other.fixed_end_shift_);
+}
+
+void RetimeSearch::buildModel(const bool full_read)
 {
   sta_->updateTiming(/*full=*/false);
-  scenes_ = {sta_->cmdScene()};
+  if (scenes_.empty() || scenes_.front() != sta_->cmdScene()) {
+    gate_arcs_.clear();
+    scenes_ = {sta_->cmdScene()};
+  }
+  full_read_ = full_read;
+  drivers_.clear();
+  timing_pins_.clear();
+  endpoint_slacks_.clear();
   dcalc_ap_ = scenes_.front()->dcalcAnalysisPtIndex(sta::MinMax::max());
 
   resolveFlopDCap();
-  buildEdges();
+  if (edges_built_) {
+    updateEdges();
+  } else {
+    buildEdges();
+    edges_built_ = true;
+  }
+  changed_sources_.clear();
+  updateEdgeTiming();
   computePinnedFloors();
   computeLatestOutputs();
   computeGateArcs();
@@ -176,27 +238,76 @@ void RetimeSearch::buildEdges()
   fanout_.assign(n, {});
   for (int u = 0; u < n; ++u) {
     const std::vector<Edge>& edges = graph_->adj()[u];
-    const std::vector<EdgePhys>& phys = graph_->phys()[u];
+    fanout_[u].resize(edges.size());
     const int edge_count = static_cast<int>(edges.size());
     for (int k = 0; k < edge_count; ++k) {
-      odb::dbITerm* sink = phys[k].sink;
-      const float wire = wireDelay(phys[k]);
-      const float fallback = slowestStaArc(sink);
-      std::vector<FaninEdge>& into = fanin_[edges[k].target];
-      fanout_[u].push_back(
-          {.gate = edges[k].target, .index = static_cast<int>(into.size())});
-      into.push_back({
-          .source = u,
-          .weight = edges[k].weight,
-          .wire = wire,
-          .arc_comb = fallback,
-          .arc_reg = fallback,
-          .sink = sink,
-          .launch = pinArrival(sink),
-          .phys = &phys[k],
-          .driver_shift = 0.0f,
-          .cross_extra = 0.0f,
-      });
+      linkEdge(u, k);
+    }
+  }
+}
+
+void RetimeSearch::updateEdges()
+{
+  fanout_.resize(graph_->size());
+  fanin_.resize(graph_->size());
+  utl::sort_and_unique(changed_sources_);
+  std::vector<int> targets;
+  for (const int source : changed_sources_) {
+    for (const EdgeRef& old : fanout_[source]) {
+      targets.push_back(old.gate);
+    }
+    const std::vector<Edge>& edges = graph_->adj()[source];
+    for (const Edge& edge : edges) {
+      targets.push_back(edge.target);
+    }
+    fanout_[source].resize(edges.size());
+  }
+  utl::sort_and_unique(targets);
+  for (const int target : targets) {
+    // A graph rewalk appends incoming edges. Keep the order of a full build.
+    std::vector<EdgeRef> refs = graph_->fanin()[target];
+    std::ranges::sort(refs);
+    fanin_[target].clear();
+    for (const auto& [source, edge] : refs) {
+      linkEdge(source, edge);
+    }
+  }
+}
+
+void RetimeSearch::linkEdge(const int source, const int edge)
+{
+  const Edge& topology = graph_->adj()[source][edge];
+  std::vector<FaninEdge>& into = fanin_[topology.target];
+  fanout_[source][edge]
+      = {.gate = topology.target, .index = static_cast<int>(into.size())};
+  into.push_back({
+      .source = source,
+      .edge = edge,
+      .weight = topology.weight,
+      .wire = 0.0f,
+      .arc_comb = 0.0f,
+      .arc_reg = 0.0f,
+      .sink = graph_->phys()[source][edge].sink,
+      .launch = 0.0f,
+      .driver_shift = 0.0f,
+      .cross_extra = 0.0f,
+  });
+}
+
+const EdgePhys& RetimeSearch::physicalEdge(const FaninEdge& edge) const
+{
+  return graph_->phys()[edge.source][edge.edge];
+}
+
+void RetimeSearch::updateEdgeTiming()
+{
+  for (auto& edges : fanin_) {
+    for (FaninEdge& edge : edges) {
+      edge.wire = wireDelay(physicalEdge(edge));
+      edge.launch = pinArrival(edge.sink);
+      edge.arc_comb = edge.arc_reg = slowestStaArc(edge.sink);
+      edge.driver_shift = 0.0f;
+      edge.cross_extra = 0.0f;
     }
   }
 }
@@ -215,9 +326,19 @@ float RetimeSearch::wireDelay(const EdgePhys& phys) const
 
 float RetimeSearch::pinArrival(odb::dbITerm* db_pin) const
 {
-  const sta::Pin* pin = sta_->getDbNetwork()->dbToSta(db_pin);
-  sta::Vertex* vertex = sta_->ensureGraph()->pinLoadVertex(pin);
-  return vertex != nullptr ? latestArrival(vertex) : 0.0f;
+  const auto read = [this, db_pin] {
+    const sta::Pin* pin = sta_->getDbNetwork()->dbToSta(db_pin);
+    sta::Vertex* vertex = sta_->ensureGraph()->pinLoadVertex(pin);
+    return vertex != nullptr ? latestArrival(vertex) : 0.0f;
+  };
+  if (full_read_) {
+    return read();
+  }
+  std::optional<float>& arrival = timing_pins_[db_pin].arrival;
+  if (!arrival) {
+    arrival = read();
+  }
+  return *arrival;
 }
 
 float RetimeSearch::arrivalAt(sta::Vertex* vertex,
@@ -254,6 +375,21 @@ float RetimeSearch::slowestStaArc(odb::dbITerm* input_pin) const
     }
   }
   return slowest;
+}
+
+float RetimeSearch::inputSlew(odb::dbITerm* pin) const
+{
+  const auto read = [this, pin] {
+    return pinSlew(sta_, sta_->getDbNetwork()->dbToSta(pin));
+  };
+  if (full_read_) {
+    return read();
+  }
+  std::optional<float>& slew = timing_pins_[pin].slew;
+  if (!slew) {
+    slew = read();
+  }
+  return *slew;
 }
 
 void RetimeSearch::computePinnedFloors()
@@ -302,24 +438,55 @@ void RetimeSearch::computeGateArcs()
       load += pinCap(phys.sink);
     }
     for (FaninEdge& fe : fanin_[v]) {
-      const std::optional<TableArc> comb = characterizeArc(v, fe.sink, load);
-      const std::optional<TableArc> reg
-          = characterizeArc(v, fe.sink, flop_d_cap_);
-      if (comb) {
-        fe.arc_comb = comb->delay;
-      }
-      if (reg) {
-        fe.arc_reg = reg->delay;
-      }
+      fillGateArcs(v, fe, load);
     }
     calibrateArcs(v);
   }
 }
 
-std::optional<TableArc> RetimeSearch::characterizeArc(
+bool RetimeSearch::ArcInput::operator==(const ArcInput& other) const
+{
+  return cell == other.cell && port == other.port && pvt == other.pvt
+         && sameFloat(slew, other.slew);
+}
+
+void RetimeSearch::fillGateArcs(const int v, FaninEdge& edge, const float load)
+{
+  const ArcInput input = arcInput(v, edge.sink);
+  if (input.port == nullptr) {
+    return;
+  }
+  if (full_read_) {
+    if (const auto arc = characterizeArc(input, load)) {
+      edge.arc_comb = arc->delay;
+    }
+    if (const auto arc = characterizeArc(input, flop_d_cap_)) {
+      edge.arc_reg = arc->delay;
+    }
+    return;
+  }
+  GateArcs& arcs = gate_arcs_[edge.sink];
+  const bool same_input = arcs.input == input;
+  if (!same_input || !sameFloat(arcs.load, load)) {
+    arcs.combinational = characterizeArc(input, load);
+    arcs.load = load;
+  }
+  if (!same_input || !sameFloat(arcs.register_load, flop_d_cap_)) {
+    arcs.registered = characterizeArc(input, flop_d_cap_);
+    arcs.register_load = flop_d_cap_;
+  }
+  arcs.input = input;
+  if (arcs.combinational) {
+    edge.arc_comb = arcs.combinational->delay;
+  }
+  if (arcs.registered) {
+    edge.arc_reg = arcs.registered->delay;
+  }
+}
+
+RetimeSearch::ArcInput RetimeSearch::arcInput(
     const int v,
     odb::dbITerm* input,
-    const float load,
     const std::optional<float> forced_slew) const
 {
   sta::dbNetwork* network = sta_->getDbNetwork();
@@ -328,21 +495,43 @@ std::optional<TableArc> RetimeSearch::characterizeArc(
   const sta::LibertyCell* cell = network->libertyCell(gate);
   const sta::LibertyPort* from = network->libertyPort(pin);
   if (cell == nullptr || from == nullptr) {
+    return {};
+  }
+  return {
+      .cell = cell,
+      .port = from,
+      .pvt = tablePvt(sta_, cell, network->dbToSta(gate)),
+      .slew = forced_slew ? *forced_slew : inputSlew(input),
+  };
+}
+
+std::optional<TableArc> RetimeSearch::characterizeArc(const ArcInput& input,
+                                                      const float load) const
+{
+  if (input.port == nullptr) {
     return std::nullopt;
   }
-  const sta::Pvt* pvt = tablePvt(sta_, cell, network->dbToSta(gate));
-  const float in_slew = forced_slew ? *forced_slew : pinSlew(sta_, pin);
   std::optional<TableArc> slowest;
-  for (const sta::TimingArcSet* set : cell->timingArcSets(from, nullptr)) {
+  for (const sta::TimingArcSet* set :
+       input.cell->timingArcSets(input.port, nullptr)) {
     if (set->role()->isTimingCheck()) {
       continue;
     }
-    slowest = slowestTableArc(sta_, set, pvt, in_slew, load, slowest);
+    slowest = slowestTableArc(sta_, set, input.pvt, input.slew, load, slowest);
   }
   if (slowest) {
     slowest->delay = std::max(slowest->delay, 0.0f);
   }
   return slowest;
+}
+
+std::optional<TableArc> RetimeSearch::characterizeArc(
+    const int v,
+    odb::dbITerm* input,
+    const float load,
+    const std::optional<float> forced_slew) const
+{
+  return characterizeArc(arcInput(v, input, forced_slew), load);
 }
 
 float RetimeSearch::pinCap(odb::dbITerm* pin) const
@@ -455,7 +644,7 @@ void RetimeSearch::computeCrossExtra()
       if (source == nullptr) {
         continue;
       }
-      odb::dbITerm* last = fe.phys->driver;
+      odb::dbITerm* last = physicalEdge(fe).driver;
       const float source_load = load_of(source);
       const float new_load
           = sourceLoadAfterSlide(fe, source_load, readers_of(last->getNet()));
@@ -479,9 +668,10 @@ float RetimeSearch::crossExtra(const int t,
 
 odb::dbITerm* RetimeSearch::edgeSource(const FaninEdge& fe) const
 {
-  odb::dbITerm* source = fe.phys->driver;
-  if (!fe.phys->flops.empty()) {
-    source = drivers_.driverOf(chainNet(*fe.phys));
+  const EdgePhys& phys = physicalEdge(fe);
+  odb::dbITerm* source = phys.driver;
+  if (!phys.flops.empty()) {
+    source = drivers_.driverOf(chainNet(phys));
   }
   if (source == nullptr || source->getInst() != graph_->nodes()[fe.source]) {
     return nullptr;
@@ -516,7 +706,7 @@ float RetimeSearch::sourceLoadAfterSlide(const FaninEdge& fe,
     return load;
   }
   // The gate was the only reader: the first register comes off the net.
-  return std::max(load - pinCap(fe.phys->entries.front()), 0.0f);
+  return std::max(load - pinCap(physicalEdge(fe).entries.front()), 0.0f);
 }
 
 float RetimeSearch::loadCap(odb::dbITerm* driver) const
@@ -677,8 +867,8 @@ std::vector<odb::dbInst*> RetimeSearch::registersInto(const int t) const
 {
   std::vector<odb::dbInst*> registers;
   for (const FaninEdge& fe : fanin_[t]) {
-    registers.insert(
-        registers.end(), fe.phys->flops.begin(), fe.phys->flops.end());
+    const auto& flops = physicalEdge(fe).flops;
+    registers.insert(registers.end(), flops.begin(), flops.end());
   }
   return registers;
 }
@@ -771,13 +961,32 @@ double RetimeSearch::fixedEndShift(const int v, const double arrival) const
 
 double RetimeSearch::endShiftAt(const sta::Pin* pin, const double arrival) const
 {
-  sta::Vertex* vertex = sta_->ensureGraph()->pinLoadVertex(pin);
-  if (vertex == nullptr || !sta_->search()->isEndpoint(vertex)) {
-    return kNegInf;
+  if (full_read_) {
+    const float slack = endpointSlack(pin);
+    return slack < sta::INF / 2 ? requiredTime() - slack - arrival : kNegInf;
   }
-  const float slack = sta::delayAsFloat(sta_->slack(
-      vertex, sta::RiseFallBoth::riseFall(), scenes_, sta::MinMax::max()));
+  const auto [entry, inserted] = endpoint_slacks_.try_emplace(pin);
+  if (inserted) {
+    entry->second = endpointSlack(pin);
+  }
+  const float slack = entry->second;
   return slack < sta::INF / 2 ? requiredTime() - slack - arrival : kNegInf;
+}
+
+float RetimeSearch::endpointSlack(const sta::Pin* pin) const
+{
+  sta::Vertex* vertex = sta_->ensureGraph()->pinLoadVertex(pin);
+  if (vertex == nullptr) {
+    return sta::INF;
+  }
+  sta::Search* search = sta_->search();
+  const bool endpoint = full_read_ ? search->isEndpoint(vertex)
+                                   : search->endpoints().contains(vertex);
+  if (!endpoint) {
+    return sta::INF;
+  }
+  return sta::delayAsFloat(sta_->slack(
+      vertex, sta::RiseFallBoth::riseFall(), scenes_, sta::MinMax::max()));
 }
 
 }  // namespace ret

@@ -47,6 +47,25 @@ void RetimeSearch::Scratch::init(const int n)
 
 void RetimeSearch::run(const int max_moves, const double margin_fraction)
 {
+  runSearch(max_moves, margin_fraction, /*full_read=*/false);
+  if (logger_->debugCheck(utl::RET, "model_check", 1)) {
+    RetimeSearch reference(graph_, sta_, logger_, flop_d_mterm_, cells_of_);
+    reference.runSearch(max_moves, margin_fraction, /*full_read=*/true);
+    if (!sameModel(reference) || slides_ != reference.slides_
+        || gains_ != reference.gains_ || r_ != reference.r_
+        || tails_ != reference.tails_ || out_tails_ != reference.out_tails_) {
+      logger_->error(
+          utl::RET,
+          54,
+          "The incremental retiming search differs from a full read.");
+    }
+  }
+}
+
+void RetimeSearch::runSearch(const int max_moves,
+                             const double margin_fraction,
+                             const bool full_read)
+{
   const int n = graph_->size();
   r_.assign(n, 0);
   slides_.clear();
@@ -54,7 +73,15 @@ void RetimeSearch::run(const int max_moves, const double margin_fraction)
   arrivals_.assign(n, 0.0);
   scratch_.init(n);
 
-  buildModel();
+  buildModel(full_read);
+  if (!full_read) {
+    const auto& adj = graph_->adj();
+    registered_outputs_.resize(n);
+    for (int v = 0; v < n; ++v) {
+      registered_outputs_[v] = static_cast<int>(std::ranges::count_if(
+          adj[v], [](const Edge& e) { return e.weight > 0; }));
+    }
+  }
   computeArrivals();
   search(max_moves, margin_fraction);
   rankSlides();
@@ -96,6 +123,7 @@ void RetimeSearch::search(const int max_moves, const double margin_fraction)
   const int n = graph_->size();
   failing_.init(n);
   negative_.init(n);
+  slide_effects_.assign(full_read_ ? 0 : n, std::nullopt);
   computeTails();
   updateFailing();  // computeTails marked every gate
   while (getMoves() < cap) {
@@ -106,6 +134,7 @@ void RetimeSearch::search(const int max_moves, const double margin_fraction)
     const int v = slide->gate;
     applySlide(v);
     updateFailing();
+    invalidateSlideEffects(v);
     slides_.push_back(v);
     gains_.push_back(slide->gain);
     debugPrint(logger_,
@@ -125,7 +154,16 @@ std::optional<RetimeSearch::Slide> RetimeSearch::pickSlide(const double margin)
   const double worst
       = negative_.order.empty() ? 0.0 : negative_.order.begin()->slack;
   for (const auto& [before, v] : failing_.order) {
-    const SlideEffect effect = slideEffect(v);
+    SlideEffect effect;
+    if (full_read_) {
+      effect = slideEffect(v);
+    } else {
+      auto& cached = slide_effects_[v];
+      if (!cached) {
+        cached = slideEffect(v);
+      }
+      effect = *cached;
+    }
     const double after = std::min(effect.into, effect.out);
     const bool harms = effect.total_change < -margin || after < worst - margin;
     const bool helps = after - before > margin || effect.total_change > margin;
@@ -134,6 +172,46 @@ std::optional<RetimeSearch::Slide> RetimeSearch::pickSlide(const double margin)
     }
   }
   return std::nullopt;
+}
+
+void RetimeSearch::invalidateSlideEffects(const int v)
+{
+  if (full_read_) {
+    return;
+  }
+  Scratch& s = scratch_;
+  size_t changed = 0;
+  for (size_t i = 0; i < s.marked.size(); ++i) {
+    const int t = s.marked[i];
+    if (arrivals_[t] != s.saved_arrivals[i]) {
+      s.marked[changed++] = t;
+      s.is_marked[t] = 1;
+    }
+  }
+  s.marked.resize(changed);
+  // A cone can also read an arrival from an unmarked side input.
+  for (size_t i = 0; i < changed; ++i) {
+    const int t = s.marked[i];
+    for (const Edge& e : graph_->adj()[t]) {
+      if (isCombinational(t, e)) {
+        mark(e.target);
+      }
+    }
+  }
+  markSlideNeighbors(v);
+  markUpstream();
+  // A slide's cone starts at the gate and both ends of its incident
+  // edges. A slide changes only edges whose two ends are already seeds.
+  for (const int t : s.marked) {
+    slide_effects_[t].reset();
+    for (const FaninEdge& fe : fanin_[t]) {
+      slide_effects_[fe.source].reset();
+    }
+    for (const Edge& e : graph_->adj()[t]) {
+      slide_effects_[e.target].reset();
+    }
+    s.is_marked[t] = 0;
+  }
 }
 
 std::vector<std::vector<int>> RetimeSearch::slideNeeds() const
@@ -333,6 +411,9 @@ bool RetimeSearch::forwardMovable(const int v) const
 
 bool RetimeSearch::outputRegistered(const int v) const
 {
+  if (!full_read_) {
+    return registered_outputs_[v] > 0;
+  }
   return std::ranges::any_of(
       graph_->adj()[v], [&](const Edge& e) { return registersOn(v, e) >= 1; });
 }
@@ -358,20 +439,39 @@ bool RetimeSearch::isCombinational(const int t, const FaninEdge& fe) const
   return registersOn(t, fe) == 0;
 }
 
+void RetimeSearch::changeRetiming(const int v, const int delta)
+{
+  if (!full_read_) {
+    // Only weights crossing between 0 and 1 change the count. Both
+    // ends of a self-loop move together, so its weight stays fixed.
+    const int outgoing_boundary = delta < 0 ? 0 : 1;
+    const int incoming_boundary = delta < 0 ? 1 : 0;
+    for (const Edge& e : graph_->adj()[v]) {
+      if (e.target != v && registersOn(v, e) == outgoing_boundary) {
+        registered_outputs_[v] -= delta;
+      }
+    }
+    for (const FaninEdge& fe : fanin_[v]) {
+      if (fe.source != v && registersOn(v, fe) == incoming_boundary) {
+        registered_outputs_[fe.source] += delta;
+      }
+    }
+  }
+  r_[v] += delta;
+}
+
 void RetimeSearch::applySlide(const int v)
 {
-  r_[v] -= 1;
-  markWithFanins(v);
-  for (const Edge& e : graph_->adj()[v]) {
-    mark(e.target);
-  }
+  changeRetiming(v, -1);
+  scratch_.marked.clear();
+  markSlideNeighbors(v);
   markDownstream();
   propagateArrivals();
 }
 
 void RetimeSearch::undoSlide(const int v)
 {
-  r_[v] += 1;
+  changeRetiming(v, 1);
   const Scratch& s = scratch_;
   for (size_t i = 0; i < s.marked.size(); ++i) {
     arrivals_[s.marked[i]] = s.saved_arrivals[i];
@@ -431,36 +531,51 @@ void RetimeSearch::computeTails()
   const int n = graph_->size();
   tails_.assign(n, kNegInf);
   out_tails_.assign(n, kNegInf);
+  unresolved_tails_.clear();
   markAll();
-  loops_ = !propagateTails();
+  propagateTails(/*record_unresolved=*/true);
 }
 
 void RetimeSearch::updateTails(const int v)
 {
-  if (loops_) {
-    computeTails();
-    return;
+  if (!unresolved_tails_.empty()) {
+    if (full_read_) {
+      computeTails();
+      return;
+    }
+    // A forward slide has registered inputs before it and registered outputs
+    // after it. Only the moved gate can lose a path to a combinational loop.
+    unresolved_tails_[v] = 0;
   }
+  scratch_.marked.clear();
   markWithFanins(v);
-  markUpstream();
-  propagateTails();
+  markUpstream(/*for_tails=*/true);
+  propagateTails(/*record_unresolved=*/false);
 }
 
-bool RetimeSearch::propagateTails()
+void RetimeSearch::propagateTails(const bool record_unresolved)
 {
   Scratch& s = scratch_;
   visitMarked(/*forward=*/false, [this](const int u) { setTail(u); });
-  bool all_visited = true;
   for (const int u : s.marked) {
     if (s.is_marked[u]) {
       setTail(u);
-      all_visited = false;
+      if (record_unresolved) {
+        if (unresolved_tails_.empty()) {
+          unresolved_tails_.resize(graph_->size(), 0);
+        }
+        unresolved_tails_[u] = 1;
+      }
     }
   }
   for (const int u : s.marked) {
     s.is_marked[u] = 0;
   }
-  return all_visited;
+}
+
+bool RetimeSearch::tailUnresolved(const int v) const
+{
+  return !unresolved_tails_.empty() && unresolved_tails_[v];
 }
 
 void RetimeSearch::setTail(const int u)
@@ -469,8 +584,7 @@ void RetimeSearch::setTail(const int u)
   double out_tail = kNegInf;
   for (const auto& [s, k] : fanout_[u]) {
     const FaninEdge& fe = fanin_[s][k];
-    // A gate still marked is on a combinational loop: it is not done.
-    if (!isCombinational(s, fe) || scratch_.is_marked[s]
+    if (!isCombinational(s, fe) || scratch_.is_marked[s] || tailUnresolved(s)
         || tails_[s] == kNegInf) {
       continue;
     }
@@ -481,6 +595,9 @@ void RetimeSearch::setTail(const int u)
     out_tail = std::max(out_tail, through);
   }
   tails_[u] = tail;
+  if (!full_read_ && out_tails_[u] != out_tail) {
+    slide_effects_[u].reset();
+  }
   out_tails_[u] = out_tail;
 }
 
@@ -504,10 +621,17 @@ void RetimeSearch::markAll()
 
 void RetimeSearch::markWithFanins(const int v)
 {
-  scratch_.marked.clear();
   mark(v);
   for (const FaninEdge& fe : fanin_[v]) {
     mark(fe.source);
+  }
+}
+
+void RetimeSearch::markSlideNeighbors(const int v)
+{
+  markWithFanins(v);
+  for (const Edge& e : graph_->adj()[v]) {
+    mark(e.target);
   }
 }
 
@@ -525,11 +649,14 @@ void RetimeSearch::markDownstream()
   }
 }
 
-void RetimeSearch::markUpstream()
+void RetimeSearch::markUpstream(const bool for_tails)
 {
   size_t next = 0;
   while (next < scratch_.marked.size()) {
     const int t = scratch_.marked[next++];
+    if (for_tails && tailUnresolved(t)) {
+      continue;
+    }
     for (const FaninEdge& fe : fanin_[t]) {
       if (isCombinational(t, fe)) {
         mark(fe.source);

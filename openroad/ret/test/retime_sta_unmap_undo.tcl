@@ -12,6 +12,7 @@
 source "helpers.tcl"
 source "ret_helpers.tcl"
 source "ret_report.tcl"
+set_debug_level RET model_check 1
 read_liberty Nangate45/Nangate45_typ.lib
 read_lef Nangate45/Nangate45.lef
 read_verilog retime_dsec_existing_names.v
