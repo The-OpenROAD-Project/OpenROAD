@@ -24,6 +24,7 @@ test_suite(
     name = "all_tests",
     tests = [
         ":code_coverage_test",
+        ":find_messages_test",
         ":test_whittle",
     ],
 )
@@ -33,6 +34,13 @@ py_test(
     size = "small",
     srcs = ["code_coverage_test.py"],
     data = ["CodeCoverage.sh"],
+)
+
+py_test(
+    name = "find_messages_test",
+    size = "small",
+    srcs = ["find_messages_test.py"],
+    data = ["find_messages.py"],
 )
 
 py_test(
