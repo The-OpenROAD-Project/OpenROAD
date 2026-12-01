@@ -2315,58 +2315,86 @@ void FlexGCWorker::Impl::checkMetalShape_addPatch(gcPin* pin, int min_area)
     return ceil(static_cast<float>(gapArea) / e->length() / mfg_grid)
            * mfg_grid;
   };
-  // Spacing reach of a patched line end, mirroring the EOL query box of
-  // checkMetalEndOfLine_eol_hasEol_getQueryBox: the largest min, EOL,
-  // end-prl, or end-to-end spacing.
+  // Keepout of a patched line end, mirroring the EOL query box of
+  // checkMetalEndOfLine_eol_hasEol_getQueryBox: reach is the largest min,
+  // EOL, end-prl, or end-to-end spacing ahead of the end, and within is the
+  // largest EOL window to either side of it.
   frLayer* layer = getTech()->getLayer(layer_idx);
   frCoord reach = layer->getMinSpacingValue(
       layer->getWidth(), layer->getWidth(), 0, false);
+  frCoord within = 0;
   for (auto con : layer->getLef58SpacingEndOfLineConstraints()) {
     reach = std::max(reach, con->getEolSpace());
     if (!con->hasWithinConstraint()) {
       continue;
     }
     const auto within_con = con->getWithinConstraint();
+    within = std::max(within, within_con->getEolWithin());
     if (within_con->hasEndPrlSpacing()) {
       reach = std::max(reach, within_con->getEndPrlSpacing());
     }
     if (within_con->hasEndToEndConstraint()) {
-      reach = std::max(reach,
-                       within_con->getEndToEndConstraint()->getEndToEndSpace());
+      const auto end_to_end = within_con->getEndToEndConstraint();
+      reach = std::max(reach, end_to_end->getEndToEndSpace());
+      if (end_to_end->hasExtension()) {
+        within = std::max(within, 2 * end_to_end->getExtension());
+      }
     }
   }
   for (auto con : layer->getEolSpacing()) {
     reach = std::max(reach, con->getMinSpacing());
+    within = std::max(within, con->getEolWithin());
   }
-  // A patch is blocked when a shape outside this pin lies within reach beyond
-  // its far end; GC checks spacing between separate pins of the same net.
-  auto is_blocked = [&](gcSegment* e) {
-    const frCoord ext = patch_length(e) + reach - 1;
-    odb::Rect box(std::min(e->low().x(), e->high().x()),
-                  std::min(e->low().y(), e->high().y()),
-                  std::max(e->low().x(), e->high().x()),
-                  std::max(e->low().y(), e->high().y()));
-    switch (e->getOuterDir()) {
-      case frDirEnum::N:
-        box.set_yhi(box.yMax() + ext);
-        break;
-      case frDirEnum::S:
-        box.set_ylo(box.yMin() - ext);
-        break;
-      case frDirEnum::E:
-        box.set_xhi(box.xMax() + ext);
-        break;
-      case frDirEnum::W:
-        box.set_xlo(box.xMin() - ext);
-        break;
-      default:
-        break;
-    }
+  // GC checks spacing between separate pins of the same net, so any shape
+  // outside this pin can block a patch.
+  auto hits_other_pin = [&](const odb::Rect& box) {
     std::vector<rq_box_value_t<gcRect*>> results;
     getWorkerRegionQuery().queryMaxRectangle(box, layer_idx, results);
     return std::ranges::any_of(results, [&](const auto& result) {
       return result.second->getPin() != pin;
     });
+  };
+  // A patch is blocked when another shape lies in its path (the patch plus
+  // reach beyond it) or in the side windows of its new line end.
+  auto is_blocked = [&](gcSegment* e) {
+    const frCoord len = patch_length(e);
+    const odb::Rect edge_box(
+        e->low().x(), e->low().y(), e->high().x(), e->high().y());
+    odb::Rect path = edge_box;
+    odb::Rect tip = edge_box;
+    switch (e->getOuterDir()) {
+      case frDirEnum::N:
+        path.set_yhi(edge_box.yMax() + len + reach - 1);
+        tip.init(edge_box.xMin() - within,
+                 edge_box.yMax() + len,
+                 edge_box.xMax() + within,
+                 path.yMax());
+        break;
+      case frDirEnum::S:
+        path.set_ylo(edge_box.yMin() - len - reach + 1);
+        tip.init(edge_box.xMin() - within,
+                 path.yMin(),
+                 edge_box.xMax() + within,
+                 edge_box.yMin() - len);
+        break;
+      case frDirEnum::E:
+        path.set_xhi(edge_box.xMax() + len + reach - 1);
+        tip.init(edge_box.xMax() + len,
+                 edge_box.yMin() - within,
+                 path.xMax(),
+                 edge_box.yMax() + within);
+        break;
+      case frDirEnum::W:
+        path.set_xlo(edge_box.xMin() - len - reach + 1);
+        tip.init(path.xMin(),
+                 edge_box.yMin() - within,
+                 edge_box.xMin() - len,
+                 edge_box.yMax() + within);
+        break;
+      default:
+        break;
+    }
+    return hits_other_pin(path) || (within > 0 && hits_other_pin(tip));
   };
   gcSegment* chosenEdg = nullptr;
   bool chosen_blocked = false;
