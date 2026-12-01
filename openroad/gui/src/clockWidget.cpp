@@ -1325,7 +1325,9 @@ ClockNodeGraphicsViewItem* ClockTreeView::addLeafToScene(
       }
 
       temp_node = new ClockMacroNodeGraphicsViewItem(
-          iterm, convertDelayToY(ins_delay));
+          iterm,
+          convertDelayToY(input_pin.delay + ins_delay)
+              - convertDelayToY(input_pin.delay));
     } else {
       temp_node = new ClockRegisterNodeGraphicsViewItem(iterm);
     }

@@ -472,7 +472,8 @@ int Builder::addLeaf(const double x,
         }
       }
       leaf.kind = Kind::kMacro;
-      leaf.delay_y = diagram_.delayToY(insertion_delay);
+      leaf.delay_y = diagram_.delayToY(delay + insertion_delay)
+                     - diagram_.delayToY(delay);
     }
     node = addNode(x, leaf, delay, name);
   }

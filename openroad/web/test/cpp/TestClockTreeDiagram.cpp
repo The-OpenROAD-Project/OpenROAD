@@ -28,6 +28,7 @@
 #include "sta/Sdc.hh"
 #include "sta/Transition.hh"
 #include "tile_generator.h"
+#include "tst/physical_builder.h"
 #include "web/clockTree.h"
 
 namespace web {
@@ -237,6 +238,32 @@ TEST_F(ClockTreeDiagramTest, AClockWithNoBufferSpreadsByArrival)
   ASSERT_GT(diagram.max_delay, diagram.min_delay);
   std::map<std::string, Node> nodes = byName(diagram);
   EXPECT_GT(nodes["fb"].pos.y - nodes["fa"].pos.y, 1);
+}
+
+// A macro is as tall as the insertion delay at its clock pin, which a source
+// latency, moving the whole tree, leaves as it is.
+TEST_F(ClockTreeDiagramTest, AMacrosHeightIgnoresTheSourceLatency)
+{
+  odb::dbLib* macros = tst::makeLib(getDb(), getDb()->getTech(), "macros");
+  odb::dbMaster* macro
+      = tst::makeMaster(macros,
+                        "CLOCK_MACRO",
+                        10000,
+                        10000,
+                        {{.name = "CK", .sig_type = odb::dbSigType::CLOCK},
+                         {.name = "D"},
+                         {.name = "Q", .io_type = odb::dbIoType::OUTPUT}},
+                        odb::dbMasterType::BLOCK);
+  sta_->postReadLef(/*tech=*/nullptr, macros);
+  readLiberty("_main/openroad/web/test/clock_tree_macro.lib");
+  place(macro, "m0", {60000, 30000}, {{"c4", "CK"}});
+
+  const Node before = byName(layout())["m0"];
+  ASSERT_EQ(before.kind, Kind::kMacro);
+  ASSERT_GT(before.delay_y, 0);
+  setSourceLatency(0.5);
+  const Node after = byName(layout())["m0"];
+  EXPECT_NEAR(after.delay_y, before.delay_y, 1e-3 * before.delay_y);
 }
 
 // Clock gates are circles, filled lighter than their outline as Qt fills them:

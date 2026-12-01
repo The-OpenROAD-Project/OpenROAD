@@ -606,6 +606,7 @@ cc_test(
         "cpp/clock_tree_fixture.h",
     ],
     data = [
+        "clock_tree_macro.lib",
         "//test:nangate45_data",
     ],
     deps = [
@@ -615,6 +616,7 @@ cc_test(
         "//openroad/sta:opensta_lib",
         "//openroad/tst:db_fixture",
         "//openroad/tst:nangate45_fixture",
+        "//openroad/tst:physical_builder",
         "//openroad/web",
         "//openroad/web:color",
         "//openroad/web:core",
