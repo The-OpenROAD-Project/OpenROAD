@@ -171,11 +171,12 @@ bool RetimeSearch::FaninEdge::operator==(const FaninEdge& other) const
 
 bool RetimeSearch::sameModel(const RetimeSearch& other) const
 {
-  const auto same = [](const auto& a, const auto& b) {
-    return std::ranges::equal(a, b, [](const double x, const double y) {
-      return std::bit_cast<uint64_t>(x) == std::bit_cast<uint64_t>(y);
-    });
-  };
+  const auto same
+      = [](const std::vector<double>& a, const std::vector<double>& b) {
+          return std::ranges::equal(a, b, [](const double x, const double y) {
+            return std::bit_cast<uint64_t>(x) == std::bit_cast<uint64_t>(y);
+          });
+        };
   return fanin_ == other.fanin_ && fanout_ == other.fanout_
          && latest_output_ == other.latest_output_
          && launch_cell_ == other.launch_cell_

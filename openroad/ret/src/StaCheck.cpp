@@ -34,7 +34,7 @@ constexpr char kRoundHeader[]
     = " Round | Proposed | Trials | Kept | Class moves | Unmapped | Added |"
       "     Area |         WNS |           TNS |  Viol | Worst endpoint";
 
-int64_t cellArea(odb::dbInst* inst)
+int64_t cellArea(const odb::dbInst* inst)
 {
   odb::dbMaster* const master = inst->getMaster();
   return master->isFiller() ? 0 : master->getArea();
@@ -109,7 +109,7 @@ bool keepsTrial(const StaSlack& trial,
 
 NewCells::NewCells(odb::dbBlock* block)
 {
-  for (odb::dbInst* inst : block->getInsts()) {
+  for (const odb::dbInst* inst : block->getInsts()) {
     registers_ += inst->getMaster()->isSequential();
     initial_area_ += cellArea(inst);
   }

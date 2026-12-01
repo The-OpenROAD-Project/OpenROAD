@@ -74,10 +74,14 @@ retime
 | `-margin` | The slack a move must gain, as a fraction of the clock period. Default `0.002`. |
 
 New registers are named `ret_ff_N`, their tie cells `ret_tie_N` and new
-nets `ret_net_N`. The log shows the slack after each round. `retime` stops
-with an error on designs it cannot handle: libraries without a usable base
-register, inverter, AND2 or OR2 cell; more than one clock; no clock defined.
-An error leaves the netlist and its constraints unchanged.
+nets `ret_net_N`. The round table shows proposed and kept slides, the trial
+count, added cells, area change, setup WNS and TNS, violating endpoints, and
+the worst endpoint. It splits kept slides into moves that preserve register
+class and moves that required unmapping. The unmapping summary gives counts
+by original cell type.
+
+`retime` requires one non-virtual clock and usable base register, inverter,
+AND2, and OR2 cells. An error rolls back netlist and constraint changes.
 
 ## Example scripts
 
@@ -106,9 +110,11 @@ computed: the result is equivalent from the reset state only when the moved
 registers have no defined initial value, so verify the result with
 sequential equivalence checking.
 
-A register that moves leaves the path delays and path groups that listed it,
-with anything else set on it, and a new register is in none of them: read
-the SDC again after `retime`. With several scenes the search reads the
+Moving a register removes it from path delays and path groups that named it.
+STA judges each trial using the constraints on the trial netlist. For later
+flow stages, re-source the original SDC when its selectors can match the new
+registers, as `[all_registers]` does. Explicit name selectors need to be
+updated to match the new instances. With several scenes the search reads the
 current one, and STA judges all of them.
 
 ## License
