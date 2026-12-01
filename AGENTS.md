@@ -36,5 +36,5 @@ Skills are located in `.agents/skills/` (with `.claude/skills` symlink for Claud
 | `fix-bug` | Trace root cause, implement fix, create tests, prepare commit | `/fix-bug <issue#-or-error-code>` |
 | `add-test` | Add integration/unit tests registered in Bazel | `/add-test <module> [description]` |
 | `review-pr` | Draft local PR review notes (correctness > QoR > testing); human posts | `/review-pr <pr#-or-url>` |
-| `test-pr` | Build corner-case inputs for a PR, run them on the PR and its base, report what reproduces | `/test-pr <pr#-or-url>` |
+| `test-change` | Build corner-case inputs for a PR or local branch, run them on it and its base, report what reproduces | `/test-change <pr#-or-url-or-branch>` |
 | `run-web-viewer` | Launch the web viewer on a design and drive it in headless Chrome; screenshots | `/run-web-viewer` |

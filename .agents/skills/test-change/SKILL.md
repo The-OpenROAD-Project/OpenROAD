@@ -1,22 +1,29 @@
 ---
-name: test-pr
+name: test-change
 description: >
-  Test an OpenROAD pull request for correctness: trace the assumptions
-  the change relies on, build minimal corner-case inputs that could
-  break them, run them against the PR and a baseline, and report what
-  was reproduced. Use when asked to test a PR, find or reproduce a bug
-  in a PR, or challenge a "no regressions" claim. For reading the diff
-  without running anything, use review-pr.
-argument-hint: <pr-number-or-url>
+  Test an OpenROAD change (a pull request or a local branch) for
+  correctness: trace the assumptions the change relies on, build
+  minimal corner-case inputs that could break them, run them against
+  the change and a baseline, and report what was reproduced. Use when
+  asked to test a PR or branch, find or reproduce a bug in one, or
+  challenge a "no regressions" claim. For reading the diff without
+  running anything, use review-pr.
+argument-hint: <pr-number-or-url | local-branch>
 ---
 
-# Test OpenROAD Pull Request
+# Test an OpenROAD Change
 
-You are testing PR **$ARGUMENTS**.
+You are testing **$ARGUMENTS**.
 
-`$ARGUMENTS` is a bare PR number or a full GitHub PR URL. Bind `PR` and
-`REPO` as in `review-pr` (`REPO=The-OpenROAD-Project/OpenROAD` for a
-bare number; `<owner>/<repo>` from the URL otherwise).
+`$ARGUMENTS` is a bare PR number, a full GitHub PR URL, or the name of
+a local branch:
+- PR number or URL: bind `PR` and `REPO` as in `review-pr`
+  (`REPO=The-OpenROAD-Project/OpenROAD` for a bare number;
+  `<owner>/<repo>` from the URL otherwise).
+- Anything else that `git rev-parse --verify` resolves: bind `BRANCH`.
+  Bind `BASE=master` unless the user names another base. In the rest of
+  this skill, "the PR" means that branch and "the merge base" means
+  `git merge-base "$BASE" "$BRANCH"`.
 
 The goal is to find inputs the PR handles wrongly: wrong results, valid
 input rejected, invalid input accepted, broken invariants, or a
@@ -35,9 +42,17 @@ gh pr view "$PR" --repo "$REPO" \
 gh pr diff "$PR" --repo "$REPO"
 ```
 
+For a local branch, there is no description; use the commit messages
+and the diff instead:
+
+```bash
+git log --format='%h %s%n%b' "$(git merge-base "$BASE" "$BRANCH")..$BRANCH"
+git diff "$(git merge-base "$BASE" "$BRANCH")" "$BRANCH"
+```
+
 If `git status` shows uncommitted changes to tracked files, stop and
-ask. Otherwise record the current branch, then check out the PR and
-update submodules.
+ask. Otherwise record the current branch, then check out the PR (or
+`BRANCH`) and update submodules.
 
 Do not create extra clones or worktrees; a second Bazel workspace
 rebuilds everything.
