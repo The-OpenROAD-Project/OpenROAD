@@ -221,7 +221,9 @@ ClockDelayModel::Result ClockDelayModel::wireDelay(const double length_dbu,
 
 double ClockDelayModel::maxWireLength(sta::LibertyCell* buffer) const
 {
-  if (buffer == nullptr) {
+  // Resizer's search divides by the signal wire resistance.
+  if (buffer == nullptr
+      || estimate_parasitics_->wireSignalResistance(scene_) <= 0.0) {
     return 0.0;
   }
 

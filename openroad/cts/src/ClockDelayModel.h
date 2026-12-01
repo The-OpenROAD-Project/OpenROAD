@@ -59,6 +59,7 @@ class ClockDelayModel
   Result wireDelay(double length_dbu, double load_cap, double in_slew) const;
 
   // Longest wire buffer can drive within its slew limit, in dbu; memoized.
+  // 0 means no limit, as when no signal wire resistance is set.
   double maxWireLength(sta::LibertyCell* buffer) const;
 
   // Input pin capacitance, in farads.
