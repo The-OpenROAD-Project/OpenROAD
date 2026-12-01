@@ -168,11 +168,6 @@ global_route -congestion_iterations 100 -verbose
 
 ################################################################
 # Repair design and timing on global routing parasitics
-#
-# As ORFS's global_route.tcl does: the placement estimate above can
-# misjudge a long net badly enough that the routed result fails timing
-# by a large share of the clock period, and only a repair on the global
-# routes sees it.
 
 estimate_parasitics -global_routing
 repair_design -slew_margin $slew_margin -cap_margin $cap_margin
