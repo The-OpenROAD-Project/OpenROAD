@@ -717,6 +717,7 @@ cc_test(
         "cpp/TestCellSwapMt.cc",
         "cpp/TestDelayEstimatorMt.cc",
         "cpp/TestParallelEvalPolicy.cc",
+        "cpp/TestRebufferMt.cc",
         "cpp/TestRepairSetupAnalysis.cc",
         "cpp/TestRepairSetupProfiler.cc",
         "cpp/TestRepairTargetCollector.cc",
