@@ -3175,11 +3175,22 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
   std::vector<DriverPlan> jobs;
   std::unordered_set<odb::dbNet*> seen_nets;
   bool aborted = false;
+  int next_progress_iter = 0;
+
+  const std::function<void(int)> print_progress_through = [&](const int iter) {
+    for (; next_progress_iter <= iter; next_progress_iter++) {
+      printProgress(next_progress_iter,
+                    false,
+                    false,
+                    filtered_pins.size() - next_progress_iter);
+    }
+  };
 
   const std::function<bool()> flush_batch = [&] {
     if (jobs.empty()) {
       return true;
     }
+    print_progress_through(jobs.front().iter - 1);
     std::atomic<size_t> next_job{0};
     if (pool_threads > 0 && jobs.size() > 1) {
       const std::vector<int> slots(std::min(pool_threads, jobs.size()));
@@ -3190,15 +3201,14 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
     } else {
       planDrivers(jobs, next_job);
     }
-    const bool ok = commitDrivers(jobs, record_loads, resized_insts);
+    const bool ok = commitDrivers(
+        jobs, record_loads, print_progress_through, resized_insts);
     jobs.clear();
     seen_nets.clear();
     return ok;
   };
 
   for (auto iter = 0; iter < filtered_pins.size(); iter++) {
-    printProgress(iter, false, false, filtered_pins.size() - iter);
-
     sta::Pin* drvr_pin = filtered_pins[iter];
     sta::Instance* drvr_inst = network_->instance(drvr_pin);
 
@@ -3255,6 +3265,7 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
       refresh_timing(drvr);
     }
     jobs.push_back(DriverPlan{
+        .iter = iter,
         .drvr_pin = drvr_pin,
         .db_net = db_net,
         .original_tree = original_tree,
@@ -3263,6 +3274,7 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
   }
   if (!aborted) {
     flush_batch();
+    print_progress_through(static_cast<int>(filtered_pins.size()) - 1);
   }
   propagate_edits();
   finishFullyRebuffer(filtered_pins.size(), sta_runtime);
@@ -3398,9 +3410,11 @@ void Rebuffer::planDrivers(std::vector<DriverPlan>& jobs,
 bool Rebuffer::commitDrivers(
     std::vector<DriverPlan>& jobs,
     const std::function<void(const BnetPtr&)>& record_loads,
+    const std::function<void(int)>& print_progress_through,
     std::unordered_set<const sta::Instance*>& resized_insts)
 {
   for (DriverPlan& job : jobs) {
+    print_progress_through(job.iter);
     if (job.area_recovery_failed) {
       logger_->error(RSZ, 2004, "failed area recovery");
       return false;

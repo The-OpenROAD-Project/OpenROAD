@@ -187,6 +187,7 @@ class Rebuffer : public sta::dbStaState
                                     sta::LibertyCell*& chosen_cell);
   struct DriverPlan
   {
+    int iter{0};
     sta::Pin* drvr_pin{nullptr};
     odb::dbNet* db_net{nullptr};
     BufferedNetPtr original_tree{};
@@ -201,6 +202,7 @@ class Rebuffer : public sta::dbStaState
   bool commitDrivers(
       std::vector<DriverPlan>& jobs,
       const std::function<void(const BufferedNetPtr&)>& record_loads,
+      const std::function<void(int)>& print_progress_through,
       std::unordered_set<const sta::Instance*>& resized_insts);
   void finishFullyRebuffer(size_t total_pins, double sta_runtime);
   std::optional<FixedDelay> evaluateOption(const BufferedNetPtr& option,
