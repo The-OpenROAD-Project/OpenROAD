@@ -497,9 +497,10 @@ same paths and defaults; `select`, `gui::clear_selections`,
 `gui::clear_highlights`, `gui::select_marker_category`, `gui::show_worst_path`,
 `gui::clear_timing_path`, `gui::select_clockviewer_clock`,
 `save_clocktree_image`, and `gui::show_widget`/`gui::hide_widget` for the
-"Clock Tree Viewer" act on a selection and viewer state kept there too. That copy works in a build without Qt and needs no
-running server, but it is separate from what a browser shows. Of the colors,
-only `Misc/Background` is kept there.
+"Clock Tree Viewer" act on a selection and viewer state kept there too. That
+copy works in a build without Qt and needs no running server, but it is
+separate from what a browser shows. Of the colors, only `Misc/Background` is
+kept there.
 
 ### Restore Display Controls
 
