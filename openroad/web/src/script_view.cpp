@@ -562,12 +562,21 @@ void ScriptView::saveClockTreeImage(const std::string& clock_name,
       clock_viewer_scene_ = scene;
       clock_viewer_populated_ = false;
     }
-    selectClockviewerClockLocked(clock_name, std::nullopt);
-    tree = buildClockTreeLocked(clock_viewer_clock_);
-    if (!was_shown) {
-      clock_viewer_shown_ = false;
-      showClockTreesRowLocked(false);
+    // The viewer is left as it was, also when the clock is not found.
+    auto restore = [&] {
+      if (!was_shown) {
+        clock_viewer_shown_ = false;
+        showClockTreesRowLocked(false);
+      }
+    };
+    try {
+      selectClockviewerClockLocked(clock_name, std::nullopt);
+      tree = buildClockTreeLocked(clock_viewer_clock_);
+    } catch (...) {
+      restore();
+      throw;
     }
+    restore();
   }
   if (tree == nullptr || !clock_tree_image_writer_) {
     return;

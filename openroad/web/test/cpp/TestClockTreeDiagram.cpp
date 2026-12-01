@@ -330,6 +330,7 @@ TEST_F(ScriptViewClockImageTest, AHugeSizeIsClamped)
   EXPECT_EQ(saved_[0].height, 1024);
 }
 
+// The error leaves the viewer hidden, as it was.
 TEST_F(ScriptViewClockImageTest, AnUnknownSceneOrClockIsAnError)
 {
   EXPECT_THROW(view_.saveClockTreeImage(
@@ -339,6 +340,7 @@ TEST_F(ScriptViewClockImageTest, AnUnknownSceneOrClockIsAnError)
                    "nope", "tree.png", "", std::nullopt, std::nullopt),
                std::runtime_error);
   EXPECT_TRUE(saved_.empty());
+  EXPECT_EQ(view_.frame().clock_tree, nullptr) << "the viewer stays hidden";
 }
 
 }  // namespace
