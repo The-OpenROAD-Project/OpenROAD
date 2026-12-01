@@ -130,7 +130,7 @@ float readNetSlack(const sta::StaState* sta,
                    const sta::Net* net)
 {
   sta::Slack min_slack = sta::MinMax::min()->initValue();
-  std::unique_ptr<sta::NetConnectedPinIterator> pin_iter(
+  const std::unique_ptr<sta::NetConnectedPinIterator> pin_iter(
       network->connectedPinIterator(net));
   while (pin_iter->hasNext()) {
     const sta::Pin* pin = pin_iter->next();
