@@ -7,8 +7,11 @@
 #include "{{itr.name}}.h"
 #include "{{itr.parentObject}}.h"
 #include "dbTable.h"
+{% if "odb/dbObject.h" not in itr.includes %}
+#include "odb/dbObject.h"
+{% endif %}
 {% for include in itr.includes %}
-  #include "{{include}}"
+  #include "{{include}}"{{ "  // IWYU pragma: keep" if include.endswith(".hpp") or include.endswith("Itr.h") else "" }}
 {% endfor %}
 // User Code Begin Includes
 // User Code End Includes
@@ -49,7 +52,7 @@ uint32_t {{itr.name}}::size(dbObject* parent) const
   uint32_t cnt = 0;
 
   for (id = {{itr.name}}::begin(parent); id != {{itr.name}}::end(parent);
-       id = {{itr.name}}::next(id)) {
+       id = {{itr.name}}::next(id, parent)) {
     ++cnt;
   }
 
@@ -72,13 +75,13 @@ uint32_t {{itr.name}}::end(dbObject* {{ "parent" if itr.customEnd else "/* unuse
 {% endif %}
 }
 
-uint32_t {{itr.name}}::next(uint32_t id, ...) const
+uint32_t {{itr.name}}::next(uint32_t id, dbObject* /* parent */) const
 {
   //User Code Begin next
   //User Code End next
 }
 
-dbObject* {{itr.name}}::getObject(uint32_t id, ...)
+dbObject* {{itr.name}}::getObject(uint32_t id, dbObject* /* parent */)
 {
   return {{itr.tableName}}_->getPtr(id);
 }

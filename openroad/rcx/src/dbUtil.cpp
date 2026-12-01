@@ -402,13 +402,7 @@ odb::dbSBox* dbCreateNetUtil::createSpecialWire(odb::dbNet* mainNet,
     swire = mainNet->getFirstSWire();
   }
 
-  return odb::dbSBox::create(swire,
-                             layer,
-                             r.xMin(),
-                             r.yMin(),
-                             r.xMax(),
-                             r.yMax(),
-                             dbWireShapeType::NONE);
+  return odb::dbSBox::create(swire, layer, r, dbWireShapeType::NONE);
 
   // MIGHT NOT care abour sboxId!!
 }
