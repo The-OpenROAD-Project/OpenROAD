@@ -102,6 +102,7 @@ cc_library(
         "@boost.container_hash",
         "@boost.icl",
         "@boost.multi_array",
+        "@openmp",
     ],
 )
 
@@ -153,6 +154,7 @@ cc_library(
         "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/utl",
+        "@openmp",
     ],
 )
 
