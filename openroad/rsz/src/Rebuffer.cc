@@ -3167,7 +3167,7 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
       = (user_pin == nullptr && resizer_->debug_pin_ == nullptr
          && !logger_->debugCheck(RSZ, "rebuffer", 1) && sta_->threadCount() > 1
          && filtered_pins.size() >= 1000)
-            ? static_cast<size_t>(sta_->threadCount())
+            ? sta_->threadCount()
             : 0;
   utl::ThreadPool worker_pool(pool_threads);
   RebufferPlannerPool planners(*resizer_);
@@ -3176,7 +3176,7 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
   std::unordered_set<odb::dbNet*> seen_nets;
   bool aborted = false;
 
-  const std::function<bool()> flush_batch = [&]() {
+  const std::function<bool()> flush_batch = [&] {
     if (jobs.empty()) {
       return true;
     }
@@ -3254,10 +3254,12 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
       record_loads(original_tree);
       refresh_timing(drvr);
     }
-    jobs.push_back(DriverPlan{drvr_pin,
-                              db_net,
-                              original_tree,
-                              resteiner(stripTreeBuffers(original_tree))});
+    jobs.push_back(DriverPlan{
+        .drvr_pin = drvr_pin,
+        .db_net = db_net,
+        .original_tree = original_tree,
+        .unbuffered_tree = resteiner(stripTreeBuffers(original_tree)),
+    });
   }
   if (!aborted) {
     flush_batch();
