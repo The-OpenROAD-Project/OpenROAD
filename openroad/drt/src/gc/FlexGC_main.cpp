@@ -2290,21 +2290,18 @@ frCoord patchLength(const frCoord gap_area,
   return ceil(static_cast<float>(gap_area) / edge_length / mfg_grid) * mfg_grid;
 }
 
-// Keepout {reach, within} of a patched line end of edge_length, approximating
-// the EOL query box of checkMetalEndOfLine_eol_hasEol_getQueryBox: reach is
-// the largest min, EOL, end-prl, or end-to-end spacing ahead of the end, and
-// within is the largest EOL window to either side of it. EOL rules apply only
-// to ends narrower than their eolWidth.
-std::pair<frCoord, frCoord> patchKeepout(frLayer* layer,
-                                         const frCoord edge_length)
+// Keepout {reach, within} of a patched line end, approximating the EOL query
+// box of checkMetalEndOfLine_eol_hasEol_getQueryBox: reach is the largest min,
+// EOL, end-prl, or end-to-end spacing ahead of the end, and within is the
+// largest EOL window to either side of it. EOL rules count even for ends wider
+// than their eolWidth, since a narrower facing end triggers them too
+// (checkMetalEndOfLine_eol_TN).
+std::pair<frCoord, frCoord> patchKeepout(frLayer* layer)
 {
   frCoord reach = layer->getMinSpacingValue(
       layer->getWidth(), layer->getWidth(), 0, false);
   frCoord within = 0;
   for (const auto* con : layer->getLef58SpacingEndOfLineConstraints()) {
-    if (edge_length >= con->getEolWidth()) {
-      continue;
-    }
     reach = std::max(reach, con->getEolSpace());
     if (!con->hasWithinConstraint()) {
       continue;
@@ -2323,9 +2320,6 @@ std::pair<frCoord, frCoord> patchKeepout(frLayer* layer,
     }
   }
   for (const auto* con : layer->getEolSpacing()) {
-    if (edge_length >= con->getEolWidth()) {
-      continue;
-    }
     reach = std::max(reach, con->getMinSpacing());
     within = std::max(within, con->getEolWithin());
   }
@@ -2391,8 +2385,7 @@ bool FlexGCWorker::Impl::checkMetalShape_addPatch_isBlocked(
     const frCoord length)
 {
   const frLayerNum layer_idx = edge->getLayerNum();
-  const auto [reach, within]
-      = patchKeepout(getTech()->getLayer(layer_idx), edge->length());
+  const auto [reach, within] = patchKeepout(getTech()->getLayer(layer_idx));
   // GC checks spacing between separate pins of the same net, so any shape
   // outside this pin can block a patch, including the patches of other pins
   // from this pass, which are not in the region query yet.
