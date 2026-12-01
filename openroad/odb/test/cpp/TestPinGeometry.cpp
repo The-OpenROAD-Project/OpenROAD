@@ -142,9 +142,9 @@ TEST_F(PinGeometryDbTest, FindCoveringITermNeedsSameNetMetalOnTheLayer)
       findCoveringITerm(makePort(io, "other_layer", m1_, Rect(10, 10, 90, 90))),
       nullptr);
   dbNet* other = dbNet::create(block_, "other");
-  EXPECT_EQ(
-      findCoveringITerm(makePort(other, "other_net", m2_, Rect(10, 10, 90, 90))),
-      nullptr);
+  EXPECT_EQ(findCoveringITerm(
+                makePort(other, "other_net", m2_, Rect(10, 10, 90, 90))),
+            nullptr);
 }
 
 }  // namespace
