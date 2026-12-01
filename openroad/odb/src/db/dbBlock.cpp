@@ -3,10 +3,12 @@
 
 #include "dbBlock.h"
 
-#include <string.h>  // NOLINT(modernize-deprecated-headers): for strdup()
+#include <fmt/base.h>
+#include <fmt/format.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <cerrno>
 #include <climits>
@@ -21,6 +23,7 @@
 #include <iterator>
 #include <list>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <ostream>
 #include <set>
@@ -28,6 +31,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -81,6 +85,7 @@
 #include "dbModInst.h"
 #include "dbModNet.h"
 #include "dbModule.h"
+#include "dbModuleBusPortModBTermItr.h"
 #include "dbModuleInstItr.h"
 #include "dbModuleModBTermItr.h"
 #include "dbModuleModInstItr.h"
@@ -90,6 +95,7 @@
 #include "dbModuleModNetItr.h"
 #include "dbModuleModNetModBTermItr.h"
 #include "dbModuleModNetModITermItr.h"
+#include "dbModulePortItr.h"
 #include "dbNameCache.h"
 #include "dbNet.h"
 #include "dbNetTrack.h"
@@ -138,6 +144,7 @@
 
 namespace odb {
 
+namespace {
 struct OldTransform
 {
   int orient;
@@ -146,6 +153,7 @@ struct OldTransform
   int sizeX;
   int sizeY;
 };
+}  // namespace
 
 static void unlink_child_from_parent(_dbBlock* child, _dbBlock* parent);
 
@@ -160,8 +168,6 @@ template class dbHashTable<_dbMarkerCategory>;
 
 _dbBlock::_dbBlock(_dbDatabase* db)
 {
-  flags_.valid_bbox = 0;
-  flags_.spare_bits = 0;
   def_units_ = 100;
   dbu_per_micron_ = 1000;
   hier_delimiter_ = '/';
@@ -182,128 +188,122 @@ _dbBlock::_dbBlock(_dbDatabase* db)
   max_layer_for_clock_ = -2;
 
   currentCcAdjOrder_ = 0;
-  bterm_tbl_ = new dbTable<_dbBTerm>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbBTermObj);
+  bterm_tbl_
+      = new dbTable<_dbBTerm>(db, this, &_dbBlock::getObjectTable, dbBTermObj);
 
   iterm_tbl_ = new dbTable<_dbITerm, 1024>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbITermObj);
+      db, this, &_dbBlock::getObjectTable, dbITermObj);
 
-  net_tbl_ = new dbTable<_dbNet>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbNetObj);
+  net_tbl_ = new dbTable<_dbNet>(db, this, &_dbBlock::getObjectTable, dbNetObj);
 
   inst_hdr_tbl_ = new dbTable<_dbInstHdr>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbInstHdrObj);
+      db, this, &_dbBlock::getObjectTable, dbInstHdrObj);
 
-  inst_tbl_ = new dbTable<_dbInst>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbInstObj);
+  inst_tbl_
+      = new dbTable<_dbInst>(db, this, &_dbBlock::getObjectTable, dbInstObj);
 
   scan_inst_tbl_ = new dbTable<_dbScanInst>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbScanInstObj);
+      db, this, &_dbBlock::getObjectTable, dbScanInstObj);
 
   module_tbl_ = new dbTable<_dbModule>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbModuleObj);
+      db, this, &_dbBlock::getObjectTable, dbModuleObj);
 
   modinst_tbl_ = new dbTable<_dbModInst>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbModInstObj);
+      db, this, &_dbBlock::getObjectTable, dbModInstObj);
 
   modbterm_tbl_ = new dbTable<_dbModBTerm>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbModBTermObj);
+      db, this, &_dbBlock::getObjectTable, dbModBTermObj);
 
   moditerm_tbl_ = new dbTable<_dbModITerm>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbModITermObj);
+      db, this, &_dbBlock::getObjectTable, dbModITermObj);
 
   modnet_tbl_ = new dbTable<_dbModNet>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbModNetObj);
+      db, this, &_dbBlock::getObjectTable, dbModNetObj);
 
   busport_tbl_ = new dbTable<_dbBusPort>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbBusPortObj);
+      db, this, &_dbBlock::getObjectTable, dbBusPortObj);
 
   powerdomain_tbl_ = new dbTable<_dbPowerDomain>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbPowerDomainObj);
+      db, this, &_dbBlock::getObjectTable, dbPowerDomainObj);
 
   logicport_tbl_ = new dbTable<_dbLogicPort>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbLogicPortObj);
+      db, this, &_dbBlock::getObjectTable, dbLogicPortObj);
 
   powerswitch_tbl_ = new dbTable<_dbPowerSwitch>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbPowerSwitchObj);
+      db, this, &_dbBlock::getObjectTable, dbPowerSwitchObj);
 
   isolation_tbl_ = new dbTable<_dbIsolation>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbIsolationObj);
+      db, this, &_dbBlock::getObjectTable, dbIsolationObj);
 
   levelshifter_tbl_ = new dbTable<_dbLevelShifter>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbLevelShifterObj);
+      db, this, &_dbBlock::getObjectTable, dbLevelShifterObj);
 
-  group_tbl_ = new dbTable<_dbGroup>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbGroupObj);
+  group_tbl_
+      = new dbTable<_dbGroup>(db, this, &_dbBlock::getObjectTable, dbGroupObj);
 
   ap_tbl_ = new dbTable<_dbAccessPoint>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbAccessPointObj);
+      db, this, &_dbBlock::getObjectTable, dbAccessPointObj);
 
   global_connect_tbl_ = new dbTable<_dbGlobalConnect>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbGlobalConnectObj);
+      db, this, &_dbBlock::getObjectTable, dbGlobalConnectObj);
 
-  guide_tbl_ = new dbTable<_dbGuide>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbGuideObj);
+  guide_tbl_
+      = new dbTable<_dbGuide>(db, this, &_dbBlock::getObjectTable, dbGuideObj);
 
   net_tracks_tbl_ = new dbTable<_dbNetTrack>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbNetTrackObj);
+      db, this, &_dbBlock::getObjectTable, dbNetTrackObj);
 
   box_tbl_ = new dbTable<_dbBox, 1024>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbBoxObj);
+      db, this, &_dbBlock::getObjectTable, dbBoxObj);
 
   via_tbl_ = new dbTable<_dbVia, 1024>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbViaObj);
+      db, this, &_dbBlock::getObjectTable, dbViaObj);
 
   gcell_grid_tbl_ = new dbTable<_dbGCellGrid>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbGCellGridObj);
+      db, this, &_dbBlock::getObjectTable, dbGCellGridObj);
 
   track_grid_tbl_ = new dbTable<_dbTrackGrid>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbTrackGridObj);
+      db, this, &_dbBlock::getObjectTable, dbTrackGridObj);
 
   obstruction_tbl_ = new dbTable<_dbObstruction>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbObstructionObj);
+      db, this, &_dbBlock::getObjectTable, dbObstructionObj);
 
   blockage_tbl_ = new dbTable<_dbBlockage>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbBlockageObj);
+      db, this, &_dbBlock::getObjectTable, dbBlockageObj);
 
-  wire_tbl_ = new dbTable<_dbWire>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbWireObj);
+  wire_tbl_
+      = new dbTable<_dbWire>(db, this, &_dbBlock::getObjectTable, dbWireObj);
 
-  swire_tbl_ = new dbTable<_dbSWire>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbSWireObj);
+  swire_tbl_
+      = new dbTable<_dbSWire>(db, this, &_dbBlock::getObjectTable, dbSWireObj);
 
-  sbox_tbl_ = new dbTable<_dbSBox>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbSBoxObj);
+  sbox_tbl_
+      = new dbTable<_dbSBox>(db, this, &_dbBlock::getObjectTable, dbSBoxObj);
 
-  row_tbl_ = new dbTable<_dbRow>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbRowObj);
+  row_tbl_ = new dbTable<_dbRow>(db, this, &_dbBlock::getObjectTable, dbRowObj);
 
-  fill_tbl_ = new dbTable<_dbFill>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbFillObj);
+  fill_tbl_
+      = new dbTable<_dbFill>(db, this, &_dbBlock::getObjectTable, dbFillObj);
 
   region_tbl_ = new dbTable<_dbRegion, 32>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbRegionObj);
+      db, this, &_dbBlock::getObjectTable, dbRegionObj);
 
   hier_tbl_ = new dbTable<_dbHier, 16>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbHierObj);
+      db, this, &_dbBlock::getObjectTable, dbHierObj);
 
-  bpin_tbl_ = new dbTable<_dbBPin>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbBPinObj);
+  bpin_tbl_
+      = new dbTable<_dbBPin>(db, this, &_dbBlock::getObjectTable, dbBPinObj);
 
   non_default_rule_tbl_ = new dbTable<_dbTechNonDefaultRule, 16>(
-      db,
-      this,
-      (GetObjTbl_t) &_dbBlock::getObjectTable,
-      dbTechNonDefaultRuleObj);
+      db, this, &_dbBlock::getObjectTable, dbTechNonDefaultRuleObj);
 
   layer_rule_tbl_ = new dbTable<_dbTechLayerRule, 16>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbTechLayerRuleObj);
+      db, this, &_dbBlock::getObjectTable, dbTechLayerRuleObj);
 
   prop_tbl_ = new dbTable<_dbProperty>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbPropertyObj);
+      db, this, &_dbBlock::getObjectTable, dbPropertyObj);
 
-  name_cache_
-      = new _dbNameCache(db, this, (GetObjTbl_t) &_dbBlock::getObjectTable);
+  name_cache_ = new _dbNameCache(db, this, &_dbBlock::getObjectTable);
 
   r_val_tbl_ = new dbPagedVector<float, 4096, 12>();
   r_val_tbl_->push_back(0.0);
@@ -315,22 +315,22 @@ _dbBlock::_dbBlock(_dbDatabase* db)
   cc_val_tbl_->push_back(0.0);
 
   cap_node_tbl_ = new dbTable<_dbCapNode, 4096>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbCapNodeObj);
+      db, this, &_dbBlock::getObjectTable, dbCapNodeObj);
 
   // We need to allocate the first cap-node (id == 1) to resolve a problem with
   // the extraction code (Hopefully this is temporary)
   cap_node_tbl_->create();
 
   r_seg_tbl_ = new dbTable<_dbRSeg, 4096>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbRSegObj);
+      db, this, &_dbBlock::getObjectTable, dbRSegObj);
 
   cc_seg_tbl_ = new dbTable<_dbCCSeg, 4096>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbCCSegObj);
+      db, this, &_dbBlock::getObjectTable, dbCCSegObj);
 
   ext_control_ = new dbExtControl();
 
   dft_tbl_ = new dbTable<_dbDft, 4096>(
-      db, this, (GetObjTbl_t) &_dbBlock::getObjectTable, dbDftObj);
+      db, this, &_dbBlock::getObjectTable, dbDftObj);
   _dbDft* dft_ptr = dft_tbl_->create();
   dft_ptr->initialize();
   dft_ = dft_ptr->getId();
@@ -384,6 +384,8 @@ _dbBlock::_dbBlock(_dbDatabase* db)
   module_modnet_moditerm_itr_ = new dbModuleModNetModITermItr(moditerm_tbl_);
   module_modnet_iterm_itr_ = new dbModuleModNetITermItr(iterm_tbl_);
   module_modnet_bterm_itr_ = new dbModuleModNetBTermItr(bterm_tbl_);
+  module_port_itr_ = new dbModulePortItr(modbterm_tbl_);
+  bus_port_member_itr_ = new dbModuleBusPortModBTermItr(modbterm_tbl_);
 
   region_group_itr_ = new dbRegionGroupItr(group_tbl_);
 
@@ -414,7 +416,7 @@ _dbBlock::_dbBlock(_dbDatabase* db)
 _dbBlock::~_dbBlock()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
   free(corner_name_list_);
 
@@ -485,6 +487,8 @@ _dbBlock::~_dbBlock()
   delete module_modnet_moditerm_itr_;
   delete module_modnet_iterm_itr_;
   delete module_modnet_bterm_itr_;
+  delete module_port_itr_;
+  delete bus_port_member_itr_;
   delete region_group_itr_;
   delete group_itr_;
   delete guide_itr_;
@@ -506,10 +510,10 @@ _dbBlock::~_dbBlock()
 
 void dbBlock::clear()
 {
-  _dbBlock* block = (_dbBlock*) this;
+  _dbBlock* block = impl(this);
   _dbDatabase* db = block->getDatabase();
-  _dbBlock* parent = (_dbBlock*) getParent();
-  _dbChip* chip = (_dbChip*) getChip();
+  _dbBlock* parent = impl(getParent());
+  _dbChip* chip = impl(getChip());
 
   // save a copy of the name
   char* name = safe_strdup(block->name_);
@@ -539,7 +543,7 @@ void dbBlock::clear()
   // restore callbacks
   block->callbacks_.swap(callbacks);
 
-  free((void*) name);
+  free(name);
 
   if (block->journal_) {
     delete block->journal_;
@@ -562,7 +566,7 @@ void _dbBlock::initialize(_dbChip* chip,
   chip_ = chip->getOID();
   hier_delimiter_ = delimiter;
   // create top module
-  _dbModule* _top = (_dbModule*) dbModule::create((dbBlock*) this, name);
+  _dbModule* _top = impl(dbModule::create(pub(this), name));
   top_module_ = _top->getOID();
   if (parent) {
     def_units_ = parent->def_units_;
@@ -741,8 +745,8 @@ dbOStream& operator<<(dbOStream& stream, const _dbBlock& block)
   std::list<dbBlockCallBackObj*>::const_iterator cbitr;
   for (cbitr = block.callbacks_.begin(); cbitr != block.callbacks_.end();
        ++cbitr) {
-    (**cbitr)().inDbBlockStreamOutBefore(
-        (dbBlock*) &block);  // client ECO initialization  - payam
+    // client ECO initialization  - payam
+    (**cbitr)().inDbBlockStreamOutBefore(pub(const_cast<_dbBlock*>(&block)));
   }
   dbOStreamScope scope(stream, "dbBlock");
   stream << block.def_units_;
@@ -857,7 +861,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbBlock& block)
 
   for (cbitr = block.callbacks_.begin(); cbitr != block.callbacks_.end();
        ++cbitr) {
-    (*cbitr)->inDbBlockStreamOutAfter((dbBlock*) &block);
+    (*cbitr)->inDbBlockStreamOutAfter(pub(const_cast<_dbBlock*>(&block)));
   }
   return stream;
 }
@@ -885,9 +889,9 @@ static void rebuildModuleHash(
     dbId<_dbModule> T_impl::* module_field,
     std::unordered_map<std::string, dbId<T_impl>> _dbModule::* hash_field)
 {
-  dbSet<T> items((dbBlock*) &block, table);
+  dbSet<T> items(pub(&block), table);
   for (T* obj : items) {
-    T_impl* _obj = (T_impl*) obj;
+    T_impl* _obj = impl(obj);
     dbId<_dbModule> mid = _obj->*module_field;
     if (mid == 0) {
       mid = block.top_module_;
@@ -943,18 +947,18 @@ dbIStream& operator>>(dbIStream& stream, _dbBlock& block)
   stream >> block.inst_hash_;
   stream >> block.module_hash_;
   stream >> block.modinst_hash_;
-  if (db->isSchema(kSchemaUpdateHierarchy)) {
-    if (!db->isSchema(kSchemaDbRemoveHash)) {
-      dbHashTable<_dbModBTerm> unused_modbterm_hash;
-      dbHashTable<_dbModITerm> unused_moditerm_hash;
-      dbHashTable<_dbModNet> unused_modnet_hash;
-      dbHashTable<_dbBusPort> unused_busport_hash;
-      stream >> unused_modbterm_hash;
-      stream >> unused_moditerm_hash;
-      stream >> unused_modnet_hash;
-      stream >> unused_busport_hash;
-    }
+  if (db->isSchema(kSchemaUpdateHierarchy)
+      && (!db->isSchema(kSchemaDbRemoveHash))) {
+    dbHashTable<_dbModBTerm> unused_modbterm_hash;
+    dbHashTable<_dbModITerm> unused_moditerm_hash;
+    dbHashTable<_dbModNet> unused_modnet_hash;
+    dbHashTable<_dbBusPort> unused_busport_hash;
+    stream >> unused_modbterm_hash;
+    stream >> unused_moditerm_hash;
+    stream >> unused_modnet_hash;
+    stream >> unused_busport_hash;
   }
+
   stream >> block.powerdomain_hash_;
   stream >> block.logicport_hash_;
   stream >> block.powerswitch_hash_;
@@ -1123,14 +1127,14 @@ dbIStream& operator>>(dbIStream& stream, _dbBlock& block)
 
   if (!db->isSchema(kSchemaCoreAreaIsPolygon)) {
     // Wait for rows to be available
-    dbBlock* blk = (dbBlock*) (&block);
+    dbBlock* blk = pub(&block);
     block.core_area_ = blk->computeCoreArea();
   }
 
   // Resolve cached mterm pointers now that all tables are loaded
-  dbSet<dbITerm> iterms((dbBlock*) &block, block.iterm_tbl_);
+  dbSet<dbITerm> iterms(pub(&block), block.iterm_tbl_);
   for (dbITerm* iterm : iterms) {
-    ((_dbITerm*) iterm)->resolveMTerm();
+    impl(iterm)->resolveMTerm();
   }
 
   return stream;
@@ -1165,7 +1169,7 @@ void _dbBlock::add_rect(const Rect& rect)
 {
   _dbBox* box = box_tbl_->getPtr(bbox_);
 
-  if (flags_.valid_bbox) {
+  if (bbox_valid_) {
     box->shape_.rect.merge(rect);
   }
 }
@@ -1173,7 +1177,7 @@ void _dbBlock::add_oct(const Oct& oct)
 {
   _dbBox* box = box_tbl_->getPtr(bbox_);
 
-  if (flags_.valid_bbox) {
+  if (bbox_valid_) {
     box->shape_.rect.merge(oct);
   }
 }
@@ -1182,17 +1186,13 @@ void _dbBlock::remove_rect(const Rect& rect)
 {
   _dbBox* box = box_tbl_->getPtr(bbox_);
 
-  if (flags_.valid_bbox) {
-    flags_.valid_bbox = box->shape_.rect.inside(rect);
+  if (bbox_valid_ && !box->shape_.rect.inside(rect)) {
+    bbox_valid_ = false;
   }
 }
 
 bool _dbBlock::operator==(const _dbBlock& rhs) const
 {
-  if (flags_.valid_bbox != rhs.flags_.valid_bbox) {
-    return false;
-  }
-
   if (def_units_ != rhs.def_units_) {
     return false;
   }
@@ -1527,38 +1527,48 @@ bool _dbBlock::operator==(const _dbBlock& rhs) const
 //
 ////////////////////////////////////////////////////////////////////
 
-std::string dbBlock::getName()
+std::string dbBlock::getName() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return block->name_;
 }
 
-const char* dbBlock::getConstName()
+const char* dbBlock::getConstName() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return block->name_;
 }
 
-dbBox* dbBlock::getBBox()
+dbBox* dbBlock::getBBox() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
 
-  if (block->flags_.valid_bbox == 0) {
-    block->ComputeBBox();
-  }
+  block->ensureBBox();
 
   _dbBox* bbox = block->box_tbl_->getPtr(block->bbox_);
-  return (dbBox*) bbox;
+  return pub(bbox);
 }
 
-void _dbBlock::ComputeBBox()
+void _dbBlock::ensureBBox() const
+{
+  if (bbox_valid_.load(std::memory_order_acquire)) {
+    return;
+  }
+  const std::scoped_lock lock(bbox_mutex_);
+  if (!bbox_valid_.load(std::memory_order_relaxed)) {
+    ComputeBBox();
+    bbox_valid_.store(true, std::memory_order_release);
+  }
+}
+
+void _dbBlock::ComputeBBox() const
 {
   _dbBox* bbox = box_tbl_->getPtr(bbox_);
   bbox->shape_.rect.reset(INT_MAX, INT_MAX, INT_MIN, INT_MIN);
 
   for (dbInst* inst : dbSet<dbInst>(this, inst_tbl_)) {
     if (inst->isPlaced()) {
-      _dbBox* box = (_dbBox*) inst->getBBox();
+      _dbBox* box = impl(inst->getBBox());
       bbox->shape_.rect.merge(box->shape_.rect);
     }
   }
@@ -1575,7 +1585,7 @@ void _dbBlock::ComputeBBox()
   }
 
   for (dbObstruction* obs : dbSet<dbObstruction>(this, obstruction_tbl_)) {
-    _dbBox* box = (_dbBox*) obs->getBBox();
+    _dbBox* box = impl(obs->getBBox());
     bbox->shape_.rect.merge(box->shape_.rect);
   }
 
@@ -1594,65 +1604,63 @@ void _dbBlock::ComputeBBox()
   if (bbox->shape_.rect.xMin() == INT_MAX) {  // empty block
     bbox->shape_.rect.reset(0, 0, 0, 0);
   }
-
-  flags_.valid_bbox = 1;
 }
 
-dbDatabase* dbBlock::getDataBase()
+dbDatabase* dbBlock::getDataBase() const
 {
-  dbDatabase* db = (dbDatabase*) getImpl()->getDatabase();
+  dbDatabase* db = pub(getImpl()->getDatabase());
   return db;
 }
 
-dbChip* dbBlock::getChip()
+dbChip* dbBlock::getChip() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   _dbDatabase* db = block->getDatabase();
   _dbChip* chip = db->chip_tbl_->getPtr(block->chip_);
-  return (dbChip*) chip;
+  return pub(chip);
 }
 
-dbBlock* dbBlock::getParent()
+dbBlock* dbBlock::getParent() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   _dbDatabase* db = block->getDatabase();
   _dbChip* chip = db->chip_tbl_->getPtr(block->chip_);
   if (!block->parent_.isValid()) {
     return nullptr;
   }
   _dbBlock* parent = chip->block_tbl_->getPtr(block->parent_);
-  return (dbBlock*) parent;
+  return pub(parent);
 }
 
-dbInst* dbBlock::getParentInst()
+dbInst* dbBlock::getParentInst() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
 
   if (block->parent_block_ == 0) {
     return nullptr;
   }
 
-  _dbChip* chip = (_dbChip*) block->getOwner();
+  _dbChip* chip = static_cast<_dbChip*>(block->getOwner());
   _dbBlock* parent_block = chip->block_tbl_->getPtr(block->parent_block_);
   _dbInst* parent_inst = parent_block->inst_tbl_->getPtr(block->parent_inst_);
-  return (dbInst*) parent_inst;
+  return pub(parent_inst);
 }
 
 dbModule* dbBlock::getTopModule() const
 {
-  _dbBlock* block = (_dbBlock*) this;
-  return (dbModule*) block->module_tbl_->getPtr(block->top_module_);
+  const _dbBlock* block = impl(this);
+  return pub(block->module_tbl_->getPtr(block->top_module_));
 }
 
-dbSet<dbBlock> dbBlock::getChildren()
+dbSet<dbBlock> dbBlock::getChildren() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   _dbDatabase* db = getImpl()->getDatabase();
   _dbChip* chip = db->chip_tbl_->getPtr(block->chip_);
   return dbSet<dbBlock>(block, chip->block_itr_);
 }
 
-dbBlock* dbBlock::findChild(const char* name)
+dbBlock* dbBlock::findChild(const char* name) const
 {
   for (dbBlock* child : getChildren()) {
     if (strcmp(child->getConstName(), name) == 0) {
@@ -1663,27 +1671,26 @@ dbBlock* dbBlock::findChild(const char* name)
   return nullptr;
 }
 
-dbSet<dbBTerm> dbBlock::getBTerms()
+dbSet<dbBTerm> dbBlock::getBTerms() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbBTerm>(block, block->bterm_tbl_);
 }
 
-dbBTerm* dbBlock::findBTerm(const char* name)
+dbBTerm* dbBlock::findBTerm(const char* name) const
 {
-  _dbBlock* block = (_dbBlock*) this;
-  return (dbBTerm*) block->bterm_hash_.find(name);
+  const _dbBlock* block = impl(this);
+  return pub(block->bterm_hash_.find(name));
 }
 
-std::vector<dbBlock::dbBTermGroup> dbBlock::getBTermGroups()
+std::vector<dbBlock::dbBTermGroup> dbBlock::getBTermGroups() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   std::vector<dbBlock::dbBTermGroup> groups;
   for (const _dbBTermGroup& group : block->bterm_groups_) {
     dbBlock::dbBTermGroup bterm_group;
     for (const auto& bterm_id : group.bterms) {
-      bterm_group.bterms.push_back(
-          (dbBTerm*) block->bterm_tbl_->getPtr(bterm_id));
+      bterm_group.bterms.push_back(pub(block->bterm_tbl_->getPtr(bterm_id)));
     }
     bterm_group.order = group.order;
     groups.push_back(std::move(bterm_group));
@@ -1694,7 +1701,7 @@ std::vector<dbBlock::dbBTermGroup> dbBlock::getBTermGroups()
 
 void dbBlock::addBTermGroup(const std::vector<dbBTerm*>& bterms, bool order)
 {
-  _dbBlock* block = (_dbBlock*) this;
+  _dbBlock* block = impl(this);
   _dbBTermGroup group;
   for (dbBTerm* bterm : bterms) {
     group.bterms.emplace_back(bterm->getId());
@@ -1706,7 +1713,7 @@ void dbBlock::addBTermGroup(const std::vector<dbBTerm*>& bterms, bool order)
 void dbBlock::setBTermTopLayerGrid(
     const dbBlock::dbBTermTopLayerGrid& top_layer_grid)
 {
-  _dbBlock* block = (_dbBlock*) this;
+  _dbBlock* block = impl(this);
   _dbBTermTopLayerGrid& top_grid = block->bterm_top_layer_grid_;
 
   utl::Logger* logger = block->getImpl()->getLogger();
@@ -1758,8 +1765,9 @@ void dbBlock::setBTermTopLayerGrid(
 }
 
 std::optional<dbBlock::dbBTermTopLayerGrid> dbBlock::getBTermTopLayerGrid()
+    const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
 
   dbBlock::dbBTermTopLayerGrid top_layer_grid;
 
@@ -1780,9 +1788,9 @@ std::optional<dbBlock::dbBTermTopLayerGrid> dbBlock::getBTermTopLayerGrid()
   return top_layer_grid;
 }
 
-Polygon dbBlock::getBTermTopLayerGridRegion()
+Polygon dbBlock::getBTermTopLayerGridRegion() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
 
   const Polygon& region = block->bterm_top_layer_grid_.region;
   if (region.getPoints().empty()) {
@@ -1796,9 +1804,11 @@ Polygon dbBlock::getBTermTopLayerGridRegion()
   return region;
 }
 
-Rect dbBlock::findConstraintRegion(const Direction2D& edge, int begin, int end)
+Rect dbBlock::findConstraintRegion(const Direction2D& edge,
+                                   int begin,
+                                   int end) const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   block->ensureConstraintRegion(edge, begin, end);
   Rect constraint_region;
   const Rect& die_bounds = getDieArea();
@@ -1836,131 +1846,130 @@ void dbBlock::addBTermsToConstraint(const std::vector<dbBTerm*>& bterms,
           239,
           "Pin {} is assigned to multiple constraints.",
           bterm->getName());
-    } else {
-      bterm->setConstraintRegion(constraint_region);
     }
+    bterm->setConstraintRegion(constraint_region);
   }
 }
 
-dbSet<dbITerm> dbBlock::getITerms()
+dbSet<dbITerm> dbBlock::getITerms() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbITerm>(block, block->iterm_tbl_);
 }
 
-dbSet<dbInst> dbBlock::getInsts()
+dbSet<dbInst> dbBlock::getInsts() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbInst>(block, block->inst_tbl_);
 }
 
-dbSet<dbModule> dbBlock::getModules()
+dbSet<dbModule> dbBlock::getModules() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbModule>(block, block->module_tbl_);
 }
 
-dbSet<dbModInst> dbBlock::getModInsts()
+dbSet<dbModInst> dbBlock::getModInsts() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbModInst>(block, block->modinst_tbl_);
 }
 
-dbSet<dbModBTerm> dbBlock::getModBTerms()
+dbSet<dbModBTerm> dbBlock::getModBTerms() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbModBTerm>(block, block->modbterm_tbl_);
 }
 
-dbSet<dbModITerm> dbBlock::getModITerms()
+dbSet<dbModITerm> dbBlock::getModITerms() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbModITerm>(block, block->moditerm_tbl_);
 }
 
-dbSet<dbModNet> dbBlock::getModNets()
+dbSet<dbModNet> dbBlock::getModNets() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbModNet>(block, block->modnet_tbl_);
 }
 
-dbSet<dbPowerDomain> dbBlock::getPowerDomains()
+dbSet<dbPowerDomain> dbBlock::getPowerDomains() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbPowerDomain>(block, block->powerdomain_tbl_);
 }
 
-dbSet<dbLogicPort> dbBlock::getLogicPorts()
+dbSet<dbLogicPort> dbBlock::getLogicPorts() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbLogicPort>(block, block->logicport_tbl_);
 }
 
-dbSet<dbPowerSwitch> dbBlock::getPowerSwitches()
+dbSet<dbPowerSwitch> dbBlock::getPowerSwitches() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbPowerSwitch>(block, block->powerswitch_tbl_);
 }
 
-dbSet<dbIsolation> dbBlock::getIsolations()
+dbSet<dbIsolation> dbBlock::getIsolations() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbIsolation>(block, block->isolation_tbl_);
 }
 
-dbSet<dbLevelShifter> dbBlock::getLevelShifters()
+dbSet<dbLevelShifter> dbBlock::getLevelShifters() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbLevelShifter>(block, block->levelshifter_tbl_);
 }
 
-dbSet<dbGroup> dbBlock::getGroups()
+dbSet<dbGroup> dbBlock::getGroups() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbGroup>(block, block->group_tbl_);
 }
 
-dbSet<dbAccessPoint> dbBlock::getAccessPoints()
+dbSet<dbAccessPoint> dbBlock::getAccessPoints() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbAccessPoint>(block, block->ap_tbl_);
 }
 
-dbSet<dbGlobalConnect> dbBlock::getGlobalConnects()
+dbSet<dbGlobalConnect> dbBlock::getGlobalConnects() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbGlobalConnect>(block, block->global_connect_tbl_);
 }
 
-std::vector<dbTechLayer*> dbBlock::getComponentMaskShift()
+std::vector<dbTechLayer*> dbBlock::getComponentMaskShift() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   _dbTech* tech = block->getTech();
   std::vector<dbTechLayer*> layers;
   for (const auto& layer_id : block->component_mask_shift_) {
-    layers.push_back((dbTechLayer*) tech->layer_tbl_->getPtr(layer_id));
+    layers.push_back(pub(tech->layer_tbl_->getPtr(layer_id)));
   }
   return layers;
 }
 
 void dbBlock::setComponentMaskShift(const std::vector<dbTechLayer*>& layers)
 {
-  _dbBlock* block = (_dbBlock*) this;
+  _dbBlock* block = impl(this);
   for (auto* layer : layers) {
     block->component_mask_shift_.push_back(layer->getId());
   }
 }
 
-dbInst* dbBlock::findInst(const char* name)
+dbInst* dbBlock::findInst(const char* name) const
 {
-  _dbBlock* block = (_dbBlock*) this;
-  return (dbInst*) block->inst_hash_.find(name);
+  const _dbBlock* block = impl(this);
+  return pub(block->inst_hash_.find(name));
 }
 
-dbModule* dbBlock::findModule(const char* name)
+dbModule* dbBlock::findModule(const char* name) const
 {
-  _dbBlock* block = (_dbBlock*) this;
-  dbModule* module = (dbModule*) block->module_hash_.find(name);
+  const _dbBlock* block = impl(this);
+  dbModule* module = pub(block->module_hash_.find(name));
   if (module != nullptr) {
     return module;
   }
@@ -1975,40 +1984,40 @@ dbModule* dbBlock::findModule(const char* name)
   return nullptr;
 }
 
-dbPowerDomain* dbBlock::findPowerDomain(const char* name)
+dbPowerDomain* dbBlock::findPowerDomain(const char* name) const
 {
-  _dbBlock* block = (_dbBlock*) this;
-  return (dbPowerDomain*) block->powerdomain_hash_.find(name);
+  const _dbBlock* block = impl(this);
+  return pub(block->powerdomain_hash_.find(name));
 }
 
-dbLogicPort* dbBlock::findLogicPort(const char* name)
+dbLogicPort* dbBlock::findLogicPort(const char* name) const
 {
-  _dbBlock* block = (_dbBlock*) this;
-  return (dbLogicPort*) block->logicport_hash_.find(name);
+  const _dbBlock* block = impl(this);
+  return pub(block->logicport_hash_.find(name));
 }
 
-dbPowerSwitch* dbBlock::findPowerSwitch(const char* name)
+dbPowerSwitch* dbBlock::findPowerSwitch(const char* name) const
 {
-  _dbBlock* block = (_dbBlock*) this;
-  return (dbPowerSwitch*) block->powerswitch_hash_.find(name);
+  const _dbBlock* block = impl(this);
+  return pub(block->powerswitch_hash_.find(name));
 }
 
-dbIsolation* dbBlock::findIsolation(const char* name)
+dbIsolation* dbBlock::findIsolation(const char* name) const
 {
-  _dbBlock* block = (_dbBlock*) this;
-  return (dbIsolation*) block->isolation_hash_.find(name);
+  const _dbBlock* block = impl(this);
+  return pub(block->isolation_hash_.find(name));
 }
 
-dbLevelShifter* dbBlock::findLevelShifter(const char* name)
+dbLevelShifter* dbBlock::findLevelShifter(const char* name) const
 {
-  _dbBlock* block = (_dbBlock*) this;
-  return (dbLevelShifter*) block->levelshifter_hash_.find(name);
+  const _dbBlock* block = impl(this);
+  return pub(block->levelshifter_hash_.find(name));
 }
 
-dbModInst* dbBlock::findModInst(const char* path)
+dbModInst* dbBlock::findModInst(const char* path) const
 {
   char hier_delimiter[2] = {getHierarchyDelimiter(), '\0'};
-  char* _path = strdup(path);
+  char* _path = safe_strdup(path);
   dbModule* cur_mod = getTopModule();
   dbModInst* cur_inst = nullptr;
   char* token = strtok(_path, hier_delimiter);
@@ -2020,19 +2029,19 @@ dbModInst* dbBlock::findModInst(const char* path)
     cur_mod = cur_inst->getMaster();
     token = strtok(nullptr, hier_delimiter);
   }
-  free((void*) _path);
+  free(_path);
   return cur_inst;
 }
 
-dbGroup* dbBlock::findGroup(const char* name)
+dbGroup* dbBlock::findGroup(const char* name) const
 {
-  _dbBlock* block = (_dbBlock*) this;
-  return (dbGroup*) block->group_hash_.find(name);
+  const _dbBlock* block = impl(this);
+  return pub(block->group_hash_.find(name));
 }
 
-dbITerm* dbBlock::findITerm(const char* name)
+dbITerm* dbBlock::findITerm(const char* name) const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
 
   std::string s(name);
 
@@ -2054,34 +2063,34 @@ dbITerm* dbBlock::findITerm(const char* name)
   return inst->findITerm(termName.c_str());
 }
 
-dbSet<dbObstruction> dbBlock::getObstructions()
+dbSet<dbObstruction> dbBlock::getObstructions() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbObstruction>(block, block->obstruction_tbl_);
 }
 
-dbSet<dbBlockage> dbBlock::getBlockages()
+dbSet<dbBlockage> dbBlock::getBlockages() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbBlockage>(block, block->blockage_tbl_);
 }
 
-dbSet<dbNet> dbBlock::getNets()
+dbSet<dbNet> dbBlock::getNets() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbNet>(block, block->net_tbl_);
 }
 
-dbSet<dbCapNode> dbBlock::getCapNodes()
+dbSet<dbCapNode> dbBlock::getCapNodes() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbCapNode>(block, block->cap_node_tbl_);
 }
 
 dbNet* dbBlock::findNet(const char* name) const
 {
-  _dbBlock* block = (_dbBlock*) this;
-  return (dbNet*) block->net_hash_.find(name);
+  const _dbBlock* block = impl(this);
+  return pub(block->net_hash_.find(name));
 }
 
 dbModNet* dbBlock::findModNet(const char* hierarchical_name) const
@@ -2125,7 +2134,7 @@ dbModNet* dbBlock::findModNet(const char* hierarchical_name) const
   return current_module->getModNet(tokens.back().c_str());
 }
 
-dbVia* dbBlock::findVia(const char* name)
+dbVia* dbBlock::findVia(const char* name) const
 {
   for (dbVia* via : getVias()) {
     if (strcmp(via->getConstName(), name) == 0) {
@@ -2136,42 +2145,42 @@ dbVia* dbBlock::findVia(const char* name)
   return nullptr;
 }
 
-dbSet<dbVia> dbBlock::getVias()
+dbSet<dbVia> dbBlock::getVias() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbVia>(block, block->via_tbl_);
 }
 
-dbSet<dbRow> dbBlock::getRows()
+dbSet<dbRow> dbBlock::getRows() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbRow>(block, block->row_tbl_);
 }
 
-dbSet<dbFill> dbBlock::getFills()
+dbSet<dbFill> dbBlock::getFills() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbFill>(block, block->fill_tbl_);
 }
 
-dbGCellGrid* dbBlock::getGCellGrid()
+dbGCellGrid* dbBlock::getGCellGrid() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
 
   if (block->gcell_grid_ == 0) {
     return nullptr;
   }
 
-  return (dbGCellGrid*) block->gcell_grid_tbl_->getPtr(block->gcell_grid_);
+  return pub(block->gcell_grid_tbl_->getPtr(block->gcell_grid_));
 }
 
-dbSet<dbRegion> dbBlock::getRegions()
+dbSet<dbRegion> dbBlock::getRegions() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbRegion>(block, block->region_tbl_);
 }
 
-dbRegion* dbBlock::findRegion(const char* name)
+dbRegion* dbBlock::findRegion(const char* name) const
 {
   for (dbRegion* r : getRegions()) {
     if (r->getName() == name) {
@@ -2182,62 +2191,62 @@ dbRegion* dbBlock::findRegion(const char* name)
   return nullptr;
 }
 
-int dbBlock::getDefUnits()
+int dbBlock::getDefUnits() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return block->def_units_;
 }
 
 void dbBlock::setDefUnits(int units)
 {
-  _dbBlock* block = (_dbBlock*) this;
+  _dbBlock* block = impl(this);
   block->def_units_ = units;
 }
 
-int dbBlock::getDbUnitsPerMicron()
+int dbBlock::getDbUnitsPerMicron() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return block->dbu_per_micron_;
 }
 
-double dbBlock::dbuToMicrons(int dbu)
+double dbBlock::dbuToMicrons(int dbu) const
 {
   const double dbu_micron = getTech()->getDbUnitsPerMicron();
   return dbu / dbu_micron;
 }
 
-double dbBlock::dbuToMicrons(unsigned int dbu)
+double dbBlock::dbuToMicrons(unsigned int dbu) const
 {
   const double dbu_micron = getTech()->getDbUnitsPerMicron();
   return dbu / dbu_micron;
 }
 
-double dbBlock::dbuToMicrons(int64_t dbu)
+double dbBlock::dbuToMicrons(int64_t dbu) const
 {
   const double dbu_micron = getTech()->getDbUnitsPerMicron();
   return dbu / dbu_micron;
 }
 
-double dbBlock::dbuToMicrons(double dbu)
+double dbBlock::dbuToMicrons(double dbu) const
 {
   const double dbu_micron = getTech()->getDbUnitsPerMicron();
   return dbu / dbu_micron;
 }
 
-double dbBlock::dbuAreaToMicrons(const int64_t dbu_area)
+double dbBlock::dbuAreaToMicrons(const int64_t dbu_area) const
 {
   const double dbu_micron = getTech()->getDbUnitsPerMicron();
   return dbu_area / (dbu_micron * dbu_micron);
 }
 
-int dbBlock::micronsToDbu(const double microns)
+int dbBlock::micronsToDbu(const double microns) const
 {
   const int dbu_per_micron = getTech()->getDbUnitsPerMicron();
   double dbu = microns * dbu_per_micron;
   return static_cast<int>(std::round(dbu));
 }
 
-int64_t dbBlock::micronsAreaToDbu(const double micronsArea)
+int64_t dbBlock::micronsAreaToDbu(const double micronsArea) const
 {
   const int dbu_per_micron = getTech()->getDbUnitsPerMicron();
   const int64_t dbu_per_square_micron
@@ -2248,32 +2257,32 @@ int64_t dbBlock::micronsAreaToDbu(const double micronsArea)
 
 char dbBlock::getHierarchyDelimiter() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return block->hier_delimiter_;
 }
 
 void dbBlock::setBusDelimiters(char left, char right)
 {
-  _dbBlock* block = (_dbBlock*) this;
+  _dbBlock* block = impl(this);
   block->left_bus_delimiter_ = left;
   block->right_bus_delimiter_ = right;
 }
 
-void dbBlock::getBusDelimiters(char& left, char& right)
+void dbBlock::getBusDelimiters(char& left, char& right) const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   left = block->left_bus_delimiter_;
   right = block->right_bus_delimiter_;
 }
 
-dbSet<dbTrackGrid> dbBlock::getTrackGrids()
+dbSet<dbTrackGrid> dbBlock::getTrackGrids() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   dbSet<dbTrackGrid> tracks(block, block->track_grid_tbl_);
   return tracks;
 }
 
-dbTrackGrid* dbBlock::findTrackGrid(dbTechLayer* layer)
+dbTrackGrid* dbBlock::findTrackGrid(dbTechLayer* layer) const
 {
   for (dbTrackGrid* g : getTrackGrids()) {
     if (g->getTechLayer() == layer) {
@@ -2284,9 +2293,9 @@ dbTrackGrid* dbBlock::findTrackGrid(dbTechLayer* layer)
   return nullptr;
 }
 
-void dbBlock::getMasters(std::vector<dbMaster*>& masters)
+void dbBlock::getMasters(std::vector<dbMaster*>& masters) const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   for (dbInstHdr* hdr : dbSet<dbInstHdr>(block, block->inst_hdr_tbl_)) {
     masters.push_back(hdr->getMaster());
   }
@@ -2299,7 +2308,7 @@ void dbBlock::setCoreArea(const Rect& new_area)
 
 void dbBlock::setCoreArea(const Polygon& new_area)
 {
-  _dbBlock* block = (_dbBlock*) this;
+  _dbBlock* block = impl(this);
 
   block->core_area_ = new_area;
   for (auto callback : block->callbacks_) {
@@ -2307,14 +2316,14 @@ void dbBlock::setCoreArea(const Polygon& new_area)
   }
 }
 
-void dbBlock::setDieArea(const Rect& new_area)
+void dbBlock::setDieArea(const Rect& new_rect)
 {
-  _dbBlock* block = (_dbBlock*) this;
+  _dbBlock* block = impl(this);
 
   // Clear any existing system blockages
   block->clearSystemBlockagesAndObstructions();
 
-  block->die_area_ = new_area;
+  block->die_area_ = new_rect;
   for (auto callback : block->callbacks_) {
     callback->inDbBlockSetDieArea(this);
   }
@@ -2324,7 +2333,7 @@ void dbBlock::setDieArea(const Polygon& new_area)
 {
   using boost::polygon::operators::operator-;
 
-  _dbBlock* block = (_dbBlock*) this;
+  _dbBlock* block = impl(this);
   block->die_area_ = new_area;
   for (auto callback : block->callbacks_) {
     callback->inDbBlockSetDieArea(this);
@@ -2353,11 +2362,7 @@ void dbBlock::setDieArea(const Polygon& new_area)
     std::vector<Rect> blockages;
     decompose_polygon(blockage_area.getPoints(), blockages);
     for (odb::Rect& blockage_rect : blockages) {
-      dbBlockage* db_blockage = dbBlockage::create(this,
-                                                   blockage_rect.xMin(),
-                                                   blockage_rect.yMin(),
-                                                   blockage_rect.xMax(),
-                                                   blockage_rect.yMax());
+      dbBlockage* db_blockage = dbBlockage::create(this, blockage_rect);
       db_blockage->setIsSystemReserved(true);
 
       // Create routing blockages
@@ -2366,55 +2371,51 @@ void dbBlock::setDieArea(const Polygon& new_area)
           continue;
         }
 
-        dbObstruction* obs = dbObstruction::create(this,
-                                                   tech_layer,
-                                                   blockage_rect.xMin(),
-                                                   blockage_rect.yMin(),
-                                                   blockage_rect.xMax(),
-                                                   blockage_rect.yMax());
+        dbObstruction* obs
+            = dbObstruction::create(this, tech_layer, blockage_rect);
         obs->setIsSystemReserved(true);
       }
     }
   }
 }
 
-Rect dbBlock::getDieArea()
+Rect dbBlock::getDieArea() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return block->die_area_.getEnclosingRect();
 }
 
-Polygon dbBlock::getDieAreaPolygon()
+Polygon dbBlock::getDieAreaPolygon() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return block->die_area_;
 }
 
-Rect dbBlock::getCoreArea()
+Rect dbBlock::getCoreArea() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return block->core_area_.getEnclosingRect();
 }
 
-Polygon dbBlock::getCoreAreaPolygon()
+Polygon dbBlock::getCoreAreaPolygon() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return block->core_area_;
 }
 
 void dbBlock::addBlockedRegionForPins(const Rect& region)
 {
-  _dbBlock* block = (_dbBlock*) this;
+  _dbBlock* block = impl(this);
   block->blocked_regions_for_pins_.push_back(region);
 }
 
-const std::vector<Rect>& dbBlock::getBlockedRegionsForPins()
+const std::vector<Rect>& dbBlock::getBlockedRegionsForPins() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return block->blocked_regions_for_pins_;
 }
 
-Polygon dbBlock::computeCoreArea()
+Polygon dbBlock::computeCoreArea() const
 {
   std::vector<odb::Rect> rows;
   rows.reserve(getRows().size());
@@ -2445,79 +2446,79 @@ Polygon dbBlock::computeCoreArea()
 
 void dbBlock::setExtmi(void* ext)
 {
-  _dbBlock* block = (_dbBlock*) this;
+  _dbBlock* block = impl(this);
   block->extmi_ = ext;
 }
 
-void* dbBlock::getExtmi()
+void* dbBlock::getExtmi() const
 {
-  _dbBlock* block = (_dbBlock*) this;
-  return (block->extmi_);
+  const _dbBlock* block = impl(this);
+  return block->extmi_;
 }
 
-dbExtControl* dbBlock::getExtControl()
+dbExtControl* dbBlock::getExtControl() const
 {
-  _dbBlock* block = (_dbBlock*) this;
-  return (block->ext_control_);
+  const _dbBlock* block = impl(this);
+  return block->ext_control_;
 }
 
 dbDft* dbBlock::getDft() const
 {
-  _dbBlock* block = (_dbBlock*) this;
-  return (dbDft*) block->dft_tbl_->getPtr(block->dft_);
+  const _dbBlock* block = impl(this);
+  return pub(block->dft_tbl_->getPtr(block->dft_));
 }
 
 int dbBlock::getMinRoutingLayer() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return block->min_routing_layer_;
 }
 
 void dbBlock::setMinRoutingLayer(const int min_routing_layer)
 {
-  _dbBlock* block = (_dbBlock*) this;
+  _dbBlock* block = impl(this);
   block->min_routing_layer_ = min_routing_layer;
 }
 
 int dbBlock::getMaxRoutingLayer() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return block->max_routing_layer_;
 }
 
 void dbBlock::setMaxRoutingLayer(const int max_routing_layer)
 {
-  _dbBlock* block = (_dbBlock*) this;
+  _dbBlock* block = impl(this);
   block->max_routing_layer_ = max_routing_layer;
 }
 
 int dbBlock::getMinLayerForClock() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return block->min_layer_for_clock_;
 }
 
 void dbBlock::setMinLayerForClock(const int min_layer_for_clock)
 {
-  _dbBlock* block = (_dbBlock*) this;
+  _dbBlock* block = impl(this);
   block->min_layer_for_clock_ = min_layer_for_clock;
 }
 
 int dbBlock::getMaxLayerForClock() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return block->max_layer_for_clock_;
 }
 
 void dbBlock::setMaxLayerForClock(const int max_layer_for_clock)
 {
-  _dbBlock* block = (_dbBlock*) this;
+  _dbBlock* block = impl(this);
   block->max_layer_for_clock_ = max_layer_for_clock;
 }
 
-int dbBlock::getGCellTileSize()
+int dbBlock::getGCellTileSize() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
 
   // lambda function to get the average track spacing of a given layer
   auto getAverageTrackSpacing = [this](int layer_idx) -> int {
@@ -2594,17 +2595,19 @@ int dbBlock::getGCellTileSize()
   }
 
   // Use the middle track spacing between M2, M3 and M4
-  std::vector<int> track_spacings = {getAverageTrackSpacing(2),
-                                     getAverageTrackSpacing(3),
-                                     getAverageTrackSpacing(4)};
+  std::vector<int> track_spacings = {
+      getAverageTrackSpacing(2),
+      getAverageTrackSpacing(3),
+      getAverageTrackSpacing(4),
+  };
   std::ranges::sort(track_spacings);
 
   return track_spacings[1] * pitches_in_tile;
 }
 
-void dbBlock::getExtCornerNames(std::list<std::string>& ecl)
+void dbBlock::getExtCornerNames(std::list<std::string>& ecl) const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   if (block->corner_name_list_) {
     ecl.emplace_back(block->corner_name_list_);
   } else {
@@ -2612,19 +2615,19 @@ void dbBlock::getExtCornerNames(std::list<std::string>& ecl)
   }
 }
 
-dbSet<dbCCSeg> dbBlock::getCCSegs()
+dbSet<dbCCSeg> dbBlock::getCCSegs() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbCCSeg>(block, block->cc_seg_tbl_);
 }
 
-dbSet<dbRSeg> dbBlock::getRSegs()
+dbSet<dbRSeg> dbBlock::getRSegs() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbRSeg>(block, block->r_seg_tbl_);
 }
 
-dbTechNonDefaultRule* dbBlock::findNonDefaultRule(const char* name)
+dbTechNonDefaultRule* dbBlock::findNonDefaultRule(const char* name) const
 {
   for (dbTechNonDefaultRule* r : getNonDefaultRules()) {
     if (strcmp(r->getConstName(), name) == 0) {
@@ -2635,9 +2638,9 @@ dbTechNonDefaultRule* dbBlock::findNonDefaultRule(const char* name)
   return nullptr;
 }
 
-dbSet<dbTechNonDefaultRule> dbBlock::getNonDefaultRules()
+dbSet<dbTechNonDefaultRule> dbBlock::getNonDefaultRules() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return dbSet<dbTechNonDefaultRule>(block, block->non_default_rule_tbl_);
 }
 
@@ -2648,7 +2651,7 @@ void dbBlock::copyExtDb(uint32_t fr,
                         double ccFactor,
                         double gndcFactor)
 {
-  _dbBlock* block = (_dbBlock*) this;
+  _dbBlock* block = impl(this);
   uint32_t j;
   if (resFactor != 1.0) {
     for (j = 1; j < block->r_val_tbl_->size(); j += extDbCnt) {
@@ -2685,7 +2688,7 @@ bool dbBlock::adjustCC(float adjFactor,
                        std::vector<dbNet*>& halonets)
 {
   bool adjusted = false;
-  _dbBlock* block = (_dbBlock*) this;
+  _dbBlock* block = impl(this);
   std::vector<dbCCSeg*> adjustedCC;
   const uint32_t adjustOrder = block->currentCcAdjOrder_ + 1;
   for (dbNet* net : nets) {
@@ -2730,7 +2733,7 @@ void dbBlock::undoAdjustedCC(std::vector<dbNet*>& nets,
 
 void dbBlock::adjustRC(double resFactor, double ccFactor, double gndcFactor)
 {
-  _dbBlock* block = (_dbBlock*) this;
+  _dbBlock* block = impl(this);
   uint32_t j;
   if (resFactor != 1.0) {
     for (j = 1; j < block->r_val_tbl_->size(); j++) {
@@ -2752,9 +2755,9 @@ void dbBlock::adjustRC(double resFactor, double ccFactor, double gndcFactor)
 void dbBlock::getExtCount(int& numOfNet,
                           int& numOfRSeg,
                           int& numOfCapNode,
-                          int& numOfCCSeg)
+                          int& numOfCCSeg) const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   numOfNet = block->net_tbl_->size();
   numOfRSeg = block->r_seg_tbl_->size();
   numOfCapNode = block->cap_node_tbl_->size();
@@ -2782,31 +2785,31 @@ int dbBlock::getMinExtMOdel()
     return block->_min_ext_model;
 }
 */
-int dbBlock::getCornerCount()
+int dbBlock::getCornerCount() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return block->num_ext_corners_;
 }
 
-int dbBlock::getCornersPerBlock()
+int dbBlock::getCornersPerBlock() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return block->corners_per_block_;
 }
 
-int dbBlock::getExtDbCount()
+int dbBlock::getExtDbCount() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return block->num_ext_dbs_;
 }
 
 void dbBlock::initParasiticsValueTables()
 {
-  _dbBlock* block = (_dbBlock*) this;
+  _dbBlock* block = impl(this);
   if ((block->r_seg_tbl_->size() > 0) || (block->cap_node_tbl_->size() > 0)
       || (block->cc_seg_tbl_->size() > 0)) {
     for (dbNet* net : getNets()) {
-      _dbNet* n = (_dbNet*) net;
+      _dbNet* n = impl(net);
       n->cap_nodes_ = 0;
       n->r_segs_ = 0;
     }
@@ -2819,7 +2822,7 @@ void dbBlock::initParasiticsValueTables()
   } else {
     delete block->cap_node_tbl_;
     block->cap_node_tbl_ = new dbTable<_dbCapNode, 4096>(
-        db, block, (GetObjTbl_t) &_dbBlock::getObjectTable, dbCapNodeObj);
+        db, block, &_dbBlock::getObjectTable, dbCapNodeObj);
   }
   block->max_cap_node_id_ = 0;
 
@@ -2828,7 +2831,7 @@ void dbBlock::initParasiticsValueTables()
   } else {
     delete block->r_seg_tbl_;
     block->r_seg_tbl_ = new dbTable<_dbRSeg, 4096>(
-        db, block, (GetObjTbl_t) &_dbBlock::getObjectTable, dbRSegObj);
+        db, block, &_dbBlock::getObjectTable, dbRSegObj);
   }
   block->max_rseg_id_ = 0;
 
@@ -2837,7 +2840,7 @@ void dbBlock::initParasiticsValueTables()
   } else {
     delete block->cc_seg_tbl_;
     block->cc_seg_tbl_ = new dbTable<_dbCCSeg, 4096>(
-        db, block, (GetObjTbl_t) &_dbBlock::getObjectTable, dbCCSegObj);
+        db, block, &_dbBlock::getObjectTable, dbCCSegObj);
   }
   block->max_cc_seg_id_ = 0;
 
@@ -2866,12 +2869,10 @@ void dbBlock::initParasiticsValueTables()
   block->c_val_tbl_->push_back(0.0);
 }
 
-void dbBlock::setCornerCount(int cornersStoredCnt,
-                             int extDbCnt,
-                             const char* name_list)
+void dbBlock::setCornerCount(int cornerCnt, int extDbCnt, const char* name_list)
 {
-  assert((cornersStoredCnt > 0) && (cornersStoredCnt <= 256));
-  _dbBlock* block = (_dbBlock*) this;
+  assert((cornerCnt > 0) && (cornerCnt <= 256));
+  _dbBlock* block = impl(this);
 
   // TODO: Should this change be logged in the journal?
   //       Yes !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
@@ -2882,56 +2883,55 @@ void dbBlock::setCornerCount(int cornersStoredCnt,
              "EDIT: dbBlock {}, setCornerCount cornerCnt {}, extDbCnt {}, "
              "name_list {}",
              block->getId(),
-             cornersStoredCnt,
+             cornerCnt,
              extDbCnt,
              name_list);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbBlockObj);
-    block->journal_->pushParam(block->getId());
-    block->journal_->pushParam(_dbBlock::kCornerCount);
-    block->journal_->pushParam(cornersStoredCnt);
-    block->journal_->pushParam(extDbCnt);
-    block->journal_->pushParam(name_list);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbBlockObj,
+                            block->getId(),
+                            _dbBlock::kCornerCount,
+                            cornerCnt,
+                            extDbCnt,
+                            name_list);
   }
   initParasiticsValueTables();
 
-  block->num_ext_corners_ = cornersStoredCnt;
-  block->corners_per_block_ = cornersStoredCnt;
+  block->num_ext_corners_ = cornerCnt;
+  block->corners_per_block_ = cornerCnt;
   block->num_ext_dbs_ = extDbCnt;
   if (name_list != nullptr) {
     if (block->corner_name_list_) {
       free(block->corner_name_list_);
     }
-    block->corner_name_list_ = strdup((char*) name_list);
+    block->corner_name_list_ = safe_strdup(name_list);
   }
 }
 
-char* dbBlock::getCornerNameList()
+char* dbBlock::getCornerNameList() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
 
   return block->corner_name_list_;
 }
 void dbBlock::setCornerNameList(const char* name_list)
 {
-  _dbBlock* block = (_dbBlock*) this;
+  _dbBlock* block = impl(this);
 
   if (block->corner_name_list_ != nullptr) {
     free(block->corner_name_list_);
   }
 
-  block->corner_name_list_ = strdup(name_list);
+  block->corner_name_list_ = safe_strdup(name_list);
 }
-std::string dbBlock::getExtCornerName(const int corner)
+std::string dbBlock::getExtCornerName(const int corner) const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   if (block->num_ext_corners_ == 0) {
     return "";
   }
-  assert((corner >= 0) && (corner < block->num_ext_corners_));
+  assert((corner >= 0) && std::cmp_less(corner, block->num_ext_corners_));
 
   if (block->corner_name_list_ == nullptr) {
     return "";
@@ -2950,9 +2950,9 @@ std::string dbBlock::getExtCornerName(const int corner)
   return "";
 }
 
-int dbBlock::getExtCornerIndex(const char* cornerName)
+int dbBlock::getExtCornerIndex(const char* cornerName) const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
 
   if (block->corner_name_list_ == nullptr) {
     return -1;
@@ -2976,69 +2976,67 @@ void dbBlock::setCornerCount(int cnt)
   setCornerCount(cnt, cnt, nullptr);
 }
 
-dbBlock* dbBlock::create(dbChip* chip_, const char* name_, char hier_delimiter_)
+dbBlock* dbBlock::create(dbChip* chip, const char* name, char hier_delimiter)
 {
-  _dbChip* chip = (_dbChip*) chip_;
+  _dbChip* chip_impl = impl(chip);
 
-  if (chip->top_ != 0) {
+  if (chip_impl->top_ != 0) {
     return nullptr;
   }
 
-  _dbBlock* top = chip->block_tbl_->create();
-  top->initialize(chip, nullptr, name_, hier_delimiter_);
-  chip->top_ = top->getOID();
-  top->dbu_per_micron_ = chip_->getTech()->getDbUnitsPerMicron();
-  return (dbBlock*) top;
+  _dbBlock* top = chip_impl->block_tbl_->create();
+  top->initialize(chip_impl, nullptr, name, hier_delimiter);
+  chip_impl->top_ = top->getOID();
+  top->dbu_per_micron_ = chip->getTech()->getDbUnitsPerMicron();
+  return pub(top);
 }
 
-dbBlock* dbBlock::create(dbBlock* parent_,
-                         const char* name_,
-                         char hier_delimiter)
+dbBlock* dbBlock::create(dbBlock* block, const char* name, char hier_delimiter)
 {
-  if (parent_->findChild(name_)) {
+  if (block->findChild(name)) {
     return nullptr;
   }
 
-  _dbBlock* parent = (_dbBlock*) parent_;
-  _dbChip* chip = (_dbChip*) parent->getOwner();
+  _dbBlock* parent = impl(block);
+  _dbChip* chip = static_cast<_dbChip*>(parent->getOwner());
   _dbBlock* child = chip->block_tbl_->create();
-  child->initialize(chip, parent, name_, hier_delimiter);
-  child->dbu_per_micron_ = parent_->getTech()->getDbUnitsPerMicron();
-  return (dbBlock*) child;
+  child->initialize(chip, parent, name, hier_delimiter);
+  child->dbu_per_micron_ = block->getTech()->getDbUnitsPerMicron();
+  return pub(child);
 }
 
-dbBlock* dbBlock::getBlock(dbChip* chip_, uint32_t dbid_)
+dbBlock* dbBlock::getBlock(dbChip* chip, uint32_t oid)
 {
-  _dbChip* chip = (_dbChip*) chip_;
-  return (dbBlock*) chip->block_tbl_->getPtr(dbid_);
+  _dbChip* chip_impl = impl(chip);
+  return pub(chip_impl->block_tbl_->getPtr(oid));
 }
 
-dbBlock* dbBlock::getBlock(dbBlock* block_, uint32_t dbid_)
+dbBlock* dbBlock::getBlock(dbBlock* block, uint32_t oid)
 {
-  _dbChip* chip = (_dbChip*) block_->getImpl()->getOwner();
-  return (dbBlock*) chip->block_tbl_->getPtr(dbid_);
+  _dbChip* chip = static_cast<_dbChip*>(block->getImpl()->getOwner());
+  return pub(chip->block_tbl_->getPtr(oid));
 }
 
-void dbBlock::destroy(dbBlock* block_)
+void dbBlock::destroy(dbBlock* block)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  _dbChip* chip = (_dbChip*) block->getOwner();
+  _dbBlock* block_impl = impl(block);
+  _dbChip* chip = static_cast<_dbChip*>(block_impl->getOwner());
   // delete the children of this block
-  for (const dbId<_dbBlock>& child_id : block->children_) {
+  for (const dbId<_dbBlock>& child_id : block_impl->children_) {
     _dbBlock* child = chip->block_tbl_->getPtr(child_id);
-    destroy((dbBlock*) child);
+    destroy(pub(child));
   }
   // Deleting top block
-  if (block->parent_ == 0) {
+  if (block_impl->parent_ == 0) {
     chip->top_ = 0;
   } else {
     // unlink this block from the parent
-    _dbBlock* parent = chip->block_tbl_->getPtr(block->parent_);
-    unlink_child_from_parent(block, parent);
+    _dbBlock* parent = chip->block_tbl_->getPtr(block_impl->parent_);
+    unlink_child_from_parent(block_impl, parent);
   }
 
-  dbProperty::destroyProperties(block);
-  chip->block_tbl_->destroy(block);
+  dbProperty::destroyProperties(block_impl);
+  chip->block_tbl_->destroy(block_impl);
 }
 
 void unlink_child_from_parent(_dbBlock* child, _dbBlock* parent)
@@ -3062,9 +3060,9 @@ dbSet<dbBlock>::iterator dbBlock::destroy(dbSet<dbBlock>::iterator& itr)
   return next;
 }
 
-dbBlockSearch* dbBlock::getSearchDb()
+dbBlockSearch* dbBlock::getSearchDb() const
 {
-  _dbBlock* block = (_dbBlock*) this;
+  const _dbBlock* block = impl(this);
   return block->search_db_;
 }
 
@@ -3108,38 +3106,20 @@ void dbBlock::destroyParasitics(std::vector<dbNet*>& nets)
 }
 
 void dbBlock::getCcHaloNets(std::vector<dbNet*>& changedNets,
-                            std::vector<dbNet*>& ccHaloNets)
+                            std::vector<dbNet*>& ccHaloNets) const
 {
-  uint32_t jj;
-  dbNet* ccNet;
-  for (jj = 0; jj < changedNets.size(); jj++) {
-    changedNets[jj]->setMark(true);
-  }
-  for (jj = 0; jj < changedNets.size(); jj++) {
-    for (dbCapNode* capn : changedNets[jj]->getCapNodes()) {
-      dbSet<dbCCSeg> ccSegs = capn->getCCSegs();
-      for (auto ccitr = ccSegs.begin(); ccitr != ccSegs.end();) {
-        dbCCSeg* cc = *ccitr;
-        ++ccitr;
+  std::unordered_set<const dbNet*> seen(changedNets.begin(), changedNets.end());
+  for (dbNet* changed_net : changedNets) {
+    for (dbCapNode* capn : changed_net->getCapNodes()) {
+      for (dbCCSeg* cc : capn->getCCSegs()) {
         dbCapNode* tcap = cc->getSourceCapNode();
-        if (tcap != capn) {
-          ccNet = tcap->getNet();
-        } else {
-          ccNet = cc->getTargetCapNode()->getNet();
+        dbNet* ccNet = (tcap != capn) ? tcap->getNet()
+                                      : cc->getTargetCapNode()->getNet();
+        if (seen.insert(ccNet).second) {
+          ccHaloNets.push_back(ccNet);
         }
-        if (ccNet->isMarked()) {
-          continue;
-        }
-        ccNet->setMark(true);
-        ccHaloNets.push_back(ccNet);
       }
     }
-  }
-  for (jj = 0; jj < changedNets.size(); jj++) {
-    changedNets[jj]->setMark(false);
-  }
-  for (jj = 0; jj < ccHaloNets.size(); jj++) {
-    ccHaloNets[jj]->setMark(false);
   }
 }
 
@@ -3149,7 +3129,7 @@ void dbBlock::getCcHaloNets(std::vector<dbNet*>& changedNets,
 
 void dbBlock::writeDb(char* filename, int allNode)
 {
-  _dbBlock* block = (_dbBlock*) this;
+  _dbBlock* block = impl(this);
   std::string dbname;
   if (allNode) {
     if (block->journal_) {
@@ -3175,13 +3155,12 @@ void dbBlock::writeDb(char* filename, int allNode)
              block->getId());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbBlockObj);
-    block->journal_->pushParam(block->getId());
-    block->journal_->pushParam(_dbBlock::kWriteDb);
-    block->journal_->pushParam(filename);
-    block->journal_->pushParam(allNode);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbBlockObj,
+                            block->getId(),
+                            _dbBlock::kWriteDb,
+                            filename,
+                            allNode);
   }
 }
 
@@ -3193,7 +3172,7 @@ void dbBlock::writeGuides(const char* filename) const
     getImpl()->getLogger()->error(
         utl::ODB, 307, "Guides file could not be opened.");
   }
-  dbBlock* block = (dbBlock*) this;
+  dbBlock* block = const_cast<dbBlock*>(this);
   std::vector<dbNet*> nets;
   nets.reserve(block->getNets().size());
   for (auto net : block->getNets()) {
@@ -3227,58 +3206,11 @@ void dbBlock::clearUserInstFlags()
   }
 }
 
-odb::PtrMap<dbTechLayer, odb::dbTechVia*> dbBlock::getDefaultVias()
-{
-  odb::dbTech* tech = getTech();
-  odb::dbSet<odb::dbTechVia> vias = tech->getVias();
-  odb::PtrMap<dbTechLayer, odb::dbTechVia*> default_vias;
-
-  for (odb::dbTechVia* via : vias) {
-    odb::dbStringProperty* prop
-        = odb::dbStringProperty::find(via, "OR_DEFAULT");
-
-    if (prop == nullptr) {
-      continue;
-    }
-    default_vias[via->getBottomLayer()] = via;
-  }
-
-  if (default_vias.empty()) {
-    utl::Logger* logger = getImpl()->getLogger();
-    debugPrint(
-        logger, utl::ODB, "get_default_vias", 1, "No OR_DEFAULT vias defined.");
-    for (odb::dbTechVia* via : vias) {
-      dbTechLayer* tech_layer = via->getBottomLayer();
-      if (tech_layer != nullptr && tech_layer->getRoutingLevel() != 0
-          && default_vias.find(tech_layer) == default_vias.end()) {
-        debugPrint(logger,
-                   utl::ODB,
-                   "get_default_vias",
-                   1,
-                   "Via for layers {} and {}: {}",
-                   via->getBottomLayer()->getName(),
-                   via->getTopLayer()->getName(),
-                   via->getName());
-        default_vias[tech_layer] = via;
-        debugPrint(logger,
-                   utl::ODB,
-                   "get_default_vias",
-                   1,
-                   "Using via {} as default.",
-                   via->getConstName());
-      }
-    }
-  }
-
-  return default_vias;
-}
-
 void dbBlock::destroyRoutes()
 {
   dbBlock* block = this;
   for (odb::dbNet* db_net : block->getNets()) {
-    if (!db_net->getSigType().isSupply() && !db_net->isSpecial()
-        && db_net->getSWires().empty() && !db_net->isConnectedByAbutment()) {
+    if (db_net->needsSignalRouting()) {
       odb::dbWire* wire = db_net->getWire();
       if (wire != nullptr) {
         odb::dbWire::destroy(wire);
@@ -3306,7 +3238,7 @@ void dbBlock::setDrivingItermsforNets()
   }
 }
 
-void dbBlock::preExttreeMergeRC(double max_cap, uint32_t corner)
+void dbBlock::preExttreeMergeRC(double max_cap, uint32_t corner) const
 {
   if (!getExtControl()->_exttreePreMerg) {
     return;
@@ -3323,7 +3255,7 @@ void dbBlock::preExttreeMergeRC(double max_cap, uint32_t corner)
   }
 }
 
-bool dbBlock::designIsRouted(bool verbose)
+bool dbBlock::designIsRouted(bool verbose) const
 {
   bool design_is_routed = true;
   for (dbNet* net : getNets()) {
@@ -3364,13 +3296,13 @@ int dbBlock::globalConnect(bool force, bool verbose)
 {
   dbSet<dbGlobalConnect> gcs = getGlobalConnects();
   const std::vector<dbGlobalConnect*> connects(gcs.begin(), gcs.end());
-  _dbBlock* dbblock = (_dbBlock*) this;
+  _dbBlock* dbblock = impl(this);
   return dbblock->globalConnect(connects, force, verbose);
 }
 
 int dbBlock::globalConnect(dbGlobalConnect* gc, bool force, bool verbose)
 {
-  _dbBlock* dbblock = (_dbBlock*) this;
+  _dbBlock* dbblock = impl(this);
   return dbblock->globalConnect({gc}, force, verbose);
 }
 
@@ -3383,9 +3315,9 @@ void dbBlock::clearGlobalConnect()
   }
 }
 
-void dbBlock::reportGlobalConnect()
+void dbBlock::reportGlobalConnect() const
 {
-  _dbBlock* dbblock = (_dbBlock*) this;
+  const _dbBlock* dbblock = impl(this);
   utl::Logger* logger = dbblock->getImpl()->getLogger();
 
   dbSet<dbGlobalConnect> gcs = getGlobalConnects();
@@ -3412,7 +3344,7 @@ int dbBlock::addGlobalConnect(dbRegion* region,
                               dbNet* net,
                               bool do_connect)
 {
-  _dbBlock* dbblock = (_dbBlock*) this;
+  _dbBlock* dbblock = impl(this);
 
   utl::Logger* logger = dbblock->getImpl()->getLogger();
 
@@ -3441,7 +3373,7 @@ int _dbBlock::globalConnect(const std::vector<dbGlobalConnect*>& connects,
                             bool force,
                             bool verbose)
 {
-  _dbBlock* dbblock = (_dbBlock*) this;
+  _dbBlock* dbblock = this;
   utl::Logger* logger = dbblock->getImpl()->getLogger();
 
   if (connects.empty()) {
@@ -3459,14 +3391,14 @@ int _dbBlock::globalConnect(const std::vector<dbGlobalConnect*>& connects,
   std::map<std::string, std::vector<dbInst*>> inst_map;
   odb::PtrSet<dbInst> donottouchinsts;
   for (dbGlobalConnect* connect : connects) {
-    _dbGlobalConnect* gc = (_dbGlobalConnect*) connect;
+    _dbGlobalConnect* gc = impl(connect);
     if (gc->region_ != 0) {
       region_rules.push_back(gc);
     } else {
       non_region_rules.push_back(gc);
     }
     const std::string inst_pattern = connect->getInstPattern();
-    if (inst_map.find(inst_pattern) != inst_map.end()) {
+    if (inst_map.contains(inst_pattern)) {
       continue;
     }
     std::vector<dbInst*> insts = connect->getInsts();
@@ -3478,9 +3410,8 @@ int _dbBlock::globalConnect(const std::vector<dbGlobalConnect*>& connects,
         remove_insts.insert(inst);
       }
     }
-    auto [first, last] = std::ranges::remove_if(insts, [&](dbInst* inst) {
-      return remove_insts.find(inst) != remove_insts.end();
-    });
+    auto [first, last] = std::ranges::remove_if(
+        insts, [&](dbInst* inst) { return remove_insts.contains(inst); });
     insts.erase(first, last);
 
     inst_map[inst_pattern] = std::move(insts);
@@ -3527,23 +3458,23 @@ int _dbBlock::globalConnect(const std::vector<dbGlobalConnect*>& connects,
   return connected_iterms.size();
 }
 
-_dbTech* _dbBlock::getTech()
+_dbTech* _dbBlock::getTech() const
 {
-  dbBlock* block = (dbBlock*) this;
-  return (_dbTech*) block->getTech();
+  const dbBlock* block = pub(this);
+  return impl(block->getTech());
 }
 
-dbTech* dbBlock::getTech()
+dbTech* dbBlock::getTech() const
 {
   return getChip()->getTech();
 }
 
-dbSet<dbMarkerCategory> dbBlock::getMarkerCategories()
+dbSet<dbMarkerCategory> dbBlock::getMarkerCategories() const
 {
   return getChip()->getMarkerCategories();
 }
 
-dbMarkerCategory* dbBlock::findMarkerCategory(const char* name)
+dbMarkerCategory* dbBlock::findMarkerCategory(const char* name) const
 {
   return getChip()->findMarkerCategory(name);
 }
@@ -3553,8 +3484,7 @@ void dbBlock::writeMarkerCategories(const std::string& file)
   std::ofstream report(file);
 
   if (!report) {
-    _dbMarkerCategory* obj = (_dbMarkerCategory*) this;
-    utl::Logger* logger = obj->getLogger();
+    utl::Logger* logger = impl(this)->getLogger();
 
     logger->error(utl::ODB, 272, "Unable to open {} to write markers", file);
   }
@@ -3564,17 +3494,17 @@ void dbBlock::writeMarkerCategories(const std::string& file)
   report.close();
 }
 
-void dbBlock::writeMarkerCategories(std::ofstream& report)
+void dbBlock::writeMarkerCategories(std::ofstream& reports)
 {
   std::set<_dbMarkerCategory*> groups;
   for (dbMarkerCategory* group : getMarkerCategories()) {
-    groups.insert((_dbMarkerCategory*) group);
+    groups.insert(impl(group));
   }
 
-  _dbMarkerCategory::writeJSON(report, groups);
+  _dbMarkerCategory::writeJSON(reports, groups);
 }
 
-void dbBlock::debugPrintContent(std::ostream& str_db)
+void dbBlock::debugPrintContent(std::ostream& str_db) const
 {
   str_db << fmt::format("Debug: Data base tables for block at {}:\n",
                         getName());
@@ -3638,9 +3568,9 @@ void dbBlock::debugPrintContent(std::ostream& str_db)
       str_db << fmt::format(
           "\t\tPort {} Net {} ({})\n",
           module_port->getName(),
-          (module_port->getModNet()) ? (module_port->getModNet()->getName())
-                                     : "No-modnet",
-          (module_port->getModNet()) ? module_port->getModNet()->getId() : -1);
+          module_port->getModNet() ? (module_port->getModNet()->getName())
+                                   : "No-modnet",
+          module_port->getModNet() ? module_port->getModNet()->getId() : -1);
 
       str_db << fmt::format("\t\tPort parent {}\n\n",
                             module_port->getParent()->getName());
@@ -3716,7 +3646,7 @@ void dbBlock::debugPrintContent(std::ostream& str_db)
   }
 }
 
-void _dbBlock::collectMemInfo(MemInfo& info)
+void _dbBlock::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -3794,11 +3724,11 @@ void _dbBlock::collectMemInfo(MemInfo& info)
 
 void _dbBlock::ensureConstraintRegion(const Direction2D& edge,
                                       int& begin,
-                                      int& end)
+                                      int& end) const
 {
   /// Ensure that the constraint region defined in the given edge is completely
   /// inside the die area.
-  dbBlock* block = (dbBlock*) this;
+  const dbBlock* block = pub(this);
   const int input_begin = begin;
   const int input_end = end;
   const Rect& die_bounds = block->getDieArea();
@@ -3831,7 +3761,7 @@ std::string _dbBlock::makeNewName(
     uint32_t& unique_index,
     const std::function<bool(const char*)>& exists)
 {
-  dbBlock* block = (dbBlock*) this;
+  dbBlock* block = pub(this);
 
   // Decide hierarchical name without unique index
   fmt::memory_buffer buf;
@@ -4025,7 +3955,7 @@ void dbBlock::getPathSegments(const char* full_name,
   segments.emplace_back(segment_begin, cursor - segment_begin);
 }
 
-dbModITerm* dbBlock::findModITerm(const char* hierarchical_name)
+dbModITerm* dbBlock::findModITerm(const char* hierarchical_name) const
 {
   if (hierarchical_name == nullptr) {
     return nullptr;
@@ -4046,7 +3976,7 @@ dbModITerm* dbBlock::findModITerm(const char* hierarchical_name)
   return nullptr;
 }
 
-dbModBTerm* dbBlock::findModBTerm(const char* hierarchical_name)
+dbModBTerm* dbBlock::findModBTerm(const char* hierarchical_name) const
 {
   if (hierarchical_name == nullptr) {
     return nullptr;

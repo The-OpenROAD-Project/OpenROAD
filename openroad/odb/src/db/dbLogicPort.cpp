@@ -10,12 +10,11 @@
 #include "dbBlock.h"
 #include "dbCore.h"
 #include "dbDatabase.h"
-#include "dbHashTable.hpp"
+#include "dbHashTable.hpp"  // IWYU pragma: keep
 #include "dbIsolation.h"
 #include "dbModInst.h"
 #include "dbPowerSwitch.h"
 #include "dbTable.h"
-#include "dbVector.h"
 #include "odb/db.h"
 // User Code Begin Includes
 #include "dbCommon.h"
@@ -25,7 +24,6 @@ template class dbTable<_dbLogicPort>;
 
 bool _dbLogicPort::operator==(const _dbLogicPort& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (name_ != rhs.name_) {
     return false;
   }
@@ -37,7 +35,6 @@ bool _dbLogicPort::operator==(const _dbLogicPort& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbLogicPort::operator<(const _dbLogicPort& rhs) const
@@ -66,7 +63,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbLogicPort& obj)
   return stream;
 }
 
-void _dbLogicPort::collectMemInfo(MemInfo& info)
+void _dbLogicPort::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -81,7 +78,7 @@ void _dbLogicPort::collectMemInfo(MemInfo& info)
 _dbLogicPort::~_dbLogicPort()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 }
 
@@ -93,13 +90,13 @@ _dbLogicPort::~_dbLogicPort()
 
 const char* dbLogicPort::getName() const
 {
-  _dbLogicPort* obj = (_dbLogicPort*) this;
+  const _dbLogicPort* obj = reinterpret_cast<const _dbLogicPort*>(this);
   return obj->name_;
 }
 
 const std::string& dbLogicPort::getDirection() const
 {
-  _dbLogicPort* obj = (_dbLogicPort*) this;
+  const _dbLogicPort* obj = reinterpret_cast<const _dbLogicPort*>(this);
   return obj->direction;
 }
 
@@ -109,7 +106,7 @@ dbLogicPort* dbLogicPort::create(dbBlock* block,
                                  const char* name,
                                  const std::string& direction)
 {
-  _dbBlock* _block = (_dbBlock*) block;
+  _dbBlock* _block = impl(block);
   if (_block->logicport_hash_.hasMember(name)) {
     return nullptr;
   }
@@ -123,7 +120,7 @@ dbLogicPort* dbLogicPort::create(dbBlock* block,
   }
 
   _block->logicport_hash_.insert(lp);
-  return (dbLogicPort*) lp;
+  return pub(lp);
 }
 
 void dbLogicPort::destroy(dbLogicPort* lp)

@@ -21,7 +21,6 @@ template class dbTable<_dbTechLayerArraySpacingRule>;
 bool _dbTechLayerArraySpacingRule::operator==(
     const _dbTechLayerArraySpacingRule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.parallel_overlap != rhs.flags_.parallel_overlap) {
     return false;
   }
@@ -51,7 +50,6 @@ bool _dbTechLayerArraySpacingRule::operator==(
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbTechLayerArraySpacingRule::operator<(
@@ -100,7 +98,7 @@ dbOStream& operator<<(dbOStream& stream,
   return stream;
 }
 
-void _dbTechLayerArraySpacingRule::collectMemInfo(MemInfo& info)
+void _dbTechLayerArraySpacingRule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -116,116 +114,133 @@ void _dbTechLayerArraySpacingRule::collectMemInfo(MemInfo& info)
 
 void dbTechLayerArraySpacingRule::setViaWidth(int via_width)
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  _dbTechLayerArraySpacingRule* obj
+      = reinterpret_cast<_dbTechLayerArraySpacingRule*>(this);
 
   obj->via_width_ = via_width;
 }
 
 int dbTechLayerArraySpacingRule::getViaWidth() const
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  const _dbTechLayerArraySpacingRule* obj
+      = reinterpret_cast<const _dbTechLayerArraySpacingRule*>(this);
   return obj->via_width_;
 }
 
 void dbTechLayerArraySpacingRule::setCutSpacing(int cut_spacing)
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  _dbTechLayerArraySpacingRule* obj
+      = reinterpret_cast<_dbTechLayerArraySpacingRule*>(this);
 
   obj->cut_spacing_ = cut_spacing;
 }
 
 int dbTechLayerArraySpacingRule::getCutSpacing() const
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  const _dbTechLayerArraySpacingRule* obj
+      = reinterpret_cast<const _dbTechLayerArraySpacingRule*>(this);
   return obj->cut_spacing_;
 }
 
 void dbTechLayerArraySpacingRule::setWithin(int within)
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  _dbTechLayerArraySpacingRule* obj
+      = reinterpret_cast<_dbTechLayerArraySpacingRule*>(this);
 
   obj->within_ = within;
 }
 
 int dbTechLayerArraySpacingRule::getWithin() const
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  const _dbTechLayerArraySpacingRule* obj
+      = reinterpret_cast<const _dbTechLayerArraySpacingRule*>(this);
   return obj->within_;
 }
 
 void dbTechLayerArraySpacingRule::setArrayWidth(int array_width)
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  _dbTechLayerArraySpacingRule* obj
+      = reinterpret_cast<_dbTechLayerArraySpacingRule*>(this);
 
   obj->array_width_ = array_width;
 }
 
 int dbTechLayerArraySpacingRule::getArrayWidth() const
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  const _dbTechLayerArraySpacingRule* obj
+      = reinterpret_cast<const _dbTechLayerArraySpacingRule*>(this);
   return obj->array_width_;
 }
 
 void dbTechLayerArraySpacingRule::setCutClass(
     dbTechLayerCutClassRule* cut_class)
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  _dbTechLayerArraySpacingRule* obj
+      = reinterpret_cast<_dbTechLayerArraySpacingRule*>(this);
 
   obj->cut_class_ = cut_class->getImpl()->getOID();
 }
 
 void dbTechLayerArraySpacingRule::setParallelOverlap(bool parallel_overlap)
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  _dbTechLayerArraySpacingRule* obj
+      = reinterpret_cast<_dbTechLayerArraySpacingRule*>(this);
 
   obj->flags_.parallel_overlap = parallel_overlap;
 }
 
 bool dbTechLayerArraySpacingRule::isParallelOverlap() const
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  const _dbTechLayerArraySpacingRule* obj
+      = reinterpret_cast<const _dbTechLayerArraySpacingRule*>(this);
 
   return obj->flags_.parallel_overlap;
 }
 
 void dbTechLayerArraySpacingRule::setLongArray(bool long_array)
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  _dbTechLayerArraySpacingRule* obj
+      = reinterpret_cast<_dbTechLayerArraySpacingRule*>(this);
 
   obj->flags_.long_array = long_array;
 }
 
 bool dbTechLayerArraySpacingRule::isLongArray() const
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  const _dbTechLayerArraySpacingRule* obj
+      = reinterpret_cast<const _dbTechLayerArraySpacingRule*>(this);
 
   return obj->flags_.long_array;
 }
 
 void dbTechLayerArraySpacingRule::setViaWidthValid(bool via_width_valid)
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  _dbTechLayerArraySpacingRule* obj
+      = reinterpret_cast<_dbTechLayerArraySpacingRule*>(this);
 
   obj->flags_.via_width_valid = via_width_valid;
 }
 
 bool dbTechLayerArraySpacingRule::isViaWidthValid() const
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  const _dbTechLayerArraySpacingRule* obj
+      = reinterpret_cast<const _dbTechLayerArraySpacingRule*>(this);
 
   return obj->flags_.via_width_valid;
 }
 
 void dbTechLayerArraySpacingRule::setWithinValid(bool within_valid)
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  _dbTechLayerArraySpacingRule* obj
+      = reinterpret_cast<_dbTechLayerArraySpacingRule*>(this);
 
   obj->flags_.within_valid = within_valid;
 }
 
 bool dbTechLayerArraySpacingRule::isWithinValid() const
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  const _dbTechLayerArraySpacingRule* obj
+      = reinterpret_cast<const _dbTechLayerArraySpacingRule*>(this);
 
   return obj->flags_.within_valid;
 }
@@ -233,49 +248,48 @@ bool dbTechLayerArraySpacingRule::isWithinValid() const
 dbTechLayerArraySpacingRule* dbTechLayerArraySpacingRule::create(
     dbTechLayer* parent)
 {
-  _dbTechLayer* _parent = (_dbTechLayer*) parent;
-  return (dbTechLayerArraySpacingRule*)
-      _parent->array_spacing_rules_tbl_->create();
+  _dbTechLayer* _parent = reinterpret_cast<_dbTechLayer*>(parent);
+  return reinterpret_cast<dbTechLayerArraySpacingRule*>(
+      _parent->array_spacing_rules_tbl_->create());
 }
 void dbTechLayerArraySpacingRule::destroy(dbTechLayerArraySpacingRule* obj)
 {
-  _dbTechLayer* _parent = (_dbTechLayer*) obj->getImpl()->getOwner();
+  _dbTechLayer* _parent
+      = static_cast<_dbTechLayer*>(obj->getImpl()->getOwner());
   dbProperty::destroyProperties(obj);
   _parent->array_spacing_rules_tbl_->destroy(
-      (_dbTechLayerArraySpacingRule*) obj);
+      reinterpret_cast<_dbTechLayerArraySpacingRule*>(obj));
 }
 // User Code Begin dbTechLayerArraySpacingRulePublicMethods
 
 void dbTechLayerArraySpacingRule::setCutsArraySpacing(int num_cuts, int spacing)
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  _dbTechLayerArraySpacingRule* obj = impl(this);
   obj->array_spacing_map_[num_cuts] = spacing;
 }
 
 const std::map<int, int>& dbTechLayerArraySpacingRule::getCutsArraySpacing()
     const
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  const _dbTechLayerArraySpacingRule* obj = impl(this);
   return obj->array_spacing_map_;
 }
 
 dbTechLayerCutClassRule* dbTechLayerArraySpacingRule::getCutClass() const
 {
-  _dbTechLayerArraySpacingRule* obj = (_dbTechLayerArraySpacingRule*) this;
+  const _dbTechLayerArraySpacingRule* obj = impl(this);
   if (!obj->cut_class_.isValid()) {
     return nullptr;
   }
-  _dbTechLayer* layer = (_dbTechLayer*) obj->getOwner();
-  return (dbTechLayerCutClassRule*) layer->cut_class_rules_tbl_->getPtr(
-      obj->cut_class_);
+  _dbTechLayer* layer = static_cast<_dbTechLayer*>(obj->getOwner());
+  return pub(layer->cut_class_rules_tbl_->getPtr(obj->cut_class_));
 }
 dbTechLayerArraySpacingRule*
 dbTechLayerArraySpacingRule::getTechLayerArraySpacingRule(dbTechLayer* inly,
                                                           uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return ((dbTechLayerArraySpacingRule*)
-              layer->array_spacing_rules_tbl_->getPtr(dbid));
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->array_spacing_rules_tbl_->getPtr(dbid));
 }
 // User Code End dbTechLayerArraySpacingRulePublicMethods
 }  // namespace odb

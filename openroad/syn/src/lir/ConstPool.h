@@ -67,7 +67,10 @@ class ConstPool
   TableMode mode() const { return mode_.load(std::memory_order_relaxed); }
   bool isReadOnly() const { return mode() == TableMode::kReadOnly; }
   bool isWritable() const { return mode() != TableMode::kReadOnly; }
-  bool isParallelWrite() const { return mode() == TableMode::kParallelWrite; }
+  bool isConcurrentWrite() const
+  {
+    return mode() == TableMode::kConcurrentWrite;
+  }
   // Call only while no other thread uses the pool.
   void setMode(TableMode mode) { mode_.store(mode, std::memory_order_relaxed); }
   // Set by the owning Design. Call only while no other thread uses the pool.
@@ -100,12 +103,12 @@ class ConstPool
 
   // `words` must be normalized (bits above the width cleared).
   ConstId internNormalized(int width, const uint64_t* words);
-  absl::Mutex* lockIfParallel() const
+  absl::Mutex* lockIfConcurrent() const
   {
-    return isParallelWrite() ? &mutex_ : nullptr;
+    return isConcurrentWrite() ? &mutex_ : nullptr;
   }
-  // Unlocked: the caller holds `mutex_` (in kParallelWrite) or no other
-  // thread is writing (kReadOnly / kSingleWrite).
+  // Unlocked: the caller holds `mutex_` (in kConcurrentWrite) or no other
+  // thread is writing (kReadOnly / kExclusiveWrite).
   ConstId lookup(const Key& key) const ABSL_NO_THREAD_SAFETY_ANALYSIS;
   ConstView viewAt(ConstId id) const ABSL_NO_THREAD_SAFETY_ANALYSIS;
   size_t count() const ABSL_NO_THREAD_SAFETY_ANALYSIS
