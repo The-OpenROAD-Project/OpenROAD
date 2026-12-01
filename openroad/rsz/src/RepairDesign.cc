@@ -150,9 +150,9 @@ void RepairDesign::performEarlySizingRound(int& repaired_net_count)
                "Annotating slew for driver {}",
                network_->pathName(drvr->pin()));
     for (auto rf : sta::RiseFall::range()) {
-      float slew;
-      bool min_annotated;
-      bool max_annotated;
+      float slew = 0.0f;
+      bool min_annotated = false;
+      bool max_annotated = false;
       tgt_sdc->annotatedSlew(drvr->pin(), rf, min_, slew, min_annotated);
       tgt_sdc->annotatedSlew(drvr->pin(), rf, max_, slew, max_annotated);
       if (!min_annotated && !max_annotated) {
@@ -406,12 +406,10 @@ void RepairDesign::repairDesign(
 
   if (!annotations_to_clean_up.empty()) {
     for (auto vertex : annotations_to_clean_up) {
-      for (auto corner : sta_->scenes()) {
+      for (const sta::Mode* mode : sta_->modes()) {
         for (const sta::RiseFall* rf : sta::RiseFall::range()) {
-          sta_->unsetAnnotatedSlew(vertex->pin(),
-                                   corner->mode(),
-                                   sta::MinMaxAll::max(),
-                                   rf->asRiseFallBoth());
+          sta_->unsetAnnotatedSlew(
+              vertex->pin(), mode, sta::MinMaxAll::max(), rf->asRiseFallBoth());
         }
       }
     }
