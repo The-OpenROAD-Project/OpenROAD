@@ -561,7 +561,8 @@ class FlexGCWorker::Impl
                                            odb::dbTechLayerAreaRule* db_rule);
   void checkMetalShape_addPatch(gcPin* pin, int min_area);
   // Edge of pin to extend by a patch adding gap_area: convex first, then one
-  // whose patch stays clear of other shapes, then the longest.
+  // whose patch the route box keeps, then one whose patch stays clear of other
+  // shapes, then the longest.
   gcSegment* checkMetalShape_addPatch_chooseEdge(gcPin* pin, frCoord gap_area);
   // Whether a patch of length beyond edge comes within spacing of a shape
   // outside pin.

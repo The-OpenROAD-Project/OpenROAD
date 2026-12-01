@@ -2334,10 +2334,19 @@ std::pair<frCoord, frCoord> patchKeepout(frLayer* layer,
 }  // namespace
 
 namespace gc_patch {
-bool isPatchValid(drPatchWire* pwire, const odb::Rect& boundary_box)
+// A patch is kept when it reaches into boundary_box or starts inside it.
+static bool isPatchValid(const odb::Point& origin,
+                         const odb::Rect& offset_box,
+                         const odb::Rect& boundary_box)
 {
-  return pwire->getBBox().intersects(boundary_box)
-         || boundary_box.intersects(pwire->getOrigin());
+  odb::Rect bbox = offset_box;
+  bbox.moveDelta(origin.x(), origin.y());
+  return bbox.intersects(boundary_box) || boundary_box.intersects(origin);
+}
+
+static bool isPatchValid(drPatchWire* pwire, const odb::Rect& boundary_box)
+{
+  return isPatchValid(pwire->getOrigin(), pwire->getOffsetBox(), boundary_box);
 }
 }  // namespace gc_patch
 
@@ -2442,9 +2451,10 @@ gcSegment* FlexGCWorker::Impl::checkMetalShape_addPatch_chooseEdge(
   const bool pref_dir_is_vert
       = drWorker_->getDesign()->isVerticalLayer(layer_idx);
   const frCoord mfg_grid = getTech()->getManufacturingGrid();
+  const odb::Rect& route_box = getDRWorker()->getRouteBox();
   gcSegment* chosen = nullptr;
-  // convex, clear of other shapes, and edge length, compared in order
-  std::tuple<bool, bool, frCoord> chosen_rank;
+  // convex, valid, clear of other shapes, and edge length, compared in order
+  std::tuple<bool, bool, bool, frCoord> chosen_rank;
   for (auto& edges : pin->getPolygonEdges()) {
     for (auto& edge : edges) {
       gcSegment* const e = edge.get();
@@ -2452,13 +2462,18 @@ gcSegment* FlexGCWorker::Impl::checkMetalShape_addPatch_chooseEdge(
         continue;
       }
       const frCoord length = patchLength(gap_area, e->length(), mfg_grid);
+      const auto [origin, offset_box]
+          = checkMetalShape_addPatch_getBox(e, length);
       const bool convex = isConvex(e);
+      const bool valid = gc_patch::isPatchValid(origin, offset_box, route_box);
       // skip the blockage query when the edge cannot win even if clear
-      if (chosen && std::make_tuple(convex, true, e->length()) <= chosen_rank) {
+      if (chosen
+          && std::make_tuple(convex, valid, true, e->length()) <= chosen_rank) {
         continue;
       }
       const auto rank
           = std::make_tuple(convex,
+                            valid,
                             !checkMetalShape_addPatch_isBlocked(pin, e, length),
                             e->length());
       if (!chosen || rank > chosen_rank) {
