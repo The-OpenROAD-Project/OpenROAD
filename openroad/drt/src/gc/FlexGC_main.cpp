@@ -2338,8 +2338,8 @@ void FlexGCWorker::Impl::checkMetalShape_addPatch(gcPin* pin, int min_area)
   for (auto con : layer->getEolSpacing()) {
     reach = std::max(reach, con->getMinSpacing());
   }
-  // A patch is blocked when another net's or a fixed shape lies within reach
-  // beyond its far end.
+  // A patch is blocked when a shape outside this pin lies within reach beyond
+  // its far end; GC checks spacing between separate pins of the same net.
   auto is_blocked = [&](gcSegment* e) {
     const frCoord ext = patch_length(e) + reach - 1;
     odb::Rect box(std::min(e->low().x(), e->high().x()),
@@ -2365,7 +2365,7 @@ void FlexGCWorker::Impl::checkMetalShape_addPatch(gcPin* pin, int min_area)
     std::vector<rq_box_value_t<gcRect*>> results;
     getWorkerRegionQuery().queryMaxRectangle(box, layer_idx, results);
     return std::ranges::any_of(results, [&](const auto& result) {
-      return result.second->getNet() != pin->getNet();
+      return result.second->getPin() != pin;
     });
   };
   gcSegment* chosenEdg = nullptr;
