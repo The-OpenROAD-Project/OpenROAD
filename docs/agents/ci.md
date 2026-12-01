@@ -6,8 +6,8 @@
 
 In public OpenROAD, add the `autofix` label to a PR from a branch in the
 same repository to request Bazel formatting and lockfile fixes.
-The push workflow removes the label after it finds a patch for the current
-PR head, including when the patch is empty.
+The push workflow removes the label after handling the request, including
+when the patch is empty.
 Dependabot PRs run autofix automatically.
 After autofix adds a commit, request a fresh Dependabot PR with
 `@dependabot recreate` if Dependabot stops rebasing it.

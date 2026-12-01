@@ -104,18 +104,6 @@ jobs:
           else
             echo 'available=true' >> "$GITHUB_OUTPUT"
           fi
-      - name: Remove the autofix label
-        if: needs.request.outputs.labeled == 'true'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ needs.request.outputs.pr_number }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          live_head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .head.sha)
-          if [[ "$live_head" == "$HEAD_SHA" ]]; then
-            gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/autofix"
-          fi
       - name: Check out the PR branch
         if: steps.key.outputs.available == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -175,9 +163,19 @@ jobs:
         if: steps.apply.outputs.commit == 'true'
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.request.outputs.pr_number }}
           HEAD_REF: ${{ github.event.workflow_run.head_branch }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |-
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
+          if ! jq -e --arg sha "$HEAD_SHA" '
+            .state == "open" and .head.sha == $sha and
+            (.user.login == "dependabot[bot]" or any(.labels[]; .name == "autofix"))
+          ' <<< "$pr" > /dev/null; then
+            echo '::notice::The PR no longer requests autofix at this head.'
+            exit 0
+          fi
           ref="refs/heads/$HEAD_REF"
           remote=$(git ls-remote origin "$ref")
           if [[ "$remote" != "$HEAD_SHA"$'\t'"$ref" ]]; then
@@ -199,3 +197,18 @@ jobs:
           HOOK
           chmod +x "$hooks/pre-push"
           git -c core.hooksPath="$hooks" push origin "HEAD:$ref"
+          printf 'pushed_sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Remove the autofix label
+        if: needs.request.outputs.labeled == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.request.outputs.pr_number }}
+          EXPECTED_SHA: ${{ steps.publish.outputs.pushed_sha || github.event.workflow_run.head_sha }}
+        run: |-
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
+          if jq -e --arg sha "$EXPECTED_SHA" '
+            .state == "open" and .head.sha == $sha and any(.labels[]; .name == "autofix")
+          ' <<< "$pr" > /dev/null; then
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/autofix"
+          fi
