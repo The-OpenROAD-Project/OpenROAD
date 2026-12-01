@@ -18,31 +18,7 @@
 #include "web/core.h"
 
 namespace odb {
-class dbBlock;
-class dbBlockage;
-class dbBox;
-class dbBPin;
-class dbBTerm;
-class dbChip;
 class dbDatabase;
-class dbDft;
-class dbGroup;
-class dbInst;
-class dbITerm;
-class dbMarker;
-class dbMarkerCategory;
-class dbModBTerm;
-class dbModInst;
-class dbModITerm;
-class dbModNet;
-class dbModule;
-class dbNet;
-class dbObstruction;
-class dbRegion;
-class dbRow;
-class dbSBox;
-class dbSWire;
-class dbWire;
 }  // namespace odb
 
 namespace utl {
