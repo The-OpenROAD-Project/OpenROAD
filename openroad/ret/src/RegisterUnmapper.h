@@ -3,7 +3,9 @@
 
 #pragma once
 
+#include <map>
 #include <optional>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -56,7 +58,8 @@ class RegisterUnmapper
   // Returns the number of registers unmapped.  candidates: nullptr is every
   // register.  discards: nullptr deletes the replaced registers at once.
   int run(const std::unordered_set<odb::dbInst*>* candidates = nullptr,
-          Discards* discards = nullptr);
+          Discards* discards = nullptr,
+          std::unordered_set<odb::dbInst*>* base_registers = nullptr);
 
   odb::dbMaster* getBaseRegisterMaster() const { return base_.master; }
   odb::dbMTerm* getBaseRegisterDMTerm() const { return base_.data; }
@@ -149,15 +152,15 @@ class RegisterUnmapper
       Untouched& untouched) const;
   void reportRun(const Untouched& untouched);
 
-  void decompose(odb::dbInst* inst, const sta::Sequential* seq);
+  odb::dbInst* decompose(odb::dbInst* inst, const sta::Sequential* seq);
   void skip(odb::dbInst* inst, const char* reason);
   void selectRegister(odb::dbInst* inst, const sta::Sequential* seq);
   std::vector<LoadedOutput> loadedOutputs(odb::dbInst* inst,
                                           const sta::Sequential* seq) const;
-  // False, after a warning, when the new cell has no clock pin.
-  bool makeBaseRegister(const BaseRegister& base,
-                        odb::dbNet* clock_net,
-                        const sta::FuncExpr* next_state);
+  // Null, after a warning, when the new cell has no clock pin.
+  odb::dbInst* makeBaseRegister(const BaseRegister& base,
+                                odb::dbNet* clock_net,
+                                const sta::FuncExpr* next_state);
   std::vector<OutputMove> collectOutputMoves(
       odb::dbInst* inst,
       const std::vector<LoadedOutput>& outputs);
@@ -197,6 +200,7 @@ class RegisterUnmapper
   odb::dbNet* state_net_ = nullptr;
 
   int unmapped_ = 0;
+  std::map<std::string, int> unmapped_by_cell_;
   int skipped_ = 0;
   bool skip_reported_ = false;  // RET-0009 once per prepare()
 };

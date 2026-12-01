@@ -3,7 +3,9 @@
 
 #pragma once
 
+#include <cstdint>
 #include <functional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -26,6 +28,18 @@ namespace ret {
 
 class Discards;
 
+struct AppliedMoves
+{
+  int count = 0;  // Negative when the moves were not applied.
+  int unmapped = 0;
+};
+
+struct CellChanges
+{
+  int added = 0;
+  int64_t area = 0;
+};
+
 // The cells created since clear() that still exist.  odb reports every cell
 // created or deleted, also by an undo, so the block is not read again.
 class NewCells : public odb::dbBlockCallBackObj
@@ -39,10 +53,13 @@ class NewCells : public odb::dbBlockCallBackObj
   void clear() { created_.clear(); }
   std::vector<odb::dbInst*> inBlockOrder() const;
   int registerCount() const { return registers_; }
+  int64_t initialArea() const { return initial_area_; }
+  CellChanges changes(std::span<odb::dbInst* const> discarded) const;
 
  private:
   odb::PtrSet<odb::dbInst> created_;
   int registers_ = 0;
+  int64_t initial_area_ = 0;
 };
 
 // Of the worst scene, and of each scene.  Hold: of the violations only, so
@@ -54,6 +71,7 @@ struct StaSlack
   float hold_worst = 0.0f;
   float hold_total = 0.0f;
   std::vector<StaSlack> scenes;
+  std::string worst_endpoint;
 };
 
 // No scene is worse than at the start of the round or of the command, and
@@ -68,9 +86,9 @@ class StaCheck
 {
  public:
   using Propose = std::function<std::vector<odb::dbInst*>(int max_moves)>;
-  // Returns the number of slides, negative when they were not applied.
-  using Apply = std::function<int(const std::vector<odb::dbInst*>& slides,
-                                  int max_moves)>;
+  using Apply
+      = std::function<AppliedMoves(const std::vector<odb::dbInst*>& slides,
+                                   int max_moves)>;
   using Undone = std::function<void()>;
 
   StaCheck(sta::dbSta* sta,
@@ -93,24 +111,18 @@ class StaCheck
     int kept = 0;
     int proposed = 0;
     int trials = 0;
+    int unmapped = 0;
+    CellChanges cells;
     PlaceStats placed;
   };
   struct Trial
   {
-    int slides = 0;
-    bool applied = false;
+    AppliedMoves moves;
     StaSlack slack;  // the round's start when the slides were not applied
     PlaceStats placed;
   };
-  struct Totals
-  {
-    int slides = 0;
-    int rounds = 0;
-    PlaceStats placed;
-  };
-
   // start: the slack before the first round.
-  Round runRound(int max_moves, const StaSlack& start);
+  Round runRound(int max_moves, const StaSlack& start, int& start_violations);
   // Leaves the edit open.
   Trial runTrial(const std::vector<odb::dbInst*>& slides,
                  int max_moves,
@@ -121,16 +133,13 @@ class StaCheck
   // Without the discarded ones.
   int registerCount() const;
   void warnOtherScene(const StaSlack& slack) const;
-  void reportStart(const StaSlack& slack, int registers) const;
-  void reportRound(int number, const Round& round) const;
+  void reportStart(const StaSlack& slack, int violations) const;
   void reportRow(const std::string& round,
-                 const std::string& proposed,
-                 const std::string& trials,
-                 const std::string& kept,
-                 const StaSlack& slack,
-                 int registers) const;
+                 const Round& result,
+                 int64_t area_before,
+                 int violations) const;
   void reportRule() const;
-  void reportTotals(const Totals& totals) const;
+  void reportTotals(const Round& totals, int rounds) const;
   std::string slackText(float slack) const;
 
   sta::dbSta* sta_ = nullptr;

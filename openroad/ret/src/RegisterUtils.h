@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -110,6 +111,10 @@ class Discards
   void keep();
   void undo();
   int registerCount() const;
+  std::span<odb::dbInst* const> trialCells() const
+  {
+    return std::span(cells_).subspan(kept_cells_);
+  }
   void destroy(sta::dbSta* sta);
   void clear();
 

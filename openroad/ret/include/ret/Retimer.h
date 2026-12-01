@@ -35,6 +35,7 @@ class RetimeSearch;
 class RetimePlacer;
 class RetimeGraph;
 class RegisterUnmapper;
+struct AppliedMoves;
 struct RegisterClass;
 
 struct RetimeOptions
@@ -98,6 +99,13 @@ class Retimer
     std::vector<Crossing> crossings;
   };
 
+  struct Unmapping
+  {
+    int original_gates = 0;
+    int moved = 0;
+    std::unordered_set<odb::dbInst*> base_registers;
+  };
+
   struct Chain
   {
     // Per depth of the rebuilt chain; nullptr: the base cell.
@@ -116,18 +124,19 @@ class Retimer
   const RetimeGraph& syncGraph();
   // False when none was unmapped.
   bool unmap(const std::unordered_set<odb::dbInst*>& registers,
-             est::IncrementalParasiticsGuard& guard);
+             est::IncrementalParasiticsGuard& guard,
+             Unmapping& unmapping);
   std::vector<odb::dbInst*> proposeSlides(odb::dbBlock* block, int max_moves);
-  // Returns the number of slides; negative when they were not applied.
-  int applySlides(const std::vector<odb::dbInst*>& slides,
-                  int max_moves,
-                  est::IncrementalParasiticsGuard& guard);
+  AppliedMoves applySlides(const std::vector<odb::dbInst*>& slides,
+                           int max_moves,
+                           est::IncrementalParasiticsGuard& guard);
   const RetimeSearch& runSearch(const RetimeGraph& graph, int max_moves);
-  int applyAfterUnmapping(const std::vector<int>& r,
-                          int slides,
-                          const std::unordered_set<odb::dbInst*>& movers,
-                          int max_moves,
-                          est::IncrementalParasiticsGuard& guard);
+  AppliedMoves applyAfterUnmapping(
+      const std::vector<int>& r,
+      int slides,
+      const std::unordered_set<odb::dbInst*>& movers,
+      int max_moves,
+      est::IncrementalParasiticsGuard& guard);
 
   Plan planRebuild(const RetimeGraph& graph, const std::vector<int>& r) const;
   std::vector<Group> changedGroups(const RetimeGraph& graph,
@@ -136,7 +145,9 @@ class Retimer
   static void addSink(const RetimeGraph& graph, const Sink& sink, Group& group);
   // Applies the retiming, or returns the registers to unmap first.
   std::unordered_set<odb::dbInst*> applyOrMovers(const RetimeGraph& graph,
-                                                 const std::vector<int>& r);
+                                                 const std::vector<int>& r,
+                                                 Unmapping* unmapping = nullptr,
+                                                 int counted_gates = 0);
   std::unordered_set<odb::dbInst*> moversToUnmap(const RetimeGraph& graph,
                                                  const Plan& plan) const;
   void addGroupMovers(const RetimeGraph& graph,

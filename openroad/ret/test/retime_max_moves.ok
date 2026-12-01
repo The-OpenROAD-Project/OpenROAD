@@ -7,19 +7,21 @@ STA-0572
 [ERROR STA-0564] retime positional arguments not supported.
 STA-0564
 [INFO RET-0014] Retiming graph: 14 gates, 12 edges, 5 registers, 6 pinned gates, 0 fenced registers.
- Round | Proposed | Trials | Kept |         WNS |           TNS | Registers
----------------------------------------------------------------------------
- start |          |        |      |     -0.2379 |       -0.2379 |         5
-     1 |        5 |      1 |    5 |     -0.0980 |       -0.1119 |         4
-     2 |        1 |      1 |    1 |     -0.0450 |       -0.0589 |         3
----------------------------------------------------------------------------
+ Round | Proposed | Trials | Kept | Class moves | Unmapped | Added |     Area |         WNS |           TNS |  Viol | Worst endpoint
+------------------------------------------------------------------------------------------------------------------------------------
+ start |        0 |      0 |    0 |           0 |        0 |     0 |   +0.00% |     -0.2379 |       -0.2379 |     1 | r3/D
+     1 |        5 |      1 |    5 |           5 |        0 |     3 |  -16.44% |     -0.0980 |       -0.1119 |     2 | ret_ff_3/D
+     2 |        1 |      1 |    1 |           1 |        0 |     1 |  -13.11% |     -0.0450 |       -0.0589 |     2 | ret_ff_3/D
+ final |        6 |      2 |    6 |           6 |        0 |     4 |  -27.40% |     -0.0450 |       -0.0589 |     2 | ret_ff_3/D
+------------------------------------------------------------------------------------------------------------------------------------
 [INFO RET-0053] Retime: slides 6, rounds 2, WNS -0.0450, TNS -0.0589, registers 3, placed 0, resized 0.
 Retime output passed/skipped sequential equivalence test
 [INFO RET-0014] Retiming graph: 14 gates, 12 edges, 5 registers, 6 pinned gates, 0 fenced registers.
- Round | Proposed | Trials | Kept |         WNS |           TNS | Registers
----------------------------------------------------------------------------
- start |          |        |      |     -0.2379 |       -0.2379 |         5
-     1 |        1 |      1 |    1 |     -0.1377 |       -0.1377 |         4
----------------------------------------------------------------------------
+ Round | Proposed | Trials | Kept | Class moves | Unmapped | Added |     Area |         WNS |           TNS |  Viol | Worst endpoint
+------------------------------------------------------------------------------------------------------------------------------------
+ start |        0 |      0 |    0 |           0 |        0 |     0 |   +0.00% |     -0.2379 |       -0.2379 |     1 | r3/D
+     1 |        1 |      1 |    1 |           1 |        0 |     3 |  -16.44% |     -0.1377 |       -0.1377 |     1 | r3/D
+ final |        1 |      1 |    1 |           1 |        0 |     3 |  -16.44% |     -0.1377 |       -0.1377 |     1 | r3/D
+------------------------------------------------------------------------------------------------------------------------------------
 [INFO RET-0053] Retime: slides 1, rounds 1, WNS -0.1377, TNS -0.1377, registers 4, placed 0, resized 0.
 Retime output passed/skipped sequential equivalence test

@@ -367,7 +367,8 @@ RegisterUnmapper::TieCell RegisterUnmapper::findTieCell(const bool one) const
 }
 
 int RegisterUnmapper::run(const std::unordered_set<odb::dbInst*>* candidates,
-                          Discards* discards)
+                          Discards* discards,
+                          std::unordered_set<odb::dbInst*>* base_registers)
 {
   Discards own_discards;
   discards_ = discards != nullptr ? discards : &own_discards;
@@ -376,9 +377,13 @@ int RegisterUnmapper::run(const std::unordered_set<odb::dbInst*>* candidates,
       = collectRegisters(candidates, untouched);
 
   unmapped_ = 0;
+  unmapped_by_cell_.clear();
   skipped_ = 0;
   for (const auto& [inst, seq] : registers) {
-    decompose(inst, seq);
+    odb::dbInst* base = decompose(inst, seq);
+    if (base_registers != nullptr && base != nullptr) {
+      base_registers->insert(base);
+    }
   }
   own_discards.destroy(sta_);
   discards_ = nullptr;
@@ -426,7 +431,19 @@ std::vector<RegisterUnmapper::Register> RegisterUnmapper::collectRegisters(
 
 void RegisterUnmapper::reportRun(const Untouched& untouched)
 {
-  logger_->info(utl::RET, 8, "Unmapped {} registers.", unmapped_);
+  std::string cells;
+  for (const auto& [name, count] : unmapped_by_cell_) {
+    if (!cells.empty()) {
+      cells += ", ";
+    }
+    cells += std::to_string(count) + " " + name;
+  }
+  logger_->info(utl::RET,
+                8,
+                "Unmapped {} {}{}.",
+                unmapped_,
+                unmapped_ == 1 ? "register" : "registers",
+                cells.empty() ? "" : " (" + cells + ")");
   if (skipped_ > 0 && !skip_reported_) {
     logger_->warn(utl::RET,
                   9,
@@ -474,7 +491,8 @@ bool RegisterUnmapper::canSynthesize(const sta::FuncExpr* expr) const
   return false;
 }
 
-void RegisterUnmapper::decompose(odb::dbInst* inst, const sta::Sequential* seq)
+odb::dbInst* RegisterUnmapper::decompose(odb::dbInst* inst,
+                                         const sta::Sequential* seq)
 {
   selectRegister(inst, seq);
   const std::vector<LoadedOutput> outputs = loadedOutputs(inst, seq);
@@ -483,17 +501,18 @@ void RegisterUnmapper::decompose(odb::dbInst* inst, const sta::Sequential* seq)
   if (base.master == nullptr || clock_net == nullptr || outputs.empty()
       || !canSynthesize(seq->data())) {
     skip(inst, "no gates for its next state");
-    return;
+    return nullptr;
   }
   const bool outputs_read_state = std::ranges::all_of(
       outputs,
       [](const LoadedOutput& output) { return output.inverted.has_value(); });
   if (!outputs_read_state) {
     skip(inst, "an output does not read the state");
-    return;
+    return nullptr;
   }
-  if (!makeBaseRegister(base, clock_net, seq->data())) {
-    return;
+  odb::dbInst* base_register = makeBaseRegister(base, clock_net, seq->data());
+  if (base_register == nullptr) {
+    return nullptr;
   }
 
   // The moves are collected before the discard disconnects the register and
@@ -503,6 +522,17 @@ void RegisterUnmapper::decompose(odb::dbInst* inst, const sta::Sequential* seq)
   discardRegister(sta_, inst, *discards_);
   applyOutputMoves(moves);
   ++unmapped_;
+  const std::string cell = inst->getMaster()->getName();
+  ++unmapped_by_cell_[cell];
+  const sta::dbNetwork* network = sta_->getDbNetwork();
+  debugPrint(logger_,
+             utl::RET,
+             "unmap",
+             1,
+             "Unmapped {} (cell {}).",
+             network->pathName(network->dbToSta(inst)),
+             cell);
+  return base_register;
 }
 
 void RegisterUnmapper::skip(odb::dbInst* inst, const char* reason)
@@ -558,9 +588,9 @@ std::vector<RegisterUnmapper::LoadedOutput> RegisterUnmapper::loadedOutputs(
   return outputs;
 }
 
-bool RegisterUnmapper::makeBaseRegister(const BaseRegister& base,
-                                        odb::dbNet* clock_net,
-                                        const sta::FuncExpr* next_state)
+odb::dbInst* RegisterUnmapper::makeBaseRegister(const BaseRegister& base,
+                                                odb::dbNet* clock_net,
+                                                const sta::FuncExpr* next_state)
 {
   odb::dbInst* flop
       = makeCell(sta_, parent_, "unmap_ff", base.master, register_);
@@ -575,7 +605,7 @@ bool RegisterUnmapper::makeBaseRegister(const BaseRegister& base,
     sta::dbNetwork* network = sta_->getDbNetwork();
     network->deleteInstance(network->dbToSta(flop));
     ++skipped_;
-    return false;
+    return nullptr;
   }
 
   state_net_ = makeNet(sta_, parent_, "unmap_state");
@@ -585,7 +615,7 @@ bool RegisterUnmapper::makeBaseRegister(const BaseRegister& base,
   for (const auto& [mterm, high] : base.ties) {
     flop->getITerm(mterm)->connect(makeTie(high));
   }
-  return true;
+  return flop;
 }
 
 std::vector<RegisterUnmapper::OutputMove> RegisterUnmapper::collectOutputMoves(

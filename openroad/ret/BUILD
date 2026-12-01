@@ -46,6 +46,7 @@ cc_library(
         "//openroad/rsz",
         "//openroad/sta:opensta_lib",
         "//openroad/utl",
+        "@fmt",
     ],
 )
 

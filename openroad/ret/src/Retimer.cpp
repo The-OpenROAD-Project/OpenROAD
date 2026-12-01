@@ -397,10 +397,12 @@ const RetimeGraph& Retimer::syncGraph()
 }
 
 bool Retimer::unmap(const std::unordered_set<odb::dbInst*>& registers,
-                    est::IncrementalParasiticsGuard& guard)
+                    est::IncrementalParasiticsGuard& guard,
+                    Unmapping& unmapping)
 {
   const std::vector<int> sources = graph_->sourcesOf(registers);
-  if (unmapper_->run(&registers, discards_.get()) == 0) {
+  if (unmapper_->run(&registers, discards_.get(), &unmapping.base_registers)
+      == 0) {
     return false;
   }
   guard.update();
@@ -428,9 +430,9 @@ std::vector<odb::dbInst*> Retimer::proposeSlides(odb::dbBlock* block,
   return slides;
 }
 
-int Retimer::applySlides(const std::vector<odb::dbInst*>& slides,
-                         const int max_moves,
-                         est::IncrementalParasiticsGuard& guard)
+AppliedMoves Retimer::applySlides(const std::vector<odb::dbInst*>& slides,
+                                  const int max_moves,
+                                  est::IncrementalParasiticsGuard& guard)
 {
   const RetimeGraph& graph = syncGraph();
   gates_before_ = graph.size();
@@ -442,7 +444,7 @@ int Retimer::applySlides(const std::vector<odb::dbInst*>& slides,
 
   const std::unordered_set<odb::dbInst*> movers = applyOrMovers(graph, r);
   if (movers.empty()) {
-    return count;
+    return {.count = count};
   }
   return applyAfterUnmapping(r, count, movers, max_moves, guard);
 }
@@ -464,21 +466,25 @@ const RetimeSearch& Retimer::runSearch(const RetimeGraph& graph,
   return *search_;
 }
 
-int Retimer::applyAfterUnmapping(const std::vector<int>& r,
-                                 const int slides,
-                                 const std::unordered_set<odb::dbInst*>& movers,
-                                 const int max_moves,
-                                 est::IncrementalParasiticsGuard& guard)
+AppliedMoves Retimer::applyAfterUnmapping(
+    const std::vector<int>& r,
+    const int slides,
+    const std::unordered_set<odb::dbInst*>& movers,
+    const int max_moves,
+    est::IncrementalParasiticsGuard& guard)
 {
   // A register the unmapper skips would be proposed again every round:
   // StaCheck undoes the trial and tries shorter ones.
-  if (!unmap(movers, guard)) {
-    return -slides;
+  const int original_gates = static_cast<int>(r.size());
+  Unmapping unmapping{.original_gates = original_gates, .base_registers = {}};
+  if (!unmap(movers, guard, unmapping)) {
+    return {.count = -slides};
   }
   const RetimeGraph& graph = *graph_;
   const std::optional<std::vector<int>> extended = extendLag(graph, r);
-  if (extended && applyOrMovers(graph, *extended).empty()) {
-    return slides;
+  if (extended
+      && applyOrMovers(graph, *extended, &unmapping, original_gates).empty()) {
+    return {.count = slides, .unmapped = unmapping.moved};
   }
 
   // Ends: each pass rebuilds at least one register as the base flip-flop,
@@ -487,12 +493,12 @@ int Retimer::applyAfterUnmapping(const std::vector<int>& r,
     const RetimeSearch& search = runSearch(graph, max_moves);
     const int moves = search.getMoves();
     const std::unordered_set<odb::dbInst*> more
-        = applyOrMovers(graph, search.getRetiming());
+        = applyOrMovers(graph, search.getRetiming(), &unmapping, graph.size());
     if (more.empty()) {
-      return moves;
+      return {.count = moves, .unmapped = unmapping.moved};
     }
-    if (!unmap(more, guard)) {
-      return -moves;
+    if (!unmap(more, guard, unmapping)) {
+      return {.count = -moves};
     }
   }
 }
@@ -722,12 +728,27 @@ std::unordered_set<odb::dbInst*> Retimer::moversToUnmap(
 
 std::unordered_set<odb::dbInst*> Retimer::applyOrMovers(
     const RetimeGraph& graph,
-    const std::vector<int>& r)
+    const std::vector<int>& r,
+    Unmapping* unmapping,
+    const int counted_gates)
 {
   const Plan plan = planRebuild(graph, r);
   std::unordered_set<odb::dbInst*> movers = moversToUnmap(graph, plan);
   if (movers.empty()) {
     applyRetiming(graph, r, plan);
+    if (unmapping != nullptr) {
+      // Extended lags on new gates do not consume the original move budget.
+      unmapping->moved = static_cast<int>(
+          std::ranges::count_if(plan.crossings, [&](const Crossing& crossing) {
+            return crossing.gate < counted_gates
+                   && (crossing.gate >= unmapping->original_gates
+                       || std::ranges::any_of(
+                           crossing.registers,
+                           [&](odb::dbInst* reg) {
+                             return unmapping->base_registers.contains(reg);
+                           }));
+          }));
+    }
   }
   return movers;
 }

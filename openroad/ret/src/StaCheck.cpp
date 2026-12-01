@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -15,6 +17,7 @@
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
 #include "est/EstimateParasitics.h"
+#include "fmt/format.h"
 #include "odb/db.h"
 #include "sta/Delay.hh"
 #include "sta/Graph.hh"
@@ -27,6 +30,15 @@ namespace ret {
 namespace {
 
 constexpr int kSlackDigits = 4;
+constexpr char kRoundHeader[]
+    = " Round | Proposed | Trials | Kept | Class moves | Unmapped | Added |"
+      "     Area |         WNS |           TNS |  Viol | Worst endpoint";
+
+int64_t cellArea(odb::dbInst* inst)
+{
+  odb::dbMaster* const master = inst->getMaster();
+  return master->isFiller() ? 0 : master->getArea();
+}
 
 bool notWorse(const StaSlack& a, const StaSlack& start)
 {
@@ -57,14 +69,18 @@ StaSlack sceneSlack(sta::dbSta* sta, const sta::Scene* scene)
   const sta::MinMax* hold = sta::MinMax::min();
   sta::Slack worst;
   sta::Slack hold_worst;
-  sta::Vertex* vertex;
-  sta->worstSlack(scene, setup, worst, vertex);
-  sta->worstSlack(scene, hold, hold_worst, vertex);
+  sta::Vertex* setup_vertex = nullptr;
+  sta::Vertex* hold_vertex = nullptr;
+  sta->worstSlack(scene, setup, worst, setup_vertex);
+  sta->worstSlack(scene, hold, hold_worst, hold_vertex);
   StaSlack slack;
   slack.worst = sta::delayAsFloat(worst);
   slack.total = sta::delayAsFloat(sta->totalNegativeSlack(scene, setup));
   slack.hold_worst = std::min(sta::delayAsFloat(hold_worst), 0.0f);
   slack.hold_total = sta::delayAsFloat(sta->totalNegativeSlack(scene, hold));
+  if (setup_vertex != nullptr) {
+    slack.worst_endpoint = sta->getDbNetwork()->pathName(setup_vertex->pin());
+  }
   return slack;
 }
 
@@ -93,9 +109,10 @@ bool keepsTrial(const StaSlack& trial,
 
 NewCells::NewCells(odb::dbBlock* block)
 {
-  registers_ = static_cast<int>(std::ranges::count_if(
-      block->getInsts(),
-      [](odb::dbInst* inst) { return inst->getMaster()->isSequential(); }));
+  for (odb::dbInst* inst : block->getInsts()) {
+    registers_ += inst->getMaster()->isSequential();
+    initial_area_ += cellArea(inst);
+  }
   addOwner(block);
 }
 
@@ -118,6 +135,19 @@ void NewCells::inDbInstDestroy(odb::dbInst* inst)
 std::vector<odb::dbInst*> NewCells::inBlockOrder() const
 {
   return {created_.begin(), created_.end()};
+}
+
+CellChanges NewCells::changes(std::span<odb::dbInst* const> discarded) const
+{
+  CellChanges result{.added = static_cast<int>(created_.size())};
+  for (odb::dbInst* inst : created_) {
+    result.area += cellArea(inst);
+  }
+  for (odb::dbInst* inst : discarded) {
+    result.added -= created_.contains(inst);
+    result.area -= cellArea(inst);
+  }
+  return result;
 }
 
 StaCheck::StaCheck(sta::dbSta* sta,
@@ -167,58 +197,57 @@ void StaCheck::warnOtherScene(const StaSlack& slack) const
   }
 }
 
-void StaCheck::reportStart(const StaSlack& slack, const int registers) const
+void StaCheck::reportStart(const StaSlack& slack, const int violations) const
 {
-  logger_->report(
-      " Round | Proposed | Trials | Kept |         WNS |           TNS | "
-      "Registers");
+  logger_->report("{}", kRoundHeader);
   reportRule();
-  reportRow("start", "", "", "", slack, registers);
-}
-
-void StaCheck::reportRound(const int number, const Round& round) const
-{
-  reportRow(std::to_string(number),
-            std::to_string(round.proposed),
-            std::to_string(round.trials),
-            std::to_string(round.kept),
-            round.slack,
-            registerCount());
+  Round start;
+  start.slack = slack;
+  reportRow("start", start, new_cells_.initialArea(), violations);
 }
 
 void StaCheck::reportRow(const std::string& round,
-                         const std::string& proposed,
-                         const std::string& trials,
-                         const std::string& kept,
-                         const StaSlack& slack,
-                         const int registers) const
+                         const Round& result,
+                         const int64_t area_before,
+                         const int violations) const
 {
-  logger_->report("{:>6} | {:>8} | {:>6} | {:>4} | {:>11} | {:>13} | {:>9}",
-                  round,
-                  proposed,
-                  trials,
-                  kept,
-                  slackText(slack.worst),
-                  slackText(slack.total),
-                  registers);
+  const std::string area
+      = area_before == 0
+            ? "-"
+            : fmt::format("{:+.2f}%", 100.0 * result.cells.area / area_before);
+  const StaSlack& slack = result.slack;
+  logger_->report(
+      "{:>6} | {:>8} | {:>6} | {:>4} | {:>11} | {:>8} | {:>5} | "
+      "{:>8} | {:>11} | {:>13} | {:>5} | {}",
+      round,
+      result.proposed,
+      result.trials,
+      result.kept,
+      result.kept - result.unmapped,
+      result.unmapped,
+      result.cells.added,
+      area,
+      slackText(slack.worst),
+      slackText(slack.total),
+      violations,
+      slack.worst_endpoint.empty() ? "-" : slack.worst_endpoint);
 }
 
 void StaCheck::reportRule() const
 {
-  logger_->report("{:->75}", "");
+  logger_->report("{:->{}}", "", sizeof(kRoundHeader) - 1);
 }
 
-void StaCheck::reportTotals(const Totals& totals) const
+void StaCheck::reportTotals(const Round& totals, const int rounds) const
 {
-  const StaSlack final_slack = slack();
   logger_->info(utl::RET,
                 53,
                 "Retime: slides {}, rounds {}, WNS {}, TNS {}, registers {}, "
                 "placed {}, resized {}.",
-                totals.slides,
-                totals.rounds,
-                slackText(final_slack.worst),
-                slackText(final_slack.total),
+                totals.kept,
+                rounds,
+                slackText(totals.slack.worst),
+                slackText(totals.slack.total),
                 registerCount(),
                 totals.placed.placed,
                 totals.placed.resized);
@@ -235,24 +264,42 @@ void StaCheck::run(const int max_moves)
   shared_drivers_ = sharedNetDrivers(block_);
   const StaSlack start = slack();
   warnOtherScene(start);
-  const int registers_at_start = registerCount();
-  Totals totals;
+  const int64_t initial_area = new_cells_.initialArea();
+  Round totals;
+  int rounds = 0;
+  int start_violations = -1;
+  int violations = 0;
   int moves_left = max_moves;
   bool table = false;
+  bool finished_without_moves = false;
   for (int number = 1;; ++number) {
-    const Round round = runRound(moves_left, start);
+    Round round = runRound(moves_left, start, start_violations);
+    if (round.kept == 0) {
+      totals.slack = slack();
+      round.slack = totals.slack;
+      finished_without_moves = true;
+    }
     if (round.proposed > 0) {
       if (!table) {
-        reportStart(start, registers_at_start);
+        reportStart(start, start_violations);
         table = true;
       }
-      reportRound(number, round);
+      violations = sta_->endpointViolationCount(sta::MinMax::max());
+      reportRow(std::to_string(number),
+                round,
+                initial_area + totals.cells.area,
+                violations);
     }
+    totals.proposed += round.proposed;
+    totals.trials += round.trials;
     if (round.kept == 0) {
       break;
     }
-    ++totals.rounds;
-    totals.slides += round.kept;
+    ++rounds;
+    totals.kept += round.kept;
+    totals.unmapped += round.unmapped;
+    totals.cells.added += round.cells.added;
+    totals.cells.area += round.cells.area;
     totals.placed.placed += round.placed.placed;
     totals.placed.resized += round.placed.resized;
     if (max_moves > 0) {
@@ -262,26 +309,37 @@ void StaCheck::run(const int max_moves)
       }
     }
   }
+  if (!finished_without_moves) {
+    totals.slack = slack();
+  }
   if (table) {
+    violations = sta_->endpointViolationCount(sta::MinMax::max());
+    reportRow("final", totals, initial_area, violations);
     reportRule();
   }
-  reportTotals(totals);
+  reportTotals(totals, rounds);
 }
 
-StaCheck::Round StaCheck::runRound(const int max_moves, const StaSlack& start)
+StaCheck::Round StaCheck::runRound(const int max_moves,
+                                   const StaSlack& start,
+                                   int& start_violations)
 {
   Round round;
   round.slack = slack();
   const StaSlack round_start = round.slack;
   const std::vector<odb::dbInst*> slides = propose_(max_moves);
   int length = static_cast<int>(slides.size());
+  round.proposed = length;
+  if (length > 0 && start_violations < 0) {
+    start_violations = sta_->endpointViolationCount(sta::MinMax::max());
+  }
   // The first trial keeps the caller's cap, which may be none; a shorter
   // one is capped at its own length.
   int cap = max_moves;
   while (length > 0) {
     const Trial trial = runTrial(prefix(slides, length), cap, round_start);
-    round.proposed = std::max(round.proposed, trial.slides);
-    round.trials += trial.applied ? 1 : 0;
+    round.proposed = std::max(round.proposed, std::abs(trial.moves.count));
+    ++round.trials;
     if (keepsTrial(trial.slack, round_start, start)) {
       keepTrial(trial, round);
       break;
@@ -301,10 +359,8 @@ StaCheck::Trial StaCheck::runTrial(const std::vector<odb::dbInst*>& slides,
   odb::dbDatabase::beginEco(block_);
   new_cells_.clear();
   try {
-    const int applied = apply_(slides, max_moves);
-    trial.slides = std::abs(applied);
-    trial.applied = applied > 0;
-    if (trial.applied) {
+    trial.moves = apply_(slides, max_moves);
+    if (trial.moves.count > 0) {
       trial.placed = placer_->placeNewCells(new_cells_.inBlockOrder(), *guard_);
       trial.slack = slack();
     }
@@ -326,9 +382,11 @@ void StaCheck::undoTrial()
 
 void StaCheck::keepTrial(const Trial& trial, Round& round)
 {
+  round.cells = new_cells_.changes(discards_->trialCells());
   discards_->keep();
   odb::dbDatabase::commitEco(block_);
-  round.kept = trial.slides;
+  round.kept = trial.moves.count;
+  round.unmapped = trial.moves.unmapped;
   round.slack = trial.slack;
   round.placed = trial.placed;
 }
@@ -344,7 +402,10 @@ StaSlack StaCheck::slack() const
   all.worst = sta::INF;
   for (const sta::Scene* scene : sta_->scenes()) {
     const StaSlack of_scene = sceneSlack(sta_, scene);
-    all.worst = std::min(all.worst, of_scene.worst);
+    if (of_scene.worst < all.worst) {
+      all.worst = of_scene.worst;
+      all.worst_endpoint = of_scene.worst_endpoint;
+    }
     all.total = std::min(all.total, of_scene.total);
     all.hold_worst = std::min(all.hold_worst, of_scene.hold_worst);
     all.hold_total = std::min(all.hold_total, of_scene.hold_total);
