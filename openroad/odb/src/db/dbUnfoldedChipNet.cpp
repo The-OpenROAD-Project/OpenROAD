@@ -18,13 +18,7 @@ template class dbTable<_dbUnfoldedChipNet>;
 
 bool _dbUnfoldedChipNet::operator==(const _dbUnfoldedChipNet& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
-  if (chip_net_ != rhs.chip_net_) {
-    return false;
-  }
-
-  return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
+  return chip_net_ == rhs.chip_net_;
 }
 
 bool _dbUnfoldedChipNet::operator<(const _dbUnfoldedChipNet& rhs) const
@@ -50,7 +44,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbUnfoldedChipNet& obj)
   return stream;
 }
 
-void _dbUnfoldedChipNet::collectMemInfo(MemInfo& info)
+void _dbUnfoldedChipNet::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -80,13 +74,12 @@ dbChipNet* dbUnfoldedChipNet::getChipNet() const
 std::vector<dbUnfoldedChipBumpInst*> dbUnfoldedChipNet::getConnectedBumps()
     const
 {
-  _dbUnfoldedChipNet* obj = (_dbUnfoldedChipNet*) this;
-  _dbDatabase* db = (_dbDatabase*) obj->getOwner();
+  const _dbUnfoldedChipNet* obj = impl(this);
+  _dbDatabase* db = static_cast<_dbDatabase*>(obj->getOwner());
   std::vector<dbUnfoldedChipBumpInst*> bumps;
   bumps.reserve(obj->connected_bumps_.size());
   for (const auto& id : obj->connected_bumps_) {
-    bumps.push_back(
-        (dbUnfoldedChipBumpInst*) db->unfolded_chip_bump_inst_tbl_->getPtr(id));
+    bumps.push_back(pub(db->unfolded_chip_bump_inst_tbl_->getPtr(id)));
   }
   return bumps;
 }
