@@ -459,6 +459,19 @@ TEST_F(CallbackFixture, test_dft_reset)
   EXPECT_TRUE(block->getDft()->getScanChains().empty());
 }
 
+TEST_F(CallbackFixture, test_block_clear)
+{
+  createSimpleDB();
+  dbBlock* block = db_->getChip()->getBlock();
+  dbInst::create(block, db_->findMaster("and2"), "i1");
+  cb_.addOwner(block);
+  block->clear();
+  ASSERT_EQ(cb_.events.size(), 1);
+  EXPECT_EQ(cb_.events[0], "Clear block");
+  EXPECT_TRUE(cb_.hasOwner());
+  EXPECT_EQ(block->findInst("i1"), nullptr);
+}
+
 TEST_F(CallbackFixture, test_findInst_in_callback)
 {
   class FindCallback : public dbBlockCallBackObj
