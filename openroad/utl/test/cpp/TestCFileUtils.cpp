@@ -2,6 +2,7 @@
 // Copyright (c) 2023-2025, The OpenROAD Authors
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
@@ -11,6 +12,7 @@
 #include <iterator>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <ostream>
 #include <stdexcept>
 #include <string>
@@ -203,6 +205,44 @@ TEST(Utl, stream_handler_gzip_compression_levels)
 
   std::filesystem::remove(filename_l1);
   std::filesystem::remove(filename_l9);
+}
+
+TEST(Utl, stream_handler_parallel_gzip_multi_chunk)
+{
+  // Exceed two 2 MiB chunks to exercise multi-member parallel compression.
+  constexpr std::size_t kPayloadBytes = (5U << 20) + 12345U;
+  std::string payload(kPayloadBytes, '\0');
+  for (std::size_t i = 0; i < kPayloadBytes; ++i) {
+    payload[i] = static_cast<char>('a' + (i % 26));
+  }
+
+  for (const int threads : {1, 4}) {
+    const std::string filename
+        = "test_parallel_" + std::to_string(threads) + ".bin.gz";
+    {
+      OutStreamHandler sh(filename.c_str(), true, std::nullopt, threads);
+      sh.getStream().write(payload.data(),
+                           static_cast<std::streamsize>(payload.size()));
+    }
+    InStreamHandler ish(filename.c_str(), true);
+    const std::string contents(
+        (std::istreambuf_iterator<char>(ish.getStream())),
+        std::istreambuf_iterator<char>());
+    EXPECT_EQ(contents, payload);
+    std::filesystem::remove(filename);
+  }
+
+  const char* empty_file = "test_parallel_empty.bin.gz";
+  {
+    OutStreamHandler sh(empty_file, true, std::nullopt, 4);
+    (void) sh.getStream();
+  }
+  InStreamHandler empty_in(empty_file, true);
+  const std::string empty_contents(
+      (std::istreambuf_iterator<char>(empty_in.getStream())),
+      std::istreambuf_iterator<char>());
+  EXPECT_TRUE(empty_contents.empty());
+  std::filesystem::remove(empty_file);
 }
 
 TEST(Utl, stream_handler_temp_file_handling)
