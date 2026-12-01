@@ -1,0 +1,210 @@
+name: PR autofix
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - labeled
+permissions: {}
+concurrency:
+  group: >-
+    pr-autofix-${{ github.event.number }}-${{
+      (github.event.action == 'labeled' && github.event.label.name != 'autofix'
+        || github.event.action != 'labeled'
+          && github.event.pull_request.user.login != 'dependabot[bot]'
+          && github.event.pull_request.head.repo.full_name == github.repository)
+      && 'skip' || 'fix' }}
+  cancel-in-progress: true
+jobs:
+  fix:
+    name: Autofix-Fix
+    if: >-
+      github.repository == 'The-OpenROAD-Project/OpenROAD' &&
+      (github.event.action == 'labeled'
+        && github.event.label.name == 'autofix'
+        && github.event.pull_request.head.repo.full_name == github.repository
+      || github.event.action != 'labeled'
+        && (github.event.pull_request.user.login == 'dependabot[bot]'
+          || github.event.pull_request.head.repo.full_name != github.repository))
+    runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && vars.USE_SELF_HOSTED == 'true' && 'self-hosted-ubuntu-26.04' || 'ubuntu-26.04' }}
+    permissions:
+      contents: read
+    outputs:
+      has_patch: ${{ steps.format.outputs.has_patch }}
+      patch_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab  # 0.19.2
+        with:
+          bazelisk-version: 1.x
+          bazelisk-cache: true
+      - name: Format and regenerate the lockfile
+        id: format
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changed="$RUNNER_TEMP/autofix-changed"
+          git diff --name-only -z --diff-filter=d "$BASE_SHA...$HEAD_SHA" -- > "$changed"
+          paths=(MODULE.bazel.lock)
+          declare -A targets=()
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              .github/*|MODULE.bazel.lock) continue ;;
+              *.h|*.hh|*.hpp|*.hxx|*.c|*.cc|*.cpp|*.cxx) targets[tidy_cc]=1 ;;
+              *.py) targets[tidy_py]=1 ;;
+              *.bzl|*.bazel|BUILD|*/BUILD|WORKSPACE|*/WORKSPACE) targets[tidy_bzl]=1 ;;
+              *.tcl) targets[tidy_tcl]=1 ;;
+              *) continue ;;
+            esac
+            paths+=("$path")
+          done < "$changed"
+          for target in tidy_cc tidy_py tidy_bzl tidy_tcl; do
+            if [[ ${targets[$target]:-} ]]; then
+              bazel run "//:$target"
+            fi
+          done
+          bazel mod deps --lockfile_mode=update
+
+          # The Bazel targets format across the checkout. Export changes to PR paths only.
+          patch="$RUNNER_TEMP/autofix.patch"
+          git --literal-pathspecs diff --binary --no-color --no-ext-diff --no-textconv HEAD -- "${paths[@]}" > "$patch"
+          if [[ -s "$patch" ]]; then
+            echo 'has_patch=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload the patch
+        id: upload
+        if: steps.format.outputs.has_patch == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: autofix-patch
+          path: ${{ runner.temp }}/autofix.patch
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+      - name: Show the fork patch command
+        if: steps.format.outputs.has_patch == 'true' && github.event.pull_request.head.repo.full_name
+          != github.repository
+        shell: bash
+        env:
+          PR_NUMBER: ${{ github.event.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          {
+            echo 'Review the autofix patch before committing. Maintainers can push if the fork permits edits.'
+            echo
+            echo '```sh'
+            # shellcheck disable=SC2016
+            printf 'test -z "$(git status --porcelain)" && d=$(mktemp -d) && gh pr checkout %s -R %s && test "$(git rev-parse HEAD)" = %s && gh run download %s -R %s -n autofix-patch -D "$d" && git apply --index "$d/autofix.patch"\n' \
+              "$PR_NUMBER" "$GITHUB_REPOSITORY" "$HEAD_SHA" "$GITHUB_RUN_ID" "$GITHUB_REPOSITORY"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+  unlabel:
+    name: Autofix-Unlabel
+    if: >-
+      github.repository == 'The-OpenROAD-Project/OpenROAD' &&
+      github.event.action == 'labeled' &&
+      github.event.label.name == 'autofix' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-26.04
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Remove the autofix label
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.number }}
+        run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/autofix"
+  push:
+    name: Autofix-Push
+    needs:
+      - fix
+      - unlabel
+    if: >-
+      !cancelled() &&
+      needs.fix.result == 'success' &&
+      needs.fix.outputs.has_patch == 'true' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref != github.event.repository.default_branch
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - name: Check for the deploy key
+        id: key
+        shell: bash
+        env:
+          HAS_KEY: ${{ secrets.DEPLOY_KEY != '' }}
+        run: |
+          if [[ "$HAS_KEY" == true ]]; then
+            echo 'available=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::DEPLOY_KEY is unavailable. Download the autofix patch from this run.'
+          fi
+      - if: steps.key.outputs.available == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          artifact-ids: ${{ needs.fix.outputs.patch_id }}
+          path: ${{ runner.temp }}
+      - if: steps.key.outputs.available == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          ssh-key: ${{ secrets.DEPLOY_KEY }}
+      - name: Validate and commit the patch
+        id: apply
+        if: steps.key.outputs.available == 'true'
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ $(git rev-parse HEAD) != "$HEAD_SHA" ]]; then
+            echo '::notice::The PR head changed. No patch was applied.'
+            exit 0
+          fi
+
+          # Check the staged result before committing. This job runs no PR scripts.
+          git apply --cached "$RUNNER_TEMP/autofix.patch"
+          staged="$RUNNER_TEMP/autofix-staged"
+          git diff --cached --raw --no-color --no-renames -z > "$staged"
+          message='build(deps): regenerate MODULE.bazel.lock'
+          while IFS= read -r -d '' metadata && IFS= read -r -d '' path; do
+            read -r old_mode new_mode _ _ status <<< "$metadata"
+            if [[ "$status" != M || "$old_mode" != ":$new_mode" || "$new_mode" != 100644 && "$new_mode" != 100755 ]]; then
+              echo '::error::Refusing a patch that changes a file type, mode, or path.'
+              exit 1
+            fi
+            case "$path" in
+              .github/*) echo '::error::Refusing a patch under .github/.'; exit 1 ;;
+              MODULE.bazel.lock) ;;
+              *.h|*.hh|*.hpp|*.hxx|*.c|*.cc|*.cpp|*.cxx|*.py|*.bzl|*.bazel|*.tcl|BUILD|*/BUILD|WORKSPACE|*/WORKSPACE)
+                message='style: apply pr-autofix'
+                ;;
+              *) echo '::error::Refusing a patch outside the formatter paths.'; exit 1 ;;
+            esac
+          done < "$staged"
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit --signoff -m "$message"
+          echo 'commit=true' >> "$GITHUB_OUTPUT"
+      - name: Push to the PR branch
+        if: steps.apply.outputs.commit == 'true'
+        shell: bash
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |-
+          ref="refs/heads/$HEAD_REF"
+          remote=$(git ls-remote origin "$ref")
+          if [[ "$remote" != "$HEAD_SHA"$'\t'"$ref" ]]; then
+            echo '::notice::The PR head changed. No commit was pushed.'
+            exit 0
+          fi
+          git push origin "HEAD:$ref"

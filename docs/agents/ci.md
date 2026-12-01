@@ -2,6 +2,17 @@
 
 ## Pull Requests
 
+### PR Autofix
+
+In public OpenROAD, add the `autofix` label to a PR from a branch in the
+same repository to request Bazel formatting and lockfile fixes.
+The workflow removes the label so you can add it again.
+Dependabot PRs run autofix automatically.
+The workflow needs the repository write deploy key as `DEPLOY_KEY` in both
+Actions and Dependabot secrets for both kinds of PR.
+On fork PRs, the workflow publishes a patch and a command to apply it.
+Review the staged changes before committing and pushing them.
+
 ### Never Close/Reopen a PR to Retrigger CI
 Never close a PR to retrigger CI; it's visible to everyone. Push an empty commit instead:
 ```bash
