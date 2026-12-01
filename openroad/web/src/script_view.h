@@ -20,31 +20,7 @@
 #include "web/core.h"
 
 namespace odb {
-class dbBlock;
-class dbBlockage;
-class dbBox;
-class dbBPin;
-class dbBTerm;
-class dbChip;
 class dbDatabase;
-class dbDft;
-class dbGroup;
-class dbInst;
-class dbITerm;
-class dbMarker;
-class dbMarkerCategory;
-class dbModBTerm;
-class dbModInst;
-class dbModITerm;
-class dbModNet;
-class dbModule;
-class dbNet;
-class dbObstruction;
-class dbRegion;
-class dbRow;
-class dbSBox;
-class dbSWire;
-class dbWire;
 }  // namespace odb
 
 namespace sta {
@@ -217,6 +193,10 @@ class ScriptView : public GuiBackend
       view_->forget();
     }
     void inDbDftPreReset(odb::dbDft* /* dft */) override { view_->forget(); }
+    void inDbBlockClearBefore(odb::dbBlock* /* block */) override
+    {
+      view_->forget();
+    }
 
    private:
     ScriptView* view_;
