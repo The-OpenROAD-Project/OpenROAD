@@ -31,8 +31,11 @@ namespace {
 
 constexpr int kSlackDigits = 4;
 constexpr char kRoundHeader[]
-    = " Round | Proposed | Trials | Kept | Class moves | Unmapped | Added |"
-      "     Area |         WNS |           TNS |  Viol | Worst endpoint";
+    = " Round | Proposed | Trials | Kept | Class | Unmap | Added |"
+      "     Area |         WNS |           TNS |  Viol | Worst";
+constexpr char kRoundSubheader[]
+    = "       |          |        |      | Moves | Moves |       |"
+      "          |             |               |       | Endpoint";
 
 int64_t cellArea(const odb::dbInst* inst)
 {
@@ -200,32 +203,41 @@ void StaCheck::warnOtherScene(const StaSlack& slack) const
 void StaCheck::reportStart(const StaSlack& slack, const int violations) const
 {
   logger_->report("{}", kRoundHeader);
+  logger_->report("{}", kRoundSubheader);
   reportRule();
   Round start;
   start.slack = slack;
-  reportRow("start", start, new_cells_.initialArea(), violations);
+  reportRow("start",
+            start,
+            new_cells_.initialArea(),
+            violations,
+            /*show_counts=*/false);
 }
 
 void StaCheck::reportRow(const std::string& round,
                          const Round& result,
                          const int64_t area_before,
-                         const int violations) const
+                         const int violations,
+                         const bool show_counts) const
 {
+  const auto count = [show_counts](const int value) {
+    return show_counts ? std::to_string(value) : "-";
+  };
   const std::string area
-      = area_before == 0
+      = !show_counts || area_before == 0
             ? "-"
             : fmt::format("{:+.2f}%", 100.0 * result.cells.area / area_before);
   const StaSlack& slack = result.slack;
   logger_->report(
-      "{:>6} | {:>8} | {:>6} | {:>4} | {:>11} | {:>8} | {:>5} | "
+      "{:>6} | {:>8} | {:>6} | {:>4} | {:>5} | {:>5} | {:>5} | "
       "{:>8} | {:>11} | {:>13} | {:>5} | {}",
       round,
-      result.proposed,
-      result.trials,
-      result.kept,
-      result.kept - result.unmapped,
-      result.unmapped,
-      result.cells.added,
+      count(result.proposed),
+      count(result.trials),
+      count(result.kept),
+      count(result.kept - result.unmap_moves),
+      count(result.unmap_moves),
+      count(result.cells.added),
       area,
       slackText(slack.worst),
       slackText(slack.total),
@@ -235,11 +247,21 @@ void StaCheck::reportRow(const std::string& round,
 
 void StaCheck::reportRule() const
 {
-  logger_->report("{:->{}}", "", sizeof(kRoundHeader) - 1);
+  logger_->report("{:->{}}", "", sizeof(kRoundSubheader) - 1);
 }
 
-void StaCheck::reportTotals(const Round& totals, const int rounds) const
+void StaCheck::reportTotals(const Round& totals,
+                            const int rounds,
+                            const std::string& unmapping_rounds) const
 {
+  if (totals.unmapped_registers > 0) {
+    logger_->info(utl::RET,
+                  8,
+                  "Unmapped {} {} in accepted trials ({}).",
+                  totals.unmapped_registers,
+                  totals.unmapped_registers == 1 ? "register" : "registers",
+                  unmapping_rounds);
+  }
   logger_->info(utl::RET,
                 53,
                 "Retime: slides {}, rounds {}, WNS {}, TNS {}, registers {}, "
@@ -266,6 +288,7 @@ void StaCheck::run(const int max_moves)
   warnOtherScene(start);
   const int64_t initial_area = new_cells_.initialArea();
   Round totals;
+  std::string unmapping_rounds;
   int rounds = 0;
   int start_violations = -1;
   int violations = 0;
@@ -297,7 +320,15 @@ void StaCheck::run(const int max_moves)
     }
     ++rounds;
     totals.kept += round.kept;
-    totals.unmapped += round.unmapped;
+    totals.unmap_moves += round.unmap_moves;
+    totals.unmapped_registers += round.unmapped_registers;
+    if (round.unmapped_registers > 0) {
+      if (!unmapping_rounds.empty()) {
+        unmapping_rounds += ", ";
+      }
+      unmapping_rounds
+          += fmt::format("{} in round {}", round.unmapped_registers, number);
+    }
     totals.cells.added += round.cells.added;
     totals.cells.area += round.cells.area;
     totals.placed.placed += round.placed.placed;
@@ -317,7 +348,7 @@ void StaCheck::run(const int max_moves)
     reportRow("final", totals, initial_area, violations);
     reportRule();
   }
-  reportTotals(totals, rounds);
+  reportTotals(totals, rounds, unmapping_rounds);
 }
 
 StaCheck::Round StaCheck::runRound(const int max_moves,
@@ -386,7 +417,8 @@ void StaCheck::keepTrial(const Trial& trial, Round& round)
   discards_->keep();
   odb::dbDatabase::commitEco(block_);
   round.kept = trial.moves.count;
-  round.unmapped = trial.moves.unmapped;
+  round.unmap_moves = trial.moves.unmap_moves;
+  round.unmapped_registers = trial.moves.unmapped_registers;
   round.slack = trial.slack;
   round.placed = trial.placed;
 }

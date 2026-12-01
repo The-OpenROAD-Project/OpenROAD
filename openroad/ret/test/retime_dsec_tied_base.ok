@@ -10,12 +10,13 @@
 worst slack max -0.1474
 [INFO RET-0047] No plain D flip-flop; new registers are sg13g2_dfrbp_1 with RESET_B tied high.
 [INFO RET-0014] Retiming graph: 10 gates, 9 edges, 3 registers, 4 pinned gates, 0 fenced registers.
- Round | Proposed | Trials | Kept | Class moves | Unmapped | Added |     Area |         WNS |           TNS |  Viol | Worst endpoint
-------------------------------------------------------------------------------------------------------------------------------------
- start |        0 |      0 |    0 |           0 |        0 |     0 |   +0.00% |     -0.1474 |       -0.1474 |     1 | r3/D
-     1 |        5 |      1 |    5 |           5 |        0 |     2 |  -23.44% |      0.0061 |        0.0000 |     0 | r3/D
- final |        5 |      1 |    5 |           5 |        0 |     2 |  -23.44% |      0.0061 |        0.0000 |     0 | r3/D
-------------------------------------------------------------------------------------------------------------------------------------
+ Round | Proposed | Trials | Kept | Class | Unmap | Added |     Area |         WNS |           TNS |  Viol | Worst
+       |          |        |      | Moves | Moves |       |          |             |               |       | Endpoint
+---------------------------------------------------------------------------------------------------------------------
+ start |        - |      - |    - |     - |     - |     - |        - |     -0.1474 |       -0.1474 |     1 | r3/D
+     1 |        5 |      1 |    5 |     5 |     0 |     2 |  -23.44% |      0.0061 |        0.0000 |     0 | r3/D
+ final |        5 |      1 |    5 |     5 |     0 |     2 |  -23.44% |      0.0061 |        0.0000 |     0 | r3/D
+---------------------------------------------------------------------------------------------------------------------
 [INFO RET-0053] Retime: slides 5, rounds 1, WNS 0.0061, TNS 0.0000, registers 2, placed 2, resized 0.
 worst slack max 0.0061
 unplaced instances: 0

@@ -484,7 +484,11 @@ AppliedMoves Retimer::applyAfterUnmapping(
   const std::optional<std::vector<int>> extended = extendLag(graph, r);
   if (extended
       && applyOrMovers(graph, *extended, &unmapping, original_gates).empty()) {
-    return {.count = slides, .unmapped = unmapping.moved};
+    return {
+        .count = slides,
+        .unmap_moves = unmapping.moved,
+        .unmapped_registers = static_cast<int>(unmapping.base_registers.size()),
+    };
   }
 
   // Ends: each pass rebuilds at least one register as the base flip-flop,
@@ -495,7 +499,12 @@ AppliedMoves Retimer::applyAfterUnmapping(
     const std::unordered_set<odb::dbInst*> more
         = applyOrMovers(graph, search.getRetiming(), &unmapping, graph.size());
     if (more.empty()) {
-      return {.count = moves, .unmapped = unmapping.moved};
+      return {
+          .count = moves,
+          .unmap_moves = unmapping.moved,
+          .unmapped_registers
+          = static_cast<int>(unmapping.base_registers.size()),
+      };
     }
     if (!unmap(more, guard, unmapping)) {
       return {.count = -moves};

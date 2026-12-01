@@ -77,8 +77,9 @@ New registers are named `ret_ff_N`, their tie cells `ret_tie_N` and new
 nets `ret_net_N`. The round table shows proposed and kept slides, the trial
 count, added cells, area change, setup WNS and TNS, violating endpoints, and
 the worst endpoint. It splits kept slides into moves that preserve register
-class and moves that required unmapping. The unmapping summary gives counts
-by original cell type.
+class and moves that required unmapping. The summary below the table counts
+registers unmapped in accepted trials, by round. Use `set_debug_level RET
+unmap 1` for per-trial cell-type breakdowns.
 
 `retime` requires one non-virtual clock and usable base register, inverter,
 AND2, and OR2 cells. An error rolls back netlist and constraint changes.

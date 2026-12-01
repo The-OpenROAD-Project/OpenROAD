@@ -31,7 +31,8 @@ class Discards;
 struct AppliedMoves
 {
   int count = 0;  // Negative when the moves were not applied.
-  int unmapped = 0;
+  int unmap_moves = 0;
+  int unmapped_registers = 0;
 };
 
 struct CellChanges
@@ -111,7 +112,8 @@ class StaCheck
     int kept = 0;
     int proposed = 0;
     int trials = 0;
-    int unmapped = 0;
+    int unmap_moves = 0;
+    int unmapped_registers = 0;
     CellChanges cells;
     PlaceStats placed;
   };
@@ -137,9 +139,12 @@ class StaCheck
   void reportRow(const std::string& round,
                  const Round& result,
                  int64_t area_before,
-                 int violations) const;
+                 int violations,
+                 bool show_counts = true) const;
   void reportRule() const;
-  void reportTotals(const Round& totals, int rounds) const;
+  void reportTotals(const Round& totals,
+                    int rounds,
+                    const std::string& unmapping_rounds) const;
   std::string slackText(float slack) const;
 
   sta::dbSta* sta_ = nullptr;

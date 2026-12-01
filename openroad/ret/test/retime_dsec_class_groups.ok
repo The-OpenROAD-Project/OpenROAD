@@ -2,12 +2,13 @@
 [INFO ODB-0227] LEF file: sky130hd/sky130hd_std_cell.lef, created 437 library cells
 worst slack max -0.2491
 [INFO RET-0014] Retiming graph: 22 gates, 20 edges, 8 registers, 12 pinned gates, 0 fenced registers.
- Round | Proposed | Trials | Kept | Class moves | Unmapped | Added |     Area |         WNS |           TNS |  Viol | Worst endpoint
-------------------------------------------------------------------------------------------------------------------------------------
- start |        0 |      0 |    0 |           0 |        0 |     0 |   +0.00% |     -0.2491 |       -0.5058 |     4 | r5/D
-     1 |        9 |      1 |    9 |           9 |        0 |     4 |   +0.00% |     -0.0652 |       -0.1821 |     3 | r6/D
- final |        9 |      1 |    9 |           9 |        0 |     4 |   +0.00% |     -0.0652 |       -0.1821 |     3 | r6/D
-------------------------------------------------------------------------------------------------------------------------------------
+ Round | Proposed | Trials | Kept | Class | Unmap | Added |     Area |         WNS |           TNS |  Viol | Worst
+       |          |        |      | Moves | Moves |       |          |             |               |       | Endpoint
+---------------------------------------------------------------------------------------------------------------------
+ start |        - |      - |    - |     - |     - |     - |        - |     -0.2491 |       -0.5058 |     4 | r5/D
+     1 |        9 |      1 |    9 |     9 |     0 |     4 |   +0.00% |     -0.0652 |       -0.1821 |     3 | r6/D
+ final |        9 |      1 |    9 |     9 |     0 |     4 |   +0.00% |     -0.0652 |       -0.1821 |     3 | r6/D
+---------------------------------------------------------------------------------------------------------------------
 [INFO RET-0053] Retime: slides 9, rounds 1, WNS -0.0652, TNS -0.1821, registers 8, placed 0, resized 0.
 worst slack max -0.0652
 Retime output passed/skipped sequential equivalence test

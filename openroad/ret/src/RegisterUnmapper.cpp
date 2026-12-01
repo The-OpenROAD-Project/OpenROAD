@@ -431,19 +431,23 @@ std::vector<RegisterUnmapper::Register> RegisterUnmapper::collectRegisters(
 
 void RegisterUnmapper::reportRun(const Untouched& untouched)
 {
-  std::string cells;
-  for (const auto& [name, count] : unmapped_by_cell_) {
-    if (!cells.empty()) {
-      cells += ", ";
+  if (logger_->debugCheck(utl::RET, "unmap", 1)) {
+    std::string cells;
+    for (const auto& [name, count] : unmapped_by_cell_) {
+      if (!cells.empty()) {
+        cells += ", ";
+      }
+      cells += std::to_string(count) + " " + name;
     }
-    cells += std::to_string(count) + " " + name;
+    debugPrint(logger_,
+               utl::RET,
+               "unmap",
+               1,
+               "Unmapped {} {}{}.",
+               unmapped_,
+               unmapped_ == 1 ? "register" : "registers",
+               cells.empty() ? "" : " (" + cells + ")");
   }
-  logger_->info(utl::RET,
-                8,
-                "Unmapped {} {}{}.",
-                unmapped_,
-                unmapped_ == 1 ? "register" : "registers",
-                cells.empty() ? "" : " (" + cells + ")");
   if (skipped_ > 0 && !skip_reported_) {
     logger_->warn(utl::RET,
                   9,
