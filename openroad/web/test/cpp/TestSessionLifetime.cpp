@@ -7,13 +7,18 @@
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
+#include <unistd.h>
 
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
+#include <functional>
+#include <future>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -22,10 +27,16 @@
 #include <utility>
 #include <vector>
 
+#include "boost/asio/buffer.hpp"
 #include "boost/asio/io_context.hpp"
 #include "boost/asio/ip/address.hpp"
 #include "boost/asio/ip/tcp.hpp"
+#include "boost/asio/socket_base.hpp"
 #include "boost/asio/write.hpp"
+#include "boost/beast/core/buffers_to_string.hpp"
+#include "boost/beast/core/error.hpp"
+#include "boost/beast/core/flat_buffer.hpp"
+#include "boost/beast/websocket/stream.hpp"
 #include "clock_tree_report.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
@@ -41,6 +52,8 @@ namespace web {
 namespace {
 
 namespace net = boost::asio;
+namespace beast = boost::beast;
+namespace websocket = beast::websocket;
 using Tcp = net::ip::tcp;
 
 constexpr const char* kToken = "0123456789abcdef0123456789abcdef";
@@ -108,7 +121,7 @@ class ListenerFixture : public ::testing::Test
   {
     logger_ = std::make_unique<utl::Logger>();
     hook_ = std::make_unique<WebViewerHook>();
-    ioc_ = std::make_unique<net::io_context>(1);
+    ioc_ = std::make_unique<net::io_context>(ioThreadCount());
     db_.reset(odb::dbDatabase::create());
     buildDesign(db_.get());
     generator_ = std::make_shared<TileGenerator>(
@@ -119,7 +132,9 @@ class ListenerFixture : public ::testing::Test
     handle_ = startListener(
         std::make_shared<SessionAuth>(kToken, kTicket, kTicketTtl));
     generator_baseline_ = generator_.use_count();
-    io_thread_ = std::thread([this] { ioc_->run(); });
+    for (int i = 0; i < ioThreadCount(); ++i) {
+      io_threads_.emplace_back([this] { ioc_->run(); });
+    }
   }
 
   void TearDown() override
@@ -152,19 +167,25 @@ class ListenerFixture : public ::testing::Test
   // Runs before the generator exists; the default leaves the database empty.
   virtual void buildDesign(odb::dbDatabase* /*db*/) {}
 
+  // The server's io threads.
+  virtual int ioThreadCount() const { return 1; }
+
   // What WebServer::stop() does to the io side, dropping the listener with its
   // handle as stop() does.  Safe to call twice.
   void stopServing()
   {
-    if (!io_thread_.joinable()) {
+    if (io_threads_.empty()) {
       return;
     }
+    ioc_->stop();
+    for (std::thread& thread : io_threads_) {
+      thread.join();
+    }
+    io_threads_.clear();
     if (handle_.shutdown) {
       handle_.shutdown();
       handle_.shutdown = nullptr;
     }
-    ioc_->stop();
-    io_thread_.join();
   }
 
   // False when nothing arrives in five seconds, so a server that stops
@@ -283,6 +304,70 @@ class ListenerFixture : public ::testing::Test
     return true;
   }
 
+  using WsClient = websocket::stream<Tcp::socket>;
+
+  // One server frame; see serialize_response() in web.cpp.
+  struct Frame
+  {
+    uint32_t id = 0;
+    std::string payload;
+  };
+
+  // A WebSocket client past the handshake.  Its own io_context lets the reads
+  // run under a deadline.
+  WsClient connectWebSocket(net::io_context& client_ioc) const
+  {
+    WsClient ws(client_ioc);
+    ws.next_layer().connect(
+        Tcp::endpoint{net::ip::address_v4::loopback(), port()});
+    ws.handshake("localhost:" + std::to_string(port()), withToken("/ws"));
+    return ws;
+  }
+
+  // Hands frames to `on_frame` until it returns false.  False when that takes
+  // more than five seconds, so a server that stops answering fails the test
+  // instead of hanging it.
+  static bool readFramesUntil(WsClient& ws,
+                              net::io_context& client_ioc,
+                              const std::function<bool(const Frame&)>& on_frame)
+  {
+    beast::flat_buffer buffer;
+    bool done = false;
+    std::function<void()> read_next;
+    read_next = [&]() {
+      ws.async_read(buffer, [&](const beast::error_code& ec, std::size_t) {
+        if (ec) {
+          return;
+        }
+        const std::string bytes = beast::buffers_to_string(buffer.data());
+        buffer.consume(buffer.size());
+        Frame frame;
+        if (bytes.size() >= 8) {
+          uint32_t id_be = 0;
+          std::memcpy(&id_be, bytes.data(), sizeof(id_be));
+          frame.id = ntohl(id_be);
+          frame.payload = bytes.substr(8);
+        }
+        if (!on_frame(frame)) {
+          done = true;
+          return;
+        }
+        read_next();
+      });
+    };
+    read_next();
+    client_ioc.restart();
+    client_ioc.run_for(std::chrono::seconds(5));
+    if (!done) {
+      // The pending read must finish before `buffer` goes.
+      beast::error_code ignored;
+      ws.next_layer().close(ignored);
+      client_ioc.restart();
+      client_ioc.run();
+    }
+    return done;
+  }
+
   std::unique_ptr<utl::Logger> logger_;
   std::unique_ptr<WebViewerHook> hook_;
   std::unique_ptr<net::io_context> ioc_;
@@ -293,7 +378,7 @@ class ListenerFixture : public ::testing::Test
   std::int64_t generator_baseline_ = 0;
   std::shared_ptr<TclEvaluator> tcl_eval_;
   ListenerHandle handle_;
-  std::thread io_thread_;
+  std::vector<std::thread> io_threads_;
 };
 
 // A block with no die area and no shapes: nothing to frame, so the render
@@ -316,6 +401,48 @@ class DieOnlyDesignFixture : public ListenerFixture
   {
     tst::makeBlock(db, tst::makeTech(db));
   }
+};
+
+// As many io threads as a small machine runs by default.
+class MultiThreadListenerFixture : public ListenerFixture
+{
+ protected:
+  int ioThreadCount() const override { return 4; }
+};
+
+// Lowers RLIMIT_NOFILE to the lowest free descriptor, so that no new one can be
+// opened, until destroyed.
+class NoNewDescriptors
+{
+ public:
+  NoNewDescriptors()
+  {
+    if (getrlimit(RLIMIT_NOFILE, &saved_) != 0) {
+      return;
+    }
+    const int probe = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
+    if (probe < 0) {
+      return;
+    }
+    ::close(probe);
+    rlimit lowered = saved_;
+    lowered.rlim_cur = probe;
+    active_ = setrlimit(RLIMIT_NOFILE, &lowered) == 0;
+  }
+  ~NoNewDescriptors()
+  {
+    if (active_) {
+      setrlimit(RLIMIT_NOFILE, &saved_);
+    }
+  }
+  NoNewDescriptors(const NoNewDescriptors&) = delete;
+  NoNewDescriptors& operator=(const NoNewDescriptors&) = delete;
+
+  bool active() const { return active_; }
+
+ private:
+  rlimit saved_{};
+  bool active_ = false;
 };
 
 // The init thread can drop the last reference and so run ~WebSocketSession on
@@ -352,7 +479,7 @@ TEST_F(ListenerFixture, SessionThatOutlivesItsHookLeavesItAlone)
   // Let the pending read fail, so the session goes now that its hook is gone.
   client.close();
   ioc_->restart();
-  io_thread_ = std::thread([this] { ioc_->run(); });
+  io_threads_.emplace_back([this] { ioc_->run(); });
   EXPECT_TRUE(waitForSessionsGone(std::chrono::seconds(5)));
 }
 
@@ -552,11 +679,116 @@ TEST_F(ListenerFixture, ServerSocketsAreCloseOnExec)
   for (const int fd : fds) {
     EXPECT_EQ(fcntl(fd, F_GETFD), FD_CLOEXEC) << fd;
   }
+  client.close();
+  EXPECT_TRUE(waitForSessionsGone(std::chrono::seconds(5)));
 }
 
 TEST_F(ListenerFixture, ListenerRefusesANullAuth)
 {
   EXPECT_THROW(startListener(/*auth=*/nullptr), std::invalid_argument);
+}
+
+// Reads, writes and Beast's own operations on one connection run on several io
+// threads; every frame must still arrive whole, and once.  Mainly a target for
+// --config=tsan.
+TEST_F(MultiThreadListenerFixture, ConcurrentRequestsAndPushesKeepEveryFrame)
+{
+  constexpr int kRequests = 200;
+  constexpr int kPushes = 200;
+  const std::string push = R"({"type":"test_push"})";
+  // An empty directory keeps each list_dir answer small.
+  const std::filesystem::path dir
+      = std::filesystem::path(::testing::TempDir()) / "concurrent_list_dir";
+  std::filesystem::create_directories(dir);
+
+  net::io_context client_ioc;
+  WsClient ws = connectWebSocket(client_ioc);
+  ASSERT_TRUE(hook_->sessions().waitForClient(5, [] { return false; }));
+
+  std::thread pusher([&] {
+    for (int i = 0; i < kPushes; ++i) {
+      hook_->sessions().broadcast(push);
+    }
+  });
+  // Unlike the inline requests, list_dir is posted to the io threads.
+  for (int id = 1; id <= kRequests; ++id) {
+    ws.write(net::buffer(R"({"id":)" + std::to_string(id)
+                         + R"(,"type":"list_dir","path":")" + dir.string()
+                         + R"("})"));
+  }
+  pusher.join();
+
+  std::vector<int> answers(kRequests + 1, 0);
+  int answered = 0;
+  int pushes = 0;
+  const bool complete
+      = readFramesUntil(ws, client_ioc, [&](const Frame& frame) {
+          if (frame.id == 0) {
+            pushes += frame.payload == push ? 1 : 0;
+          } else if (frame.id <= kRequests) {
+            answered += answers[frame.id]++ == 0 ? 1 : 0;
+          } else {
+            ADD_FAILURE() << "unknown id " << frame.id;
+          }
+          return answered < kRequests || pushes < kPushes;
+        });
+  EXPECT_TRUE(complete) << answered << " answers and " << pushes << " pushes";
+  for (int id = 1; id <= kRequests; ++id) {
+    EXPECT_EQ(answers[id], 1) << "id " << id;
+  }
+  ws.next_layer().close();
+  EXPECT_TRUE(waitForSessionsGone(std::chrono::seconds(5)));
+}
+
+// A failed write must release every fence queued behind it; otherwise the
+// shutdown notice in waitForStop() waits out its timeout.
+TEST_F(ListenerFixture, WriteFailureReleasesTheFence)
+{
+  net::io_context client_ioc;
+  WsClient ws = connectWebSocket(client_ioc);
+  ASSERT_TRUE(hook_->sessions().waitForClient(5, [] { return false; }));
+
+  // More than the loopback buffers hold while the client reads nothing, so a
+  // write stays in flight.
+  const std::string big(std::size_t{1} << 20, 'x');
+  for (int i = 0; i < 32; ++i) {
+    hook_->sessions().broadcast(big);
+  }
+  auto fence = std::async(std::launch::async, [this] {
+    return hook_->sessions().broadcastAndWait(R"({"type":"fence"})",
+                                              std::chrono::seconds(10));
+  });
+  // Lets the fence reach the session's queue before the reset.  Should it not,
+  // the test passes without reaching the failed write.
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  ws.next_layer().set_option(net::socket_base::linger(true, 0));
+  ws.next_layer().close();
+
+  ASSERT_EQ(fence.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+  EXPECT_TRUE(fence.get());
+  EXPECT_TRUE(waitForSessionsGone(std::chrono::seconds(5)));
+}
+
+// Out of descriptors, accept fails again at once: retrying straight away holds
+// an io thread at 100% until one frees.
+TEST_F(ListenerFixture, AcceptBacksOffWhenOutOfDescriptors)
+{
+  Tcp::socket client(*ioc_);
+  client.open(Tcp::v4());
+  {
+    const NoNewDescriptors limit;
+    ASSERT_TRUE(limit.active());
+    // Needs no new descriptor here; the server's accept fails with EMFILE.
+    client.connect(Tcp::endpoint{net::ip::address_v4::loopback(), port()});
+    const std::clock_t start = std::clock();
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    const double cpu_ms
+        = 1000.0 * static_cast<double>(std::clock() - start) / CLOCKS_PER_SEC;
+    EXPECT_LT(cpu_ms, 100.0);
+  }
+  // With descriptors back, the connection that waited is served.
+  net::write(client, net::buffer(getRequest("/")));
+  EXPECT_NE(statusOf(readHead(client)), 0);
 }
 
 }  // namespace
