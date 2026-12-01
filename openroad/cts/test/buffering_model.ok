@@ -64,3 +64,23 @@ Dummys used:
   CLKBUF_X1: 50
   CLKBUF_X3: 4
   INV_X2: 1
+Clock clk
+rise -> rise
+    min     max
+   0.00    0.00 source latency
+   0.13         network latency ff179/CK
+           0.13 network latency ff71/CK
+---------------
+   0.13    0.13 latency
+           0.01 skew
+
+fall -> fall
+    min     max
+   0.00    0.00 source latency
+   0.13         network latency ff179/CK
+           0.14 network latency ff71/CK
+---------------
+   0.13    0.14 latency
+           0.01 skew
+
+

@@ -7,7 +7,7 @@ read_liberty Nangate45/Nangate45_typ.lib
 read_lef Nangate45/Nangate45.lef
 
 make_array 300
-sta::db_network_defined
+ord::design_created
 
 create_clock -period 5 clk
 
@@ -19,3 +19,5 @@ clock_tree_synthesis -buffering model \
   -buf_list {CLKBUF_X1 CLKBUF_X2 CLKBUF_X3}
 
 report_cts
+
+report_clock_latency

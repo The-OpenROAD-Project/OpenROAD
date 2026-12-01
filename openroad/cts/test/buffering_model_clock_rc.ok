@@ -56,3 +56,23 @@ Cells used:
 Dummys used:
   CLKBUF_X1: 2
   CLKBUF_X3: 2
+Clock clk
+rise -> rise
+    min     max
+   0.00    0.00 source latency
+   0.11         network latency ff37/CK
+           0.11 network latency ff0/CK
+---------------
+   0.11    0.11 latency
+           0.00 skew
+
+fall -> fall
+    min     max
+   0.00    0.00 source latency
+   0.11         network latency ff37/CK
+           0.11 network latency ff0/CK
+---------------
+   0.11    0.11 latency
+           0.00 skew
+
+
