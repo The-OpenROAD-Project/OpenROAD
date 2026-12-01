@@ -1734,13 +1734,7 @@ void RDLRouter::writeToDb(odb::dbNet* net,
   odb::dbSWire* swire = odb::dbSWire::create(
       net, fixed_ ? odb::dbWireType::FIXED : odb::dbWireType::ROUTED);
   for (const odb::Rect& stub : stubs) {
-    odb::dbSBox::create(swire,
-                        layer_,
-                        stub.xMin(),
-                        stub.yMin(),
-                        stub.xMax(),
-                        stub.yMax(),
-                        odb::dbWireShapeType::IOWIRE);
+    odb::dbSBox::create(swire, layer_, stub, odb::dbWireShapeType::IOWIRE);
   }
   if (source != nullptr && target != nullptr) {
     const auto simplified_route = simplifyRoute(route);
@@ -1770,13 +1764,7 @@ void RDLRouter::writeToDb(odb::dbNet* net,
       }
 
       if (dir != odb::dbSBox::OCTILINEAR) {
-        odb::dbSBox::create(swire,
-                            layer_,
-                            shape.xMin(),
-                            shape.yMin(),
-                            shape.xMax(),
-                            shape.yMax(),
-                            odb::dbWireShapeType::IOWIRE);
+        odb::dbSBox::create(swire, layer_, shape, odb::dbWireShapeType::IOWIRE);
       } else {
         odb::dbSBox::create(swire,
                             layer_,

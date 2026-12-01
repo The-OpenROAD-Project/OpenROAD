@@ -45,7 +45,7 @@ _dbTechLayerRule::_dbTechLayerRule(_dbDatabase*)
 
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerRule& rule)
 {
-  uint32_t* bit_field = (uint32_t*) &rule.flags_;
+  const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&rule.flags_);
   stream << *bit_field;
   stream << rule.width_;
   stream << rule.spacing_;
@@ -60,7 +60,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbTechLayerRule& rule)
 
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerRule& rule)
 {
-  uint32_t* bit_field = (uint32_t*) &rule.flags_;
+  uint32_t* bit_field = reinterpret_cast<uint32_t*>(&rule.flags_);
   stream >> *bit_field;
   stream >> rule.width_;
   stream >> rule.spacing_;
@@ -110,19 +110,19 @@ bool _dbTechLayerRule::operator==(const _dbTechLayerRule& rhs) const
   return true;
 }
 
-_dbTech* _dbTechLayerRule::getTech()
+_dbTech* _dbTechLayerRule::getTech() const
 {
   if (flags_.block_rule == 0) {
-    return (_dbTech*) getOwner();
+    return static_cast<_dbTech*>(getOwner());
   }
 
   return getBlock()->getTech();
 }
 
-_dbBlock* _dbTechLayerRule::getBlock()
+_dbBlock* _dbTechLayerRule::getBlock() const
 {
   assert(flags_.block_rule == 1);
-  return (_dbBlock*) getOwner();
+  return static_cast<_dbBlock*>(getOwner());
 }
 
 ////////////////////////////////////////////////////////////////////
@@ -131,16 +131,16 @@ _dbBlock* _dbTechLayerRule::getBlock()
 //
 ////////////////////////////////////////////////////////////////////
 
-dbTechLayer* dbTechLayerRule::getLayer()
+dbTechLayer* dbTechLayerRule::getLayer() const
 {
-  _dbTechLayerRule* rule = (_dbTechLayerRule*) this;
+  const _dbTechLayerRule* rule = impl(this);
   _dbTech* tech = rule->getTech();
-  return (dbTechLayer*) tech->layer_tbl_->getPtr(rule->layer_);
+  return pub(tech->layer_tbl_->getPtr(rule->layer_));
 }
 
-dbTechNonDefaultRule* dbTechLayerRule::getNonDefaultRule()
+dbTechNonDefaultRule* dbTechLayerRule::getNonDefaultRule() const
 {
-  _dbTechLayerRule* rule = (_dbTechLayerRule*) this;
+  const _dbTechLayerRule* rule = impl(this);
 
   if (rule->non_default_rule_ == 0) {
     return nullptr;
@@ -148,134 +148,130 @@ dbTechNonDefaultRule* dbTechLayerRule::getNonDefaultRule()
 
   if (isBlockRule()) {
     _dbBlock* block = rule->getBlock();
-    return (dbTechNonDefaultRule*) block->non_default_rule_tbl_->getPtr(
-        rule->non_default_rule_);
+    return pub(block->non_default_rule_tbl_->getPtr(rule->non_default_rule_));
   }
   _dbTech* tech = rule->getTech();
-  return (dbTechNonDefaultRule*) tech->non_default_rule_tbl_->getPtr(
-      rule->non_default_rule_);
+  return pub(tech->non_default_rule_tbl_->getPtr(rule->non_default_rule_));
 }
 
-bool dbTechLayerRule::isBlockRule()
+bool dbTechLayerRule::isBlockRule() const
 {
-  _dbTechLayerRule* rule = (_dbTechLayerRule*) this;
+  const _dbTechLayerRule* rule = impl(this);
   return rule->flags_.block_rule == 1;
 }
 
-int dbTechLayerRule::getWidth()
+int dbTechLayerRule::getWidth() const
 {
-  _dbTechLayerRule* rule = (_dbTechLayerRule*) this;
+  const _dbTechLayerRule* rule = impl(this);
   return rule->width_;
 }
 
 void dbTechLayerRule::setWidth(int width)
 {
-  _dbTechLayerRule* rule = (_dbTechLayerRule*) this;
+  _dbTechLayerRule* rule = impl(this);
   rule->width_ = width;
 }
 
-int dbTechLayerRule::getSpacing()
+int dbTechLayerRule::getSpacing() const
 {
-  _dbTechLayerRule* rule = (_dbTechLayerRule*) this;
+  const _dbTechLayerRule* rule = impl(this);
   return rule->spacing_;
 }
 
 void dbTechLayerRule::setSpacing(int spacing)
 {
-  _dbTechLayerRule* rule = (_dbTechLayerRule*) this;
+  _dbTechLayerRule* rule = impl(this);
   rule->spacing_ = spacing;
 }
 
-double dbTechLayerRule::getEdgeCapacitance()
+double dbTechLayerRule::getEdgeCapacitance() const
 {
-  _dbTechLayerRule* rule = (_dbTechLayerRule*) this;
+  const _dbTechLayerRule* rule = impl(this);
   return rule->edge_capacitance_;
 }
 
 void dbTechLayerRule::setEdgeCapacitance(double cap)
 {
-  _dbTechLayerRule* rule = (_dbTechLayerRule*) this;
+  _dbTechLayerRule* rule = impl(this);
   rule->edge_capacitance_ = cap;
 }
 
-uint32_t dbTechLayerRule::getWireExtension()
+uint32_t dbTechLayerRule::getWireExtension() const
 {
-  _dbTechLayerRule* rule = (_dbTechLayerRule*) this;
+  const _dbTechLayerRule* rule = impl(this);
   return rule->wire_extension_;
 }
 
 void dbTechLayerRule::setWireExtension(uint32_t ext)
 {
-  _dbTechLayerRule* rule = (_dbTechLayerRule*) this;
+  _dbTechLayerRule* rule = impl(this);
   rule->wire_extension_ = ext;
 }
 
-double dbTechLayerRule::getResistance()
+double dbTechLayerRule::getResistance() const
 {
-  _dbTechLayerRule* rule = (_dbTechLayerRule*) this;
+  const _dbTechLayerRule* rule = impl(this);
   return rule->resistance_;
 }
 
-void dbTechLayerRule::setResistance(double resistance)
+void dbTechLayerRule::setResistance(double res)
 {
-  _dbTechLayerRule* rule = (_dbTechLayerRule*) this;
-  rule->resistance_ = resistance;
+  _dbTechLayerRule* rule = impl(this);
+  rule->resistance_ = res;
 }
 
-double dbTechLayerRule::getCapacitance()
+double dbTechLayerRule::getCapacitance() const
 {
-  _dbTechLayerRule* rule = (_dbTechLayerRule*) this;
+  const _dbTechLayerRule* rule = impl(this);
   return rule->capacitance_;
 }
 
-void dbTechLayerRule::setCapacitance(double capacitance)
+void dbTechLayerRule::setCapacitance(double cap)
 {
-  _dbTechLayerRule* rule = (_dbTechLayerRule*) this;
-  rule->capacitance_ = capacitance;
+  _dbTechLayerRule* rule = impl(this);
+  rule->capacitance_ = cap;
 }
 
-dbTechLayerRule* dbTechLayerRule::create(dbTechNonDefaultRule* rule_,
-                                         dbTechLayer* layer_)
+dbTechLayerRule* dbTechLayerRule::create(dbTechNonDefaultRule* rule,
+                                         dbTechLayer* layer)
 {
-  _dbTechNonDefaultRule* rule = (_dbTechNonDefaultRule*) rule_;
-  _dbTechLayer* layer = (_dbTechLayer*) layer_;
+  _dbTechNonDefaultRule* rule_impl = impl(rule);
+  _dbTechLayer* layer_impl = impl(layer);
 
-  auto make_layer = [layer, rule](auto& tbl) -> dbTechLayerRule* {
-    if (rule->layer_rules_[layer->number_] != 0) {
+  auto make_layer = [layer_impl, rule_impl](auto& tbl) -> dbTechLayerRule* {
+    if (rule_impl->layer_rules_[layer_impl->number_] != 0) {
       return nullptr;
     }
 
     _dbTechLayerRule* layer_rule = tbl->create();
-    layer_rule->non_default_rule_ = rule->getOID();
-    layer_rule->layer_ = layer->getOID();
-    layer_rule->flags_.block_rule = rule->flags_.block_rule;
-    rule->layer_rules_[layer->number_] = layer_rule->getOID();
-    return (dbTechLayerRule*) layer_rule;
+    layer_rule->non_default_rule_ = rule_impl->getOID();
+    layer_rule->layer_ = layer_impl->getOID();
+    layer_rule->flags_.block_rule = rule_impl->flags_.block_rule;
+    rule_impl->layer_rules_[layer_impl->number_] = layer_rule->getOID();
+    return pub(layer_rule);
   };
 
-  if (rule->flags_.block_rule) {
-    _dbBlock* block = rule->getBlock();
+  if (rule_impl->flags_.block_rule) {
+    _dbBlock* block = rule_impl->getBlock();
     return make_layer(block->layer_rule_tbl_);
   }
-  _dbTech* tech = rule->getTech();
+  _dbTech* tech = rule_impl->getTech();
   return make_layer(tech->layer_rule_tbl_);
 }
 
-dbTechLayerRule* dbTechLayerRule::getTechLayerRule(dbTech* tech_,
-                                                   uint32_t dbid_)
+dbTechLayerRule* dbTechLayerRule::getTechLayerRule(dbTech* tech, uint32_t oid)
 {
-  _dbTech* tech = (_dbTech*) tech_;
-  return (dbTechLayerRule*) tech->layer_rule_tbl_->getPtr(dbid_);
+  _dbTech* tech_impl = impl(tech);
+  return pub(tech_impl->layer_rule_tbl_->getPtr(oid));
 }
 
-dbTechLayerRule* dbTechLayerRule::getTechLayerRule(dbBlock* block_,
-                                                   uint32_t dbid_)
+dbTechLayerRule* dbTechLayerRule::getTechLayerRule(dbBlock* block, uint32_t oid)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbTechLayerRule*) block->layer_rule_tbl_->getPtr(dbid_);
+  _dbBlock* block_impl = impl(block);
+  return pub(block_impl->layer_rule_tbl_->getPtr(oid));
 }
 
-void _dbTechLayerRule::collectMemInfo(MemInfo& info)
+void _dbTechLayerRule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
