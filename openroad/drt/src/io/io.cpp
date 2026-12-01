@@ -1658,9 +1658,9 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
           frLef58SpacingEndOfLineWithinMaxMinLengthConstraint>();
       within->setMaxMinLengthConstraint(len);
       if (rule->isMinLengthValid()) {
-        len->setLength(false, rule->getMinLength(), rule->isTwoEdgesValid());
+        len->setLength(false, rule->getMinLength(), rule->isTwoSidesValid());
       } else {
-        len->setLength(true, rule->getMaxLength(), rule->isTwoEdgesValid());
+        len->setLength(true, rule->getMaxLength(), rule->isTwoSidesValid());
       }
     }
     if (rule->isEncloseCutValid()) {
@@ -2365,6 +2365,20 @@ void io::Parser::setCutLayerProperties(odb::dbTechLayer* layer,
     }
     getTech()->addUConstraint(std::move(uCon));
     tmpLayer->addLef58EnclosureConstraint(rptr);
+  }
+  for (auto rule : layer->getTechLayerCutEnclosureTableDefRules()) {
+    std::unique_ptr<frConstraint> uCon
+        = std::make_unique<frLef58EnclosureTableConstraint>(rule);
+    auto rptr = static_cast<frLef58EnclosureTableConstraint*>(uCon.get());
+    if (rule->getCutClass() != nullptr) {
+      auto cutClassIdx
+          = tmpLayer->getCutClassIdx(rule->getCutClass()->getName());
+      if (cutClassIdx != -1) {
+        rptr->setCutClassIdx(cutClassIdx);
+      }
+    }
+    getTech()->addUConstraint(std::move(uCon));
+    tmpLayer->addEnclosureTableConstraint(rptr);
   }
   for (auto rule : layer->getTechLayerMaxSpacingRules()) {
     if (!rule->hasCutClass()) {
@@ -3841,19 +3855,16 @@ void io::Writer::writeViaDefToODB(odb::dbBlock* block,
   _db_via->setDefault(true);
   for (auto& fig : via->getLayer2Figs()) {
     odb::Rect box = fig->getBBox();
-    odb::dbBox::create(
-        _db_via, _layer2, box.xMin(), box.yMin(), box.xMax(), box.yMax());
+    odb::dbBox::create(_db_via, _layer2, box);
   }
   for (auto& fig : via->getCutFigs()) {
     odb::Rect box = fig->getBBox();
-    odb::dbBox::create(
-        _db_via, _cut_layer, box.xMin(), box.yMin(), box.xMax(), box.yMax());
+    odb::dbBox::create(_db_via, _cut_layer, box);
   }
 
   for (auto& fig : via->getLayer1Figs()) {
     odb::Rect box = fig->getBBox();
-    odb::dbBox::create(
-        _db_via, _layer1, box.xMin(), box.yMin(), box.xMax(), box.yMax());
+    odb::dbBox::create(_db_via, _layer1, box);
   }
 }
 

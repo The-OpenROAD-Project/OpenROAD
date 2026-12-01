@@ -10,10 +10,10 @@
 #include <optional>
 #include <string>
 
-#include "dbBPinItr.h"
+#include "dbBPinItr.h"  // IWYU pragma: keep
 #include "dbBlock.h"
 #include "dbBox.h"
-#include "dbBoxItr.h"
+#include "dbBoxItr.h"  // IWYU pragma: keep
 #include "dbChip.h"
 #include "dbChipBump.h"
 #include "dbChipRegion.h"
@@ -88,7 +88,7 @@ _dbBTerm::_dbBTerm(_dbDatabase*, const _dbBTerm& b)
 _dbBTerm::~_dbBTerm()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 }
 
@@ -176,7 +176,7 @@ bool _dbBTerm::operator==(const _dbBTerm& rhs) const
 
 dbOStream& operator<<(dbOStream& stream, const _dbBTerm& bterm)
 {
-  uint32_t* bit_field = (uint32_t*) &bterm.flags_;
+  const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&bterm.flags_);
   stream << *bit_field;
   stream << bterm.ext_id_;
   stream << bterm.name_;
@@ -203,9 +203,9 @@ dbOStream& operator<<(dbOStream& stream, const _dbBTerm& bterm)
 
 dbIStream& operator>>(dbIStream& stream, _dbBTerm& bterm)
 {
-  dbBlock* block = (dbBlock*) (bterm.getOwner());
-  _dbDatabase* db = (_dbDatabase*) (block->getDataBase());
-  uint32_t* bit_field = (uint32_t*) &bterm.flags_;
+  dbBlock* block = static_cast<dbBlock*>(bterm.getOwner());
+  _dbDatabase* db = impl(block->getDataBase());
+  uint32_t* bit_field = reinterpret_cast<uint32_t*>(&bterm.flags_);
   stream >> *bit_field;
   stream >> bterm.ext_id_;
   stream >> bterm.name_;
@@ -248,27 +248,27 @@ dbIStream& operator>>(dbIStream& stream, _dbBTerm& bterm)
 
 std::string dbBTerm::getName() const
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  const _dbBTerm* bterm = impl(this);
   return bterm->name_;
 }
 
 const char* dbBTerm::getConstName() const
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  const _dbBTerm* bterm = impl(this);
   return bterm->name_;
 }
 
 bool dbBTerm::rename(const char* name)
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
-  _dbBlock* block = (_dbBlock*) getBlock();
+  _dbBTerm* bterm = impl(this);
+  _dbBlock* block = impl(getBlock());
 
   if (block->bterm_hash_.hasMember(name)) {
     return false;
   }
 
   block->bterm_hash_.remove(bterm);
-  free((void*) bterm->name_);
+  free(bterm->name_);
   bterm->name_ = safe_strdup(name);
   block->bterm_hash_.insert(bterm);
 
@@ -277,8 +277,8 @@ bool dbBTerm::rename(const char* name)
 
 void dbBTerm::setSigType(dbSigType type)
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
-  _dbBlock* block = (_dbBlock*) getBlock();
+  _dbBTerm* bterm = impl(this);
+  _dbBlock* block = impl(getBlock());
   uint32_t prev_flags = flagsToUInt(bterm);
 
   bterm->flags_.sig_type = type.getValue();
@@ -303,14 +303,14 @@ void dbBTerm::setSigType(dbSigType type)
 
 dbSigType dbBTerm::getSigType() const
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  const _dbBTerm* bterm = impl(this);
   return dbSigType(bterm->flags_.sig_type);
 }
 
 void dbBTerm::setIoType(dbIoType type)
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
-  _dbBlock* block = (_dbBlock*) getBlock();
+  _dbBTerm* bterm = impl(this);
+  _dbBlock* block = impl(getBlock());
   uint32_t prev_flags = flagsToUInt(bterm);
 
   bterm->flags_.io_type = type.getValue();
@@ -335,69 +335,69 @@ void dbBTerm::setIoType(dbIoType type)
 
 dbIoType dbBTerm::getIoType() const
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  const _dbBTerm* bterm = impl(this);
   return dbIoType(bterm->flags_.io_type);
 }
 
 void dbBTerm::setSpefMark(uint32_t v)
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  _dbBTerm* bterm = impl(this);
   bterm->flags_.spef = v;
 }
-bool dbBTerm::isSetSpefMark()
+bool dbBTerm::isSetSpefMark() const
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  const _dbBTerm* bterm = impl(this);
   return bterm->flags_.spef > 0;
 }
 bool dbBTerm::isSpecial() const
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  const _dbBTerm* bterm = impl(this);
   return bterm->flags_.special > 0;
 }
 void dbBTerm::setSpecial()
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  _dbBTerm* bterm = impl(this);
   bterm->flags_.special = 1;
 }
 void dbBTerm::setMark(uint32_t v)
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  _dbBTerm* bterm = impl(this);
   bterm->flags_.mark = v;
 }
-bool dbBTerm::isSetMark()
+bool dbBTerm::isSetMark() const
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  const _dbBTerm* bterm = impl(this);
   return bterm->flags_.mark > 0;
 }
 void dbBTerm::setExtId(uint32_t v)
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  _dbBTerm* bterm = impl(this);
   bterm->ext_id_ = v;
 }
-uint32_t dbBTerm::getExtId()
+uint32_t dbBTerm::getExtId() const
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  const _dbBTerm* bterm = impl(this);
   return bterm->ext_id_;
 }
 
 dbNet* dbBTerm::getNet() const
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  const _dbBTerm* bterm = impl(this);
   if (bterm->net_) {
-    _dbBlock* block = (_dbBlock*) getBlock();
+    _dbBlock* block = impl(getBlock());
     _dbNet* net = block->net_tbl_->getPtr(bterm->net_);
-    return (dbNet*) net;
+    return pub(net);
   }
   return nullptr;
 }
 
 dbModNet* dbBTerm::getModNet() const
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  const _dbBTerm* bterm = impl(this);
   if (bterm->mnet_) {
-    _dbBlock* block = (_dbBlock*) getBlock();
+    _dbBlock* block = impl(getBlock());
     _dbModNet* net = block->modnet_tbl_->getPtr(bterm->mnet_);
-    return (dbModNet*) net;
+    return pub(net);
   }
   return nullptr;
 }
@@ -420,9 +420,9 @@ void dbBTerm::connect(dbModNet* mod_net)
   }
 
   dbModule* parent_module = mod_net->getParent();
-  _dbBlock* block = (_dbBlock*) (parent_module->getOwner());
-  _dbModNet* _mod_net = (_dbModNet*) mod_net;
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  _dbBlock* block = impl(parent_module->getOwner());
+  _dbModNet* _mod_net = impl(mod_net);
+  _dbBTerm* bterm = impl(this);
   if (bterm->mnet_ == _mod_net->getId()) {
     return;
   }
@@ -432,37 +432,38 @@ void dbBTerm::connect(dbModNet* mod_net)
   bterm->connectModNet(_mod_net, block);
 }
 
-void dbBTerm::connect(dbNet* net_)
+void dbBTerm::connect(dbNet* net)
 {
-  if (net_ == nullptr) {
+  if (net == nullptr) {
     return;
   }
 
-  _dbBTerm* bterm = (_dbBTerm*) this;
-  _dbNet* net = (_dbNet*) net_;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbBTerm* bterm = impl(this);
+  _dbNet* net_impl = impl(net);
+  _dbBlock* block = static_cast<_dbBlock*>(net_impl->getOwner());
 
   // Same net. Nothing to connect.
-  if (bterm->net_ == net_->getId()) {
+  if (bterm->net_ == net->getId()) {
     return;
   }
 
-  if (net->flags_.dont_touch) {
-    net->getLogger()->error(utl::ODB,
-                            377,
-                            "Attempt to connect bterm to dont_touch net {}",
-                            net->name_);
+  if (net_impl->flags_.dont_touch) {
+    net_impl->getLogger()->error(
+        utl::ODB,
+        377,
+        "Attempt to connect bterm to dont_touch net {}",
+        net_impl->name_);
   }
 
   if (bterm->net_) {
     disconnectDbNet();
   }
-  bterm->connectNet(net, block);
+  bterm->connectNet(net_impl, block);
 }
 
 void dbBTerm::disconnect()
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  _dbBTerm* bterm = impl(this);
   if (bterm->net_ == 0 && bterm->mnet_ == 0) {
     return;
   }
@@ -485,16 +486,16 @@ void dbBTerm::disconnect()
 
 void dbBTerm::disconnectDbModNet()
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
-  _dbBlock* block = (_dbBlock*) bterm->getOwner();
+  _dbBTerm* bterm = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(bterm->getOwner());
   bterm->disconnectModNet(bterm, block);
 }
 
 void dbBTerm::disconnectDbNet()
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  _dbBTerm* bterm = impl(this);
   if (bterm->net_) {
-    _dbBlock* block = (_dbBlock*) bterm->getOwner();
+    _dbBlock* block = static_cast<_dbBlock*>(bterm->getOwner());
 
     _dbNet* net = block->net_tbl_->getPtr(bterm->net_);
     if (net->flags_.dont_touch) {
@@ -510,42 +511,42 @@ void dbBTerm::disconnectDbNet()
 
 dbSet<dbBPin> dbBTerm::getBPins() const
 {
-  _dbBlock* block = (_dbBlock*) getBlock();
+  _dbBlock* block = impl(getBlock());
   return dbSet<dbBPin>(const_cast<dbBTerm*>(this), block->bpin_itr_);
 }
 
-dbITerm* dbBTerm::getITerm()
+dbITerm* dbBTerm::getITerm() const
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
-  _dbBlock* block = (_dbBlock*) getBlock();
+  const _dbBTerm* bterm = impl(this);
+  _dbBlock* block = impl(getBlock());
 
   if (bterm->parent_block_ == 0) {
     return nullptr;
   }
 
-  _dbChip* chip = (_dbChip*) block->getOwner();
+  _dbChip* chip = static_cast<_dbChip*>(block->getOwner());
   _dbBlock* parent = chip->block_tbl_->getPtr(bterm->parent_block_);
-  return (dbITerm*) parent->iterm_tbl_->getPtr(bterm->parent_iterm_);
+  return pub(parent->iterm_tbl_->getPtr(bterm->parent_iterm_));
 }
 
 dbBlock* dbBTerm::getBlock() const
 {
-  return (dbBlock*) getImpl()->getOwner();
+  return static_cast<dbBlock*>(getImpl()->getOwner());
 }
 
 dbChipBump* dbBTerm::getChipBump() const
 {
-  const _dbBTerm* obj = (const _dbBTerm*) this;
+  const _dbBTerm* obj = impl(this);
   if (obj->chip_bump_ == 0) {
     return nullptr;
   }
-  _dbBlock* block = (_dbBlock*) getImpl()->getOwner();
-  _dbChip* chip = (_dbChip*) block->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(getImpl()->getOwner());
+  _dbChip* chip = static_cast<_dbChip*>(block->getOwner());
   _dbChipRegion* region = chip->chip_region_tbl_->getPtr(obj->chip_region_);
-  return (dbChipBump*) region->chip_bump_tbl_->getPtr(obj->chip_bump_);
+  return pub(region->chip_bump_tbl_->getPtr(obj->chip_bump_));
 }
 
-Rect dbBTerm::getBBox()
+Rect dbBTerm::getBBox() const
 {
   Rect bbox;
   bbox.mergeInit();
@@ -555,7 +556,7 @@ Rect dbBTerm::getBBox()
   return bbox;
 }
 
-bool dbBTerm::getFirstPin(dbShape& shape)
+bool dbBTerm::getFirstPin(dbShape& shape) const
 {
   for (dbBPin* bpin : getBPins()) {
     for (dbBox* box : bpin->getBoxes()) {
@@ -578,7 +579,7 @@ bool dbBTerm::getFirstPin(dbShape& shape)
   return false;
 }
 
-dbPlacementStatus dbBTerm::getFirstPinPlacementStatus()
+dbPlacementStatus dbBTerm::getFirstPinPlacementStatus() const
 {
   dbSet<dbBPin> bpins = getBPins();
   if (bpins.empty()) {
@@ -602,8 +603,8 @@ bool dbBTerm::getFirstPinLocation(int& x, int& y) const
       }
 
       Rect r = box->getBox();
-      x = r.xMin() + (int) (r.dx() >> 1U);
-      y = r.yMin() + (int) (r.dy() >> 1U);
+      x = r.xMin() + (r.dx() / 2);
+      y = r.yMin() + (r.dy() / 2);
       return true;
     }
   }
@@ -613,66 +614,63 @@ bool dbBTerm::getFirstPinLocation(int& x, int& y) const
   return false;
 }
 
-dbBTerm* dbBTerm::getGroundPin()
+dbBTerm* dbBTerm::getGroundPin() const
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
-  _dbBlock* block = (_dbBlock*) getBlock();
+  const _dbBTerm* bterm = impl(this);
+  _dbBlock* block = impl(getBlock());
 
   if (bterm->ground_pin_ == 0) {
     return nullptr;
   }
 
   _dbBTerm* ground = block->bterm_tbl_->getPtr(bterm->ground_pin_);
-  return (dbBTerm*) ground;
+  return pub(ground);
 }
 
 void dbBTerm::setGroundPin(dbBTerm* pin)
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  _dbBTerm* bterm = impl(this);
   bterm->ground_pin_ = pin->getImpl()->getOID();
 }
 
-dbBTerm* dbBTerm::getSupplyPin()
+dbBTerm* dbBTerm::getSupplyPin() const
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
-  _dbBlock* block = (_dbBlock*) getBlock();
+  const _dbBTerm* bterm = impl(this);
+  _dbBlock* block = impl(getBlock());
 
   if (bterm->supply_pin_ == 0) {
     return nullptr;
   }
 
   _dbBTerm* supply = block->bterm_tbl_->getPtr(bterm->supply_pin_);
-  return (dbBTerm*) supply;
+  return pub(supply);
 }
 
 void dbBTerm::setSupplyPin(dbBTerm* pin)
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  _dbBTerm* bterm = impl(this);
   bterm->supply_pin_ = pin->getImpl()->getOID();
 }
 
-dbBTerm* dbBTerm::create(dbNet* net_, const char* name)
+dbBTerm* dbBTerm::create(dbNet* net, const char* name)
 {
-  _dbNet* net = (_dbNet*) net_;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbNet* net_impl = impl(net);
+  _dbBlock* block = static_cast<_dbBlock*>(net_impl->getOwner());
 
   if (block->bterm_hash_.hasMember(name)) {
     return nullptr;
   }
 
-  if (net->flags_.dont_touch) {
-    net->getLogger()->error(utl::ODB,
-                            376,
-                            "Attempt to create bterm on dont_touch net {}",
-                            net->name_);
+  if (net_impl->flags_.dont_touch) {
+    net_impl->getLogger()->error(utl::ODB,
+                                 376,
+                                 "Attempt to create bterm on dont_touch net {}",
+                                 net_impl->name_);
   }
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kCreateObject);
-    block->journal_->pushParam(dbBTermObj);
-    block->journal_->pushParam(net->getId());
-    block->journal_->pushParam(name);
-    block->journal_->endAction();
+    block->journal_->record(
+        dbJournal::kCreateObject, dbBTermObj, net_impl->getId(), name);
   }
 
   _dbBTerm* bterm = block->bterm_tbl_->create();
@@ -685,25 +683,25 @@ dbBTerm* dbBTerm::create(dbNet* net_, const char* name)
              1,
              "EDIT: create {} on {}",
              bterm->getDebugName(),
-             net->getDebugName());
+             net_impl->getDebugName());
 
   // If there is a parentInst then we need to update the dbMaster's
   // mterms, the parent dbInst's iterms, and the dbHier to match
-  dbBlock* block_public = (dbBlock*) block;
+  dbBlock* block_public = pub(block);
   if (dbInst* inst = block_public->getParentInst()) {
-    _dbBlock* parent_block = (_dbBlock*) inst->getBlock();
+    _dbBlock* parent_block = impl(inst->getBlock());
     dbMaster* master = inst->getMaster();
-    _dbMaster* master_impl = (_dbMaster*) master;
+    _dbMaster* master_impl = impl(master);
     _dbInstHdr* inst_hdr = parent_block->inst_hdr_hash_.find(master_impl->id_);
     assert(inst_hdr->inst_cnt_ == 1);
 
     master_impl->flags_.frozen = 0;  // allow the mterm creation
-    auto mterm = (_dbMTerm*) dbMTerm::create(master, name, dbIoType::INOUT);
+    auto mterm = impl(dbMTerm::create(master, name, dbIoType::INOUT));
     master_impl->flags_.frozen = 1;
     mterm->order_id_ = inst_hdr->mterms_.size();
     inst_hdr->mterms_.push_back(mterm->getOID());
 
-    _dbInst* inst_impl = (_dbInst*) inst;
+    _dbInst* inst_impl = impl(inst);
     _dbHier* hier = parent_block->hier_tbl_->getPtr(inst_impl->hierarchy_);
     hier->child_bterms_.push_back(bterm->getOID());
 
@@ -718,17 +716,17 @@ dbBTerm* dbBTerm::create(dbNet* net_, const char* name)
   }
 
   for (auto callback : block->callbacks_) {
-    callback->inDbBTermCreate((dbBTerm*) bterm);
+    callback->inDbBTermCreate(pub(bterm));
   }
 
-  bterm->connectNet(net, block);
+  bterm->connectNet(net_impl, block);
 
-  return (dbBTerm*) bterm;
+  return pub(bterm);
 }
 
 void _dbBTerm::connectModNet(_dbModNet* mod_net, _dbBlock* block)
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  _dbBTerm* bterm = this;
 
   for (auto callback : block->callbacks_) {
     callback->inDbBTermPreConnectModNet(reinterpret_cast<dbBTerm*>(this),
@@ -746,14 +744,13 @@ void _dbBTerm::connectModNet(_dbModNet* mod_net, _dbBlock* block)
              mod_net->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kConnectObject);
-    block->journal_->pushParam(dbBTermObj);
-    block->journal_->pushParam(bterm->getId());
-    // the flat net is left out
-    block->journal_->pushParam(0U);
-    // modnet
-    block->journal_->pushParam(mod_net->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kConnectObject,
+                            dbBTermObj,
+                            bterm->getId(),
+                            // the flat net is left out
+                            0U,
+                            // modnet
+                            mod_net->getId());
   }
 
   if (mod_net->bterms_ != 0) {
@@ -773,7 +770,7 @@ void _dbBTerm::connectModNet(_dbModNet* mod_net, _dbBlock* block)
 
 void _dbBTerm::connectNet(_dbNet* net, _dbBlock* block)
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  _dbBTerm* bterm = this;
 
   debugPrint(block->getImpl()->getLogger(),
              utl::ODB,
@@ -784,17 +781,16 @@ void _dbBTerm::connectNet(_dbNet* net, _dbBlock* block)
              net->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kConnectObject);
-    block->journal_->pushParam(dbBTermObj);
-    block->journal_->pushParam(bterm->getId());
-    block->journal_->pushParam(net->getId());
-    // modnet is left out, only flat net.
-    block->journal_->pushParam(0U);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kConnectObject,
+                            dbBTermObj,
+                            bterm->getId(),
+                            net->getId(),
+                            // modnet is left out, only flat net.
+                            0U);
   }
 
   for (auto callback : block->callbacks_) {
-    callback->inDbBTermPreConnect((dbBTerm*) this, (dbNet*) net);
+    callback->inDbBTermPreConnect(pub(this), pub(net));
   }
   net_ = net->getOID();
   if (net->bterms_ != 0) {
@@ -807,17 +803,17 @@ void _dbBTerm::connectNet(_dbNet* net, _dbBlock* block)
   prev_bterm_ = 0;
   net->bterms_ = getOID();
   for (auto callback : block->callbacks_) {
-    callback->inDbBTermPostConnect((dbBTerm*) this);
+    callback->inDbBTermPostConnect(pub(this));
   }
 }
 
-void dbBTerm::destroy(dbBTerm* bterm_)
+void dbBTerm::destroy(dbBTerm* bterm)
 {
-  _dbBTerm* bterm = (_dbBTerm*) bterm_;
-  _dbBlock* block = (_dbBlock*) bterm->getOwner();
+  _dbBTerm* bterm_impl = impl(bterm);
+  _dbBlock* block = static_cast<_dbBlock*>(bterm_impl->getOwner());
 
-  if (bterm->net_) {
-    _dbNet* net = block->net_tbl_->getPtr(bterm->net_);
+  if (bterm_impl->net_) {
+    _dbNet* net = block->net_tbl_->getPtr(bterm_impl->net_);
     if (net->flags_.dont_touch) {
       net->getLogger()->error(utl::ODB,
                               374,
@@ -827,20 +823,20 @@ void dbBTerm::destroy(dbBTerm* bterm_)
   }
 
   // delete bpins
-  dbSet<dbBPin> bpins = bterm_->getBPins();
+  dbSet<dbBPin> bpins = bterm->getBPins();
   dbSet<dbBPin>::iterator itr;
 
   for (itr = bpins.begin(); itr != bpins.end();) {
     itr = dbBPin::destroy(itr);
   }
-  if (bterm->net_) {
-    bterm->disconnectNet(bterm, block);
+  if (bterm_impl->net_) {
+    bterm_impl->disconnectNet(bterm_impl, block);
   }
-  if (auto bump = (_dbChipBump*) (bterm_->getChipBump())) {
+  if (auto bump = impl(bterm->getChipBump())) {
     bump->bterm_ = 0;
   }
   for (auto callback : block->callbacks_) {
-    callback->inDbBTermDestroy(bterm_);
+    callback->inDbBTermDestroy(bterm);
   }
 
   debugPrint(block->getImpl()->getLogger(),
@@ -848,18 +844,16 @@ void dbBTerm::destroy(dbBTerm* bterm_)
              "DB_EDIT",
              1,
              "EDIT: delete {}",
-             bterm->getDebugName());
+             bterm_impl->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDeleteObject);
-    block->journal_->pushParam(dbBTermObj);
-    block->journal_->pushParam(bterm_->getId());
-    block->journal_->endAction();
+    block->journal_->record(
+        dbJournal::kDeleteObject, dbBTermObj, bterm->getId());
   }
 
-  block->bterm_hash_.remove(bterm);
-  dbProperty::destroyProperties(bterm);
-  block->bterm_tbl_->destroy(bterm);
+  block->bterm_hash_.remove(bterm_impl);
+  dbProperty::destroyProperties(bterm_impl);
+  block->bterm_tbl_->destroy(bterm_impl);
 }
 
 void _dbBTerm::disconnectNet(_dbBTerm* bterm, _dbBlock* block)
@@ -877,17 +871,16 @@ void _dbBTerm::disconnectNet(_dbBTerm* bterm, _dbBlock* block)
 
     // Journal
     if (block->journal_) {
-      block->journal_->beginAction(dbJournal::kDisconnectObject);
-      block->journal_->pushParam(dbBTermObj);
-      block->journal_->pushParam(bterm->getId());
-      block->journal_->pushParam(net->getId());
-      block->journal_->pushParam(0U);  // no modnet
-      block->journal_->endAction();
+      block->journal_->record(dbJournal::kDisconnectObject,
+                              dbBTermObj,
+                              bterm->getId(),
+                              net->getId(),
+                              0U);  // no modnet
     }
 
     // unlink bterm from the net
     for (auto callback : block->callbacks_) {
-      callback->inDbBTermPreDisconnect((dbBTerm*) this);
+      callback->inDbBTermPreDisconnect(pub(this));
     }
 
     uint32_t id = bterm->getOID();
@@ -912,7 +905,7 @@ void _dbBTerm::disconnectNet(_dbBTerm* bterm, _dbBlock* block)
     }
     net_ = 0;
     for (auto callback : block->callbacks_) {
-      callback->inDbBTermPostDisConnect((dbBTerm*) this, (dbNet*) net);
+      callback->inDbBTermPostDisConnect(pub(this), pub(net));
     }
   }
 }
@@ -935,13 +928,12 @@ void _dbBTerm::disconnectModNet(_dbBTerm* bterm, _dbBlock* block)
                mod_net->getDebugName());
 
     if (block->journal_) {
-      block->journal_->beginAction(dbJournal::kDisconnectObject);
-      block->journal_->pushParam(dbBTermObj);
-      block->journal_->pushParam(bterm->getId());
-      // we are not considering the dbNet
-      block->journal_->pushParam(0U);
-      block->journal_->pushParam(mod_net->getId());
-      block->journal_->endAction();
+      block->journal_->record(dbJournal::kDisconnectObject,
+                              dbBTermObj,
+                              bterm->getId(),
+                              // we are not considering the dbNet
+                              0U,
+                              mod_net->getId());
     }
 
     uint32_t id = bterm->getOID();
@@ -976,8 +968,8 @@ void _dbBTerm::disconnectModNet(_dbBTerm* bterm, _dbBlock* block)
 
 void _dbBTerm::setMirroredConstraintRegion(const Rect& region, _dbBlock* block)
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
-  const Rect& die_bounds = ((dbBlock*) block)->getDieArea();
+  _dbBTerm* bterm = this;
+  const Rect& die_bounds = pub(block)->getDieArea();
   int begin = region.dx() == 0 ? region.yMin() : region.xMin();
   int end = region.dx() == 0 ? region.yMax() : region.xMax();
   Direction2D edge;
@@ -987,11 +979,11 @@ void _dbBTerm::setMirroredConstraintRegion(const Rect& region, _dbBlock* block)
     edge = region.yMin() == die_bounds.yMin() ? south : north;
   }
   const Rect mirrored_region
-      = ((dbBlock*) block)->findConstraintRegion(edge, begin, end);
+      = pub(block)->findConstraintRegion(edge, begin, end);
   bterm->constraint_region_ = mirrored_region;
 }
 
-void _dbBTerm::collectMemInfo(MemInfo& info)
+void _dbBTerm::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -1007,41 +999,41 @@ dbSet<dbBTerm>::iterator dbBTerm::destroy(dbSet<dbBTerm>::iterator& itr)
   return next;
 }
 
-dbBTerm* dbBTerm::getBTerm(dbBlock* block_, uint32_t oid)
+dbBTerm* dbBTerm::getBTerm(dbBlock* block, uint32_t oid)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbBTerm*) block->bterm_tbl_->getPtr(oid);
+  _dbBlock* block_impl = impl(block);
+  return pub(block_impl->bterm_tbl_->getPtr(oid));
 }
 
-uint32_t dbBTerm::staVertexId()
+uint32_t dbBTerm::staVertexId() const
 {
-  _dbBTerm* iterm = (_dbBTerm*) this;
+  const _dbBTerm* iterm = impl(this);
   return iterm->sta_vertex_id_;
 }
 
 void dbBTerm::staSetVertexId(uint32_t id)
 {
-  _dbBTerm* iterm = (_dbBTerm*) this;
+  _dbBTerm* iterm = impl(this);
   iterm->sta_vertex_id_ = id;
 }
 
 void dbBTerm::setConstraintRegion(const Rect& constraint_region)
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  _dbBTerm* bterm = impl(this);
   bterm->constraint_region_ = constraint_region;
 
   dbBTerm* mirrored_bterm = getMirroredBTerm();
   if (mirrored_bterm != nullptr && !bterm->constraint_region_.isInverted()
       && mirrored_bterm->getConstraintRegion() == std::nullopt) {
-    _dbBlock* block = (_dbBlock*) getBlock();
-    _dbBTerm* mirrored = (_dbBTerm*) mirrored_bterm;
+    _dbBlock* block = impl(getBlock());
+    _dbBTerm* mirrored = impl(mirrored_bterm);
     mirrored->setMirroredConstraintRegion(bterm->constraint_region_, block);
   }
 }
 
-std::optional<Rect> dbBTerm::getConstraintRegion()
+std::optional<Rect> dbBTerm::getConstraintRegion() const
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  const _dbBTerm* bterm = impl(this);
   const auto& constraint_region = bterm->constraint_region_;
   if (constraint_region.isInverted()) {
     return std::nullopt;
@@ -1052,22 +1044,22 @@ std::optional<Rect> dbBTerm::getConstraintRegion()
 
 void dbBTerm::resetConstraintRegion()
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  _dbBTerm* bterm = impl(this);
   bterm->constraint_region_.mergeInit();
 }
 
 void dbBTerm::setMirroredBTerm(dbBTerm* mirrored_bterm)
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  _dbBTerm* bterm = impl(this);
 
   bterm->mirrored_bterm_ = mirrored_bterm->getImpl()->getOID();
-  _dbBTerm* mirrored = (_dbBTerm*) mirrored_bterm;
+  _dbBTerm* mirrored = impl(mirrored_bterm);
   mirrored->is_mirrored_ = true;
   mirrored->mirrored_bterm_ = bterm->getImpl()->getOID();
 
   if (!bterm->constraint_region_.isInverted()
       && mirrored_bterm->getConstraintRegion() == std::nullopt) {
-    _dbBlock* block = (_dbBlock*) getBlock();
+    _dbBlock* block = impl(getBlock());
     mirrored->setMirroredConstraintRegion(bterm->constraint_region_, block);
   } else if (mirrored_bterm->getConstraintRegion() != std::nullopt) {
     getImpl()->getLogger()->warn(utl::ODB,
@@ -1078,28 +1070,28 @@ void dbBTerm::setMirroredBTerm(dbBTerm* mirrored_bterm)
   }
 }
 
-dbBTerm* dbBTerm::getMirroredBTerm()
+dbBTerm* dbBTerm::getMirroredBTerm() const
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
-  _dbBlock* block = (_dbBlock*) getBlock();
+  const _dbBTerm* bterm = impl(this);
+  _dbBlock* block = impl(getBlock());
 
   if (bterm->mirrored_bterm_ == 0) {
     return nullptr;
   }
 
   _dbBTerm* mirrored_bterm = block->bterm_tbl_->getPtr(bterm->mirrored_bterm_);
-  return (dbBTerm*) mirrored_bterm;
+  return pub(mirrored_bterm);
 }
 
-bool dbBTerm::hasMirroredBTerm()
+bool dbBTerm::hasMirroredBTerm() const
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  const _dbBTerm* bterm = impl(this);
   return bterm->mirrored_bterm_ != 0 && !bterm->is_mirrored_;
 }
 
-bool dbBTerm::isMirrored()
+bool dbBTerm::isMirrored() const
 {
-  _dbBTerm* bterm = (_dbBTerm*) this;
+  const _dbBTerm* bterm = impl(this);
   return bterm->is_mirrored_;
 }
 
