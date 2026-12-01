@@ -35,9 +35,10 @@ class ParasiticsService
       = 0;
 
   // Re-estimate each (net, route) pair's parasitics, skipping empty routes.
-  // With threads > 1 the nets are estimated in parallel; the result is
-  // identical to one thread. Same caller rule as
-  // estimateAllGlobalRouteParasitics.
+  // Each net may appear at most once: with threads > 1 the nets are
+  // estimated in parallel, and two entries for one net would write its
+  // parasitics at the same time. The parasitics are identical to one
+  // thread. Same caller rule as estimateAllGlobalRouteParasitics.
   virtual void updateGlobalRouteParasitics(
       const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& routes,
       int threads) = 0;
