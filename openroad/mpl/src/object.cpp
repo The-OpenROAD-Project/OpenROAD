@@ -260,37 +260,6 @@ std::string Cluster::getIsLeafString() const
   return is_leaf_string;
 }
 
-void Cluster::copyInstances(const Cluster& cluster)
-{
-  db_modules_.clear();
-  leaf_std_cells_.clear();
-  leaf_macros_.clear();
-  hard_macros_.clear();
-
-  if (isMacroCluster()) {
-    leaf_macros_.insert(leaf_macros_.end(),
-                        cluster.leaf_macros_.begin(),
-                        cluster.leaf_macros_.end());
-  } else if (isStdCellCluster()) {
-    leaf_std_cells_.insert(leaf_std_cells_.end(),
-                           cluster.leaf_std_cells_.begin(),
-                           cluster.leaf_std_cells_.end());
-    db_modules_.insert(db_modules_.end(),
-                       cluster.db_modules_.begin(),
-                       cluster.db_modules_.end());
-  } else {  // Mixed cluster
-    leaf_macros_.insert(leaf_macros_.end(),
-                        cluster.leaf_macros_.begin(),
-                        cluster.leaf_macros_.end());
-    leaf_std_cells_.insert(leaf_std_cells_.end(),
-                           cluster.leaf_std_cells_.begin(),
-                           cluster.leaf_std_cells_.end());
-    db_modules_.insert(db_modules_.end(),
-                       cluster.db_modules_.begin(),
-                       cluster.db_modules_.end());
-  }
-}
-
 void Cluster::setAsClusterOfUnplacedIOPins(
     const odb::Point& pos,
     const int width,

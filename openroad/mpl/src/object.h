@@ -146,7 +146,6 @@ class Cluster
   void clearLeafStdCells();
   void clearLeafMacros();
   void clearHardMacros();
-  void copyInstances(const Cluster& cluster);
 
   bool isStdCellCluster() const;
   bool isMixedCluster() const;
