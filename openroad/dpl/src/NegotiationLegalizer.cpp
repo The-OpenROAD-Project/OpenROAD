@@ -7,6 +7,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <map>
 #include <utility>
@@ -156,7 +157,8 @@ void NegotiationLegalizer::legalize()
   // lookups see the correct placement state.
   syncAllCellsToDplGrid();
   dirty_tiles_w_ = grid_w_ / 8 + 1;
-  dirty_tile_gen_.assign(dirty_tiles_w_ * (grid_h_ / 8 + 1), 0);
+  dirty_tile_gen_.assign(
+      static_cast<size_t>(dirty_tiles_w_) * (grid_h_ / 8 + 1), 0);
   ++dirty_gen_;
   int max_pad = 2;
   const Grid* g = dpl_grid_;
@@ -1163,7 +1165,7 @@ bool NegotiationLegalizer::isCellDirty(const int cell_idx) const
 void NegotiationLegalizer::refreshDirtyCellLegality()
 {
   const uint32_t gen = ++dirty_gen_;
-  for (int i = 0; i < static_cast<int>(cells_.size()); ++i) {
+  for (int i = 0; std::cmp_less(i, cells_.size()); ++i) {
     if (!cells_[i].fixed && isCellDirty(i)) {
       cells_[i].legal = isCellLegal(i);
       cells_[i].legal_gen = gen;
