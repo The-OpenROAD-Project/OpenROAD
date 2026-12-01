@@ -14,6 +14,7 @@
 
 #include "boost/geometry/geometry.hpp"
 #include "boost/polygon/polygon.hpp"
+#include "db/drObj/drFig.h"
 #include "db/drObj/drNet.h"
 #include "db/drObj/drShape.h"
 #include "db/drObj/drVia.h"
