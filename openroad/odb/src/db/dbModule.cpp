@@ -737,7 +737,7 @@ void _dbModule::copyModuleChildren(dbModule* old_module,
         = dbModInst::create(new_module, new_master, old_child->getName());
     if (new_child == nullptr) {
       logger->error(utl::ODB,
-                    477,
+                    1245,
                     "Mod instance {} cannot be created in module {}",
                     old_child->getName(),
                     new_module->getName());
