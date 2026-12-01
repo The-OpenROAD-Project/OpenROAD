@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -62,7 +63,7 @@ void Master::setMultiRow(const bool in)
 }
 void Master::addEdge(const MasterEdge& edge)
 {
-  for (int i = 0; i < static_cast<int>(oriented_edges_.size()); ++i) {
+  for (size_t i = 0; i < oriented_edges_.size(); ++i) {
     const odb::dbOrientType orient(static_cast<odb::dbOrientType::Value>(i));
     odb::Rect bbox = boundary_box_;
     odb::dbTransform transform(orient);
