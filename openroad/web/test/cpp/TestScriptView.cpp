@@ -524,6 +524,18 @@ TEST_F(ScriptViewSelectionTest, ResettingTheScanChainsDropsTheSelection)
   EXPECT_TRUE(view_.frame().selection.empty());
 }
 
+// dbBlock::clear() empties the block with its callbacks set aside, so it says
+// so first.
+TEST_F(ScriptViewSelectionTest, ClearingTheBlockDropsTheSelection)
+{
+  view_.addSelected(selected_);
+  view_.addHighlighted({selected_}, 0);
+  ASSERT_EQ(view_.frame().selection.size(), 1);
+  block_->clear();
+  EXPECT_TRUE(view_.frame().selection.empty());
+  EXPECT_TRUE(view_.frame().highlights[0].empty());
+}
+
 // Renderers read Gui::selection() from the render threads, so with no Qt
 // window it is not the script view's.
 TEST_F(ScriptViewSelectionTest, GuiSelectionIsNotTheScriptViews)
