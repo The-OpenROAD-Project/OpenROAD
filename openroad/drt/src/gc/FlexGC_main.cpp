@@ -2312,7 +2312,8 @@ void FlexGCWorker::Impl::checkMetalShape_addPatch(gcPin* pin, int min_area)
   bool prefDirIsVert = drWorker_->getDesign()->isVerticalLayer(layer_idx);
   const frCoord mfg_grid = getTech()->getManufacturingGrid();
   auto patch_length = [&](gcSegment* e) -> frCoord {
-    return ceil((float) gapArea / e->length() / mfg_grid) * mfg_grid;
+    return ceil(static_cast<float>(gapArea) / e->length() / mfg_grid)
+           * mfg_grid;
   };
   // Spacing reach of a patched line end: the largest EOL or min spacing.
   frLayer* layer = getTech()->getLayer(layer_idx);
