@@ -37,7 +37,7 @@ template <typename Nets>
 void WireBuilder::makeGuideWires(Nets&& nets)
 {
   const int gcell_dimension = block_->getGCellTileSize();
-  default_vias_ = block_->getDefaultVias();
+  default_vias_ = block_->getTech()->getDefaultVias();
   for (odb::dbNet* db_net : nets) {
     if (needsGuideWire(db_net)) {
       makeNetWire(db_net, gcell_dimension);

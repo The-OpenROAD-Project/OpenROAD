@@ -27,7 +27,7 @@ class _dbGuide : public _dbObject
   bool operator==(const _dbGuide& rhs) const;
   bool operator!=(const _dbGuide& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbGuide& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   dbId<_dbNet> net_;
   Rect box_;
@@ -40,5 +40,20 @@ class _dbGuide : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbGuide& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbGuide& obj);
+
+class dbGuide;
+
+template <>
+struct dbImplType<dbGuide>
+{
+  using type = _dbGuide;
+};
+
+template <>
+struct dbPublicType<_dbGuide>
+{
+  using type = dbGuide;
+};
+
 }  // namespace odb
 // Generator Code End Header

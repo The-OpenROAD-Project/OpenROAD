@@ -4,11 +4,13 @@
 #include <unistd.h>
 
 #include <memory>
+#include <vector>
 
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbShape.h"
 #include "odb/dbWireCodec.h"
+#include "odb/dbWireGraph.h"
 #include "odb/lefin.h"
 #include "tst/fixture.h"
 #include "utl/Logger.h"
@@ -189,6 +191,49 @@ TEST_F(OdbMultiPatternedTest, GetSegmentWithColinearExtension)
                            junction_y + half_width);
 
   EXPECT_EQ(shape.getBox(), expected);
+}
+
+// Decoding a wire into a dbWireGraph and encoding it back must keep a
+// change of variable extension at a colinear junction.
+TEST_F(OdbMultiPatternedTest, WireGraphKeepsVariableExtensionChange)
+{
+  dbTech* tech = lib_->getTech();
+  dbTechLayer* metal1 = tech->findLayer("met1");
+  ASSERT_NE(metal1, nullptr);
+
+  dbNet* net = dbNet::create(block_, "net");
+  dbWire* wire = dbWire::create(net);
+  dbWireEncoder encoder;
+  encoder.begin(wire);
+
+  const int junction_x = 50000;
+  const int junction_y = 10000;
+  encoder.newPath(metal1, dbWireType::ROUTED);
+  encoder.addPoint(0, junction_y);
+  encoder.addPoint(junction_x, junction_y, /*ext=*/300);
+  // Same point, new extension for the next segment.
+  encoder.addPoint(junction_x, junction_y, /*ext=*/800);
+  encoder.addPoint(junction_x + 500, junction_y);
+  encoder.end();
+
+  auto get_boxes = [wire] {
+    std::vector<Rect> boxes;
+    dbWireShapeItr itr;
+    dbShape shape;
+    for (itr.begin(wire); itr.next(shape);) {
+      boxes.push_back(shape.getBox());
+    }
+    return boxes;
+  };
+
+  const std::vector<Rect> before = get_boxes();
+  ASSERT_EQ(before.size(), 2);
+
+  dbWireGraph graph;
+  graph.decode(wire);
+  graph.encode(wire);
+
+  EXPECT_EQ(get_boxes(), before);
 }
 
 }  // namespace odb
