@@ -227,11 +227,14 @@ void Builder::build()
 
   const double est_scene_width
       = (tree_width - 1) * (1 + kNodeSpacing) * kDefaultSize + kDefaultSize;
-  double min_time_scale
-      = kDefaultSize * (diagram_.max_delay - diagram_.min_delay)
-        / sta::delayAsFloat(tree_.getMinimumDriverDelay(true));
-  if (!std::isfinite(min_time_scale)) {
-    min_time_scale = est_scene_width;
+  // With no buffer below the root there is no driver delay to scale by.
+  double min_time_scale = est_scene_width;
+  const float min_driver_delay
+      = sta::delayAsFloat(tree_.getMinimumDriverDelay(true));
+  if (min_driver_delay > 0
+      && min_driver_delay < std::numeric_limits<float>::max()) {
+    min_time_scale = kDefaultSize * (diagram_.max_delay - diagram_.min_delay)
+                     / min_driver_delay;
   }
   diagram_.time_scale = tree_width == 1
                             ? min_time_scale

@@ -58,15 +58,15 @@ class ClockTreeTest : public tst::Nangate45Fixture
     defineClock();
   }
 
-  // create_clock on the clk port, as a read_sdc would; defining it again
-  // replaces the clock.
-  void defineClock()
+  // create_clock on the port of the same name, as a read_sdc would; defining
+  // it again replaces the clock.
+  void defineClock(const char* name = "clk")
   {
     sta::dbNetwork* network = sta_->getDbNetwork();
     sta::PinSet pins(network);
-    pins.insert(network->dbToSta(block_->findBTerm("clk")));
+    pins.insert(network->dbToSta(block_->findBTerm(name)));
     const float period = sta_->units()->timeUnit()->userToSta(1.0);
-    sta_->makeClock("clk",
+    sta_->makeClock(name,
                     pins,
                     false,
                     period,

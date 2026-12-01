@@ -16,9 +16,17 @@
 #include "clock_tree_diagram.h"
 #include "clock_tree_fixture.h"
 #include "color.h"
+#include "db_sta/dbNetwork.hh"
 #include "gtest/gtest.h"
+#include "odb/db.h"
+#include "odb/dbTypes.h"
 #include "script_view.h"
 #include "sta/Clock.hh"
+#include "sta/MinMax.hh"
+#include "sta/Mode.hh"
+#include "sta/NetworkClass.hh"
+#include "sta/Sdc.hh"
+#include "sta/Transition.hh"
 #include "tile_generator.h"
 #include "web/clockTree.h"
 
@@ -197,6 +205,38 @@ TEST_F(ClockTreeDiagramTest, ALateClockStillEndsItsTimeScale)
     ticks += image[4 * (static_cast<size_t>(y) * kSize + 2)] < 200 ? 1 : 0;
   }
   EXPECT_GT(ticks, 0) << "a tick crosses column 2";
+}
+
+// A clock that drives its registers directly has no driver delay to scale
+// by: the scene's width stands in, so the registers still spread by arrival.
+TEST_F(ClockTreeDiagramTest, AClockWithNoBufferSpreadsByArrival)
+{
+  odb::dbMaster* dff = lib_->findMaster("DFF_X1");
+  place(dff, "fa", {20000, 10000}, {{"clk2", "CK"}});
+  place(dff, "fb", {40000, 10000}, {{"clk2", "CK"}});
+  odb::dbBTerm* port = odb::dbBTerm::create(block_->findNet("clk2"), "clk2");
+  port->setIoType(odb::dbIoType::INPUT);
+  sta::dbNetwork* network = sta_->getDbNetwork();
+  sta::Pin* driver = network->dbToSta(port);
+  sta::Pin* load = network->dbToSta(block_->findInst("fb")->findITerm("CK"));
+  // A wire delay to fb alone tells the two arrivals apart.
+  const float elmore = sta_->units()->timeUnit()->userToSta(0.01);
+  for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+    sta_->makePiElmore(driver, rf, sta::MinMaxAll::all(), 0, 0, 0);
+    sta_->setElmore(driver, load, rf, sta::MinMaxAll::all(), elmore);
+  }
+  defineClock("clk2");
+
+  const std::vector<std::unique_ptr<ClockTree>> built
+      = buildClockTrees(sta_.get(),
+                        sta_->scenes().front(),
+                        sta_->cmdMode()->sdc()->findClock("clk2"));
+  ASSERT_EQ(built.size(), 1);
+  ASSERT_EQ(built.front()->getTotalFanout(true), 1);
+  const ClockTreeDiagram diagram = layoutClockTreeDiagram(*built.front());
+  ASSERT_GT(diagram.max_delay, diagram.min_delay);
+  std::map<std::string, Node> nodes = byName(diagram);
+  EXPECT_GT(nodes["fb"].pos.y - nodes["fa"].pos.y, 1);
 }
 
 // Clock gates are circles, filled lighter than their outline as Qt fills them:
