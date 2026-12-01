@@ -6,7 +6,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <ios>
 #include <iostream>
 #include <stdexcept>
@@ -86,6 +85,7 @@
 #include "tcl.h"
 #include "tclDecls.h"
 #include "upf/MakeUpf.h"
+#include "utl/ExceptionMaskGuard.h"
 #include "utl/Logger.h"
 #include "utl/MakeLogger.h"
 #include "utl/Progress.h"
@@ -604,18 +604,15 @@ void OpenRoad::readDb(std::istream& stream)
         ORD, 47, "You can't load a new db file as the db is already populated");
   }
 
-  stream.exceptions(std::ifstream::failbit | std::ifstream::badbit
-                    | std::ios::eofbit);
-
+  utl::ExceptionMaskGuard guard(
+      stream, std::ios::failbit | std::ios::badbit | std::ios::eofbit);
   db_->read(stream);
 }
 
 void OpenRoad::writeDb(std::ostream& stream)
 {
+  utl::ExceptionMaskGuard guard(stream, std::ios::failbit | std::ios::badbit);
   db_->write(stream);
-  if (stream.fail()) {
-    throw std::ios_base::failure("Failed to write OpenDB database");
-  }
 }
 
 void OpenRoad::writeDb(const char* filename,

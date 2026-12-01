@@ -31,5 +31,31 @@ TEST(DesignTest, WriteDbPreservesStreamExceptionMask)
   EXPECT_EQ(rejected.exceptions(), std::ios::goodbit);
 }
 
+TEST(DesignTest, ReadDbPreservesStreamExceptionMask)
+{
+  Tech tech;
+  Design design(&tech);
+
+  std::istringstream failed;
+  failed.exceptions(std::ios::badbit);
+  failed.setstate(std::ios::failbit);
+  EXPECT_THROW(design.readDb(failed), std::ios_base::failure);
+  EXPECT_EQ(failed.exceptions(), std::ios::badbit);
+  EXPECT_EQ(failed.rdstate(), std::ios::failbit);
+
+  std::stringstream data;
+  design.writeDb(data);
+  data.exceptions(std::ios::badbit);
+  design.readDb(data);
+  EXPECT_EQ(data.exceptions(), std::ios::badbit);
+}
+
 }  // namespace
 }  // namespace ord
+
+// openroad_lib also links ABC's CLI main. Select the test entry point here.
+int main(int argc, char** argv)
+{
+  testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

@@ -14,7 +14,6 @@ cc_test(
         "//:openroad_lib",
         "//:ord",
         "@googletest//:gtest",
-        "@googletest//:gtest_main",
     ],
 )
 
