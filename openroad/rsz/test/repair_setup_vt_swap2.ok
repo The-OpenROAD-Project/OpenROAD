@@ -15,78 +15,74 @@
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
        0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |  -66.849 |    -1781.2 |     46 | resp_msg[13]
-      10* |       0 |       9 |        0 |      0 |     0 |    +0.0% |  -46.917 |    -1069.4 |     46 | resp_msg[15]
-      20* |       0 |      14 |        5 |      0 |     0 |    +1.0% |  -29.439 |     -569.8 |     46 | resp_msg[13]
-      30* |       0 |      18 |       11 |      0 |     0 |    +2.1% |  -23.502 |     -341.7 |     46 | resp_msg[15]
-      40* |       0 |      25 |       13 |      0 |     1 |    +2.5% |  -20.684 |     -246.5 |     46 | resp_msg[13]
-      50* |       0 |      32 |       16 |      0 |     1 |    +3.2% |  -18.021 |     -232.7 |     46 | resp_msg[13]
-      60* |       0 |      38 |       18 |      0 |     3 |    +3.6% |  -15.729 |     -178.2 |     46 | resp_msg[15]
-      70* |       0 |      45 |       20 |      0 |     4 |    +4.1% |  -13.995 |     -138.5 |     46 | resp_msg[13]
-      80* |       0 |      51 |       22 |      0 |     6 |    +4.6% |  -10.265 |     -120.5 |     46 | resp_msg[14]
-      90* |       0 |      56 |       24 |      0 |     9 |    +5.1% |   -8.453 |     -108.1 |     46 | resp_msg[14]
-     100* |       0 |      60 |       29 |      0 |    10 |    +6.0% |   -6.939 |      -71.4 |     46 | resp_msg[14]
-     110* |       0 |      67 |       31 |      1 |    10 |    +6.9% |   -4.698 |      -34.8 |     46 | resp_msg[12]
-     117* |       0 |      71 |       33 |      1 |    11 |    +7.3% |   -2.931 |      -13.4 |     46 | resp_msg[13]
-     120* |       0 |      72 |       33 |      1 |    12 |    +7.3% |   -2.931 |      -12.4 |     46 | resp_msg[13]
-     121* |       0 |      73 |       33 |      1 |    12 |    +7.3% |   -2.931 |      -12.3 |     46 | resp_msg[13]
-     124* |       0 |      73 |       33 |      1 |    12 |    +7.3% |   -2.931 |      -12.3 |     46 | resp_msg[13]
-     125* |       0 |      73 |       33 |      1 |    12 |    +7.3% |   -2.931 |      -12.3 |     46 | resp_msg[13]
-     126* |       0 |      73 |       33 |      1 |    12 |    +7.3% |   -2.931 |      -12.3 |     46 | resp_msg[13]
-     127* |       0 |      73 |       33 |      1 |    12 |    +7.3% |   -2.931 |      -12.3 |     46 | resp_msg[13]
-     128* |       0 |      73 |       33 |      1 |    12 |    +7.3% |   -2.931 |      -12.3 |     46 | resp_msg[13]
-     129* |       0 |      73 |       33 |      1 |    12 |    +7.3% |   -2.931 |      -12.3 |     46 | resp_msg[13]
-     130* |       0 |      73 |       33 |      1 |    12 |    +7.3% |   -2.931 |      -12.3 |     46 | resp_msg[13]
-     130* |       0 |      73 |       33 |      1 |    12 |    +7.3% |   -2.931 |      -12.3 |     46 | resp_msg[13]
-     131* |       0 |      73 |       33 |      1 |    12 |    +7.3% |   -2.931 |      -12.3 |     46 | resp_msg[13]
-     133* |       0 |      74 |       33 |      1 |    12 |    +7.3% |   -2.931 |      -11.9 |     46 | resp_msg[13]
-     134* |       0 |      74 |       33 |      1 |    12 |    +7.3% |   -2.931 |      -11.9 |     46 | resp_msg[13]
-     135* |       0 |      74 |       33 |      1 |    12 |    +7.3% |   -2.931 |      -11.9 |     46 | resp_msg[13]
-     137* |       0 |      75 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -9.8 |     46 | resp_msg[13]
-     138* |       0 |      75 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -9.8 |     46 | resp_msg[13]
-     139* |       0 |      75 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -9.8 |     46 | resp_msg[13]
-     140* |       0 |      75 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -9.8 |     46 | resp_msg[13]
-     141* |       0 |      76 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -7.6 |     46 | resp_msg[13]
-     142* |       0 |      76 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -7.6 |     46 | resp_msg[13]
-     144* |       0 |      77 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -6.8 |     46 | resp_msg[13]
-     145* |       0 |      77 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -6.8 |     46 | resp_msg[13]
-     148* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     149* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     150* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     150* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     151* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     152* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     153* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     154* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     155* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     156* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     157* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     158* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     159* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     160* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     160* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     161* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     162* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     163* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     164* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     165* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     166* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     167* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     168* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     169* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     170* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     170* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     171* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     172* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     173* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-     173* |       0 |      79 |       33 |      1 |    12 |    +7.3% |   -2.931 |       -5.2 |     46 | resp_msg[13]
-    final |       0 |      87 |       33 |      1 |    12 |    +7.3% |   -3.281 |       -3.3 |      1 | resp_msg[13]
+      10* |       0 |       9 |        0 |      0 |     0 |    +0.0% |  -46.917 |    -1062.5 |     46 | resp_msg[15]
+      20* |       0 |      14 |        5 |      0 |     0 |    +1.0% |  -26.680 |     -459.9 |     46 | resp_msg[12]
+      30* |       0 |      17 |       12 |      0 |     0 |    +2.3% |  -17.868 |     -237.1 |     46 | resp_msg[12]
+      40* |       0 |      25 |       13 |      0 |     1 |    +2.5% |  -15.076 |     -137.6 |     46 | resp_msg[13]
+      50* |       0 |      32 |       15 |      0 |     2 |    +3.0% |  -13.106 |     -122.1 |     46 | resp_msg[13]
+      60* |       0 |      35 |       20 |      0 |     5 |    +4.0% |  -11.508 |     -112.9 |     46 | resp_msg[15]
+      70* |       0 |      43 |       21 |      0 |     6 |    +4.3% |   -9.718 |      -72.7 |     46 | resp_msg[14]
+      80* |       0 |      49 |       24 |      0 |     7 |    +4.9% |   -7.285 |      -37.1 |     46 | resp_msg[15]
+      90* |       0 |      57 |       24 |      0 |     9 |    +5.0% |   -4.262 |      -22.4 |     46 | resp_msg[13]
+     100* |       0 |      62 |       28 |      0 |    10 |    +5.9% |   -1.598 |       -6.9 |     46 | resp_msg[15]
+     107* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     108* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     109* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     110* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     110* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     111* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     112* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     113* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     114* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     115* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     116* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     117* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     118* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     119* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     120* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     120* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     121* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     122* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     123* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     124* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     125* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     126* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     127* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     128* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     129* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     130* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     130* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     131* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     132* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     133* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     134* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     135* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     136* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     137* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     138* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     139* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     140* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     140* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     141* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     142* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     143* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     144* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     145* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     146* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     147* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     148* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     149* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     150* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     150* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     151* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     152* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+     152* |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |     46 | resp_msg[13]
+    final |       0 |      69 |       28 |      0 |    10 |    +5.9% |    0.601 |        0.0 |      0 | resp_msg[13]
 ------------------------------------------------------------------------------------------------------------------------------
-[INFO RSZ-0040] Inserted 33 buffers.
-[INFO RSZ-0051] Resized 87 instances: 14 up, 0 up match, 0 down, 73 VT
-[INFO RSZ-0043] Swapped pins on 12 instances.
-[INFO RSZ-0049] Cloned 1 instances.
-[WARNING RSZ-0062] Unable to repair all setup violations.
-Startpoint: dpath.a_reg.out[3]$_DFFE_PP_
+[INFO RSZ-0040] Inserted 28 buffers.
+[INFO RSZ-0051] Resized 69 instances: 14 up, 0 up match, 0 down, 55 VT
+[INFO RSZ-0043] Swapped pins on 10 instances.
+Startpoint: dpath.a_reg.out[4]$_DFFE_PP_
             (rising edge-triggered flip-flop clocked by core_clock)
 Endpoint: resp_msg[13] (output port clocked by core_clock)
 Path Group: core_clock
@@ -96,21 +92,20 @@ Path Type: max
 ---------------------------------------------------------
    0.00    0.00   clock core_clock (rise edge)
    0.00    0.00   clock network delay (ideal)
-   0.00    0.00 ^ dpath.a_reg.out[3]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_SL)
-  26.39   26.39 ^ dpath.a_reg.out[3]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_SL)
-   4.55   30.94 v _356_/Y (INVx2_ASAP7_75t_SL)
-  10.73   41.67 ^ _573_/CON (HAxp5_ASAP7_75t_SL)
-  11.84   53.51 v _573_/SN (HAxp5_ASAP7_75t_SL)
-  13.04   66.56 v place84/Y (BUFx3_ASAP7_75t_SL)
-  13.18   79.74 v _394_/Y (OR3x1_ASAP7_75t_SL)
-  20.90  100.64 v _395_/Y (OA211x2_ASAP7_75t_SL)
-  16.47  117.11 v _400_/Y (OA21x2_ASAP7_75t_SL)
-  16.16  133.28 v _402_/Y (AO21x2_ASAP7_75t_SL)
-  15.66  148.93 v _417_/Y (AO32x1_ASAP7_75t_SL)
-  19.51  168.44 ^ _418_/Y (XOR2x2_ASAP7_75t_SL)
-  10.42  178.86 ^ output41/Y (BUFx3_ASAP7_75t_SL)
-   0.42  179.28 ^ resp_msg[13] (out)
-         179.28   data arrival time
+   0.00    0.00 ^ dpath.a_reg.out[4]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_SL)
+  26.45   26.45 ^ dpath.a_reg.out[4]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_SL)
+   4.84   31.28 v _355_/Y (INVx2_ASAP7_75t_SL)
+  16.91   48.20 v _572_/SN (HAxp5_ASAP7_75t_SL)
+  13.59   61.78 v place85/Y (BUFx3_ASAP7_75t_SL)
+  13.26   75.04 v _394_/Y (OR3x1_ASAP7_75t_SL)
+  22.07   97.11 v _395_/Y (OA211x2_ASAP7_75t_SL)
+  16.47  113.58 v _400_/Y (OA21x2_ASAP7_75t_SL)
+  15.89  129.47 v _402_/Y (AO21x2_ASAP7_75t_SL)
+  15.58  145.05 v _417_/Y (AO32x1_ASAP7_75t_SL)
+  19.51  164.56 ^ _418_/Y (XOR2x2_ASAP7_75t_SL)
+  10.42  174.98 ^ output41/Y (BUFx3_ASAP7_75t_SL)
+   0.42  175.40 ^ resp_msg[13] (out)
+         175.40   data arrival time
 
  220.00  220.00   clock core_clock (rise edge)
    0.00  220.00   clock network delay (ideal)
@@ -119,199 +114,9 @@ Path Type: max
          176.00   data required time
 ---------------------------------------------------------
          176.00   data required time
-        -179.28   data arrival time
+        -175.40   data arrival time
 ---------------------------------------------------------
-          -3.28   slack (VIOLATED)
-
-
-Startpoint: dpath.a_reg.out[3]$_DFFE_PP_
-            (rising edge-triggered flip-flop clocked by core_clock)
-Endpoint: resp_msg[13] (output port clocked by core_clock)
-Path Group: core_clock
-Path Type: max
-
-  Delay    Time   Description
----------------------------------------------------------
-   0.00    0.00   clock core_clock (rise edge)
-   0.00    0.00   clock network delay (ideal)
-   0.00    0.00 ^ dpath.a_reg.out[3]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_SL)
-  26.39   26.39 ^ dpath.a_reg.out[3]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_SL)
-   4.55   30.94 v _356_/Y (INVx2_ASAP7_75t_SL)
-  10.73   41.67 ^ _573_/CON (HAxp5_ASAP7_75t_SL)
-  11.84   53.51 v _573_/SN (HAxp5_ASAP7_75t_SL)
-  13.04   66.56 v place84/Y (BUFx3_ASAP7_75t_SL)
-  13.18   79.74 v _394_/Y (OR3x1_ASAP7_75t_SL)
-  20.90  100.64 v _395_/Y (OA211x2_ASAP7_75t_SL)
-  16.47  117.11 v _400_/Y (OA21x2_ASAP7_75t_SL)
-  16.16  133.28 v _402_/Y (AO21x2_ASAP7_75t_SL)
-  15.66  148.93 v _417_/Y (AO32x1_ASAP7_75t_SL)
-  19.51  168.44 ^ _418_/Y (XOR2x2_ASAP7_75t_SL)
-  10.42  178.86 ^ output41/Y (BUFx3_ASAP7_75t_SL)
-   0.42  179.28 ^ resp_msg[13] (out)
-         179.28   data arrival time
-
- 220.00  220.00   clock core_clock (rise edge)
-   0.00  220.00   clock network delay (ideal)
-   0.00  220.00   clock reconvergence pessimism
- -44.00  176.00   output external delay
-         176.00   data required time
----------------------------------------------------------
-         176.00   data required time
-        -179.28   data arrival time
----------------------------------------------------------
-          -3.28   slack (VIOLATED)
-
-
-Startpoint: dpath.a_reg.out[3]$_DFFE_PP_
-            (rising edge-triggered flip-flop clocked by core_clock)
-Endpoint: resp_msg[13] (output port clocked by core_clock)
-Path Group: core_clock
-Path Type: max
-
-  Delay    Time   Description
----------------------------------------------------------
-   0.00    0.00   clock core_clock (rise edge)
-   0.00    0.00   clock network delay (ideal)
-   0.00    0.00 ^ dpath.a_reg.out[3]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_SL)
-  26.39   26.39 ^ dpath.a_reg.out[3]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_SL)
-   4.55   30.94 v _356_/Y (INVx2_ASAP7_75t_SL)
-  10.73   41.67 ^ _573_/CON (HAxp5_ASAP7_75t_SL)
-  11.84   53.51 v _573_/SN (HAxp5_ASAP7_75t_SL)
-  13.04   66.56 v place84/Y (BUFx3_ASAP7_75t_SL)
-  13.18   79.74 v _394_/Y (OR3x1_ASAP7_75t_SL)
-  20.90  100.64 v _395_/Y (OA211x2_ASAP7_75t_SL)
-  16.47  117.11 v _400_/Y (OA21x2_ASAP7_75t_SL)
-  16.16  133.28 v _402_/Y (AO21x2_ASAP7_75t_SL)
-  15.66  148.93 v _417_/Y (AO32x1_ASAP7_75t_SL)
-  19.51  168.44 ^ _418_/Y (XOR2x2_ASAP7_75t_SL)
-  10.42  178.86 ^ output41/Y (BUFx3_ASAP7_75t_SL)
-   0.42  179.28 ^ resp_msg[13] (out)
-         179.28   data arrival time
-
- 220.00  220.00   clock core_clock (rise edge)
-   0.00  220.00   clock network delay (ideal)
-   0.00  220.00   clock reconvergence pessimism
- -44.00  176.00   output external delay
-         176.00   data required time
----------------------------------------------------------
-         176.00   data required time
-        -179.28   data arrival time
----------------------------------------------------------
-          -3.28   slack (VIOLATED)
-
-
-Startpoint: dpath.a_reg.out[3]$_DFFE_PP_
-            (rising edge-triggered flip-flop clocked by core_clock)
-Endpoint: resp_msg[13] (output port clocked by core_clock)
-Path Group: core_clock
-Path Type: max
-
-  Delay    Time   Description
----------------------------------------------------------
-   0.00    0.00   clock core_clock (rise edge)
-   0.00    0.00   clock network delay (ideal)
-   0.00    0.00 ^ dpath.a_reg.out[3]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_SL)
-  26.39   26.39 ^ dpath.a_reg.out[3]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_SL)
-   4.55   30.94 v _356_/Y (INVx2_ASAP7_75t_SL)
-  10.73   41.67 ^ _573_/CON (HAxp5_ASAP7_75t_SL)
-  11.84   53.51 v _573_/SN (HAxp5_ASAP7_75t_SL)
-  13.04   66.56 v place84/Y (BUFx3_ASAP7_75t_SL)
-  13.18   79.74 v _394_/Y (OR3x1_ASAP7_75t_SL)
-  20.90  100.64 v _395_/Y (OA211x2_ASAP7_75t_SL)
-  16.47  117.11 v _400_/Y (OA21x2_ASAP7_75t_SL)
-  16.16  133.28 v _402_/Y (AO21x2_ASAP7_75t_SL)
-  15.66  148.93 v _417_/Y (AO32x1_ASAP7_75t_SL)
-  19.51  168.44 ^ _418_/Y (XOR2x2_ASAP7_75t_SL)
-  10.42  178.86 ^ output41/Y (BUFx3_ASAP7_75t_SL)
-   0.42  179.28 ^ resp_msg[13] (out)
-         179.28   data arrival time
-
- 220.00  220.00   clock core_clock (rise edge)
-   0.00  220.00   clock network delay (ideal)
-   0.00  220.00   clock reconvergence pessimism
- -44.00  176.00   output external delay
-         176.00   data required time
----------------------------------------------------------
-         176.00   data required time
-        -179.28   data arrival time
----------------------------------------------------------
-          -3.28   slack (VIOLATED)
-
-
-Startpoint: dpath.a_reg.out[3]$_DFFE_PP_
-            (rising edge-triggered flip-flop clocked by core_clock)
-Endpoint: resp_msg[13] (output port clocked by core_clock)
-Path Group: core_clock
-Path Type: max
-
-  Delay    Time   Description
----------------------------------------------------------
-   0.00    0.00   clock core_clock (rise edge)
-   0.00    0.00   clock network delay (ideal)
-   0.00    0.00 ^ dpath.a_reg.out[3]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_SL)
-  26.39   26.39 ^ dpath.a_reg.out[3]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_SL)
-   4.55   30.94 v _356_/Y (INVx2_ASAP7_75t_SL)
-  10.73   41.67 ^ _573_/CON (HAxp5_ASAP7_75t_SL)
-  11.84   53.51 v _573_/SN (HAxp5_ASAP7_75t_SL)
-  13.04   66.56 v place84/Y (BUFx3_ASAP7_75t_SL)
-  13.18   79.74 v _394_/Y (OR3x1_ASAP7_75t_SL)
-  20.33  100.07 v _395_/Y (OA211x2_ASAP7_75t_SL)
-  16.47  116.54 v _400_/Y (OA21x2_ASAP7_75t_SL)
-  16.16  132.70 v _402_/Y (AO21x2_ASAP7_75t_SL)
-  15.66  148.36 v _417_/Y (AO32x1_ASAP7_75t_SL)
-  19.51  167.86 ^ _418_/Y (XOR2x2_ASAP7_75t_SL)
-  10.42  178.29 ^ output41/Y (BUFx3_ASAP7_75t_SL)
-   0.42  178.71 ^ resp_msg[13] (out)
-         178.71   data arrival time
-
- 220.00  220.00   clock core_clock (rise edge)
-   0.00  220.00   clock network delay (ideal)
-   0.00  220.00   clock reconvergence pessimism
- -44.00  176.00   output external delay
-         176.00   data required time
----------------------------------------------------------
-         176.00   data required time
-        -178.71   data arrival time
----------------------------------------------------------
-          -2.71   slack (VIOLATED)
-
-
-Startpoint: dpath.a_reg.out[3]$_DFFE_PP_
-            (rising edge-triggered flip-flop clocked by core_clock)
-Endpoint: resp_msg[13] (output port clocked by core_clock)
-Path Group: core_clock
-Path Type: max
-
-  Delay    Time   Description
----------------------------------------------------------
-   0.00    0.00   clock core_clock (rise edge)
-   0.00    0.00   clock network delay (ideal)
-   0.00    0.00 ^ dpath.a_reg.out[3]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_SL)
-  26.39   26.39 ^ dpath.a_reg.out[3]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_SL)
-   4.55   30.94 v _356_/Y (INVx2_ASAP7_75t_SL)
-  10.73   41.67 ^ _573_/CON (HAxp5_ASAP7_75t_SL)
-  11.84   53.51 v _573_/SN (HAxp5_ASAP7_75t_SL)
-  13.04   66.56 v place84/Y (BUFx3_ASAP7_75t_SL)
-  13.18   79.74 v _394_/Y (OR3x1_ASAP7_75t_SL)
-  20.33  100.07 v _395_/Y (OA211x2_ASAP7_75t_SL)
-  16.47  116.54 v _400_/Y (OA21x2_ASAP7_75t_SL)
-  16.16  132.70 v _402_/Y (AO21x2_ASAP7_75t_SL)
-  15.66  148.36 v _417_/Y (AO32x1_ASAP7_75t_SL)
-  19.51  167.86 ^ _418_/Y (XOR2x2_ASAP7_75t_SL)
-  10.42  178.29 ^ output41/Y (BUFx3_ASAP7_75t_SL)
-   0.42  178.71 ^ resp_msg[13] (out)
-         178.71   data arrival time
-
- 220.00  220.00   clock core_clock (rise edge)
-   0.00  220.00   clock network delay (ideal)
-   0.00  220.00   clock reconvergence pessimism
- -44.00  176.00   output external delay
-         176.00   data required time
----------------------------------------------------------
-         176.00   data required time
-        -178.71   data arrival time
----------------------------------------------------------
-          -2.71   slack (VIOLATED)
+           0.60   slack (MET)
 
 
 Startpoint: dpath.a_reg.out[4]$_DFFE_PP_
@@ -326,19 +131,18 @@ Path Type: max
    0.00    0.00   clock network delay (ideal)
    0.00    0.00 ^ dpath.a_reg.out[4]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_SL)
   26.45   26.45 ^ dpath.a_reg.out[4]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_SL)
-   4.71   31.16 v _355_/Y (INVx2_ASAP7_75t_SL)
-   8.50   39.65 ^ _572_/CON (HAxp5_ASAP7_75t_SL)
-  11.90   51.55 v _572_/SN (HAxp5_ASAP7_75t_SL)
-  13.52   65.07 v place85/Y (BUFx3_ASAP7_75t_SL)
-  12.75   77.83 v _312_/Y (OA21x2_ASAP7_75t_SL)
-  22.17   99.99 v _395_/Y (OA211x2_ASAP7_75t_SL)
-  16.47  116.47 v _400_/Y (OA21x2_ASAP7_75t_SL)
-  16.16  132.63 v _402_/Y (AO21x2_ASAP7_75t_SL)
-  15.66  148.29 v _417_/Y (AO32x1_ASAP7_75t_SL)
-  19.51  167.79 ^ _418_/Y (XOR2x2_ASAP7_75t_SL)
-  10.42  178.21 ^ output41/Y (BUFx3_ASAP7_75t_SL)
-   0.42  178.63 ^ resp_msg[13] (out)
-         178.63   data arrival time
+   4.84   31.28 v _355_/Y (INVx2_ASAP7_75t_SL)
+  16.91   48.20 v _572_/SN (HAxp5_ASAP7_75t_SL)
+  13.59   61.78 v place85/Y (BUFx3_ASAP7_75t_SL)
+  13.26   75.04 v _394_/Y (OR3x1_ASAP7_75t_SL)
+  22.07   97.11 v _395_/Y (OA211x2_ASAP7_75t_SL)
+  16.47  113.58 v _400_/Y (OA21x2_ASAP7_75t_SL)
+  15.89  129.47 v _402_/Y (AO21x2_ASAP7_75t_SL)
+  15.58  145.05 v _417_/Y (AO32x1_ASAP7_75t_SL)
+  19.51  164.56 ^ _418_/Y (XOR2x2_ASAP7_75t_SL)
+  10.42  174.98 ^ output41/Y (BUFx3_ASAP7_75t_SL)
+   0.42  175.40 ^ resp_msg[13] (out)
+         175.40   data arrival time
 
  220.00  220.00   clock core_clock (rise edge)
    0.00  220.00   clock network delay (ideal)
@@ -347,9 +151,9 @@ Path Type: max
          176.00   data required time
 ---------------------------------------------------------
          176.00   data required time
-        -178.63   data arrival time
+        -175.40   data arrival time
 ---------------------------------------------------------
-          -2.63   slack (VIOLATED)
+           0.60   slack (MET)
 
 
 Startpoint: dpath.a_reg.out[4]$_DFFE_PP_
@@ -364,19 +168,18 @@ Path Type: max
    0.00    0.00   clock network delay (ideal)
    0.00    0.00 ^ dpath.a_reg.out[4]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_SL)
   26.45   26.45 ^ dpath.a_reg.out[4]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_SL)
-   4.71   31.16 v _355_/Y (INVx2_ASAP7_75t_SL)
-   8.50   39.65 ^ _572_/CON (HAxp5_ASAP7_75t_SL)
-  11.90   51.55 v _572_/SN (HAxp5_ASAP7_75t_SL)
-  13.52   65.07 v place85/Y (BUFx3_ASAP7_75t_SL)
-  12.75   77.83 v _312_/Y (OA21x2_ASAP7_75t_SL)
-  22.17   99.99 v _395_/Y (OA211x2_ASAP7_75t_SL)
-  16.47  116.47 v _400_/Y (OA21x2_ASAP7_75t_SL)
-  16.16  132.63 v _402_/Y (AO21x2_ASAP7_75t_SL)
-  15.66  148.29 v _417_/Y (AO32x1_ASAP7_75t_SL)
-  19.51  167.79 ^ _418_/Y (XOR2x2_ASAP7_75t_SL)
-  10.42  178.21 ^ output41/Y (BUFx3_ASAP7_75t_SL)
-   0.42  178.63 ^ resp_msg[13] (out)
-         178.63   data arrival time
+   4.84   31.28 v _355_/Y (INVx2_ASAP7_75t_SL)
+  16.91   48.20 v _572_/SN (HAxp5_ASAP7_75t_SL)
+  13.59   61.78 v place85/Y (BUFx3_ASAP7_75t_SL)
+  13.26   75.04 v _394_/Y (OR3x1_ASAP7_75t_SL)
+  22.07   97.11 v _395_/Y (OA211x2_ASAP7_75t_SL)
+  16.47  113.58 v _400_/Y (OA21x2_ASAP7_75t_SL)
+  15.89  129.47 v _402_/Y (AO21x2_ASAP7_75t_SL)
+  15.58  145.05 v _417_/Y (AO32x1_ASAP7_75t_SL)
+  19.51  164.56 ^ _418_/Y (XOR2x2_ASAP7_75t_SL)
+  10.42  174.98 ^ output41/Y (BUFx3_ASAP7_75t_SL)
+   0.42  175.40 ^ resp_msg[13] (out)
+         175.40   data arrival time
 
  220.00  220.00   clock core_clock (rise edge)
    0.00  220.00   clock network delay (ideal)
@@ -385,9 +188,9 @@ Path Type: max
          176.00   data required time
 ---------------------------------------------------------
          176.00   data required time
-        -178.63   data arrival time
+        -175.40   data arrival time
 ---------------------------------------------------------
-          -2.63   slack (VIOLATED)
+           0.60   slack (MET)
 
 
 Startpoint: dpath.a_reg.out[4]$_DFFE_PP_
@@ -402,19 +205,18 @@ Path Type: max
    0.00    0.00   clock network delay (ideal)
    0.00    0.00 ^ dpath.a_reg.out[4]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_SL)
   26.45   26.45 ^ dpath.a_reg.out[4]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_SL)
-   4.71   31.16 v _355_/Y (INVx2_ASAP7_75t_SL)
-   8.50   39.65 ^ _572_/CON (HAxp5_ASAP7_75t_SL)
-  11.90   51.55 v _572_/SN (HAxp5_ASAP7_75t_SL)
-  13.52   65.07 v place85/Y (BUFx3_ASAP7_75t_SL)
-  12.75   77.83 v _312_/Y (OA21x2_ASAP7_75t_SL)
-  22.17   99.99 v _395_/Y (OA211x2_ASAP7_75t_SL)
-  16.47  116.47 v _400_/Y (OA21x2_ASAP7_75t_SL)
-  16.16  132.63 v _402_/Y (AO21x2_ASAP7_75t_SL)
-  15.66  148.29 v _417_/Y (AO32x1_ASAP7_75t_SL)
-  19.51  167.79 ^ _418_/Y (XOR2x2_ASAP7_75t_SL)
-  10.42  178.21 ^ output41/Y (BUFx3_ASAP7_75t_SL)
-   0.42  178.63 ^ resp_msg[13] (out)
-         178.63   data arrival time
+   4.84   31.28 v _355_/Y (INVx2_ASAP7_75t_SL)
+  16.91   48.20 v _572_/SN (HAxp5_ASAP7_75t_SL)
+  13.59   61.78 v place85/Y (BUFx3_ASAP7_75t_SL)
+  13.26   75.04 v _394_/Y (OR3x1_ASAP7_75t_SL)
+  22.07   97.11 v _395_/Y (OA211x2_ASAP7_75t_SL)
+  16.47  113.58 v _400_/Y (OA21x2_ASAP7_75t_SL)
+  15.89  129.47 v _402_/Y (AO21x2_ASAP7_75t_SL)
+  15.58  145.05 v _417_/Y (AO32x1_ASAP7_75t_SL)
+  19.51  164.56 ^ _418_/Y (XOR2x2_ASAP7_75t_SL)
+  10.42  174.98 ^ output41/Y (BUFx3_ASAP7_75t_SL)
+   0.42  175.40 ^ resp_msg[13] (out)
+         175.40   data arrival time
 
  220.00  220.00   clock core_clock (rise edge)
    0.00  220.00   clock network delay (ideal)
@@ -423,12 +225,80 @@ Path Type: max
          176.00   data required time
 ---------------------------------------------------------
          176.00   data required time
-        -178.63   data arrival time
+        -175.40   data arrival time
 ---------------------------------------------------------
-          -2.63   slack (VIOLATED)
+           0.60   slack (MET)
 
 
-Startpoint: dpath.a_reg.out[4]$_DFFE_PP_
+Startpoint: dpath.b_reg.out[10]$_DFFE_PP_
+            (rising edge-triggered flip-flop clocked by core_clock)
+Endpoint: resp_msg[15] (output port clocked by core_clock)
+Path Group: core_clock
+Path Type: max
+
+  Delay    Time   Description
+---------------------------------------------------------
+   0.00    0.00   clock core_clock (rise edge)
+   0.00    0.00   clock network delay (ideal)
+   0.00    0.00 ^ dpath.b_reg.out[10]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_SL)
+  30.71   30.71 v dpath.b_reg.out[10]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_SL)
+  29.68   60.39 v _566_/SN (HAxp5_ASAP7_75t_SL)
+  26.71   87.10 v _390_/Y (OA21x2_ASAP7_75t_R)
+  19.32  106.42 v _434_/Y (AND2x2_ASAP7_75t_R)
+  19.72  126.13 v _435_/Y (AO221x1_ASAP7_75t_R)
+  18.08  144.21 v _436_/Y (OA21x2_ASAP7_75t_R)
+  19.39  163.60 ^ _437_/Y (XOR2x2_ASAP7_75t_SL)
+  11.07  174.67 ^ output43/Y (BUFx3_ASAP7_75t_SL)
+   0.70  175.36 ^ resp_msg[15] (out)
+         175.36   data arrival time
+
+ 220.00  220.00   clock core_clock (rise edge)
+   0.00  220.00   clock network delay (ideal)
+   0.00  220.00   clock reconvergence pessimism
+ -44.00  176.00   output external delay
+         176.00   data required time
+---------------------------------------------------------
+         176.00   data required time
+        -175.36   data arrival time
+---------------------------------------------------------
+           0.64   slack (MET)
+
+
+Startpoint: dpath.b_reg.out[10]$_DFFE_PP_
+            (rising edge-triggered flip-flop clocked by core_clock)
+Endpoint: resp_msg[15] (output port clocked by core_clock)
+Path Group: core_clock
+Path Type: max
+
+  Delay    Time   Description
+---------------------------------------------------------
+   0.00    0.00   clock core_clock (rise edge)
+   0.00    0.00   clock network delay (ideal)
+   0.00    0.00 ^ dpath.b_reg.out[10]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_SL)
+  30.71   30.71 v dpath.b_reg.out[10]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_SL)
+  29.68   60.39 v _566_/SN (HAxp5_ASAP7_75t_SL)
+  26.71   87.10 v _390_/Y (OA21x2_ASAP7_75t_R)
+  19.32  106.42 v _434_/Y (AND2x2_ASAP7_75t_R)
+  19.72  126.13 v _435_/Y (AO221x1_ASAP7_75t_R)
+  18.08  144.21 v _436_/Y (OA21x2_ASAP7_75t_R)
+  19.39  163.60 ^ _437_/Y (XOR2x2_ASAP7_75t_SL)
+  11.07  174.67 ^ output43/Y (BUFx3_ASAP7_75t_SL)
+   0.70  175.36 ^ resp_msg[15] (out)
+         175.36   data arrival time
+
+ 220.00  220.00   clock core_clock (rise edge)
+   0.00  220.00   clock network delay (ideal)
+   0.00  220.00   clock reconvergence pessimism
+ -44.00  176.00   output external delay
+         176.00   data required time
+---------------------------------------------------------
+         176.00   data required time
+        -175.36   data arrival time
+---------------------------------------------------------
+           0.64   slack (MET)
+
+
+Startpoint: dpath.a_reg.out[3]$_DFFE_PP_
             (rising edge-triggered flip-flop clocked by core_clock)
 Endpoint: resp_msg[13] (output port clocked by core_clock)
 Path Group: core_clock
@@ -438,21 +308,21 @@ Path Type: max
 ---------------------------------------------------------
    0.00    0.00   clock core_clock (rise edge)
    0.00    0.00   clock network delay (ideal)
-   0.00    0.00 ^ dpath.a_reg.out[4]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_SL)
-  26.45   26.45 ^ dpath.a_reg.out[4]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_SL)
-   4.71   31.16 v _355_/Y (INVx2_ASAP7_75t_SL)
-   8.50   39.65 ^ _572_/CON (HAxp5_ASAP7_75t_SL)
-  11.90   51.55 v _572_/SN (HAxp5_ASAP7_75t_SL)
-  13.52   65.07 v place85/Y (BUFx3_ASAP7_75t_SL)
-  12.75   77.83 v _312_/Y (OA21x2_ASAP7_75t_SL)
-  22.17   99.99 v _395_/Y (OA211x2_ASAP7_75t_SL)
-  16.47  116.47 v _400_/Y (OA21x2_ASAP7_75t_SL)
-  16.16  132.63 v _402_/Y (AO21x2_ASAP7_75t_SL)
-  15.66  148.29 v _417_/Y (AO32x1_ASAP7_75t_SL)
-  19.51  167.79 ^ _418_/Y (XOR2x2_ASAP7_75t_SL)
-  10.42  178.21 ^ output41/Y (BUFx3_ASAP7_75t_SL)
-   0.42  178.63 ^ resp_msg[13] (out)
-         178.63   data arrival time
+   0.00    0.00 ^ dpath.a_reg.out[3]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_SL)
+  26.39   26.39 ^ dpath.a_reg.out[3]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_SL)
+   4.55   30.94 v _356_/Y (INVx2_ASAP7_75t_SL)
+  10.73   41.67 ^ _573_/CON (HAxp5_ASAP7_75t_SL)
+   6.59   48.26 v _573_/SN (HAxp5_ASAP7_75t_SL)
+  13.03   61.29 v place84/Y (BUFx3_ASAP7_75t_SL)
+  13.42   74.71 v _394_/Y (OR3x1_ASAP7_75t_SL)
+  22.07   96.78 v _395_/Y (OA211x2_ASAP7_75t_SL)
+  16.47  113.25 v _400_/Y (OA21x2_ASAP7_75t_SL)
+  15.89  129.14 v _402_/Y (AO21x2_ASAP7_75t_SL)
+  15.58  144.72 v _417_/Y (AO32x1_ASAP7_75t_SL)
+  19.51  164.22 ^ _418_/Y (XOR2x2_ASAP7_75t_SL)
+  10.42  174.65 ^ output41/Y (BUFx3_ASAP7_75t_SL)
+   0.42  175.07 ^ resp_msg[13] (out)
+         175.07   data arrival time
 
  220.00  220.00   clock core_clock (rise edge)
    0.00  220.00   clock network delay (ideal)
@@ -461,8 +331,122 @@ Path Type: max
          176.00   data required time
 ---------------------------------------------------------
          176.00   data required time
-        -178.63   data arrival time
+        -175.07   data arrival time
 ---------------------------------------------------------
-          -2.63   slack (VIOLATED)
+           0.93   slack (MET)
+
+
+Startpoint: dpath.a_reg.out[3]$_DFFE_PP_
+            (rising edge-triggered flip-flop clocked by core_clock)
+Endpoint: resp_msg[13] (output port clocked by core_clock)
+Path Group: core_clock
+Path Type: max
+
+  Delay    Time   Description
+---------------------------------------------------------
+   0.00    0.00   clock core_clock (rise edge)
+   0.00    0.00   clock network delay (ideal)
+   0.00    0.00 ^ dpath.a_reg.out[3]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_SL)
+  26.39   26.39 ^ dpath.a_reg.out[3]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_SL)
+   4.55   30.94 v _356_/Y (INVx2_ASAP7_75t_SL)
+  10.73   41.67 ^ _573_/CON (HAxp5_ASAP7_75t_SL)
+   6.59   48.26 v _573_/SN (HAxp5_ASAP7_75t_SL)
+  13.03   61.29 v place84/Y (BUFx3_ASAP7_75t_SL)
+  13.42   74.71 v _394_/Y (OR3x1_ASAP7_75t_SL)
+  22.07   96.78 v _395_/Y (OA211x2_ASAP7_75t_SL)
+  16.47  113.25 v _400_/Y (OA21x2_ASAP7_75t_SL)
+  15.89  129.14 v _402_/Y (AO21x2_ASAP7_75t_SL)
+  15.58  144.72 v _417_/Y (AO32x1_ASAP7_75t_SL)
+  19.51  164.22 ^ _418_/Y (XOR2x2_ASAP7_75t_SL)
+  10.42  174.65 ^ output41/Y (BUFx3_ASAP7_75t_SL)
+   0.42  175.07 ^ resp_msg[13] (out)
+         175.07   data arrival time
+
+ 220.00  220.00   clock core_clock (rise edge)
+   0.00  220.00   clock network delay (ideal)
+   0.00  220.00   clock reconvergence pessimism
+ -44.00  176.00   output external delay
+         176.00   data required time
+---------------------------------------------------------
+         176.00   data required time
+        -175.07   data arrival time
+---------------------------------------------------------
+           0.93   slack (MET)
+
+
+Startpoint: dpath.a_reg.out[3]$_DFFE_PP_
+            (rising edge-triggered flip-flop clocked by core_clock)
+Endpoint: resp_msg[13] (output port clocked by core_clock)
+Path Group: core_clock
+Path Type: max
+
+  Delay    Time   Description
+---------------------------------------------------------
+   0.00    0.00   clock core_clock (rise edge)
+   0.00    0.00   clock network delay (ideal)
+   0.00    0.00 ^ dpath.a_reg.out[3]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_SL)
+  26.39   26.39 ^ dpath.a_reg.out[3]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_SL)
+   4.55   30.94 v _356_/Y (INVx2_ASAP7_75t_SL)
+  10.73   41.67 ^ _573_/CON (HAxp5_ASAP7_75t_SL)
+   6.59   48.26 v _573_/SN (HAxp5_ASAP7_75t_SL)
+  13.03   61.29 v place84/Y (BUFx3_ASAP7_75t_SL)
+  13.42   74.71 v _394_/Y (OR3x1_ASAP7_75t_SL)
+  22.07   96.78 v _395_/Y (OA211x2_ASAP7_75t_SL)
+  16.47  113.25 v _400_/Y (OA21x2_ASAP7_75t_SL)
+  15.89  129.14 v _402_/Y (AO21x2_ASAP7_75t_SL)
+  15.58  144.72 v _417_/Y (AO32x1_ASAP7_75t_SL)
+  19.51  164.22 ^ _418_/Y (XOR2x2_ASAP7_75t_SL)
+  10.42  174.65 ^ output41/Y (BUFx3_ASAP7_75t_SL)
+   0.42  175.07 ^ resp_msg[13] (out)
+         175.07   data arrival time
+
+ 220.00  220.00   clock core_clock (rise edge)
+   0.00  220.00   clock network delay (ideal)
+   0.00  220.00   clock reconvergence pessimism
+ -44.00  176.00   output external delay
+         176.00   data required time
+---------------------------------------------------------
+         176.00   data required time
+        -175.07   data arrival time
+---------------------------------------------------------
+           0.93   slack (MET)
+
+
+Startpoint: dpath.a_reg.out[3]$_DFFE_PP_
+            (rising edge-triggered flip-flop clocked by core_clock)
+Endpoint: resp_msg[13] (output port clocked by core_clock)
+Path Group: core_clock
+Path Type: max
+
+  Delay    Time   Description
+---------------------------------------------------------
+   0.00    0.00   clock core_clock (rise edge)
+   0.00    0.00   clock network delay (ideal)
+   0.00    0.00 ^ dpath.a_reg.out[3]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_SL)
+  26.39   26.39 ^ dpath.a_reg.out[3]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_SL)
+   4.55   30.94 v _356_/Y (INVx2_ASAP7_75t_SL)
+  10.73   41.67 ^ _573_/CON (HAxp5_ASAP7_75t_SL)
+   6.59   48.26 v _573_/SN (HAxp5_ASAP7_75t_SL)
+  13.03   61.29 v place84/Y (BUFx3_ASAP7_75t_SL)
+  13.42   74.71 v _394_/Y (OR3x1_ASAP7_75t_SL)
+  22.07   96.78 v _395_/Y (OA211x2_ASAP7_75t_SL)
+  16.47  113.25 v _400_/Y (OA21x2_ASAP7_75t_SL)
+  15.89  129.14 v _402_/Y (AO21x2_ASAP7_75t_SL)
+  15.58  144.72 v _417_/Y (AO32x1_ASAP7_75t_SL)
+  19.51  164.22 ^ _418_/Y (XOR2x2_ASAP7_75t_SL)
+  10.42  174.65 ^ output41/Y (BUFx3_ASAP7_75t_SL)
+   0.42  175.07 ^ resp_msg[13] (out)
+         175.07   data arrival time
+
+ 220.00  220.00   clock core_clock (rise edge)
+   0.00  220.00   clock network delay (ideal)
+   0.00  220.00   clock reconvergence pessimism
+ -44.00  176.00   output external delay
+         176.00   data required time
+---------------------------------------------------------
+         176.00   data required time
+        -175.07   data arrival time
+---------------------------------------------------------
+           0.93   slack (MET)
 
 

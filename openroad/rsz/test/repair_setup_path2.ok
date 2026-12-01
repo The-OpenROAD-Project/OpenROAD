@@ -46,13 +46,13 @@
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
        0* |       0 |       0 |        0 |      0 |     0 |    +0.0% | -184.565 |    -1425.4 |     13 | capture_17/D
-      63* |       9 |      27 |        4 |      0 |     3 |    +0.5% |  -35.341 |     -191.4 |     13 | capture_19/D
-    final |       9 |      46 |        4 |      0 |     3 |    +0.5% |  -32.847 |     -161.4 |      7 | capture_19/D
+      62* |       9 |      28 |        4 |      0 |     2 |    +0.5% |  -27.550 |     -139.8 |     13 | capture_19/D
+    final |       9 |      43 |        4 |      0 |     2 |    +0.5% |  -24.818 |     -112.1 |      6 | capture_19/D
 ------------------------------------------------------------------------------------------------------------------------------
 [INFO RSZ-0059] Removed 9 buffers.
 [INFO RSZ-0040] Inserted 4 buffers.
-[INFO RSZ-0051] Resized 46 instances: 11 up, 0 up match, 0 down, 35 VT
-[INFO RSZ-0043] Swapped pins on 3 instances.
+[INFO RSZ-0051] Resized 43 instances: 12 up, 0 up match, 0 down, 31 VT
+[INFO RSZ-0043] Swapped pins on 2 instances.
 [WARNING RSZ-0062] Unable to repair all setup violations.
 Startpoint: launch_4 (rising edge-triggered flip-flop clocked by clk)
 Endpoint: capture_19 (rising edge-triggered flip-flop clocked by clk)
@@ -70,15 +70,15 @@ Path Type: max
    5.4281   84.3200 v inst3/Y (NOR2x1p5_ASAP7_75t_SL)
   11.0459   95.3659 ^ inst4/Y (OAI21x1_ASAP7_75t_SL)
    8.8637  104.2297 v inst5/Y (NAND3x1_ASAP7_75t_SL)
-   8.2550  112.4846 ^ inst6/Y (NAND2x2_ASAP7_75t_SL)
-  17.8744  130.3591 v inst7/CON (HAxp5_ASAP7_75t_SL)
-  18.9316  149.2906 ^ inst7/SN (HAxp5_ASAP7_75t_SL)
-  14.0993  163.3899 v inst8/Y (INVx1_ASAP7_75t_SL)
-  22.5446  185.9345 ^ inst9/Y (NAND3x2_ASAP7_75t_SL)
-  10.3220  196.2565 v inst10/Y (NAND2x2_ASAP7_75t_SL)
-  20.7241  216.9806 ^ inst10_neighbor0/Y (OAI21x1_ASAP7_75t_SL)
-   6.3497  223.3303 ^ capture_19/D (DFFHQx4_ASAP7_75t_SL)
-           223.3303   data arrival time
+   8.3371  112.5667 ^ inst6/Y (NAND2x2_ASAP7_75t_SL)
+  17.8744  130.4411 v inst7/CON (HAxp5_ASAP7_75t_SL)
+  11.0148  141.4559 ^ inst7/SN (HAxp5_ASAP7_75t_SL)
+  14.0705  155.5264 v inst8/Y (INVx1_ASAP7_75t_SL)
+  22.3916  177.9180 ^ inst9/Y (NAND3x2_ASAP7_75t_SL)
+  10.3159  188.2339 v inst10/Y (NAND2x2_ASAP7_75t_SL)
+  20.7175  208.9514 ^ inst10_neighbor0/Y (OAI21x1_ASAP7_75t_SL)
+   6.3497  215.3011 ^ capture_19/D (DFFHQx4_ASAP7_75t_SL)
+           215.3011   data arrival time
 
  200.0000  200.0000   clock clk (rise edge)
    0.0000  200.0000   clock network delay (ideal)
@@ -88,8 +88,8 @@ Path Type: max
            190.4830   data required time
 -------------------------------------------------------------
            190.4830   data required time
-          -223.3303   data arrival time
+          -215.3011   data arrival time
 -------------------------------------------------------------
-           -32.8473   slack (VIOLATED)
+           -24.8181   slack (VIOLATED)
 
 

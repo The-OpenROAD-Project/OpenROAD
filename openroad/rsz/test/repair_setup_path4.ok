@@ -46,13 +46,13 @@
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
        0* |       0 |       0 |        0 |      0 |     0 |    +0.0% | -375.692 |   -11554.6 |     58 | capture_76/D
-     199* |      12 |      91 |       15 |      4 |     8 |    +0.8% |   -6.254 |      -50.6 |     58 | capture_98/D
-    final |      12 |     105 |       15 |      4 |     8 |    +0.8% |   -6.467 |      -18.1 |      5 | capture_98/D
+     175* |       8 |      84 |       14 |      4 |     7 |    +0.9% |   -0.340 |       -0.5 |     58 | capture_98/D
+    final |       8 |      87 |       14 |      4 |     7 |    +0.9% |   -0.526 |       -0.5 |      1 | capture_98/D
 ------------------------------------------------------------------------------------------------------------------------------
-[INFO RSZ-0059] Removed 12 buffers.
-[INFO RSZ-0040] Inserted 15 buffers.
-[INFO RSZ-0051] Resized 105 instances: 30 up, 0 up match, 0 down, 75 VT
-[INFO RSZ-0043] Swapped pins on 8 instances.
+[INFO RSZ-0059] Removed 8 buffers.
+[INFO RSZ-0040] Inserted 14 buffers.
+[INFO RSZ-0051] Resized 87 instances: 27 up, 0 up match, 0 down, 60 VT
+[INFO RSZ-0043] Swapped pins on 7 instances.
 [INFO RSZ-0049] Cloned 4 instances.
 [WARNING RSZ-0062] Unable to repair all setup violations.
 Startpoint: launch_125 (rising edge-triggered flip-flop clocked by clk)
@@ -75,30 +75,31 @@ Path Type: max
   17.6378  157.4085 ^ inst9/Y (OA22x2_ASAP7_75t_SL)
   31.3897  188.7981 ^ inst10/Y (AND4x2_ASAP7_75t_SL)
   13.1361  201.9342 v inst11/Y (INVx3_ASAP7_75t_SL)
-  12.5116  214.4458 ^ inst12/CON (HAxp5_ASAP7_75t_SL)
-  23.1428  237.5885 v inst12/SN (HAxp5_ASAP7_75t_SL)
-  16.1038  253.6924 v inst13/Y (OR2x2_ASAP7_75t_SL)
-  14.3473  268.0397 v inst14/Y (OA21x2_ASAP7_75t_SL)
-   7.4337  275.4734 ^ inst15/Y (OAI21x1_ASAP7_75t_SL)
-  12.0426  287.5161 ^ inst16/Y (AO21x2_ASAP7_75t_SL)
-  11.8494  299.3654 ^ inst17/Y (AO21x1_ASAP7_75t_SL)
-  17.8778  317.2432 v inst18/Y (XNOR2x2_ASAP7_75t_SL)
-  21.0725  338.3158 v inst19/Y (AO222x2_ASAP7_75t_SL)
-  18.9518  357.2675 v inst20/Y (AO21x2_ASAP7_75t_SL)
-  18.5204  375.7880 v inst21/Y (BUFx12f_ASAP7_75t_SL)
-  33.8136  409.6015 v inst22/Y (BUFx12f_ASAP7_75t_SL)
-  31.2066  440.8081 ^ inst23/Y (NAND2x2_ASAP7_75t_SL)
-  13.5379  454.3460 ^ rebuffer2/Y (BUFx12f_ASAP7_75t_SL)
-  23.7941  478.1400 v inst24/Y (OAI21x1_ASAP7_75t_SL)
-  23.3185  501.4586 v inst25/Y (AO21x2_ASAP7_75t_SL)
-  33.1066  534.5652 v inst26/Y (AO21x1_ASAP7_75t_SL)
-   7.2534  541.8186 ^ inst27/Y (AOI21x1_ASAP7_75t_SL)
-   4.9207  546.7393 v inst28/Y (OAI21x1_ASAP7_75t_SL)
-  17.9626  564.7019 v inst29/Y (OA21x2_ASAP7_75t_SL)
-  35.6054  600.3073 v inst30/Y (BUFx12f_ASAP7_75t_SL)
-  30.9171  631.2244 v inst30_neighbor1/Y (AO21x2_ASAP7_75t_SL)
-  15.2234  646.4478 v capture_98/D (DFFHQx4_ASAP7_75t_SL)
-           646.4478   data arrival time
+  12.4163  214.3505 ^ inst12/CON (HAxp5_ASAP7_75t_SL)
+   6.9059  221.2564 v inst12/SN (HAxp5_ASAP7_75t_SL)
+  13.5941  234.8505 v rebuffer1/Y (BUFx3_ASAP7_75t_SL)
+  12.9640  247.8146 v inst13/Y (OR2x2_ASAP7_75t_SL)
+  14.3106  262.1252 v inst14/Y (OA21x2_ASAP7_75t_SL)
+   7.4337  269.5589 ^ inst15/Y (OAI21x1_ASAP7_75t_SL)
+  12.0426  281.6015 ^ inst16/Y (AO21x2_ASAP7_75t_SL)
+  11.8494  293.4509 ^ inst17/Y (AO21x1_ASAP7_75t_SL)
+  17.8778  311.3287 v inst18/Y (XNOR2x2_ASAP7_75t_SL)
+  21.0725  332.4012 v inst19/Y (AO222x2_ASAP7_75t_SL)
+  18.9518  351.3530 v inst20/Y (AO21x2_ASAP7_75t_SL)
+  18.5204  369.8734 v inst21/Y (BUFx12f_ASAP7_75t_SL)
+  33.8136  403.6870 v inst22/Y (BUFx12f_ASAP7_75t_SL)
+  31.2066  434.8936 ^ inst23/Y (NAND2x2_ASAP7_75t_SL)
+  13.5379  448.4314 ^ rebuffer3/Y (BUFx12f_ASAP7_75t_SL)
+  23.7940  472.2254 v inst24/Y (OAI21x1_ASAP7_75t_SL)
+  23.3185  495.5439 v inst25/Y (AO21x2_ASAP7_75t_SL)
+  33.1066  528.6506 v inst26/Y (AO21x1_ASAP7_75t_SL)
+   7.2534  535.9040 ^ inst27/Y (AOI21x1_ASAP7_75t_SL)
+   4.9207  540.8246 v inst28/Y (OAI21x1_ASAP7_75t_SL)
+  17.9626  558.7873 v inst29/Y (OA21x2_ASAP7_75t_SL)
+  35.6032  594.3906 v inst30/Y (BUFx12f_ASAP7_75t_SL)
+  30.8921  625.2826 v inst30_neighbor1/Y (AO21x2_ASAP7_75t_SL)
+  15.2234  640.5060 v capture_98/D (DFFHQx4_ASAP7_75t_SL)
+           640.5060   data arrival time
 
  650.0000  650.0000   clock clk (rise edge)
    0.0000  650.0000   clock network delay (ideal)
@@ -108,8 +109,8 @@ Path Type: max
            639.9804   data required time
 -------------------------------------------------------------
            639.9804   data required time
-          -646.4478   data arrival time
+          -640.5060   data arrival time
 -------------------------------------------------------------
-            -6.4674   slack (VIOLATED)
+            -0.5256   slack (VIOLATED)
 
 

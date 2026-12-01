@@ -17,15 +17,15 @@ violating endpoints: 83 in all, 36 in the group (wns -93.530)
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
        0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |  -93.530 |    -2475.5 |     36 | dpath.a_reg.out\[7\]$_DFFE_PP_/D
-     184* |       0 |      43 |        5 |      3 |     5 |    +2.8% |   -7.252 |     -112.8 |     36 | dpath.a_reg.out\[7\]$_DFFE_PP_/D
-    final |       0 |      49 |        5 |      3 |    11 |    +2.8% |   -7.507 |      -95.7 |     26 | dpath.a_reg.out\[7\]$_DFFE_PP_/D
+     106* |       0 |      37 |        5 |      2 |     4 |    +2.3% |   -4.515 |      -30.3 |     36 | dpath.a_reg.out\[7\]$_DFFE_PP_/D
+    final |       0 |      40 |        5 |      2 |     4 |    +2.3% |   -4.753 |      -23.0 |     12 | dpath.a_reg.out\[7\]$_DFFE_PP_/D
 ------------------------------------------------------------------------------------------------------------------------------
 [INFO RSZ-0040] Inserted 5 buffers.
-[INFO RSZ-0051] Resized 49 instances: 12 up, 0 up match, 0 down, 37 VT
-[INFO RSZ-0043] Swapped pins on 11 instances.
-[INFO RSZ-0049] Cloned 3 instances.
+[INFO RSZ-0051] Resized 40 instances: 9 up, 0 up match, 0 down, 31 VT
+[INFO RSZ-0043] Swapped pins on 4 instances.
+[INFO RSZ-0049] Cloned 2 instances.
 [WARNING RSZ-0062] Unable to repair all setup violations.
-group after: 26 violating, wns -7.507, improved: 1
+group after: 12 violating, wns -4.753, improved: 1
 vt swaps: 1, off the group's paths: 0
 net still there: 0
 doomed_group names a net: 0
