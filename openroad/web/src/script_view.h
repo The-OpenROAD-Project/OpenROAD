@@ -196,6 +196,10 @@ class ScriptView : public GuiBackend
       view_->forget();
     }
     void inDbDftPreReset(odb::dbDft* /* dft */) override { view_->forget(); }
+    void inDbBlockClearBefore(odb::dbBlock* /* block */) override
+    {
+      view_->forget();
+    }
 
    private:
     ScriptView* view_;

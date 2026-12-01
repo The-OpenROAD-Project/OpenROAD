@@ -207,6 +207,8 @@ class dbBlockCallBackObj
   virtual void inDbBlockStreamOutBefore(dbBlock*) {}
   virtual void inDbBlockStreamOutAfter(dbBlock*) {}
   virtual void inDbBlockReadNetsBefore(dbBlock*) {}
+  // Before clear() empties the block, with its callbacks set aside.
+  virtual void inDbBlockClearBefore(dbBlock*) {}
   virtual void inDbBlockSetDieArea(dbBlock*) {}
   virtual void inDbBlockSetCoreArea(dbBlock*) {}
 
