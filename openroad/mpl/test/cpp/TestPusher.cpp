@@ -36,16 +36,16 @@ class TestPusher : public MplTest
 
   odb::dbBlock* block() { return db_->getChip()->getBlock(); }
 
-  // Returns a root MixedCluster with a StdCellCluster child that has a
+  // Returns a root Mixed cluster with a StdCell child that has a
   // non-zero area SoftMacro.  This prevents Pusher from treating the design
   // as a "single centralized macro array" and skipping the push entirely.
   std::unique_ptr<Cluster> makeRootWithStdCells()
   {
     auto root = std::make_unique<Cluster>(next_id_++, "root", &logger_);
-    root->setClusterType(MixedCluster);
+    root->setClusterKind(ClusterKind::kMixed);
 
     auto cluster = std::make_unique<Cluster>(next_id_++, "std_cells", &logger_);
-    cluster->setClusterType(StdCellCluster);
+    cluster->setClusterKind(ClusterKind::kStdCell);
     auto soft_macro = std::make_unique<SoftMacro>(cluster.get());
     soft_macro->setShapeF(macro_width_, macro_height_);
     cluster->setSoftMacro(std::move(soft_macro));
@@ -54,7 +54,7 @@ class TestPusher : public MplTest
     return root;
   }
 
-  // Appends a HardMacroCluster child to parent placed at (x, y).
+  // Appends a plain macro-kind cluster to parent placed at (x, y).
   // Returns the cluster's raw pointer.
   Cluster* addMacroCluster(Cluster* parent,
                            const std::string& name,
@@ -64,7 +64,7 @@ class TestPusher : public MplTest
                            int height)
   {
     auto cluster = std::make_unique<Cluster>(next_id_++, name, &logger_);
-    cluster->setClusterType(HardMacroCluster);
+    cluster->setClusterKind(ClusterKind::kMacro);
 
     // The SoftMaro is the physical absraction for a cluster, needed for the
     // cluster to have any meaningful spatical information
@@ -101,13 +101,13 @@ class TestPusher : public MplTest
   std::vector<std::unique_ptr<HardMacro>> hard_macro_storage_;
 };
 
-// When the root cluster is a HardMacroCluster (the design is entirely made
+// When the root cluster is a macro cluster (the design is entirely made
 // up of macros), pushMacrosToCoreBoundaries() returns immediately without
 // touching any macro.
 TEST_F(TestPusher, RootIsHardMacroCluster)
 {
   auto root = std::make_unique<Cluster>(next_id_++, "root", &logger_);
-  root->setClusterType(HardMacroCluster);
+  root->setClusterKind(ClusterKind::kMacro);
 
   auto hard_macro = std::make_unique<HardMacro>(odb::Point(10000, 10000),
                                                 "root_macro",
@@ -127,13 +127,13 @@ TEST_F(TestPusher, RootIsHardMacroCluster)
   EXPECT_EQ(raw_hard_macro->getY(), 10000);
 }
 
-// When the root has exactly one HardMacroCluster child and no MixedCluster
-// or non-zero StdCellCluster children, the design is treated as a single
+// When the root has exactly one macro cluster child and no mixed or
+// non-zero std cell children, the design is treated as a single
 // centralized macro array and no push is performed.
 TEST_F(TestPusher, SingleCentralizedMacroArray)
 {
   auto root = std::make_unique<Cluster>(next_id_++, "root", &logger_);
-  root->setClusterType(MixedCluster);
+  root->setClusterKind(ClusterKind::kMixed);
 
   addMacroCluster(root.get(), "macro_cluster", 10000, 200000);
   HardMacro* raw_hard_macro = hard_macro_storage_.back().get();
@@ -217,11 +217,11 @@ TEST_F(TestPusher, FixedMacroCluster)
 {
   auto root = makeRootWithStdCells();
 
-  // Build a HardMacroCluster backed by a FIRM dbInst so that
+  // Build a cluster backed by a FIRM dbInst so that
   // Cluster::setAsFixedMacro() can succeed (it requires isFixed() == true).
+  // setAsFixedMacro() below sets the cluster's kind to kMacroFixed.
   auto cluster
       = std::make_unique<Cluster>(next_id_++, "fixed_cluster", &logger_);
-  cluster->setClusterType(HardMacroCluster);
 
   odb::dbInst* inst = odb::dbInst::create(block(), master_, "fixed_inst");
   inst->setLocation(10000, 10000);

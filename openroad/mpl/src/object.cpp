@@ -116,14 +116,42 @@ void Cluster::setName(const std::string& name)
   name_ = name;
 }
 
-void Cluster::setClusterType(const ClusterType& cluster_type)
+void Cluster::setClusterKind(const ClusterKind& cluster_kind)
 {
-  type_ = cluster_type;
+  kind_ = cluster_kind;
 }
 
-ClusterType Cluster::getClusterType() const
+ClusterKind Cluster::getClusterKind() const
 {
-  return type_;
+  return kind_;
+}
+
+bool Cluster::isStdCellCluster() const
+{
+  return kind_ == ClusterKind::kStdCell;
+}
+
+bool Cluster::isMixedCluster() const
+{
+  return kind_ == ClusterKind::kMixed;
+}
+
+bool Cluster::isMacroCluster() const
+{
+  switch (kind_) {
+    case ClusterKind::kMacro:
+    case ClusterKind::kMacroFixed:
+    case ClusterKind::kMacroArray:
+    case ClusterKind::kMacroInterconnectedArray:
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool Cluster::isMacroOrIOCluster() const
+{
+  return isMacroCluster() || isIOCluster();
 }
 
 void Cluster::addDbModule(odb::dbModule* db_module)
@@ -195,43 +223,30 @@ void Cluster::clearHardMacros()
   hard_macros_.clear();
 }
 
-std::string Cluster::getClusterTypeString() const
+std::string Cluster::getClusterKindString() const
 {
-  std::string cluster_type;
-
-  if (is_io_bundle_) {
-    return "IO Bundle";
+  switch (kind_) {
+    case ClusterKind::kStdCell:
+      return "StdCell";
+    case ClusterKind::kMixed:
+      return "Mixed";
+    case ClusterKind::kMacro:
+    case ClusterKind::kMacroArray:
+    case ClusterKind::kMacroInterconnectedArray:
+      return "Macro";
+    case ClusterKind::kMacroFixed:
+      return "Fixed Macro";
+    case ClusterKind::kIOBundle:
+      return "IO Bundle";
+    case ClusterKind::kIOPad:
+      return "IO Pad";
+    case ClusterKind::kIOUnplacedConstrained:
+      return "Unplaced IOs";
+    case ClusterKind::kIOUnplacedUnconstrained:
+      return "Unconstrained IOs";
   }
 
-  if (is_cluster_of_unconstrained_io_pins_) {
-    return "Unconstrained IOs";
-  }
-
-  if (is_cluster_of_unplaced_io_pins_) {
-    return "Unplaced IOs";
-  }
-
-  if (is_io_pad_cluster_) {
-    return "IO Pad";
-  }
-
-  if (is_fixed_macro_) {
-    return "Fixed Macro";
-  }
-
-  switch (type_) {
-    case StdCellCluster:
-      cluster_type = "StdCell";
-      break;
-    case MixedCluster:
-      cluster_type = "Mixed";
-      break;
-    case HardMacroCluster:
-      cluster_type = "Macro";
-      break;
-  }
-
-  return cluster_type;
+  return "";
 }
 
 std::string Cluster::getIsLeafString() const
@@ -252,18 +267,18 @@ void Cluster::copyInstances(const Cluster& cluster)
   leaf_macros_.clear();
   hard_macros_.clear();
 
-  if (type_ == HardMacroCluster) {
+  if (isMacroCluster()) {
     leaf_macros_.insert(leaf_macros_.end(),
                         cluster.leaf_macros_.begin(),
                         cluster.leaf_macros_.end());
-  } else if (type_ == StdCellCluster) {
+  } else if (isStdCellCluster()) {
     leaf_std_cells_.insert(leaf_std_cells_.end(),
                            cluster.leaf_std_cells_.begin(),
                            cluster.leaf_std_cells_.end());
     db_modules_.insert(db_modules_.end(),
                        cluster.db_modules_.begin(),
                        cluster.db_modules_.end());
-  } else {  // type_ == MixedCluster
+  } else {  // Mixed cluster
     leaf_macros_.insert(leaf_macros_.end(),
                         cluster.leaf_macros_.begin(),
                         cluster.leaf_macros_.end());
@@ -282,52 +297,88 @@ void Cluster::setAsClusterOfUnplacedIOPins(
     const int height,
     const bool is_cluster_of_unconstrained_io_pins)
 {
-  is_cluster_of_unplaced_io_pins_ = true;
-  is_cluster_of_unconstrained_io_pins_ = is_cluster_of_unconstrained_io_pins;
+  kind_ = is_cluster_of_unconstrained_io_pins
+              ? ClusterKind::kIOUnplacedUnconstrained
+              : ClusterKind::kIOUnplacedConstrained;
   soft_macro_ = std::make_unique<SoftMacro>(pos, name_, width, height, this);
 }
 
 void Cluster::setAsIOPadCluster(const odb::Point& pos, int width, int height)
 {
-  is_io_pad_cluster_ = true;
+  kind_ = ClusterKind::kIOPad;
   soft_macro_ = std::make_unique<SoftMacro>(pos, name_, width, height, this);
 }
 
 void Cluster::setAsIOBundle(const odb::Point& pos, int width, int height)
 {
-  is_io_bundle_ = true;
+  kind_ = ClusterKind::kIOBundle;
   soft_macro_ = std::make_unique<SoftMacro>(pos, name_, width, height, this);
 }
 
 void Cluster::setAsFixedMacro(const HardMacro* hard_macro)
 {
-  is_fixed_macro_ = true;
+  kind_ = ClusterKind::kMacroFixed;
   soft_macro_ = std::make_unique<SoftMacro>(logger_, hard_macro);
 }
 
 bool Cluster::isIOCluster() const
 {
-  return is_cluster_of_unplaced_io_pins_ || is_io_pad_cluster_ || is_io_bundle_;
+  switch (kind_) {
+    case ClusterKind::kIOBundle:
+    case ClusterKind::kIOPad:
+    case ClusterKind::kIOUnplacedConstrained:
+    case ClusterKind::kIOUnplacedUnconstrained:
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool Cluster::isIOBundle() const
+{
+  return kind_ == ClusterKind::kIOBundle;
+}
+
+bool Cluster::isIOPadCluster() const
+{
+  return kind_ == ClusterKind::kIOPad;
 }
 
 bool Cluster::isClusterOfUnconstrainedIOPins() const
 {
-  return is_cluster_of_unconstrained_io_pins_;
+  return kind_ == ClusterKind::kIOUnplacedUnconstrained;
 }
 
 bool Cluster::isClusterOfUnplacedIOPins() const
 {
-  return is_cluster_of_unplaced_io_pins_;
+  return kind_ == ClusterKind::kIOUnplacedConstrained
+         || kind_ == ClusterKind::kIOUnplacedUnconstrained;
+}
+
+bool Cluster::isFixedMacro() const
+{
+  return kind_ == ClusterKind::kMacroFixed;
 }
 
 void Cluster::setAsArrayOfInterconnectedMacros()
 {
-  is_array_of_interconnected_macros_ = true;
+  kind_ = ClusterKind::kMacroInterconnectedArray;
 }
 
 bool Cluster::isArrayOfInterconnectedMacros() const
 {
-  return is_array_of_interconnected_macros_;
+  return kind_ == ClusterKind::kMacroInterconnectedArray;
+}
+
+void Cluster::setAsMacroArray()
+{
+  kind_ = ClusterKind::kMacroArray;
+}
+
+bool Cluster::isMacroArray() const
+{
+  return kind_ == ClusterKind::kMacroArray
+         || kind_ == ClusterKind::kMacroInterconnectedArray;
 }
 
 bool Cluster::isEmpty() const
@@ -354,7 +405,7 @@ const Metrics& Cluster::getMetrics() const
 
 int Cluster::getNumStdCell() const
 {
-  if (type_ == HardMacroCluster) {
+  if (isMacroCluster()) {
     return 0;
   }
   return metrics_.getNumStdCell();
@@ -362,7 +413,7 @@ int Cluster::getNumStdCell() const
 
 int Cluster::getNumMacro() const
 {
-  if (type_ == StdCellCluster) {
+  if (isStdCellCluster()) {
     return 0;
   }
   return metrics_.getNumMacro();
@@ -379,7 +430,7 @@ int64_t Cluster::getArea() const
 
 int64_t Cluster::getStdCellArea() const
 {
-  if (type_ == HardMacroCluster) {
+  if (isMacroCluster()) {
     return 0;
   }
 
@@ -388,7 +439,7 @@ int64_t Cluster::getStdCellArea() const
 
 int64_t Cluster::getMacroArea() const
 {
-  if (type_ == StdCellCluster) {
+  if (isStdCellCluster()) {
     return 0;
   }
 
@@ -998,8 +1049,7 @@ void SoftMacro::setWidth(int width)
   if (width <= 0 || area_ == 0
       || width_intervals_.size() != height_intervals_.size()
       || width_intervals_.empty() || cluster_ == nullptr
-      || cluster_->getClusterType() == HardMacroCluster
-      || cluster_->isIOCluster()) {
+      || cluster_->isMacroOrIOCluster()) {
     return;
   }
 
@@ -1026,8 +1076,7 @@ void SoftMacro::setHeight(int height)
   if (height <= 0 || area_ == 0
       || width_intervals_.size() != height_intervals_.size()
       || width_intervals_.empty() || cluster_ == nullptr
-      || cluster_->getClusterType() == HardMacroCluster
-      || cluster_->isIOCluster()) {
+      || cluster_->isMacroOrIOCluster()) {
     return;
   }
 
@@ -1053,8 +1102,7 @@ void SoftMacro::setArea(int64_t area)
 {
   if (area_ == 0 || width_intervals_.size() != height_intervals_.size()
       || width_intervals_.empty() || cluster_ == nullptr
-      || cluster_->getClusterType() == HardMacroCluster
-      || cluster_->isIOCluster()
+      || cluster_->isMacroOrIOCluster()
       || area <= (width_intervals_.front().min
                   * static_cast<int64_t>(height_intervals_.front().max))) {
     return;
@@ -1090,7 +1138,7 @@ void SoftMacro::setShapes(const TilingList& tilings, bool force)
 {
   if (!force
       && (tilings.empty() || cluster_ == nullptr
-          || cluster_->getClusterType() != HardMacroCluster)) {
+          || !cluster_->isMacroCluster())) {
     return;
   }
 
@@ -1113,8 +1161,7 @@ void SoftMacro::setShapes(const TilingList& tilings, bool force)
 void SoftMacro::setShapes(const IntervalList& width_intervals, int64_t area)
 {
   if (width_intervals.empty() || area <= 0 || cluster_ == nullptr
-      || cluster_->isIOCluster()
-      || cluster_->getClusterType() == HardMacroCluster) {
+      || cluster_->isMacroOrIOCluster()) {
     return;
   }
 
@@ -1163,7 +1210,7 @@ bool SoftMacro::isMacroCluster() const
   if (cluster_ == nullptr) {
     return false;
   }
-  return (cluster_->getClusterType() == HardMacroCluster);
+  return cluster_->isMacroCluster();
 }
 
 bool SoftMacro::isStdCellCluster() const
@@ -1172,7 +1219,7 @@ bool SoftMacro::isStdCellCluster() const
     return false;
   }
 
-  return (cluster_->getClusterType() == StdCellCluster);
+  return cluster_->isStdCellCluster();
 }
 
 int SoftMacro::getNumMacro() const
@@ -1220,11 +1267,11 @@ float SoftMacro::getMacroUtil() const
     return 0.0;
   }
 
-  if (cluster_->getClusterType() == HardMacroCluster) {
+  if (cluster_->isMacroCluster()) {
     return 1.0;
   }
 
-  if (cluster_->getClusterType() == MixedCluster) {
+  if (cluster_->isMixedCluster()) {
     return cluster_->getMacroArea() / static_cast<float>(area_);
   }
 
@@ -1237,7 +1284,7 @@ bool SoftMacro::isMixedCluster() const
     return false;
   }
 
-  return (cluster_->getClusterType() == MixedCluster);
+  return cluster_->isMixedCluster();
 }
 
 // Cluster support to identify if a fixed terminal correponds
@@ -1284,7 +1331,7 @@ void SoftMacro::reportShapeCurve(utl::Logger* logger) const
   logger->report("Name: {}", name_);
   logger->report("Has Cluster: {}", cluster_ != nullptr);
   if (cluster_) {
-    logger->report("Type: {}", cluster_->getClusterTypeString());
+    logger->report("Type: {}", cluster_->getClusterKindString());
   }
 
   std::string widths_text, heights_text;

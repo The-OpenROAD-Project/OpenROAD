@@ -35,14 +35,18 @@ void Pusher::fetchMacroClusters(Cluster* parent,
                                 std::vector<Cluster*>& macro_clusters)
 {
   for (auto& child : parent->getChildren()) {
-    if (child->getClusterType() == HardMacroCluster) {
+    if (child->isIOCluster()) {
+      continue;
+    }
+
+    if (child->isMacroCluster()) {
       macro_clusters.push_back(child.get());
 
       for (HardMacro* hard_macro : child->getHardMacros()) {
         hard_macros_.push_back(hard_macro);
       }
 
-    } else if (child->getClusterType() == MixedCluster) {
+    } else if (child->isMixedCluster()) {
       fetchMacroClusters(child.get(), macro_clusters);
     }
   }
@@ -51,7 +55,7 @@ void Pusher::fetchMacroClusters(Cluster* parent,
 void Pusher::pushMacrosToCoreBoundaries()
 {
   // Case in which the design has nothing but macros.
-  if (root_->getClusterType() == HardMacroCluster) {
+  if (root_->isMacroCluster()) {
     return;
   }
 
@@ -94,20 +98,19 @@ bool Pusher::designHasSingleCentralizedMacroArray()
   int macro_cluster_count = 0;
 
   for (auto& child : root_->getChildren()) {
-    switch (child->getClusterType()) {
-      case MixedCluster:
+    if (child->isIOCluster() || child->isMixedCluster()) {
+      return false;
+    }
+
+    if (child->isMacroCluster()) {
+      ++macro_cluster_count;
+    } else if (child->isStdCellCluster()) {
+      // Note: to check whether or not a std cell cluster is "tiny"
+      // we use the area of its SoftMacro abstraction, because the
+      // Cluster::getArea() will give us the actual std cell area
+      // of the instances from that cluster.
+      if (child->getSoftMacro()->getArea() != 0) {
         return false;
-      case HardMacroCluster:
-        ++macro_cluster_count;
-        break;
-      case StdCellCluster: {
-        // Note: to check whether or not a std cell cluster is "tiny"
-        // we use the area of its SoftMacro abstraction, because the
-        // Cluster::getArea() will give us the actual std cell area
-        // of the instances from that cluster.
-        if (child->getSoftMacro()->getArea() != 0) {
-          return false;
-        }
       }
     }
 
