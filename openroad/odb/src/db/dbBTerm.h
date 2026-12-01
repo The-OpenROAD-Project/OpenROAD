@@ -61,7 +61,7 @@ class _dbBTerm : public _dbObject
   bool operator==(const _dbBTerm& rhs) const;
   bool operator!=(const _dbBTerm& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbBTerm& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   // PERSISTANT-MEMBERS
   _dbBTermFlags flags_;
@@ -89,5 +89,19 @@ class _dbBTerm : public _dbObject
 
 dbOStream& operator<<(dbOStream& stream, const _dbBTerm& bterm);
 dbIStream& operator>>(dbIStream& stream, _dbBTerm& bterm);
+
+class dbBTerm;
+
+template <>
+struct dbImplType<dbBTerm>
+{
+  using type = _dbBTerm;
+};
+
+template <>
+struct dbPublicType<_dbBTerm>
+{
+  using type = dbBTerm;
+};
 
 }  // namespace odb

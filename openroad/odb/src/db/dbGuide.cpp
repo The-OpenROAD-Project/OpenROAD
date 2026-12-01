@@ -25,7 +25,6 @@ template class dbTable<_dbGuide>;
 
 bool _dbGuide::operator==(const _dbGuide& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (net_ != rhs.net_) {
     return false;
   }
@@ -52,7 +51,6 @@ bool _dbGuide::operator==(const _dbGuide& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbGuide::operator<(const _dbGuide& rhs) const
@@ -101,7 +99,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbGuide& obj)
   return stream;
 }
 
-void _dbGuide::collectMemInfo(MemInfo& info)
+void _dbGuide::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -123,29 +121,29 @@ Rect dbGuide::getBox() const
 
 dbTechLayer* dbGuide::getLayer() const
 {
-  _dbGuide* obj = (_dbGuide*) this;
+  const _dbGuide* obj = impl(this);
   auto tech = getDb()->getTech();
   return odb::dbTechLayer::getTechLayer(tech, obj->layer_);
 }
 
 dbTechLayer* dbGuide::getViaLayer() const
 {
-  _dbGuide* obj = (_dbGuide*) this;
+  const _dbGuide* obj = impl(this);
   auto tech = getDb()->getTech();
   return odb::dbTechLayer::getTechLayer(tech, obj->via_layer_);
 }
 
 bool dbGuide::isCongested() const
 {
-  _dbGuide* obj = (_dbGuide*) this;
+  const _dbGuide* obj = impl(this);
   return obj->is_congested_;
 }
 
 dbNet* dbGuide::getNet() const
 {
-  _dbGuide* obj = (_dbGuide*) this;
-  _dbBlock* block = (_dbBlock*) obj->getOwner();
-  return (dbNet*) block->net_tbl_->getPtr(obj->net_);
+  const _dbGuide* obj = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(obj->getOwner());
+  return pub(block->net_tbl_->getPtr(obj->net_));
 }
 
 dbGuide* dbGuide::create(dbNet* net,
@@ -154,8 +152,8 @@ dbGuide* dbGuide::create(dbNet* net,
                          Rect box,
                          bool is_congested)
 {
-  _dbNet* owner = (_dbNet*) net;
-  _dbBlock* block = (_dbBlock*) owner->getOwner();
+  _dbNet* owner = impl(net);
+  _dbBlock* block = static_cast<_dbBlock*>(owner->getOwner());
   _dbGuide* guide = block->guide_tbl_->create();
 
   debugPrint(block->getImpl()->getLogger(),
@@ -168,10 +166,8 @@ dbGuide* dbGuide::create(dbNet* net,
              box);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kCreateObject);
-    block->journal_->pushParam(dbGuideObj);
-    block->journal_->pushParam(guide->getOID());
-    block->journal_->endAction();
+    block->journal_->record(
+        dbJournal::kCreateObject, dbGuideObj, guide->getOID());
   }
 
   guide->layer_ = layer->getImpl()->getOID();
@@ -182,20 +178,20 @@ dbGuide* dbGuide::create(dbNet* net,
   guide->guide_next_ = owner->guides_;
   guide->is_jumper_ = false;
   owner->guides_ = guide->getOID();
-  return (dbGuide*) guide;
+  return pub(guide);
 }
 
 dbGuide* dbGuide::getGuide(dbBlock* block, uint32_t dbid)
 {
-  _dbBlock* owner = (_dbBlock*) block;
-  return (dbGuide*) owner->guide_tbl_->getPtr(dbid);
+  _dbBlock* owner = impl(block);
+  return pub(owner->guide_tbl_->getPtr(dbid));
 }
 
 void dbGuide::destroy(dbGuide* guide)
 {
-  _dbBlock* block = (_dbBlock*) guide->getImpl()->getOwner();
-  _dbNet* net = (_dbNet*) guide->getNet();
-  _dbGuide* _guide = (_dbGuide*) guide;
+  _dbBlock* block = static_cast<_dbBlock*>(guide->getImpl()->getOwner());
+  _dbNet* net = impl(guide->getNet());
+  _dbGuide* _guide = impl(guide);
 
   debugPrint(block->getImpl()->getLogger(),
              utl::ODB,
@@ -207,19 +203,18 @@ void dbGuide::destroy(dbGuide* guide)
              guide->getBox());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDeleteObject);
-    block->journal_->pushParam(dbGuideObj);
-    block->journal_->pushParam(net->getOID());
-    block->journal_->pushParam(_guide->box_.xMin());
-    block->journal_->pushParam(_guide->box_.yMin());
-    block->journal_->pushParam(_guide->box_.xMax());
-    block->journal_->pushParam(_guide->box_.yMax());
-    block->journal_->pushParam(_guide->layer_);
-    block->journal_->pushParam(_guide->via_layer_);
-    block->journal_->pushParam(_guide->is_congested_);
-    block->journal_->pushParam(_guide->is_jumper_);
-    block->journal_->pushParam(_guide->is_connect_to_term_);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kDeleteObject,
+                            dbGuideObj,
+                            net->getOID(),
+                            _guide->box_.xMin(),
+                            _guide->box_.yMin(),
+                            _guide->box_.xMax(),
+                            _guide->box_.yMax(),
+                            _guide->layer_,
+                            _guide->via_layer_,
+                            _guide->is_congested_,
+                            _guide->is_jumper_,
+                            _guide->is_connect_to_term_);
   }
 
   uint32_t id = _guide->getOID();
@@ -240,7 +235,7 @@ void dbGuide::destroy(dbGuide* guide)
   }
 
   dbProperty::destroyProperties(guide);
-  block->guide_tbl_->destroy((_dbGuide*) guide);
+  block->guide_tbl_->destroy(impl(guide));
 }
 
 dbSet<dbGuide>::iterator dbGuide::destroy(dbSet<dbGuide>::iterator& itr)
@@ -254,7 +249,7 @@ dbSet<dbGuide>::iterator dbGuide::destroy(dbSet<dbGuide>::iterator& itr)
 bool dbGuide::isJumper() const
 {
   bool is_jumper = false;
-  _dbGuide* guide = (_dbGuide*) this;
+  const _dbGuide* guide = impl(this);
   _dbDatabase* db = guide->getDatabase();
   if (db->isSchema(kSchemaHasJumpers)) {
     is_jumper = guide->is_jumper_;
@@ -264,7 +259,7 @@ bool dbGuide::isJumper() const
 
 void dbGuide::setIsJumper(bool jumper)
 {
-  _dbGuide* guide = (_dbGuide*) this;
+  _dbGuide* guide = impl(this);
   _dbDatabase* db = guide->getDatabase();
   if (db->isSchema(kSchemaHasJumpers)) {
     guide->is_jumper_ = jumper;
@@ -274,14 +269,14 @@ void dbGuide::setIsJumper(bool jumper)
 bool dbGuide::isConnectedToTerm() const
 {
   bool is_connected_to_term = false;
-  _dbGuide* guide = (_dbGuide*) this;
+  const _dbGuide* guide = impl(this);
   is_connected_to_term = guide->is_connect_to_term_;
   return is_connected_to_term;
 }
 
 void dbGuide::setIsConnectedToTerm(bool is_connected)
 {
-  _dbGuide* guide = (_dbGuide*) this;
+  _dbGuide* guide = impl(this);
   guide->is_connect_to_term_ = is_connected;
 }
 

@@ -3,12 +3,13 @@
 
 #include "dbInsertBuffer.h"
 
+#include <fmt/format.h>
+
 #include <cassert>
 #include <cstdint>
 #include <cstring>
 #include <functional>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 
@@ -464,7 +465,7 @@ dbNet* dbInsertBuffer::createNewFlatNet(
   //   This handles the case where remove_buffers merges two port-named nets,
   //   leaving a BTerm on a net with a different port's name.
 
-  std::string new_net_name = (new_net_base_name_) ? new_net_base_name_ : "net";
+  std::string new_net_name = new_net_base_name_ ? new_net_base_name_ : "net";
   dbNameUniquifyType new_net_uniquify = uniquify_;
 
   // Find the first BTerm in connected_terms (if any) to use its port name
@@ -481,7 +482,7 @@ dbNet* dbInsertBuffer::createNewFlatNet(
     std::string_view bterm_name{bterm->getConstName()};
 
     // Helper: generate a unique name to avoid collision with the port name.
-    auto make_avoidance_name = [&]() {
+    auto make_avoidance_name = [&] {
       return block_->makeNewNetName(
           target_module_, new_net_name.c_str(), dbNameUniquifyType::ALWAYS);
     };
@@ -639,7 +640,7 @@ bool dbInsertBuffer::checkAllLoadsAreTargets(
     }
 
     // Cycle detection
-    if (visited.find(net) != visited.end()) {
+    if (visited.contains(net)) {
       return true;
     }
     visited.insert(net);
@@ -648,7 +649,7 @@ bool dbInsertBuffer::checkAllLoadsAreTargets(
 
     // 1. Check ITerms
     for (dbITerm* iterm : net->getITerms()) {
-      if (load_pins.find(iterm) == load_pins.end()) {
+      if (!load_pins.contains(iterm)) {
         result = false;
         break;
       }
@@ -657,15 +658,14 @@ bool dbInsertBuffer::checkAllLoadsAreTargets(
     if (result) {
       // 2. ModITerms (down)
       for (dbModITerm* miterm : net->getModITerms()) {
-        if (dbModBTerm* child_bterm = miterm->getChildModBTerm()) {
-          if (child_bterm->getIoType() == dbIoType::INPUT
-              || child_bterm->getIoType() == dbIoType::INOUT) {
-            if (dbModNet* child_net = child_bterm->getModNet()) {
-              if (!worker(child_net)) {
-                result = false;
-                break;
-              }
-            }
+        if (dbModBTerm* child_bterm = miterm->getChildModBTerm();
+            child_bterm
+            && (child_bterm->getIoType() == dbIoType::INPUT
+                || child_bterm->getIoType() == dbIoType::INOUT)) {
+          if (dbModNet* child_net = child_bterm->getModNet();
+              child_net && !worker(child_net)) {
+            result = false;
+            break;
           }
         }
       }
@@ -677,11 +677,10 @@ bool dbInsertBuffer::checkAllLoadsAreTargets(
         if (modbterm->getIoType() == dbIoType::OUTPUT
             || modbterm->getIoType() == dbIoType::INOUT) {
           if (dbModITerm* parent_moditerm = modbterm->getParentModITerm()) {
-            if (dbModNet* parent_net = parent_moditerm->getModNet()) {
-              if (!worker(parent_net)) {
-                result = false;
-                break;
-              }
+            if (dbModNet* parent_net = parent_moditerm->getModNet();
+                parent_net && !worker(parent_net)) {
+              result = false;
+              break;
             }
           }
         }
@@ -716,8 +715,7 @@ void dbInsertBuffer::populateReusableModNets(
 
     // Initialize tracing from the leaf terminal's module
     dbObject* trace_obj = load_obj;
-    dbModule* trace_module
-        = static_cast<dbITerm*>(trace_obj)->getInst()->getModule();
+    dbModule* trace_module = getModule(trace_obj);
 
     // Climb the hierarchy until the target common ancestor module is reached
     while (trace_module != target_module_) {
@@ -935,7 +933,7 @@ bool dbInsertBuffer::stitchLoadToDriver(dbITerm* load_pin,
   if (current_module == target_module || !block_->getDb()->hasHierarchy()) {
     top_mod_iterm = nullptr;  // Already in same module, no hierarchy handling
   } else {
-    dbObject* load_obj = (dbObject*) load_pin;
+    dbObject* load_obj = static_cast<dbObject*>(load_pin);
     dbNet* load_net = load_pin->getNet();
     std::string base_name = block_->getBaseName(
         load_net ? load_net->getConstName() : net_->getConstName());
@@ -1206,16 +1204,15 @@ void dbInsertBuffer::connectPeerITerms(dbModule* mod,
              corresponding_flat_net->getITerms().size());
 
   for (dbITerm* peer_iterm : corresponding_flat_net->getITerms()) {
-    if (peer_iterm->getInst()->getModule() == mod) {
-      if (peer_iterm->getModNet() == nullptr) {
-        debugPrint(logger_,
-                   utl::ODB,
-                   "insert_buffer",
-                   3,
-                   "connectPeerITerms: connecting peer_iterm '{}'",
-                   peer_iterm->getName());
-        peer_iterm->connect(mod_net);
-      }
+    if ((peer_iterm->getInst()->getModule() == mod)
+        && (peer_iterm->getModNet() == nullptr)) {
+      debugPrint(logger_,
+                 utl::ODB,
+                 "insert_buffer",
+                 3,
+                 "connectPeerITerms: connecting peer_iterm '{}'",
+                 peer_iterm->getName());
+      peer_iterm->connect(mod_net);
     }
   }
 
@@ -1318,7 +1315,7 @@ void dbInsertBuffer::connectDifferentModule(dbObject* driver,
 
   dbNet* driver_net = getNet(driver);
   dbNet* load_net = getNet(load);
-  dbNet* corresponding_flat_net = (driver_net) ? driver_net : load_net;
+  dbNet* corresponding_flat_net = driver_net ? driver_net : load_net;
 
   // Trace UP from driver to LCA
   dbObject* driver_lca_obj = traceUp(
@@ -1570,13 +1567,7 @@ void dbInsertBuffer::rewireBufferLoadPins(
       // 1.2.2. Connect to a new modnet if driver & buf hiers are different
       dbObject* drvr = net_->getFirstDriverTerm();
       if (drvr) {
-        dbModule* drvr_mod = nullptr;
-        if (drvr->getObjectType() == dbITermObj) {
-          drvr_mod = static_cast<dbITerm*>(drvr)->getInst()->getModule();
-        } else if (drvr->getObjectType() == dbBTermObj) {
-          drvr_mod = block_->getTopModule();
-        }
-
+        dbModule* drvr_mod = getModule(drvr);
         if (drvr_mod != target_module_) {
           hierarchicalConnect(drvr, buf_input_iterm_);
           dlogConnectedBufferInputViaHierConnect(drvr);

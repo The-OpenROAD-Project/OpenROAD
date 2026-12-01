@@ -27,7 +27,7 @@ class _dbIsolation : public _dbObject
   bool operator==(const _dbIsolation& rhs) const;
   bool operator!=(const _dbIsolation& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbIsolation& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   char* name_;
   dbId<_dbIsolation> next_entry_;
@@ -41,5 +41,20 @@ class _dbIsolation : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbIsolation& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbIsolation& obj);
+
+class dbIsolation;
+
+template <>
+struct dbImplType<dbIsolation>
+{
+  using type = _dbIsolation;
+};
+
+template <>
+struct dbPublicType<_dbIsolation>
+{
+  using type = dbIsolation;
+};
+
 }  // namespace odb
    // Generator Code End Header

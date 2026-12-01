@@ -9,13 +9,13 @@
 
 #include "dbAccessPoint.h"
 #include "dbBlock.h"
-#include "dbBoxItr.h"
+#include "dbBoxItr.h"  // IWYU pragma: keep
 #include "dbCore.h"
 #include "dbDatabase.h"
 #include "dbMPinItr.h"
 #include "dbMTerm.h"
 #include "dbMaster.h"
-#include "dbPolygonItr.h"
+#include "dbPolygonItr.h"  // IWYU pragma: keep
 #include "dbTable.h"
 #include "dbVector.h"
 #include "odb/db.h"
@@ -93,36 +93,36 @@ void _dbMPin::addAccessPoint(uint32_t idx, _dbAccessPoint* ap)
 //
 ////////////////////////////////////////////////////////////////////
 
-dbMTerm* dbMPin::getMTerm()
+dbMTerm* dbMPin::getMTerm() const
 {
-  _dbMPin* pin = (_dbMPin*) this;
-  _dbMaster* master = (_dbMaster*) pin->getOwner();
-  return (dbMTerm*) master->mterm_tbl_->getPtr(pin->mterm_);
+  const _dbMPin* pin = impl(this);
+  _dbMaster* master = static_cast<_dbMaster*>(pin->getOwner());
+  return pub(master->mterm_tbl_->getPtr(pin->mterm_));
 }
 
-dbMaster* dbMPin::getMaster()
+dbMaster* dbMPin::getMaster() const
 {
-  return (dbMaster*) getImpl()->getOwner();
+  return static_cast<dbMaster*>(getImpl()->getOwner());
 }
 
-dbSet<dbBox> dbMPin::getGeometry(bool include_decomposed_polygons)
+dbSet<dbBox> dbMPin::getGeometry(bool include_decomposed_polygons) const
 {
-  _dbMPin* pin = (_dbMPin*) this;
-  _dbMaster* master = (_dbMaster*) pin->getOwner();
+  const _dbMPin* pin = impl(this);
+  _dbMaster* master = static_cast<_dbMaster*>(pin->getOwner());
   if (include_decomposed_polygons) {
     return dbSet<dbBox>(pin, master->box_itr_);
   }
   return dbSet<dbBox>(pin, master->pbox_box_itr_);
 }
 
-dbSet<dbPolygon> dbMPin::getPolygonGeometry()
+dbSet<dbPolygon> dbMPin::getPolygonGeometry() const
 {
-  _dbMPin* pin = (_dbMPin*) this;
-  _dbMaster* master = (_dbMaster*) pin->getOwner();
+  const _dbMPin* pin = impl(this);
+  _dbMaster* master = static_cast<_dbMaster*>(pin->getOwner());
   return dbSet<dbPolygon>(pin, master->pbox_itr_);
 }
 
-Rect dbMPin::getBBox()
+Rect dbMPin::getBBox() const
 {
   Rect bbox;
   bbox.mergeInit();
@@ -135,14 +135,14 @@ Rect dbMPin::getBBox()
 
 std::vector<std::vector<odb::dbAccessPoint*>> dbMPin::getPinAccess() const
 {
-  _dbMPin* pin = (_dbMPin*) this;
+  const _dbMPin* pin = impl(this);
   // TODO: fix for multi chip block heirarchy
-  _dbBlock* block = (_dbBlock*) getDb()->getChip()->getBlock();
+  _dbBlock* block = impl(getDb()->getChip()->getBlock());
   std::vector<std::vector<odb::dbAccessPoint*>> result;
   for (const auto& pa : pin->aps_) {
     result.emplace_back();
     for (const auto& ap : pa) {
-      result.back().push_back((dbAccessPoint*) block->ap_tbl_->getPtr(ap));
+      result.back().push_back(pub(block->ap_tbl_->getPtr(ap)));
     }
   }
   return result;
@@ -150,8 +150,8 @@ std::vector<std::vector<odb::dbAccessPoint*>> dbMPin::getPinAccess() const
 
 void dbMPin::clearPinAccess(const int pin_access_idx)
 {
-  _dbMPin* pin = (_dbMPin*) this;
-  _dbBlock* block = (_dbBlock*) getDb()->getChip()->getBlock();
+  _dbMPin* pin = impl(this);
+  _dbBlock* block = impl(getDb()->getChip()->getBlock());
   if (pin_access_idx < 0
       || pin->aps_.size() <= static_cast<std::size_t>(pin_access_idx)) {
     return;
@@ -159,29 +159,28 @@ void dbMPin::clearPinAccess(const int pin_access_idx)
   dbVector<dbId<_dbAccessPoint>> aps;
   aps.swap(pin->aps_[pin_access_idx]);
   for (const dbId<_dbAccessPoint>& ap : aps) {
-    odb::dbAccessPoint::destroy(
-        (odb::dbAccessPoint*) block->ap_tbl_->getPtr(ap));
+    odb::dbAccessPoint::destroy(pub(block->ap_tbl_->getPtr(ap)));
   }
 }
 
-dbMPin* dbMPin::create(dbMTerm* mterm_)
+dbMPin* dbMPin::create(dbMTerm* mterm)
 {
-  _dbMTerm* mterm = (_dbMTerm*) mterm_;
-  _dbMaster* master = (_dbMaster*) mterm->getOwner();
+  _dbMTerm* mterm_impl = impl(mterm);
+  _dbMaster* master = static_cast<_dbMaster*>(mterm_impl->getOwner());
   _dbMPin* mpin = master->mpin_tbl_->create();
-  mpin->mterm_ = mterm->getOID();
-  mpin->next_mpin_ = mterm->pins_;
-  mterm->pins_ = mpin->getOID();
-  return (dbMPin*) mpin;
+  mpin->mterm_ = mterm_impl->getOID();
+  mpin->next_mpin_ = mterm_impl->pins_;
+  mterm_impl->pins_ = mpin->getOID();
+  return pub(mpin);
 }
 
-dbMPin* dbMPin::getMPin(dbMaster* master_, uint32_t dbid_)
+dbMPin* dbMPin::getMPin(dbMaster* master, uint32_t oid)
 {
-  _dbMaster* master = (_dbMaster*) master_;
-  return (dbMPin*) master->mpin_tbl_->getPtr(dbid_);
+  _dbMaster* master_impl = impl(master);
+  return pub(master_impl->mpin_tbl_->getPtr(oid));
 }
 
-void _dbMPin::collectMemInfo(MemInfo& info)
+void _dbMPin::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);

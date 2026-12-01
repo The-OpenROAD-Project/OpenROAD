@@ -64,14 +64,14 @@ OpSpecId OperatorPool::intern(const OpSpec& spec)
   }
   // Entry points that take user data validate the spec first.
   assert(checkOpSpec(spec).ok());
-  absl::MutexLockMaybe lock(lockIfParallel());
+  absl::MutexLockMaybe lock(lockIfConcurrent());
   return internUnlocked(spec);
 }
 
 const OpSpec& OperatorPool::get(OpSpecId id) const
 {
   assert(id.isValid());
-  absl::MutexLockMaybe lock(lockIfParallel());
+  absl::MutexLockMaybe lock(lockIfConcurrent());
   return specAt(id);
 }
 
@@ -88,18 +88,18 @@ uint64_t OperatorPool::checksum(const OperatorKey& key,
 
 size_t OperatorPool::size() const
 {
-  absl::MutexLockMaybe lock(lockIfParallel());
+  absl::MutexLockMaybe lock(lockIfConcurrent());
   return count();
 }
 
 ModId OperatorPool::findModule(const OperatorKey& key) const
 {
   assert(key.generator_version >= 0);
-  // Parallel-write mode would make the result depend on thread order.
-  assert(!isParallelWrite()
-         && "OperatorPool::findModule() cannot be called in parallel write "
+  // Concurrent-write mode would make the result depend on thread order.
+  assert(!isConcurrentWrite()
+         && "OperatorPool::findModule() cannot be called in concurrent write "
             "mode");
-  absl::MutexLockMaybe lock(lockIfParallel());
+  absl::MutexLockMaybe lock(lockIfConcurrent());
   return cachedAt(key);
 }
 
@@ -118,7 +118,7 @@ void OperatorPool::cacheModule(const OperatorKey& key, ModId module)
   if (isReadOnly()) {
     return;
   }
-  absl::MutexLockMaybe lock(lockIfParallel());
+  absl::MutexLockMaybe lock(lockIfConcurrent());
   setModuleUnlocked(key, module);
 }
 
@@ -137,13 +137,13 @@ void OperatorPool::uncacheModule(ModId module)
   if (isReadOnly()) {
     return;
   }
-  absl::MutexLockMaybe lock(lockIfParallel());
+  absl::MutexLockMaybe lock(lockIfConcurrent());
   eraseModuleUnlocked(module);
 }
 
 int OperatorPool::numCachedModules() const
 {
-  absl::MutexLockMaybe lock(lockIfParallel());
+  absl::MutexLockMaybe lock(lockIfConcurrent());
   return cachedCount();
 }
 

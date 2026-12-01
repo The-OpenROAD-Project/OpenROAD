@@ -1069,13 +1069,8 @@ DbVia::ViaLayerShape DbGenerateStackedVia::generate(
       for (const odb::Rect& patch_rect :
            odb::geom::extractRectangles(patch_shapes)) {
         // add patch metal on layers between the bottom and top of the via stack
-        auto* patch_box = odb::dbSBox::create(wire,
-                                              add_to_layer,
-                                              patch_rect.xMin(),
-                                              patch_rect.yMin(),
-                                              patch_rect.xMax(),
-                                              patch_rect.yMax(),
-                                              odb::dbWireShapeType::DRCFILL);
+        auto* patch_box = odb::dbSBox::create(
+            wire, add_to_layer, patch_rect, odb::dbWireShapeType::DRCFILL);
         via_shapes.middle.insert({patch_rect, patch_box});
       }
     }
