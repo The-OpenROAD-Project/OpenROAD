@@ -16,7 +16,7 @@
 #include "odb/db.h"
 // User Code Begin Includes
 #include "dbCommon.h"
-#include "dbHashTable.hpp"
+#include "dbHashTable.hpp"  // IWYU pragma: keep
 // User Code End Includes
 namespace odb {
 template class dbTable<_dbTechLayerCutClassRule>;
@@ -24,7 +24,6 @@ template class dbTable<_dbTechLayerCutClassRule>;
 bool _dbTechLayerCutClassRule::operator==(
     const _dbTechLayerCutClassRule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.length_valid != rhs.flags_.length_valid) {
     return false;
   }
@@ -48,7 +47,6 @@ bool _dbTechLayerCutClassRule::operator==(
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbTechLayerCutClassRule::operator<(
@@ -94,7 +92,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbTechLayerCutClassRule& obj)
   return stream;
 }
 
-void _dbTechLayerCutClassRule::collectMemInfo(MemInfo& info)
+void _dbTechLayerCutClassRule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -107,7 +105,7 @@ void _dbTechLayerCutClassRule::collectMemInfo(MemInfo& info)
 _dbTechLayerCutClassRule::~_dbTechLayerCutClassRule()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 }
 
@@ -119,73 +117,84 @@ _dbTechLayerCutClassRule::~_dbTechLayerCutClassRule()
 
 const char* dbTechLayerCutClassRule::getName() const
 {
-  _dbTechLayerCutClassRule* obj = (_dbTechLayerCutClassRule*) this;
+  const _dbTechLayerCutClassRule* obj
+      = reinterpret_cast<const _dbTechLayerCutClassRule*>(this);
   return obj->name_;
 }
 
 void dbTechLayerCutClassRule::setWidth(int width)
 {
-  _dbTechLayerCutClassRule* obj = (_dbTechLayerCutClassRule*) this;
+  _dbTechLayerCutClassRule* obj
+      = reinterpret_cast<_dbTechLayerCutClassRule*>(this);
 
   obj->width_ = width;
 }
 
 int dbTechLayerCutClassRule::getWidth() const
 {
-  _dbTechLayerCutClassRule* obj = (_dbTechLayerCutClassRule*) this;
+  const _dbTechLayerCutClassRule* obj
+      = reinterpret_cast<const _dbTechLayerCutClassRule*>(this);
   return obj->width_;
 }
 
 void dbTechLayerCutClassRule::setLength(int length)
 {
-  _dbTechLayerCutClassRule* obj = (_dbTechLayerCutClassRule*) this;
+  _dbTechLayerCutClassRule* obj
+      = reinterpret_cast<_dbTechLayerCutClassRule*>(this);
 
   obj->length_ = length;
 }
 
 int dbTechLayerCutClassRule::getLength() const
 {
-  _dbTechLayerCutClassRule* obj = (_dbTechLayerCutClassRule*) this;
+  const _dbTechLayerCutClassRule* obj
+      = reinterpret_cast<const _dbTechLayerCutClassRule*>(this);
   return obj->length_;
 }
 
 void dbTechLayerCutClassRule::setNumCuts(int num_cuts)
 {
-  _dbTechLayerCutClassRule* obj = (_dbTechLayerCutClassRule*) this;
+  _dbTechLayerCutClassRule* obj
+      = reinterpret_cast<_dbTechLayerCutClassRule*>(this);
 
   obj->num_cuts_ = num_cuts;
 }
 
 int dbTechLayerCutClassRule::getNumCuts() const
 {
-  _dbTechLayerCutClassRule* obj = (_dbTechLayerCutClassRule*) this;
+  const _dbTechLayerCutClassRule* obj
+      = reinterpret_cast<const _dbTechLayerCutClassRule*>(this);
   return obj->num_cuts_;
 }
 
 void dbTechLayerCutClassRule::setLengthValid(bool length_valid)
 {
-  _dbTechLayerCutClassRule* obj = (_dbTechLayerCutClassRule*) this;
+  _dbTechLayerCutClassRule* obj
+      = reinterpret_cast<_dbTechLayerCutClassRule*>(this);
 
   obj->flags_.length_valid = length_valid;
 }
 
 bool dbTechLayerCutClassRule::isLengthValid() const
 {
-  _dbTechLayerCutClassRule* obj = (_dbTechLayerCutClassRule*) this;
+  const _dbTechLayerCutClassRule* obj
+      = reinterpret_cast<const _dbTechLayerCutClassRule*>(this);
 
   return obj->flags_.length_valid;
 }
 
 void dbTechLayerCutClassRule::setCutsValid(bool cuts_valid)
 {
-  _dbTechLayerCutClassRule* obj = (_dbTechLayerCutClassRule*) this;
+  _dbTechLayerCutClassRule* obj
+      = reinterpret_cast<_dbTechLayerCutClassRule*>(this);
 
   obj->flags_.cuts_valid = cuts_valid;
 }
 
 bool dbTechLayerCutClassRule::isCutsValid() const
 {
-  _dbTechLayerCutClassRule* obj = (_dbTechLayerCutClassRule*) this;
+  const _dbTechLayerCutClassRule* obj
+      = reinterpret_cast<const _dbTechLayerCutClassRule*>(this);
 
   return obj->flags_.cuts_valid;
 }
@@ -197,27 +206,27 @@ dbTechLayerCutClassRule* dbTechLayerCutClassRule::create(dbTechLayer* _layer,
   if (_layer->findTechLayerCutClassRule(name) != nullptr) {
     return nullptr;
   }
-  _dbTechLayer* layer = (_dbTechLayer*) _layer;
+  _dbTechLayer* layer = impl(_layer);
   _dbTechLayerCutClassRule* newrule = layer->cut_class_rules_tbl_->create();
   newrule->name_ = safe_strdup(name);
   layer->cut_class_rules_hash_.insert(newrule);
-  return ((dbTechLayerCutClassRule*) newrule);
+  return pub(newrule);
 }
 
 dbTechLayerCutClassRule* dbTechLayerCutClassRule::getTechLayerCutClassRule(
     dbTechLayer* inly,
     uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return (dbTechLayerCutClassRule*) layer->cut_class_rules_tbl_->getPtr(dbid);
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->cut_class_rules_tbl_->getPtr(dbid));
 }
 void dbTechLayerCutClassRule::destroy(dbTechLayerCutClassRule* rule)
 {
-  _dbTechLayerCutClassRule* _rule = (_dbTechLayerCutClassRule*) rule;
-  _dbTechLayer* layer = (_dbTechLayer*) _rule->getOwner();
+  _dbTechLayerCutClassRule* _rule = impl(rule);
+  _dbTechLayer* layer = static_cast<_dbTechLayer*>(_rule->getOwner());
   layer->cut_class_rules_hash_.remove(_rule);
   dbProperty::destroyProperties(rule);
-  layer->cut_class_rules_tbl_->destroy((_dbTechLayerCutClassRule*) rule);
+  layer->cut_class_rules_tbl_->destroy(impl(rule));
 }
 // User Code End dbTechLayerCutClassRulePublicMethods
 }  // namespace odb

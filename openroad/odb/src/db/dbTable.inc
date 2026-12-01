@@ -117,9 +117,26 @@ void dbTable<T, page_size>::clear()
 }
 
 template <class T, uint32_t page_size>
+template <class Owner>
+dbTable<T, page_size>::dbTable(_dbDatabase* db,
+                               Owner* owner,
+                               dbObjectTable* (Owner::*m)(dbObjectType),
+                               const dbObjectType type)
+    // dbObjectTable only calls m on owner, which is an Owner.
+    : dbTable(db, owner, static_cast<GetObjTbl_t>(m), type)
+{
+}
+
+template <class T, uint32_t page_size>
+dbTable<T, page_size>::dbTable(const dbObjectType type)
+    : dbTable(nullptr, nullptr, nullptr, type)
+{
+}
+
+template <class T, uint32_t page_size>
 dbTable<T, page_size>::dbTable(_dbDatabase* db,
                                dbObject* owner,
-                               dbObjectTable* (dbObject::*m)(dbObjectType),
+                               const GetObjTbl_t m,
                                const dbObjectType type)
     : dbObjectTable(db, owner, m, type, sizeof(T))
 {
@@ -428,7 +445,7 @@ uint32_t dbTable<T, page_size>::end(dbObject* /* unused: parent */) const
 }
 
 template <class T, uint32_t page_size>
-uint32_t dbTable<T, page_size>::next(uint32_t id, ...) const
+uint32_t dbTable<T, page_size>::next(uint32_t id, dbObject* /* parent */) const
 {
   assert(id != 0);
   ++id;
@@ -468,7 +485,7 @@ next_obj:
 }
 
 template <class T, uint32_t page_size>
-dbObject* dbTable<T, page_size>::getObject(uint32_t id, ...)
+dbObject* dbTable<T, page_size>::getObject(uint32_t id)
 {
   return getPtr(id);
 }
@@ -588,9 +605,15 @@ dbIStream& operator>>(dbIStream& stream, dbTable<T, page_size>& table)
   stream >> table.alloc_cnt_;
   stream >> table.free_list_;
 
+  if (table.page_cnt_ > table.page_tbl_size_) {
+    db->getLogger()->error(utl::ODB,
+                           570,
+                           "dbTable has {} pages but a page table of size {}",
+                           table.page_cnt_,
+                           table.page_tbl_size_);
+  }
   if (table.page_tbl_size_ == 0) {
     table.pages_ = nullptr;
-    assert(table.page_cnt_ == 0);
   } else {
     table.pages_ = new dbTablePage*[table.page_tbl_size_];
   }
@@ -677,7 +700,7 @@ bool dbTable<T, page_size>::operator==(const dbTable<T, page_size>& rhs) const
 }
 
 template <class T, uint32_t page_size>
-void dbTable<T, page_size>::collectMemInfo(MemInfo& info)
+void dbTable<T, page_size>::collectMemInfo(MemInfo& info) const
 {
   for (int i = bottom_idx_; i <= top_idx_; ++i) {
     if (validId(i)) {
