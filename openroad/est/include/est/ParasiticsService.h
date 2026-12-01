@@ -30,10 +30,6 @@ class ParasiticsService
   // parasitics or delays meanwhile may pass threads > 1.
   virtual void estimateAllGlobalRouteParasitics(int threads = 1) = 0;
 
-  // Re-estimate one net's parasitics from the given route; no-op if empty.
-  virtual void updateGlobalRouteParasitics(odb::dbNet* net, grt::GRoute& route)
-      = 0;
-
   // Re-estimate each (net, route) pair's parasitics, skipping empty routes.
   // Each net may appear at most once: with threads > 1 the nets are
   // estimated in parallel, and two entries for one net would write its

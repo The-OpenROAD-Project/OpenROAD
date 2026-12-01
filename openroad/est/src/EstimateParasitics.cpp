@@ -168,17 +168,6 @@ void EstimateParasitics::ensureParasiticsForThreads()
   }
 }
 
-void EstimateParasitics::updateGlobalRouteParasitics(odb::dbNet* db_net,
-                                                     grt::GRoute& route)
-{
-  if (db_net == nullptr || route.empty()) {
-    return;
-  }
-  estimateGlobalRouteParasitics(db_net, route);
-  // Annotating parasitics alone leaves stale cached delays in the timer.
-  sta_->delaysInvalidFromFanin(db_network_->dbToSta(db_net));
-}
-
 void EstimateParasitics::updateGlobalRouteParasitics(
     const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& routes,
     const int threads)

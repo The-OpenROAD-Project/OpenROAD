@@ -90,8 +90,6 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   ~EstimateParasitics() override;
 
   void estimateAllGlobalRouteParasitics(int threads = 1) override;
-  void updateGlobalRouteParasitics(odb::dbNet* net,
-                                   grt::GRoute& route) override;
   void updateGlobalRouteParasitics(
       const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& routes,
       int threads) override;
