@@ -1216,6 +1216,7 @@ void NegotiationLegalizer::diamondRecovery(const std::vector<int>& activeCells)
   logger_->report("diamond recovery: recovered {}/{} stuck cells.",
                   activeCells.size() - still_illegal.size(),
                   activeCells.size());
+  syncAllCellsToDplGrid();
   refreshDirtyCellLegality();
 }
 
