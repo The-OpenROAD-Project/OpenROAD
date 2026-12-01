@@ -176,6 +176,29 @@ TEST_F(ClockTreeDiagramTest, ATinyImageKeepsQtsScale)
   EXPECT_GT(columns.size(), 3) << "beyond the time scale's edge";
 }
 
+// 300 ns in picoseconds is past where a float can step by a hundredth: the
+// time scale still ends, with its ticks drawn.
+TEST_F(ClockTreeDiagramTest, ALateClockStillEndsItsTimeScale)
+{
+  ClockTreeDiagram diagram;
+  diagram.unit_scale = 1e-12;
+  diagram.unit_suffix = "ps";
+  diagram.min_delay = 300e-9;
+  diagram.max_delay = 300e-9 + 0.1e-12;
+  diagram.time_scale = 100;
+  diagram.scene_max = {.x = 100, .y = 100};
+  TileGenerator tiles(getDb(), /*sta=*/nullptr, getLogger());
+  constexpr int kSize = 64;
+  const std::vector<unsigned char> image
+      = renderClockTreeDiagram(diagram, kSize, kSize, tiles);
+  ASSERT_EQ(image.size(), 4UL * kSize * kSize);
+  int ticks = 0;
+  for (int y = 0; y < kSize; ++y) {
+    ticks += image[4 * (static_cast<size_t>(y) * kSize + 2)] < 200 ? 1 : 0;
+  }
+  EXPECT_GT(ticks, 0) << "a tick crosses column 2";
+}
+
 // Clock gates are circles, filled lighter than their outline as Qt fills them:
 // a circle covers more than the buffer triangle of the same size.
 TEST_F(ClockTreeDiagramTest, ClockGatesAreFilled)

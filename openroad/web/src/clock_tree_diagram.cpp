@@ -596,44 +596,50 @@ void drawTimeScale(const ClockTreeDiagram& diagram,
 {
   min_time /= diagram.unit_scale;
   max_time /= diagram.unit_scale;
-  const float time_range = static_cast<float>(max_time - min_time);
-  if (!(time_range > 0)) {
+  const double time_range = max_time - min_time;
+  if (!std::isfinite(time_range) || !(time_range > 0)) {
     return;
   }
 
   constexpr int kDigits = 2;
   const int tick_length = std::min(20, width / 20);
-  auto time_to_y = [&](const float time) {
-    return static_cast<int>((time - min_time) / time_range * height);
+  auto time_to_y = [&](const double time) {
+    // Bounded: with a short range the first tick can sit far above the image.
+    const double y = (time - min_time) / time_range * height;
+    return static_cast<int>(std::clamp(y, -1.0 * height, 2.0 * height));
   };
 
   out.setPen(Painter::kBlack);
   out.painter().drawLine(out.at(0, height - 1), out.at(0, 0));
 
   constexpr int kMinTickMarks = 2;
-  const float scale_time = std::pow(10.0F, kDigits);
-  float tick_interval
-      = std::pow(10.0F, std::floor(std::log10(time_range * scale_time)))
+  const double scale_time = std::pow(10.0, kDigits);
+  double tick_interval
+      = std::pow(10.0, std::floor(std::log10(time_range * scale_time)))
         / scale_time;
   if (time_range / tick_interval < kMinTickMarks) {
     tick_interval /= 10;
   }
   tick_interval = std::max(tick_interval, 1 / scale_time);
 
-  float tick = std::floor(static_cast<float>(min_time) / tick_interval)
-               * tick_interval;
-  while (tick < max_time) {
+  // Each tick from its index: far from zero, a float plus the interval can
+  // round back to itself.  The interval is over a twentieth of the range.
+  const double first_tick
+      = std::floor(min_time / tick_interval) * tick_interval;
+  const int ticks
+      = static_cast<int>(std::ceil((max_time - first_tick) / tick_interval));
+  for (int i = 0; i < ticks; ++i) {
+    const double tick = first_tick + i * tick_interval;
     const int y = time_to_y(tick);
     out.painter().drawLine(out.at(0, y), out.at(tick_length, y));
     // Qt prints a tick a rounding error below zero as "0.00".
-    const float shown = std::abs(tick) < tick_interval / 2 ? 0.0F : tick;
+    const double shown = std::abs(tick) < tick_interval / 2 ? 0.0 : tick;
     std::ostringstream text;
     text << std::fixed << std::setprecision(kDigits) << shown << " "
          << diagram.unit_suffix;
     // Qt's drawText puts the baseline, not the cell's bottom, on the tick.
     const odb::Point at = out.at(tick_length, y + kTimeScaleDescent);
     out.painter().drawString(at.x(), at.y(), Painter::kBottomLeft, text.str());
-    tick += tick_interval;
   }
 }
 
