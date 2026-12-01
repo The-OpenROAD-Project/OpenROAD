@@ -4,6 +4,9 @@
 // Generator Code Begin Cpp
 #include "dbProperty.h"
 
+#include <fmt/format.h>
+#include <fmt/ostream.h>
+
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -16,7 +19,7 @@
 #include "dbLib.h"
 #include "dbName.h"
 #include "dbNameCache.h"
-#include "dbPropertyItr.h"
+#include "dbPropertyItr.h"  // IWYU pragma: keep
 #include "dbTable.h"
 #include "dbTech.h"
 #include "odb/db.h"
@@ -27,14 +30,13 @@
 
 #include "odb/dbObject.h"
 #include "odb/dbSet.h"
-#include "spdlog/fmt/ostr.h"
+#include "spdlog/fmt/ostr.h"  // IWYU pragma: keep
 // User Code End Includes
 namespace odb {
 template class dbTable<_dbProperty>;
 
 bool _dbProperty::operator==(const _dbProperty& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.owner_type != rhs.flags_.owner_type) {
     return false;
   }
@@ -44,30 +46,23 @@ bool _dbProperty::operator==(const _dbProperty& rhs) const
   if (next_ != rhs.next_) {
     return false;
   }
+  if (value_ != rhs.value_) {
+    return false;
+  }
 
   // User Code Begin ==
-  if (flags_.owner_type
-      != dbDatabaseObj) {  // database owners are never the same...
-    if (owner_ != rhs.owner_) {
-      return false;
-    }
-  }
-  if (value_ != rhs.value_) {
+  if ((flags_.owner_type != dbDatabaseObj)
+      && (owner_ != rhs.owner_))  // database owners are never the same...
+  {
     return false;
   }
   // User Code End ==
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbProperty::operator<(const _dbProperty& rhs) const
 {
-  // User Code Begin <
-  if (name_ >= rhs.name_) {
-    return false;
-  }
-  // User Code End <
-  return true;
+  return name_ < rhs.name_;
 }
 
 _dbProperty::_dbProperty(_dbDatabase* db)
@@ -90,7 +85,9 @@ dbIStream& operator>>(dbIStream& stream, _dbProperty& obj)
   stream >> obj.next_;
   stream >> obj.owner_;
   // User Code Begin >>
-  switch (obj.flags_.type) {
+  // A typed local, not the bitfield, so clang-tidy defers to -Wswitch.
+  const PropTypeEnum type = obj.flags_.type;
+  switch (type) {
     case kDbBoolProp: {
       // Older versions of the spec treated bools as uints
       // retain backwards compatability
@@ -136,7 +133,9 @@ dbOStream& operator<<(dbOStream& stream, const _dbProperty& obj)
   stream << obj.next_;
   stream << obj.owner_;
   // User Code Begin <<
-  switch (obj.flags_.type) {
+  // A typed local, not the bitfield, so clang-tidy defers to -Wswitch.
+  const PropTypeEnum type = obj.flags_.type;
+  switch (type) {
     case kDbBoolProp:
       // Older versions of the spec treated bools as uints
       // retain backwards compatability
@@ -159,7 +158,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbProperty& obj)
   return stream;
 }
 
-void _dbProperty::collectMemInfo(MemInfo& info)
+void _dbProperty::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -185,27 +184,27 @@ dbPropertyItr* _dbProperty::getItr(dbObject* object)
 next_object:
   switch (object->getObjectType()) {
     case dbDatabaseObj: {
-      _dbDatabase* db = (_dbDatabase*) object;
+      _dbDatabase* db = static_cast<_dbDatabase*>(object);
       return db->prop_itr_;
     }
 
     case dbChipObj: {
-      _dbChip* chip = (_dbChip*) object;
+      _dbChip* chip = static_cast<_dbChip*>(object);
       return chip->prop_itr_;
     }
 
     case dbBlockObj: {
-      _dbBlock* blk = (_dbBlock*) object;
+      _dbBlock* blk = static_cast<_dbBlock*>(object);
       return blk->prop_itr_;
     }
 
     case dbLibObj: {
-      _dbLib* lib = (_dbLib*) object;
+      _dbLib* lib = static_cast<_dbLib*>(object);
       return lib->prop_itr_;
     }
 
     case dbTechObj: {
-      _dbTech* tech = (_dbTech*) object;
+      _dbTech* tech = static_cast<_dbTech*>(object);
       return tech->prop_itr_;
     }
 
@@ -218,32 +217,32 @@ next_object:
   return nullptr;
 }
 
-_dbNameCache* _dbProperty::getNameCache(dbObject* object)
+_dbNameCache* _dbProperty::getNameCache(const dbObject* object)
 {
 next_object:
   switch (object->getObjectType()) {
     case dbDatabaseObj: {
-      _dbDatabase* db = (_dbDatabase*) object;
+      const _dbDatabase* db = static_cast<const _dbDatabase*>(object);
       return db->name_cache_;
     }
 
     case dbChipObj: {
-      _dbChip* chip = (_dbChip*) object;
+      const _dbChip* chip = static_cast<const _dbChip*>(object);
       return chip->name_cache_;
     }
 
     case dbBlockObj: {
-      _dbBlock* blk = (_dbBlock*) object;
+      const _dbBlock* blk = static_cast<const _dbBlock*>(object);
       return blk->name_cache_;
     }
 
     case dbLibObj: {
-      _dbLib* lib = (_dbLib*) object;
+      const _dbLib* lib = static_cast<const _dbLib*>(object);
       return lib->name_cache_;
     }
 
     case dbTechObj: {
-      _dbTech* tech = (_dbTech*) object;
+      const _dbTech* tech = static_cast<const _dbTech*>(object);
       return tech->name_cache_;
     }
 
@@ -261,27 +260,27 @@ dbTable<_dbProperty>* _dbProperty::getPropTable(dbObject* object)
 next_object:
   switch (object->getObjectType()) {
     case dbDatabaseObj: {
-      _dbDatabase* db = (_dbDatabase*) object;
+      _dbDatabase* db = static_cast<_dbDatabase*>(object);
       return db->prop_tbl_;
     }
 
     case dbChipObj: {
-      _dbChip* chip = (_dbChip*) object;
+      _dbChip* chip = static_cast<_dbChip*>(object);
       return chip->prop_tbl_;
     }
 
     case dbBlockObj: {
-      _dbBlock* blk = (_dbBlock*) object;
+      _dbBlock* blk = static_cast<_dbBlock*>(object);
       return blk->prop_tbl_;
     }
 
     case dbLibObj: {
-      _dbLib* lib = (_dbLib*) object;
+      _dbLib* lib = static_cast<_dbLib*>(object);
       return lib->prop_tbl_;
     }
 
     case dbTechObj: {
-      _dbTech* tech = (_dbTech*) object;
+      _dbTech* tech = static_cast<_dbTech*>(object);
       return tech->prop_tbl_;
     }
 
@@ -298,7 +297,7 @@ _dbProperty* _dbProperty::createProperty(dbObject* object_,
                                          const char* name,
                                          PropTypeEnum type)
 {
-  _dbObject* object = (_dbObject*) object_;
+  _dbObject* object = impl(object_);
   dbTable<_dbProperty>* propTable = getPropTable(object);
 
   // Create property
@@ -331,25 +330,25 @@ _dbProperty* _dbProperty::createProperty(dbObject* object_,
 
 // User Code Begin dbPropertyPublicMethods
 
-dbProperty::Type dbProperty::getType()
+dbProperty::Type dbProperty::getType() const
 {
-  _dbProperty* prop = (_dbProperty*) this;
-  return (dbProperty::Type) prop->flags_.type;
+  const _dbProperty* prop = impl(this);
+  return static_cast<dbProperty::Type>(prop->flags_.type);
 }
 
-std::string dbProperty::getName()
+std::string dbProperty::getName() const
 {
-  _dbProperty* prop = (_dbProperty*) this;
+  const _dbProperty* prop = impl(this);
   _dbNameCache* cache = _dbProperty::getNameCache(this);
   const char* name = cache->getName(prop->name_);
   return name;
 }
 
-dbObject* dbProperty::getPropOwner()
+dbObject* dbProperty::getPropOwner() const
 {
-  _dbProperty* prop = (_dbProperty*) this;
+  const _dbProperty* prop = impl(this);
   dbObjectTable* table = prop->getTable()->getObjectTable(
-      (dbObjectType) prop->flags_.owner_type);
+      static_cast<dbObjectType>(prop->flags_.owner_type));
   return table->getObject(prop->owner_);
 }
 
@@ -364,7 +363,7 @@ dbProperty* dbProperty::find(dbObject* object, const char* name)
   }
 
   for (dbProperty* p : getProperties(object)) {
-    _dbProperty* p_impl = (_dbProperty*) p;
+    _dbProperty* p_impl = impl(p);
 
     if (p_impl->name_ == name_id) {
       return p;
@@ -385,10 +384,10 @@ dbProperty* dbProperty::find(dbObject* object, const char* name, Type type)
   }
 
   for (dbProperty* p : getProperties(object)) {
-    _dbProperty* p_impl = (_dbProperty*) p;
+    _dbProperty* p_impl = impl(p);
 
     if ((p_impl->name_ == name_id)
-        && (p_impl->flags_.type == (PropTypeEnum) type)) {
+        && (p_impl->flags_.type == static_cast<PropTypeEnum>(type))) {
       return p;
     }
   }
@@ -402,28 +401,28 @@ dbSet<dbProperty> dbProperty::getProperties(dbObject* object)
   return props;
 }
 
-void dbProperty::destroy(dbProperty* prop_)
+void dbProperty::destroy(dbProperty* prop)
 {
-  _dbProperty* prop = (_dbProperty*) prop_;
+  _dbProperty* prop_impl = impl(prop);
 
   // unlink property from owner
-  dbTable<_dbProperty>* propTable = _dbProperty::getPropTable(prop);
-  dbObjectTable* ownerTable = prop->getTable()->getObjectTable(
-      (dbObjectType) prop->flags_.owner_type);
+  dbTable<_dbProperty>* propTable = _dbProperty::getPropTable(prop_impl);
+  dbObjectTable* ownerTable = prop_impl->getTable()->getObjectTable(
+      static_cast<dbObjectType>(prop_impl->flags_.owner_type));
 
-  dbId<_dbProperty> propList = ownerTable->getPropList(prop->owner_);
+  dbId<_dbProperty> propList = ownerTable->getPropList(prop_impl->owner_);
   dbId<_dbProperty> cur = propList;
   _dbProperty* prev = nullptr;
-  uint32_t oid = prop->getOID();
+  uint32_t oid = prop_impl->getOID();
 
   while (cur) {
     _dbProperty* p = propTable->getPtr(cur);
 
     if (cur == oid) {
       if (cur == propList) {
-        ownerTable->setPropList(prop->owner_, p->next_);
+        ownerTable->setPropList(prop_impl->owner_, p->next_);
       } else {
-        prev->next_ = prop->next_;
+        prev->next_ = prop_impl->next_;
       }
 
       break;
@@ -434,13 +433,13 @@ void dbProperty::destroy(dbProperty* prop_)
   }
 
   // Remove reference to name
-  _dbNameCache* cache = _dbProperty::getNameCache(prop);
-  cache->removeName(prop->name_);
+  _dbNameCache* cache = _dbProperty::getNameCache(prop_impl);
+  cache->removeName(prop_impl->name_);
 
   // destroy hier. props.
-  dbProperty::destroyProperties(prop);
+  dbProperty::destroyProperties(prop_impl);
   // destroy the prop
-  propTable->destroy(prop);
+  propTable->destroy(prop_impl);
 }
 
 void dbProperty::destroyProperties(dbObject* obj)
@@ -479,15 +478,15 @@ dbSet<dbProperty>::iterator dbProperty::destroy(dbSet<dbProperty>::iterator itr)
 // bool property
 /////////////////////////////////////////////
 
-bool dbBoolProperty::getValue()
+bool dbBoolProperty::getValue() const
 {
-  _dbProperty* prop = (_dbProperty*) this;
+  const _dbProperty* prop = impl(this);
   return std::get<bool>(prop->value_);
 }
 
 void dbBoolProperty::setValue(bool value)
 {
-  _dbProperty* prop = (_dbProperty*) this;
+  _dbProperty* prop = impl(this);
   prop->value_ = value;
 }
 
@@ -501,28 +500,28 @@ dbBoolProperty* dbBoolProperty::create(dbObject* object,
 
   _dbProperty* prop = _dbProperty::createProperty(object, name, kDbBoolProp);
   prop->value_ = value;
-  return (dbBoolProperty*) prop;
+  return reinterpret_cast<dbBoolProperty*>(prop);
 }
 
 dbBoolProperty* dbBoolProperty::find(dbObject* object, const char* name)
 {
-  return (dbBoolProperty*) dbProperty::find(
-      object, name, dbProperty::BOOL_PROP);
+  return static_cast<dbBoolProperty*>(
+      dbProperty::find(object, name, dbProperty::BOOL_PROP));
 }
 
 /////////////////////////////////////////////
 // string property
 /////////////////////////////////////////////
 
-std::string dbStringProperty::getValue()
+std::string dbStringProperty::getValue() const
 {
-  _dbProperty* prop = (_dbProperty*) this;
+  const _dbProperty* prop = impl(this);
   return std::get<std::string>(prop->value_);
 }
 
 void dbStringProperty::setValue(const char* value)
 {
-  _dbProperty* prop = (_dbProperty*) this;
+  _dbProperty* prop = impl(this);
   assert(value);
   prop->value_ = std::string(value);
 }
@@ -531,36 +530,36 @@ dbStringProperty* dbStringProperty::create(dbObject* object,
                                            const char* name,
                                            const char* value)
 {
-  _dbProperty* prop = (_dbProperty*) find(object, name);
+  _dbProperty* prop = impl(find(object, name));
   if (prop) {
     prop->value_ = std::get<std::string>(prop->value_) + " " + value;
-    return (dbStringProperty*) prop;
+    return reinterpret_cast<dbStringProperty*>(prop);
   }
 
   prop = _dbProperty::createProperty(object, name, kDbStringProp);
   prop->value_ = std::string(value);
-  return (dbStringProperty*) prop;
+  return reinterpret_cast<dbStringProperty*>(prop);
 }
 
 dbStringProperty* dbStringProperty::find(dbObject* object, const char* name)
 {
-  return (dbStringProperty*) dbProperty::find(
-      object, name, dbProperty::STRING_PROP);
+  return static_cast<dbStringProperty*>(
+      dbProperty::find(object, name, dbProperty::STRING_PROP));
 }
 
 /////////////////////////////////////////////
 // int property
 /////////////////////////////////////////////
 
-int dbIntProperty::getValue()
+int dbIntProperty::getValue() const
 {
-  _dbProperty* prop = (_dbProperty*) this;
+  const _dbProperty* prop = impl(this);
   return std::get<int>(prop->value_);
 }
 
 void dbIntProperty::setValue(int value)
 {
-  _dbProperty* prop = (_dbProperty*) this;
+  _dbProperty* prop = impl(this);
   prop->value_ = value;
 }
 
@@ -574,27 +573,28 @@ dbIntProperty* dbIntProperty::create(dbObject* object,
 
   _dbProperty* prop = _dbProperty::createProperty(object, name, kDbIntProp);
   prop->value_ = value;
-  return (dbIntProperty*) prop;
+  return reinterpret_cast<dbIntProperty*>(prop);
 }
 
 dbIntProperty* dbIntProperty::find(dbObject* object, const char* name)
 {
-  return (dbIntProperty*) dbProperty::find(object, name, dbProperty::INT_PROP);
+  return static_cast<dbIntProperty*>(
+      dbProperty::find(object, name, dbProperty::INT_PROP));
 }
 
 /////////////////////////////////////////////
 // double property
 /////////////////////////////////////////////
 
-double dbDoubleProperty::getValue()
+double dbDoubleProperty::getValue() const
 {
-  _dbProperty* prop = (_dbProperty*) this;
+  const _dbProperty* prop = impl(this);
   return std::get<double>(prop->value_);
 }
 
 void dbDoubleProperty::setValue(double value)
 {
-  _dbProperty* prop = (_dbProperty*) this;
+  _dbProperty* prop = impl(this);
   prop->value_ = value;
 }
 
@@ -608,32 +608,32 @@ dbDoubleProperty* dbDoubleProperty::create(dbObject* object,
 
   _dbProperty* prop = _dbProperty::createProperty(object, name, kDbDoubleProp);
   prop->value_ = value;
-  return (dbDoubleProperty*) prop;
+  return reinterpret_cast<dbDoubleProperty*>(prop);
 }
 
 dbDoubleProperty* dbDoubleProperty::find(dbObject* object, const char* name)
 {
-  return (dbDoubleProperty*) dbProperty::find(
-      object, name, dbProperty::DOUBLE_PROP);
+  return static_cast<dbDoubleProperty*>(
+      dbProperty::find(object, name, dbProperty::DOUBLE_PROP));
 }
 
 std::string dbProperty::writePropValue(dbProperty* prop)
 {
   switch (prop->getType()) {
     case dbProperty::STRING_PROP: {
-      dbStringProperty* p = (dbStringProperty*) prop;
+      dbStringProperty* p = static_cast<dbStringProperty*>(prop);
       std::string v = p->getValue();
       return fmt::format("\"{}\" ", v);
     }
 
     case dbProperty::INT_PROP: {
-      dbIntProperty* p = (dbIntProperty*) prop;
+      dbIntProperty* p = static_cast<dbIntProperty*>(prop);
       int v = p->getValue();
       return fmt::format("{} ", v);
     }
 
     case dbProperty::DOUBLE_PROP: {
-      dbDoubleProperty* p = (dbDoubleProperty*) prop;
+      dbDoubleProperty* p = static_cast<dbDoubleProperty*>(prop);
       double v = p->getValue();
       return fmt::format("{:G} ", v);
     }

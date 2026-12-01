@@ -29,7 +29,7 @@ class _dbGDSText : public _dbObject
   bool operator==(const _dbGDSText& rhs) const;
   bool operator!=(const _dbGDSText& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbGDSText& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   int16_t layer_;
   int16_t datatype_;
@@ -41,5 +41,20 @@ class _dbGDSText : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbGDSText& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbGDSText& obj);
+
+class dbGDSText;
+
+template <>
+struct dbImplType<dbGDSText>
+{
+  using type = _dbGDSText;
+};
+
+template <>
+struct dbPublicType<_dbGDSText>
+{
+  using type = dbGDSText;
+};
+
 }  // namespace odb
    // Generator Code End Header

@@ -6,18 +6,20 @@
 #include <fstream>
 #include <iterator>
 #include <map>
-#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 // Generator Code Begin Cpp
+#include <fmt/base.h>
+#include <fmt/format.h>
+
 #include <cstdlib>
 
 #include "dbBlock.h"
 #include "dbCore.h"
 #include "dbDatabase.h"
-#include "dbHashTable.hpp"
+#include "dbHashTable.hpp"  // IWYU pragma: keep
 #include "dbJournal.h"
 #include "dbModITerm.h"
 #include "dbModInst.h"
@@ -32,7 +34,7 @@
 #include "dbModBTerm.h"
 #include "dbModNet.h"
 #include "dbModuleModInstItr.h"
-#include "dbModuleModInstModITermItr.h"
+#include "dbModuleModInstModITermItr.h"  // IWYU pragma: keep
 #include "dbSwapMasterSanityChecker.h"
 #include "odb/PtrSetMap.h"
 #include "odb/dbBlockCallBackObj.h"
@@ -45,7 +47,6 @@ template class dbTable<_dbModInst>;
 
 bool _dbModInst::operator==(const _dbModInst& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (name_ != rhs.name_) {
     return false;
   }
@@ -72,14 +73,13 @@ bool _dbModInst::operator==(const _dbModInst& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbModInst::operator<(const _dbModInst& rhs) const
 {
   // User Code Begin <
   if (strcmp(name_, rhs.name_) >= 0) {
-    return false;
+    return false;  // NOLINT(readability-simplify-boolean-expr)
   }
   // User Code End <
   return true;
@@ -108,8 +108,8 @@ dbIStream& operator>>(dbIStream& stream, _dbModInst& obj)
   stream >> obj.group_next_;
   stream >> obj.group_;
   // User Code Begin >>
-  dbBlock* block = (dbBlock*) (obj.getOwner());
-  _dbDatabase* db_ = (_dbDatabase*) (block->getDataBase());
+  dbBlock* block = static_cast<dbBlock*>(obj.getOwner());
+  _dbDatabase* db_ = impl(block->getDataBase());
   if (db_->isSchema(kSchemaUpdateHierarchy)) {
     stream >> obj.moditerms_;
   }
@@ -132,7 +132,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbModInst& obj)
   return stream;
 }
 
-void _dbModInst::collectMemInfo(MemInfo& info)
+void _dbModInst::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -146,7 +146,7 @@ void _dbModInst::collectMemInfo(MemInfo& info)
 _dbModInst::~_dbModInst()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 }
 
@@ -158,38 +158,38 @@ _dbModInst::~_dbModInst()
 
 const char* dbModInst::getName() const
 {
-  _dbModInst* obj = (_dbModInst*) this;
+  const _dbModInst* obj = reinterpret_cast<const _dbModInst*>(this);
   return obj->name_;
 }
 
 dbModule* dbModInst::getParent() const
 {
-  _dbModInst* obj = (_dbModInst*) this;
+  const _dbModInst* obj = reinterpret_cast<const _dbModInst*>(this);
   if (obj->parent_ == 0) {
     return nullptr;
   }
-  _dbBlock* par = (_dbBlock*) obj->getOwner();
-  return (dbModule*) par->module_tbl_->getPtr(obj->parent_);
+  _dbBlock* par = static_cast<_dbBlock*>(obj->getOwner());
+  return reinterpret_cast<dbModule*>(par->module_tbl_->getPtr(obj->parent_));
 }
 
 dbModule* dbModInst::getMaster() const
 {
-  _dbModInst* obj = (_dbModInst*) this;
+  const _dbModInst* obj = reinterpret_cast<const _dbModInst*>(this);
   if (obj->master_ == 0) {
     return nullptr;
   }
-  _dbBlock* par = (_dbBlock*) obj->getOwner();
-  return (dbModule*) par->module_tbl_->getPtr(obj->master_);
+  _dbBlock* par = static_cast<_dbBlock*>(obj->getOwner());
+  return reinterpret_cast<dbModule*>(par->module_tbl_->getPtr(obj->master_));
 }
 
 dbGroup* dbModInst::getGroup() const
 {
-  _dbModInst* obj = (_dbModInst*) this;
+  const _dbModInst* obj = reinterpret_cast<const _dbModInst*>(this);
   if (obj->group_ == 0) {
     return nullptr;
   }
-  _dbBlock* par = (_dbBlock*) obj->getOwner();
-  return (dbGroup*) par->group_tbl_->getPtr(obj->group_);
+  _dbBlock* par = static_cast<_dbBlock*>(obj->getOwner());
+  return reinterpret_cast<dbGroup*>(par->group_tbl_->getPtr(obj->group_));
 }
 
 // User Code Begin dbModInstPublicMethods
@@ -197,16 +197,16 @@ dbModInst* dbModInst::create(dbModule* parentModule,
                              dbModule* masterModule,
                              const char* name)
 {
-  _dbModule* module = (_dbModule*) parentModule;
-  _dbBlock* block = (_dbBlock*) module->getOwner();
-  _dbModule* master = (_dbModule*) masterModule;
+  _dbModule* module = impl(parentModule);
+  _dbBlock* block = static_cast<_dbBlock*>(module->getOwner());
+  _dbModule* master = impl(masterModule);
 
   if (master->mod_inst_ != 0) {
     return nullptr;
   }
 
   dbModInst* ret = nullptr;
-  ret = ((dbModule*) module)->findModInst(name);
+  ret = pub(module)->findModInst(name);
   if (ret) {
     return nullptr;
   }
@@ -214,13 +214,12 @@ dbModInst* dbModInst::create(dbModule* parentModule,
   _dbModInst* modinst = block->modinst_tbl_->create();
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kCreateObject);
-    block->journal_->pushParam(dbModInstObj);
-    block->journal_->pushParam(name);
-    block->journal_->pushParam(modinst->getId());
-    block->journal_->pushParam(module->getId());
-    block->journal_->pushParam(master->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kCreateObject,
+                            dbModInstObj,
+                            name,
+                            modinst->getId(),
+                            module->getId(),
+                            master->getId());
   }
 
   modinst->name_ = safe_strdup(name);
@@ -240,19 +239,19 @@ dbModInst* dbModInst::create(dbModule* parentModule,
              modinst->getDebugName());
 
   for (dbBlockCallBackObj* cb : block->callbacks_) {
-    cb->inDbModInstCreate((dbModInst*) modinst);
+    cb->inDbModInstCreate(pub(modinst));
   }
 
-  return (dbModInst*) modinst;
+  return pub(modinst);
 }
 
 void dbModInst::destroy(dbModInst* modinst)
 {
-  _dbModInst* _modinst = (_dbModInst*) modinst;
-  _dbBlock* _block = (_dbBlock*) _modinst->getOwner();
-  _dbModule* _module = (_dbModule*) modinst->getParent();
+  _dbModInst* _modinst = impl(modinst);
+  _dbBlock* _block = static_cast<_dbBlock*>(_modinst->getOwner());
+  _dbModule* _module = impl(modinst->getParent());
 
-  _dbModule* _master = (_dbModule*) modinst->getMaster();
+  _dbModule* _master = impl(modinst->getMaster());
 
   // Note that we only destroy the module instance, not the module
   // itself
@@ -310,18 +309,17 @@ void dbModInst::destroy(dbModInst* modinst)
 
   // Assure that dbModInst obj is restored first by being journalled last.
   if (_block->journal_) {
-    _block->journal_->beginAction(dbJournal::kDeleteObject);
-    _block->journal_->pushParam(dbModInstObj);
-    _block->journal_->pushParam(modinst->getName());
-    _block->journal_->pushParam(modinst->getId());
-    _block->journal_->pushParam(_module->getId());
-    _block->journal_->pushParam(_master->getId());
-    _block->journal_->pushParam(group);
-    _block->journal_->endAction();
+    _block->journal_->record(dbJournal::kDeleteObject,
+                             dbModInstObj,
+                             modinst->getName(),
+                             modinst->getId(),
+                             _module->getId(),
+                             _master->getId(),
+                             group);
   }
 
   // unlink from parent end
-  _dbModule* _parent = (_dbModule*) (modinst->getParent());
+  _dbModule* _parent = impl(modinst->getParent());
   _parent->modinst_hash_.erase(modinst->getName());
   _block->modinst_tbl_->destroy(_modinst);
 }
@@ -334,23 +332,23 @@ dbSet<dbModInst>::iterator dbModInst::destroy(dbSet<dbModInst>::iterator& itr)
   return next;
 }
 
-dbSet<dbModITerm> dbModInst::getModITerms()
+dbSet<dbModITerm> dbModInst::getModITerms() const
 {
-  _dbModInst* _mod_inst = (_dbModInst*) this;
-  _dbBlock* _block = (_dbBlock*) _mod_inst->getOwner();
+  const _dbModInst* _mod_inst = impl(this);
+  _dbBlock* _block = static_cast<_dbBlock*>(_mod_inst->getOwner());
   return dbSet<dbModITerm>(_mod_inst, _block->module_modinstmoditerm_itr_);
 }
 
 dbModInst* dbModInst::getModInst(dbBlock* block_, uint32_t dbid_)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbModInst*) block->modinst_tbl_->getPtr(dbid_);
+  _dbBlock* block = impl(block_);
+  return pub(block->modinst_tbl_->getPtr(dbid_));
 }
 
 std::string dbModInst::getHierarchicalName() const
 {
-  _dbModInst* _obj = (_dbModInst*) this;
-  dbBlock* block = (dbBlock*) _obj->getOwner();
+  const _dbModInst* _obj = impl(this);
+  dbBlock* block = static_cast<dbBlock*>(_obj->getOwner());
   const char* inst_name = getName();
   dbModule* parent = getParent();
   if (parent == block->getTopModule()) {
@@ -362,14 +360,14 @@ std::string dbModInst::getHierarchicalName() const
                      inst_name);
 }
 
-dbModITerm* dbModInst::findModITerm(const char* name)
+dbModITerm* dbModInst::findModITerm(const char* name) const
 {
-  _dbModInst* obj = (_dbModInst*) this;
-  _dbBlock* par = (_dbBlock*) obj->getOwner();
+  const _dbModInst* obj = impl(this);
+  _dbBlock* par = static_cast<_dbBlock*>(obj->getOwner());
   auto it = obj->moditerm_hash_.find(name);
   if (it != obj->moditerm_hash_.end()) {
     auto db_id = (*it).second;
-    return (dbModITerm*) par->moditerm_tbl_->getPtr(db_id);
+    return pub(par->moditerm_tbl_->getPtr(db_id));
   }
   return nullptr;
 }
@@ -407,7 +405,7 @@ bool dbModInst::findNet(const char* base_name,
 
 void dbModInst::removeUnusedPortsAndPins()
 {
-  _dbModInst* obj = (_dbModInst*) this;
+  _dbModInst* obj = impl(this);
   utl::Logger* logger = obj->getLogger();
   debugPrint(logger,
              utl::ODB,
@@ -524,7 +522,7 @@ void dbModInst::removeUnusedPortsAndPins()
 // Swap one hierarchical module with another one.
 // Either module may have child module instances; they are copied along.
 // Newly instantiated modules are uniquified.
-dbModInst* dbModInst::swapMaster(dbModule* new_module)
+dbModInst* dbModInst::swapMaster(dbModule* module)
 {
   dbModule* old_module = getMaster();
   const std::string old_module_name = old_module->getName();
@@ -551,33 +549,33 @@ dbModInst* dbModInst::swapMaster(dbModule* new_module)
   };
 
   // 1. Check if swap is allowed
-  if (!old_module->canSwapWith(new_module)) {
+  if (!old_module->canSwapWith(module)) {
     return nullptr;
   }
   // - A module above this instance would have to contain a copy of itself.
-  for (dbModule* module = getParent(); module != nullptr;
-       module = module->getParentModule()) {
-    if (module == new_module) {
+  for (dbModule* ancestor = getParent(); ancestor != nullptr;
+       ancestor = ancestor->getParentModule()) {
+    if (ancestor == module) {
       logger->warn(utl::ODB,
                    566,
                    "Instance {} cannot be replaced with module {} because "
                    "the instance is inside that module.",
                    getHierarchicalName(),
-                   new_module->getName());
+                   module->getName());
       return nullptr;
     }
   }
   // - A module below this instance is deleted with the old module before
   //   step 11 copies it, so it is copied from a child block saved first,
   //   which is deleted after the swap.
-  const std::string new_module_name = new_module->getName();
+  const std::string new_module_name = module->getName();
   dbBlock* source_block = nullptr;
-  for (dbModule* module = new_module->getParentModule(); module != nullptr;
-       module = module->getParentModule()) {
-    if (module == old_module) {
+  for (dbModule* ancestor = module->getParentModule(); ancestor != nullptr;
+       ancestor = ancestor->getParentModule()) {
+    if (ancestor == old_module) {
       const std::string block_name = new_module_name + "_swap_source";
-      new_module = _dbModule::copyToNewChildBlock(new_module, block_name);
-      if (new_module == nullptr) {
+      module = _dbModule::copyToNewChildBlock(module, block_name);
+      if (module == nullptr) {
         logger->error(utl::ODB,
                       567,
                       "Module {} cannot be saved to child block {} because "
@@ -585,7 +583,7 @@ dbModInst* dbModInst::swapMaster(dbModule* new_module)
                       new_module_name,
                       block_name);
       }
-      source_block = new_module->getOwner();
+      source_block = module->getOwner();
       debugRDPrint1("Saved module {} from inside instance {} to child block {}",
                     new_module_name,
                     getHierarchicalName(),
@@ -606,18 +604,15 @@ dbModInst* dbModInst::swapMaster(dbModule* new_module)
     }
   }
 
-  // 2. Create a uniquified copy of new_module and its ports
+  // 2. Create a uniquified copy of module and its ports
   _dbModule::modBTMap mod_bt_map;
   dbModule* new_module_copy = dbModule::makeUniqueDbModule(
       new_module_name.c_str(), this->getName(), getMaster()->getOwner());
   if (new_module_copy) {
-    // Copy module ports from new_module to new_module_copy.
+    // Copy module ports from module to new_module_copy.
     // - This allows dbModITerms to be connected to dbModBTerms when they are
     //   created later.
-    _dbModule::copyModulePorts(  // NOLINT
-        new_module,
-        new_module_copy,
-        mod_bt_map);
+    _dbModule::copyModulePorts(module, new_module_copy, mod_bt_map);
     debugRDPrint1("Created uniquified module {} in block {}",
                   new_module_copy->getName(),
                   new_module_copy->getOwner()->getName());
@@ -742,8 +737,8 @@ dbModInst* dbModInst::swapMaster(dbModule* new_module)
   // - Deleting a module deletes its child mod insts, so each child module
   //   is free to be deleted after its parent.
   dbModule::destroy(old_module);
-  for (dbModule* module : old_child_modules) {
-    dbModule::destroy(module);
+  for (dbModule* child : old_child_modules) {
+    dbModule::destroy(child);
   }
   debugRDPrint1("Deleted old module {} and {} modules below it",
                 old_module_name,
@@ -754,14 +749,10 @@ dbModInst* dbModInst::swapMaster(dbModule* new_module)
   //   So they should be removed from parent block explicitly.
   removeDanglingNets(parent->getOwner(), logger);
 
-  // 11. Deep copy contents of new_module to new_module_copy
+  // 11. Deep copy contents of module to new_module_copy
   // - This will create internal nets and instances under new_module_copy
   // - But nets crossing the module boundary are not connected yet.
-  _dbModule::copy(  // NOLINT
-      new_module,
-      new_module_copy,
-      new_mod_inst,
-      mod_bt_map);
+  _dbModule::copy(module, new_module_copy, new_mod_inst, mod_bt_map);
   if (logger->debugCheck(utl::ODB, "replace_design", 2)) {
     for (dbInst* inst : new_module_copy->getInsts()) {
       logger->report("new_module_copy {} instance {} has the following iterms:",
@@ -904,7 +895,7 @@ dbModInst* dbModInst::swapMaster(dbModule* new_module)
   }
 
   if (logger->debugCheck(utl::ODB, "replace_design_check_sanity", 1)) {
-    dbSwapMasterSanityChecker checker(new_mod_inst, new_module, logger);
+    dbSwapMasterSanityChecker checker(new_mod_inst, module, logger);
     checker.run();
   }
 
@@ -939,7 +930,7 @@ bool dbModInst::containsDbInst(dbInst* inst) const
   return false;
 }
 
-bool dbModInst::containsDbModInst(dbModInst* inst) const
+bool dbModInst::containsDbModInst(dbModInst* mod_inst) const
 {
   dbModule* master = getMaster();
   if (master == nullptr) {
@@ -948,7 +939,8 @@ bool dbModInst::containsDbModInst(dbModInst* inst) const
 
   // Recursively check child dbModInsts
   for (dbModInst* child_mod_inst : master->getModInsts()) {
-    if (child_mod_inst == inst || child_mod_inst->containsDbModInst(inst)) {
+    if (child_mod_inst == mod_inst
+        || child_mod_inst->containsDbModInst(mod_inst)) {
       return true;
     }
   }

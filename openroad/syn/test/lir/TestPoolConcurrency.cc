@@ -28,7 +28,7 @@ using ::syn::lir::TableMode;
 TEST(ConstPoolTest, ParallelLookupsInReadOnlyMode)
 {
   ConstPool pool;
-  pool.setMode(TableMode::kSingleWrite);
+  pool.setMode(TableMode::kExclusiveWrite);
   constexpr int kCount = 5000;
   std::vector<ConstId> ids;
   ids.reserve(kCount);
@@ -59,7 +59,7 @@ TEST(ConstPoolTest, ConcurrentInterningAgrees)
   constexpr int kThreads = 8;
   constexpr int kCount = 5000;
   ConstPool pool;
-  pool.setMode(TableMode::kParallelWrite);
+  pool.setMode(TableMode::kConcurrentWrite);
   std::vector<std::vector<ConstId>> ids(kThreads);
   std::vector<std::thread> threads;
   threads.reserve(kThreads);
@@ -91,7 +91,7 @@ TEST(NameInternerTest, ConcurrentInterningAgrees)
   constexpr int kThreads = 4;
   constexpr int kNames = 5000;
   NameInterner names;
-  names.setMode(TableMode::kParallelWrite);
+  names.setMode(TableMode::kConcurrentWrite);
   std::vector<std::vector<NameId>> ids(kThreads);
   std::vector<std::thread> threads;
   threads.reserve(kThreads);
@@ -125,7 +125,7 @@ TEST(NameInternerTest, ConcurrentInterningAgrees)
 TEST(NameInternerTest, ParallelLookupsInReadOnlyMode)
 {
   NameInterner names;
-  names.setMode(TableMode::kSingleWrite);
+  names.setMode(TableMode::kExclusiveWrite);
   constexpr int kNames = 5000;
   std::vector<NameId> ids;
   ids.reserve(kNames);
@@ -149,7 +149,7 @@ TEST(NameInternerTest, ParallelLookupsInReadOnlyMode)
   for (std::thread& thread : threads) {
     thread.join();
   }
-  names.setMode(TableMode::kSingleWrite);
+  names.setMode(TableMode::kExclusiveWrite);
 }
 
 }  // namespace

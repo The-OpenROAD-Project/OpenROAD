@@ -4,18 +4,20 @@
 // Generator Code Begin Cpp
 #include "dbModule.h"
 
+#include <fmt/format.h>
+
 #include <cstdlib>
 
 #include "dbBlock.h"
 #include "dbCommon.h"
 #include "dbCore.h"
 #include "dbDatabase.h"
-#include "dbHashTable.hpp"
+#include "dbHashTable.hpp"  // IWYU pragma: keep
 #include "dbInst.h"
 #include "dbJournal.h"
 #include "dbModBTerm.h"
 #include "dbModInst.h"
-#include "dbModulePortItr.h"
+#include "dbModulePortItr.h"  // IWYU pragma: keep
 #include "dbTable.h"
 #include "odb/db.h"
 // User Code Begin Includes
@@ -25,14 +27,13 @@
 #include <cstring>
 #include <string>
 #include <unordered_map>
-#include <utility>
 #include <vector>
 
 #include "dbModNet.h"
 #include "dbModuleInstItr.h"
-#include "dbModuleModBTermItr.h"
-#include "dbModuleModInstItr.h"
-#include "dbModuleModNetItr.h"
+#include "dbModuleModBTermItr.h"  // IWYU pragma: keep
+#include "dbModuleModInstItr.h"   // IWYU pragma: keep
+#include "dbModuleModNetItr.h"    // IWYU pragma: keep
 #include "odb/PtrSetMap.h"
 #include "odb/dbBlockCallBackObj.h"
 #include "odb/dbObject.h"
@@ -44,7 +45,6 @@ template class dbTable<_dbModule>;
 
 bool _dbModule::operator==(const _dbModule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (name_ != rhs.name_) {
     return false;
   }
@@ -68,14 +68,13 @@ bool _dbModule::operator==(const _dbModule& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbModule::operator<(const _dbModule& rhs) const
 {
   // User Code Begin <
   if (strcmp(name_, rhs.name_) >= 0) {
-    return false;
+    return false;  // NOLINT(readability-simplify-boolean-expr)
   }
   // User Code End <
   return true;
@@ -119,7 +118,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbModule& obj)
   return stream;
 }
 
-void _dbModule::collectMemInfo(MemInfo& info)
+void _dbModule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -136,11 +135,8 @@ void _dbModule::collectMemInfo(MemInfo& info)
 _dbModule::~_dbModule()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
-  // User Code Begin Destructor
-  delete _port_iter;
-  // User Code End Destructor
 }
 
 ////////////////////////////////////////////////////////////////////
@@ -151,25 +147,26 @@ _dbModule::~_dbModule()
 
 const char* dbModule::getName() const
 {
-  _dbModule* obj = (_dbModule*) this;
+  const _dbModule* obj = reinterpret_cast<const _dbModule*>(this);
   return obj->name_;
 }
 
 void dbModule::setModInst(dbModInst* mod_inst)
 {
-  _dbModule* obj = (_dbModule*) this;
+  _dbModule* obj = reinterpret_cast<_dbModule*>(this);
 
   obj->mod_inst_ = mod_inst->getImpl()->getOID();
 }
 
 dbModInst* dbModule::getModInst() const
 {
-  _dbModule* obj = (_dbModule*) this;
+  const _dbModule* obj = reinterpret_cast<const _dbModule*>(this);
   if (obj->mod_inst_ == 0) {
     return nullptr;
   }
-  _dbBlock* par = (_dbBlock*) obj->getOwner();
-  return (dbModInst*) par->modinst_tbl_->getPtr(obj->mod_inst_);
+  _dbBlock* par = static_cast<_dbBlock*>(obj->getOwner());
+  return reinterpret_cast<dbModInst*>(
+      par->modinst_tbl_->getPtr(obj->mod_inst_));
 }
 
 // User Code Begin dbModulePublicMethods
@@ -182,8 +179,8 @@ dbModule* dbModule::getParentModule() const
 
 const dbModBTerm* dbModule::getHeadDbModBTerm() const
 {
-  _dbModule* obj = (_dbModule*) this;
-  _dbBlock* block_ = (_dbBlock*) obj->getOwner();
+  const _dbModule* obj = impl(this);
+  _dbBlock* block_ = static_cast<_dbBlock*>(obj->getOwner());
   if (obj->modbterms_ == 0) {
     return nullptr;
   }
@@ -192,28 +189,30 @@ const dbModBTerm* dbModule::getHeadDbModBTerm() const
   // last object added. The application calling this routine
   // needs to be aware of this (and possibly skip to the end
   // of the list and then use prev to reconstruct creation order).
-  return (dbModBTerm*) (block_->modbterm_tbl_->getPtr(obj->modbterms_));
+  return pub(block_->modbterm_tbl_->getPtr(obj->modbterms_));
 }
 
-int dbModule::getModInstCount()
+int dbModule::getModInstCount() const
 {
-  _dbModule* module = (_dbModule*) this;
-  _dbBlock* block = (_dbBlock*) module->getOwner();
-  return (int) ((dbSet<dbModInst>(module, block->module_modinst_itr_)).size());
+  const _dbModule* module = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(module->getOwner());
+  return static_cast<int>(
+      (dbSet<dbModInst>(module, block->module_modinst_itr_)).size());
 }
 
-int dbModule::getDbInstCount()
+int dbModule::getDbInstCount() const
 {
-  _dbModule* module = (_dbModule*) this;
-  _dbBlock* block = (_dbBlock*) module->getOwner();
-  return (int) (dbSet<dbInst>(module, block->module_inst_itr_).size());
+  const _dbModule* module = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(module->getOwner());
+  return static_cast<int>(
+      dbSet<dbInst>(module, block->module_inst_itr_).size());
 }
 
 void dbModule::addInst(dbInst* inst)
 {
-  _dbModule* module = (_dbModule*) this;
-  _dbInst* _inst = (_dbInst*) inst;
-  _dbBlock* block = (_dbBlock*) module->getOwner();
+  _dbModule* module = impl(this);
+  _dbInst* _inst = impl(inst);
+  _dbBlock* block = static_cast<_dbBlock*>(module->getOwner());
 
   if (!isTop() && _inst->flags_.physical_only) {
     _inst->getLogger()->error(
@@ -242,10 +241,10 @@ void dbModule::addInst(dbInst* inst)
   // create would falsely trigger downstream subtree-invalidation paths.
   const bool is_reparent = (_inst->module_ != 0);
   if (is_reparent) {
-    dbModule* mod = dbModule::getModule((dbBlock*) block, _inst->module_);
+    dbModule* mod = dbModule::getModule(pub(block), _inst->module_);
     // This is the detach half of a reparent, not a standalone removal.
     // Notify once below, after the new module's index and list are consistent.
-    ((_dbModule*) mod)->removeInst(inst, false);
+    impl(mod)->removeInst(inst, false);
   }
 
   _inst->module_ = module->getOID();
@@ -271,8 +270,8 @@ void dbModule::addInst(dbInst* inst)
 
 void _dbModule::removeInst(dbInst* inst, bool notify)
 {
-  _dbModule* module = (_dbModule*) this;
-  _dbInst* _inst = (_dbInst*) inst;
+  _dbModule* module = this;
+  _dbInst* _inst = impl(inst);
   uint32_t id = _inst->getOID();
 
   if (_inst->module_ != getOID()) {
@@ -287,7 +286,7 @@ void _dbModule::removeInst(dbInst* inst, bool notify)
         _inst->name_);
   }
 
-  _dbBlock* block = (_dbBlock*) getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(getOwner());
   module->dbinst_hash_.erase(inst->getName());
 
   if (module->insts_ == id) {
@@ -321,34 +320,34 @@ void _dbModule::removeInst(dbInst* inst, bool notify)
 
 dbSet<dbModInst> dbModule::getChildren() const
 {
-  _dbModule* module = (_dbModule*) this;
-  _dbBlock* block = (_dbBlock*) module->getOwner();
+  const _dbModule* module = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(module->getOwner());
   return dbSet<dbModInst>(module, block->module_modinst_itr_);
 }
 
-dbSet<dbModNet> dbModule::getModNets()
+dbSet<dbModNet> dbModule::getModNets() const
 {
-  _dbModule* module = (_dbModule*) this;
-  _dbBlock* block = (_dbBlock*) module->getOwner();
+  const _dbModule* module = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(module->getOwner());
   return dbSet<dbModNet>(module, block->module_modnet_itr_);
 }
 
 dbModNet* dbModule::getModNet(const char* net_name) const
 {
-  const _dbModule* module = (const _dbModule*) this;
-  const _dbBlock* block = (const _dbBlock*) module->getOwner();
+  const _dbModule* module = impl(this);
+  const _dbBlock* block = static_cast<const _dbBlock*>(module->getOwner());
   auto it = module->modnet_hash_.find(net_name);
   if (it != module->modnet_hash_.end()) {
     uint32_t db_id = (*it).second;
-    return (dbModNet*) block->modnet_tbl_->getPtr(db_id);
+    return pub(block->modnet_tbl_->getPtr(db_id));
   }
   return nullptr;
 }
 
 dbSet<dbModInst> dbModule::getModInsts() const
 {
-  _dbModule* module = (_dbModule*) this;
-  _dbBlock* block = (_dbBlock*) module->getOwner();
+  const _dbModule* module = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(module->getOwner());
   return dbSet<dbModInst>(module, block->module_modinst_itr_);
 }
 
@@ -358,14 +357,11 @@ dbSet<dbModInst> dbModule::getModInsts() const
 // of the hierarchical objects (busports)
 //
 
-dbSet<dbModBTerm> dbModule::getPorts()
+dbSet<dbModBTerm> dbModule::getPorts() const
 {
-  _dbModule* obj = (_dbModule*) this;
-  if (obj->_port_iter == nullptr) {
-    _dbBlock* block = (_dbBlock*) obj->getOwner();
-    obj->_port_iter = new dbModulePortItr(block->modbterm_tbl_);
-  }
-  return dbSet<dbModBTerm>(this, obj->_port_iter);
+  const _dbModule* obj = impl(this);
+  const _dbBlock* block = static_cast<const _dbBlock*>(obj->getOwner());
+  return dbSet<dbModBTerm>(this, block->module_port_itr_);
 }
 
 //
@@ -374,28 +370,28 @@ dbSet<dbModBTerm> dbModule::getPorts()
 //
 dbSet<dbModBTerm> dbModule::getModBTerms() const
 {
-  _dbModule* module = (_dbModule*) this;
-  _dbBlock* block = (_dbBlock*) module->getOwner();
+  const _dbModule* module = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(module->getOwner());
   return dbSet<dbModBTerm>(module, block->module_modbterm_itr_);
 }
 
-dbModBTerm* dbModule::getModBTerm(uint32_t id)
+dbModBTerm* dbModule::getModBTerm(uint32_t id) const
 {
-  _dbModule* module = (_dbModule*) this;
-  _dbBlock* block = (_dbBlock*) module->getOwner();
-  return (dbModBTerm*) (block->modbterm_tbl_->getObject(id));
+  const _dbModule* module = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(module->getOwner());
+  return static_cast<dbModBTerm*>(block->modbterm_tbl_->getObject(id));
 }
 
 dbSet<dbInst> dbModule::getInsts() const
 {
-  _dbModule* module = (_dbModule*) this;
-  _dbBlock* block = (_dbBlock*) module->getOwner();
+  const _dbModule* module = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(module->getOwner());
   return dbSet<dbInst>(module, block->module_inst_itr_);
 }
 
 dbModule* dbModule::create(dbBlock* block, const char* name)
 {
-  _dbBlock* _block = (_dbBlock*) block;
+  _dbBlock* _block = impl(block);
   if (_block->module_hash_.hasMember(name)) {
     return nullptr;
   }
@@ -411,24 +407,21 @@ dbModule* dbModule::create(dbBlock* block, const char* name)
              module->getDebugName());
 
   if (_block->journal_) {
-    _block->journal_->beginAction(dbJournal::kCreateObject);
-    _block->journal_->pushParam(dbModuleObj);
-    _block->journal_->pushParam(module->name_);
-    _block->journal_->pushParam(module->getId());
-    _block->journal_->endAction();
+    _block->journal_->record(
+        dbJournal::kCreateObject, dbModuleObj, module->name_, module->getId());
   }
 
   for (dbBlockCallBackObj* cb : _block->callbacks_) {
-    cb->inDbModuleCreate((dbModule*) module);
+    cb->inDbModuleCreate(pub(module));
   }
 
-  return (dbModule*) module;
+  return pub(module);
 }
 
 void dbModule::destroy(dbModule* module)
 {
-  _dbModule* _module = (_dbModule*) module;
-  _dbBlock* block = (_dbBlock*) _module->getOwner();
+  _dbModule* _module = impl(module);
+  _dbBlock* block = static_cast<_dbBlock*>(_module->getOwner());
 
   if (block->top_module_ == module->getId()) {
     _module->getLogger()->error(
@@ -503,11 +496,10 @@ void dbModule::destroy(dbModule* module)
   // and properties deleted, so that on restore we have
   // dbModule to hang objects on.
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDeleteObject);
-    block->journal_->pushParam(dbModuleObj);
-    block->journal_->pushParam(module->getName());
-    block->journal_->pushParam(module->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kDeleteObject,
+                            dbModuleObj,
+                            module->getName(),
+                            module->getId());
   }
 
   block->module_hash_.remove(_module);
@@ -516,35 +508,35 @@ void dbModule::destroy(dbModule* module)
 
 dbModule* dbModule::getModule(dbBlock* block_, uint32_t dbid_)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbModule*) block->module_tbl_->getPtr(dbid_);
+  _dbBlock* block = impl(block_);
+  return pub(block->module_tbl_->getPtr(dbid_));
 }
 
 dbModInst* dbModule::findModInst(const char* name) const
 {
-  const _dbModule* obj = (const _dbModule*) this;
-  const _dbBlock* par = (const _dbBlock*) obj->getOwner();
+  const _dbModule* obj = impl(this);
+  const _dbBlock* par = static_cast<const _dbBlock*>(obj->getOwner());
   auto it = obj->modinst_hash_.find(name);
   if (it != obj->modinst_hash_.end()) {
     auto db_id = (*it).second;
-    return (dbModInst*) par->modinst_tbl_->getPtr(db_id);
+    return pub(par->modinst_tbl_->getPtr(db_id));
   }
   return nullptr;
 }
 
 dbInst* dbModule::findDbInst(const char* name) const
 {
-  const _dbModule* obj = (const _dbModule*) this;
-  const _dbBlock* par = (const _dbBlock*) obj->getOwner();
+  const _dbModule* obj = impl(this);
+  const _dbBlock* par = static_cast<const _dbBlock*>(obj->getOwner());
   auto it = obj->dbinst_hash_.find(name);
   if (it != obj->dbinst_hash_.end()) {
     auto db_id = (*it).second;
-    return (dbInst*) par->inst_tbl_->getPtr(db_id);
+    return pub(par->inst_tbl_->getPtr(db_id));
   }
   return nullptr;
 }
 
-static void getLeafInsts(dbModule* module, std::vector<dbInst*>& insts)
+static void getLeafInsts(const dbModule* module, std::vector<dbInst*>& insts)
 {
   for (dbInst* inst : module->getInsts()) {
     insts.push_back(inst);
@@ -555,7 +547,7 @@ static void getLeafInsts(dbModule* module, std::vector<dbInst*>& insts)
   }
 }
 
-std::vector<dbInst*> dbModule::getLeafInsts()
+std::vector<dbInst*> dbModule::getLeafInsts() const
 {
   std::vector<dbInst*> insts;
   odb::getLeafInsts(this, insts);
@@ -564,8 +556,8 @@ std::vector<dbInst*> dbModule::getLeafInsts()
 
 dbModBTerm* dbModule::findModBTerm(const char* name) const
 {
-  const _dbModule* obj = (const _dbModule*) this;
-  const _dbBlock* par = (const _dbBlock*) obj->getOwner();
+  const _dbModule* obj = impl(this);
+  const _dbBlock* par = static_cast<const _dbBlock*>(obj->getOwner());
 
   // Try the full name first.  modbterm names may legitimately contain the
   // hierarchy delimiter (e.g. escaped-identifier ports emitted by other
@@ -580,7 +572,7 @@ dbModBTerm* dbModule::findModBTerm(const char* name) const
     }
   }
   if (it != obj->modbterm_hash_.end()) {
-    return (dbModBTerm*) par->modbterm_tbl_->getPtr((*it).second);
+    return pub(par->modbterm_tbl_->getPtr((*it).second));
   }
   return nullptr;
 }
@@ -596,8 +588,8 @@ std::string dbModule::getHierarchicalName() const
 
 dbBlock* dbModule::getOwner() const
 {
-  const _dbModule* obj = (const _dbModule*) this;
-  return (dbBlock*) obj->getOwner();
+  const _dbModule* obj = impl(this);
+  return static_cast<dbBlock*>(obj->getOwner());
 }
 
 // Make a unique copy of module based on cell_name and inst_name
@@ -612,7 +604,7 @@ dbModule* dbModule::makeUniqueDbModule(const char* cell_name,
   }
 
   std::unordered_map<std::string, int>& name_id_map
-      = ((_dbBlock*) block)->module_name_id_map_;
+      = impl(block)->module_name_id_map_;
   std::string orig_cell_name(cell_name);
   std::string module_name = orig_cell_name + '_' + std::string(inst_name);
   do {

@@ -472,7 +472,7 @@ class TileGeneratorTest : public tst::Nangate45Fixture
       odb::dbMPin* mpin = odb::dbMPin::create(odb::dbMTerm::create(
           master, pin.name, odb::dbIoType::INPUT, odb::dbSigType::SIGNAL));
       for (const odb::Rect& r : pin.boxes) {
-        odb::dbBox::create(mpin, layer, r.xMin(), r.yMin(), r.xMax(), r.yMax());
+        odb::dbBox::create(mpin, layer, r);
       }
       if (!pin.polygon.empty()) {
         odb::dbPolygon::create(mpin, layer, pin.polygon);
@@ -1326,8 +1326,7 @@ TEST_F(TileGeneratorTest, StandaloneBlockageDoesNotCrossInstanceNames)
                       box.xMax() + box.dx() / 10,
                       box.yMax() + box.dy() / 10);
   block_->setDieArea(die);
-  odb::dbBlockage::create(
-      block_, die.xMin(), die.yMin(), die.xMax(), die.yMax());
+  odb::dbBlockage::create(block_, die);
   makeTileGen();
   tile_gen_->eagerInit();
 

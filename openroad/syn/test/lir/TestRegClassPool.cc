@@ -74,7 +74,7 @@ TEST(RegClassTest, SameKindIgnoresTheInitialState)
 TEST(RegInitTest, InlineAndPooledBits)
 {
   ConstPool consts;
-  consts.setMode(TableMode::kSingleWrite);
+  consts.setMode(TableMode::kExclusiveWrite);
   const RegInit narrow = RegInit::inlineValue(0b010, 0b011);  // x10
   EXPECT_FALSE(narrow.isNone());
   EXPECT_EQ(narrow.bit(0, consts), LogicValue::kZero);
@@ -105,7 +105,7 @@ TEST(RegInitTest, InlineAndPooledBits)
 TEST(RegInitTest, NewWideValueInAReadOnlyPoolIsInvalid)
 {
   ConstPool consts;
-  consts.setMode(TableMode::kSingleWrite);
+  consts.setMode(TableMode::kExclusiveWrite);
   const ConstId wide = consts.internUint(40, 1);
   consts.setMode(TableMode::kReadOnly);
   EXPECT_TRUE(RegInit::fromConst(consts.get(wide), consts).isValid());
