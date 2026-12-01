@@ -30,6 +30,22 @@ rm -f /tmp/DependencyInstaller.sh
 EOF
 
 ################################################################################
+#                Dev image plus the host compiler for Coverity                 #
+################################################################################
+
+FROM $devImage AS coverity
+
+# cov-emit cannot parse the headers of the hermetic clang and libc++, so
+# etc/CodeCoverage.sh records the compile commands of this clang 18 instead
+# (COVERITY_CC). Only the Coverity job builds this target.
+RUN <<EOF
+set -e
+apt-get update
+apt-get install -y --no-install-recommends clang-18 libc++-18-dev libc++abi-18-dev
+rm -rf /var/lib/apt/lists/*
+EOF
+
+################################################################################
 #                         Build OpenROAD from source                           #
 ################################################################################
 
