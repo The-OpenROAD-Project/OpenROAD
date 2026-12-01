@@ -210,5 +210,15 @@ jobs:
           if jq -e --arg sha "$EXPECTED_SHA" '
             .state == "open" and .head.sha == $sha and any(.labels[]; .name == "autofix")
           ' <<< "$pr" > /dev/null; then
-            gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/autofix"
+            if result=$(gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/autofix" 2>&1); then
+              exit 0
+            fi
+            if [[ "$result" == *'(HTTP 404)' ]]; then
+              pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
+              if jq -e 'all(.labels[]; .name != "autofix")' <<< "$pr" > /dev/null; then
+                exit 0
+              fi
+            fi
+            printf '%s\n' "$result" >&2
+            exit 1
           fi
