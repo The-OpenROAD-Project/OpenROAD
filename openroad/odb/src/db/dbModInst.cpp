@@ -557,7 +557,7 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
        ancestor = ancestor->getParentModule()) {
     if (ancestor == module) {
       logger->warn(utl::ODB,
-                   566,
+                   571,
                    "Instance {} cannot be replaced with module {} because "
                    "the instance is inside that module.",
                    getHierarchicalName(),
@@ -577,7 +577,7 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
       module = _dbModule::copyToNewChildBlock(module, block_name);
       if (module == nullptr) {
         logger->error(utl::ODB,
-                      567,
+                      572,
                       "Module {} cannot be saved to child block {} because "
                       "a child block of that name exists.",
                       new_module_name,
@@ -862,7 +862,7 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
         port_net = dbNet::create(block, net_name.c_str());
         if (port_net == nullptr) {
           logger->error(utl::ODB,
-                        569,
+                        573,
                         "Net {} cannot be created for port {} of module {} "
                         "because a net of that name exists.",
                         net_name,

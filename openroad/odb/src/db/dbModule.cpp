@@ -1197,7 +1197,7 @@ void _dbModule::copyModuleModNets(dbModule* old_module,
                    new_net->getName());
       } else {
         logger->error(utl::ODB,
-                      535,
+                      570,
                       "Module instance terminal {} cannot be connected to mod "
                       "net {} because it does not exist",
                       old_mod_iterm->getName(),
