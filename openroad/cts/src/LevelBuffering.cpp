@@ -21,6 +21,9 @@ static constexpr double kDelayTolerance = 0.02;
 // Maximum Pareto frontier size per level.
 static constexpr size_t kMaxFrontier = 64;
 
+// Violations within this of the smallest are treated as equal.
+static constexpr double kViolationTolerance = 1e-9;
+
 // Weight of skew against delay in the root objective; both are seconds.
 static constexpr double kSkewWeight = 1.0;
 
@@ -37,11 +40,22 @@ LevelBuffering::Plan LevelBuffering::evaluate(sta::LibertyCell* master,
                                               const double length_dbu,
                                               const double load_cap,
                                               const double in_slew,
-                                              const bool tail) const
+                                              const bool tail,
+                                              const bool relaxed) const
 {
   Plan plan;
   plan.master = master;
   plan.count = count;
+
+  // Records value's relative excess over limit (0 means no limit) in the
+  // plan's violation; true if the plan must be rejected.
+  const auto exceeds = [&](const double value, const double limit) {
+    if (limit <= 0.0 || value <= limit) {
+      return false;
+    }
+    plan.violation = std::max(plan.violation, value / limit - 1.0);
+    return !relaxed;
+  };
 
   // count == 0: plain wire; the parent drives its capacitance and load_cap.
   if (count == 0) {
@@ -61,10 +75,8 @@ LevelBuffering::Plan LevelBuffering::evaluate(sta::LibertyCell* master,
         tightest_len = len;
       }
     }
-    if (tightest_slew > 0.0 && wire.out_slew > tightest_slew) {
-      return plan;
-    }
-    if (tightest_len > 0.0 && length_dbu > tightest_len) {
+    if (exceeds(wire.out_slew, tightest_slew)
+        || exceeds(length_dbu, tightest_len)) {
       return plan;
     }
 
@@ -78,8 +90,8 @@ LevelBuffering::Plan LevelBuffering::evaluate(sta::LibertyCell* master,
 
   const double stage_len = length_dbu / std::max(count, 1);
   const double max_len = model_->maxWireLength(master);
-  if (max_len > 0.0 && stage_len > max_len) {
-    return plan;  // infeasible: this stage cannot drive its own wire
+  if (exceeds(stage_len, max_len)) {
+    return plan;
   }
 
   // A zero limit means the library declares none, not a limit of zero.
@@ -104,7 +116,7 @@ LevelBuffering::Plan LevelBuffering::evaluate(sta::LibertyCell* master,
         // Last buffer drives the leaf distribution wire, estimated as one
         // stage length, plus load_cap.
         const double leaf_wire_cap = model_->capPerDBU() * stage_len;
-        if (load_limit > 0.0 && load_cap + leaf_wire_cap > load_limit) {
+        if (exceeds(load_cap + leaf_wire_cap, load_limit)) {
           return plan;
         }
         const double extra = std::max(0.0, load_cap - buf_in_cap);
@@ -123,7 +135,7 @@ LevelBuffering::Plan LevelBuffering::evaluate(sta::LibertyCell* master,
         }
       } else {
         const double stage_load = model_->capPerDBU() * stage_len + buf_in_cap;
-        if (load_limit > 0.0 && stage_load > load_limit) {
+        if (exceeds(stage_load, load_limit)) {
           return plan;
         }
         const ClockDelayModel::StageResult st
@@ -140,7 +152,7 @@ LevelBuffering::Plan LevelBuffering::evaluate(sta::LibertyCell* master,
           slew = wire.out_slew;
         }
       }
-      if (slew_limit > 0.0 && slew > slew_limit) {
+      if (exceeds(slew, slew_limit)) {
         return plan;
       }
     }
@@ -164,8 +176,8 @@ LevelBuffering::Plan LevelBuffering::evaluate(sta::LibertyCell* master,
     const double wire_cap = model_->capPerDBU() * stage_len;
     const double stage_load = wire_cap + downstream_pin;
 
-    if (load_limit > 0.0 && stage_load > load_limit) {
-      return plan;  // infeasible: over the cell's max capacitance
+    if (exceeds(stage_load, load_limit)) {
+      return plan;
     }
 
     // stageDelay's load is a copy of master, so only the excess over its input
@@ -186,8 +198,8 @@ LevelBuffering::Plan LevelBuffering::evaluate(sta::LibertyCell* master,
       slew = wire.out_slew;
     }
 
-    if (slew_limit > 0.0 && slew > slew_limit) {
-      return plan;  // infeasible: over the cell's max transition
+    if (exceeds(slew, slew_limit)) {
+      return plan;
     }
   }
 
@@ -258,7 +270,8 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
     const LeafStage* leaf,
     const double limit_load,
     sta::LibertyCell* root_cell,
-    const double root_fanout) const
+    const double root_fanout,
+    const bool relaxed) const
 {
   std::vector<Option> options;
   // Limits hold on the heaviest branch, not just the mean one.
@@ -271,7 +284,7 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
       return in_slew;
     }
     const Plan probe
-        = evaluate(master, count, length_dbu, load_cap, in_slew, tail);
+        = evaluate(master, count, length_dbu, load_cap, in_slew, tail, relaxed);
     if (!probe.feasible) {
       return in_slew;
     }
@@ -298,8 +311,8 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
       return 0.0;
     }
     const double step = 0.05 * load_cap;
-    const Plan bumped
-        = evaluate(master, count, length_dbu, load_cap + step, slew, tail);
+    const Plan bumped = evaluate(
+        master, count, length_dbu, load_cap + step, slew, tail, relaxed);
     if (!bumped.feasible) {
       return 0.0;
     }
@@ -330,16 +343,38 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
     return (d_delay_dcap + d_slew_dcap * d_delay_dslew) * load_sigma;
   };
 
+  // Records the violation of a limit checked here; true if rejected.
+  const auto exceeds = [&](Plan& plan, const double value, const double limit) {
+    if (limit <= 0.0 || value <= limit) {
+      return false;
+    }
+    plan.violation = std::max(plan.violation, value / limit - 1.0);
+    return !relaxed;
+  };
+  // Limits on the heaviest branch; its violation replaces the nominal one.
+  const auto fails_heaviest = [&](Plan& plan, const double slew) {
+    if (!check_heaviest) {
+      return false;
+    }
+    const Plan heaviest = evaluate(
+        plan.master, plan.count, length_dbu, limit_load, slew, tail, relaxed);
+    plan.violation = std::max(plan.violation, heaviest.violation);
+    return !heaviest.feasible;
+  };
+
   const double unbuffered_slew = entry_slew(nullptr, 0);
-  Plan unbuffered = evaluate(nullptr, 0, length_dbu, load_cap, unbuffered_slew);
+  Plan unbuffered = evaluate(nullptr,
+                             0,
+                             length_dbu,
+                             load_cap,
+                             unbuffered_slew,
+                             /* tail */ false,
+                             relaxed);
   // The parent's net spans this segment and the unbuffered wire below it.
   const double unbuffered_span = length_dbu + child_span_dbu;
-  if (tightest_len > 0.0 && unbuffered_span > tightest_len) {
-    unbuffered.feasible = false;
-  }
-  if (unbuffered.feasible && check_heaviest
-      && !evaluate(nullptr, 0, length_dbu, limit_load, unbuffered_slew)
-              .feasible) {
+  if (unbuffered.feasible
+      && (exceeds(unbuffered, unbuffered_span, tightest_len)
+          || fails_heaviest(unbuffered, unbuffered_slew))) {
     unbuffered.feasible = false;
   }
   if (unbuffered.feasible) {
@@ -362,30 +397,34 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
           = std::max(1, static_cast<int>(std::ceil(length_dbu / max_len)));
     }
     if (min_count > kMaxBuffersPerSegment) {
-      continue;
+      if (!relaxed) {
+        continue;
+      }
+      min_count = kMaxBuffersPerSegment;
     }
 
     double best_delay = 0.0;
+    double best_violation = 0.0;
     for (int count = min_count; count <= kMaxBuffersPerSegment; ++count) {
       const double slew = entry_slew(master, count);
-      Plan plan = evaluate(master, count, length_dbu, load_cap, slew, tail);
+      Plan plan
+          = evaluate(master, count, length_dbu, load_cap, slew, tail, relaxed);
       if (!plan.feasible) {
         continue;
       }
-      // Delay is convex in count; stop once it rises.
-      if (best_delay > 0.0 && plan.delay > best_delay) {
+      // Delay is convex in count; stop once it rises without reducing the
+      // violation.
+      if (best_delay > 0.0 && plan.delay > best_delay
+          && plan.violation >= best_violation) {
         break;
       }
       // The last buffer also drives the unbuffered wire below.
-      if (max_len > 0.0 && (length_dbu / count) + child_span_dbu > max_len) {
-        continue;
-      }
-      if (check_heaviest
-          && !evaluate(master, count, length_dbu, limit_load, slew, tail)
-                  .feasible) {
+      if (exceeds(plan, (length_dbu / count) + child_span_dbu, max_len)
+          || fails_heaviest(plan, slew)) {
         continue;
       }
       best_delay = plan.delay;
+      best_violation = plan.violation;
       Option option{plan, plan.in_cap, 0.0, 0.0, -1};
       // Buffered: the parent sees a fixed pin cap, so in_cap_sigma stays 0.
       option.span_dbu = 0.0;
@@ -397,8 +436,8 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
   return options;
 }
 
-// Keeps options not dominated on in_cap, delay, area, and skew, then trims the
-// frontier to the kMaxFrontier lowest-delay entries.
+// Keeps options not dominated on in_cap, delay, area, skew, and violation, then
+// trims the frontier to the kMaxFrontier lowest-delay entries.
 void LevelBuffering::prune(std::vector<Option>& options)
 {
   std::vector<Option> kept;
@@ -410,9 +449,11 @@ void LevelBuffering::prune(std::vector<Option>& options)
         continue;
       }
       const bool better_or_equal = b.in_cap <= a.in_cap && b.delay <= a.delay
-                                   && b.area <= a.area && b.skew <= a.skew;
+                                   && b.area <= a.area && b.skew <= a.skew
+                                   && b.violation <= a.violation;
       const bool strictly_better = b.in_cap < a.in_cap || b.delay < a.delay
-                                   || b.area < a.area || b.skew < a.skew;
+                                   || b.area < a.area || b.skew < a.skew
+                                   || b.violation < a.violation;
       if (better_or_equal && strictly_better) {
         dominated = true;
         break;
@@ -441,7 +482,8 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
     const double leaf_load_max,
     const double root_slew,
     const LeafStage& leaf,
-    sta::LibertyCell* root_cell) const
+    sta::LibertyCell* root_cell,
+    const bool relaxed) const
 {
   const int levels = static_cast<int>(lengths_dbu.size());
   std::vector<Plan> plans(levels);
@@ -478,7 +520,8 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
                              leaf.valid() ? &leaf : nullptr,
                              leaf_load_max,
                              k == 0 ? root_cell : nullptr,
-                             root_fanout);
+                             root_fanout,
+                             relaxed);
         std::vector<Option> buffered;
         for (const Option& option : frontier[k]) {
           if (option.plan.count > 0) {
@@ -492,6 +535,7 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
         for (Option& option : frontier[k]) {
           option.delay = option.plan.delay;
           option.area = option.plan.area * branches[k];
+          option.violation = option.plan.violation;
           // Add the leaf stage delay and the skew from its load deviation.
           if (leaf.valid()) {
             const ClockDelayModel::StageResult ls
@@ -532,10 +576,12 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
                                             /* leaf */ nullptr,
                                             /* limit_load */ 0.0,
                                             k == 0 ? root_cell : nullptr,
-                                            root_fanout);
+                                            root_fanout,
+                                            relaxed);
           for (Option& option : here) {
             option.delay = child.delay + option.plan.delay;
             option.area = child.area + option.plan.area * branches[k];
+            option.violation = std::max(child.violation, option.plan.violation);
             option.skew = std::hypot(child.skew, option.skew);
             option.child = static_cast<int>(c);
             combined.push_back(option);
@@ -570,14 +616,25 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
       return option.delay + best + kSkewWeight * option.skew;
     };
 
-    double best_delay = root_cost(frontier[0].front());
+    // Only the options with the smallest violation compete; 0 when strict.
+    double min_violation = frontier[0].front().violation;
     for (const Option& option : frontier[0]) {
-      best_delay = std::min(best_delay, root_cost(option));
+      min_violation = std::min(min_violation, option.violation);
+    }
+    const auto least_violating = [&](const Option& option) {
+      return option.violation <= min_violation + kViolationTolerance;
+    };
+
+    double best_delay = std::numeric_limits<double>::max();
+    for (const Option& option : frontier[0]) {
+      if (least_violating(option)) {
+        best_delay = std::min(best_delay, root_cost(option));
+      }
     }
     const double budget = best_delay * (1.0 + kDelayTolerance);
     const Option* chosen = nullptr;
     for (const Option& option : frontier[0]) {
-      if (root_cost(option) > budget) {
+      if (!least_violating(option) || root_cost(option) > budget) {
         continue;
       }
       // Within the budget, the smallest area.

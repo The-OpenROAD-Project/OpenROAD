@@ -26,7 +26,10 @@ class LevelBuffering
     double delay = 0.0;     // segment delay, seconds
     double out_slew = 0.0;  // slew delivered to the far end
     double area = 0.0;      // total cell area of this segment's buffers
-    bool feasible = false;  // false if no candidate meets the slew/cap limits
+    // Largest relative excess over the slew, capacitance, and wire length
+    // limits; 0 unless solved relaxed.
+    double violation = 0.0;
+    bool feasible = false;  // false if no candidate meets the limits
 
     // Buffer positions as ascending fractions of segment length.
     std::vector<double> offsets;
@@ -56,7 +59,9 @@ class LevelBuffering
   // level-(k-1) segment drives.  leaf_load_sigma is the branch-to-branch
   // deviation of leaf_load and leaf_load_max its heaviest branch.  When
   // root_cell is set, root_slew is the root's input slew; otherwise it is the
-  // slew entering level 1.  Returns one plan per level, root first.
+  // slew entering level 1.  With relaxed, limits are not enforced and the
+  // chain with the smallest violation is chosen.  Returns one plan per level,
+  // root first; all infeasible if no chain meets the limits.
   std::vector<Plan> solve(const std::vector<double>& lengths_dbu,
                           const std::vector<int>& fanouts,
                           double leaf_load,
@@ -64,7 +69,8 @@ class LevelBuffering
                           double leaf_load_max,
                           double root_slew,
                           const LeafStage& leaf,
-                          sta::LibertyCell* root_cell = nullptr) const;
+                          sta::LibertyCell* root_cell = nullptr,
+                          bool relaxed = false) const;
 
  private:
   // A level's choice combined with the chosen options below it.
@@ -82,6 +88,8 @@ class LevelBuffering
     double skew = 0.0;
     // Unbuffered wire the buffer above must drive, in dbu; 0 when buffered.
     double span_dbu = 0.0;
+    // Largest Plan::violation of this level and those below.
+    double violation = 0.0;
   };
 
   // Feasible (master, count) options for one level, plus the unbuffered one,
@@ -96,7 +104,8 @@ class LevelBuffering
                              const LeafStage* leaf = nullptr,
                              double limit_load = 0.0,
                              sta::LibertyCell* root_cell = nullptr,
-                             double root_fanout = 1.0) const;
+                             double root_fanout = 1.0,
+                             bool relaxed = false) const;
 
   // Delay and slew of the leaf stage entered with in_slew.
   ClockDelayModel::StageResult leafStage(const LeafStage& leaf,
@@ -113,12 +122,14 @@ class LevelBuffering
 
   // Delay, slew, and load of count buffers of master along the segment.
   // Buffers sit at the head of each stage, or at the far end with tail.
+  // Infeasible if a limit is exceeded, unless relaxed.
   Plan evaluate(sta::LibertyCell* master,
                 int count,
                 double length_dbu,
                 double load_cap,
                 double in_slew,
-                bool tail = false) const;
+                bool tail = false,
+                bool relaxed = false) const;
 
   const ClockDelayModel* model_;
   std::vector<sta::LibertyCell*> buffers_;

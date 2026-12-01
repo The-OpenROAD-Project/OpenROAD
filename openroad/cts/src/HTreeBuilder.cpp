@@ -1457,7 +1457,8 @@ void HTreeBuilder::run()
 }
 
 // Solves the level buffering from the levels' lengths, fanouts, and leaf load,
-// and sets the plan on each feasible level.  The geometry is unchanged.
+// relaxing the limits if no buffering meets them, and sets each level's plan.
+// The geometry is unchanged.
 void HTreeBuilder::applyModelBuffering()
 {
   if (levelBuffering_ == nullptr || topologyForEachLevel_.empty()) {
@@ -1544,15 +1545,6 @@ void HTreeBuilder::applyModelBuffering()
                                      : numMaxLeafSinks_;
     leafLoad = sinkBufCap * clusterSize;
   }
-  if (leafLoad <= 0.0) {
-    logger_->warn(CTS,
-                  552,
-                  "Cannot estimate leaf load for clock {}; keeping "
-                  "characterization-based buffering.",
-                  clock_.getName());
-    return;
-  }
-
   // Leaf stage from the cluster statistics.
   LevelBuffering::LeafStage leaf;
   if (leafClusterCount_ > 0) {
@@ -1565,25 +1557,36 @@ void HTreeBuilder::applyModelBuffering()
     leaf.wire_dbu = leafClusterWireSum_ / n;
   }
 
-  const std::vector<LevelBuffering::Plan> plans = levelBuffering_->solve(
-      lengths,
-      fanouts,
-      leafLoad,
-      leafLoadSigma,
-      std::max(leafLoadMax, leafLoad),
-      /* root_slew */ 0.0,
-      leaf,
-      levelBuffering_->findCell(options_->getRootBuffer()));
+  const auto solve = [&](const bool relaxed) {
+    return levelBuffering_->solve(
+        lengths,
+        fanouts,
+        leafLoad,
+        leafLoadSigma,
+        std::max(leafLoadMax, leafLoad),
+        /* root_slew */ 0.0,
+        leaf,
+        levelBuffering_->findCell(options_->getRootBuffer()),
+        relaxed);
+  };
+  std::vector<LevelBuffering::Plan> plans = solve(/* relaxed */ false);
+  if (!plans.front().feasible) {
+    logger_->warn(CTS,
+                  546,
+                  "No buffering of clock {} meets the slew, capacitance, and "
+                  "wire length limits; using the one with the smallest "
+                  "violation.",
+                  clock_.getName());
+    plans = solve(/* relaxed */ true);
+  }
 
   for (size_t k = 0; k < plans.size(); ++k) {
     if (!plans[k].feasible) {
-      logger_->warn(CTS,
-                    546,
-                    "No feasible buffering for level {} of clock {}; keeping "
-                    "characterization-based buffering for that level.",
-                    k,
-                    clock_.getName());
-      continue;
+      logger_->error(CTS,
+                     552,
+                     "No buffering found for level {} of clock {}.",
+                     k,
+                     clock_.getName());
     }
     topologyForEachLevel_[k].setModelPlan(plans[k]);
   }
