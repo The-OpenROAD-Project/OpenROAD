@@ -6,10 +6,14 @@
 
 In public OpenROAD, add the `autofix` label to a PR from a branch in the
 same repository to request Bazel formatting and lockfile fixes.
-The workflow removes the label so you can add it again.
+The push workflow removes the label after it finds a patch for the current
+PR head, including when the patch is empty.
 Dependabot PRs run autofix automatically.
-The workflow needs the repository write deploy key as `DEPLOY_KEY` in both
-Actions and Dependabot secrets for both kinds of PR.
+After autofix adds a commit, request a fresh Dependabot PR with
+`@dependabot recreate` if Dependabot stops rebasing it.
+The push workflow loads from `master`.
+It uses the write deploy key stored as `DEPLOY_KEY` in the `pr-autofix`
+Actions environment, which allows deployments only from `master`.
 On fork PRs, the workflow publishes a patch and a command to apply it.
 Review the staged changes before committing and pushing them.
 
