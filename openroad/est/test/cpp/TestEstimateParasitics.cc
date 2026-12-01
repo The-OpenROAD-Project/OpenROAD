@@ -2,6 +2,9 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <algorithm>
+#include <string>
+#include <tuple>
+#include <vector>
 
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
@@ -689,6 +692,62 @@ TEST_F(TestEstimateParasitics, MakeWireParasiticLayerRc)
   EXPECT_NEAR(signal_res, exp_signal_res, exp_signal_res * 1e-6);
   EXPECT_NEAR(clk_cap, exp_clk_cap, exp_clk_cap * 1e-6);
   EXPECT_NEAR(clk_res, exp_clk_res, exp_clk_res * 1e-6);
+}
+
+// Verifies parallel updateParasitics() matches single-threaded PiElmore values.
+TEST_F(TestEstimateParasitics, ParallelUpdateParasiticsMatchesSingleThreaded)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  odb::dbMaster* buf_master = db_->findMaster("BUF_X1");
+  ASSERT_NE(buf_master, nullptr);
+  odb::dbNet* prev_net = block_->findNet("d");
+  ASSERT_NE(prev_net, nullptr);
+  std::vector<sta::Net*> nets;
+  for (int i = 0; i < 48; ++i) {
+    odb::dbInst* inst = odb::dbInst::create(
+        block_, buf_master, ("par_buf_" + std::to_string(i)).c_str());
+    odb::dbNet* out_net
+        = odb::dbNet::create(block_, ("par_net_" + std::to_string(i)).c_str());
+    inst->findITerm("A")->connect(prev_net);
+    inst->findITerm("Z")->connect(out_net);
+    if (i > 0) {
+      nets.push_back(db_network_->dbToSta(prev_net));
+    }
+    prev_net = out_net;
+  }
+  placeDesign();
+
+  sta::Scene* scene = sta_->scenes().front();
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, scene, 2.0e3, 1.5e-10);
+  ep_.setParasiticsSrc(ParasiticsSrc::kPlacement);
+  ep_.setIncrementalParasiticsEnabled(true);
+
+  auto run_update = [&](const int threads) {
+    sta_->setThreadCount(threads);
+    sta::Parasitics* par = scene->parasitics(sta::MinMax::max());
+    par->deleteParasitics();
+    for (sta::Net* net : nets) {
+      ep_.parasiticsInvalid(net);
+    }
+    ep_.updateParasitics();
+    std::vector<std::tuple<float, float, float>> pi_vals;
+    for (sta::Net* net : nets) {
+      const sta::Pin* drvr = *db_network_->drivers(net)->begin();
+      sta::Parasitic* pi
+          = par->findPiElmore(drvr, sta::RiseFall::rise(), sta::MinMax::max());
+      EXPECT_NE(pi, nullptr);
+      float c2 = 0.0f;
+      float rpi = 0.0f;
+      float c1 = 0.0f;
+      par->piModel(pi, c2, rpi, c1);
+      pi_vals.emplace_back(c2, rpi, c1);
+    }
+    return pi_vals;
+  };
+
+  EXPECT_EQ(run_update(1), run_update(4));
+  ep_.setIncrementalParasiticsEnabled(false);
 }
 
 }  // namespace est
