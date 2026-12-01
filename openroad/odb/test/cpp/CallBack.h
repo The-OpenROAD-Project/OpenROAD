@@ -475,6 +475,13 @@ class CallBack : public dbBlockCallBackObj
   }
   // dbSWire End
 
+  void inDbBlockClearBefore(dbBlock* /* block */) override
+  {
+    if (!_pause) {
+      events.emplace_back("Clear block");
+    }
+  }
+
   // dbDft Start
   void inDbDftPreReset(dbDft* /* dft */) override
   {
