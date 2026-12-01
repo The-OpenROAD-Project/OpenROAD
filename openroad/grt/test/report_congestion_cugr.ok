@@ -1,0 +1,25 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0128] Design: gcd
+[INFO ODB-0130]     Created 54 pins.
+[INFO ODB-0131]     Created 676 components and 2850 component-terminals.
+[INFO ODB-0133]     Created 579 nets and 1498 connections.
+[WARNING GRT-0118] Iterative RRR finished with congestion remaining (170).
+[WARNING GRT-0115] Global routing finished with congestion. Check the congestion regions in the DRC Viewer.
+[WARNING GRT-0128] Incremental global routing finished with congestion. Check the congestion regions in the DRC Viewer.
+[WARNING GRT-0115] Global routing finished with congestion. Check the congestion regions in the DRC Viewer.
+has_congestion: 1
+[INFO GRT-0130] CUGR congestion report:
+Layer   Dir     Resource     Wire Dmd      Via Dmd    Total Dmd  Usage (%)   Wire Ovf    Via Ovf  Max Edge Ovf
+--------------------------------------------------------------------------------------------------------------
+metal1    H         0.00         0.00         0.00         0.00       0.00       0.00       0.00          0.00
+metal2    V      1791.80       681.00       136.70       817.70      45.64       7.09       2.81          1.43
+metal3    H      2448.00       988.00       130.66      1118.66      45.70      31.53       6.34          0.69
+metal4    V      1217.20       278.00        74.40       352.40      28.95      31.13       7.66          0.39
+metal5    H      1224.00       285.00        54.73       339.73      27.76      21.36       3.84          0.34
+metal6    V      1217.20       350.00        35.80       385.80      31.70      13.83       1.81          0.29
+metal7    H      1190.00       139.00        47.72       186.72      15.69      13.41       3.43          0.56
+metal8    V      1190.00       228.00        30.24       258.24      21.70      11.32       1.98          0.42
+metal9    H      1190.00       104.00        21.33       125.33      10.53       5.82       2.04          0.56
+metal10   V      1190.00        58.00         7.86        65.86       5.53       2.99       0.94          0.56
+--------------------------------------------------------------------------------------------------------------
+Total           12658.20      3111.00       539.45      3650.45      28.84     138.48      30.85          1.43

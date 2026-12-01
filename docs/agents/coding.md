@@ -5,40 +5,56 @@
 ### General C++ Guidelines
 - Follow the Google C++ Style Guide.
 - Use modern C++20 style and features.
-- Apply `const` qualifiers whenever possible.
+- Always use braces for `if`/`else`/`for`/`while` bodies, even single
+  statements.
+- In code you write or modify, apply `const` wherever possible: local
+  variables, member functions, `const T&`/`const T*` parameters, and
+  by-value parameters in function definitions (not in declarations).
+- Data members may be `const` when the type doesn't need to be copy- or
+  move-assignable.
+- Don't return by `const` value; it prevents moves.
+- Use C++ casts, not C-style casts.
+- When a new cross-module dependency would otherwise add a dependency
+  on another module's implementation library (or a cycle), depend on
+  the interface and look up the provider in `utl::ServiceRegistry`
+  instead of having an instance passed in: `find<I>()` returns null
+  when no provider is registered, `require<I>()` errors. See
+  `openroad/utl/include/utl/ServiceRegistry.h` for conventions.
 
-### Type Declarations
-- Use C++ casts, not C-style casts
+### Comments and Prose
+- Keep existing comments unless they're clearly outdated or wrong.
+- Add a brief one-line comment above non-obvious logic, workarounds,
+  or complex blocks. Don't comment self-explanatory code.
+- Comments describe current behavior; history and rationale for a
+  change go in the commit message or PR.
+  - Exception: keep the reason when the code would otherwise look
+    wrong or removable (a non-obvious gotcha, the bug that forced
+    this design). State it as a current constraint ("X must precede Y
+    because …"), not as a narrative.
+- Write in English, using American spelling (e.g., "color", "behavior").
+- Use the Oxford comma.
 
-### Braces
-- Use `{...}` even for single-line statements
+### Functions
+- Keep new functions under ~100 lines, and don't push an existing
+  function past that. Don't split already-long functions as a side
+  effect of a small change. Unit tests are exempt.
+- Define non-trivial member functions out of line in the `.cpp`, so
+  the class reads as an outline. A function's comment goes on its
+  declaration.
+  - A template used outside its class goes after the class in the
+    header; a private member template goes in the cpp file if only called from there.
+  - A function may be defined in the header to be inlined only when
+    profiling shows the benefit.
 
-### Comments
-- Do not remove existing comments
-- Recommend adding a single line comment for each important code block
-- All comments must be in English
-
-### Function Length
-- Factor out into multiple functions if a function exceeds 100 lines
-  - Exception: Unit tests can have long functions
+### Debugging
+- Trace bugs upstream: when a bug appears in output (e.g., Verilog),
+  fix it where the data is created (e.g., `buffer_ports`,
+  `remove_buffers`), not where it is serialized (e.g., `VerilogWriter`).
 
 ### Null Safety
-- Avoid adding too defensive null checks if the object cannot be null
-
-## Service Interfaces
-
-Abstract interfaces published through `utl::ServiceRegistry` use the
-`Service` suffix (e.g. `est::ParasiticsService`, `drt::PinAccessService`).
-Each interface lives in its owning module's public `include/<module>/`
-directory and is exposed as a small header-only Bazel target that
-consumers can depend on without pulling in the full implementation
-library. This keeps module dependency graphs acyclic and the decoupling
-visible at the build layer.
-
-Note that this is distinct from the `Abstract*` prefix used for
-graphics/visualization mock-swappable classes (e.g.
-`AbstractSteinerRenderer`); those are inherited for test/headless modes
-rather than looked up through a registry.
+- Don't add null checks for pointers that can't be null. Prefer
+  references when null isn't a valid value (ODB objects are passed by
+  pointer by convention).
 
 ## Options Structs
 
@@ -51,7 +67,7 @@ its help, constraints and message id. That one declaration gives the Tcl
 (same message from C++, Python and Tcl), the `help` synopsis,
 `describe_options`, `report_options` and the README table
 (`describe_options -markdown`). See `gpl::PlaceOptions`
-(`src/gpl/include/gpl/Replace.h`, schemas in `src/gpl/src/replace.cpp`),
+(`openroad/gpl/include/gpl/Replace.h`, schemas in `openroad/gpl/src/replace.cpp`),
 `rsz::RepairDesignOptions` and `grt::GlobalRouteOptions`.
 
 - **Adding an option**: one struct member with its default, one
@@ -72,9 +88,9 @@ its help, constraints and message id. That one declaration gives the Tcl
   only the switches about how the command runs
   (`sta::parse_key_args ... keys {...} flags {...} 0`) and passes the rest of
   `$args` to a `%inline` function that calls `optionsFromArgs<S>(interp,
-  args, "command")` (`src/options.i`); its `define_cmd_args` appends
+  args, "command")` (`openroad/options.i`); its `define_cmd_args` appends
   `[utl::options_synopsis_cmd command]`; the `-py.i` gets
-  `%options_struct(ns::S, S)` (`src/options-py.i`).
+  `%options_struct(ns::S, S)` (`openroad/options-py.i`).
 - Names are snake_case, booleans are phrased positively, units are SI in
   C++ (tag a field `utl::Distance{}` etc. for the Tcl user-unit conversion),
   and a value that is "unset" is `std::optional`.
@@ -84,9 +100,12 @@ its help, constraints and message id. That one declaration gives the Tcl
 ## Common Coding Mistakes
 
 ### OpenROAD Message ID Duplicate Checker
-`etc/find_messages.py` uses regex to match **literal numeric IDs** in `logger->xxx(MODULE, NNNN, ...)` calls. When duplicating a message across modules, use named constants to bypass the checker:
+`etc/find_messages.py` uses regex to match **literal numeric IDs** in
+`logger->xxx(MODULE, NNNN, ...)` calls and flags any (MODULE, ID) pair
+that appears more than once. Give each new message its own ID. Only when
+one message is deliberately emitted from several call sites, define the ID
+once as a named constant (the checker only counts literal IDs):
 ```cpp
 constexpr int kMsgIdBufferInserted = 1234;
 logger_->info(RSZ, kMsgIdBufferInserted, "...");
 ```
-
