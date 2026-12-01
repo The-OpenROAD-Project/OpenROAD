@@ -64,4 +64,37 @@ foreach option {-start_incremental -end_incremental -congestion_only} {
   } 1
 }
 
+# The total wirelength global_route reports, with its flags.
+proc reported_wirelength { args } {
+  tee -quiet -variable log [list global_route -verbose {*}$args]
+  regexp {Total wirelength: (\d+) um} $log -> wirelength
+  return $wirelength
+}
+
+set routed_wirelength [reported_wirelength]
+check "routes kept as they were report the wirelength they were routed with" {
+  reported_wirelength -unguided_only
+} $routed_wirelength
+
+set_global_routing_layer_adjustment metal2 0.9
+set_global_routing_layer_adjustment metal3 0.9
+set_global_routing_layer_adjustment metal4-metal10 1
+set_routing_layers -signal metal2-metal10
+global_route -allow_congestion
+
+check_error "a congested route kept as it was is still congested" {
+  global_route -unguided_only
+} GRT-0116
+
+set net [$block findNet _000_]
+$net clearGuides
+check_error "the kept routes' congestion counts while other nets are routed" {
+  global_route -unguided_only
+} GRT-0116
+
+global_route -unguided_only -allow_congestion
+check "with -allow_congestion the congested route is accepted" {
+  expr { [llength [$net getGuides]] > 0 }
+} 1
+
 exit_summary

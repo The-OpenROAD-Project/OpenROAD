@@ -284,6 +284,9 @@ class FastRouteCore
   void initAuxVar();
   NetRouteMap run();
   int totalOverflow() const { return total_overflow_; }
+  // Recomputes totalOverflow() from the edge usage, also from demand added
+  // without a run.
+  void updateTotalOverflow();
   bool has2Doverflow() const { return has_2D_overflow_; }
   void setCongestionOnly(bool congestion_only)
   {

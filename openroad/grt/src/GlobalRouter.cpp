@@ -980,10 +980,20 @@ void GlobalRouter::globalRouteUnguided(bool save_guides)
   fastroute_->clearNetsToRoute();
   std::vector<Net*> unguided;
   int restored = 0;
+  int wired = 0;
   for (Net* net : nets) {
     odb::dbNet* db_net = net->getDbNet();
+    // initFastRoute already took a detailed-routed net's edges for its
+    // wires (findNetsObstructions); its guides must not take them again.
+    if (isDetailedRouted(db_net)) {
+      wired++;
+      continue;
+    }
     net->setRestoreRouteFromGuides(true);
     if (loadRoutingFromDBGuides(db_net)) {
+      // One segment per GCell, as read, would count a tile per segment in
+      // the wirelength.
+      mergeSegments(net->getPins(), routes_[db_net]);
       restored++;
       continue;
     }
@@ -994,19 +1004,28 @@ void GlobalRouter::globalRouteUnguided(bool save_guides)
   fastroute_->initAuxVar();
   logger_->info(GRT,
                 339,
-                "Kept the guides of {} nets, routing {} nets without guides.",
+                "Kept the guides of {} nets and the wires of {} nets, routing "
+                "{} nets without guides.",
                 restored,
+                wired,
                 unguided.size());
 
   computeInitialSteinerWirelengths(unguided);
+  // An incremental run keeps the used grids of the kept routes, so the
+  // overflow on their edges is counted also where no routed net goes.
+  fastroute_->setIncrementalGrt(true);
   try {
     NetRouteMap routes = findRouting(unguided, min_layer, max_layer);
     mergeResults(routes);
   } catch (...) {
+    fastroute_->setIncrementalGrt(false);
     updateDbCongestion();
     saveCongestion();
     throw;
   }
+  fastroute_->setIncrementalGrt(false);
+  // No run sets the overflow when there is nothing to route.
+  fastroute_->updateTotalOverflow();
   // the guides kept are left as they were read
   finishGlobalRouting(false);
   if (save_guides) {
