@@ -2290,16 +2290,18 @@ frCoord patchLength(const frCoord gap_area,
   return ceil(static_cast<float>(gap_area) / edge_length / mfg_grid) * mfg_grid;
 }
 
-// Keepout {reach, within} of a patched line end, approximating the EOL query
-// box of checkMetalEndOfLine_eol_hasEol_getQueryBox: reach is the largest min,
-// EOL, end-prl, or end-to-end spacing ahead of the end, and within is the
-// largest EOL window to either side of it. EOL rules count even for ends wider
+// Keepout {spacing, reach, within} of a patch: spacing is the min spacing
+// beside it. For its line end, approximating the EOL query box of
+// checkMetalEndOfLine_eol_hasEol_getQueryBox, reach is the largest min, EOL,
+// end-prl, or end-to-end spacing ahead of the end, and within is the largest
+// EOL window to either side of it. EOL rules count even for ends wider
 // than their eolWidth, since a narrower facing end triggers them too
 // (checkMetalEndOfLine_eol_TN).
-std::pair<frCoord, frCoord> patchKeepout(frLayer* layer)
+std::tuple<frCoord, frCoord, frCoord> patchKeepout(frLayer* layer)
 {
-  frCoord reach = layer->getMinSpacingValue(
+  const frCoord spacing = layer->getMinSpacingValue(
       layer->getWidth(), layer->getWidth(), 0, false);
+  frCoord reach = spacing;
   frCoord within = 0;
   for (const auto* con : layer->getLef58SpacingEndOfLineConstraints()) {
     reach = std::max(reach, con->getEolSpace());
@@ -2323,7 +2325,7 @@ std::pair<frCoord, frCoord> patchKeepout(frLayer* layer)
     reach = std::max(reach, con->getMinSpacing());
     within = std::max(within, con->getEolWithin());
   }
-  return {reach, within};
+  return {spacing, reach, within};
 }
 }  // namespace
 
@@ -2385,7 +2387,8 @@ bool FlexGCWorker::Impl::checkMetalShape_addPatch_isBlocked(
     const frCoord length)
 {
   const frLayerNum layer_idx = edge->getLayerNum();
-  const auto [reach, within] = patchKeepout(getTech()->getLayer(layer_idx));
+  const auto [spacing, reach, within]
+      = patchKeepout(getTech()->getLayer(layer_idx));
   // GC checks spacing between separate pins of the same net, so any shape
   // outside this pin can block a patch, including the patches of other pins
   // from this pass, which are not in the region query yet.
@@ -2407,14 +2410,21 @@ bool FlexGCWorker::Impl::checkMetalShape_addPatch_isBlocked(
     });
   };
   // A patch is blocked when another shape lies in its path (the patch plus
-  // reach beyond it) or in the side windows of its new line end.
+  // reach beyond it), within spacing of its sides, or in the side windows of
+  // its new line end.
   const odb::Rect edge_box(
       edge->low().x(), edge->low().y(), edge->high().x(), edge->high().y());
+  const frCoord side_gap = std::max(spacing - 1, 0);
   odb::Rect path = edge_box;
+  odb::Rect sides = edge_box;
   odb::Rect tip = edge_box;
   switch (edge->getOuterDir()) {
     case frDirEnum::N:
       path.set_yhi(edge_box.yMax() + length + reach - 1);
+      sides.init(edge_box.xMin() - side_gap,
+                 edge_box.yMax(),
+                 edge_box.xMax() + side_gap,
+                 edge_box.yMax() + length);
       tip.init(edge_box.xMin() - within,
                edge_box.yMax() + length,
                edge_box.xMax() + within,
@@ -2422,6 +2432,10 @@ bool FlexGCWorker::Impl::checkMetalShape_addPatch_isBlocked(
       break;
     case frDirEnum::S:
       path.set_ylo(edge_box.yMin() - length - reach + 1);
+      sides.init(edge_box.xMin() - side_gap,
+                 edge_box.yMin() - length,
+                 edge_box.xMax() + side_gap,
+                 edge_box.yMin());
       tip.init(edge_box.xMin() - within,
                path.yMin(),
                edge_box.xMax() + within,
@@ -2429,6 +2443,10 @@ bool FlexGCWorker::Impl::checkMetalShape_addPatch_isBlocked(
       break;
     case frDirEnum::E:
       path.set_xhi(edge_box.xMax() + length + reach - 1);
+      sides.init(edge_box.xMax(),
+                 edge_box.yMin() - side_gap,
+                 edge_box.xMax() + length,
+                 edge_box.yMax() + side_gap);
       tip.init(edge_box.xMax() + length,
                edge_box.yMin() - within,
                path.xMax(),
@@ -2436,6 +2454,10 @@ bool FlexGCWorker::Impl::checkMetalShape_addPatch_isBlocked(
       break;
     case frDirEnum::W:
       path.set_xlo(edge_box.xMin() - length - reach + 1);
+      sides.init(edge_box.xMin() - length,
+                 edge_box.yMin() - side_gap,
+                 edge_box.xMin(),
+                 edge_box.yMax() + side_gap);
       tip.init(path.xMin(),
                edge_box.yMin() - within,
                edge_box.xMin() - length,
@@ -2444,7 +2466,8 @@ bool FlexGCWorker::Impl::checkMetalShape_addPatch_isBlocked(
     default:
       break;
   }
-  return hits_other_shape(path) || (within > 0 && hits_other_shape(tip));
+  return hits_other_shape(path) || hits_other_shape(sides)
+         || (within > 0 && hits_other_shape(tip));
 }
 
 gcSegment* FlexGCWorker::Impl::checkMetalShape_addPatch_chooseEdge(
