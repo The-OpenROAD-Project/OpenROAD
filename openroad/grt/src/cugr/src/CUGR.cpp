@@ -41,10 +41,15 @@
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "sta/Delay.hh"
+#include "sta/Graph.hh"
 #include "sta/InputDrive.hh"
 #include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
 #include "sta/Mode.hh"
+#include "sta/Network.hh"
+#include "sta/NetworkClass.hh"
+#include "sta/Path.hh"
 #include "sta/Sdc.hh"
 #include "sta/SdcClass.hh"
 #include "sta/Transition.hh"
@@ -113,6 +118,38 @@ float portLoadCap(const sta::Sdc* sdc, const sta::Port* port)
     cap = std::max(cap, sdc->portExtCap(port, rf, sta::MinMax::max()));
   }
   return cap;
+}
+
+// Worst max slack over the net's load pins, in every scene, read from the
+// timing graph without a timing update: requireds must be current. Returns
+// what sta::Sta::slack(const Net*, const MinMax*) does, which updates timing
+// for every load pin.
+float readNetSlack(const sta::StaState* sta,
+                   const sta::Network* network,
+                   const sta::Graph* graph,
+                   const sta::Net* net)
+{
+  sta::Slack min_slack = sta::MinMax::min()->initValue();
+  std::unique_ptr<sta::NetConnectedPinIterator> pin_iter(
+      network->connectedPinIterator(net));
+  while (pin_iter->hasNext()) {
+    const sta::Pin* pin = pin_iter->next();
+    if (!network->isLoad(pin)) {
+      continue;
+    }
+    sta::VertexPathIterator path_iter(graph->pinLoadVertex(pin), sta);
+    while (path_iter.hasNext()) {
+      const sta::Path* path = path_iter.next();
+      if (path->minMax(sta) != sta::MinMax::max()) {
+        continue;
+      }
+      const sta::Slack path_slack = path->slack(sta);
+      if (sta::delayLess(path_slack, min_slack, sta)) {
+        min_slack = path_slack;
+      }
+    }
+  }
+  return static_cast<float>(min_slack);
 }
 
 // Stable-sorts net indices by less on their nets. Removed (null) nets sort
@@ -389,6 +426,27 @@ void CUGR::refreshNetSlacks(const std::vector<int>& net_indices)
   }
 }
 
+void CUGR::updateAllNetSlacks()
+{
+  // One timing update for the sweep: Sta::slack would rerun the search
+  // preamble for every load pin.
+  const sta::Graph* graph = sta_->ensureGraph();
+  sta_->findRequireds();
+  const sta::dbNetwork* network = sta_->getDbNetwork();
+  const int net_count = static_cast<int>(gr_nets_.size());
+  const int threads = sta_->threadCount();
+  // Reading the timing graph after the update leaves it unchanged.
+#pragma omp parallel for num_threads(threads) if (threads > 1) \
+    schedule(dynamic, 256)
+  for (int i = 0; i < net_count; i++) {
+    GRNet* net = gr_nets_[i].get();
+    if (net != nullptr) {
+      net->setSlack(readNetSlack(
+          sta_, network, graph, network->dbToSta(net->getDbNet())));
+    }
+  }
+}
+
 void CUGR::updateNetSlacks(const std::vector<int>& net_indices)
 {
   if (incremental_routing_) {
@@ -397,8 +455,10 @@ void CUGR::updateNetSlacks(const std::vector<int>& net_indices)
     return;
   }
   if (auto* estimator = service_registry_->find<est::ParasiticsService>()) {
+    // Nothing else reads or writes parasitics or delays during route(), so
+    // the estimates may use the STA threads.
     if (!full_slack_update_done_) {
-      estimator->estimateAllGlobalRouteParasitics();
+      estimator->estimateAllGlobalRouteParasitics(sta_->threadCount());
       full_slack_update_done_ = true;
       // The full estimate covers any nets marked before it ran.
       parasitics_dirty_nets_.clear();
@@ -407,12 +467,7 @@ void CUGR::updateNetSlacks(const std::vector<int>& net_indices)
     }
   }
   // Query every net: criticality is relative to the worst slack of all nets.
-  for (const auto& net : gr_nets_) {
-    if (net == nullptr) {
-      continue;
-    }
-    net->setSlack(getNetSlack(net->getDbNet()));
-  }
+  updateAllNetSlacks();
 }
 
 void CUGR::collectReroutedNets(const std::vector<int>& net_indices)
@@ -430,17 +485,21 @@ void CUGR::refreshDirtyParasitics(est::ParasiticsService& estimator)
   std::ranges::sort(parasitics_dirty_nets_);
   const auto duplicates = std::ranges::unique(parasitics_dirty_nets_);
   parasitics_dirty_nets_.erase(duplicates.begin(), duplicates.end());
-  // Hoisted so its capacity is reused across nets.
-  GRoute route;
+  // Build every route first so the estimates can run on the STA threads; the
+  // reserve keeps the route pointers stable.
+  std::vector<GRoute> routes;
+  routes.reserve(parasitics_dirty_nets_.size());
+  std::vector<std::pair<odb::dbNet*, GRoute*>> work;
+  work.reserve(parasitics_dirty_nets_.size());
   for (const int net_index : parasitics_dirty_nets_) {
     const GRNet* net = gr_nets_[net_index].get();
     if (net == nullptr || net->getNumPins() < 2 || net->isLocal()) {
       continue;
     }
-    route.clear();
-    buildNetRoute(net, route);
-    estimator.updateGlobalRouteParasitics(net->getDbNet(), route);
+    buildNetRoute(net, routes.emplace_back());
+    work.emplace_back(net->getDbNet(), &routes.back());
   }
+  estimator.updateGlobalRouteParasitics(work, sta_->threadCount());
 }
 
 void CUGR::updateReroutedParasitics(est::ParasiticsService& estimator)
@@ -461,7 +520,7 @@ void CUGR::refreshParasiticsForDebug()
   // Mirrors updateNetSlacks' parasitics half, but leaves the dirty list and
   // full_slack_update_done_ alone so the real refresh still runs.
   if (!full_slack_update_done_) {
-    estimator->estimateAllGlobalRouteParasitics();
+    estimator->estimateAllGlobalRouteParasitics(sta_->threadCount());
   } else {
     refreshDirtyParasitics(*estimator);
   }
@@ -492,12 +551,7 @@ void CUGR::setInitialNetSlacks(const std::vector<int>& net_indices)
   if (incremental_routing_) {
     refreshNetSlacks(net_indices);
   } else {
-    for (const auto& net : gr_nets_) {
-      if (net == nullptr) {
-        continue;
-      }
-      net->setSlack(getNetSlack(net->getDbNet()));
-    }
+    updateAllNetSlacks();
   }
   updateCriticality();
 }

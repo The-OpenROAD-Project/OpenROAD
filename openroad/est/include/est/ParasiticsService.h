@@ -3,11 +3,15 @@
 
 #pragma once
 
+#include <utility>
+#include <vector>
+
 #include "grt/GRoute.h"
 
 namespace odb {
+class dbNet;
 class dbTechLayer;
-}
+}  // namespace odb
 
 namespace est {
 
@@ -29,6 +33,14 @@ class ParasiticsService
   // Re-estimate one net's parasitics from the given route; no-op if empty.
   virtual void updateGlobalRouteParasitics(odb::dbNet* net, grt::GRoute& route)
       = 0;
+
+  // Re-estimate each (net, route) pair's parasitics, skipping empty routes.
+  // With threads > 1 the nets are estimated in parallel; the result is
+  // identical to one thread. Same caller rule as
+  // estimateAllGlobalRouteParasitics.
+  virtual void updateGlobalRouteParasitics(
+      const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& routes,
+      int threads) = 0;
 
   // Resistance (ohm/m) and capacitance (F/m) of a routing layer, or the
   // per-cut resistance (ohm) of a cut layer: the largest over scenes of the

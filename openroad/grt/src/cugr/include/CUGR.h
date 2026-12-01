@@ -220,6 +220,9 @@ class CUGR
   // Refresh the slack of the given nets from STA, without re-extracting
   // parasitics (incremental scope).
   void refreshNetSlacks(const std::vector<int>& net_indices);
+  // Set every net's slack from STA: one timing update for the sweep, then
+  // the slacks read from the timing graph on the STA threads.
+  void updateAllNetSlacks();
   // Push nets with zero criticality to the back of the default ordering by
   // maxing their slack, so they order by size alone.
   void demoteNonCriticalNets();

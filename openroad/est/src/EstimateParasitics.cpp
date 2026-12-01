@@ -179,6 +179,32 @@ void EstimateParasitics::updateGlobalRouteParasitics(odb::dbNet* db_net,
   sta_->delaysInvalidFromFanin(db_network_->dbToSta(db_net));
 }
 
+void EstimateParasitics::updateGlobalRouteParasitics(
+    const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& routes,
+    const int threads)
+{
+  std::vector<std::pair<odb::dbNet*, grt::GRoute*>> work;
+  work.reserve(routes.size());
+  for (const auto& [db_net, route] : routes) {
+    if (db_net != nullptr && !route->empty()) {
+      work.emplace_back(db_net, route);
+    }
+  }
+  // The est_rc debug report prints per net: keep it in net order.
+  if (threads <= 1 || logger_->debugCheck(EST, "est_rc", 1)) {
+    for (const auto& [db_net, route] : work) {
+      estimateGlobalRouteParasitics(db_net, *route);
+    }
+  } else {
+    initBlock();
+    estimateRoutesInParallel(work, threads, true);
+  }
+  // Annotating parasitics alone leaves stale cached delays in the timer.
+  for (const auto& [db_net, route] : work) {
+    sta_->delaysInvalidFromFanin(db_network_->dbToSta(db_net));
+  }
+}
+
 void EstimateParasitics::initSteinerRenderer(
     std::unique_ptr<est::AbstractSteinerRenderer> steiner_renderer)
 {

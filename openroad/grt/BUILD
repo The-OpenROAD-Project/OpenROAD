@@ -133,6 +133,9 @@ cc_library(
     hdrs = [
         "src/cugr/include/CUGR.h",
     ],
+    copts = [
+        "-fopenmp",
+    ],
     includes = [
         "include",
         "src",
