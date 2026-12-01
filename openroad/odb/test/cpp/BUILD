@@ -180,6 +180,7 @@ cc_test(
     deps = [
         "//openroad/odb/src/db",
         "//openroad/odb/test/cpp/helper",
+        "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -210,6 +211,17 @@ cc_test(
         "//openroad/odb/src/lefin",
         "//openroad/odb/src/lefout",
         "//openroad/tst",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestMarkerCategory",
+    srcs = ["TestMarkerCategory.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/test/cpp/helper",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
