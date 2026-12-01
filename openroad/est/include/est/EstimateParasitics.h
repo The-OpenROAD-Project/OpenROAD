@@ -212,9 +212,11 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
       const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& work,
       int threads,
       bool partial);
-  // Make the parasitic placeholders for every driver and net so threads
-  // only look up sta::Parasitics entries, which are not locked.
-  void ensureParasiticsForThreads();
+  // Make the parasitic placeholders for every driver pin and its net, and
+  // the parasitic network of every net in work, driverless ones included,
+  // so threads only look up sta::Parasitics entries, which are not locked.
+  void ensureParasiticsForThreads(
+      const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& work = {});
   void clearParasitics();
 
   ////////////////////////////////////////////////////////////////

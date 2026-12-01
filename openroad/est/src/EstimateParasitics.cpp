@@ -133,7 +133,7 @@ void EstimateParasitics::estimateRoutesInParallel(
   for (int i = 0; i < threads; ++i) {
     calcs.emplace_back(sta_->arcDelayCalc()->copy());
   }
-  ensureParasiticsForThreads();
+  ensureParasiticsForThreads(work);
   odb::dbTech* tech = block_->getTech();
 #pragma omp parallel for num_threads(threads) schedule(dynamic, 64)
   for (int i = 0; i < static_cast<int>(work.size()); ++i) {
@@ -155,7 +155,8 @@ void EstimateParasitics::estimateRoutesInParallel(
   }
 }
 
-void EstimateParasitics::ensureParasiticsForThreads()
+void EstimateParasitics::ensureParasiticsForThreads(
+    const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& work)
 {
   std::set<sta::Parasitics*> done;
   for (Scene* scene : sta_->scenes()) {
@@ -163,6 +164,14 @@ void EstimateParasitics::ensureParasiticsForThreads()
       sta::Parasitics* parasitics = scene->parasitics(min_max);
       if (parasitics && done.insert(parasitics).second) {
         parasitics->ensureParasitics();
+        // ensureParasitics starts from driver pins, so it skips a driverless
+        // net.
+        for (const auto& [db_net, route] : work) {
+          const sta::Net* net = db_network_->dbToSta(db_net);
+          if (parasitics->findParasiticNetwork(net) == nullptr) {
+            parasitics->makeParasiticNetwork(net, false);
+          }
+        }
       }
     }
   }
