@@ -240,6 +240,7 @@ struct OppositeRfArc
   const sta::TimingArc* ref_arc{nullptr};
   float input_slew{0.0f};
   float current_model_delay{0.0f};
+  float current_model_slew{0.0f};
 };
 
 // Snapshot of one timing stage's electrical state needed for table-model delay

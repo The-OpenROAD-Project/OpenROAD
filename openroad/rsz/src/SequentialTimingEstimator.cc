@@ -784,7 +784,9 @@ SequentialTimingEstimator::prepare(Resizer& resizer, const Target& target)
 }
 
 SequentialTimingEstimator::Result SequentialTimingEstimator::estimate(
-    const sta::LibertyCell* candidate_cell) const
+    const sta::LibertyCell* candidate_cell,
+    const float setup_floor,
+    const float hold_floor) const
 {
   if (!prepared_timing_->prepare_failure_reason.empty()) {
     return {.reason = prepared_timing_->prepare_failure_reason};
@@ -848,16 +850,20 @@ SequentialTimingEstimator::Result SequentialTimingEstimator::estimate(
           - margin_delta;
     const double after = check.baseline_slack + slack_delta;
     const double loss = std::max(0.0, -slack_delta);
-    const double weight = std::clamp(
-        1.0 - std::min(check.baseline_slack, after) / kSideSlackWeightCutoff,
-        0.0,
-        1.0);
+    const double floor
+        = static_cast<double>(check.setup ? setup_floor : hold_floor);
+    const double weight
+        = std::clamp(1.0
+                         - (std::min(check.baseline_slack, after) - floor)
+                               / kSideSlackWeightCutoff,
+                     0.0,
+                     1.0);
     result.weighted_side_slack_loss = std::max(
         result.weighted_side_slack_loss, static_cast<float>(weight * loss));
     result.max_side_slack_loss
         = std::max(result.max_side_slack_loss, static_cast<float>(loss));
-    if (after
-        < std::min(0.0, check.baseline_slack) - kSideSlackViolationTolerance) {
+    if (after < std::min(floor, check.baseline_slack)
+                    - kSideSlackViolationTolerance) {
       result.legal = false;
       result.reason = check.setup ? "sequential_setup_violation"
                                   : "sequential_hold_violation";
