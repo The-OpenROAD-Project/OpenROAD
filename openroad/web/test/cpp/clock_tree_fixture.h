@@ -12,8 +12,12 @@
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/geom.h"
+#include "sta/MinMax.hh"
+#include "sta/Mode.hh"
 #include "sta/NetworkClass.hh"
+#include "sta/Sdc.hh"
 #include "sta/SdcClass.hh"
+#include "sta/Transition.hh"
 #include "sta/Units.hh"
 #include "tst/db_fixture.h"
 #include "tst/nangate45_fixture.h"
@@ -69,6 +73,19 @@ class ClockTreeTest : public tst::Nangate45Fixture
                     sta::FloatSeq{0.0, period / 2},
                     "",
                     sta_->cmdMode());
+  }
+
+  // set_clock_latency -source on clk, in user time units.
+  void setSourceLatency(const float latency)
+  {
+    sta::Sdc* sdc = sta_->cmdMode()->sdc();
+    sta_->setClockInsertion(sdc->findClock("clk"),
+                            nullptr,
+                            sta::RiseFallBoth::riseFall(),
+                            sta::MinMaxAll::all(),
+                            sta::EarlyLateAll::all(),
+                            sta_->units()->timeUnit()->userToSta(latency),
+                            sdc);
   }
 
   // Each pair is {net, term}, as in InstOptions::ITermInfo.
