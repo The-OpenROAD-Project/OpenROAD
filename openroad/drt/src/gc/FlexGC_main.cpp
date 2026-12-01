@@ -2394,12 +2394,23 @@ bool FlexGCWorker::Impl::checkMetalShape_addPatch_isBlocked(
   const auto [reach, within]
       = patchKeepout(getTech()->getLayer(layer_idx), edge->length());
   // GC checks spacing between separate pins of the same net, so any shape
-  // outside this pin can block a patch.
+  // outside this pin can block a patch, including the patches of other pins
+  // from this pass, which are not in the region query yet.
   const auto hits_other_shape = [&](const odb::Rect& box) {
     std::vector<rq_box_value_t<gcRect*>> results;
     getWorkerRegionQuery().queryMaxRectangle(box, layer_idx, results);
-    return std::ranges::any_of(results, [&](const auto& result) {
-      return result.second->getPin() != pin;
+    if (std::ranges::any_of(results, [&](const auto& result) {
+          return result.second->getPin() != pin;
+        })) {
+      return true;
+    }
+    return std::ranges::any_of(pwires_, [&](const auto& pwire) {
+      const odb::Point origin = pwire->getOrigin();
+      return pwire->getLayerNum() == layer_idx
+             && pwire->getBBox().intersects(box)
+             && !gtl::contains(
+                 *pin->getPolygon(),
+                 gtl::point_data<frCoord>(origin.x(), origin.y()));
     });
   };
   // A patch is blocked when another shape lies in its path (the patch plus
