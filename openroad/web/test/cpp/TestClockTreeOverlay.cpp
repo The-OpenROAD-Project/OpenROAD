@@ -39,6 +39,18 @@ TEST_F(ClockTreeTest, FollowsTheBuffersToTheRegisters)
   EXPECT_EQ(c0.getSinkCount(), 2);
 }
 
+// A negative source latency puts every arrival before the edge; the latest
+// arrival is still one of them.
+TEST_F(ClockTreeTest, TheLatestArrivalCanBeNegative)
+{
+  setSourceLatency(-1.0);
+  const std::vector<std::unique_ptr<ClockTree>> built = trees();
+  ASSERT_EQ(built.size(), 1);
+  const ClockTree& root = *built.front();
+  EXPECT_LT(root.getMaximumArrival(false), 0);
+  EXPECT_GE(root.getMaximumArrival(false), root.getMinimumArrival(false));
+}
+
 // ClockTreeRenderer's colors: the trunk in the color given, then a new color
 // per branch down to max_depth splits; deeper branches keep their parent's.
 TEST_F(ClockTreeTest, EachSplitDownToTheDepthGetsNewColors)

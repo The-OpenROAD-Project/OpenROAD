@@ -196,7 +196,7 @@ sta::Delay ClockTree::getMinimumArrival(bool visibility) const
 
 sta::Delay ClockTree::getMaximumArrival(bool visibility) const
 {
-  sta::Delay maximum = std::numeric_limits<float>::min();
+  sta::Delay maximum = std::numeric_limits<float>::lowest();
   if (!visibility or isVisible()) {
     for (const auto& [driver, arrival] : drivers_) {
       maximum = std::max(maximum, arrival);
