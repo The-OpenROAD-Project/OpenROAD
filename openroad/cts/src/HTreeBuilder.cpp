@@ -1488,6 +1488,8 @@ void HTreeBuilder::applyModelBuffering()
   double loadSqSum = 0.0;
   double loadMax = 0.0;
   unsigned branchesWithSinks = 0;
+  // Co-located sinks are taken in order, as in createClockSubNets().
+  std::map<Point<double>, size_t> numTakenAt;
   leafTopology.forEachBranchingPoint([&](unsigned idx, Point<double> branch) {
     const std::vector<Point<double>>& locs
         = leafTopology.getBranchSinksLocations(idx);
@@ -1511,9 +1513,11 @@ void HTreeBuilder::applyModelBuffering()
       load += locs.size() * sinkBufCap;
     } else {
       for (const Point<double>& loc : locs) {
-        const auto it = mapLocationToSink_.find(loc);
-        if (it != mapLocationToSink_.end()) {
-          load += it->second->getInputCap();
+        const auto sinks = mapLocationToSink_.find(loc);
+        size_t& numTaken = numTakenAt[loc];
+        if (sinks != mapLocationToSink_.end()
+            && numTaken < sinks->second.size()) {
+          load += sinks->second[numTaken++]->getInputCap();
         }
       }
     }
