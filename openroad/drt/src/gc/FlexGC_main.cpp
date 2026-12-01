@@ -2315,12 +2315,25 @@ void FlexGCWorker::Impl::checkMetalShape_addPatch(gcPin* pin, int min_area)
     return ceil(static_cast<float>(gapArea) / e->length() / mfg_grid)
            * mfg_grid;
   };
-  // Spacing reach of a patched line end: the largest EOL or min spacing.
+  // Spacing reach of a patched line end, mirroring the EOL query box of
+  // checkMetalEndOfLine_eol_hasEol_getQueryBox: the largest min, EOL,
+  // end-prl, or end-to-end spacing.
   frLayer* layer = getTech()->getLayer(layer_idx);
   frCoord reach = layer->getMinSpacingValue(
       layer->getWidth(), layer->getWidth(), 0, false);
   for (auto con : layer->getLef58SpacingEndOfLineConstraints()) {
     reach = std::max(reach, con->getEolSpace());
+    if (!con->hasWithinConstraint()) {
+      continue;
+    }
+    const auto within_con = con->getWithinConstraint();
+    if (within_con->hasEndPrlSpacing()) {
+      reach = std::max(reach, within_con->getEndPrlSpacing());
+    }
+    if (within_con->hasEndToEndConstraint()) {
+      reach = std::max(reach,
+                       within_con->getEndToEndConstraint()->getEndToEndSpace());
+    }
   }
   for (auto con : layer->getEolSpacing()) {
     reach = std::max(reach, con->getMinSpacing());
