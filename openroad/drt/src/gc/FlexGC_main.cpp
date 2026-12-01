@@ -2361,17 +2361,18 @@ void FlexGCWorker::Impl::checkMetalShape_addPatch(gcPin* pin, int min_area)
   // convex first, then a patch that stays clear of other shapes, then longer
   for (auto& edges : pin->getPolygonEdges()) {
     for (auto& e : edges) {
-      if (e->isVertical() == prefDirIsVert) {
+      // a concave edge never beats a convex one, so skip its blockage query
+      if (e->isVertical() == prefDirIsVert
+          || (chosenEdg && isConvex(chosenEdg) && !isConvex(e.get()))) {
         continue;
       }
       const bool blocked = is_blocked(e.get());
-      bool better = !chosenEdg;
-      if (!better && isConvex(e.get()) != isConvex(chosenEdg)) {
-        better = isConvex(e.get());
-      } else if (!better && blocked != chosen_blocked) {
-        better = !blocked;
-      } else if (!better) {
-        better = bestSuitable(e.get(), chosenEdg) == e.get();
+      // the first candidate, or convex over concave, wins outright
+      bool better = true;
+      if (chosenEdg && isConvex(e.get()) == isConvex(chosenEdg)) {
+        better = blocked != chosen_blocked
+                     ? !blocked
+                     : bestSuitable(e.get(), chosenEdg) == e.get();
       }
       if (better) {
         chosenEdg = e.get();
