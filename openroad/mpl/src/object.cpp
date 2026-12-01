@@ -10,6 +10,7 @@
 #include <memory>
 #include <random>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -223,7 +224,7 @@ void Cluster::clearHardMacros()
   hard_macros_.clear();
 }
 
-std::string Cluster::getClusterKindString() const
+std::string_view Cluster::getClusterKindString() const
 {
   switch (kind_) {
     case ClusterKind::kStdCell:

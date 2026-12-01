@@ -10,6 +10,7 @@
 #include <random>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -128,7 +129,7 @@ class Cluster
   void setName(const std::string& name);
   void setClusterKind(const ClusterKind& cluster_kind);
   ClusterKind getClusterKind() const;
-  std::string getClusterKindString() const;
+  std::string_view getClusterKindString() const;
 
   void addDbModule(odb::dbModule* db_module);
   void addLeafStdCell(odb::dbInst* leaf_std_cell);

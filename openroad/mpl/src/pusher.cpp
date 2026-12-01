@@ -104,14 +104,13 @@ bool Pusher::designHasSingleCentralizedMacroArray()
 
     if (child->isMacroCluster()) {
       ++macro_cluster_count;
-    } else if (child->isStdCellCluster()) {
-      // Note: to check whether or not a std cell cluster is "tiny"
-      // we use the area of its SoftMacro abstraction, because the
-      // Cluster::getArea() will give us the actual std cell area
-      // of the instances from that cluster.
-      if (child->getSoftMacro()->getArea() != 0) {
-        return false;
-      }
+    } else if (child->isStdCellCluster()
+               // Note: to check whether or not a std cell cluster is "tiny"
+               // we use the area of its SoftMacro abstraction, because the
+               // Cluster::getArea() will give us the actual std cell area
+               // of the instances from that cluster.
+               && child->getSoftMacro()->getArea() != 0) {
+      return false;
     }
 
     if (macro_cluster_count > 1) {
