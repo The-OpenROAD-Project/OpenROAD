@@ -136,6 +136,10 @@ void RepairDesign::performEarlySizingRound(int& repaired_net_count)
   std::set<std::pair<sta::Vertex*, int>> slew_user_annotated;
 
   // We need to override slews in order to get good required time estimates.
+  // Slew annotations are per mode and live in the mode's Sdc, next to the
+  // user's set_assigned_transition values.
+  const sta::Mode* tgt_mode = resizer_->tgt_slew_corner_->mode();
+  const sta::Sdc* tgt_sdc = tgt_mode->sdc();
   const sta::VertexSeq drvrs = sta_->levelizedDrvrVertices();
   for (int i = drvrs.size() - 1; i >= 0; i--) {
     sta::Vertex* drvr = drvrs[i];
@@ -146,9 +150,14 @@ void RepairDesign::performEarlySizingRound(int& repaired_net_count)
                "Annotating slew for driver {}",
                network_->pathName(drvr->pin()));
     for (auto rf : sta::RiseFall::range()) {
-      if (!drvr->slewAnnotated(rf, min_) && !drvr->slewAnnotated(rf, max_)) {
-        sta_->setAnnotatedSlew(drvr,
-                               resizer_->tgt_slew_corner_,
+      float slew;
+      bool min_annotated;
+      bool max_annotated;
+      tgt_sdc->annotatedSlew(drvr->pin(), rf, min_, slew, min_annotated);
+      tgt_sdc->annotatedSlew(drvr->pin(), rf, max_, slew, max_annotated);
+      if (!min_annotated && !max_annotated) {
+        sta_->setAnnotatedSlew(drvr->pin(),
+                               tgt_mode,
                                sta::MinMaxAll::all(),
                                rf->asRiseFallBoth(),
                                resizer_->tgt_slews_[rf->index()]);
@@ -237,10 +246,8 @@ void RepairDesign::performEarlySizingRound(int& repaired_net_count)
 
     for (auto rf : sta::RiseFall::range()) {
       if (!slew_user_annotated.contains(std::make_pair(drvr, rf->index()))) {
-        sta_->unsetAnnotatedSlew(drvr,
-                                 resizer_->tgt_slew_corner_,
-                                 sta::MinMaxAll::all(),
-                                 rf->asRiseFallBoth());
+        sta_->unsetAnnotatedSlew(
+            drvr->pin(), tgt_mode, sta::MinMaxAll::all(), rf->asRiseFallBoth());
       }
     }
   }
@@ -297,6 +304,9 @@ void RepairDesign::repairDesign(
       sta_->findDelays(vertex);
       sta::LibertyPort* port = network_->libertyPort(vertex->pin());
       if (port) {
+        // The annotation is per mode, so scenes sharing a mode get the
+        // smallest violated limit.
+        std::map<const sta::Mode*, float> mode_limit;
         for (auto corner : sta_->scenes()) {
           float limit = resizer_->maxInputSlew(vertex->pin(), corner);
           float actual;
@@ -310,11 +320,10 @@ void RepairDesign::repairDesign(
             }
           }
           if (slew_viol) {
-            sta_->setAnnotatedSlew(vertex,
-                                   corner,
-                                   max_->asMinMaxAll(),
-                                   sta::RiseFallBoth::riseFall(),
-                                   limit);
+            auto [it, inserted] = mode_limit.try_emplace(corner->mode(), limit);
+            if (!inserted) {
+              it->second = std::min(it->second, limit);
+            }
             annotations_to_clean_up.insert(vertex);
             sta::PinSet* drivers = network_->drivers(vertex->pin());
             if (drivers) {
@@ -332,6 +341,13 @@ void RepairDesign::repairDesign(
               }
             }
           }
+        }
+        for (const auto& [mode, limit] : mode_limit) {
+          sta_->setAnnotatedSlew(vertex->pin(),
+                                 mode,
+                                 max_->asMinMaxAll(),
+                                 sta::RiseFallBoth::riseFall(),
+                                 limit);
         }
       }
     }
@@ -392,8 +408,10 @@ void RepairDesign::repairDesign(
     for (auto vertex : annotations_to_clean_up) {
       for (auto corner : sta_->scenes()) {
         for (const sta::RiseFall* rf : sta::RiseFall::range()) {
-          sta_->unsetAnnotatedSlew(
-              vertex, corner, sta::MinMaxAll::max(), rf->asRiseFallBoth());
+          sta_->unsetAnnotatedSlew(vertex->pin(),
+                                   corner->mode(),
+                                   sta::MinMaxAll::max(),
+                                   rf->asRiseFallBoth());
         }
       }
     }
