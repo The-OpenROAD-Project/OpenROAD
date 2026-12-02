@@ -23,7 +23,7 @@ if {![odb::write_lef [$master getLib] $out]} {
 }
 set f [open $out r]
 set layer ""
-set triangles 0
+set met1_polygons {}
 while {[gets $f line] >= 0} {
   if {[regexp {^\s*LAYER\s+(\w+)} $line -> name]} {
     set layer $name
@@ -32,13 +32,12 @@ while {[gets $f line] >= 0} {
     foreach {x y} $coords {
       lappend points [list [expr {double($x)}] [expr {double($y)}]]
     }
-    if {[lsort $points] eq {{2.0 2.0} {2.0 8.0} {8.0 2.0}}} {
-      incr triangles
-    }
+    lappend met1_polygons [lsort -dictionary $points]
   }
 }
 close $f
-if {$triangles != 1} {
-  error "Expected the three original triangle vertices on met1 in the exported LEF"
+set triangle [lsort -dictionary {{2.0 8.0} {8.0 2.0} {2.0 2.0}}]
+if {$met1_polygons ne [list $triangle]} {
+  error "Expected exactly one met1 polygon with vertices $triangle; got: $met1_polygons"
 }
 puts "pass"
