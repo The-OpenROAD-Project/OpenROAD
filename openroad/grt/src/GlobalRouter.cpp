@@ -3508,12 +3508,18 @@ void GlobalRouter::loadGuidesFromDB()
     }
   }
 
+  std::vector<std::pair<const std::vector<Pin>*, GRoute*>> net_routes;
+  net_routes.reserve(routes_.size());
   for (auto& net_route : routes_) {
-    std::vector<Pin>& pins = db_net_map_[net_route.first]->getPins();
-    GRoute& route = net_route.second;
-    dedupViaSegments(route);
-    addImplicitVias(route);
-    mergeSegments(pins, route);
+    net_routes.emplace_back(&db_net_map_[net_route.first]->getPins(),
+                            &net_route.second);
+  }
+#pragma omp parallel for num_threads(num_threads_) schedule(dynamic, 256)
+  for (const auto& net_route : net_routes) {
+    const auto [pins, route] = net_route;
+    dedupViaSegments(*route);
+    addImplicitVias(*route);
+    mergeSegments(*pins, *route);
   }
 
   for (auto& [db_net, groute] : routes_) {
