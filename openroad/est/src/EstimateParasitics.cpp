@@ -238,6 +238,47 @@ void EstimateParasitics::layerRC(odb::dbTechLayer* layer,
   }
 }
 
+void EstimateParasitics::layerRC(odb::dbTechLayer* layer,
+                                 double& res,
+                                 double& cap) const
+{
+  // LEF fallbacks for a scene without set_layer_rc, matching
+  // MakeWireParasitics::layerRC and MakeWireParasitics::getCutLayerRes.
+  double lef_res = 0.0;
+  double lef_cap = 0.0;
+  if (layer->getType() == odb::dbTechLayerType::CUT) {
+    lef_res = layer->getResistance();
+  } else if (layer->getType() == odb::dbTechLayerType::ROUTING) {
+    const double width_um
+        = layer->getWidth()
+          / static_cast<double>(layer->getTech()->getDbUnitsPerMicron());
+    if (width_um > 0.0) {
+      lef_res = 1e6 * layer->getResistance() / width_um;
+    }
+    lef_cap = 1e-6
+              * (width_um * layer->getCapacitance()
+                 + 2 * layer->getEdgeCapacitance());
+  }
+
+  // The largest over scenes, so the router sees the slowest corner's RC.
+  // Each scene falls back to LEF on its own, as extraction does.
+  res = 0.0;
+  cap = 0.0;
+  bool any_scene = false;
+  for (const sta::Scene* scene : sta_->scenes()) {
+    any_scene = true;
+    double scene_res = 0.0;
+    double scene_cap = 0.0;
+    layerRC(layer, scene, scene_res, scene_cap);
+    res = std::max(res, scene_res == 0.0 ? lef_res : scene_res);
+    cap = std::max(cap, scene_cap == 0.0 ? lef_cap : scene_cap);
+  }
+  if (!any_scene) {
+    res = lef_res;
+    cap = lef_cap;
+  }
+}
+
 ////////////////////////////////////////////////////////////////
 
 odb::dbTech* EstimateParasitics::currentTech() const
@@ -958,7 +999,8 @@ void EstimateParasitics::makeWireParasitic(sta::Net* net,
                                            sta::Pin* drvr_pin,
                                            sta::Pin* load_pin,
                                            double wire_length,  // meters
-                                           const Scene* corner)
+                                           const Scene* corner,
+                                           const bool is_clk)
 {
   sta::Parasitics* parasitics = corner->parasitics(max_);
   sta::Parasitic* parasitic = parasitics->makeParasiticNetwork(net, false);
@@ -966,8 +1008,13 @@ void EstimateParasitics::makeWireParasitic(sta::Net* net,
       = parasitics->ensureParasiticNode(parasitic, drvr_pin, network_);
   sta::ParasiticNode* n2
       = parasitics->ensureParasiticNode(parasitic, load_pin, network_);
-  double wire_cap = wire_length * wireSignalCapacitance(corner);
-  double wire_res = wire_length * wireSignalResistance(corner);
+  // Same choice estimateWireParasiticSteiner() makes per net.
+  double wire_cap
+      = wire_length
+        * (is_clk ? wireClkCapacitance(corner) : wireSignalCapacitance(corner));
+  double wire_res
+      = wire_length
+        * (is_clk ? wireClkResistance(corner) : wireSignalResistance(corner));
 
   // Reduce resistance if the net has NDR with increased width
   odb::dbTechNonDefaultRule* ndr
@@ -1547,7 +1594,9 @@ bool EstimateParasitics::isSkipNet(const sta::Net* net) const
 void EstimateParasitics::parasiticsInvalid(const sta::Net* net)
 {
   odb::dbNet* db_net = db_network_->findFlatDbNet(net);
-  if (haveEstimatedParasitics() && db_net) {
+  // A supply net carries no estimated parasitics, and every cell's power pin
+  // is on it: invalidating its delays from fanin visits them all.
+  if (haveEstimatedParasitics() && db_net && !db_net->getSigType().isSupply()) {
     debugPrint(logger_,
                EST,
                "estimate_parasitics",

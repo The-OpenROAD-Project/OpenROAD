@@ -10,6 +10,7 @@
 
 #include "dbBlock.h"
 #include "dbBox.h"
+#include "dbCore.h"
 #include "dbDatabase.h"
 #include "dbSWire.h"
 #include "dbTable.h"
@@ -133,48 +134,48 @@ bool _dbSBox::operator<(const _dbSBox& rhs) const
 
 dbWireShapeType dbSBox::getWireShapeType() const
 {
-  const _dbSBox* box = (const _dbSBox*) this;
+  const _dbSBox* box = impl(this);
   return dbWireShapeType(box->sflags_.wire_type);
 }
 
 dbSBox::Direction dbSBox::getDirection() const
 {
-  const _dbSBox* box = (const _dbSBox*) this;
-  return (dbSBox::Direction) box->sflags_.direction;
+  const _dbSBox* box = impl(this);
+  return static_cast<dbSBox::Direction>(box->sflags_.direction);
 }
 
 dbSWire* dbSBox::getSWire() const
 {
-  return (dbSWire*) getBoxOwner();
+  return static_cast<dbSWire*>(getBoxOwner());
 }
 
 Oct dbSBox::getOct() const
 {
-  const _dbSBox* box = (const _dbSBox*) this;
+  const _dbSBox* box = impl(this);
   return box->shape_.oct;
 }
 
 uint32_t dbSBox::getViaBottomLayerMask() const
 {
-  const _dbSBox* box = (const _dbSBox*) this;
+  const _dbSBox* box = impl(this);
   return box->sflags_.via_bottom_mask;
 }
 
 uint32_t dbSBox::getViaCutLayerMask() const
 {
-  const _dbSBox* box = (const _dbSBox*) this;
+  const _dbSBox* box = impl(this);
   return box->sflags_.via_cut_mask;
 }
 
 uint32_t dbSBox::getViaTopLayerMask() const
 {
-  const _dbSBox* box = (const _dbSBox*) this;
+  const _dbSBox* box = impl(this);
   return box->sflags_.via_top_mask;
 }
 
 bool dbSBox::hasViaLayerMasks() const
 {
-  const _dbSBox* box = (const _dbSBox*) this;
+  const _dbSBox* box = impl(this);
   return box->sflags_.via_bottom_mask != 0 || box->sflags_.via_cut_mask != 0
          || box->sflags_.via_top_mask != 0;
 }
@@ -183,7 +184,7 @@ void dbSBox::setViaLayerMask(const uint32_t bottom,
                              const uint32_t cut,
                              const uint32_t top)
 {
-  _dbSBox* box = (_dbSBox*) this;
+  _dbSBox* box = impl(this);
   box->checkMask(bottom);
   box->checkMask(cut);
   box->checkMask(top);
@@ -193,8 +194,8 @@ void dbSBox::setViaLayerMask(const uint32_t bottom,
   box->sflags_.via_top_mask = top;
 }
 
-dbSBox* dbSBox::create(dbSWire* wire_,
-                       dbTechLayer* layer_,
+dbSBox* dbSBox::create(dbSWire* swire,
+                       dbTechLayer* layer,
                        const int x1,
                        const int y1,
                        const int x2,
@@ -203,8 +204,8 @@ dbSBox* dbSBox::create(dbSWire* wire_,
                        const Direction dir,
                        const int width)
 {
-  _dbSWire* wire = (_dbSWire*) wire_;
-  _dbBlock* block = (_dbBlock*) wire->getOwner();
+  _dbSWire* wire = impl(swire);
+  _dbBlock* block = static_cast<_dbBlock*>(wire->getOwner());
   _dbSBox* box = block->sbox_tbl_->create();
 
   const uint32_t dx = std::abs(x2 - x1);
@@ -236,7 +237,7 @@ dbSBox* dbSBox::create(dbSWire* wire_,
       break;
   }
 
-  box->flags_.layer_id = layer_->getImpl()->getOID();
+  box->flags_.layer_id = layer->getImpl()->getOID();
   box->flags_.owner_type = dbBoxOwner::SWIRE;
   if (dir == OCTILINEAR) {
     const Point p1(x1, y1);
@@ -256,24 +257,42 @@ dbSBox* dbSBox::create(dbSWire* wire_,
 
   wire->addSBox(box);
 
-  return (dbSBox*) box;
+  return pub(box);
 }
 
-dbSBox* dbSBox::create(dbSWire* wire_,
-                       dbVia* via_,
+dbSBox* dbSBox::create(dbSWire* swire,
+                       dbTechLayer* layer,
+                       const Rect& rect,
+                       const dbWireShapeType type,
+                       const Direction dir,
+                       const int width)
+{
+  return create(swire,
+                layer,
+                rect.xMin(),
+                rect.yMin(),
+                rect.xMax(),
+                rect.yMax(),
+                type,
+                dir,
+                width);
+}
+
+dbSBox* dbSBox::create(dbSWire* swire,
+                       dbVia* via,
                        const int x,
                        const int y,
                        const dbWireShapeType type)
 {
-  _dbSWire* wire = (_dbSWire*) wire_;
-  _dbVia* via = (_dbVia*) via_;
-  _dbBlock* block = (_dbBlock*) wire->getOwner();
+  _dbSWire* wire = impl(swire);
+  _dbVia* via_impl = impl(via);
+  _dbBlock* block = static_cast<_dbBlock*>(wire->getOwner());
 
-  if (via->bbox_ == 0) {
+  if (via_impl->bbox_ == 0) {
     return nullptr;
   }
 
-  _dbBox* vbbox = block->box_tbl_->getPtr(via->bbox_);
+  _dbBox* vbbox = block->box_tbl_->getPtr(via_impl->bbox_);
   const int xmin = vbbox->shape_.rect.xMin() + x;
   const int ymin = vbbox->shape_.rect.yMin() + y;
   const int xmax = vbbox->shape_.rect.xMax() + x;
@@ -282,32 +301,32 @@ dbSBox* dbSBox::create(dbSWire* wire_,
   box->flags_.owner_type = dbBoxOwner::SWIRE;
   box->shape_.rect.init(xmin, ymin, xmax, ymax);
   box->flags_.is_block_via = 1;
-  box->flags_.via_id = via->getOID();
+  box->flags_.via_id = via_impl->getOID();
   box->flags_.octilinear = false;
   box->sflags_.wire_type = type.getValue();
 
   wire->addSBox(box);
 
   block->add_rect(box->shape_.rect);
-  return (dbSBox*) box;
+  return pub(box);
 }
 
-dbSBox* dbSBox::create(dbSWire* wire_,
-                       dbTechVia* via_,
+dbSBox* dbSBox::create(dbSWire* swire,
+                       dbTechVia* via,
                        const int x,
                        const int y,
                        const dbWireShapeType type)
 {
-  _dbSWire* wire = (_dbSWire*) wire_;
-  _dbTechVia* via = (_dbTechVia*) via_;
-  _dbBlock* block = (_dbBlock*) wire->getOwner();
+  _dbSWire* wire = impl(swire);
+  _dbTechVia* via_impl = impl(via);
+  _dbBlock* block = static_cast<_dbBlock*>(wire->getOwner());
 
-  if (via->bbox_ == 0) {
+  if (via_impl->bbox_ == 0) {
     return nullptr;
   }
 
-  _dbTech* tech = (_dbTech*) via->getOwner();
-  _dbBox* vbbox = tech->box_tbl_->getPtr(via->bbox_);
+  _dbTech* tech = static_cast<_dbTech*>(via_impl->getOwner());
+  _dbBox* vbbox = tech->box_tbl_->getPtr(via_impl->bbox_);
   const int xmin = vbbox->shape_.rect.xMin() + x;
   const int ymin = vbbox->shape_.rect.yMin() + y;
   const int xmax = vbbox->shape_.rect.xMax() + x;
@@ -316,33 +335,33 @@ dbSBox* dbSBox::create(dbSWire* wire_,
   box->flags_.owner_type = dbBoxOwner::SWIRE;
   box->shape_.rect.init(xmin, ymin, xmax, ymax);
   box->flags_.is_tech_via = 1;
-  box->flags_.via_id = via->getOID();
+  box->flags_.via_id = via_impl->getOID();
   box->flags_.octilinear = false;
   box->sflags_.wire_type = type.getValue();
 
   wire->addSBox(box);
 
   block->add_rect(box->shape_.rect);
-  return (dbSBox*) box;
+  return pub(box);
 }
 
-dbSBox* dbSBox::getSBox(dbBlock* block_, uint32_t dbid_)
+dbSBox* dbSBox::getSBox(dbBlock* block, uint32_t oid)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbSBox*) block->sbox_tbl_->getPtr(dbid_);
+  _dbBlock* block_impl = impl(block);
+  return pub(block_impl->sbox_tbl_->getPtr(oid));
 }
 
-void dbSBox::destroy(dbSBox* box_)
+void dbSBox::destroy(dbSBox* box)
 {
-  _dbSWire* wire = (_dbSWire*) box_->getSWire();
-  _dbBlock* block = (_dbBlock*) wire->getOwner();
-  _dbSBox* box = (_dbSBox*) box_;
+  _dbSWire* wire = impl(box->getSWire());
+  _dbBlock* block = static_cast<_dbBlock*>(wire->getOwner());
+  _dbSBox* box_impl = impl(box);
 
-  wire->removeSBox(box);
+  wire->removeSBox(box_impl);
 
-  block->remove_rect(box->shape_.rect);
-  dbProperty::destroyProperties(box);
-  block->sbox_tbl_->destroy(box);
+  block->remove_rect(box_impl->shape_.rect);
+  dbProperty::destroyProperties(box_impl);
+  block->sbox_tbl_->destroy(box_impl);
 }
 
 std::vector<dbSBox*> dbSBox::smashVia()
@@ -370,9 +389,9 @@ std::vector<dbSBox*> dbSBox::smashVia()
 
   const std::string name = block_via->getName() + "_smashed";
 
-  _dbSWire* wire = (_dbSWire*) getSWire();
-  dbBlock* block = (dbBlock*) wire->getOwner();
-  dbSWire* swire = (dbSWire*) wire;
+  _dbSWire* wire = impl(getSWire());
+  dbBlock* block = static_cast<dbBlock*>(wire->getOwner());
+  dbSWire* swire = pub(wire);
 
   odb::dbVia* new_block_via = block->findVia(name.c_str());
 
@@ -426,16 +445,16 @@ _dbSBox::_dbSBox(_dbDatabase* db) : _dbBox(db)
 
 dbOStream& operator<<(dbOStream& stream, const _dbSBox& box)
 {
-  stream << (_dbBox&) box;
-  uint32_t* bit_field = (uint32_t*) &box.sflags_;
+  stream << static_cast<const _dbBox&>(box);
+  const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&box.sflags_);
   stream << *bit_field;
   return stream;
 }
 
 dbIStream& operator>>(dbIStream& stream, _dbSBox& box)
 {
-  stream >> (_dbBox&) box;
-  uint32_t* bit_field = (uint32_t*) &box.sflags_;
+  stream >> static_cast<_dbBox&>(box);
+  uint32_t* bit_field = reinterpret_cast<uint32_t*>(&box.sflags_);
   stream >> *bit_field;
   return stream;
 }

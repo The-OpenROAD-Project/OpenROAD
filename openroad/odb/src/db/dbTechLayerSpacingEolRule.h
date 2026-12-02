@@ -70,7 +70,7 @@ class _dbTechLayerSpacingEolRule : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbTechLayerSpacingEolRule& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   dbTechLayerSpacingEolRuleFlags flags_;
   int eol_space_;
@@ -109,5 +109,20 @@ class _dbTechLayerSpacingEolRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerSpacingEolRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerSpacingEolRule& obj);
+
+class dbTechLayerSpacingEolRule;
+
+template <>
+struct dbImplType<dbTechLayerSpacingEolRule>
+{
+  using type = _dbTechLayerSpacingEolRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerSpacingEolRule>
+{
+  using type = dbTechLayerSpacingEolRule;
+};
+
 }  // namespace odb
    // Generator Code End Header
