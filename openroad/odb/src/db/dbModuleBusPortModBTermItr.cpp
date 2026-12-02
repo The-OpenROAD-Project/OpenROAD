@@ -10,9 +10,7 @@
 #include "dbModBTerm.h"
 #include "dbModule.h"
 #include "dbTable.h"
-// User Code Begin Includes
 #include "odb/dbObject.h"
-// User Code End Includes
 
 namespace odb {
 
@@ -48,7 +46,7 @@ uint32_t dbModuleBusPortModBTermItr::size(dbObject* parent) const
 
   for (id = dbModuleBusPortModBTermItr::begin(parent);
        id != dbModuleBusPortModBTermItr::end(parent);
-       id = dbModuleBusPortModBTermItr::next(id)) {
+       id = dbModuleBusPortModBTermItr::next(id, parent)) {
     ++cnt;
   }
 
@@ -58,7 +56,7 @@ uint32_t dbModuleBusPortModBTermItr::size(dbObject* parent) const
 uint32_t dbModuleBusPortModBTermItr::begin(dbObject* parent) const
 {
   // User Code Begin begin
-  _dbBusPort* _busport = (_dbBusPort*) parent;
+  _dbBusPort* _busport = static_cast<_dbBusPort*>(parent);
   return _busport->members_;
   // User Code End begin
 }
@@ -66,12 +64,13 @@ uint32_t dbModuleBusPortModBTermItr::begin(dbObject* parent) const
 uint32_t dbModuleBusPortModBTermItr::end(dbObject* parent) const
 {
   // User Code Begin end
-  _dbBusPort* _busport = (_dbBusPort*) parent;
-  return next(_busport->last_);
+  _dbBusPort* _busport = static_cast<_dbBusPort*>(parent);
+  return next(_busport->last_, parent);
   // User Code End end
 }
 
-uint32_t dbModuleBusPortModBTermItr::next(uint32_t id, ...) const
+uint32_t dbModuleBusPortModBTermItr::next(uint32_t id,
+                                          dbObject* /* parent */) const
 {
   // User Code Begin next
   _dbModBTerm* lmodbterm = modbterm_tbl_->getPtr(id);
@@ -80,7 +79,8 @@ uint32_t dbModuleBusPortModBTermItr::next(uint32_t id, ...) const
   // User Code End next
 }
 
-dbObject* dbModuleBusPortModBTermItr::getObject(uint32_t id, ...)
+dbObject* dbModuleBusPortModBTermItr::getObject(uint32_t id,
+                                                dbObject* /* parent */)
 {
   return modbterm_tbl_->getPtr(id);
 }

@@ -79,8 +79,13 @@ class MetamorphicTest : public tst::Fixture
 
   PlaceResult place(odb::dbDatabase* db = nullptr)
   {
-    Replace replace{
-        db ? db : db_.get(), sta_.get(), nullptr, nullptr, nullptr, &logger_};
+    Replace replace{db ? db : db_.get(),
+                    sta_.get(),
+                    nullptr,
+                    nullptr,
+                    nullptr,
+                    nullptr,
+                    &logger_};
     return replace.doPlace(1, PlaceOptions{});
   }
 
@@ -118,8 +123,7 @@ class MetamorphicTest : public tst::Fixture
         }
         for (const auto& [layer, shape] : shapes) {
           const odb::Rect r = move(shape);
-          odb::dbBox::create(
-              pin, layer, r.xMin(), r.yMin(), r.xMax(), r.yMax());
+          odb::dbBox::create(pin, layer, r);
         }
       }
     }

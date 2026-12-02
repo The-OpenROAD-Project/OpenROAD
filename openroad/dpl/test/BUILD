@@ -106,11 +106,16 @@ COMPULSORY_TESTS = [
 ]
 
 PASSFAIL_TESTS = [
+    "diamond_small_max_disp",
     "pdn_via",
     "pdn_via_array",
     "pdn_via_cut",
     "pdn_via_euclidean",
     "pdn_via_mirror",
+    "window_supply_fence",
+    "window_supply_fence_full",
+    "window_supply_mixed_rows",
+    "window_supply_mixed_rows_full",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
@@ -196,6 +201,9 @@ filegroup(
             ],
             "diamond_regions": [
                 "regions1.def",
+            ],
+            "diamond_small_max_disp": [
+                "gcd_replace.def",
             ],
             "edge_spacing": [
                 "multi_height_rows.def",
@@ -336,6 +344,12 @@ filegroup(
             ],
             "regions3": [
                 "Nangate45/fake_macros.lef",
+            ],
+            "window_supply_fence_full": [
+                "window_supply_fence.lef",
+            ],
+            "window_supply_mixed_rows_full": [
+                "window_supply_mixed_rows.lef",
             ],
         }.get(test_name, []),
     )

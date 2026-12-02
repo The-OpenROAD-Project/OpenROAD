@@ -22,7 +22,6 @@ template class dbTable<_dbNetTrack>;
 
 bool _dbNetTrack::operator==(const _dbNetTrack& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (net_ != rhs.net_) {
     return false;
   }
@@ -37,7 +36,6 @@ bool _dbNetTrack::operator==(const _dbNetTrack& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbNetTrack::operator<(const _dbNetTrack& rhs) const
@@ -67,7 +65,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbNetTrack& obj)
   return stream;
 }
 
-void _dbNetTrack::collectMemInfo(MemInfo& info)
+void _dbNetTrack::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -81,7 +79,7 @@ void _dbNetTrack::collectMemInfo(MemInfo& info)
 
 Rect dbNetTrack::getBox() const
 {
-  _dbNetTrack* obj = (_dbNetTrack*) this;
+  const _dbNetTrack* obj = reinterpret_cast<const _dbNetTrack*>(this);
   return obj->box_;
 }
 
@@ -89,42 +87,42 @@ Rect dbNetTrack::getBox() const
 
 dbTechLayer* dbNetTrack::getLayer() const
 {
-  _dbNetTrack* obj = (_dbNetTrack*) this;
+  const _dbNetTrack* obj = impl(this);
   auto tech = getDb()->getTech();
   return odb::dbTechLayer::getTechLayer(tech, obj->layer_);
 }
 
 dbNet* dbNetTrack::getNet() const
 {
-  _dbNetTrack* obj = (_dbNetTrack*) this;
-  _dbBlock* block = (_dbBlock*) obj->getOwner();
-  return (dbNet*) block->net_tbl_->getPtr(obj->net_);
+  const _dbNetTrack* obj = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(obj->getOwner());
+  return pub(block->net_tbl_->getPtr(obj->net_));
 }
 
 dbNetTrack* dbNetTrack::create(dbNet* net, dbTechLayer* layer, Rect box)
 {
-  _dbNet* owner = (_dbNet*) net;
-  _dbBlock* block = (_dbBlock*) owner->getOwner();
+  _dbNet* owner = impl(net);
+  _dbBlock* block = static_cast<_dbBlock*>(owner->getOwner());
   _dbNetTrack* track = block->net_tracks_tbl_->create();
   track->layer_ = layer->getImpl()->getOID();
   track->box_ = box;
   track->net_ = owner->getId();
   track->track_next_ = owner->tracks_;
   owner->tracks_ = track->getOID();
-  return (dbNetTrack*) track;
+  return pub(track);
 }
 
 dbNetTrack* dbNetTrack::getNetTrack(dbBlock* block, uint32_t dbid)
 {
-  _dbBlock* owner = (_dbBlock*) block;
-  return (dbNetTrack*) owner->net_tracks_tbl_->getPtr(dbid);
+  _dbBlock* owner = impl(block);
+  return pub(owner->net_tracks_tbl_->getPtr(dbid));
 }
 
-void dbNetTrack::destroy(dbNetTrack* track)
+void dbNetTrack::destroy(dbNetTrack* guide)
 {
-  _dbBlock* block = (_dbBlock*) track->getImpl()->getOwner();
-  _dbNet* net = (_dbNet*) track->getNet();
-  _dbNetTrack* _track = (_dbNetTrack*) track;
+  _dbBlock* block = static_cast<_dbBlock*>(guide->getImpl()->getOwner());
+  _dbNet* net = impl(guide->getNet());
+  _dbNetTrack* _track = impl(guide);
 
   uint32_t id = _track->getOID();
   _dbNetTrack* prev = nullptr;
@@ -143,8 +141,8 @@ void dbNetTrack::destroy(dbNetTrack* track)
     cur = c->track_next_;
   }
 
-  dbProperty::destroyProperties(track);
-  block->net_tracks_tbl_->destroy((_dbNetTrack*) track);
+  dbProperty::destroyProperties(guide);
+  block->net_tracks_tbl_->destroy(impl(guide));
 }
 
 dbSet<dbNetTrack>::iterator dbNetTrack::destroy(
