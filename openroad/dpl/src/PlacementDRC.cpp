@@ -1299,6 +1299,7 @@ void PlacementDRC::makeCellEdgeSpacingTable(odb::dbTech* tech)
   }
   // Fill Table
   max_edge_spacing_.assign(size, 0);
+  max_spacing_ = 0;
   for (auto rule : spacing_rules) {
     std::string first_edge = rule->getFirstEdgeType();
     std::string second_edge = rule->getSecondEdgeType();

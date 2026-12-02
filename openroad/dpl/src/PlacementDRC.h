@@ -89,6 +89,7 @@ class PlacementDRC
   bool hasCellEdgeSpacingTable() const;
   int getMaxSpacing(int edge_type_idx) const;
   int getMaxSpacing() const { return max_spacing_; }
+  const Padding* getPadding() const { return padding_; }
 
  private:
   class FixedSupplyVias;

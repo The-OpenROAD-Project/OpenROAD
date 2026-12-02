@@ -1156,4 +1156,79 @@ TEST_F(SmallDisplacementHopelessTest, DiamondLegalizerHandlesSmallDisplacement)
   EXPECT_NO_THROW(dp.checkPlacement(false));
 }
 
+TEST_F(SmallDisplacementHopelessTest,
+       HeterogeneousPaddingAcrossDirtyTileBoundary)
+{
+  // Masters with asymmetric padding matching maliberty's example:
+  //   X: left=3, right=0
+  //   Y: left=0, right=3
+  // Single row of 15 sites: tiles are [0..7] and [8..14].
+  auto make_master = [&](const char* name) {
+    auto* m = odb::dbMaster::create(lib_, name);
+    m->setType(odb::dbMasterType::CORE);
+    m->setSite(site_);
+    m->setWidth(2 * kSiteWidth);
+    m->setHeight(kRowHeight);
+    m->setSymmetryX();
+    m->setSymmetryY();
+    m->setFrozen();
+    return m;
+  };
+  odb::dbMaster* master_x = make_master("CELL_X");
+  odb::dbMaster* master_y = make_master("CELL_Y");
+  odb::dbMaster* master_z = make_master("CELL_Z");
+
+  // Restrict to a single 15-site row so cells cannot escape vertically or past
+  // site 14.
+  for (auto* row : block_->getRows()) {
+    odb::dbRow::destroy(row);
+  }
+  block_->setDieArea(odb::Rect(0, 0, 15 * kSiteWidth, kRowHeight));
+  odb::dbRow::create(block_,
+                     "ROW_0",
+                     site_,
+                     0,
+                     0,
+                     odb::dbOrientType::R0,
+                     odb::dbRowDir::HORIZONTAL,
+                     15,
+                     kSiteWidth);
+  block_->setCoreArea(block_->computeCoreArea());
+
+  // Y at [5, 7) is inside tile 0 ([0..7]) with right pad [7, 10).
+  // X and Z overlap at [13, 15), X's left pad [10, 13) clears Y initially.
+  auto* inst_y = makeInst(block_,
+                          master_y,
+                          "y_inst",
+                          {.location = {5 * kSiteWidth, 0},
+                           .status = odb::dbPlacementStatus::PLACED});
+  auto* inst_x = makeInst(block_,
+                          master_x,
+                          "x_inst",
+                          {.location = {13 * kSiteWidth, 0},
+                           .status = odb::dbPlacementStatus::PLACED});
+  auto* inst_z = makeInst(block_,
+                          master_z,
+                          "z_inst",
+                          {.location = {13 * kSiteWidth, 0},
+                           .status = odb::dbPlacementStatus::PLACED});
+  ASSERT_NE(inst_y, nullptr);
+  ASSERT_NE(inst_x, nullptr);
+  ASSERT_NE(inst_z, nullptr);
+
+  logger_.setDebugLevel(utl::DPL, "negotiation_check", 1);
+  Opendp dp(db_.get(), &logger_);
+  dp.setPadding(master_x, /*left=*/3, /*right=*/0);
+  dp.setPadding(master_y, /*left=*/0, /*right=*/3);
+
+  // Only solution within max_disp_x=2: Y->[3,5) (pad [5,8)), X->[11,13)
+  // (pad [8,11)), Z->[13,15).
+  ASSERT_NO_THROW(dp.detailedPlacement(/*max_displacement_x=*/2,
+                                       /*max_displacement_y=*/1,
+                                       /*report_file_name=*/"",
+                                       /*incremental=*/false,
+                                       /*use_diamond_legalizer=*/false));
+  EXPECT_NO_THROW(dp.checkPlacement(false));
+}
+
 }  // namespace dpl

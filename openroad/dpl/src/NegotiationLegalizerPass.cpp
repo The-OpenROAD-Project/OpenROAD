@@ -347,8 +347,7 @@ int NegotiationLegalizer::negotiationIter(std::vector<int>& activeCells,
   // invisible to DRC checks.  A full re-sync restores every cell so the
   // violation scan below is accurate.
   if (moves_count > 0) {
-    syncAllCellsToDplGrid();
-    refreshDirtyCellLegality();
+    resyncAndRefreshLegality();
   }
 
   // Count remaining violations (grid overuse) AND DRC violations.
@@ -455,13 +454,13 @@ void NegotiationLegalizer::ripUp(int cell_idx)
 
 void NegotiationLegalizer::place(int cell_idx, int x, int y)
 {
-  const int old_x = cells_[cell_idx].x, old_y = cells_[cell_idx].y;
+  const int old_x = cells_[cell_idx].x;
+  const int old_y = cells_[cell_idx].y;
   const bool did_move = (x != old_x || y != old_y);
   cells_[cell_idx].x = x;
   cells_[cell_idx].y = y;
   addUsage(cell_idx, 1);
   syncCellToDplGrid(cell_idx);
-  ++dirty_gen_;
   markFootprintDirty(cell_idx, old_x, old_y);
   if (did_move) {
     markFootprintDirty(cell_idx, x, y);
@@ -1216,8 +1215,7 @@ void NegotiationLegalizer::diamondRecovery(const std::vector<int>& activeCells)
   logger_->report("diamond recovery: recovered {}/{} stuck cells.",
                   activeCells.size() - still_illegal.size(),
                   activeCells.size());
-  syncAllCellsToDplGrid();
-  refreshDirtyCellLegality();
+  resyncAndRefreshLegality();
 }
 
 }  // namespace dpl
