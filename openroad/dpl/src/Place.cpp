@@ -181,7 +181,7 @@ void Opendp::checkWindowSupply(const bool fatal)
     min_row_height = std::min(min_row_height, row_height);
     for (GridX x{0}; x < site_count; x++) {
       const Pixel* pixel = grid_->gridPixel(x, y);
-      if (pixel && pixel->is_valid && !pixel->group
+      if (pixel && pixel->is_valid && !grid_->pixelGroup(pixel)
           && (!pixel->cell
               || (!pixel->cell->isFixed() && !pixel->cell->inGroup()))) {
         supply_sum[sum_index((x.v / box_w) + 1, (y.v / box_h) + 1)]
