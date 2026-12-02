@@ -60,6 +60,8 @@ cc_test(
     srcs = ["TestPoolConcurrency.cc"],
     tags = ["tsan"],
     deps = [
+        ":test_liberty",
+        "//openroad/sta:opensta_lib",
         "//openroad/syn/src/lir",
         "@abseil-cpp//absl/strings",
         "@googletest//:gtest",
@@ -144,6 +146,7 @@ cc_test(
 cc_test(
     name = "design_test",
     srcs = ["TestDesign.cc"],
+    tags = ["tsan"],
     deps = [
         ":lir_test_utils",
         ":test_liberty",
@@ -216,6 +219,7 @@ cc_test(
     name = "editor_fuzz_test",
     size = "medium",
     srcs = ["TestEditorFuzz.cc"],
+    tags = ["tsan"],
     deps = [
         ":lir_test_utils",
         ":test_liberty",

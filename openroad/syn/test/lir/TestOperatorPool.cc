@@ -6,11 +6,9 @@
 // cache, pristine tracking through edits, rebuilds and copies, and the
 // port check of checkWellFormed.
 
-#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -49,7 +47,6 @@ using ::syn::lir::OpOperand;
 using ::syn::lir::OpSpec;
 using ::syn::lir::OpSpecId;
 using ::syn::lir::OpSpecKind;
-using ::syn::lir::TableMode;
 
 // An unsigned `width`-bit adder spec: a + b.
 OpSpec adderSpec(int width)
@@ -426,40 +423,6 @@ TEST_F(OperatorPoolTest, CheckOperatorInterfaceReportsMismatches)
   eq.result_width = 1;
   eq.operands = {OpOperand{.width = 8}, OpOperand{.width = 8}};
   EXPECT_FALSE(checkOperatorInterface(design_, m, eq).ok());
-}
-
-// Run under TSan. Every thread interns the same specs in its own order; all
-// agree on the ids and each spec is stored once.
-TEST(OperatorPoolConcurrencyTest, ConcurrentInterningAgrees)
-{
-  constexpr int kThreads = 8;
-  constexpr int kSpecs = 2000;
-  OperatorPool pool;
-  pool.setMode(TableMode::kConcurrentWrite);
-  std::vector<std::vector<OpSpecId>> ids(kThreads);
-  std::vector<std::thread> threads;
-  threads.reserve(kThreads);
-  for (int t = 0; t < kThreads; ++t) {
-    threads.emplace_back([&, t] {
-      for (int k = 0; k < kSpecs; ++k) {
-        const int width = 1 + (k * 7919 + t * 104729) % kSpecs;
-        ids[t].push_back(pool.intern(adderSpec(width)));
-        // Reads interleave with the other threads' writes.
-        ASSERT_EQ(pool.get(ids[t].back()).result_width, width);
-      }
-    });
-  }
-  for (std::thread& thread : threads) {
-    thread.join();
-  }
-  pool.setMode(TableMode::kReadOnly);
-  EXPECT_EQ(pool.size(), static_cast<size_t>(kSpecs));
-  for (int t = 0; t < kThreads; ++t) {
-    for (int k = 0; k < kSpecs; ++k) {
-      const int width = 1 + (k * 7919 + t * 104729) % kSpecs;
-      ASSERT_EQ(pool.intern(adderSpec(width)), ids[t][k]);
-    }
-  }
 }
 
 }  // namespace
