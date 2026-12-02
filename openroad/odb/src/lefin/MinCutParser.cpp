@@ -16,6 +16,7 @@ void MinCutParser::addCutClass(boost::fusion::vector<std::string, int>& params)
 {
   auto className = at_c<0>(params);
   auto numCuts = at_c<1>(params);
+  rule_->setPerCutClass(true);
   rule_->setCutsPerCutClass(className, numCuts);
 }
 

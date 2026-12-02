@@ -679,61 +679,69 @@ void io::Parser::convertLef58MinCutConstraints()
     }
     for (auto con : layer->getLef58MinimumcutConstraints()) {
       auto dbRule = con->getODBRule();
-      int num_cuts = dbRule->getNumCuts();
-      if (dbRule->isPerCutClass()) {
-        const frViaDef* viaDefBelow = nullptr;
-        if (lNum > bottomLayerNum) {
-          viaDefBelow = getTech()->getLayer(lNum - 1)->getDefaultViaDef();
+      auto addConstraint = [&](int num_cuts,
+                               frMinimumcutConnectionEnum connection,
+                               const frLayer* cutLayer = nullptr,
+                               int cutClassIdx = -1) {
+        // Every via has at least one cut, so a single-cut rule can't be
+        // violated.
+        if (num_cuts <= 1) {
+          return;
         }
-        const frViaDef* viaDefAbove = nullptr;
-        if (lNum < topLayerNum) {
-          viaDefAbove = getTech()->getLayer(lNum + 1)->getDefaultViaDef();
-        }
-        bool found = false;
-        for (const auto& [cutclass, numcuts] : dbRule->getCutClassCutsMap()) {
-          if (viaDefBelow && !dbRule->isFromAbove()
-              && viaDefBelow->getCutClass()->getName() == cutclass) {
-            found = true;
-            num_cuts = numcuts;
-            break;
-          }
-          if (viaDefAbove && !dbRule->isFromBelow()
-              && viaDefAbove->getCutClass()->getName() == cutclass) {
-            found = true;
-            num_cuts = numcuts;
-            break;
-          }
-        }
-        if (!found) {
-          continue;
-        }
-      }
-      // Every via has at least one cut, so a single-cut rule can't be violated.
-      if (num_cuts <= 1) {
-        continue;
-      }
 
-      std::unique_ptr<frConstraint> uCon
-          = std::make_unique<frMinimumcutConstraint>();
-      auto rptr = static_cast<frMinimumcutConstraint*>(uCon.get());
-      rptr->setNumCuts(num_cuts);
-      if (dbRule->isLengthValid()) {
-        router_cfg_->MTSAFEDIST
-            = std::max(router_cfg_->MTSAFEDIST, dbRule->getLengthWithinDist());
-        rptr->setLength(dbRule->getLength(), dbRule->getLengthWithinDist());
+        auto uCon = std::make_unique<frMinimumcutConstraint>();
+        auto* rptr = uCon.get();
+        if (cutLayer) {
+          rptr->setCutClass(cutLayer, cutClassIdx);
+          // An access point can use a larger or offset cut than the default
+          // via.
+          for (const auto& via : getTech()->getVias()) {
+            if (rptr->matchesVia(via.get())) {
+              rptr->addCutClassVia(via.get());
+            }
+          }
+        }
+        rptr->setNumCuts(num_cuts);
+        if (dbRule->isLengthValid()) {
+          router_cfg_->MTSAFEDIST = std::max(router_cfg_->MTSAFEDIST,
+                                             dbRule->getLengthWithinDist());
+          rptr->setLength(dbRule->getLength(), dbRule->getLengthWithinDist());
+        }
+        rptr->setWidth(dbRule->getWidth());
+        if (dbRule->isWithinCutDistValid()) {
+          rptr->setWithin(dbRule->getWithinCutDist());
+        }
+        rptr->setConnection(connection);
+        getTech()->addUConstraint(std::move(uCon));
+        layer->addMinimumcutConstraint(rptr);
+      };
+
+      if (dbRule->isPerCutClass()) {
+        auto addForLayer
+            = [&](frLayerNum cutLayerNum, frMinimumcutConnectionEnum side) {
+                auto* cutLayer = getTech()->getLayer(cutLayerNum);
+                for (const auto& [name, count] : dbRule->getCutClassCutsMap()) {
+                  const int index = cutLayer->getCutClassIdx(name);
+                  if (index != -1) {
+                    addConstraint(count, side, cutLayer, index);
+                  }
+                }
+              };
+        if (!dbRule->isFromAbove() && lNum > bottomLayerNum) {
+          addForLayer(lNum - 1, frMinimumcutConnectionEnum::FROMBELOW);
+        }
+        if (!dbRule->isFromBelow() && lNum < topLayerNum) {
+          addForLayer(lNum + 1, frMinimumcutConnectionEnum::FROMABOVE);
+        }
+      } else {
+        auto connection = frMinimumcutConnectionEnum::UNKNOWN;
+        if (dbRule->isFromBelow()) {
+          connection = frMinimumcutConnectionEnum::FROMBELOW;
+        } else if (dbRule->isFromAbove()) {
+          connection = frMinimumcutConnectionEnum::FROMABOVE;
+        }
+        addConstraint(dbRule->getNumCuts(), connection);
       }
-      rptr->setWidth(dbRule->getWidth());
-      if (dbRule->isWithinCutDistValid()) {
-        rptr->setWithin(dbRule->getWithinCutDist());
-      }
-      if (dbRule->isFromAbove()) {
-        rptr->setConnection(frMinimumcutConnectionEnum::FROMABOVE);
-      }
-      if (dbRule->isFromBelow()) {
-        rptr->setConnection(frMinimumcutConnectionEnum::FROMBELOW);
-      }
-      getTech()->addUConstraint(std::move(uCon));
-      layer->addMinimumcutConstraint(rptr);
     }
   }
 }
