@@ -183,7 +183,7 @@ void Graphics::fetchSoftAndHard(Cluster* parent,
       for (HardMacro* hard_macro : child->getHardMacros()) {
         hard.push_back(*hard_macro);
       }
-    } else if (!child->isMixedCluster() && child->isLeaf()) {
+    } else if (child->isStdCellCluster() && child->isLeaf()) {
       soft.push_back(*child->getSoftMacro());
     } else {
       fetchSoftAndHard(child.get(), hard, soft, outlines, level + 1);
