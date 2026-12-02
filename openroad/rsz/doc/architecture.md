@@ -294,7 +294,7 @@ struct Estimate
 };
 ```
 
-`score` ranks the candidates. `raw_gain` is the unscaled arrival improvement in seconds. `side_loss` is the slack the move costs side paths, and the `sequential_*` fields are the opposite-side setup/hold cost of a flip-flop swap.
+`score` ranks the candidates. `raw_gain` is the unscaled arrival improvement in seconds. `side_loss` is the slack the move costs side paths. For a flip-flop swap, `raw_gain` is the setup slack change at the target's own timing points and `sequential_penalty` what the cell's other timing points take from it.
 
 ## Policy Model
 
@@ -430,7 +430,7 @@ Current prepare masks:
 |---|---|---|
 | `kNoPrepareCache` | none | Default for generators that do not read prepared target fields. |
 | `kEstimatorContextCache` | `Target::estimator_context` | Snapshot of the timing arcs, input slews, load caps and current delays of the path window. `DelayEstimator` requires it. |
-| `kSequentialEstimatorCache` | `Target::sequential_timing_estimator` | Flip-flop input-side checks that a cell swap of the target may disturb. |
+| `kSequentialEstimatorCache` | `Target::sequential_timing_estimator` | Flip-flop checks, outputs and input nets that a cell swap of the target may disturb (see `FlipFlopKind`). |
 
 The generation inputs are the live STA reads of one Mt generator, so that its `generate()` runs on a worker thread. The policy calls `MoveGenerator::prepareInputs()` on the main thread right before `generate()`, after its skip rules, so only the targets a generator runs on pay for them:
 
@@ -526,7 +526,9 @@ Current estimator approximations:
 | Arc matching | Exact match is preferred; the target candidate can use relaxed port/RF matching when needed. |
 | STA slew bias | Samples three load points on the main thread and interpolates in workers. |
 
-`SequentialTimingEstimator` adds an opposite-side setup/hold estimate for flip-flop replacements: the input driver load and slew changes and the Liberty check-table deltas. Wire RC, reconvergence and clock paths keep their prepared values, and latches are excluded.
+`SequentialTimingEstimator` scores every flip-flop replacement: the input driver load and slew changes, the Liberty check-table deltas, and each candidate's clock-to-output arc replayed at its own launch clock. Wire RC, reconvergence and clock paths keep their prepared values, and latches are excluded. A cell with an `ff` or `ff_bank` group or a `statetable` counts as a flip-flop by its timing arcs, so a statetable register does too and a clocked macro does not. A bank is a flip-flop with several OpenSTA `Sequential`s, one per `ff` group or `ff_bank` bit; a statetable register has none, so it is never a bank.
+
+Every kind (`FlipFlopKind`: the launch flip-flop of a path-driver target, or a bank) is judged the same way over the cell's timing points, which are the setup checks of its data inputs, including a `set_max_delay` end on them (also with `-ignore_clock_latency`), and every setup path its outputs launch, each at its own edge, corner and launch clock (`estimate()`). A swap may not lower the worst setup slack of those points. Before the candidate's cost scaling, it scores the rise of that worst slack or, when larger, the gain at its target bounded by the change of their summed negative slack below the setup margin, so a swap that improves its own path while the worst point stays put counts as much as that path gains, as a path move does, unless the other failing points lose more. The target needs a point of its own, a path its output launches. No other load of the cell's input nets may fall below the side slack floor, and those loads are side pins that the batch re-checks. No connected output may come to break its max capacitance or max slew, which a larger bank with a weaker output could. A register that drives a clock in any mode, or lies on a generated clock's source path from its master clock through its `-source` pin to its definition pins, is never swapped (`ClockSourceInstances`, found once per batch); a leg where case analysis or a disabled pin blocks the path, or where the master clock stops, is not on it. Hold is left to hold repair.
 
 `DelayEstimatorReporter` is a diagnostic layer, not part of the MT contract. It compares an estimator prediction against a measured STA result:
 

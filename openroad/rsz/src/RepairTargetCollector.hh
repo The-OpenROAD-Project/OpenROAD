@@ -36,6 +36,8 @@ class ThreadPool;
 
 namespace rsz {
 
+class ClockSourceInstances;
+
 using std::pair;
 using std::set;
 using std::vector;
@@ -192,6 +194,9 @@ class RepairTargetCollector
   {
     record_crit_path_load_pins_ = record;
   }
+  // The instances that drive a clock or sit on a generated clock's source
+  // path, found on the first call after init().  Main thread only.
+  const ClockSourceInstances& clockSourceInstances() const;
 
   // Public startpoint collection for STARTPOINT_FANOUT Phase
   void collectViolatingStartpoints();
@@ -421,6 +426,8 @@ class RepairTargetCollector
   // True makes the scan walk the worst path of every violating endpoint so
   // crit_path_load_pins_ covers endpoints beyond the current target chunk.
   bool record_crit_path_load_pins_{false};
+  // clockSourceInstances(); init() clears it.
+  mutable std::unique_ptr<ClockSourceInstances> clock_sources_;
 
   // === Endpoint iteration state ============================================
   // Endpoint pass tracking

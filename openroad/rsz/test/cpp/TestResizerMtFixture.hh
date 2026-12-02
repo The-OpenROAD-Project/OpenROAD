@@ -527,6 +527,110 @@ class TestResizerMtSequential : public TestResizerMt
     ASSERT_NEAR(sta_->slack(data_vertex, min_max), slack, 1e-15);
   }
 
+  // Give the path dq_seq/Q launches to out0 the setup slack slack.  A max
+  // output delay takes from the setup slack.
+  void setLaunchedSetupSlack(float slack)
+  {
+    sta::Pin* out_pin = db_network_->findPin("out0");
+    sta::Vertex* out_vertex = sta_->graph()->pinLoadVertex(out_pin);
+    const float current_slack = sta_->slack(out_vertex, sta::MinMax::max());
+    sta::Sdc* sdc = sta_->cmdMode()->sdc();
+    sta_->setOutputDelay(out_pin,
+                         sta::RiseFallBoth::riseFall(),
+                         sdc->findClock("clk"),
+                         sta::RiseFall::rise(),
+                         nullptr,
+                         false,
+                         false,
+                         sta::MinMaxAll::max(),
+                         false,
+                         current_slack - slack,
+                         sdc);
+    sta_->updateTiming(true);
+    ASSERT_NEAR(sta_->slack(out_vertex, sta::MinMax::max()), slack, 1e-15);
+  }
+
+  // The worst setup slack over the timing points of inst_name: the setup
+  // checks of its data inputs and the paths its outputs launch.
+  float cellWorstSetupSlack(const char* inst_name)
+  {
+    sta::Instance* inst = db_network_->findInstance(inst_name);
+    float worst = std::numeric_limits<float>::infinity();
+    std::unique_ptr<sta::InstancePinIterator> pins(
+        db_network_->pinIterator(inst));
+    while (pins->hasNext()) {
+      const sta::Pin* pin = pins->next();
+      sta::Vertex* vertex = db_network_->isDriver(pin)
+                                ? sta_->graph()->pinDrvrVertex(pin)
+                                : sta_->graph()->pinLoadVertex(pin);
+      const sta::LibertyPort* port = db_network_->libertyPort(pin);
+      if (vertex == nullptr || port == nullptr || port->isClock()) {
+        continue;
+      }
+      worst = std::min(
+          worst, sta::delayAsFloat(sta_->slack(vertex, sta::MinMax::max())));
+    }
+    return worst;
+  }
+
+  // Give the path dq_seq/Q launches to out0 the hold slack slack, from the
+  // default zero output delay.  A min output delay adds to the hold slack.
+  void setLaunchedHoldSlack(float slack)
+  {
+    sta::Pin* out_pin = db_network_->findPin("out0");
+    sta::Vertex* out_vertex = sta_->graph()->pinLoadVertex(out_pin);
+    const float current_slack = sta_->slack(out_vertex, sta::MinMax::min());
+    sta::Sdc* sdc = sta_->cmdMode()->sdc();
+    sta_->setOutputDelay(out_pin,
+                         sta::RiseFallBoth::riseFall(),
+                         sdc->findClock("clk"),
+                         sta::RiseFall::rise(),
+                         nullptr,
+                         false,
+                         false,
+                         sta::MinMaxAll::min(),
+                         false,
+                         slack - current_slack,
+                         sdc);
+    sta_->updateTiming(true);
+    ASSERT_NEAR(sta_->slack(out_vertex, sta::MinMax::min()), slack, 1e-15);
+  }
+
+  // Expect the estimate of swapping dq_seq to candidate_name for target to
+  // match STA after the swap: its worst gain is the change of the cell's
+  // worst setup slack, and its target gain the change of the target's own
+  // slack at target_pin_name, within target_tolerance.
+  void expectSwapMatchesSta(const Target& target,
+                            const char* candidate_name,
+                            const char* target_pin_name,
+                            const float target_tolerance = 0.1e-12f)
+  {
+    const std::shared_ptr<const SequentialTimingEstimator> estimator
+        = SequentialTimingEstimator::prepare(
+            resizer_, target, SideSlackRules{}, nullptr);
+    ASSERT_NE(estimator, nullptr);
+    sta::LibertyCell* candidate = db_network_->findLibertyCell(candidate_name);
+    ASSERT_NE(candidate, nullptr);
+    const SequentialTimingEstimator::Result swap
+        = estimator->estimate(candidate);
+    ASSERT_TRUE(swap.legal) << swap.reason;
+
+    const sta::Pin* target_pin = db_network_->findPin(target_pin_name);
+    sta::Vertex* target_vertex = db_network_->isDriver(target_pin)
+                                     ? sta_->graph()->pinDrvrVertex(target_pin)
+                                     : sta_->graph()->pinLoadVertex(target_pin);
+    const float target_before = sta_->slack(target_vertex, sta::MinMax::max());
+    const float worst_before = cellWorstSetupSlack("dq_seq");
+    ASSERT_TRUE(resizer_.replaceCell(target.inst(resizer_), candidate, false));
+    resizer_.updateParasiticsAndTiming();
+    const float target_after = sta_->slack(target_vertex, sta::MinMax::max());
+    EXPECT_NE(target_after, target_before);
+    EXPECT_NEAR(
+        swap.target_gain, target_after - target_before, target_tolerance);
+    EXPECT_NEAR(
+        swap.worst_gain, cellWorstSetupSlack("dq_seq") - worst_before, 0.1e-12);
+  }
+
   void copyFlipFlopChecks(sta::LibertyCell* source,
                           sta::LibertyCell* destination,
                           const float setup_shift = 0.0f)

@@ -4,10 +4,13 @@
 #include "MoveCandidate.hh"
 
 #include <memory>
+#include <optional>
+#include <vector>
 
 #include "OptimizerTypes.hh"
 #include "SequentialTimingEstimator.hh"
 #include "rsz/Resizer.hh"
+#include "sta/Liberty.hh"
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
 
@@ -16,6 +19,58 @@ namespace rsz {
 MoveCandidate::MoveCandidate(Resizer& resizer, const Target& target)
     : resizer_(resizer), target_(target)
 {
+}
+
+bool MoveCandidate::isBankSwap() const
+{
+  return (type() == MoveType::kSizeUp || type() == MoveType::kVtSwap)
+         && target_.sequential_timing_estimator != nullptr
+         && target_.sequential_timing_estimator->kind() == FlipFlopKind::kBank;
+}
+
+std::vector<const sta::Pin*> MoveCandidate::cellSwapSidePins() const
+{
+  std::vector<const sta::Pin*> pins;
+  if (target_.estimator_context) {
+    pins = faninSidePins(*target_.estimator_context);
+  }
+  // A flip-flop swap's estimate reads the slacks of the cell's own pins.
+  if (const SequentialTimingEstimator* estimator
+      = target_.sequential_timing_estimator.get()) {
+    for (const sta::Pin* pin : estimator->sidePins()) {
+      appendUnique(pins, pin);
+    }
+  }
+  return pins;
+}
+
+std::optional<Estimate> MoveCandidate::sequentialSwapEstimate(
+    const sta::LibertyCell* replacement) const
+{
+  const SequentialTimingEstimator* estimator
+      = target_.sequential_timing_estimator.get();
+  if (estimator == nullptr) {
+    return std::nullopt;
+  }
+
+  // The score is the rise of the cell's worst setup slack or, when larger, the
+  // target's own gain bounded by the summed slack below margin over its
+  // timing points; the target's own gain less the score is what the cell's
+  // other timing points cost it, or, when negative, what they add.
+  const SequentialTimingEstimator::Result swap
+      = estimator->estimate(replacement);
+  Estimate estimate{
+      .legal = swap.legal,
+      .score = swap.gain,
+      .raw_gain = swap.target_gain,
+      .reason = swap.reason,
+      .sequential_penalty = swap.target_gain - swap.gain,
+  };
+  if (swap.legal && estimate.score <= 0.0f) {
+    estimate.legal = false;
+    estimate.reason = "sequential_non_improving";
+  }
+  return estimate;
 }
 
 MoveResult MoveCandidate::rejectedMove() const
@@ -84,25 +139,9 @@ MoveImpact MoveCandidate::cellSwapImpact(sta::Instance* inst) const
 }
 
 void MoveCandidate::chargeCellSwapSideCosts(const DelayEstimate& delay_est,
-                                            const sta::LibertyCell* replacement,
                                             Estimate& estimate) const
 {
   float adjusted_gain = delay_est.arrival_impr;
-  if (target().sequential_timing_estimator != nullptr) {
-    const SequentialTimingEstimator::Result side
-        = target().sequential_timing_estimator->estimate(replacement);
-    estimate.sequential_penalty = side.weighted_side_slack_loss;
-    estimate.sequential_side_loss = side.max_side_slack_loss;
-    adjusted_gain -= *estimate.sequential_penalty;
-    estimate.score = adjusted_gain;
-    if (!side.legal || adjusted_gain <= 0.0f) {
-      estimate.legal = false;
-      estimate.reason = side.legal ? "sequential_non_improving" : side.reason;
-      estimate.tail_admissible = side.legal && delay_est.arrival_impr > 0.0f;
-      return;
-    }
-  }
-
   // Sibling paths on the fanin net pay for the larger input capacitance.
   if (delay_est.side_paths_evaluated > 0) {
     estimate.side_loss = delay_est.side_loss;

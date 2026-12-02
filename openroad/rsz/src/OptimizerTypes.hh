@@ -290,12 +290,35 @@ struct FaninSideNet
   std::vector<SideLoad> loads;
 };
 
+// The limits on the side paths of a move and the repair's setup margin,
+// shared by the path-driver delay estimator and the flip-flop estimator,
+// which weighs no side loss.
+struct SideSlackRules
+{
+  // The worst slack at prepare time.  A side path may fall below it by at most
+  // side_floor_margin times the candidate's gain, or the checkpoint would fail.
+  float side_slack_floor{-std::numeric_limits<float>::infinity()};
+  float side_floor_margin{1.0f};
+  // Weight of the summed side loss before the path-driver delay estimator
+  // subtracts it from the gain.
+  float fanin_side_loss_weight{1.0f};
+  // The setup slack the repair aims for (-setup_margin); the flip-flop
+  // estimator counts a point below it as failing.
+  float slack_margin{0.0f};
+
+  // The lowest slack a side path may fall to for a candidate that gains gain.
+  float sideSlackFloor(const float gain) const
+  {
+    return side_slack_floor - side_floor_margin * std::max(gain, 0.0f);
+  }
+};
+
 // Prepared delay-estimator context for a target stage and its optional
 // N-level fanin/fanout timing window.  path_stages always contains at least
 // one entry (the target stage) after a successful buildContext; consumers
 // access electrical state via target() rather than duplicated top-level
 // fields.
-struct EstimatorContext
+struct EstimatorContext : SideSlackRules
 {
   std::vector<DelayStageState> path_stages;
   int target_stage_index{0};
@@ -304,12 +327,6 @@ struct EstimatorContext
   // The target's fanin nets and their other loads, empty when fanin_side_loss
   // is off.
   std::vector<FaninSideNet> fanin_side_nets;
-  // The worst slack at prepare time.  A side path may fall below it by at most
-  // side_floor_margin times the candidate's gain, or the checkpoint would fail.
-  float side_slack_floor{-std::numeric_limits<float>::infinity()};
-  float side_floor_margin{1.0f};
-  // Weight of the summed side loss before it is subtracted from the gain.
-  float fanin_side_loss_weight{1.0f};
   // A SequentialTimingEstimator scores the target's own register inputs
   // (cap-driven data delay and Liberty check margins), so the fanin side
   // loss must skip them or charge them twice.
@@ -324,11 +341,6 @@ struct EstimatorContext
   const DelayStageState& target() const
   {
     return path_stages[target_stage_index];
-  }
-  // The lowest slack a side path may fall to for a candidate that gains gain.
-  float sideSlackFloor(const float gain) const
-  {
-    return side_slack_floor - side_floor_margin * std::max(gain, 0.0f);
   }
 };
 
@@ -436,7 +448,8 @@ struct Target
 
   // === Prepared data for MT generation/estimation ==========================
   std::optional<EstimatorContext> estimator_context;
-  // Prepared flip-flop input-side checks for candidate Q-path swaps.
+  // Prepared timing of the flip-flop a cell swap of the target replaces: the
+  // launch flip-flop of a path-driver target, single- or multi-bit.
   std::shared_ptr<const SequentialTimingEstimator> sequential_timing_estimator;
 
   // === Generation inputs (MoveGenerator::prepareInputs()) ===================
@@ -551,12 +564,12 @@ struct Estimate
   std::string_view reason{};
   // A reject by a modelled side cost alone while the own path gains.  The WNS
   // tail may admit it and let the batch STA judge the side cost.  The moves
-  // set it for their side-loss, sequential-check and score-floor rejects;
-  // only SizeUpMt sets it for an opposite-transition reject.
+  // set it for their side-loss and score-floor rejects; only SizeUpMt sets
+  // it for an opposite-transition reject.
   bool tail_admissible{false};
-  // Opposite-side constraint loss stays separate from primary timing gain.
+  // A flip-flop swap: what the cell's other timing points take from the
+  // target's own gain.
   std::optional<float> sequential_penalty{};
-  std::optional<float> sequential_side_loss{};
   // Estimated side-path slack loss charged against the local gain.
   std::optional<float> side_loss{};
 };

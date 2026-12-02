@@ -23,6 +23,7 @@
 #include "PathGroupFilter.hh"
 #include "Rebuffer.hh"
 #include "RepairSetupProfiler.hh"
+#include "SequentialTimingEstimator.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
 #include "sta/ExceptionPath.hh"
@@ -236,6 +237,7 @@ void RepairTargetCollector::init(float slack_margin,
   lib_ap_ = scene_->libertyIndex(sta::MinMax::max());
 
   slack_margin_ = slack_margin;
+  clock_sources_.reset();
 
   startpoints_collected_ = false;
   collectViolatingEndpoints();
@@ -1255,6 +1257,14 @@ std::vector<Target> RepairTargetCollector::collectPathDriverTargets(
       });
 
   return targets;
+}
+
+const ClockSourceInstances& RepairTargetCollector::clockSourceInstances() const
+{
+  if (clock_sources_ == nullptr) {
+    clock_sources_ = std::make_unique<ClockSourceInstances>(sta_);
+  }
+  return *clock_sources_;
 }
 
 std::vector<Target> RepairTargetCollector::collectCritPathDriverPinTargets(

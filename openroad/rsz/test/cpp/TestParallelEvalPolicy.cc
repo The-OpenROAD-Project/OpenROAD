@@ -4,6 +4,7 @@
 // PARALLEL_EVAL policy: presets, batch control, stop rules, selection
 // and cone weights.
 
+#include <limits>
 #include <utility>
 
 #include "TestResizerMtFixture.hh"
@@ -613,28 +614,27 @@ TEST_F(TestResizerMtSequential,
                            replacement,
                            /*cost_divisor=*/1.0f);
       const Estimate estimate = size_up ? size.estimate() : vt.estimate();
-      ASSERT_TRUE(estimate.legal) << estimate.reason;
       ASSERT_TRUE(estimate.raw_gain.has_value());
-      EXPECT_FLOAT_EQ(*estimate.raw_gain, raw.arrival_impr);
       if (!enabled) {
+        ASSERT_TRUE(estimate.legal) << estimate.reason;
+        EXPECT_FLOAT_EQ(*estimate.raw_gain, raw.arrival_impr);
         EXPECT_FALSE(estimate.sequential_penalty.has_value());
-        EXPECT_FALSE(estimate.sequential_side_loss.has_value());
         EXPECT_FLOAT_EQ(estimate.score, raw.arrival_impr);
         continue;
       }
 
-      const SequentialTimingEstimator::Result side
+      // The policy scores a flip-flop swap by the sequential estimate alone:
+      // the change of the cell's worst setup slack.  The target's own gain
+      // less that score is what the D check costs it.
+      const SequentialTimingEstimator::Result swap
           = prepared->estimate(replacement);
-      ASSERT_TRUE(side.legal) << side.reason;
-      ASSERT_GT(side.weighted_side_slack_loss, 0.0f);
+      ASSERT_TRUE(swap.legal) << swap.reason;
       ASSERT_TRUE(estimate.sequential_penalty.has_value());
-      ASSERT_TRUE(estimate.sequential_side_loss.has_value());
+      EXPECT_FLOAT_EQ(estimate.score, swap.gain);
+      EXPECT_FLOAT_EQ(*estimate.raw_gain, swap.target_gain);
       EXPECT_FLOAT_EQ(*estimate.sequential_penalty,
-                      side.weighted_side_slack_loss);
-      EXPECT_FLOAT_EQ(*estimate.sequential_side_loss, side.max_side_slack_loss);
-      const float adjusted_gain
-          = raw.arrival_impr - side.weighted_side_slack_loss;
-      EXPECT_FLOAT_EQ(estimate.score, adjusted_gain);
+                      swap.target_gain - swap.gain);
+      EXPECT_EQ(estimate.legal, swap.gain > 0.0f);
     }
   }
 

@@ -95,6 +95,10 @@ class OptimizationPolicy
   virtual bool showStartpointMetrics() const { return false; }
 
   // === Estimator context ====================================================
+  // The side slack rules of the current timing under `policy_config`.
+  static SideSlackRules sideSlackRules(
+      Resizer& resizer,
+      const OptimizationPolicyConfig& policy_config);
   // The estimator context of `target` under `policy_config`: the window with
   // the policy's slew bias and side models, and the side-path floors of the
   // current timing.  The policies prepare their targets with it, and the

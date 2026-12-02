@@ -56,6 +56,12 @@ VtSwapMtCandidate::VtSwapMtCandidate(Resizer& resizer,
 
 Estimate VtSwapMtCandidate::estimate()
 {
+  if (std::optional<Estimate> estimate
+      = sequentialSwapEstimate(candidate_cell_)) {
+    estimate->score = costScaled(estimate->score);
+    return *estimate;
+  }
+
   // Reuse the pre-built local delay context to score the candidate without
   // mutating the design.  The generator already applied the max-cap check.
   const DelayEstimate delay_est = DelayEstimator::estimate(
@@ -78,11 +84,16 @@ Estimate VtSwapMtCandidate::estimate()
   estimate.score = delay_est.arrival_impr;
 
   // The side costs come off the raw gain before the weight.
-  chargeCellSwapSideCosts(delay_est, candidate_cell_, estimate);
+  chargeCellSwapSideCosts(delay_est, estimate);
   // Rank the gain per unit of cost, as SizeUpMt does, so a jump over more VTs
   // must buy its extra leakage with extra slack.
   estimate.score = costScaled(estimate.score);
   return estimate;
+}
+
+std::vector<const sta::Pin*> VtSwapMtCandidate::guardedSidePins() const
+{
+  return cellSwapSidePins();
 }
 
 float VtSwapMtCandidate::costScaled(const float score) const

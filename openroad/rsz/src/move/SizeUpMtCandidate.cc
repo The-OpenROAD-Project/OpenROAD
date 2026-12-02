@@ -34,6 +34,10 @@ SizeUpMtCandidate::SizeUpMtCandidate(Resizer& resizer,
 
 Estimate SizeUpMtCandidate::estimate()
 {
+  if (std::optional<Estimate> estimate = sequentialSwapEstimate(replacement_)) {
+    estimate->score = costScaled(estimate->score);
+    return *estimate;
+  }
   // Score one size-up replacement from immutable inputs prepared before the
   // worker pool runs candidate estimation.
   const DelayEstimate delay_est = DelayEstimator::estimate(
@@ -55,7 +59,7 @@ Estimate SizeUpMtCandidate::estimate()
                            && estimate.score > 0.0f};
   }
 
-  chargeCellSwapSideCosts(delay_est, replacement_, estimate);
+  chargeCellSwapSideCosts(delay_est, estimate);
   // Rank the gain per unit of cost, as SizeUpGenerator::upsizeCell does, so a
   // larger cell must buy its extra leakage or area with extra slack.
   estimate.score = costScaled(estimate.score);

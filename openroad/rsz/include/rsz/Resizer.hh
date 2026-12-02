@@ -1116,6 +1116,11 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   // Uses the paths already found at pin (no arrival search), so a pin
   // created since the last arrival update has none.
   float clockSlewLimit(const sta::Pin* pin, const sta::Scene* scene) const;
+  // The same limit for the rf transition at pin, as CheckSlews finds it for
+  // each transition.
+  float clockSlewLimit(const sta::Pin* pin,
+                       const sta::Scene* scene,
+                       const sta::RiseFall* rf) const;
   // True when any scene constrains clock slew (set_max_transition with
   // -clock_path/-data_path or a [get_clocks] object).  The slew checks do
   // the per-pin clock-domain lookup (check_clks) only when it is true.

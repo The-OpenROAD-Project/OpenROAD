@@ -7541,6 +7541,17 @@ float Resizer::clockSlewLimit(const sta::Pin* pin,
                               const sta::Scene* scene) const
 {
   float limit = sta::INF;
+  for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+    limit = std::min(limit, clockSlewLimit(pin, scene, rf));
+  }
+  return limit;
+}
+
+float Resizer::clockSlewLimit(const sta::Pin* pin,
+                              const sta::Scene* scene,
+                              const sta::RiseFall* rf) const
+{
+  float limit = sta::INF;
   const sta::Sdc* sdc = scene->sdc();
   if (pin == nullptr || !sdc->haveClkSlewLimits()) {
     return limit;
@@ -7552,13 +7563,11 @@ float Resizer::clockSlewLimit(const sta::Pin* pin,
                                           ? sta::PathClkOrData::clk
                                           : sta::PathClkOrData::data;
   for (const sta::Clock* clk : search_->clockDomains(pin, mode)) {
-    for (const sta::RiseFall* rf : sta::RiseFall::range()) {
-      float clk_limit;
-      bool exists;
-      sdc->slewLimit(clk, rf, clk_data, sta::MinMax::max(), clk_limit, exists);
-      if (exists) {
-        limit = std::min(limit, clk_limit);
-      }
+    float clk_limit;
+    bool exists;
+    sdc->slewLimit(clk, rf, clk_data, sta::MinMax::max(), clk_limit, exists);
+    if (exists) {
+      limit = std::min(limit, clk_limit);
     }
   }
   return limit;

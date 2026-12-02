@@ -6,14 +6,15 @@
 
 #include "TestResizerMtFixture.hh"
 // The fixture header must come first; see its comment.
-#include "sta/PortDirection.hh"
 #include "sta/Sequential.hh"
 
 namespace rsz {
 
 // TestResizerMtSequential plus statetable_dff.lib: STDFF_X1/STDFF_X2,
 // STDFFR_X1 and STDLH_X1 are Nangate45 DFF_X1/DFF_X2/DFFR_X1/DLH_X1 with the
-// ff/latch group replaced by a statetable; MB2STDFF_X1 is a 2-bit MBFF.
+// ff/latch group replaced by a statetable; MB2STDFF_X1 is a 2-bit MBFF and
+// MB2STDFFBUS_X1 the same with the bus output Q[1:0].  CLKQMACRO_X1 is
+// STDFF_X1 without its statetable, a macro with a clocked output.
 class TestResizerMtStatetable : public TestResizerMtSequential
 {
  protected:
@@ -40,30 +41,12 @@ class TestResizerMtStatetable : public TestResizerMtSequential
     return false;
   }
 
-  // Cell-level register check over the production per-output classifier: a
-  // register output exists and no output is a non-register (latch/clock-gate)
-  // output.  Production classifies per output (registerOutputRejectReason).
+  // The production cell-level register check over the per-output classifier
+  // (registerOutputRejectReason): a register output exists and no output is a
+  // non-register (latch/clock-gate) output.
   static bool isRegisterCell(const sta::LibertyCell* cell)
   {
-    if (cell == nullptr) {
-      return false;
-    }
-    bool any_register_output = false;
-    sta::LibertyCellPortIterator port_iter(cell);
-    while (port_iter.hasNext()) {
-      const sta::LibertyPort* port = port_iter.next();
-      if (!port->direction()->isAnyOutput()) {
-        continue;
-      }
-      const RegisterOutputReject reason
-          = registerOutputRejectReason(cell, port);
-      if (reason == RegisterOutputReject::kNone) {
-        any_register_output = true;
-      } else if (reason != RegisterOutputReject::kNoClkToQ) {
-        return false;
-      }
-    }
-    return any_register_output;
+    return SequentialTimingEstimator::isFlipFlop(cell);
   }
 };
 
@@ -75,6 +58,7 @@ TEST_F(TestResizerMtStatetable, RegisterCellReadsStatetables)
                            "STDFF_X2",
                            "STDFFR_X1",
                            "MB2STDFF_X1",
+                           "MB2STDFFBUS_X1",
                            "STDFFHL_X1",
                            "STDFFHL_X2",
                            "STSDFFHL_X1"}) {
@@ -108,6 +92,13 @@ TEST_F(TestResizerMtStatetable, RegisterCellReadsStatetables)
   // Async set/clear (recovery/removal checks, clear arcs) is not transparency.
   EXPECT_TRUE(isRegisterOutput(cell("STDFFR_X1"),
                                cell("STDFFR_X1")->findLibertyPort("Q")));
+
+  // A macro with clocked outputs and data checks stores no bit of its own.
+  const sta::LibertyCell* clocked_macro = cell("CLKQMACRO_X1");
+  ASSERT_NE(clocked_macro, nullptr);
+  EXPECT_TRUE(hasRole(clocked_macro, sta::TimingRole::regClkToQ()));
+  EXPECT_TRUE(hasRole(clocked_macro, sta::TimingRole::setup()));
+  EXPECT_FALSE(isRegisterCell(clocked_macro));
 
   // Nangate45's integrated clock gate is a statetable latch.
   const sta::LibertyCell* clock_gate = cell("CLKGATE_X1");
@@ -144,21 +135,20 @@ TEST_F(TestResizerMtStatetable, StatetableFlipFlopGetsSequentialEstimator)
   const Target target = makeTarget("out0", "dq_seq", "Q");
 
   // A statetable flip-flop gets an estimator, so a Q-path swap is scored
-  // with its D-side setup/hold effects.
+  // with its D-side setup effects.
   const std::shared_ptr<const SequentialTimingEstimator> estimator
-      = SequentialTimingEstimator::prepare(resizer_, target);
+      = SequentialTimingEstimator::prepare(resizer_, target, SideSlackRules{});
   ASSERT_NE(estimator, nullptr);
   const SequentialTimingEstimator::Result identity
       = estimator->estimate(current);
   ASSERT_TRUE(identity.legal) << identity.reason;
-  EXPECT_FLOAT_EQ(identity.weighted_side_slack_loss, 0.0f);
-  EXPECT_FLOAT_EQ(identity.max_side_slack_loss, 0.0f);
+  EXPECT_FLOAT_EQ(identity.gain, 0.0f);
 
-  // Same timing as DFF_X1 -> DFF_X2 in
-  // FlipFlopSetupPenaltyUsesCapturedDataMargin.
+  // Same timing as DFF_X1 -> DFF_X2 in FlipFlopSwapScoresItsWorstSetupSlack:
+  // the larger setup time costs the D check, the cell's worst point.
   const SequentialTimingEstimator::Result swap = estimator->estimate(candidate);
   ASSERT_TRUE(swap.legal) << swap.reason;
-  EXPECT_GT(swap.max_side_slack_loss, 0.0f);
+  EXPECT_LT(swap.gain, 0.0f);
 }
 
 TEST_F(TestResizerMtStatetable, ShorthandStatetablesExpandHighLowRows)
@@ -198,12 +188,12 @@ TEST_F(TestResizerMtStatetable, ShorthandFlipFlopGetsSequentialEstimator)
   const Target target = makeTarget("out0", "dq_seq", "Q");
 
   const std::shared_ptr<const SequentialTimingEstimator> estimator
-      = SequentialTimingEstimator::prepare(resizer_, target);
+      = SequentialTimingEstimator::prepare(resizer_, target, SideSlackRules{});
   ASSERT_NE(estimator, nullptr);
   const SequentialTimingEstimator::Result identity
       = estimator->estimate(current);
   ASSERT_TRUE(identity.legal) << identity.reason;
-  EXPECT_FLOAT_EQ(identity.max_side_slack_loss, 0.0f);
+  EXPECT_FLOAT_EQ(identity.gain, 0.0f);
 }
 
 TEST_F(TestResizerMtStatetable, StatetableLatchGetsNoSequentialEstimator)
@@ -211,7 +201,9 @@ TEST_F(TestResizerMtStatetable, StatetableLatchGetsNoSequentialEstimator)
   prepareSequential("STDLH_X1", "G");
   ASSERT_FALSE(HasFatalFailure());
   const Target latch = makeTarget("out0", "dq_seq", "Q");
-  EXPECT_EQ(SequentialTimingEstimator::prepare(resizer_, latch), nullptr);
+  EXPECT_EQ(
+      SequentialTimingEstimator::prepare(resizer_, latch, SideSlackRules{}),
+      nullptr);
 }
 
 TEST_F(TestResizerMtSequential, FaninSideLossSkipsOwnInputsScoredSequentially)
@@ -259,7 +251,9 @@ TEST_F(TestResizerMtSequential, FaninSideLossSkipsOwnInputsScoredSequentially)
 
   // The sequential estimator scores dq_seq/D (data delay from the larger cap
   // and the setup margin), so the fanin side loss must not charge it again.
-  ASSERT_NE(SequentialTimingEstimator::prepare(resizer_, target), nullptr);
+  ASSERT_NE(
+      SequentialTimingEstimator::prepare(resizer_, target, SideSlackRules{}),
+      nullptr);
   context->skip_target_side_loads = true;
   const DelayEstimate skipped = DelayEstimator::estimate(*context, larger_d);
   EXPECT_EQ(skipped.side_paths_evaluated, 0);
@@ -271,7 +265,8 @@ TEST_F(TestResizerMtSequential, FaninSideLossSkipsOwnInputsScoredSequentially)
 // set_driving_cell is modeled (prepareInput treats it as an unchanged-load
 // primary input), so the register still gets an estimator -- it is not
 // skipped for sizing.  The input slack is forced negative so the unscored
-// check slack guard (>= 25 ps) cannot be what keeps prepare() non-null.
+// check slack guard (>= 25 ps) cannot skip the D check; own.legal then shows
+// that the check was modeled.
 TEST_F(TestResizerMtSequential, PortDrivenDataInputWithoutDrivingCellIsModeled)
 {
   prepareFlipFlop("DFF_X2");
@@ -303,7 +298,7 @@ TEST_F(TestResizerMtSequential, PortDrivenDataInputWithoutDrivingCellIsModeled)
   sta_->updateTiming(true);
 
   // D is port-driven and its setup slack is negative (well below the 25 ps
-  // unscored-check guard), so a failed check would make prepare() return null.
+  // unscored-check guard), so a failed check would fail the whole prepare.
   sta::Vertex* d_vertex
       = sta_->graph()->pinLoadVertex(db_network_->findPin("dq_seq/D"));
   ASSERT_NE(d_vertex, nullptr);
@@ -312,10 +307,13 @@ TEST_F(TestResizerMtSequential, PortDrivenDataInputWithoutDrivingCellIsModeled)
 
   const Target target = makeTarget("out0", "dq_seq", "Q");
   const std::shared_ptr<const SequentialTimingEstimator> estimator
-      = SequentialTimingEstimator::prepare(resizer_, target);
+      = SequentialTimingEstimator::prepare(resizer_, target, SideSlackRules{});
   // Definitive: missing set_driving_cell does not make prepareSetupHoldCheck
-  // fail -- the register is prepared.
-  EXPECT_NE(estimator, nullptr);
+  // fail -- the register is prepared and scores its own cell.
+  ASSERT_NE(estimator, nullptr);
+  const SequentialTimingEstimator::Result own
+      = estimator->estimate(db_network_->findLibertyCell("DFF_X2"));
+  EXPECT_TRUE(own.legal) << own.reason;
 }
 
 }  // namespace rsz

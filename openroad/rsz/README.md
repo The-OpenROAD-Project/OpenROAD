@@ -352,6 +352,16 @@ then works on the worst endpoints one batch at a time. The policy differs from
   loads, for at most 128 targets per batch, worst slack first.
 - Endpoints: `-repair_tns` limits each batch to that share of the violating
   endpoints, as `LEGACY` limits the endpoints it repairs.
+- Flip-flops: `vt_swap` and `sizeup` swap a flip-flop that launches a
+  violating path. Every flip-flop swap, single- or multi-bit, is judged
+  the same way over the setup checks of its data inputs and the paths its
+  outputs launch: it may not lower their worst setup slack, and it is scored
+  by the rise of that worst slack or, when larger, by the gain of its own path
+  bounded by the change in their summed negative slack. The other loads of its
+  input nets may not fall below the worst slack of the design by more than
+  that gain, its connected outputs keep their max capacitance and max slew,
+  and hold is left to hold repair. A register that drives a clock in any mode,
+  or lies on a generated clock's source path, is never swapped.
 - Path groups: under `-path_group` a batch is judged by the group's WNS and
   TNS, as in `LEGACY`. The paths beside a move are still kept above the
   design's worst slack, whatever group they belong to.

@@ -1310,9 +1310,10 @@ std::vector<MoveCandidate*> SetupParallelEvalPolicy::findBatchCulprits(
     const sta::Pin* endpoint = candidate->target().endpointPin(resizer_);
     sta::Vertex* endpoint_vertex
         = endpoint != nullptr ? graph->pinLoadVertex(endpoint) : nullptr;
+    const sta::Slack floor
+        = candidate->isBankSwap() ? pre_batch_wns : candidate->target().slack;
     if (endpoint_vertex != nullptr
-        && sta::fuzzyLess(endpoint_slack(endpoint, endpoint_vertex),
-                          candidate->target().slack)) {
+        && sta::fuzzyLess(endpoint_slack(endpoint, endpoint_vertex), floor)) {
       culprit = true;
 
       // Many moves share an endpoint, so one bad estimate marks every move on

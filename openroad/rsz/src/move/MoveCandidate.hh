@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <optional>
 #include <type_traits>
 #include <vector>
 
@@ -57,18 +58,22 @@ class MoveCandidate
   static std::vector<const sta::Pin*> faninSidePins(
       const EstimatorContext& estimator_context);
   const Target& target() const { return target_; }
+  bool isBankSwap() const;
 
  protected:
   MoveCandidate(Resizer& resizer, const Target& target);
   // The base impact plus a new cell on inst: inst and every net on its pins.
   MoveImpact cellSwapImpact(sta::Instance* inst) const;
   MoveResult rejectedMove() const;
-  // The side costs of swapping the target cell for `replacement`, charged
-  // against the own-path gain of delay_est: the flip-flop input-side checks,
-  // then the fanin side paths.  Updates estimate's penalties and score
-  // (the adjusted gain) and rejects it once the gain is gone.
+  std::vector<const sta::Pin*> cellSwapSidePins() const;
+  // The estimate of a flip-flop swap, which the sequential estimator scores,
+  // before the candidate's cost scaling; null for any other target.
+  std::optional<Estimate> sequentialSwapEstimate(
+      const sta::LibertyCell* replacement) const;
+  // The fanin side paths' cost of a cell swap, charged against the own-path
+  // gain of delay_est.  Updates estimate's side loss and score (the adjusted
+  // gain) and rejects it once the gain is gone.
   void chargeCellSwapSideCosts(const DelayEstimate& delay_est,
-                               const sta::LibertyCell* replacement,
                                Estimate& estimate) const;
 
   // === Candidate identity ===================================================
