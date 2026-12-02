@@ -254,6 +254,90 @@ std::vector<MoveType> generatorTypes(const SetupParallelEvalPolicy& policy)
 
 }  // namespace
 
+class TestResizerMtBank : public TestResizerMt
+{
+ protected:
+  void SetUp() override
+  {
+    readLiberty(getFilePath(
+        "_main/openroad/rsz/test/repair_setup_parallel_eval_mbff.lib"));
+    odb::dbTechLayer::create(
+        db_->getTech(), "MBFF_LVT", odb::dbTechLayerType::IMPLANT);
+    ASSERT_TRUE(updateLib(
+        lib_, "_main/openroad/rsz/test/repair_setup_parallel_eval_mbff.lef"));
+    readVerilogAndSetup("TestResizerMt_DelayEstimator.v", true, false);
+  }
+};
+
+TEST_F(TestResizerMtBank, WnsTailExemptsOnlyBankSwapBatchesFromTnsLimit)
+{
+  odb::dbInst* ff
+      = odb::dbInst::create(block_, db_->findMaster("MBFF_X1"), "bank");
+  ASSERT_NE(ff, nullptr);
+  resizer_.runRepairSetupPreamble();
+  MoveCommitter committer(resizer_);
+  RepairSetupContext context(resizer_);
+  OptimizerRunConfig config;
+  config.sequence = {MoveType::kSizeUp};
+  SetupParallelEvalPolicy policy(resizer_, committer, context, config);
+  ASSERT_TRUE(policy.start());
+  ASSERT_TRUE(ResizerTestPeer::startWnsTail(policy, "test"));
+
+  Target bank;
+  bank.driver_pin = db_network_->findPin("bank/Q0");
+  bank.sequential_timing_estimator
+      = SequentialTimingEstimator::prepare(resizer_, bank, SideSlackRules{});
+  ASSERT_NE(bank.sequential_timing_estimator, nullptr);
+  VtSwapMtCandidate bank_swap(resizer_,
+                              bank,
+                              bank.inst(resizer_),
+                              db_network_->findLibertyCell("MBFF_X1_L"),
+                              1.0f);
+  Target ordinary;
+  ordinary.driver_pin = db_network_->findPin("target/Z");
+  SizeUpMtCandidate path_swap(resizer_,
+                              ordinary,
+                              ordinary.inst(resizer_),
+                              db_network_->findLibertyCell("BUF_X2"),
+                              1.0f);
+  const float gain = 1e-12f;
+  const float loss = 100e-12f;
+  EXPECT_FALSE(
+      ResizerTestPeer::acceptsTailBatch(policy, {&path_swap}, gain, loss));
+  // The path swap of a mixed batch still faces the TNS limit; the salvage
+  // keeps the bank swap alone.
+  EXPECT_FALSE(ResizerTestPeer::acceptsTailBatch(
+      policy, {&path_swap, &bank_swap}, gain, loss));
+  EXPECT_TRUE(
+      ResizerTestPeer::acceptsTailBatch(policy, {&bank_swap}, gain, loss));
+  EXPECT_FALSE(
+      ResizerTestPeer::acceptsTailBatch(policy, {&bank_swap}, 0.0f, loss));
+  // A missed mixed batch that gained WNS reverts its path swap alone.
+  const std::pair<bool, std::vector<MoveCandidate*>> split
+      = ResizerTestPeer::planTailSalvage(
+          policy, {&path_swap, &bank_swap}, gain);
+  EXPECT_TRUE(split.first);
+  EXPECT_EQ(split.second, std::vector<MoveCandidate*>{&path_swap});
+
+  // The speculative stage alone keeps the exemption.  A missed batch kept by
+  // speculation stays in the open journal, which a saved bank swap would
+  // commit with it: the TNS limit applies again, and a loss within it passes.
+  WnsTail& tail = ResizerTestPeer::tail(policy);
+  tail.beginSpeculativeStage();
+  EXPECT_TRUE(
+      ResizerTestPeer::acceptsTailBatch(policy, {&bank_swap}, gain, loss));
+  tail.keepSpeculative({});
+  EXPECT_FALSE(
+      ResizerTestPeer::acceptsTailBatch(policy, {&bank_swap}, gain, loss));
+  EXPECT_TRUE(
+      ResizerTestPeer::acceptsTailBatch(policy, {&bank_swap}, gain, 0.0f));
+  // Without the exemption a split would gain nothing: the culprit search
+  // decides instead.
+  EXPECT_FALSE(
+      ResizerTestPeer::planTailSalvage(policy, {&path_swap, &bank_swap}, gain)
+          .first);
+}
+
 TEST_F(TestResizerMt, SetupParallelEvalPolicyWnsTailHonorsSequenceAndSkips)
 {
   resizer_.runRepairSetupPreamble();
@@ -446,6 +530,51 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyAreaStopCountsARemoval)
   EXPECT_FALSE(ResizerTestPeer::batchJournalOpen(policy));
   EXPECT_NE(block_->findInst("path_pre1"), nullptr);
   EXPECT_EQ(block_->findInst("target")->getMaster(), db_->findMaster("BUF_X1"));
+}
+
+TEST_F(TestResizerMt, SetupParallelEvalPolicyInPlaceRevertForgetsTheMove)
+{
+  // A salvage that reverts a cell swap in place keeps the other moves of the
+  // batch, as a re-commit without the swap would: the reverted move leaves
+  // the batch's instances, so an undo of the batch does not count it.  A
+  // batch records each move under its target's instance, so a kept move that
+  // changes a cell beside the same target keeps its record.
+  prepareUniqueViolatingEndpoint();
+  ASSERT_FALSE(HasFatalFailure());
+  Target target = makeTarget("out2", "target", "Z");
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  OptimizerRunConfig config;
+  config.sequence = {MoveType::kSizeUp};
+  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  ASSERT_TRUE(policy.start());
+
+  // Two size-ups under the same target, both selected for the batch: one of
+  // the target's own buffer, one of path_target.
+  const std::array<const char*, 2> instances{"target", "path_target"};
+  const std::array<const char*, 2> larger{"BUF_X2", "NAND2_X2"};
+  std::vector<TargetEvaluation> evaluations(instances.size());
+  BatchSelection selection;
+  for (size_t index = 0; index < instances.size(); ++index) {
+    evaluations[index].candidates.push_back(std::make_unique<SizeUpMtCandidate>(
+        resizer_,
+        target,
+        db_network_->findInstance(instances[index]),
+        db_network_->findLibertyCell(larger[index]),
+        1.0f));
+    evaluations[index].best_candidate
+        = evaluations[index].candidates.front().get();
+    selection.evaluation_indices.push_back(index);
+  }
+  ResizerTestPeer::openBatchJournal(policy);
+  ASSERT_EQ(ResizerTestPeer::commitBatch(policy, evaluations, selection), 2);
+  ASSERT_TRUE(
+      ResizerTestPeer::revertInPlace(policy, {evaluations[0].best_candidate}));
+  EXPECT_EQ(block_->findInst("target")->getMaster(), db_->findMaster("BUF_X1"));
+  EXPECT_EQ(block_->findInst("path_target")->getMaster(),
+            db_->findMaster("NAND2_X2"));
+  EXPECT_EQ(ResizerTestPeer::batchInstances(policy),
+            std::vector<sta::Instance*>{target.inst(resizer_)});
 }
 
 TEST_F(TestResizerMt, SetupParallelEvalPolicyRollbackRecountsDesignArea)

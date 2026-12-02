@@ -362,7 +362,10 @@ then works on the worst endpoints one batch at a time. The policy differs from
   input nets may not fall below the worst slack of the design by more than
   that gain, its connected outputs keep their max capacitance and max slew,
   and hold is left to hold repair. A register that drives a clock in any mode,
-  or lies on a generated clock's source path, is never swapped.
+  or lies on a generated clock's source path, is never swapped. In the WNS
+  tail, a batch of only multi-bit flip-flop swaps that improves WNS is kept
+  even when it loses more TNS than the tail otherwise allows, unless missed
+  batches are still pending.
 - Path groups: under `-path_group` a batch is judged by the group's WNS and
   TNS, as in `LEGACY`. The paths beside a move are still kept above the
   design's worst slack, whatever group they belong to.

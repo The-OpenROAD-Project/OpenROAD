@@ -405,8 +405,11 @@ bool SetupParallelEvalPolicy::judgeBatch(BatchPool& pool,
   }
 
   noteMissedBatch(utilization_legal);
-  if (salvageMissedBatch(
-          pool.evaluations, pool.selection, pre_batch_wns, batch_moves)) {
+  if (salvageMissedBatch(pool.evaluations,
+                         pool.selection,
+                         pre_batch_wns,
+                         after.wns,
+                         batch_moves)) {
     return true;
   }
 
@@ -1192,6 +1195,15 @@ bool SetupParallelEvalPolicy::acceptsBatch(const sta::Slack wns_after,
     const float wns_gain = std::max(
         0.0f,
         sta::delayAsFloat(wns_after) - sta::delayAsFloat(checkpoint_wns_));
+    // For a batch of bank swaps the measured setup WNS takes precedence over
+    // per-bit TNS losses.  planSalvage() splits a mixed batch, and the
+    // exemption stays off while a speculative run keeps earlier missed
+    // batches in the same journal, so other moves never pass on a bank
+    // swap's exemption.
+    if (improvesCheckpointWns(wns_after) && !tail_.speculating()
+        && allMovesAreBankSwaps()) {
+      return true;
+    }
     if (sta::fuzzyLess(
             tns_after,
             checkpoint_tns_
@@ -1202,6 +1214,18 @@ bool SetupParallelEvalPolicy::acceptsBatch(const sta::Slack wns_after,
   }
 
   return true;
+}
+
+bool SetupParallelEvalPolicy::improvesCheckpointWns(
+    const sta::Slack wns_after) const
+{
+  return sta::fuzzyLess(checkpoint_wns_, wns_after);
+}
+
+bool SetupParallelEvalPolicy::allMovesAreBankSwaps() const
+{
+  return !batch_candidates_.empty()
+         && std::ranges::all_of(batch_candidates_, &MoveCandidate::isBankSwap);
 }
 
 sta::Slack SetupParallelEvalPolicy::checkpointWnsTolerance() const
@@ -1476,6 +1500,7 @@ bool SetupParallelEvalPolicy::salvageMissedBatch(
     std::vector<TargetEvaluation>& evaluations,
     const BatchSelection& selection,
     const sta::Slack pre_batch_wns,
+    const sta::Slack wns_after,
     int& batch_moves)
 {
   if (!batch_journal_open_ || batch_candidates_.empty()) {
@@ -1492,15 +1517,15 @@ bool SetupParallelEvalPolicy::salvageMissedBatch(
   }
 
   const size_t batch_size = batch_candidates_.size();
-  std::vector<MoveCandidate*> victims;
-  const std::vector<MoveCandidate*> culprits
-      = findBatchCulprits(pre_batch_wns, victims);
-  if (culprits.empty() || culprits.size() >= batch_size) {
+  SalvagePlan plan = planSalvage(pre_batch_wns, wns_after);
+  if (plan.reverts.empty() || plan.reverts.size() >= batch_size) {
     return false;
   }
 
   RepairSetupProfiler::event("batch_salvage_attempts");
-  RepairSetupProfiler::event("batch_culprits", culprits.size());
+  RepairSetupProfiler::event(
+      plan.bank_split ? "batch_salvage_bank_split" : "batch_culprits",
+      plan.reverts.size());
 
   std::unordered_set<const MoveCandidate*> skip;
   const auto tabu_moves = [&](const std::vector<MoveCandidate*>& moves) {
@@ -1509,13 +1534,17 @@ bool SetupParallelEvalPolicy::salvageMissedBatch(
       tabu_.addTabu(move->target().inst(resizer_), batch_index_);
     }
   };
-  tabu_moves(culprits);
+  if (plan.bank_split) {
+    skip.insert(plan.reverts.begin(), plan.reverts.end());
+  } else {
+    tabu_moves(plan.reverts);
+  }
 
-  // Revert only the culprits and keep the other moves.  Cell-swap culprits go
-  // back to their old cells in place; any other culprit rolls the batch back
-  // and re-commits the rest.  Spared moves that still miss get a second pass.
+  // Revert only the planned moves and keep the others.  Cell swaps go back to
+  // their old cells in place; any other move rolls the batch back and
+  // re-commits the rest.  Spared moves that still miss get a second pass.
   bool in_place = true;
-  std::vector<MoveCandidate*> blocked = culprits;
+  std::vector<MoveCandidate*> blocked = plan.reverts;
   for (int pass = 0; pass < 2; ++pass) {
     if (in_place && revertInPlace(blocked, batch_moves)) {
       RepairSetupProfiler::event("batch_salvage_in_place");
@@ -1548,18 +1577,42 @@ bool SetupParallelEvalPolicy::salvageMissedBatch(
       return true;
     }
 
-    if (victims.empty() || skip.size() + victims.size() >= batch_size) {
+    if (plan.second_pass.empty()
+        || skip.size() + plan.second_pass.size() >= batch_size) {
       break;
     }
 
     RepairSetupProfiler::event("batch_salvage_second_pass");
-    tabu_moves(victims);
-    blocked = std::move(victims);
-    victims.clear();
+    tabu_moves(plan.second_pass);
+    blocked = std::move(plan.second_pass);
+    plan.second_pass.clear();
   }
 
   RepairSetupProfiler::event("batch_salvage_failed");
   return false;
+}
+
+SetupParallelEvalPolicy::SalvagePlan SetupParallelEvalPolicy::planSalvage(
+    const sta::Slack pre_batch_wns,
+    const sta::Slack wns_after) const
+{
+  // Only a batch of bank swaps may trade TNS for its measured WNS gain (see
+  // acceptsBatch()).  A mixed batch that gained WNS in the tail and still
+  // missed keeps its bank swaps alone, unless a speculative run turns the
+  // exemption off.
+  SalvagePlan plan;
+  plan.bank_split
+      = tail_.active() && !tail_.speculating()
+        && improvesCheckpointWns(wns_after)
+        && std::ranges::any_of(batch_candidates_, &MoveCandidate::isBankSwap);
+  if (plan.bank_split) {
+    std::ranges::remove_copy_if(batch_candidates_,
+                                std::back_inserter(plan.reverts),
+                                &MoveCandidate::isBankSwap);
+  } else {
+    plan.reverts = findBatchCulprits(pre_batch_wns, plan.second_pass);
+  }
+  return plan;
 }
 
 bool SetupParallelEvalPolicy::revertInPlace(
@@ -1605,6 +1658,15 @@ bool SetupParallelEvalPolicy::revertInPlace(
 
     RepairSetupProfiler::endRevert("salvage");
     swap->reverted = true;
+    // The batch keeps the other moves, as a re-commit without this one would:
+    // a later undo or speculation of the batch must not count this move.  The
+    // two lists run in parallel, and another kept move may record the same
+    // instance.
+    const std::vector<MoveCandidate*>::iterator position
+        = std::ranges::find(batch_candidates_, swap->candidate);
+    batch_instances_.erase(batch_instances_.begin()
+                           + (position - batch_candidates_.begin()));
+    batch_candidates_.erase(position);
   }
 
   const int reverted = static_cast<int>(swaps.size());

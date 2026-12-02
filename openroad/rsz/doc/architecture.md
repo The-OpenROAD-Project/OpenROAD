@@ -770,7 +770,7 @@ When the batches stall, the WNS tail works on the worst `wns_tail_endpoints` end
 
 - may also try candidates that the estimator rejected but whose own gain is positive, because the batch STA judges them;
 - adds `SwapPinsMt`, `UnbufferMt` (single-move batches only) and `SizeDownFanoutMt` when the run has no `-sequence`;
-- rejects a batch that costs more TNS than `wns_tail_tns_ratio` times its WNS gain;
+- rejects a batch that costs more TNS than `wns_tail_tns_ratio` times its WNS gain, except a batch of only `kBank` swaps that improves WNS while no speculative batch is pending; the salvage keeps the bank swaps of such a mixed batch alone;
 - widens by `wns_tail_grow` up to `wns_tail_max_endpoints` endpoints when it stalls, and ends after `wns_tail_stall` batches that do not raise the best WNS by `wns_tail_min_gain_period_pct` percent of the reference clock period.
 
 The tail may spend `wns_tail_work_pct` percent of the work of the batch stage, and at least `wns_tail_min_work`.

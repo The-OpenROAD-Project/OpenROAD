@@ -142,6 +142,27 @@ class ResizerTestPeer
   {
     return policy.startWnsTail(reason);
   }
+  static bool acceptsTailBatch(SetupParallelEvalPolicy& policy,
+                               const std::vector<MoveCandidate*>& moves,
+                               float wns_gain,
+                               float tns_loss)
+  {
+    policy.batch_candidates_ = moves;
+    return policy.acceptsBatch(policy.checkpoint_wns_ + wns_gain,
+                               policy.checkpoint_tns_ - tns_loss);
+  }
+  // Whether planSalvage() splits a missed batch of moves that gained wns_gain,
+  // and the moves it then reverts.
+  static std::pair<bool, std::vector<MoveCandidate*>> planTailSalvage(
+      SetupParallelEvalPolicy& policy,
+      const std::vector<MoveCandidate*>& moves,
+      float wns_gain)
+  {
+    policy.batch_candidates_ = moves;
+    const SetupParallelEvalPolicy::SalvagePlan plan = policy.planSalvage(
+        policy.checkpoint_wns_, policy.checkpoint_wns_ + wns_gain);
+    return {plan.bank_split, plan.reverts};
+  }
   // Rebuilds the moves as SizeUpMt and VtSwapMt: a one-VT library leaves the
   // VT swap out, and with it the endpoints' own cells.
   static void useSizeUpAndVtSwap(SetupParallelEvalPolicy& policy)
@@ -187,6 +208,29 @@ class ResizerTestPeer
     return policy.finishAtMaxArea();
   }
   static void undoBatch(SetupParallelEvalPolicy& policy) { policy.undoBatch(); }
+  static int commitBatch(SetupParallelEvalPolicy& policy,
+                         std::vector<TargetEvaluation>& evaluations,
+                         const BatchSelection& selection)
+  {
+    return policy.commitBatch(evaluations, selection, nullptr);
+  }
+  // Reverts moves of the committed batch in place, as a salvage does.
+  static bool revertInPlace(SetupParallelEvalPolicy& policy,
+                            const std::vector<MoveCandidate*>& moves)
+  {
+    int batch_moves = static_cast<int>(policy.batch_candidates_.size());
+    return policy.revertInPlace(moves, batch_moves);
+  }
+  // The instances of the batch's moves, which an undo of the batch counts.
+  static std::vector<sta::Instance*> batchInstances(
+      const SetupParallelEvalPolicy& policy)
+  {
+    std::vector<sta::Instance*> instances;
+    for (const InstanceRecord& record : policy.batch_instances_) {
+      instances.push_back(record.inst);
+    }
+    return instances;
+  }
   static void startSmallBatchRetry(SetupParallelEvalPolicy& policy)
   {
     policy.startSmallBatchRetry();

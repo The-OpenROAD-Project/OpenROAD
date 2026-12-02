@@ -90,6 +90,20 @@ class SetupParallelEvalPolicy : public OptimizationPolicy
     void append(std::vector<TargetEvaluation> chunk_evaluations);
   };
 
+  // The moves a missed batch reverts.
+  struct SalvagePlan
+  {
+    // Reverted first.
+    std::vector<MoveCandidate*> reverts;
+    // Reverted by a second pass when the batch still misses: the culprit
+    // search's spared moves.
+    std::vector<MoveCandidate*> second_pass;
+    // The reverts are the non-bank moves of a mixed batch.  The split adds no
+    // tabu, so the next batch judges them on their own; if the retry is
+    // undone later, only the instances the batch still records get one.
+    bool bank_split{false};
+  };
+
   // WNS and TNS after a timing update, of the -path_group group when one is
   // selected.
   struct BatchQor
@@ -230,6 +244,10 @@ class SetupParallelEvalPolicy : public OptimizationPolicy
   // batchImprovesCheckpoint() plus the tail's limit on the TNS a WNS gain may
   // cost.
   bool acceptsBatch(sta::Slack wns_after, sta::Slack tns_after) const;
+  // Whether wns_after improves on the checkpoint WNS.
+  bool improvesCheckpointWns(sta::Slack wns_after) const;
+  // Whether the batch has moves and every one is a bank swap.
+  bool allMovesAreBankSwaps() const;
   // Keep the batch and advance the saved WNS/TNS reference.
   void saveBatchCheckpoint(sta::Slack wns, sta::Slack tns);
   // Charge a missed batch to the checkpoint-miss and stall counters.
@@ -250,11 +268,17 @@ class SetupParallelEvalPolicy : public OptimizationPolicy
 
   // === Salvage ==============================================================
   // Reverts only the culprits of a missed batch: cell swaps in place, else a
-  // rollback and re-commit.  True when the result is saved as a checkpoint.
+  // rollback and re-commit.  A mixed batch whose WNS gain missed the tail's
+  // TNS limit keeps only its bank swaps.  True when the result is saved as a
+  // checkpoint.
   bool salvageMissedBatch(std::vector<TargetEvaluation>& evaluations,
                           const BatchSelection& selection,
                           sta::Slack pre_batch_wns,
+                          sta::Slack wns_after,
                           int& batch_moves);
+  // Which moves a missed batch reverts: the non-bank moves of a mixed batch
+  // that gained WNS in the tail, else the culprits.
+  SalvagePlan planSalvage(sta::Slack pre_batch_wns, sta::Slack wns_after) const;
   // Moves whose guarded side pins fell below the pre-batch design WNS, or
   // whose own endpoint got worse than the slack its target was collected with
   // (the group's under -path_group).  spared gets the endpoint-worse cell
