@@ -13,7 +13,6 @@
 #include <optional>
 #include <string>
 #include <tuple>
-#include <unordered_set>
 #include <vector>
 
 #include "BufferedNet.hh"
@@ -41,6 +40,7 @@ namespace rsz {
 class Resizer;
 class BufferedNet;
 class BufferCandidate;
+class RebufferPlannerPool;
 class SetupLegacyBase;
 enum class BufferedNetType;
 using BufferedNetPtr = std::shared_ptr<BufferedNet>;
@@ -176,10 +176,6 @@ class Rebuffer : public sta::dbStaState
                                      sta::LibertyCell* current_cell,
                                      FixedDelay slack_target,
                                      sta::LibertyCell*& chosen_cell);
-  // With -rebuffer_size_driver, choose between `area_tree` and alternative
-  // trees derived from `timing_tree`, each with every size of the driver of
-  // `drvr_pin`, and resize the driver when that wins.  Returns the tree to
-  // export.
   // Sizes drvr_pin's driver cell jointly with the buffer tree; sets
   // chosen_cell to the selected replacement cell (or nullptr if unchanged)
   // without mutating the netlist so callers can plan on worker threads.
@@ -209,15 +205,16 @@ class Rebuffer : public sta::dbStaState
   void planDrivers(std::vector<DriverPlan>& jobs,
                    std::atomic<size_t>& next_job);
   // Commits planned buffer trees and driver resizes to ODB in original driver
-  // order, recording edited loads and resized drivers.
+  // order, recording edited loads.
   void commitDrivers(
       std::vector<DriverPlan>& jobs,
       const std::function<void(const BufferedNetPtr&)>& record_loads,
-      const std::function<void(int)>& print_progress_through,
-      std::unordered_set<const sta::Instance*>& resized_insts);
-  // Emits final progress, sizing summary, and debug runtime counters for
-  // fullyRebuffer().
-  void finishFullyRebuffer(size_t total_pins, double sta_runtime);
+      const std::function<void(int)>& print_progress_through);
+  // Emits final progress, worker warning summary, sizing summary, and debug
+  // runtime counters for fullyRebuffer().
+  void finishFullyRebuffer(size_t total_pins,
+                           double sta_runtime,
+                           const RebufferPlannerPool& planners);
   std::optional<FixedDelay> evaluateOption(const BufferedNetPtr& option,
                                            // Only used for debug print.
                                            int index);

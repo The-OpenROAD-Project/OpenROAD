@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -15,11 +16,14 @@ namespace rsz {
 
 namespace {
 
-constexpr int kDriverCount = 1000;
+constexpr int kStage1Count = 500;
+constexpr int kStage2PerStage1 = 2;
 constexpr int kLoadsPerDriver = 4;
 constexpr int kDieSizeUm = 1000;
-constexpr int kMinLoadXUm = 100;
-constexpr int kLoadSpanUm = 900;
+constexpr int kStage2XUm = 80;
+constexpr int kBufXUm = 400;
+constexpr int kMinLoadXUm = 600;
+constexpr int kLoadSpanUm = 400;
 
 }  // namespace
 
@@ -32,8 +36,11 @@ class RebufferDesign : public tst::IntegratedFixture
   {
   }
 
-  // Rebuffers kDriverCount port-driven inverters that each drive distant flops,
-  // and returns every instance with its master, location and nets.
+  // Rebuffers a 2-stage design where each stage-1 inverter drives two stage-2
+  // inverters (shared upstream driver for upstreamSideLoadsOk() and cross-level
+  // refresh_timing()), and each stage-2 net contains an existing buffer driving
+  // half of its flops (for buffer removal). Returns every instance with its
+  // master, location and nets.
   std::vector<std::string> rebuffer(const int threads)
   {
     odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
@@ -43,29 +50,49 @@ class RebufferDesign : public tst::IntegratedFixture
     sta_->postReadDef(block_);
     odb::dbBoolProperty::create(block_, "rebuffer_size_driver", true);
     makeBTerm(block_, "clk");
-    for (int i = 0; i < kDriverCount; i++) {
+    for (int i = 0; i < kStage1Count; i++) {
       const std::string in = "in" + std::to_string(i);
-      const std::string out = "n" + std::to_string(i);
-      const int y = i * um;
+      const std::string mid = "m" + std::to_string(i);
+      const int y1 = (i * kStage2PerStage1) * um;
       makeBTerm(
           block_,
           in.c_str(),
-          {.bpins = {{.layer_name = "metal1", .rect = {0, y, 10, y + 10}}}});
+          {.bpins = {{.layer_name = "metal1", .rect = {0, y1, 10, y1 + 10}}}});
       makeInst(block_,
                db_->findMaster("INV_X1"),
-               ("d" + out).c_str(),
-               {.location = {0, y},
+               ("s1_" + std::to_string(i)).c_str(),
+               {.location = {0, y1},
                 .status = odb::dbPlacementStatus::PLACED,
-                .iterms = {{in.c_str(), "A"}, {out.c_str(), "ZN"}}});
-      for (int k = 0; k < kLoadsPerDriver; k++) {
-        makeInst(
-            block_,
-            db_->findMaster("DFF_X1"),
-            (out + "_" + std::to_string(k)).c_str(),
-            {.location
-             = {(kMinLoadXUm + ((7 * i) + (211 * k)) % kLoadSpanUm) * um, y},
-             .status = odb::dbPlacementStatus::PLACED,
-             .iterms = {{out.c_str(), "D"}, {"clk", "CK"}}});
+                .iterms = {{in.c_str(), "A"}, {mid.c_str(), "ZN"}}});
+      for (int s = 0; s < kStage2PerStage1; s++) {
+        const int idx = (i * kStage2PerStage1) + s;
+        const int y2 = idx * um;
+        const std::string out = "n" + std::to_string(idx);
+        const std::string buf_out = "nb" + std::to_string(idx);
+        makeInst(block_,
+                 db_->findMaster("INV_X1"),
+                 ("s2_" + std::to_string(idx)).c_str(),
+                 {.location = {kStage2XUm * um, y2},
+                  .status = odb::dbPlacementStatus::PLACED,
+                  .iterms = {{mid.c_str(), "A"}, {out.c_str(), "ZN"}}});
+        makeInst(block_,
+                 db_->findMaster("BUF_X1"),
+                 ("b_" + std::to_string(idx)).c_str(),
+                 {.location = {kBufXUm * um, y2},
+                  .status = odb::dbPlacementStatus::PLACED,
+                  .iterms = {{out.c_str(), "A"}, {buf_out.c_str(), "Z"}}});
+        for (int k = 0; k < kLoadsPerDriver; k++) {
+          const std::string& load_net = (k < 2) ? out : buf_out;
+          makeInst(
+              block_,
+              db_->findMaster("DFF_X1"),
+              (out + "_" + std::to_string(k)).c_str(),
+              {.location
+               = {(kMinLoadXUm + ((7 * idx) + (211 * k)) % kLoadSpanUm) * um,
+                  y2},
+               .status = odb::dbPlacementStatus::PLACED,
+               .iterms = {{load_net.c_str(), "D"}, {"clk", "CK"}}});
+        }
       }
     }
     initStaDefaultSdc();
@@ -96,12 +123,16 @@ class RebufferDesign : public tst::IntegratedFixture
   void TestBody() override {}
 };
 
-// Large designs plan the drivers of a timing level in parallel.
+// Large multi-stage designs plan each timing level in parallel and match serial
+// output across shared-driver sizing, cross-level refresh, and buffer removal.
 TEST(TestRebufferMt, ParallelPlanningMatchesSerial)
 {
   const std::vector<std::string> serial = RebufferDesign().rebuffer(1);
   const std::vector<std::string> parallel = RebufferDesign().rebuffer(4);
-  EXPECT_GT(serial.size(), 5000);
+  EXPECT_GT(serial.size(), 5500);
+  EXPECT_TRUE(std::ranges::none_of(serial, [](const std::string& line) {
+    return line.starts_with("b_0 ");
+  }));
   EXPECT_EQ(serial, parallel);
 }
 

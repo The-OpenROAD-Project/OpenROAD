@@ -3111,15 +3111,13 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
   size_eval_runtime_ = 0;
 
   // Drivers are visited in decreasing level order. Drivers on one level are
-  // not in each other's fanin or fanout, so netlist edits are propagated to
-  // timing once per level rather than once per driver. The exception is an
-  // instance resized earlier in the level: its other outputs are refreshed
-  // (through their loads) before they are rebuffered.
+  // not in each other's fanin or fanout, and sizeDriverWithTree() skips
+  // multi-output cells, so netlist edits are propagated to timing once per
+  // level rather than once per driver.
   sta::Level timing_level = -1;
   // Loads of edited trees whose edits are not yet propagated. Their levels
   // are read when propagating, after the whole batch has been levelized.
   std::vector<const sta::Pin*> edited_loads;
-  std::unordered_set<const sta::Instance*> resized_insts;
 
   auto record_loads = [&](const BnetPtr& tree) {
     visitTree(
@@ -3154,7 +3152,6 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
     sta_->findDelays(max_level);
     search_->findArrivals(max_level);
     edited_loads.clear();
-    resized_insts.clear();
   };
 
   auto refresh_timing = [&](sta::Vertex* drvr) {
@@ -3200,14 +3197,12 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
     } else {
       planDrivers(jobs, next_job);
     }
-    commitDrivers(jobs, record_loads, print_progress_through, resized_insts);
+    commitDrivers(jobs, record_loads, print_progress_through);
     jobs.clear();
-    seen_nets.clear();
   };
 
   for (auto iter = 0; iter < filtered_pins.size(); iter++) {
     sta::Pin* drvr_pin = filtered_pins[iter];
-    sta::Instance* drvr_inst = network_->instance(drvr_pin);
 
     odb::dbNet* db_net = nullptr;
     if (network_->isTopLevelPort(drvr_pin)) {
@@ -3221,6 +3216,7 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
     if (drvr->level() != timing_level
         || (db_net != nullptr && !seen_nets.insert(db_net).second)) {
       flush_batch();
+      seen_nets.clear();
       timing_level = drvr->level();
       refresh_timing(drvr);
       if (db_net != nullptr) {
@@ -3229,7 +3225,7 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
     }
 
     // set rebuffering globals
-    if (pool_threads == 0) {
+    if (pool_threads == 0 && logger_->debugCheck(RSZ, "rebuffer", 1)) {
       setPin(drvr_pin);
     }
 
@@ -3254,10 +3250,6 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
       continue;
     }
 
-    if (drvr_inst && resized_insts.contains(drvr_inst)) {
-      record_loads(original_tree);
-      refresh_timing(drvr);
-    }
     jobs.push_back(DriverPlan{
         .iter = iter,
         .drvr_pin = drvr_pin,
@@ -3265,11 +3257,14 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
         .original_tree = original_tree,
         .unbuffered_tree = resteiner(stripTreeBuffers(original_tree)),
     });
+    if (pool_threads == 0) {
+      flush_batch();
+    }
   }
   flush_batch();
   print_progress_through(static_cast<int>(filtered_pins.size()) - 1);
   propagate_edits();
-  finishFullyRebuffer(filtered_pins.size(), sta_runtime);
+  finishFullyRebuffer(filtered_pins.size(), sta_runtime, planners);
 }
 
 void Rebuffer::planDrivers(std::vector<DriverPlan>& jobs,
@@ -3300,6 +3295,7 @@ void Rebuffer::planDrivers(std::vector<DriverPlan>& jobs,
     // The slack estimation error as observed on the original tree: we have both
     // the full STA figure and our timing model estimate and we can compare
     sta::Delay original_tree_slack_error = slack - sta_slack;
+    original_tree.reset();
 
     BnetPtr timing_tree = job.unbuffered_tree;
 
@@ -3402,8 +3398,7 @@ void Rebuffer::planDrivers(std::vector<DriverPlan>& jobs,
 void Rebuffer::commitDrivers(
     std::vector<DriverPlan>& jobs,
     const std::function<void(const BnetPtr&)>& record_loads,
-    const std::function<void(int)>& print_progress_through,
-    std::unordered_set<const sta::Instance*>& resized_insts)
+    const std::function<void(int)>& print_progress_through)
 {
   for (DriverPlan& job : jobs) {
     print_progress_through(job.iter);
@@ -3445,17 +3440,16 @@ void Rebuffer::commitDrivers(
 
     if (driver_resized || inserted > 0 || !insts.empty()) {
       record_loads(unbuffered_tree);
-      if (driver_resized) {
-        resized_insts.insert(drvr_inst);
-      }
     }
   }
 }
 
 void Rebuffer::finishFullyRebuffer(const size_t total_pins,
-                                   const double sta_runtime)
+                                   const double sta_runtime,
+                                   const RebufferPlannerPool& planners)
 {
   printProgress(total_pins, false, true, 0);
+  planners.reportWorkerWarnings();
   if (size_driver_) {
     logger_->info(RSZ,
                   2023,
