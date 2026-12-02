@@ -297,6 +297,37 @@ std::pair<int, int> getMasterPwrs(odb::dbMaster* master)
 
 }  // namespace
 
+int Network::getCellRowUnit(odb::dbLib* lib)
+{
+  if (lib == nullptr) {
+    return 0;
+  }
+  if (const auto it = lib_cell_row_unit_.find(lib);
+      it != lib_cell_row_unit_.end()) {
+    return it->second;
+  }
+  int unit = 0;
+  for (odb::dbMaster* master : lib->getMasters()) {
+    int max_cell_row = 0;
+    for (const auto* edge : master->getEdgeTypes()) {
+      max_cell_row = std::max(
+          {max_cell_row, edge->getCellRow(), (edge->getHalfRow() + 1) / 2});
+    }
+    if (max_cell_row <= 0) {
+      continue;
+    }
+    odb::Rect bbox;
+    master->getPlacementBoundary(bbox);
+    const int dy = bbox.dy();
+    if (dy > 0 && dy % max_cell_row == 0) {
+      const int candidate = dy / max_cell_row;
+      unit = (unit == 0) ? candidate : std::min(unit, candidate);
+    }
+  }
+  lib_cell_row_unit_[lib] = unit;
+  return unit;
+}
+
 Master* Network::addMaster(odb::dbMaster* db_master,
                            const Grid* grid,
                            const PlacementDRC* drc_engine)
@@ -370,13 +401,16 @@ Master* Network::addMaster(odb::dbMaster* db_master,
     return master;
   }
   std::map<odb::dbMasterEdgeType::EdgeDir, std::vector<odb::Rect>> typed_segs;
-  int max_cell_row = 0;
-  for (auto edge : db_master->getEdgeTypes()) {
-    max_cell_row = std::max(max_cell_row, edge->getCellRow());
-  }
+  // Grid::gridHeight() counts rows of the shortest site in the floorplan,
+  // which splits CELLROW/HALFROW edges if shorter sites coexist. Infer one
+  // row unit per library assuming at least one master declares its top row.
+  const int cell_row_unit = getCellRowUnit(db_master->getLib());
+  const int master_dy = bbox.dy();
   const int num_rows
-      = max_cell_row > 0 ? max_cell_row : grid->gridHeight(db_master).v;
-  for (auto edge : db_master->getEdgeTypes()) {
+      = (cell_row_unit > 0 && master_dy > 0 && master_dy % cell_row_unit == 0)
+            ? master_dy / cell_row_unit
+            : grid->gridHeight(db_master).v;
+  for (const auto* edge : db_master->getEdgeTypes()) {
     auto dir = edge->getEdgeDir();
     odb::Rect edge_rect = getBoundarySegment(bbox, dir);
     if (dir == odb::dbMasterEdgeType::TOP
@@ -532,6 +566,7 @@ void Network::clear()
   term_to_node_idx_.clear();
   master_to_idx_.clear();
   net_to_edge_idx_.clear();
+  lib_cell_row_unit_.clear();
   cells_cnt_ = 0;
   terminals_cnt_ = 0;
 }

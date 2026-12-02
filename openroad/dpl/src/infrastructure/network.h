@@ -19,6 +19,7 @@
 namespace odb {
 class dbInst;
 class dbBTerm;
+class dbLib;
 class dbNet;
 }  // namespace odb
 
@@ -86,6 +87,11 @@ class Network
   Pin* addPin(odb::dbBTerm* term);
   void connect(Pin* pin, Node* node);
   void connect(Pin* pin, Edge* edge);
+  // Infers the DBU height of one CELLROW unit for `lib` as the minimum
+  // height / max_cell_row across masters declaring CELLROW or HALFROW edges.
+  // Assumes at least one master in the library declares its top row; returns 0
+  // if no master has a divisible declaration.
+  int getCellRowUnit(odb::dbLib* lib);
 
   utl::Logger* logger_ = nullptr;
   odb::Rect core_;  // Core area of the design.
@@ -101,6 +107,7 @@ class Network
   std::unordered_map<odb::dbBTerm*, int> term_to_node_idx_;
   std::unordered_map<odb::dbMaster*, int> master_to_idx_;
   std::unordered_map<odb::dbNet*, int> net_to_edge_idx_;
+  std::unordered_map<odb::dbLib*, int> lib_cell_row_unit_;
   uint32_t cells_cnt_{0};
   uint32_t terminals_cnt_{0};
 };
