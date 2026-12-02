@@ -2,6 +2,7 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <memory>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -196,7 +197,6 @@ TEST_F(TAFixture, pa_off_track_pin_with_min_step)
   frLef58RightWayOnGridOnlyConstraint rwo;
   tech->getLayer(4)->setLef58RightWayOnGridOnlyConstraint(&rwo);
   makeMinStep58Constraint(4)->setMinAdjacentLength(200);
-  router_cfg->VIAINPIN_BOTTOMLAYERNUM = router_cfg->VIAINPIN_TOPLAYERNUM = 2;
   router_cfg->VIA_ACCESS_LAYERNUM = 2;
   auto [blk, db_m] = makeMacro("C", 0, 0, 1000, 1000);
   makeMacroPin(blk, "a", 150, 450, 250, 550, 2);
@@ -206,7 +206,7 @@ TEST_F(TAFixture, pa_off_track_pin_with_min_step)
   EXPECT_NO_THROW(pa.main());
 }
 
-TEST_F(TAFixture, pa_conflicting_pins_fallback_pattern)
+TEST_F(TAFixture, pa_pattern_ignores_min_step)
 {
   auto* tech = design->getTech();
   addLayer(tech, "v1", dbTechLayerType::CUT);
@@ -214,10 +214,13 @@ TEST_F(TAFixture, pa_conflicting_pins_fallback_pattern)
   addTrackPattern(2, false, 500, 3, 200);
   addTrackPattern(4, true, 500, 3, 200);
   tech->getLayer(3)->addViaDef(makeViaDef("V1", 3, {-50, -50}, {50, 50}));
+  auto* min_step = makeMinStep58Constraint(4);
+  min_step->setMinStepLength(150);
+  min_step->setMinAdjacentLength(200);
   router_cfg->VIA_ACCESS_LAYERNUM = 2;
   auto [blk, db_m] = makeMacro("C", 0, 0, 1000, 1000);
   makeMacroPin(blk, "a", 450, 450, 550, 550, 2);
-  makeMacroPin(blk, "b", 500, 450, 600, 550, 2);
+  makeMacroPin(blk, "b", 650, 450, 750, 550, 2);
   frInst* inst = makeInst("i1", blk, db_m);
   inst->getInstTerms()[0]->addToNet(makeNet("n1"));
   inst->getInstTerms()[1]->addToNet(makeNet("n2"));
@@ -236,7 +239,6 @@ TEST_F(TAFixture, pa_nearby_grid_skips_half_track)
   tech->getLayer(3)->addViaDef(makeViaDef("V1", 3, {-50, -50}, {50, 50}));
   frLef58RightWayOnGridOnlyConstraint rwo;
   tech->getLayer(4)->setLef58RightWayOnGridOnlyConstraint(&rwo);
-  router_cfg->VIAINPIN_BOTTOMLAYERNUM = router_cfg->VIAINPIN_TOPLAYERNUM = 2;
   auto [blk, db_m] = makeMacro("C", 0, 0, 1200, 1000);
   auto* term = makeMacroPin(blk, "a", 620, 450, 720, 550, 2);
   makeInst("i1", blk, db_m)->getInstTerms()[0]->addToNet(makeNet("n1"));
@@ -244,6 +246,56 @@ TEST_F(TAFixture, pa_nearby_grid_skips_half_track)
   FlexPA(design.get(), logger.get(), nullptr, router_cfg.get()).main();
   const auto* pa = static_cast<frMTerm*>(term)->getPins()[0]->getPinAccess(0);
   EXPECT_EQ(pa->getAccessPoint(0)->getPoint().x(), 900);
+}
+
+TEST_F(TAFixture, pa_pattern_planar_fallback_for_conflicting_vias)
+{
+  auto* tech = design->getTech();
+  addLayer(tech, "v1", dbTechLayerType::CUT);
+  addLayer(tech, "m2", dbTechLayerType::ROUTING, dbTechLayerDir::VERTICAL);
+  addTrackPattern(2, false, 500, 3, 200);
+  addTrackPattern(4, true, 500, 3, 200);
+  tech->getLayer(3)->addViaDef(makeViaDef("V1", 3, {-50, -50}, {50, 50}));
+  frLef58RightWayOnGridOnlyConstraint rwo;
+  tech->getLayer(4)->setLef58RightWayOnGridOnlyConstraint(&rwo);
+  // Two adjacent pins whose up-vias violate v1 cut spacing (gap 100 < 150),
+  // but each pin has valid planar access on m1 (W on "a", E on "b").
+  makeLef58CutSpacingConstraint_parallelOverlap(3, 150);
+  router_cfg->VIA_ACCESS_LAYERNUM = 0;
+  auto [blk, db_m] = makeMacro("C", 0, 0, 1200, 1000);
+  makeMacroPin(blk, "a", 450, 450, 550, 550, 2);
+  makeMacroPin(blk, "b", 650, 450, 750, 550, 2);
+  frInst* inst = makeInst("i1", blk, db_m);
+  inst->getInstTerms()[0]->addToNet(makeNet("n1"));
+  inst->getInstTerms()[1]->addToNet(makeNet("n2"));
+  initRegionQuery();
+  FlexPA pa(design.get(), logger.get(), nullptr, router_cfg.get());
+  EXPECT_NO_THROW(pa.main());
+}
+
+TEST_F(TAFixture, pa_pattern_errors_when_conflicting_vias_have_no_planar_access)
+{
+  auto* tech = design->getTech();
+  addLayer(tech, "v1", dbTechLayerType::CUT);
+  addLayer(tech, "m2", dbTechLayerType::ROUTING, dbTechLayerDir::VERTICAL);
+  addTrackPattern(2, false, 500, 3, 200);
+  addTrackPattern(4, true, 500, 3, 200);
+  tech->getLayer(3)->addViaDef(makeViaDef("V1", 3, {-50, -50}, {50, 50}));
+  frLef58RightWayOnGridOnlyConstraint rwo;
+  tech->getLayer(4)->setLef58RightWayOnGridOnlyConstraint(&rwo);
+  // Same conflicting up-vias, but planar access is disallowed on m1
+  // (VIA_ACCESS_LAYERNUM = 2), so PA must still raise DRT-0085.
+  makeLef58CutSpacingConstraint_parallelOverlap(3, 150);
+  router_cfg->VIA_ACCESS_LAYERNUM = 2;
+  auto [blk, db_m] = makeMacro("C", 0, 0, 1200, 1000);
+  makeMacroPin(blk, "a", 450, 450, 550, 550, 2);
+  makeMacroPin(blk, "b", 650, 450, 750, 550, 2);
+  frInst* inst = makeInst("i1", blk, db_m);
+  inst->getInstTerms()[0]->addToNet(makeNet("n1"));
+  inst->getInstTerms()[1]->addToNet(makeNet("n2"));
+  initRegionQuery();
+  FlexPA pa(design.get(), logger.get(), nullptr, router_cfg.get());
+  EXPECT_THROW(pa.main(), std::runtime_error);
 }
 
 }  // namespace drt

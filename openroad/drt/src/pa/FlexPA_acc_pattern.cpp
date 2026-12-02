@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstddef>
 #include <cstdint>
 #include <iostream>
 #include <limits>
@@ -39,6 +38,16 @@
 namespace drt {
 
 using utl::ThreadException;
+
+namespace {
+
+bool needsUpVia(const frAccessPoint* ap, const bool allow_planar)
+{
+  return ap->hasAccess(frDirEnum::U)
+         && !(allow_planar && ap->hasPlanarAccess());
+}
+
+}  // namespace
 
 void FlexPA::buildInstsSet()
 {
@@ -85,36 +94,28 @@ void FlexPA::addToInstsSet(frInst* inst)
 
 void FlexPA::prepPatternInst(frInst* unique_inst)
 {
-  int num_valid_pattern = prepPatternInstHelper(unique_inst, true);
-
-  if (num_valid_pattern > 0) {
-    return;
-  }
-  num_valid_pattern = prepPatternInstHelper(unique_inst, false);
-
-  if (num_valid_pattern == 0) {
-    logger_->warn(DRT,
-                  87,
-                  "No valid pattern for unique instance {}, master is {}.",
-                  unique_inst->getName(),
-                  unique_inst->getMaster()->getName());
-    auto fallback_pattern = std::make_unique<FlexPinAccessPattern>();
-    for (auto& inst_term : unique_inst->getInstTerms()) {
-      if (isSkipInstTerm(inst_term.get())) {
-        continue;
-      }
-      for (size_t i = 0; i < inst_term->getTerm()->getPins().size(); i++) {
-        fallback_pattern->addAccessPoint(nullptr);
-      }
+  // Try all-via access first; if no valid pattern exists, retry allowing
+  // planar-capable access points to escape without an up-via.
+  for (const bool allow_planar : {false, true}) {
+    if (prepPatternInstHelper(unique_inst, true, allow_planar) != 0) {
+      return;
     }
-    fallback_pattern->updateCost();
-    unique_inst_patterns_.at(unique_insts_.getUniqueClass(unique_inst))
-        .push_back(std::move(fallback_pattern));
+    if (prepPatternInstHelper(unique_inst, false, allow_planar) != 0) {
+      return;
+    }
   }
+
+  logger_->warn(DRT,
+                87,
+                "No valid pattern for unique instance {}, master is {}.",
+                unique_inst->getName(),
+                unique_inst->getMaster()->getName());
 }
 
 // the input inst must be unique instance
-int FlexPA::prepPatternInstHelper(frInst* unique_inst, const bool use_x)
+int FlexPA::prepPatternInstHelper(frInst* unique_inst,
+                                  const bool use_x,
+                                  const bool allow_planar)
 {
   std::vector<std::pair<frCoord, std::pair<frMPin*, frInstTerm*>>> pins;
   // TODO: add assert in case input inst is not unique inst
@@ -169,12 +170,13 @@ int FlexPA::prepPatternInstHelper(frInst* unique_inst, const bool use_x)
     pin_inst_term_pairs.push_back(m);
   }
 
-  return genPatterns(unique_inst, pin_inst_term_pairs);
+  return genPatterns(unique_inst, pin_inst_term_pairs, allow_planar);
 }
 
 int FlexPA::genPatterns(
     frInst* unique_inst,
-    const std::vector<std::pair<frMPin*, frInstTerm*>>& pins)
+    const std::vector<std::pair<frMPin*, frInstTerm*>>& pins,
+    const bool allow_planar)
 {
   if (pins.empty()) {
     return -1;
@@ -202,7 +204,8 @@ int FlexPA::genPatterns(
                                                  inst_access_patterns,
                                                  used_access_points,
                                                  viol_access_points,
-                                                 max_access_point_size);
+                                                 max_access_point_size,
+                                                 allow_planar);
   // try reverse order if no valid pattern
   if (num_valid_pattern == 0) {
     auto reversed_pins = pins;
@@ -213,7 +216,8 @@ int FlexPA::genPatterns(
                                                    inst_access_patterns,
                                                    used_access_points,
                                                    viol_access_points,
-                                                   max_access_point_size);
+                                                   max_access_point_size,
+                                                   allow_planar);
   }
 
   return num_valid_pattern;
@@ -225,7 +229,8 @@ int FlexPA::genPatternsHelper(
     std::set<std::vector<int>>& inst_access_patterns,
     std::set<std::pair<int, int>>& used_access_points,
     std::set<std::pair<int, int>>& viol_access_points,
-    const int max_access_point_size)
+    const int max_access_point_size,
+    const bool allow_planar)
 {
   int num_node = (pins.size() + 2) * max_access_point_size;
   int num_edge = num_node * max_access_point_size;
@@ -248,7 +253,8 @@ int FlexPA::genPatternsHelper(
                        vio_edge,
                        used_access_points,
                        viol_access_points,
-                       max_access_point_size);
+                       max_access_point_size,
+                       allow_planar);
     bool is_valid = false;
     if (genPatternsCommit(unique_inst,
                           nodes,
@@ -257,7 +263,8 @@ int FlexPA::genPatternsHelper(
                           inst_access_patterns,
                           used_access_points,
                           viol_access_points,
-                          max_access_point_size)) {
+                          max_access_point_size,
+                          allow_planar)) {
       if (is_valid) {
         num_valid_pattern++;
       } else {
@@ -353,6 +360,7 @@ bool FlexPA::genPatternsGC(
 
   FlexGCWorker design_rule_checker(getTech(), logger_, router_cfg_);
   design_rule_checker.setIgnoreMinArea();
+  design_rule_checker.setIgnoreMinStep();
   design_rule_checker.setIgnoreLongSideEOL();
   design_rule_checker.setIgnoreCornerSpacing();
 
@@ -404,7 +412,8 @@ void FlexPA::genPatternsPerform(
     std::vector<int>& vio_edges,
     const std::set<std::pair<int, int>>& used_access_points,
     const std::set<std::pair<int, int>>& viol_access_points,
-    const int max_access_point_size)
+    const int max_access_point_size,
+    const bool allow_planar)
 {
   const int source_node_idx = pins.size() + 1;
   for (int curr_pin_idx = 0; curr_pin_idx <= (int) pins.size();
@@ -432,7 +441,8 @@ void FlexPA::genPatternsPerform(
                                           vio_edges,
                                           used_access_points,
                                           viol_access_points,
-                                          max_access_point_size);
+                                          max_access_point_size,
+                                          allow_planar);
         if (curr_node->getPathCost() == std::numeric_limits<int>::max()
             || curr_node->getPathCost()
                    > prev_node->getPathCost() + edge_cost) {
@@ -452,7 +462,8 @@ int FlexPA::getEdgeCost(
     std::vector<int>& vio_edges,
     const std::set<std::pair<int, int>>& used_access_points,
     const std::set<std::pair<int, int>>& viol_access_points,
-    const int max_access_point_size)
+    const int max_access_point_size,
+    const bool allow_planar)
 {
   auto [prev_pin_idx, prev_acc_point_idx] = prev_node->getIdx();
   auto [curr_pin_idx, curr_acc_point_idx] = curr_node->getIdx();
@@ -494,7 +505,7 @@ int FlexPA::getEdgeCost(
     const auto pa_1 = pin_1->getPinAccess(pin_access_idx);
     const frAccessPoint* ap_1 = pa_1->getAccessPoint(prev_acc_point_idx);
     std::unique_ptr<frVia> via1;
-    if (ap_1->hasAccess(frDirEnum::U)) {
+    if (needsUpVia(ap_1, allow_planar)) {
       odb::Point pt1(ap_1->getPoint());
       xform.apply(pt1);
       via1 = std::make_unique<frVia>(ap_1->getViaDef(), pt1);
@@ -510,7 +521,7 @@ int FlexPA::getEdgeCost(
     const auto pa_2 = pin_2->getPinAccess(pin_access_idx);
     const frAccessPoint* ap_2 = pa_2->getAccessPoint(curr_acc_point_idx);
     std::unique_ptr<frVia> via2;
-    if (ap_2->hasAccess(frDirEnum::U)) {
+    if (needsUpVia(ap_2, allow_planar)) {
       odb::Point pt2(ap_2->getPoint());
       xform.apply(pt2);
       via2 = std::make_unique<frVia>(ap_2->getViaDef(), pt2);
@@ -538,7 +549,7 @@ int FlexPA::getEdgeCost(
         const frAccessPoint* ap_3
             = pa_3->getAccessPoint(prev_prev_acc_point_idx);
         std::unique_ptr<frVia> via3;
-        if (ap_3->hasAccess(frDirEnum::U)) {
+        if (needsUpVia(ap_3, allow_planar)) {
           odb::Point pt3(ap_3->getPoint());
           xform.apply(pt3);
           via3 = std::make_unique<frVia>(ap_3->getViaDef(), pt3);
@@ -606,7 +617,8 @@ bool FlexPA::genPatternsCommit(
     std::set<std::vector<int>>& inst_access_patterns,
     std::set<std::pair<int, int>>& used_access_points,
     std::set<std::pair<int, int>>& viol_access_points,
-    const int max_access_point_size)
+    const int max_access_point_size,
+    const bool allow_planar)
 {
   std::vector<int> access_pattern = extractAccessPatternFromNodes(
       unique_inst, nodes, pins, used_access_points);
@@ -634,7 +646,7 @@ bool FlexPA::genPatternsCommit(
 
     // add objs
     std::unique_ptr<frVia> via;
-    if (access_point->hasAccess(frDirEnum::U)) {
+    if (needsUpVia(access_point, allow_planar)) {
       via = std::make_unique<frVia>(access_point->getViaDef());
       auto rvia = via.get();
       temp_vias.push_back(std::move(via));

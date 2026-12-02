@@ -901,8 +901,7 @@ void FlexPA::filterViaAccess(
   const auto lower_type = ap->getType(true);
   const auto upper_type = ap->getType(false);
   if (layer_num >= router_cfg_->VIAINPIN_BOTTOMLAYERNUM
-      && layer_num <= router_cfg_->VIAINPIN_TOPLAYERNUM
-      && upper_type != frAccessPointEnum::NearbyGrid) {
+      && layer_num <= router_cfg_->VIAINPIN_TOPLAYERNUM) {
     via_must_be_in_pin = true;
   } else if ((lower_type == frAccessPointEnum::EncOpt
               && upper_type != frAccessPointEnum::NearbyGrid)
