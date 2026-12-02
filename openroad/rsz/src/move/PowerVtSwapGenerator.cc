@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026-2026, The OpenROAD Authors
+
+#include "PowerVtSwapGenerator.hh"
+
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <optional>
+#include <unordered_map>
+#include <vector>
+
+#include "MoveCandidate.hh"
+#include "MoveGenerator.hh"
+#include "OptimizerTypes.hh"
+#include "PowerModel.hh"
+#include "PowerSwapCandidate.hh"
+#include "RepairSetupProfiler.hh"
+#include "VtSwapMtGenerator.hh"
+#include "db_sta/dbSta.hh"
+#include "rsz/Resizer.hh"
+#include "sta/Delay.hh"
+#include "sta/Graph.hh"
+#include "sta/GraphClass.hh"
+#include "sta/GraphDelayCalc.hh"
+#include "sta/Liberty.hh"
+#include "sta/LibertyClass.hh"
+#include "sta/MinMax.hh"
+#include "sta/Mode.hh"
+#include "sta/Network.hh"
+#include "sta/NetworkClass.hh"
+#include "sta/Path.hh"
+#include "sta/Scene.hh"
+#include "sta/Transition.hh"
+
+namespace rsz {
+
+bool isRejected(const RejectedSwaps& rejected,
+                const sta::Instance* inst,
+                const sta::LibertyCell* cell)
+{
+  const auto cells = rejected.find(inst);
+  return cells != rejected.end()
+         && std::ranges::find(cells->second, cell) != cells->second.end();
+}
+
+std::vector<sta::LibertyCell*> higherVtCells(Resizer& resizer,
+                                             sta::LibertyCell* cell)
+{
+  const sta::LibertyCellSeq cells = resizer.getVTEquivCells(cell);
+  const auto it = std::ranges::find(cells, cell);
+  if (it == cells.end()) {
+    return {};
+  }
+  return {cells.begin(), it};
+}
+
+bool isClockInAnyMode(sta::dbSta* sta, const sta::Pin* pin)
+{
+  return std::ranges::any_of(
+      sta->modes(), [&](sta::Mode* mode) { return sta->isClock(pin, mode); });
+}
+
+const sta::Path* driverPath(sta::dbSta* sta, sta::Vertex* vertex)
+{
+  const sta::MinMax* max = sta::MinMax::max();
+  const sta::Path* path = sta->vertexWorstSlackPath(vertex, max);
+  if (path == nullptr) {
+    path = sta->vertexWorstArrivalPath(vertex, max);
+  }
+  return path != nullptr && path->prevArc(sta) != nullptr ? path : nullptr;
+}
+
+std::vector<sta::Pin*> swappableDriverPins(Resizer& resizer,
+                                           sta::Instance* inst)
+{
+  if (!resizer.isEditableLogicStdCell(inst)) {
+    return {};
+  }
+  sta::Network* network = resizer.network();
+  sta::dbSta* sta = resizer.sta();
+  sta::Graph* graph = sta->graph();
+  std::vector<sta::Pin*> drivers;
+  std::unique_ptr<sta::InstancePinIterator> pin_iter(
+      network->pinIterator(inst));
+  while (pin_iter->hasNext()) {
+    sta::Pin* pin = pin_iter->next();
+    if (!network->isDriver(pin)) {
+      continue;
+    }
+    if (isClockInAnyMode(sta, pin)) {
+      return {};
+    }
+    if (graph != nullptr) {
+      sta::Vertex* vertex = graph->pinDrvrVertex(pin);
+      if (vertex == nullptr || driverPath(sta, vertex) == nullptr) {
+        continue;
+      }
+    }
+    drivers.push_back(pin);
+  }
+  return drivers;
+}
+
+PowerVtSwapGenerator::PowerVtSwapGenerator(const GeneratorContext& context,
+                                           PowerModel& power_model,
+                                           const RejectedSwaps& rejected,
+                                           const PowerSwapLimits& limits)
+    : VtSwapMtGenerator(context),
+      power_model_(power_model),
+      rejected_(rejected),
+      limits_(limits)
+{
+}
+
+bool PowerVtSwapGenerator::isApplicable(const Target& target) const
+{
+  return VtSwapMtGenerator::isApplicable(target)
+         && !higherVtCells(
+                 resizer_,
+                 resizer_.network()->libertyCell(target.inst(resizer_)))
+                 .empty();
+}
+
+void PowerVtSwapGenerator::prepareInputs(Target& target) const
+{
+  VtSwapMtGenerator::prepareInputs(target);
+  slew_headroom_[target.driver_pin] = slewHeadroom(target);
+  // Clamp side_slack_floor to the active floor even when global WNS is
+  // positive, so fanin siblings near positive WNS do not falsely reject swaps.
+  if (target.estimator_context.has_value()) {
+    float& side_floor = target.estimator_context->side_slack_floor;
+    side_floor = std::min(side_floor, limits_.setup_floor);
+  }
+  power_model_.prepare(target.inst(resizer_));
+}
+
+std::vector<std::unique_ptr<MoveCandidate>> PowerVtSwapGenerator::generate(
+    const Target& target)
+{
+  std::vector<std::unique_ptr<MoveCandidate>> candidates;
+  sta::Instance* inst = target.inst(resizer_);
+  sta::LibertyCell* current_cell = resizer_.network()->libertyCell(inst);
+  const float slack = sta::delayAsFloat(target.slack) - limits_.setup_floor;
+  const auto headroom = slew_headroom_.find(target.driver_pin);
+  const SlewHeadroom slew_headroom
+      = headroom != slew_headroom_.end() ? headroom->second : SlewHeadroom{};
+  for (sta::LibertyCell* candidate_cell :
+       higherVtCells(resizer_, current_cell)) {
+    if (isRejected(rejected_, inst, candidate_cell)) {
+      continue;
+    }
+    if (!resizer_.replacementFitsInputCapBudgets(inputCapBudgets(target),
+                                                 candidate_cell)) {
+      RepairSetupProfiler::event(
+          "max_cap_rejects", 1, moveName(MoveType::kVtSwap));
+      continue;
+    }
+    const float gain = power_model_.gain(inst, candidate_cell);
+    if (gain > 0.0f) {
+      candidates.push_back(std::make_unique<PowerSwapCandidate>(
+          resizer_,
+          target,
+          inst,
+          candidate_cell,
+          PowerSwapInputs{
+              .power_gain = gain,
+              .slack = slack,
+              .slew_headroom = slew_headroom,
+          },
+          limits_));
+    }
+  }
+  return candidates;
+}
+
+SlewHeadroom PowerVtSwapGenerator::slewHeadroom(const Target& target) const
+{
+  sta::Network* network = resizer_.network();
+  sta::dbSta* sta = resizer_.sta();
+  sta::Graph* graph = resizer_.graph();
+  const sta::MinMax* max = sta::MinMax::max();
+  const sta::Scene* scene = sta->cmdScene();
+  if (target.estimator_context.has_value()) {
+    if (const sta::Scene* target_scene
+        = target.estimator_context->target().arc.scene) {
+      scene = target_scene;
+    }
+  }
+  const sta::DcalcAPIndex slew_ap = scene->dcalcAnalysisPtIndex(max);
+  SlewHeadroom headroom;
+  std::unique_ptr<sta::InstancePinIterator> pin_iter(
+      network->pinIterator(target.inst(resizer_)));
+  while (pin_iter->hasNext()) {
+    const sta::Pin* pin = pin_iter->next();
+    const sta::LibertyPort* port = network->libertyPort(pin);
+    if (port == nullptr) {
+      continue;
+    }
+    if (network->isDriver(pin)) {
+      if (network->net(pin) == nullptr) {
+        continue;
+      }
+      float margin = 0.0f;
+      netSlewHeadroom(pin, margin);
+      float cur_slew = 0.0f;
+      if (sta::Vertex* vertex = graph->pinDrvrVertex(pin)) {
+        for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+          const float s = sta::delayAsFloat(graph->slew(vertex, rf, slew_ap));
+          if (std::isfinite(s) && s < sta::INF * 0.5f) {
+            cur_slew = std::max(cur_slew, s);
+          }
+        }
+      }
+      headroom.outputs.push_back({
+          .port = port->name(),
+          .slew_margin = margin,
+          .load_cap = sta->graphDelayCalc()->loadCap(pin, scene, max),
+          .current_slew = cur_slew,
+      });
+      continue;
+    }
+    sta::PinSet* drivers
+        = network->isLoad(pin) ? network->drivers(pin) : nullptr;
+    if (drivers == nullptr || drivers->empty()) {
+      continue;
+    }
+    const sta::Pin* driver = *drivers->begin();
+    float margin = 0.0f;
+    headroom.fanins.push_back({
+        .port = port->name(),
+        .headroom = netSlewHeadroom(driver, margin),
+        .load_cap = sta->graphDelayCalc()->loadCap(driver, scene, max),
+    });
+  }
+  return headroom;
+}
+
+float PowerVtSwapGenerator::netSlewHeadroom(const sta::Pin* driver_pin,
+                                            float& margin) const
+{
+  float headroom = sta::INF;
+  margin = sta::INF;
+  const bool check_clks = resizer_.haveClkSlewLimits();
+  std::unique_ptr<sta::PinConnectedPinIterator> pin_iter(
+      resizer_.network()->connectedPinIterator(driver_pin));
+  while (pin_iter->hasNext()) {
+    const sta::Pin* pin = pin_iter->next();
+    sta::Slew slew = 0.0;
+    float limit = 0.0f;
+    float slack = 0.0f;
+    const sta::RiseFall* rf = nullptr;
+    const sta::Scene* scene = nullptr;
+    resizer_.sta()->checkSlew(pin,
+                              resizer_.sta()->scenes(),
+                              sta::MinMax::max(),
+                              check_clks,
+                              slew,
+                              limit,
+                              slack,
+                              rf,
+                              scene);
+    const float slew_value = sta::delayAsFloat(slew);
+    if (scene != nullptr && limit > 0.0f && slew_value > 0.0f) {
+      headroom = std::min(headroom, limit / slew_value);
+      margin = std::min(margin, limit - slew_value);
+    }
+  }
+  return headroom;
+}
+
+}  // namespace rsz

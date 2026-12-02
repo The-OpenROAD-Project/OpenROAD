@@ -604,6 +604,15 @@ struct TargetEvaluation
   MoveCandidate& bestCandidate() const { return *best_candidate; }
 };
 
+// The setup and hold WS and TNS a repair_power batch keeps.
+struct TimingContract
+{
+  sta::Slack setup_ws{0.0f};
+  sta::Slack setup_tns{0.0f};
+  sta::Slack hold_ws{0.0f};
+  sta::Slack hold_tns{0.0f};
+};
+
 // === Run configuration ======================================================
 
 // Full repair_setup run configuration captured from the Tcl/API entry point
@@ -617,6 +626,11 @@ struct TargetEvaluation
 struct OptimizerRunConfig
 {
   double setup_slack_margin{0.0};
+  // repair_power only.
+  double hold_slack_margin{0.0};
+  bool repair_power{false};
+  std::shared_ptr<const TimingContract> power_entry_contract;
+
   double repair_tns_end_percent{1.0};
   int max_iterations{0};
   int max_passes{100};

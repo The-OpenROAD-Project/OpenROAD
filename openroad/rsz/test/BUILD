@@ -334,6 +334,7 @@ TESTS = [
     "inferred_clock_gator_time_borrow_repair_pin",
     "inferred_clock_gator_time_borrow_tns",
     "latch_borrow_chain",
+    "repair_power_smoke",
 ]
 
 PASSFAIL_TESTS = [
@@ -715,6 +716,7 @@ cc_test(
         "cpp/TestCellSwapMt.cc",
         "cpp/TestDelayEstimatorMt.cc",
         "cpp/TestParallelEvalPolicy.cc",
+        "cpp/TestRepairPower.cc",
         "cpp/TestRepairSetupAnalysis.cc",
         "cpp/TestRepairSetupProfiler.cc",
         "cpp/TestRepairTargetCollector.cc",
@@ -729,6 +731,8 @@ cc_test(
         "Nangate45/Nangate45_lvt.lef",
         "Nangate45/Nangate45_lvt.lib",
         "Nangate45/Nangate45_typ.lib",
+        "cpp/TestRepairPower.v",
+        "cpp/TestRepairPowerSeq.v",
         "cpp/TestResizerMt_DelayEstimator.v",
         "cpp/TestSplitLoadMt.v",
         "statetable_dff.lef",

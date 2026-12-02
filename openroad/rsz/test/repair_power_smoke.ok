@@ -1,0 +1,63 @@
+[INFO ODB-0227] LEF file: asap7/asap7_tech_1x_201209.lef, created 30 layers, 9 vias
+[INFO ODB-0227] LEF file: asap7/asap7sc7p5t_28_R_1x_220121a.lef, created 212 library cells
+[INFO ODB-0394] Duplicate site asap7sc7p5t in asap7sc7p5t_28_L_1x_220121a already seen in asap7sc7p5t_28_R_1x_220121a
+[INFO ODB-0227] LEF file: asap7/asap7sc7p5t_28_L_1x_220121a.lef, created 212 library cells
+[INFO ODB-0394] Duplicate site asap7sc7p5t in asap7sc7p5t_28_SL_1x_220121a already seen in asap7sc7p5t_28_R_1x_220121a
+[INFO ODB-0227] LEF file: asap7/asap7sc7p5t_28_SL_1x_220121a.lef, created 212 library cells
+[INFO ODB-0128] Design: gcd
+[INFO ODB-0130]     Created 54 pins.
+[INFO ODB-0131]     Created 470 components and 2159 component-terminals.
+[INFO ODB-0133]     Created 416 nets and 1216 connections.
+slvt before: 305
+[INFO RSZ-3260] Power before: internal 0.000371 W, switching 0.0001484 W, leakage 2.772e-06 W, total 0.0005222 W.
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+Power batch    1: kept    129 moves,     129 in total, 0 missed, saved 2.470e-05 W
+Power batch    2: kept    104 moves,     233 in total, 0 missed, saved 1.451e-05 W
+Power batch    3: kept     74 moves,     307 in total, 0 missed, saved 1.002e-05 W
+Power batch    4: kept     63 moves,     370 in total, 0 missed, saved 6.601e-06 W
+Power batch    5: kept     42 moves,     412 in total, 0 missed, saved 4.238e-06 W
+Power batch    6: kept     29 moves,     441 in total, 0 missed, saved 3.071e-06 W
+Power batch    7: kept     26 moves,     467 in total, 0 missed, saved 2.655e-06 W
+Power batch    8: kept     17 moves,     484 in total, 0 missed, saved 1.656e-06 W
+Power batch    9: kept     11 moves,     495 in total, 0 missed, saved 1.197e-06 W
+Power batch   10: kept      5 moves,     500 in total, 0 missed, saved 6.047e-07 W
+Power batch   11: kept      4 moves,     504 in total, 0 missed, saved 3.564e-07 W
+Power batch   12: kept      4 moves,     508 in total, 0 missed, saved 3.537e-07 W
+Power batch   13: kept      4 moves,     512 in total, 0 missed, saved 3.526e-07 W
+Power batch   14: kept      5 moves,     517 in total, 0 missed, saved 3.723e-07 W
+Power batch   15: kept      5 moves,     522 in total, 0 missed, saved 3.085e-07 W
+Power batch   16: kept      5 moves,     527 in total, 0 missed, saved 3.295e-07 W
+Power batch   17: kept      5 moves,     532 in total, 0 missed, saved 3.211e-07 W
+Power batch   18: kept      4 moves,     536 in total, 0 missed, saved 3.234e-07 W
+Power batch   19: kept      6 moves,     542 in total, 0 missed, saved 3.503e-07 W
+Power batch   20: kept      5 moves,     547 in total, 0 missed, saved 2.788e-07 W
+Power batch   21: kept      5 moves,     552 in total, 0 missed, saved 3.965e-07 W
+Power batch   22: kept      5 moves,     557 in total, 0 missed, saved 2.949e-07 W
+Power batch   23: kept      5 moves,     562 in total, 0 missed, saved 3.198e-07 W
+Power batch   24: kept      5 moves,     567 in total, 0 missed, saved 3.409e-07 W
+Power batch   25: kept      4 moves,     571 in total, 0 missed, saved 3.237e-07 W
+Power batch   26: kept      3 moves,     574 in total, 0 missed, saved 3.126e-07 W
+Power batch   27: kept      3 moves,     577 in total, 0 missed, saved 3.130e-07 W
+Power batch   28: kept      3 moves,     580 in total, 0 missed, saved 2.157e-07 W
+Power batch   29: kept      3 moves,     583 in total, 0 missed, saved 2.140e-07 W
+Power batch   30: kept      3 moves,     586 in total, 0 missed, saved 2.123e-07 W
+Power batch   31: kept      3 moves,     589 in total, 0 missed, saved 1.608e-07 W
+Power batch   32: kept      3 moves,     592 in total, 0 missed, saved 1.945e-07 W
+Power batch   33: kept      2 moves,     594 in total, 0 missed, saved 1.928e-07 W
+    final |       0 |     594 |        0 |      0 |     0 |    +0.0% |   57.805 |        0.0 |      0 | resp_msg[13]
+------------------------------------------------------------------------------------------------------------------------------
+[INFO RSZ-0051] Resized 594 instances: 0 up, 0 up match, 0 down, 594 VT
+[INFO RSZ-3261] Power after: internal 0.0003086 W, switching 0.0001336 W, leakage 2.226e-07 W, total 0.0004424 W.
+slvt after repair_power: 13
+[INFO RSZ-3260] Power before: internal 0.0003086 W, switching 0.0001336 W, leakage 2.226e-07 W, total 0.0004424 W.
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+    final |       0 |      61 |        0 |      0 |     0 |    +0.0% |   58.158 |        0.0 |      0 | resp_msg[13]
+------------------------------------------------------------------------------------------------------------------------------
+[INFO RSZ-0051] Resized 61 instances: 0 up, 0 up match, 0 down, 61 VT
+slvt after repair_timing -repair_power: 8
+[ERROR RSZ-3273] -recover_power and -repair_power cannot be used together.
+RSZ-3273

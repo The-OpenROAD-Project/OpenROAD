@@ -259,7 +259,7 @@ proc repair_tie_fanout { args } {
 
 # -max_passes is for developer debugging so intentionally not documented
 # in define_cmd_args
-sta::define_cmd_args "repair_timing" {[-setup] [-hold]\
+sta::define_cmd_args "repair_timing" {[-setup] [-hold] [-repair_power]\
                                         [-recover_power percent_of_paths_with_slack]\
                                         [-setup_margin setup_margin]\
                                         [-hold_margin hold_margin]\
@@ -300,7 +300,7 @@ proc repair_timing { args } {
             -libraries -max_utilization -max_buffer_percent -sequence \
             -phases -policy -policies -path_group -effort -profile_mode -profile_dir \
             -recover_power -repair_tns -max_passes -max_iterations -max_repairs_per_pass} \
-    flags {-setup -hold -allow_setup_violations -skip_pin_swap -skip_gate_cloning \
+    flags {-setup -hold -repair_power -allow_setup_violations -skip_pin_swap -skip_gate_cloning \
              -skip_size_down -skip_buffering -skip_buffer_removal -skip_buffer_to_inverters \
              -skip_last_gasp -skip_vt_swap -skip_crit_vt_swap -skip_crpr \
              -match_cell_footprint -verbose}
@@ -311,8 +311,9 @@ proc repair_timing { args } {
 
   set setup [info exists flags(-setup)]
   set hold [info exists flags(-hold)]
+  set repair_power [info exists flags(-repair_power)]
 
-  if { !$setup && !$hold } {
+  if { !$setup && !$hold && !$repair_power } {
     set setup 1
     set hold 1
   }
@@ -411,6 +412,9 @@ proc repair_timing { args } {
     sta::check_percent "-recover_power" $recover_power_percent
     set recover_power_percent [expr $recover_power_percent / 100.0]
   }
+  if { $recover_power_percent >= 0 && $repair_power } {
+    utl::error RSZ 3273 "-recover_power and -repair_power cannot be used together."
+  }
 
   set verbose 0
   if { [info exists flags(-verbose)] } {
@@ -482,6 +486,9 @@ proc repair_timing { args } {
         set repaired_hold [rsz::repair_hold $setup_margin $hold_margin \
           $allow_setup_violations $max_buffer_percent $max_passes \
           $max_iterations $match_cell_footprint $verbose $path_group]
+      }
+      if { $repair_power } {
+        rsz::repair_power_cmd $setup_margin $hold_margin $verbose
       }
     } finally {
       if { [sta::crpr_enabled] != $entry_crpr_enabled } {
@@ -1202,6 +1209,25 @@ proc report_vt_usage { args } {
   }
   rsz::report_vt_usage_cmd $modinst_name $vt_order \
     [info exists flags(-activity_weighted)] [info exists flags(-verbose)]
+}
+
+sta::define_cmd_args "repair_power" {[-setup_margin setup_margin]\
+                                     [-hold_margin hold_margin]\
+                                     [-verbose]}
+
+proc repair_power { args } {
+  sta::parse_key_args "repair_power" args \
+    keys {-setup_margin -hold_margin} \
+    flags {-verbose}
+  sta::check_argc_eq0 "repair_power" $args
+  set setup_margin [rsz::parse_time_margin_arg "-setup_margin" keys]
+  set hold_margin [rsz::parse_time_margin_arg "-hold_margin" keys]
+  if { [design_is_routed] } {
+    est::set_parasitics_src "detailed_routing"
+  }
+  est::check_parasitics
+  rsz::repair_power_cmd $setup_margin $hold_margin \
+    [info exists flags(-verbose)]
 }
 
 sta::define_cmd_args "report_delay_estimator_accuracy" {\
