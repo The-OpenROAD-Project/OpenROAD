@@ -8903,7 +8903,8 @@ bool Resizer::checkMaxCapOK(const sta::Pin* drvr_pin, const float cap_delta)
 
 bool Resizer::replacementPreservesMaxCap(sta::Instance* inst,
                                          const sta::LibertyCell* replacement,
-                                         const sta::Mode* mode)
+                                         const sta::Mode* mode,
+                                         const bool estimate_wires)
 {
   if (replacement == nullptr) {
     return false;
@@ -8941,6 +8942,9 @@ bool Resizer::replacementPreservesMaxCap(sta::Instance* inst,
     }
 
     for (const sta::Pin* driver_pin : *drivers) {
+      if (estimate_wires) {
+        estimate_parasitics_->ensureWireParasitic(driver_pin);
+      }
       if (!checkMaxCapOK(driver_pin, cap_delta)) {
         return false;
       }

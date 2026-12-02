@@ -137,6 +137,15 @@ class SequentialTimingEstimator
   // every bit, regardless of which pin nominated it.
   static bool isRegisterBank(const sta::LibertyCell* cell);
 
+  // Whether replacing inst's flip-flop with replacement keeps the
+  // max-capacitance and max-slew limits of its connected outputs at their
+  // current loads, as prepare() checks every candidate: the loads may have
+  // grown since, by earlier swaps of a batch.  It first estimates again the
+  // parasitics of an output net such a swap dropped.  Main thread only.
+  static bool replacementKeepsOutputLimits(Resizer& resizer,
+                                           sta::Instance* inst,
+                                           sta::LibertyCell* replacement);
+
   // The pins whose slack a swap's estimate reads, other than the target's:
   // the cell's other constrained inputs and outputs and the other loads of
   // its input nets.

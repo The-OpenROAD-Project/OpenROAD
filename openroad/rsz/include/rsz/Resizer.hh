@@ -1039,9 +1039,13 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                                    bool revisiting_inst);
   bool removeBufferIfPossible(sta::Instance* buffer,
                               bool honor_dont_touch_fixed = true);
+  // estimate_wires first estimates the wire parasitics an earlier move
+  // dropped from each fanin net it checks, which would otherwise leave only
+  // pin capacitances in the driver's load.
   bool replacementPreservesMaxCap(sta::Instance* inst,
                                   const sta::LibertyCell* replacement,
-                                  const sta::Mode* mode = nullptr);
+                                  const sta::Mode* mode = nullptr,
+                                  bool estimate_wires = false);
   // An input pin whose fanin max-cap check a cell swap skips: a register
   // clock pin of an ideal clock, or a scan-enable/scan-in pin.
   bool skipsFaninMaxCap(const sta::Pin* pin, const sta::Mode* mode);

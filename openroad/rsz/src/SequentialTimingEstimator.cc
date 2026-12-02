@@ -22,6 +22,7 @@
 #include "OptimizerTypes.hh"
 #include "RepairSetupProfiler.hh"
 #include "db_sta/dbSta.hh"
+#include "est/EstimateParasitics.h"
 #include "rsz/Resizer.hh"
 #include "sta/ArcDelayCalc.hh"
 #include "sta/ClkNetwork.hh"
@@ -2077,6 +2078,28 @@ SequentialTimingEstimator::Result SequentialTimingEstimator::estimate(
     return missingCandidateModel();
   }
   return result;
+}
+
+bool SequentialTimingEstimator::replacementKeepsOutputLimits(
+    Resizer& resizer,
+    sta::Instance* inst,
+    sta::LibertyCell* replacement)
+{
+  const std::vector<const sta::Pin*> output_pins
+      = timedOutputPins(resizer, inst);
+  for (const sta::Pin* pin : output_pins) {
+    // A load swapped earlier in the batch drops the net's parasitics, which
+    // would leave only pin capacitances in its load; estimate them again
+    // first.
+    resizer.estimateParasitics()->ensureWireParasitic(pin);
+  }
+  const sta::LibertyCellSeq candidates{replacement};
+  const FlipFlopSwap swap{
+      .resizer = resizer,
+      .inst = inst,
+      .candidates = candidates,
+  };
+  return keepsOutputLimits(swap, output_pins).front();
 }
 
 std::optional<size_t> SequentialTimingEstimator::candidateIndex(

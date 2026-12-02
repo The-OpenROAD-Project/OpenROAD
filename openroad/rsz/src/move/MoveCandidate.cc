@@ -9,6 +9,7 @@
 
 #include "OptimizerTypes.hh"
 #include "SequentialTimingEstimator.hh"
+#include "db_sta/dbNetwork.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Liberty.hh"
 #include "sta/Network.hh"
@@ -42,6 +43,24 @@ std::vector<const sta::Pin*> MoveCandidate::cellSwapSidePins() const
     }
   }
   return pins;
+}
+
+bool MoveCandidate::replacementKeepsLimits(sta::Instance* inst,
+                                           sta::LibertyCell* replacement) const
+{
+  // A swap earlier in the batch drops the parasitics of a shared input net;
+  // a flip-flop swap estimates them again before it reads the driver's load.
+  const bool flip_flop = target_.sequential_timing_estimator != nullptr;
+  if (!resizer_.replacementPreservesMaxCap(
+          inst, replacement, target_.mode(resizer_), flip_flop)) {
+    return false;
+  }
+
+  // The flip-flop estimate checked the output limits at the pre-batch loads;
+  // a swap of a load earlier in the batch can raise them.
+  return !flip_flop
+         || SequentialTimingEstimator::replacementKeepsOutputLimits(
+             resizer_, inst, replacement);
 }
 
 std::optional<Estimate> MoveCandidate::sequentialSwapEstimate(
@@ -103,11 +122,10 @@ MoveImpact MoveCandidate::impact() const
   sta::Network* network = resizer_.network();
   // A capture-cell estimate reads the endpoint's data net and its driver, as
   // a path move reads its fanin stage, so the selector defers it behind a
-  // batch member that changes them.  Two capture swaps on one data net would
-  // also share its driver's max-capacitance headroom.
+  // batch member that changes them.
   if (target_.canBeCaptureCell()) {
+    appendPinNets(target_.endpoint_pin, impact.timing_dependency_nets);
     sta::Net* data_net = network->net(target_.endpoint_pin);
-    appendUnique(impact.timing_dependency_nets, data_net);
     for (const sta::Pin* driver_pin : *network->drivers(data_net)) {
       if (!network->isTopLevelPort(driver_pin)) {
         appendUnique(impact.timing_dependency_instances,
@@ -134,6 +152,19 @@ MoveImpact MoveCandidate::impact() const
   return impact;
 }
 
+void MoveCandidate::appendPinNets(const sta::Pin* pin,
+                                  std::vector<sta::Net*>& nets) const
+{
+  sta::Net* net = resizer_.network()->net(pin);
+  appendUnique(nets, net);
+  // A hierarchical netlist gives a pin inside a module a net of its own; the
+  // flat net orders two swaps on loads of one driver across modules.
+  sta::Net* flat_net = resizer_.dbNetwork()->findFlatNet(pin);
+  if (flat_net != nullptr && flat_net != net) {
+    appendUnique(nets, flat_net);
+  }
+}
+
 MoveImpact MoveCandidate::cellSwapImpact(sta::Instance* inst) const
 {
   MoveImpact impact = MoveCandidate::impact();
@@ -147,7 +178,7 @@ MoveImpact MoveCandidate::cellSwapImpact(sta::Instance* inst) const
   std::unique_ptr<sta::InstancePinIterator> pin_iter(
       network->pinIterator(inst));
   while (pin_iter->hasNext()) {
-    appendUnique(impact.timing_effect_nets, network->net(pin_iter->next()));
+    appendPinNets(pin_iter->next(), impact.timing_effect_nets);
   }
 
   return impact;

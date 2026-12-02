@@ -64,8 +64,18 @@ class MoveCandidate
   MoveCandidate(Resizer& resizer, const Target& target);
   // The base impact plus a new cell on inst: inst and every net on its pins.
   MoveImpact cellSwapImpact(sta::Instance* inst) const;
+  // Append the net of pin to nets and, when a hierarchical netlist gives pin
+  // a module net of its own, its flat net too.
+  void appendPinNets(const sta::Pin* pin, std::vector<sta::Net*>& nets) const;
   MoveResult rejectedMove() const;
   std::vector<const sta::Pin*> cellSwapSidePins() const;
+  // Whether replacing inst's cell with replacement keeps the electrical
+  // limits at the loads after the earlier moves of the batch: the drivers of
+  // its inputs keep their max capacitance and, for a flip-flop target, its
+  // outputs keep their max capacitance and max slew
+  // (SequentialTimingEstimator::replacementKeepsOutputLimits()).
+  bool replacementKeepsLimits(sta::Instance* inst,
+                              sta::LibertyCell* replacement) const;
   // The estimate of a flip-flop swap, which the sequential estimator scores,
   // before the candidate's cost scaling; null for any other target.
   std::optional<Estimate> sequentialSwapEstimate(

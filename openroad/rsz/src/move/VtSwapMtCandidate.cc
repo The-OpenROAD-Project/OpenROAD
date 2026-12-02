@@ -106,6 +106,26 @@ float VtSwapMtCandidate::costScaled(const float score) const
 
 MoveResult VtSwapMtCandidate::apply()
 {
+  // Re-validate max-cap against state mutated earlier in this commit batch,
+  // as SizeUpMtCandidate::apply() does: two VT swaps on loads of one driver
+  // could each pass on the pre-batch snapshot yet combine past its limit.
+  // A flip-flop's own outputs are rechecked for max cap and max slew.
+  if (!replacementKeepsLimits(inst_, candidate_cell_)) {
+    debugPrint(resizer_.logger(),
+               RSZ,
+               "opt_moves",
+               1,
+               "REJECT vt_swap_mt {}: {} -> {} limit re-check failed",
+               resizer_.network()->pathName(target().driver_pin),
+               current_cell_->name(),
+               candidate_cell_->name());
+    return {
+        .accepted = false,
+        .type = MoveType::kVtSwap,
+        .touched_instances = {},
+    };
+  }
+
   // Apply the chosen VT replacement after the policy has selected the best
   // score.
   const bool accepted = resizer_.replaceCell(inst_, candidate_cell_);
