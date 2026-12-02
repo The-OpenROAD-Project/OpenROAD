@@ -1391,6 +1391,52 @@ TEST(TestBatchSelector, BatchSelectorSupportsBatchCap)
             (std::vector<size_t>{0, 1, 2}));
 }
 
+TEST(TestBatchSelector, BatchSelectorFillsCaptureCellsAfterPathDrivers)
+{
+  // Four capture-cell moves outscore four path-driver moves, but each gains
+  // its own endpoint alone, so the score order takes them last.  The worst
+  // endpoint is a capture cell's.
+  std::vector<BatchCandidate> candidates;
+  candidates.reserve(8);
+  for (size_t index = 0; index < 8; ++index) {
+    MoveImpact impact;
+    impact.complete = true;
+    const bool capture_cell = index < 4;
+    const float score
+        = (capture_cell ? 100.0f : 50.0f) - static_cast<float>(index % 4);
+    candidates.push_back({.evaluation_index = index,
+                          .local_score = score,
+                          .priority_score = score,
+                          .endpoint_slack = index == 3 ? -10e-9f : -1e-9f,
+                          .is_capture_cell = capture_cell,
+                          .impact = std::move(impact)});
+  }
+
+  BatchSelector selector({.wns_reserve_pct = 25});
+  const BatchSelection drivers = selector.select(candidates, 4, false);
+  EXPECT_EQ(drivers.evaluation_indices, (std::vector<size_t>{4, 5, 6, 7}));
+  EXPECT_EQ(drivers.stats.capture_cells, 0);
+
+  // Slots the path-driver moves leave go to the capture cells by score.
+  const BatchSelection roomy = selector.select(candidates, 6, false);
+  EXPECT_EQ(roomy.evaluation_indices, (std::vector<size_t>{4, 5, 6, 7, 0, 1}));
+  EXPECT_EQ(roomy.stats.capture_cells, 2);
+
+  // The worst-endpoint reserve takes any move.
+  const BatchSelection reserved = selector.select(candidates, 4, true);
+  EXPECT_EQ(reserved.stats.wns_reserved, 1);
+  EXPECT_EQ(reserved.stats.capture_cells, 1);
+  EXPECT_EQ(reserved.evaluation_indices, (std::vector<size_t>{3, 4, 5, 6}));
+
+  // The score floor comes from the best path-driver move: a floor at 60% of
+  // the best capture-cell score would cut every path-driver move after the
+  // first.
+  BatchSelector floored({.score_floor_start = 1, .min_score_ratio = 0.6f});
+  const BatchSelection all = floored.select(candidates, 8, false);
+  EXPECT_EQ(all.evaluation_indices.size(), 8u);
+  EXPECT_EQ(all.stats.score_limited, 0);
+}
+
 TEST(TestBatchSelector, BatchSelectorReservesSlotsForTheWorstPath)
 {
   // Twenty candidates: the score order is the reverse of the criticality

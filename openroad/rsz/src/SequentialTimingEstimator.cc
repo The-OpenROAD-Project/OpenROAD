@@ -380,6 +380,9 @@ struct PreparedSetupHoldCheck
   // A path-delay end that ignores clock latency: the capture clock's arrival
   // is not in its required time, but its slew still sets the check margin.
   bool ignore_clock_latency{false};
+  // A setup check of a capture-cell target's endpoint, one of the target's
+  // own points.
+  bool gain_check{false};
 };
 
 std::optional<sta::Pvt> copyPvt(const sta::Pvt* pvt)
@@ -940,6 +943,9 @@ class SetupHoldCheckCollector : public sta::PathEndVisitor
   {
   }
 
+  // Whether the setup checks of the pin visited next give the gain.
+  void setGainCheck(const bool gain_check) { gain_check_ = gain_check; }
+
   sta::PathEndVisitor* copy() const override
   {
     return new SetupHoldCheckCollector(*this);
@@ -984,6 +990,7 @@ class SetupHoldCheckCollector : public sta::PathEndVisitor
       return;
     }
 
+    check.gain_check = gain_check_ && check.setup;
     checks_.push_back(std::move(check));
   }
 
@@ -991,12 +998,13 @@ class SetupHoldCheckCollector : public sta::PathEndVisitor
   const FlipFlopSwap swap_;
   std::vector<PreparedSetupHoldCheck>& checks_;
   std::string_view& failure_;
+  bool gain_check_{false};
 };
 
 // The current cell and its size and VT alternatives of the same kind, the
 // candidates a swap may choose.  A launch-cell candidate must drive output as
-// a register, as the current cell does; a bank candidate is scored through its
-// checks and launches instead.
+// a register, as the current cell does; a capture-cell or bank candidate is
+// scored through its checks and launches instead.
 sta::LibertyCellSeq candidateCells(Resizer& resizer,
                                    sta::LibertyCell* cell,
                                    const FlipFlopKind kind,
@@ -1025,10 +1033,11 @@ sta::LibertyCellSeq candidateCells(Resizer& resizer,
   return {candidates.begin(), candidates.end()};
 }
 
-// The setup checks of every constrained input of swap's cell.  Return the
-// constrained pins.
+// The setup checks of every constrained input of swap's cell; those of
+// gain_pin, when given, are the target's.  Return the constrained pins.
 std::vector<const sta::Pin*> prepareChecks(
     const FlipFlopSwap& swap,
+    const sta::Pin* gain_pin,
     std::vector<PreparedSetupHoldCheck>& checks,
     std::string_view& failure)
 {
@@ -1058,6 +1067,7 @@ std::vector<const sta::Pin*> prepareChecks(
     }
 
     pins.push_back(pin);
+    visitor.setGainCheck(pin == gain_pin);
     visit_ends.visitPathEnds(
         vertex, scenes, sta::MinMaxAll::max(), false, &visitor);
     if (!failure.empty()) {
@@ -1736,11 +1746,19 @@ std::vector<bool> keepsOutputLimits(
 // scored through the outputs of all its bits, whichever pin nominated it, so
 // the target output needs no clk->Q arc of its own.
 std::optional<FlipFlopKind> kindFor(Resizer& resizer,
+                                    const Target& target,
                                     const sta::LibertyCell* cell,
                                     const sta::Pin* target_pin,
                                     const sta::LibertyPort* output)
 {
   const bool bank = SequentialTimingEstimator::isRegisterBank(cell);
+  if (target.canBeCaptureCell() && !bank) {
+    if (!SequentialTimingEstimator::isFlipFlop(cell)) {
+      return std::nullopt;
+    }
+    return FlipFlopKind::kCaptureCell;
+  }
+
   const RegisterOutputReject reject_reason
       = registerOutputRejectReason(cell, output);
   const bool bank_without_clk_to_q
@@ -1801,7 +1819,7 @@ struct SequentialTimingEstimator::PreparedFlipFlopTiming
 {
   FlipFlopKind kind{FlipFlopKind::kLaunchCell};
   sta::LibertyCellSeq candidates;
-  // The setup checks of every data input.
+  // The setup checks of every data input; the target's carry gain_check.
   std::vector<PreparedSetupHoldCheck> checks;
   // Empty unless prepare failed, which leaves every candidate unscorable.
   std::string_view prepare_failure;
@@ -1819,32 +1837,45 @@ struct SequentialTimingEstimator::PreparedFlipFlopTiming
   std::vector<const sta::Pin*> side_pins;
 
   // Prepare the setup checks of swap's cell, the paths its outputs launch and
-  // the other loads of its input nets.
+  // the other loads of its input nets.  The setup checks of gain_pin are a
+  // capture-cell target's own.
   void prepareSwap(const FlipFlopSwap& swap,
+                   const sta::Pin* gain_pin,
                    const sta::Scene* scene,
                    const FaninSideLoadOptions* fanin_side_loads);
 };
 
 void SequentialTimingEstimator::PreparedFlipFlopTiming::prepareSwap(
     const FlipFlopSwap& swap,
+    const sta::Pin* gain_pin,
     const sta::Scene* scene,
     const FaninSideLoadOptions* fanin_side_loads)
 {
   const std::vector<const sta::Pin*> constrained_pins
-      = prepareChecks(swap, checks, prepare_failure);
+      = prepareChecks(swap, gain_pin, checks, prepare_failure);
+
+  // A capture-cell target is scored at its endpoint, so the endpoint needs a
+  // check.
+  if (gain_pin != nullptr && prepare_failure.empty()
+      && std::ranges::none_of(checks, &PreparedSetupHoldCheck::gain_check)) {
+    prepare_failure = "sequential_missing_endpoint_check";
+  }
   if (!prepare_failure.empty()) {
     return;
   }
 
   // The estimate also reads every setup path the outputs launch: every
-  // constrained pin, then every output.
+  // constrained pin but the gain pin, then every output.
   const std::vector<const sta::Pin*> output_pins
       = timedOutputPins(swap.resizer, swap.inst);
   if (!prepareLaunches(swap, constrained_pins, output_pins, launches)) {
     prepare_failure = "sequential_missing_output_context";
   }
-  // The target's own output carries the gain; the other pins are side pins.
-  side_pins = constrained_pins;
+  // The target's own pins carry the gain; the others are side pins.
+  std::ranges::copy_if(
+      constrained_pins,
+      std::back_inserter(side_pins),
+      [gain_pin](const sta::Pin* pin) { return pin != gain_pin; });
   std::ranges::copy_if(
       output_pins, std::back_inserter(side_pins), [this](const sta::Pin* pin) {
         return pin != target_pin;
@@ -1888,7 +1919,7 @@ SequentialTimingEstimator::prepare(Resizer& resizer,
       = target_pin != nullptr ? resizer.network()->libertyPort(target_pin)
                               : nullptr;
   const std::optional<FlipFlopKind> kind
-      = kindFor(resizer, cell, target_pin, output);
+      = kindFor(resizer, target, cell, target_pin, output);
   if (!kind) {
     return nullptr;
   }
@@ -1898,8 +1929,12 @@ SequentialTimingEstimator::prepare(Resizer& resizer,
       = std::make_shared<PreparedFlipFlopTiming>();
   prepared_timing->kind = *kind;
   prepared_timing->rules = rules;
-  // A path-driver target owns the paths its output launches.
-  prepared_timing->target_pin = target_pin;
+  // A capture-cell target owns the setup checks of its endpoint, a path-driver
+  // target the paths its output launches.
+  const bool capture_target = target.canBeCaptureCell();
+  if (!capture_target) {
+    prepared_timing->target_pin = target_pin;
+  }
   const sta::Scene* scene = target.activeScene(resizer);
   // Without a shared set, the clock sources are found for this target alone.
   std::optional<ClockSourceInstances> own_clock_sources;
@@ -1911,6 +1946,8 @@ SequentialTimingEstimator::prepare(Resizer& resizer,
     // A register that sources a clock is never swapped; other moves on its
     // outputs, which do not read this estimator, stay.
     prepared_timing->prepare_failure = "sequential_clock_source";
+  } else if (*kind == FlipFlopKind::kCaptureCell && scene == nullptr) {
+    prepared_timing->prepare_failure = "sequential_unsupported_target_context";
   } else {
     // POCV/LVF runs are scored on mean delays and nominal check margins, like
     // the rest of the estimator; post-ECO STA has the final word.
@@ -1920,7 +1957,10 @@ SequentialTimingEstimator::prepare(Resizer& resizer,
         .inst = inst,
         .candidates = prepared_timing->candidates,
     };
-    prepared_timing->prepareSwap(swap, scene, fanin_side_loads);
+    prepared_timing->prepareSwap(swap,
+                                 capture_target ? target.endpoint_pin : nullptr,
+                                 scene,
+                                 fanin_side_loads);
   }
 
   debugPrint(resizer.logger(),
@@ -1977,6 +2017,9 @@ SequentialTimingEstimator::Result SequentialTimingEstimator::estimate(
     const double after = check.baseline_slack + *slack_delta;
     worst.add(check.baseline_slack, after);
     negative.add(check.baseline_slack, after);
+    if (check.gain_check) {
+      target.add(check.baseline_slack, after);
+    }
   }
   for (const PreparedLaunch& launch : prepared.launches) {
     double arrival_delta = 0.0;

@@ -142,6 +142,34 @@ class ResizerTestPeer
   {
     return policy.startWnsTail(reason);
   }
+  // Rebuilds the moves as SizeUpMt and VtSwapMt: a one-VT library leaves the
+  // VT swap out, and with it the endpoints' own cells.
+  static void useSizeUpAndVtSwap(SetupParallelEvalPolicy& policy)
+  {
+    policy.buildMoveGenerators({MoveType::kSizeUp, MoveType::kVtSwap},
+                               policy.makeGeneratorContext());
+    for (const std::unique_ptr<MoveGenerator>& generator :
+         policy.move_generators_) {
+      generator->startPhase(policy.thread_pool_->threadCount());
+    }
+  }
+  // Evaluates one batch of the target endpoints at batch_cap: the
+  // capture-cell targets it prepared and the capture-cell moves it selected.
+  static std::pair<int, int> evaluateCaptureCells(
+      SetupParallelEvalPolicy& policy,
+      const int batch_cap)
+  {
+    const SetupParallelEvalPolicy::BatchScope scope{
+        .target_endpoints = policy.collectTargetEndpoints().target_endpoints,
+        .batch_cap = batch_cap,
+    };
+    const SetupParallelEvalPolicy::BatchPool pool
+        = policy.evaluateTargets(scope);
+    const int prepared = static_cast<int>(std::ranges::count_if(
+        pool.targets,
+        [](const Target& target) { return target.canBeCaptureCell(); }));
+    return {prepared, pool.selection.stats.capture_cells};
+  }
   static size_t collectTargetEndpoints(SetupParallelEvalPolicy& policy)
   {
     return policy.collectTargetEndpoints().target_endpoints;
@@ -512,6 +540,22 @@ class TestResizerMtSequential : public TestResizerMt
     sta_->updateTiming(true);
   }
 
+  // The capture-cell target of the setup endpoint at pin_name.
+  std::optional<Target> makeCaptureCellTarget(const char* pin_name)
+  {
+    sta::Vertex* vertex
+        = sta_->graph()->pinLoadVertex(db_network_->findPin(pin_name));
+    sta_->findRequireds();
+    sta::Path* path = sta_->vertexWorstSlackPath(vertex, sta::MinMax::max());
+    if (path == nullptr) {
+      ADD_FAILURE() << "missing worst slack path for " << pin_name;
+      return std::nullopt;
+    }
+
+    const RepairTargetCollector collector(&resizer_);
+    return collector.makeCaptureCellTarget(path, path->slack(sta_.get()));
+  }
+
   void setDataSlack(float slack, const sta::MinMax* min_max)
   {
     setDataInputDelay(0.10e-9, min_max->asMinMaxAll());
@@ -629,6 +673,14 @@ class TestResizerMtSequential : public TestResizerMt
         swap.target_gain, target_after - target_before, target_tolerance);
     EXPECT_NEAR(
         swap.worst_gain, cellWorstSetupSlack("dq_seq") - worst_before, 0.1e-12);
+  }
+
+  // expectSwapMatchesSta() for the capture-cell target of dq_seq/D.
+  void expectCaptureGainMatchesSta(const char* candidate_name)
+  {
+    const std::optional<Target> target = makeCaptureCellTarget("dq_seq/D");
+    ASSERT_TRUE(target.has_value());
+    expectSwapMatchesSta(*target, candidate_name, "dq_seq/D");
   }
 
   void copyFlipFlopChecks(sta::LibertyCell* source,

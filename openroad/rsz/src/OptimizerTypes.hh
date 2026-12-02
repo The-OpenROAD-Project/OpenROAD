@@ -386,6 +386,8 @@ struct WireRC
 //   - kPathDriverView : driver of one stage on a timing path (most moves)
 //   - kInstanceView   : target instance output pin, usable by instance-level
 //   moves
+//   - kCaptureCellView : the cell whose constrained input is the violating
+//   endpoint; a cell swap moves the endpoint's required time
 // A single target may provide multiple views, for example a path-driver target
 // can also expose the instance reached through driver_pin.
 using TargetViewMask = uint8_t;
@@ -404,6 +406,7 @@ using RebufferLoadTimingMap
 
 inline constexpr TargetViewMask kPathDriverView = 1u << 0;
 inline constexpr TargetViewMask kInstanceView = 1u << 1;
+inline constexpr TargetViewMask kCaptureCellView = 1u << 2;
 
 // Repairable instance or path driver with timing context prepared for moves.
 struct Target
@@ -414,6 +417,7 @@ struct Target
   // Output-side pin that identifies the move target.
   // - kPathDriverView: target driver output pin
   // - kInstanceView: target instance output pin
+  // - kCaptureCellView: an output pin of the cell that owns endpoint_pin
   sta::Pin* driver_pin{nullptr};
 
   // The current path-segment endpoint survives STA refresh; Path* cannot.
@@ -449,7 +453,8 @@ struct Target
   // === Prepared data for MT generation/estimation ==========================
   std::optional<EstimatorContext> estimator_context;
   // Prepared timing of the flip-flop a cell swap of the target replaces: the
-  // launch flip-flop of a path-driver target, single- or multi-bit.
+  // launch flip-flop of a path-driver target or the capture flip-flop of a
+  // capture-cell target, single- or multi-bit.
   std::shared_ptr<const SequentialTimingEstimator> sequential_timing_estimator;
 
   // === Generation inputs (MoveGenerator::prepareInputs()) ===================
@@ -477,6 +482,7 @@ struct Target
   // === Field validation ====================================================
   bool canBePathDriver() const;
   bool canBeInstance() const;
+  bool canBeCaptureCell() const;
 
   // === Lazy STA/OpenDB resolution ==========================================
   std::string name(const Resizer& resizer) const;

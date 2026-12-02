@@ -269,6 +269,7 @@ struct Target
 
   bool canBePathDriver() const;
   bool canBeInstance() const;
+  bool canBeCaptureCell() const;
 };
 ```
 
@@ -276,6 +277,7 @@ struct Target
 |---|---|---|
 | `kPathDriverView` | Driver stage on a timing path | Buffer, clone, size, swap pins, unbuffer, split load |
 | `kInstanceView` | Target instance output pin | Instance-level VT-swap style flows |
+| `kCaptureCellView` | Flip-flop whose data input is the violating endpoint | Capture flip-flop VT swap (VtSwapMt in PARALLEL_EVAL) |
 
 `Target` also resolves its pins, instance, vertex and paths lazily from STA (`resolvedPin()`, `inst()`, `driverPath()`, `inputPath()` and others), so a target stays usable after earlier commits invalidated its path pointers. It can be extended to represent a net or a sub-graph. New prepared fields can be added for new move types.
 
@@ -528,7 +530,7 @@ Current estimator approximations:
 
 `SequentialTimingEstimator` scores every flip-flop replacement: the input driver load and slew changes, the Liberty check-table deltas, and each candidate's clock-to-output arc replayed at its own launch clock. Wire RC, reconvergence and clock paths keep their prepared values, and latches are excluded. A cell with an `ff` or `ff_bank` group or a `statetable` counts as a flip-flop by its timing arcs, so a statetable register does too and a clocked macro does not. A bank is a flip-flop with several OpenSTA `Sequential`s, one per `ff` group or `ff_bank` bit; a statetable register has none, so it is never a bank.
 
-Every kind (`FlipFlopKind`: the launch flip-flop of a path-driver target, or a bank) is judged the same way over the cell's timing points, which are the setup checks of its data inputs, including a `set_max_delay` end on them (also with `-ignore_clock_latency`), and every setup path its outputs launch, each at its own edge, corner and launch clock (`estimate()`). A swap may not lower the worst setup slack of those points. Before the candidate's cost scaling, it scores the rise of that worst slack or, when larger, the gain at its target bounded by the change of their summed negative slack below the setup margin, so a swap that improves its own path while the worst point stays put counts as much as that path gains, as a path move does, unless the other failing points lose more. The target needs a point of its own, a path its output launches. No other load of the cell's input nets may fall below the side slack floor, and those loads are side pins that the batch re-checks. No connected output may come to break its max capacitance or max slew, which a larger bank with a weaker output could. A register that drives a clock in any mode, or lies on a generated clock's source path from its master clock through its `-source` pin to its definition pins, is never swapped (`ClockSourceInstances`, found once per batch); a leg where case analysis or a disabled pin blocks the path, or where the master clock stops, is not on it. Hold is left to hold repair.
+Every kind (`FlipFlopKind`: the launch flip-flop of a path-driver target, the capture flip-flop of a capture-cell target, or a bank nominated by either) is judged the same way over the cell's timing points, which are the setup checks of its data inputs, including a `set_max_delay` end on them (also with `-ignore_clock_latency`), and every setup path its outputs launch, each at its own edge, corner and launch clock (`estimate()`). A swap may not lower the worst setup slack of those points. Before the candidate's cost scaling, it scores the rise of that worst slack or, when larger, the gain at its target bounded by the change of their summed negative slack below the setup margin, so a swap that improves its own path while the worst point stays put counts as much as that path gains, as a path move does, unless the other failing points lose more. The target needs a point of its own, its endpoint's check or a path its output launches. No other load of the cell's input nets may fall below the side slack floor, and those loads are side pins that the batch re-checks. No connected output may come to break its max capacitance or max slew, which a larger bank with a weaker output could. A register that drives a clock in any mode, or lies on a generated clock's source path from its master clock through its `-source` pin to its definition pins, is never swapped (`ClockSourceInstances`, found once per batch); a leg where case analysis or a disabled pin blocks the path, or where the master clock stops, is not on it. Hold is left to hold repair.
 
 `DelayEstimatorReporter` is a diagnostic layer, not part of the MT contract. It compares an estimator prediction against a measured STA result:
 
@@ -558,14 +560,15 @@ virtual bool isApplicable(const Target& target) const
 {
   const TargetViewMask views = requiredViews();
   return ((views & kPathDriverView) != 0 && target.canBePathDriver())
-         || ((views & kInstanceView) != 0 && target.canBeInstance());
+         || ((views & kInstanceView) != 0 && target.canBeInstance())
+         || ((views & kCaptureCellView) != 0 && target.canBeCaptureCell());
 }
 
 protected:
   virtual TargetViewMask requiredViews() const { return kPathDriverView; }
 ```
 
-Most generators use the default `kPathDriverView`. `VtSwapGenerator` overrides `requiredViews()` to accept both `kPathDriverView` and `kInstanceView`.
+Most generators use the default `kPathDriverView`. `VtSwapGenerator` overrides `requiredViews()` to accept both `kPathDriverView` and `kInstanceView`, and `VtSwapMtGenerator` to accept `kPathDriverView` and `kCaptureCellView`.
 
 Minimal flow:
 

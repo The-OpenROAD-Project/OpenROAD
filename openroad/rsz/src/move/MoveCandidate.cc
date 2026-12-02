@@ -100,11 +100,26 @@ std::vector<const sta::Pin*> MoveCandidate::faninSidePins(
 MoveImpact MoveCandidate::impact() const
 {
   MoveImpact impact;
+  sta::Network* network = resizer_.network();
+  // A capture-cell estimate reads the endpoint's data net and its driver, as
+  // a path move reads its fanin stage, so the selector defers it behind a
+  // batch member that changes them.  Two capture swaps on one data net would
+  // also share its driver's max-capacitance headroom.
+  if (target_.canBeCaptureCell()) {
+    sta::Net* data_net = network->net(target_.endpoint_pin);
+    appendUnique(impact.timing_dependency_nets, data_net);
+    for (const sta::Pin* driver_pin : *network->drivers(data_net)) {
+      if (!network->isTopLevelPort(driver_pin)) {
+        appendUnique(impact.timing_dependency_instances,
+                     network->instance(driver_pin));
+      }
+    }
+  }
+
   if (!target_.estimator_context.has_value()) {
     return impact;
   }
 
-  sta::Network* network = resizer_.network();
   for (const DelayStageState& stage : target_.estimator_context->path_stages) {
     sta::Pin* driver_pin = stage.driver_pin;
     if (driver_pin == nullptr) {

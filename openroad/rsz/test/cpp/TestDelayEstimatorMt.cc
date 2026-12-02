@@ -477,6 +477,213 @@ TEST_F(TestResizerMtSequential, FlipFlopDrivingItsOwnDataInputIsScored)
   EXPECT_NE(swap.reason, "sequential_missing_candidate_model");
 }
 
+TEST_F(TestResizerMtSequential, CaptureCellGainIsItsSetupSlackChange)
+{
+  // A capturing flip-flop's swap changes its setup time and its data input
+  // load.  The target gain is the D setup slack change STA reports after the
+  // swap, and the score the change of the cell's worst setup slack.
+  prepareFlipFlop("DFF_X1");
+  ASSERT_FALSE(HasFatalFailure());
+  setDataSlack(-5e-12, sta::MinMax::max());
+  ASSERT_FALSE(HasFatalFailure());
+  const std::optional<Target> target = makeCaptureCellTarget("dq_seq/D");
+  ASSERT_TRUE(target.has_value());
+  EXPECT_TRUE(target->canBeCaptureCell());
+  EXPECT_FALSE(target->canBePathDriver());
+  EXPECT_EQ(target->endpoint_pin, db_network_->findPin("dq_seq/D"));
+  EXPECT_EQ(target->inst(resizer_), db_network_->findInstance("dq_seq"));
+  EXPECT_FALSE(makeCaptureCellTarget("out0").has_value());
+
+  const std::shared_ptr<const SequentialTimingEstimator> estimator
+      = SequentialTimingEstimator::prepare(
+          resizer_, *target, SideSlackRules{}, nullptr);
+  ASSERT_NE(estimator, nullptr);
+  EXPECT_EQ(estimator->kind(), FlipFlopKind::kCaptureCell);
+  sta::LibertyCell* current = db_network_->findLibertyCell("DFF_X1");
+  const SequentialTimingEstimator::Result identity
+      = estimator->estimate(current);
+  ASSERT_TRUE(identity.legal) << identity.reason;
+  EXPECT_FLOAT_EQ(identity.gain, 0.0f);
+  EXPECT_FLOAT_EQ(identity.target_gain, 0.0f);
+  expectCaptureGainMatchesSta("DFF_X2");
+}
+
+TEST_F(TestResizerMtSequential, CaptureCellIsScoredUnderPocv)
+{
+  // A POCV run scores a capture cell on mean delays and nominal check
+  // margins, as it scores a path driver.  Without sigma tables the slacks
+  // equal the scalar ones, so the gain is still the STA setup slack change.
+  sta_->setPocvMode(sta::PocvMode::normal);
+  prepareFlipFlop("DFF_X1");
+  ASSERT_FALSE(HasFatalFailure());
+  setDataSlack(-5e-12, sta::MinMax::max());
+  ASSERT_FALSE(HasFatalFailure());
+  expectCaptureGainMatchesSta("DFF_X2");
+}
+
+TEST_F(TestResizerMtSequential, CaptureCellScoresTheWorstOfItsLaunchedPaths)
+{
+  // dq_seq/D violates by 5 ps, but the path dq_seq/Q launches to out0
+  // violates by 20 ps, so that path is the cell's worst point.  The LVT
+  // candidate shortens the setup time at D and the clock-to-Q delay at Q:
+  // the score is the launched path's setup slack change at its own edge, and
+  // the target gain the D setup slack change.
+  prepareSequential("DFF_X1", "CK");
+  ASSERT_FALSE(HasFatalFailure());
+  setDataSlack(-5e-12, sta::MinMax::max());
+  ASSERT_FALSE(HasFatalFailure());
+  setLaunchedSetupSlack(-20e-12);
+  ASSERT_FALSE(HasFatalFailure());
+  const std::optional<Target> target = makeCaptureCellTarget("dq_seq/D");
+  ASSERT_TRUE(target.has_value());
+  expectCaptureGainMatchesSta("DFF_X1_L");
+}
+
+TEST_F(TestResizerMtSequential, CaptureCellReplaysItsLaunchAtTheIdealClockSlew)
+{
+  // With an ideal clock, delay calculation launches Q at the clock's 100 ps
+  // transition, not at the slew of the clock net.  With the launched path as
+  // the cell's worst point, the score is the setup slack change STA reports
+  // for it after the swap.
+  prepareFlipFlop("DFF_X1");
+  ASSERT_FALSE(HasFatalFailure());
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta_->setClockSlew(sdc->findClock("clk"),
+                     sta::RiseFallBoth::riseFall(),
+                     sta::MinMaxAll::all(),
+                     100e-12f,
+                     sdc);
+  sta_->delaysInvalid();
+  sta_->updateTiming(true);
+  setDataSlack(-5e-12, sta::MinMax::max());
+  ASSERT_FALSE(HasFatalFailure());
+  setLaunchedSetupSlack(-20e-12);
+  ASSERT_FALSE(HasFatalFailure());
+  expectCaptureGainMatchesSta("DFF_X1_L");
+}
+
+TEST_F(TestResizerMtSequential, CaptureCellScoresItsFeedbackPathOnce)
+{
+  // dq_seq/QN drives dq_seq/D and Q is unloaded, so the only launched path
+  // is the feedback path.  Its setup slack is scored at D, where the
+  // candidate's clock-to-QN and check changes meet; QN does not score the
+  // same path again.  DFF_X2 launches QN later: the feedback path loses
+  // setup slack, a negative gain.  Its CK capacitance, raised to 3 fF, also
+  // delays and slows the clock edge that launches the path.
+  prepareSequential("DFF_X1", "CK");
+  ASSERT_FALSE(HasFatalFailure());
+  odb::dbInst* flip_flop = block_->findInst("dq_seq");
+  odb::dbNet* feedback = odb::dbNet::create(block_, "dq_qn");
+  flip_flop->findITerm("D")->disconnect();
+  flip_flop->findITerm("D")->connect(feedback);
+  flip_flop->findITerm("QN")->connect(feedback);
+  for (const char* name : {"load0", "load1", "load2"}) {
+    block_->findInst(name)->findITerm("A")->disconnect();
+  }
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+  const std::optional<Target> target = makeCaptureCellTarget("dq_seq/D");
+  ASSERT_TRUE(target.has_value());
+  sta::LibertyCell* candidate = db_network_->findLibertyCell("DFF_X2");
+  candidate->findLibertyPort("CK")->setCapacitance(3e-15f);
+  const SequentialTimingEstimator::Result swap
+      = SequentialTimingEstimator::prepare(
+            resizer_, *target, SideSlackRules{}, nullptr)
+            ->estimate(candidate);
+  ASSERT_TRUE(swap.legal) << swap.reason;
+
+  sta::Vertex* data_vertex
+      = sta_->graph()->pinLoadVertex(db_network_->findPin("dq_seq/D"));
+  const float setup_before = sta_->slack(data_vertex, sta::MinMax::max());
+  ASSERT_TRUE(resizer_.replaceCell(target->inst(resizer_), candidate, false));
+  resizer_.updateParasiticsAndTiming();
+  const float setup_change
+      = sta_->slack(data_vertex, sta::MinMax::max()) - setup_before;
+  EXPECT_LT(setup_change, 0.0f);
+  EXPECT_NEAR(swap.gain, setup_change, 0.1e-12f);
+  EXPECT_NEAR(swap.target_gain, setup_change, 0.1e-12f);
+}
+
+TEST_F(TestResizerMtSequential, CaptureCellMoveDependsOnItsDataNet)
+{
+  // A capture-cell estimate reads the D net n1 and its driver, so the batch
+  // selector defers the move behind a batch member that changes them, as it
+  // defers a path move behind a change of its fanin stage.  The swap itself
+  // changes n1, so a second capture swap on n1 waits behind it.
+  prepareFlipFlop("DFF_X1");
+  ASSERT_FALSE(HasFatalFailure());
+  setDataSlack(-5e-12, sta::MinMax::max());
+  ASSERT_FALSE(HasFatalFailure());
+  const std::optional<Target> target = makeCaptureCellTarget("dq_seq/D");
+  ASSERT_TRUE(target.has_value());
+  const VtSwapMtCandidate swap(resizer_,
+                               *target,
+                               target->inst(resizer_),
+                               db_network_->findLibertyCell("DFF_X1_L"),
+                               1.0f);
+  const MoveImpact impact = swap.impact();
+  sta::Net* data_net = db_network_->dbToSta(block_->findNet("n1"));
+  EXPECT_EQ(impact.timing_dependency_nets, std::vector<sta::Net*>{data_net});
+  EXPECT_EQ(impact.timing_dependency_instances,
+            std::vector<sta::Instance*>{db_network_->findInstance("target")});
+  EXPECT_TRUE(std::ranges::find(impact.timing_effect_nets, data_net)
+              != impact.timing_effect_nets.end());
+}
+
+TEST_F(TestResizerMtSequential, CaptureCellKeepsItsInputNetLoadsAboveTheFloor)
+{
+  // load2 shares n1 with dq_seq/D and violates at out2.  A candidate with a
+  // larger D capacitance slows the driver of n1.  The loads of n1 only gate
+  // legality: none may fall below the side slack floor, and the score does
+  // not depend on them.
+  prepareSequential("DFF_X1", "CK");
+  ASSERT_FALSE(HasFatalFailure());
+  odb::dbITerm* sibling = block_->findInst("load2")->findITerm("A");
+  sibling->disconnect();
+  sibling->connect(block_->findNet("n1"));
+  prepareUniqueViolatingEndpoint();
+  ASSERT_FALSE(HasFatalFailure());
+  setDataSlack(-5e-12, sta::MinMax::max());
+  ASSERT_FALSE(HasFatalFailure());
+  const std::optional<Target> target = makeCaptureCellTarget("dq_seq/D");
+  ASSERT_TRUE(target.has_value());
+  sta::LibertyCell* candidate = db_network_->findLibertyCell("DFF_X1_L");
+  ASSERT_NE(candidate, nullptr);
+  candidate->findLibertyPort("D")->setCapacitance(6e-15f);
+
+  const float worst_slack
+      = sta::delayAsFloat(sta_->worstSlack(resizer_.maxAnalysisMode()));
+  const FaninSideLoadOptions every_load;
+  const auto estimate
+      = [&](const float floor, const FaninSideLoadOptions* fanin_side_loads) {
+          const SideSlackRules rules{.side_slack_floor = floor,
+                                     .side_floor_margin = 0.0f};
+          return SequentialTimingEstimator::prepare(
+                     resizer_, *target, rules, fanin_side_loads)
+              ->estimate(candidate);
+        };
+  const SequentialTimingEstimator::Result unloaded = estimate(-1.0f, nullptr);
+  const SequentialTimingEstimator::Result loaded = estimate(-1.0f, &every_load);
+  ASSERT_TRUE(unloaded.legal) << unloaded.reason;
+  ASSERT_TRUE(loaded.legal) << loaded.reason;
+  EXPECT_FLOAT_EQ(loaded.gain, unloaded.gain);
+
+  // No load may fall below the worst slack, so the slower n1 is illegal.
+  EXPECT_TRUE(estimate(worst_slack, nullptr).legal);
+  const SequentialTimingEstimator::Result floored
+      = estimate(worst_slack, &every_load);
+  EXPECT_FALSE(floored.legal);
+  EXPECT_EQ(floored.reason,
+            failReasonName(FailReason::kSideSlackFloorViolation));
+
+  // STA agrees: load2 ends below the worst slack after the swap.
+  sta::Vertex* sibling_vertex
+      = sta_->graph()->pinLoadVertex(db_network_->findPin("load2/A"));
+  ASSERT_TRUE(resizer_.replaceCell(target->inst(resizer_), candidate, false));
+  resizer_.updateParasiticsAndTiming();
+  EXPECT_LT(sta_->slack(sibling_vertex, sta::MinMax::max()), worst_slack);
+}
+
 TEST_F(TestResizerMtSequential, FlipFlopSidePinsLeaveOutTheTargetsOwnPin)
 {
   // The side pins of a flip-flop swap are the pins the batch re-checks after
@@ -500,6 +707,12 @@ TEST_F(TestResizerMtSequential, FlipFlopSidePinsLeaveOutTheTargetsOwnPin)
                            const char* name) {
     return std::ranges::find(pins, db_network_->findPin(name)) != pins.end();
   };
+
+  const std::optional<Target> capture = makeCaptureCellTarget("dq_seq/D");
+  ASSERT_TRUE(capture.has_value());
+  const std::vector<const sta::Pin*> capture_pins = side_pins(*capture);
+  EXPECT_TRUE(has_pin(capture_pins, "load2/A"));
+  EXPECT_FALSE(has_pin(capture_pins, "dq_seq/D"));
 
   const Target launch = makeTarget("out0", "dq_seq", "Q");
   const std::vector<const sta::Pin*> launch_pins = side_pins(launch);
@@ -528,6 +741,68 @@ class TestResizerMtBankCapture : public TestResizerMtSequential
     }
   }
 };
+
+TEST_F(TestResizerMtBankCapture, BankSwapKeepsItsInputNetLoadsAboveTheFloor)
+{
+  // bank/D0 shares n1 with load0..load2, and out2 makes load2 violate.  A
+  // bank candidate with a larger D0 capacitance slows the driver of n1.  The
+  // loads do not weigh against the swap's score, but none of them may fall
+  // below the side slack floor.
+  odb::dbInst* bank
+      = odb::dbInst::create(block_, db_->findMaster("MBFF_X1"), "bank");
+  ASSERT_NE(bank, nullptr);
+  bank->findITerm("D0")->connect(block_->findNet("n1"));
+  bank->findITerm("CK")->connect(block_->findNet("clk"));
+  prepareUniqueViolatingEndpoint();
+  ASSERT_FALSE(HasFatalFailure());
+  setDataInputDelay(0.95e-9, sta::MinMaxAll::all());
+  resizer_.updateParasiticsAndTiming();
+  const std::optional<Target> target = makeCaptureCellTarget("bank/D0");
+  ASSERT_TRUE(target.has_value());
+
+  // MBFF_X1_L has the shorter D0 setup time; give it a larger D0 capacitance.
+  sta::LibertyCell* candidate = db_network_->findLibertyCell("MBFF_X1_L");
+  ASSERT_NE(candidate, nullptr);
+  candidate->findLibertyPort("D0")->setCapacitance(3e-15f);
+
+  const float worst_slack
+      = sta::delayAsFloat(sta_->worstSlack(resizer_.maxAnalysisMode()));
+  ASSERT_LT(worst_slack, 0.0f);
+  const FaninSideLoadOptions every_load;
+  const auto estimate = [&](const SideSlackRules& rules,
+                            const FaninSideLoadOptions* fanin_side_loads) {
+    const std::shared_ptr<const SequentialTimingEstimator> estimator
+        = SequentialTimingEstimator::prepare(
+            resizer_, *target, rules, fanin_side_loads);
+    EXPECT_NE(estimator, nullptr);
+    if (estimator == nullptr) {
+      return SequentialTimingEstimator::Result{};
+    }
+    EXPECT_EQ(estimator->kind(), FlipFlopKind::kBank);
+    return estimator->estimate(candidate);
+  };
+
+  // A loose floor: the loads only gate legality, so the swap scores alike.
+  const SideSlackRules loose{.side_slack_floor = -1.0f,
+                             .side_floor_margin = 1.0f};
+  const SequentialTimingEstimator::Result plain = estimate(loose, nullptr);
+  const SequentialTimingEstimator::Result checked
+      = estimate(loose, &every_load);
+  ASSERT_TRUE(plain.legal) << plain.reason;
+  ASSERT_TRUE(checked.legal) << checked.reason;
+  EXPECT_GT(plain.gain, 0.0f);
+  EXPECT_FLOAT_EQ(checked.gain, plain.gain);
+
+  // No load may fall below the worst slack, so the slower n1 is illegal.
+  const SideSlackRules floor_at_worst{.side_slack_floor = worst_slack,
+                                      .side_floor_margin = 0.0f};
+  EXPECT_TRUE(estimate(floor_at_worst, nullptr).legal);
+  const SequentialTimingEstimator::Result floored
+      = estimate(floor_at_worst, &every_load);
+  EXPECT_FALSE(floored.legal);
+  EXPECT_EQ(floored.reason,
+            failReasonName(FailReason::kSideSlackFloorViolation));
+}
 
 TEST_F(TestResizerMtBankCapture,
        BankLaunchTargetKeepsItsInputNetLoadsAboveTheFloor)
@@ -574,6 +849,110 @@ TEST_F(TestResizerMtBankCapture,
       = SequentialTimingEstimator::prepare(resizer_, target, SideSlackRules{});
   ASSERT_NE(unchecked, nullptr);
   EXPECT_TRUE(unchecked->estimate(candidate).legal);
+}
+
+TEST_F(TestResizerMtSequential, CaptureCellTargetsComeOncePerConstrainedCell)
+{
+  // A scan flip-flop with D and SI on the same violating net constrains two
+  // violating endpoints but gives one target, made from the worse of them; a
+  // port endpoint has no cell.
+  prepareFlipFlop("SDFF_X1");
+  ASSERT_FALSE(HasFatalFailure());
+  block_->findInst("dq_seq")->findITerm("SI")->connect(block_->findNet("n1"));
+  ep_.estimateWireParasitics();
+  setDataSlack(-50e-12, sta::MinMax::max());
+  ASSERT_FALSE(HasFatalFailure());
+  const float d_slack = sta_->slack(
+      sta_->graph()->pinLoadVertex(db_network_->findPin("dq_seq/D")),
+      sta::MinMax::max());
+  const float si_slack = sta_->slack(
+      sta_->graph()->pinLoadVertex(db_network_->findPin("dq_seq/SI")),
+      sta::MinMax::max());
+  ASSERT_LT(si_slack, 0.0f);
+  ASSERT_NE(d_slack, si_slack);
+
+  RepairTargetCollector collector(&resizer_);
+  collector.init(1.0f);
+  const size_t endpoint_count = collector.getViolatingEndpoints().size();
+  ASSERT_GT(endpoint_count, 2u);
+  // Both endpoints of the cell, D and SI, are among the violating ones.
+  const std::vector<std::pair<const sta::Pin*, sta::Slack>>& violating
+      = collector.getViolatingEndpoints();
+  for (const char* pin_name : {"dq_seq/D", "dq_seq/SI"}) {
+    const sta::Pin* pin = db_network_->findPin(pin_name);
+    EXPECT_TRUE(std::ranges::any_of(
+        violating,
+        [pin](const std::pair<const sta::Pin*, sta::Slack>& endpoint) {
+          return endpoint.first == pin;
+        }))
+        << pin_name;
+  }
+  const std::vector<Target> targets = collector.collectCaptureCellTargets(
+      [this](sta::Instance* inst) {
+        return resizer_.isEditableLogicStdCell(inst);
+      },
+      endpoint_count);
+  ASSERT_EQ(targets.size(), 1u);
+  EXPECT_TRUE(targets.front().canBeCaptureCell());
+  EXPECT_EQ(
+      targets.front().endpoint_pin,
+      db_network_->findPin(d_slack < si_slack ? "dq_seq/D" : "dq_seq/SI"));
+}
+
+TEST_F(TestResizerMtSequential, ParallelEvalPreparesCaptureCellsForOpenSlots)
+{
+  // One violating endpoint, the flip-flop's data input.  A path-driver move
+  // fills a one-move batch, so its cell is not even prepared; a larger batch
+  // has a slot for the cell's move.
+  prepareFlipFlop("DFF_X1");
+  ASSERT_FALSE(HasFatalFailure());
+  ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
+  setDataSlack(-20e-12, sta::MinMax::max());
+  ASSERT_FALSE(HasFatalFailure());
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  OptimizerRunConfig config;
+  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  ASSERT_TRUE(policy.start());
+  ResizerTestPeer::useSizeUpAndVtSwap(policy);
+
+  // Each result is {prepared capture cells, selected capture-cell moves}.
+  const std::pair<int, int> full
+      = ResizerTestPeer::evaluateCaptureCells(policy, 1);
+  EXPECT_EQ(full.first, 0);
+  EXPECT_EQ(full.second, 0);
+  const std::pair<int, int> roomy
+      = ResizerTestPeer::evaluateCaptureCells(policy, 64);
+  EXPECT_EQ(roomy.first, 1);
+  EXPECT_LE(roomy.second, 1);
+}
+
+TEST_F(TestResizerMtSequential, ClockGateIsNeverACaptureCellTarget)
+{
+  // A clock gate sits on the clock tree: a swap would move the clock of every
+  // register it gates, so its enable endpoint gets no capture-cell target.
+  // The flip-flop it clocks keeps the target of its own data endpoint.
+  prepareSequential("DFF_X1", "CK");
+  ASSERT_FALSE(HasFatalFailure());
+  odb::dbInst* clock_gate = odb::dbInst::create(
+      block_, db_->findMaster("CLKGATE_X4"), "dq_clock_gate");
+  odb::dbNet* gated_clock = odb::dbNet::create(block_, "dq_gated_clock");
+  odb::dbInst* flip_flop = block_->findInst("dq_seq");
+  flip_flop->findITerm("CK")->disconnect();
+  flip_flop->findITerm("CK")->connect(gated_clock);
+  clock_gate->findITerm("CK")->connect(block_->findNet("dq_clock"));
+  clock_gate->findITerm("E")->connect(block_->findNet("n1"));
+  clock_gate->findITerm("GCK")->connect(gated_clock);
+  clock_gate->setLocation(1000, 3000);
+  clock_gate->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+  setDataSlack(-20e-12, sta::MinMax::max());
+  ASSERT_FALSE(HasFatalFailure());
+
+  EXPECT_FALSE(makeCaptureCellTarget("dq_clock_gate/E").has_value());
+  EXPECT_TRUE(makeCaptureCellTarget("dq_seq/D").has_value());
 }
 
 TEST_F(TestResizerMtSequential, FlipFlopEstimatorExcludesLatchAndCombinational)

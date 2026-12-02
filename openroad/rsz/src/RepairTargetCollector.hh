@@ -220,6 +220,14 @@ class RepairTargetCollector
 
   std::vector<Target> collectPathDriverTargets(sta::Path* path,
                                                sta::Slack path_slack) const;
+  // Whether endpoint_pin's cell can be a capture-cell target: a flip-flop
+  // or register bank, not a clock gate, whose Liberty setup check constrains
+  // the pin.
+  bool isCaptureCellPin(const sta::Pin* endpoint_pin) const;
+  // The capture-cell target of path's endpoint: the cell whose Liberty
+  // setup check constrains it.  Null for a port or an unconstrained input.
+  std::optional<Target> makeCaptureCellTarget(sta::Path* path,
+                                              sta::Slack path_slack) const;
   // The path-driver targets of the violating endpoints [begin, end) in
   // worst-slack-first order.  visited_pins dedups drivers across successive
   // chunks of one scan; the caller owns it.
@@ -228,6 +236,11 @@ class RepairTargetCollector
       size_t begin_endpoint,
       size_t end_endpoint,
       std::unordered_set<sta::Pin*>& visited_pins) const;
+  // The capture-cell targets of the violating endpoints [0, end) in
+  // worst-slack-first order, one per cell that is_valid_cell accepts.
+  std::vector<Target> collectCaptureCellTargets(
+      const std::function<bool(sta::Instance*)>& is_valid_cell,
+      size_t end_endpoint) const;
 
   // Startpoint iteration methods
   void setToStartpoint(int index);

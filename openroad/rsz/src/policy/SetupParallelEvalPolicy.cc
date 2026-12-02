@@ -567,22 +567,8 @@ SetupParallelEvalPolicy::BatchPool SetupParallelEvalPolicy::evaluateTargets(
   while (next_endpoint < scope.target_endpoints) {
     const size_t chunk_end
         = std::min(scope.target_endpoints, next_endpoint + chunk_endpoints);
-    std::vector<Target> chunk
-        = collectTargets(next_endpoint, chunk_end, visited_pins);
+    evaluateChunk(pool, collectTargets(next_endpoint, chunk_end, visited_pins));
     next_endpoint = chunk_end;
-    if (!chunk.empty()) {
-      // Prepare reads live STA on the main thread; generation and estimation
-      // then run on the worker pool.
-      prewarmTargets(chunk);
-      prepareTargets(chunk);
-
-      const std::vector<Target*> targets = pool.adopt(std::move(chunk));
-      std::vector<TargetEvaluation> evaluations = generateCandidates(targets);
-      // One worker owns each TargetEvaluation, so the pool is never nested.
-      estimateTargets(evaluations);
-
-      pool.append(std::move(evaluations));
-    }
 
     // The selection so far decides whether another chunk is needed; the last
     // selection is the batch iterate() commits.  A batch cut short by the score
@@ -596,6 +582,13 @@ SetupParallelEvalPolicy::BatchPool SetupParallelEvalPolicy::evaluateTargets(
     }
 
     RepairSetupProfiler::event("batch_eval_chunks_extended");
+  }
+
+  // The cells of the scanned endpoints are prepared only when their moves can
+  // enter the batch: most batches fill with path-driver moves and skip them.
+  if (shouldEvaluateCaptureCells(pool.selection, scope.batch_cap)) {
+    evaluateChunk(pool, collectCaptureCellTargets(next_endpoint));
+    selectBatch(pool, scope.batch_cap);
   }
 
   work_.addEndpoints(next_endpoint);
@@ -626,6 +619,26 @@ void SetupParallelEvalPolicy::BatchPool::append(
   std::ranges::move(chunk_evaluations, std::back_inserter(evaluations));
 }
 
+void SetupParallelEvalPolicy::evaluateChunk(BatchPool& pool,
+                                            std::vector<Target> chunk)
+{
+  if (chunk.empty()) {
+    return;
+  }
+
+  // Prepare reads live STA on the main thread; generation and estimation
+  // then run on the worker pool.
+  prewarmTargets(chunk);
+  prepareTargets(chunk);
+
+  const std::vector<Target*> targets = pool.adopt(std::move(chunk));
+  std::vector<TargetEvaluation> evaluations = generateCandidates(targets);
+  // One worker owns each TargetEvaluation, so the pool is never nested.
+  estimateTargets(evaluations);
+
+  pool.append(std::move(evaluations));
+}
+
 void SetupParallelEvalPolicy::selectBatch(BatchPool& pool, const int batch_cap)
 {
   const ProfileScope profile("batch_selection");
@@ -648,6 +661,7 @@ void SetupParallelEvalPolicy::recordSelection(const BatchPool& pool) const
   RepairSetupProfiler::event("batch_considered", stats.considered);
   RepairSetupProfiler::event("batch_limited", stats.batch_limited);
   RepairSetupProfiler::event("score_limited", stats.score_limited);
+  RepairSetupProfiler::event("batch_capture_cells", stats.capture_cells);
   for (size_t index = 0; index < stats.deferred.size(); ++index) {
     const BatchConflictReason reason = static_cast<BatchConflictReason>(index);
     RepairSetupProfiler::event(
@@ -752,6 +766,36 @@ std::vector<Target> SetupParallelEvalPolicy::collectTargets(
 
   RepairSetupProfiler::event("targets_collected", targets.size());
   return targets;
+}
+
+std::vector<Target> SetupParallelEvalPolicy::collectCaptureCellTargets(
+    const size_t end_endpoint) const
+{
+  // Only VtSwapMt takes these targets, and it reads no fanout.
+  std::vector<Target> targets = target_collector_->collectCaptureCellTargets(
+      [this](sta::Instance* inst) {
+        return resizer_.isEditableLogicStdCell(inst);
+      },
+      end_endpoint);
+
+  RepairSetupProfiler::event("capture_cell_targets_collected", targets.size());
+  return targets;
+}
+
+bool SetupParallelEvalPolicy::shouldEvaluateCaptureCells(
+    const BatchSelection& selection,
+    const int batch_cap) const
+{
+  // A capturing flip-flop sets its endpoint's required time, which only a
+  // move that takes capture-cell targets changes.
+  if (!hasGeneratorFor(kCaptureCellView)) {
+    return false;
+  }
+
+  // Its move takes a slot the path-driver moves leave, or one the stalled
+  // WNS reserves for the worst endpoints.
+  return std::cmp_less(selection.evaluation_indices.size(), batch_cap)
+         || stall_.wnsStalled();
 }
 
 size_t SetupParallelEvalPolicy::evaluationEndpointLimit(
@@ -1030,6 +1074,7 @@ std::vector<BatchCandidate> SetupParallelEvalPolicy::makeBatchCandidates(
                                           policy_config_.parallel_eval.priority)
                                     : local_score,
          .endpoint_slack = sta::delayAsFloat(best.target().slack),
+         .is_capture_cell = best.target().canBeCaptureCell(),
          .impact = best.impact()});
   }
 

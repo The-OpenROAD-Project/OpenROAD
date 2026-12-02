@@ -353,7 +353,8 @@ then works on the worst endpoints one batch at a time. The policy differs from
 - Endpoints: `-repair_tns` limits each batch to that share of the violating
   endpoints, as `LEGACY` limits the endpoints it repairs.
 - Flip-flops: `vt_swap` and `sizeup` swap a flip-flop that launches a
-  violating path. Every flip-flop swap, single- or multi-bit, is judged
+  violating path, and `vt_swap` also swaps the flip-flop that captures a
+  violating endpoint. Every flip-flop swap, single- or multi-bit, is judged
   the same way over the setup checks of its data inputs and the paths its
   outputs launch: it may not lower their worst setup slack, and it is scored
   by the rise of that worst slack or, when larger, by the gain of its own path

@@ -94,9 +94,11 @@ std::vector<std::unique_ptr<MoveCandidate>> VtSwapMtGenerator::generate(
 bool VtSwapMtGenerator::isApplicable(const Target& target) const
 {
   // Screen out targets that cannot legally change VT in the current library
-  // set.
+  // set.  A path driver needs its estimator context; a capture-cell target
+  // needs its sequential estimator.
+  const bool whole_swap = target.sequential_timing_estimator != nullptr;
   if (!MoveGenerator::isApplicable(target)
-      || !target.estimator_context.has_value()) {
+      || !(target.estimator_context.has_value() || whole_swap)) {
     return false;
   }
 

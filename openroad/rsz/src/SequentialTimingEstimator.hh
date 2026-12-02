@@ -71,7 +71,9 @@ enum class FlipFlopKind : uint8_t
 {
   // The single-bit flip-flop that launches a path-driver target's path.
   kLaunchCell,
-  // A register bank, whichever of its outputs nominated it.
+  // The single-bit flip-flop that captures a capture-cell target's endpoint.
+  kCaptureCell,
+  // A register bank, nominated by either kind of target.
   kBank,
 };
 
@@ -97,8 +99,9 @@ class SequentialTimingEstimator
     float gain{0.0f};
     // The change of the worst setup slack over the cell's timing points.
     float worst_gain{0.0f};
-    // The change of the worst setup slack at the target's own points, the
-    // paths launched through the target pin; for diagnostics.
+    // The change of the worst setup slack at the target's own points (the
+    // captured endpoint, or the paths launched through the target pin); for
+    // diagnostics.
     float target_gain{0.0f};
     // Static reason label; it remains valid after the estimator is destroyed.
     std::string_view reason;

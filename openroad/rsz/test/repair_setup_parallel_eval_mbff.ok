@@ -8,12 +8,12 @@
 [INFO IFP-0103] Total instances area:                 4.522 um^2
 [INFO IFP-0104] Effective utilization:                0.015
 [INFO IFP-0105] Number of instances:                      1
-capture none MBFF_X1
-D0 setup -100 ps hold 5 ps
-D1 setup 10 ps hold 5 ps
-q0 setup 130 ps
-q1 setup 10 ps
-qn1 setup 10 ps
+capture none MBFF_X1_L
+D0 setup -80 ps hold 5 ps
+D1 setup -25 ps hold -35 ps
+q0 setup 150 ps
+q1 setup -30 ps
+qn1 setup -30 ps
 launch none MBFF_X1_L
 D0 setup 150 ps hold 5 ps
 D1 setup -25 ps hold -35 ps

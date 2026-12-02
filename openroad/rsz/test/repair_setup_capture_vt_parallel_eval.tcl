@@ -1,7 +1,7 @@
 # PARALLEL_EVAL is followed by CAPTURE_VT_SWAP, which swaps a capture-only
 # register to the VT with the shorter setup time.  cap's only failing path
-# ends at its D pin and its QN is unloaded, so no PARALLEL_EVAL target covers
-# it and the run used to end without touching it.  In
+# ends at its D pin, driven straight from a port, and its QN is unloaded, so
+# PARALLEL_EVAL cannot score it and the sweep swaps it.  In
 # the asap7 FF libraries DFFHQNx1 LVT has a *longer* setup time than RVT and
 # SLVT a shorter one, so the swap must pick the VT by setup margin, not by
 # drive strength.

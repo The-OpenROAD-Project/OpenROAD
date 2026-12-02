@@ -95,7 +95,8 @@ class OptimizationPolicy
   virtual bool showStartpointMetrics() const { return false; }
 
   // === Estimator context ====================================================
-  // The side slack rules of the current timing under `policy_config`.
+  // The side slack rules of the current timing under `policy_config`, shared
+  // by path-driver and capture-cell targets.
   static SideSlackRules sideSlackRules(
       Resizer& resizer,
       const OptimizationPolicyConfig& policy_config);
@@ -123,6 +124,8 @@ class OptimizationPolicy
   // inputs come from its prepareInputs(), called right before generate().
   PrepareCacheMask accumulatePrepareRequirements() const;
   MoveGenerator* findGenerator(MoveType type) const;
+  // Whether any move generator takes targets that provide `view`.
+  bool hasGeneratorFor(TargetViewMask view) const;
 
   // Main-thread prewarm stage: populate shared Resizer/dbNetwork lazy caches
   // before MT workers call generator code that reads those services.

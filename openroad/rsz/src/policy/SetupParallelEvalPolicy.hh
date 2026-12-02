@@ -155,12 +155,20 @@ class SetupParallelEvalPolicy : public OptimizationPolicy
   // Evaluates the scope in chunks, worst slack first, until the batch is full.
   // The returned pool carries the selected batch.
   BatchPool evaluateTargets(const BatchScope& scope);
+  // Prepares, generates and estimates one chunk of targets into the pool.
+  void evaluateChunk(BatchPool& pool, std::vector<Target> chunk);
   // The path-driver targets of the violating endpoints [begin, end);
   // visited_pins dedups drivers across chunks.
   std::vector<Target> collectTargets(
       size_t begin_endpoint,
       size_t end_endpoint,
       std::unordered_set<sta::Pin*>& visited_pins) const;
+  // The capture-cell targets of the violating endpoints [0, end).
+  std::vector<Target> collectCaptureCellTargets(size_t end_endpoint) const;
+  // Whether a capture-cell move can enter the batch selection would take:
+  // a slot the path-driver moves leave, or the stalled-WNS reserve.
+  bool shouldEvaluateCaptureCells(const BatchSelection& selection,
+                                  int batch_cap) const;
   // Resolve the target driver's fanout for generation limits.
   int targetFanout(const Target& target) const;
   // Candidates in target order, each target's in -sequence order:

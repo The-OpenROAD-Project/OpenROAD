@@ -151,6 +151,18 @@ TEST_F(TestResizerMtStatetable, StatetableFlipFlopGetsSequentialEstimator)
   EXPECT_LT(swap.gain, 0.0f);
 }
 
+TEST_F(TestResizerMtStatetable, StatetableFlipFlopIsACaptureCell)
+{
+  // A statetable register has no ff group, but its timing arcs make it a
+  // flip-flop: a violating D input makes it a capture-cell target, scored
+  // like DFF_X1 -> DFF_X2 in CaptureCellGainIsItsSetupSlackChange.
+  prepareFlipFlop("STDFF_X1");
+  ASSERT_FALSE(HasFatalFailure());
+  setDataSlack(-5e-12, sta::MinMax::max());
+  ASSERT_FALSE(HasFatalFailure());
+  expectCaptureGainMatchesSta("STDFF_X2");
+}
+
 TEST_F(TestResizerMtStatetable, ShorthandStatetablesExpandHighLowRows)
 {
   // "H/L R : - : H/L" is one row in OpenSTA (high_low input and next
