@@ -3166,7 +3166,7 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
   const size_t pool_threads
       = (user_pin == nullptr && resizer_->debug_pin_ == nullptr
          && !logger_->debugCheck(RSZ, "rebuffer", 1) && sta_->threadCount() > 1
-         && filtered_pins.size() >= 1000)
+         && filtered_pins.size() >= kMinParallelDrivers)
             ? sta_->threadCount()
             : 0;
   utl::ThreadPool worker_pool(pool_threads);
@@ -3174,7 +3174,6 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
   planners.reset(sta_->cmdScene(), pool_threads);
   std::vector<DriverPlan> jobs;
   std::unordered_set<odb::dbNet*> seen_nets;
-  bool aborted = false;
   int next_progress_iter = 0;
 
   const std::function<void(int)> print_progress_through = [&](const int iter) {
@@ -3186,9 +3185,9 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
     }
   };
 
-  const std::function<bool()> flush_batch = [&] {
+  const std::function<void()> flush_batch = [&] {
     if (jobs.empty()) {
-      return true;
+      return;
     }
     print_progress_through(jobs.front().iter - 1);
     std::atomic<size_t> next_job{0};
@@ -3201,11 +3200,9 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
     } else {
       planDrivers(jobs, next_job);
     }
-    const bool ok = commitDrivers(
-        jobs, record_loads, print_progress_through, resized_insts);
+    commitDrivers(jobs, record_loads, print_progress_through, resized_insts);
     jobs.clear();
     seen_nets.clear();
-    return ok;
   };
 
   for (auto iter = 0; iter < filtered_pins.size(); iter++) {
@@ -3223,10 +3220,7 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
 
     if (drvr->level() != timing_level
         || (db_net != nullptr && !seen_nets.insert(db_net).second)) {
-      if (!flush_batch()) {
-        aborted = true;
-        break;
-      }
+      flush_batch();
       timing_level = drvr->level();
       refresh_timing(drvr);
       if (db_net != nullptr) {
@@ -3272,10 +3266,8 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
         .unbuffered_tree = resteiner(stripTreeBuffers(original_tree)),
     });
   }
-  if (!aborted) {
-    flush_batch();
-    print_progress_through(static_cast<int>(filtered_pins.size()) - 1);
-  }
+  flush_batch();
+  print_progress_through(static_cast<int>(filtered_pins.size()) - 1);
   propagate_edits();
   finishFullyRebuffer(filtered_pins.size(), sta_runtime);
 }
@@ -3407,7 +3399,7 @@ void Rebuffer::planDrivers(std::vector<DriverPlan>& jobs,
   }
 }
 
-bool Rebuffer::commitDrivers(
+void Rebuffer::commitDrivers(
     std::vector<DriverPlan>& jobs,
     const std::function<void(const BnetPtr&)>& record_loads,
     const std::function<void(int)>& print_progress_through,
@@ -3417,7 +3409,6 @@ bool Rebuffer::commitDrivers(
     print_progress_through(job.iter);
     if (job.area_recovery_failed) {
       logger_->error(RSZ, 2004, "failed area recovery");
-      return false;
     }
     if (!job.chosen_tree) {
       continue;
@@ -3459,7 +3450,6 @@ bool Rebuffer::commitDrivers(
       }
     }
   }
-  return true;
 }
 
 void Rebuffer::finishFullyRebuffer(const size_t total_pins,

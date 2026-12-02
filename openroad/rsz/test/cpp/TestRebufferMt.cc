@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Copyright (c) 2026-2026, The OpenROAD Authors
+// Copyright (c) 2026, The OpenROAD Authors
 
 #include <string>
 #include <vector>
@@ -13,6 +13,16 @@
 
 namespace rsz {
 
+namespace {
+
+constexpr int kDriverCount = 1000;
+constexpr int kLoadsPerDriver = 4;
+constexpr int kDieSizeUm = 1000;
+constexpr int kMinLoadXUm = 100;
+constexpr int kLoadSpanUm = 900;
+
+}  // namespace
+
 class RebufferDesign : public tst::IntegratedFixture
 {
  public:
@@ -22,18 +32,18 @@ class RebufferDesign : public tst::IntegratedFixture
   {
   }
 
-  // Rebuffers 1000 port-driven inverters that each drive four distant flops,
+  // Rebuffers kDriverCount port-driven inverters that each drive distant flops,
   // and returns every instance with its master, location and nets.
   std::vector<std::string> rebuffer(const int threads)
   {
     odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
     block_ = odb::dbBlock::create(chip, "top");
     const int um = block_->getDbUnitsPerMicron();
-    block_->setDieArea(odb::Rect(0, 0, 1000 * um, 1000 * um));
+    block_->setDieArea(odb::Rect(0, 0, kDieSizeUm * um, kDieSizeUm * um));
     sta_->postReadDef(block_);
     odb::dbBoolProperty::create(block_, "rebuffer_size_driver", true);
     makeBTerm(block_, "clk");
-    for (int i = 0; i < 1000; i++) {
+    for (int i = 0; i < kDriverCount; i++) {
       const std::string in = "in" + std::to_string(i);
       const std::string out = "n" + std::to_string(i);
       const int y = i * um;
@@ -47,13 +57,15 @@ class RebufferDesign : public tst::IntegratedFixture
                {.location = {0, y},
                 .status = odb::dbPlacementStatus::PLACED,
                 .iterms = {{in.c_str(), "A"}, {out.c_str(), "ZN"}}});
-      for (int k = 0; k < 4; k++) {
-        makeInst(block_,
-                 db_->findMaster("DFF_X1"),
-                 (out + "_" + std::to_string(k)).c_str(),
-                 {.location = {(100 + ((7 * i) + (211 * k)) % 900) * um, y},
-                  .status = odb::dbPlacementStatus::PLACED,
-                  .iterms = {{out.c_str(), "D"}, {"clk", "CK"}}});
+      for (int k = 0; k < kLoadsPerDriver; k++) {
+        makeInst(
+            block_,
+            db_->findMaster("DFF_X1"),
+            (out + "_" + std::to_string(k)).c_str(),
+            {.location
+             = {(kMinLoadXUm + ((7 * i) + (211 * k)) % kLoadSpanUm) * um, y},
+             .status = odb::dbPlacementStatus::PLACED,
+             .iterms = {{out.c_str(), "D"}, {"clk", "CK"}}});
       }
     }
     initStaDefaultSdc();
