@@ -19,6 +19,7 @@
 #include "db/drObj/drPin.h"
 #include "db/drObj/drShape.h"
 #include "db/drObj/drVia.h"
+#include "db/gcObj/gcPin.h"
 #include "db/gcObj/gcShape.h"
 #include "db/obj/frBTerm.h"
 #include "db/obj/frBlockObject.h"
@@ -4151,7 +4152,13 @@ void FlexGCWorker::Impl::checkMinimumCut_main(gcRect* rect)
     odb::Rect wideRect(
         gtl::xl(*rect), gtl::yl(*rect), gtl::xh(*rect), gtl::yh(*rect));
     for (auto [viaBox, via] : result) {
-      if (via->getNet() != rect->getNet()) {
+      if (via->getNet() != rect->getNet()
+          || !con->matchesCut(via->width(), via->length())) {
+        continue;
+      }
+      // A via can have cuts outside this worker's query box.
+      const auto* viaDef = via->getPin()->getViaDef();
+      if (viaDef && viaDef->isMultiCut() && !con->isViolatedBy(viaDef)) {
         continue;
       }
       if (via->isFixed() && rect->isFixed()) {

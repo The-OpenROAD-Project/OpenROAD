@@ -11184,10 +11184,6 @@ class dbTechLayerMinCutRule : public dbObject
 
   int getAreaWithinDist() const;
 
-  void setPerCutClass(bool per_cut_class);
-
-  bool isPerCutClass() const;
-
   void setWithinCutDistValid(bool within_cut_dist_valid);
 
   bool isWithinCutDistValid() const;
@@ -11223,6 +11219,8 @@ class dbTechLayerMinCutRule : public dbObject
   static dbTechLayerMinCutRule* create(dbTechLayer* parent);
   static void destroy(dbTechLayerMinCutRule* obj);
   // User Code Begin dbTechLayerMinCutRule
+
+  bool isPerCutClass() const;
 
   void setCutsPerCutClass(const std::string& cut_class, int num_cuts);
 
