@@ -98,7 +98,13 @@ bool Pusher::designHasSingleCentralizedMacroArray()
   int macro_cluster_count = 0;
 
   for (auto& child : root_->getChildren()) {
-    if (child->isIOCluster() || child->isMixedCluster()) {
+    // An IO cluster's SoftMacro area is always zero by construction, so it
+    // never counts against the "single centralized macro array" bypass.
+    if (child->isIOCluster()) {
+      continue;
+    }
+
+    if (child->isMixedCluster()) {
       return false;
     }
 
