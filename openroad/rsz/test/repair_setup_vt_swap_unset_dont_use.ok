@@ -44,7 +44,7 @@ before: R 284 L 61 SL 125
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
        0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |  -66.849 |    -1781.2 |     46 | resp_msg[13]
-    final |       0 |      38 |        0 |      0 |     0 |    +0.0% |  -45.431 |     -864.8 |     43 | resp_msg[15]
+    final |       0 |      38 |        0 |      0 |     0 |    +0.0% |  -45.431 |     -871.6 |     43 | resp_msg[15]
 ------------------------------------------------------------------------------------------------------------------------------
 [INFO RSZ-0051] Resized 38 instances: 0 up, 0 up match, 0 down, 38 VT
 [WARNING RSZ-0062] Unable to repair all setup violations.
@@ -53,10 +53,10 @@ SLVT dont_use: R 246 L 99 SL 125
    Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
-       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |  -45.431 |     -864.8 |     43 | resp_msg[15]
-    final |       0 |      43 |        0 |      0 |     0 |    +0.0% |  -34.223 |     -515.6 |     40 | resp_msg[13]
+       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |  -45.431 |     -871.6 |     43 | resp_msg[15]
+    final |       0 |      44 |        0 |      0 |     0 |    +0.0% |  -34.223 |     -518.8 |     40 | resp_msg[13]
 ------------------------------------------------------------------------------------------------------------------------------
-[INFO RSZ-0051] Resized 43 instances: 0 up, 0 up match, 0 down, 43 VT
+[INFO RSZ-0051] Resized 44 instances: 0 up, 0 up match, 0 down, 44 VT
 [WARNING RSZ-0062] Unable to repair all setup violations.
-SLVT usable: R 225 L 98 SL 147
+SLVT usable: R 225 L 97 SL 148
 worst slack max -34.223

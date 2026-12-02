@@ -120,6 +120,50 @@ TEST_F(TestResizerMt, FaninSideLoadsChargeSiblingSlackLoss)
   }
 }
 
+TEST_F(TestResizerMt, FaninSideLoadsChargeWorstLoadNotSum)
+{
+  // Every load on one fanin net sees the same driver slowdown, so the penalty
+  // is the worst single load, not the sum: a high-fanout sibling net must not
+  // multiply the charge by its load count.
+  prepareUniqueViolatingEndpoint();
+  const Target target = makeTarget("out0", "load0", "Z");
+
+  FailReason fail_reason = FailReason::kNone;
+  const FaninSideLoadOptions all_critical{};
+  std::optional<EstimatorContext> context = DelayEstimator::buildContext(
+      resizer_, target, 1, &fail_reason, false, false, nullptr, &all_critical);
+  ASSERT_TRUE(context.has_value()) << failReasonName(fail_reason);
+  ASSERT_EQ(context->fanin_side_nets.size(), 1u);
+
+  // Take the sibling at negative slack; all_critical gives it full weight.
+  FaninSideNet& net = context->fanin_side_nets.front();
+  std::optional<SideLoad> negative;
+  for (const SideLoad& side : net.loads) {
+    if (side.slack < 0.0f) {
+      negative = side;
+      break;
+    }
+  }
+  ASSERT_TRUE(negative.has_value());
+  EXPECT_FLOAT_EQ(negative->weight, 1.0f);
+
+  sta::LibertyCell* bigger = sta_->network()->findLibertyCell("BUF_X32");
+  ASSERT_NE(bigger, nullptr);
+
+  // One negative sibling charges one load's slack drop.
+  net.loads.assign(1, *negative);
+  const DelayEstimate one = DelayEstimator::estimate(*context, bigger);
+  EXPECT_EQ(one.side_paths_evaluated, 1);
+  EXPECT_GT(one.side_loss, 0.0f);
+
+  // Two identical negative siblings on the same net: both are evaluated, but
+  // the charge is the worst (== one), not the sum (== twice one).
+  net.loads.assign(2, *negative);
+  const DelayEstimate two = DelayEstimator::estimate(*context, bigger);
+  EXPECT_EQ(two.side_paths_evaluated, 2);
+  EXPECT_FLOAT_EQ(two.side_loss, one.side_loss);
+}
+
 TEST_F(TestResizerMt, FaninSideLoadsCoverEveryTargetInput)
 {
   // path_target is a NAND2: A1 is the selected arc (path_pre1 net), A2 comes
@@ -464,6 +508,34 @@ TEST_F(TestResizerMtSequential, FlipFlopSetupPenaltyUsesCapturedDataMargin)
   EXPECT_LT(sta_->slack(data_vertex, sta::MinMax::max()), 0.0f);
   EXPECT_FLOAT_EQ(near->estimate(candidate).weighted_side_slack_loss,
                   risk.weighted_side_slack_loss);
+}
+
+TEST_F(TestResizerMtSequential, FlipFlopSetupAlreadyViolatingTradesAsLoss)
+{
+  // A captured data input that already violates setup is charged as weighted
+  // loss -- which the caller trades against the output gain -- not vetoed.
+  // Only a newly created setup violation (slack had margin, swap removes it) is
+  // a hard reject; that branch is covered by the slack==0 case above.
+  prepareFlipFlop("DFF_X1");
+  ASSERT_FALSE(HasFatalFailure());
+  sta::LibertyCell* candidate = db_network_->findLibertyCell("DFF_X2");
+  ASSERT_NE(candidate, nullptr);
+
+  // Start with setup already violating.
+  setDataSlack(-20e-12, sta::MinMax::max());
+  ASSERT_FALSE(HasFatalFailure());
+  const Target target = makeTarget("out0", "dq_seq", "Q");
+  const std::shared_ptr<const SequentialTimingEstimator> estimator
+      = SequentialTimingEstimator::prepare(resizer_, target);
+  ASSERT_NE(estimator, nullptr);
+
+  // The candidate pushes the already-negative setup further negative, but it
+  // stays legal and the extra drop is charged for the caller to trade.
+  const SequentialTimingEstimator::Result result
+      = estimator->estimate(candidate);
+  EXPECT_TRUE(result.legal) << result.reason;
+  EXPECT_EQ(result.reason, "sequential_estimate_legal");
+  EXPECT_GT(result.weighted_side_slack_loss, 0.0f);
 }
 
 TEST_F(TestResizerMtSequential, FlipFlopHoldCheckLossHasCorrectSign)

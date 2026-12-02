@@ -1876,16 +1876,24 @@ void applyFaninSideLoss(const EstimatorContext& context,
     }
 
     delay_delta += kSideSlewDelayFactor * std::max(slew_delta, 0.0f);
+    // Every load on this net sees the same driver slowdown, so charge only its
+    // worst load instead of summing them -- a high-fanout sibling net must not
+    // dominate the penalty by load count.  worst_slack_after still tracks every
+    // load for the side-slack floor check.
+    float net_loss = 0.0f;
     for (const SideLoad& side : side_net.loads) {
       if (side.on_target && context.skip_target_side_loads) {
         continue;
       }
       const float slack_after = side.slack - delay_delta;
-      loss += side.weight
-              * (std::min(side.slack, 0.0f) - std::min(slack_after, 0.0f));
+      const float load_loss
+          = side.weight
+            * (std::min(side.slack, 0.0f) - std::min(slack_after, 0.0f));
+      net_loss = std::max(net_loss, load_loss);
       worst_slack_after = std::min(worst_slack_after, slack_after);
       ++side_paths;
     }
+    loss += net_loss;
   }
 
   if (side_paths == 0) {

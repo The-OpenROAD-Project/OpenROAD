@@ -3028,11 +3028,13 @@ void Rebuffer::setPin(sta::Pin* drvr_pin)
     bool max_slew_exists = false;
     sta_->findSlewLimit(
         drvr_port_, corner_, sta::MinMax::max(), max_slew, max_slew_exists);
-    if (max_slew_exists) {
-      drvr_pin_max_slew_ = maxSlewMargined(max_slew);
-    } else {
-      drvr_pin_max_slew_ = sta::INF;
-    }
+    // Honor the clock -data_path/-clock_path slew limit at the driver pin, as
+    // repair_design's load-slew checks do; otherwise the buffer load budgets
+    // derived from drvr_pin_max_slew_ ignore it.
+    const float slew_limit
+        = std::min(max_slew_exists ? max_slew : sta::INF,
+                   resizer_->clockSlewLimit(drvr_pin, corner_));
+    drvr_pin_max_slew_ = maxSlewMargined(slew_limit);
   }
 }
 

@@ -856,8 +856,14 @@ SequentialTimingEstimator::Result SequentialTimingEstimator::estimate(
         result.weighted_side_slack_loss, static_cast<float>(weight * loss));
     result.max_side_slack_loss
         = std::max(result.max_side_slack_loss, static_cast<float>(loss));
+    // A newly created violation -- the check had slack and the swap removes it
+    // -- is a hard reject.  Worsening an already-violating setup input is only
+    // charged as weighted loss above, which the caller trades against the
+    // output gain; hold stays strict because a hold failure is functional.
+    const bool was_violating = check.baseline_slack < 0.0;
     if (after
-        < std::min(0.0, check.baseline_slack) - kSideSlackViolationTolerance) {
+            < std::min(0.0, check.baseline_slack) - kSideSlackViolationTolerance
+        && (!check.setup || !was_violating)) {
       result.legal = false;
       result.reason = check.setup ? "sequential_setup_violation"
                                   : "sequential_hold_violation";
