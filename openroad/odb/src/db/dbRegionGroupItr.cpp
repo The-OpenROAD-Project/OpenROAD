@@ -8,9 +8,9 @@
 
 #include "dbGroup.h"
 #include "dbTable.h"
+#include "odb/dbObject.h"
 // User Code Begin Includes
 #include "dbRegion.h"
-#include "odb/dbObject.h"
 // User Code End Includes
 
 namespace odb {
@@ -34,7 +34,7 @@ bool dbRegionGroupItr::orderReversed() const
 void dbRegionGroupItr::reverse(dbObject* parent)
 {
   // User Code Begin reverse
-  _dbRegion* _parent = (_dbRegion*) parent;
+  _dbRegion* _parent = static_cast<_dbRegion*>(parent);
   uint32_t curr_id = _parent->groups_;
   uint32_t last_id = 0;
 
@@ -63,7 +63,7 @@ uint32_t dbRegionGroupItr::size(dbObject* parent) const
 
   for (id = dbRegionGroupItr::begin(parent);
        id != dbRegionGroupItr::end(parent);
-       id = dbRegionGroupItr::next(id)) {
+       id = dbRegionGroupItr::next(id, parent)) {
     ++cnt;
   }
 
@@ -73,7 +73,7 @@ uint32_t dbRegionGroupItr::size(dbObject* parent) const
 uint32_t dbRegionGroupItr::begin(dbObject* parent) const
 {
   // User Code Begin begin
-  _dbRegion* _parent = (_dbRegion*) parent;
+  _dbRegion* _parent = static_cast<_dbRegion*>(parent);
   return _parent->groups_;
   // User Code End begin
 }
@@ -83,7 +83,7 @@ uint32_t dbRegionGroupItr::end(dbObject* /* unused: parent */) const
   return 0;
 }
 
-uint32_t dbRegionGroupItr::next(uint32_t id, ...) const
+uint32_t dbRegionGroupItr::next(uint32_t id, dbObject* /* parent */) const
 {
   // User Code Begin next
   _dbGroup* _child = group_tbl_->getPtr(id);
@@ -91,7 +91,7 @@ uint32_t dbRegionGroupItr::next(uint32_t id, ...) const
   // User Code End next
 }
 
-dbObject* dbRegionGroupItr::getObject(uint32_t id, ...)
+dbObject* dbRegionGroupItr::getObject(uint32_t id, dbObject* /* parent */)
 {
   return group_tbl_->getPtr(id);
 }

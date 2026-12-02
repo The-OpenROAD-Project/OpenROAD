@@ -100,6 +100,7 @@ class PlacementDRC
   std::vector<std::vector<EdgeSpacingEntry>>
       edge_spacing_table_;  // LEF58_CELLEDGESPACINGTABLE between edge type
                             // pairs [from_idx][to_idx]
+  std::vector<int> max_edge_spacing_;
   bool disallow_one_site_gap_{false};
   std::unique_ptr<FixedSupplyVias> fixed_supply_vias_;
 
@@ -107,6 +108,8 @@ class PlacementDRC
   DbuX gridToDbu(GridX grid_x, DbuX site_width) const;
   void makeCellEdgeSpacingTable(odb::dbTech* tech);
   bool hasPaddingConflict(const Node* cell, const Node* padding_cell) const;
+  // Padding check over the cell's footprint in grid coordinates.
+  bool checkPadding(const Node* cell, const GridRect& rect) const;
 };
 
 }  // namespace dpl

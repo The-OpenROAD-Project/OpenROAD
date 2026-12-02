@@ -31,7 +31,7 @@ class _dbGDSSRef : public _dbObject
   bool operator==(const _dbGDSSRef& rhs) const;
   bool operator!=(const _dbGDSSRef& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbGDSSRef& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   Point origin_;
   std::vector<std::pair<std::int16_t, std::string>> propattr_;
@@ -40,5 +40,20 @@ class _dbGDSSRef : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbGDSSRef& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbGDSSRef& obj);
+
+class dbGDSSRef;
+
+template <>
+struct dbImplType<dbGDSSRef>
+{
+  using type = _dbGDSSRef;
+};
+
+template <>
+struct dbPublicType<_dbGDSSRef>
+{
+  using type = dbGDSSRef;
+};
+
 }  // namespace odb
    // Generator Code End Header

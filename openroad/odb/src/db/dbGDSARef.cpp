@@ -23,7 +23,6 @@ template class dbTable<_dbGDSARef>;
 
 bool _dbGDSARef::operator==(const _dbGDSARef& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (origin_ != rhs.origin_) {
     return false;
   }
@@ -44,7 +43,6 @@ bool _dbGDSARef::operator==(const _dbGDSARef& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbGDSARef::operator<(const _dbGDSARef& rhs) const
@@ -84,7 +82,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbGDSARef& obj)
   return stream;
 }
 
-void _dbGDSARef::collectMemInfo(MemInfo& info)
+void _dbGDSARef::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -105,79 +103,79 @@ void _dbGDSARef::collectMemInfo(MemInfo& info)
 
 void dbGDSARef::setOrigin(const Point& origin)
 {
-  _dbGDSARef* obj = (_dbGDSARef*) this;
+  _dbGDSARef* obj = reinterpret_cast<_dbGDSARef*>(this);
 
   obj->origin_ = origin;
 }
 
 Point dbGDSARef::getOrigin() const
 {
-  _dbGDSARef* obj = (_dbGDSARef*) this;
+  const _dbGDSARef* obj = reinterpret_cast<const _dbGDSARef*>(this);
   return obj->origin_;
 }
 
 void dbGDSARef::setLr(const Point& lr)
 {
-  _dbGDSARef* obj = (_dbGDSARef*) this;
+  _dbGDSARef* obj = reinterpret_cast<_dbGDSARef*>(this);
 
   obj->lr_ = lr;
 }
 
 Point dbGDSARef::getLr() const
 {
-  _dbGDSARef* obj = (_dbGDSARef*) this;
+  const _dbGDSARef* obj = reinterpret_cast<const _dbGDSARef*>(this);
   return obj->lr_;
 }
 
 void dbGDSARef::setUl(const Point& ul)
 {
-  _dbGDSARef* obj = (_dbGDSARef*) this;
+  _dbGDSARef* obj = reinterpret_cast<_dbGDSARef*>(this);
 
   obj->ul_ = ul;
 }
 
 Point dbGDSARef::getUl() const
 {
-  _dbGDSARef* obj = (_dbGDSARef*) this;
+  const _dbGDSARef* obj = reinterpret_cast<const _dbGDSARef*>(this);
   return obj->ul_;
 }
 
 void dbGDSARef::setTransform(dbGDSSTrans transform)
 {
-  _dbGDSARef* obj = (_dbGDSARef*) this;
+  _dbGDSARef* obj = reinterpret_cast<_dbGDSARef*>(this);
 
   obj->transform_ = transform;
 }
 
 dbGDSSTrans dbGDSARef::getTransform() const
 {
-  _dbGDSARef* obj = (_dbGDSARef*) this;
+  const _dbGDSARef* obj = reinterpret_cast<const _dbGDSARef*>(this);
   return obj->transform_;
 }
 
 void dbGDSARef::setNumRows(int16_t num_rows)
 {
-  _dbGDSARef* obj = (_dbGDSARef*) this;
+  _dbGDSARef* obj = reinterpret_cast<_dbGDSARef*>(this);
 
   obj->num_rows_ = num_rows;
 }
 
 int16_t dbGDSARef::getNumRows() const
 {
-  _dbGDSARef* obj = (_dbGDSARef*) this;
+  const _dbGDSARef* obj = reinterpret_cast<const _dbGDSARef*>(this);
   return obj->num_rows_;
 }
 
 void dbGDSARef::setNumColumns(int16_t num_columns)
 {
-  _dbGDSARef* obj = (_dbGDSARef*) this;
+  _dbGDSARef* obj = reinterpret_cast<_dbGDSARef*>(this);
 
   obj->num_columns_ = num_columns;
 }
 
 int16_t dbGDSARef::getNumColumns() const
 {
-  _dbGDSARef* obj = (_dbGDSARef*) this;
+  const _dbGDSARef* obj = reinterpret_cast<const _dbGDSARef*>(this);
   return obj->num_columns_;
 }
 
@@ -185,40 +183,40 @@ int16_t dbGDSARef::getNumColumns() const
 
 dbGDSStructure* dbGDSARef::getStructure() const
 {
-  _dbGDSARef* obj = (_dbGDSARef*) this;
+  const _dbGDSARef* obj = impl(this);
   if (obj->structure_ == 0) {
     return nullptr;
   }
-  _dbGDSStructure* parent = (_dbGDSStructure*) obj->getOwner();
-  _dbGDSLib* lib = (_dbGDSLib*) parent->getOwner();
-  return (dbGDSStructure*) lib->gdsstructure_tbl_->getPtr(obj->structure_);
+  _dbGDSStructure* parent = static_cast<_dbGDSStructure*>(obj->getOwner());
+  _dbGDSLib* lib = static_cast<_dbGDSLib*>(parent->getOwner());
+  return pub(lib->gdsstructure_tbl_->getPtr(obj->structure_));
 }
 
 const std::vector<std::pair<std::int16_t, std::string>>&
 dbGDSARef::getPropattr() const
 {
-  auto* obj = (_dbGDSARef*) this;
+  auto* obj = impl(this);
   return obj->propattr_;
 }
 
 void dbGDSARef::addPropattr(std::int16_t type, const std::string& value)
 {
-  auto* obj = (_dbGDSARef*) this;
+  auto* obj = impl(this);
   obj->propattr_.emplace_back(type, value);
 }
 
 dbGDSARef* dbGDSARef::create(dbGDSStructure* parent, dbGDSStructure* child)
 {
-  auto* obj = (_dbGDSStructure*) parent;
+  auto* obj = impl(parent);
   _dbGDSARef* aref = obj->arefs_->create();
   aref->structure_ = child->getImpl()->getOID();
-  return (dbGDSARef*) aref;
+  return pub(aref);
 }
 
 void dbGDSARef::destroy(dbGDSARef* aref)
 {
-  auto* obj = (_dbGDSARef*) aref;
-  auto* structure = (_dbGDSStructure*) obj->getOwner();
+  auto* obj = impl(aref);
+  auto* structure = static_cast<_dbGDSStructure*>(obj->getOwner());
   structure->arefs_->destroy(obj);
 }
 

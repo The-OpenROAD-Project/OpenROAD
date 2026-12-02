@@ -48,13 +48,13 @@ class _dbGlobalConnect : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbGlobalConnect& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
   // User Code Begin Methods
   void setupRegex();
   static void testRegex(utl::Logger* logger,
                         const std::string& pattern,
                         const std::string& type);
-  odb::PtrMap<dbMaster, odb::PtrSet<dbMTerm>> getMTermMapping();
+  odb::PtrMap<dbMaster, odb::PtrSet<dbMTerm>> getMTermMapping() const;
   odb::PtrSet<dbMTerm> getMTermMapping(dbMaster* master,
                                        const std::regex& pin_regex) const;
   std::pair<odb::PtrSet<dbITerm>, odb::PtrSet<dbITerm>> connect(
@@ -72,5 +72,20 @@ class _dbGlobalConnect : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbGlobalConnect& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbGlobalConnect& obj);
+
+class dbGlobalConnect;
+
+template <>
+struct dbImplType<dbGlobalConnect>
+{
+  using type = _dbGlobalConnect;
+};
+
+template <>
+struct dbPublicType<_dbGlobalConnect>
+{
+  using type = dbGlobalConnect;
+};
+
 }  // namespace odb
    // Generator Code End Header

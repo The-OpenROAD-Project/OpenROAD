@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "dbCore.h"
 #include "dbWire.h"
 #include "odb/db.h"
 #include "odb/dbObject.h"
@@ -23,9 +24,9 @@ static void addObject(dbWireEncoder& encoder, dbObject* obj)
   dbObjectType type = obj->getObjectType();
 
   if (type == dbITermObj) {
-    encoder.addITerm((dbITerm*) obj);
+    encoder.addITerm(static_cast<dbITerm*>(obj));
   } else if (type == dbBTermObj) {
-    encoder.addBTerm((dbBTerm*) obj);
+    encoder.addBTerm(static_cast<dbBTerm*>(obj));
   }
 }
 
@@ -196,7 +197,7 @@ void dbWireGraph::decode(dbWire* wire)
 {
   clear();
 
-  _dbWire* w = (_dbWire*) wire;
+  _dbWire* w = impl(wire);
   junction_map_.resize(w->opcodes_.size(), nullptr);
 
   dbTechLayer* cur_layer = nullptr;
@@ -283,12 +284,11 @@ void dbWireGraph::decode(dbWire* wire)
           prev->xy(prev_x, prev_y);
 
           // And check for the colinear cancelation of a extension.
-          if ((x == prev_x) && (y == prev_y)) {
-            if (prev_style.getType() == EndStyle::VARIABLE) {
-              prev_style.setExtended();
-              junction_map_[decoder.getJunctionId()] = prev;
-              break;
-            }
+          if (((x == prev_x) && (y == prev_y))
+              && (prev_style.getType() == EndStyle::VARIABLE)) {
+            prev_style.setExtended();
+            junction_map_[decoder.getJunctionId()] = prev;
+            break;
           }
 
           Node* cur = createNode(x, y, cur_layer);
@@ -381,7 +381,7 @@ void dbWireGraph::decode(dbWire* wire)
         if (prev->object_) {
           assert(prev->object_ == (dbObject*) decoder.getITerm());
         }
-        prev->object_ = (dbObject*) decoder.getITerm();
+        prev->object_ = static_cast<dbObject*>(decoder.getITerm());
         break;
       }
 
@@ -393,7 +393,7 @@ void dbWireGraph::decode(dbWire* wire)
         if (prev->object_) {
           assert(prev->object_ == (dbObject*) decoder.getBTerm());
         }
-        prev->object_ = (dbObject*) decoder.getBTerm();
+        prev->object_ = static_cast<dbObject*>(decoder.getBTerm());
         break;
       }
 
@@ -440,6 +440,7 @@ void dbWireGraph::encode(dbWire* wire)
   encoder.end();
 }
 
+namespace {
 class EdgeCmp
 {
  public:
@@ -448,6 +449,7 @@ class EdgeCmp
     return lhs.type() < rhs.type();
   }
 };
+}  // namespace
 
 void dbWireGraph::encodePath(dbWireEncoder& encoder,
                              std::vector<Edge*>& path,
@@ -515,6 +517,74 @@ void dbWireGraph::encodePath(dbWireEncoder& encoder,
   }
 }
 
+int dbWireGraph::addPoint(dbWireEncoder& encoder,
+                          const Node* node,
+                          const EndStyle& style)
+{
+  if (style.getType() == EndStyle::EXTENDED) {
+    return encoder.addPoint(node->x_, node->y_);
+  }
+  return encoder.addPoint(node->x_, node->y_, style.getExt());
+}
+
+void dbWireGraph::addJunction(dbWireEncoder& encoder,
+                              Node* node,
+                              const EndStyle& style)
+{
+  node->jct_id_ = addPoint(encoder, node, style);
+  if (node->object_ != nullptr) {
+    addObject(encoder, node->object_);
+  }
+}
+
+void dbWireGraph::beginPath(dbWireEncoder& encoder,
+                            const Edge* e,
+                            const EndStyle& src_style)
+{
+  Node* src = e->src_;
+  dbTechLayerRule* rule = e->non_default_rule_;
+
+  // The rule overloads always write a rule, so a null rule needs its own
+  // call.
+  if (src->jct_id_ == -1) {
+    if (rule == nullptr) {
+      encoder.newPath(src->layer_, e->wire_type_);
+    } else {
+      encoder.newPath(src->layer_, e->wire_type_, rule);
+    }
+    src->jct_id_ = addPoint(encoder, src, src_style);
+  } else if (src_style.getType() == EndStyle::EXTENDED) {
+    if (rule == nullptr) {
+      encoder.newPath(src->jct_id_, e->wire_type_);
+    } else {
+      encoder.newPath(src->jct_id_, e->wire_type_, rule);
+    }
+  } else {
+    if (rule == nullptr) {
+      encoder.newPathExt(src->jct_id_, src_style.getExt(), e->wire_type_);
+    } else {
+      encoder.newPathExt(src->jct_id_, src_style.getExt(), e->wire_type_, rule);
+    }
+  }
+
+  if (src->object_ != nullptr) {
+    addObject(encoder, src->object_);
+  }
+}
+
+void dbWireGraph::addVia(dbWireEncoder& encoder, const Edge* e)
+{
+  if (e->type_ == Edge::TECH_VIA) {
+    e->tgt_->jct_id_ = encoder.addTechVia(static_cast<const TechVia*>(e)->via_);
+  } else {
+    e->tgt_->jct_id_ = encoder.addVia(static_cast<const Via*>(e)->via_);
+  }
+
+  if (e->tgt_->object_ != nullptr) {
+    addObject(encoder, e->tgt_->object_);
+  }
+}
+
 void dbWireGraph::encodePath(dbWireEncoder& encoder, std::vector<Edge*>& path)
 {
   std::vector<Edge*>::iterator itr = path.begin();
@@ -525,137 +595,24 @@ void dbWireGraph::encodePath(dbWireEncoder& encoder, std::vector<Edge*>& path)
 
   Edge* e = *itr;
   EndStyle prev_style;
+  // A via's ends take the default (extended) style.
+  const EndStyle via_style;
 
   bool is_short_or_vwire_path = false;
 
   switch (e->type_) {
     case Edge::SEGMENT: {
-      Segment* s = (Segment*) e;
-
-      if (e->src_->jct_id_ == -1) {
-        if (e->non_default_rule_ == nullptr) {
-          encoder.newPath(e->src_->layer_, e->wire_type_);
-        } else {
-          encoder.newPath(e->src_->layer_, e->wire_type_, e->non_default_rule_);
-        }
-
-        if (s->src_style_.getType() == EndStyle::EXTENDED) {
-          e->src_->jct_id_ = encoder.addPoint(e->src_->x_, e->src_->y_);
-        } else {
-          e->src_->jct_id_ = encoder.addPoint(
-              e->src_->x_, e->src_->y_, s->src_style_.getExt());
-        }
-
-        if (e->src_->object_ != nullptr) {
-          addObject(encoder, e->src_->object_);
-        }
-      } else {
-        if (e->non_default_rule_ == nullptr) {
-          if (s->src_style_.getType() == EndStyle::EXTENDED) {
-            encoder.newPath(e->src_->jct_id_, e->wire_type_);
-          } else {
-            encoder.newPathExt(
-                e->src_->jct_id_, s->src_style_.getExt(), e->wire_type_);
-          }
-        } else {
-          if (s->src_style_.getType() == EndStyle::EXTENDED) {
-            encoder.newPath(
-                e->src_->jct_id_, e->wire_type_, e->non_default_rule_);
-          } else {
-            encoder.newPathExt(e->src_->jct_id_,
-                               s->src_style_.getExt(),
-                               e->wire_type_,
-                               e->non_default_rule_);
-          }
-        }
-
-        if (e->src_->object_ != nullptr) {
-          addObject(encoder, e->src_->object_);
-        }
-      }
-
-      if (s->tgt_style_.getType() == EndStyle::EXTENDED) {
-        e->tgt_->jct_id_ = encoder.addPoint(e->tgt_->x_, e->tgt_->y_);
-      } else {
-        e->tgt_->jct_id_ = encoder.addPoint(
-            e->tgt_->x_, e->tgt_->y_, s->tgt_style_.getExt());
-      }
-
-      if (e->tgt_->object_ != nullptr) {
-        addObject(encoder, e->tgt_->object_);
-      }
-
+      Segment* s = static_cast<Segment*>(e);
+      beginPath(encoder, e, s->src_style_);
+      addJunction(encoder, e->tgt_, s->tgt_style_);
       prev_style = s->tgt_style_;
       break;
     }
 
-    case Edge::TECH_VIA: {
-      if (e->src_->jct_id_ == -1) {
-        if (e->non_default_rule_ == nullptr) {
-          encoder.newPath(e->src_->layer_, e->wire_type_);
-        } else {
-          encoder.newPath(e->src_->layer_, e->wire_type_, e->non_default_rule_);
-        }
-
-        e->src_->jct_id_ = encoder.addPoint(e->src_->x_, e->src_->y_);
-
-        if (e->src_->object_ != nullptr) {
-          addObject(encoder, e->src_->object_);
-        }
-      } else {
-        if (e->non_default_rule_ == nullptr) {
-          encoder.newPath(e->src_->jct_id_, e->wire_type_);
-        } else {
-          encoder.newPath(
-              e->src_->jct_id_, e->wire_type_, e->non_default_rule_);
-        }
-
-        if (e->src_->object_ != nullptr) {
-          addObject(encoder, e->src_->object_);
-        }
-      }
-
-      TechVia* v = (TechVia*) e;
-      e->tgt_->jct_id_ = encoder.addTechVia(v->via_);
-
-      if (e->tgt_->object_ != nullptr) {
-        addObject(encoder, e->tgt_->object_);
-      }
-      break;
-    }
-
+    case Edge::TECH_VIA:
     case Edge::VIA: {
-      if (e->src_->jct_id_ == -1) {
-        if (e->non_default_rule_ == nullptr) {
-          encoder.newPath(e->src_->layer_, e->wire_type_);
-        } else {
-          encoder.newPath(e->src_->layer_, e->wire_type_, e->non_default_rule_);
-        }
-
-        e->src_->jct_id_ = encoder.addPoint(e->src_->x_, e->src_->y_);
-
-        if (e->src_->object_ != nullptr) {
-          addObject(encoder, e->src_->object_);
-        }
-      } else {
-        if (e->non_default_rule_ == nullptr) {
-          encoder.newPath(e->src_->jct_id_, e->wire_type_);
-        } else {
-          encoder.newPath(
-              e->src_->jct_id_, e->wire_type_, e->non_default_rule_);
-        }
-
-        if (e->src_->object_ != nullptr) {
-          addObject(encoder, e->src_->object_);
-        }
-      }
-
-      Via* v = (Via*) e;
-      e->tgt_->jct_id_ = encoder.addVia(v->via_);
-
-      if (e->tgt_->object_ != nullptr) {
-        addObject(encoder, e->tgt_->object_);
-      }
+      beginPath(encoder, e, via_style);
+      addVia(encoder, e);
       break;
     }
 
@@ -698,95 +655,33 @@ void dbWireGraph::encodePath(dbWireEncoder& encoder, std::vector<Edge*>& path)
 
     switch (e->type_) {
       case Edge::SEGMENT: {
-        Segment* s = (Segment*) e;
+        Segment* s = static_cast<Segment*>(e);
 
         if (is_short_or_vwire_path) {
-          if (s->src_style_.getType() == EndStyle::EXTENDED) {
-            e->src_->jct_id_ = encoder.addPoint(e->src_->x_, e->src_->y_);
-          } else {
-            e->src_->jct_id_ = encoder.addPoint(
-                e->src_->x_, e->src_->y_, s->src_style_.getExt());
-          }
-
-          if (e->src_->object_ != nullptr) {
-            addObject(encoder, e->src_->object_);
-          }
+          addJunction(encoder, e->src_, s->src_style_);
           is_short_or_vwire_path = false;
-        }
-
-        else if (prev_style.getType() != s->src_style_.getType()) {
-          // reset: default ext
-          if (prev_style.getType() == EndStyle::VARIABLE
-              && s->src_style_.getType() == EndStyle::EXTENDED) {
-            encoder.addPoint(e->src_->x_, e->src_->y_);
-
-            // reset: variable ext
-          } else if (prev_style.getType() == EndStyle::EXTENDED
-                     && s->src_style_.getType() == EndStyle::VARIABLE) {
-            encoder.addPoint(e->src_->x_, e->src_->y_, s->src_style_.getExt());
-
-            // Reset: variable ext
-          } else if (prev_style.getType() == EndStyle::VARIABLE
-                     && s->src_style_.getType() == EndStyle::VARIABLE) {
-            encoder.addPoint(e->src_->x_, e->src_->y_, s->src_style_.getExt());
-          }
+        } else if (prev_style != s->src_style_) {
+          // Reset the extension to this segment's style.
+          addPoint(encoder, e->src_, s->src_style_);
         }
 
         assert(e->src_->jct_id_ != -1);
 
-        if (s->tgt_style_.getType() == EndStyle::EXTENDED) {
-          e->tgt_->jct_id_ = encoder.addPoint(e->tgt_->x_, e->tgt_->y_);
-        } else {
-          e->tgt_->jct_id_ = encoder.addPoint(
-              e->tgt_->x_, e->tgt_->y_, s->tgt_style_.getExt());
-        }
-
-        if (e->tgt_->object_ != nullptr) {
-          addObject(encoder, e->tgt_->object_);
-        }
+        addJunction(encoder, e->tgt_, s->tgt_style_);
         prev_style = s->tgt_style_;
         break;
       }
 
-      case Edge::TECH_VIA: {
-        if (is_short_or_vwire_path) {
-          e->src_->jct_id_ = encoder.addPoint(e->src_->x_, e->src_->y_);
-          is_short_or_vwire_path = false;
-
-          if (e->src_->object_ != nullptr) {
-            addObject(encoder, e->src_->object_);
-          }
-        }
-
-        assert(e->src_->jct_id_ != -1);
-
-        TechVia* v = (TechVia*) e;
-        e->tgt_->jct_id_ = encoder.addTechVia(v->via_);
-
-        if (e->tgt_->object_ != nullptr) {
-          addObject(encoder, e->tgt_->object_);
-        }
-        break;
-      }
-
+      case Edge::TECH_VIA:
       case Edge::VIA: {
         if (is_short_or_vwire_path) {
-          e->src_->jct_id_ = encoder.addPoint(e->src_->x_, e->src_->y_);
+          addJunction(encoder, e->src_, via_style);
           is_short_or_vwire_path = false;
-
-          if (e->src_->object_ != nullptr) {
-            addObject(encoder, e->src_->object_);
-          }
         }
 
         assert(e->src_->jct_id_ != -1);
 
-        Via* v = (Via*) e;
-        e->tgt_->jct_id_ = encoder.addVia(v->via_);
-
-        if (e->tgt_->object_ != nullptr) {
-          addObject(encoder, e->tgt_->object_);
-        }
+        addVia(encoder, e);
         break;
       }
 

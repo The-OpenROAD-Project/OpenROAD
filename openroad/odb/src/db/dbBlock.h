@@ -3,10 +3,12 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <list>
 #include <map>
+#include <mutex>
 #include <stack>
 #include <string>
 #include <unordered_map>
@@ -93,6 +95,8 @@ class dbModuleModNetModBTermItr;
 class dbModuleModNetModITermItr;
 class dbModuleModNetITermItr;
 class dbModuleModNetBTermItr;
+class dbModulePortItr;
+class dbModuleBusPortModBTermItr;
 class dbRegionGroupItr;
 class dbGlobalConnect;
 class dbGroupItr;
@@ -116,12 +120,6 @@ class dbBlockCallBackObj;
 class dbGuideItr;
 class dbNetTrackItr;
 class _dbDft;
-
-struct _dbBlockFlags
-{
-  uint32_t valid_bbox : 1;
-  uint32_t spare_bits : 31;
-};
 
 struct _dbBTermGroup
 {
@@ -154,7 +152,7 @@ class _dbBlock : public _dbObject
   void add_rect(const Rect& rect);
   void add_oct(const Oct& oct);
   void remove_rect(const Rect& rect);
-  void invalidate_bbox() { flags_.valid_bbox = 0; }
+  void invalidate_bbox() { bbox_valid_ = false; }
   void initialize(_dbChip* chip,
                   _dbBlock* parent,
                   const char* name,
@@ -166,13 +164,17 @@ class _dbBlock : public _dbObject
   int globalConnect(const std::vector<dbGlobalConnect*>& connects,
                     bool force,
                     bool verbose);
-  _dbTech* getTech();
+  _dbTech* getTech() const;
 
   dbObjectTable* getObjectTable(dbObjectType type);
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
   void clearSystemBlockagesAndObstructions();
-  void ensureConstraintRegion(const Direction2D& edge, int& begin, int& end);
-  void ComputeBBox();
+  void ensureConstraintRegion(const Direction2D& edge,
+                              int& begin,
+                              int& end) const;
+  // Recomputes the bbox if an edit made it stale; safe for concurrent readers.
+  void ensureBBox() const;
+  void ComputeBBox() const;
   std::string makeNewName(dbModInst* parent,
                           const char* base_name,
                           const dbNameUniquifyType& uniquify,
@@ -180,7 +182,9 @@ class _dbBlock : public _dbObject
                           const std::function<bool(const char*)>& exists);
 
   // PERSISTANT-MEMBERS
-  _dbBlockFlags flags_;
+  // The bbox is computed lazily; readers rebuild it under bbox_mutex_.
+  mutable std::atomic<bool> bbox_valid_ = false;
+  mutable std::mutex bbox_mutex_;
   int def_units_;
   int dbu_per_micron_;  // cached value from dbTech
   char hier_delimiter_;
@@ -306,6 +310,8 @@ class _dbBlock : public _dbObject
   dbModuleModNetModBTermItr* module_modnet_modbterm_itr_;
   dbModuleModNetITermItr* module_modnet_iterm_itr_;
   dbModuleModNetBTermItr* module_modnet_bterm_itr_;
+  dbModulePortItr* module_port_itr_;
+  dbModuleBusPortModBTermItr* bus_port_member_itr_;
 
   dbRegionGroupItr* region_group_itr_;
   dbGroupItr* group_itr_;
@@ -349,5 +355,19 @@ dbIStream& operator>>(dbIStream& stream, _dbBTermGroup& obj);
 
 dbOStream& operator<<(dbOStream& stream, const _dbBTermTopLayerGrid& obj);
 dbIStream& operator>>(dbIStream& stream, _dbBTermTopLayerGrid& obj);
+
+class dbBlock;
+
+template <>
+struct dbImplType<dbBlock>
+{
+  using type = _dbBlock;
+};
+
+template <>
+struct dbPublicType<_dbBlock>
+{
+  using type = dbBlock;
+};
 
 }  // namespace odb
