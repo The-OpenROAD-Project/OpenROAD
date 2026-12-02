@@ -122,14 +122,7 @@ std::string sanitizeFilename(std::string name)
   if (name.size() > kMaxLen) {
     name.resize(kMaxLen);
   }
-  for (char& c : name) {
-    const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
-                    || (c >= '0' && c <= '9') || c == '.' || c == '_'
-                    || c == '-';
-    if (!ok) {
-      c = '_';
-    }
-  }
+  name = fileSafeName(name);
   if (name.empty()) {
     name = "layout.png";
   }
@@ -157,34 +150,29 @@ bool parseHexColor(std::string_view s, Color& out)
   return true;
 }
 
-// Parse "x0,y0,x1,y1" (DBU) into a Rect.  Returns false on malformed input.
+// Parse "x0,y0,x1,y1" (DBU) into a Rect.  Returns false on malformed input,
+// and on a rect that is empty or wider than odb::Rect's int dx()/dy().
 bool parseBbox(const std::string& s, odb::Rect& out)
 {
   const std::string_view sv(s);
+  if (std::ranges::count(sv, ',') != 3) {
+    return false;
+  }
   int v[4];
-  int idx = 0;
   std::size_t start = 0;
-  while (idx < 4) {
+  for (int& field : v) {
+    // The last field has no comma after it; substr stops at the end.
     const std::size_t comma = sv.find(',', start);
-    const std::string_view tok
-        = sv.substr(start,
-                    comma == std::string_view::npos ? std::string_view::npos
-                                                    : comma - start);
-    if (!parseIntExact(tok, v[idx++])) {
+    if (!parseIntExact(sv.substr(start, comma - start), field)) {
       return false;
-    }
-    if (comma == std::string_view::npos) {
-      break;
     }
     start = comma + 1;
   }
-  if (idx != 4) {
+  const odb::Rect rect(v[0], v[1], v[2], v[3]);  // normalizes the corners
+  if (!spanFitsInt(rect) || rect.dx() == 0 || rect.dy() == 0) {
     return false;
   }
-  out = odb::Rect(std::min(v[0], v[2]),
-                  std::min(v[1], v[3]),
-                  std::max(v[0], v[2]),
-                  std::max(v[1], v[3]));
+  out = rect;
   return true;
 }
 
@@ -2383,55 +2371,6 @@ void WebServer::saveImage(const std::string& filename,
                         image.background);
 }
 
-namespace {
-
-// Parse a color given as "#rgb", "#rrggbb", or a small set of names.
-// Defaults to opaque white on empty/unknown input.
-Color parseColorString(const std::string& s)
-{
-  Color c{.r = 255, .g = 255, .b = 255, .a = 255};
-  if (s.empty()) {
-    return c;
-  }
-  std::string lower;
-  lower.reserve(s.size());
-  for (char ch : s) {
-    lower.push_back(static_cast<char>(std::tolower(ch)));
-  }
-  static const std::map<std::string, Color> kNamed = {
-      {"white", {255, 255, 255, 255}},
-      {"black", {0, 0, 0, 255}},
-      {"red", {255, 0, 0, 255}},
-      {"green", {0, 255, 0, 255}},
-      {"blue", {0, 0, 255, 255}},
-      {"yellow", {255, 255, 0, 255}},
-      {"cyan", {0, 255, 255, 255}},
-      {"magenta", {255, 0, 255, 255}},
-  };
-  const auto it = kNamed.find(lower);
-  if (it != kNamed.end()) {
-    return it->second;
-  }
-  if (lower[0] == '#') {
-    lower.erase(0, 1);
-  }
-  auto hex = [](const std::string& h) {
-    return static_cast<unsigned char>(std::strtol(h.c_str(), nullptr, 16));
-  };
-  if (lower.size() == 6) {
-    c.r = hex(lower.substr(0, 2));
-    c.g = hex(lower.substr(2, 2));
-    c.b = hex(lower.substr(4, 2));
-  } else if (lower.size() == 3) {
-    c.r = hex(std::string(2, lower[0]));
-    c.g = hex(std::string(2, lower[1]));
-    c.b = hex(std::string(2, lower[2]));
-  }
-  return c;
-}
-
-}  // namespace
-
 // Push the current label set to every connected client.  Labels sit outside
 // ODB, so no design-change callback fires for them and a Tcl-driven edit
 // would otherwise leave every open browser showing the old set.  A no-op
@@ -2474,8 +2413,13 @@ std::string WebServer::addLabel(const int x,
                    anchor_name,
                    choices);
   }
+  // The Qt gui's colors (gui::add_label), so a script means the same color
+  // in either viewer; an unknown one is an error there as here.
+  const Color label_color
+      = color.empty() ? Color{.r = 255, .g = 255, .b = 255, .a = 255}
+                      : toTileColor(Painter::stringToColor(color, logger_));
   const std::string result = generator_->addLabel(
-      {x, y}, text, parseColorString(color), size, anchor_name, name);
+      {x, y}, text, label_color, size, anchor_name, name);
   if (result.empty()) {
     logger_->warn(utl::WEB, 57, "Label name '{}' already exists.", name);
   } else {

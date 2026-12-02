@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <any>
+#include <initializer_list>
 #include <map>
 #include <optional>
 #include <set>
@@ -758,9 +759,9 @@ void Gui::saveImage(const std::string& filename,
     //
     // Two deliberate departures from that viewer, both about empty rects: this
     // starts from mergeInit() rather than the root chip, and it ignores a chip
-    // bbox with no area.  An ordinary design has no chip outline and reports
-    // an empty one anchored at the origin, which merged in would drag the
-    // region out to (0, 0).
+    // or block bbox with no area.  An ordinary design has no chip outline, and
+    // a block with nothing in it has no bbox; each reports an empty one at the
+    // origin, which merged in would drag the region out to (0, 0).
     odb::Rect design;
     design.mergeInit();
     std::vector<std::pair<odb::dbChipInst*, odb::dbChip*>> stack;
@@ -779,15 +780,14 @@ void Gui::saveImage(const std::string& filename,
       }
 
       if (odb::dbBlock* cur_block = cur_chip->getBlock()) {
-        odb::Rect bbox = cur_block->getBBox()->getBox();
-        odb::Rect die = cur_block->getDieArea();
-        if (chip_inst != nullptr) {
-          chip_inst->getTransform().apply(bbox);
-          chip_inst->getTransform().apply(die);
-        }
-        design.merge(bbox);
-        if (die.area() > 0) {
-          design.merge(die);
+        for (odb::Rect rect :
+             {cur_block->getBBox()->getBox(), cur_block->getDieArea()}) {
+          if (chip_inst != nullptr) {
+            chip_inst->getTransform().apply(rect);
+          }
+          if (rect.area() > 0) {
+            design.merge(rect);
+          }
         }
       }
 
@@ -795,9 +795,9 @@ void Gui::saveImage(const std::string& filename,
         stack.emplace_back(child, child->getMasterChip());
       }
     }
-    // Nothing reported an extent: fall back to the chip, as before.
-    save_region
-        = (design.dx() > 0 && design.dy() > 0) ? design : chip->getBBox();
+    // Every rect merged has area, so design is either inverted (nothing had an
+    // extent: fall back to the chip) or non-empty.
+    save_region = design.isInverted() ? chip->getBBox() : design;
 
     const double bloat_by = 0.05;  // 5%
     const int bloat = std::min(save_region.dx(), save_region.dy()) * bloat_by;
@@ -807,15 +807,18 @@ void Gui::saveImage(const std::string& filename,
 
   if (hasUI()) {
     // Apply the caller's display settings over the current ones, render, and
-    // put the panel back the way it was.
+    // put the panel back the way it was, however the render ends.
     activeBackend()->saveDisplayControls();
+    struct RestoreControls
+    {
+      GuiBackend* backend;
+      ~RestoreControls() { backend->restoreDisplayControls(); }
+    } const restore{activeBackend()};
     for (const auto& [control, value] : display_settings) {
       setDisplayControlsVisible(control, value);
     }
 
     activeBackend()->saveImage(filename, save_region, width_px, dbu_per_pixel);
-
-    activeBackend()->restoreDisplayControls();
     return;
   }
 
@@ -830,6 +833,12 @@ void Gui::saveImage(const std::string& filename,
   }
 
   const double dbu_per_micron = db_->getDbuPerMicron();
+  if (dbu_per_micron <= 0) {
+    logger_->error(
+        utl::WEB,
+        145,
+        "No technology loaded; cannot convert the image region to microns.");
+  }
 
   std::string save_cmds;
   save_cmds = "set ::gui::display_settings [gui::DisplayControlMap]\n";
