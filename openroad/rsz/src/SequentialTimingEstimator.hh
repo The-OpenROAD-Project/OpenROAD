@@ -65,8 +65,11 @@ class SequentialTimingEstimator
 
   // Estimate a candidate flip-flop swap's effect on input-side setup and hold
   // checks. Return legality and the side slack losses used to score the Q-path
-  // move; reject candidates that create or worsen a timing violation.
-  Result estimate(const sta::LibertyCell* candidate_cell) const;
+  // move; reject candidates that create or worsen a timing violation below the
+  // setup and hold floors.
+  Result estimate(const sta::LibertyCell* candidate_cell,
+                  float setup_floor = 0.0f,
+                  float hold_floor = 0.0f) const;
 
  private:
   // Prepared STA and Liberty context shared by candidate evaluations.

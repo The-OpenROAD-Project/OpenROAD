@@ -514,6 +514,19 @@ SetupParallelEvalPolicy::collectTargetEndpoints()
     }
   }
 
+  size_t failing_endpoint_count = 0;
+  const size_t target_endpoints = collectBatchEndpoints(failing_endpoint_count);
+  const int batch_cap = adjustBatchCap(effectiveBatchCap(target_endpoints));
+  stall_.beginBatch(batch_cap, failing_endpoint_count);
+  RepairSetupProfiler::event("batch_fep_at_collect", failing_endpoint_count);
+  RepairSetupProfiler::event("batch_effective_cap", batch_cap);
+
+  return {.target_endpoints = target_endpoints, .batch_cap = batch_cap};
+}
+
+size_t SetupParallelEvalPolicy::collectBatchEndpoints(
+    size_t& failing_endpoint_count)
+{
   target_collector_->init(config_.setup_slack_margin);
 
   // The row shows the state this collection saw: after batch_index_
@@ -529,8 +542,7 @@ SetupParallelEvalPolicy::collectTargetEndpoints()
         showStartpointMetrics(),
         /*worst_by_startpoint=*/false);
   }
-  const size_t failing_endpoint_count
-      = target_collector_->getViolatingEndpoints().size();
+  failing_endpoint_count = target_collector_->getViolatingEndpoints().size();
 
   // -repair_tns and the WNS tail visit only the worst endpoints, so the batch
   // and the evaluation chunks are sized on that subset.
@@ -539,13 +551,7 @@ SetupParallelEvalPolicy::collectTargetEndpoints()
     target_endpoints
         = std::min(target_endpoints, static_cast<size_t>(tail_.endpoints()));
   }
-
-  const int batch_cap = effectiveBatchCap(target_endpoints);
-  stall_.beginBatch(batch_cap, failing_endpoint_count);
-  RepairSetupProfiler::event("batch_fep_at_collect", failing_endpoint_count);
-  RepairSetupProfiler::event("batch_effective_cap", batch_cap);
-
-  return {.target_endpoints = target_endpoints, .batch_cap = batch_cap};
+  return target_endpoints;
 }
 
 SetupParallelEvalPolicy::BatchPool SetupParallelEvalPolicy::evaluateTargets(
@@ -1271,7 +1277,7 @@ void SetupParallelEvalPolicy::saveBatchCheckpoint(const sta::Slack wns,
 
 std::vector<MoveCandidate*> SetupParallelEvalPolicy::findBatchCulprits(
     const sta::Slack pre_batch_wns,
-    std::vector<MoveCandidate*>& spared) const
+    std::vector<MoveCandidate*>& spared)
 {
   const ProfileScope profile("qor_collection");
   std::vector<MoveCandidate*> culprits;
@@ -1623,6 +1629,28 @@ void SetupParallelEvalPolicy::rollBackJournal()
   tentative_moves_ = 0;
 }
 
+void SetupParallelEvalPolicy::resetRetryState()
+{
+  tabu_.reset(resizer_.dbNetwork());
+  checkpoint_misses_ = 0;
+}
+
+bool SetupParallelEvalPolicy::batchStalled(const char*& reason) const
+{
+  if (stall_.windowStalled()) {
+    reason = "stalled_window";
+    return true;
+  }
+
+  const StallMonitor::Stall stall = stall_.stall();
+  if (stall != StallMonitor::Stall::kNone) {
+    reason = stall == StallMonitor::Stall::kMoves ? "stalled_moves"
+                                                  : "stalled_batches";
+    return true;
+  }
+  return false;
+}
+
 void SetupParallelEvalPolicy::applyStopRules(const int batch_moves)
 {
   if (finishIfNoSetupViolations()) {
@@ -1647,15 +1675,9 @@ void SetupParallelEvalPolicy::applyStopRules(const int batch_moves)
     return;
   }
 
-  if (stall_.windowStalled()) {
-    startTailOrFinish("stalled_window");
-    return;
-  }
-
-  const StallMonitor::Stall stall = stall_.stall();
-  if (stall != StallMonitor::Stall::kNone) {
-    startTailOrFinish(stall == StallMonitor::Stall::kMoves ? "stalled_moves"
-                                                           : "stalled_batches");
+  const char* stall_reason = nullptr;
+  if (batchStalled(stall_reason)) {
+    startTailOrFinish(stall_reason);
     return;
   }
 

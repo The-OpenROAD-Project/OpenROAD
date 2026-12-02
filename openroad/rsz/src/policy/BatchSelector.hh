@@ -72,13 +72,19 @@ class BatchSelector
                         bool reserve_worst) const;
 
  private:
-  // The batch under construction: the selection, the impacts of its members
-  // for the conflict checks and the candidates already admitted.
+  // The batch under construction: the selection, the candidates already
+  // admitted, and what its members change, so a candidate is checked against
+  // the whole batch at once.
   struct Admission
   {
     BatchSelection selection;
-    std::vector<const MoveImpact*> impacts;
     std::unordered_set<const BatchCandidate*> taken;
+    std::unordered_set<const sta::Instance*> write_instances;
+    std::unordered_set<const sta::Net*> write_nets;
+    std::unordered_set<const sta::Pin*> reconnect_pins;
+    std::unordered_set<const sta::Instance*> reconnect_instances;
+    std::unordered_set<const sta::Instance*> timing_effect_instances;
+    std::unordered_set<const sta::Net*> timing_effect_nets;
   };
 
   // Takes one candidate when it does not conflict with the batch.
@@ -101,12 +107,6 @@ class BatchSelector
   // are in the batch, not the order they are applied in.
   static void orderByScore(const std::vector<BatchCandidate>& candidates,
                            BatchSelection& selection);
-  // Returns the first write or reconnect conflict between two moves.
-  static BatchConflictReason hardConflict(const MoveImpact& selected,
-                                          const MoveImpact& candidate);
-  // Tests whether the candidate's estimate read timing changed by a member.
-  static bool dependsOn(const MoveImpact& candidate,
-                        const MoveImpact& selected);
 
   // Score floor and worst-endpoint reserve used for each selection.
   BatchSelectorConfig config_;
