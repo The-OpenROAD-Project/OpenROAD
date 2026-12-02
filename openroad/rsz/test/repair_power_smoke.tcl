@@ -1,6 +1,6 @@
 # repair_power and repair_timing -repair_power binding: options reach the
-# command, cells move to a higher VT, and invalid arguments produce the
-# expected diagnostics.  Behavior is tested in cpp/TestRepairPower.cc.
+# command, cells move to a higher VT, a VT budget holds, and invalid arguments
+# produce the expected diagnostics.  Behavior is tested in cpp/TestRepairPower.cc.
 source "helpers.tcl"
 source asap7/asap7.vars
 foreach vt {RVT LVT SLVT} {
@@ -38,8 +38,13 @@ puts "slvt before: [slvt_count]"
 repair_power -setup_margin 1 -hold_margin 1 -verbose
 puts "slvt after repair_power: [slvt_count]"
 
-repair_timing -repair_power
-puts "slvt after repair_timing -repair_power: [slvt_count]"
+repair_timing -repair_power -vt_budget {*_ASAP7_75t_SL 3}
+puts "slvt after repair_timing -repair_power -vt_budget: [slvt_count]"
 
+catch { repair_power -vt_budget *_ASAP7_75t_SL } err
+puts $err
+catch { repair_power -vt_budget {NO_SUCH_CELL 10} } err
+puts $err
 catch { repair_timing -recover_power 10 -repair_power } err
 puts $err
+repair_timing -setup -vt_budget {*_ASAP7_75t_SL 3}

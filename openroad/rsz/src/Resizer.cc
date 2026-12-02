@@ -45,6 +45,7 @@
 #include "ResizerObserver.hh"
 #include "SkewBudget.hh"
 #include "SwapPinsEquivalence.hh"
+#include "VtBudget.hh"
 #include "boost/functional/hash.hpp"
 #include "boost/multi_array.hpp"
 #include "db_sta/dbSta.hh"
@@ -5867,7 +5868,8 @@ bool Resizer::repairSetup(double setup_margin,
 
 void Resizer::repairPower(const double setup_margin,
                           const double hold_margin,
-                          const bool verbose)
+                          const bool verbose,
+                          const std::vector<VtBudget>& vt_budgets)
 {
   utl::Timer timer;
   const auto design_power = [this] {
@@ -5890,8 +5892,8 @@ void Resizer::repairPower(const double setup_margin,
   // earlier commands for both Tcl and C++/Python callers.
   utl::SetAndRestore<double> max_area_guard(max_area_, 0.0);
 
-  // Run the preamble first so checkLibertyForAllCorners marks missing-corner
-  // cells dont_use before the VT equivalence tables are built.
+  // Run preamble before initial VT budget counting so checkLibertyForAllCorners
+  // marks missing-corner cells dont_use before VT equivalence tables are built.
   runRepairSetupPreamble();
 
   const sta::MinMax* max = sta::MinMax::max();
@@ -5910,9 +5912,18 @@ void Resizer::repairPower(const double setup_margin,
   config.power_entry_contract = entry_contract;
   config.verbose = verbose;
   config.phases = "POWER";
+  config.vt_budgets = vt_budgets;
+  VtBudgetCounts budget_counts(vt_budgets, false);
+  budget_counts.count(*this);
+  reportVtBudgets(*this, budget_counts, false);
+  if (!budget_counts.met()) {
+    config.vt_budget_relaxed_setup = lowerVtBudgets(*this, config);
+  }
   rsz::Optimizer optimizer(this);
   optimizer.configure(config);
   optimizer.run();
+  budget_counts.count(*this);
+  reportVtBudgets(*this, budget_counts, true);
 
   logger_->info(RSZ, 3262, "Runtime: {:.2f}s", timer.elapsed());
   // The swaps invalidate the activities, and propagating them again is slow

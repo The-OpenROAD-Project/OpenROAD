@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -25,6 +26,7 @@
 #include "RepairSetupContext.hh"
 #include "RepairTargetCollector.hh"
 #include "SetupParallelEvalPolicy.hh"
+#include "fmt/format.h"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
 #include "sta/Fuzzy.hh"
@@ -42,6 +44,7 @@
 #include "sta/SearchPred.hh"
 #include "sta/TimingRole.hh"
 #include "sta/Transition.hh"
+#include "sta/Units.hh"
 #include "utl/Logger.h"
 
 namespace rsz {
@@ -52,9 +55,16 @@ PowerParallelEvalPolicy::PowerParallelEvalPolicy(
     RepairSetupContext& setup_context,
     const OptimizerRunConfig& config)
     : SetupParallelEvalPolicy(resizer, committer, setup_context, config),
+      vt_budget_(config.vt_budgets, config.vt_budget_run),
+      // Past the setup contract the floor is the contract; a VT budget run
+      // there spends the whole room.
       swap_limits_{
           .setup_floor = static_cast<float>(config.setup_slack_margin),
           .hold_margin = static_cast<float>(config.hold_slack_margin),
+          .slack_ratio = config.vt_budget_ws.has_value()
+                             ? 1.0f
+                             : PowerSwapCandidate::kSlackRatio,
+          .cheapest_first = config.vt_budget_run,
       }
 {
   ParallelEvalPolicyConfig& pe = policy_config_.parallel_eval;
@@ -82,7 +92,17 @@ bool PowerParallelEvalPolicy::start()
   target_collector_->setRecordCritPathLoadPins(false);
   start_contract_ = measureContract();
   if (config_.power_entry_contract != nullptr) {
-    start_contract_ = *config_.power_entry_contract;
+    const TimingContract& entry = *config_.power_entry_contract;
+    if (config_.vt_budget_relaxed_setup) {
+      start_contract_.hold_ws = entry.hold_ws;
+      start_contract_.hold_tns = entry.hold_tns;
+    } else {
+      start_contract_ = entry;
+    }
+  }
+  if (config_.vt_budget_ws.has_value()) {
+    uniform_setup_floor_ = true;
+    setBudgetFloor(0.0);
   }
   if (move_sequence_.empty()) {
     logger_->warn(utl::RSZ,
@@ -91,7 +111,10 @@ bool PowerParallelEvalPolicy::start()
     markRunComplete(false);
     return true;
   }
-  power_model_.init();
+  vt_budget_.count(resizer_);
+  if (!vt_budget_.lowering()) {
+    power_model_.init();
+  }
   return true;
 }
 
@@ -99,20 +122,58 @@ void PowerParallelEvalPolicy::iterate()
 {
   const int committed_before = committedMoves();
   const int batch_before = batchIndex();
+  const int excess_before = vt_budget_.excess();
+  const double floor_loss_before = budget_floor_loss_;
   batch_saved_ = 0.0f;
   SetupParallelEvalPolicy::iterate();
+  vt_budget_.count(resizer_);
   if (config_.verbose && batchIndex() > batch_before) {
+    const bool lowering = vt_budget_.lowering();
     logger_->report(
-        "Power batch {:4}: kept {:6} moves, {:7} in total, {} missed, saved "
-        "{:.3e} W",
+        "{} batch {:4}: kept {:6} moves, {:7} in total, {} missed{}",
+        lowering ? "VT budget" : "Power",
         batchIndex(),
         committedMoves() - committed_before,
         committedMoves(),
         checkpointMisses(),
-        batch_saved_);
+        lowering ? "" : fmt::format(", saved {:.3e} W", batch_saved_));
   }
   // A missed batch is the miss rules' to judge, not the stall rule's.
   if (converged_ || checkpointMisses() > 0) {
+    return;
+  }
+  if (vt_budget_.lowering()) {
+    if (vt_budget_.met()) {
+      markRunComplete(false);
+      return;
+    }
+    // startTailOrFinish() lowered the floor already: run a batch there first.
+    if (budget_floor_loss_ > floor_loss_before) {
+      vt_budget_stalls_ = 0;
+      return;
+    }
+    const int committed_in_batch = committedMoves() - committed_before;
+    const int excess_drop = excess_before - vt_budget_.excess();
+    const int expected_drop
+        = std::min(excess_before, std::max(1, last_batch_cap_));
+    const bool capped_or_saturated
+        = (committed_in_batch >= last_batch_cap_ && last_batch_cap_ > 0)
+          || last_batch_group_saturated_;
+    if (capped_or_saturated && excess_drop > 0) {
+      vt_budget_stalls_ = 0;
+      return;
+    }
+    if (excess_drop <= kStallRatio * expected_drop) {
+      ++vt_budget_stalls_;
+      if (excess_drop == 0 || vt_budget_stalls_ >= kVtBudgetStallBatches) {
+        vt_budget_stalls_ = 0;
+        if (!lowerBudgetFloor()) {
+          markRunComplete(false);
+        }
+      }
+    } else {
+      vt_budget_stalls_ = 0;
+    }
     return;
   }
 
@@ -153,12 +214,25 @@ size_t PowerParallelEvalPolicy::collectBatchEndpoints(
   savePreBatchSlews();
 
   collectSwappableDrivers();
+  while (swappable_drivers_.empty() && lowerBudgetFloor()) {
+    collectSwappableDrivers();
+  }
   worst_paths_.clear();
   // PowerVtSwapGenerator reads slew checks.
   sta_->checkSlewsPreamble();
 
   failing_endpoint_count = swappable_drivers_.size();
   return failing_endpoint_count;
+}
+
+int PowerParallelEvalPolicy::adjustBatchCap(int batch_cap)
+{
+  if (vt_budget_.lowering()) {
+    batch_cap = std::min(batch_cap, std::max(1, vt_budget_.excess()));
+  }
+  last_batch_cap_ = batch_cap;
+  last_batch_group_saturated_ = false;
+  return batch_cap;
 }
 
 void PowerParallelEvalPolicy::collectSwappableDrivers()
@@ -179,20 +253,21 @@ void PowerParallelEvalPolicy::collectSwappableDrivers()
     // One pin per instance: its tightest non-clock output.
     sta::Pin* tightest_pin = nullptr;
     float min_room = sta::INF;
-    float tightest_slack = sta::INF;
+    float tightest_sort_key = sta::INF;
     for (sta::Pin* pin : inst_drivers) {
       sta::Vertex* vertex = graph_->pinDrvrVertex(pin);
       const float slack = sta::delayAsFloat(sta_->slack(vertex, max_));
       const float room
           = slack < sta::INF ? slack - swap_limits_.setup_floor : sta::INF;
+      const float sort_key = uniform_setup_floor_ ? room : slack;
       if (tightest_pin == nullptr || room < min_room) {
         tightest_pin = pin;
         min_room = room;
-        tightest_slack = slack;
+        tightest_sort_key = sort_key;
       }
     }
     if (tightest_pin != nullptr && min_room > 0.0f) {
-      drivers.emplace_back(tightest_pin, tightest_slack);
+      drivers.emplace_back(tightest_pin, tightest_sort_key);
     }
   }
   std::ranges::stable_sort(drivers, [](const auto& a, const auto& b) {
@@ -204,12 +279,62 @@ void PowerParallelEvalPolicy::collectSwappableDrivers()
   }
 }
 
+void PowerParallelEvalPolicy::setBudgetFloor(const double loss)
+{
+  if (!config_.vt_budget_ws.has_value()) {
+    return;
+  }
+  budget_floor_loss_ = loss;
+  const float period = referencePeriod();
+  const float below = period < sta::INF ? loss / 100.0 * period : 0.0f;
+  const float floor = std::min(*config_.vt_budget_ws,
+                               static_cast<float>(config_.setup_slack_margin))
+                      - below;
+  swap_limits_.setup_floor = floor;
+  const sta::Unit* time_unit = sta_->units()->timeUnit();
+  logger_->info(utl::RSZ,
+                3267,
+                "VT budget: every endpoint may fall to setup slack {}{}.",
+                time_unit->asString(floor),
+                time_unit->scaleAbbrevSuffix());
+}
+
+bool PowerParallelEvalPolicy::lowerBudgetFloor()
+{
+  const float period = referencePeriod();
+  if (!config_.vt_budget_ws.has_value() || budget_floor_loss_ >= 100.0
+      || period <= 0.0f || period >= sta::INF) {
+    return false;
+  }
+  // Fine steps first, then half again each time.
+  setBudgetFloor(
+      budget_floor_loss_ == 0.0
+          ? 1.0
+          : std::min(100.0,
+                     std::max(budget_floor_loss_ + 1.0,
+                              std::round(budget_floor_loss_ * 1.5))));
+  // The room grew, so previously rejected, tabued, and excluded swaps may fit.
+  rejected_.clear();
+  resetRetryState();
+  vt_budget_stalls_ = 0;
+  return true;
+}
+
+void PowerParallelEvalPolicy::startTailOrFinish(const char* reason)
+{
+  if (vt_budget_.lowering() && !vt_budget_.met() && lowerBudgetFloor()) {
+    return;
+  }
+  SetupParallelEvalPolicy::startTailOrFinish(reason);
+}
+
 bool PowerParallelEvalPolicy::canSwap(const sta::Instance* inst) const
 {
   sta::LibertyCell* from = network_->libertyCell(inst);
   return std::ranges::any_of(higherVtCells(resizer_, from),
                              [&](const sta::LibertyCell* cell) {
-                               return !isRejected(rejected_, inst, cell);
+                               return !isRejected(rejected_, inst, cell)
+                                      && vt_budget_.admits(from, cell);
                              });
 }
 
@@ -324,7 +449,7 @@ void PowerParallelEvalPolicy::buildMoveGenerators(
   for (const MoveType type : move_types) {
     if (type == MoveType::kVtSwap) {
       auto generator = std::make_unique<PowerVtSwapGenerator>(
-          context, power_model_, rejected_, swap_limits_);
+          context, power_model_, rejected_, vt_budget_, swap_limits_);
       power_generator_ = generator.get();
       move_generators_.push_back(std::move(generator));
     }
@@ -376,6 +501,9 @@ bool tnsKept(const sta::Slack tns,
 
 bool PowerParallelEvalPolicy::setupKept(const TimingContract& now) const
 {
+  if (uniform_setup_floor_) {
+    return brokenEndpoints(now, max_).empty();
+  }
   return wsKept(
              now.setup_ws, start_contract_.setup_ws, config_.setup_slack_margin)
          && tnsKept(now.setup_tns, start_contract_.setup_tns, kTnsTolerance);
@@ -398,6 +526,18 @@ std::vector<sta::Vertex*> PowerParallelEvalPolicy::brokenEndpoints(
     const sta::MinMax* min_max) const
 {
   const bool hold = min_max == sta::MinMax::min();
+  if (!hold && uniform_setup_floor_) {
+    std::vector<sta::Vertex*> broken;
+    for (const auto& [pin, before] : pre_batch_endpoints_) {
+      sta::Vertex* vertex = graph_->pinLoadVertex(pin);
+      if (vertex != nullptr
+          && sta::delayAsFloat(sta_->slack(vertex, max_))
+                 < swap_limits_.setup_floor - kSlackNoise) {
+        broken.push_back(vertex);
+      }
+    }
+    return broken;
+  }
   const float margin
       = hold ? config_.hold_slack_margin : config_.setup_slack_margin;
   const float ws_bound
@@ -753,8 +893,10 @@ std::vector<MoveCandidate*> PowerParallelEvalPolicy::findBatchCulprits(
   const bool setup_failed = !setupKept(now);
   const bool hold_failed = !holdKept(now);
   const float side_floor
-      = std::min(static_cast<float>(config_.setup_slack_margin),
-                 sta::delayAsFloat(pre_batch_wns));
+      = uniform_setup_floor_
+            ? swap_limits_.setup_floor
+            : std::min(static_cast<float>(config_.setup_slack_margin),
+                       sta::delayAsFloat(pre_batch_wns));
   const auto side_broke
       = [&](const sta::Pin* pin) { return setupBelow(pin, side_floor); };
   const float hold_floor
@@ -908,6 +1050,8 @@ void PowerParallelEvalPolicy::finish()
 
 void PowerParallelEvalPolicy::selectBatch(BatchPool& pool, const int batch_cap)
 {
+  last_batch_cap_ = batch_cap;
+  last_batch_group_saturated_ = false;
   // The budgets turn some of the best scores away, so the selection takes
   // twice the cap and the cap applies to the admitted moves.
   for (const TargetEvaluation& evaluation : pool.evaluations) {
@@ -928,6 +1072,8 @@ void PowerParallelEvalPolicy::selectBatch(BatchPool& pool, const int batch_cap)
   std::unordered_map<sta::Vertex*, std::vector<size_t>> covering;
   std::vector<float> remaining;
   std::vector<size_t> admitted;
+  // The VT budgets with the admitted swaps.
+  VtBudgetCounts vt_budget = vt_budget_;
   for (const size_t index : pool.selection.evaluation_indices) {
     if (std::cmp_greater_equal(admitted.size(), batch_cap)) {
       break;
@@ -957,6 +1103,12 @@ void PowerParallelEvalPolicy::selectBatch(BatchPool& pool, const int batch_cap)
         })) {
       continue;
     }
+    const sta::LibertyCell* from = network_->libertyCell(target.inst(resizer_));
+    if (!vt_budget.admits(from, candidate.candidateCell())) {
+      last_batch_group_saturated_ = true;
+      continue;
+    }
+    vt_budget.move(from, candidate.candidateCell());
     for (const size_t move : covered_by) {
       remaining[move] -= cost;
     }

@@ -16,6 +16,7 @@
 #include "PowerVtSwapGenerator.hh"
 #include "RepairSetupContext.hh"
 #include "SetupParallelEvalPolicy.hh"
+#include "VtBudget.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
 
@@ -29,7 +30,8 @@ using InstMoves = std::unordered_map<const sta::Instance*, MoveCandidate*>;
 // repair_power: PARALLEL_EVAL batches of VT swaps that spend positive setup
 // slack for less power.  A batch is kept while setup and hold WS stay above
 // their margins, or no worse than at the start below them, and their TNS
-// within kTnsTolerance of the start.
+// within kTnsTolerance of the start.  A VT budget run takes the swaps that
+// bring the budgets down, cheapest first, and ends once they hold.
 class PowerParallelEvalPolicy : public SetupParallelEvalPolicy
 {
  public:
@@ -40,7 +42,7 @@ class PowerParallelEvalPolicy : public SetupParallelEvalPolicy
 
   const char* name() const override { return "PowerParallelEvalPolicy"; }
   bool start() override;
-  // Adds the saved-power stop rule.
+  // Adds the saved-power and VT budget stop rules.
   void iterate() override;
   // With debug repair_power 1, the power the slack budget left.
   void finish() override;
@@ -57,6 +59,7 @@ class PowerParallelEvalPolicy : public SetupParallelEvalPolicy
   // The driver pins of the instances that can still swap with slack above
   // their floor, most room first.
   size_t collectBatchEndpoints(size_t& failing_endpoint_count) override;
+  int adjustBatchCap(int batch_cap) override;
   // Each driver pin on its own worst path.
   std::vector<Target> collectTargets(
       size_t begin_endpoint,
@@ -86,6 +89,10 @@ class PowerParallelEvalPolicy : public SetupParallelEvalPolicy
       sta::Slack pre_batch_wns,
       std::vector<MoveCandidate*>& spared) override;
 
+  // === Stop rules ===========================================================
+  // A VT budget run lowers its floor instead.
+  void startTailOrFinish(const char* reason) override;
+
  private:
   struct BrokenPathMoves
   {
@@ -105,13 +112,21 @@ class PowerParallelEvalPolicy : public SetupParallelEvalPolicy
   // an endpoint.
   const std::vector<sta::Vertex*>& worstPathDrivers(sta::Vertex* driver) const;
 
+  // === VT budget floor ======================================================
+  // A VT budget run past the setup contract: every endpoint may fall loss
+  // percent of the clock period below the lower of the margin and the start
+  // WS.
+  void setBudgetFloor(double loss);
+  // Lowers that floor a step and forgets the rejects; false at the last step.
+  bool lowerBudgetFloor();
+
   // === Contract =============================================================
   TimingContract measureContract() const;
   bool setupKept(const TimingContract& now) const;
   bool holdKept(const TimingContract& now) const;
   // The endpoints below the WS bound of the min_max contract, then those that
   // lost the most slack below zero until they cover the TNS past the
-  // tolerance.
+  // tolerance.  Under a uniform budget floor, the endpoints below it.
   std::vector<sta::Vertex*> brokenEndpoints(const TimingContract& now,
                                             const sta::MinMax* min_max) const;
 
@@ -155,8 +170,18 @@ class PowerParallelEvalPolicy : public SetupParallelEvalPolicy
   // === State ================================================================
   PowerModel power_model_{resizer_};
   PowerVtSwapGenerator* power_generator_{nullptr};
+  // Counted at the start and after every batch.
+  VtBudgetCounts vt_budget_;
+  // Percent of the clock period the budget floor is below the start WS.
+  double budget_floor_loss_{0.0};
+  int last_batch_cap_{0};
+  bool last_batch_group_saturated_{false};
+  int vt_budget_stalls_{0};
   // Shared with PowerVtSwapGenerator and PowerSwapCandidate.
   PowerSwapLimits swap_limits_;
+  // True during a relaxed VT budget run: every endpoint shares
+  // swap_limits_.setup_floor instead of the global WS/TNS contract.
+  bool uniform_setup_floor_{false};
   // Swaps whose estimate failed for a lasting reason, misestimated culprits
   // and slew sources.
   RejectedSwaps rejected_;
@@ -188,6 +213,7 @@ class PowerParallelEvalPolicy : public SetupParallelEvalPolicy
   // The run stops once the last kStallBatches saved batches together saved at
   // most kStallRatio of what the run saved.
   static constexpr size_t kStallBatches = 4;
+  static constexpr int kVtBudgetStallBatches = 2;
   static constexpr float kStallRatio = 0.01f;
 };
 

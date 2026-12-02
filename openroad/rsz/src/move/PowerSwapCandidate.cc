@@ -173,7 +173,8 @@ Estimate PowerSwapCandidate::estimate()
     return rejected(kBudgetReason);
   }
   cost_ = cost;
-  estimate.score = power_gain_ / std::max(cost, kMinCost);
+  estimate.score = (limits_.cheapest_first ? 1.0f : power_gain_)
+                   / std::max(cost, kMinCost);
   estimate.reason = failReasonName(FailReason::kEstimateLegal);
   return estimate;
 }

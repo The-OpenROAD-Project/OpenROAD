@@ -43,7 +43,8 @@ struct SlewHeadroom
 };
 
 // Run-level limits shared from PowerParallelEvalPolicy through
-// PowerVtSwapGenerator to each PowerSwapCandidate.
+// PowerVtSwapGenerator to each PowerSwapCandidate.  cheapest_first scores by
+// slack spent alone (used while lowering over-limit VT budgets).
 struct PowerSwapLimits
 {
   // Share of the target's slack a swap, and the swaps admitted in series with
@@ -53,6 +54,7 @@ struct PowerSwapLimits
   float setup_floor{0.0f};
   float hold_margin{0.0f};
   float slack_ratio{kDefaultSlackRatio};
+  bool cheapest_first{false};
 };
 
 // Per-candidate inputs prepared by PowerVtSwapGenerator.

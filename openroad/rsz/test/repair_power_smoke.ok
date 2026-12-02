@@ -52,12 +52,29 @@ Power batch   33: kept      2 moves,     594 in total, 0 missed, saved 1.928e-07
 [INFO RSZ-3261] Power after: internal 0.0003086 W, switching 0.0001336 W, leakage 2.226e-07 W, total 0.0004424 W.
 slvt after repair_power: 13
 [INFO RSZ-3260] Power before: internal 0.0003086 W, switching 0.0001336 W, leakage 2.226e-07 W, total 0.0004424 W.
+[INFO RSZ-3265] VT budget 1: 13 of 366 logic cells (3.55%), limit 3%.
    Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
-    final |       0 |      61 |        0 |      0 |     0 |    +0.0% |   58.158 |        0.0 |      0 | resp_msg[13]
+    final |       0 |       3 |        0 |      0 |     0 |    +0.0% |   57.805 |        0.0 |      0 | resp_msg[13]
 ------------------------------------------------------------------------------------------------------------------------------
-[INFO RSZ-0051] Resized 61 instances: 0 up, 0 up match, 0 down, 61 VT
-slvt after repair_timing -repair_power: 8
+[INFO RSZ-0051] Resized 3 instances: 0 up, 0 up match, 0 down, 3 VT
+[INFO RSZ-3270] VT budget runs: setup WS 57.805 -> 57.805ps, TNS 0.000 -> 0.000ps.
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+    final |       0 |      58 |        0 |      0 |     0 |    +0.0% |   58.158 |        0.0 |      0 | resp_msg[13]
+------------------------------------------------------------------------------------------------------------------------------
+[INFO RSZ-0051] Resized 58 instances: 0 up, 0 up match, 0 down, 58 VT
+[INFO RSZ-3266] VT budget 1 met: 8 of 366 logic cells (2.19%).
+slvt after repair_timing -repair_power -vt_budget: 8
+[ERROR RSZ-3271] -vt_budget must be pairs of library cells and a percent.
+RSZ-3271
+[WARNING STA-0122] cell 'NO_SUCH_CELL' not found.
+[ERROR RSZ-3272] -vt_budget NO_SUCH_CELL matches no library cell.
+RSZ-3272
 [ERROR RSZ-3273] -recover_power and -repair_power cannot be used together.
 RSZ-3273
+[WARNING RSZ-3274] -vt_budget has no effect without -repair_power.
+[INFO RSZ-0100] Repair move sequence: UnbufferMove VtSwapMove SizeUpMove SwapPinsMove BufferMove CloneMove SplitLoadMove 
+[INFO RSZ-0098] No setup violations found

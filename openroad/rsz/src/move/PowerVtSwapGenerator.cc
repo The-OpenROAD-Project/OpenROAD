@@ -16,6 +16,7 @@
 #include "PowerModel.hh"
 #include "PowerSwapCandidate.hh"
 #include "RepairSetupProfiler.hh"
+#include "VtBudget.hh"
 #include "VtSwapMtGenerator.hh"
 #include "db_sta/dbSta.hh"
 #include "rsz/Resizer.hh"
@@ -105,10 +106,12 @@ std::vector<sta::Pin*> swappableDriverPins(Resizer& resizer,
 PowerVtSwapGenerator::PowerVtSwapGenerator(const GeneratorContext& context,
                                            PowerModel& power_model,
                                            const RejectedSwaps& rejected,
+                                           const VtBudgetCounts& vt_budget,
                                            const PowerSwapLimits& limits)
     : VtSwapMtGenerator(context),
       power_model_(power_model),
       rejected_(rejected),
+      vt_budget_(vt_budget),
       limits_(limits)
 {
 }
@@ -132,7 +135,9 @@ void PowerVtSwapGenerator::prepareInputs(Target& target) const
     float& side_floor = target.estimator_context->side_slack_floor;
     side_floor = std::min(side_floor, limits_.setup_floor);
   }
-  power_model_.prepare(target.inst(resizer_));
+  if (!vt_budget_.lowering()) {
+    power_model_.prepare(target.inst(resizer_));
+  }
 }
 
 std::vector<std::unique_ptr<MoveCandidate>> PowerVtSwapGenerator::generate(
@@ -147,7 +152,8 @@ std::vector<std::unique_ptr<MoveCandidate>> PowerVtSwapGenerator::generate(
       = headroom != slew_headroom_.end() ? headroom->second : SlewHeadroom{};
   for (sta::LibertyCell* candidate_cell :
        higherVtCells(resizer_, current_cell)) {
-    if (isRejected(rejected_, inst, candidate_cell)) {
+    if (isRejected(rejected_, inst, candidate_cell)
+        || !vt_budget_.admits(current_cell, candidate_cell)) {
       continue;
     }
     if (!resizer_.replacementFitsInputCapBudgets(inputCapBudgets(target),
@@ -156,8 +162,10 @@ std::vector<std::unique_ptr<MoveCandidate>> PowerVtSwapGenerator::generate(
           "max_cap_rejects", 1, moveName(MoveType::kVtSwap));
       continue;
     }
-    const float gain = power_model_.gain(inst, candidate_cell);
-    if (gain > 0.0f) {
+    const bool lowering = vt_budget_.lowering();
+    const float gain
+        = lowering ? 0.0f : power_model_.gain(inst, candidate_cell);
+    if (lowering || gain > 0.0f) {
       candidates.push_back(std::make_unique<PowerSwapCandidate>(
           resizer_,
           target,

@@ -11,6 +11,7 @@
 #include "OptimizerTypes.hh"
 #include "PowerModel.hh"
 #include "PowerSwapCandidate.hh"
+#include "VtBudget.hh"
 #include "VtSwapMtGenerator.hh"
 #include "rsz/Resizer.hh"
 #include "sta/NetworkClass.hh"
@@ -49,13 +50,15 @@ std::vector<sta::Pin*> swappableDriverPins(Resizer& resizer,
                                            sta::Instance* inst);
 
 // The repair_power form of VtSwapMt: every higher VT of the same size, which
-// leaks less and spends the target's slack.
+// leaks less and spends the target's slack.  A VT budget run ranks them by
+// the slack they spend alone.
 class PowerVtSwapGenerator : public VtSwapMtGenerator
 {
  public:
   PowerVtSwapGenerator(const GeneratorContext& context,
                        PowerModel& power_model,
                        const RejectedSwaps& rejected,
+                       const VtBudgetCounts& vt_budget,
                        const PowerSwapLimits& limits);
 
   void clearBatchState() { slew_headroom_.clear(); }
@@ -74,6 +77,7 @@ class PowerVtSwapGenerator : public VtSwapMtGenerator
 
   PowerModel& power_model_;
   const RejectedSwaps& rejected_;
+  const VtBudgetCounts& vt_budget_;
   const PowerSwapLimits& limits_;
   mutable std::unordered_map<const sta::Pin*, SlewHeadroom> slew_headroom_;
 };

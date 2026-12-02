@@ -630,6 +630,14 @@ struct OptimizerRunConfig
   double hold_slack_margin{0.0};
   bool repair_power{false};
   std::shared_ptr<const TimingContract> power_entry_contract;
+  // The -vt_budget runs went past the setup contract: keep only the entry
+  // hold contract.
+  bool vt_budget_relaxed_setup{false};
+  std::vector<VtBudget> vt_budgets;
+  // Bring the budgets down instead of saving power, every endpoint allowed
+  // to fall to vt_budget_ws when set.
+  bool vt_budget_run{false};
+  std::optional<float> vt_budget_ws;
 
   double repair_tns_end_percent{1.0};
   int max_iterations{0};
