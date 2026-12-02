@@ -878,11 +878,11 @@ bool PlacementDRC::checkEdgeSpacing(const Node* cell,
   // Get the real grid coordinates from the grid indices.
   DbuX x_real = gridToDbu(x, grid_->getSiteWidth());
   DbuY y_real = grid_->gridYToDbu(y);
-  for (const auto& edge1 : master->getEdges()) {
+  for (const auto& edge1 : master->getEdges(orient)) {
     int max_spc = getMaxSpacing(edge1.getEdgeType())
                   + 1;  // +1 to account for EXACT rules
-    odb::Rect edge1_box = cell_edges::transformEdgeRect(
-        edge1.getBBox(), cell, x_real, y_real, orient);
+    odb::Rect edge1_box = edge1.getBBox();
+    edge1_box.moveDelta(x_real.v, y_real.v);
     bool is_vertical_edge = edge1_box.getDir() == odb::vertical;
     odb::Rect query_rect = cell_edges::getQueryRect(edge1_box, max_spc);
     GridX xMin = grid_->gridX(DbuX(query_rect.xMin()));
@@ -909,16 +909,12 @@ bool PlacementDRC::checkEdgeSpacing(const Node* cell,
         if (master2 == nullptr) {
           continue;
         }
-        for (const auto& edge2 : master2->getEdges()) {
+        for (const auto& edge2 : master2->getEdges(cell2->getOrient())) {
           auto spc_entry
               = edge_spacing_table_[edge1.getEdgeType()][edge2.getEdgeType()];
           int spc = spc_entry.spc;
-          odb::Rect edge2_box
-              = cell_edges::transformEdgeRect(edge2.getBBox(),
-                                              cell2,
-                                              cell2->getLeft(),
-                                              cell2->getBottom(),
-                                              cell2->getOrient());
+          odb::Rect edge2_box = edge2.getBBox();
+          edge2_box.moveDelta(cell2->getLeft().v, cell2->getBottom().v);
           if (edge1_box.getDir() != edge2_box.getDir()) {
             // Skip if edges are not parallel.
             continue;
@@ -1233,7 +1229,7 @@ bool PlacementDRC::checkPadding(const Node* cell, const GridRect& rect) const
       if (hasPaddingConflict(cell, pixel->cell)) {
         return false;
       }
-      if (hasPaddingConflict(cell, pixel->padding_reserved_by)) {
+      if (hasPaddingConflict(cell, grid_->paddingReservedBy(pixel))) {
         return false;
       }
     }
@@ -1302,6 +1298,7 @@ void PlacementDRC::makeCellEdgeSpacingTable(odb::dbTech* tech)
     edge_spacing_table_[i].resize(size, EdgeSpacingEntry(0, false, false));
   }
   // Fill Table
+  max_edge_spacing_.assign(size, 0);
   for (auto rule : spacing_rules) {
     std::string first_edge = rule->getFirstEdgeType();
     std::string second_edge = rule->getSecondEdgeType();
@@ -1313,6 +1310,8 @@ void PlacementDRC::makeCellEdgeSpacingTable(odb::dbTech* tech)
     const int idx2 = edge_types_indices_[second_edge];
     edge_spacing_table_[idx1][idx2] = entry;
     edge_spacing_table_[idx2][idx1] = entry;
+    max_edge_spacing_[idx1] = std::max(max_edge_spacing_[idx1], spc);
+    max_edge_spacing_[idx2] = std::max(max_edge_spacing_[idx2], spc);
   }
 }
 
@@ -1325,9 +1324,7 @@ bool PlacementDRC::hasCellEdgeSpacingTable() const
 // Get the maximum spacing for a given edge type index
 int PlacementDRC::getMaxSpacing(const int edge_type_idx) const
 {
-  return std::max_element(edge_spacing_table_[edge_type_idx].begin(),
-                          edge_spacing_table_[edge_type_idx].end())
-      ->spc;
+  return max_edge_spacing_[edge_type_idx];
 }
 
 // Get the index of an edge type from its name
