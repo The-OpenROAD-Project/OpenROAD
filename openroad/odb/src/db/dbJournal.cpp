@@ -2486,9 +2486,11 @@ dbJournal::InstAccessPoints dbJournal::getAccessPoints(dbInst* inst)
     const _dbITerm* iterm = block->iterm_tbl_->getPtr(iterm_id);
     std::vector<std::pair<uint32_t, uint32_t>>& iterm_aps
         = aps.iterm_aps.emplace_back();
-    for (const auto& [pin_id, ap_id] : iterm->aps_) {
-      if (ap_id.isValid()) {
-        iterm_aps.emplace_back(pin_id.id(), ap_id.id());
+    if (const _dbITerm::ApsMap* iterm_ap_map = iterm->aps()) {
+      for (const auto& [pin_id, ap_id] : *iterm_ap_map) {
+        if (ap_id.isValid()) {
+          iterm_aps.emplace_back(pin_id.id(), ap_id.id());
+        }
       }
     }
   }
@@ -2576,7 +2578,7 @@ void dbJournal::popAccessPoints(dbInst* inst, const bool restore)
   for (const SavedAccessPoint& ap : saved) {
     _dbITerm* iterm
         = block->iterm_tbl_->getPtr(inst_impl->iterms_[ap.iterm_idx]);
-    iterm->aps_[dbId<_dbMPin>(ap.pin_id)] = dbId<_dbAccessPoint>(ap.ap_id);
+    iterm->makeAps()[dbId<_dbMPin>(ap.pin_id)] = dbId<_dbAccessPoint>(ap.ap_id);
     auto& ap_iterms = block->ap_tbl_->getPtr(ap.ap_id)->iterms_;
     auto pos = std::ranges::lower_bound(
         ap_iterms, iterm->getOID(), {}, &dbId<_dbITerm>::id);

@@ -77,11 +77,10 @@ bool _dbITerm::operator==(const _dbITerm& rhs) const
     return false;
   }
 
-  if (aps_ != rhs.aps_) {
-    return false;
-  }
-
-  return true;
+  static const ApsMap kNoAps;
+  const ApsMap& lhs_aps = aps() ? *aps() : kNoAps;
+  const ApsMap& rhs_aps = rhs.aps() ? *rhs.aps() : kNoAps;
+  return lhs_aps == rhs_aps;
 }
 
 bool _dbITerm::operator<(const _dbITerm& rhs) const
@@ -121,6 +120,50 @@ void _dbITerm::resolveMTerm()
 _dbMTerm* _dbITerm::getMTerm() const
 {
   return mterm_;
+}
+
+const _dbITerm::ApsMap* _dbITerm::aps() const
+{
+  if (aps_idx_ == 0) {
+    return nullptr;
+  }
+  _dbBlock* block = static_cast<_dbBlock*>(getOwner());
+  return &block->iterm_aps_[aps_idx_ - 1];
+}
+
+_dbITerm::ApsMap* _dbITerm::aps()
+{
+  if (aps_idx_ == 0) {
+    return nullptr;
+  }
+  _dbBlock* block = static_cast<_dbBlock*>(getOwner());
+  return &block->iterm_aps_[aps_idx_ - 1];
+}
+
+_dbITerm::ApsMap& _dbITerm::makeAps()
+{
+  _dbBlock* block = static_cast<_dbBlock*>(getOwner());
+  if (aps_idx_ == 0) {
+    if (block->iterm_aps_free_.empty()) {
+      block->iterm_aps_.emplace_back();
+      aps_idx_ = block->iterm_aps_.size();
+    } else {
+      aps_idx_ = block->iterm_aps_free_.back() + 1;
+      block->iterm_aps_free_.pop_back();
+    }
+  }
+  return block->iterm_aps_[aps_idx_ - 1];
+}
+
+void _dbITerm::clearAps()
+{
+  if (aps_idx_ == 0) {
+    return;
+  }
+  _dbBlock* block = static_cast<_dbBlock*>(getOwner());
+  block->iterm_aps_[aps_idx_ - 1] = ApsMap();
+  block->iterm_aps_free_.push_back(aps_idx_ - 1);
+  aps_idx_ = 0;
 }
 
 _dbInst* _dbITerm::getInst() const
@@ -797,14 +840,15 @@ void dbITerm::setAccessPoint(dbMPin* pin, dbAccessPoint* ap)
 {
   _dbITerm* iterm = impl(this);
   if (ap != nullptr) {
-    iterm->aps_[pin->getImpl()->getOID()] = ap->getImpl()->getOID();
+    iterm->makeAps()[pin->getImpl()->getOID()] = ap->getImpl()->getOID();
     _dbAccessPoint* _ap = impl(ap);
     auto& iterms = _ap->iterms_;
     auto pos = std::ranges::lower_bound(
         iterms, iterm->getOID(), {}, &dbId<_dbITerm>::id);
     iterms.insert(pos, iterm->getOID());
-  } else {
-    iterm->aps_[pin->getImpl()->getOID()] = dbId<_dbAccessPoint>();
+  } else if (_dbITerm::ApsMap* iterm_aps = iterm->aps()) {
+    // An iterm without a map has no access point for any pin already.
+    (*iterm_aps)[pin->getImpl()->getOID()] = dbId<_dbAccessPoint>();
   }
 
   _dbBlock* block = static_cast<_dbBlock*>(iterm->getOwner());
@@ -837,9 +881,11 @@ std::vector<dbAccessPoint*> dbITerm::getPrefAccessPoints() const
   const _dbITerm* iterm = impl(this);
   std::vector<std::pair<dbId<_dbMPin>, dbId<_dbAccessPoint>>> sorted_aps;
 
-  for (auto& [pin_id, ap_id] : iterm->aps_) {
-    if (ap_id.isValid()) {
-      sorted_aps.emplace_back(pin_id, ap_id);
+  if (const _dbITerm::ApsMap* iterm_aps = iterm->aps()) {
+    for (auto& [pin_id, ap_id] : *iterm_aps) {
+      if (ap_id.isValid()) {
+        sorted_aps.emplace_back(pin_id, ap_id);
+      }
     }
   }
   // sort to maintain iterator stability, and backwards compatibility with
@@ -865,14 +911,15 @@ void dbITerm::clearPrefAccessPoints()
   _dbITerm* iterm = impl(this);
   _dbBlock* block = static_cast<_dbBlock*>(iterm->getOwner());
   // Remove this iterm from each AP's back-reference list before clearing.
-  for (auto& [pin_id, ap_id] : iterm->aps_) {
-    if (ap_id.isValid()) {
-      auto* ap = block->ap_tbl_->getPtr(ap_id);
-      auto& iterms = ap->iterms_;
-      std::erase(iterms, iterm->getOID());
+  if (const _dbITerm::ApsMap* iterm_aps = iterm->aps()) {
+    for (const auto& [pin_id, ap_id] : *iterm_aps) {
+      if (ap_id.isValid()) {
+        auto* ap = block->ap_tbl_->getPtr(ap_id);
+        std::erase(ap->iterms_, iterm->getOID());
+      }
     }
   }
-  iterm->aps_.clear();
+  iterm->clearAps();
 }
 
 std::vector<std::pair<dbTechLayer*, Rect>> dbITerm::getGeometries() const
@@ -896,7 +943,9 @@ void _dbITerm::collectMemInfo(MemInfo& info) const
   info.cnt++;
   info.size += sizeof(*this);
 
-  info.children["aps"].add(aps_);
+  if (const ApsMap* iterm_aps = aps()) {
+    info.children["aps"].add(*iterm_aps);
+  }
 }
 
 }  // namespace odb

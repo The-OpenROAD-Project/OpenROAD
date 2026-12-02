@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <map>
+#include <utility>
 
 #include "boost/container/flat_map.hpp"
 #include "dbCore.h"
@@ -45,6 +46,9 @@ class _dbITerm : public _dbObject
     kFlags
   };
 
+  using ApsMap
+      = boost::container::flat_map<dbId<_dbMPin>, dbId<_dbAccessPoint>>;
+
   _dbITerm(_dbDatabase*);
   _dbITerm(_dbDatabase*, const _dbITerm& i);
 
@@ -56,6 +60,10 @@ class _dbITerm : public _dbObject
   _dbMTerm* getMTerm() const;
   _dbInst* getInst() const;
   void resolveMTerm();
+  const ApsMap* aps() const;
+  ApsMap* aps();
+  ApsMap& makeAps();
+  void clearAps();
 
   dbITermFlags flags_;
   uint32_t ext_id_;
@@ -68,7 +76,7 @@ class _dbITerm : public _dbObject
   dbId<_dbITerm> prev_modnet_iterm_;
   _dbMTerm* mterm_ = nullptr;  // not saved - cached pointer
   uint32_t sta_vertex_id_;     // not saved
-  boost::container::flat_map<dbId<_dbMPin>, dbId<_dbAccessPoint>> aps_;
+  uint32_t aps_idx_ = 0;       // not saved - 1 + slot in _dbBlock::iterm_aps_
 };
 
 inline _dbITerm::_dbITerm(_dbDatabase*)
@@ -111,7 +119,11 @@ inline dbOStream& operator<<(dbOStream& stream, const _dbITerm& iterm)
   stream << iterm.mnet_;
   stream << iterm.next_modnet_iterm_;
   stream << iterm.prev_modnet_iterm_;
-  stream << iterm.aps_;
+  if (const _dbITerm::ApsMap* aps = iterm.aps()) {
+    stream << *aps;
+  } else {
+    stream << _dbITerm::ApsMap();
+  }
   return stream;
 }
 
@@ -131,7 +143,11 @@ inline dbIStream& operator>>(dbIStream& stream, _dbITerm& iterm)
     stream >> iterm.next_modnet_iterm_;
     stream >> iterm.prev_modnet_iterm_;
   }
-  stream >> iterm.aps_;
+  _dbITerm::ApsMap aps;
+  stream >> aps;
+  if (!aps.empty()) {
+    iterm.makeAps() = std::move(aps);
+  }
   return stream;
 }
 
