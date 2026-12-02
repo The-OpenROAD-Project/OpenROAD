@@ -1708,6 +1708,9 @@ void FlexDRWorker::writeGCPatchesToDRWorker(
       auto origin = pwire->getOrigin();
       auto box = pwire->getOffsetBox();
       for (auto p : valid_indices) {
+        if (gridGraph_.getLayerNum(p.z()) != pwire->getLayerNum()) {
+          continue;
+        }
         odb::Point pp;
         gridGraph_.getPoint(pp, p.x(), p.y());
         frSquaredDistance path_length = odb::Point::squaredDistance(origin, pp);
@@ -1715,6 +1718,9 @@ void FlexDRWorker::writeGCPatchesToDRWorker(
           closest_dist = path_length;
           closest = pp;
         }
+      }
+      if (closest_dist == std::numeric_limits<frSquaredDistance>::max()) {
+        continue;
       }
       tmp_pwire->setOrigin(closest);
       tmp_pwire->setOffsetBox(
