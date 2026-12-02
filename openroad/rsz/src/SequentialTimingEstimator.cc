@@ -335,6 +335,10 @@ enum class PinDriver : uint8_t
   kIdealClock,
   // A gate: its table models replay the load change.
   kGate,
+  // A top-level port, which has no gate model: the port's drive resistance
+  // (set_driving_cell or set_drive; zero for an ideal input) moves the
+  // arrival with the load, and the slew stays.
+  kTopLevelPort,
   // An output of the flip-flop itself: the candidate replaces the driver too.
   // Each candidate's clock-to-output model replays the launch at the changed
   // load, from a launch clock prepared on its own clock path.
@@ -358,6 +362,8 @@ struct PreparedPinTiming
   float current_connected_input_cap{0.0f};
   float slew{0.0f};
   float delay_derate{1.0f};
+  // kTopLevelPort: the port's drive resistance.
+  float port_drive_resistance{0.0f};
 };
 
 struct PreparedSetupHoldCheck
@@ -724,7 +730,8 @@ bool prepareInput(const FlipFlopSwap& swap,
     return false;
   }
 
-  // A primary input without a gate model is usable only for unchanged load.
+  // An input that a wire does not reach has no driver to model; it is usable
+  // only for unchanged load.
   const sta::Path* driver_path = path->prevPath();
   if (driver_path == nullptr || path->prevArc(sta) == nullptr
       || !path->prevArc(sta)->role()->isWire()) {
@@ -737,9 +744,14 @@ bool prepareInput(const FlipFlopSwap& swap,
     return prepareOwnClkToQ(swap, driver_path, context);
   }
 
-  // A path that starts at the driver, such as a top-level port, is usable
-  // only for unchanged load.
+  // A path that starts at the driver: a top-level port drives the input at its
+  // drive resistance; any other start is usable only for unchanged load.
   if (driver_path->prevArc(sta) == nullptr) {
+    const sta::Pin* driver_pin = driver_path->pin(sta);
+    if (resizer.network()->isTopLevelPort(driver_pin)) {
+      context.driver = PinDriver::kTopLevelPort;
+      context.port_drive_resistance = resizer.driveResistance(driver_pin);
+    }
     return true;
   }
 
@@ -1120,6 +1132,9 @@ bool estimateInputTimingForCap(const PreparedPinTiming& context,
   }
 
   switch (context.driver) {
+    case PinDriver::kTopLevelPort:
+      arrival_delta = context.port_drive_resistance * delta_cap;
+      return true;
     case PinDriver::kGate:
       break;
     case PinDriver::kUnmodeled:

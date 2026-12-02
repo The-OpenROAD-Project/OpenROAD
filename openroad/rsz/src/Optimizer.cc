@@ -85,14 +85,6 @@ std::vector<std::string> appendImplicitCritVtSwapForLegacyPhases(
     // requested CRIT_VT_SWAP explicitly.
     effective_phase_names.emplace_back("CRIT_VT_SWAP");
   }
-  // PARALLEL_EVAL cannot score a capture register whose data input comes
-  // straight from a top-level port.  Close with the capture-register VT sweep
-  // unless a VT sweep is already in the pipeline.
-  if (containsPhase(effective_phase_names, "PARALLEL_EVAL")
-      && !containsPhase(effective_phase_names, "CRIT_VT_SWAP")
-      && !containsPhase(effective_phase_names, "CAPTURE_VT_SWAP")) {
-    effective_phase_names.emplace_back("CAPTURE_VT_SWAP");
-  }
   return effective_phase_names;
 }
 

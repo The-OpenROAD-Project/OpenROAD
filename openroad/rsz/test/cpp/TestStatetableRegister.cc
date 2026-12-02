@@ -274,9 +274,9 @@ TEST_F(TestResizerMtSequential, FaninSideLossSkipsOwnInputsScoredSequentially)
 }
 
 // A checked data input driven directly by a primary input port with no
-// set_driving_cell is modeled (prepareInput treats it as an unchanged-load
-// primary input), so the register still gets an estimator -- it is not
-// skipped for sizing.  The input slack is forced negative so the unscored
+// set_driving_cell is modeled (prepareInput gives the port its drive
+// resistance, zero here), so the register still gets an estimator -- it is
+// not skipped for sizing.  The input slack is forced negative so the unscored
 // check slack guard (>= 25 ps) cannot skip the D check; own.legal then shows
 // that the check was modeled.
 TEST_F(TestResizerMtSequential, PortDrivenDataInputWithoutDrivingCellIsModeled)
@@ -326,6 +326,79 @@ TEST_F(TestResizerMtSequential, PortDrivenDataInputWithoutDrivingCellIsModeled)
   const SequentialTimingEstimator::Result own
       = estimator->estimate(db_network_->findLibertyCell("DFF_X2"));
   EXPECT_TRUE(own.legal) << own.reason;
+}
+
+// A candidate with a larger input capacitance on a port-driven data input
+// moves the data arrival by the port's drive resistance times the
+// capacitance change.  The candidate gets the current cell's check models, so
+// the D setup slack, the cell's worst, loses that arrival change alone.
+TEST_F(TestResizerMtSequential, PortDrivenDataInputMovesByDriveResistance)
+{
+  prepareFlipFlop("DFF_X2");
+  ASSERT_FALSE(HasFatalFailure());
+  odb::dbInst* ff = block_->findInst("dq_seq");
+  ff->findITerm("D")->disconnect();
+  ff->findITerm("D")->connect(block_->findNet("path_in"));
+  sta::LibertyCell* current = db_network_->findLibertyCell("DFF_X2");
+  sta::LibertyCell* larger_d = db_network_->findLibertyCell("DFF_X1");
+  copyFlipFlopChecks(current, larger_d);
+  ASSERT_FALSE(HasFatalFailure());
+
+  // A large input delay makes D setup-critical: a later data arrival violates
+  // setup, and an earlier one would only cost hold slack, which has plenty.
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta_->setInputDelay(db_network_->findPin("path_in"),
+                      sta::RiseFallBoth::riseFall(),
+                      sdc->findClock("clk"),
+                      sta::RiseFall::rise(),
+                      nullptr,
+                      false,
+                      false,
+                      sta::MinMaxAll::all(),
+                      false,
+                      0.5e-9,
+                      sdc);
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+  ASSERT_LT(sta_->slack(
+                sta_->graph()->pinLoadVertex(db_network_->findPin("dq_seq/D")),
+                sta::MinMax::max()),
+            0.0f);
+
+  // DFF_X1 has the larger D capacitance in either transition.
+  float min_delta_cap = std::numeric_limits<float>::infinity();
+  float max_delta_cap = 0.0f;
+  for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+    const float cap
+        = larger_d->findLibertyPort("D")->capacitance(rf, sta::MinMax::max())
+          - current->findLibertyPort("D")->capacitance(rf, sta::MinMax::max());
+    ASSERT_GT(cap, 0.0f);
+    min_delta_cap = std::min(min_delta_cap, cap);
+    max_delta_cap = std::max(max_delta_cap, cap);
+  }
+
+  // An ideal input does not move with the load.  A 100 kOhm drive makes the
+  // data arrive later by the resistance times the dC of its transition, so
+  // the worst D check loses between the smaller and the larger product.
+  const Target target = makeTarget("out0", "dq_seq", "Q");
+  for (const float resistance : {0.0f, 100e3f}) {
+    sta_->setDriveResistance(db_network_->port(db_network_->findPin("path_in")),
+                             sta::RiseFallBoth::riseFall(),
+                             sta::MinMaxAll::all(),
+                             resistance,
+                             sdc);
+    sta_->updateTiming(true);
+    const std::shared_ptr<const SequentialTimingEstimator> estimator
+        = SequentialTimingEstimator::prepare(
+            resizer_, target, SideSlackRules{});
+    ASSERT_NE(estimator, nullptr);
+    const SequentialTimingEstimator::Result result
+        = estimator->estimate(larger_d);
+    // An unmodeled driver would leave the candidate unscorable instead.
+    EXPECT_EQ(result.reason, "sequential_estimate_legal");
+    EXPECT_GE(-result.gain, 0.999f * resistance * min_delta_cap - 1e-18f);
+    EXPECT_LE(-result.gain, 1.001f * resistance * max_delta_cap + 1e-18f);
+  }
 }
 
 }  // namespace rsz
