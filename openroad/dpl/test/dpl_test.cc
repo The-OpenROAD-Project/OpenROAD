@@ -1015,6 +1015,42 @@ TEST_F(FixedSupplyViaTest, QuietWrapperKeepsPdnDisabled)
   EXPECT_NO_THROW(dp_.checkPlacement(false));
 }
 
+TEST_F(CheckPlacementTest, MirroredOrientEdgeSpacing)
+{
+  odb::dbTech* tech = db_->getTech();
+  odb::dbCellEdgeSpacing* rule = odb::dbCellEdgeSpacing::create(tech);
+  rule->setFirstEdgeType("ETYPE_LEFT_ONLY");
+  rule->setSecondEdgeType("ETYPE_LEFT_ONLY");
+  rule->setSpacing(2 * kSiteWidth);
+
+  odb::dbMaster* master = lib_->findMaster("INV_X1");
+  ASSERT_NE(master, nullptr);
+  master->setFrozen();
+  odb::dbMasterEdgeType* left_edge = odb::dbMasterEdgeType::create(master);
+  left_edge->setEdgeDir(odb::dbMasterEdgeType::LEFT);
+  left_edge->setEdgeType("ETYPE_LEFT_ONLY");
+
+  // Under MY on the left cell, its LEFT edge mirrors to its right side,
+  // facing the right cell's unmirrored LEFT edge across a 1-site gap.
+  odb::dbInst* left_inst
+      = makeCell("INV_X1",
+                 "u_left",
+                 {kCoreX + 2 * kSiteWidth, kCoreY + kRowHeight},
+                 odb::dbPlacementStatus::PLACED);
+  left_inst->setOrient(odb::dbOrientType::MY);
+  left_inst->setLocation(kCoreX + 2 * kSiteWidth, kCoreY + kRowHeight);
+  makeCell("INV_X1",
+           "u_right",
+           {kCoreX + 4 * kSiteWidth, kCoreY + kRowHeight},
+           odb::dbPlacementStatus::PLACED);
+
+  EXPECT_EQ(runCheck(/*check_fixed=*/false, /*check_placeable=*/true),
+            "DPL-0033");
+  left_inst->setOrient(odb::dbOrientType::R0);
+  left_inst->setLocation(kCoreX + 2 * kSiteWidth, kCoreY + kRowHeight);
+  EXPECT_EQ(runCheck(/*check_fixed=*/false, /*check_placeable=*/true), "");
+}
+
 class SmallDisplacementHopelessTest : public tst::Nangate45Fixture
 {
  protected:
