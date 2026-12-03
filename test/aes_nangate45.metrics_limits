@@ -17,7 +17,7 @@
  ,"DRT::tns_max" : "-159.78298980232023"
  ,"DRT::clock_skew" : "0.044956140083060224"
  ,"DRT::max_slew_slack" : "0"
- ,"DRT::max_capacitance_slack" : "-32.46860914930617"
+ ,"DRT::max_capacitance_slack" : "-32.07440701180684"
  ,"DRT::max_fanout_slack" : "0"
  ,"DRT::clock_period" : "0.8109"
  ,"DRT::ANT::errors" : "0"

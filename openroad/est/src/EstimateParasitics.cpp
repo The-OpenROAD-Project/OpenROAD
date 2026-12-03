@@ -653,6 +653,101 @@ bool EstimateParasitics::haveEstimatedParasitics() const
   return parasitics_src_ != ParasiticsSrc::kNone;
 }
 
+void EstimateParasitics::updatePlacementParasitics()
+{
+  std::vector<std::pair<const sta::Pin*, const sta::Net*>> work;
+  work.reserve(parasitics_invalid_.size());
+  for (const sta::Net* net : parasitics_invalid_) {
+    if (isSkipNet(net)) {
+      continue;
+    }
+    //
+    // TODO: remove this check (we expect all to be flat net)
+    //
+    if (!db_network_->isFlat(net)) {
+      debugPrint(logger_,
+                 EST,
+                 "estimate_parasitics",
+                 1,
+                 "non-flat net {} is skipped",
+                 sdc_network_->pathName(net));
+      continue;
+    }
+    // Mirrors the filter in estimateWireParasitic() so the serial
+    // pre-creation below doesn't allocate entries for power/ground/special
+    // nets.
+    if (network_->isPower(net) || network_->isGround(net)
+        || db_network_->staToDb(net)->isSpecial()) {
+      continue;
+    }
+    const PinSet* drivers = network_->drivers(net);
+    if (drivers && !drivers->empty()) {
+      work.emplace_back(*drivers->begin(), net);
+    }
+  }
+
+  constexpr size_t kMinParallelNets = 32;
+  constexpr size_t kMinNetsPerThread = 4;
+  constexpr int kParallelChunkSize = 16;
+
+  // Fall back to serial when debug logging is active to keep log output
+  // ordered and avoid racing on logger formatting.
+  const int max_threads = logger_->debugCheck(EST, "estimate_parasitics", 1)
+                                  || logger_->debugCheck(EST, "steiner", 1)
+                              ? 1
+                              : sta_->threadCount();
+  if (max_threads <= 1 || work.size() < kMinParallelNets) {
+    for (const auto& [drvr_pin, net] : work) {
+      debugPrint(logger_,
+                 EST,
+                 "estimate_parasitics",
+                 1,
+                 "net {} para is estimated for placement",
+                 sdc_network_->pathName(net));
+      estimateWireParasitic(drvr_pin, net);
+    }
+    return;
+  }
+
+  const int threads = std::min(
+      max_threads, static_cast<int>(work.size() / kMinNetsPerThread));
+  stt_builder_->prepareForThreads();
+  std::vector<std::unique_ptr<sta::ArcDelayCalc>> calcs;
+  calcs.reserve(threads);
+  for (int i = 0; i < threads; ++i) {
+    calcs.emplace_back(arc_delay_calc_->copy());
+  }
+  // Pre-create Parasitics map entries serially (without clearing existing
+  // networks) so workers only mutate disjoint per-net/per-driver objects and
+  // early exits in estimateWireParasiticSteiner() match the serial path.
+  std::set<sta::Parasitics*> done;
+  for (Scene* scene : sta_->scenes()) {
+    for (const sta::MinMax* min_max : sta::MinMax::range()) {
+      sta::Parasitics* parasitics = scene->parasitics(min_max);
+      if (parasitics && done.insert(parasitics).second) {
+        for (const auto& entry : work) {
+          const sta::Net* net = entry.second;
+          if (parasitics->findParasiticNetwork(net) == nullptr) {
+            parasitics->makeParasiticNetwork(net, false);
+          } else {
+            for (const sta::Pin* pin : *network_->drivers(net)) {
+              parasitics->ensureParasitics(pin);
+            }
+          }
+        }
+      }
+    }
+  }
+  const size_t count = work.size();
+#pragma omp parallel for num_threads(threads) \
+    schedule(dynamic, kParallelChunkSize)
+  for (size_t i = 0; i < count; ++i) {
+    const auto& [drvr_pin, net] = work[i];
+    estimateWireParasitic(
+        drvr_pin, net, nullptr, calcs[omp_get_thread_num()].get());
+  }
+}
+
 void EstimateParasitics::updateParasitics()
 {
   if (!incremental_parasitics_enabled_) {
@@ -670,30 +765,7 @@ void EstimateParasitics::updateParasitics()
 
   switch (parasitics_src_) {
     case ParasiticsSrc::kPlacement:
-      for (const sta::Net* net : parasitics_invalid_) {
-        if (isSkipNet(net)) {
-          continue;
-        }
-        //
-        // TODO: remove this check (we expect all to be flat net)
-        //
-        if (!(db_network_->isFlat(net))) {
-          debugPrint(logger_,
-                     EST,
-                     "estimate_parasitics",
-                     1,
-                     "non-flat net {} is skipped",
-                     sdc_network_->pathName(net));
-          continue;
-        }
-        debugPrint(logger_,
-                   EST,
-                   "estimate_parasitics",
-                   1,
-                   "net {} para is estimated for placement",
-                   sdc_network_->pathName(net));
-        estimateWireParasitic(net);
-      }
+      updatePlacementParasitics();
       break;
     case ParasiticsSrc::kGlobalRouting:
     case ParasiticsSrc::kDetailedRouting: {
