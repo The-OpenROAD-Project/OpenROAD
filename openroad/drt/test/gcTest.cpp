@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <set>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -1019,6 +1020,67 @@ TEST_F(GCFixture, rect_only)
              2,
              frConstraintTypeEnum::frcLef58RectOnlyConstraint,
              odb::Rect(50, -50, 250, 50));
+}
+
+using MarkerBoxes = std::set<std::tuple<int, int, int, int>>;
+
+// m1 net with a wire-only T at x=200 and a wire that ends at x=500 in a wider
+// via pad, which forms a second T.
+struct RectOnlyViaPadFixture : public GCFixture
+{
+  void makeLayout(const bool except_via)
+  {
+    auto* tech = design->getTech();
+    addLayer(tech, "v1", dbTechLayerType::CUT);
+    addLayer(tech, "m2", dbTechLayerType::ROUTING);
+    makeRectOnlyConstraint(2, except_via);
+
+    frNet* n1 = makeNet("n1");
+    makePathseg(n1, 2, {0, 0}, {500, 0});
+    makePathseg(n1, 2, {200, 0}, {200, 100});
+    frViaDef* via = makeViaDef("v1", 3, {-100, -100}, {100, 100});
+    makeVia(via, n1, {500, 0});
+  }
+
+  MarkerBoxes rectOnlyMarkerBoxes() const
+  {
+    MarkerBoxes boxes;
+    for (const auto& marker : worker.getMarkers()) {
+      if (marker->getConstraint()
+          && marker->getConstraint()->typeId()
+                 == frConstraintTypeEnum::frcLef58RectOnlyConstraint) {
+        const odb::Rect box = marker->getBBox();
+        boxes.emplace(box.xMin(), box.yMin(), box.xMax(), box.yMax());
+      }
+    }
+    return boxes;
+  }
+};
+
+// Without EXCEPTVIA both Ts are violations.
+TEST_F(RectOnlyViaPadFixture, via_pad_is_checked)
+{
+  makeLayout(false);
+  runGC();
+
+  const MarkerBoxes expected{{50, -50, 250, 50},
+                             {150, -50, 250, 100},
+                             {150, -50, 350, 50},
+                             {300, -50, 500, 50},
+                             {400, -100, 500, 50},
+                             {400, -50, 500, 100}};
+  EXPECT_EQ(rectOnlyMarkerBoxes(), expected);
+}
+
+// EXCEPTVIA skips the corners on the via pad but still flags the wire-only T.
+TEST_F(RectOnlyViaPadFixture, except_via_skips_via_pad)
+{
+  makeLayout(true);
+  runGC();
+
+  const MarkerBoxes expected{
+      {50, -50, 250, 50}, {150, -50, 250, 100}, {150, -50, 350, 50}};
+  EXPECT_EQ(rectOnlyMarkerBoxes(), expected);
 }
 
 // Check for a min enclosed area violation.

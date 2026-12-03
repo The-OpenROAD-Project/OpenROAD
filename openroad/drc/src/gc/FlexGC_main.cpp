@@ -2070,6 +2070,18 @@ void FlexGCWorker::Impl::checkMetalShape_rectOnly(gcPin* pin)
   if (rects.size() == 1) {
     return;
   }
+  // EXCEPTVIA: a concave corner on a via metal shape is not a violation.
+  auto isOnViaRect = [net, layerNum](const gtl::point_data<frCoord>& pt) {
+    const odb::Point point(gtl::x(pt), gtl::y(pt));
+    for (const bool isFixed : {true, false}) {
+      for (const odb::Rect& rect : net->getViaRects(layerNum, isFixed)) {
+        if (rect.intersects(point)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
   // only show marker if fixed area does not contain marker area
   std::vector<gtl::point_data<frCoord>> concaveCorners;
   // get concave corners of the polygon
@@ -2078,7 +2090,11 @@ void FlexGCWorker::Impl::checkMetalShape_rectOnly(gcPin* pin)
       auto currEdge = edge.get();
       auto nextEdge = currEdge->getNextEdge();
       if (orientation(*currEdge, *nextEdge) == -1) {
-        concaveCorners.push_back(boost::polygon::high(*currEdge));
+        const auto corner = boost::polygon::high(*currEdge);
+        if (con->isExceptVia() && isOnViaRect(corner)) {
+          continue;
+        }
+        concaveCorners.push_back(corner);
       }
     }
   }

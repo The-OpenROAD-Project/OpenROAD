@@ -32,7 +32,9 @@ class gcNet : public gcBlockObject
         routeRectangles_(numLayers),
         pins_(numLayers),
         taperedRects_(numLayers),
-        nonTaperedRects_(numLayers)
+        nonTaperedRects_(numLayers),
+        fixedViaRects_(numLayers),
+        routeViaRects_(numLayers)
   {
   }
   // setters
@@ -62,6 +64,14 @@ class gcNet : public gcBlockObject
       fixedRectangles_[layerNum].push_back(rect);
     } else {
       routeRectangles_[layerNum].push_back(rect);
+    }
+  }
+  void addViaRect(const odb::Rect& box, frLayerNum layerNum, bool isFixed)
+  {
+    if (isFixed) {
+      fixedViaRects_[layerNum].push_back(box);
+    } else {
+      routeViaRects_[layerNum].push_back(box);
     }
   }
   void addPin(const gtl::polygon_90_with_holes_data<frCoord>& shape,
@@ -95,6 +105,8 @@ class gcNet : public gcBlockObject
     taperedRects_.resize(size);
     nonTaperedRects_.clear();
     nonTaperedRects_.resize(size);
+    routeViaRects_.clear();
+    routeViaRects_.resize(size);
     specialSpacingRects_.clear();
     for (auto& layerPins : pins_) {
       layerPins.clear();
@@ -150,6 +162,14 @@ class gcNet : public gcBlockObject
       return fixedRectangles_[layerNum];
     }
     return routeRectangles_[layerNum];
+  }
+  const std::vector<odb::Rect>& getViaRects(frLayerNum layerNum,
+                                            bool isFixed) const
+  {
+    if (isFixed) {
+      return fixedViaRects_[layerNum];
+    }
+    return routeViaRects_[layerNum];
   }
   const std::vector<std::vector<std::unique_ptr<gcPin>>>& getPins() const
   {
@@ -293,6 +313,9 @@ class gcNet : public gcBlockObject
   // A non-tapered rect within a tapered max rectangle still require nondefault
   // spacing. This list hold these rectangles
   std::vector<std::unique_ptr<gcRect>> specialSpacingRects_;
+  // Via metal shapes, kept only on RECTONLY EXCEPTVIA layers
+  std::vector<std::vector<odb::Rect>> fixedViaRects_;
+  std::vector<std::vector<odb::Rect>> routeViaRects_;
 
   void init();
 };

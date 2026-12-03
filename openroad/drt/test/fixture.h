@@ -89,7 +89,7 @@ class Fixture : public ::testing::Test
 
   frLef58MinStepConstraint* makeMinStep58Constraint(frLayerNum layer_num);
 
-  void makeRectOnlyConstraint(frLayerNum layer_num);
+  void makeRectOnlyConstraint(frLayerNum layer_num, bool except_via = false);
 
   void makeMinEnclosedAreaConstraint(frLayerNum layer_num);
 

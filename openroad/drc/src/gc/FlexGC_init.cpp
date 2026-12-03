@@ -143,6 +143,20 @@ void FlexGCWorker::Impl::initObj(const odb::Rect& box,
     currNet->addRectangle(box, layerNum, isFixed);
   } else {
     currNet->addPolygon(box, layerNum, isFixed);
+    if (obj->typeId() == frcVia) {
+      initViaRect(currNet, box, layerNum, isFixed);
+    }
+  }
+}
+
+void FlexGCWorker::Impl::initViaRect(gcNet* net,
+                                     const odb::Rect& box,
+                                     const frLayerNum layerNum,
+                                     const bool isFixed)
+{
+  const auto con = getTech()->getLayer(layerNum)->getLef58RectOnlyConstraint();
+  if (con && con->isExceptVia()) {
+    net->addViaRect(box, layerNum, isFixed);
   }
 }
 
@@ -239,6 +253,7 @@ void FlexGCWorker::Impl::addPAObj(frConnFig* obj, frBlockObject* owner)
       odb::Rect box = fig->getBBox();
       xform.apply(box);
       currNet->addPolygon(box, layerNum, false);
+      initViaRect(currNet, box, layerNum, false);
     }
     // push cut layer rect
     layerNum = via->getViaDef()->getCutLayerNum();
@@ -253,6 +268,7 @@ void FlexGCWorker::Impl::addPAObj(frConnFig* obj, frBlockObject* owner)
       odb::Rect box = fig->getBBox();
       xform.apply(box);
       currNet->addPolygon(box, layerNum, false);
+      initViaRect(currNet, box, layerNum, false);
     }
   } else if (obj->typeId() == frcPatchWire) {
     auto pwire = static_cast<frPatchWire*>(obj);
@@ -313,6 +329,7 @@ gcNet* FlexGCWorker::Impl::initDRObj(drConnFig* obj, gcNet* currNet)
         currNet->addNonTaperedRect(box, layerNum / 2 - 1);
       }
       currNet->addPolygon(box, layerNum, via->getNet()->isFixed());
+      initViaRect(currNet, box, layerNum, via->getNet()->isFixed());
     }
     // push cut layer rect
     layerNum = via->getViaDef()->getCutLayerNum();
@@ -333,6 +350,7 @@ gcNet* FlexGCWorker::Impl::initDRObj(drConnFig* obj, gcNet* currNet)
         currNet->addNonTaperedRect(box, layerNum / 2 - 1);
       }
       currNet->addPolygon(box, layerNum, via->getNet()->isFixed());
+      initViaRect(currNet, box, layerNum, via->getNet()->isFixed());
     }
   } else if (obj->typeId() == drcPatchWire) {
     auto pwire = static_cast<drPatchWire*>(obj);
@@ -377,6 +395,7 @@ gcNet* FlexGCWorker::Impl::initRouteObj(frBlockObject* obj, gcNet* currNet)
         currNet->addNonTaperedRect(box, layerNum / 2 - 1);
       }
       currNet->addPolygon(box, layerNum);
+      initViaRect(currNet, box, layerNum, false);
     }
     // push cut layer rect
     layerNum = via->getViaDef()->getCutLayerNum();
@@ -403,6 +422,7 @@ gcNet* FlexGCWorker::Impl::initRouteObj(frBlockObject* obj, gcNet* currNet)
         currNet->addNonTaperedRect(box, layerNum / 2 - 1);
       }
       currNet->addPolygon(box, layerNum);
+      initViaRect(currNet, box, layerNum, false);
     }
   } else if (obj->typeId() == frcPatchWire) {
     auto pwire = static_cast<frPatchWire*>(obj);

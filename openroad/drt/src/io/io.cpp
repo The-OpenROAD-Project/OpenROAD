@@ -1692,7 +1692,7 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
   }
   if (layer->isRectOnly()) {
     auto rectOnlyConstraint = std::make_unique<frLef58RectOnlyConstraint>(
-        layer->isRectOnlyExceptNonCorePins());
+        layer->isRectOnlyExceptNonCorePins(), layer->isRectOnlyExceptVia());
     tmpLayer->setLef58RectOnlyConstraint(rectOnlyConstraint.get());
     getTech()->addUConstraint(std::move(rectOnlyConstraint));
   }
