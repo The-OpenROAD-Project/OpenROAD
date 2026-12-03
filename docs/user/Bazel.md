@@ -83,10 +83,10 @@ default for the local edit-rebuild loop.
 ### Coverage test timeouts
 
 Run coverage with `bazelisk coverage --config=coverage //openroad/...`.
-The coverage config sets per-test limits of 15, 120, 100, and 120 minutes for the short, moderate, long, and eternal timeout categories.
+The coverage config sets per-test limits of 15, 60, 100, and 120 minutes for the short, moderate, long, and eternal timeout categories.
 The limits allow for the runtime cost of instrumentation and fit the Buildbarn action limit of 120 minutes.
 Bazel uses the timeout category declared by a test, or derives it from the test size when the rule omits it.
-An explicit `--test_timeout` on the command line overrides the config.
+A `--test_timeout` flag after `--config=coverage` on the command line overrides the config.
 
 ## Is it compiling, or hitting the cache?
 
