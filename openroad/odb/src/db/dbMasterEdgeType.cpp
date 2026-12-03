@@ -17,7 +17,6 @@ template class dbTable<_dbMasterEdgeType>;
 
 bool _dbMasterEdgeType::operator==(const _dbMasterEdgeType& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (edge_dir_ != rhs.edge_dir_) {
     return false;
   }
@@ -38,7 +37,6 @@ bool _dbMasterEdgeType::operator==(const _dbMasterEdgeType& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbMasterEdgeType::operator<(const _dbMasterEdgeType& rhs) const
@@ -76,7 +74,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbMasterEdgeType& obj)
   return stream;
 }
 
-void _dbMasterEdgeType::collectMemInfo(MemInfo& info)
+void _dbMasterEdgeType::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -164,29 +162,29 @@ int dbMasterEdgeType::getRangeEnd() const
 
 void dbMasterEdgeType::setEdgeDir(dbMasterEdgeType::EdgeDir edge_dir)
 {
-  _dbMasterEdgeType* obj = (_dbMasterEdgeType*) this;
+  _dbMasterEdgeType* obj = impl(this);
 
-  obj->edge_dir_ = (uint32_t) edge_dir;
+  obj->edge_dir_ = static_cast<uint32_t>(edge_dir);
 }
 
 dbMasterEdgeType::EdgeDir dbMasterEdgeType::getEdgeDir() const
 {
-  _dbMasterEdgeType* obj = (_dbMasterEdgeType*) this;
-  return (dbMasterEdgeType::EdgeDir) obj->edge_dir_;
+  const _dbMasterEdgeType* obj = impl(this);
+  return static_cast<dbMasterEdgeType::EdgeDir>(obj->edge_dir_);
 }
 
 dbMasterEdgeType* dbMasterEdgeType::create(dbMaster* master)
 {
-  _dbMaster* _master = (_dbMaster*) master;
+  _dbMaster* _master = impl(master);
   auto edge_type = _master->edge_types_tbl_->create();
-  return (dbMasterEdgeType*) edge_type;
+  return pub(edge_type);
 }
 
 void dbMasterEdgeType::destroy(dbMasterEdgeType* edge_type)
 {
-  _dbMaster* master = (_dbMaster*) edge_type->getImpl()->getOwner();
+  _dbMaster* master = static_cast<_dbMaster*>(edge_type->getImpl()->getOwner());
   dbProperty::destroyProperties(edge_type);
-  master->edge_types_tbl_->destroy((_dbMasterEdgeType*) edge_type);
+  master->edge_types_tbl_->destroy(impl(edge_type));
 }
 // User Code End dbMasterEdgeTypePublicMethods
 }  // namespace odb

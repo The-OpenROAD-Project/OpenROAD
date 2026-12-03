@@ -4,8 +4,10 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -38,6 +40,7 @@ namespace rsz {
 class Resizer;
 class BufferedNet;
 class BufferCandidate;
+class RebufferPlannerPool;
 class SetupLegacyBase;
 enum class BufferedNetType;
 using BufferedNetPtr = std::shared_ptr<BufferedNet>;
@@ -173,14 +176,45 @@ class Rebuffer : public sta::dbStaState
                                      sta::LibertyCell* current_cell,
                                      FixedDelay slack_target,
                                      sta::LibertyCell*& chosen_cell);
-  // With -rebuffer_size_driver, choose between `area_tree` and alternative
-  // trees derived from `timing_tree`, each with every size of the driver of
-  // `drvr_pin`, and resize the driver when that wins.  Returns the tree to
-  // export.
+  // Sizes drvr_pin's driver cell jointly with the buffer tree; sets
+  // chosen_cell to the selected replacement cell (or nullptr if unchanged)
+  // without mutating the netlist so callers can plan on worker threads.
   BufferedNetPtr sizeDriverWithTree(const sta::Pin* drvr_pin,
                                     const BufferedNetPtr& timing_tree,
                                     const BufferedNetPtr& area_tree,
-                                    FixedDelay slack_target);
+                                    FixedDelay slack_target,
+                                    sta::LibertyCell*& chosen_cell);
+  // Per-driver planning inputs and outputs for one same-level batch in
+  // fullyRebuffer(): main thread populates original/unbuffered trees, worker
+  // threads fill area/chosen trees and chosen_cell against the read-only
+  // level-start timing snapshot, and main thread commits in original order.
+  struct DriverPlan
+  {
+    int iter{0};
+    sta::Pin* drvr_pin{nullptr};
+    odb::dbNet* db_net{nullptr};
+    BufferedNetPtr original_tree{};
+    BufferedNetPtr unbuffered_tree{};
+    BufferedNetPtr area_tree{};
+    BufferedNetPtr chosen_tree{};
+    sta::LibertyCell* chosen_cell{nullptr};
+    bool area_recovery_failed{false};
+  };
+  // Claims drivers from jobs via next_job and computes buffer/sizing plans
+  // without mutating ODB or STA.
+  void planDrivers(std::vector<DriverPlan>& jobs,
+                   std::atomic<size_t>& next_job);
+  // Commits planned buffer trees and driver resizes to ODB in original driver
+  // order, recording edited loads.
+  void commitDrivers(
+      std::vector<DriverPlan>& jobs,
+      const std::function<void(const BufferedNetPtr&)>& record_loads,
+      const std::function<void(int)>& print_progress_through);
+  // Emits final progress, worker warning summary, sizing summary, and debug
+  // runtime counters for fullyRebuffer().
+  void finishFullyRebuffer(size_t total_pins,
+                           double sta_runtime,
+                           const RebufferPlannerPool& planners);
   std::optional<FixedDelay> evaluateOption(const BufferedNetPtr& option,
                                            // Only used for debug print.
                                            int index);
@@ -492,6 +526,12 @@ class Rebuffer : public sta::dbStaState
   static constexpr float elmore_skew_factor_ = 1.39;
   static constexpr float relaxation_factor_ = 0.01;
 
+  // Minimum filtered driver count to enable multi-threaded level planning.
+  static constexpr size_t kMinParallelDrivers = 1000;
+
+  // Debug runtime accumulators (seconds) for bufferForTiming and recoverArea.
+  double bft_runtime_ = 0;
+  double ra_runtime_ = 0;
   double long_wire_stepping_runtime_ = 0;
 
   // Choose the driver size together with the buffer tree in fullyRebuffer

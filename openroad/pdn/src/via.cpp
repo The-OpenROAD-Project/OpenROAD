@@ -33,6 +33,16 @@
 
 namespace pdn {
 
+namespace {
+
+bool isConditionalCutEnclosureRule(const odb::dbTechLayerCutEnclosureRule* rule)
+{
+  return rule->isExtraCutValid() || rule->isRedundantCutValid()
+         || rule->isParallelValid() || rule->isConcaveCornersValid();
+}
+
+}  // namespace
+
 Enclosure::Enclosure() : x_(0), y_(0), allow_swap_(false)
 {
 }
@@ -1069,13 +1079,8 @@ DbVia::ViaLayerShape DbGenerateStackedVia::generate(
       for (const odb::Rect& patch_rect :
            odb::geom::extractRectangles(patch_shapes)) {
         // add patch metal on layers between the bottom and top of the via stack
-        auto* patch_box = odb::dbSBox::create(wire,
-                                              add_to_layer,
-                                              patch_rect.xMin(),
-                                              patch_rect.yMin(),
-                                              patch_rect.xMax(),
-                                              patch_rect.yMax(),
-                                              odb::dbWireShapeType::DRCFILL);
+        auto* patch_box = odb::dbSBox::create(
+            wire, add_to_layer, patch_rect, odb::dbWireShapeType::DRCFILL);
         via_shapes.middle.insert({patch_rect, patch_box});
       }
     }
@@ -2275,8 +2280,9 @@ ViaGenerator::getCutMinimumEnclosureRules(int width, bool above) const
   std::map<int, CutRules> rules_map;
 
   for (auto* enc_rule : getCutLayer()->getTechLayerCutEnclosureRules()) {
-    if (!isCutClass(enc_rule->getCutClass())) {
-      // cut classes do not match
+    if (!isCutClass(enc_rule->getCutClass())
+        || isConditionalCutEnclosureRule(enc_rule)) {
+      // cut classes do not match or rule requires neighbor/extra-cut context
       continue;
     }
 

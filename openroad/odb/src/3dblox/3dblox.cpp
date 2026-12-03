@@ -898,12 +898,7 @@ void ThreeDBlox::readBMap(const std::string& bmap_file)
     dbBPin* pin = dbBPin::create(bterm);
     Rect shape = pin_info.rect;
     xform.apply(shape);
-    dbBox::create(pin,
-                  pin_info.layer,
-                  shape.xMin(),
-                  shape.yMin(),
-                  shape.xMax(),
-                  shape.yMax());
+    dbBox::create(pin, pin_info.layer, shape);
     pin->setPlacementStatus(odb::dbPlacementStatus::FIRM);
   }
 }

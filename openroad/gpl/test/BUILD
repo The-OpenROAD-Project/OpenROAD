@@ -21,6 +21,7 @@ TESTS = [
     "mbff_activity",
     "mbff_hier",
     "mbff_orig_name",
+    "mbff_sdc",
     "mbff_clock_power_off",
     "mbff_clock_power_on",
     "simple01-rd",
@@ -462,6 +463,19 @@ cc_test(
         "//openroad/gpl:gpl_impl",
         "//openroad/odb/src/db",
         "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "wirelength_preconditioner_test",
+    srcs = ["wirelength_preconditioner_test.cpp"],
+    env = GPU_ENV_OFF,
+    deps = [
+        "//openroad/gpl:gpl_impl",
+        "//openroad/odb/src/db",
+        "//openroad/tst:db_fixture",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

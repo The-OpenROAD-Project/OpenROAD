@@ -37,7 +37,7 @@ class _dbTechLayerImplantSpacingRule : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbTechLayerImplantSpacingRule& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   dbTechLayerImplantSpacingRuleFlags flags_;
   int min_spacing_;
@@ -49,5 +49,20 @@ class _dbTechLayerImplantSpacingRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerImplantSpacingRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerImplantSpacingRule& obj);
+
+class dbTechLayerImplantSpacingRule;
+
+template <>
+struct dbImplType<dbTechLayerImplantSpacingRule>
+{
+  using type = _dbTechLayerImplantSpacingRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerImplantSpacingRule>
+{
+  using type = dbTechLayerImplantSpacingRule;
+};
+
 }  // namespace odb
 // Generator Code End Header

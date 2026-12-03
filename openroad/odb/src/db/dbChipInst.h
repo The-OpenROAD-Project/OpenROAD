@@ -31,7 +31,7 @@ class _dbChipInst : public _dbObject
   bool operator==(const _dbChipInst& rhs) const;
   bool operator!=(const _dbChipInst& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbChipInst& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   std::string name_;
   Point3D origin_;
@@ -45,5 +45,20 @@ class _dbChipInst : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbChipInst& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbChipInst& obj);
+
+class dbChipInst;
+
+template <>
+struct dbImplType<dbChipInst>
+{
+  using type = _dbChipInst;
+};
+
+template <>
+struct dbPublicType<_dbChipInst>
+{
+  using type = dbChipInst;
+};
+
 }  // namespace odb
 // Generator Code End Header

@@ -128,8 +128,7 @@ void definBlockage::blockageRoutingPolygon(const std::vector<Point>& points)
   for (itr = R.begin(); itr != R.end(); ++itr) {
     Rect& r = *itr;
 
-    dbObstruction* o = dbObstruction::create(
-        _block, _layer, r.xMin(), r.yMin(), r.xMax(), r.yMax(), _inst);
+    dbObstruction* o = dbObstruction::create(_block, _layer, r, _inst);
     if (_pushdown) {
       o->setPushedDown();
     }
