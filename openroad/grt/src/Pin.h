@@ -25,7 +25,8 @@ class Pin
       const std::vector<odb::dbTechLayer*>& layers,
       const odb::PtrMap<odb::dbTechLayer, std::vector<odb::Rect>>&
           boxes_per_layer,
-      bool connected_to_pad_or_macro);
+      bool connected_to_pad_or_macro,
+      InstOutlines& inst_outlines);
   Pin(odb::dbBTerm* bterm,
       const odb::Point& position,
       const std::vector<odb::dbTechLayer*>& layers,
@@ -61,7 +62,8 @@ class Pin
   bool isCorePin() const;
 
  private:
-  void determineEdge(const odb::Rect& bounds,
+  // Sets the edge of outline the pin lies on and the connection layer.
+  void determineEdge(const std::vector<odb::Rect>& outline,
                      const std::vector<odb::dbTechLayer*>& layers);
 
   union

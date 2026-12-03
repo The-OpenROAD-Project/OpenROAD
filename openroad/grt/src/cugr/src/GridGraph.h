@@ -14,6 +14,7 @@
 #include "Design.h"
 #include "GRTree.h"
 #include "Layers.h"
+#include "PinGeometry.h"
 #include "geo.h"
 #include "odb/db.h"
 #include "odb/geom.h"
@@ -506,6 +507,8 @@ class GridGraph
   const int y_size_;
 
   const Design* design_;
+  // Pad and macro outlines, cached by the const access point selection.
+  mutable InstOutlines inst_outlines_;
 
   // Unit costs
   CostT unit_length_wire_cost_;
