@@ -103,21 +103,21 @@ Iteration |   Area    | Resized | Buffers | Nets repaired | Remaining
 [INFO GPL-0111] Timing-driven: restarting Nesterov momentum.
 Iteration | Overflow |     HPWL (um) |  HPWL(%) |   Penalty | Group
 ---------------------------------------------------------------
-      220 |   0.6232 |  2.226385e+03 |   +0.00% |  2.48e-09 |      
-      230 |   0.5837 |  2.282575e+03 |   +2.52% |  4.03e-09 |      
-      240 |   0.5371 |  2.331019e+03 |   +2.12% |  6.57e-09 |      
-      250 |   0.4909 |  2.367540e+03 |   +1.57% |  1.07e-08 |      
-      260 |   0.4363 |  2.404041e+03 |   +1.54% |  1.74e-08 |      
-      270 |   0.3856 |  2.424267e+03 |   +0.84% |  2.84e-08 |      
-      280 |   0.3342 |  2.455144e+03 |   +1.27% |  4.53e-08 |      
-      290 |   0.2902 |  2.476206e+03 |   +0.86% |  6.68e-08 |      
-      300 |   0.2722 |  2.490662e+03 |   +0.58% |  9.84e-08 |      
-      310 |   0.2361 |  2.505363e+03 |   +0.59% |  1.45e-07 |      
-      320 |   0.2081 |  2.518101e+03 |   +0.51% |  2.13e-07 |      
+      220 |   0.6130 |  2.237236e+03 |   +0.00% |  2.48e-09 |      
+      230 |   0.5742 |  2.283655e+03 |   +2.07% |  4.03e-09 |      
+      240 |   0.5314 |  2.328040e+03 |   +1.94% |  6.57e-09 |      
+      250 |   0.4807 |  2.365885e+03 |   +1.63% |  1.07e-08 |      
+      260 |   0.4209 |  2.385068e+03 |   +0.81% |  1.74e-08 |      
+      270 |   0.3604 |  2.379311e+03 |   -0.24% |  2.84e-08 |      
+      280 |   0.3162 |  2.412927e+03 |   +1.41% |  4.31e-08 |      
+      290 |   0.2924 |  2.442903e+03 |   +1.24% |  6.35e-08 |      
+      300 |   0.2631 |  2.466470e+03 |   +0.96% |  9.35e-08 |      
+      310 |   0.2322 |  2.487386e+03 |   +0.85% |  1.38e-07 |      
+      320 |   0.1977 |  2.507284e+03 |   +0.80% |  2.03e-07 |      
 [INFO GPL-0162] Virtual CTS: set 34 virtual clock insertion delays.
-[INFO GPL-0164] Virtual CTS iteration 2, overflow: 0.192.
+[INFO GPL-0164] Virtual CTS iteration 2, overflow: 0.195.
 [INFO GPL-0100] Timing-driven iteration 2/2, virtual: false.
-[INFO GPL-0101]    Iter: 326, overflow: 0.192, keep resizer changes at: 1, HPWL: 5056386
+[INFO GPL-0101]    Iter: 322, overflow: 0.195, keep resizer changes at: 1, HPWL: 5018601
 Iteration |   Area    | Resized | Buffers | Nets repaired | Remaining
 ---------------------------------------------------------------------
         0 |     +0.0% |       0 |       0 |             0 |       390
@@ -130,40 +130,39 @@ Iteration |   Area    | Resized | Buffers | Nets repaired | Remaining
 -------------------------------------------------------
         0 |     +0.0% |       0 |        0 |       320
        32 |     +0.0% |       0 |        0 |       288
-       64 |     +0.0% |       2 |        2 |       256
-       96 |     +0.0% |       7 |        7 |       224
-      128 |     +0.0% |      13 |       13 |       192
+       64 |     -0.1% |       2 |        1 |       256
+       96 |     -0.3% |       7 |        5 |       224
+      128 |     -0.1% |      13 |       12 |       192
       160 |     -0.7% |      20 |       15 |       160
-      192 |     -0.7% |      20 |       15 |       128
-      224 |     -1.1% |      24 |       16 |        96
-      256 |     -1.0% |      27 |       20 |        64
-      288 |     -0.9% |      30 |       24 |        32
-    final |     -0.0% |      35 |       30 |         0
+      192 |     -0.5% |      20 |       16 |       128
+      224 |     -0.8% |      24 |       18 |        96
+      256 |     -0.6% |      27 |       23 |        64
+      288 |     -0.6% |      30 |       26 |        32
+    final |     +0.4% |      35 |       33 |         0
 -------------------------------------------------------
-[INFO GPL-0106] Timing-driven: worst slack -4.1369452e-10
-[INFO GPL-0107] Timing-driven: repair_design delta area: 1.862 um^2 (+0.29%)
-[INFO GPL-0108] Timing-driven: repair_design, gpl delta gcells: -4 (-1.25%)
-[INFO GPL-0109] Timing-driven: repair_design, gcells created: 31, deleted: 35
-[INFO GPL-0110] Timing-driven: new target density: 0.7337423
+[INFO GPL-0106] Timing-driven: worst slack -4.3907977e-10
+[INFO GPL-0107] Timing-driven: repair_design delta area: 4.256 um^2 (+0.67%)
+[INFO GPL-0108] Timing-driven: repair_design, gpl delta gcells: -1 (-0.31%)
+[INFO GPL-0109] Timing-driven: repair_design, gcells created: 34, deleted: 35
+[INFO GPL-0110] Timing-driven: new target density: 0.736252
 [INFO GPL-0111] Timing-driven: restarting Nesterov momentum.
 Iteration | Overflow |     HPWL (um) |  HPWL(%) |   Penalty | Group
 ---------------------------------------------------------------
-      330 |   0.1995 |  2.561514e+03 |   +0.00% |  3.14e-07 |      
-      340 |   0.1645 |  2.560730e+03 |   -0.03% |  4.63e-07 |      
-      350 |   0.1380 |  2.569168e+03 |   +0.33% |  6.82e-07 |      
-      360 |   0.1195 |  2.580193e+03 |   +0.43% |  1.01e-06 |      
-      370 |   0.1001 |  2.591059e+03 |   +0.42% |  1.48e-06 |      
-      371 |   0.0977 |  2.591709e+03 |          |  1.60e-06 |      
+      330 |   0.1897 |  2.555666e+03 |   +0.00% |  2.99e-07 |      
+      340 |   0.1583 |  2.567156e+03 |   +0.45% |  4.41e-07 |      
+      350 |   0.1321 |  2.575838e+03 |   +0.34% |  6.49e-07 |      
+      360 |   0.1096 |  2.585934e+03 |   +0.39% |  9.56e-07 |      
+      365 |   0.0993 |  2.591511e+03 |          |  1.21e-06 |      
 ---------------------------------------------------------------
-[INFO GPL-1001] Global placement finished at iteration 371
-[INFO GPL-1002] Placed Cell Area              633.1784
+[INFO GPL-1001] Global placement finished at iteration 365
+[INFO GPL-1002] Placed Cell Area              635.5724
 [INFO GPL-1003] Available Free Area           953.8760
 [INFO GPL-1004] Minimum Feasible Density        0.6400 (cell_area / free_area)
 [INFO GPL-1006]   Suggested Target Densities:
-[INFO GPL-1007]     - For 90% usage of free space: 0.7376
-[INFO GPL-1008]     - For 80% usage of free space: 0.8297
+[INFO GPL-1007]     - For 90% usage of free space: 0.7403
+[INFO GPL-1008]     - For 80% usage of free space: 0.8329
 [INFO GPL-1011] Original area (um^2): 600.99
-[INFO GPL-1013] Total timing-driven delta area: 32.19 (+5.36%)
-[INFO GPL-1014] Final placement area: 633.18 (+5.36%)
-[INFO GPL-1018] Final HPWL (um): 2591.57
-worst slack max 1.28
+[INFO GPL-1013] Total timing-driven delta area: 34.58 (+5.75%)
+[INFO GPL-1014] Final placement area: 635.57 (+5.75%)
+[INFO GPL-1018] Final HPWL (um): 2590.12
+worst slack max 1.30

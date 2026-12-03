@@ -4,8 +4,10 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -43,6 +45,7 @@ namespace rsz {
 class Resizer;
 class BufferedNet;
 class BufferCandidate;
+class RebufferPlannerPool;
 class SetupLegacyBase;
 enum class BufferedNetType;
 using BufferedNetPtr = std::shared_ptr<BufferedNet>;
@@ -257,6 +260,14 @@ class Rebuffer : public sta::dbStaState
   // Per transition, indexed by RiseFall::index(): whether a net's pin load
   // has grown past kCapGrowthLimit.
   using PinLoadGrown = std::array<bool, sta::RiseFall::index_count>;
+  // Input ports of one instance the cap growth guard holds, each with the
+  // transitions over the limit.
+  using CappedPorts
+      = std::vector<std::pair<const sta::LibertyPort*, PinLoadGrown>>;
+  // Input ports of `drvr_inst` on failing nets whose pin load grew past
+  // kCapGrowthLimit since the last timing refresh; empty when the guard
+  // holds no candidate cell of `drvr_inst`.
+  CappedPorts cappedInputPorts(sta::Instance* drvr_inst);
   // Key: flat net of an input pin of one instance.
   // Value: the net's pin load.
   using NetPinLoads = absl::flat_hash_map<const odb::dbNet*, PinLoad>;
@@ -380,14 +391,68 @@ class Rebuffer : public sta::dbStaState
                                      sta::LibertyCell*& chosen_cell);
   // With -rebuffer_size_driver, choose between `area_tree` and alternative
   // trees derived from `timing_tree`, each with every size of the driver of
-  // `drvr_pin`, and resize the driver when that wins.  `hurdle_delay` scales
-  // areaUpsizeHurdle().  Returns the tree to export.
+  // `drvr_pin`.  `hurdle_delay` scales areaUpsizeHurdle().  Sets chosen_cell
+  // to the selected replacement cell (or nullptr if unchanged) and
+  // baseline_tree to the tree the net keeps with the current driver, without
+  // mutating the netlist so callers can plan on worker threads.  Returns the
+  // tree to export.
   BufferedNetPtr sizeDriverWithTree(const sta::Pin* drvr_pin,
                                     const BufferedNetPtr& unbuffered_tree,
                                     const BufferedNetPtr& timing_tree,
                                     const BufferedNetPtr& area_tree,
                                     FixedDelay slack_target,
-                                    sta::Delay hurdle_delay);
+                                    sta::Delay hurdle_delay,
+                                    sta::LibertyCell*& chosen_cell,
+                                    BufferedNetPtr& baseline_tree);
+  // Per-driver planning inputs and outputs for one same-level batch in
+  // fullyRebuffer(): main thread populates original/unbuffered trees, worker
+  // threads fill area/chosen trees and chosen_cell against the read-only
+  // level-start timing snapshot, and main thread commits in original order.
+  struct DriverPlan
+  {
+    int iter{0};
+    sta::Pin* drvr_pin{nullptr};
+    odb::dbNet* db_net{nullptr};
+    // Whether the driver's slack at pass start lies within the critical
+    // band; such a failing driver pays no area hurdle.
+    bool start_critical{false};
+    BufferedNetPtr original_tree{};
+    BufferedNetPtr unbuffered_tree{};
+    BufferedNetPtr area_tree{};
+    BufferedNetPtr chosen_tree{};
+    // Tree the net keeps with the current driver if chosen_cell cannot be
+    // placed.
+    BufferedNetPtr baseline_tree{};
+    sta::LibertyCell* chosen_cell{nullptr};
+    // Planner that planned this driver.  A worker planner does not see the
+    // resizes committed earlier in the batch, which the cap growth guard
+    // reads.
+    const Rebuffer* planner{nullptr};
+    bool area_recovery_failed{false};
+  };
+  // Claims drivers from jobs via next_job and computes buffer/sizing plans
+  // without mutating ODB or STA.  Stored slacks at or below `critical_limit`
+  // lie within the critical band; there is none when it is unset.
+  void planDrivers(std::vector<DriverPlan>& jobs,
+                   std::atomic<size_t>& next_job,
+                   const std::optional<FixedDelay>& critical_limit);
+  // Plans one driver of planDrivers().
+  void planDriver(DriverPlan& job,
+                  const std::optional<FixedDelay>& critical_limit);
+  // Commits planned buffer trees and driver resizes to ODB in original driver
+  // order, recording edited loads.  A driver a worker planned is planned
+  // again first when the cap growth guard holds one of its inputs, so the
+  // result does not depend on the thread count.
+  void commitDrivers(
+      std::vector<DriverPlan>& jobs,
+      const std::optional<FixedDelay>& critical_limit,
+      const std::function<void(const BufferedNetPtr&)>& record_loads,
+      const std::function<void(int)>& print_progress_through);
+  // Emits final progress, worker warning summary, sizing summary, and debug
+  // runtime counters for fullyRebuffer().
+  void finishFullyRebuffer(size_t total_pins,
+                           double sta_runtime,
+                           const RebufferPlannerPool& planners);
   std::optional<FixedDelay> evaluateOption(const BufferedNetPtr& option,
                                            // Only used for debug print.
                                            int index);
@@ -759,6 +824,12 @@ class Rebuffer : public sta::dbStaState
   static constexpr size_t kAreaTreeIndex = 1;
   static constexpr size_t kTimingTreeIndex = 2;
 
+  // Minimum filtered driver count to enable multi-threaded level planning.
+  static constexpr size_t kMinParallelDrivers = 1000;
+
+  // Debug runtime accumulators (seconds) for bufferForTiming and recoverArea.
+  double bft_runtime_ = 0;
+  double ra_runtime_ = 0;
   double long_wire_stepping_runtime_ = 0;
 
   // Choose the driver size together with the buffer tree in fullyRebuffer

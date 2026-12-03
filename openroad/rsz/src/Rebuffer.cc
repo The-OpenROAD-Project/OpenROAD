@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -20,6 +21,7 @@
 #include <vector>
 
 #include "BufferedNet.hh"
+#include "RebufferPlannerPool.hh"
 #include "RepairSetupProfiler.hh"
 #include "boost/functional/hash.hpp"
 #include "db_sta/dbNetwork.hh"
@@ -51,6 +53,7 @@
 #include "sta/Transition.hh"
 #include "sta/Units.hh"
 #include "utl/Logger.h"
+#include "utl/ThreadPool.h"
 #include "utl/scope.h"
 #include "utl/timer.h"
 
@@ -142,6 +145,16 @@ std::vector<sta::Vertex*> netDriverVertices(sta::Network* network,
     }
   }
   return vertices;
+}
+
+// Whether a stored STA slack lies within the critical band, which ends at
+// `critical_limit`; there is no band when it is unset.
+bool inCriticalBand(const std::optional<FixedDelay>& critical_limit,
+                    const sta::Slack slack,
+                    Resizer* resizer)
+{
+  return critical_limit && slack < sta::INF
+         && FixedDelay(slack, resizer) <= *critical_limit;
 }
 
 }  // namespace
@@ -666,8 +679,15 @@ BnetPtr Rebuffer::sizeDriverWithTree(const sta::Pin* drvr_pin,
                                      const BnetPtr& timing_tree,
                                      const BnetPtr& area_tree,
                                      const FixedDelay slack_target,
-                                     const sta::Delay hurdle_delay)
+                                     const sta::Delay hurdle_delay,
+                                     sta::LibertyCell*& chosen_cell,
+                                     BnetPtr& baseline_tree)
 {
+  chosen_cell = nullptr;
+  // Tree the net keeps with the current driver: area_tree, or timing_tree
+  // when the guard below drops a collapsed area_tree.  Returned when no
+  // driver is chosen, so a rejected flat tree is never exported.
+  baseline_tree = area_tree;
   if (!size_driver_ || timing_tree->slackTransition() == nullptr
       || network_->isTopLevelPort(drvr_pin)) {
     return area_tree;
@@ -686,12 +706,8 @@ BnetPtr Rebuffer::sizeDriverWithTree(const sta::Pin* drvr_pin,
   // below changes until the driver is resized.
   clearDriverArcCache();
   BnetPtr cheapest = cheapestTree(timing_tree, area_tree);
-  sta::LibertyCell* chosen_cell = current_cell;
+  chosen_cell = current_cell;
   BnetPtr chosen;
-  // Tree the net keeps with the current driver: area_tree, or timing_tree
-  // when the guard below drops a collapsed area_tree.  Returned when no
-  // driver is chosen, so a rejected flat tree is never exported.
-  BnetPtr baseline_tree = area_tree;
   {
     utl::DebugScopedTimer timer(size_eval_runtime_);
     // A candidate with fewer buffers than the timing tree may not leave the
@@ -772,18 +788,11 @@ BnetPtr Rebuffer::sizeDriverWithTree(const sta::Pin* drvr_pin,
         = chooseTreeAndDriver(eval, current_cell, choices, target, chosen_cell);
   }
   if (!chosen) {
+    chosen_cell = nullptr;
     return baseline_tree;
   }
-  if (chosen_cell != current_cell) {
-    // Input net pin loads before the resize, for the cap growth guard.
-    const NetPinLoads loads_before = inputNetPinLoads(drvr_inst);
-    // The chosen tree was timed with the new cell; keep the baseline tree
-    // if replaceCell finds no master for it.
-    if (!resizer_->replaceCell(drvr_inst, chosen_cell)) {
-      return baseline_tree;
-    }
-    driver_resize_count_++;
-    recordCapGrowth(loads_before, inputNetPinLoads(drvr_inst));
+  if (chosen_cell == current_cell) {
+    chosen_cell = nullptr;
   }
   return chosen;
 }
@@ -792,15 +801,45 @@ void Rebuffer::dropCapGrowthCells(sta::Instance* drvr_inst,
                                   const sta::LibertyCell* current_cell,
                                   sta::LibertyCellSeq& cells)
 {
-  if (net_cap_growth_.empty()) {
+  // Candidates may not load the capped transitions more.
+  const CappedPorts capped_ports = cappedInputPorts(drvr_inst);
+  if (capped_ports.empty()) {
     return;
+  }
+  // Drop the candidate cells that raise the setup capacitance of a capped
+  // port on a transition over the limit.
+  std::erase_if(cells, [&](const sta::LibertyCell* cell) {
+    if (cell == current_cell) {
+      return false;
+    }
+    for (const auto& [port, grown] : capped_ports) {
+      const sta::LibertyPort* cand = cell->findLibertyPort(port->name());
+      if (cand == nullptr) {
+        continue;
+      }
+      for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+        if (grown[rf->index()]
+            && sceneInputCap(cand, rf, corner_)
+                   > sceneInputCap(port, rf, corner_)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  });
+}
+
+Rebuffer::CappedPorts Rebuffer::cappedInputPorts(sta::Instance* drvr_inst)
+{
+  CappedPorts capped_ports;
+  if (net_cap_growth_.empty()) {
+    return capped_ports;
   }
   // Input ports on failing nets whose pin load grew past kCapGrowthLimit
   // from resizes since the last timing refresh, with the transitions over
-  // the limit; candidates may not load those transitions more.
+  // the limit.
   // The slack read is the stored one, without that growth, so a net that
   // still passes on it is not held.
-  std::vector<std::pair<const sta::LibertyPort*, PinLoadGrown>> capped_ports;
   std::unique_ptr<sta::InstancePinIterator> in_iter(
       network_->pinIterator(drvr_inst));
   while (in_iter->hasNext()) {
@@ -841,27 +880,7 @@ void Rebuffer::dropCapGrowthCells(sta::Instance* drvr_inst,
     }
     capped_ports.emplace_back(port, grown);
   }
-  // Drop the candidate cells that raise the setup capacitance of a capped
-  // port on a transition over the limit.
-  std::erase_if(cells, [&](const sta::LibertyCell* cell) {
-    if (cell == current_cell) {
-      return false;
-    }
-    for (const auto& [port, grown] : capped_ports) {
-      const sta::LibertyPort* cand = cell->findLibertyPort(port->name());
-      if (cand == nullptr) {
-        continue;
-      }
-      for (const sta::RiseFall* rf : sta::RiseFall::range()) {
-        if (grown[rf->index()]
-            && sceneInputCap(cand, rf, corner_)
-                   > sceneInputCap(port, rf, corner_)) {
-          return true;
-        }
-      }
-    }
-    return false;
-  });
+  return capped_ports;
 }
 
 Rebuffer::NetPinLoads Rebuffer::inputNetPinLoads(sta::Instance* drvr_inst) const
@@ -3883,10 +3902,45 @@ void Rebuffer::setPin(sta::Pin* drvr_pin)
 
 void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
 {
-  double sta_runtime = 0, bft_runtime = 0, ra_runtime = 0;
+  double sta_runtime = 0;
+  bft_runtime_ = 0;
+  ra_runtime_ = 0;
   long_wire_stepping_runtime_ = 0;
 
   init();
+
+  // Driver sizing on worker threads reads Resizer caches that fill on a
+  // miss, so fill them for every driver here, on the main thread.
+  auto warm_sizing_caches = [&](sta::Instance* inst) {
+    sta::LibertyCell* cell = network_->libertyCell(inst);
+    resizer_->cellLeakage(cell);
+    // The any-leakage cells include every candidate driver sizing reads.
+    for (sta::LibertyCell* swap : resizer_->getSwappableCellsAnyLeakage(cell)) {
+      resizer_->cellLeakage(swap);
+    }
+  };
+  // The side-load checks read the drivers of each input net from a network
+  // cache that netlist edits clear per net, so fill it for a batch's drivers
+  // after the previous batch's edits, before workers plan them.
+  auto warm_input_drivers = [&](const sta::Pin* drvr_pin) {
+    if (network_->isTopLevelPort(drvr_pin)) {
+      return;
+    }
+    std::unique_ptr<sta::InstancePinIterator> pin_iter(
+        network_->pinIterator(network_->instance(drvr_pin)));
+    while (pin_iter->hasNext()) {
+      const sta::Pin* pin = pin_iter->next();
+      if (network_->direction(pin)->isInput()) {
+        network_->drivers(pin);
+      }
+    }
+  };
+  if (size_driver_) {
+    // Tree leakage reads the leakage of every buffer the trees can use.
+    for (const BufferSize& size : buffer_sizes_) {
+      resizer_->cellLeakage(size.cell);
+    }
+  }
 
   std::vector<sta::Pin*> filtered_pins;
   const sta::VertexSeq drvrs = sta_->levelizedDrvrVertices();
@@ -3919,6 +3973,9 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
               || !resizer_->isLogicStdCell(inst)
               || isPortBuffer(db_network_, inst))) {
         filtered_pins.push_back(drvr_pin);
+        if (size_driver_) {
+          warm_sizing_caches(inst);
+        }
       }
     }
   }
@@ -3965,20 +4022,17 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
   size_plan_runtime_ = 0;
 
   // Drivers are visited in decreasing level order. Drivers on one level are
-  // not in each other's fanin or fanout, so netlist edits are propagated to
-  // timing once per level rather than once per driver. The exception is an
-  // instance resized earlier in the level: its other outputs are refreshed
-  // (through their loads) before they are rebuffered. Siblings on one level
-  // that share an input net are sized on timing without each other's
-  // resizes, so a failing net whose pin load has grown past kCapGrowthLimit
-  // since the last timing refresh takes no more input capacitance
-  // (dropCapGrowthCells()), which stops them upsizing together without
-  // re-timing per driver.
+  // not in each other's fanin or fanout, and sizeDriverWithTree() skips
+  // multi-output cells, so netlist edits are propagated to timing once per
+  // level rather than once per driver. Siblings on one level that share an
+  // input net are sized on timing without each other's resizes, so a failing
+  // net whose pin load has grown past kCapGrowthLimit since the last timing
+  // refresh takes no more input capacitance (dropCapGrowthCells()), which
+  // stops them upsizing together without re-timing per driver.
   sta::Level timing_level = -1;
   // Loads of edited trees whose edits are not yet propagated. Their levels
   // are read when propagating, after the whole batch has been levelized.
   std::vector<const sta::Pin*> edited_loads;
-  std::unordered_set<const sta::Instance*> resized_insts;
   net_cap_growth_.clear();
 
   auto record_loads = [&](const BnetPtr& tree) {
@@ -4014,7 +4068,6 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
     sta_->findDelays(max_level);
     search_->findArrivals(max_level);
     edited_loads.clear();
-    resized_insts.clear();
     // Stored timing now includes every resize so far, so the cap growth
     // guard only spans the next batch of edits.
     net_cap_growth_.clear();
@@ -4069,16 +4122,60 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
                                resizer_);
   const FixedDelay critical_band(-kCriticalSlackBand * worst_slack.toSeconds(),
                                  resizer_);
-  // Whether a stored STA slack lies within the critical band.
-  auto in_critical_band = [&](const sta::Slack slack) {
-    return worst_slack < FixedDelay::ZERO && slack < sta::INF
-           && FixedDelay(slack, resizer_) <= worst_slack + critical_band;
-  };
-  for (auto iter = 0; iter < filtered_pins.size(); iter++) {
-    printProgress(iter, false, false, filtered_pins.size() - iter);
+  // Upper end of the critical band; a design with no failing slack has none.
+  std::optional<FixedDelay> critical_limit;
+  if (worst_slack < FixedDelay::ZERO) {
+    critical_limit = worst_slack + critical_band;
+  }
 
+  const size_t pool_threads
+      = (user_pin == nullptr && resizer_->debug_pin_ == nullptr
+         && !logger_->debugCheck(RSZ, "rebuffer", 1) && sta_->threadCount() > 1
+         && filtered_pins.size() >= kMinParallelDrivers)
+            ? sta_->threadCount()
+            : 0;
+  utl::ThreadPool worker_pool(pool_threads);
+  RebufferPlannerPool planners(*resizer_);
+  planners.reset(sta_->cmdScene(), pool_threads);
+  std::vector<DriverPlan> jobs;
+  std::unordered_set<odb::dbNet*> seen_nets;
+  int next_progress_iter = 0;
+
+  const std::function<void(int)> print_progress_through = [&](const int iter) {
+    for (; next_progress_iter <= iter; next_progress_iter++) {
+      printProgress(next_progress_iter,
+                    false,
+                    false,
+                    filtered_pins.size() - next_progress_iter);
+    }
+  };
+
+  const std::function<void()> flush_batch = [&] {
+    if (jobs.empty()) {
+      return;
+    }
+    print_progress_through(jobs.front().iter - 1);
+    std::atomic<size_t> next_job{0};
+    if (pool_threads > 0 && jobs.size() > 1) {
+      if (size_driver_) {
+        for (const DriverPlan& job : jobs) {
+          warm_input_drivers(job.drvr_pin);
+        }
+      }
+      const std::vector<int> slots(std::min(pool_threads, jobs.size()));
+      worker_pool.parallelFor(slots, [&](int) {
+        const RebufferPlannerPool::Lease lease(planners);
+        lease.planner().planDrivers(jobs, next_job, critical_limit);
+      });
+    } else {
+      planDrivers(jobs, next_job, critical_limit);
+    }
+    commitDrivers(jobs, critical_limit, record_loads, print_progress_through);
+    jobs.clear();
+  };
+
+  for (auto iter = 0; iter < filtered_pins.size(); iter++) {
     sta::Pin* drvr_pin = filtered_pins[iter];
-    sta::Instance* drvr_inst = network_->instance(drvr_pin);
 
     odb::dbNet* db_net = nullptr;
     if (network_->isTopLevelPort(drvr_pin)) {
@@ -4089,13 +4186,21 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
 
     sta::Vertex* drvr = graph_->pinDrvrVertex(drvr_pin);
 
-    if (drvr->level() != timing_level) {
+    if (drvr->level() != timing_level
+        || (db_net != nullptr && !seen_nets.insert(db_net).second)) {
+      flush_batch();
+      seen_nets.clear();
       timing_level = drvr->level();
       refresh_timing(drvr, iter);
+      if (db_net != nullptr) {
+        seen_nets.insert(db_net);
+      }
     }
 
     // set rebuffering globals
-    setPin(drvr_pin);
+    if (pool_threads == 0 && logger_->debugCheck(RSZ, "rebuffer", 1)) {
+      setPin(drvr_pin);
+    }
 
     debugPrint(logger_,
                RSZ,
@@ -4118,146 +4223,242 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
       continue;
     }
 
-    if (drvr_inst && resized_insts.contains(drvr_inst)) {
-      record_loads(original_tree);
-      refresh_timing(drvr, iter);
+    jobs.push_back(DriverPlan{
+        .iter = iter,
+        .drvr_pin = drvr_pin,
+        .db_net = db_net,
+        .start_critical
+        = size_driver_
+          && inCriticalBand(critical_limit, start_slacks[iter], resizer_),
+        .original_tree = original_tree,
+        .unbuffered_tree = resteiner(stripTreeBuffers(original_tree)),
+    });
+    if (pool_threads == 0) {
+      flush_batch();
     }
+  }
+  flush_batch();
+  print_progress_through(static_cast<int>(filtered_pins.size()) - 1);
+  propagate_edits();
+  finishFullyRebuffer(filtered_pins.size(), sta_runtime, planners);
+}
 
-    bool debug = (drvr_pin == resizer_->debug_pin_);
-    if (debug) {
-      logger_->setDebugLevel(RSZ, "rebuffer", 4);
-    }
+void Rebuffer::planDrivers(std::vector<DriverPlan>& jobs,
+                           std::atomic<size_t>& next_job,
+                           const std::optional<FixedDelay>& critical_limit)
+{
+  for (size_t idx = next_job.fetch_add(1, std::memory_order_relaxed);
+       idx < jobs.size();
+       idx = next_job.fetch_add(1, std::memory_order_relaxed)) {
+    planDriver(jobs[idx], critical_limit);
+  }
+}
 
-    annotateLoadSlacks(original_tree, drvr);
-    annotateTiming(original_tree);
+void Rebuffer::planDriver(DriverPlan& job,
+                          const std::optional<FixedDelay>& critical_limit)
+{
+  // Planned again at commit when a worker planned it without the guard;
+  // start from no plan.
+  job.planner = this;
+  job.area_tree = nullptr;
+  job.chosen_tree = nullptr;
+  job.baseline_tree = nullptr;
+  job.chosen_cell = nullptr;
+  job.area_recovery_failed = false;
 
-    sta::Slack slack = slackAtDriverPin(original_tree).toSeconds();
-    sta::Path* req_path = sta_->vertexWorstSlackPath(drvr, sta::MinMax::max());
-    sta::Slack sta_slack
-        = req_path ? (req_path->required() - req_path->arrival()) : sta::INF;
+  sta::Pin* drvr_pin = job.drvr_pin;
+  sta::Vertex* drvr = graph_->pinDrvrVertex(drvr_pin);
+  BnetPtr& original_tree = job.original_tree;
+  setPin(drvr_pin);
 
-    // The slack estimation error as observed on the original tree: we have both
-    // the full STA figure and our timing model estimate and we can compare
-    sta::Delay original_tree_slack_error = slack - sta_slack;
+  bool debug = (drvr_pin == resizer_->debug_pin_);
+  if (debug) {
+    logger_->setDebugLevel(RSZ, "rebuffer", 4);
+  }
 
-    BnetPtr unbuffered_tree = resteiner(stripTreeBuffers(original_tree));
-    BnetPtr timing_tree = unbuffered_tree;
+  annotateLoadSlacks(original_tree, drvr);
+  annotateTiming(original_tree);
 
-    {
-      utl::DebugScopedTimer timer(bft_runtime);
-      for (int i = 0; i < 3 && timing_tree; i++) {
-        timing_tree = bufferForTiming(timing_tree);
-        if (!timing_tree) {
-          logger_->warn(
-              RSZ,
-              2005,
-              "cannot find a viable buffering solution on pin {} after {} "
-              "rounds of buffering (no solution meets design rules)",
-              network_->name(drvr_pin),
-              i + 1);
+  sta::Slack slack = slackAtDriverPin(original_tree).toSeconds();
+  sta::Path* req_path = sta_->vertexWorstSlackPath(drvr, sta::MinMax::max());
+  sta::Slack sta_slack
+      = req_path ? (req_path->required() - req_path->arrival()) : sta::INF;
+
+  // The slack estimation error as observed on the original tree: we have both
+  // the full STA figure and our timing model estimate and we can compare
+  sta::Delay original_tree_slack_error = slack - sta_slack;
+
+  BnetPtr timing_tree = job.unbuffered_tree;
+
+  {
+    utl::DebugScopedTimer timer(bft_runtime_);
+    for (int i = 0; i < 3 && timing_tree; i++) {
+      timing_tree = bufferForTiming(timing_tree);
+      if (!timing_tree) {
+        if (countWorkerWarning(2005)) {
           break;
         }
+        logger_->warn(
+            RSZ,
+            2005,
+            "cannot find a viable buffering solution on pin {} after {} "
+            "rounds of buffering (no solution meets design rules)",
+            network_->name(drvr_pin),
+            i + 1);
+        break;
       }
     }
+  }
 
-    if (!timing_tree) {
+  if (!timing_tree) {
+    return;
+  }
+
+  sta::Delay drvr_gate_delay;
+  std::tie(drvr_gate_delay, std::ignore, std::ignore)
+      = drvrPinTiming(timing_tree);
+
+  // At this point `timing_tree` holds a timing-optimized solution. Now we
+  // move onto area recovery. We compute `relaxation` which is the total
+  // amount by which the slack is allowed to decrease as we are searching for
+  // lower area solutions.
+  //
+  // There are two contributions:
+  //
+  //  - If we are projecting positive slack, we trade away quarter of it for
+  //    area. If we observed on `original_tree` that our timing model was too
+  //    optimistic compared to full STA, we compensate and reduce the
+  //    relaxation by the error amount.
+  //
+  //  - No matter the projected slack, we always add a small amount
+  //    (`relaxation_factor_`) of the overall projected critical path delay.
+  //    This helps with not introducing buffers for marginal benefit, or to no
+  //    actual benefit due to tiny timing model discrepancy. Esp. if we are
+  //    keeping buffers from previous rounds of rebuffering this helps with
+  //    edge cases where we cyclically insert buffers on non-critical
+  //    branches. (Because the load from a newly inserted buffer and its
+  //    connecting wire is evaluated as smaller by a minuscule amount from
+  //    that of an existing buffer/wire. This can happen because, in the
+  //    computation of wire load, we are using pin position for the existing
+  //    buffer, but instance position for the new buffer.)
+  //
+  // A failing net whose slack before rebuffering is within
+  // `kCriticalSlackBand` of the worst slack gets no relaxation: any area
+  // recovered there costs WNS.  Other failing nets keep it, as recovering
+  // no area on every failing net grows the design too much.
+  //
+
+  FixedDelay target_slack = -FixedDelay::INF;
+  // Whether driver sizing skips the area hurdle: this failing net is within
+  // kCriticalSlackBand of the worst slack, now or at pass start.
+  bool hurdle_free = false;
+  // Gate delay of the current driver, never negative; a term of the
+  // relaxation below and the scale of the driver sizing area hurdle.
+  const sta::Delay clamped_gate_delay
+      = std::max(0.0f, static_cast<float>(drvr_gate_delay));
+
+  // Check the tree isn't fully unconstrained
+  if (timing_tree->slackTransition() != nullptr) {
+    const FixedDelay timing_slack = slackAtDriverPin(timing_tree);
+    const bool critical
+        = timing_slack < FixedDelay::ZERO
+          && inCriticalBand(critical_limit, sta_slack, resizer_);
+    // Rebuffering downstream nets earlier in the pass can lift a driver on
+    // the worst path out of the band, which stays at the pass-start worst
+    // slack; one that was in the band at pass start pays no hurdle either.
+    hurdle_free = critical
+                  || (size_driver_ && timing_slack < FixedDelay::ZERO
+                      && job.start_critical);
+    sta::Delay relaxation = 0.0;
+    if (!critical) {
+      relaxation
+          = std::max<float>(
+                0.0f,
+                (timing_slack.toSeconds()
+                 - std::min(static_cast<float>(original_tree_slack_error),
+                            0.0f)))
+                / 4.0f
+            + (clamped_gate_delay
+               + criticalPathDelay(logger_, timing_tree).toSeconds())
+                  * relaxation_factor_;
+    }
+    target_slack = timing_slack - FixedDelay(relaxation, resizer_);
+  }
+
+  BnetPtr area_opt_tree = timing_tree;
+  {
+    utl::DebugScopedTimer timer(ra_runtime_);
+    for (int i = 0; i < 5 && area_opt_tree; i++) {
+      area_opt_tree = recoverArea(
+          area_opt_tree, target_slack, static_cast<float>(1 + i) / 5);
+    }
+  }
+
+  if (!area_opt_tree) {
+    job.area_recovery_failed = true;
+    return;
+  }
+
+  job.area_tree = area_opt_tree;
+  job.chosen_tree
+      = sizeDriverWithTree(drvr_pin,
+                           job.unbuffered_tree,
+                           timing_tree,
+                           area_opt_tree,
+                           target_slack,
+                           hurdle_free ? sta::Delay(0.0f) : clamped_gate_delay,
+                           job.chosen_cell,
+                           job.baseline_tree);
+
+  debugPrint(logger_, RSZ, "rebuffer", 2, "-------------------------------");
+
+  if (debug) {
+    logger_->setDebugLevel(RSZ, "rebuffer", 0);
+  }
+}
+
+void Rebuffer::commitDrivers(
+    std::vector<DriverPlan>& jobs,
+    const std::optional<FixedDelay>& critical_limit,
+    const std::function<void(const BnetPtr&)>& record_loads,
+    const std::function<void(int)>& print_progress_through)
+{
+  for (DriverPlan& job : jobs) {
+    print_progress_through(job.iter);
+    sta::Pin* drvr_pin = job.drvr_pin;
+    sta::Instance* drvr_inst = network_->instance(drvr_pin);
+    // A worker planned this driver without the resizes committed before it
+    // in the batch.  When the cap growth guard holds one of its inputs, plan
+    // it again here, where the guard sees them, as planning in order does.
+    if (job.chosen_tree && job.planner != this && size_driver_
+        && !network_->isTopLevelPort(drvr_pin)
+        && !cappedInputPorts(drvr_inst).empty()) {
+      planDriver(job, critical_limit);
+    }
+    job.original_tree.reset();
+    if (job.area_recovery_failed) {
+      logger_->error(RSZ, 2004, "failed area recovery");
+    }
+    if (!job.chosen_tree) {
       continue;
     }
-
-    sta::Delay drvr_gate_delay;
-    std::tie(drvr_gate_delay, std::ignore, std::ignore)
-        = drvrPinTiming(timing_tree);
-
-    // At this point `timing_tree` holds a timing-optimized solution. Now we
-    // move onto area recovery. We compute `relaxation` which is the total
-    // amount by which the slack is allowed to decrease as we are searching for
-    // lower area solutions.
-    //
-    // There are two contributions:
-    //
-    //  - If we are projecting positive slack, we trade away quarter of it for
-    //    area. If we observed on `original_tree` that our timing model was too
-    //    optimistic compared to full STA, we compensate and reduce the
-    //    relaxation by the error amount.
-    //
-    //  - No matter the projected slack, we always add a small amount
-    //    (`relaxation_factor_`) of the overall projected critical path delay.
-    //    This helps with not introducing buffers for marginal benefit, or to no
-    //    actual benefit due to tiny timing model discrepancy. Esp. if we are
-    //    keeping buffers from previous rounds of rebuffering this helps with
-    //    edge cases where we cyclically insert buffers on non-critical
-    //    branches. (Because the load from a newly inserted buffer and its
-    //    connecting wire is evaluated as smaller by a minuscule amount from
-    //    that of an existing buffer/wire. This can happen because, in the
-    //    computation of wire load, we are using pin position for the existing
-    //    buffer, but instance position for the new buffer.)
-    //
-    // A failing net whose slack before rebuffering is within
-    // `kCriticalSlackBand` of the worst slack gets no relaxation: any area
-    // recovered there costs WNS.  Other failing nets keep it, as recovering
-    // no area on every failing net grows the design too much.
-    //
-
-    FixedDelay target_slack = -FixedDelay::INF;
-    // Whether driver sizing skips the area hurdle: this failing net is within
-    // kCriticalSlackBand of the worst slack, now or at pass start.
-    bool hurdle_free = false;
-    // Gate delay of the current driver, never negative; a term of the
-    // relaxation below and the scale of the driver sizing area hurdle.
-    const sta::Delay clamped_gate_delay
-        = std::max(0.0f, static_cast<float>(drvr_gate_delay));
-
-    // Check the tree isn't fully unconstrained
-    if (timing_tree->slackTransition() != nullptr) {
-      const FixedDelay timing_slack = slackAtDriverPin(timing_tree);
-      const bool critical
-          = timing_slack < FixedDelay::ZERO && in_critical_band(sta_slack);
-      // Rebuffering downstream nets earlier in the pass can lift a driver on
-      // the worst path out of the band, which stays at the pass-start worst
-      // slack; one that was in the band at pass start pays no hurdle either.
-      hurdle_free = critical
-                    || (size_driver_ && timing_slack < FixedDelay::ZERO
-                        && in_critical_band(start_slacks[iter]));
-      sta::Delay relaxation = 0.0;
-      if (!critical) {
-        relaxation
-            = std::max<float>(
-                  0.0f,
-                  (timing_slack.toSeconds()
-                   - std::min(static_cast<float>(original_tree_slack_error),
-                              0.0f)))
-                  / 4.0f
-              + (clamped_gate_delay
-                 + criticalPathDelay(logger_, timing_tree).toSeconds())
-                    * relaxation_factor_;
-      }
-      target_slack = timing_slack - FixedDelay(relaxation, resizer_);
-    }
-
-    BnetPtr area_opt_tree = timing_tree;
-    {
-      utl::DebugScopedTimer timer(ra_runtime);
-      for (int i = 0; i < 5 && area_opt_tree; i++) {
-        area_opt_tree
-            = recoverArea(area_opt_tree, target_slack, ((float) (1 + i)) / 5);
+    odb::dbNet* db_net = job.db_net;
+    BnetPtr& unbuffered_tree = job.unbuffered_tree;
+    bool driver_resized = false;
+    if (job.chosen_cell != nullptr) {
+      // Input net pin loads before the resize, for the cap growth guard.
+      const NetPinLoads loads_before = inputNetPinLoads(drvr_inst);
+      driver_resized = resizer_->replaceCell(drvr_inst, job.chosen_cell);
+      if (driver_resized) {
+        driver_resize_count_++;
+        recordCapGrowth(loads_before, inputNetPinLoads(drvr_inst));
       }
     }
-
-    if (!area_opt_tree) {
-      printProgress(iter, true, false, filtered_pins.size() - iter - 1);
-      logger_->error(RSZ, 2004, "failed area recovery");
-      break;
-    }
-
-    const int prev_resize_count = driver_resize_count_;
-    area_opt_tree = sizeDriverWithTree(
-        drvr_pin,
-        unbuffered_tree,
-        timing_tree,
-        area_opt_tree,
-        target_slack,
-        hurdle_free ? sta::Delay(0.0f) : clamped_gate_delay);
-    const bool driver_resized = driver_resize_count_ != prev_resize_count;
+    // The chosen tree was timed with the new cell; keep the baseline tree
+    // if replaceCell finds no master for it.
+    BnetPtr area_opt_tree = (job.chosen_cell != nullptr && !driver_resized)
+                                ? job.baseline_tree
+                                : job.chosen_tree;
 
     sta::Instance* parent = db_network_->getOwningInstanceParent(drvr_pin);
     odb::dbITerm* drvr_op_iterm = nullptr;
@@ -4279,21 +4480,16 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
 
     if (driver_resized || inserted > 0 || !insts.empty()) {
       record_loads(unbuffered_tree);
-      if (driver_resized) {
-        resized_insts.insert(drvr_inst);
-      }
-    }
-
-    debugPrint(logger_, RSZ, "rebuffer", 2, "-------------------------------");
-
-    if (debug) {
-      logger_->setDebugLevel(RSZ, "rebuffer", 0);
     }
   }
+}
 
-  propagate_edits();
-
-  printProgress(filtered_pins.size(), false, true, 0);
+void Rebuffer::finishFullyRebuffer(const size_t total_pins,
+                                   const double sta_runtime,
+                                   const RebufferPlannerPool& planners)
+{
+  printProgress(total_pins, false, true, 0);
+  planners.reportWorkerWarnings();
   if (size_driver_) {
     logger_->info(RSZ,
                   2023,
@@ -4305,14 +4501,14 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
   debugPrint(logger_, RSZ, "rebuffer", 1, "----------");
   debugPrint(logger_, RSZ, "rebuffer", 1, "STA {:.2f}", sta_runtime);
   debugPrint(
-      logger_, RSZ, "rebuffer", 1, "Buffer for timing {:.2f}", bft_runtime);
+      logger_, RSZ, "rebuffer", 1, "Buffer for timing {:.2f}", bft_runtime_);
   debugPrint(logger_,
              RSZ,
              "rebuffer",
              1,
              "  of which long wire stepping {:.2f}",
              long_wire_stepping_runtime_);
-  debugPrint(logger_, RSZ, "rebuffer", 1, "Recover area {:.2f}", ra_runtime);
+  debugPrint(logger_, RSZ, "rebuffer", 1, "Recover area {:.2f}", ra_runtime_);
   debugPrint(logger_,
              RSZ,
              "rebuffer",
