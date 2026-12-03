@@ -510,7 +510,7 @@ void TritonCTS::buildClockTrees()
   if (options_->isModelBuffering()) {
     std::vector<sta::LibertyCell*> buffers;
     for (const std::string& name : options_->getBufferList()) {
-      if (sta::LibertyCell* cell = network_->findLibertyCell(name.c_str())) {
+      if (sta::LibertyCell* cell = network_->findLibertyCell(name)) {
         buffers.push_back(cell);
       }
     }

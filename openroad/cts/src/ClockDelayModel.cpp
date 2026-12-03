@@ -5,11 +5,18 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 #include "db_sta/dbSta.hh"
+#include "est/EstimateParasitics.h"
+#include "odb/db.h"
+#include "rsz/Resizer.hh"
 #include "sta/ArcDelayCalc.hh"
 #include "sta/Delay.hh"
+#include "sta/Liberty.hh"
+#include "sta/Network.hh"
 #include "sta/Parasitics.hh"
+#include "sta/ParasiticsClass.hh"
 #include "sta/Scene.hh"
 #include "sta/TimingArc.hh"
 #include "sta/Transition.hh"
@@ -251,7 +258,7 @@ double ClockDelayModel::inputCap(sta::LibertyCell* buffer) const
 
 sta::LibertyCell* ClockDelayModel::findCell(const std::string& name) const
 {
-  return sta_->network()->findLibertyCell(name.c_str());
+  return sta_->network()->findLibertyCell(name);
 }
 
 double ClockDelayModel::maxSlew(sta::LibertyCell* buffer) const

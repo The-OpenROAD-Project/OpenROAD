@@ -9,6 +9,10 @@
 #include <limits>
 #include <string>
 #include <utility>
+#include <vector>
+
+#include "ClockDelayModel.h"
+#include "sta/Liberty.hh"
 
 namespace cts {
 
@@ -378,7 +382,7 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
     unbuffered.feasible = false;
   }
   if (unbuffered.feasible) {
-    Option option{unbuffered, unbuffered.in_cap, 0.0, 0.0, -1};
+    Option option{.plan = unbuffered, .in_cap = unbuffered.in_cap};
     option.span_dbu = unbuffered_span;
     // Unbuffered, the load deviation passes through to the parent.
     option.in_cap_sigma = load_sigma;
@@ -425,7 +429,7 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
       }
       best_delay = plan.delay;
       best_violation = plan.violation;
-      Option option{plan, plan.in_cap, 0.0, 0.0, -1};
+      Option option{.plan = plan, .in_cap = plan.in_cap};
       // Buffered: the parent sees a fixed pin cap, so in_cap_sigma stays 0.
       option.span_dbu = 0.0;
       option.skew = sensitivity(plan, master, count, slew);
@@ -465,7 +469,7 @@ void LevelBuffering::prune(std::vector<Option>& options)
   }
 
   if (kept.size() > kMaxFrontier) {
-    std::sort(kept.begin(), kept.end(), [](const Option& a, const Option& b) {
+    std::ranges::sort(kept, [](const Option& a, const Option& b) {
       return a.delay < b.delay;
     });
     kept.resize(kMaxFrontier);

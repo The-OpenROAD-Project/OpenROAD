@@ -1468,9 +1468,7 @@ void HTreeBuilder::applyModelBuffering()
   std::vector<double> lengths;
   std::vector<int> fanouts;
   unsigned parentBranches = 1;
-  for (size_t levelIdx = 0; levelIdx < topologyForEachLevel_.size();
-       ++levelIdx) {
-    LevelTopology& topology = topologyForEachLevel_[levelIdx];
+  for (const LevelTopology& topology : topologyForEachLevel_) {
     lengths.push_back(topology.getLength() * wireSegmentUnit_);
     unsigned branches = 0;
     topology.forEachBranchingPoint(
@@ -2617,12 +2615,12 @@ void SegmentBuilder::build(const std::string& forceBuffer)
       double y = std::numeric_limits<double>::max();
       if (connectionLength < lengthX) {
         y = root_.getY();
-        x = (isLowToHiX) ? (root_.getX() + connectionLength)
-                         : (root_.getX() - connectionLength);
+        x = isLowToHiX ? (root_.getX() + connectionLength)
+                       : (root_.getX() - connectionLength);
       } else {
         x = target_.getX();
-        y = (isLowToHiY) ? (root_.getY() + (connectionLength - lengthX))
-                         : (root_.getY() - (connectionLength - lengthX));
+        y = isLowToHiY ? (root_.getY() + (connectionLength - lengthX))
+                       : (root_.getY() - (connectionLength - lengthX));
       }
 
       Point<double> bufferLoc(x, y);
