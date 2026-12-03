@@ -117,8 +117,10 @@ class LevelBuffering
                                     double seg_in_cap,
                                     double in_slew) const;
 
-  // Drop options that another option beats on every axis.
+  // Drop dominated options, then keep the kMaxFrontier lowest-delay ones.
   static void prune(std::vector<Option>& options);
+  // Drop options that another option beats on every axis.
+  static void removeDominated(std::vector<Option>& options);
 
   // Delay, slew, and load of count buffers of master along the segment.
   // Buffers sit at the head of each stage, or at the far end with tail.

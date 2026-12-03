@@ -440,9 +440,8 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
   return options;
 }
 
-// Keeps options not dominated on in_cap, delay, area, skew, and violation, then
-// trims the frontier to the kMaxFrontier lowest-delay entries.
-void LevelBuffering::prune(std::vector<Option>& options)
+// Dominance is over in_cap, delay, area, skew, and violation.
+void LevelBuffering::removeDominated(std::vector<Option>& options)
 {
   std::vector<Option> kept;
   kept.reserve(options.size());
@@ -467,15 +466,18 @@ void LevelBuffering::prune(std::vector<Option>& options)
       kept.push_back(a);
     }
   }
+  options.swap(kept);
+}
 
-  if (kept.size() > kMaxFrontier) {
-    std::ranges::sort(kept, [](const Option& a, const Option& b) {
+void LevelBuffering::prune(std::vector<Option>& options)
+{
+  removeDominated(options);
+  if (options.size() > kMaxFrontier) {
+    std::ranges::sort(options, [](const Option& a, const Option& b) {
       return a.delay < b.delay;
     });
-    kept.resize(kMaxFrontier);
+    options.resize(kMaxFrontier);
   }
-
-  options.swap(kept);
 }
 
 std::vector<LevelBuffering::Plan> LevelBuffering::solve(
@@ -588,8 +590,10 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
             option.violation = std::max(child.violation, option.plan.violation);
             option.skew = std::hypot(child.skew, option.skew);
             option.child = static_cast<int>(c);
-            combined.push_back(option);
           }
+          // Dominated within one child is dominated overall.
+          removeDominated(here);
+          combined.insert(combined.end(), here.begin(), here.end());
         }
         frontier[k] = std::move(combined);
       }
