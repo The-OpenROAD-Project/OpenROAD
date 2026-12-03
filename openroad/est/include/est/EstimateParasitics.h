@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -296,6 +297,11 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   bool isPad(const sta::Instance* inst) const;
   odb::dbTechLayer* getPinLayer(const sta::Pin* pin);
   double computeAverageCutResistance(sta::Scene* scene);
+  // Cache which tech layer numbers are CUT layers for fast via-stack scans.
+  void cacheTechCutLayers(odb::dbTech* tech);
+  // Connect pin(s) at Steiner point `pt` to `node`. When `collapse_vias` is
+  // true (non-SPEF estimation), multi-layer via stacks collapse into a single
+  // equivalent series resistor.
   void parasiticNodeConnectPins(sta::Parasitics* parasitics,
                                 sta::Parasitic* parasitic,
                                 sta::ParasiticNode* node,
@@ -306,7 +312,11 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
                                 std::set<const sta::Pin*>& connected_pins,
                                 const sta::Net* net,
                                 int& max_node_index,
-                                bool is_clk);
+                                bool is_clk,
+                                bool collapse_vias);
+  // Insert via resistance(s) between `pin_layer` and `tree_layer`. When
+  // `collapse_vias` is true, sums all intermediate cut resistances into one
+  // series resistor instead of creating intermediate parasitic nodes.
   void insertViaResistances(odb::dbTechLayer* pin_layer,
                             odb::dbTechLayer* tree_layer,
                             sta::Parasitics* parasitics,
@@ -316,7 +326,8 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
                             size_t& resistor_id,
                             sta::Scene* corner,
                             const sta::Net* net,
-                            int& max_node_index);
+                            int& max_node_index,
+                            bool collapse_vias);
   void net2Pins(const sta::Net* net,
                 const sta::Pin*& pin1,
                 const sta::Pin*& pin2) const;
@@ -335,6 +346,10 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   // Layer RC per wire length indexed by layer number, then corner->index()
   std::vector<std::vector<double>> layer_res_;  // ohms/meter
   std::vector<std::vector<double>> layer_cap_;  // Farads/meter
+  // Cached CUT-layer flags indexed by dbTechLayer::getNumber() for
+  // cached_cut_tech_.
+  odb::dbTech* cached_cut_tech_ = nullptr;
+  std::vector<uint8_t> layer_is_cut_;
   // Wire RC per technology; the nullptr entry holds the defaults used by
   // chips whose technology has no specific values
   std::unordered_map<odb::dbTech*, WireRC> wire_rc_;

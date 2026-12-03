@@ -537,6 +537,7 @@ void EstimateParasitics::initBlock()
   }
 
   dbu_ = block_->getTech()->getDbUnitsPerMicron();
+  cacheTechCutLayers(block_->getTech());
   if (!db_cbk_->hasOwner()) {
     db_cbk_->addOwner(block_);
   }
@@ -1167,6 +1168,7 @@ void EstimateParasitics::estimateWireParasiticSteiner(
           parasitics->makeResistor(parasitic, resistor_id++, res, n1, n2);
           parasitics->incrCap(n2, cap / 2.0);
         }
+        const bool collapse_vias = (spef_writer == nullptr);
         parasiticNodeConnectPins(parasitics,
                                  parasitic,
                                  n1,
@@ -1177,7 +1179,8 @@ void EstimateParasitics::estimateWireParasiticSteiner(
                                  connected_pins,
                                  net,
                                  max_node_index,
-                                 is_clk);
+                                 is_clk,
+                                 collapse_vias);
         parasiticNodeConnectPins(parasitics,
                                  parasitic,
                                  n2,
@@ -1188,7 +1191,8 @@ void EstimateParasitics::estimateWireParasiticSteiner(
                                  connected_pins,
                                  net,
                                  max_node_index,
-                                 is_clk);
+                                 is_clk,
+                                 collapse_vias);
       }
       if (spef_writer) {
         spef_writer->writeNet(corner, net, parasitic, parasitics);
@@ -1293,7 +1297,8 @@ void EstimateParasitics::parasiticNodeConnectPins(
     std::set<const Pin*>& connected_pins,
     const sta::Net* net,
     int& max_node_index,
-    const bool is_clk)
+    const bool is_clk,
+    const bool collapse_vias)
 {
   const sta::PinSeq* pins = tree->pins(pt);
   if (pins) {
@@ -1316,7 +1321,8 @@ void EstimateParasitics::parasiticNodeConnectPins(
                                resistor_id,
                                corner,
                                net,
-                               max_node_index);
+                               max_node_index,
+                               collapse_vias);
         } else {
           double cut_res
               = std::max(computeAverageCutResistance(corner), 1.0e-3);
@@ -1324,6 +1330,26 @@ void EstimateParasitics::parasiticNodeConnectPins(
               parasitic, resistor_id++, cut_res, node, pin_node);
         }
         connected_pins.insert(pin);
+      }
+    }
+  }
+}
+
+void EstimateParasitics::cacheTechCutLayers(odb::dbTech* tech)
+{
+  if (tech == cached_cut_tech_) {
+    return;
+  }
+  cached_cut_tech_ = tech;
+  layer_is_cut_.assign(tech->getLayerCount() + 1, 0);
+  for (const odb::dbTechLayer* layer : tech->getLayers()) {
+    const int num = layer->getNumber();
+    if (num >= 0) {
+      if (std::cmp_greater_equal(num, layer_is_cut_.size())) {
+        layer_is_cut_.resize(num + 1, 0);
+      }
+      if (layer->getType() == odb::dbTechLayerType::CUT) {
+        layer_is_cut_[num] = 1;
       }
     }
   }
@@ -1338,8 +1364,10 @@ void EstimateParasitics::insertViaResistances(odb::dbTechLayer* pin_layer,
                                               size_t& resistor_id,
                                               sta::Scene* corner,
                                               const sta::Net* net,
-                                              int& max_node_index)
+                                              int& max_node_index,
+                                              const bool collapse_vias)
 {
+  constexpr double kMinViaResistance = 1.0e-3;
   sta::ParasiticNode* prev_node = nullptr;
 
   odb::dbTech* tech = pin_layer->getTech();
@@ -1351,16 +1379,43 @@ void EstimateParasitics::insertViaResistances(odb::dbTechLayer* pin_layer,
                                   ? pin_layer_idx + 1
                                   : pin_layer_idx - 1;
     double res = 0.0;
-    double cap = 0.0;
-    if (odb::dbTechLayer* cut_layer = tech->findLayer(cut_layer_idx)) {
-      layerRC(cut_layer, corner, res, cap);
+    const size_t corner_idx = corner->index();
+    if (static_cast<size_t>(cut_layer_idx) < layer_res_.size()
+        && corner_idx < layer_res_[cut_layer_idx].size()) {
+      res = layer_res_[cut_layer_idx][corner_idx];
     }
-    const double cut_res = std::max(res, 1.0e-3);
+    const double cut_res = std::max(res, kMinViaResistance);
     parasitics->makeResistor(parasitic, resistor_id++, cut_res, pin_node, node);
   } else if (pin_layer_idx == tree_layer_idx) {
     // Add a small resistor between the pin node and tree node to keep
     // connectivity
-    parasitics->makeResistor(parasitic, resistor_id++, 1.0e-3, pin_node, node);
+    parasitics->makeResistor(
+        parasitic, resistor_id++, kMinViaResistance, pin_node, node);
+  } else if (collapse_vias) {
+    const auto [start_idx, end_idx]
+        = std::minmax(pin_layer_idx, tree_layer_idx);
+    const size_t corner_idx = corner->index();
+    const bool use_cache = (tech == cached_cut_tech_);
+    double total_res = 0.0;
+    for (int layer_idx = start_idx; layer_idx < end_idx; layer_idx++) {
+      const bool is_cut
+          = use_cache ? (static_cast<size_t>(layer_idx) < layer_is_cut_.size()
+                         && layer_is_cut_[layer_idx] != 0)
+                      : (tech->findLayer(layer_idx)->getType()
+                         == odb::dbTechLayerType::CUT);
+      if (!is_cut) {
+        continue;
+      }
+      const double res = (static_cast<size_t>(layer_idx) < layer_res_.size()
+                          && corner_idx < layer_res_[layer_idx].size())
+                             ? layer_res_[layer_idx][corner_idx]
+                             : 0.0;
+      total_res += std::max(res, kMinViaResistance);
+    }
+    if (total_res > 0.0) {
+      parasitics->makeResistor(
+          parasitic, resistor_id++, total_res, pin_node, node);
+    }
   } else {
     const auto [start_idx, end_idx]
         = std::minmax(pin_layer_idx, tree_layer_idx);
