@@ -6,13 +6,15 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <sstream>
-#include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -29,6 +31,7 @@
 #include "fsv/Stack.h"
 #include "odb/db.h"
 #include "request_dispatcher.h"
+#include "request_handler.h"
 
 namespace web {
 
@@ -264,7 +267,8 @@ std::optional<std::string> parseSolve2DRequest(const boost::json::object& obj,
     }
 
     const int net = out.geometry.addNet(name);
-    out.geometry.addRect(net, {{cx - 0.5 * width, z0}, {cx + 0.5 * width, z1}});
+    out.geometry.addRect(
+        net, {.lo = {cx - 0.5 * width, z0}, .hi = {cx + 0.5 * width, z1}});
     out.names.push_back(std::move(name));
   }
   return std::nullopt;
@@ -335,7 +339,7 @@ FieldSolverHandler::~FieldSolverHandler() = default;
 
 fsv::Solver& FieldSolverHandler::ensureSolver()
 {
-  const std::lock_guard<std::mutex> lock(solver_mutex_);
+  const std::scoped_lock lock(solver_mutex_);
   if (!solver_) {
     const unsigned hw = std::thread::hardware_concurrency();
     const int threads = std::clamp(static_cast<int>(hw > 0 ? hw : 4), 1, 8);
@@ -397,7 +401,7 @@ WebSocketResponse FieldSolverHandler::handleGetItf(const WebSocketRequest& req)
   if (tcl_eval_) {
     tcl_lock = std::unique_lock<std::mutex>(tcl_eval_->mutex);
   }
-  const std::lock_guard<std::mutex> lock(stack_mutex_);
+  const std::scoped_lock lock(stack_mutex_);
   syncTclStackLocked();
   if (!stack_) {
     boost::json::object obj;
@@ -457,7 +461,7 @@ WebSocketResponse FieldSolverHandler::handleLoadItf(const WebSocketRequest& req)
           "ITF stack contains no conductor layers above the ground plane.");
     }
     {
-      const std::lock_guard<std::mutex> lock(stack_mutex_);
+      const std::scoped_lock lock(stack_mutex_);
       stack_ = std::move(stack);
       stack_source_ = source;
       if (field_solver_ != nullptr) {
@@ -479,7 +483,7 @@ WebSocketResponse FieldSolverHandler::handleClearItf(
   if (tcl_eval_) {
     tcl_lock = std::unique_lock<std::mutex>(tcl_eval_->mutex);
   }
-  const std::lock_guard<std::mutex> lock(stack_mutex_);
+  const std::scoped_lock lock(stack_mutex_);
   stack_.reset();
   stack_source_.clear();
   if (field_solver_ != nullptr) {
@@ -505,7 +509,7 @@ WebSocketResponse FieldSolverHandler::handleSolve2D(const WebSocketRequest& req)
     if (tcl_eval_) {
       tcl_lock = std::unique_lock<std::mutex>(tcl_eval_->mutex);
     }
-    const std::lock_guard<std::mutex> lock(stack_mutex_);
+    const std::scoped_lock lock(stack_mutex_);
     syncTclStackLocked();
     if (!stack_) {
       return jsonError(req.id, "No ITF stack loaded.");
@@ -522,7 +526,7 @@ WebSocketResponse FieldSolverHandler::handleSolve2D(const WebSocketRequest& req)
   try {
     const auto t0 = std::chrono::steady_clock::now();
     std::unique_ptr<fsv::Scene2D> scene
-        = params.use_itf
+        = (params.use_itf && stack_copy)
               ? std::make_unique<fsv::Scene2D>(params.geometry, *stack_copy)
               : std::make_unique<fsv::Scene2D>(params.geometry, params.eps);
 

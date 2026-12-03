@@ -265,21 +265,21 @@ struct Plane
     const auto& rects = g.rects();
     int best_rect = -1;
     double best_dist = std::numeric_limits<double>::infinity();
-    for (int i = 0; i < static_cast<int>(rects.size()); i++) {
-      if (g.rectNet(i) != master) {
+    for (size_t i = 0; i < rects.size(); i++) {
+      if (g.rectNet(static_cast<int>(i)) != master) {
         continue;
       }
       const double d = linfDistance(p, rects[i]);
       if (d < best_dist) {
         best_dist = d;
-        best_rect = i;
+        best_rect = static_cast<int>(i);
       }
     }
     if (best_rect < 0) {
       return -1;
     }
     const Rect& r = rects[best_rect];
-    const int face = (axis == 1) ? (high ? 1 : 0) : (high ? 3 : 2);
+    const int face = (axis == 1 ? 0 : 2) + (high ? 1 : 0);
     const int t_axis = 1 - axis;
     const double t = (p[t_axis] - r.lo[t_axis]) / (r.hi[t_axis] - r.lo[t_axis]);
     const int bin
