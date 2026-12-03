@@ -100,6 +100,7 @@ class PlacementDRC
   std::vector<std::vector<EdgeSpacingEntry>>
       edge_spacing_table_;  // LEF58_CELLEDGESPACINGTABLE between edge type
                             // pairs [from_idx][to_idx]
+  std::vector<int> max_edge_spacing_;
   bool disallow_one_site_gap_{false};
   std::unique_ptr<FixedSupplyVias> fixed_supply_vias_;
 

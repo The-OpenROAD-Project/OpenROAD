@@ -2434,7 +2434,7 @@ sta::LibertyCellSeq Resizer::getFastBufferSizes(
 sta::LibertyCellSeq Resizer::getSwappableCells(sta::LibertyCell* source_cell)
 {
   if (swappable_cells_cache_.contains(source_cell)) {
-    return swappable_cells_cache_[source_cell];
+    return swappable_cells_cache_.at(source_cell);
   }
 
   dbMaster* master = db_network_->staToDb(source_cell);

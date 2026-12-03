@@ -52,6 +52,9 @@ class RebufferPlannerPool
   // The warnings the worker planners counted instead of logging, by message
   // ID.
   std::map<int, int> workerWarningCounts() const;
+  // Logs a single RSZ-2034 summary warning when any worker planner counted
+  // suppressed planning warnings.
+  void reportWorkerWarnings() const;
 
  private:
   // Borrow a worker planner, or the shared planner for an inline task.
