@@ -1312,7 +1312,7 @@ void EstimateParasitics::parasiticNodeConnectPins(
     for (const sta::Pin* pin : *pins) {
       sta::ParasiticNode* pin_node
           = parasitics->ensureParasiticNode(parasitic, pin, network_);
-      if (connected_pins.find(pin) == connected_pins.end()) {
+      if (!connected_pins.contains(pin)) {
         if (tree_layer != nullptr && !layer_res_.empty()) {
           odb::dbTechLayer* pin_layer = getPinLayer(pin);
           insertViaResistances(pin_layer,
