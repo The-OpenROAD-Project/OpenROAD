@@ -21,19 +21,20 @@ namespace sta {
 
 // IP Checker: Currently validates LEF macro definitions
 // Checks performed:
-// LEF-CHK-001: Macro dimensions aligned to manufacturing grid
-// LEF-CHK-002: Pin coordinates aligned to manufacturing grid
-// LEF-CHK-003: Pin routing grid alignment, including cross-layer compatibility
-// LEF-CHK-004-005: Pin accessibility (signal and power)
-// LEF-CHK-006: Polygon count
-// LEF-CHK-007: Antenna information present
-// LEF-CHK-008: FinFET technology detection (info only)
-// LEF-CHK-009: Pin geometry presence
-// LEF-CHK-010a: Pin minimum width (perpendicular to routing direction)
-// LEF-CHK-010b: Pin minimum area
-// LEF/LIB-CHK-011: Pin direction matches Liberty
-// LEF/LIB-CHK-012: LEF macros and signal pins exist in Liberty
-// LEF/LIB-CHK-013: LEF and Liberty cell areas match
+// 1. Macro dimensions aligned to manufacturing grid
+// 2. Pin coordinates aligned to manufacturing grid
+// 3. Pin routing grid alignment, including cross-layer compatibility
+// 4. Pin accessibility (signal and power)
+// 5. Polygon count
+// 6. Antenna information present
+// 7. FinFET technology detection (info only)
+// 8. Pin geometry presence
+// 9. Pin minimum width (perpendicular to routing direction)
+// 10. Pin minimum area
+// 11. Pin direction matches Liberty
+// 12. LEF macros and signal pins exist in Liberty
+// 13. LEF and Liberty cell areas match
+// 14. Every LEF signal pin has Liberty timing arcs
 
 class IpChecker
 {
@@ -70,44 +71,43 @@ class IpChecker
   // LEF checks - run on a single dbMaster
   void checkLefMaster(odb::dbMaster* master);
 
-  // LEF-CHK-001: Macro dimensions aligned to manufacturing grid
+  // Macro dimensions aligned to manufacturing grid
   void checkManufacturingGridAlignment(odb::dbMaster* master);
 
-  // LEF-CHK-002: Pin coordinates aligned to manufacturing grid
+  // Pin coordinates aligned to manufacturing grid
   void checkPinManufacturingGridAlignment(odb::dbMaster* master);
 
-  // LEF-CHK-003: Pin routing grid alignment, including cross-layer
-  // compatibility
+  // Pin routing grid alignment, including cross-layer compatibility
   void checkPinRoutingGridAlignment(odb::dbMaster* master);
   void checkCrossLayerPinRoutingGridAlignment(
       const std::string& master_name,
       const std::vector<LayerAlignmentConstraint>& constraints);
 
-  // LEF-CHK-004-005: Pin accessibility (signal and power)
+  // Pin accessibility (signal and power)
   void checkPinAccessibility(odb::dbMaster* master);
 
-  // LEF-CHK-006: Polygon count
+  // Polygon count
   void checkPolygonCount(odb::dbMaster* master);
 
-  // LEF-CHK-007: Antenna information present
+  // Antenna information present
   void checkAntennaInfo(odb::dbMaster* master);
 
-  // LEF-CHK-008: FinFET property (info only)
+  // FinFET property (info only)
   void checkFinFetProperty(odb::dbMaster* master);
 
-  // LEF-CHK-009: Pin geometry presence
+  // Pin geometry presence
   void checkPinGeometryPresence(odb::dbMaster* master);
 
-  // LEF-CHK-010a: Pin minimum width (perpendicular to routing direction)
+  // Pin minimum width (perpendicular to routing direction)
   void checkPinMinDimensions(odb::dbMaster* master);
 
-  // LEF-CHK-010b: Pin minimum area
+  // Pin minimum area
   void checkPinMinArea(odb::dbMaster* master);
 
-  // LEF/LIB-CHK-011-013: Check Liberty pin presence, direction, and area
+  // Check Liberty pin presence, direction, and area
   void checkLibertyPins(odb::dbMaster* master);
 
-  // LEF/LIB-CHK-013: Check every non-clock signal pin has Liberty timing arcs
+  // Check every signal pin has Liberty timing arcs
   void checkLibertyTimingArcs(odb::dbMaster* master);
 
   // Helper: Check if a pin shape has at least one accessible edge

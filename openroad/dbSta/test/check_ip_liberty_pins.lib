@@ -20,6 +20,8 @@ library (check_ip_liberty_pins) {
         timing_sense : positive_unate;
         cell_rise (scalar) { values ("0.1"); }
         cell_fall (scalar) { values ("0.1"); }
+        rise_transition (scalar) { values ("0.05"); }
+        fall_transition (scalar) { values ("0.05"); }
       }
     }
     pg_pin (VDD) {
@@ -74,13 +76,18 @@ library (check_ip_liberty_pins) {
       direction : output;
       function : "A";
     }
+    pin (CK) {
+      capacitance : 0.001;
+      direction : input;
+      clock : true;
+    }
     pg_pin (VDD) {
       pg_type : primary_power;
       voltage_name : VDD;
     }
   }
 
-  cell (lef_lib_clock_exempt) {
+  cell (lef_lib_clock_arcs) {
     area : 1;
     pin (CK) {
       capacitance : 0.001;
@@ -90,15 +97,22 @@ library (check_ip_liberty_pins) {
     pin (A) {
       capacitance : 0.001;
       direction : input;
+      timing () {
+        related_pin : "CK";
+        timing_type : setup_rising;
+        rise_constraint (scalar) { values ("0.05"); }
+        fall_constraint (scalar) { values ("0.05"); }
+      }
     }
     pin (Z) {
       direction : output;
-      function : "A";
       timing () {
-        related_pin : "A";
-        timing_sense : positive_unate;
+        related_pin : "CK";
+        timing_type : rising_edge;
         cell_rise (scalar) { values ("0.1"); }
         cell_fall (scalar) { values ("0.1"); }
+        rise_transition (scalar) { values ("0.05"); }
+        fall_transition (scalar) { values ("0.05"); }
       }
     }
     pg_pin (VDD) {
