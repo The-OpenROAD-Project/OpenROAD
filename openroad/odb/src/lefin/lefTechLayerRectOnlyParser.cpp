@@ -17,14 +17,16 @@ bool parse(Iterator first,
            odb::dbTechLayer* layer,
            odb::lefinReader* lefinReader)
 {
-  qi::rule<std::string::const_iterator, space_type> rightWayOnGridOnlyRule
+  qi::rule<std::string::const_iterator, space_type> rectOnlyRule
       = (lit("RECTONLY")[boost::bind(
              &odb::dbTechLayer::setRectOnly, layer, true)]
-         >> -lit("EXCEPTNONCOREPINS")[boost::bind(
-             &odb::dbTechLayer::setRectOnlyExceptNonCorePins, layer, true)]
+         >> *(lit("EXCEPTNONCOREPINS")[boost::bind(
+                  &odb::dbTechLayer::setRectOnlyExceptNonCorePins, layer, true)]
+              | lit("EXCEPTVIA")[boost::bind(
+                  &odb::dbTechLayer::setRectOnlyExceptVia, layer, true)])
          >> lit(";"));
 
-  bool valid = qi::phrase_parse(first, last, rightWayOnGridOnlyRule, space);
+  bool valid = qi::phrase_parse(first, last, rectOnlyRule, space);
 
   return valid && first == last;
 }

@@ -792,6 +792,35 @@ TEST_F(Fixture, TestLef58MinWidthWrongDirectionTrailingSpace)
   EXPECT_EQ(logger_.getWarningCount(), 0);
 }
 
+TEST_F(Fixture, TestLef58RectOnlyExceptVia)
+{
+  const char* libname = "lef58_rectonly_exceptvia.lef";
+  loadTechAndLib(
+      "tech", libname, kPrefix + "data/lef58_rectonly_exceptvia.lef"s);
+
+  dbTech* tech = db_->getTech();
+  auto m1 = tech->findLayer("M1");
+  auto m2 = tech->findLayer("M2");
+  auto m3 = tech->findLayer("M3");
+  ASSERT_NE(m1, nullptr);
+  ASSERT_NE(m2, nullptr);
+  ASSERT_NE(m3, nullptr);
+
+  EXPECT_TRUE(m1->isRectOnly());
+  EXPECT_FALSE(m1->isRectOnlyExceptNonCorePins());
+  EXPECT_FALSE(m1->isRectOnlyExceptVia());
+
+  EXPECT_TRUE(m2->isRectOnly());
+  EXPECT_FALSE(m2->isRectOnlyExceptNonCorePins());
+  EXPECT_TRUE(m2->isRectOnlyExceptVia());
+
+  EXPECT_TRUE(m3->isRectOnly());
+  EXPECT_TRUE(m3->isRectOnlyExceptNonCorePins());
+  EXPECT_TRUE(m3->isRectOnlyExceptVia());
+
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+}
+
 TEST_F(Fixture, TestLef58SpacingTablePrlMultipleStatements)
 {
   const char* libname = "lef58_spacingtable_prl_multi.lef";

@@ -75,7 +75,8 @@ struct dbTechLayerFlags
   bool rect_only_except_non_core_pins : 1;
   uint32_t lef58_type : 5;
   bool is_backside : 1;
-  uint32_t spare_bits : 3;
+  bool rect_only_except_via : 1;
+  uint32_t spare_bits : 2;
 };
 
 class _dbTechLayer : public _dbObject
