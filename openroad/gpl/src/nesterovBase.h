@@ -1140,7 +1140,12 @@ class NesterovBase
   }
 
   float getSumOverflow() const { return sum_overflow_; }
-  float getSumOverflowUnscaled() const { return sum_overflow_unscaled_; }
+  // The region's unscaled overflow: its iterate's once settleOnIterate()
+  // measured it, else its look-ahead's.
+  float getSumOverflowUnscaled() const
+  {
+    return iterate_overflow_unscaled_.value_or(sum_overflow_unscaled_);
+  }
   // Unscaled overflow of the placement the bins hold now, normalized as
   // updateNextIter(iter) normalizes it.  Unlike getSumOverflowUnscaled(),
   // this reflects a revert to the snapshot or a change in cell sizes since
@@ -1592,6 +1597,10 @@ class NesterovBase
   // phi is described in ePlace paper.
   float sum_overflow_ = 0;
   float sum_overflow_unscaled_ = 0;
+  // Overflow at Nesterov's iterate (curCoordi_), measured by settleOnIterate()
+  // once the look-ahead reaches the target overflow; cleared when the
+  // look-ahead's overflow is measured again.
+  std::optional<float> iterate_overflow_unscaled_;
   float prev_reported_overflow_unscaled_ = 0;
 
   // half-parameter-wire-length
