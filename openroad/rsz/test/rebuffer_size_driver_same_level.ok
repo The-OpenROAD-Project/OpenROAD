@@ -13,15 +13,15 @@ tns max -0.775
         3 |    +50.0% |       0 |        1 |         7
         4 |    +84.2% |       0 |        2 |         6
         5 |   +118.4% |       0 |        3 |         5
-        6 |   +118.4% |       0 |        3 |         4
-        7 |   +118.4% |       0 |        3 |         3
-        8 |   +136.8% |       0 |        4 |         2
-        9 |   +147.4% |       0 |        4 |         1
-    final |   +157.9% |       0 |        4 |         0
+        6 |   +113.2% |       0 |        3 |         4
+        7 |   +107.9% |       0 |        3 |         3
+        8 |   +126.3% |       0 |        4 |         2
+        9 |   +136.8% |       0 |        4 |         1
+    final |   +147.4% |       0 |        4 |         0
 -------------------------------------------------------
-[INFO RSZ-2023] Resized 4 drivers while rebuffering.
+[INFO RSZ-2023] Resized 6 drivers while rebuffering.
 copy 1: x INV_X1 g NAND2_X4 slack z1/A: -0.051 x/ZN: -0.047
 copy 2: x INV_X1 g NAND2_X4 slack a2/A: -0.051 x/ZN: -0.047
-worst slack max -0.149
-tns max -0.494
+worst slack max -0.150
+tns max -0.496
 [INFO RSZ-0175] Driver sizing during rebuffering has been disabled.

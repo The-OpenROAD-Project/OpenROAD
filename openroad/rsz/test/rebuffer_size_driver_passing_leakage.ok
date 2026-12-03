@@ -12,12 +12,12 @@ buffers:
           |           | Buffers | Buffers  | Remaining
 -------------------------------------------------------
         0 |     +0.0% |       0 |        0 |         2
-        1 |   +200.0% |       0 |        2 |         1
-    final |   +200.0% |       0 |        2 |         0
+        1 |   +150.0% |       0 |        1 |         1
+    final |   +150.0% |       0 |        1 |         0
 -------------------------------------------------------
-[INFO RSZ-2023] Resized 0 drivers while rebuffering.
+[INFO RSZ-2023] Resized 1 drivers while rebuffering.
 xa: INVx1_ASAP7_75t_R slack: 948.43
-xb: INVx1_ASAP7_75t_R slack: 664.47
-buffers: BUFx3_ASAP7_75t_L BUFx3_ASAP7_75t_L
-worst slack max 664.47
+xb: INVx4_ASAP7_75t_L slack: 650.11
+buffers: BUFx3_ASAP7_75t_L
+worst slack max 650.11
 [INFO RSZ-0175] Driver sizing during rebuffering has been disabled.

@@ -12,15 +12,15 @@ Iteration |   Area    | Resized | Buffers | Nets repaired | Remaining
 -------------------------------------------------------
         0 |     +0.0% |       0 |        0 |       100
        10 |     -1.2% |      20 |       41 |        90
-       20 |     -1.8% |      37 |       77 |        80
-       30 |     +2.0% |      46 |      106 |        70
-       40 |     +5.0% |      55 |      133 |        60
-       50 |     +7.3% |      62 |      154 |        50
-       60 |    +14.8% |      62 |      172 |        40
-       70 |    +20.2% |      62 |      185 |        30
-       80 |    +23.9% |      62 |      194 |        20
-       90 |    +25.2% |      62 |      197 |        10
-    final |    +25.4% |      64 |      202 |         0
+       20 |     -4.7% |      37 |       70 |        80
+       30 |     -2.9% |      46 |       97 |        70
+       40 |     -1.9% |      55 |      122 |        60
+       50 |     -1.7% |      62 |      140 |        50
+       60 |     +5.8% |      62 |      158 |        40
+       70 |    +10.4% |      62 |      169 |        30
+       80 |    +14.1% |      62 |      178 |        20
+       90 |    +14.5% |      62 |      179 |        10
+    final |    +14.8% |      64 |      184 |         0
 -------------------------------------------------------
 
 Solution under tight timing constraint:
@@ -33,13 +33,13 @@ max slew
 
 Pin                                    Limit    Slew   Slack
 ------------------------------------------------------------
-i2-23/A                               320.00   75.16  244.84 (MET)
+place116/A                            320.00  114.99  205.01 (MET)
 
 max capacitance
 
 Pin                                    Limit     Cap   Slack
 ------------------------------------------------------------
-i1-23/Y                                92.16   13.83   78.33 (MET)
+i1-87/Y                                92.16   18.09   74.07 (MET)
 
 ----------------------------------------------------------------------
  Distance | Driver  | Area  | Path delay | Sequence
@@ -67,8 +67,8 @@ i1-23/Y                                92.16   13.83   78.33 (MET)
      78.8 | BUFx2_ASAP7_75t_R |  0.07 |     64.158 | 
      82.5 | BUFx2_ASAP7_75t_R |  0.07 |     66.638 | 
      86.2 | BUFx2_ASAP7_75t_R |  0.07 |     69.201 | 
-     90.0 | BUFx2_ASAP7_75t_R |  0.22 |     69.379 |  BUFx6f_ASAP7_75t_R
-     93.8 | BUFx2_ASAP7_75t_R |  0.22 |     71.223 |  BUFx6f_ASAP7_75t_R
+     90.0 | BUFx2_ASAP7_75t_R |  0.07 |     71.844 | 
+     93.8 | BUFx2_ASAP7_75t_R |  0.07 |     74.540 | 
      97.5 | BUFx2_ASAP7_75t_R |  0.22 |     73.118 |  BUFx6f_ASAP7_75t_R
     101.2 | BUFx2_ASAP7_75t_R |  0.22 |     74.977 |  BUFx6f_ASAP7_75t_R
     105.0 | BUFx2_ASAP7_75t_R |  0.22 |     76.879 |  BUFx6f_ASAP7_75t_R
@@ -84,8 +84,8 @@ i1-23/Y                                92.16   13.83   78.33 (MET)
     142.5 | BUFx2_ASAP7_75t_R |  0.22 |     97.210 |  BUFx6f_ASAP7_75t_R
     146.2 | BUFx2_ASAP7_75t_R |  0.22 |     99.501 |  BUFx6f_ASAP7_75t_R
     150.0 | BUFx2_ASAP7_75t_R |  0.22 |    101.894 |  BUFx6f_ASAP7_75t_R
-    153.8 | BUFx2_ASAP7_75t_R |  0.36 |    103.326 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    157.5 | BUFx2_ASAP7_75t_R |  0.36 |    105.206 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    153.8 | BUFx2_ASAP7_75t_R |  0.22 |    107.628 |  BUFx6f_ASAP7_75t_R
+    157.5 | BUFx2_ASAP7_75t_R |  0.22 |    109.979 |  BUFx6f_ASAP7_75t_R
     161.2 | BUFx2_ASAP7_75t_R |  0.36 |    107.117 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
     165.0 | BUFx2_ASAP7_75t_R |  0.36 |    109.017 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
     168.8 | BUFx2_ASAP7_75t_R |  0.36 |    110.867 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
@@ -98,39 +98,39 @@ i1-23/Y                                92.16   13.83   78.33 (MET)
     195.0 | BUFx2_ASAP7_75t_R |  0.36 |    124.358 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
     198.8 | BUFx2_ASAP7_75t_R |  0.36 |    126.455 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
     202.5 | BUFx2_ASAP7_75t_R |  0.36 |    128.630 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    206.2 | BUFx2_ASAP7_75t_R |  0.36 |    130.672 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    210.0 | BUFx2_ASAP7_75t_R |  0.36 |    132.793 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    213.8 | BUFx2_ASAP7_75t_R |  0.36 |    134.938 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    217.5 | BUFx2_ASAP7_75t_R |  0.36 |    137.178 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    221.2 | BUFx2_ASAP7_75t_R |  0.36 |    139.542 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    225.0 | BUFx2_ASAP7_75t_R |  0.51 |    141.099 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    228.8 | BUFx2_ASAP7_75t_R |  0.51 |    143.019 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    232.5 | BUFx2_ASAP7_75t_R |  0.51 |    144.850 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    236.2 | BUFx2_ASAP7_75t_R |  0.51 |    146.715 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    240.0 | BUFx2_ASAP7_75t_R |  0.51 |    148.615 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    243.8 | BUFx2_ASAP7_75t_R |  0.51 |    150.536 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    247.5 | BUFx2_ASAP7_75t_R |  0.51 |    152.439 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    251.2 | BUFx2_ASAP7_75t_R |  0.51 |    154.351 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    255.0 | BUFx2_ASAP7_75t_R |  0.51 |    156.308 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    258.8 | BUFx2_ASAP7_75t_R |  0.51 |    158.289 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    262.5 | BUFx2_ASAP7_75t_R |  0.51 |    160.152 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    266.2 | BUFx2_ASAP7_75t_R |  0.51 |    162.139 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    270.0 | BUFx2_ASAP7_75t_R |  0.51 |    164.204 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    273.8 | BUFx2_ASAP7_75t_R |  0.51 |    166.362 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    277.5 | BUFx2_ASAP7_75t_R |  0.51 |    168.442 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    281.2 | BUFx2_ASAP7_75t_R |  0.51 |    170.538 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    285.0 | BUFx2_ASAP7_75t_R |  0.51 |    172.672 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    288.8 | BUFx2_ASAP7_75t_R |  0.51 |    174.865 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    292.5 | BUFx2_ASAP7_75t_R |  0.51 |    177.199 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    296.2 | BUFx2_ASAP7_75t_R |  0.66 |    178.889 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    300.0 | BUFx2_ASAP7_75t_R |  0.66 |    180.681 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    303.8 | BUFx2_ASAP7_75t_R |  0.66 |    182.564 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    307.5 | BUFx2_ASAP7_75t_R |  0.66 |    184.464 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    311.2 | BUFx2_ASAP7_75t_R |  0.66 |    186.381 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    315.0 | BUFx2_ASAP7_75t_R |  0.66 |    188.316 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    318.8 | BUFx2_ASAP7_75t_R |  0.66 |    190.220 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    322.5 | BUFx2_ASAP7_75t_R |  0.66 |    192.148 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
-    326.2 | BUFx2_ASAP7_75t_R |  0.66 |    194.113 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    206.2 | BUFx2_ASAP7_75t_R |  0.31 |    135.205 |  BUFx3_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    210.0 | BUFx2_ASAP7_75t_R |  0.31 |    137.326 |  BUFx3_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    213.8 | BUFx2_ASAP7_75t_R |  0.31 |    139.473 |  BUFx3_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    217.5 | BUFx2_ASAP7_75t_R |  0.31 |    141.713 |  BUFx3_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    221.2 | BUFx2_ASAP7_75t_R |  0.31 |    144.079 |  BUFx3_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    225.0 | BUFx2_ASAP7_75t_R |  0.36 |    146.253 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    228.8 | BUFx2_ASAP7_75t_R |  0.36 |    148.456 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    232.5 | BUFx2_ASAP7_75t_R |  0.36 |    150.649 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    236.2 | BUFx2_ASAP7_75t_R |  0.36 |    152.907 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    240.0 | BUFx2_ASAP7_75t_R |  0.36 |    155.200 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    243.8 | BUFx2_ASAP7_75t_R |  0.45 |    154.754 |  BUFx3_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    247.5 | BUFx2_ASAP7_75t_R |  0.45 |    156.638 |  BUFx3_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    251.2 | BUFx2_ASAP7_75t_R |  0.45 |    158.600 |  BUFx3_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    255.0 | BUFx2_ASAP7_75t_R |  0.45 |    160.597 |  BUFx3_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    258.8 | BUFx2_ASAP7_75t_R |  0.45 |    162.618 |  BUFx3_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    262.5 | BUFx2_ASAP7_75t_R |  0.45 |    164.685 |  BUFx3_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    266.2 | BUFx2_ASAP7_75t_R |  0.45 |    166.672 |  BUFx3_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    270.0 | BUFx2_ASAP7_75t_R |  0.45 |    168.738 |  BUFx3_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    273.8 | BUFx2_ASAP7_75t_R |  0.45 |    170.895 |  BUFx3_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    277.5 | BUFx2_ASAP7_75t_R |  0.45 |    172.975 |  BUFx3_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    281.2 | BUFx2_ASAP7_75t_R |  0.45 |    175.071 |  BUFx3_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    285.0 | BUFx2_ASAP7_75t_R |  0.45 |    177.206 |  BUFx3_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    288.8 | BUFx2_ASAP7_75t_R |  0.45 |    179.398 |  BUFx3_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    292.5 | BUFx2_ASAP7_75t_R |  0.45 |    181.733 |  BUFx3_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    296.2 | BUFx2_ASAP7_75t_R |  0.51 |    184.468 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    300.0 | BUFx2_ASAP7_75t_R |  0.51 |    186.573 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    303.8 | BUFx2_ASAP7_75t_R |  0.51 |    188.758 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    307.5 | BUFx2_ASAP7_75t_R |  0.51 |    190.964 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    311.2 | BUFx2_ASAP7_75t_R |  0.51 |    193.190 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    315.0 | BUFx2_ASAP7_75t_R |  0.51 |    195.437 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    318.8 | BUFx2_ASAP7_75t_R |  0.51 |    197.656 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    322.5 | BUFx2_ASAP7_75t_R |  0.51 |    199.902 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
+    326.2 | BUFx2_ASAP7_75t_R |  0.51 |    202.188 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
     330.0 | BUFx2_ASAP7_75t_R |  0.66 |    196.096 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
     333.8 | BUFx2_ASAP7_75t_R |  0.66 |    197.957 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
     337.5 | BUFx2_ASAP7_75t_R |  0.66 |    199.931 |  BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R BUFx6f_ASAP7_75t_R
@@ -149,16 +149,16 @@ i1-23/Y                                92.16   13.83   78.33 (MET)
           |           | Buffers | Buffers  | Remaining
 -------------------------------------------------------
         0 |     +0.0% |       0 |        0 |       100
-       10 |     -9.6% |      41 |       20 |        90
-       20 |    -18.5% |      77 |       35 |        80
-       30 |    -26.4% |     106 |       44 |        70
-       40 |    -33.5% |     133 |       53 |        60
-       50 |    -38.7% |     154 |       62 |        50
-       60 |    -43.2% |     172 |       69 |        40
-       70 |    -47.5% |     185 |       69 |        30
-       80 |    -50.5% |     194 |       69 |        20
-       90 |    -51.5% |     197 |       69 |        10
-    final |    -52.8% |     202 |       71 |         0
+       10 |    -10.5% |      41 |       20 |        90
+       20 |    -17.7% |      70 |       35 |        80
+       30 |    -24.5% |      97 |       44 |        70
+       40 |    -30.6% |     122 |       53 |        60
+       50 |    -34.4% |     140 |       62 |        50
+       60 |    -39.4% |     158 |       69 |        40
+       70 |    -43.4% |     169 |       69 |        30
+       80 |    -46.7% |     178 |       69 |        20
+       90 |    -47.0% |     179 |       69 |        10
+    final |    -48.4% |     184 |       71 |         0
 -------------------------------------------------------
 
 Solution with relaxed timing:
@@ -171,13 +171,13 @@ max slew
 
 Pin                                    Limit    Slew   Slack
 ------------------------------------------------------------
-place287/A                            320.00  242.76   77.24 (MET)
+place269/A                            320.00  242.76   77.24 (MET)
 
 max capacitance
 
 Pin                                    Limit     Cap   Slack
 ------------------------------------------------------------
-place288/Y                             92.16   28.92   63.24 (MET)
+place270/Y                             92.16   28.92   63.24 (MET)
 
 ----------------------------------------------------------------------
  Distance | Driver  | Area  | Path delay | Sequence
