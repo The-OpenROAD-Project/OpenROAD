@@ -1168,6 +1168,9 @@ void EstimateParasitics::estimateWireParasiticSteiner(
           parasitics->makeResistor(parasitic, resistor_id++, res, n1, n2);
           parasitics->incrCap(n2, cap / 2.0);
         }
+        // Collapsing a via stack is exact for timing (the intermediate nodes
+        // have no capacitance), but written SPEF keeps one node per via so its
+        // topology matches the layout.
         const bool collapse_vias = (spef_writer == nullptr);
         parasiticNodeConnectPins(parasitics,
                                  parasitic,

@@ -299,7 +299,7 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   double computeAverageCutResistance(sta::Scene* scene);
   // Cache which tech layer numbers are CUT layers for fast via-stack scans.
   void cacheTechCutLayers(odb::dbTech* tech);
-  // Connect pin(s) at Steiner point `pt` to `node`. When `collapse_vias` is
+  // Connect the pins at a Steiner point to `node`. When `collapse_vias` is
   // true (non-SPEF estimation), multi-layer via stacks collapse into a single
   // equivalent series resistor.
   void parasiticNodeConnectPins(sta::Parasitics* parasitics,
