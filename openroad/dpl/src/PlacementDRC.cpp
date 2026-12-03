@@ -946,7 +946,7 @@ bool PlacementDRC::checkEdgeSpacing(const Node* cell,
 bool PlacementDRC::checkBlockedLayers(const Node* cell) const
 {
   return checkBlockedLayers(
-      cell, grid_->gridX(cell), grid_->gridRoundY(cell), cell->getOrient());
+      cell, cell->getLeft(), cell->getBottom(), cell->getOrient());
 }
 
 bool PlacementDRC::checkBlockedLayers(const Node* cell,
@@ -954,14 +954,21 @@ bool PlacementDRC::checkBlockedLayers(const Node* cell,
                                       const GridY y,
                                       const odb::dbOrientType& orient) const
 {
-  const GridX x_begin = x;
-  const GridY y_begin = y;
-  const GridX x_end = x + grid_->gridWidth(cell);
-  const GridY y_end = grid_->gridEndY(grid_->gridYToDbu(y) + cell->getHeight());
+  return checkBlockedLayers(
+      cell, gridToDbu(x, grid_->getSiteWidth()), grid_->gridYToDbu(y), orient);
+}
+
+bool PlacementDRC::checkBlockedLayers(const Node* cell,
+                                      const DbuX x,
+                                      const DbuY y,
+                                      const odb::dbOrientType& orient) const
+{
+  const GridRect grid_rect = grid_->gridCovering(
+      odb::Rect(x.v, y.v, (x + cell->getWidth()).v, (y + cell->getHeight()).v));
   // Pin layers whose power via/patch metal lies somewhere in the footprint
   uint8_t pin_layers = 0;
-  for (GridY y1 = y_begin; y1 < y_end; y1++) {
-    for (GridX x1 = x_begin; x1 < x_end; x1++) {
+  for (GridY y1 = grid_rect.ylo; y1 < grid_rect.yhi; y1++) {
+    for (GridX x1 = grid_rect.xlo; x1 < grid_rect.xhi; x1++) {
       const Pixel* pixel = grid_->gridPixel(x1, y1);
       if (pixel == nullptr) {
         continue;
@@ -980,15 +987,13 @@ bool PlacementDRC::checkBlockedLayers(const Node* cell,
   // shapes on those layers against the actual metal.
   const Master* master = cell->getMaster();
   odb::dbInst* inst = cell->getDbInst();
-  const DbuX x_real = gridToDbu(x, grid_->getSiteWidth());
-  const DbuY y_real = grid_->gridYToDbu(y);
   for (int level = 1; level <= kMaxPinLevel; level++) {
     if ((pin_layers & (1 << level)) == 0) {
       continue;
     }
     for (const Master::PinShape& shape : master->getPinShapes(level)) {
-      const odb::Rect pin_rect = cell_edges::transformEdgeRect(
-          shape.rect, cell, x_real, y_real, orient);
+      const odb::Rect pin_rect
+          = cell_edges::transformEdgeRect(shape.rect, cell, x, y, orient);
       // A pin may touch power metal of the net it is connected to
       const odb::dbNet* pin_net
           = inst ? inst->getITerm(shape.mterm)->getNet() : nullptr;

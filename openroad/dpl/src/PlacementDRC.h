@@ -57,6 +57,11 @@ class PlacementDRC
                           GridX x,
                           GridY y,
                           const odb::dbOrientType& orient) const;
+  // Check blocked layers for a cell with its lower-left at (x, y)
+  bool checkBlockedLayers(const Node* cell,
+                          DbuX x,
+                          DbuY y,
+                          const odb::dbOrientType& orient) const;
   bool checkFixedSupplyVias(const Node* cell) const;
   bool checkFixedSupplyVias(const Node* cell,
                             GridX x,
