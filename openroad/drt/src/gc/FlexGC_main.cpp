@@ -14,6 +14,7 @@
 
 #include "boost/geometry/geometry.hpp"
 #include "boost/polygon/polygon.hpp"
+#include "db/drObj/drFig.h"
 #include "db/drObj/drNet.h"
 #include "db/drObj/drPin.h"
 #include "db/drObj/drShape.h"
@@ -23,7 +24,9 @@
 #include "db/obj/frBlockObject.h"
 #include "db/obj/frInstTerm.h"
 #include "db/obj/frMarker.h"
+#include "db/obj/frShape.h"
 #include "db/tech/frConstraint.h"
+#include "db/tech/frViaDef.h"
 #include "frBaseTypes.h"
 #include "frProfileTask.h"
 #include "gc/FlexGC.h"
@@ -2303,9 +2306,9 @@ bool isPatchValid(drPatchWire* pwire, const odb::Rect& boundary_box)
          || boundary_box.intersects(pwire->getOrigin());
 }
 
-bool intersectsOnLayer(const drConnFig* fig,
-                       const odb::Rect& box,
-                       const frLayerNum layer_num)
+static bool intersectsOnLayer(const drConnFig* fig,
+                              const odb::Rect& box,
+                              const frLayerNum layer_num)
 {
   if (fig->typeId() == drcVia) {
     const auto via = static_cast<const drVia*>(fig);
@@ -2332,9 +2335,9 @@ bool intersectsOnLayer(const drConnFig* fig,
   return shape->getLayerNum() == layer_num && box.intersects(shape->getBBox());
 }
 
-bool intersectsPinOnLayer(const drPin* pin,
-                          const odb::Rect& box,
-                          const frLayerNum layer_num)
+static bool intersectsPinOnLayer(const drPin* pin,
+                                 const odb::Rect& box,
+                                 const frLayerNum layer_num)
 {
   frBlockObject* term = pin->getFrTerm();
   if (term == nullptr) {
