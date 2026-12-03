@@ -41,6 +41,42 @@ bool isConditionalCutEnclosureRule(const odb::dbTechLayerCutEnclosureRule* rule)
          || rule->isParallelValid() || rule->isConcaveCornersValid();
 }
 
+// Centers the bottom or top via of a multi-layer stack onto its own parallel
+// strap centerline (clamped to the strap overlap) when on the manufacturing
+// grid.
+void alignParallelEndVia(odb::dbTech* tech,
+                         const odb::dbTechLayerDir end_dir,
+                         const odb::Rect* lower_rect,
+                         const odb::Rect* upper_rect,
+                         const bool is_bottom,
+                         int& x,
+                         int& y)
+{
+  if (lower_rect == nullptr || upper_rect == nullptr
+      || !lower_rect->intersects(*upper_rect)) {
+    return;
+  }
+  const odb::Rect overlap = lower_rect->intersect(*upper_rect);
+  const odb::Rect* target = is_bottom ? lower_rect : upper_rect;
+  if (end_dir == odb::dbTechLayerDir::HORIZONTAL
+      && lower_rect->dx() > lower_rect->dy()
+      && upper_rect->dx() > upper_rect->dy()) {
+    const int cy
+        = std::clamp(target->yCenter(), overlap.yMin(), overlap.yMax());
+    if (TechLayer::checkIfManufacturingGrid(tech, cy)) {
+      y = cy;
+    }
+  } else if (end_dir == odb::dbTechLayerDir::VERTICAL
+             && lower_rect->dy() > lower_rect->dx()
+             && upper_rect->dy() > upper_rect->dx()) {
+    const int cx
+        = std::clamp(target->xCenter(), overlap.xMin(), overlap.xMax());
+    if (TechLayer::checkIfManufacturingGrid(tech, cx)) {
+      x = cx;
+    }
+  }
+}
+
 }  // namespace
 
 Enclosure::Enclosure() : x_(0), y_(0), allow_swap_(false)
@@ -953,11 +989,25 @@ DbGenerateStackedVia::DbGenerateStackedVia(
 DbVia::ViaLayerShape DbGenerateStackedVia::generate(
     odb::dbBlock* block,
     odb::dbSWire* wire,
-    odb::dbWireShapeType type,
-    int x,
-    int y,
+    const odb::dbWireShapeType type,
+    const int x,
+    const int y,
     const odb::PtrSet<odb::dbTechLayer>& ongrid,
     utl::Logger* logger)
+{
+  return generate(block, wire, type, x, y, ongrid, logger, nullptr, nullptr);
+}
+
+DbVia::ViaLayerShape DbGenerateStackedVia::generate(
+    odb::dbBlock* block,
+    odb::dbSWire* wire,
+    const odb::dbWireShapeType type,
+    const int x,
+    const int y,
+    const odb::PtrSet<odb::dbTechLayer>& ongrid,
+    utl::Logger* logger,
+    const odb::Rect* lower_rect,
+    const odb::Rect* upper_rect)
 {
   for (const auto& layer : layers_) {
     if (ongrid.find(layer->getLayer()) != ongrid.end()) {
@@ -979,6 +1029,18 @@ DbVia::ViaLayerShape DbGenerateStackedVia::generate(
     const auto& layer_upper = layers_[i + 1];
     int layer_x = x;
     int layer_y = y;
+
+    if (vias_.size() >= 2 && (i == 0 || i + 1 == vias_.size())
+        && layers_.front()->getLayer()->getDirection()
+               == layers_.back()->getLayer()->getDirection()) {
+      alignParallelEndVia(block->getTech(),
+                          layers_.front()->getLayer()->getDirection(),
+                          lower_rect,
+                          upper_rect,
+                          i == 0,
+                          layer_x,
+                          layer_y);
+    }
 
     if (layer_lower->getLayer()->getDirection()
         == odb::dbTechLayerDir::HORIZONTAL) {

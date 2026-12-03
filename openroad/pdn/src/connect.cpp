@@ -741,8 +741,15 @@ void Connect::makeVia(odb::dbSWire* wire,
         std::move(stack), layer0_, wire->getBlock());
   }
 
-  shapes = via->generate(
-      wire->getBlock(), wire, type, x, y, ongrid_, grid_->getLogger());
+  shapes = via->generate(wire->getBlock(),
+                         wire,
+                         type,
+                         x,
+                         y,
+                         ongrid_,
+                         grid_->getLogger(),
+                         &lower_rect,
+                         &upper_rect);
   if (!via->canCache()) {
     skip_caching = true;
   }
