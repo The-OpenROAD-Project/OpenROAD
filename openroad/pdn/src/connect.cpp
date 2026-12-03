@@ -741,6 +741,9 @@ void Connect::makeVia(odb::dbSWire* wire,
         std::move(stack), layer0_, wire->getBlock());
   }
 
+  // Only a tapered stack has end pads wider than the overlap of the two
+  // shapes, so only then do its end vias have to move onto their own shape.
+  const bool tapered = isComplexStackedVia(lower_rect, upper_rect);
   shapes = via->generate(wire->getBlock(),
                          wire,
                          type,
@@ -748,8 +751,8 @@ void Connect::makeVia(odb::dbSWire* wire,
                          y,
                          ongrid_,
                          grid_->getLogger(),
-                         &lower_rect,
-                         &upper_rect);
+                         tapered ? &lower_rect : nullptr,
+                         tapered ? &upper_rect : nullptr);
   if (!via->canCache()) {
     skip_caching = true;
   }

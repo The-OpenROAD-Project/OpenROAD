@@ -2075,5 +2075,54 @@ TEST_F(TestConnect, WriteToDbRipsUpAStackEndingInATechVia)
   EXPECT_TRUE(wire->getWires().empty());
 }
 
+// Parallel offset end straps only move end vias onto their own straps when
+// the stack is tapered; non-tapered stacks stay concentric with no patch.
+TEST_F(TestConnect, ParallelOffsetEndStrapsOnlyMoveViasWhenTapered)
+{
+  addGenerateRule(1, "RULE12");
+  addGenerateRule(2, "RULE23");
+  Connect connect(grid_, m(1), m(3));
+
+  // Non-tapered: overlap height is 100 (>= M2 minWidth 100).
+  {
+    ShapePtr lower = makeShape(1, odb::Rect(0, 1000, 5000, 1140));
+    ShapePtr upper = makeShape(3, odb::Rect(0, 1040, 5000, 1180));
+    Via via(&connect,
+            power_,
+            lower->getRect().intersect(upper->getRect()),
+            lower,
+            upper);
+    odb::dbSWire* wire = makeWire();
+    via.writeToDb(wire, block(), {});
+    ASSERT_FALSE(via.isFailed());
+    std::vector<odb::dbSBox*> vias = placedVias(wire);
+    ASSERT_EQ(vias.size(), 2);
+    EXPECT_EQ(vias[0]->getViaXY().y(), 1090);
+    EXPECT_EQ(vias[1]->getViaXY().y(), 1090);
+    for (odb::dbSBox* box : wire->getWires()) {
+      EXPECT_NE(box->getWireShapeType(), odb::dbWireShapeType::DRCFILL);
+    }
+  }
+
+  // Tapered: overlap height is 40 (< M2 minWidth 100).
+  {
+    ShapePtr lower = makeShape(1, odb::Rect(0, 1000, 5000, 1100));
+    ShapePtr upper = makeShape(3, odb::Rect(0, 1060, 5000, 1160));
+    Via via(&connect,
+            power_,
+            lower->getRect().intersect(upper->getRect()),
+            lower,
+            upper);
+    odb::dbSWire* wire = makeWire();
+    via.writeToDb(wire, block(), {});
+    ASSERT_FALSE(via.isFailed());
+    std::vector<odb::dbSBox*> vias = placedVias(wire);
+    ASSERT_EQ(vias.size(), 2);
+    std::vector<int> ys{vias[0]->getViaXY().y(), vias[1]->getViaXY().y()};
+    std::sort(ys.begin(), ys.end());
+    EXPECT_EQ(ys, (std::vector<int>{1060, 1100}));
+  }
+}
+
 }  // namespace
 }  // namespace pdn
