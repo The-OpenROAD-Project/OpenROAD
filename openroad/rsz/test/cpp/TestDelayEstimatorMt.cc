@@ -777,6 +777,296 @@ TEST_F(TestResizerMtSequential,
   EXPECT_GT(sta_->slack(data_vertex, sta::MinMax::max()), 0.0f);
 }
 
+TEST_F(TestResizerMtSequential,
+       FlipFlopPortDrivenWithDrivingCellModelsCapChange)
+{
+  prepareFlipFlop("DFF_X1");
+  ASSERT_FALSE(HasFatalFailure());
+  sta::LibertyCell* current = db_network_->findLibertyCell("DFF_X1");
+  sta::LibertyCell* candidate = db_network_->findLibertyCell("DFF_X1_L");
+  sta::LibertyCell* drive_cell = db_network_->findLibertyCell("BUF_X1");
+  ASSERT_NE(current, nullptr);
+  ASSERT_NE(candidate, nullptr);
+  ASSERT_NE(drive_cell, nullptr);
+  copyFlipFlopChecks(current, candidate);
+  ASSERT_FALSE(HasFatalFailure());
+
+  // Raise candidate D pin capacitance so the driving cell sees a clear load
+  // increase while check tables stay identical.
+  for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+    for (const sta::MinMax* min_max : sta::MinMax::range()) {
+      const float cap = current->findLibertyPort("D")->capacitance(rf, min_max);
+      candidate->findLibertyPort("D")->setCapacitance(
+          rf, min_max, cap + 10e-15f);
+    }
+  }
+
+  odb::dbInst* ff = block_->findInst("dq_seq");
+  ASSERT_NE(ff, nullptr);
+  odb::dbNet* port_net = block_->findNet("path_in");
+  ASSERT_NE(port_net, nullptr);
+  ff->findITerm("D")->disconnect();
+  ff->findITerm("D")->connect(port_net);
+
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta::Pin* port_pin = db_network_->findPin("path_in");
+  sta::Port* port = db_network_->port(port_pin);
+  ASSERT_NE(port, nullptr);
+  // Leave from_port null so driveCellDefaultFromPort is exercised.
+  const sta::DriveCellSlews from_slews{0.06e-9f, 0.06e-9f};
+  sta_->setDriveCell(nullptr,
+                     drive_cell,
+                     port,
+                     nullptr,
+                     from_slews,
+                     drive_cell->findLibertyPort("Z"),
+                     sta::RiseFallBoth::riseFall(),
+                     sta::MinMaxAll::all(),
+                     sdc);
+  ep_.estimateWireParasitics();
+
+  auto set_port_slack = [&](const float desired_slack) {
+    sta_->setInputDelay(port_pin,
+                        sta::RiseFallBoth::riseFall(),
+                        sdc->findClock("clk"),
+                        sta::RiseFall::rise(),
+                        nullptr,
+                        false,
+                        false,
+                        sta::MinMaxAll::all(),
+                        false,
+                        0.10e-9f,
+                        sdc);
+    sta_->updateTiming(true);
+    sta::Vertex* d_vertex
+        = sta_->graph()->pinLoadVertex(db_network_->findPin("dq_seq/D"));
+    const float current_slack = sta_->slack(d_vertex, sta::MinMax::max());
+    sta_->setInputDelay(port_pin,
+                        sta::RiseFallBoth::riseFall(),
+                        sdc->findClock("clk"),
+                        sta::RiseFall::rise(),
+                        nullptr,
+                        false,
+                        false,
+                        sta::MinMaxAll::all(),
+                        false,
+                        0.10e-9f + current_slack - desired_slack,
+                        sdc);
+    sta_->updateTiming(true);
+    ASSERT_NEAR(
+        sta_->slack(d_vertex, sta::MinMax::max()), desired_slack, 1e-15);
+  };
+
+  // With ample slack, a cap-changing candidate on a port-driven register is
+  // scored and accepted (not rejected as sequential_missing_candidate_model).
+  set_port_slack(100e-12f);
+  ASSERT_FALSE(HasFatalFailure());
+  Target target = makeTarget("out0", "dq_seq", "Q");
+  const std::shared_ptr<const SequentialTimingEstimator> ample
+      = SequentialTimingEstimator::prepare(resizer_, target);
+  ASSERT_NE(ample, nullptr);
+  const SequentialTimingEstimator::Result identity = ample->estimate(current);
+  ASSERT_TRUE(identity.legal) << identity.reason;
+  EXPECT_FLOAT_EQ(identity.max_side_slack_loss, 0.0f);
+  const SequentialTimingEstimator::Result ample_res
+      = ample->estimate(candidate);
+  EXPECT_TRUE(ample_res.legal) << ample_res.reason;
+  EXPECT_EQ(ample_res.reason, "sequential_estimate_legal");
+  EXPECT_FLOAT_EQ(ample_res.weighted_side_slack_loss, 0.0f);
+  EXPECT_GT(ample_res.max_side_slack_loss, 0.0f);
+
+  // Net derating scales the driving cell's load-delay delta.
+  sta_->setTimingDerate(sta::TimingDerateType::net_delay,
+                        sta::PathClkOrData::data,
+                        sta::RiseFallBoth::riseFall(),
+                        sta::EarlyLate::late(),
+                        1.5f,
+                        sdc);
+  set_port_slack(100e-12f);
+  ASSERT_FALSE(HasFatalFailure());
+  target = makeTarget("out0", "dq_seq", "Q");
+  const std::shared_ptr<const SequentialTimingEstimator> derated
+      = SequentialTimingEstimator::prepare(resizer_, target);
+  ASSERT_NE(derated, nullptr);
+  const SequentialTimingEstimator::Result derated_res
+      = derated->estimate(candidate);
+  EXPECT_TRUE(derated_res.legal) << derated_res.reason;
+  EXPECT_GT(derated_res.max_side_slack_loss, ample_res.max_side_slack_loss);
+  sta_->unsetTimingDerate(sdc);
+
+  // With zero slack, the driving cell slowdown creates a real setup violation
+  // and the estimator rejects it, matching post-ECO STA.
+  set_port_slack(0.0f);
+  ASSERT_FALSE(HasFatalFailure());
+  target = makeTarget("out0", "dq_seq", "Q");
+  const std::shared_ptr<const SequentialTimingEstimator> tight
+      = SequentialTimingEstimator::prepare(resizer_, target);
+  ASSERT_NE(tight, nullptr);
+  const SequentialTimingEstimator::Result violation
+      = tight->estimate(candidate);
+  EXPECT_FALSE(violation.legal);
+  EXPECT_EQ(violation.reason, "sequential_setup_violation");
+  EXPECT_GT(violation.max_side_slack_loss, 0.0f);
+
+  ASSERT_TRUE(resizer_.replaceCell(target.inst(resizer_), candidate, false));
+  resizer_.updateParasiticsAndTiming();
+  sta::Vertex* d_vertex
+      = sta_->graph()->pinLoadVertex(db_network_->findPin("dq_seq/D"));
+  const float actual_drop = -sta_->slack(d_vertex, sta::MinMax::max());
+  EXPECT_GT(actual_drop, 0.0f);
+  EXPECT_NEAR(violation.max_side_slack_loss, actual_drop, 2e-12f);
+}
+
+TEST_F(TestResizerMtSequential,
+       FlipFlopPortDrivenWithDriveResistanceModelsCapChange)
+{
+  prepareFlipFlop("DFF_X1");
+  ASSERT_FALSE(HasFatalFailure());
+  sta::LibertyCell* current = db_network_->findLibertyCell("DFF_X1");
+  sta::LibertyCell* candidate = db_network_->findLibertyCell("DFF_X1_L");
+  ASSERT_NE(current, nullptr);
+  ASSERT_NE(candidate, nullptr);
+  copyFlipFlopChecks(current, candidate);
+  ASSERT_FALSE(HasFatalFailure());
+  for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+    for (const sta::MinMax* min_max : sta::MinMax::range()) {
+      const float cap = current->findLibertyPort("D")->capacitance(rf, min_max);
+      candidate->findLibertyPort("D")->setCapacitance(
+          rf, min_max, cap + 10e-15f);
+    }
+  }
+
+  odb::dbInst* ff = block_->findInst("dq_seq");
+  ASSERT_NE(ff, nullptr);
+  odb::dbNet* port_net = block_->findNet("path_in");
+  ASSERT_NE(port_net, nullptr);
+  ff->findITerm("D")->disconnect();
+  ff->findITerm("D")->connect(port_net);
+
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta::Pin* port_pin = db_network_->findPin("path_in");
+  sta::Port* port = db_network_->port(port_pin);
+  ASSERT_NE(port, nullptr);
+  sta_->setDriveResistance(
+      port, sta::RiseFallBoth::riseFall(), sta::MinMaxAll::all(), 5000.0f, sdc);
+  ep_.estimateWireParasitics();
+
+  auto set_port_slack = [&](const float desired_slack) {
+    sta_->setInputDelay(port_pin,
+                        sta::RiseFallBoth::riseFall(),
+                        sdc->findClock("clk"),
+                        sta::RiseFall::rise(),
+                        nullptr,
+                        false,
+                        false,
+                        sta::MinMaxAll::all(),
+                        false,
+                        0.10e-9f,
+                        sdc);
+    sta_->updateTiming(true);
+    sta::Vertex* d_vertex
+        = sta_->graph()->pinLoadVertex(db_network_->findPin("dq_seq/D"));
+    const float current_slack = sta_->slack(d_vertex, sta::MinMax::max());
+    sta_->setInputDelay(port_pin,
+                        sta::RiseFallBoth::riseFall(),
+                        sdc->findClock("clk"),
+                        sta::RiseFall::rise(),
+                        nullptr,
+                        false,
+                        false,
+                        sta::MinMaxAll::all(),
+                        false,
+                        0.10e-9f + current_slack - desired_slack,
+                        sdc);
+    sta_->updateTiming(true);
+    ASSERT_NEAR(
+        sta_->slack(d_vertex, sta::MinMax::max()), desired_slack, 1e-15);
+  };
+
+  set_port_slack(100e-12f);
+  ASSERT_FALSE(HasFatalFailure());
+  Target target = makeTarget("out0", "dq_seq", "Q");
+  const std::shared_ptr<const SequentialTimingEstimator> ample
+      = SequentialTimingEstimator::prepare(resizer_, target);
+  ASSERT_NE(ample, nullptr);
+  const SequentialTimingEstimator::Result ample_res
+      = ample->estimate(candidate);
+  EXPECT_TRUE(ample_res.legal) << ample_res.reason;
+  EXPECT_EQ(ample_res.reason, "sequential_estimate_legal");
+  EXPECT_FLOAT_EQ(ample_res.weighted_side_slack_loss, 0.0f);
+  EXPECT_GT(ample_res.max_side_slack_loss, 40e-12f);
+
+  set_port_slack(0.0f);
+  ASSERT_FALSE(HasFatalFailure());
+  target = makeTarget("out0", "dq_seq", "Q");
+  const std::shared_ptr<const SequentialTimingEstimator> tight
+      = SequentialTimingEstimator::prepare(resizer_, target);
+  ASSERT_NE(tight, nullptr);
+  const SequentialTimingEstimator::Result violation
+      = tight->estimate(candidate);
+  EXPECT_FALSE(violation.legal);
+  EXPECT_EQ(violation.reason, "sequential_setup_violation");
+
+  ASSERT_TRUE(resizer_.replaceCell(target.inst(resizer_), candidate, false));
+  resizer_.updateParasiticsAndTiming();
+  sta::Vertex* d_vertex
+      = sta_->graph()->pinLoadVertex(db_network_->findPin("dq_seq/D"));
+  const float actual_drop = -sta_->slack(d_vertex, sta::MinMax::max());
+  EXPECT_GT(actual_drop, 0.0f);
+  EXPECT_NEAR(violation.max_side_slack_loss, actual_drop, 2e-12f);
+}
+
+TEST_F(TestResizerMtSequential,
+       FlipFlopPortDrivenPropagatedClockModelsCapChange)
+{
+  prepareFlipFlop("DFF_X1");
+  ASSERT_FALSE(HasFatalFailure());
+  sta::LibertyCell* current = db_network_->findLibertyCell("DFF_X1");
+  sta::LibertyCell* candidate = db_network_->findLibertyCell("DFF_X2");
+  sta::LibertyCell* drive_cell = db_network_->findLibertyCell("BUF_X1");
+  ASSERT_NE(current, nullptr);
+  ASSERT_NE(candidate, nullptr);
+  ASSERT_NE(drive_cell, nullptr);
+  ASSERT_NE(candidate->findLibertyPort("CK")->capacitance(),
+            current->findLibertyPort("CK")->capacitance());
+
+  // Drive CK directly from the top-level propagated clock port with a driving
+  // cell, and give D ample slack so only modeling legality is tested.
+  odb::dbInst* ff = block_->findInst("dq_seq");
+  ASSERT_NE(ff, nullptr);
+  odb::dbNet* clk_net = block_->findNet("clk");
+  ASSERT_NE(clk_net, nullptr);
+  ff->findITerm("CK")->disconnect();
+  ff->findITerm("CK")->connect(clk_net);
+
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta::Port* clk_port = db_network_->port(db_network_->findPin("clk"));
+  ASSERT_NE(clk_port, nullptr);
+  const sta::DriveCellSlews from_slews{0.06e-9f, 0.06e-9f};
+  sta_->setDriveCell(nullptr,
+                     drive_cell,
+                     clk_port,
+                     nullptr,
+                     from_slews,
+                     drive_cell->findLibertyPort("Z"),
+                     sta::RiseFallBoth::riseFall(),
+                     sta::MinMaxAll::all(),
+                     sdc);
+  sta_->setPropagatedClock(sdc->findClock("clk"), sta_->cmdMode());
+  ep_.estimateWireParasitics();
+  setDataSlack(100e-12f, sta::MinMax::max());
+  ASSERT_FALSE(HasFatalFailure());
+
+  const Target target = makeTarget("out0", "dq_seq", "Q");
+  const std::shared_ptr<const SequentialTimingEstimator> estimator
+      = SequentialTimingEstimator::prepare(resizer_, target);
+  ASSERT_NE(estimator, nullptr);
+  const SequentialTimingEstimator::Result result
+      = estimator->estimate(candidate);
+  EXPECT_TRUE(result.legal) << result.reason;
+  EXPECT_EQ(result.reason, "sequential_estimate_legal");
+}
+
 TEST(TestDelayEstimatorRules, OppositeRfSideLossChargesNegativeRegionOnly)
 {
   // Violating opposite transition: every picosecond of growth is lost.

@@ -314,8 +314,35 @@ TEST_F(TestResizerMtSequential, PortDrivenDataInputWithoutDrivingCellIsModeled)
   const std::shared_ptr<const SequentialTimingEstimator> estimator
       = SequentialTimingEstimator::prepare(resizer_, target);
   // Definitive: missing set_driving_cell does not make prepareSetupHoldCheck
-  // fail -- the register is prepared.
-  EXPECT_NE(estimator, nullptr);
+  // fail -- the register is prepared and cap-changing candidates are scored.
+  ASSERT_NE(estimator, nullptr);
+  sta::LibertyCell* larger_d = db_network_->findLibertyCell("DFF_X1");
+  ASSERT_NE(larger_d, nullptr);
+  ASSERT_GT(larger_d->findLibertyPort("D")->capacitance(),
+            db_network_->findLibertyCell("DFF_X2")
+                ->findLibertyPort("D")
+                ->capacitance());
+  const SequentialTimingEstimator::Result bare_result
+      = estimator->estimate(larger_d);
+  EXPECT_TRUE(bare_result.legal) << bare_result.reason;
+  EXPECT_EQ(bare_result.reason, "sequential_estimate_legal");
+
+  // Also verify a transition-only primary input port (set_input_transition
+  // without set_driving_cell or set_drive).
+  sta_->setInputSlew(db_network_->port(db_network_->findPin("path_in")),
+                     sta::RiseFallBoth::riseFall(),
+                     sta::MinMaxAll::all(),
+                     0.06e-9f,
+                     sdc);
+  sta_->updateTiming(true);
+  const Target slew_target = makeTarget("out0", "dq_seq", "Q");
+  const std::shared_ptr<const SequentialTimingEstimator> slew_estimator
+      = SequentialTimingEstimator::prepare(resizer_, slew_target);
+  ASSERT_NE(slew_estimator, nullptr);
+  const SequentialTimingEstimator::Result slew_result
+      = slew_estimator->estimate(larger_d);
+  EXPECT_TRUE(slew_result.legal) << slew_result.reason;
+  EXPECT_EQ(slew_result.reason, "sequential_estimate_legal");
 }
 
 }  // namespace rsz

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -23,20 +24,24 @@
 #include "sta/Delay.hh"
 #include "sta/Graph.hh"
 #include "sta/GraphDelayCalc.hh"
+#include "sta/InputDrive.hh"
 #include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
 #include "sta/Mode.hh"
 #include "sta/Network.hh"
+#include "sta/NetworkClass.hh"
 #include "sta/Path.hh"
 #include "sta/PathEnd.hh"
 #include "sta/PathExpanded.hh"
 #include "sta/PocvMode.hh"
 #include "sta/Scene.hh"
 #include "sta/Sdc.hh"
+#include "sta/SdcClass.hh"
 #include "sta/Sequential.hh"
 #include "sta/TimingArc.hh"
 #include "sta/TimingModel.hh"
 #include "sta/TimingRole.hh"
+#include "sta/Transition.hh"
 #include "sta/VisitPathEnds.hh"
 #include "utl/Logger.h"
 
@@ -130,6 +135,18 @@ constexpr double kSideSlackViolationTolerance = 0.001e-12;
 // this; a cell swap moves a check margin by a few ps at most.
 constexpr float kUnscoredCheckSlackGuard = 25.0e-12f;
 
+enum class InputDriverKind : uint8_t
+{
+  // No driver model prepared; only usable when load capacitance is unchanged.
+  kUnmodeled,
+  // Fixed driver arrival and slew (ideal primary input or transition-only).
+  kFixed,
+  // Gate timing table model (leaf cell driver or port set_driving_cell).
+  kGateTable,
+  // Linear port drive resistance (port set_drive).
+  kDriveResistance,
+};
+
 struct PreparedInputTiming
 {
   const sta::MinMax* min_max{nullptr};
@@ -140,6 +157,10 @@ struct PreparedInputTiming
   float current_connected_input_cap{0.0f};
   float slew{0.0f};
   float delay_derate{1.0f};
+  float drive_resistance{0.0f};
+  float drive_load_cap{0.0f};
+  InputDriverKind driver_kind{InputDriverKind::kUnmodeled};
+  bool drive_slew_scales_with_cap{false};
   bool ideal_clock{false};
 };
 
@@ -356,8 +377,185 @@ bool prepareInputDriver(Resizer& resizer,
   stage.arc.scene = nullptr;
   stage.arc.pvt = nullptr;
   stage.driver_pin = nullptr;
+  context.driver_kind = InputDriverKind::kGateTable;
 
   return std::isfinite(stage.load_cap) && std::isfinite(context.delay_derate);
+}
+
+// Matches GraphDelayCalc::driveCellDefaultFromPort: first port in cell
+// definition order that has a timing arc set to to_port.
+const sta::LibertyPort* driveCellDefaultFromPort(
+    const sta::LibertyCell* cell,
+    const sta::LibertyPort* to_port)
+{
+  if (cell == nullptr || to_port == nullptr) {
+    return nullptr;
+  }
+  sta::LibertyCellPortIterator port_iter(cell);
+  while (port_iter.hasNext()) {
+    const sta::LibertyPort* port = port_iter.next();
+    if (!cell->timingArcSets(port, to_port).empty()) {
+      return port;
+    }
+  }
+  return nullptr;
+}
+
+bool prepareInputPortDriveCell(Resizer& resizer,
+                               const sta::Pin* driver_pin,
+                               const sta::Scene* scene,
+                               const sta::RiseFall* rf,
+                               const sta::MinMax* min_max,
+                               const sta::LibertyCell* drvr_cell,
+                               const sta::LibertyPort* from_port,
+                               const sta::DriveCellSlews* from_slews,
+                               const sta::LibertyPort* to_port,
+                               PreparedInputTiming& context)
+{
+  if (to_port == nullptr || from_slews == nullptr) {
+    return false;
+  }
+  if (from_port == nullptr) {
+    from_port = driveCellDefaultFromPort(drvr_cell, to_port);
+    if (from_port == nullptr) {
+      return false;
+    }
+  }
+
+  // GraphDelayCalc::findInputDriverDelay overwrites with each matching arc
+  // (merge=false), so the last matching arc determines delay and slew.
+  const sta::TimingArc* selected_arc = nullptr;
+  float from_slew = 0.0f;
+  for (const sta::TimingArcSet* arc_set :
+       drvr_cell->timingArcSets(from_port, to_port)) {
+    if (arc_set->role()->isTimingCheck()) {
+      continue;
+    }
+    for (const sta::TimingArc* arc : arc_set->arcs()) {
+      const sta::RiseFall* from_rf = arc->fromEdge()->asRiseFall();
+      if (from_rf != nullptr && arc->toEdge()->asRiseFall() == rf) {
+        selected_arc = arc;
+        from_slew = (*from_slews)[from_rf->index()];
+      }
+    }
+  }
+  if (selected_arc == nullptr || !std::isfinite(from_slew)
+      || from_slew < 0.0f) {
+    return false;
+  }
+
+  const sta::Sdc* sdc = scene->sdc();
+  const sta::Instance* driver_inst = resizer.network()->instance(driver_pin);
+  const sta::Pvt* pvt = sdc->pvt(driver_inst, min_max);
+  if (pvt == nullptr) {
+    pvt = sdc->operatingConditions(min_max);
+  }
+  context.driver_pvt = copyPvt(pvt);
+
+  const float load_cap = resizer.staState()->graphDelayCalc()->loadCap(
+      driver_pin, rf, scene, min_max);
+  if (!std::isfinite(load_cap) || load_cap < 0.0f) {
+    return false;
+  }
+
+  // OpenSTA subtracts the zero-load intrinsic delay from gateDelay, which
+  // cancels in load-change deltas, leaving the gate model delay/slew deltas.
+  const sta::GateTimingModel* model = selected_arc->gateModel(scene, min_max);
+  DelayStageState stage;
+  stage.input_slew = from_slew;
+  stage.load_cap = load_cap;
+  if (!tableDelay(model,
+                  pvtValue(context.driver_pvt),
+                  stage.input_slew,
+                  stage.load_cap,
+                  stage.current_model_delay,
+                  stage.current_model_slew)) {
+    return false;
+  }
+
+  context.driver = stage;
+  context.driver_gate_models.push_back(model);
+  context.driver_kind = InputDriverKind::kGateTable;
+  return true;
+}
+
+// Primary input port driver model matching GraphDelayCalc::seedDrvrSlew:
+// set_driving_cell, set_drive resistance, or fixed/ideal port.
+bool prepareInputPortDriver(Resizer& resizer,
+                            const sta::Path* path,
+                            const sta::Pin* driver_pin,
+                            const sta::MinMax* min_max,
+                            PreparedInputTiming& context)
+{
+  const sta::StaState* sta = resizer.staState();
+  const sta::Scene* scene = path->scene(sta);
+  const sta::RiseFall* rf = path->transition(sta);
+  sta::Port* port = resizer.network()->port(driver_pin);
+  if (rf == nullptr || port == nullptr) {
+    return false;
+  }
+
+  const sta::Sdc* sdc = scene->sdc();
+  const sta::InputDrive* drive = sdc->findInputDrive(port);
+  if (drive == nullptr) {
+    context.driver_kind = InputDriverKind::kFixed;
+    return true;
+  }
+
+  // OpenSTA annotates port driving-cell and drive-resistance delays onto the
+  // wire edge from the port pin, so net derating applies.
+  const sta::Sdc* derate_sdc = scene->sdcOverlayForDerate();
+  if (derate_sdc == nullptr) {
+    derate_sdc = sdc;
+  }
+  context.delay_derate = derate_sdc->timingDerateNet(
+      driver_pin,
+      path->isClock(sta) ? sta::PathClkOrData::clk : sta::PathClkOrData::data,
+      rf,
+      min_max);
+  if (!std::isfinite(context.delay_derate)) {
+    return false;
+  }
+
+  const sta::LibertyCell* drvr_cell = nullptr;
+  const sta::LibertyPort* from_port = nullptr;
+  const sta::DriveCellSlews* from_slews = nullptr;
+  const sta::LibertyPort* to_port = nullptr;
+  drive->driveCell(rf, min_max, drvr_cell, from_port, from_slews, to_port);
+  if (drvr_cell != nullptr) {
+    return prepareInputPortDriveCell(resizer,
+                                     driver_pin,
+                                     scene,
+                                     rf,
+                                     min_max,
+                                     drvr_cell,
+                                     from_port,
+                                     from_slews,
+                                     to_port,
+                                     context);
+  }
+
+  float drive_res = 0.0f;
+  bool has_drive_res = false;
+  drive->driveResistance(rf, min_max, drive_res, has_drive_res);
+  if (has_drive_res) {
+    const float load_cap
+        = sta->graphDelayCalc()->loadCap(driver_pin, rf, scene, min_max);
+    if (!std::isfinite(drive_res) || drive_res < 0.0f
+        || !std::isfinite(load_cap) || load_cap < 0.0f) {
+      return false;
+    }
+    const sta::Vertex* drvr_vertex = resizer.graph()->pinDrvrVertex(driver_pin);
+    context.driver_kind = InputDriverKind::kDriveResistance;
+    context.drive_resistance = drive_res;
+    context.drive_load_cap = load_cap;
+    context.drive_slew_scales_with_cap
+        = drvr_vertex == nullptr || !drvr_vertex->slewAnnotated(rf, min_max);
+    return true;
+  }
+
+  context.driver_kind = InputDriverKind::kFixed;
+  return true;
 }
 
 bool prepareInput(Resizer& resizer,
@@ -388,20 +586,26 @@ bool prepareInput(Resizer& resizer,
     return false;
   }
 
-  // A primary input without a gate model is usable only for unchanged load.
+  // Non-wire or non-port root drivers without a timing arc stay unmodeled and
+  // are usable only when load capacitance is unchanged.
   const sta::Path* driver_path = path->prevPath();
   if (driver_path == nullptr || path->prevArc(sta) == nullptr
       || !path->prevArc(sta)->role()->isWire()) {
     return true;
   }
 
-  sta::Instance* driver_inst
-      = resizer.network()->instance(driver_path->pin(sta));
+  sta::Pin* driver_pin = driver_path->pin(sta);
+  sta::Network* network = resizer.network();
+  sta::Instance* driver_inst = network->instance(driver_pin);
   if (driver_inst == target_inst) {
     return false;
   }
 
   if (driver_path->prevArc(sta) == nullptr) {
+    if (network->isTopLevelPort(driver_pin)) {
+      return prepareInputPortDriver(
+          resizer, path, driver_pin, min_max, context);
+    }
     return true;
   }
 
@@ -427,6 +631,17 @@ bool checkMargin(const sta::CheckTimingModel* model,
                                                context.min_max,
                                                sta::PocvMode::scalar));
   return std::isfinite(margin);
+}
+
+bool hasUnmodeledCapChange(const PreparedInputTiming& input)
+{
+  if (input.ideal_clock || input.driver_kind != InputDriverKind::kUnmodeled) {
+    return false;
+  }
+  return std::ranges::any_of(
+      input.candidate_connected_input_caps, [&](const float cap) {
+        return !std::isfinite(cap) || cap != input.current_connected_input_cap;
+      });
 }
 
 bool prepareSetupHoldCheck(Resizer& resizer,
@@ -517,6 +732,17 @@ bool prepareSetupHoldCheck(Resizer& resizer,
                       *context.clock_check_slew_input)) {
       return false;
     }
+  }
+
+  // When an unmodeled root driver sees a candidate cap change and the check
+  // already has enough slack to skip safely, fail preparation so the collector
+  // skips it instead of rejecting every cap-changing candidate at estimate().
+  if (context.baseline_slack >= kUnscoredCheckSlackGuard
+      && (hasUnmodeledCapChange(context.data)
+          || hasUnmodeledCapChange(context.clock)
+          || (context.clock_check_slew_input
+              && hasUnmodeledCapChange(*context.clock_check_slew_input)))) {
+    return false;
   }
 
   const sta::LibertyPort* related_out = check_arc->set()->relatedOut();
@@ -617,6 +843,28 @@ bool estimateInputTimingForCap(const PreparedInputTiming& context,
       = candidate_connected_input_cap - context.current_connected_input_cap;
   if (delta_cap == 0.0f) {
     return true;
+  }
+
+  switch (context.driver_kind) {
+    case InputDriverKind::kUnmodeled:
+      return false;
+    case InputDriverKind::kFixed:
+      return true;
+    case InputDriverKind::kDriveResistance: {
+      const float load_cap = context.drive_load_cap + delta_cap;
+      if (!std::isfinite(load_cap) || load_cap < 0.0f) {
+        return false;
+      }
+      arrival_delta = static_cast<double>(delta_cap) * context.drive_resistance
+                      * context.delay_derate;
+      if (context.drive_slew_scales_with_cap) {
+        slew = std::max(0.0f,
+                        context.slew + delta_cap * context.drive_resistance);
+      }
+      return std::isfinite(arrival_delta) && std::isfinite(slew);
+    }
+    case InputDriverKind::kGateTable:
+      break;
   }
 
   if (!context.driver) {
