@@ -15,10 +15,10 @@
  ,"DRT::worst_slack_min" : "-0.4384840614712743"
  ,"DRT::worst_slack_max" : "-0.7781232767256503"
  ,"DRT::tns_max" : "-3650.7200000000007"
- ,"DRT::clock_skew" : "0.34497579103115183"
+ ,"DRT::clock_skew" : "0.2822662183882026"
  ,"DRT::max_slew_slack" : "-20.689663887023922"
  ,"DRT::max_capacitance_slack" : "0"
  ,"DRT::max_fanout_slack" : "0"
  ,"DRT::clock_period" : "8.0"
- ,"DRT::ANT::errors" : "0"
+ ,"DRT::ANT::errors" : "1"
 }
