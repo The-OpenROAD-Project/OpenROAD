@@ -1,0 +1,26 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0227] LEF file: Nangate45/Nangate45_stdcell.lef, created 135 library cells
+[WARNING CUT-0021] Leakage power doesn't exist for cell LOGIC0_X1
+[WARNING CUT-0021] Leakage power doesn't exist for cell LOGIC1_X1
+Derived GENLIB library "NangateOpenCellLibrary" with 92 gates.
+[INFO CGT-0003] Clock gating instance 0/562
+[INFO CGT-0004] Accepted clock enable '_13148_ | _00499_ | _00500_ | _05106_ | _05208_' for instance dcnt\[0\]$_SDFFE_PN0P_
+[INFO CGT-0004] Accepted clock enable '_13151_ | _07316_ | _09171_ | _10465_ | _11144_ | _05152_ | _09168_ | _09215_ | _04477_ | _04670_' for instance ld_r$_DFF_P_
+[INFO CGT-0004] Accepted clock enable '_13152_ | _07161_ | _07145_ | _08515_ | _02280_ | _07177_' for instance sa00_sr\[0\]$_DFF_P_
+[INFO CGT-0004] Accepted clock enable '_13163_ | _07951_ | _10527_ | _07294_ | _02945_ | _07849_' for instance sa01_sr\[3\]$_DFF_P_
+[INFO CGT-0004] Accepted clock enable '_13177_ | _01655_ | _07285_ | _07266_' for instance sa03_sr\[1\]$_DFF_P_
+[INFO CGT-0003] Clock gating instance 100/562
+[INFO CGT-0004] Accepted clock enable '_00487_ | _01670_ | _01963_ | _01665_ | _07895_ | _01682_ | _07400_' for instance text_in_r\[10\]$_DFFE_PP_
+[INFO CGT-0004] Accepted clock enable '_00465_ | _09830_ | _10013_ | _09980_ | _07400_ | _09895_ | _07281_' for instance text_in_r\[112\]$_DFFE_PP_
+[INFO CGT-0004] Accepted clock enable '_00474_ | _12232_ | _11923_ | _11831_ | _07400_ | _11800_ | _11709_ | _07158_' for instance text_in_r\[16\]$_DFFE_PP_
+[INFO CGT-0004] Accepted clock enable '_00462_ | _09759_ | _09404_ | _09286_ | _09210_ | _04667_ | _09166_ | _07399_ | _09205_ | _09289_ | _07157_' for instance text_in_r\[24\]$_DFFE_PP_
+[INFO CGT-0004] Accepted clock enable '_00495_ | _03690_ | _03686_ | _03522_ | _03475_ | _07282_ | _03651_ | _03482_ | _07267_' for instance text_in_r\[32\]$_DFFE_PP_
+[INFO CGT-0003] Clock gating instance 200/562
+[INFO CGT-0004] Accepted clock enable '_00456_ | _08197_ | _08136_ | _08076_ | _08140_ | _07973_ | _07267_ | _07866_ | _08006_ | _08008_ | _07895_' for instance text_in_r\[88\]$_DFFE_PP_
+[INFO CGT-0003] Clock gating instance 300/562
+[INFO CGT-0004] Accepted clock enable '_00444_ | _06954_ | _06919_ | _06675_ | _05256_ | _05016_ | _06678_ | _05205_' for instance u0.r0.out\[24\]$_SDFF_PP1_
+[INFO CGT-0003] Clock gating instance 400/562
+[INFO CGT-0004] Accepted clock enable '_00437_ | _05659_ | _05287_ | _05294_ | _05208_ | _05220_ | _05138_' for instance u0.u1.d\[0\]$_DFF_P_
+[INFO CGT-0004] Accepted clock enable '_00420_ | _05306_ | _04653_ | _04021_ | _04509_ | _04985_ | _04649_ | _04954_' for instance u0.u1.d\[2\]$_DFF_P_
+[INFO CGT-0003] Clock gating instance 500/562
+No differences found.

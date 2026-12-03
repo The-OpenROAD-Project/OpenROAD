@@ -1,0 +1,62 @@
+{
+  "name": "dbTechLayerSpacingTablePrlRule",
+  "cpp_sys_includes": ["tuple"],
+  "type": "dbObject",
+  "fields": [
+    {
+      "type": "bit",
+      "name": "wrong_direction"
+    },
+    {
+      "type": "bit",
+      "name": "same_mask"
+    },
+    {
+      "type": "bit",
+      "name": "exceept_eol"
+    },
+    {
+      "type": "int",
+      "name": "eol_width_",
+      "default": 0
+    },
+    {
+      "type": "dbVector<int>",
+      "name": "length_tbl_",
+      "flags": [
+        "no-set",
+        "no-get"
+      ]
+    },
+    {
+      "type": "dbVector<int>",
+      "name": "width_tbl_",
+      "flags": [
+        "no-set",
+        "no-get"
+      ]
+    },
+    {
+      "type": "dbVector<dbVector<int>>",
+      "name": "spacing_tbl_",
+      "flags": [
+        "no-set",
+        "no-get", "no-meminfo"]
+    },
+    {
+      "type": "dbVector<std::tuple<int,int,int>>",
+      "name": "influence_tbl_",
+      "flags": [
+        "no-set",
+        "no-get",
+        "no-template"
+      ]
+    }
+  ],
+  "h_includes": [
+    "dbVector.h"
+  ],
+  "cpp_includes": [
+    "dbTechLayer.h"
+  ]
+}

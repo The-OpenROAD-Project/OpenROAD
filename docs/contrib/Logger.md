@@ -316,7 +316,7 @@ instance is owned by the OpenROAD instance. Each tool should retrieve
 the logger instance in the tool init function called after the tool make
 function by the OpenROAD application.
 
-Every tool swig file must include src/Exception.i so that errors thrown
+Every tool swig file must include openroad/Exception.i so that errors thrown
 by `utl::error` are caught at the Tcl command level. Use the following
 swig command before `%inline`.
 
@@ -385,6 +385,36 @@ tool.
 Debug messages are enabled with the tcl command:
 `set_debug_level <tool> <group> <level>`
 
+#### List debug calls
+
+Run this command in a tool's source directory (`openroad/<tool>/src`) to list `debugPrint` calls with a literal group name.
+The output gives the file, line, and group name.
+It includes calls that span multiple lines:
+
+```shell
+find . -type f \( -name '*.c' -o -name '*.cc' -o -name '*.cpp' -o -name '*.cxx' -o -name '*.h' -o -name '*.hh' -o -name '*.hpp' -o -name '*.hxx' \) -exec perl -0777 -ne 'while (/\bdebugPrint\s*\([^,]*,\s*[^,]*,\s*"([^"]+)"/g) { my $group = $1; my $line = 1 + (substr($_, 0, $-[0]) =~ tr/\n//); print "$ARGV:$line:$group\n"; }' {} + | sort -u
+```
+
+Use the group name with `set_debug_level` to enable those messages; quote group names that contain spaces in Tcl (for example `set_debug_level CTS "tech char" 1`).
+Calls that use a variable for the group name need source inspection.
+
+To see the messages of an existing Tcl test, write a short script outside the repository (here `/tmp/debug_init.tcl`) that enables the group and then sources the test:
+
+```tcl
+set_debug_level GPL init 1
+source incremental02.tcl
+```
+
+Run the script from the test directory with an OpenROAD binary from `bazelisk build //:openroad`; a debug build is not needed:
+
+```shell
+cd openroad/gpl/test
+../../../bazel-bin/openroad/openroad -no_init -no_splash -exit -threads 1 /tmp/debug_init.tcl
+```
+
+A group prints only when the test reaches its `debugPrint` calls at the given level or lower.
+`set_debug_level` accepts any group name, so no output can also mean that the group name is wrong.
+
 ## Metrics
 
 The metrics logging uses a more restricted API since JSON only supports
@@ -419,7 +449,7 @@ Regression tests should not have any `UKN-0000` messages in their ok
 files. A simple grep should indicate that you still have pending calls
 to pre-logger error/warn functions.
 
-The tool `BUILD` file must also list `//src/utl` in the `deps` of the
+The tool `BUILD` file must also list `//openroad/utl` in the `deps` of the
 tool library so it can find the logger header files.
 
 ``` starlark
@@ -427,28 +457,8 @@ cc_library(
     name = "<library_target>",
     ...
     deps = [
-        "//src/utl",
+        "//openroad/utl",
     ],
-)
-```
-
-### CMake (deprecated)
-
-CMake is deprecated and will be removed on Nov. 1, 2026.
-The `cmake` file for the tool must also be updated to include spdlog in
-the link libraries so it can find the header files if they are not in
-the normal system directories.
-
-:::{tip}
-At UCSD, dfm.ucsd.edu is an example of this problem; it has an ancient version of
-spdlog in '/usr/include/spdlog'. Use `module` to install
-spdlog 1.8.1 on dfm.ucsd.edu and check your build there.
-:::
-
-``` cmake
-target_link_libraries(<library_target>
-  PUBLIC
-    utl
 )
 ```
 
@@ -459,12 +469,12 @@ a list of such errors in this [table](https://openroad.readthedocs.io/en/latest/
 this page is the ability to encode rich formatting using Markdown, enabling you
 to convey more information than what can be said from the limited messages in code.
 
-To format the information, refer to this [sample GRT information file](../../src/grt/doc/messages/0118.md).
+To format the information, refer to this [sample GRT information file](../../openroad/grt/doc/messages/0118.md).
 In addition, make sure you create the corresponding `docs/messages` folder under the `tool` folder, 
 before creating your Markdown file with the corresponding `NUM`. 
 
 ```shell
-cd src/<tool> && mkdir -p doc/messages
+cd openroad/<tool> && mkdir -p doc/messages
 cd doc/messages && touch <NUM>.md
 ```
 

@@ -1,0 +1,127 @@
+[INFO ODB-0227] LEF file: asap7/asap7_tech_1x_201209.lef, created 30 layers, 9 vias
+[INFO ODB-0227] LEF file: asap7/asap7sc7p5t_28_R_1x_220121a.lef, created 212 library cells
+[INFO ODB-0394] Duplicate site asap7sc7p5t in asap7sc7p5t_28_L_1x_220121a already seen in asap7sc7p5t_28_R_1x_220121a
+[INFO ODB-0227] LEF file: asap7/asap7sc7p5t_28_L_1x_220121a.lef, created 212 library cells
+[INFO ODB-0394] Duplicate site asap7sc7p5t in asap7sc7p5t_28_SL_1x_220121a already seen in asap7sc7p5t_28_R_1x_220121a
+[INFO ODB-0227] LEF file: asap7/asap7sc7p5t_28_SL_1x_220121a.lef, created 212 library cells
+[INFO ODB-0128] Design: gcd
+[INFO ODB-0130]     Created 54 pins.
+[INFO ODB-0131]     Created 470 components and 2159 component-terminals.
+[INFO ODB-0133]     Created 416 nets and 1216 connections.
+[INFO RSZ-0100] Repair move sequence: VtSwapMove 
+[INFO RSZ-0094] Found 46 endpoints with setup violations.
+[INFO RSZ-0099] Repairing 46 out of 46 (100.00%) violating endpoints...
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |  -66.849 |    -1781.2 |     46 | resp_msg[13]
+     144* |       0 |      45 |        0 |      0 |     0 |    +0.0% |  -23.476 |     -167.4 |     46 | resp_msg[13]
+    final |       0 |      45 |        0 |      0 |     0 |    +0.0% |  -23.476 |     -167.4 |     22 | resp_msg[13]
+------------------------------------------------------------------------------------------------------------------------------
+[INFO RSZ-0051] Resized 45 instances: 0 up, 0 up match, 0 down, 45 VT
+[WARNING RSZ-0062] Unable to repair all setup violations.
+Startpoint: dpath.b_reg.out[8]$_DFFE_PP_
+            (rising edge-triggered flip-flop clocked by core_clock)
+Endpoint: resp_msg[13] (output port clocked by core_clock)
+Path Group: core_clock
+Path Type: max
+
+  Delay    Time   Description
+---------------------------------------------------------
+   0.00    0.00   clock core_clock (rise edge)
+   0.00    0.00   clock network delay (ideal)
+   0.00    0.00 ^ dpath.b_reg.out[8]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_SL)
+  31.66   31.66 v dpath.b_reg.out[8]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_SL)
+  45.11   76.77 v _568_/SN (HAxp5_ASAP7_75t_SL)
+  28.65  105.42 v _315_/Y (OR3x1_ASAP7_75t_SL)
+  13.46  118.89 v _396_/Y (OR2x2_ASAP7_75t_SL)
+  15.42  134.31 v _400_/Y (OA21x2_ASAP7_75t_SL)
+  16.46  150.77 v _402_/Y (AO21x2_ASAP7_75t_SL)
+  16.79  167.57 v _417_/Y (AO32x1_ASAP7_75t_SL)
+  19.90  187.46 ^ _418_/Y (XOR2x2_ASAP7_75t_SL)
+  11.59  199.06 ^ output41/Y (BUFx2_ASAP7_75t_SL)
+   0.42  199.48 ^ resp_msg[13] (out)
+         199.48   data arrival time
+
+ 220.00  220.00   clock core_clock (rise edge)
+   0.00  220.00   clock network delay (ideal)
+   0.00  220.00   clock reconvergence pessimism
+ -44.00  176.00   output external delay
+         176.00   data required time
+---------------------------------------------------------
+         176.00   data required time
+        -199.48   data arrival time
+---------------------------------------------------------
+         -23.48   slack (VIOLATED)
+
+
+Startpoint: dpath.b_reg.out[8]$_DFFE_PP_
+            (rising edge-triggered flip-flop clocked by core_clock)
+Endpoint: resp_msg[13] (output port clocked by core_clock)
+Path Group: core_clock
+Path Type: max
+
+  Delay    Time   Description
+---------------------------------------------------------
+   0.00    0.00   clock core_clock (rise edge)
+   0.00    0.00   clock network delay (ideal)
+   0.00    0.00 ^ dpath.b_reg.out[8]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_SL)
+  31.66   31.66 v dpath.b_reg.out[8]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_SL)
+  45.11   76.77 v _568_/SN (HAxp5_ASAP7_75t_SL)
+  28.65  105.42 v _315_/Y (OR3x1_ASAP7_75t_SL)
+  13.46  118.89 v _396_/Y (OR2x2_ASAP7_75t_SL)
+  15.42  134.31 v _400_/Y (OA21x2_ASAP7_75t_SL)
+  16.46  150.77 v _402_/Y (AO21x2_ASAP7_75t_SL)
+  16.79  167.57 v _417_/Y (AO32x1_ASAP7_75t_SL)
+  19.90  187.46 ^ _418_/Y (XOR2x2_ASAP7_75t_SL)
+  11.59  199.06 ^ output41/Y (BUFx2_ASAP7_75t_SL)
+   0.42  199.48 ^ resp_msg[13] (out)
+         199.48   data arrival time
+
+ 220.00  220.00   clock core_clock (rise edge)
+   0.00  220.00   clock network delay (ideal)
+   0.00  220.00   clock reconvergence pessimism
+ -44.00  176.00   output external delay
+         176.00   data required time
+---------------------------------------------------------
+         176.00   data required time
+        -199.48   data arrival time
+---------------------------------------------------------
+         -23.48   slack (VIOLATED)
+
+
+Startpoint: dpath.a_reg.out[5]$_DFFE_PP_
+            (rising edge-triggered flip-flop clocked by core_clock)
+Endpoint: resp_msg[14] (output port clocked by core_clock)
+Path Group: core_clock
+Path Type: max
+
+  Delay    Time   Description
+---------------------------------------------------------
+   0.00    0.00   clock core_clock (rise edge)
+   0.00    0.00   clock network delay (ideal)
+   0.00    0.00 ^ dpath.a_reg.out[5]$_DFFE_PP_/CLK (DFFHQNx1_ASAP7_75t_SL)
+  24.03   24.03 ^ dpath.a_reg.out[5]$_DFFE_PP_/QN (DFFHQNx1_ASAP7_75t_SL)
+  12.26   36.29 v _354_/Y (INVx1_ASAP7_75t_R)
+  41.70   77.99 v _571_/SN (HAxp5_ASAP7_75t_SL)
+  31.39  109.38 v _311_/Y (OR3x1_ASAP7_75t_R)
+  17.91  127.30 v _314_/Y (OA21x2_ASAP7_75t_SL)
+  15.62  142.92 v _369_/Y (OA21x2_ASAP7_75t_SL)
+  23.24  166.16 v _427_/Y (AO32x1_ASAP7_75t_R)
+  19.60  185.76 ^ _428_/Y (XOR2x2_ASAP7_75t_SL)
+  13.09  198.85 ^ output42/Y (BUFx2_ASAP7_75t_L)
+   0.48  199.34 ^ resp_msg[14] (out)
+         199.34   data arrival time
+
+ 220.00  220.00   clock core_clock (rise edge)
+   0.00  220.00   clock network delay (ideal)
+   0.00  220.00   clock reconvergence pessimism
+ -44.00  176.00   output external delay
+         176.00   data required time
+---------------------------------------------------------
+         176.00   data required time
+        -199.34   data arrival time
+---------------------------------------------------------
+         -23.34   slack (VIOLATED)
+
+
