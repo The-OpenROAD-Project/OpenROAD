@@ -584,9 +584,12 @@ void MBFF::WarnDroppedConstraints(const std::vector<dbInst*>& flops)
   std::vector<const sta::Sdc*> sdcs;
   for (const sta::Mode* mode : sta_->modes()) {
     sdcs.push_back(mode->sdc());
+#ifdef STA_OPENROAD_FORK
+    // Analysis corner overlay Sdcs exist only in the OpenROAD fork.
     for (const auto& [corner, corner_sdc] : mode->cornerSdcs()) {
       sdcs.push_back(corner_sdc);
     }
+#endif
   }
   // Sdc::isConstrained only sees the first point of an exception, so
   // collect the pins and instances named anywhere in an exception.

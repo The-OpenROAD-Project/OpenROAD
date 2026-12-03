@@ -57,6 +57,11 @@ class PlacementDRC
                           GridX x,
                           GridY y,
                           const odb::dbOrientType& orient) const;
+  // Check blocked layers for a cell with its lower-left at (x, y)
+  bool checkBlockedLayers(const Node* cell,
+                          DbuX x,
+                          DbuY y,
+                          const odb::dbOrientType& orient) const;
   bool checkFixedSupplyVias(const Node* cell) const;
   bool checkFixedSupplyVias(const Node* cell,
                             GridX x,
@@ -100,6 +105,7 @@ class PlacementDRC
   std::vector<std::vector<EdgeSpacingEntry>>
       edge_spacing_table_;  // LEF58_CELLEDGESPACINGTABLE between edge type
                             // pairs [from_idx][to_idx]
+  std::vector<int> max_edge_spacing_;
   bool disallow_one_site_gap_{false};
   std::unique_ptr<FixedSupplyVias> fixed_supply_vias_;
 
