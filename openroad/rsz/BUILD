@@ -42,6 +42,7 @@ cc_library(
         "src/RecoverPower.hh",
         "src/RepairDesign.cc",
         "src/RepairDesign.hh",
+        "src/RepairDesignOptions.cc",
         "src/RepairHold.cc",
         "src/RepairHold.hh",
         "src/RepairSetupAnalysisReport.cc",
@@ -150,6 +151,7 @@ cc_library(
         "include/rsz/GlobalSizingConfig.hh",
         "include/rsz/OdbCallBack.hh",
         "include/rsz/PlacementDensityGrid.hh",
+        "include/rsz/RepairDesignOptions.hh",
         "include/rsz/Resizer.hh",
         "src/BufferedNet.hh",
         "src/DelayEstimator.hh",
@@ -229,6 +231,7 @@ cc_library(
         "include/rsz/GlobalSizingConfig.hh",
         "include/rsz/OdbCallBack.hh",
         "include/rsz/PlacementDensityGrid.hh",
+        "include/rsz/RepairDesignOptions.hh",
         "include/rsz/Resizer.hh",
     ],
     includes = [
@@ -273,6 +276,7 @@ cc_library(
         "//openroad/sta:opensta_lib",
         "//openroad/utl",
         "//openroad/web:core",
+        "@boost.json",
         "@spdlog",
         "@tcl_lang//:tcl",
     ],
@@ -292,6 +296,7 @@ tcl_wrap_cc(
     srcs = [
         "src/Resizer.i",
         "//:error_swig",
+        "//:options_swig",
         "//openroad/sta:sta_swig_files",
     ],
     module = "rsz",
@@ -307,9 +312,11 @@ python_wrap_cc(
     name = "swig-py",
     srcs = [
         "include/rsz/GlobalSizingConfig.hh",
+        "include/rsz/RepairDesignOptions.hh",
         "include/rsz/Resizer.hh",
         "src/Resizer-py.i",
         "//:error_swig-py",
+        "//:options_swig-py",
     ],
     module = "rsz_py",
     root_swig_src = "src/Resizer-py.i",
@@ -317,6 +324,7 @@ python_wrap_cc(
         "include",
         "src",
     ],
+    visibility = ["//:__subpackages__"],
     deps = [
         "//openroad/odb:swig-py",
     ],
@@ -341,5 +349,9 @@ messages_txt(
 python_wrap_library(
     name = "py_wrap",
     includes = ["src"],
-    deps = [":rsz"],
+    deps = [
+        ":rsz",
+        "//openroad/utl",
+        "@boost.json",
+    ],
 )

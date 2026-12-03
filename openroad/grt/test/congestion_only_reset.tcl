@@ -1,13 +1,12 @@
 # Verify that -congestion_only applies to that global_route only: a later
-# global route that does not ask for it, here the raw grt::global_route a C++
-# caller such as global placement uses, routes in full and writes guides.
+# global route that does not ask for it routes in full and writes guides.
 source "helpers.tcl"
 read_lef "Nangate45/Nangate45.lef"
 read_def "gcd.def"
 
 global_route -congestion_only -allow_congestion
 
-grt::global_route
+global_route -allow_congestion
 
 set guides 0
 foreach net [[ord::get_db_block] getNets] {

@@ -583,6 +583,14 @@ filegroup(
     visibility = ["//:__subpackages__"],
 )
 
+filegroup(
+    name = "options_swig-py",
+    srcs = [
+        "openroad/options-py.i",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
 # ---------------------------------------------------------------------------
 # Packaging aliases
 #

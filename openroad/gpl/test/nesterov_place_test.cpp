@@ -220,8 +220,8 @@ constexpr int kMinCellsForQualityChecks = 100;
 PlaceOptions withoutInitialPlace(const float density_penalty = 0.01f)
 {
   PlaceOptions options;
-  options.initDensityPenaltyFactor = density_penalty;
-  options.initialPlaceMaxIter = 0;
+  options.nesterov.init_density_penalty = density_penalty;
+  options.initial.max_iter = 0;
   return options;
 }
 
@@ -234,23 +234,23 @@ PlaceOptions withDensity(PlaceOptions options, const float density)
 PlaceOptions coarseBins()
 {
   PlaceOptions options = withDensity({}, 0.75f);
-  options.binGridCntX = 64;
-  options.binGridCntY = 64;
-  options.overflow = 0.2f;
+  options.bin_grid_count_x = 64;
+  options.bin_grid_count_y = 64;
+  options.nesterov.target_overflow = 0.2f;
   return options;
 }
 
 PlaceOptions uniformDensity()
 {
   PlaceOptions options = withoutInitialPlace();
-  options.uniformTargetDensityMode = true;
+  options.uniform_density = true;
   return options;
 }
 
 PlaceOptions referenceHpwl()
 {
   PlaceOptions options = withoutInitialPlace();
-  options.referenceHpwl = 384000;
+  options.nesterov.reference_hpwl = 384000;
   return options;
 }
 
@@ -391,7 +391,7 @@ TEST_P(QorTest, PlacesWithinLimits)
   const PlaceResult result = replace.doNesterovPlace(1, c.options);
 
   EXPECT_EQ(result.stop, PlaceStop::kConverged);
-  EXPECT_LE(result.overflow, c.options.overflow);
+  EXPECT_LE(result.overflow, c.options.nesterov.target_overflow);
   EXPECT_EQ(result.hpwl, hpwl());
   const std::string record = "Record " + std::to_string(result.hpwl) + ", "
                              + std::to_string(result.final_iteration)
@@ -495,8 +495,8 @@ TEST_F(NesterovPlaceTest, UniformDensityIncludesPadding)
   std::vector<float> densities;
   for (const int pad : {0, 1, 2}) {
     PlaceOptions options = withoutInitialPlace();
-    options.padLeft = pad;
-    options.padRight = pad;
+    options.pad_left = pad;
+    options.pad_right = pad;
     densities.push_back(placer().getUniformTargetDensity(options, 1));
   }
 
@@ -515,7 +515,7 @@ TEST_F(NesterovPlaceTest, BinGridCountIsUsed)
       log, std::regex(R"(Bin count \(X, Y\):\s+64\s*,\s*64)")))
       << log;
   // The looser 0.2 overflow target lets the run stop above the default 0.1.
-  EXPECT_GT(result.overflow, PlaceOptions{}.overflow);
+  EXPECT_GT(result.overflow, PlaceOptions{}.nesterov.target_overflow);
   EXPECT_LE(result.overflow, 0.2f);
 }
 

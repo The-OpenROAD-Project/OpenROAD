@@ -133,7 +133,7 @@ class RouteBaseTest : public tst::IntegratedFixture
                first_y + inset);
 
     // Leave the feature-free placement policy at its defaults.
-    options_.initialPlacePerturbationDist = 0.0f;
+    options_.initial.perturbation_dist = 0.0f;
     const PlacerBaseVars pb_vars(options_);
     auto pbc = std::make_shared<PlacerBaseCommon>(db_.get(), pb_vars, &logger_);
     const NesterovBaseVars nb_vars(options_);
@@ -204,10 +204,10 @@ class RouteBaseTest : public tst::IntegratedFixture
 
 TEST_F(RouteBaseTest, RepeatedRudyRefreshPreservesNonuniformWeightedCongestion)
 {
-  ASSERT_EQ(options_.routabilityRcK1, 1.0f);
-  ASSERT_EQ(options_.routabilityRcK2, 1.0f);
-  ASSERT_EQ(options_.routabilityRcK3, 0.0f);
-  ASSERT_EQ(options_.routabilityRcK4, 0.0f);
+  ASSERT_EQ(options_.routability.rc_coefficients[0], 1.0f);
+  ASSERT_EQ(options_.routability.rc_coefficients[1], 1.0f);
+  ASSERT_EQ(options_.routability.rc_coefficients[2], 0.0f);
+  ASSERT_EQ(options_.routability.rc_coefficients[3], 0.0f);
   rb_->calculateRudyTiles();
   rb_->updateRudyAverage(false);
   const int tile_count = rb_->getTotalTilesCount();

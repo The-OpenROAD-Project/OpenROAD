@@ -134,8 +134,10 @@ cc_library(
         ":pusher",
         "//:ord",
         "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
         "//openroad/utl",
         "//openroad/web:core",
+        "@boost.json",
         "@tcl_lang//:tcl",
     ],
 )

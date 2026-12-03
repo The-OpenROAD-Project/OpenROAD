@@ -112,9 +112,9 @@ class OverflowTest : public ::testing::Test
     PlaceOptions options;
     options.density = kTargetDensity;
     // Keep cells exactly where the test put them.
-    options.initialPlacePerturbationDist = 0.0f;
-    options.binGridCntX = kBins;
-    options.binGridCntY = kBins;
+    options.initial.perturbation_dist = 0.0f;
+    options.bin_grid_count_x = kBins;
+    options.bin_grid_count_y = kBins;
 
     const PlacerBaseVars pb_vars(options);
     pbc_ = std::make_shared<PlacerBaseCommon>(db_.get(), pb_vars, &logger_);

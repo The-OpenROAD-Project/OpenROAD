@@ -452,9 +452,9 @@ TEST_F(PowerDrivenPlacement, WorksWithTimingAndRoutabilityDriven)
                   nullptr,
                   &logger_);
   PlaceOptions options;
-  options.powerDrivenMode = true;
-  options.timingDrivenMode = true;
-  options.routabilityDrivenMode = true;
+  options.power.enabled = true;
+  options.timing.enabled = true;
+  options.routability.enabled = true;
   std::set<std::string> original_nets;
   for (odb::dbNet* net : block_->getNets()) {
     original_nets.insert(net->getName());
@@ -512,9 +512,9 @@ TEST_F(PowerDrivenPlacement, ClockLeafNetsFollowTheirOverflows)
                     with_cts,
                     &logger_);
     PlaceOptions options;
-    options.powerDrivenMode = true;
-    options.timingDrivenMode = timing_driven;
-    options.powerDrivenClockLeafOverflows = overflows;
+    options.power.enabled = true;
+    options.timing.enabled = timing_driven;
+    options.power.clock_leaf_overflows = overflows;
     logger_.redirectStringBegin();
     replace.doPlace(1, options);
     return logger_.redirectStringEnd();

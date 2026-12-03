@@ -24,6 +24,10 @@ TESTS = [
     "mbff_sdc",
     "mbff_clock_power_off",
     "mbff_clock_power_on",
+    "options_describe",
+    "options_errors",
+    "options_py01",
+    "options_py_errors",
     "simple01-rd",
     "simple01-td",
     "simple01-td-net-percentage",
@@ -46,6 +50,7 @@ PASSFAIL_TESTS = [
     "incremental02",
     "incremental03",
     "options01",
+    "options02",
     "place_ios_rd",
     "place_ios_td",
 ]

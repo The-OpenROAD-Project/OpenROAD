@@ -74,9 +74,9 @@ class TimingRepairIntegrationTest : public tst::IntegratedFixture
     // Reserve filler area for an ordinary pass followed by a real timing
     // repair; inflation may not raise density to fund its added area.
     options_.density = 0.78f;
-    options_.timingDrivenMode = true;
-    options_.routabilityDrivenMode = true;
-    options_.keepResizeBelowOverflow = 0.3f;
+    options_.timing.enabled = true;
+    options_.routability.enabled = true;
+    options_.timing.keep_resize_below_overflow = 0.3f;
   }
 
   virtual void configureDesign() {}
@@ -118,8 +118,8 @@ class TimingRepairIntegrationTest : public tst::IntegratedFixture
                   const std::vector<odb::dbGroup*>& groups = {nullptr},
                   bool check_density = false)
   {
-    options_.routabilityDrivenMode = routability;
-    options_.timingDrivenMode = timing;
+    options_.routability.enabled = routability;
+    options_.timing.enabled = timing;
     pbc_ = std::make_shared<PlacerBaseCommon>(
         db_.get(), PlacerBaseVars(options_), &logger_);
     for (auto* group : groups) {
@@ -403,7 +403,7 @@ class TimingRepairIntegrationTest : public tst::IntegratedFixture
       EXPECT_EQ(liveInflationArea(), 0);
     }
     const auto& nb = nb_vec_[0];
-    if (options_.routabilityDrivenMode && !routabilityNeeded()) {
+    if (options_.routability.enabled && !routabilityNeeded()) {
       EXPECT_EQ(nb->getMovableArea(),
                 nb->getNesterovInstsArea() + nb->getTotalFillerArea());
     } else {
@@ -450,8 +450,8 @@ TEST_P(TimingRepairRoutabilityPhaseTest,
 {
   const int phase = GetParam();
   if (phase == 0) {
-    options_.keepResizeBelowOverflow = 0.95f;
-    options_.routabilityCheckOverflow = 0.3f;
+    options_.timing.keep_resize_below_overflow = 0.95f;
+    options_.routability.check_overflow = 0.3f;
   }
   makePlacer();
   if (phase == 0) {
@@ -805,7 +805,7 @@ class MixedMacroTimingRepairIntegrationTest : public TimingRepairIntegrationTest
 TEST_F(MixedMacroTimingRepairIntegrationTest,
        CompletedRepairWithZeroBudgetUsesLiveMacroDensity)
 {
-  options_.routabilityMaxInflationTotal = 0.0f;
+  options_.routability.max_inflation_total = 0.0f;
   makePlacer();
   completeRoutability();
   ASSERT_FALSE(routabilityNeeded());
@@ -1006,7 +1006,7 @@ TEST_F(TimingRepairIntegrationTest,
   checkRetainedInsertions(true);
   EXPECT_LE(liveInflationArea(),
             static_cast<int64_t>(static_cast<double>(original)
-                                 * options_.routabilityMaxInflationTotal));
+                                 * options_.routability.max_inflation_total));
 }
 
 TEST_F(TimingRepairIntegrationTest,
@@ -1209,15 +1209,15 @@ TEST_F(TimingRepairIntegrationTest,
   EXPECT_EQ(rb_->getTotalInflation(), historical_charge);
   EXPECT_LE(liveInflationArea(),
             static_cast<int64_t>(static_cast<double>(original)
-                                 * options_.routabilityMaxInflationTotal));
+                                 * options_.routability.max_inflation_total));
 }
 
 TEST_F(TimingRepairIntegrationTest,
        PaddedMoveWithZeroLiveAllowanceDoesNotRecreatePadding)
 {
-  options_.padLeft = 2;
-  options_.padRight = 3;
-  options_.routabilityMaxInflationTotal = 0;
+  options_.pad_left = 2;
+  options_.pad_right = 3;
+  options_.routability.max_inflation_total = 0;
   makePlacer();
   completeRoutability();
   auto* master = lib_->findMaster("BUF_X1");
@@ -1282,7 +1282,7 @@ TEST_F(TimingRepairIntegrationTest, PhysicalResizeReclaimsLiveInflation)
 
 TEST_F(TimingRepairIntegrationTest, DeletionReclaimsAllowanceForReplacement)
 {
-  options_.routabilityMaxInflationTotal = 0.002f;
+  options_.routability.max_inflation_total = 0.002f;
   makePlacer();
   completeRoutability();
   runTiming(0.2f);

@@ -90,7 +90,7 @@ class ConnectedTest : public KnownAnswerTest,
   {
     PlaceOptions options;
     if (!GetParam()) {
-      options.initialPlaceMaxIter = 0;
+      options.initial.max_iter = 0;
     }
     return KnownAnswerTest::place(options);
   }
@@ -252,8 +252,8 @@ TEST_F(KnownAnswerTest, DensitySpreadsUnconnectedCells)
   }
 
   PlaceOptions options;
-  options.initialPlaceMaxIter = 0;
-  options.uniformTargetDensityMode = true;
+  options.initial.max_iter = 0;
+  options.uniform_density = true;
   EXPECT_EQ(place(options).stop, PlaceStop::kConverged);
   expectEvenlySpread(cells, core);
 }
@@ -269,7 +269,7 @@ TEST_F(KnownAnswerTest, UnplacedUnconnectedCellsSpread)
   const std::vector<odb::dbInst*> cells = makeUnconnected(builder, 100);
 
   PlaceOptions options;
-  options.uniformTargetDensityMode = true;
+  options.uniform_density = true;
   EXPECT_EQ(place(options).stop, PlaceStop::kConverged);
   expectEvenlySpread(cells, builder.core());
 }
@@ -289,9 +289,9 @@ TEST_F(KnownAnswerTest, StackedUnconnectedCellsSpread)
   }
 
   PlaceOptions options;
-  options.initialPlaceMaxIter = 0;
-  options.initialPlacePerturbationDist = 0;
-  options.uniformTargetDensityMode = true;
+  options.initial.max_iter = 0;
+  options.initial.perturbation_dist = 0;
+  options.uniform_density = true;
   EXPECT_EQ(place(options).stop, PlaceStop::kConverged);
   expectEvenlySpread(cells, core);
 }
@@ -318,9 +318,9 @@ TEST_F(KnownAnswerTest, StackedTieCellsSpreadWhenSkippingIos)
   }
 
   PlaceOptions options;
-  options.skipIoMode = true;
-  options.initialPlacePerturbationDist = 0;
-  options.uniformTargetDensityMode = true;
+  options.skip_io = true;
+  options.initial.perturbation_dist = 0;
+  options.uniform_density = true;
   EXPECT_EQ(place(options).stop, PlaceStop::kConverged);
   expectEvenlySpread(cells, core);
 }
@@ -344,11 +344,11 @@ TEST_F(KnownAnswerTest, StackedInterchangeableCellsSeparate)
 
   // Without initial placement the cells start at the core center.
   PlaceOptions options;
-  options.initialPlaceMaxIter = 0;
-  options.initialPlacePerturbationDist = 0;
+  options.initial.max_iter = 0;
+  options.initial.perturbation_dist = 0;
   const PlaceResult result = place(options);
   EXPECT_EQ(result.stop, PlaceStop::kConverged);
-  EXPECT_LE(result.overflow, options.overflow);
+  EXPECT_LE(result.overflow, options.nesterov.target_overflow);
 }
 
 // Under -place_ios, a chain whose only IOs are unplaced reaches no fixed pin,
@@ -383,7 +383,7 @@ TEST_F(KnownAnswerTest, UnanchoredClusterUnderPlaceIos)
   odb::dbStringProperty::create(block, "placer_config_io_pin_ver_layers", "M1");
 
   PlaceOptions options;
-  options.placeIosMode = true;
+  options.place_ios = true;
   ppl::IOPlacer pin_placer{db_.get(), &logger_};
   Replace replace{
       db_.get(), sta_.get(), nullptr, nullptr, &pin_placer, nullptr, &logger_};

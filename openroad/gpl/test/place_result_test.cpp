@@ -74,8 +74,8 @@ TEST_F(PlaceResultTest, DoPlaceReportsTheFinalPlacement)
 
   EXPECT_EQ(result.stop, PlaceStop::kConverged);
   EXPECT_GT(result.final_iteration, 0);
-  EXPECT_LT(result.final_iteration, options.nesterovPlaceMaxIter);
-  EXPECT_LE(result.overflow, options.overflow);
+  EXPECT_LT(result.final_iteration, options.nesterov.max_iter);
+  EXPECT_LE(result.overflow, options.nesterov.target_overflow);
   EXPECT_EQ(result.hpwl, odb::WireLengthEvaluator(block_).hpwl());
 }
 
@@ -90,7 +90,7 @@ TEST_F(PlaceResultTest, TraceHoldsEveryIteration)
   expectConsecutive(result.trace, 0, result.final_iteration);
   EXPECT_EQ(result.trace.back().overflow, result.overflow);
   for (int i = 0; i + 1 < std::ssize(result.trace); ++i) {
-    EXPECT_GT(result.trace[i].overflow, options.overflow)
+    EXPECT_GT(result.trace[i].overflow, options.nesterov.target_overflow)
         << "iteration " << result.trace[i].iteration;
   }
   for (const PlaceIteration& it : result.trace) {
@@ -106,13 +106,13 @@ TEST_F(PlaceResultTest, TraceHoldsEveryIteration)
 TEST_F(PlaceResultTest, IterationLimitStopsOnePastTheTrace)
 {
   PlaceOptions options;
-  options.nesterovPlaceMaxIter = 5;
+  options.nesterov.max_iter = 5;
   const PlaceResult result = replace_.doPlace(1, options);
 
   EXPECT_EQ(result.stop, PlaceStop::kIterationLimit);
   EXPECT_EQ(result.final_iteration, 5);
   expectConsecutive(result.trace, 0, 4);
-  EXPECT_GT(result.overflow, options.overflow);
+  EXPECT_GT(result.overflow, options.nesterov.target_overflow);
   EXPECT_EQ(result.overflow, result.trace.back().overflow);
   EXPECT_EQ(result.hpwl, odb::WireLengthEvaluator(block_).hpwl());
 }
@@ -150,7 +150,7 @@ TEST_F(PlaceResultTest, IncrementalReportsTheFinalPlacement)
   for (int i = 0; i + 1 < std::ssize(result.trace); ++i) {
     EXPECT_LT(result.trace[i].iteration, result.trace[i + 1].iteration);
   }
-  EXPECT_LE(result.overflow, options.overflow);
+  EXPECT_LE(result.overflow, options.nesterov.target_overflow);
   EXPECT_EQ(result.hpwl, odb::WireLengthEvaluator(block_).hpwl());
 }
 
@@ -164,8 +164,8 @@ TEST_F(PlaceResultTest, IncrementalLeavesPlacedCellsInPlace)
     SCOPED_TRACE("pad " + std::to_string(pad_left) + " "
                  + std::to_string(pad_right));
     PlaceOptions options;
-    options.padLeft = pad_left;
-    options.padRight = pad_right;
+    options.pad_left = pad_left;
+    options.pad_right = pad_right;
     freshPlacer().doPlace(1, options);
     std::vector<std::pair<odb::dbInst*, odb::Point>> placed;
     int unplaced = 0;

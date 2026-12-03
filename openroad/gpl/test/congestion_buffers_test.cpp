@@ -41,10 +41,10 @@ TEST(TileGridTest, DefaultRudyRebuildResetsTileStateAndReferences)
   grid.setTileSize(10, 15);
   grid.setTileCnt(3, 2);
   const PlaceOptions options;
-  ASSERT_TRUE(options.routabilityUseRudy);
+  ASSERT_TRUE(options.routability.use_rudy);
 
   for (int rebuild = 0; rebuild < 20; ++rebuild) {
-    grid.initTiles(options.routabilityUseRudy);
+    grid.initTiles(options.routability.use_rudy);
     ASSERT_EQ(grid.tiles().size(), 6u);
     std::unordered_set<const Tile*> references;
     for (size_t index = 0; index < grid.tiles().size(); ++index) {
@@ -84,7 +84,7 @@ TEST(TileGridTest, DefaultRudyRebuildHandlesGrowthClearAndShrink)
     grid.setLy(-90);
     grid.setTileSize(7, 11);
     grid.setTileCnt(count.x(), count.y());
-    grid.initTiles(options.routabilityUseRudy);
+    grid.initTiles(options.routability.use_rudy);
     ASSERT_EQ(grid.tiles().size(), static_cast<size_t>(count.x()) * count.y());
     std::unordered_set<const Tile*> references;
     for (size_t index = 0; index < grid.tiles().size(); ++index) {
@@ -137,8 +137,8 @@ class CongestionBuffersTest : public tst::IntegratedFixture
     sta_->postReadDb(db_.get());
     sta_->postReadDef(block_);
     options_.density = 0.7f;
-    options_.timingDrivenMode = true;
-    options_.routabilityDrivenMode = true;
+    options_.timing.enabled = true;
+    options_.routability.enabled = true;
     const PlacerBaseVars pb_vars(options_);
     pbc_ = std::make_shared<PlacerBaseCommon>(db_.get(), pb_vars, &logger_);
     const NesterovBaseVars nb_vars(options_);
@@ -323,7 +323,7 @@ TEST_F(CongestionBuffersTest, RefreshesRudyAndPreservesExistingInflation)
   EXPECT_EQ(rb_->getTotalInflation(), 0);
   EXPECT_EQ(rb_->getRevertCount(), 0);
   EXPECT_LE(static_cast<double>(cellArea(cellFor(hot))) / hot_area,
-            options_.routabilityMaxInflationRatio);
+            options_.routability.max_inflation_ratio);
   EXPECT_EQ(rb_->inflateNewCells(), 0) << "do not compound the same insertion";
   checkDensity();
   checkDensity();  // Re-accounting must not count inserted area twice.
@@ -366,7 +366,7 @@ TEST_F(CongestionBuffersTest, DensityHeadroomLimitsAddedArea)
   const int64_t area = cellArea(cellFor(buffer));
   const int64_t occupied = instanceArea() + nb_->getTotalFillerArea();
   const int64_t headroom = area / 4;
-  options_.routabilityMaxDensity
+  options_.routability.max_density
       = static_cast<double>(occupied + headroom) / nb_->getWhiteSpaceArea();
   makeRouteBase();
   const int64_t added = rb_->inflateNewCells();
@@ -374,7 +374,7 @@ TEST_F(CongestionBuffersTest, DensityHeadroomLimitsAddedArea)
   EXPECT_LE(added, headroom + 512);  // Float density is rounded in DBU area.
   EXPECT_EQ(cellArea(cellFor(buffer)), area + added);
   checkDensity();
-  EXPECT_LE(nb_->getTargetDensity(), options_.routabilityMaxDensity + 1e-6);
+  EXPECT_LE(nb_->getTargetDensity(), options_.routability.max_density + 1e-6);
 }
 
 TEST_F(CongestionBuffersTest, OverfullRegionDoesNotGainInflation)
@@ -382,7 +382,7 @@ TEST_F(CongestionBuffersTest, OverfullRegionDoesNotGainInflation)
   addDemand();
   auto* buffer = insertBuffer("overfull");
   const int64_t area = cellArea(cellFor(buffer));
-  options_.routabilityMaxDensity = 0.01f;
+  options_.routability.max_density = 0.01f;
   makeRouteBase();
   EXPECT_EQ(rb_->inflateNewCells(), 0);
   EXPECT_EQ(cellArea(cellFor(buffer)), area);
@@ -394,7 +394,7 @@ TEST_F(CongestionBuffersTest, ZeroBudgetDoesNotGainInflation)
   addDemand();
   auto* buffer = insertBuffer("zero_budget");
   const int64_t area = cellArea(cellFor(buffer));
-  options_.routabilityMaxInflationTotal = 0;
+  options_.routability.max_inflation_total = 0;
   makeRouteBase();
   EXPECT_EQ(rb_->inflateNewCells(), 0);
   EXPECT_EQ(cellArea(cellFor(buffer)), area);
@@ -422,7 +422,7 @@ TEST_F(CongestionBuffersTest, DeletedCreationAndStorageSwapsAreHandled)
 TEST_F(CongestionBuffersTest, BurstOfInsertionsCannotOverdrawBudget)
 {
   addDemand();
-  options_.routabilityMaxInflationTotal = 0.01f;
+  options_.routability.max_inflation_total = 0.01f;
   const int64_t original_area = nb_->getNesterovInstsArea();
   makeRouteBase();
   constexpr int kBuffers = 64;
@@ -435,7 +435,7 @@ TEST_F(CongestionBuffersTest, BurstOfInsertionsCannotOverdrawBudget)
   ASSERT_GT(added, 0);
   EXPECT_LE(added,
             static_cast<int64_t>(original_area
-                                 * options_.routabilityMaxInflationTotal));
+                                 * options_.routability.max_inflation_total));
   int inflated_count = 0;
   int64_t measured_added = 0;
   for (auto* buffer : buffers) {
@@ -448,7 +448,7 @@ TEST_F(CongestionBuffersTest, BurstOfInsertionsCannotOverdrawBudget)
   EXPECT_LT(inflated_count, kBuffers);
   EXPECT_EQ(measured_added, added);
   checkDensity();
-  EXPECT_LE(nb_->getTargetDensity(), options_.routabilityMaxDensity);
+  EXPECT_LE(nb_->getTargetDensity(), options_.routability.max_density);
 }
 
 TEST_F(CongestionBuffersTest, OddDimensionsHaveExactNonshrinkingAreaAccounting)
@@ -466,7 +466,7 @@ TEST_F(CongestionBuffersTest, OddDimensionsHaveExactNonshrinkingAreaAccounting)
   EXPECT_GE(cell->dy(), height);
   EXPECT_EQ(cellArea(cell), area + added);
   EXPECT_LE(static_cast<double>(cellArea(cell)) / area,
-            options_.routabilityMaxInflationRatio);
+            options_.routability.max_inflation_ratio);
   checkDensity();
 }
 
@@ -520,7 +520,7 @@ TEST_F(MovableMacroBuffersTest, InflationUsesDensityScaledMacroArea)
   const int64_t occupied_standard_area
       = nb_->getStdInstArea() + area + nb_->getTotalFillerArea();
   const int64_t available_area = nb_->getWhiteSpaceArea() - macro_area;
-  options_.routabilityMaxDensity
+  options_.routability.max_density
       = static_cast<double>(occupied_standard_area + area / 4) / available_area;
   makeRouteBase();
   const int64_t added = rb_->inflateNewCells();
@@ -533,7 +533,7 @@ TEST_F(MovableMacroBuffersTest, InflationUsesDensityScaledMacroArea)
         static_cast<double>(nb_->getStdInstArea() + nb_->getTotalFillerArea())
             / available_area,
         1e-6);
-    EXPECT_LE(nb_->getTargetDensity(), options_.routabilityMaxDensity + 1e-6);
+    EXPECT_LE(nb_->getTargetDensity(), options_.routability.max_density + 1e-6);
     EXPECT_EQ(nb_->getMovableArea(),
               nb_->getNesterovInstsArea() + nb_->getTotalFillerArea());
   }
@@ -598,7 +598,7 @@ TEST_F(DisjointRegionBuffersTest, DensityLimitsAndAccountingAreRegionLocal)
 {
   addDemand();
   addDemand("right_demand", 34000, 58000);
-  options_.routabilityMaxDensity = 0.77f;
+  options_.routability.max_density = 0.77f;
   makeRouteBase();
   std::vector<odb::dbInst*> dense_buffers;
   for (int i = 0; i < 60; ++i) {
@@ -615,8 +615,8 @@ TEST_F(DisjointRegionBuffersTest, DensityLimitsAndAccountingAreRegionLocal)
   }
   checkRegionDensity(nb_vec_[0]);
   checkRegionDensity(nb_vec_[1]);
-  EXPECT_GT(nb_vec_[0]->getTargetDensity(), options_.routabilityMaxDensity);
-  EXPECT_LE(nb_vec_[1]->getTargetDensity(), options_.routabilityMaxDensity);
+  EXPECT_GT(nb_vec_[0]->getTargetDensity(), options_.routability.max_density);
+  EXPECT_LE(nb_vec_[1]->getTargetDensity(), options_.routability.max_density);
 }
 
 TEST_F(DisjointRegionBuffersTest,
@@ -624,7 +624,7 @@ TEST_F(DisjointRegionBuffersTest,
 {
   addDemand();
   addDemand("right_demand", 34000, 58000);
-  options_.routabilityMaxInflationTotal = 0.002f;
+  options_.routability.max_inflation_total = 0.002f;
   int64_t original_area = 0;
   for (const auto& nb : nb_vec_) {
     original_area += nb->getNesterovInstsArea();
@@ -654,7 +654,7 @@ TEST_F(DisjointRegionBuffersTest,
   ASSERT_GT(added, 0);
   EXPECT_LE(added,
             static_cast<int64_t>(static_cast<double>(original_area)
-                                 * options_.routabilityMaxInflationTotal));
+                                 * options_.routability.max_inflation_total));
   int64_t measured_added = 0;
   for (auto* buffer : retained) {
     ASSERT_NE(cellFor(buffer), nullptr);

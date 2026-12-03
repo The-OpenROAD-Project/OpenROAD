@@ -90,6 +90,7 @@ test_suite(
         ":TestRandomBytes",
         ":TestStackTrace",
         ":TestSuppressStdout",
+        ":TestValidate",
     ],
 )
 
@@ -190,6 +191,19 @@ cc_test(
     srcs = ["cpp/TestCpuTopology.cpp"],
     deps = [
         "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestValidate",
+    srcs = [
+        "cpp/TestValidate.cpp",
+    ],
+    deps = [
+        "//openroad/utl",
+        "@boost.json",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

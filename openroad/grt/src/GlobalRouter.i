@@ -9,6 +9,10 @@
 #include "CugrRenderer.h"
 #include "ord/OpenRoad.hh"
 #include "sta/Liberty.hh"
+#include "utl/Logger.h"
+
+#include <string>
+#include <string_view>
 
 namespace ord {
 // Defined in OpenRoad.i
@@ -17,9 +21,30 @@ grt::GlobalRouter* getGlobalRouter();
 
 using ord::getGlobalRouter;
 using sta::LibertyPort;
+
+// An estimate routes nothing, so there are no routes to update
+// incrementally and no guides to write.  run_switches is the Tcl list of
+// the -start_incremental, -end_incremental and -guide_file switches given.
+static void checkCongestionOnly(const grt::GlobalRouteOptions& options,
+                                const std::string_view run_switches)
+{
+  if (!options.congestion_only || run_switches.empty()) {
+    return;
+  }
+  std::string conflicts;
+  for (const char c : run_switches) {
+    conflicts += (c == ' ') ? std::string(", ") : std::string(1, c);
+  }
+  ord::OpenRoad::openRoad()->getLogger()->error(
+      utl::GRT,
+      344,
+      "congestion_only cannot be used with {}.",
+      conflicts);
+}
 %}
 
 %include "../../Exception.i"
+%include "../../options.i"
 
 %ignore grt::GlobalRouter::init;
 %ignore grt::GlobalRouter::initDebugFastRoute;
@@ -240,12 +265,37 @@ void end_incremental()
   getGlobalRouter()->endIncremental(true);
 }
 
+// The switches of global_route are generated from GlobalRouteOptions and
+// parsed by optionsFromArgs; the Tcl proc keeps -guide_file and the
+// incremental bracket.
 void
-global_route()
+global_route_cmd(Tcl_Obj* args, const char* run_switches, Tcl_Interp* interp)
 {
+  grt::GlobalRouteOptions route_options
+      = optionsFromArgs<grt::GlobalRouteOptions>(interp, args, "global_route");
+  checkCongestionOnly(route_options, run_switches);
+  // The command selects the engine on every call, as it always has; the
+  // C++ API keeps the current engine when use_cugr is unset.
+  if (!route_options.use_cugr) {
+    route_options.use_cugr = false;
+  }
   const int num_threads = ord::OpenRoad::openRoad()->getThreadCount();
   getGlobalRouter()->setNumThreads(num_threads);
-  getGlobalRouter()->globalRoute(true);
+  getGlobalRouter()->globalRoute(route_options);
+}
+
+// The options of an incremental global_route bracket; the engine selected
+// by the initial global_route is kept.
+void
+apply_route_options_cmd(Tcl_Obj* args,
+                        const char* run_switches,
+                        Tcl_Interp* interp)
+{
+  grt::GlobalRouteOptions route_options
+      = optionsFromArgs<grt::GlobalRouteOptions>(interp, args, "global_route");
+  checkCongestionOnly(route_options, run_switches);
+  route_options.use_cugr.reset();
+  getGlobalRouter()->applyOptions(route_options);
 }
 
 std::vector<int>
