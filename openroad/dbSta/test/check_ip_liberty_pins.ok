@@ -1,0 +1,25 @@
+[INFO ODB-0227] LEF file: check_ip_liberty_pins.lef, created 1 layers, 7 library cells
+check_ip lef_lib_cell_missing: PASS
+[WARNING ORD-2002] Liberty cell lef_lib_pin_missing pin Z missing from LEF macro.
+check_ip lef_lib_pins_match: PASS
+check_ip lef_lib_clock_arcs: PASS
+[WARNING CHK-0121] Pin lef_lib_pin_missing/Z missing from Liberty cell lef_lib_pin_missing
+[WARNING CHK-0123] Pin lef_lib_pin_missing/A has no timing arcs in Liberty cell lef_lib_pin_missing
+[ERROR CHK-0003] IP Check failed with 2 warnings
+check_ip lef_lib_pin_missing: FAIL
+[WARNING CHK-0120] LEF macro lef_lib_cell_missing missing Liberty cell
+[ERROR CHK-0003] IP Check failed with 1 warnings
+check_ip lef_lib_cell_missing: FAIL
+[WARNING CHK-0111] Pin lef_lib_direction_mismatch/A direction mismatch between LEF (input) and Liberty (output)
+[WARNING CHK-0123] Pin lef_lib_direction_mismatch/A has no timing arcs in Liberty cell lef_lib_direction_mismatch
+[ERROR CHK-0003] IP Check failed with 2 warnings
+check_ip lef_lib_direction_mismatch: FAIL
+[WARNING CHK-0122] Master lef_lib_area_mismatch area mismatch between LEF (1.000000) and Liberty (2.000000)
+[WARNING CHK-0123] Pin lef_lib_area_mismatch/A has no timing arcs in Liberty cell lef_lib_area_mismatch
+[ERROR CHK-0003] IP Check failed with 2 warnings
+check_ip lef_lib_area_mismatch: FAIL
+[WARNING CHK-0123] Pin lef_lib_no_timing/A has no timing arcs in Liberty cell lef_lib_no_timing
+[WARNING CHK-0123] Pin lef_lib_no_timing/Z has no timing arcs in Liberty cell lef_lib_no_timing
+[WARNING CHK-0123] Pin lef_lib_no_timing/CK has no timing arcs in Liberty cell lef_lib_no_timing
+[ERROR CHK-0003] IP Check failed with 3 warnings
+check_ip lef_lib_no_timing: FAIL

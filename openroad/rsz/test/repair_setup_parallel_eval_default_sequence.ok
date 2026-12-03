@@ -43,9 +43,8 @@
       28* |       0 |     143 |       27 |      0 |     1 |    +6.4% |   -4.189 |       -4.2 |      1 | resp_msg[13]
       29* |       0 |     143 |       29 |      0 |     1 |    +6.8% |   -1.238 |       -1.2 |      1 | resp_msg[13]
       30* |       0 |     145 |       30 |      0 |     2 |    +7.0% |   -0.862 |       -0.9 |      1 | resp_msg[14]
-    final |       1 |     146 |       30 |      0 |     3 |    +6.8% |    0.696 |        0.0 |      0 | resp_msg[13]
+    final |       0 |     147 |       30 |      0 |     3 |    +7.0% |    0.696 |        0.0 |      0 | resp_msg[13]
 ------------------------------------------------------------------------------------------------------------------------------
-[INFO RSZ-0059] Removed 1 buffers.
 [INFO RSZ-0045] Inserted 30 buffers, 1 to split loads.
-[INFO RSZ-0051] Resized 146 instances: 23 up, 0 up match, 2 down, 121 VT
+[INFO RSZ-0051] Resized 147 instances: 23 up, 0 up match, 2 down, 122 VT
 [INFO RSZ-0043] Swapped pins on 3 instances.
