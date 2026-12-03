@@ -284,6 +284,7 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   bool hasIdealClocks(const sta::Mode* mode) const;
   bool hasIdealClocks() const;
   bool isSkipNet(const sta::Net* net) const;
+  void updatePlacementParasitics();
   void estimateWireParasiticSteiner(const sta::Pin* drvr_pin,
                                     const sta::Net* net,
                                     sta::SpefWriter* spef_writer,
