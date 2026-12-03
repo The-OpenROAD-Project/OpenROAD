@@ -428,12 +428,18 @@ bool GlobalRouter::haveDetailedRoutes()
   return false;
 }
 
+// The nets a global route gives guides to.
+static bool needsGuides(odb::dbNet* net)
+{
+  // check term count due to 1-pin nets in multiple designs.
+  return !net->isSpecial() && net->getTermCount() > 1
+         && !net->isConnectedByAbutment();
+}
+
 bool GlobalRouter::haveDbGuides()
 {
   for (odb::dbNet* net : block_->getNets()) {
-    // check term count due to 1-pin nets in multiple designs.
-    if (!net->isSpecial() && net->getGuides().empty() && net->getTermCount() > 1
-        && !net->isConnectedByAbutment()) {
+    if (needsGuides(net) && net->getGuides().empty()) {
       return false;
     }
   }
@@ -490,10 +496,13 @@ void GlobalRouter::startIncremental()
   is_incremental_ = true;
   // A design read from odb has its global routing only as guides; load them
   // so the update starts from the existing routing, not an empty grid.
-  if (designIsPlaced()) {
+  const bool placed = designIsPlaced();
+  if (placed) {
     loadGuidesFromDB();
   }
-  if (!initialized_ || haveDetailedRoutes()) {
+  if (placed && routes_.empty() && isPartiallyGuided()) {
+    startIncrementalPartial();
+  } else if (!initialized_ || haveDetailedRoutes()) {
     initEngineWithExistingRouting();
   }
   grouter_cbk_ = new GRouteDbCbk(this);
@@ -509,12 +518,117 @@ void GlobalRouter::endIncremental(bool save_guides)
                    "global_route -start_incremental.");
   }
   is_incremental_ = true;
+  // The partial mode holds for this bracket only, also when routing fails.
+  struct PartialReset
+  {
+    GlobalRouter* router;
+    ~PartialReset()
+    {
+      router->incremental_partial_ = false;
+      router->partial_fixed_nets_.clear();
+      router->partial_unrouted_nets_.clear();
+    }
+  } partial_reset{this};
+  const bool partial = incremental_partial_;
+  if (partial) {
+    // Their pins did not move, so they are routed only because they are in
+    // partial_unrouted_nets_ (updateDirtyNets).
+    for (odb::dbNet* db_net : partial_unrouted_nets_) {
+      addDirtyNet(db_net);
+    }
+  }
   updateDirtyRoutes(save_guides);
+  if (partial) {
+    // With nothing to route there is no run to count the overflow of the
+    // fixed routes.
+    fastroute_->updateTotalOverflow();
+  }
   reportIncrementalCongestion();
   grouter_cbk_->removeOwner();
   delete grouter_cbk_;
   grouter_cbk_ = nullptr;
-  finishGlobalRouting(save_guides);
+  // A partial bracket saved the guides of the nets it routed; the fixed
+  // nets keep theirs as they were read.
+  finishGlobalRouting(save_guides && !partial);
+}
+
+bool GlobalRouter::isPartiallyGuided()
+{
+  bool guided = false;
+  bool unguided = false;
+  for (odb::dbNet* net : block_->getNets()) {
+    if (!needsGuides(net)) {
+      continue;
+    }
+    if (net->getGuides().empty()) {
+      unguided = true;
+    } else {
+      guided = true;
+    }
+    if (guided && unguided) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void GlobalRouter::startIncrementalPartial()
+{
+  if (use_cugr_) {
+    logger_->error(GRT,
+                   338,
+                   "Incremental global routing of a design where only some "
+                   "nets have guides routes with FastRoute, not CUGR.");
+  }
+  clear();
+  incremental_partial_ = true;
+  int min_layer, max_layer;
+  getMinMaxLayer(min_layer, max_layer);
+  // The capacities are computed for the design as it is placed now.
+  const std::vector<Net*> nets = initFastRoute(min_layer, max_layer);
+  fastroute_->clearNetsToRoute();
+  int kept = 0;
+  int wired = 0;
+  for (Net* net : nets) {
+    odb::dbNet* db_net = net->getDbNet();
+    // initFastRoute already took a detailed-routed net's edges for its
+    // wires (findNetsObstructions); its guides must not take them again.
+    if (isDetailedRouted(db_net)) {
+      partial_fixed_nets_.insert(db_net);
+      wired++;
+      continue;
+    }
+    if (!needsGuides(db_net)) {
+      continue;
+    }
+    if (!db_net->getGuides().empty()) {
+      net->setRestoreRouteFromGuides(true);
+      if (loadRoutingFromDBGuides(db_net)) {
+        // One segment per GCell, as read, would count a tile per segment
+        // in the wirelength.
+        mergeSegments(net->getPins(), routes_[db_net]);
+        partial_fixed_nets_.insert(db_net);
+        kept++;
+        continue;
+      }
+      // The guides do not cover the pins (GRT-0304): route the net.
+      net->setRestoreRouteFromGuides(false);
+      routes_.erase(db_net);
+    }
+    partial_unrouted_nets_.insert(db_net);
+  }
+  fastroute_->initAuxVar();
+  // Congested as the fixed routes are on this grid, not as their guides
+  // were flagged when they were saved.
+  fastroute_->updateTotalOverflow();
+  is_congested_ = fastroute_->totalOverflow() > 0;
+  logger_->info(GRT,
+                339,
+                "Incremental global routing keeps the guides of {} nets and "
+                "the wires of {} nets, and routes {} nets without guides.",
+                kept,
+                wired,
+                partial_unrouted_nets_.size());
 }
 
 void GlobalRouter::reportIncrementalCongestion()
@@ -963,81 +1077,6 @@ int GlobalRouter::repairAntennas(odb::dbMTerm* diode_mterm,
   return total_diodes_count_;
 }
 
-// Every net with guides keeps them and holds its edges; only the nets
-// without guides are routed.
-void GlobalRouter::globalRouteUnguided(bool save_guides)
-{
-  clear();
-  block_ = db_->getChip()->getBlock();
-  ensureEngineSelected();
-  if (use_cugr_) {
-    logger_->error(GRT, 338, "-unguided_only routes with FastRoute, not CUGR.");
-  }
-
-  int min_layer, max_layer;
-  getMinMaxLayer(min_layer, max_layer);
-  std::vector<Net*> nets = initFastRoute(min_layer, max_layer);
-  fastroute_->clearNetsToRoute();
-  std::vector<Net*> unguided;
-  int restored = 0;
-  int wired = 0;
-  for (Net* net : nets) {
-    odb::dbNet* db_net = net->getDbNet();
-    // initFastRoute already took a detailed-routed net's edges for its
-    // wires (findNetsObstructions); its guides must not take them again.
-    if (isDetailedRouted(db_net)) {
-      wired++;
-      continue;
-    }
-    net->setRestoreRouteFromGuides(true);
-    if (loadRoutingFromDBGuides(db_net)) {
-      // One segment per GCell, as read, would count a tile per segment in
-      // the wirelength.
-      mergeSegments(net->getPins(), routes_[db_net]);
-      restored++;
-      continue;
-    }
-    net->setRestoreRouteFromGuides(false);
-    makeFastrouteNet(net);
-    unguided.push_back(net);
-  }
-  fastroute_->initAuxVar();
-  logger_->info(GRT,
-                339,
-                "Kept the guides of {} nets and the wires of {} nets, routing "
-                "{} nets without guides.",
-                restored,
-                wired,
-                unguided.size());
-
-  computeInitialSteinerWirelengths(unguided);
-  // An incremental run keeps the used grids of the kept routes, so the
-  // overflow on their edges is counted also where no routed net goes.
-  fastroute_->setIncrementalGrt(true);
-  try {
-    NetRouteMap routes = findRouting(unguided, min_layer, max_layer);
-    mergeResults(routes);
-  } catch (...) {
-    fastroute_->setIncrementalGrt(false);
-    updateDbCongestion();
-    saveCongestion();
-    throw;
-  }
-  fastroute_->setIncrementalGrt(false);
-  // No run sets the overflow when there is nothing to route.
-  fastroute_->updateTotalOverflow();
-  // the guides kept are left as they were read
-  finishGlobalRouting(false);
-  if (save_guides) {
-    std::vector<odb::dbNet*> routed;
-    routed.reserve(unguided.size());
-    for (Net* net : unguided) {
-      routed.push_back(net->getDbNet());
-    }
-    saveGuides(routed);
-  }
-}
-
 NetRouteMap GlobalRouter::findRouting(std::vector<Net*>& nets,
                                       int min_routing_layer,
                                       int max_routing_layer)
@@ -1366,12 +1405,17 @@ void GlobalRouter::updateDirtyNets(std::vector<Net*>& dirty_nets)
     updateNetPins(net);
     destroyNetWire(net);
     std::string pins_not_covered;
+    const bool unrouted = partial_unrouted_nets_.erase(db_net) > 0;
     // compare new positions with last positions & add on vector
     if (net->isResAware()
-        || (!loadRoutingFromDBGuides(db_net) && pinPositionsChanged(net)
-            && (!net->isMergedNet()
-                || !netIsCovered(db_net, pins_not_covered)))) {
+        || (!loadRoutingFromDBGuides(db_net)
+            && (unrouted
+                || (pinPositionsChanged(net)
+                    && (!net->isMergedNet()
+                        || !netIsCovered(db_net, pins_not_covered)))))) {
       dirty_nets.push_back(db_net_map_[db_net]);
+      // Rerouted, so free to move like the nets routed with it.
+      partial_fixed_nets_.erase(db_net);
       if (net->areSegmentsRestored()) {
         updateNetResources(net, true);
         net->setAreSegmentsRestored(false);
@@ -5922,6 +5966,8 @@ void GlobalRouter::removeNet(odb::dbNet* db_net)
   // updateDirtyRoutes never dereferences a dangling dbNet.
   dirty_nets_.erase(db_net);
   initial_steiner_wl_.erase(db_net);
+  partial_fixed_nets_.erase(db_net);
+  partial_unrouted_nets_.erase(db_net);
 
   if (use_cugr_) {
     cugr_->removeNet(db_net);
@@ -7813,6 +7859,7 @@ std::vector<Net*> GlobalRouter::updateDirtyRoutesFastRoute(bool save_guides)
         congestion_nets.insert(it->getDbNet());
       }
       while (fastroute_->totalOverflow() && reroutingOverflow && add_max >= 0) {
+        const size_t candidates = congestion_nets.size();
         // The nets that cross the congestion area are obtained and added to
         // the set
         // if the nets have wires
@@ -7823,9 +7870,19 @@ std::vector<Net*> GlobalRouter::updateDirtyRoutesFastRoute(bool save_guides)
           // find nets on congestion areas using guides
           fastroute_->getCongestionNets(congestion_nets);
         }
+        if (incremental_partial_) {
+          // The nets routed before a partial bracket and the cells stay
+          // fixed; once no other net crosses the congestion, it stays.
+          std::erase_if(congestion_nets, [this](odb::dbNet* db_net) {
+            return partial_fixed_nets_.contains(db_net);
+          });
+          if (congestion_nets.size() == candidates) {
+            break;
+          }
+        }
         // When every attempt to increase the congestion region failed, try
         // legalizing the buffers inserted
-        if (add_max == 0) {
+        if (add_max == 0 && !incremental_partial_) {
           opendp_->detailedPlacementQuiet();
           updateDirtyNets(dirty_nets);
           for (auto& it : dirty_nets) {

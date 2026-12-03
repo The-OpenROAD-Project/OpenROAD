@@ -217,7 +217,6 @@ class GlobalRouter
   void endIncremental(bool save_guides = false);
   void reportIncrementalCongestion();
   void globalRoute(bool save_guides = false);
-  void globalRouteUnguided(bool save_guides = false);
   void saveCongestion();
   NetRouteMap& getRoutes();
   NetRouteMap getPartialRoutes();
@@ -449,6 +448,13 @@ class GlobalRouter
   void initRoutingGrid(int min_routing_layer, int max_routing_layer);
   std::vector<Net*> initCUGR(int min_routing_layer, int max_routing_layer);
   void initEngineWithExistingRouting();
+  // Some nets have guides and others have none: the nets haveDbGuides()
+  // checks are neither all guided nor all unguided.
+  bool isPartiallyGuided();
+  // -start_incremental on a partially guided design: the guided nets keep
+  // their guides and the resources they use, the others are routed around
+  // them in endIncremental().
+  void startIncrementalPartial();
   void makeFastrouteNet(Net* net);
   bool pinPositionsChanged(Net* net);
   bool newPinOnGrid(Net* net, std::multiset<RoutePt>& last_pos);
@@ -719,6 +725,14 @@ class GlobalRouter
   // incremental grt
   GRouteDbCbk* grouter_cbk_;
   bool is_incremental_;
+  // The bracket was opened on a design where only some nets had guides.
+  bool incremental_partial_{false};
+  // Nets whose routes or wires predate the partial bracket: never ripped up
+  // to relieve congestion.
+  odb::PtrSet<odb::dbNet> partial_fixed_nets_;
+  // Nets without guides (or with guides that miss a pin) that the partial
+  // bracket routes in endIncremental().
+  odb::PtrSet<odb::dbNet> partial_unrouted_nets_;
 
   friend class IncrementalGRoute;
   friend class GRouteDbCbk;

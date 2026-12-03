@@ -31,7 +31,6 @@ global_route
     [-verbose]
     [-start_incremental]
     [-end_incremental]
-    [-unguided_only]
     [-use_cugr]
     [-resistance_aware]
     [-res_aware_nets_percentage percent]
@@ -51,9 +50,8 @@ global_route
 | `-skip_large_fanout_nets` | Skips routing for nets with a fanout higher than the specified limit. Nets above this pin count threshold are ignored by the global router and will not have routing guides, meaning they will also be skipped during detailed routing. This option is useful in debugging or estimation flows where high-fanout nets (such as pre-CTS clock nets) can be ignored. The default value is 0, indicating no fanout limit. The default value is `MAX_INT`. The allowed values are integers `[0, MAX_INT]`. |
 | `-allow_congestion` | Allow global routing results to be generated with remaining congestion. The default is false. |
 | `-verbose` | This flag enables the full reporting of the global routing. |
-| `-start_incremental` | This flag initializes the GRT listener to get the net modified. The default is false. |
+| `-start_incremental` | This flag initializes the GRT listener to get the net modified. When the router holds no routes (e.g., after `read_db`) and only some nets have guides, the nets with guides keep them, with the resources they use, and `-end_incremental` routes the nets without guides (or whose guides do not cover their pins) around them. Those kept routes and the cell placement are fixed for this bracket: the congestion recovery never rips them up or moves cells, so overflow it cannot resolve is an error unless `-allow_congestion` is given. A kept net that is edited inside the bracket is rerouted as usual. Not available with `-use_cugr` (GRT-0338). Once every net has guides, later brackets update the routes as before. The default is false. |
 | `-end_incremental` | This flag run incremental GRT with the nets modified. The default is false. |
-| `-unguided_only` | Keep the guides of every net that has them, with the resources they use, and route only the nets without guides. Nets whose guides were removed, or that were added since, are routed around the others. A detailed-routed net keeps its wires and is not routed. Not available with `-use_cugr` (GRT-0338), and cannot be combined with `-start_incremental`, `-end_incremental` or `-congestion_only` (GRT-0345). The default is false. |
 | `-use_cugr` | This flag run GRT using CUGR as the router solver. NOTE: this is not ready for production. |
 | `-resistance_aware` | FastRoute: this flag enables resistance-aware layer assignment and 3D routing. NOTE: this is not ready for production. CUGR always charges nets with negative slack for their wire delay, scaled by criticality, and ignores this flag. |
 | `-res_aware_nets_percentage` | FastRoute: set the percentage of resistance-aware nets (e.g. `-res_aware_nets_percentage 100` (for 100%)). The default value is `15` with resistance-aware enabled and `0` otherwise, and the allowed values are floats between `[0, 100]`. CUGR ignores it. |

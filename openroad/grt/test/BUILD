@@ -255,7 +255,7 @@ regression_test(
 )
 
 regression_test(
-    name = "unguided_only",
+    name = "incremental_partial",
     check_log = False,
     check_passfail = True,
     data = [":test_resources"],
