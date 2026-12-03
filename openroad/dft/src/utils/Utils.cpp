@@ -199,11 +199,14 @@ void MoveRenamedPortDisables(sta::dbSta* sta,
     MoveRenamedInstPortDisables(
         sta, mode->sdc(), old_inst, new_inst, port_mapping);
     MoveRenamedArcDisables(sta, mode->sdc(), old_inst, new_inst, port_mapping);
+#ifdef STA_OPENROAD_FORK
+    // Analysis corner overlay Sdcs exist only in the OpenROAD fork.
     for (const auto& [corner, corner_sdc] : mode->cornerSdcs()) {
       MoveRenamedInstPortDisables(
           sta, corner_sdc, old_inst, new_inst, port_mapping);
       MoveRenamedArcDisables(sta, corner_sdc, old_inst, new_inst, port_mapping);
     }
+#endif
   }
 }
 
