@@ -146,6 +146,39 @@ class TestEstimateParasitics : public tst::IntegratedFixture
     return par->findPiElmore(drvr, sta::RiseFall::rise(), sta::MinMax::max())
            != nullptr;
   }
+
+  std::vector<sta::Net*> setupPlacedBufferChain(const int count = 48)
+  {
+    readVerilogAndSetup("TestEstimateParasitics.v");
+    odb::dbMaster* buf = db_->findMaster("BUF_X1");
+    odb::dbNet* prev = block_->findNet("d");
+    std::vector<sta::Net*> nets;
+    for (int i = 0; i < count; ++i) {
+      const std::string idx = std::to_string(i);
+      auto* inst = odb::dbInst::create(block_, buf, ("par_buf_" + idx).c_str());
+      auto* out = odb::dbNet::create(block_, ("par_net_" + idx).c_str());
+      inst->findITerm("A")->connect(prev);
+      inst->findITerm("Z")->connect(out);
+      if (i > 0) {
+        nets.push_back(db_network_->dbToSta(prev));
+      }
+      prev = out;
+    }
+    placeDesign();
+    sta::Scene* scene = sta_->scenes().front();
+    ep_.setHWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+    ep_.setVWireSignalRC(nullptr, scene, 2.0e3, 1.5e-10);
+    return nets;
+  }
+
+  void updateNets(const std::vector<sta::Net*>& nets, const int threads)
+  {
+    sta_->setThreadCount(threads);
+    for (sta::Net* net : nets) {
+      ep_.parasiticsInvalid(net);
+    }
+    ep_.updateParasitics();
+  }
 };
 
 // Verifies that a net whose driver pin is held at a logic constant is skipped
@@ -697,56 +730,47 @@ TEST_F(TestEstimateParasitics, MakeWireParasiticLayerRc)
 // Verifies parallel updateParasitics() matches single-threaded PiElmore values.
 TEST_F(TestEstimateParasitics, ParallelUpdateParasiticsMatchesSingleThreaded)
 {
-  readVerilogAndSetup("TestEstimateParasitics.v");
-  odb::dbMaster* buf_master = db_->findMaster("BUF_X1");
-  ASSERT_NE(buf_master, nullptr);
-  odb::dbNet* prev_net = block_->findNet("d");
-  ASSERT_NE(prev_net, nullptr);
-  std::vector<sta::Net*> nets;
-  for (int i = 0; i < 48; ++i) {
-    odb::dbInst* inst = odb::dbInst::create(
-        block_, buf_master, ("par_buf_" + std::to_string(i)).c_str());
-    odb::dbNet* out_net
-        = odb::dbNet::create(block_, ("par_net_" + std::to_string(i)).c_str());
-    inst->findITerm("A")->connect(prev_net);
-    inst->findITerm("Z")->connect(out_net);
-    if (i > 0) {
-      nets.push_back(db_network_->dbToSta(prev_net));
-    }
-    prev_net = out_net;
-  }
-  placeDesign();
-
-  sta::Scene* scene = sta_->scenes().front();
-  ep_.setHWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
-  ep_.setVWireSignalRC(nullptr, scene, 2.0e3, 1.5e-10);
+  const auto nets = setupPlacedBufferChain();
+  sta::Parasitics* par = sta_->scenes().front()->parasitics(sta::MinMax::max());
   ep_.setParasiticsSrc(ParasiticsSrc::kPlacement);
   ep_.setIncrementalParasiticsEnabled(true);
-
-  auto run_update = [&](const int threads) {
-    sta_->setThreadCount(threads);
-    sta::Parasitics* par = scene->parasitics(sta::MinMax::max());
+  auto run = [&](const int threads) {
     par->deleteParasitics();
-    for (sta::Net* net : nets) {
-      ep_.parasiticsInvalid(net);
-    }
-    ep_.updateParasitics();
+    updateNets(nets, threads);
     std::vector<std::tuple<float, float, float>> pi_vals;
     for (sta::Net* net : nets) {
       const sta::Pin* drvr = *db_network_->drivers(net)->begin();
       sta::Parasitic* pi
           = par->findPiElmore(drvr, sta::RiseFall::rise(), sta::MinMax::max());
       EXPECT_NE(pi, nullptr);
-      float c2 = 0.0f;
-      float rpi = 0.0f;
-      float c1 = 0.0f;
-      par->piModel(pi, c2, rpi, c1);
-      pi_vals.emplace_back(c2, rpi, c1);
+      std::tuple<float, float, float> v{0.0f, 0.0f, 0.0f};
+      par->piModel(pi, std::get<0>(v), std::get<1>(v), std::get<2>(v));
+      pi_vals.push_back(v);
     }
     return pi_vals;
   };
+  EXPECT_EQ(run(1), run(4));
+  ep_.setIncrementalParasiticsEnabled(false);
+}
 
-  EXPECT_EQ(run_update(1), run_update(4));
+// A driver-only net must keep the same prima network serially and in parallel.
+TEST_F(TestEstimateParasitics, DriverOnlyNetSerialMatchesParallelPrima)
+{
+  const auto nets = setupPlacedBufferChain();
+  sta::Parasitics* par = sta_->scenes().front()->parasitics(sta::MinMax::max());
+  sta_->setArcDelayCalc("prima");
+  sta_->setThreadCount(1);
+  ep_.estimateWireParasitics();
+  ep_.setIncrementalParasiticsEnabled(true);
+  const sta::Pin* drvr
+      = db_network_->dbToSta(block_->findInst("par_buf_10")->findITerm("Z"));
+  block_->findInst("par_buf_11")->findITerm("A")->disconnect();
+  ASSERT_NE(par->findParasiticNetwork(drvr), nullptr);
+  updateNets(nets, 1);
+  const bool serial = par->findParasiticNetwork(drvr) != nullptr;
+  updateNets(nets, 4);
+  const bool parallel = par->findParasiticNetwork(drvr) != nullptr;
+  EXPECT_EQ(serial, parallel);
   ep_.setIncrementalParasiticsEnabled(false);
 }
 

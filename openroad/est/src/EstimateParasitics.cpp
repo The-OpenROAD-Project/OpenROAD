@@ -674,7 +674,8 @@ void EstimateParasitics::updatePlacementParasitics()
       continue;
     }
     // Mirrors the filter in estimateWireParasitic() so the serial
-    // pre-creation below doesn't annotate power/ground/special nets.
+    // pre-creation below doesn't allocate entries for power/ground/special
+    // nets.
     if (network_->isPower(net) || network_->isGround(net)
         || db_network_->staToDb(net)->isSpecial()) {
       continue;
@@ -716,15 +717,23 @@ void EstimateParasitics::updatePlacementParasitics()
   for (int i = 0; i < threads; ++i) {
     calcs.emplace_back(arc_delay_calc_->copy());
   }
-  // Pre-create per-net parasitic networks serially so workers only mutate
-  // disjoint per-net objects without touching the shared Parasitics net map.
+  // Pre-create Parasitics map entries serially (without clearing existing
+  // networks) so workers only mutate disjoint per-net/per-driver objects and
+  // early exits in estimateWireParasiticSteiner() match the serial path.
   std::set<sta::Parasitics*> done;
   for (Scene* scene : sta_->scenes()) {
     for (const sta::MinMax* min_max : sta::MinMax::range()) {
       sta::Parasitics* parasitics = scene->parasitics(min_max);
       if (parasitics && done.insert(parasitics).second) {
-        for (const auto& [drvr_pin, net] : work) {
-          parasitics->makeParasiticNetwork(net, false);
+        for (const auto& entry : work) {
+          const sta::Net* net = entry.second;
+          if (parasitics->findParasiticNetwork(net) == nullptr) {
+            parasitics->makeParasiticNetwork(net, false);
+          } else {
+            for (const sta::Pin* pin : *network_->drivers(net)) {
+              parasitics->ensureParasitics(pin);
+            }
+          }
         }
       }
     }
