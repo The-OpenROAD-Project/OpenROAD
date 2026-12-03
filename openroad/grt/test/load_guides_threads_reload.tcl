@@ -8,5 +8,6 @@ set_routing_layers -signal met1-met5
 if { ![grt::have_routes] } {
   error "The database has no guides."
 }
-write_global_route_segments \
-  [make_result_file "${test_name}_[thread_count].segs"]
+# One name whatever the thread count: OpenROAD caps -threads at the
+# hardware's count, so the count asked for is not the count used.
+write_global_route_segments [make_result_file "${test_name}.segs"]

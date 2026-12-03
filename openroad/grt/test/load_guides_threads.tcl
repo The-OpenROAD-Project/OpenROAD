@@ -17,9 +17,11 @@ write_db [make_result_file "${test_name}.odb"]
 
 proc segments_at { threads } {
   global test_name
+  set segs [make_result_file "${test_name}.segs"]
+  file delete $segs
   exec [info nameofexecutable] -no_splash -no_init -exit -threads $threads \
     [file join [file dirname [info script]] "${test_name}_reload.tcl"]
-  set f [open [make_result_file "${test_name}_${threads}.segs"] r]
+  set f [open $segs r]
   set text [read $f]
   close $f
   return $text
