@@ -2121,4 +2121,62 @@ TEST_F(TestResizer, RecoverPowerRollsBackMoveAtFailedMoveThresholdLimit)
   EXPECT_NEAR(wns(), wns_before, 1e-15f);
 }
 
+TEST_F(TestResizer, RepairDesignBatchesDelaysAndTracksDirtyDrivers)
+{
+  odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
+  block_ = odb::dbBlock::create(chip, "top");
+  block_->setDefUnits(db_->getTech()->getLefUnits());
+  block_->setDieArea(odb::Rect(0, 0, 100000, 100000));
+  odb::dbMaster* buf_x1 = db_->findMaster("BUF_X1");
+  auto make_buf = [&](const char* name, odb::dbNet* in, odb::dbNet* out) {
+    odb::dbInst* inst = odb::dbInst::create(block_, buf_x1, name);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    inst->findITerm("A")->connect(in);
+    inst->findITerm("Z")->connect(out);
+    return inst;
+  };
+  odb::dbNet* in_net = odb::dbNet::create(block_, "in");
+  odb::dbBTerm::create(in_net, "in")->setIoType(odb::dbIoType::INPUT);
+  odb::dbNet* fan_net = odb::dbNet::create(block_, "fan");
+  odb::dbInst* src = make_buf("src", in_net, fan_net);
+  for (int i = 0; i < 64; ++i) {
+    const std::string s = std::to_string(i);
+    odb::dbNet* net = odb::dbNet::create(block_, ("n_" + s).c_str());
+    make_buf(("l_" + s).c_str(), fan_net, net);
+    if (i > 0) {
+      odb::dbBTerm::create(net, ("o_" + s).c_str())
+          ->setIoType(odb::dbIoType::OUTPUT);
+    }
+  }
+  odb::dbNet* out_net = odb::dbNet::create(block_, "o_0");
+  odb::dbBTerm::create(out_net, "o_0")->setIoType(odb::dbIoType::OUTPUT);
+  odb::dbInst* stage2 = make_buf("stage2", block_->findNet("n_0"), out_net);
+  sta_->postReadDb(db_.get());
+  sta_->postReadDef(block_);
+  makeClock("vclk", nullptr);
+  setInputDelay("in", "vclk", 0.0f);
+  const float limit = staTime(0.05f);
+  sta_->setSlewLimit(db_network_->cell(db_network_->topInstance()),
+                     sta::MinMax::max(),
+                     limit,
+                     sta_->cmdMode()->sdc());
+  resizer_.initBlock();
+  sta_->updateTiming(true);
+  sta::Vertex* load0 = sta_->graph()->pinLoadVertex(
+      db_network_->dbToSta(block_->findInst("l_0")->findITerm("A")));
+  ASSERT_GT(sta_->slew(load0,
+                       sta::RiseFallBoth::riseFall(),
+                       sta_->scenes(),
+                       sta::MinMax::max()),
+            limit);
+  resizer_.repairDesign(0.0, 0.0, 0.0, true, false, false, false);
+  EXPECT_TRUE(resizer_.repairDesignBufferCount() > 0
+              || src->getMaster() != buf_x1);
+  EXPECT_EQ(stage2->getMaster(), buf_x1);
+  sta::VertexIterator viter(sta_->graph());
+  while (viter.hasNext()) {
+    EXPECT_FALSE(viter.next()->slewAnnotated());
+  }
+}
+
 }  // namespace rsz
