@@ -6,6 +6,7 @@ load("//test:regression.bzl", "regression_test")
 package(features = ["layering_check"])
 
 TESTS = [
+    "estimate_parasitic_net_no_estimate",
     "make_parasitics1",
     "make_parasitics2",
     "make_parasitics3",

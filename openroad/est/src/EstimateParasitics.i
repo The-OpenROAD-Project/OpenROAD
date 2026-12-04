@@ -321,6 +321,12 @@ estimate_parasitic_net(const Net *net)
 {
   ensureLinked();
   est::EstimateParasitics *estimate_parasitics = getEstimateParasitics();
+  if (!estimate_parasitics->haveEstimatedParasitics()) {
+    ord::getLogger()->error(
+        utl::EST,
+        33,
+        "estimate_parasitic_net requires estimate_parasitics to be run first.");
+  }
   estimate_parasitics->estimateWireParasitic(net);
 }
 
