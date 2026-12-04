@@ -219,19 +219,12 @@ write_def $routed_def
 ################################################################
 # Repair antennas post-DRT
 
-set repair_antennas_iters 0
 utl::set_metrics_stage "drt__repair_antennas__pre_repair__{}"
-while { [check_antennas] && $repair_antennas_iters < 5 } {
-  utl::set_metrics_stage "drt__repair_antennas__iter_${repair_antennas_iters}__{}"
-
-  repair_antennas
-
-  detailed_route -output_drc [make_result_file "${design}_${platform}_ant_fix_drc.rpt"] \
-    -output_maze [make_result_file "${design}_${platform}_ant_fix_maze.log"] \
-    -no_pin_access \
-    -verbose 0
-
-  incr repair_antennas_iters
+if { [check_antennas] } {
+  utl::set_metrics_stage "drt__repair_antennas__{}"
+  # repair_antennas reruns detailed_route, with the options above, after
+  # each iteration that inserts diodes.
+  repair_antennas -iterations 5
 }
 
 utl::set_metrics_stage "drt__{}"

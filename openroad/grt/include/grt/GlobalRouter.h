@@ -239,12 +239,16 @@ class GlobalRouter
                           int layer_level,
                           odb::dbNet* db_net) const;
   odb::Point getPositionOnGrid(const odb::Point& real_position);
+  // Repair antenna violations, routing the repaired nets again. On a
+  // detailed routed design each iteration also reruns detailed routing,
+  // unless skip_detailed_route is set. Returns the total diode count.
   int repairAntennas(odb::dbMTerm* diode_mterm,
                      int iterations,
                      float ratio_margin,
                      bool jumper_only,
                      bool diode_only,
-                     int num_threads = 1);
+                     int num_threads = 1,
+                     bool skip_detailed_route = false);
   void updateResources(const int& init_x,
                        const int& init_y,
                        const int& final_x,
@@ -451,6 +455,15 @@ class GlobalRouter
   void initRoutingGrid(int min_routing_layer, int max_routing_layer);
   std::vector<Net*> initCUGR(int min_routing_layer, int max_routing_layer);
   void initEngineWithExistingRouting();
+  // Run up to iterations antenna check-and-repair passes on the current
+  // routing, rerouting the repaired nets globally. Returns the number of
+  // diodes inserted.
+  int repairAntennasPasses(odb::dbMTerm* diode_mterm,
+                           int iterations,
+                           float ratio_margin,
+                           bool jumper_only,
+                           bool diode_only,
+                           int num_threads);
   void makeFastrouteNet(Net* net);
   bool pinPositionsChanged(Net* net);
   bool newPinOnGrid(Net* net, std::multiset<RoutePt>& last_pos);

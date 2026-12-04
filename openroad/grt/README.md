@@ -188,7 +188,7 @@ set_nets_to_route
 
 ### Repair Antennas
 
-The `repair_antennas` command checks the global routing for antenna
+The `repair_antennas` command checks the routing for antenna
 violations and repairs the violations by inserting jumpers and diodes
 near the gates of the violating nets. Both methods are applied unless
 `-jumper_only` or `-diode_only` restricts repair to one of them.
@@ -196,6 +196,22 @@ By default the command runs only one
 iteration to repair antennas. Filler instances added by the
 `filler_placement` command should NOT be in the database when
 `repair_antennas` is called.
+
+The command repairs the routing the design has. On a global routed
+design it inserts jumpers and diodes and reroutes the repaired nets
+globally. On a detailed routed design it inserts diodes only, and each
+iteration reroutes the repaired nets globally and then runs detailed
+routing again, so the next iteration checks the real wires. The
+iterations stop early when one inserts no diodes. Detailed routing
+reruns with the options of the last `detailed_route` call and the
+current thread count. As when that command runs again, an option it left
+unset keeps its current value, which `pin_access` may have set since.
+
+When `detailed_route` has not run in the current session, or with
+`-skip_detailed_route`, detailed routing is not rerun: the repaired nets
+are left with guides only, and `detailed_route` must run after
+`repair_antennas`. Iterations after the first then check those guides
+and may insert jumpers on them; warning GRT-0121 reports this case.
 
 See LEF/DEF 5.8 Language Reference, Appendix C, "Calculating and
 Fixing Process Antenna Violations" for a [description](https://coriolis.lip6.fr/doc/lefdef/lefdefref/lefdefref.pdf)
@@ -221,6 +237,8 @@ repair_antennas
     [-ratio_margin margin]
     [-jumper_only]
     [-diode_only]
+    [-allow_congestion]
+    [-skip_detailed_route]
 ```
 
 #### Options
@@ -232,6 +250,8 @@ repair_antennas
 | `-ratio_margin` | Add a margin to the antenna ratios. The default value is `0`, and the allowed values are integers `[0, 100]`. |
 | `-jumper_only` | Fix antenna violations using jumper insertion only, without inserting diodes. Mutually exclusive with `-diode_only`. |
 | `-diode_only` | Fix antenna violations using diode insertion only, without inserting jumpers. Mutually exclusive with `-jumper_only`. |
+| `-allow_congestion` | Accept congestion when rerouting the repaired nets globally. |
+| `-skip_detailed_route` | On a detailed routed design, repair without rerunning detailed routing, which leaves the repaired nets with guides only. |
 
 
 ### Draw Route Segments
