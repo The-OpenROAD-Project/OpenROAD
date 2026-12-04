@@ -155,6 +155,7 @@ COMPULSORY_TESTS = [
     "abstract_origin",
     "abstract_polygon",
     "abstract_polygon_no_overlap",
+    "abstract_lef_detailed",
     "all_pins_placed1",
     "all_pins_placed2",
     "bterm_hier_create",
