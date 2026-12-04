@@ -56,6 +56,12 @@ VtSwapMtCandidate::VtSwapMtCandidate(Resizer& resizer,
 
 Estimate VtSwapMtCandidate::estimate()
 {
+  if (std::optional<Estimate> estimate
+      = sequentialSwapEstimate(candidate_cell_)) {
+    estimate->score = costScaled(estimate->score);
+    return *estimate;
+  }
+
   // Reuse the pre-built local delay context to score the candidate without
   // mutating the design.  The generator already applied the max-cap check.
   const DelayEstimate delay_est = DelayEstimator::estimate(
@@ -78,11 +84,16 @@ Estimate VtSwapMtCandidate::estimate()
   estimate.score = delay_est.arrival_impr;
 
   // The side costs come off the raw gain before the weight.
-  chargeCellSwapSideCosts(delay_est, candidate_cell_, estimate);
+  chargeCellSwapSideCosts(delay_est, estimate);
   // Rank the gain per unit of cost, as SizeUpMt does, so a jump over more VTs
   // must buy its extra leakage with extra slack.
   estimate.score = costScaled(estimate.score);
   return estimate;
+}
+
+std::vector<const sta::Pin*> VtSwapMtCandidate::guardedSidePins() const
+{
+  return cellSwapSidePins();
 }
 
 float VtSwapMtCandidate::costScaled(const float score) const
@@ -95,6 +106,26 @@ float VtSwapMtCandidate::costScaled(const float score) const
 
 MoveResult VtSwapMtCandidate::apply()
 {
+  // Re-validate max-cap against state mutated earlier in this commit batch,
+  // as SizeUpMtCandidate::apply() does: two VT swaps on loads of one driver
+  // could each pass on the pre-batch snapshot yet combine past its limit.
+  // A flip-flop's own outputs are rechecked for max cap and max slew.
+  if (!replacementKeepsLimits(inst_, candidate_cell_)) {
+    debugPrint(resizer_.logger(),
+               RSZ,
+               "opt_moves",
+               1,
+               "REJECT vt_swap_mt {}: {} -> {} limit re-check failed",
+               resizer_.network()->pathName(target().driver_pin),
+               current_cell_->name(),
+               candidate_cell_->name());
+    return {
+        .accepted = false,
+        .type = MoveType::kVtSwap,
+        .touched_instances = {},
+    };
+  }
+
   // Apply the chosen VT replacement after the policy has selected the best
   // score.
   const bool accepted = resizer_.replaceCell(inst_, candidate_cell_);

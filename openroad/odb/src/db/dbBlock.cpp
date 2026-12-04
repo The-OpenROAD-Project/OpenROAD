@@ -523,6 +523,10 @@ void dbBlock::clear()
 
   std::list<dbBlockCallBackObj*> callbacks;
 
+  for (auto callback : block->callbacks_) {
+    callback->inDbBlockClearBefore(this);
+  }
+
   // save callbacks
   callbacks.swap(block->callbacks_);
 
