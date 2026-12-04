@@ -18,7 +18,7 @@
 namespace grt {
 namespace {
 
-// An L with a 60x20 bottom arm, a 20x60 left arm, and its notch upper right.
+// An L with a 60x20 bottom bar, a 20x60 left bar, and its notch upper right.
 struct LShape
 {
   std::vector<odb::Point> points{
@@ -34,7 +34,7 @@ struct LShape
       {0, 20000, 20000, 60000},
   };
   odb::Rect bbox{0, 0, 60000, 60000};
-  // Pins on the notch: one atop the bottom arm and one right of the left arm.
+  // Pins on the notch: one atop the bottom bar and one right of the left bar.
   odb::Rect north_pin{29000, 19000, 31000, 20000};
   odb::Rect east_pin{19000, 29000, 20000, 31000};
 };
