@@ -12,6 +12,7 @@
 #include <deque>
 #include <exception>
 #include <filesystem>
+#include <ios>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -19,6 +20,7 @@
 #include <stdexcept>
 #include <streambuf>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -121,7 +123,8 @@ class ParallelGzipBuf : public std::streambuf
     const auto len = static_cast<std::size_t>(pptr() - pbase());
     setp(nullptr, nullptr);
     cur_.resize(len);
-    if (!pool_ && (last || workers_ <= 1)) {
+    // Compress inline until a full chunk is flushed with workers available.
+    if (!pool_ && (last || workers_ <= 1 || len < kChunkSize)) {
       if (len > 0 || !any_written_) {
         writeMember(compressGzipMember(cur_, params_));
       }
@@ -142,8 +145,10 @@ class ParallelGzipBuf : public std::streambuf
   void drainUntil(const std::size_t max_left)
   {
     while (inflight_.size() > max_left) {
-      writeMember(inflight_.front().get());
+      // Pop before get() so a throwing write never leaves a consumed future.
+      ThreadPoolFuture<std::string> member = std::move(inflight_.front());
       inflight_.pop_front();
+      writeMember(member.get());
     }
   }
   void writeMember(const std::string& bytes)
@@ -240,7 +245,18 @@ OutStreamHandler::~OutStreamHandler()
 void OutStreamHandler::close()
 {
   if (stream_) {
-    buf_->finish();
+    try {
+      buf_->finish();
+    } catch (...) {
+      // Never rename a truncated temp file over the target.
+      stream_ = nullptr;
+      buf_ = nullptr;
+      os_.exceptions(std::ios_base::goodbit);
+      os_.close();
+      std::error_code ec;
+      fs::remove(tmp_filename_, ec);
+      throw;
+    }
     stream_ = nullptr;
     buf_ = nullptr;
   }
