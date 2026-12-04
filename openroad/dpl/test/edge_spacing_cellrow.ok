@@ -4,6 +4,8 @@
 [INFO ODB-0227] LEF file: edge_spacing_cellrow.lef, created 3 library cells
 [INFO ODB-0128] Design: top
 [INFO ODB-0131]     Created 8 components and 5 component-terminals.
+[WARNING DPL-1282] Library fake_macros inferred CELLROW height (2800 DBU) differs from grid row height (1400 DBU); using 2800 DBU for CELLROW/HALFROW edges.
+[WARNING DPL-1282] Library edge_spacing_cellrow inferred CELLROW height (2800 DBU) differs from grid row height (1400 DBU); using 2800 DBU for CELLROW/HALFROW edges.
 [WARNING DPL-0009] LEF58_CELLEDGESPACINGTABLE check failed (3).
  s1
  sh_top

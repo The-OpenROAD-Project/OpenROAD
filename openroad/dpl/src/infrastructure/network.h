@@ -87,11 +87,11 @@ class Network
   Pin* addPin(odb::dbBTerm* term);
   void connect(Pin* pin, Node* node);
   void connect(Pin* pin, Edge* edge);
-  // Infers the DBU height of one CELLROW unit for `lib` as the minimum
-  // height / max_cell_row across masters declaring CELLROW or HALFROW edges.
-  // Assumes at least one master in the library declares its top row; returns 0
-  // if no master has a divisible declaration.
-  int getCellRowUnit(odb::dbLib* lib);
+  // Infers the DBU height of one CELLROW unit for `lib` on multi-row-height
+  // non-hybrid floorplans as the minimum height / max_cell_row across masters
+  // declaring >= 2 rows (CELLROW >= 2 or HALFROW >= 3) that matches a
+  // floorplan row site height. Returns 0 to use grid->gridHeight() directly.
+  int getCellRowUnit(odb::dbLib* lib, const Grid* grid);
 
   utl::Logger* logger_ = nullptr;
   odb::Rect core_;  // Core area of the design.

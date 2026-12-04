@@ -297,23 +297,31 @@ std::pair<int, int> getMasterPwrs(odb::dbMaster* master)
 
 }  // namespace
 
-int Network::getCellRowUnit(odb::dbLib* lib)
+int Network::getCellRowUnit(odb::dbLib* lib, const Grid* grid)
 {
-  if (lib == nullptr) {
-    return 0;
-  }
   if (const auto it = lib_cell_row_unit_.find(lib);
       it != lib_cell_row_unit_.end()) {
     return it->second;
   }
+  const auto& row_heights = grid->getRowSiteHeights();
+  if (grid->hasHybridRows() || row_heights.size() <= 1) {
+    lib_cell_row_unit_[lib] = 0;
+    return 0;
+  }
   int unit = 0;
   for (odb::dbMaster* master : lib->getMasters()) {
+    if (const odb::dbSite* site = master->getSite();
+        site && site->hasRowPattern()) {
+      continue;
+    }
     int max_cell_row = 0;
     for (const auto* edge : master->getEdgeTypes()) {
       max_cell_row = std::max(
           {max_cell_row, edge->getCellRow(), (edge->getHalfRow() + 1) / 2});
     }
-    if (max_cell_row <= 0) {
+    // Require >= 2 declared rows; CELLROW 1 / HALFROW 1..2 is ambiguous
+    // between half-height cells and partially declared multi-row cells.
+    if (max_cell_row < 2) {
       continue;
     }
     odb::Rect bbox;
@@ -321,7 +329,23 @@ int Network::getCellRowUnit(odb::dbLib* lib)
     const int dy = bbox.dy();
     if (dy > 0 && dy % max_cell_row == 0) {
       const int candidate = dy / max_cell_row;
-      unit = (unit == 0) ? candidate : std::min(unit, candidate);
+      if (row_heights.contains(candidate)) {
+        unit = (unit == 0) ? candidate : std::min(unit, candidate);
+      }
+    }
+  }
+  if (unit > 0) {
+    const auto uniform_row_h = grid->getUniformRowHeight();
+    if (uniform_row_h && unit != uniform_row_h->v) {
+      logger_->warn(utl::DPL,
+                    1282,
+                    "Library {} inferred CELLROW height ({} DBU) differs from "
+                    "grid row height ({} DBU); using {} DBU for "
+                    "CELLROW/HALFROW edges.",
+                    lib->getConstName(),
+                    unit,
+                    uniform_row_h->v,
+                    unit);
     }
   }
   lib_cell_row_unit_[lib] = unit;
@@ -401,15 +425,30 @@ Master* Network::addMaster(odb::dbMaster* db_master,
     return master;
   }
   std::map<odb::dbMasterEdgeType::EdgeDir, std::vector<odb::Rect>> typed_segs;
-  // Grid::gridHeight() counts rows of the shortest site in the floorplan,
-  // which splits CELLROW/HALFROW edges if shorter sites coexist. Infer one
-  // row unit per library assuming at least one master declares its top row.
-  const int cell_row_unit = getCellRowUnit(db_master->getLib());
+  // Grid::gridHeight() counts the shortest row site in the floorplan.
+  const int grid_rows = grid->gridHeight(db_master).v;
+  int num_rows = grid_rows;
+  const odb::dbSite* master_site = db_master->getSite();
+  const int cell_row_unit = (master_site && master_site->hasRowPattern())
+                                ? 0
+                                : getCellRowUnit(db_master->getLib(), grid);
   const int master_dy = bbox.dy();
-  const int num_rows
-      = (cell_row_unit > 0 && master_dy > 0 && master_dy % cell_row_unit == 0)
-            ? master_dy / cell_row_unit
-            : grid->gridHeight(db_master).v;
+  if (cell_row_unit > 0 && master_dy > 0 && master_dy % cell_row_unit == 0) {
+    const int inferred_rows = master_dy / cell_row_unit;
+    if (inferred_rows == 1 && grid_rows > 1 && master_site
+        && master_site->getHeight() < master_dy) {
+      logger_->warn(utl::DPL,
+                    1283,
+                    "Inferred CELLROW height ({} DBU) yields 1 row for "
+                    "multi-row master {} (grid height {}); falling back to "
+                    "grid row count.",
+                    cell_row_unit,
+                    db_master->getConstName(),
+                    grid_rows);
+    } else {
+      num_rows = inferred_rows;
+    }
+  }
   for (const auto* edge : db_master->getEdgeTypes()) {
     auto dir = edge->getEdgeDir();
     odb::Rect edge_rect = getBoundarySegment(bbox, dir);
