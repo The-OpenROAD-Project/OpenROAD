@@ -351,6 +351,7 @@ PASSFAIL_TESTS = [
     "repair_slew_corner",
     "gain_buffering_top_port_hier",
     "repair_setup_crit_vt_clock_gate",
+    "repair_timing_post_route_vt_swap",
     "report_vt_usage",
 ]
 
@@ -362,6 +363,7 @@ SELF_CHECKING_TESTS = [
     "repair_slew_corner",
     "gain_buffering_top_port_hier",
     "repair_setup_crit_vt_clock_gate",
+    "repair_timing_post_route_vt_swap",
     "report_vt_usage",
 ]
 
