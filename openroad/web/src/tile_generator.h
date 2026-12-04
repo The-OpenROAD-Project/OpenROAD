@@ -1029,7 +1029,11 @@ class TileGenerator
   // reload via eagerInit().  Thread-safe (mirrors chiplets_mutex_).
   bool tileCacheGet(const std::string& key,
                     std::vector<unsigned char>& out) const;
-  void tileCachePut(std::string key, std::vector<unsigned char> png) const;
+  // Stores nothing once searchRevision() has moved from `rendered_at`, read
+  // before the tile was drawn: an edit may have landed in the drawing.
+  void tileCachePut(std::string key,
+                    std::vector<unsigned char> png,
+                    uint64_t rendered_at) const;
 
   // Install (or clear with `{}`) a callback invoked after a design edit has
   // invalidated the tile cache — WebServer wires this to broadcast a

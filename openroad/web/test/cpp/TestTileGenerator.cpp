@@ -3102,7 +3102,7 @@ TEST_F(SideBySideDiesTest, ChipletEditsCountAsDesignEdits)
   makeDies();
   int refreshes = 0;
   tile_gen_->setDesignChangedCallback([&refreshes] { ++refreshes; });
-  tile_gen_->tileCachePut("key", {1, 2, 3});
+  tile_gen_->tileCachePut("key", {1, 2, 3}, tile_gen_->searchRevision());
 
   // eagerInit() took the loaded design as the baseline.
   tile_gen_->noticeChipletEdits();
@@ -7158,7 +7158,8 @@ TEST_F(TileGeneratorTest, TileCacheStoresEvictsAndPromotes)
   for (size_t i = 0; i < kCap + 10; ++i) {
     tile_gen_->tileCachePut("k" + std::to_string(i),
                             {static_cast<unsigned char>(i & 0xff),
-                             static_cast<unsigned char>((i >> 8) & 0xff)});
+                             static_cast<unsigned char>((i >> 8) & 0xff)},
+                            tile_gen_->searchRevision());
   }
   EXPECT_EQ(tile_gen_->tileCacheSize(), kCap);
 
@@ -7174,13 +7175,26 @@ TEST_F(TileGeneratorTest, TileCacheStoresEvictsAndPromotes)
   // k10 must survive because the touch made it most-recently-used; the next
   // oldest (k11) is evicted instead.
   ASSERT_TRUE(tile_gen_->tileCacheGet("k10", out));
-  tile_gen_->tileCachePut("knew", {7});
+  tile_gen_->tileCachePut("knew", {7}, tile_gen_->searchRevision());
   EXPECT_TRUE(tile_gen_->tileCacheGet("k10", out));
   EXPECT_FALSE(tile_gen_->tileCacheGet("k11", out));
 
   // Design reload clears the cache.
   tile_gen_->eagerInit();
   EXPECT_EQ(tile_gen_->tileCacheSize(), 0u);
+}
+
+// A tile drawn before an edit shows the design as it was, so it is not kept.
+TEST_F(TileGeneratorTest, ATileRenderedBeforeAnEditIsNotCached)
+{
+  makeTileGen();
+  const uint64_t rendered_at = tile_gen_->searchRevision();
+  placeInst("BUF_X16", "late", 10000, 10000);
+
+  tile_gen_->tileCachePut("before", {1}, rendered_at);
+  EXPECT_EQ(tile_gen_->tileCacheSize(), 0u);
+  tile_gen_->tileCachePut("after", {1}, tile_gen_->searchRevision());
+  EXPECT_EQ(tile_gen_->tileCacheSize(), 1u);
 }
 
 // Heat-map value labels must render across tile boundaries.  A bin whose center
@@ -7248,14 +7262,14 @@ TEST_F(TileGeneratorTest, InPlaceDesignEditInvalidatesTileCache)
   tile_gen_->setDesignChangedCallback([&refresh_calls] { ++refresh_calls; });
 
   // Build the instance R-tree so the edit is a valid→invalid transition:
-  // Search::announceModified debounces and only fires once the index exists.
+  // Search::invalidate debounces and only fires once the index exists.
   tile_gen_->generateTile("_instances", 0, 0, 0);
 
-  tile_gen_->tileCachePut("dummy", {1, 2, 3});
+  tile_gen_->tileCachePut("dummy", {1, 2, 3}, tile_gen_->searchRevision());
   ASSERT_GT(tile_gen_->tileCacheSize(), 0u);
 
   // Move the placed instance: odb fires inDbPostMoveInst → Search::clearInsts →
-  // announceModified → TileGenerator::onDesignChanged.
+  // invalidate → TileGenerator::onDesignChanged.
   inst->setLocation(20000, 20000);
 
   EXPECT_EQ(tile_gen_->tileCacheSize(), 0u)
@@ -7278,7 +7292,7 @@ TEST_F(TileGeneratorTest, DieAreaChangeInvalidatesTileCache)
   int refresh_calls = 0;
   tile_gen_->setDesignChangedCallback([&refresh_calls] { ++refresh_calls; });
 
-  tile_gen_->tileCachePut("dummy", {1, 2, 3});
+  tile_gen_->tileCachePut("dummy", {1, 2, 3}, tile_gen_->searchRevision());
   ASSERT_GT(tile_gen_->tileCacheSize(), 0u);
 
   block_->setDieArea(odb::Rect(0, 0, 120000, 120000));
@@ -7306,7 +7320,7 @@ TEST_F(TileGeneratorTest, EagerInitReindexDoesNotSpuriouslyNotify)
   block_->setDieArea(odb::Rect(0, 0, 120000, 120000));
   ASSERT_GE(refresh_calls, 1);
 
-  tile_gen_->tileCachePut("dummy", {1, 2, 3});
+  tile_gen_->tileCachePut("dummy", {1, 2, 3}, tile_gen_->searchRevision());
   refresh_calls = 0;
   tile_gen_->eagerInit();
 

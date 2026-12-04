@@ -1845,7 +1845,7 @@ void TileGenerator::onDesignChanged()
   // overlay blank until a page reload — so they poll the revision too.
 
   // Tell connected clients to re-request (mirrors Qt's fullRepaint).  The
-  // Search-level debounce (announceModified fires only on a valid→invalid
+  // Search-level debounce (invalidate() fires only on a valid→invalid
   // transition) keeps this from flooding during batch edits.
   std::function<void()> cb;
   {
@@ -1872,9 +1872,15 @@ bool TileGenerator::tileCacheGet(const std::string& key,
 }
 
 void TileGenerator::tileCachePut(std::string key,
-                                 std::vector<unsigned char> png) const
+                                 std::vector<unsigned char> png,
+                                 const uint64_t rendered_at) const
 {
   std::lock_guard lock(tile_cache_mutex_);
+  // An edit moves the revision before onDesignChanged() clears under this
+  // lock, so either this sees it or that clear drops the entry.
+  if (search_->revision() != rendered_at) {
+    return;
+  }
   const auto it = tile_cache_index_.find(key);
   if (it != tile_cache_index_.end()) {
     // Already present: refresh contents and promote to most-recent.
