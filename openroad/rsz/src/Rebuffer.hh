@@ -527,7 +527,7 @@ class Rebuffer : public sta::dbStaState
 
   // Elmore factor for 20-80% slew thresholds.
   static constexpr float elmore_skew_factor_ = 1.39;
-  static constexpr float relaxation_factor_ = 0.01;
+  static constexpr float relaxation_factor_ = 0.05;
 
   // Minimum filtered driver count to enable multi-threaded level planning.
   static constexpr size_t kMinParallelDrivers = 1000;
