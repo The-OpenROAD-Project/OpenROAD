@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2021-2025, The OpenROAD Authors
 
+#define SWIG_PyUnicode_AsUTF8_Checked(target_cchar_p, obj_p) do {\
+	target_cchar_p = PyUnicode_AsUTF8AndSize(obj_p, NULL); \
+	if (target_cchar_p == nullptr) {\
+		PyErr_Clear();\
+		SWIG_exception_fail(SWIG_TypeError, "failed to represent input value as utf-8 string");\
+	}\
+} while(0)
+
 %typemap(out) odb::dbOrientType, dbOrientType {
 	PyObject *obj;
 	if ($1.getValue() == odb::dbOrientType::Value::R0) {
@@ -25,7 +33,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbOrientType, dbOrientType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "R0") == 0) {
 		$1 = odb::dbOrientType::Value::R0;
 	} else if (strcasecmp(str, "R90") == 0) {
@@ -47,7 +56,8 @@
 	}
 }
 %typemap(typecheck,precedence=SWIG_TYPECHECK_POINTER) odb::dbOrientType, dbOrientType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "R0") == 0) {
@@ -92,7 +102,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbChip::ChipType, dbChip::ChipType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "DIE") == 0) {
 		$1 = odb::dbChip::ChipType::DIE;
 	} else if (strcasecmp(str, "RDL") == 0) {
@@ -108,7 +119,8 @@
 	}
 }
 %typemap(typecheck) odb::dbChip::ChipType, dbChip::ChipType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "DIE") == 0) {
@@ -153,7 +165,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbSigType, dbSigType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "SIGNAL") == 0) {
 		$1 = odb::dbSigType::Value::SIGNAL;
 	} else if (strcasecmp(str, "POWER") == 0) {
@@ -175,7 +188,8 @@
         }          
 }
 %typemap(typecheck) odb::dbSigType, dbSigType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "SIGNAL") == 0) {
@@ -218,7 +232,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbIoType, dbIoType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "INPUT") == 0) {
 		$1 = odb::dbIoType::Value::INPUT;
 	} else if (strcasecmp(str, "OUTPUT") == 0) {
@@ -232,7 +247,8 @@
         }          
 }
 %typemap(typecheck) odb::dbIoType, dbIoType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "INPUT") == 0) {
@@ -268,7 +284,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbMTermShapeType, dbMTermShapeType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "NONE") == 0) {
 		$1 = odb::dbMTermShapeType::Value::NONE;
 	} else if (strcasecmp(str, "RING") == 0) {
@@ -282,7 +299,8 @@
         }          
 }
 %typemap(typecheck) odb::dbMTermShapeType, dbMTermShapeType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "NONE") == 0) {
@@ -323,7 +341,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbPlacementStatus, dbPlacementStatus {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "NONE") == 0) {
 		$1 = odb::dbPlacementStatus::Value::NONE;
 	} else if (strcasecmp(str, "UNPLACED") == 0) {
@@ -343,7 +362,8 @@
         }          
 }
 %typemap(typecheck) odb::dbPlacementStatus, dbPlacementStatus {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "NONE") == 0) {
@@ -454,7 +474,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbMasterType, dbMasterType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "COVER") == 0) {
 		$1 = odb::dbMasterType::Value::COVER;
 	} else if (strcasecmp(str, "COVER_BUMP") == 0) {
@@ -538,7 +559,8 @@
         }          
 }
 %typemap(typecheck) odb::dbMasterType, dbMasterType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "COVER") == 0) {
@@ -647,7 +669,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbTechLayerType, dbTechLayerType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "ROUTING") == 0) {
 		$1 = odb::dbTechLayerType::Value::ROUTING;
 	} else if (strcasecmp(str, "CUT") == 0) {
@@ -665,7 +688,8 @@
         }          
 }
 %typemap(typecheck) odb::dbTechLayerType, dbTechLayerType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "ROUTING") == 0) {
@@ -702,7 +726,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbTechLayerDir, dbTechLayerDir {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "NONE") == 0) {
 		$1 = odb::dbTechLayerDir::Value::NONE;
 	} else if (strcasecmp(str, "HORIZONTAL") == 0) {
@@ -714,7 +739,8 @@
         }          
 }
 %typemap(typecheck) odb::dbTechLayerDir, dbTechLayerDir {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "NONE") == 0) {
@@ -743,7 +769,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbRowDir, dbRowDir {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "HORIZONTAL") == 0) {
 		$1 = odb::dbRowDir::Value::HORIZONTAL;
 	} else if (strcasecmp(str, "VERTICAL") == 0) {
@@ -753,7 +780,8 @@
         }          
 }
 %typemap(typecheck) odb::dbRowDir, dbRowDir {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "HORIZONTAL") == 0) {
@@ -804,7 +832,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbBoxOwner, dbBoxOwner {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "UNKNOWN") == 0) {
 		$1 = odb::dbBoxOwner::Value::UNKNOWN;
 	} else if (strcasecmp(str, "BLOCK") == 0) {
@@ -838,7 +867,8 @@
         }          
 }
 %typemap(typecheck) odb::dbBoxOwner, dbBoxOwner {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "UNKNOWN") == 0) {
@@ -893,7 +923,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbPolygonOwner, dbPolygonOwner {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "UNKNOWN") == 0) {
 		$1 = odb::dbPolygonOwner::Value::UNKNOWN;
 	} else if (strcasecmp(str, "BPIN") == 0) {
@@ -907,7 +938,8 @@
         }          
 }
 %typemap(typecheck) odb::dbPolygonOwner, dbPolygonOwner {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "UNKNOWN") == 0) {
@@ -946,7 +978,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbWireType, dbWireType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "NONE") == 0) {
 		$1 = odb::dbWireType::Value::NONE;
 	} else if (strcasecmp(str, "COVER") == 0) {
@@ -964,7 +997,8 @@
         }
 }
 %typemap(typecheck,precedence=SWIG_TYPECHECK_POINTER) odb::dbWireType, dbWireType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "NONE") == 0) {
@@ -1019,7 +1053,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbWireShapeType, dbWireShapeType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "NONE") == 0) {
 		$1 = odb::dbWireShapeType::Value::NONE;
 	} else if (strcasecmp(str, "RING") == 0) {
@@ -1049,7 +1084,8 @@
         }          
 }
 %typemap(typecheck) odb::dbWireShapeType, dbWireShapeType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "NONE") == 0) {
@@ -1098,7 +1134,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbSiteClass, dbSiteClass {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "NONE") == 0) {
 		$1 = odb::dbSiteClass::Value::NONE;
 	} else if (strcasecmp(str, "PAD") == 0) {
@@ -1110,7 +1147,8 @@
         }          
 }
 %typemap(typecheck) odb::dbSiteClass, dbSiteClass {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "NONE") == 0) {
@@ -1139,7 +1177,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbOnOffType, dbOnOffType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "OFF") == 0) {
 		$1 = odb::dbOnOffType::Value::OFF;
 	} else if (strcasecmp(str, "ON") == 0) {
@@ -1149,7 +1188,8 @@
         }          
 }
 %typemap(typecheck) odb::dbOnOffType, dbOnOffType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "OFF") == 0) {
@@ -1176,7 +1216,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbClMeasureType, dbClMeasureType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "EUCLIDEAN") == 0) {
 		$1 = odb::dbClMeasureType::Value::EUCLIDEAN;
 	} else if (strcasecmp(str, "MAXXY") == 0) {
@@ -1186,7 +1227,8 @@
         }          
 }
 %typemap(typecheck) odb::dbClMeasureType, dbClMeasureType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "EUCLIDEAN") == 0) {
@@ -1217,7 +1259,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbJournalEntryType, dbJournalEntryType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "NONE") == 0) {
 		$1 = odb::dbJournalEntryType::Value::NONE;
 	} else if (strcasecmp(str, "OWNER") == 0) {
@@ -1231,7 +1274,8 @@
         }
 }
 %typemap(typecheck) odb::dbJournalEntryType, dbJournalEntryType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "NONE") == 0) {
@@ -1272,7 +1316,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbDirection, dbDirection {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "NONE") == 0) {
 		$1 = odb::dbDirection::Value::NONE;
 	} else if (strcasecmp(str, "NORTH") == 0) {
@@ -1292,7 +1337,8 @@
         }
 }
 %typemap(typecheck) odb::dbDirection, dbDirection {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "NONE") == 0) {
@@ -1331,7 +1377,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbRegionType, dbRegionType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "INCLUSIVE") == 0) {
 		$1 = odb::dbRegionType::Value::INCLUSIVE;
 	} else if (strcasecmp(str, "EXCLUSIVE") == 0) {
@@ -1343,7 +1390,8 @@
         }
 }
 %typemap(typecheck) odb::dbRegionType, dbRegionType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "INCLUSIVE") == 0) {
@@ -1380,7 +1428,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbSourceType, dbSourceType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "NONE") == 0) {
 		$1 = odb::dbSourceType::Value::NONE;
 	} else if (strcasecmp(str, "NETLIST") == 0) {
@@ -1398,7 +1447,8 @@
         }
 }
 %typemap(typecheck) odb::dbSourceType, dbSourceType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "NONE") == 0) {
@@ -1435,7 +1485,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbGroupType, dbGroupType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "PHYSICAL_CLUSTER") == 0) {
                $1 = odb::dbGroupType::PHYSICAL_CLUSTER;
 	} else if (strcasecmp(str, "VOLTAGE_DOMAIN") == 0) {
@@ -1447,7 +1498,8 @@
         }
 }
 %typemap(typecheck) odb::dbGroupType, dbGroupType {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "PHYSICAL_CLUSTER") == 0) {
@@ -1483,7 +1535,8 @@
 	$result=obj;
 }
 %typemap(in) odb::dbTechLayerCutSpacingTableDefRule::LOOKUP_STRATEGY, dbTechLayerCutSpacingTableDefRule_LOOKUP_STRATEGY {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	if (strcasecmp(str, "FIRST") == 0) {
 		$1 = odb::dbTechLayerCutSpacingTableDefRule::LOOKUP_STRATEGY::FIRST;
 	} else if (strcasecmp(str, "SECOND") == 0) {
@@ -1495,7 +1548,8 @@
 	}
 }
 %typemap(typecheck) odb::dbTechLayerCutSpacingTableDefRule::LOOKUP_STRATEGY, dbTechLayerCutSpacingTableDefRule_LOOKUP_STRATEGY {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
 	bool found = false;
 	if (str) {
 		if (strcasecmp(str, "FIRST") == 0) {
@@ -1515,7 +1569,8 @@
 	}
 }
 %typemap(in) const odb::Direction2D&, const Direction2D& {
-	const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+	const char* str;
+	SWIG_PyUnicode_AsUTF8_Checked(str, $input);
         // Typecasts are needed as swig messes up and uses a non-const ptr
         // even though it then casts it to const
 	if (strcasecmp(str, "west") == 0 || strcasecmp(str, "left") == 0) {

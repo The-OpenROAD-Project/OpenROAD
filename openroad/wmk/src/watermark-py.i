@@ -43,8 +43,12 @@
     std::memcpy(key_bytes.data(), PyBytes_AsString($input), 32);
   } else if (PyUnicode_Check($input)) {
     Py_ssize_t hexstr_size;
-    const char* hexstr_p = PyUnicode_AsUTF8AndSize($input, &hexstr_size);
-    std::string hexstr(hexstr_p, hexstr_size);
+    const char* str = PyUnicode_AsUTF8AndSize($input, &hexstr_size);
+    if (str == nullptr) {
+      PyErr_Clear();
+      SWIG_exception_fail(SWIG_TypeError, "failed to represent input value as utf-8 string");
+    }
+    std::string hexstr(str, hexstr_size);
     bool parsed = wmk::parse_hex_key32(hexstr, key_bytes);
     if (!parsed) {
       SWIG_exception_fail(

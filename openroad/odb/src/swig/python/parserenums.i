@@ -23,6 +23,10 @@
 %typemap(in) odb::defout::Version, defout::Version
 {
   const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+  if (str == nullptr) {
+    PyErr_Clear();
+    SWIG_exception_fail(SWIG_TypeError, "failed to represent input string as utf-8");
+  }
   if (strcasecmp(str, "DEF_5_3") == 0 || strcasecmp(str, "5.3") == 0) {
     $1 = odb::defout::Version::DEF_5_3;
   } else if (strcasecmp(str, "DEF_5_4") == 0 || strcasecmp(str, "5.4") == 0) {
@@ -41,6 +45,10 @@
 %typemap(typecheck) odb::defout::Version, defout::Version
 {
   const char *str = PyUnicode_AsUTF8AndSize($input, NULL);
+  if (str == nullptr) {
+    PyErr_Clear();
+    SWIG_exception(SWIG_TypeError, "failed to represent input string as utf-8");
+  }
   bool found = false;
   if (str) {
     if (strcasecmp(str, "DEF_5_3") == 0 || strcasecmp(str, "5.3") == 0) {
