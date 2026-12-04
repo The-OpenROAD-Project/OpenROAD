@@ -83,7 +83,10 @@ void RepairDesign::init()
   estimate_parasitics_ = resizer_->estimate_parasitics_;
   pre_checks_ = std::make_unique<PreChecks>(resizer_);
   parasitics_src_ = estimate_parasitics_->getParasiticsSrc();
-  initial_design_area_ = resizer_->computeDesignArea();
+  // The progress rows read the area the resizer tracks through every
+  // insertion, resize and removal; start it from the design as it is.
+  resizer_->initDesignArea();
+  initial_design_area_ = resizer_->design_area_;
 
   r_strongest_buffer_ = std::numeric_limits<float>::max();
   for (auto buffer : resizer_->buffer_cells_) {
@@ -2499,7 +2502,7 @@ void RepairDesign::printProgress(int iteration,
     if (end) {
       itr_field = "final";
     }
-    const double design_area = resizer_->computeDesignArea();
+    const double design_area = resizer_->design_area_;
     const double area_growth = design_area - initial_design_area_;
 
     logger_->report(
