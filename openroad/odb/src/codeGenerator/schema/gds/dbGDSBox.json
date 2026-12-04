@@ -25,5 +25,5 @@
     "h_includes": [
       "dbGDSStructure.h"
     ],
-    "cpp_includes": ["odb/dbTypes.h"]
+    "cpp_includes": []
 }

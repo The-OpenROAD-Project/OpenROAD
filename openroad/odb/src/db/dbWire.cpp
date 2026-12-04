@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cstdint>
 #include <optional>
+#include <utility>  // IWYU pragma: keep (std::cmp_less in asserts)
 #include <vector>
 
 #include "dbBlock.h"
@@ -53,7 +54,7 @@ bool _dbWire::operator==(const _dbWire& rhs) const
 
 dbOStream& operator<<(dbOStream& stream, const _dbWire& wire)
 {
-  uint32_t* bit_field = (uint32_t*) &wire.flags_;
+  const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&wire.flags_);
   stream << *bit_field;
   stream << wire.data_;
   stream << wire.opcodes_;
@@ -63,7 +64,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbWire& wire)
 
 dbIStream& operator>>(dbIStream& stream, _dbWire& wire)
 {
-  uint32_t* bit_field = (uint32_t*) &wire.flags_;
+  uint32_t* bit_field = reinterpret_cast<uint32_t*>(&wire.flags_);
   stream >> *bit_field;
   stream >> wire.data_;
   stream >> wire.opcodes_;
@@ -71,48 +72,50 @@ dbIStream& operator>>(dbIStream& stream, _dbWire& wire)
   return stream;
 }
 
+namespace {
 class dbDiffShapeCmp
 {
  public:
   int operator()(dbShape* t1, dbShape* t2) { return *t1 < *t2; }
 };
+}  // namespace
 
 //
 // DB wire methods here
 //
 
-dbBlock* dbWire::getBlock()
+dbBlock* dbWire::getBlock() const
 {
-  return (dbBlock*) getImpl()->getOwner();
+  return static_cast<dbBlock*>(getImpl()->getOwner());
 }
 
-dbNet* dbWire::getNet()
+dbNet* dbWire::getNet() const
 {
-  _dbWire* wire = (_dbWire*) this;
+  const _dbWire* wire = impl(this);
 
   if (wire->net_ == 0) {
     return nullptr;
   }
 
-  _dbBlock* block = (_dbBlock*) wire->getOwner();
-  return (dbNet*) block->net_tbl_->getPtr(wire->net_);
+  _dbBlock* block = static_cast<_dbBlock*>(wire->getOwner());
+  return pub(block->net_tbl_->getPtr(wire->net_));
 }
 
-bool dbWire::isGlobalWire()
+bool dbWire::isGlobalWire() const
 {
-  _dbWire* wire = (_dbWire*) this;
+  const _dbWire* wire = impl(this);
   return wire->flags_.is_global == 1;
 }
 
-bool dbWire::hasNormalizedConnectivity()
+bool dbWire::hasNormalizedConnectivity() const
 {
-  _dbWire* wire = (_dbWire*) this;
+  const _dbWire* wire = impl(this);
   return wire->flags_.normalized_connectivity == 1;
 }
 
 void dbWire::setNormalizedConnectivity(bool normalized_connectivity)
 {
-  _dbWire* wire = (_dbWire*) this;
+  _dbWire* wire = impl(this);
   wire->flags_.normalized_connectivity = normalized_connectivity ? 1 : 0;
 }
 
@@ -122,12 +125,12 @@ void dbWire::addOneSeg(unsigned char op,
                        int* did,
                        dbRSeg** new_rsegs)
 {
-  _dbWire* wire = (_dbWire*) this;
+  _dbWire* wire = impl(this);
   did[jj] = wire->length();
   if (new_rsegs && new_rsegs[jj]) {
     new_rsegs[jj]->updateShapeId(did[jj]);
   } else {
-    wire = (_dbWire*) this;  // zzzz bp
+    wire = impl(this);  // zzzz bp
   }
   wire->data_.push_back(value);
   wire->opcodes_.push_back(op);
@@ -135,14 +138,14 @@ void dbWire::addOneSeg(unsigned char op,
 
 void dbWire::addOneSeg(unsigned char op, int value)
 {
-  _dbWire* wire = (_dbWire*) this;
+  _dbWire* wire = impl(this);
   wire->data_.push_back(value);
   wire->opcodes_.push_back(op);
 }
 
 uint32_t dbWire::getTermShapeJunctionId(const int term_id) const
 {
-  _dbWire* wire = (_dbWire*) this;
+  const _dbWire* wire = impl(this);
   int target_op_code = kIterm;
   int target_term_id = term_id;
 
@@ -158,10 +161,9 @@ uint32_t dbWire::getTermShapeJunctionId(const int term_id) const
     const WireOp junction_op_code
         = static_cast<WireOp>(wire->opcodes_[junction_id] & WOP_OPCODE_MASK);
 
-    if (junction_op_code == target_op_code) {
-      if (wire->data_[junction_id] == target_term_id) {
-        break;
-      }
+    if ((junction_op_code == target_op_code)
+        && (wire->data_[junction_id] == target_term_id)) {
+      break;
     }
   }
 
@@ -188,7 +190,7 @@ uint32_t dbWire::getTermShapeJunctionId(const int term_id) const
   return junction_id;
 }
 
-std::optional<Rect> dbWire::getBBox()
+std::optional<Rect> dbWire::getBBox() const
 {
   Rect bbox;
   bbox.mergeInit();
@@ -207,10 +209,10 @@ std::optional<Rect> dbWire::getBBox()
 
 #define DB_WIRE_SHAPE_INVALID_SHAPE_ID 0
 
-void dbWire::getShape(int shape_id, dbShape& shape)
+void dbWire::getShape(int shape_id, dbShape& shape) const
 {
-  _dbWire* wire = (_dbWire*) this;
-  assert((0 <= shape_id) && (shape_id < (int) wire->length()));
+  const _dbWire* wire = impl(this);
+  assert((0 <= shape_id) && std::cmp_less(shape_id, wire->length()));
   unsigned char opcode = wire->opcodes_[shape_id];
 
   switch (opcode & WOP_OPCODE_MASK) {
@@ -222,7 +224,7 @@ void dbWire::getShape(int shape_id, dbShape& shape)
     }
 
     case kVia: {
-      dbBlock* block = (dbBlock*) wire->getOwner();
+      dbBlock* block = static_cast<dbBlock*>(wire->getOwner());
       dbTech* tech = getDb()->getTech();
       int operand = wire->data_[shape_id];
       dbVia* via = dbVia::getVia(block, operand);
@@ -246,7 +248,7 @@ void dbWire::getShape(int shape_id, dbShape& shape)
     }
 
     case kTechVia: {
-      dbBlock* block = (dbBlock*) wire->getOwner();
+      dbBlock* block = static_cast<dbBlock*>(wire->getOwner());
       dbTech* tech = getDb()->getTech();
       int operand = wire->data_[shape_id];
       dbTechVia* via = dbTechVia::getTechVia(tech, operand);
@@ -277,11 +279,11 @@ void dbWire::getShape(int shape_id, dbShape& shape)
   }
 }
 
-Point dbWire::getCoord(int jid)
+Point dbWire::getCoord(int jid) const
 {
-  _dbWire* wire = (_dbWire*) this;
-  assert((0 <= jid) && (jid < (int) wire->length()));
-  dbBlock* block = (dbBlock*) wire->getOwner();
+  const _dbWire* wire = impl(this);
+  assert((0 <= jid) && std::cmp_less(jid, wire->length()));
+  dbBlock* block = static_cast<dbBlock*>(wire->getOwner());
   dbTech* tech = getDb()->getTech();
   WirePoint pnt;
   getPrevPoint(tech, block, wire->opcodes_, wire->data_, jid, false, pnt);
@@ -289,34 +291,34 @@ Point dbWire::getCoord(int jid)
   return {pnt.x, pnt.y};
 }
 
-bool dbWire::getProperty(int jid, int& prpty)
+bool dbWire::getProperty(int jid, int& property) const
 {
-  _dbWire* wire = (_dbWire*) this;
-  [[maybe_unused]] const int wlen = (int) wire->length();
+  const _dbWire* wire = impl(this);
+  [[maybe_unused]] const int wlen = static_cast<int>(wire->length());
   assert(0 <= jid && jid < wlen);
   unsigned char op = wire->opcodes_[jid] & WOP_OPCODE_MASK;
   if (op == kColinear || op == kRect) {
-    prpty = 0;
+    property = 0;
     return true;
   }
   assert(op == kX || op == kY);
   assert(jid + 1 < wlen);
   if ((wire->opcodes_[jid + 1] & WOP_OPCODE_MASK) == kProperty) {
-    prpty = wire->data_[jid + 1];
+    property = wire->data_[jid + 1];
     return true;
   }
   assert(jid + 2 < wlen);
   if ((wire->opcodes_[jid + 2] & WOP_OPCODE_MASK) == kProperty) {
-    prpty = wire->data_[jid + 2];
+    property = wire->data_[jid + 2];
     return true;
   }
   return false;
 }
 
-bool dbWire::setProperty(int jid, int prpty)
+bool dbWire::setProperty(int jid, int property)
 {
-  _dbWire* wire = (_dbWire*) this;
-  [[maybe_unused]] const int wlen = (int) wire->length();
+  _dbWire* wire = impl(this);
+  [[maybe_unused]] const int wlen = static_cast<int>(wire->length());
   assert(0 <= jid && jid < wlen);
   if ((wire->opcodes_[jid] & WOP_OPCODE_MASK) == kColinear) {
     return true;
@@ -325,32 +327,32 @@ bool dbWire::setProperty(int jid, int prpty)
          || (wire->opcodes_[jid] & WOP_OPCODE_MASK) == kY);
   assert(jid + 1 < wlen);
   if ((wire->opcodes_[jid + 1] & WOP_OPCODE_MASK) == kProperty) {
-    wire->data_[jid + 1] = prpty;
+    wire->data_[jid + 1] = property;
     return true;
   }
   assert(jid + 2 < wlen);
   if ((wire->opcodes_[jid + 2] & WOP_OPCODE_MASK) == kProperty) {
-    wire->data_[jid + 2] = prpty;
+    wire->data_[jid + 2] = property;
     return true;
   }
   return false;
 }
 
-int dbWire::getData(int idx)
+int dbWire::getData(int idx) const
 {
-  _dbWire* wire = (_dbWire*) this;
-  assert((0 <= idx) && (idx < (int) wire->length()));
-  return (wire->data_[idx]);
+  const _dbWire* wire = impl(this);
+  assert((0 <= idx) && std::cmp_less(idx, wire->length()));
+  return wire->data_[idx];
 }
 
-unsigned char dbWire::getOpcode(int idx)
+unsigned char dbWire::getOpcode(int idx) const
 {
-  _dbWire* wire = (_dbWire*) this;
-  assert((0 <= idx) && (idx < (int) wire->length()));
-  return (wire->opcodes_[idx]);
+  const _dbWire* wire = impl(this);
+  assert((0 <= idx) && std::cmp_less(idx, wire->length()));
+  return wire->opcodes_[idx];
 }
 
-uint64_t dbWire::getLength()
+uint64_t dbWire::getLength() const
 {
   dbWireShapeItr shapes;
   dbShape s;
@@ -364,18 +366,18 @@ uint64_t dbWire::getLength()
   return rtlen;
 }
 
-uint32_t dbWire::length()
+uint32_t dbWire::length() const
 {
-  _dbWire* wire = (_dbWire*) this;
+  const _dbWire* wire = impl(this);
   return wire->length();
 }
 
-uint32_t dbWire::count()
+uint32_t dbWire::count() const
 {
   uint32_t jj;
   int opcode;
   uint32_t cnt = 0;
-  _dbWire* wire = (_dbWire*) this;
+  const _dbWire* wire = impl(this);
   for (jj = 0; jj < wire->length(); jj++) {
     opcode = wire->opcodes_[jj] & WOP_OPCODE_MASK;
     if (opcode == kX || opcode == kY) {
@@ -389,6 +391,7 @@ uint32_t dbWire::count()
 // getSegment: This code implements a state machine to reverse engineer the
 // segment from the encoding
 //
+namespace {
 enum MachineInput
 {
   XInput = 0,
@@ -400,64 +403,71 @@ enum Coord
 {
   XCoord = 0,
   YCoord = 1,
-  None = 2
+  None = 2,
+};
+}  // namespace
+
+static const int nextState[13][3] = {
+    /*            X   Y   C */
+    /*  0  */ {1, 2, 3},
+    /*  1  */ {4, 5, 6},
+    /*  2  */ {7, 8, 9},
+    /*  3  */ {10, 11, 12},
+    /*  4  */ {4, 13, 4},
+    /*  5  */ {13, 5, 5},
+    /*  6  */ {4, 5, 6},
+    /*  7  */ {7, 13, 7},
+    /*  8  */ {13, 8, 8},
+    /*  9  */ {7, 8, 9},
+    /*  10 */ {10, 13, 10},
+    /*  11 */ {13, 11, 11},
+    /*  12 */ {10, 11, 12},
 };
 
-static const int nextState[13][3] = {/*            X   Y   C */
-                                     /*  0  */ {1, 2, 3},
-                                     /*  1  */ {4, 5, 6},
-                                     /*  2  */ {7, 8, 9},
-                                     /*  3  */ {10, 11, 12},
-                                     /*  4  */ {4, 13, 4},
-                                     /*  5  */ {13, 5, 5},
-                                     /*  6  */ {4, 5, 6},
-                                     /*  7  */ {7, 13, 7},
-                                     /*  8  */ {13, 8, 8},
-                                     /*  9  */ {7, 8, 9},
-                                     /*  10 */ {10, 13, 10},
-                                     /*  11 */ {13, 11, 11},
-                                     /*  12 */ {10, 11, 12}};
+static const Coord curCoord[13][3] = {
+    /*            X        Y        C */
+    /*  0  */ {None, None, None},
+    /*  1  */ {XCoord, YCoord, None},
+    /*  2  */ {XCoord, YCoord, None},
+    /*  3  */ {XCoord, YCoord, None},
+    /*  4  */ {None, YCoord, None},
+    /*  5  */ {XCoord, None, None},
+    /*  6  */ {XCoord, YCoord, None},
+    /*  7  */ {None, YCoord, None},
+    /*  8  */ {XCoord, None, None},
+    /*  9  */ {XCoord, YCoord, None},
+    /*  10 */ {None, YCoord, None},
+    /*  11 */ {XCoord, None, None},
+    /*  12 */ {XCoord, YCoord, None},
+};
 
-static const Coord curCoord[13][3] = {/*            X        Y        C */
-                                      /*  0  */ {None, None, None},
-                                      /*  1  */ {XCoord, YCoord, None},
-                                      /*  2  */ {XCoord, YCoord, None},
-                                      /*  3  */ {XCoord, YCoord, None},
-                                      /*  4  */ {None, YCoord, None},
-                                      /*  5  */ {XCoord, None, None},
-                                      /*  6  */ {XCoord, YCoord, None},
-                                      /*  7  */ {None, YCoord, None},
-                                      /*  8  */ {XCoord, None, None},
-                                      /*  9  */ {XCoord, YCoord, None},
-                                      /*  10 */ {None, YCoord, None},
-                                      /*  11 */ {XCoord, None, None},
-                                      /*  12 */ {XCoord, YCoord, None}};
+static const Coord prevCoord[13][3] = {
+    /*            X        Y        C */
+    /*  0  */ {XCoord, YCoord, None},
+    /*  1  */ {None, YCoord, None},
+    /*  2  */ {XCoord, None, None},
+    /*  3  */ {XCoord, YCoord, None},
+    /*  4  */ {None, YCoord, None},
+    /*  5  */ {None, None, None},
+    /*  6  */ {None, YCoord, None},
+    /*  7  */ {None, None, None},
+    /*  8  */ {XCoord, None, None},
+    /*  9  */ {XCoord, None, None},
+    /*  10 */ {None, YCoord, None},
+    /*  11 */ {XCoord, None, None},
+    /*  12 */ {XCoord, YCoord, None},
+};
 
-static const Coord prevCoord[13][3] = {/*            X        Y        C */
-                                       /*  0  */ {XCoord, YCoord, None},
-                                       /*  1  */ {None, YCoord, None},
-                                       /*  2  */ {XCoord, None, None},
-                                       /*  3  */ {XCoord, YCoord, None},
-                                       /*  4  */ {None, YCoord, None},
-                                       /*  5  */ {None, None, None},
-                                       /*  6  */ {None, YCoord, None},
-                                       /*  7  */ {None, None, None},
-                                       /*  8  */ {XCoord, None, None},
-                                       /*  9  */ {XCoord, None, None},
-                                       /*  10 */ {None, YCoord, None},
-                                       /*  11 */ {XCoord, None, None},
-                                       /*  12 */ {XCoord, YCoord, None}};
-
-void dbWire::getSegment(int shape_id, dbShape& shape)
+void dbWire::getSegment(int segment_id, dbShape& shape) const
 {
-  _dbWire* wire = (_dbWire*) this;
+  const _dbWire* wire = impl(this);
   dbTechLayer* layer = nullptr;
 
   int width = 0;
   bool found_width = false;
   bool default_width = false;
 
-  int idx = shape_id;
+  int idx = segment_id;
   int state = 0;
   unsigned char opcode;
   int input;
@@ -487,7 +497,7 @@ decode_loop:
           found_width = true;
 
           if (opcode & WOP_BLOCK_RULE) {
-            dbBlock* block = (dbBlock*) wire->getOwner();
+            dbBlock* block = static_cast<dbBlock*>(wire->getOwner());
             dbTechLayerRule* rule
                 = dbTechLayerRule::getTechLayerRule(block, wire->data_[idx]);
             width = rule->getWidth();
@@ -515,7 +525,7 @@ decode_loop:
 
       case kVia:
         if (layer == nullptr) {
-          dbBlock* block = (dbBlock*) wire->getOwner();
+          dbBlock* block = static_cast<dbBlock*>(wire->getOwner());
           dbVia* via = dbVia::getVia(block, wire->data_[idx]);
 
           if (opcode & WOP_VIA_EXIT_TOP) {
@@ -569,13 +579,11 @@ decode_loop:
           prev_ext = wire->data_[idx + 1];
           has_prev_ext = true;
         }
-      } else if (state <= 3) {
-        if ((opcode & WOP_EXTENSION) && !ignore_ext) {
-          const WireOp wire_op = static_cast<WireOp>(opcode & WOP_OPCODE_MASK);
-          cur_ext
-              = wire_op == kColinear ? wire->data_[idx] : wire->data_[idx + 1];
-          has_cur_ext = true;
-        }
+      } else if ((state <= 3) && ((opcode & WOP_EXTENSION) && !ignore_ext)) {
+        const WireOp wire_op = static_cast<WireOp>(opcode & WOP_OPCODE_MASK);
+        cur_ext
+            = wire_op == kColinear ? wire->data_[idx] : wire->data_[idx + 1];
+        has_cur_ext = true;
       }
 
       int value = wire->data_[idx];
@@ -615,7 +623,7 @@ decode_loop:
       case kRule: {
         found_width = true;
         if (opcode & WOP_BLOCK_RULE) {
-          dbBlock* block = (dbBlock*) wire->getOwner();
+          dbBlock* block = static_cast<dbBlock*>(wire->getOwner());
           dbTechLayerRule* rule
               = dbTechLayerRule::getTechLayerRule(block, wire->data_[idx]);
           width = rule->getWidth();
@@ -631,7 +639,7 @@ decode_loop:
 
       case kVia: {
         if (layer == nullptr) {
-          dbBlock* block = (dbBlock*) wire->getOwner();
+          dbBlock* block = static_cast<dbBlock*>(wire->getOwner());
           dbVia* via = dbVia::getVia(block, wire->data_[idx]);
 
           if (opcode & WOP_VIA_EXIT_TOP) {
@@ -682,7 +690,7 @@ decode_loop:
     }
 
   } else {
-    dw = width >> 1;
+    dw = width / 2;
     default_ext = dw;
   }
 
@@ -703,16 +711,18 @@ decode_loop:
 // This version is optimized for the extraction code, where the layer is already
 // known
 //
-void dbWire::getSegment(int shape_id, dbTechLayer* layer, dbShape& shape)
+void dbWire::getSegment(int segment_id,
+                        dbTechLayer* layer,
+                        dbShape& shape) const
 {
-  _dbWire* wire = (_dbWire*) this;
+  const _dbWire* wire = impl(this);
   assert(layer);
 
   int width = 0;
   bool found_width = false;
   bool default_width = false;
 
-  int idx = shape_id;
+  int idx = segment_id;
   int state = 0;
   unsigned char opcode;
   int input;
@@ -742,7 +752,7 @@ decode_loop:
           found_width = true;
 
           if (opcode & WOP_BLOCK_RULE) {
-            dbBlock* block = (dbBlock*) wire->getOwner();
+            dbBlock* block = static_cast<dbBlock*>(wire->getOwner());
             dbTechLayerRule* rule
                 = dbTechLayerRule::getTechLayerRule(block, wire->data_[idx]);
             width = rule->getWidth();
@@ -803,13 +813,11 @@ decode_loop:
           prev_ext = wire->data_[idx + 1];
           has_prev_ext = true;
         }
-      } else if (state <= 3) {
-        if ((opcode & WOP_EXTENSION) && !ignore_ext) {
-          const WireOp wire_op = static_cast<WireOp>(opcode & WOP_OPCODE_MASK);
-          cur_ext
-              = wire_op == kColinear ? wire->data_[idx] : wire->data_[idx + 1];
-          has_cur_ext = true;
-        }
+      } else if ((state <= 3) && ((opcode & WOP_EXTENSION) && !ignore_ext)) {
+        const WireOp wire_op = static_cast<WireOp>(opcode & WOP_OPCODE_MASK);
+        cur_ext
+            = wire_op == kColinear ? wire->data_[idx] : wire->data_[idx + 1];
+        has_cur_ext = true;
       }
 
       int value = wire->data_[idx];
@@ -837,7 +845,7 @@ decode_loop:
       case kRule: {
         found_width = true;
         if (opcode & WOP_BLOCK_RULE) {
-          dbBlock* block = (dbBlock*) wire->getOwner();
+          dbBlock* block = static_cast<dbBlock*>(wire->getOwner());
           dbTechLayerRule* rule
               = dbTechLayerRule::getTechLayerRule(block, wire->data_[idx]);
           width = rule->getWidth();
@@ -872,7 +880,7 @@ decode_loop:
     }
 
   } else {
-    dw = width >> 1;
+    dw = width / 2;
     default_ext = dw;
   }
 
@@ -889,7 +897,7 @@ decode_loop:
                    layer);
 }
 
-static unsigned char getPrevOpcode(_dbWire* wire, int& idx)
+static unsigned char getPrevOpcode(const _dbWire* wire, int& idx)
 {
   --idx;
 
@@ -921,9 +929,9 @@ prevOpCode:
   }
 }
 
-static bool createVia(_dbWire* wire, int idx, dbShape& shape)
+static bool createVia(const _dbWire* wire, int idx, dbShape& shape)
 {
-  dbBlock* block = (dbBlock*) wire->getOwner();
+  dbBlock* block = static_cast<dbBlock*>(wire->getOwner());
   dbTech* tech = wire->getDb()->getTech();
   int operand = wire->data_[idx];
   dbVia* via = dbVia::getVia(block, operand);
@@ -948,9 +956,9 @@ static bool createVia(_dbWire* wire, int idx, dbShape& shape)
   return true;
 }
 
-static bool createTechVia(_dbWire* wire, int idx, dbShape& shape)
+static bool createTechVia(const _dbWire* wire, int idx, dbShape& shape)
 {
-  dbBlock* block = (dbBlock*) wire->getOwner();
+  dbBlock* block = static_cast<dbBlock*>(wire->getOwner());
   dbTech* tech = wire->getDb()->getTech();
   int operand = wire->data_[idx];
   dbTechVia* via = dbTechVia::getTechVia(tech, operand);
@@ -977,10 +985,11 @@ static bool createTechVia(_dbWire* wire, int idx, dbShape& shape)
 
 // This function gets the previous via of this shape_id,
 // if one exists.
-bool dbWire::getPrevVia(int idx, dbShape& shape)
+bool dbWire::getPrevVia(int shape_id, dbShape& shape) const
 {
-  _dbWire* wire = (_dbWire*) this;
-  assert((0 < idx) && (idx < (int) wire->length()));
+  int idx = shape_id;
+  const _dbWire* wire = impl(this);
+  assert((0 < idx) && std::cmp_less(idx, wire->length()));
 
   unsigned char opcode;
   opcode = getPrevOpcode(wire, idx);
@@ -1024,14 +1033,15 @@ bool dbWire::getPrevVia(int idx, dbShape& shape)
 //
 // This function gets the next via of this shape_id,
 // if one exists.
-bool dbWire::getNextVia(int idx, dbShape& shape)
+bool dbWire::getNextVia(int shape_id, dbShape& shape) const
 {
-  _dbWire* wire = (_dbWire*) this;
-  assert((0 < idx) && (idx < (int) wire->length()));
+  int idx = shape_id;
+  const _dbWire* wire = impl(this);
+  assert((0 < idx) && std::cmp_less(idx, wire->length()));
   ++idx;
 
 nextOpCode:
-  if ((uint32_t) idx == wire->length()) {
+  if (static_cast<uint32_t>(idx) == wire->length()) {
     return false;
   }
 
@@ -1066,7 +1076,7 @@ nextOpCode:
   return false;
 }
 
-bool dbWire::getViaBoxes(int via_shape_id, std::vector<dbShape>& shapes)
+bool dbWire::getViaBoxes(int via_shape_id, std::vector<dbShape>& shapes) const
 {
   dbShape via;
 
@@ -1080,12 +1090,12 @@ bool dbWire::getViaBoxes(int via_shape_id, std::vector<dbShape>& shapes)
   return true;
 }
 
-void dbWire::append(dbWire* src_, bool singleSegmentWire)
+void dbWire::append(dbWire* wire, bool singleSegmentWire)
 {
-  _dbWire* dst = (_dbWire*) this;
-  _dbWire* src = (_dbWire*) src_;
-  _dbBlock* src_block = (_dbBlock*) src->getOwner();
-  _dbBlock* dst_block = (_dbBlock*) dst->getOwner();
+  _dbWire* dst = impl(this);
+  _dbWire* src = impl(wire);
+  _dbBlock* src_block = static_cast<_dbBlock*>(src->getOwner());
+  _dbBlock* dst_block = static_cast<_dbBlock*>(dst->getOwner());
 
   assert(dst->getDatabase() == src->getDatabase());
 
@@ -1102,8 +1112,8 @@ void dbWire::append(dbWire* src_, bool singleSegmentWire)
       }
     }
   }
-  for (auto callback : ((_dbBlock*) getBlock())->callbacks_) {
-    callback->inDbWirePreAppend(src_, this);
+  for (auto callback : impl(getBlock())->callbacks_) {
+    callback->inDbWirePreAppend(wire, this);
   }
   uint32_t sz = dst->opcodes_.size();
   dst->opcodes_.insert(
@@ -1121,11 +1131,11 @@ void dbWire::append(dbWire* src_, bool singleSegmentWire)
       if (opcode == kVia) {
         uint32_t vid = dst->data_[i];
         _dbVia* src_via = src_block->via_tbl_->getPtr(vid);
-        dbVia* dst_via = ((dbBlock*) dst_block)->findVia(src_via->name_);
+        dbVia* dst_via = pub(dst_block)->findVia(src_via->name_);
 
         // duplicate src-via in dst-block if needed
         if (dst_via == nullptr) {
-          dst_via = dbVia::copy((dbBlock*) dst_block, (dbVia*) src_via);
+          dst_via = dbVia::copy(pub(dst_block), pub(src_via));
         }
 
         dst->data_[i] = dst_via->getImpl()->getOID();
@@ -1143,36 +1153,36 @@ void dbWire::append(dbWire* src_, bool singleSegmentWire)
       dst->data_[i] += sz;
     }
   }
-  for (auto callback : ((_dbBlock*) getBlock())->callbacks_) {
-    callback->inDbWirePostAppend(src_, this);
+  for (auto callback : impl(getBlock())->callbacks_) {
+    callback->inDbWirePostAppend(wire, this);
   }
 }
 
-void dbWire::attach(dbNet* net_)
+void dbWire::attach(dbNet* net)
 {
-  _dbWire* wire = (_dbWire*) this;
-  _dbNet* net = (_dbNet*) net_;
-  _dbBlock* block = (_dbBlock*) getBlock();
+  _dbWire* wire = impl(this);
+  _dbNet* net_impl = impl(net);
+  _dbBlock* block = impl(getBlock());
   assert(wire->flags_.is_global == 0);
-  if (wire->net_ == net->getOID() && net->wire_ == wire->getOID()) {
+  if (wire->net_ == net_impl->getOID() && net_impl->wire_ == wire->getOID()) {
     return;
   }
   for (auto callback : block->callbacks_) {
-    callback->inDbWirePreAttach(this, net_);
+    callback->inDbWirePreAttach(this, net);
   }
 
   // dbWire * prev = net_->getWire();
 
-  if (net->wire_ != 0) {
-    dbWire::destroy(net_->getWire());
+  if (net_impl->wire_ != 0) {
+    dbWire::destroy(net->getWire());
   }
 
   if (wire->net_ != 0) {
     detach();
   }
 
-  wire->net_ = net->getOID();
-  net->wire_ = wire->getOID();
+  wire->net_ = net_impl->getOID();
+  net_impl->wire_ = wire->getOID();
   for (auto callback : block->callbacks_) {
     callback->inDbWirePostAttach(this);
   }
@@ -1180,8 +1190,8 @@ void dbWire::attach(dbNet* net_)
 
 void dbWire::detach()
 {
-  _dbWire* wire = (_dbWire*) this;
-  _dbBlock* block = (_dbBlock*) getBlock();
+  _dbWire* wire = impl(this);
+  _dbBlock* block = impl(getBlock());
   assert(wire->flags_.is_global == 0);
   if (wire->net_ == 0) {
     return;
@@ -1190,89 +1200,89 @@ void dbWire::detach()
     callback->inDbWirePreDetach(this);
   }
 
-  _dbNet* net = (_dbNet*) getNet();
+  _dbNet* net = impl(getNet());
   net->wire_ = 0;
   wire->net_ = 0;
   for (auto callback : block->callbacks_) {
-    callback->inDbWirePostDetach(this, (dbNet*) net);
+    callback->inDbWirePostDetach(this, pub(net));
   }
 }
 
-dbWire* dbWire::create(dbNet* net_, bool global_wire)
+dbWire* dbWire::create(dbNet* net, bool global_wire)
 {
-  _dbNet* net = (_dbNet*) net_;
+  _dbNet* net_impl = impl(net);
 
   if (global_wire) {
-    if (net->global_wire_ != 0) {
+    if (net_impl->global_wire_ != 0) {
       return nullptr;
     }
   } else {
-    if (net->wire_ != 0) {
+    if (net_impl->wire_ != 0) {
       return nullptr;
     }
   }
 
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(net_impl->getOwner());
   _dbWire* wire = block->wire_tbl_->create();
-  wire->net_ = net->getOID();
+  wire->net_ = net_impl->getOID();
 
   if (global_wire) {
-    net->global_wire_ = wire->getOID();
+    net_impl->global_wire_ = wire->getOID();
     wire->flags_.is_global = 1;
   } else {
-    net->wire_ = wire->getOID();
+    net_impl->wire_ = wire->getOID();
   }
 
   for (auto callback : block->callbacks_) {
-    callback->inDbWireCreate((dbWire*) wire);
+    callback->inDbWireCreate(pub(wire));
   }
-  return (dbWire*) wire;
+  return pub(wire);
 }
 
-dbWire* dbWire::create(dbBlock* block_, bool /* unused: global_wire */)
+dbWire* dbWire::create(dbBlock* block, bool /* unused: global_wire */)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  _dbWire* wire = block->wire_tbl_->create();
+  _dbBlock* block_impl = impl(block);
+  _dbWire* wire = block_impl->wire_tbl_->create();
+  for (auto callback : block_impl->callbacks_) {
+    callback->inDbWireCreate(pub(wire));
+  }
+  return pub(wire);
+}
+
+dbWire* dbWire::getWire(dbBlock* block, uint32_t oid)
+{
+  _dbBlock* block_impl = impl(block);
+  return pub(block_impl->wire_tbl_->getPtr(oid));
+}
+
+void dbWire::destroy(dbWire* wire)
+{
+  _dbWire* wire_impl = impl(wire);
+  _dbBlock* block = static_cast<_dbBlock*>(wire_impl->getOwner());
+  _dbNet* net = impl(wire->getNet());
   for (auto callback : block->callbacks_) {
-    callback->inDbWireCreate((dbWire*) wire);
+    callback->inDbWireDestroy(wire);
   }
-  return (dbWire*) wire;
-}
-
-dbWire* dbWire::getWire(dbBlock* block_, uint32_t dbid_)
-{
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbWire*) block->wire_tbl_->getPtr(dbid_);
-}
-
-void dbWire::destroy(dbWire* wire_)
-{
-  _dbWire* wire = (_dbWire*) wire_;
-  _dbBlock* block = (_dbBlock*) wire->getOwner();
-  _dbNet* net = (_dbNet*) wire_->getNet();
-  for (auto callback : block->callbacks_) {
-    callback->inDbWireDestroy(wire_);
-  }
-  const auto opt_bbox = wire_->getBBox();
+  const auto opt_bbox = wire->getBBox();
 
   if (opt_bbox) {
     block->remove_rect(opt_bbox.value());
   }
   if (net) {
-    if (wire->flags_.is_global) {
+    if (wire_impl->flags_.is_global) {
       net->global_wire_ = 0;
     } else {
       net->wire_ = 0;
     }
   } else {
-    wire_->getImpl()->getLogger()->warn(utl::ODB, 62, "This wire has no net");
+    wire->getImpl()->getLogger()->warn(utl::ODB, 62, "This wire has no net");
   }
 
-  dbProperty::destroyProperties(wire);
-  block->wire_tbl_->destroy(wire);
+  dbProperty::destroyProperties(wire_impl);
+  block->wire_tbl_->destroy(wire_impl);
 }
 
-void _dbWire::collectMemInfo(MemInfo& info)
+void _dbWire::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);

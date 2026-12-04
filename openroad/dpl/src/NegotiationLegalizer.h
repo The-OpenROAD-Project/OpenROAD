@@ -3,7 +3,10 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cassert>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -11,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "LegalSiteFinder.h"
 #include "infrastructure/Grid.h"
 #include "odb/db.h"
 #include "utl/Logger.h"
@@ -18,7 +22,7 @@
 namespace dpl {
 
 class DplObserver;
-class Opendp;
+class PlacementDRC;
 class Node;
 class Network;
 class Group;
@@ -42,6 +46,9 @@ constexpr double kAlpha = 0.7;         // adaptive-pf α
 constexpr double kBeta = 10.0;         // adaptive-pf β
 constexpr double kGamma = 0.005;       // adaptive-pf γ
 constexpr int kIth = 300;              // pf ramp-up threshold iteration
+constexpr int kDirtyTileSize = 8;  // dirty-tracking grid tile edge (sites/rows)
+constexpr int kMinGapHalo
+    = 2;  // min horizontal halo (sites) for one-site-gap checks
 
 // ---------------------------------------------------------------------------
 // FenceRect / FenceRegion
@@ -84,6 +91,60 @@ struct NegCell
   bool fixed{false};
   int fence_id{-1};   // -1 → default region
   bool legal{false};  // updated each negotiation iteration
+  // Generation stamp of the last legal check; 0 forces a recheck on the next
+  // refresh (set when a cell moves). Otherwise dirty iff an overlapped tile
+  // has dirty_tile_gen_ >= legal_gen.
+  uint32_t legal_gen{0};
+};
+
+// ---------------------------------------------------------------------------
+// NegotiationOptions – settings fixed for the lifetime of a legalizer
+// ---------------------------------------------------------------------------
+struct NegotiationOptions
+{
+  // Hard displacement caps from detailed_placement.
+  int max_displacement_x{0};  // sites
+  int max_displacement_y{0};  // rows
+  bool disallow_one_site_gaps{false};
+
+  int site_search_window{kSiteSearchWindow};
+  int row_search_window{kRowSearchWindow};
+  // Uses site_search_window/row_search_window as hard ranges: disables both
+  // window extensions.
+  bool disable_window_extension{false};
+  double drc_penalty{kDrcPenalty};
+  int max_iter_neg{kMaxIterNeg};
+  double max_disp_multiplier{kMfDefault};  // mf on the paper
+  int max_disp_threshold{kThDefault};      // th on the paper
+
+  // Suppresses the configuration and per-iteration progress output.  Warnings
+  // (stalls, non-convergence) are always reported.
+  bool quiet{false};
+
+  // Debug-observer pauses: every debug_interval iterations from debug_start
+  // when iterative_debug is set, and per cell when deep_iterative_debug is.
+  bool iterative_debug{false};
+  bool deep_iterative_debug{false};
+  int debug_start{0};
+  int debug_interval{1};
+};
+
+// ---------------------------------------------------------------------------
+// NegotiationStats – convergence results of one legalize() call
+// ---------------------------------------------------------------------------
+struct NegotiationStats
+{
+  int total_moves{0};
+  // Iterations actually executed by each phase.
+  int phase1_iterations{0};
+  int phase2_iterations{0};
+  // Phase that drove the violation count to zero: 1 or 2.  -1 when the run
+  // ended without converging (phase-2 iteration limit, or a stall handed to
+  // the diamond search), 0 when negotiation never ran because every cell was
+  // already legal.
+  int converge_phase{0};
+  int diamond_recoveries{0};
+  std::string finish{"not run"};
 };
 
 // ---------------------------------------------------------------------------
@@ -92,11 +153,14 @@ struct NegCell
 class NegotiationLegalizer
 {
  public:
-  NegotiationLegalizer(Opendp* opendp,
-                       odb::dbDatabase* db,
+  NegotiationLegalizer(odb::dbDatabase* db,
                        utl::Logger* logger,
-                       DplObserver* debug_observer = nullptr,
-                       Network* network = nullptr);
+                       const NegotiationOptions& options,
+                       Grid* grid,
+                       PlacementDRC* drc_engine,
+                       const LegalSiteFinder& site_finder,
+                       Network* network,
+                       DplObserver* debug_observer = nullptr);
   ~NegotiationLegalizer() = default;
 
   NegotiationLegalizer(const NegotiationLegalizer&) = delete;
@@ -112,43 +176,11 @@ class NegotiationLegalizer
   // Pass positions back to the DPL original structure.
   void commitNegotiationPosToDpl();
 
-  // Tuning knobs (all have paper-default values)
-  void setMf(double mf) { max_disp_multiplier_ = mf; }
-  void setTh(int th) { max_disp_threshold_ = th; }
-  void setMaxIterNeg(int n) { max_iter_neg_ = n; }
-  void setSiteSearchWindow(int w) { site_search_window_ = w; }
-  void setRowSearchWindow(int w) { row_search_window_ = w; }
-  void setDrcPenalty(double p) { drc_penalty_ = p; }
-  void setNumThreads(int n) { num_threads_ = n; }
-  // When set, site_search_window_/row_search_window_ are used as hard
-  // ranges: disables both window extensions.
-  void setDisableWindowExtension(bool disable)
-  {
-    disable_window_extension_ = disable;
-  }
-  // Suppresses the configuration and per-iteration progress output.  Warnings
-  // (stalls, non-convergence) are always reported.
-  void setQuiet(bool quiet) { quiet_ = quiet; }
-
   // Metrics (valid after legalize()), in site widths on both axes.
   [[nodiscard]] double avgDisplacement() const;
   [[nodiscard]] int maxDisplacement() const;
   [[nodiscard]] int numViolations() const;
-  [[nodiscard]] int totalMoves() const { return total_moves_; }
-  // Iterations actually executed by each phase.
-  [[nodiscard]] int phase1Iterations() const { return phase1_iterations_; }
-  [[nodiscard]] int phase2Iterations() const { return phase2_iterations_; }
-  [[nodiscard]] int totalIterations() const
-  {
-    return phase1_iterations_ + phase2_iterations_;
-  }
-  // Phase that drove the violation count to zero: 1 or 2.  -1 when the run
-  // ended without converging (phase-2 iteration limit, or a stall handed to
-  // the diamond search), 0 when negotiation never ran because every cell was
-  // already legal.
-  [[nodiscard]] int convergePhase() const;
-  [[nodiscard]] int diamondRecoveries() const { return diamond_recoveries_; }
-  [[nodiscard]] std::string finishDescription() const;
+  [[nodiscard]] NegotiationStats stats() const;
   [[nodiscard]] std::vector<Node*> getIllegalNodes() const;
 
  private:
@@ -163,6 +195,9 @@ class NegotiationLegalizer
     kPhase2IterLimit   // phase-2 iteration limit exhausted
   };
 
+  [[nodiscard]] int convergePhase() const;
+  [[nodiscard]] std::string finishDescription() const;
+
   // Initialisation
   bool initFromDb();
   void buildGrid();
@@ -174,6 +209,22 @@ class NegotiationLegalizer
   void debugPause(const std::string& msg);
 
   [[nodiscard]] bool isCellLegal(int cell_idx) const;
+  // Sync the DPL pixel grid, initialize the kDirtyTileSize dirty-tile grid
+  // and DRC halos, and compute initial cell legalities into `illegal`.
+  void initDirtyLegality(std::vector<int>& illegal);
+  // Stamp every dirty tile overlapped by a cell footprint at (x, y) widened
+  // by (drc_halo_x_, +/-2 rows + drc_halo_dbu_y_) with dirty_gen_.
+  void markFootprintDirty(int cell_idx, int x, int y);
+  // True if cell has legal_gen == 0 or overlaps any tile with
+  // dirty_tile_gen_ >= legal_gen.
+  [[nodiscard]] bool isCellDirty(int cell_idx) const;
+  // Re-evaluate isCellLegal() for dirty movable cells and advance dirty_gen_.
+  // Invariant: must only be called immediately after syncAllCellsToDplGrid()
+  // so DRC checks see every overlapping cell on the DPL grid; prefer calling
+  // resyncAndRefreshLegality().
+  void refreshDirtyCellLegality();
+  // Full DPL grid re-sync followed by dirty-cell legality refresh.
+  void resyncAndRefreshLegality();
 
   // Negotiation pass
   void runNegotiation(const std::vector<int>& illegalCells);
@@ -222,10 +273,12 @@ class NegotiationLegalizer
 
   [[nodiscard]] bool shouldPrintIteration(int iter) const
   {
-    return !quiet_ && (iter < 10 || iter % 10 == 0);
+    return !options_.quiet && (iter < 10 || iter % 10 == 0);
   }
 
   // Stall recovery
+  [[nodiscard]] std::vector<int> collectIllegalCells(
+      const std::vector<int>& cells) const;
   void diamondRecovery(const std::vector<int>& activeCells);
 
   // Constraint helpers
@@ -279,14 +332,26 @@ class NegotiationLegalizer
   void eraseCellFromDplGrid(int cell_idx);
   void syncAllCellsToDplGrid();
 
-  // Pixel helpers – use the main DPL grid.
-  Pixel& gridAt(int x, int y)
+  // Negotiation-specific per-site state kept separate from dpl::Pixel so
+  // check_placement and diamond legalization do not pay for it.
+  struct NegPixel
   {
-    return opendp_->grid_->pixel(GridY{y}, GridX{x});
+    double hist_cost{1.0};
+    int capacity{0};
+    int usage{0};
+
+    [[nodiscard]] int overuse() const { return std::max(usage - capacity, 0); }
+  };
+
+  NegPixel& gridAt(int x, int y)
+  {
+    assert(gridExists(x, y));
+    return neg_pixels_[static_cast<size_t>(y) * grid_w_ + x];
   }
-  [[nodiscard]] const Pixel& gridAt(int x, int y) const
+  [[nodiscard]] const NegPixel& gridAt(int x, int y) const
   {
-    return opendp_->grid_->pixel(GridY{y}, GridX{x});
+    assert(gridExists(x, y));
+    return neg_pixels_[static_cast<size_t>(y) * grid_w_ + x];
   }
   [[nodiscard]] bool gridExists(int x, int y) const
   {
@@ -295,9 +360,13 @@ class NegotiationLegalizer
   void addUsage(int cell_idx, int delta);
 
   // Data
-  Opendp* opendp_{nullptr};
   odb::dbDatabase* db_{nullptr};
   utl::Logger* logger_{nullptr};
+  const NegotiationOptions options_;
+  // Opendp's pixel grid and DRC engine, shared with this legalizer.
+  Grid* dpl_grid_{nullptr};
+  PlacementDRC* drc_engine_{nullptr};
+  const LegalSiteFinder site_finder_;
   DplObserver* debug_observer_{nullptr};
   Network* network_{nullptr};
 
@@ -309,6 +378,7 @@ class NegotiationLegalizer
   int grid_w_{0};
   int grid_h_{0};
 
+  std::vector<NegPixel> neg_pixels_;
   std::vector<NegCell> cells_;
   std::vector<FenceRegion> fences_;
   std::vector<bool>
@@ -322,11 +392,27 @@ class NegotiationLegalizer
   std::vector<uint32_t> hist_seen_stamp_;
   uint32_t hist_gen_{0};
 
-  double max_disp_multiplier_{kMfDefault};  // mf on the paper
-  int max_disp_threshold_{kThDefault};      // th on the paper
-  int max_iter_neg_{kMaxIterNeg};
-  int site_search_window_{kSiteSearchWindow};
-  int row_search_window_{kRowSearchWindow};
+  // Coarse kDirtyTileSize x kDirtyTileSize tile grid used to skip isCellLegal()
+  // on clean bystanders.  Each place() stamps affected tiles with dirty_gen_;
+  // refreshDirtyCellLegality() rechecks cells whose legal_gen == 0 or whose
+  // footprint hits a tile with dirty_tile_gen_ >= legal_gen, then increments
+  // dirty_gen_ once per refresh.
+  //
+  // Halo bounds cover the max reach of any bystander DRC interaction:
+  //   drc_halo_x_ = max(kMinGapHalo, max_left_pad + max_right_pad + 1)
+  //               + (spc > 0 ? spc / site_width_ + 3 : 0)
+  //     (max_left + max_right + 1 catches asymmetric cross-cell padding pairs;
+  //     kMinGapHalo = 2 covers 1-site-gap probes at x - 2 / x + w + 1;
+  //     spc / site_width_ + 3 covers LEF58 edge-spacing query boxes + 1).
+  //   drc_halo_dbu_y_ = spc > 0 ? spc + 1 : 0
+  //     (+ 1 DBU accounts for EXACT edge-spacing rules; markFootprintDirty
+  //     adds +/- 2 rows to cover row-snapping boundaries).
+  int dirty_tiles_w_{0};
+  int drc_halo_x_{kMinGapHalo};
+  int drc_halo_dbu_y_{0};
+  uint32_t dirty_gen_{1};
+  std::vector<uint32_t> dirty_tile_gen_;
+
   int current_iter_{0};  // updated at the start of each negotiationIter call
 
   // Last-iteration stats, kept so runNegotiation can print the final row.
@@ -336,10 +422,6 @@ class NegotiationLegalizer
   int last_illegal_cells_{0};
   int last_illegal_sites_{0};
 
-  double drc_penalty_{kDrcPenalty};
-  int num_threads_{1};
-  bool disable_window_extension_{false};
-  bool quiet_{false};
   int total_moves_{0};
 
   // Convergence stats for the current runNegotiation call.

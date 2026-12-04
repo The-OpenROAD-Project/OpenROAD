@@ -1,5 +1,6 @@
 load("@rules_python//python:defs.bzl", "py_library", "py_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2022-2025, The OpenROAD Authors
@@ -154,6 +155,7 @@ COMPULSORY_TESTS = [
     "abstract_origin",
     "abstract_polygon",
     "abstract_polygon_no_overlap",
+    "abstract_lef_detailed",
     "all_pins_placed1",
     "all_pins_placed2",
     "bterm_hier_create",
@@ -184,6 +186,7 @@ COMPULSORY_TESTS = [
     "lef58_backside_bridge",
     "lef_data_access",
     "lef_mask",
+    "link_hier_module1",
     "multi_tech",
     "ndr",
     "polygon",
@@ -222,6 +225,7 @@ COMPULSORY_TESTS = [
     "write_def58",
     "write_def58_gzip",
     "write_def_mask",
+    "write_def_rect_mask",
     "write_lef_and_def",
     "write_lef_obs_spacing",
     "write_lef_polygon",
@@ -315,15 +319,19 @@ filegroup(
         "data/gscl45nm_polygon.lef",
         "data/lef58_antennagateplusdiff.lef",
         "data/lef58_celledgespacing_numeric.lef",
+        "data/lef58_implant_rules.lef",
         "data/lef58_macro_edgetype_numeric.lef",
         "data/lef58_minwidth_wrongdirection.lef",
         "data/lef58_mustjoinallports.lef",
+        "data/lef58_spacingtable_prl_multi.lef",
+        "data/lef58_voltagespacing_multi.lef",
         "data/lef58class_gscl45nm.lef",
         "data/lef_dup_macro.lef",
         "data/mask.lef",
         "data/ndr.def",
         "data/parser_test.def",
         "data/path_assertions.3dbx",
+        "data/rect_mask.def",
         "data/rounding.def",
         "data/row_no_step.def",
         "data/sky130_fd_sc_hd__inv_1.gds",
@@ -341,6 +349,7 @@ filegroup(
         "gcd_adder5.v",
         "helper.tcl",
         "helpers.tcl",
+        "link_hier_module1.v",
         "replace_hier_mod1.v",
         "replace_hier_mod6.v",
         "replace_hier_mod_undo.tcl",
@@ -437,15 +446,9 @@ filegroup(
     for test_name in ALL_TESTS
 ]
 
-py_test(
+man_tcl_check_test(
     name = "odb_man_tcl_check",
-    srcs = ["odb_man_tcl_check.py"],
-    data = ["//openroad/odb:doc_files"],
-    tags = [
-        "doc_check",
-        "py",
-    ],
-    deps = ["//docs/src/scripts:extract_utils"],
+    module = "odb",
 )
 
 doc_check_test(
