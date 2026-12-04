@@ -265,9 +265,10 @@ def doc_check_test(name, **kwargs):
         **kwargs
     )
 
-# Extensions find_messages.py scans for logger calls. Keep in sync with the
-# regex in etc/find_messages.py: an extension missing here means every message
-# in those files is missing from messages.txt, and so from its man3 page.
+# Extensions find_messages.py scans for logger calls. Keep in sync with
+# source_file_extensions in etc/find_messages.py: an extension missing here
+# means every message in those files is missing from messages.txt, and so from
+# its man3 page.
 _MESSAGE_SRC_EXTENSIONS = [
     "c",
     "cc",
@@ -276,6 +277,7 @@ _MESSAGE_SRC_EXTENSIONS = [
     "h",
     "hh",
     "i",
+    "inc",
     "ll",
     "tcl",
     "yy",
