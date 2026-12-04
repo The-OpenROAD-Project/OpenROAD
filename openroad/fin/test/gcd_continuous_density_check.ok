@@ -1,0 +1,12 @@
+before_fill
+[INFO FIN-0034] Continuous density: layer=met1, min=17.2800%, max=33.6976%, range=16.4176 pp.
+[INFO FIN-0034] Continuous density: layer=met2, min=0.6154%, max=9.3201%, range=8.7047 pp.
+[INFO FIN-0034] Continuous density: layer=met3, min=0.5631%, max=3.5270%, range=2.9639 pp.
+[INFO FIN-0034] Continuous density: layer=met4, min=9.2826%, max=12.8000%, range=3.5174 pp.
+[INFO FIN-0034] Continuous density: layer=met5, min=5.4112%, max=12.8000%, range=7.3888 pp.
+after_fill
+[INFO FIN-0034] Continuous density: layer=met1, min=17.2800%, max=33.6976%, range=16.4176 pp.
+[INFO FIN-0034] Continuous density: layer=met2, min=6.8781%, max=15.9034%, range=9.0252 pp.
+[INFO FIN-0034] Continuous density: layer=met3, min=7.0139%, max=13.2155%, range=6.2016 pp.
+[INFO FIN-0034] Continuous density: layer=met4, min=9.2826%, max=14.4512%, range=5.1686 pp.
+[INFO FIN-0034] Continuous density: layer=met5, min=7.0144%, max=14.2400%, range=7.2256 pp.

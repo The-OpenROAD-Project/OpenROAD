@@ -1,0 +1,12 @@
+before_fill
+[INFO FIN-0028] Discrete density: layer=met1, min=17.2800%, max=32.9039%, range=15.6239 pp, mean=20.0580%, windows=289, below_minimum=0, above_maximum=0.
+[INFO FIN-0028] Discrete density: layer=met2, min=0.6154%, max=8.5876%, range=7.9722 pp, mean=1.8026%, windows=289, below_minimum=289, above_maximum=0.
+[INFO FIN-0028] Discrete density: layer=met3, min=0.5631%, max=3.4789%, range=2.9158 pp, mean=0.8263%, windows=289, below_minimum=289, above_maximum=0.
+[INFO FIN-0028] Discrete density: layer=met4, min=9.2826%, max=12.8000%, range=3.5174 pp, mean=11.8418%, windows=289, below_minimum=68, above_maximum=0.
+[INFO FIN-0028] Discrete density: layer=met5, min=5.4112%, max=12.8000%, range=7.3888 pp, mean=11.4475%, windows=289, below_minimum=83, above_maximum=0.
+after_fill
+[INFO FIN-0028] Discrete density: layer=met1, min=17.2800%, max=32.9039%, range=15.6239 pp, mean=20.0580%, windows=289, below_minimum=0, above_maximum=0.
+[INFO FIN-0028] Discrete density: layer=met2, min=8.3300%, max=14.5072%, range=6.1773 pp, mean=10.2888%, windows=289, below_minimum=161, above_maximum=0.
+[INFO FIN-0028] Discrete density: layer=met3, min=9.2485%, max=10.1692%, range=0.9207 pp, mean=9.8031%, windows=289, below_minimum=282, above_maximum=0.
+[INFO FIN-0028] Discrete density: layer=met4, min=11.0874%, max=12.8000%, range=1.7126 pp, mean=12.3650%, windows=289, below_minimum=0, above_maximum=0.
+[INFO FIN-0028] Discrete density: layer=met5, min=8.6512%, max=12.8000%, range=4.1488 pp, mean=12.0267%, windows=289, below_minimum=18, above_maximum=0.

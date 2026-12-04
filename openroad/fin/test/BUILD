@@ -6,15 +6,32 @@ load("//test:regression.bzl", "doc_check_test", "regression_test")
 
 package(features = ["layering_check"])
 
+exports_files(
+    ["FillGridTest.cpp"],
+    visibility = ["//openroad/fin:__pkg__"],
+)
+
 COMPULSORY_TESTS = [
     "gcd_fill",
 ]
 
 PASSFAIL_TESTS = [
+    "continuous_density_check",
+    "discrete_density_check",
     "density_fill_obstruction",
 ]
 
-ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
+GCD_LP_TESTS = [
+    "gcd_lp_min_fill",
+    "gcd_lp_min_var",
+]
+
+GCD_DENSITY_TESTS = [
+    "gcd_continuous_density_check",
+    "gcd_discrete_density_check",
+]
+
+ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS + GCD_LP_TESTS + GCD_DENSITY_TESTS
 
 filegroup(
     name = "regression_resources",
@@ -47,7 +64,9 @@ filegroup(
 [
     filegroup(
         name = test_name + "_resources",
-        srcs = [":regression_resources"] + glob(
+        srcs = [":regression_resources"] + (
+            ["gcd_lp_min_fill.defok"] if test_name in GCD_DENSITY_TESTS else []
+        ) + glob(
             [
                 test_name + ".*",
             ],
@@ -59,10 +78,10 @@ filegroup(
 [
     regression_test(
         name = test_name,
-        check_log = False if test_name in PASSFAIL_TESTS else True,
-        check_passfail = True if test_name in PASSFAIL_TESTS else False,
+        check_log = test_name in COMPULSORY_TESTS,
+        check_passfail = test_name not in COMPULSORY_TESTS,
         data = [":" + test_name + "_resources"],
-        tags = [] if test_name in COMPULSORY_TESTS else ["manual"],
+        tags = ["manual"] if test_name in PASSFAIL_TESTS else [],
         visibility = ["//visibility:public"],
     )
     for test_name in ALL_TESTS
