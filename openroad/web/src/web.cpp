@@ -1761,7 +1761,7 @@ class Listener : public std::enable_shared_from_this<Listener>
   std::shared_ptr<SessionAuth> auth_;
   ConnectionLimits limits_;
   std::shared_ptr<ConnectionCount> connections_;
-  bool refusal_warned_ = false;
+  std::atomic<bool> refusal_warned_ = false;
 
  public:
   Listener(net::io_context& ioc,
@@ -1896,8 +1896,8 @@ void Listener::on_accept(beast::error_code ec, Tcp::socket socket)
                                     std::move(slot))
         ->run();
   } else {
-    // Accepts run one at a time, so a plain flag makes a flood warn once.
-    if (!std::exchange(refusal_warned_, true)) {
+    // Only the first refusal warns; the rest are debug output.
+    if (!refusal_warned_.exchange(true)) {
       logger_->warn(utl::WEB,
                     138,
                     "Refused a connection: {} are already open; further "
