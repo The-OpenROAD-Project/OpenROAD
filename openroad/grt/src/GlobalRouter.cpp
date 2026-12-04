@@ -151,6 +151,7 @@ void GlobalRouter::initGui(std::unique_ptr<AbstractRoutingCongestionDataSource>
 void GlobalRouter::clear()
 {
   routes_.clear();
+  routes_from_droute_guides_ = false;
   initial_steiner_wl_.clear();
   for (auto [ignored, net] : db_net_map_) {
     delete net;
@@ -419,6 +420,15 @@ bool GlobalRouter::haveCongestedRoutes()
   loadGuidesFromDB();
   bool congested_routes = is_congested_ && !congestion_accepted_ && !use_cugr_;
   return !routes_.empty() && congested_routes;
+}
+
+bool GlobalRouter::routesFromDetailedRouteGuides()
+{
+  // Loaded routes already carry the flag; skip the placement scan.
+  if (routes_.empty() && designIsPlaced()) {
+    loadGuidesFromDB();
+  }
+  return routes_from_droute_guides_;
 }
 
 bool GlobalRouter::haveDetailedRoutes()
@@ -1001,8 +1011,7 @@ std::vector<int> GlobalRouter::routeLayerLengths(odb::dbNet* db_net)
   // dbu wirelength for wires, via count for vias
   std::vector<int> layer_lengths(tech->getLayerCount());
 
-  if (!db_net->getSigType().isSupply() && !db_net->isSpecial()
-      && db_net->getSWires().empty() && !db_net->isConnectedByAbutment()) {
+  if (db_net->needsSignalRouting()) {
     GRoute& route = routes[db_net];
     std::set<RoutePt> route_pts;
     // Compute wirelengths from route segments
@@ -2526,7 +2535,7 @@ void GlobalRouter::computeTrackConsumption(
 std::vector<LayerId> GlobalRouter::findTransitionLayers()
 {
   odb::PtrMap<odb::dbTechLayer, odb::dbTechVia*> default_vias
-      = block_->getDefaultVias();
+      = block_->getTech()->getDefaultVias();
   std::vector<LayerId> transition_layers;
   for (const auto [tech_layer, via] : default_vias) {
     if (tech_layer->getRoutingLevel() > getMaxRoutingLayer()) {
@@ -3328,6 +3337,7 @@ void GlobalRouter::initGridAndNets()
   }
   block_ = db_->getChip()->getBlock();
   routes_.clear();
+  routes_from_droute_guides_ = false;
   initial_steiner_wl_.clear();
   nets_to_route_.clear();
   for (auto [ignored, net] : db_net_map_) {
@@ -3506,6 +3516,8 @@ void GlobalRouter::loadGuidesFromDB()
       boxToGlobalRouting(
           guide->getBox(), layer_idx, via_layer_idx, routes_[net]);
       is_congested_ = is_congested_ || guide->isCongested();
+      routes_from_droute_guides_
+          = routes_from_droute_guides_ || guide->isFromDetailedRoute();
     }
   }
 
@@ -5618,7 +5630,7 @@ static void getViaDims(
 std::vector<std::pair<int, int>> GlobalRouter::calcLayerPitches(int max_layer)
 {
   odb::PtrMap<odb::dbTechLayer, odb::dbTechVia*> default_vias
-      = block_->getDefaultVias();
+      = block_->getTech()->getDefaultVias();
   odb::dbTech* tech = db_->getTech();
   std::vector<std::pair<int, int>> pitches(tech->getRoutingLayerCount() + 1);
   for (auto const& [level, layer] : routing_layers_) {
@@ -5878,8 +5890,7 @@ void GlobalRouter::findClockNets(const std::vector<Net*>& nets,
 
 Net* GlobalRouter::addNet(odb::dbNet* db_net)
 {
-  if (!db_net->getSigType().isSupply() && !db_net->isSpecial()
-      && db_net->getSWires().empty() && !db_net->isConnectedByAbutment()) {
+  if (db_net->needsSignalRouting()) {
     Net* net = new Net(db_net, db_net->getWire() != nullptr);
     if (db_net_map_.contains(db_net)) {
       delete db_net_map_[db_net];
@@ -7290,9 +7301,7 @@ void GlobalRouter::reportLayerWireLengths(bool global_route,
     odb::dbSet<odb::dbNet> nets = block_->getNets();
     for (odb::dbNet* db_net : nets) {
       odb::dbWire* wire = db_net->getWire();
-      if (wire == nullptr || db_net->getSigType().isSupply()
-          || db_net->isSpecial() || !db_net->getSWires().empty()
-          || db_net->isConnectedByAbutment()) {
+      if (wire == nullptr || !db_net->needsSignalRouting()) {
         continue;
       }
 

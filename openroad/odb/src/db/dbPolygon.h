@@ -34,7 +34,7 @@ class _dbPolygon : public _dbObject
   bool operator==(const _dbPolygon& rhs) const;
   bool operator!=(const _dbPolygon& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbPolygon& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
   // User Code Begin Methods
   static Polygon checkPolygon(const std::vector<Point>& polygon);
   void decompose();
@@ -50,5 +50,20 @@ class _dbPolygon : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbPolygon& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbPolygon& obj);
+
+class dbPolygon;
+
+template <>
+struct dbImplType<dbPolygon>
+{
+  using type = _dbPolygon;
+};
+
+template <>
+struct dbPublicType<_dbPolygon>
+{
+  using type = dbPolygon;
+};
+
 }  // namespace odb
    // Generator Code End Header

@@ -56,7 +56,7 @@ class _dbCapNode : public _dbObject
     return o1->getOID() < o2->getOID();
   }
 
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   // PERSISTANT-MEMBERS
   _dbCapNodeFlags flags_;
@@ -108,5 +108,19 @@ inline dbIStream& operator>>(dbIStream& stream, _dbCapNode& seg)
   stream >> seg.cc_segs_;
   return stream;
 }
+
+class dbCapNode;
+
+template <>
+struct dbImplType<dbCapNode>
+{
+  using type = _dbCapNode;
+};
+
+template <>
+struct dbPublicType<_dbCapNode>
+{
+  using type = dbCapNode;
+};
 
 }  // namespace odb

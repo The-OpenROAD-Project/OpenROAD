@@ -239,8 +239,7 @@ void HierRTLMP::blockMacroChannels()
     hard_macro.setRealLocation(inst->getLocation());
 
     const odb::Rect box = hard_macro.getBBox();
-    odb::dbBlockage* blockage = odb::dbBlockage::create(
-        block_, box.xMin(), box.yMin(), box.xMax(), box.yMax(), inst);
+    odb::dbBlockage* blockage = odb::dbBlockage::create(block_, box, inst);
     blockage->setSoft();
 
     ++blockage_count;
@@ -327,7 +326,7 @@ void HierRTLMP::runCoarseShaping()
 
   if (tree_->has_only_macros) {
     logger_->warn(MPL, 27, "Design has only macros!");
-    tree_->root->setClusterType(HardMacroCluster);
+    tree_->root->setClusterKind(ClusterKind::kMacro);
     return;
   }
 
@@ -378,7 +377,7 @@ void HierRTLMP::calculateChildrenTilings(Cluster* parent)
              parent->getName());
 
   // Current cluster is a hard macro cluster
-  if (parent->getClusterType() == HardMacroCluster) {
+  if (parent->isMacroCluster()) {
     debugPrint(logger_,
                MPL,
                "coarse_shaping",
@@ -1081,14 +1080,14 @@ int HierRTLMP::computePinAccessBaseDepth(const int io_span) const
 {
   int64_t std_cell_area = 0;
   for (auto& cluster : tree_->root->getChildren()) {
-    if (cluster->getClusterType() == StdCellCluster) {
+    if (cluster->isStdCellCluster()) {
       std_cell_area += cluster->getArea();
     }
   }
 
   if (std_cell_area == 0) {
     for (auto& cluster : tree_->root->getChildren()) {
-      if (cluster->getClusterType() == MixedCluster) {
+      if (cluster->isMixedCluster()) {
         std_cell_area += cluster->getArea();
       }
     }
@@ -1191,7 +1190,7 @@ void HierRTLMP::adjustSoftBlockageWeight()
 
 void HierRTLMP::placeChildren(Cluster* parent)
 {
-  if (parent->getClusterType() == HardMacroCluster) {
+  if (parent->isMacroCluster()) {
     placeMacros(parent);
     return;
   }
@@ -1264,7 +1263,7 @@ void HierRTLMP::placeChildren(Cluster* parent)
     cluster->setSoftMacro(std::move(soft_macro));
 
     // merge fences and guides for hard macros within cluster
-    if (cluster->getClusterType() == StdCellCluster) {
+    if (cluster->isStdCellCluster()) {
       continue;
     }
     odb::Rect fence, guide;
@@ -1717,21 +1716,15 @@ bool HierRTLMP::validUtilization(
       continue;
     }
 
-    switch (cluster->getClusterType()) {
-      case StdCellCluster: {
-        std_cell_cluster_area += cluster->getStdCellArea();
-        break;
-      }
-      case HardMacroCluster: {
-        const TilingList& tilings = cluster->getTilings();
-        macro_cluster_area += tilings.front().area();
-        break;
-      }
-      case MixedCluster: {
-        const TilingList& tilings = cluster->getTilings();
-        mixed_cluster_macro_area += tilings.front().area();
-        mixed_cluster_std_cell_area += cluster->getStdCellArea();
-      }
+    if (cluster->isStdCellCluster()) {
+      std_cell_cluster_area += cluster->getStdCellArea();
+    } else if (cluster->isMacroCluster()) {
+      const TilingList& tilings = cluster->getTilings();
+      macro_cluster_area += tilings.front().area();
+    } else if (cluster->isMixedCluster()) {
+      const TilingList& tilings = cluster->getTilings();
+      mixed_cluster_macro_area += tilings.front().area();
+      mixed_cluster_std_cell_area += cluster->getStdCellArea();
     }
   }
 
@@ -2434,8 +2427,7 @@ void HierRTLMP::adjustRealMacroOrientation(
 void HierRTLMP::correctMacroOrientationByCluster()
 {
   for (auto& [_, cluster] : tree_->maps.id_to_cluster) {
-    if (cluster->getClusterType() != HardMacroCluster
-        || cluster->isFixedMacro()) {
+    if (!cluster->isMacroCluster() || cluster->isFixedMacro()) {
       continue;
     }
 
@@ -2518,8 +2510,7 @@ void HierRTLMP::commitMacroPlacementToDb()
     if (inst->getHalo() == nullptr || !inst->getHalo()->isSoft()) {
       hard_macro->setRealLocation(inst->getLocation());
       odb::Rect box = hard_macro->getBBox();
-      odb::dbBlockage* blockage = odb::dbBlockage::create(
-          block_, box.xMin(), box.yMin(), box.xMax(), box.yMax(), inst);
+      odb::dbBlockage* blockage = odb::dbBlockage::create(block_, box, inst);
       blockage->setSoft();
     }
   }
@@ -2588,7 +2579,7 @@ void HierRTLMP::createGroupForCluster(Cluster* cluster,
         continue;
       }
 
-      if (inst->isBlock() && cluster->getClusterType() == StdCellCluster) {
+      if (inst->isBlock() && cluster->isStdCellCluster()) {
         continue;
       }
 
