@@ -170,6 +170,8 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   {
     spef_read_ = true;
     parasitics_src_ = ParasiticsSrc::kNone;
+    parasitics_invalid_.clear();
+    observer_estimated_nets_.clear();
   }
   // Where the parasitics came from: spef, placement, global_routing or none.
   const char* parasiticsSource() const;

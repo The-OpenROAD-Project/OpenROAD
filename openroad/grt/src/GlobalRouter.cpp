@@ -6090,7 +6090,8 @@ void GlobalRouter::makeItermPins(Net* net,
 
       for (odb::dbBox* box : mterm->getGeometry()) {
         odb::dbTechLayer* tech_layer = box->getTechLayer();
-        if (tech_layer->getType() != odb::dbTechLayerType::ROUTING) {
+        if (tech_layer == nullptr
+            || tech_layer->getType() != odb::dbTechLayerType::ROUTING) {
           continue;
         }
 
@@ -7753,6 +7754,10 @@ std::vector<Net*> GlobalRouter::updateDirtyRoutesCugr(bool save_guides)
 
 std::vector<Net*> GlobalRouter::updateDirtyRoutesFastRoute(bool save_guides)
 {
+  if (dirty_nets_.empty()) {
+    return {};
+  }
+
   std::vector<Net*> dirty_nets;
 
   fastroute_->setResistanceAware(resistance_aware_);
@@ -7969,7 +7974,30 @@ struct PinShapeSignature
 std::vector<RoutingBoxKey> collectRoutingBoxes(odb::dbSet<odb::dbBox> boxes)
 {
   std::vector<RoutingBoxKey> result;
+  std::vector<odb::dbShape> via_shapes;
   for (odb::dbBox* box : boxes) {
+    if (box->isVia()) {
+      const uint32_t mask = box->getLayerMask();
+      box->getViaBoxes(via_shapes);
+      for (const odb::dbShape& shape : via_shapes) {
+        odb::dbTechLayer* layer = shape.getTechLayer();
+        if (!isRoutingOrCutLayer(layer)) {
+          continue;
+        }
+        const odb::Rect rect = shape.getBox();
+        result.push_back(RoutingBoxKey{
+            .layer_num = layer->getNumber(),
+            .x_min = rect.xMin(),
+            .y_min = rect.yMin(),
+            .x_max = rect.xMax(),
+            .y_max = rect.yMax(),
+            .mask = mask,
+            .design_rule_width = 0,
+            .min_spacing = 0,
+        });
+      }
+      continue;
+    }
     odb::dbTechLayer* layer = box->getTechLayer();
     if (!isRoutingOrCutLayer(layer)) {
       continue;

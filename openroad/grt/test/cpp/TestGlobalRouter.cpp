@@ -127,7 +127,8 @@ odb::dbMaster* cloneMaster(odb::dbLib* lib,
                            odb::dbMaster* src,
                            const char* name,
                            const int pin_dx = 0,
-                           const bool add_extra_obs = false)
+                           const bool add_extra_obs = false,
+                           odb::dbTechVia* add_pin_via = nullptr)
 {
   odb::dbMaster* dst = odb::dbMaster::create(lib, name);
   dst->setType(src->getType());
@@ -148,6 +149,7 @@ odb::dbMaster* cloneMaster(odb::dbLib* lib,
     odb::dbTechLayer* metal2 = lib->getTech()->findLayer("metal2");
     odb::dbBox::create(dst, metal2, 0, 0, 200, 200);
   }
+  bool added_via = false;
   for (odb::dbMTerm* src_mterm : src->getMTerms()) {
     odb::dbMTerm* dst_mterm = odb::dbMTerm::create(dst,
                                                    src_mterm->getConstName(),
@@ -165,6 +167,11 @@ odb::dbMaster* cloneMaster(odb::dbLib* lib,
                            r.yMin(),
                            r.xMax() + dx,
                            r.yMax());
+      }
+      if (add_pin_via != nullptr && !added_via
+          && !src_mterm->getSigType().isSupply()) {
+        odb::dbBox::create(dst_mpin, add_pin_via, 100, 100);
+        added_via = true;
       }
     }
   }
@@ -245,11 +252,19 @@ TEST_P(IncrementalSwapMasterWireTest, PreservesWiresAcrossSameGeometrySwaps)
   odb::dbMaster* same_geom = cloneMaster(lib, orig_master, "CLONE_SAME_GEOM");
   odb::dbMaster* diff_obs = cloneMaster(
       lib, orig_master, "CLONE_DIFF_OBS", /*pin_dx=*/0, /*add_extra_obs=*/true);
+  odb::dbTechVia* tech_via = *db_->getTech()->getVias().begin();
+  ASSERT_NE(tech_via, nullptr);
   odb::dbMaster* diff_pin = cloneMaster(lib,
                                         orig_master,
                                         "CLONE_DIFF_PIN",
                                         /*pin_dx=*/200,
                                         /*add_extra_obs=*/false);
+  odb::dbMaster* diff_via = cloneMaster(lib,
+                                        orig_master,
+                                        "CLONE_DIFF_VIA",
+                                        /*pin_dx=*/0,
+                                        /*add_extra_obs=*/false,
+                                        tech_via);
   sta_->postReadLef(nullptr, lib);
 
   odb::dbTechLayer* metal2 = db_->getTech()->findLayer("metal2");
@@ -298,13 +313,29 @@ TEST_P(IncrementalSwapMasterWireTest, PreservesWiresAcrossSameGeometrySwaps)
     EXPECT_EQ(net->getWire(), nullptr) << net->getName();
   }
 
-  // 4. Swapping to a master with shifted pin geometry must also drop stale
-  // detailed wires.
+  // 4. Restore orig_master first so the next swap differs only in pin geometry
+  // (not obstructions), then verify shifted pin geometry drops stale wires.
+  ASSERT_TRUE(target->swapMaster(orig_master));
+  incr.updateRoutes(/*save_guides=*/false);
   for (odb::dbNet* net : target_nets) {
     attachDummyWire(net, metal2);
     ASSERT_NE(net->getWire(), nullptr);
   }
   ASSERT_TRUE(target->swapMaster(diff_pin));
+  incr.updateRoutes(/*save_guides=*/false);
+  for (odb::dbNet* net : target_nets) {
+    EXPECT_EQ(net->getWire(), nullptr) << net->getName();
+  }
+
+  // 5. Swapping to a master that adds a LEF tech-via box on a pin must also
+  // drop stale detailed wires.
+  ASSERT_TRUE(target->swapMaster(orig_master));
+  incr.updateRoutes(/*save_guides=*/false);
+  for (odb::dbNet* net : target_nets) {
+    attachDummyWire(net, metal2);
+    ASSERT_NE(net->getWire(), nullptr);
+  }
+  ASSERT_TRUE(target->swapMaster(diff_via));
   incr.updateRoutes(/*save_guides=*/false);
   for (odb::dbNet* net : target_nets) {
     EXPECT_EQ(net->getWire(), nullptr) << net->getName();
