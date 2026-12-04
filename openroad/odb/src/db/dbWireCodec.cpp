@@ -107,7 +107,6 @@ void dbWireEncoder::initPath(dbTechLayer* layer, unsigned char type)
   non_default_rule_ = 0;
   rule_opcode_ = 0;
   prev_extended_colinear_pnt_ = false;
-  color_set_ = false;
 }
 
 void dbWireEncoder::initPath(dbTechLayer* layer,
@@ -127,7 +126,6 @@ void dbWireEncoder::initPath(dbTechLayer* layer,
   }
 
   prev_extended_colinear_pnt_ = false;
-  color_set_ = false;
   x_ = 0;
   y_ = 0;
 }
@@ -173,7 +171,6 @@ void dbWireEncoder::clear()
   point_cnt_ = 0;
   via_cnt_ = 0;
   prev_extended_colinear_pnt_ = false;
-  color_set_ = false;
 }
 
 void dbWireEncoder::append(dbWire* wire)
@@ -252,11 +249,6 @@ int dbWireEncoder::addPoint(int x, int y, uint32_t property)
   }
 
   prev_extended_colinear_pnt_ = false;
-
-  if (color_set_) {
-    clearColor();
-  }
-
   return jct_id;
 }
 
@@ -336,10 +328,6 @@ int dbWireEncoder::addPoint(int x, int y, int ext, uint32_t property)
   }
   if (point_cnt_ != 1) {
     addOp(kProperty, property);
-  }
-
-  if (color_set_) {
-    clearColor();
   }
 
   return jct_id;
@@ -630,14 +618,12 @@ void dbWireEncoder::setColor(uint8_t mask_color)
   }
 
   addOp(kColor, mask_color);
-  color_set_ = true;
 }
 
 void dbWireEncoder::clearColor()
 {
   // 0 is a special value representing no mask color.
   addOp(kColor, 0);
-  color_set_ = false;
 }
 
 void dbWireEncoder::setViaColor(uint8_t bottom_color,
@@ -798,6 +784,9 @@ nextOpCode:
 
 dbWireDecoder::OpCode dbWireDecoder::next()
 {
+  // A mask color applies only to the point or rect that follows it.
+  color_ = std::nullopt;
+
 nextOpCode:
 
   if (std::cmp_equal(idx_, wire_->opcodes_.size())) {
@@ -837,7 +826,6 @@ nextOpCode:
           break;
       }
 
-      color_ = std::nullopt;
       return opcode_ = PATH;
     }
 
@@ -872,7 +860,6 @@ nextOpCode:
 
       // getjuction id
       nextOp(operand2_);
-      color_ = std::nullopt;
       return opcode_ = SHORT;
     }
 
@@ -910,7 +897,6 @@ nextOpCode:
           break;
       }
 
-      color_ = std::nullopt;
       return opcode_ = JUNCTION;
     }
 
@@ -1011,7 +997,6 @@ nextOpCode:
         layer_ = via->getBottomLayer();
       }
 
-      color_ = std::nullopt;
       return opcode_ = VIA;
     }
 
@@ -1024,7 +1009,6 @@ nextOpCode:
         layer_ = via->getBottomLayer();
       }
 
-      color_ = std::nullopt;
       return opcode_ = TECH_VIA;
     }
 
@@ -1080,7 +1064,6 @@ nextOpCode:
 
       // getjuction id
       nextOp(operand2_);
-      color_ = std::nullopt;
       return opcode_ = VWIRE;
     }
 

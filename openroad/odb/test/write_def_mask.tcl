@@ -39,5 +39,34 @@ write_def $out_def
 
 diff_files $out_def "write_def_mask.defok"
 
+# One entry per POINT/POINT_EXT: the color, or NULL if unmasked
+proc net_colors { block name } {
+  set decoder [odb::dbWireDecoder]
+  $decoder begin [[$block findNet $name] getWire]
+  set colors {}
+  while { [set op [$decoder next]] != $::odb::dbWireDecoder_END_DECODE } {
+    if {
+      $op == $::odb::dbWireDecoder_POINT
+      || $op == $::odb::dbWireDecoder_POINT_EXT
+    } {
+      lappend colors [$decoder getColor]
+    }
+  }
+  return $colors
+}
+
+# Read the written DEF back into a fresh chip
+odb::dbChip_destroy [$db getChip]
+read_def $out_def
+set block2 [ord::get_db_block]
+
+check "round trip a" {net_colors $block2 a} {NULL 1 2}
+check "round trip b" {net_colors $block2 b} {NULL 1 NULL}
+check "round trip c" {net_colors $block2 c} {NULL 1 NULL NULL}
+check "round trip d" {net_colors $block2 d} {NULL 1 NULL}
+check "round trip e" {net_colors $block2 e} \
+  {NULL NULL NULL NULL NULL NULL NULL 1 NULL}
+check "round trip f" {net_colors $block2 f} {NULL NULL 3}
+
 puts "pass"
 exit 0
