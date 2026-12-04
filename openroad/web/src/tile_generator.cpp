@@ -1875,7 +1875,7 @@ void TileGenerator::tileCachePut(std::string key,
                                  std::vector<unsigned char> png,
                                  const uint64_t rendered_at) const
 {
-  std::lock_guard lock(tile_cache_mutex_);
+  std::scoped_lock lock(tile_cache_mutex_);
   // An edit moves the revision before onDesignChanged() clears under this
   // lock, so either this sees it or that clear drops the entry.
   if (search_->revision() != rendered_at) {
