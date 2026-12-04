@@ -5,7 +5,6 @@
 
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -297,8 +296,6 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   bool isPad(const sta::Instance* inst) const;
   odb::dbTechLayer* getPinLayer(const sta::Pin* pin);
   double computeAverageCutResistance(sta::Scene* scene);
-  // Cache which tech layer numbers are CUT layers for fast via-stack scans.
-  void cacheTechCutLayers(odb::dbTech* tech);
   // Connect the pins at a Steiner point to `node`. When `collapse_vias` is
   // true (non-SPEF estimation), multi-layer via stacks collapse into a single
   // equivalent series resistor.
@@ -346,10 +343,6 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   // Layer RC per wire length indexed by layer number, then corner->index()
   std::vector<std::vector<double>> layer_res_;  // ohms/meter
   std::vector<std::vector<double>> layer_cap_;  // Farads/meter
-  // Cached CUT-layer flags indexed by dbTechLayer::getNumber() for
-  // cached_cut_tech_.
-  odb::dbTech* cached_cut_tech_ = nullptr;
-  std::vector<uint8_t> layer_is_cut_;
   // Wire RC per technology; the nullptr entry holds the defaults used by
   // chips whose technology has no specific values
   std::unordered_map<odb::dbTech*, WireRC> wire_rc_;
