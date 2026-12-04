@@ -21,6 +21,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
@@ -181,6 +182,48 @@ class _dbObject : public dbObject
   friend class dbTable;
 };
 
+// Maps each public odb type (dbNet) to its implementation type (_dbNet).
+// Specialized after each implementation class.
+template <typename T>
+struct dbImplType;
+
+// Maps each implementation type (_dbNet) back to its public type (dbNet).
+// Specialized after each implementation class.
+template <typename T>
+struct dbPublicType;
+
+template <>
+struct dbImplType<dbObject>
+{
+  using type = _dbObject;
+};
+
+template <>
+struct dbPublicType<_dbObject>
+{
+  using type = dbObject;
+};
+
+// Returns the implementation object behind a public odb object, with the
+// same constness: impl(this) in a const dbNet method is a const _dbNet*.
+template <typename T>
+auto* impl(T* obj)
+{
+  using Impl = typename dbImplType<std::remove_const_t<T>>::type;
+  using Result = std::conditional_t<std::is_const_v<T>, const Impl, Impl>;
+  return reinterpret_cast<Result*>(obj);
+}
+
+// Returns the public object for an implementation object, with the same
+// constness: pub(net) for a _dbNet* net is a dbNet*.
+template <typename T>
+auto* pub(T* obj)
+{
+  using Public = typename dbPublicType<std::remove_const_t<T>>::type;
+  using Result = std::conditional_t<std::is_const_v<T>, const Public, Public>;
+  return reinterpret_cast<Result*>(obj);
+}
+
 ///////////////////////////////////////////////////////////////
 /// dbObjectTable definition
 ///////////////////////////////////////////////////////////////
@@ -204,8 +247,8 @@ class dbObjectTable
     prop_list_.setAttr(oid, propList);
   }
 
-  virtual dbObject* getObject(uint32_t id, ...) = 0;
-  virtual bool validObject(uint32_t id, ...) = 0;
+  virtual dbObject* getObject(uint32_t id) = 0;
+  virtual bool validObject(uint32_t id) = 0;
 
   dbObjectTable* getObjectTable(dbObjectType type)
   {
@@ -268,12 +311,12 @@ inline dbObjectTable::dbObjectTable(_dbDatabase* db,
 
 inline _dbObject* dbObject::getImpl()
 {
-  return (_dbObject*) this;
+  return impl(this);
 }
 
 inline const _dbObject* dbObject::getImpl() const
 {
-  return (_dbObject*) this;
+  return impl(this);
 }
 
 inline uint32_t _dbObject::getOID() const

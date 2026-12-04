@@ -550,7 +550,7 @@ bool prepareInputPortDriver(Resizer& resizer,
     context.drive_resistance = drive_res;
     context.drive_load_cap = load_cap;
     context.drive_slew_scales_with_cap
-        = drvr_vertex == nullptr || !drvr_vertex->slewAnnotated(rf, min_max);
+        = drvr_vertex == nullptr || !drvr_vertex->slewAnnotated();
     return true;
   }
 

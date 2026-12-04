@@ -10,7 +10,7 @@
 #include "dbBlock.h"
 #include "dbCore.h"
 #include "dbDatabase.h"
-#include "dbHashTable.hpp"
+#include "dbHashTable.hpp"  // IWYU pragma: keep
 #include "dbMaster.h"
 #include "dbNet.h"
 #include "dbPowerDomain.h"
@@ -27,7 +27,6 @@ template class dbTable<_dbLevelShifter>;
 
 bool _dbLevelShifter::operator==(const _dbLevelShifter& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (name_ != rhs.name_) {
     return false;
   }
@@ -93,7 +92,6 @@ bool _dbLevelShifter::operator==(const _dbLevelShifter& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbLevelShifter::operator<(const _dbLevelShifter& rhs) const
@@ -174,7 +172,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbLevelShifter& obj)
   return stream;
 }
 
-void _dbLevelShifter::collectMemInfo(MemInfo& info)
+void _dbLevelShifter::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -474,7 +472,7 @@ dbLevelShifter* dbLevelShifter::create(dbBlock* block,
                                        const char* name,
                                        dbPowerDomain* domain)
 {
-  _dbBlock* _block = (_dbBlock*) block;
+  _dbBlock* _block = impl(block);
   if (_block->levelshifter_hash_.hasMember(name)) {
     return nullptr;
   }
@@ -490,15 +488,15 @@ dbLevelShifter* dbLevelShifter::create(dbBlock* block,
 
   _block->levelshifter_hash_.insert(shifter);
 
-  domain->addLevelShifter((dbLevelShifter*) shifter);
+  domain->addLevelShifter(pub(shifter));
 
-  return (dbLevelShifter*) shifter;
+  return pub(shifter);
 }
 
 void dbLevelShifter::destroy(dbLevelShifter* shifter)
 {
-  _dbLevelShifter* _shifter = (_dbLevelShifter*) shifter;
-  _dbBlock* block = (_dbBlock*) _shifter->getOwner();
+  _dbLevelShifter* _shifter = impl(shifter);
+  _dbBlock* block = static_cast<_dbBlock*>(_shifter->getOwner());
 
   if (block->levelshifter_hash_.hasMember(_shifter->name_)) {
     block->levelshifter_hash_.remove(_shifter);
@@ -509,35 +507,35 @@ void dbLevelShifter::destroy(dbLevelShifter* shifter)
 
 void dbLevelShifter::addElement(const std::string& element)
 {
-  _dbLevelShifter* obj = (_dbLevelShifter*) this;
+  _dbLevelShifter* obj = impl(this);
   obj->elements_.push_back(element);
 }
 void dbLevelShifter::addExcludeElement(const std::string& element)
 {
-  _dbLevelShifter* obj = (_dbLevelShifter*) this;
+  _dbLevelShifter* obj = impl(this);
   obj->exclude_elements_.push_back(element);
 }
 void dbLevelShifter::addInstance(const std::string& instance,
                                  const std::string& port)
 {
-  _dbLevelShifter* obj = (_dbLevelShifter*) this;
+  _dbLevelShifter* obj = impl(this);
   obj->instances_.push_back(std::make_pair(instance, port));
 }
 
 std::vector<std::string> dbLevelShifter::getElements() const
 {
-  _dbLevelShifter* obj = (_dbLevelShifter*) this;
+  const _dbLevelShifter* obj = impl(this);
   return obj->elements_;
 }
 std::vector<std::string> dbLevelShifter::getExcludeElements() const
 {
-  _dbLevelShifter* obj = (_dbLevelShifter*) this;
+  const _dbLevelShifter* obj = impl(this);
   return obj->exclude_elements_;
 }
 std::vector<std::pair<std::string, std::string>> dbLevelShifter::getInstances()
     const
 {
-  _dbLevelShifter* obj = (_dbLevelShifter*) this;
+  const _dbLevelShifter* obj = impl(this);
   return obj->instances_;
 }
 

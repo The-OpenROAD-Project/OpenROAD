@@ -45,7 +45,7 @@ odb::Rect transformEdgeRect(const odb::Rect& edge_rect,
                             const odb::dbOrientType& orient)
 {
   odb::Rect bbox;
-  cell->getDbInst()->getMaster()->getPlacementBoundary(bbox);
+  cell->getDbMaster()->getPlacementBoundary(bbox);
   odb::dbTransform transform(orient);
   transform.apply(bbox);
   odb::Point offset(x.v - bbox.xMin(), y.v - bbox.yMin());
@@ -878,11 +878,11 @@ bool PlacementDRC::checkEdgeSpacing(const Node* cell,
   // Get the real grid coordinates from the grid indices.
   DbuX x_real = gridToDbu(x, grid_->getSiteWidth());
   DbuY y_real = grid_->gridYToDbu(y);
-  for (const auto& edge1 : master->getEdges()) {
+  for (const auto& edge1 : master->getEdges(orient)) {
     int max_spc = getMaxSpacing(edge1.getEdgeType())
                   + 1;  // +1 to account for EXACT rules
-    odb::Rect edge1_box = cell_edges::transformEdgeRect(
-        edge1.getBBox(), cell, x_real, y_real, orient);
+    odb::Rect edge1_box = edge1.getBBox();
+    edge1_box.moveDelta(x_real.v, y_real.v);
     bool is_vertical_edge = edge1_box.getDir() == odb::vertical;
     odb::Rect query_rect = cell_edges::getQueryRect(edge1_box, max_spc);
     GridX xMin = grid_->gridX(DbuX(query_rect.xMin()));
@@ -909,16 +909,12 @@ bool PlacementDRC::checkEdgeSpacing(const Node* cell,
         if (master2 == nullptr) {
           continue;
         }
-        for (const auto& edge2 : master2->getEdges()) {
+        for (const auto& edge2 : master2->getEdges(cell2->getOrient())) {
           auto spc_entry
               = edge_spacing_table_[edge1.getEdgeType()][edge2.getEdgeType()];
           int spc = spc_entry.spc;
-          odb::Rect edge2_box
-              = cell_edges::transformEdgeRect(edge2.getBBox(),
-                                              cell2,
-                                              cell2->getLeft(),
-                                              cell2->getBottom(),
-                                              cell2->getOrient());
+          odb::Rect edge2_box = edge2.getBBox();
+          edge2_box.moveDelta(cell2->getLeft().v, cell2->getBottom().v);
           if (edge1_box.getDir() != edge2_box.getDir()) {
             // Skip if edges are not parallel.
             continue;
@@ -950,7 +946,7 @@ bool PlacementDRC::checkEdgeSpacing(const Node* cell,
 bool PlacementDRC::checkBlockedLayers(const Node* cell) const
 {
   return checkBlockedLayers(
-      cell, grid_->gridX(cell), grid_->gridRoundY(cell), cell->getOrient());
+      cell, cell->getLeft(), cell->getBottom(), cell->getOrient());
 }
 
 bool PlacementDRC::checkBlockedLayers(const Node* cell,
@@ -958,14 +954,21 @@ bool PlacementDRC::checkBlockedLayers(const Node* cell,
                                       const GridY y,
                                       const odb::dbOrientType& orient) const
 {
-  const GridX x_begin = x;
-  const GridY y_begin = y;
-  const GridX x_end = x + grid_->gridWidth(cell);
-  const GridY y_end = grid_->gridEndY(grid_->gridYToDbu(y) + cell->getHeight());
+  return checkBlockedLayers(
+      cell, gridToDbu(x, grid_->getSiteWidth()), grid_->gridYToDbu(y), orient);
+}
+
+bool PlacementDRC::checkBlockedLayers(const Node* cell,
+                                      const DbuX x,
+                                      const DbuY y,
+                                      const odb::dbOrientType& orient) const
+{
+  const GridRect grid_rect = grid_->gridCovering(
+      odb::Rect(x.v, y.v, (x + cell->getWidth()).v, (y + cell->getHeight()).v));
   // Pin layers whose power via/patch metal lies somewhere in the footprint
   uint8_t pin_layers = 0;
-  for (GridY y1 = y_begin; y1 < y_end; y1++) {
-    for (GridX x1 = x_begin; x1 < x_end; x1++) {
+  for (GridY y1 = grid_rect.ylo; y1 < grid_rect.yhi; y1++) {
+    for (GridX x1 = grid_rect.xlo; x1 < grid_rect.xhi; x1++) {
       const Pixel* pixel = grid_->gridPixel(x1, y1);
       if (pixel == nullptr) {
         continue;
@@ -984,15 +987,13 @@ bool PlacementDRC::checkBlockedLayers(const Node* cell,
   // shapes on those layers against the actual metal.
   const Master* master = cell->getMaster();
   odb::dbInst* inst = cell->getDbInst();
-  const DbuX x_real = gridToDbu(x, grid_->getSiteWidth());
-  const DbuY y_real = grid_->gridYToDbu(y);
   for (int level = 1; level <= kMaxPinLevel; level++) {
     if ((pin_layers & (1 << level)) == 0) {
       continue;
     }
     for (const Master::PinShape& shape : master->getPinShapes(level)) {
-      const odb::Rect pin_rect = cell_edges::transformEdgeRect(
-          shape.rect, cell, x_real, y_real, orient);
+      const odb::Rect pin_rect
+          = cell_edges::transformEdgeRect(shape.rect, cell, x, y, orient);
       // A pin may touch power metal of the net it is connected to
       const odb::dbNet* pin_net
           = inst ? inst->getITerm(shape.mterm)->getNet() : nullptr;
@@ -1105,7 +1106,7 @@ bool isCrWtBlClass(const Node* cell)
 {
   using odb::dbMasterType;
 
-  dbMasterType type = cell->getDbInst()->getMaster()->getType();
+  dbMasterType type = cell->getDbMaster()->getType();
   // Use switch so if new types are added we get a compiler warning.
   switch (type.getValue()) {
     case dbMasterType::CORE:
@@ -1156,7 +1157,7 @@ bool isCrWtBlClass(const Node* cell)
 
 bool isWellTap(const Node* cell)
 {
-  odb::dbMasterType type = cell->getDbInst()->getMaster()->getType();
+  odb::dbMasterType type = cell->getDbMaster()->getType();
   return type == odb::dbMasterType::CORE_WELLTAP;
 }
 
@@ -1233,7 +1234,7 @@ bool PlacementDRC::checkPadding(const Node* cell, const GridRect& rect) const
       if (hasPaddingConflict(cell, pixel->cell)) {
         return false;
       }
-      if (hasPaddingConflict(cell, pixel->padding_reserved_by)) {
+      if (hasPaddingConflict(cell, grid_->paddingReservedBy(pixel))) {
         return false;
       }
     }
@@ -1302,6 +1303,8 @@ void PlacementDRC::makeCellEdgeSpacingTable(odb::dbTech* tech)
     edge_spacing_table_[i].resize(size, EdgeSpacingEntry(0, false, false));
   }
   // Fill Table
+  max_edge_spacing_.assign(size, 0);
+  max_spacing_ = 0;
   for (auto rule : spacing_rules) {
     std::string first_edge = rule->getFirstEdgeType();
     std::string second_edge = rule->getSecondEdgeType();
@@ -1313,6 +1316,9 @@ void PlacementDRC::makeCellEdgeSpacingTable(odb::dbTech* tech)
     const int idx2 = edge_types_indices_[second_edge];
     edge_spacing_table_[idx1][idx2] = entry;
     edge_spacing_table_[idx2][idx1] = entry;
+    max_edge_spacing_[idx1] = std::max(max_edge_spacing_[idx1], spc);
+    max_edge_spacing_[idx2] = std::max(max_edge_spacing_[idx2], spc);
+    max_spacing_ = std::max(max_spacing_, spc);
   }
 }
 
@@ -1325,9 +1331,7 @@ bool PlacementDRC::hasCellEdgeSpacingTable() const
 // Get the maximum spacing for a given edge type index
 int PlacementDRC::getMaxSpacing(const int edge_type_idx) const
 {
-  return std::max_element(edge_spacing_table_[edge_type_idx].begin(),
-                          edge_spacing_table_[edge_type_idx].end())
-      ->spc;
+  return max_edge_spacing_[edge_type_idx];
 }
 
 // Get the index of an edge type from its name

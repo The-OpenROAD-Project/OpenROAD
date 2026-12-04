@@ -24,7 +24,6 @@ template class dbTable<_dbDft>;
 
 bool _dbDft::operator==(const _dbDft& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (scan_inserted_ != rhs.scan_inserted_) {
     return false;
   }
@@ -36,7 +35,6 @@ bool _dbDft::operator==(const _dbDft& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbDft::operator<(const _dbDft& rhs) const
@@ -48,15 +46,9 @@ _dbDft::_dbDft(_dbDatabase* db)
 {
   scan_inserted_ = false;
   scan_pins_ = new dbTable<_dbScanPin>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDft::getObjectTable),
-      dbScanPinObj);
+      db, this, &_dbDft::getObjectTable, dbScanPinObj);
   scan_chains_ = new dbTable<_dbScanChain>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDft::getObjectTable),
-      dbScanChainObj);
+      db, this, &_dbDft::getObjectTable, dbScanChainObj);
 }
 
 dbIStream& operator>>(dbIStream& stream, _dbDft& obj)
@@ -87,7 +79,7 @@ dbObjectTable* _dbDft::getObjectTable(dbObjectType type)
   }
   return getTable()->getObjectTable(type);
 }
-void _dbDft::collectMemInfo(MemInfo& info)
+void _dbDft::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -137,8 +129,8 @@ dbSet<dbScanChain> dbDft::getScanChains() const
 // User Code Begin dbDftPublicMethods
 void dbDft::reset()
 {
-  _dbDft* obj = (_dbDft*) this;
-  _dbBlock* block = (_dbBlock*) obj->getOwner();
+  _dbDft* obj = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(obj->getOwner());
 
   // Scan insts belong to the block, not to their scan list, so destroy them
   // before the chains that list them.
@@ -153,7 +145,7 @@ void dbDft::reset()
     }
   }
   for (dbScanInst* scan_inst : scan_insts) {
-    _dbScanInst* obj_scan_inst = (_dbScanInst*) scan_inst;
+    _dbScanInst* obj_scan_inst = impl(scan_inst);
     // Drop the instance's lookup entry so dbInst::getScanInst() no longer
     // finds the destroyed scan inst.
     auto itr = block->inst_scan_inst_map_.find(obj_scan_inst->inst_);

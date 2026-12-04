@@ -6,8 +6,8 @@
 These render templates against the real committed schema and pin the rendered
 output for one representative field of every kind (scalar, char*, std::string,
 std::vector/dbVector pass-by-ref, dbId object ref, owned dbTable, dbHashTable).
-The whole-tree guard is `python3 gen.py` producing no git diff (enforced by CI in
-github-actions-are-odb-files-generated.yml).
+The ODB generation workflow checks that
+`bazelisk run //openroad/odb/src/codeGenerator:gen` produces no git diff.
 
 Run with:  python3 -m unittest test_generator_snapshot
 """
@@ -123,6 +123,19 @@ class SnapshotTest(unittest.TestCase):
         self.assertLine(
             "dbTechLayer", "impl.cpp.jinja", "if (flags_.type != rhs.flags_.type) {"
         )
+
+    # --- single-field comparisons return the comparison directly ---
+    def test_single_field_comparison_returns_directly(self):
+        self.assertLine(
+            "dbUnfoldedChipNet", "impl.cpp.jinja", "return chip_net_ == rhs.chip_net_;"
+        )
+        self.assertLine("dbChip", "impl.cpp.jinja", "return top_ < rhs.top_;")
+        # std::variant is a comparison leaf.
+        self.assertLine("dbScanPin", "impl.cpp.jinja", "return pin_ == rhs.pin_;")
+        for klass in ("dbUnfoldedChipNet", "dbChip", "dbScanPin", "dbAccessPoint"):
+            self.assertNotIn(
+                "simplify-boolean-expr", self.render(klass, "impl.cpp.jinja")
+            )
 
 
 if __name__ == "__main__":

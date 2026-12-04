@@ -2,6 +2,7 @@
 source "helpers.tcl"
 read_lef Nangate45/Nangate45.lef
 read_def fragmented_row03.def
+set_debug_level DPL negotiation_check 1
 catch { detailed_placement } msg
 puts $msg
 catch { check_placement -verbose } error

@@ -262,6 +262,13 @@ regression_test(
 )
 
 regression_test(
+    name = "estimate_parasitics_droute_guides",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
     name = "congestion_markers_cugr",
     check_log = False,
     check_passfail = True,
@@ -382,8 +389,9 @@ cc_test(
         "//openroad/grt:fastroute",
         "//openroad/grt:groute",
         "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
         "//openroad/stt",
-        "//openroad/tst:db_fixture",
+        "//openroad/tst",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
