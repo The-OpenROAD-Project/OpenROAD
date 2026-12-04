@@ -26,7 +26,7 @@ class _dbLogicPort : public _dbObject
   bool operator==(const _dbLogicPort& rhs) const;
   bool operator!=(const _dbLogicPort& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbLogicPort& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   char* name_;
   dbId<_dbLogicPort> next_entry_;
@@ -34,5 +34,20 @@ class _dbLogicPort : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbLogicPort& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbLogicPort& obj);
+
+class dbLogicPort;
+
+template <>
+struct dbImplType<dbLogicPort>
+{
+  using type = _dbLogicPort;
+};
+
+template <>
+struct dbPublicType<_dbLogicPort>
+{
+  using type = dbLogicPort;
+};
+
 }  // namespace odb
    // Generator Code End Header
