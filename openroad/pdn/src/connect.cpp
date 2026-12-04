@@ -203,10 +203,13 @@ bool Connect::isComplexStackedVia(const odb::Rect& lower,
   return false;
 }
 
-// The pads a stack leaves on a shared routing layer are concentric, so their
-// union is the larger of each dimension; width-conditioned rules measure the
-// smaller dimension of that union.  Returns true when any layer got wider,
-// meaning the stack has to be rebuilt against the new widths.
+// Size the cached stack assuming concentric pads on each shared routing layer,
+// where the union is the larger of each dimension and width-conditioned rules
+// measure the smaller dimension of that union.  Returns true when any layer got
+// wider, meaning the stack has to be rebuilt against the new widths.  When
+// DbGenerateStackedVia::generate shifts parallel end vias off-center, it
+// rechecks both adjacent generators against the actual merged metal rect via
+// ViaGenerator::recheckConstraints.
 bool Connect::updateSharedLayerWidths(
     const std::vector<std::unique_ptr<DbVia>>& stack,
     std::vector<std::optional<int>>& shared_widths) const

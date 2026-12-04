@@ -2124,5 +2124,165 @@ TEST_F(TestConnect, ParallelOffsetEndStrapsOnlyMoveViasWhenTapered)
   }
 }
 
+// When shifting parallel end vias onto their own strap centerlines separates
+// the shared-layer pads so they no longer overlap, the stack is ripped up and
+// marked failed instead of leaving a silent open.
+TEST_F(TestConnect, ParallelOffsetEndStrapsRipUpWhenSharedLayerPadsDoNotOverlap)
+{
+  addGenerateRule(1, "RULE12");
+  addGenerateRule(2, "RULE23");
+  m(2)->setMinWidth(150);
+  Connect connect(grid_, m(1), m(3));
+
+  // M1 is 1000..1200 (center 1100, pad y 1065..1135).  For upper_y_min of
+  // 1100, 1080, and 1070 the M3 via lands at 1200, 1180, and 1170, leaving a
+  // gap of 30, 10, and 0 (edge-only touch) on M2.
+  for (const int upper_y_min : {1100, 1080, 1070}) {
+    SCOPED_TRACE(upper_y_min);
+    ShapePtr lower = makeShape(1, odb::Rect(0, 1000, 5000, 1200));
+    ShapePtr upper
+        = makeShape(3, odb::Rect(0, upper_y_min, 5000, upper_y_min + 200));
+    Via via(&connect,
+            power_,
+            lower->getRect().intersect(upper->getRect()),
+            lower,
+            upper);
+    odb::dbSWire* wire = makeWire();
+    const std::string log
+        = captureLog([&] { via.writeToDb(wire, block(), {}); });
+    EXPECT_TRUE(via.isFailed());
+    EXPECT_TRUE(wire->getWires().empty());
+    EXPECT_THAT(log, ::testing::HasSubstr("PDN-0227"));
+  }
+}
+
+// Shifting parallel end vias off-center can widen the merged metal on the
+// shared layer beyond what updateSharedLayerWidths saw for concentric pads;
+// recheckConstraints rejects stacks that violate width-conditioned enclosure
+// rules on the upper via.
+TEST_F(TestConnect,
+       ParallelOffsetEndStrapsRecheckMergedSharedLayerUpperViaEnclosure)
+{
+  auto* r12 = addGenerateRule(1, "RULE12");
+  auto* r23 = addGenerateRule(2, "RULE23");
+  // 110 x 50 cut + 10 enc -> 130 x 70 M2 pad (minDXDY = 70 concentric,
+  // 110 after the 40 DBU y shift between strap centers 1050 and 1090).
+  r12->getViaLayerRule(1)->setRect(odb::Rect(-55, -25, 55, 25));
+  r23->getViaLayerRule(1)->setRect(odb::Rect(-55, -25, 55, 25));
+
+  auto* enc_rule = odb::dbTechLayerCutEnclosureRule::create(stack_.cuts[1]);
+  enc_rule->setType(odb::dbTechLayerCutEnclosureRule::DEFAULT);
+  enc_rule->setBelow(true);
+  enc_rule->setWidthValid(true);
+  enc_rule->setFirstOverhang(50);
+  enc_rule->setSecondOverhang(50);
+
+  for (const int rule_min_width : {120, 100}) {
+    SCOPED_TRACE(rule_min_width);
+    enc_rule->setMinWidth(rule_min_width);
+    Connect connect(grid_, m(1), m(3));
+    connect.setMaxColumns(1);
+    ShapePtr lower = makeShape(1, odb::Rect(0, 1000, 5000, 1100));
+    ShapePtr upper = makeShape(3, odb::Rect(0, 1040, 5000, 1140));
+    Via via(&connect,
+            power_,
+            lower->getRect().intersect(upper->getRect()),
+            lower,
+            upper);
+    odb::dbSWire* wire = makeWire();
+    const std::string log
+        = captureLog([&] { via.writeToDb(wire, block(), {}); });
+    if (rule_min_width == 120) {
+      EXPECT_FALSE(via.isFailed());
+      EXPECT_EQ(placedVias(wire).size(), 2u);
+    } else {
+      EXPECT_TRUE(via.isFailed());
+      EXPECT_TRUE(wire->getWires().empty());
+      EXPECT_THAT(log, ::testing::HasSubstr("PDN-0227"));
+    }
+  }
+}
+
+// Same merged-metal enclosure recheck for the lower via landing on the shared
+// layer from below.
+TEST_F(TestConnect,
+       ParallelOffsetEndStrapsRecheckMergedSharedLayerLowerViaEnclosure)
+{
+  auto* r12 = addGenerateRule(1, "RULE12");
+  auto* r23 = addGenerateRule(2, "RULE23");
+  r12->getViaLayerRule(1)->setRect(odb::Rect(-55, -25, 55, 25));
+  r23->getViaLayerRule(1)->setRect(odb::Rect(-55, -25, 55, 25));
+
+  auto* enc_rule = odb::dbTechLayerCutEnclosureRule::create(stack_.cuts[0]);
+  enc_rule->setType(odb::dbTechLayerCutEnclosureRule::DEFAULT);
+  enc_rule->setAbove(true);
+  enc_rule->setWidthValid(true);
+  enc_rule->setFirstOverhang(50);
+  enc_rule->setSecondOverhang(50);
+
+  for (const int rule_min_width : {120, 100}) {
+    SCOPED_TRACE(rule_min_width);
+    enc_rule->setMinWidth(rule_min_width);
+    Connect connect(grid_, m(1), m(3));
+    connect.setMaxColumns(1);
+    ShapePtr lower = makeShape(1, odb::Rect(0, 1000, 5000, 1100));
+    ShapePtr upper = makeShape(3, odb::Rect(0, 1040, 5000, 1140));
+    Via via(&connect,
+            power_,
+            lower->getRect().intersect(upper->getRect()),
+            lower,
+            upper);
+    odb::dbSWire* wire = makeWire();
+    const std::string log
+        = captureLog([&] { via.writeToDb(wire, block(), {}); });
+    if (rule_min_width == 120) {
+      EXPECT_FALSE(via.isFailed());
+      EXPECT_EQ(placedVias(wire).size(), 2u);
+    } else {
+      EXPECT_TRUE(via.isFailed());
+      EXPECT_TRUE(wire->getWires().empty());
+      EXPECT_THAT(log, ::testing::HasSubstr("PDN-0227"));
+    }
+  }
+}
+
+// Shifting parallel end vias off-center also rechecks width-conditioned
+// minimum-cut rules against the actual merged shared-layer metal.
+TEST_F(TestConnect, ParallelOffsetEndStrapsRecheckMergedSharedLayerMinCut)
+{
+  auto* r12 = addGenerateRule(1, "RULE12");
+  auto* r23 = addGenerateRule(2, "RULE23");
+  r12->getViaLayerRule(1)->setRect(odb::Rect(-55, -25, 55, 25));
+  r23->getViaLayerRule(1)->setRect(odb::Rect(-55, -25, 55, 25));
+
+  auto* min_cut = odb::dbTechLayerMinCutRule::create(m(2));
+  min_cut->setNumCuts(2);
+
+  for (const int rule_width : {120, 100}) {
+    SCOPED_TRACE(rule_width);
+    min_cut->setWidth(rule_width);
+    Connect connect(grid_, m(1), m(3));
+    connect.setMaxColumns(1);
+    ShapePtr lower = makeShape(1, odb::Rect(0, 1000, 5000, 1100));
+    ShapePtr upper = makeShape(3, odb::Rect(0, 1040, 5000, 1140));
+    Via via(&connect,
+            power_,
+            lower->getRect().intersect(upper->getRect()),
+            lower,
+            upper);
+    odb::dbSWire* wire = makeWire();
+    const std::string log
+        = captureLog([&] { via.writeToDb(wire, block(), {}); });
+    if (rule_width == 120) {
+      EXPECT_FALSE(via.isFailed());
+      EXPECT_EQ(placedVias(wire).size(), 2u);
+    } else {
+      EXPECT_TRUE(via.isFailed());
+      EXPECT_TRUE(wire->getWires().empty());
+      EXPECT_THAT(log, ::testing::HasSubstr("PDN-0227"));
+    }
+  }
+}
+
 }  // namespace
 }  // namespace pdn

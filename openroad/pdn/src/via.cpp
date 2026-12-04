@@ -42,9 +42,12 @@ bool isConditionalCutEnclosureRule(const odb::dbTechLayerCutEnclosureRule* rule)
 }
 
 // Centers the bottom or top via of a multi-layer stack onto its own parallel
-// strap centerline (clamped to the strap overlap) when on the manufacturing
-// grid.
-void alignParallelEndVia(odb::dbTech* tech,
+// strap centerline when on the manufacturing grid, returning true if the
+// coordinate moved.  Clamping to the strap overlap keeps the shifted end via
+// inside the overlap band when the two straps barely overlap; shared-layer pad
+// connectivity and merged-metal rules are verified after generation in
+// DbGenerateStackedVia::generate.
+bool alignParallelEndVia(odb::dbTech* tech,
                          const odb::dbTechLayerDir end_dir,
                          const odb::Rect* lower_rect,
                          const odb::Rect* upper_rect,
@@ -54,7 +57,7 @@ void alignParallelEndVia(odb::dbTech* tech,
 {
   if (lower_rect == nullptr || upper_rect == nullptr
       || !lower_rect->intersects(*upper_rect)) {
-    return;
+    return false;
   }
   const odb::Rect overlap = lower_rect->intersect(*upper_rect);
   const odb::Rect* target = is_bottom ? lower_rect : upper_rect;
@@ -63,18 +66,21 @@ void alignParallelEndVia(odb::dbTech* tech,
       && upper_rect->dx() > upper_rect->dy()) {
     const int cy
         = std::clamp(target->yCenter(), overlap.yMin(), overlap.yMax());
-    if (TechLayer::checkIfManufacturingGrid(tech, cy)) {
+    if (cy != y && TechLayer::checkIfManufacturingGrid(tech, cy)) {
       y = cy;
+      return true;
     }
   } else if (end_dir == odb::dbTechLayerDir::VERTICAL
              && lower_rect->dy() > lower_rect->dx()
              && upper_rect->dy() > upper_rect->dx()) {
     const int cx
         = std::clamp(target->xCenter(), overlap.xMin(), overlap.xMax());
-    if (TechLayer::checkIfManufacturingGrid(tech, cx)) {
+    if (cx != x && TechLayer::checkIfManufacturingGrid(tech, cx)) {
       x = cx;
+      return true;
     }
   }
+  return false;
 }
 
 }  // namespace
@@ -1022,7 +1028,9 @@ DbVia::ViaLayerShape DbGenerateStackedVia::generate(
   ViaLayerShape via_shapes;
 
   DbVia* prev_via = nullptr;
+  bool prev_aligned = false;
   odb::geom::BoostPolygon90Set top_of_previous;
+  std::vector<odb::Rect> prev_top_rects;
   for (size_t i = 0; i < vias_.size(); i++) {
     const auto& via = vias_[i];
     const auto& layer_lower = layers_[i];
@@ -1030,16 +1038,18 @@ DbVia::ViaLayerShape DbGenerateStackedVia::generate(
     int layer_x = x;
     int layer_y = y;
 
+    bool curr_aligned = false;
     if (vias_.size() >= 2 && (i == 0 || i + 1 == vias_.size())
         && layers_.front()->getLayer()->getDirection()
                == layers_.back()->getLayer()->getDirection()) {
-      alignParallelEndVia(block->getTech(),
-                          layers_.front()->getLayer()->getDirection(),
-                          lower_rect,
-                          upper_rect,
-                          i == 0,
-                          layer_x,
-                          layer_y);
+      curr_aligned
+          = alignParallelEndVia(block->getTech(),
+                                layers_.front()->getLayer()->getDirection(),
+                                lower_rect,
+                                upper_rect,
+                                i == 0,
+                                layer_x,
+                                layer_y);
     }
 
     if (layer_lower->getLayer()->getDirection()
@@ -1060,10 +1070,80 @@ DbVia::ViaLayerShape DbGenerateStackedVia::generate(
     via_shapes.middle.insert(via_shapes.top.begin(), via_shapes.top.end());
     via_shapes.top = shapes.top;
 
+    auto ripup_stack = [&]() -> ViaLayerShape {
+      odb::PtrSet<odb::dbSBox> boxes;
+      for (const auto& [rect, box] : via_shapes.bottom) {
+        boxes.insert(box);
+      }
+      for (const auto& [rect, box] : via_shapes.middle) {
+        boxes.insert(box);
+      }
+      for (const auto& [rect, box] : via_shapes.top) {
+        boxes.insert(box);
+      }
+      for (auto* box : boxes) {
+        odb::dbSBox::destroy(box);
+      }
+      const TechLayer tech_layer(*layers_.front());
+      logger->warn(
+          utl::PDN,
+          227,
+          "Removing between {} and {} at ({:.4f} um, {:.4f} um) for {}",
+          layers_.front()->getName(),
+          layers_.back()->getName(),
+          tech_layer.dbuToMicron(layer_x),
+          tech_layer.dbuToMicron(layer_y),
+          wire->getNet()->getName());
+      return {};
+    };
+
     odb::geom::BoostPolygon90Set patch_shapes;
     odb::geom::BoostPolygon90Set total_shape;
     odb::dbTechLayer* add_to_layer = layer_lower->getLayer();
+    const bool end_via_moved = prev_aligned || curr_aligned;
     if (prev_via != nullptr) {
+      if (end_via_moved) {
+        auto pads_overlap = [&]() -> bool {
+          if (prev_top_rects.empty() || shapes.bottom.empty()) {
+            return false;
+          }
+          if (prev_via->requiresPatch() || via->requiresPatch()) {
+            odb::Rect prev_bbox;
+            prev_bbox.mergeInit();
+            for (const odb::Rect& rect : prev_top_rects) {
+              prev_bbox.merge(rect);
+            }
+            odb::Rect curr_bbox;
+            curr_bbox.mergeInit();
+            for (const auto& [rect, box] : shapes.bottom) {
+              curr_bbox.merge(rect);
+            }
+            return prev_bbox.overlaps(curr_bbox);
+          }
+          for (const odb::Rect& top_rect : prev_top_rects) {
+            const bool touches
+                = std::ranges::any_of(shapes.bottom, [&](const auto& pair) {
+                    return top_rect.overlaps(pair.first);
+                  });
+            if (!touches) {
+              return false;
+            }
+          }
+          for (const auto& [bot_rect, box] : shapes.bottom) {
+            const bool touches = std::ranges::any_of(
+                prev_top_rects,
+                [&](const odb::Rect& rect) { return bot_rect.overlaps(rect); });
+            if (!touches) {
+              return false;
+            }
+          }
+          return true;
+        };
+        if (!pads_overlap()) {
+          return ripup_stack();
+        }
+      }
+
       odb::geom::BoostPolygon90Set bottom_of_current;
       for (const auto& [shape, box] : shapes.bottom) {
         bottom_of_current.insert(odb::geom::toPolygon90(shape));
@@ -1100,44 +1180,29 @@ DbVia::ViaLayerShape DbGenerateStackedVia::generate(
       // find shapes that touch "left-over" shapes from the xor
       patch_shapes = patch_shapes.interact(patch_shapes ^ combine_layer);
       total_shape = patch_shapes + combine_layer;
+
+      if (!patch_shapes.empty() || end_via_moved) {
+        std::vector<odb::geom::BoostPolygon90WithHoles> merged_polys;
+        total_shape.get_polygons(merged_polys);
+        for (const auto& poly : merged_polys) {
+          const odb::Rect merged_rect = odb::geom::getEnclosingRect(poly);
+          if (via->hasGenerator()
+              && !via->getGenerator()->recheckConstraints(
+                  merged_rect,
+                  /*bottom=*/true,
+                  /*check_enclosure=*/end_via_moved)) {
+            return ripup_stack();
+          }
+          if (end_via_moved && prev_via->hasGenerator()
+              && !prev_via->getGenerator()->recheckConstraints(
+                  merged_rect, /*bottom=*/false, /*check_enclosure=*/true)) {
+            return ripup_stack();
+          }
+        }
+      }
     }
 
     if (!patch_shapes.empty()) {
-      if (via->hasGenerator()) {
-        const odb::Rect patch_shape_rect
-            = odb::geom::getEnclosingRect(total_shape);
-
-        auto* generator = via->getGenerator();
-        if (!generator->recheckConstraints(patch_shape_rect, true)) {
-          // failed recheck, need to ripup entire stack
-          odb::PtrSet<odb::dbSBox> shapes;
-          for (const auto& [rect, box] : via_shapes.bottom) {
-            shapes.insert(box);
-          }
-          for (const auto& [rect, box] : via_shapes.middle) {
-            shapes.insert(box);
-          }
-          for (const auto& [rect, box] : via_shapes.top) {
-            shapes.insert(box);
-          }
-          for (auto* box : shapes) {
-            odb::dbSBox::destroy(box);
-          }
-          const TechLayer tech_layer(*layers_.front());
-          logger->warn(
-              utl::PDN,
-              227,
-              "Removing between {} and {} at ({:.4f} um, {:.4f} um) for {}",
-              layers_.front()->getName(),
-              layers_.back()->getName(),
-              tech_layer.dbuToMicron(layer_x),
-              tech_layer.dbuToMicron(layer_y),
-              wire->getNet()->getName());
-
-          return {};
-        }
-      }
-
       for (const odb::Rect& patch_rect :
            odb::geom::extractRectangles(patch_shapes)) {
         // add patch metal on layers between the bottom and top of the via stack
@@ -1148,9 +1213,12 @@ DbVia::ViaLayerShape DbGenerateStackedVia::generate(
     }
 
     prev_via = via.get();
+    prev_aligned = curr_aligned;
     top_of_previous.clear();
+    prev_top_rects.clear();
     for (const auto& [shape, box] : shapes.top) {
       top_of_previous.insert(odb::geom::toPolygon90(shape));
+      prev_top_rects.push_back(shape);
     }
   }
 
@@ -1440,7 +1508,9 @@ void ViaGenerator::determineCutClass()
   }
 }
 
-bool ViaGenerator::recheckConstraints(const odb::Rect& rect, bool bottom)
+bool ViaGenerator::recheckConstraints(const odb::Rect& rect,
+                                      bool bottom,
+                                      bool check_enclosure)
 {
   odb::Rect saved_rect;
   if (bottom) {
@@ -1451,7 +1521,14 @@ bool ViaGenerator::recheckConstraints(const odb::Rect& rect, bool bottom)
     upper_rect_ = rect;
   }
 
-  const bool pass = checkConstraints(true, true, false);
+  bool pass = checkConstraints(true, false, false);
+  if (pass) {
+    pass = bottom ? checkMinCuts(getBottomLayer(), getLowerWidth())
+                  : checkMinCuts(getTopLayer(), getUpperWidth());
+  }
+  if (pass && check_enclosure) {
+    pass = checkMinEnclosure(bottom, !bottom);
+  }
 
   if (bottom) {
     lower_rect_ = saved_rect;

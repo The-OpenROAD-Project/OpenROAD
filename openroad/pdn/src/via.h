@@ -518,7 +518,9 @@ class ViaGenerator
   int getGeneratorWidth(bool bottom) const;
   int getGeneratorHeight(bool bottom) const;
 
-  bool recheckConstraints(const odb::Rect& rect, bool bottom);
+  bool recheckConstraints(const odb::Rect& rect,
+                          bool bottom,
+                          bool check_enclosure = false);
 
   bool canCache() const { return can_cache_; }
 
