@@ -63,6 +63,14 @@ class SaveImageTest : public tst::Nangate45Fixture
     tile_gen_->eagerInit();
   }
 
+  // Swaps the fixture's design for a chip holding an empty block `name`.
+  void replaceWithEmptyBlock(const char* name)
+  {
+    odb::dbChip::destroy(chip_);
+    chip_ = odb::dbChip::create(getDb(), getDb()->getTech());
+    block_ = odb::dbBlock::create(chip_, name);
+  }
+
   odb::dbInst* placeInst(const char* master_name,
                          const char* inst_name,
                          int x,
@@ -554,10 +562,7 @@ TEST_F(SaveImageTest, VisibilityPinsOff)
 
 TEST_F(SaveImageTest, EmptyDesign)
 {
-  // Create a fresh block with no instances.
-  odb::dbChip::destroy(chip_);
-  chip_ = odb::dbChip::create(getDb(), getDb()->getTech());
-  block_ = odb::dbBlock::create(chip_, "empty");
+  replaceWithEmptyBlock("empty");
   block_->setDefUnits(lib_->getTech()->getLefUnits());
   block_->setDieArea(odb::Rect(0, 0, 100000, 100000));
   makeTileGen();
@@ -649,9 +654,7 @@ TEST_F(SaveImageTest, HairlineStrokesKeepTheirWidth)
 // the step between the two scales.
 TEST_F(SaveImageTest, DieOutlineSurvivesEveryWidth)
 {
-  odb::dbChip::destroy(chip_);
-  chip_ = odb::dbChip::create(getDb(), getDb()->getTech());
-  block_ = odb::dbBlock::create(chip_, "outline_only");
+  replaceWithEmptyBlock("outline_only");
   block_->setDefUnits(lib_->getTech()->getLefUnits());
   block_->setDieArea(odb::Rect(0, 0, 100000, 100000));
   makeTileGen();
@@ -686,9 +689,7 @@ TEST_F(SaveImageTest, DieOutlineSurvivesEveryWidth)
 TEST_F(SaveImageTest, NothingToFrameRaisesAnError)
 {
   // Neither a die area nor a shape to fall back on.
-  odb::dbChip::destroy(chip_);
-  chip_ = odb::dbChip::create(getDb(), getDb()->getTech());
-  block_ = odb::dbBlock::create(chip_, "bare");
+  replaceWithEmptyBlock("bare");
   makeTileGen();
 
   EXPECT_ANY_THROW(
@@ -712,6 +713,192 @@ TEST_F(SaveImageTest, ThinRegionAtHighScaleIsClamped)
   EXPECT_GE(w, 1);
   EXPECT_LE(h, 16384);
   EXPECT_EQ(rgba.size(), static_cast<std::size_t>(w) * h * 4);
+}
+
+// True when every pixel of `rgba` is `color`.
+bool allPixelsAre(const std::vector<unsigned char>& rgba, const Color& color)
+{
+  for (std::size_t i = 0; i + 3 < rgba.size(); i += 4) {
+    if (rgba[i] != color.r || rgba[i + 1] != color.g || rgba[i + 2] != color.b
+        || rgba[i + 3] != color.a) {
+      return false;
+    }
+  }
+  return true;
+}
+
+constexpr Color kTestBackground{.r = 10, .g = 20, .b = 30, .a = 255};
+
+// Any pixel of add_label's "orange", give or take antialiasing.
+bool hasOrangePixel(const std::vector<unsigned char>& rgba)
+{
+  constexpr int kSlack = 20;
+  const Painter::Color& orange = Painter::kOrange;
+  for (std::size_t i = 0; i + 3 < rgba.size(); i += 4) {
+    if (std::abs(rgba[i] - orange.r) <= kSlack
+        && std::abs(rgba[i + 1] - orange.g) <= kSlack
+        && std::abs(rgba[i + 2] - orange.b) <= kSlack) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The design is (0,0)-(100000,100000).  An area clear of it, on both axes or on
+// one only, is all background.
+TEST_F(SaveImageTest, AreaOutsideTheDesignIsBackground)
+{
+  const odb::Rect areas[] = {
+      odb::Rect(-300000, -300000, -200000, -200000),
+      odb::Rect(200000, 200000, 300000, 300000),
+      odb::Rect(-300000, 0, -200000, 100000),
+  };
+  for (const odb::Rect& area : areas) {
+    SCOPED_TRACE(::testing::Message() << area.xMin() << "," << area.yMin());
+    int w = 0;
+    int h = 0;
+    const std::vector<unsigned char> rgba = tile_gen_->renderImageBuffer(
+        area, 256, 0, {}, kTestBackground, &w, &h);
+    ASSERT_EQ(w, 256);
+    ASSERT_EQ(h, 256);
+    ASSERT_EQ(rgba.size(), 256u * 256 * 4);
+    EXPECT_TRUE(allPixelsAre(rgba, kTestBackground));
+  }
+}
+
+// One DBU at 256 px on a die near the int limit wants zoom 31, past what
+// 1 << z holds in an int.
+TEST_F(SaveImageTest, ZoomIsClampedOnAHugeDie)
+{
+  block_->setDieArea(odb::Rect(0, 0, 2000000000, 2000000000));
+  makeTileGen();
+  int w = 0;
+  int h = 0;
+  const std::vector<unsigned char> rgba = tile_gen_->renderImageBuffer(
+      odb::Rect(0, 0, 1, 1), 256, 0, {}, kTestBackground, &w, &h);
+  EXPECT_EQ(w, 256);
+  EXPECT_EQ(h, 256);
+  EXPECT_EQ(rgba.size(), 256u * 256 * 4);
+}
+
+// An explicit area over a design with nothing in it, so no extent to put a tile
+// grid on, is all background.
+TEST_F(SaveImageTest, ExplicitAreaWithNothingToFrameIsBackground)
+{
+  replaceWithEmptyBlock("bare");
+  makeTileGen();
+
+  int w = 0;
+  int h = 0;
+  const std::vector<unsigned char> rgba = tile_gen_->renderImageBuffer(
+      odb::Rect(0, 0, 1000, 1000), 64, 0, {}, kTestBackground, &w, &h);
+  EXPECT_EQ(w, 64);
+  EXPECT_EQ(h, 64);
+  EXPECT_TRUE(allPixelsAre(rgba, kTestBackground));
+}
+
+// An empty block reports a (0,0,0,0) bbox, which Gui::saveImage leaves out;
+// save_image -web has to frame the same die.
+TEST_F(SaveImageTest, ZeroAreaFramesTheDieOfAnEmptyBlock)
+{
+  replaceWithEmptyBlock("bare");
+  block_->setDieArea(odb::Rect(10000, 10000, 20000, 20000));
+  makeTileGen();
+  EXPECT_EQ(tile_gen_->getFitBounds(), odb::Rect(10000, 10000, 20000, 20000));
+
+  int w = 0;
+  int h = 0;
+  tile_gen_->renderImageBuffer(
+      odb::Rect(), 0, /*dbu_per_pixel=*/100, {}, kTestBackground, &w, &h);
+  // The die plus 5% of its side on each edge, as Gui::saveImage frames it.
+  EXPECT_EQ(w, 110);
+  EXPECT_EQ(h, 110);
+
+  block_->setDieArea(odb::Rect(0, 0, 0, 0));
+  makeTileGen();
+  EXPECT_EQ(tile_gen_->getFitBounds(), odb::Rect());
+}
+
+// A 100 DBU design and an area reaching 2e9 DBU past it: at z = 0 the crop
+// offsets come to billions of tile pixels, past an int.
+TEST_F(SaveImageTest, FarAreaOverATinyDesignStaysInRange)
+{
+  replaceWithEmptyBlock("tiny");
+  block_->setDieArea(odb::Rect(0, 0, 100, 100));
+  makeTileGen();
+
+  int w = 0;
+  int h = 0;
+  std::vector<unsigned char> rgba = tile_gen_->renderImageBuffer(
+      odb::Rect(-2000000000, -2000000000, 100, 100),
+      0,
+      0,
+      {},
+      kTestBackground,
+      &w,
+      &h);
+  ASSERT_EQ(w, 1024);
+  ASSERT_EQ(h, 1024);
+  // The design falls inside the top-right pixel; every other one is empty.
+  rgba.erase(rgba.begin() + (w - 1) * 4, rgba.begin() + w * 4);
+  EXPECT_TRUE(allPixelsAre(rgba, kTestBackground));
+}
+
+// add_label takes the Qt gui's colors: "orange" is a name, not hex digits, and
+// a name nobody knows is an error rather than a silent white.
+TEST_F(SaveImageTest, LabelTakesTheQtColors)
+{
+  WebServer server(getDb(), /*sta=*/nullptr, getLogger(), /*interp=*/nullptr);
+  server.addLabel(50000, 50000, "WWW", "center", "orange", 64, "");
+  const std::string path = tempPng("orange_label");
+  server.saveImage(path, 0, 0, 0, 0, /*width_px=*/512, /*dbu_per_pixel=*/0, {});
+
+  unsigned w = 0;
+  unsigned h = 0;
+  EXPECT_TRUE(hasOrangePixel(decodePngFile(path, w, h)));
+
+  EXPECT_ANY_THROW(server.addLabel(0, 0, "x", "center", "nope", 0, ""));
+  EXPECT_NO_THROW(server.addLabel(0, 0, "y", "center", "", 0, ""));
+}
+
+// The tile grid is a square on the design's lower-left corner, so over a wide
+// design it reaches far above the die.  A label is drawn on it, and past it.
+TEST_F(SaveImageTest, LabelAboveAWideDesignIsDrawn)
+{
+  block_->setDieArea(odb::Rect(0, 0, 100000, 10000));
+  WebServer server(getDb(), /*sta=*/nullptr, getLogger(), /*interp=*/nullptr);
+  server.addLabel(50000, 60000, "WWW", "center", "orange", 64, "");
+  server.addLabel(50000, 160000, "WWW", "center", "orange", 64, "");
+  // Clear of the design, across it, and clear of the tile grid.
+  for (const odb::Rect& area : {odb::Rect(0, 40000, 100000, 80000),
+                                odb::Rect(0, 0, 100000, 80000),
+                                odb::Rect(0, 140000, 100000, 180000)}) {
+    const std::string path = tempPng("label_above");
+    server.saveImage(path,
+                     area.xMin(),
+                     area.yMin(),
+                     area.xMax(),
+                     area.yMax(),
+                     /*width_px=*/512,
+                     /*dbu_per_pixel=*/0,
+                     {});
+    unsigned w = 0;
+    unsigned h = 0;
+    EXPECT_TRUE(hasOrangePixel(decodePngFile(path, w, h))) << area.yMin();
+  }
+}
+
+// odb::Rect's dx() is an int: a region wider than that is refused.
+TEST_F(SaveImageTest, RegionWiderThanAnIntIsAnError)
+{
+  EXPECT_ANY_THROW(
+      tile_gen_->renderImageBuffer(odb::Rect(-1200000000, 0, 1200000000, 1000),
+                                   64,
+                                   0,
+                                   {},
+                                   kTestBackground,
+                                   nullptr,
+                                   nullptr));
 }
 
 TEST_F(SaveImageTest, UnwritablePathRaisesAnError)

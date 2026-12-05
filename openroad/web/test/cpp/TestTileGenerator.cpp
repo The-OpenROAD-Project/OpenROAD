@@ -7,7 +7,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <limits>
 #include <map>
 #include <memory>
@@ -2392,6 +2394,31 @@ TEST_F(TileGeneratorTest, RenderOverlayPngIsEmptyWithNoShapes)
   makeTileGen();
 
   EXPECT_TRUE(tile_gen_->renderOverlayPng(/*width_px=*/512, {}, {}).empty());
+}
+
+// A chiplet 100 times taller than wide, with no top block to add a pin-label
+// margin, still gets an overlay no taller than the image cap.
+TEST_F(TileGeneratorTest, RenderOverlayPngStaysBoundedOnATallDesign)
+{
+  block_->setDieArea(odb::Rect(0, 0, 1000, 100000));
+  makeSharedChipletRoot(getDb(), chip_, /*num_insts=*/1);
+  makeTileGen();
+  const std::vector<ColoredRect> rects
+      = {ColoredRect{.rect = tile_gen_->getBounds(),
+                     .color = Color{.r = 255, .g = 255, .b = 0, .a = 255},
+                     .layer = "",
+                     .filled = true}};
+
+  const auto png = tile_gen_->renderOverlayPng(/*width_px=*/512, rects, {});
+  ASSERT_FALSE(png.empty());
+  unsigned w = 0, h = 0;
+  const auto pixels = decodePng(png, w, h);
+  ASSERT_GT(w, 0u);
+  EXPECT_LE(h, 16384u);
+  const size_t center = 4UL * ((h / 2) * w + w / 2);
+  EXPECT_EQ(pixels[center], 255);
+  EXPECT_EQ(pixels[center + 1], 255);
+  EXPECT_EQ(pixels[center + 2], 0);
 }
 
 // Regression: getPinLocation falls back to the die origin for a null terminal,
@@ -8154,6 +8181,55 @@ TEST_F(LayerExtentsTest, ResponseIsOnTheTileGrid)
   EXPECT_DOUBLE_EQ(e[1].as_double(), 1.0 - (22000 - bounds.yMin()) / side);
   EXPECT_DOUBLE_EQ(e[2].as_double(), (60000 - bounds.xMin()) / side);
   EXPECT_DOUBLE_EQ(e[3].as_double(), 1.0 - (20000 - bounds.yMin()) / side);
+}
+
+// `set_debug_level WEB tile_generator 1` dumps each tile to a file named after
+// the client's layer.  A "../" in that name must not lead out of the private
+// directory the dumps go to under $TMPDIR.  That directory is made once per
+// $TMPDIR, so a repeat of this test finds it already there and clears the old
+// dump first.
+TEST_F(TileGeneratorTest, DebugTileDumpStaysInAPrivateDirectory)
+{
+  namespace fs = std::filesystem;
+  const fs::path tmp = fs::path(::testing::TempDir()) / "tile_dumps";
+  const std::string dump = "tile_.._escape_0_0_0.png";
+  fs::create_directories(tmp);
+  for (const fs::directory_entry& dir : fs::directory_iterator(tmp)) {
+    fs::remove(dir.path() / dump);
+  }
+
+  // TMPDIR is the whole process's, so it goes back however the test ends; the
+  // logger, and so the debug level, is this test's own.
+  struct RestoreTmpdir
+  {
+    std::optional<std::string> value;
+    ~RestoreTmpdir()
+    {
+      if (value.has_value()) {
+        setenv("TMPDIR", value->c_str(), /*overwrite=*/1);
+      } else {
+        unsetenv("TMPDIR");
+      }
+    }
+  };
+  const char* const old_tmpdir = std::getenv("TMPDIR");
+  const RestoreTmpdir restore{old_tmpdir != nullptr
+                                  ? std::optional<std::string>(old_tmpdir)
+                                  : std::nullopt};
+  setenv("TMPDIR", tmp.c_str(), /*overwrite=*/1);
+  getLogger()->setDebugLevel(utl::WEB, "tile_generator", 1);
+
+  makeTileGen();
+  tile_gen_->generateTile("../escape", 0, 0, 0, TileVisibility{});
+
+  const std::vector<fs::path> entries{fs::directory_iterator(tmp),
+                                      fs::directory_iterator()};
+  ASSERT_EQ(entries.size(), 1u);
+  const fs::path& dir = entries.front();
+  EXPECT_TRUE(dir.filename().string().starts_with("openroad-tiles-")) << dir;
+  EXPECT_EQ(fs::status(dir).permissions() & fs::perms::all,
+            fs::perms::owner_all);
+  EXPECT_TRUE(fs::exists(dir / dump)) << dir;
 }
 
 }  // namespace
