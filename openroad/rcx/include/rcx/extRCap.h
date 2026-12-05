@@ -197,11 +197,11 @@ class extDistRCTable
   Array1D<extDistRC*>* computeTable_;
   Array1D<extDistRC*>* measureTableR_[16];
   Array1D<extDistRC*>* computeTableR_[16];  // OPTIMIZE
-  bool measureInR_;
-  int maxDist_;
-  uint32_t distCnt_;
-  uint32_t unit_;
-  utl::Logger* logger_;
+  bool measureInR_ = false;
+  int maxDist_ = 0;
+  uint32_t distCnt_ = 0;
+  uint32_t unit_ = 0;
+  utl::Logger* logger_ = nullptr;
 };
 
 class extDistWidthRCTable
@@ -332,10 +332,10 @@ class extDistWidthRCTable
   extDistRCTable* getRuleTable(uint32_t mou, uint32_t w);
 
  public:
-  bool _ouReadReverse;
-  bool _over;
-  uint32_t _layerCnt;
-  uint32_t _met;
+  bool _ouReadReverse = false;
+  bool _over = false;
+  uint32_t _layerCnt = 0;
+  uint32_t _met = 0;
 
   static constexpr int diagDepth = 32;
 
@@ -346,21 +346,21 @@ class extDistWidthRCTable
   Array1D<uint32_t>* _diagWidthMapTable[diagDepth];
   Array1D<uint32_t>* _diagDistMapTable[diagDepth];
 
-  uint32_t _modulo;
+  uint32_t _modulo = 0;
   int _firstWidth = 0;
   int _lastWidth = -1;
   Array1D<int>* _firstDiagWidth = nullptr;
   Array1D<int>* _lastDiagWidth = nullptr;
   Array1D<int>* _firstDiagDist = nullptr;
   Array1D<int>* _lastDiagDist = nullptr;
-  bool _widthTableAllocFlag;  // if false widthtable is pointer
+  bool _widthTableAllocFlag = false;  // if false widthtable is pointer
 
   extDistRCTable*** _rcDistTable = nullptr;  // per over/under metal, per width
   extDistRCTable***** _rcDiagDistTable = nullptr;
-  uint32_t _metCnt;  // if _over==false _metCnt???
-  uint32_t _widthCnt;
-  uint32_t _diagWidthCnt;
-  uint32_t _diagDistCnt;
+  uint32_t _metCnt = 0;  // if _over==false _metCnt???
+  uint32_t _widthCnt = 0;
+  uint32_t _diagWidthCnt = 0;
+  uint32_t _diagDistCnt = 0;
 
   AthPool<extDistRC>* _rcPoolPtr = nullptr;
   extDistRC* _rc31 = nullptr;
@@ -636,11 +636,11 @@ class extRCModel
   // --------------------------- DKF 092024 -------------------------
 
   // DKF 7/25/2024 -- 3d pattern generation
-  bool _winDirFlat;
-  int _len;
-  int _simVersion;
-  int _maxLevelDist;
-  FILE* _filesFP;
+  bool _winDirFlat = false;
+  int _len = 0;
+  int _simVersion = 0;
+  int _maxLevelDist = 0;
+  FILE* _filesFP = nullptr;
 
   bool measurePatternVar_3D(extMeasure* m,
                             double top_width,
@@ -913,54 +913,54 @@ class extRCModel
   // -------------------------------------- DKF 092024
   // -------------------------------------
 
-  bool _ouReadReverse;
-  uint32_t _layerCnt;
-  char _name[128];
+  bool _ouReadReverse = false;
+  uint32_t _layerCnt = 0;
+  char _name[128]{};
 
-  int _noVariationIndex;
-  uint32_t _modelCnt;
+  int _noVariationIndex = 0;
+  uint32_t _modelCnt = 0;
   Array1D<double>* _dataRateTable;
   Array1D<int>* _dataRateTableMap;
-  extMetRCTable** _modelTable;
-  uint32_t _tmpDataRate;
-  bool _diag;
-  bool _verticalDiag;
-  bool _maxMinFlag;
-  uint32_t _diagModel;
-  uint32_t _metLevel;
+  extMetRCTable** _modelTable = nullptr;
+  uint32_t _tmpDataRate = 0;
+  bool _diag = false;
+  bool _verticalDiag = false;
+  bool _maxMinFlag = false;
+  uint32_t _diagModel = 0;
+  uint32_t _metLevel = 0;
 
-  extRCTable* _resOver;
-  extRCTable* _capOver;
-  extRCTable* _capDiagUnder;
-  extRCTable* _capUnder;
-  AthPool<extDistRC>* _rcPoolPtr;
-  extProcess* _process;
-  char* _ruleFileName;
-  char* _wireFileName;
-  char* _wireDirName;
-  char* _topDir;
-  char* _patternName;
-  Parser* _parser;
-  char* _solverFileName;
+  extRCTable* _resOver = nullptr;
+  extRCTable* _capOver = nullptr;
+  extRCTable* _capDiagUnder = nullptr;
+  extRCTable* _capUnder = nullptr;
+  AthPool<extDistRC>* _rcPoolPtr = nullptr;
+  extProcess* _process = nullptr;
+  char* _ruleFileName = nullptr;
+  char* _wireFileName = nullptr;
+  char* _wireDirName = nullptr;
+  char* _topDir = nullptr;
+  char* _patternName = nullptr;
+  Parser* _parser = nullptr;
+  char* _solverFileName = nullptr;
 
-  FILE* _capLogFP;
+  FILE* _capLogFP = nullptr;
 
-  bool _writeFiles;
-  bool _readSolver;
-  bool _runSolver;
+  bool _writeFiles = false;
+  bool _readSolver = false;
+  bool _runSolver = false;
 
-  bool _readCapLog;
-  char _commentLine[10000];
-  bool _commentFlag;
+  bool _readCapLog = false;
+  char _commentLine[10000]{};
+  bool _commentFlag = false;
 
-  uint32_t* _singlePlaneLayerMap;
+  uint32_t* _singlePlaneLayerMap = nullptr;
 
-  extMain* _extMain;
+  extMain* _extMain = nullptr;
 
   bool OUReverseOrder_{false};
 
  protected:
-  utl::Logger* logger_;
+  utl::Logger* logger_ = nullptr;
 };
 
 class extLenOU  // assume cross-section on the z-direction
@@ -1117,7 +1117,6 @@ class extMeasure
   odb::dbRSeg* getRseg(const char* netname,
                        const char* capMsg,
                        const char* tableEntryName);
-  bool getFirstShape(odb::dbNet* net, odb::dbShape& s);
 
   void swap_coords(SEQ* s);
   uint32_t swap_coords(uint32_t initCnt,
@@ -1173,10 +1172,6 @@ class extMeasure
                              const int bboxUR[2],
                              int met,
                              int s_layout = -1);
-  uint32_t createContextGrid_dir(char* dirName,
-                                 const int bboxLL[2],
-                                 const int bboxUR[2],
-                                 int met);
 
   double getCCfringe(uint32_t lastNode,
                      uint32_t n,
@@ -1563,39 +1558,39 @@ class extMainOptions
  public:
   extMainOptions();
 
-  uint32_t _overDist;
-  uint32_t _underDist;
-  int _met_cnt;
-  int _met;
-  int _underMet;
-  int _overMet;
-  uint32_t _wireCnt;
-  const char* _topDir;
-  const char* _name;
-  const char* _wTable;
-  const char* _sTable;
-  const char* _thTable;
-  const char* _dTable;
+  uint32_t _overDist = 0;
+  uint32_t _underDist = 0;
+  int _met_cnt = 0;
+  int _met = 0;
+  int _underMet = 0;
+  int _overMet = 0;
+  uint32_t _wireCnt = 0;
+  const char* _topDir = nullptr;
+  const char* _name = nullptr;
+  const char* _wTable = nullptr;
+  const char* _sTable = nullptr;
+  const char* _thTable = nullptr;
+  const char* _dTable = nullptr;
 
-  bool _listsFlag;
-  bool _thListFlag;
-  bool _wsListFlag;
-  bool _default_lef_rules;
-  bool _nondefault_lef_rules;
+  bool _listsFlag = false;
+  bool _thListFlag = false;
+  bool _wsListFlag = false;
+  bool _default_lef_rules = false;
+  bool _nondefault_lef_rules = false;
 
-  bool _multiple_widths;
+  bool _multiple_widths = false;
 
-  bool _varFlag;
-  bool _over;
-  bool _overUnder;
-  int _diag;
-  bool _db_only;
-  bool _gen_def_patterns;
+  bool _varFlag = false;
+  bool _over = false;
+  bool _overUnder = false;
+  int _diag = 0;
+  bool _db_only = false;
+  bool _gen_def_patterns = false;
 
-  bool _res_patterns;
+  bool _res_patterns = false;
 
-  odb::dbTech* _tech;
-  odb::dbBlock* _block;
+  odb::dbTech* _tech = nullptr;
+  odb::dbBlock* _block = nullptr;
 
   Array1D<double> _widthTable;
   Array1D<double> _spaceTable;
@@ -1603,15 +1598,15 @@ class extMainOptions
   Array1D<double> _thicknessTable;
   Array1D<double> _gridTable;
 
-  int _ll[2];
-  int _ur[2];
-  uint32_t _len;
-  int _dist;
-  uint32_t _width;
-  uint32_t _dir;
-  extRCModel* _rcModel;
-  uint32_t _layerCnt;
-  bool _v1;
+  int _ll[2]{};
+  int _ur[2]{};
+  uint32_t _len = 0;
+  int _dist = 0;
+  uint32_t _width = 0;
+  uint32_t _dir = 0;
+  extRCModel* _rcModel = nullptr;
+  uint32_t _layerCnt = 0;
+  bool _v1 = false;
 };
 
 class extCorner
@@ -1619,14 +1614,14 @@ class extCorner
  public:
   extCorner();
 
-  char* _name;
-  int _model;
-  int _dbIndex;
-  int _scaledCornerIdx;
-  float _resFactor;
-  float _ccFactor;
-  float _gndFactor;
-  extCorner* _extCornerPtr;
+  char* _name = nullptr;
+  int _model = 0;
+  int _dbIndex = 0;
+  int _scaledCornerIdx = 0;
+  float _resFactor = 0;
+  float _ccFactor = 0;
+  float _gndFactor = 0;
+  extCorner* _extCornerPtr = nullptr;
 };
 // CLEANUP dkf 10302024
 struct LayerDimensionData
@@ -1730,7 +1725,7 @@ class extMain
  public:
   void run();
 
-  extSolverGen* _currentSolverGen;
+  extSolverGen* _currentSolverGen = nullptr;
 
   // v2 -----------------------------------------------------
 
@@ -1865,9 +1860,9 @@ class extMain
   //  uint32_t* _ccContextLength= nullptr;
 
   bool _skip_via_wires = false;
-  float _version;                           // dkf: 06242024
-  int _metal_flag_22;                       // dkf: 06242024
-  uint32_t _wire_extracted_progress_count;  // dkf: 06242024
+  float _version = 0;                           // dkf: 06242024
+  int _metal_flag_22 = 0;                       // dkf: 06242024
+  uint32_t _wire_extracted_progress_count = 0;  // dkf: 06242024
 
   bool _v2 = false;  // new flow dkf: 10302023
 
@@ -2248,13 +2243,10 @@ class extMain
   void removeDgContextArray();
 
   // ruLESgeNf
-  bool getFirstShape(odb::dbNet* net, odb::dbShape& shape);
+  static bool getFirstShape(odb::dbNet* net, odb::dbShape& shape);
   uint32_t writeRules(const char* name, const char* rulesFile);
   uint32_t benchWires(extMainOptions* options);
   uint32_t GenExtRules(const char* rulesFileName);
-  int getExtCornerIndex(odb::dbBlock* block, const char* cornerName);
-
-  void initExtractedCorners(odb::dbBlock* block);
 
   void addDummyCorners(uint32_t cornerCnt);
   static void addDummyCorners(odb::dbBlock* block,
@@ -2680,7 +2672,7 @@ class extMain
   }
 
  private:
-  utl::Logger* logger_;
+  utl::Logger* logger_ = nullptr;
 
   std::string extraction_rules_file_;
 
@@ -2692,32 +2684,32 @@ class extMain
   bool delete_model_at_extraction_{true};
   Array1D<uint32_t> _modelMap;  // TO_TEST
   Array1D<extMetRCTable*> _metRCTable;
-  double _resistanceTable[20][20];
-  double _capacitanceTable[20][20];  // 20 layers by 20 rc models
-  double _minWidthTable[20];
-  uint32_t _minDistTable[20];
-  double _tmpCapTable[20];
-  double _tmpSumCapTable[20];
+  double _resistanceTable[20][20]{};
+  double _capacitanceTable[20][20]{};  // 20 layers by 20 rc models
+  double _minWidthTable[20]{};
+  uint32_t _minDistTable[20]{};
+  double _tmpCapTable[20]{};
+  double _tmpSumCapTable[20]{};
   double* _tmpResTable = new double[10];
   double* _tmpSumResTable = new double[10];
-  int _sumUpdated;
+  int _sumUpdated = 0;
 
   odb::dbDatabase* _db = nullptr;
   odb::dbTech* _tech = nullptr;
   odb::dbBlock* _block = nullptr;
-  uint32_t _blockId;
+  uint32_t _blockId = 0;
   extSpef* _spef = nullptr;
   bool _writeNameMap = true;
   bool _fullIncrSpef = false;
   bool _noFullIncrSpef = false;
   char* _origSpefFilePrefix = nullptr;
   char* _newSpefFilePrefix = nullptr;
-  uint32_t _bufSpefCnt;
+  uint32_t _bufSpefCnt = 0;
   bool _incrNoBackSlash = false;
   uint32_t _cornerCnt = 0;
-  uint32_t _extDbCnt;
+  uint32_t _extDbCnt = 0;
 
-  int _remote;
+  int _remote = 0;
   bool _extracted = false;
   bool _allNet = false;
 
@@ -2726,10 +2718,10 @@ class extMain
   uint32_t _ccUp = 0;
   uint32_t _couplingFlag = 0;
   bool _rotatedGs = false;
-  int _ccMinX;
-  int _ccMinY;
-  int _ccMaxX;
-  int _ccMaxY;
+  int _ccMinX = 0;
+  int _ccMinY = 0;
+  int _ccMaxX = 0;
+  int _ccMaxY = 0;
   double _mergeResBound = 0.0;
   bool _mergeViaRes = false;
   const char* target_nets_names_{nullptr};
@@ -2744,7 +2736,7 @@ class extMain
   double _gndcFactor = 1.0;
   bool _gndcModify = false;
 
-  float _netGndcCalibFactor;
+  float _netGndcCalibFactor = 0;
   bool _netGndcCalibration = false;
 
   bool _useDbSdb = false;
@@ -2755,23 +2747,23 @@ class extMain
 
   uint32_t _dbPowerId = 1;
   uint32_t _dbSignalId = 2;
-  uint32_t _rSegId;
+  uint32_t _rSegId = 0;
   uint32_t _ccSegId = 3;
 
   uint32_t _ccNoPowerSource = 0;
   uint32_t _ccNoPowerTarget = 0;
-  int _x1;
-  int _y1;
-  int _x2;
-  int _y2;
+  int _x1 = 0;
+  int _y1 = 0;
+  int _x2 = 0;
+  int _y2 = 0;
 
   double _coupleThreshold = 0.1;  // fF
 
-  uint32_t _totCCcnt;
-  uint32_t _totSmallCCcnt;
-  uint32_t _totBigCCcnt;
-  uint32_t _totSignalSegCnt;
-  uint32_t _totSegCnt;
+  uint32_t _totCCcnt = 0;
+  uint32_t _totSmallCCcnt = 0;
+  uint32_t _totBigCCcnt = 0;
+  uint32_t _totSignalSegCnt = 0;
+  uint32_t _totSegCnt = 0;
 
   bool _noModelRC = false;
   extRCModel* _currentModel = nullptr;
@@ -2784,12 +2776,12 @@ class extMain
   AthPool<SEQ>* _seqPool = nullptr;
 
   Array1D<SEQ*>*** _dgContextArray = nullptr;
-  uint32_t _dgContextDepth;
-  uint32_t _dgContextPlanes;
-  uint32_t _dgContextTracks;
-  uint32_t _dgContextBaseLvl;
-  int _dgContextLowLvl;
-  int _dgContextHiLvl;
+  uint32_t _dgContextDepth = 0;
+  uint32_t _dgContextPlanes = 0;
+  uint32_t _dgContextTracks = 0;
+  uint32_t _dgContextBaseLvl = 0;
+  int _dgContextLowLvl = 0;
+  int _dgContextHiLvl = 0;
   uint32_t* _dgContextBaseTrack = nullptr;
   int* _dgContextLowTrack = nullptr;
   int* _dgContextHiTrack = nullptr;
@@ -2797,7 +2789,7 @@ class extMain
 
   Array1D<int>** _ccContextArray = nullptr;
   Array1D<int>** _ccMergedContextArray = nullptr;
-  uint32_t _ccContextPlanes;
+  uint32_t _ccContextPlanes = 0;
 
   uint32_t _extRun = 0;
   odb::dbExtControl* _prevControl = nullptr;
@@ -2815,21 +2807,21 @@ class extMain
 
   std::unique_ptr<GridTable> _search;
 
-  int _noVariationIndex;
+  int _noVariationIndex = 0;
 
   friend class extMeasure;
 
   float _previous_percent_extracted = 0;
 
-  double _minCapTable[64][64];
-  double _maxCapTable[64][64];
-  double _minResTable[64][64];
-  double _maxResTable[64][64];
+  double _minCapTable[64][64]{};
+  double _maxCapTable[64][64]{};
+  double _minResTable[64][64]{};
+  double _maxResTable[64][64]{};
 
  public:
   bool _lef_res = false;
   std::string _tmpLenStats;
-  int _last_node_xy[2];
+  int _last_node_xy[2]{};
   bool _wireInfra = false;
   odb::Rect _extMaxRect;
 

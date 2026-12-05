@@ -77,8 +77,10 @@ uint32_t extMain::GenExtRules(const char* rulesFileName)
   sprintf(buff, "%s.log", rulesFileName);
   FILE* logFP = fopen(buff, "w");
 
-  Parser* p = new Parser(logger_);
-  Parser* w = new Parser(logger_);
+  Parser p_parser(logger_);
+  Parser w_parser(logger_);
+  Parser* p = &p_parser;
+  Parser* w = &w_parser;
 
   int prev_sep = 0;
   int prev_width = 0;
@@ -96,7 +98,7 @@ uint32_t extMain::GenExtRules(const char* rulesFileName)
     uint32_t viaCnt = 0;
     uint32_t len = 0;
     uint32_t layerCnt = 0;
-    uint32_t layerTable[20];
+    uint32_t layerTable[20] = {};
 
     net->getNetStats(wireCnt, viaCnt, len, layerCnt, layerTable);
     uint32_t wcnt = p->mkWords(netName, "_");
@@ -482,26 +484,8 @@ uint32_t extRCModel::benchDB_WS(extMainOptions* opt, extMeasure* measure)
       widthTable->add(w);
     }
   } else if (opt->_nondefault_lef_rules) {
+    // Patterns for non-default rules are not supported.
     return 0;
-    wTable->resetCnt();
-    sTable->resetCnt();
-    dbSet<odb::dbTechNonDefaultRule> nd_rules
-        = opt->_tech->getNonDefaultRules();
-    dbSet<odb::dbTechNonDefaultRule>::iterator nditr;
-    odb::dbTechLayerRule* tst_rule;
-    //		odb::dbTechNonDefaultRule  *wdth_rule = nullptr;
-
-    for (nditr = nd_rules.begin(); nditr != nd_rules.end(); ++nditr) {
-      tst_rule = (*nditr)->getLayerRule(layer);
-      if (tst_rule == nullptr) {
-        continue;
-      }
-
-      double w = tst_rule->getWidth();
-      double s = tst_rule->getSpacing();
-      wTable->add(w);
-      sTable->add(s);
-    }
   } else {
     if (measure->_diag) {
       spaceTable->add(0.0);
@@ -773,7 +757,6 @@ int extRCModel::writeBenchWires_DB(extMeasure* measure)
   uint32_t WW2 = measure->_w2_nm;
   uint32_t SS2 = measure->_s2_nm;
 
-  uint32_t base;
   if (n > 1) {
     cnt++;
     measure->createNetSingleWire(_wireDirName, idCnt, WW, s_layout);
@@ -782,7 +765,6 @@ int extRCModel::writeBenchWires_DB(extMeasure* measure)
     cnt++;
     if (!measure->_diag) {
       measure->createNetSingleWire(_wireDirName, idCnt, WW, SS1);
-      base = measure->_ll[measure->_dir] + WW / 2;
       idCnt++;
       cnt++;
       measure->createNetSingleWire(_wireDirName, idCnt, WW2, SS2);
@@ -814,7 +796,6 @@ int extRCModel::writeBenchWires_DB(extMeasure* measure)
       measure->createNetSingleWire(_wireDirName, 2, w_layout, s_layout);
       idCnt++;
     }
-    base = measure->_ll[measure->_dir] + WW / 2;
     cnt++;
     measure->createNetSingleWire(
         _wireDirName, 3, WW2, SS2);  // SS2 = variable spacing
@@ -827,39 +808,6 @@ int extRCModel::writeBenchWires_DB(extMeasure* measure)
     }
   }
 
-  if (measure->_diag) {
-    return cnt;
-
-    int met;
-    if (measure->_overMet > 0) {
-      met = measure->_overMet;
-    } else if (measure->_underMet > 0) {
-      met = measure->_underMet;
-    }
-
-    double minWidth = measure->_minWidth;
-    double minSpace = measure->_minSpace;
-    double min_pitch = minWidth + minSpace;
-    measure->clean2dBoxTable(met, false);
-    int i;
-    uint32_t begin
-        = base - ceil(measure->_seff * 1000) + ceil(minWidth * 1000) / 2;
-    for (i = 0; i < n + 1; i++) {
-      measure->createDiagNetSingleWire(_wireDirName,
-                                       idCnt,
-                                       begin,
-                                       ceil(1000 * minWidth),
-                                       ceil(1000 * minSpace),
-                                       measure->_dir);
-      begin -= ceil(min_pitch * 1000);
-      idCnt++;
-    }
-    measure->_ur[measure->_dir] += grid_gap_cnt * (w_layout + s_layout);
-    return cnt;
-  }
-  bool grid_context = true;
-  bool grid_context_same_dir = false;
-
   int cntx_dist = -1;  // -1 means min sep
 
   int extend_blockage = (measure->_minWidth + measure->_minSpace);
@@ -870,18 +818,11 @@ int extRCModel::writeBenchWires_DB(extMeasure* measure)
   bboxLL[0] -= extend_blockage;
   bboxLL[1] -= extend_blockage;
 
-  if (grid_context && (measure->_underMet > 0 || measure->_overMet > 0)) {
-    if (!grid_context_same_dir) {
-      measure->createContextGrid(
-          _wireDirName, bboxLL, bboxUR, measure->_underMet, cntx_dist);
-      measure->createContextGrid(
-          _wireDirName, bboxLL, bboxUR, measure->_overMet, cntx_dist);
-    } else {
-      measure->createContextGrid_dir(
-          _wireDirName, bboxLL, bboxUR, measure->_underMet);
-      measure->createContextGrid_dir(
-          _wireDirName, bboxLL, bboxUR, measure->_overMet);
-    }
+  if (measure->_underMet > 0 || measure->_overMet > 0) {
+    measure->createContextGrid(
+        _wireDirName, bboxLL, bboxUR, measure->_underMet, cntx_dist);
+    measure->createContextGrid(
+        _wireDirName, bboxLL, bboxUR, measure->_overMet, cntx_dist);
   } else {
     double pitchMult = 1.0;
 
@@ -1012,7 +953,6 @@ uint32_t extMeasure::createContextGrid(char* dirName,
   int ll[2] = {bboxLL[0], bboxLL[1]};
 
   int ur[2];
-  ll[!this->_dir] = ll[!this->_dir];
   ll[this->_dir] = ll[this->_dir] - half_width;
   ur[!this->_dir] = ll[!this->_dir];
   ur[this->_dir] = bboxUR[this->_dir] + half_width;
@@ -1030,43 +970,8 @@ uint32_t extMeasure::createContextGrid(char* dirName,
   return xcnt;
 }
 
-uint32_t extMeasure::createContextGrid_dir(char* dirName,
-                                           const int bboxLL[2],
-                                           const int bboxUR[2],
-                                           int met)
-{
-  if (met <= 0) {
-    return 0;
-  }
-
-  dbTechLayer* layer = this->_create_net_util.getRoutingLayer()[met];
-  uint32_t ww = layer->getWidth();
-  uint32_t sp = layer->getSpacing();
-  if (sp == 0) {
-    sp = layer->getPitch() - ww;
-  }
-  uint32_t half_width = sp / 2;
-
-  uint32_t dir = this->_dir;
-
-  int ll[2] = {bboxLL[0], bboxLL[1]};
-  int ur[2];
-  ur[dir] = ll[dir];
-  ur[!dir] = bboxUR[!dir];
-
-  ll[!this->_dir] = ll[!this->_dir] - half_width;
-  ur[!this->_dir] = ll[!this->_dir] + half_width;
-
-  int xcnt = 1;
-  while (ur[dir] <= bboxUR[dir]) {
-    this->createNetSingleWire_cntx(met, dirName, xcnt++, dir, ll, ur, 0);
-  }
-  return xcnt;
-}
 int extRCModel::writeBenchWires_DB_diag(extMeasure* measure)
 {
-  bool lines_3 = true;
-  bool lines_2 = true;
   int diag_width = 0;
   int diag_space = 0;
   dbTechLayer* layer
@@ -1088,24 +993,10 @@ int extRCModel::writeBenchWires_DB_diag(extMeasure* measure)
   uint32_t grid_gap_cnt = 20;
 
   int gap = grid_gap_cnt * (measure->_minWidth + measure->_minSpace);
-  // does NOT work measure->_ll[!measure->_dir] += gap;
-  // measure->_ur[1] += gap;
-  int bboxLL[2];
-  bboxLL[measure->_dir] = measure->_ur[measure->_dir];
-  bboxLL[!measure->_dir] = measure->_ll[!measure->_dir];
-
   measure->clean2dBoxTable(measure->_met, false);
 
-  uint32_t idCnt = 1;
-  if (!lines_3) {
-    measure->createNetSingleWire(
-        _wireDirName,
-        idCnt,
-        diag_width,
-        diag_space,
-        measure->_dir);  // 0 to force min width and spacing
-  }
-  idCnt++;
+  // Wire 1 is not created; the pattern starts at wire 2.
+  uint32_t idCnt = 2;
 
   uint32_t SS1;
   //	if (measure->_diag)
@@ -1118,66 +1009,17 @@ int extRCModel::writeBenchWires_DB_diag(extMeasure* measure)
   idCnt++;
 
   uint32_t ss2 = SS1;
-  int SS4 = measure->_s_nm;  // wire #4
   if (measure->_s_nm == 0) {
     ss2 = 0;
-    SS4 = measure->_minSpace;
   }
 
   measure->_met = munder;
   measure->createNetSingleWire(
       _wireDirName, idCnt, measure->_w_nm, ss2, measure->_dir);
   idCnt++;
-  measure->_met = mover;
-
-  if (!lines_2) {
-    measure->createNetSingleWire(
-        _wireDirName, idCnt, diag_width, SS4, measure->_dir);
-    idCnt++;
-  }
-  if (!lines_3) {
-    measure->createNetSingleWire(
-        _wireDirName, idCnt, diag_width, diag_space, measure->_dir);
-    idCnt++;
-  }
-
   measure->_met = munder;
   measure->_overMet = mover;
 
-  bool grid_context = false;
-
-  int extend_blockage = (measure->_minWidth + measure->_minSpace);
-  int bboxUR[2]
-      = {measure->_ur[0] + extend_blockage, measure->_ur[1] + extend_blockage};
-  bboxLL[0] -= extend_blockage;
-  bboxLL[1] -= extend_blockage;
-
-  if (grid_context) {
-    if (measure->_underMet > 0 || measure->_overMet > 0) {
-      measure->createContextGrid(
-          _wireDirName, bboxLL, bboxUR, measure->_underMet);
-      measure->createContextGrid(
-          _wireDirName, bboxLL, bboxUR, measure->_overMet);
-    } else {
-      double pitchMult = 1.0;
-
-      measure->clean2dBoxTable(measure->_underMet, true);
-      measure->createContextObstruction(_wireDirName,
-                                        bboxLL[0],
-                                        bboxLL[1],
-                                        bboxUR,
-                                        measure->_underMet,
-                                        pitchMult);
-
-      measure->clean2dBoxTable(measure->_overMet, true);
-      measure->createContextObstruction(_wireDirName,
-                                        bboxLL[0],
-                                        bboxLL[1],
-                                        bboxUR,
-                                        measure->_overMet,
-                                        pitchMult);
-    }
-  }
   measure->_ur[measure->_dir] += gap;
 
   int main_xlo, main_ylo, main_xhi, main_yhi;

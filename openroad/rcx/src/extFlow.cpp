@@ -1232,8 +1232,9 @@ uint32_t extMain::couplingFlow(Rect& extRect,
 
       stepNum++;
       totalWiresExtracted += processWireCnt;
-      float percent_extracted
-          = lround(100.0 * (1.0 * totalWiresExtracted / totWireCnt));
+      const double fraction_extracted
+          = totWireCnt > 0 ? 1.0 * totalWiresExtracted / totWireCnt : 0.0;
+      float percent_extracted = lround(100.0 * fraction_extracted);
 
       if ((totWireCnt > 0) && (totalWiresExtracted > 0)
           && (((totWireCnt == totalWiresExtracted)
@@ -1242,7 +1243,7 @@ uint32_t extMain::couplingFlow(Rect& extRect,
         logger_->info(RCX,
                       442,
                       "{:d}% of {:d} wires extracted",
-                      (int) (100.0 * (1.0 * totalWiresExtracted / totWireCnt)),
+                      (int) (100.0 * fraction_extracted),
                       totWireCnt);
 
         _previous_percent_extracted = percent_extracted;

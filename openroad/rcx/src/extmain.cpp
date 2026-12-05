@@ -56,31 +56,6 @@ void extMain::addDummyCorners(dbBlock* block, uint32_t cnt, utl::Logger* logger)
   tmiExt->addDummyCorners(cnt);
 }
 
-void extMain::initExtractedCorners(dbBlock* block)
-{
-  extMain* tmiExt = (extMain*) block->getExtmi();
-  if (tmiExt == nullptr) {
-    tmiExt = new extMain;
-    tmiExt->init((dbDatabase*) block->getDataBase(), logger_);
-  }
-  if (tmiExt->_processCornerTable) {
-    return;
-  }
-  tmiExt->getPrevControl();
-  tmiExt->getExtractedCorners();
-}
-
-int extMain::getExtCornerIndex(dbBlock* block, const char* cornerName)
-{
-  extMain* tmiExt = (extMain*) block->getExtmi();
-  if (tmiExt == nullptr) {
-    tmiExt = new extMain;
-    tmiExt->init((dbDatabase*) block->getDataBase(), logger_);
-  }
-  int idx = tmiExt->getDbCornerIndex(cornerName);
-  return idx;
-}
-
 void extMain::adjustRC(double resFactor, double ccFactor, double gndcFactor)
 {
   if (!_block) {
@@ -111,15 +86,12 @@ void extMain::setupMapping(uint32_t itermCnt1)
     return;
   }
   uint32_t btermCnt = 0;
-  if ((itermCnt == 0) && (_block != nullptr)) {
+  if (itermCnt == 0) {
     btermCnt = _block->getBTerms().size();
     btermCnt = getMultiples(btermCnt, 1024);
 
     itermCnt = _block->getITerms().size();
     itermCnt = getMultiples(itermCnt, 1024);
-  } else if (itermCnt == 0) {
-    btermCnt = 512;
-    itermCnt = 64000;
   }
   _btermTable = new Array1D<int>(btermCnt);
   _itermTable = new Array1D<int>(itermCnt);
@@ -156,11 +128,7 @@ void extMain::initDgContextArray()
   _dgContextLowTrack = new int[_dgContextPlanes];
   _dgContextHiTrack = new int[_dgContextPlanes];
   _dgContextTrackBase = new int*[_dgContextPlanes];
-  if (_diagFlow) {
-    _dgContextTracks = _couplingFlag * 2 + 1;
-  } else {
-    _dgContextTracks = _couplingFlag * 2 + 1;
-  }
+  _dgContextTracks = _couplingFlag * 2 + 1;
   for (uint32_t jj = 0; jj < _dgContextPlanes; jj++) {
     _dgContextTrackBase[jj] = new int[1024];
     _dgContextArray[jj] = new Array1D<SEQ*>*[_dgContextTracks];
@@ -538,16 +506,7 @@ void extMain::updateCCCap(dbRSeg* rseg1, dbRSeg* rseg2, double ccCap)
       = dbCCSeg::create(dbCapNode::getCapNode(_block, rseg1->getTargetNode()),
                         dbCapNode::getCapNode(_block, rseg2->getTargetNode()),
                         true);
-  bool mergeParallel = true;
-
-  uint32_t lcnt = 1;
-  for (uint32_t ii = 0; ii < lcnt; ii++) {
-    if (mergeParallel) {
-      ccap->addCapacitance(ccCap, ii);
-    } else {
-      ccap->setCapacitance(ccCap, ii);
-    }
-  }
+  ccap->addCapacitance(ccCap, 0);
 }
 
 void extMain::ccReportProgress()
@@ -583,6 +542,7 @@ void extMain::measureRC(CoupleOptions& options)
   }
 
   extMeasure m(logger_);
+  m._extMain = this;
   m.defineBox(options);
   m._ccContextArray = _ccContextArray;
   m._ccMergedContextArray = _ccMergedContextArray;
