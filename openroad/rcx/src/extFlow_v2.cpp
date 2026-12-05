@@ -1493,6 +1493,10 @@ uint32_t extRCModel::calcMinMaxRC(odb::dbTech* tech, const char* out_file)
           rcMax = corner_model->_capOverUnder[met]->getRC(n, width, dist);
         }
       }
+      // No table entry for this width or over/under pair.
+      if (rcMin == nullptr || rcMax == nullptr) {
+        continue;
+      }
       // rcMin->printBound(stdout, "LO", layer->getConstName(), met, jj,
       // res_rc_min->getRes());
       rcMin->printBound(
