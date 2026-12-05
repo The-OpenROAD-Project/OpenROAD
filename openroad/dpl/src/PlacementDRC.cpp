@@ -1080,20 +1080,23 @@ int PlacementDRC::countDRCViolations(const Node* cell,
                                      const GridX x,
                                      const GridY y,
                                      const odb::dbOrientType& orient,
-                                     const bool include_fixed_supply_vias) const
+                                     const bool include_fixed_supply_vias,
+                                     const int max_violations) const
 {
   int count = 0;
-  if (!checkEdgeSpacing(cell, x, y, orient)) {
-    ++count;
+  // Evaluate cheapest checks first so callers passing max_violations can bail
+  // out before edge-spacing traversal.
+  if (!checkBlockedLayers(cell, x, y, orient) && ++count >= max_violations) {
+    return count;
   }
-  if (!checkPadding(cell, x, y)) {
-    ++count;
+  if (!checkOneSiteGap(cell, x, y) && ++count >= max_violations) {
+    return count;
   }
-  if (!checkBlockedLayers(cell, x, y, orient)) {
-    ++count;
+  if (!checkPadding(cell, x, y) && ++count >= max_violations) {
+    return count;
   }
-  if (!checkOneSiteGap(cell, x, y)) {
-    ++count;
+  if (!checkEdgeSpacing(cell, x, y, orient) && ++count >= max_violations) {
+    return count;
   }
   if (include_fixed_supply_vias && !checkFixedSupplyVias(cell, x, y, orient)) {
     ++count;
