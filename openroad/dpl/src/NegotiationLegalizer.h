@@ -3,7 +3,10 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cassert>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -43,6 +46,9 @@ constexpr double kAlpha = 0.7;         // adaptive-pf α
 constexpr double kBeta = 10.0;         // adaptive-pf β
 constexpr double kGamma = 0.005;       // adaptive-pf γ
 constexpr int kIth = 300;              // pf ramp-up threshold iteration
+constexpr int kDirtyTileSize = 8;  // dirty-tracking grid tile edge (sites/rows)
+constexpr int kMinGapHalo
+    = 2;  // min horizontal halo (sites) for one-site-gap checks
 
 // ---------------------------------------------------------------------------
 // FenceRect / FenceRegion
@@ -85,6 +91,10 @@ struct NegCell
   bool fixed{false};
   int fence_id{-1};   // -1 → default region
   bool legal{false};  // updated each negotiation iteration
+  // Generation stamp of the last legal check; 0 forces a recheck on the next
+  // refresh (set when a cell moves). Otherwise dirty iff an overlapped tile
+  // has dirty_tile_gen_ >= legal_gen.
+  uint32_t legal_gen{0};
 };
 
 // ---------------------------------------------------------------------------
@@ -199,6 +209,22 @@ class NegotiationLegalizer
   void debugPause(const std::string& msg);
 
   [[nodiscard]] bool isCellLegal(int cell_idx) const;
+  // Sync the DPL pixel grid, initialize the kDirtyTileSize dirty-tile grid
+  // and DRC halos, and compute initial cell legalities into `illegal`.
+  void initDirtyLegality(std::vector<int>& illegal);
+  // Stamp every dirty tile overlapped by a cell footprint at (x, y) widened
+  // by (drc_halo_x_, +/-2 rows + drc_halo_dbu_y_) with dirty_gen_.
+  void markFootprintDirty(int cell_idx, int x, int y);
+  // True if cell has legal_gen == 0 or overlaps any tile with
+  // dirty_tile_gen_ >= legal_gen.
+  [[nodiscard]] bool isCellDirty(int cell_idx) const;
+  // Re-evaluate isCellLegal() for dirty movable cells and advance dirty_gen_.
+  // Invariant: must only be called immediately after syncAllCellsToDplGrid()
+  // so DRC checks see every overlapping cell on the DPL grid; prefer calling
+  // resyncAndRefreshLegality().
+  void refreshDirtyCellLegality();
+  // Full DPL grid re-sync followed by dirty-cell legality refresh.
+  void resyncAndRefreshLegality();
 
   // Negotiation pass
   void runNegotiation(const std::vector<int>& illegalCells);
@@ -306,11 +332,26 @@ class NegotiationLegalizer
   void eraseCellFromDplGrid(int cell_idx);
   void syncAllCellsToDplGrid();
 
-  // Pixel helpers – use the main DPL grid.
-  Pixel& gridAt(int x, int y) { return dpl_grid_->pixel(GridY{y}, GridX{x}); }
-  [[nodiscard]] const Pixel& gridAt(int x, int y) const
+  // Negotiation-specific per-site state kept separate from dpl::Pixel so
+  // check_placement and diamond legalization do not pay for it.
+  struct NegPixel
   {
-    return dpl_grid_->pixel(GridY{y}, GridX{x});
+    double hist_cost{1.0};
+    int capacity{0};
+    int usage{0};
+
+    [[nodiscard]] int overuse() const { return std::max(usage - capacity, 0); }
+  };
+
+  NegPixel& gridAt(int x, int y)
+  {
+    assert(gridExists(x, y));
+    return neg_pixels_[static_cast<size_t>(y) * grid_w_ + x];
+  }
+  [[nodiscard]] const NegPixel& gridAt(int x, int y) const
+  {
+    assert(gridExists(x, y));
+    return neg_pixels_[static_cast<size_t>(y) * grid_w_ + x];
   }
   [[nodiscard]] bool gridExists(int x, int y) const
   {
@@ -337,6 +378,7 @@ class NegotiationLegalizer
   int grid_w_{0};
   int grid_h_{0};
 
+  std::vector<NegPixel> neg_pixels_;
   std::vector<NegCell> cells_;
   std::vector<FenceRegion> fences_;
   std::vector<bool>
@@ -349,6 +391,27 @@ class NegotiationLegalizer
   // Per-pixel "already bumped this call" marker for updateHistoryCosts().
   std::vector<uint32_t> hist_seen_stamp_;
   uint32_t hist_gen_{0};
+
+  // Coarse kDirtyTileSize x kDirtyTileSize tile grid used to skip isCellLegal()
+  // on clean bystanders.  Each place() stamps affected tiles with dirty_gen_;
+  // refreshDirtyCellLegality() rechecks cells whose legal_gen == 0 or whose
+  // footprint hits a tile with dirty_tile_gen_ >= legal_gen, then increments
+  // dirty_gen_ once per refresh.
+  //
+  // Halo bounds cover the max reach of any bystander DRC interaction:
+  //   drc_halo_x_ = max(kMinGapHalo, max_left_pad + max_right_pad + 1)
+  //               + (spc > 0 ? spc / site_width_ + 3 : 0)
+  //     (max_left + max_right + 1 catches asymmetric cross-cell padding pairs;
+  //     kMinGapHalo = 2 covers 1-site-gap probes at x - 2 / x + w + 1;
+  //     spc / site_width_ + 3 covers LEF58 edge-spacing query boxes + 1).
+  //   drc_halo_dbu_y_ = spc > 0 ? spc + 1 : 0
+  //     (+ 1 DBU accounts for EXACT edge-spacing rules; markFootprintDirty
+  //     adds +/- 2 rows to cover row-snapping boundaries).
+  int dirty_tiles_w_{0};
+  int drc_halo_x_{kMinGapHalo};
+  int drc_halo_dbu_y_{0};
+  uint32_t dirty_gen_{1};
+  std::vector<uint32_t> dirty_tile_gen_;
 
   int current_iter_{0};  // updated at the start of each negotiationIter call
 

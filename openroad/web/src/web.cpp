@@ -7,6 +7,7 @@
 #include <netinet/in.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -52,6 +53,7 @@
 #include "color.h"
 #include "group_report.h"
 #include "hierarchy_report.h"
+#include "image_overlays.h"
 #include "odb/db.h"
 #include "odb/dbBlockCallBackObj.h"
 #include "odb/dbChipCallBackObj.h"
@@ -409,6 +411,50 @@ static http::response<http::string_body> handle_request(
 }
 
 //------------------------------------------------------------------------------
+// Connection count - caps the connections open at once
+//------------------------------------------------------------------------------
+
+namespace {
+
+class ConnectionCount : public std::enable_shared_from_this<ConnectionCount>
+{
+ public:
+  // One open connection; the session that owns it gives the place back.
+  class Slot
+  {
+   public:
+    explicit Slot(std::shared_ptr<ConnectionCount> count)
+        : count_(std::move(count))
+    {
+    }
+    ~Slot() { --count_->open_; }
+    Slot(const Slot&) = delete;
+    Slot& operator=(const Slot&) = delete;
+
+   private:
+    std::shared_ptr<ConnectionCount> count_;
+  };
+
+  explicit ConnectionCount(const int max) : max_(max) {}
+
+  // Null when max connections are already open.
+  std::unique_ptr<Slot> tryAcquire()
+  {
+    if (open_.fetch_add(1) >= max_) {
+      --open_;
+      return nullptr;
+    }
+    return std::make_unique<Slot>(shared_from_this());
+  }
+
+ private:
+  const int max_;
+  std::atomic<int> open_{0};
+};
+
+}  // namespace
+
+//------------------------------------------------------------------------------
 // WebSocket session - multiplexes many requests over a single connection
 //------------------------------------------------------------------------------
 
@@ -462,6 +508,8 @@ class WebSocketSession : public std::enable_shared_from_this<WebSocketSession>,
   // In-flight request window announced to the client on connect.
   int max_in_flight_ = 16;
 
+  std::unique_ptr<ConnectionCount::Slot> slot_;
+
  public:
   WebSocketSession(Tcp::socket&& socket,
                    net::any_io_executor handler_executor,
@@ -471,7 +519,8 @@ class WebSocketSession : public std::enable_shared_from_this<WebSocketSession>,
                    std::shared_ptr<ClockTreeReport> clock_report,
                    utl::Logger* logger,
                    WebViewerHook* viewer_hook,
-                   int max_in_flight);
+                   int max_in_flight,
+                   std::unique_ptr<ConnectionCount::Slot> slot);
   ~WebSocketSession();
 
   // Must run on the socket's strand, like every later operation.
@@ -739,7 +788,8 @@ WebSocketSession::WebSocketSession(
     std::shared_ptr<ClockTreeReport> clock_report,
     utl::Logger* logger,
     WebViewerHook* viewer_hook,
-    int max_in_flight)
+    int max_in_flight,
+    std::unique_ptr<ConnectionCount::Slot> slot)
     : websocket_(std::move(socket)),
       logger_(logger),
       select_handler_(generator, tcl_eval),
@@ -753,7 +803,8 @@ WebSocketSession::WebSocketSession(
       generator_(std::move(generator)),
       tcl_eval_(std::move(tcl_eval)),
       viewer_hook_(viewer_hook),
-      max_in_flight_(max_in_flight)
+      max_in_flight_(max_in_flight),
+      slot_(std::move(slot))
 {
   if (generator_) {
     odb::dbChip* chip = generator_->getChip();
@@ -1247,6 +1298,11 @@ void WebSocketSession::on_read(beast::error_code ec)
                  ec.message());
     }
     unregisterSession();
+    // The init thread or a posted handler can keep the session alive past its
+    // connection, so give the descriptor and the place back now.
+    beast::error_code ignored;
+    beast::get_lowest_layer(websocket_).socket().close(ignored);
+    slot_.reset();
     return;
   }
 
@@ -1326,7 +1382,6 @@ void WebSocketSession::queue_response(const WebSocketResponse& resp,
 
   std::vector<unsigned char> frame = serialize_response(resp);
 
-  // Post to the strand to serialize write queue access
   net::post(
       websocket_.get_executor(),
       [self = shared_from_this(),
@@ -1410,18 +1465,23 @@ class HttpSession : public std::enable_shared_from_this<HttpSession>
   beast::tcp_stream stream_;
   beast::flat_buffer buffer_;
   std::shared_ptr<http::response<http::string_body>> res_;
+  std::unique_ptr<http::response_serializer<http::string_body>> serializer_;
   http::request<http::string_body> req_;
   std::shared_ptr<TileGenerator> generator_;
   std::shared_ptr<TclEvaluator> tcl_eval_;
   utl::Logger* logger_;
   std::shared_ptr<SessionAuth> auth_;
+  ConnectionLimits limits_;
+  std::unique_ptr<ConnectionCount::Slot> slot_;
 
  public:
   HttpSession(Tcp::socket&& socket,
               std::shared_ptr<TileGenerator> generator,
               std::shared_ptr<TclEvaluator> tcl_eval,
               utl::Logger* logger,
-              std::shared_ptr<SessionAuth> auth);
+              std::shared_ptr<SessionAuth> auth,
+              const ConnectionLimits& limits,
+              std::unique_ptr<ConnectionCount::Slot> slot);
 
   void run() { do_read(); }
 
@@ -1440,12 +1500,16 @@ HttpSession::HttpSession(Tcp::socket&& socket,
                          std::shared_ptr<TileGenerator> generator,
                          std::shared_ptr<TclEvaluator> tcl_eval,
                          utl::Logger* logger,
-                         std::shared_ptr<SessionAuth> auth)
+                         std::shared_ptr<SessionAuth> auth,
+                         const ConnectionLimits& limits,
+                         std::unique_ptr<ConnectionCount::Slot> slot)
     : stream_(std::move(socket)),
       generator_(std::move(generator)),
       tcl_eval_(std::move(tcl_eval)),
       logger_(logger),
-      auth_(std::move(auth))
+      auth_(std::move(auth)),
+      limits_(limits),
+      slot_(std::move(slot))
 {
 }
 
@@ -1460,6 +1524,8 @@ void HttpSession::run_with_request(http::request<http::string_body> req,
 void HttpSession::do_read()
 {
   req_ = {};
+  // Also what an idle keep-alive connection gets before it is dropped.
+  stream_.expires_after(limits_.request_timeout);
   http::async_read(
       stream_,
       buffer_,
@@ -1483,15 +1549,24 @@ void HttpSession::on_read(beast::error_code ec)
 
   res_ = std::make_shared<http::response<http::string_body>>(handle_request(
       std::move(req_), generator_, tcl_eval_->script_gate, auth_, logger_));
+  serializer_
+      = std::make_unique<http::response_serializer<http::string_body>>(*res_);
   do_write();
 }
 
 void HttpSession::do_write()
 {
-  http::async_write(
+  // Re-armed for each write, so a slow reader that keeps reading is not cut
+  // off; one that stops is.
+  stream_.expires_after(limits_.write_timeout);
+  http::async_write_some(
       stream_,
-      *res_,
+      *serializer_,
       [self = shared_from_this()](beast::error_code ec, std::size_t) {
+        if (!ec && !self->serializer_->is_done()) {
+          self->do_write();
+          return;
+        }
         self->on_write(ec);
       });
 }
@@ -1505,6 +1580,7 @@ void HttpSession::on_write(beast::error_code ec)
   }
 
   bool keep_alive = res_->keep_alive();
+  serializer_.reset();
   res_ = nullptr;
 
   if (keep_alive) {
@@ -1539,6 +1615,8 @@ class DetectSession : public std::enable_shared_from_this<DetectSession>
   WebViewerHook* viewer_hook_ = nullptr;
   int max_in_flight_ = 16;
   std::shared_ptr<SessionAuth> auth_;
+  ConnectionLimits limits_;
+  std::unique_ptr<ConnectionCount::Slot> slot_;
 
  public:
   DetectSession(Tcp::socket&& socket,
@@ -1550,7 +1628,9 @@ class DetectSession : public std::enable_shared_from_this<DetectSession>
                 utl::Logger* logger,
                 WebViewerHook* viewer_hook,
                 int max_in_flight,
-                std::shared_ptr<SessionAuth> auth);
+                std::shared_ptr<SessionAuth> auth,
+                const ConnectionLimits& limits,
+                std::unique_ptr<ConnectionCount::Slot> slot);
 
   void run();
 
@@ -1570,7 +1650,9 @@ DetectSession::DetectSession(Tcp::socket&& socket,
                              utl::Logger* logger,
                              WebViewerHook* viewer_hook,
                              int max_in_flight,
-                             std::shared_ptr<SessionAuth> auth)
+                             std::shared_ptr<SessionAuth> auth,
+                             const ConnectionLimits& limits,
+                             std::unique_ptr<ConnectionCount::Slot> slot)
     : stream_(std::move(socket)),
       handler_executor_(std::move(handler_executor)),
       generator_(std::move(generator)),
@@ -1580,7 +1662,9 @@ DetectSession::DetectSession(Tcp::socket&& socket,
       logger_(logger),
       viewer_hook_(viewer_hook),
       max_in_flight_(max_in_flight),
-      auth_(std::move(auth))
+      auth_(std::move(auth)),
+      limits_(limits),
+      slot_(std::move(slot))
 {
 }
 
@@ -1597,6 +1681,7 @@ void DetectSession::reject(const http::status status,
   res->prepare_payload();
   // Keep `res` alive until the write completes, then shut the socket down
   // for a graceful FIN — same teardown as HttpSession::do_close.
+  stream_.expires_after(limits_.write_timeout);
   http::async_write(
       stream_,
       *res,
@@ -1615,6 +1700,9 @@ void DetectSession::run()
 
 void DetectSession::do_read()
 {
+  // The token is only checked once the request is in, so this also bounds a
+  // client that never sends one.
+  stream_.expires_after(limits_.request_timeout);
   http::async_read(
       stream_,
       buffer_,
@@ -1690,12 +1778,18 @@ void DetectSession::on_read(beast::error_code ec)
                                              clock_report_,
                                              logger_,
                                              viewer_hook_,
-                                             max_in_flight_);
+                                             max_in_flight_,
+                                             std::move(slot_));
     websocket_session->run(std::move(req_));
   } else {
     // Regular HTTP - hand off to session with already-read request
-    auto s = std::make_shared<HttpSession>(
-        stream_.release_socket(), generator_, tcl_eval_, logger_, auth_);
+    auto s = std::make_shared<HttpSession>(stream_.release_socket(),
+                                           generator_,
+                                           tcl_eval_,
+                                           logger_,
+                                           auth_,
+                                           limits_,
+                                           std::move(slot_));
     s->run_with_request(std::move(req_), std::move(buffer_));
   }
 }
@@ -1724,6 +1818,9 @@ class Listener : public std::enable_shared_from_this<Listener>
   WebViewerHook* viewer_hook_ = nullptr;
   int max_in_flight_ = 16;
   std::shared_ptr<SessionAuth> auth_;
+  ConnectionLimits limits_;
+  std::shared_ptr<ConnectionCount> connections_;
+  std::atomic<bool> refusal_warned_ = false;
 
  public:
   Listener(net::io_context& ioc,
@@ -1735,7 +1832,8 @@ class Listener : public std::enable_shared_from_this<Listener>
            utl::Logger* logger,
            WebViewerHook* viewer_hook,
            int max_in_flight,
-           std::shared_ptr<SessionAuth> auth);
+           std::shared_ptr<SessionAuth> auth,
+           const ConnectionLimits& limits);
 
   void run() { do_accept(); }
 
@@ -1767,7 +1865,8 @@ Listener::Listener(net::io_context& ioc,
                    utl::Logger* logger,
                    WebViewerHook* viewer_hook,
                    int max_in_flight,
-                   std::shared_ptr<SessionAuth> auth)
+                   std::shared_ptr<SessionAuth> auth,
+                   const ConnectionLimits& limits)
     : ioc_(ioc),
       acceptor_(ioc),
       retry_timer_(ioc),
@@ -1778,7 +1877,9 @@ Listener::Listener(net::io_context& ioc,
       logger_(logger),
       viewer_hook_(viewer_hook),
       max_in_flight_(max_in_flight),
-      auth_(std::move(auth))
+      auth_(std::move(auth)),
+      limits_(limits),
+      connections_(std::make_shared<ConnectionCount>(limits.max_connections))
 {
   beast::error_code ec;
 
@@ -1810,8 +1911,8 @@ Listener::Listener(net::io_context& ioc,
 
 void Listener::do_accept()
 {
-  // Beast runs a stream's internal operations on the socket's executor, so
-  // each connection's socket gets its own strand.
+  // Beast runs a stream's internal operations, and its timer, on the
+  // socket's executor, so each connection's socket gets its own strand.
   acceptor_.async_accept(
       net::make_strand(ioc_),
       [self = shared_from_this()](beast::error_code ec, Tcp::socket socket) {
@@ -1845,18 +1946,40 @@ void Listener::on_accept(beast::error_code ec, Tcp::socket socket)
   accept_failing_ = false;
   // Like the acceptor's: not inherited by a browser or a Tcl `exec`.
   fcntl(socket.native_handle(), F_SETFD, FD_CLOEXEC);
-  // Route through DetectSession to handle both HTTP and WebSocket
-  std::make_shared<DetectSession>(std::move(socket),
-                                  ioc_.get_executor(),
-                                  generator_,
-                                  tcl_eval_,
-                                  timing_report_,
-                                  clock_report_,
-                                  logger_,
-                                  viewer_hook_,
-                                  max_in_flight_,
-                                  auth_)
-      ->run();
+  if (auto slot = connections_->tryAcquire()) {
+    // Route through DetectSession to handle both HTTP and WebSocket
+    std::make_shared<DetectSession>(std::move(socket),
+                                    ioc_.get_executor(),
+                                    generator_,
+                                    tcl_eval_,
+                                    timing_report_,
+                                    clock_report_,
+                                    logger_,
+                                    viewer_hook_,
+                                    max_in_flight_,
+                                    auth_,
+                                    limits_,
+                                    std::move(slot))
+        ->run();
+  } else {
+    // Only the first refusal warns; the rest are debug output.
+    if (!refusal_warned_.exchange(true)) {
+      logger_->warn(utl::WEB,
+                    138,
+                    "Refused a connection: {} are already open; further "
+                    "refusals: set_debug_level WEB http 1.",
+                    limits_.max_connections);
+    } else {
+      debugPrint(logger_,
+                 utl::WEB,
+                 "http",
+                 1,
+                 "Refused a connection: {} are already open.",
+                 limits_.max_connections);
+    }
+    beast::error_code ignored;
+    socket.close(ignored);
+  }
   do_accept();
 }
 
@@ -2436,14 +2559,21 @@ struct ScriptImage
 {
   TileVisibility vis;
   Color background;
+  ImageOverlays overlays;
 };
 
 ScriptImage scriptImage(ScriptView& view,
                         const WebViewerHook* hook,
                         const std::map<std::string, bool>& display_settings)
 {
-  const ScriptView::Frame frame = view.frame(display_settings);
-  return {.vis = frame.vis, .background = imageBackground(frame, hook)};
+  ScriptView::Frame frame = view.frame(display_settings);
+  TileVisibility vis = frame.vis;
+  const Color background = imageBackground(frame, hook);
+  return {
+      .vis = std::move(vis),
+      .background = background,
+      .overlays = buildImageOverlays(std::move(frame)),
+  };
 }
 }  // namespace
 
@@ -2467,7 +2597,8 @@ void WebServer::saveImage(const std::string& filename,
                         width_px,
                         dbu_per_pixel,
                         image.vis,
-                        image.background);
+                        image.background,
+                        &image.overlays);
 }
 
 namespace {
@@ -2889,8 +3020,15 @@ void WebServer::gifAddFrame(std::optional<int> key,
       = scriptImage(*script_view_, viewer_hook_.get(), display_settings);
   int w = 0;
   int h = 0;
-  std::vector<unsigned char> rgba = generator_->renderImageBuffer(
-      region, width_px, dbu_per_pixel, image.vis, image.background, &w, &h);
+  std::vector<unsigned char> rgba
+      = generator_->renderImageBuffer(region,
+                                      width_px,
+                                      dbu_per_pixel,
+                                      image.vis,
+                                      image.background,
+                                      &w,
+                                      &h,
+                                      &image.overlays);
 
   const int d = delay.value_or(kDefaultGifDelay);
   if (gif->frame_count == 0) {
@@ -2989,7 +3127,8 @@ ListenerHandle createAndRunListener(
     utl::Logger* logger,
     WebViewerHook* viewer_hook,
     int max_in_flight,
-    std::shared_ptr<SessionAuth> auth)
+    std::shared_ptr<SessionAuth> auth,
+    const ConnectionLimits limits)
 {
   if (!auth) {
     throw std::invalid_argument("createAndRunListener needs a SessionAuth");
@@ -3003,7 +3142,8 @@ ListenerHandle createAndRunListener(
                                              logger,
                                              viewer_hook,
                                              max_in_flight,
-                                             std::move(auth));
+                                             std::move(auth),
+                                             limits);
   listener->run();
   return {.shutdown = [listener]() { listener->close(); },
           .port = listener->port()};
