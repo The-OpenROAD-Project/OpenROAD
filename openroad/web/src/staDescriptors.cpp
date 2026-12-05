@@ -749,7 +749,8 @@ Descriptor::Properties StaInstanceDescriptor::getProperties(
 
 Selected StaInstanceDescriptor::makeSelected(const std::any& object) const
 {
-  if (auto inst = std::any_cast<sta::Instance*>(&object)) {
+  if (auto inst = std::any_cast<sta::Instance*>(&object);
+      inst != nullptr && *inst != nullptr) {
     return Selected(*inst, this);
   }
   return Selected();

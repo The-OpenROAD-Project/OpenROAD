@@ -248,6 +248,7 @@ TEST_F(DescriptorsTest, StaInstanceRejectsOtherTypes)
   const Descriptor* desc = Gui::get()->getDescriptor<sta::Instance*>();
   ASSERT_NE(desc, nullptr);
   EXPECT_FALSE(desc->makeSelected(std::any(42)));
+  EXPECT_FALSE(desc->makeSelected(static_cast<sta::Instance*>(nullptr)));
 }
 
 TEST_F(DescriptorsTest, HighlightWithoutDbObjectDrawsNothing)
