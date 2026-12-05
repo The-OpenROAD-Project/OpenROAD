@@ -1,0 +1,3 @@
+violation type: Minimum Cut
+	srcs: net:below_wide
+	bbox = (1.9600, 1.9600) - (2.0400, 2.0400) on Layer metal4

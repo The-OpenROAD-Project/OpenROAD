@@ -1,0 +1,20 @@
+VERSION 5.8 ;
+DIVIDERCHAR "/" ;
+BUSBITCHARS "[]" ;
+DESIGN minimumcut_cutclass ;
+UNITS DISTANCE MICRONS 2000 ;
+DIEAREA ( 0 0 ) ( 10000 10000 ) ;
+GCELLGRID X 0 DO 6 STEP 2000 ;
+GCELLGRID Y 0 DO 6 STEP 2000 ;
+VIAS 1 ;
+- via3_wide
+  + RECT metal3 ( -140 -140 ) ( 140 140 )
+  + RECT via3 ( -80 -80 ) ( 80 80 )
+  + RECT metal4 ( -140 -140 ) ( 140 140 ) ;
+END VIAS
+NETS 3 ;
+- below + ROUTED metal4 ( 2000 2000 ) ( 2000 4000 ) via3_2 ;
+- below_wide + ROUTED metal4 ( 4000 2000 ) ( 4000 4000 ) via3_wide ;
+- above + ROUTED metal4 ( 6000 2000 ) ( 6000 4000 ) via4_0 ;
+END NETS
+END DESIGN
