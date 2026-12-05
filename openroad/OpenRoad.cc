@@ -6,7 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
+#include <ios>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -29,8 +29,6 @@
 #include "dpl/Opendp.h"
 #include "drt/MakeTritonRoute.h"
 #include "drt/TritonRoute.h"
-#include "dst/Distributed.h"
-#include "dst/MakeDistributed.h"
 #include "est/EstimateParasitics.h"
 #include "est/MakeEstimateParasitics.h"
 #include "exa/MakeExample.h"
@@ -55,6 +53,8 @@
 #include "odb/defout.h"
 #include "odb/lefin.h"
 #include "odb/lefout.h"
+#include "openroad/dst/Distributed.h"
+#include "openroad/dst/MakeDistributed.h"
 #include "ord/InitOpenRoad.hh"
 #include "ord/Version.hh"
 #include "pad/MakeICeWall.h"
@@ -62,6 +62,8 @@
 #include "par/PartitionMgr.h"
 #include "pdn/MakePdnGen.hh"
 #include "pdn/PdnGen.hh"
+#include "pex/MakePex.h"
+#include "pex/Pex.h"
 #include "ppl/IOPlacer.h"
 #include "ppl/MakeIoplacer.h"
 #include "psm/MakePDNSim.hh"
@@ -83,6 +85,7 @@
 #include "tcl.h"
 #include "tclDecls.h"
 #include "upf/MakeUpf.h"
+#include "utl/ExceptionMaskGuard.h"
 #include "utl/Logger.h"
 #include "utl/MakeLogger.h"
 #include "utl/Progress.h"
@@ -136,6 +139,7 @@ OpenRoad::~OpenRoad()
   delete macro_placer_;
   delete example_;
   delete field_solver_;
+  delete pex_;
   delete extractor_;
   delete detailed_router_;
   // Stop the web server first — its I/O threads access the database
@@ -261,7 +265,7 @@ void OpenRoad::init(Tcl_Interp* tcl_interp,
   drt::initGui(detailed_router_);
 
   replace_ = new gpl::Replace(
-      db_, sta_, resizer_, global_router_, ioPlacer_, logger_);
+      db_, sta_, resizer_, global_router_, ioPlacer_, tritonCts_, logger_);
   pdnsim_ = new psm::PDNSim(logger_, db_, sta_, estimate_parasitics_, opendp_);
   pdngen_ = new pdn::PdnGen(db_, logger_);
   ram_gen_ = new ram::RamGen(getDbNetwork(),
@@ -271,11 +275,13 @@ void OpenRoad::init(Tcl_Interp* tcl_interp,
                              ioPlacer_,
                              opendp_,
                              global_router_,
-                             detailed_router_);
+                             detailed_router_,
+                             sta_);
   icewall_ = new pad::ICeWall(db_, logger_);
   dft_ = new dft::Dft(db_, sta_, resizer_, logger_);
   example_ = new exa::Example(db_, logger_);
   field_solver_ = new fsv::FieldSolver(db_, logger_);
+  pex_ = new pex::Pex(db_, logger_);
   web_server_ = new web::WebServer(db_, sta_, logger_, tcl_interp);
   watermark_
       = new wmk::Watermark(db_, sta_, opendp_, estimate_parasitics_, logger_);
@@ -307,6 +313,7 @@ void OpenRoad::init(Tcl_Interp* tcl_interp,
   mpl::initMacroPlacer(tcl_interp);
   exa::initExample(tcl_interp);
   fsv::initFieldSolver(tcl_interp);
+  pex::initPex(tcl_interp);
   rcx::initOpenRCX(tcl_interp);
   pad::initICeWall(tcl_interp);
   rmp::initRestructure(tcl_interp);
@@ -597,15 +604,14 @@ void OpenRoad::readDb(std::istream& stream)
         ORD, 47, "You can't load a new db file as the db is already populated");
   }
 
-  stream.exceptions(std::ifstream::failbit | std::ifstream::badbit
-                    | std::ios::eofbit);
-
+  utl::ExceptionMaskGuard guard(
+      stream, std::ios::failbit | std::ios::badbit | std::ios::eofbit);
   db_->read(stream);
 }
 
 void OpenRoad::writeDb(std::ostream& stream)
 {
-  stream.exceptions(std::ofstream::failbit | std::ofstream::badbit);
+  utl::ExceptionMaskGuard guard(stream, std::ios::failbit | std::ios::badbit);
   db_->write(stream);
 }
 
@@ -643,6 +649,7 @@ void OpenRoad::linkDesign(const char* design_name,
     delete verilog_reader_;
     verilog_reader_ = nullptr;
     verilog_network_->setLinkFunc(nullptr);
+    verilog_network_->deleteTopInstance();
   }
 
   if (hierarchy) {
@@ -656,6 +663,14 @@ void OpenRoad::linkDesign(const char* design_name,
     sta->getDbNetwork()->setHierarchy();
   }
   db_->triggerPostReadDb();
+}
+
+void OpenRoad::linkModule(const char* module_name)
+{
+  if (!dbLinkModule(module_name, verilog_network_, db_, logger_)) {
+    logger_->error(
+        ORD, 2063, "link_hier_module: module {} did not link.", module_name);
+  }
 }
 
 void OpenRoad::designCreated()

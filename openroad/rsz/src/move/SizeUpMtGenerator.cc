@@ -12,6 +12,7 @@
 #include "MoveGenerator.hh"
 #include "OptimizerTypes.hh"
 #include "RepairSetupProfiler.hh"
+#include "SequentialTimingEstimator.hh"
 #include "SizeUpMtCandidate.hh"
 #include "db_sta/dbNetwork.hh"
 #include "odb/db.h"
@@ -132,6 +133,7 @@ SizeUpMtGenerator::SizeUpOptions SizeUpMtGenerator::buildSizeUpOptions(
     return options;
   }
 
+  const bool bank = SequentialTimingEstimator::isRegisterBank(cell);
   const float drive_r = scene_drvr_port->driveResistance();
   // A cell more than size_up_mt_max_drive_ratio times stronger grows the input
   // capacitance by about the same factor, so the jump is bounded.
@@ -165,7 +167,7 @@ SizeUpMtGenerator::SizeUpOptions SizeUpMtGenerator::buildSizeUpOptions(
     if (swappable_drvr == nullptr) {
       continue;
     }
-    if (policy_config_.dual_rf_drive_guard
+    if (!bank && policy_config_.dual_rf_drive_guard
         && !driveResNoHigherOnBothRf(scene_drvr_port, swappable_drvr)) {
       ++options.dual_rf_rejects;
       continue;
@@ -173,8 +175,12 @@ SizeUpMtGenerator::SizeUpOptions SizeUpMtGenerator::buildSizeUpOptions(
     // Keep every equivalent cell that does not weaken drive resistance and let
     // candidate::estimate require a strict delay improvement.
     const float swappable_drive_r = swappable_drvr->driveResistance();
-    if (swappable_drive_r <= drive_r
-        && (!limit_ratio || swappable_drive_r >= min_drive_r)) {
+    // A larger register bank can improve its worst bit even when this Q gets
+    // slower.
+    const bool size_up
+        = bank ? swappable_master->getArea() >= current_master->getArea()
+               : swappable_drive_r <= drive_r;
+    if (size_up && (!limit_ratio || swappable_drive_r >= min_drive_r)) {
       // As in SizeUpGenerator::upsizeCell, a cell without a cost on a metric
       // both cells have is not a candidate.  cellLeakage() fills a cache, so
       // the costs are found here on the main thread.

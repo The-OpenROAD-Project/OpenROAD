@@ -1,5 +1,5 @@
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
-load("@rules_python//python:defs.bzl", "py_test")
+load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2022-2025, The OpenROAD Authors
 
@@ -25,6 +25,8 @@ COMPULSORY_TESTS = [
     "check8",
     "check9",
     "check_fixed_only",
+    "check_offrow_block_blocked_layers",
+    "check_offrow_block_padding",
     "check_placeable_only",
     "diamond01",
     "diamond_multi_height",
@@ -105,6 +107,7 @@ COMPULSORY_TESTS = [
 ]
 
 PASSFAIL_TESTS = [
+    "diamond_small_max_disp",
     "pdn_via",
     "pdn_via_array",
     "pdn_via_cut",
@@ -112,6 +115,10 @@ PASSFAIL_TESTS = [
     "pdn_via_end_to_end",
     "pdn_via_euclidean",
     "pdn_via_mirror",
+    "window_supply_fence",
+    "window_supply_fence_full",
+    "window_supply_mixed_rows",
+    "window_supply_mixed_rows_full",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
@@ -178,6 +185,14 @@ filegroup(
             "check_fixed_only": [
                 "extra.lef",
             ],
+            "check_offrow_block_blocked_layers": [
+                "offrow_block.lef",
+                "offrow_block.tcl",
+            ],
+            "check_offrow_block_padding": [
+                "offrow_block.lef",
+                "offrow_block.tcl",
+            ],
             "check_placeable_only": [
                 "check_fixed_only.def",
                 "extra.lef",
@@ -194,6 +209,9 @@ filegroup(
             ],
             "diamond_regions": [
                 "regions1.def",
+            ],
+            "diamond_small_max_disp": [
+                "gcd_replace.def",
             ],
             "edge_spacing": [
                 "multi_height_rows.def",
@@ -335,6 +353,12 @@ filegroup(
             "regions3": [
                 "Nangate45/fake_macros.lef",
             ],
+            "window_supply_fence_full": [
+                "window_supply_fence.lef",
+            ],
+            "window_supply_mixed_rows_full": [
+                "window_supply_mixed_rows.lef",
+            ],
         }.get(test_name, []),
     )
     for test_name in ALL_TESTS
@@ -372,15 +396,9 @@ cc_test(
     ],
 )
 
-py_test(
+man_tcl_check_test(
     name = "dpl_man_tcl_check",
-    srcs = ["dpl_man_tcl_check.py"],
-    data = ["//openroad/dpl:doc_files"],
-    tags = [
-        "doc_check",
-        "py",
-    ],
-    deps = ["//docs/src/scripts:extract_utils"],
+    module = "dpl",
 )
 
 doc_check_test(

@@ -37,7 +37,7 @@ class _dbFill : public _dbObject
   bool operator==(const _dbFill& rhs) const;
   bool operator!=(const _dbFill& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbFill& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   // PERSISTANT-MEMBERS
   dbFillFlags flags_;
@@ -72,5 +72,19 @@ inline dbIStream& operator>>(dbIStream& stream, _dbFill& fill)
   stream >> fill.rect_;
   return stream;
 }
+
+class dbFill;
+
+template <>
+struct dbImplType<dbFill>
+{
+  using type = _dbFill;
+};
+
+template <>
+struct dbPublicType<_dbFill>
+{
+  using type = dbFill;
+};
 
 }  // namespace odb

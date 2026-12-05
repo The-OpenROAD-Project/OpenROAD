@@ -63,7 +63,7 @@ class _dbMarker : public _dbObject
   bool operator==(const _dbMarker& rhs) const;
   bool operator!=(const _dbMarker& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbMarker& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
   // User Code Begin Methods
   _dbBlock* getBlock() const;
   _dbChip* getChip() const;
@@ -86,6 +86,21 @@ class _dbMarker : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbMarker& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbMarker& obj);
+
+class dbMarker;
+
+template <>
+struct dbImplType<dbMarker>
+{
+  using type = _dbMarker;
+};
+
+template <>
+struct dbPublicType<_dbMarker>
+{
+  using type = dbMarker;
+};
+
 // User Code Begin General
 dbIStream& operator>>(dbIStream& stream, _dbMarker::ShapeType& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbMarker::ShapeType& obj);
