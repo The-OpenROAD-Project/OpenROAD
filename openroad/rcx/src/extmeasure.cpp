@@ -378,15 +378,10 @@ dbRSeg* extMeasure::getFirstDbRseg(uint32_t netId)
   dbNet* net = dbNet::getNet(_block, netId);
 
   dbSet<dbRSeg> rSet = net->getRSegs();
-  dbSet<dbRSeg>::iterator rc_itr;
-
-  dbRSeg* rseg = nullptr;
-  for (rc_itr = rSet.begin(); rc_itr != rSet.end(); ++rc_itr) {
-    rseg = *rc_itr;
-    break;
+  if (rSet.empty()) {
+    return nullptr;
   }
-
-  return rseg;
+  return *rSet.begin();
 }
 
 void extMeasure::printBox(FILE* fp)
@@ -1639,98 +1634,6 @@ uint32_t extMeasure::measureDiagOU(uint32_t ouLevelLimit,
                                    uint32_t diagLevelLimit)
 {
   return measureDiagFullOU();
-
-  _tmpSrcTable->resetCnt();
-  _tmpDstTable->resetCnt();
-
-  int ll[2] = {_ll[0], _ll[1]};
-  int ur[2] = {_ur[0], _ur[1]};
-  ur[_dir] = ll[_dir];
-
-  addSeq(ll, ur, _tmpSrcTable);
-
-  if (_met == 1) {
-    return measureUnderOnly(true);
-  }
-
-  if (_met == (int) _layerCnt - 1) {
-    return measureOverOnly(false);
-  }
-
-  _tmpTable->resetCnt();
-  _ouTable->resetCnt();
-  _overTable->resetCnt();
-  _underTable->resetCnt();
-  _diagTable->resetCnt();
-
-  int totCovered = 0;
-  int remainder = _len;
-
-  uint32_t downDist = 1;
-  uint32_t upDist = 1;
-
-  _underMet = _met;
-  downDist = 0;
-  _overMet = _met;
-  upDist = 0;
-  while (true) {
-    if (_underMet > 0) {
-      _underMet--;
-      downDist++;
-    }
-
-    if (_overMet < (int) _layerCnt) {
-      _overMet++;
-      upDist++;
-    }
-    if ((_underMet == 0) && (_overMet == (int) _layerCnt)) {
-      break;
-    }
-
-    if ((_underMet > 0) && (downDist <= ouLevelLimit)
-        && (upDist <= ouLevelLimit)) {
-      uint32_t ouLen = 0;
-
-      for (uint32_t ii = 0; ii < _tmpSrcTable->getCnt();
-           ii++) {  // keep on adding inside loop
-        SEQ* s = _tmpSrcTable->get(ii);
-
-        if (s->type > 0) {  // Black
-          continue;
-        }
-
-        ouLen += computeOverUnder(s->_ll, s->_ur, _ouTable);
-      }
-      release(_tmpSrcTable);
-      if (updateLengthAndExit(remainder, totCovered, ouLen)) {
-        break;
-      }
-    } else {
-      tableCopyP(_tmpSrcTable, _ouTable);
-      _tmpSrcTable->resetCnt();
-    }
-
-    uint32_t underLen = 0;
-    uint32_t overUnderLen = 0;
-
-    if (_underMet > 0) {
-      overUnderLen = compute_Diag_Over_Under(_ouTable, _tmpDstTable);
-    } else {
-      underLen
-          = compute_Diag_OverOrUnder(_ouTable, false, _overMet, _tmpDstTable);
-    }
-
-    release(_ouTable);
-    release(_tmpSrcTable);
-    tableCopyP(_tmpDstTable, _tmpSrcTable);
-    _tmpDstTable->resetCnt();
-
-    if (updateLengthAndExit(remainder, totCovered, underLen + overUnderLen)) {
-      break;
-    }
-  }
-  release(_tmpSrcTable);
-  return totCovered;
 }
 
 void extMeasure::ccReportProgress()
@@ -2209,14 +2112,8 @@ void extMeasure::OverSubRC(dbRSeg* rseg1,
                            int diagCovered,
                            int srcCovered)
 {
-  int res_lenOverSub = 0;
-
-  int lenOverSub = _len - ouCovered;
-  lenOverSub = std::max(lenOverSub, 0);
-
-  bool rvia1 = rseg1 != nullptr && isVia(rseg1->getId());
-
-  if ((lenOverSub <= 0) && (res_lenOverSub <= 0)) {
+  const int lenOverSub = _len - ouCovered;
+  if (lenOverSub <= 0) {
     return;
   }
 
@@ -2226,20 +2123,10 @@ void extMeasure::OverSubRC(dbRSeg* rseg1,
     if (rc == nullptr) {
       continue;
     }
-    double cap = 0;
-    if (lenOverSub > 0) {
-      cap = rc->getFringe() * lenOverSub;
-      _extMain->updateTotalCap(rseg1, cap, jj);
-    }
-    double res = 0;
-    if (!_extMain->_lef_res && !rvia1) {
-      if (res_lenOverSub > 0) {
-        res = rc->getRes() * res_lenOverSub;
-        _extMain->updateRes(rseg1, res, jj);
-      }
-    }
+    const double cap = rc->getFringe() * lenOverSub;
+    _extMain->updateTotalCap(rseg1, cap, jj);
     const char* msg = "OverSubRC (No Neighbor)";
-    OverSubDebug(rc, lenOverSub, res_lenOverSub, res, cap, msg);
+    OverSubDebug(rc, lenOverSub, 0, 0.0, cap, msg);
   }
 }
 
@@ -2646,9 +2533,8 @@ void extMeasure::getDgOverlap(SEQ* sseq,
 
 void extMeasure::getDgOverlap(CoupleOptions& options)
 {
-  int ttttprintOverlap = 1;
   int srcseqcnt = 0;
-  if (ttttprintOverlap && !_dgContextFile) {
+  if (!_dgContextFile) {
     _dgContextFile = fopen("overlapSeq.1", "w");
     fprintf(_dgContextFile, "wire overlapping context:\n");
     srcseqcnt = 0;
@@ -2667,17 +2553,15 @@ void extMeasure::getDgOverlap(CoupleOptions& options)
   seq->_ll[bidx] = options[3];
   seq->_ur[lidx] = options[2];
   seq->_ur[bidx] = options[4];
-  if (ttttprintOverlap) {
-    fprintf(_dgContextFile,
-            "\nSource Seq %d:ll_0=%d ll_1=%d ur_0=%d ur_1=%d met=%d dir=%d\n",
-            srcseqcnt,
-            seq->_ll[0],
-            seq->_ll[1],
-            seq->_ur[0],
-            seq->_ur[1],
-            met,
-            dir);
-  }
+  fprintf(_dgContextFile,
+          "\nSource Seq %d:ll_0=%d ll_1=%d ur_0=%d ur_1=%d met=%d dir=%d\n",
+          srcseqcnt,
+          seq->_ll[0],
+          seq->_ll[1],
+          seq->_ur[0],
+          seq->_ur[1],
+          met,
+          dir);
   Array1D<SEQ*> overlapSeq(16);
   Array1D<SEQ*> residueSeq(16);
   Array1D<SEQ*>* dgContext = nullptr;
@@ -2689,9 +2573,6 @@ void extMeasure::getDgOverlap(CoupleOptions& options)
       overlapSeq.resetCnt();
       residueSeq.resetCnt();
       getDgOverlap(seq, dir, dgContext, &overlapSeq, &residueSeq);
-      if (!ttttprintOverlap) {
-        continue;
-      }
 
       for (uint32_t ss = 0; ss < overlapSeq.getCnt(); ss++) {
         pseq = overlapSeq.get(ss);

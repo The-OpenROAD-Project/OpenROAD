@@ -154,11 +154,6 @@ class extMasterConductor
   void resetThicknessHeight(double height, double thickness);
   void resetWidth(double top_width, double bottom_width);
 
-  double writeRaphaelBox(FILE* fp,
-                         uint32_t wireNum,
-                         double width,
-                         double X,
-                         double volt);
   void writeRaphaelPoly(FILE* fp, uint32_t wireNum, double X, double volt);
   void writeRaphaelPoly3D_w(FILE* fp,
                             uint32_t wireNum,
