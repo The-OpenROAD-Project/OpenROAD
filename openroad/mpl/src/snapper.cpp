@@ -395,7 +395,21 @@ Snapper::LayerDataList Snapper::computeLayerDataList(
 
 odb::dbTechLayer* Snapper::getPinLayer(odb::dbMPin* pin)
 {
-  return (*pin->getGeometry().begin())->getTechLayer();
+  odb::dbTechLayer* via_layer = nullptr;
+  for (odb::dbBox* box : pin->getGeometry()) {
+    if (odb::dbTechLayer* layer = box->getTechLayer()) {
+      return layer;
+    }
+    if (via_layer != nullptr) {
+      continue;
+    }
+    if (odb::dbTechVia* tech_via = box->getTechVia()) {
+      via_layer = tech_via->getTopLayer();
+    } else if (odb::dbVia* block_via = box->getBlockVia()) {
+      via_layer = block_via->getTopLayer();
+    }
+  }
+  return via_layer;
 }
 
 int Snapper::getPinOffset(odb::dbITerm* pin,

@@ -36,6 +36,9 @@ class Snapper
   void setMacro(odb::dbInst* inst) { inst_ = inst; }
   void setSnapToSiteGrid(bool snap_to_site_grid);
 
+  // First non-via shape's layer, else the top layer of the pin's first via.
+  static odb::dbTechLayer* getPinLayer(odb::dbMPin* pin);
+
  private:
   struct LayerData
   {
@@ -92,7 +95,6 @@ class Snapper
 
   LayerDataList computeLayerDataList(
       const odb::dbTechLayerDir& target_direction);
-  odb::dbTechLayer* getPinLayer(odb::dbMPin* pin);
   static GridPattern getTrackGridPattern(
       odb::dbTrackGrid* track_grid,
       int pattern_idx,
