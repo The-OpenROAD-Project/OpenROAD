@@ -1465,6 +1465,13 @@ void dbStaCbk::inDbInstSwapMasterBefore(odb::dbInst* inst,
     return;  // sta is oblivious
   }
 
+  if (!to_lib_cell || !from_lib_cell) {
+    // Sta cannot incrementally swap between a liberty cell and a cell without
+    // one, so rebuild the graph.
+    sta_->networkChangedNonSdc();
+    return;
+  }
+
   swap_master_arcs_equiv_ = sta::equivCellsArcs(from_lib_cell, to_lib_cell);
 
   if (swap_master_arcs_equiv_) {
