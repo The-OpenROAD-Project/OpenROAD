@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "fmt/format.h"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbObject.h"
@@ -22,7 +23,6 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "odb/geom_boost.h"  // IWYU pragma: keep
-#include "spdlog/fmt/fmt.h"
 #include "utl/Logger.h"
 #include "utl/spatialIndex.h"
 #include "utl/unionFind.h"
@@ -234,6 +234,51 @@ bool isValid(dbUnfoldedChipConn* conn)
   return getConnectionStatus(conn) == ConnectionStatus::kValid;
 }
 
+// Explains why conn, whose status is not kValid, is invalid.
+std::string invalidConnectionMessage(const ConnectionStatus status,
+                                     dbUnfoldedChipConn* conn,
+                                     const std::string& top_desc,
+                                     const std::string& bot_desc)
+{
+  const std::string conn_name = conn->getChipConn()->getName();
+  switch (status) {
+    case ConnectionStatus::kInvalidDirection:
+      return fmt::format(
+          "Ill-defined stacking direction for connection {}: top region "
+          "{} must face BOTTOM and bottom region {} must face TOP",
+          conn_name,
+          top_desc,
+          bot_desc);
+    case ConnectionStatus::kInvalidXYOverlap:
+      return fmt::format(
+          "Invalid connection {}: {} and {} do not overlap in the XY "
+          "plane",
+          conn_name,
+          top_desc,
+          bot_desc);
+    case ConnectionStatus::kInvalidZOverlap:
+      return fmt::format(
+          "Invalid connection {}: internal_ext regions {} and {} do not "
+          "overlap in Z",
+          conn_name,
+          top_desc,
+          bot_desc);
+    case ConnectionStatus::kInvalidThickness:
+      return fmt::format(
+          "Invalid connection {}: gap {} between {} and {} does not "
+          "match connection thickness {}",
+          conn_name,
+          conn->getTopRegion()->getSurfaceZ()
+              - conn->getBottomRegion()->getSurfaceZ(),
+          top_desc,
+          bot_desc,
+          conn->getChipConn()->getThickness());
+    case ConnectionStatus::kValid:
+      break;
+  }
+  return "";
+}
+
 }  // namespace
 
 Checker::Checker(utl::Logger* logger, dbDatabase* db) : logger_(logger), db_(db)
@@ -437,49 +482,10 @@ void Checker::checkConnectionRegions(dbMarkerCategory* top_cat)
       }
       if (auto* marker = dbMarker::create(cat)) {
         marker->addSource(conn->getChipConn());
-        const std::string conn_name = conn->getChipConn()->getName();
         const std::string top_desc = describe(conn->getTopRegion(), marker);
         const std::string bot_desc = describe(conn->getBottomRegion(), marker);
-        std::string msg;
-        switch (status) {
-          case ConnectionStatus::kInvalidDirection:
-            msg = fmt::format(
-                "Ill-defined stacking direction for connection {}: top region "
-                "{} must face BOTTOM and bottom region {} must face TOP",
-                conn_name,
-                top_desc,
-                bot_desc);
-            break;
-          case ConnectionStatus::kInvalidXYOverlap:
-            msg = fmt::format(
-                "Invalid connection {}: {} and {} do not overlap in the XY "
-                "plane",
-                conn_name,
-                top_desc,
-                bot_desc);
-            break;
-          case ConnectionStatus::kInvalidZOverlap:
-            msg = fmt::format(
-                "Invalid connection {}: internal_ext regions {} and {} do not "
-                "overlap in Z",
-                conn_name,
-                top_desc,
-                bot_desc);
-            break;
-          case ConnectionStatus::kInvalidThickness:
-            msg = fmt::format(
-                "Invalid connection {}: gap {} between {} and {} does not "
-                "match connection thickness {}",
-                conn_name,
-                conn->getTopRegion()->getSurfaceZ()
-                    - conn->getBottomRegion()->getSurfaceZ(),
-                top_desc,
-                bot_desc,
-                conn->getChipConn()->getThickness());
-            break;
-          case ConnectionStatus::kValid:
-            break;
-        }
+        const std::string msg
+            = invalidConnectionMessage(status, conn, top_desc, bot_desc);
         marker->setComment(msg);
         logger_->warn(utl::ODB, 207, msg);
       }
