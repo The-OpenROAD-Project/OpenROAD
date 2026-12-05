@@ -1,0 +1,224 @@
+name: Push PR autofix
+on:
+  workflow_run:
+    workflows:
+      - PR autofix
+    types:
+      - completed
+permissions: {}
+jobs:
+  request:
+    name: Autofix-Request
+    # GitHub loads this workflow from the default branch. Only process artifacts
+    # from the exact producer workflow on same-repository PR branches.
+    if: >-
+      github.repository == 'The-OpenROAD-Project/OpenROAD' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.path == '.github/workflows/pr-autofix.yml' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch != github.event.repository.default_branch
+    runs-on: ubuntu-26.04
+    permissions:
+      actions: read
+      pull-requests: read
+    outputs:
+      artifact_id: ${{ steps.request.outputs.artifact_id }}
+      base_sha: ${{ steps.request.outputs.base_sha }}
+      pr_number: ${{ steps.request.outputs.pr_number }}
+      labeled: ${{ steps.request.outputs.labeled }}
+    steps:
+      - name: Find the live PR and its patch
+        id: request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_REF: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          # Match GitHub's run metadata to an open PR at the same head.
+          pr_number=$(jq -r --arg head "$HEAD_SHA" '
+            [.workflow_run.pull_requests[] | select(.head.sha == $head) | .number]
+            | if length == 1 then .[0] else empty end
+          ' "$GITHUB_EVENT_PATH")
+          if [[ -z "$pr_number" ]]; then
+            echo '::notice::The run does not identify one PR at the expected head.'
+            exit 0
+          fi
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr_number")
+          if ! jq -e --arg repo "$GITHUB_REPOSITORY" --arg ref "$HEAD_REF" --arg sha "$HEAD_SHA" '
+            .state == "open" and .head.repo.full_name == $repo and
+            .head.ref == $ref and .head.sha == $sha and
+            (.user.login == "dependabot[bot]" or any(.labels[]; .name == "autofix"))
+          ' <<< "$pr" > /dev/null; then
+            echo '::notice::The PR no longer requests autofix at this head.'
+            exit 0
+          fi
+          artifact_id=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" |
+            jq -r '[.[].artifacts[] | select(.name == "autofix-patch" and .expired == false) | .id]
+              | if length == 1 then .[0] else empty end')
+          if [[ -z "$artifact_id" ]]; then
+            echo '::notice::The run has no autofix artifact.'
+            exit 0
+          fi
+          {
+            printf 'artifact_id=%s\n' "$artifact_id"
+            printf 'base_sha=%s\n' "$(jq -r '.base.sha' <<< "$pr")"
+            printf 'pr_number=%s\n' "$pr_number"
+            printf 'labeled=%s\n' "$(jq -r 'any(.labels[]; .name == "autofix")' <<< "$pr")"
+          } >> "$GITHUB_OUTPUT"
+  push:
+    name: Autofix-Push
+    needs: request
+    if: needs.request.outputs.artifact_id != ''
+    runs-on: ubuntu-26.04
+    environment: pr-autofix
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Download the patch
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          artifact-ids: ${{ needs.request.outputs.artifact_id }}
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+          path: ${{ runner.temp }}/autofix-input
+      - name: Check the patch and the deploy key
+        id: key
+        shell: bash
+        env:
+          HAS_KEY: ${{ secrets.DEPLOY_KEY != '' }}
+        run: |
+          patch="$RUNNER_TEMP/autofix-input/autofix.patch"
+          if [[ ! -f "$patch" || -L "$patch" ]]; then
+            echo '::error::The artifact must contain a regular autofix.patch file.'
+            exit 1
+          fi
+          if [[ ! -s "$patch" ]]; then
+            echo '::notice::No autofix changes are needed.'
+          elif [[ "$HAS_KEY" != true ]]; then
+            echo '::notice::DEPLOY_KEY is unavailable. Download the patch from the fix run.'
+          else
+            echo 'available=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check out the PR branch
+        if: steps.key.outputs.available == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: refs/heads/${{ github.event.workflow_run.head_branch }}
+          fetch-depth: 0
+          ssh-key: ${{ secrets.DEPLOY_KEY }}
+      - name: Validate and commit the patch
+        id: apply
+        if: steps.key.outputs.available == 'true'
+        shell: bash
+        env:
+          BASE_SHA: ${{ needs.request.outputs.base_sha }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [[ $(git rev-parse HEAD) != "$HEAD_SHA" ]]; then
+            echo '::notice::The PR head changed. No patch was applied.'
+            exit 0
+          fi
+          changed="$RUNNER_TEMP/autofix-changed"
+          git diff --name-only -z --diff-filter=d "$BASE_SHA...$HEAD_SHA" -- > "$changed"
+          declare -A pr_paths=()
+          while IFS= read -r -d '' path; do
+            pr_paths["$path"]=1
+          done < "$changed"
+
+          # The artifact comes from PR code. Check what it actually stages.
+          git apply --cached "$RUNNER_TEMP/autofix-input/autofix.patch"
+          staged="$RUNNER_TEMP/autofix-staged"
+          git diff --cached --raw --no-color --no-renames -z > "$staged"
+          message='build(deps): regenerate MODULE.bazel.lock'
+          while IFS= read -r -d '' metadata && IFS= read -r -d '' path; do
+            read -r old_mode new_mode _ _ status <<< "$metadata"
+            if [[ "$status" != M || "$old_mode" != ":$new_mode" || "$new_mode" != 100644 && "$new_mode" != 100755 ]]; then
+              echo '::error::Refusing a patch that changes a file type, mode, or path.'
+              exit 1
+            fi
+            case "$path" in
+              .github/*) echo '::error::Refusing a patch under .github/.'; exit 1 ;;
+              MODULE.bazel.lock) ;;
+              *.h|*.hh|*.hpp|*.hxx|*.c|*.cc|*.cpp|*.cxx|*.py|*.bzl|*.bazel|*.tcl|BUILD|*/BUILD|WORKSPACE|*/WORKSPACE)
+                if [[ ${pr_paths[$path]:-} != 1 ]]; then
+                  echo '::error::Refusing a patch that edits a file outside the PR.'
+                  exit 1
+                fi
+                message='style: apply pr-autofix'
+                ;;
+              *) echo '::error::Refusing a patch outside the formatter paths.'; exit 1 ;;
+            esac
+          done < "$staged"
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit --signoff -m "$message"
+          echo 'commit=true' >> "$GITHUB_OUTPUT"
+      - name: Push to the PR branch
+        id: publish
+        if: steps.apply.outputs.commit == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.request.outputs.pr_number }}
+          HEAD_REF: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |-
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
+          if ! jq -e --arg sha "$HEAD_SHA" '
+            .state == "open" and .head.sha == $sha and
+            (.user.login == "dependabot[bot]" or any(.labels[]; .name == "autofix"))
+          ' <<< "$pr" > /dev/null; then
+            echo '::notice::The PR no longer requests autofix at this head.'
+            exit 0
+          fi
+          ref="refs/heads/$HEAD_REF"
+          remote=$(git ls-remote origin "$ref")
+          if [[ "$remote" != "$HEAD_SHA"$'\t'"$ref" ]]; then
+            echo '::notice::The PR head changed. No commit was pushed.'
+            exit 0
+          fi
+
+          # Verify the remote ref advertised to this push, including a deletion
+          # or rewind after the read above. Git checks the ref again on the server.
+          hooks=$(mktemp -d "$RUNNER_TEMP/autofix-hooks.XXXXXX")
+          cat > "$hooks/pre-push" <<'HOOK'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          read -r _ _ remote_ref remote_sha
+          if [[ "$remote_ref" != "refs/heads/$HEAD_REF" || "$remote_sha" != "$HEAD_SHA" ]]; then
+            echo 'The remote PR head moved before the push.' >&2
+            exit 1
+          fi
+          HOOK
+          chmod +x "$hooks/pre-push"
+          git -c core.hooksPath="$hooks" push origin "HEAD:$ref"
+          printf 'pushed_sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Remove the autofix label
+        if: needs.request.outputs.labeled == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.request.outputs.pr_number }}
+          EXPECTED_SHA: ${{ steps.publish.outputs.pushed_sha || github.event.workflow_run.head_sha }}
+        run: |-
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
+          if jq -e --arg sha "$EXPECTED_SHA" '
+            .state == "open" and .head.sha == $sha and any(.labels[]; .name == "autofix")
+          ' <<< "$pr" > /dev/null; then
+            if result=$(gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/autofix" 2>&1); then
+              exit 0
+            fi
+            if [[ "$result" == *'(HTTP 404)' ]]; then
+              pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
+              if jq -e 'all(.labels[]; .name != "autofix")' <<< "$pr" > /dev/null; then
+                exit 0
+              fi
+            fi
+            printf '%s\n' "$result" >&2
+            exit 1
+          fi
