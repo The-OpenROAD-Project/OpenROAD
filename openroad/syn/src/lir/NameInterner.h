@@ -4,8 +4,8 @@
 // Design-wide string interner: every name is a dense 32-bit NameId, given in
 // insertion order, so side tables can be vectors. With several writers the
 // ids depend on thread order, so output must not depend on NameId values.
-// Modes: kReadOnly (default; lock-free, no adds), kSingleWrite (one thread
-// adds, no locks), kParallelWrite (intern(), internPrefixed() and name()
+// Modes: kReadOnly (default; lock-free, no adds), kExclusiveWrite (one thread
+// adds, no locks), kConcurrentWrite (intern(), internPrefixed() and name()
 // lock; no find()). Call setMode() only while no other thread uses the
 // interner. name() views stay valid for the interner's lifetime.
 
@@ -38,8 +38,8 @@ class NameInterner
   // Returns the id of `name`, adding it if needed. In read-only mode `name`
   // must already exist. A full table reports an error.
   NameId intern(std::string_view name);
-  // Returns the id of `name`, or an invalid id. Not allowed in parallel-write
-  // mode.
+  // Returns the id of `name`, or an invalid id. Not allowed in
+  // concurrent-write mode.
   NameId find(std::string_view name) const;
   // Returns the id of `prefix` followed by the string of `leaf` (e.g.
   // "u1/u2/q"), adding it if needed.
@@ -57,7 +57,10 @@ class NameInterner
   TableMode mode() const { return mode_.load(std::memory_order_relaxed); }
   bool isReadOnly() const { return mode() == TableMode::kReadOnly; }
   bool isWritable() const { return mode() != TableMode::kReadOnly; }
-  bool isParallelWrite() const { return mode() == TableMode::kParallelWrite; }
+  bool isConcurrentWrite() const
+  {
+    return mode() == TableMode::kConcurrentWrite;
+  }
   // Call only while no other thread uses the interner.
   void setMode(TableMode mode) { mode_.store(mode, std::memory_order_relaxed); }
   // Set by the owning Design, while no other thread uses the interner.
@@ -111,9 +114,9 @@ class NameInterner
     }
   };
 
-  absl::Mutex* lockIfParallel() const
+  absl::Mutex* lockIfConcurrent() const
   {
-    return isParallelWrite() ? &mutex_ : nullptr;
+    return isConcurrentWrite() ? &mutex_ : nullptr;
   }
   // Unlocked: the caller holds `mutex_` or no other thread is writing.
   NameId lookup(const Key& key) const ABSL_NO_THREAD_SAFETY_ANALYSIS;
@@ -129,7 +132,7 @@ class NameInterner
   NameId internPrefixedUnlocked(std::string_view prefix,
                                 NameId leaf) ABSL_NO_THREAD_SAFETY_ANALYSIS;
 
-  // Guarded by `mutex_` only in kParallelWrite, which the thread-safety
+  // Guarded by `mutex_` only in kConcurrentWrite, which the thread-safety
   // analysis cannot express.
   //
   // Storage per name: strings_[id] points into a chunk at a LEB128 length

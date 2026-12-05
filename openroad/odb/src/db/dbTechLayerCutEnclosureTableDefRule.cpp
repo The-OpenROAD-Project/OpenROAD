@@ -4,6 +4,8 @@
 // Generator Code Begin Cpp
 #include "dbTechLayerCutEnclosureTableDefRule.h"
 
+#include <vector>
+
 #include "dbCore.h"
 #include "dbDatabase.h"
 #include "dbProperty.h"
@@ -11,6 +13,7 @@
 #include "dbTechLayer.h"
 #include "dbTechLayerCutClassRule.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
 namespace odb {
 template class dbTable<_dbTechLayerCutEnclosureTableDefRule>;
 // User Code Begin Static
@@ -35,11 +38,6 @@ static bool operator==(const dbTechLayerCutEnclosureTableDefRule::WidthRow& lhs,
 bool _dbTechLayerCutEnclosureTableDefRule::operator==(
     const _dbTechLayerCutEnclosureTableDefRule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
-  if (cut_class_ != rhs.cut_class_) {
-    return false;
-  }
-
   // User Code Begin ==
   if (default_rows_ != rhs.default_rows_) {
     return false;
@@ -48,8 +46,7 @@ bool _dbTechLayerCutEnclosureTableDefRule::operator==(
     return false;
   }
   // User Code End ==
-  return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
+  return cut_class_ == rhs.cut_class_;
 }
 
 bool _dbTechLayerCutEnclosureTableDefRule::operator<(
@@ -141,7 +138,7 @@ dbOStream& operator<<(dbOStream& stream,
   return stream;
 }
 
-void _dbTechLayerCutEnclosureTableDefRule::collectMemInfo(MemInfo& info)
+void _dbTechLayerCutEnclosureTableDefRule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -160,7 +157,7 @@ void dbTechLayerCutEnclosureTableDefRule::setCutClass(
     dbTechLayerCutClassRule* cut_class)
 {
   _dbTechLayerCutEnclosureTableDefRule* obj
-      = (_dbTechLayerCutEnclosureTableDefRule*) this;
+      = reinterpret_cast<_dbTechLayerCutEnclosureTableDefRule*>(this);
 
   obj->cut_class_ = cut_class->getImpl()->getOID();
 }
@@ -168,59 +165,56 @@ void dbTechLayerCutEnclosureTableDefRule::setCutClass(
 dbTechLayerCutClassRule* dbTechLayerCutEnclosureTableDefRule::getCutClass()
     const
 {
-  _dbTechLayerCutEnclosureTableDefRule* obj
-      = (_dbTechLayerCutEnclosureTableDefRule*) this;
+  const _dbTechLayerCutEnclosureTableDefRule* obj
+      = reinterpret_cast<const _dbTechLayerCutEnclosureTableDefRule*>(this);
   if (obj->cut_class_ == 0) {
     return nullptr;
   }
-  _dbTechLayer* par = (_dbTechLayer*) obj->getOwner();
-  return (dbTechLayerCutClassRule*) par->cut_class_rules_tbl_->getPtr(
-      obj->cut_class_);
+  _dbTechLayer* par = static_cast<_dbTechLayer*>(obj->getOwner());
+  return reinterpret_cast<dbTechLayerCutClassRule*>(
+      par->cut_class_rules_tbl_->getPtr(obj->cut_class_));
 }
 
 dbTechLayerCutEnclosureTableDefRule*
 dbTechLayerCutEnclosureTableDefRule::create(dbTechLayer* parent)
 {
-  _dbTechLayer* _parent = (_dbTechLayer*) parent;
-  return (dbTechLayerCutEnclosureTableDefRule*)
-      _parent->cut_enc_table_rules_tbl_->create();
+  _dbTechLayer* _parent = reinterpret_cast<_dbTechLayer*>(parent);
+  return reinterpret_cast<dbTechLayerCutEnclosureTableDefRule*>(
+      _parent->cut_enc_table_rules_tbl_->create());
 }
 void dbTechLayerCutEnclosureTableDefRule::destroy(
     dbTechLayerCutEnclosureTableDefRule* obj)
 {
-  _dbTechLayer* _parent = (_dbTechLayer*) obj->getImpl()->getOwner();
+  _dbTechLayer* _parent
+      = static_cast<_dbTechLayer*>(obj->getImpl()->getOwner());
   dbProperty::destroyProperties(obj);
   _parent->cut_enc_table_rules_tbl_->destroy(
-      (_dbTechLayerCutEnclosureTableDefRule*) obj);
+      reinterpret_cast<_dbTechLayerCutEnclosureTableDefRule*>(obj));
 }
 // User Code Begin dbTechLayerCutEnclosureTableDefRulePublicMethods
 void dbTechLayerCutEnclosureTableDefRule::addDefaultRow(const DefaultRow& row)
 {
-  _dbTechLayerCutEnclosureTableDefRule* obj
-      = (_dbTechLayerCutEnclosureTableDefRule*) this;
+  _dbTechLayerCutEnclosureTableDefRule* obj = impl(this);
   obj->default_rows_.push_back(row);
 }
 
 void dbTechLayerCutEnclosureTableDefRule::addWidthRow(const WidthRow& row)
 {
-  _dbTechLayerCutEnclosureTableDefRule* obj
-      = (_dbTechLayerCutEnclosureTableDefRule*) this;
+  _dbTechLayerCutEnclosureTableDefRule* obj = impl(this);
   obj->width_rows_.push_back(row);
 }
 
 void dbTechLayerCutEnclosureTableDefRule::getDefaultRows(
     std::vector<DefaultRow>& rows) const
 {
-  _dbTechLayerCutEnclosureTableDefRule* obj
-      = (_dbTechLayerCutEnclosureTableDefRule*) this;
+  const _dbTechLayerCutEnclosureTableDefRule* obj = impl(this);
   rows.assign(obj->default_rows_.begin(), obj->default_rows_.end());
 }
 
 void dbTechLayerCutEnclosureTableDefRule::getWidthRows(
     std::vector<WidthRow>& rows) const
 {
-  _dbTechLayerCutEnclosureTableDefRule* obj
-      = (_dbTechLayerCutEnclosureTableDefRule*) this;
+  const _dbTechLayerCutEnclosureTableDefRule* obj = impl(this);
   rows.assign(obj->width_rows_.begin(), obj->width_rows_.end());
 }
 // User Code End dbTechLayerCutEnclosureTableDefRulePublicMethods

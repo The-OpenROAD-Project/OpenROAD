@@ -6,7 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
+#include <ios>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -29,8 +29,6 @@
 #include "dpl/Opendp.h"
 #include "drt/MakeTritonRoute.h"
 #include "drt/TritonRoute.h"
-#include "dst/Distributed.h"
-#include "dst/MakeDistributed.h"
 #include "est/EstimateParasitics.h"
 #include "est/MakeEstimateParasitics.h"
 #include "exa/MakeExample.h"
@@ -55,6 +53,8 @@
 #include "odb/defout.h"
 #include "odb/lefin.h"
 #include "odb/lefout.h"
+#include "openroad/dst/Distributed.h"
+#include "openroad/dst/MakeDistributed.h"
 #include "ord/InitOpenRoad.hh"
 #include "ord/Version.hh"
 #include "pad/MakeICeWall.h"
@@ -85,6 +85,7 @@
 #include "tcl.h"
 #include "tclDecls.h"
 #include "upf/MakeUpf.h"
+#include "utl/ExceptionMaskGuard.h"
 #include "utl/Logger.h"
 #include "utl/MakeLogger.h"
 #include "utl/Progress.h"
@@ -264,7 +265,7 @@ void OpenRoad::init(Tcl_Interp* tcl_interp,
   drt::initGui(detailed_router_);
 
   replace_ = new gpl::Replace(
-      db_, sta_, resizer_, global_router_, ioPlacer_, logger_);
+      db_, sta_, resizer_, global_router_, ioPlacer_, tritonCts_, logger_);
   pdnsim_ = new psm::PDNSim(logger_, db_, sta_, estimate_parasitics_, opendp_);
   pdngen_ = new pdn::PdnGen(db_, logger_);
   ram_gen_ = new ram::RamGen(getDbNetwork(),
@@ -274,7 +275,8 @@ void OpenRoad::init(Tcl_Interp* tcl_interp,
                              ioPlacer_,
                              opendp_,
                              global_router_,
-                             detailed_router_);
+                             detailed_router_,
+                             sta_);
   icewall_ = new pad::ICeWall(db_, logger_);
   dft_ = new dft::Dft(db_, sta_, resizer_, logger_);
   example_ = new exa::Example(db_, logger_);
@@ -602,15 +604,14 @@ void OpenRoad::readDb(std::istream& stream)
         ORD, 47, "You can't load a new db file as the db is already populated");
   }
 
-  stream.exceptions(std::ifstream::failbit | std::ifstream::badbit
-                    | std::ios::eofbit);
-
+  utl::ExceptionMaskGuard guard(
+      stream, std::ios::failbit | std::ios::badbit | std::ios::eofbit);
   db_->read(stream);
 }
 
 void OpenRoad::writeDb(std::ostream& stream)
 {
-  stream.exceptions(std::ofstream::failbit | std::ofstream::badbit);
+  utl::ExceptionMaskGuard guard(stream, std::ios::failbit | std::ios::badbit);
   db_->write(stream);
 }
 
@@ -648,6 +649,7 @@ void OpenRoad::linkDesign(const char* design_name,
     delete verilog_reader_;
     verilog_reader_ = nullptr;
     verilog_network_->setLinkFunc(nullptr);
+    verilog_network_->deleteTopInstance();
   }
 
   if (hierarchy) {

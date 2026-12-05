@@ -9,12 +9,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <optional>
+#include <utility>
 
 #include "dbBlock.h"
+#include "dbCore.h"
 #include "dbDatabase.h"
 #include "dbNet.h"
-#include "dbTable.h"
-#include "dbTech.h"
 #include "dbTechLayerRule.h"
 #include "dbVector.h"
 #include "dbWire.h"
@@ -98,9 +98,9 @@ inline void dbWireEncoder::initPath(dbTechLayer* layer,
   initPath(layer, getWireType(type), rule);
 }
 
-void dbWireEncoder::initPath(dbTechLayer* layer, unsigned char wire_type)
+void dbWireEncoder::initPath(dbTechLayer* layer, unsigned char type)
 {
-  wire_type_ = wire_type;
+  wire_type_ = type;
   point_cnt_ = 0;
   via_cnt_ = 0;
   layer_ = layer;
@@ -110,10 +110,10 @@ void dbWireEncoder::initPath(dbTechLayer* layer, unsigned char wire_type)
 }
 
 void dbWireEncoder::initPath(dbTechLayer* layer,
-                             unsigned char wire_type,
+                             unsigned char type,
                              dbTechLayerRule* rule)
 {
-  wire_type_ = wire_type;
+  wire_type_ = type;
   point_cnt_ = 0;
   via_cnt_ = 0;
   layer_ = layer;
@@ -150,7 +150,7 @@ dbWireEncoder::dbWireEncoder()
 void dbWireEncoder::begin(dbWire* wire)
 {
   clear();
-  wire_ = (_dbWire*) wire;
+  wire_ = impl(wire);
   block_ = wire->getBlock();
   tech_ = block_->getTech();
 }
@@ -175,7 +175,7 @@ void dbWireEncoder::clear()
 
 void dbWireEncoder::append(dbWire* wire)
 {
-  wire_ = (_dbWire*) wire;
+  wire_ = impl(wire);
   block_ = wire->getBlock();
   tech_ = block_->getDb()->getTech();
   data_ = wire_->data_;
@@ -240,8 +240,7 @@ int dbWireEncoder::addPoint(int x, int y, uint32_t property)
       assert(DB_WIRE_ENCODER_NON_ORTHOGANAL_SEGMENT);
     }
 
-    if (point_cnt_
-        && ((point_cnt_ & (WOP_NON_DEFAULT_WIDTH_POINT_CNT - 1)) == 0)) {
+    if (point_cnt_ && ((point_cnt_ % WOP_NON_DEFAULT_WIDTH_POINT_CNT) == 0)) {
       addOp(rule_opcode_, non_default_rule_);
     }
   }
@@ -323,8 +322,7 @@ int dbWireEncoder::addPoint(int x, int y, int ext, uint32_t property)
       assert(DB_WIRE_ENCODER_NON_ORTHOGANAL_SEGMENT);
     }
 
-    if (point_cnt_
-        && ((point_cnt_ & (WOP_NON_DEFAULT_WIDTH_POINT_CNT - 1)) == 0)) {
+    if (point_cnt_ && ((point_cnt_ % WOP_NON_DEFAULT_WIDTH_POINT_CNT) == 0)) {
       addOp(rule_opcode_, non_default_rule_);
     }
   }
@@ -417,159 +415,161 @@ void dbWireEncoder::newPath(dbTechLayer* layer,
   addOp(rule_opcode_, non_default_rule_);
 }
 
-void dbWireEncoder::newPath(int jct_id)
+void dbWireEncoder::newPath(int junction_id)
 {
-  assert((jct_id >= 0) && (jct_id < idx_));
+  assert((junction_id >= 0) && (junction_id < idx_));
 
   WirePoint pnt;
-  getPrevPoint(tech_, block_, opcodes_, data_, jct_id, true, pnt);
+  getPrevPoint(tech_, block_, opcodes_, data_, junction_id, true, pnt);
   initPath(pnt.layer, wire_type_);
   x_ = pnt.x;
   y_ = pnt.y;
   point_cnt_ = 1;
 
-  addOp(kJunction | wire_type_, jct_id);
+  addOp(kJunction | wire_type_, junction_id);
   addOp(kColinear | WOP_DEFAULT_WIDTH, 0);
 }
 
-void dbWireEncoder::newPath(int jct_id, dbWireType type)
+void dbWireEncoder::newPath(int junction_id, dbWireType type)
 {
-  assert((jct_id >= 0) && (jct_id < idx_));
+  assert((junction_id >= 0) && (junction_id < idx_));
   WirePoint pnt;
-  getPrevPoint(tech_, block_, opcodes_, data_, jct_id, true, pnt);
+  getPrevPoint(tech_, block_, opcodes_, data_, junction_id, true, pnt);
   initPath(pnt.layer, type);
   x_ = pnt.x;
   y_ = pnt.y;
   point_cnt_ = 1;
-  addOp(kJunction | wire_type_, jct_id);
+  addOp(kJunction | wire_type_, junction_id);
   addOp(kColinear | WOP_DEFAULT_WIDTH, 0);
 }
 
-void dbWireEncoder::newPathShort(int jct_id,
+void dbWireEncoder::newPathShort(int junction_id,
                                  dbTechLayer* layer,
                                  dbWireType type)
 {
-  assert((jct_id >= 0) && (jct_id < idx_));
+  assert((junction_id >= 0) && (junction_id < idx_));
   initPath(layer, type);
   addOp(kShort | wire_type_, layer->getImpl()->getOID());
-  addOp(kOperand, jct_id);
+  addOp(kOperand, junction_id);
 }
 
-void dbWireEncoder::newPathVirtualWire(int jct_id,
+void dbWireEncoder::newPathVirtualWire(int junction_id,
                                        dbTechLayer* layer,
                                        dbWireType type)
 {
-  assert((jct_id >= 0) && (jct_id < idx_));
+  assert((junction_id >= 0) && (junction_id < idx_));
   initPath(layer, type);
   addOp(kVwire | wire_type_, layer->getImpl()->getOID());
-  addOp(kOperand, jct_id);
+  addOp(kOperand, junction_id);
 }
 
-void dbWireEncoder::newPathExt(int jct_id, int ext)
+void dbWireEncoder::newPathExt(int junction_id, int ext)
 {
-  assert((jct_id >= 0) && (jct_id < idx_));
+  assert((junction_id >= 0) && (junction_id < idx_));
   WirePoint pnt;
-  getPrevPoint(tech_, block_, opcodes_, data_, jct_id, true, pnt);
+  getPrevPoint(tech_, block_, opcodes_, data_, junction_id, true, pnt);
   initPath(pnt.layer, wire_type_);
   x_ = pnt.x;
   y_ = pnt.y;
   point_cnt_ = 1;
-  addOp(kJunction | wire_type_, jct_id);
+  addOp(kJunction | wire_type_, junction_id);
   addOp(kColinear | WOP_EXTENSION | WOP_DEFAULT_WIDTH, ext);
 }
 
-void dbWireEncoder::newPathExt(int jct_id, int ext, dbWireType type)
+void dbWireEncoder::newPathExt(int junction_id, int ext, dbWireType type)
 {
-  assert((jct_id >= 0) && (jct_id < idx_));
+  assert((junction_id >= 0) && (junction_id < idx_));
   WirePoint pnt;
-  getPrevPoint(tech_, block_, opcodes_, data_, jct_id, true, pnt);
+  getPrevPoint(tech_, block_, opcodes_, data_, junction_id, true, pnt);
   initPath(pnt.layer, type);
   x_ = pnt.x;
   y_ = pnt.y;
   point_cnt_ = 1;
-  addOp(kJunction | wire_type_, jct_id);
+  addOp(kJunction | wire_type_, junction_id);
   addOp(kColinear | WOP_EXTENSION | WOP_DEFAULT_WIDTH, ext);
 }
 
-void dbWireEncoder::newPath(int jct_id, dbTechLayerRule* rule)
+void dbWireEncoder::newPath(int junction_id, dbTechLayerRule* rule)
 {
-  assert((jct_id >= 0) && (jct_id < idx_));
+  assert((junction_id >= 0) && (junction_id < idx_));
   WirePoint pnt;
-  getPrevPoint(tech_, block_, opcodes_, data_, jct_id, true, pnt);
+  getPrevPoint(tech_, block_, opcodes_, data_, junction_id, true, pnt);
   initPath(pnt.layer, wire_type_, rule);
   x_ = pnt.x;
   y_ = pnt.y;
   point_cnt_ = 1;
-  addOp(kJunction | wire_type_, jct_id);
+  addOp(kJunction | wire_type_, junction_id);
   addOp(rule_opcode_, non_default_rule_);
   addOp(kColinear, 0);
 }
 
-void dbWireEncoder::newPath(int jct_id, dbWireType type, dbTechLayerRule* rule)
+void dbWireEncoder::newPath(int junction_id,
+                            dbWireType type,
+                            dbTechLayerRule* rule)
 {
-  assert((jct_id >= 0) && (jct_id < idx_));
+  assert((junction_id >= 0) && (junction_id < idx_));
   WirePoint pnt;
-  getPrevPoint(tech_, block_, opcodes_, data_, jct_id, true, pnt);
+  getPrevPoint(tech_, block_, opcodes_, data_, junction_id, true, pnt);
   initPath(pnt.layer, type, rule);
   x_ = pnt.x;
   y_ = pnt.y;
   point_cnt_ = 1;
-  addOp(kJunction | wire_type_, jct_id);
+  addOp(kJunction | wire_type_, junction_id);
   addOp(rule_opcode_, non_default_rule_);
   addOp(kColinear, 0);
 }
 
-void dbWireEncoder::newPathShort(int jct_id,
+void dbWireEncoder::newPathShort(int junction_id,
                                  dbTechLayer* layer,
                                  dbWireType type,
                                  dbTechLayerRule* rule)
 {
-  assert((jct_id >= 0) && (jct_id < idx_));
+  assert((junction_id >= 0) && (junction_id < idx_));
   initPath(layer, type, rule);
   addOp(kShort | wire_type_, layer->getImpl()->getOID());
-  addOp(kOperand, jct_id);
+  addOp(kOperand, junction_id);
   addOp(rule_opcode_, non_default_rule_);
 }
 
-void dbWireEncoder::newPathVirtualWire(int jct_id,
+void dbWireEncoder::newPathVirtualWire(int junction_id,
                                        dbTechLayer* layer,
                                        dbWireType type,
                                        dbTechLayerRule* rule)
 {
-  assert((jct_id >= 0) && (jct_id < idx_));
+  assert((junction_id >= 0) && (junction_id < idx_));
   initPath(layer, type, rule);
   addOp(kVwire | wire_type_, layer->getImpl()->getOID());
-  addOp(kOperand, jct_id);
+  addOp(kOperand, junction_id);
   addOp(rule_opcode_, non_default_rule_);
 }
 
-void dbWireEncoder::newPathExt(int jct_id, int ext, dbTechLayerRule* rule)
+void dbWireEncoder::newPathExt(int junction_id, int ext, dbTechLayerRule* rule)
 {
-  assert((jct_id >= 0) && (jct_id < idx_));
+  assert((junction_id >= 0) && (junction_id < idx_));
   WirePoint pnt;
-  getPrevPoint(tech_, block_, opcodes_, data_, jct_id, true, pnt);
+  getPrevPoint(tech_, block_, opcodes_, data_, junction_id, true, pnt);
   initPath(pnt.layer, wire_type_, rule);
   x_ = pnt.x;
   y_ = pnt.y;
   point_cnt_ = 1;
-  addOp(kJunction | wire_type_, jct_id);
+  addOp(kJunction | wire_type_, junction_id);
   addOp(rule_opcode_, non_default_rule_);
   addOp(kColinear | WOP_EXTENSION, ext);
 }
 
-void dbWireEncoder::newPathExt(int jct_id,
+void dbWireEncoder::newPathExt(int junction_id,
                                int ext,
                                dbWireType type,
                                dbTechLayerRule* rule)
 {
-  assert((jct_id >= 0) && (jct_id < idx_));
+  assert((junction_id >= 0) && (junction_id < idx_));
   WirePoint pnt;
-  getPrevPoint(tech_, block_, opcodes_, data_, jct_id, true, pnt);
+  getPrevPoint(tech_, block_, opcodes_, data_, junction_id, true, pnt);
   initPath(pnt.layer, type, rule);
   x_ = pnt.x;
   y_ = pnt.y;
   point_cnt_ = 1;
-  addOp(kJunction | wire_type_, jct_id);
+  addOp(kJunction | wire_type_, junction_id);
   addOp(rule_opcode_, non_default_rule_);
   addOp(kColinear | WOP_EXTENSION, ext);
 }
@@ -597,11 +597,11 @@ void dbWireEncoder::end()
   wire_->flags_.normalized_connectivity = 0;
 
   // Should we calculate the bbox???
-  ((_dbBlock*) block_)->flags_.valid_bbox = 0;
+  impl(block_)->invalidate_bbox();
   point_cnt_ = 0;
 
-  for (auto callback : ((_dbBlock*) block_)->callbacks_) {
-    callback->inDbWirePostModify((dbWire*) wire_);
+  for (auto callback : impl(block_)->callbacks_) {
+    callback->inDbWirePostModify(pub(wire_));
   }
 }
 
@@ -641,7 +641,7 @@ void dbWireEncoder::setViaColor(uint8_t bottom_color,
   }
 
   // encode as XX BB CC TT
-  const uint8_t mask_color = bottom_color << 4 | cut_color << 2 | top_color;
+  const uint8_t mask_color = (bottom_color * 16) + (cut_color * 4) + top_color;
 
   addOp(kViaColor, mask_color);
 }
@@ -671,7 +671,7 @@ dbWireDecoder::dbWireDecoder()
 
 void dbWireDecoder::begin(dbWire* wire)
 {
-  wire_ = (_dbWire*) wire;
+  wire_ = impl(wire);
   block_ = wire->getBlock();
   tech_ = block_->getDb()->getTech();
   x_ = 0;
@@ -692,21 +692,21 @@ void dbWireDecoder::begin(dbWire* wire)
 
 inline unsigned char dbWireDecoder::nextOp(int& value)
 {
-  assert(idx_ < (int) wire_->length());
+  assert(std::cmp_less(idx_, wire_->length()));
   value = wire_->data_[idx_];
   return wire_->opcodes_[idx_++];
 }
 
 inline unsigned char dbWireDecoder::nextOp(uint32_t& value)
 {
-  assert(idx_ < (int) wire_->length());
-  value = (uint32_t) wire_->data_[idx_];
+  assert(std::cmp_less(idx_, wire_->length()));
+  value = static_cast<uint32_t>(wire_->data_[idx_]);
   return wire_->opcodes_[idx_++];
 }
 
 inline unsigned char dbWireDecoder::peekOp()
 {
-  assert(idx_ < (int) wire_->length());
+  assert(std::cmp_less(idx_, wire_->length()));
   return wire_->opcodes_[idx_];
 }
 
@@ -716,10 +716,9 @@ inline unsigned char dbWireDecoder::peekOp()
 //
 inline void dbWireDecoder::flushRule()
 {
-  if (idx_ != (int) wire_->opcodes_.size()) {
-    if ((wire_->opcodes_[idx_] & WOP_OPCODE_MASK) == kRule) {
-      ++idx_;
-    }
+  if (std::cmp_not_equal(idx_, wire_->opcodes_.size())
+      && (wire_->opcodes_[idx_] & WOP_OPCODE_MASK) == kRule) {
+    ++idx_;
   }
 }
 
@@ -729,7 +728,7 @@ dbWireDecoder::OpCode dbWireDecoder::peek() const
 
 nextOpCode:
 
-  if (idx == (int) wire_->opcodes_.size()) {
+  if (std::cmp_equal(idx, wire_->opcodes_.size())) {
     return END_DECODE;
   }
 
@@ -785,7 +784,7 @@ dbWireDecoder::OpCode dbWireDecoder::next()
 {
 nextOpCode:
 
-  if (idx_ == (int) wire_->opcodes_.size()) {
+  if (std::cmp_equal(idx_, wire_->opcodes_.size())) {
     return END_DECODE;
   }
 
@@ -1078,14 +1077,14 @@ nextOpCode:
     }
 
     case kViaColor: {
-      uint8_t viacolor = static_cast<uint8_t>(operand_);
+      const uint32_t viacolor = static_cast<uint8_t>(operand_);
       if (viacolor == 0) {
         viacolor_ = std::nullopt;
       } else {
         viacolor_ = ViaColor();
-        viacolor_.value().bottom_color = (viacolor & 0x30) >> 4;
-        viacolor_.value().cut_color = (viacolor & 0x0c) >> 2;
-        viacolor_.value().top_color = (viacolor & 0x03);
+        viacolor_.value().bottom_color = (viacolor & 0x30U) >> 4U;
+        viacolor_.value().cut_color = (viacolor & 0x0cU) >> 2U;
+        viacolor_.value().top_color = (viacolor & 0x03U);
       }
 
       goto nextOpCode;
@@ -1187,7 +1186,7 @@ dbWireType dbWireDecoder::getWireType() const
 {
   assert((opcode_ == PATH) || (opcode_ == JUNCTION) || (opcode_ == SHORT)
          || (opcode_ == VWIRE));
-  return dbWireType((dbWireType::Value) wire_type_);
+  return dbWireType(static_cast<dbWireType::Value>(wire_type_));
 }
 
 int dbWireDecoder::getJunctionId() const
@@ -1422,7 +1421,7 @@ void dumpDecoder4Net(dbNet* innet)
 
       case dbWireDecoder::RULE: {
         if (lyr_rule->getNonDefaultRule()->getName()
-            != (decoder.getRule())->getNonDefaultRule()->getName()) {
+            != decoder.getRule()->getNonDefaultRule()->getName()) {
           logger->error(
               utl::ODB,
               83,
@@ -1473,8 +1472,9 @@ void dumpDecoder(dbBlock* inblk, const char* net_name_or_id)
     }
   }
 
-  innet = (*ckdigit == '\0') ? dbNet::getNet(inblk, atoi(net_name_or_id))
-                             : inblk->findNet(net_name_or_id);
+  innet = (*ckdigit == '\0')
+              ? dbNet::getNet(inblk, std::strtoul(net_name_or_id, nullptr, 10))
+              : inblk->findNet(net_name_or_id);
   if (!innet) {
     inblk->getImpl()->getLogger()->error(
         utl::ODB, 0, "{} Net {} not found", prfx, net_name_or_id);
