@@ -142,6 +142,55 @@ class ResizerTestPeer
   {
     return policy.startWnsTail(reason);
   }
+  static bool acceptsTailBatch(SetupParallelEvalPolicy& policy,
+                               const std::vector<MoveCandidate*>& moves,
+                               float wns_gain,
+                               float tns_loss)
+  {
+    policy.batch_candidates_ = moves;
+    return policy.acceptsBatch(policy.checkpoint_wns_ + wns_gain,
+                               policy.checkpoint_tns_ - tns_loss);
+  }
+  // Whether planSalvage() splits a missed batch of moves that gained wns_gain,
+  // and the moves it then reverts.
+  static std::pair<bool, std::vector<MoveCandidate*>> planTailSalvage(
+      SetupParallelEvalPolicy& policy,
+      const std::vector<MoveCandidate*>& moves,
+      float wns_gain)
+  {
+    policy.batch_candidates_ = moves;
+    const SetupParallelEvalPolicy::SalvagePlan plan = policy.planSalvage(
+        policy.checkpoint_wns_, policy.checkpoint_wns_ + wns_gain);
+    return {plan.bank_split, plan.reverts};
+  }
+  // Rebuilds the moves as SizeUpMt and VtSwapMt: a one-VT library leaves the
+  // VT swap out, and with it the endpoints' own cells.
+  static void useSizeUpAndVtSwap(SetupParallelEvalPolicy& policy)
+  {
+    policy.buildMoveGenerators({MoveType::kSizeUp, MoveType::kVtSwap},
+                               policy.makeGeneratorContext());
+    for (const std::unique_ptr<MoveGenerator>& generator :
+         policy.move_generators_) {
+      generator->startPhase(policy.thread_pool_->threadCount());
+    }
+  }
+  // Evaluates one batch of the target endpoints at batch_cap: the
+  // capture-cell targets it prepared and the capture-cell moves it selected.
+  static std::pair<int, int> evaluateCaptureCells(
+      SetupParallelEvalPolicy& policy,
+      const int batch_cap)
+  {
+    const SetupParallelEvalPolicy::BatchScope scope{
+        .target_endpoints = policy.collectTargetEndpoints().target_endpoints,
+        .batch_cap = batch_cap,
+    };
+    const SetupParallelEvalPolicy::BatchPool pool
+        = policy.evaluateTargets(scope);
+    const int prepared = static_cast<int>(std::ranges::count_if(
+        pool.targets,
+        [](const Target& target) { return target.canBeCaptureCell(); }));
+    return {prepared, pool.selection.stats.capture_cells};
+  }
   static size_t collectTargetEndpoints(SetupParallelEvalPolicy& policy)
   {
     return policy.collectTargetEndpoints().target_endpoints;
@@ -159,6 +208,29 @@ class ResizerTestPeer
     return policy.finishAtMaxArea();
   }
   static void undoBatch(SetupParallelEvalPolicy& policy) { policy.undoBatch(); }
+  static int commitBatch(SetupParallelEvalPolicy& policy,
+                         std::vector<TargetEvaluation>& evaluations,
+                         const BatchSelection& selection)
+  {
+    return policy.commitBatch(evaluations, selection, nullptr);
+  }
+  // Reverts moves of the committed batch in place, as a salvage does.
+  static bool revertInPlace(SetupParallelEvalPolicy& policy,
+                            const std::vector<MoveCandidate*>& moves)
+  {
+    int batch_moves = static_cast<int>(policy.batch_candidates_.size());
+    return policy.revertInPlace(moves, batch_moves);
+  }
+  // The instances of the batch's moves, which an undo of the batch counts.
+  static std::vector<sta::Instance*> batchInstances(
+      const SetupParallelEvalPolicy& policy)
+  {
+    std::vector<sta::Instance*> instances;
+    for (const InstanceRecord& record : policy.batch_instances_) {
+      instances.push_back(record.inst);
+    }
+    return instances;
+  }
   static void startSmallBatchRetry(SetupParallelEvalPolicy& policy)
   {
     policy.startSmallBatchRetry();
@@ -512,6 +584,22 @@ class TestResizerMtSequential : public TestResizerMt
     sta_->updateTiming(true);
   }
 
+  // The capture-cell target of the setup endpoint at pin_name.
+  std::optional<Target> makeCaptureCellTarget(const char* pin_name)
+  {
+    sta::Vertex* vertex
+        = sta_->graph()->pinLoadVertex(db_network_->findPin(pin_name));
+    sta_->findRequireds();
+    sta::Path* path = sta_->vertexWorstSlackPath(vertex, sta::MinMax::max());
+    if (path == nullptr) {
+      ADD_FAILURE() << "missing worst slack path for " << pin_name;
+      return std::nullopt;
+    }
+
+    const RepairTargetCollector collector(&resizer_);
+    return collector.makeCaptureCellTarget(path, path->slack(sta_.get()));
+  }
+
   void setDataSlack(float slack, const sta::MinMax* min_max)
   {
     setDataInputDelay(0.10e-9, min_max->asMinMaxAll());
@@ -525,6 +613,118 @@ class TestResizerMtSequential : public TestResizerMt
     setDataInputDelay(0.10e-9 + adjustment, min_max->asMinMaxAll());
     sta_->updateTiming(true);
     ASSERT_NEAR(sta_->slack(data_vertex, min_max), slack, 1e-15);
+  }
+
+  // Give the path dq_seq/Q launches to out0 the setup slack slack.  A max
+  // output delay takes from the setup slack.
+  void setLaunchedSetupSlack(float slack)
+  {
+    sta::Pin* out_pin = db_network_->findPin("out0");
+    sta::Vertex* out_vertex = sta_->graph()->pinLoadVertex(out_pin);
+    const float current_slack = sta_->slack(out_vertex, sta::MinMax::max());
+    sta::Sdc* sdc = sta_->cmdMode()->sdc();
+    sta_->setOutputDelay(out_pin,
+                         sta::RiseFallBoth::riseFall(),
+                         sdc->findClock("clk"),
+                         sta::RiseFall::rise(),
+                         nullptr,
+                         false,
+                         false,
+                         sta::MinMaxAll::max(),
+                         false,
+                         current_slack - slack,
+                         sdc);
+    sta_->updateTiming(true);
+    ASSERT_NEAR(sta_->slack(out_vertex, sta::MinMax::max()), slack, 1e-15);
+  }
+
+  // The worst setup slack over the timing points of inst_name: the setup
+  // checks of its data inputs and the paths its outputs launch.
+  float cellWorstSetupSlack(const char* inst_name)
+  {
+    sta::Instance* inst = db_network_->findInstance(inst_name);
+    float worst = std::numeric_limits<float>::infinity();
+    std::unique_ptr<sta::InstancePinIterator> pins(
+        db_network_->pinIterator(inst));
+    while (pins->hasNext()) {
+      const sta::Pin* pin = pins->next();
+      sta::Vertex* vertex = db_network_->isDriver(pin)
+                                ? sta_->graph()->pinDrvrVertex(pin)
+                                : sta_->graph()->pinLoadVertex(pin);
+      const sta::LibertyPort* port = db_network_->libertyPort(pin);
+      if (vertex == nullptr || port == nullptr || port->isClock()) {
+        continue;
+      }
+      worst = std::min(
+          worst, sta::delayAsFloat(sta_->slack(vertex, sta::MinMax::max())));
+    }
+    return worst;
+  }
+
+  // Give the path dq_seq/Q launches to out0 the hold slack slack, from the
+  // default zero output delay.  A min output delay adds to the hold slack.
+  void setLaunchedHoldSlack(float slack)
+  {
+    sta::Pin* out_pin = db_network_->findPin("out0");
+    sta::Vertex* out_vertex = sta_->graph()->pinLoadVertex(out_pin);
+    const float current_slack = sta_->slack(out_vertex, sta::MinMax::min());
+    sta::Sdc* sdc = sta_->cmdMode()->sdc();
+    sta_->setOutputDelay(out_pin,
+                         sta::RiseFallBoth::riseFall(),
+                         sdc->findClock("clk"),
+                         sta::RiseFall::rise(),
+                         nullptr,
+                         false,
+                         false,
+                         sta::MinMaxAll::min(),
+                         false,
+                         slack - current_slack,
+                         sdc);
+    sta_->updateTiming(true);
+    ASSERT_NEAR(sta_->slack(out_vertex, sta::MinMax::min()), slack, 1e-15);
+  }
+
+  // Expect the estimate of swapping dq_seq to candidate_name for target to
+  // match STA after the swap: its worst gain is the change of the cell's
+  // worst setup slack, and its target gain the change of the target's own
+  // slack at target_pin_name, within target_tolerance.
+  void expectSwapMatchesSta(const Target& target,
+                            const char* candidate_name,
+                            const char* target_pin_name,
+                            const float target_tolerance = 0.1e-12f)
+  {
+    const std::shared_ptr<const SequentialTimingEstimator> estimator
+        = SequentialTimingEstimator::prepare(
+            resizer_, target, SideSlackRules{}, nullptr);
+    ASSERT_NE(estimator, nullptr);
+    sta::LibertyCell* candidate = db_network_->findLibertyCell(candidate_name);
+    ASSERT_NE(candidate, nullptr);
+    const SequentialTimingEstimator::Result swap
+        = estimator->estimate(candidate);
+    ASSERT_TRUE(swap.legal) << swap.reason;
+
+    const sta::Pin* target_pin = db_network_->findPin(target_pin_name);
+    sta::Vertex* target_vertex = db_network_->isDriver(target_pin)
+                                     ? sta_->graph()->pinDrvrVertex(target_pin)
+                                     : sta_->graph()->pinLoadVertex(target_pin);
+    const float target_before = sta_->slack(target_vertex, sta::MinMax::max());
+    const float worst_before = cellWorstSetupSlack("dq_seq");
+    ASSERT_TRUE(resizer_.replaceCell(target.inst(resizer_), candidate, false));
+    resizer_.updateParasiticsAndTiming();
+    const float target_after = sta_->slack(target_vertex, sta::MinMax::max());
+    EXPECT_NE(target_after, target_before);
+    EXPECT_NEAR(
+        swap.target_gain, target_after - target_before, target_tolerance);
+    EXPECT_NEAR(
+        swap.worst_gain, cellWorstSetupSlack("dq_seq") - worst_before, 0.1e-12);
+  }
+
+  // expectSwapMatchesSta() for the capture-cell target of dq_seq/D.
+  void expectCaptureGainMatchesSta(const char* candidate_name)
+  {
+    const std::optional<Target> target = makeCaptureCellTarget("dq_seq/D");
+    ASSERT_TRUE(target.has_value());
+    expectSwapMatchesSta(*target, candidate_name, "dq_seq/D");
   }
 
   void copyFlipFlopChecks(sta::LibertyCell* source,

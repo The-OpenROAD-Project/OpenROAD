@@ -7,6 +7,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <map>
 #include <utility>
@@ -17,6 +18,7 @@
 #include "graphics/DplObserver.h"
 #include "infrastructure/Grid.h"
 #include "infrastructure/Objects.h"
+#include "infrastructure/Padding.h"
 #include "infrastructure/architecture.h"
 #include "infrastructure/network.h"
 #include "odb/db.h"
@@ -152,17 +154,9 @@ void NegotiationLegalizer::legalize()
              1,
              "NegotiationLegalizer: skipping Abacus pass.");
   // Grid usage was already populated by initialSnap().
-  // Sync all movable cells to the DPL Grid so PlacementDRC neighbour
-  // lookups see the correct placement state.
-  syncAllCellsToDplGrid();
-  for (int i = 0; i < static_cast<int>(cells_.size()); ++i) {
-    if (!cells_[i].fixed) {
-      cells_[i].legal = isCellLegal(i);
-      if (!cells_[i].legal) {
-        illegal.push_back(i);
-      }
-    }
-  }
+  // Sync all movable cells to the DPL Grid, initialize dirty-tile tracking,
+  // and collect initial illegal cells.
+  initDirtyLegality(illegal);
   debugPrint(
       logger_, utl::DPL, "negotiation", 1, "{} illegal cells", illegal.size());
 
@@ -1107,10 +1101,130 @@ int NegotiationLegalizer::maxDisplacement() const
   return mx;
 }
 
+void NegotiationLegalizer::initDirtyLegality(std::vector<int>& illegal)
+{
+  syncAllCellsToDplGrid();
+  dirty_tiles_w_ = grid_w_ / kDirtyTileSize + 1;
+  dirty_tile_gen_.assign(
+      static_cast<size_t>(dirty_tiles_w_) * (grid_h_ / kDirtyTileSize + 1), 0);
+  dirty_gen_ = 1;
+
+  int max_left_pad = 0;
+  int max_right_pad = 0;
+  const Padding* padding = drc_engine_ ? drc_engine_->getPadding() : nullptr;
+  const bool check_padding = padding != nullptr && padding->havePadding();
+
+  for (int i = 0; std::cmp_less(i, cells_.size()); ++i) {
+    if (check_padding) {
+      if (const Node* node = cells_[i].node) {
+        max_left_pad = std::max(max_left_pad, padding->padLeft(node).v);
+        max_right_pad = std::max(max_right_pad, padding->padRight(node).v);
+      }
+    }
+    if (!cells_[i].fixed) {
+      cells_[i].legal = isCellLegal(i);
+      cells_[i].legal_gen = dirty_gen_;
+      if (!cells_[i].legal) {
+        illegal.push_back(i);
+      }
+    }
+  }
+
+  const int pad_halo = std::max(kMinGapHalo, max_left_pad + max_right_pad + 1);
+  const int spc = drc_engine_ ? drc_engine_->getMaxSpacing() : 0;
+  drc_halo_x_ = pad_halo + (spc > 0 ? spc / site_width_ + 3 : 0);
+  drc_halo_dbu_y_ = spc > 0 ? spc + 1 : 0;
+}
+
+void NegotiationLegalizer::markFootprintDirty(const int cell_idx,
+                                              const int x,
+                                              const int y)
+{
+  const NegCell& c = cells_[cell_idx];
+  const Grid* g = dpl_grid_;
+  const int y0 = drc_halo_dbu_y_ > 0
+                     ? g->gridSnapDownY(DbuY{row_y_dbu_[y] - drc_halo_dbu_y_}).v
+                     : y;
+  const int y1
+      = drc_halo_dbu_y_ > 0
+            ? g->gridEndY(DbuY{row_y_dbu_[y + c.height] + drc_halo_dbu_y_}).v
+            : y + c.height;
+  // Symmetric [x - drc_halo_x_, x + c.width - 1 + drc_halo_x_] bounds around
+  // the cell's inclusive [x, x + c.width - 1] site span.
+  const int tx_hi
+      = std::min(grid_w_ - 1, x + c.width - 1 + drc_halo_x_) / kDirtyTileSize;
+  const int ty_hi = std::min(grid_h_ - 1, y1 + 2) / kDirtyTileSize;
+  for (int ty = std::max(0, y0 - 2) / kDirtyTileSize; ty <= ty_hi; ++ty) {
+    for (int tx = std::max(0, x - drc_halo_x_) / kDirtyTileSize; tx <= tx_hi;
+         ++tx) {
+      dirty_tile_gen_[ty * dirty_tiles_w_ + tx] = dirty_gen_;
+    }
+  }
+}
+
+bool NegotiationLegalizer::isCellDirty(const int cell_idx) const
+{
+  const NegCell& c = cells_[cell_idx];
+  if (c.legal_gen == 0) {
+    return true;
+  }
+  const int tx_hi
+      = std::clamp(c.x + c.width - 1, 0, grid_w_ - 1) / kDirtyTileSize;
+  const int ty_hi
+      = std::clamp(c.y + c.height - 1, 0, grid_h_ - 1) / kDirtyTileSize;
+  for (int ty = std::clamp(c.y, 0, grid_h_ - 1) / kDirtyTileSize; ty <= ty_hi;
+       ++ty) {
+    for (int tx = std::clamp(c.x, 0, grid_w_ - 1) / kDirtyTileSize; tx <= tx_hi;
+         ++tx) {
+      if (dirty_tile_gen_[ty * dirty_tiles_w_ + tx] >= c.legal_gen) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+void NegotiationLegalizer::resyncAndRefreshLegality()
+{
+  syncAllCellsToDplGrid();
+  refreshDirtyCellLegality();
+}
+
+void NegotiationLegalizer::refreshDirtyCellLegality()
+{
+  const uint32_t gen = ++dirty_gen_;
+  for (int i = 0; std::cmp_less(i, cells_.size()); ++i) {
+    if (!cells_[i].fixed && isCellDirty(i)) {
+      cells_[i].legal = isCellLegal(i);
+      cells_[i].legal_gen = gen;
+    }
+  }
+  if (logger_->debugCheck(utl::DPL, "negotiation_check", 1)) {
+    for (int i = 0; std::cmp_less(i, cells_.size()); ++i) {
+      if (cells_[i].fixed) {
+        continue;
+      }
+      const bool actual = isCellLegal(i);
+      if (cells_[i].legal != actual) {
+        logger_->error(
+            utl::DPL,
+            704,
+            "Dirty-tile legality cache mismatch for cell {} at ({}, {}): "
+            "cached={}, actual={}.",
+            cells_[i].db_inst ? cells_[i].db_inst->getName() : "<unknown>",
+            cells_[i].x,
+            cells_[i].y,
+            cells_[i].legal,
+            actual);
+      }
+    }
+  }
+}
+
 int NegotiationLegalizer::numViolations() const
 {
   int count = 0;
-  for (int i = 0; i < static_cast<int>(cells_.size()); ++i) {
+  for (int i = 0; std::cmp_less(i, cells_.size()); ++i) {
     if (!cells_[i].fixed && !isCellLegal(i)) {
       ++count;
     }
@@ -1169,7 +1283,7 @@ std::vector<Node*> NegotiationLegalizer::getIllegalNodes() const
   if (!network_) {
     return illegal;
   }
-  for (int i = 0; i < static_cast<int>(cells_.size()); ++i) {
+  for (int i = 0; std::cmp_less(i, cells_.size()); ++i) {
     if (!cells_[i].fixed && !isCellLegal(i)) {
       if (Node* node = cells_[i].node) {
         illegal.push_back(node);

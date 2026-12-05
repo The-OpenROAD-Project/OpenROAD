@@ -1365,6 +1365,8 @@ NesterovBaseCommon::NesterovBaseCommon(
     }
   }
 
+  refreshWireLengthPreconditioners();
+
   // Construct the device-side coordinate pool (instance coords, per-pin
   // offsets, net→pin CSR) only when the GPU path is selected at run time.
   // The HPWL backend factory then takes a pointer to it; the GPU backend
@@ -1635,16 +1637,13 @@ void NesterovBaseCommon::updateVirtualClockLeafNetForceWA(float wlCoeffX,
   }
 }
 
-GCell& NesterovBaseCommon::getGCell(size_t index)
+void NesterovBaseCommon::reportGCellIndexOutOfBounds(size_t index) const
 {
-  if (index >= gCellStor_.size()) {
-    log_->error(utl::GPL,
-                316,
-                "getGCell: index {} out of bounds (gCellStor_.size() = {}).",
-                index,
-                gCellStor_.size());
-  }
-  return gCellStor_[index];
+  log_->error(utl::GPL,
+              316,
+              "getGCell: index {} out of bounds (gCellStor_.size() = {}).",
+              index,
+              gCellStor_.size());
 }
 
 size_t NesterovBaseCommon::getGCellIndex(const GCell* gCell) const
@@ -1775,7 +1774,22 @@ FloatPoint NesterovBaseCommon::getWireLengthGradientPinWA(const GPin* gPin,
 FloatPoint NesterovBaseCommon::getWireLengthPreconditioner(
     const GCell* gCell) const
 {
-  return FloatPoint(gCell->gPins().size(), gCell->gPins().size());
+  const float precond = gCell->wireLengthPreconditioner();
+  return FloatPoint(precond, precond);
+}
+
+void NesterovBaseCommon::refreshWireLengthPreconditioners()
+{
+  const size_t num_cells = gCellStor_.size();
+#pragma omp parallel for num_threads(num_threads_)
+  for (size_t i = 0; i < num_cells; ++i) {
+    GCell& gCell = gCellStor_[i];
+    float precond = 0.0f;
+    for (const GPin* gPin : gCell.gPins()) {
+      precond += gPin->getGNet()->getTotalWeight();
+    }
+    gCell.setWireLengthPreconditioner(precond);
+  }
 }
 
 void NesterovBaseCommon::updateDbGCells()
@@ -2020,6 +2034,8 @@ void NesterovBaseCommon::fixPointers()
       }
     }
   }
+
+  refreshWireLengthPreconditioners();
 
 #ifdef ENABLE_GPU
   // gCellStor_ contents were rebuilt — any device coord copy is stale.
@@ -2857,17 +2873,14 @@ int64_t NesterovBase::getFillerCellArea() const
   return static_cast<int64_t>(fillerDx_) * static_cast<int64_t>(fillerDy_);
 }
 
-GCell& NesterovBase::getFillerGCell(size_t index)
+void NesterovBase::reportFillerGCellIndexOutOfBounds(size_t index) const
 {
-  if (index >= fillerStor_.size()) {
-    log_->error(
-        utl::GPL,
-        314,
-        "getFillerGCell: index {} out of bounds (fillerStor_.size() = {}).",
-        index,
-        fillerStor_.size());
-  }
-  return fillerStor_[index];
+  log_->error(
+      utl::GPL,
+      314,
+      "getFillerGCell: index {} out of bounds (fillerStor_.size() = {}).",
+      index,
+      fillerStor_.size());
 }
 
 int64_t NesterovBase::getWhiteSpaceArea() const

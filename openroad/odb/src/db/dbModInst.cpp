@@ -7,6 +7,7 @@
 #include <iterator>
 #include <map>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -415,42 +416,18 @@ void dbModInst::removeUnusedPortsAndPins()
              getName());
 
   dbModule* module = this->getMaster();
-  dbSet<dbModBTerm> modbterms = module->getModBTerms();
-  odb::PtrSet<dbModBTerm> busmodbterms;  // harvest the bus modbterms
 
-  // 1. Traverse in modbterm order so we can skip over any unused pins in a bus.
-  int bus_ix = 0;
-  for (dbModBTerm* mod_bterm : modbterms) {
-    // Avoid removing unused ports from a bus
-    // when we hit a bus port, we count down from the size
-    // skipping the bus elements
-    // Note that dbSet<dbModBTerm> preserves the insertion order.
-    //
-    // Layout:
-    // mod_bterm (head_element describing size)
-    // mod_bterm[size-1],...mod_bterm[0] -- bus elements
-    //
-    if (mod_bterm->isBusPort()) {
-      dbBusPort* bus_port = mod_bterm->getBusPort();
-      bus_ix = bus_port->getSize();  // count down
-      busmodbterms.insert(mod_bterm);
-      continue;
-    }
-    if (bus_ix != 0) {
-      bus_ix--;
-      busmodbterms.insert(mod_bterm);
-    }
-  }
-
-  // 2. Find unused ports that do not have internal connections
-  odb::PtrSet<dbModITerm> kill_set;
+  // 1. Find ports without internal connections. This runs after every
+  // hierarchical connection and nearly every port has an internal
+  // connection, so the walk over all ports below runs only when there is
+  // a candidate.
+  std::vector<std::pair<dbModITerm*, dbModBTerm*>> candidates;
   for (dbModITerm* mod_iterm : getModITerms()) {
-    dbModBTerm* mod_bterm = module->findModBTerm(mod_iterm->getName());
-    assert(mod_bterm != nullptr);
-
-    if (busmodbterms.contains(mod_bterm)) {
-      continue;  // Do not remove bus ports
+    dbModBTerm* mod_bterm = mod_iterm->getChildModBTerm();
+    if (mod_bterm == nullptr) {
+      mod_bterm = module->findModBTerm(mod_iterm->getName());
     }
+    assert(mod_bterm != nullptr);
 
     // Check internal connectivity (inside the dbModule master).
     bool unused_in_module = true;
@@ -466,10 +443,42 @@ void dbModInst::removeUnusedPortsAndPins()
     }
 
     if (unused_in_module) {
-      kill_set.insert(mod_iterm);
+      candidates.emplace_back(mod_iterm, mod_bterm);
     }
   }
 
+  // 2. Do not remove unused ports from a bus. dbSet<dbModBTerm> preserves
+  // the insertion order, and a bus is laid out as
+  //   mod_bterm (head element describing the size)
+  //   mod_bterm[size-1], ..., mod_bterm[0] -- the bus elements
+  // so a bus element is known only by its position after the head.
+  odb::PtrSet<dbModITerm> kill_set;
+  if (!candidates.empty()) {
+    std::unordered_set<dbModBTerm*> candidate_bterms;
+    for (const auto& [mod_iterm, mod_bterm] : candidates) {
+      candidate_bterms.insert(mod_bterm);
+    }
+    std::unordered_set<dbModBTerm*> bus_candidates;
+    int bus_ix = 0;
+    for (dbModBTerm* mod_bterm : module->getModBTerms()) {
+      bool in_bus = false;
+      if (mod_bterm->isBusPort()) {
+        bus_ix = mod_bterm->getBusPort()->getSize();
+        in_bus = true;
+      } else if (bus_ix != 0) {
+        bus_ix--;
+        in_bus = true;
+      }
+      if (in_bus && candidate_bterms.contains(mod_bterm)) {
+        bus_candidates.insert(mod_bterm);
+      }
+    }
+    for (const auto& [mod_iterm, mod_bterm] : candidates) {
+      if (!bus_candidates.contains(mod_bterm)) {
+        kill_set.insert(mod_iterm);
+      }
+    }
+  }
   // 3. Remove unused ports in kill_set
   for (auto mod_iterm : kill_set) {
     dbModNet* moditerm_m_net = mod_iterm->getModNet();

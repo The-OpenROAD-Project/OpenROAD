@@ -1176,6 +1176,10 @@ void DefOut::Impl::writeBlockages(dbBlock* block)
       *_out << " + FILLS";
     }
 
+    if (_version >= DefOut::DEF_5_7 && obs->isExceptPGNetsObstruction()) {
+      *_out << " + EXCEPTPGNET";
+    }
+
     if (obs->isPushedDown()) {
       *_out << " + PUSHDOWN";
     }
@@ -1679,9 +1683,9 @@ void DefOut::Impl::writeWire(dbWire* wire)
         deltaX2 = defdist(deltaX2);
         deltaY2 = defdist(deltaY2);
         if (color.has_value()) {
-          *_out << " RECT MASK " << color.value() << " ( " << deltaX1 << " "
-                << deltaY1 << " " << deltaX2 << " " << deltaY2 << " ) ";
-
+          *_out << " MASK " << static_cast<int>(color.value()) << " RECT ( "
+                << deltaX1 << " " << deltaY1 << " " << deltaX2 << " " << deltaY2
+                << " ) ";
         } else {
           *_out << " RECT ( " << deltaX1 << " " << deltaY1 << " " << deltaX2
                 << " " << deltaY2 << " ) ";
