@@ -1,4 +1,5 @@
 #pragma once
+#include <limits>
 #include <memory>
 #include <set>
 #include <string>
@@ -88,7 +89,9 @@ class PlacementDRC
                          GridX x,
                          GridY y,
                          const odb::dbOrientType& orient,
-                         bool include_fixed_supply_vias = true) const;
+                         bool include_fixed_supply_vias = true,
+                         int max_violations
+                         = std::numeric_limits<int>::max()) const;
 
   int getEdgeTypeIdx(const std::string& edge_type) const;
   bool hasCellEdgeSpacingTable() const;
