@@ -862,16 +862,15 @@ extWirePattern* extPattern::MainPattern(float mw,
 
   int n = wireCnt / 2;
 
-  int jj;
   for (uint32_t ii = n; ii > 1; ii--) {
-    jj = wp->addCoords(cwl, csl, "ML", ii);
+    wp->addCoords(cwl, csl, "ML", ii);
   }
-  jj = wp->addCoords(mwL, csl, "ML1", -1);
-  jj = wp->addCoords(mw, msL, "MC", -1);
-  wp->setCenterXY(jj);
-  jj = wp->addCoords(mwR, msR, "MR1", -1);
+  wp->addCoords(mwL, csl, "ML1", -1);
+  const int center = wp->addCoords(mw, msL, "MC", -1);
+  wp->setCenterXY(center);
+  wp->addCoords(mwR, msR, "MR1", -1);
   for (uint32_t ii = 2; ii <= n; ii++) {
-    jj = wp->addCoords(cwl, csl, "MR", ii);
+    wp->addCoords(cwl, csl, "MR", ii);
   }
   if (dbg_p) {
     wp->printWires(patternLog);
@@ -1425,10 +1424,9 @@ bool extPattern::RenameBterm1stInput(dbNet* net)
 }
 bool extPattern::RenameAllBterms(dbNet* net)
 {
-  const char* bterm1 = nullptr;
   dbSet<dbBTerm> bterms = net->getBTerms();
   for (dbBTerm* bterm : bterms) {
-    bterm1 = bterm->getConstName();
+    const char* bterm1 = bterm->getConstName();
     const char* io = "_in";
     if (bterm->getIoType() != dbIoType::INPUT) {
       io = "_out";
@@ -1438,9 +1436,7 @@ bool extPattern::RenameAllBterms(dbNet* net)
 
     char buff[32];
     sprintf(buff, "B%d%s", net->getId(), io);
-    if (bterm->rename(buff)) {
-      bterm1 = bterm->getConstName();
-    } else {
+    if (!bterm->rename(buff)) {
       fprintf(stdout, "Cannot rename %s to %s\n", bterm1, buff);
     }
   }

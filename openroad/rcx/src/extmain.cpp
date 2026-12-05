@@ -128,11 +128,7 @@ void extMain::initDgContextArray()
   _dgContextLowTrack = new int[_dgContextPlanes];
   _dgContextHiTrack = new int[_dgContextPlanes];
   _dgContextTrackBase = new int*[_dgContextPlanes];
-  if (_diagFlow) {
-    _dgContextTracks = _couplingFlag * 2 + 1;
-  } else {
-    _dgContextTracks = _couplingFlag * 2 + 1;
-  }
+  _dgContextTracks = _couplingFlag * 2 + 1;
   for (uint32_t jj = 0; jj < _dgContextPlanes; jj++) {
     _dgContextTrackBase[jj] = new int[1024];
     _dgContextArray[jj] = new Array1D<SEQ*>*[_dgContextTracks];

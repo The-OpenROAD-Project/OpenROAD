@@ -57,11 +57,6 @@ bool extMeasureRC::DiagCap(FILE* fp,
                            Array1D<extSegment*>* segTable,
                            bool PowerOnly)
 {
-  bool no_dist_limit = false;
-  if (PowerOnly) {
-    no_dist_limit = true;
-  }
-
   uint32_t met = w->getLevel();
   _width = w->getWidth();
   uint32_t rsegId1 = w->getRsegId();
@@ -80,16 +75,8 @@ bool extMeasureRC::DiagCap(FILE* fp,
 
     uint32_t tgtMet = w2->getLevel();
 
-    if (!no_dist_limit) {
-      if (tgtMet - met < 2) {
-        if (dist > pitch) {
-          continue;
-        }
-      } else {
-        if (dist > pitch) {
-          continue;
-        }
-      }
+    if (!PowerOnly && dist > pitch) {
+      continue;
     }
     uint32_t tgtWidth = w2->getWidth();
     uint32_t rsegId2 = w2->getRsegId();

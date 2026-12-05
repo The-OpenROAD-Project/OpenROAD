@@ -791,7 +791,6 @@ int extMeasureRC::computeAndStoreRC_new(dbRSeg* rseg1,
 
     _underMet = 0;
 
-    _no_debug = true;
     _no_debug = false;
 
     for (uint32_t jj = 0; jj < _metRCTable.getCnt(); jj++) {
