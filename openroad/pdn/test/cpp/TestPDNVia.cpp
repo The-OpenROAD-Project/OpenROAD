@@ -3950,5 +3950,197 @@ TEST_F(TestPDNViaTech, TechViaFitsShapesAcceptsBothEndpointsBridging)
   EXPECT_TRUE(gen.callFitsShapes());
 }
 
+// Conditional LEF58 cut-enclosure rules (EXTRACUT, REDUNDANTCUT, PARALLEL,
+// and CONCAVECORNERS) depend on extra cuts or neighboring wires and are
+// ignored when sizing a standalone power-grid via.
+TEST_F(TestPDNViaTech, ViaGeneratorSkipsConditionalCutEnclosureRules)
+{
+  ViaStack s = makeBasicViaStack();
+  addCutEnclosureRule(s.cut, 50, 50)->setExtraCutValid(true);
+  addCutEnclosureRule(s.cut, 50, 50)->setRedundantCutValid(true);
+  addCutEnclosureRule(s.cut, 50, 50)->setParallelValid(true);
+  addCutEnclosureRule(s.cut, 50, 50)->setConcaveCornersValid(true);
+
+  const odb::Rect r(0, 0, 2000, 2000);
+  TechViaGenerator gen(getLogger(), s.via, r, loose(), r, loose());
+  ASSERT_TRUE(gen.build(false, false));
+  // The tech via's own 10, not the 50 the conditional rules ask for.
+  EXPECT_EQ(*gen.getBottomEnclosure(), Enclosure(10, 10));
+  EXPECT_EQ(*gen.getTopEnclosure(), Enclosure(10, 10));
+}
+
+// Two parallel horizontal end straps with offset centerlines center each end
+// via on its own strap while staying within the intersection.
+TEST_F(TestPDNViaTech, ParallelOffsetEndStrapsCenterEachEndViaOnItsOwnStrap)
+{
+  const ViaStack s1 = makeBasicViaStack();
+  const ViaStack s2 = addStackedLevel(s1);
+
+  odb::dbNet* net = odb::dbNet::create(block(), "VDD_OFFSET");
+  odb::dbSWire* wire = odb::dbSWire::create(net, odb::dbWireType::ROUTED);
+
+  std::vector<std::unique_ptr<DbVia>> vias;
+  vias.push_back(std::make_unique<DbTechVia>(s1.via, 1, 0, 1, 0));
+  vias.push_back(std::make_unique<DbTechVia>(s2.via, 1, 0, 1, 0));
+
+  const odb::Rect lower_rect(0, 465, 1000, 535);  // center y = 500
+  const odb::Rect upper_rect(0, 485, 1000, 555);  // center y = 520
+
+  DbGenerateStackedVia stacked(std::move(vias), s1.bottom, block());
+  stacked.generate(block(),
+                   wire,
+                   odb::dbWireShapeType::FOLLOWPIN,
+                   /*x=*/500,
+                   /*y=*/510,
+                   {},
+                   getLogger(),
+                   &lower_rect,
+                   &upper_rect);
+
+  int bottom_vias = 0;
+  int top_vias = 0;
+  for (odb::dbSBox* box : wire->getWires()) {
+    if (box->getTechVia() == s1.via) {
+      ++bottom_vias;
+      EXPECT_EQ(box->getViaXY(), odb::Point(500, 500));
+    } else if (box->getTechVia() == s2.via) {
+      ++top_vias;
+      EXPECT_EQ(box->getViaXY(), odb::Point(500, 520));
+    }
+  }
+  EXPECT_EQ(bottom_vias, 1);
+  EXPECT_EQ(top_vias, 1);
+}
+
+// Two parallel vertical end straps with offset centerlines center each end via
+// on its own strap's X centerline while clamping to the overlap.
+TEST_F(TestPDNViaTech,
+       VerticalParallelOffsetEndStrapsCenterEachEndViaOnItsOwnStrap)
+{
+  const ViaStack s1 = makeBasicViaStack();
+  const ViaStack s2 = addStackedLevel(s1);
+  s1.bottom->setDirection(odb::dbTechLayerDir::VERTICAL);
+  s1.top->setDirection(odb::dbTechLayerDir::HORIZONTAL);
+  s2.top->setDirection(odb::dbTechLayerDir::VERTICAL);
+
+  odb::dbNet* net = odb::dbNet::create(block(), "VDD_VERT_OFFSET");
+  odb::dbSWire* wire = odb::dbSWire::create(net, odb::dbWireType::ROUTED);
+
+  std::vector<std::unique_ptr<DbVia>> vias;
+  vias.push_back(std::make_unique<DbTechVia>(s1.via, 1, 0, 1, 0));
+  vias.push_back(std::make_unique<DbTechVia>(s2.via, 1, 0, 1, 0));
+
+  const odb::Rect lower_rect(465, 0, 535, 1000);  // vertical, center x = 500
+  const odb::Rect upper_rect(485, 0, 555, 1000);  // vertical, center x = 520
+
+  DbGenerateStackedVia stacked(std::move(vias), s1.bottom, block());
+  stacked.generate(block(),
+                   wire,
+                   odb::dbWireShapeType::STRIPE,
+                   /*x=*/510,
+                   /*y=*/500,
+                   {},
+                   getLogger(),
+                   &lower_rect,
+                   &upper_rect);
+
+  int bottom_vias = 0;
+  int top_vias = 0;
+  for (odb::dbSBox* box : wire->getWires()) {
+    if (box->getTechVia() == s1.via) {
+      ++bottom_vias;
+      EXPECT_EQ(box->getViaXY(), odb::Point(500, 500));
+    } else if (box->getTechVia() == s2.via) {
+      ++top_vias;
+      EXPECT_EQ(box->getViaXY(), odb::Point(520, 500));
+    }
+  }
+  EXPECT_EQ(bottom_vias, 1);
+  EXPECT_EQ(top_vias, 1);
+}
+
+// Even when the first and last layers share HORIZONTAL direction, a
+// perpendicular (vertical) shape must not pull its end via outside the
+// intersection to the midpoint of its length.
+TEST_F(TestPDNViaTech, PerpendicularEndShapeKeepsEndViasInsideIntersection)
+{
+  const ViaStack s1 = makeBasicViaStack();
+  const ViaStack s2 = addStackedLevel(s1);
+
+  odb::dbNet* net = odb::dbNet::create(block(), "VDD_PERP");
+  odb::dbSWire* wire = odb::dbSWire::create(net, odb::dbWireType::ROUTED);
+
+  std::vector<std::unique_ptr<DbVia>> vias;
+  vias.push_back(std::make_unique<DbTechVia>(s1.via, 1, 0, 1, 0));
+  vias.push_back(std::make_unique<DbTechVia>(s2.via, 1, 0, 1, 0));
+
+  const odb::Rect lower_rect(0, 465, 1000, 535);  // horizontal, y = 500
+  const odb::Rect upper_rect(465, 0, 535, 2000);  // vertical, yCenter = 1000
+
+  DbGenerateStackedVia stacked(std::move(vias), s1.bottom, block());
+  stacked.generate(block(),
+                   wire,
+                   odb::dbWireShapeType::STRIPE,
+                   /*x=*/500,
+                   /*y=*/500,
+                   {},
+                   getLogger(),
+                   &lower_rect,
+                   &upper_rect);
+
+  int via_count = 0;
+  for (odb::dbSBox* box : wire->getWires()) {
+    if (box->isVia()) {
+      ++via_count;
+      EXPECT_EQ(box->getViaXY(), odb::Point(500, 500));
+    }
+  }
+  EXPECT_EQ(via_count, 2);
+}
+
+// An off-grid strap centerline leaves the end via at the intersection center.
+TEST_F(TestPDNViaTech, ParallelOffsetEndStrapOffGridKeepsOriginalCenter)
+{
+  tech()->setManufacturingGrid(10);
+  const ViaStack s1 = makeBasicViaStack();
+  const ViaStack s2 = addStackedLevel(s1);
+
+  odb::dbNet* net = odb::dbNet::create(block(), "VDD_OFFGRID");
+  odb::dbSWire* wire = odb::dbSWire::create(net, odb::dbWireType::ROUTED);
+
+  std::vector<std::unique_ptr<DbVia>> vias;
+  vias.push_back(std::make_unique<DbTechVia>(s1.via, 1, 0, 1, 0));
+  vias.push_back(std::make_unique<DbTechVia>(s2.via, 1, 0, 1, 0));
+
+  // lower center y = 505 (off 10-DBU grid), upper center y = 520 (on grid).
+  const odb::Rect lower_rect(0, 470, 1000, 540);
+  const odb::Rect upper_rect(0, 485, 1000, 555);
+
+  DbGenerateStackedVia stacked(std::move(vias), s1.bottom, block());
+  stacked.generate(block(),
+                   wire,
+                   odb::dbWireShapeType::FOLLOWPIN,
+                   /*x=*/500,
+                   /*y=*/510,
+                   {},
+                   getLogger(),
+                   &lower_rect,
+                   &upper_rect);
+
+  int bottom_vias = 0;
+  int top_vias = 0;
+  for (odb::dbSBox* box : wire->getWires()) {
+    if (box->getTechVia() == s1.via) {
+      ++bottom_vias;
+      EXPECT_EQ(box->getViaXY(), odb::Point(500, 510));
+    } else if (box->getTechVia() == s2.via) {
+      ++top_vias;
+      EXPECT_EQ(box->getViaXY(), odb::Point(500, 520));
+    }
+  }
+  EXPECT_EQ(bottom_vias, 1);
+  EXPECT_EQ(top_vias, 1);
+}
+
 }  // namespace
 }  // namespace pdn

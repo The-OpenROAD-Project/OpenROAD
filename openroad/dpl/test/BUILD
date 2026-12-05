@@ -25,6 +25,7 @@ COMPULSORY_TESTS = [
     "check8",
     "check9",
     "check_fixed_only",
+    "check_offrow_block_blocked_layers",
     "check_offrow_block_padding",
     "check_placeable_only",
     "diamond01",
@@ -112,6 +113,10 @@ PASSFAIL_TESTS = [
     "pdn_via_cut",
     "pdn_via_euclidean",
     "pdn_via_mirror",
+    "window_supply_fence",
+    "window_supply_fence_full",
+    "window_supply_mixed_rows",
+    "window_supply_mixed_rows_full",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
@@ -178,8 +183,13 @@ filegroup(
             "check_fixed_only": [
                 "extra.lef",
             ],
+            "check_offrow_block_blocked_layers": [
+                "offrow_block.lef",
+                "offrow_block.tcl",
+            ],
             "check_offrow_block_padding": [
                 "offrow_block.lef",
+                "offrow_block.tcl",
             ],
             "check_placeable_only": [
                 "check_fixed_only.def",
@@ -340,6 +350,12 @@ filegroup(
             ],
             "regions3": [
                 "Nangate45/fake_macros.lef",
+            ],
+            "window_supply_fence_full": [
+                "window_supply_fence.lef",
+            ],
+            "window_supply_mixed_rows_full": [
+                "window_supply_mixed_rows.lef",
             ],
         }.get(test_name, []),
     )
