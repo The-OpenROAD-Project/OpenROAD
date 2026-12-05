@@ -61,7 +61,7 @@ cc_library(
     srcs = ["src/PinGeometry.cpp"],
     hdrs = ["src/PinGeometry.h"],
     includes = ["src"],
-    visibility = ["//visibility:private"],
+    visibility = ["//openroad/grt/test:__pkg__"],
     deps = ["//openroad/odb/src/db"],
 )
 

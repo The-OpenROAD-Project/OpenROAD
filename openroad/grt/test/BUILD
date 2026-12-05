@@ -97,6 +97,9 @@ TESTS = [
     "read_segments_error4",
     "read_segments_error5",
     "read_segments_error6",
+    "rectilinear_die_pin_edge",
+    "rectilinear_macro_pin_edge",
+    "rectilinear_macro_pin_edge_cugr",
     "region_adjustment",
     "remove_buffers1",
     "remove_buffers2",
@@ -321,6 +324,20 @@ cc_test(
         "//openroad/stt",
         "//openroad/tst:db_fixture",
         "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestPinGeometry",
+    size = "small",
+    srcs = ["cpp/TestPinGeometry.cpp"],
+    deps = [
+        "//openroad/grt:pin_geometry",
+        "//openroad/odb/src/db",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:physical_builder",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
