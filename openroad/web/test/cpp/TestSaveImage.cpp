@@ -774,6 +774,29 @@ TEST_F(SaveImageTest, AreaBesideTheDesignIsBackground)
   }
 }
 
+// The tile grid is a square on the design's longer side; an area in the rest of
+// that square misses the design all the same.
+TEST_F(SaveImageTest, AreaOnTheTileGridBesideTheDesignIsBackground)
+{
+  const std::vector<std::pair<std::string, odb::Rect>> dies = {
+      {"right of a tall die", odb::Rect(0, 0, 20000, 100000)},
+      {"above a wide die", odb::Rect(0, 0, 100000, 20000)},
+  };
+  for (const auto& [side, die] : dies) {
+    SCOPED_TRACE(side);
+    block_->setDieArea(die);
+    makeTileGen();
+    const odb::Rect grid = tile_gen_->getBounds();
+    const odb::Rect area
+        = grid.dx() < grid.dy()
+              ? odb::Rect(grid.xMax() + 1, 0, grid.xMax() + 50001, 50000)
+              : odb::Rect(0, grid.yMax() + 1, 50000, grid.yMax() + 50001);
+    ASSERT_LE(area.xMax(), grid.xMin() + grid.maxDXDY()) << "off the grid";
+    ASSERT_LE(area.yMax(), grid.yMin() + grid.maxDXDY()) << "off the grid";
+    expectOnlyBackground(area, 256, 256);
+  }
+}
+
 TEST_F(SaveImageTest, AreaFarFromTheDesignIsBackground)
 {
   // At the default 1024 px a 1 DBU area this far out lies ~10^10 tiles away.
@@ -819,7 +842,14 @@ TEST_F(SaveImageTest, HugeAreaBesideATinyDieIsBackground)
     return rgba;
   };
   EXPECT_TRUE(isOnlyBackground(render(odb::Rect(kMin, kMin, -1, -1))));
-  // Half the die, as wide as an int allows.
+  // Half the die, as wide as an int allows.  The label has the overlays drawn
+  // over the whole image.
+  tile_gen_->addLabel(odb::Point(50, 50),
+                      "L",
+                      Color{.r = 255, .g = 255, .b = 255, .a = 255},
+                      20,
+                      "center",
+                      "die");
   EXPECT_FALSE(
       isOnlyBackground(render(odb::Rect(kMin + 100, kMin + 100, 50, 50))))
       << "the die is missing";
@@ -1639,6 +1669,23 @@ TEST_F(SaveImageTest, LabelsKeepTheirSizeAtAnyWidth)
   const int small = label_height(512);
   EXPECT_GT(small, 5);
   EXPECT_NEAR(label_height(2048), small, 1);
+}
+
+// A label in an area off the design is drawn over its background.
+TEST_F(SaveImageTest, LabelsBesideTheDesignAreDrawn)
+{
+  constexpr Color kWhite{.r = 255, .g = 255, .b = 255, .a = 255};
+  tile_gen_->addLabel(
+      odb::Point(450000, 50000), "LABEL", kWhite, 20, "center", "beside");
+  int w = 0;
+  int h = 0;
+  getLogger()->redirectStringBegin();
+  const auto rgba = tile_gen_->renderImageBuffer(
+      odb::Rect(400000, 0, 500000, 100000), 256, 0, {}, kBg, &w, &h);
+  EXPECT_NE(getLogger()->redirectStringEnd().find("WEB-0144"),
+            std::string::npos);
+  EXPECT_FALSE(pixelsOf(rgba, w, Painter::Color(255, 255, 255)).empty())
+      << "the label is missing";
 }
 
 TEST_F(SaveImageTest, OverlaysDoNotDependOnTheThreadCount)

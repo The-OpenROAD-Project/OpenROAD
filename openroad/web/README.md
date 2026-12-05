@@ -185,7 +185,7 @@ save_image
 | Switch Name | Description |
 | -------------- | ---------------------------------------------- |
 | `-web` | Use the web tile renderer instead of the GUI renderer. Does not require a display or a running web server. Implied when OpenROAD is built without Qt. |
-| `-area` | Bounding box in microns `{x0 y0 x1 y1}`. Default: the whole design -- the die area unioned with the block bounding box -- plus a 5% margin. An area outside the design comes out as background only. |
+| `-area` | Bounding box in microns `{x0 y0 x1 y1}`. Default: the whole design -- the die area unioned with the block bounding box -- plus a 5% margin. An area outside the design holds only the background and any labels placed in it. |
 | `-width` | Output image width in pixels. Cannot be used with `-resolution`. |
 | `-resolution` | Resolution in microns per pixel. Minimum: 1 DBU per pixel. Cannot be used with `-width`. |
 | `-display_option` | Repeatable visibility overrides as `{control value}` pairs. See [Display option keys](#display-option-keys) below. |
@@ -335,7 +335,7 @@ save_animated_gif
 | `-start` | Open a new GIF stream and return its key. Requires `path`; the frame options are ignored. |
 | `-add` | Capture the design's current state as one frame. Takes no `path`. |
 | `-end` | Finalize and close the GIF. Takes no `path`. |
-| `-area` | Bounding box in microns `{x0 y0 x1 y1}`. The default is the whole design -- the die area unioned with the block bounding box -- plus a 5% margin. An area outside the design comes out as background only. |
+| `-area` | Bounding box in microns `{x0 y0 x1 y1}`. The default is the whole design -- the die area unioned with the block bounding box -- plus a 5% margin. An area outside the design holds only the background and any labels placed in it. |
 | `-width` | Frame width in pixels. The type is `int`, and must be positive. Cannot be used with `-resolution`. The default is `1024`. |
 | `-resolution` | Resolution in microns per pixel. The type is `float`, and must be positive; it is raised to 1 DBU per pixel if finer. Cannot be used with `-width`. |
 | `-delay` | Time each frame is shown, in hundredths of a second. The type is `int`, and must be positive. The default is `250`, i.e. 2.5 seconds. |

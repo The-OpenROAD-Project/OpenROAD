@@ -976,6 +976,16 @@ void parallelRanges(utl::ThreadPool* pool,
 // Largest side of a rendered image, to bound its memory.
 constexpr int kMaxImageDim = 16384;
 
+// `dbu` as an int, saturated: the pixel-aligned edges of an image as wide as
+// an int can lie past one.
+int saturatedDbu(const double dbu)
+{
+  return static_cast<int>(
+      std::clamp(dbu,
+                 static_cast<double>(std::numeric_limits<int>::min()),
+                 static_cast<double>(std::numeric_limits<int>::max())));
+}
+
 constexpr float kPinMarkerSizeRatio = 0.02;
 constexpr int kMinPinMarkerSize = 8;
 constexpr int kMinPinNameSizePixels = 20;
@@ -2085,10 +2095,10 @@ void TileGenerator::drawImageOverlays(std::vector<unsigned char>& image,
                                       utl::ThreadPool* pool,
                                       const int num_threads) const
 {
-  const odb::Rect bounds(static_cast<int>(std::floor(origin_x)),
-                         static_cast<int>(std::floor(top_y - height / scale)),
-                         static_cast<int>(std::ceil(origin_x + width / scale)),
-                         static_cast<int>(std::ceil(top_y)));
+  const odb::Rect bounds(saturatedDbu(std::floor(origin_x)),
+                         saturatedDbu(std::floor(top_y - height / scale)),
+                         saturatedDbu(std::ceil(origin_x + width / scale)),
+                         saturatedDbu(std::ceil(top_y)));
   auto record = [&](const std::vector<ImagePass>& passes) {
     // Not culled below a pixel: Qt's cosmetic pen still marks a small object.
     WebPainter painter(bounds, scale, /*cull_subpixel=*/false);
@@ -2149,11 +2159,11 @@ void TileGenerator::drawImageOverlays(std::vector<unsigned char>& image,
       frame.origin_x = origin_x + ox / scale;
       frame.origin_y = top_y - (oy + kDim) / scale;
       frame.scale = scale;
-      frame.cull = odb::Rect(
-          static_cast<int>(std::floor(frame.origin_x)),
-          static_cast<int>(std::floor(frame.origin_y)),
-          static_cast<int>(std::ceil(frame.origin_x + kDim / scale)),
-          static_cast<int>(std::ceil(frame.origin_y + kDim / scale)));
+      frame.cull
+          = odb::Rect(saturatedDbu(std::floor(frame.origin_x)),
+                      saturatedDbu(std::floor(frame.origin_y)),
+                      saturatedDbu(std::ceil(frame.origin_x + kDim / scale)),
+                      saturatedDbu(std::ceil(frame.origin_y + kDim / scale)));
       for (const int op : ops_by_tile[i]) {
         rasterizeWebPainterOp(tile, ops[op], frame, kDim);
       }
@@ -6867,14 +6877,32 @@ std::vector<unsigned char> TileGenerator::renderImageBuffer(
                                        bounds.maxDXDY());
   const int64_t y1 = std::min<int64_t>(int64_t{area.yMax()} - bounds.yMin(),
                                        bounds.maxDXDY());
-  if (x0 >= x1 || y0 >= y1) {
-    // None of the design is in the area, so it is background, as in Qt.
-    logger_->warn(utl::WEB,
-                  144,
-                  "The image area lies outside the design; it holds only "
-                  "the background.");
+
+  // Snapshot the user labels once (locks labels_mutex_ + copies) instead of
+  // per tile — the set is identical for every tile in the image.  Skipped
+  // when Labels is off, so a saved image can reproduce a view with them
+  // hidden; Qt gates its own drawLabels the same way.
+  const std::vector<TextLabel> labels
+      = vis.labels ? labelsForDraw() : std::vector<TextLabel>{};
+
+  // The square reaches past bounds on its shorter side, so the area is held
+  // against bounds there.
+  if (x0 >= x1 || y0 >= y1 || x0 >= bounds.dx() || y0 >= bounds.dy()) {
+    // None of the design is in the area: only the background, as in Qt, and
+    // whatever labels and overlays lie in it.
+    logger_->warn(utl::WEB, 144, "The image area lies outside the design.");
     std::vector<unsigned char> blank(4UL * final_w * final_h);
     fillSpan(blank, bg);
+    drawImageOverlays(blank,
+                      final_w,
+                      final_h,
+                      area.xMin(),
+                      area.yMax(),
+                      scale,
+                      overlays,
+                      labels,
+                      /*pool=*/nullptr,
+                      /*num_threads=*/1);
     return blank;
   }
 
@@ -6959,13 +6987,6 @@ std::vector<unsigned char> TileGenerator::renderImageBuffer(
       = color_overlay(vis.cluster_view, "cluster_view", "_clusters", [&] {
           return defaultGroupColors();
         });
-
-  // Snapshot the user labels once (locks labels_mutex_ + copies) instead of
-  // per tile — the set is identical for every tile in the image.  Skipped
-  // when Labels is off, so a saved image can reproduce a view with them
-  // hidden; Qt gates its own drawLabels the same way.
-  const std::vector<TextLabel> labels
-      = vis.labels ? labelsForDraw() : std::vector<TextLabel>{};
 
   // Render each tile.  Each (tx, ty) tile maps to a disjoint rectangle of
   // `output`, so tiles render concurrently without locking.
