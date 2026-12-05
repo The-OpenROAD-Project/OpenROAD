@@ -2842,28 +2842,32 @@ Descriptor::Actions DbObstructionDescriptor::getActions(
   auto obs = std::any_cast<odb::dbObstruction*>(object);
   Actions actions;
   if (Gui::get()->getDialogs() != nullptr) {
-    actions.push_back(
-        {"Copy to layer", [obs]() {
-           odb::dbBox* box = obs->getBBox();
-           odb::dbTechLayer* layer = getLayerSelection(
-               obs->getBlock()->getDataBase()->getTech(), box->getTechLayer());
-           auto gui = web::Gui::get();
-           if (layer == nullptr) {
-             return gui->makeSelected(obs);
-           }
-           auto new_obs = odb::dbObstruction::create(obs->getBlock(),
-                                                     layer,
-                                                     box->xMin(),
-                                                     box->yMin(),
-                                                     box->xMax(),
-                                                     box->yMax());
-           return gui->makeSelected(new_obs);
-         }});
+    actions.push_back({
+        .name = "Copy to layer",
+        .callback =
+            [obs] {
+              odb::dbBox* box = obs->getBBox();
+              odb::dbTechLayer* layer
+                  = getLayerSelection(obs->getBlock()->getDataBase()->getTech(),
+                                      box->getTechLayer());
+              auto gui = web::Gui::get();
+              if (layer == nullptr) {
+                return gui->makeSelected(obs);
+              }
+              auto new_obs = odb::dbObstruction::create(
+                  obs->getBlock(), layer, box->getBox());
+              return gui->makeSelected(new_obs);
+            },
+    });
   }
-  actions.push_back({"Delete", [obs]() {
-                       odb::dbObstruction::destroy(obs);
-                       return Selected();
-                     }});
+  actions.push_back({
+      .name = "Delete",
+      .callback =
+          [obs] {
+            odb::dbObstruction::destroy(obs);
+            return Selected();
+          },
+  });
   return actions;
 }
 

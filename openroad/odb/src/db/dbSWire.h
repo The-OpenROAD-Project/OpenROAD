@@ -47,7 +47,7 @@ class _dbSWire : public _dbObject
   bool operator!=(const _dbSWire& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbSWire& rhs) const;
 
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   _dbSWireFlags flags_;
   dbId<_dbNet> net_;
@@ -79,5 +79,19 @@ inline dbIStream& operator>>(dbIStream& stream, _dbSWire& wire)
 
   return stream;
 }
+
+class dbSWire;
+
+template <>
+struct dbImplType<dbSWire>
+{
+  using type = _dbSWire;
+};
+
+template <>
+struct dbPublicType<_dbSWire>
+{
+  using type = dbSWire;
+};
 
 }  // namespace odb
