@@ -213,6 +213,8 @@ are left with guides only, and `detailed_route` must run after
 `repair_antennas`. Iterations after the first then check those guides
 and may insert jumpers on them; warning GRT-0121 reports this case.
 
+The command returns the number of diodes it inserted.
+
 See LEF/DEF 5.8 Language Reference, Appendix C, "Calculating and
 Fixing Process Antenna Violations" for a [description](https://coriolis.lip6.fr/doc/lefdef/lefdefref/lefdefref.pdf)
 of antenna violations.

@@ -241,7 +241,8 @@ class GlobalRouter
   odb::Point getPositionOnGrid(const odb::Point& real_position);
   // Repair antenna violations, routing the repaired nets again. On a
   // detailed routed design each iteration also reruns detailed routing,
-  // unless skip_detailed_route is set. Returns the total diode count.
+  // unless skip_detailed_route is set. Returns the number of diodes this
+  // call inserted.
   int repairAntennas(odb::dbMTerm* diode_mterm,
                      int iterations,
                      float ratio_margin,
@@ -680,7 +681,6 @@ class GlobalRouter
   bool initialized_;
   // A -congestion_only pass released the 3D edges.
   bool edges_3d_released_ = false;
-  int total_diodes_count_;
   bool is_congested_{false};
   // Set by loadGuidesFromDB(); cleared when the routes are.
   bool routes_from_droute_guides_{false};

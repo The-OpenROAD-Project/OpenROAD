@@ -97,7 +97,6 @@ GlobalRouter::GlobalRouter(utl::Logger* logger,
       num_threads_(1),
       macro_extension_(0),
       initialized_(false),
-      total_diodes_count_(0),
       verbose_(false),
       seed_(0),
       caps_perturbation_percentage_(0),
@@ -861,7 +860,7 @@ int GlobalRouter::repairAntennas(odb::dbMTerm* diode_mterm,
     if (diode_mterm == nullptr) {
       diode_mterm = repair_antennas_->findDiodeMTerm();
       if (diode_mterm == nullptr) {
-        logger_->metric("antenna_diodes_count", total_diodes_count_);
+        logger_->metric("antenna_diodes_count", 0);
         logger_->warn(
             GRT, 246, "No diode with LEF class CORE ANTENNACELL found.");
         return 0;
@@ -890,13 +889,14 @@ int GlobalRouter::repairAntennas(odb::dbMTerm* diode_mterm,
     }
   }
 
+  int diodes_count = 0;
   if (detailed_router == nullptr) {
-    repairAntennasPasses(diode_mterm,
-                         iterations,
-                         ratio_margin,
-                         jumper_only,
-                         diode_only,
-                         num_threads);
+    diodes_count = repairAntennasPasses(diode_mterm,
+                                        iterations,
+                                        ratio_margin,
+                                        jumper_only,
+                                        diode_only,
+                                        num_threads);
   } else {
     // A pass leaves the repaired nets with guides only, so detailed routing
     // must run before the next pass checks them on real wires.
@@ -914,12 +914,13 @@ int GlobalRouter::repairAntennas(odb::dbMTerm* diode_mterm,
       if (diodes == 0) {
         break;
       }
+      diodes_count += diodes;
       detailed_router->rerouteIncremental(num_threads);
     }
   }
 
-  logger_->metric("antenna_diodes_count", total_diodes_count_);
-  return total_diodes_count_;
+  logger_->metric("antenna_diodes_count", diodes_count);
+  return diodes_count;
 }
 
 int GlobalRouter::repairAntennasPasses(odb::dbMTerm* diode_mterm,
@@ -932,7 +933,7 @@ int GlobalRouter::repairAntennasPasses(odb::dbMTerm* diode_mterm,
   if (!initialized_ || haveDetailedRoutes()) {
     initEngineWithExistingRouting();
   }
-  const int initial_diodes_count = total_diodes_count_;
+  int diodes_count = 0;
   bool violations = true;
   int itr = 0;
   std::vector<odb::dbNet*> nets_to_repair;
@@ -1009,7 +1010,7 @@ int GlobalRouter::repairAntennasPasses(odb::dbMTerm* diode_mterm,
     if (violations && !jumper_only) {
       IncrementalGRoute incr_groute(this, block_);
       repair_antennas_->repairAntennas(diode_mterm);
-      total_diodes_count_ += repair_antennas_->getDiodesCount();
+      diodes_count += repair_antennas_->getDiodesCount();
       logger_->info(
           GRT, 15, "Inserted {} diodes.", repair_antennas_->getDiodesCount());
       nets_to_repair.clear();
@@ -1031,7 +1032,7 @@ int GlobalRouter::repairAntennasPasses(odb::dbMTerm* diode_mterm,
     itr++;
   }
 
-  return total_diodes_count_ - initial_diodes_count;
+  return diodes_count;
 }
 
 NetRouteMap GlobalRouter::findRouting(std::vector<Net*>& nets,
