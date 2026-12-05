@@ -269,7 +269,7 @@ uint32_t extRCModel::writeRulesPattern(uint32_t ou,
     table = table_m;
   } else if ((modelIndex > 0) && (table_0 != nullptr)) {
     table = table_0;
-  } else if (modelIndex == 0) {
+  } else {
     fprintf(stdout,
             "Cannot write %s rules for <DensityModel> %d and layer %d\n",
             patternKeyword,

@@ -318,6 +318,10 @@ uint32_t extSpef::getInstMapId(const uint32_t id)
 void extSpef::writeNameNode(dbCapNode* node)
 {
   dbStringProperty* p = dbStringProperty::find(node, "_inode");
+  if (p == nullptr) {
+    logger_->error(
+        RCX, 539, "Name cap node {} has no _inode property.", node->getId());
+  }
 
   if (_bufString) {
     sprintf(_msgBuf1, "%s ", p->getValue().c_str());
@@ -1176,7 +1180,10 @@ void extSpef::writeNet(dbNet* net, const double resBound, const uint32_t debug)
   _d_net = net;
   const uint32_t netId = net->getId();
 
-  if (_cornerBlock && _cornerBlock != _block) {
+  if (_cornerBlock == nullptr) {
+    _cornerBlock = _block;
+  }
+  if (_cornerBlock != _block) {
     net = dbNet::getNet(_cornerBlock, netId);
   }
 

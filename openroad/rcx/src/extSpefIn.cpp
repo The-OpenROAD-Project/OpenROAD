@@ -531,9 +531,10 @@ uint32_t extSpef::getCapNodeId(const char* nodeWord,
       if (_block != nullptr) {
         iterm = dbITerm::getITerm(_block, termId);
         net = iterm->getNet();
-        if (net != nullptr) {
-          *netId = net->getId();
+        if (net == nullptr) {
+          return 0;
         }
+        *netId = net->getId();
         if (_cornerBlock != _block) {
           cornerNet = dbNet::getNet(_cornerBlock, net->getId());
         } else {

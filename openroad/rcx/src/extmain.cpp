@@ -86,15 +86,12 @@ void extMain::setupMapping(uint32_t itermCnt1)
     return;
   }
   uint32_t btermCnt = 0;
-  if ((itermCnt == 0) && (_block != nullptr)) {
+  if (itermCnt == 0) {
     btermCnt = _block->getBTerms().size();
     btermCnt = getMultiples(btermCnt, 1024);
 
     itermCnt = _block->getITerms().size();
     itermCnt = getMultiples(itermCnt, 1024);
-  } else if (itermCnt == 0) {
-    btermCnt = 512;
-    itermCnt = 64000;
   }
   _btermTable = new Array1D<int>(btermCnt);
   _itermTable = new Array1D<int>(itermCnt);
