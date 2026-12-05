@@ -12,7 +12,6 @@
 #include "dbBox.h"
 #include "dbMPin.h"
 #include "dbMaster.h"
-#include "dbNet.h"
 #include "dbPolygon.h"
 #include "dbRegion.h"
 #include "dbTable.h"
@@ -41,7 +40,7 @@ void dbBoxItr<page_size>::reverse(dbObject* parent)
 {
   switch (parent->getImpl()->getType()) {
     case dbRegionObj: {
-      _dbRegion* region = (_dbRegion*) parent;
+      _dbRegion* region = static_cast<_dbRegion*>(parent);
       uint32_t id = region->boxes_;
       uint32_t list = 0;
 
@@ -61,7 +60,7 @@ void dbBoxItr<page_size>::reverse(dbObject* parent)
       break;
 
     case dbViaObj: {
-      _dbVia* via = (_dbVia*) parent;
+      _dbVia* via = static_cast<_dbVia*>(parent);
       uint32_t id = via->boxes_;
       uint32_t list = 0;
 
@@ -78,7 +77,7 @@ void dbBoxItr<page_size>::reverse(dbObject* parent)
     }
 
     case dbMasterObj: {
-      _dbMaster* master = (_dbMaster*) parent;
+      _dbMaster* master = static_cast<_dbMaster*>(parent);
       uint32_t id = master->obstructions_;
       uint32_t list = 0;
 
@@ -95,7 +94,7 @@ void dbBoxItr<page_size>::reverse(dbObject* parent)
     }
 
     case dbMPinObj: {
-      _dbMPin* pin = (_dbMPin*) parent;
+      _dbMPin* pin = static_cast<_dbMPin*>(parent);
       uint32_t id = pin->geoms_;
       uint32_t list = 0;
 
@@ -112,7 +111,7 @@ void dbBoxItr<page_size>::reverse(dbObject* parent)
     }
 
     case dbTechViaObj: {
-      _dbTechVia* via = (_dbTechVia*) parent;
+      _dbTechVia* via = static_cast<_dbTechVia*>(parent);
       uint32_t id = via->boxes_;
       uint32_t list = 0;
 
@@ -129,7 +128,7 @@ void dbBoxItr<page_size>::reverse(dbObject* parent)
     }
 
     case dbBPinObj: {
-      _dbBPin* bpin = (_dbBPin*) parent;
+      _dbBPin* bpin = static_cast<_dbBPin*>(parent);
       uint32_t id = bpin->boxes_;
       uint32_t list = 0;
 
@@ -146,7 +145,7 @@ void dbBoxItr<page_size>::reverse(dbObject* parent)
     }
 
     case dbPolygonObj: {
-      _dbPolygon* pbox = (_dbPolygon*) parent;
+      _dbPolygon* pbox = static_cast<_dbPolygon*>(parent);
       uint32_t id = pbox->boxes_;
       uint32_t list = 0;
 
@@ -180,7 +179,7 @@ uint32_t dbBoxItr<page_size>::size(dbObject* parent) const
   uint32_t cnt = 0;
 
   for (id = dbBoxItr::begin(parent); id != dbBoxItr::end(parent);
-       id = dbBoxItr::next(id)) {
+       id = dbBoxItr::next(id, parent)) {
     ++cnt;
   }
 
@@ -192,17 +191,17 @@ uint32_t dbBoxItr<page_size>::begin(dbObject* parent) const
 {
   switch (parent->getImpl()->getType()) {
     case dbRegionObj: {
-      _dbRegion* region = (_dbRegion*) parent;
+      _dbRegion* region = static_cast<_dbRegion*>(parent);
       return region->boxes_;
     }
 
     case dbViaObj: {
-      _dbVia* via = (_dbVia*) parent;
+      _dbVia* via = static_cast<_dbVia*>(parent);
       return via->boxes_;
     }
 
     case dbMasterObj: {
-      _dbMaster* master = (_dbMaster*) parent;
+      _dbMaster* master = static_cast<_dbMaster*>(parent);
       if (include_polygons_ && master->poly_obstructions_) {
         dbId<_dbPolygon> pid = master->poly_obstructions_;
         _dbPolygon* pbox = pbox_tbl_->getPtr(pid);
@@ -219,7 +218,7 @@ uint32_t dbBoxItr<page_size>::begin(dbObject* parent) const
     }
 
     case dbMPinObj: {
-      _dbMPin* pin = (_dbMPin*) parent;
+      _dbMPin* pin = static_cast<_dbMPin*>(parent);
       if (include_polygons_ && pin->poly_geoms_) {
         dbId<_dbPolygon> pid = pin->poly_geoms_;
         _dbPolygon* pbox = pbox_tbl_->getPtr(pid);
@@ -236,17 +235,17 @@ uint32_t dbBoxItr<page_size>::begin(dbObject* parent) const
     }
 
     case dbTechViaObj: {
-      _dbTechVia* via = (_dbTechVia*) parent;
+      _dbTechVia* via = static_cast<_dbTechVia*>(parent);
       return via->boxes_;
     }
 
     case dbBPinObj: {
-      _dbBPin* pin = (_dbBPin*) parent;
+      _dbBPin* pin = static_cast<_dbBPin*>(parent);
       return pin->boxes_;
     }
 
     case dbPolygonObj: {
-      _dbPolygon* box = (_dbPolygon*) parent;
+      _dbPolygon* box = static_cast<_dbPolygon*>(parent);
       return box->boxes_;
     }
 
@@ -264,7 +263,7 @@ uint32_t dbBoxItr<page_size>::end(dbObject* /* unused: parent */) const
 }
 
 template <uint32_t page_size>
-uint32_t dbBoxItr<page_size>::next(uint32_t id, ...) const
+uint32_t dbBoxItr<page_size>::next(uint32_t id, dbObject* parent) const
 {
   _dbBox* box = box_tbl_->getPtr(id);
 
@@ -279,7 +278,7 @@ uint32_t dbBoxItr<page_size>::next(uint32_t id, ...) const
     } else {
       auto next_box = box_tbl_->getPtr(next_box_id);
       if (next_box->flags_.is_sub_via) {
-        return next(next_box_id);
+        return next(next_box_id, parent);
       } else {
         return next_box_id;
       }
@@ -309,12 +308,12 @@ uint32_t dbBoxItr<page_size>::next(uint32_t id, ...) const
 
     // return non-polygon list from owner
     if (box_pbox->flags_.owner_type == dbBoxOwner::MASTER) {
-      _dbMaster* master = (_dbMaster*) box_pbox->getOwner();
+      _dbMaster* master = static_cast<_dbMaster*>(box_pbox->getOwner());
       return master->obstructions_;
     }
     if (box_pbox->flags_.owner_type == dbBoxOwner::MPIN) {
-      _dbMaster* master = (_dbMaster*) box_pbox->getOwner();
-      _dbMPin* pin = (_dbMPin*) master->mpin_tbl_->getPtr(box_pbox->owner_);
+      _dbMaster* master = static_cast<_dbMaster*>(box_pbox->getOwner());
+      _dbMPin* pin = master->mpin_tbl_->getPtr(box_pbox->owner_);
       return pin->geoms_;
     }
 
@@ -326,7 +325,7 @@ uint32_t dbBoxItr<page_size>::next(uint32_t id, ...) const
 }
 
 template <uint32_t page_size>
-dbObject* dbBoxItr<page_size>::getObject(uint32_t id, ...)
+dbObject* dbBoxItr<page_size>::getObject(uint32_t id, dbObject* /* parent */)
 {
   return box_tbl_->getPtr(id);
 }

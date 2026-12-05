@@ -3,13 +3,11 @@
 
 #include "dbBox.h"
 
-#include <array>
 #include <bit>
 #include <cassert>
 #include <cstdint>
 #include <cstring>
 #include <memory>
-#include <span>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
@@ -304,7 +302,9 @@ _dbTechLayer* _dbBox::getTechLayer() const
     return nullptr;
   }
 
-  switch (flags_.owner_type) {
+  // A typed local, not the bitfield, so clang-tidy defers to -Wswitch.
+  const dbBoxOwner::Value owner_type = flags_.owner_type;
+  switch (owner_type) {
     case dbBoxOwner::UNKNOWN:
     case dbBoxOwner::BLOCKAGE:
     case dbBoxOwner::REGION:
@@ -317,7 +317,7 @@ _dbTechLayer* _dbBox::getTechLayer() const
     case dbBoxOwner::VIA:
     case dbBoxOwner::OBSTRUCTION:
     case dbBoxOwner::SWIRE: {
-      _dbBlock* block = (_dbBlock*) getOwner();
+      _dbBlock* block = static_cast<_dbBlock*>(getOwner());
       _dbTech* tech = block->getTech();
       return tech->layer_tbl_->getPtr(flags_.layer_id);
     }
@@ -325,14 +325,14 @@ _dbTechLayer* _dbBox::getTechLayer() const
     case dbBoxOwner::MASTER:
     case dbBoxOwner::MPIN:
     case dbBoxOwner::PBOX: {
-      _dbMaster* master = (_dbMaster*) getOwner();
-      _dbLib* lib = (_dbLib*) master->getOwner();
+      _dbMaster* master = static_cast<_dbMaster*>(getOwner());
+      _dbLib* lib = static_cast<_dbLib*>(master->getOwner());
       _dbTech* tech = lib->getTech();
       return tech->layer_tbl_->getPtr(flags_.layer_id);
     }
 
     case dbBoxOwner::TECH_VIA: {
-      _dbTech* tech = (_dbTech*) getOwner();
+      _dbTech* tech = static_cast<_dbTech*>(getOwner());
       return tech->layer_tbl_->getPtr(flags_.layer_id);
     }
   }
@@ -347,7 +347,9 @@ _dbTechVia* _dbBox::getTechVia() const
     return nullptr;
   }
 
-  switch (flags_.owner_type) {
+  // A typed local, not the bitfield, so clang-tidy defers to -Wswitch.
+  const dbBoxOwner::Value owner_type = flags_.owner_type;
+  switch (owner_type) {
     case dbBoxOwner::UNKNOWN:
     case dbBoxOwner::BLOCKAGE:
     case dbBoxOwner::OBSTRUCTION:
@@ -361,22 +363,22 @@ _dbTechVia* _dbBox::getTechVia() const
     case dbBoxOwner::BPIN:
     case dbBoxOwner::VIA:
     case dbBoxOwner::SWIRE: {
-      _dbBlock* block = (_dbBlock*) getOwner();
+      _dbBlock* block = static_cast<_dbBlock*>(getOwner());
       _dbTech* tech = block->getTech();
       return tech->via_tbl_->getPtr(flags_.via_id);
     }
 
     case dbBoxOwner::MASTER:
     case dbBoxOwner::MPIN: {
-      _dbMaster* master = (_dbMaster*) getOwner();
-      _dbLib* lib = (_dbLib*) master->getOwner();
+      _dbMaster* master = static_cast<_dbMaster*>(getOwner());
+      _dbLib* lib = static_cast<_dbLib*>(master->getOwner());
       _dbDatabase* db = master->getDatabase();
       _dbTech* tech = db->tech_tbl_->getPtr(lib->tech_);
       return tech->via_tbl_->getPtr(flags_.via_id);
     }
 
     case dbBoxOwner::TECH_VIA: {
-      _dbTech* tech = (_dbTech*) getOwner();
+      _dbTech* tech = static_cast<_dbTech*>(getOwner());
       return tech->via_tbl_->getPtr(flags_.via_id);
     }
   }
@@ -390,7 +392,9 @@ _dbVia* _dbBox::getBlockVia() const
     return nullptr;
   }
 
-  switch (flags_.owner_type) {
+  // A typed local, not the bitfield, so clang-tidy defers to -Wswitch.
+  const dbBoxOwner::Value owner_type = flags_.owner_type;
+  switch (owner_type) {
     case dbBoxOwner::UNKNOWN:
     case dbBoxOwner::REGION:
     case dbBoxOwner::PBOX:
@@ -404,7 +408,7 @@ _dbVia* _dbBox::getBlockVia() const
     case dbBoxOwner::OBSTRUCTION:
     case dbBoxOwner::BLOCKAGE:
     case dbBoxOwner::SWIRE: {
-      _dbBlock* block = (_dbBlock*) getOwner();
+      _dbBlock* block = static_cast<_dbBlock*>(getOwner());
       return block->via_tbl_->getPtr(flags_.via_id);
     }
 
@@ -422,7 +426,7 @@ Point _dbBox::getViaXY() const
 {
   switch (getType()) {
     case kBlockVia: {
-      dbVia* v = (dbVia*) getBlockVia();
+      dbVia* v = pub(getBlockVia());
       dbBox* b = v->getBBox();
       const int xmin = b->xMin();
       const int ymin = b->yMin();
@@ -430,7 +434,7 @@ Point _dbBox::getViaXY() const
     }
 
     case kTechVia: {
-      dbTechVia* v = (dbTechVia*) getTechVia();
+      dbTechVia* v = pub(getTechVia());
       dbBox* b = v->getBBox();
       const int xmin = b->xMin();
       const int ymin = b->yMin();
@@ -459,7 +463,7 @@ void _dbBox::checkMask(const int mask) const
 
 int dbBox::xMin() const
 {
-  const _dbBox* box = (const _dbBox*) this;
+  const _dbBox* box = impl(this);
   if (box->flags_.octilinear) {
     return box->shape_.oct.xMin();
   }
@@ -468,7 +472,7 @@ int dbBox::xMin() const
 
 int dbBox::yMin() const
 {
-  const _dbBox* box = (const _dbBox*) this;
+  const _dbBox* box = impl(this);
   if (box->flags_.octilinear) {
     return box->shape_.oct.yMin();
   }
@@ -477,7 +481,7 @@ int dbBox::yMin() const
 
 int dbBox::xMax() const
 {
-  const _dbBox* box = (const _dbBox*) this;
+  const _dbBox* box = impl(this);
   if (box->flags_.octilinear) {
     return box->shape_.oct.xMax();
   }
@@ -486,7 +490,7 @@ int dbBox::xMax() const
 
 int dbBox::yMax() const
 {
-  const _dbBox* box = (const _dbBox*) this;
+  const _dbBox* box = impl(this);
   if (box->flags_.octilinear) {
     return box->shape_.oct.yMax();
   }
@@ -495,31 +499,31 @@ int dbBox::yMax() const
 
 bool dbBox::isVia() const
 {
-  const _dbBox* box = (const _dbBox*) this;
+  const _dbBox* box = impl(this);
   return box->flags_.via_id != 0;
 }
 
 bool dbBox::isSubVia() const
 {
-  const _dbBox* box = (const _dbBox*) this;
+  const _dbBox* box = impl(this);
   return box->flags_.is_sub_via != 0;
 }
 
 dbTechVia* dbBox::getTechVia() const
 {
-  const _dbBox* box = (const _dbBox*) this;
-  return (dbTechVia*) box->getTechVia();
+  const _dbBox* box = impl(this);
+  return pub(box->getTechVia());
 }
 
 dbVia* dbBox::getBlockVia() const
 {
-  const _dbBox* box = (const _dbBox*) this;
-  return (dbVia*) box->getBlockVia();
+  const _dbBox* box = impl(this);
+  return pub(box->getBlockVia());
 }
 
 Rect dbBox::getBox() const
 {
-  const _dbBox* box = (const _dbBox*) this;
+  const _dbBox* box = impl(this);
   if (box->isOct()) {
     const Oct oct = box->shape_.oct;
     return Rect(oct.xMin(), oct.yMin(), oct.xMax(), oct.yMax());
@@ -529,7 +533,7 @@ Rect dbBox::getBox() const
 
 void dbBox::getViaBoxes(std::vector<dbShape>& shapes) const
 {
-  const _dbBox* box = (const _dbBox*) this;
+  const _dbBox* box = impl(this);
 
   const Point pt = box->getViaXY();
 
@@ -561,7 +565,7 @@ void dbBox::getViaBoxes(std::vector<dbShape>& shapes) const
 void dbBox::getViaLayerBoxes(dbTechLayer* layer,
                              std::vector<dbShape>& shapes) const
 {
-  const _dbBox* box = (const _dbBox*) this;
+  const _dbBox* box = impl(this);
 
   const Point pt = box->getViaXY();
 
@@ -599,7 +603,7 @@ Orientation2D dbBox::getDir() const
 
 uint32_t dbBox::getDX() const
 {
-  const _dbBox* box = (const _dbBox*) this;
+  const _dbBox* box = impl(this);
   if (box->flags_.octilinear) {
     return box->shape_.oct.dx();
   }
@@ -608,7 +612,7 @@ uint32_t dbBox::getDX() const
 
 uint32_t dbBox::getDY() const
 {
-  const _dbBox* box = (const _dbBox*) this;
+  const _dbBox* box = impl(this);
   if (box->flags_.octilinear) {
     return box->shape_.oct.dy();
   }
@@ -617,41 +621,43 @@ uint32_t dbBox::getDY() const
 
 int dbBox::getDesignRuleWidth() const
 {
-  const _dbBox* box = (const _dbBox*) this;
+  const _dbBox* box = impl(this);
   return box->design_rule_width_;
 }
 
 void dbBox::setDesignRuleWidth(const int width)
 {
-  _dbBox* box = (_dbBox*) this;
+  _dbBox* box = impl(this);
   box->design_rule_width_ = width;
 }
 
 int dbBox::getMinSpacing() const
 {
-  const _dbBox* box = (const _dbBox*) this;
+  const _dbBox* box = impl(this);
   return box->min_spacing_;
 }
 
 void dbBox::setMinSpacing(const int spacing)
 {
-  _dbBox* box = (_dbBox*) this;
+  _dbBox* box = impl(this);
   box->min_spacing_ = spacing;
 }
 
 Point dbBox::getViaXY() const
 {
-  const _dbBox* box = (const _dbBox*) this;
+  const _dbBox* box = impl(this);
   return box->getViaXY();
 }
 
 dbObject* dbBox::getBoxOwner() const
 {
-  const _dbBox* box = (const _dbBox*) this;
+  const _dbBox* box = impl(this);
 
   dbObject* owner = getImpl()->getOwner();
 
-  switch (box->flags_.owner_type) {
+  // A typed local, not the bitfield, so clang-tidy defers to -Wswitch.
+  const dbBoxOwner::Value owner_type = box->flags_.owner_type;
+  switch (owner_type) {
     case dbBoxOwner::UNKNOWN:
       return nullptr;
 
@@ -660,37 +666,37 @@ dbObject* dbBox::getBoxOwner() const
     }
 
     case dbBoxOwner::INST: {
-      _dbBlock* block = (_dbBlock*) owner;
+      _dbBlock* block = static_cast<_dbBlock*>(owner);
       return block->inst_tbl_->getPtr(box->owner_);
     }
 
     case dbBoxOwner::BTERM: {
-      _dbBlock* block = (_dbBlock*) owner;
+      _dbBlock* block = static_cast<_dbBlock*>(owner);
       return block->bterm_tbl_->getPtr(box->owner_);
     }
 
     case dbBoxOwner::BPIN: {
-      _dbBlock* block = (_dbBlock*) owner;
+      _dbBlock* block = static_cast<_dbBlock*>(owner);
       return block->bpin_tbl_->getPtr(box->owner_);
     }
 
     case dbBoxOwner::VIA: {
-      _dbBlock* block = (_dbBlock*) owner;
+      _dbBlock* block = static_cast<_dbBlock*>(owner);
       return block->via_tbl_->getPtr(box->owner_);
     }
 
     case dbBoxOwner::OBSTRUCTION: {
-      _dbBlock* block = (_dbBlock*) owner;
+      _dbBlock* block = static_cast<_dbBlock*>(owner);
       return block->obstruction_tbl_->getPtr(box->owner_);
     }
 
     case dbBoxOwner::BLOCKAGE: {
-      _dbBlock* block = (_dbBlock*) owner;
+      _dbBlock* block = static_cast<_dbBlock*>(owner);
       return block->blockage_tbl_->getPtr(box->owner_);
     }
 
     case dbBoxOwner::SWIRE: {
-      _dbBlock* block = (_dbBlock*) owner;
+      _dbBlock* block = static_cast<_dbBlock*>(owner);
       return block->swire_tbl_->getPtr(box->owner_);
     }
 
@@ -699,7 +705,7 @@ dbObject* dbBox::getBoxOwner() const
     }
 
     case dbBoxOwner::MPIN: {
-      _dbMaster* master = (_dbMaster*) owner;
+      _dbMaster* master = static_cast<_dbMaster*>(owner);
       return master->mpin_tbl_->getPtr(box->owner_);
     }
 
@@ -708,12 +714,12 @@ dbObject* dbBox::getBoxOwner() const
     }
 
     case dbBoxOwner::TECH_VIA: {
-      _dbTech* tech = (_dbTech*) owner;
+      _dbTech* tech = static_cast<_dbTech*>(owner);
       return tech->via_tbl_->getPtr(box->owner_);
     }
 
     case dbBoxOwner::REGION: {
-      _dbBlock* block = (_dbBlock*) owner;
+      _dbBlock* block = static_cast<_dbBlock*>(owner);
       return block->swire_tbl_->getPtr(box->owner_);
     }
   }
@@ -724,25 +730,25 @@ dbObject* dbBox::getBoxOwner() const
 
 dbBoxOwner dbBox::getOwnerType() const
 {
-  const _dbBox* box = (const _dbBox*) this;
+  const _dbBox* box = impl(this);
   return dbBoxOwner(box->flags_.owner_type);
 }
 
 dbTechLayer* dbBox::getTechLayer() const
 {
-  const _dbBox* box = (const _dbBox*) this;
-  return (dbTechLayer*) box->getTechLayer();
+  const _dbBox* box = impl(this);
+  return pub(box->getTechLayer());
 }
 
 uint32_t dbBox::getLayerMask() const
 {
-  const _dbBox* box = (const _dbBox*) this;
+  const _dbBox* box = impl(this);
   return box->flags_.layer_mask;
 }
 
 void dbBox::setLayerMask(const uint32_t mask)
 {
-  _dbBox* box = (_dbBox*) this;
+  _dbBox* box = impl(this);
   box->checkMask(mask);
 
   if (box->flags_.layer_id == 0 && mask != 0) {
@@ -753,155 +759,175 @@ void dbBox::setLayerMask(const uint32_t mask)
   box->flags_.layer_mask = mask;
 }
 
-dbBox* dbBox::create(dbBPin* bpin_,
-                     dbTechLayer* layer_,
+dbBox* dbBox::create(dbBPin* bpin,
+                     dbTechLayer* layer,
                      int x1,
                      int y1,
                      int x2,
                      int y2,
                      uint32_t mask)
 {
-  _dbBPin* bpin = (_dbBPin*) bpin_;
-  _dbBlock* block = (_dbBlock*) bpin->getOwner();
+  _dbBPin* bpin_impl = impl(bpin);
+  _dbBlock* block = static_cast<_dbBlock*>(bpin_impl->getOwner());
 
   _dbBox* box = block->box_tbl_->create();
   box->flags_.octilinear = false;
-  const auto layer_id = layer_->getImpl()->getOID();
+  const auto layer_id = layer->getImpl()->getOID();
   if (layer_id >= (1 << 9)) {
-    bpin->getLogger()->error(
+    bpin_impl->getLogger()->error(
         utl::ODB,
         430,
         "Layer {} has index {} which is too large to be stored",
-        layer_->getName(),
+        layer->getName(),
         layer_id);
   }
   box->flags_.layer_id = layer_id;
   box->flags_.owner_type = dbBoxOwner::BPIN;
-  box->owner_ = bpin->getOID();
+  box->owner_ = bpin_impl->getOID();
   box->shape_.rect.init(x1, y1, x2, y2);
 
-  dbBox* dbbox = (dbBox*) box;
+  dbBox* dbbox = pub(box);
   dbbox->setLayerMask(mask);
 
-  box->next_box_ = bpin->boxes_;
-  bpin->boxes_ = box->getOID();
+  box->next_box_ = bpin_impl->boxes_;
+  bpin_impl->boxes_ = box->getOID();
 
   block->add_rect(box->shape_.rect);
 
   for (auto callback : block->callbacks_) {
-    callback->inDbBPinAddBox((dbBox*) box);
+    callback->inDbBPinAddBox(pub(box));
   }
 
-  return (dbBox*) box;
+  return pub(box);
 }
 
-dbBox* dbBox::create(dbVia* via_,
-                     dbTechLayer* layer_,
+dbBox* dbBox::create(dbBPin* bpin,
+                     dbTechLayer* layer,
+                     const Rect& rect,
+                     const uint32_t mask)
+{
+  return create(
+      bpin, layer, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax(), mask);
+}
+
+dbBox* dbBox::create(dbVia* via,
+                     dbTechLayer* layer,
                      int x1,
                      int y1,
                      int x2,
                      int y2)
 {
-  _dbVia* via = (_dbVia*) via_;
-  _dbBlock* block = (_dbBlock*) via->getOwner();
+  _dbVia* via_impl = impl(via);
+  _dbBlock* block = static_cast<_dbBlock*>(via_impl->getOwner());
   _dbBox* box = block->box_tbl_->create();
   box->flags_.octilinear = false;
-  box->flags_.layer_id = layer_->getImpl()->getOID();
+  box->flags_.layer_id = layer->getImpl()->getOID();
   box->flags_.owner_type = dbBoxOwner::VIA;
-  box->owner_ = via->getOID();
+  box->owner_ = via_impl->getOID();
   box->shape_.rect.init(x1, y1, x2, y2);
 
   // update via bbox
-  if (via->bbox_ == 0) {
+  if (via_impl->bbox_ == 0) {
     _dbBox* vbbox = block->box_tbl_->create();
     vbbox->flags_.owner_type = dbBoxOwner::VIA;
-    vbbox->owner_ = via->getOID();
+    vbbox->owner_ = via_impl->getOID();
     vbbox->shape_.rect.init(x1, y1, x2, y2);
-    via->bbox_ = vbbox->getOID();
+    via_impl->bbox_ = vbbox->getOID();
   } else {
-    _dbBox* vbbox = block->box_tbl_->getPtr(via->bbox_);
+    _dbBox* vbbox = block->box_tbl_->getPtr(via_impl->bbox_);
     vbbox->shape_.rect.merge(box->shape_.rect);
   }
 
   // Update the top-bottom layer of this via
-  if (via->top_ == 0) {
-    via->top_ = box->flags_.layer_id;
-    via->bottom_ = box->flags_.layer_id;
+  if (via_impl->top_ == 0) {
+    via_impl->top_ = box->flags_.layer_id;
+    via_impl->bottom_ = box->flags_.layer_id;
   } else {
-    _dbTechLayer* layer = (_dbTechLayer*) layer_;
-    _dbTech* tech = (_dbTech*) layer->getOwner();
-    _dbTechLayer* top = tech->layer_tbl_->getPtr(via->top_);
-    _dbTechLayer* bottom = tech->layer_tbl_->getPtr(via->bottom_);
+    _dbTechLayer* layer_impl = impl(layer);
+    _dbTech* tech = static_cast<_dbTech*>(layer_impl->getOwner());
+    _dbTechLayer* top = tech->layer_tbl_->getPtr(via_impl->top_);
+    _dbTechLayer* bottom = tech->layer_tbl_->getPtr(via_impl->bottom_);
 
-    if (layer->number_ > top->number_) {
-      via->top_ = layer->getOID();
+    if (layer_impl->number_ > top->number_) {
+      via_impl->top_ = layer_impl->getOID();
     }
 
-    if (layer->number_ < bottom->number_) {
-      via->bottom_ = layer->getOID();
+    if (layer_impl->number_ < bottom->number_) {
+      via_impl->bottom_ = layer_impl->getOID();
     }
   }
 
   // link box to via
-  box->next_box_ = via->boxes_;
-  via->boxes_ = box->getOID();
-  return (dbBox*) box;
+  box->next_box_ = via_impl->boxes_;
+  via_impl->boxes_ = box->getOID();
+  return pub(box);
 }
 
-dbBox* dbBox::create(dbMaster* master_,
-                     dbTechLayer* layer_,
+dbBox* dbBox::create(dbVia* via, dbTechLayer* layer, const Rect& rect)
+{
+  return create(via, layer, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax());
+}
+
+dbBox* dbBox::create(dbMaster* master,
+                     dbTechLayer* layer,
                      int x1,
                      int y1,
                      int x2,
                      int y2)
 {
-  _dbMaster* master = (_dbMaster*) master_;
-  _dbBox* box = master->box_tbl_->create();
+  _dbMaster* master_impl = impl(master);
+  _dbBox* box = master_impl->box_tbl_->create();
   box->flags_.octilinear = false;
-  box->flags_.layer_id = layer_->getImpl()->getOID();
+  box->flags_.layer_id = layer->getImpl()->getOID();
   box->flags_.owner_type = dbBoxOwner::MASTER;
-  box->owner_ = master->getOID();
+  box->owner_ = master_impl->getOID();
   box->shape_.rect.init(x1, y1, x2, y2);
 
   // link box to master
-  box->next_box_ = master->obstructions_;
-  master->obstructions_ = box->getOID();
-  return (dbBox*) box;
+  box->next_box_ = master_impl->obstructions_;
+  master_impl->obstructions_ = box->getOID();
+  return pub(box);
 }
 
-dbBox* dbBox::create(dbMaster* master_, dbTechVia* via_, int x, int y)
+dbBox* dbBox::create(dbMaster* master, dbTechLayer* layer, const Rect& rect)
 {
-  _dbMaster* master = (_dbMaster*) master_;
-  _dbTechVia* via = (_dbTechVia*) via_;
+  return create(
+      master, layer, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax());
+}
 
-  if (via->bbox_ == 0) {
+dbBox* dbBox::create(dbMaster* master, dbTechVia* via, int x, int y)
+{
+  _dbMaster* master_impl = impl(master);
+  _dbTechVia* via_impl = impl(via);
+
+  if (via_impl->bbox_ == 0) {
     return nullptr;
   }
 
-  _dbTech* tech = (_dbTech*) via->getOwner();
-  _dbBox* vbbox = tech->box_tbl_->getPtr(via->bbox_);
+  _dbTech* tech = static_cast<_dbTech*>(via_impl->getOwner());
+  _dbBox* vbbox = tech->box_tbl_->getPtr(via_impl->bbox_);
   int xmin = vbbox->shape_.rect.xMin() + x;
   int ymin = vbbox->shape_.rect.yMin() + y;
   int xmax = vbbox->shape_.rect.xMax() + x;
   int ymax = vbbox->shape_.rect.yMax() + y;
-  _dbBox* box = master->box_tbl_->create();
+  _dbBox* box = master_impl->box_tbl_->create();
   box->flags_.octilinear = false;
   box->flags_.owner_type = dbBoxOwner::MASTER;
-  box->owner_ = master->getOID();
+  box->owner_ = master_impl->getOID();
   box->shape_.rect.init(xmin, ymin, xmax, ymax);
   box->flags_.is_tech_via = 1;
-  box->flags_.via_id = via->getOID();
+  box->flags_.via_id = via_impl->getOID();
 
   // link box to master
-  box->next_box_ = master->obstructions_;
-  master->obstructions_ = box->getOID();
-  return (dbBox*) box;
+  box->next_box_ = master_impl->obstructions_;
+  master_impl->obstructions_ = box->getOID();
+  return pub(box);
 }
 
 dbBox* dbBox::create(dbPolygon* pbox, int x1, int y1, int x2, int y2)
 {
-  _dbPolygon* pbox_ = (_dbPolygon*) pbox;
-  _dbMaster* master = (_dbMaster*) pbox_->getOwner();
+  _dbPolygon* pbox_ = impl(pbox);
+  _dbMaster* master = static_cast<_dbMaster*>(pbox_->getOwner());
   _dbBox* box = master->box_tbl_->create();
   box->flags_.octilinear = false;
   box->flags_.layer_id = pbox_->flags_.layer_id;
@@ -912,164 +938,191 @@ dbBox* dbBox::create(dbPolygon* pbox, int x1, int y1, int x2, int y2)
   // link box to pin
   box->next_box_ = pbox_->boxes_;
   pbox_->boxes_ = box->getOID();
-  return (dbBox*) box;
+  return pub(box);
 }
 
-dbBox* dbBox::create(dbMPin* pin_,
-                     dbTechLayer* layer_,
+dbBox* dbBox::create(dbPolygon* pbox, const Rect& rect)
+{
+  return create(pbox, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax());
+}
+
+dbBox* dbBox::create(dbMPin* pin,
+                     dbTechLayer* layer,
                      int x1,
                      int y1,
                      int x2,
                      int y2)
 {
-  _dbMPin* pin = (_dbMPin*) pin_;
-  _dbMaster* master = (_dbMaster*) pin->getOwner();
+  _dbMPin* pin_impl = impl(pin);
+  _dbMaster* master = static_cast<_dbMaster*>(pin_impl->getOwner());
   _dbBox* box = master->box_tbl_->create();
   box->flags_.octilinear = false;
-  box->flags_.layer_id = layer_->getImpl()->getOID();
+  box->flags_.layer_id = layer->getImpl()->getOID();
   box->flags_.owner_type = dbBoxOwner::MPIN;
-  box->owner_ = pin->getOID();
+  box->owner_ = pin_impl->getOID();
   box->shape_.rect.init(x1, y1, x2, y2);
 
   // link box to pin
-  box->next_box_ = pin->geoms_;
-  pin->geoms_ = box->getOID();
-  return (dbBox*) box;
+  box->next_box_ = pin_impl->geoms_;
+  pin_impl->geoms_ = box->getOID();
+  return pub(box);
 }
 
-dbBox* dbBox::create(dbMPin* pin_, dbTechVia* via_, int x, int y)
+dbBox* dbBox::create(dbMPin* pin, dbTechLayer* layer, const Rect& rect)
 {
-  _dbTechVia* via = (_dbTechVia*) via_;
+  return create(pin, layer, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax());
+}
 
-  if (via->bbox_ == 0) {
+dbBox* dbBox::create(dbMPin* pin, dbTechVia* via, int x, int y)
+{
+  _dbTechVia* via_impl = impl(via);
+
+  if (via_impl->bbox_ == 0) {
     return nullptr;
   }
 
   dbBox* sub_box = nullptr;
 
-  for(auto via_box : via_->getBoxes()) {
-    int xmin = via_box->xMin() + x;
-    int ymin = via_box->yMin() + y;
-    int xmax = via_box->xMax() + x;
-    int ymax = via_box->yMax() + y;
-
-    sub_box = dbBox::create(pin_, via_box->getTechLayer(), xmin, ymin, xmax, ymax);
-    ((_dbBox*) sub_box)->flags_.is_sub_via = 1;
+  for (dbBox* via_box : via->getBoxes()) {
+    sub_box = dbBox::create(pin,
+                            via_box->getTechLayer(),
+                            via_box->xMin() + x,
+                            via_box->yMin() + y,
+                            via_box->xMax() + x,
+                            via_box->yMax() + y);
+    impl(sub_box)->flags_.is_sub_via = 1;
   }
 
   return sub_box;
 }
 
-dbBox* dbBox::create(dbTechVia* via_,
-                     dbTechLayer* layer_,
+dbBox* dbBox::create(dbTechVia* via,
+                     dbTechLayer* layer,
                      int x1,
                      int y1,
                      int x2,
                      int y2)
 {
-  _dbTechVia* via = (_dbTechVia*) via_;
-  _dbTech* tech = (_dbTech*) via->getOwner();
+  _dbTechVia* via_impl = impl(via);
+  _dbTech* tech = static_cast<_dbTech*>(via_impl->getOwner());
   _dbBox* box = tech->box_tbl_->create();
   box->flags_.octilinear = false;
-  box->flags_.layer_id = layer_->getImpl()->getOID();
+  box->flags_.layer_id = layer->getImpl()->getOID();
   box->flags_.owner_type = dbBoxOwner::TECH_VIA;
-  box->owner_ = via->getOID();
+  box->owner_ = via_impl->getOID();
   box->shape_.rect.init(x1, y1, x2, y2);
 
   // update via bbox
-  if (via->bbox_ == 0) {
+  if (via_impl->bbox_ == 0) {
     _dbBox* vbbox = tech->box_tbl_->create();
     // 10302012D via group POWER Extraction
     // vbbox->flags_.is_tech_via = 1;
     vbbox->flags_.owner_type = dbBoxOwner::TECH_VIA;
-    vbbox->owner_ = via->getOID();
+    vbbox->owner_ = via_impl->getOID();
     vbbox->shape_.rect.init(x1, y1, x2, y2);
-    via->bbox_ = vbbox->getOID();
+    via_impl->bbox_ = vbbox->getOID();
   } else {
-    _dbBox* vbbox = tech->box_tbl_->getPtr(via->bbox_);
+    _dbBox* vbbox = tech->box_tbl_->getPtr(via_impl->bbox_);
     vbbox->shape_.rect.merge(box->shape_.rect);
   }
 
   // Update the top-bottom layer of this via
-  if (via->top_ == 0) {
-    via->top_ = box->flags_.layer_id;
-    via->bottom_ = box->flags_.layer_id;
+  if (via_impl->top_ == 0) {
+    via_impl->top_ = box->flags_.layer_id;
+    via_impl->bottom_ = box->flags_.layer_id;
   } else {
-    _dbTechLayer* layer = (_dbTechLayer*) layer_;
-    _dbTechLayer* top = tech->layer_tbl_->getPtr(via->top_);
-    _dbTechLayer* bottom = tech->layer_tbl_->getPtr(via->bottom_);
+    _dbTechLayer* layer_impl = impl(layer);
+    _dbTechLayer* top = tech->layer_tbl_->getPtr(via_impl->top_);
+    _dbTechLayer* bottom = tech->layer_tbl_->getPtr(via_impl->bottom_);
 
-    if (layer->number_ > top->number_) {
-      via->top_ = layer_->getImpl()->getOID();
+    if (layer_impl->number_ > top->number_) {
+      via_impl->top_ = layer->getImpl()->getOID();
     }
 
-    if (layer->number_ < bottom->number_) {
-      via->bottom_ = layer_->getImpl()->getOID();
+    if (layer_impl->number_ < bottom->number_) {
+      via_impl->bottom_ = layer->getImpl()->getOID();
     }
   }
 
   // link box to via
-  box->next_box_ = via->boxes_;
-  via->boxes_ = box->getOID();
-  return (dbBox*) box;
+  box->next_box_ = via_impl->boxes_;
+  via_impl->boxes_ = box->getOID();
+  return pub(box);
 }
 
-dbBox* dbBox::create(dbRegion* region_, int x1, int y1, int x2, int y2)
+dbBox* dbBox::create(dbTechVia* via, dbTechLayer* layer, const Rect& rect)
 {
-  _dbRegion* region = (_dbRegion*) region_;
-  _dbBlock* block = (_dbBlock*) region->getOwner();
+  return create(via, layer, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax());
+}
+
+dbBox* dbBox::create(dbRegion* region, int x1, int y1, int x2, int y2)
+{
+  _dbRegion* region_impl = impl(region);
+  _dbBlock* block = static_cast<_dbBlock*>(region_impl->getOwner());
   _dbBox* box = block->box_tbl_->create();
   box->flags_.octilinear = false;
   box->flags_.owner_type = dbBoxOwner::REGION;
-  box->owner_ = region->getOID();
+  box->owner_ = region_impl->getOID();
   box->shape_.rect.init(x1, y1, x2, y2);
 
   // link box to region
-  box->next_box_ = region->boxes_;
-  region->boxes_ = box->getOID();
+  box->next_box_ = region_impl->boxes_;
+  region_impl->boxes_ = box->getOID();
   for (auto callback : block->callbacks_) {
-    callback->inDbRegionAddBox(region_, (dbBox*) box);
+    callback->inDbRegionAddBox(region, pub(box));
   }
-  return (dbBox*) box;
+  return pub(box);
 }
 
-dbBox* dbBox::create(dbInst* inst_, int x1, int y1, int x2, int y2)
+dbBox* dbBox::create(dbRegion* region, const Rect& rect)
 {
-  _dbInst* inst = (_dbInst*) inst_;
-  _dbBlock* block = (_dbBlock*) inst->getOwner();
+  return create(region, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax());
+}
 
-  if (inst->halo_) {
+dbBox* dbBox::create(dbInst* inst, int x1, int y1, int x2, int y2)
+{
+  _dbInst* inst_impl = impl(inst);
+  _dbBlock* block = static_cast<_dbBlock*>(inst_impl->getOwner());
+
+  if (inst_impl->halo_) {
     return nullptr;
   }
 
   _dbBox* box = block->box_tbl_->create();
   box->flags_.octilinear = false;
   box->flags_.owner_type = dbBoxOwner::INST;
-  box->owner_ = inst->getOID();
+  box->owner_ = inst_impl->getOID();
   box->shape_.rect.reset(x1, y1, x2, y2);
-  inst->halo_ = box->getOID();
-  return (dbBox*) box;
+  inst_impl->halo_ = box->getOID();
+  return pub(box);
+}
+
+dbBox* dbBox::create(dbInst* inst, const Rect& rect)
+{
+  return create(inst, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax());
 }
 
 void dbBox::destroy(dbBox* box)
 {
-  _dbBox* db_box = (_dbBox*) box;
-  switch (db_box->flags_.owner_type) {
+  _dbBox* db_box = impl(box);
+  // A typed local, not the bitfield, so clang-tidy defers to -Wswitch.
+  const dbBoxOwner::Value owner_type = db_box->flags_.owner_type;
+  switch (owner_type) {
     case dbBoxOwner::BPIN: {
-      _dbBPin* pin = (_dbBPin*) box->getBoxOwner();
+      _dbBPin* pin = static_cast<_dbBPin*>(box->getBoxOwner());
       pin->removeBox(db_box);
-      _dbBlock* block = (_dbBlock*) pin->getOwner();
+      _dbBlock* block = static_cast<_dbBlock*>(pin->getOwner());
       block->remove_rect(db_box->shape_.rect);
       dbProperty::destroyProperties(db_box);
       block->box_tbl_->destroy(db_box);
       break;
     }
     case dbBoxOwner::INST: {
-      _dbInst* inst = (_dbInst*) box->getBoxOwner();
+      _dbInst* inst = static_cast<_dbInst*>(box->getBoxOwner());
       if (inst->halo_ == db_box->getOID()) {
         // Only remove if this box is the halo box
         inst->halo_ = 0;
-        _dbBlock* block = (_dbBlock*) inst->getOwner();
+        _dbBlock* block = static_cast<_dbBlock*>(inst->getOwner());
         dbProperty::destroyProperties(db_box);
         block->box_tbl_->destroy(db_box);
       }
@@ -1091,33 +1144,33 @@ void dbBox::destroy(dbBox* box)
   }
 }
 
-dbBox* dbBox::getBox(dbBlock* block_, uint32_t dbid_)
+dbBox* dbBox::getBox(dbBlock* block, uint32_t oid)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbBox*) block->box_tbl_->getPtr(dbid_);
+  _dbBlock* block_impl = impl(block);
+  return pub(block_impl->box_tbl_->getPtr(oid));
 }
 
-dbBox* dbBox::getBox(dbTech* tech_, uint32_t dbid_)
+dbBox* dbBox::getBox(dbTech* tech, uint32_t oid)
 {
-  _dbTech* tech = (_dbTech*) tech_;
-  return (dbBox*) tech->box_tbl_->getPtr(dbid_);
+  _dbTech* tech_impl = impl(tech);
+  return pub(tech_impl->box_tbl_->getPtr(oid));
 }
 
-dbBox* dbBox::getBox(dbMaster* master_, uint32_t dbid_)
+dbBox* dbBox::getBox(dbMaster* master, uint32_t oid)
 {
-  _dbMaster* master = (_dbMaster*) master_;
-  return (dbBox*) master->box_tbl_->getPtr(dbid_);
+  _dbMaster* master_impl = impl(master);
+  return pub(master_impl->box_tbl_->getPtr(oid));
 }
 
 bool dbBox::isSoft() const
 {
-  const _dbBox* box = (const _dbBox*) this;
+  const _dbBox* box = impl(this);
   return box->flags_.soft == 1;
 }
 void dbBox::setSoft(const bool value)
 {
-  _dbBox* box = (_dbBox*) this;
-  box->flags_.soft = (value) ? 1 : 0;
+  _dbBox* box = impl(this);
+  box->flags_.soft = value ? 1 : 0;
 }
 
 void _dbBox::collectMemInfo(MemInfo& info) const

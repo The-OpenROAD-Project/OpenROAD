@@ -1,10 +1,21 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2025-2025, The OpenROAD Authors
 
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_python//python:defs.bzl", "py_test")
 load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
+
+cc_test(
+    name = "TestWriteDb",
+    srcs = ["TestWriteDb.cpp"],
+    deps = [
+        "//:openroad_lib",
+        "//:ord",
+        "@googletest//:gtest",
+    ],
+)
 
 # --- Downstream API surface tests ---
 # Verify visibility labels and dev_dependency markers by inspecting

@@ -51,7 +51,7 @@ class _dbMaster : public _dbObject
   bool operator==(const _dbMaster& rhs) const;
   bool operator!=(const _dbMaster& rhs) const { return !operator==(rhs); }
   dbObjectTable* getObjectTable(dbObjectType type);
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   // PERSISTANT-MEMBERS
   dbMasterFlags flags_;
@@ -89,5 +89,19 @@ class _dbMaster : public _dbObject
 
 dbOStream& operator<<(dbOStream& stream, const _dbMaster& master);
 dbIStream& operator>>(dbIStream& stream, _dbMaster& master);
+
+class dbMaster;
+
+template <>
+struct dbImplType<dbMaster>
+{
+  using type = _dbMaster;
+};
+
+template <>
+struct dbPublicType<_dbMaster>
+{
+  using type = dbMaster;
+};
 
 }  // namespace odb
