@@ -176,6 +176,7 @@ void NegotiationLegalizer::runNegotiation(const std::vector<int>& illegalCells)
   };
   auto recover_stall = [&](const int phase, const int violations) {
     print_last_if_needed();
+    sortByNegotiationOrder(active);
     const std::vector<int> illegal_cells = collectIllegalCells(active);
     logger_->warn(utl::DPL,
                   700,
@@ -265,6 +266,7 @@ void NegotiationLegalizer::runNegotiation(const std::vector<int>& illegalCells)
 
   if (finish_ != Finish::kPhase2Recovery) {
     finish_ = Finish::kPhase2IterLimit;
+    sortByNegotiationOrder(active);
     const std::vector<int> illegal_cells = collectIllegalCells(active);
     logger_->warn(utl::DPL,
                   703,
@@ -403,7 +405,6 @@ int NegotiationLegalizer::negotiationIter(std::vector<int>& activeCells,
   if (totalViolations > 0 && updateHistory) {
     updateHistoryCosts(activeCells);
     updateDrcHistoryCosts(activeCells);
-    sortByNegotiationOrder(activeCells);
   }
 
   last_iter_ = iter;
