@@ -70,8 +70,8 @@ export class TclCompleter {
                 this._selectItem(this._selectedIndex + 1);
                 return true;
             }
-            // History: forward
-            if (this._historyIndex >= 0) {
+            // History: forward, only from the last line of a multi-line input
+            if (this._historyIndex >= 0 && this._caretOnLastLine()) {
                 e.preventDefault();
                 this._historyIndex--;
                 if (this._historyIndex < 0) {
@@ -91,8 +91,9 @@ export class TclCompleter {
                 this._selectItem(this._selectedIndex - 1);
                 return true;
             }
-            // History: backward
-            if (this._historyIndex < this._history.length - 1) {
+            // History: backward, only from the first line of a multi-line input
+            if (this._historyIndex < this._history.length - 1
+                && this._caretOnFirstLine()) {
                 e.preventDefault();
                 if (this._historyIndex < 0) {
                     this._historyStash = this._input.value;
@@ -115,6 +116,18 @@ export class TclCompleter {
         }
 
         return false;
+    }
+
+    // Arrow keys move between lines inside a multi-line input; history is
+    // only browsed from its first (Up) or last (Down) line.
+    _caretOnFirstLine() {
+        const v = this._input.value;
+        return !v.substring(0, this._input.selectionStart).includes('\n');
+    }
+
+    _caretOnLastLine() {
+        const v = this._input.value;
+        return !v.substring(this._input.selectionEnd).includes('\n');
     }
 
     addToHistory(cmd) {
