@@ -103,6 +103,11 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
                // Return values.
                double& res,
                double& cap) const;
+  // Resistance of the vias the placement estimate puts between a pin on
+  // `pin_layer` and the wire of its net.
+  double pinViaResistance(odb::dbTechLayer* pin_layer,
+                          sta::Scene* scene,
+                          bool is_clk);
   void layerRC(odb::dbTechLayer* layer,
                double& res,
                double& cap) const override;
