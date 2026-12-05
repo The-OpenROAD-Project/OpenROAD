@@ -899,7 +899,8 @@ Term* DbNetTermIterator::next()
 
 dbNetwork::dbNetwork()
     : top_instance_(reinterpret_cast<Instance*>(1)),
-      hierarchy_editor_(std::make_unique<dbEditHierarchy>(this, nullptr))
+      hierarchy_editor_(std::make_unique<dbEditHierarchy>(this, nullptr)),
+      no_drivers_(std::make_unique<PinSet>(this))
 {
 }
 
@@ -3144,6 +3145,27 @@ Port* dbNetwork::makeTopPort(dbBTerm* bterm)
   return port;
 }
 
+Port* dbNetwork::makeTopPortBeforeBusPorts(dbBTerm* bterm)
+{
+#ifdef STA_OPENROAD_FORK
+  // groupBusPorts in makeTopCell orders the top ports as scalar ports then
+  // bus ports. A bterm created after linking must take the same place,
+  // ahead of the bus ports, so write_verilog and write_timing_model order
+  // the ports identically in the building session and after read_db.
+  auto* cell = reinterpret_cast<ConcreteCell*>(top_cell_);
+  Port* port = reinterpret_cast<Port*>(
+      cell->makePortBeforeBusPorts(bterm->getConstName()));
+  const PortDirection* dir = dbToSta(bterm->getSigType(), bterm->getIoType());
+  setDirection(port, dir);
+  registerConcretePort(port);
+  return port;
+#else
+  // Stock OpenSTA has no makePortBeforeBusPorts; the port is appended after
+  // the bus ports, so the order differs from read_db until the next re-link.
+  return makeTopPort(bterm);
+#endif
+}
+
 void dbNetwork::setTopPortDirection(dbBTerm* bterm, const dbIoType& io_type)
 {
   Port* port = findPort(top_cell_, bterm->getConstName());
@@ -3389,26 +3411,20 @@ void dbNetwork::connectPin(Pin* pin,
   dbNet* flat_net_db = nullptr;
   odb::dbModNet* hier_net_db = nullptr;
 
-  // connect the flat net first
   if (flat_net) {
-    staToDb(flat_net, flat_net_db, hier_net_db);
-    if (hier_net_db) {
+    odb::dbModNet* flat_arg_mod_net = nullptr;
+    staToDb(flat_net, flat_net_db, flat_arg_mod_net);
+    if (flat_arg_mod_net) {
       logger_->error(ORD,
                      2025,
                      "Illegal net combination. hierarchical flat net supplied "
                      "as flat net argument to api:connectPin");
     }
-    if (flat_net_db) {
-      if (iterm) {
-        iterm->connect(flat_net_db);
-      } else if (bterm) {
-        bterm->connect(flat_net_db);
-      } else {
-        logger_->error(ORD,
-                       2026,
-                       "Illegal net/pin combination. flat nets can only hook "
-                       "to dbIterm, dbBTerm");
-      }
+    if (flat_net_db && !iterm && !bterm) {
+      logger_->error(ORD,
+                     2026,
+                     "Illegal net/pin combination. flat nets can only hook "
+                     "to dbIterm, dbBTerm");
     }
   }
 
@@ -3422,26 +3438,49 @@ void dbNetwork::connectPin(Pin* pin,
                      "Illegal net combination. flat net supplied as hier net "
                      "argument to api:connectPin");
     }
-
-    if (hier_net_db) {
-      if (iterm) {
-        iterm->connect(hier_net_db);
-      } else if (bterm) {
-        bterm->connect(hier_net_db);
-      } else if (moditerm) {
-        moditerm->connect(hier_net_db);
-      } else {
-        logger_->error(ORD,
-                       2028,
-                       "Illegal net combination. hier net expected to be "
-                       "hooked to one of iterm, bterm, moditerm, modbterm");
-      }
-      // Do the house keeping. A mod net must have the correct flat-net
-      // association when the caller is performing a hierarchy edit.
-      if (flat_net_db && reassociate_hier_flat) {
-        reassociateHierFlatNet(hier_net_db, flat_net_db, nullptr);
-      }
+    if (hier_net_db && !iterm && !bterm && !moditerm) {
+      logger_->error(ORD,
+                     2028,
+                     "Illegal net combination. hier net expected to be "
+                     "hooked to one of iterm, bterm, moditerm, modbterm");
     }
+  }
+
+  // If replacing an existing flat net while also connecting a hier net,
+  // disconnect the old flat net first so callbacks never observe the old flat
+  // net paired with the new hier net.
+  if (flat_net_db && hier_net_db) {
+    if (iterm && iterm->getNet() && iterm->getNet() != flat_net_db) {
+      iterm->disconnectDbNet();
+    } else if (bterm && bterm->getNet() && bterm->getNet() != flat_net_db) {
+      bterm->disconnectDbNet();
+    }
+  }
+
+  // Connect the hierarchical net before the flat net so inDb*PostConnect
+  // sees the complete (dbNet, dbModNet) state on the pin.
+  if (hier_net_db) {
+    if (iterm) {
+      iterm->connect(hier_net_db);
+    } else if (bterm) {
+      bterm->connect(hier_net_db);
+    } else if (moditerm) {
+      moditerm->connect(hier_net_db);
+    }
+  }
+
+  if (flat_net_db) {
+    if (iterm) {
+      iterm->connect(flat_net_db);
+    } else if (bterm) {
+      bterm->connect(flat_net_db);
+    }
+  }
+
+  // Do the house keeping. A mod net must have the correct flat-net
+  // association when the caller is performing a hierarchy edit.
+  if (hier_net_db && flat_net_db && reassociate_hier_flat) {
+    reassociateHierFlatNet(hier_net_db, flat_net_db, nullptr);
   }
 }
 
@@ -3524,9 +3563,63 @@ void dbNetwork::connectPinAfter(Pin* pin)
 {
   // Update only an existing cache entry; do not prime the cache here --
   // drivers() will lazily populate on the first read.
-  if (isDriver(pin) || (isHierarchical(pin) && direction(pin)->isAnyOutput())) {
-    addDriverToCacheIfPresent(net(pin), pin);
+  if (net_drvr_pin_map_.empty()) {
+    return;
   }
+
+  if (isHierarchical(pin)) {
+    dbITerm* iterm = nullptr;
+    dbBTerm* bterm = nullptr;
+    dbModITerm* moditerm = nullptr;
+    staToDb(pin, iterm, bterm, moditerm);
+    if (moditerm) {
+      auto evict_modnet = [this](odb::dbModNet* modnet) {
+        if (modnet == nullptr) {
+          return;
+        }
+        removeDriverFromCache(dbToSta(modnet));
+        if (dbNet* db_net = modnet->findRelatedNet()) {
+          removeDriverFromCache(dbToSta(db_net));
+          odb::PtrSet<odb::dbModNet> modnet_set;
+          db_net->findRelatedModNets(modnet_set);
+          for (odb::dbModNet* related_modnet : modnet_set) {
+            removeDriverFromCache(dbToSta(related_modnet));
+          }
+        }
+      };
+      evict_modnet(moditerm->getModNet());
+      if (odb::dbModBTerm* child_bterm = moditerm->getChildModBTerm()) {
+        evict_modnet(child_bterm->getModNet());
+      }
+    }
+    return;
+  }
+
+  dbNet* db_net = nullptr;
+  odb::dbModNet* mod_net = nullptr;
+  net(pin, db_net, mod_net);
+
+  if (isDriver(pin)) {
+    if (db_net) {
+      odb::PtrSet<odb::dbModNet> related_mod_nets;
+      db_net->findRelatedModNets(related_mod_nets);
+      for (odb::dbModNet* related_mod_net : related_mod_nets) {
+        addDriverToCacheIfPresent(dbToSta(related_mod_net), pin);
+      }
+      addDriverToCacheIfPresent(dbToSta(db_net), pin);
+    }
+    if (mod_net) {
+      if (db_net) {
+        addDriverToCacheIfPresent(dbToSta(mod_net), pin);
+      } else {
+        removeDriverFromCache(dbToSta(mod_net));
+      }
+    }
+    return;
+  }
+
+  // A load pin changes no cached driver set: drivers() does not cache a
+  // dbModNet until it resolves to a dbNet.
 }
 
 Pin* dbNetwork::connect(Instance* inst, LibertyPort* port, Net* net)
@@ -3618,6 +3711,10 @@ void dbNetwork::disconnectPin(Pin* pin)
 
 void dbNetwork::disconnectPinBefore(const Pin* pin)
 {
+  if (net_drvr_pin_map_.empty()) {
+    return;
+  }
+
   // This function is called before a pin is disconnected to update (invalidate)
   // the internal driver cache (net_drvr_pin_map_).
   // 1. If load pin, nop because it is not managed by the driver cache
@@ -3689,6 +3786,70 @@ void dbNetwork::disconnectPinBefore(const Pin* pin)
 
   if (mod_net) {
     removeDriverFromCache(dbToSta(mod_net), pin);
+  }
+}
+
+void dbNetwork::disconnectModNetPinBefore(const Pin* pin)
+{
+  if (pin == nullptr || net_drvr_pin_map_.empty()) {
+    return;
+  }
+
+  if (isHierarchical(pin)) {
+    // A module pin detaching can split a hierarchical net from its dbNet:
+    // evict the dbNet and every dbModNet bridged through it.
+    auto evict_modnet_family = [this](odb::dbModNet* modnet) {
+      if (modnet == nullptr) {
+        return;
+      }
+      removeDriverFromCache(dbToSta(modnet));
+      if (dbNet* db_net = modnet->findRelatedNet()) {
+        removeDriverFromCache(dbToSta(db_net));
+        odb::PtrSet<odb::dbModNet> related_mod_nets;
+        db_net->findRelatedModNets(related_mod_nets);
+        for (odb::dbModNet* related_mod_net : related_mod_nets) {
+          removeDriverFromCache(dbToSta(related_mod_net));
+        }
+      }
+    };
+    dbITerm* iterm = nullptr;
+    dbBTerm* bterm = nullptr;
+    dbModITerm* moditerm = nullptr;
+    staToDb(pin, iterm, bterm, moditerm);
+    if (moditerm != nullptr) {
+      evict_modnet_family(moditerm->getModNet());
+      if (odb::dbModBTerm* child_bterm = moditerm->getChildModBTerm()) {
+        evict_modnet_family(child_bterm->getModNet());
+      }
+    }
+    return;
+  }
+
+  // Only the pin's dbModNet is detaching; its flat dbNet (if any) stays
+  // connected, so net_drvr_pin_map_[dbToSta(db_net)] remains valid and must
+  // not be mutated into an empty set. Only mod_net and the dbModNets joined to
+  // it through module ports can lose their path to db_net, so evict just those
+  // and leave the rest of db_net's fanout alone.
+  dbNet* db_net = nullptr;
+  odb::dbModNet* mod_net = nullptr;
+  net(pin, db_net, mod_net);
+  if (mod_net == nullptr) {
+    return;
+  }
+  odb::PtrSet<odb::dbModNet> visited{mod_net};
+  std::vector<odb::dbModNet*> worklist{mod_net};
+  while (!worklist.empty()) {
+    odb::dbModNet* modnet = worklist.back();
+    worklist.pop_back();
+    removeDriverFromCache(dbToSta(modnet));
+    for (const auto& next_modnets :
+         {modnet->getNextModNetsInFanin(), modnet->getNextModNetsInFanout()}) {
+      for (odb::dbModNet* next : next_modnets) {
+        if (visited.insert(next).second) {
+          worklist.push_back(next);
+        }
+      }
+    }
   }
 }
 
@@ -6004,14 +6165,12 @@ PinSet* dbNetwork::drivers(const Net* net)
     return drvrs_entry->second;
   }
 
-  // Cache miss: populate
-  PinSet* drvrs = new PinSet(this);
-  net_drvr_pin_map_.insert({net, drvrs});
-
   // 3DIC: a chip-net's drivers are its pins -- the bump pad iterms are
   // bidirect (INOUT pads), so every one qualifies; without this branch
   // findFlatDbNet returns null and the chip-net silently reports no drivers.
   if (staToDbChipNet(net) != nullptr) {
+    PinSet* drvrs = new PinSet(this);
+    net_drvr_pin_map_.insert({net, drvrs});
     std::unique_ptr<NetPinIterator> pin_iter{pinIterator(net)};
     while (pin_iter->hasNext()) {
       drvrs->insert(pin_iter->next());
@@ -6019,10 +6178,16 @@ PinSet* dbNetwork::drivers(const Net* net)
     return drvrs;
   }
 
+  // A dbModNet with no flat dbNet has no drivers. Do not cache it, so a load
+  // that later links it to a dbNet does not have to find and evict the entry.
   dbNet* db_net = findFlatDbNet(net);
   if (db_net == nullptr) {
-    return drvrs;
+    return no_drivers_.get();
   }
+
+  // Cache miss: populate
+  PinSet* drvrs = new PinSet(this);
+  net_drvr_pin_map_.insert({net, drvrs});
 
   dbObject* drvr = db_net->getFirstDriverTerm();
   Pin* drvr_pin = dbToSta(drvr);

@@ -804,6 +804,10 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   void resizePreamble();
   void runRepairSetupPreamble();
   sta::LibertyCellSeq getSwappableCells(sta::LibertyCell* source_cell);
+  // getSwappableCells() without the sizing leakage limit, for callers that
+  // limit the leakage of a whole net instead of a single cell.
+  sta::LibertyCellSeq getSwappableCellsAnyLeakage(
+      sta::LibertyCell* source_cell);
   sta::LibertyCellSeq getFastBufferSizes(sta::LibertyCell* source_cell) const;
   sta::LibertyCellSeq getVTEquivCells(sta::LibertyCell* source_cell);
 
@@ -1039,9 +1043,13 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                                    bool revisiting_inst);
   bool removeBufferIfPossible(sta::Instance* buffer,
                               bool honor_dont_touch_fixed = true);
+  // estimate_wires first estimates the wire parasitics an earlier move
+  // dropped from each fanin net it checks, which would otherwise leave only
+  // pin capacitances in the driver's load.
   bool replacementPreservesMaxCap(sta::Instance* inst,
                                   const sta::LibertyCell* replacement,
-                                  const sta::Mode* mode = nullptr);
+                                  const sta::Mode* mode = nullptr,
+                                  bool estimate_wires = false);
   // An input pin whose fanin max-cap check a cell swap skips: a register
   // clock pin of an ideal clock, or a scan-enable/scan-in pin.
   bool skipsFaninMaxCap(const sta::Pin* pin, const sta::Mode* mode);
@@ -1116,6 +1124,11 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   // Uses the paths already found at pin (no arrival search), so a pin
   // created since the last arrival update has none.
   float clockSlewLimit(const sta::Pin* pin, const sta::Scene* scene) const;
+  // The same limit for the rf transition at pin, as CheckSlews finds it for
+  // each transition.
+  float clockSlewLimit(const sta::Pin* pin,
+                       const sta::Scene* scene,
+                       const sta::RiseFall* rf) const;
   // True when any scene constrains clock slew (set_max_transition with
   // -clock_path/-data_path or a [get_clocks] object).  The slew checks do
   // the per-pin clock-domain lookup (check_clks) only when it is true.
@@ -1173,6 +1186,10 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   ////////////////////////////////////////////////////////////////
 
   void computeSlewShapeFactor();
+  // Whether moves keep cells on legal sites: under global or detailed
+  // routing parasitics, and on a detail-routed design whatever the
+  // parasitics source.
+  bool shouldLegalize() const;
   ////////////////////////////////////////////////////////////////
 
   // Components
@@ -1200,6 +1217,8 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
 
   odb::Rect core_;
   bool core_exists_ = false;
+  // Refreshed by resizePreamble(); read by shouldLegalize().
+  bool have_detailed_routes_ = false;
 
   double design_area_ = 0.0;
   const sta::MinMax* min_ = sta::MinMax::min();
@@ -1212,9 +1231,16 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   // exact same buffers when reparing clock nets.
   sta::LibertyCellSeq clk_buffers_;
 
-  // Cache results of getSwappableCells() as this is expensive for large PDKs.
-  std::unordered_map<sta::LibertyCell*, sta::LibertyCellSeq>
-      swappable_cells_cache_;
+  struct SwappableCells
+  {
+    sta::LibertyCellSeq cells;
+    // Also the cells only the sizing leakage limit excludes.
+    sta::LibertyCellSeq any_leakage;
+  };
+  const SwappableCells& findSwappableCells(sta::LibertyCell* source_cell);
+  // Cache results of findSwappableCells() as this is expensive for large
+  // PDKs.
+  std::unordered_map<sta::LibertyCell*, SwappableCells> swappable_cells_cache_;
   // Cache VT equivalent cells for each cell, equivalent cells are sorted in
   // increasing order of leakage
   // BUF_X1_RVT : { BUF_X1_RVT, BUF_X1_LVT, BUF_X1_SLVT }

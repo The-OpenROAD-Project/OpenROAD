@@ -83,8 +83,34 @@ describe('Global Connect dialog', () => {
         await waitMicrotasks();
 
         const ev = app.requests.find(r => r.type === 'tcl_eval');
-        assert.equal(ev.cmd,
-            'add_global_connection -net {VDD} -inst_pattern {.*} -pin_pattern {^VDD$} -power');
+        assert.equal(ev.cmd, String.raw`add_global_connection -net "VDD" -inst_pattern ".*"`
+            + String.raw` -pin_pattern "^VDD\$" -power`);
+    });
+
+    it('keeps design names and typed patterns literal in the Tcl command', async () => {
+        const app = makeApp(msg => {
+            if (msg.type === 'global_connect_info') {
+                return { rules: [], nets: ['VDD} {x[0]$y'], regions: ['r"1\\'] };
+            }
+            if (msg.type === 'tcl_eval') return { result: '', is_error: false };
+            return {};
+        });
+        showGlobalConnectDialog(app);
+        await waitMicrotasks();
+
+        document.querySelectorAll('.gc-form select')[1].value = 'r"1\\';
+        document.querySelectorAll('.gc-form input')[0].value = String.raw`^u[0-9]{2}$`;
+        const pin = document.querySelectorAll('.gc-form input')[1];
+        pin.value = String.raw`^VDD\d{1,2}$`;
+        pin.dispatchEvent(new Event('input', { bubbles: true }));
+        [...document.querySelectorAll('.gc-form button')]
+            .find(b => b.textContent === 'Add rule').click();
+        await waitMicrotasks();
+
+        const ev = app.requests.find(r => r.type === 'tcl_eval');
+        assert.equal(ev.cmd, String.raw`add_global_connection -net "VDD} {x\[0\]\$y"`
+            + String.raw` -inst_pattern "^u\[0-9\]{2}\$" -pin_pattern "^VDD\\d{1,2}\$" -power`
+            + String.raw` -region "r\"1\\"`);
     });
 
     it('Apply (force) shows the connected count via global_connect_apply', async () => {
