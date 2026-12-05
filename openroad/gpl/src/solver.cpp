@@ -183,7 +183,9 @@ ResidualError cpuSparseSolve(int maxSolverIter,
   const auto solve = [&](SMatrix& m, const Eigen::VectorXf& b, auto& x) {
     return solveAxis(maxSolverIter, m, b, x, threads);
   };
-  return {.x = solve(placeInstForceMatrixX, fixedInstForceVecX, instLocVecX),
-          .y = solve(placeInstForceMatrixY, fixedInstForceVecY, instLocVecY)};
+  return {
+      .x = solve(placeInstForceMatrixX, fixedInstForceVecX, instLocVecX),
+      .y = solve(placeInstForceMatrixY, fixedInstForceVecY, instLocVecY),
+  };
 }
 }  // namespace gpl
