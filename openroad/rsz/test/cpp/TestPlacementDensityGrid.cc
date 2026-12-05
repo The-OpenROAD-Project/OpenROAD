@@ -180,6 +180,11 @@ class PlacementDensityGridTest : public tst::DbFixture
   static int siteX(const int site) { return kCoreLx + (site * kSiteWidth); }
   static int rowY(const int row) { return kCoreLy + (row * kRowHeight); }
   static Rect core() { return {kCoreLx, kCoreLy, kCoreUx, kCoreUy}; }
+  // The box of a cell_ with its lower left corner at site of row.
+  static Rect cellBox(const int site, const int row)
+  {
+    return {siteX(site), rowY(row), siteX(site + 2), rowY(row + 1)};
+  }
   static int64_t area(const dbMaster* master)
   {
     return int64_t{master->getWidth()} * master->getHeight();
@@ -829,6 +834,126 @@ TEST_F(PlacementDensityGridTest, BlockedAreaFollowsTheDb)
   odb::dbBlockage::destroy(blockage);
   EXPECT_DOUBLE_EQ(blocked(), 0);
   expectBinsMatchTheDb(grid);
+}
+
+TEST_F(PlacementDensityGridTest, ObstructionsAreMacrosHardHalosAndBlockages)
+{
+  // An unplaced macro, a soft halo, and a soft blockage obstruct nothing.
+  place(macro_, siteX(0), rowY(0), dbPlacementStatus::UNPLACED);
+  place(cell_, siteX(80), rowY(8))->setHalo(kSiteWidth, 0, kSiteWidth, 0, true);
+  odb::dbBlockage::create(block_, siteX(90), rowY(0), siteX(100), rowY(2))
+      ->setSoft();
+  EXPECT_FALSE(PlacementDensityGrid::hasObstructions(block_));
+  PlacementDensityGrid grid(
+      block_, getLogger(), core().ll(), kBinWidth, kBinHeight);
+  grid.ensureBuilt();
+  EXPECT_FALSE(grid.overlapsObstruction(core()));
+
+  // A macro, a cell with a hard halo, and a hard blockage.
+  dbInst* macro = place(macro_, siteX(40), rowY(5));
+  place(cell_, siteX(80), rowY(4))
+      ->setHalo(kSiteWidth, 0, kSiteWidth, 0, false);
+  odb::dbBlockage::create(block_, siteX(10), rowY(8), siteX(20), rowY(10));
+  EXPECT_TRUE(PlacementDensityGrid::hasObstructions(block_));
+  grid.ensureBuilt();
+  EXPECT_TRUE(grid.overlapsObstruction(cellBox(50, 6)));
+  EXPECT_TRUE(grid.overlapsObstruction(cellBox(59, 5)));
+  EXPECT_TRUE(grid.overlapsObstruction(cellBox(78, 4)));
+  EXPECT_TRUE(grid.overlapsObstruction(cellBox(15, 9)));
+  // Touching one does not count.
+  EXPECT_FALSE(grid.overlapsObstruction(cellBox(60, 5)));
+  EXPECT_FALSE(grid.overlapsObstruction(cellBox(38, 7)));
+  EXPECT_FALSE(grid.overlapsObstruction(cellBox(77, 4)));
+  EXPECT_FALSE(grid.overlapsObstruction(cellBox(50, 8)));
+  EXPECT_FALSE(grid.overlapsObstruction(cellBox(0, 0)));
+  EXPECT_FALSE(grid.overlapsObstruction(cellBox(90, 0)));
+  EXPECT_FALSE(grid.overlapsObstruction(cellBox(78, 8)));
+
+  // The outline follows the macro.
+  macro->setLocation(siteX(0), rowY(0));
+  grid.ensureBuilt();
+  EXPECT_FALSE(grid.overlapsObstruction(cellBox(50, 6)));
+  EXPECT_TRUE(grid.overlapsObstruction(cellBox(10, 1)));
+}
+
+TEST_F(PlacementDensityGridTest, FindsTheNearestSpotOffAMacro)
+{
+  // A macro over sites 40 to 60 of rows 3 to 5.  A row is 10 sites high.
+  place(macro_, siteX(40), rowY(3), dbPlacementStatus::FIRM);
+  PlacementDensityGrid grid(
+      block_, getLogger(), core().ll(), kBinWidth, kBinHeight);
+  grid.ensureBuilt();
+  const auto spot = [&](const int site, const int row) {
+    return grid.findFreeLocation(cellBox(site, row));
+  };
+  // Left edge (10 sites), not the right (12) or a row edge (2 rows).
+  EXPECT_EQ(spot(48, 4), odb::Point(siteX(38), rowY(4)));
+  // Bottom edge (1 row), not a side edge (11 sites).
+  EXPECT_EQ(spot(49, 3), odb::Point(siteX(49), rowY(2)));
+  // A spot off the macro stays where it is.
+  EXPECT_EQ(spot(20, 4), odb::Point(siteX(20), rowY(4)));
+}
+
+TEST_F(PlacementDensityGridTest, AbuttingMacrosAreOneObstruction)
+{
+  // Two abutting macros over sites 40 to 48; the cell must clear both.
+  dbMaster* tall = makeMaster("tall_macro", dbMasterType::BLOCK, 4, 8);
+  place(tall, siteX(40), rowY(1), dbPlacementStatus::FIRM);
+  place(tall, siteX(44), rowY(1), dbPlacementStatus::FIRM);
+  PlacementDensityGrid grid(
+      block_, getLogger(), core().ll(), kBinWidth, kBinHeight);
+  grid.ensureBuilt();
+  EXPECT_EQ(grid.findFreeLocation(cellBox(42, 4)),
+            odb::Point(siteX(38), rowY(4)));
+}
+
+TEST_F(PlacementDensityGridTest, FreeSpotsAreOnTheRows)
+{
+  // A macro over sites 40 to 60, with the rows cut from site 38 to 62.
+  place(macro_, siteX(40), rowY(3), dbPlacementStatus::FIRM);
+  for (int row = 3; row < 6; row++) {
+    cutRow(row, 38, 62);
+  }
+  PlacementDensityGrid grid(
+      block_, getLogger(), core().ll(), kBinWidth, kBinHeight);
+  grid.ensureBuilt();
+  EXPECT_EQ(grid.findFreeLocation(cellBox(48, 4)),
+            odb::Point(siteX(36), rowY(4)));
+}
+
+TEST_F(PlacementDensityGridTest, FreeSpotsPreferBinsWithRoom)
+{
+  // A macro over sites 40 to 60 of rows 3 to 5.
+  place(macro_, siteX(40), rowY(3), dbPlacementStatus::FIRM);
+  PlacementDensityGrid grid(
+      block_, getLogger(), core().ll(), kBinWidth, kBinHeight);
+  grid.ensureBuilt();
+  EXPECT_EQ(grid.findFreeLocation(cellBox(48, 4)),
+            odb::Point(siteX(38), rowY(4)));
+  // With sites 30 to 40 of row 4 full, the right edge, 2 sites farther, wins.
+  for (int site = 30; site < 40; site += 2) {
+    place(cell_, siteX(site), rowY(4));
+  }
+  grid.ensureBuilt();
+  EXPECT_EQ(grid.findFreeLocation(cellBox(48, 4)),
+            odb::Point(siteX(60), rowY(4)));
+}
+
+TEST_F(PlacementDensityGridTest, NoFreeSpotWithoutRows)
+{
+  place(macro_, siteX(40), rowY(3), dbPlacementStatus::FIRM);
+  std::vector<odb::dbRow*> rows;
+  for (odb::dbRow* row : block_->getRows()) {
+    rows.push_back(row);
+  }
+  for (odb::dbRow* row : rows) {
+    odb::dbRow::destroy(row);
+  }
+  PlacementDensityGrid grid(
+      block_, getLogger(), core().ll(), kBinWidth, kBinHeight);
+  grid.ensureBuilt();
+  EXPECT_TRUE(grid.overlapsObstruction(cellBox(48, 4)));
+  EXPECT_FALSE(grid.findFreeLocation(cellBox(48, 4)).has_value());
 }
 
 }  // namespace
