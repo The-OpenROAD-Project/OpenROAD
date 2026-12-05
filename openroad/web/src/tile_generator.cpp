@@ -6942,8 +6942,8 @@ std::vector<unsigned char> TileGenerator::renderImageBuffer(
   const odb::Rect bounds = getBounds();
   const double max_dxdy = bounds.maxDXDY();
   // The tile grid: the square of side max_dxdy on bounds' lower-left corner.
-  // Labels and debug renderers draw anywhere on it; nothing is drawn off it,
-  // so an area clear of it is all background.
+  // Debug renderers draw anywhere on it and no tile draws off it, so an area
+  // clear of it needs no tiles.
   constexpr double kMaxCoord = std::numeric_limits<int>::max();
   const odb::Rect grid(
       bounds.xMin(),

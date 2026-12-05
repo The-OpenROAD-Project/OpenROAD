@@ -862,15 +862,17 @@ TEST_F(SaveImageTest, LabelTakesTheQtColors)
 }
 
 // The tile grid is a square on the design's lower-left corner, so over a wide
-// design it reaches far above the die, and a label up there is drawn on it.
+// design it reaches far above the die.  A label is drawn on it, and past it.
 TEST_F(SaveImageTest, LabelAboveAWideDesignIsDrawn)
 {
   block_->setDieArea(odb::Rect(0, 0, 100000, 10000));
   WebServer server(getDb(), /*sta=*/nullptr, getLogger(), /*interp=*/nullptr);
   server.addLabel(50000, 60000, "WWW", "center", "orange", 64, "");
-  // Clear of the design, then across it.
-  for (const odb::Rect& area :
-       {odb::Rect(0, 40000, 100000, 80000), odb::Rect(0, 0, 100000, 80000)}) {
+  server.addLabel(50000, 160000, "WWW", "center", "orange", 64, "");
+  // Clear of the design, across it, and clear of the tile grid.
+  for (const odb::Rect& area : {odb::Rect(0, 40000, 100000, 80000),
+                                odb::Rect(0, 0, 100000, 80000),
+                                odb::Rect(0, 140000, 100000, 180000)}) {
     const std::string path = tempPng("label_above");
     server.saveImage(path,
                      area.xMin(),
