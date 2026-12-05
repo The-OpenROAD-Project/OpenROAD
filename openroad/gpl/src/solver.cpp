@@ -67,6 +67,13 @@ float solveAxis(const int maxSolverIter,
   std::vector<std::array<double, 3>> blk(num_blocks);
   const int max_iters = maxSolverIter > 0 ? maxSolverIter : n;
   float final_res = std::numeric_limits<float>::quiet_NaN();
+  double b_norm2 = 0.0;
+  double r_norm2 = 0.0;
+  double rz_old = 0.0;
+  double alpha = 0.0;
+  double beta = 0.0;
+  bool failed = false;
+  bool done = false;
   auto sum_blk = [&](const int k) {
     double s = 0.0;
     for (const auto& v : blk) {
@@ -99,13 +106,13 @@ float solveAxis(const int maxSolverIter,
       }
       blk[b] = loc;
     }
-    const double b_norm2 = sum_blk(0);
-    double r_norm2 = sum_blk(1);
-    double rz_old = sum_blk(2);
-    // Wait for every thread to read blk before iter 0 overwrites it.
-#pragma omp barrier
+#pragma omp single
+    {
+      b_norm2 = sum_blk(0);
+      r_norm2 = sum_blk(1);
+      rz_old = sum_blk(2);
+    }
     const double threshold = kTolSq * r_norm2;
-    bool local_failed = false;
     for (int iter = 0; iter < max_iters && r_norm2 > threshold; ++iter) {
 #pragma omp for schedule(static)
       for (int b = 0; b < num_blocks; ++b) {
@@ -120,12 +127,19 @@ float solveAxis(const int maxSolverIter,
         }
         blk[b][0] = pq_loc;
       }
-      const double pq = sum_blk(0);
-      if (!std::isfinite(pq) || pq <= 0.0) {
-        local_failed = (pq != 0.0);
+#pragma omp single
+      {
+        const double pq = sum_blk(0);
+        if (!std::isfinite(pq) || pq <= 0.0) {
+          failed = (pq != 0.0);
+          done = true;
+        } else {
+          alpha = rz_old / pq;
+        }
+      }
+      if (done) {
         break;
       }
-      const double alpha = rz_old / pq;
 #pragma omp for schedule(static)
       for (int b = 0; b < num_blocks; ++b) {
         double r2_loc = 0.0;
@@ -140,26 +154,37 @@ float solveAxis(const int maxSolverIter,
         blk[b][1] = r2_loc;
         blk[b][2] = rz_loc;
       }
-      r_norm2 = sum_blk(1);
-      const double rz_new = sum_blk(2);
-      if (!std::isfinite(r_norm2) || r_norm2 <= threshold
-          || iter + 1 >= max_iters || rz_old == 0.0) {
-        local_failed = !std::isfinite(r_norm2);
+#pragma omp single
+      {
+        r_norm2 = sum_blk(1);
+        const double rz_new = sum_blk(2);
+        if (!std::isfinite(r_norm2) || r_norm2 <= threshold
+            || iter + 1 >= max_iters || rz_old == 0.0) {
+          failed = !std::isfinite(r_norm2);
+          done = true;
+        } else {
+          beta = rz_new / rz_old;
+          rz_old = rz_new;
+        }
+      }
+      if (done) {
         break;
       }
-      const double beta = rz_new / rz_old;
-      rz_old = rz_new;
 #pragma omp for schedule(static)
-      for (int i = 0; i < n; ++i) {
-        p[i] = z[i] + beta * p[i];
+      for (int b = 0; b < num_blocks; ++b) {
+        for (int i = bounds[b]; i < bounds[b + 1]; ++i) {
+          p[i] = z[i] + beta * p[i];
+        }
       }
     }
-    if (!local_failed) {
+    if (!failed) {
 #pragma omp single nowait
       final_res = static_cast<float>(std::sqrt(r_norm2 / b_norm2));
 #pragma omp for schedule(static)
-      for (int i = 0; i < n; ++i) {
-        x_ptr[i] = static_cast<float>(static_cast<double>(x_ptr[i]) + dx[i]);
+      for (int b = 0; b < num_blocks; ++b) {
+        for (int i = bounds[b]; i < bounds[b + 1]; ++i) {
+          x_ptr[i] = static_cast<float>(static_cast<double>(x_ptr[i]) + dx[i]);
+        }
       }
     }
   }
