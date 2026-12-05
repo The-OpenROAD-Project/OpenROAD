@@ -66,25 +66,31 @@ inline std::string scriptRunningJson(bool running)
          + (running ? "true" : "false") + "}";
 }
 
+// True on a thread while it runs a Tcl command typed in the browser console
+// (see TclHandler::handleTclEval).
+bool& consoleCommandOnThisThread();
+
 // Keeps browser requests off the db while a -web startup script runs (see
 // WebServer::serveDuringStartupScripts).  Requests hold it shared and run
 // concurrently; the script thread closes it except inside debug pauses.
 // Requests on the io threads use tryEnter() and are answered with
 // kScriptBusyMsg while it is closed, so those threads stay free to stream logs
 // and pushes.  close() refuses new requests at once and waits out the
-// in-flight ones.
+// in-flight ones.  A Tcl command typed in the browser console changes the db
+// the same way a startup script does, so it holds the gate closed too, from
+// inside its own request (beginCommand()/endCommand()).
 class ScriptGate
 {
  public:
-  // Gets the new state, under the gate's lock, whenever open()/close()
-  // change it.
+  // Gets the new state, under the gate's lock, whenever open()/close() or
+  // beginCommand()/endCommand() change it.
   using ChangeFn = std::function<void(bool closed)>;
 
   // False, without waiting, while closed or shut down: skip the request.
   bool tryEnter()
   {
     const std::lock_guard<std::mutex> lock(mutex_);
-    if (closed_ || shutdown_) {
+    if (isClosed() || shutdown_) {
       return false;
     }
     ++active_;
@@ -96,7 +102,7 @@ class ScriptGate
   bool enter()
   {
     std::unique_lock<std::mutex> lock(mutex_);
-    cv_.wait(lock, [this] { return !closed_ || shutdown_; });
+    cv_.wait(lock, [this] { return !isClosed() || shutdown_; });
     if (shutdown_) {
       return false;
     }
@@ -107,7 +113,8 @@ class ScriptGate
   void leave()
   {
     const std::lock_guard<std::mutex> lock(mutex_);
-    if (--active_ == 0) {
+    // close() waits for no requests, beginCommand() for commands only.
+    if (--active_ <= commands_) {
       cv_.notify_all();
     }
   }
@@ -123,6 +130,29 @@ class ScriptGate
   {
     const std::lock_guard<std::mutex> lock(mutex_);
     setClosed(false);
+    cv_.notify_all();
+  }
+
+  // Called by a console command's request, which has already entered:
+  // refuses new requests, then waits out the in-flight ones other than the
+  // commands themselves.  Every call is paired with endCommand().
+  void beginCommand()
+  {
+    std::unique_lock<std::mutex> lock(mutex_);
+    const bool was_closed = isClosed();
+    ++commands_;
+    notifyIfChanged(was_closed);
+    // An overlapping command waiting on this request may now proceed.
+    cv_.notify_all();
+    cv_.wait(lock, [this] { return active_ <= commands_; });
+  }
+
+  void endCommand()
+  {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    const bool was_closed = isClosed();
+    --commands_;
+    notifyIfChanged(was_closed);
     cv_.notify_all();
   }
 
@@ -146,17 +176,24 @@ class ScriptGate
   void withState(const ChangeFn& fn)
   {
     const std::lock_guard<std::mutex> lock(mutex_);
-    fn(closed_);
+    fn(isClosed());
   }
 
  private:
-  void setClosed(bool closed)
+  // Closed by a startup script or by a running console command.
+  bool isClosed() const { return closed_ || commands_ > 0; }
+
+  void setClosed(const bool closed)
   {
-    if (closed_ == closed) {
-      return;
-    }
+    const bool was_closed = isClosed();
     closed_ = closed;
-    if (on_change_) {
+    notifyIfChanged(was_closed);
+  }
+
+  void notifyIfChanged(const bool was_closed)
+  {
+    const bool closed = isClosed();
+    if (closed != was_closed && on_change_) {
       on_change_(closed);
     }
   }
@@ -164,6 +201,7 @@ class ScriptGate
   std::mutex mutex_;
   std::condition_variable cv_;
   int active_ = 0;
+  int commands_ = 0;
   bool closed_ = false;
   bool shutdown_ = false;
   ChangeFn on_change_;
