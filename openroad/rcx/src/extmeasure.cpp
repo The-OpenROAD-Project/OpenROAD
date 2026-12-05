@@ -37,24 +37,6 @@ using utl::RCX;
 
 namespace rcx {
 
-bool extMeasure::getFirstShape(dbNet* net, dbShape& s)
-{
-  dbWirePath path;
-  dbWirePathShape pshape;
-
-  dbWirePathItr pitr;
-  dbWire* wire = net->getWire();
-
-  bool status = false;
-  for (pitr.begin(wire); pitr.getNextPath(path);) {
-    pitr.getNextShape(pshape);
-    s = pshape.shape;
-    status = true;
-    break;
-  }
-  return status;
-}
-
 dbRSeg* extMeasure::getRseg(const char* netname,
                             const char* capMsg,
                             const char* tableEntryName)

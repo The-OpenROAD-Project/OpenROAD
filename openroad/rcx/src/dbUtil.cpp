@@ -409,20 +409,16 @@ odb::dbSBox* dbCreateNetUtil::createSpecialWire(odb::dbNet* mainNet,
 
 uint32_t dbCreateNetUtil::getFirstShape(odb::dbNet* net, odb::dbShape& s)
 {
+  dbWirePathItr pitr;
+  pitr.begin(net->getWire());
+
   dbWirePath path;
   dbWirePathShape pshape;
-
-  dbWirePathItr pitr;
-  dbWire* wire = net->getWire();
-
-  uint32_t status = 0;
-  for (pitr.begin(wire); pitr.getNextPath(path);) {
-    pitr.getNextShape(pshape);
-    s = pshape.shape;
-    status = pshape.junction_id;
-    break;
+  if (!pitr.getNextPath(path) || !pitr.getNextShape(pshape)) {
+    return 0;
   }
-  return status;
+  s = pshape.shape;
+  return pshape.junction_id;
 }
 bool dbCreateNetUtil::setFirstShapeProperty(odb::dbNet* net, uint32_t prop)
 {

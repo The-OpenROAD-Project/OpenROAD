@@ -706,18 +706,16 @@ FILE* extSolverGen::openFile(const char* topDir,
                              const char* suffix,
                              const char* permissions)
 {
-  char filename[2048];
-
-  filename[0] = '\0';
+  std::string filename;
   if (topDir != nullptr) {
-    sprintf(filename, "%s/", topDir);
+    filename = std::string(topDir) + "/";
   }
-  strcat(filename, name);
+  filename += name;
   if (suffix != nullptr) {
-    strcat(filename, suffix);
+    filename += suffix;
   }
 
-  FILE* fp = fopen(filename, permissions);
+  FILE* fp = fopen(filename.c_str(), permissions);
   if (fp == nullptr) {
     logger_->info(utl::RCX,
                   485,

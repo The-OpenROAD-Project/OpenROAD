@@ -739,20 +739,16 @@ dbRSeg* extMain::addRSeg(dbNet* net,
 
 bool extMain::getFirstShape(dbNet* net, dbShape& s)
 {
+  dbWirePathItr pitr;
+  pitr.begin(net->getWire());
+
   dbWirePath path;
   dbWirePathShape pshape;
-
-  dbWirePathItr pitr;
-  dbWire* wire = net->getWire();
-
-  bool status = false;
-  for (pitr.begin(wire); pitr.getNextPath(path);) {
-    pitr.getNextShape(pshape);
-    s = pshape.shape;
-    status = true;
-    break;
+  if (!pitr.getNextPath(path) || !pitr.getNextShape(pshape)) {
+    return false;
   }
-  return status;
+  s = pshape.shape;
+  return true;
 }
 
 uint32_t extMain::getShortSrcJid(uint32_t jid)

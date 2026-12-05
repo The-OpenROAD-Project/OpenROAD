@@ -244,7 +244,6 @@ class extSpef
   void resetExtIds(uint32_t rit);
   uint32_t endNet(odb::dbNet* net, uint32_t resCnt);
   uint32_t sortRSegs();
-  bool getFirstShape(odb::dbNet* net, odb::dbShape& s);
   uint32_t getNetLW(odb::dbNet* net, uint32_t& w);
   bool mkCapStats(odb::dbNet* net);
   void collectDbCCap(odb::dbNet* net);

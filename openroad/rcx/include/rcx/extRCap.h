@@ -1117,7 +1117,6 @@ class extMeasure
   odb::dbRSeg* getRseg(const char* netname,
                        const char* capMsg,
                        const char* tableEntryName);
-  bool getFirstShape(odb::dbNet* net, odb::dbShape& s);
 
   void swap_coords(SEQ* s);
   uint32_t swap_coords(uint32_t initCnt,
@@ -2248,7 +2247,7 @@ class extMain
   void removeDgContextArray();
 
   // ruLESgeNf
-  bool getFirstShape(odb::dbNet* net, odb::dbShape& shape);
+  static bool getFirstShape(odb::dbNet* net, odb::dbShape& shape);
   uint32_t writeRules(const char* name, const char* rulesFile);
   uint32_t benchWires(extMainOptions* options);
   uint32_t GenExtRules(const char* rulesFileName);

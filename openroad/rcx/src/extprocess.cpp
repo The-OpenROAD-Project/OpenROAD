@@ -1003,7 +1003,10 @@ double extProcess::writeProcessAndGroundPlanes(FILE* wfp,
 bool extDielectric::readDielectric(Parser* parser)
 {
   if (strcmp("non_conformal_metal", parser->get(0)) == 0) {
-    strcpy(_non_conformal_metal, parser->get(1));
+    snprintf(_non_conformal_metal,
+             sizeof(_non_conformal_metal),
+             "%s",
+             parser->get(1));
     _conformal = false;
     _trench = false;
     return true;
@@ -2158,7 +2161,7 @@ uint32_t extProcess::readProcess(const char* name, char* filename)
       _varTable->add(extVar);
     } else if (strcmp("CONDUCTOR", parser.get(0)) == 0) {
       extConductor* cond = new extConductor(logger_);
-      strcpy(cond->_name, parser.get(1));
+      snprintf(cond->_name, sizeof(cond->_name), "%s", parser.get(1));
 
       while (parser.parseNextLine() > 0) {
         if (strcmp("}", parser.get(0)) == 0) {
@@ -2171,7 +2174,7 @@ uint32_t extProcess::readProcess(const char* name, char* filename)
     } else if (strcmp("DIELECTRIC", parser.get(0)) == 0) {
       extDielectric* diel = new extDielectric(logger_);
       if (parser.getWordCnt() > 2) {
-        strcpy(diel->_name, parser.get(1));
+        snprintf(diel->_name, sizeof(diel->_name), "%s", parser.get(1));
       }
 
       while (parser.parseNextLine() > 0) {
