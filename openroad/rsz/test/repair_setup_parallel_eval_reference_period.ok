@@ -15,11 +15,11 @@
 ------------------------------------------------------------------------------------------------------------------------------
        0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |  -34.849 |     -241.8 |     46 | resp_msg[13]
 [DEBUG RSZ-repair_setup] PARALLEL_EVAL WNS tail after no_committed_moves at batch 20 (WNS 2.583e-11)
-    final |       0 |     226 |       39 |      0 |     9 |    +8.7% |   35.437 |        0.0 |      3 | resp_msg[13]
+    final |       0 |     218 |       39 |      0 |    10 |    +8.8% |   35.899 |        0.0 |      3 | resp_msg[13]
 ------------------------------------------------------------------------------------------------------------------------------
 [INFO RSZ-0040] Inserted 39 buffers.
-[INFO RSZ-0051] Resized 226 instances: 33 up, 0 up match, 29 down, 164 VT
-[INFO RSZ-0043] Swapped pins on 9 instances.
+[INFO RSZ-0051] Resized 218 instances: 34 up, 0 up match, 22 down, 162 VT
+[INFO RSZ-0043] Swapped pins on 10 instances.
 [WARNING RSZ-0062] Unable to repair all setup violations.
-worst slack max 35.437
+worst slack max 35.899
 tns max 0.000

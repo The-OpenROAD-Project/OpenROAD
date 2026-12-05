@@ -730,6 +730,76 @@ TEST_F(ModuleFixture, FindDbInstFollowsInstanceEdits)
   dbDatabase::destroy(db);
 }
 
+// removeUnusedPortsAndPins removes the ports of a module instance that have
+// no connection inside the module, except the elements of a bus port, which
+// stay so that the bus keeps its width.
+TEST_F(ModuleFixture, RemoveUnusedPortsKeepsBusElements)
+{
+  dbModule* child = dbModule::create(block_, "child");
+  dbModInst* child_inst = dbModInst::create(block_->getTopModule(), child, "u");
+  ASSERT_NE(child_inst, nullptr);
+
+  auto make_port = [&](const char* name) {
+    dbModBTerm* port = dbModBTerm::create(child, name);
+    port->setIoType(dbIoType::INPUT);
+    return port;
+  };
+  // Ports in the order the Verilog reader leaves them: a bus head is
+  // followed by its elements.
+  dbModBTerm* used = make_port("used");
+  make_port("unused_a");
+  dbModBTerm* bus = make_port("bus");
+  dbBusPort* bus_port = dbBusPort::create(child, bus, 1, 0);
+  bus->setBusPort(bus_port);
+  dbModBTerm* bus1 = make_port("bus[1]");
+  dbModBTerm* bus0 = make_port("bus[0]");
+  bus_port->setMembers(bus1);
+  bus_port->setLast(bus0);
+  make_port("unused_b");
+  dbModBTerm* feed_in = make_port("feed_in");
+  dbModBTerm* feed_out = make_port("feed_out");
+  // create() prepends; the Verilog reader reverses the list once done.
+  child->getModBTerms().reverse();
+
+  // "used" drives a cell inside the module; "feed_in" and "feed_out" are
+  // joined by a net that runs through it.
+  dbInst* cell = dbInst::create(
+      block_, lib_->findMaster("and2"), "u/cell", false, child);
+  dbModNet* used_net = dbModNet::create(child, "used");
+  used->connect(used_net);
+  cell->findITerm("a")->connect(used_net);
+  dbModNet* feed_net = dbModNet::create(child, "feed");
+  feed_in->connect(feed_net);
+  feed_out->connect(feed_net);
+
+  for (dbModBTerm* port : child->getModBTerms()) {
+    if (port->isBusPort()) {
+      continue;
+    }
+    // One instance pin is made without its port, as when it is found by
+    // name only.
+    const bool by_name = std::string_view(port->getName()) == "unused_b";
+    dbModITerm::create(child_inst, port->getName(), by_name ? nullptr : port);
+  }
+
+  child_inst->removeUnusedPortsAndPins();
+
+  std::vector<std::string> pins;
+  for (dbModITerm* pin : child_inst->getModITerms()) {
+    pins.emplace_back(pin->getName());
+  }
+  EXPECT_THAT(pins,
+              testing::UnorderedElementsAre(
+                  "used", "bus[1]", "bus[0]", "feed_in", "feed_out"));
+  std::vector<std::string> ports;
+  for (dbModBTerm* port : child->getModBTerms()) {
+    ports.emplace_back(port->getName());
+  }
+  EXPECT_THAT(ports,
+              testing::ElementsAre(
+                  "used", "bus", "bus[1]", "bus[0]", "feed_in", "feed_out"));
+}
+
 class DetailedFixture : public SimpleDbFixture
 {
  protected:
