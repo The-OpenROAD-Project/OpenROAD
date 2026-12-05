@@ -102,6 +102,7 @@ cc_library(
         "@boost.container_hash",
         "@boost.icl",
         "@boost.multi_array",
+        "@openmp",
     ],
 )
 
@@ -133,6 +134,9 @@ cc_library(
     hdrs = [
         "src/cugr/include/CUGR.h",
     ],
+    copts = [
+        "-fopenmp",
+    ],
     includes = [
         "include",
         "src",
@@ -150,6 +154,7 @@ cc_library(
         "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/utl",
+        "@openmp",
     ],
 )
 
