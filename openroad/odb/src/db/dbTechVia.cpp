@@ -420,11 +420,8 @@ dbTechVia* dbTechVia::clone(dbTechNonDefaultRule* rule,
   via->boxes_ = _invia->boxes_;
   via->top_ = _invia->top_;
   via->bottom_ = _invia->bottom_;
-  via->non_default_rule_ = rule_impl ? rule_impl->getOID() : 0;
-  if (rule_impl) {
-    via->flags_.default_via
-        = 0;  // DEFAULT via not allowed for non-default rule
-  }
+  via->non_default_rule_ = rule_impl->getOID();
+  via->flags_.default_via = 0;  // DEFAULT via not allowed for non-default rule
 
   tech->via_cnt_++;
   tech->via_hash_.insert(via);
