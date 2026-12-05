@@ -535,11 +535,8 @@ void dbBlock::clear()
     unlink_child_from_parent(block, parent);
   }
 
-  // destroy the block contents
-  block->~_dbBlock();
-
-  // call in-place new to create new block
-  new (block) _dbBlock(db);
+  // rebuild the block in place
+  _dbObject::reconstruct(block, db);
 
   // initialize the
   block->initialize(chip, parent, name, delimiter);

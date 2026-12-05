@@ -1117,8 +1117,7 @@ void dbDatabase::clear()
 {
   _dbDatabase* db = impl(this);
   int id = db->unique_id_;
-  db->~_dbDatabase();
-  new (db) _dbDatabase(db, id);
+  _dbObject::reconstruct(db, db, id);
 }
 
 void dbDatabase::destroy(dbDatabase* db)
