@@ -3385,6 +3385,7 @@ void NesterovBase::initDensity1()
 
   sum_overflow_unscaled_ = static_cast<float>(getOverflowAreaUnscaled())
                            / static_cast<float>(getNesterovInstsArea());
+  iterate_overflow_unscaled_.reset();
 
   rebuildNbDeviceCtx();
 }
@@ -3517,6 +3518,7 @@ float NesterovBase::initDensity2(float wlCoeffX, float wlCoeffY)
 
   sum_overflow_unscaled_ = static_cast<float>(getOverflowAreaUnscaled())
                            / static_cast<float>(getNesterovInstsArea());
+  iterate_overflow_unscaled_.reset();
 
   stepLength_ = getStepLength(
       prevSLPCoordi_, prevSLPSumGrads_, curSLPCoordi_, curSLPSumGrads_);
@@ -3866,6 +3868,7 @@ void NesterovBase::updateNextIter(const int iter)
 
   sum_overflow_ = getOverflowArea() / overflowDenominator;
   sum_overflow_unscaled_ = getOverflowAreaUnscaled() / overflowDenominator;
+  iterate_overflow_unscaled_.reset();
 
   int64_t hpwl = nbc_->getHpwl();
 
@@ -4063,7 +4066,7 @@ void NesterovBase::nesterovAdjustPhi()
   // dynamic adjustment for
   // better convergence with
   // large designs
-  if (!nbVars_.isMaxPhiCoefChanged && sum_overflow_unscaled_ < 0.35f) {
+  if (!nbVars_.isMaxPhiCoefChanged && getSumOverflowUnscaled() < 0.35f) {
     nbVars_.isMaxPhiCoefChanged = true;
     nbVars_.maxPhiCoef *= 0.99;
   }
@@ -4095,6 +4098,43 @@ void NesterovBase::saveSnapshot()
   }
 }
 
+void NesterovBase::settleOnIterate(const int iter)
+{
+  if (isConverged_ || sum_overflow_unscaled_ > npVars_->targetOverflow) {
+    return;
+  }
+  pullSlpFromDevice();
+
+  updateGCellDensityCenterLocation(curCoordi_);
+  const float denominator = getOverflowDenominator(iter);
+  iterate_overflow_unscaled_ = getOverflowAreaUnscaled() / denominator;
+  if (*iterate_overflow_unscaled_ > npVars_->targetOverflow) {
+    // Not converged: the next step starts from the look-ahead.
+    updateGCellDensityCenterLocation(curSLPCoordi_);
+    return;
+  }
+
+  // No step is taken from here, so the gradients evaluated at the look-ahead
+  // are left as they are.
+  curSLPCoordi_ = curCoordi_;
+  // The look-ahead is now the iterate.
+  sum_overflow_ = getOverflowArea() / denominator;
+  sum_overflow_unscaled_ = *iterate_overflow_unscaled_;
+  prev_hpwl_ = nbc_->getHpwl();
+
+#ifdef ENABLE_GPU
+  if (nb_device_ctx_) {
+    nb_device_ctx_->syncCoordsToDevice(curSLPCoordi_,
+                                       prevSLPCoordi_,
+                                       curCoordi_,
+                                       curSLPSumGrads_,
+                                       prevSLPSumGrads_);
+    commitCoordsToDeviceState(SlpSlot::Cur);
+    host_coords_fresh_ = true;
+  }
+#endif
+}
+
 bool NesterovBase::checkConvergence(int gpl_iter_count,
                                     int routability_gpl_iter_count,
                                     RouteBase* rb)
@@ -4103,7 +4143,7 @@ bool NesterovBase::checkConvergence(int gpl_iter_count,
   if (isConverged_) {
     return true;
   }
-  if (sum_overflow_unscaled_ <= npVars_->targetOverflow) {
+  if (getSumOverflowUnscaled() <= npVars_->targetOverflow) {
     const bool has_group = pb_->getGroup();
     const std::string group_name = has_group ? pb_->getGroup()->getName() : "";
     const int final_iter = gpl_iter_count;
@@ -4111,7 +4151,7 @@ bool NesterovBase::checkConvergence(int gpl_iter_count,
 
     log_->report("{:9d} | {:8.4f} | {:13.6e} | {:>8} | {:9.2e} | {:>5}",
                  final_iter,
-                 sum_overflow_unscaled_,
+                 getSumOverflowUnscaled(),
                  block->dbuToMicrons(nbc_->getHpwl()),
                  "",  // No % delta
                  densityPenalty_,
@@ -4240,8 +4280,8 @@ float NesterovBase::getSettleRatio() const
 
 bool NesterovBase::checkDivergence()
 {
-  if (sum_overflow_unscaled_ < 0.2f
-      && sum_overflow_unscaled_ - minSumOverflow_ >= 0.02f
+  const float overflow_unscaled = getSumOverflowUnscaled();
+  if (overflow_unscaled < 0.2f && overflow_unscaled - minSumOverflow_ >= 0.02f
       && hpwlWithMinSumOverflow_ * 1.2f < prev_hpwl_) {
     isDiverged_ = true;
     log_->warn(GPL, 323, "Divergence detected between consecutive iterations");
@@ -4258,7 +4298,7 @@ bool NesterovBase::checkDivergence()
   // for the rest of the run.
   if (prev_reported_overflow_unscaled_ > 0 && prev_reported_hpwl_ > 0) {
     float overflow_change
-        = sum_overflow_unscaled_ - prev_reported_overflow_unscaled_;
+        = overflow_unscaled - prev_reported_overflow_unscaled_;
     float hpwl_increase = (static_cast<float>(prev_hpwl_ - prev_reported_hpwl_))
                           / static_cast<float>(prev_reported_hpwl_);
 

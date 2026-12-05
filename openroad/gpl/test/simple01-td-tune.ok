@@ -295,9 +295,9 @@ Iteration | Overflow |     HPWL (um) |  HPWL(%) |   Penalty | Group
       340 |   0.1569 |  2.536941e+03 |   +0.20% |  4.63e-07 |      
       350 |   0.1296 |  2.534954e+03 |   -0.08% |  6.82e-07 |      
       360 |   0.1127 |  2.543524e+03 |   +0.34% |  1.01e-06 |      
-      368 |   0.0991 |  2.550810e+03 |          |  1.42e-06 |      
+      369 |   0.0992 |  2.550522e+03 |          |  1.48e-06 |      
 ---------------------------------------------------------------
-[INFO GPL-1001] Global placement finished at iteration 368
+[INFO GPL-1001] Global placement finished at iteration 369
 [INFO GPL-1002] Placed Cell Area              601.7904
 [INFO GPL-1003] Available Free Area           953.8760
 [INFO GPL-1004] Minimum Feasible Density        0.6400 (cell_area / free_area)
@@ -307,6 +307,6 @@ Iteration | Overflow |     HPWL (um) |  HPWL(%) |   Penalty | Group
 [INFO GPL-1011] Original area (um^2): 600.99
 [INFO GPL-1013] Total timing-driven delta area: 0.80 (+0.13%)
 [INFO GPL-1014] Final placement area: 601.79 (+0.13%)
-[INFO GPL-1018] Final HPWL (um): 2551.41
+[INFO GPL-1018] Final HPWL (um): 2551.12
 worst slack max 1.38
 No differences found.

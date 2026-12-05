@@ -1140,7 +1140,12 @@ class NesterovBase
   }
 
   float getSumOverflow() const { return sum_overflow_; }
-  float getSumOverflowUnscaled() const { return sum_overflow_unscaled_; }
+  // The region's unscaled overflow: its iterate's once settleOnIterate()
+  // measured it, else its look-ahead's.
+  float getSumOverflowUnscaled() const
+  {
+    return iterate_overflow_unscaled_.value_or(sum_overflow_unscaled_);
+  }
   // Unscaled overflow of the placement the bins hold now, normalized as
   // updateNextIter(iter) normalizes it.  Unlike getSumOverflowUnscaled(),
   // this reflects a revert to the snapshot or a change in cell sizes since
@@ -1316,6 +1321,13 @@ class NesterovBase
   bool checkConvergence(int gpl_iter_count,
                         int routability_gpl_iter_count,
                         RouteBase* rb);
+  // The loop measures the placement at the look-ahead point (curSLPCoordi_),
+  // where the gradient is evaluated, one momentum step past Nesterov's
+  // iterate (curCoordi_). Once the look-ahead reaches the target overflow,
+  // convergence is judged by the iterate's overflow: at the target, the
+  // region moves onto its iterate, with the HPWL measured there; above it,
+  // the descent goes on from the look-ahead.
+  void settleOnIterate(int iter);
   void resetConverged() { isConverged_ = false; }
 
   bool checkDivergence();
@@ -1409,6 +1421,7 @@ class NesterovBase
 
  private:
   friend class TimingRepairIntegrationTest;
+  friend class EndOfDescentTest;
 
   NesterovBaseVars nbVars_;
   std::shared_ptr<PlacerBase> pb_;
@@ -1584,6 +1597,10 @@ class NesterovBase
   // phi is described in ePlace paper.
   float sum_overflow_ = 0;
   float sum_overflow_unscaled_ = 0;
+  // Overflow at Nesterov's iterate (curCoordi_), measured by settleOnIterate()
+  // once the look-ahead reaches the target overflow; cleared when the
+  // look-ahead's overflow is measured again.
+  std::optional<float> iterate_overflow_unscaled_;
   float prev_reported_overflow_unscaled_ = 0;
 
   // half-parameter-wire-length
