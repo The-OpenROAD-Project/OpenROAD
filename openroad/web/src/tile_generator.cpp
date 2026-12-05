@@ -977,6 +977,9 @@ constexpr float kPinMarkerSizeRatio = 0.02;
 constexpr int kMinPinMarkerSize = 8;
 constexpr int kMinPinNameSizePixels = 20;
 constexpr int kPinLabelFontHeight = 14;  // pre-baked atlas size for pin labels
+// About the height Qt's default application font draws at, for the text in
+// a saved image's overlays.
+constexpr int kImageFontPx = 20;
 constexpr int kItermLabelFontHeight = 10;  // atlas size for ITerm pin labels
 constexpr int kInstNameFontHeight = 12;    // atlas size for instance names
 // The least an instance's longest side must measure on screen, in CSS px,
@@ -2089,6 +2092,8 @@ void TileGenerator::drawImageOverlays(std::vector<unsigned char>& image,
   auto record = [&](const std::vector<ImagePass>& passes) {
     // Not culled below a pixel: Qt's cosmetic pen still marks a small object.
     WebPainter painter(bounds, scale, /*cull_subpixel=*/false);
+    // Text a pass does not size itself comes out as Qt's default font does.
+    painter.setFont(Painter::Font("sans-serif", kImageFontPx));
     for (const ImagePass& pass : passes) {
       painter.saveState();
       pass(painter);
@@ -2097,10 +2102,12 @@ void TileGenerator::drawImageOverlays(std::vector<unsigned char>& image,
     return painter.takeOps();
   };
   std::vector<DrawOp> ops;
+  std::vector<DrawOp> legend_ops;
   if (overlays != nullptr) {
     ops = record(overlays->passes);
+    legend_ops = record(overlays->legends);
   }
-  if (ops.empty() && labels.empty()) {
+  if (ops.empty() && labels.empty() && legend_ops.empty()) {
     return;
   }
 
@@ -2133,10 +2140,12 @@ void TileGenerator::drawImageOverlays(std::vector<unsigned char>& image,
     return tiles;
   };
   const std::vector<std::vector<int>> ops_by_tile = by_tile(ops);
+  const std::vector<std::vector<int>> legends_by_tile = by_tile(legend_ops);
   auto draw_tiles = [&](const int start, const int end) {
     std::vector<unsigned char> tile(4UL * kDim * kDim);
     for (int i = start; i < end; ++i) {
-      if (ops_by_tile[i].empty() && labels.empty()) {
+      if (ops_by_tile[i].empty() && legends_by_tile[i].empty()
+          && labels.empty()) {
         continue;
       }
       const int ox = (i % tiles_x) * kDim;
@@ -2155,6 +2164,9 @@ void TileGenerator::drawImageOverlays(std::vector<unsigned char>& image,
         rasterizeWebPainterOp(tile, ops[op], frame, kDim);
       }
       drawTextLabels(tile, labels, frame);
+      for (const int op : legends_by_tile[i]) {
+        rasterizeWebPainterOp(tile, legend_ops[op], frame, kDim);
+      }
       compositeTile(tile,
                     kDim,
                     image.data(),
@@ -2393,8 +2405,21 @@ bool patternCovers(const FillPattern pattern, const int ax, const int ay)
     case FillPattern::kDots:
       return wrapMod(ax, kDotPeriod) < kDotSize
              && wrapMod(ay, kDotPeriod) < kDotSize;
+    case FillPattern::kDiagonalCross:
+      // Qt's DiagCrossPattern: one-pixel lines in an 8x8 cell.
+      return wrapMod(ax + ay, kHatchPeriod) == 0
+             || wrapMod(ax - ay, kHatchPeriod) == 0;
   }
   return true;
+}
+
+// The fill a Painter brush asks for, as the Qt gui draws it.
+FillPattern painterFill(const web::Painter::Brush style)
+{
+  if (style == web::Painter::Brush::kDiagonal) {
+    return FillPattern::kDiagonalCross;
+  }
+  return static_cast<FillPattern>(style);
 }
 
 }  // namespace
@@ -7400,6 +7425,11 @@ Color toTileColor(const web::Painter::Color& c)
   };
 }
 
+web::Painter::Color toPainterColor(const Color& c)
+{
+  return web::Painter::Color(c.r, c.g, c.b, c.a);
+}
+
 /* static */
 void TileGenerator::setRendererHooks(RendererHooks hooks)
 {
@@ -7459,6 +7489,9 @@ void TileGenerator::rasterizeWebPainterOp(std::vector<unsigned char>& image,
     // Fill first (if the brush paints), outline on top.
     if (r->brush.style != web::Painter::Brush::kNone && r->brush.color.a > 0) {
       const Color fill = toTileColor(r->brush.color);
+      const FillPattern pattern = painterFill(r->brush.style);
+      const int ox = patternAnchor(frame.origin_x, scale);
+      const int oy = patternAnchor(frame.origin_y, scale);
       // Clipped to the buffer: a rect much larger than the tile would
       // otherwise visit every one of its pixels.
       const int y_lo = std::max(px.yMin(), 0);
@@ -7467,7 +7500,9 @@ void TileGenerator::rasterizeWebPainterOp(std::vector<unsigned char>& image,
       const int x_hi = std::min(px.xMax(), dim);
       for (int iy = y_lo; iy < y_hi; ++iy) {
         for (int ix = x_lo; ix < x_hi; ++ix) {
-          blendPixel(image, ix, dim - 1 - iy, fill, dim);
+          if (patternCovers(pattern, ix + ox, iy + oy)) {
+            blendPixel(image, ix, dim - 1 - iy, fill, dim);
+          }
         }
       }
     }
@@ -7544,7 +7579,8 @@ void TileGenerator::rasterizeWebPainterOp(std::vector<unsigned char>& image,
                   poly,
                   frame,
                   toTileColor(p->brush.color),
-                  /*blend=*/true);
+                  /*blend=*/true,
+                  painterFill(p->brush.style));
     }
     if (p->pen.color.a > 0) {
       const Color pen = toTileColor(p->pen.color);
