@@ -4,7 +4,7 @@
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
-load("@rules_python//python:defs.bzl", "py_test")
+load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
 load("//test:regression.bzl", "regression_test")
 
@@ -243,15 +243,9 @@ exports_files([
     data = [":test_resources"],
 ) for test_name in TESTS]
 
-py_test(
+man_tcl_check_test(
     name = "fsv_man_tcl_check",
-    srcs = ["fsv_man_tcl_check.py"],
-    data = ["//openroad/fsv:doc_files"],
-    tags = [
-        "doc_check",
-        "py",
-    ],
-    deps = ["//docs/src/scripts:extract_utils"],
+    module = "fsv",
 )
 
 readme_msgs_check_test(

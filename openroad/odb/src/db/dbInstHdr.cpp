@@ -107,29 +107,29 @@ dbIStream& operator>>(dbIStream& stream, _dbInstHdr& inst_hdr)
 
 dbBlock* dbInstHdr::getBlock()
 {
-  return (dbBlock*) getOwner();
+  return static_cast<dbBlock*>(getOwner());
 }
 
 dbLib* dbInstHdr::getLib()
 {
-  _dbInstHdr* inst_hdr = (_dbInstHdr*) this;
+  _dbInstHdr* inst_hdr = impl(this);
   _dbDatabase* db = getDatabase();
-  return (dbLib*) db->lib_tbl_->getPtr(inst_hdr->lib_);
+  return pub(db->lib_tbl_->getPtr(inst_hdr->lib_));
 }
 
 dbMaster* dbInstHdr::getMaster()
 {
-  _dbInstHdr* inst_hdr = (_dbInstHdr*) this;
+  _dbInstHdr* inst_hdr = impl(this);
   _dbDatabase* db = getDatabase();
   _dbLib* lib = db->lib_tbl_->getPtr(inst_hdr->lib_);
-  return (dbMaster*) lib->master_tbl_->getPtr(inst_hdr->master_);
+  return pub(lib->master_tbl_->getPtr(inst_hdr->master_));
 }
 
 dbInstHdr* dbInstHdr::create(dbBlock* block_, dbMaster* master_)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  _dbMaster* master = (_dbMaster*) master_;
-  _dbLib* lib = (_dbLib*) master->getOwner();
+  _dbBlock* block = impl(block_);
+  _dbMaster* master = impl(master_);
+  _dbLib* lib = static_cast<_dbLib*>(master->getOwner());
 
   if (!master->flags_.frozen) {
     return nullptr;
@@ -171,20 +171,20 @@ dbInstHdr* dbInstHdr::create(dbBlock* block_, dbMaster* master_)
     inst_hdr->mterms_[i++] = mterm->getImpl()->getOID();
   }
 
-  return (dbInstHdr*) inst_hdr;
+  return pub(inst_hdr);
 }
 
-void dbInstHdr::destroy(dbInstHdr* inst_hdr_)
+void dbInstHdr::destroy(dbInstHdr* inst_hdr)
 {
-  _dbInstHdr* inst_hdr = (_dbInstHdr*) inst_hdr_;
-  _dbBlock* block = (_dbBlock*) inst_hdr->getOwner();
+  _dbInstHdr* inst_hdr_impl = impl(inst_hdr);
+  _dbBlock* block = static_cast<_dbBlock*>(inst_hdr_impl->getOwner());
 
-  assert(inst_hdr->inst_cnt_ == 0);
-  block->inst_hdr_hash_.remove(inst_hdr);
-  block->inst_hdr_tbl_->destroy(inst_hdr);
+  assert(inst_hdr_impl->inst_cnt_ == 0);
+  block->inst_hdr_hash_.remove(inst_hdr_impl);
+  block->inst_hdr_tbl_->destroy(inst_hdr_impl);
 }
 
-void _dbInstHdr::collectMemInfo(MemInfo& info)
+void _dbInstHdr::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);

@@ -1,5 +1,5 @@
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
-load("@rules_python//python:defs.bzl", "py_test")
+load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
 load("//test:regression.bzl", "regression_test")
 
@@ -50,6 +50,7 @@ TESTS = [
     "global_route_rerun_cugr",
     "increase_capacity1",
     "incremental_deleted_net",
+    "incremental_end_without_start",
     "incremental_from_odb",
     "incremental_repair_cugr",
     "incremental_update_net",
@@ -71,6 +72,10 @@ TESTS = [
     "obs_out_of_die",
     "obstruction",
     "overlapping_edges",
+    "pad_pin_edge",
+    "pad_pin_edge_cugr",
+    "pad_pin_edge_odb_roundtrip",
+    "pad_pin_edge_restore_cugr",
     "pd1",
     "pd2",
     "pd3",
@@ -152,9 +157,11 @@ TESTS = [
     "report_net_detours4_cugr",
     "res_aware_nets_percentage",
     "set_nets_to_route1",
+    "set_nets_to_route1_cugr",
     "silence",
     "single_row",
     "skip_large_fanout1",
+    "skip_large_fanout1_cugr",
     "soft_ndr_4w_6s",
     "soft_ndr_4w_6s_cugr",
     "soft_ndr_escalation",
@@ -256,6 +263,13 @@ regression_test(
 )
 
 regression_test(
+    name = "estimate_parasitics_droute_guides",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
     name = "congestion_markers_cugr",
     check_log = False,
     check_passfail = True,
@@ -264,6 +278,34 @@ regression_test(
 
 regression_test(
     name = "congestion_report_file_cugr",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
+    name = "congestion_only",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
+    name = "congestion_only_guides",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
+    name = "congestion_only_reset",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
+    name = "congestion_only_ndr",
     check_log = False,
     check_passfail = True,
     data = [":test_resources"],
@@ -348,8 +390,9 @@ cc_test(
         "//openroad/grt:fastroute",
         "//openroad/grt:groute",
         "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
         "//openroad/stt",
-        "//openroad/tst:db_fixture",
+        "//openroad/tst",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -407,15 +450,9 @@ cc_test(
     ],
 )
 
-py_test(
+man_tcl_check_test(
     name = "grt_man_tcl_check",
-    srcs = ["grt_man_tcl_check.py"],
-    data = ["//openroad/grt:doc_files"],
-    tags = [
-        "doc_check",
-        "py",
-    ],
-    deps = ["//docs/src/scripts:extract_utils"],
+    module = "grt",
 )
 
 readme_msgs_check_test(

@@ -2,7 +2,7 @@
 # Copyright (c) 2022-2026, The OpenROAD Authors
 
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
-load("@rules_python//python:defs.bzl", "py_test")
+load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
 load("//test:regression.bzl", "regression_test")
 
@@ -12,6 +12,7 @@ COMPULSORY_TESTS = [
     "aes_nangate45",
     "blif_reader",
     "blif_reader_const",
+    "blif_reader_no_tie",
     "blif_reader_sequential",
     "blif_writer",
     "blif_writer_consts",
@@ -204,15 +205,9 @@ cc_test(
     ],
 )
 
-py_test(
+man_tcl_check_test(
     name = "rmp_man_tcl_check",
-    srcs = ["rmp_man_tcl_check.py"],
-    data = ["//openroad/rmp:doc_files"],
-    tags = [
-        "doc_check",
-        "py",
-    ],
-    deps = ["//docs/src/scripts:extract_utils"],
+    module = "rmp",
 )
 
 readme_msgs_check_test(

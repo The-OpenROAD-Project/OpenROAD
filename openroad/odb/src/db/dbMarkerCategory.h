@@ -43,7 +43,7 @@ class _dbMarkerCategory : public _dbObject
   }
   bool operator<(const _dbMarkerCategory& rhs) const;
   dbObjectTable* getObjectTable(dbObjectType type);
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
   // User Code Begin Methods
   using PropertyTree = boost::property_tree::ptree;
   bool isTopCategory() const;
@@ -69,5 +69,20 @@ class _dbMarkerCategory : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbMarkerCategory& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbMarkerCategory& obj);
+
+class dbMarkerCategory;
+
+template <>
+struct dbImplType<dbMarkerCategory>
+{
+  using type = _dbMarkerCategory;
+};
+
+template <>
+struct dbPublicType<_dbMarkerCategory>
+{
+  using type = dbMarkerCategory;
+};
+
 }  // namespace odb
    // Generator Code End Header

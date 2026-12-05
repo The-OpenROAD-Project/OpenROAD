@@ -39,7 +39,7 @@ class _dbTechLayerMinStepRule : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbTechLayerMinStepRule& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   dbTechLayerMinStepRuleFlags flags_;
   int min_step_length_;
@@ -51,5 +51,20 @@ class _dbTechLayerMinStepRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerMinStepRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerMinStepRule& obj);
+
+class dbTechLayerMinStepRule;
+
+template <>
+struct dbImplType<dbTechLayerMinStepRule>
+{
+  using type = _dbTechLayerMinStepRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerMinStepRule>
+{
+  using type = dbTechLayerMinStepRule;
+};
+
 }  // namespace odb
    // Generator Code End Header

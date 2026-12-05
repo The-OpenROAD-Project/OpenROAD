@@ -1,5 +1,5 @@
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
-load("@rules_python//python:defs.bzl", "py_test")
+load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
 load("//test:regression.bzl", "regression_test")
 
@@ -446,15 +446,9 @@ filegroup(
     for test_name in ALL_TESTS
 ]
 
-py_test(
+man_tcl_check_test(
     name = "pdn_man_tcl_check",
-    srcs = ["pdn_man_tcl_check.py"],
-    data = ["//openroad/pdn:doc_files"],
-    tags = [
-        "doc_check",
-        "py",
-    ],
-    deps = ["//docs/src/scripts:extract_utils"],
+    module = "pdn",
 )
 
 readme_msgs_check_test(
@@ -501,6 +495,7 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/pdn",
         "//openroad/tst",
+        "//openroad/tst:db_fixture",
         "//openroad/tst:physical_builder",
         "//openroad/utl",
         "@googletest//:gtest",

@@ -39,11 +39,16 @@ The README/messages tests use `readme_msgs_check_test` from
 `bazel/readme_msgs_checker.bzl`. It supplies the shared checker and helpers
 through Bazel runfiles, so modules do not need their own copies of the
 checker. The existing regression harness still compares each check's log
-against `{module}_readme_msgs_check.ok`.
+against `{module}_readme_msgs_check.ok`. Neither test type depends on
+`//:openroad`, so no C++ compilation is triggered. Both are tagged with
+`doc_check`, which allows tag-based discovery via
+`--test_tag_filters=doc_check`.
 
-The man/Tcl checks use `py_test`. Both test types are tagged with
-`doc_check` and do not depend on `//:openroad`, so no C++ compilation is
-triggered. `--test_tag_filters=doc_check` selects these tests.
+The command-count tests use `man_tcl_check_test` from
+`bazel/man_tcl_checker.bzl`. It runs the shared
+`docs/src/scripts/man_tcl_check.py` module with an explicit module name,
+using the module's `doc_files` filegroup. No per-module Python script or
+symbolic link is needed.
 
 Each module's `messages.txt` is generated on-demand by the
 `messages_txt` macro (also in `test/regression.bzl`) that runs
@@ -67,13 +72,30 @@ When adding documentation tests for a new module:
 1. Add `filegroup(name = "doc_files")` and `messages_txt()` macro call
    to `openroad/{module}/BUILD` (load `messages_txt` from
    `//test:regression.bzl`)
-2. Add a `readme_msgs_check_test` entry to `openroad/{module}/test/BUILD`,
-   loading it from `//bazel:readme_msgs_checker.bzl`. Pass the module's
-   `doc_files` and `messages_txt` targets as `data`, and add the expected
-   `{module}_readme_msgs_check.ok` log.
-3. Add the module's `man_tcl_check` target as a `py_test` with the
-   `doc_check` tag.
+2. Add a `readme_msgs_check_test` for the README/messages check and a
+   `man_tcl_check_test` for the command-count check to
+   `openroad/{module}/test/BUILD`. Pass the module's `doc_files` and
+   `messages_txt` targets as the README/messages check's `data`, and add
+   the expected `{module}_readme_msgs_check.ok` log. For example:
 
-The `doc_check` tag is automatically added by `readme_msgs_check_test`, so
+   ```starlark
+   load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
+   load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+
+   man_tcl_check_test(
+       name = "cts_man_tcl_check",
+       module = "cts",
+   )
+
+   readme_msgs_check_test(
+       name = "cts_readme_msgs_check",
+       data = [
+           "//openroad/cts:doc_files",
+           "//openroad/cts:messages_txt",
+       ],
+   )
+   ```
+
+The `doc_check` tag is automatically added by both macros, so
 `--test_tag_filters=doc_check` picks up new tests without any changes
 to the root `BUILD.bazel`.

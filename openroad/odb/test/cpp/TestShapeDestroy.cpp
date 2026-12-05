@@ -35,21 +35,14 @@ class ShapeDestroyFixture : public SimpleDbFixture
 
   dbSBox* createFarSBox(dbSWire* swire)
   {
-    dbSBox* sbox = dbSBox::create(swire,
-                                  layer_,
-                                  far_.xMin(),
-                                  far_.yMin(),
-                                  far_.xMax(),
-                                  far_.yMax(),
-                                  dbWireShapeType::STRIPE);
+    dbSBox* sbox = dbSBox::create(swire, layer_, far_, dbWireShapeType::STRIPE);
     EXPECT_EQ(getBBox(), grown_);
     return sbox;
   }
 
   dbObstruction* createFarObstruction()
   {
-    return dbObstruction::create(
-        block_, layer_, far_.xMin(), far_.yMin(), far_.xMax(), far_.yMax());
+    return dbObstruction::create(block_, layer_, far_);
   }
 
   static void tag(dbObject* object) { dbIntProperty::create(object, "tag", 1); }

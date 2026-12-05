@@ -44,6 +44,9 @@ class _dbTechLayerKeepOutZoneRule;
 class _dbTechLayerWrongDirSpacingRule;
 class _dbTechLayerTwoWiresForbiddenSpcRule;
 class _dbTechLayerVoltageSpacing;
+class _dbTechLayerImplantWidthRule;
+class _dbTechLayerImplantSpacingRule;
+class _dbTechLayerCoreEdgeLengthRule;
 // User Code Begin Classes
 class _dbTechLayerSpacingRule;
 class _dbTechMinCutRule;
@@ -86,7 +89,7 @@ class _dbTechLayer : public _dbObject
   bool operator!=(const _dbTechLayer& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbTechLayer& rhs) const;
   dbObjectTable* getObjectTable(dbObjectType type);
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
   // User Code Begin Methods
   uint32_t getV55RowIdx(const int& rowVal) const;
   uint32_t getV55ColIdx(const int& colVal) const;
@@ -122,6 +125,9 @@ class _dbTechLayer : public _dbObject
   dbTable<_dbTechLayerTwoWiresForbiddenSpcRule>*
       two_wires_forbidden_spc_rules_tbl_;
   dbTable<_dbTechLayerVoltageSpacing>* voltage_spacing_rules_tbl_;
+  dbTable<_dbTechLayerImplantWidthRule>* implant_width_rules_tbl_;
+  dbTable<_dbTechLayerImplantSpacingRule>* implant_spacing_rules_tbl_;
+  dbTable<_dbTechLayerCoreEdgeLengthRule>* core_edge_length_rules_tbl_;
 
   // User Code Begin Fields
 
@@ -175,5 +181,20 @@ class _dbTechLayer : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayer& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayer& obj);
+
+class dbTechLayer;
+
+template <>
+struct dbImplType<dbTechLayer>
+{
+  using type = _dbTechLayer;
+};
+
+template <>
+struct dbPublicType<_dbTechLayer>
+{
+  using type = dbTechLayer;
+};
+
 }  // namespace odb
    // Generator Code End Header
