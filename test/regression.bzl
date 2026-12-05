@@ -265,9 +265,10 @@ def doc_check_test(name, **kwargs):
         **kwargs
     )
 
-# Extensions find_messages.py scans for logger calls. Keep in sync with the
-# regex in etc/find_messages.py: an extension missing here means every message
-# in those files is missing from messages.txt, and so from its man3 page.
+# Extensions find_messages.py scans for logger calls. Keep in sync with
+# source_file_extensions in etc/find_messages.py: an extension missing here
+# means every message in those files is missing from messages.txt, and so from
+# its man3 page.
 _MESSAGE_SRC_EXTENSIONS = [
     "c",
     "cc",
@@ -276,6 +277,7 @@ _MESSAGE_SRC_EXTENSIONS = [
     "h",
     "hh",
     "i",
+    "inc",
     "ll",
     "tcl",
     "yy",
@@ -322,10 +324,17 @@ def messages_txt(name = "messages_txt", src_patterns = None, src_dir = "src", re
         visibility: Bazel visibility.
     """
     if src_patterns == None:
-        prefix = src_dir + ("/**/*." if recursive else "/*.")
+        if src_dir in ("", "."):
+            prefix = "**/*." if recursive else "*."
+        else:
+            prefix = src_dir + ("/**/*." if recursive else "/*.")
         src_patterns = [prefix + ext for ext in _MESSAGE_SRC_EXTENSIONS]
 
-    srcs = native.glob(src_patterns, allow_empty = True)
+    srcs = native.glob(
+        src_patterns,
+        exclude = ["test/**"] if src_dir in ("", ".") else [],
+        allow_empty = True,
+    )
     if extra_srcs:
         srcs = srcs + extra_srcs
 
@@ -354,6 +363,7 @@ def regression_test(
     Args:
         name: The base name of the test (without extension).
         **kwargs: Additional keyword arguments to pass to the regression_rule_test.
+            `openroad` picks the binary to run, //:openroad_unstamped by default.
     """
 
     # TODO: we should _not_ have the magic to figure out if tcl or py exists
@@ -372,6 +382,10 @@ def regression_test(
     size = _pop(kwargs, "size", "small")
     test_type = _pop(kwargs, "test_type", "")
     tags = _pop(kwargs, "tags", [])
+
+    # Keep the version stamp out of regression test inputs so a new commit
+    # does not invalidate the test cache.
+    openroad = _pop(kwargs, "openroad", "//:openroad_unstamped")
 
     # Default every regression test to the GPU_ENV_OFF pin: on a GPU build
     # (--config=gpu) the runtime gate defaults on, and any test that runs
@@ -400,7 +414,7 @@ def regression_test(
             test_type = effective_test_type,
             data = test_data,
             bazel_test_sh = "//test:bazel_test.sh",
-            openroad = "//:openroad",
+            openroad = openroad,
             regression_test = "//test:regression_test.sh",
             # top showed me 50-400mByte of usage, so "enormous" for
             # long running tests, but the OpenROAD tests are generally

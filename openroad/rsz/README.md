@@ -223,7 +223,7 @@ repair_timing
     [-setup_margin setup_margin]
     [-hold_margin hold_margin]
     [-slack_margin slack_margin]
-    [-libraries libs]
+    [-libraries libs] (deprecated)
     [-allow_setup_violations]
     [-sequence]
     [-phases]
@@ -260,10 +260,11 @@ repair_timing
 | `-recover_power` | Set the percentage of paths to recover power for. The default value is `0`, and the allowed values are floats `(0, 100]`. |
 | `-setup_margin` | Add additional setup slack margin. |
 | `-hold_margin` | Add additional hold slack margin. |
+| `-libraries` | Deprecated. The passed value is ignored. |
 | `-allow_setup_violations` | While repairing hold violations, buffers are not inserted that will cause setup violations unless `-allow_setup_violations` is specified. |
 | `-sequence` | Specify a particular order of setup timing optimization moves. The default is "unbuffer vt_swap sizeup swap buffer clone split". Obeys skip flags also. |
-| `-phases` | Specify a particular order of setup timing optimization phases. The default is "LEGACY LAST_GASP CRIT_VT_SWAP". The experimental `PARALLEL_EVAL` policy is described in [PARALLEL_EVAL Policy](#parallel_eval-policy). |
-| `-path_group` | Restrict setup and hold repair to one path group: `reg2reg`, `in2reg`, `reg2out`, `in2out` or `gated_clock`. Any other name warns and repairs every path group, which is the default. A supported group that the SDC has no `group_path` for is created, so timing reports group paths the same way `repair_timing` optimizes them. |
+| `-phases` | Specify a particular order of setup timing optimization phases. The default is "LEGACY LAST_GASP CRIT_VT_SWAP". The experimental `PARALLEL_EVAL` policy is described in [PARALLEL_EVAL Policy](#parallel_eval-policy). `CAPTURE_VT_SWAP` VT-swaps registers whose only failing setup checks are at their data inputs, to the VT with the shorter setup time. `PARALLEL_EVAL` VT-swaps the capture flip-flops of its violating data-input setup checks itself, including multi-bit and statetable flip-flops, so it needs no `CAPTURE_VT_SWAP` after it for them. It does not swap capture latches or registers whose only violations are recovery checks; list `CAPTURE_VT_SWAP` after it for those. |
+| `-path_group` | Restrict setup and hold repair to one path group: `reg2reg`, `in2reg`, `reg2out`, `in2out`, `gated_clock`, or a group the SDC defines with `group_path`. Any other name warns and repairs every path group, which is the default. A built-in group that the SDC has no `group_path` for is created, so timing reports group paths the same way `repair_timing` optimizes them. |
 | `-skip_pin_swap` | Flag to skip pin swap. The default is to perform pin swap transform during setup fixing. |
 | `-skip_gate_cloning` | Flag to skip gate cloning. The default is to perform gate cloning transform during setup fixing. |
 | `-skip_size_down_fanout` | Flag to skip fanout gate down sizing. The default is to perform non-critical fanout gate down sizing transform during setup fixing. |
@@ -301,6 +302,13 @@ time, and its overall worst path decides neither group on its own. The groups
 therefore overlap rather than partition - the same endpoint can be repaired
 under two of them - and `repair_timing -path_group G` agrees with
 `report_checks -path_group G` on which paths are violating.
+
+A group the SDC defines with `group_path`, for example `group_path -name G
+-through <nets>`, is used as it is: an endpoint is repaired when it has a
+violating path in that group, and its slack is the worst of those paths. Its
+endpoints are not classified as the built-in groups' are. Repair moves can
+change an endpoint's paths outside the group, which can get worse; an
+unrestricted `repair_timing` afterwards repairs those.
 
 Group membership comes from OpenSTA, so a `-path_group` run costs one path
 query per violating endpoint per pass. On a design with a few hundred
@@ -344,6 +352,20 @@ then works on the worst endpoints one batch at a time. The policy differs from
   loads, for at most 128 targets per batch, worst slack first.
 - Endpoints: `-repair_tns` limits each batch to that share of the violating
   endpoints, as `LEGACY` limits the endpoints it repairs.
+- Flip-flops: `vt_swap` and `sizeup` swap a flip-flop that launches a
+  violating path, and `vt_swap` also swaps the flip-flop that captures a
+  violating endpoint. Every flip-flop swap, single- or multi-bit, is judged
+  the same way over the setup checks of its data inputs and the paths its
+  outputs launch: it may not lower their worst setup slack, and it is scored
+  by the rise of that worst slack or, when larger, by the gain of its own path
+  bounded by the change in their summed negative slack. The other loads of its
+  input nets may not fall below the worst slack of the design by more than
+  that gain, its connected outputs keep their max capacitance and max slew,
+  and hold is left to hold repair. A register that drives a clock in any mode,
+  or lies on a generated clock's source path, is never swapped. In the WNS
+  tail, a batch of only multi-bit flip-flop swaps that improves WNS is kept
+  even when it loses more TNS than the tail otherwise allows, unless missed
+  batches are still pending.
 - Path groups: under `-path_group` a batch is judged by the group's WNS and
   TNS, as in `LEGACY`. The paths beside a move are still kept above the
   design's worst slack, whatever group they belong to.
@@ -403,6 +425,27 @@ and the utilization.
 ```tcl
 report_design_area
 ```
+
+### Report Placement Density
+
+The `report_placement_density` command reports the placement density of the core, or with `-region` of the rectangle given by two opposite corners, for the placement as it currently stands in the database. Only the part of the region inside the core counts.
+
+The density is counted as the GUI's placement density heat map counts it with its default settings: the area of the placed instances inside the region over the area of the region. Fixed instances, macros, taps and endcaps count; filler cells, pads and covers do not. The density goes over `1` where instances overlap.
+
+The report also gives the blocked area, where no standard cell can be placed: off the rows, under placement blockages, and in the halos of placed instances. Soft blockages and soft halos do not block, and partial blockages block whole, as in detailed placement. The area under a macro, or under an instance with a hard halo, is instance area, not blocked area. The free area is what is left for new standard cells: the area inside the core less the blocked area and the instance area.
+
+The instance and blocked areas are kept per GCell, the global router's grid: squares from the lower left corner of the die, sized from the routing track pitches, so the routing layers must be set, as `set_routing_layers` does. The density of a GCell, or of any region made of whole GCells, is exact. A GCell the region covers only in part adds that share of its instance and blocked areas, as if they were spread evenly over the GCell. The report states the GCell size.
+
+```tcl
+report_placement_density
+    [-region {x1 y1 x2 y2}]
+```
+
+#### Options
+
+| Switch Name | Description |
+| ----- | ----- |
+| `-region` | The two opposite corners of the region to measure, in microns. The default is the core area. |
 
 ### Report Floating Nets
 
@@ -640,6 +683,54 @@ report_buffers
 | Switch Name | Description |
 | ----- | ----- |
 | `-filtered` | Report buffers after filtering based on threshold voltage, cell footprint, drive strength and cell site.  Subset of filtered buffers are used for rebuffering. |
+
+### Reporting VT Usage
+
+The `report_vt_usage` command reports the instance count, area, and leakage
+power of each threshold voltage (VT) type, and their share of the total. The VT type of a
+cell comes from the implant layers in its LEF obstructions, as in
+`report_buffers`. Cells without an implant layer are reported in a `-` row,
+listed last. Only `CORE` standard cells are counted, so fillers, tap and endcap
+cells, tie cells, and macros are left out. By default, leakage is the liberty
+leakage of each cell times its instance count: per primary power pin, the
+average of the state-dependent `leakage_power` values. It needs no activity, so
+it is fast, and it can differ from `report_power`, which weighs the states by
+duty (`-activity_weighted`). VT types are listed by name unless `-vt_order`
+sets the order.
+
+```tcl
+report_vt_usage
+    [-verbose]
+    [-activity_weighted]
+    [-vt_order vt_names]
+    [module_inst]
+```
+
+#### Options
+
+| Switch Name | Description |
+| ----- | ----- |
+| `-verbose` | Also report each cell master under its VT type. |
+| `-activity_weighted` | Weight state-dependent leakage by state duty from activity, as `report_power` does. The first call propagates activity over the whole design. |
+| `-vt_order` | List of VT type names to report first, in this order, such as `{SL L R}`. VT types not in the list follow by name. A name with no cells gets a warning. |
+| `module_inst` | Report only the cells under this hierarchical module instance. The default is the whole design. |
+
+#### Example
+
+Count%, Area%, and Leak% are shares of the total over the CORE cells. Area is
+in square microns, leakage in watts.
+
+```tcl
+report_vt_usage -vt_order {SL L R}
+```
+
+```text
+VT type report:    Count   Count%         Area    Area%   Leakage(W)    Leak%
+  SL                 125   34.15%        20.53   48.60%    1.335e-06   94.94%
+  L                   61   16.67%         4.69   11.11%    4.773e-08    3.39%
+  R                  180   49.18%        17.01   40.28%    2.344e-08    1.67%
+  Total              366  100.00%        42.24  100.00%    1.407e-06  100.00%
+```
 
 ### Reporting Delay Estimator Accuracy
 
