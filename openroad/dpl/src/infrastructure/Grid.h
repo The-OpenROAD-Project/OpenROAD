@@ -205,9 +205,21 @@ class Grid
     std::vector<Node*>().swap(padding_reserved_by_);
   }
 
+  struct RowSiteSpan
+  {
+    int x_lo;
+    int x_hi;
+    odb::dbSite* site;
+    odb::dbOrientType orient;
+  };
+
   std::optional<odb::dbOrientType> getSiteOrientation(GridX x,
                                                       GridY y,
                                                       odb::dbSite* site) const;
+  [[nodiscard]] const std::vector<RowSiteSpan>& getRowSiteSpans(GridY y) const
+  {
+    return flat_row_sites_[y.v];
+  }
   std::pair<odb::dbSite*, odb::dbOrientType> getShortestSite(GridX grid_x,
                                                              GridY grid_y);
 
@@ -296,6 +308,7 @@ class Grid
 
   // Indexed by row (GridY)
   std::vector<RowSitesMap> row_sites_;
+  std::vector<std::vector<RowSiteSpan>> flat_row_sites_;
 
   // Power via/patch metal outside the stripes (core relative) and its net,
   // by level
