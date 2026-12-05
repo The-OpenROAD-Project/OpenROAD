@@ -133,7 +133,7 @@ void EstimateParasitics::estimateRoutesInParallel(
   for (int i = 0; i < threads; ++i) {
     calcs.emplace_back(sta_->arcDelayCalc()->copy());
   }
-  ensureParasiticsForThreads();
+  ensureParasiticsForThreads(work);
   odb::dbTech* tech = block_->getTech();
 #pragma omp parallel for num_threads(threads) schedule(dynamic, 64)
   for (int i = 0; i < static_cast<int>(work.size()); ++i) {
@@ -155,7 +155,8 @@ void EstimateParasitics::estimateRoutesInParallel(
   }
 }
 
-void EstimateParasitics::ensureParasiticsForThreads()
+void EstimateParasitics::ensureParasiticsForThreads(
+    const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& work)
 {
   std::set<sta::Parasitics*> done;
   for (Scene* scene : sta_->scenes()) {
@@ -163,20 +164,43 @@ void EstimateParasitics::ensureParasiticsForThreads()
       sta::Parasitics* parasitics = scene->parasitics(min_max);
       if (parasitics && done.insert(parasitics).second) {
         parasitics->ensureParasitics();
+        // ensureParasitics starts from driver pins, so it skips a driverless
+        // net.
+        for (const auto& [db_net, route] : work) {
+          const sta::Net* net = db_network_->dbToSta(db_net);
+          if (parasitics->findParasiticNetwork(net) == nullptr) {
+            parasitics->makeParasiticNetwork(net, false);
+          }
+        }
       }
     }
   }
 }
 
-void EstimateParasitics::updateGlobalRouteParasitics(odb::dbNet* db_net,
-                                                     grt::GRoute& route)
+void EstimateParasitics::updateGlobalRouteParasitics(
+    const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& routes,
+    const int threads)
 {
-  if (db_net == nullptr || route.empty()) {
-    return;
+  std::vector<std::pair<odb::dbNet*, grt::GRoute*>> work;
+  work.reserve(routes.size());
+  for (const auto& [db_net, route] : routes) {
+    if (db_net != nullptr && !route->empty()) {
+      work.emplace_back(db_net, route);
+    }
   }
-  estimateGlobalRouteParasitics(db_net, route);
+  // The est_rc debug report prints per net: keep it in net order.
+  if (threads <= 1 || logger_->debugCheck(EST, "est_rc", 1)) {
+    for (const auto& [db_net, route] : work) {
+      estimateGlobalRouteParasitics(db_net, *route);
+    }
+  } else {
+    initBlock();
+    estimateRoutesInParallel(work, threads, true);
+  }
   // Annotating parasitics alone leaves stale cached delays in the timer.
-  sta_->delaysInvalidFromFanin(db_network_->dbToSta(db_net));
+  for (const auto& [db_net, route] : work) {
+    sta_->delaysInvalidFromFanin(db_network_->dbToSta(db_net));
+  }
 }
 
 void EstimateParasitics::initSteinerRenderer(
