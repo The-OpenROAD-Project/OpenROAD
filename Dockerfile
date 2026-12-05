@@ -3,7 +3,7 @@
 ################################################################################
 
 # https://github.com/moby/moby/issues/38379#issuecomment-448445652
-ARG fromImage=ubuntu:24.04
+ARG fromImage=ubuntu:26.04
 ARG devImage=dev
 
 FROM $fromImage AS dev
@@ -19,22 +19,30 @@ COPY etc/DependencyInstaller.sh /tmp/.
 RUN <<EOF
 set -e
 /tmp/DependencyInstaller.sh -ci -base
-# The dev image serves both build systems, so it carries the Bazel dependency
-# set too: bazelisk plus the libxml2 and X11/xcb runtime libraries the Bazel
+# Installs bazelisk plus the libxml2 and X11/xcb runtime libraries the Bazel
 # build needs, which on Ubuntu 26.04 include the libxml2.so.2 compatibility
 # symlink without which the prebuilt LLVM lld cannot load.
-/tmp/DependencyInstaller.sh -bazel
-/tmp/DependencyInstaller.sh -ci -common -save-deps-prefixes=/etc/openroad_deps_prefixes.txt $INSTALLER_ARGS
-if echo "$fromImage" | grep -q "ubuntu"; then
-    echo "fromImage contains 'ubuntu' — stripping section from libQt5Core.so"
-    strip --remove-section=.note.ABI-tag /usr/lib/x86_64-linux-gnu/libQt5Core.so || true
-else
-    echo "Skipping strip command as fromImage does not contain 'ubuntu'"
-fi
+/tmp/DependencyInstaller.sh -bazel $INSTALLER_ARGS
 if command -v apt-get >/dev/null 2>&1; then
     rm -rf /var/lib/apt/lists/*
 fi
 rm -f /tmp/DependencyInstaller.sh
+EOF
+
+################################################################################
+#                Dev image plus the host compiler for Coverity                 #
+################################################################################
+
+FROM $devImage AS coverity
+
+# cov-emit cannot parse the headers of the hermetic clang and libc++, so
+# etc/CodeCoverage.sh records the compile commands of this clang 18 instead
+# (COVERITY_CC). Only the Coverity job builds this target.
+RUN <<EOF
+set -e
+apt-get update
+apt-get install -y --no-install-recommends clang-18 libc++-18-dev libc++abi-18-dev
+rm -rf /var/lib/apt/lists/*
 EOF
 
 ################################################################################
@@ -53,21 +61,69 @@ RUN <<EOF
 set -e
 groupadd user --gid 9000
 useradd --create-home --uid 9000 -g user --skel /etc/skel --shell /bin/bash user
+# The build step mounts caches below this directory. Create it here so
+# BuildKit does not create it as root:root and leave the mounts unwritable.
+install -d -o 9000 -g 9000 /home/user/.cache
 EOF
 
 USER user
 WORKDIR /OpenROAD
 COPY --chown=user:user . .
-# Keep Bazel's build cache out of the published builder image.
-RUN --mount=type=cache,target=/home/user/.cache,uid=9000,gid=9000 <<EOF
+# Keep Bazel's build cache and logs out of the published builder image.
+# `--target builder` is a published stage, so whatever this step leaves behind
+# ships: etc/Build.sh also writes build/openroad_build.log, removed below.
+#
+# Only the disk, repository and Bazelisk caches persist between builds. Bazel's
+# output base stays on the container's own layer and is deleted at the end of
+# this step, so the server log it holds, which repeats the options of every
+# command, cannot reach a later build of any revision. BuildKit discards that
+# layer if the step fails, so the log does not survive a failure either.
+#
+# Callers may pass `--secret id=bazelrc,src=<file>` to inject a temporary
+# user.bazelrc (loaded via `try-import %workspace%/user.bazelrc` in .bazelrc)
+# for remote execution or an unauthenticated remote cache, without baking
+# endpoints into image layers; omitting `--secret` is a no-op.
+#
+# The mount carries configuration, not credentials. Reaching an endpoint that
+# needs one, such as the cache `--config=ci` uses, takes a change to this step:
+# add a second secret mount for the credential and point
+# `--credential_helper` at a program that reads it. Do not put a credential in
+# an option value, and do not set `--announce_rc`, which prints the options of
+# every rc file to this build's output.
+#
+#   * `src` must be the repository-root `user.bazelrc`, which .dockerignore
+#     excludes, or a file outside the build context. `COPY . .` above runs
+#     before this step, so any other in-context file is copied into this
+#     published stage first.
+#   * Remote-execution callers must also replace .bazelrc's default HTTPS
+#     `--remote_cache` with a gRPC endpoint, or clear it with
+#     `--remote_cache=`. Bazel rejects an HTTP cache next to
+#     `--remote_executor`.
+#   * etc/Build.sh passes `--jobs=${numThreads}` on the command line, which
+#     overrides `--jobs` in user.bazelrc. Pass `--build-arg numThreads=<N>` to
+#     raise fan-out for remote execution.
+#   * BuildKit keeps secret contents out of this step's cache key, so adding,
+#     changing or removing `--secret` on its own can reuse a warm layer and
+#     silently skip the requested configuration. Change a build argument that
+#     this step reads, such as `numThreads`, or pass
+#     `--no-cache-filter builder`.
+RUN --mount=type=cache,target=/home/user/.cache/bazel-disk-cache,uid=9000,gid=9000 \
+    --mount=type=cache,target=/home/user/.cache/bazel-repository-cache,uid=9000,gid=9000 \
+    --mount=type=cache,target=/home/user/.cache/bazelisk,uid=9000,gid=9000 \
+    --mount=type=secret,id=bazelrc,target=/OpenROAD/user.bazelrc,uid=9000,gid=9000,mode=0400,required=false \
+    <<'EOF'
 set -e
-OPENROAD_VERSION="${orVersion}" \
-    bash ./etc/Build.sh -prefix=/OpenROAD/install -threads=${numThreads}
+OPENROAD_VERSION="$orVersion" \
+    bash ./etc/Build.sh -prefix=/OpenROAD/install -threads="$numThreads" \
+        -dir=/OpenROAD/build
 test -x /OpenROAD/install/bin/openroad
-# Preserve the path used by builder-image consumers.
-mkdir -p build/bin
-ln -s ../../install/bin/openroad build/bin/openroad
+# Stop the server before removing the output base that holds its log.
+bazelisk shutdown 2>/dev/null || bazel shutdown 2>/dev/null || true
 rm -f bazel-OpenROAD bazel-bin bazel-out bazel-testlogs
+# Bazel leaves the directories of its output tree read-only, and rm needs the
+# write bit on a directory to unlink what it holds, so restore it first.
+chmod -R u+w /home/user/.cache/bazel 2>/dev/null || true
+rm -rf /OpenROAD/build /home/user/.cache/bazel
 EOF
 
 COPY --chmod=775 --chown=user:user etc/docker-entrypoint.sh /usr/local/bin/.

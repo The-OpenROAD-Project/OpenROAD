@@ -3,7 +3,7 @@
 ## SPDX-License-Identifier: BSD-3-Clause
 ## Copyright (c) 2024-2026, The OpenROAD Authors
 
-# Bazel-mode helper used by save_ok / save_defok / save_guideok.
+# Helper used by save_ok / save_defok / save_guideok.
 # Each test's artifact lives under bazel-testlogs/<package>/<name>-<lang>_test/
 # either as test.outputs/results/<name>-<lang>.<ext> (unzipped, current
 # bazel default) or test.outputs/outputs.zip (zipped, older bazel).
@@ -136,17 +136,6 @@ if [ "$run_tests" -eq 1 ]; then
     fi
 fi
 
-# Preserve the golden's current permissions so a save doesn't churn the
-# executable bit git tracks on .ok files; a new golden just gets u+w.
-restore_mode() {
-    local dst=$1 mode=$2
-    if [ -n "$mode" ]; then
-        chmod "$mode" "$dst"
-    else
-        chmod u+w "$dst"
-    fi
-}
-
 for test_name in "$@"; do
     for pair in "${pairs[@]}"; do
         dest_ext=${pair%%:*}
@@ -154,16 +143,10 @@ for test_name in "$@"; do
         dst="${test_name}.${dest_ext}"
 
         # A symlinked golden is shared by tests that must produce identical
-        # output, so write through the link rather than replacing it, as the
-        # CMake path's plain `cp` does. `cat >` rather than `cp` because
-        # busybox cp replaces the link. -L reads the target's mode, not the
-        # link's 777.
-        mode=""
-        if [ -f "$dst" ]; then
-            mode=$(stat -L -c%a "$dst" 2>/dev/null \
-                || stat -L -f%Lp "$dst" 2>/dev/null \
-                || echo "")
-        fi
+        # output, so write through the link rather than replacing it. `cat >`
+        # rather than `cp` because busybox cp replaces the link. Goldens are
+        # saved as plain writable files (644), not with the read-only,
+        # executable mode of bazel-testlogs outputs.
 
         saved=0
         for lang_ext in tcl py; do
@@ -175,7 +158,7 @@ for test_name in "$@"; do
             if [ -f "${out_dir}/${artifact}" ]; then
                 [ -L "$dst" ] || rm -f "$dst"
                 cat "${out_dir}/${artifact}" > "$dst"
-                restore_mode "$dst" "$mode"
+                chmod 644 "$dst"
                 saved=1
                 break
             fi
@@ -188,7 +171,7 @@ for test_name in "$@"; do
                     [ -L "$dst" ] || rm -f "$dst"
                     cat "$tmp" > "$dst"
                     rm -f "$tmp"
-                    restore_mode "$dst" "$mode"
+                    chmod 644 "$dst"
                     saved=1
                     break
                 fi
