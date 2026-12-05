@@ -2254,6 +2254,11 @@ uint32_t extMain::readSPEF(char* filename,
                            bool calib,
                            int app_print_limit)
 {
+  if (_block == nullptr) {
+    logger_->info(
+        RCX, 540, "Can't execute read_spef command. There's no block in db.");
+    return 0;
+  }
   if (!_spef || _spef->getBlock() != _block) {
     delete _spef;
     _spef = new extSpef(_tech, _block, logger_, "", this);
@@ -2291,10 +2296,7 @@ uint32_t extMain::readSPEF(char* filename,
     }
   }
   std::vector<dbNet*> inets;
-
-  if (_block != nullptr) {
-    findSomeNet(_block, netNames, inets, logger_);
-  }
+  findSomeNet(_block, netNames, inets, logger_);
 
   uint32_t cnt = _spef->readBlock(0,
                                   inets,
