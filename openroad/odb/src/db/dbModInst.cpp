@@ -529,11 +529,12 @@ void dbModInst::removeUnusedPortsAndPins()
   debugPrint(logger, utl::ODB, "replace_design", 2, format_str, ##__VA_ARGS__)
 
 // Swap one hierarchical module with another one.
-// New module is not allowed to have multiple levels of hierarchy for now.
+// Either module may have child module instances; they are copied along.
 // Newly instantiated modules are uniquified.
 dbModInst* dbModInst::swapMaster(dbModule* module)
 {
   dbModule* old_module = getMaster();
+  const std::string old_module_name = old_module->getName();
   utl::Logger* logger = getImpl()->getLogger();
 
   // Helper to remove dangling nets from a block
@@ -560,6 +561,45 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
   if (!old_module->canSwapWith(module)) {
     return nullptr;
   }
+  // - A module above this instance would have to contain a copy of itself.
+  for (dbModule* ancestor = getParent(); ancestor != nullptr;
+       ancestor = ancestor->getParentModule()) {
+    if (ancestor == module) {
+      logger->warn(utl::ODB,
+                   571,
+                   "Instance {} cannot be replaced with module {} because "
+                   "the instance is inside that module.",
+                   getHierarchicalName(),
+                   module->getName());
+      return nullptr;
+    }
+  }
+  // - A module below this instance is deleted with the old module before
+  //   step 11 copies it, so it is copied from a child block saved first,
+  //   which is deleted after the swap.
+  const std::string new_module_name = module->getName();
+  dbBlock* source_block = nullptr;
+  for (dbModule* ancestor = module->getParentModule(); ancestor != nullptr;
+       ancestor = ancestor->getParentModule()) {
+    if (ancestor == old_module) {
+      const std::string block_name = new_module_name + "_swap_source";
+      module = _dbModule::copyToNewChildBlock(module, block_name);
+      if (module == nullptr) {
+        logger->error(utl::ODB,
+                      572,
+                      "Module {} cannot be saved to child block {} because "
+                      "a child block of that name exists.",
+                      new_module_name,
+                      block_name);
+      }
+      source_block = module->getOwner();
+      debugRDPrint1("Saved module {} from inside instance {} to child block {}",
+                    new_module_name,
+                    getHierarchicalName(),
+                    block_name);
+      break;
+    }
+  }
 
   // Write out the design before replacement for debugging
   if (logger->debugCheck(utl::ODB, "replace_design", 1)) {
@@ -576,7 +616,7 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
   // 2. Create a uniquified copy of module and its ports
   _dbModule::modBTMap mod_bt_map;
   dbModule* new_module_copy = dbModule::makeUniqueDbModule(
-      module->getName(), this->getName(), getMaster()->getOwner());
+      new_module_name.c_str(), this->getName(), getMaster()->getOwner());
   if (new_module_copy) {
     // Copy module ports from module to new_module_copy.
     // - This allows dbModITerms to be connected to dbModBTerms when they are
@@ -587,7 +627,7 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
                   new_module_copy->getOwner()->getName());
   } else {
     logger->error(
-        utl::ODB, 455, "Unique module {} cannot be created", module->getName());
+        utl::ODB, 455, "Unique module {} cannot be created", new_module_name);
     return nullptr;
   }
 
@@ -659,10 +699,28 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
     }
   }
 
-  // 5. Delete current mod inst
+  // 5. Backup old dbModule to child block
+  // - Before its mod inst is deleted, so the nets copied keep their names
+  //   relative to it.
+  _dbModule::copyToChildBlock(old_module);
+  debugRDPrint1("Copied old module {} to a child block", old_module->getName());
+
+  // Collect the modules below old_module, parents first, to delete them
+  // with it.
+  std::vector<dbModule*> old_child_modules;
+  for (dbModInst* child : old_module->getModInsts()) {
+    old_child_modules.push_back(child->getMaster());
+  }
+  for (size_t i = 0; i < old_child_modules.size(); ++i) {
+    for (dbModInst* child : old_child_modules[i]->getModInsts()) {
+      old_child_modules.push_back(child->getMaster());
+    }
+  }
+
+  // 6. Delete current mod inst
   dbModInst::destroy(this);
 
-  // 6. Create a new mod inst of new_module_copy
+  // 7. Create a new mod inst of new_module_copy
   dbModInst* new_mod_inst
       = dbModInst::create(parent, new_module_copy, new_name.c_str());
   if (!new_mod_inst) {
@@ -670,7 +728,7 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
     return nullptr;
   }
 
-  // 7. Create mod iterms and connect to old mod nets
+  // 8. Create mod iterms and connect to old mod nets
   for (const auto& [name, old_mod_net] : name_mod_net_map) {
     // Find the corresponding ModBTerm in the new master module
     dbModBTerm* new_mod_bterm = new_module_copy->findModBTerm(name.c_str());
@@ -684,20 +742,23 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
   debugRDPrint1("New mod inst has {} mod iterms",
                 new_mod_inst->getModITerms().size());
 
-  // 8. Backup old dbModule to child block
-  _dbModule::copyToChildBlock(old_module);
-  debugRDPrint1("Copied to child block and deleted old module {} ",
-                old_module->getName());
-
-  // 9. Delete the old dbModule
+  // 9. Delete the old dbModule and the modules below it
+  // - Deleting a module deletes its child mod insts, so each child module
+  //   is free to be deleted after its parent.
   dbModule::destroy(old_module);
+  for (dbModule* child : old_child_modules) {
+    dbModule::destroy(child);
+  }
+  debugRDPrint1("Deleted old module {} and {} modules below it",
+                old_module_name,
+                old_child_modules.size());
 
   // 10. Remove dangling internal nets of the old module
   // - Note that internal nets of old module belongs to parent block.
   //   So they should be removed from parent block explicitly.
   removeDanglingNets(parent->getOwner(), logger);
 
-  // 11. Deep copy contents of new_module to new_module_copy
+  // 11. Deep copy contents of module to new_module_copy
   // - This will create internal nets and instances under new_module_copy
   // - But nets crossing the module boundary are not connected yet.
   _dbModule::copy(module, new_module_copy, new_mod_inst, mod_bt_map);
@@ -713,7 +774,29 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
   }
 
   // 12. Connect nets crossing the hierarchical boundary
+  // - Through the mod nets of child modules, down to every iterm the port
+  //   reaches.
   debugRDPrint1("Connecting nets that span module boundary");
+  // The iterms a port of new_module_copy reaches, each with the mod net it
+  // connects through.  Copied to a vector because disconnect/connect can
+  // change the dbSet while iterating.
+  auto portITerms = [](dbModNet* port_mod_net) {
+    std::vector<std::pair<dbITerm*, dbModNet*>> iterms;
+    std::vector<dbModNet*> mod_nets{port_mod_net};
+    for (size_t i = 0; i < mod_nets.size(); ++i) {
+      dbModNet* mod_net = mod_nets[i];
+      for (dbITerm* iterm : mod_net->getITerms()) {
+        iterms.emplace_back(iterm, mod_net);
+      }
+      for (dbModITerm* mod_iterm : mod_net->getModITerms()) {
+        dbModBTerm* child_bterm = mod_iterm->getChildModBTerm();
+        if (child_bterm && child_bterm->getModNet()) {
+          mod_nets.push_back(child_bterm->getModNet());
+        }
+      }
+    }
+    return iterms;
+  };
   for (const auto& [bterm_name, flat_net] : modbterm_name_flat_net_map) {
     debugRDPrint1("  map_entry[modBTermName '{}'] = flat net '{}'",
                   bterm_name,
@@ -737,19 +820,17 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
       continue;
     }
 
-    // Connect flat net to new mod net iterms
-    // Copy to a vector because disconnect/connect can change the dbSet
-    // while iterating.
-    dbSet<dbITerm> new_iterm_set = new_mod_net->getITerms();
-    if (new_iterm_set.empty()) {
+    // Connect flat net to the iterms of new mod net and of the mod nets
+    // of child modules it reaches.
+    const std::vector<std::pair<dbITerm*, dbModNet*>> new_iterms
+        = portITerms(new_mod_net);
+    if (new_iterms.empty()) {
       debugRDPrint1("    new modnet '{}' has no iterms",
                     new_mod_net->getName());
       continue;
     }
 
-    std::vector<dbITerm*> new_iterms(new_iterm_set.begin(),
-                                     new_iterm_set.end());
-    for (dbITerm* new_iterm : new_iterms) {
+    for (const auto& [new_iterm, mod_net] : new_iterms) {
       // Disconnect the old connection
       // - e.g., the new_iterm on the new module might be connected to new
       // modnet that is created when the new module is cloned.
@@ -758,12 +839,53 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
                     new_iterm->getName());
 
       // Connect the flat and hier nets
-      new_iterm->connect(flat_net, new_mod_net);
+      new_iterm->connect(flat_net, mod_net);
       debugRDPrint1(
           "    connected iterm '{}' to flat net '{}' and hier net '{}'",
           new_iterm->getName(),
           flat_net->getName(),
-          new_mod_net->getName());
+          mod_net->getName());
+    }
+  }
+
+  // - A port no flat net crosses, e.g., one left unconnected on this
+  //   instance, gets a flat net of its own for the iterms it reaches that
+  //   have none.  They were left for this step when the module was copied
+  //   from an instance where a net crosses the port.
+  dbBlock* block = parent->getOwner();
+  for (dbModBTerm* new_modbterm : new_module_copy->getModBTerms()) {
+    dbModNet* new_mod_net = new_modbterm->getModNet();
+    if (new_mod_net == nullptr
+        || modbterm_name_flat_net_map.contains(new_modbterm->getName())) {
+      continue;
+    }
+    dbNet* port_net = nullptr;
+    for (const auto& [new_iterm, mod_net] : portITerms(new_mod_net)) {
+      if (new_iterm->getNet() != nullptr) {
+        continue;
+      }
+      if (port_net == nullptr) {
+        const std::string net_name = new_mod_inst->getHierarchicalName()
+                                     + block->getHierarchyDelimiter()
+                                     + new_mod_net->getName();
+        port_net = dbNet::create(block, net_name.c_str());
+        if (port_net == nullptr) {
+          logger->error(utl::ODB,
+                        573,
+                        "Net {} cannot be created for port {} of module {} "
+                        "because a net of that name exists.",
+                        net_name,
+                        new_modbterm->getName(),
+                        new_module_copy->getName());
+        }
+      }
+      new_iterm->disconnect();
+      new_iterm->connect(port_net, mod_net);
+      debugRDPrint1(
+          "    connected iterm '{}' to port net '{}' and hier net '{}'",
+          new_iterm->getName(),
+          port_net->getName(),
+          mod_net->getName());
     }
   }
 
@@ -784,6 +906,10 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
   if (logger->debugCheck(utl::ODB, "replace_design_check_sanity", 1)) {
     dbSwapMasterSanityChecker checker(new_mod_inst, module, logger);
     checker.run();
+  }
+
+  if (source_block != nullptr) {
+    dbBlock::destroy(source_block);
   }
 
   return new_mod_inst;
