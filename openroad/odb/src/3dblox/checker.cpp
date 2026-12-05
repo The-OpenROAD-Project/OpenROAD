@@ -618,12 +618,14 @@ void Checker::checkAlignmentMarkers(dbMarkerCategory* top_cat)
 
     const Rect overlap = ra->getCuboid().getEnclosingRect().intersect(
         rb->getCuboid().getEnclosingRect());
-    auto list_a = (a_it != markers.end())
-                      ? collectMarkersInRect(a_it->second, overlap)
-                      : std::vector<AlignmentMarkerIndex::Value>{};
-    auto list_b = (b_it != markers.end())
-                      ? collectMarkersInRect(b_it->second, overlap)
-                      : std::vector<AlignmentMarkerIndex::Value>{};
+    std::vector<AlignmentMarkerIndex::Value> list_a;
+    if (a_it != markers.end()) {
+      list_a = collectMarkersInRect(a_it->second, overlap);
+    }
+    std::vector<AlignmentMarkerIndex::Value> list_b;
+    if (b_it != markers.end()) {
+      list_b = collectMarkersInRect(b_it->second, overlap);
+    }
     if (list_a.empty() && list_b.empty()) {
       continue;
     }
