@@ -11,6 +11,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "syn/lir/Design.h"
 #include "syn/lir/Ids.h"
 #include "syn/lir/Module.h"
 #include "syn/lir/Op.h"
@@ -89,6 +90,92 @@ std::vector<ObjId> dfsOrder(const Module& m, ObjId* cycle)
   return order;
 }
 
+// Whether module `id` is in range and not removed; if not, sets *error (when
+// `error` is not null) to an InvalidArgument status.
+bool isUsableModule(const Design& design, ModId id, absl::Status* error)
+{
+  if (!id.isValid()
+      || std::cmp_greater_equal(id.value(), design.numModules())) {
+    if (error != nullptr) {
+      *error = absl::InvalidArgumentError(
+          absl::StrCat("ModId ", id.value(), " is out of range"));
+    }
+    return false;
+  }
+  if (design.module(id).isRemoved()) {
+    if (error != nullptr) {
+      *error = absl::InvalidArgumentError(
+          absl::StrCat("ModId ", id.value(), " is removed"));
+    }
+    return false;
+  }
+  return true;
+}
+
+// bottomUpModuleOrder(design, top), or, if `error` is not null, stops at the
+// first unusable module or instantiation cycle, sets *error and returns an
+// empty order.
+std::vector<ModId> moduleDfsOrder(const Design& design,
+                                  ModId top,
+                                  absl::Status* error)
+{
+  if (!isUsableModule(design, top, error)) {
+    return {};
+  }
+  enum class VisitState : uint8_t
+  {
+    kNew,
+    kOpen,
+    kDone,
+  };
+  struct Frame
+  {
+    ModId id;
+    ObjIndex next = 0;
+  };
+  std::vector<VisitState> state(design.numModules(), VisitState::kNew);
+  std::vector<ModId> order;
+  std::vector<Frame> stack = {Frame{.id = top}};
+  state[top.value()] = VisitState::kOpen;
+  while (!stack.empty()) {
+    const ModId id = stack.back().id;
+    const Module& m = design.module(id);
+    // A black box's body, if any, is not its function.
+    const ObjIndex limit = m.attributes().blackbox ? 0 : m.size();
+    ModId child;
+    while (!child.isValid() && stack.back().next < limit) {
+      const ObjId obj(stack.back().next++);
+      if (m.isDead(obj) || m.op(obj) != Op::kInst) {
+        continue;
+      }
+      const ModId next = m.instModule(obj);
+      if (!isUsableModule(design, next, error)) {
+        if (error != nullptr) {
+          return {};
+        }
+        continue;
+      }
+      if (state[next.value()] == VisitState::kOpen && error != nullptr) {
+        *error = absl::InvalidArgumentError(
+            "module instantiation cycle in design");
+        return {};
+      }
+      if (state[next.value()] == VisitState::kNew) {
+        child = next;
+      }
+    }
+    if (child.isValid()) {
+      state[child.value()] = VisitState::kOpen;
+      stack.push_back(Frame{.id = child});
+    } else {
+      state[id.value()] = VisitState::kDone;
+      order.push_back(id);
+      stack.pop_back();
+    }
+  }
+  return order;
+}
+
 }  // namespace
 
 std::vector<ObjId> topologicalOrder(const Module& m)
@@ -127,6 +214,23 @@ ObjId loopPairDriver(const Module& m, ObjId id)
     id = m.fanin(loop_in, 0);
   }
   return id;
+}
+
+std::vector<ModId> bottomUpModuleOrder(const Design& design, ModId top)
+{
+  return moduleDfsOrder(design, top, nullptr);
+}
+
+absl::StatusOr<std::vector<ModId>> acyclicBottomUpModuleOrder(
+    const Design& design,
+    ModId top)
+{
+  absl::Status error;
+  std::vector<ModId> order = moduleDfsOrder(design, top, &error);
+  if (!error.ok()) {
+    return error;
+  }
+  return order;
 }
 
 }  // namespace syn::lir
