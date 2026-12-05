@@ -469,8 +469,7 @@ static bool associate_groups(
     // Specifying region area
     odb::Rect area;
     if (domain->getArea(area)) {
-      odb::dbBox::create(
-          region, area.xMin(), area.yMin(), area.xMax(), area.yMax());
+      odb::dbBox::create(region, area);
     } else {
       logger->warn(utl::UPF,
                    21,

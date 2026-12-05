@@ -16,7 +16,7 @@ class CallbackFixture : public SimpleDbFixture
   CallBack cb_;
 };
 
-TEST_F(CallbackFixture, test_block_clear)
+TEST_F(CallbackFixture, test_block_clear_callback_registered)
 {
   class ClearCallback : public dbBlockCallBackObj
   {
@@ -25,7 +25,7 @@ TEST_F(CallbackFixture, test_block_clear)
     int creates = 0;
     dbBlock* expected_block = nullptr;
 
-    void inDbBlockClear(dbBlock* block) override
+    void inDbBlockClearBefore(dbBlock* block) override
     {
       ++clears;
       EXPECT_EQ(block, expected_block);
@@ -479,6 +479,34 @@ TEST_F(CallbackFixture, test_swire)
   EXPECT_EQ(cb_.events[0], "PreDestroySBoxes");
   EXPECT_EQ(cb_.events[1], "PostDestroySBoxes");
   EXPECT_EQ(cb_.events[2], "Destroy swire");
+}
+
+TEST_F(CallbackFixture, test_dft_reset)
+{
+  createSimpleDB();
+  dbBlock* block = db_->getChip()->getBlock();
+  dbInst* inst = dbInst::create(block, db_->findMaster("and2"), "i1");
+  dbScanList* list = dbScanList::create(
+      dbScanPartition::create(dbScanChain::create(block->getDft())));
+  list->add(inst);
+  cb_.addOwner(block);
+  block->getDft()->reset();
+  ASSERT_EQ(cb_.events.size(), 1);
+  EXPECT_EQ(cb_.events[0], "PreReset dft");
+  EXPECT_TRUE(block->getDft()->getScanChains().empty());
+}
+
+TEST_F(CallbackFixture, test_block_clear)
+{
+  createSimpleDB();
+  dbBlock* block = db_->getChip()->getBlock();
+  dbInst::create(block, db_->findMaster("and2"), "i1");
+  cb_.addOwner(block);
+  block->clear();
+  ASSERT_EQ(cb_.events.size(), 1);
+  EXPECT_EQ(cb_.events[0], "Clear block");
+  EXPECT_TRUE(cb_.hasOwner());
+  EXPECT_EQ(block->findInst("i1"), nullptr);
 }
 
 TEST_F(CallbackFixture, test_findInst_in_callback)

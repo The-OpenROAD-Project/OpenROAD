@@ -28,8 +28,8 @@ class _dbLib : public _dbObject
   bool operator==(const _dbLib& rhs) const;
   bool operator!=(const _dbLib& rhs) const { return !operator==(rhs); }
   dbObjectTable* getObjectTable(dbObjectType type);
-  _dbTech* getTech();
-  void collectMemInfo(MemInfo& info);
+  _dbTech* getTech() const;
+  void collectMemInfo(MemInfo& info) const;
 
   // PERSISTANT-MEMBERS
   int lef_units_;
@@ -54,5 +54,19 @@ class _dbLib : public _dbObject
 
 dbOStream& operator<<(dbOStream& stream, const _dbLib& lib);
 dbIStream& operator>>(dbIStream& stream, _dbLib& lib);
+
+class dbLib;
+
+template <>
+struct dbImplType<dbLib>
+{
+  using type = _dbLib;
+};
+
+template <>
+struct dbPublicType<_dbLib>
+{
+  using type = dbLib;
+};
 
 }  // namespace odb

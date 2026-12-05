@@ -30,7 +30,7 @@ class _dbModNet : public _dbObject
   bool operator==(const _dbModNet& rhs) const;
   bool operator!=(const _dbModNet& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbModNet& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   char* name_;
   dbId<_dbModule> parent_;
@@ -50,5 +50,20 @@ class _dbModNet : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbModNet& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbModNet& obj);
+
+class dbModNet;
+
+template <>
+struct dbImplType<dbModNet>
+{
+  using type = _dbModNet;
+};
+
+template <>
+struct dbPublicType<_dbModNet>
+{
+  using type = dbModNet;
+};
+
 }  // namespace odb
    // Generator Code End Header

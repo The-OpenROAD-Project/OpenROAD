@@ -126,6 +126,10 @@ std::unique_ptr<OptimizationPolicy> Optimizer::makePolicyForPhase(
     return std::make_unique<SetupCritVtSwapPolicy>(
         resizer_, committer_, setup_context, config_);
   }
+  if (phase_name == "CAPTURE_VT_SWAP") {
+    return std::make_unique<SetupCritVtSwapPolicy>(
+        resizer_, committer_, setup_context, config_, /*capture_only=*/true);
+  }
   if (phase_name == "REROUTE") {
     return std::make_unique<SetupReroutePolicy>(
         resizer_, committer_, setup_context, config_);
@@ -146,7 +150,7 @@ std::unique_ptr<OptimizationPolicy> Optimizer::makePolicyForPhase(
       217,
       "Unknown phase name '{}'. Valid phase names are: LEGACY, WNS, "
       "WNS_PATH, WNS_CONE, TNS, ENDPOINT_FANIN, STARTPOINT_FANOUT, "
-      "LAST_GASP, CRIT_VT_SWAP, REROUTE, GLOBAL_SIZING, "
+      "LAST_GASP, CRIT_VT_SWAP, CAPTURE_VT_SWAP, REROUTE, GLOBAL_SIZING, "
       "PARALLEL_EVAL (experimental)",
       phase_name);
   return nullptr;
@@ -191,7 +195,7 @@ bool Optimizer::run()
         223,
         "No phase names specified. Valid phase names are: LEGACY, WNS, "
         "WNS_PATH, WNS_CONE, TNS, ENDPOINT_FANIN, STARTPOINT_FANOUT, "
-        "LAST_GASP, CRIT_VT_SWAP, REROUTE, GLOBAL_SIZING, "
+        "LAST_GASP, CRIT_VT_SWAP, CAPTURE_VT_SWAP, REROUTE, GLOBAL_SIZING, "
         "PARALLEL_EVAL (experimental)");
   }
   const int phase_count = phase_names.size();

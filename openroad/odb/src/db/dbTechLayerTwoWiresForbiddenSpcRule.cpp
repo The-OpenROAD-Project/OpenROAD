@@ -18,7 +18,6 @@ template class dbTable<_dbTechLayerTwoWiresForbiddenSpcRule>;
 bool _dbTechLayerTwoWiresForbiddenSpcRule::operator==(
     const _dbTechLayerTwoWiresForbiddenSpcRule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.min_exact_span_length != rhs.flags_.min_exact_span_length) {
     return false;
   }
@@ -42,7 +41,6 @@ bool _dbTechLayerTwoWiresForbiddenSpcRule::operator==(
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbTechLayerTwoWiresForbiddenSpcRule::operator<(
@@ -92,7 +90,7 @@ dbOStream& operator<<(dbOStream& stream,
   return stream;
 }
 
-void _dbTechLayerTwoWiresForbiddenSpcRule::collectMemInfo(MemInfo& info)
+void _dbTechLayerTwoWiresForbiddenSpcRule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -107,75 +105,75 @@ void _dbTechLayerTwoWiresForbiddenSpcRule::collectMemInfo(MemInfo& info)
 void dbTechLayerTwoWiresForbiddenSpcRule::setMinSpacing(int min_spacing)
 {
   _dbTechLayerTwoWiresForbiddenSpcRule* obj
-      = (_dbTechLayerTwoWiresForbiddenSpcRule*) this;
+      = reinterpret_cast<_dbTechLayerTwoWiresForbiddenSpcRule*>(this);
 
   obj->min_spacing_ = min_spacing;
 }
 
 int dbTechLayerTwoWiresForbiddenSpcRule::getMinSpacing() const
 {
-  _dbTechLayerTwoWiresForbiddenSpcRule* obj
-      = (_dbTechLayerTwoWiresForbiddenSpcRule*) this;
+  const _dbTechLayerTwoWiresForbiddenSpcRule* obj
+      = reinterpret_cast<const _dbTechLayerTwoWiresForbiddenSpcRule*>(this);
   return obj->min_spacing_;
 }
 
 void dbTechLayerTwoWiresForbiddenSpcRule::setMaxSpacing(int max_spacing)
 {
   _dbTechLayerTwoWiresForbiddenSpcRule* obj
-      = (_dbTechLayerTwoWiresForbiddenSpcRule*) this;
+      = reinterpret_cast<_dbTechLayerTwoWiresForbiddenSpcRule*>(this);
 
   obj->max_spacing_ = max_spacing;
 }
 
 int dbTechLayerTwoWiresForbiddenSpcRule::getMaxSpacing() const
 {
-  _dbTechLayerTwoWiresForbiddenSpcRule* obj
-      = (_dbTechLayerTwoWiresForbiddenSpcRule*) this;
+  const _dbTechLayerTwoWiresForbiddenSpcRule* obj
+      = reinterpret_cast<const _dbTechLayerTwoWiresForbiddenSpcRule*>(this);
   return obj->max_spacing_;
 }
 
 void dbTechLayerTwoWiresForbiddenSpcRule::setMinSpanLength(int min_span_length)
 {
   _dbTechLayerTwoWiresForbiddenSpcRule* obj
-      = (_dbTechLayerTwoWiresForbiddenSpcRule*) this;
+      = reinterpret_cast<_dbTechLayerTwoWiresForbiddenSpcRule*>(this);
 
   obj->min_span_length_ = min_span_length;
 }
 
 int dbTechLayerTwoWiresForbiddenSpcRule::getMinSpanLength() const
 {
-  _dbTechLayerTwoWiresForbiddenSpcRule* obj
-      = (_dbTechLayerTwoWiresForbiddenSpcRule*) this;
+  const _dbTechLayerTwoWiresForbiddenSpcRule* obj
+      = reinterpret_cast<const _dbTechLayerTwoWiresForbiddenSpcRule*>(this);
   return obj->min_span_length_;
 }
 
 void dbTechLayerTwoWiresForbiddenSpcRule::setMaxSpanLength(int max_span_length)
 {
   _dbTechLayerTwoWiresForbiddenSpcRule* obj
-      = (_dbTechLayerTwoWiresForbiddenSpcRule*) this;
+      = reinterpret_cast<_dbTechLayerTwoWiresForbiddenSpcRule*>(this);
 
   obj->max_span_length_ = max_span_length;
 }
 
 int dbTechLayerTwoWiresForbiddenSpcRule::getMaxSpanLength() const
 {
-  _dbTechLayerTwoWiresForbiddenSpcRule* obj
-      = (_dbTechLayerTwoWiresForbiddenSpcRule*) this;
+  const _dbTechLayerTwoWiresForbiddenSpcRule* obj
+      = reinterpret_cast<const _dbTechLayerTwoWiresForbiddenSpcRule*>(this);
   return obj->max_span_length_;
 }
 
 void dbTechLayerTwoWiresForbiddenSpcRule::setPrl(int prl)
 {
   _dbTechLayerTwoWiresForbiddenSpcRule* obj
-      = (_dbTechLayerTwoWiresForbiddenSpcRule*) this;
+      = reinterpret_cast<_dbTechLayerTwoWiresForbiddenSpcRule*>(this);
 
   obj->prl_ = prl;
 }
 
 int dbTechLayerTwoWiresForbiddenSpcRule::getPrl() const
 {
-  _dbTechLayerTwoWiresForbiddenSpcRule* obj
-      = (_dbTechLayerTwoWiresForbiddenSpcRule*) this;
+  const _dbTechLayerTwoWiresForbiddenSpcRule* obj
+      = reinterpret_cast<const _dbTechLayerTwoWiresForbiddenSpcRule*>(this);
   return obj->prl_;
 }
 
@@ -183,15 +181,15 @@ void dbTechLayerTwoWiresForbiddenSpcRule::setMinExactSpanLength(
     bool min_exact_span_length)
 {
   _dbTechLayerTwoWiresForbiddenSpcRule* obj
-      = (_dbTechLayerTwoWiresForbiddenSpcRule*) this;
+      = reinterpret_cast<_dbTechLayerTwoWiresForbiddenSpcRule*>(this);
 
   obj->flags_.min_exact_span_length = min_exact_span_length;
 }
 
 bool dbTechLayerTwoWiresForbiddenSpcRule::isMinExactSpanLength() const
 {
-  _dbTechLayerTwoWiresForbiddenSpcRule* obj
-      = (_dbTechLayerTwoWiresForbiddenSpcRule*) this;
+  const _dbTechLayerTwoWiresForbiddenSpcRule* obj
+      = reinterpret_cast<const _dbTechLayerTwoWiresForbiddenSpcRule*>(this);
 
   return obj->flags_.min_exact_span_length;
 }
@@ -200,36 +198,35 @@ void dbTechLayerTwoWiresForbiddenSpcRule::setMaxExactSpanLength(
     bool max_exact_span_length)
 {
   _dbTechLayerTwoWiresForbiddenSpcRule* obj
-      = (_dbTechLayerTwoWiresForbiddenSpcRule*) this;
+      = reinterpret_cast<_dbTechLayerTwoWiresForbiddenSpcRule*>(this);
 
   obj->flags_.max_exact_span_length = max_exact_span_length;
 }
 
 bool dbTechLayerTwoWiresForbiddenSpcRule::isMaxExactSpanLength() const
 {
-  _dbTechLayerTwoWiresForbiddenSpcRule* obj
-      = (_dbTechLayerTwoWiresForbiddenSpcRule*) this;
+  const _dbTechLayerTwoWiresForbiddenSpcRule* obj
+      = reinterpret_cast<const _dbTechLayerTwoWiresForbiddenSpcRule*>(this);
 
   return obj->flags_.max_exact_span_length;
 }
 
 // User Code Begin dbTechLayerTwoWiresForbiddenSpcRulePublicMethods
 dbTechLayerTwoWiresForbiddenSpcRule*
-dbTechLayerTwoWiresForbiddenSpcRule::create(dbTechLayer* _layer)
+dbTechLayerTwoWiresForbiddenSpcRule::create(dbTechLayer* layer)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) _layer;
+  _dbTechLayer* layer_impl = impl(layer);
   _dbTechLayerTwoWiresForbiddenSpcRule* newrule
-      = layer->two_wires_forbidden_spc_rules_tbl_->create();
-  return ((dbTechLayerTwoWiresForbiddenSpcRule*) newrule);
+      = layer_impl->two_wires_forbidden_spc_rules_tbl_->create();
+  return pub(newrule);
 }
 
 void dbTechLayerTwoWiresForbiddenSpcRule::destroy(
     dbTechLayerTwoWiresForbiddenSpcRule* rule)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) rule->getImpl()->getOwner();
+  _dbTechLayer* layer = static_cast<_dbTechLayer*>(rule->getImpl()->getOwner());
   dbProperty::destroyProperties(rule);
-  layer->two_wires_forbidden_spc_rules_tbl_->destroy(
-      (_dbTechLayerTwoWiresForbiddenSpcRule*) rule);
+  layer->two_wires_forbidden_spc_rules_tbl_->destroy(impl(rule));
 }
 // User Code End dbTechLayerTwoWiresForbiddenSpcRulePublicMethods
 }  // namespace odb

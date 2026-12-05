@@ -30,7 +30,7 @@ class _dbScanInst : public _dbObject
   bool operator==(const _dbScanInst& rhs) const;
   bool operator!=(const _dbScanInst& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbScanInst& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   uint32_t bits_;
   std::pair<dbId<_dbScanPin>, dbId<_dbScanPin>> access_pins_;
@@ -43,5 +43,20 @@ class _dbScanInst : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbScanInst& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbScanInst& obj);
+
+class dbScanInst;
+
+template <>
+struct dbImplType<dbScanInst>
+{
+  using type = _dbScanInst;
+};
+
+template <>
+struct dbPublicType<_dbScanInst>
+{
+  using type = dbScanInst;
+};
+
 }  // namespace odb
    // Generator Code End Header

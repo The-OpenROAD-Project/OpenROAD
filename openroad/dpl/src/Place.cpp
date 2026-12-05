@@ -7,17 +7,14 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <functional>
 #include <limits>
 #include <memory>
-#include <queue>
 #include <random>
 #include <set>
 #include <string>
-#include <tuple>
-#include <unordered_set>
 #include <vector>
 
+#include "LegalSiteFinder.h"
 #include "PlacementDRC.h"
 #include "boost/geometry/geometry.hpp"
 #include "boost/random/uniform_int_distribution.hpp"
@@ -32,9 +29,7 @@
 #include "odb/db.h"
 #include "odb/dbTransform.h"
 #include "odb/geom.h"
-#include "optimization/detailed_orient.h"
 #include "util/journal.h"
-#include "util/symmetry.h"
 #include "utl/Logger.h"
 // #define ODP_DEBUG
 
@@ -68,7 +63,7 @@ void Opendp::diamondDPL()
   placement_failures_.clear();
   initGrid(pdn_aware_);
   // Paint fixed cells.
-  setFixedGridCells();
+  grid_->setFixedGridCells(*network_);
   // Paint initially place2d cells (respecting already legalized ones).
   if (incremental_) {
     logger_->report("setInitialGridCells()");
@@ -83,6 +78,8 @@ void Opendp::diamondDPL()
     placeGroups();
   }
 
+  checkWindowSupply(/*fatal=*/true);
+
   if (debug_observer_) {
     logger_->report("Pause before detail placement.");
     debug_observer_->redrawAndPause();
@@ -94,6 +91,276 @@ void Opendp::diamondDPL()
     logger_->report("Pause after detail placement.");
     debug_observer_->redrawAndPause();
   }
+}
+
+////////////////////////////////////////////////////////////////
+
+// Before any search: can the cells be legalized at all within the
+// displacement window?
+//
+// The diamond search puts a cell's origin only within +/- max_displacement
+// of where it starts (legalGridPt), and rip-up-and-replace unplaces the
+// movable cells around its target and places each again from its own
+// start, so no cell's origin ends up outside its window. Legalization is
+// then a matching of the movable cells to the sites no fixed cell holds,
+// and Hall's condition says it exists only if every set of cells has, in
+// the union of the sites they can cover, at least as many such sites as
+// they need. Checking every set is exponential, but any one set that fails
+// is proof: tile the core into boxes the size of the window, take the
+// cells that start in each box, and compare the sites they cover with the
+// sites in the box grown by one window on every side, and on the high
+// sides by the widest and tallest cell beyond that, which contains every
+// site they can cover. A cell covers its own sites only; padding may hang
+// over a site no cell can use, so it is not counted. Both sides are areas,
+// a site as the height of its row and a cell as its own height, both times
+// a site's width: rows of different heights share one grid, and a cell
+// covers as many of its rows as its height takes, not a fixed number.
+// Passing proves
+// nothing; some other set may still fail. The override is the option the
+// search already has: a wider -max_displacement, which this check re-runs
+// against.
+//
+// A movable cell counts whether or not it is placed already: with
+// -incremental the legal cells are painted before the check, but rip-up can
+// move them again, so their sites are supply and the cells are demand at
+// their starts. The exception is a cell already placed outside its window:
+// with fence regions prePlace() moves a cell off a fence by searching from
+// the fence's edge, not from the cell's start, and the cell may stay where
+// that put it, so it is not demand. Cells in a group, and the sites of
+// groups, are left out on both sides; rip-up only moves cells of the
+// target's own kind.
+//
+// What keeps the check a proof is that it errs one way only: the area
+// within reach may be overestimated (a site counts for every cell,
+// whatever its site type or orientation; the reach is taken from the
+// widest and tallest cell and the lowest row), the area needed never. A
+// cell the model cannot place in a window, or cannot size, is left out of
+// the demand rather than guessed at; fewer cells against the same sites
+// is still a set Hall's condition holds for. A step added to the search
+// that moves a cell from anywhere but its start has to be left out here
+// the same way.
+//
+// The negotiation legalizer also searches around a cell's current
+// position, so it can move a cell further than max_displacement from its
+// start, and the proof does not hold for it: with fatal false the windows
+// are reported as a warning and legalization goes on.
+void Opendp::checkWindowSupply(const bool fatal)
+{
+  const GridX site_count = grid_->getRowSiteCount();
+  const GridY row_count = grid_->getRowCount();
+  const int box_w = max_displacement_x_;
+  const int box_h = max_displacement_y_;
+  if (box_w <= 0 || box_h <= 0 || site_count.v <= 0 || row_count.v <= 0) {
+    return;
+  }
+  const int boxes_x = (site_count.v + box_w - 1) / box_w;
+  const int boxes_y = (row_count.v + box_h - 1) / box_h;
+  // At most one box per site, so the two tables below take at most a third
+  // of the pixel grid's memory; int64_t because a large die with a small
+  // window has more boxes than an int holds.
+  const int64_t total_boxes = static_cast<int64_t>(boxes_x) * boxes_y;
+  std::vector<int64_t> demand(total_boxes, 0);
+  auto box_index = [&](const int bx, const int by) {
+    return (static_cast<int64_t>(by) * boxes_x) + bx;
+  };
+  // Free area as a summed-area table: entry (bx + 1, by + 1) holds the
+  // free area of every box at or below and left of (bx, by), so the area
+  // of any rectangle of boxes takes four lookups. Areas are in site widths
+  // times DBU of height.
+  const int stride = boxes_x + 1;
+  std::vector<int64_t> supply_sum(static_cast<int64_t>(stride) * (boxes_y + 1),
+                                  0);
+  auto sum_index = [&](const int bx, const int by) {
+    return (static_cast<int64_t>(by) * stride) + bx;
+  };
+
+  // Sites a movable cell outside any group can end up on.
+  int min_row_height = std::numeric_limits<int>::max();
+  for (GridY y{0}; y < row_count; y++) {
+    const int row_height = (grid_->gridYToDbu(y + 1) - grid_->gridYToDbu(y)).v;
+    min_row_height = std::min(min_row_height, row_height);
+    for (GridX x{0}; x < site_count; x++) {
+      const Pixel* pixel = grid_->gridPixel(x, y);
+      if (pixel && pixel->is_valid && !grid_->pixelGroup(pixel)
+          && (!pixel->cell
+              || (!pixel->cell->isFixed() && !pixel->cell->inGroup()))) {
+        supply_sum[sum_index((x.v / box_w) + 1, (y.v / box_h) + 1)]
+            += row_height;
+      }
+    }
+  }
+  for (int by = 1; by <= boxes_y; by++) {
+    for (int bx = 1; bx <= boxes_x; bx++) {
+      supply_sum[sum_index(bx, by)] += supply_sum[sum_index(bx - 1, by)]
+                                       + supply_sum[sum_index(bx, by - 1)]
+                                       - supply_sum[sum_index(bx - 1, by - 1)];
+    }
+  }
+  // Free area in boxes x0..x1 by y0..y1, inclusive.
+  auto supply_in = [&](const int x0, const int y0, const int x1, const int y1) {
+    return supply_sum[sum_index(x1 + 1, y1 + 1)]
+           - supply_sum[sum_index(x0, y1 + 1)]
+           - supply_sum[sum_index(x1 + 1, y0)] + supply_sum[sum_index(x0, y0)];
+  };
+
+  // Area the cells cover, counted at the box the search starts each cell
+  // from.
+  int64_t cells = 0;
+  int max_width = 1;
+  int max_height = 1;
+  for (const auto& node : network_->getNodes()) {
+    const Node* cell = node.get();
+    if (cell->getType() != Node::CELL || cell->isFixed() || cell->inGroup()
+        || cell->getRegion() || !cell->getDbInst()->getMaster()->isCore()) {
+      continue;
+    }
+    // Where the search will start: a cell left on a macro or a blockage
+    // is first moved to the nearest pixel off it (legalPt), however far,
+    // and the window is centred there.
+    const GridPt start = legalGridPt(cell, false);
+    // A cell some earlier step has already placed outside its window
+    // (prePlace() searches from the fence's edge, not from the cell's
+    // start) can stay where it is, and the window says nothing about it.
+    if (cell->isPlaced()
+        && (std::abs(grid_->gridX(cell).v - start.x.v) > max_displacement_x_
+            || std::abs(grid_->gridSnapDownY(cell).v - start.y.v)
+                   > max_displacement_y_)) {
+      continue;
+    }
+    const int bx = std::clamp(start.x.v, 0, site_count.v - 1) / box_w;
+    const int by = std::clamp(start.y.v, 0, row_count.v - 1) / box_h;
+    const int width = grid_->gridWidth(cell).v;
+    const int height = cell->getHeight().v;
+    demand[box_index(bx, by)] += static_cast<int64_t>(width) * height;
+    max_width = std::max(max_width, width);
+    max_height = std::max(max_height, height);
+    cells++;
+  }
+  if (cells == 0) {
+    return;
+  }
+
+  // Each box against the free sites of the box grown by one window on
+  // every side, and on the high sides by as many boxes again as a cell
+  // whose origin is at the window's far edge can reach past it: the
+  // region every cell in the box can cover.
+  const int reach_x = 1 + (max_width - 1 + box_w - 1) / box_w;
+  // The tallest cell covers at most this many rows, were they all as low
+  // as the lowest.
+  const int max_rows = (max_height + min_row_height - 1) / min_row_height;
+  const int reach_y = 1 + (max_rows - 1 + box_h - 1) / box_h;
+  std::vector<WindowShortfall> shortfalls;
+  for (int by = 0; by < boxes_y; by++) {
+    for (int bx = 0; bx < boxes_x; bx++) {
+      const int64_t need = demand[box_index(bx, by)];
+      if (need == 0) {
+        continue;
+      }
+      const int64_t have = supply_in(std::max(0, bx - 1),
+                                     std::max(0, by - 1),
+                                     std::min(boxes_x - 1, bx + reach_x),
+                                     std::min(boxes_y - 1, by + reach_y));
+      if (need > have) {
+        shortfalls.push_back(
+            {.bx = bx, .by = by, .demand = need, .supply = have});
+      }
+    }
+  }
+  if (!shortfalls.empty()) {
+    reportWindowShortfalls(shortfalls, total_boxes, fatal);
+  }
+}
+
+// DPL-1106 and DPL-1109 list the worst windows, DPL-1107 stops the diamond
+// search, DPL-1108 warns before the negotiation.
+void Opendp::reportWindowShortfalls(std::vector<WindowShortfall>& shortfalls,
+                                    const int64_t total_boxes,
+                                    const bool fatal)
+{
+  const int box_w = max_displacement_x_;
+  const int box_h = max_displacement_y_;
+  std::ranges::sort(shortfalls,
+                    [](const WindowShortfall& a, const WindowShortfall& b) {
+                      return a.demand - a.supply > b.demand - b.supply;
+                    });
+  const DbuX site_width = grid_->getSiteWidth();
+  auto box_x_um = [&](const int bx) {
+    return block_->dbuToMicrons(core_.xMin()
+                                + gridToDbu(GridX{bx * box_w}, site_width).v);
+  };
+  auto box_y_um = [&](const int by) {
+    return block_->dbuToMicrons(core_.yMin()
+                                + grid_->gridYToDbu(GridY{by * box_h}).v);
+  };
+  // Demand and supply are in site widths times DBU of height.
+  auto area_um2 = [&](const int64_t area) {
+    return block_->dbuAreaToMicrons(area * site_width.v);
+  };
+  if (!quiet_) {
+    // A window is no larger than the core it tiles.
+    const double box_w_um = block_->dbuToMicrons(
+        std::min(box_w, grid_->getRowSiteCount().v) * site_width.v);
+    const double box_h_um = block_->dbuToMicrons(
+        grid_->gridYToDbu(GridY{std::min(box_h, grid_->getRowCount().v)}).v);
+    logger_->info(DPL,
+                  1106,
+                  "{} of {} windows of {:.1f} x {:.1f} um hold more cells "
+                  "than the free sites within +/- {} sites and +/- {} rows "
+                  "of them can take (area of cells / free area reachable, "
+                  "um^2):",
+                  shortfalls.size(),
+                  total_boxes,
+                  box_w_um,
+                  box_h_um,
+                  max_displacement_x_,
+                  max_displacement_y_);
+    const size_t shown = std::min<size_t>(shortfalls.size(), 10);
+    for (size_t i = 0; i < shown; i++) {
+      const WindowShortfall& s = shortfalls[i];
+      logger_->info(DPL,
+                    1109,
+                    "  window at ({:.1f}, {:.1f}) um: {:.2f} / {:.2f}",
+                    box_x_um(s.bx),
+                    box_y_um(s.by),
+                    area_um2(s.demand),
+                    area_um2(s.supply));
+    }
+  }
+  // No site at all within reach is a different message from too few.
+  const bool nowhere = std::ranges::all_of(
+      shortfalls, [](const WindowShortfall& s) { return s.supply == 0; });
+  const double worst_x_um = box_x_um(shortfalls[0].bx);
+  const double worst_y_um = box_y_um(shortfalls[0].by);
+  const char* why = nowhere
+                        ? "No free site is within reach of them at all: the "
+                          "rows around them are full or absent."
+                        : "The cells there outnumber the sites they can "
+                          "reach: density, or a channel too narrow for what "
+                          "was put in it.";
+  if (!fatal) {
+    logger_->warn(DPL,
+                  1108,
+                  "{} window(s) need more sites than are within the "
+                  "displacement window (worst at ({:.1f}, {:.1f}) um). {} "
+                  "The negotiation legalizer may still legalize them by "
+                  "moving cells further.",
+                  shortfalls.size(),
+                  worst_x_um,
+                  worst_y_um,
+                  why);
+    return;
+  }
+  logger_->error(DPL,
+                 1107,
+                 "The placement cannot be legalized within the displacement "
+                 "window: {} window(s) need more sites than any search order "
+                 "can reach (worst at ({:.1f}, {:.1f}) um). {} "
+                 "-max_displacement widens the window; the fix belongs to "
+                 "the placement before this stage.",
+                 shortfalls.size(),
+                 worst_x_um,
+                 worst_y_um,
+                 why);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -364,8 +631,7 @@ void Opendp::place()
   int failed_diamond_move = 0, failed_rip_up = 0, success_diamond_move = 0;
 
   for (auto& cell : network_->getNodes()) {
-    if (cell->getType() != Node::CELL
-        || !cell->getDbInst()->getMaster()->isCore()) {
+    if (cell->getType() != Node::CELL || !cell->getDbMaster()->isCore()) {
       continue;
     }
     if (!(cell->isFixed() || cell->inGroup() || cell->isPlaced())) {
@@ -654,7 +920,8 @@ bool Opendp::diamondMove(Node* cell, const GridPt& grid_pt)
              cell->getBottom(),
              grid_pt.x,
              grid_pt.y);
-  const PixelPt pixel_pt = diamondSearch(cell, grid_pt.x, grid_pt.y);
+  const PixelPt pixel_pt
+      = siteFinder().diamondSearch(cell, grid_pt.x, grid_pt.y);
   debugPrint(logger_,
              DPL,
              "place",
@@ -824,7 +1091,8 @@ bool Opendp::swapCells(Node* cell1, Node* cell2)
 bool Opendp::refineMove(Node* cell)
 {
   const GridPt grid_pt = legalGridPt(cell, false);
-  const PixelPt pixel_pt = diamondSearch(cell, grid_pt.x, grid_pt.y);
+  const PixelPt pixel_pt
+      = siteFinder().diamondSearch(cell, grid_pt.x, grid_pt.y);
 
   if (pixel_pt.pixel) {
     if (abs(grid_pt.x - pixel_pt.x) > max_displacement_x_
@@ -853,310 +1121,6 @@ int Opendp::distChange(const Node* cell, const DbuX x, const DbuY y) const
       = sumXY(abs(cell->getLeft() - init.x), abs(cell->getBottom() - init.y));
   const int pt_dist = sumXY(abs(init.x - x), abs(init.y - y));
   return pt_dist - cell_dist;
-}
-
-////////////////////////////////////////////////////////////////
-
-PixelPt Opendp::diamondSearch(const Node* cell,
-                              const GridX x,
-                              const GridY y) const
-{
-  if (debug_observer_) {
-    debug_observer_->clearDiamondSearch(cell);
-  }
-
-  // DPL displacement budget.
-  GridX x_min = x - max_displacement_x_;
-  GridX x_max = x + max_displacement_x_;
-  GridY y_min = y - max_displacement_y_;
-  GridY y_max = y + max_displacement_y_;
-
-  // Restrict search to group boundary.
-  Group* group = cell->getGroup();
-  if (group) {
-    // Boundary to grid staying inside.
-    const GridRect grid_boundary = grid_->gridWithin(group->getBBox());
-    const GridPt min = grid_boundary.closestPtInside({x_min, y_min});
-    const GridPt max = grid_boundary.closestPtInside({x_max, y_max});
-    x_min = min.x;
-    y_min = min.y;
-    x_max = max.x;
-    y_max = max.y;
-  }
-
-  // Clip limits to grid bounds.
-  x_min = max(GridX{0}, x_min);
-  y_min = max(GridY{0}, y_min);
-  x_max = min(grid_->getRowSiteCount(), x_max);
-  y_max = min(grid_->getRowCount(), y_max);
-  debugPrint(logger_,
-             DPL,
-             "place",
-             1,
-             "Diamond search {} ({}, {}) bounds ({}-{}, {}-{})",
-             cell->name(),
-             x,
-             y,
-             x_min,
-             x_max - 1,
-             y_min,
-             y_max - 1);
-
-  struct PQ_entry
-  {
-    int manhattan_distance;
-    GridPt p;
-    int sequence;
-    bool operator>(const PQ_entry& other) const
-    {
-      return std::tie(manhattan_distance, sequence)
-             > std::tie(other.manhattan_distance, other.sequence);
-    }
-  };
-  std::priority_queue<PQ_entry, std::vector<PQ_entry>, std::greater<PQ_entry>>
-      positionsHeap;
-  std::unordered_set<GridPt> visited;
-  int sequence = 0;
-  GridPt center{x, y};
-  positionsHeap.push(
-      {.manhattan_distance = 0, .p = center, .sequence = sequence++});
-  visited.insert(center);
-
-  const vector<GridPt> neighbors = {{GridX(-1), GridY(0)},
-                                    {GridX(1), GridY(0)},
-                                    {GridX(0), GridY(-1)},
-                                    {GridX(0), GridY(1)}};
-  while (!positionsHeap.empty()) {
-    const GridPt nearest = positionsHeap.top().p;
-    positionsHeap.pop();
-
-    if (canBePlaced(cell, nearest.x, nearest.y)) {
-      return PixelPt(
-          grid_->gridPixel(nearest.x, nearest.y), nearest.x, nearest.y);
-    }
-
-    // Put neighbors in the queue
-    for (GridPt offset : neighbors) {
-      GridPt neighbor = {nearest.x + offset.x, nearest.y + offset.y};
-      // Check if it was already put in the queue
-      if (visited.contains(neighbor)) {
-        continue;
-      }
-      // Check limits
-      if (neighbor.x < x_min || neighbor.x > x_max || neighbor.y < y_min
-          || neighbor.y > y_max) {
-        continue;
-      }
-
-      visited.insert(neighbor);
-      positionsHeap.push({.manhattan_distance = calcDist(center, neighbor),
-                          .p = neighbor,
-                          .sequence = sequence++});
-    }
-  }
-  return PixelPt();
-}
-
-int Opendp::calcDist(GridPt p0, GridPt p1) const
-{
-  DbuY y_dist = abs(grid_->gridYToDbu(p0.y) - grid_->gridYToDbu(p1.y));
-  DbuX x_dist = gridToDbu(abs(p0.x - p1.x), grid_->getSiteWidth());
-  return sumXY(x_dist, y_dist);
-}
-
-bool Opendp::canBePlaced(const Node* cell, GridX bin_x, GridY bin_y) const
-{
-  debugPrint(logger_,
-             DPL,
-             "place",
-             3,
-             " canBePlaced {} ({:4},{:4})",
-             cell->name(),
-             bin_x,
-             bin_y);
-
-  if (bin_y >= grid_->getRowCount()) {
-    return false;
-  }
-
-  const GridX x_end = bin_x + grid_->gridWidth(cell);
-  const GridY y_end
-      = grid_->gridEndY(grid_->gridYToDbu(bin_y) + cell->getHeight());
-
-  if (debug_observer_) {
-    debug_observer_->binSearch(cell, bin_x, bin_y, x_end, y_end);
-  }
-  return checkPixels(cell, bin_x, bin_y, x_end, y_end);
-}
-
-bool Opendp::checkRegionOverlap(const Node* cell,
-                                const GridX x,
-                                const GridY y,
-                                const GridX x_end,
-                                const GridY y_end) const
-{
-  // TODO: Investigate the caching of this function
-  // it is called with the same cell and x,y,x_end,y_end multiple times
-  debugPrint(logger_,
-             DPL,
-             "region",
-             1,
-             "Checking region overlap for cell {} at x[{} {}] and y[{} {}]",
-             cell->name(),
-             x,
-             x_end,
-             y,
-             y_end);
-  const DbuX site_width = grid_->getSiteWidth();
-  const bgBox queryBox(
-      {gridToDbu(x, site_width).v, grid_->gridYToDbu(y).v},
-      {gridToDbu(x_end, site_width).v - 1, grid_->gridYToDbu(y_end).v - 1});
-
-  std::vector<bgBox> result;
-  findOverlapInRtree(queryBox, result);
-
-  if (cell->getRegion()) {
-    if (result.size() == 1) {
-      // the queryBox must be fully contained in the region or else there
-      // might be a part of the cell outside of any region
-      return boost::geometry::covered_by(queryBox, result[0]);
-    }
-    // if we are here, then the overlap size is either 0 or > 1
-    // both are invalid. The overlap size should be 1
-    return false;
-  }
-  // If the cell has a region, then the region's bounding box must
-  // be fully contained by the cell's bounding box.
-  return result.empty();
-}
-
-// Check all pixels are empty.
-bool Opendp::checkPixels(const Node* cell,
-                         const GridX x,
-                         const GridY y,
-                         const GridX x_end,
-                         const GridY y_end) const
-{
-  if (x_end > grid_->getRowSiteCount()) {
-    return false;
-  }
-  if (!checkRegionOverlap(cell, x, y, x_end, y_end)) {
-    return false;
-  }
-
-  odb::dbSite* site = cell->getSite();
-  for (GridY y1 = y; y1 < y_end; y1++) {
-    const bool first_row = (y1 == y);
-    for (GridX x1 = x; x1 < x_end; x1++) {
-      const Pixel* pixel = grid_->gridPixel(x1, y1);
-      if (pixel == nullptr || pixel->cell || !pixel->is_valid
-          || (cell->inGroup() && pixel->group != cell->getGroup())
-          || (!cell->inGroup() && pixel->group)
-          || (first_row && !grid_->getSiteOrientation(x1, y1, site))) {
-        return false;
-      }
-    }
-  }
-
-  if (disallow_one_site_gaps_) {
-    // here we need to check for abutting first, if there is an abutting
-    // cell then we continue as there is nothing wrong with it if there is
-    // no abutting cell, we will then check cells at 1+ distances we only
-    // need to check on the left and right sides
-    const GridX x_begin = max(GridX{0}, x - 1);
-    const GridY y_begin = max(GridY{0}, y);
-    // inclusive search, so we don't add 1 to the end
-    const GridX x_finish = min(x_end, grid_->getRowSiteCount() - 1);
-    const GridY y_finish = min(y_end, grid_->getRowCount() - 1);
-
-    auto isAbutted = [this](const GridX x, const GridY y) {
-      const Pixel* pixel = grid_->gridPixel(x, y);
-      return (pixel == nullptr || pixel->cell);
-    };
-
-    auto cellAtSite = [this](const GridX x, const GridY y) {
-      const Pixel* pixel = grid_->gridPixel(x, y);
-      return (pixel != nullptr && pixel->cell);
-    };
-    for (GridY y = y_begin; y < y_finish; ++y) {
-      // left side
-      if (!isAbutted(x_begin, y) && cellAtSite(x_begin - 1, y)) {
-        debugPrint(logger_,
-                   DPL,
-                   "one_site_gap",
-                   1,
-                   "One site gap left of {}  at ({}, {})",
-                   cell->name(),
-                   x,
-                   y);
-        return false;
-      }
-      // right side
-      if (!isAbutted(x_finish, y) && cellAtSite(x_finish + 1, y)) {
-        debugPrint(logger_,
-                   DPL,
-                   "one_site_gap",
-                   1,
-                   "One site gap right of {} at ({}, {})",
-                   cell->name(),
-                   x,
-                   y);
-        return false;
-      }
-    }
-  }
-
-  const auto orient = grid_->getSiteOrientation(x, y, site).value();
-
-  // Check for symmetry
-  auto* dbMaster = cell->getDbInst()->getMaster();
-  unsigned masterSym = dpl::DetailedOrient::getMasterSymmetry(dbMaster);
-  if (!checkMasterSym(masterSym, orient)) {
-    return false;
-  }
-
-  // For multi-row cells, the bottom-row site/orient check above only covers
-  // the bottom row; it doesn't ensure the master's power pin stack lines up
-  // with the PDN rail stack across the span.  Reject wrong-parity landings.
-  if (cell->getMaster()->isMultiRow() && !checkRowPowerCompatible(cell, y)) {
-    return false;
-  }
-
-  return drc_engine_->checkDRC(cell, x, y, orient);
-}
-
-bool Opendp::checkRowPowerCompatible(const Node* cell, const GridY y) const
-{
-  const int row_idx = arch_->find_closest_row(grid_->gridYToDbu(y));
-  if (row_idx >= arch_->getNumRows()) {
-    return false;
-  }
-  bool flip = false;
-  return arch_->powerCompatible(cell, arch_->getRow(row_idx), flip);
-}
-
-bool Opendp::checkMasterSym(unsigned masterSym, unsigned cellOri) const
-{
-  using odb::dbOrientType;
-  switch (cellOri) {
-    case dbOrientType::R0:
-      return true;
-    case dbOrientType::MX:
-      return (masterSym & Symmetry_X) != 0;
-    case dbOrientType::MY:
-      return (masterSym & Symmetry_Y) != 0;
-    case dbOrientType::R180:
-      return (masterSym & Symmetry_X) && (masterSym & Symmetry_Y);
-    case dbOrientType::R90:
-    case dbOrientType::R270:
-      return (masterSym & Symmetry_ROT90) != 0;
-    case dbOrientType::MXR90:
-    case dbOrientType::MYR90:
-      return (masterSym & Symmetry_ROT90) && (masterSym & Symmetry_X)
-             && (masterSym & Symmetry_Y);
-    default:
-      return false;
-  }
 }
 
 ////////////////////////////////////////////////////////////////
@@ -1292,19 +1256,7 @@ void Opendp::initMacrosAndGrid()
   importDb();
   adjustNodesOrient();
   initGrid();
-  setFixedGridCells();
-}
-
-void Opendp::convertDbToCell(odb::dbInst* db_inst, Node& cell)
-{
-  cell.setType(Node::CELL);
-  cell.setDbInst(db_inst);
-  odb::Rect bbox = getBbox(db_inst);
-  cell.setWidth(DbuX{bbox.dx()});
-  cell.setHeight(DbuY{bbox.dy()});
-  cell.setLeft(DbuX{bbox.xMin()});
-  cell.setBottom(DbuY{bbox.yMin()});
-  cell.setOrient(db_inst->getOrient());
+  grid_->setFixedGridCells(*network_);
 }
 
 DbuPt Opendp::pointOffMacro(const Node& cell)
@@ -1336,10 +1288,7 @@ DbuPt Opendp::pointOffMacro(const Node& cell)
 
   if (block && block->isBlock()) {
     // Get new legal position
-    const odb::Rect block_bbox(block->getLeft().v,
-                               block->getBottom().v,
-                               block->getLeft().v + block->getWidth().v,
-                               block->getBottom().v + block->getHeight().v);
+    const odb::Rect block_bbox = block->getBBox();
     return nearestBlockEdge(&cell, init, block_bbox);
   }
   return init;
@@ -1350,13 +1299,14 @@ void Opendp::legalCellPos(odb::dbInst* db_inst)
   if (db_inst->getPlacementStatus().isFixed()) {
     return;
   }
-  if (grid_->pixelsReleased()) {
-    // detailed_placement and check_placement free the pixels on return;
-    // pointOffMacro below reads them.
+  if (!grid_->hasPixels()) {
+    // pointOffMacro below reads the pixels. detailed_placement and
+    // check_placement free them on return, and no dpl command may have
+    // made them yet in this process (e.g. the design was read from an ODB
+    // and the resizer is the first to call here).
     initMacrosAndGrid();
   }
-  Node cell;
-  convertDbToCell(db_inst, cell);
+  Node cell = Node::makeCell(db_inst, network_->instBBox(db_inst));
   // returns the initial position of the cell
   const DbuPt init_pos = initialLocation(&cell, false);
   // returns the modified position if the cell is in a macro
@@ -1422,10 +1372,7 @@ DbuPt Opendp::legalPt(const Node* cell, const bool padded) const
     // edge strategy.  This doesn't consider site availability at the
     // end used so it is secondary.
     if (block && block->isBlock()) {
-      const odb::Rect block_bbox(block->getLeft().v,
-                                 block->getBottom().v,
-                                 block->getLeft().v + block->getWidth().v,
-                                 block->getBottom().v + block->getHeight().v);
+      const odb::Rect block_bbox = block->getBBox();
       if ((legal_pt.x + cell->getWidth()) >= block_bbox.xMin()
           && legal_pt.x <= block_bbox.xMax()
           && (legal_pt.y + cell->getHeight()) >= block_bbox.yMin()
@@ -1457,7 +1404,7 @@ void Opendp::placeCell(Node* cell, const GridX x, const GridY y)
   setGridLoc(cell, x, y);
   grid_->paintPixel(cell);
   cell->setPlaced(true);
-  odb::dbSite* site = cell->getDbInst()->getMaster()->getSite();
+  odb::dbSite* site = cell->getSite();
   cell->setOrient(grid_->getSiteOrientation(x, y, site).value());
   if (journal_) {
     MoveCellAction action(cell,

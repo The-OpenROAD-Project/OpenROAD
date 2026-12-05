@@ -10,7 +10,7 @@
 
 namespace drt {
 
-void DesignCallBack::inDbBlockClear(odb::dbBlock*)
+void DesignCallBack::inDbBlockClearBefore(odb::dbBlock*)
 {
   router_->clearDesign(false);
 }
