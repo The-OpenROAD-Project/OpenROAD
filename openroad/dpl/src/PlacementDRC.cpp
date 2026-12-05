@@ -1086,17 +1086,29 @@ int PlacementDRC::countDRCViolations(const Node* cell,
   int count = 0;
   // Evaluate cheapest checks first so callers passing max_violations can bail
   // out before edge-spacing traversal.
-  if (!checkBlockedLayers(cell, x, y, orient) && ++count >= max_violations) {
-    return count;
+  if (!checkBlockedLayers(cell, x, y, orient)) {
+    ++count;
+    if (count >= max_violations) {
+      return count;
+    }
   }
-  if (!checkOneSiteGap(cell, x, y) && ++count >= max_violations) {
-    return count;
+  if (!checkOneSiteGap(cell, x, y)) {
+    ++count;
+    if (count >= max_violations) {
+      return count;
+    }
   }
-  if (!checkPadding(cell, x, y) && ++count >= max_violations) {
-    return count;
+  if (!checkPadding(cell, x, y)) {
+    ++count;
+    if (count >= max_violations) {
+      return count;
+    }
   }
-  if (!checkEdgeSpacing(cell, x, y, orient) && ++count >= max_violations) {
-    return count;
+  if (!checkEdgeSpacing(cell, x, y, orient)) {
+    ++count;
+    if (count >= max_violations) {
+      return count;
+    }
   }
   if (include_fixed_supply_vias && !checkFixedSupplyVias(cell, x, y, orient)) {
     ++count;
