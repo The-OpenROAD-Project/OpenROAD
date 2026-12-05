@@ -56,6 +56,9 @@ check "after read_spef, estimate_parasitics does nothing" {
 check "the parasitics come from the SPEF" {
   est::parasitics_source
 } spef
+check "after read_spef, have_estimated_parasitics is cleared" {
+  est::have_estimated_parasitics
+} 0
 
 estimate_parasitics -placement
 set after_placement [make_result_file estimate_parasitics_after_placement.spef]

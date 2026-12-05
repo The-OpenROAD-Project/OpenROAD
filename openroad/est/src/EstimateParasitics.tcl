@@ -419,7 +419,7 @@ proc check_corner_wire_caps { } {
 }
 
 proc check_parasitics { } {
-  if { ![est::have_estimated_parasitics] } {
+  if { ![est::have_estimated_parasitics] && [est::parasitics_source] ne "spef" } {
     utl::warn EST 27 "no estimated parasitics. Using wire load models."
   }
 }

@@ -774,4 +774,30 @@ TEST_F(TestEstimateParasitics, DriverOnlyNetSerialMatchesParallelPrima)
   ep_.setIncrementalParasiticsEnabled(false);
 }
 
+// Verifies spefRead() resets stale parasitics_src_ and clears any nets marked
+// invalid by netlist edits after an earlier estimate_parasitics call, so the
+// next IncrementalParasiticsGuard does not fail with EST-0104.
+TEST_F(TestEstimateParasitics, SpefReadClearsSourceAndInvalidNets)
+{
+  setupPlacedBufferChain();
+  ep_.estimateParasitics(ParasiticsSrc::kPlacement);
+  ASSERT_EQ(ep_.getParasiticsSrc(), ParasiticsSrc::kPlacement);
+
+  // Trigger OdbCallBack::inDbITermPostDisconnect/Connect while db_cbk_ is
+  // attached after estimateParasitics().
+  odb::dbITerm* load_iterm = block_->findInst("par_buf_11")->findITerm("A");
+  odb::dbNet* net = load_iterm->getNet();
+  ASSERT_NE(net, nullptr);
+  load_iterm->disconnect();
+  load_iterm->connect(net);
+  ASSERT_TRUE(ep_.hasParasiticsInvalid());
+
+  ep_.spefRead();
+  EXPECT_EQ(ep_.getParasiticsSrc(), ParasiticsSrc::kNone);
+  EXPECT_FALSE(ep_.hasParasiticsInvalid());
+  EXPECT_EQ(ep_.pendingNetCount(), 0);
+  EXPECT_STREQ(ep_.parasiticsSource(), "spef");
+  EXPECT_NO_THROW({ IncrementalParasiticsGuard guard(&ep_); });
+}
+
 }  // namespace est

@@ -735,6 +735,8 @@ class GRouteDbCbk : public odb::dbBlockCallBackObj
  public:
   GRouteDbCbk(GlobalRouter* grouter);
   void inDbPostMoveInst(odb::dbInst* inst) override;
+  void inDbInstSwapMasterBefore(odb::dbInst* inst,
+                                odb::dbMaster* master) override;
   void inDbInstSwapMasterAfter(odb::dbInst* inst) override;
 
   void inDbNetDestroy(odb::dbNet* net) override;
@@ -752,8 +754,12 @@ class GRouteDbCbk : public odb::dbBlockCallBackObj
 
  private:
   void instItermsDirty(odb::dbInst* inst);
+  bool hasSameRoutingGeometry(odb::dbMaster* old_master,
+                              odb::dbMaster* new_master);
 
   GlobalRouter* grouter_;
+  odb::dbInst* skip_swap_dirty_inst_ = nullptr;
+  std::map<std::pair<odb::dbMaster*, odb::dbMaster*>, bool> same_geom_cache_;
 };
 
 // Class to save global router state and monitor db updates with callbacks
