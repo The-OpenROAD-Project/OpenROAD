@@ -16,6 +16,7 @@
 
 #include "dbCore.h"
 #include "dbHashTable.h"
+#include "dbITerm.h"
 #include "dbIntHashTable.h"
 #include "dbPagedVector.h"
 #include "dbVector.h"
@@ -328,6 +329,8 @@ class _dbBlock : public _dbObject
   std::unordered_map<std::string, int> module_name_id_map_;
   std::unordered_map<std::string, int> inst_name_id_map_;
   std::unordered_map<dbId<_dbInst>, dbId<_dbScanInst>> inst_scan_inst_map_;
+  std::vector<_dbITerm::ApsMap> iterm_aps_;
+  std::vector<uint32_t> iterm_aps_free_;
 
   unsigned char num_ext_dbs_;
 

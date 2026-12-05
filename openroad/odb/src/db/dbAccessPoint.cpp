@@ -436,10 +436,17 @@ void dbAccessPoint::destroy(dbAccessPoint* ap)
     }
     for (const auto& iterm_id : _ap->iterms_) {
       _dbITerm* iterm = block->iterm_tbl_->getPtr(iterm_id);
-      auto ap_itr = iterm->aps_.begin();
-      while (ap_itr != iterm->aps_.end()) {
+      _dbITerm::ApsMap* iterm_aps = iterm->aps();
+      if (iterm_aps == nullptr) {
+        continue;
+      }
+      auto ap_itr = iterm_aps->begin();
+      while (ap_itr != iterm_aps->end()) {
         if ((*ap_itr).second == ap->getImpl()->getOID()) {
-          iterm->aps_.erase(ap_itr);
+          iterm_aps->erase(ap_itr);
+          if (iterm_aps->empty()) {
+            iterm->clearAps();
+          }
           break;
         }
         ++ap_itr;

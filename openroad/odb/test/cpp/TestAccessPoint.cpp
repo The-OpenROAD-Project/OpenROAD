@@ -2,6 +2,7 @@
 #include <filesystem>
 #include <fstream>
 #include <ios>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -119,6 +120,85 @@ TEST_F(SimpleDbFixture, SwapMasterClearsAndInvalidatesAccessPoints)
   EXPECT_EQ(inst->getPinAccessIdx(), static_cast<uint32_t>(-1));
   EXPECT_TRUE(swapped_iterm->getPrefAccessPoints().empty());
   EXPECT_TRUE(swapped_iterm->getAccessPoints().empty());
+}
+
+// Each instance terminal keeps its own preferred access points: setting,
+// clearing and destroying them on one terminal leaves the others as they
+// were, and a database read back has the same ones.
+TEST_F(SimpleDbFixture, PrefAccessPointsPerITerm)
+{
+  createSimpleDB();
+  dbBlock* block = db_->getChip()->getBlock();
+  dbMaster* and2 = db_->findMaster("and2");
+  dbMPin* pin_a = dbMPin::create(and2->findMTerm("a"));
+  dbMPin* pin_b = dbMPin::create(and2->findMTerm("b"));
+  dbAccessPoint* ap_a = dbAccessPoint::create(block, pin_a, 0);
+  dbAccessPoint* ap_b = dbAccessPoint::create(block, pin_b, 0);
+  dbInst* i1 = dbInst::create(block, and2, "i1");
+  dbInst* i2 = dbInst::create(block, and2, "i2");
+  dbInst* i3 = dbInst::create(block, and2, "i3");
+
+  using Aps = std::vector<dbAccessPoint*>;
+  auto aps = [](dbInst* inst, const char* term) {
+    return inst->findITerm(term)->getPrefAccessPoints();
+  };
+  EXPECT_EQ(aps(i1, "a"), Aps{});
+
+  i1->findITerm("a")->setAccessPoint(pin_a, ap_a);
+  i2->findITerm("a")->setAccessPoint(pin_a, ap_a);
+  i2->findITerm("b")->setAccessPoint(pin_b, ap_b);
+  EXPECT_EQ(aps(i1, "a"), Aps{ap_a});
+  EXPECT_EQ(aps(i2, "a"), Aps{ap_a});
+  EXPECT_EQ(aps(i2, "b"), Aps{ap_b});
+  EXPECT_EQ(aps(i3, "a"), Aps{});
+
+  // Clearing one terminal leaves the others, and a terminal set afterwards
+  // does not see what was cleared.
+  i1->findITerm("a")->clearPrefAccessPoints();
+  EXPECT_EQ(aps(i1, "a"), Aps{});
+  i3->findITerm("b")->setAccessPoint(pin_b, ap_b);
+  EXPECT_EQ(aps(i3, "b"), Aps{ap_b});
+  EXPECT_EQ(aps(i3, "a"), Aps{});
+  EXPECT_EQ(aps(i2, "a"), Aps{ap_a});
+  EXPECT_EQ(aps(i2, "b"), Aps{ap_b});
+
+  // Destroying an instance leaves the others.
+  dbInst::destroy(i2);
+  i1->findITerm("b")->setAccessPoint(pin_b, ap_b);
+  EXPECT_EQ(aps(i1, "a"), Aps{});
+  EXPECT_EQ(aps(i1, "b"), Aps{ap_b});
+  EXPECT_EQ(aps(i3, "b"), Aps{ap_b});
+  EXPECT_EQ(aps(i3, "a"), Aps{});
+
+  // Read back, every terminal has the same access points.
+  std::stringstream stream;
+  db_->write(stream);
+  dbDatabase* db2 = dbDatabase::create();
+  db2->read(stream);
+  dbBlock* block2 = db2->getChip()->getBlock();
+  auto point = [](const Aps& aps) {
+    std::vector<Point> points;
+    for (dbAccessPoint* ap : aps) {
+      points.push_back(ap->getPoint());
+    }
+    return points;
+  };
+  for (const char* inst : {"i1", "i3"}) {
+    for (const char* term : {"a", "b"}) {
+      EXPECT_EQ(point(aps(block2->findInst(inst), term)),
+                point(aps(block->findInst(inst), term)))
+          << inst << "/" << term;
+    }
+  }
+  EXPECT_EQ(aps(block2->findInst("i1"), "b").size(), 1);
+
+  // Destroying an access point removes it from every terminal that has it.
+  dbAccessPoint* ap_b2 = aps(block2->findInst("i1"), "b")[0];
+  dbAccessPoint::destroy(ap_b2);
+  EXPECT_EQ(aps(block2->findInst("i1"), "b"), Aps{});
+  EXPECT_EQ(aps(block2->findInst("i3"), "b"), Aps{});
+  EXPECT_EQ(aps(block2->findInst("i1"), "a"), Aps{});
+  dbDatabase::destroy(db2);
 }
 
 }  // namespace
