@@ -14,6 +14,7 @@
 
 #include "boost/geometry/geometry.hpp"
 #include "boost/polygon/polygon.hpp"
+#include "db/drObj/drFig.h"
 #include "db/drObj/drNet.h"
 #include "db/drObj/drShape.h"
 #include "db/drObj/drVia.h"
@@ -2406,26 +2407,43 @@ void FlexGCWorker::Impl::checkMetalShape_patchOwner_helper(
     drPatchWire* patch,
     const std::vector<drNet*>* dr_nets)
 {
-  odb::Rect patch_box = patch->getOffsetBox();
+  // The patch abuts the polygon it extends, so touching counts as a hit.
+  const odb::Rect patch_box = patch->getBBox();
+  const frLayerNum layer_num = patch->getLayerNum();
+  auto touches_patch = [&](const drConnFig* fig) {
+    if (fig->typeId() == drcVia) {
+      const auto via = static_cast<const drVia*>(fig);
+      if (via->getViaDef()->getLayer1Num() == layer_num) {
+        return patch_box.intersects(via->getLayer1BBox());
+      }
+      if (via->getViaDef()->getLayer2Num() == layer_num) {
+        return patch_box.intersects(via->getLayer2BBox());
+      }
+      return false;
+    }
+    const auto shape = static_cast<const drShape*>(fig);
+    return shape->getLayerNum() == layer_num
+           && patch_box.intersects(shape->getBBox());
+  };
+  // Prefer the drNet owning the shapes the patch extends; pin boxes are coarse.
   for (drNet* dr_net : *dr_nets) {
-    // check if patch overlaps with some rect of dr_net
-    if (patch_box.overlaps(dr_net->getPinBox())) {
+    for (auto&& conn_fig : dr_net->getRouteConnFigs()) {
+      if (touches_patch(conn_fig.get())) {
+        patch->addToNet(dr_net);
+        return;
+      }
+    }
+    for (auto&& conn_fig : dr_net->getExtConnFigs()) {
+      if (touches_patch(conn_fig.get())) {
+        patch->addToNet(dr_net);
+        return;
+      }
+    }
+  }
+  for (drNet* dr_net : *dr_nets) {
+    if (patch_box.intersects(dr_net->getPinBox())) {
       patch->addToNet(dr_net);
       return;
-    }
-
-    for (auto&& conn_fig : dr_net->getExtConnFigs()) {
-      if (patch_box.overlaps(conn_fig->getBBox())) {
-        patch->addToNet(dr_net);
-        return;
-      }
-    }
-
-    for (auto&& conn_fig : dr_net->getRouteConnFigs()) {
-      if (patch_box.overlaps(conn_fig->getBBox())) {
-        patch->addToNet(dr_net);
-        return;
-      }
     }
   }
 }
