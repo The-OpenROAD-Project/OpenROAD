@@ -13,13 +13,13 @@ tns max -0.420
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
        0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.333 |       -0.4 |      4 | r2/D
-       7* |       0 |       0 |        4 |      0 |     0 |   +10.0% |   -0.128 |       -0.1 |      4 | r2/D
-    final |       0 |       0 |        4 |      0 |     0 |   +10.0% |   -0.128 |       -0.1 |      1 | r2/D
+       6* |       0 |       0 |        3 |      0 |     0 |    +8.7% |   -0.129 |       -0.1 |      4 | r2/D
+    final |       0 |       0 |        3 |      0 |     0 |    +8.7% |   -0.129 |       -0.1 |      1 | r2/D
 ------------------------------------------------------------------------------------------------------------------------------
-[INFO RSZ-0040] Inserted 4 buffers.
+[INFO RSZ-0040] Inserted 3 buffers.
 [WARNING RSZ-0062] Unable to repair all setup violations.
 worst slack max -0.13
-tns max -0.128
+tns max -0.129
 Startpoint: r1 (rising edge-triggered flip-flop clocked by clk)
 Endpoint: r2 (rising edge-triggered flip-flop clocked by clk)
 Path Group: clk
@@ -30,21 +30,21 @@ Path Type: max
    0.000    0.000   clock clk (rise edge)
    0.000    0.000   clock network delay (ideal)
    0.000    0.000 ^ r1/CK (DFF_X1)
-   0.102    0.102 ^ r1/Q (DFF_X1)
-   0.002    0.104 ^ u1/A (BUF_X1)
-   0.043    0.146 ^ u1/Z (BUF_X1)
-   0.002    0.148 ^ u2/A (BUF_X1)
-   0.042    0.190 ^ u2/Z (BUF_X1)
-   0.002    0.192 ^ u3/A (BUF_X1)
-   0.042    0.234 ^ u3/Z (BUF_X1)
-   0.002    0.235 ^ u4/A (BUF_X1)
-   0.042    0.278 ^ u4/Z (BUF_X1)
-   0.002    0.279 ^ u5/A (BUF_X1)
-   0.038    0.317 ^ u5/Z (BUF_X1)
-   0.000    0.317 ^ rebuffer3/A (BUF_X8)
-   0.029    0.346 ^ rebuffer3/Z (BUF_X8)
-   0.040    0.386 ^ r2/D (DFF_X1)
-            0.386   data arrival time
+   0.103    0.103 ^ r1/Q (DFF_X1)
+   0.002    0.105 ^ u1/A (BUF_X1)
+   0.043    0.148 ^ u1/Z (BUF_X1)
+   0.002    0.150 ^ u2/A (BUF_X1)
+   0.042    0.192 ^ u2/Z (BUF_X1)
+   0.002    0.193 ^ u3/A (BUF_X1)
+   0.042    0.235 ^ u3/Z (BUF_X1)
+   0.002    0.237 ^ u4/A (BUF_X1)
+   0.042    0.279 ^ u4/Z (BUF_X1)
+   0.002    0.281 ^ u5/A (BUF_X1)
+   0.038    0.319 ^ u5/Z (BUF_X1)
+   0.000    0.319 ^ rebuffer3/A (BUF_X8)
+   0.029    0.348 ^ rebuffer3/Z (BUF_X8)
+   0.040    0.387 ^ r2/D (DFF_X1)
+            0.387   data arrival time
 
    0.300    0.300   clock clk (rise edge)
    0.000    0.300   clock network delay (ideal)
@@ -54,8 +54,8 @@ Path Type: max
             0.258   data required time
 -----------------------------------------------------------
             0.258   data required time
-           -0.386   data arrival time
+           -0.387   data arrival time
 -----------------------------------------------------------
-           -0.128   slack (VIOLATED)
+           -0.129   slack (VIOLATED)
 
 
