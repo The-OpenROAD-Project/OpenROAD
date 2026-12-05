@@ -226,9 +226,9 @@ class Opendp
   void saveViolations(const std::vector<Node*>& failures,
                       odb::dbMarkerCategory* category,
                       const std::string& violation_type = "") const;
-  void importDb(bool fixed_only = false);
+  void importDb(bool fixed_only = false, bool import_connectivity = false);
   void importClear();
-  void createNetwork(bool fixed_only);
+  void createNetwork(bool fixed_only, bool import_connectivity);
   void createArchitecture();
   void setUpPlacementGroups();
   void adjustNodesOrient();
