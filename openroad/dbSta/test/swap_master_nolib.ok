@@ -7,6 +7,13 @@ Endpoint                               Delay   Delay   Slack
 ------------------------------------------------------------
 r2/D (DFF_X1)                           0.96    0.10    0.86 (MET)
 
+max_delay/setup group clk
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+out (output)                            1.00    0.30    0.70 (MET)
+
 No paths found.
 
 max_delay/setup group clk
@@ -14,5 +21,19 @@ max_delay/setup group clk
                                      Required  Actual
 Endpoint                               Delay   Delay   Slack
 ------------------------------------------------------------
+out (output)                            1.00    0.30    0.70 (MET)
+
+max_delay/setup group clk
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
 r2/D (DFF_X1)                           0.96    0.10    0.86 (MET)
+
+max_delay/setup group clk
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+out (output)                            1.00    0.30    0.70 (MET)
 

@@ -189,6 +189,9 @@ class dbSta : public Sta, public odb::dbDatabaseObserver
   void connectPin(Instance* inst, LibertyPort* port, Net* net) override;
   void disconnectPin(Pin* pin) override;
   void connectModNetPinAfter(const Pin* pin);
+  // Either the instance's cell or to_cell may lack a liberty cell.
+  void replaceCellBefore(const Instance* inst,
+                         const LibertyCell* to_cell) override;
 
   void updateComponentsState() override;
   void registerStaState(dbStaState* state);

@@ -201,6 +201,8 @@ class dbStaCbk : public odb::dbBlockCallBackObj
  private:
   // for inDbInstSwapMasterBefore/inDbInstSwapMasterAfter
   bool swap_master_arcs_equiv_ = false;
+  // Neither the old nor the new master has a liberty cell.
+  bool swap_master_sta_oblivious_ = false;
 
   dbSta* sta_;
   dbNetwork* network_ = nullptr;
@@ -1210,6 +1212,43 @@ void dbSta::replaceCell(Instance* inst, Cell* to_cell, LibertyCell* to_lib_cell)
   network->replaceCell(inst, to_cell);
 }
 
+void dbSta::replaceCellBefore(const Instance* inst, const LibertyCell* to_cell)
+{
+  if (to_cell && network_->libertyCell(inst)) {
+    Sta::replaceCellBefore(inst, to_cell);
+    return;
+  }
+  if (!graph_) {
+    return;
+  }
+  // Sta::replaceCellBefore needs liberty cells on both sides. When one side
+  // has none, every input pin capacitance changes and no arc between pins
+  // survives.
+  std::unique_ptr<InstancePinIterator> pin_iter{network_->pinIterator(inst)};
+  while (pin_iter->hasNext()) {
+    const Pin* pin = pin_iter->next();
+    const PortDirection* dir = network_->direction(pin);
+    Vertex* vertex = nullptr;
+    if (dir->isAnyInput()) {
+      vertex = graph_->pinLoadVertex(pin);
+      if (vertex) {
+        delaysInvalidFromFanin(vertex);
+      }
+    } else if (dir->isAnyOutput()) {
+      vertex = graph_->pinDrvrVertex(pin);
+    }
+    if (vertex) {
+      VertexOutEdgeIterator edge_iter(vertex, graph_);
+      while (edge_iter.hasNext()) {
+        Edge* edge = edge_iter.next();
+        if (!edge->isWire()) {
+          deleteEdge(edge);
+        }
+      }
+    }
+  }
+}
+
 void dbSta::deleteNet(Net* net)
 {
   NetworkEdit* network = networkCmdEdit();
@@ -1461,18 +1500,13 @@ void dbStaCbk::inDbInstSwapMasterBefore(odb::dbInst* inst,
   LibertyCell* from_lib_cell = network_->libertyCell(inst);
   Instance* sta_inst = network_->dbToSta(inst);
 
-  if (!to_lib_cell && !from_lib_cell) {
-    return;  // sta is oblivious
-  }
-
-  if (!to_lib_cell || !from_lib_cell) {
-    // Sta cannot incrementally swap between a liberty cell and a cell without
-    // one, so rebuild the graph.
-    sta_->networkChangedNonSdc();
+  swap_master_sta_oblivious_ = !to_lib_cell && !from_lib_cell;
+  if (swap_master_sta_oblivious_) {
     return;
   }
 
-  swap_master_arcs_equiv_ = sta::equivCellsArcs(from_lib_cell, to_lib_cell);
+  swap_master_arcs_equiv_ = from_lib_cell && to_lib_cell
+                            && sta::equivCellsArcs(from_lib_cell, to_lib_cell);
 
   if (swap_master_arcs_equiv_) {
     sta_->replaceEquivCellBefore(sta_inst, to_lib_cell);
@@ -1483,12 +1517,11 @@ void dbStaCbk::inDbInstSwapMasterBefore(odb::dbInst* inst,
 
 void dbStaCbk::inDbInstSwapMasterAfter(odb::dbInst* inst)
 {
-  Instance* sta_inst = network_->dbToSta(inst);
-
-  if (!network_->libertyCell(sta_inst)) {
-    return;  // sta is oblivious
+  if (swap_master_sta_oblivious_) {
+    return;
   }
 
+  Instance* sta_inst = network_->dbToSta(inst);
   if (swap_master_arcs_equiv_) {
     sta_->replaceEquivCellAfter(sta_inst);
   } else {
