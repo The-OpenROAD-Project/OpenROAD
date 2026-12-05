@@ -3561,8 +3561,10 @@ dbNet* dbNetwork::flatNetForConnect(const Net* net) const
 {
   dbNet* dnet = staToDb(net);
   if (!dnet) {
-    logger_->error(
-        ORD, 2064, "connect: net {} is not a flat net.", pathName(net));
+    logger_->error(ORD,
+                   2064,
+                   "connect: net {} is not a flat net.",
+                   net ? pathName(net) : "(null)");
   }
   return dnet;
 }
