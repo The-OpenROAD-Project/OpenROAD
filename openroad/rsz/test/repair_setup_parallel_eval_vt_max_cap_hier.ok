@@ -1,0 +1,45 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0227] LEF file: repair_setup_parallel_eval_mbff.lef, created 2 library cells
+[WARNING ORD-0011] Hierarchical flow (-hier) is currently in development and may cause multiple issues. Do not use in production environments.
+[WARNING IFP-0028] Core area lower left (1.000, 1.000) snapped to (1.140, 1.400).
+[INFO IFP-0001] Added 12 rows of 94 site FreePDK45_38x28_10R_NP_162NW_34O.
+[INFO IFP-0100] Die BBox:  (  0.000  0.000 ) ( 20.000 20.000 ) um
+[INFO IFP-0101] Core BBox: (  1.140  1.400 ) ( 19.000 18.200 ) um
+[INFO IFP-0102] Core area:                          300.048 um^2
+[INFO IFP-0103] Total instances area:                 9.842 um^2
+[INFO IFP-0104] Effective utilization:                0.033
+[INFO IFP-0105] Number of instances:                      3
+u/ff: MBFF_X1
+v/ff: MBFF_X1
+Net shared
+ Pin capacitance: 2.00
+ Wire capacitance: 0.42
+ Total capacitance: 2.42
+ Number of drivers: 1
+ Number of loads: 2
+ Number of pins: 3
+
+Driver pins
+ drv/Z output (BUF_X1) (3, 6)
+
+Load pins
+ u/ff/D0 input (MBFF_X1) 1.00 (4, 3)
+ v/ff/D0 input (MBFF_X1) 1.00 (7, 3)
+
+u/ff: MBFF_X1
+v/ff: MBFF_X1_L
+Net shared
+ Pin capacitance: 5.00
+ Wire capacitance: 0.42
+ Total capacitance: 5.42
+ Number of drivers: 1
+ Number of loads: 2
+ Number of pins: 3
+
+Driver pins
+ drv/Z output (BUF_X1) (3, 6)
+
+Load pins
+ u/ff/D0 input (MBFF_X1) 1.00 (4, 3)
+ v/ff/D0 input (MBFF_X1_L) 4.00 (7, 3)
+
