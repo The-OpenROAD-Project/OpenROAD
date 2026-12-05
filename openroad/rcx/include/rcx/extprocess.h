@@ -442,12 +442,12 @@ class extProcess
   bool getThickVarFlag();
 
  private:
-  utl::Logger* logger_;
+  utl::Logger* logger_ = nullptr;
 
-  uint32_t _condctorCnt;
-  uint32_t _dielectricCnt;
-  bool _maxMinFlag;
-  bool _thickVarFlag;
+  uint32_t _condctorCnt = 0;
+  uint32_t _dielectricCnt = 0;
+  bool _maxMinFlag = false;
+  bool _thickVarFlag = false;
   Array1D<extConductor*>* _condTable;
   Array1D<extDielectric*>* _dielTable;
   Array1D<extMasterConductor*>* _masterConductorTable;
