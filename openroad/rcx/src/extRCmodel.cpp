@@ -2299,17 +2299,21 @@ void extRCModel::setProcess(extProcess* p)
 // extMetRCTable holds one RC model per process corner
 void extRCModel::createModelTable(uint32_t n, uint32_t layerCnt)
 {
+  // Leave the object destructible if an allocation below throws.
   for (uint32_t ii = 0; ii < _modelCnt; ii++) {
     delete _modelTable[ii];
   }
   delete[] _modelTable;
+  _modelTable = nullptr;
+  _modelCnt = 0;
   delete _dataRateTable;
+  _dataRateTable = nullptr;
 
   _layerCnt = layerCnt;
-  _modelCnt = n;
 
-  _dataRateTable = new Array1D<double>(_modelCnt);
-  _modelTable = new extMetRCTable*[_modelCnt];
+  _dataRateTable = new Array1D<double>(n);
+  _modelTable = new extMetRCTable* [n] {};
+  _modelCnt = n;
   for (uint32_t jj = 0; jj < _modelCnt; jj++) {
     _modelTable[jj]
         = new extMetRCTable(_layerCnt, _rcPoolPtr, logger_, OUReverseOrder_);
