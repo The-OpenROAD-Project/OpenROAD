@@ -205,7 +205,7 @@ static bool isMovableIoPin(const Pin* pin, bool place_ios_mode)
 
 namespace {
 // Per-thread B2B buffers merged in thread order for deterministic assembly.
-struct AxisAccum
+struct alignas(64) AxisAccum
 {
   std::vector<T> triplets;
   std::vector<std::pair<int, float>> rhs;
