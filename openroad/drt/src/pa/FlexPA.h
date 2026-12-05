@@ -30,7 +30,6 @@
 #include "frDesign.h"
 #include "odb/db.h"
 #include "pa/FlexPA_unique.h"
-namespace gtl = boost::polygon;
 
 namespace odb {
 class dbDatabase;
@@ -45,6 +44,7 @@ class access;
 }
 
 namespace drt {
+namespace gtl = boost::polygon;
 // not default via, upperWidth, lowerWidth, not align upper, upperArea,
 // lowerArea, not align lower
 using ViaRawPriorityTuple
@@ -761,13 +761,18 @@ class FlexPA
    * @param unique_inst unique inst
    * @param use_x whether the x or y average coordinate of the access points of
    * a pin will be used for sorting it.
+   * @param allow_planar when true, access points with valid planar access do
+   * not require placing an up-via during pattern DRC checking.
    *
    * @returns the number of access patterns found.
    */
-  int prepPatternInstHelper(frInst* unique_inst, bool use_x);
+  int prepPatternInstHelper(frInst* unique_inst,
+                            bool use_x,
+                            bool allow_planar = false);
 
   int genPatterns(frInst* unique_inst,
-                  const std::vector<std::pair<frMPin*, frInstTerm*>>& pins);
+                  const std::vector<std::pair<frMPin*, frInstTerm*>>& pins,
+                  bool allow_planar = false);
 
   int genPatternsHelper(
       frInst* unique_inst,
@@ -775,7 +780,8 @@ class FlexPA
       std::set<std::vector<int>>& inst_access_patterns,
       std::set<std::pair<int, int>>& used_access_points,
       std::set<std::pair<int, int>>& viol_access_points,
-      int max_access_point_size);
+      int max_access_point_size,
+      bool allow_planar = false);
 
   /**
    * @brief Initializes the nodes' data structures that will be used to solve
@@ -806,7 +812,8 @@ class FlexPA
       std::vector<int>& vio_edges,
       const std::set<std::pair<int, int>>& used_access_points,
       const std::set<std::pair<int, int>>& viol_access_points,
-      int max_access_point_size);
+      int max_access_point_size,
+      bool allow_planar = false);
 
   /**
    * @brief Determines the edge cost between two DP nodes
@@ -818,7 +825,8 @@ class FlexPA
                   std::vector<int>& vio_edges,
                   const std::set<std::pair<int, int>>& used_access_points,
                   const std::set<std::pair<int, int>>& viol_access_points,
-                  int max_access_point_size);
+                  int max_access_point_size,
+                  bool allow_planar = false);
 
   /**
    * @brief Extracts the access patterns given the graph nodes composing the
@@ -849,7 +857,8 @@ class FlexPA
       std::set<std::vector<int>>& inst_access_patterns,
       std::set<std::pair<int, int>>& used_access_points,
       std::set<std::pair<int, int>>& viol_access_points,
-      int max_access_point_size);
+      int max_access_point_size,
+      bool allow_planar = false);
 
   /**
    * @brief Auxilary function for debugging
