@@ -503,17 +503,6 @@ float extMeasureRC::weightedFringe(extDistRC* rc1,
     float delta = wfr - fr;
     if (delta > 0) {
       return delta;
-      const int dist_ratio = rc2->getSep() / rc1->getSep();
-      if (dist_ratio > 3) {
-        fr = delta;
-      } else {
-        fr = delta / 2;
-      }
-
-      // fr= 0.75 * delta;
-      // fr= 0.25 * delta;
-      return fr;
-      // _useWeighted= true;
     }
   }
   return 0;

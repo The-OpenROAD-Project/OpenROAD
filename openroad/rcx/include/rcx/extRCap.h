@@ -2042,7 +2042,6 @@ class extMain
   uint32_t getResCapTable();
   double getLoCoupling();
   void ccReportProgress();
-  void measureRC(CoupleOptions& options);
   void updateTotalRes(odb::dbRSeg* rseg1,
                       odb::dbRSeg* rseg2,
                       extMeasure* m,

@@ -107,57 +107,58 @@ uint32_t extSolverGen::widthsSpacingsLoop(uint32_t diagMet)
   if (top_ext != 0.0 || bot_ext != 0.0) {
     _metExtFlag = true;
   }
-  for (float mult_w : _widthMultTable) {
-    float w = mult_w * min_width;
+  // Only the first width multiplier is measured.
+  if (_widthMultTable.empty()) {
+    return 0;
+  }
+  float w = _widthMultTable[0] * min_width;
 
-    double top_width = w + 2 * top_ext;
-    // double top_widthR = w + 2 * top_ext;
-    double bot_width = w + 2 * bot_ext;
-    double thickness = t;
-    // double bot_widthR = w + 2 * bot_ext;
-    // double thicknessR = t;
+  double top_width = w + 2 * top_ext;
+  // double top_widthR = w + 2 * top_ext;
+  double bot_width = w + 2 * bot_ext;
+  double thickness = t;
+  // double bot_widthR = w + 2 * bot_ext;
+  // double thicknessR = t;
 
-    if (diagMet == 0) {
-      for (uint32_t jj = 0; jj < _spaceMultTable.size(); jj++) {
+  if (diagMet == 0) {
+    for (uint32_t jj = 0; jj < _spaceMultTable.size(); jj++) {
+      float mult_s = _spaceMultTable[jj];
+      float s = mult_s * min_spacing;
+
+      setTargetParams(w, s, 0.0, t, h);
+      measurePatternVar_3D(
+          _met, top_width, bot_width, thickness, _wireCnt, nullptr);
+
+      cnt++;
+      if (jj == 0 && _overMet <= 0 && _underMet == 0) {
+        calcResistance(ro, w, s, _len * w, top_width, bot_width, thickness);
+      }
+      if (_wireCnt == 1) {
+        break;
+      }
+    }
+  } else {
+    uint32_t scnt = 3;  // First 3 spacings from the spacing table
+    for (uint32_t kk = 0; kk < diagSpaceCnt; kk++) {
+      float mult_s = diagSpaceMultipliers[kk];
+      float diag_s = mult_s * (diag_min_spacing + diag_min_width);
+
+      for (uint32_t jj = 0; jj < scnt; jj++) {
         float mult_s = _spaceMultTable[jj];
         float s = mult_s * min_spacing;
 
-        setTargetParams(w, s, 0.0, t, h);
+        setTargetParams(w, s, 0.0, t, h, diag_min_width, diag_s);
         measurePatternVar_3D(
             _met, top_width, bot_width, thickness, _wireCnt, nullptr);
-
         cnt++;
-        if (jj == 0 && _overMet <= 0 && _underMet == 0) {
-          calcResistance(ro, w, s, _len * w, top_width, bot_width, thickness);
-        }
         if (_wireCnt == 1) {
           break;
         }
       }
-    } else {
-      uint32_t scnt = 3;  // First 3 spacings from the spacing table
-      for (uint32_t kk = 0; kk < diagSpaceCnt; kk++) {
-        float mult_s = diagSpaceMultipliers[kk];
-        float diag_s = mult_s * (diag_min_spacing + diag_min_width);
-
-        for (uint32_t jj = 0; jj < scnt; jj++) {
-          float mult_s = _spaceMultTable[jj];
-          float s = mult_s * min_spacing;
-
-          setTargetParams(w, s, 0.0, t, h, diag_min_width, diag_s);
-          measurePatternVar_3D(
-              _met, top_width, bot_width, thickness, _wireCnt, nullptr);
-          cnt++;
-          if (_wireCnt == 1) {
-            break;
-          }
-        }
-        if (_wireCnt == 1) {
-          break;
-        }
+      if (_wireCnt == 1) {
+        break;
       }
     }
-    return cnt;
   }
   return cnt;
 }

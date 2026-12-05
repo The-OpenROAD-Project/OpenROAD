@@ -1202,27 +1202,6 @@ void extMasterConductor::reset(double height,
   //_loLeft[2]= height;
   //_loRight[2]= height;
 }
-double extMasterConductor::writeRaphaelBox(FILE* fp,
-                                           uint32_t wireNum,
-                                           double width,
-                                           double X,
-                                           double volt)
-{
-  return writeRaphaelPoly(fp, wireNum, width, X, volt);
-
-  fprintf(fp, "BOX NAME=");
-  writeBoxName(fp, wireNum);
-
-  fprintf(fp,
-          " CX=%g; CY=%g; W=%g; H=%g; VOLT=%g\n",
-          X,
-          _loLeft[2],
-          width,
-          _hiLeft[2] - _loLeft[2],
-          volt);
-
-  return X + width;
-}
 void extMasterConductor::writeRaphaelPointXY(FILE* fp, double X, double Y)
 {
   fprintf(fp, "  %6.3f,%6.3f ; ", X, Y);
@@ -1950,16 +1929,10 @@ int extVarTable::readWidthSpacing2D(Parser* parser,
                                     const char* keyword3,
                                     const char* key4)
 {
-  uint32_t debug = 0;
-
   if (strcmp("}", parser->get(0)) == 0) {
     return -1;
   }
   _width = readDoubleArray(parser, keyword1);
-
-  if (debug > 0) {
-    printOneLine(stdout, _width, keyword1, "\n");
-  }
 
   if (!(parser->parseNextLine() > 0)) {
     return -1;
@@ -1973,17 +1946,10 @@ int extVarTable::readWidthSpacing2D(Parser* parser,
     for (uint32_t jj = 0; jj < _density->getCnt(); jj++) {
       _vTable[jj] = new Array1D<double>(_width->getCnt());
     }
-    if (debug > 0) {
-      printOneLine(stdout, _space, keyword2, "\n");
-      printOneLine(stdout, _density, keyword2, "\n");
-    }
   }
   if (strcmp("P", keyword2) == 0) {
     _p = readDoubleArray(parser, keyword2);
     _rowCnt = 1;
-    if (debug > 0) {
-      printOneLine(stdout, _p, keyword2, "\n");
-    }
   }
 
   if (!(parser->parseNextLine() > 0)) {
@@ -2006,9 +1972,6 @@ int extVarTable::readWidthSpacing2D(Parser* parser,
     }
     if (_space != nullptr) {
       _vTable[ii++] = readDoubleArray(parser, nullptr);
-      if (debug > 0) {
-        printOneLine(stdout, _vTable[ii - 1], nullptr, "\n");
-      }
     } else {
       ii++;
       for (int jj = 0; jj < parser->getWordCnt(); jj++) {
@@ -2016,14 +1979,6 @@ int extVarTable::readWidthSpacing2D(Parser* parser,
       }
     }
   }
-  if (debug > 0) {
-    if (_density != nullptr) {
-      for (uint32_t jj = 0; jj < _density->getCnt(); jj++) {
-        printOneLine(stdout, _vTable[jj], nullptr, "\n");
-      }
-    }
-  }
-
   if (_space != nullptr) {
     _rowCnt = ii;
   } else {

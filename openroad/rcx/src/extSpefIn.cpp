@@ -866,9 +866,6 @@ dbNet* extSpef::getDbNet(uint32_t* id, const uint32_t spefId)
     }
     runcnt++;
   }
-  if (net) {
-    return net;
-  }
   ii = jj = 0;
   while (netName[ii] != '\0')  // m_map type 2
   {
@@ -1290,35 +1287,8 @@ uint32_t extSpef::diffGndCap(dbNet* net,
     double refCap = scale_factors_.capacitance * _nodeParser->getDouble(ii);
     _netGndCapTable[ii] += refCap;
   }
-  return 0;  // TODO - have to get cap from Rseg!
-
-  if (capId <= 0) {
-    return 0;
-  }
-
-  dbCapNode* cap = dbCapNode::getCapNode(_cornerBlock, capId);
-  if (_readAllCorners) {
-    for (uint32_t ii = 0; ii < capCnt; ii++) {
-      double dbCap = cap->getCapacitance(ii);
-
-      if ((dbCap == 0.0) && (_netGndCapTable[ii] == 0.0)) {
-        continue;
-      }
-
-      printDiff(net, dbCap, _netGndCapTable[ii], "gndCapNode", ii, capId);
-    }
-  } else {
-    if ((cap->getCapacitance(_db_ext_corner) != 0.0)
-        || (_netGndCapTable[_in_spef_corner] != 0.0)) {
-      printDiff(net,
-                cap->getCapacitance(_db_ext_corner),
-                _netGndCapTable[_in_spef_corner],
-                "gndCap",
-                _db_ext_corner,
-                capId);
-    }
-  }
-  return capCnt;
+  // TODO: compare against the db cap once it can be read from the RSeg.
+  return 0;
 }
 
 uint32_t extSpef::getNetLW(dbNet* net, uint32_t& w)
