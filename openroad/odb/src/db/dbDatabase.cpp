@@ -577,52 +577,9 @@ _dbDatabase::~_dbDatabase()
 // This constructor is used by dbDatabase::clear(), so the unique-id is
 // reset.
 //
-_dbDatabase::_dbDatabase(_dbDatabase* /* unused: db */, int id)
+_dbDatabase::_dbDatabase(_dbDatabase* db, int id) : _dbDatabase(db)
 {
-  magic1_ = kMagic1;
-  magic2_ = kMagic2;
-  schema_major_ = kSchemaMajor;
-  schema_minor_ = kSchemaMinor;
-  master_id_ = 0;
-  logger_ = nullptr;
   unique_id_ = id;
-  dbu_per_micron_ = 0;
-  hierarchy_ = false;
-
-  chip_tbl_ = new dbTable<_dbChip, 2>(
-      this, this, &_dbDatabase::getObjectTable, dbChipObj);
-
-  gds_lib_tbl_ = new dbTable<_dbGDSLib, 2>(
-      this, this, &_dbDatabase::getObjectTable, dbGdsLibObj);
-
-  tech_tbl_ = new dbTable<_dbTech, 2>(
-      this, this, &_dbDatabase::getObjectTable, dbTechObj);
-
-  lib_tbl_
-      = new dbTable<_dbLib>(this, this, &_dbDatabase::getObjectTable, dbLibObj);
-
-  prop_tbl_ = new dbTable<_dbProperty>(
-      this, this, &_dbDatabase::getObjectTable, dbPropertyObj);
-
-  name_cache_ = new _dbNameCache(this, this, &_dbDatabase::getObjectTable);
-
-  prop_itr_ = new dbPropertyItr(prop_tbl_);
-
-  chip_inst_itr_ = new dbChipInstItr(chip_inst_tbl_);
-
-  chip_region_inst_itr_ = new dbChipRegionInstItr(chip_region_inst_tbl_);
-
-  chip_conn_itr_ = new dbChipConnItr(chip_conn_tbl_);
-
-  chip_bump_inst_itr_ = new dbChipBumpInstItr(chip_bump_inst_tbl_);
-
-  chip_net_itr_ = new dbChipNetItr(chip_net_tbl_);
-
-  unfolded_region_itr_
-      = new dbUnfoldedChipRegionInstItr(unfolded_chip_region_inst_tbl_);
-
-  unfolded_bump_itr_
-      = new dbUnfoldedChipBumpInstItr(unfolded_chip_bump_inst_tbl_);
 }
 
 utl::Logger* _dbDatabase::getLogger() const
@@ -1116,8 +1073,10 @@ dbDatabase* dbDatabase::create()
 void dbDatabase::clear()
 {
   _dbDatabase* db = impl(this);
-  int id = db->unique_id_;
+  const int id = db->unique_id_;
+  utl::Logger* logger = db->logger_;
   _dbObject::reconstruct(db, db, id);
+  db->logger_ = logger;
 }
 
 void dbDatabase::destroy(dbDatabase* db)

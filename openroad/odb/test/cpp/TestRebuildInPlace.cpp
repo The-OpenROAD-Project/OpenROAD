@@ -56,5 +56,36 @@ TEST_F(SimpleDbFixture, RecreateAntennaRuleKeepsId)
   EXPECT_EQ(rule->getId(), id);
 }
 
+// Clearing rebuilds the database in place; it must come back empty with
+// every table usable and keep its id and logger.
+TEST_F(SimpleDbFixture, DatabaseClearLeavesUsableDb)
+{
+  createSimpleDB();
+  dbDatabase* db = db_.get();
+  const uint32_t id = db->getId();
+
+  db->clear();
+
+  EXPECT_EQ(db->getId(), id);
+  EXPECT_EQ(db->getChip(), nullptr);
+  EXPECT_TRUE(db->getLibs().empty());
+  EXPECT_TRUE(db->getTechs().empty());
+  EXPECT_TRUE(db->getChipInsts().empty());
+  EXPECT_TRUE(db->getAlignmentMarkerRules().empty());
+
+  dbTech* tech = dbTech::create(db, "tech");
+  dbChip* chip = dbChip::create(db, tech, "top");
+  EXPECT_EQ(db->findChip("top"), chip);
+
+  // clear() keeps the installed logger rather than the default one.
+  dbTechLayer::create(tech, "poly", dbTechLayerType::MASTERSLICE);
+  const int warnings_before = logger_.getWarningCount();
+  tech->checkLayer(/*typeChk=*/true, false, false, false);
+  EXPECT_EQ(logger_.getWarningCount(), warnings_before + 1);
+
+  dbBlock::create(chip, "top");
+  EXPECT_NE(chip->getBlock(), nullptr);
+}
+
 }  // namespace
 }  // namespace odb
