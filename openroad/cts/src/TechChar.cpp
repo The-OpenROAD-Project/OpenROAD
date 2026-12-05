@@ -1271,12 +1271,17 @@ std::vector<TechChar::SolutionData> TechChar::createPatterns(
     const std::bitset<5> solutionCounter(solutionCounterInt);
     int wireCounter = 0;
     SolutionData topology;
+    const std::string topoBlockName = "topo_" + std::to_string(setupWirelength)
+                                      + "_" + solutionCounter.to_string();
+    odb::dbBlock* topoBlock
+        = odb::dbBlock::create(charBlock_, topoBlockName.c_str());
+    topology.block = topoBlock;
     // Creates the starting net.
     const std::string netName = fmt::format("net_{}_{}_{}",
                                             setupWirelength,
                                             solutionCounter.to_string(),
                                             wireCounter);
-    net = odb::dbNet::create(charBlock_, netName.c_str());
+    net = odb::dbNet::create(topoBlock, netName.c_str());
     odb::dbWire::create(net);
     net->setSigType(odb::dbSigType::SIGNAL);
     // Creates the input port.
@@ -1316,7 +1321,7 @@ std::vector<TechChar::SolutionData> TechChar::createPatterns(
                   , bufName, nodeIndex, solutionCounterInt);
         // clang-format on
         odb::dbInst* bufInstance
-            = odb::dbInst::create(charBlock_, charBuf_, bufName.c_str());
+            = odb::dbInst::create(topoBlock, charBuf_, bufName.c_str());
         odb::dbITerm* bufInstanceInPin = bufInstance->getITerm(charBufIn_);
         odb::dbITerm* bufInstanceOutPin = bufInstance->getITerm(charBufOut_);
         bufInstanceInPin->connect(net);
@@ -1330,7 +1335,7 @@ std::vector<TechChar::SolutionData> TechChar::createPatterns(
                                                 setupWirelength,
                                                 solutionCounter.to_string(),
                                                 wireCounter);
-        net = odb::dbNet::create(charBlock_, netName.c_str());
+        net = odb::dbNet::create(topoBlock, netName.c_str());
         odb::dbWire::create(net);
         bufInstanceOutPin->connect(net);
         net->setSigType(odb::dbSigType::SIGNAL);
@@ -1372,12 +1377,12 @@ std::vector<TechChar::SolutionData> TechChar::createPatterns(
   return topologiesVector;
 }
 
-void TechChar::createStaInstance()
+void TechChar::createStaInstance(odb::dbBlock* block)
 {
   // Creates a new OpenSTA instance that is used only for the
-  // characterization. Creates the new instance based on the charcterization
+  // characterization. Creates the new instance based on the characterization
   // block.
-  openStaChar_ = openSta_->makeBlockSta(charBlock_);
+  openStaChar_ = openSta_->makeBlockSta(block);
 
   // Create the same scenes in the same order, this will make liberty indices
   // line up and allow sharing the library between the two dbSta instances
@@ -1392,76 +1397,71 @@ void TechChar::createStaInstance()
   charCorner_ = openStaChar_->cmdScene();
 }
 
-void TechChar::setParasitics(
-    const std::vector<TechChar::SolutionData>& topologiesVector,
-    unsigned setupWirelength)
+void TechChar::setParasitics(const TechChar::SolutionData& solution,
+                             unsigned setupWirelength)
 {
-  // For each topology...
-  for (const SolutionData& solution : topologiesVector) {
-    // For each net in the topolgy -> set the parasitics.
-    for (unsigned netIndex = 0; netIndex < solution.netVector.size();
-         ++netIndex) {
-      // Gets the ITerms (instance pins) and BTerms (other high-level pins)
-      // from the current net.
-      odb::dbNet* net = solution.netVector[netIndex];
-      const unsigned nodesWithoutBuf = solution.nodesWithoutBufVector[netIndex];
-      odb::dbBTerm* inBTerm = solution.inPort->getBTerm();
-      odb::dbBTerm* outBTerm = solution.outPort->getBTerm();
-      odb::dbSet<odb::dbBTerm> netBTerms = net->getBTerms();
-      odb::dbSet<odb::dbITerm> netITerms = net->getITerms();
-      sta::Pin* firstPin = nullptr;
-      sta::Pin* lastPin = nullptr;
-      // Gets the sta::Pin from the beginning and end of the net.
-      if (netBTerms.size() > 1) {  // Parasitics for a purewire segment.
-                                   // First and last pin are already available.
-        firstPin = db_network_->dbToSta(inBTerm);
-        lastPin = db_network_->dbToSta(outBTerm);
-      } else if (netBTerms.size()
-                 == 1) {  // Parasitics for the end/start of a net.
-                          // One Port and one instance pin.
-        odb::dbBTerm* netBTerm = net->get1stBTerm();
-        odb::dbITerm* netITerm = net->get1stITerm();
-        if (netBTerm == inBTerm) {
-          firstPin = db_network_->dbToSta(netBTerm);
-          lastPin = db_network_->dbToSta(netITerm);
-        } else {
-          firstPin = db_network_->dbToSta(netITerm);
-          lastPin = db_network_->dbToSta(netBTerm);
-        }
-      } else {  // Parasitics for a net that is between two buffers. Need to
-                // iterate over the net ITerms.
-        for (odb::dbITerm* iterm : netITerms) {
-          if (iterm != nullptr) {
-            if (iterm->getIoType() == odb::dbIoType::INPUT) {
-              lastPin = db_network_->dbToSta(iterm);
-            }
+  // For each net in the topology -> set the parasitics.
+  for (unsigned netIndex = 0; netIndex < solution.netVector.size();
+       ++netIndex) {
+    // Gets the ITerms (instance pins) and BTerms (other high-level pins)
+    // from the current net.
+    odb::dbNet* net = solution.netVector[netIndex];
+    const unsigned nodesWithoutBuf = solution.nodesWithoutBufVector[netIndex];
+    odb::dbBTerm* inBTerm = solution.inPort->getBTerm();
+    odb::dbBTerm* outBTerm = solution.outPort->getBTerm();
+    odb::dbSet<odb::dbBTerm> netBTerms = net->getBTerms();
+    odb::dbSet<odb::dbITerm> netITerms = net->getITerms();
+    sta::Pin* firstPin = nullptr;
+    sta::Pin* lastPin = nullptr;
+    // Gets the sta::Pin from the beginning and end of the net.
+    if (netBTerms.size() > 1) {  // Parasitics for a purewire segment.
+                                 // First and last pin are already available.
+      firstPin = db_network_->dbToSta(inBTerm);
+      lastPin = db_network_->dbToSta(outBTerm);
+    } else if (netBTerms.size() == 1) {  // Parasitics for the end/start of a
+                                         // net. One Port and one instance pin.
+      odb::dbBTerm* netBTerm = net->get1stBTerm();
+      odb::dbITerm* netITerm = net->get1stITerm();
+      if (netBTerm == inBTerm) {
+        firstPin = db_network_->dbToSta(netBTerm);
+        lastPin = db_network_->dbToSta(netITerm);
+      } else {
+        firstPin = db_network_->dbToSta(netITerm);
+        lastPin = db_network_->dbToSta(netBTerm);
+      }
+    } else {  // Parasitics for a net that is between two buffers. Need to
+              // iterate over the net ITerms.
+      for (odb::dbITerm* iterm : netITerms) {
+        if (iterm != nullptr) {
+          if (iterm->getIoType() == odb::dbIoType::INPUT) {
+            lastPin = db_network_->dbToSta(iterm);
+          }
 
-            if (iterm->getIoType() == odb::dbIoType::OUTPUT) {
-              firstPin = db_network_->dbToSta(iterm);
-            }
+          if (iterm->getIoType() == odb::dbIoType::OUTPUT) {
+            firstPin = db_network_->dbToSta(iterm);
+          }
 
-            if (firstPin != nullptr && lastPin != nullptr) {
-              break;
-            }
+          if (firstPin != nullptr && lastPin != nullptr) {
+            break;
           }
         }
       }
-      // Sets the Pi and Elmore information.
-      const unsigned charUnit = options_->getWireSegmentUnit();
-      const double wire_cap = nodesWithoutBuf * charUnit * capPerDBU_;
-      const double wire_res = nodesWithoutBuf * charUnit * resPerDBU_;
-      openStaChar_->makePiElmore(firstPin,
-                                 sta::RiseFall::rise(),
-                                 sta::MinMaxAll::all(),
-                                 wire_cap / 2,
-                                 wire_res,
-                                 wire_cap / 2);
-      openStaChar_->setElmore(firstPin,
-                              lastPin,
-                              sta::RiseFall::rise(),
-                              sta::MinMaxAll::all(),
-                              wire_res * wire_cap);
     }
+    // Sets the Pi and Elmore information.
+    const unsigned charUnit = options_->getWireSegmentUnit();
+    const double wire_cap = nodesWithoutBuf * charUnit * capPerDBU_;
+    const double wire_res = nodesWithoutBuf * charUnit * resPerDBU_;
+    openStaChar_->makePiElmore(firstPin,
+                               sta::RiseFall::rise(),
+                               sta::MinMaxAll::all(),
+                               wire_cap / 2,
+                               wire_res,
+                               wire_cap / 2);
+    openStaChar_->setElmore(firstPin,
+                            lastPin,
+                            sta::RiseFall::rise(),
+                            sta::MinMaxAll::all(),
+                            wire_res * wire_cap);
   }
 }
 
@@ -1888,19 +1888,33 @@ void TechChar::create()
         logger_, CTS, "tech char", 1, "Wirelength = {}", setupWirelength);
     std::vector<SolutionData> topologiesVector
         = createPatterns(setupWirelength);
-    // Creates an OpenSTA instance.
-    createStaInstance();
-    // Setup of the parasitics for each net.
-    setParasitics(topologiesVector, setupWirelength);
-    // For each topology...
-    sta::Graph* graph = openStaChar_->ensureGraph();
+    // For each topology, characterize it in its own OpenSTA instance so
+    // power/activity recomputation only visits this topology's buffers.
     int topoIndex = 0;
-    for (SolutionData solution : topologiesVector) {
+    for (SolutionData& solution : topologiesVector) {
       // clang-format off
       debugPrint(logger_, CTS, "tech char", 1, "*genrate combinations for "
                  "topology: {} of {}", topoIndex + 1, topologiesVector.size());
       // clang-format on
       topoIndex++;
+      // clang-format off
+      debugPrint(logger_, CTS, "tech char", 1, "*# bufs = {}; "
+                 "# nodes with buf = {}",
+                 masterNames_.size(), solution.instVector.size());
+      // clang-format on
+      // For each possible buffer combination (different sizes).
+      unsigned buffersCombinations
+          = getBufferingCombo(masterNames_.size(), solution.instVector.size());
+
+      if (buffersCombinations == 0) {
+        odb::dbBlock::destroy(solution.block);
+        continue;
+      }
+
+      createStaInstance(solution.block);
+      setParasitics(solution, setupWirelength);
+      sta::Graph* graph = openStaChar_->ensureGraph();
+
       // Gets the input and output port (as terms, pins and vertices).
       odb::dbBTerm* inBTerm = solution.inPort->getBTerm();
       odb::dbBTerm* outBTerm = solution.outPort->getBTerm();
@@ -1933,19 +1947,6 @@ void TechChar::create()
                                  r1,
                                  c1,
                                  piExists);
-
-      // clang-format off
-      debugPrint(logger_, CTS, "tech char", 1, "*# bufs = {}; "
-                 "# nodes with buf = {}",
-                 masterNames_.size(), solution.instVector.size());
-      // clang-format on
-      // For each possible buffer combination (different sizes).
-      unsigned buffersCombinations
-          = getBufferingCombo(masterNames_.size(), solution.instVector.size());
-
-      if (buffersCombinations == 0) {
-        continue;
-      }
 
       do {
         // For each possible load.
@@ -2019,8 +2020,10 @@ void TechChar::create()
         // once.
         buffersCombinations--;
       } while (buffersCombinations != 0);
+
+      openStaChar_.reset(nullptr);
+      odb::dbBlock::destroy(solution.block);
     }
-    openStaChar_.reset(nullptr);
   }
   if (logger_->debugCheck(utl::CTS, "tech char", 1)) {
     logger_->info(

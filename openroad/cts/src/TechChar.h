@@ -190,6 +190,7 @@ class TechChar
   // characterization segment. Ports, insts, nets...
   struct SolutionData
   {
+    odb::dbBlock* block = nullptr;
     std::vector<odb::dbNet*> netVector;
     std::vector<unsigned int> nodesWithoutBufVector;
     odb::dbBPin* inPort;
@@ -279,9 +280,8 @@ class TechChar
   std::vector<float>::iterator smallestDiffIter(std::vector<float>& values);
   std::vector<float>::iterator largestDiffIter(std::vector<float>& values);
   std::vector<SolutionData> createPatterns(unsigned setupWirelength);
-  void createStaInstance();
-  void setParasitics(const std::vector<SolutionData>& topologiesVector,
-                     unsigned setupWirelength);
+  void createStaInstance(odb::dbBlock* block);
+  void setParasitics(const SolutionData& solution, unsigned setupWirelength);
   ResultData computeTopologyResults(const SolutionData& solution,
                                     sta::Vertex* outPinVert,
                                     float load,
