@@ -610,11 +610,6 @@ odb::dbNet* dbCreateNetUtil::createNetSingleWire(const char* netName,
   dbWireEncoder encoder;
   encoder.begin(dbWire::create(net));
 
-  // 0 is not a valid value, and is the same as no color.
-  if (color != 0) {
-    encoder.setColor(color);
-  }
-
   if (rule == nullptr) {
     encoder.newPath(layer, dbWireType::ROUTED);
   } else {
@@ -627,6 +622,11 @@ odb::dbNet* dbCreateNetUtil::createNetSingleWire(const char* netName,
     encoder.addBTerm(blutrms.first);
   }
 
+  // A mask color applies to the segment ending at the next point.
+  // 0 is not a valid value, and is the same as no color.
+  if (color != 0) {
+    encoder.setColor(color);
+  }
   encoder.addPoint(p1.x(), p1.y(), 0);
 
   if (!skipBterms) {
