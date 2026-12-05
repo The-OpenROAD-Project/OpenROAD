@@ -623,13 +623,6 @@ void PlaceOptions::validate(utl::Logger* logger)
 
   val.check_positive(
       "routability_target_rc_metric", routabilityTargetRcMetric, 412);
-  val.check_range("routability_snapshot_overflow",
-                  routabilitySnapshotOverflow,
-                  0.0f,
-                  1.0f,
-                  413);
-  val.check_range(
-      "routability_check_overflow", routabilityCheckOverflow, 0.0f, 1.0f, 414);
   val.check_range(
       "routability_max_density", routabilityMaxDensity, 0.0f, 1.0f, 415);
   val.check_positive(
@@ -638,13 +631,6 @@ void PlaceOptions::validate(utl::Logger* logger)
       "routability_max_inflation_ratio", routabilityMaxInflationRatio, 417);
   val.check_positive(
       "routability_max_inflation_total", routabilityMaxInflationTotal, 426);
-  val.check_positive(
-      "routability_net_weight_max", routabilityNetWeightMax, 427);
-  val.check_range("routability_congested_nets_percentage",
-                  routabilityCongestedNetsPercentage,
-                  0.0f,
-                  100.0f,
-                  428);
   val.check_non_negative(
       "routability_rc_coefficients k1", routabilityRcK1, 418);
   val.check_non_negative(

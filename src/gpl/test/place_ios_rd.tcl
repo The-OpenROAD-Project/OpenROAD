@@ -1,7 +1,7 @@
-# -place_ios with -routability_driven. The routability loop inflates cells,
-# rebuilds the congestion map from the database and reverts the whole solve to
-# a snapshot; the IO pins take part in all three, so they must end on the die
-# perimeter with the positions the router was shown.
+# -place_ios with -routability_driven. Routability steps inflate cells in
+# descent and rebuild the congestion map from the database; the IO pins take
+# part in both, so they must end on the die perimeter with the positions the
+# router was shown.
 
 source helpers.tcl
 read_liberty ./library/nangate45/NangateOpenCellLibrary_typical.lib
@@ -28,7 +28,7 @@ foreach bpin [$unmodeled getBPins] {
 
 set_place_config -io_pin_hor_layers metal1 -io_pin_ver_layers metal2
 
-# The target is low enough that the loop keeps inflating and reverting.
+# The target is low enough that the schedule inflates at its steps.
 global_placement -routability_driven -routability_use_grt \
   -routability_target_rc_metric 0.20 -place_ios
 

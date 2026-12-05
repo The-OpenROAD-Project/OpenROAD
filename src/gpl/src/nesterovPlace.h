@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -112,15 +114,14 @@ class NesterovPlace
   void updateIterGraphics(int iter,
                           const std::string& reports_dir,
                           const std::string& routability_driven_dir,
-                          int routability_driven_count,
+                          int routability_step_count,
                           int timing_driven_count,
                           bool& final_routability_image_saved);
   void runTimingDriven(int iter,
                        const std::string& timing_driven_dir,
-                       int routability_driven_count,
+                       int routability_step_count,
                        int& timing_driven_count,
                        int64_t& td_accumulated_delta_area,
-                       bool is_routability_gpl_iter,
                        int& virtual_cts_count);
   // Re-evaluate every GCell's current gradient at curSLP, so that the next
   // step length estimate compares gradients of the same objective.
@@ -135,26 +136,8 @@ class NesterovPlace
   void revertToDivergeSnapshot();
   // Unscaled overflow of the current placement, averaged over the regions.
   float getFinalOverflow() const;
-  void routabilitySnapshot(int iter,
-                           float curA,
-                           const std::string& routability_driven_dir,
-                           int routability_driven_count,
-                           int timing_driven_count);
-  void runRoutability(int iter,
-                      int timing_driven_count,
-                      const std::string& routability_driven_dir,
-                      int& routability_driven_count,
-                      float& curA);
-  // Recover from a divergence by rolling back to the routability snapshot with
-  // a different inflation in place. Returns false when no attempt is left or
-  // there is no routability snapshot to go to.
-  bool tryRoutabilityDivergeRecovery(float& curA);
-  // True when the per-iteration cell displacement has come off its peak in
-  // every region, i.e. the placement is close to where it is going.
-  bool isPlacementSettled() const;
-  float getWorstSettleRatio() const;
 
-  bool isConverged(int gpl_iter_count, int routability_gpl_iter_count);
+  bool isConverged(int gpl_iter_count);
   // Re-derives densityPenalty_ for every region via
   // NesterovBase::updateDensityPenaltyFromRatio() - the same formula
   // NesterovBase::initDensity2() uses at true init, just re-triggered
@@ -176,6 +159,19 @@ class NesterovPlace
   void reportResults(int nesterov_iter,
                      int64_t original_area,
                      int64_t td_accumulated_delta_area);
+  // Monotone routability: inflate inside the single descent at a falling
+  // schedule of overflow levels, with no snapshot and no revert. True when
+  // this iteration inflated cells.
+  bool runRoutability(int iter, float& curA);
+  // Exponent on kRoutabilityPenaltyFactor for a region that grew by
+  // region_added of its region_orig movable area, or a negative value when the
+  // region's penalty is left alone.
+  static double routabilityEasingExponent(int64_t region_added,
+                                          int64_t region_orig);
+  // The overflow has reached the next step's level, but the step waits on
+  // the cooldown since the last inflation. Convergence waits for it, up to
+  // kMaxRoutabilityConvergenceHold iterations in all.
+  bool isRoutabilityStepPending(int iter) const;
 
   std::shared_ptr<PlacerBaseCommon> pbc_;
   std::shared_ptr<NesterovBaseCommon> nbc_;
@@ -212,7 +208,7 @@ class NesterovPlace
   bool is_diverge_snapshot_saved_ = false;
   float diverge_snapshot_wl_coef_x_ = 0;
   float diverge_snapshot_wl_coef_y_ = 0;
-  // min_hpwl_ at save time; a routability pass clears min_hpwl_ but keeps
+  // min_hpwl_ at save time; a routability step clears min_hpwl_ and invalidates
   // the snapshot.
   int64_t diverge_snapshot_hpwl_ = 0;
 
@@ -221,17 +217,6 @@ class NesterovPlace
   // at max iterations.
   static constexpr int kMaxDivergeReverts = 3;
   int diverge_revert_count_ = 0;
-
-  // Snapshot saving for routability
-  bool is_routability_snapshot_saved_ = false;
-  float route_snapshot_a_ = 0;
-  float route_snapshot_wl_coef_x_ = 0;
-  float route_snapshot_wl_coef_y_ = 0;
-
-  // Two attempts because there are two inflation states to try: min
-  // congestion with routability on, then the same with it off.
-  static constexpr int kMaxRoutabilityDivergeAttempts = 2;
-  int routability_diverge_attempt_count_ = 0;
 
   // densityPenalty stor
   std::vector<float> densityPenaltyStor_;
@@ -251,8 +236,31 @@ class NesterovPlace
 
   int num_region_diverged_ = 0;
   bool is_routability_need_ = true;
-  int routability_settle_wait_start_iter_ = -1;
   bool allow_divergence_recovery_ = false;
+
+  // Monotone routability schedule. Step i fires once the overflow falls to
+  // kRoutabilityLevels[i] and may add up to kRoutabilityStep of the original
+  // movable area.
+  static constexpr std::array<float, 5> kRoutabilityLevels{0.18f,
+                                                           0.15f,
+                                                           0.13f,
+                                                           0.115f,
+                                                           0.105f};
+  static constexpr float kRoutabilityStep = 0.06f;
+  size_t routability_next_ = 0;
+  // Factor on the density penalty after each step that inflates, raised to
+  // clamp(sqrt(added / (kRoutabilityEaseRef * orig)), kRoutabilityEaseFloor,
+  // 1).
+  static constexpr float kRoutabilityPenaltyFactor = 0.2f;
+  static constexpr float kRoutabilityEaseRef = 0.02f;
+  static constexpr float kRoutabilityEaseFloor = 0.35f;
+  // Minimum Nesterov iterations between inflation steps.
+  static constexpr int kRoutabilityCooldown = 15;
+  int routability_last_step_iter_ = -1;
+  // First iteration the pending step waited on the cooldown, -1 if none.
+  int routability_wait_start_iter_ = -1;
+  int routability_convergence_held_ = 0;
+  static constexpr int kMaxRoutabilityConvergenceHold = 200;
 
   // Request a FISTA momentum restart on the next Nesterov iteration. Set after
   // a non-virtual timing-driven iteration replaces topology (repair_design),
@@ -267,7 +275,6 @@ class NesterovPlace
   int recursionCntInitSLPCoef_ = 0;
 
   int placement_gif_key_ = -1;
-  int routability_gif_key_ = -1;
 
   bool incremental_penalty_guard_requested_ = false;
 

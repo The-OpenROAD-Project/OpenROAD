@@ -263,15 +263,10 @@ class GNet
   int uy() const;
 
   void setTimingWeight(float timingWeight);
-  void setCustomWeight(float customWeight);
   void setPowerWeight(float powerWeight);
 
-  float getTotalWeight() const
-  {
-    return (timingWeight_ + powerWeight_) * customWeight_;
-  }
+  float getTotalWeight() const { return timingWeight_ + powerWeight_; }
   float getTimingWeight() const { return timingWeight_; }
-  float getCustomWeight() const { return customWeight_; }
 
   void addGPin(GPin* gPin);
   void clearGPins() { gPins_.clear(); }
@@ -323,7 +318,6 @@ class GNet
   int uy_ = 0;
 
   float timingWeight_ = 1;
-  float customWeight_ = 1;
   float powerWeight_ = 0;
 
   //
@@ -848,8 +842,6 @@ struct NesterovPlaceVars
   // change of this size is what pulls the penalty ramp from its maximum to its
   // minimum, so it sets the controller's headroom before it saturates.
   static constexpr float kReferenceHpwlFraction = 0.01f;
-  const float routability_end_overflow;
-  const float routability_snapshot_overflow;
   const float keepResizeBelowOverflow;
 
   static constexpr int maxRecursionWlCoef = 10;
@@ -990,11 +982,6 @@ class NesterovBaseCommon
   void rebuildDeviceState();
   void refreshDeviceNetWeights();
 
-  void resetMinRcCellSize();
-  void resizeMinRcCellSize();
-  void updateMinRcCellSize();
-  void revertGCellSizeToMinRc();
-
   GCell& getGCell(size_t index);
   size_t getGCellIndex(const GCell* gCell) const;
 
@@ -1025,8 +1012,6 @@ class NesterovBaseCommon
   std::vector<GPin> gPinStor_;
 
   std::vector<GCell*> nbc_gcells_;
-  // For usage in routability mode, parallel to nbc_gcells_
-  std::vector<odb::Rect> minRcCellSize_;
   std::vector<GNet*> gNets_;
   std::vector<GPin*> gPins_;
 
@@ -1104,6 +1089,7 @@ class NesterovBase
   float getCurrentSumOverflowUnscaled(int iter) const;
   float getBaseWireLengthCoef() const { return baseWireLengthCoef_; }
   float getDensityPenalty() const { return densityPenalty_; }
+  void scaleDensityPenalty(float factor) { densityPenalty_ *= factor; }
   // HPWL that the last updateNextIter() measured.  A converged region skips
   // the update, so its value is from an earlier iteration.
   int64_t getIterHpwl() const { return prev_hpwl_; }
@@ -1246,24 +1232,9 @@ class NesterovBase
   float getStoredPhiCoef() const { return phiCoef_; }
   float getStoredStepLength() const { return stepLength_; }
   float getStoredCoordiDistance() const { return coordiDistance_; }
-
-  // True once the cells have stopped moving as fast as they were: the
-  // per-iteration displacement has come down from its peak.
-  //
-  // Routability measures where wire will be from where the cells are, so it
-  // needs a placement close to where it is going. That is a statement about
-  // motion, not about density, and overflow does not capture it: the same
-  // overflow can sit at very different displacements depending on how fast
-  // the penalty schedule happens to be ramping.
-  bool isSettled() const;
-  float getSettleRatio() const;
-  static constexpr float getSettleFraction() { return kSettleFraction; }
-
   float getStoredGradDistance() const { return gradDistance_; }
 
-  bool checkConvergence(int gpl_iter_count,
-                        int routability_gpl_iter_count,
-                        RouteBase* rb);
+  bool checkConvergence(int gpl_iter_count, RouteBase* rb);
   void resetConverged() { isConverged_ = false; }
 
   bool checkDivergence();
@@ -1321,8 +1292,6 @@ class NesterovBase
   std::optional<SlpState> getSlpState(odb::dbInst* db_inst);
 
   void destroyFillerGCell(size_t index_remove);
-  void restoreRemovedFillers();
-  void clearRemovedFillers() { removed_fillers_.clear(); }
 
   // Directly redistributes the existing filler into the free space.
   void redistributeFillerCells();
@@ -1366,9 +1335,9 @@ class NesterovBase
 
   // Build (or rebuild) the GPU Nesterov device context against the current
   // nb_gcells_ size and sync host coords/grads into it. Called from
-  // initDensity1 for the initial construction and from cutFillerCells /
-  // restoreRemovedFillers after they resize nb_gcells_. No-op on CPU builds
-  // and on GPU builds without a DeviceState (CPU runtime fallback).
+  // initDensity1 for the initial construction and from cutFillerCells after it
+  // resizes nb_gcells_. No-op on CPU builds and on GPU builds without a
+  // DeviceState (CPU runtime fallback).
   void rebuildNbDeviceCtx();
 
   // Scatter the named nb_device_ctx_ vector slot into DeviceState's per-inst
@@ -1427,32 +1396,6 @@ class NesterovBase
   // deleted dbInst whose memory odb reuses cannot appear twice.
   std::unordered_set<odb::dbInst*> new_instances_;
 
-  struct RemovedFillerState
-  {
-    GCell gcell;
-    FloatPoint curSLPCoordi;
-    FloatPoint curSLPWireLengthGrads;
-    FloatPoint curSLPDensityGrads;
-    FloatPoint curSLPSumGrads;
-    FloatPoint nextSLPCoordi;
-    FloatPoint nextSLPWireLengthGrads;
-    FloatPoint nextSLPDensityGrads;
-    FloatPoint nextSLPSumGrads;
-    FloatPoint prevSLPCoordi;
-    FloatPoint prevSLPWireLengthGrads;
-    FloatPoint prevSLPDensityGrads;
-    FloatPoint prevSLPSumGrads;
-    FloatPoint curCoordi;
-    FloatPoint nextCoordi;
-    FloatPoint initCoordi;
-    FloatPoint snapshotCoordi;
-    FloatPoint snapshotSLPCoordi;
-    FloatPoint snapshotSLPSumGrads;
-    FloatPoint snapshotPrevSLPSumGrads;
-  };
-
-  std::vector<RemovedFillerState> removed_fillers_;
-
   float sumPhi_ = 0;
   float phiCoef_ = 0;
   float targetDensity_ = 0;
@@ -1463,16 +1406,6 @@ class NesterovBase
   float stepLength_ = 0;
   float coordiDistance_ = 0;
   float gradDistance_ = 0;
-
-  // Largest per-iteration displacement seen so far, the yardstick isSettled()
-  // measures the current one against.
-  float peak_coordi_distance_ = 0;
-
-  // Fraction of its own peak the per-iteration displacement must fall to for
-  // the placement to count as settled. A ratio rather than a length, so it
-  // carries no bin size, no DBU constant, and no dependence on the penalty
-  // schedule's rate.
-  static constexpr float kSettleFraction = 0.6f;
 
   // Nesterov loop data for each region, using parallel vectors
   // SLP is Step Length Prediction.
@@ -1502,7 +1435,7 @@ class NesterovBase
   // save initial coordinates -- needed for RD
   std::vector<FloatPoint> initCoordi_;
 
-  // Snapshot data for routability, parallel vectors
+  // Snapshot data for divergence recovery, parallel vectors
   std::vector<FloatPoint> snapshotCoordi_;
   std::vector<FloatPoint> snapshotSLPCoordi_;
   std::vector<FloatPoint> snapshotSLPSumGrads_;

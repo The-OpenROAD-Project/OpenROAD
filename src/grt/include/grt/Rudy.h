@@ -73,6 +73,7 @@ class Rudy
    * function will not applied, but it will apply that information.
    * */
   void setWireWidth(int wire_width) { wire_width_ = wire_width; }
+  int getWireWidth() const { return wire_width_; }
 
   const Tile& getTile(int x, int y) const { return grid_.at(x).at(y); }
   std::pair<int, int> getGridSize() const;

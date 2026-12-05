@@ -353,8 +353,8 @@ void NesterovDeviceContext::syncCoordsToDevice(
 {
   // Inputs must match the device-side allocation; size drift would silently
   // shred the gradient state via Kokkos::deep_copy on mismatched extents.
-  // The cutFillerCells/restoreRemovedFillers path now rebuilds *this so the
-  // assertion stays satisfied, but catch any future caller that forgets.
+  // The cutFillerCells path rebuilds *this so the assertion stays satisfied,
+  // but catch any future caller that forgets.
   assert(static_cast<int>(curSLP.size()) == num_cells_);
   assert(static_cast<int>(prevSLP.size()) == num_cells_);
   assert(static_cast<int>(cur.size()) == num_cells_);
