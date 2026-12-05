@@ -1392,16 +1392,7 @@ uint32_t extPattern::createNetSingleWire(char* netName,
     return 0;
   }
 
-  bool rename_all_bterms = true;
-  if (rename_all_bterms) {
-    RenameAllBterms(net);
-  } else {
-    dbBTerm* in1 = net->get1stBTerm();
-    if (in1 != nullptr) {
-      in1->rename(net->getConstName());
-    }
-    RenameBterm1stInput(net);
-  }
+  RenameAllBterms(net);
   uint32_t netId = net->getId();
   return netId;
 }

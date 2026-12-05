@@ -848,12 +848,6 @@ bool extMeasureRC::FindDiagonalSegments(extSegment* s,
   // delete white;
   _seqmentPool->free(white);
   return false;
-
-  if (whiteTable.getCnt() == 0) {
-    return false;
-  }
-
-  return false;
 }
 void extMeasureRC::OverlapDown(int overMet,
                                extSegment* coupSeg,
@@ -1179,7 +1173,6 @@ bool extMeasureRC::GetCrossOvelaps(Wire* w,
                                    Array1D<extSegment*>* segTable,
                                    Array1D<extSegment*>* whiteTable)
 {
-  bool dbg = false;
   SEQ s1;
   s1._ll[!dir] = x1;
   s1._ur[!dir] = x1 + len;
@@ -1205,9 +1198,6 @@ bool extMeasureRC::GetCrossOvelaps(Wire* w,
       totLen += len1;
     }
     _pixelTable->release(p);
-  }
-  if (dbg) {
-    PrintCrossOvelaps(w, tgt_met, x1, len, segTable, totLen, "\n\tOU");
   }
 
   if (totLen + w->getWidth() >= len) {

@@ -1277,34 +1277,6 @@ uint32_t extMeasure::computeDiag(SEQ* s,
     uint32_t len1 = getLength(tgt, !_dir);
 
     len += len1;
-    bool skip_high_acc = true;
-    bool verticalOverlap = false;
-    if (_dist < 0 && !skip_high_acc) {
-      if (diagDist <= _width && diagDist >= 0 && (int) _width < 10 * _minWidth
-          && _verticalDiag) {
-        verticalCap(_rsegSrcId, tgt->type, len1, tgWidth, diagDist, targetMet);
-        verticalOverlap = true;
-      } else if (((int) tgWidth > 10 * _minWidth)
-                 && ((int) _width > 10 * _minWidth)
-                 && (tgWidth >= 2 * diagDist)) {
-        areaCap(_rsegSrcId, tgt->type, len1, targetMet);
-        verticalOverlap = true;
-      } else if ((int) tgWidth > 2 * _minWidth && tgWidth >= 2 * diagDist) {
-        calcDiagRC(_rsegSrcId, tgt->type, len1, 1000000, targetMet);
-      } else if (_diagModel == 2) {
-        if (_verticalDiag) {
-          verticalCap(
-              _rsegSrcId, tgt->type, len1, tgWidth, diagDist, targetMet);
-        } else {
-          calcDiagRC(_rsegSrcId, tgt->type, len1, tgWidth, diagDist, targetMet);
-        }
-      }
-      if (!verticalOverlap && _overMet > _met + 1) {
-        addSeq(tgt->_ll, tgt->_ur, residueSeq);
-      }
-
-      continue;
-    }
     if (_diagModel == 2) {
       calcDiagRC(_rsegSrcId, tgt->type, len1, tgWidth, diagDist, targetMet);
     }
@@ -1364,18 +1336,9 @@ int extMeasure::computeDiagOU(SEQ* s,
     if (_dgContextArray[planeIndex][trackn]->getCnt() <= 1) {
       continue;
     }
-    bool add_all_diag = false;
-    if (!add_all_diag) {
-      for (uint32_t jj = 0; jj < tmpTable.getCnt(); jj++) {
-        len += computeDiag(tmpTable.get(jj),
-                           targetMet,
-                           _dir,
-                           planeIndex,
-                           trackn,
-                           &residueTable);
-      }
-    } else {
-      len += computeDiag(s, targetMet, _dir, planeIndex, trackn, &residueTable);
+    for (uint32_t jj = 0; jj < tmpTable.getCnt(); jj++) {
+      len += computeDiag(
+          tmpTable.get(jj), targetMet, _dir, planeIndex, trackn, &residueTable);
     }
 
     seq_release(&tmpTable);

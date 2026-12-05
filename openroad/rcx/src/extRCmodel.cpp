@@ -3274,7 +3274,6 @@ void extMetRCTable::mkWidthAndSpaceMappings()
 
 void extRCModel::writeRules(char* name, bool binary)
 {
-  bool writeRes = true;
   FILE* fp = fopen(name, "w");
 
   fprintf(fp, "Extraction Rules for OpenRCX\n\n");
@@ -3297,19 +3296,17 @@ void extRCModel::writeRules(char* name, bool binary)
     fprintf(fp, "\nDensityModel %d\n", m);
 
     for (uint32_t ii = 1; ii < _layerCnt; ii++) {
-      if (writeRes) {
-        if (_modelTable[m]->_resOver[ii] != nullptr) {
-          _modelTable[m]->_resOver[ii]->writeRulesOver_res(fp, binary);
-        } else if ((m > 0) && (_modelTable[0]->_resOver[ii] != nullptr)) {
-          _modelTable[0]->_resOver[ii]->writeRulesOver_res(fp, binary);
-        } else if (m == 0) {
-          logger_->info(RCX,
-                        413,
-                        "Cannot write <OVER> Res rules for <DensityModel> {} "
-                        "and layer {}",
-                        m,
-                        ii);
-        }
+      if (_modelTable[m]->_resOver[ii] != nullptr) {
+        _modelTable[m]->_resOver[ii]->writeRulesOver_res(fp, binary);
+      } else if ((m > 0) && (_modelTable[0]->_resOver[ii] != nullptr)) {
+        _modelTable[0]->_resOver[ii]->writeRulesOver_res(fp, binary);
+      } else if (m == 0) {
+        logger_->info(RCX,
+                      413,
+                      "Cannot write <OVER> Res rules for <DensityModel> {} "
+                      "and layer {}",
+                      m,
+                      ii);
       }
       if (_modelTable[m]->_capOver[ii] != nullptr) {
         _modelTable[m]->_capOver[ii]->writeRulesOver(fp, binary);
@@ -4052,12 +4049,6 @@ void extRCModel::computeTables(extMeasure* m,
   }
   if (m->_diagModel == 2) {
     m->_spaceTable0.add(99);
-  }
-  bool add_last_spacing = false;
-  if (add_last_spacing) {
-    lastSpacing = 2 * m->_spaceTable0.getLast();
-    m->_spaceTable0.add(lastSpacing);
-    // DKF 7/27/24 m->_spaceTable0.add(100);
   }
 
   for (uint32_t dIndex = 0; (dIndex < dTable->getCnt()) && (dIndex < dCnt);

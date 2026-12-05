@@ -124,10 +124,7 @@ uint32_t extMain::GenExtModel(std::list<std::string> spef_file_list,
 }
 void extModelGen::writeRules(FILE* fp, bool binary, uint32_t mIndex, int corner)
 {
-  uint32_t m = 0;
-  bool writeRes = true;
-
-  extMetRCTable* rcTable0 = getMetRCTable(0);  // orig call
+  const uint32_t m = 0;
 
   extMetRCTable* rcTable;
   if (corner >= 0) {
@@ -142,16 +139,14 @@ void extModelGen::writeRules(FILE* fp, bool binary, uint32_t mIndex, int corner)
   fprintf(fp, "\nDensityModel %d\n", mIndex);
 
   for (uint32_t ii = 1; ii < layerCnt; ii++) {
-    if (writeRes) {
-      writeRulesPattern(0,
-                        ii,
-                        m,
-                        rcTable->_resOver[ii],
-                        rcTable->_resOver[0],
-                        "RESOVER",
-                        fp,
-                        binary);
-    }
+    writeRulesPattern(0,
+                      ii,
+                      m,
+                      rcTable->_resOver[ii],
+                      rcTable->_resOver[0],
+                      "RESOVER",
+                      fp,
+                      binary);
     writeRulesPattern(0,
                       ii,
                       m,
@@ -208,14 +203,7 @@ void extModelGen::writeRules(FILE* fp, bool binary, uint32_t mIndex, int corner)
       if (diagModel == 2) {
         rcTable->_capDiagUnder[ii]->writeRulesDiagUnder2(fp, binary);
       }
-    } else if ((m > 0) && (rcTable0->_capDiagUnder[ii] != nullptr)) {
-      if (diagModel == 1) {
-        rcTable0->_capDiagUnder[ii]->writeRulesDiagUnder(fp, binary);
-      }
-      if (diagModel == 2) {
-        rcTable0->_capDiagUnder[ii]->writeRulesDiagUnder2(fp, binary);
-      }
-    } else if (m == 0) {
+    } else {
       // TODO logger_->info( RCX, 220, "Cannot write <DIAGUNDER> rules for
       // <DensityModel> {} and layer {}", m, ii);
       fprintf(
@@ -804,7 +792,6 @@ std::list<std::string> extModelGen::GetCornerNames(const char* filename,
                                                    double& version,
                                                    utl::Logger* logger)
 {
-  bool dbg = false;
   std::list<std::string> corner_list;
   Parser parser(logger);
   // parser.setDbg(1);
@@ -814,23 +801,13 @@ std::list<std::string> extModelGen::GetCornerNames(const char* filename,
   while (parser.parseNextLine() > 0) {
     if (parser.isKeyword(0, "Version")) {
       version = parser.getDouble(1);
-      if (dbg) {
-        fprintf(stdout, "Version %g\n", version);
-      }
       continue;
     }
     if (parser.isKeyword(0, "Corners")) {
-      if (dbg) {
-        parser.printWords(stdout);
-      }
-
       int cnt = parser.getInt(1);
       for (int ii = 0; ii < cnt; ii++) {
         std::string str(parser.get(ii + 3));
         corner_list.push_back(str);
-        if (dbg) {
-          fprintf(stdout, "corner %d %s\n", ii, str.c_str());
-        }
       }
       break;
     }
