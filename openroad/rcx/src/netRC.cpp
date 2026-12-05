@@ -381,16 +381,7 @@ void extMain::getShapeRC(dbNet* net,
         getFringe(level, width, ii, areaCap);
 
         _tmpCapTable[ii] = 0;
-        getResistance(level, width, len, ii);
-        bool newResModel = true;
-        if (!newResModel) {
-          double r = getResistance(level, width, len, ii);
-          _tmpResTable[ii] = r;
-          //  _tmpResTable[ii] = 0;
-        } else {
-          double r = getResistance(level, width, len, ii);
-          _tmpResTable[ii] = r;
-        }
+        _tmpResTable[ii] = getResistance(level, width, len, ii);
       }
     }
     if (!_allNet && _couplingFlag > 0) {

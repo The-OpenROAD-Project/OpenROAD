@@ -510,16 +510,7 @@ void extMain::updateCCCap(dbRSeg* rseg1, dbRSeg* rseg2, double ccCap)
       = dbCCSeg::create(dbCapNode::getCapNode(_block, rseg1->getTargetNode()),
                         dbCapNode::getCapNode(_block, rseg2->getTargetNode()),
                         true);
-  bool mergeParallel = true;
-
-  uint32_t lcnt = 1;
-  for (uint32_t ii = 0; ii < lcnt; ii++) {
-    if (mergeParallel) {
-      ccap->addCapacitance(ccCap, ii);
-    } else {
-      ccap->setCapacitance(ccCap, ii);
-    }
-  }
+  ccap->addCapacitance(ccCap, 0);
 }
 
 void extMain::ccReportProgress()

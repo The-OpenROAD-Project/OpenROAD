@@ -940,7 +940,6 @@ bool Track::place2(Wire* w, int mark1, int mark2)
     insertWire(w, mark1, mark2);
     return true;
   }
-  bool status = true;
 
   Wire* a = _marker[mark1];
   if (w->_xy <= a->_xy) {
@@ -963,17 +962,10 @@ bool Track::place2(Wire* w, int mark1, int mark2)
     }
     prev = e;
   }
-  if (e == nullptr) {  // at the end of the list
-    prev->setNext(w);
-    insertWire(w, mark1, mark2);
-    return true;
-  }
-
-  if (!status) {
-    fprintf(stdout, "OVERLAP placement\n");
-  }
-
-  return status;
+  // at the end of the list
+  prev->setNext(w);
+  insertWire(w, mark1, mark2);
+  return true;
 }
 
 void Track::linkWire(Wire*& w1, Wire*& w2)
@@ -1030,7 +1022,6 @@ bool Track::place(Wire* w, int markIndex1)
     return true;
   }
   OverlapAdjust adj = (OverlapAdjust) _grid->getGridTable()->getOverlapAdjust();
-  bool status = true;
 
   Wire* a = _marker[markIndex1];
   if (w->_xy <= a->_xy) {
@@ -1068,15 +1059,8 @@ bool Track::place(Wire* w, int markIndex1)
     }
     prev = e;
   }
-  if (e == nullptr) {
-    linkWire(prev, w);
-  }
-
-  if (!status) {
-    fprintf(stdout, "OVERLAP placement\n");
-  }
-
-  return status;
+  linkWire(prev, w);
+  return true;
 }
 Wire* Track::getNextWire(Wire* wire)
 {

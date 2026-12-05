@@ -65,18 +65,9 @@ int extMeasure::computeResDist(SEQ* s,
       continue;
     }
 
-    bool add_all_diag = false;
-    if (!add_all_diag) {
-      for (uint32_t jj = 0; jj < tmpTable.getCnt(); jj++) {
-        len += computeRes(tmpTable.get(jj),
-                          targetMet,
-                          _dir,
-                          planeIndex,
-                          trackn,
-                          &residueTable);
-      }
-    } else {
-      len += computeRes(s, targetMet, _dir, planeIndex, trackn, &residueTable);
+    for (uint32_t jj = 0; jj < tmpTable.getCnt(); jj++) {
+      len += computeRes(
+          tmpTable.get(jj), targetMet, _dir, planeIndex, trackn, &residueTable);
     }
 
     seq_release(&tmpTable);

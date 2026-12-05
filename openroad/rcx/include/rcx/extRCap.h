@@ -1172,10 +1172,6 @@ class extMeasure
                              const int bboxUR[2],
                              int met,
                              int s_layout = -1);
-  uint32_t createContextGrid_dir(char* dirName,
-                                 const int bboxLL[2],
-                                 const int bboxUR[2],
-                                 int met);
 
   double getCCfringe(uint32_t lastNode,
                      uint32_t n,
