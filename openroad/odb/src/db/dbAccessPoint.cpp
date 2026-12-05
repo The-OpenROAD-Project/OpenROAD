@@ -38,7 +38,6 @@ template class dbTable<_dbAccessPoint>;
 
 bool _dbAccessPoint::operator==(const _dbAccessPoint& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (point_ != rhs.point_) {
     return false;
   }
@@ -65,7 +64,6 @@ bool _dbAccessPoint::operator==(const _dbAccessPoint& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbAccessPoint::operator<(const _dbAccessPoint& rhs) const
@@ -150,7 +148,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbAccessPoint& obj)
   return stream;
 }
 
-void _dbAccessPoint::collectMemInfo(MemInfo& info)
+void _dbAccessPoint::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -170,7 +168,7 @@ void _dbAccessPoint::collectMemInfo(MemInfo& info)
 void _dbAccessPoint::setMPin(_dbMPin* mpin)
 {
   mpin_ = mpin->getOID();
-  auto master = ((dbMPin*) mpin)->getMaster();
+  auto master = pub(mpin)->getMaster();
   master_ = master->getImpl()->getOID();
   auto lib = master->getLib();
   lib_ = lib->getImpl()->getOID();
@@ -220,7 +218,7 @@ void dbAccessPoint::addSegment(const Rect& segment,
                                const bool& begin_style_trunc,
                                const bool& end_style_trunc)
 {
-  _dbAccessPoint* obj = (_dbAccessPoint*) this;
+  _dbAccessPoint* obj = impl(this);
   std::tuple path_seg
       = std::make_tuple(segment, begin_style_trunc, end_style_trunc);
   obj->path_segs_.push_back(std::move(path_seg));
@@ -229,7 +227,7 @@ void dbAccessPoint::addSegment(const Rect& segment,
 const std::vector<std::tuple<Rect, bool, bool>>& dbAccessPoint::getSegments()
     const
 {
-  _dbAccessPoint* obj = (_dbAccessPoint*) this;
+  const _dbAccessPoint* obj = impl(this);
   return obj->path_segs_;
 }
 
@@ -242,7 +240,7 @@ void dbAccessPoint::setAccesses(const std::vector<dbDirection>& accesses)
 
 void dbAccessPoint::getAccesses(std::vector<dbDirection>& tbl) const
 {
-  _dbAccessPoint* obj = (_dbAccessPoint*) this;
+  const _dbAccessPoint* obj = impl(this);
   for (int dir = 0; dir < 6; dir++) {
     if (obj->accesses_[dir]) {
       tbl.emplace_back(dbDirection::Value(dir + 1));
@@ -250,35 +248,35 @@ void dbAccessPoint::getAccesses(std::vector<dbDirection>& tbl) const
   }
 }
 
-void dbAccessPoint::setLowType(dbAccessType low_type_)
+void dbAccessPoint::setLowType(dbAccessType type_low)
 {
-  _dbAccessPoint* obj = (_dbAccessPoint*) this;
+  _dbAccessPoint* obj = impl(this);
 
-  obj->low_type_ = low_type_;
+  obj->low_type_ = type_low;
 }
 
 dbAccessType dbAccessPoint::getLowType() const
 {
-  _dbAccessPoint* obj = (_dbAccessPoint*) this;
+  const _dbAccessPoint* obj = impl(this);
   return obj->low_type_;
 }
 
-void dbAccessPoint::setHighType(dbAccessType high_type_)
+void dbAccessPoint::setHighType(dbAccessType type_high)
 {
-  _dbAccessPoint* obj = (_dbAccessPoint*) this;
+  _dbAccessPoint* obj = impl(this);
 
-  obj->high_type_ = high_type_;
+  obj->high_type_ = type_high;
 }
 
 dbAccessType dbAccessPoint::getHighType() const
 {
-  _dbAccessPoint* obj = (_dbAccessPoint*) this;
+  const _dbAccessPoint* obj = impl(this);
   return obj->high_type_;
 }
 
 void dbAccessPoint::setAccess(bool access, dbDirection dir)
 {
-  _dbAccessPoint* obj = (_dbAccessPoint*) this;
+  _dbAccessPoint* obj = impl(this);
   switch (dir.getValue()) {
     case dbDirection::EAST:
     case dbDirection::SOUTH:
@@ -297,7 +295,7 @@ void dbAccessPoint::setAccess(bool access, dbDirection dir)
 
 bool dbAccessPoint::hasAccess(dbDirection dir) const
 {
-  _dbAccessPoint* obj = (_dbAccessPoint*) this;
+  const _dbAccessPoint* obj = impl(this);
   switch (dir.getValue()) {
     case dbDirection::EAST:
     case dbDirection::SOUTH:
@@ -317,40 +315,40 @@ bool dbAccessPoint::hasAccess(dbDirection dir) const
 
 dbTechLayer* dbAccessPoint::getLayer() const
 {
-  _dbAccessPoint* obj = (_dbAccessPoint*) this;
-  dbDatabase* db = (dbDatabase*) obj->getDatabase();
-  _dbTech* tech = (_dbTech*) db->getTech();
-  return (dbTechLayer*) tech->layer_tbl_->getPtr(obj->layer_);
+  const _dbAccessPoint* obj = impl(this);
+  dbDatabase* db = pub(obj->getDatabase());
+  _dbTech* tech = impl(db->getTech());
+  return pub(tech->layer_tbl_->getPtr(obj->layer_));
 }
 
 dbMPin* dbAccessPoint::getMPin() const
 {
-  _dbAccessPoint* obj = (_dbAccessPoint*) this;
+  const _dbAccessPoint* obj = impl(this);
   if (!obj->mpin_.isValid()) {
     return nullptr;
   }
   _dbDatabase* db = obj->getDatabase();
-  auto lib = (_dbLib*) db->lib_tbl_->getPtr(obj->lib_);
-  auto master = (_dbMaster*) lib->master_tbl_->getPtr(obj->master_);
-  return (dbMPin*) master->mpin_tbl_->getPtr(obj->mpin_);
+  _dbLib* lib = db->lib_tbl_->getPtr(obj->lib_);
+  _dbMaster* master = lib->master_tbl_->getPtr(obj->master_);
+  return pub(master->mpin_tbl_->getPtr(obj->mpin_));
 }
 
 std::vector<std::vector<dbObject*>> dbAccessPoint::getVias() const
 {
-  _dbAccessPoint* obj = (_dbAccessPoint*) this;
-  dbDatabase* db = (dbDatabase*) obj->getDatabase();
-  _dbTech* tech = (_dbTech*) db->getTech();
-  _dbBlock* block = (_dbBlock*) obj->getOwner();
+  const _dbAccessPoint* obj = impl(this);
+  dbDatabase* db = pub(obj->getDatabase());
+  _dbTech* tech = impl(db->getTech());
+  _dbBlock* block = static_cast<_dbBlock*>(obj->getOwner());
   std::vector<std::vector<dbObject*>> result;
   for (const auto& cutVias : obj->vias_) {
     result.emplace_back();
     for (const auto& [type, id] : cutVias) {
       if (type == dbObjectType::dbViaObj) {
         result.back().push_back(
-            (dbObject*) block->via_tbl_->getPtr(dbId<_dbVia>(id)));
+            static_cast<dbObject*>(block->via_tbl_->getPtr(dbId<_dbVia>(id))));
       } else {
         result.back().push_back(
-            (dbTechVia*) tech->via_tbl_->getPtr(dbId<_dbTechVia>(id)));
+            pub(tech->via_tbl_->getPtr(dbId<_dbTechVia>(id))));
       }
     }
   }
@@ -359,7 +357,7 @@ std::vector<std::vector<dbObject*>> dbAccessPoint::getVias() const
 
 void dbAccessPoint::addTechVia(int num_cuts, dbTechVia* via)
 {
-  _dbAccessPoint* obj = (_dbAccessPoint*) this;
+  _dbAccessPoint* obj = impl(this);
   if (num_cuts > obj->vias_.size()) {
     obj->vias_.resize(num_cuts);
   }
@@ -369,7 +367,7 @@ void dbAccessPoint::addTechVia(int num_cuts, dbTechVia* via)
 
 void dbAccessPoint::addBlockVia(int num_cuts, dbVia* via)
 {
-  _dbAccessPoint* obj = (_dbAccessPoint*) this;
+  _dbAccessPoint* obj = impl(this);
   if (num_cuts > obj->vias_.size()) {
     obj->vias_.resize(num_cuts);
   }
@@ -377,38 +375,40 @@ void dbAccessPoint::addBlockVia(int num_cuts, dbVia* via)
       {via->getObjectType(), via->getImpl()->getOID()});
 }
 
-dbAccessPoint* dbAccessPoint::create(dbBlock* block_, dbMPin* pin, uint32_t idx)
+dbAccessPoint* dbAccessPoint::create(dbBlock* block,
+                                     dbMPin* pin,
+                                     uint32_t pin_access_idx)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  _dbAccessPoint* ap = block->ap_tbl_->create();
-  _dbMPin* mpin = (_dbMPin*) pin;
+  _dbBlock* block_impl = impl(block);
+  _dbAccessPoint* ap = block_impl->ap_tbl_->create();
+  _dbMPin* mpin = impl(pin);
   ap->setMPin(mpin);
-  mpin->addAccessPoint(idx, ap);
-  return ((dbAccessPoint*) ap);
+  mpin->addAccessPoint(pin_access_idx, ap);
+  return pub(ap);
 }
 
 dbAccessPoint* dbAccessPoint::create(dbBPin* pin)
 {
-  _dbBlock* block = (_dbBlock*) pin->getBTerm()->getBlock();
+  _dbBlock* block = impl(pin->getBTerm()->getBlock());
   _dbAccessPoint* ap = block->ap_tbl_->create();
-  _dbBPin* bpin = (_dbBPin*) pin;
+  _dbBPin* bpin = impl(pin);
   ap->bpin_ = bpin->getOID();
   bpin->aps_.push_back(ap->getOID());
-  return ((dbAccessPoint*) ap);
+  return pub(ap);
 }
 
-dbAccessPoint* dbAccessPoint::getAccessPoint(dbBlock* block_, uint32_t dbid)
+dbAccessPoint* dbAccessPoint::getAccessPoint(dbBlock* block, uint32_t dbid)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbAccessPoint*) block->ap_tbl_->getPtr(dbid);
+  _dbBlock* block_impl = impl(block);
+  return pub(block_impl->ap_tbl_->getPtr(dbid));
 }
 
 void dbAccessPoint::destroy(dbAccessPoint* ap)
 {
-  _dbBlock* block = (_dbBlock*) ap->getImpl()->getOwner();
-  _dbAccessPoint* _ap = (_dbAccessPoint*) ap;
+  _dbBlock* block = static_cast<_dbBlock*>(ap->getImpl()->getOwner());
+  _dbAccessPoint* _ap = impl(ap);
   if (ap->getBPin() != nullptr) {
-    _dbBPin* pin = (_dbBPin*) ap->getBPin();
+    _dbBPin* pin = impl(ap->getBPin());
     auto ap_itr = pin->aps_.begin();
     while (ap_itr != pin->aps_.end()) {
       if (*ap_itr == ap->getImpl()->getOID()) {
@@ -418,7 +418,7 @@ void dbAccessPoint::destroy(dbAccessPoint* ap)
       ++ap_itr;
     }
   } else {
-    _dbMPin* pin = (_dbMPin*) ap->getMPin();
+    _dbMPin* pin = impl(ap->getMPin());
     bool found = false;
     for (auto& aps : pin->aps_) {
       if (found) {
@@ -447,7 +447,7 @@ void dbAccessPoint::destroy(dbAccessPoint* ap)
     }
   }
   dbProperty::destroyProperties(ap);
-  block->ap_tbl_->destroy((_dbAccessPoint*) ap);
+  block->ap_tbl_->destroy(impl(ap));
 }
 // User Code End dbAccessPointPublicMethods
 }  // namespace odb

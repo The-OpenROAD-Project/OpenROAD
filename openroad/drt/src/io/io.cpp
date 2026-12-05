@@ -1658,9 +1658,9 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
           frLef58SpacingEndOfLineWithinMaxMinLengthConstraint>();
       within->setMaxMinLengthConstraint(len);
       if (rule->isMinLengthValid()) {
-        len->setLength(false, rule->getMinLength(), rule->isTwoEdgesValid());
+        len->setLength(false, rule->getMinLength(), rule->isTwoSidesValid());
       } else {
-        len->setLength(true, rule->getMaxLength(), rule->isTwoEdgesValid());
+        len->setLength(true, rule->getMaxLength(), rule->isTwoSidesValid());
       }
     }
     if (rule->isEncloseCutValid()) {
@@ -3855,19 +3855,16 @@ void io::Writer::writeViaDefToODB(odb::dbBlock* block,
   _db_via->setDefault(true);
   for (auto& fig : via->getLayer2Figs()) {
     odb::Rect box = fig->getBBox();
-    odb::dbBox::create(
-        _db_via, _layer2, box.xMin(), box.yMin(), box.xMax(), box.yMax());
+    odb::dbBox::create(_db_via, _layer2, box);
   }
   for (auto& fig : via->getCutFigs()) {
     odb::Rect box = fig->getBBox();
-    odb::dbBox::create(
-        _db_via, _cut_layer, box.xMin(), box.yMin(), box.xMax(), box.yMax());
+    odb::dbBox::create(_db_via, _cut_layer, box);
   }
 
   for (auto& fig : via->getLayer1Figs()) {
     odb::Rect box = fig->getBBox();
-    odb::dbBox::create(
-        _db_via, _layer1, box.xMin(), box.yMin(), box.xMax(), box.yMax());
+    odb::dbBox::create(_db_via, _layer1, box);
   }
 }
 

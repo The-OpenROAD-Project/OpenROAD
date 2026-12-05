@@ -44,7 +44,6 @@
 #include <cmath>
 #include <cstdlib>
 #include <iterator>
-#include <ranges>
 #include <string>
 
 #include "dbCommon.h"
@@ -56,7 +55,6 @@
 #include "dbVector.h"
 #include "odb/dbObject.h"
 #include "odb/dbTypes.h"
-#include "spdlog/fmt/ostr.h"
 #include "utl/Logger.h"
 // User Code End Includes
 namespace odb {
@@ -64,7 +62,6 @@ template class dbTable<_dbTechLayer>;
 
 bool _dbTechLayer::operator==(const _dbTechLayer& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.num_masks != rhs.flags_.num_masks) {
     return false;
   }
@@ -386,14 +383,13 @@ bool _dbTechLayer::operator==(const _dbTechLayer& rhs) const
 
   // User Code End ==
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbTechLayer::operator<(const _dbTechLayer& rhs) const
 {
   // User Code Begin <
   if (number_ >= rhs.number_) {
-    return false;
+    return false;  // NOLINT(readability-simplify-boolean-expr)
   }
   // User Code End <
   return true;
@@ -406,132 +402,84 @@ _dbTechLayer::_dbTechLayer(_dbDatabase* db)
   wrong_way_min_width_ = 0;
   layer_adjustment_ = 0;
   cut_class_rules_tbl_ = new dbTable<_dbTechLayerCutClassRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerCutClassRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerCutClassRuleObj);
   cut_class_rules_hash_.setTable(cut_class_rules_tbl_);
   spacing_eol_rules_tbl_ = new dbTable<_dbTechLayerSpacingEolRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerSpacingEolRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerSpacingEolRuleObj);
   cut_spacing_rules_tbl_ = new dbTable<_dbTechLayerCutSpacingRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerCutSpacingRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerCutSpacingRuleObj);
   minstep_rules_tbl_ = new dbTable<_dbTechLayerMinStepRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerMinStepRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerMinStepRuleObj);
   corner_spacing_rules_tbl_ = new dbTable<_dbTechLayerCornerSpacingRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerCornerSpacingRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerCornerSpacingRuleObj);
   spacing_table_prl_rules_tbl_ = new dbTable<_dbTechLayerSpacingTablePrlRule>(
       db,
       this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
+      &_dbTechLayer::getObjectTable,
       dbTechLayerSpacingTablePrlRuleObj);
   cut_spacing_table_orth_tbl_
       = new dbTable<_dbTechLayerCutSpacingTableOrthRule>(
           db,
           this,
-          static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
+          &_dbTechLayer::getObjectTable,
           dbTechLayerCutSpacingTableOrthRuleObj);
   cut_spacing_table_def_tbl_ = new dbTable<_dbTechLayerCutSpacingTableDefRule>(
       db,
       this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
+      &_dbTechLayer::getObjectTable,
       dbTechLayerCutSpacingTableDefRuleObj);
   cut_enc_rules_tbl_ = new dbTable<_dbTechLayerCutEnclosureRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerCutEnclosureRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerCutEnclosureRuleObj);
   cut_enc_table_rules_tbl_ = new dbTable<_dbTechLayerCutEnclosureTableDefRule>(
       db,
       this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
+      &_dbTechLayer::getObjectTable,
       dbTechLayerCutEnclosureTableDefRuleObj);
   eol_ext_rules_tbl_ = new dbTable<_dbTechLayerEolExtensionRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerEolExtensionRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerEolExtensionRuleObj);
   array_spacing_rules_tbl_ = new dbTable<_dbTechLayerArraySpacingRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerArraySpacingRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerArraySpacingRuleObj);
   eol_keep_out_rules_tbl_ = new dbTable<_dbTechLayerEolKeepOutRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerEolKeepOutRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerEolKeepOutRuleObj);
   max_spacing_rules_tbl_ = new dbTable<_dbTechLayerMaxSpacingRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerMaxSpacingRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerMaxSpacingRuleObj);
   width_table_rules_tbl_ = new dbTable<_dbTechLayerWidthTableRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerWidthTableRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerWidthTableRuleObj);
   min_cuts_rules_tbl_ = new dbTable<_dbTechLayerMinCutRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerMinCutRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerMinCutRuleObj);
   area_rules_tbl_ = new dbTable<_dbTechLayerAreaRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerAreaRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerAreaRuleObj);
   forbidden_spacing_rules_tbl_ = new dbTable<_dbTechLayerForbiddenSpacingRule>(
       db,
       this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
+      &_dbTechLayer::getObjectTable,
       dbTechLayerForbiddenSpacingRuleObj);
   keepout_zone_rules_tbl_ = new dbTable<_dbTechLayerKeepOutZoneRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerKeepOutZoneRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerKeepOutZoneRuleObj);
   wrongdir_spacing_rules_tbl_ = new dbTable<_dbTechLayerWrongDirSpacingRule>(
       db,
       this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
+      &_dbTechLayer::getObjectTable,
       dbTechLayerWrongDirSpacingRuleObj);
   two_wires_forbidden_spc_rules_tbl_
       = new dbTable<_dbTechLayerTwoWiresForbiddenSpcRule>(
           db,
           this,
-          static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
+          &_dbTechLayer::getObjectTable,
           dbTechLayerTwoWiresForbiddenSpcRuleObj);
   voltage_spacing_rules_tbl_ = new dbTable<_dbTechLayerVoltageSpacing>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerVoltageSpacingObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerVoltageSpacingObj);
   implant_width_rules_tbl_ = new dbTable<_dbTechLayerImplantWidthRule>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
-      dbTechLayerImplantWidthRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerImplantWidthRuleObj);
   implant_spacing_rules_tbl_ = new dbTable<_dbTechLayerImplantSpacingRule>(
       db,
       this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
+      &_dbTechLayer::getObjectTable,
       dbTechLayerImplantSpacingRuleObj);
   core_edge_length_rules_tbl_ = new dbTable<_dbTechLayerCoreEdgeLengthRule>(
       db,
       this,
-      static_cast<GetObjTbl_t>(&_dbTechLayer::getObjectTable),
+      &_dbTechLayer::getObjectTable,
       dbTechLayerCoreEdgeLengthRuleObj);
   // User Code Begin Constructor
   flags_.type = dbTechLayerType::ROUTING;
@@ -568,28 +516,16 @@ _dbTechLayer::_dbTechLayer(_dbDatabase* db)
   alias_ = nullptr;
 
   spacing_rules_tbl_ = new dbTable<_dbTechLayerSpacingRule>(
-      db,
-      this,
-      (GetObjTbl_t) &_dbTechLayer::getObjectTable,
-      dbTechLayerSpacingRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechLayerSpacingRuleObj);
 
   min_cut_rules_tbl_ = new dbTable<_dbTechMinCutRule, 8>(
-      db,
-      this,
-      (GetObjTbl_t) &_dbTechLayer::getObjectTable,
-      dbTechMinCutRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechMinCutRuleObj);
 
   min_enc_rules_tbl_ = new dbTable<_dbTechMinEncRule, 8>(
-      db,
-      this,
-      (GetObjTbl_t) &_dbTechLayer::getObjectTable,
-      dbTechMinEncRuleObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechMinEncRuleObj);
 
   v55inf_tbl_ = new dbTable<_dbTechV55InfluenceEntry, 8>(
-      db,
-      this,
-      (GetObjTbl_t) &_dbTechLayer::getObjectTable,
-      dbTechV55InfluenceEntryObj);
+      db, this, &_dbTechLayer::getObjectTable, dbTechV55InfluenceEntryObj);
   // User Code End Constructor
 }
 
@@ -705,7 +641,7 @@ dbIStream& operator>>(dbIStream& stream, _dbTechLayer& obj)
     stream >> obj.wrong_way_width_;
   } else {
     obj.wrong_way_width_ = obj.width_;
-    for (auto rule : ((dbTechLayer*) &obj)->getTechLayerWidthTableRules()) {
+    for (auto rule : pub(&obj)->getTechLayerWidthTableRules()) {
       if (rule->isWrongDirection()) {
         obj.wrong_way_width_ = *rule->getWidthTable().begin();
         break;
@@ -870,7 +806,7 @@ dbObjectTable* _dbTechLayer::getObjectTable(dbObjectType type)
   }
   return getTable()->getObjectTable(type);
 }
-void _dbTechLayer::collectMemInfo(MemInfo& info)
+void _dbTechLayer::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -967,7 +903,7 @@ _dbTechLayer::~_dbTechLayer()
   delete core_edge_length_rules_tbl_;
   // User Code Begin Destructor
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 
   {
@@ -1017,7 +953,8 @@ uint32_t _dbTechLayer::getTwIdx(const int width, const int prl) const
   if (pos != two_widths_sp_idx_.begin()) {
     --pos;
   }
-  int idx = std::max(0, (int) std::distance(two_widths_sp_idx_.begin(), pos));
+  int idx = std::max(
+      0, static_cast<int>(std::distance(two_widths_sp_idx_.begin(), pos)));
   for (; idx >= 0; idx--) {
     if (prl >= two_widths_sp_prl_[idx]) {
       return idx;
@@ -1372,12 +1309,12 @@ dbTechLayerAntennaRule* dbTechLayer::getOrCreateAntennaModel(int oxide_idx)
 
 void dbTechLayer::setLef58Type(LEF58_TYPE type)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
-  layer->flags_.lef58_type = (uint32_t) type;
+  _dbTechLayer* layer = impl(this);
+  layer->flags_.lef58_type = static_cast<uint32_t>(type);
   if ((type == odb::dbTechLayer::MIMCAP
        || type == odb::dbTechLayer::STACKEDMIMCAP)
       && getType() == dbTechLayerType::ROUTING) {
-    _dbTech* tech = (_dbTech*) layer->getOwner();
+    _dbTech* tech = static_cast<_dbTech*>(layer->getOwner());
     layer->rlevel_ = 0;
     --tech->rlayer_cnt_;
   }
@@ -1385,22 +1322,24 @@ void dbTechLayer::setLef58Type(LEF58_TYPE type)
 
 dbTechLayer::LEF58_TYPE dbTechLayer::getLef58Type() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
-  return (dbTechLayer::LEF58_TYPE) layer->flags_.lef58_type;
+  const _dbTechLayer* layer = impl(this);
+  return static_cast<dbTechLayer::LEF58_TYPE>(layer->flags_.lef58_type);
 }
 
 void dbTechLayer::setBackside(bool is_backside)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->flags_.is_backside = is_backside;
 }
 
 bool dbTechLayer::isBackside() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->flags_.is_backside;
 }
 
+// SWIG has no std::string_view typemap for the Tcl and Python bindings.
+// NOLINTNEXTLINE(modernize-use-string-view)
 std::string dbTechLayer::getLef58TypeString() const
 {
   switch (getLef58Type()) {
@@ -1451,25 +1390,25 @@ std::string dbTechLayer::getLef58TypeString() const
 
 std::string dbTechLayer::getName() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->name_;
 }
 
 const char* dbTechLayer::getConstName() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->name_;
 }
 
-bool dbTechLayer::hasAlias()
+bool dbTechLayer::hasAlias() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->flags_.has_alias == 1;
 }
 
-std::string dbTechLayer::getAlias()
+std::string dbTechLayer::getAlias() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
 
   if (layer->alias_ == nullptr) {
     return "";
@@ -1480,10 +1419,10 @@ std::string dbTechLayer::getAlias()
 
 void dbTechLayer::setAlias(const char* alias)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
 
   if (layer->alias_) {
-    free((void*) layer->alias_);
+    free(layer->alias_);
   }
 
   layer->flags_.has_alias = true;
@@ -1492,75 +1431,75 @@ void dbTechLayer::setAlias(const char* alias)
 
 uint32_t dbTechLayer::getWidth() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->width_;
 }
 
 void dbTechLayer::setWidth(int width)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->width_ = width;
   if (layer->wrong_way_width_ == 0) {
     layer->wrong_way_width_ = width;
   }
 }
 
-int dbTechLayer::getSpacing()
+int dbTechLayer::getSpacing() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->spacing_;
 }
 
 void dbTechLayer::setSpacing(int spacing)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->spacing_ = spacing;
 }
 
-double dbTechLayer::getEdgeCapacitance()
+double dbTechLayer::getEdgeCapacitance() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->edge_capacitance_;
 }
 
 void dbTechLayer::setEdgeCapacitance(double cap)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->edge_capacitance_ = cap;
 }
 
-uint32_t dbTechLayer::getWireExtension()
+uint32_t dbTechLayer::getWireExtension() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->wire_extension_;
 }
 
 void dbTechLayer::setWireExtension(uint32_t ext)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->wire_extension_ = ext;
 }
 
-int dbTechLayer::getSpacing(int w, int l)
+int dbTechLayer::getSpacing(int width, int length) const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
 
   bool found_spacing = false;
   uint32_t spacing = MAX_INT;
 
   bool found_over_spacing = false;
   uint32_t over_spacing = MAX_INT;
-  uint32_t width = (uint32_t) w;
-  uint32_t length = (uint32_t) l;
+  uint32_t uwidth = static_cast<uint32_t>(width);
+  uint32_t ulength = static_cast<uint32_t>(length);
 
   for (auto cur_rule : getV54SpacingRules()) {
     uint32_t rmin, rmax;
     if (cur_rule->getRange(rmin, rmax)) {
-      if ((width >= rmin) && (width <= rmax)) {
+      if ((uwidth >= rmin) && (uwidth <= rmax)) {
         spacing = std::min(spacing, cur_rule->getSpacing());
         found_spacing = true;
       }
-      if (width > rmax) {
+      if (uwidth > rmax) {
         found_over_spacing = true;
         over_spacing = std::min(over_spacing, cur_rule->getSpacing());
       }
@@ -1571,12 +1510,12 @@ int dbTechLayer::getSpacing(int w, int l)
   uint32_t i, j;
   if (getV55SpacingTable(v55rules)) {
     for (i = 1; (i < layer->v55sp_width_idx_.size())
-                && (width > layer->v55sp_width_idx_[i]);
+                && (uwidth > layer->v55sp_width_idx_[i]);
          i++) {
       ;
     }
     for (j = 1; (j < layer->v55sp_length_idx_.size())
-                && (length > layer->v55sp_length_idx_[j]);
+                && (ulength > layer->v55sp_length_idx_[j]);
          j++) {
       ;
     }
@@ -1584,31 +1523,29 @@ int dbTechLayer::getSpacing(int w, int l)
     spacing = v55rules[i - 1][j - 1];
   }
 
-  if ((!found_spacing) && (found_over_spacing)) {
+  if ((!found_spacing) && found_over_spacing) {
     found_spacing = true;
     spacing = over_spacing;
   }
 
-  return (found_spacing) ? spacing : layer->spacing_;
+  return found_spacing ? spacing : layer->spacing_;
 }
 
 //
 // Get the low end of the uppermost range for wide wire design rules.
 //
-void dbTechLayer::getMaxWideDRCRange(int& owidth, int& olength)
+void dbTechLayer::getMaxWideDRCRange(int& owidth, int& olength) const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
 
   owidth = getWidth();
   olength = owidth;
 
   for (auto rule : getV54SpacingRules()) {
     uint32_t rmin, rmax;
-    if (rule->getRange(rmin, rmax)) {
-      if (rmin > (uint32_t) owidth) {
-        owidth = rmin;
-        olength = rmin;
-      }
+    if (rule->getRange(rmin, rmax) && std::cmp_greater(rmin, owidth)) {
+      owidth = rmin;
+      olength = rmin;
     }
   }
 
@@ -1621,20 +1558,18 @@ void dbTechLayer::getMaxWideDRCRange(int& owidth, int& olength)
 //
 // Get the low end of the lowermost range for wide wire design rules.
 //
-void dbTechLayer::getMinWideDRCRange(int& owidth, int& olength)
+void dbTechLayer::getMinWideDRCRange(int& owidth, int& olength) const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
 
   owidth = getWidth();
   olength = owidth;
 
   for (auto rule : getV54SpacingRules()) {
     uint32_t rmin, rmax;
-    if (rule->getRange(rmin, rmax)) {
-      if (rmin < (uint32_t) owidth) {
-        owidth = rmin;
-        olength = rmin;
-      }
+    if (rule->getRange(rmin, rmax) && std::cmp_less(rmin, owidth)) {
+      owidth = rmin;
+      olength = rmin;
     }
   }
 
@@ -1646,13 +1581,13 @@ void dbTechLayer::getMinWideDRCRange(int& owidth, int& olength)
 
 dbSet<dbTechLayerSpacingRule> dbTechLayer::getV54SpacingRules() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return dbSet<dbTechLayerSpacingRule>(layer, layer->spacing_rules_tbl_);
 }
 
 bool dbTechLayer::hasV55SpacingRules() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return ((!layer->v55sp_length_idx_.empty())
           && (!layer->v55sp_width_idx_.empty())
           && (layer->v55sp_spacing_.numElems() > 0));
@@ -1665,7 +1600,7 @@ bool dbTechLayer::getV55SpacingWidthsAndLengths(
   if (!hasV55SpacingRules()) {
     return false;
   }
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   width_idx = layer->v55sp_width_idx_;
   length_idx = layer->v55sp_length_idx_;
   return true;
@@ -1674,13 +1609,13 @@ bool dbTechLayer::getV55SpacingWidthsAndLengths(
 bool dbTechLayer::getV55SpacingTable(
     std::vector<std::vector<uint32_t>>& sptbl) const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
 
   if (layer->v55sp_spacing_.numElems() == 0) {
     return false;
   }
 
-  uint32_t i, j;
+  int i, j;
   sptbl.clear();
   sptbl.resize(layer->v55sp_spacing_.numRows());
   std::vector<uint32_t> tmpvec;
@@ -1701,7 +1636,7 @@ int dbTechLayer::findV55Spacing(const int width, const int prl) const
   if (!hasV55SpacingRules()) {
     return 0;
   }
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   uint32_t rowIdx = layer->getV55RowIdx(width);
   uint32_t colIdx = layer->getV55ColIdx(prl);
   return layer->v55sp_spacing_(rowIdx, colIdx);
@@ -1709,31 +1644,31 @@ int dbTechLayer::findV55Spacing(const int width, const int prl) const
 
 void dbTechLayer::initV55LengthIndex(uint32_t numelems)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->v55sp_length_idx_.reserve(numelems);
 }
 
 void dbTechLayer::addV55LengthEntry(uint32_t length)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->v55sp_length_idx_.push_back(length);
 }
 
 void dbTechLayer::initV55WidthIndex(uint32_t numelems)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->v55sp_width_idx_.reserve(numelems);
 }
 
 void dbTechLayer::addV55WidthEntry(uint32_t width)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->v55sp_width_idx_.push_back(width);
 }
 
 void dbTechLayer::initV55SpacingTable(uint32_t numrows, uint32_t numcols)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->v55sp_spacing_.resize(numrows, numcols);
 }
 
@@ -1741,13 +1676,13 @@ void dbTechLayer::addV55SpacingTableEntry(uint32_t inrow,
                                           uint32_t incol,
                                           uint32_t spacing)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->v55sp_spacing_(inrow, incol) = spacing;
 }
 
 bool dbTechLayer::hasTwoWidthsSpacingRules() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return ((!layer->two_widths_sp_idx_.empty())
           && (layer->two_widths_sp_spacing_.numElems() > 0));
 }
@@ -1755,44 +1690,44 @@ bool dbTechLayer::hasTwoWidthsSpacingRules() const
 uint32_t dbTechLayer::getTwoWidthsSpacingTableEntry(uint32_t row,
                                                     uint32_t col) const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->two_widths_sp_spacing_(row, col);
 }
 
 uint32_t dbTechLayer::getTwoWidthsSpacingTableNumWidths() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->two_widths_sp_idx_.size();
 }
 
 uint32_t dbTechLayer::getTwoWidthsSpacingTableWidth(uint32_t row) const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->two_widths_sp_idx_.at(row);
 }
 
 bool dbTechLayer::getTwoWidthsSpacingTableHasPRL(uint32_t row) const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->two_widths_sp_prl_.at(row) >= 0;
 }
 
 uint32_t dbTechLayer::getTwoWidthsSpacingTablePRL(uint32_t row) const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->two_widths_sp_prl_.at(row);
 }
 
 bool dbTechLayer::getTwoWidthsSpacingTable(
     std::vector<std::vector<uint32_t>>& sptbl) const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
 
   if (layer->two_widths_sp_spacing_.numElems() == 0) {
     return false;
   }
 
-  uint32_t i, j;
+  int i, j;
   sptbl.clear();
   sptbl.resize(layer->two_widths_sp_spacing_.numRows());
   std::vector<uint32_t> tmpvec;
@@ -1810,7 +1745,7 @@ bool dbTechLayer::getTwoWidthsSpacingTable(
 
 void dbTechLayer::initTwoWidths(uint32_t num_widths)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->two_widths_sp_idx_.reserve(num_widths);
   layer->two_widths_sp_spacing_.resize(num_widths, num_widths);
 }
@@ -1818,7 +1753,7 @@ void dbTechLayer::initTwoWidths(uint32_t num_widths)
 void dbTechLayer::addTwoWidthsIndexEntry(uint32_t width,
                                          int parallel_run_length)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->two_widths_sp_idx_.push_back(width);
   layer->two_widths_sp_prl_.push_back(parallel_run_length);
 }
@@ -1827,7 +1762,7 @@ void dbTechLayer::addTwoWidthsSpacingTableEntry(uint32_t inrow,
                                                 uint32_t incol,
                                                 uint32_t spacing)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->two_widths_sp_spacing_(inrow, incol) = spacing;
 }
 
@@ -1839,13 +1774,14 @@ int dbTechLayer::findTwSpacing(const int width1,
     return 0;
   }
   auto reqPrl = std::max(0, prl);
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   auto rowIdx = layer->getTwIdx(width1, reqPrl);
   auto colIdx = layer->getTwIdx(width2, reqPrl);
   return layer->two_widths_sp_spacing_(rowIdx, colIdx);
 }
 
-bool dbTechLayer::getMinimumCutRules(std::vector<dbTechMinCutRule*>& cut_rules)
+bool dbTechLayer::getMinimumCutRules(
+    std::vector<dbTechMinCutRule*>& cut_rules) const
 {
   cut_rules.clear();
 
@@ -1856,30 +1792,30 @@ bool dbTechLayer::getMinimumCutRules(std::vector<dbTechMinCutRule*>& cut_rules)
   return !cut_rules.empty();
 }
 
-dbSet<dbTechMinCutRule> dbTechLayer::getMinCutRules()
+dbSet<dbTechMinCutRule> dbTechLayer::getMinCutRules() const
 {
   dbSet<dbTechMinCutRule> rules;
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   rules = dbSet<dbTechMinCutRule>(layer, layer->min_cut_rules_tbl_);
   return rules;
 }
 
-dbSet<dbTechMinEncRule> dbTechLayer::getMinEncRules()
+dbSet<dbTechMinEncRule> dbTechLayer::getMinEncRules() const
 {
   dbSet<dbTechMinEncRule> rules;
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   rules = dbSet<dbTechMinEncRule>(layer, layer->min_enc_rules_tbl_);
   return rules;
 }
 
-dbSet<dbTechV55InfluenceEntry> dbTechLayer::getV55InfluenceRules()
+dbSet<dbTechV55InfluenceEntry> dbTechLayer::getV55InfluenceRules() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return dbSet<dbTechV55InfluenceEntry>(layer, layer->v55inf_tbl_);
 }
 
 bool dbTechLayer::getMinEnclosureRules(
-    std::vector<dbTechMinEncRule*>& enc_rules)
+    std::vector<dbTechMinEncRule*>& enc_rules) const
 {
   enc_rules.clear();
 
@@ -1892,9 +1828,8 @@ bool dbTechLayer::getMinEnclosureRules(
 
 dbTechLayerAntennaRule* dbTechLayer::createDefaultAntennaRule()
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
-  _dbTechLayerAntennaRule* r
-      = (_dbTechLayerAntennaRule*) getDefaultAntennaRule();
+  _dbTechLayer* layer = impl(this);
+  _dbTechLayerAntennaRule* r = impl(getDefaultAntennaRule());
 
   // Reinitialize the object to its default state...
   if (r != nullptr) {
@@ -1902,20 +1837,19 @@ dbTechLayerAntennaRule* dbTechLayer::createDefaultAntennaRule()
     new (r) _dbTechLayerAntennaRule(layer->getDatabase());
     r->layer_ = getImpl()->getOID();
   } else {
-    _dbTech* tech = (_dbTech*) layer->getOwner();
+    _dbTech* tech = static_cast<_dbTech*>(layer->getOwner());
     r = tech->antenna_rule_tbl_->create();
     layer->oxide1_ = r->getOID();
     r->layer_ = getImpl()->getOID();
   }
 
-  return (dbTechLayerAntennaRule*) r;
+  return pub(r);
 }
 
 dbTechLayerAntennaRule* dbTechLayer::createOxide2AntennaRule()
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
-  _dbTechLayerAntennaRule* r
-      = (_dbTechLayerAntennaRule*) getOxide2AntennaRule();
+  _dbTechLayer* layer = impl(this);
+  _dbTechLayerAntennaRule* r = impl(getOxide2AntennaRule());
 
   // Reinitialize the object to its default state...
   if (r != nullptr) {
@@ -1923,62 +1857,60 @@ dbTechLayerAntennaRule* dbTechLayer::createOxide2AntennaRule()
     new (r) _dbTechLayerAntennaRule(layer->getDatabase());
     r->layer_ = getImpl()->getOID();
   } else {
-    _dbTech* tech = (_dbTech*) layer->getOwner();
+    _dbTech* tech = static_cast<_dbTech*>(layer->getOwner());
     r = tech->antenna_rule_tbl_->create();
     layer->oxide2_ = r->getOID();
     r->layer_ = getImpl()->getOID();
   }
 
-  return (dbTechLayerAntennaRule*) r;
+  return pub(r);
 }
 
 bool dbTechLayer::hasDefaultAntennaRule() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return (layer->oxide1_ != 0);
 }
 
 bool dbTechLayer::hasOxide2AntennaRule() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return (layer->oxide2_ != 0);
 }
 
 dbTechLayerAntennaRule* dbTechLayer::getDefaultAntennaRule() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
-  _dbTech* tech = (_dbTech*) layer->getOwner();
+  const _dbTechLayer* layer = impl(this);
+  _dbTech* tech = static_cast<_dbTech*>(layer->getOwner());
 
   if (layer->oxide1_ == 0) {
     return nullptr;
   }
 
-  return (dbTechLayerAntennaRule*) tech->antenna_rule_tbl_->getPtr(
-      layer->oxide1_);
+  return pub(tech->antenna_rule_tbl_->getPtr(layer->oxide1_));
 }
 
 dbTechLayerAntennaRule* dbTechLayer::getOxide2AntennaRule() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
-  _dbTech* tech = (_dbTech*) layer->getOwner();
+  const _dbTechLayer* layer = impl(this);
+  _dbTech* tech = static_cast<_dbTech*>(layer->getOwner());
 
   if (layer->oxide2_ == 0) {
     return nullptr;
   }
 
-  return (dbTechLayerAntennaRule*) tech->antenna_rule_tbl_->getPtr(
-      layer->oxide2_);
+  return pub(tech->antenna_rule_tbl_->getPtr(layer->oxide2_));
 }
 
 uint32_t dbTechLayer::getNumMasks() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->flags_.num_masks;
 }
 
 void dbTechLayer::setNumMasks(uint32_t number)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   if (number < 1 || number > 3) {
     getImpl()->getLogger()->error(
         utl::ODB, 282, "setNumMask {} not in range [1,3]", number);
@@ -1988,7 +1920,7 @@ void dbTechLayer::setNumMasks(uint32_t number)
 
 bool dbTechLayer::getThickness(uint32_t& inthk) const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   if (layer->flags_.has_thickness) {
     inthk = layer->thickness_;
     return true;
@@ -1999,20 +1931,20 @@ bool dbTechLayer::getThickness(uint32_t& inthk) const
 
 void dbTechLayer::setThickness(uint32_t thickness)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->flags_.has_thickness = true;
   layer->thickness_ = thickness;
 }
 
 bool dbTechLayer::hasArea() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
-  return (layer->flags_.has_area);
+  const _dbTechLayer* layer = impl(this);
+  return layer->flags_.has_area;
 }
 
 int64_t dbTechLayer::getArea() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   if (layer->flags_.has_area) {
     return layer->area_;
   }
@@ -2022,20 +1954,20 @@ int64_t dbTechLayer::getArea() const
 
 void dbTechLayer::setArea(int64_t area)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->flags_.has_area = true;
   layer->area_ = area;
 }
 
 bool dbTechLayer::hasMaxWidth() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
-  return (layer->flags_.has_max_width);
+  const _dbTechLayer* layer = impl(this);
+  return layer->flags_.has_max_width;
 }
 
 uint32_t dbTechLayer::getMaxWidth() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   if (layer->flags_.has_max_width) {
     return layer->max_width_;
   }
@@ -2045,32 +1977,32 @@ uint32_t dbTechLayer::getMaxWidth() const
 
 void dbTechLayer::setMaxWidth(uint32_t max_width)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->flags_.has_max_width = true;
   layer->max_width_ = max_width;
 }
 
 uint32_t dbTechLayer::getMinWidth() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->min_width_;
 }
 
-void dbTechLayer::setMinWidth(uint32_t min_width)
+void dbTechLayer::setMinWidth(uint32_t max_width)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
-  layer->min_width_ = min_width;
+  _dbTechLayer* layer = impl(this);
+  layer->min_width_ = max_width;
 }
 
 bool dbTechLayer::hasMinStep() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return (layer->min_step_ >= 0);
 }
 
 uint32_t dbTechLayer::getMinStep() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   if (layer->min_step_ >= 0) {
     return layer->min_step_;
   }
@@ -2080,19 +2012,19 @@ uint32_t dbTechLayer::getMinStep() const
 
 void dbTechLayer::setMinStep(uint32_t min_step)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->min_step_ = min_step;
 }
 
 bool dbTechLayer::hasProtrusion() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
-  return (layer->flags_.has_protrusion);
+  const _dbTechLayer* layer = impl(this);
+  return layer->flags_.has_protrusion;
 }
 
 uint32_t dbTechLayer::getProtrusionWidth() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   if (layer->flags_.has_protrusion) {
     return layer->pt_.width;
   }
@@ -2102,7 +2034,7 @@ uint32_t dbTechLayer::getProtrusionWidth() const
 
 uint32_t dbTechLayer::getProtrusionLength() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   if (layer->flags_.has_protrusion) {
     return layer->pt_.length;
   }
@@ -2112,7 +2044,7 @@ uint32_t dbTechLayer::getProtrusionLength() const
 
 uint32_t dbTechLayer::getProtrusionFromWidth() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   if (layer->flags_.has_protrusion) {
     return layer->pt_.from_width;
   }
@@ -2124,40 +2056,40 @@ void dbTechLayer::setProtrusion(uint32_t pt_width,
                                 uint32_t pt_length,
                                 uint32_t pt_from_width)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->flags_.has_protrusion = true;
   layer->pt_.width = pt_width;
   layer->pt_.length = pt_length;
   layer->pt_.from_width = pt_from_width;
 }
 
-int dbTechLayer::getPitch()
+int dbTechLayer::getPitch() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->pitch_x_;
 }
 
-int dbTechLayer::getPitchX()
+int dbTechLayer::getPitchX() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->pitch_x_;
 }
 
-int dbTechLayer::getPitchY()
+int dbTechLayer::getPitchY() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->pitch_y_;
 }
 
-int dbTechLayer::getFirstLastPitch()
+int dbTechLayer::getFirstLastPitch() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->first_last_pitch_;
 }
 
 void dbTechLayer::setPitch(int pitch)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->pitch_x_ = pitch;
   layer->pitch_y_ = pitch;
   layer->flags_.has_xy_pitch = false;
@@ -2165,7 +2097,7 @@ void dbTechLayer::setPitch(int pitch)
 
 void dbTechLayer::setPitchXY(int pitch_x, int pitch_y)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->pitch_x_ = pitch_x;
   layer->pitch_y_ = pitch_y;
   layer->flags_.has_xy_pitch = true;
@@ -2173,239 +2105,239 @@ void dbTechLayer::setPitchXY(int pitch_x, int pitch_y)
 
 void dbTechLayer::setFirstLastPitch(int first_last_pitch)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->first_last_pitch_ = first_last_pitch;
 }
 
-bool dbTechLayer::hasXYPitch()
+bool dbTechLayer::hasXYPitch() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->flags_.has_xy_pitch;
 }
 
-int dbTechLayer::getOffset()
+int dbTechLayer::getOffset() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->offset_x_;
 }
 
-int dbTechLayer::getOffsetX()
+int dbTechLayer::getOffsetX() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->offset_x_;
 }
 
-int dbTechLayer::getOffsetY()
+int dbTechLayer::getOffsetY() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->offset_y_;
 }
 
-void dbTechLayer::setOffset(int offset)
+void dbTechLayer::setOffset(int pitch)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
-  layer->offset_x_ = offset;
-  layer->offset_y_ = offset;
+  _dbTechLayer* layer = impl(this);
+  layer->offset_x_ = pitch;
+  layer->offset_y_ = pitch;
   layer->flags_.has_xy_offset = false;
 }
 
-void dbTechLayer::setOffsetXY(int offset_x, int offset_y)
+void dbTechLayer::setOffsetXY(int pitch_x, int pitch_y)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
-  layer->offset_x_ = offset_x;
-  layer->offset_y_ = offset_y;
+  _dbTechLayer* layer = impl(this);
+  layer->offset_x_ = pitch_x;
+  layer->offset_y_ = pitch_y;
   layer->flags_.has_xy_offset = true;
 }
 
-bool dbTechLayer::hasXYOffset()
+bool dbTechLayer::hasXYOffset() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->flags_.has_xy_offset;
 }
 
-dbTechLayerDir dbTechLayer::getDirection()
+dbTechLayerDir dbTechLayer::getDirection() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return dbTechLayerDir(layer->flags_.direction);
 }
 
 void dbTechLayer::setDirection(dbTechLayerDir direction)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->flags_.direction = direction.getValue();
 }
 
 dbTechLayerMinStepType dbTechLayer::getMinStepType() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return dbTechLayerMinStepType(layer->flags_.minstep_type);
 }
 
 void dbTechLayer::setMinStepType(dbTechLayerMinStepType type)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->flags_.minstep_type = type.getValue();
 }
 
 bool dbTechLayer::hasMinStepMaxLength() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->min_step_max_length_ >= 0;
 }
 
 uint32_t dbTechLayer::getMinStepMaxLength() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->min_step_max_length_;
 }
 
 void dbTechLayer::setMinStepMaxLength(uint32_t length)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->min_step_max_length_ = length;
 }
 
 bool dbTechLayer::hasMinStepMaxEdges() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->min_step_max_edges_ >= 0;
 }
 
 uint32_t dbTechLayer::getMinStepMaxEdges() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->min_step_max_edges_;
 }
 
 void dbTechLayer::setMinStepMaxEdges(uint32_t edges)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->min_step_max_edges_ = edges;
 }
 
-dbTechLayerType dbTechLayer::getType()
+dbTechLayerType dbTechLayer::getType() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return dbTechLayerType(layer->flags_.type);
 }
 
-double dbTechLayer::getResistance()
+double dbTechLayer::getResistance() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->resistance_;
 }
 
-void dbTechLayer::setResistance(double resistance)
+void dbTechLayer::setResistance(double res)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
-  layer->resistance_ = resistance;
+  _dbTechLayer* layer = impl(this);
+  layer->resistance_ = res;
 }
 
-double dbTechLayer::getCapacitance()
+double dbTechLayer::getCapacitance() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->capacitance_;
 }
 
-void dbTechLayer::setCapacitance(double capacitance)
+void dbTechLayer::setCapacitance(double cap)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
-  layer->capacitance_ = capacitance;
+  _dbTechLayer* layer = impl(this);
+  layer->capacitance_ = cap;
 }
 
 int dbTechLayer::getNumber() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->number_;
 }
 
-int dbTechLayer::getRoutingLevel()
+int dbTechLayer::getRoutingLevel() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return layer->rlevel_;
 }
 
-dbTechLayer* dbTechLayer::getLowerLayer()
+dbTechLayer* dbTechLayer::getLowerLayer() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
-  _dbTech* tech = (_dbTech*) layer->getOwner();
+  const _dbTechLayer* layer = impl(this);
+  _dbTech* tech = static_cast<_dbTech*>(layer->getOwner());
 
   if (layer->lower_ == 0) {
     return nullptr;
   }
 
-  return (dbTechLayer*) tech->layer_tbl_->getPtr(layer->lower_);
+  return pub(tech->layer_tbl_->getPtr(layer->lower_));
 }
 
-dbTechLayer* dbTechLayer::getUpperLayer()
+dbTechLayer* dbTechLayer::getUpperLayer() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
-  _dbTech* tech = (_dbTech*) layer->getOwner();
+  const _dbTechLayer* layer = impl(this);
+  _dbTech* tech = static_cast<_dbTech*>(layer->getOwner());
 
   if (layer->upper_ == 0) {
     return nullptr;
   }
 
-  return (dbTechLayer*) tech->layer_tbl_->getPtr(layer->upper_);
+  return pub(tech->layer_tbl_->getPtr(layer->upper_));
 }
 
 dbTech* dbTechLayer::getTech() const
 {
-  return (dbTech*) getImpl()->getOwner();
+  return static_cast<dbTech*>(getImpl()->getOwner());
 }
 
 bool dbTechLayer::hasOrthSpacingTable() const
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  const _dbTechLayer* layer = impl(this);
   return !layer->orth_spacing_tbl_.empty();
 }
 
 void dbTechLayer::addOrthSpacingTableEntry(const int within, const int spacing)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) this;
+  _dbTechLayer* layer = impl(this);
   layer->orth_spacing_tbl_.emplace_back(within, spacing);
 }
 
-dbTechLayer* dbTechLayer::create(dbTech* tech_,
-                                 const char* name_,
+dbTechLayer* dbTechLayer::create(dbTech* tech,
+                                 const char* name,
                                  dbTechLayerType type)
 {
   if (type.getValue() == dbTechLayerType::NONE) {
     return nullptr;
   }
 
-  if (tech_->findLayer(name_)) {
+  if (tech->findLayer(name)) {
     return nullptr;
   }
 
-  _dbTech* tech = (_dbTech*) tech_;
-  _dbTechLayer* layer = tech->layer_tbl_->create();
-  layer->name_ = safe_strdup(name_);
-  layer->number_ = tech->layer_cnt_++;
+  _dbTech* tech_impl = impl(tech);
+  _dbTechLayer* layer = tech_impl->layer_tbl_->create();
+  layer->name_ = safe_strdup(name);
+  layer->number_ = tech_impl->layer_cnt_++;
   layer->flags_.type = type.getValue();
 
   if (type.getValue() == dbTechLayerType::ROUTING) {
-    layer->rlevel_ = ++tech->rlayer_cnt_;
+    layer->rlevel_ = ++tech_impl->rlayer_cnt_;
   }
 
-  if (tech->bottom_ == 0) {
-    tech->bottom_ = layer->getOID();
-    tech->top_ = layer->getOID();
-    return (dbTechLayer*) layer;
+  if (tech_impl->bottom_ == 0) {
+    tech_impl->bottom_ = layer->getOID();
+    tech_impl->top_ = layer->getOID();
+    return pub(layer);
   }
 
-  _dbTechLayer* top = tech->layer_tbl_->getPtr(tech->top_);
+  _dbTechLayer* top = tech_impl->layer_tbl_->getPtr(tech_impl->top_);
   top->upper_ = layer->getOID();
   layer->lower_ = top->getOID();
-  tech->top_ = layer->getOID();
+  tech_impl->top_ = layer->getOID();
 
-  return (dbTechLayer*) layer;
+  return pub(layer);
 }
 
-dbTechLayer* dbTechLayer::getTechLayer(dbTech* tech_, uint32_t dbid_)
+dbTechLayer* dbTechLayer::getTechLayer(dbTech* tech, uint32_t oid)
 {
-  _dbTech* tech = (_dbTech*) tech_;
-  return (dbTechLayer*) tech->layer_tbl_->getPtr(dbid_);
+  _dbTech* tech_impl = impl(tech);
+  return pub(tech_impl->layer_tbl_->getPtr(oid));
 }
 
 // User Code End dbTechLayerPublicMethods
