@@ -985,7 +985,7 @@ function createTclConsole(container) {
         '<div class="tcl-output"></div>' +
         '<div class="tcl-input-row">' +
         '  <span class="tcl-prompt">%</span>' +
-        '  <input class="tcl-input" type="text" placeholder="Enter Tcl command..." spellcheck="false" autocomplete="off" autocapitalize="none" autocorrect="off"/>' +
+        '  <textarea class="tcl-input" rows="1" placeholder="Enter Tcl command... (Shift+Enter for a new line)" spellcheck="false" autocomplete="off" autocapitalize="none" autocorrect="off"></textarea>' +
         '</div>';
     container.element.appendChild(el);
 
@@ -1006,16 +1006,31 @@ function createTclConsole(container) {
     const input = el.querySelector('.tcl-input');
     const completer = new TclCompleter(input, app.websocketManager);
 
+    // The input is a textarea so pasted scripts keep their newlines; it grows
+    // with its content up to the CSS max-height, then scrolls.
+    const fitInputHeight = () => {
+        input.style.height = 'auto';
+        input.style.height = `${input.scrollHeight}px`;
+    };
+    input.addEventListener('input', fitInputHeight);
+
     input.addEventListener('keydown', (e) => {
         // Let completer handle first (Tab, arrow keys, Enter-when-popup-visible)
-        if (completer.handleKeyDown(e)) return;
+        if (completer.handleKeyDown(e)) {
+            // History recall or a completion may have changed the line count.
+            fitInputHeight();
+            return;
+        }
 
-        if (e.key === 'Enter') {
+        // Shift+Enter inserts a newline; Enter runs the whole input.
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
             const cmd = input.value.trim();
             if (!cmd) return;
             tclAppend(`>>> ${cmd}\n`, 'tcl-cmd');
             completer.addToHistory(cmd);
             input.value = '';
+            fitInputHeight();
             // Log output produced while the command runs streams in
             // separately as {"type":"log",...} push messages (handled
             // below in the onPush dispatch).  The eval response only

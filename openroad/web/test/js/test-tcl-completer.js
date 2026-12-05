@@ -32,8 +32,8 @@ class MockWsManager {
 function createInput() {
     const row = document.createElement('div');
     row.className = 'tcl-input-row';
-    const input = document.createElement('input');
-    input.type = 'text';
+    // The console input is a textarea, so multi-line values keep newlines.
+    const input = document.createElement('textarea');
     row.appendChild(input);
     document.body.appendChild(row);
     return input;
@@ -130,6 +130,39 @@ describe('TclCompleter', () => {
             const handled4 = completer.handleKeyDown(makeKeyEvent('ArrowDown'));
             assert.ok(handled4);
             assert.equal(input.value, 'current');
+        });
+
+        it('leaves Up to the caret below the first line', () => {
+            completer.addToHistory('cmd1');
+            input.value = 'line1\nline2';
+            input.setSelectionRange(8, 8);  // on line2
+
+            const handled = completer.handleKeyDown(makeKeyEvent('ArrowUp'));
+            assert.equal(handled, false);
+            assert.equal(input.value, 'line1\nline2');
+
+            input.setSelectionRange(2, 2);  // on line1
+            assert.ok(completer.handleKeyDown(makeKeyEvent('ArrowUp')));
+            assert.equal(input.value, 'cmd1');
+        });
+
+        it('leaves Down to the caret above the last line', () => {
+            completer.addToHistory('a\nb');
+            completer.addToHistory('cmd2');
+            input.value = '';
+            completer.handleKeyDown(makeKeyEvent('ArrowUp'));
+            input.setSelectionRange(0, 0);
+            completer.handleKeyDown(makeKeyEvent('ArrowUp'));
+            assert.equal(input.value, 'a\nb');
+
+            input.setSelectionRange(0, 0);  // on the first of two lines
+            const handled = completer.handleKeyDown(makeKeyEvent('ArrowDown'));
+            assert.equal(handled, false);
+            assert.equal(input.value, 'a\nb');
+
+            input.setSelectionRange(3, 3);  // on the last line
+            assert.ok(completer.handleKeyDown(makeKeyEvent('ArrowDown')));
+            assert.equal(input.value, 'cmd2');
         });
 
         it('does not duplicate consecutive entries', () => {
