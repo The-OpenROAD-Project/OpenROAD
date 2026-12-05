@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <any>
+#include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -15,6 +17,8 @@
 #include "tst/nangate45_fixture.h"
 #include "web/core.h"
 #include "web/descriptor_registry.h"
+#include "web/heatMap.h"
+#include "web_painter.h"
 #include "web_viewer_hook.h"
 
 namespace web {
@@ -25,7 +29,7 @@ constexpr const char* kSite = "Rows/FreePDK45_38x28_10R_NP_162NW_34O";
 class ScriptViewTest : public tst::Nangate45Fixture
 {
  protected:
-  ScriptView view_{getDb(), getLogger()};
+  ScriptView view_{getDb(), getSta(), getLogger()};
 };
 
 // A renderer that only exists to carry display controls.
@@ -283,6 +287,104 @@ TEST_F(ScriptViewTest, StdcellsTakesThePhysicalAndOtherCells)
   EXPECT_FALSE(vis.std_other);
 }
 
+// Counts the show and hide hooks its viewers' calls lead to.
+class CountingHeatMap : public HeatMapDataSource
+{
+ public:
+  explicit CountingHeatMap(utl::Logger* logger)
+      : HeatMapDataSource(logger, "Counting", "Counting")
+  {
+  }
+
+  void onShow() override { ++shows; }
+  void onHide() override { ++hides; }
+
+  int shows = 0;
+  int hides = 0;
+
+ protected:
+  bool populateMap() override { return true; }
+  void combineMapData(bool /* base_has_value */,
+                      double& base,
+                      const double new_data,
+                      double /* data_area */,
+                      double /* intersection_area */,
+                      double /* rect_area */) override
+  {
+    base = new_data;
+  }
+};
+
+// A script view is one of a heat map's viewers: going, it hides the map it
+// shows.
+TEST_F(ScriptViewTest, GoingHidesTheHeatMapItShows)
+{
+  CountingHeatMap heat_map(getLogger());
+  heat_map.setChip(chip_);
+  Gui::get()->registerHeatMap(&heat_map);
+  {
+    ScriptView view(getDb(), getSta(), getLogger());
+    view.setDisplayControlVisible("Heat Maps/Counting", true);
+    EXPECT_EQ(view.frame().heat_map, &heat_map);
+    EXPECT_EQ(heat_map.shows, 1);
+    EXPECT_EQ(heat_map.hides, 0);
+  }
+  EXPECT_EQ(heat_map.hides, 1);
+  Gui::get()->unregisterHeatMap(&heat_map);
+}
+
+// So is the renderer the map is registered with, once it has drawn it.
+TEST_F(ScriptViewTest, UnregisteringAHeatMapHidesWhatItsRendererShowed)
+{
+  CountingHeatMap heat_map(getLogger());
+  heat_map.setChip(chip_);
+  Gui* gui = Gui::get();
+  GuiBackend* previous = gui->getScriptView();
+  gui->setScriptView(&view_);
+  const std::set<Renderer*> before = gui->renderers();
+  gui->registerHeatMap(&heat_map);
+  Renderer* renderer = nullptr;
+  for (Renderer* added : gui->renderers()) {
+    if (!before.contains(added)) {
+      renderer = added;
+    }
+  }
+  ASSERT_NE(renderer, nullptr);
+  view_.setDisplayControlVisible("Heat Maps/Counting", true);
+  WebPainter painter(block_->getDieArea(), 1.0);
+  renderer->drawObjects(painter);
+  EXPECT_EQ(heat_map.shows, 1);
+  gui->unregisterHeatMap(&heat_map);
+  EXPECT_EQ(heat_map.hides, 1);
+  gui->setScriptView(previous);
+}
+
+// A map Gui drops is no longer the one shown, so another of the same name, as
+// a debug renderer makes on each run, is shown afresh.
+TEST_F(ScriptViewTest, ADroppedHeatMapIsNoLongerShown)
+{
+  Gui* gui = Gui::get();
+  GuiBackend* previous = gui->getScriptView();
+  gui->setScriptView(&view_);
+  auto first = std::make_unique<CountingHeatMap>(getLogger());
+  first->setChip(chip_);
+  gui->registerHeatMap(first.get());
+  view_.setDisplayControlVisible("Heat Maps/Counting", true);
+  EXPECT_EQ(view_.frame().heat_map, first.get());
+  gui->unregisterHeatMap(first.get());
+  EXPECT_EQ(first->hides, 1);
+  first.reset();
+
+  CountingHeatMap second(getLogger());
+  second.setChip(chip_);
+  gui->registerHeatMap(&second);
+  view_.setDisplayControlVisible("Heat Maps/Counting", true);
+  EXPECT_EQ(view_.frame().heat_map, &second);
+  EXPECT_EQ(second.shows, 1);
+  gui->unregisterHeatMap(&second);
+  gui->setScriptView(previous);
+}
+
 class ScriptViewSelectionTest : public ScriptViewTest
 {
  protected:
@@ -464,6 +566,45 @@ TEST_F(ScriptViewSelectionTest, ADestroyInAChipletDropsTheSelection)
   odb::dbInst::destroy(inst_);
   EXPECT_TRUE(view_.frame().selection.empty());
   EXPECT_TRUE(view_.frame().highlights[0].empty());
+}
+
+// As DRCWidget::selectCategory: the top category is shown, and one destroyed
+// since is simply not drawn.
+TEST_F(ScriptViewTest, MarkersAreTheTopCategory)
+{
+  odb::dbMarkerCategory* drc = odb::dbMarkerCategory::create(block_, "DRC");
+  odb::dbMarkerCategory* shorts = odb::dbMarkerCategory::create(drc, "Short");
+  view_.selectMarkers(shorts);
+  EXPECT_EQ(view_.frame().markers, drc);
+  odb::dbMarkerCategory::destroy(drc);
+  EXPECT_EQ(view_.frame().markers, nullptr);
+  view_.selectMarkers(nullptr);
+  EXPECT_EQ(view_.frame().markers, nullptr);
+}
+
+// TimingPathRenderer's rows: each one turns off its part of the path.
+TEST_F(ScriptViewTest, TimingPathRowsPickWhatIsDrawn)
+{
+  ScriptView::Frame frame = view_.frame();
+  EXPECT_TRUE(frame.timing_path_parts.data);
+  EXPECT_TRUE(frame.timing_path_parts.launch_clock);
+  EXPECT_TRUE(frame.timing_path_parts.capture_clock);
+  EXPECT_TRUE(frame.timing_path_parts.legend);
+
+  view_.setDisplayControlVisible("Timing Path/Launch clock", false);
+  view_.setDisplayControlVisible("Timing Path/Legend", false);
+  frame = view_.frame();
+  EXPECT_TRUE(frame.timing_path_parts.data);
+  EXPECT_FALSE(frame.timing_path_parts.launch_clock);
+  EXPECT_TRUE(frame.timing_path_parts.capture_clock);
+  EXPECT_FALSE(frame.timing_path_parts.legend);
+}
+
+// With no linked network STA throws, which reaches Tcl as an error.
+TEST_F(ScriptViewTest, AFailedSearchLeavesNoPath)
+{
+  EXPECT_ANY_THROW(view_.showWorstTimingPath(true));
+  EXPECT_FALSE(view_.frame().timing_path.has_value());
 }
 
 }  // namespace
