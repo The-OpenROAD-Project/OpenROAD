@@ -860,16 +860,17 @@ size_t EstimateParasitics::pendingNetCount() const
   return count;
 }
 
-void EstimateParasitics::ensureWireParasitic(const sta::Pin* drvr_pin)
+bool EstimateParasitics::ensureWireParasitic(const sta::Pin* drvr_pin)
 {
   const sta::Net* net = db_network_->dbToSta(db_network_->flatNet(drvr_pin));
 
   if (net) {
-    ensureWireParasitic(drvr_pin, net);
+    return ensureWireParasitic(drvr_pin, net);
   }
+  return false;
 }
 
-void EstimateParasitics::ensureWireParasitic(const sta::Pin* drvr_pin,
+bool EstimateParasitics::ensureWireParasitic(const sta::Pin* drvr_pin,
                                              const sta::Net* net)
 {
   // An incremental update would have estimated a net that an observer
@@ -879,18 +880,22 @@ void EstimateParasitics::ensureWireParasitic(const sta::Pin* drvr_pin,
     observer_estimated_nets_.erase(net);
   }
 
+  if (sta_->scenes().empty()) {
+    return false;
+  }
+
   // Sufficient to check for parasitic for one corner because
   // they are all made at the same time.
   const Scene* corner = sta_->scenes().front();
   Parasitics* parasitics = corner->parasitics(max_);
-  if (parasitics_invalid_.contains(net)
+  if (parasitics_invalid_.contains(net) || parasitics == nullptr
       || parasitics->findPiElmore(drvr_pin, sta::RiseFall::rise(), max_)
              == nullptr) {
     switch (parasitics_src_) {
       case ParasiticsSrc::kPlacement:
         estimateWireParasitic(drvr_pin, net);
         parasitics_invalid_.erase(net);
-        break;
+        return true;
       case ParasiticsSrc::kGlobalRouting: {
         // Other rerouted nets stay invalid until the next updateParasitics.
         for (odb::dbNet* db_net : incr_groute_->updateRoutes()) {
@@ -898,7 +903,7 @@ void EstimateParasitics::ensureWireParasitic(const sta::Pin* drvr_pin,
         }
         estimateGlobalRouteRC(db_network_->staToDb(net));
         parasitics_invalid_.erase(net);
-        break;
+        return true;
       }
       case ParasiticsSrc::kDetailedRouting:
         // TODO: call incremental drt for the modified net
@@ -907,6 +912,7 @@ void EstimateParasitics::ensureWireParasitic(const sta::Pin* drvr_pin,
         break;
     }
   }
+  return false;
 }
 
 void EstimateParasitics::estimateGlobalRouteRC(sta::SpefWriter* spef_writer)
