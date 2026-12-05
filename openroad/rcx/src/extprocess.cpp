@@ -2174,19 +2174,19 @@ extProcess::extProcess(uint32_t condCnt, uint32_t dielCnt, utl::Logger* logger)
 }
 extProcess::~extProcess()
 {
-  for (uint32_t ii = 0; ii < _condTable->getCnt(); ii++) {
+  for (int ii = 0; ii < _condTable->getCnt(); ii++) {
     delete _condTable->get(ii);
   }
-  for (uint32_t ii = 0; ii < _dielTable->getCnt(); ii++) {
+  for (int ii = 0; ii < _dielTable->getCnt(); ii++) {
     delete _dielTable->get(ii);
   }
-  for (uint32_t ii = 0; ii < _masterConductorTable->getCnt(); ii++) {
+  for (int ii = 0; ii < _masterConductorTable->getCnt(); ii++) {
     delete _masterConductorTable->get(ii);
   }
-  for (uint32_t ii = 0; ii < _masterDielectricTable->getCnt(); ii++) {
+  for (int ii = 0; ii < _masterDielectricTable->getCnt(); ii++) {
     delete _masterDielectricTable->get(ii);
   }
-  for (uint32_t ii = 0; ii < _varTable->getCnt(); ii++) {
+  for (int ii = 0; ii < _varTable->getCnt(); ii++) {
     delete _varTable->get(ii);
   }
   delete _condTable;

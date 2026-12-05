@@ -65,7 +65,7 @@ int extMeasure::computeResDist(SEQ* s,
       continue;
     }
 
-    for (uint32_t jj = 0; jj < tmpTable.getCnt(); jj++) {
+    for (int jj = 0; jj < tmpTable.getCnt(); jj++) {
       len += computeRes(
           tmpTable.get(jj), targetMet, _dir, planeIndex, trackn, &residueTable);
     }

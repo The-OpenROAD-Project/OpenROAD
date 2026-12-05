@@ -14,6 +14,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <utility>
 
 #include "odb/db.h"
 #include "parse.h"
@@ -3111,7 +3112,7 @@ void extDistWidthRCTable::addRCw(uint32_t n, uint32_t w, extDistRC* rc)
   int wIndex = _widthTable->findIndex(w);
   if (wIndex < 0) {
     // _rcDistTable has room for only _widthCnt widths.
-    if (_widthTable->getCnt() >= _widthCnt) {
+    if (std::cmp_greater_equal(_widthTable->getCnt(), _widthCnt)) {
       return;
     }
     wIndex = _widthTable->add(w);
@@ -3962,7 +3963,7 @@ void extRCModel::computeTables(extMeasure* m,
       = _process->getSpaceTable(m->_met);
   std::unique_ptr<Array1D<double>> diagSTable0;
   std::unique_ptr<Array1D<double>> diagWTable0;
-  if (_diagModel == 2 && m->_overMet < (int) _layerCnt) {
+  if (_diagModel == 2 && std::cmp_less(m->_overMet, _layerCnt)) {
     diagSTable0 = _process->getDiagSpaceTable(m->_overMet);
     diagWTable0 = _process->getWidthTable(m->_overMet);
   } else {

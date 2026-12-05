@@ -1243,7 +1243,7 @@ uint32_t extMain::couplingFlow(Rect& extRect,
         logger_->info(RCX,
                       442,
                       "{:d}% of {:d} wires extracted",
-                      (int) (100.0 * fraction_extracted),
+                      static_cast<int>(100.0 * fraction_extracted),
                       totWireCnt);
 
         _previous_percent_extracted = percent_extracted;

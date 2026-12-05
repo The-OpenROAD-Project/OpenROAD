@@ -1331,7 +1331,7 @@ int extMeasure::computeDiagOU(SEQ* s,
     if (_dgContextArray[planeIndex][trackn]->getCnt() <= 1) {
       continue;
     }
-    for (uint32_t jj = 0; jj < tmpTable.getCnt(); jj++) {
+    for (int jj = 0; jj < tmpTable.getCnt(); jj++) {
       len += computeDiag(
           tmpTable.get(jj), targetMet, _dir, planeIndex, trackn, &residueTable);
     }

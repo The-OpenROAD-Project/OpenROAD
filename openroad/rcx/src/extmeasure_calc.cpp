@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <utility>
 
 #include "odb/db.h"
 #include "rcx/array1.h"
@@ -75,7 +76,8 @@ bool extMeasureRC::DiagCap(FILE* fp,
 
     uint32_t tgtMet = w2->getLevel();
 
-    if (!PowerOnly && dist > pitch) {
+    // Overlapping (negative-distance) neighbors are skipped too.
+    if (!PowerOnly && (dist < 0 || std::cmp_greater(dist, pitch))) {
       continue;
     }
     uint32_t tgtWidth = w2->getWidth();
