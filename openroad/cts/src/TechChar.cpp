@@ -927,8 +927,8 @@ void TechChar::trimSortBufferList(std::vector<std::string>& buffers)
     }
   }
 
-  // Trim buffer list only if this was inferred
-  if (options_->isBufferListInferred()) {
+  // Trim buffer list only if this was inferred; model mode keeps all buffers.
+  if (options_->isBufferListInferred() && !options_->isModelBuffering()) {
     // trim buffer list to keep only buffers needed between sink and root
     std::string sinkBuf = options_->getSinkBuffer();
     std::string rootBuf = options_->getRootBuffer();
@@ -1862,6 +1862,35 @@ unsigned TechChar::normalizeCharResults(float value,
   *min = std::min(*min, normVal);
   *max = std::max(*max, normVal);
   return normVal;
+}
+
+void TechChar::createGeometryOnly()
+{
+  const bool is_hierarchical = db_network_->hasHierarchy();
+  if (is_hierarchical) {
+    db_network_->disableHierarchy();
+  }
+  initCharacterization();
+  // One wire segment unit, the minimum length compileLut() derives.
+  initLengthUnits();
+  minSegmentLength_ = toInternalLengthUnit(1);
+  // Drop the characterization scratch block.
+  if (charBlock_ != nullptr) {
+    odb::dbBlock::destroy(charBlock_);
+    charBlock_ = nullptr;
+  }
+  if (is_hierarchical) {
+    db_network_->setHierarchy();
+  }
+  debugPrint(logger_,
+             CTS,
+             "tech char",
+             1,
+             "characterization skipped: lengthUnit {} dbu, wire RC {:.4e} "
+             "ohm/dbu {:.4e} F/dbu",
+             lengthUnit_,
+             resPerDBU_,
+             capPerDBU_);
 }
 
 void TechChar::create()

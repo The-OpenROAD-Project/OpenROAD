@@ -74,7 +74,13 @@ bool HTreeBuilder::clusterSinks(
 
   if (sinks.size() <= min_clustering_sinks
       || !(options_->getSinkClustering())) {
+    if (!secondLevel) {
+      sinksClustered_ = false;
+    }
     return false;
+  }
+  if (!secondLevel) {
+    sinksClustered_ = true;
   }
 
   // The H-tree drives a clock gate sink directly in place of a leaf buffer.
@@ -230,6 +236,23 @@ void HTreeBuilder::preSinkClustering(
         addFirstLevelSinkDriver(&rootBuffer);
       } else {
         addSecondLevelSinkDriver(&rootBuffer);
+      }
+
+      // Accumulate the cluster's pin capacitance and star wirelength.
+      if (!secondLevel) {
+        double pinCap = 0.0;
+        double starLen = 0.0;
+        for (const ClockInst* sink : clusterClockInsts) {
+          pinCap += sink->getInputCap();
+          starLen
+              += std::abs(sink->getX() - rootBufLoc.getX() * wireSegmentUnit_)
+                 + std::abs(sink->getY()
+                            - rootBufLoc.getY() * wireSegmentUnit_);
+        }
+        leafClusterCount_++;
+        leafClusterLoadSum_ += pinCap;
+        leafClusterLoadSqSum_ += pinCap * pinCap;
+        leafClusterWireSum_ += starLen;
       }
 
       baseName = secondLevel ? "clknet_leaf2_" : "clknet_leaf_";
@@ -1333,6 +1356,7 @@ void HTreeBuilder::run()
   clockTreeMaxDepth_ = options_->getClockTreeMaxDepth();
   minInputCap_ = techChar_->getActualMinInputCap();
   numMaxLeafSinks_ = options_->getNumMaxLeafSinks();
+  // Independent of the buffering mode.
   minLengthSinkRegion_ = techChar_->getMinSegmentLength() * 2;
 
   initSinkRegion();
@@ -1420,6 +1444,9 @@ void HTreeBuilder::run()
   if (options_->getObstructionAware()) {
     legalize();
   }
+  if (options_->isModelBuffering()) {
+    applyModelBuffering();
+  }
   createClockSubNets();
   // clang-format off
   debugPrint(logger_, CTS, "legalizer", 3, "Htree file {} has been generated",
@@ -1427,6 +1454,140 @@ void HTreeBuilder::run()
   debugPrint(logger_, CTS, "legalizer", 3, "Run 'obsAwareCts.py cts.clk.buffer'"
 	     "to produce cts.clk.buffer.png");
   // clang-format on
+}
+
+// Solves the level buffering from the levels' lengths, fanouts, and leaf load,
+// relaxing the limits if no buffering meets them, and sets each level's plan.
+// The geometry is unchanged.
+void HTreeBuilder::applyModelBuffering()
+{
+  if (levelBuffering_ == nullptr || topologyForEachLevel_.empty()) {
+    return;
+  }
+
+  std::vector<double> lengths;
+  std::vector<int> fanouts;
+  unsigned parentBranches = 1;
+  for (const LevelTopology& topology : topologyForEachLevel_) {
+    lengths.push_back(topology.getLength() * wireSegmentUnit_);
+    unsigned branches = 0;
+    topology.forEachBranchingPoint(
+        [&](unsigned, Point<double>) { ++branches; });
+    fanouts.push_back(
+        std::max<int>(1, static_cast<int>(branches / parentBranches)));
+    parentBranches = std::max(branches, 1u);
+  }
+
+  // Load of each deepest branch: its leaf buffers or sink pins, plus a wire
+  // estimated from its HPWL.
+  const LevelTopology& leafTopology = topologyForEachLevel_.back();
+  const double sinkBufCap = options_->getSinkBufferInputCap();
+  const double capPerDbu = levelBuffering_->wireCapPerDbu();
+  double loadSum = 0.0;
+  double loadSqSum = 0.0;
+  double loadMax = 0.0;
+  unsigned branchesWithSinks = 0;
+  // Co-located sinks are taken in order, as in createClockSubNets().
+  std::map<Point<double>, size_t> numTakenAt;
+  leafTopology.forEachBranchingPoint([&](unsigned idx, Point<double> branch) {
+    const std::vector<Point<double>>& locs
+        = leafTopology.getBranchSinksLocations(idx);
+    if (locs.empty()) {
+      return;
+    }
+    double xMin = branch.getX();
+    double xMax = xMin;
+    double yMin = branch.getY();
+    double yMax = yMin;
+    for (const Point<double>& loc : locs) {
+      xMin = std::min(xMin, loc.getX());
+      xMax = std::max(xMax, loc.getX());
+      yMin = std::min(yMin, loc.getY());
+      yMax = std::max(yMax, loc.getY());
+    }
+    const double wireCap
+        = capPerDbu * (xMax - xMin + yMax - yMin) * wireSegmentUnit_;
+    double load = wireCap;
+    if (sinksClustered_) {
+      load += locs.size() * sinkBufCap;
+    } else {
+      for (const Point<double>& loc : locs) {
+        const auto sinks = mapLocationToSink_.find(loc);
+        size_t& numTaken = numTakenAt[loc];
+        if (sinks != mapLocationToSink_.end()
+            && numTaken < sinks->second.size()) {
+          load += sinks->second[numTaken++]->getInputCap();
+        }
+      }
+    }
+    loadSum += load;
+    loadSqSum += load * load;
+    loadMax = std::max(loadMax, load);
+    ++branchesWithSinks;
+  });
+
+  double leafLoad = 0.0;
+  // Standard deviation of the leaf load across branches.
+  double leafLoadSigma = 0.0;
+  // Heaviest branch, for the feasibility checks.
+  double leafLoadMax = 0.0;
+  if (branchesWithSinks > 0 && loadSum > 0.0) {
+    leafLoad = loadSum / branchesWithSinks;
+    leafLoadSigma = std::sqrt(
+        std::max(0.0, loadSqSum / branchesWithSinks - leafLoad * leafLoad));
+    leafLoadMax = loadMax;
+  } else {
+    // No branch loads: sink buffer input cap times the cluster size.
+    const unsigned clusterSize = options_->getSinkClusteringSize() > 0
+                                     ? options_->getSinkClusteringSize()
+                                     : numMaxLeafSinks_;
+    leafLoad = sinkBufCap * clusterSize;
+  }
+  // Leaf stage from the cluster statistics.
+  LevelBuffering::LeafStage leaf;
+  if (leafClusterCount_ > 0) {
+    const double n = leafClusterCount_;
+    const double mean = leafClusterLoadSum_ / n;
+    const double var = std::max(0.0, leafClusterLoadSqSum_ / n - mean * mean);
+    leaf.cell = levelBuffering_->findCell(options_->getSinkBuffer());
+    leaf.load = mean;
+    leaf.load_sigma = std::sqrt(var);
+    leaf.wire_dbu = leafClusterWireSum_ / n;
+  }
+
+  const auto solve = [&](const bool relaxed) {
+    return levelBuffering_->solve(
+        lengths,
+        fanouts,
+        leafLoad,
+        leafLoadSigma,
+        std::max(leafLoadMax, leafLoad),
+        /* root_slew */ 0.0,
+        leaf,
+        levelBuffering_->findCell(options_->getRootBuffer()),
+        relaxed);
+  };
+  std::vector<LevelBuffering::Plan> plans = solve(/* relaxed */ false);
+  if (!plans.front().feasible) {
+    logger_->warn(CTS,
+                  546,
+                  "No buffering of clock {} meets the slew, capacitance, and "
+                  "wire length limits; using the one with the smallest "
+                  "violation.",
+                  clock_.getName());
+    plans = solve(/* relaxed */ true);
+  }
+
+  for (size_t k = 0; k < plans.size(); ++k) {
+    if (!plans[k].feasible) {
+      logger_->error(CTS,
+                     552,
+                     "No buffering found for level {} of clock {}.",
+                     k,
+                     clock_.getName());
+    }
+    topologyForEachLevel_[k].setModelPlan(plans[k]);
+  }
 }
 
 bool HTreeBuilder::isNumberOfSinksTooSmall(unsigned numSinksPerSubRegion) const
@@ -2128,6 +2289,9 @@ void HTreeBuilder::createClockSubNets()
                                          // sinkRegion_.getCenter()
                            legalBranchPoint,
                            topLevelTopology.getWireSegments(),
+                           topLevelTopology.hasModelPlan()
+                               ? &topLevelTopology.getModelPlan()
+                               : nullptr,
                            clock_,
                            rootClockSubNet,
                            *techChar_,
@@ -2181,18 +2345,20 @@ void HTreeBuilder::createClockSubNets()
       }
       // clang-format on
 
-      SegmentBuilder builder("clkbuf_" + std::to_string(levelIdx + 1) + "_"
-                                 + std::to_string(idx) + "_",
-                             "clknet_" + std::to_string(levelIdx + 1) + "_"
-                                 + std::to_string(idx) + "_",
-                             parentPoint,
-                             legalBranchPoint,
-                             topology.getWireSegments(),
-                             clock_,
-                             *parentTopology.getBranchDrivingSubNet(parentIdx),
-                             *techChar_,
-                             wireSegmentUnit_,
-                             this);
+      SegmentBuilder builder(
+          "clkbuf_" + std::to_string(levelIdx + 1) + "_" + std::to_string(idx)
+              + "_",
+          "clknet_" + std::to_string(levelIdx + 1) + "_" + std::to_string(idx)
+              + "_",
+          parentPoint,
+          legalBranchPoint,
+          topology.getWireSegments(),
+          topology.hasModelPlan() ? &topology.getModelPlan() : nullptr,
+          clock_,
+          *parentTopology.getBranchDrivingSubNet(parentIdx),
+          *techChar_,
+          wireSegmentUnit_,
+          this);
 
       if (!options_->getTreeBuffer().empty()) {
         builder.build(options_->getTreeBuffer());
@@ -2405,6 +2571,7 @@ SegmentBuilder::SegmentBuilder(const std::string& instPrefix,
                                const Point<double>& root,
                                const Point<double>& target,
                                const std::vector<unsigned>& techCharWires,
+                               const LevelBuffering::Plan* modelPlan,
                                Clock& clock,
                                ClockSubNet& drivingSubNet,
                                const TechChar& techChar,
@@ -2415,6 +2582,7 @@ SegmentBuilder::SegmentBuilder(const std::string& instPrefix,
       root_(root),
       target_(target),
       techCharWires_(techCharWires),
+      modelPlan_(modelPlan),
       techChar_(&techChar),
       techCharDistUnit_(techCharDistUnit),
       clock_(&clock),
@@ -2428,6 +2596,51 @@ void SegmentBuilder::build(const std::string& forceBuffer)
   const double lengthX = std::abs(root_.getX() - target_.getX());
   const bool isLowToHiX = root_.getX() < target_.getX();
   const bool isLowToHiY = root_.getY() < target_.getY();
+
+  // Model plan: buffers of the plan's master at its offsets along the segment.
+  if (modelPlan_ != nullptr && modelPlan_->feasible) {
+    // No offsets: the segment is plain wire.
+    if (modelPlan_->offsets.empty()) {
+      return;
+    }
+    const double totalLength
+        = lengthX + std::abs(root_.getY() - target_.getY());
+    const std::string master
+        = !forceBuffer.empty() ? forceBuffer : modelPlan_->master->name();
+
+    for (const double fraction : modelPlan_->offsets) {
+      const double connectionLength = fraction * totalLength;
+
+      double x = std::numeric_limits<double>::max();
+      double y = std::numeric_limits<double>::max();
+      if (connectionLength < lengthX) {
+        y = root_.getY();
+        x = isLowToHiX ? (root_.getX() + connectionLength)
+                       : (root_.getX() - connectionLength);
+      } else {
+        x = target_.getX();
+        y = isLowToHiY ? (root_.getY() + (connectionLength - lengthX))
+                       : (root_.getY() - (connectionLength - lengthX));
+      }
+
+      Point<double> bufferLoc(x, y);
+      Point<double> legalBufferLoc
+          = tree_->legalizeOneBuffer(bufferLoc, master);
+      tree_->commitMoveLoc(bufferLoc, legalBufferLoc);
+      ClockInst& newBuffer = clock_->addClockBuffer(
+          instPrefix_ + std::to_string(numBufferLevels_),
+          master,
+          legalBufferLoc.getX() * techCharDistUnit_,
+          legalBufferLoc.getY() * techCharDistUnit_);
+      tree_->addTreeLevelBuffer(&newBuffer);
+      drivingSubNet_->addInst(newBuffer);
+      drivingSubNet_
+          = &clock_->addSubNet(netPrefix_ + std::to_string(numBufferLevels_));
+      drivingSubNet_->addInst(newBuffer);
+      ++numBufferLevels_;
+    }
+    return;
+  }
 
   double connectionLength = 0.0;
   for (unsigned techCharWireIdx : techCharWires_) {
