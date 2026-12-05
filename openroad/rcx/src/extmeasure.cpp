@@ -2267,7 +2267,6 @@ int extMeasure::computeAndStoreRC(dbRSeg* rseg1, dbRSeg* rseg2, int srcCovered)
 
     _underMet = 0;
 
-    _no_debug = true;
     _no_debug = false;
 
     for (uint32_t jj = 0; jj < _metRCTable.getCnt(); jj++) {

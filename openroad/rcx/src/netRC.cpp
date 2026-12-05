@@ -1298,18 +1298,24 @@ void extMain::getCorners(std::list<std::string>& ecl)
   uint32_t ii;
   for (ii = 0; _processCornerTable && ii < _processCornerTable->getCnt();
        ii++) {
-    std::string s1c;
     extCorner* ec = _processCornerTable->get(ii);
-    sprintf(buffer, "%s %d %d", ec->_name, ec->_model + 1, ec->_dbIndex);
-    s1c += buffer;
-    ecl.push_back(s1c);
+    snprintf(buffer,
+             sizeof(buffer),
+             "%s %d %d",
+             ec->_name,
+             ec->_model + 1,
+             ec->_dbIndex);
+    ecl.emplace_back(buffer);
   }
   for (ii = 0; _scaledCornerTable && ii < _scaledCornerTable->getCnt(); ii++) {
-    std::string s1c;
     extCorner* ec = _scaledCornerTable->get(ii);
-    sprintf(buffer, "%s %d %d", ec->_name, -(ec->_model + 1), ec->_dbIndex);
-    s1c += buffer;
-    ecl.push_back(s1c);
+    snprintf(buffer,
+             sizeof(buffer),
+             "%s %d %d",
+             ec->_name,
+             -(ec->_model + 1),
+             ec->_dbIndex);
+    ecl.emplace_back(buffer);
   }
 }
 
