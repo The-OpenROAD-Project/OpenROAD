@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <string>
 
 #include "odb/db.h"
@@ -105,6 +106,10 @@ extRulesPat::extRulesPat(const char* pat,
   _create_net_util = new dbCreateNetUtil(xt->getLogger());
 
   // _create_net_util.setBlock(_block, false);
+}
+extRulesPat::~extRulesPat()
+{
+  delete _create_net_util;
 }
 void extRulesPat::PrintOrigin(FILE* fp,
                               const int ll[2],
@@ -848,18 +853,18 @@ uint32_t extRCModel::OverRulePat(extMainOptions* opt,
     return 0;
   }
 
-  extRulesPat* p = new extRulesPat("",
-                                   true,
-                                   false,
-                                   diag,
-                                   res,
-                                   len,
-                                   origin,
-                                   origin,
-                                   UR,
-                                   opt->_block,
-                                   _extMain,
-                                   opt->_tech);
+  auto p = std::make_unique<extRulesPat>("",
+                                         true,
+                                         false,
+                                         diag,
+                                         res,
+                                         len,
+                                         origin,
+                                         origin,
+                                         UR,
+                                         opt->_block,
+                                         _extMain,
+                                         opt->_tech);
 
   uint32_t cnt = 0;
   for (int met = 1; met <= (int) _layerCnt; met++) {
@@ -925,18 +930,18 @@ uint32_t extRCModel::UnderRulePat(extMainOptions* opt,
     return 0;
   }
 
-  extRulesPat* p = new extRulesPat("",
-                                   false,
-                                   true,
-                                   diag,
-                                   false,
-                                   len,
-                                   origin,
-                                   origin,
-                                   UR,
-                                   opt->_block,
-                                   _extMain,
-                                   opt->_tech);
+  auto p = std::make_unique<extRulesPat>("",
+                                         false,
+                                         true,
+                                         diag,
+                                         false,
+                                         len,
+                                         origin,
+                                         origin,
+                                         UR,
+                                         opt->_block,
+                                         _extMain,
+                                         opt->_tech);
 
   uint32_t cnt = 0;
   for (int met = 1; met <= (int) _layerCnt - 1; met++) {
@@ -1000,18 +1005,18 @@ uint32_t extRCModel::DiagUnderRulePat(extMainOptions* opt,
     return 0;
   }
 
-  extRulesPat* p = new extRulesPat("",
-                                   false,
-                                   false,
-                                   true,
-                                   false,
-                                   len,
-                                   LL,
-                                   LL,
-                                   UR,
-                                   opt->_block,
-                                   _extMain,
-                                   opt->_tech);
+  auto p = std::make_unique<extRulesPat>("",
+                                         false,
+                                         false,
+                                         true,
+                                         false,
+                                         len,
+                                         LL,
+                                         LL,
+                                         UR,
+                                         opt->_block,
+                                         _extMain,
+                                         opt->_tech);
 
   uint32_t cnt = 0;
   for (int met = 1; met <= (int) _layerCnt - 1; met++) {
@@ -1067,18 +1072,18 @@ uint32_t extRCModel::OverUnderRulePat(extMainOptions* opt,
     return 0;
   }
 
-  extRulesPat* p = new extRulesPat("",
-                                   true,
-                                   true,
-                                   false,
-                                   false,
-                                   len,
-                                   origin,
-                                   origin,
-                                   UR,
-                                   opt->_block,
-                                   _extMain,
-                                   opt->_tech);
+  auto p = std::make_unique<extRulesPat>("",
+                                         true,
+                                         true,
+                                         false,
+                                         false,
+                                         len,
+                                         origin,
+                                         origin,
+                                         UR,
+                                         opt->_block,
+                                         _extMain,
+                                         opt->_tech);
 
   uint32_t cnt = 0;
   for (int met = 1; met <= (int) _layerCnt - 1; met++) {

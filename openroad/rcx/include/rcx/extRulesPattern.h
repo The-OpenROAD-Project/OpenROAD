@@ -117,6 +117,9 @@ class extRulesPat
               odb::dbBlock* block,
               extMain* xt,
               odb::dbTech* tech);
+  ~extRulesPat();
+  extRulesPat(const extRulesPat&) = delete;
+  extRulesPat& operator=(const extRulesPat&) = delete;
   void PrintOrigin(FILE* fp, const int ll[2], uint32_t met, const char* msg);
   void UpdateOrigin_start(uint32_t met);
   void UpdateOrigin_wires(int ll[2], int ur[2]);

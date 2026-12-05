@@ -85,7 +85,7 @@ int extMeasureRC::FindCouplingNeighbors(uint32_t dir,
   }
   FindCouplingNeighbors_down(dir, couplingDist, diag_met_limit);
   if (_extMain->_dbgOption > 1) {
-    PrintAllGrids(dir, OpenPrintFile(dir, "couple"), 1);
+    PrintAllGridsToFile(dir, "couple", 1);
   }
 
   uint32_t cnt1 = FindDiagonalNeighbors_vertical_up(
@@ -95,7 +95,7 @@ int extMeasureRC::FindCouplingNeighbors(uint32_t dir,
             "%d 1st Pass: FindDiagonalNeighbors_vertical_up met_limit=2 "
             "trackLimit=0",
             cnt1);
-    PrintAllGrids(dir, OpenPrintFile(dir, "vertical_up.pass1"), 2);
+    PrintAllGridsToFile(dir, "vertical_up.pass1", 2);
   }
   uint32_t cnt2 = FindDiagonalNeighbors_vertical_down(
       dir, couplingDist, diag_met_limit, 2, 0, false);
@@ -104,7 +104,7 @@ int extMeasureRC::FindCouplingNeighbors(uint32_t dir,
             "%d 1st Pass: FindDiagonalNeighbors_vertical_down met_limit=2 "
             "trackLimit=0",
             cnt2);
-    PrintAllGrids(dir, OpenPrintFile(dir, "vertical_down.pass1"), 2);
+    PrintAllGridsToFile(dir, "vertical_down.pass1", 2);
   }
   return 0;
 }
@@ -592,6 +592,14 @@ FILE* extMeasureRC::OpenPrintFile(uint32_t dir, const char* name)
   char buf[100];
   sprintf(buf, "%s.%d", name, dir);
   return OpenFile(buf, "w");
+}
+void extMeasureRC::PrintAllGridsToFile(uint32_t dir,
+                                       const char* name,
+                                       uint32_t mode)
+{
+  FILE* fp = OpenPrintFile(dir, name);
+  PrintAllGrids(dir, fp, mode);
+  fclose(fp);
 }
 int extMeasureRC::PrintAllGrids(uint32_t dir, FILE* fp, uint32_t mode)
 {

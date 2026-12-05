@@ -249,7 +249,7 @@ extPattern::extPattern(int cnt,
                        const int org[2],
                        dbCreateNetUtil* net_util)
 {
-  nameHash = new AthHash<int, false>(10000000);  // TODO: check for memory free
+  nameHash = new AthHash<int>(10000000);
 
   patternLog = fp;
   opt = opt1;
@@ -300,6 +300,10 @@ extPattern::extPattern(int cnt,
 
   db_net_util = nullptr;
   init(net_util);
+}
+extPattern::~extPattern()
+{
+  delete nameHash;
 }
 float extPattern::init(dbCreateNetUtil* net_util)
 {
@@ -827,16 +831,12 @@ bool extPattern::SetPatternName()
   _totEnumerationCnt++;
 
   setName();
-  char* pname = strdup(currentName);
 
   int n;
-  if (nameHash->get(pname, n)) {
-    free(pname);
+  if (nameHash->get(currentName, n)) {
     return true;
   }
-  nameHash->add(pname, 1);
-  // pname is store in nameHash, not leaked
-  // NOLINTNEXTLINE(clang-analyzer-unix.Malloc)
+  nameHash->add(currentName, 1);
   return false;
 }
 
@@ -885,6 +885,7 @@ extWirePattern* extPattern::MainPattern(float mw,
   max_ur[1] = wp->last_trans(1);
 
   if (!printWiresDEF(wp, met)) {
+    delete wp;
     return nullptr;
   }
 

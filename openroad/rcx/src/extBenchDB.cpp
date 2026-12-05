@@ -77,8 +77,10 @@ uint32_t extMain::GenExtRules(const char* rulesFileName)
   sprintf(buff, "%s.log", rulesFileName);
   FILE* logFP = fopen(buff, "w");
 
-  Parser* p = new Parser(logger_);
-  Parser* w = new Parser(logger_);
+  Parser p_parser(logger_);
+  Parser w_parser(logger_);
+  Parser* p = &p_parser;
+  Parser* w = &w_parser;
 
   int prev_sep = 0;
   int prev_width = 0;
@@ -96,7 +98,7 @@ uint32_t extMain::GenExtRules(const char* rulesFileName)
     uint32_t viaCnt = 0;
     uint32_t len = 0;
     uint32_t layerCnt = 0;
-    uint32_t layerTable[20];
+    uint32_t layerTable[20] = {};
 
     net->getNetStats(wireCnt, viaCnt, len, layerCnt, layerTable);
     uint32_t wcnt = p->mkWords(netName, "_");

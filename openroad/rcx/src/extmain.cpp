@@ -56,31 +56,6 @@ void extMain::addDummyCorners(dbBlock* block, uint32_t cnt, utl::Logger* logger)
   tmiExt->addDummyCorners(cnt);
 }
 
-void extMain::initExtractedCorners(dbBlock* block)
-{
-  extMain* tmiExt = (extMain*) block->getExtmi();
-  if (tmiExt == nullptr) {
-    tmiExt = new extMain;
-    tmiExt->init((dbDatabase*) block->getDataBase(), logger_);
-  }
-  if (tmiExt->_processCornerTable) {
-    return;
-  }
-  tmiExt->getPrevControl();
-  tmiExt->getExtractedCorners();
-}
-
-int extMain::getExtCornerIndex(dbBlock* block, const char* cornerName)
-{
-  extMain* tmiExt = (extMain*) block->getExtmi();
-  if (tmiExt == nullptr) {
-    tmiExt = new extMain;
-    tmiExt->init((dbDatabase*) block->getDataBase(), logger_);
-  }
-  int idx = tmiExt->getDbCornerIndex(cornerName);
-  return idx;
-}
-
 void extMain::adjustRC(double resFactor, double ccFactor, double gndcFactor)
 {
   if (!_block) {

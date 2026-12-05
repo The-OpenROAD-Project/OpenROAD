@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <memory>
 
 #include "odb/db.h"
 #include "odb/dbSet.h"
@@ -174,18 +175,18 @@ uint32_t extRCModel::ViaRulePat(extMainOptions* opt,
     return 0;
   }
 
-  extRulesPat* p = new extRulesPat("",
-                                   true,
-                                   false,
-                                   diag,
-                                   res,
-                                   len,
-                                   origin,
-                                   origin,
-                                   UR,
-                                   opt->_block,
-                                   _extMain,
-                                   opt->_tech);
+  auto p = std::make_unique<extRulesPat>("",
+                                         true,
+                                         false,
+                                         diag,
+                                         res,
+                                         len,
+                                         origin,
+                                         origin,
+                                         UR,
+                                         opt->_block,
+                                         _extMain,
+                                         opt->_tech);
 
   uint32_t cnt = 0;
   dbSet<dbTechVia> vias = opt->_tech->getVias();

@@ -72,7 +72,7 @@ class extPattern
   int _pattern_separation;
   int units;
 
-  AthHash<int, false>* nameHash;
+  AthHash<int>* nameHash;
 
   extPattern(int wireCnt,
              int over1,
@@ -84,6 +84,9 @@ class extPattern
              FILE* fp,
              const int org[2],
              dbCreateNetUtil* net_util);
+  ~extPattern();
+  extPattern(const extPattern&) = delete;
+  extPattern& operator=(const extPattern&) = delete;
   bool SetPatternName();
   std::vector<float> getMultipliers(const char* s);
   float init(dbCreateNetUtil* net_util);

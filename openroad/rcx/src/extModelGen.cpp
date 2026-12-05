@@ -517,8 +517,10 @@ uint32_t extModelGen::ReadRCDB(odb::dbBlock* block,
   sprintf(buff, "%s.debug.log", logFilePrefix);
   FILE* dbg_logFP = fopen(buff, "w");
 
-  Parser* p = new Parser(logger_);
-  Parser* w = new Parser(logger_);
+  Parser p_parser(logger_);
+  Parser w_parser(logger_);
+  Parser* p = &p_parser;
+  Parser* w = &w_parser;
 
   int prev_sep = 0;
   int prev_width = 0;
@@ -532,7 +534,7 @@ uint32_t extModelGen::ReadRCDB(odb::dbBlock* block,
     uint32_t viaCnt = 0;
     uint32_t len = 0;
     uint32_t layerCnt = 0;
-    uint32_t layerTable[20];
+    uint32_t layerTable[20] = {};
 
     net->getNetStats(wireCnt, viaCnt, len, layerCnt, layerTable);
     uint32_t wcnt = p->mkWords(netName, "_");

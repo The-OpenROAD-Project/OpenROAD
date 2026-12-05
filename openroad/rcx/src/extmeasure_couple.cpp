@@ -638,8 +638,10 @@ int extMeasureRC::CouplingFlow(uint32_t dir,
   }
   if (_segFP != nullptr) {
     fclose(_segFP);
+    _segFP = nullptr;
   }
 
+  DeleteMarkTable(firstWireTable, metalLevelCnt);
   de_allocateTables(metalLevelCnt);
 
   return 0;

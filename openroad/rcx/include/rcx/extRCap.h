@@ -2252,9 +2252,6 @@ class extMain
   uint32_t writeRules(const char* name, const char* rulesFile);
   uint32_t benchWires(extMainOptions* options);
   uint32_t GenExtRules(const char* rulesFileName);
-  int getExtCornerIndex(odb::dbBlock* block, const char* cornerName);
-
-  void initExtractedCorners(odb::dbBlock* block);
 
   void addDummyCorners(uint32_t cornerCnt);
   static void addDummyCorners(odb::dbBlock* block,
