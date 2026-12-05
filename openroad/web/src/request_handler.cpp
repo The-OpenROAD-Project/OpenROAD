@@ -5386,13 +5386,47 @@ void TclHandler::registerRequests(RequestDispatcher& d)
         });
 }
 
+bool& consoleCommandOnThisThread()
+{
+  thread_local bool running = false;
+  return running;
+}
+
+namespace {
+// Holds the script gate closed while a console command runs, so tiles and
+// other requests cannot read the db while the command changes it.
+class ConsoleCommandScope
+{
+ public:
+  explicit ConsoleCommandScope(ScriptGate& gate) : gate_(gate)
+  {
+    gate_.beginCommand();
+    consoleCommandOnThisThread() = true;
+  }
+  ~ConsoleCommandScope()
+  {
+    consoleCommandOnThisThread() = false;
+    gate_.endCommand();
+  }
+  ConsoleCommandScope(const ConsoleCommandScope&) = delete;
+  ConsoleCommandScope& operator=(const ConsoleCommandScope&) = delete;
+
+ private:
+  ScriptGate& gate_;
+};
+}  // namespace
+
 WebSocketResponse TclHandler::handleTclEval(const WebSocketRequest& req)
 {
   WebSocketResponse resp;
   resp.id = req.id;
   resp.type = WebSocketResponse::kJson;
   try {
-    auto result = tcl_eval_->eval(std::string(req.json.at("cmd").as_string()));
+    TclEvaluator::Result result;
+    {
+      const ConsoleCommandScope command(tcl_eval_->script_gate);
+      result = tcl_eval_->eval(std::string(req.json.at("cmd").as_string()));
+    }
     // tclExitHandler (web_serve.cpp) sets this sentinel as the Tcl
     // result whenever `exit`/`quit` is evaluated through the override —
     // whether typed bare in the browser or buried in `eval`/`source`.
