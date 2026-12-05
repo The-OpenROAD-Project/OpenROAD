@@ -1022,7 +1022,7 @@ void RepairTargetCollector::collectViolatingEndpoints()
     // Record those pins for every violating endpoint, beyond the current chunk.
     const ProfileScope crit_profile("scan_crit_paths");
     utl::ThreadPool* pool
-        = !restrictedToPathGroup()
+        = !restrictedToPathGroup() && !violating_endpoints_.empty()
                   && violating_endpoints_.size() >= min_parallel_scan_endpoints_
               ? scan_thread_pool_
               : nullptr;

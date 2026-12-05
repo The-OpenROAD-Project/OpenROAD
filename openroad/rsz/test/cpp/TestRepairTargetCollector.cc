@@ -76,6 +76,19 @@ TEST_F(TestResizerMt, CollectorParallelCritPathLoadPinsMatchSerialScan)
   EXPECT_EQ(parallel.critPathLoadPins(), serial.critPathLoadPins());
 }
 
+TEST_F(TestResizerMt, CollectorParallelCritPathLoadPinsEmptyViolators)
+{
+  resizer_.runRepairSetupPreamble();
+  utl::ThreadPool scan_pool(3);
+  RepairTargetCollector collector(&resizer_);
+  collector.setRecordCritPathLoadPins(true);
+  collector.setScanThreadPool(&scan_pool, 0);
+  collector.init(-1e9f);
+
+  EXPECT_TRUE(collector.getViolatingEndpoints().empty());
+  EXPECT_TRUE(collector.critPathLoadPins().empty());
+}
+
 TEST_F(TestResizerMt, CollectorChunkedCritPathTargetsMatchFullCollection)
 {
   resizer_.runRepairSetupPreamble();
