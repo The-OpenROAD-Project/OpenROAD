@@ -14,6 +14,7 @@
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "snapper.h"
 #include "utl/Logger.h"
 
 namespace mpl {
@@ -128,8 +129,7 @@ HardMacro::Halo HardMacroFactory::buildPinAwareHalo(odb::dbInst* inst,
         // corner) the pin's layer direction is used to choose between
         // candidates
         if (isEquidistantDifferentDirections(candidate, second_candidate)) {
-          auto direction
-              = (mpin->getGeometry().begin())->getTechLayer()->getDirection();
+          auto direction = Snapper::getPinLayer(mpin)->getDirection();
           if (direction == odb::dbTechLayerDir::VERTICAL) {
             closest = isVertical(candidate.second) ? second_candidate.second
                                                    : candidate.second;
