@@ -12,6 +12,7 @@ class dbBTerm;
 class dbBlock;
 class dbBlockage;
 class dbBox;
+class dbDft;
 class dbFill;
 class dbGroup;
 class dbITerm;
@@ -206,9 +207,16 @@ class dbBlockCallBackObj
   virtual void inDbFillCreate(dbFill*) {}
   // dbFill End
 
+  // dbDft Start
+  // Before reset() destroys the scan chains and their scan insts.
+  virtual void inDbDftPreReset(dbDft*) {}
+  // dbDft End
+
   virtual void inDbBlockStreamOutBefore(dbBlock*) {}
   virtual void inDbBlockStreamOutAfter(dbBlock*) {}
   virtual void inDbBlockReadNetsBefore(dbBlock*) {}
+  // Before clear() empties the block, with its callbacks set aside.
+  virtual void inDbBlockClearBefore(dbBlock*) {}
   virtual void inDbBlockSetDieArea(dbBlock*) {}
   virtual void inDbBlockSetCoreArea(dbBlock*) {}
 

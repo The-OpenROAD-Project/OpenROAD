@@ -83,7 +83,10 @@ void RepairDesign::init()
   estimate_parasitics_ = resizer_->estimate_parasitics_;
   pre_checks_ = std::make_unique<PreChecks>(resizer_);
   parasitics_src_ = estimate_parasitics_->getParasiticsSrc();
-  initial_design_area_ = resizer_->computeDesignArea();
+  // The progress rows read the area the resizer tracks through every
+  // insertion, resize and removal; start it from the design as it is.
+  resizer_->initDesignArea();
+  initial_design_area_ = resizer_->design_area_;
 
   r_strongest_buffer_ = std::numeric_limits<float>::max();
   for (auto buffer : resizer_->buffer_cells_) {
@@ -304,11 +307,18 @@ void RepairDesign::repairDesign(
       sta_->findDelays(vertex);
       sta::LibertyPort* port = network_->libertyPort(vertex->pin());
       if (port) {
-        // The annotation is per mode, so scenes sharing a mode get the
-        // smallest violated limit.
+        // The annotation is per mode: one slew value overrides this pin in
+        // every scene of the mode, violating or not. Use the smallest limit
+        // over all of the mode's scenes so no scene reads a slew above its
+        // own limit. A mode is annotated only if one of its scenes violates.
         std::map<const sta::Mode*, float> mode_limit;
+        std::set<const sta::Mode*> violated_modes;
         for (auto corner : sta_->scenes()) {
-          float limit = resizer_->maxInputSlew(vertex->pin(), corner);
+          const float limit = resizer_->maxInputSlew(vertex->pin(), corner);
+          auto [it, inserted] = mode_limit.try_emplace(corner->mode(), limit);
+          if (!inserted) {
+            it->second = std::min(it->second, limit);
+          }
           float actual;
           bool slew_viol = false;
           for (const sta::RiseFall* rf : sta::RiseFall::range()) {
@@ -320,10 +330,7 @@ void RepairDesign::repairDesign(
             }
           }
           if (slew_viol) {
-            auto [it, inserted] = mode_limit.try_emplace(corner->mode(), limit);
-            if (!inserted) {
-              it->second = std::min(it->second, limit);
-            }
+            violated_modes.insert(corner->mode());
             annotations_to_clean_up.insert(vertex);
             sta::PinSet* drivers = network_->drivers(vertex->pin());
             if (drivers) {
@@ -342,12 +349,12 @@ void RepairDesign::repairDesign(
             }
           }
         }
-        for (const auto& [mode, limit] : mode_limit) {
+        for (const sta::Mode* mode : violated_modes) {
           sta_->setAnnotatedSlew(vertex->pin(),
                                  mode,
                                  max_->asMinMaxAll(),
                                  sta::RiseFallBoth::riseFall(),
-                                 limit);
+                                 mode_limit.at(mode));
         }
       }
     }
@@ -2522,7 +2529,7 @@ void RepairDesign::printProgress(int iteration,
     if (end) {
       itr_field = "final";
     }
-    const double design_area = resizer_->computeDesignArea();
+    const double design_area = resizer_->design_area_;
     const double area_growth = design_area - initial_design_area_;
 
     logger_->report(

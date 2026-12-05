@@ -126,40 +126,40 @@ Iteration |   Area    | Resized | Buffers | Nets repaired | Remaining
         0 |     +0.0% |       0 |        0 |       319
        31 |     +0.0% |       0 |        0 |       288
        62 |     +0.1% |       6 |        7 |       257
-       93 |     +0.0% |      18 |       17 |       226
-      124 |     -0.2% |      26 |       23 |       195
-      155 |     -0.5% |      32 |       27 |       164
-      186 |     -0.5% |      33 |       28 |       133
-      217 |     -0.5% |      36 |       31 |       102
-      248 |     -0.7% |      52 |       45 |        71
-      279 |     -0.7% |      66 |       60 |        40
-      310 |     -0.7% |      76 |       70 |         9
-    final |     -0.7% |      79 |       73 |         0
+       93 |     +0.1% |      18 |       18 |       226
+      124 |     +0.0% |      26 |       25 |       195
+      155 |     -0.2% |      32 |       29 |       164
+      186 |     -0.2% |      33 |       30 |       133
+      217 |     -0.2% |      36 |       33 |       102
+      248 |     -0.5% |      52 |       47 |        71
+      279 |     -0.4% |      66 |       62 |        40
+      310 |     -0.3% |      76 |       73 |         9
+    final |     -0.3% |      79 |       76 |         0
 -------------------------------------------------------
-[INFO GPL-0106] Timing-driven: worst slack -4.2862325e-11
-[INFO GPL-0107] Timing-driven: repair_design delta area: -4.256 um^2 (-0.62%)
-[INFO GPL-0108] Timing-driven: repair_design, gpl delta gcells: -6 (-1.64%)
-[INFO GPL-0109] Timing-driven: repair_design, gcells created: 73, deleted: 79
-[INFO GPL-0110] Timing-driven: new target density: 0.7853318
+[INFO GPL-0106] Timing-driven: worst slack -4.1412346e-11
+[INFO GPL-0107] Timing-driven: repair_design delta area: -1.862 um^2 (-0.27%)
+[INFO GPL-0108] Timing-driven: repair_design, gpl delta gcells: -3 (-0.82%)
+[INFO GPL-0109] Timing-driven: repair_design, gcells created: 76, deleted: 79
+[INFO GPL-0110] Timing-driven: new target density: 0.7878416
 [INFO GPL-0111] Timing-driven: restarting Nesterov momentum.
 Iteration | Overflow |     HPWL (um) |  HPWL(%) |   Penalty | Group
 ---------------------------------------------------------------
-      320 |   0.1904 |  2.731992e+03 |   +0.00% |  2.01e-07 |      
-      330 |   0.1644 |  2.770930e+03 |   +1.43% |  2.96e-07 |      
-      340 |   0.1438 |  2.792120e+03 |   +0.76% |  4.35e-07 |      
-      350 |   0.1228 |  2.805171e+03 |   +0.47% |  6.41e-07 |      
-      360 |   0.1004 |  2.816853e+03 |   +0.42% |  9.45e-07 |      
-      361 |   0.0986 |  2.818768e+03 |          |  1.02e-06 |      
+      320 |   0.1909 |  2.731965e+03 |   +0.00% |  2.01e-07 |      
+      330 |   0.1625 |  2.763376e+03 |   +1.15% |  2.96e-07 |      
+      340 |   0.1469 |  2.792669e+03 |   +1.06% |  4.35e-07 |      
+      350 |   0.1219 |  2.807961e+03 |   +0.55% |  6.41e-07 |      
+      360 |   0.1020 |  2.819346e+03 |   +0.41% |  9.45e-07 |      
+      362 |   0.0985 |  2.822760e+03 |          |  1.06e-06 |      
 ---------------------------------------------------------------
-[INFO GPL-1001] Global placement finished at iteration 361
-[INFO GPL-1002] Placed Cell Area              682.3884
+[INFO GPL-1001] Global placement finished at iteration 362
+[INFO GPL-1002] Placed Cell Area              684.7824
 [INFO GPL-1003] Available Free Area           953.8760
 [INFO GPL-1004] Minimum Feasible Density        0.6400 (cell_area / free_area)
 [INFO GPL-1006]   Suggested Target Densities:
-[INFO GPL-1007]     - For 90% usage of free space: 0.7949
-[INFO GPL-1008]     - For 80% usage of free space: 0.8942
+[INFO GPL-1007]     - For 90% usage of free space: 0.7977
+[INFO GPL-1008]     - For 80% usage of free space: 0.8974
 [INFO GPL-1011] Original area (um^2): 600.99
-[INFO GPL-1013] Total timing-driven delta area: 81.40 (+13.54%)
-[INFO GPL-1014] Final placement area: 682.39 (+13.54%)
-[INFO GPL-1018] Final HPWL (um): 2865.95
+[INFO GPL-1013] Total timing-driven delta area: 83.79 (+13.94%)
+[INFO GPL-1014] Final placement area: 684.78 (+13.94%)
+[INFO GPL-1018] Final HPWL (um): 2869.22
 scan net loads: 28
