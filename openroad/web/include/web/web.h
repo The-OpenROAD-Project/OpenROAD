@@ -246,6 +246,8 @@ inline constexpr const char* kBindAddressHint
 // port the listener bound to (useful when the caller passes port 0).
 struct ListenerHandle
 {
+  // Closes the acceptor.  Call only once the io_context's threads are stopped
+  // and joined: the acceptor belongs to them.
   std::function<void()> shutdown;
   uint16_t port;
 };
