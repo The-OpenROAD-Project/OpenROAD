@@ -174,6 +174,8 @@ OPENROAD_LIBRARY_DEPS = [
     "//openroad/par",
     "//openroad/par:ui",
     "//openroad/pdn",
+    "//openroad/pex",
+    "//openroad/pex:ui",
     "//openroad/ppl",
     "//openroad/psm",
     "//openroad/ram",
@@ -277,7 +279,8 @@ cc_library(
 )
 
 # Linked with a placeholder version; :openroad writes the version in after
-# the link (see bazel/stamped_binary.bzl).
+# the link (see bazel/stamped_binary.bzl). Tests run this binary, whose
+# output does not change with the commit.
 cc_binary(
     name = "openroad_unstamped",
     srcs = [
@@ -291,7 +294,7 @@ cc_binary(
         "@platforms//os:linux": "@tcmalloc//tcmalloc",
         "@platforms//os:macos": "@bazel_tools//tools/cpp:malloc",
     }),
-    visibility = ["//bazel:__pkg__"],
+    visibility = ["//:__subpackages__"],
     deps = OPENROAD_MAIN_DEPS + select(
         {
             ":platform_cli": [
@@ -330,6 +333,7 @@ cc_binary(
         "@platforms//os:linux": "@tcmalloc//tcmalloc",
         "@platforms//os:macos": "@bazel_tools//tools/cpp:malloc",
     }),
+    visibility = ["//openroad/gui/test:__pkg__"],
     deps = OPENROAD_MAIN_DEPS + [
         ":openroad_lib_qt",
         "//openroad/gui:gui_qt",
@@ -500,6 +504,7 @@ cc_binary(
         "//openroad/odb:py_wrap",
         "//openroad/par:py_wrap",
         "//openroad/pdn:py_wrap",
+        "//openroad/pex:py_wrap",
         "//openroad/ppl:py_wrap",
         "//openroad/psm:py_wrap",
         "//openroad/rcx:py_wrap",
@@ -529,6 +534,7 @@ py_library(
         "//openroad/odb:swig-py",
         "//openroad/par:swig-py",
         "//openroad/pdn:swig-py",
+        "//openroad/pex:swig-py",
         "//openroad/ppl:swig-py",
         "//openroad/psm:swig-py",
         "//openroad/rcx:swig-py",
@@ -638,10 +644,25 @@ sh_test(
 
 # Make sure the Qt GUI variant keeps building. :openroad is exercised by
 # downstream rule libraries that pull it as a tool; :openroad-qt has no
-# such consumer in CI, so a build_test pins its compilability.
+# such consumer in CI, so a build_test pins its compilability. The
+# unstamped binary keeps the test cached across commits.
 build_test(
     name = "openroad_qt_build_test",
-    targets = [":openroad-qt"],
+    targets = [":openroad-qt_unstamped"],
+)
+
+sh_test(
+    name = "workspace_status_test",
+    size = "small",
+    srcs = ["tools/workspace_status_test.sh"],
+    args = [
+        "$(rootpath tools/workspace_status.sh)",
+        "$(rootpath @git)",
+    ],
+    data = [
+        "tools/workspace_status.sh",
+        "@git",
+    ],
 )
 
 # ---------------------------------------------------------------------------

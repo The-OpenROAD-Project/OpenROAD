@@ -472,7 +472,7 @@ class TileGeneratorTest : public tst::Nangate45Fixture
       odb::dbMPin* mpin = odb::dbMPin::create(odb::dbMTerm::create(
           master, pin.name, odb::dbIoType::INPUT, odb::dbSigType::SIGNAL));
       for (const odb::Rect& r : pin.boxes) {
-        odb::dbBox::create(mpin, layer, r.xMin(), r.yMin(), r.xMax(), r.yMax());
+        odb::dbBox::create(mpin, layer, r);
       }
       if (!pin.polygon.empty()) {
         odb::dbPolygon::create(mpin, layer, pin.polygon);
@@ -922,6 +922,18 @@ class TileGeneratorTest : public tst::Nangate45Fixture
   std::unique_ptr<BoundaryHeatMap> heatmap_;
 };
 
+// The overlay PNG goes over the browser's tiles, so no kind of cell may show
+// through it.
+TEST(OverlayVisibilityTest, HidesEveryInstanceCategory)
+{
+  const TileVisibility vis = overlayOnlyVisibility();
+  for (int cat = static_cast<int>(InstCategory::kStdCells);
+       cat <= static_cast<int>(InstCategory::kStdOther);
+       ++cat) {
+    EXPECT_FALSE(vis.isCategoryVisible(static_cast<InstCategory>(cat))) << cat;
+  }
+}
+
 TEST_F(TileGeneratorTest, HasStaFalseWhenNull)
 {
   makeTileGen();
@@ -1314,8 +1326,7 @@ TEST_F(TileGeneratorTest, StandaloneBlockageDoesNotCrossInstanceNames)
                       box.xMax() + box.dx() / 10,
                       box.yMax() + box.dy() / 10);
   block_->setDieArea(die);
-  odb::dbBlockage::create(
-      block_, die.xMin(), die.yMin(), die.xMax(), die.yMax());
+  odb::dbBlockage::create(block_, die);
   makeTileGen();
   tile_gen_->eagerInit();
 

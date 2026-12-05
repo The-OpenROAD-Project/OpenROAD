@@ -38,7 +38,7 @@ class _dbTechLayerSpacingTablePrlRule : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbTechLayerSpacingTablePrlRule& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
   // User Code Begin Methods
 
   uint32_t getWidthIdx(int width) const;
@@ -61,5 +61,20 @@ class _dbTechLayerSpacingTablePrlRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerSpacingTablePrlRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerSpacingTablePrlRule& obj);
+
+class dbTechLayerSpacingTablePrlRule;
+
+template <>
+struct dbImplType<dbTechLayerSpacingTablePrlRule>
+{
+  using type = _dbTechLayerSpacingTablePrlRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerSpacingTablePrlRule>
+{
+  using type = dbTechLayerSpacingTablePrlRule;
+};
+
 }  // namespace odb
    // Generator Code End Header

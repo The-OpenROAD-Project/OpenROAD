@@ -18,7 +18,6 @@ template class dbTable<_dbCellEdgeSpacing>;
 
 bool _dbCellEdgeSpacing::operator==(const _dbCellEdgeSpacing& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.except_abutted != rhs.flags_.except_abutted) {
     return false;
   }
@@ -46,7 +45,6 @@ bool _dbCellEdgeSpacing::operator==(const _dbCellEdgeSpacing& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbCellEdgeSpacing::operator<(const _dbCellEdgeSpacing& rhs) const
@@ -84,7 +82,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbCellEdgeSpacing& obj)
   return stream;
 }
 
-void _dbCellEdgeSpacing::collectMemInfo(MemInfo& info)
+void _dbCellEdgeSpacing::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -101,53 +99,57 @@ void _dbCellEdgeSpacing::collectMemInfo(MemInfo& info)
 
 void dbCellEdgeSpacing::setFirstEdgeType(const std::string& first_edge_type)
 {
-  _dbCellEdgeSpacing* obj = (_dbCellEdgeSpacing*) this;
+  _dbCellEdgeSpacing* obj = reinterpret_cast<_dbCellEdgeSpacing*>(this);
 
   obj->first_edge_type_ = first_edge_type;
 }
 
 const std::string& dbCellEdgeSpacing::getFirstEdgeType() const
 {
-  _dbCellEdgeSpacing* obj = (_dbCellEdgeSpacing*) this;
+  const _dbCellEdgeSpacing* obj
+      = reinterpret_cast<const _dbCellEdgeSpacing*>(this);
   return obj->first_edge_type_;
 }
 
 void dbCellEdgeSpacing::setSecondEdgeType(const std::string& second_edge_type)
 {
-  _dbCellEdgeSpacing* obj = (_dbCellEdgeSpacing*) this;
+  _dbCellEdgeSpacing* obj = reinterpret_cast<_dbCellEdgeSpacing*>(this);
 
   obj->second_edge_type_ = second_edge_type;
 }
 
 const std::string& dbCellEdgeSpacing::getSecondEdgeType() const
 {
-  _dbCellEdgeSpacing* obj = (_dbCellEdgeSpacing*) this;
+  const _dbCellEdgeSpacing* obj
+      = reinterpret_cast<const _dbCellEdgeSpacing*>(this);
   return obj->second_edge_type_;
 }
 
 void dbCellEdgeSpacing::setSpacing(int spacing)
 {
-  _dbCellEdgeSpacing* obj = (_dbCellEdgeSpacing*) this;
+  _dbCellEdgeSpacing* obj = reinterpret_cast<_dbCellEdgeSpacing*>(this);
 
   obj->spacing_ = spacing;
 }
 
 int dbCellEdgeSpacing::getSpacing() const
 {
-  _dbCellEdgeSpacing* obj = (_dbCellEdgeSpacing*) this;
+  const _dbCellEdgeSpacing* obj
+      = reinterpret_cast<const _dbCellEdgeSpacing*>(this);
   return obj->spacing_;
 }
 
 void dbCellEdgeSpacing::setExceptAbutted(bool except_abutted)
 {
-  _dbCellEdgeSpacing* obj = (_dbCellEdgeSpacing*) this;
+  _dbCellEdgeSpacing* obj = reinterpret_cast<_dbCellEdgeSpacing*>(this);
 
   obj->flags_.except_abutted = except_abutted;
 }
 
 bool dbCellEdgeSpacing::isExceptAbutted() const
 {
-  _dbCellEdgeSpacing* obj = (_dbCellEdgeSpacing*) this;
+  const _dbCellEdgeSpacing* obj
+      = reinterpret_cast<const _dbCellEdgeSpacing*>(this);
 
   return obj->flags_.except_abutted;
 }
@@ -155,56 +157,60 @@ bool dbCellEdgeSpacing::isExceptAbutted() const
 void dbCellEdgeSpacing::setExceptNonFillerInBetween(
     bool except_non_filler_in_between)
 {
-  _dbCellEdgeSpacing* obj = (_dbCellEdgeSpacing*) this;
+  _dbCellEdgeSpacing* obj = reinterpret_cast<_dbCellEdgeSpacing*>(this);
 
   obj->flags_.except_non_filler_in_between = except_non_filler_in_between;
 }
 
 bool dbCellEdgeSpacing::isExceptNonFillerInBetween() const
 {
-  _dbCellEdgeSpacing* obj = (_dbCellEdgeSpacing*) this;
+  const _dbCellEdgeSpacing* obj
+      = reinterpret_cast<const _dbCellEdgeSpacing*>(this);
 
   return obj->flags_.except_non_filler_in_between;
 }
 
 void dbCellEdgeSpacing::setOptional(bool optional)
 {
-  _dbCellEdgeSpacing* obj = (_dbCellEdgeSpacing*) this;
+  _dbCellEdgeSpacing* obj = reinterpret_cast<_dbCellEdgeSpacing*>(this);
 
   obj->flags_.optional = optional;
 }
 
 bool dbCellEdgeSpacing::isOptional() const
 {
-  _dbCellEdgeSpacing* obj = (_dbCellEdgeSpacing*) this;
+  const _dbCellEdgeSpacing* obj
+      = reinterpret_cast<const _dbCellEdgeSpacing*>(this);
 
   return obj->flags_.optional;
 }
 
 void dbCellEdgeSpacing::setSoft(bool soft)
 {
-  _dbCellEdgeSpacing* obj = (_dbCellEdgeSpacing*) this;
+  _dbCellEdgeSpacing* obj = reinterpret_cast<_dbCellEdgeSpacing*>(this);
 
   obj->flags_.soft = soft;
 }
 
 bool dbCellEdgeSpacing::isSoft() const
 {
-  _dbCellEdgeSpacing* obj = (_dbCellEdgeSpacing*) this;
+  const _dbCellEdgeSpacing* obj
+      = reinterpret_cast<const _dbCellEdgeSpacing*>(this);
 
   return obj->flags_.soft;
 }
 
 void dbCellEdgeSpacing::setExact(bool exact)
 {
-  _dbCellEdgeSpacing* obj = (_dbCellEdgeSpacing*) this;
+  _dbCellEdgeSpacing* obj = reinterpret_cast<_dbCellEdgeSpacing*>(this);
 
   obj->flags_.exact = exact;
 }
 
 bool dbCellEdgeSpacing::isExact() const
 {
-  _dbCellEdgeSpacing* obj = (_dbCellEdgeSpacing*) this;
+  const _dbCellEdgeSpacing* obj
+      = reinterpret_cast<const _dbCellEdgeSpacing*>(this);
 
   return obj->flags_.exact;
 }
@@ -212,16 +218,16 @@ bool dbCellEdgeSpacing::isExact() const
 // User Code Begin dbCellEdgeSpacingPublicMethods
 dbCellEdgeSpacing* dbCellEdgeSpacing::create(dbTech* tech)
 {
-  _dbTech* _tech = (_dbTech*) tech;
+  _dbTech* _tech = impl(tech);
   auto entry = _tech->cell_edge_spacing_tbl_->create();
-  return (dbCellEdgeSpacing*) entry;
+  return pub(entry);
 }
 
 void dbCellEdgeSpacing::destroy(dbCellEdgeSpacing* entry)
 {
-  _dbTech* _tech = (_dbTech*) entry->getImpl()->getOwner();
+  _dbTech* _tech = static_cast<_dbTech*>(entry->getImpl()->getOwner());
   dbProperty::destroyProperties(entry);
-  _tech->cell_edge_spacing_tbl_->destroy((_dbCellEdgeSpacing*) entry);
+  _tech->cell_edge_spacing_tbl_->destroy(impl(entry));
 }
 // User Code End dbCellEdgeSpacingPublicMethods
 }  // namespace odb

@@ -2,6 +2,7 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -30,7 +31,7 @@ TEST(ConstPoolTest, DefaultsToReadOnly)
 TEST(ConstPoolTest, EqualValuesShareAnId)
 {
   ConstPool pool;
-  pool.setMode(TableMode::kSingleWrite);
+  pool.setMode(TableMode::kExclusiveWrite);
   const ConstId five = pool.internUint(8, 5);
   EXPECT_EQ(pool.internUint(8, 5), five);
   EXPECT_NE(pool.internUint(9, 5), five);  // width is part of the value
@@ -42,7 +43,7 @@ TEST(ConstPoolTest, EqualValuesShareAnId)
 TEST(ConstPoolTest, ThreeStateBits)
 {
   ConstPool pool;
-  pool.setMode(TableMode::kSingleWrite);
+  pool.setMode(TableMode::kExclusiveWrite);
   const ConstView value = pool.get(*pool.internBitString("10x1"));
   EXPECT_EQ(value.width(), 4);
   EXPECT_EQ(value.bit(0), LogicValue::kOne);
@@ -71,7 +72,7 @@ TEST(ConstPoolTest, ThreeStateBits)
 TEST(ConstPoolTest, ReadOnlyModeCannotAddConstants)
 {
   ConstPool pool;
-  pool.setMode(TableMode::kSingleWrite);
+  pool.setMode(TableMode::kExclusiveWrite);
   const ConstId five = pool.internUint(8, 5);
   pool.setMode(TableMode::kReadOnly);
   EXPECT_EQ(pool.internUint(8, 5), five);
@@ -86,7 +87,7 @@ TEST(ConstPoolTest, ReadOnlyModeCannotAddConstants)
 TEST(ConstPoolTest, BitsAboveTheWidthAreIgnored)
 {
   ConstPool pool;
-  pool.setMode(TableMode::kSingleWrite);
+  pool.setMode(TableMode::kExclusiveWrite);
   const std::array<uint64_t, 1> bits = {0xF5};
   const std::array<uint64_t, 1> x_mask = {0xF0};
   EXPECT_EQ(pool.intern(4, bits, x_mask), pool.internUint(4, 5));
@@ -96,7 +97,7 @@ TEST(ConstPoolTest, BitsAboveTheWidthAreIgnored)
 TEST(ConstPoolTest, WideAndFilledConstants)
 {
   ConstPool pool;
-  pool.setMode(TableMode::kSingleWrite);
+  pool.setMode(TableMode::kExclusiveWrite);
   const ConstView wide = pool.get(pool.internUint(100, 5));
   EXPECT_EQ(wide.numWords(), 2);
   EXPECT_EQ(wide.toUint64(), 5);
@@ -121,17 +122,17 @@ TEST(ConstPoolTest, WideAndFilledConstants)
 TEST(ConstPoolTest, ViewsStayValidAsThePoolGrows)
 {
   ConstPool pool;
-  pool.setMode(TableMode::kSingleWrite);
+  pool.setMode(TableMode::kExclusiveWrite);
   const ConstView small = pool.get(pool.internUint(16, 0xBEEF));
   // A constant larger than a chunk gets its own storage.
   const ConstView huge = pool.get(pool.internFill(40000, LogicValue::kX));
-  for (uint64_t i = 0; i < 20000; ++i) {
-    pool.internUint(64, i);
+  for (int i = 0; i < 20000; ++i) {
+    pool.internUint(64, static_cast<uint64_t>(i));
   }
   EXPECT_EQ(small.toUint64(), 0xBEEF);
   EXPECT_TRUE(huge.isFill(LogicValue::kX));
   EXPECT_EQ(pool.size(), 20002u);
-  EXPECT_GT(pool.memoryBytes(), 20000 * 16);
+  EXPECT_GT(pool.memoryBytes(), size_t{20000} * 16);
 }
 
 TEST(ConstViewTest, SmallViewsHoldTheirValue)

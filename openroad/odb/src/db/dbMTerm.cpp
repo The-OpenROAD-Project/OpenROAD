@@ -3,8 +3,6 @@
 
 #include "dbMTerm.h"
 
-#include <string.h>  // NOLINT(modernize-deprecated-headers): for strdup()
-
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -12,11 +10,12 @@
 #include <utility>
 #include <vector>
 
+#include "dbCommon.h"
 #include "dbCore.h"
 #include "dbDatabase.h"
-#include "dbHashTable.hpp"
+#include "dbHashTable.hpp"  // IWYU pragma: keep
 #include "dbLib.h"
-#include "dbMPinItr.h"
+#include "dbMPinItr.h"  // IWYU pragma: keep
 #include "dbMaster.h"
 #include "dbTable.h"
 #include "dbTechLayerAntennaRule.h"
@@ -24,7 +23,7 @@
 #include "odb/dbSet.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
-#include "spdlog/fmt/ostr.h"
+#include "spdlog/fmt/ostr.h"  // IWYU pragma: keep
 
 namespace odb {
 
@@ -112,7 +111,7 @@ bool _dbMTerm::operator==(const _dbMTerm& rhs) const
 _dbMTerm::~_dbMTerm()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 
   for (auto elem : par_met_area_) {
@@ -138,7 +137,7 @@ _dbMTerm::~_dbMTerm()
 
 dbOStream& operator<<(dbOStream& stream, const _dbMTerm& mterm)
 {
-  uint32_t* bit_field = (uint32_t*) &mterm.flags_;
+  const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&mterm.flags_);
   stream << *bit_field;
   stream << mterm.order_id_;
   stream << mterm.name_;
@@ -157,7 +156,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbMTerm& mterm)
 
 dbIStream& operator>>(dbIStream& stream, _dbMTerm& mterm)
 {
-  uint32_t* bit_field = (uint32_t*) &mterm.flags_;
+  uint32_t* bit_field = reinterpret_cast<uint32_t*>(&mterm.flags_);
   stream >> *bit_field;
   if (!stream.getDatabase()->isSchema(kSchemaMustJoinAllPorts)) {
     mterm.flags_.must_join_all_ports = false;
@@ -183,22 +182,22 @@ dbIStream& operator>>(dbIStream& stream, _dbMTerm& mterm)
 //
 ////////////////////////////////////////////////////////////////////
 
-std::string dbMTerm::getName()
+std::string dbMTerm::getName() const
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  const _dbMTerm* mterm = impl(this);
   return mterm->name_;
 }
 
-char* dbMTerm::getName(dbInst* inst, char* ttname)
+char* dbMTerm::getName(dbInst* inst, char* ttname) const
 {
-  dbBlock* block = (dbBlock*) inst->getImpl()->getOwner();
+  dbBlock* block = static_cast<dbBlock*>(inst->getImpl()->getOwner());
   dbMaster* master = inst->getMaster();
-  return (getName(block, master, ttname));
+  return getName(block, master, ttname);
 }
 
-char* dbMTerm::getName(dbBlock* block, dbMaster* master, char* ttname)
+char* dbMTerm::getName(dbBlock* block, dbMaster* master, char* ttname) const
 {
-  char* mtname = (char*) getConstName();
+  char* mtname = const_cast<char*>(getConstName());
   char blk_left_bus_del, blk_right_bus_del, lib_left_bus_del, lib_right_bus_del;
   uint32_t ii = 0;
   block->getBusDelimiters(blk_left_bus_del, blk_right_bus_del);
@@ -225,66 +224,66 @@ char* dbMTerm::getName(dbBlock* block, dbMaster* master, char* ttname)
   return mtname;
 }
 
-const char* dbMTerm::getConstName()
+const char* dbMTerm::getConstName() const
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  const _dbMTerm* mterm = impl(this);
   return mterm->name_;
 }
 
-dbSigType dbMTerm::getSigType()
+dbSigType dbMTerm::getSigType() const
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  const _dbMTerm* mterm = impl(this);
   return dbSigType(mterm->flags_.sig_type);
 }
 
-dbIoType dbMTerm::getIoType()
+dbIoType dbMTerm::getIoType() const
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  const _dbMTerm* mterm = impl(this);
   return dbIoType(mterm->flags_.io_type);
 }
 
-dbMTermShapeType dbMTerm::getShape()
+dbMTermShapeType dbMTerm::getShape() const
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  const _dbMTerm* mterm = impl(this);
   return dbMTermShapeType(mterm->flags_.shape_type);
 }
 
 void dbMTerm::setMark(uint32_t v)
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  _dbMTerm* mterm = impl(this);
   mterm->flags_.mark = v;
 }
-bool dbMTerm::isSetMark()
+bool dbMTerm::isSetMark() const
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  const _dbMTerm* mterm = impl(this);
   return mterm->flags_.mark > 0;
 }
 
 void dbMTerm::setMustJoinAllPorts(bool v)
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  _dbMTerm* mterm = impl(this);
   mterm->flags_.must_join_all_ports = v;
 }
 
-bool dbMTerm::isMustJoinAllPorts()
+bool dbMTerm::isMustJoinAllPorts() const
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  const _dbMTerm* mterm = impl(this);
   return mterm->flags_.must_join_all_ports;
 }
 
-dbMaster* dbMTerm::getMaster()
+dbMaster* dbMTerm::getMaster() const
 {
-  return (dbMaster*) getImpl()->getOwner();
+  return static_cast<dbMaster*>(getImpl()->getOwner());
 }
 
-dbSet<dbMPin> dbMTerm::getMPins()
+dbSet<dbMPin> dbMTerm::getMPins() const
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
-  _dbMaster* master = (_dbMaster*) mterm->getOwner();
+  const _dbMTerm* mterm = impl(this);
+  _dbMaster* master = static_cast<_dbMaster*>(mterm->getOwner());
   return dbSet<dbMPin>(mterm, master->mpin_itr_);
 }
 
-Rect dbMTerm::getBBox()
+Rect dbMTerm::getBBox() const
 {
   Rect bbox;
   bbox.mergeInit();
@@ -294,21 +293,21 @@ Rect dbMTerm::getBBox()
   return bbox;
 }
 
-void* dbMTerm::staPort()
+void* dbMTerm::staPort() const
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  const _dbMTerm* mterm = impl(this);
   return mterm->sta_port_;
 }
 
 void dbMTerm::staSetPort(void* port)
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  _dbMTerm* mterm = impl(this);
   mterm->sta_port_ = port;
 }
 
-int dbMTerm::getIndex()
+int dbMTerm::getIndex() const
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  const _dbMTerm* mterm = impl(this);
   return mterm->order_id_;
 }
 
@@ -317,33 +316,32 @@ int dbMTerm::getIndex()
 //
 void dbMTerm::addPartialMetalAreaEntry(double inval, dbTechLayer* refly)
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  _dbMTerm* mterm = impl(this);
   _dbTechAntennaAreaElement::create(mterm->par_met_area_, inval, refly);
 }
 
 void dbMTerm::addPartialMetalSideAreaEntry(double inval, dbTechLayer* refly)
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  _dbMTerm* mterm = impl(this);
   _dbTechAntennaAreaElement::create(mterm->par_met_sidearea_, inval, refly);
 }
 
 void dbMTerm::addPartialCutAreaEntry(double inval, dbTechLayer* refly)
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  _dbMTerm* mterm = impl(this);
   _dbTechAntennaAreaElement::create(mterm->par_cut_area_, inval, refly);
 }
 
 void dbMTerm::addDiffAreaEntry(double inval, dbTechLayer* refly)
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  _dbMTerm* mterm = impl(this);
   _dbTechAntennaAreaElement::create(mterm->diffarea_, inval, refly);
 }
 
 dbTechAntennaPinModel* dbMTerm::createDefaultAntennaModel()
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
-  _dbTechAntennaPinModel* m
-      = (_dbTechAntennaPinModel*) getDefaultAntennaModel();
+  _dbMTerm* mterm = impl(this);
+  _dbTechAntennaPinModel* m = impl(getDefaultAntennaModel());
 
   // Reinitialize the object to its default state...
   if (m != nullptr) {
@@ -351,19 +349,19 @@ dbTechAntennaPinModel* dbMTerm::createDefaultAntennaModel()
     new (m) _dbTechAntennaPinModel(mterm->getDatabase());
     m->mterm_ = getImpl()->getOID();
   } else {
-    _dbMaster* master = (_dbMaster*) mterm->getOwner();
+    _dbMaster* master = static_cast<_dbMaster*>(mterm->getOwner());
     m = master->antenna_pin_model_tbl_->create();
     mterm->oxide1_ = m->getOID();
     m->mterm_ = getImpl()->getOID();
   }
 
-  return (dbTechAntennaPinModel*) m;
+  return pub(m);
 }
 
 dbTechAntennaPinModel* dbMTerm::createOxide2AntennaModel()
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
-  _dbTechAntennaPinModel* m = (_dbTechAntennaPinModel*) getOxide2AntennaModel();
+  _dbMTerm* mterm = impl(this);
+  _dbTechAntennaPinModel* m = impl(getOxide2AntennaModel());
 
   // Reinitialize the object to its default state...
   if (m != nullptr) {
@@ -371,94 +369,93 @@ dbTechAntennaPinModel* dbMTerm::createOxide2AntennaModel()
     new (m) _dbTechAntennaPinModel(mterm->getDatabase());
     m->mterm_ = getImpl()->getOID();
   } else {
-    _dbMaster* master = (_dbMaster*) mterm->getOwner();
+    _dbMaster* master = static_cast<_dbMaster*>(mterm->getOwner());
     m = master->antenna_pin_model_tbl_->create();
     mterm->oxide2_ = m->getOID();
     m->mterm_ = getImpl()->getOID();
   }
 
-  return (dbTechAntennaPinModel*) m;
+  return pub(m);
 }
 
 bool dbMTerm::hasDefaultAntennaModel() const
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  const _dbMTerm* mterm = impl(this);
   return (mterm->oxide1_ != 0);
 }
 
 bool dbMTerm::hasOxide2AntennaModel() const
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  const _dbMTerm* mterm = impl(this);
   return (mterm->oxide2_ != 0);
 }
 
 dbTechAntennaPinModel* dbMTerm::getDefaultAntennaModel() const
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  const _dbMTerm* mterm = impl(this);
 
   if (mterm->oxide1_ == 0) {
     return nullptr;
   }
 
-  _dbMaster* master = (_dbMaster*) mterm->getOwner();
-  return (dbTechAntennaPinModel*) master->antenna_pin_model_tbl_->getPtr(
-      mterm->oxide1_);
+  _dbMaster* master = static_cast<_dbMaster*>(mterm->getOwner());
+  return pub(master->antenna_pin_model_tbl_->getPtr(mterm->oxide1_));
 }
 
 dbTechAntennaPinModel* dbMTerm::getOxide2AntennaModel() const
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  const _dbMTerm* mterm = impl(this);
 
   if (mterm->oxide2_ == 0) {
     return nullptr;
   }
 
-  _dbMaster* master = (_dbMaster*) mterm->getOwner();
-  return (dbTechAntennaPinModel*) master->antenna_pin_model_tbl_->getPtr(
-      mterm->oxide2_);
+  _dbMaster* master = static_cast<_dbMaster*>(mterm->getOwner());
+  return pub(master->antenna_pin_model_tbl_->getPtr(mterm->oxide2_));
 }
 
 // Returns the impl-side tech that owns this mterm's master, or nullptr if
 // the master is somehow not yet attached to a lib. Uses _dbLib::getTech
 // (the lib-scoped accessor) instead of dbDatabase::getTech, which is not
 // usable in multi-tech databases.
-static _dbTech* getMTermTech(_dbMTerm* mterm)
+static _dbTech* getMTermTech(const _dbMTerm* mterm)
 {
-  _dbMaster* master = (_dbMaster*) mterm->getOwner();
+  _dbMaster* master = static_cast<_dbMaster*>(mterm->getOwner());
   if (master == nullptr) {
     return nullptr;
   }
-  _dbLib* lib = (_dbLib*) master->getOwner();
+  _dbLib* lib = static_cast<_dbLib*>(master->getOwner());
   return lib != nullptr ? lib->getTech() : nullptr;
 }
 
-void dbMTerm::getDiffArea(std::vector<std::pair<double, dbTechLayer*>>& data)
+void dbMTerm::getDiffArea(
+    std::vector<std::pair<double, dbTechLayer*>>& data) const
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  const _dbMTerm* mterm = impl(this);
   _dbTechAntennaPinModel::getAntennaValues(
       getMTermTech(mterm), mterm->diffarea_, data);
 }
 
 void dbMTerm::getPartialMetalArea(
-    std::vector<std::pair<double, dbTechLayer*>>& data)
+    std::vector<std::pair<double, dbTechLayer*>>& data) const
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  const _dbMTerm* mterm = impl(this);
   _dbTechAntennaPinModel::getAntennaValues(
       getMTermTech(mterm), mterm->par_met_area_, data);
 }
 
 void dbMTerm::getPartialMetalSideArea(
-    std::vector<std::pair<double, dbTechLayer*>>& data)
+    std::vector<std::pair<double, dbTechLayer*>>& data) const
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  const _dbMTerm* mterm = impl(this);
   _dbTechAntennaPinModel::getAntennaValues(
       getMTermTech(mterm), mterm->par_met_sidearea_, data);
 }
 
 void dbMTerm::getPartialCutArea(
-    std::vector<std::pair<double, dbTechLayer*>>& data)
+    std::vector<std::pair<double, dbTechLayer*>>& data) const
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  const _dbMTerm* mterm = impl(this);
   _dbTechAntennaPinModel::getAntennaValues(
       getMTermTech(mterm), mterm->par_cut_area_, data);
 }
@@ -469,40 +466,40 @@ dbMTerm* dbMTerm::create(dbMaster* master,
                          dbSigType sig_type,
                          dbMTermShapeType shape_type)
 {
-  _dbMaster* master_impl = (_dbMaster*) master;
+  _dbMaster* master_impl = impl(master);
 
   if (master_impl->flags_.frozen || master_impl->mterm_hash_.hasMember(name)) {
     return nullptr;
   }
 
-  _dbMTerm* impl = master_impl->mterm_tbl_->create();
-  impl->name_ = strdup(name);
-  impl->flags_.io_type = io_type.getValue();
-  impl->flags_.shape_type = shape_type;
-  master_impl->mterm_hash_.insert(impl);
+  _dbMTerm* mterm_impl = master_impl->mterm_tbl_->create();
+  mterm_impl->name_ = safe_strdup(name);
+  mterm_impl->flags_.io_type = io_type.getValue();
+  mterm_impl->flags_.shape_type = shape_type;
+  master_impl->mterm_hash_.insert(mterm_impl);
   master_impl->mterm_cnt_++;
 
-  dbMTerm* mterm = (dbMTerm*) impl;
+  dbMTerm* mterm = pub(mterm_impl);
   mterm->setSigType(sig_type);
   return mterm;
 }
 
 void dbMTerm::setSigType(dbSigType type)
 {
-  _dbMTerm* mterm = (_dbMTerm*) this;
+  _dbMTerm* mterm = impl(this);
   mterm->flags_.sig_type = type.getValue();
   if (type == dbSigType::CLOCK) {
     getMaster()->setSequential(true);
   }
 }
 
-dbMTerm* dbMTerm::getMTerm(dbMaster* master_, uint32_t dbid_)
+dbMTerm* dbMTerm::getMTerm(dbMaster* master, uint32_t oid)
 {
-  _dbMaster* master = (_dbMaster*) master_;
-  return (dbMTerm*) master->mterm_tbl_->getPtr(dbid_);
+  _dbMaster* master_impl = impl(master);
+  return pub(master_impl->mterm_tbl_->getPtr(oid));
 }
 
-void _dbMTerm::collectMemInfo(MemInfo& info)
+void _dbMTerm::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);

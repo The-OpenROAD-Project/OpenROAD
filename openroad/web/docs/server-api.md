@@ -59,6 +59,17 @@ WebSocket carries a small binary framing with JSON or PNG payloads.
   `ws://HOST wss://HOST` are there because browsers older than CSP Level 3
   (Safari before 15.4, say) do not let `'self'` match a WebSocket; a `Host`
   a CSP source cannot spell, such as an IPv6 literal, leaves them out.
+- An HTTP connection whose request has not fully arrived 30 s after it
+  opened, or after the previous response on a keep-alive connection, is
+  closed, and so is one that takes none of its response for 60 s. A
+  WebSocket has Boost.Beast's limits instead: 30 s for the handshake, and a
+  close after 300 s with nothing received, with a ping halfway. At most 128
+  connections, WebSockets included, are open at once; past that a new one is
+  closed as soon as it is accepted, and the first such refusal logs
+  `WEB-0138`. The cap keeps the process from running out of file
+  descriptors, but it also counts connections that have not shown the token
+  yet: a local client without it can still take every place and keep the
+  viewer out for as long as it keeps at it.
 - The WebSocket upgrade is also at the root path. Once upgraded, all
   request/response traffic uses the binary framing below.
 
@@ -667,13 +678,23 @@ reports candidate completions plus the replacement range.
 
 Return the worst N timing paths.
 
-| Field        | Type     | Required | Default                          | Description                                          |
-| ------------ | -------- | :------: | -------------------------------- | ---------------------------------------------------- |
-| `is_setup`   | `bool`   |    ✓     | —                                | `true` → setup paths, `false` → hold.                |
-| `max_paths`  | `int`    |    ✓     | —                                | Maximum number of paths to return.                   |
-| `slack_min`  | `double` |          | `-FLT_MAX`                       | Lower slack bound (inclusive). Optional filter.      |
-| `slack_max`  | `double` |          | `+FLT_MAX`                       | Upper slack bound (exclusive). Optional filter.      |
-| `unconstrained` | `bool` |          | `false`                          | Include paths with no timing constraint.             |
+| Field           | Type       | Required | Default    | Description                                                                                                                                                     |
+| --------------- | ---------- | :------: | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `is_setup`      | `bool`     |    ✓     | —          | `true` → setup paths, `false` → hold.                                                                                                                           |
+| `max_paths`     | `int`      |    ✓     | —          | Maximum number of paths to return, 0 to 10000. See below.                                                                                                       |
+| `slack_min`     | `double`   |          | `-FLT_MAX` | Lower edge (inclusive) of a slack histogram bar. See below.                                                                                                     |
+| `slack_max`     | `double`   |          | `+FLT_MAX` | Upper edge (exclusive) of a slack histogram bar. See below.                                                                                                     |
+| `unconstrained` | `bool`     |          | `false`    | Include paths with no timing constraint. Only in the per-group report.                                                                                          |
+| `path_groups`   | `string[]` |          | `[]`       | The slack histogram's path groups. See below.                                                                                                                   |
+| `clock_name`    | `string`   |          | `""`       | The slack histogram's clock: without `path_groups`, its path group; with them, the paths it captures in those groups. A name that is no clock returns no paths. |
+
+With none of `slack_min`, `slack_max`, `path_groups`, and `clock_name`, the
+report lists the worst `max_paths` paths of each path group, at most 10000
+in all. With any of them, it lists the endpoints a `slack_histogram` with
+the same `path_groups` and `clock_name` counts in `[slack_min, slack_max)`,
+the bar a client drills into: the worst path of each, by slack, `max_paths`
+at most. Those endpoints have a finite slack, so `unconstrained` does not
+apply.
 
 A design with no SDC constraints has no constrained path ends, so
 `unconstrained: false` returns an empty `paths` array. This mirrors the
@@ -719,13 +740,16 @@ single stage emphasized.
 | `max_paths`  | `int`    | optional, `>= 0` only    | Report path limit. Defaults to `100`.                         |
 | `slack_min`  | `double` | optional, `>= 0` only    | Report lower slack bound. Defaults to `-FLT_MAX`.             |
 | `slack_max`  | `double` | optional, `>= 0` only    | Report upper slack bound. Defaults to `+FLT_MAX`.             |
+| `path_groups` | `string[]` | optional, `>= 0` only | Report path groups, as in `timing_report`. Defaults to every group. |
+| `clock_name` | `string` | optional, `>= 0` only    | Report capturing clock, as in `timing_report`. Defaults to every clock. |
 | `pin_name`   | `string` | optional, `>= 0` only    | If set, emphasize this pin's net within the path.              |
 
 The server re-runs the report with `unconstrained`, `max_paths`,
-`slack_min`, and `slack_max`, then picks the path whose pins and clocks all
-match: a register two clocks capture has a path per clock with the same pins.
-If the options differ from the `timing_report` the row came from, the worst
-case is no highlight rather than a different path.
+`slack_min`, `slack_max`, `path_groups`, and `clock_name`, then picks the
+path whose pins and clocks all match: a register two clocks capture has a
+path per clock with the same pins. If the options differ from the
+`timing_report` the row came from, the worst case is no highlight rather
+than a different path.
 
 **Response (JSON):** `{"ok": true}`. The actual update is the layer
 overlay redraw on the next `tile` request.
@@ -734,11 +758,18 @@ overlay redraw on the next `tile` request.
 
 Histogram of endpoint slacks for one side of the timing report.
 
-| Field        | Type     | Required | Description                                                |
-| ------------ | -------- | :------: | ---------------------------------------------------------- |
-| `is_setup`   | `bool`   |    ✓     | Setup vs hold endpoints.                                    |
-| `path_group` | `string` |          | If non-empty, restrict to this path group. Default: all.    |
-| `clock_name` | `string` |          | If non-empty, restrict to this clock. Default: all.         |
+| Field         | Type       | Required | Description                                                                                                                                             |
+| ------------- | ---------- | :------: | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `is_setup`    | `bool`     |    ✓     | Setup vs hold endpoints.                                                                                                                                |
+| `path_group`  | `string`   |          | If non-empty, restrict to this path group. Default: all.                                                                                                |
+| `path_groups` | `string[]` |          | If non-empty, one stacked `series` per group; `bins` count their union. Takes precedence over `path_group`.                                             |
+| `clock_name`  | `string`   |          | If non-empty, restrict to the endpoints this clock captures, in its own path group when no group is given. A name that is no clock counts no endpoints. |
+
+Each endpoint counts once, in the bin `[lower, upper)` that holds its worst
+slack; with several `path_groups`, in the group where that slack is (ties go
+to the earlier group). A `timing_report` with a bin's `lower` and
+`upper` as `slack_min` and `slack_max`, and the same `path_groups` and
+`clock_name`, lists that bin's endpoints.
 
 **Response (JSON):**
 ```json
@@ -746,9 +777,15 @@ Histogram of endpoint slacks for one side of the timing report.
   "bins": [{"lower": -1.0, "upper": 0.0, "count": 12, "negative": true}, ...],
   "unconstrained_count": 5,
   "total_endpoints":    1234,
-  "time_unit":          "ns"
+  "time_unit":          "ns",
+  "clocks": [{"name": "clk", "period": 1.0}],
+  "series": [{"name": "reg2reg", "counts": [7, ...]}, ...]
 }
 ```
+
+`series` is present only when `path_groups` has more than one group; each
+entry's `counts` parallels `bins`, and the `counts` of a bin sum to its
+`bins[i].count`.
 
 ### `chart_filters`
 
@@ -1141,6 +1178,7 @@ Server-side directory listing (used by the file-open dialog).
 {
   "path":   "/canonical/absolute",
   "parent": "/canonical",
+  "host":   "farm-42",
   "entries": [
     {"name": "subdir",    "is_dir": true},
     {"name": "report.rpt","is_dir": false, "size": 12345},
@@ -1151,6 +1189,9 @@ Server-side directory listing (used by the file-open dialog).
 
 Hidden entries (`.`-prefixed) and unreadable entries are skipped.
 Directories are listed before files; both groups sort alphabetically.
+`host` is the server's host name, left out when it cannot be read. The file
+dialogs show it in their title, since a browser reached through an ssh tunnel
+may run on another machine.
 
 ---
 

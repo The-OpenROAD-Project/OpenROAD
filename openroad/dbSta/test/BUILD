@@ -31,6 +31,7 @@ ALL_TESTS = [
     "3dic_spef",
     "block_sta1",
     "check_axioms",
+    "check_ip_liberty_pins",
     "check_ip_multilayer_alignment",
     "clock_pin",
     "constant1",
@@ -94,6 +95,7 @@ ALL_TESTS = [
     "sta_to_db1_hier",
     "supply_port_graph",
     "tcl_unknown_handler",
+    "top_port_order_read_db",
     "write_sdc1",
     "write_spef_hier_inst_name",
     "write_verilog1",
@@ -110,7 +112,7 @@ ALL_TESTS = [
 ]
 
 PASSFAIL_TESTS = [
-    "check_ip_liberty_pins",
+    "hier_thru_pin_swap",
     "write_verilog_def_alias",
     "write_verilog_def_shared_inputs",
 ]
@@ -333,6 +335,9 @@ _3DIC_CROSS_FIXTURES = [
             ],
             "tcl_unknown_handler": [
                 "hier1.def",
+            ],
+            "top_port_order_read_db": [
+                "top_port_order_read_db_reload.tcl",
             ],
             "write_sdc1": [
                 "hier1.sdc",
@@ -637,13 +642,17 @@ cc_test(
         "Nangate45/Nangate45_typ.lib",
         "cpp/TestDbSta_0.v",
         "cpp/TestDbSta_DriverInputPortAcrossNetlistEdits.v",
+        "cpp/TestDbSta_LevelsOfLogic.v",
+        "hier_thru_pin_swap.v",
     ],
     deps = [
+        "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/dbSta:dbSdcNetwork",
         "//openroad/odb/src/db",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
+        "//openroad/tst:loaded_design",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
