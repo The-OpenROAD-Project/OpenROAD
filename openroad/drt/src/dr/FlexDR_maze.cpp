@@ -559,22 +559,7 @@ void FlexDRWorker::modMinimumcutCostVia(const odb::Rect& box,
     // check via2cut to box
     // check whether via can be placed on the pin
     if ((!con->hasLength() || (con->hasLength() && length1 > con->getLength()))
-        && width1 > con->getWidth()) {
-      bool checkVia2 = false;
-      if (!con->hasConnection()) {
-        checkVia2 = true;
-      } else {
-        if (con->getConnection() == frMinimumcutConnectionEnum::FROMABOVE
-            && isUpperVia) {
-          checkVia2 = true;
-        } else if (con->getConnection() == frMinimumcutConnectionEnum::FROMBELOW
-                   && !isUpperVia) {
-          checkVia2 = true;
-        }
-      }
-      if (!checkVia2) {
-        continue;
-      }
+        && width1 > con->getWidth() && con->appliesFrom(isUpperVia)) {
       // block via on pin
       frCoord dist = 0;
       if (con->hasLength()) {
@@ -584,10 +569,13 @@ void FlexDRWorker::modMinimumcutCostVia(const odb::Rect& box,
         dist += getTech()->getLayer(lNum)->getPitch();
       }
       // assumes width always > 2
-      bx.init(box.xMin() - dist - (viaBox.xMax() - 0) + 1,
-              box.yMin() - dist - (viaBox.yMax() - 0) + 1,
-              box.xMax() + dist + (0 - viaBox.xMin()) - 1,
-              box.yMax() + dist + (0 - viaBox.yMin()) - 1);
+      const auto& searchBox
+          = con->hasCutClass() ? con->getCutClassViaBox() : viaBox;
+      const bool matchesDefault = con->matchesVia(viaDef);
+      bx.init(box.xMin() - dist - searchBox.xMax() + 1,
+              box.yMin() - dist - searchBox.yMax() + 1,
+              box.xMax() + dist - searchBox.xMin() - 1,
+              box.yMax() + dist - searchBox.yMin() - 1);
       gridGraph_.getIdxBox(mIdx1, mIdx2, bx);
 
       for (int i = mIdx1.x(); i <= mIdx2.x(); i++) {
@@ -598,9 +586,14 @@ void FlexDRWorker::modMinimumcutCostVia(const odb::Rect& box,
           frMIdx idx = gridGraph_.getIdx(i, j, zIdx);
           if (gridGraph_.isSVia(idx)) {
             auto sViaDef = apSVia_[FlexMazeIdx(i, j, zIdx)]->getAccessViaDef();
+            if (!con->matchesVia(sViaDef)) {
+              continue;
+            }
             sVia.setViaDef(sViaDef);
             sViaBox = sVia.getCutBBox();
             tmpBx = sViaBox;
+          } else if (!matchesDefault) {
+            continue;
           }
           xform.apply(tmpBx);
           box2boxDistSquareNew(box, tmpBx, dx, dy);

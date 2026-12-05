@@ -6,9 +6,37 @@
 #include <string>
 
 #include "db/tech/frLayer.h"
+#include "db/tech/frViaDef.h"
 #include "frBaseTypes.h"
 #include "utl/Logger.h"
 namespace drt {
+
+bool frMinimumcutConstraint::matchesCut(frCoord width, frCoord length) const
+{
+  return !hasCutClass()
+         || cutLayer_->getCutClassIdx(width, length) == cutClassIdx_;
+}
+
+bool frMinimumcutConstraint::matchesVia(const frViaDef* via) const
+{
+  if (!hasCutClass()) {
+    return true;
+  }
+  if (via->getCutLayerNum() != cutLayer_->getLayerNum()) {
+    return false;
+  }
+  if (via->hasCutClass()) {
+    return via->getCutClassIdx() == cutClassIdx_;
+  }
+  // Router-generated and block vias can have cut shapes without a class index.
+  for (const auto& cut : via->getCutFigs()) {
+    const auto box = cut->getBBox();
+    if (matchesCut(box.minDXDY(), box.maxDXDY())) {
+      return true;
+    }
+  }
+  return false;
+}
 
 std::string frConstraint::getViolName() const
 {

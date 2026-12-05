@@ -3885,7 +3885,8 @@ void FlexGCWorker::Impl::checkMinimumCut_main(gcRect* rect)
     odb::Rect wideRect(
         gtl::xl(*rect), gtl::yl(*rect), gtl::xh(*rect), gtl::yh(*rect));
     for (auto [viaBox, via] : result) {
-      if (via->getNet() != rect->getNet()) {
+      if (via->getNet() != rect->getNet()
+          || !con->matchesCut(via->width(), via->length())) {
         continue;
       }
       if (via->isFixed() && rect->isFixed()) {
