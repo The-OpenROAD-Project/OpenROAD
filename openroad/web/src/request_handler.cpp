@@ -31,6 +31,7 @@
 
 #include "boost/asio/io_context.hpp"
 #include "boost/asio/ip/address.hpp"
+#include "boost/asio/ip/host_name.hpp"
 #include "boost/beast/core/string.hpp"
 #include "boost/beast/http/field.hpp"
 #include "boost/beast/http/message.hpp"
@@ -659,6 +660,19 @@ bool launchesThroughBrowserEnv(const BrowserEnv& env)
   // Only VS Code's own helper: a $BROWSER from a profile is a browser here.
   return !env.vscode_ipc_hook.empty()
          && env.browser.ends_with("/helpers/browser.sh");
+}
+
+std::vector<std::string> browserLaunchCommand(const BrowserEnv& env,
+                                              const std::string& url)
+{
+  if (launchesThroughBrowserEnv(env)) {
+    return {env.browser, url};
+  }
+#ifdef __APPLE__
+  return {"open", url};
+#else
+  return {"xdg-open", url};
+#endif
 }
 
 LaunchSkip browserLaunchSkipReason(const BrowserLaunch mode,
@@ -5509,7 +5523,9 @@ static std::vector<TimingPathSummary> requestedReport(
           json, "slack_min", -std::numeric_limits<float>::max())),
       static_cast<float>(
           jsonOr<double>(json, "slack_max", std::numeric_limits<float>::max())),
-      jsonOr(json, "unconstrained", false));
+      jsonOr(json, "unconstrained", false),
+      jsonOr<std::vector<std::string>>(json, "path_groups", {}),
+      jsonOr<std::string>(json, "clock_name", ""));
 }
 
 WebSocketResponse TimingHandler::handleTimingReport(const WebSocketRequest& req)
@@ -5518,11 +5534,19 @@ WebSocketResponse TimingHandler::handleTimingReport(const WebSocketRequest& req)
   resp.id = req.id;
   resp.type = WebSocketResponse::kJson;
   try {
-    std::lock_guard<std::mutex> lock(tcl_eval_->mutex);
-    auto paths = requestedReport(
-        *timing_report_,
-        req.json,
-        static_cast<int>(req.json.at("max_paths").as_int64()));
+    const int64_t max_paths = req.json.at("max_paths").as_int64();
+    if (max_paths < 0 || max_paths > TimingReport::kMaxPaths) {
+      return errorResponse(req.id,
+                           "\"max_paths\" is outside [0, "
+                               + std::to_string(TimingReport::kMaxPaths) + "]");
+    }
+    std::vector<TimingPathSummary> paths;
+    {
+      // Only STA needs the lock; serializing up to kMaxPaths paths does not.
+      const std::scoped_lock lock(tcl_eval_->mutex);
+      paths = requestedReport(
+          *timing_report_, req.json, static_cast<int>(max_paths));
+    }
     writePayload(resp, serializeTimingPaths(paths));
   } catch (const std::exception& e) {
     resp.type = WebSocketResponse::kError;
@@ -5802,17 +5826,15 @@ WebSocketResponse TimingHandler::handleSlackHistogram(
   resp.type = WebSocketResponse::kJson;
   try {
     std::lock_guard<std::mutex> lock(tcl_eval_->mutex);
-    // `path_groups` (array) requests a stacked per-group breakdown; the scalar
-    // `path_group` remains for the single/unfiltered case.
-    std::vector<std::string> path_groups;
-    if (auto* v = req.json.if_contains("path_groups")) {
-      for (const auto& e : v->as_array()) {
-        path_groups.emplace_back(e.as_string());
-      }
+    // A scalar `path_group` is a one-group `path_groups`.
+    auto path_groups
+        = jsonOr<std::vector<std::string>>(req.json, "path_groups", {});
+    const auto path_group = jsonOr<std::string>(req.json, "path_group", "");
+    if (path_groups.empty() && !path_group.empty()) {
+      path_groups.push_back(path_group);
     }
     auto histogram = timing_report_->getSlackHistogram(
         req.json.at("is_setup").as_bool(),
-        jsonOr<std::string>(req.json, "path_group", ""),
         jsonOr<std::string>(req.json, "clock_name", ""),
         path_groups);
     writePayload(resp, serializeSlackHistogram(histogram));
@@ -7211,6 +7233,12 @@ WebSocketResponse handleListDir(const WebSocketRequest& req)
     boost::json::object root;
     root["path"] = dir_path.string();
     root["parent"] = dir_path.parent_path().string();
+    // The browser may run on another machine, behind an ssh tunnel.
+    boost::system::error_code host_ec;
+    const std::string host = boost::asio::ip::host_name(host_ec);
+    if (!host_ec && !host.empty()) {
+      root["host"] = host;
+    }
     boost::json::array arr;
     arr.reserve(entries.size());
     for (const auto& entry : entries) {

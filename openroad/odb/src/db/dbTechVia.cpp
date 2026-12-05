@@ -3,8 +3,6 @@
 
 #include "dbTechVia.h"
 
-#include <string.h>  // NOLINT(modernize-deprecated-headers): for strdup()
-
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -139,17 +137,17 @@ _dbTechVia::_dbTechVia(_dbDatabase*)
 _dbTechVia::~_dbTechVia()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 
   if (pattern_) {
-    free((void*) pattern_);
+    free(pattern_);
   }
 }
 
 dbOStream& operator<<(dbOStream& stream, const _dbTechVia& via)
 {
-  uint32_t* bit_field = (uint32_t*) &via.flags_;
+  const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&via.flags_);
   stream << *bit_field;
   stream << via.resistance_;
   stream << via.name_;
@@ -167,7 +165,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbTechVia& via)
 
 dbIStream& operator>>(dbIStream& stream, _dbTechVia& via)
 {
-  uint32_t* bit_field = (uint32_t*) &via.flags_;
+  uint32_t* bit_field = reinterpret_cast<uint32_t*>(&via.flags_);
   stream >> *bit_field;
   stream >> via.resistance_;
   stream >> via.name_;
@@ -190,144 +188,143 @@ dbIStream& operator>>(dbIStream& stream, _dbTechVia& via)
 //
 ////////////////////////////////////////////////////////////////////
 
-std::string dbTechVia::getName()
+std::string dbTechVia::getName() const
 {
-  _dbTechVia* via = (_dbTechVia*) this;
+  const _dbTechVia* via = impl(this);
   return via->name_;
 }
 
-const char* dbTechVia::getConstName()
+const char* dbTechVia::getConstName() const
 {
-  _dbTechVia* via = (_dbTechVia*) this;
+  const _dbTechVia* via = impl(this);
   return via->name_;
 }
 
-bool dbTechVia::isDefault()
+bool dbTechVia::isDefault() const
 {
-  _dbTechVia* via = (_dbTechVia*) this;
+  const _dbTechVia* via = impl(this);
   return via->flags_.default_via == 1;
 }
 
 void dbTechVia::setDefault()
 {
-  _dbTechVia* via = (_dbTechVia*) this;
+  _dbTechVia* via = impl(this);
   via->flags_.default_via = 1;
 }
 
-bool dbTechVia::isTopOfStack()
+bool dbTechVia::isTopOfStack() const
 {
-  _dbTechVia* via = (_dbTechVia*) this;
+  const _dbTechVia* via = impl(this);
   return via->flags_.top_of_stack == 1;
 }
 
 void dbTechVia::setTopOfStack()
 {
-  _dbTechVia* via = (_dbTechVia*) this;
+  _dbTechVia* via = impl(this);
   via->flags_.top_of_stack = 1;
 }
 
-double dbTechVia::getResistance()
+double dbTechVia::getResistance() const
 {
-  _dbTechVia* via = (_dbTechVia*) this;
+  const _dbTechVia* via = impl(this);
   return via->resistance_;
 }
 
-void dbTechVia::setResistance(double resistance)
+void dbTechVia::setResistance(double res)
 {
-  _dbTechVia* via = (_dbTechVia*) this;
-  via->resistance_ = resistance;
+  _dbTechVia* via = impl(this);
+  via->resistance_ = res;
 }
 
-dbTech* dbTechVia::getTech()
+dbTech* dbTechVia::getTech() const
 {
-  return (dbTech*) getImpl()->getOwner();
+  return static_cast<dbTech*>(getImpl()->getOwner());
 }
 
-dbBox* dbTechVia::getBBox()
+dbBox* dbTechVia::getBBox() const
 {
-  _dbTechVia* via = (_dbTechVia*) this;
+  const _dbTechVia* via = impl(this);
 
   if (via->bbox_ == 0) {
     return nullptr;
   }
 
-  _dbTech* tech = (_dbTech*) via->getOwner();
-  return (dbBox*) tech->box_tbl_->getPtr(via->bbox_);
+  _dbTech* tech = static_cast<_dbTech*>(via->getOwner());
+  return pub(tech->box_tbl_->getPtr(via->bbox_));
 }
 
-dbSet<dbBox> dbTechVia::getBoxes()
+dbSet<dbBox> dbTechVia::getBoxes() const
 {
-  _dbTechVia* via = (_dbTechVia*) this;
-  _dbTech* tech = (_dbTech*) via->getOwner();
+  const _dbTechVia* via = impl(this);
+  _dbTech* tech = static_cast<_dbTech*>(via->getOwner());
   return dbSet<dbBox>(via, tech->box_itr_);
 }
 
-dbTechLayer* dbTechVia::getTopLayer()
+dbTechLayer* dbTechVia::getTopLayer() const
 {
-  _dbTechVia* via = (_dbTechVia*) this;
+  const _dbTechVia* via = impl(this);
 
   if (via->top_ == 0) {
     return nullptr;
   }
 
-  _dbTech* tech = (_dbTech*) via->getOwner();
-  return (dbTechLayer*) tech->layer_tbl_->getPtr(via->top_);
+  _dbTech* tech = static_cast<_dbTech*>(via->getOwner());
+  return pub(tech->layer_tbl_->getPtr(via->top_));
 }
 
-dbTechLayer* dbTechVia::getBottomLayer()
+dbTechLayer* dbTechVia::getBottomLayer() const
 {
-  _dbTechVia* via = (_dbTechVia*) this;
+  const _dbTechVia* via = impl(this);
 
   if (via->bottom_ == 0) {
     return nullptr;
   }
 
-  _dbTech* tech = (_dbTech*) via->getOwner();
-  return (dbTechLayer*) tech->layer_tbl_->getPtr(via->bottom_);
+  _dbTech* tech = static_cast<_dbTech*>(via->getOwner());
+  return pub(tech->layer_tbl_->getPtr(via->bottom_));
 }
 
-dbTechNonDefaultRule* dbTechVia::getNonDefaultRule()
+dbTechNonDefaultRule* dbTechVia::getNonDefaultRule() const
 {
-  _dbTechVia* via = (_dbTechVia*) this;
+  const _dbTechVia* via = impl(this);
 
   if (via->non_default_rule_ == 0) {
     return nullptr;
   }
 
-  _dbTech* tech = (_dbTech*) via->getOwner();
-  return (dbTechNonDefaultRule*) tech->non_default_rule_tbl_->getPtr(
-      via->non_default_rule_);
+  _dbTech* tech = static_cast<_dbTech*>(via->getOwner());
+  return pub(tech->non_default_rule_tbl_->getPtr(via->non_default_rule_));
 }
 
-bool dbTechVia::hasParams()
+bool dbTechVia::hasParams() const
 {
-  _dbTechVia* via = (_dbTechVia*) this;
+  const _dbTechVia* via = impl(this);
   return via->flags_.has_params == 1;
 }
 
 void dbTechVia::setViaGenerateRule(dbTechViaGenerateRule* rule)
 {
-  _dbTechVia* via = (_dbTechVia*) this;
+  _dbTechVia* via = impl(this);
   via->generate_rule_ = rule->getImpl()->getOID();
 }
 
-dbTechViaGenerateRule* dbTechVia::getViaGenerateRule()
+dbTechViaGenerateRule* dbTechVia::getViaGenerateRule() const
 {
-  _dbTechVia* via = (_dbTechVia*) this;
+  const _dbTechVia* via = impl(this);
 
   if (via->generate_rule_ == 0) {
     return nullptr;
   }
 
-  _dbTech* tech = (_dbTech*) via->getOwner();
+  _dbTech* tech = static_cast<_dbTech*>(via->getOwner());
   _dbTechViaGenerateRule* rule
       = tech->via_generate_rule_tbl_->getPtr(via->generate_rule_);
-  return (dbTechViaGenerateRule*) rule;
+  return pub(rule);
 }
 
-std::string dbTechVia::getPattern()
+std::string dbTechVia::getPattern() const
 {
-  _dbTechVia* via = (_dbTechVia*) this;
+  const _dbTechVia* via = impl(this);
 
   if (via->pattern_ == nullptr) {
     return "";
@@ -338,19 +335,19 @@ std::string dbTechVia::getPattern()
 
 void dbTechVia::setPattern(const char* pattern)
 {
-  _dbTechVia* via = (_dbTechVia*) this;
+  _dbTechVia* via = impl(this);
 
   if (via->pattern_) {
-    free((void*) via->pattern_);
+    free(via->pattern_);
   }
 
-  via->pattern_ = strdup(pattern);
+  via->pattern_ = safe_strdup(pattern);
 }
 
 void dbTechVia::setViaParams(const dbViaParams& params)
 {
-  _dbTechVia* via = (_dbTechVia*) this;
-  _dbTech* tech = (_dbTech*) via->getOwner();
+  _dbTechVia* via = impl(this);
+  _dbTech* tech = static_cast<_dbTech*>(via->getOwner());
   via->flags_.has_params = 1;
 
   // Clear previous boxes
@@ -359,7 +356,7 @@ void dbTechVia::setViaParams(const dbViaParams& params)
 
   for (itr = boxes.begin(); itr != boxes.end();) {
     dbSet<dbBox>::iterator cur = itr++;
-    _dbBox* box = (_dbBox*) *cur;
+    _dbBox* box = impl(*cur);
     dbProperty::destroyProperties(box);
     tech->box_tbl_->destroy(box);
   }
@@ -371,49 +368,49 @@ void dbTechVia::setViaParams(const dbViaParams& params)
   create_via_boxes(via, params);
 }
 
-dbViaParams dbTechVia::getViaParams()
+dbViaParams dbTechVia::getViaParams() const
 {
-  _dbTechVia* via = (_dbTechVia*) this;
+  const _dbTechVia* via = impl(this);
 
   dbViaParams params;
   if (via->flags_.has_params == 0) {
     params = dbViaParams();
   } else {
     params = via->via_params_;
-    _dbTech* tech = (_dbTech*) via->getOwner();
-    params._tech = (dbTech*) tech;
+    _dbTech* tech = static_cast<_dbTech*>(via->getOwner());
+    params._tech = pub(tech);
   }
   return params;
 }
 
-dbTechVia* dbTechVia::create(dbTech* tech_, const char* name_)
+dbTechVia* dbTechVia::create(dbTech* tech, const char* name)
 {
-  if (tech_->findVia(name_)) {
+  if (tech->findVia(name)) {
     return nullptr;
   }
 
-  _dbTech* tech = (_dbTech*) tech_;
-  _dbTechVia* via = tech->via_tbl_->create();
-  via->name_ = safe_strdup(name_);
-  tech->via_hash_.insert(via);
-  tech->via_cnt_++;
-  return (dbTechVia*) via;
+  _dbTech* tech_impl = impl(tech);
+  _dbTechVia* via = tech_impl->via_tbl_->create();
+  via->name_ = safe_strdup(name);
+  tech_impl->via_hash_.insert(via);
+  tech_impl->via_cnt_++;
+  return pub(via);
 }
 
-dbTechVia* dbTechVia::clone(dbTechNonDefaultRule* rule_,
+dbTechVia* dbTechVia::clone(dbTechNonDefaultRule* rule,
                             dbTechVia* invia_,
                             const char* new_name)
 {
-  _dbTechNonDefaultRule* rule = (_dbTechNonDefaultRule*) rule_;
-  _dbTechVia* _invia = (_dbTechVia*) invia_;
+  _dbTechNonDefaultRule* rule_impl = impl(rule);
+  _dbTechVia* _invia = impl(invia_);
 
-  dbTech* tech_ = (dbTech*) rule->getOwner();
+  dbTech* tech_ = static_cast<dbTech*>(rule_impl->getOwner());
 
   if (tech_->findVia(new_name)) {
     return nullptr;
   }
 
-  _dbTech* tech = (_dbTech*) tech_;
+  _dbTech* tech = impl(tech_);
   _dbTechVia* via = tech->via_tbl_->create();
   via->name_ = safe_strdup(new_name);
 
@@ -423,42 +420,42 @@ dbTechVia* dbTechVia::clone(dbTechNonDefaultRule* rule_,
   via->boxes_ = _invia->boxes_;
   via->top_ = _invia->top_;
   via->bottom_ = _invia->bottom_;
-  via->non_default_rule_ = (rule) ? rule->getOID() : 0;
-  if (rule) {
+  via->non_default_rule_ = rule_impl ? rule_impl->getOID() : 0;
+  if (rule_impl) {
     via->flags_.default_via
         = 0;  // DEFAULT via not allowed for non-default rule
   }
 
   tech->via_cnt_++;
   tech->via_hash_.insert(via);
-  rule->vias_.push_back(via->getOID());
-  return (dbTechVia*) via;
+  rule_impl->vias_.push_back(via->getOID());
+  return pub(via);
 }
 
-dbTechVia* dbTechVia::create(dbTechNonDefaultRule* rule_, const char* name_)
+dbTechVia* dbTechVia::create(dbTechNonDefaultRule* rule, const char* name)
 {
-  _dbTechNonDefaultRule* rule = (_dbTechNonDefaultRule*) rule_;
+  _dbTechNonDefaultRule* rule_impl = impl(rule);
 
-  dbTech* tech_ = (dbTech*) rule->getOwner();
+  dbTech* tech_ = static_cast<dbTech*>(rule_impl->getOwner());
 
-  if (tech_->findVia(name_)) {
+  if (tech_->findVia(name)) {
     return nullptr;
   }
 
-  _dbTech* tech = (_dbTech*) tech_;
+  _dbTech* tech = impl(tech_);
   _dbTechVia* via = tech->via_tbl_->create();
-  via->name_ = safe_strdup(name_);
+  via->name_ = safe_strdup(name);
   tech->via_cnt_++;
-  via->non_default_rule_ = rule->getOID();
+  via->non_default_rule_ = rule_impl->getOID();
   tech->via_hash_.insert(via);
-  rule->vias_.push_back(via->getOID());
-  return (dbTechVia*) via;
+  rule_impl->vias_.push_back(via->getOID());
+  return pub(via);
 }
 
-dbTechVia* dbTechVia::getTechVia(dbTech* tech_, uint32_t dbid_)
+dbTechVia* dbTechVia::getTechVia(dbTech* tech, uint32_t oid)
 {
-  _dbTech* tech = (_dbTech*) tech_;
-  return (dbTechVia*) tech->via_tbl_->getPtr(dbid_);
+  _dbTech* tech_impl = impl(tech);
+  return pub(tech_impl->via_tbl_->getPtr(oid));
 }
 
 void create_via_boxes(_dbTechVia* via, const dbViaParams& P)
@@ -494,8 +491,7 @@ void create_via_boxes(_dbTechVia* via, const dbViaParams& P)
   for (Rect& r : cutRects) {
     r.moveDelta(-dx, -dy);
     r.moveDelta(P.getXOrigin(), P.getYOrigin());
-    dbBox::create(
-        (dbTechVia*) via, cut_layer, r.xMin(), r.yMin(), r.xMax(), r.yMax());
+    dbBox::create(pub(via), cut_layer, r);
   }
 
   int minX = -dx;
@@ -511,12 +507,8 @@ void create_via_boxes(_dbTechVia* via, const dbViaParams& P)
       = maxX + P.getXTopEnclosure() + P.getXOrigin() + P.getXTopOffset();
   const int top_maxY
       = maxY + P.getYTopEnclosure() + P.getYOrigin() + P.getYTopOffset();
-  dbBox::create((dbTechVia*) via,
-                P.getTopLayer(),
-                top_minX,
-                top_minY,
-                top_maxX,
-                top_maxY);
+  dbBox::create(
+      pub(via), P.getTopLayer(), top_minX, top_minY, top_maxX, top_maxY);
 
   const int bot_minX
       = minX - P.getXBottomEnclosure() + P.getXOrigin() + P.getXBottomOffset();
@@ -526,15 +518,11 @@ void create_via_boxes(_dbTechVia* via, const dbViaParams& P)
       = maxX + P.getXBottomEnclosure() + P.getXOrigin() + P.getXBottomOffset();
   const int bot_maxY
       = maxY + P.getYBottomEnclosure() + P.getYOrigin() + P.getYBottomOffset();
-  dbBox::create((dbTechVia*) via,
-                P.getBottomLayer(),
-                bot_minX,
-                bot_minY,
-                bot_maxX,
-                bot_maxY);
+  dbBox::create(
+      pub(via), P.getBottomLayer(), bot_minX, bot_minY, bot_maxX, bot_maxY);
 }
 
-void _dbTechVia::collectMemInfo(MemInfo& info)
+void _dbTechVia::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);

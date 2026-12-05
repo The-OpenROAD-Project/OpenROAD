@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <fstream>
 #include <limits>
@@ -152,7 +154,6 @@ void FastRouteCore::clear()
   has_2D_overflow_ = false;
 
   graph2d_.clear();
-  seglist_.clear();
 
   gxs_.clear();
   gys_.clear();
@@ -311,7 +312,6 @@ void FastRouteCore::clearNets()
   }
   nets_.clear();
   net_ids_.clear();
-  seglist_.clear();
   db_net_id_map_.clear();
 }
 
@@ -321,12 +321,8 @@ void FastRouteCore::setGridsAndLayers(int x, int y, int nLayers)
   y_grid_ = y;
   num_layers_ = nLayers;
   layer_directions_.resize(num_layers_);
-  if (std::max(x_grid_, y_grid_) >= 1000) {
-    x_range_ = std::max(x_grid_, y_grid_);
-  } else {
-    x_range_ = 1000;
-  }
-  y_range_ = x_range_;
+  x_range_ = x_grid_;
+  y_range_ = y_grid_;
 
   v_capacity_3D_.resize(num_layers_);
   h_capacity_3D_.resize(num_layers_);
@@ -354,7 +350,7 @@ void FastRouteCore::setGridsAndLayers(int x, int y, int nLayers)
   cost_lr_.resize(y_range_);   // Left and right boundary cost
   cost_tb_.resize(x_range_);   // Top and bottom boundary cost
 
-  cost_hvh_test_.resize(y_range_);  // Vertical first Z
+  cost_hvh_test_.resize(x_range_);  // Horizontal first Z
   cost_v_test_.resize(x_range_);    // Vertical segment cost
   cost_tb_test_.resize(x_range_);   // Top and bottom boundary cost
 
@@ -362,9 +358,10 @@ void FastRouteCore::setGridsAndLayers(int x, int y, int nLayers)
   int64 total_size = static_cast<int64>(y_grid_) * x_range_;
   pop_heap2_2D_.resize(total_size, false);
 
-  total_size = static_cast<int64>(y_grid_) * x_grid_;
-  src_heap_2D_.resize(total_size);
-  dest_heap_2D_.resize(total_size);
+  // The heaps hold the search frontier only: setupHeap() clears them and
+  // they grow as the maze needs, rather than to a GCell each up front.
+  src_heap_2D_.clear();
+  dest_heap_2D_.clear();
 
   d1_2D_.resize(boost::extents[y_range_][x_range_]);
   d2_2D_.resize(boost::extents[y_range_][x_range_]);
@@ -378,9 +375,10 @@ void FastRouteCore::setGridsAndLayers(int x, int y, int nLayers)
   total_size = static_cast<int64>(y_grid_) * x_grid_ * num_layers_;
   pop_heap2_3D_.assign(total_size, 0);
 
-  // allocate memory for priority queue
+  // The 3D maze's position table is indexed by GCell and layer; its
+  // entries and the destination list grow to the frontier.
   src_heap_3D_.resize(total_size);
-  dest_heap_3D_.resize(total_size);
+  dest_heap_3D_.clear();
 
   d1_3D_.resize(boost::extents[num_layers_][y_grid_][x_grid_]);
   path_len_3D_.resize(boost::extents[num_layers_][y_grid_][x_grid_]);
@@ -433,14 +431,12 @@ FrNet* FastRouteCore::addNet(odb::dbNet* db_net,
   if (exists) {
     net = nets_[netID];
     clearNetRoute(netID);
-    seglist_[netID].clear();
   } else {
     net = new FrNet;
     nets_.push_back(net);
     netID = nets_.size() - 1;
     db_net_id_map_[db_net] = netID;
-    // at most (2*num_pins-2) nodes -> (2*num_pins-3) segs_ for a net
-    seglist_.emplace_back();
+    // At most (2*num_pins-2) nodes -> (2*num_pins-3) tree edges for a net.
     sttrees_.emplace_back();
     gxs_.emplace_back();
     gys_.emplace_back();
@@ -559,26 +555,67 @@ void FastRouteCore::init3DEdges()
   v_edges_3D_.resize(boost::extents[num_layers_][y_grid_][x_grid_]);
   h_edges_3D_.resize(boost::extents[num_layers_][y_grid_][x_grid_]);
 
-  for (int i = 0; i < y_grid_; i++) {
-    for (int j = 0; j < x_grid_; j++) {
-      // 3D edge initialization
-      for (int k = 0; k < num_layers_; k++) {
-        h_edges_3D_[k][i][j].cap = 0;
-        h_edges_3D_[k][i][j].usage = 0;
-        h_edges_3D_[k][i][j].red = 0;
+  const size_t per_layer = static_cast<size_t>(y_grid_) * x_grid_;
+  if (per_layer == 0) {
+    return;
+  }
+  const int threads = std::max(1, num_threads_);
+#pragma omp parallel for num_threads(threads) if (threads > 1) schedule(static)
+  for (int k = 0; k < num_layers_; k++) {
+    std::fill_n(&h_edges_3D_[k][0][0], per_layer, Edge3D{});
+    std::fill_n(&v_edges_3D_[k][0][0], per_layer, Edge3D{});
+  }
+}
+
+void FastRouteCore::initLayerCapacities(const int layer,
+                                        const bool horizontal,
+                                        const std::vector<int>& line_caps)
+{
+  const int k = layer - 1;
+  const int threads = std::max(1, num_threads_);
+  if (horizontal) {
+    if (x_grid_ <= 1 || y_grid_ <= 0) {
+      return;
+    }
+#pragma omp parallel for num_threads(threads) if (threads > 1) schedule(static)
+    for (int x = 0; x < x_grid_ - 1; x++) {
+      for (int y = 0; y < y_grid_; y++) {
+        graph2d_.addCapH(x, y, line_caps[y]);
+      }
+    }
+#pragma omp parallel for num_threads(threads) if (threads > 1) schedule(static)
+    for (int y = 0; y < y_grid_; y++) {
+      const uint16_t cap = static_cast<uint16_t>(line_caps[y]);
+      Edge3D* row = &h_edges_3D_[k][y][0];
+      for (int x = 0; x < x_grid_ - 1; x++) {
+        row[x].cap = cap;
+      }
+    }
+  } else {
+    if (y_grid_ <= 1 || x_grid_ <= 0) {
+      return;
+    }
+#pragma omp parallel for num_threads(threads) if (threads > 1) schedule(static)
+    for (int x = 0; x < x_grid_; x++) {
+      for (int y = 0; y < y_grid_ - 1; y++) {
+        graph2d_.addCapV(x, y, line_caps[x]);
+      }
+    }
+#pragma omp parallel for num_threads(threads) if (threads > 1) schedule(static)
+    for (int y = 0; y < y_grid_ - 1; y++) {
+      Edge3D* row = &v_edges_3D_[k][y][0];
+      for (int x = 0; x < x_grid_; x++) {
+        row[x].cap = static_cast<uint16_t>(line_caps[x]);
       }
     }
   }
-  for (int i = 0; i < y_grid_; i++) {
-    for (int j = 0; j < x_grid_; j++) {
-      // 3D edge initialization
-      for (int k = 0; k < num_layers_; k++) {
-        v_edges_3D_[k][i][j].cap = 0;
-        v_edges_3D_[k][i][j].usage = 0;
-        v_edges_3D_[k][i][j].red = 0;
-      }
-    }
-  }
+}
+
+void FastRouteCore::release3DEdges()
+{
+  invalidateOverflow3D();
+  h_edges_3D_.resize(boost::extents[0][0][0]);
+  v_edges_3D_.resize(boost::extents[0][0][0]);
 }
 
 void FastRouteCore::invalidateOverflow3D()
@@ -710,6 +747,11 @@ void FastRouteCore::initEdgesCapacityPerLayer()
   }
 }
 
+void FastRouteCore::clearEdgesCapacityPerLayer()
+{
+  graph2d_.clearCap3D();
+}
+
 void FastRouteCore::setNumAdjustments(int nAdjustments)
 {
   num_adjust_ = nAdjustments;
@@ -811,21 +853,34 @@ void FastRouteCore::addAdjustment(int x1,
 
 void FastRouteCore::saveResourcesBeforeAdjustments()
 {
-  // Save real horizontal resources
+  const int threads = std::max(1, num_threads_);
+#pragma omp parallel for num_threads(threads) if (threads > 1) schedule(static)
   for (int x = 0; x < x_grid_ - 1; x++) {
     for (int y = 0; y < y_grid_; y++) {
       graph2d_.saveResources(x, y, true);
-      for (int l = 0; l < num_layers_; l++) {
-        h_edges_3D_[l][y][x].real_cap = h_edges_3D_[l][y][x].cap;
-      }
     }
   }
-  // Save real vertical resources
+#pragma omp parallel for num_threads(threads) if (threads > 1) schedule(static)
   for (int x = 0; x < x_grid_; x++) {
     for (int y = 0; y < y_grid_ - 1; y++) {
       graph2d_.saveResources(x, y, false);
-      for (int l = 0; l < num_layers_; l++) {
-        v_edges_3D_[l][y][x].real_cap = v_edges_3D_[l][y][x].cap;
+    }
+  }
+  if (x_grid_ <= 0 || y_grid_ <= 0) {
+    return;
+  }
+#pragma omp parallel for num_threads(threads) if (threads > 1) schedule(static)
+  for (int l = 0; l < num_layers_; l++) {
+    for (int y = 0; y < y_grid_; y++) {
+      Edge3D* h_row = &h_edges_3D_[l][y][0];
+      for (int x = 0; x < x_grid_ - 1; x++) {
+        h_row[x].real_cap = h_row[x].cap;
+      }
+    }
+    for (int y = 0; y < y_grid_ - 1; y++) {
+      Edge3D* v_row = &v_edges_3D_[l][y][0];
+      for (int x = 0; x < x_grid_; x++) {
+        v_row[x].real_cap = v_row[x].cap;
       }
     }
   }
@@ -1003,6 +1058,11 @@ void FastRouteCore::initBlockedIntervals(std::vector<int>& track_space)
       addAdjustment(x, y, x + 1, y, layer, edge_cap, true);
     }
   }
+
+  // The intervals are applied as the adjustments above and read nowhere
+  // else; on a large die they hold an interval set per blocked edge.
+  decltype(vertical_blocked_intervals_)().swap(vertical_blocked_intervals_);
+  decltype(horizontal_blocked_intervals_)().swap(horizontal_blocked_intervals_);
 }
 
 int FastRouteCore::getAvailableResources(int x1,
@@ -1234,12 +1294,13 @@ std::vector<int> FastRouteCore::getMazeRouteNetOrder(const bool ordering,
   return net_ids_;
 }
 
-double FastRouteCore::getUsageNDRAware(FrNet* net,
-                                       const int x,
-                                       const int y,
-                                       const EdgeDirection direction,
-                                       const double usage) const
+double FastRouteCore::getUsageForNDRNet(FrNet* net,
+                                        const int x,
+                                        const int y,
+                                        const EdgeDirection direction,
+                                        const double usage) const
 {
+  assert(net->getEdgeCost() != 1);
   const int deficit = graph2d_.getNDRDeficitIfRouted(net, x, y, direction);
   if (deficit == 0) {
     return usage;
@@ -2272,7 +2333,7 @@ NetRouteMap FastRouteCore::run()
   {
     const DebugScopedTimer timer(
         timings.initial_rsmt, logger_, GRT, "timer", 1, "Initial RSMT: {}");
-    gen_brk_RSMT(false, false, false, false, noADJ);
+    gen_brk_RSMT(false, false, noADJ);
   }
   if (logger_->debugCheck(GRT, "grtSteps", 1)) {
     logger_->report("After RSMT");
@@ -2281,11 +2342,11 @@ NetRouteMap FastRouteCore::run()
   // First time L routing
   {
     const DebugScopedTimer timer(
-        timings.route_l, logger_, GRT, "timer", 1, "Initial routeLAll: {}");
-    routeLAll(true);
+        timings.route_l, logger_, GRT, "timer", 1, "Initial L routing: {}");
+    initialRouteLAll();
   }
   if (logger_->debugCheck(GRT, "grtSteps", 1)) {
-    logger_->report("After routeLAll");
+    logger_->report("After initial L routing");
   }
 
   // Congestion-driven rip-up and reroute L
@@ -2296,7 +2357,7 @@ NetRouteMap FastRouteCore::run()
                                  "timer",
                                  1,
                                  "Congestion-driven RSMT: {}");
-    gen_brk_RSMT(true, true, true, false, noADJ);
+    gen_brk_RSMT(true, true, noADJ);
   }
   getOverflow2D(&maxOverflow);
   if (logger_->debugCheck(GRT, "grtSteps", 1)) {
@@ -2316,6 +2377,17 @@ NetRouteMap FastRouteCore::run()
   getOverflow2D(&maxOverflow);
   if (logger_->debugCheck(GRT, "grtSteps", 1)) {
     logger_->report("After newRouteLAll");
+  }
+
+  if (congestion_only_) {
+    graph2d_.addEstUsageToUsage();
+    graph2d_.InitEstUsage();
+    check2DEdgesUsage();
+    getOverflow2Dmaze(&maxOverflow, &tUsage);
+    has_2D_overflow_ = total_overflow_ > 0;
+    reportRunMetrics(timings, 0, 0);
+    net_ids_.clear();
+    return NetRouteMap{};
   }
 
   // Rip-up and reroute using spiral route

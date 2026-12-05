@@ -139,6 +139,9 @@ class GCell
   float getGradientY() const { return gradientY_; }
   float getDensityScale() const { return densityScale_; }
 
+  void setWireLengthPreconditioner(float precond) { wlPrecond_ = precond; }
+  float wireLengthPreconditioner() const { return wlPrecond_; }
+
   bool isInstance() const;
   bool isFiller() const;
   bool isMacroInstance() const;
@@ -164,6 +167,7 @@ class GCell
   float densityScale_ = 0;
   float gradientX_ = 0;
   float gradientY_ = 0;
+  float wlPrecond_ = 0.0f;
 
   GCellChange change_ = GCellChange::kNone;
 };
@@ -865,6 +869,8 @@ struct NesterovPlaceVars
   bool timingDrivenRepairTiming;
   float timingDrivenRepairTnsEndPercent;
   int timingDrivenIterCounter = 0;
+  const std::vector<int> powerDrivenClockLeafOverflows;
+  int powerDrivenIterCounter = 0;
   const bool routability_driven_mode;
   const bool disableRevertIfDiverge;
 
@@ -962,6 +968,8 @@ class NesterovBaseCommon
   // backend. Defined in wirelengthGradient.cpp.
   void prepareDeviceWlGradients();
 
+  bool isWireLengthGradientOnDevice() const;
+
   FloatPoint getWireLengthGradientPinWA(const GPin* gPin,
                                         float wlCoeffX,
                                         float wlCoeffY) const;
@@ -972,6 +980,7 @@ class NesterovBaseCommon
 
   // for preconditioner
   FloatPoint getWireLengthPreconditioner(const GCell* gCell) const;
+  void refreshWireLengthPreconditioners();
 
   int64_t getHpwl();
 
@@ -1018,7 +1027,30 @@ class NesterovBaseCommon
   void updateMinRcCellSize();
   void revertGCellSizeToMinRc();
 
-  GCell& getGCell(size_t index);
+  // Virtual power-driven clock leaf nets, WA gradient only.
+  struct VirtualClockLeafNet
+  {
+    std::vector<GPin*> pins;
+    float weight = 0;
+  };
+  void setVirtualClockLeafNets(std::vector<VirtualClockLeafNet> nets);
+  const std::vector<VirtualClockLeafNet>& getVirtualClockLeafNets() const
+  {
+    return virtual_clock_leaf_nets_;
+  }
+  void clearVirtualClockLeafNets();
+  bool hasVirtualClockLeafNets() const
+  {
+    return !virtual_clock_leaf_net_grads_.empty();
+  }
+
+  GCell& getGCell(size_t index)
+  {
+    if (index >= gCellStor_.size()) [[unlikely]] {
+      reportGCellIndexOutOfBounds(index);
+    }
+    return gCellStor_[index];
+  }
   size_t getGCellIndex(const GCell* gCell) const;
 
   void printGCells();
@@ -1043,6 +1075,7 @@ class NesterovBaseCommon
   std::shared_ptr<PlacerBaseCommon> pbc_;
   utl::Logger* log_ = nullptr;
 
+  [[noreturn]] void reportGCellIndexOutOfBounds(size_t index) const;
   std::vector<GCell> gCellStor_;
   std::vector<GNet> gNetStor_;
   std::vector<GPin> gPinStor_;
@@ -1094,6 +1127,11 @@ class NesterovBaseCommon
   bool pin_grads_valid_ = false;
   float pin_grads_wl_coeff_x_ = 0.0f;
   float pin_grads_wl_coeff_y_ = 0.0f;
+
+  // For power-driven clock leaf nets, grads parallel to gCellStor_
+  void updateVirtualClockLeafNetForceWA(float wlCoeffX, float wlCoeffY);
+  std::vector<VirtualClockLeafNet> virtual_clock_leaf_nets_;
+  std::vector<FloatPoint> virtual_clock_leaf_net_grads_;
 };
 
 // Stores instances belonging to a specific power domain
@@ -1109,7 +1147,13 @@ class NesterovBase
                utl::Logger* log);
   ~NesterovBase();
 
-  GCell& getFillerGCell(size_t index);
+  GCell& getFillerGCell(size_t index)
+  {
+    if (index >= fillerStor_.size()) [[unlikely]] {
+      reportFillerGCellIndexOutOfBounds(index);
+    }
+    return fillerStor_[index];
+  }
 
   NesterovBaseCommon* getNbc() { return nbc_.get(); }
 
@@ -1238,6 +1282,14 @@ class NesterovBase
   void updateDensityFieldBin();
 
   BinGrid& getBinGrid() { return bg_; }
+
+  // Moves movable instances that start at exactly the same density center,
+  // after clamping into the region, with the same size and the same
+  // multi-pin nets at the same pin offsets, apart onto a grid of distinct
+  // slots around that center. Such cells get identical forces, so they would
+  // otherwise never separate. Stacked cells that differ in their pins are left
+  // alone: the wirelength gradient separates them.
+  void spreadStackedGCells();
 
   // Nesterov Loop
   void initDensity1();
@@ -1443,6 +1495,7 @@ class NesterovBase
   int64_t stdInstsArea_ = 0;
   int64_t macroInstsArea_ = 0;
 
+  [[noreturn]] void reportFillerGCellIndexOutOfBounds(size_t index) const;
   std::vector<GCell> fillerStor_;
   std::vector<GCellHandle> nb_gcells_;
 
