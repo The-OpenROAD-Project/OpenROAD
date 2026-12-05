@@ -192,6 +192,7 @@ class dbSta : public Sta, public odb::dbDatabaseObserver
   // Either the instance's cell or to_cell may lack a liberty cell.
   void replaceCellBefore(const Instance* inst,
                          const LibertyCell* to_cell) override;
+  void replaceCellAfter(const Instance* inst) override;
 
   void updateComponentsState() override;
   void registerStaState(dbStaState* state);

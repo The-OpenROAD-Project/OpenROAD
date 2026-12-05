@@ -1,5 +1,6 @@
 [INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
 [INFO ODB-0227] LEF file: swap_master_nolib.lef, created 1 library cells
+[WARNING ORD-2011] LEF master BUF_X1_NOLIB has no liberty cell.
 max_delay/setup group clk
 
                                      Required  Actual
@@ -14,6 +15,7 @@ Endpoint                               Delay   Delay   Slack
 ------------------------------------------------------------
 out (output)                            1.00    0.30    0.70 (MET)
 
+levels ordered: 1
 No paths found.
 
 max_delay/setup group clk
@@ -37,3 +39,38 @@ Endpoint                               Delay   Delay   Slack
 ------------------------------------------------------------
 out (output)                            1.00    0.30    0.70 (MET)
 
+levels ordered: 1
+No paths found.
+
+max_delay/setup group clk
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+r2/D (DFF_X1)                           0.96    0.12    0.84 (MET)
+
+max_delay/setup group clk
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+out (output)                            1.00    0.30    0.70 (MET)
+
+levels ordered: 1
+No paths found.
+
+max_delay/setup group clk
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+r4/D (DFF_X1)                           0.96    0.10    0.86 (MET)
+
+max_delay/setup group clk
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+out (output)                            1.00    0.30    0.70 (MET)
+
+levels ordered: 1

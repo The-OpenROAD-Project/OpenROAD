@@ -40,6 +40,7 @@
 #include "odb/dbObject.h"
 #include "odb/dbTypes.h"
 #include "power/Power.hh"
+#include "search/Levelize.hh"
 #include "sta/ArcDelayCalc.hh"
 #include "sta/Clock.hh"
 #include "sta/Delay.hh"
@@ -1222,23 +1223,33 @@ void dbSta::replaceCellBefore(const Instance* inst, const LibertyCell* to_cell)
     return;
   }
   // Sta::replaceCellBefore needs liberty cells on both sides. When one side
-  // has none, every input pin capacitance changes and no arc between pins
-  // survives.
+  // has none, every input pin capacitance changes and every arc between pins
+  // is removed or added.
   std::unique_ptr<InstancePinIterator> pin_iter{network_->pinIterator(inst)};
   while (pin_iter->hasNext()) {
     const Pin* pin = pin_iter->next();
-    const PortDirection* dir = network_->direction(pin);
-    Vertex* vertex = nullptr;
-    if (dir->isAnyInput()) {
-      vertex = graph_->pinLoadVertex(pin);
-      if (vertex) {
-        delaysInvalidFromFanin(vertex);
-      }
-    } else if (dir->isAnyOutput()) {
-      vertex = graph_->pinDrvrVertex(pin);
+    Vertex* vertex;
+    Vertex* bidir_drvr_vertex;
+    graph_->pinVertices(pin, vertex, bidir_drvr_vertex);
+    if (!vertex) {
+      continue;
     }
-    if (vertex) {
-      VertexOutEdgeIterator edge_iter(vertex, graph_);
+    const PortDirection* dir = network_->direction(pin);
+    if (dir->isAnyInput()) {
+      delaysInvalidFromFanin(vertex);
+      // New arcs start at input pins; relevelize through them.
+      levelize_->relevelizeFrom(vertex);
+    }
+    if (bidir_drvr_vertex) {
+      delaysInvalidFrom(bidir_drvr_vertex);
+    } else if (dir->isAnyOutput()) {
+      delaysInvalidFrom(vertex);
+    }
+    for (Vertex* from_vertex : {vertex, bidir_drvr_vertex}) {
+      if (!from_vertex) {
+        continue;
+      }
+      VertexOutEdgeIterator edge_iter(from_vertex, graph_);
       while (edge_iter.hasNext()) {
         Edge* edge = edge_iter.next();
         if (!edge->isWire()) {
@@ -1246,6 +1257,29 @@ void dbSta::replaceCellBefore(const Instance* inst, const LibertyCell* to_cell)
         }
       }
     }
+  }
+}
+
+void dbSta::replaceCellAfter(const Instance* inst)
+{
+  // makeInstanceAfter makes no vertices for an instance without a liberty
+  // cell, so its pins may still lack them.
+  std::vector<const Pin*> new_vertex_pins;
+  if (graph_) {
+    std::unique_ptr<InstancePinIterator> pin_iter{network_->pinIterator(inst)};
+    while (pin_iter->hasNext()) {
+      Pin* pin = pin_iter->next();
+      if (!network_->direction(pin)->isPowerGround()
+          && !graph_->pinLoadVertex(pin)) {
+        graph_->makePinVertices(pin);
+        new_vertex_pins.push_back(pin);
+      }
+    }
+  }
+  Sta::replaceCellAfter(inst);
+  // Make the wire edges to and from the new vertices.
+  for (const Pin* pin : new_vertex_pins) {
+    connectPinAfter(pin);
   }
 }
 
