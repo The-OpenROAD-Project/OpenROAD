@@ -245,7 +245,6 @@ class Track
   void initTargetWire(int noPowerWire);
   Wire* nextTargetWire(int noPowerWire);
   Wire* getTargetWire();
-  void adjustOverlapMakerEnd(uint32_t markerCnt);
   void adjustOverlapMakerEnd(uint32_t markerCnt, int start, uint32_t markerLen);
   uint32_t trackContextOn(int orig,
                           int end,

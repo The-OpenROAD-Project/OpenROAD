@@ -207,14 +207,10 @@ void extMain::getViaCapacitance(dbShape svia, dbNet* net)
   std::vector<dbShape> shapes;
   dbShape::getViaBoxes(svia, shapes);
 
-  int Width[32];
-  int Len[32];
-  int Level[32];
-  for (uint32_t jj = 1; jj < 32; jj++) {
-    Level[jj] = 0;
-    Width[jj] = 0;
-    Len[jj] = 0;
-  }
+  constexpr uint32_t kMaxLevel = 32;
+  int Width[kMaxLevel] = {};
+  int Len[kMaxLevel] = {};
+  int Level[kMaxLevel] = {};
 
   std::vector<dbShape>::iterator shape_itr;
   for (shape_itr = shapes.begin(); shape_itr != shapes.end(); ++shape_itr) {
@@ -234,6 +230,9 @@ void extMain::getViaCapacitance(dbShape svia, dbNet* net)
     int len = std::max(dx, dy);
 
     uint32_t level = s.getTechLayer()->getRoutingLevel();
+    if (level >= kMaxLevel) {
+      continue;
+    }
     if (Len[level] < len) {
       Len[level] = len;
       Width[level] = width;
@@ -257,7 +256,7 @@ void extMain::getViaCapacitance(dbShape svia, dbNet* net)
           _debug_net_id);
     }
   }
-  for (uint32_t jj = 1; jj < 32; jj++) {
+  for (uint32_t jj = 1; jj < kMaxLevel; jj++) {
     if (Level[jj] == 0) {
       continue;
     }

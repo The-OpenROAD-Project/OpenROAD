@@ -797,7 +797,7 @@ uint32_t extMeasure::getOverlapSeq(uint32_t met,
     }
   }
 
-  if ((len1 >= 0) && (len1 <= _len)) {
+  if (len1 <= _len) {
     return len1;
   }
   return 0;
@@ -903,7 +903,7 @@ uint32_t extMeasure::computeOverUnder(int* ll, int* ur, Array1D<SEQ*>* resTable)
 {
   uint32_t ouLen = computeOUwith2planes(ll, ur, resTable);
 
-  if ((ouLen < 0) || (ouLen > _len)) {
+  if (ouLen > _len) {
     logger_->info(RCX,
                   456,
                   "pixelTable gave len {}, bigger than expected {}",
@@ -947,15 +947,13 @@ uint32_t extMeasure::computeOverOrUnderSeq(Array1D<int>* seqTable,
     uint32_t len1 = mergeContextArray(
         _ccContextArray[met], _minSpaceTable[met], xy1, xy2, resTable);
 
-    if (len1 >= 0) {
-      len += len1;
-    }
+    len += len1;
   }
   if (len > _len) {
     return 0;
   }
 
-  if (len <= 0) {
+  if (len == 0) {
     return 0;
   }
 
@@ -973,7 +971,7 @@ uint32_t extMeasure::computeOverUnder(int xy1, int xy2, Array1D<int>* resTable)
   uint32_t ouLen
       = intersectContextArray(xy1, xy2, _underMet, _overMet, resTable);
 
-  if ((ouLen < 0) || (ouLen > _len)) {
+  if (ouLen > _len) {
     logger_->info(RCX,
                   458,
                   "pixelTable gave len {}, bigger than expected {}",

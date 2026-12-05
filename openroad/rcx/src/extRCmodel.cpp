@@ -1879,7 +1879,10 @@ extDistRC* extRCModel::getOverUnderRC(extMeasure* m)
 {
   uint32_t maxOverUnderIndex
       = _modelTable[_tmpDataRate]->_capOverUnder[m->_met]->_metCnt;
-  uint32_t n = getOverUnderIndex(m, maxOverUnderIndex);
+  const int n = getOverUnderIndex(m, maxOverUnderIndex);
+  if (n < 0) {
+    return nullptr;
+  }
   extDistRC* rc = _modelTable[_tmpDataRate]->_capOverUnder[m->_met]->getRC(
       n, m->_width, m->_dist);
 
@@ -1893,9 +1896,11 @@ extDistRC* extRCModel::getOverUnderRC(uint32_t met,
 {
   uint32_t maxOverUnderIndex
       = _modelTable[_tmpDataRate]->_capOverUnder[met]->_metCnt;
-  // uint32_t n = getOverUnderIndex(m, maxOverUnderIndex);
-  uint32_t n = getMetIndexOverUnder(
+  const int n = getMetIndexOverUnder(
       met, underMet, overMet, _layerCnt, maxOverUnderIndex);
+  if (n < 0) {
+    return nullptr;
+  }
   extDistRC* rc
       = _modelTable[_tmpDataRate]->_capOverUnder[met]->getRC(n, width, dist);
 
@@ -1985,7 +1990,7 @@ extDistRC* extMeasure::getOverUnderFringeRC(extMetRCTable* rcModel)
   int n = extRCModel::getMetIndexOverUnder(
       _met, _underMet, _overMet, _layerCnt, maxCnt);
 
-  if (rcModel == nullptr || rcModel->_capOverUnder[_met] == nullptr) {
+  if (n < 0 || rcModel == nullptr || rcModel->_capOverUnder[_met] == nullptr) {
     return nullptr;
   }
 
@@ -2001,6 +2006,9 @@ extDistRC* extMeasure::getOverUnderRC(extMetRCTable* rcModel)
       _met, _underMet, _overMet, _layerCnt, maxCnt);
 
   extDistRC* rc = nullptr;
+  if (n < 0) {
+    return rc;
+  }
   if (_dist < 0) {
     rc = rcModel->_capOverUnder[_met]->getFringeRC(n, _width);
   } else {
@@ -3085,8 +3093,15 @@ uint32_t extRCModel::getUnderIndex(extMeasure* m)
 
 void extDistWidthRCTable::addRCw(uint32_t n, uint32_t w, extDistRC* rc)
 {
+  if (n >= _metCnt) {
+    return;
+  }
   int wIndex = _widthTable->findIndex(w);
   if (wIndex < 0) {
+    // _rcDistTable has room for only _widthCnt widths.
+    if (_widthTable->getCnt() >= _widthCnt) {
+      return;
+    }
     wIndex = _widthTable->add(w);
   }
 
@@ -3136,7 +3151,9 @@ void extMetRCTable::addRCw(extMeasure* m)
                                          m->_overMet,
                                          _layerCnt,
                                          _capOverUnder[m->_met]->_metCnt);
-    assert(n >= 0);
+    if (n < 0) {
+      return;
+    }
     if (m->_open) {
       table = _capOverUnder_open[m->_met][0];
     } else if (m->_over1) {
@@ -4143,7 +4160,7 @@ int extRCModel::findDatarateIndex(double d)
       return ii;
     }
     if (d > _dataRateTable->get(ii)) {
-      return ii - 1;
+      return static_cast<int>(ii) - 1;
     }
   }
   return -1;

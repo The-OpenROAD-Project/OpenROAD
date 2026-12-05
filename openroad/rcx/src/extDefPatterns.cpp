@@ -517,7 +517,8 @@ uint32_t extRulesPat::CreatePattern2s(uint32_t widthIndex,
                                       uint32_t spaceIndex2,
                                       uint32_t wcnt)
 {
-  if (wcnt > 5 || wcnt < 3) {
+  // Only 3- and 5-wire patterns are defined below.
+  if (wcnt != 3 && wcnt != 5) {
     return 0;
   }
   bool wcnt5 = wcnt == 5;

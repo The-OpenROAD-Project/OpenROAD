@@ -400,6 +400,9 @@ extDistRC* extMeasureRC::getOverUnderRC_Dist(extMetRCTable* rcModel,
       met, underMet, overMet, _layerCnt, maxCnt);
 
   extDistRC* rc = nullptr;
+  if (n < 0) {
+    return rc;
+  }
   if (dist < 0) {
     rc = rcModel->_capOverUnder[met]->getFringeRC(n, width);
   } else if (open < 0) {

@@ -1489,9 +1489,11 @@ uint32_t extRCModel::calcMinMaxRC(odb::dbTech* tech, const char* out_file)
         rcMax = corner_model->_capUnder[met]->getRC(n, width, dist);
       } else {
         uint32_t maxOverUnderIndex = corner_model->_capOverUnder[met]->_metCnt;
-        uint32_t n = extRCModel::getMetIndexOverUnder(
+        const int n = extRCModel::getMetIndexOverUnder(
             met, underMet, overMet, _layerCnt, maxOverUnderIndex);
-        rcMax = corner_model->_capOverUnder[met]->getRC(n, width, dist);
+        if (n >= 0) {
+          rcMax = corner_model->_capOverUnder[met]->getRC(n, width, dist);
+        }
       }
       // rcMin->printBound(stdout, "LO", layer->getConstName(), met, jj,
       // res_rc_min->getRes());

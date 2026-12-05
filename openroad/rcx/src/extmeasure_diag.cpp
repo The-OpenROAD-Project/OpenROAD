@@ -773,9 +773,8 @@ int extMeasureRC::FindDiagonalNeighbors(uint32_t dir,
         {
           Grid* upGrid = _search->getGrid(dir, level);
           int up_track_num = upGrid->getTrackNum1(w->getBase());
-          int start_track = up_track_num - limitTrackNum >= 0
-                                ? up_track_num - limitTrackNum
-                                : 0;
+          int start_track
+              = std::max(up_track_num - static_cast<int>(limitTrackNum), 0);
           int end_track = up_track_num + limitTrackNum + 1;
 
           bool found = false;
@@ -825,7 +824,7 @@ int extMeasureRC::FindDiagonalNeighbors_vertical_power(
     Grid* grid = _search->getGrid(dir, level);
     int up_track_num = grid->getTrackNum1(w->getBase());
     int start_track
-        = up_track_num - limitTrackNum >= 0 ? up_track_num - limitTrackNum : 0;
+        = std::max(up_track_num - static_cast<int>(limitTrackNum), 0);
     int end_track = up_track_num + limitTrackNum + 1;
 
     for (uint32_t next_tr = start_track;
@@ -870,8 +869,7 @@ Wire* extMeasureRC::FindDiagonalNeighbors_vertical_up_down(
 {
   Grid* upGrid = _search->getGrid(dir, level);
   int up_track_num = upGrid->getTrackNum1(w->getBase());
-  int start_track
-      = up_track_num - limitTrackNum >= 0 ? up_track_num - limitTrackNum : 0;
+  int start_track = std::max(up_track_num - static_cast<int>(limitTrackNum), 0);
   int end_track = up_track_num + limitTrackNum + 1;
   //  if (up_track_num==3329 && level==4 && dir==1 && w->getXY()==1093580 &&
   //  w->getBase()==1331980)
@@ -1077,9 +1075,8 @@ int extMeasureRC::FindDiagonalNeighbors_down(uint32_t dir,
         {
           Grid* upGrid = _search->getGrid(dir, level);
           int up_track_num = upGrid->getTrackNum1(w->getBase());
-          int start_track = up_track_num - limitTrackNum >= 0
-                                ? up_track_num - limitTrackNum
-                                : 0;
+          int start_track
+              = std::max(up_track_num - static_cast<int>(limitTrackNum), 0);
           int end_track = up_track_num + limitTrackNum + 1;
 
           bool found = false;
