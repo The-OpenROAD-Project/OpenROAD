@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <set>
 #include <string>
@@ -57,7 +58,10 @@ class Maze3DTestPeer
         /*expand=*/3, /*ripupTHlb=*/0, /*ripupTHub=*/10);
   }
 
-  static void route(FastRouteCore& router, const std::vector<int>& net_ids)
+  static void route(FastRouteCore& router,
+                    const std::vector<int>& net_ids,
+                    int expand = 3,
+                    int ripup_ub = 10)
   {
     router.getOverflow3D();
     router.tree_order_pv_.clear();
@@ -66,8 +70,7 @@ class Maze3DTestPeer
       order.treeIndex = net_id;
       router.tree_order_pv_.push_back(order);
     }
-    router.mazeRouteMSMDOrder3D(
-        /*expand=*/3, /*ripupTHlb=*/0, /*ripupTHub=*/10);
+    router.mazeRouteMSMDOrder3D(expand, /*ripupTHlb=*/0, ripup_ub);
     router.getOverflow3D();
   }
 
@@ -137,23 +140,31 @@ class Maze3DTest : public tst::Fixture
     tech_ = odb::dbTech::create(db_.get(), "tech");
     auto* chip = odb::dbChip::create(db_.get(), tech_);
     block_ = odb::dbBlock::create(chip, "top");
+    initGrid(kXGrid, kYGrid);
+  }
+
+  void initGrid(int x_grid, int y_grid, const char* sub_block = nullptr)
+  {
+    if (sub_block != nullptr) {
+      block_ = odb::dbBlock::create(block_, sub_block);
+    }
     router_ = std::make_unique<FastRouteCore>(
         db_.get(), &logger_, &registry_, &stt_builder_, getSta());
     router_->setTileSize(100);
-    router_->setGridsAndLayers(kXGrid, kYGrid, kNumLayers);
+    router_->setGridsAndLayers(x_grid, y_grid, kNumLayers);
     router_->addLayerDirection(0, odb::dbTechLayerDir::HORIZONTAL);
     router_->addLayerDirection(1, odb::dbTechLayerDir::VERTICAL);
     router_->initEdges();
     router_->initAuxVar();
     router_->setIncrementalGrt(true);
     Maze3DTestPeer::setViaCost(*router_, 1);
-    for (int y = 0; y < kYGrid; y++) {
-      for (int x = 0; x < kXGrid - 1; x++) {
+    for (int y = 0; y < y_grid; y++) {
+      for (int x = 0; x < x_grid - 1; x++) {
         router_->setEdgeCapacity(x, y, x + 1, y, 1, 10);
       }
     }
-    for (int y = 0; y < kYGrid - 1; y++) {
-      for (int x = 0; x < kXGrid; x++) {
+    for (int y = 0; y < y_grid - 1; y++) {
+      for (int x = 0; x < x_grid; x++) {
         router_->setEdgeCapacity(x, y, x, y + 1, 2, 10);
       }
     }
@@ -648,6 +659,47 @@ TEST_F(Maze3DTest, NonResistanceAwareRoutesUnconstrainedNets)
 
   const std::vector<GPoint3D> direct{{0, 2, 0}, {1, 2, 0}, {2, 2, 0}};
   expectRoute(uncon_net, direct);
+  EXPECT_EQ(router_->totalOverflow(), 0);
+}
+
+TEST_F(Maze3DTest, LargeRegionDecodeExceedsInt16)
+{
+  // Exercise a 200x200 local region (area 40,000 > INT16_MAX) so cross-point
+  // decoding (ind1 % reg_hv) is tested beyond 16-bit signed range.
+  initGrid(200, 200, "large_region");
+  auto make_l_path = [](int x2, int y2) {
+    std::vector<GPoint3D> pts;
+    for (int x = 0; x <= x2; x++) {
+      pts.push_back({static_cast<int16_t>(x), 0, 0});
+    }
+    for (int y = 0; y <= y2; y++) {
+      pts.push_back({static_cast<int16_t>(x2), static_cast<int16_t>(y), 1});
+    }
+    pts.push_back({static_cast<int16_t>(x2), static_cast<int16_t>(y2), 0});
+    return pts;
+  };
+  const int net2 = addNet("big_two_pin", make_l_path(199, 199));
+  const int net3 = addTreeNet(
+      "big_three_pin",
+      {{0, 0, 0}, {199, 198, 0}, {199, 199, 0}},
+      {},
+      {{0, 1, make_l_path(199, 198)},
+       {1, 2, {{199, 198, 0}, {199, 198, 1}, {199, 199, 1}, {199, 199, 0}}}});
+
+  ASSERT_NO_THROW(Maze3DTestPeer::route(
+      *router_, {net2, net3}, /*expand=*/1, /*ripup_ub=*/500));
+
+  const StTree routed2 = tree(net2);
+  ASSERT_EQ(routed2.edges.size(), 1);
+  EXPECT_EQ(routed2.edges[0].route.grids.front().x, 0);
+  EXPECT_EQ(routed2.edges[0].route.grids.back().x, 199);
+  EXPECT_EQ(routed2.edges[0].route.grids.back().y, 199);
+  EXPECT_EQ(routed2.edges[0].len, 398);
+
+  const StTree routed3 = tree(net3);
+  ASSERT_GE(routed3.edges.size(), 2);
+  EXPECT_EQ(routed3.edges[0].route.grids.back().x, 199);
+  EXPECT_GE(routed3.edges[0].route.grids.back().y, 198);
   EXPECT_EQ(router_->totalOverflow(), 0);
 }
 
