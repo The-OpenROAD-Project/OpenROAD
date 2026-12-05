@@ -114,7 +114,8 @@ class RepairDesign : sta::dbStaState
                     int& cap_violations,
                     int& fanout_violations,
                     int& length_violations,
-                    bool delays_valid = false);
+                    bool delays_valid = false,
+                    bool* parasitics_updated = nullptr);
 
   void repairNet(sta::Net* net,
                  const sta::Pin* drvr_pin,
@@ -132,7 +133,8 @@ class RepairDesign : sta::dbStaState
                  int& cap_violations,
                  int& fanout_violations,
                  int& length_violations,
-                 bool delays_valid = false);
+                 bool delays_valid = false,
+                 bool* parasitics_updated = nullptr);
   void markRepairDirtyDrivers(
       const sta::Vertex* drvr,
       bool resized,

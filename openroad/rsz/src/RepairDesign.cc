@@ -43,7 +43,6 @@
 #include "sta/Mode.hh"
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
-#include "sta/Parasitics.hh"
 #include "sta/Path.hh"
 #include "sta/PortDirection.hh"
 #include "sta/RiseFallValues.hh"
@@ -290,12 +289,23 @@ void RepairDesign::repairDesign(
   sta_->searchPreamble();
   search_->findAllArrivals();
 
+  if (initial_sizing) {
+    performEarlySizingRound(repaired_net_count);
+    sta_->findDelays();
+  }
+
+  // Skip dirty-driver tracking after initial_sizing: early sizing mutates the
+  // netlist (so VertexIds can be reused) and runs incremental findDelays()
+  // (which prunes slew changes below delayEqual), and dirties most loads
+  // anyway. When initial_sizing is false, only the forward pass runs between
+  // the snapshot and the reverse pass, and it never creates/deletes vertices.
   const bool track_dirty_delays
-      = (parasitics_src_ == est::ParasiticsSrc::kPlacement
-         || parasitics_src_ == est::ParasiticsSrc::kNone)
+      = !initial_sizing
+        && (parasitics_src_ == est::ParasiticsSrc::kPlacement
+            || parasitics_src_ == est::ParasiticsSrc::kNone)
         && estimate_parasitics_->parasiticsValid();
   const size_t slew_count = track_dirty_delays ? graph_->slewCount() : 0;
-  sta::VertexSeq load_vertices = resizer_->orderedLoadPinVertices();
+  const sta::VertexSeq load_vertices = resizer_->orderedLoadPinVertices();
   std::vector<sta::Slew> pre_fwd_slews;
   std::vector<uint32_t> pre_slew_idx;  // 1-based into pre_fwd_slews; 0 = absent
   if (track_dirty_delays) {
@@ -311,12 +321,6 @@ void RepairDesign::repairDesign(
         pre_fwd_slews.push_back(graph_->slew(load_vertices[i], s));
       }
     }
-  }
-
-  if (initial_sizing) {
-    performEarlySizingRound(repaired_net_count);
-    sta_->findDelays();
-    load_vertices = resizer_->orderedLoadPinVertices();
   }
 
   // keep track of annotations which were added by us
@@ -421,7 +425,7 @@ void RepairDesign::repairDesign(
     // pre-pass load slew changes (early sizing / forward pass) can dirty a
     // drvr.
     std::unordered_set<const sta::Vertex*> dirty_drvrs;
-    if (track_dirty_delays && (any_annotated || initial_sizing)) {
+    if (track_dirty_delays && any_annotated) {
       for (sta::Vertex* load_vertex : load_vertices) {
         const sta::VertexId vid = graph_->id(load_vertex);
         const uint32_t idx = vid < pre_slew_idx.size() ? pre_slew_idx[vid] : 0;
@@ -462,6 +466,7 @@ void RepairDesign::repairDesign(
       const bool drvr_dirty = track_dirty_delays && dirty_drvrs.erase(drvr) > 0;
       const int prev_resizes = resize_count_;
       const int prev_repairs = repaired_net_count;
+      bool parasitics_updated = false;
       repairDriver(drvr,
                    true /* check_slew */,
                    true /* check_cap */,
@@ -476,10 +481,11 @@ void RepairDesign::repairDesign(
                    cap_violations,
                    fanout_violations,
                    length_violations,
-                   track_dirty_delays && !drvr_dirty);
+                   track_dirty_delays && !drvr_dirty,
+                   &parasitics_updated);
       if (track_dirty_delays
-          && (resize_count_ > prev_resizes
-              || repaired_net_count > prev_repairs)) {
+          && (resize_count_ > prev_resizes || repaired_net_count > prev_repairs
+              || parasitics_updated)) {
         markRepairDirtyDrivers(drvr, resize_count_ > prev_resizes, dirty_drvrs);
       }
     }
@@ -1159,7 +1165,8 @@ void RepairDesign::repairDriver(sta::Vertex* drvr,
                                 int& cap_violations,
                                 int& fanout_violations,
                                 int& length_violations,
-                                const bool delays_valid)
+                                const bool delays_valid,
+                                bool* parasitics_updated)
 {
   sta::Pin* drvr_pin = drvr->pin();
   sta::Net* net = db_network_->findFlatNet(drvr_pin);
@@ -1192,7 +1199,8 @@ void RepairDesign::repairDriver(sta::Vertex* drvr,
               cap_violations,
               fanout_violations,
               length_violations,
-              delays_valid);
+              delays_valid,
+              parasitics_updated);
   }
 
   if (debug) {
@@ -1230,6 +1238,7 @@ void RepairDesign::markRepairDirtyDrivers(
         }
         if (dir->isAnyOutput()) {
           add_pin_drvr(pin);
+          add_net_drvrs(pin);
         }
       }
     }
@@ -1251,7 +1260,8 @@ void RepairDesign::repairNet(sta::Net* net,
                              int& cap_violations,
                              int& fanout_violations,
                              int& length_violations,
-                             const bool delays_valid)
+                             const bool delays_valid,
+                             bool* parasitics_updated)
 {
   // Hands off special nets.
   if (!db_network_->isSpecial(net)) {
@@ -1291,19 +1301,12 @@ void RepairDesign::repairNet(sta::Net* net,
     float max_cap = sta::INF;
     bool repair_cap = false, repair_load_slew = false, repair_wire = false;
 
-    bool need_dcalc = !delays_valid || repaired_net;
-    if (!need_dcalc && parasitics_src_ == est::ParasiticsSrc::kPlacement) {
-      need_dcalc = sta_->scenes().empty();
-      for (const sta::Scene* s : sta_->scenes()) {
-        sta::Parasitics* p = s->parasitics(max_);
-        if (!p || !p->findPiElmore(drvr_pin, sta::RiseFall::rise(), max_)) {
-          need_dcalc = true;
-          break;
-        }
-      }
+    const bool reestimated
+        = estimate_parasitics_->ensureWireParasitic(drvr_pin, net);
+    if (reestimated && parasitics_updated != nullptr) {
+      *parasitics_updated = true;
     }
-    estimate_parasitics_->ensureWireParasitic(drvr_pin, net);
-    if (need_dcalc) {
+    if (!delays_valid || repaired_net || reestimated) {
       graph_delay_calc_->findDelays(drvr);
     }
 
