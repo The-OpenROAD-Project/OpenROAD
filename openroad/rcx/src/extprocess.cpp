@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 
 #include "parse.h"
 #include "rcx/array1.h"
@@ -1691,7 +1692,7 @@ extDielectric* extProcess::getDielectric(uint32_t ii)
 {
   return _dielTable->get(ii);
 }
-Array1D<double>* extProcess::getWidthTable(uint32_t met)
+std::unique_ptr<Array1D<double>> extProcess::getWidthTable(uint32_t met)
 {
   double min_width = getConductor(met)->_min_width;
 
@@ -1700,7 +1701,7 @@ Array1D<double>* extProcess::getWidthTable(uint32_t met)
   const double wTable[8] = {1.0, 1.5, 2.0, 2.5, 3, 4, 5, 10};
 
   //	Array1D<double>* A= new Array1D<double>(8);
-  Array1D<double>* A = new Array1D<double>(11);
+  auto A = std::make_unique<Array1D<double>>(11);
   //	for (uint32_t ii= 0; ii<7; ii++) {
   // for (uint32_t ii= 0; ii<3; ii++) {
   for (double wi : wTable) {
@@ -1710,7 +1711,7 @@ Array1D<double>* extProcess::getWidthTable(uint32_t met)
 
   return A;
 }
-Array1D<double>* extProcess::getSpaceTable(uint32_t met)
+std::unique_ptr<Array1D<double>> extProcess::getSpaceTable(uint32_t met)
 {
   double min_spacing = getConductor(met)->_min_spacing;
 
@@ -1721,7 +1722,7 @@ Array1D<double>* extProcess::getSpaceTable(uint32_t met)
   const double sTable[5] = {1.0, 1.5, 2.0, 3, 5};
   // const double sTable[3]= {1.0, 1.5, 2.0};
 
-  Array1D<double>* A = new Array1D<double>(5);
+  auto A = std::make_unique<Array1D<double>>(5);
   for (double si : sTable) {
     double s = si * min_spacing;
     A->add(s);
@@ -1729,7 +1730,7 @@ Array1D<double>* extProcess::getSpaceTable(uint32_t met)
 
   return A;
 }
-Array1D<double>* extProcess::getDiagSpaceTable(uint32_t met)
+std::unique_ptr<Array1D<double>> extProcess::getDiagSpaceTable(uint32_t met)
 {
   double min_spacing = getConductor(met)->_min_spacing;
   double min_width = getConductor(met)->_min_width;
@@ -1739,7 +1740,7 @@ Array1D<double>* extProcess::getDiagSpaceTable(uint32_t met)
   // const double sTable[5] = {0, 0.5, 1.0, 2.0, 3};
   const double sTable[3] = {0, 1.0, 2.0};
 
-  Array1D<double>* A = new Array1D<double>(8);
+  auto A = std::make_unique<Array1D<double>>(8);
   // for (uint32_t ii = 0; ii < 7; ii++) {
   // for (uint32_t ii = 0; ii < 5; ii++) {
   for (double si : sTable) {
@@ -1749,14 +1750,9 @@ Array1D<double>* extProcess::getDiagSpaceTable(uint32_t met)
 
   return A;
 }
-Array1D<double>* extProcess::getDataRateTable(uint32_t met)
+Array1D<double>* extProcess::getDataRateTable()
 {
-  if (_dataRateTable) {
-    return _dataRateTable;
-  }
-  Array1D<double>* A = new Array1D<double>(8);
-  A->add(0.0);
-  return A;
+  return _dataRateTable;
 }
 void extProcess::readDataRateTable(Parser* parser, const char* keyword)
 {
@@ -1770,6 +1766,7 @@ void extProcess::readDataRateTable(Parser* parser, const char* keyword)
   Array1D<double>* A = new Array1D<double>(parser->getWordCnt() + 1);
   A->add(0.0);
   parser->getDoubleArray(A, 1);
+  delete _dataRateTable;
   _dataRateTable = A;
   _thickVarFlag = true;
 }
@@ -2084,6 +2081,16 @@ extVarTable* extVariation::readVarTable(Parser* parser,
 
   return V;
 }
+extVariation::~extVariation()
+{
+  delete _hiWidthC;
+  delete _loWidthC;
+  delete _thicknessC;
+  delete _hiWidthR;
+  delete _loWidthR;
+  delete _thicknessR;
+  delete _p;
+}
 int extVariation::readVariation(Parser* parser)
 {
   _hiWidthC
@@ -2206,6 +2213,30 @@ extProcess::extProcess(uint32_t condCnt, uint32_t dielCnt, utl::Logger* logger)
   _varTable->add(nullptr);
   _dataRateTable = nullptr;
   _thickVarFlag = false;
+}
+extProcess::~extProcess()
+{
+  for (uint32_t ii = 0; ii < _condTable->getCnt(); ii++) {
+    delete _condTable->get(ii);
+  }
+  for (uint32_t ii = 0; ii < _dielTable->getCnt(); ii++) {
+    delete _dielTable->get(ii);
+  }
+  for (uint32_t ii = 0; ii < _masterConductorTable->getCnt(); ii++) {
+    delete _masterConductorTable->get(ii);
+  }
+  for (uint32_t ii = 0; ii < _masterDielectricTable->getCnt(); ii++) {
+    delete _masterDielectricTable->get(ii);
+  }
+  for (uint32_t ii = 0; ii < _varTable->getCnt(); ii++) {
+    delete _varTable->get(ii);
+  }
+  delete _condTable;
+  delete _dielTable;
+  delete _masterConductorTable;
+  delete _masterDielectricTable;
+  delete _varTable;
+  delete _dataRateTable;
 }
 extVarTable::extVarTable(uint32_t rowCnt)
 {

@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <memory>
 
 #include "rcx/array1.h"
 #include "utl/Logger.h"
@@ -274,6 +275,11 @@ class extVarTable
 class extVariation
 {
  public:
+  extVariation() = default;
+  ~extVariation();
+  extVariation(const extVariation&) = delete;
+  extVariation& operator=(const extVariation&) = delete;
+
   int readVariation(Parser* parser);
   extVarTable* readVarTable(Parser* parser,
                             const char* key1,
@@ -296,15 +302,15 @@ class extVariation
   void setLogger(utl::Logger* logger) { logger_ = logger; }
 
  private:
-  extVarTable* _hiWidthC;
-  extVarTable* _loWidthC;
-  extVarTable* _thicknessC;
-  extVarTable* _hiWidthR;
-  extVarTable* _loWidthR;
-  extVarTable* _thicknessR;
-  extVarTable* _p;
+  extVarTable* _hiWidthC = nullptr;
+  extVarTable* _loWidthC = nullptr;
+  extVarTable* _thicknessC = nullptr;
+  extVarTable* _hiWidthR = nullptr;
+  extVarTable* _loWidthR = nullptr;
+  extVarTable* _thicknessR = nullptr;
+  extVarTable* _p = nullptr;
 
-  utl::Logger* logger_;
+  utl::Logger* logger_ = nullptr;
 };
 
 class extProcess
@@ -333,6 +339,9 @@ class extProcess
                                      bool diag = false);
 
   extProcess(uint32_t condCnt, uint32_t dielCnt, utl::Logger* logger);
+  ~extProcess();
+  extProcess(const extProcess&) = delete;
+  extProcess& operator=(const extProcess&) = delete;
 
   FILE* openFile(const char* filename, const char* permissions);
   uint32_t readProcess(const char* name, char* filename);
@@ -421,10 +430,11 @@ class extProcess
                                bool diag = false);
 
   extVariation* getVariation(uint32_t met);
-  Array1D<double>* getWidthTable(uint32_t met);
-  Array1D<double>* getSpaceTable(uint32_t met);
-  Array1D<double>* getDiagSpaceTable(uint32_t met);
-  Array1D<double>* getDataRateTable(uint32_t met);
+  std::unique_ptr<Array1D<double>> getWidthTable(uint32_t met);
+  std::unique_ptr<Array1D<double>> getSpaceTable(uint32_t met);
+  std::unique_ptr<Array1D<double>> getDiagSpaceTable(uint32_t met);
+  // Returns the THICKNESS_VARIATION table, or nullptr if none was read.
+  Array1D<double>* getDataRateTable();
   void readDataRateTable(Parser* parser, const char* keyword);
   double adjustMasterLayersForHeight(uint32_t met, double thickness);
   double adjustMasterDielectricsForHeight(uint32_t met, double dth);

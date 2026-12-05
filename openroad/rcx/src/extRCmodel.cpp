@@ -12,6 +12,7 @@
 #include <cstring>
 #include <filesystem>
 #include <limits>
+#include <memory>
 
 #include "odb/db.h"
 #include "parse.h"
@@ -2224,6 +2225,7 @@ extRCModel::extRCModel(const char* name, utl::Logger* logger)
   _commentFlag = false;
 
   _modelCnt = 0;
+  _dataRateTable = nullptr;
   _modelTable = nullptr;
   _tmpDataRate = 0;
 
@@ -2258,6 +2260,7 @@ extRCModel::~extRCModel()
 
   delete[] _modelTable;
   delete _dataRateTable;
+  delete _process;
 }
 
 void extRCModel::setExtMain(extMain* x)
@@ -2278,6 +2281,12 @@ void extRCModel::setProcess(extProcess* p)
 // extMetRCTable holds one RC model per process corner
 void extRCModel::createModelTable(uint32_t n, uint32_t layerCnt)
 {
+  for (uint32_t ii = 0; ii < _modelCnt; ii++) {
+    delete _modelTable[ii];
+  }
+  delete[] _modelTable;
+  delete _dataRateTable;
+
   _layerCnt = layerCnt;
   _modelCnt = n;
 
@@ -2314,7 +2323,7 @@ void extRCModel::setDataRateTable(uint32_t met)
       _dataRateTable->add(i);
     }
   } else if (thickVarFlag) {
-    Array1D<double>* dTable = _process->getDataRateTable(1);
+    Array1D<double>* dTable = _process->getDataRateTable();
     createModelTable(dTable->getCnt(), _layerCnt);
     for (uint32_t ii = 0; ii < dTable->getCnt(); ii++) {
       _dataRateTable->add(dTable->get(ii));
@@ -3878,10 +3887,10 @@ void extRCModel::getDiagTables(extMeasure* m,
                                uint32_t widthCnt,
                                uint32_t spaceCnt)
 {
-  Array1D<double>* diagSTable0 = nullptr;
-  Array1D<double>* diagWTable0 = nullptr;
-  diagSTable0 = _process->getDiagSpaceTable(m->_overMet);
-  diagWTable0 = _process->getWidthTable(m->_overMet);
+  const std::unique_ptr<Array1D<double>> diagSTable0
+      = _process->getDiagSpaceTable(m->_overMet);
+  const std::unique_ptr<Array1D<double>> diagWTable0
+      = _process->getWidthTable(m->_overMet);
   m->_diagWidthTable0.resetCnt();
   if (diagWTable0) {
     for (uint32_t wIndex = 0;
@@ -3919,34 +3928,36 @@ void extRCModel::computeTables(extMeasure* m,
   Array1D<double>* sTable = nullptr;
   Array1D<double>* dTable = nullptr;
   Array1D<double>* pTable = nullptr;
-  Array1D<double>* wTable0 = nullptr;
-  Array1D<double>* sTable0 = nullptr;
-  Array1D<double>* diagSTable0 = nullptr;
-  Array1D<double>* diagWTable0 = nullptr;
+  // Owners of the tables extProcess allocates for this call.
+  std::unique_ptr<Array1D<double>> wTableOwner;
+  std::unique_ptr<Array1D<double>> sTableOwner;
+  Array1D<double> defaultDataRateTable(8);
+  const std::unique_ptr<Array1D<double>> wTable0
+      = _process->getWidthTable(m->_met);
+  const std::unique_ptr<Array1D<double>> sTable0
+      = _process->getSpaceTable(m->_met);
+  std::unique_ptr<Array1D<double>> diagSTable0;
+  std::unique_ptr<Array1D<double>> diagWTable0;
+  if (_diagModel == 2 && m->_overMet < (int) _layerCnt) {
+    diagSTable0 = _process->getDiagSpaceTable(m->_overMet);
+    diagWTable0 = _process->getWidthTable(m->_overMet);
+  } else {
+    diagSTable0 = _process->getDiagSpaceTable(m->_met);
+  }
   if (xvar != nullptr) {
     wTable = xvar->getWidthTable();
     sTable = xvar->getSpaceTable();
     dTable = xvar->getDataRateTable();
     pTable = xvar->getPTable();
-    wTable0 = _process->getWidthTable(m->_met);
-    sTable0 = _process->getSpaceTable(m->_met);
-    if (_diagModel == 2 && m->_overMet < (int) _layerCnt) {
-      diagSTable0 = _process->getDiagSpaceTable(m->_overMet);
-      diagWTable0 = _process->getWidthTable(m->_overMet);
-    } else {
-      diagSTable0 = _process->getDiagSpaceTable(m->_met);
-    }
   } else {  // no variation
-    wTable = _process->getWidthTable(m->_met);
-    sTable = _process->getSpaceTable(m->_met);
-    dTable = _process->getDataRateTable(m->_met);
-    wTable0 = _process->getWidthTable(m->_met);
-    sTable0 = _process->getSpaceTable(m->_met);
-    if (_diagModel == 2 && m->_overMet < (int) _layerCnt) {
-      diagSTable0 = _process->getDiagSpaceTable(m->_overMet);
-      diagWTable0 = _process->getWidthTable(m->_overMet);
-    } else {
-      diagSTable0 = _process->getDiagSpaceTable(m->_met);
+    wTableOwner = _process->getWidthTable(m->_met);
+    sTableOwner = _process->getSpaceTable(m->_met);
+    wTable = wTableOwner.get();
+    sTable = sTableOwner.get();
+    dTable = _process->getDataRateTable();
+    if (dTable == nullptr) {
+      defaultDataRateTable.add(0.0);
+      dTable = &defaultDataRateTable;
     }
     if (_maxMinFlag) {
       for (uint32_t i = 1; i < 3; i++) {
