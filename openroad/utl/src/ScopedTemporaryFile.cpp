@@ -83,7 +83,16 @@ class ParallelGzipBuf : public std::streambuf
   {
     setp(cur_.data(), cur_.data() + kChunkSize);
   }
-  ~ParallelGzipBuf() override = default;
+  ~ParallelGzipBuf() override
+  {
+    try {
+      finish();
+    } catch (const std::exception& e) {
+      std::cerr << "Error: finish for gzip stream failed: " << e.what() << "\n";
+    } catch (...) {
+      std::cerr << "Error: finish for gzip stream failed with unknown error\n";
+    }
+  }
   void finish()
   {
     if (!finished_) {
