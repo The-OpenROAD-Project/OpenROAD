@@ -1,5 +1,6 @@
 {
   "name": "dbProperty",
+  "cpp_sys_includes": ["fmt/ostream.h", "fmt/format.h"],
   "type": "dbObject",
   "hash": "0x66",
   "do_not_generate_compare" : "true",
@@ -19,7 +20,7 @@
     {
       "name": "name_",
       "type": "uint32_t",
-      "flags": ["private", "no-destruct"]
+      "flags": ["private", "no-destruct", "cmpgt"]
     },
     {
       "name": "next_",

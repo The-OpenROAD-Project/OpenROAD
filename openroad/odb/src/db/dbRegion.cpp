@@ -3,8 +3,6 @@
 
 #include "dbRegion.h"
 
-#include <string.h>  // NOLINT(modernize-deprecated-headers): for strdup()
-
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -13,7 +11,7 @@
 
 #include "dbBlock.h"
 #include "dbBox.h"
-#include "dbBoxItr.h"
+#include "dbBoxItr.h"  // IWYU pragma: keep
 #include "dbCommon.h"
 #include "dbCore.h"
 #include "dbDatabase.h"
@@ -40,22 +38,22 @@ _dbRegion::_dbRegion(_dbDatabase*)
   name_ = nullptr;
 }
 
-_dbRegion::_dbRegion(_dbDatabase*, const _dbRegion& r)
-    : flags_(r.flags_),
+_dbRegion::_dbRegion(_dbDatabase*, const _dbRegion& region)
+    : flags_(region.flags_),
       name_(nullptr),
-      insts_(r.insts_),
-      boxes_(r.boxes_),
-      groups_(r.groups_)
+      insts_(region.insts_),
+      boxes_(region.boxes_),
+      groups_(region.groups_)
 {
-  if (r.name_) {
-    name_ = strdup(r.name_);
+  if (region.name_) {
+    name_ = safe_strdup(region.name_);
   }
 }
 
 _dbRegion::~_dbRegion()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 }
 
@@ -118,7 +116,7 @@ bool _dbRegion::operator<(const _dbRegion& rhs) const
 
 dbOStream& operator<<(dbOStream& stream, const _dbRegion& r)
 {
-  uint32_t* bit_field = (uint32_t*) &r.flags_;
+  const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&r.flags_);
   stream << *bit_field;
   stream << r.name_;
   stream << r.insts_;
@@ -129,7 +127,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbRegion& r)
 
 dbIStream& operator>>(dbIStream& stream, _dbRegion& r)
 {
-  uint32_t* bit_field = (uint32_t*) &r.flags_;
+  uint32_t* bit_field = reinterpret_cast<uint32_t*>(&r.flags_);
   stream >> *bit_field;
   stream >> r.name_;
   stream >> r.insts_;
@@ -139,52 +137,52 @@ dbIStream& operator>>(dbIStream& stream, _dbRegion& r)
   return stream;
 }
 
-std::string dbRegion::getName()
+std::string dbRegion::getName() const
 {
-  _dbRegion* region = (_dbRegion*) this;
+  const _dbRegion* region = impl(this);
   return region->name_;
 }
 
-dbRegionType dbRegion::getRegionType()
+dbRegionType dbRegion::getRegionType() const
 {
-  _dbRegion* region = (_dbRegion*) this;
+  const _dbRegion* region = impl(this);
   dbRegionType t(region->flags_.type);
   return t;
 }
 
 void dbRegion::setInvalid(bool v)
 {
-  _dbRegion* region = (_dbRegion*) this;
+  _dbRegion* region = impl(this);
   region->flags_.invalid = v;
 }
 
-bool dbRegion::isInvalid()
+bool dbRegion::isInvalid() const
 {
-  _dbRegion* region = (_dbRegion*) this;
+  const _dbRegion* region = impl(this);
   return region->flags_.invalid == 1;
 }
 
 void dbRegion::setRegionType(dbRegionType type)
 {
-  _dbRegion* region = (_dbRegion*) this;
+  _dbRegion* region = impl(this);
   region->flags_.type = type;
 }
 
-dbSet<dbInst> dbRegion::getRegionInsts()
+dbSet<dbInst> dbRegion::getRegionInsts() const
 {
-  _dbRegion* region = (_dbRegion*) this;
-  _dbBlock* block = (_dbBlock*) region->getOwner();
+  const _dbRegion* region = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(region->getOwner());
   return dbSet<dbInst>(region, block->region_inst_itr_);
 }
 
-dbSet<dbBox> dbRegion::getBoundaries()
+dbSet<dbBox> dbRegion::getBoundaries() const
 {
-  _dbRegion* region = (_dbRegion*) this;
-  _dbBlock* block = (_dbBlock*) region->getOwner();
+  const _dbRegion* region = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(region->getOwner());
   return dbSet<dbBox>(region, block->box_itr_);
 }
 
-int64_t dbRegion::getOverlapArea(const Rect& r)
+int64_t dbRegion::getOverlapArea(const Rect& r) const
 {
   auto boundaries = getBoundaries();
   std::vector<Rect> intersections;
@@ -208,70 +206,70 @@ int64_t dbRegion::getOverlapArea(const Rect& r)
   return area;
 }
 
-void dbRegion::addInst(dbInst* inst_)
+void dbRegion::addInst(dbInst* inst)
 {
-  _dbRegion* region = (_dbRegion*) this;
-  _dbInst* inst = (_dbInst*) inst_;
-  _dbBlock* block = (_dbBlock*) region->getOwner();
+  _dbRegion* region = impl(this);
+  _dbInst* inst_impl = impl(inst);
+  _dbBlock* block = static_cast<_dbBlock*>(region->getOwner());
 
-  if (inst->region_ != 0) {
-    dbRegion* r = dbRegion::getRegion((dbBlock*) block, inst->region_);
-    r->removeInst(inst_);
+  if (inst_impl->region_ != 0) {
+    dbRegion* r = dbRegion::getRegion(pub(block), inst_impl->region_);
+    r->removeInst(inst);
   }
 
-  inst->region_ = region->getOID();
+  inst_impl->region_ = region->getOID();
 
   if (region->insts_ != 0) {
     _dbInst* tail = block->inst_tbl_->getPtr(region->insts_);
-    inst->region_next_ = region->insts_;
-    inst->region_prev_ = 0;
-    tail->region_prev_ = inst->getOID();
+    inst_impl->region_next_ = region->insts_;
+    inst_impl->region_prev_ = 0;
+    tail->region_prev_ = inst_impl->getOID();
   } else {
-    inst->region_next_ = 0;
-    inst->region_prev_ = 0;
+    inst_impl->region_next_ = 0;
+    inst_impl->region_prev_ = 0;
   }
 
-  region->insts_ = inst->getOID();
+  region->insts_ = inst_impl->getOID();
 }
 
-void dbRegion::removeInst(dbInst* inst_)
+void dbRegion::removeInst(dbInst* inst)
 {
-  _dbRegion* region = (_dbRegion*) this;
-  _dbInst* inst = (_dbInst*) inst_;
-  _dbBlock* block = (_dbBlock*) region->getOwner();
+  _dbRegion* region = impl(this);
+  _dbInst* inst_impl = impl(inst);
+  _dbBlock* block = static_cast<_dbBlock*>(region->getOwner());
 
-  uint32_t id = inst->getOID();
+  uint32_t id = inst_impl->getOID();
 
   if (region->insts_ == id) {
-    region->insts_ = inst->region_next_;
+    region->insts_ = inst_impl->region_next_;
 
     if (region->insts_ != 0) {
       _dbInst* t = block->inst_tbl_->getPtr(region->insts_);
       t->region_prev_ = 0;
     }
   } else {
-    if (inst->region_next_ != 0) {
-      _dbInst* next = block->inst_tbl_->getPtr(inst->region_next_);
-      next->region_prev_ = inst->region_prev_;
+    if (inst_impl->region_next_ != 0) {
+      _dbInst* next = block->inst_tbl_->getPtr(inst_impl->region_next_);
+      next->region_prev_ = inst_impl->region_prev_;
     }
 
-    if (inst->region_prev_ != 0) {
-      _dbInst* prev = block->inst_tbl_->getPtr(inst->region_prev_);
-      prev->region_next_ = inst->region_next_;
+    if (inst_impl->region_prev_ != 0) {
+      _dbInst* prev = block->inst_tbl_->getPtr(inst_impl->region_prev_);
+      prev->region_next_ = inst_impl->region_next_;
     }
   }
 
-  inst->region_ = 0;
+  inst_impl->region_ = 0;
 }
 
 void dbRegion::removeGroup(dbGroup* group)
 {
-  _dbRegion* region = (_dbRegion*) this;
-  _dbGroup* _group = (_dbGroup*) group;
+  _dbRegion* region = impl(this);
+  _dbGroup* _group = impl(group);
   if (_group->region_ != region->getOID()) {
     return;
   }
-  _dbBlock* block = (_dbBlock*) region->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(region->getOwner());
 
   uint32_t id = _group->getOID();
 
@@ -297,21 +295,21 @@ void dbRegion::removeGroup(dbGroup* group)
   _group->region_ = 0;
 }
 
-dbBlock* dbRegion::getBlock()
+dbBlock* dbRegion::getBlock() const
 {
-  return (dbBlock*) getImpl()->getOwner();
+  return static_cast<dbBlock*>(getImpl()->getOwner());
 }
 
 void dbRegion::addGroup(dbGroup* group)
 {
-  _dbRegion* _region = (_dbRegion*) this;
-  _dbGroup* _group = (_dbGroup*) group;
+  _dbRegion* _region = impl(this);
+  _dbGroup* _group = impl(group);
   if (_group->region_) {
     return;
   }
   if (_region->groups_.isValid()) {
-    _dbGroup* prev_group = (_dbGroup*) dbGroup::getGroup(
-        (dbBlock*) _region->getOwner(), _region->groups_);
+    _dbGroup* prev_group = impl(dbGroup::getGroup(
+        static_cast<dbBlock*>(_region->getOwner()), _region->groups_));
     prev_group->region_prev_ = _group->getOID();
   }
   _group->region_ = _region->getOID();
@@ -319,69 +317,69 @@ void dbRegion::addGroup(dbGroup* group)
   _region->groups_ = _group->getOID();
 }
 
-dbSet<dbGroup> dbRegion::getGroups()
+dbSet<dbGroup> dbRegion::getGroups() const
 {
-  _dbRegion* _region = (_dbRegion*) this;
-  _dbBlock* _block = (_dbBlock*) _region->getOwner();
+  const _dbRegion* _region = impl(this);
+  _dbBlock* _block = static_cast<_dbBlock*>(_region->getOwner());
 
   dbSet<dbGroup> groups(_region, _block->region_group_itr_);
   return groups;
 }
 
-dbRegion* dbRegion::create(dbBlock* block_, const char* name)
+dbRegion* dbRegion::create(dbBlock* block, const char* name)
 {
-  _dbBlock* block = (_dbBlock*) block_;
+  _dbBlock* block_impl = impl(block);
 
-  if (block_->findRegion(name)) {
+  if (block->findRegion(name)) {
     return nullptr;
   }
 
-  _dbRegion* region = block->region_tbl_->create();
+  _dbRegion* region = block_impl->region_tbl_->create();
   region->name_ = safe_strdup(name);
-  for (auto callback : block->callbacks_) {
-    callback->inDbRegionCreate((dbRegion*) region);
+  for (auto callback : block_impl->callbacks_) {
+    callback->inDbRegionCreate(pub(region));
   }
-  return (dbRegion*) region;
+  return pub(region);
 }
 
-void dbRegion::destroy(dbRegion* region_)
+void dbRegion::destroy(dbRegion* region)
 {
-  _dbRegion* region = (_dbRegion*) region_;
-  _dbBlock* block = (_dbBlock*) region->getOwner();
+  _dbRegion* region_impl = impl(region);
+  _dbBlock* block = static_cast<_dbBlock*>(region_impl->getOwner());
 
   for (auto callback : block->callbacks_) {
-    callback->inDbRegionDestroy((dbRegion*) region);
+    callback->inDbRegionDestroy(pub(region_impl));
   }
 
-  dbSet<dbInst> insts = region_->getRegionInsts();
+  dbSet<dbInst> insts = region->getRegionInsts();
   dbSet<dbInst>::iterator iitr;
 
   for (iitr = insts.begin(); iitr != insts.end(); iitr = insts.begin()) {
     dbInst* inst = *iitr;
-    region_->removeInst(inst);
+    region->removeInst(inst);
   }
 
-  dbSet<dbBox> boxes = region_->getBoundaries();
+  dbSet<dbBox> boxes = region->getBoundaries();
   dbSet<dbBox>::iterator bitr;
 
   for (bitr = boxes.begin(); bitr != boxes.end();) {
     dbBox* box = *bitr;
     dbSet<dbBox>::iterator next = ++bitr;
     dbProperty::destroyProperties(box);
-    block->box_tbl_->destroy((_dbBox*) box);
+    block->box_tbl_->destroy(impl(box));
     bitr = next;
   }
 
-  dbSet<dbGroup> groups = region_->getGroups();
+  dbSet<dbGroup> groups = region->getGroups();
   dbSet<dbGroup>::iterator gitr;
 
   for (gitr = groups.begin(); gitr != groups.end(); gitr = groups.begin()) {
     dbGroup* group = *gitr;
-    region_->removeGroup(group);
+    region->removeGroup(group);
   }
 
-  dbProperty::destroyProperties(region);
-  block->region_tbl_->destroy(region);
+  dbProperty::destroyProperties(region_impl);
+  block->region_tbl_->destroy(region_impl);
 }
 
 dbSet<dbRegion>::iterator dbRegion::destroy(dbSet<dbRegion>::iterator& itr)
@@ -392,13 +390,13 @@ dbSet<dbRegion>::iterator dbRegion::destroy(dbSet<dbRegion>::iterator& itr)
   return next;
 }
 
-dbRegion* dbRegion::getRegion(dbBlock* block_, uint32_t dbid_)
+dbRegion* dbRegion::getRegion(dbBlock* block, uint32_t oid)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbRegion*) block->region_tbl_->getPtr(dbid_);
+  _dbBlock* block_impl = impl(block);
+  return pub(block_impl->region_tbl_->getPtr(oid));
 }
 
-void _dbRegion::collectMemInfo(MemInfo& info)
+void _dbRegion::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
