@@ -4,8 +4,10 @@
 #include "RepairTargetCollector.hh"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <limits>
 #include <map>
@@ -80,6 +82,27 @@ bool slackLess(const PinSlack& lhs, const PinSlack& rhs)
 bool pathEndpointLess(const VertexSlack& lhs, const VertexSlack& rhs)
 {
   return sta::fuzzyLess(lhs.second, rhs.second);
+}
+
+void recordCritPathLoadVertex(sta::Vertex* vertex,
+                              const sta::Network* network,
+                              const sta::Graph* graph,
+                              const size_t seen_capacity,
+                              std::atomic<uint8_t>* seen_load,
+                              std::vector<const sta::Pin*>& local_pins)
+{
+  if (vertex == nullptr || vertex->isDriver(network)) {
+    return;
+  }
+  if (seen_load != nullptr) {
+    const sta::VertexId id = graph->id(vertex);
+    if (id < seen_capacity
+        && (seen_load[id].load(std::memory_order_relaxed) != 0
+            || seen_load[id].exchange(1, std::memory_order_relaxed) != 0)) {
+      return;
+    }
+  }
+  local_pins.push_back(vertex->pin());
 }
 
 // The violating endpoints that have a load vertex, worst slack first.
@@ -998,24 +1021,71 @@ void RepairTargetCollector::collectViolatingEndpoints()
     // Side loss weights a load fully only on a violating endpoint's worst path.
     // Record those pins for every violating endpoint, beyond the current chunk.
     const ProfileScope crit_profile("scan_crit_paths");
-    for (const PinSlack& endpoint_data : violating_endpoints_) {
-      sta::Vertex* endpoint = graph_->pinLoadVertex(endpoint_data.first);
-      sta::Path* path
-          = endpoint != nullptr ? findWorstSlackPath(endpoint) : nullptr;
-      if (path == nullptr) {
-        continue;
-      }
-
-      sta::PathExpanded expanded(path, sta_);
-      const int path_count = static_cast<int>(expanded.size());
-      for (int index = static_cast<int>(expanded.startIndex());
-           index < path_count;
-           ++index) {
-        const sta::Path* point = expanded.path(index);
-        sta::Vertex* vertex = point->vertex(sta_);
-        if (vertex != nullptr && !vertex->isDriver(network_)) {
-          crit_path_load_pins_.insert(point->pin(sta_));
+    utl::ThreadPool* pool
+        = !restrictedToPathGroup() && !violating_endpoints_.empty()
+                  && violating_endpoints_.size() >= min_parallel_scan_endpoints_
+              ? scan_thread_pool_
+              : nullptr;
+    if (pool == nullptr) {
+      for (const PinSlack& endpoint_data : violating_endpoints_) {
+        sta::Vertex* endpoint = graph_->pinLoadVertex(endpoint_data.first);
+        sta::Path* path
+            = endpoint != nullptr ? findWorstSlackPath(endpoint) : nullptr;
+        if (path == nullptr) {
+          continue;
         }
+        sta::PathExpanded expanded(path, sta_);
+        const int path_count = static_cast<int>(expanded.size());
+        for (int index = static_cast<int>(expanded.startIndex());
+             index < path_count;
+             ++index) {
+          const sta::Path* point = expanded.path(index);
+          sta::Vertex* vertex = point->vertex(sta_);
+          if (vertex != nullptr && !vertex->isDriver(network_)) {
+            crit_path_load_pins_.insert(point->pin(sta_));
+          }
+        }
+      }
+    } else {
+      const size_t endpoint_count = violating_endpoints_.size();
+      const size_t block_count = std::min(
+          endpoint_count, pool->threadCount() * kScanBlocksPerWorker);
+      const size_t block_size
+          = (endpoint_count + block_count - 1) / block_count;
+      const size_t seen_cap = static_cast<size_t>(graph_->vertexCount()) + 1;
+      std::unique_ptr<std::atomic<uint8_t>[]> seen_load
+          = std::make_unique<std::atomic<uint8_t>[]>(seen_cap);
+      std::vector<std::vector<const sta::Pin*>> block_pins(block_count);
+      std::vector<size_t> blocks(block_count);
+      std::iota(blocks.begin(), blocks.end(), size_t{0});
+      pool->parallelFor(blocks, [&](const size_t& block) {
+        const size_t begin = block * block_size;
+        const size_t end = std::min(begin + block_size, endpoint_count);
+        for (size_t i = begin; i < end; ++i) {
+          sta::Vertex* endpoint
+              = graph_->pinLoadVertex(violating_endpoints_[i].first);
+          sta::Path* path = endpoint != nullptr
+                                ? sta_->vertexWorstSlackPath(endpoint, max_)
+                                : nullptr;
+          if (path == nullptr) {
+            continue;
+          }
+          sta::PathExpanded expanded(path, sta_);
+          const size_t path_count = expanded.size();
+          for (size_t index = expanded.startIndex(); index < path_count;
+               ++index) {
+            recordCritPathLoadVertex(expanded.path(index)->vertex(sta_),
+                                     network_,
+                                     graph_,
+                                     seen_cap,
+                                     seen_load.get(),
+                                     block_pins[block]);
+          }
+        }
+      });
+
+      for (const std::vector<const sta::Pin*>& local_pins : block_pins) {
+        crit_path_load_pins_.insert(local_pins.begin(), local_pins.end());
       }
     }
 
