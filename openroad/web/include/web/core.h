@@ -26,6 +26,7 @@
 #include "odb/db.h"
 #include "odb/dbObject.h"
 #include "odb/geom.h"
+#include "web/descriptor_registry.h"
 
 struct GifWriter;
 
@@ -571,19 +572,32 @@ class Selected
   {
   }
 
-  std::string getName() const { return descriptor_->getName(object_); }
+  // An empty selection has no descriptor and answers with empty values.
+  std::string getName() const
+  {
+    return descriptor_ != nullptr ? descriptor_->getName(object_) : "";
+  }
   std::string getShortName() const
   {
-    return descriptor_->getShortName(object_);
+    return descriptor_ != nullptr ? descriptor_->getShortName(object_) : "";
   }
-  std::string getTypeName() const { return descriptor_->getTypeName(object_); }
+  std::string getTypeName() const
+  {
+    return descriptor_ != nullptr ? descriptor_->getTypeName(object_) : "";
+  }
   bool getBBox(odb::Rect& bbox) const
   {
-    return descriptor_->getBBox(object_, bbox);
+    return descriptor_ != nullptr && descriptor_->getBBox(object_, bbox);
   }
 
-  bool isInst() const { return descriptor_->isInst(object_); }
-  bool isNet() const { return descriptor_->isNet(object_); }
+  bool isInst() const
+  {
+    return descriptor_ != nullptr && descriptor_->isInst(object_);
+  }
+  bool isNet() const
+  {
+    return descriptor_ != nullptr && descriptor_->isNet(object_);
+  }
   const std::any& getObject() const { return object_; }
 
   // If the select_flag is false, the drawing will happen in highlight mode.
@@ -595,7 +609,10 @@ class Selected
                  const Painter::Color& brush = Painter::kTransparent,
                  const Painter::Brush& brush_style
                  = Painter::Brush::kSolid) const;
-  bool isSlowHighlight() const { return descriptor_->isSlowHighlight(object_); }
+  bool isSlowHighlight() const
+  {
+    return descriptor_ != nullptr && descriptor_->isSlowHighlight(object_);
+  }
 
   Descriptor::Properties getProperties() const;
 
@@ -615,12 +632,14 @@ class Selected
   // getActions() appends, for front ends that zoom on their own.
   Descriptor::Actions getDescriptorActions() const
   {
-    return descriptor_->getActions(object_);
+    return descriptor_ != nullptr ? descriptor_->getActions(object_)
+                                  : Descriptor::Actions{};
   }
 
   Descriptor::Editors getEditors() const
   {
-    return descriptor_->getEditors(object_);
+    return descriptor_ != nullptr ? descriptor_->getEditors(object_)
+                                  : Descriptor::Editors{};
   }
 
   operator bool() const { return object_.has_value(); }
@@ -628,6 +647,10 @@ class Selected
   // For SelectionSet
   friend bool operator<(const Selected& l, const Selected& r)
   {
+    // An empty selection has no descriptor to compare with.
+    if (!l || !r) {
+      return !l && r;
+    }
     auto& l_type_info = l.object_.type();
     auto& r_type_info = r.object_.type();
     if (l_type_info == r_type_info) {
@@ -1421,7 +1444,7 @@ class Gui
   template <class T>
   void registerDescriptor(const Descriptor* descriptor)
   {
-    registerDescriptor(typeid(T), descriptor);
+    DescriptorRegistry::instance()->registerDescriptor<T>(descriptor);
   }
 
   template <class T>
@@ -1524,8 +1547,6 @@ class Gui
   Gui();
   void syncHeatMapChips();
 
-  void registerDescriptor(const std::type_info& type,
-                          const Descriptor* descriptor);
   const Descriptor* getDescriptor(const std::type_info& type) const;
   void unregisterDescriptor(const std::type_info& type);
 

@@ -53,9 +53,13 @@ void DescriptorRegistry::setLogger(utl::Logger* logger)
 }
 
 void DescriptorRegistry::registerDescriptor(const std::type_info& type,
-                                            const Descriptor* descriptor)
+                                            const Descriptor* descriptor,
+                                            const NullTest is_null)
 {
-  descriptors_[type] = std::unique_ptr<const Descriptor>(descriptor);
+  descriptors_[type] = {
+      .descriptor = std::unique_ptr<const Descriptor>(descriptor),
+      .is_null = is_null,
+  };
 }
 
 const Descriptor* DescriptorRegistry::getDescriptor(
@@ -69,7 +73,7 @@ const Descriptor* DescriptorRegistry::getDescriptor(
     }
     return nullptr;
   }
-  return it->second.get();
+  return it->second.descriptor.get();
 }
 
 void DescriptorRegistry::unregisterDescriptor(const std::type_info& type)
@@ -85,15 +89,21 @@ Selected DescriptorRegistry::makeSelected(const std::any& object)
 
   auto it = descriptors_.find(object.type());
   if (it != descriptors_.end()) {
-    return it->second->makeSelected(object);
+    const Entry& entry = it->second;
+    if (entry.is_null(object)) {
+      return Selected();
+    }
+    return entry.descriptor->makeSelected(object);
   }
 
 #ifdef __GNUC__
   char* type_name
       = abi::__cxa_demangle(object.type().name(), nullptr, nullptr, nullptr);
   if (logger_) {
-    logger_->warn(
-        utl::WEB, 85, "No descriptor is registered for type {}.", type_name);
+    logger_->warn(utl::WEB,
+                  85,
+                  "No descriptor is registered for type {}.",
+                  type_name != nullptr ? type_name : object.type().name());
   }
   free(type_name);
 #else
@@ -170,6 +180,9 @@ std::string Descriptor::Property::toString(const std::any& value)
 
 Descriptor::Properties Selected::getProperties() const
 {
+  if (descriptor_ == nullptr) {
+    return {};
+  }
   Descriptor::Properties props = descriptor_->getProperties(object_);
   props.insert(props.begin(), {"Name", getName()});
   props.insert(props.begin(), {"Type", getTypeName()});
@@ -192,6 +205,9 @@ void Selected::highlight(Painter& painter,
                          const Painter::Color& brush,
                          const Painter::Brush& brush_style) const
 {
+  if (descriptor_ == nullptr) {
+    return;
+  }
   painter.setPen(pen, true, pen_width);
   painter.setBrush(brush, brush_style);
   descriptor_->highlight(object_, painter);
@@ -199,17 +215,20 @@ void Selected::highlight(Painter& painter,
 
 Descriptor::Actions Selected::getActions() const
 {
-  auto actions = descriptor_->getActions(object_);
+  auto actions = getDescriptorActions();
 
   odb::Rect bbox;
   if (getBBox(bbox)) {
-    actions.push_back({"Zoom to", [this, bbox]() -> Selected {
-                         auto gui = Gui::get();
-                         if (gui) {
-                           gui->zoomTo(bbox);
-                         }
-                         return *this;
-                       }});
+    actions.push_back({
+        .name = "Zoom to",
+        .callback =
+            [self = *this, bbox] {
+              if (auto* gui = Gui::get()) {
+                gui->zoomTo(bbox);
+              }
+              return self;
+            },
+    });
   }
 
   return actions;
