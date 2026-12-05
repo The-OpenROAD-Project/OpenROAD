@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <limits>
 #include <memory>
+#include <string>
 
 #include "odb/db.h"
 #include "parse.h"
@@ -471,7 +472,9 @@ uint32_t extDistRCTable::readRules_res2(Parser* parser,
                                         bool ignore,
                                         double dbFactor)
 {
-  parser->parseNextLine();
+  if (parser->parseNextLine() <= 0) {
+    return 0;
+  }
   uint32_t cnt = parser->getInt(2);
   cnt = std::max<uint32_t>(cnt, 32);
 
@@ -539,7 +542,9 @@ uint32_t extDistRCTable::readRules(Parser* parser,
                                    bool ignore,
                                    double dbFactor)
 {
-  parser->parseNextLine();
+  if (parser->parseNextLine() <= 0) {
+    return 0;
+  }
   uint32_t cnt = parser->getInt(2);
   cnt = std::max<uint32_t>(cnt, 32);
 
@@ -1341,9 +1346,14 @@ uint32_t extDistWidthRCTable::readRulesDiagUnder(Parser* parser,
     }
     Array1D<double>* dwTable = nullptr;
     Array1D<double>* ddTable = nullptr;
-    parser->parseNextLine();
+    if (parser->parseNextLine() <= 0) {
+      return 0;
+    }
     dwTable = parser->readDoubleArray("DIAG_WIDTH", 4);
-    parser->parseNextLine();
+    if (parser->parseNextLine() <= 0) {
+      delete dwTable;
+      return 0;
+    }
     ddTable = parser->readDoubleArray("DIAG_DIST", 4);
     uint32_t diagWidthCnt = dwTable->getCnt();
     uint32_t diagDistCnt = ddTable->getCnt();
@@ -2177,7 +2187,7 @@ extRCModel::extRCModel(uint32_t layerCnt, const char* name, utl::Logger* logger)
 {
   logger_ = logger;
   _layerCnt = layerCnt;
-  strcpy(_name, name);
+  snprintf(_name, sizeof(_name), "%s", name);
   _resOver = new extRCTable(true, layerCnt);
   _capOver = new extRCTable(true, layerCnt);
   _capUnder = new extRCTable(false, layerCnt);
@@ -2212,7 +2222,7 @@ extRCModel::extRCModel(const char* name, utl::Logger* logger)
 {
   logger_ = logger;
   _layerCnt = 0;
-  strcpy(_name, name);
+  snprintf(_name, sizeof(_name), "%s", name);
   _resOver = nullptr;
   _capOver = nullptr;
   _capUnder = nullptr;
@@ -2650,18 +2660,16 @@ FILE* extRCModel::openFile(const char* topDir,
                            const char* suffix,
                            const char* permissions)
 {
-  char filename[2048];
-
-  filename[0] = '\0';
+  std::string filename;
   if (topDir != nullptr) {
-    sprintf(filename, "%s/", topDir);
+    filename = std::string(topDir) + "/";
   }
-  strcat(filename, name);
+  filename += name;
   if (suffix != nullptr) {
-    strcat(filename, suffix);
+    filename += suffix;
   }
 
-  FILE* fp = fopen(filename, permissions);
+  FILE* fp = fopen(filename.c_str(), permissions);
   if (fp == nullptr) {
     logger_->info(RCX,
                   486,
@@ -3534,12 +3542,10 @@ uint32_t extRCModel::readRules(Parser* parser,
   uint32_t diagDistCnt = 0;
 
   if (diag && strcmp(ouKey, "DIAGUNDER") == 0 && _diagModel == 2) {
-    parser->parseNextLine();
-    if (parser->isKeyword(0, "DIAG_WIDTH")) {
+    if (parser->parseNextLine() > 0 && parser->isKeyword(0, "DIAG_WIDTH")) {
       diagWidthCnt = parser->getInt(3);
     }
-    parser->parseNextLine();
-    if (parser->isKeyword(0, "DIAG_DIST")) {
+    if (parser->parseNextLine() > 0 && parser->isKeyword(0, "DIAG_DIST")) {
       diagDistCnt = parser->getInt(3);
     }
   }

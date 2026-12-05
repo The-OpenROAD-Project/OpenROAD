@@ -1280,7 +1280,7 @@ bool extSpef::setInSpef(const char* filename, const bool onlyOpen)
     return true;
   }
 
-  strcpy(_inFile, filename);
+  snprintf(_inFile, sizeof(_inFile), "%s", filename);
 
   if (!onlyOpen) {
     _nodeParser = new Parser(logger_);
@@ -1297,7 +1297,7 @@ bool extSpef::setOutSpef(const char* filename)
     return true;
   }
 
-  strcpy(_outFile, filename);
+  snprintf(_outFile, sizeof(_outFile), "%s", filename);
 
   if (_gzipFlag) {
     char cmd[2048];

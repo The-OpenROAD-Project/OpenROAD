@@ -1327,12 +1327,10 @@ uint32_t extRCModel::readRules_v2(Parser* parser,
   uint32_t diagDistCnt = 0;
 
   if (diag && strcmp(ouKey, "DIAGUNDER") == 0 && _diagModel == 2) {
-    parser->parseNextLine();
-    if (parser->isKeyword(0, "DIAG_WIDTH")) {
+    if (parser->parseNextLine() > 0 && parser->isKeyword(0, "DIAG_WIDTH")) {
       diagWidthCnt = parser->getInt(3);
     }
-    parser->parseNextLine();
-    if (parser->isKeyword(0, "DIAG_DIST")) {
+    if (parser->parseNextLine() > 0 && parser->isKeyword(0, "DIAG_DIST")) {
       diagDistCnt = parser->getInt(3);
     }
   }

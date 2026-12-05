@@ -1321,29 +1321,13 @@ uint32_t extSpef::diffGndCap(dbNet* net,
   return capCnt;
 }
 
-bool extSpef::getFirstShape(dbNet* net, dbShape& s)
-{
-  dbWirePath path;
-  dbWirePathShape pshape;
-
-  dbWirePathItr pitr;
-  dbWire* wire = net->getWire();
-
-  bool status = false;
-  for (pitr.begin(wire); pitr.getNextPath(path);) {
-    pitr.getNextShape(pshape);
-    s = pshape.shape;
-    status = true;
-    break;
-  }
-  return status;
-}
-
 uint32_t extSpef::getNetLW(dbNet* net, uint32_t& w)
 {
   dbShape s;
-  if (!getFirstShape(net, s)) {
+  if (!extMain::getFirstShape(net, s)) {
     logger_->info(RCX, 267, "{} has no shapes!", net->getName().c_str());
+    w = 0;
+    return 0;
   }
   w = s.yMax() - s.yMin();
   const uint32_t len = s.xMax() - s.xMin();
