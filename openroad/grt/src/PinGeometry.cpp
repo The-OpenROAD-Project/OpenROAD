@@ -12,8 +12,98 @@
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "odb/geom_boost.h"
+#include "odb/isotropy.h"
 
 namespace grt {
+
+std::vector<odb::Rect> InstOutlines::find(odb::dbInst* inst)
+{
+  odb::dbMaster* master = inst->getMaster();
+  auto it = master_overlaps_.find(master);
+  if (it == master_overlaps_.end()) {
+    std::vector<odb::Rect> overlaps;
+    for (odb::dbBox* box : master->getObstructions()) {
+      // Via boxes have no layer.
+      odb::dbTechLayer* layer = box->getTechLayer();
+      if (layer != nullptr
+          && layer->getType() == odb::dbTechLayerType::OVERLAP) {
+        overlaps.push_back(box->getBox());
+      }
+    }
+    it = master_overlaps_.emplace(master, std::move(overlaps)).first;
+  }
+  if (it->second.empty()) {
+    return {inst->getBBox()->getBox()};
+  }
+  const odb::dbTransform transform = inst->getTransform();
+  std::vector<odb::Rect> outline = it->second;
+  for (odb::Rect& rect : outline) {
+    transform.apply(rect);
+  }
+  return outline;
+}
+
+std::vector<odb::Rect> findDieOutline(odb::dbBlock* block)
+{
+  const odb::Polygon die = block->getDieAreaPolygon();
+  if (die.isRect()) {
+    return {block->getDieArea()};
+  }
+  std::vector<odb::Rect> outline
+      = odb::geom::extractRectangles(odb::geom::toPolygonSet90(die));
+  if (outline.empty()) {
+    outline.push_back(block->getDieArea());
+  }
+  return outline;
+}
+
+// Returns where a ray from point toward edge leaves the union of outline.
+static int findExitCoordinate(const std::vector<odb::Rect>& outline,
+                              const odb::Point& point,
+                              const PinEdge edge)
+{
+  const odb::Orientation2D along
+      = (edge == PinEdge::north || edge == PinEdge::south) ? odb::vertical
+                                                           : odb::horizontal;
+  const odb::Orientation2D across = along.turn_90();
+  const bool forward = edge == PinEdge::north || edge == PinEdge::east;
+  const int offset = point.get(across);
+  int pos = point.get(along);
+  bool moved = true;
+  while (moved) {
+    moved = false;
+    for (const odb::Rect& rect : outline) {
+      if (offset < rect.low(across) || offset > rect.high(across)) {
+        continue;
+      }
+      if (forward && rect.low(along) <= pos && pos < rect.high(along)) {
+        pos = rect.high(along);
+        moved = true;
+      } else if (!forward && rect.low(along) < pos && pos <= rect.high(along)) {
+        pos = rect.low(along);
+        moved = true;
+      }
+    }
+  }
+  return pos;
+}
+
+// Returns where rays from box's center, clamped into outline, leave it.
+static odb::Rect findBoundsAround(const std::vector<odb::Rect>& outline,
+                                  const odb::Rect& box)
+{
+  const odb::Point center = box.center();
+  const odb::Rect nearest
+      = std::ranges::min(outline, {}, [&](const odb::Rect& rect) {
+          return odb::manhattanDistance(rect, center);
+        });
+  const odb::Point start = nearest.closestPtInside(center);
+  return odb::Rect(findExitCoordinate(outline, start, PinEdge::west),
+                   findExitCoordinate(outline, start, PinEdge::south),
+                   findExitCoordinate(outline, start, PinEdge::east),
+                   findExitCoordinate(outline, start, PinEdge::north));
+}
 
 // Returns the distance from box to edge of bounds.
 static int distanceToEdge(const odb::Rect& bounds,
@@ -35,9 +125,10 @@ static int distanceToEdge(const odb::Rect& bounds,
   return std::numeric_limits<int>::max();
 }
 
-bool isClosestEdge(const odb::Rect& bounds,
-                   const odb::Rect& box,
-                   const PinEdge edge)
+// Returns whether edge is one of the edges of bounds closest to box.
+static bool isClosestBoundsEdge(const odb::Rect& bounds,
+                                const odb::Rect& box,
+                                const PinEdge edge)
 {
   const int min_dist = std::min({
       distanceToEdge(bounds, box, PinEdge::north),
@@ -48,22 +139,29 @@ bool isClosestEdge(const odb::Rect& bounds,
   return distanceToEdge(bounds, box, edge) == min_dist;
 }
 
+bool isClosestEdge(const std::vector<odb::Rect>& outline,
+                   const odb::Rect& box,
+                   const PinEdge edge)
+{
+  return isClosestBoundsEdge(findBoundsAround(outline, box), box, edge);
+}
+
 // Returns the edge of bounds closest to box; ties favor north, south, east.
 static PinEdge findClosestEdge(const odb::Rect& bounds, const odb::Rect& box)
 {
-  if (isClosestEdge(bounds, box, PinEdge::north)) {
+  if (isClosestBoundsEdge(bounds, box, PinEdge::north)) {
     return PinEdge::north;
   }
-  if (isClosestEdge(bounds, box, PinEdge::south)) {
+  if (isClosestBoundsEdge(bounds, box, PinEdge::south)) {
     return PinEdge::south;
   }
-  if (isClosestEdge(bounds, box, PinEdge::east)) {
+  if (isClosestBoundsEdge(bounds, box, PinEdge::east)) {
     return PinEdge::east;
   }
   return PinEdge::west;
 }
 
-PinEdge findPinEdge(const odb::Rect& bounds,
+PinEdge findPinEdge(const std::vector<odb::Rect>& outline,
                     const std::vector<odb::Rect>& boxes)
 {
   int n_count = 0;
@@ -71,7 +169,7 @@ PinEdge findPinEdge(const odb::Rect& bounds,
   int e_count = 0;
   int w_count = 0;
   for (const odb::Rect& box : boxes) {
-    const PinEdge edge = findClosestEdge(bounds, box);
+    const PinEdge edge = findClosestEdge(findBoundsAround(outline, box), box);
     if (edge == PinEdge::north) {
       n_count += 1;
     } else if (edge == PinEdge::south) {
@@ -97,7 +195,7 @@ PinEdge findPinEdge(const odb::Rect& bounds,
   return PinEdge::west;
 }
 
-PinEdge findITermEdge(odb::dbITerm* iterm)
+PinEdge findITermEdge(odb::dbITerm* iterm, InstOutlines& outlines)
 {
   odb::dbInst* inst = iterm->getInst();
   const odb::dbTransform transform = inst->getTransform();
@@ -115,7 +213,7 @@ PinEdge findITermEdge(odb::dbITerm* iterm)
       boxes.push_back(rect);
     }
   }
-  return findPinEdge(inst->getBBox()->getBox(), boxes);
+  return findPinEdge(outlines.find(inst), boxes);
 }
 
 int coordinateTowardEdge(const PinEdge edge, const odb::Point& point)

@@ -734,7 +734,8 @@ AccessPoint GridGraph::selectAccessPoint(
 // Keeps a pad or macro pin's APs closest to its edge; aps must not be empty.
 static void keepAccessPointsClosestToEdge(const GRNet* net,
                                           const int pin_idx,
-                                          std::vector<AccessPoint>& aps)
+                                          std::vector<AccessPoint>& aps,
+                                          InstOutlines& inst_outlines)
 {
   const auto it = net->getITermsByPinIndex().find(pin_idx);
   if (it == net->getITermsByPinIndex().end()) {
@@ -745,7 +746,7 @@ static void keepAccessPointsClosestToEdge(const GRNet* net,
   if (!master->isPad() && !master->isBlock()) {
     return;
   }
-  const PinEdge edge = findITermEdge(iterm);
+  const PinEdge edge = findITermEdge(iterm, inst_outlines);
   auto toward_edge = [edge](const AccessPoint& ap) {
     return coordinateTowardEdge(edge, {ap.point.x(), ap.point.y()});
   };
@@ -773,7 +774,7 @@ std::vector<int> GridGraph::findODBAccessPoints(
       pins_without_aps.push_back(pin_idx);
       return;
     }
-    keepAccessPointsClosestToEdge(net, pin_idx, aps_on_grid);
+    keepAccessPointsClosestToEdge(net, pin_idx, aps_on_grid, inst_outlines_);
     const AccessPoint selected_ap = selectAccessPoint(aps_on_grid);
     IntervalT& layers = selected_access_points[selected_ap.point];
     layers = layers.unionWith(selected_ap.layers);

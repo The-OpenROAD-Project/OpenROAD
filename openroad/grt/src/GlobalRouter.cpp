@@ -88,6 +88,7 @@ GlobalRouter::GlobalRouter(utl::Logger* logger,
       cugr_(nullptr),
       grid_origin_(0, 0),
       groute_renderer_(nullptr),
+      inst_outlines_(std::make_unique<InstOutlines>()),
       grid_(new Grid),
       infinite_capacity_(false),
       adjustment_(0.0),
@@ -157,6 +158,7 @@ void GlobalRouter::clear()
     delete net;
   }
   db_net_map_.clear();
+  inst_outlines_->clear();
   routing_tracks_.clear();
   routing_layers_.clear();
   grid_->clear();
@@ -3344,6 +3346,7 @@ void GlobalRouter::initGridAndNets()
     delete net;
   }
   db_net_map_.clear();
+  inst_outlines_->clear();
   if (getMaxRoutingLayer() == -1) {
     setMaxRoutingLayer(computeMaxRoutingLayer());
   }
@@ -6133,7 +6136,8 @@ void GlobalRouter::makeItermPins(Net* net,
             pin_pos,
             pin_layers,
             pin_boxes,
-            (connected_to_pad || connected_to_macro));
+            (connected_to_pad || connected_to_macro),
+            *inst_outlines_);
 
     net->addPin(pin);
   }
