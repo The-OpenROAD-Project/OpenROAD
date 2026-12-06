@@ -1388,7 +1388,8 @@ uint32_t extSpef::endNet(dbNet* net, const uint32_t resCnt)
     diffNetRes(net);
   }
 
-  // A diff (or a calibration) must not renumber the extracted cap nodes.
+  // A diff must not renumber the extracted cap nodes. A calibration is a diff
+  // too (it always sets _diff), so this covers it.
   if (!_noCapNumCollapse && !_diff) {
     net->collapseInternalCapNum(_capNodeFile);
   }
@@ -2005,8 +2006,9 @@ uint32_t extSpef::readDNet(const uint32_t debug)
     if (!(_testParsing || _statsOnly) && _rRun == 1 && !_extracted) {
       _d_corner_net->getCapNodes().reverse();
     }
-    // A diff (or a calibration) reads against the extracted db and creates no
-    // cc segs, so there is no read order to restore.
+    // A diff reads against the extracted db and creates no cc segs, so there is
+    // no read order to restore. A calibration is a diff too (it always sets
+    // _diff).
     if ((!_testParsing) && (!_statsOnly) && _rRun == 1 && !_diff) {
       _d_corner_net->reverseCCSegs();
     }
