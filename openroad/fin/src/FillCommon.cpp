@@ -145,6 +145,16 @@ Polygon90Set collectNonFillShapes(dbBlock* block,
     }
   }
 
+  for (auto* term : block->getBTerms()) {
+    for (auto* pin : term->getBPins()) {
+      for (auto* box : pin->getBoxes()) {
+        if (box->getTechLayer() == layer) {
+          non_fill.insert(
+              makeRect(box->xMin(), box->yMin(), box->xMax(), box->yMax()));
+        }
+      }
+    }
+  }
   for (auto obstruction : block->getObstructions()) {
     auto* box = obstruction->getBBox();
     if (include_fill_obstructions && obstruction->isFillObstruction()
@@ -415,32 +425,43 @@ FillLayerConfigs loadFillRules(const char* filename,
                                dbTech* tech,
                                utl::Logger* logger)
 {
-  pt::ptree tree;
-  pt::read_json(filename, tree);
-  FillLayerConfigs result;
-  const int dbu = tech->getDbUnitsPerMicron();
-  for (const auto& [unused, layer] : tree.get_child("layers")) {
-    const FillLayerConfig config = readLayer(layer, dbu);
-    const auto names = layer.get_child_optional("names");
-    if (names) {
-      for (const auto& [unused_name, name] : *names) {
-        auto* tech_layer = tech->findLayer(name.data().c_str());
+  try {
+    pt::ptree tree;
+    pt::read_json(filename, tree);
+    FillLayerConfigs result;
+    const int dbu = tech->getDbUnitsPerMicron();
+    for (const auto& [unused, layer] : tree.get_child("layers")) {
+      const FillLayerConfig config = readLayer(layer, dbu);
+      const auto names = layer.get_child_optional("names");
+      if (names) {
+        for (const auto& [unused_name, name] : *names) {
+          auto* tech_layer = tech->findLayer(name.data().c_str());
+          if (tech_layer == nullptr) {
+            logger->error(
+                FIN, 1, "Layer {} in names was not found.", name.data());
+          }
+          result[tech_layer] = config;
+        }
+      } else {
+        const auto name = layer.get<std::string>("name");
+        auto* tech_layer = tech->findLayer(name.c_str());
         if (tech_layer == nullptr) {
-          logger->error(
-              FIN, 1, "Layer {} in names was not found.", name.data());
+          logger->error(FIN, 2, "Layer {} not found.", name);
         }
         result[tech_layer] = config;
       }
-    } else {
-      const auto name = layer.get<std::string>("name");
-      auto* tech_layer = tech->findLayer(name.c_str());
-      if (tech_layer == nullptr) {
-        logger->error(FIN, 2, "Layer {} not found.", name);
-      }
-      result[tech_layer] = config;
     }
+    return result;
+  } catch (const std::invalid_argument& error) {
+    logger->error(
+        FIN, 39, "Invalid fill rules in '{}': {}", filename, error.what());
+  } catch (const pt::ptree_error& error) {
+    logger->error(FIN,
+                  40,
+                  "Cannot read fill rules from '{}': {}",
+                  filename,
+                  error.what());
   }
-  return result;
 }
 
 std::vector<Rectangle> makeFillCandidates(const Polygon90Set& area,
@@ -472,25 +493,6 @@ double rectangleArea(const Rectangle& rectangle)
   return (static_cast<double>(xh(rectangle)) - xl(rectangle))
          * (static_cast<double>(yh(rectangle)) - yl(rectangle));
 }
-std::vector<Rectangle> selectFillCandidates(
-    const std::vector<Rectangle>& candidates,
-    const double target_area)
-{
-  if (!std::isfinite(target_area) || target_area < 0) {
-    throw std::invalid_argument("Invalid fill selection budget.");
-  }
-  std::vector<Rectangle> selected;
-  double placed = 0.0;
-  for (const auto& candidate : candidates) {
-    const double area = rectangleArea(candidate);
-    if (placed + area <= target_area) {
-      selected.push_back(candidate);
-      placed += area;
-    }
-  }
-  return selected;
-}
-
 void forEachFillTile(const size_t count,
                      const int num_threads,
                      const std::function<void(size_t)>& task)

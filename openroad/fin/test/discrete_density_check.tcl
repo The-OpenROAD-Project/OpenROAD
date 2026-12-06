@@ -29,9 +29,11 @@ foreach {args expected} {
   {-window_size 50} FIN-0025
   {-window_size 50 -resolution 4 -report unused.json} STA-0562
   {-window_size 50 -resolution 4 -layers unknown_layer} FIN-0027
-  {-window_size 50 -resolution 4 -area {10 10 200 200}} STA-0562
-  {-window_size 50 -resolution 4 -num_threads 0} {thread count must be positive}
-  {-window_size 50 -resolution 4 -min_density 0.8 -max_density 0.2} {Density bounds}
+  {-window_size 50 -resolution 4 -area {10 10 200}} FIN-0037
+  {-window_size 50 -resolution 4 -num_threads 0} FIN-0037
+  {-window_size 50 -resolution 4 -min_density 0.8 -max_density 0.2} FIN-0037
+  {-window_size 0 -resolution 4} FIN-0037
+  {-window_size 50 -resolution 0} FIN-0037
   {-window_size 500 -resolution 4} FIN-0024
 } {
   if {
@@ -42,4 +44,6 @@ foreach {args expected} {
   }
 }
 discrete_density_check -window_size 50 -resolution 4
+set die_area [ord::get_die_area]
+discrete_density_check -window_size 50 -resolution 4 -layers {met2} -area $die_area
 puts "pass"

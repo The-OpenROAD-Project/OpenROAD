@@ -11,7 +11,8 @@ lp_fill -rules [file join $fin_test_dir fill.json] \
   -objective min_fill -solver glop -solver_threads 1 -num_threads 1 \
   -window_size 50 -resolution 4 \
   -min_density 0.10 -max_density 0.70 \
-  -min_tile_density 0.10 -max_tile_density 0.70
+  -min_tile_density 0.10 -max_tile_density 0.70 \
+  -area [ord::get_core_area]
 
 set def_file [make_result_file $test_name.def]
 write_def $def_file

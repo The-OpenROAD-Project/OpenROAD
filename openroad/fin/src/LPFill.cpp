@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -76,6 +77,16 @@ void validateProblem(const FillLPProblem& problem)
   }
 }
 
+double tileFillUpperBound(const FillLPProblem& problem,
+                          const LPFillOptions& options,
+                          const size_t tile)
+{
+  return std::min(problem.capacities[tile],
+                  std::max(options.max_tile_density * problem.tile_areas[tile]
+                               - problem.metal_areas[tile],
+                           0.0));
+}
+
 MPVariable* makeTileFillVariable(MPSolver& solver,
                                  const FillLPProblem& problem,
                                  const size_t tile,
@@ -87,21 +98,14 @@ MPVariable* makeTileFillVariable(MPSolver& solver,
       = std::max(options.min_tile_density * problem.tile_areas[tile]
                      - problem.metal_areas[tile],
                  0.0);
-  const double lower = std::min(requested, problem.capacities[tile]);
-  double upper = problem.capacities[tile];
-  if (options.max_tile_density < 1.0) {
-    upper
-        = std::min(upper,
-                   std::max(options.max_tile_density * problem.tile_areas[tile]
-                                - problem.metal_areas[tile],
-                            0.0));
-  }
+  const double upper = tileFillUpperBound(problem, options, tile);
+  const double lower = std::min(requested, upper);
   solution.relaxed_tiles += lower < requested;
   return solver.MakeNumVar(
       lower / scale, upper / scale, "fill_" + std::to_string(tile));
 }
 
-void addWindowConstraints(MPSolver& solver,
+bool addWindowConstraints(MPSolver& solver,
                           const FillLPProblem& problem,
                           const size_t window_index,
                           const LPFillOptions& options,
@@ -114,16 +118,29 @@ void addWindowConstraints(MPSolver& solver,
   double area = 0.0;
   double metal = 0.0;
   double capacity = 0.0;
+  double tile_minimum = 0.0;
   for (const size_t tile : window.tiles) {
     area += problem.tile_areas[tile];
     metal += problem.metal_areas[tile];
-    capacity += problem.capacities[tile];
+    capacity += tileFillUpperBound(problem, options, tile);
+    tile_minimum += fills[tile]->lb();
   }
   const double requested = std::max(options.min_density * area - metal, 0.0);
   const double lower = std::min(requested, capacity);
   const double upper = metal > options.max_density * area
                            ? solver.infinity()
                            : (options.max_density * area - metal) / scale;
+  if (tile_minimum > upper + 1e-9) {
+    std::ostringstream message;
+    message << "Conflicting density bounds in window " << window_index
+            << ": tile lower bounds require at least " << tile_minimum * scale
+            << " DBU^2 of fill, but -max_density " << options.max_density
+            << " permits only " << upper * scale
+            << " DBU^2. Reduce -min_tile_density (currently "
+            << options.min_tile_density << ") or increase -max_density.";
+    solution.status = message.str();
+    return false;
+  }
   MPConstraint* bounds = solver.MakeRowConstraint(
       lower / scale, upper, "window_" + std::to_string(window_index));
   MPConstraint* objective_bound = nullptr;
@@ -145,6 +162,7 @@ void addWindowConstraints(MPSolver& solver,
     solution.relaxed_minimums.push_back(
         {window_index, (metal + lower) / area, requested, capacity});
   }
+  return true;
 }
 
 struct LayerCandidates
@@ -198,17 +216,6 @@ LayerCandidates prepareLayer(odb::dbBlock* block,
   return result;
 }
 
-std::vector<std::vector<Rectangle>> selectLayer(const LayerCandidates& layer,
-                                                const FillLPSolution& solution,
-                                                const LPFillOptions& options)
-{
-  std::vector<std::vector<Rectangle>> selected(layer.candidates.size());
-  forEachFillTile(selected.size(), options.num_threads, [&](const size_t i) {
-    selected[i]
-        = selectFillCandidates(layer.candidates[i], solution.fill_areas[i]);
-  });
-  return selected;
-}
 struct PlacedLayer
 {
   std::vector<double> metal_areas;
@@ -310,7 +317,7 @@ void reportLayerFill(utl::Logger* logger,
     logger->warn(utl::FIN,
                  15,
                  "Layer {}: {} of {} window lower bounds are limited by "
-                 "candidate capacity; "
+                 "candidate capacity or tile density upper bounds; "
                  "requested minimum density is {:.6f}.",
                  layer->getConstName(),
                  solution.relaxed_windows,
@@ -355,6 +362,86 @@ void reportLayerFill(utl::Logger* logger,
 }
 
 }  // namespace
+
+std::vector<std::vector<Rectangle>> selectLPFillCandidates(
+    const FillLPProblem& problem,
+    const std::vector<std::vector<Rectangle>>& candidates,
+    const std::vector<double>& targets,
+    const LPFillOptions& options)
+{
+  const size_t count = candidates.size();
+  std::vector<std::vector<Rectangle>> selected(count);
+  std::vector<std::vector<size_t>> remaining(count);
+  std::vector<double> placed(count, 0.0);
+  forEachFillTile(count, options.num_threads, [&](const size_t tile) {
+    for (size_t i = 0; i < candidates[tile].size(); ++i) {
+      const double area = rectangleArea(candidates[tile][i]);
+      if (placed[tile] + area <= targets[tile]) {
+        selected[tile].push_back(candidates[tile][i]);
+        placed[tile] += area;
+      } else {
+        remaining[tile].push_back(i);
+      }
+    }
+  });
+  std::vector<std::vector<size_t>> tile_windows(count);
+  std::vector<double> window_metal(problem.windows.size(), 0.0);
+  std::vector<double> window_min(problem.windows.size(), 0.0);
+  std::vector<double> window_max(problem.windows.size(), 0.0);
+  for (size_t w = 0; w < problem.windows.size(); ++w) {
+    double area = 0.0;
+    double original = 0.0;
+    for (const size_t tile : problem.windows[w].tiles) {
+      tile_windows[tile].push_back(w);
+      area += problem.tile_areas[tile];
+      original += problem.metal_areas[tile];
+      window_metal[w] += problem.metal_areas[tile] + placed[tile];
+    }
+    window_min[w] = options.min_density * area;
+    window_max[w] = std::max(original, options.max_density * area);
+  }
+  // Repair tile minima first so window repair accounts for those additions.
+  for (const bool tile_only : {true, false}) {
+    for (size_t tile = 0; tile < count; ++tile) {
+      const double tile_min
+          = options.min_tile_density * problem.tile_areas[tile];
+      const double tile_max
+          = std::max(problem.metal_areas[tile],
+                     options.max_tile_density * problem.tile_areas[tile]);
+      std::erase_if(remaining[tile], [&](const size_t i) {
+        const double metal = problem.metal_areas[tile] + placed[tile];
+        const bool needed = tile_only
+                                ? metal < tile_min
+                                : std::any_of(
+                                      tile_windows[tile].begin(),
+                                      tile_windows[tile].end(),
+                                      [&](const size_t w) {
+                                        return window_metal[w] < window_min[w];
+                                      });
+        if (!needed) {
+          return false;
+        }
+        const auto& candidate = candidates[tile][i];
+        const double area = rectangleArea(candidate);
+        if (metal + area > tile_max
+            || std::any_of(tile_windows[tile].begin(),
+                           tile_windows[tile].end(),
+                           [&](const size_t w) {
+                             return window_metal[w] + area > window_max[w];
+                           })) {
+          return false;
+        }
+        selected[tile].push_back(candidate);
+        placed[tile] += area;
+        for (const size_t w : tile_windows[tile]) {
+          window_metal[w] += area;
+        }
+        return true;
+      });
+    }
+  }
+  return selected;
+}
 
 void validateLPFillOptions(const LPFillOptions& options)
 {
@@ -420,8 +507,10 @@ FillLPSolution solveFillLP(const FillLPProblem& problem,
                             ? solver->MakeNumVar(0.0, 1.0, "minimum_density")
                             : nullptr;
   for (size_t i = 0; i < problem.windows.size(); ++i) {
-    addWindowConstraints(
-        *solver, problem, i, options, fills, minimum, scale, solution);
+    if (!addWindowConstraints(
+            *solver, problem, i, options, fills, minimum, scale, solution)) {
+      return solution;
+    }
   }
   auto* objective = solver->MutableObjective();
   if (minimum != nullptr) {
@@ -459,16 +548,17 @@ void LPFill::fill(const LPFillOptions& options)
     logger_->error(utl::FIN, 11, "lp_fill requires a loaded design.");
   }
   auto* block = db_->getChip()->getBlock();
-  const auto core = block->getCoreArea();
-  const auto grid_config = makeDensityGridConfig(db_->getTech(),
-                                                 core,
-                                                 options.window_size,
-                                                 options.resolution,
-                                                 "lp_fill",
-                                                 "core",
-                                                 logger_);
+  const auto area = resolveFillArea(block, options.area);
+  const auto grid_config
+      = makeDensityGridConfig(db_->getTech(),
+                              area,
+                              options.window_size,
+                              options.resolution,
+                              "lp_fill",
+                              options.area.empty() ? "core" : "specified area",
+                              logger_);
   const FillGrid grid(
-      core,
+      area,
       odb::Point(grid_config.window_size, grid_config.window_size),
       odb::Point(grid_config.tile_size, grid_config.tile_size));
   const auto layers
@@ -485,7 +575,7 @@ void LPFill::fill(const LPFillOptions& options)
       const auto it = layers.find(layer);
       if (it != layers.end()) {
         auto config = it->second;
-        config.non_opc.pattern_origin = block->getCoreArea().ll();
+        config.non_opc.pattern_origin = area.ll();
         fillLayer(block, layer, grid, config, options, created);
       }
     }
@@ -525,7 +615,8 @@ void LPFill::fillLayer(odb::dbBlock* block,
                    layer->getConstName(),
                    solution.status);
   }
-  const auto selected = selectLayer(candidates, solution, options);
+  const auto selected = selectLPFillCandidates(
+      candidates.problem, candidates.candidates, solution.fill_areas, options);
   const auto placed = insertLayerFills(block,
                                        layer,
                                        selected,
@@ -536,6 +627,17 @@ void LPFill::fillLayer(odb::dbBlock* block,
       = summarizeFillDensity(grid.windowDensities(placed.metal_areas),
                              options.min_density,
                              options.max_density);
+  if (summary.below_minimum != 0) {
+    logger_->warn(utl::FIN,
+                  35,
+                  "Layer {}: {} of {} windows remain below the requested "
+                  "minimum density after discrete fill repair. Remaining "
+                  "candidates cannot be added without exceeding tile or window "
+                  "maximum densities, or candidate capacity is exhausted.",
+                  layer->getConstName(),
+                  summary.below_minimum,
+                  grid.windows().size());
+  }
   const auto before_summary = summarizeFillDensity(
       grid.windowDensities(candidates.problem.metal_areas),
       options.min_density,

@@ -2,7 +2,6 @@
 # Copyright (c) 2025, The OpenROAD Authors
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
-load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("//bazel:python_wrap_cc.bzl", "python_wrap_cc", "python_wrap_library")
 load("//bazel:tcl_encode_or.bzl", "tcl_encode")
 load("//bazel:tcl_wrap_cc.bzl", "tcl_wrap_cc")
@@ -101,10 +100,10 @@ python_wrap_cc(
 filegroup(
     name = "doc_files",
     srcs = [
-        "Discrete and Continuous.png",
         "README.md",
-        "Window and Tile Definitions.png",
+        "discrete_and_continuous.png",
         "src/finale.tcl",
+        "window_and_tile_definitions.png",
     ],
     visibility = ["//openroad/fin/test:__pkg__"],
 )
@@ -122,20 +121,22 @@ python_wrap_library(
     deps = [":fin"],
 )
 
-cc_test(
-    name = "fill_grid_test",
-    srcs = [
+cc_library(
+    name = "fin_internal",
+    testonly = True,
+    hdrs = [
+        "src/DensityFill.h",
         "src/FillCheck.h",
         "src/FillCommon.h",
+        "src/LPFill.h",
         "src/polygon.h",
-        "//openroad/fin/test:FillGridTest.cpp",
     ],
+    strip_include_prefix = "src",
+    visibility = ["//openroad/fin/test:__pkg__"],
     deps = [
         ":fin",
         "//openroad/odb/src/db",
         "//openroad/utl",
         "@boost.polygon",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
     ],
 )

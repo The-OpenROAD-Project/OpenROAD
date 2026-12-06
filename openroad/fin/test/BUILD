@@ -1,3 +1,4 @@
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 
 # SPDX-License-Identifier: BSD-3-Clause
@@ -6,11 +7,6 @@ load("//test:regression.bzl", "doc_check_test", "regression_test")
 
 package(features = ["layering_check"])
 
-exports_files(
-    ["FillGridTest.cpp"],
-    visibility = ["//openroad/fin:__pkg__"],
-)
-
 COMPULSORY_TESTS = [
     "gcd_fill",
 ]
@@ -18,6 +14,10 @@ COMPULSORY_TESTS = [
 PASSFAIL_TESTS = [
     "continuous_density_check",
     "discrete_density_check",
+    "density_fill_obstruction",
+]
+
+MANUAL_TESTS = [
     "density_fill_obstruction",
 ]
 
@@ -78,10 +78,10 @@ filegroup(
 [
     regression_test(
         name = test_name,
-        check_log = test_name in COMPULSORY_TESTS,
-        check_passfail = test_name not in COMPULSORY_TESTS,
+        check_log = test_name in COMPULSORY_TESTS + GCD_DENSITY_TESTS,
+        check_passfail = test_name not in COMPULSORY_TESTS + GCD_DENSITY_TESTS,
         data = [":" + test_name + "_resources"],
-        tags = ["manual"] if test_name in PASSFAIL_TESTS else [],
+        tags = ["manual"] if test_name in MANUAL_TESTS else [],
         visibility = ["//visibility:public"],
     )
     for test_name in ALL_TESTS
@@ -99,4 +99,19 @@ doc_check_test(
         "//openroad/fin:messages_txt",
     ],
     visibility = ["//visibility:public"],
+)
+
+cc_test(
+    name = "fill_grid_test",
+    size = "small",
+    srcs = ["FillGridTest.cpp"],
+    deps = [
+        "//openroad/fin",
+        "//openroad/fin:fin_internal",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
+        "@boost.polygon",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )

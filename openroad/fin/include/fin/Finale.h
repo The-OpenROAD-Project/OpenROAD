@@ -14,6 +14,8 @@ namespace fin {
 
 struct LPFillOptions
 {
+  std::vector<double>
+      area;  // Optional micron coordinates; empty selects the core.
   std::string rules_file;
   std::string objective = "min_fill";
   std::string solver = "glop";
@@ -29,6 +31,8 @@ struct LPFillOptions
 
 struct DiscreteDensityCheckOptions
 {
+  std::vector<double>
+      area;  // Optional micron coordinates; empty selects the core.
   double window_size = 50.0;
   int resolution = 4;
   int num_threads = 1;
@@ -39,6 +43,8 @@ struct DiscreteDensityCheckOptions
 
 struct ContinuousDensityCheckOptions
 {
+  std::vector<double>
+      area;  // Optional micron coordinates; empty selects the core.
   double window_size = 50.0;
   std::vector<std::string> layers;
 };

@@ -10,6 +10,7 @@
 %include "../../Exception.i"
 %include <std_string.i>
 %include <std_vector.i>
+%template(FinAreaCoordinates) std::vector<double>;
 %template(FinLayerNames) std::vector<std::string>;
 
 %inline %{
@@ -40,9 +41,11 @@ lp_fill_cmd(const char* rules_filename,
             double min_density,
             double max_density,
             double min_tile_density,
-            double max_tile_density)
+            double max_tile_density,
+            const std::vector<double>& area)
 {
   fin::LPFillOptions options;
+  options.area = area;
   options.rules_file = rules_filename;
   options.objective = objective;
   options.solver = solver;
@@ -63,9 +66,11 @@ discrete_density_check_cmd(double window_size,
                            int num_threads,
                            const std::vector<std::string>& layers,
                            double min_density,
-                           double max_density)
+                           double max_density,
+                           const std::vector<double>& area)
 {
   fin::DiscreteDensityCheckOptions options;
+  options.area = area;
   options.window_size = window_size;
   options.resolution = resolution;
   options.num_threads = num_threads;
@@ -77,9 +82,11 @@ discrete_density_check_cmd(double window_size,
 
 void
 continuous_density_check_cmd(double window_size,
-                             const std::vector<std::string>& layers)
+                             const std::vector<std::string>& layers,
+                             const std::vector<double>& area)
 {
   fin::ContinuousDensityCheckOptions options;
+  options.area = area;
   options.window_size = window_size;
   options.layers = layers;
   ord::OpenRoad::openRoad()->getFinale()->continuousDensityCheck(options);

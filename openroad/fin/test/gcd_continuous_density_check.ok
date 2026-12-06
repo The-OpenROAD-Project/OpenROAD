@@ -1,12 +1,28 @@
+[INFO ODB-0227] LEF file: sky130hd/sky130hd.tlef, created 13 layers, 25 vias
+[INFO ODB-0227] LEF file: sky130hd/sky130_fd_sc_hd_merged.lef, created 437 library cells
 before_fill
+[INFO ODB-0127] Reading DEF file: gcd_prefill.def
+[INFO ODB-0128] Design: gcd
+[INFO ODB-0130]     Created 54 pins.
+[INFO ODB-0131]     Created 9109 components and 19386 component-terminals.
+[INFO ODB-0132]     Created 2 special nets and 18218 connections.
+[INFO ODB-0133]     Created 383 nets and 1168 connections.
+[INFO ODB-0134] Finished DEF file: gcd_prefill.def
 [INFO FIN-0034] Continuous density: layer=met1, min=17.2800%, max=33.6976%, range=16.4176 pp.
 [INFO FIN-0034] Continuous density: layer=met2, min=0.6154%, max=9.3201%, range=8.7047 pp.
 [INFO FIN-0034] Continuous density: layer=met3, min=0.5631%, max=3.5270%, range=2.9639 pp.
 [INFO FIN-0034] Continuous density: layer=met4, min=9.2826%, max=12.8000%, range=3.5174 pp.
 [INFO FIN-0034] Continuous density: layer=met5, min=5.4112%, max=12.8000%, range=7.3888 pp.
 after_fill
+[INFO ODB-0127] Reading DEF file: gcd_lp_min_fill.defok
+[INFO ODB-0128] Design: gcd
+[INFO ODB-0130]     Created 54 pins.
+[INFO ODB-0131]     Created 9109 components and 19386 component-terminals.
+[INFO ODB-0132]     Created 2 special nets and 18218 connections.
+[INFO ODB-0133]     Created 383 nets and 1168 connections.
+[INFO ODB-0134] Finished DEF file: gcd_lp_min_fill.defok
 [INFO FIN-0034] Continuous density: layer=met1, min=17.2800%, max=33.6976%, range=16.4176 pp.
-[INFO FIN-0034] Continuous density: layer=met2, min=6.8781%, max=15.9034%, range=9.0252 pp.
-[INFO FIN-0034] Continuous density: layer=met3, min=7.0139%, max=13.2155%, range=6.2016 pp.
-[INFO FIN-0034] Continuous density: layer=met4, min=9.2826%, max=14.4512%, range=5.1686 pp.
-[INFO FIN-0034] Continuous density: layer=met5, min=7.0144%, max=14.2400%, range=7.2256 pp.
+[INFO FIN-0034] Continuous density: layer=met2, min=7.5990%, max=17.0490%, range=9.4500 pp.
+[INFO FIN-0034] Continuous density: layer=met3, min=8.6025%, max=15.6615%, range=7.0590 pp.
+[INFO FIN-0034] Continuous density: layer=met4, min=9.2826%, max=15.5554%, range=6.2728 pp.
+[INFO FIN-0034] Continuous density: layer=met5, min=8.6176%, max=17.6869%, range=9.0693 pp.

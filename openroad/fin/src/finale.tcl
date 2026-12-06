@@ -50,13 +50,14 @@ sta::define_cmd_args "lp_fill" {
   [-max_density density]
   [-min_tile_density density]
   [-max_tile_density density]
+  [-area {lx ly ux uy}]
 }
 
 proc lp_fill { args } {
   sta::parse_key_args "lp_fill" args \
     keys {-rules -objective -solver -solver_threads -num_threads
       -window_size -resolution -min_density -max_density
-      -min_tile_density -max_tile_density} flags {}
+      -min_tile_density -max_tile_density -area} flags {}
   sta::check_argc_eq0 "lp_fill" $args
 
   foreach key {-rules -objective -window_size -resolution} {
@@ -67,7 +68,7 @@ proc lp_fill { args } {
   foreach {key value} {
     -solver glop -solver_threads 1 -num_threads 1
     -min_density 0.20 -max_density 0.70
-    -min_tile_density 0.0 -max_tile_density 1.0
+    -min_tile_density 0.0 -max_tile_density 1.0 -area {}
   } {
     if { ![info exists keys($key)] } {
       set keys($key) $value
@@ -77,7 +78,7 @@ proc lp_fill { args } {
     $keys(-solver_threads) $keys(-num_threads) \
     $keys(-window_size) $keys(-resolution) \
     $keys(-min_density) $keys(-max_density) \
-    $keys(-min_tile_density) $keys(-max_tile_density)
+    $keys(-min_tile_density) $keys(-max_tile_density) $keys(-area)
 }
 
 sta::define_cmd_args "discrete_density_check" {
@@ -87,12 +88,13 @@ sta::define_cmd_args "discrete_density_check" {
   [-min_density density]
   [-max_density density]
   [-num_threads threads]
+  [-area {lx ly ux uy}]
 }
 
 proc discrete_density_check { args } {
   sta::parse_key_args "discrete_density_check" args \
     keys {-window_size -resolution -layers -min_density -max_density
-      -num_threads} flags {}
+      -num_threads -area} flags {}
   sta::check_argc_eq0 "discrete_density_check" $args
   foreach key {-window_size -resolution} {
     if { ![info exists keys($key)] } {
@@ -100,7 +102,7 @@ proc discrete_density_check { args } {
     }
   }
   foreach {key value} {
-    -layers {} -min_density 0.20 -max_density 0.70 -num_threads 1
+    -layers {} -min_density 0.20 -max_density 0.70 -num_threads 1 -area {}
   } {
     if { ![info exists keys($key)] } {
       set keys($key) $value
@@ -108,17 +110,18 @@ proc discrete_density_check { args } {
   }
   fin::discrete_density_check_cmd $keys(-window_size) $keys(-resolution) \
     $keys(-num_threads) $keys(-layers) \
-    $keys(-min_density) $keys(-max_density)
+    $keys(-min_density) $keys(-max_density) $keys(-area)
 }
 
 sta::define_cmd_args "continuous_density_check" {
   -window_size size
   [-layers layer_names]
+  [-area {lx ly ux uy}]
 }
 
 proc continuous_density_check { args } {
   sta::parse_key_args "continuous_density_check" args \
-    keys {-window_size -layers} flags {}
+    keys {-window_size -layers -area} flags {}
   sta::check_argc_eq0 "continuous_density_check" $args
   if { ![info exists keys(-window_size)] } {
     utl::error FIN 32 "The -window_size argument must be specified."
@@ -126,5 +129,8 @@ proc continuous_density_check { args } {
   if { ![info exists keys(-layers)] } {
     set keys(-layers) {}
   }
-  fin::continuous_density_check_cmd $keys(-window_size) $keys(-layers)
+  if { ![info exists keys(-area)] } {
+    set keys(-area) {}
+  }
+  fin::continuous_density_check_cmd $keys(-window_size) $keys(-layers) $keys(-area)
 }

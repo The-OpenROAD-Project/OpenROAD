@@ -38,6 +38,22 @@ int densityWindowDbu(const double microns, const int dbu)
   return static_cast<int>(value);
 }
 
+std::vector<int> windowOrigins(const int low,
+                               const int high,
+                               const int size,
+                               const int step)
+{
+  std::vector<int> origins;
+  for (int64_t origin = low; origin + size <= high; origin += step) {
+    origins.push_back(origin);
+  }
+  const int last = high - size;
+  if (origins.back() != last) {
+    origins.push_back(last);
+  }
+  return origins;
+}
+
 std::vector<int> makeEdges(const int low,
                            const int high,
                            const int size,
@@ -45,7 +61,8 @@ std::vector<int> makeEdges(const int low,
 {
   if (low >= high || size <= 0 || step <= 0 || int64_t{low} + size > high) {
     throw std::invalid_argument(
-        "Positive density windows and steps must fit inside the core.");
+        "Positive density windows and steps must fit inside the selected "
+        "area.");
   }
   if (size % step != 0) {
     throw std::invalid_argument(
@@ -56,6 +73,10 @@ std::vector<int> makeEdges(const int low,
     edges.push_back(edge);
   }
   edges.push_back(high);
+  // Split tiles at the terminal window origin to keep window areas exact.
+  edges.push_back(high - size);
+  std::ranges::sort(edges);
+  edges.erase(std::unique(edges.begin(), edges.end()), edges.end());
   return edges;
 }
 
@@ -91,10 +112,10 @@ FillGrid::FillGrid(const odb::Rect& region,
           x_edges_[col], y_edges_[row], x_edges_[col + 1], y_edges_[row + 1]);
     }
   }
-  for (int64_t y = region.yMin(); y + window_size.y() <= region.yMax();
-       y += window_step.y()) {
-    for (int64_t x = region.xMin(); x + window_size.x() <= region.xMax();
-         x += window_step.x()) {
+  for (const int y : windowOrigins(
+           region.yMin(), region.yMax(), window_size.y(), window_step.y())) {
+    for (const int x : windowOrigins(
+             region.xMin(), region.xMax(), window_size.x(), window_step.x())) {
       FillWindow window{
           odb::Rect(x, y, x + window_size.x(), y + window_size.y()), {}};
       const size_t left = edgeIndex(x_edges_, x);
@@ -218,7 +239,9 @@ void checkWindowPositions(const odb::Rect& area,
   const auto count = [&](const int64_t length) -> int64_t {
     return length < config.window_size
                ? 0
-               : (length - config.window_size) / config.tile_size + 1;
+               : (length - config.window_size + config.tile_size - 1)
+                         / config.tile_size
+                     + 1;
   };
   const int64_t positions_x = count(width);
   const int64_t positions_y = count(height);
@@ -246,6 +269,40 @@ void checkWindowPositions(const odb::Rect& area,
   }
 }
 }  // namespace
+
+odb::Rect resolveFillArea(odb::dbBlock* block,
+                          const std::vector<double>& coordinates)
+{
+  if (coordinates.empty()) {
+    return block->getCoreArea();
+  }
+  if (coordinates.size() != 4) {
+    throw std::invalid_argument(
+        "The -area argument must contain four coordinates in microns.");
+  }
+  const int dbu = block->getDb()->getTech()->getDbUnitsPerMicron();
+  std::vector<int> values;
+  for (const double coordinate : coordinates) {
+    const double value = std::round(coordinate * dbu);
+    if (!std::isfinite(value) || value < std::numeric_limits<int>::min()
+        || value > std::numeric_limits<int>::max()) {
+      throw std::invalid_argument(
+          "Area coordinates must be finite and representable in DBU.");
+    }
+    values.push_back(static_cast<int>(value));
+  }
+  if (values[0] >= values[2] || values[1] >= values[3]) {
+    throw std::invalid_argument(
+        "The -area argument must have positive width and height after DBU "
+        "rounding.");
+  }
+  const odb::Rect area(values[0], values[1], values[2], values[3]);
+  if (!block->getDieArea().contains(area)) {
+    throw std::invalid_argument(
+        "The -area argument must be contained within the die area.");
+  }
+  return area;
+}
 
 DensityGridConfig makeDensityGridConfig(odb::dbTech* tech,
                                         const odb::Rect& area,
@@ -308,16 +365,6 @@ Polygon90Set collectLayerMetal(odb::dbBlock* block, odb::dbTechLayer* layer)
           makeRect(rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax()));
     }
   }
-  for (auto* term : block->getBTerms()) {
-    for (auto* pin : term->getBPins()) {
-      for (auto* box : pin->getBoxes()) {
-        if (box->getTechLayer() == layer) {
-          metal.insert(
-              makeRect(box->xMin(), box->yMin(), box->xMax(), box->yMax()));
-        }
-      }
-    }
-  }
   return metal;
 }
 
@@ -372,14 +419,15 @@ void checkDiscreteDensity(odb::dbDatabase* db,
         utl::FIN, 26, "discrete_density_check requires a loaded design.");
   }
   auto* block = db->getChip()->getBlock();
-  const auto area = block->getCoreArea();
-  const auto config = makeDensityGridConfig(db->getTech(),
-                                            area,
-                                            options.window_size,
-                                            options.resolution,
-                                            "discrete_density_check",
-                                            "core",
-                                            logger);
+  const auto area = resolveFillArea(block, options.area);
+  const auto config
+      = makeDensityGridConfig(db->getTech(),
+                              area,
+                              options.window_size,
+                              options.resolution,
+                              "discrete_density_check",
+                              options.area.empty() ? "core" : "specified area",
+                              logger);
   const FillGrid grid(area,
                       odb::Point(config.window_size, config.window_size),
                       odb::Point(config.tile_size, config.tile_size));
@@ -608,7 +656,7 @@ void checkContinuousDensity(odb::dbDatabase* db,
         utl::FIN, 33, "continuous_density_check requires a loaded design.");
   }
   auto* block = db->getChip()->getBlock();
-  const auto area = block->getCoreArea();
+  const auto area = resolveFillArea(block, options.area);
   if (area.xMin() >= area.xMax() || area.yMin() >= area.yMax()) {
     throw std::invalid_argument(
         "Density check area must have positive width and height.");
@@ -620,7 +668,7 @@ void checkContinuousDensity(odb::dbDatabase* db,
                        options.window_size,
                        dbu,
                        "continuous_density_check",
-                       "core",
+                       options.area.empty() ? "core" : "specified area",
                        logger);
   const auto layers = densityLayers(db->getTech(), options.layers, logger);
   for (auto* layer : layers) {

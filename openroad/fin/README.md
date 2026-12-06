@@ -10,6 +10,17 @@ The command syntax descriptions below use the following conventions:
 - Parameters without square brackets `-param2 param2` are required.
 ```
 
+Input validation failures are reported with FIN message IDs and a description
+of the invalid value or constraint:
+
+| Message ID | Input errors |
+| ----- | ----- |
+| `FIN-0036` | Invalid `lp_fill` options, including window size, resolution, threads, density bounds, and area. |
+| `FIN-0037` | Invalid `discrete_density_check` options. |
+| `FIN-0038` | Invalid `continuous_density_check` options. |
+| `FIN-0039` | Invalid JSON fill rule values, including dimensions, spacing, and stagger settings. |
+| `FIN-0040` | Unreadable or malformed JSON rules, missing required fields, or invalid field types. |
+
 ## Fill commands
 
 ### Density Fill
@@ -69,6 +80,7 @@ lp_fill
     [-max_density density]
     [-min_tile_density density]
     [-max_tile_density density]
+    [-area {lx ly ux uy}]
 ```
 
 #### Options
@@ -86,27 +98,29 @@ lp_fill
 | `-max_density` | Optional. Maximum post-fill window density, from `0` to `1` and at least the minimum; default `0.70`. |
 | `-min_tile_density` | Optional. Minimum post-fill tile density, from `0` to `1`; default `0`.|
 | `-max_tile_density` | Optional. Maximum post-fill tile density, from `0` to `1` and at least the tile minimum; default `1`.|
+| `-area` | Optional. Rectangle `{lx ly ux uy}` in microns, contained within the die; defaults to the core. Use `[ord::get_die_area]` for the entire die. |
 
 
 For example, `-window_size 100 -resolution 4` uses 100 × 100 µm windows,
 25 × 25 µm tiles, and a 25 µm window step in both directions. Each window
-contains exactly 4 × 4 = 16 tiles.
+contains 4 × 4 = 16 nominal tiles, except where terminal window boundaries
+split tiles.
 
-![Window and tile definitions showing a window of side w, tiles of side w/r, and a window step of w/r.](Window%20and%20Tile%20Definitions.png)
+![Window and tile definitions showing a window of side w, tiles of side w/r, and a window step of w/r.](window_and_tile_definitions.png)
 
 The solid outline shows window `k`; the dashed outline shows the next window,
 shifted by one tile (`w/r`). Here, `w` is `-window_size` and `r` is `-resolution`.
 
 In general, a window has size `w × w`, a tile has size `(w/r) × (w/r)`,
 and the window moves by `w/r` in each direction. Resolution is the number of
-tiles per side, there by the total number of tiles in a window is (`r × r`).
+nominal tiles per side, giving `r × r` tiles away from terminal boundary splits.
 
 The tile size and window step are calculated as `window_size / resolution`
 and rounded down to a multiple of the manufacturing grid specified in the
 technology LEF. If no manufacturing grid is specified, one DBU is used.
 
 The effective window size is then adjusted to `tile_size * resolution`
-to ensure that each window contains exactly `r × r` tiles. If the window
+to align the regular windows with the nominal `r × r` tile grid. If the window
 size is adjusted, a warning is issued.
 
 For example, with a manufacturing grid of 0.005 µm,
@@ -125,8 +139,16 @@ If these conditions are not met, the command terminates without inserting
 fill. Reduce the window size if an insufficient number of window positions
 is available.
 
-If the core dimensions are not exact multiples of the tile size,
-partial tiles may be created at the core boundary.
+Regular window origins are spaced one nominal tile apart from the selected
+area's lower-left corner. If the final regular window does not reach the right
+or top edge, an additional window origin is placed at `area_max - window_size`
+on that axis. The final step can therefore be shorter than one tile. Windows
+remain full-sized and inside the area, including the top-right corner.
+
+Tiles are split at terminal window boundaries so every window is an exact union
+of tiles for both LP constraints and density checks. These split and boundary
+tiles can be smaller than the nominal tile size, and a window can contain more
+than `r × r` tiles.
 
 #### Configuration considerations
 
@@ -143,20 +165,41 @@ Window density constraints apply to the combined density of multiple tiles
 and may allow fill to concentrate in individual tiles. Use `-min_tile_density`
 and `-max_tile_density` to control this local concentration.
 
+Window minimum-density bounds are relaxed with a warning when the requested
+fill exceeds the sum of the tile fill upper bounds. These upper bounds account
+for both available candidate area and `-max_tile_density`. If the tile minimum
+fill required by `-min_tile_density`, after capacity relaxation, exceeds a
+window's maximum fill allowance, the command reports the conflicting window
+and bounds and terminates without retaining fill. Reduce `-min_tile_density`
+or increase `-max_density` to resolve that conflict.
+
+After selecting shapes for the LP targets, the command adds available candidates
+to repair tile and window minimum-density deficits caused by discrete shape
+sizes. Each addition must respect the tile maximum and every overlapping window
+maximum. If candidate capacity or these upper bounds prevent further repair,
+remaining window violations are reported with a warning. This greedy repair does
+not guarantee a feasible discrete solution even when one exists.
+
 ## Density check commands
 
-These commands measure metal density across the core without modifying the
-design. Density is the metal area divided by the window area.
+These commands measure metal density without modifying the design. They use
+the core by default; `-area {lx ly ux uy}` selects another rectangle within the
+die. For die-wide checks, pass `-area [ord::get_die_area]`. The same option is
+available for `lp_fill`, so fill insertion and checking can use the same area.
+Density is the metal area divided by the full window area. Windows remain
+inside the selected area; clipped windows or foundry-specific edge exclusions
+are not modeled.
 
-- **Discrete:** Check windows at fixed steps of one tile (`w/r`) in X and Y.
+- **Discrete:** Check windows at one-tile (`w/r`) steps in X and Y, plus terminal
+  positions aligned with the right and top edges.
 - **Continuous:** Find the minimum and maximum density over all window positions,
   including positions between discrete steps.
 
-![Discrete grid-aligned windows and continuous freely positioned windows.](Discrete%20and%20Continuous.png)
+![Discrete grid-aligned windows and continuous freely positioned windows.](discrete_and_continuous.png)
 
 ### Discrete density check
 
-Check the fixed window positions against the specified density limits.
+Check the regular and terminal window positions against the specified density limits.
 
 ```tcl
 discrete_density_check
@@ -166,6 +209,7 @@ discrete_density_check
     [-min_density density]
     [-max_density density]
     [-num_threads threads]
+    [-area {lx ly ux uy}]
 ```
 
 #### Options
@@ -178,6 +222,7 @@ discrete_density_check
 | `-min_density` | Optional. Minimum window density from `0` to `1`; default `0.20`. |
 | `-max_density` | Optional. Maximum window density from `0` to `1`, at least the minimum; default `0.70`. |
 | `-num_threads` | Optional. Number of threads for density calculation; default `1`. |
+| `-area` | Optional. Rectangle `{lx ly ux uy}` in microns, contained within the die; defaults to the core. Use `[ord::get_die_area]` for the entire die. |
 
 Logs show each layer's minimum, maximum, mean, range (`max - min`),
 window count, and violation counts. Density is shown as a percentage and range
@@ -193,6 +238,7 @@ The implementation is based on ALG3 in
 continuous_density_check
     -window_size size
     [-layers layer_names]
+    [-area {lx ly ux uy}]
 ```
 
 #### Options
@@ -200,6 +246,7 @@ continuous_density_check
 | Switch Name | Description |
 | ----- | ----- |
 | `-window_size` | Required. Square window side length in microns. |
+| `-area` | Optional. Rectangle `{lx ly ux uy}` in microns, contained within the die; defaults to the core. Use `[ord::get_die_area]` for the entire die. |
 | `-layers` | Optional. Routing layer names; defaults to all routing layers. |
 
 Logs show each layer's minimum and maximum density as percentages and their
@@ -299,6 +346,9 @@ same unfilled DEF for that design and uses the same [json file](https://github.c
 LP runs use PDLP with 16 solver threads and 16 fill-processing threads. The method links below
 point to separately hosted benchmark scripts and inputs at a fixed commit.
 The M2 fill parameters are experimental settings for this comparison.
+These measurements predate the discrete fill repair and terminal-window
+coverage changes described above and do not include their effects on density
+or runtime.
 
 **Pre-fill density**
 
@@ -365,6 +415,20 @@ Simply run the following command:
 ```shell
 bazelisk test //openroad/fin/...
 ```
+
+Run the C++ unit tests alone with:
+
+```shell
+bazelisk test //openroad/fin/test:fill_grid_test
+```
+
+The default test selection includes `discrete_density_check` and
+`continuous_density_check`, which exercise Tcl argument validation and FIN
+error IDs. These tests use pass/fail checks and do not have the `manual` tag.
+
+The GCD density regressions (`gcd_discrete_density_check` and
+`gcd_continuous_density_check`) use the standard `.ok` log comparison. Their Tcl
+scripts also verify that density checking does not change the fill count.
 
 ## Authors
 

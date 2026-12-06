@@ -12,6 +12,9 @@
 
 namespace fin {
 
+odb::Rect resolveFillArea(odb::dbBlock* block,
+                          const std::vector<double>& coordinates);
+
 struct DensityGridConfig
 {
   int window_size;

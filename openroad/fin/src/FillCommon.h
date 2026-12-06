@@ -60,10 +60,6 @@ Polygon90Set makeFillPattern(const Rectangle& bounds,
 std::vector<Rectangle> makeFillCandidates(const Polygon90Set& area,
                                           odb::dbTechLayer* layer,
                                           const FillShapesConfig& config);
-std::vector<Rectangle> selectFillCandidates(
-    const std::vector<Rectangle>& candidates,
-    double target_area);
-
 double rectangleArea(const Rectangle& rectangle);
 void forEachFillTile(size_t count,
                      int num_threads,

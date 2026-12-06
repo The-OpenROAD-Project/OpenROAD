@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "FillCheck.h"
+#include "FillCommon.h"
 #include "fin/Finale.h"
 #include "odb/db.h"
 #include "utl/Logger.h"
@@ -46,6 +47,12 @@ void validateLPFillOptions(const LPFillOptions& options);
 FillLPSolution solveFillLP(const FillLPProblem& problem,
                            const LPFillOptions& options);
 
+std::vector<std::vector<Rectangle>> selectLPFillCandidates(
+    const FillLPProblem& problem,
+    const std::vector<std::vector<Rectangle>>& candidates,
+    const std::vector<double>& targets,
+    const LPFillOptions& options);
+
 class LPFill
 {
  public:
@@ -56,7 +63,7 @@ class LPFill
   void fillLayer(odb::dbBlock* block,
                  odb::dbTechLayer* layer,
                  const FillGrid& grid,
-                 const struct FillLayerConfig& config,
+                 const FillLayerConfig& config,
                  const LPFillOptions& options,
                  std::vector<odb::dbFill*>& created);
 

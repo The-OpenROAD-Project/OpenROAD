@@ -10,5 +10,6 @@
 %include "../../Exception-py.i"
 %include "std_string.i"
 %include "std_vector.i"
+%template(FinAreaCoordinates) std::vector<double>;
 %template(FinLayerNames) std::vector<std::string>;
 %include "fin/Finale.h"

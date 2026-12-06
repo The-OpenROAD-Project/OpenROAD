@@ -23,9 +23,9 @@ foreach unexpected {below_minimum above_maximum evaluated_event_windows bounds_u
 }
 foreach {args expected} {
   {} FIN-0032
-  {-window_size 50 -area {10 10 200 200}} STA-0562
+  {-window_size 50 -area {10 10 200}} FIN-0038
   {-window_size 50 -layers unknown_layer} FIN-0027
-  {-window_size 0} {Window size must be positive}
+  {-window_size 0} FIN-0038
   {-window_size 500} FIN-0024
   {-window_size 4 -report unused.json} STA-0562
   {-window_size 4 -min_density 0.2} STA-0562
@@ -39,4 +39,6 @@ foreach {args expected} {
   }
 }
 continuous_density_check -window_size 50
+set die_area [ord::get_die_area]
+continuous_density_check -window_size 50 -layers {met2} -area $die_area
 puts "pass"

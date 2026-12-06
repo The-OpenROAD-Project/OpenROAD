@@ -12,12 +12,218 @@
 #include <string>
 #include <vector>
 
+#include "DensityFill.h"
+#include "FillCheck.h"
+#include "FillCommon.h"
+#include "LPFill.h"
+#include "fin/Finale.h"
 #include "gtest/gtest.h"
-#include "openroad/fin/src/FillCheck.h"
-#include "openroad/fin/src/FillCommon.h"
 
 namespace fin {
 namespace {
+
+template <typename Function>
+void expectErrorId(Function&& function, const char* expected)
+{
+  try {
+    function();
+    FAIL() << "Expected " << expected;
+  } catch (const std::runtime_error& error) {
+    EXPECT_EQ(std::string(error.what()), expected);
+  }
+}
+
+TEST(FillLPBoundsTest, RelaxesWindowMinimumToTileDensityUpperBounds)
+{
+  const FillLPProblem problem{
+      {100, 100}, {0, 0}, {80, 80}, {{odb::Rect(), {0, 1}}}};
+  for (const std::string solver : {"glop", "pdlp"}) {
+    for (const std::string objective : {"min_fill", "min_var"}) {
+      LPFillOptions options;
+      options.rules_file = "unused.json";
+      options.solver = solver;
+      options.objective = objective;
+      options.min_density = 0.6;
+      options.max_density = 0.8;
+      options.max_tile_density = 0.4;
+      const auto solution = solveFillLP(problem, options);
+      ASSERT_TRUE(solution.solved) << solver << ": " << solution.status;
+      EXPECT_EQ(solution.relaxed_windows, 1);
+      ASSERT_EQ(solution.relaxed_minimums.size(), 1);
+      EXPECT_DOUBLE_EQ(solution.relaxed_minimums[0].available_fill_area, 80);
+      EXPECT_DOUBLE_EQ(solution.relaxed_minimums[0].effective_density, 0.4);
+      ASSERT_EQ(solution.fill_areas.size(), 2);
+      EXPECT_NEAR(solution.fill_areas[0], 40, 1e-3);
+      EXPECT_NEAR(solution.fill_areas[1], 40, 1e-3);
+    }
+  }
+}
+
+TEST(FillLPBoundsTest, CombinesCandidateAndDensityLimitsWithExistingMetal)
+{
+  const FillLPProblem problem{
+      {100, 200}, {10, 30}, {80, 20}, {{odb::Rect(), {0, 1}}}};
+  LPFillOptions options;
+  options.rules_file = "unused.json";
+  options.min_density = 0.5;
+  options.max_density = 0.8;
+  options.max_tile_density = 0.5;
+  const auto solution = solveFillLP(problem, options);
+  ASSERT_TRUE(solution.solved) << solution.status;
+  ASSERT_EQ(solution.relaxed_minimums.size(), 1);
+  EXPECT_DOUBLE_EQ(solution.relaxed_minimums[0].requested_fill_area, 110);
+  EXPECT_DOUBLE_EQ(solution.relaxed_minimums[0].available_fill_area, 60);
+  EXPECT_DOUBLE_EQ(solution.relaxed_minimums[0].effective_density, 1.0 / 3.0);
+  ASSERT_EQ(solution.fill_areas.size(), 2);
+  EXPECT_NEAR(solution.fill_areas[0], 40, 1e-6);
+  EXPECT_NEAR(solution.fill_areas[1], 20, 1e-6);
+}
+
+TEST(FillLPBoundsTest, DiagnosesTileMinimumConflictingWithWindowMaximum)
+{
+  const FillLPProblem problem{
+      {100, 100}, {0, 0}, {100, 100}, {{odb::Rect(), {0, 1}}}};
+  for (const std::string solver : {"glop", "pdlp"}) {
+    LPFillOptions options;
+    options.rules_file = "unused.json";
+    options.solver = solver;
+    options.min_density = 0.2;
+    options.max_density = 0.5;
+    options.min_tile_density = 0.6;
+    const auto solution = solveFillLP(problem, options);
+    EXPECT_FALSE(solution.solved);
+    EXPECT_TRUE(solution.fill_areas.empty());
+    EXPECT_NE(solution.status.find("window 0"), std::string::npos);
+    EXPECT_NE(solution.status.find("120 DBU^2"), std::string::npos);
+    EXPECT_NE(solution.status.find("100 DBU^2"), std::string::npos);
+    EXPECT_NE(solution.status.find("-min_tile_density"), std::string::npos);
+    EXPECT_NE(solution.status.find("-max_density"), std::string::npos);
+  }
+}
+
+TEST(FillLPBoundsTest, AcceptsTileMinimumEqualToWindowMaximum)
+{
+  const FillLPProblem problem{
+      {100, 100}, {0, 0}, {100, 100}, {{odb::Rect(), {0, 1}}}};
+  LPFillOptions options;
+  options.rules_file = "unused.json";
+  options.min_density = 0.2;
+  options.max_density = 0.5;
+  options.min_tile_density = 0.5;
+  const auto solution = solveFillLP(problem, options);
+  ASSERT_TRUE(solution.solved) << solution.status;
+  EXPECT_EQ(solution.relaxed_windows, 0);
+  ASSERT_EQ(solution.fill_areas.size(), 2);
+  EXPECT_NEAR(solution.fill_areas[0], 50, 1e-6);
+  EXPECT_NEAR(solution.fill_areas[1], 50, 1e-6);
+}
+
+TEST(FillLPBoundsTest, UsesCapacityRelaxedTileMinimumForConflictCheck)
+{
+  const FillLPProblem problem{
+      {100, 100}, {0, 0}, {10, 100}, {{odb::Rect(), {0, 1}}}};
+  LPFillOptions options;
+  options.rules_file = "unused.json";
+  options.min_density = 0.2;
+  options.max_density = 0.5;
+  options.min_tile_density = 0.6;
+  const auto solution = solveFillLP(problem, options);
+  ASSERT_TRUE(solution.solved) << solution.status;
+  EXPECT_EQ(solution.relaxed_tiles, 1);
+  ASSERT_EQ(solution.fill_areas.size(), 2);
+  EXPECT_NEAR(solution.fill_areas[0], 10, 1e-6);
+  EXPECT_NEAR(solution.fill_areas[1], 60, 1e-6);
+}
+
+TEST(LPFillSelectionTest, RepairsFractionalTargetsWithoutFillingToCapacity)
+{
+  const FillLPProblem problem{
+      {100, 100}, {0, 0}, {18, 18}, {{odb::Rect(), {0, 1}}}};
+  const std::vector<std::vector<Rectangle>> candidates{
+      {Rectangle(0, 0, 3, 2), Rectangle(3, 0, 6, 2), Rectangle(6, 0, 9, 2)},
+      {Rectangle(0, 2, 3, 4), Rectangle(3, 2, 6, 4), Rectangle(6, 2, 9, 4)}};
+  LPFillOptions options;
+  options.min_density = 0.05;
+  options.max_density = 0.10;
+  options.min_tile_density = 0.05;
+  options.rules_file = "unused.json";
+  const auto solution = solveFillLP(problem, options);
+  ASSERT_TRUE(solution.solved);
+  for (const int threads : {1, 4}) {
+    options.num_threads = threads;
+    const auto selected = selectLPFillCandidates(
+        problem, candidates, solution.fill_areas, options);
+    ASSERT_EQ(selected.size(), 2);
+    EXPECT_EQ(selected[0].size(), 1);
+    EXPECT_EQ(selected[1].size(), 1);
+  }
+}
+
+TEST(LPFillSelectionTest, RepairsOverlappingWindowsWithoutTileMinimums)
+{
+  const FillLPProblem problem{{100, 100, 100},
+                              {0, 0, 0},
+                              {6, 6, 6},
+                              {{odb::Rect(), {0, 1}}, {odb::Rect(), {1, 2}}}};
+  const std::vector<std::vector<Rectangle>> candidates{{Rectangle(0, 0, 3, 2)},
+                                                       {Rectangle(3, 0, 6, 2)},
+                                                       {Rectangle(6, 0, 9, 2)}};
+  LPFillOptions options;
+  options.rules_file = "unused.json";
+  options.min_density = 0.05;
+  options.max_density = 0.07;
+  const auto solution = solveFillLP(problem, options);
+  ASSERT_TRUE(solution.solved);
+  const auto selected = selectLPFillCandidates(
+      problem, candidates, solution.fill_areas, options);
+  for (const auto& tile : selected) {
+    ASSERT_EQ(tile.size(), 1);
+    EXPECT_DOUBLE_EQ(rectangleArea(tile.front()), 6);
+  }
+}
+
+TEST(LPFillSelectionTest, ChecksEveryOverlappingWindowAndTriesSmallerShapes)
+{
+  const FillLPProblem problem{{100, 100, 100},
+                              {0, 0, 10},
+                              {0, 8, 0},
+                              {{odb::Rect(), {0, 1}}, {odb::Rect(), {1, 2}}}};
+  const std::vector<std::vector<Rectangle>> candidates{
+      {}, {Rectangle(0, 0, 3, 2), Rectangle(3, 0, 4, 2)}, {}};
+  LPFillOptions options;
+  options.min_density = 0.05;
+  options.max_density = 0.06;
+  const auto selected
+      = selectLPFillCandidates(problem, candidates, {0, 0, 0}, options);
+  ASSERT_EQ(selected[1].size(), 1);
+  EXPECT_DOUBLE_EQ(rectangleArea(selected[1][0]), 2);
+}
+
+TEST(LPFillSelectionTest, RespectsTileMaximumWhenRepairIsImpossible)
+{
+  const FillLPProblem problem{{100}, {0}, {6}, {{odb::Rect(), {0}}}};
+  const std::vector<std::vector<Rectangle>> candidates{{Rectangle(0, 0, 3, 2)}};
+  LPFillOptions options;
+  options.min_density = 0.05;
+  options.max_density = 0.10;
+  options.max_tile_density = 0.05;
+  const auto selected
+      = selectLPFillCandidates(problem, candidates, {5}, options);
+  EXPECT_TRUE(selected[0].empty());
+}
+
+TEST(LPFillSelectionTest, DoesNotIncreaseAnExistingWindowMaximumViolation)
+{
+  const FillLPProblem problem{{100}, {80}, {6}, {{odb::Rect(), {0}}}};
+  const std::vector<std::vector<Rectangle>> candidates{{Rectangle(0, 0, 3, 2)}};
+  LPFillOptions options;
+  options.min_density = 0.6;
+  options.max_density = 0.7;
+  options.min_tile_density = 0.9;
+  const auto selected
+      = selectLPFillCandidates(problem, candidates, {0}, options);
+  EXPECT_TRUE(selected[0].empty());
+}
 
 TEST(FillGridTest, ResolutionIsPreservedWhenWindowIsCloseToCoreSize)
 {
@@ -59,17 +265,68 @@ TEST(FillGridTest, OneAxisCanHaveOnlyOneWindow)
   }
 }
 
-TEST(FillGridTest, NegativeOriginAndClippedBoundaryPreserveWindowTiles)
+TEST(FillGridTest, TerminalWindowsCoverNegativeOriginAndClippedBoundary)
 {
-  const FillGrid grid(
-      odb::Rect(-13, -7, 98, 104), odb::Point(100, 100), odb::Point(25, 25));
-  ASSERT_EQ(grid.windows().size(), 1);
-  EXPECT_EQ(grid.windows().front().tiles.size(), 16);
-  ASSERT_EQ(grid.tiles().size(), 25);
-  EXPECT_EQ(grid.tiles().back().dx(), 11);
-  EXPECT_EQ(grid.tiles().back().dy(), 11);
-  for (const size_t index : grid.windows().front().tiles) {
-    EXPECT_EQ(grid.tiles()[index].area(), 625);
+  const odb::Rect area(-13, -7, 98, 104);
+  const FillGrid grid(area, odb::Point(100, 100), odb::Point(25, 25));
+  ASSERT_EQ(grid.windows().size(), 4);
+  ASSERT_EQ(grid.tiles().size(), 36);
+  EXPECT_EQ(grid.windows().back().bounds, odb::Rect(-2, 4, 98, 104));
+  std::vector<bool> covered(grid.tiles().size(), false);
+  for (const auto& window : grid.windows()) {
+    int64_t tile_area = 0;
+    for (const size_t tile : window.tiles) {
+      EXPECT_TRUE(window.bounds.contains(grid.tiles()[tile]));
+      tile_area += grid.tiles()[tile].area();
+      covered[tile] = true;
+    }
+    EXPECT_EQ(tile_area, window.bounds.area());
+  }
+  EXPECT_TRUE(std::all_of(
+      covered.begin(), covered.end(), [](const bool value) { return value; }));
+  const auto metal = grid.metalAreas({Rectangle(87, 93, 98, 104)}, 1);
+  const auto densities = grid.windowDensities(metal);
+  EXPECT_DOUBLE_EQ(densities.front(), 0.0);
+  EXPECT_DOUBLE_EQ(densities.back(), 121.0 / 10000.0);
+}
+
+TEST(FillGridTest, TerminalWindowsPreserveExactMetalAreasAndLPConstraints)
+{
+  const odb::Rect area(0, 0, 113, 129);
+  const FillGrid grid(area, odb::Point(100, 100), odb::Point(25, 25));
+  ASSERT_EQ(grid.windows().size(), 6);
+  const std::vector<Rectangle> rectangles{Rectangle(90, 90, 113, 129),
+                                          Rectangle(80, 115, 110, 129)};
+  const auto metal = grid.metalAreas(rectangles, 2);
+  const auto densities = grid.windowDensities(metal);
+  for (size_t w = 0; w < grid.windows().size(); ++w) {
+    const auto& bounds = grid.windows()[w].bounds;
+    Polygon90Set clipped;
+    for (const auto& rectangle : rectangles) {
+      clipped.insert(rectangle);
+    }
+    Polygon90Set window;
+    window.insert(
+        Rectangle(bounds.xMin(), bounds.yMin(), bounds.xMax(), bounds.yMax()));
+    clipped = clipped & window;
+    EXPECT_DOUBLE_EQ(densities[w], boost::polygon::area(clipped) / 10000.0);
+  }
+  FillLPProblem problem;
+  problem.windows = grid.windows();
+  problem.metal_areas.resize(grid.tiles().size(), 0);
+  for (const auto& tile : grid.tiles()) {
+    problem.tile_areas.push_back(tile.area());
+    problem.capacities.push_back(tile.area());
+  }
+  LPFillOptions options;
+  options.rules_file = "unused.json";
+  options.min_density = 0.1;
+  options.max_density = 0.5;
+  const auto solution = solveFillLP(problem, options);
+  ASSERT_TRUE(solution.solved) << solution.status;
+  for (const double density : grid.windowDensities(solution.fill_areas)) {
+    EXPECT_GE(density, 0.1 - 1e-8);
+    EXPECT_LE(density, 0.5 + 1e-8);
   }
 }
 
@@ -103,6 +360,7 @@ class DiscreteDensityCheckTest : public ::testing::Test
     odb::dbFill::create(block_, false, 0, layer_, 0, 0, 20000, 20000);
     odb::dbFill::create(block_, false, 0, layer_, 10000, 0, 30000, 20000);
     block_->setCoreArea(odb::Rect(0, 0, 100000, 100000));
+    block_->setDieArea(odb::Rect(-10000, -10000, 120000, 120000));
     options_.window_size = 50;
     options_.resolution = 5;
     options_.num_threads = 2;
@@ -123,6 +381,82 @@ class DiscreteDensityCheckTest : public ::testing::Test
   utl::Logger logger_;
   DiscreteDensityCheckOptions options_;
 };
+
+TEST_F(DiscreteDensityCheckTest, SharedGeometryIncludesAllTopLevelPinBoxes)
+{
+  auto* net = odb::dbNet::create(block_, "port_net");
+  auto* term = odb::dbBTerm::create(net, "port");
+  auto* first = odb::dbBPin::create(term);
+  auto* second = odb::dbBPin::create(term);
+  odb::dbBox::create(first, layer_, 40000, 40000, 50000, 50000);
+  odb::dbBox::create(second, layer_, 45000, 45000, 55000, 55000);
+  auto* other_layer = db_->getTech()->findLayer("M3");
+  odb::dbBox::create(first, other_layer, 60000, 60000, 70000, 70000);
+  EXPECT_EQ(net->getWire(), nullptr);
+  EXPECT_DOUBLE_EQ(boost::polygon::area(collectNonFillShapes(block_, layer_)),
+                   175000000);
+  EXPECT_DOUBLE_EQ(
+      boost::polygon::area(collectNonFillShapes(block_, layer_, false)),
+      175000000);
+  EXPECT_DOUBLE_EQ(
+      boost::polygon::area(collectNonFillShapes(block_, other_layer)),
+      100000000);
+  EXPECT_DOUBLE_EQ(boost::polygon::area(collectLayerMetal(block_, layer_)),
+                   775000000);
+}
+
+TEST_F(DiscreteDensityCheckTest, BothFillCommandsRespectTopLevelPinSpacing)
+{
+  auto* net = odb::dbNet::create(block_, "port_net");
+  auto* term = odb::dbBTerm::create(net, "port");
+  auto* pin = odb::dbBPin::create(term);
+  odb::dbBox::create(pin, layer_, 45000, 45000, 55000, 55000);
+  const auto path = ::testing::TempDir() + "fin_pin_rules.json";
+  {
+    std::ofstream output(path);
+    output
+        << R"({"layers":{"M2":{"name":"M2","space_to_outline":0,)"
+           R"("non-opc":{"datatype":0,"space_to_fill":0.1,"space_to_non_fill":0.1,)"
+           R"("width":[1],"height":[1]}}}})";
+  }
+  const odb::Rect region(40000, 40000, 60000, 60000);
+  for (const bool use_lp : {false, true}) {
+    if (use_lp) {
+      LPFillOptions options;
+      options.rules_file = path;
+      options.area = {40, 40, 60, 60};
+      options.window_size = 10;
+      options.resolution = 2;
+      options.min_density = 0.1;
+      options.max_density = 0.7;
+      options.min_tile_density = 0.1;
+      LPFill fill(db_.get(), &logger_);
+      fill.fill(options);
+    } else {
+      DensityFill fill(db_.get(), &logger_, false);
+      fill.fill(path.c_str(), region);
+    }
+    std::vector<odb::dbFill*> added;
+    Polygon90Set metal;
+    for (auto* shape : block_->getFills()) {
+      odb::Rect bounds;
+      shape->getRect(bounds);
+      if (region.contains(bounds)) {
+        added.push_back(shape);
+        metal.insert(Rectangle(
+            bounds.xMin(), bounds.yMin(), bounds.xMax(), bounds.yMax()));
+      }
+    }
+    EXPECT_FALSE(added.empty());
+    Polygon90Set keepout;
+    keepout.insert(Rectangle(44900, 44900, 55100, 55100));
+    EXPECT_DOUBLE_EQ(boost::polygon::area(metal & keepout), 0);
+    for (auto* shape : added) {
+      odb::dbFill::destroy(shape);
+    }
+  }
+  std::filesystem::remove(path);
+}
 
 TEST_F(DiscreteDensityCheckTest, LogsUnionDensityAndDoesNotModifyFills)
 {
@@ -148,6 +482,88 @@ TEST_F(DiscreteDensityCheckTest, DefaultsToRoutingLayersAndUsesCoreArea)
   EXPECT_NE(log.find("windows=36"), std::string::npos);
 }
 
+TEST_F(DiscreteDensityCheckTest, ExplicitAreaIncludesMetalOutsideCore)
+{
+  odb::dbFill::create(block_, false, 0, layer_, 105000, 105000, 120000, 120000);
+  const std::vector<double> die{-10, -10, 120, 120};
+  EXPECT_EQ(resolveFillArea(block_, die), block_->getDieArea());
+  const auto core_metal = collectLayerMetal(block_, layer_);
+  const auto core
+      = analyzeContinuousDensity(core_metal, block_->getCoreArea(), 50000);
+  const auto full_die = analyzeContinuousDensity(
+      core_metal, resolveFillArea(block_, die), 50000);
+  EXPECT_DOUBLE_EQ(core.max_density, 0.24);
+  EXPECT_DOUBLE_EQ(full_die.max_density, 0.24);
+  options_.area = {100, 100, 120, 120};
+  options_.window_size = 10;
+  options_.resolution = 2;
+  options_.layers = {"M2"};
+  const auto log = checkLog();
+  EXPECT_NE(log.find("max=100.0000%"), std::string::npos);
+  ContinuousDensityCheckOptions continuous;
+  continuous.area = options_.area;
+  continuous.window_size = 10;
+  continuous.layers = {"M2"};
+  ::testing::internal::CaptureStdout();
+  checkContinuousDensity(db_.get(), &logger_, continuous);
+  const auto continuous_log = ::testing::internal::GetCapturedStdout();
+  EXPECT_NE(continuous_log.find("max=100.0000%"), std::string::npos);
+  EXPECT_EQ(block_->getFills().size(), 3);
+}
+
+TEST_F(DiscreteDensityCheckTest, LPFillPlacesOnlyInsideExplicitAreaOutsideCore)
+{
+  const auto path = ::testing::TempDir() + "fin_area_rules.json";
+  {
+    std::ofstream output(path);
+    output
+        << R"({"layers":{"M2":{"name":"M2","space_to_outline":0,)"
+           R"("non-opc":{"datatype":0,"space_to_fill":0.1,"space_to_non_fill":0.1,)"
+           R"("width":[1],"height":[1]}}}})";
+  }
+  LPFillOptions options;
+  options.rules_file = path;
+  options.area = {100, 100, 120, 120};
+  options.window_size = 10;
+  options.resolution = 2;
+  options.min_density = 0.2;
+  options.max_density = 0.7;
+  options.min_tile_density = 0.2;
+  LPFill fill(db_.get(), &logger_);
+  fill.fill(options);
+  EXPECT_GT(block_->getFills().size(), 2);
+  const auto area = resolveFillArea(block_, options.area);
+  for (auto* shape : block_->getFills()) {
+    odb::Rect bounds;
+    shape->getRect(bounds);
+    if (!block_->getCoreArea().contains(bounds)) {
+      EXPECT_TRUE(area.contains(bounds));
+    }
+  }
+  const FillGrid grid(area, odb::Point(10000, 10000), odb::Point(5000, 5000));
+  std::vector<Rectangle> rectangles;
+  collectLayerMetal(block_, layer_).get_rectangles(rectangles);
+  for (const double density :
+       grid.windowDensities(grid.metalAreas(rectangles, 1))) {
+    EXPECT_GE(density, options.min_density);
+    EXPECT_LE(density, options.max_density);
+  }
+  std::filesystem::remove(path);
+}
+
+TEST_F(DiscreteDensityCheckTest, RejectsInvalidExplicitAreas)
+{
+  for (const std::vector<double>& area : std::vector<std::vector<double>>{
+           {0, 0, 10},
+           {10, 0, 0, 10},
+           {0, 0, 0, 10},
+           {-20, 0, 100, 100},
+           {0, 0, 1e100, 100},
+           {0, 0, std::numeric_limits<double>::quiet_NaN(), 100}}) {
+    EXPECT_THROW(resolveFillArea(block_, area), std::invalid_argument);
+  }
+}
+
 TEST_F(DiscreteDensityCheckTest, UsesManufacturingGridWindowAdjustment)
 {
   options_.layers = {"M3"};
@@ -171,6 +587,50 @@ TEST_F(DiscreteDensityCheckTest, RejectsInvalidLayersAndDensityBounds)
   EXPECT_EQ(block_->getFills().size(), 2);
 }
 
+TEST_F(DiscreteDensityCheckTest, PublicCommandsReportNumberedInputErrors)
+{
+  Finale finale(db_.get(), &logger_);
+  LPFillOptions lp;
+  lp.rules_file = "unused.json";
+  lp.window_size = 0;
+  expectErrorId([&] { finale.lpFill(lp); }, "FIN-0036");
+  lp.window_size = 50;
+  lp.resolution = 0;
+  expectErrorId([&] { finale.lpFill(lp); }, "FIN-0036");
+  lp.resolution = 4;
+  lp.solver_threads = 0;
+  expectErrorId([&] { finale.lpFill(lp); }, "FIN-0036");
+  lp.solver_threads = 1;
+  lp.min_density = 0.8;
+  expectErrorId([&] { finale.lpFill(lp); }, "FIN-0036");
+  lp.min_density = 0.2;
+  lp.max_tile_density = -1;
+  expectErrorId([&] { finale.lpFill(lp); }, "FIN-0036");
+
+  options_.window_size = 0;
+  expectErrorId([&] { finale.discreteDensityCheck(options_); }, "FIN-0037");
+  options_.window_size = 50;
+  options_.num_threads = 0;
+  expectErrorId([&] { finale.discreteDensityCheck(options_); }, "FIN-0037");
+  options_.num_threads = 1;
+  options_.resolution = 0;
+  expectErrorId([&] { finale.discreteDensityCheck(options_); }, "FIN-0037");
+  options_.resolution = 4;
+  options_.max_density = -1;
+  expectErrorId([&] { finale.discreteDensityCheck(options_); }, "FIN-0037");
+  options_.max_density = 0.7;
+  options_.area = {0, 0, 10};
+  expectErrorId([&] { finale.discreteDensityCheck(options_); }, "FIN-0037");
+
+  ContinuousDensityCheckOptions continuous;
+  continuous.window_size = 0;
+  expectErrorId([&] { finale.continuousDensityCheck(continuous); }, "FIN-0038");
+  continuous.window_size = 50;
+  continuous.area = {0, 0, 10};
+  expectErrorId([&] { finale.continuousDensityCheck(continuous); }, "FIN-0038");
+  EXPECT_EQ(block_->getFills().size(), 2);
+}
+
 TEST_F(DiscreteDensityCheckTest, FillRulesRejectNegativeStaggerOffsets)
 {
   const auto path = ::testing::TempDir() + "fin_stagger_rules.json";
@@ -187,8 +647,9 @@ TEST_F(DiscreteDensityCheckTest, FillRulesRejectNegativeStaggerOffsets)
          {"[-0.5,0]", "[0,-0.5]", "[-0.0001,0]", "[0,-0.0001]"}) {
       SCOPED_TRACE(std::string(mode) + " " + offset);
       write_rules(mode, offset);
-      EXPECT_THROW(loadFillRules(path.c_str(), db_->getTech(), &logger_),
-                   std::invalid_argument);
+      expectErrorId(
+          [&] { loadFillRules(path.c_str(), db_->getTech(), &logger_); },
+          "FIN-0039");
     }
     for (const auto* offset : {"[0.5,0]", "[0,0.5]", "[0,0]"}) {
       SCOPED_TRACE(std::string(mode) + " " + offset);
@@ -196,6 +657,21 @@ TEST_F(DiscreteDensityCheckTest, FillRulesRejectNegativeStaggerOffsets)
       EXPECT_NO_THROW(loadFillRules(path.c_str(), db_->getTech(), &logger_));
     }
   }
+  for (const auto* offset : {"[0.5,0.5]", "[0]", "[0,0,0]", "null"}) {
+    write_rules("ON", offset);
+    expectErrorId(
+        [&] { loadFillRules(path.c_str(), db_->getTech(), &logger_); },
+        "FIN-0039");
+  }
+  write_rules("INVALID", "[0,0]");
+  expectErrorId([&] { loadFillRules(path.c_str(), db_->getTech(), &logger_); },
+                "FIN-0039");
+  {
+    std::ofstream output(path);
+    output << "{";
+  }
+  expectErrorId([&] { loadFillRules(path.c_str(), db_->getTech(), &logger_); },
+                "FIN-0040");
   std::filesystem::remove(path);
 }
 
