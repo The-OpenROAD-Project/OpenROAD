@@ -209,7 +209,8 @@ class MBFF
                 std::vector<std::pair<int, int>>& final_flop_to_slot,
                 float alpha,
                 float beta,
-                const Mask& array_mask);
+                const Mask& array_mask,
+                std::map<int, int>& tray_sizes_used);
   // calculate beta (1.00) * sum(relative displacements)
   float GetPairDisplacements();
   // place trays and modify nets
@@ -225,11 +226,6 @@ class MBFF
   void SeparateFlops(std::vector<std::vector<Flop>>& ffs);
   void SetVars(const std::vector<Flop>& flops);
   void SetRatios(const Mask& array_mask);
-  float RunClustering(const std::vector<Flop>& flops,
-                      int mx_sz,
-                      float alpha,
-                      float beta,
-                      const Mask& array_mask);
 
   void ReadFFs();
   void ReadPaths();

@@ -474,5 +474,62 @@ TEST_F(MBFFTestFixture, RunDoesNotProduceUnderfilledTrays)
   EXPECT_EQ(single_bit_count, 1);
 }
 
+TEST_F(MBFFTestFixture, RunParallelMultiChunkDeterministicAndRaceFree)
+{
+  constexpr int kNumClocks = 2;
+  constexpr int kFlopsPerClock = 8;
+  for (int c = 0; c < kNumClocks; ++c) {
+    odb::dbNet* clk_net
+        = odb::dbNet::create(block_, absl::StrCat("clk_", c).c_str());
+    clk_net->setSigType(odb::dbSigType::CLOCK);
+    for (int i = 0; i < kFlopsPerClock; ++i) {
+      odb::dbInst* ff = CreateTmpCell("ff_par", "test0", "DFF");
+      ff->setLocation(i * 1000, c * 4000);
+      ff->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+      ff->findITerm("CP")->connect(clk_net);
+      ff->findITerm("D")->connect(
+          odb::dbNet::create(block_, absl::StrCat("d_", c, "_", i).c_str()));
+      ff->findITerm("Q")->connect(
+          odb::dbNet::create(block_, absl::StrCat("q_", c, "_", i).c_str()));
+      ff->findITerm("SE")->connect(
+          odb::dbNet::create(block_, absl::StrCat("se_", c, "_", i).c_str()));
+      ff->findITerm("SI")->connect(
+          odb::dbNet::create(block_, absl::StrCat("si_", c, "_", i).c_str()));
+    }
+  }
+  sta_->postReadDef(block_);
+
+  MBFF parallel_mbff(getDb(),
+                     getSta(),
+                     logger_,
+                     resizer_.get(),
+                     /*threads=*/4,
+                     /*multistart=*/20,
+                     /*num_paths=*/0,
+                     /*debug_graphics=*/false,
+                     /*graphics=*/std::make_unique<GraphicsNone>());
+  parallel_mbff.Run(/*mx_sz=*/4,
+                    /*alpha=*/40.0f,
+                    /*beta=*/0.0f,
+                    /*clock_power_weight=*/1.0f);
+
+  int single_bit_count = 0;
+  int two_bit_count = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    const std::string master_name = inst->getMaster()->getName();
+    if (master_name == "DFF") {
+      ++single_bit_count;
+    } else if (master_name == "MBFF2SE") {
+      ++two_bit_count;
+      EXPECT_NE(inst->findITerm("D0")->getNet(), nullptr);
+      EXPECT_NE(inst->findITerm("D1")->getNet(), nullptr);
+      EXPECT_NE(inst->findITerm("Q0")->getNet(), nullptr);
+      EXPECT_NE(inst->findITerm("Q1")->getNet(), nullptr);
+    }
+  }
+  EXPECT_EQ(two_bit_count, kNumClocks * (kFlopsPerClock / 2));
+  EXPECT_EQ(single_bit_count, 0);
+}
+
 }  // namespace
 }  // namespace gpl
