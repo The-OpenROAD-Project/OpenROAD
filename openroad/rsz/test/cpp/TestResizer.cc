@@ -76,6 +76,53 @@ class RebufferTestPeer
     rebuffer.init();
     rebuffer.initOnCorner(scene);
   }
+
+  // Compares the pre-sliced buffer delay fast path with Resizer::gateDelays
+  // at cap points inside, between and beyond each table axis. Returns the
+  // number of cells checked; counts axis gaps wider than 2x in wide_gaps.
+  static int checkFastBufferDelays(Rebuffer& rebuffer,
+                                   Resizer& resizer,
+                                   const sta::Scene* scene,
+                                   int& wide_gaps)
+  {
+    int checked = 0;
+    for (const Rebuffer::BufferSize& size : rebuffer.buffer_sizes_) {
+      const Rebuffer::FastDelayModel& model
+          = rebuffer.fastDelayModel(size.cell, scene);
+      EXPECT_FALSE(model[0].empty()) << size.cell->name();
+      if (model[0].empty()) {
+        continue;
+      }
+      const std::vector<float>& caps = *model[0][0].cap_vals;
+      std::vector<float> points{caps.front() * 0.5f, caps.back() * 2.0f};
+      for (size_t i = 0; i + 1 < caps.size(); ++i) {
+        wide_gaps += caps[i + 1] > 2.0f * caps[i];
+        for (const float t : {0.1f, 1.0f / 3.0f, 0.5f, 0.9f}) {
+          points.push_back(caps[i] + t * (caps[i + 1] - caps[i]));
+        }
+      }
+      sta::LibertyPort *input, *output;
+      size.cell->bufferPorts(input, output);
+      sta::ArcDelay ref[sta::RiseFall::index_count];
+      sta::Slew slews[sta::RiseFall::index_count];
+      for (const float cap : points) {
+        resizer.gateDelays(output,
+                           cap,
+                           scene,
+                           sta::MinMax::max(),
+                           rebuffer.delayCalc(),
+                           ref,
+                           slews);
+        for (int rf : sta::RiseFall::rangeIndex()) {
+          EXPECT_EQ(sta::delayAsFloat(ref[rf]),
+                    Rebuffer::evalFastDelay(model, rf, cap))
+              << size.cell->name() << " cap " << cap;
+        }
+      }
+      ++checked;
+    }
+    return checked;
+  }
 };
 
 class TestSetupLegacyPolicy : public SetupLegacyPolicy
@@ -718,6 +765,23 @@ TEST_F(TestResizer, ChainedLatchFaninTargets)
   EXPECT_EQ(db_network_->pathName(deep_target->endpointPin(resizer_)),
             "deep_latch/D");
   EXPECT_EQ(deep_target->violatedEndpointPin(resizer_), path->pin(sta_.get()));
+}
+
+// The buffer delay fast path must match the delay calculator exactly,
+// including table axes whose adjacent entries differ by more than 2x.
+TEST_F(TestResizer, FastBufferDelayMatchesGateDelays)
+{
+  setupTimeBorrowTiming("latch_borrow_chain.def", 0.84);
+  odb::dbTech* tech = db_->getTech();
+  ep_.setHWireSignalRC(tech, sta_->cmdScene(), 1e5, 1e-10);
+  ep_.setVWireSignalRC(tech, sta_->cmdScene(), 1e5, 1e-10);
+  Rebuffer& rebuffer = resizer_.rebuffer();
+  RebufferTestPeer::init(rebuffer, sta_->cmdScene());
+  int wide_gaps = 0;
+  EXPECT_GT(RebufferTestPeer::checkFastBufferDelays(
+                rebuffer, resizer_, sta_->cmdScene(), wide_gaps),
+            0);
+  EXPECT_GT(wide_gaps, 0);
 }
 
 // BufferMove must report the buffers it inserts as touched, so buffer

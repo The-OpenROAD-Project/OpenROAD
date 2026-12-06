@@ -753,6 +753,25 @@ class Rebuffer : public sta::dbStaState
   BufferDelayCache buffer_delay_cache_;
   std::array<sta::ArcDelay, sta::RiseFall::index_count> uncached_gate_delays_;
 
+  // Pre-sliced 2D NLDM delay-only model at fixed target slew.
+  struct FastBufferArc
+  {
+    const std::vector<float>* cap_vals{nullptr};
+    std::vector<float> s0, s1;
+    double dx_fixed{0.0};
+    float scale_factor{1.0f};
+    bool slew_is_axis1{true};
+  };
+  using FastDelayModel
+      = std::array<std::vector<FastBufferArc>, sta::RiseFall::index_count>;
+  static float evalFastDelay(const FastDelayModel& m, int out_rf, float cap);
+  const FastDelayModel& fastDelayModel(sta::LibertyCell* cell,
+                                       const sta::Scene* scene);
+  absl::flat_hash_map<std::pair<const sta::LibertyCell*, const sta::Scene*>,
+                      FastDelayModel>
+      fast_delay_cache_;
+  std::array<sta::Slew, sta::RiseFall::index_count> fast_slews_{-1.0f, -1.0f};
+
   sta::Pin* pin_ = nullptr;
   float fanout_limit_ = 0.0f;
   float drvr_pin_max_slew_ = 0.0f;

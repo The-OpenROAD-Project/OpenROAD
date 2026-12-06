@@ -48,10 +48,12 @@
 #include "sta/Sdc.hh"
 #include "sta/Search.hh"
 #include "sta/StaState.hh"
+#include "sta/TableModel.hh"
 #include "sta/TimingArc.hh"
 #include "sta/TimingRole.hh"
 #include "sta/Transition.hh"
 #include "sta/Units.hh"
+#include "sta/Variables.hh"
 #include "utl/Logger.h"
 #include "utl/ThreadPool.h"
 #include "utl/scope.h"
@@ -2672,6 +2674,115 @@ void Rebuffer::annotateTiming(const BnetPtr& tree)
       tree);
 }
 
+float Rebuffer::evalFastDelay(const FastDelayModel& m, int out_rf, float cap)
+{
+  float best = -sta::INF;
+  for (const FastBufferArc& a : m[out_rf]) {
+    const auto& v = *a.cap_vals;
+    const size_t i
+        = std::upper_bound(v.begin() + 1, v.end() - 1, cap) - v.begin() - 1;
+    const double xl = v[i];  // Interpolate in double, as Table::findValue.
+    const double dc = (cap - xl) / (v[i + 1] - xl);
+    const double dx1 = a.slew_is_axis1 ? a.dx_fixed : dc;
+    const double dx2 = a.slew_is_axis1 ? dc : a.dx_fixed;
+    const double y10 = a.slew_is_axis1 ? a.s1[i] : a.s0[i + 1];
+    const double y01 = a.slew_is_axis1 ? a.s0[i + 1] : a.s1[i];
+    const float val = static_cast<float>(
+        (1.0 - dx1) * (1.0 - dx2) * a.s0[i] + dx1 * (1.0 - dx2) * y10
+        + dx1 * dx2 * a.s1[i + 1] + (1.0 - dx1) * dx2 * y01);
+    best = std::max(best, val * a.scale_factor);
+  }
+  return best;
+}
+
+const Rebuffer::FastDelayModel& Rebuffer::fastDelayModel(
+    sta::LibertyCell* cell,
+    const sta::Scene* scene)
+{
+  if (fast_slews_ != resizer_->tgt_slews_) {
+    fast_delay_cache_.clear();
+    fast_slews_ = resizer_->tgt_slews_;
+  }
+  auto [it, ins] = fast_delay_cache_.try_emplace({cell, scene});
+  if (!ins) {
+    return it->second;
+  }
+  FastDelayModel model;
+  sta::LibertyPort *input, *output;
+  cell->bufferPorts(input, output);
+  const sta::Pvt* pvt = scene->sdc()->operatingConditions(max_);
+  using Var = sta::TableAxisVariable;
+  auto is_slew = [](Var v) {
+    return v == Var::input_net_transition || v == Var::input_transition_time;
+  };
+  constexpr auto kCap = Var::total_output_net_capacitance;
+  const std::vector<float>* caps = nullptr;
+  for (sta::TimingArcSet* arc_set : cell->timingArcSets()) {
+    if (arc_set->to() != output || arc_set->role()->isTimingCheck()) {
+      continue;
+    }
+    for (sta::TimingArc* arc : arc_set->arcs()) {
+      const auto* tm = dynamic_cast<const sta::GateTableModel*>(
+          arc->gateModel(scene, max_));
+      const sta::TableModel* dm = tm ? tm->delayModel() : nullptr;
+      const sta::TableAxis* a1 = dm ? dm->axis1() : nullptr;
+      const sta::TableAxis* a2 = dm ? dm->axis2() : nullptr;
+      const bool s1
+          = a1 && a2 && is_slew(a1->variable()) && a2->variable() == kCap;
+      if (!dm || dm->order() != 2 || !dm->table() || !dm->table()->values3()
+          || !a1 || !a2 || a1->size() <= 1 || a2->size() <= 1
+          || (!s1 && (a1->variable() != kCap || !is_slew(a2->variable())))) {
+        return it->second;
+      }
+      float sf = cell->libertyLibrary()->scaleFactor(
+          dm->scaleFactorType(), dm->rfIndex(), cell, pvt);
+      if (sf != 1.0f
+          && dm->findValue(cell, pvt, a1->axisValue(0), a2->axisValue(0), 0.0f)
+                 == dm->findValue(a1->axisValue(0), a2->axisValue(0), 0.0f)) {
+        sf = 1.0f;
+      }
+      const sta::FloatTable& tbl = *dm->table()->values3();
+      const sta::TableAxis* s_axis = s1 ? a1 : a2;
+      const sta::TableAxis* c_axis = s1 ? a2 : a1;
+      const float in_slew = fast_slews_[arc->fromEdge()->asRiseFall()->index()];
+      const size_t si = s_axis->findAxisIndex(in_slew);
+      const double s_lo = s_axis->axisValue(si);
+      FastBufferArc fa{
+          .cap_vals = &c_axis->values(),
+          .s0 = std::vector<float>(c_axis->size()),
+          .s1 = std::vector<float>(c_axis->size()),
+          .dx_fixed = (in_slew - s_lo) / (s_axis->axisValue(si + 1) - s_lo),
+          .scale_factor = sf,
+          .slew_is_axis1 = s1,
+      };
+      for (size_t i = 0; i < c_axis->size(); ++i) {
+        fa.s0[i] = s1 ? tbl[si][i] : tbl[i][si];
+        fa.s1[i] = s1 ? tbl[si + 1][i] : tbl[i][si + 1];
+      }
+      caps = fa.cap_vals;
+      model[arc->toEdge()->asRiseFall()->index()].push_back(std::move(fa));
+    }
+  }
+  if (caps == nullptr) {
+    return it->second;
+  }
+  // Self-check against the delay calculator at every cap point and midpoint.
+  sta::ArcDelay ref_d[sta::RiseFall::index_count];
+  sta::Slew ref_s[sta::RiseFall::index_count];
+  for (size_t k = 0; k < caps->size(); ++k) {
+    const float hi = (*caps)[std::min(k + 1, caps->size() - 1)];
+    for (const float c : {(*caps)[k], 0.5f * ((*caps)[k] + hi)}) {
+      resizer_->gateDelays(output, c, scene, max_, delayCalc(), ref_d, ref_s);
+      for (int r : sta::RiseFall::rangeIndex()) {
+        if (sta::delayAsFloat(ref_d[r]) != evalFastDelay(model, r, c)) {
+          return it->second;
+        }
+      }
+    }
+  }
+  return it->second = std::move(model);
+}
+
 FixedDelay Rebuffer::bufferDelay(sta::LibertyCell* cell,
                                  const sta::RiseFallBoth* rf,
                                  float load_cap)
@@ -2679,6 +2790,25 @@ FixedDelay Rebuffer::bufferDelay(sta::LibertyCell* cell,
   FixedDelay delay = FixedDelay::ZERO;
 
   if (rf) {
+    if (resizer_->input_slew_map_.empty() && !sta_->variables()->pocvEnabled()
+        && !std::isnan(load_cap + resizer_->tgt_slews_[0]
+                       + resizer_->tgt_slews_[1])
+        && delayCalc()->name() != "unit") {
+      FixedDelay fast = FixedDelay::ZERO;
+      for (auto rf1 : rf->range()) {
+        const int r = rf1->index();
+        const auto& m = fastDelayModel(cell, arrival_paths_[r]->scene(sta_));
+        if (m[r].empty()) {
+          fast = -FixedDelay::INF;
+          break;
+        }
+        fast = std::max(fast,
+                        FixedDelay(evalFastDelay(m, r, load_cap), resizer_));
+      }
+      if (fast > -FixedDelay::INF) {
+        return fast;
+      }
+    }
     sta::LibertyPort *input, *output;
     cell->bufferPorts(input, output);
     for (auto rf1 : rf->range()) {
@@ -2992,6 +3122,7 @@ void Rebuffer::init(const bool find_max_wire_length)
   dbStaState::init(resizer_->sta_);
   db_network_ = resizer_->db_network_;
   estimate_parasitics_ = resizer_->estimate_parasitics_;
+  fast_delay_cache_.clear();  // Holds pointers into Liberty tables.
   // Re-read on every init so that set_opt_config takes effect immediately.
   odb::dbBoolProperty* size_driver_prop
       = odb::dbBoolProperty::find(resizer_->block_, "rebuffer_size_driver");
