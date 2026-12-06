@@ -5,7 +5,8 @@ load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2022-2025, The OpenROAD Authors
 
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -176,7 +177,7 @@ man_tcl_check_test(
     module = "utl",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "utl_readme_msgs_check",
     data = [
         "//openroad/utl:doc_files",
