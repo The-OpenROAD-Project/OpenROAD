@@ -1269,6 +1269,110 @@ TEST_F(SmallDisplacementHopelessTest, DiamondLegalizerHandlesSmallDisplacement)
   EXPECT_NO_THROW(dp.checkPlacement(false));
 }
 
+TEST_F(CheckPlacementTest, CellRowUnitUniformPartialHalfRowAndFallback)
+{
+  auto* spc = odb::dbCellEdgeSpacing::create(db_->getTech());
+  spc->setFirstEdgeType("E2");
+  spc->setSecondEdgeType("E2");
+  spc->setSpacing(1000);
+  auto makeSite = [&](const char* name, int h) {
+    auto* s = odb::dbSite::create(lib_, name);
+    s->setClass(odb::dbSiteClass::CORE);
+    s->setWidth(kSiteWidth);
+    s->setHeight(h);
+    return s;
+  };
+  auto* dbl = makeSite("DblSite", 2 * kRowHeight);
+  auto* half = makeSite("HalfSite", kRowHeight / 2);
+  auto makeM = [&](odb::dbLib* lib,
+                   const char* name,
+                   int h,
+                   odb::dbSite* s,
+                   odb::dbMasterEdgeType::EdgeDir dir,
+                   int cr,
+                   int hr) {
+    auto* m = odb::dbMaster::create(lib, name);
+    m->setType(odb::dbMasterType::CORE);
+    m->setWidth(kSiteWidth * 2);
+    m->setHeight(h);
+    m->setSite(s);
+    auto* e = odb::dbMasterEdgeType::create(m);
+    e->setEdgeDir(dir);
+    e->setEdgeType("E2");
+    if (cr > 0) {
+      e->setCellRow(cr);
+    } else if (hr > 0) {
+      e->setHalfRow(hr);
+    }
+    m->setFrozen();
+    return m;
+  };
+  auto violates = [&](odb::dbMaster* lhs, odb::dbMaster* rhs, int y_rhs) {
+    auto* a = makeInst(block_,
+                       lhs,
+                       "a",
+                       {.location = {kCoreX, kCoreY},
+                        .status = odb::dbPlacementStatus::PLACED});
+    auto* b = makeInst(block_,
+                       rhs,
+                       "b",
+                       {.location = {kCoreX + 3 * kSiteWidth, kCoreY + y_rhs},
+                        .status = odb::dbPlacementStatus::PLACED});
+    Opendp dp(db_.get(), &logger_);
+    bool failed = false;
+    try {
+      dp.checkPlacement(false);
+    } catch (const std::runtime_error&) {
+      failed = true;
+    }
+    odb::dbInst::destroy(a);
+    odb::dbInst::destroy(b);
+    return failed;
+  };
+  constexpr auto kR = odb::dbMasterEdgeType::RIGHT;
+  constexpr auto kL = odb::dbMasterEdgeType::LEFT;
+  // 1) Uniform rows + library whose only multi-row cell declares CELLROW 1.
+  auto* ulib = odb::dbLib::create(db_.get(), "uniform_partial", db_->getTech());
+  auto* u_dbl = makeM(ulib, "U_DBL", 2 * kRowHeight, dbl, kR, 1, -1);
+  auto* u_sgl = makeM(ulib, "U_SGL", kRowHeight, site_, kL, -1, -1);
+  odb::dbRow::create(block_,
+                     "ROW_DBL",
+                     dbl,
+                     kCoreX,
+                     kCoreY,
+                     odb::dbOrientType::R0,
+                     odb::dbRowDir::HORIZONTAL,
+                     16,
+                     kSiteWidth);
+  EXPECT_TRUE(violates(u_dbl, u_sgl, 0));
+  EXPECT_FALSE(violates(u_dbl, u_sgl, kRowHeight));
+  // 2) Half+full rows: HALFROW 3, partial CELLROW 1, half-height CELLROW 1,
+  //    and non-divisible height fallback (1.5x full row -> 3 grid rows).
+  for (int i = 0; i < 4; ++i) {
+    odb::dbRow::create(block_,
+                       ("ROW_H" + std::to_string(i)).c_str(),
+                       half,
+                       kCoreX,
+                       kCoreY + i * (kRowHeight / 2),
+                       odb::dbOrientType::R0,
+                       odb::dbRowDir::HORIZONTAL,
+                       16,
+                       kSiteWidth);
+  }
+  auto* mlib = odb::dbLib::create(db_.get(), "mixed_lib", db_->getTech());
+  auto* m_half = makeM(mlib, "M_HALF", kRowHeight / 2, half, kR, 1, -1);
+  auto* m_hl = makeM(mlib, "M_HL", kRowHeight / 2, half, kL, -1, -1);
+  auto* m_p = makeM(mlib, "M_P", 2 * kRowHeight, dbl, kR, 1, -1);
+  auto* m_hr = makeM(mlib, "M_HR", 2 * kRowHeight, dbl, kR, -1, 3);
+  auto* m_odd = makeM(mlib, "M_ODD", 3 * kRowHeight / 2, half, kR, 1, -1);
+  EXPECT_FALSE(violates(m_hr, u_sgl, 0));
+  EXPECT_TRUE(violates(m_hr, u_sgl, kRowHeight));
+  EXPECT_FALSE(violates(m_p, u_sgl, kRowHeight));
+  EXPECT_TRUE(violates(m_half, m_hl, 0));
+  EXPECT_TRUE(violates(m_odd, m_hl, 0));
+  EXPECT_FALSE(violates(m_odd, m_hl, kRowHeight / 2));
+}
+
 TEST_F(SmallDisplacementHopelessTest,
        HeterogeneousPaddingAcrossDirtyTileBoundary)
 {
