@@ -688,6 +688,8 @@ void dbWireDecoder::begin(dbWire* wire)
   deltaY1_ = 0;
   deltaX2_ = 0;
   deltaY2_ = 0;
+  color_ = std::nullopt;
+  viacolor_ = std::nullopt;
 }
 
 inline unsigned char dbWireDecoder::nextOp(int& value)
@@ -782,6 +784,9 @@ nextOpCode:
 
 dbWireDecoder::OpCode dbWireDecoder::next()
 {
+  // A mask color applies only to the point or rect that follows it.
+  color_ = std::nullopt;
+
 nextOpCode:
 
   if (std::cmp_equal(idx_, wire_->opcodes_.size())) {
