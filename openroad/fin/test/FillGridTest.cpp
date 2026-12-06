@@ -79,6 +79,72 @@ TEST(FillLPBoundsTest, CombinesCandidateAndDensityLimitsWithExistingMetal)
   EXPECT_NEAR(solution.fill_areas[1], 20, 1e-6);
 }
 
+TEST(FillLPBoundsTest, AddsNoFillToWindowsAtOrAboveMaximum)
+{
+  for (const double metal : {70.0, 80.0}) {
+    const FillLPProblem problem{
+        {100, 100}, {metal, metal}, {20, 20}, {{odb::Rect(), {0, 1}}}};
+    for (const std::string solver : {"glop", "pdlp"}) {
+      for (const std::string objective : {"min_fill", "min_var"}) {
+        SCOPED_TRACE(solver + " " + objective + " " + std::to_string(metal));
+        LPFillOptions options;
+        options.rules_file = "unused.json";
+        options.solver = solver;
+        options.objective = objective;
+        options.min_density = 0.2;
+        options.max_density = 0.7;
+        const auto solution = solveFillLP(problem, options);
+        ASSERT_TRUE(solution.solved) << solution.status;
+        ASSERT_EQ(solution.fill_areas.size(), 2);
+        EXPECT_NEAR(solution.fill_areas[0], 0, 1e-4);
+        EXPECT_NEAR(solution.fill_areas[1], 0, 1e-4);
+      }
+    }
+  }
+}
+
+TEST(FillLPBoundsTest, ProtectsOverfullWindowWhileFillingNeighbor)
+{
+  const FillLPProblem problem{{100, 100, 100},
+                              {90, 70, 0},
+                              {10, 30, 100},
+                              {{odb::Rect(), {0, 1}}, {odb::Rect(), {1, 2}}}};
+  for (const std::string solver : {"glop", "pdlp"}) {
+    for (const std::string objective : {"min_fill", "min_var"}) {
+      SCOPED_TRACE(solver + " " + objective);
+      LPFillOptions options;
+      options.rules_file = "unused.json";
+      options.solver = solver;
+      options.objective = objective;
+      options.min_density = 0.5;
+      options.max_density = 0.7;
+      const auto solution = solveFillLP(problem, options);
+      ASSERT_TRUE(solution.solved) << solution.status;
+      ASSERT_EQ(solution.fill_areas.size(), 3);
+      EXPECT_NEAR(solution.fill_areas[0], 0, 1e-3);
+      EXPECT_NEAR(solution.fill_areas[1], 0, 1e-3);
+      EXPECT_NEAR(
+          solution.fill_areas[2], objective == "min_fill" ? 30 : 70, 1e-3);
+    }
+  }
+}
+
+TEST(FillLPBoundsTest, DiagnosesForcedTileFillInsideAlreadyOverfullWindow)
+{
+  const FillLPProblem problem{
+      {100, 100}, {100, 50}, {0, 50}, {{odb::Rect(), {0, 1}}}};
+  LPFillOptions options;
+  options.rules_file = "unused.json";
+  options.min_density = 0.2;
+  options.max_density = 0.7;
+  options.min_tile_density = 0.6;
+  const auto solution = solveFillLP(problem, options);
+  EXPECT_FALSE(solution.solved);
+  EXPECT_TRUE(solution.fill_areas.empty());
+  EXPECT_NE(solution.status.find("window 0"), std::string::npos);
+  EXPECT_NE(solution.status.find("permits only 0 DBU^2"), std::string::npos);
+}
+
 TEST(FillLPBoundsTest, DiagnosesTileMinimumConflictingWithWindowMaximum)
 {
   const FillLPProblem problem{
@@ -511,6 +577,85 @@ TEST_F(DiscreteDensityCheckTest, ExplicitAreaIncludesMetalOutsideCore)
   EXPECT_EQ(block_->getFills().size(), 3);
 }
 
+TEST_F(DiscreteDensityCheckTest, LPHalfTileMarginsPreserveSpacingAndGrid)
+{
+  struct Sample
+  {
+    int spacing;
+    int tile_size;
+    int boundary_gap;
+  };
+  const auto path = ::testing::TempDir() + "fin_tile_margin_rules.json";
+  for (const auto sample :
+       {Sample{300, 2600, 300}, Sample{305, 2615, 310}, Sample{5, 2015, 10}}) {
+    SCOPED_TRACE(sample.spacing);
+    {
+      std::ofstream output(path);
+      output << R"({"layers":{"M2":{"name":"M2","space_to_outline":0,)"
+                R"("non-opc":{"datatype":0,"space_to_fill":)"
+             << sample.spacing / 1000.0
+             << R"(,"space_to_non_fill":0.1,"width":[1],"height":[1]}}}})";
+    }
+    const int high = 40000 + 4 * sample.tile_size;
+    const odb::Rect region(40000, 40000, high, high);
+    LPFillOptions options;
+    options.rules_file = path;
+    options.area = {40, 40, high / 1000.0, high / 1000.0};
+    options.window_size = 2 * sample.tile_size / 1000.0;
+    options.resolution = 2;
+    options.min_tile_density = 1;
+    options.max_density = 1;
+    LPFill fill(db_.get(), &logger_);
+    fill.fill(options);
+    std::vector<odb::dbFill*> added;
+    std::vector<odb::Rect> rectangles;
+    const int boundary = 40000 + sample.tile_size;
+    int max_left = 40000;
+    int min_right = high;
+    int max_bottom = 40000;
+    int min_top = high;
+    for (auto* shape : block_->getFills()) {
+      odb::Rect bounds;
+      shape->getRect(bounds);
+      if (!region.contains(bounds)) {
+        continue;
+      }
+      added.push_back(shape);
+      rectangles.push_back(bounds);
+      for (const int coordinate :
+           {bounds.xMin(), bounds.yMin(), bounds.xMax(), bounds.yMax()}) {
+        EXPECT_EQ(coordinate % 5, 0);
+      }
+      if (bounds.xMax() <= boundary) {
+        max_left = std::max(max_left, bounds.xMax());
+      } else if (bounds.xMin() >= boundary) {
+        min_right = std::min(min_right, bounds.xMin());
+      }
+      if (bounds.yMax() <= boundary) {
+        max_bottom = std::max(max_bottom, bounds.yMax());
+      } else if (bounds.yMin() >= boundary) {
+        min_top = std::min(min_top, bounds.yMin());
+      }
+    }
+    EXPECT_EQ(added.size(), 64);
+    EXPECT_EQ(min_right - max_left, sample.boundary_gap);
+    EXPECT_EQ(min_top - max_bottom, sample.boundary_gap);
+    for (size_t i = 0; i < rectangles.size(); ++i) {
+      for (size_t j = i + 1; j < rectangles.size(); ++j) {
+        const auto& a = rectangles[i];
+        const auto& b = rectangles[j];
+        const int gap_x = std::max(a.xMin() - b.xMax(), b.xMin() - a.xMax());
+        const int gap_y = std::max(a.yMin() - b.yMax(), b.yMin() - a.yMax());
+        EXPECT_TRUE(gap_x >= sample.spacing || gap_y >= sample.spacing);
+      }
+    }
+    for (auto* shape : added) {
+      odb::dbFill::destroy(shape);
+    }
+  }
+  std::filesystem::remove(path);
+}
+
 TEST_F(DiscreteDensityCheckTest, LPFillPlacesOnlyInsideExplicitAreaOutsideCore)
 {
   const auto path = ::testing::TempDir() + "fin_area_rules.json";
@@ -631,7 +776,7 @@ TEST_F(DiscreteDensityCheckTest, PublicCommandsReportNumberedInputErrors)
   EXPECT_EQ(block_->getFills().size(), 2);
 }
 
-TEST_F(DiscreteDensityCheckTest, FillRulesRejectNegativeStaggerOffsets)
+TEST_F(DiscreteDensityCheckTest, FillRulesValidateStaggerOffsets)
 {
   const auto path = ::testing::TempDir() + "fin_stagger_rules.json";
   const auto write_rules = [&](const char* mode, const char* offset) {
@@ -651,11 +796,20 @@ TEST_F(DiscreteDensityCheckTest, FillRulesRejectNegativeStaggerOffsets)
           [&] { loadFillRules(path.c_str(), db_->getTech(), &logger_); },
           "FIN-0039");
     }
-    for (const auto* offset : {"[0.5,0]", "[0,0.5]", "[0,0]"}) {
+    for (const auto* offset :
+         {"[0.5,0]", "[0,0.5]", "[0.001,0]", "[0,0.001]"}) {
       SCOPED_TRACE(std::string(mode) + " " + offset);
       write_rules(mode, offset);
       EXPECT_NO_THROW(loadFillRules(path.c_str(), db_->getTech(), &logger_));
     }
+  }
+  for (const auto* offset : {"[0,0]", "[0.0001,0]", "[0,0.0001]"}) {
+    write_rules("ON", offset);
+    expectErrorId(
+        [&] { loadFillRules(path.c_str(), db_->getTech(), &logger_); },
+        "FIN-0039");
+    write_rules("OFF", offset);
+    EXPECT_NO_THROW(loadFillRules(path.c_str(), db_->getTech(), &logger_));
   }
   for (const auto* offset : {"[0.5,0.5]", "[0]", "[0,0,0]", "null"}) {
     write_rules("ON", offset);

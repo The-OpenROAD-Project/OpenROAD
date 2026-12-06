@@ -358,6 +358,14 @@ void readStagger(const pt::ptree& tree, const int dbu, FillShapesConfig& config)
     throw std::invalid_argument(
         "stagger_offset must select only one axis: [x, 0] or [0, y].");
   }
+  if (config.stagger && !nonzero[0] && !nonzero[1]) {
+    throw std::invalid_argument(
+        "stagger ON requires a positive offset on the active axis.");
+  }
+  if (config.stagger && values[0] == 0 && values[1] == 0) {
+    throw std::invalid_argument(
+        "stagger ON offset must round to at least one DBU on the active axis.");
+  }
   config.stagger_offset = odb::Point(values[0], values[1]);
 }
 

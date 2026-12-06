@@ -127,9 +127,8 @@ bool addWindowConstraints(MPSolver& solver,
   }
   const double requested = std::max(options.min_density * area - metal, 0.0);
   const double lower = std::min(requested, capacity);
-  const double upper = metal > options.max_density * area
-                           ? solver.infinity()
-                           : (options.max_density * area - metal) / scale;
+  const double upper
+      = std::max(options.max_density * area - metal, 0.0) / scale;
   if (tile_minimum > upper + 1e-9) {
     std::ostringstream message;
     message << "Conflicting density bounds in window " << window_index
@@ -200,11 +199,20 @@ LayerCandidates prepareLayer(odb::dbBlock* block,
   result.problem.tile_areas.resize(count);
   result.problem.windows = grid.windows();
   const auto [space_x, space_y] = getSpacing(layer, config);
+  const int64_t manufacturing_grid
+      = std::max(block->getDb()->getTech()->getManufacturingGrid(), 1);
+  // The two grid-rounded half margins provide the inter-tile fill spacing.
+  const auto half_margin = [manufacturing_grid](const int spacing) {
+    return static_cast<int>((int64_t{spacing} + 2 * manufacturing_grid - 1)
+                            / (2 * manufacturing_grid) * manufacturing_grid);
+  };
+  const int margin_x = half_margin(space_x);
+  const int margin_y = half_margin(space_y);
   forEachFillTile(count, num_threads, [&](const size_t i) {
     const auto& tile = grid.tiles()[i];
     Polygon90Set area;
     area.insert(makeRect(tile.xMin(), tile.yMin(), tile.xMax(), tile.yMax()));
-    shrink(area, space_x, space_x, space_y, space_y);
+    shrink(area, margin_x, margin_x, margin_y, margin_y);
     area -= obstacles[i];
     pruneFillArea(area, layer, config);
     result.candidates[i] = makeFillCandidates(area, layer, config);

@@ -10,17 +10,6 @@ The command syntax descriptions below use the following conventions:
 - Parameters without square brackets `-param2 param2` are required.
 ```
 
-Input validation failures are reported with FIN message IDs and a description
-of the invalid value or constraint:
-
-| Message ID | Input errors |
-| ----- | ----- |
-| `FIN-0036` | Invalid `lp_fill` options, including window size, resolution, threads, density bounds, and area. |
-| `FIN-0037` | Invalid `discrete_density_check` options. |
-| `FIN-0038` | Invalid `continuous_density_check` options. |
-| `FIN-0039` | Invalid JSON fill rule values, including dimensions, spacing, and stagger settings. |
-| `FIN-0040` | Unreadable or malformed JSON rules, missing required fields, or invalid field types. |
-
 ## Fill commands
 
 ### Density Fill
@@ -103,8 +92,7 @@ lp_fill
 
 For example, `-window_size 100 -resolution 4` uses 100 × 100 µm windows,
 25 × 25 µm tiles, and a 25 µm window step in both directions. Each window
-contains 4 × 4 = 16 nominal tiles, except where terminal window boundaries
-split tiles.
+contains exactly 4 × 4 = 16 tiles.
 
 ![Window and tile definitions showing a window of side w, tiles of side w/r, and a window step of w/r.](window_and_tile_definitions.png)
 
@@ -113,14 +101,14 @@ shifted by one tile (`w/r`). Here, `w` is `-window_size` and `r` is `-resolution
 
 In general, a window has size `w × w`, a tile has size `(w/r) × (w/r)`,
 and the window moves by `w/r` in each direction. Resolution is the number of
-nominal tiles per side, giving `r × r` tiles away from terminal boundary splits.
+tiles per side, thereby the total number of tiles in a window is (`r × r`).
 
 The tile size and window step are calculated as `window_size / resolution`
 and rounded down to a multiple of the manufacturing grid specified in the
 technology LEF. If no manufacturing grid is specified, one DBU is used.
 
 The effective window size is then adjusted to `tile_size * resolution`
-to align the regular windows with the nominal `r × r` tile grid. If the window
+to ensure that each window contains exactly `r × r` tiles. If the window
 size is adjusted, a warning is issued.
 
 For example, with a manufacturing grid of 0.005 µm,
@@ -139,16 +127,8 @@ If these conditions are not met, the command terminates without inserting
 fill. Reduce the window size if an insufficient number of window positions
 is available.
 
-Regular window origins are spaced one nominal tile apart from the selected
-area's lower-left corner. If the final regular window does not reach the right
-or top edge, an additional window origin is placed at `area_max - window_size`
-on that axis. The final step can therefore be shorter than one tile. Windows
-remain full-sized and inside the area, including the top-right corner.
-
-Tiles are split at terminal window boundaries so every window is an exact union
-of tiles for both LP constraints and density checks. These split and boundary
-tiles can be smaller than the nominal tile size, and a window can contain more
-than `r × r` tiles.
+If the core dimensions are not exact multiples of the tile size,
+partial tiles may be created at the core boundary.
 
 #### Configuration considerations
 
@@ -156,7 +136,7 @@ Each tile has an LP variable representing the fill area to be added.
 Increasing `-resolution` creates more tiles, providing finer spatial control
 but increasing the LP size and potentially the solver runtime.
 
-For large LP problems, consider using `-solver pdlp` instead of -solver glop` and
+For large LP problems, consider using `-solver pdlp` instead of `-solver glop` and
 increasing `-solver_threads` to enable parallel LP solving. To accelerate
 fill processing outside the LP solver, increase `-num_threads`. The benefit
 of additional threads depends on the design and available CPU resources.
@@ -165,33 +145,15 @@ Window density constraints apply to the combined density of multiple tiles
 and may allow fill to concentrate in individual tiles. Use `-min_tile_density`
 and `-max_tile_density` to control this local concentration.
 
-Window minimum-density bounds are relaxed with a warning when the requested
-fill exceeds the sum of the tile fill upper bounds. These upper bounds account
-for both available candidate area and `-max_tile_density`. If the tile minimum
-fill required by `-min_tile_density`, after capacity relaxation, exceeds a
-window's maximum fill allowance, the command reports the conflicting window
-and bounds and terminates without retaining fill. Reduce `-min_tile_density`
-or increase `-max_density` to resolve that conflict.
-
-After selecting shapes for the LP targets, the command adds available candidates
-to repair tile and window minimum-density deficits caused by discrete shape
-sizes. Each addition must respect the tile maximum and every overlapping window
-maximum. If candidate capacity or these upper bounds prevent further repair,
-remaining window violations are reported with a warning. This greedy repair does
-not guarantee a feasible discrete solution even when one exists.
-
 ## Density check commands
 
 These commands measure metal density without modifying the design. They use
 the core by default; `-area {lx ly ux uy}` selects another rectangle within the
 die. For die-wide checks, pass `-area [ord::get_die_area]`. The same option is
 available for `lp_fill`, so fill insertion and checking can use the same area.
-Density is the metal area divided by the full window area. Windows remain
-inside the selected area; clipped windows or foundry-specific edge exclusions
-are not modeled.
+Density is the metal area divided by the window area.
 
-- **Discrete:** Check windows at one-tile (`w/r`) steps in X and Y, plus terminal
-  positions aligned with the right and top edges.
+- **Discrete:** Check windows at fixed steps of one tile (`w/r`) in X and Y.
 - **Continuous:** Find the minimum and maximum density over all window positions,
   including positions between discrete steps.
 
@@ -199,7 +161,7 @@ are not modeled.
 
 ### Discrete density check
 
-Check the regular and terminal window positions against the specified density limits.
+Check the fixed window positions against the specified density limits.
 
 ```tcl
 discrete_density_check
@@ -301,7 +263,9 @@ The optional `stagger` setting is the string `"ON"` or `"OFF"`, with `"OFF"`
 as the default. Specify `stagger_offset` as two finite, nonnegative distances
 **in microns**. Use only positive offsets on
 the active axis and zero on the other: `[x, 0]` for X stagger or `[0, y]` for
-Y stagger, where `x > 0` and `y > 0`. `"ON"` requires `stagger_offset`.
+Y stagger, where `x > 0` and `y > 0`. `"ON"` requires `stagger_offset` with
+an active offset of at least one DBU after rounding. `[0, 0]` is allowed only
+when `stagger` is `"OFF"`.
 Nonzero offsets on both axes are rejected even when `stagger` is `"OFF"`.
 Staggering is supported only in the `non-opc` section; it is not supported
 in the `opc` section.
@@ -342,13 +306,13 @@ Shift odd columns vertically by `y_offset`; even columns remain unshifted.
 
 The following nine configurations compare `density_fill` and the two `lp_fill`
 objectives on the TPU, AES, and JPEG ASAP7 designs. Each run starts from the
-same unfilled DEF for that design and uses the same [json file](https://github.com/Jinoh-Cho/OpenROAD_Fill/blob/ffe74f4864d072c014545961a62e65620e2757b6/openroad/fin/test/asap7_fill.json).
+same unfilled DEF for that design and uses the same [json file](test/asap7_fill.json).
 LP runs use PDLP with 16 solver threads and 16 fill-processing threads. The method links below
-point to separately hosted benchmark scripts and inputs at a fixed commit.
+point to benchmark scripts in this repository.
 The M2 fill parameters are experimental settings for this comparison.
-These measurements predate the discrete fill repair and terminal-window
-coverage changes described above and do not include their effects on density
-or runtime.
+Density metrics use resolution 4, 50 µm windows for TPU/JPEG and 25 µm
+windows for AES, and density limits of 20–70%. All runs use the core area,
+including terminal edge windows (25 checked positions per design).
 
 **Pre-fill density**
 
@@ -356,25 +320,27 @@ All three methods use the same initial layout for each design.
 
 | Design | Minimum (%) | Maximum (%) | Mean (%) | Range (pp) | Below minimum |
 | ----- | -----: | -----: | -----: | -----: | -----: |
-| TPU | 15.9543 | 16.5655 | 16.2975 | 0.6112 | 16 |
-| AES | 14.3955 | 15.7111 | 14.9316 | 1.3156 | 16 |
-| JPEG | 16.1367 | 16.9940 | 16.6314 | 0.8572 | 16 |
+| TPU | 15.9543 | 16.5655 | 16.2813 | 0.6112 | 25 |
+| AES | 13.7480 | 15.7111 | 14.6921 | 1.9632 | 25 |
+| JPEG | 15.7881 | 16.9996 | 16.5647 | 1.2115 | 25 |
+
 
 **Post-fill density**
 
 | Design | Method | Minimum (%) | Maximum (%) | Mean (%) | Range (pp) | Below minimum |
 | ----- | ----- | -----: | -----: | -----: | -----: | -----: |
-| TPU | [Density Fill](https://github.com/Jinoh-Cho/OpenROAD_Fill/blob/ffe74f4864d072c014545961a62e65620e2757b6/openroad/fin/test/tpu_asap7_density_fill.tcl) | 38.3783 | 38.5028 | 38.4282 | 0.1245 | 0 |
-| TPU | [Min-Fill](https://github.com/Jinoh-Cho/OpenROAD_Fill/blob/ffe74f4864d072c014545961a62e65620e2757b6/openroad/fin/test/tpu_asap7_lp_fill_min_fill.tcl) | 19.9995 | 21.7707 | 20.8798 | 1.7713 | 2 |
-| TPU | [Min-Var](https://github.com/Jinoh-Cho/OpenROAD_Fill/blob/ffe74f4864d072c014545961a62e65620e2757b6/openroad/fin/test/tpu_asap7_lp_fill_min_var.tcl) | 38.2187 | 38.3399 | 38.2837 | 0.1212 | 0 |
-| AES | [Density Fill](https://github.com/Jinoh-Cho/OpenROAD_Fill/blob/ffe74f4864d072c014545961a62e65620e2757b6/openroad/fin/test/aes_cipher_top_asap7_density_fill.tcl) | 40.4238 | 41.1415 | 40.6823 | 0.7177 | 0 |
-| AES | [Min-Fill](https://github.com/Jinoh-Cho/OpenROAD_Fill/blob/ffe74f4864d072c014545961a62e65620e2757b6/openroad/fin/test/aes_cipher_top_asap7_lp_fill_min_fill.tcl) | 19.9975 | 21.8431 | 20.9250 | 1.8456 | 2 |
-| AES | [Min-Var](https://github.com/Jinoh-Cho/OpenROAD_Fill/blob/ffe74f4864d072c014545961a62e65620e2757b6/openroad/fin/test/aes_cipher_top_asap7_lp_fill_min_var.tcl) | 40.1702 | 40.8119 | 40.4431 | 0.6417 | 0 |
-| JPEG | [Density Fill](https://github.com/Jinoh-Cho/OpenROAD_Fill/blob/ffe74f4864d072c014545961a62e65620e2757b6/openroad/fin/test/jpeg_encoder_asap7_density_fill.tcl) | 38.5325 | 38.8619 | 38.6406 | 0.3294 | 0 |
-| JPEG | [Min-Fill](https://github.com/Jinoh-Cho/OpenROAD_Fill/blob/ffe74f4864d072c014545961a62e65620e2757b6/openroad/fin/test/jpeg_encoder_asap7_lp_fill_min_fill.tcl) | 19.9995 | 22.0186 | 20.9941 | 2.0191 | 2 |
-| JPEG | [Min-Var](https://github.com/Jinoh-Cho/OpenROAD_Fill/blob/ffe74f4864d072c014545961a62e65620e2757b6/openroad/fin/test/jpeg_encoder_asap7_lp_fill_min_var.tcl) | 38.3666 | 38.6811 | 38.4763 | 0.3146 | 0 |
+| TPU | [Density Fill](test/tpu_asap7_density_fill.tcl) | 38.3783 | 38.5028 | 38.4273 | 0.1245 | 0 |
+| TPU | [Min-Fill](test/tpu_asap7_lp_fill_min_fill.tcl) | 20.0003 | 22.0413 | 20.8580 | 2.0410 | 0 |
+| TPU | [Min-Var](test/tpu_asap7_lp_fill_min_var.tcl) | 38.3091 | 38.4377 | 38.3737 | 0.1286 | 0 |
+| AES | [Density Fill](test/aes_cipher_top_asap7_density_fill.tcl) | 40.4238 | 42.6628 | 40.9611 | 2.2390 | 0 |
+| AES | [Min-Fill](test/aes_cipher_top_asap7_lp_fill_min_fill.tcl) | 20.0000 | 21.4645 | 20.6547 | 1.4645 | 0 |
+| AES | [Min-Var](test/aes_cipher_top_asap7_lp_fill_min_var.tcl) | 40.2633 | 42.5224 | 40.8577 | 2.2590 | 0 |
+| JPEG | [Density Fill](test/jpeg_encoder_asap7_density_fill.tcl) | 38.4552 | 38.8619 | 38.6258 | 0.4067 | 0 |
+| JPEG | [Min-Fill](test/jpeg_encoder_asap7_lp_fill_min_fill.tcl) | 20.0003 | 21.7014 | 20.8063 | 1.7010 | 0 |
+| JPEG | [Min-Var](test/jpeg_encoder_asap7_lp_fill_min_var.tcl) | 38.4101 | 38.7719 | 38.5513 | 0.3618 | 0 |
 
 Range is `maximum - minimum`, in percentage points.
+
 
 **Design statistics, fill insertion, and runtime**
 
@@ -386,15 +352,15 @@ Range is `maximum - minimum`, in percentage points.
 
 | Design | Method | Fill count | Fill area (µm²) | Mean LP solve (s) | Mean runtime (s) |
 | ----- | ----- | -----: | -----: | -----: | -----: |
-| TPU | Density Fill | 455,444 | 1,760.7776 | — | 15.388 |
-| TPU | Min-Fill | 37,830 | 152.3520 | 0.079 | 4.404 |
-| TPU | Min-Var | 434,957 | 1,676.7152 | 0.121 | 4.324 |
-| AES | Density Fill | 127,923 | 607.7712 | — | 3.862 |
-| AES | Min-Fill | 11,594 | 51.9008 | 0.086 | 1.274 |
-| AES | Min-Var | 110,045 | 495.8000 | 0.086 | 1.287 |
-| JPEG | Density Fill | 504,345 | 1,965.2400 | — | 14.889 |
-| JPEG | Min-Fill | 34,314 | 147.7152 | 0.114 | 4.358 |
-| JPEG | Min-Var | 439,897 | 1,706.1232 | 0.211 | 4.014 |
+| TPU | Density Fill | 455,444 | 1,760.7776 | — | 11.510 |
+| TPU | Min-Fill | 39,612 | 162.1680 | 0.110 | 3.177 |
+| TPU | Min-Var | 455,315 | 1,755.0512 | 0.161 | 3.275 |
+| AES | Density Fill | 127,923 | 607.7712 | — | 2.765 |
+| AES | Min-Fill | 16,522 | 73.9504 | 0.103 | 0.961 |
+| AES | Min-Var | 128,315 | 603.8000 | 0.184 | 0.994 |
+| JPEG | Density Fill | 504,345 | 1,965.2400 | — | 12.128 |
+| JPEG | Min-Fill | 43,847 | 179.4416 | 0.103 | 3.100 |
+| JPEG | Min-Var | 504,535 | 1,959.3808 | 0.214 | 3.223 |
 
 Runtime measures the fill command only, excluding LEF/DEF loading, result
 DEF writing, and subsequent density checks. Each configuration is executed
@@ -402,9 +368,9 @@ three times in fresh OpenROAD processes, with all trials run sequentially.
 The LP solve and runtime columns report the arithmetic means of those three
 measurements.
 
-In these runs, Min-Fill inserts the least fill area. Min-Var uses 4.77–18.42%
-less fill area than Density Fill while producing a slightly smaller density
-range on all three designs.
+In these runs, Min-Fill inserts the least fill area. Min-Var uses 0.30–0.65%
+less fill area than Density Fill.
+
 
 ## Regression tests
 

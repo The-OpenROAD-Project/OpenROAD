@@ -115,3 +115,21 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+filegroup(
+    name = "asap7_benchmark_scripts",
+    testonly = True,
+    srcs = [
+        "aes_cipher_top_asap7_density_fill.tcl",
+        "aes_cipher_top_asap7_lp_fill_min_fill.tcl",
+        "aes_cipher_top_asap7_lp_fill_min_var.tcl",
+        "asap7_fill.json",
+        "asap7_read_lefs.tcl",
+        "jpeg_encoder_asap7_density_fill.tcl",
+        "jpeg_encoder_asap7_lp_fill_min_fill.tcl",
+        "jpeg_encoder_asap7_lp_fill_min_var.tcl",
+        "tpu_asap7_density_fill.tcl",
+        "tpu_asap7_lp_fill_min_fill.tcl",
+        "tpu_asap7_lp_fill_min_var.tcl",
+    ],
+)

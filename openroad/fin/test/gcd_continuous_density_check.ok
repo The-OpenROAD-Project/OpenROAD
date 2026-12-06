@@ -22,7 +22,7 @@ after_fill
 [INFO ODB-0133]     Created 383 nets and 1168 connections.
 [INFO ODB-0134] Finished DEF file: gcd_lp_min_fill.defok
 [INFO FIN-0034] Continuous density: layer=met1, min=17.2800%, max=33.6976%, range=16.4176 pp.
-[INFO FIN-0034] Continuous density: layer=met2, min=7.5990%, max=17.0490%, range=9.4500 pp.
-[INFO FIN-0034] Continuous density: layer=met3, min=8.6025%, max=15.6615%, range=7.0590 pp.
-[INFO FIN-0034] Continuous density: layer=met4, min=9.2826%, max=15.5554%, range=6.2728 pp.
-[INFO FIN-0034] Continuous density: layer=met5, min=8.6176%, max=17.6869%, range=9.0693 pp.
+[INFO FIN-0034] Continuous density: layer=met2, min=7.5309%, max=18.1629%, range=10.6320 pp.
+[INFO FIN-0034] Continuous density: layer=met3, min=8.6444%, max=16.0230%, range=7.3786 pp.
+[INFO FIN-0034] Continuous density: layer=met4, min=9.2826%, max=15.5566%, range=6.2741 pp.
+[INFO FIN-0034] Continuous density: layer=met5, min=8.4640%, max=17.4800%, range=9.0160 pp.

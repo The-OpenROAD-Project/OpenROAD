@@ -1,0 +1,15 @@
+{
+  "layers": {
+    "M2": {
+      "name": "M2",
+      "space_to_outline": 0,
+      "non-opc": {
+        "datatype": 0,
+        "width": [0.16, 0.08, 0.04],
+        "height": [0.16, 0.08, 0.04],
+        "space_to_fill": 0.018,
+        "space_to_non_fill": 0.018
+      }
+    }
+  }
+}

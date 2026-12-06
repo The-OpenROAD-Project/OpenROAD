@@ -22,7 +22,7 @@ after_fill
 [INFO ODB-0133]     Created 383 nets and 1168 connections.
 [INFO ODB-0134] Finished DEF file: gcd_lp_min_fill.defok
 [INFO FIN-0028] Discrete density: layer=met1, min=17.2800%, max=32.9039%, range=15.6239 pp, mean=19.8745%, windows=324, below_minimum=0, above_maximum=0.
-[INFO FIN-0028] Discrete density: layer=met2, min=8.3300%, max=16.2807%, range=7.9507 pp, mean=11.9867%, windows=324, below_minimum=23, above_maximum=0.
-[INFO FIN-0028] Discrete density: layer=met3, min=11.0175%, max=13.0911%, range=2.0737 pp, mean=12.3059%, windows=324, below_minimum=0, above_maximum=0.
-[INFO FIN-0028] Discrete density: layer=met4, min=11.8874%, max=13.8167%, range=1.9294 pp, mean=12.8162%, windows=324, below_minimum=0, above_maximum=0.
-[INFO FIN-0028] Discrete density: layer=met5, min=12.0026%, max=14.1200%, range=2.1174 pp, mean=12.9173%, windows=324, below_minimum=0, above_maximum=0.
+[INFO FIN-0028] Discrete density: layer=met2, min=8.3300%, max=16.2865%, range=7.9565 pp, mean=12.1913%, windows=324, below_minimum=19, above_maximum=0.
+[INFO FIN-0028] Discrete density: layer=met3, min=11.4169%, max=13.7531%, range=2.3363 pp, mean=12.5531%, windows=324, below_minimum=0, above_maximum=0.
+[INFO FIN-0028] Discrete density: layer=met4, min=11.8893%, max=14.2546%, range=2.3653 pp, mean=12.9619%, windows=324, below_minimum=0, above_maximum=0.
+[INFO FIN-0028] Discrete density: layer=met5, min=12.0026%, max=14.1200%, range=2.1174 pp, mean=12.9262%, windows=324, below_minimum=0, above_maximum=0.

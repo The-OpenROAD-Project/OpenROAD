@@ -6,7 +6,7 @@ read_lef sky130hd/sky130_fd_sc_hd_merged.lef
 
 foreach {phase def_name expected_fills} {
   before_fill gcd_prefill.def 0
-  after_fill gcd_lp_min_fill.defok 11432
+  after_fill gcd_lp_min_fill.defok 11732
 } {
   puts $phase
   if { $phase eq "after_fill" } {
