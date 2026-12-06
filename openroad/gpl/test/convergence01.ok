@@ -153,7 +153,7 @@ Iteration | Overflow |     HPWL (um) |  HPWL(%) |   Penalty | Group
       280 |   0.1746 |  3.998243e+02 |   +0.00% |  2.74e-07 |      
       290 |   0.1437 |  3.993788e+02 |   -0.11% |  4.04e-07 |      
       300 |   0.1121 |  4.001280e+02 |   +0.19% |  5.95e-07 |      
-      303 |   0.0932 |  4.001440e+02 |          |  6.94e-07 |      
+      303 |   0.0990 |  3.998740e+02 |          |  6.94e-07 |      
 ---------------------------------------------------------------
 [INFO GPL-1001] Global placement finished at iteration 303
 [INFO GPL-1002] Placed Cell Area               14.4343
@@ -166,5 +166,5 @@ Iteration | Overflow |     HPWL (um) |  HPWL(%) |   Penalty | Group
 [INFO GPL-1011] Original area (um^2): 14.43
 [INFO GPL-1013] Total timing-driven delta area: 0.00 (+0.00%)
 [INFO GPL-1014] Final placement area: 14.43 (+0.00%)
-[INFO GPL-1018] Final HPWL (um): 400.10
+[INFO GPL-1018] Final HPWL (um): 399.83
 No differences found.
