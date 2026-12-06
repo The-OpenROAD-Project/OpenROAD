@@ -960,13 +960,12 @@ void HierRTLMP::createBlockagesForConstraintRegions()
 BoundaryToRegionsMap HierRTLMP::getBoundaryToBlockedRegionsMap(
     const std::vector<odb::Rect>& blocked_regions_for_pins) const
 {
-  BoundaryToRegionsMap boundary_to_blocked_regions;
-  std::queue<odb::Rect> blocked_regions;
-
-  boundary_to_blocked_regions[Boundary::L] = blocked_regions;
-  boundary_to_blocked_regions[Boundary::R] = blocked_regions;
-  boundary_to_blocked_regions[Boundary::B] = blocked_regions;
-  boundary_to_blocked_regions[Boundary::T] = blocked_regions;
+  BoundaryToRegionsMap boundary_to_blocked_regions{
+      {Boundary::L, {}},
+      {Boundary::R, {}},
+      {Boundary::B, {}},
+      {Boundary::T, {}},
+  };
 
   for (const odb::Rect& blocked_region : blocked_regions_for_pins) {
     Boundary boundary = getBoundary(block_, blocked_region);
