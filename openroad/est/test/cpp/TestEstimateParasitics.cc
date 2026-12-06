@@ -757,10 +757,10 @@ TEST_F(TestEstimateParasitics, ParallelUpdateParasiticsMatchesSingleThreaded)
 TEST_F(TestEstimateParasitics, DriverOnlyNetSerialMatchesParallelPrima)
 {
   const auto nets = setupPlacedBufferChain();
-  sta::Parasitics* par = sta_->scenes().front()->parasitics(sta::MinMax::max());
   sta_->setArcDelayCalc("prima");
   sta_->setThreadCount(1);
   ep_.estimateWireParasitics();
+  sta::Parasitics* par = sta_->scenes().front()->parasitics(sta::MinMax::max());
   ep_.setIncrementalParasiticsEnabled(true);
   const sta::Pin* drvr
       = db_network_->dbToSta(block_->findInst("par_buf_10")->findITerm("Z"));
