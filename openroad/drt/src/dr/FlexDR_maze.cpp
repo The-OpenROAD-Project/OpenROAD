@@ -11,7 +11,6 @@
 #include <list>
 #include <map>
 #include <memory>
-#include <optional>
 #include <queue>
 #include <random>
 #include <set>
@@ -1701,33 +1700,34 @@ void FlexDRWorker::writeGCPatchesToDRWorker(
     tmp_pwire->setLayerNum(pwire->getLayerNum());
     tmp_pwire->setOrigin(pwire->getOrigin());
     tmp_pwire->setOffsetBox(pwire->getOffsetBox());
-    // Anchor the patch at the closest path point on the patch layer; the
-    // connectivity checker drops a patch whose origin isn't on the net's
-    // shapes of that layer.
-    const odb::Point origin = pwire->getOrigin();
-    std::optional<odb::Point> closest;
-    frSquaredDistance closest_dist
-        = std::numeric_limits<frSquaredDistance>::max();
-    for (const auto& p : valid_indices) {
-      if (gridGraph_.getLayerNum(p.z()) != pwire->getLayerNum()) {
+    if (!valid_indices.empty()) {
+      // Find closest path point
+      odb::Point closest;
+      frSquaredDistance closest_dist
+          = std::numeric_limits<frSquaredDistance>::max();
+      auto origin = pwire->getOrigin();
+      auto box = pwire->getOffsetBox();
+      for (auto p : valid_indices) {
+        if (gridGraph_.getLayerNum(p.z()) != pwire->getLayerNum()) {
+          continue;
+        }
+        odb::Point pp;
+        gridGraph_.getPoint(pp, p.x(), p.y());
+        frSquaredDistance path_length = odb::Point::squaredDistance(origin, pp);
+        if (path_length < closest_dist) {
+          closest_dist = path_length;
+          closest = pp;
+        }
+      }
+      if (closest_dist == std::numeric_limits<frSquaredDistance>::max()) {
         continue;
       }
-      odb::Point pp;
-      gridGraph_.getPoint(pp, p.x(), p.y());
-      const frSquaredDistance dist = odb::Point::squaredDistance(origin, pp);
-      if (dist < closest_dist) {
-        closest_dist = dist;
-        closest = pp;
-      }
-    }
-    if (closest) {
-      const odb::Rect box = pwire->getOffsetBox();
-      tmp_pwire->setOrigin(*closest);
+      tmp_pwire->setOrigin(closest);
       tmp_pwire->setOffsetBox(
-          odb::Rect(origin.getX() - closest->getX() + box.xMin(),
-                    origin.getY() - closest->getY() + box.yMin(),
-                    origin.getX() - closest->getX() + box.xMax(),
-                    origin.getY() - closest->getY() + box.yMax()));
+          odb::Rect(origin.getX() - closest.getX() + box.xMin(),
+                    origin.getY() - closest.getY() + box.yMin(),
+                    origin.getX() - closest.getX() + box.xMax(),
+                    origin.getY() - closest.getY() + box.yMax()));
     }
     tmp_pwire->addToNet(net);
     std::unique_ptr<drConnFig> tmp(std::move(tmp_pwire));

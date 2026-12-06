@@ -89,7 +89,7 @@ class _dbTechLayer : public _dbObject
   bool operator!=(const _dbTechLayer& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbTechLayer& rhs) const;
   dbObjectTable* getObjectTable(dbObjectType type);
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
   // User Code Begin Methods
   uint32_t getV55RowIdx(const int& rowVal) const;
   uint32_t getV55ColIdx(const int& colVal) const;
@@ -181,5 +181,20 @@ class _dbTechLayer : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayer& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayer& obj);
+
+class dbTechLayer;
+
+template <>
+struct dbImplType<dbTechLayer>
+{
+  using type = _dbTechLayer;
+};
+
+template <>
+struct dbPublicType<_dbTechLayer>
+{
+  using type = dbTechLayer;
+};
+
 }  // namespace odb
    // Generator Code End Header
