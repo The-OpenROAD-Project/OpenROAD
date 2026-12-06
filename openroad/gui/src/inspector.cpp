@@ -169,6 +169,10 @@ QStandardItem* SelectedItemModel::makeItem(const std::any& item_param,
                                            bool short_name)
 {
   if (auto selected = std::any_cast<web::Selected>(&item_param)) {
+    if (!*selected) {
+      // Nothing to name, and nothing to inspect on a click.
+      return makeItem(QString());
+    }
     QStandardItem* item = nullptr;
     if (short_name) {
       item = makeItem(QString::fromStdString(selected->getShortName()));

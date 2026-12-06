@@ -3484,8 +3484,8 @@ class GroupSelectTest : public tst::Nangate45Fixture
     tcl_eval_ = std::make_shared<TclEvaluator>(/*interp=*/nullptr, getLogger());
     handler_ = std::make_unique<SelectHandler>(gen_, tcl_eval_);
 
-    web::DescriptorRegistry::instance()->registerDescriptor(
-        typeid(odb::dbGroup*), new FakeGroupDescriptor(block_));
+    web::DescriptorRegistry::instance()->registerDescriptor<odb::dbGroup*>(
+        new FakeGroupDescriptor(block_));
   }
 
   void TearDown() override
@@ -4171,6 +4171,34 @@ TEST_F(SelectHandlerTest, InspectSerializesValueList)
                       "{\"name\":\"2\",\"value\":\"0.09 \xC2\xB5m\"}]"),
             std::string::npos)
       << json;
+}
+
+// A set lists only its non-empty selections.
+TEST_F(SelectHandlerTest, InspectSkipsEmptySelectionsInASet)
+{
+  fake_current_.properties = {
+      {"Objects",
+       web::SelectionSet{web::Selected(), makeFakeSelected(&fake_previous_)}}};
+
+  {
+    std::lock_guard<std::mutex> lock(state_.selectables_mutex);
+    state_.selectables = {makeFakeSelected(&fake_current_)};
+  }
+
+  WebSocketRequest req;
+  req.id = 32;
+  req.type = WebSocketRequest::kInspect;
+  req.json = parseObj(R"({"select_id":0})");
+
+  const auto root = parseObj(payloadStr(handler_->handleInspect(req, state_)));
+  const auto& props = root.at("properties").as_array();
+  const auto objects = std::ranges::find_if(props, [](const auto& p) {
+    return p.as_object().at("name").as_string() == "Objects";
+  });
+  ASSERT_NE(objects, props.end()) << boost::json::serialize(root);
+  const auto& children = objects->as_object().at("children").as_array();
+  ASSERT_EQ(children.size(), 1U) << boost::json::serialize(root);
+  EXPECT_EQ(children[0].as_object().at("name").as_string(), "previous");
 }
 
 //------------------------------------------------------------------------------
