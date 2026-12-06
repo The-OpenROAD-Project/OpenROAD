@@ -462,8 +462,8 @@ void validateLPFillOptions(const LPFillOptions& options)
   if (options.solver != "glop" && options.solver != "pdlp") {
     throw std::invalid_argument("Solver must be glop or pdlp.");
   }
-  if (options.solver_threads < 1 || options.num_threads < 1) {
-    throw std::invalid_argument("Thread counts must be positive.");
+  if (options.num_threads < 1) {
+    throw std::invalid_argument("Thread count must be positive.");
   }
   if (!std::isfinite(options.window_size) || options.window_size <= 0) {
     throw std::invalid_argument("Window size must be finite and positive.");
@@ -492,20 +492,24 @@ FillLPSolution solveFillLP(const FillLPProblem& problem,
 {
   validateLPFillOptions(options);
   validateProblem(problem);
+  FillLPSolution solution;
   std::unique_ptr<MPSolver> solver(
       MPSolver::CreateSolver(options.solver == "glop" ? "GLOP" : "PDLP"));
   if (solver == nullptr) {
-    throw std::runtime_error("Requested LP solver is unavailable.");
+    solution.status
+        = "Requested LP solver '" + options.solver + "' is unavailable.";
+    return solution;
   }
   if (options.solver == "pdlp") {
-    const auto status = solver->SetNumThreads(options.solver_threads);
+    const auto status = solver->SetNumThreads(options.num_threads);
     if (!status.ok()) {
-      throw std::runtime_error("Cannot configure PDLP threads: "
-                               + status.ToString());
+      solution.status = "Cannot configure PDLP with "
+                        + std::to_string(options.num_threads)
+                        + " thread(s): " + status.ToString();
+      return solution;
     }
   }
   const double scale = *std::ranges::max_element(problem.tile_areas);
-  FillLPSolution solution;
   std::vector<MPVariable*> fills;
   for (size_t i = 0; i < problem.tile_areas.size(); ++i) {
     fills.push_back(
@@ -571,12 +575,6 @@ void LPFill::fill(const LPFillOptions& options)
       odb::Point(grid_config.tile_size, grid_config.tile_size));
   const auto layers
       = loadFillRules(options.rules_file.c_str(), db_->getTech(), logger_);
-  if (options.solver == "glop" && options.solver_threads != 1) {
-    logger_->warn(utl::FIN,
-                  12,
-                  "GLOP is single-threaded; ignoring -solver_threads {}.",
-                  options.solver_threads);
-  }
   std::vector<odb::dbFill*> created;
   try {
     for (auto* layer : db_->getTech()->getLayers()) {

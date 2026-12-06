@@ -63,8 +63,6 @@ lp_fill
     -window_size size
     -resolution tiles_per_side
     [-solver glop|pdlp]
-    [-solver_threads threads]
-    [-num_threads threads]
     [-min_density density]
     [-max_density density]
     [-min_tile_density density]
@@ -81,8 +79,6 @@ lp_fill
 | `-window_size` | Required. Side length `w` of the square density window, in microns. Must be finite and positive. |
 | `-resolution` | Required. Positive integer `r`: number of tiles along each side of a window. Both the tile side length and window step are `w / r`. |
 | `-solver` | Optional. `glop` (default) or `pdlp`, both open-source OR-Tools LP solvers. |
-| `-solver_threads` | Optional. Number of CPU threads used by the LP solver (Only for PDLP). |
-| `-num_threads` | Optional. Number of CPU threads used for fill processing outside the LP solver.|
 | `-min_density` | Optional. Minimum post-fill window density, from `0` to `1`; default `0.20`. |
 | `-max_density` | Optional. Maximum post-fill window density, from `0` to `1` and at least the minimum; default `0.70`. |
 | `-min_tile_density` | Optional. Minimum post-fill tile density, from `0` to `1`; default `0`.|
@@ -136,10 +132,11 @@ Each tile has an LP variable representing the fill area to be added.
 Increasing `-resolution` creates more tiles, providing finer spatial control
 but increasing the LP size and potentially the solver runtime.
 
-For large LP problems, consider using `-solver pdlp` instead of `-solver glop` and
-increasing `-solver_threads` to enable parallel LP solving. To accelerate
-fill processing outside the LP solver, increase `-num_threads`. The benefit
-of additional threads depends on the design and available CPU resources.
+For large LP problems, consider using `-solver pdlp` instead of `-solver glop`.
+Use the global `set_thread_count` command (for example, `set_thread_count 16`)
+to control PDLP solving and fill processing. GLOP remains single-threaded;
+fill processing outside the solver can still use the global thread count.
+The benefit of additional threads depends on the design and available CPU resources.
 
 Window density constraints apply to the combined density of multiple tiles
 and may allow fill to concentrate in individual tiles. Use `-min_tile_density`
@@ -170,7 +167,6 @@ discrete_density_check
     [-layers layer_names]
     [-min_density density]
     [-max_density density]
-    [-num_threads threads]
     [-area {lx ly ux uy}]
 ```
 
@@ -183,8 +179,9 @@ discrete_density_check
 | `-layers` | Optional. Routing layer names; defaults to all routing layers. |
 | `-min_density` | Optional. Minimum window density from `0` to `1`; default `0.20`. |
 | `-max_density` | Optional. Maximum window density from `0` to `1`, at least the minimum; default `0.70`. |
-| `-num_threads` | Optional. Number of threads for density calculation; default `1`. |
 | `-area` | Optional. Rectangle `{lx ly ux uy}` in microns, contained within the die; defaults to the core. Use `[ord::get_die_area]` for the entire die. |
+
+Density calculation uses the global thread count set by `set_thread_count`.
 
 Logs show each layer's minimum, maximum, mean, range (`max - min`),
 window count, and violation counts. Density is shown as a percentage and range
@@ -307,7 +304,7 @@ Shift odd columns vertically by `y_offset`; even columns remain unshifted.
 The following nine configurations compare `density_fill` and the two `lp_fill`
 objectives on the TPU, AES, and JPEG ASAP7 designs. Each run starts from the
 same unfilled DEF for that design and uses the same [json file](test/asap7_fill.json).
-LP runs use PDLP with 16 solver threads and 16 fill-processing threads. The method links below
+LP scripts use PDLP with `set_thread_count 16` for solving and fill processing. The method links below
 point to benchmark scripts in this repository.
 The M2 fill parameters are experimental settings for this comparison.
 Density metrics use resolution 4, 50 µm windows for TPU/JPEG and 25 µm

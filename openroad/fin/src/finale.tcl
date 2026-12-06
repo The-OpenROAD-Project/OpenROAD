@@ -44,8 +44,6 @@ sta::define_cmd_args "lp_fill" {
   -window_size size
   -resolution tiles_per_side
   [-solver glop|pdlp]
-  [-solver_threads threads]
-  [-num_threads threads]
   [-min_density density]
   [-max_density density]
   [-min_tile_density density]
@@ -55,7 +53,7 @@ sta::define_cmd_args "lp_fill" {
 
 proc lp_fill { args } {
   sta::parse_key_args "lp_fill" args \
-    keys {-rules -objective -solver -solver_threads -num_threads
+    keys {-rules -objective -solver
       -window_size -resolution -min_density -max_density
       -min_tile_density -max_tile_density -area} flags {}
   sta::check_argc_eq0 "lp_fill" $args
@@ -66,7 +64,7 @@ proc lp_fill { args } {
     }
   }
   foreach {key value} {
-    -solver glop -solver_threads 1 -num_threads 1
+    -solver glop
     -min_density 0.20 -max_density 0.70
     -min_tile_density 0.0 -max_tile_density 1.0 -area {}
   } {
@@ -75,7 +73,6 @@ proc lp_fill { args } {
     }
   }
   fin::lp_fill_cmd $keys(-rules) $keys(-objective) $keys(-solver) \
-    $keys(-solver_threads) $keys(-num_threads) \
     $keys(-window_size) $keys(-resolution) \
     $keys(-min_density) $keys(-max_density) \
     $keys(-min_tile_density) $keys(-max_tile_density) $keys(-area)
@@ -87,14 +84,13 @@ sta::define_cmd_args "discrete_density_check" {
   [-layers layer_names]
   [-min_density density]
   [-max_density density]
-  [-num_threads threads]
   [-area {lx ly ux uy}]
 }
 
 proc discrete_density_check { args } {
   sta::parse_key_args "discrete_density_check" args \
     keys {-window_size -resolution -layers -min_density -max_density
-      -num_threads -area} flags {}
+      -area} flags {}
   sta::check_argc_eq0 "discrete_density_check" $args
   foreach key {-window_size -resolution} {
     if { ![info exists keys($key)] } {
@@ -102,14 +98,14 @@ proc discrete_density_check { args } {
     }
   }
   foreach {key value} {
-    -layers {} -min_density 0.20 -max_density 0.70 -num_threads 1 -area {}
+    -layers {} -min_density 0.20 -max_density 0.70 -area {}
   } {
     if { ![info exists keys($key)] } {
       set keys($key) $value
     }
   }
   fin::discrete_density_check_cmd $keys(-window_size) $keys(-resolution) \
-    $keys(-num_threads) $keys(-layers) \
+    $keys(-layers) \
     $keys(-min_density) $keys(-max_density) $keys(-area)
 }
 

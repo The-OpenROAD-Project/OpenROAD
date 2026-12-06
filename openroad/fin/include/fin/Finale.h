@@ -19,7 +19,6 @@ struct LPFillOptions
   std::string rules_file;
   std::string objective = "min_fill";
   std::string solver = "glop";
-  int solver_threads = 1;
   int num_threads = 1;
   double window_size = 50.0;
   int resolution = 4;

@@ -43,6 +43,7 @@ TEST(FillLPBoundsTest, RelaxesWindowMinimumToTileDensityUpperBounds)
       options.rules_file = "unused.json";
       options.solver = solver;
       options.objective = objective;
+      options.num_threads = 2;
       options.min_density = 0.6;
       options.max_density = 0.8;
       options.max_tile_density = 0.4;
@@ -732,6 +733,64 @@ TEST_F(DiscreteDensityCheckTest, RejectsInvalidLayersAndDensityBounds)
   EXPECT_EQ(block_->getFills().size(), 2);
 }
 
+TEST_F(DiscreteDensityCheckTest, LPFailureReportsFinIdAndRollsBackEarlierLayers)
+{
+  auto* upper_layer = db_->getTech()->findLayer("M3");
+  odb::dbFill::create(
+      block_, false, 0, upper_layer, 100000, 100000, 120000, 115000);
+  std::vector<odb::dbFill*> original;
+  for (auto* fill : block_->getFills()) {
+    original.push_back(fill);
+  }
+  const auto path = ::testing::TempDir() + "fin_solver_failure_rules.json";
+  const auto write_rules = [&](const bool include_second_layer) {
+    std::ofstream output(path);
+    output << R"({"layers":{)";
+    for (const auto* name : {"M2", "M3"}) {
+      if (std::string(name) == "M3") {
+        if (!include_second_layer) {
+          break;
+        }
+        output << ",";
+      }
+      output << '"' << name << R"(":{"name":")" << name
+             << R"(","space_to_outline":0,"non-opc":{"datatype":0,)"
+                R"("space_to_fill":0.1,"space_to_non_fill":0.1,)"
+                R"("width":[1],"height":[1]}})";
+    }
+    output << "}}";
+  };
+  LPFillOptions options;
+  options.rules_file = path;
+  options.area = {100, 100, 120, 120};
+  options.window_size = 10;
+  options.resolution = 2;
+  options.min_density = 0.2;
+  options.max_density = 0.5;
+  options.min_tile_density = 0.4;
+  Finale finale(db_.get(), &logger_);
+  write_rules(false);
+  finale.lpFill(options);
+  EXPECT_GT(block_->getFills().size(), original.size());
+  std::vector<odb::dbFill*> added;
+  for (auto* fill : block_->getFills()) {
+    if (std::find(original.begin(), original.end(), fill) == original.end()) {
+      added.push_back(fill);
+    }
+  }
+  for (auto* fill : added) {
+    odb::dbFill::destroy(fill);
+  }
+  write_rules(true);
+  expectErrorId([&] { finale.lpFill(options); }, "FIN-0014");
+  EXPECT_EQ(block_->getFills().size(), original.size());
+  for (auto* fill : block_->getFills()) {
+    EXPECT_NE(std::find(original.begin(), original.end(), fill),
+              original.end());
+  }
+  std::filesystem::remove(path);
+}
+
 TEST_F(DiscreteDensityCheckTest, PublicCommandsReportNumberedInputErrors)
 {
   Finale finale(db_.get(), &logger_);
@@ -743,9 +802,9 @@ TEST_F(DiscreteDensityCheckTest, PublicCommandsReportNumberedInputErrors)
   lp.resolution = 0;
   expectErrorId([&] { finale.lpFill(lp); }, "FIN-0036");
   lp.resolution = 4;
-  lp.solver_threads = 0;
+  lp.num_threads = 0;
   expectErrorId([&] { finale.lpFill(lp); }, "FIN-0036");
-  lp.solver_threads = 1;
+  lp.num_threads = 1;
   lp.min_density = 0.8;
   expectErrorId([&] { finale.lpFill(lp); }, "FIN-0036");
   lp.min_density = 0.2;

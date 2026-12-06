@@ -7,8 +7,9 @@ read_lef [file join $fin_test_dir sky130hd sky130hd.tlef]
 read_lef [file join $fin_test_dir sky130hd sky130_fd_sc_hd_merged.lef]
 read_def [file join $fin_test_dir gcd_prefill.def]
 
+set_thread_count 1
 lp_fill -rules [file join $fin_test_dir fill.json] \
-  -objective min_var -solver glop -solver_threads 1 -num_threads 1 \
+  -objective min_var -solver glop \
   -window_size 50 -resolution 4 \
   -min_density 0.10 -max_density 0.70 \
   -min_tile_density 0.10 -max_tile_density 0.70

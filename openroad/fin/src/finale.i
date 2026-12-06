@@ -34,8 +34,6 @@ void
 lp_fill_cmd(const char* rules_filename,
             const char* objective,
             const char* solver,
-            int solver_threads,
-            int num_threads,
             double window_size,
             int resolution,
             double min_density,
@@ -49,8 +47,7 @@ lp_fill_cmd(const char* rules_filename,
   options.rules_file = rules_filename;
   options.objective = objective;
   options.solver = solver;
-  options.solver_threads = solver_threads;
-  options.num_threads = num_threads;
+  options.num_threads = ord::OpenRoad::openRoad()->getThreadCount();
   options.window_size = window_size;
   options.resolution = resolution;
   options.min_density = min_density;
@@ -63,7 +60,6 @@ lp_fill_cmd(const char* rules_filename,
 void
 discrete_density_check_cmd(double window_size,
                            int resolution,
-                           int num_threads,
                            const std::vector<std::string>& layers,
                            double min_density,
                            double max_density,
@@ -73,7 +69,7 @@ discrete_density_check_cmd(double window_size,
   options.area = area;
   options.window_size = window_size;
   options.resolution = resolution;
-  options.num_threads = num_threads;
+  options.num_threads = ord::OpenRoad::openRoad()->getThreadCount();
   options.layers = layers;
   options.min_density = min_density;
   options.max_density = max_density;
