@@ -376,6 +376,10 @@ Snapper::LayerDataList Snapper::computeLayerDataList(
     } else {
       track_grid->getGridY(positions);
     }
+    // Pins can't align to a grid without tracks in the target direction.
+    if (positions.empty()) {
+      continue;
+    }
     std::ranges::sort(pins, compare_pin_center);
     layers_data.push_back(LayerData{.track_grid = track_grid,
                                     .available_positions = std::move(positions),
