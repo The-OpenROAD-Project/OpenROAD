@@ -1,0 +1,16 @@
+set fin_test_dir [file dirname [file normalize [info script]]]
+source [file join $fin_test_dir helpers.tcl]
+source [file join $fin_test_dir asap7_read_lefs.tcl]
+set test_name jpeg_encoder_asap7_lp_fill_min_var
+
+read_def [file join $fin_test_dir jpeg_encoder_asap7_prefill.def]
+set_thread_count 16
+set start [clock milliseconds]
+lp_fill -rules [file join $fin_test_dir asap7_fill.json] \
+  -objective min_var -solver pdlp \
+  -window_size 50 -resolution 4 \
+  -min_density 0.20 -max_density 0.70
+puts [format "Runtime: %.3f s" [expr { ([clock milliseconds] - $start) / 1000.0 }]]
+
+set def_file [make_result_file $test_name.def]
+write_def $def_file

@@ -5,8 +5,10 @@ proc density_fill_debug { args } {
   fin::set_density_fill_debug_cmd
 }
 
-sta::define_cmd_args "density_fill" {[-rules rules_file]\
-                                     [-area {lx ly ux uy}]}
+sta::define_cmd_args "density_fill" {
+  -rules rules_file
+  [-area {lx ly ux uy}]
+}
 
 proc density_fill { args } {
   sta::parse_key_args "density_fill" args \
@@ -34,4 +36,97 @@ proc density_fill { args } {
   }
 
   fin::density_fill_cmd $rules_file $fill_area
+}
+
+sta::define_cmd_args "lp_fill" {
+  -rules rules_file
+  -objective min_fill|min_var
+  -window_size size
+  -resolution tiles_per_side
+  [-solver glop|pdlp]
+  [-min_density density]
+  [-max_density density]
+  [-min_tile_density density]
+  [-max_tile_density density]
+  [-area {lx ly ux uy}]
+}
+
+proc lp_fill { args } {
+  sta::parse_key_args "lp_fill" args \
+    keys {-rules -objective -solver
+      -window_size -resolution -min_density -max_density
+      -min_tile_density -max_tile_density -area} flags {}
+  sta::check_argc_eq0 "lp_fill" $args
+
+  foreach key {-rules -objective -window_size -resolution} {
+    if { ![info exists keys($key)] } {
+      utl::error FIN 17 "The $key argument must be specified."
+    }
+  }
+  foreach {key value} {
+    -solver glop
+    -min_density 0.20 -max_density 0.70
+    -min_tile_density 0.0 -max_tile_density 1.0 -area {}
+  } {
+    if { ![info exists keys($key)] } {
+      set keys($key) $value
+    }
+  }
+  fin::lp_fill_cmd $keys(-rules) $keys(-objective) $keys(-solver) \
+    $keys(-window_size) $keys(-resolution) \
+    $keys(-min_density) $keys(-max_density) \
+    $keys(-min_tile_density) $keys(-max_tile_density) $keys(-area)
+}
+
+sta::define_cmd_args "discrete_density_check" {
+  -window_size size
+  -resolution tiles_per_side
+  [-layers layer_names]
+  [-min_density density]
+  [-max_density density]
+  [-area {lx ly ux uy}]
+}
+
+proc discrete_density_check { args } {
+  sta::parse_key_args "discrete_density_check" args \
+    keys {-window_size -resolution -layers -min_density -max_density
+      -area} flags {}
+  sta::check_argc_eq0 "discrete_density_check" $args
+  foreach key {-window_size -resolution} {
+    if { ![info exists keys($key)] } {
+      utl::error FIN 25 "The $key argument must be specified."
+    }
+  }
+  foreach {key value} {
+    -layers {} -min_density 0.20 -max_density 0.70 -area {}
+  } {
+    if { ![info exists keys($key)] } {
+      set keys($key) $value
+    }
+  }
+  fin::discrete_density_check_cmd $keys(-window_size) $keys(-resolution) \
+    $keys(-layers) \
+    $keys(-min_density) $keys(-max_density) $keys(-area)
+}
+
+sta::define_cmd_args "continuous_density_check" {
+  -window_size size
+  [-layers layer_names]
+  [-area {lx ly ux uy}]
+}
+
+proc continuous_density_check { args } {
+  sta::parse_key_args "continuous_density_check" args \
+    keys {-window_size -layers -area} flags {}
+  sta::check_argc_eq0 "continuous_density_check" $args
+  if { ![info exists keys(-window_size)] } {
+    utl::error FIN 32 "The -window_size argument must be specified."
+  }
+  if { ![info exists keys(-layers)] } {
+    set keys(-layers) {}
+  }
+  if { ![info exists keys(-area)] } {
+    set keys(-area) {}
+  }
+  fin::continuous_density_check_cmd $keys(-window_size) $keys(-layers) $keys(-area)
 }
