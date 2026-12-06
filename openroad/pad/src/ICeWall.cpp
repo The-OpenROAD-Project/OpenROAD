@@ -164,8 +164,7 @@ void ICeWall::makeBTermPin(odb::dbBTerm* bterm,
                            const odb::Rect& shape) const
 {
   odb::dbBPin* pin = odb::dbBPin::create(bterm);
-  odb::dbBox::create(
-      pin, layer, shape.xMin(), shape.yMin(), shape.xMax(), shape.yMax());
+  odb::dbBox::create(pin, layer, shape);
 
   pin->setPlacementStatus(odb::dbPlacementStatus::FIRM);
 

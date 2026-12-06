@@ -12,6 +12,10 @@ usage: $0 static <TOKEN>
 
   static <TOKEN>            Capture a Coverity build of //:openroad with
                             Bazel and upload it. static-bazel is an alias.
+                            COVERITY_CC selects the host clang that records
+                            the commands (default /usr/lib/llvm-18/bin/clang).
+                            COVERITY_JOBS limits the replay processes
+                            (default: the CPU count).
   upload <TOKEN> [VERSION]  Upload an existing openroad.tgz capture.
   test                      Run the tests for this script.
 
@@ -22,34 +26,47 @@ EOF
 }
 
 _coverity_bazel() {
-    # Coverity captures compiler invocations, so cached or sandboxed Bazel
-    # actions can make the capture incomplete. Clear the local action cache,
-    # disable the persistent action caches, and execute spawns locally.
-    #
-    # cov-build --bazel adds --@rules_coverity//... flags to the build, so
-    # the rules_coverity module shipped with cov-analysis must be visible
-    # from the main repository.
-    local cov_build cov_rules
+    # cov-build --bazel loads @rules_coverity from the Coverity install. The
+    # helper extracts it, fixes it for Bazel 9, and prints the flags that make
+    # it visible. A failed helper stops the script through the assignment.
+    local cov_build cov_root rules_dir rules_flags flag
     cov_build=$(command -v cov-build) || {
         echo "cov-build is not on PATH." >&2
         exit 1
     }
-    cov_rules="$(dirname "$(dirname "$(readlink -f "${cov_build}")")")/bazel/rules_coverity"
-    if [[ ! -d ${cov_rules} ]]; then
-        echo "Coverity Bazel rules not found at ${cov_rules}." >&2
-        exit 1
-    fi
-    bazelisk clean
-    cov-build --dir cov-int --bazel bazelisk build \
-        --inject_repository=rules_coverity="${cov_rules}" \
-        --spawn_strategy=local \
-        --remote_cache= \
-        --disk_cache= \
-        --noremote_accept_cached \
-        --noremote_upload_local_results \
-        --jobs=$(nproc) \
+    cov_root=$(dirname "$(dirname "$(readlink -f "${cov_build}")")")
+    rules_dir=$(mktemp -d)
+    rules_flags=$(python3 etc/coverity_bazel_rules.py "${cov_root}" "${rules_dir}")
+    local -a rules_args=()
+    while IFS= read -r flag; do
+        rules_args+=("${flag}")
+    done <<< "${rules_flags}"
+
+    # The aspect records every compile command, and cov-build replays them
+    # with cov-emit after Bazel finishes. Nothing compiles natively, so the
+    # build keeps its normal caches. The aspect only follows deps, so the
+    # target is the cc_binary, not the stamped wrapper.
+    #
+    # cov-emit cannot parse the headers of the hermetic clang and libc++, so
+    # the capture records the commands of a host compiler that Coverity
+    # supports. Header parsing and the layering check add commands and
+    # module errors that cov-emit cannot handle, so the capture turns them
+    # off. The host compiler warns on flags that the hermetic one accepts.
+    local cc="${COVERITY_CC:-/usr/lib/llvm-18/bin/clang}"
+    # cov-build replays with one process per host CPU, which ignores a
+    # container CPU limit, and 48 replay processes need more than 64 GiB.
+    local jobs="${COVERITY_JOBS:-$(getconf _NPROCESSORS_ONLN)}"
+    cov-build --dir cov-int "--replay-processes=${jobs}" --bazel bazelisk build \
+        "${rules_args[@]}" \
+        --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0 \
+        "--repo_env=CC=${cc}" \
+        "--repo_env=CXX=${cc}++" \
+        --extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all \
+        --features=-parse_headers \
+        --features=-layering_check \
+        --config=no-werror \
         --//:platform=cli \
-        -- //:openroad
+        -- //:openroad_unstamped
 }
 
 _coverity_capture() {
@@ -173,7 +190,7 @@ case "${target}" in
         _help 0
         ;;
     test )
-        bazelisk test //etc:code_coverage_test
+        bazelisk test //etc:code_coverage_test //etc:coverity_bazel_rules_test
         ;;
     static | static-bazel )
         if [[ $# -ne 2 ]]; then

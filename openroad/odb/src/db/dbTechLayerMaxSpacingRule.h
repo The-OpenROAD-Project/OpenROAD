@@ -25,7 +25,7 @@ class _dbTechLayerMaxSpacingRule : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbTechLayerMaxSpacingRule& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   std::string cut_class_;
   int max_spacing_;
@@ -34,5 +34,20 @@ class _dbTechLayerMaxSpacingRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerMaxSpacingRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerMaxSpacingRule& obj);
+
+class dbTechLayerMaxSpacingRule;
+
+template <>
+struct dbImplType<dbTechLayerMaxSpacingRule>
+{
+  using type = _dbTechLayerMaxSpacingRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerMaxSpacingRule>
+{
+  using type = dbTechLayerMaxSpacingRule;
+};
+
 }  // namespace odb
    // Generator Code End Header

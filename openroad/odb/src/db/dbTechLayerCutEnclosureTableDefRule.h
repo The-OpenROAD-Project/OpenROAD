@@ -28,7 +28,7 @@ class _dbTechLayerCutEnclosureTableDefRule : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbTechLayerCutEnclosureTableDefRule& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   dbId<_dbTechLayerCutClassRule> cut_class_;
   dbVector<dbTechLayerCutEnclosureTableDefRule::DefaultRow> default_rows_;
@@ -38,5 +38,20 @@ dbIStream& operator>>(dbIStream& stream,
                       _dbTechLayerCutEnclosureTableDefRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerCutEnclosureTableDefRule& obj);
+
+class dbTechLayerCutEnclosureTableDefRule;
+
+template <>
+struct dbImplType<dbTechLayerCutEnclosureTableDefRule>
+{
+  using type = _dbTechLayerCutEnclosureTableDefRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerCutEnclosureTableDefRule>
+{
+  using type = dbTechLayerCutEnclosureTableDefRule;
+};
+
 }  // namespace odb
 // Generator Code End Header

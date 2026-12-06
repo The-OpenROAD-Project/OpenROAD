@@ -35,6 +35,7 @@
 #include "odb/geom.h"
 #include "rsz/GlobalSizingConfig.hh"
 #include "rsz/OdbCallBack.hh"
+#include "rsz/PlacementDensityGrid.hh"
 #include "sta/ArcDelayCalc.hh"
 #include "sta/Delay.hh"
 #include "sta/Graph.hh"
@@ -241,6 +242,37 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   double utilization();
   // Maximum utilizable area (core area * utilization)
   double maxArea() const;
+  // Placement density of region, given in block (DBU) coordinates, counted
+  // as the GUI's placement density heat map counts it, and the area in it
+  // that no standard cell can use; see PlacementDensityGrid.  The bins are
+  // the global router's gcells, so the density of a gcell is exact.  The
+  // gcells are sized from the routing layers and their tracks, so until
+  // make_tracks and set_routing_layers have made them, there is no density
+  // and the call returns nothing, for the caller to do without.  The first
+  // call builds the grid, which odb callbacks then keep current, so later
+  // calls cost a walk over the bins the region covers.  The grid, and its
+  // upkeep on every instance edit, stays until releasePlacementDensityGrid().
+  std::optional<PlacementDensity> placementDensity(const odb::Rect& region);
+  // Placement density of the gcell holding point, so exact, or nothing
+  // without the routing layers and their tracks; see PlacementDensityGrid.
+  std::optional<PlacementDensity> placementDensity(const odb::Point& point);
+  // The grid that placementDensity() queries, brought up to date, or null
+  // without the routing layers and their tracks.  Its queries are const and
+  // only read, so the threads of a parallel move scoring can make them at
+  // once: get the grid before the scoring, and edit the db only after it.
+  // The grid lives until releasePlacementDensityGrid() or a call once the db
+  // holds another block.
+  const PlacementDensityGrid* placementDensityGrid();
+  // Drops the grid placementDensity() builds, which stops its callbacks and
+  // frees its memory; the next call builds it afresh.  A pass that queries
+  // the density calls this when it is done, so that later steps, such as
+  // detailed placement, CTS, and filler placement, do not keep the grid
+  // current.
+  void releasePlacementDensityGrid();
+  // Reports the placement density of region, as placementDensity() counts
+  // it, from a grid built for the report alone.  Backs
+  // report_placement_density.
+  void reportPlacementDensity(const odb::Rect& region);
   sta::dbSta* sta() const { return sta_; }
   const sta::MinMax* maxAnalysisMode() const { return max_; }
   const sta::StaState* staState() const { return this; }
@@ -772,6 +804,10 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   void resizePreamble();
   void runRepairSetupPreamble();
   sta::LibertyCellSeq getSwappableCells(sta::LibertyCell* source_cell);
+  // getSwappableCells() without the sizing leakage limit, for callers that
+  // limit the leakage of a whole net instead of a single cell.
+  sta::LibertyCellSeq getSwappableCellsAnyLeakage(
+      sta::LibertyCell* source_cell);
   sta::LibertyCellSeq getFastBufferSizes(sta::LibertyCell* source_cell) const;
   sta::LibertyCellSeq getVTEquivCells(sta::LibertyCell* source_cell);
 
@@ -1007,9 +1043,13 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                                    bool revisiting_inst);
   bool removeBufferIfPossible(sta::Instance* buffer,
                               bool honor_dont_touch_fixed = true);
+  // estimate_wires first estimates the wire parasitics an earlier move
+  // dropped from each fanin net it checks, which would otherwise leave only
+  // pin capacitances in the driver's load.
   bool replacementPreservesMaxCap(sta::Instance* inst,
                                   const sta::LibertyCell* replacement,
-                                  const sta::Mode* mode = nullptr);
+                                  const sta::Mode* mode = nullptr,
+                                  bool estimate_wires = false);
   // An input pin whose fanin max-cap check a cell swap skips: a register
   // clock pin of an ideal clock, or a scan-enable/scan-in pin.
   bool skipsFaninMaxCap(const sta::Pin* pin, const sta::Mode* mode);
@@ -1084,6 +1124,11 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   // Uses the paths already found at pin (no arrival search), so a pin
   // created since the last arrival update has none.
   float clockSlewLimit(const sta::Pin* pin, const sta::Scene* scene) const;
+  // The same limit for the rf transition at pin, as CheckSlews finds it for
+  // each transition.
+  float clockSlewLimit(const sta::Pin* pin,
+                       const sta::Scene* scene,
+                       const sta::RiseFall* rf) const;
   // True when any scene constrains clock slew (set_max_transition with
   // -clock_path/-data_path or a [get_clocks] object).  The slew checks do
   // the per-pin clock-domain lookup (check_clks) only when it is true.
@@ -1141,6 +1186,10 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   ////////////////////////////////////////////////////////////////
 
   void computeSlewShapeFactor();
+  // Whether moves keep cells on legal sites: under global or detailed
+  // routing parasitics, and on a detail-routed design whatever the
+  // parasitics source.
+  bool shouldLegalize() const;
   ////////////////////////////////////////////////////////////////
 
   // Components
@@ -1168,6 +1217,8 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
 
   odb::Rect core_;
   bool core_exists_ = false;
+  // Refreshed by resizePreamble(); read by shouldLegalize().
+  bool have_detailed_routes_ = false;
 
   double design_area_ = 0.0;
   const sta::MinMax* min_ = sta::MinMax::min();
@@ -1180,9 +1231,16 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   // exact same buffers when reparing clock nets.
   sta::LibertyCellSeq clk_buffers_;
 
-  // Cache results of getSwappableCells() as this is expensive for large PDKs.
-  std::unordered_map<sta::LibertyCell*, sta::LibertyCellSeq>
-      swappable_cells_cache_;
+  struct SwappableCells
+  {
+    sta::LibertyCellSeq cells;
+    // Also the cells only the sizing leakage limit excludes.
+    sta::LibertyCellSeq any_leakage;
+  };
+  const SwappableCells& findSwappableCells(sta::LibertyCell* source_cell);
+  // Cache results of findSwappableCells() as this is expensive for large
+  // PDKs.
+  std::unordered_map<sta::LibertyCell*, SwappableCells> swappable_cells_cache_;
   // Cache VT equivalent cells for each cell, equivalent cells are sorted in
   // increasing order of leakage
   // BUF_X1_RVT : { BUF_X1_RVT, BUF_X1_LVT, BUF_X1_SLVT }
@@ -1238,6 +1296,9 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   std::unordered_map<sta::LibertyPort*, InputSlews> input_slew_map_;
 
   std::unique_ptr<OdbCallBack> db_cbk_;
+  // Made by the first placementDensity() call on a block, and dropped by
+  // releasePlacementDensityGrid().
+  std::unique_ptr<PlacementDensityGrid> density_grid_;
 
   // Restrict default sizing such that one sizing move cannot increase area or
   // leakage by more than 4X.  Subsequent sizing moves can exceed the 4X limit.

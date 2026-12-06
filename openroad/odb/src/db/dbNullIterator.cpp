@@ -43,12 +43,12 @@ uint32_t dbNullIterator::end(dbObject*) const
   return 0;
 }
 
-uint32_t dbNullIterator::next(uint32_t, ...) const
+uint32_t dbNullIterator::next(uint32_t, dbObject* /* parent */) const
 {
   return 0;
 }
 
-dbObject* dbNullIterator::getObject(uint32_t, ...)
+dbObject* dbNullIterator::getObject(uint32_t, dbObject* /* parent */)
 {
   return nullptr;
 }

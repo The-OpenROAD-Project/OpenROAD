@@ -19,34 +19,34 @@ namespace rcx {
 class extRulesPat
 {
  public:
-  bool _dbg;
+  bool _dbg = false;
 
-  uint32_t _met;
-  int _underMet;
-  int _overMet;
+  uint32_t _met = 0;
+  int _underMet = 0;
+  int _overMet = 0;
 
-  bool _over;
-  bool _under;
-  bool _diag;
-  bool _res;
-  uint32_t _dir;
-  uint32_t _short_dir;
-  uint32_t _long_dir;
-  uint32_t _option_len;
-  uint32_t _len;
+  bool _over = false;
+  bool _under = false;
+  bool _diag = false;
+  bool _res = false;
+  uint32_t _dir = 0;
+  uint32_t _short_dir = 0;
+  uint32_t _long_dir = 0;
+  uint32_t _option_len = 0;
+  uint32_t _len = 0;
 
-  uint32_t _lineCnt;
+  uint32_t _lineCnt = 0;
 
-  uint32_t _sepGridCnt;
+  uint32_t _sepGridCnt = 0;
 
-  char _name_prefix[20];
-  char _name[500];
-  uint32_t _minWidth;
-  uint32_t _minSpace;
-  uint32_t _pitch;
+  char _name_prefix[20]{};
+  char _name[500]{};
+  uint32_t _minWidth = 0;
+  uint32_t _minSpace = 0;
+  uint32_t _pitch = 0;
 
-  uint32_t _spaceCnt;
-  uint32_t _widthCnt;
+  uint32_t _spaceCnt = 0;
+  uint32_t _widthCnt = 0;
   const uint32_t _sMult[10]
       = {1000, 1250, 1500, 2000, 2500, 3000, 4000, 5000, 8000, 10000};
 
@@ -64,45 +64,45 @@ class extRulesPat
                           5000,
                           8000,
                           10000};
-  uint32_t _diagSpaceCnt;
-  int _target_diag_spacing[20];
+  uint32_t _diagSpaceCnt = 0;
+  int _target_diag_spacing[20]{};
 
-  uint32_t _targetSpaceCount;
-  uint32_t _targetWidthCount;
+  uint32_t _targetSpaceCount = 0;
+  uint32_t _targetWidthCount = 0;
 
-  uint32_t _target_width[20];
-  uint32_t _target_spacing[20];
+  uint32_t _target_width[20]{};
+  uint32_t _target_spacing[20]{};
 
-  uint32_t _under_minWidthCntx;
-  uint32_t _over_minWidthCntx;
-  uint32_t _under_minSpaceCntx;
-  uint32_t _over_minSpaceCntx;
+  uint32_t _under_minWidthCntx = 0;
+  uint32_t _over_minWidthCntx = 0;
+  uint32_t _under_minSpaceCntx = 0;
+  uint32_t _over_minSpaceCntx = 0;
 
-  int _init_origin[2];
-  int _origin[2];
+  int _init_origin[2]{};
+  int _origin[2]{};
 
-  uint32_t _patternSep;
-  int _ll[2];
-  int _ur[2];
-  int _ll_last[2];
-  int _ur_last[2];
+  uint32_t _patternSep = 0;
+  int _ll[2]{};
+  int _ur[2]{};
+  int _ll_last[2]{};
+  int _ur_last[2]{};
 
-  int _ll_1[2000][2];
-  int _ur_1[2000][2];
-  char _patName[2000][2000];
+  int _ll_1[2000][2]{};
+  int _ur_1[2000][2]{};
+  char _patName[2000][2000]{};
 
-  FILE* _def_fp;
-  odb::dbBlock* _block;
-  odb::dbTech* _tech;
-  extMain* _extMain;
+  FILE* _def_fp = nullptr;
+  odb::dbBlock* _block = nullptr;
+  odb::dbTech* _tech = nullptr;
+  extMain* _extMain = nullptr;
 
-  odb::dbTechLayer* _under_layer;
-  odb::dbTechLayer* _over_layer;
-  odb::dbTechLayer* _layer;
-  odb::dbTechLayer* _diag_layer;
-  dbCreateNetUtil* _create_net_util;
+  odb::dbTechLayer* _under_layer = nullptr;
+  odb::dbTechLayer* _over_layer = nullptr;
+  odb::dbTechLayer* _layer = nullptr;
+  odb::dbTechLayer* _diag_layer = nullptr;
+  dbCreateNetUtil* _create_net_util = nullptr;
 
-  int _dbunit;
+  int _dbunit = 0;
 
  public:
   extRulesPat(const char* pat,
@@ -117,6 +117,9 @@ class extRulesPat
               odb::dbBlock* block,
               extMain* xt,
               odb::dbTech* tech);
+  ~extRulesPat();
+  extRulesPat(const extRulesPat&) = delete;
+  extRulesPat& operator=(const extRulesPat&) = delete;
   void PrintOrigin(FILE* fp, const int ll[2], uint32_t met, const char* msg);
   void UpdateOrigin_start(uint32_t met);
   void UpdateOrigin_wires(int ll[2], int ur[2]);
