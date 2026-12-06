@@ -127,6 +127,19 @@ BufferedNet::BufferedNet(const BufferedNetType type,
         cap_ = std::max(cap_, pin_cap);
       }
     }
+    // The port's limit as CheckSlews finds it: the design's
+    // set_max_transition, then the port's own.
+    float limit;
+    bool exists;
+    corner->sdc()->slewLimit(
+        network->cell(network->topInstance()), MinMax::max(), limit, exists);
+    if (exists && limit > 0.0) {
+      max_load_slew_ = std::min(max_load_slew_, limit);
+    }
+    corner->sdc()->slewLimit(port, MinMax::max(), limit, exists);
+    if (exists && limit > 0.0) {
+      max_load_slew_ = std::min(max_load_slew_, limit);
+    }
   }
 }
 
