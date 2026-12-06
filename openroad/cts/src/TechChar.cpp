@@ -1397,8 +1397,7 @@ void TechChar::createStaInstance(odb::dbBlock* block)
   charCorner_ = openStaChar_->cmdScene();
 }
 
-void TechChar::setParasitics(const TechChar::SolutionData& solution,
-                             unsigned setupWirelength)
+void TechChar::setParasitics(const TechChar::SolutionData& solution)
 {
   // For each net in the topology -> set the parasitics.
   for (unsigned netIndex = 0; netIndex < solution.netVector.size();
@@ -1912,7 +1911,7 @@ void TechChar::create()
       }
 
       createStaInstance(solution.block);
-      setParasitics(solution, setupWirelength);
+      setParasitics(solution);
       sta::Graph* graph = openStaChar_->ensureGraph();
 
       // Gets the input and output port (as terms, pins and vertices).

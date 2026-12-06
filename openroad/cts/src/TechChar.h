@@ -281,7 +281,7 @@ class TechChar
   std::vector<float>::iterator largestDiffIter(std::vector<float>& values);
   std::vector<SolutionData> createPatterns(unsigned setupWirelength);
   void createStaInstance(odb::dbBlock* block);
-  void setParasitics(const SolutionData& solution, unsigned setupWirelength);
+  void setParasitics(const SolutionData& solution);
   ResultData computeTopologyResults(const SolutionData& solution,
                                     sta::Vertex* outPinVert,
                                     float load,
