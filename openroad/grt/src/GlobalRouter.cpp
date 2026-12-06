@@ -6096,7 +6096,8 @@ void GlobalRouter::makeItermPins(Net* net,
 
       for (odb::dbBox* box : mterm->getGeometry()) {
         odb::dbTechLayer* tech_layer = box->getTechLayer();
-        if (tech_layer->getType() != odb::dbTechLayerType::ROUTING) {
+        if (tech_layer == nullptr
+            || tech_layer->getType() != odb::dbTechLayerType::ROUTING) {
           continue;
         }
 
@@ -7682,6 +7683,9 @@ void GlobalRouter::updateDbCongestionTiles()
 
 std::vector<Net*> GlobalRouter::updateDirtyRoutesCugr(bool save_guides)
 {
+  if (dirty_nets_.empty()) {
+    return {};
+  }
   cugr_->setVerbose(false);
   std::vector<Net*> dirty_nets;
   dirty_nets.reserve(dirty_nets_.size());
@@ -7756,6 +7760,10 @@ std::vector<Net*> GlobalRouter::updateDirtyRoutesCugr(bool save_guides)
 
 std::vector<Net*> GlobalRouter::updateDirtyRoutesFastRoute(bool save_guides)
 {
+  if (dirty_nets_.empty()) {
+    return {};
+  }
+
   std::vector<Net*> dirty_nets;
 
   fastroute_->setResistanceAware(resistance_aware_);
@@ -7925,8 +7933,191 @@ void GlobalRouter::initFastRouteIncr(std::vector<Net*>& nets)
   fastroute_->setIncrementalGrt(true);
 }
 
+namespace {
+
+bool isRoutingOrCutLayer(odb::dbTechLayer* layer)
+{
+  if (layer == nullptr) {
+    return false;
+  }
+  const odb::dbTechLayerType type = layer->getType();
+  return type == odb::dbTechLayerType::ROUTING
+         || type == odb::dbTechLayerType::CUT;
+}
+
+struct RoutingBoxKey
+{
+  int layer_num;
+  int x_min;
+  int y_min;
+  int x_max;
+  int y_max;
+  uint32_t mask;
+  int design_rule_width;
+  int min_spacing;
+
+  auto operator<=>(const RoutingBoxKey&) const = default;
+};
+
+struct RoutingPolygonKey
+{
+  int layer_num;
+  std::vector<std::pair<int, int>> points;
+  int design_rule_width;
+  int min_spacing;
+
+  auto operator<=>(const RoutingPolygonKey&) const = default;
+};
+
+struct PinShapeSignature
+{
+  std::vector<RoutingBoxKey> boxes;
+  std::vector<RoutingPolygonKey> polygons;
+
+  auto operator<=>(const PinShapeSignature&) const = default;
+};
+
+std::vector<RoutingBoxKey> collectRoutingBoxes(odb::dbSet<odb::dbBox> boxes)
+{
+  std::vector<RoutingBoxKey> result;
+  std::vector<odb::dbShape> via_shapes;
+  for (odb::dbBox* box : boxes) {
+    if (box->isVia()) {
+      const uint32_t mask = box->getLayerMask();
+      box->getViaBoxes(via_shapes);
+      for (const odb::dbShape& shape : via_shapes) {
+        odb::dbTechLayer* layer = shape.getTechLayer();
+        if (!isRoutingOrCutLayer(layer)) {
+          continue;
+        }
+        const odb::Rect rect = shape.getBox();
+        result.push_back(RoutingBoxKey{
+            .layer_num = layer->getNumber(),
+            .x_min = rect.xMin(),
+            .y_min = rect.yMin(),
+            .x_max = rect.xMax(),
+            .y_max = rect.yMax(),
+            .mask = mask,
+            .design_rule_width = 0,
+            .min_spacing = 0,
+        });
+      }
+      continue;
+    }
+    odb::dbTechLayer* layer = box->getTechLayer();
+    if (!isRoutingOrCutLayer(layer)) {
+      continue;
+    }
+    const odb::Rect rect = box->getBox();
+    result.push_back(RoutingBoxKey{
+        .layer_num = layer->getNumber(),
+        .x_min = rect.xMin(),
+        .y_min = rect.yMin(),
+        .x_max = rect.xMax(),
+        .y_max = rect.yMax(),
+        .mask = box->getLayerMask(),
+        .design_rule_width = box->getDesignRuleWidth(),
+        .min_spacing = box->getMinSpacing(),
+    });
+  }
+  std::ranges::sort(result);
+  return result;
+}
+
+std::vector<RoutingPolygonKey> collectRoutingPolygons(
+    odb::dbSet<odb::dbPolygon> polygons)
+{
+  std::vector<RoutingPolygonKey> result;
+  for (odb::dbPolygon* poly : polygons) {
+    odb::dbTechLayer* layer = poly->getTechLayer();
+    if (!isRoutingOrCutLayer(layer)) {
+      continue;
+    }
+    std::vector<std::pair<int, int>> pts;
+    const auto& poly_pts = poly->getPolygon().getPoints();
+    pts.reserve(poly_pts.size());
+    for (const odb::Point& pt : poly_pts) {
+      pts.emplace_back(pt.getX(), pt.getY());
+    }
+    result.push_back(RoutingPolygonKey{
+        .layer_num = layer->getNumber(),
+        .points = std::move(pts),
+        .design_rule_width = poly->getDesignRuleWidth(),
+        .min_spacing = poly->getMinSpacing(),
+    });
+  }
+  std::ranges::sort(result);
+  return result;
+}
+
+std::vector<PinShapeSignature> collectMTermPinShapes(odb::dbMTerm* mterm)
+{
+  std::vector<PinShapeSignature> sigs;
+  for (odb::dbMPin* mpin : mterm->getMPins()) {
+    sigs.push_back(PinShapeSignature{
+        .boxes = collectRoutingBoxes(
+            mpin->getGeometry(/*include_decomposed_polygons=*/false)),
+        .polygons = collectRoutingPolygons(mpin->getPolygonGeometry()),
+    });
+  }
+  std::ranges::sort(sigs);
+  return sigs;
+}
+
+bool mastersHaveSameRoutingGeometry(odb::dbMaster* old_master,
+                                    odb::dbMaster* new_master)
+{
+  if (old_master == new_master) {
+    return true;
+  }
+  if (old_master == nullptr || new_master == nullptr) {
+    return false;
+  }
+  if (old_master->getOrigin() != new_master->getOrigin()
+      || old_master->getWidth() != new_master->getWidth()
+      || old_master->getHeight() != new_master->getHeight()
+      || old_master->getMTermCount() != new_master->getMTermCount()) {
+    return false;
+  }
+  if (collectRoutingBoxes(
+          old_master->getObstructions(/*include_decomposed_polygons=*/false))
+          != collectRoutingBoxes(new_master->getObstructions(
+              /*include_decomposed_polygons=*/false))
+      || collectRoutingPolygons(old_master->getPolygonObstructions())
+             != collectRoutingPolygons(new_master->getPolygonObstructions())) {
+    return false;
+  }
+  for (odb::dbMTerm* old_mterm : old_master->getMTerms()) {
+    odb::dbMTerm* new_mterm = new_master->findMTerm(old_mterm->getConstName());
+    if (new_mterm == nullptr
+        || old_mterm->getSigType() != new_mterm->getSigType()) {
+      return false;
+    }
+    if (collectMTermPinShapes(old_mterm) != collectMTermPinShapes(new_mterm)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+}  // namespace
+
 GRouteDbCbk::GRouteDbCbk(GlobalRouter* grouter) : grouter_(grouter)
 {
+}
+
+bool GRouteDbCbk::hasSameRoutingGeometry(odb::dbMaster* old_master,
+                                         odb::dbMaster* new_master)
+{
+  if (old_master == new_master) {
+    return true;
+  }
+  const auto key = std::minmax(old_master, new_master);
+  const auto [it, inserted] = same_geom_cache_.emplace(key, false);
+  if (inserted) {
+    it->second = mastersHaveSameRoutingGeometry(old_master, new_master);
+  }
+  return it->second;
 }
 
 void GRouteDbCbk::inDbPostMoveInst(odb::dbInst* inst)
@@ -7934,9 +8125,20 @@ void GRouteDbCbk::inDbPostMoveInst(odb::dbInst* inst)
   instItermsDirty(inst);
 }
 
+void GRouteDbCbk::inDbInstSwapMasterBefore(odb::dbInst* inst,
+                                           odb::dbMaster* master)
+{
+  skip_swap_dirty_inst_
+      = hasSameRoutingGeometry(inst->getMaster(), master) ? inst : nullptr;
+}
+
 void GRouteDbCbk::inDbInstSwapMasterAfter(odb::dbInst* inst)
 {
-  instItermsDirty(inst);
+  const bool skip = (skip_swap_dirty_inst_ == inst);
+  skip_swap_dirty_inst_ = nullptr;
+  if (!skip) {
+    instItermsDirty(inst);
+  }
 }
 
 void GRouteDbCbk::instItermsDirty(odb::dbInst* inst)
@@ -7998,8 +8200,13 @@ void GRouteDbCbk::inDbITermPostConnect(odb::dbITerm* iterm)
 void GRouteDbCbk::inDbITermPostSetAccessPoints(odb::dbITerm* iterm)
 {
   odb::dbNet* net = iterm->getNet();
-  if (net != nullptr && !net->isSpecial()) {
-    grouter_->addDirtyNet(iterm->getNet());
+  // A net with detailed wires already connects to its physical pins; an
+  // access-point update alone (e.g. after a same-geometry VT swap, journal
+  // undo, or row-pattern refresh of an abutting cell) must not dirty the net
+  // and destroy its detailed route. Real geometry/netlist edits dirty the
+  // net through their own callbacks and clear its wire.
+  if (net != nullptr && !net->isSpecial() && net->getWire() == nullptr) {
+    grouter_->addDirtyNet(net);
   }
 }
 
