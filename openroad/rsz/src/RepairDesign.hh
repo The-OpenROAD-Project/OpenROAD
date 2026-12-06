@@ -5,6 +5,7 @@
 
 #include <memory>
 #include <optional>
+#include <unordered_set>
 #include <vector>
 
 #include "BufferedNet.hh"
@@ -112,7 +113,9 @@ class RepairDesign : sta::dbStaState
                     int& slew_violations,
                     int& cap_violations,
                     int& fanout_violations,
-                    int& length_violations);
+                    int& length_violations,
+                    bool delays_valid = false,
+                    bool* parasitics_updated = nullptr);
 
   void repairNet(sta::Net* net,
                  const sta::Pin* drvr_pin,
@@ -129,7 +132,13 @@ class RepairDesign : sta::dbStaState
                  int& slew_violations,
                  int& cap_violations,
                  int& fanout_violations,
-                 int& length_violations);
+                 int& length_violations,
+                 bool delays_valid = false,
+                 bool* parasitics_updated = nullptr);
+  void markRepairDirtyDrivers(
+      const sta::Vertex* drvr,
+      bool resized,
+      std::unordered_set<const sta::Vertex*>& dirty_drvrs) const;
   bool needRepairCap(const sta::Pin* drvr_pin,
                      int& cap_violations,
                      float& max_cap,
