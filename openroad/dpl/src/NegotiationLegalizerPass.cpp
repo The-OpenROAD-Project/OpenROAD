@@ -324,7 +324,8 @@ int NegotiationLegalizer::negotiationIter(std::vector<int>& activeCells,
       continue;
     }
     // Isolation point: skip legal cells during phase 2.
-    if (iter >= kIsolationPt && isCellLegal(idx)) {
+    if (iter >= kIsolationPt
+        && (isCellDirty(idx) ? isCellLegal(idx) : cells_[idx].legal)) {
       continue;
     }
     ripUp(idx);
@@ -348,7 +349,9 @@ int NegotiationLegalizer::negotiationIter(std::vector<int>& activeCells,
   // entry when a co-located cell is ripped up, leaving bystander cells
   // invisible to DRC checks.  A full re-sync restores every cell so the
   // violation scan below is accurate.
-  syncAllCellsToDplGrid();
+  if (moves_count > 0) {
+    resyncAndRefreshLegality();
+  }
 
   // Count remaining violations (grid overuse) AND DRC violations.
   // Both must reach zero for the negotiation to converge.
@@ -359,7 +362,7 @@ int NegotiationLegalizer::negotiationIter(std::vector<int>& activeCells,
   int illegalCellCount = 0;
   int illegalSiteCount = 0;
   for (int idx : activeCells) {
-    if (cells_[idx].fixed) {
+    if (cells_[idx].fixed || cells_[idx].legal) {
       continue;
     }
     const NegCell& cell = cells_[idx];
@@ -376,7 +379,7 @@ int NegotiationLegalizer::negotiationIter(std::vector<int>& activeCells,
         }
       }
     }
-    if (!isCellLegal(idx)) {
+    if (!cell.legal) {
       ++totalViolations;
       ++illegalCellCount;
     }
@@ -393,7 +396,7 @@ int NegotiationLegalizer::negotiationIter(std::vector<int>& activeCells,
     if (cells_[i].fixed || is_active[i]) {
       continue;
     }
-    if (!isCellLegal(i)) {
+    if (!cells_[i].legal) {
       activeCells.push_back(i);
       ++totalViolations;
       ++illegalCellCount;
@@ -454,11 +457,18 @@ void NegotiationLegalizer::ripUp(int cell_idx)
 
 void NegotiationLegalizer::place(int cell_idx, int x, int y)
 {
-  const bool did_move = (x != cells_[cell_idx].x || y != cells_[cell_idx].y);
+  const int old_x = cells_[cell_idx].x;
+  const int old_y = cells_[cell_idx].y;
+  const bool did_move = (x != old_x || y != old_y);
   cells_[cell_idx].x = x;
   cells_[cell_idx].y = y;
   addUsage(cell_idx, 1);
   syncCellToDplGrid(cell_idx);
+  markFootprintDirty(cell_idx, old_x, old_y);
+  if (did_move) {
+    markFootprintDirty(cell_idx, x, y);
+  }
+  cells_[cell_idx].legal_gen = 0;
   if (did_move && debug_observer_
       && (options_.iterative_debug || options_.deep_iterative_debug)) {
     debug_observer_->addCurrentIterMover(cells_[cell_idx].db_inst);
@@ -1051,7 +1061,7 @@ void NegotiationLegalizer::updateDrcHistoryCosts(
     return;
   }
   for (int idx : activeCells) {
-    if (cells_[idx].fixed) {
+    if (cells_[idx].fixed || cells_[idx].legal) {
       continue;
     }
     const NegCell& cell = cells_[idx];
@@ -1215,6 +1225,7 @@ void NegotiationLegalizer::diamondRecovery(const std::vector<int>& activeCells)
   logger_->report("diamond recovery: recovered {}/{} stuck cells.",
                   recovered,
                   activeCells.size());
+  resyncAndRefreshLegality();
   reportRecovery(diag, static_cast<int>(activeCells.size()), recovered);
 }
 

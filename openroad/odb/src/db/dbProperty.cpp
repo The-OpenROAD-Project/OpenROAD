@@ -419,7 +419,7 @@ void dbProperty::destroy(dbProperty* prop)
     _dbProperty* p = propTable->getPtr(cur);
 
     if (cur == oid) {
-      if (cur == propList) {
+      if (prev == nullptr) {
         ownerTable->setPropList(prop_impl->owner_, p->next_);
       } else {
         prev->next_ = prop_impl->next_;

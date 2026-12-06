@@ -207,14 +207,10 @@ void extMain::getViaCapacitance(dbShape svia, dbNet* net)
   std::vector<dbShape> shapes;
   dbShape::getViaBoxes(svia, shapes);
 
-  int Width[32];
-  int Len[32];
-  int Level[32];
-  for (uint32_t jj = 1; jj < 32; jj++) {
-    Level[jj] = 0;
-    Width[jj] = 0;
-    Len[jj] = 0;
-  }
+  constexpr uint32_t kMaxLevel = 32;
+  int Width[kMaxLevel] = {};
+  int Len[kMaxLevel] = {};
+  int Level[kMaxLevel] = {};
 
   std::vector<dbShape>::iterator shape_itr;
   for (shape_itr = shapes.begin(); shape_itr != shapes.end(); ++shape_itr) {
@@ -234,6 +230,9 @@ void extMain::getViaCapacitance(dbShape svia, dbNet* net)
     int len = std::max(dx, dy);
 
     uint32_t level = s.getTechLayer()->getRoutingLevel();
+    if (level >= kMaxLevel) {
+      continue;
+    }
     if (Len[level] < len) {
       Len[level] = len;
       Width[level] = width;
@@ -257,7 +256,7 @@ void extMain::getViaCapacitance(dbShape svia, dbNet* net)
           _debug_net_id);
     }
   }
-  for (uint32_t jj = 1; jj < 32; jj++) {
+  for (uint32_t jj = 1; jj < kMaxLevel; jj++) {
     if (Level[jj] == 0) {
       continue;
     }
@@ -382,16 +381,7 @@ void extMain::getShapeRC(dbNet* net,
         getFringe(level, width, ii, areaCap);
 
         _tmpCapTable[ii] = 0;
-        getResistance(level, width, len, ii);
-        bool newResModel = true;
-        if (!newResModel) {
-          double r = getResistance(level, width, len, ii);
-          _tmpResTable[ii] = r;
-          //  _tmpResTable[ii] = 0;
-        } else {
-          double r = getResistance(level, width, len, ii);
-          _tmpResTable[ii] = r;
-        }
+        _tmpResTable[ii] = getResistance(level, width, len, ii);
       }
     }
     if (!_allNet && _couplingFlag > 0) {
@@ -740,20 +730,16 @@ dbRSeg* extMain::addRSeg(dbNet* net,
 
 bool extMain::getFirstShape(dbNet* net, dbShape& s)
 {
+  dbWirePathItr pitr;
+  pitr.begin(net->getWire());
+
   dbWirePath path;
   dbWirePathShape pshape;
-
-  dbWirePathItr pitr;
-  dbWire* wire = net->getWire();
-
-  bool status = false;
-  for (pitr.begin(wire); pitr.getNextPath(path);) {
-    pitr.getNextShape(pshape);
-    s = pshape.shape;
-    status = true;
-    break;
+  if (!pitr.getNextPath(path) || !pitr.getNextShape(pshape)) {
+    return false;
   }
-  return status;
+  s = pshape.shape;
+  return true;
 }
 
 uint32_t extMain::getShortSrcJid(uint32_t jid)
@@ -1312,18 +1298,24 @@ void extMain::getCorners(std::list<std::string>& ecl)
   uint32_t ii;
   for (ii = 0; _processCornerTable && ii < _processCornerTable->getCnt();
        ii++) {
-    std::string s1c;
     extCorner* ec = _processCornerTable->get(ii);
-    sprintf(buffer, "%s %d %d", ec->_name, ec->_model + 1, ec->_dbIndex);
-    s1c += buffer;
-    ecl.push_back(s1c);
+    snprintf(buffer,
+             sizeof(buffer),
+             "%s %d %d",
+             ec->_name,
+             ec->_model + 1,
+             ec->_dbIndex);
+    ecl.emplace_back(buffer);
   }
   for (ii = 0; _scaledCornerTable && ii < _scaledCornerTable->getCnt(); ii++) {
-    std::string s1c;
     extCorner* ec = _scaledCornerTable->get(ii);
-    sprintf(buffer, "%s %d %d", ec->_name, -(ec->_model + 1), ec->_dbIndex);
-    s1c += buffer;
-    ecl.push_back(s1c);
+    snprintf(buffer,
+             sizeof(buffer),
+             "%s %d %d",
+             ec->_name,
+             -(ec->_model + 1),
+             ec->_dbIndex);
+    ecl.emplace_back(buffer);
   }
 }
 
@@ -2255,6 +2247,11 @@ uint32_t extMain::readSPEF(char* filename,
                            bool calib,
                            int app_print_limit)
 {
+  if (_block == nullptr) {
+    logger_->info(
+        RCX, 540, "Can't execute read_spef command. There's no block in db.");
+    return 0;
+  }
   if (!_spef || _spef->getBlock() != _block) {
     delete _spef;
     _spef = new extSpef(_tech, _block, logger_, "", this);
@@ -2292,10 +2289,7 @@ uint32_t extMain::readSPEF(char* filename,
     }
   }
   std::vector<dbNet*> inets;
-
-  if (_block != nullptr) {
-    findSomeNet(_block, netNames, inets, logger_);
-  }
+  findSomeNet(_block, netNames, inets, logger_);
 
   uint32_t cnt = _spef->readBlock(0,
                                   inets,

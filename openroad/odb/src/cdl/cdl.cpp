@@ -23,8 +23,9 @@ namespace odb {
 
 void writeLine(std::ostream& f, const std::string& s)
 {
-  std::size_t bufferBegin = 0, currentPos = -1;
-  while ((currentPos = s.find(' ', currentPos + 1)) != std::string::npos) {
+  std::size_t bufferBegin = 0;
+  for (std::size_t currentPos = s.find(' '); currentPos != std::string::npos;
+       currentPos = s.find(' ', currentPos + 1)) {
     if (currentPos - bufferBegin < 57) {
       continue;
     }

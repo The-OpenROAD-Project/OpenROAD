@@ -68,11 +68,12 @@ BatchSelection BatchSelector::select(
         return lhs->priority_score > rhs->priority_score;
       });
 
+  // The reserve serves the worst endpoints with any move.
   Admission admission;
   admission.impacts.reserve(ranked.size());
   fillWorstReserve(
       ranked, worstReserve(ranked.size(), batch_cap, reserve_worst), admission);
-  fillByScore(ranked, batch_cap, admission);
+  fillByScore(std::move(ranked), batch_cap, admission);
   if (admission.selection.stats.wns_reserved > 0) {
     orderByScore(candidates, admission.selection);
   }
@@ -122,6 +123,7 @@ bool BatchSelector::admit(const BatchCandidate& candidate,
   selection.evaluation_indices.push_back(candidate.evaluation_index);
   admission.impacts.push_back(&candidate.impact);
   admission.taken.insert(&candidate);
+  selection.stats.capture_cells += candidate.is_capture_cell;
 
   return true;
 }
@@ -167,15 +169,22 @@ void BatchSelector::fillWorstReserve(
   }
 }
 
-void BatchSelector::fillByScore(
-    const std::vector<const BatchCandidate*>& ranked,
-    const int batch_cap,
-    Admission& admission) const
+void BatchSelector::fillByScore(std::vector<const BatchCandidate*> ranked,
+                                const int batch_cap,
+                                Admission& admission) const
 {
+  // Capture-cell moves take only the slots the path-driver moves leave: they
+  // follow the path-driver moves in score order, and the score floor comes
+  // from the first tier, the path-driver moves when there are any.
+  std::ranges::stable_partition(ranked, [](const BatchCandidate* candidate) {
+    return !candidate->is_capture_cell;
+  });
   float best_local_score = 0.0f;
   bool local_score_ordered = true;
   for (size_t index = 0; index < ranked.size(); ++index) {
-    best_local_score = std::max(best_local_score, ranked[index]->local_score);
+    if (ranked[index]->is_capture_cell == ranked.front()->is_capture_cell) {
+      best_local_score = std::max(best_local_score, ranked[index]->local_score);
+    }
     if (index > 0
         && ranked[index]->local_score > ranked[index - 1]->local_score) {
       local_score_ordered = false;
