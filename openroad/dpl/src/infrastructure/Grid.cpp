@@ -59,6 +59,7 @@ void Grid::clear()
   row_index_to_y_dbu_.clear();
   row_index_to_pixel_height_.clear();
   row_sites_.clear();
+  flat_row_sites_.clear();
   for (NetRectTree& tree : pin_blockages_) {
     tree.clear();
   }
@@ -94,6 +95,7 @@ void Grid::allocateGrid()
 
   row_sites_.clear();
   row_sites_.resize(row_count_.v);
+  flat_row_sites_.assign(row_count_.v, {});
 }
 
 void Grid::markHopeless(odb::dbBlock* block,
@@ -162,6 +164,20 @@ void Grid::markHopeless(odb::dbBlock* block,
       Pixel* row_pixels = &pixel(GridY{y}, GridX{0});
       for (int x = gtl::xl(rect); x < gtl::xh(rect); x++) {
         row_pixels[x].is_hopeless = true;
+      }
+    }
+  }
+
+  flat_row_sites_.assign(row_count_.v, {});
+  for (int y = 0; y < row_count_.v; ++y) {
+    for (const auto& [interval, sites_orient] : row_sites_[y]) {
+      for (const auto& [site, orient] : sites_orient) {
+        flat_row_sites_[y].push_back({
+            .x_lo = interval.lower(),
+            .x_hi = interval.upper(),
+            .site = site,
+            .orient = orient,
+        });
       }
     }
   }
@@ -355,19 +371,11 @@ std::pair<odb::dbSite*, odb::dbOrientType> Grid::getShortestSite(GridX grid_x,
 std::optional<odb::dbOrientType>
 Grid::getSiteOrientation(GridX x, GridY y, odb::dbSite* site) const
 {
-  const RowSitesMap& sites_map = row_sites_[y.v];
-  auto interval_it = sites_map.find(x.v);
-
-  if (interval_it == sites_map.end()) {
-    return {};
+  for (const auto& span : flat_row_sites_[y.v]) {
+    if (span.site == site && x.v >= span.x_lo && x.v < span.x_hi) {
+      return span.orient;
+    }
   }
-
-  const SiteToOrientation& sites_orient = interval_it->second;
-
-  if (auto it = sites_orient.find(site); it != sites_orient.end()) {
-    return it->second;
-  }
-
   return {};
 }
 

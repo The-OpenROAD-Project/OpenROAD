@@ -939,16 +939,59 @@ std::vector<int> NegotiationLegalizer::verticalWindowRows(const NegCell& cell,
   // beside a macro usable (or dead) based on one pixel.
   const int probe_lo = std::max(0, x_lo);
   const int probe_hi = std::min(grid_w_ - cell.width, x_hi);
+  odb::dbSite* cell_site = nullptr;
+  unsigned cell_master_sym = 0;
+  Node* cell_node = nullptr;
+  bool cell_multi_row = false;
+  if (cell.db_inst != nullptr && dpl_grid_ && network_ != nullptr) {
+    auto* dbMaster = cell.db_inst->getMaster();
+    cell_site = dbMaster->getSite();
+    if (cell_site != nullptr) {
+      cell_master_sym = DetailedOrient::getMasterSymmetry(dbMaster);
+    }
+    cell_node = cell.node;
+    cell_multi_row
+        = cell_node != nullptr && cell_node->getMaster()->isMultiRow();
+  }
   auto rowUsable = [&](int r) {
-    if (r < 0 || r + cell.height > grid_h_) {
+    if (hardWall(r)) {
       return false;
     }
-    for (int x = probe_lo; x <= probe_hi; ++x) {
-      if (gridAt(x, r).capacity > 0 && isValidRow(r, cell, x)) {
-        return true;
+    bool has_site = false;
+    if (cell_site == nullptr) {
+      for (int x = probe_lo; x <= probe_hi; ++x) {
+        if (gridAt(x, r).capacity > 0) {
+          has_site = true;
+          break;
+        }
+      }
+    } else {
+      for (const auto& span : dpl_grid_->getRowSiteSpans(GridY{r})) {
+        if (span.site != cell_site
+            || !LegalSiteFinder::checkMasterSym(cell_master_sym, span.orient)) {
+          continue;
+        }
+        const int lo = std::max(probe_lo, span.x_lo);
+        const int hi = std::min(probe_hi, span.x_hi - 1);
+        for (int x = lo; x <= hi; ++x) {
+          if (gridAt(x, r).capacity > 0) {
+            has_site = true;
+            break;
+          }
+        }
+        if (has_site) {
+          break;
+        }
       }
     }
-    return false;
+    if (!has_site) {
+      return false;
+    }
+    if (cell_multi_row
+        && !site_finder_.checkRowPowerCompatible(cell_node, GridY{r})) {
+      return false;
+    }
+    return true;
   };
 
   // Each side walks outward collecting usable rows against its own quota
