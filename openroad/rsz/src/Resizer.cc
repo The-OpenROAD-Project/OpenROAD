@@ -57,6 +57,7 @@
 #include "odb/dbSet.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "odb/geom_boost.h"
 #include "rsz/PlacementDensityGrid.hh"
 #include "sta/ArcDelayCalc.hh"
 #include "sta/ClkNetwork.hh"
@@ -430,6 +431,14 @@ void Resizer::initBlock()
   core_ = block_->getCoreArea();
   core_exists_ = core_.xMin() != 0 || core_.xMax() != 0 || core_.yMin() != 0
                  || core_.yMax() != 0;
+  core_rects_.clear();
+  if (core_exists_) {
+    const odb::Polygon core_polygon = block_->getCoreAreaPolygon();
+    if (!core_polygon.isRect()) {
+      core_rects_ = odb::geom::extractRectangles(
+          odb::geom::toPolygonSet90(core_polygon));
+    }
+  }
   dbu_ = db_->getTech()->getDbUnitsPerMicron();
 
   // Apply sizing restrictions
@@ -7474,12 +7483,41 @@ odb::Point Resizer::clampLocToCore(const odb::Point& loc,
   if (!core_exists_) {
     return loc;
   }
-  const int x_max = std::max(
-      core_.xMin(), core_.xMax() - static_cast<int>(master->getWidth()));
-  const int y_max = std::max(
-      core_.yMin(), core_.yMax() - static_cast<int>(master->getHeight()));
-  return {std::clamp(loc.x(), core_.xMin(), x_max),
-          std::clamp(loc.y(), core_.yMin(), y_max)};
+  const int width = master->getWidth();
+  const int height = master->getHeight();
+  auto clamp_to = [&](const odb::Rect& rect) -> odb::Point {
+    const int x_max = std::max(rect.xMin(), rect.xMax() - width);
+    const int y_max = std::max(rect.yMin(), rect.yMax() - height);
+    return {std::clamp(loc.x(), rect.xMin(), x_max),
+            std::clamp(loc.y(), rect.yMin(), y_max)};
+  };
+  if (core_rects_.empty()) {
+    return clamp_to(core_);
+  }
+  // A rectilinear core leaves parts of its bounding box outside the core.
+  // A cell that already lies inside the core stays where it is; any other
+  // goes to the nearest location inside one of the core's rectangles.
+  const odb::Rect cell(loc.x(), loc.y(), loc.x() + width, loc.y() + height);
+  int64_t covered = 0;
+  for (const odb::Rect& rect : core_rects_) {
+    if (rect.overlaps(cell)) {
+      covered += rect.intersect(cell).area();
+    }
+  }
+  if (covered == cell.area()) {
+    return loc;
+  }
+  odb::Point best;
+  int64_t best_dist = std::numeric_limits<int64_t>::max();
+  for (const odb::Rect& rect : core_rects_) {
+    const odb::Point pt = clamp_to(rect);
+    const int64_t dist = odb::Point::manhattanDistance(pt, loc);
+    if (dist < best_dist) {
+      best = pt;
+      best_dist = dist;
+    }
+  }
+  return best;
 }
 
 float Resizer::portCapacitance(sta::LibertyPort* input,
