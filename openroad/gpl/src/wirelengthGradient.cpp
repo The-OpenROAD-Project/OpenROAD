@@ -48,7 +48,8 @@ class CpuWirelengthGradientBackend : public WirelengthGradientBackend
   {
     assert(out.size() == gCells.size());
     const int threads = std::max(1, static_cast<int>(nbc_->getNumThreads()));
-#pragma omp parallel for num_threads(threads) if (threads > 1) schedule(static)
+#pragma omp parallel for num_threads(threads) if (threads > 1) \
+    schedule(dynamic, 1024)
     for (std::size_t i = 0; i < gCells.size(); ++i) {
       if (!gCells[i].isNesterovBaseCommon()) {
         out[i] = FloatPoint();

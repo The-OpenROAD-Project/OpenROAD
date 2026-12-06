@@ -3,6 +3,7 @@
 
 // Density gradient backends + dispatch. Mirrors wirelengthGradient.cpp.
 
+#include <algorithm>
 #include <cstddef>
 #include <memory>
 #include <vector>
@@ -31,8 +32,10 @@ class CpuDensityGradientBackend : public DensityGradientBackend
   void getCellGradients(const std::vector<GCellHandle>& gCells,
                         std::vector<FloatPoint>& out) override
   {
-#pragma omp parallel for num_threads( \
-        static_cast<int>(nb_->getNbc()->getNumThreads()))
+    const int threads
+        = std::max(1, static_cast<int>(nb_->getNbc()->getNumThreads()));
+#pragma omp parallel for num_threads(threads) if (threads > 1) \
+    schedule(dynamic, 1024)
     for (std::size_t i = 0; i < gCells.size(); ++i) {
       const GCell* c = gCells[i];
       out[i] = nb_->getDensityGradient(c);

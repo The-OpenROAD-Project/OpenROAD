@@ -2578,7 +2578,8 @@ void NesterovBase::updateGCellCenterLocation(
     const std::vector<FloatPoint>& coordis)
 {
   const int threads = std::max(1, static_cast<int>(nbc_->getNumThreads()));
-#pragma omp parallel for num_threads(threads) if (threads > 1) schedule(static)
+#pragma omp parallel for num_threads(threads) if (threads > 1) \
+    schedule(dynamic, 1024)
   for (size_t idx = 0; idx < coordis.size(); ++idx) {
     nb_gcells_[idx]->setCenterLocation(coordis[idx].x, coordis[idx].y);
   }
@@ -2593,7 +2594,8 @@ void NesterovBase::updateGCellDensityCenterLocation(
     const std::vector<FloatPoint>& coordis)
 {
   const int threads = std::max(1, static_cast<int>(nbc_->getNumThreads()));
-#pragma omp parallel for num_threads(threads) if (threads > 1) schedule(static)
+#pragma omp parallel for num_threads(threads) if (threads > 1) \
+    schedule(dynamic, 1024)
   for (size_t idx = 0; idx < coordis.size(); ++idx) {
     nb_gcells_[idx]->setDensityCenterLocation(coordis[idx].x, coordis[idx].y);
   }
