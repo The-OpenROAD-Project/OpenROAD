@@ -18,32 +18,38 @@ namespace grt {
 
 using utl::GRT;
 
-void FastRouteCore::relaxNeighbor3D(const int nbr_idx,
-                                    const parent3D& parent,
-                                    const float tmp,
-                                    const int path_len,
-                                    const Direction dir,
-                                    int* d1_base,
-                                    int* path_len_base,
-                                    parent3D* pr_base,
-                                    Direction* directions_base,
-                                    MinHeap3D& src_heap)
+namespace {
+
+inline void relaxNeighbor3D(const int nbr_idx,
+                            const parent3D& parent,
+                            const float tmp,
+                            const int tmp_int,
+                            const int path_len,
+                            const Direction dir,
+                            const int big_int,
+                            int* const d1_base,
+                            int* const path_len_base,
+                            parent3D* const pr_base,
+                            Direction* const directions_base,
+                            MinHeap3D& src_heap)
 {
-  const bool is_new = d1_base[nbr_idx] >= BIG_INT;
-  if (!is_new && d1_base[nbr_idx] <= tmp) {
-    return;
-  }
-  const int tmp_int = static_cast<int>(tmp);
-  d1_base[nbr_idx] = tmp_int;
-  path_len_base[nbr_idx] = path_len;
-  pr_base[nbr_idx] = parent;
-  directions_base[nbr_idx] = dir;
-  if (is_new) {
+  const int prev = d1_base[nbr_idx];
+  if (prev >= big_int) {
+    d1_base[nbr_idx] = tmp_int;
+    path_len_base[nbr_idx] = path_len;
+    pr_base[nbr_idx] = parent;
+    directions_base[nbr_idx] = dir;
     src_heap.insert(nbr_idx, tmp_int);
-  } else {
+  } else if (prev > tmp) {
+    d1_base[nbr_idx] = tmp_int;
+    path_len_base[nbr_idx] = path_len;
+    pr_base[nbr_idx] = parent;
+    directions_base[nbr_idx] = dir;
     src_heap.decreaseKey(nbr_idx, tmp_int);
   }
 }
+
+}  // namespace
 
 void FastRouteCore::addNeighborPoints(const int netID,
                                       const int n1,
@@ -885,6 +891,7 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
                                       ? detour_penalty_
                                       : 0;
             const float tmp = cur_d1 + wire_step_cost[curL] + penalty;
+            const int tmp_int = static_cast<int>(tmp);
 
             const bool Horizontal
                 = layer_directions_[curL] == odb::dbTechLayerDir::HORIZONTAL;
@@ -896,8 +903,10 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
                 relaxNeighbor3D(ind1 - 1,
                                 parent_pt,
                                 tmp,
+                                tmp_int,
                                 new_len,
                                 Direction::West,
+                                BIG_INT,
                                 d1_base,
                                 path_len_base,
                                 pr_base,
@@ -910,8 +919,10 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
                 relaxNeighbor3D(ind1 + 1,
                                 parent_pt,
                                 tmp,
+                                tmp_int,
                                 new_len,
                                 Direction::East,
+                                BIG_INT,
                                 d1_base,
                                 path_len_base,
                                 pr_base,
@@ -925,8 +936,10 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
                 relaxNeighbor3D(ind1 - x_grid,
                                 parent_pt,
                                 tmp,
+                                tmp_int,
                                 new_len,
                                 Direction::North,
+                                BIG_INT,
                                 d1_base,
                                 path_len_base,
                                 pr_base,
@@ -939,8 +952,10 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
                 relaxNeighbor3D(ind1 + x_grid,
                                 parent_pt,
                                 tmp,
+                                tmp_int,
                                 new_len,
                                 Direction::South,
+                                BIG_INT,
                                 d1_base,
                                 path_len_base,
                                 pr_base,
@@ -951,11 +966,14 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
           }
 
           if (curL > 0 && cur_dir != Direction::Up) {
+            const float tmp = cur_d1 + down_via_cost[curL];
             relaxNeighbor3D(ind1 - layer_stride,
                             parent_pt,
-                            cur_d1 + down_via_cost[curL],
+                            tmp,
+                            static_cast<int>(tmp),
                             cur_path_len,
                             Direction::Down,
+                            BIG_INT,
                             d1_base,
                             path_len_base,
                             pr_base,
@@ -964,11 +982,14 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
           }
 
           if (curL < num_layers_ - 1 && cur_dir != Direction::Down) {
+            const float tmp = cur_d1 + up_via_cost[curL];
             relaxNeighbor3D(ind1 + layer_stride,
                             parent_pt,
-                            cur_d1 + up_via_cost[curL],
+                            tmp,
+                            static_cast<int>(tmp),
                             cur_path_len,
                             Direction::Up,
+                            BIG_INT,
                             d1_base,
                             path_len_base,
                             pr_base,

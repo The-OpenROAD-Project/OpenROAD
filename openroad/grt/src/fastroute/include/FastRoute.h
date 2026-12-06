@@ -624,16 +624,6 @@ class FastRouteCore
   void reInitTree(int netID);
 
   // maze3D functions
-  static void relaxNeighbor3D(int nbr_idx,
-                              const parent3D& parent,
-                              float tmp,
-                              int path_len,
-                              Direction dir,
-                              int* d1_base,
-                              int* path_len_base,
-                              parent3D* pr_base,
-                              Direction* directions_base,
-                              MinHeap3D& src_heap);
   float getMazeRouteCost3D(int net_id,
                            int from_layer,
                            int to_layer,
