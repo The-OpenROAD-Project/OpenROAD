@@ -444,7 +444,9 @@ void OpenRoad::writeDef(const char* filename, const std::string& version)
       }
       odb::DefOut def_writer(logger_);
       def_writer.setVersion(stringToDefVersion(version));
-      def_writer.writeBlock(block, filename);
+      utl::OutStreamHandler stream_handler(
+          filename, false, std::nullopt, threads_);
+      def_writer.writeBlock(block, stream_handler.getStream());
       if (hierarchy_set) {
         sta->getDbNetwork()->setHierarchy();
       }
@@ -618,7 +620,8 @@ void OpenRoad::writeDb(std::ostream& stream)
 void OpenRoad::writeDb(const char* filename,
                        std::optional<int> compression_level)
 {
-  utl::OutStreamHandler stream_handler(filename, true, compression_level);
+  utl::OutStreamHandler stream_handler(
+      filename, true, compression_level, threads_);
   writeDb(stream_handler.getStream());
 }
 
