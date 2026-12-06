@@ -352,6 +352,10 @@ void dbWireGraph::decode(dbWire* wire)
       }
 
       case dbWireDecoder::VIA: {
+        if (!prev) {
+          w->getLogger()->error(
+              utl::ODB, 1222, "Via found without previous element");
+        }
         cur_layer = decoder.getLayer();
         int x, y;
         prev->xy(x, y);
@@ -363,6 +367,10 @@ void dbWireGraph::decode(dbWire* wire)
       }
 
       case dbWireDecoder::TECH_VIA: {
+        if (!prev) {
+          w->getLogger()->error(
+              utl::ODB, 1223, "Tech via found without previous element");
+        }
         cur_layer = decoder.getLayer();
         int x, y;
         prev->xy(x, y);
