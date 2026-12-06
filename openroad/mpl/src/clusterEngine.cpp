@@ -583,7 +583,7 @@ void ClusteringEngine::treatEachMacroAsSingleCluster()
       const std::string cluster_name = inst->getName();
       auto cluster = std::make_unique<Cluster>(id_, cluster_name, logger_);
       cluster->addLeafMacro(inst);
-      cluster->setClusterType(HardMacroCluster);
+      cluster->setClusterKind(ClusterKind::kMacro);
       incorporateNewCluster(std::move(cluster), tree_->root.get());
 
       debugPrint(logger_,
@@ -624,8 +624,7 @@ void ClusteringEngine::incorporateNewCluster(std::unique_ptr<Cluster> cluster,
 void ClusteringEngine::updateInstancesAssociation(Cluster* cluster)
 {
   const int cluster_id = cluster->getId();
-  const ClusterType cluster_type = cluster->getClusterType();
-  if (cluster_type == HardMacroCluster || cluster_type == MixedCluster) {
+  if (cluster->isMacroCluster() || cluster->isMixedCluster()) {
     for (odb::dbInst* inst : cluster->getLeafMacros()) {
       if (isIgnoredInst(inst)) {
         continue;
@@ -635,7 +634,7 @@ void ClusteringEngine::updateInstancesAssociation(Cluster* cluster)
     }
   }
 
-  if (cluster_type == StdCellCluster || cluster_type == MixedCluster) {
+  if (cluster->isStdCellCluster() || cluster->isMixedCluster()) {
     for (odb::dbInst* inst : cluster->getLeafStdCells()) {
       if (isIgnoredInst(inst)) {
         continue;
@@ -646,11 +645,11 @@ void ClusteringEngine::updateInstancesAssociation(Cluster* cluster)
   }
 
   // Note: macro clusters have no module.
-  if (cluster_type == StdCellCluster) {
+  if (cluster->isStdCellCluster()) {
     for (odb::dbModule* module : cluster->getDbModules()) {
       updateInstancesAssociation(module, cluster_id, false);
     }
-  } else if (cluster_type == MixedCluster) {
+  } else if (cluster->isMixedCluster()) {
     for (odb::dbModule* module : cluster->getDbModules()) {
       updateInstancesAssociation(module, cluster_id, true);
     }
@@ -1347,6 +1346,7 @@ std::vector<int> ClusteringEngine::findNeighbors(Cluster* target_cluster,
   std::vector<int> neighbors;
   const ConnectionsMap& target_connections
       = target_cluster->getConnectionsMap();
+  const float all_connections_weight = target_cluster->allConnectionsWeight();
 
   for (const auto& [cluster_id, connection_weight] : target_connections) {
     if (cluster_id == target_cluster->getId()) {
@@ -1360,9 +1360,11 @@ std::vector<int> ClusteringEngine::findNeighbors(Cluster* target_cluster,
       continue;
     }
 
-    const float connection_ratio
-        = connection_weight / target_cluster->allConnectionsWeight();
+    if (all_connections_weight <= 0) {
+      continue;
+    }
 
+    const float connection_ratio = connection_weight / all_connections_weight;
     if (connection_ratio >= minimum_connection_ratio_) {
       neighbors.push_back(cluster_id);
     }
@@ -1570,12 +1572,16 @@ void ClusteringEngine::fetchMixedLeaves(
   for (auto& child : parent->getChildren()) {
     updateInstancesAssociation(child.get());
 
-    if (child->getNumMacro() == 0) {
-      child->setClusterType(StdCellCluster);
+    // IO clusters already have their own kind and are never split into
+    // macro/std-cell leaves below, regardless of their (always zero)
+    // macro count.
+    const bool has_macros = child->getNumMacro() != 0;
+    if (!child->isIOCluster() && !has_macros) {
+      child->setClusterKind(ClusterKind::kStdCell);
     }
 
     if (child->getChildren().empty()) {
-      if (child->getClusterType() != StdCellCluster) {
+      if (has_macros) {
         sister_mixed_leaves.push_back(child.get());
       }
     } else {
@@ -1676,20 +1682,23 @@ void ClusteringEngine::breakMixedLeaf(Cluster* mixed_leaf)
     }
 
     Cluster* movable_macro_cluster = movable_macro_clusters[i];
+    // Sets the cluster's kind to a macro array (or, below, the stricter
+    // interconnected-array kind). Either is already a macro-family kind,
+    // so no further kind change is needed here.
     movable_macro_cluster->setAsMacroArray();
 
     if (interconn_class[i] != -1) {
       movable_macro_cluster->setAsArrayOfInterconnectedMacros();
     }
 
-    movable_macro_cluster->setClusterType(HardMacroCluster);
     setClusterMetrics(movable_macro_cluster);
     virtual_conn_clusters.push_back(movable_macro_cluster->getId());
   }
 
   // Deal with the fixed macros.
+  // Reminder: fixed_macro_cluster's kind was already set to kMacroFixed by
+  // setAsFixedMacro() when it was created in createOneClusterForEachMacro().
   for (Cluster* fixed_macro_cluster : fixed_macro_clusters) {
-    fixed_macro_cluster->setClusterType(HardMacroCluster);
     setClusterMetrics(fixed_macro_cluster);
     virtual_conn_clusters.push_back(fixed_macro_cluster->getId());
   }
@@ -1706,7 +1715,7 @@ void ClusteringEngine::breakMixedLeaf(Cluster* mixed_leaf)
 // Map all the macros into their HardMacro objects for all the clusters
 void ClusteringEngine::mapMacroInCluster2HardMacro(Cluster* cluster)
 {
-  if (cluster->getClusterType() == StdCellCluster) {
+  if (cluster->isStdCellCluster()) {
     return;
   }
 
@@ -1917,7 +1926,7 @@ void ClusteringEngine::replaceByStdCellCluster(
     std::vector<int>& virtual_conn_clusters)
 {
   mixed_leaf->clearLeafMacros();
-  mixed_leaf->setClusterType(StdCellCluster);
+  mixed_leaf->setClusterKind(ClusterKind::kStdCell);
 
   setClusterMetrics(mixed_leaf);
 
@@ -1997,7 +2006,7 @@ void ClusteringEngine::printPhysicalHierarchyTree(Cluster* parent, int level)
   line += fmt::format("{}  ({}) Type: {}",
                       parent->getName(),
                       parent->getId(),
-                      parent->getClusterTypeString());
+                      parent->getClusterKindString());
 
   if (parent->isClusterOfUnplacedIOPins() || parent->isIOBundle()) {
     line += fmt::format(" Pins: {}", getNumberOfIOs(parent));
