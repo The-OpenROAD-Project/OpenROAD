@@ -6,9 +6,9 @@
 #include <fstream>
 #include <string>
 
+#include "fmt/format.h"
 #include "odb/db.h"
 #include "odb/geom.h"
-#include "spdlog/fmt/fmt.h"
 #include "utl/Logger.h"
 
 namespace odb {
