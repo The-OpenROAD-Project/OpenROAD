@@ -506,9 +506,10 @@ void io::Parser::setNDRs(odb::dbDatabase* db)
   for (auto ndr : db->getChip()->getBlock()->getNonDefaultRules()) {
     createNDR(ndr);
   }
-  // Routed shapes stop at TOP_ROUTING_LAYER, so non-default spacing above it
-  // never applies. Layers below BOTTOM_ROUTING_LAYER count because pin access
-  // places vias there.
+  // Non-default spacing applies to the shapes the workers route, which stop at
+  // TOP_ROUTING_LAYER. The via stack to a pin above it uses the default rule.
+  // Layers below BOTTOM_ROUTING_LAYER count because pin access places vias
+  // there.
   for (auto& layer : getTech()->getLayers()) {
     if (layer->getType() != dbTechLayerType::ROUTING
         || layer->getLayerNum() > router_cfg_->TOP_ROUTING_LAYER) {
