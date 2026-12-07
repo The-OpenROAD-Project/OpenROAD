@@ -1327,12 +1327,10 @@ uint32_t extRCModel::readRules_v2(Parser* parser,
   uint32_t diagDistCnt = 0;
 
   if (diag && strcmp(ouKey, "DIAGUNDER") == 0 && _diagModel == 2) {
-    parser->parseNextLine();
-    if (parser->isKeyword(0, "DIAG_WIDTH")) {
+    if (parser->parseNextLine() > 0 && parser->isKeyword(0, "DIAG_WIDTH")) {
       diagWidthCnt = parser->getInt(3);
     }
-    parser->parseNextLine();
-    if (parser->isKeyword(0, "DIAG_DIST")) {
+    if (parser->parseNextLine() > 0 && parser->isKeyword(0, "DIAG_DIST")) {
       diagDistCnt = parser->getInt(3);
     }
   }
@@ -1489,9 +1487,15 @@ uint32_t extRCModel::calcMinMaxRC(odb::dbTech* tech, const char* out_file)
         rcMax = corner_model->_capUnder[met]->getRC(n, width, dist);
       } else {
         uint32_t maxOverUnderIndex = corner_model->_capOverUnder[met]->_metCnt;
-        uint32_t n = extRCModel::getMetIndexOverUnder(
+        const int n = extRCModel::getMetIndexOverUnder(
             met, underMet, overMet, _layerCnt, maxOverUnderIndex);
-        rcMax = corner_model->_capOverUnder[met]->getRC(n, width, dist);
+        if (n >= 0) {
+          rcMax = corner_model->_capOverUnder[met]->getRC(n, width, dist);
+        }
+      }
+      // No table entry for this width or over/under pair.
+      if (rcMin == nullptr || rcMax == nullptr) {
+        continue;
       }
       // rcMin->printBound(stdout, "LO", layer->getConstName(), met, jj,
       // res_rc_min->getRes());

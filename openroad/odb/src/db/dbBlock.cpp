@@ -535,11 +535,8 @@ void dbBlock::clear()
     unlink_child_from_parent(block, parent);
   }
 
-  // destroy the block contents
-  block->~_dbBlock();
-
-  // call in-place new to create new block
-  new (block) _dbBlock(db);
+  // rebuild the block in place
+  _dbObject::reconstruct(block, db);
 
   // initialize the
   block->initialize(chip, parent, name, delimiter);
@@ -2819,57 +2816,22 @@ void dbBlock::initParasiticsValueTables()
     }
   }
 
-  int ttttClear = 1;
-  _dbDatabase* db = block->cap_node_tbl_->db_;
-  if (ttttClear) {
-    block->cap_node_tbl_->clear();
-  } else {
-    delete block->cap_node_tbl_;
-    block->cap_node_tbl_ = new dbTable<_dbCapNode, 4096>(
-        db, block, &_dbBlock::getObjectTable, dbCapNodeObj);
-  }
+  block->cap_node_tbl_->clear();
   block->max_cap_node_id_ = 0;
 
-  if (ttttClear) {
-    block->r_seg_tbl_->clear();
-  } else {
-    delete block->r_seg_tbl_;
-    block->r_seg_tbl_ = new dbTable<_dbRSeg, 4096>(
-        db, block, &_dbBlock::getObjectTable, dbRSegObj);
-  }
+  block->r_seg_tbl_->clear();
   block->max_rseg_id_ = 0;
 
-  if (ttttClear) {
-    block->cc_seg_tbl_->clear();
-  } else {
-    delete block->cc_seg_tbl_;
-    block->cc_seg_tbl_ = new dbTable<_dbCCSeg, 4096>(
-        db, block, &_dbBlock::getObjectTable, dbCCSegObj);
-  }
+  block->cc_seg_tbl_->clear();
   block->max_cc_seg_id_ = 0;
 
-  if (ttttClear) {
-    block->cc_val_tbl_->clear();
-  } else {
-    delete block->cc_val_tbl_;
-    block->cc_val_tbl_ = new dbPagedVector<float, 4096, 12>();
-  }
+  block->cc_val_tbl_->clear();
   block->cc_val_tbl_->push_back(0.0);
 
-  if (ttttClear) {
-    block->r_val_tbl_->clear();
-  } else {
-    delete block->r_val_tbl_;
-    block->r_val_tbl_ = new dbPagedVector<float, 4096, 12>();
-  }
+  block->r_val_tbl_->clear();
   block->r_val_tbl_->push_back(0.0);
 
-  if (ttttClear) {
-    block->c_val_tbl_->clear();
-  } else {
-    delete block->c_val_tbl_;
-    block->c_val_tbl_ = new dbPagedVector<float, 4096, 12>();
-  }
+  block->c_val_tbl_->clear();
   block->c_val_tbl_->push_back(0.0);
 }
 

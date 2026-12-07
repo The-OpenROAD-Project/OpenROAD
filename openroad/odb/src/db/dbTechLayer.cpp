@@ -1833,8 +1833,7 @@ dbTechLayerAntennaRule* dbTechLayer::createDefaultAntennaRule()
 
   // Reinitialize the object to its default state...
   if (r != nullptr) {
-    r->~_dbTechLayerAntennaRule();
-    new (r) _dbTechLayerAntennaRule(layer->getDatabase());
+    _dbObject::reconstruct(r, layer->getDatabase());
     r->layer_ = getImpl()->getOID();
   } else {
     _dbTech* tech = static_cast<_dbTech*>(layer->getOwner());
@@ -1853,8 +1852,7 @@ dbTechLayerAntennaRule* dbTechLayer::createOxide2AntennaRule()
 
   // Reinitialize the object to its default state...
   if (r != nullptr) {
-    r->~_dbTechLayerAntennaRule();
-    new (r) _dbTechLayerAntennaRule(layer->getDatabase());
+    _dbObject::reconstruct(r, layer->getDatabase());
     r->layer_ = getImpl()->getOID();
   } else {
     _dbTech* tech = static_cast<_dbTech*>(layer->getOwner());

@@ -6,8 +6,12 @@
 
 #include "db/obj/frShape.h"
 #include "db/obj/frVia.h"
+#include "drt-global.h"
 #include "fixture.h"
+#include "frBaseTypes.h"
 #include "io/io.h"
+#include "odb/db.h"
+#include "odb/dbTypes.h"
 
 namespace drt {
 namespace {
@@ -115,6 +119,87 @@ TEST_F(DefaultViaTest, MissingViasBelowRoutingFloor)
 {
   initDefaultVias();
   EXPECT_EQ(design->getTech()->getLayer(3)->getDefaultViaDef(), nullptr);
+}
+
+class NdrSafeDistTest : public Fixture
+{
+ protected:
+  void SetUp() override
+  {
+    auto tech = design->getTech();
+    addLayer(tech, "v1", odb::dbTechLayerType::CUT);
+    addLayer(tech,
+             "m2",
+             odb::dbTechLayerType::ROUTING,
+             odb::dbTechLayerDir::VERTICAL);
+    addLayer(tech, "v2", odb::dbTechLayerType::CUT);
+    addLayer(tech,
+             "m3",
+             odb::dbTechLayerType::ROUTING,
+             odb::dbTechLayerDir::HORIZONTAL);
+    router_cfg->BOTTOM_ROUTING_LAYER = kM2;
+    router_cfg->TOP_ROUTING_LAYER = kM2;
+    odb::dbBlock::create(odb::dbChip::create(db_tech->getDb(), db_tech),
+                         "block");
+    ndr_ = odb::dbTechNonDefaultRule::create(db_tech, "ndr");
+  }
+
+  void setSpacing(const frLayerNum layer_num, const int spacing)
+  {
+    odb::dbTechLayer* layer
+        = design->getTech()->getLayer(layer_num)->getDbLayer();
+    odb::dbTechLayerRule* rule = ndr_->getLayerRule(layer);
+    if (rule == nullptr) {
+      rule = odb::dbTechLayerRule::create(ndr_, layer);
+    }
+    rule->setSpacing(spacing);
+  }
+
+  int safeDist()
+  {
+    io::Parser parser(
+        db_tech->getDb(), design.get(), logger.get(), router_cfg.get());
+    parser.setNDRs(db_tech->getDb());
+    return router_cfg->MTSAFEDIST;
+  }
+
+  static constexpr frLayerNum kM1 = 2;
+  static constexpr frLayerNum kM2 = 4;
+  static constexpr frLayerNum kM3 = 6;
+  const int default_safe_dist_ = RouterConfiguration().MTSAFEDIST;
+  odb::dbTechNonDefaultRule* ndr_ = nullptr;
+};
+
+TEST_F(NdrSafeDistTest, IgnoreSpacingAboveTopRoutingLayer)
+{
+  setSpacing(kM3, 5 * default_safe_dist_);
+  EXPECT_EQ(safeDist(), default_safe_dist_);
+}
+
+TEST_F(NdrSafeDistTest, UseSpacingOnTopRoutingLayer)
+{
+  setSpacing(kM2, 2 * default_safe_dist_);
+  setSpacing(kM3, 5 * default_safe_dist_);
+  EXPECT_EQ(safeDist(), 2 * default_safe_dist_);
+}
+
+TEST_F(NdrSafeDistTest, UseSpacingBelowBottomRoutingLayer)
+{
+  setSpacing(kM1, 3 * default_safe_dist_);
+  EXPECT_EQ(safeDist(), 3 * default_safe_dist_);
+}
+
+TEST_F(NdrSafeDistTest, UseSpacingWhenTopRoutingLayerIsRaised)
+{
+  router_cfg->TOP_ROUTING_LAYER = kM3;
+  setSpacing(kM3, 5 * default_safe_dist_);
+  EXPECT_EQ(safeDist(), 5 * default_safe_dist_);
+}
+
+TEST_F(NdrSafeDistTest, KeepDefaultForSmallSpacing)
+{
+  setSpacing(kM2, default_safe_dist_ / 2);
+  EXPECT_EQ(safeDist(), default_safe_dist_);
 }
 
 }  // namespace
