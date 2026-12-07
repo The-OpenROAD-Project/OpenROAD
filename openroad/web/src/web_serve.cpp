@@ -636,7 +636,7 @@ void WebServer::serve(int port,
                                        viewer_hook_.get(),
                                        max_in_flight,
                                        auth,
-                                       ConnectionLimits{},
+                                       ConnectionLimits(),
                                        field_solver_);
     shutdown_listener_ = std::move(handle.shutdown);
 
