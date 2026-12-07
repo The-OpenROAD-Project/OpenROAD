@@ -19,7 +19,6 @@ cc_library(
         "src/DecapPlacement.cpp",
         "src/FillerPlacement.cpp",
         "src/LegalSiteFinder.cpp",
-        "src/LegalSiteFinder.h",
         "src/NegotiationLegalizer.cpp",
         "src/NegotiationLegalizer.h",
         "src/NegotiationLegalizerPass.cpp",
@@ -75,6 +74,7 @@ cc_library(
     hdrs = [
         "include/dpl/Opendp.h",
         "include/dpl/OptMirror.h",
+        "src/LegalSiteFinder.h",
         "src/PlacementDRC.h",
         "src/graphics/DplObserver.h",
         "src/infrastructure/Coordinates.h",
