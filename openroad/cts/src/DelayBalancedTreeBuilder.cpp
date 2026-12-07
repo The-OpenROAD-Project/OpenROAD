@@ -2093,9 +2093,10 @@ int DelayBalancedTreeBuilder::onRowSites(const int x, const int y) const
 
 bool DelayBalancedTreeBuilder::blocked(const odb::Point& at) const
 {
+  // A site more than half a buffer: emit rounds a buffer to the nearest site.
+  const int side = half_width_ + site_width_;
   for (const odb::Rect& blockage : blockages_) {
-    if (at.x() > blockage.xMin() - half_width_
-        && at.x() < blockage.xMax() + half_width_
+    if (at.x() > blockage.xMin() - side && at.x() < blockage.xMax() + side
         && at.y() > blockage.yMin() - half_height_
         && at.y() < blockage.yMax() + half_height_) {
       return true;
@@ -2132,6 +2133,7 @@ odb::Point DelayBalancedTreeBuilder::legal(odb::Point at) const
   auto distance = [&](const odb::Point& point) {
     return odb::Point::manhattanDistance(point, from);
   };
+  const int side = half_width_ + site_width_;
   while (!open.empty()) {
     const auto nearest = std::ranges::min_element(open, {}, distance);
     at = *nearest;
@@ -2140,15 +2142,14 @@ odb::Point DelayBalancedTreeBuilder::legal(odb::Point at) const
       break;
     }
     for (const odb::Rect& blockage : blockages_) {
-      if (at.x() <= blockage.xMin() - half_width_
-          || at.x() >= blockage.xMax() + half_width_
+      if (at.x() <= blockage.xMin() - side || at.x() >= blockage.xMax() + side
           || at.y() <= blockage.yMin() - half_height_
           || at.y() >= blockage.yMax() + half_height_) {
         continue;
       }
       for (const odb::Point& candidate : {
-               odb::Point(blockage.xMin() - half_width_, at.y()),
-               odb::Point(blockage.xMax() + half_width_, at.y()),
+               odb::Point(blockage.xMin() - side, at.y()),
+               odb::Point(blockage.xMax() + side, at.y()),
                odb::Point(at.x(), blockage.yMin() - half_height_ - row_height_),
                odb::Point(at.x(), blockage.yMax() + half_height_ + row_height_),
            }) {

@@ -465,6 +465,46 @@ TEST_F(DelayBalancedVariantTest, BuffersStandOnTheRowsBesideTheBlockage)
   EXPECT_GT(buffers, 0);
 }
 
+// Narrow blockages whose sides fall at eighths of a site, each over four
+// registers, so that the buffer over them stands beside the blockage.
+// Written at the nearest row site, no buffer overlaps one.
+TEST_F(DelayBalancedVariantTest, BuffersStandClearOfBlockagesOffTheSiteGrid)
+{
+  std::vector<odb::Rect> blockages;
+  build(kLatency, kSlewLimit, [&](TritonCTS&) {
+    const double site = block_->dbuToMicrons(
+        db_->findMaster("DFF_X1")->getSite()->getWidth());
+    odb::dbMaster* dff = db_->findMaster("DFF_X1");
+    for (int k = 0; k < 8; k++) {
+      const double x = 30 + (k % 2) * 40 + k * site / 8;
+      const double y = 110 + (k / 2) * 40;
+      blockages.emplace_back(um(x), um(y), um(x + 4), um(y + 20));
+      odb::dbBlockage::create(block_,
+                              blockages.back().xMin(),
+                              blockages.back().yMin(),
+                              blockages.back().xMax(),
+                              blockages.back().yMax());
+      for (int j = 0; j < 4; j++) {
+        const std::string name
+            = "under" + std::to_string(k) + "_" + std::to_string(j);
+        odb::dbInst* ff = odb::dbInst::create(block_, dff, name.c_str());
+        ff->findITerm("CK")->connect(block_->findNet("clk"));
+        ff->findITerm("D")->connect(block_->findNet("d"));
+        place(name, x + 0.5, y + 7 + 1.4 * j);
+      }
+    }
+  });
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (!isTreeBuffer(inst)) {
+      continue;
+    }
+    for (const odb::Rect& blockage : blockages) {
+      EXPECT_FALSE(inst->getBBox()->getBox().overlaps(blockage))
+          << inst->getName();
+    }
+  }
+}
+
 // The port's wire would load every register's clock, so buffers lead to it
 // from the net's driver, and buffers lead from the clock's port to the driver.
 TEST_F(DelayBalancedVariantTest, PortsOfTheClockNetGetTheirOwnBuffers)
