@@ -205,6 +205,8 @@ class TritonRoute : public PinAccessService, public DetailedRouteService
   std::unique_ptr<FlexDR> dr_;  // kept for single stepping
   // Parameters of the last detailed_route call.
   std::optional<ParamStruct> detailed_route_params_;
+  // Whether the last detailed_route call ran in distributed mode.
+  bool detailed_route_distributed_{false};
   stt::SteinerTreeBuilder* stt_builder_{nullptr};
   int num_drvs_{-1};
   dst::Distributed* dist_{nullptr};

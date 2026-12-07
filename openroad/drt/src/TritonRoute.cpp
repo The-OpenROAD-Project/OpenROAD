@@ -128,12 +128,17 @@ void TritonRoute::rerouteIncremental(const int num_threads)
   ParamStruct params = *detailed_route_params_;
   params.num_threads = num_threads;
   setParams(params);
+  // detailed_route turns distributed mode off when it returns, but keeps
+  // the worker settings, so only the mode is restored here.
+  setDistributed(detailed_route_distributed_);
   main();
+  setDistributed(false);
 }
 
 void TritonRoute::detailedRoute(const ParamStruct& params)
 {
   detailed_route_params_ = params;
+  detailed_route_distributed_ = distributed_;
   setParams(params);
   main();
 }

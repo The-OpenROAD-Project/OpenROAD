@@ -18,9 +18,10 @@ class DetailedRouteService
   virtual bool canReroute() const = 0;
 
   // Run detailed routing again on num_threads threads with the parameters
-  // of the last detailed_route call. As when that command runs again, a
-  // parameter it left unset keeps its current value. The existing routing
-  // is the starting point, and nets that only have guides are routed.
+  // of the last detailed_route call, in distributed mode if that call used
+  // it. As when that command runs again, a parameter it left unset keeps
+  // its current value. The existing routing is the starting point, and
+  // nets that only have guides are routed.
   // Requires canReroute().
   virtual void rerouteIncremental(int num_threads) = 0;
 };
