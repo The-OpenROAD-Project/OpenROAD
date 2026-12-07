@@ -196,6 +196,36 @@ TEST_F(PlaceResultTest, IncrementalLeavesPlacedCellsInPlace)
   }
 }
 
+// When the first phase of incremental placement diverges, it warns and hands
+// off to the second phase, which still places every cell. A steep density
+// penalty ramp drives the first phase to diverge.
+TEST_F(PlaceResultTest, IncrementalRecoversFromAFirstPhaseDivergence)
+{
+  PlaceOptions options;
+  freshPlacer().doPlace(1, options);
+  int unplaced = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (unplaced < 20) {
+      inst->setPlacementStatus(odb::dbPlacementStatus::NONE);
+      ++unplaced;
+    }
+  }
+  options.maxPhiCoef = 50;
+
+  logger_.redirectStringBegin();
+  const PlaceResult result = freshPlacer().doIncrementalPlace(1, options);
+  const std::string log = logger_.redirectStringEnd();
+
+  EXPECT_NE(log.find("[WARNING GPL-0305]"), std::string::npos);
+  EXPECT_EQ(log.find("[ERROR GPL-0305]"), std::string::npos);
+  EXPECT_NE(log.find("[WARNING GPL-0195]"), std::string::npos);
+  EXPECT_EQ(result.stop, PlaceStop::kConverged);
+  EXPECT_LE(result.overflow, options.overflow);
+  for (odb::dbInst* inst : block_->getInsts()) {
+    EXPECT_TRUE(inst->isPlaced()) << inst->getName();
+  }
+}
+
 TEST_F(PlaceResultTest, NoPlaceableInstancesGivesAnEmptyResult)
 {
   for (odb::dbInst* inst : block_->getInsts()) {

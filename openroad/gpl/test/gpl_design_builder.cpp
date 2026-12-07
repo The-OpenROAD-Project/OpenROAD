@@ -110,8 +110,7 @@ odb::dbBTerm* DesignBuilder::addIo(const std::string& name,
   odb::dbBTerm* bterm = odb::dbBTerm::create(net(name), name.c_str());
   bterm->setSigType(odb::dbSigType::SIGNAL);
   odb::dbBPin* pin = odb::dbBPin::create(bterm);
-  odb::dbBox::create(
-      pin, layer_, box.xMin(), box.yMin(), box.xMax(), box.yMax());
+  odb::dbBox::create(pin, layer_, box);
   pin->setPlacementStatus(odb::dbPlacementStatus::FIRM);
   return bterm;
 }

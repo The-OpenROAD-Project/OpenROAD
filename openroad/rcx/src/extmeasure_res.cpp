@@ -65,18 +65,9 @@ int extMeasure::computeResDist(SEQ* s,
       continue;
     }
 
-    bool add_all_diag = false;
-    if (!add_all_diag) {
-      for (uint32_t jj = 0; jj < tmpTable.getCnt(); jj++) {
-        len += computeRes(tmpTable.get(jj),
-                          targetMet,
-                          _dir,
-                          planeIndex,
-                          trackn,
-                          &residueTable);
-      }
-    } else {
-      len += computeRes(s, targetMet, _dir, planeIndex, trackn, &residueTable);
+    for (int jj = 0; jj < tmpTable.getCnt(); jj++) {
+      len += computeRes(
+          tmpTable.get(jj), targetMet, _dir, planeIndex, trackn, &residueTable);
     }
 
     seq_release(&tmpTable);
@@ -238,10 +229,10 @@ extDistRC* extDistRCTable::getComputeRC_res(uint32_t dist1, uint32_t dist2)
   // This represents the first RESOVER table row i.e., the entry
   // in which there is no neighboring context effect.
   extDistRC* rc1 = measureTableR_[0]->geti(0);
-  rc1->diag_ = 0.0;
   if (rc1 == nullptr) {
     return nullptr;
   }
+  rc1->diag_ = 0.0;
 
   if (dist1 + dist2 == 0) {  // ASSUMPTION: 0 dist exists as first
     return rc1;

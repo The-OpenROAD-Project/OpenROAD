@@ -1,6 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_test")
 load("@npm//:defs.bzl", "npm_link_all_packages")
-load("@openroad-pip//:requirements.bzl", "requirement")
 
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2022-2026, The OpenROAD Authors
@@ -60,7 +59,7 @@ py_test(
         "//openroad/web:package.json",
         "//openroad/web:pnpm-lock.yaml",
     ],
-    deps = [requirement("pyyaml")],
+    deps = ["@openroad-pip//pyyaml"],
 )
 
 py_test(
@@ -116,6 +115,16 @@ js_test(
     data = DOM_TEST_DATA,
     entry_point = "js/test-schematic-widget.js",
     no_copy_to_bin = JS_FILES,
+)
+
+js_test(
+    name = "schematic_names_test",
+    data = DOM_TEST_DATA + [
+        "//openroad/web:node_modules/netlistsvg",
+        "//openroad/web:src/openroad_skin.svg",
+    ],
+    entry_point = "js/test-schematic-names.js",
+    no_copy_to_bin = JS_FILES + ["//openroad/web:src/openroad_skin.svg"],
 )
 
 js_test(
@@ -657,7 +666,10 @@ cc_test(
         "//test:nangate45_data",
     ],
     deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
         "//openroad/tst:nangate45_fixture",
         "//openroad/web",
         "//openroad/web:core",

@@ -366,17 +366,11 @@ void Grid::makeRoutingObstructions(odb::dbBlock* block) const
             new_obs.set_xlo(low);
             new_obs.set_xhi(high);
           }
-          odb::dbObstruction::create(block,
-                                     layer,
-                                     new_obs.xMin(),
-                                     new_obs.yMin(),
-                                     new_obs.xMax(),
-                                     new_obs.yMax());
+          odb::dbObstruction::create(block, layer, new_obs);
         }
       } else {
         // add blob
-        odb::dbObstruction::create(
-            block, layer, obs.xMin(), obs.yMin(), obs.xMax(), obs.yMax());
+        odb::dbObstruction::create(block, layer, obs);
       }
     }
   }

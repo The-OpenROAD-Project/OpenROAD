@@ -17,6 +17,7 @@
 #include "db/obj/frShape.h"
 #include "db/obj/frVia.h"
 #include "dr/FlexDR.h"
+#include "dr/FlexMazeTypes.h"
 #include "frBaseTypes.h"
 #include "frRegionQuery.h"
 #include "odb/db.h"
@@ -342,8 +343,11 @@ void FlexDRGraphics::drawLayer(odb::dbTechLayer* layer, web::Painter& painter)
     auto color = painter.getPenColor();
     auto prevColor = color;
     color.a = 255;
-    for (frMIdx x = 0; x < x_dim; ++x) {
-      for (frMIdx y = 0; y < y_dim; ++y) {
+    // Only the nodes that have state are drawn.
+    FlexMazeIdx node_lo, node_hi;
+    grid_graph_->getNodeRange(node_lo, node_hi);
+    for (frMIdx x = node_lo.x(); x <= node_hi.x(); ++x) {
+      for (frMIdx y = node_lo.y(); y <= node_hi.y(); ++y) {
         odb::Point pt;
         grid_graph_->getPoint(pt, x, y);
         // draw edges

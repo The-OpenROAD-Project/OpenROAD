@@ -27,7 +27,7 @@ class _dbChipBump : public _dbObject
   bool operator==(const _dbChipBump& rhs) const;
   bool operator!=(const _dbChipBump& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbChipBump& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   dbId<_dbInst> inst_;
   dbId<_dbChip> chip_;
@@ -37,5 +37,20 @@ class _dbChipBump : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbChipBump& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbChipBump& obj);
+
+class dbChipBump;
+
+template <>
+struct dbImplType<dbChipBump>
+{
+  using type = _dbChipBump;
+};
+
+template <>
+struct dbPublicType<_dbChipBump>
+{
+  using type = dbChipBump;
+};
+
 }  // namespace odb
 // Generator Code End Header

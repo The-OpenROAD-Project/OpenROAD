@@ -53,7 +53,7 @@ TEST_F(LibCellTableTest, InternAndLookupCombinationalAndSequentialCells)
   EXPECT_FALSE(table.find(nullptr).isValid());
   EXPECT_FALSE(table.find(inv).isValid());
 
-  table.setMode(TableMode::kSingleWrite);
+  table.setMode(TableMode::kExclusiveWrite);
   EXPECT_FALSE(table.isReadOnly());
 
   const LibCellId inv_id = table.intern(inv);
@@ -676,7 +676,7 @@ TEST_F(LibCellTableTest, RegisterOutputsReadOnlyTheState)
 TEST_F(LibCellTableTest, InternsUnsupportedCells)
 {
   LibCellTable table;
-  table.setMode(TableMode::kSingleWrite);
+  table.setMode(TableMode::kExclusiveWrite);
   const LibCellId tbuf_id = table.intern(makeTbuf(lib_));
   ASSERT_TRUE(tbuf_id.isValid());
   EXPECT_EQ(table.info(tbuf_id).checkSupported().code(),
@@ -696,7 +696,7 @@ TEST_F(LibCellTableTest, ConcurrentInterningAgrees)
     cells.push_back(lib_.combinational(absl::StrCat("BUF_", i), {"A"}, {"Y"}));
   }
   LibCellTable table;
-  table.setMode(TableMode::kParallelWrite);
+  table.setMode(TableMode::kConcurrentWrite);
   std::vector<std::vector<LibCellId>> ids(kThreads);
   std::vector<std::thread> threads;
   threads.reserve(kThreads);

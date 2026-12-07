@@ -127,6 +127,7 @@ BufferedNet::BufferedNet(const BufferedNetType type,
         cap_ = std::max(cap_, pin_cap);
       }
     }
+    max_load_slew_ = resizer->maxInputSlew(load_pin, corner);
   }
 }
 
