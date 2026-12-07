@@ -943,10 +943,9 @@ double MBFF::RunILP(const std::vector<Flop>& flops,
     for (int j = 0; j < num_sizes_; j++) {
       // Use .at() rather than operator[] so concurrent OpenMP threads cannot
       // insert into shared maps.
-      if (best_master_.at(array_mask)[j] != nullptr) {
-        if (GetBitCnt(j) == trays[i].slots.size()) {
-          bit_idx = j;
-        }
+      if (best_master_.at(array_mask)[j] != nullptr
+          && GetBitCnt(j) == trays[i].slots.size()) {
+        bit_idx = j;
       }
     }
     if (GetBitCnt(bit_idx) == 1) {
@@ -1034,9 +1033,10 @@ void MBFF::GetSlots(const Point& tray,
   const int idx = GetBitIdx(bit_cnt);
   const Point center = GetTrayCenter(array_mask, idx);
   for (int i = 0; i < bit_cnt; i++) {
-    slots.push_back(
-        {tray.x + slot_to_tray_x_.at(array_mask)[idx][i] - center.x,
-         tray.y + slot_to_tray_y_.at(array_mask)[idx][i] - center.y});
+    slots.push_back(Point{
+        .x = tray.x + slot_to_tray_x_.at(array_mask)[idx][i] - center.x,
+        .y = tray.y + slot_to_tray_y_.at(array_mask)[idx][i] - center.y,
+    });
   }
 }
 
