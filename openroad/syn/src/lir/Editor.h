@@ -2,30 +2,45 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 // In-place edits of one Module (to rebuild a whole module, use ModuleBuilder).
-// An Editor needs exclusive access to its module; only adding new pooled
-// constants needs a Design write scope. Every edit bumps Module::revision();
-// isOrdered() is cleared when a fanin comes to point to a larger id.
+// An Editor needs exclusive access to its module. In addition, adding new
+// pooled constants requires a Design write scope. Every edit bumps
+// Module::revision(); isOrdered() is cleared when a fanin comes to point to an
+// equal or larger id.
 //
 // Edit modes:
-//   - kIncremental (default): replace() rewrites the readers at once; fanout
+//   - kIncremental (default): replace() rewrites readers immediately; fanout
 //     queries work (the lists are built on first use).
-//   - kBulk: replace() records a redirect and marks `from` dead, applied by
-//     applyRedirects(), sweep(), compact(), commit() or the destructor; read
-//     fanins through resolve() until then. No fanout queries,
-//     transferFanouts() or remove(); not for kFan owners, state objects,
-//     ports or Liberty pins.
+//   - kBulk: replace() records a redirect and marks non-Pi `from` dead.
+//     Recorded redirects are later applied by applyRedirects(), sweep(),
+//     compact(), commit(), or the destructor. Use resolve() to look through
+//     pending redirects. Fanout queries, getOrAddFan(), transferFanouts(), and
+//     remove() are disallowed in kBulk. kBulk replace() supports plain
+//     value-producing ops, non-pin kFans, and Op::kPi (use kIncremental to
+//     replace kFan owners or state outputs, or dissolveLoopPair() for loop
+//     pairs; Op::kPo, state inputs, and Liberty pins cannot be replaced).
 //
-// Asserted: valid ids, live objects, matching widths, and identity. An owner
-// (kInst, kRegOut, kCell) and its kFans are one object; only getOrAddFan()
-// creates a kFan; no edit changes a kFan's owner or output, a state pair link,
-// or an instance's module (use setInstModule()). An unread kFan may be removed,
-// except a Liberty pin, which lives and dies with its cell.
+// Preconditions (asserted): valid object ids, live targets and replacements,
+// matching widths on rewiring/loop/fan operations (replace(),
+// transferFanouts(), addLoopIn(), getOrAddFan()), no direct self-reads on
+// replace()/transferFanouts()/dissolveLoopPair(), and structural identity.
+// Full op-specific arity, liveness, and width checks run in checkWellFormed().
 //
-// Refused edits are not applied: beyond capacity (ResourceExhausted),
-// forbidden by attributes, a new constant in a read-only ConstPool, or an
-// invalid RegClassId (FailedPrecondition). The first refusal is sticky (ok(),
-// status()): later edits are no-ops, creating calls return an invalid id,
-// sweep() returns 0, compact() an identity IdRemap, and commit() the error.
+// Multi-output ops (kInst, kCell, kRegOut) represent secondary outputs as
+// Op::kFan objects whose sole fanin is their owner. Create kFans only via
+// getOrAddFan(); no edit may change a kFan's owner (fanin 0) or output index
+// (setData()), a state pair link, or an instance's module (use
+// setInstModule()). Replacing or removing an owner moves or removes its kFans
+// together. An unread optional kFan (instance or generic-register output) may
+// be removed individually, whereas a Liberty pin kFan lives and dies with its
+// cell.
+//
+// Edits can fail due to resource exhaustion (ResourceExhausted), being blocked
+// by object attributes, ConstPool being read-only, or an invalid RegClassId
+// (FailedPrecondition). A failed edit leaves the module unchanged. After the
+// first failed edit (ok(), status()), all later edits are no-ops,
+// object-creating calls return an invalid id, sweep() returns 0, compact()
+// returns an identity IdRemap, and commit() returns the error. (reserve() and
+// setInstModule() return errors directly without entering this error state.)
 //
 // Object attributes (ObjAttributes) required by each edit:
 //   - remove(), replace(), transferFanouts(), kBulk redirects: a removable
@@ -166,8 +181,12 @@ class Editor
   // Replaces all fanins of `id` (not a kConst, a state output or a kFan).
   void setFanins(ObjId id, std::span<const ObjId> fanins);
   void setFanins(ObjId id, std::initializer_list<ObjId> fanins);
-  // Changes the data field (slice lsb, RegClassId, ...). Not for kConst,
-  // ports, state inputs, loop outputs, kFan or kInst (use setInstModule()).
+  // Low-level setter for the data field (slice lsb, LibCellId, RegClassId,
+  // ...). Not for kConst, ports, state inputs, loop outputs, kFan, or kInst
+  // (use setInstModule()). Does not validate master/pin compatibility on kCell
+  // or kRegOut so multi-step edits (e.g. mapping or adding pins alongside
+  // setFanins()/getOrAddFan()) can update them in place; checkWellFormed()
+  // validates the final state at commit().
   void setData(ObjId id, uint32_t data);
   // Retargets kInst `inst` to module `child`, which must exist and match its
   // port widths (and names, if boundary-restricted); else returns an error
