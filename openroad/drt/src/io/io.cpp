@@ -506,8 +506,13 @@ void io::Parser::setNDRs(odb::dbDatabase* db)
   for (auto ndr : db->getChip()->getBlock()->getNonDefaultRules()) {
     createNDR(ndr);
   }
+  // Non-default spacing applies to the shapes the workers route, which stop at
+  // TOP_ROUTING_LAYER. The via stack to a pin above it uses the default rule.
+  // Layers below BOTTOM_ROUTING_LAYER count because pin access places vias
+  // there.
   for (auto& layer : getTech()->getLayers()) {
-    if (layer->getType() != dbTechLayerType::ROUTING) {
+    if (layer->getType() != dbTechLayerType::ROUTING
+        || layer->getLayerNum() > router_cfg_->TOP_ROUTING_LAYER) {
       continue;
     }
     router_cfg_->MTSAFEDIST = std::max(
@@ -1658,9 +1663,9 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
           frLef58SpacingEndOfLineWithinMaxMinLengthConstraint>();
       within->setMaxMinLengthConstraint(len);
       if (rule->isMinLengthValid()) {
-        len->setLength(false, rule->getMinLength(), rule->isTwoEdgesValid());
+        len->setLength(false, rule->getMinLength(), rule->isTwoSidesValid());
       } else {
-        len->setLength(true, rule->getMaxLength(), rule->isTwoEdgesValid());
+        len->setLength(true, rule->getMaxLength(), rule->isTwoSidesValid());
       }
     }
     if (rule->isEncloseCutValid()) {
@@ -1967,7 +1972,12 @@ void io::Parser::setCutLayerProperties(odb::dbTechLayer* layer,
           con->setTwoCuts(rule->getTwoCuts());
         }
         con->setSameCut(rule->isSameCut());
-        con->setCutWithin(rule->getWithin());
+        if (rule->getSecondWithin() > 0) {
+          con->setCutWithin1(rule->getWithin());
+          con->setCutWithin2(rule->getSecondWithin());
+        } else {
+          con->setCutWithin(rule->getWithin());
+        }
         if (rule->getCutClass() != nullptr) {
           std::string className = rule->getCutClass()->getName();
           con->setCutClassName(className);
@@ -2365,6 +2375,20 @@ void io::Parser::setCutLayerProperties(odb::dbTechLayer* layer,
     }
     getTech()->addUConstraint(std::move(uCon));
     tmpLayer->addLef58EnclosureConstraint(rptr);
+  }
+  for (auto rule : layer->getTechLayerCutEnclosureTableDefRules()) {
+    std::unique_ptr<frConstraint> uCon
+        = std::make_unique<frLef58EnclosureTableConstraint>(rule);
+    auto rptr = static_cast<frLef58EnclosureTableConstraint*>(uCon.get());
+    if (rule->getCutClass() != nullptr) {
+      auto cutClassIdx
+          = tmpLayer->getCutClassIdx(rule->getCutClass()->getName());
+      if (cutClassIdx != -1) {
+        rptr->setCutClassIdx(cutClassIdx);
+      }
+    }
+    getTech()->addUConstraint(std::move(uCon));
+    tmpLayer->addEnclosureTableConstraint(rptr);
   }
   for (auto rule : layer->getTechLayerMaxSpacingRules()) {
     if (!rule->hasCutClass()) {
@@ -3841,19 +3865,16 @@ void io::Writer::writeViaDefToODB(odb::dbBlock* block,
   _db_via->setDefault(true);
   for (auto& fig : via->getLayer2Figs()) {
     odb::Rect box = fig->getBBox();
-    odb::dbBox::create(
-        _db_via, _layer2, box.xMin(), box.yMin(), box.xMax(), box.yMax());
+    odb::dbBox::create(_db_via, _layer2, box);
   }
   for (auto& fig : via->getCutFigs()) {
     odb::Rect box = fig->getBBox();
-    odb::dbBox::create(
-        _db_via, _cut_layer, box.xMin(), box.yMin(), box.xMax(), box.yMax());
+    odb::dbBox::create(_db_via, _cut_layer, box);
   }
 
   for (auto& fig : via->getLayer1Figs()) {
     odb::Rect box = fig->getBBox();
-    odb::dbBox::create(
-        _db_via, _layer1, box.xMin(), box.yMin(), box.xMax(), box.yMax());
+    odb::dbBox::create(_db_via, _layer1, box);
   }
 }
 

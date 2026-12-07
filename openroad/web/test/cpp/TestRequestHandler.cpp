@@ -10,6 +10,7 @@
 #include <functional>
 #include <future>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -23,6 +24,7 @@
 
 #include "boost/asio/io_context.hpp"
 #include "boost/asio/ip/address.hpp"
+#include "boost/asio/ip/host_name.hpp"
 #include "boost/asio/post.hpp"
 #include "boost/beast/http/field.hpp"
 #include "boost/beast/http/message.hpp"
@@ -446,6 +448,37 @@ class LazyMetadataHeatMap : public web::HeatMapDataSource
   int* populate_calls_;
 };
 
+// Unlike LazyMetadataHeatMap its data builds, so only an invalidated map is
+// built again.
+class OptionHeatMap : public web::HeatMapDataSource
+{
+ public:
+  explicit OptionHeatMap(utl::Logger* logger)
+      : web::HeatMapDataSource(logger, "Option Heat Map", "Option", "Option")
+  {
+    addMultipleChoiceSetting(
+        "Layer",
+        "Layer:",
+        []() { return std::vector<std::string>{"metal1", "metal2"}; },
+        [this]() { return layer_; },
+        [this](const std::string& value) { layer_ = value; });
+  }
+
+  int populate_calls = 0;
+
+ protected:
+  bool populateMap() override
+  {
+    ++populate_calls;
+    return true;
+  }
+
+  void combineMapData(bool, double&, double, double, double, double) override {}
+
+ private:
+  std::string layer_ = "metal1";
+};
+
 // Helper to extract payload as string.
 std::string payloadStr(const WebSocketResponse& resp)
 {
@@ -486,6 +519,25 @@ TEST(JsonOrTest, WrongTypePresentValueThrows)
 {
   auto obj = parseObj(R"({"i":"not an int"})");
   EXPECT_THROW(jsonOr<int>(obj, "i", 0), std::exception);
+}
+
+//------------------------------------------------------------------------------
+// list_dir
+//------------------------------------------------------------------------------
+
+TEST(ListDirTest, NamesTheServerHost)
+{
+  WebSocketRequest req;
+  req.id = 9;
+  req.type = WebSocketRequest::kListDir;
+  req.json = parseObj(R"({"path":""})");
+
+  const WebSocketResponse resp = handleListDir(req);
+  ASSERT_EQ(resp.type, WebSocketResponse::kJson);
+  boost::system::error_code ec;
+  const std::string host = boost::asio::ip::host_name(ec);
+  ASSERT_FALSE(ec);
+  EXPECT_EQ(parseObj(payloadStr(resp)).at("host").as_string(), host);
 }
 
 //------------------------------------------------------------------------------
@@ -2958,6 +3010,40 @@ TEST_F(TileHandlerTest, HeatMapsMetadataIsLazyForInactiveSources)
   auto active_resp = handler_->handleSetActiveHeatMap(active_req, state_);
   EXPECT_EQ(active_resp.type, WebSocketResponse::kJson);
   EXPECT_EQ(populate_calls, 1);
+}
+
+// A new value for one of the source's own options rebuilds the map without
+// "rebuild"; a setting that only recolors it does not.
+TEST_F(TileHandlerTest, HeatMapOptionChangeRebuildsMap)
+{
+  auto source = std::make_shared<OptionHeatMap>(getLogger());
+  source->setChip(chip_);
+  {
+    // Not registered: the registry outlives this fixture and its logger.
+    std::lock_guard<std::mutex> lock(state_.heatmap_mutex);
+    state_.heatmaps["Option"] = source;
+  }
+
+  WebSocketRequest active_req;
+  active_req.type = WebSocketRequest::kSetActiveHeatmap;
+  active_req.json = parseObj(R"({"name":"Option"})");
+  auto active_resp = handler_->handleSetActiveHeatMap(active_req, state_);
+  EXPECT_EQ(active_resp.type, WebSocketResponse::kJson)
+      << payloadStr(active_resp);
+  EXPECT_EQ(source->populate_calls, 1);
+
+  WebSocketRequest set_req;
+  set_req.type = WebSocketRequest::kSetHeatmap;
+  set_req.json
+      = parseObj(R"({"name":"Option","option":"Layer","value":"metal2"})");
+  auto set_resp = handler_->handleSetHeatMap(set_req, state_);
+  EXPECT_EQ(set_resp.type, WebSocketResponse::kJson) << payloadStr(set_resp);
+  EXPECT_EQ(source->populate_calls, 2);
+
+  set_req.json = parseObj(R"({"name":"Option","option":"Alpha","value":200})");
+  set_resp = handler_->handleSetHeatMap(set_req, state_);
+  EXPECT_EQ(set_resp.type, WebSocketResponse::kJson) << payloadStr(set_resp);
+  EXPECT_EQ(source->populate_calls, 2);
 }
 
 //------------------------------------------------------------------------------
@@ -7644,6 +7730,35 @@ TEST_F(CustomUiTest, RemoveIsIdempotent)
   boost::json::object root = registry(hook);
   EXPECT_EQ(root.at("toolbar").as_array().size(), 0u);
   EXPECT_EQ(root.at("menu").as_array().size(), 0u);
+}
+
+// ─── TimingHandler: timing_report ────────────────────────────────────────────
+
+// The path count reaches the timer with the Tcl lock held.
+TEST(TimingHandlerTest, MaxPathsOutsideTheQtRangeIsRefused)
+{
+  utl::Logger logger;
+  TimingHandler handler(
+      /*gen=*/nullptr,
+      std::make_shared<TimingReport>(/*sta=*/nullptr),
+      std::make_shared<TclEvaluator>(/*interp=*/nullptr, &logger));
+  WebSocketRequest req;
+  req.type = WebSocketRequest::kTimingReport;
+  constexpr int64_t kMax = TimingReport::kMaxPaths;
+  for (const int64_t max_paths :
+       {int64_t{-1}, kMax + 1, std::numeric_limits<int64_t>::max()}) {
+    req.json = {{"is_setup", true}, {"max_paths", max_paths}};
+    const WebSocketResponse resp = handler.handleTimingReport(req);
+    EXPECT_EQ(resp.type, WebSocketResponse::kError) << max_paths;
+    EXPECT_NE(payloadStr(resp).find("\"max_paths\" is outside [0, 10000]"),
+              std::string::npos)
+        << max_paths;
+  }
+  for (const int64_t max_paths : {int64_t{0}, kMax}) {
+    req.json = {{"is_setup", true}, {"max_paths", max_paths}};
+    EXPECT_EQ(handler.handleTimingReport(req).type, WebSocketResponse::kJson)
+        << max_paths;
+  }
 }
 
 // ─── EditHandler: Global Connect + Insert Buffer ─────────────────────────────

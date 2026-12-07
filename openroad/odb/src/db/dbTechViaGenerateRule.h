@@ -46,7 +46,7 @@ class _dbTechViaGenerateRule : public _dbObject
     return strcmp(name_, rhs.name_) < 0;
   }
 
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   // PERSISTANT-MEMBERS
   _dbTechViaGenerateRuleFlags flags_;
@@ -56,5 +56,19 @@ class _dbTechViaGenerateRule : public _dbObject
 
 dbOStream& operator<<(dbOStream& stream, const _dbTechViaGenerateRule& v);
 dbIStream& operator>>(dbIStream& stream, _dbTechViaGenerateRule& v);
+
+class dbTechViaGenerateRule;
+
+template <>
+struct dbImplType<dbTechViaGenerateRule>
+{
+  using type = _dbTechViaGenerateRule;
+};
+
+template <>
+struct dbPublicType<_dbTechViaGenerateRule>
+{
+  using type = dbTechViaGenerateRule;
+};
 
 }  // namespace odb

@@ -493,11 +493,12 @@ void extMeasureRC::segInfo(FILE* fp,
     return;
   }
   dbRSeg* rseg = dbRSeg::getRSeg(_block, rsegId);
+  if (rseg == nullptr) {
+    return;
+  }
   uint32_t shapeId = rseg->getTargetCapNode()->getShapeId();
   const char* wire
-      = rseg != nullptr
-                && extMain::getShapeProperty_rc(rseg->getNet(), rseg->getId())
-                       > 0
+      = extMain::getShapeProperty_rc(rseg->getNet(), rseg->getId()) > 0
             ? "Via "
             : "Wire";
   dbNet* net1 = dbNet::getNet(_block, netId);

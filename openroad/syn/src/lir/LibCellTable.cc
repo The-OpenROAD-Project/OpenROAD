@@ -509,28 +509,28 @@ LibCellId LibCellTable::intern(sta::LibertyCell* cell)
               "mode");
     return found;
   }
-  absl::MutexLockMaybe lock(lockIfParallel());
+  absl::MutexLockMaybe lock(lockIfConcurrent());
   return internUnlocked(cell);
 }
 
 LibCellId LibCellTable::find(const sta::LibertyCell* cell) const
 {
-  // Parallel-write mode would make the result depend on thread order.
-  assert(!isParallelWrite()
-         && "LibCellTable::find() cannot be called in parallel write mode");
-  absl::MutexLockMaybe lock(lockIfParallel());
+  // Concurrent-write mode would make the result depend on thread order.
+  assert(!isConcurrentWrite()
+         && "LibCellTable::find() cannot be called in concurrent write mode");
+  absl::MutexLockMaybe lock(lockIfConcurrent());
   return lookup(cell);
 }
 
 const LibCellInfo& LibCellTable::info(LibCellId id) const
 {
-  absl::MutexLockMaybe lock(lockIfParallel());
+  absl::MutexLockMaybe lock(lockIfConcurrent());
   return infoAt(id);
 }
 
 size_t LibCellTable::size() const
 {
-  absl::MutexLockMaybe lock(lockIfParallel());
+  absl::MutexLockMaybe lock(lockIfConcurrent());
   return cellCount();
 }
 
