@@ -1264,7 +1264,8 @@ odb::PtrMap<odb::dbInst, int> PlacerPadPlacer::poolAdjacentViolators(
     // Run PAVA: merge the last two blocks while their means decrease
     std::vector<Block> blocks;
     for (int i = 0; i < insts.size(); i++) {
-      blocks.push_back({i, 1, static_cast<double>(position[i])});
+      blocks.push_back(
+          {.first = i, .count = 1, .sum = static_cast<double>(position[i])});
       while (blocks.size() > 1
              && blocks[blocks.size() - 2].mean() > blocks.back().mean()) {
         const Block last = blocks.back();
