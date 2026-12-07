@@ -83,6 +83,10 @@ class PlacementDRC
                 GridY y,
                 const odb::dbOrientType& orient) const;
 
+  // Number of core DRC checks counted by countDRCViolations when
+  // include_fixed_supply_vias is false.
+  static constexpr int kNumCoreDrcChecks = 4;
+
   // Count the number of DRC check categories that fail (0-5)
   int countDRCViolations(const Node* cell) const;
   int countDRCViolations(const Node* cell,

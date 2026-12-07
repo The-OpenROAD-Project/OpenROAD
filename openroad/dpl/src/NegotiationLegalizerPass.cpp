@@ -696,7 +696,7 @@ std::pair<int, int> NegotiationLegalizer::findBestLocation(int cell_idx,
     if (node != nullptr) {
       int max_drc = std::numeric_limits<int>::max();
       if (drc_penalty > 0.0 && best_cost < static_cast<double>(kInfCost)) {
-        for (int k = 1; k <= 4; ++k) {
+        for (int k = 1; k <= PlacementDRC::kNumCoreDrcChecks; ++k) {
           const double bound = cost + drc_penalty * k;
           if (bound > best_cost || (bound == best_cost && rank >= best_rank)) {
             max_drc = k;
