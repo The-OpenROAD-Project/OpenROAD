@@ -118,8 +118,8 @@ Using 2 tracks default min distance between IO pins.
 [INFO RAM-0044] RAM maximum path delay: 0.276 ns
 [INFO RAM-0045] RAM minimum path delay: 0.025 ns
 [INFO RAM-0047] Using maximum path delay of 0.276 ns as the clock period for power estimation
-[INFO RAM-0046] RAM estimated power at maximum frequency: 663068.688 nW
-[INFO RAM-0048] RAM estimated energy efficiency: 26.148 fJ/bit
+[INFO RAM-0046] RAM estimated power at maximum frequency: 475895.125 nW
+[INFO RAM-0048] RAM estimated energy efficiency: 18.767 fJ/bit
 No differences found.
 No differences found.
 No differences found.
