@@ -37,6 +37,7 @@ COMPULSORY_TESTS = [
     "ta_pin_aligned",
     "top_level_term",
     "top_level_term2",
+    "via_above_grid",
     "via_access_layer",
 ]
 
