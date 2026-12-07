@@ -1095,6 +1095,10 @@ class FlexGridGraph
     dsts_.shrink_to_fit();
     guides_.clear();
     guides_.shrink_to_fit();
+    node_x_lo_ = 0;
+    node_x_hi_ = -1;
+    node_y_lo_ = 0;
+    node_y_hi_ = -1;
     xCoords_.clear();
     xCoords_.shrink_to_fit();
     yCoords_.clear();
@@ -1295,10 +1299,10 @@ class FlexGridGraph
     const frMIdx x = xIdx - node_x_lo_;
     const frMIdx y = yIdx - node_y_lo_;
 
-    frMIdx zDirModifier = (getZDir(zIdx) == odb::dbTechLayerDir::HORIZONTAL)
-                              ? (x + y * xSize)
-                              : (y + x * ySize);
-    frMIdx partialCoordinates = zIdx * xSize * ySize;
+    const frMIdx zDirModifier
+        = (getZDir(zIdx) == odb::dbTechLayerDir::HORIZONTAL) ? (x + y * xSize)
+                                                             : (y + x * ySize);
+    const frMIdx partialCoordinates = zIdx * xSize * ySize;
 
     return zDirModifier + partialCoordinates;
   }
@@ -1373,7 +1377,8 @@ class FlexGridGraph
   bool isValid(frMIdx x, frMIdx y, frMIdx z) const
   {
     return x >= node_x_lo_ && x <= node_x_hi_ && y >= node_y_lo_
-           && y <= node_y_hi_ && z >= 0 && z < (frMIdx) zCoords_.size();
+           && y <= node_y_hi_ && z >= 0
+           && z < static_cast<frMIdx>(zCoords_.size());
   }
   bool isValid(frMIdx x, frMIdx y, frMIdx z, frDirEnum dir) const
   {

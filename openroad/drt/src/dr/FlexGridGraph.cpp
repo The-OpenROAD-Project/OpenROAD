@@ -136,13 +136,12 @@ void FlexGridGraph::initGrids(const frLayerCoordTrackPatternMap& xMap,
     layerRouteDirections_.push_back(v);
   }
   // Nodes get state in the route box and one index beyond it on each side.
-  frMIdx xDim, yDim, zDim;
-  getDim(xDim, yDim, zDim);
   std::tie(node_x_lo_, node_x_hi_)
       = nodeIndexRange(xCoords_, routeBBox.xMin(), routeBBox.xMax());
   std::tie(node_y_lo_, node_y_hi_)
       = nodeIndexRange(yCoords_, routeBBox.yMin(), routeBBox.yMax());
   // initialize all grids
+  const frMIdx zDim = zCoords_.size();
   const int capacity
       = (node_x_hi_ - node_x_lo_ + 1) * (node_y_hi_ - node_y_lo_ + 1) * zDim;
 
