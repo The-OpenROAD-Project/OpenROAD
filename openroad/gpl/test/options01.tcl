@@ -98,4 +98,20 @@ check "skip_io skips initial place" {
   regexp {\[InitialPlace\]  Iter:} $log
 } 0
 
+# A placement cluster stays with the placer, so this runs last. The cells on
+# net _110_ are placed as one, sharing a center.
+set cluster {}
+foreach iterm [[$block findNet _110_] getITerms] {
+  lappend cluster [[$iterm getInst] getName]
+}
+placement_cluster $cluster
+place -skip_initial_place
+set centers {}
+foreach name $cluster {
+  set box [[$block findInst $name] getBBox]
+  lappend centers [list [expr { [$box xMin] + [$box xMax] }] \
+    [expr { [$box yMin] + [$box yMax] }]]
+}
+check "placement cluster shares a center" { llength [lsort -unique $centers] } 1
+
 exit_summary
