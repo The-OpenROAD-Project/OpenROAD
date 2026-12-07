@@ -113,7 +113,10 @@ bool TritonRoute::canReroute() const
 
 void TritonRoute::rerouteIncremental(const int num_threads)
 {
-  if (!canReroute()) {
+  // Same condition as canReroute(), checked here so clang-tidy sees the
+  // optional is set before it is read.
+  if (!detailed_route_params_.has_value()
+      || detailed_route_params_->singleStepDR) {
     logger_->error(DRT,
                    614,
                    "Detailed routing cannot be rerun before detailed_route "
