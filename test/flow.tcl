@@ -222,8 +222,8 @@ write_def $routed_def
 utl::set_metrics_stage "drt__repair_antennas__pre_repair__{}"
 if { [check_antennas] } {
   utl::set_metrics_stage "drt__repair_antennas__{}"
-  # repair_antennas reruns detailed_route, with the options above, after
-  # each iteration that inserts diodes.
+  # repair_antennas reruns detailed_route, with the options of the last
+  # detailed_route call, after each iteration that inserts diodes.
   repair_antennas -iterations 5
 }
 
