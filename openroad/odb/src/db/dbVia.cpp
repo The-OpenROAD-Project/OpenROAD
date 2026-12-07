@@ -138,6 +138,7 @@ _dbVia::_dbVia(_dbDatabase*)
   flags_.spare_bits = 0;
   name_ = nullptr;
   pattern_ = nullptr;
+  rotated_via_id_ = 0;
 }
 
 _dbVia::~_dbVia()

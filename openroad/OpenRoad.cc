@@ -6,7 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
+#include <ios>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -29,8 +29,6 @@
 #include "dpl/Opendp.h"
 #include "drt/MakeTritonRoute.h"
 #include "drt/TritonRoute.h"
-#include "dst/Distributed.h"
-#include "dst/MakeDistributed.h"
 #include "est/EstimateParasitics.h"
 #include "est/MakeEstimateParasitics.h"
 #include "exa/MakeExample.h"
@@ -55,6 +53,8 @@
 #include "odb/defout.h"
 #include "odb/lefin.h"
 #include "odb/lefout.h"
+#include "openroad/dst/Distributed.h"
+#include "openroad/dst/MakeDistributed.h"
 #include "ord/InitOpenRoad.hh"
 #include "ord/Version.hh"
 #include "pad/MakeICeWall.h"
@@ -85,6 +85,7 @@
 #include "tcl.h"
 #include "tclDecls.h"
 #include "upf/MakeUpf.h"
+#include "utl/ExceptionMaskGuard.h"
 #include "utl/Logger.h"
 #include "utl/MakeLogger.h"
 #include "utl/Progress.h"
@@ -603,15 +604,14 @@ void OpenRoad::readDb(std::istream& stream)
         ORD, 47, "You can't load a new db file as the db is already populated");
   }
 
-  stream.exceptions(std::ifstream::failbit | std::ifstream::badbit
-                    | std::ios::eofbit);
-
+  utl::ExceptionMaskGuard guard(
+      stream, std::ios::failbit | std::ios::badbit | std::ios::eofbit);
   db_->read(stream);
 }
 
 void OpenRoad::writeDb(std::ostream& stream)
 {
-  stream.exceptions(std::ofstream::failbit | std::ofstream::badbit);
+  utl::ExceptionMaskGuard guard(stream, std::ios::failbit | std::ios::badbit);
   db_->write(stream);
 }
 

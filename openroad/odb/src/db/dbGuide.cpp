@@ -49,6 +49,9 @@ bool _dbGuide::operator==(const _dbGuide& rhs) const
   if (is_connect_to_term_ != rhs.is_connect_to_term_) {
     return false;
   }
+  if (is_from_detailed_route_ != rhs.is_from_detailed_route_) {
+    return false;
+  }
 
   return true;
 }
@@ -63,6 +66,7 @@ _dbGuide::_dbGuide(_dbDatabase* db)
   is_congested_ = false;
   is_jumper_ = false;
   is_connect_to_term_ = false;
+  is_from_detailed_route_ = false;
 }
 
 dbIStream& operator>>(dbIStream& stream, _dbGuide& obj)
@@ -83,6 +87,9 @@ dbIStream& operator>>(dbIStream& stream, _dbGuide& obj)
   if (obj.getDatabase()->isSchema(kSchemaGuideConnectedToTerm)) {
     stream >> obj.is_connect_to_term_;
   }
+  if (obj.getDatabase()->isSchema(kSchemaGuideFromDetailedRoute)) {
+    stream >> obj.is_from_detailed_route_;
+  }
   return stream;
 }
 
@@ -96,6 +103,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbGuide& obj)
   stream << obj.is_congested_;
   stream << obj.is_jumper_;
   stream << obj.is_connect_to_term_;
+  stream << obj.is_from_detailed_route_;
   return stream;
 }
 
@@ -177,6 +185,7 @@ dbGuide* dbGuide::create(dbNet* net,
   guide->is_congested_ = is_congested;
   guide->guide_next_ = owner->guides_;
   guide->is_jumper_ = false;
+  guide->is_from_detailed_route_ = false;
   owner->guides_ = guide->getOID();
   return pub(guide);
 }
@@ -214,7 +223,8 @@ void dbGuide::destroy(dbGuide* guide)
                             _guide->via_layer_,
                             _guide->is_congested_,
                             _guide->is_jumper_,
-                            _guide->is_connect_to_term_);
+                            _guide->is_connect_to_term_,
+                            _guide->is_from_detailed_route_);
   }
 
   uint32_t id = _guide->getOID();
@@ -278,6 +288,18 @@ void dbGuide::setIsConnectedToTerm(bool is_connected)
 {
   _dbGuide* guide = impl(this);
   guide->is_connect_to_term_ = is_connected;
+}
+
+bool dbGuide::isFromDetailedRoute() const
+{
+  const _dbGuide* guide = reinterpret_cast<const _dbGuide*>(this);
+  return guide->is_from_detailed_route_;
+}
+
+void dbGuide::setIsFromDetailedRoute(const bool from_detailed_route)
+{
+  _dbGuide* guide = reinterpret_cast<_dbGuide*>(this);
+  guide->is_from_detailed_route_ = from_detailed_route;
 }
 
 // User Code End dbGuidePublicMethods

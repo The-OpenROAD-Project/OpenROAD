@@ -52,6 +52,10 @@ class CpuWirelengthGradientBackend : public WirelengthGradientBackend
     Kokkos::parallel_for("gpl::wirelengthGradients",
                          HostRange(kokkos_ctx.space, 0, gCells.size()),
                          [&](std::size_t i) {
+                           if (!gCells[i].isNesterovBaseCommon()) {
+                             out[i] = FloatPoint();
+                             return;
+                           }
                            const GCell* gCell = gCells[i];
                            out[i] = nbc_->getWireLengthGradientWA(
                                gCell, last_wl_coef_x_, last_wl_coef_y_);

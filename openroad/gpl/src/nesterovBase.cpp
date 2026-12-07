@@ -75,13 +75,6 @@ static float getDistance(const std::vector<FloatPoint>& a,
 
 static float getSecondNorm(const std::vector<FloatPoint>& a);
 
-// Note that
-// int64_t is ideal in the following function, but
-// runtime is doubled compared with float.
-//
-// Choose to use "float" only in the following functions
-static float getOverlapDensityArea(const Bin& bin, const GCell* cell);
-
 static float fastExp(float exp);
 
 ////////////////////////////////////////////////
@@ -588,64 +581,13 @@ void GPin::print(utl::Logger* log) const
 
 Bin::Bin(int x, int y, int lx, int ly, int ux, int uy, float targetDensity)
 {
-  x_ = x;
-  y_ = y;
+  (void) x;
+  (void) y;
   lx_ = lx;
   ly_ = ly;
   ux_ = ux;
   uy_ = uy;
   targetDensity_ = targetDensity;
-}
-
-int64_t Bin::getBinArea() const
-{
-  return static_cast<int64_t>(dx()) * static_cast<int64_t>(dy());
-}
-
-float Bin::getDensity() const
-{
-  return density_;
-}
-
-float Bin::getTargetDensity() const
-{
-  return targetDensity_;
-}
-
-float Bin::electroFieldX() const
-{
-  return electroFieldX_;
-}
-
-float Bin::electroFieldY() const
-{
-  return electroFieldY_;
-}
-
-float Bin::electroPhi() const
-{
-  return electroPhi_;
-}
-
-void Bin::setDensity(float density)
-{
-  density_ = density;
-}
-
-void Bin::setBinTargetDensity(float density)
-{
-  targetDensity_ = density;
-}
-
-void Bin::setElectroField(float electroFieldX, float electroFieldY)
-{
-  electroFieldX_ = electroFieldX;
-  electroFieldY_ = electroFieldY;
-}
-
-void Bin::setElectroPhi(float phi)
-{
-  electroPhi_ = phi;
 }
 
 ////////////////////////////////////////////////
@@ -685,63 +627,6 @@ void BinGrid::setBinCnt(int binCntX, int binCntY)
   isSetBinCnt_ = true;
   binCntX_ = binCntX;
   binCntY_ = binCntY;
-}
-
-int BinGrid::lx() const
-{
-  return lx_;
-}
-int BinGrid::ly() const
-{
-  return ly_;
-}
-
-int BinGrid::ux() const
-{
-  return ux_;
-}
-
-int BinGrid::uy() const
-{
-  return uy_;
-}
-
-int BinGrid::cx() const
-{
-  return (ux_ + lx_) / 2;
-}
-
-int BinGrid::cy() const
-{
-  return (uy_ + ly_) / 2;
-}
-
-int BinGrid::dx() const
-{
-  return (ux_ - lx_);
-}
-int BinGrid::dy() const
-{
-  return (uy_ - ly_);
-}
-int BinGrid::getBinCntX() const
-{
-  return binCntX_;
-}
-
-int BinGrid::getBinCntY() const
-{
-  return binCntY_;
-}
-
-double BinGrid::getBinSizeX() const
-{
-  return binSizeX_;
-}
-
-double BinGrid::getBinSizeY() const
-{
-  return binSizeY_;
 }
 
 int64_t BinGrid::getOverflowArea() const
@@ -1002,20 +887,21 @@ void BinGrid::scatterDensityAreaInPlace(const std::vector<GCellHandle>& cells,
           kokkos_ctx.space, 0, cells.size())
           .set_chunk_size(128),
       [&](std::size_t index) {
-        const GCellHandle& cell = cells[index];
-        const std::pair<int, int> pairX = getDensityMinMaxIdxX(cell);
-        const std::pair<int, int> pairY = getDensityMinMaxIdxY(cell);
+        const GCell* gcell = cells[index];
+        const std::pair<int, int> pairX = getDensityMinMaxIdxX(gcell);
+        const std::pair<int, int> pairY = getDensityMinMaxIdxY(gcell);
+        const float scale = gcell->getDensityScale();
 
-        if (cell->isInstance()) {
-          const bool macro = cell->isMacroInstance();
-          if (!macro && !cell->isStdInstance()) {
+        if (gcell->isInstance()) {
+          const bool macro = gcell->isMacroInstance();
+          if (!macro && !gcell->isStdInstance()) {
             return;
           }
           for (int y = pairY.first; y < pairY.second; y++) {
+            Bin* row = &bins_[static_cast<size_t>(y) * binCntX_];
             for (int x = pairX.first; x < pairX.second; x++) {
-              Bin& bin = bins_[y * binCntX_ + x];
-              float scaledArea
-                  = getOverlapDensityArea(bin, cell) * cell->getDensityScale();
+              Bin& bin = row[x];
+              float scaledArea = getOverlapDensityArea(bin, gcell) * scale;
               if (macro) {
                 scaledArea *= bin.getTargetDensity();
               }
@@ -1023,12 +909,13 @@ void BinGrid::scatterDensityAreaInPlace(const std::vector<GCellHandle>& cells,
                   static_cast<int64_t>(scaledArea));
             }
           }
-        } else if (cell->isFiller()) {
+        } else if (gcell->isFiller()) {
           for (int y = pairY.first; y < pairY.second; y++) {
+            Bin* row = &bins_[static_cast<size_t>(y) * binCntX_];
             for (int x = pairX.first; x < pairX.second; x++) {
-              Bin& bin = bins_[y * binCntX_ + x];
+              Bin& bin = row[x];
               bin.atomicAddFillerArea(static_cast<int64_t>(
-                  getOverlapDensityArea(bin, cell) * cell->getDensityScale()));
+                  getOverlapDensityArea(bin, gcell) * scale));
             }
           }
         }
@@ -1041,10 +928,12 @@ void BinGrid::updateBinsGCellDensityArea(const std::vector<GCellHandle>& cells,
                                          const bool use_device_mirror_scatter)
 {
   // clear the Bin-area info
-  for (Bin& bin : bins_) {
-    bin.setInstPlacedAreaUnscaled(0);
-    bin.setFillerArea(0);
-  }
+  Kokkos::parallel_for("gpl::clearBinDensityArea",
+                       HostRange(kokkos_ctx.space, 0, bins_.size()),
+                       [&](std::size_t index) {
+                         bins_[index].setInstPlacedAreaUnscaled(0);
+                         bins_[index].setFillerArea(0);
+                       });
 
   // A single scatter implementation for every CPU case, threaded or not, so
   // that every existing test exercises the code that threaded runs use.
@@ -1123,9 +1012,6 @@ void BinGrid::updateBinsGCellDensityArea(const std::vector<GCellHandle>& cells,
         auto it = bins_.begin() + index;
         Bin& bin = *it;  // Host iteration over the placement data
 
-        // Copy unscaled to scaled
-        bin.setInstPlacedArea(bin.getInstPlacedAreaUnscaled());
-
         int64_t binArea = bin.getBinArea();
         const float scaledBinArea
             = static_cast<float>(binArea * bin.getTargetDensity());
@@ -1178,26 +1064,6 @@ void BinGrid::updateBinsGCellDensityArea(const std::vector<GCellHandle>& cells,
   for (float overflowAreaUnscaled : overflowAreasUnscaled_) {
     sumOverflowAreaUnscaled_ += overflowAreaUnscaled;
   }
-}
-
-std::pair<int, int> BinGrid::getDensityMinMaxIdxX(const GCell* gcell) const
-{
-  int lowerIdx = (gcell->dLx() - lx()) / binSizeX_;
-  int upperIdx = std::ceil((gcell->dUx() - lx()) / binSizeX_);
-
-  lowerIdx = std::max(lowerIdx, 0);
-  upperIdx = std::min(upperIdx, binCntX_);
-  return std::make_pair(lowerIdx, upperIdx);
-}
-
-std::pair<int, int> BinGrid::getDensityMinMaxIdxY(const GCell* gcell) const
-{
-  int lowerIdx = (gcell->dLy() - ly()) / binSizeY_;
-  int upperIdx = std::ceil((gcell->dUy() - ly()) / binSizeY_);
-
-  lowerIdx = std::max(lowerIdx, 0);
-  upperIdx = std::min(upperIdx, binCntY_);
-  return std::make_pair(lowerIdx, upperIdx);
 }
 
 std::pair<int, int> BinGrid::getMinMaxIdxX(const Instance* inst) const
@@ -1410,6 +1276,8 @@ NesterovBaseCommon::NesterovBaseCommon(
                            gNet.addGPin(pbToNb(pin));
                          }
                        });
+
+  refreshWireLengthPreconditioners();
 
   // Construct the device-side coordinate pool (instance coords, per-pin
   // offsets, net→pin CSR) only when the GPU path is selected at run time.
@@ -1688,16 +1556,13 @@ void NesterovBaseCommon::updateVirtualClockLeafNetForceWA(float wlCoeffX,
   }
 }
 
-GCell& NesterovBaseCommon::getGCell(size_t index)
+void NesterovBaseCommon::reportGCellIndexOutOfBounds(size_t index) const
 {
-  if (index >= gCellStor_.size()) {
-    log_->error(utl::GPL,
-                316,
-                "getGCell: index {} out of bounds (gCellStor_.size() = {}).",
-                index,
-                gCellStor_.size());
-  }
-  return gCellStor_[index];
+  log_->error(utl::GPL,
+              316,
+              "getGCell: index {} out of bounds (gCellStor_.size() = {}).",
+              index,
+              gCellStor_.size());
 }
 
 size_t NesterovBaseCommon::getGCellIndex(const GCell* gCell) const
@@ -1828,7 +1693,22 @@ FloatPoint NesterovBaseCommon::getWireLengthGradientPinWA(const GPin* gPin,
 FloatPoint NesterovBaseCommon::getWireLengthPreconditioner(
     const GCell* gCell) const
 {
-  return FloatPoint(gCell->gPins().size(), gCell->gPins().size());
+  const float precond = gCell->wireLengthPreconditioner();
+  return FloatPoint(precond, precond);
+}
+
+void NesterovBaseCommon::refreshWireLengthPreconditioners()
+{
+  Kokkos::parallel_for("gpl::refreshWireLengthPreconditioners",
+                       HostRange(kokkos_context_->space, 0, gCellStor_.size()),
+                       [&](std::size_t i) {
+                         GCell& gCell = gCellStor_[i];
+                         float precond = 0.0f;
+                         for (const GPin* gPin : gCell.gPins()) {
+                           precond += gPin->getGNet()->getTotalWeight();
+                         }
+                         gCell.setWireLengthPreconditioner(precond);
+                       });
 }
 
 void NesterovBaseCommon::updateDbGCells()
@@ -2073,6 +1953,8 @@ void NesterovBaseCommon::fixPointers()
       }
     }
   }
+
+  refreshWireLengthPreconditioners();
 
 #ifdef ENABLE_GPU
   // gCellStor_ contents were rebuilt — any device coord copy is stale.
@@ -2745,9 +2627,13 @@ NesterovBase::~NesterovBase() = default;
 void NesterovBase::updateGCellCenterLocation(
     const std::vector<FloatPoint>& coordis)
 {
-  for (int idx = 0; idx < coordis.size(); ++idx) {
-    nb_gcells_[idx]->setCenterLocation(coordis[idx].x, coordis[idx].y);
-  }
+  const auto& kokkos_ctx = nbc_->getKokkosContext();
+  Kokkos::parallel_for("gpl::updateGCellCenterLocation",
+                       HostRange(kokkos_ctx.space, 0, coordis.size()),
+                       [&](std::size_t idx) {
+                         nb_gcells_[idx]->setCenterLocation(coordis[idx].x,
+                                                            coordis[idx].y);
+                       });
 #ifdef ENABLE_GPU
   if (nbc_->getDeviceState()) {
     nbc_->getDeviceState()->invalidateCoords();
@@ -2759,9 +2645,13 @@ void NesterovBase::updateGCellDensityCenterLocation(
     const std::vector<FloatPoint>& coordis)
 {
   bool use_device_mirror_scatter = false;
-  for (int idx = 0; idx < coordis.size(); ++idx) {
-    nb_gcells_[idx]->setDensityCenterLocation(coordis[idx].x, coordis[idx].y);
-  }
+  const auto& kokkos_ctx = nbc_->getKokkosContext();
+  Kokkos::parallel_for("gpl::updateGCellDensityCenterLocation",
+                       HostRange(kokkos_ctx.space, 0, coordis.size()),
+                       [&](std::size_t idx) {
+                         nb_gcells_[idx]->setDensityCenterLocation(
+                             coordis[idx].x, coordis[idx].y);
+                       });
   if (io_) {
     io_->placeGPins(&coordis == &prevSLPCoordi_   ? IoPinBase::Iterate::kPrev
                     : &coordis == &nextSLPCoordi_ ? IoPinBase::Iterate::kNext
@@ -2906,17 +2796,14 @@ int64_t NesterovBase::getFillerCellArea() const
   return static_cast<int64_t>(fillerDx_) * static_cast<int64_t>(fillerDy_);
 }
 
-GCell& NesterovBase::getFillerGCell(size_t index)
+void NesterovBase::reportFillerGCellIndexOutOfBounds(size_t index) const
 {
-  if (index >= fillerStor_.size()) {
-    log_->error(
-        utl::GPL,
-        314,
-        "getFillerGCell: index {} out of bounds (fillerStor_.size() = {}).",
-        index,
-        fillerStor_.size());
-  }
-  return fillerStor_[index];
+  log_->error(
+      utl::GPL,
+      314,
+      "getFillerGCell: index {} out of bounds (fillerStor_.size() = {}).",
+      index,
+      fillerStor_.size());
 }
 
 int64_t NesterovBase::getWhiteSpaceArea() const
@@ -3216,32 +3103,6 @@ FloatPoint NesterovBase::getDensityPreconditioner(const GCell* gCell) const
   return FloatPoint(areaVal, areaVal);
 }
 
-// get GCells' electroFieldPair
-// i.e. get DensityGradient with given GCell
-FloatPoint NesterovBase::getDensityGradient(const GCell* gCell) const
-{
-  std::pair<int, int> pairX = bg_.getDensityMinMaxIdxX(gCell);
-  std::pair<int, int> pairY = bg_.getDensityMinMaxIdxY(gCell);
-
-  FloatPoint electroForce;
-
-  const int bin_cnt_x = getBinCntX();
-  const auto& bins = bg_.getBinsConst();
-  const float scale = gCell->getDensityScale();
-
-  for (int i = pairX.first; i < pairX.second; i++) {
-    for (int j = pairY.first; j < pairY.second; j++) {
-      const Bin& bin = bins[j * bin_cnt_x + i];
-      float overlapArea = getOverlapDensityArea(bin, gCell) * scale;
-
-      electroForce.x += overlapArea * bin.electroFieldX();
-      electroForce.y += overlapArea * bin.electroFieldY();
-    }
-  }
-
-  return electroForce;
-}
-
 void NesterovBase::fillFillerDensityGradients(
     const std::vector<GCellHandle>& gCells,
     std::vector<FloatPoint>& out) const
@@ -3265,16 +3126,17 @@ void NesterovBase::fillFillerDensityGradients(
 // Density field calls
 void NesterovBase::updateDensityFieldBin()
 {
-  // copy density to utilize FFT
   const auto& kokkos_ctx = nbc_->getKokkosContext();
-  Kokkos::parallel_for(
-      "gpl::copyFftDensity",
-      HostRange(kokkos_ctx.space, 0, getBins().size()),
-      [&](std::size_t index) {
-        auto it = getBins().begin() + index;
-        auto& bin = *it;  // Host iteration over the placement data
-        fft_->updateDensity(bin.x(), bin.y(), bin.getDensity());
-      });
+  std::vector<Bin>& bins = getBins();
+  const int bin_cnt_x = getBinCntX();
+  // copy density to utilize FFT
+  Kokkos::parallel_for("gpl::copyFftDensity",
+                       HostRange(kokkos_ctx.space, 0, bins.size()),
+                       [&](std::size_t i) {
+                         const int x = static_cast<int>(i % bin_cnt_x);
+                         const int y = static_cast<int>(i / bin_cnt_x);
+                         fft_->updateDensity(x, y, bins[i].getDensity());
+                       });
 
   // do FFT
   fft_->doFFT();
@@ -3284,15 +3146,15 @@ void NesterovBase::updateDensityFieldBin()
   sumPhi_ = 0;
   Kokkos::parallel_reduce(
       "gpl::updateElectrostaticField",
-      HostRange(kokkos_ctx.space, 0, getBins().size()),
-      [&](std::size_t index, float& phi_sum) {
-        auto it = getBins().begin() + index;
-        auto& bin = *it;  // Host iteration over the placement data
-        auto eFieldPair = fft_->getElectroField(bin.x(), bin.y());
+      HostRange(kokkos_ctx.space, 0, bins.size()),
+      [&](std::size_t i, float& phi_sum) {
+        Bin& bin = bins[i];
+        const int x = static_cast<int>(i % bin_cnt_x);
+        const int y = static_cast<int>(i / bin_cnt_x);
+        auto eFieldPair = fft_->getElectroField(x, y);
         bin.setElectroField(eFieldPair.first, eFieldPair.second);
 
-        float electroPhi = fft_->getElectroPhi(bin.x(), bin.y());
-        bin.setElectroPhi(electroPhi);
+        const float electroPhi = fft_->getElectroPhi(x, y);
 
         phi_sum
             += electroPhi
@@ -5535,20 +5397,6 @@ void NesterovBase::writeGCellVectorsToCSV(const std::string& filename,
   }
 
   file.close();
-}
-
-static float getOverlapDensityArea(const Bin& bin, const GCell* cell)
-{
-  const int rectLx = std::max(bin.lx(), cell->dLx());
-  const int rectLy = std::max(bin.ly(), cell->dLy());
-  const int rectUx = std::min(bin.ux(), cell->dUx());
-  const int rectUy = std::min(bin.uy(), cell->dUy());
-
-  if (rectLx >= rectUx || rectLy >= rectUy) {
-    return 0;
-  }
-  return static_cast<float>(rectUx - rectLx)
-         * static_cast<float>(rectUy - rectLy);
 }
 
 static int64_t getOverlapArea(const Bin* bin,

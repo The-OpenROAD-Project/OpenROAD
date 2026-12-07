@@ -260,7 +260,7 @@ bool OptimizeMirroring::isBlockedLayersLegal(
     const odb::dbOrientType& orient) const
 {
   return drc_engine_->checkBlockedLayers(
-      cell, grid_->gridX(cell), grid_->gridRoundY(cell), orient);
+      cell, cell->getLeft(), cell->getBottom(), orient);
 }
 
 // apply mirror about Y axis to orient
