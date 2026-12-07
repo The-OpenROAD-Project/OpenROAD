@@ -71,6 +71,21 @@ check "low reference HPWL slows convergence" {
   expr { [iterations $log] > $default_iterations }
 } 1
 
+set log [place -skip_initial_place -max_phi_coef 1.2]
+check "steeper penalty ramp converges sooner" {
+  expr { [iterations $log] < $default_iterations }
+} 1
+
+set log [place -skip_initial_place -init_density_penalty 0.01]
+check "higher initial penalty converges sooner" {
+  expr { [iterations $log] < $default_iterations }
+} 1
+
+set log [place -incremental]
+check "incremental placement runs" {
+  expr { [regexp {GPL-0083} $log] && [regexp {Global placement finished} $log] }
+} 1
+
 # With -skip_io the IO pins are not placer pins.
 set log [place]
 regexp {Number of pins:\s+(\d+)} $log -> pins

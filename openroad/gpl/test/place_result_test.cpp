@@ -120,12 +120,19 @@ TEST_F(PlaceResultTest, IterationLimitStopsOnePastTheTrace)
 TEST_F(PlaceResultTest, IncrementalWithEverythingPlacedGivesAnEmptyResult)
 {
   replace_.doPlace(1, PlaceOptions{});
+  std::vector<std::pair<odb::dbInst*, odb::Point>> placed;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    placed.emplace_back(inst, inst->getLocation());
+  }
 
   const PlaceResult result = freshPlacer().doIncrementalPlace(1);
 
   EXPECT_EQ(result.stop, PlaceStop::kNotRun);
   EXPECT_EQ(result.final_iteration, 0);
   EXPECT_TRUE(result.trace.empty());
+  for (const auto& [inst, location] : placed) {
+    EXPECT_EQ(inst->getLocation(), location) << inst->getName();
+  }
 }
 
 // Incremental placement places the unplaced cells, and its result describes
@@ -193,6 +200,46 @@ TEST_F(PlaceResultTest, IncrementalLeavesPlacedCellsInPlace)
     for (odb::dbInst* inst : block_->getInsts()) {
       EXPECT_TRUE(inst->isPlaced()) << inst->getName();
     }
+  }
+}
+
+// When the first phase of incremental placement runs out of iterations, the
+// second phase unlocks every cell and finishes; fixed cells stay put through
+// both phases. Cells placed at full density keep the bins over a lower target
+// while they are locked, so the first phase cannot converge.
+TEST_F(PlaceResultTest, IncrementalFinishesWhenTheFirstPhaseRunsOut)
+{
+  PlaceOptions packed;
+  packed.density = 1.0;
+  freshPlacer().doPlace(1, packed);
+  std::vector<std::pair<odb::dbInst*, odb::Point>> fixed;
+  int count = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (count < 20) {
+      inst->setPlacementStatus(odb::dbPlacementStatus::NONE);
+    } else if (count < 40) {
+      inst->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+      fixed.emplace_back(inst, inst->getLocation());
+    }
+    ++count;
+  }
+
+  const PlaceOptions options;
+  logger_.redirectStringBegin();
+  const PlaceResult result = freshPlacer().doIncrementalPlace(4, options);
+  const std::string log = logger_.redirectStringEnd();
+
+  EXPECT_NE(log.find("GPL-1010"), std::string::npos);
+  EXPECT_EQ(log.find("GPL-0195"), std::string::npos);
+  EXPECT_NE(log.find("GPL-0133"), std::string::npos);
+  EXPECT_EQ(result.stop, PlaceStop::kConverged);
+  EXPECT_LE(result.overflow, options.overflow);
+  for (odb::dbInst* inst : block_->getInsts()) {
+    EXPECT_TRUE(inst->isPlaced()) << inst->getName();
+  }
+  for (const auto& [inst, location] : fixed) {
+    EXPECT_EQ(inst->getLocation(), location) << inst->getName();
+    EXPECT_TRUE(inst->isFixed()) << inst->getName();
   }
 }
 
