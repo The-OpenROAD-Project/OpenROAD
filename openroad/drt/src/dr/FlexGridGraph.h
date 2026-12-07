@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -1367,20 +1368,28 @@ class FlexGridGraph
                      std::vector<FlexMazeIdx>& root,
                      FlexMazeIdx& ccMazeIdx1,
                      FlexMazeIdx& ccMazeIdx2) const;
-  void expandWavefront(FlexWavefrontGrid& currGrid,
-                       const FlexMazeIdx& dstMazeIdx1,
-                       const FlexMazeIdx& dstMazeIdx2,
-                       const odb::Point& centerPt,
-                       bool route_with_jumpers);
+  // Expands currGrid and queues its successors. Returns the best successor
+  // instead of queuing it when it would be the next one popped.
+  std::optional<FlexWavefrontGrid> expandWavefront(
+      FlexWavefrontGrid& currGrid,
+      const FlexMazeIdx& dstMazeIdx1,
+      const FlexMazeIdx& dstMazeIdx2,
+      const odb::Point& centerPt,
+      bool route_with_jumpers);
+  // Returns the node to process next and removes it from where it came:
+  // the bypassing successor if there is one, otherwise the queue top.
+  FlexWavefrontGrid takeNext(std::optional<FlexWavefrontGrid>& bypass);
   bool isExpandable(const FlexWavefrontGrid& currGrid, frDirEnum dir) const;
   FlexMazeIdx getTailIdx(const FlexMazeIdx& currIdx,
                          const FlexWavefrontGrid& currGrid) const;
-  void expand(FlexWavefrontGrid& currGrid,
-              const frDirEnum& dir,
-              const FlexMazeIdx& dstMazeIdx1,
-              const FlexMazeIdx& dstMazeIdx2,
-              const odb::Point& centerPt,
-              bool route_with_jumpers);
+  // Returns the successor of currGrid in direction dir, or nothing when the
+  // back-trace tail it would commit is already claimed by another path.
+  std::optional<FlexWavefrontGrid> expand(FlexWavefrontGrid& currGrid,
+                                          const frDirEnum& dir,
+                                          const FlexMazeIdx& dstMazeIdx1,
+                                          const FlexMazeIdx& dstMazeIdx2,
+                                          const odb::Point& centerPt,
+                                          bool route_with_jumpers);
   bool hasAlignedUpDefTrack(
       frLayerNum layerNum,
       const std::map<frLayerNum, frTrackPattern*>& xSubMap,
