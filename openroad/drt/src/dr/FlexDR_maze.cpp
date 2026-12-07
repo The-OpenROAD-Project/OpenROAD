@@ -11,6 +11,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <optional>
 #include <queue>
 #include <random>
 #include <set>
@@ -1690,6 +1691,36 @@ void FlexDRWorker::mazeNetEnd(drNet* net)
   gridGraph_.setWrongWayWatermarkMultiplier(1.0f);
 }
 
+// Returns the origin nearest to `origin` of a via of `net` that has metal on
+// `layer_num`, if there is one.
+static std::optional<odb::Point> nearestViaOrigin(const drNet* net,
+                                                  const frLayerNum layer_num,
+                                                  const odb::Point& origin)
+{
+  std::optional<odb::Point> nearest;
+  frSquaredDistance nearest_dist
+      = std::numeric_limits<frSquaredDistance>::max();
+  for (const auto& fig : net->getRouteConnFigs()) {
+    if (fig->typeId() != drcVia) {
+      continue;
+    }
+    const auto via = static_cast<const drVia*>(fig.get());
+    const frViaDef* via_def = via->getViaDef();
+    if (via_def->getLayer1Num() != layer_num
+        && via_def->getLayer2Num() != layer_num) {
+      continue;
+    }
+    const odb::Point via_origin = via->getOrigin();
+    const frSquaredDistance dist
+        = odb::Point::squaredDistance(origin, via_origin);
+    if (dist < nearest_dist) {
+      nearest_dist = dist;
+      nearest = via_origin;
+    }
+  }
+  return nearest;
+}
+
 void FlexDRWorker::writeGCPatchesToDRWorker(
     drNet* target_net,
     const std::vector<FlexMazeIdx>& valid_indices)
@@ -1712,7 +1743,7 @@ void FlexDRWorker::writeGCPatchesToDRWorker(
       odb::Point closest;
       frSquaredDistance closest_dist
           = std::numeric_limits<frSquaredDistance>::max();
-      auto origin = pwire->getOrigin();
+      const odb::Point origin = pwire->getOrigin();
       auto box = pwire->getOffsetBox();
       for (auto p : valid_indices) {
         if (gridGraph_.getLayerNum(p.z()) != pwire->getLayerNum()) {
@@ -1727,7 +1758,17 @@ void FlexDRWorker::writeGCPatchesToDRWorker(
         }
       }
       if (closest_dist == std::numeric_limits<frSquaredDistance>::max()) {
-        continue;
+        // A via stack has path points only at its two ends, so a patch on a
+        // layer in between is placed at the nearest via instead.
+        const std::optional<odb::Point> via_origin
+            = nearestViaOrigin(net, pwire->getLayerNum(), origin);
+        if (!via_origin) {
+          // The checker holds this patch in its copy of the net. It must
+          // rebuild the net from the shapes kept here.
+          gcWorker_->updateDRNet(net);
+          continue;
+        }
+        closest = *via_origin;
       }
       tmp_pwire->setOrigin(closest);
       tmp_pwire->setOffsetBox(
