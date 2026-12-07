@@ -1029,10 +1029,12 @@ odb::PtrMap<odb::dbInst, int> PlacerPadPlacer::initialPoolMapping() const
   const auto& insts = getInsts();
 
   std::vector<int> position(insts.size());
+  // Pads with an ideal position and the pads at the row ends anchor the row
+  std::vector<int> anchors;
   for (int i = 0; i < insts.size(); i++) {
     odb::dbInst* inst = insts[i];
     if (ideal_positions_.find(inst) == ideal_positions_.end()) {
-      // This instance has no preference so shift down
+      // This instance has no preference
       if (i == 0) {
         // Start at row beginning
         position[i] = getRowStart(inst);
@@ -1040,16 +1042,31 @@ odb::PtrMap<odb::dbInst, int> PlacerPadPlacer::initialPoolMapping() const
         // End at row end
         position[i] = getRowEnd(inst);
       } else {
-        if (i == 1) {
-          // nothing to spread out
-          position[i] = position[i - 1];
-        } else {
-          // try to spread these out a little
-          position[i] = 0.5 * (position[i - 1] + position[i - 2]);
-        }
+        continue;
       }
     } else {
       position[i] = ideal_positions_.at(inst);
+    }
+    anchors.push_back(i);
+  }
+
+  // Spread the pads between two anchors in proportion to their widths, so
+  // they stay in row order
+  const auto& inst_widths = getInstWidths();
+  // Twice the center distance from the first pad with all pads abutted
+  std::vector<int64_t> offset(insts.size(), 0);
+  for (int i = 1; i < insts.size(); i++) {
+    offset[i] = offset[i - 1] + inst_widths.at(insts[i - 1])
+                + inst_widths.at(insts[i]);
+  }
+  for (int a = 1; a < anchors.size(); a++) {
+    const int low = anchors[a - 1];
+    const int high = anchors[a];
+    const double span = offset[high] - offset[low];
+    for (int i = low + 1; i < high; i++) {
+      position[i] = std::round(position[low]
+                               + (position[high] - position[low])
+                                     * ((offset[i] - offset[low]) / span));
     }
   }
 
@@ -1221,8 +1238,7 @@ odb::PtrMap<odb::dbInst, int> PlacerPadPlacer::poolAdjacentViolators(
 {
   const double dbus = getBlock()->getDbUnitsPerMicron();
   const auto& insts = getInsts();
-  std::vector<float> weights(insts.size());
-  std::ranges::fill(weights, 1.0);
+  std::vector<int> weights(insts.size(), 1);
 
   std::vector<int> position(insts.size());
   for (int i = 0; i < insts.size(); i++) {
@@ -1230,48 +1246,54 @@ odb::PtrMap<odb::dbInst, int> PlacerPadPlacer::poolAdjacentViolators(
     position[i] = initial_positions.at(inst);
   }
 
+  // A run of consecutive pads pooled to the mean of their positions
+  struct Block
+  {
+    int first;
+    int count;
+    double sum;
+
+    double mean() const { return sum / count; }
+  };
+
   for (int k = 0; k < insts.size(); k++) {
     bool updated = false;
 
     debugPrint(getLogger(), utl::PAD, "PAVA", 1, "Itr {}: start", k);
 
-    // Run PAVA
-    for (int i = 1; i < insts.size(); i++) {
-      const int current_pos = position[i];
-      const int previous_pos = position[i - 1];
-
-      if (current_pos >= previous_pos) {
-        continue;
+    // Run PAVA: merge the last two blocks while their means decrease
+    std::vector<Block> blocks;
+    for (int i = 0; i < insts.size(); i++) {
+      blocks.push_back({i, 1, static_cast<double>(position[i])});
+      while (blocks.size() > 1
+             && blocks[blocks.size() - 2].mean() > blocks.back().mean()) {
+        const Block last = blocks.back();
+        blocks.pop_back();
+        blocks.back().count += last.count;
+        blocks.back().sum += last.sum;
       }
+    }
 
-      updated = true;
-      // Calculate new value
-      const float total_weight = weights[i] + weights[i - 1];
-      const int pooled_value = std::round(
-          (weights[i] * current_pos + weights[i - 1] * previous_pos)
-          / total_weight);
-
-      // Update positions
-      position[i] = pooled_value;
-      position[i - 1] = pooled_value;
-
-      debugPrint(getLogger(),
-                 utl::PAD,
-                 "PAVA",
-                 2,
-                 "Ordering swap: {} ({:.4f}um {:.0f}x) and {} ({:.4f}um "
-                 "{:.0f}x) to {:.4f}um",
-                 insts[i]->getName(),
-                 current_pos / dbus,
-                 weights[i],
-                 insts[i - 1]->getName(),
-                 previous_pos / dbus,
-                 weights[i - 1],
-                 pooled_value / dbus);
-
-      // Update weights
-      weights[i] += weights[i - 1];
-      weights[i - 1] += weights[i];
+    for (const Block& block : blocks) {
+      const int pooled_value = std::round(block.mean());
+      if (block.count > 1) {
+        debugPrint(getLogger(),
+                   utl::PAD,
+                   "PAVA",
+                   2,
+                   "Ordering pool: {} to {} ({}x) to {:.4f}um",
+                   insts[block.first]->getName(),
+                   insts[block.first + block.count - 1]->getName(),
+                   block.count,
+                   pooled_value / dbus);
+      }
+      for (int i = block.first; i < block.first + block.count; i++) {
+        if (position[i] != pooled_value) {
+          updated = true;
+          position[i] = pooled_value;
+        }
+        weights[i] = block.count;
+      }
     }
 
     // Check for legal positions
@@ -1323,7 +1345,7 @@ odb::PtrMap<odb::dbInst, int> PlacerPadPlacer::poolAdjacentViolators(
                utl::PAD,
                "PAVA",
                2,
-               "{} / {}: position {:.3f}um, weight {:.0f}x",
+               "{} / {}: position {:.3f}um, weight {}x",
                i,
                inst->getName(),
                position[i] / dbus,
@@ -1390,7 +1412,9 @@ bool PlacerPadPlacer::padSpreading(
 
     // Spring force to target
     const int spring_delta = target_pos - curr_pos;
-    const float spring_force = spring_delta * spring;
+    // A pad without a bump has no target of its own and is only pushed
+    const float spring_force
+        = ideal_positions_.contains(curr) ? spring_delta * spring : 0;
 
     // Repulsive force from previous pad
     float repel_prev_force = 0;
@@ -1546,6 +1570,13 @@ bool PlacerPadPlacer::padSpreading(
     has_violations = true;
   }
 
+  // A pad can move into a neighbor that was checked earlier in this pass
+  for (int i = 1; i < insts.size() && !has_violations; i++) {
+    if (positions[insts[i]]->overlap(positions[insts[i - 1]]) > 0) {
+      has_violations = true;
+    }
+  }
+
   placeInstances(positions);
   addChartData(itr, estimateWirelengths(), total_move);
   debugPrint(getLogger(),
@@ -1587,6 +1618,7 @@ odb::PtrMap<odb::dbInst, int> PlacerPadPlacer::padSpreading(
     check_positions.push_back(anchor->center);
   }
 
+  bool legal = false;
   for (int k = 0; k < kMaxIterations; k++) {
     // Update coeff schedule
     const float kRepel1 = kRepelStart
@@ -1601,6 +1633,7 @@ odb::PtrMap<odb::dbInst, int> PlacerPadPlacer::padSpreading(
 
     if (padSpreading(
             positions, initial_positions, k, kSpring1, kRepel1, kDamper)) {
+      legal = true;
       break;
     }
 
@@ -1623,6 +1656,16 @@ odb::PtrMap<odb::dbInst, int> PlacerPadPlacer::padSpreading(
           "Pad placement unable to legalize pads after {} iterations.",
           k);
     }
+  }
+  if (!legal) {
+    // Place instances for better debugging
+    placeInstances(positions);
+    getLogger()->error(utl::PAD,
+                       126,
+                       "Pad placement unable to remove pad overlaps in {} "
+                       "after {} iterations.",
+                       getRow()->getName(),
+                       kMaxIterations);
   }
 
   // convert to regular placement information
