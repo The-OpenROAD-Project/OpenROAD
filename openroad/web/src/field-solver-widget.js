@@ -766,6 +766,7 @@ export class FieldSolver2DWidget {
             } else if (this._itf) {
                 this._itf = null;
                 for (const w of this._wires) delete w.layer;
+                this._invalidateResult();
                 this._syncItfControls();
                 this._updateSidebar();
                 this._draw();
@@ -816,6 +817,7 @@ export class FieldSolver2DWidget {
             this._nextId = 3;
             this._selectedId = 0;
         }
+        this._invalidateResult();
         this._showDielectrics = true;
         if (this._dielCb) this._dielCb.checked = true;
         this._syncItfControls();
@@ -831,6 +833,7 @@ export class FieldSolver2DWidget {
         for (const w of this._wires) {
             delete w.layer;
         }
+        this._invalidateResult();
         if (ws) {
             try {
                 const resp = await ws.request({ type: 'fsv_clear_itf' });
@@ -1161,6 +1164,7 @@ export class FieldSolver2DWidget {
             wire.layer = layer.name;
         }
         this._wires.push(wire);
+        this._invalidateResult();
         this._selectedId = wire.id;
         this._updateSidebar();
         this._draw();
@@ -1175,6 +1179,7 @@ export class FieldSolver2DWidget {
             return false;
         }
         this._wires.splice(idx, 1);
+        this._invalidateResult();
         if (this._selectedId === id) {
             this._selectedId = null;
         }
@@ -1206,6 +1211,7 @@ export class FieldSolver2DWidget {
             return;
         }
         this._wires = createDefaultWires();
+        this._invalidateResult();
         this._nextId = 3;
         this._selectedId = 0;
         this._eps = DEFAULT_EPS;
@@ -1254,6 +1260,14 @@ export class FieldSolver2DWidget {
     }
 
     // ─── Solver Communication ───────────────────────────────────────────────
+
+    // Results index wires by position, so a change to the wire list or the
+    // stack drops the current result and any solve still in flight.
+    _invalidateResult() {
+        this._result = null;
+        this._solveSeq++;
+        this._solving = false;
+    }
 
     _scheduleSolve(delayMs = SOLVE_DEBOUNCE_MS) {
         if (this._solveTimer) {

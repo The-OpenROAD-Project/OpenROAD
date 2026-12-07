@@ -112,6 +112,11 @@ TEST(FieldSolverHandlerTest, RejectsInvalidInputs)
       handler,
       R"({"id":2,"type":"fsv_solve_2d","eps":3.9,"wires":[{"name":"t","x":0,"z":0,"width":0.2,"height":0.2}]})");
   EXPECT_TRUE(below_ground.contains("error"));
+
+  const boost::json::object bad_ground_span = dispatchSolve(
+      handler,
+      R"({"id":3,"type":"fsv_solve_2d","eps":3.9,"ground_bins":8,"ground_x_lo":1,"ground_x_hi":-1,"wires":[{"name":"t","x":0,"z":0.5,"width":0.2,"height":0.2}]})");
+  EXPECT_TRUE(bad_ground_span.contains("error"));
 }
 
 TEST(FieldSolverHandlerTest, LoadsItfAndSolvesWithStack)
@@ -171,6 +176,20 @@ DIELECTRIC SUB { THICKNESS = 0.2 ER = 3.9 }
   ASSERT_FALSE(solved.contains("error")) << boost::json::serialize(solved);
   EXPECT_GT(solved.at("total").to_number<double>(), 0.0);
   ASSERT_EQ(solved.at("charges").as_array().size(), 2u);
+
+  // A layer missing from the stack is an error, not a silent fallback to the
+  // wire's own z and height.
+  const boost::json::object unknown_layer = dispatchSolve(handler, R"({
+    "id": 13,
+    "type": "fsv_solve_2d",
+    "use_itf": true,
+    "wires": [
+      {"name": "target", "layer": "M9", "x": 0.0, "z": 0.5, "width": 0.14, "height": 0.2}
+    ]
+  })");
+  ASSERT_TRUE(unknown_layer.contains("error"));
+  EXPECT_NE(std::string(unknown_layer.at("error").as_string()).find("M9"),
+            std::string::npos);
 
   // Clearing ITF makes subsequent use_itf = true fail cleanly.
   WebSocketRequest clear_req;

@@ -207,6 +207,52 @@ describe('FieldSolver2DWidget interactive operations', () => {
         widget.destroy();
     });
 
+    it('drops a stale result when the wire list changes', async () => {
+        let hold = false;
+        const pending = [];
+        const mockResp = payload => {
+            if (payload.type === 'fsv_get_itf') {
+                return { loaded: false };
+            }
+            const resp = {
+                total: 0.15,
+                ground: 0.05,
+                couplings: payload.wires.slice(1).map((w, i) => ({
+                    index: i + 1, name: w.name, cap: 0.05, sigma: 0.0005,
+                })),
+                charges: [],
+                wireCount: payload.wires.length,
+            };
+            if (!hold) return resp;
+            return new Promise(r => pending.push(() => r(resp)));
+        };
+
+        const container = makeContainer();
+        const app = makeMockApp(mockResp);
+        const widget = new FieldSolver2DWidget(container, app);
+        container.emit('show');
+        await new Promise(r => setTimeout(r, 10));
+        assert.equal(widget._result.wireCount, 3);
+
+        // Hold solves in flight while the wire list changes under them.
+        hold = true;
+        const added = widget.addWire();
+        assert.equal(widget._result, null);
+        widget.removeWire(added.id);
+        assert.equal(widget._result, null);
+        assert.equal(pending.length, 2);
+
+        // The superseded 4-wire solve must not land on the 3-wire scene.
+        pending[0]();
+        await new Promise(r => setTimeout(r, 10));
+        assert.equal(widget._result, null);
+        pending[1]();
+        await new Promise(r => setTimeout(r, 10));
+        assert.equal(widget._result.wireCount, 3);
+
+        widget.destroy();
+    });
+
     it('loads ITF stack, snaps wires to layers, and toggles dielectrics', async () => {
         const mockStack = {
             technology: 'sky130',

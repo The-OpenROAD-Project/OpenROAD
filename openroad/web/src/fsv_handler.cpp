@@ -187,7 +187,8 @@ std::optional<std::string> parseSolve2DOptions(const boost::json::object& obj,
   if (out.ground_bins > 0
       && (!std::isfinite(out.ground_x_lo) || !std::isfinite(out.ground_x_hi)
           || !(out.ground_x_hi > out.ground_x_lo))) {
-    out.ground_bins = 0;
+    return "ground_x_hi must be greater than ground_x_lo when ground_bins is "
+           "positive.";
   }
   if (const auto* v = obj.if_contains("tol_total")) {
     out.tol_total = std::clamp(toDouble(*v), 1e-4, 0.2);
@@ -247,11 +248,14 @@ std::optional<std::string> parseSolve2DRequest(const boost::json::object& obj,
     if (stack != nullptr) {
       if (const auto* l = w.if_contains("layer"); l && l->is_string()) {
         const auto handle = stack->layer(std::string_view(l->as_string()));
-        if (handle.valid()) {
-          const auto ext = stack->zExtent(handle);
-          z0 = ext.bottom;
-          z1 = ext.top;
+        if (!handle.valid()) {
+          return "Wire '" + name + "' names layer '"
+                 + std::string(l->as_string())
+                 + "', which is not in the ITF stack.";
         }
+        const auto ext = stack->zExtent(handle);
+        z0 = ext.bottom;
+        z1 = ext.top;
       }
     }
 
