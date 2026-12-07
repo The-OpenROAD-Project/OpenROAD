@@ -1212,7 +1212,7 @@ bool PlacementDRC::checkPadding(const Node* cell) const
   bool ok = true;
   grid_->visitCellPixels(*cell, true, [&](Pixel* pixel, bool /* padded */) {
     if (hasPaddingConflict(cell, pixel->cell)
-        || hasPaddingConflict(cell, pixel->padding_reserved_by)) {
+        || hasPaddingConflict(cell, grid_->paddingReservedBy(pixel))) {
       ok = false;
     }
   });
