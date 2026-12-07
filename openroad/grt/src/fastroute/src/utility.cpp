@@ -498,18 +498,19 @@ void FastRouteCore::fixEdgeAssignment(int& net_layer,
                                       const int l,
                                       const bool vertical,
                                       int& best_cost,
-                                      multi_array<int, 2>& layer_grid,
+                                      std::vector<int>& layer_grid,
                                       const int net_cost)
 {
   const bool is_vertical
       = layer_directions_[l] == odb::dbTechLayerDir::VERTICAL;
+  int& slot = layer_grid[static_cast<size_t>(k) * num_layers_ + l];
   // if layer direction doesn't match edge direction or
   // if already found a layer for the edge, ignores the remaining layers
   if (is_vertical != vertical || best_cost >= net_cost) {
-    layer_grid[l][k] = std::numeric_limits<int>::min();
+    slot = std::numeric_limits<int>::min();
   } else {
-    layer_grid[l][k] = edges_3D[l][y][x].cap - edges_3D[l][y][x].usage;
-    best_cost = std::max(best_cost, layer_grid[l][k]);
+    slot = edges_3D[l][y][x].cap - edges_3D[l][y][x].usage;
+    best_cost = std::max(best_cost, slot);
     if (best_cost >= net_cost) {
       // set the new min/max routing layer for the net to avoid
       // errors during mazeRouteMSMDOrder3D
@@ -832,9 +833,62 @@ void FastRouteCore::updateSlacks()
   }
 }
 
+void FastRouteCore::propagateViaLinear(const int n_layers,
+                                       const int step,
+                                       int64_t* d,
+                                       int* vl)
+{
+  if (n_layers <= 1) {
+    return;
+  }
+  int64_t best_val = d[0];
+  int best_src = 0;
+  for (int i = 1; i < n_layers; i++) {
+    best_val += step;
+    if (d[i] < best_val) {
+      best_val = d[i];
+      best_src = i;
+    } else if (best_val < d[i]) {
+      d[i] = best_val;
+      vl[i] = best_src;
+    }
+  }
+  best_val = d[n_layers - 1];
+  best_src = n_layers - 1;
+  for (int i = n_layers - 2; i >= 0; i--) {
+    best_val += step;
+    if (d[i] <= best_val) {
+      best_val = d[i];
+      best_src = i;
+    } else {
+      d[i] = best_val;
+      vl[i] = best_src;
+    }
+  }
+}
+
+void FastRouteCore::initResViaTables(LayerAssignScratch& s)
+{
+  const size_t n2 = static_cast<size_t>(num_layers_) * num_layers_;
+  for (auto& tbl : s.res_via_cost) {
+    tbl.resize(n2);
+  }
+  for (int l = 0; l < num_layers_; l++) {
+    for (int i = 0; i < num_layers_; i++) {
+      const int vrc = getViaCost(l, i);
+      const size_t idx = static_cast<size_t>(l) * num_layers_ + i;
+      for (int m = 0; m < 3; m++) {
+        s.res_via_cost[m][idx] = vrc + std::abs(i - l) * (m + 1);
+      }
+    }
+  }
+  s.res_via_layers = num_layers_;
+}
+
 void FastRouteCore::assignEdge(const int netID,
                                const int edgeID,
-                               const bool processDIR)
+                               const bool processDIR,
+                               LayerAssignScratch* scratch_ptr)
 {
   int k;
   int endLayer = 0;
@@ -851,28 +905,25 @@ void FastRouteCore::assignEdge(const int netID,
   const int n1a = treeedge.n1a;
   const int n2a = treeedge.n2a;
 
-  std::vector<std::vector<int64_t>> gridD;
-  gridD.resize(num_layers_);
-  for (int i = 0; i < num_layers_; i++) {
-    gridD[i].resize(treeedge.route.routelen + 1);
-  }
-
-  multi_array<int, 2> via_link;
-  via_link.resize(boost::extents[num_layers_][routelen + 1]);
-  for (int l = 0; l < num_layers_; l++) {
-    for (k = 0; k <= routelen; k++) {
-      gridD[l][k] = BIG_INT;
-      via_link[l][k] = BIG_INT;
-    }
-  }
-
-  multi_array<int, 2> layer_grid;
-  layer_grid.resize(boost::extents[num_layers_][routelen + 1]);
+  LayerAssignScratch local_scratch;
+  LayerAssignScratch& s = scratch_ptr ? *scratch_ptr : local_scratch;
+  const size_t total = static_cast<size_t>(routelen + 1) * num_layers_;
+  s.grid_d.assign(total, BIG_INT);
+  s.via_link.assign(total, BIG_INT);
+  s.layer_grid.resize(std::max(s.layer_grid.size(), total));
+  s.wire_cost.resize(num_layers_);
+  auto& layer_grid = s.layer_grid;
+  auto off = [&](int col) { return static_cast<size_t>(col) * num_layers_; };
+  std::fill_n(layer_grid.data() + off(routelen), num_layers_, 0);
 
   // Enable resistance aware layer assignment only if the net needs it
   resistance_aware_ = enable_resistance_aware_ && net->isResAware();
+  if (resistance_aware_ && s.res_via_layers != num_layers_) {
+    initResViaTables(s);
+  }
 
   for (k = 0; k < routelen; k++) {
+    int* const lg_col = layer_grid.data() + off(k);
     int best_cost = std::numeric_limits<int>::min();
     bool has_available_resources = false;
     if (grids[k].x == grids[k + 1].x) {
@@ -885,13 +936,13 @@ void FastRouteCore::assignEdge(const int netID,
           const int available_resources
               = v_edges_3D_[l][min_y][grids[k].x].cap
                 - v_edges_3D_[l][min_y][grids[k].x].usage;
-          layer_grid[l][k] = available_resources;
-          best_cost = std::max(best_cost, layer_grid[l][k]);
+          lg_col[l] = available_resources;
+          best_cost = std::max(best_cost, lg_col[l]);
           // Check if any layer has enough resources to route
           has_available_resources
               |= (available_resources >= net->getLayerEdgeCost(l));
         } else {
-          layer_grid[l][k] = std::numeric_limits<int>::min();
+          lg_col[l] = std::numeric_limits<int>::min();
         }
       }
 
@@ -932,7 +983,7 @@ void FastRouteCore::assignEdge(const int netID,
       } else {  // the edge was assigned to a layer without causing overflow
         for (int l = 0; l < num_layers_; l++) {
           if (l < net->getMinLayer() || l > net->getMaxLayer()) {
-            layer_grid[l][k] = std::numeric_limits<int>::min();
+            lg_col[l] = std::numeric_limits<int>::min();
           }
         }
       }
@@ -947,13 +998,13 @@ void FastRouteCore::assignEdge(const int netID,
           const int available_resources
               = h_edges_3D_[l][grids[k].y][min_x].cap
                 - h_edges_3D_[l][grids[k].y][min_x].usage;
-          layer_grid[l][k] = available_resources;
-          best_cost = std::max(best_cost, layer_grid[l][k]);
+          lg_col[l] = available_resources;
+          best_cost = std::max(best_cost, lg_col[l]);
           // Check if any layer has enough resources to route
           has_available_resources
               |= (available_resources >= net->getLayerEdgeCost(l));
         } else {
-          layer_grid[l][k] = std::numeric_limits<int>::min();
+          lg_col[l] = std::numeric_limits<int>::min();
         }
       }
 
@@ -994,41 +1045,48 @@ void FastRouteCore::assignEdge(const int netID,
       } else {  // the edge was assigned to a layer without causing overflow
         for (int l = 0; l < num_layers_; l++) {
           if (l < net->getMinLayer() || l > net->getMaxLayer()) {
-            layer_grid[l][k] = std::numeric_limits<int>::min();
+            lg_col[l] = std::numeric_limits<int>::min();
           }
         }
       }
     }
   }
 
-  // @brief Propagates layer transitions (via costs) at a single position k.
-  // is_endpoint doubles the base cost at the far end of the edge.
-  auto propagateVia = [&](int k_cur, bool is_endpoint) {
+  for (int l = 0; l < num_layers_; l++) {
+    s.wire_cost[l] = 1 + getWireCost(l, tile_size_, net);
+  }
+  auto propagateViaStep = [&](const int k_cur, const int step_cost) {
+    int64_t* const col_d = s.grid_d.data() + off(k_cur);
+    int* const col_vl = s.via_link.data() + off(k_cur);
+    if (!resistance_aware_) {
+      propagateViaLinear(num_layers_, step_cost, col_d, col_vl);
+      return;
+    }
     for (int l = 0; l < num_layers_; l++) {
+      const int64_t dl = col_d[l];
+      const int* const row = s.res_via_cost[step_cost - 1].data() + off(l);
       for (int i = 0; i < num_layers_; i++) {
-        const int via_resistance_cost = (i != l) ? getViaCost(l, i) : 0;
-        const int base_cost = abs(i - l) * (is_endpoint ? 2 : 3);
-        const int total_via_cost = via_resistance_cost + base_cost;
-        if (gridD[i][k_cur] > gridD[l][k_cur] + total_via_cost) {
-          gridD[i][k_cur] = gridD[l][k_cur] + total_via_cost;
-          via_link[i][k_cur] = l;
+        if (col_d[i] > dl + row[i]) {
+          col_d[i] = dl + row[i];
+          col_vl[i] = l;
         }
       }
     }
   };
-
-  // @brief Applies terminal via transitions at k_term with unit base cost
-  // (used at the fixed endpoint before reading back the layer assignment).
-  auto applyTerminalVia = [&](int k_term) {
+  auto stepColumn = [&](int src_k, int dst_k, int avail_k, int dir_k) {
+    const int64_t* const cur_d = s.grid_d.data() + off(src_k);
+    int64_t* const dst_d = s.grid_d.data() + off(dst_k);
+    const int* const lg_a = layer_grid.data() + off(avail_k);
+    const int* const lg_d = layer_grid.data() + off(dir_k);
     for (int l = 0; l < num_layers_; l++) {
-      for (int i = 0; i < num_layers_; i++) {
-        const int via_resistance_cost = (i != l) ? getViaCost(l, i) : 0;
-        const int total_cost = via_resistance_cost + abs(i - l);
-        if (gridD[i][k_term] > gridD[l][k_term] + total_cost) {
-          gridD[i][k_term] = gridD[l][k_term] + total_cost;
-          via_link[i][k_term] = l;
-        }
+      int64_t add = BIG_INT;
+      if (lg_a[l] >= net->getLayerEdgeCost(l)) {
+        add = s.wire_cost[l];
+      } else if (lg_d[l] == std::numeric_limits<int>::min()
+                 || l < net->getMinLayer() || l > net->getMaxLayer()) {
+        add = int64_t{2} * BIG_INT;
       }
+      dst_d[l] = cur_d[l] + add;
     }
   };
 
@@ -1036,21 +1094,22 @@ void FastRouteCore::assignEdge(const int netID,
   // constrained to [node.botL, node.topL] when node is assigned.
   auto selectMinCostLayer
       = [&](const TreeNode& node, int k_idx, bool assigned) -> int {
+    const int64_t* const col_d = s.grid_d.data() + off(k_idx);
     int result = 0;
     if (assigned) {
       int min_result = BIG_INT;
       for (int i = node.topL; i >= node.botL; i--) {
-        if (gridD[i][k_idx] < min_result || (min_result == BIG_INT)) {
-          min_result = gridD[i][k_idx];
+        if (col_d[i] < min_result || (min_result == BIG_INT)) {
+          min_result = col_d[i];
           result = i;
         }
       }
     } else {
-      int min_result = gridD[0][k_idx];
+      int min_result = col_d[0];
       result = 0;
       for (int i = 0; i < num_layers_; i++) {
-        if (gridD[i][k_idx] < min_result || (min_result == BIG_INT)) {
-          min_result = gridD[i][k_idx];
+        if (col_d[i] < min_result || (min_result == BIG_INT)) {
+          min_result = col_d[i];
           result = i;
         }
       }
@@ -1061,7 +1120,7 @@ void FastRouteCore::assignEdge(const int netID,
   if (processDIR) {
     if (treenodes[n1a].assigned) {
       for (int l = treenodes[n1a].botL; l <= treenodes[n1a].topL; l++) {
-        gridD[l][0] = 0;
+        s.grid_d[l] = 0;
       }
     } else {
       if (verbose_) {
@@ -1071,38 +1130,22 @@ void FastRouteCore::assignEdge(const int netID,
     }
 
     for (k = 0; k < routelen; k++) {
-      propagateVia(k, k == 0);
-      for (int l = 0; l < num_layers_; l++) {
-        if (layer_grid[l][k] >= net->getLayerEdgeCost(l)) {
-          gridD[l][k + 1] = gridD[l][k] + 1 + getWireCost(l, tile_size_, net);
-        } else if (layer_grid[l][k] == std::numeric_limits<int>::min()
-                   || l < net->getMinLayer() || l > net->getMaxLayer()) {
-          // when the layer orientation doesn't match the edge orientation,
-          // set a larger weight to avoid assigning to this layer when the
-          // routing has 3D overflow
-          gridD[l][k + 1] = gridD[l][k] + 2 * BIG_INT;
-        } else {
-          gridD[l][k + 1] = gridD[l][k] + BIG_INT;
-        }
-      }
+      propagateViaStep(k, k == 0 ? 2 : 3);
+      stepColumn(k, k + 1, k, k);
     }
 
-    applyTerminalVia(routelen);
+    propagateViaStep(routelen, 1);
     k = routelen;
     endLayer
         = selectMinCostLayer(treenodes[n2a], routelen, treenodes[n2a].assigned);
 
-    int last_layer;
-    if (via_link[endLayer][routelen] == BIG_INT) {
-      last_layer = endLayer;
-    } else {
-      last_layer = via_link[endLayer][routelen];
-    }
+    const int end_vl = s.via_link[off(routelen) + endLayer];
+    int last_layer = (end_vl == BIG_INT) ? endLayer : end_vl;
 
     for (k = routelen; k >= 0; k--) {
       grids[k].layer = last_layer;
-      if (via_link[last_layer][k] != BIG_INT) {
-        last_layer = via_link[last_layer][k];
+      if (s.via_link[off(k) + last_layer] != BIG_INT) {
+        last_layer = s.via_link[off(k) + last_layer];
       }
     }
 
@@ -1144,35 +1187,23 @@ void FastRouteCore::assignEdge(const int netID,
   } else {
     if (treenodes[n2a].assigned) {
       for (int l = treenodes[n2a].botL; l <= treenodes[n2a].topL; l++) {
-        gridD[l][routelen] = 0;
+        s.grid_d[off(routelen) + l] = 0;
       }
     }
 
     for (k = routelen; k > 0; k--) {
-      propagateVia(k, k == routelen);
-      for (int l = 0; l < num_layers_; l++) {
-        if (layer_grid[l][k - 1] >= net->getLayerEdgeCost(l)) {
-          gridD[l][k - 1] = gridD[l][k] + 1 + getWireCost(l, tile_size_, net);
-        } else if (layer_grid[l][k] == std::numeric_limits<int>::min()
-                   || l < net->getMinLayer() || l > net->getMaxLayer()) {
-          // when the layer orientation doesn't match the edge orientation,
-          // set a larger weight to avoid assigning to this layer when the
-          // routing has 3D overflow
-          gridD[l][k - 1] = gridD[l][k] + 2 * BIG_INT;
-        } else {
-          gridD[l][k - 1] = gridD[l][k] + BIG_INT;
-        }
-      }
+      propagateViaStep(k, k == routelen ? 2 : 3);
+      stepColumn(k, k - 1, k - 1, k);
     }
 
-    applyTerminalVia(0);
+    propagateViaStep(0, 1);
     endLayer = selectMinCostLayer(treenodes[n1a], 0, treenodes[n1a].assigned);
 
     int last_layer = endLayer;
 
     for (k = 0; k <= routelen; k++) {
-      if (via_link[last_layer][k] != BIG_INT) {
-        last_layer = via_link[last_layer][k];
+      if (s.via_link[off(k) + last_layer] != BIG_INT) {
+        last_layer = s.via_link[off(k) + last_layer];
       }
       grids[k].layer = last_layer;
     }
@@ -1245,6 +1276,7 @@ void FastRouteCore::layerAssignmentV4()
   }
   netpinOrderInc();
 
+  LayerAssignScratch scratch;
   std::queue<int> edgeQueue;
   for (const auto& tree : tree_order_pv_) {
     int netID = tree.treeIndex;
@@ -1268,7 +1300,7 @@ void FastRouteCore::layerAssignmentV4()
       edgeQueue.pop();
       TreeEdge& treeedge = treeedges[edgeID];
       if (treenodes[treeedge.n1a].assigned) {
-        assignEdge(netID, edgeID, true);
+        assignEdge(netID, edgeID, true, &scratch);
         treeedge.assigned = true;
         if (!treenodes[treeedge.n2a].assigned) {
           for (int k = 0; k < treenodes[treeedge.n2a].conCNT; k++) {
@@ -1281,7 +1313,7 @@ void FastRouteCore::layerAssignmentV4()
           treenodes[treeedge.n2a].assigned = true;
         }
       } else {
-        assignEdge(netID, edgeID, false);
+        assignEdge(netID, edgeID, false, &scratch);
         treeedge.assigned = true;
         if (!treenodes[treeedge.n1a].assigned) {
           for (int k = 0; k < treenodes[treeedge.n1a].conCNT; k++) {
