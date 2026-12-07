@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -114,6 +115,63 @@ TEST_F(GlobalRouterTest, RudySkipsUnplacedPinsWhenPinPlacementCheckDisabled)
 
   // Full global routing still enforces pin placement checks.
   EXPECT_THROW(grt_.globalRoute(), std::runtime_error);
+}
+
+TEST_F(GlobalRouterTest, RudyParallelMatchesExactDepositModel)
+{
+  grt::Rudy* rudy = grt_.getRudy();
+  ASSERT_NE(rudy, nullptr);
+  const auto [nx, ny] = rudy->getGridSize();
+  rudy->setWireWidth(100);
+  bool has_partial_ends = false;
+  decltype(rudy->getNetDemandInTiles({})) ref_net;
+  odb::PtrSet<odb::dbNet> sub;
+  auto verify = [&](std::optional<odb::PtrSet<odb::dbNet>*> sel, auto&& nets) {
+    std::vector<float> ref(nx * ny, 0.0f);
+    for (odb::dbNet* net : nets) {
+      const odb::Rect nr
+          = net->getSigType().isSupply() ? odb::Rect() : net->getTermBBox();
+      if (nr.isInverted() || nr.area() == 0) {
+        continue;
+      }
+      const float nc = static_cast<float>(nr.dx() + nr.dy()) * 100 / nr.area();
+      float sum = 0;
+      for (int x = 0; x < nx; ++x) {
+        int mask = 0;
+        for (int y = 0; y < ny; ++y) {
+          const odb::Rect tb = rudy->getTile(x, y).getRect();
+          if (nr.overlaps(tb)) {
+            const auto ia = nr.intersect(tb).area();
+            const float d = nc * (static_cast<float>(ia) / tb.area()) * 100;
+            ref[x * ny + y] += d;
+            sum += d;
+            if (nr.xMin() <= tb.xMin() && nr.xMax() >= tb.xMax()) {
+              mask |= ia == tb.area() ? 1 : (mask & 1 ? 4 : 2);
+            }
+          }
+        }
+        has_partial_ends |= (mask == 7);
+      }
+      if (!sel && sum > 0) {
+        ref_net.emplace_back(net, sum);
+        if (ref_net.size() % 2 == 0) {
+          sub.insert(net);
+        }
+      }
+    }
+    for (int threads : {1, 8}) {
+      grt_.setNumThreads(threads);
+      rudy->calculateRudy(sel);
+      for (int i = 0; i < nx * ny; ++i) {
+        EXPECT_EQ(rudy->getTile(i / ny, i % ny).getDemand(), ref[i]);
+      }
+    }
+  };
+  verify(std::nullopt, block_->getNets());
+  EXPECT_TRUE(has_partial_ends);
+  EXPECT_EQ(rudy->getNetDemandInTiles(std::vector<bool>(nx * ny, true)),
+            ref_net);
+  verify(&sub, sub);
 }
 
 }  // namespace

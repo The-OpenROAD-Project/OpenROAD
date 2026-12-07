@@ -181,6 +181,7 @@ class GlobalRouter
     skip_large_fanout_ = skip_large_fanout;
   };
   void setNumThreads(int num_threads);
+  int getNumThreads() const { return num_threads_; }
 
   void setInfiniteCapacity(bool infinite_capacity);
 
