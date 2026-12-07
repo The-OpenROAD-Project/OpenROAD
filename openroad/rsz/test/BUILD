@@ -250,6 +250,8 @@ TESTS = [
     "repair_slew16",
     "repair_slew17",
     "repair_slew_no_progress",
+    "repair_slew_port_big_load",
+    "repair_slew_port_clk_limit",
     "repair_slew_port_limit",
     "repair_slew2",
     "repair_slew3",
