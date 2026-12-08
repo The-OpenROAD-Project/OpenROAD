@@ -757,6 +757,76 @@ TEST_F(GCFixture, min_step58_minadjlength)
              odb::Rect(0, 50, 250, 70));
 }
 
+// Verify that LEF58_MINSTEP MINADJACENTLENGTH without EXCEPTRECTANGLE flags
+// a short 4-edge rectangle by default.
+TEST_F(GCFixture, min_step58_minadjlength_rect_enforced_by_default)
+{
+  auto con = makeMinStep58Constraint(2);
+  con->setMinStepLength(150);
+  con->setMinAdjacentLength(200);
+  con->setMaxEdges(1);
+
+  frNet* n_rect = makeNet("n_rect");
+  makePathseg(n_rect, 2, {100, 100}, {250, 100});
+
+  runGC();
+
+  auto& markers = worker.getMarkers();
+  ASSERT_FALSE(markers.empty());
+  for (const auto& marker : markers) {
+    EXPECT_EQ(marker->getConstraint()->typeId(),
+              frConstraintTypeEnum::frcLef58MinStepConstraint);
+    EXPECT_EQ(marker->getSrcs().count(n_rect), 1);
+  }
+}
+
+// Verify that setIgnoreRectMinStep() skips 4-edge rectangles for LEF58_MINSTEP
+// MINADJACENTLENGTH while still enforcing it on stepped (> 4-vertex) polygons.
+TEST_F(GCFixture, min_step58_minadjlength_ignore_rect)
+{
+  auto con = makeMinStep58Constraint(2);
+  con->setMinStepLength(150);
+  con->setMinAdjacentLength(200);
+  con->setMaxEdges(1);
+
+  // Pure 4-edge rectangle (150 x 100): violates without ignore, skipped with
+  // setIgnoreRectMinStep().
+  frNet* n_rect = makeNet("n_rect");
+  makePathseg(n_rect, 2, {100, 100}, {250, 100});
+
+  // Stepped polygon (> 4 vertices): must still be flagged with
+  // setIgnoreRectMinStep().
+  frNet* n_step = makeNet("n_step");
+  makePathseg(n_step, 2, {0, 500}, {500, 500});
+  makePathseg(n_step, 2, {200, 470}, {200, 570});
+
+  worker.setIgnoreRectMinStep();
+  runGC();
+
+  auto& markers = worker.getMarkers();
+  ASSERT_FALSE(markers.empty());
+  for (const auto& marker : markers) {
+    EXPECT_EQ(marker->getConstraint()->typeId(),
+              frConstraintTypeEnum::frcLef58MinStepConstraint);
+    EXPECT_EQ(marker->getSrcs().count(n_step), 1);
+    EXPECT_EQ(marker->getSrcs().count(n_rect), 0);
+  }
+}
+
+// Verify that setIgnoreRectMinStep() does not disable LEF 5.7 MINSTEP checks.
+TEST_F(GCFixture, min_step_enforced_with_ignore_rect)
+{
+  makeMinStepConstraint(2);
+  frNet* n1 = makeNet("n1");
+  makePathseg(n1, 2, {0, 0}, {200, 0});
+  makePathseg(n1, 2, {100, 20}, {200, 20});
+
+  worker.setIgnoreRectMinStep();
+  runGC();
+
+  EXPECT_EQ(worker.getMarkers().size(), 1);
+}
+
 // Check for a lef58 rect only violation.  The markers are
 // the concave corners expanded by min-width and intersected
 // with the metal shapes.

@@ -722,7 +722,7 @@ bool FlexPA::isPlanarViolationFree(frAccessPoint* ap,
   // Runs the DRC Engine to check for any violations
   FlexGCWorker design_rule_checker(getTech(), logger_, router_cfg_);
   design_rule_checker.setIgnoreMinArea();
-  design_rule_checker.setIgnoreMinStep();
+  design_rule_checker.setIgnoreRectMinStep();
   design_rule_checker.setIgnoreCornerSpacing();
   const auto pitch = layer->getPitch();
   const auto extension = 5 * pitch;
@@ -1076,7 +1076,7 @@ bool FlexPA::isViaViolationFree(frAccessPoint* ap,
   // Runs the DRC Engine to check for any violations
   FlexGCWorker design_rule_checker(getTech(), logger_, router_cfg_);
   design_rule_checker.setIgnoreMinArea();
-  design_rule_checker.setIgnoreMinStep();
+  design_rule_checker.setIgnoreRectMinStep();
   design_rule_checker.setIgnoreLongSideEOL();
   design_rule_checker.setIgnoreCornerSpacing();
   const auto pitch = getTech()->getLayer(ap->getLayerNum())->getPitch();

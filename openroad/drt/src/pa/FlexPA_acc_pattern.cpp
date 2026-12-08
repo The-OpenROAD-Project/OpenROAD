@@ -360,7 +360,7 @@ bool FlexPA::genPatternsGC(
 
   FlexGCWorker design_rule_checker(getTech(), logger_, router_cfg_);
   design_rule_checker.setIgnoreMinArea();
-  design_rule_checker.setIgnoreMinStep();
+  design_rule_checker.setIgnoreRectMinStep();
   design_rule_checker.setIgnoreLongSideEOL();
   design_rule_checker.setIgnoreCornerSpacing();
 

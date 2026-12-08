@@ -1838,7 +1838,11 @@ void FlexGCWorker::Impl::checkMetalShape_lef58MinStep_minAdjLength(
   auto poly = pin->getPolygon();
   auto layerNum = poly->getLayerNum();
   auto net = poly->getNet();
-  if (poly->size() == 4 && con->isExceptRectangle()) {
+  // On 4-edge rectangles without EXCEPTRECTANGLE, MINADJACENTLENGTH acts as a
+  // 1D minimum-length rule; PA's short probes and bare pattern vias ignore it
+  // like MINAREA, while stepped polygons (> 4 vertices) are still checked.
+  if (poly->size() == 4 && poly->size_holes() == 0
+      && (con->isExceptRectangle() || ignoreRectMinStep_)) {
     return;
   }
 
@@ -1906,9 +1910,6 @@ void FlexGCWorker::Impl::checkMetalShape_lef58MinStep_minAdjLength(
 // currently only support nobetweeneol
 void FlexGCWorker::Impl::checkMetalShape_lef58MinStep(gcPin* pin)
 {
-  if (ignoreMinStep_) {
-    return;
-  }
   auto poly = pin->getPolygon();
   auto layerNum = poly->getLayerNum();
   // auto net = poly->getNet();
@@ -1925,9 +1926,6 @@ void FlexGCWorker::Impl::checkMetalShape_lef58MinStep(gcPin* pin)
 
 void FlexGCWorker::Impl::checkMetalShape_minStep(gcPin* pin)
 {
-  if (ignoreMinStep_) {
-    return;
-  }
   auto poly = pin->getPolygon();
   auto layerNum = poly->getLayerNum();
   auto net = poly->getNet();

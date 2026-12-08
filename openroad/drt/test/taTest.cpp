@@ -186,7 +186,7 @@ TEST_F(TAFixture, two_parallel_no_coupling)
   EXPECT_EQ(path_seg2->getPoints().first.y(), 700);
 }
 
-TEST_F(TAFixture, pa_off_track_pin_with_min_step)
+TEST_F(TAFixture, pa_off_track_pin_nearby_grid)
 {
   auto* tech = design->getTech();
   addLayer(tech, "v1", dbTechLayerType::CUT);
@@ -196,7 +196,6 @@ TEST_F(TAFixture, pa_off_track_pin_with_min_step)
   tech->getLayer(3)->addViaDef(makeViaDef("V1", 3, {-50, -50}, {50, 50}));
   frLef58RightWayOnGridOnlyConstraint rwo;
   tech->getLayer(4)->setLef58RightWayOnGridOnlyConstraint(&rwo);
-  makeMinStep58Constraint(4)->setMinAdjacentLength(200);
   router_cfg->VIA_ACCESS_LAYERNUM = 2;
   auto [blk, db_m] = makeMacro("C", 0, 0, 1000, 1000);
   makeMacroPin(blk, "a", 150, 450, 250, 550, 2);
@@ -206,13 +205,66 @@ TEST_F(TAFixture, pa_off_track_pin_with_min_step)
   EXPECT_NO_THROW(pa.main());
 }
 
-TEST_F(TAFixture, pa_pattern_ignores_min_step)
+TEST_F(TAFixture, pa_via_probe_ignores_rect_min_step)
+{
+  auto* tech = design->getTech();
+  addLayer(tech, "v1", dbTechLayerType::CUT);
+  addLayer(tech, "m2", dbTechLayerType::ROUTING, dbTechLayerDir::VERTICAL);
+  tech->getLayer(4)->getDbLayer()->setWrongWayWidth(100);
+  addTrackPattern(2, false, 500, 3, 200);
+  addTrackPattern(4, true, 500, 3, 200);
+  // Via enclosure matches m2 routing width (100), so via + 3*width probe forms
+  // a 100x400 4-edge rectangle shorter than minAdjacentLength (500).
+  tech->getLayer(3)->addViaDef(makeViaDef("V1", 3, {-50, -50}, {50, 50}));
+  auto* min_step = makeMinStep58Constraint(4);
+  min_step->setMinStepLength(150);
+  min_step->setMinAdjacentLength(500);
+  router_cfg->VIA_ACCESS_LAYERNUM = 2;
+  auto [blk, db_m] = makeMacro("C", 0, 0, 1000, 1000);
+  auto* term = makeMacroPin(blk, "a", 450, 450, 550, 550, 2);
+  makeInst("i1", blk, db_m)->getInstTerms()[0]->addToNet(makeNet("n1"));
+  initRegionQuery();
+  FlexPA pa(design.get(), logger.get(), nullptr, router_cfg.get());
+  EXPECT_NO_THROW(pa.main());
+  const auto* pin_access
+      = static_cast<frMTerm*>(term)->getPins()[0]->getPinAccess(0);
+  ASSERT_GT(pin_access->getNumAccessPoints(), 0);
+  EXPECT_TRUE(pin_access->getAccessPoint(0)->hasAccess(frDirEnum::U));
+}
+
+TEST_F(TAFixture, pa_via_probe_enforces_stepped_min_step)
+{
+  auto* tech = design->getTech();
+  addLayer(tech, "v1", dbTechLayerType::CUT);
+  addLayer(tech, "m2", dbTechLayerType::ROUTING, dbTechLayerDir::VERTICAL);
+  tech->getLayer(4)->getDbLayer()->setWrongWayWidth(100);
+  addTrackPattern(2, false, 500, 3, 200);
+  addTrackPattern(4, true, 500, 3, 200);
+  // Via enclosure is wider than m2 routing width in both X and Y (140 vs 100),
+  // forming a true stepped polygon (> 4 vertices) where the via meets any
+  // probe direction; PA must still enforce LEF58_MINSTEP and reject it.
+  tech->getLayer(3)->addViaDef(makeViaDef("V1", 3, {-70, -70}, {70, 70}));
+  auto* min_step = makeMinStep58Constraint(4);
+  min_step->setMinStepLength(150);
+  min_step->setMinAdjacentLength(500);
+  router_cfg->VIA_ACCESS_LAYERNUM = 2;
+  auto [blk, db_m] = makeMacro("C", 0, 0, 1000, 1000);
+  makeMacroPin(blk, "a", 430, 430, 570, 570, 2);
+  makeInst("i1", blk, db_m)->getInstTerms()[0]->addToNet(makeNet("n1"));
+  initRegionQuery();
+  FlexPA pa(design.get(), logger.get(), nullptr, router_cfg.get());
+  EXPECT_THROW(pa.main(), std::runtime_error);
+}
+
+TEST_F(TAFixture, pa_pattern_ignores_rect_min_step)
 {
   auto* tech = design->getTech();
   addLayer(tech, "v1", dbTechLayerType::CUT);
   addLayer(tech, "m2", dbTechLayerType::ROUTING, dbTechLayerDir::VERTICAL);
   addTrackPattern(2, false, 500, 3, 200);
   addTrackPattern(4, true, 500, 3, 200);
+  // genPatternsGC drops bare 100x100 via pads without probe wires, which are
+  // 4-edge rectangles shorter than minAdjacentLength (200).
   tech->getLayer(3)->addViaDef(makeViaDef("V1", 3, {-50, -50}, {50, 50}));
   auto* min_step = makeMinStep58Constraint(4);
   min_step->setMinStepLength(150);
