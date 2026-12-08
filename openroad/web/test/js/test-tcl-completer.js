@@ -165,6 +165,60 @@ describe('TclCompleter', () => {
             assert.equal(input.value, 'cmd2');
         });
 
+        it('leaves Up and Down to an active selection', () => {
+            completer.addToHistory('cmd1');
+            input.value = 'line1\nline2';
+
+            input.setSelectionRange(1, 8);  // line1 into line2
+            assert.equal(
+                completer.handleKeyDown(makeKeyEvent('ArrowUp')), false);
+            input.setSelectionRange(2, 4);  // within line1, the only Up case
+            assert.equal(
+                completer.handleKeyDown(makeKeyEvent('ArrowUp')), false);
+            assert.equal(input.value, 'line1\nline2');
+
+            input.setSelectionRange(0, 0);
+            assert.ok(completer.handleKeyDown(makeKeyEvent('ArrowUp')));
+            assert.equal(input.value, 'cmd1');
+
+            input.setSelectionRange(1, 2);  // selection on the last line
+            assert.equal(
+                completer.handleKeyDown(makeKeyEvent('ArrowDown')), false);
+            assert.equal(input.value, 'cmd1');
+        });
+
+        it('leaves modified Up and Down to the textarea', () => {
+            completer.addToHistory('cmd1');
+            input.value = 'draft';
+            input.setSelectionRange(0, 0);
+
+            for (const mod of ['shiftKey', 'altKey', 'ctrlKey', 'metaKey']) {
+                assert.equal(completer.handleKeyDown(
+                    makeKeyEvent('ArrowUp', { [mod]: true })), false, mod);
+                assert.equal(input.value, 'draft', mod);
+            }
+
+            assert.ok(completer.handleKeyDown(makeKeyEvent('ArrowUp')));
+            assert.equal(input.value, 'cmd1');
+            assert.equal(completer.handleKeyDown(
+                makeKeyEvent('ArrowDown', { shiftKey: true })), false);
+            assert.equal(input.value, 'cmd1');
+        });
+
+        it('steps past a recalled multi-line entry with one Up', () => {
+            completer.addToHistory('older');
+            completer.addToHistory('line1\nline2\nline3');
+            input.value = '';
+
+            assert.ok(completer.handleKeyDown(makeKeyEvent('ArrowUp')));
+            assert.equal(input.value, 'line1\nline2\nline3');
+            assert.equal(input.selectionStart, 5);  // end of line1
+
+            assert.ok(completer.handleKeyDown(makeKeyEvent('ArrowUp')));
+            assert.equal(input.value, 'older');
+            assert.equal(input.selectionStart, 5);  // end of the entry
+        });
+
         it('does not duplicate consecutive entries', () => {
             completer.addToHistory('cmd1');
             completer.addToHistory('cmd1');
@@ -180,6 +234,23 @@ describe('TclCompleter', () => {
             const handled = completer.handleKeyDown(makeKeyEvent('Enter'));
             assert.equal(handled, false);
             assert.equal(completer._historyIndex, -1);
+        });
+
+        it('keeps the history position on Shift+Enter', () => {
+            completer.addToHistory('cmd1');
+            completer.addToHistory('cmd2');
+            input.value = 'draft';
+            completer.handleKeyDown(makeKeyEvent('ArrowUp'));
+            assert.equal(input.value, 'cmd2');
+
+            assert.equal(completer.handleKeyDown(
+                makeKeyEvent('Enter', { shiftKey: true })), false);
+            assert.equal(completer._historyIndex, 0);
+
+            // Down still steps back to the saved draft.
+            input.setSelectionRange(input.value.length, input.value.length);
+            assert.ok(completer.handleKeyDown(makeKeyEvent('ArrowDown')));
+            assert.equal(input.value, 'draft');
         });
     });
 
@@ -284,6 +355,18 @@ describe('TclCompleter', () => {
             // readline-style: trailing space after the accepted completion.
             assert.equal(input.value, 'place_cell ');
         });
+
+        it('Shift+Enter leaves the newline to the input when popup visible',
+           () => {
+            input.value = 'pla';
+            completer._showPopup(['place_cell', 'place_design'], 0, 3);
+            completer._selectedIndex = 0;
+            const e = makeKeyEvent('Enter', { shiftKey: true });
+            assert.equal(completer.handleKeyDown(e), false);
+            assert.equal(e.defaultPrevented, false);
+            assert.equal(input.value, 'pla');
+            assert.equal(completer._popup.style.display, 'none');
+        });
     });
 
     describe('_advanceToCommonPrefix', () => {
@@ -347,6 +430,100 @@ describe('TclCompleter', () => {
             completer._tabAccept();
             assert.equal(input.value, 'place_');
             assert.notEqual(completer._popup.style.display, 'none');
+        });
+    });
+
+    describe('onValueChange', () => {
+        let changes;
+
+        beforeEach(() => {
+            changes = [];
+            completer = new TclCompleter(
+                input, ws, () => changes.push(input.value));
+        });
+
+        it('reports history recall in both directions', () => {
+            completer.addToHistory('cmd1');
+            input.value = 'draft';
+            completer.handleKeyDown(makeKeyEvent('ArrowUp'));
+            completer.handleKeyDown(makeKeyEvent('ArrowDown'));
+            assert.deepEqual(changes, ['cmd1', 'draft']);
+        });
+
+        it('reports an accepted completion', () => {
+            input.value = 'pla';
+            completer._showPopup(['place_cell', 'place_design'], 0, 3);
+            completer._selectedIndex = 0;
+            completer.handleKeyDown(makeKeyEvent('Enter'));
+            assert.deepEqual(changes, ['place_cell ']);
+        });
+
+        it('reports a Tab completion applied after the server replies',
+           async () => {
+            ws.onRequest(() => ({
+                completions: ['place_pins', 'place_pads'],
+                mode: 'commands',
+                prefix: 'pl',
+                replace_start: 0,
+                replace_end: 2,
+            }));
+            input.value = 'pl';
+            input.setSelectionRange(2, 2);
+            completer._tabComplete(input.value, 2);
+            assert.deepEqual(changes, []);
+            await new Promise(r => setTimeout(r, 10));
+            assert.deepEqual(changes, ['place_p']);
+        });
+
+        it('stays quiet when nothing changes', () => {
+            completer.addToHistory('cmd1');
+            input.value = 'a\nb';
+            input.setSelectionRange(3, 3);  // Up on line 2 just moves
+            completer.handleKeyDown(makeKeyEvent('ArrowUp'));
+            assert.deepEqual(changes, []);
+        });
+    });
+
+    describe('multi-command input', () => {
+        it('sends only the current line and shifts the range back',
+           async () => {
+            let sent;
+            ws.onRequest((msg) => {
+                sent ??= msg;  // later requests only fill the command cache
+                return {
+                    completions: ['report_wns'],
+                    mode: 'commands',
+                    prefix: 'report_w',
+                    replace_start: 0,
+                    replace_end: 8,
+                };
+            });
+            input.value = 'read_lef a.lef\nreport_w';
+            input.setSelectionRange(23, 23);
+            completer._tabComplete(input.value, 23);
+            await new Promise(r => setTimeout(r, 10));
+            assert.equal(sent.line, 'report_w');
+            assert.equal(sent.cursor_pos, 8);
+            assert.equal(input.value, 'read_lef a.lef\nreport_wns ');
+        });
+
+        it('uses the command cache after a newline or semicolon', () => {
+            completer._commandCache = ['report_wns', 'read_lef'];
+            for (const sep of ['\n', ';', '; ']) {
+                const line = `read_lef a.lef${sep}report_w`;
+                let got;
+                completer._fetchCompletions(line, line.length,
+                    (items, rs, re) => { got = { items, rs, re }; });
+                assert.deepEqual(got.items, ['report_wns'], sep);
+                assert.equal(got.rs, line.length - 8, sep);
+                assert.equal(got.re, line.length, sep);
+            }
+        });
+
+        it('treats an escaped newline as the same command', () => {
+            assert.equal(
+                completer._commandStart('read_lef \\\n-tech', 15), 0);
+            assert.equal(completer._commandStart('a\nb', 3), 2);
         });
     });
 

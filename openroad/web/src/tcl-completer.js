@@ -10,9 +10,12 @@ const kDebounceMs = 100;
 const kMaxVisible = 15;
 
 export class TclCompleter {
-    constructor(inputEl, websocketManager) {
+    // onValueChange is called after the completer itself changes the
+    // input's text, which fires no 'input' event.
+    constructor(inputEl, websocketManager, onValueChange = () => {}) {
         this._input = inputEl;
         this._ws = websocketManager;
+        this._onValueChange = onValueChange;
         this._popup = null;
         this._items = [];
         this._selectedIndex = -1;
@@ -71,15 +74,13 @@ export class TclCompleter {
                 return true;
             }
             // History: forward, only from the last line of a multi-line input
-            if (this._historyIndex >= 0 && this._caretOnLastLine()) {
+            if (this._historyIndex >= 0 && this._canBrowseHistory(e)
+                && this._caretOnLastLine()) {
                 e.preventDefault();
                 this._historyIndex--;
-                if (this._historyIndex < 0) {
-                    this._input.value = this._historyStash;
-                } else {
-                    this._input.value =
-                        this._history[this._historyIndex];
-                }
+                this._setValue(this._historyIndex < 0
+                    ? this._historyStash
+                    : this._history[this._historyIndex]);
                 return true;
             }
             return false;
@@ -93,19 +94,31 @@ export class TclCompleter {
             }
             // History: backward, only from the first line of a multi-line input
             if (this._historyIndex < this._history.length - 1
+                && this._canBrowseHistory(e)
                 && this._caretOnFirstLine()) {
                 e.preventDefault();
                 if (this._historyIndex < 0) {
                     this._historyStash = this._input.value;
                 }
                 this._historyIndex++;
-                this._input.value = this._history[this._historyIndex];
+                const entry = this._history[this._historyIndex];
+                // Caret at the end of the entry's first line, so the next Up
+                // goes on to older entries even after a multi-line one.
+                const firstLineEnd = entry.indexOf('\n');
+                this._setValue(entry,
+                               firstLineEnd < 0 ? entry.length : firstLineEnd);
                 return true;
             }
             return false;
         }
 
         if (e.key === 'Enter') {
+            // Shift+Enter is a newline in the input: it neither accepts a
+            // completion nor ends history browsing.
+            if (e.shiftKey) {
+                this._hidePopup();
+                return false;
+            }
             if (popupVisible) {
                 e.preventDefault();
                 this._acceptCompletion();
@@ -118,8 +131,17 @@ export class TclCompleter {
         return false;
     }
 
+    // Up/Down with a modifier (e.g. Shift to extend a selection) or with
+    // text selected act on the text, never on history.
+    _canBrowseHistory(e) {
+        const plain = !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
+        return plain && this._input.selectionStart === this._input.selectionEnd;
+    }
+
     // Arrow keys move between lines inside a multi-line input; history is
-    // only browsed from its first (Up) or last (Down) line.
+    // only browsed from its first (Up) or last (Down) line.  Lines are split
+    // at '\n' only: on a first line that wraps, Up from its second visual
+    // row already recalls history.
     _caretOnFirstLine() {
         const v = this._input.value;
         return !v.substring(0, this._input.selectionStart).includes('\n');
@@ -128,6 +150,14 @@ export class TclCompleter {
     _caretOnLastLine() {
         const v = this._input.value;
         return !v.substring(this._input.selectionEnd).includes('\n');
+    }
+
+    // Sets the text and the caret (default: the end), then reports the
+    // change; the caret is placed first so the callback sees it.
+    _setValue(value, caret = value.length) {
+        this._input.value = value;
+        this._input.setSelectionRange(caret, caret);
+        this._onValueChange();
     }
 
     addToHistory(cmd) {
@@ -171,7 +201,30 @@ export class TclCompleter {
 
     // Fetch candidates either from the client-side command cache (when at
     // command position) or from the server, then hand them to `cb`.
+    // Start of the Tcl command the cursor is in: Tcl starts a new command
+    // after an unescaped newline or ';'.  Quotes and braces are not
+    // tracked, so a ';' inside them also counts.
+    _commandStart(line, cursorPos) {
+        for (let i = cursorPos - 1; i >= 0; i--) {
+            if ((line[i] === '\n' || line[i] === ';') && line[i - 1] !== '\\') {
+                return i + 1;
+            }
+        }
+        return 0;
+    }
+
     _fetchCompletions(line, cursorPos, cb) {
+        // Complete only the current command, so an earlier line's command
+        // isn't taken for this one's; shift the result back to full-input
+        // positions.
+        const start = this._commandStart(line, cursorPos);
+        if (start > 0) {
+            this._fetchCompletions(
+                line.substring(start), cursorPos - start,
+                (items, rs, re) => cb(items, rs + start, re + start));
+            return;
+        }
+
         const prefix = this._extractPrefix(line, cursorPos);
         const isVariable = prefix.length > 0 && prefix[0] === '$';
         const isArgument = prefix.length > 0 && prefix[0] === '-';
@@ -289,9 +342,8 @@ export class TclCompleter {
 
         const before = this._input.value.substring(0, this._replaceStart);
         const after = this._input.value.substring(this._replaceEnd);
-        this._input.value = before + common + after;
         const newCursor = this._replaceStart + common.length;
-        this._input.setSelectionRange(newCursor, newCursor);
+        this._setValue(before + common + after, newCursor);
         this._replaceEnd = newCursor;
         return true;
     }
@@ -378,10 +430,8 @@ export class TclCompleter {
             && !completion.endsWith('::')
             && (after.length === 0 || after[0] !== ' ');
         const trail = needsSpace ? ' ' : '';
-        this._input.value = before + completion + trail + after;
-
         const newCursor = this._replaceStart + completion.length + trail.length;
-        this._input.setSelectionRange(newCursor, newCursor);
+        this._setValue(before + completion + trail + after, newCursor);
         this._input.focus();
         this._hidePopup();
     }

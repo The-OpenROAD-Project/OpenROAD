@@ -41,7 +41,7 @@ import { RulerManager } from './ruler.js';
 import { LabelManager } from './label-manager.js';
 import { SchematicWidget } from './schematic-widget.js';
 import { DrcWidget } from './drc-widget.js';
-import { TclCompleter } from './tcl-completer.js';
+import { setupTclInput } from './tcl-console-input.js';
 import { getCookie, setCookie, applyGLTheme, persistTheme } from './theme.js';
 import { serializeDisplayState, applyDisplayStateEntries } from './display-state.js';
 import { updateDocumentTitle } from './title.js';
@@ -1004,52 +1004,26 @@ function createTclConsole(container) {
     }
 
     const input = el.querySelector('.tcl-input');
-    const completer = new TclCompleter(input, app.websocketManager);
-
-    // The input is a textarea so pasted scripts keep their newlines; it grows
-    // with its content up to the CSS max-height, then scrolls.
-    const fitInputHeight = () => {
-        input.style.height = 'auto';
-        input.style.height = `${input.scrollHeight}px`;
-    };
-    input.addEventListener('input', fitInputHeight);
-
-    input.addEventListener('keydown', (e) => {
-        // Let completer handle first (Tab, arrow keys, Enter-when-popup-visible)
-        if (completer.handleKeyDown(e)) {
-            // History recall or a completion may have changed the line count.
-            fitInputHeight();
-            return;
-        }
-
-        // Shift+Enter inserts a newline; Enter runs the whole input.
-        if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            const cmd = input.value.trim();
-            if (!cmd) return;
-            tclAppend(`>>> ${cmd}\n`, 'tcl-cmd');
-            completer.addToHistory(cmd);
-            input.value = '';
-            fitInputHeight();
-            // Log output produced while the command runs streams in
-            // separately as {"type":"log",...} push messages (handled
-            // below in the onPush dispatch).  The eval response only
-            // carries the Tcl return value plus shutdown signaling.
-            app.websocketManager.request({ type: 'tcl_eval', cmd })
-                .then(data => {
-                    if (data.result) {
-                        tclAppend(data.result + '\n',
-                                  data.is_error ? 'tcl-error' : '');
-                    }
-                    if (data.action === 'shutdown') {
-                        handleServerShutdown();
-                    }
-                    if (!data.is_error && app.drcWidget) {
-                        app.drcWidget.refresh();
-                    }
-                })
-                .catch(err => tclAppend(`Error: ${err}\n`, 'tcl-error'));
-        }
+    setupTclInput(el, input, app.websocketManager, (cmd) => {
+        tclAppend(`>>> ${cmd}\n`, 'tcl-cmd');
+        // Log output produced while the command runs streams in
+        // separately as {"type":"log",...} push messages (handled
+        // below in the onPush dispatch).  The eval response only
+        // carries the Tcl return value plus shutdown signaling.
+        app.websocketManager.request({ type: 'tcl_eval', cmd })
+            .then(data => {
+                if (data.result) {
+                    tclAppend(data.result + '\n',
+                              data.is_error ? 'tcl-error' : '');
+                }
+                if (data.action === 'shutdown') {
+                    handleServerShutdown();
+                }
+                if (!data.is_error && app.drcWidget) {
+                    app.drcWidget.refresh();
+                }
+            })
+            .catch(err => tclAppend(`Error: ${err}\n`, 'tcl-error'));
     });
 }
 
