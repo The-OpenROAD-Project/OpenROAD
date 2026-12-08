@@ -305,15 +305,17 @@ void Opendp::detailedPlacement(const int max_displacement_x,
     negotiation.legalize();
     negotiation.commitNegotiationPosToDpl();
 
-    if (negotiation.numViolations() > 0) {
+    // Authoritative from-scratch check at the API boundary, reused for the
+    // warning, metric, and failure list instead of scanning multiple times.
+    const std::vector<Node*> illegal_nodes = negotiation.getIllegalNodes();
+    if (!illegal_nodes.empty()) {
       logger_->warn(DPL,
                     701,
                     "NegotiationLegalizer did not fully converge. "
                     "Violations remain: {}",
-                    negotiation.numViolations());
+                    illegal_nodes.size());
       logger_->metric("NL__no__converge__final_violations",
-                      negotiation.numViolations());
-      const auto illegal_nodes = negotiation.getIllegalNodes();
+                      illegal_nodes.size());
       // Cap the list; saveFailures keeps the full set for the report file.
       constexpr size_t kMaxIllegalNodesReported = 10;
       const size_t num_reported

@@ -1226,11 +1226,7 @@ int NegotiationLegalizer::numViolations() const
 {
   int count = 0;
   for (int i = 0; std::cmp_less(i, cells_.size()); ++i) {
-    if (cells_[i].fixed) {
-      continue;
-    }
-    const bool legal = isCellDirty(i) ? isCellLegal(i) : cells_[i].legal;
-    if (!legal) {
+    if (!cells_[i].fixed && !isCellLegal(i)) {
       ++count;
     }
   }
@@ -1289,11 +1285,7 @@ std::vector<Node*> NegotiationLegalizer::getIllegalNodes() const
     return illegal;
   }
   for (int i = 0; std::cmp_less(i, cells_.size()); ++i) {
-    if (cells_[i].fixed) {
-      continue;
-    }
-    const bool legal = isCellDirty(i) ? isCellLegal(i) : cells_[i].legal;
-    if (!legal) {
+    if (!cells_[i].fixed && !isCellLegal(i)) {
       if (Node* node = cells_[i].node) {
         illegal.push_back(node);
       }
