@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2019-2025, The OpenROAD Authors
 
+#include <cctype>
+#include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <optional>
+#include <string_view>
 
 #include "parse.h"
 #include "rcx/array1.h"
@@ -73,12 +78,21 @@ bool extSpef::readNodeCoords(uint32_t cpos)
     return false;
   }
 
-  uint32_t id1;
-  uint32_t tokenCnt = _nodeParser->mkWords(_parser->get(1));
-  if (tokenCnt == 2 && _nodeParser->isDigit(1, 0)) {  // internal node
-    id1 = _nodeParser->getInt(0, 1);
-    if (id1 != _tmpNetSpefId) {
-      return false;
+  const char* const node_str = _parser->get(1);
+  const std::string_view node_word(node_str);
+  const char delimiter
+      = spef_header_.delimiter.empty() ? ':' : spef_header_.delimiter[0];
+  const std::optional<size_t> delim_pos
+      = findUnescapedDelimiter(node_word, delimiter);
+  if (delim_pos.has_value() && *delim_pos > 0
+      && *delim_pos + 1 < node_word.size()
+      && std::isdigit(static_cast<unsigned char>(node_word[*delim_pos + 1]))
+             != 0) {  // internal node
+    if (_maxMapId && node_word[0] == '*') {
+      const uint32_t id1 = std::strtoul(node_str + 1, nullptr, 10);
+      if (id1 != _tmpNetSpefId) {
+        return false;
+      }
     }
   }
   uint32_t netId = 0;

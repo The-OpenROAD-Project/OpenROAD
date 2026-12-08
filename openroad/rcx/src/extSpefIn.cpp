@@ -2,10 +2,18 @@
 // Copyright (c) 2019-2025, The OpenROAD Authors
 
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "name.h"
@@ -36,27 +44,117 @@ using utl::RCX;
 
 namespace rcx {
 
+namespace {
+
+// OpenDB names may already contain literal backslash escapes (such as `\/`
+// for escaped hierarchy dividers or `\[`/`\]` from DEF), while `addEscChar`
+// escapes additional SPEF special characters without double-escaping existing
+// sequences. Try exact match first, then progressively unescape.
+template <typename LookupFn>
+auto findWithSpefUnescape(const char* name,
+                          LookupFn&& lookup,
+                          const char hier_delimiter)
+{
+  auto* obj = lookup(name);
+  if (obj != nullptr || std::strchr(name, '\\') == nullptr) {
+    return obj;
+  }
+
+  const std::string keep_db_escapes = std::string(1, hier_delimiter) + "[]\\";
+  const std::string keep_hier_escape(1, hier_delimiter);
+  const std::array<std::string_view, 3> keep_sets
+      = {keep_db_escapes, keep_hier_escape, ""};
+
+  const std::string_view sv(name);
+  std::string prev(sv);
+  for (const std::string_view keep : keep_sets) {
+    std::string candidate = extSpef::unescapeName(sv, keep);
+    if (candidate == prev) {
+      continue;
+    }
+    obj = lookup(candidate.c_str());
+    if (obj != nullptr) {
+      return obj;
+    }
+    prev = std::move(candidate);
+  }
+  return obj;
+}
+
+}  // namespace
+
+std::string extSpef::unescapeName(const std::string_view name,
+                                  const std::string_view keep_escaped)
+{
+  std::string result;
+  result.reserve(name.size());
+  for (size_t i = 0; i < name.size(); ++i) {
+    if (name[i] == '\\' && i + 1 < name.size()) {
+      const char next = name[i + 1];
+      if (keep_escaped.find(next) != std::string_view::npos) {
+        result.push_back('\\');
+      }
+      result.push_back(next);
+      ++i;
+    } else {
+      result.push_back(name[i]);
+    }
+  }
+  return result;
+}
+
+std::string extSpef::replaceDivider(const std::string_view name,
+                                    const char spef_divider,
+                                    const char db_divider)
+{
+  std::string result;
+  result.reserve(name.size());
+  for (size_t i = 0; i < name.size(); ++i) {
+    if (name[i] == '\\' && i + 1 < name.size()) {
+      result.push_back(name[i]);
+      result.push_back(name[i + 1]);
+      ++i;
+    } else if (name[i] == spef_divider) {
+      result.push_back(db_divider);
+    } else {
+      result.push_back(name[i]);
+    }
+  }
+  return result;
+}
+
+std::optional<size_t> extSpef::findUnescapedDelimiter(
+    const std::string_view node_word,
+    const char delimiter)
+{
+  for (size_t i = 0; i < node_word.size(); ++i) {
+    if (node_word[i] == '\\' && i + 1 < node_word.size()) {
+      ++i;
+      continue;
+    }
+    if (node_word[i] == delimiter) {
+      return i;
+    }
+  }
+  return std::nullopt;
+}
+
 dbInst* extSpef::getDbInst(const uint32_t id)
 {
   uint32_t ii = 0;
   const char hierD = _block->getHierarchyDelimiter();
   const char* instName = _spefName;
-  const char* iName;
-  if (!_mMap && spef_header_.divider[0] != hierD) {
-    while (instName[ii] != '\0') {
-      if (instName[ii] == spef_header_.divider[0]) {
-        _nDvdName[ii] = hierD;
-      } else {
-        _nDvdName[ii] = instName[ii];
-      }
-      ii++;
-    }
-    _nDvdName[ii] = '\0';
-    iName = &_nDvdName[0];
-  } else {
-    iName = instName;
+  std::string mapped_divider;
+  const char* iName = instName;
+  if (!_mMap && !spef_header_.divider.empty()
+      && spef_header_.divider[0] != hierD) {
+    mapped_divider = replaceDivider(instName, spef_header_.divider[0], hierD);
+    iName = mapped_divider.c_str();
   }
-  dbInst* inst = _block->findInst(iName);
+  dbInst* inst = findWithSpefUnescape(
+      iName,
+      [this](const char* name) { return _block->findInst(name); },
+      hierD);
   if (inst || !_mMap) {
     if (!inst && _notFoundInst->getDataId(iName, 1, 0) == 0) {
       _unmatchedSpefInst++;
@@ -155,7 +253,13 @@ uint32_t extSpef::getITermId(const uint32_t id, const char* name)
     return 0;
   }
   inst->setUserFlag1();
-  dbITerm* iterm = inst->findITerm(name);
+  dbITerm* iterm = findWithSpefUnescape(
+      name,
+      [inst](const char* candidate) { return inst->findITerm(candidate); },
+      _block->getHierarchyDelimiter());
+  if (!iterm) {
+    return 0;
+  }
   return iterm->getId();
 }
 
@@ -165,7 +269,10 @@ uint32_t extSpef::getBTermId(const char* name)
     return 1;
   }
 
-  dbBTerm* bterm = _block->findBTerm(name);
+  dbBTerm* bterm = findWithSpefUnescape(
+      name,
+      [this](const char* candidate) { return _block->findBTerm(candidate); },
+      _block->getHierarchyDelimiter());
   if (!bterm) {
     logger_->error(RCX, 259, "Can't find bterm {} in db.", name);
   }
@@ -479,30 +586,39 @@ uint32_t extSpef::getCapNodeId(const char* nodeWord,
       addNewCapIdOnCapTable(nodeWord, capId);
     }
   }
-  const uint32_t tokenCnt = _nodeParser->mkWords(nodeWord);
+  const std::string_view node_sv(nodeWord);
+  const char delimiter
+      = spef_header_.delimiter.empty() ? ':' : spef_header_.delimiter[0];
+  const std::optional<size_t> delim_pos
+      = findUnescapedDelimiter(node_sv, delimiter);
 
   dbNet* net = nullptr;
   dbNet* cornerNet = nullptr;
-  if (tokenCnt == 2)  // iterm or internal node
+  if (delim_pos.has_value() && *delim_pos > 0
+      && *delim_pos + 1 < node_sv.size())  // iterm or internal node
   {
-    uint32_t id1;
-    if (_maxMapId) {
-      id1 = _nodeParser->getInt(0, 1);
+    const std::string lhs(node_sv.substr(0, *delim_pos));
+    const std::string rhs(node_sv.substr(*delim_pos + 1));
+    const char* const prev_spef_name = _spefName;
+
+    uint32_t id1 = 0;
+    if (_maxMapId && lhs[0] == '*') {
+      id1 = std::strtoul(lhs.c_str() + 1, nullptr, 10);
       _spefName = _nameMapTable->geti(id1);
     } else {
-      id1 = 0;
-      _spefName = _nodeParser->get(0);
+      _spefName = lhs.c_str();
     }
 
-    if (_nodeParser->isDigit(1, 0)) {  // internal node
+    if (std::isdigit(static_cast<unsigned char>(rhs[0]))
+        != 0) {  // internal node
       net = getDbNet(netId, id1);
-      if (_cornerBlock != _block) {
+      if (net != nullptr && _cornerBlock != _block) {
         cornerNet = dbNet::getNet(_cornerBlock, net->getId());
       } else {
         cornerNet = net;
       }
 
-      uint32_t nodeId = _nodeParser->getInt(1, 0);
+      const uint32_t nodeId = std::strtoul(rhs.c_str(), nullptr, 10);
 
       if (!_testParsing && !_diff) {
         capId = getCapIdFromCapTable(nodeWord);
@@ -521,9 +637,9 @@ uint32_t extSpef::getCapNodeId(const char* nodeWord,
         }
       }
     } else {  // iterm
-      char* termName = _nodeParser->get(1);
-      uint32_t termId = getITermId(id1, termName);
+      const uint32_t termId = getITermId(id1, rhs.c_str());
       if (!termId) {
+        _spefName = prev_spef_name;
         return 0;
       }
 
@@ -579,13 +695,14 @@ uint32_t extSpef::getCapNodeId(const char* nodeWord,
         }
       }
     }
+    _spefName = prev_spef_name;
   } else {  // Port
     uint32_t btermId = 0;
-    if (_nodeParser->get(0)[0] == '*') {  // mapped port
-      const uint32_t id = _nodeParser->getInt(0, 1);
+    if (nodeWord[0] == '*') {  // mapped port
+      const uint32_t id = std::strtoul(nodeWord + 1, nullptr, 10);
       btermId = getMappedBTermId(id);
     } else {
-      btermId = getBTermId(_nodeParser->get(0));
+      btermId = getBTermId(nodeWord);
     }
     if (!_testParsing) {
       dbBTerm* bterm = dbBTerm::getBTerm(_block, btermId);
@@ -723,24 +840,15 @@ dbNet* extSpef::getDbNet(uint32_t* id, const uint32_t spefId)
 
   const char hierD = _block->getHierarchyDelimiter();
   const char* netName = _spefName;
-  const char* nName;
-  if (!_mMap && spef_header_.divider[0] != hierD) {
-    uint32_t ii = 0;
-    while (netName[ii] != '\0') {
-      if (netName[ii] == spef_header_.divider[0]) {
-        _nDvdName[ii] = hierD;
-      } else {
-        _nDvdName[ii] = netName[ii];
-      }
-      ii++;
-    }
-    _nDvdName[ii] = '\0';
-    nName = &_nDvdName[0];
-  } else {
-    nName = netName;
+  std::string mapped_divider;
+  const char* nName = netName;
+  if (!_mMap && !spef_header_.divider.empty()
+      && spef_header_.divider[0] != hierD) {
+    mapped_divider = replaceDivider(netName, spef_header_.divider[0], hierD);
+    nName = mapped_divider.c_str();
   }
-  dbNet* net;
-  net = _block->findNet(nName);
+  dbNet* net = findWithSpefUnescape(
+      nName, [this](const char* name) { return _block->findNet(name); }, hierD);
   if (!_mMap || net) {
     if (!net) {
       logger_->warn(RCX, 77, "Spef net {} not found in db.", netName);

@@ -3,10 +3,13 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "odb/db.h"
@@ -55,6 +58,22 @@ class extSpef
 
   static ScaleFactors computeScaleFactors(const std::string& capacitance_unit,
                                           const std::string& resistance_unit);
+
+  // Unescape SPEF backslash escapes while preserving escapes for characters in
+  // keep_escaped (such as OpenDB-native `\/` or `\[`/`\]`).
+  static std::string unescapeName(std::string_view name,
+                                  std::string_view keep_escaped = "");
+
+  // Translate unescaped SPEF hierarchy dividers to db_divider while leaving
+  // backslash-escaped characters intact.
+  static std::string replaceDivider(std::string_view name,
+                                    char spef_divider,
+                                    char db_divider);
+
+  // Return the index of the first unescaped delimiter in node_word.
+  static std::optional<size_t> findUnescapedDelimiter(
+      std::string_view node_word,
+      char delimiter);
 
   void reinit();
   bool setOutSpef(const char* filename);
@@ -412,7 +431,6 @@ class extSpef
   bool _noPorts = false;
   bool _keep_loaded_corner = false;
   char _mMapName[2000]{};
-  char _nDvdName[2000]{};
   bool _inputNet = false;
 
   NameTable* _notFoundInst = nullptr;
