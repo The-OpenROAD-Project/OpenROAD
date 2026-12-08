@@ -169,7 +169,7 @@ export class TclCompleter {
         // positions the server returns files; anything past the first word
         // in the current bracketed segment must round-trip.
         const head = line.substring(0, wordStart);
-        const atCommandPosition = /^[\s\[]*$/.test(head);
+        const atCommandPosition = /^[\s[]*$/.test(head);
 
         if (isCommand && atCommandPosition && this._commandCache) {
             const lp = prefix.toLowerCase();

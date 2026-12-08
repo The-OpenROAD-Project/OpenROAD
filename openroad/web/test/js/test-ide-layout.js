@@ -5,8 +5,7 @@ import './setup-dom.js';
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    GridLayoutManager, IdePaneElement, IdeSplitterElement, IdeTabElement,
-    TabIcon, COMPONENT_CONFIG
+    GridLayoutManager, TabIcon, COMPONENT_CONFIG
 } from '../../src/grid-layout.js';
 
 const PointerEvt = window.PointerEvent || window.MouseEvent;

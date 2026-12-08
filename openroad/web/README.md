@@ -778,6 +778,11 @@ There are a set of regression tests in `./test`.
 bazelisk test //openroad/web/test/...
 ```
 
+`//openroad/web/test:eslint_test` lints the viewer's sources, the tests, and
+`esbuild.config.mjs` with the rules in `eslint.config.mjs`, and is also part of
+`bazelisk test //:lint_test`. ESLint is a `devDependency` in `package.json`, so
+the bundle leaves it out.
+
 ## License
 
 BSD 3-Clause License. See [LICENSE](../../LICENSE) file.

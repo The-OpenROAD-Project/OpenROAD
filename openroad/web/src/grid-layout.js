@@ -1094,7 +1094,7 @@ export class GridLayoutManager extends EventEmitter {
             localStorage.removeItem('or_ide_layout');
         } catch (_) {}
 
-        for (const [paneName, cfg] of Object.entries(SPLITTER_CONFIG)) {
+        for (const cfg of Object.values(SPLITTER_CONFIG)) {
             this.containerEl.style.setProperty(cfg.cssVar, `${cfg.defaultSize}px`);
         }
 
@@ -1372,9 +1372,6 @@ export class GridLayoutManager extends EventEmitter {
                 if (this.isComponentActive(comp)) {
                     comp.container.fire('resize');
                 }
-            }
-            if (typeof app !== 'undefined' && app && app.map) {
-                app.map.invalidateSize({ animate: false });
             }
             // Internal changes notify components directly. Emitting a window
             // resize here would feed back through its updateSize() listener.

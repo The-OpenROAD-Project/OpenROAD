@@ -1109,15 +1109,6 @@ function create3DViewerWidget(container) {
     app.threeDViewerWidget = new ThreeDViewerWidget(container, app);
 }
 
-function createStubPanel(container, title, description) {
-    const el = document.createElement('div');
-    el.className = 'stub-panel';
-    el.innerHTML =
-        `<div class="stub-title">${title}</div>` +
-        `<div class="stub-desc">${description}</div>`;
-    container.element.appendChild(el);
-}
-
 // ─── Layout Configuration ───────────────────────────────────────────────────
 
 const kHeaderHeight = 28;

@@ -101,7 +101,7 @@ describe('applyDisplayStateEntries', () => {
             or_font_family: 'monospace',
             or_font_scale: '125',
         };
-        const { dom, mod } = await loadDisplayState();
+        const { mod } = await loadDisplayState();
         mod.applyDisplayStateEntries(all);
         assert.deepEqual(mod.serializeDisplayState().entries, all);
         // And clearing everything really clears both stores.
@@ -149,7 +149,7 @@ describe('applyDisplayStateEntries', () => {
 
     // Same guard, delimiter case.
     it('drops values carrying cookie delimiters', async () => {
-        const { dom, mod, getCookie } = await loadDisplayState();
+        const { mod, getCookie } = await loadDisplayState();
         mod.applyDisplayStateEntries({
             or_bg_color: '#fff; Domain=evil.test',
             or_theme: 'dark\r\nSet-Cookie: x=y',
