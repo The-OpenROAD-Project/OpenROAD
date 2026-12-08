@@ -6180,6 +6180,8 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
   // strip it. Capture it here (before the cutting-plane loop) so
   // restore_pin_latency can re-apply it afterwards.
   std::vector<bool> orig_pin_propagated(ck_pins.size(), false);
+  std::vector<bool> pin_at_applied(ck_pins.size(), false);
+  std::vector<bool> pin_modified(ck_pins.size(), false);
   for (int i = 0; i < static_cast<int>(ck_pins.size()); ++i) {
     // Read the raw SDC annotation (the source of truth setClockLatency
     // strips), not Sta::isPropagatedClock, which queries the derived clock
@@ -6220,6 +6222,7 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
       sdc->clockLatency(ck_clocks[i], rf_rise, mm_max, val, exists);
     }
     initial_latency[i] = val;
+    bool already_at_initial = !orig_pin_propagated[i];
     for (const sta::RiseFall* rf : sta::RiseFall::range()) {
       for (const sta::MinMax* mm : sta::MinMax::range()) {
         float lat = 0.0f;
@@ -6227,8 +6230,25 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
         sdc->clockLatency(ck_clocks[i], ck_pins[i], rf, mm, lat, lat_exists);
         orig_pin_latency_set[i][rf->index()][mm->index()] = lat_exists;
         orig_pin_latency[i][rf->index()][mm->index()] = lat;
+        if (already_at_initial) {
+          float any_lat = 0.0f;
+          bool any_exists = false;
+          sdc->clockLatency(nullptr, ck_pins[i], rf, mm, any_lat, any_exists);
+          if (any_exists) {
+            already_at_initial = false;
+          } else if (lat_exists) {
+            already_at_initial = (lat == initial_latency[i]);
+          } else {
+            float clk_lat = 0.0f;
+            bool clk_exists = false;
+            sdc->clockLatency(ck_clocks[i], rf, mm, clk_lat, clk_exists);
+            already_at_initial
+                = ((clk_exists ? clk_lat : 0.0f) == initial_latency[i]);
+          }
+        }
       }
     }
+    pin_at_applied[i] = already_at_initial;
   }
 
   // 4. Cutting-plane iteration.
@@ -6327,16 +6347,26 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
       "----");
 
   int total_skipped_slack = 0;
-  for (int iter = 0; iter < max_iters; ++iter) {
-    // a/b: apply current_t and refresh STA.
+  std::vector<float> applied_t(ck_pins.size(), 0.0f);
+  auto apply_latencies = [&](const std::vector<float>& ts) {
     for (int i = 0; i < static_cast<int>(ck_pins.size()); ++i) {
-      sta_->setClockLatency(ck_clocks[i],
-                            const_cast<sta::Pin*>(ck_pins[i]),
-                            sta::RiseFallBoth::riseFall(),
-                            sta::MinMaxAll::all(),
-                            initial_latency[i] + current_t[i],
-                            sdc);
+      const float ti = ts.empty() ? 0.0f : ts[i];
+      if (!pin_at_applied[i] || ti != applied_t[i]) {
+        sta_->setClockLatency(ck_clocks[i],
+                              const_cast<sta::Pin*>(ck_pins[i]),
+                              sta::RiseFallBoth::riseFall(),
+                              sta::MinMaxAll::all(),
+                              initial_latency[i] + ti,
+                              sdc);
+        applied_t[i] = ti;
+        pin_at_applied[i] = true;
+        pin_modified[i] = true;
+      }
     }
+  };
+  for (int iter = 0; iter < max_iters; ++iter) {
+    // a/b: apply changed latencies and refresh STA.
+    apply_latencies(current_t);
     sta_->findRequireds();
 
     // Pre-iter STA state. Used both for the slack filter in this
@@ -6538,12 +6568,26 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
     const sta::MinMax* hold_mm = sta::MinMax::min();
     sta::VertexSet& endpoints = sta_->search()->endpoints();
     for (sta::Vertex* end : endpoints) {
-      // Sta::slack runs findRequired(vertex) first — call it before
-      // creating any VertexPathIterator on this vertex (mid-iteration it
-      // invalidates the path table) and cache the worst slacks for the
-      // genuineness filter in record_path.
-      const sta::Slack worst_setup = sta_->slack(end, setup_mm);
-      const sta::Slack worst_hold = sta_->slack(end, hold_mm);
+      // Required times are already current from sta_->findRequireds() above.
+      // Scan stored paths directly to cache worst setup/hold slack for the
+      // genuineness filter without redundant Sta::slack() / SceneSet overhead.
+      sta::Slack worst_setup = sta::MinMax::min()->initValue();
+      sta::Slack worst_hold = sta::MinMax::min()->initValue();
+      {
+        sta::VertexPathIterator pit(end, this);
+        while (pit.hasNext()) {
+          const sta::Path* path = pit.next();
+          const sta::Slack s = path->slack(this);
+          if (path->minMax(this) == setup_mm) {
+            if (sta::delayLess(s, worst_setup, this)) {
+              worst_setup = s;
+            }
+          } else if (path->minMax(this) == hold_mm
+                     && sta::delayLess(s, worst_hold, this)) {
+            worst_hold = s;
+          }
+        }
+      }
       endpoint_worst_slack[end] = {worst_setup, worst_hold};
       for (const sta::RiseFall* rf : sta::RiseFall::range()) {
         sta::VertexPathIterator pit_setup(end, rf, setup_mm, this);
@@ -6650,6 +6694,9 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
   // clock-agnostic pin latency survives removeClockLatency, so re-applying it
   // would duplicate the original as a clock-specific annotation.
   auto restore_pin_latency = [&](int i) {
+    if (!pin_modified[i]) {
+      return;
+    }
     sta_->removeClockLatency(ck_clocks[i], ck_pins[i], sdc);
     // Restore the per-clock annotated latencies first. A pin can be propagated
     // and still carry a clock-specific set_clock_latency: setPropagatedClock
@@ -6725,15 +6772,7 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
   // target). Keep whichever measures better, hold first, then WNS, then
   // TNS.
   auto apply_schedule = [&](const std::vector<float>& ts) {
-    for (int i = 0; i < static_cast<int>(ck_pins.size()); ++i) {
-      const float ti = ts.empty() ? 0.0f : ts[i];
-      sta_->setClockLatency(ck_clocks[i],
-                            const_cast<sta::Pin*>(ck_pins[i]),
-                            sta::RiseFallBoth::riseFall(),
-                            sta::MinMaxAll::all(),
-                            initial_latency[i] + ti,
-                            sdc);
-    }
+    apply_latencies(ts);
     sta_->findRequireds();
   };
   struct StaMetrics
@@ -6792,16 +6831,7 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
   // left the latencies at current_t from the last iteration's apply
   // step; we want the final_t values now, which equal current_t since
   // we copy final_t = result.t at end of each non-failing iter).
-  for (int i = 0; i < static_cast<int>(ck_pins.size()); ++i) {
-    const float ti = final_t.empty() ? 0.0f : final_t[i];
-    sta_->setClockLatency(ck_clocks[i],
-                          const_cast<sta::Pin*>(ck_pins[i]),
-                          sta::RiseFallBoth::riseFall(),
-                          sta::MinMaxAll::all(),
-                          initial_latency[i] + ti,
-                          sdc);
-  }
-  sta_->findRequireds();
+  apply_schedule(final_t);
   const float final_sta_wns
       = static_cast<float>(sta_->worstSlack(sta::MinMax::max()));
   const float final_sta_tns
@@ -6887,10 +6917,8 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
       n_emitted++;
     }
   }
-  // Refresh STA so downstream commands (and any subsequent
-  // report_wns / report_tns the user runs) see the emitted state, not
-  // the cutting-plane's last intermediate.
-  sta_->findRequireds();
+  // Restoring latencies above already invalidated affected STA vertices, so
+  // downstream STA queries update lazily without an eager full required BFS.
 
   logger_->info(
       utl::RSZ,
