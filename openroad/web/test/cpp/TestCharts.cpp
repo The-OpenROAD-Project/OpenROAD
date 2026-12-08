@@ -3,7 +3,7 @@
 
 #include <cmath>
 #include <cstdint>
-#include <limits>
+#include <optional>
 
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
@@ -346,15 +346,15 @@ class SlackHistogramGroupsTest : public tst::Nangate45Fixture
     return sum;
   }
 
-  // Lower edge of the first non-empty bin; NaN when there is none.
-  static float binLower(const SlackHistogramResult& h)
+  // Lower edge of the first non-empty bin; nullopt when there is none.
+  static std::optional<float> binLower(const SlackHistogramResult& h)
   {
     for (const SlackHistogramBin& bin : h.bins) {
       if (bin.count > 0) {
         return bin.lower;
       }
     }
-    return std::numeric_limits<float>::quiet_NaN();
+    return std::nullopt;
   }
 
   sta::dbNetwork* network_ = nullptr;
@@ -435,13 +435,16 @@ TEST_F(SlackHistogramGroupsTest, FilteredHistogramFollowsInputDelayChange)
 {
   sta_->updateTiming(false);  // up to date before the change
   TimingReport report(sta_.get());
-  const float before = binLower(report.getSlackHistogram(true, "", {"i2r"}));
+  const std::optional<float> before
+      = binLower(report.getSlackHistogram(true, "", {"i2r"}));
+  ASSERT_TRUE(before);
 
   // Down from 0.8 ns, so the in2reg slack grows.
   setInputDelay(0.1f);
-  const float after = binLower(report.getSlackHistogram(true, "", {"i2r"}));
-
-  EXPECT_GT(after, before);
+  const std::optional<float> after
+      = binLower(report.getSlackHistogram(true, "", {"i2r"}));
+  ASSERT_TRUE(after);
+  EXPECT_GT(*after, *before);
 }
 
 TEST_F(SlackHistogramGroupsTest, FilteredHistogramSeesNewGroupPath)
