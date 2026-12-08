@@ -10,19 +10,20 @@
 # approve or block a PR. The PR branch is only read, never built or executed,
 # and review guidance (AGENTS.md, .agents/skills) is read from the base branch.
 name: OpenROAD Review
-
 on:
   pull_request_target:
-    types: [opened, reopened, ready_for_review]
+    types:
+      - opened
+      - reopened
+      - ready_for_review
   issue_comment:
-    types: [created]
-
+    types:
+      - created
 permissions:
   contents: read
   pull-requests: write
   checks: write
   issues: write
-
 jobs:
   review:
     if: >-
