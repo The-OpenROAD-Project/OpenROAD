@@ -520,7 +520,7 @@ export class DragController {
 
     start(e, isVertical = true) {
         e.preventDefault();
-        try { this.host.setPointerCapture(e.pointerId); } catch (_) {}
+        try { this.host.setPointerCapture(e.pointerId); } catch (_) { /* not an active pointer */ }
         this.isDragging = true;
         this.host.classList.add('dragging');
         if (document.body) {
@@ -540,7 +540,7 @@ export class DragController {
         }, { signal });
 
         const endHandler = (ev) => {
-            try { this.host.releasePointerCapture(e.pointerId); } catch (_) {}
+            try { this.host.releasePointerCapture(e.pointerId); } catch (_) { /* not an active pointer */ }
             this.stop(isVertical);
             this.options.onEnd?.({ event: ev });
         };
@@ -1092,7 +1092,7 @@ export class GridLayoutManager extends EventEmitter {
     resetLayout() {
         try {
             localStorage.removeItem('or_ide_layout');
-        } catch (_) {}
+        } catch (_) { /* storage unavailable */ }
 
         for (const cfg of Object.values(SPLITTER_CONFIG)) {
             this.containerEl.style.setProperty(cfg.cssVar, `${cfg.defaultSize}px`);
@@ -1143,7 +1143,7 @@ export class GridLayoutManager extends EventEmitter {
         try {
             const raw = localStorage.getItem('or_ide_layout');
             if (raw) savedState = JSON.parse(raw);
-        } catch (_) {}
+        } catch (_) { /* no storage or bad JSON: default layout */ }
 
         if (savedState) {
             if (savedState.leftWidth) {
@@ -1285,7 +1285,7 @@ export class GridLayoutManager extends EventEmitter {
 
         try {
             comp.tabEl.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
-        } catch (_) {}
+        } catch (_) { /* scrolling the tab into view is cosmetic */ }
 
         this.notifyResize();
         this.emit('stateChanged');
@@ -1356,7 +1356,7 @@ export class GridLayoutManager extends EventEmitter {
         };
         try {
             localStorage.setItem('or_ide_layout', JSON.stringify(state));
-        } catch (_) {}
+        } catch (_) { /* storage unavailable or full */ }
         return state;
     }
 

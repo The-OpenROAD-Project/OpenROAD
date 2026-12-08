@@ -12,7 +12,6 @@ export default [
     {
         languageOptions: { ecmaVersion: 2022, sourceType: 'module' },
         rules: {
-            'no-empty': ['error', { allowEmptyCatch: true }],
             'no-unused-vars': ['error', { args: 'none', caughtErrors: 'none' }],
         },
     },
