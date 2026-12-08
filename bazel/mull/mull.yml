@@ -1,0 +1,21 @@
+mutators:
+  - cxx_add_to_sub
+  - cxx_sub_to_add
+  - cxx_mul_to_div
+  - cxx_div_to_mul
+  - cxx_eq_to_ne
+  - cxx_ne_to_eq
+  - cxx_lt_to_le
+  - cxx_le_to_lt
+  - cxx_gt_to_ge
+  - cxx_ge_to_gt
+# Mull's AST junk detector re-parses each TU with -fsyntax-only using the flags
+# recorded by -grecord-command-line (which include Bazel's -c).
+compilerFlags:
+  - -Qunused-arguments
+excludePaths:
+  - external/.*
+  - bazel-out/.*
+  - third_party/.*
+  - .*_test\.cc$
+  - .*_test\.cpp$

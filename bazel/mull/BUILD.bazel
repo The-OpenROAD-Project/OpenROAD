@@ -1,0 +1,119 @@
+# SPDX-License-Identifier: BSD-3-Clause
+load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_import", "cc_library", "cc_test")
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load(":mull_toolchain.bzl", "mull_cc_toolchains")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["mull.yml"])
+
+bool_flag(
+    name = "enable",
+    build_setting_default = False,
+)
+
+config_setting(
+    name = "mull_enabled",
+    flag_values = {":enable": "true"},
+)
+
+_MULL_PLATFORM = [
+    "@platforms//cpu:x86_64",
+    "@platforms//os:linux",
+]
+
+cc_import(
+    name = "clang_tooling",
+    static_library = "@mull_llvm//:lib/libclangTooling.a",
+    tags = ["manual"],
+    target_compatible_with = _MULL_PLATFORM,
+)
+
+cc_library(
+    name = "libmull",
+    srcs = ["@mull//:libmull_srcs"],
+    copts = [
+        "-fno-rtti",
+        "-w",
+    ],
+    tags = ["manual"],
+    target_compatible_with = _MULL_PLATFORM,
+    # Link order matters: :bridge (Rust side) must precede the C++ cxx-bridge
+    # archive so cxxbridge1 symbols resolve into mull_ir_frontend.so.
+    deps = [
+        # do not sort
+        ":clang_tooling",
+        "@mull//:mull_headers",
+        "@mull//rust/mull-cxx-bridge:bridge",
+        "@mull//rust/mull-cxx-bridge",
+        "@mull_irm//:irm",
+        "@mull_llvm//:clang_headers",
+        "@sqlite3",
+    ],
+    alwayslink = True,
+)
+
+cc_binary(
+    name = "mull_ir_frontend.so",
+    srcs = ["@mull//:ir_frontend_srcs"],
+    copts = [
+        "-fno-rtti",
+        "-w",
+    ],
+    linkopts = ["-Wl,--allow-shlib-undefined"],
+    linkshared = True,
+    linkstatic = True,
+    tags = ["manual"],
+    target_compatible_with = _MULL_PLATFORM,
+    deps = [
+        # do not sort
+        ":libmull",
+        "@mull//rust/mull-cxx-bridge:bridge",
+        "@mull//rust/mull-cxx-bridge",
+        "@mull_llvm//:clang_headers",
+    ],
+)
+
+alias(
+    name = "mull_runner",
+    actual = "@mull//rust/mull-tools:mull-runner",
+    tags = ["manual"],
+)
+
+sh_binary(
+    name = "mull_runner_wrapper",
+    srcs = ["mull_runner_wrapper.sh"],
+    data = [
+        ":mull.yml",
+        ":mull_runner",
+    ],
+    tags = ["manual"],
+    target_compatible_with = _MULL_PLATFORM,
+    deps = ["@bazel_tools//tools/bash/runfiles"],
+)
+
+mull_cc_toolchains(
+    name = "mull_cc_toolchain",
+    config = ":mull.yml",
+    enable_setting = ":mull_enabled",
+    plugin = ":mull_ir_frontend.so",
+)
+
+# Plain C++ smoke test (zero Mull flags in BUILD; instrumented automatically
+# by //bazel/mull:mull_cc_toolchain under --config=mull).
+cc_library(
+    name = "mull_smoke_lib",
+    srcs = ["smoke_math.cc"],
+    hdrs = ["smoke_math.h"],
+)
+
+cc_test(
+    name = "mull_smoke_test",
+    srcs = ["smoke_math_test.cc"],
+    deps = [
+        ":mull_smoke_lib",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
