@@ -1112,8 +1112,10 @@ constexpr std::array kCoreDrcChecks = std::to_array<CoreDrcCheck>({
       return drc.checkEdgeSpacing(cell, x, y, orient);
     },
 });
-static_assert(kCoreDrcChecks.size() == PlacementDRC::kNumCoreDrcChecks);
 }  // namespace
+
+const int PlacementDRC::kNumCoreDrcChecks
+    = static_cast<int>(kCoreDrcChecks.size());
 
 int PlacementDRC::countDRCViolations(const Node* cell,
                                      const GridX x,

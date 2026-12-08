@@ -85,7 +85,7 @@ class PlacementDRC
 
   // Number of core DRC checks counted by countDRCViolations when
   // include_fixed_supply_vias is false.
-  static constexpr int kNumCoreDrcChecks = 4;
+  static const int kNumCoreDrcChecks;
 
   // Count the number of DRC check categories that fail (0-5)
   int countDRCViolations(const Node* cell) const;
