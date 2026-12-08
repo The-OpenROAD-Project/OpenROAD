@@ -1,10 +1,21 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2025-2025, The OpenROAD Authors
 
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_python//python:defs.bzl", "py_test")
 load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
+
+cc_test(
+    name = "TestWriteDb",
+    srcs = ["TestWriteDb.cpp"],
+    deps = [
+        "//:openroad_lib",
+        "//:ord",
+        "@googletest//:gtest",
+    ],
+)
 
 # --- Downstream API surface tests ---
 # Verify visibility labels and dev_dependency markers by inspecting
@@ -138,7 +149,6 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-# From CMakeLists.txt or_integration_tests(TESTS
 PASSFAIL_TESTS = [
     "cmd_file_error",
     "commands_without_load",
@@ -153,6 +163,7 @@ COMPULSORY_TESTS = [
     "get_core_die_areas",
     "ord_tclsh_completion",
     "place_inst",
+    "report_fmax_metric_virtual_clock",
     "upf_test",
     "write_db",
 ] + PASSFAIL_TESTS
@@ -168,10 +179,7 @@ PYTHON_TESTS = [
 # The local Bazel OpenROAD workflow for a quick smoketest
 # is to run, in the relevant folder:
 #
-# "bazel test -c opt ..."
-#
-# Now, or_integration_tests() in CMakeLists.txt do not list
-# BIG_TESTS below.
+# "bazelisk test -c opt ..."
 #
 # By marking the tests tags=["manual"],
 # the tests are available, but have to be invoked
@@ -208,7 +216,7 @@ BIG_TESTS = [
         check_log = False if test_name in PASSFAIL_TESTS + BIG_TESTS else True,
         check_metrics = True if test_name in BIG_TESTS else False,
         check_passfail = True if test_name in PASSFAIL_TESTS else False,
-        data = ["//src/odb/test:design_odb_data"] if test_name == "two_designs" else [],
+        data = ["//openroad/odb/test:design_odb_data"] if test_name == "two_designs" else [],
         tags = ["manual"] if test_name in BIG_TESTS else [],
     )
     for test_name in COMPULSORY_TESTS + PYTHON_TESTS + BIG_TESTS

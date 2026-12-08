@@ -4,7 +4,7 @@
 ## Copyright (c) 2021-2026, The OpenROAD Authors
 
 # Usage:
-# cd src/<tool>
+# cd openroad/<tool>
 # ../../etc/FindMessages.py > messages.txt
 
 import argparse
@@ -76,6 +76,25 @@ warn_regexp_tcl = re.compile(
 )
 
 
+# Files scanned for logger calls. .inc files are C++ textually included into
+# a translation unit, e.g. odb's dbTable.inc. test/regression.bzl's
+# _MESSAGE_SRC_EXTENSIONS lists the same extensions for the Bazel
+# messages_txt targets.
+source_file_extensions = (
+    ".c",
+    ".cc",
+    ".cpp",
+    ".cxx",
+    ".h",
+    ".hh",
+    ".i",
+    ".inc",
+    ".ll",
+    ".tcl",
+    ".yy",
+)
+
+
 def scan_file(path, file_name, msgs):
     # Grab the file contents as a single string
     with open(os.path.join(path, file_name), encoding="utf-8") as file_handle:
@@ -109,7 +128,7 @@ def scan_file(path, file_name, msgs):
 
 def scan_dir(path, files, msgs):
     for file_name in files:
-        if re.search(r"\.(c|cc|cpp|cxx|h|hh|yy|ll|i|tcl)$", file_name):
+        if file_name.endswith(source_file_extensions):
             scan_file(path, file_name, msgs)
 
 
@@ -149,7 +168,7 @@ def main():
         for f in args.files:
             path = os.path.dirname(f) or "."
             name = os.path.basename(f)
-            if re.search(r"\.(c|cc|cpp|cxx|h|hh|yy|ll|i|tcl)$", name):
+            if name.endswith(source_file_extensions):
                 scan_file(path, name, msgs)
     elif args.local:  # no recursion
         files = [

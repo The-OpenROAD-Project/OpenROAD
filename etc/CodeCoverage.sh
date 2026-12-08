@@ -6,69 +6,67 @@ cd "$(dirname $(readlink -f $0))/../"
 
 _help() {
     cat <<EOF
-usage: $0 [dynamic|test]
-       $0 static <TOKEN>
-       $0 static-bazel <TOKEN>
+usage: $0 static <TOKEN>
        $0 upload <TOKEN> [VERSION]
+       $0 test
+
+  static <TOKEN>            Capture a Coverity build of //:openroad with
+                            Bazel and upload it. static-bazel is an alias.
+                            COVERITY_CC selects the host clang that records
+                            the commands (default /usr/lib/llvm-18/bin/clang).
+                            COVERITY_JOBS limits the replay processes
+                            (default: the CPU count).
+  upload <TOKEN> [VERSION]  Upload an existing openroad.tgz capture.
+  test                      Run the tests for this script.
+
+For line coverage, run: bazelisk coverage --config=coverage <targets>
 
 EOF
     exit "${1:-1}"
 }
 
-_lcov() {
-    ctest --test-dir build -j $(nproc)
-
-    # sta has a private test suite
-    # drt's gr is not in use
-    mkdir -p coverage-output
-    lcov \
-        --capture \
-        --directory ./build \
-        --exclude "/usr/include/*" \
-        --exclude "/opt/*" \
-        --exclude "/usr/lib/*" \
-        --exclude "/usr/local/*" \
-        --exclude "*/.local/*" \
-        --exclude "*build*" \
-        --exclude "*/third-party/*" \
-        --exclude "*/sta/*" \
-        --exclude "*/test/*" \
-        --exclude "*/drt/src/gr/*" \
-        --exclude "*/drt/src/db/grObj/*" \
-        --output-file ./coverage-output/main_coverage.info
-
-    genhtml ./coverage-output/main_coverage.info \
-        --output-directory ./coverage-output \
-        --ignore-errors source
-
-}
-
-_coverity_cmake() {
-    cmakeOptions=""
-    if [[ -f "/etc/openroad_deps_prefixes.txt" ]]; then
-        cmakeOptions="$(cat "/etc/openroad_deps_prefixes.txt")"
-    fi
-    cmake ${cmakeOptions} -B build .
-    # compile abc before calling cov-build to exclude from analysis.
-    # Coverity fails to process abc code due to -fpermissive flag.
-    cmake --build build -j $(nproc) --target abc
-    cov-build --dir cov-int cmake --build build -j $(nproc)
-}
-
 _coverity_bazel() {
-    # Coverity captures compiler invocations, so cached or sandboxed Bazel
-    # actions can make the capture incomplete. Clear the local action cache,
-    # disable the persistent action caches, and execute spawns locally.
-    bazelisk clean
-    cov-build --dir cov-int --bazel bazelisk build \
-        --spawn_strategy=local \
-        --remote_cache= \
-        --disk_cache= \
-        --noremote_accept_cached \
-        --noremote_upload_local_results \
-        --jobs=$(nproc) \
+    # cov-build --bazel loads @rules_coverity from the Coverity install. The
+    # helper extracts it, fixes it for Bazel 9, and prints the flags that make
+    # it visible. A failed helper stops the script through the assignment.
+    local cov_build cov_root rules_dir rules_flags flag
+    cov_build=$(command -v cov-build) || {
+        echo "cov-build is not on PATH." >&2
+        exit 1
+    }
+    cov_root=$(dirname "$(dirname "$(readlink -f "${cov_build}")")")
+    rules_dir=$(mktemp -d)
+    rules_flags=$(python3 etc/coverity_bazel_rules.py "${cov_root}" "${rules_dir}")
+    local -a rules_args=()
+    while IFS= read -r flag; do
+        rules_args+=("${flag}")
+    done <<< "${rules_flags}"
+
+    # The aspect records every compile command, and cov-build replays them
+    # with cov-emit after Bazel finishes. Nothing compiles natively, so the
+    # build keeps its normal caches. The aspect only follows deps, so the
+    # target is the cc_binary, not the stamped wrapper.
+    #
+    # cov-emit cannot parse the headers of the hermetic clang and libc++, so
+    # the capture records the commands of a host compiler that Coverity
+    # supports. Header parsing and the layering check add commands and
+    # module errors that cov-emit cannot handle, so the capture turns them
+    # off. The host compiler warns on flags that the hermetic one accepts.
+    local cc="${COVERITY_CC:-/usr/lib/llvm-18/bin/clang}"
+    # cov-build replays with one process per host CPU, which ignores a
+    # container CPU limit, and 48 replay processes need more than 64 GiB.
+    local jobs="${COVERITY_JOBS:-$(getconf _NPROCESSORS_ONLN)}"
+    cov-build --dir cov-int "--replay-processes=${jobs}" --bazel bazelisk build \
+        "${rules_args[@]}" \
+        --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0 \
+        "--repo_env=CC=${cc}" \
+        "--repo_env=CXX=${cc}++" \
+        --extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all \
+        --features=-parse_headers \
+        --features=-layering_check \
+        --config=no-werror \
         --//:platform=cli \
-        -- //:openroad
+        -- //:openroad_unstamped
 }
 
 _coverity_capture() {
@@ -182,13 +180,17 @@ _coverity_upload() {
 
 token=""
 
-target="${1:-dynamic}"
+if [[ $# -lt 1 ]]; then
+    _help
+fi
+
+target="${1}"
 case "${target}" in
-    dynamic )
-        _lcov
+    -h | -help | --help )
+        _help 0
         ;;
     test )
-        bazelisk test //etc:code_coverage_test
+        bazelisk test //etc:code_coverage_test //etc:coverity_bazel_rules_test
         ;;
     static | static-bazel )
         if [[ $# -ne 2 ]]; then
@@ -202,11 +204,7 @@ case "${target}" in
             _help
         fi
         token="${2}"
-        if [[ ${target} == "static-bazel" ]]; then
-            _coverity_capture _coverity_bazel
-        else
-            _coverity_capture _coverity_cmake
-        fi
+        _coverity_capture _coverity_bazel
         _coverity_upload
         ;;
     upload )
