@@ -531,9 +531,10 @@ uint32_t extSpef::getCapNodeId(const char* nodeWord,
       if (_block != nullptr) {
         iterm = dbITerm::getITerm(_block, termId);
         net = iterm->getNet();
-        if (net != nullptr) {
-          *netId = net->getId();
+        if (net == nullptr) {
+          return 0;
         }
+        *netId = net->getId();
         if (_cornerBlock != _block) {
           cornerNet = dbNet::getNet(_cornerBlock, net->getId());
         } else {
@@ -864,9 +865,6 @@ dbNet* extSpef::getDbNet(uint32_t* id, const uint32_t spefId)
       return net;
     }
     runcnt++;
-  }
-  if (net) {
-    return net;
   }
   ii = jj = 0;
   while (netName[ii] != '\0')  // m_map type 2
@@ -1289,60 +1287,17 @@ uint32_t extSpef::diffGndCap(dbNet* net,
     double refCap = scale_factors_.capacitance * _nodeParser->getDouble(ii);
     _netGndCapTable[ii] += refCap;
   }
-  return 0;  // TODO - have to get cap from Rseg!
-
-  if (capId <= 0) {
-    return 0;
-  }
-
-  dbCapNode* cap = dbCapNode::getCapNode(_cornerBlock, capId);
-  if (_readAllCorners) {
-    for (uint32_t ii = 0; ii < capCnt; ii++) {
-      double dbCap = cap->getCapacitance(ii);
-
-      if ((dbCap == 0.0) && (_netGndCapTable[ii] == 0.0)) {
-        continue;
-      }
-
-      printDiff(net, dbCap, _netGndCapTable[ii], "gndCapNode", ii, capId);
-    }
-  } else {
-    if ((cap->getCapacitance(_db_ext_corner) != 0.0)
-        || (_netGndCapTable[_in_spef_corner] != 0.0)) {
-      printDiff(net,
-                cap->getCapacitance(_db_ext_corner),
-                _netGndCapTable[_in_spef_corner],
-                "gndCap",
-                _db_ext_corner,
-                capId);
-    }
-  }
-  return capCnt;
-}
-
-bool extSpef::getFirstShape(dbNet* net, dbShape& s)
-{
-  dbWirePath path;
-  dbWirePathShape pshape;
-
-  dbWirePathItr pitr;
-  dbWire* wire = net->getWire();
-
-  bool status = false;
-  for (pitr.begin(wire); pitr.getNextPath(path);) {
-    pitr.getNextShape(pshape);
-    s = pshape.shape;
-    status = true;
-    break;
-  }
-  return status;
+  // TODO: compare against the db cap once it can be read from the RSeg.
+  return 0;
 }
 
 uint32_t extSpef::getNetLW(dbNet* net, uint32_t& w)
 {
   dbShape s;
-  if (!getFirstShape(net, s)) {
+  if (!extMain::getFirstShape(net, s)) {
     logger_->info(RCX, 267, "{} has no shapes!", net->getName().c_str());
+    w = 0;
+    return 0;
   }
   w = s.yMax() - s.yMin();
   const uint32_t len = s.xMax() - s.xMin();

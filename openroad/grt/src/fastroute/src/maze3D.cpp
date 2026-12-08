@@ -11,11 +11,45 @@
 #include "DataType.h"
 #include "FastRoute.h"
 #include "odb/db.h"
+#include "sta/MinMax.hh"
 #include "utl/Logger.h"
 
 namespace grt {
 
 using utl::GRT;
+
+namespace {
+
+inline void relaxNeighbor3D(const int nbr_idx,
+                            const parent3D& parent,
+                            const float tmp,
+                            const int tmp_int,
+                            const int path_len,
+                            const Direction dir,
+                            const int big_int,
+                            int* const d1_base,
+                            int* const path_len_base,
+                            parent3D* const pr_base,
+                            Direction* const directions_base,
+                            MinHeap3D& src_heap)
+{
+  const int prev = d1_base[nbr_idx];
+  if (prev >= big_int) {
+    d1_base[nbr_idx] = tmp_int;
+    path_len_base[nbr_idx] = path_len;
+    pr_base[nbr_idx] = parent;
+    directions_base[nbr_idx] = dir;
+    src_heap.insert(nbr_idx, tmp_int);
+  } else if (prev > tmp) {
+    d1_base[nbr_idx] = tmp_int;
+    path_len_base[nbr_idx] = path_len;
+    pr_base[nbr_idx] = parent;
+    directions_base[nbr_idx] = dir;
+    src_heap.decreaseKey(nbr_idx, tmp_int);
+  }
+}
+
+}  // namespace
 
 void FastRouteCore::addNeighborPoints(const int netID,
                                       const int n1,
@@ -704,8 +738,12 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
     // Enable resistance aware routing only if the net needs it
     resistance_aware_ = enable_resistance_aware_ && net->isResAware();
     if (enable_resistance_aware_) {
-      // Don't reroute nets with positive slack
-      if (!is_incremental_grt_ && net->getSlack() >= 0) {
+      // Skip unconstrained non-clock nets (also excluded from res-aware in
+      // updateSlacks) and, in initial GRT, nets with non-negative slack.
+      const bool is_unconstrained_net
+          = net->getSlack() == sta::INF && !net->isClock();
+      if (is_unconstrained_net
+          || (!is_incremental_grt_ && net->getSlack() >= 0)) {
         continue;
       }
     }
@@ -841,6 +879,11 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
           // If the net has more than 1 cost, use its cost as extra cost when
           // trying to find a new route
           edge_cost = net->getLayerEdgeCost(curL);
+          const parent3D parent_pt{
+              .layer = static_cast<int16_t>(curL),
+              .x = static_cast<int16_t>(curX),
+              .y = static_cast<int16_t>(curY),
+          };
 
           if (min_layer <= curL && curL <= max_layer) {
             const int new_len = cur_path_len + 1;
@@ -854,154 +897,104 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
                 = layer_directions_[curL] == odb::dbTechLayerDir::HORIZONTAL;
 
             if (Horizontal) {
-              // left
-              if (curX > regionX1 && cur_dir != Direction::East) {
-                const int nbr_idx = ind1 - 1;
-                if (h_edges_base[nbr_idx].usage + edge_cost
-                    <= h_edges_base[nbr_idx].cap) {
-                  if (d1_base[nbr_idx] >= BIG_INT) {
-                    d1_base[nbr_idx] = tmp_int;
-                    path_len_base[nbr_idx] = new_len;
-                    pr_base[nbr_idx].layer = curL;
-                    pr_base[nbr_idx].x = curX;
-                    pr_base[nbr_idx].y = curY;
-                    directions_base[nbr_idx] = Direction::West;
-                    src_heap_3D_.insert(nbr_idx, tmp_int);
-                  } else if (d1_base[nbr_idx] > tmp) {
-                    d1_base[nbr_idx] = tmp_int;
-                    path_len_base[nbr_idx] = new_len;
-                    pr_base[nbr_idx].layer = curL;
-                    pr_base[nbr_idx].x = curX;
-                    pr_base[nbr_idx].y = curY;
-                    directions_base[nbr_idx] = Direction::West;
-                    src_heap_3D_.decreaseKey(nbr_idx, tmp_int);
-                  }
-                }
+              if (curX > regionX1 && cur_dir != Direction::East
+                  && h_edges_base[ind1 - 1].usage + edge_cost
+                         <= h_edges_base[ind1 - 1].cap) {
+                relaxNeighbor3D(ind1 - 1,
+                                parent_pt,
+                                tmp,
+                                tmp_int,
+                                new_len,
+                                Direction::West,
+                                BIG_INT,
+                                d1_base,
+                                path_len_base,
+                                pr_base,
+                                directions_base,
+                                src_heap_3D_);
               }
-              // right
-              if (curX < regionX2 && cur_dir != Direction::West) {
-                if (h_edges_base[ind1].usage + edge_cost
-                    <= h_edges_base[ind1].cap) {
-                  const int nbr_idx = ind1 + 1;
-                  if (d1_base[nbr_idx] >= BIG_INT) {
-                    d1_base[nbr_idx] = tmp_int;
-                    path_len_base[nbr_idx] = new_len;
-                    pr_base[nbr_idx].layer = curL;
-                    pr_base[nbr_idx].x = curX;
-                    pr_base[nbr_idx].y = curY;
-                    directions_base[nbr_idx] = Direction::East;
-                    src_heap_3D_.insert(nbr_idx, tmp_int);
-                  } else if (d1_base[nbr_idx] > tmp) {
-                    d1_base[nbr_idx] = tmp_int;
-                    path_len_base[nbr_idx] = new_len;
-                    pr_base[nbr_idx].layer = curL;
-                    pr_base[nbr_idx].x = curX;
-                    pr_base[nbr_idx].y = curY;
-                    directions_base[nbr_idx] = Direction::East;
-                    src_heap_3D_.decreaseKey(nbr_idx, tmp_int);
-                  }
-                }
+              if (curX < regionX2 && cur_dir != Direction::West
+                  && h_edges_base[ind1].usage + edge_cost
+                         <= h_edges_base[ind1].cap) {
+                relaxNeighbor3D(ind1 + 1,
+                                parent_pt,
+                                tmp,
+                                tmp_int,
+                                new_len,
+                                Direction::East,
+                                BIG_INT,
+                                d1_base,
+                                path_len_base,
+                                pr_base,
+                                directions_base,
+                                src_heap_3D_);
               }
             } else {
-              // bottom
-              if (curY > regionY1 && cur_dir != Direction::South) {
-                const int nbr_idx = ind1 - x_grid;
-                if (v_edges_base[nbr_idx].usage + edge_cost
-                    <= v_edges_base[nbr_idx].cap) {
-                  if (d1_base[nbr_idx] >= BIG_INT) {
-                    d1_base[nbr_idx] = tmp_int;
-                    path_len_base[nbr_idx] = new_len;
-                    pr_base[nbr_idx].layer = curL;
-                    pr_base[nbr_idx].x = curX;
-                    pr_base[nbr_idx].y = curY;
-                    directions_base[nbr_idx] = Direction::North;
-                    src_heap_3D_.insert(nbr_idx, tmp_int);
-                  } else if (d1_base[nbr_idx] > tmp) {
-                    d1_base[nbr_idx] = tmp_int;
-                    path_len_base[nbr_idx] = new_len;
-                    pr_base[nbr_idx].layer = curL;
-                    pr_base[nbr_idx].x = curX;
-                    pr_base[nbr_idx].y = curY;
-                    directions_base[nbr_idx] = Direction::North;
-                    src_heap_3D_.decreaseKey(nbr_idx, tmp_int);
-                  }
-                }
+              if (curY > regionY1 && cur_dir != Direction::South
+                  && v_edges_base[ind1 - x_grid].usage + edge_cost
+                         <= v_edges_base[ind1 - x_grid].cap) {
+                relaxNeighbor3D(ind1 - x_grid,
+                                parent_pt,
+                                tmp,
+                                tmp_int,
+                                new_len,
+                                Direction::North,
+                                BIG_INT,
+                                d1_base,
+                                path_len_base,
+                                pr_base,
+                                directions_base,
+                                src_heap_3D_);
               }
-              // top
-              if (curY < regionY2 && cur_dir != Direction::North) {
-                if (v_edges_base[ind1].usage + edge_cost
-                    <= v_edges_base[ind1].cap) {
-                  const int nbr_idx = ind1 + x_grid;
-                  if (d1_base[nbr_idx] >= BIG_INT) {
-                    d1_base[nbr_idx] = tmp_int;
-                    path_len_base[nbr_idx] = new_len;
-                    pr_base[nbr_idx].layer = curL;
-                    pr_base[nbr_idx].x = curX;
-                    pr_base[nbr_idx].y = curY;
-                    directions_base[nbr_idx] = Direction::South;
-                    src_heap_3D_.insert(nbr_idx, tmp_int);
-                  } else if (d1_base[nbr_idx] > tmp) {
-                    d1_base[nbr_idx] = tmp_int;
-                    path_len_base[nbr_idx] = new_len;
-                    pr_base[nbr_idx].layer = curL;
-                    pr_base[nbr_idx].x = curX;
-                    pr_base[nbr_idx].y = curY;
-                    directions_base[nbr_idx] = Direction::South;
-                    src_heap_3D_.decreaseKey(nbr_idx, tmp_int);
-                  }
-                }
+              if (curY < regionY2 && cur_dir != Direction::North
+                  && v_edges_base[ind1].usage + edge_cost
+                         <= v_edges_base[ind1].cap) {
+                relaxNeighbor3D(ind1 + x_grid,
+                                parent_pt,
+                                tmp,
+                                tmp_int,
+                                new_len,
+                                Direction::South,
+                                BIG_INT,
+                                d1_base,
+                                path_len_base,
+                                pr_base,
+                                directions_base,
+                                src_heap_3D_);
               }
             }
           }
 
-          // down
           if (curL > 0 && cur_dir != Direction::Up) {
             const float tmp = cur_d1 + down_via_cost[curL];
-            const int tmp_int = static_cast<int>(tmp);
-            const int nbr_idx = ind1 - layer_stride;
-
-            if (d1_base[nbr_idx] >= BIG_INT) {
-              d1_base[nbr_idx] = tmp_int;
-              path_len_base[nbr_idx] = cur_path_len;
-              pr_base[nbr_idx].layer = curL;
-              pr_base[nbr_idx].x = curX;
-              pr_base[nbr_idx].y = curY;
-              directions_base[nbr_idx] = Direction::Down;
-              src_heap_3D_.insert(nbr_idx, tmp_int);
-            } else if (d1_base[nbr_idx] > tmp) {
-              d1_base[nbr_idx] = tmp_int;
-              path_len_base[nbr_idx] = cur_path_len;
-              pr_base[nbr_idx].layer = curL;
-              pr_base[nbr_idx].x = curX;
-              pr_base[nbr_idx].y = curY;
-              directions_base[nbr_idx] = Direction::Down;
-              src_heap_3D_.decreaseKey(nbr_idx, tmp_int);
-            }
+            relaxNeighbor3D(ind1 - layer_stride,
+                            parent_pt,
+                            tmp,
+                            static_cast<int>(tmp),
+                            cur_path_len,
+                            Direction::Down,
+                            BIG_INT,
+                            d1_base,
+                            path_len_base,
+                            pr_base,
+                            directions_base,
+                            src_heap_3D_);
           }
 
-          // up
           if (curL < num_layers_ - 1 && cur_dir != Direction::Down) {
             const float tmp = cur_d1 + up_via_cost[curL];
-            const int tmp_int = static_cast<int>(tmp);
-            const int nbr_idx = ind1 + layer_stride;
-
-            if (d1_base[nbr_idx] >= BIG_INT) {
-              d1_base[nbr_idx] = tmp_int;
-              path_len_base[nbr_idx] = cur_path_len;
-              pr_base[nbr_idx].layer = curL;
-              pr_base[nbr_idx].x = curX;
-              pr_base[nbr_idx].y = curY;
-              directions_base[nbr_idx] = Direction::Up;
-              src_heap_3D_.insert(nbr_idx, tmp_int);
-            } else if (d1_base[nbr_idx] > tmp) {
-              d1_base[nbr_idx] = tmp_int;
-              path_len_base[nbr_idx] = cur_path_len;
-              pr_base[nbr_idx].layer = curL;
-              pr_base[nbr_idx].x = curX;
-              pr_base[nbr_idx].y = curY;
-              directions_base[nbr_idx] = Direction::Up;
-              src_heap_3D_.decreaseKey(nbr_idx, tmp_int);
-            }
+            relaxNeighbor3D(ind1 + layer_stride,
+                            parent_pt,
+                            tmp,
+                            static_cast<int>(tmp),
+                            cur_path_len,
+                            Direction::Up,
+                            BIG_INT,
+                            d1_base,
+                            path_len_base,
+                            pr_base,
+                            directions_base,
+                            src_heap_3D_);
           }
 
           if (src_heap_3D_.empty()) {

@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -227,6 +228,15 @@ class FlexGridGraph
       }
     }
   }
+  // Like getIdxBox, but narrowed to the nodes that have state. The result is
+  // empty (mIdx2 below mIdx1) when the box covers none of them.
+  void getNodeIdxBox(FlexMazeIdx& mIdx1,
+                     FlexMazeIdx& mIdx2,
+                     const odb::Rect& box,
+                     getIdxBox_EnclosureType enclosureOption = uncertain) const;
+  // Gets the x and y index range of the nodes that have state, both ends
+  // included. The z members are left alone.
+  void getNodeRange(FlexMazeIdx& mIdx1, FlexMazeIdx& mIdx2) const;
   frCoord getZHeight(frMIdx in) const { return zHeights_[in]; }
   odb::dbTechLayerDir getZDir(frMIdx in) const
   {
@@ -592,11 +602,17 @@ class FlexGridGraph
   }
   void addMarkerCostPlanar(frMIdx x, frMIdx y, frMIdx z)
   {
+    if (!isValid(x, y, z)) {
+      return;
+    }
     auto& node = nodes_[getIdx(x, y, z)];
     node.markerCostPlanar = addToByte(node.markerCostPlanar, 10);
   }
   void addMarkerCostVia(frMIdx x, frMIdx y, frMIdx z)
   {
+    if (!isValid(x, y, z)) {
+      return;
+    }
     auto& node = nodes_[getIdx(x, y, z)];
     node.markerCostVia = addToByte(node.markerCostVia, 10);
   }
@@ -619,6 +635,9 @@ class FlexGridGraph
   }
   bool decayMarkerCostPlanar(frMIdx x, frMIdx y, frMIdx z, float d)
   {
+    if (!isValid(x, y, z)) {
+      return true;
+    }
     auto idx = getIdx(x, y, z);
     Node& node = nodes_[idx];
     int currCost = node.markerCostPlanar;
@@ -629,6 +648,9 @@ class FlexGridGraph
   }
   bool decayMarkerCostVia(frMIdx x, frMIdx y, frMIdx z, float d)
   {
+    if (!isValid(x, y, z)) {
+      return true;
+    }
     auto idx = getIdx(x, y, z);
     Node& node = nodes_[idx];
     int currCost = node.markerCostVia;
@@ -639,6 +661,9 @@ class FlexGridGraph
   }
   bool decayMarkerCostPlanar(frMIdx x, frMIdx y, frMIdx z)
   {
+    if (!isValid(x, y, z)) {
+      return true;
+    }
     auto idx = getIdx(x, y, z);
     Node& node = nodes_[idx];
     int currCost = node.markerCostPlanar;
@@ -649,6 +674,9 @@ class FlexGridGraph
   }
   bool decayMarkerCostVia(frMIdx x, frMIdx y, frMIdx z)
   {
+    if (!isValid(x, y, z)) {
+      return true;
+    }
     auto idx = getIdx(x, y, z);
     Node& node = nodes_[idx];
     int currCost = node.markerCostVia;
@@ -904,7 +932,7 @@ class FlexGridGraph
   // must be safe access because idx1 and idx2 may be invalid
   void setGuide(frMIdx x1, frMIdx y1, frMIdx x2, frMIdx y2, frMIdx z)
   {
-    if (x2 < x1 || y2 < y1) {
+    if (!clipToNodes(x1, y1, x2, y2)) {
       return;
     }
     switch (getZDir(z).getValue()) {
@@ -929,7 +957,7 @@ class FlexGridGraph
   }
   void resetGuide(frMIdx x1, frMIdx y1, frMIdx x2, frMIdx y2, frMIdx z)
   {
-    if (x2 < x1 || y2 < y1) {
+    if (!clipToNodes(x1, y1, x2, y2)) {
       return;
     }
     switch (getZDir(z).getValue()) {
@@ -1068,6 +1096,10 @@ class FlexGridGraph
     dsts_.shrink_to_fit();
     guides_.clear();
     guides_.shrink_to_fit();
+    node_x_lo_ = 0;
+    node_x_hi_ = -1;
+    node_y_lo_ = 0;
+    node_y_hi_ = -1;
     xCoords_.clear();
     xCoords_.shrink_to_fit();
     yCoords_.clear();
@@ -1179,11 +1211,20 @@ class FlexGridGraph
 #ifndef DEBUG_DRT_UNDERFLOW
   static_assert(sizeof(Node) == 16);
 #endif
+  // The per-node arrays hold the nodes of the route box and one more on each
+  // side in x and y, which is as far as a read from a route-box node reaches.
+  // The coordinate vectors span the ext box, so maze indices outside this range
+  // name a location that has no node.
   frVector<Node> nodes_;
   std::vector<bool> prevDirs_;
   std::vector<bool> srcs_;
   std::vector<bool> dsts_;
   std::vector<bool> guides_;
+  // The x and y index range of the nodes, both ends included.
+  frMIdx node_x_lo_ = 0;
+  frMIdx node_x_hi_ = -1;
+  frMIdx node_y_lo_ = 0;
+  frMIdx node_y_hi_ = -1;
   frVector<frCoord> xCoords_;
   frVector<frCoord> yCoords_;
   frVector<frLayerNum> zCoords_;
@@ -1251,18 +1292,24 @@ class FlexGridGraph
   }
 
   // internal getters
+  // unsafe access, the node must exist (see isValid)
   frMIdx getIdx(frMIdx xIdx, frMIdx yIdx, frMIdx zIdx) const
   {
-    auto xSize = xCoords_.size();
-    auto ySize = yCoords_.size();
+    const frMIdx xSize = node_x_hi_ - node_x_lo_ + 1;
+    const frMIdx ySize = node_y_hi_ - node_y_lo_ + 1;
+    const frMIdx x = xIdx - node_x_lo_;
+    const frMIdx y = yIdx - node_y_lo_;
 
-    frMIdx zDirModifier = (getZDir(zIdx) == odb::dbTechLayerDir::HORIZONTAL)
-                              ? (xIdx + yIdx * xSize)
-                              : (yIdx + xIdx * ySize);
-    frMIdx partialCoordinates = zIdx * xSize * ySize;
+    const frMIdx zDirModifier
+        = (getZDir(zIdx) == odb::dbTechLayerDir::HORIZONTAL) ? (x + y * xSize)
+                                                             : (y + x * ySize);
+    const frMIdx partialCoordinates = zIdx * xSize * ySize;
 
     return zDirModifier + partialCoordinates;
   }
+  // Narrows an x and y index range to the nodes that have state. Returns false
+  // when none are left.
+  bool clipToNodes(frMIdx& x1, frMIdx& y1, frMIdx& x2, frMIdx& y2) const;
 
   frUInt4 addToByte(frUInt4 augend, frUInt4 summand)
   {
@@ -1289,46 +1336,32 @@ class FlexGridGraph
   }
 
   // internal utility
+  static frDirEnum oppositeDir(frDirEnum dir)
+  {
+    static_assert(int(frDirEnum::D) + int(frDirEnum::U) == 7
+                  && int(frDirEnum::S) + int(frDirEnum::N) == 7
+                  && int(frDirEnum::W) + int(frDirEnum::E) == 7);
+    return dir == frDirEnum::UNKNOWN ? dir
+                                     : static_cast<frDirEnum>(7 - int(dir));
+  }
+
   void correct(frMIdx& x, frMIdx& y, frMIdx& z, frDirEnum& dir) const
   {
-    switch (dir) {
-      case frDirEnum::W:
-      case frDirEnum::S:
-      case frDirEnum::D:
-        reverse(x, y, z, dir);
-        break;
-      default:;
-    }
+    bool is_w = (dir == frDirEnum::W);
+    bool is_s = (dir == frDirEnum::S);
+    bool is_d = (dir == frDirEnum::D);
+    x -= is_w;
+    y -= is_s;
+    z -= is_d;
+    dir = (is_w | is_s | is_d) ? oppositeDir(dir) : dir;
   }
+
   void reverse(frMIdx& x, frMIdx& y, frMIdx& z, frDirEnum& dir) const
   {
-    switch (dir) {
-      case frDirEnum::E:
-        x++;
-        dir = frDirEnum::W;
-        break;
-      case frDirEnum::S:
-        y--;
-        dir = frDirEnum::N;
-        break;
-      case frDirEnum::W:
-        x--;
-        dir = frDirEnum::E;
-        break;
-      case frDirEnum::N:
-        y++;
-        dir = frDirEnum::S;
-        break;
-      case frDirEnum::U:
-        z++;
-        dir = frDirEnum::D;
-        break;
-      case frDirEnum::D:
-        z--;
-        dir = frDirEnum::U;
-        break;
-      default:;
-    }
+    x += (dir == frDirEnum::E) - (dir == frDirEnum::W);
+    y += (dir == frDirEnum::N) - (dir == frDirEnum::S);
+    z += (dir == frDirEnum::U) - (dir == frDirEnum::D);
+    dir = oppositeDir(dir);
   }
   frMIdx getLowerBoundIndex(const frVector<frCoord>& tracks, frCoord v) const;
   frMIdx getUpperBoundIndex(const frVector<frCoord>& tracks, frCoord v) const;
@@ -1341,10 +1374,12 @@ class FlexGridGraph
                    frMIdx& gridY,
                    frMIdx& gridZ,
                    frDirEnum dir) const;
+  // True when the node has state.
   bool isValid(frMIdx x, frMIdx y, frMIdx z) const
   {
-    return x >= 0 && y >= 0 && z >= 0 && x < (frMIdx) xCoords_.size()
-           && y < (frMIdx) yCoords_.size() && z < (frMIdx) zCoords_.size();
+    return x >= node_x_lo_ && x <= node_x_hi_ && y >= node_y_lo_
+           && y <= node_y_hi_ && z >= 0
+           && z < static_cast<frMIdx>(zCoords_.size());
   }
   bool isValid(frMIdx x, frMIdx y, frMIdx z, frDirEnum dir) const
   {
@@ -1361,6 +1396,7 @@ class FlexGridGraph
   void initGrids(const frLayerCoordTrackPatternMap& xMap,
                  const frLayerCoordTrackPatternMap& yMap,
                  const frLayerDirMap& zMap,
+                 const odb::Rect& routeBBox,
                  bool followGuide);
   void initEdges(const frDesign* design,
                  frLayerCoordTrackPatternMap& xMap,
@@ -1381,20 +1417,28 @@ class FlexGridGraph
                      std::vector<FlexMazeIdx>& root,
                      FlexMazeIdx& ccMazeIdx1,
                      FlexMazeIdx& ccMazeIdx2) const;
-  void expandWavefront(FlexWavefrontGrid& currGrid,
-                       const FlexMazeIdx& dstMazeIdx1,
-                       const FlexMazeIdx& dstMazeIdx2,
-                       const odb::Point& centerPt,
-                       bool route_with_jumpers);
+  // Expands currGrid and queues its successors. Returns the best successor
+  // instead of queuing it when it would be the next one popped.
+  std::optional<FlexWavefrontGrid> expandWavefront(
+      FlexWavefrontGrid& currGrid,
+      const FlexMazeIdx& dstMazeIdx1,
+      const FlexMazeIdx& dstMazeIdx2,
+      const odb::Point& centerPt,
+      bool route_with_jumpers);
+  // Returns the node to process next and removes it from where it came:
+  // the bypassing successor if there is one, otherwise the queue top.
+  FlexWavefrontGrid takeNext(std::optional<FlexWavefrontGrid>& bypass);
   bool isExpandable(const FlexWavefrontGrid& currGrid, frDirEnum dir) const;
   FlexMazeIdx getTailIdx(const FlexMazeIdx& currIdx,
                          const FlexWavefrontGrid& currGrid) const;
-  void expand(FlexWavefrontGrid& currGrid,
-              const frDirEnum& dir,
-              const FlexMazeIdx& dstMazeIdx1,
-              const FlexMazeIdx& dstMazeIdx2,
-              const odb::Point& centerPt,
-              bool route_with_jumpers);
+  // Returns the successor of currGrid in direction dir, or nothing when the
+  // back-trace tail it would commit is already claimed by another path.
+  std::optional<FlexWavefrontGrid> expand(FlexWavefrontGrid& currGrid,
+                                          const frDirEnum& dir,
+                                          const FlexMazeIdx& dstMazeIdx1,
+                                          const FlexMazeIdx& dstMazeIdx2,
+                                          const odb::Point& centerPt,
+                                          bool route_with_jumpers);
   bool hasAlignedUpDefTrack(
       frLayerNum layerNum,
       const std::map<frLayerNum, frTrackPattern*>& xSubMap,

@@ -37,6 +37,10 @@ struct BatchCandidate
   float priority_score{0.0f};
   // Slack of the endpoint this target sits on; the reserve ranks on it.
   float endpoint_slack{0.0f};
+  // A swap of the endpoint's own cell gains that endpoint alone, while a
+  // path-driver move gains every endpoint behind its driver: in score order
+  // it takes only the slots the path-driver moves leave.
+  bool is_capture_cell{false};
   MoveImpact impact;
 };
 
@@ -47,6 +51,8 @@ struct BatchSelectionStats
   int batch_limited{0};
   int score_limited{0};
   int wns_reserved{0};
+  // Selected capture-cell moves.
+  int capture_cells{0};
   std::array<int, static_cast<size_t>(BatchConflictReason::kCount)> deferred{};
 };
 
@@ -92,9 +98,9 @@ class BatchSelector
   void fillWorstReserve(const std::vector<const BatchCandidate*>& ranked,
                         int reserve,
                         Admission& admission) const;
-  // Takes the other candidates in score order, up to the cap and the score
-  // floor.
-  void fillByScore(const std::vector<const BatchCandidate*>& ranked,
+  // Takes the other candidates in score order, the path-driver moves before
+  // the capture-cell moves, up to the cap and the score floor.
+  void fillByScore(std::vector<const BatchCandidate*> ranked,
                    int batch_cap,
                    Admission& admission) const;
   // Orders the selection by priority score, so the reserve changes which moves
