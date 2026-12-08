@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -3580,8 +3581,8 @@ void FastRouteCore::routeAroundBlockedEdges()
     return;
   }
   std::vector<std::vector<GPoint3D>> paths(jobs.size());
-  const int threads = std::clamp(num_threads_, 1, 4);
-#pragma omp parallel num_threads(threads)
+  const int num_jobs = static_cast<int>(jobs.size());
+#pragma omp parallel num_threads(std::clamp(num_threads_, 1, 4))
   {
     const size_t states = 2 * static_cast<size_t>(x_grid_) * y_grid_;
     std::vector<int32_t> cost(states);
@@ -3589,7 +3590,7 @@ void FastRouteCore::routeAroundBlockedEdges()
     std::vector<uint8_t> from(states);
     uint32_t stamp = 0;
 #pragma omp for schedule(dynamic)
-    for (int j = 0; j < static_cast<int>(jobs.size()); j++) {
+    for (int j = 0; j < num_jobs; j++) {
       const Route& route = sttrees_[jobs[j].first].edges[jobs[j].second].route;
       const GPoint3D& a = route.grids[0];
       const GPoint3D& b = route.grids[route.routelen];
@@ -3669,20 +3670,20 @@ bool FastRouteCore::blockedPath(const int x1,
   };
   // (f, -g, state): the lowest f, then the deepest, then the lowest state
   using Entry = std::tuple<int64_t, int64_t, size_t>;
-  std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
+  std::priority_queue<Entry, std::vector<Entry>, std::greater<>> frontier;
   for (int vertical = 0; vertical < 2; vertical++) {
     const size_t s = state(x1, y1, vertical);
     seen[s] = stamp;
     cost[s] = 0;
     from[s] = 0xff;
-    open.emplace(estimate(x1, y1), 0, s);
+    frontier.emplace(estimate(x1, y1), 0, s);
   }
   constexpr int kDx[4] = {1, -1, 0, 0};
   constexpr int kDy[4] = {0, 0, 1, -1};
   size_t goal = std::numeric_limits<size_t>::max();
-  while (!open.empty()) {
-    const auto [f, neg_g, s] = open.top();
-    open.pop();
+  while (!frontier.empty()) {
+    const auto [f, neg_g, s] = frontier.top();
+    frontier.pop();
     if (-neg_g != cost[s]) {
       continue;
     }
@@ -3714,8 +3715,9 @@ bool FastRouteCore::blockedPath(const int x1,
       }
       seen[q] = stamp;
       cost[q] = g;
-      from[q] = d | (vertical << 2);
-      open.emplace(g + estimate(qx, qy), -static_cast<int64_t>(g), q);
+      from[q] = static_cast<uint8_t>(static_cast<unsigned>(d)
+                                     | (static_cast<unsigned>(vertical) << 2U));
+      frontier.emplace(g + estimate(qx, qy), -static_cast<int64_t>(g), q);
     }
   }
   if (goal == std::numeric_limits<size_t>::max()) {
@@ -3724,12 +3726,16 @@ bool FastRouteCore::blockedPath(const int x1,
   for (size_t s = goal;;) {
     const int x = (s / 2) % nx;
     const int y = (s / 2) / nx;
-    path.push_back({static_cast<int16_t>(x), static_cast<int16_t>(y), -1});
+    path.push_back({
+        .x = static_cast<int16_t>(x),
+        .y = static_cast<int16_t>(y),
+        .layer = -1,
+    });
     if (from[s] == 0xff) {
       break;
     }
-    const int d = from[s] & 3;
-    s = state(x - kDx[d], y - kDy[d], (from[s] >> 2) & 1);
+    const int d = from[s] & 3U;
+    s = state(x - kDx[d], y - kDy[d], (from[s] >> 2U) & 1U);
   }
   std::ranges::reverse(path);
   return true;
