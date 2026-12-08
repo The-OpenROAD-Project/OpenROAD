@@ -336,6 +336,13 @@ Pin::Pin(odb::dbITerm* iTerm) : Pin()
   updateCoordi(iTerm);
 }
 
+Pin::Pin(odb::dbITerm* iTerm, const odb::Point& offset) : Pin()
+{
+  setITerm();
+  term_ = iTerm;
+  updateCoordi(iTerm, offset);
+}
+
 Pin::Pin(odb::dbBTerm* bTerm, utl::Logger* logger, bool placeIosMode) : Pin()
 {
   setBTerm();
@@ -465,48 +472,57 @@ odb::dbBTerm* Pin::getDbBTerm() const
 
 void Pin::updateCoordi(odb::dbITerm* iTerm)
 {
+  const int orient = iTerm->getInst()->getTransform().getOrient().getValue();
+  updateCoordi(iTerm, computeOffset(iTerm->getMTerm(), orient));
+}
+
+odb::Point Pin::computeOffset(odb::dbMTerm* mterm, const int orient)
+{
   Rect pin_bbox;
   pin_bbox.mergeInit();
 
-  for (dbMPin* mPin : iTerm->getMTerm()->getMPins()) {
+  for (dbMPin* mPin : mterm->getMPins()) {
     for (dbBox* box : mPin->getGeometry()) {
       pin_bbox.merge(box->getBox());
     }
   }
 
-  odb::dbInst* inst = iTerm->getInst();
-  const int lx = inst->getBBox()->xMin();
-  const int ly = inst->getBBox()->yMin();
+  // Pin has no shapes (rare/odd): offset is center of the instance
+  if (pin_bbox.isInverted()) {
+    return {0, 0};
+  }
 
-  odb::dbMaster* master = iTerm->getInst()->getMaster();
+  odb::dbMaster* master = mterm->getMaster();
   const int instCenterX = master->getWidth() / 2;
   const int instCenterY = master->getHeight() / 2;
 
-  // Pin has no shapes (rare/odd)
-  if (pin_bbox.isInverted()) {
-    offsetCx_ = offsetCy_ = 0;  // offset is center of the instance
-  } else {
-    // Rotate the pin's bbox in correspondence to the instance's orientation.
-    // Rotation consists of (1) shift the instance center to the origin
-    // (2) rotate (3) shift back.
-    const auto inst_orient = inst->getTransform().getOrient();
-    odb::dbTransform xfm({-instCenterX, -instCenterY});
-    xfm.concat(inst_orient);
-    xfm.concat(odb::dbTransform({instCenterX, instCenterY}));
-    xfm.apply(pin_bbox);
-    // offset is Pin BBoxs' center, so
-    // subtract the Origin coordinates (e.g. instCenterX, instCenterY)
-    //
-    // Transform coordinates
-    // from (origin: 0,0)
-    // to (origin: instCenterX, instCenterY)
-    //
-    offsetCx_ = pin_bbox.xCenter() - instCenterX;
-    offsetCy_ = pin_bbox.yCenter() - instCenterY;
-  }
+  // Rotate the pin's bbox in correspondence to the instance's orientation.
+  // Rotation consists of (1) shift the instance center to the origin
+  // (2) rotate (3) shift back.
+  odb::dbTransform xfm({-instCenterX, -instCenterY});
+  xfm.concat(odb::dbOrientType(static_cast<odb::dbOrientType::Value>(orient)));
+  xfm.concat(odb::dbTransform({instCenterX, instCenterY}));
+  xfm.apply(pin_bbox);
+  // offset is Pin BBoxs' center, so
+  // subtract the Origin coordinates (e.g. instCenterX, instCenterY)
+  //
+  // Transform coordinates
+  // from (origin: 0,0)
+  // to (origin: instCenterX, instCenterY)
+  //
+  return {pin_bbox.xCenter() - instCenterX, pin_bbox.yCenter() - instCenterY};
+}
 
-  cx_ = lx + instCenterX + offsetCx_;
-  cy_ = ly + instCenterY + offsetCy_;
+void Pin::updateCoordi(odb::dbITerm* iTerm, const odb::Point& offset)
+{
+  odb::dbInst* inst = iTerm->getInst();
+  odb::dbMaster* master = inst->getMaster();
+  const int instCenterX = master->getWidth() / 2;
+  const int instCenterY = master->getHeight() / 2;
+  offsetCx_ = offset.x();
+  offsetCy_ = offset.y();
+  cx_ = inst->getBBox()->xMin() + instCenterX + offsetCx_;
+  cy_ = inst->getBBox()->yMin() + instCenterY + offsetCy_;
 }
 
 //
@@ -942,33 +958,51 @@ void PlacerBaseCommon::init()
     }
   }
 
-  // nets fill
+  // A pin's offset from its instance center depends only on its mterm
+  // and the instance orientation; compute it once per pair.
+  boost::unordered::unordered_flat_map<std::pair<odb::dbMTerm*, int>,
+                                       odb::Point>
+      offset_cache;
+  auto get_offset = [&offset_cache](dbITerm* iTerm) {
+    odb::dbMTerm* mterm = iTerm->getMTerm();
+    const int orient = iTerm->getInst()->getTransform().getOrient().getValue();
+    auto [it, inserted] = offset_cache.try_emplace({mterm, orient});
+    if (inserted) {
+      it->second = Pin::computeOffset(mterm, orient);
+    }
+    return it->second;
+  };
+
+  // nets fill.  pinStor_ is reserved for every pin so that pointers into it
+  // stay valid while the nets' pins are added in the same pass.
   dbSet<dbNet> db_nets = block->getNets();
   netStor_.reserve(db_nets.size());
+  nets_.reserve(db_nets.size());
+  pinStor_.reserve(block->getITerms().size()
+                   + (pbVars_.skipIoMode ? 0 : block->getBTerms().size()));
   for (dbNet* db_net : db_nets) {
     dbSigType net_type = db_net->getSigType();
 
     // escape nets with VDD/VSS/reset nets
     if (net_type == dbSigType::SIGNAL || net_type == dbSigType::CLOCK) {
-      Net temp_net(db_net, pbVars_.skipIoMode);
-      netStor_.push_back(temp_net);
-
-      // this is safe because of "reserve"
-      Net* temp_net_ptr = &netStor_[netStor_.size() - 1];
-      netMap_[db_net] = temp_net_ptr;
+      netStor_.emplace_back(db_net, pbVars_.skipIoMode);
+      Net* pb_net = &netStor_.back();
+      netMap_[db_net] = pb_net;
+      nets_.push_back(pb_net);
 
       for (dbITerm* iTerm : db_net->getITerms()) {
-        Pin temp_pin(iTerm);
-        temp_pin.setNet(temp_net_ptr);
-        temp_pin.setInstance(dbToPb(iTerm->getInst()));
-        pinStor_.push_back(temp_pin);
+        Pin* pb_pin = &pinStor_.emplace_back(iTerm, get_offset(iTerm));
+        pb_pin->setNet(pb_net);
+        pb_pin->setInstance(dbToPb(iTerm->getInst()));
+        pb_net->addPin(pb_pin);
       }
 
       if (!pbVars_.skipIoMode) {
         for (dbBTerm* bTerm : db_net->getBTerms()) {
-          Pin temp_pin(bTerm, log_, pbVars_.placeIosMode);
-          temp_pin.setNet(temp_net_ptr);
-          pinStor_.push_back(temp_pin);
+          Pin* pb_pin
+              = &pinStor_.emplace_back(bTerm, log_, pbVars_.placeIosMode);
+          pb_pin->setNet(pb_net);
+          pb_net->addPin(pb_pin);
         }
       }
     }
@@ -1001,20 +1035,6 @@ void PlacerBaseCommon::init()
         pb_inst.addPin(cur_pin);
       }
     }
-  }
-
-  // nets' pin update
-  nets_.reserve(netStor_.size());
-  for (auto& pb_net : netStor_) {
-    for (dbITerm* iTerm : pb_net.getDbNet()->getITerms()) {
-      pb_net.addPin(dbToPb(iTerm));
-    }
-    if (!pbVars_.skipIoMode) {
-      for (dbBTerm* bTerm : pb_net.getDbNet()->getBTerms()) {
-        pb_net.addPin(dbToPb(bTerm));
-      }
-    }
-    nets_.push_back(&pb_net);
   }
 }
 
