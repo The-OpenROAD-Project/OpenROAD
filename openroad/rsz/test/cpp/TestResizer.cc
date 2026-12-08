@@ -2375,4 +2375,124 @@ TEST_F(TestResizer, RepairDesignRecomputesCoDriverOnMultiOutputResize)
   EXPECT_EQ(delay_after_rd, delay_fresh);
 }
 
+TEST_F(TestResizer, RepairDesignRecomputesAllDriversOnMultiDriverNet)
+{
+  odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
+  block_ = odb::dbBlock::create(chip, "top");
+  block_->setDefUnits(db_->getTech()->getLefUnits());
+  block_->setDieArea(odb::Rect(0, 0, 1000000, 100000));
+  odb::dbMaster* buf_x1 = db_->findMaster("BUF_X1");
+  odb::dbMaster* buf_x4 = db_->findMaster("BUF_X4");
+  ASSERT_NE(buf_x1, nullptr);
+  ASSERT_NE(buf_x4, nullptr);
+
+  auto make_in = [&](const char* name) {
+    odb::dbNet* n = odb::dbNet::create(block_, name);
+    odb::dbBTerm::create(n, name)->setIoType(odb::dbIoType::INPUT);
+    return n;
+  };
+  make_in("clk");
+  odb::dbNet* in1 = make_in("in1");
+  odb::dbNet* in2 = make_in("in2");
+  odb::dbNet* shared_net = odb::dbNet::create(block_, "shared_net");
+  odb::dbNet* sink_out = odb::dbNet::create(block_, "sink_out");
+
+  // Two dbITerm drivers on shared_net at the same level: `d1` (connected first
+  // -> MultiDrvrNet::dcalcDrvr()) and `d2` (connected second ->
+  // dbNet::getFirstDriverTerm(), so dbNetwork::drivers() returns only `d2`).
+  odb::dbInst* d1 = odb::dbInst::create(block_, buf_x1, "d1");
+  d1->setLocation(0, 0);
+  d1->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  d1->findITerm("A")->connect(in1);
+  d1->findITerm("Z")->connect(shared_net);
+
+  odb::dbInst* d2 = odb::dbInst::create(block_, buf_x1, "d2");
+  d2->setLocation(10000, 0);
+  d2->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  d2->findITerm("A")->connect(in2);
+  d2->findITerm("Z")->connect(shared_net);
+
+  // Downstream load `sink` resized when repairing `sink_out`, changing the
+  // load capacitance of `shared_net`.
+  odb::dbInst* sink = odb::dbInst::create(block_, buf_x1, "sink");
+  sink->setLocation(20000, 10000);
+  sink->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  sink->findITerm("A")->connect(shared_net);
+  sink->findITerm("Z")->connect(sink_out);
+
+  for (int i = 0; i < 12; ++i) {
+    odb::dbNet* out_i
+        = odb::dbNet::create(block_, ("out" + std::to_string(i)).c_str());
+    odb::dbBTerm::create(out_i, ("out" + std::to_string(i)).c_str())
+        ->setIoType(odb::dbIoType::OUTPUT);
+    odb::dbInst* ld = odb::dbInst::create(
+        block_, buf_x4, ("ld" + std::to_string(i)).c_str());
+    ld->setLocation(20000, 10000);
+    ld->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    ld->findITerm("A")->connect(sink_out);
+    ld->findITerm("Z")->connect(out_i);
+  }
+
+  ASSERT_EQ(shared_net->getFirstDriverTerm(), d2->findITerm("Z"));
+  sta_->postReadDb(db_.get());
+  sta_->postReadDef(block_);
+  makeClock("clk", db_network_->dbToSta(block_->findBTerm("clk")));
+  setInputDelay("in1", "clk", 0.0f);
+  setInputDelay("in2", "clk", 0.0f);
+  sta_->setSlewLimit(db_network_->cell(db_network_->topInstance()),
+                     sta::MinMax::max(),
+                     staTime(0.04f),
+                     sta_->cmdMode()->sdc());
+  resizer_.initBlock();
+
+  ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 5.0e6, 1.6e-10);
+  ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 5.0e6, 1.6e-10);
+  ep_.estimateParasitics(est::ParasiticsSrc::kPlacement);
+  sta_->updateTiming(true);
+
+  sta::Vertex* d1_drvr
+      = sta_->graph()->pinDrvrVertex(db_network_->dbToSta(d1->findITerm("Z")));
+  sta::Vertex* d2_drvr
+      = sta_->graph()->pinDrvrVertex(db_network_->dbToSta(d2->findITerm("Z")));
+  ASSERT_NE(d1_drvr, nullptr);
+  ASSERT_NE(d2_drvr, nullptr);
+  const sta::VertexSeq drvrs = sta_->levelizedDrvrVertices();
+  const auto it1 = std::ranges::find(drvrs, d1_drvr);
+  const auto it2 = std::ranges::find(drvrs, d2_drvr);
+  ASSERT_NE(it1, drvrs.end());
+  ASSERT_NE(it2, drvrs.end());
+  // Reverse pass must visit `d2` (non-dcalcDrvr, consumes parasitics_invalid_)
+  // before `d1` (dcalcDrvr).
+  ASSERT_LT(it1, it2);
+
+  resizer_.repairDesign(/*max_wire_length=*/0.0,
+                        /*slew_margin=*/0.0,
+                        /*cap_margin=*/0.0,
+                        /*buffer_gain=*/0.0,
+                        /*match_cell_footprint=*/false,
+                        /*reroute=*/false,
+                        /*verbose=*/false);
+  ASSERT_NE(sink->getMaster(), buf_x1);
+
+  sta::Edge* cell_edge = nullptr;
+  sta::VertexInEdgeIterator edge_iter(d1_drvr, sta_->graph());
+  while (edge_iter.hasNext()) {
+    sta::Edge* e = edge_iter.next();
+    if (!e->isWire()) {
+      cell_edge = e;
+      break;
+    }
+  }
+  ASSERT_NE(cell_edge, nullptr);
+
+  const sta::DcalcAPIndex ap
+      = sta_->cmdScene()->dcalcAnalysisPtIndex(sta::MinMax::max());
+  const float delay_after_rd = sta::delayAsFloat(sta_->graph()->arcDelay(
+      cell_edge, cell_edge->timingArcSet()->arcs()[0], ap));
+  sta_->graphDelayCalc()->findDelays(d1_drvr);
+  const float delay_fresh = sta::delayAsFloat(sta_->graph()->arcDelay(
+      cell_edge, cell_edge->timingArcSet()->arcs()[0], ap));
+  EXPECT_EQ(delay_after_rd, delay_fresh);
+}
+
 }  // namespace rsz

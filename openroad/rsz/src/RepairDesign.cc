@@ -311,27 +311,12 @@ void RepairDesign::repairDesign(
 
   if (initial_sizing) {
     performEarlySizingRound(repaired_net_count);
-    sta_->findDelays();
+    sta_->ensureLevelized();
   }
 
   const size_t slew_count = track_dirty_delays ? graph_->slewCount() : 0;
   const sta::VertexSeq load_vertices = resizer_->orderedLoadPinVertices();
   std::vector<sta::Slew> pre_fwd_slews;
-  std::vector<uint32_t> pre_slew_idx;  // 1-based into pre_fwd_slews; 0 = absent
-  if (track_dirty_delays) {
-    pre_slew_idx.resize(graph_->vertexCount() + 1);
-    pre_fwd_slews.reserve(load_vertices.size() * slew_count);
-    for (uint32_t i = 0; i < load_vertices.size(); ++i) {
-      const sta::VertexId vid = graph_->id(load_vertices[i]);
-      if (vid >= pre_slew_idx.size()) {
-        pre_slew_idx.resize(vid + 1);
-      }
-      pre_slew_idx[vid] = i + 1;
-      for (size_t s = 0; s < slew_count; ++s) {
-        pre_fwd_slews.push_back(graph_->slew(load_vertices[i], s));
-      }
-    }
-  }
 
   // keep track of annotations which were added by us
   std::set<sta::Vertex*> annotations_to_clean_up;
@@ -340,11 +325,12 @@ void RepairDesign::repairDesign(
   // Forward pass: override violating input slews, batching delays per level.
   sta::Level cur_level = -1;
   bool any_annotated = false;
+  bool delays_pending = initial_sizing;
   for (sta::Vertex* vertex : load_vertices) {
     if (!vertex->slewAnnotated()) {
       const sta::Level level = vertex->level();
       if (level != cur_level) {
-        if (any_annotated) {
+        if (delays_pending) {
           sta_->findDelays(level);
         }
         cur_level = level;
@@ -393,18 +379,29 @@ void RepairDesign::repairDesign(
             }
           }
         }
-        for (const sta::Mode* mode : violated_modes) {
-          sta_->setAnnotatedSlew(vertex->pin(),
-                                 mode,
-                                 max_->asMinMaxAll(),
-                                 sta::RiseFallBoth::riseFall(),
-                                 mode_limit.at(mode));
+        if (!violated_modes.empty()) {
+          if (track_dirty_delays && !any_annotated) {
+            pre_fwd_slews.reserve(load_vertices.size() * slew_count);
+            for (sta::Vertex* lv : load_vertices) {
+              for (size_t s = 0; s < slew_count; ++s) {
+                pre_fwd_slews.push_back(graph_->slew(lv, s));
+              }
+            }
+          }
+          for (const sta::Mode* mode : violated_modes) {
+            sta_->setAnnotatedSlew(vertex->pin(),
+                                   mode,
+                                   max_->asMinMaxAll(),
+                                   sta::RiseFallBoth::riseFall(),
+                                   mode_limit.at(mode));
+          }
           any_annotated = true;
+          delays_pending = true;
         }
       }
     }
   }
-  if (any_annotated) {
+  if (delays_pending) {
     sta_->findDelays();
   }
 
@@ -432,25 +429,21 @@ void RepairDesign::repairDesign(
                   static_cast<int>(driver_vertices.size()));
     int max_length = resizer_->metersToDbu(max_wire_length);
     // Delays are valid entering the reverse pass; only downstream repairs or
-    // pre-pass load slew changes (early sizing / forward pass) can dirty a
-    // drvr.
+    // forward-pass load slew changes can dirty a drvr.
     std::unordered_set<const sta::Vertex*> dirty_drvrs;
     if (track_dirty_delays && any_annotated) {
-      for (sta::Vertex* load_vertex : load_vertices) {
-        const sta::VertexId vid = graph_->id(load_vertex);
-        const uint32_t idx = vid < pre_slew_idx.size() ? pre_slew_idx[vid] : 0;
-        bool changed = idx == 0;
-        if (!changed) {
-          const size_t base = size_t{idx - 1} * slew_count;
-          for (size_t s = 0; s < slew_count; ++s) {
-            const sta::Slew cur = graph_->slew(load_vertex, s);
-            const sta::Slew& prev = pre_fwd_slews[base + s];
-            if (cur.mean() != prev.mean() || cur.meanShift() != prev.meanShift()
-                || cur.stdDev2() != prev.stdDev2()
-                || cur.skewness() != prev.skewness()) {
-              changed = true;
-              break;
-            }
+      for (size_t i = 0; i < load_vertices.size(); ++i) {
+        sta::Vertex* load_vertex = load_vertices[i];
+        const size_t base = i * slew_count;
+        bool changed = false;
+        for (size_t s = 0; s < slew_count; ++s) {
+          const sta::Slew cur = graph_->slew(load_vertex, s);
+          const sta::Slew& prev = pre_fwd_slews[base + s];
+          if (cur.mean() != prev.mean() || cur.meanShift() != prev.meanShift()
+              || cur.stdDev2() != prev.stdDev2()
+              || cur.skewness() != prev.skewness()) {
+            changed = true;
+            break;
           }
         }
         if (changed) {
@@ -462,7 +455,6 @@ void RepairDesign::repairDesign(
       }
     }
     pre_fwd_slews = {};
-    pre_slew_idx = {};
     for (int i = driver_vertices.size() - 1; i >= 0; i--) {
       print_iteration++;
       if (verbose || (print_iteration == 1)) {
@@ -1235,10 +1227,51 @@ void RepairDesign::markRepairDirtyDrivers(
       dirty_drvrs.insert(v);
     }
   };
-  auto add_net_drvrs = [&](const sta::Pin* pin) {
-    if (const sta::PinSet* drivers = network_->drivers(pin)) {
-      for (const sta::Pin* d : *drivers) {
-        add_pin_drvr(d);
+  auto add_load_net_drvrs = [&](sta::Vertex* load_v) {
+    sta::VertexInEdgeIterator in_iter(load_v, graph_);
+    while (in_iter.hasNext()) {
+      const sta::Edge* edge = in_iter.next();
+      if (edge->isWire()) {
+        dirty_drvrs.insert(edge->from(graph_));
+      }
+    }
+  };
+  // Collect every driver on `pin`'s net from graph wire edges rather than
+  // `network_->drivers()`, because `dbNetwork::drivers()` caches only
+  // `dbNet::getFirstDriverTerm()` and omits co-drivers on multi-driver nets.
+  auto add_net_drvrs = [&](const sta::Pin* pin, const bool is_input) {
+    if (is_input) {
+      if (sta::Vertex* load_v = graph_->pinLoadVertex(pin)) {
+        add_load_net_drvrs(load_v);
+        if (network_->direction(pin)->isBidirect()) {
+          add_pin_drvr(pin);
+        }
+        return;
+      }
+    } else if (sta::Vertex* drvr_v = graph_->pinDrvrVertex(pin)) {
+      dirty_drvrs.insert(drvr_v);
+      sta::VertexOutEdgeIterator out_iter(drvr_v, graph_);
+      while (out_iter.hasNext()) {
+        const sta::Edge* edge = out_iter.next();
+        sta::Vertex* to = edge->to(graph_);
+        if (edge->isWire() && !network_->direction(to->pin())->isBidirect()) {
+          add_load_net_drvrs(to);
+          return;
+        }
+      }
+    }
+    // Fallback for nets with no non-bidir wire load (e.g. bidir-only or
+    // isolated multi-driver nets).
+    const sta::Term* term = network_->term(pin);
+    if (network_->net(pin) != nullptr
+        || (term != nullptr && network_->net(term) != nullptr)) {
+      std::unique_ptr<sta::PinConnectedPinIterator> pin_iter(
+          network_->connectedPinIterator(pin));
+      while (pin_iter->hasNext()) {
+        const sta::Pin* conn_pin = pin_iter->next();
+        if (network_->isDriver(conn_pin)) {
+          add_pin_drvr(conn_pin);
+        }
       }
     }
   };
@@ -1251,16 +1284,15 @@ void RepairDesign::markRepairDirtyDrivers(
         const sta::Pin* pin = pin_iter->next();
         const sta::PortDirection* dir = network_->direction(pin);
         if (dir->isAnyInput()) {
-          add_net_drvrs(pin);
+          add_net_drvrs(pin, /*is_input=*/true);
         }
         if (dir->isAnyOutput()) {
-          add_pin_drvr(pin);
-          add_net_drvrs(pin);
+          add_net_drvrs(pin, /*is_input=*/false);
         }
       }
     }
   }
-  add_net_drvrs(drvr_pin);
+  add_net_drvrs(drvr_pin, /*is_input=*/false);
 }
 
 void RepairDesign::repairNet(sta::Net* net,
