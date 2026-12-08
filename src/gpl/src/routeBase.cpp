@@ -572,7 +572,7 @@ int RouteBase::applyNetWeights()
         weight = std::fmax(weight, it->second);
       }
     }
-    gNet->setCustomWeight(weight);
+    gNet->setRoutabilityWeight(weight);
     if (weight > 1.0f) {
       weighted++;
     }

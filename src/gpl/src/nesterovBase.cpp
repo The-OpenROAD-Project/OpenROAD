@@ -365,6 +365,11 @@ void GNet::setCustomWeight(float customWeight)
   customWeight_ = customWeight;
 }
 
+void GNet::setRoutabilityWeight(float routabilityWeight)
+{
+  routabilityWeight_ = routabilityWeight;
+}
+
 void GNet::setPowerWeight(float powerWeight)
 {
   powerWeight_ = powerWeight;

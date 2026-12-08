@@ -264,11 +264,12 @@ class GNet
 
   void setTimingWeight(float timingWeight);
   void setCustomWeight(float customWeight);
+  void setRoutabilityWeight(float routabilityWeight);
   void setPowerWeight(float powerWeight);
 
   float getTotalWeight() const
   {
-    return (timingWeight_ + powerWeight_) * customWeight_;
+    return (timingWeight_ + powerWeight_) * customWeight_ * routabilityWeight_;
   }
   float getTimingWeight() const { return timingWeight_; }
   float getCustomWeight() const { return customWeight_; }
@@ -323,7 +324,10 @@ class GNet
   int uy_ = 0;
 
   float timingWeight_ = 1;
+  // Set by global_placement -custom_net_weights.
   float customWeight_ = 1;
+  // Set by the routability loop for nets feeding congested tiles.
+  float routabilityWeight_ = 1;
   float powerWeight_ = 0;
 
   //

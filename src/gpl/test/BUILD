@@ -40,6 +40,7 @@ TESTS = [
 
 PASSFAIL_TESTS = [
     "congestion_inflation_default",
+    "custom_net_weights",
     "incremental02",
     "incremental03",
     "options01",

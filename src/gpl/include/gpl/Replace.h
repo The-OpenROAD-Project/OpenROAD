@@ -6,12 +6,14 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace odb {
 class dbBTerm;
 class dbDatabase;
 class dbInst;
+class dbNet;
 
 }  // namespace odb
 namespace sta {
@@ -129,6 +131,8 @@ struct PlaceOptions
   float timingNetWeightMax = 5;
   bool powerDrivenMode = false;
   float powerDrivenNetWeight = 1;
+  // User-given wirelength weight multipliers; nets not listed stay at 1.
+  std::vector<std::pair<odb::dbNet*, float>> customNetWeights;
   float timingDrivenNetsPercentage = 10;
   float overflow = 0.1;
   int nesterovPlaceMaxIter = 5000;
@@ -265,6 +269,9 @@ class Replace
   // The top-level (unfenced/full-die) region is always nbVec_[0].
   NesterovBase* getTopLevelNB() const;
   void initIoPinPlace();
+  // Set the custom weight of the GNets holding the listed nets.
+  void applyCustomNetWeights(
+      const std::vector<std::pair<odb::dbNet*, float>>& weights);
 
   odb::dbDatabase* db_ = nullptr;
   sta::dbSta* sta_ = nullptr;

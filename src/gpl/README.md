@@ -120,6 +120,7 @@ global_placement
     [-timing_driven_repair_timing]\
     [-timing_driven_repair_tns_end_percent timing_driven_repair_tns_end_percent]\
     [-power_driven_net_weight power_driven_net_weight]\
+    [-custom_net_weights custom_net_weights]\
     [-pad_left pad_left]\
     [-pad_right pad_right]\
     [-disable_revert_if_diverge]\
@@ -160,6 +161,7 @@ global_placement
 | `-virtual_cts` | Flag to build a lightweight virtual clock tree during global placement. Clock tree is used to compute clock network latency per clock sink to model clock skew during timing-driven placement. Virtual CTS runs before each timing-driven iteration. |
 | `-virtual_cts_max_skew_fraction` | Set max insertion delay as fraction of clock period. Valid range is [0, 1]; out-of-range values are clamped. Default is 0.10 (10%). |
 | `-random_seed` | Set random seed for placement perturbation. Perturbation shifts standard cells by random offsets drawn from a 2D circular Gaussian distribution at the start of global placement to explore layout variations. Default is `1`. |
+| `-custom_net_weights` | Multiply the wirelength weight of the given nets during Nesterov placement, as a Tcl list of net name and weight pairs, e.g. `{net1 2.0 net2 0.5}`. The weight stacks with the timing-driven, power-driven, and routability weights; nets not listed keep `1`. Allowed weights are positive floats. |
 | `-perturb_dist` | Set the perturbation distance (radius) in nanometers. Under a 2D circular Gaussian distribution, 99.5% of the cell perturbations will fall within this radius. If not provided (or <= 0), it defaults to 0.5 microns or one standard cell height (row height), whichever is smaller. |
 
 #### Initial-Placement Arguments

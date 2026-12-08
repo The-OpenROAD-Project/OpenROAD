@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <utility>
 
 #include "AbstractGraphics.h"
@@ -352,6 +353,32 @@ void Replace::initIoPinPlace()
   }
 }
 
+void Replace::applyCustomNetWeights(
+    const std::vector<std::pair<odb::dbNet*, float>>& weights)
+{
+  // A net listed twice keeps its last weight.
+  std::unordered_map<odb::dbNet*, float> by_net;
+  for (const auto& [net, weight] : weights) {
+    by_net[net] = weight;
+  }
+  int weighted = 0;
+  for (GNet* gNet : nbc_->getGNets()) {
+    for (const Net* net : gNet->getPbNets()) {
+      if (auto it = by_net.find(net->getDbNet()); it != by_net.end()) {
+        gNet->setCustomWeight(it->second);
+        weighted++;
+      }
+    }
+  }
+  nbc_->refreshDeviceNetWeights();
+  // Nets gpl does not place (supply nets, single-pin nets) have no GNet.
+  log_->info(GPL,
+             434,
+             "Custom wirelength weights on {} of {} listed nets.",
+             weighted,
+             by_net.size());
+}
+
 bool Replace::initNesterovPlace(const PlaceOptions& options,
                                 const int threads,
                                 bool check_density)
@@ -391,6 +418,9 @@ bool Replace::initNesterovPlace(const PlaceOptions& options,
     }
     if (options.placeIosMode) {
       initIoPinPlace();
+    }
+    if (!options.customNetWeights.empty()) {
+      applyCustomNetWeights(options.customNetWeights);
     }
   }
 
@@ -660,6 +690,9 @@ void PlaceOptions::validate(utl::Logger* logger)
   }
   val.check_positive("timing_driven_net_weight_max", timingNetWeightMax, 423);
   val.check_non_negative("power_driven_net_weight", powerDrivenNetWeight, 429);
+  for (const auto& [net, weight] : customNetWeights) {
+    val.check_positive("custom_net_weights", weight, 430);
+  }
   val.check_range("timing_driven_nets_percentage",
                   timingDrivenNetsPercentage,
                   0.0f,
