@@ -454,17 +454,33 @@ TEST_F(TimingDrivenTest, VirtualCtsKeepsUserLatency)
   }
 }
 
-// A skew fraction above 1 is clamped, with a warning.
+// A skew fraction above 1 is clamped to 1, with a warning: the first
+// reweight sees the worst slack it sees with a fraction of exactly 1.
 TEST_F(TimingDrivenTest, VirtualCtsClampsTheSkewFraction)
 {
   makeClock(2);
+  const std::vector<CellState> input = cells();
   PlaceOptions options = timingDriven();
   options.virtualCtsMode = true;
+  // Discard the resizer's changes so both runs start from the same netlist.
+  options.keepResizeBelowOverflow = 0;
+  const std::regex re(R"(Timing-driven: worst slack (\S+))");
+  std::smatch m;
+
+  options.virtualCtsMaxSkewFraction = 1.0f;
+  const std::string at_one = place(options);
+  ASSERT_TRUE(std::regex_search(at_one, m, re));
+  const float slack_at_one = std::stof(m[1]);
+  restore(input);
+
   options.virtualCtsMaxSkewFraction = 2.0f;
   PlaceResult result;
-  const std::string log = place(options, &result);
+  const std::string clamped = place(options, &result);
 
-  EXPECT_NE(log.find("[WARNING GPL-0165]"), std::string::npos);
+  EXPECT_NE(clamped.find("[WARNING GPL-0165]"), std::string::npos);
+  ASSERT_TRUE(std::regex_search(clamped, m, re));
+  // Unclamped, the doubled insertion delays move it by about 2 ns.
+  EXPECT_NEAR(std::stof(m[1]), slack_at_one, 1e-12);
   EXPECT_EQ(result.stop, PlaceStop::kConverged);
 }
 

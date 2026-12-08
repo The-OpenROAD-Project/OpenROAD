@@ -28,6 +28,7 @@ TESTS = [
 PASSFAIL_TESTS = [
     "congestion_inflation_default",
     "options01",
+    "timing_options01",
     "place_ios_rd",
     "place_ios_td",
 ]
