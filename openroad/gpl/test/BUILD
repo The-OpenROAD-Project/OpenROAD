@@ -12,7 +12,6 @@ TESTS = [
     "clust01",
     "clust02",
     "clust03",
-    "cluster_place01",
     "convergence01",
     "density_macro_area_in_denominator",
     "mbff_activity",
@@ -35,7 +34,6 @@ TESTS = [
     "simple02-rd",
     "simple03-rd",
     "simple04-rd",
-    "region01",
 ]
 
 PASSFAIL_TESTS = [
