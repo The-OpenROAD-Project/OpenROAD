@@ -27,15 +27,17 @@ permissions:
 jobs:
   review:
     if: >-
-      github.event_name != 'issue_comment' ||
-      (github.event.issue.pull_request && startsWith(github.event.comment.body, '/review'))
+      github.event_name != 'issue_comment' || (
+      github.event.issue.pull_request &&
+      startsWith(github.event.comment.body, '/review') &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
     concurrency:
       group: openroad-review-${{ github.event.pull_request.number || github.event.issue.number }}
       cancel-in-progress: true
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
-      - uses: The-OpenROAD-Project/OpenROAD-review@e017ce0eb94036d61312b5e7a3ec29fd91794cc1  # v1.0.1
+      - uses: The-OpenROAD-Project/OpenROAD-review@7a513bae6adf0bfaa272f4f2aed930a835daabfc  # v1.0.2
         with:
           auto_review: ${{ github.repository == 'The-OpenROAD-Project/OpenROAD' }}
           app_id: ${{ vars.OPENROAD_REVIEW_APP_ID }}
