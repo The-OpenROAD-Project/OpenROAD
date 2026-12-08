@@ -3734,8 +3734,9 @@ bool FastRouteCore::blockedPath(const int x1,
     if (from[s] == 0xff) {
       break;
     }
-    const int d = from[s] & 3U;
-    s = state(x - kDx[d], y - kDy[d], (from[s] >> 2U) & 1U);
+    const unsigned packed = from[s];
+    const int d = static_cast<int>(packed & 3U);
+    s = state(x - kDx[d], y - kDy[d], static_cast<int>((packed >> 2U) & 1U));
   }
   std::ranges::reverse(path);
   return true;
