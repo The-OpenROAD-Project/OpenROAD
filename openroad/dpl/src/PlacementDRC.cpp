@@ -1,6 +1,7 @@
 #include "PlacementDRC.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -889,7 +890,11 @@ bool PlacementDRC::checkEdgeSpacing(const Node* cell,
     GridX xMax = grid_->gridEndX(DbuX(query_rect.xMax()));
     GridY yMin = grid_->gridEndY(DbuY(query_rect.yMin())) - 1;
     GridY yMax = grid_->gridEndY(DbuY(query_rect.yMax()));
-    std::set<Node*> checked_cells;
+    constexpr size_t kInlineCap = 32;
+    std::array<const Node*, kInlineCap> seen_buf{};
+    size_t seen_count = 0;
+    const Node* prev_cell = nullptr;
+    const auto& edge1_rules = edge_spacing_table_[edge1.getEdgeType()];
     // Loop over the area covered by queryRect to find neighboring edges and
     // check violations.
     for (GridY y1 = yMin; y1 <= yMax; y1++) {
@@ -899,19 +904,37 @@ bool PlacementDRC::checkEdgeSpacing(const Node* cell,
           // Skip if pixel is empty or occupied only by the current cell.
           continue;
         }
-        auto cell2 = static_cast<Node*>(pixel->cell);
-        if (checked_cells.find(cell2) != checked_cells.end()) {
-          // Skip if cell was already checked
+        const auto* cell2 = static_cast<const Node*>(pixel->cell);
+        if (cell2 == prev_cell) {
           continue;
         }
-        checked_cells.insert(cell2);
+        prev_cell = cell2;
         auto master2 = cell2->getMaster();
         if (master2 == nullptr) {
           continue;
         }
-        for (const auto& edge2 : master2->getEdges(cell2->getOrient())) {
-          auto spc_entry
-              = edge_spacing_table_[edge1.getEdgeType()][edge2.getEdgeType()];
+        const auto& edges2 = master2->getEdges(cell2->getOrient());
+        if (edges2.empty()) {
+          continue;
+        }
+        bool already_checked = false;
+        for (size_t i = 0; i < seen_count; ++i) {
+          if (seen_buf[i] == cell2) {
+            already_checked = true;
+            break;
+          }
+        }
+        if (already_checked) {
+          // Skip if cell was already checked
+          continue;
+        }
+        // Bounded dedup cache; when full, re-checking a neighbor is a pure
+        // read-only check that returns the same result.
+        if (seen_count < kInlineCap) {
+          seen_buf[seen_count++] = cell2;
+        }
+        for (const auto& edge2 : edges2) {
+          auto spc_entry = edge1_rules[edge2.getEdgeType()];
           int spc = spc_entry.spc;
           odb::Rect edge2_box = edge2.getBBox();
           edge2_box.moveDelta(cell2->getLeft().v, cell2->getBottom().v);

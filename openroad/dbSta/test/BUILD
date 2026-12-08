@@ -94,6 +94,7 @@ ALL_TESTS = [
     "sta_to_db1",
     "sta_to_db1_hier",
     "supply_port_graph",
+    "swap_master_nolib",
     "tcl_unknown_handler",
     "top_port_order_read_db",
     "write_sdc1",

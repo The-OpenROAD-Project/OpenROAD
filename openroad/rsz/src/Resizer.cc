@@ -7533,6 +7533,23 @@ float Resizer::maxInputSlew(const sta::Pin* pin, const sta::Scene* scene) const
   const sta::LibertyPort* port = network_->libertyPort(pin);
   if (port) {
     limit = maxInputSlew(port, scene);
+  } else if (network_->isTopLevelPort(pin)) {
+    // The design's set_max_transition, then the port's own, as CheckSlews
+    // finds them.
+    const sta::Sdc* sdc = scene->sdc();
+    float port_limit;
+    bool exists;
+    sdc->slewLimit(network_->cell(network_->topInstance()),
+                   sta::MinMax::max(),
+                   port_limit,
+                   exists);
+    if (exists && port_limit > 0.0) {
+      limit = std::min(limit, port_limit);
+    }
+    sdc->slewLimit(network_->port(pin), sta::MinMax::max(), port_limit, exists);
+    if (exists && port_limit > 0.0) {
+      limit = std::min(limit, port_limit);
+    }
   }
   return std::min(limit, clockSlewLimit(pin, scene));
 }

@@ -1117,7 +1117,8 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                    const sta::MinMax* min_max);
   float maxInputSlew(const sta::LibertyPort* input,
                      const sta::Scene* scene) const;
-  // maxInputSlew(port) tightened by the set_max_transition
+  // maxInputSlew(port), or for a top-level port the design's and the
+  // port's set_max_transition, tightened by the set_max_transition
   // -clock_path/-data_path limits of the clocks whose paths reach pin.
   float maxInputSlew(const sta::Pin* pin, const sta::Scene* scene) const;
   // Tightest clock -clock_path/-data_path slew limit at pin, INF when none.
