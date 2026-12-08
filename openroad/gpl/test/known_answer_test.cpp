@@ -425,5 +425,63 @@ TEST_F(KnownAnswerTest, InitialPlaceKeepsCellsOnNoNets)
   }
 }
 
+TEST_F(KnownAnswerTest, InitialPlaceLargeParallelDeterministic)
+{
+  constexpr int kGrid = 36;
+  constexpr int kDieSize = 44000;
+  DesignBuilder builder(db_.get(), /*cell_sites=*/1);
+  odb::dbSite* site = (*builder.block()->getRows().begin())->getSite();
+  while (!builder.block()->getRows().empty()) {
+    odb::dbRow::destroy(*builder.block()->getRows().begin());
+  }
+  builder.block()->setDieArea({0, 0, kDieSize, kDieSize});
+  for (int r = 0; r < 20; ++r) {
+    odb::dbRow::create(builder.block(),
+                       ("r" + std::to_string(r)).c_str(),
+                       site,
+                       2000,
+                       2000 + r * DesignBuilder::kRowHeight,
+                       odb::dbOrientType::R0,
+                       odb::dbRowDir::HORIZONTAL,
+                       200,
+                       DesignBuilder::kSiteWidth);
+  }
+  builder.block()->setCoreArea(builder.block()->computeCoreArea());
+  const auto lattice = makeLattice(builder, kGrid, kGrid);
+  auto run_initial = [&](const int threads) {
+    for (const auto& col : lattice) {
+      for (odb::dbInst* inst : col) {
+        inst->setPlacementStatus(odb::dbPlacementStatus::UNPLACED);
+      }
+    }
+    Replace{db_.get(), sta_.get(), nullptr, nullptr, nullptr, nullptr, &logger_}
+        .doInitialPlace(threads, PlaceOptions{});
+    std::vector<odb::Point> centers;
+    for (const auto& col : lattice) {
+      for (odb::dbInst* inst : col) {
+        centers.push_back(center(inst));
+      }
+    }
+    return centers;
+  };
+  const std::vector<odb::Point> p1 = run_initial(1);
+  ASSERT_EQ(run_initial(16), p1);
+  ASSERT_EQ(run_initial(64), p1);
+  std::vector<double> col_idx;
+  std::vector<double> row_idx;
+  std::vector<double> xs;
+  std::vector<double> ys;
+  for (std::size_t i = 0; i < kGrid; ++i) {
+    for (std::size_t j = 0; j < kGrid; ++j) {
+      col_idx.push_back(i);
+      row_idx.push_back(j);
+      xs.push_back(p1[i * kGrid + j].x());
+      ys.push_back(p1[i * kGrid + j].y());
+    }
+  }
+  EXPECT_GT(spearman(col_idx, xs), 0.95);
+  EXPECT_GT(spearman(row_idx, ys), 0.95);
+}
+
 }  // namespace
 }  // namespace gpl
