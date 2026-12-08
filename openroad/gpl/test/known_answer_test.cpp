@@ -448,14 +448,15 @@ TEST_F(KnownAnswerTest, InitialPlaceLargeParallelDeterministic)
   }
   builder.block()->setCoreArea(builder.block()->computeCoreArea());
   const auto lattice = makeLattice(builder, kGrid, kGrid);
-  auto run_initial = [&](const int threads) {
+  auto run_initial = [&](const int threads, const int max_fanout = 200) {
     for (const auto& col : lattice) {
       for (odb::dbInst* inst : col) {
         inst->setPlacementStatus(odb::dbPlacementStatus::UNPLACED);
       }
     }
     Replace{db_.get(), sta_.get(), nullptr, nullptr, nullptr, nullptr, &logger_}
-        .doInitialPlace(threads, PlaceOptions{});
+        .doInitialPlace(threads,
+                        PlaceOptions{.initialPlaceMaxFanout = max_fanout});
     std::vector<odb::Point> centers;
     for (const auto& col : lattice) {
       for (odb::dbInst* inst : col) {
@@ -467,6 +468,7 @@ TEST_F(KnownAnswerTest, InitialPlaceLargeParallelDeterministic)
   const std::vector<odb::Point> p1 = run_initial(1);
   ASSERT_EQ(run_initial(16), p1);
   ASSERT_EQ(run_initial(64), p1);
+  ASSERT_EQ(run_initial(1, /*max_fanout=*/-1), p1);
   std::vector<double> col_idx;
   std::vector<double> row_idx;
   std::vector<double> xs;

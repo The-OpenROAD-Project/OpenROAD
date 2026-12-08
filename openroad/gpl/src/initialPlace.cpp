@@ -218,6 +218,7 @@ void addB2bEdge(const Pin* p1,
                 const InitialPlaceVars& vars,
                 AxisAccum& out)
 {
+  // No need to fill in when both pins belong to the same instance.
   if (p1->getInstance() == p2->getInstance()) {
     return;
   }
@@ -229,20 +230,40 @@ void addB2bEdge(const Pin* p1,
   const Instance* i2 = p2->getInstance();
   const bool c1 = p1->isPlaceInstConnected();
   const bool c2 = p2->isPlaceInstConnected();
-  if (c1 && c2 && !i1->isLocked() && !i2->isLocked()) {
-    const int id1 = i1->getExtId();
-    const int id2 = i2->getExtId();
-    const float f = w * ((x1 - pos(i1)) - (x2 - pos(i2)));
-    out.triplets.insert(
-        out.triplets.end(),
-        {{id1, id1, w}, {id2, id2, w}, {id1, id2, -w}, {id2, id1, -w}});
-    out.rhs.insert(out.rhs.end(), {{id1, -f}, {id2, f}});
-  } else if (const bool t1 = c1 && (!c2 || (!i1->isLocked() && i2->isLocked()));
-             t1 || (c2 && (!c1 || (i1->isLocked() && !i2->isLocked())))) {
-    const int id = (t1 ? i1 : i2)->getExtId();
-    const int delta = t1 ? (x2 - (x1 - pos(i1))) : (x1 - (x2 - pos(i2)));
-    out.triplets.emplace_back(id, id, w);
-    out.rhs.emplace_back(id, w * delta);
+  auto add_fixed_terminal
+      = [&](const Instance* inst, const int pin_pos, const int fixed_pos) {
+          const int id = inst->getExtId();
+          out.triplets.emplace_back(id, id, w);
+          out.rhs.emplace_back(id, w * (fixed_pos - (pin_pos - pos(inst))));
+        };
+
+  if (c1 && c2) {
+    // Both pins come from placement instances.
+    const bool locked1 = i1->isLocked();
+    const bool locked2 = i2->isLocked();
+    if (!locked1 && !locked2) {
+      // Both movable: standard B2B matrix terms.
+      const int id1 = i1->getExtId();
+      const int id2 = i2->getExtId();
+      const float f = w * ((x1 - pos(i1)) - (x2 - pos(i2)));
+      out.triplets.insert(
+          out.triplets.end(),
+          {{id1, id1, w}, {id2, id2, w}, {id1, id2, -w}, {id2, id1, -w}});
+      out.rhs.insert(out.rhs.end(), {{id1, -f}, {id2, f}});
+    } else if (locked1 && !locked2) {
+      // inst1 is fixed: treat pin1 as a fixed terminal for inst2.
+      add_fixed_terminal(i2, x2, x1);
+    } else if (!locked1 && locked2) {
+      // inst2 is fixed: treat pin2 as a fixed terminal for inst1.
+      add_fixed_terminal(i1, x1, x2);
+    }
+    // Both locked: no matrix or RHS contribution needed.
+  } else if (!c1 && c2) {
+    // pin1 from IO port / pin2 from placement instance.
+    add_fixed_terminal(i2, x2, x1);
+  } else if (c1 && !c2) {
+    // pin1 from placement instance / pin2 from IO port.
+    add_fixed_terminal(i1, x1, x2);
   }
 }
 
@@ -251,8 +272,12 @@ void accumulateNetB2b(const Net* net,
                       std::vector<Pin*>& solve_pins,
                       std::array<AxisAccum, 2>& local)
 {
+  // Skip small nets and escape long calculations on huge fanout.
+  // Preserve prior semantics where negative maxFanout means never skip.
   const size_t raw_pins = net->getPins().size();
-  if (raw_pins <= 1 || std::cmp_greater_equal(raw_pins, vars.maxFanout)) {
+  if (raw_pins <= 1
+      || (vars.maxFanout >= 0
+          && std::cmp_greater_equal(raw_pins, vars.maxFanout))) {
     return;
   }
   const float net_w = vars.netWeightScale / (raw_pins - 1);
@@ -269,6 +294,7 @@ void accumulateNetB2b(const Net* net,
       solve_pins.push_back(pin);
     }
   }
+  // B2B modeling on min/max X and Y pins for each pair of pins on the net.
   for (size_t i = 1; i < solve_pins.size(); ++i) {
     for (size_t j = 0; j < i; ++j) {
       for (size_t a = 0; a < 2; ++a) {
@@ -376,7 +402,9 @@ void InitialPlace::createSparseMatrix(const int threads)
   placeInstForceMatrixX_.resize(placeCnt, placeCnt);
   placeInstForceMatrixY_.resize(placeCnt, placeCnt);
 
+  // listX/listY hold Eigen triplets (row, col, val) for SparseMatrix assembly.
   std::vector<T> listX, listY;
+  // Initialize coordinate/RHS vectors and pin locked instances.
   for (auto& inst : pbc_->placeInsts()) {
     int idx = inst->getExtId();
     instLocVecX_(idx) = inst->cx();
