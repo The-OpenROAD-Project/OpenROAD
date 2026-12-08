@@ -1218,6 +1218,9 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
 
   odb::Rect core_;
   bool core_exists_ = false;
+  // A rectilinear core decomposed into rectangles; empty when the core is
+  // a rectangle.
+  std::vector<odb::Rect> core_rects_;
   // Refreshed by resizePreamble(); read by shouldLegalize().
   bool have_detailed_routes_ = false;
 
