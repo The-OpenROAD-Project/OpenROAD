@@ -2054,8 +2054,12 @@ void RepairDesign::repairNetLoad(
   wire_length = 0;
 
   // Check that the slew limit specified is within the bounds of reason.
-  pre_checks_->checkSlewLimit(
-      load_pin, bnet->cap(), bnet->maxLoadSlew(), bnet->corner());
+  // A top-level port's load is external: a limit no buffer meets there is
+  // a violation to report, not a reason to stop repair_design.
+  if (!network_->isTopLevelPort(load_pin)) {
+    pre_checks_->checkSlewLimit(
+        load_pin, bnet->cap(), bnet->maxLoadSlew(), bnet->corner());
+  }
 
   load_pins.push_back(load_pin);
 }
