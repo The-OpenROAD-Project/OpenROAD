@@ -548,6 +548,16 @@ class FastRouteCore
                                    const CostParams& cost_params,
                                    float& slack_th);
   void convertToMazeroute();
+  void routeAroundBlockedEdges();
+  bool blockedPath(int x1,
+                   int y1,
+                   int x2,
+                   int y2,
+                   std::vector<GPoint3D>& path,
+                   std::vector<int32_t>& cost,
+                   std::vector<uint32_t>& seen,
+                   std::vector<uint8_t>& from,
+                   uint32_t stamp) const;
   int getOverflow2D(int* maxOverflow);
   int getOverflow2Dmaze(int* maxOverflow, int* tUsage);
   int scanOverflow2D(int* maxOverflow);

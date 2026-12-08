@@ -262,6 +262,13 @@ regression_test(
 )
 
 regression_test(
+    name = "route_around_cutout",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
     name = "congested_routes_are_reported",
     check_log = False,
     check_passfail = True,
