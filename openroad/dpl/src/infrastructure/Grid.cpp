@@ -371,9 +371,14 @@ std::pair<odb::dbSite*, odb::dbOrientType> Grid::getShortestSite(GridX grid_x,
 std::optional<odb::dbOrientType>
 Grid::getSiteOrientation(GridX x, GridY y, odb::dbSite* site) const
 {
-  for (const auto& span : flat_row_sites_[y.v]) {
-    if (span.site == site && x.v >= span.x_lo && x.v < span.x_hi) {
-      return span.orient;
+  const std::vector<RowSiteSpan>& spans = flat_row_sites_[y.v];
+  for (std::vector<RowSiteSpan>::const_iterator it
+       = std::ranges::partition_point(
+           spans, [x](const RowSiteSpan& span) { return span.x_hi <= x.v; });
+       it != spans.end() && it->x_lo <= x.v;
+       ++it) {
+    if (it->site == site) {
+      return it->orient;
     }
   }
   return {};
