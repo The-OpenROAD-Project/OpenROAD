@@ -486,6 +486,7 @@ python_wrap_library(
 
 cc_binary(
     name = "_openroad.so",
+    additional_linker_inputs = ["//bazel:python_extension.lds"],
     linkopts = PYTHON_EXTENSION_LINKOPTS,
     linkshared = True,
     deps = [

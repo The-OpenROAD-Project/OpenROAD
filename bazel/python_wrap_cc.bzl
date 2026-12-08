@@ -28,12 +28,20 @@ PythonSwigInfo = provider(
 
 PYTHON_STABLE_API_DEFINE = "Py_LIMITED_API=0x030A0000"
 
+# On Linux the extension exports PyInit_* only. The interpreter's own
+# libraries are loaded first (python3 links the system libz), and a
+# library symbol the extension exported, such as its bundled zlib's
+# gzread, would be interposed by theirs: with zlib 1.4 bundled, every
+# liberty read failed at line 1 (STA-0164).
 PYTHON_EXTENSION_LINKOPTS = select({
     "@platforms//os:macos": [
         "-undefined",
         "dynamic_lookup",
     ],
-    "//conditions:default": [],
+    # python_extension.lds is in the extension's additional_linker_inputs.
+    "//conditions:default": [
+        "-Wl,--version-script=$(location //bazel:python_extension.lds)",
+    ],
 })
 
 def _python_wrap_cc_impl(ctx):
