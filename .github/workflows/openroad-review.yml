@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
-      - uses: The-OpenROAD-Project/OpenROAD-review@7a513bae6adf0bfaa272f4f2aed930a835daabfc  # v1.0.2
+      - uses: The-OpenROAD-Project/OpenROAD-review@b45a3e3c55f58d25d9c98a1958b3bb9f5649a71c  # v1.0.3
         with:
           auto_review: ${{ github.repository == 'The-OpenROAD-Project/OpenROAD' }}
           app_id: ${{ vars.OPENROAD_REVIEW_APP_ID }}
