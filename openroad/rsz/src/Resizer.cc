@@ -57,6 +57,7 @@
 #include "odb/dbSet.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "odb/geom_boost.h"
 #include "rsz/PlacementDensityGrid.hh"
 #include "sta/ArcDelayCalc.hh"
 #include "sta/ClkNetwork.hh"
@@ -430,6 +431,14 @@ void Resizer::initBlock()
   core_ = block_->getCoreArea();
   core_exists_ = core_.xMin() != 0 || core_.xMax() != 0 || core_.yMin() != 0
                  || core_.yMax() != 0;
+  core_rects_.clear();
+  if (core_exists_) {
+    const odb::Polygon core_polygon = block_->getCoreAreaPolygon();
+    if (!core_polygon.isRect()) {
+      core_rects_ = odb::geom::extractRectangles(
+          odb::geom::toPolygonSet90(core_polygon));
+    }
+  }
   dbu_ = db_->getTech()->getDbUnitsPerMicron();
 
   // Apply sizing restrictions
@@ -1771,15 +1780,21 @@ void Resizer::resizePreamble()
   findTargetLoads();
   findFastBuffers();
   computeSlewShapeFactor();
+  have_detailed_routes_ = global_router_->haveDetailedRoutes();
+}
+
+bool Resizer::shouldLegalize() const
+{
+  const est::ParasiticsSrc src = estimate_parasitics_->getParasiticsSrc();
+  return src == est::ParasiticsSrc::kGlobalRouting
+         || src == est::ParasiticsSrc::kDetailedRouting
+         || have_detailed_routes_;
 }
 
 void Resizer::runRepairSetupPreamble()
 {
   resizePreamble();
-  if (estimate_parasitics_->getParasiticsSrc()
-          == est::ParasiticsSrc::kGlobalRouting
-      || estimate_parasitics_->getParasiticsSrc()
-             == est::ParasiticsSrc::kDetailedRouting) {
+  if (shouldLegalize()) {
     opendp_->initMacrosAndGrid();
   }
 
@@ -2433,25 +2448,39 @@ sta::LibertyCellSeq Resizer::getFastBufferSizes(
 
 sta::LibertyCellSeq Resizer::getSwappableCells(sta::LibertyCell* source_cell)
 {
-  if (swappable_cells_cache_.contains(source_cell)) {
-    return swappable_cells_cache_.at(source_cell);
+  return findSwappableCells(source_cell).cells;
+}
+
+sta::LibertyCellSeq Resizer::getSwappableCellsAnyLeakage(
+    sta::LibertyCell* source_cell)
+{
+  return findSwappableCells(source_cell).any_leakage;
+}
+
+const Resizer::SwappableCells& Resizer::findSwappableCells(
+    sta::LibertyCell* source_cell)
+{
+  auto cached = swappable_cells_cache_.find(source_cell);
+  if (cached != swappable_cells_cache_.end()) {
+    return cached->second;
   }
+  SwappableCells& result = swappable_cells_cache_[source_cell];
 
   dbMaster* master = db_network_->staToDb(source_cell);
   if (master == nullptr || !master->isCore()) {
-    swappable_cells_cache_[source_cell] = {};
-    return {};
+    return result;
   }
 
   // An instance of a dont_use cell is left alone rather than sized.  Its
   // target load is not in target_load_map_, which findTargetLoads builds
   // without dont_use cells, so it has no usable baseline to size against.
   if (dontUse(source_cell)) {
-    swappable_cells_cache_[source_cell] = {source_cell};
-    return {source_cell};
+    result.cells = {source_cell};
+    result.any_leakage = {source_cell};
+    return result;
   }
 
-  sta::LibertyCellSeq swappable_cells;
+  sta::LibertyCellSeq& swappable_cells = result.cells;
   sta::LibertyCellSeq* equiv_cells = equivCells(source_cell);
 
   if (equiv_cells) {
@@ -2528,6 +2557,7 @@ sta::LibertyCellSeq Resizer::getSwappableCells(sta::LibertyCell* source_cell)
         }
       }
 
+      result.any_leakage.push_back(equiv_cell);
       const int64_t equiv_cell_area = equiv_cell_master->getArea();
       if (exceeds_leakage_limit) {
         if (equiv_cell_area > source_cell_area
@@ -2553,10 +2583,9 @@ sta::LibertyCellSeq Resizer::getSwappableCells(sta::LibertyCell* source_cell)
     }
   } else {
     swappable_cells.push_back(source_cell);
+    result.any_leakage.push_back(source_cell);
   }
-
-  swappable_cells_cache_[source_cell] = swappable_cells;
-  return swappable_cells;
+  return result;
 }
 
 static size_t getCommonLength(const std::string& string1,
@@ -3527,10 +3556,7 @@ bool Resizer::replaceCell(sta::Instance* inst,
     designAreaIncr(area(replacement_master));
 
     // Legalize the position of the instance in case it leaves the die
-    if (estimate_parasitics_->getParasiticsSrc()
-            == est::ParasiticsSrc::kGlobalRouting
-        || estimate_parasitics_->getParasiticsSrc()
-               == est::ParasiticsSrc::kDetailedRouting) {
+    if (shouldLegalize()) {
       opendp_->legalCellPos(db_network_->staToDb(inst));
     }
     return true;
@@ -3584,9 +3610,10 @@ void Resizer::findResizeSlacks(
     ~PlacedNetGuard() { resizer->placed_net_ = std::move(previous); }
   } placed_net_guard{this, std::exchange(placed_net_, placed_net)};
 
-  est::ParasiticsSrc parasitics_src = global_router_->haveRoutes()
-                                          ? est::ParasiticsSrc::kGlobalRouting
-                                          : est::ParasiticsSrc::kPlacement;
+  est::ParasiticsSrc parasitics_src
+      = estimate_parasitics_->canEstimateFromGlobalRoutes()
+            ? est::ParasiticsSrc::kGlobalRouting
+            : est::ParasiticsSrc::kPlacement;
   estimate_parasitics_->setParasiticsSrc(parasitics_src);
   est::IncrementalParasiticsGuard guard(estimate_parasitics_);
   if (run_journal_restore) {
@@ -5507,10 +5534,7 @@ void Resizer::repairDesign(double max_wire_length,
   utl::SetAndRestore set_match_footprint(match_cell_footprint_,
                                          match_cell_footprint);
   resizePreamble();
-  if (estimate_parasitics_->getParasiticsSrc()
-          == est::ParasiticsSrc::kGlobalRouting
-      || estimate_parasitics_->getParasiticsSrc()
-             == est::ParasiticsSrc::kDetailedRouting) {
+  if (shouldLegalize()) {
     opendp_->initMacrosAndGrid();
   }
   utl::SetAndRestore set_reroute(repair_design_->reroute_, reroute);
@@ -5928,10 +5952,7 @@ bool Resizer::repairHold(
   utl::SetAndRestore<std::string> path_group_override(
       path_group_, path_group != nullptr ? path_group : "");
   resizePreamble();
-  if (estimate_parasitics_->getParasiticsSrc()
-          == est::ParasiticsSrc::kGlobalRouting
-      || estimate_parasitics_->getParasiticsSrc()
-             == est::ParasiticsSrc::kDetailedRouting) {
+  if (shouldLegalize()) {
     opendp_->initMacrosAndGrid();
   }
   bool result = repair_hold_->repairHold(setup_margin,
@@ -5975,10 +5996,7 @@ bool Resizer::recoverPower(float recover_power_percent,
   utl::SetAndRestore set_match_footprint(match_cell_footprint_,
                                          match_cell_footprint);
   resizePreamble();
-  if (estimate_parasitics_->getParasiticsSrc()
-          == est::ParasiticsSrc::kGlobalRouting
-      || estimate_parasitics_->getParasiticsSrc()
-             == est::ParasiticsSrc::kDetailedRouting) {
+  if (shouldLegalize()) {
     opendp_->initMacrosAndGrid();
   }
   bool result = recover_power_->recoverPower(recover_power_percent, verbose);
@@ -5991,10 +6009,7 @@ void Resizer::swapArithModules(int path_count,
                                float slack_margin)
 {
   resizePreamble();
-  if (estimate_parasitics_->getParasiticsSrc()
-          == est::ParasiticsSrc::kGlobalRouting
-      || estimate_parasitics_->getParasiticsSrc()
-             == est::ParasiticsSrc::kDetailedRouting) {
+  if (shouldLegalize()) {
     opendp_->initMacrosAndGrid();
   }
   est::IncrementalParasiticsGuard guard(estimate_parasitics_);
@@ -7410,10 +7425,7 @@ sta::Instance* Resizer::makeInstance(sta::LibertyCell* cell,
   db_inst->setSourceType(odb::dbSourceType::TIMING);
   setLocation(db_inst, loc);
   // Legalize the position of the instance in case it leaves the die
-  if (estimate_parasitics_->getParasiticsSrc()
-          == est::ParasiticsSrc::kGlobalRouting
-      || estimate_parasitics_->getParasiticsSrc()
-             == est::ParasiticsSrc::kDetailedRouting) {
+  if (shouldLegalize()) {
     opendp_->legalCellPos(db_inst);
   }
   designAreaIncr(area(db_inst->getMaster()));
@@ -7429,10 +7441,7 @@ void Resizer::insertBufferPostProcess(dbInst* buffer_inst)
     setLocation(buffer_inst, buffer_inst->getLocation());
 
     // Legalize the cell position for accurate parasitic estimation
-    if (estimate_parasitics_->getParasiticsSrc()
-            == est::ParasiticsSrc::kGlobalRouting
-        || estimate_parasitics_->getParasiticsSrc()
-               == est::ParasiticsSrc::kDetailedRouting) {
+    if (shouldLegalize()) {
       opendp_->legalCellPos(buffer_inst);
     }
   }
@@ -7474,12 +7483,51 @@ odb::Point Resizer::clampLocToCore(const odb::Point& loc,
   if (!core_exists_) {
     return loc;
   }
-  const int x_max = std::max(
-      core_.xMin(), core_.xMax() - static_cast<int>(master->getWidth()));
-  const int y_max = std::max(
-      core_.yMin(), core_.yMax() - static_cast<int>(master->getHeight()));
-  return {std::clamp(loc.x(), core_.xMin(), x_max),
-          std::clamp(loc.y(), core_.yMin(), y_max)};
+  const int width = master->getWidth();
+  const int height = master->getHeight();
+  auto clamp_to = [&](const odb::Rect& rect) -> odb::Point {
+    const int x_max = std::max(rect.xMin(), rect.xMax() - width);
+    const int y_max = std::max(rect.yMin(), rect.yMax() - height);
+    return {std::clamp(loc.x(), rect.xMin(), x_max),
+            std::clamp(loc.y(), rect.yMin(), y_max)};
+  };
+  if (core_rects_.empty()) {
+    return clamp_to(core_);
+  }
+  // A rectilinear core leaves parts of its bounding box outside the core.
+  // A cell that already lies inside the core stays where it is; any other
+  // goes to the nearest location inside one of the core's rectangles.
+  const odb::Rect cell(loc.x(), loc.y(), loc.x() + width, loc.y() + height);
+  int64_t covered = 0;
+  for (const odb::Rect& rect : core_rects_) {
+    if (rect.overlaps(cell)) {
+      covered += rect.intersect(cell).area();
+    }
+  }
+  if (covered == cell.area()) {
+    return loc;
+  }
+  odb::Point best;
+  int64_t best_dist = std::numeric_limits<int64_t>::max();
+  for (const odb::Rect& rect : core_rects_) {
+    // A rectangle narrower or lower than the cell cannot hold it: clamped
+    // into it, the cell would stick out past its far edge, possibly out of
+    // the core.
+    if (rect.dx() < width || rect.dy() < height) {
+      continue;
+    }
+    const odb::Point pt = clamp_to(rect);
+    const int64_t dist = odb::Point::manhattanDistance(pt, loc);
+    if (dist < best_dist) {
+      best = pt;
+      best_dist = dist;
+    }
+  }
+  if (best_dist == std::numeric_limits<int64_t>::max()) {
+    // No rectangle holds the cell on its own: keep it in the bounding box.
+    return clamp_to(core_);
+  }
+  return best;
 }
 
 float Resizer::portCapacitance(sta::LibertyPort* input,
@@ -7533,12 +7581,40 @@ float Resizer::maxInputSlew(const sta::Pin* pin, const sta::Scene* scene) const
   const sta::LibertyPort* port = network_->libertyPort(pin);
   if (port) {
     limit = maxInputSlew(port, scene);
+  } else if (network_->isTopLevelPort(pin)) {
+    // The design's set_max_transition, then the port's own, as CheckSlews
+    // finds them.
+    const sta::Sdc* sdc = scene->sdc();
+    float port_limit;
+    bool exists;
+    sdc->slewLimit(network_->cell(network_->topInstance()),
+                   sta::MinMax::max(),
+                   port_limit,
+                   exists);
+    if (exists && port_limit > 0.0) {
+      limit = std::min(limit, port_limit);
+    }
+    sdc->slewLimit(network_->port(pin), sta::MinMax::max(), port_limit, exists);
+    if (exists && port_limit > 0.0) {
+      limit = std::min(limit, port_limit);
+    }
   }
   return std::min(limit, clockSlewLimit(pin, scene));
 }
 
 float Resizer::clockSlewLimit(const sta::Pin* pin,
                               const sta::Scene* scene) const
+{
+  float limit = sta::INF;
+  for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+    limit = std::min(limit, clockSlewLimit(pin, scene, rf));
+  }
+  return limit;
+}
+
+float Resizer::clockSlewLimit(const sta::Pin* pin,
+                              const sta::Scene* scene,
+                              const sta::RiseFall* rf) const
 {
   float limit = sta::INF;
   const sta::Sdc* sdc = scene->sdc();
@@ -7552,13 +7628,11 @@ float Resizer::clockSlewLimit(const sta::Pin* pin,
                                           ? sta::PathClkOrData::clk
                                           : sta::PathClkOrData::data;
   for (const sta::Clock* clk : search_->clockDomains(pin, mode)) {
-    for (const sta::RiseFall* rf : sta::RiseFall::range()) {
-      float clk_limit;
-      bool exists;
-      sdc->slewLimit(clk, rf, clk_data, sta::MinMax::max(), clk_limit, exists);
-      if (exists) {
-        limit = std::min(limit, clk_limit);
-      }
+    float clk_limit;
+    bool exists;
+    sdc->slewLimit(clk, rf, clk_data, sta::MinMax::max(), clk_limit, exists);
+    if (exists) {
+      limit = std::min(limit, clk_limit);
     }
   }
   return limit;
@@ -8894,7 +8968,8 @@ bool Resizer::checkMaxCapOK(const sta::Pin* drvr_pin, const float cap_delta)
 
 bool Resizer::replacementPreservesMaxCap(sta::Instance* inst,
                                          const sta::LibertyCell* replacement,
-                                         const sta::Mode* mode)
+                                         const sta::Mode* mode,
+                                         const bool estimate_wires)
 {
   if (replacement == nullptr) {
     return false;
@@ -8932,6 +9007,9 @@ bool Resizer::replacementPreservesMaxCap(sta::Instance* inst,
     }
 
     for (const sta::Pin* driver_pin : *drivers) {
+      if (estimate_wires) {
+        estimate_parasitics_->ensureWireParasitic(driver_pin);
+      }
       if (!checkMaxCapOK(driver_pin, cap_delta)) {
         return false;
       }
