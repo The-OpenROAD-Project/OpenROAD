@@ -279,9 +279,29 @@ void RepairDesign::repairDesign(
   length_violations = 0;
   repaired_net_count = 0;
   inserted_buffer_count_ = 0;
+  skipped_delay_calc_count_ = 0;
   resize_count_ = 0;
   rerouted_nets_ = 0;
   resizer_->resized_multi_output_insts_.clear();
+
+  // Skip dirty-driver tracking for initial_sizing (early sizing mutates the
+  // netlist so VertexIds can be reused and dirties most loads anyway) and for
+  // global/detailed routing parasitics (incr_groute_->updateRoutes() can
+  // invalidate unrelated nets and tryRerouteNet() re-estimates parasitics
+  // internally).
+  const bool track_dirty_delays
+      = !initial_sizing
+        && (parasitics_src_ == est::ParasiticsSrc::kPlacement
+            || parasitics_src_ == est::ParasiticsSrc::kNone)
+        && estimate_parasitics_->parasiticsValid();
+  if (track_dirty_delays) {
+    // Incremental STA prunes slew changes below delayEqual (1e-6), so delays
+    // left by an earlier in-session command (e.g. repair_timing) may differ
+    // from a fresh recompute. Invalidate once so checkSlewsPreamble()'s
+    // parallel findDelays() produces fresh delays bit-for-bit before
+    // snapshotting; O(1) no-op when delays are already invalid.
+    sta_->delaysInvalid();
+  }
 
   sta_->checkSlewsPreamble();
   sta_->checkCapacitancesPreamble(sta_->scenes());
@@ -294,16 +314,6 @@ void RepairDesign::repairDesign(
     sta_->findDelays();
   }
 
-  // Skip dirty-driver tracking after initial_sizing: early sizing mutates the
-  // netlist (so VertexIds can be reused) and runs incremental findDelays()
-  // (which prunes slew changes below delayEqual), and dirties most loads
-  // anyway. When initial_sizing is false, only the forward pass runs between
-  // the snapshot and the reverse pass, and it never creates/deletes vertices.
-  const bool track_dirty_delays
-      = !initial_sizing
-        && (parasitics_src_ == est::ParasiticsSrc::kPlacement
-            || parasitics_src_ == est::ParasiticsSrc::kNone)
-        && estimate_parasitics_->parasiticsValid();
   const size_t slew_count = track_dirty_delays ? graph_->slewCount() : 0;
   const sta::VertexSeq load_vertices = resizer_->orderedLoadPinVertices();
   std::vector<sta::Slew> pre_fwd_slews;
@@ -491,6 +501,13 @@ void RepairDesign::repairDesign(
     }
     estimate_parasitics_->updateParasitics();
   }
+  debugPrint(logger_,
+             RSZ,
+             "repair_design",
+             1,
+             "skipped delay calc on {} of {} drivers",
+             skipped_delay_calc_count_,
+             driver_vertices.size());
 
   if (!annotations_to_clean_up.empty()) {
     for (auto vertex : annotations_to_clean_up) {
@@ -1308,6 +1325,8 @@ void RepairDesign::repairNet(sta::Net* net,
     }
     if (!delays_valid || repaired_net || reestimated) {
       graph_delay_calc_->findDelays(drvr);
+    } else {
+      skipped_delay_calc_count_++;
     }
 
     if (check_slew) {

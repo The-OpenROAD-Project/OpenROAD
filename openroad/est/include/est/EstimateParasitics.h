@@ -231,6 +231,7 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   // Updates pin access deferred by incremental global routing, reroutes the
   // nets whose access points changed and invalidates their parasitics.
   void finishIncrementalRoutes();
+  // Returns true if the net's wire parasitics were estimated or updated.
   bool ensureWireParasitic(const sta::Pin* drvr_pin);
   bool ensureWireParasitic(const sta::Pin* drvr_pin, const sta::Net* net);
   void highlightSteiner(const sta::Pin* drvr);

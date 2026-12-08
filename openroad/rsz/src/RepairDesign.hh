@@ -69,6 +69,7 @@ class RepairDesign : sta::dbStaState
                     int& length_violations);
   bool rerouteEnabled() const;
   int insertedBufferCount() const { return inserted_buffer_count_; }
+  int skippedDelayCalcCount() const { return skipped_delay_calc_count_; }
   void repairNet(sta::Net* net,
                  double max_wire_length,
                  double slew_margin,
@@ -280,6 +281,7 @@ class RepairDesign : sta::dbStaState
 
   int resize_count_ = 0;
   int inserted_buffer_count_ = 0;
+  int skipped_delay_calc_count_ = 0;
   const sta::MinMax* min_ = sta::MinMax::min();
   const sta::MinMax* max_ = sta::MinMax::max();
 

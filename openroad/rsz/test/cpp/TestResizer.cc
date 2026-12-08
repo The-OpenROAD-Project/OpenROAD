@@ -13,6 +13,7 @@
 #include "MoveCommitter.hh"
 #include "OptimizerTypes.hh"
 #include "Rebuffer.hh"
+#include "RepairDesign.hh"
 #include "RepairSetupContext.hh"
 #include "RepairTargetCollector.hh"
 #include "est/EstimateParasitics.h"
@@ -76,6 +77,15 @@ class RebufferTestPeer
   {
     rebuffer.init();
     rebuffer.initOnCorner(scene);
+  }
+};
+
+class RepairDesignTestPeer
+{
+ public:
+  static int skippedDelayCalcCount(const Resizer& resizer)
+  {
+    return resizer.repair_design_->skippedDelayCalcCount();
   }
 };
 
@@ -2152,16 +2162,35 @@ TEST_F(TestResizer, RepairDesignBatchesDelaysAndTracksDirtyDrivers)
   odb::dbNet* out_net = odb::dbNet::create(block_, "o_0");
   odb::dbBTerm::create(out_net, "o_0")->setIoType(odb::dbIoType::OUTPUT);
   odb::dbInst* stage2 = make_buf("stage2", block_->findNet("n_0"), out_net);
+  // Independent clean chain whose drivers stay untouched by the forward pass
+  // and downstream repairs so dirty tracking skips their reverse-pass dcalc.
+  odb::dbNet* clean_in = odb::dbNet::create(block_, "clean_in");
+  odb::dbBTerm::create(clean_in, "clean_in")->setIoType(odb::dbIoType::INPUT);
+  odb::dbNet* clean_mid = odb::dbNet::create(block_, "clean_mid");
+  odb::dbNet* clean_mid2 = odb::dbNet::create(block_, "clean_mid2");
+  odb::dbNet* clean_out = odb::dbNet::create(block_, "clean_out");
+  odb::dbBTerm::create(clean_out, "clean_out")
+      ->setIoType(odb::dbIoType::OUTPUT);
+  odb::dbInst* clean_b0 = make_buf("clean_b0", clean_in, clean_mid);
+  odb::dbInst* clean_b1 = make_buf("clean_b1", clean_mid, clean_mid2);
+  odb::dbInst* clean_b2 = make_buf("clean_b2", clean_mid2, clean_out);
+  clean_b0->setLocation(10000, 10000);
+  clean_b1->setLocation(20000, 10000);
+  clean_b2->setLocation(30000, 10000);
   sta_->postReadDb(db_.get());
   sta_->postReadDef(block_);
   makeClock("vclk", nullptr);
   setInputDelay("in", "vclk", 0.0f);
+  setInputDelay("clean_in", "vclk", 0.0f);
   const float limit = staTime(0.05f);
   sta_->setSlewLimit(db_network_->cell(db_network_->topInstance()),
                      sta::MinMax::max(),
                      limit,
                      sta_->cmdMode()->sdc());
   resizer_.initBlock();
+  ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 5.0e6, 1.6e-10);
+  ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 5.0e6, 1.6e-10);
+  ep_.estimateParasitics(est::ParasiticsSrc::kPlacement);
   sta_->updateTiming(true);
   sta::Vertex* load0 = sta_->graph()->pinLoadVertex(
       db_network_->dbToSta(block_->findInst("l_0")->findITerm("A")));
@@ -2170,13 +2199,58 @@ TEST_F(TestResizer, RepairDesignBatchesDelaysAndTracksDirtyDrivers)
                        sta_->scenes(),
                        sta::MinMax::max()),
             limit);
-  resizer_.repairDesign(0.0, 0.0, 0.0, true, false, false, false);
+  // Inject a stale slew on a clean driver (simulating incremental-STA drift
+  // left by an earlier in-session command) to verify repairDesign() flushes
+  // delays before snapshotting and still skips clean drivers in reverse pass.
+  sta::Vertex* clean_drvr = sta_->graph()->pinDrvrVertex(
+      db_network_->dbToSta(clean_b1->findITerm("Z")));
+  ASSERT_NE(clean_drvr, nullptr);
+  const sta::DcalcAPIndex ap
+      = sta_->cmdScene()->dcalcAnalysisPtIndex(sta::MinMax::max());
+  const sta::Slew orig_slew
+      = sta_->graph()->slew(clean_drvr, sta::RiseFall::rise(), ap);
+  sta_->graph()->setSlew(
+      clean_drvr, sta::RiseFall::rise(), ap, orig_slew + staTime(0.001f));
+  resizer_.repairDesign(/*max_wire_length=*/0.0,
+                        /*slew_margin=*/0.0,
+                        /*cap_margin=*/0.0,
+                        /*buffer_gain=*/0.0,
+                        /*match_cell_footprint=*/false,
+                        /*reroute=*/false,
+                        /*verbose=*/false);
+  EXPECT_GE(RepairDesignTestPeer::skippedDelayCalcCount(resizer_), 2);
   EXPECT_TRUE(resizer_.repairDesignBufferCount() > 0
               || src->getMaster() != buf_x1);
   EXPECT_EQ(stage2->getMaster(), buf_x1);
+  EXPECT_EQ(clean_b0->getMaster(), buf_x1);
+  EXPECT_EQ(clean_b1->getMaster(), buf_x1);
+  // Stale slew injected on clean_drvr must be flushed back to exact orig_slew.
+  EXPECT_EQ(sta_->graph()->slew(clean_drvr, sta::RiseFall::rise(), ap).mean(),
+            orig_slew.mean());
+  sta_->findDelays();
+  const size_t slew_count = sta_->graph()->slewCount();
+  std::vector<sta::Vertex*> vertices;
+  std::vector<sta::Slew> slews_after_rd;
   sta::VertexIterator viter(sta_->graph());
   while (viter.hasNext()) {
-    EXPECT_FALSE(viter.next()->slewAnnotated());
+    sta::Vertex* v = viter.next();
+    EXPECT_FALSE(v->slewAnnotated());
+    vertices.push_back(v);
+    for (size_t s = 0; s < slew_count; ++s) {
+      slews_after_rd.push_back(sta_->graph()->slew(v, s));
+    }
+  }
+  sta_->delaysInvalid();
+  sta_->findDelays();
+  for (size_t i = 0; i < vertices.size(); ++i) {
+    for (size_t s = 0; s < slew_count; ++s) {
+      const sta::Slew& got = slews_after_rd[i * slew_count + s];
+      const sta::Slew fresh = sta_->graph()->slew(vertices[i], s);
+      EXPECT_EQ(got.mean(), fresh.mean());
+      EXPECT_EQ(got.meanShift(), fresh.meanShift());
+      EXPECT_EQ(got.stdDev2(), fresh.stdDev2());
+      EXPECT_EQ(got.skewness(), fresh.skewness());
+    }
   }
 }
 
@@ -2274,7 +2348,7 @@ TEST_F(TestResizer, RepairDesignRecomputesCoDriverOnMultiOutputResize)
   resizer_.repairDesign(/*max_wire_length=*/0.0,
                         /*slew_margin=*/0.0,
                         /*cap_margin=*/0.0,
-                        /*pre_placement=*/false,
+                        /*buffer_gain=*/0.0,
                         /*match_cell_footprint=*/false,
                         /*reroute=*/false,
                         /*verbose=*/false);
