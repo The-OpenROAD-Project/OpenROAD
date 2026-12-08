@@ -65,6 +65,17 @@ cc_test(
 )
 
 cc_test(
+    name = "TestCutRows",
+    srcs = ["TestCutRows.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/tst:db_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestDbSet",
     srcs = ["TestDbSet.cpp"],
     deps = [
