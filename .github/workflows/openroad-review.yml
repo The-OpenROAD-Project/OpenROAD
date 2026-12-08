@@ -1,0 +1,42 @@
+# AI code review by OpenROAD-review (https://github.com/The-OpenROAD-Project/OpenROAD-review).
+#
+# - Automatic review when a PR from someone with write access is opened,
+#   reopened or marked ready for review (drafts are skipped).
+#   Automatic reviews run only in The-OpenROAD-Project/OpenROAD.
+# - Anyone with write access can comment `/review` on any PR, including fork
+#   PRs, to request a (re-)review.
+#
+# Reviews are posted as COMMENT reviews by openroad-review[bot] and never
+# approve or block a PR. The PR branch is only read, never built or executed,
+# and review guidance (AGENTS.md, .agents/skills) is read from the base branch.
+name: OpenROAD Review
+
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+  issues: write
+
+jobs:
+  review:
+    if: >-
+      github.event_name != 'issue_comment' ||
+      (github.event.issue.pull_request && startsWith(github.event.comment.body, '/review'))
+    concurrency:
+      group: openroad-review-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: The-OpenROAD-Project/OpenROAD-review@b56ec97bd089a52f97cc16d6d631720c38519a2e  # v1.0.0
+        with:
+          auto_review: ${{ github.repository == 'The-OpenROAD-Project/OpenROAD' }}
+          app_id: ${{ vars.OPENROAD_REVIEW_APP_ID }}
+          private_key: ${{ secrets.OPENROAD_REVIEW_APP_PRIVATE_KEY }}
+          gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
