@@ -505,6 +505,67 @@ TEST_F(DelayBalancedVariantTest, BuffersStandClearOfBlockagesOffTheSiteGrid)
   }
 }
 
+// The rows below 40 um start at 100 um, as beside a notch of a rectilinear
+// core, and the registers at the lower left stand in the notch. The buffers
+// over them stand on the first row above it, not at the start of the rows
+// they stand beside.
+TEST_F(DelayBalancedVariantTest, BuffersInANotchStandOnTheNearestRow)
+{
+  int notch_end = 0;
+  build(kLatency, kSlewLimit, [&](TritonCTS&) {
+    std::vector<odb::dbRow*> cut;
+    for (odb::dbRow* row : block_->getRows()) {
+      if (row->getBBox().yMin() < um(40)) {
+        cut.push_back(row);
+      }
+    }
+    for (odb::dbRow* row : cut) {
+      odb::dbSite* site = row->getSite();
+      const odb::Rect box = row->getBBox();
+      const int skip
+          = (um(100) - box.xMin() + site->getWidth() - 1) / site->getWidth();
+      notch_end = box.xMin() + skip * site->getWidth();
+      const std::string name = row->getName();
+      const odb::dbOrientType orient = row->getOrient();
+      odb::dbRow::destroy(row);
+      odb::dbRow::create(block_,
+                         name.c_str(),
+                         site,
+                         notch_end,
+                         box.yMin(),
+                         orient,
+                         odb::dbRowDir::HORIZONTAL,
+                         box.dx() / site->getWidth() - skip,
+                         site->getWidth());
+    }
+  });
+  int buffers = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (!isTreeBuffer(inst)) {
+      continue;
+    }
+    odb::dbNet* net = inst->findITerm("Z")->getNet();
+    const bool drives_notch
+        = std::ranges::any_of(net->getITerms(), [](odb::dbITerm* term) {
+            return term->getInst()->getName().starts_with("ff");
+          });
+    if (!drives_notch) {
+      continue;
+    }
+    buffers++;
+    const odb::Rect box = inst->getBBox()->getBox();
+    const bool on_row
+        = std::ranges::any_of(block_->getRows(), [&](odb::dbRow* row) {
+            const odb::Rect span = row->getBBox();
+            return span.yMin() == box.yMin() && span.xMin() <= box.xMin()
+                   && box.xMax() <= span.xMax();
+          });
+    EXPECT_TRUE(on_row) << inst->getName();
+    EXPECT_LE(box.xMax(), notch_end) << inst->getName();
+  }
+  EXPECT_GT(buffers, 0);
+}
+
 // The port's wire would load every register's clock, so buffers lead to it
 // from the net's driver, and buffers lead from the clock's port to the driver.
 TEST_F(DelayBalancedVariantTest, PortsOfTheClockNetGetTheirOwnBuffers)

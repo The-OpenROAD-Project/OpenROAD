@@ -2070,27 +2070,6 @@ void DelayBalancedTreeBuilder::initRowSpans(odb::dbBlock* block)
   }
 }
 
-int DelayBalancedTreeBuilder::onRowSites(const int x, const int y) const
-{
-  const auto spans = row_spans_.find(y - half_height_);
-  if (spans == row_spans_.end()) {
-    return x;
-  }
-  int best = x;
-  int64_t least = std::numeric_limits<int64_t>::max();
-  for (const auto& [lo, hi] : spans->second) {
-    if (hi - lo < 2 * half_width_) {
-      continue;
-    }
-    const int at = std::clamp(x, lo + half_width_, hi - half_width_);
-    if (std::abs(at - x) < least) {
-      least = std::abs(at - x);
-      best = at;
-    }
-  }
-  return best;
-}
-
 bool DelayBalancedTreeBuilder::blocked(const odb::Point& at) const
 {
   // A site more than half a buffer: emit rounds a buffer to the nearest site.
@@ -2110,14 +2089,47 @@ odb::Point DelayBalancedTreeBuilder::legal(odb::Point at) const
   auto on_row = [&](const odb::Point& point) {
     const int x = std::min(std::max(point.x(), core_.xMin() + half_width_),
                            core_.xMax() - half_width_);
-    const int rows = std::max(1, core_.dy() / row_height_);
-    const int row = std::clamp<int>(
-        std::lround(static_cast<double>(point.y() - half_height_ - core_.yMin())
-                    / row_height_),
-        0,
-        rows - 1);
-    const int y = core_.yMin() + row * row_height_ + half_height_;
-    return odb::Point(onRowSites(x, y), y);
+    if (row_spans_.empty()) {
+      const int rows = std::max(1, core_.dy() / row_height_);
+      const int row = std::clamp<int>(
+          std::lround(
+              static_cast<double>(point.y() - half_height_ - core_.yMin())
+              / row_height_),
+          0,
+          rows - 1);
+      return odb::Point(x, core_.yMin() + row * row_height_ + half_height_);
+    }
+    // The nearest site of any row: rows outward from the point until a row
+    // is farther than the nearest site found, since rows may not span the
+    // core.
+    odb::Point best = point;
+    int64_t least = std::numeric_limits<int64_t>::max();
+    const auto nearest = [&](const auto row) {
+      const int64_t apart = std::abs(row->first + half_height_ - point.y());
+      if (apart >= least) {
+        return false;
+      }
+      for (const auto& [lo, hi] : row->second) {
+        if (hi - lo < 2 * half_width_) {
+          continue;
+        }
+        const int at = std::clamp(x, lo + half_width_, hi - half_width_);
+        if (apart + std::abs(at - x) < least) {
+          least = apart + std::abs(at - x);
+          best = odb::Point(at, row->first + half_height_);
+        }
+      }
+      return true;
+    };
+    const auto above = row_spans_.lower_bound(point.y() - half_height_);
+    for (auto row = above; row != row_spans_.end() && nearest(row); ++row) {
+    }
+    for (auto row = above; row != row_spans_.begin();) {
+      if (!nearest(--row)) {
+        break;
+      }
+    }
+    return best;
   };
   at = on_row(at);
   if (!blocked(at)) {

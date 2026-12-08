@@ -114,6 +114,8 @@ With `-delay_balanced`, every buffer and wire of a tree is timed with the timer'
 - Buffers lead from the net's driver to the tree. In a flat design, where a cell drives the net, buffers also lead from the clock's port to that cell where the two are far apart or the port's slew allows only a short wire, and from the cell to output ports of the clock net, which the tree does not carry, where the cell cannot drive their wire as well.
 - A tree is first built with groups above the sinks that widen level by level. Where that leaves groups narrower than a buffer reaches, it is built again with groups that wide, and the tree whose registers get the clock earlier is kept. Where both are about as early, or both within the latency asked for, the one whose registers are nearer one another is kept.
 
+Each buffer stands at the free row site nearest the place the tree asks for, on whichever row that site lies: inside the core, a site clear of macros and placement blockages, and clear of the fixed cells at the ends of rows. Overlaps with other cells are left to detailed placement.
+
 The mode takes its targets from the constraints:
 
 | Constraint | Use |

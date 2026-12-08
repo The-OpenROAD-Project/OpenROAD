@@ -46,7 +46,7 @@ A net is left as placed, without a tree, when its driving cell holds all its loa
 The builder keeps a pool of nodes that are about equally late. Registers start in the pool. Sinks with a lateness of their own wait, and join the pool at the level whose nodes are as late as they are, within a quarter of a level's delay. Each level takes these steps:
 
 1. **Group.** The pool is cut by position, along the longer side of its bounding box, into parts of about 85% of the load the strongest buffer drives. A part is cut again until one buffer at its middle drives it: its Manhattan extent is within the group diameter, its load within the buffer's largest, and its slew within the limit. At level 1 a group also holds at most `-sink_clustering_size` sinks. The diameter is `-sink_clustering_max_diameter` at level 1 and doubles at each level, up to 1.25 trunk wires.
-2. **Place.** The buffer of a group stands at the mean position of its nodes, on the nearest row. Where that point is on a macro or a placement blockage, it stands at the nearest row position beside it.
+2. **Place.** The buffer of a group stands at the free row site nearest the mean position of its nodes, on whichever row that site lies, beside any macro or placement blockage over that position.
 3. **Even out the group.** Each node that is a buffer takes, of the cells that drive its own net within the limits, the one that brings it nearest the group's median lateness. A group whose nodes still differ by more than 0.2 of a level's delay is split by lateness, and each part gets a buffer.
 4. **Balance the level.** One lateness is chosen for the whole level: the one that leaves the least register-weighted difference over all buffers, given the cells each may take. Each buffer takes the cell that brings it nearest.
 5. **Delay single nodes.** A buffer over one node is there to delay it. It takes the cell, and stands at the distance from its node, that makes it as late as the level. Where no cell does that, the node gets no buffer and is left to the trunk.
@@ -88,7 +88,7 @@ A tree is first grown with the group diameter doubling level by level. Where tha
 | Feed | `clkbuf_feed` | Along the path from the driver to the last joint. Delaying buffers stand beside the driver. |
 | Port and source | `clkbuf_port`, `clkbuf_source` | Along the path from the driver to the output ports, and from the clock's port to the driver. |
 
-Every location is on a row's sites inside the core, clear of macros, placement blockages, and the fixed cells at the ends of rows, such as end caps beside a macro. Overlaps with other cells are left to detailed placement, as in the default flow.
+Every location is the free site nearest the point asked for, on any row: in a notch of a rectilinear core, that is often on the row just above or below the notch rather than at the end of the rows beside it. A free site is on a row inside the core, a site clear of macros and placement blockages, and clear of the fixed cells at the ends of rows, such as end caps beside a macro. Overlaps with other cells are left to detailed placement, as in the default flow.
 
 ## Reading a run
 

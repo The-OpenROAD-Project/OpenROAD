@@ -421,12 +421,9 @@ class DelayBalancedTreeBuilder : public TreeBuilder
   bool bend(const odb::Point& from,
             const odb::Point& to,
             odb::Point& corner) const;
-  // The point nearest `at` where a buffer stands on a row, inside the core
-  // and clear of every blockage.
+  // The point nearest `at` where a buffer stands on a row, inside the row's
+  // sites, clear of the fixed cells at its ends and of every blockage.
   odb::Point legal(odb::Point at) const;
-  // The buffer centre nearest `x` that keeps a buffer on the row at `y`,
-  // inside the row's sites and clear of the fixed cells at its ends.
-  int onRowSites(int x, int y) const;
   void initRowSpans(odb::dbBlock* block);
 
   void setDriverModel(const std::vector<int>& roots);
