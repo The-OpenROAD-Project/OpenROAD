@@ -7510,12 +7510,22 @@ odb::Point Resizer::clampLocToCore(const odb::Point& loc,
   odb::Point best;
   int64_t best_dist = std::numeric_limits<int64_t>::max();
   for (const odb::Rect& rect : core_rects_) {
+    // A rectangle narrower or lower than the cell cannot hold it: clamped
+    // into it, the cell would stick out past its far edge, possibly out of
+    // the core.
+    if (rect.dx() < width || rect.dy() < height) {
+      continue;
+    }
     const odb::Point pt = clamp_to(rect);
     const int64_t dist = odb::Point::manhattanDistance(pt, loc);
     if (dist < best_dist) {
       best = pt;
       best_dist = dist;
     }
+  }
+  if (best_dist == std::numeric_limits<int64_t>::max()) {
+    // No rectangle holds the cell on its own: keep it in the bounding box.
+    return clamp_to(core_);
   }
   return best;
 }
