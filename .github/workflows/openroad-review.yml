@@ -19,15 +19,17 @@ on:
   issue_comment:
     types:
       - created
+# The GitHub App token does all writes; GITHUB_TOKEN only needs read access.
 permissions:
   contents: read
-  pull-requests: write
-  checks: write
-  issues: write
 jobs:
   review:
     if: >-
-      github.event_name != 'issue_comment' || (
+      (github.event_name == 'pull_request_target' &&
+      github.repository == 'The-OpenROAD-Project/OpenROAD' &&
+      !github.event.pull_request.draft &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)) || (
+      github.event_name == 'issue_comment' &&
       github.event.issue.pull_request &&
       startsWith(github.event.comment.body, '/review') &&
       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
@@ -37,7 +39,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
-      - uses: The-OpenROAD-Project/OpenROAD-review@b45a3e3c55f58d25d9c98a1958b3bb9f5649a71c  # v1.0.3
+      - uses: The-OpenROAD-Project/OpenROAD-review@635c552400618f644baf36c80ca4ac2b1181e7a8  # v1.0.4
         with:
           auto_review: ${{ github.repository == 'The-OpenROAD-Project/OpenROAD' }}
           app_id: ${{ vars.OPENROAD_REVIEW_APP_ID }}
