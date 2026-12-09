@@ -263,10 +263,15 @@ class GNet
   int uy() const;
 
   void setTimingWeight(float timingWeight);
+  void setCustomWeight(float customWeight);
   void setPowerWeight(float powerWeight);
 
-  float getTotalWeight() const { return timingWeight_ + powerWeight_; }
+  float getTotalWeight() const
+  {
+    return (timingWeight_ + powerWeight_) * customWeight_;
+  }
   float getTimingWeight() const { return timingWeight_; }
+  float getCustomWeight() const { return customWeight_; }
 
   void addGPin(GPin* gPin);
   void clearGPins() { gPins_.clear(); }
@@ -318,6 +323,7 @@ class GNet
   int uy_ = 0;
 
   float timingWeight_ = 1;
+  float customWeight_ = 1;
   float powerWeight_ = 0;
 
   //

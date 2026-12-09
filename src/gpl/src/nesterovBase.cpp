@@ -360,6 +360,11 @@ void GNet::setTimingWeight(float timingWeight)
   timingWeight_ = timingWeight;
 }
 
+void GNet::setCustomWeight(float customWeight)
+{
+  customWeight_ = customWeight;
+}
+
 void GNet::setPowerWeight(float powerWeight)
 {
   powerWeight_ = powerWeight;
@@ -436,6 +441,7 @@ void GNet::print(utl::Logger* log) const
   // log->report("gpl_net_: {}", pb_net->);
   log->report("lx_: {}, ly_: {}, ux_: {}, uy_: {}", lx_, ly_, ux_, uy_);
   log->report("timingWeight_: {}", timingWeight_);
+  log->report("customWeight_: {}", customWeight_);
   log->report(
       "waExpMinSumX_: {}, waXExpMinSumX_: {}", waExpMinSumX_, waXExpMinSumX_);
   log->report(
