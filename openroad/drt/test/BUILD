@@ -25,6 +25,7 @@ COMPULSORY_TESTS = [
     "ispd18_sample_incr",
     "ispd18_sample_reroute",
     "ispd18_sample_reroute_unrouted",
+    "layer_safe_dist",
     "ndr_vias1",
     "ndr_vias2",
     "ndr_vias3",

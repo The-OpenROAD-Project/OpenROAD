@@ -1213,17 +1213,14 @@ void TritonRoute::getDRCMarkers(frList<std::unique_ptr<frMarker>>& markers,
                          routeBox1.yMin(),
                          routeBox2.xMax(),
                          routeBox2.yMax());
-      odb::Rect extBox;
       odb::Rect drcBox;
       routeBox.bloat(router_cfg_->DRCSAFEDIST, drcBox);
-      routeBox.bloat(router_cfg_->MTSAFEDIST, extBox);
       if (!drcBox.intersects(requiredDrcBox)) {
         continue;
       }
       auto gcWorker = std::make_unique<FlexGCWorker>(
           design_->getTech(), logger_, router_cfg_.get());
-      gcWorker->setDrcBox(drcBox);
-      gcWorker->setExtBox(extBox);
+      gcWorker->setRouteBox(routeBox);
       if (workersBatches.back().size() >= router_cfg_->BATCHSIZE) {
         workersBatches.emplace_back();
       }
@@ -1247,7 +1244,7 @@ void TritonRoute::getDRCMarkers(frList<std::unique_ptr<frMarker>>& markers,
         // Shapes are cut off at the worker's ext box, so a marker outside
         // its DRC box may come from a partial shape. The worker whose DRC box
         // holds the marker reports it.
-        if (!bbox.intersects(worker->getDrcBox())) {
+        if (!bbox.intersects(worker->getDrcBox(marker->getLayerNum()))) {
           continue;
         }
         auto layerNum = marker->getLayerNum();
