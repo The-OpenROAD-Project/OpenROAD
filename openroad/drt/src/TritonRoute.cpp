@@ -680,6 +680,9 @@ void TritonRoute::ta()
 void TritonRoute::dr()
 {
   num_drvs_ = -1;
+  // Pin access has now chosen the vias of the access points, which the
+  // margins around a worker's route box must cover.
+  io::Parser(db_, getDesign(), logger_, router_cfg_.get()).initSafeDists();
   dr_ = std::make_unique<FlexDR>(
       this, getDesign(), logger_, db_, router_cfg_.get());
   if (debug_->debugDR) {

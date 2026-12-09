@@ -356,9 +356,10 @@ NETS 8 ;
       NEW met2 ( 96830 183770 ) ( * 186150 )
       NEW met1 ( 96830 183770 ) ( 107410 * )
       NEW met1 TAPER ( 107410 183770 ) ( 109250 * )
-      NEW met1 ( 96830 150790 ) ( 98210 * )
+      NEW met2 ( 96830 183770 ) ( 97290 * )
+      NEW met1 ( 97290 150790 ) ( 98210 * )
       NEW met1 TAPER ( 98210 150790 ) ( 100050 * )
-      NEW met2 ( 96830 150790 ) ( * 183770 )
+      NEW met2 ( 97290 150790 ) ( * 183770 )
       NEW met1 TAPER ( 137770 210630 ) ( 139610 * )
       NEW met1 ( 139610 210630 ) ( 148810 * )
       NEW met1 TAPER ( 148810 210630 ) ( 150650 * )
@@ -384,7 +385,7 @@ NETS 8 ;
       NEW li1 TAPER ( 96830 186150 ) L1M1_PR_R
       NEW met1 TAPER ( 96830 186150 ) M1M2_PR_R
       NEW met1 ( 96830 183770 ) M1M2_PR_R
-      NEW met1 ( 96830 150790 ) M1M2_PR_R
+      NEW met1 ( 97290 150790 ) M1M2_PR_R
       NEW li1 TAPER ( 100050 150790 ) L1M1_PR_R
       NEW li1 TAPER ( 137770 210630 ) L1M1_PR_R
       NEW li1 TAPER ( 150650 210630 ) L1M1_PR_R
