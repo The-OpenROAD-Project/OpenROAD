@@ -19,9 +19,7 @@
 #include "Coordinates.h"
 #include "Objects.h"
 #include "boost/geometry/index/rtree.hpp"
-#include "boost/icl/interval_map.hpp"
 #include "dpl/Opendp.h"
-#include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -255,31 +253,6 @@ class Grid
   void normalizeUtilization();
 
  private:
-  // Maps a site to the right orientation to use in a given row
-  using SiteToOrientation = odb::PtrMap<odb::dbSite, odb::dbOrientType>;
-
-  // Used to combine the SiteToOrientation for two intervals when merged
-  template <typename MapType>
-  struct SitesCombiner
-  {
-    using first_argument_type = MapType&;
-    using second_argument_type = const MapType&;
-
-    static MapType identity_element() { return MapType(); }
-
-    void operator()(MapType& target, const MapType& source) const
-    {
-      target.insert(source.begin(), source.end());
-    }
-  };
-
-  // Map intervals in rows to the site/orientation mapping
-  using RowSitesMap = boost::icl::interval_map<int,
-                                               SiteToOrientation,
-                                               boost::icl::total_absorber,
-                                               std::less,
-                                               SitesCombiner>;
-
   using Pixels = std::vector<Pixel>;
   using NetRect = std::pair<odb::Rect, odb::dbNet*>;
   using NetRectTree
@@ -306,8 +279,8 @@ class Grid
   std::vector<DbuY> row_index_to_y_dbu_;         // index is GridY
   std::vector<DbuY> row_index_to_pixel_height_;  // index is GridY
 
-  // Indexed by row (GridY)
-  std::vector<RowSitesMap> row_sites_;
+  // Indexed by row (GridY); spans in each row come from disjoint ascending
+  // [x_lo, x_hi) intervals, so x_lo and x_hi are both non-decreasing.
   std::vector<std::vector<RowSiteSpan>> flat_row_sites_;
 
   // Power via/patch metal outside the stripes (core relative) and its net,

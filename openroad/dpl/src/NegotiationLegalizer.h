@@ -282,9 +282,21 @@ class NegotiationLegalizer
   void diamondRecovery(const std::vector<int>& activeCells);
 
   // Constraint helpers
+  struct RowProbe
+  {
+    int probe_lo{0};
+    int probe_hi{0};
+    int cell_height{0};
+    odb::dbSite* site{nullptr};
+    unsigned master_sym{0};
+    Node* node{nullptr};
+    bool multi_row{false};
+  };
   [[nodiscard]] bool isValidRow(int rowIdx,
                                 const NegCell& cell,
                                 int gridX) const;
+  [[nodiscard]] bool isHardWall(int row, int cell_height) const;
+  [[nodiscard]] bool isRowUsable(int row, const RowProbe& probe) const;
   // Collect up to `count_per_side` rows on each side of `seed_y`
   // that can host the cell somewhere in [x_lo, x_hi]. A side
   // stops after `max_scan` steps or at an off-core wall; quota it could not
