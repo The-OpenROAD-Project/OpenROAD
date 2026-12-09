@@ -103,14 +103,14 @@ class Maze3DTestPeer
   static SearchState getSearchState(const FastRouteCore& router)
   {
     const auto marked = [](bool value) { return value; };
-    return {
-        router.src_heap_3D_.empty(),
-        !std::any_of(
-            router.pop_heap2_3D_.begin(), router.pop_heap2_3D_.end(), marked),
-        !std::any_of(
-            router.in_region_.data(),
-            router.in_region_.data() + router.in_region_.num_elements(),
-            marked)};
+    return {router.maze_3d_scratch_.src_heap.empty(),
+            !std::any_of(router.maze_3d_scratch_.pop_heap2.begin(),
+                         router.maze_3d_scratch_.pop_heap2.end(),
+                         marked),
+            !std::any_of(
+                router.in_region_.data(),
+                router.in_region_.data() + router.in_region_.num_elements(),
+                marked)};
   }
 };
 
