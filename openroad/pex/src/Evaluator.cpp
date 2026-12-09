@@ -800,6 +800,10 @@ class Wire
   const double w_um_;
   std::vector<Lateral> left_;
   std::vector<Lateral> right_;
+  // Of near_, in its order: the other boxes of the wire's layer, and the
+  // boxes of its net on other layers.
+  std::vector<int> same_layer_;
+  std::vector<int> net_other_layers_;
   // Whether the net runs on past the wire's low and high end.
   bool continued_lo_ = false;
   bool continued_hi_ = false;
@@ -922,6 +926,11 @@ void Wire::collect()
       continue;
     }
     const EvalBox& s = boxes_[i];
+    if (s.layer == shape_.layer) {
+      same_layer_.push_back(i);
+    } else if (s.net == net_) {
+      net_other_layers_.push_back(i);
+    }
     const int o0 = std::max(a0_, lo(s, a_));
     const int o1 = std::min(a1_, hi(s, a_));
     if (o1 <= o0) {
@@ -1640,11 +1649,8 @@ void Wire::addEnd(const int x, const Cover& below, const Cover& above) const
   }
   counts_.ends++;
   // Reached by the net's own shape on another layer or a via.
-  for (const int i : near_) {
+  for (const int i : net_other_layers_) {
     const EvalBox& s = boxes_[i];
-    if (s.net != net_ || s.layer == shape_.layer) {
-      continue;
-    }
     if (std::min(p1_, hi(s, p_)) > std::max(p0_, lo(s, p_))
         && std::min(e1, hi(s, a_)) > std::max(e0, lo(s, a_))) {
       counts_.via_ends++;
@@ -1720,9 +1726,9 @@ void Wire::addEnd(const int x, const Cover& below, const Cover& above) const
 
 bool Wire::endJoined(const int x, const int e0, const int e1) const
 {
-  for (const int i : near_) {
+  for (const int i : same_layer_) {
     const EvalBox& s = boxes_[i];
-    if (i == self_ || s.net != net_ || s.layer != shape_.layer || s.pin) {
+    if (s.net != net_ || s.pin) {
       continue;
     }
     const bool overlaps_p = std::min(p1_, hi(s, p_)) > std::max(p0_, lo(s, p_));
@@ -1731,9 +1737,9 @@ bool Wire::endJoined(const int x, const int e0, const int e1) const
       return true;
     }
   }
-  for (const int i : near_) {
+  for (const int i : same_layer_) {
     const EvalBox& s = boxes_[i];
-    if (i == self_ || s.net != net_ || s.layer != shape_.layer || s.pin) {
+    if (s.net != net_ || s.pin) {
       continue;
     }
     const bool flush = hi(s, p_) == p0_ || lo(s, p_) == p1_;
@@ -1760,10 +1766,9 @@ BoxEnd Wire::boxEnd(const int box, const bool at_lo) const
   const bool wire_below = p1_ <= b0;
   int f0 = b0;
   int f1 = b1;
-  for (const int i : near_) {
+  for (const int i : same_layer_) {
     const EvalBox& s = boxes_[i];
-    if (i == box || i == self_ || s.layer != b.layer
-        || std::max(lo(s, p_) - p1_, p0_ - hi(s, p_)) > lateral_reach_
+    if (i == box || std::max(lo(s, p_) - p1_, p0_ - hi(s, p_)) > lateral_reach_
         || std::max(lo(s, a_) - a1_, a0_ - hi(s, a_)) > facing_reach_) {
       continue;
     }
@@ -1995,10 +2000,9 @@ std::pair<int, int> Wire::facingAt(const int x) const
 {
   int facing = -1;
   int gap = 0;
-  for (const int i : near_) {
+  for (const int i : same_layer_) {
     const EvalBox& s = boxes_[i];
-    if (i == self_ || s.layer != shape_.layer
-        || std::min(p1_, hi(s, p_)) <= std::max(p0_, lo(s, p_))) {
+    if (std::min(p1_, hi(s, p_)) <= std::max(p0_, lo(s, p_))) {
       continue;
     }
     const int g = x == a0_ ? a0_ - hi(s, a_) : lo(s, a_) - a1_;
