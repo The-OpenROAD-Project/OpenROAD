@@ -293,12 +293,10 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   // including the driver).
   static constexpr uint32_t kMaxIdealClockTermCount = 2000;
 
-  bool isIdealClockPin(const sta::Pin* pin) const;
-  bool isConstantOrDisabledPin(const sta::Pin* pin) const;
-  bool isSkipPin(const sta::Pin* pin) const;
+  bool isSkipPin(const sta::Pin* pin, bool skip_all_ideal_clocks = false) const;
   bool hasIdealClocks(const sta::Mode* mode) const;
   bool hasIdealClocks() const;
-  bool isSkipNet(const sta::Net* net) const;
+  bool isSkipNet(const sta::Net* net, bool skip_all_ideal_clocks = false) const;
   void updatePlacementParasitics();
   void estimateWireParasiticSteiner(const sta::Pin* drvr_pin,
                                     const sta::Net* net,
