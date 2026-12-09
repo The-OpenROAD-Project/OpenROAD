@@ -6,7 +6,7 @@
  ,"RSZ::max_slew_slack" : "0"
  ,"RSZ::max_capacitance_slack" : "0"
  ,"RSZ::max_fanout_slack" : "0"
- ,"RSZ::worst_slack_min" : "-0.37276643116245134"
+ ,"RSZ::worst_slack_min" : "-1.084568346497063"
  ,"RSZ::worst_slack_max" : "-0.7162981994735544"
  ,"RSZ::tns_max" : "-687.0936957367103"
  ,"RSZ::hold_buffer_count" : "451"

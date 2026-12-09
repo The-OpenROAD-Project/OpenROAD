@@ -3242,8 +3242,20 @@ static bool isPortBuffer(sta::dbNetwork* network, sta::Instance* inst)
   return false;
 }
 
-BnetPtr Rebuffer::importBufferTree(const sta::Pin* drvr_pin,
-                                   const sta::Scene* corner)
+void Rebuffer::reportBnetFailure(const sta::Pin* pin, const bool inner)
+{
+  if (inner) {
+    logger_->error(
+        RSZ, 2002, "failed bnet construction for {}", network_->name(pin));
+  }
+  logger_->error(
+      RSZ, 2001, "failed bnet construction for {}", network_->name(pin));
+}
+
+BnetPtr Rebuffer::importBufferTree(
+    const sta::Pin* drvr_pin,
+    const sta::Scene* corner,
+    std::vector<const sta::Pin*>* failed_inner_pins)
 {
   BufferedNetPtr tree = resizer_->makeBufferedNet(drvr_pin, corner);
   if (!tree) {
@@ -3315,15 +3327,17 @@ BnetPtr Rebuffer::importBufferTree(const sta::Pin* drvr_pin,
               return node;
             }
 
-            auto inner_bnet = importBufferTree(buffer_drvr_pin, corner);
+            auto inner_bnet
+                = importBufferTree(buffer_drvr_pin, corner, failed_inner_pins);
             sta::Vertex* buffer_drvr = graph_->pinDrvrVertex(buffer_drvr_pin);
 
             if (!inner_bnet) {
               if (fanout(buffer_drvr) != 0) {
-                logger_->error(RSZ,
-                               2002,
-                               "failed bnet construction for {}",
-                               network_->name(pin));
+                if (failed_inner_pins != nullptr) {
+                  failed_inner_pins->push_back(pin);
+                } else {
+                  reportBnetFailure(pin, /*inner=*/true);
+                }
               }
               return node;
             }
@@ -4137,6 +4151,12 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
   utl::ThreadPool worker_pool(pool_threads);
   RebufferPlannerPool planners(*resizer_);
   planners.reset(sta_->cmdScene(), pool_threads);
+  const bool parallel_import = pool_threads > 0
+                               && estimate_parasitics_->getParasiticsSrc()
+                                      == est::ParasiticsSrc::kPlacement;
+  if (parallel_import) {
+    estimate_parasitics_->prepareForThreads();
+  }
   std::vector<DriverPlan> jobs;
   std::unordered_set<odb::dbNet*> seen_nets;
   int next_progress_iter = 0;
@@ -4212,13 +4232,23 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
                fanout_limit_,
                delayAsString(drvr_pin_max_slew_, 3, this));
 
+    const bool start_critical
+        = size_driver_
+          && inCriticalBand(critical_limit, start_slacks[iter], resizer_);
+    if (parallel_import) {
+      // planDriver() imports the tree on the worker.
+      jobs.push_back(DriverPlan{
+          .iter = iter,
+          .drvr_pin = drvr_pin,
+          .db_net = db_net,
+          .start_critical = start_critical,
+      });
+      continue;
+    }
     BnetPtr original_tree = importBufferTree(drvr_pin, corner_);
     if (!original_tree) {
       if (fanout(drvr) != 0) {
-        logger_->error(RSZ,
-                       2001,
-                       "failed bnet construction for {}",
-                       network_->name(drvr_pin));
+        reportBnetFailure(drvr_pin, /*inner=*/false);
       }
       continue;
     }
@@ -4227,9 +4257,7 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
         .iter = iter,
         .drvr_pin = drvr_pin,
         .db_net = db_net,
-        .start_critical
-        = size_driver_
-          && inCriticalBand(critical_limit, start_slacks[iter], resizer_),
+        .start_critical = start_critical,
         .original_tree = original_tree,
         .unbuffered_tree = resteiner(stripTreeBuffers(original_tree)),
     });
@@ -4269,6 +4297,15 @@ void Rebuffer::planDriver(DriverPlan& job,
   sta::Pin* drvr_pin = job.drvr_pin;
   sta::Vertex* drvr = graph_->pinDrvrVertex(drvr_pin);
   BnetPtr& original_tree = job.original_tree;
+  if (!original_tree) {
+    original_tree
+        = importBufferTree(drvr_pin, corner_, &job.inner_import_failed_pins);
+    if (!original_tree) {
+      job.import_failed = fanout(drvr) != 0;
+      return;
+    }
+    job.unbuffered_tree = resteiner(stripTreeBuffers(original_tree));
+  }
   setPin(drvr_pin);
 
   bool debug = (drvr_pin == resizer_->debug_pin_);
@@ -4424,6 +4461,15 @@ void Rebuffer::commitDrivers(
     const std::function<void(int)>& print_progress_through)
 {
   for (DriverPlan& job : jobs) {
+    if (job.import_failed) {
+      reportBnetFailure(job.drvr_pin, /*inner=*/false);
+    }
+    for (const sta::Pin* failed_pin : job.inner_import_failed_pins) {
+      reportBnetFailure(failed_pin, /*inner=*/true);
+    }
+    if (!job.original_tree) {
+      continue;  // No tree and no fanout: nothing to rebuffer.
+    }
     print_progress_through(job.iter);
     sta::Pin* drvr_pin = job.drvr_pin;
     sta::Instance* drvr_inst = network_->instance(drvr_pin);
