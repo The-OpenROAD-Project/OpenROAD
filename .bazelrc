@@ -3,7 +3,7 @@ common --enable_bzlmod
 # tcl_lang 9.0.4.bcr.1 from bazelbuild/bazel-central-registry#12273 (stops
 # exporting compat/zlib), pinned by commit; switch to the official BCR
 # release and drop this registry when that PR lands.
-common --registry=https://raw.githubusercontent.com/oharboe/bazel-central-registry/57f0ca62cbf53ab0384e2bdbe0a059dd9664ad1c/
+common --registry=https://raw.githubusercontent.com/oharboe/bazel-central-registry/f563e5b66d022cb43a506d9acc7653e92576a407/
 common --registry=https://bcr.bazel.build
 
 # abc is driven programmatically by OpenROAD, so skip the interactive
