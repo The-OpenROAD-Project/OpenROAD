@@ -1,5 +1,6 @@
 {
   "name": "dbTechLayerCutEnclosureTableDefRule",
+  "cpp_sys_includes": ["vector"],
   "type": "dbObject",
   "fields": [
     {
@@ -60,7 +61,7 @@
   "h_includes": [
     "dbVector.h"
   ],
-  "cpp_includes": [
+  "cpp_includes": ["odb/dbTypes.h", 
     "dbTechLayer.h",
     "dbTechLayerCutClassRule.h"
   ]

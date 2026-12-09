@@ -27,13 +27,7 @@ Rudy::Rudy(odb::dbBlock* block, grt::GlobalRouter* grouter)
     return;
   }
 
-  if (!grouter_->isInitialized()) {
-    int min_layer, max_layer;
-    grouter_->setDbBlock(block);
-    grouter_->getMinMaxLayer(min_layer, max_layer);
-    // Designs with invalid pin placement can still be evaluated by RUDY.
-    grouter_->initFastRoute(min_layer, max_layer, false);
-  }
+  grouter_->initForEstimate(block);
 
   // The wire width is the harmonic average pitch divided by the number of
   // routing layers.
@@ -75,11 +69,9 @@ void Rudy::makeGrid()
   const int grid_lx = grid_block_.xMin();
   const int grid_ly = grid_block_.yMin();
 
-  odb::Point upper_die_bounds(grid_block_.xMax(), grid_block_.yMax());
-  odb::Point upper_grid_bounds(tile_cnt_x_ * tile_size_,
-                               tile_cnt_y_ * tile_size_);
-  int x_extra = upper_die_bounds.x() - upper_grid_bounds.x();
-  int y_extra = upper_die_bounds.y() - upper_grid_bounds.y();
+  // The last column/row absorbs what is left of the die after whole tiles.
+  const int x_extra = grid_block_.dx() - tile_cnt_x_ * tile_size_;
+  const int y_extra = grid_block_.dy() - tile_cnt_y_ * tile_size_;
 
   grid_.resize(tile_cnt_x_);
   int cur_x = grid_lx;

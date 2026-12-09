@@ -204,20 +204,20 @@ ConstId ConstPool::internNormalized(int width, const uint64_t* words)
   if (isReadOnly()) {
     return lookup(key);  // invalid if new: callers check
   }
-  absl::MutexLockMaybe lock(lockIfParallel());
+  absl::MutexLockMaybe lock(lockIfConcurrent());
   return internUnlocked(key);
 }
 
 ConstView ConstPool::get(ConstId id) const
 {
   assert(id.isValid());
-  absl::MutexLockMaybe lock(lockIfParallel());
+  absl::MutexLockMaybe lock(lockIfConcurrent());
   return viewAt(id);
 }
 
 size_t ConstPool::size() const
 {
-  absl::MutexLockMaybe lock(lockIfParallel());
+  absl::MutexLockMaybe lock(lockIfConcurrent());
   return count();
 }
 

@@ -361,12 +361,6 @@ void MoveCommitter::recordAcceptedResult(const MoveResult& result)
   ++netlist_edits_;
   for (sta::Instance* inst : result.touched_instances) {
     pending_instances_by_type_[index].insert(inst);
-    // Preserve legacy BaseMove semantics: once a move type touched an
-    // instance in this repair session, later guards still see it even if the
-    // journal branch is restored.
-    // FIXME: This should be removed after policies start using the nested
-    // journaling capability.
-    committed_instances_by_type_[index].insert(inst);
   }
 }
 

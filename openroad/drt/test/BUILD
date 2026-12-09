@@ -20,6 +20,7 @@ exports_files(
 COMPULSORY_TESTS = [
     "down_access_term",
     "drc_test",
+    "drc_tile_edge",
     "ispd18_sample",
     "ispd18_sample_incr",
     "ispd18_sample_reroute",
@@ -41,6 +42,7 @@ COMPULSORY_TESTS = [
 ]
 
 PASSFAIL_TESTS = [
+    "eol_two_sides",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
@@ -136,6 +138,7 @@ filegroup(
     regression_test(
         name = test_name,
         size = "large" if test_name in BIG_TESTS else "small",
+        check_log = test_name not in PASSFAIL_TESTS,
         check_passfail = True if test_name in PASSFAIL_TESTS else False,
         data = [":" + test_name + "_resources"],
         visibility = ["//visibility:public"],
@@ -180,6 +183,7 @@ cc_test(
         "fixture.cpp",
         "fixture.h",
         "gcTest.cpp",
+        "gridGraphTest.cpp",
         "parserTest.cpp",
         "pathSegTest.cpp",
     ],
@@ -270,6 +274,17 @@ cc_test(
 )
 
 cc_test(
+    name = "TermPrintTest",
+    srcs = ["TermPrintTest.cpp"],
+    deps = [
+        "//openroad/drt:base_types",
+        "//openroad/drt:drt_impl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "PinAccessTest",
     srcs = ["PinAccessTest.cpp"],
     data = ["Nangate45/Nangate45_tech.lef"],
@@ -281,6 +296,25 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/tst:db_fixture",
         "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "ViaInPinTest",
+    srcs = [
+        "ViaInPinTest.cpp",
+        "fixture.cpp",
+        "fixture.h",
+    ],
+    includes = ["../src"],
+    deps = [
+        "//openroad/drt:base_types",
+        "//openroad/drt:drt_impl",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
+        "@boost.polygon",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

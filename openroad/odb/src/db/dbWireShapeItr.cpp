@@ -2,10 +2,11 @@
 // Copyright (c) 2019-2025, The OpenROAD Authors
 
 #include <cassert>
+#include <utility>
 
 #include "dbBlock.h"
+#include "dbCore.h"
 #include "dbNet.h"
-#include "dbTable.h"
 #include "dbWire.h"
 #include "dbWireOpcode.h"
 #include "odb/db.h"
@@ -28,24 +29,35 @@ dbWireShapeItr::dbWireShapeItr()
   wire_ = nullptr;
   block_ = nullptr;
   tech_ = nullptr;
+  idx_ = 0;
+  prev_x_ = 0;
+  prev_y_ = 0;
+  prev_ext_ = 0;
+  has_prev_ext_ = false;
+  layer_ = nullptr;
+  via_ = nullptr;
+  dw_ = 0;
+  point_cnt_ = 0;
+  shape_id_ = 0;
+  has_width_ = false;
 }
 
 inline unsigned char dbWireShapeItr::nextOp(int& value)
 {
-  assert(idx_ < (int) wire_->length());
+  assert(std::cmp_less(idx_, wire_->length()));
   value = wire_->data_[idx_];
   return wire_->opcodes_[idx_++];
 }
 
 inline unsigned char dbWireShapeItr::peekOp()
 {
-  assert(idx_ < (int) wire_->length());
+  assert(std::cmp_less(idx_, wire_->length()));
   return wire_->opcodes_[idx_];
 }
 
-void dbWireShapeItr::begin(dbWire* wire)
+void dbWireShapeItr::begin(const dbWire* wire)
 {
-  wire_ = (_dbWire*) wire;
+  wire_ = impl(wire);
   block_ = wire->getBlock();
   tech_ = block_->getTech();
   idx_ = 0;
@@ -67,7 +79,7 @@ bool dbWireShapeItr::next(dbShape& shape)
 nextOpCode:
   shape_id_ = idx_;
 
-  if (idx_ == (int) wire_->opcodes_.size()) {
+  if (std::cmp_equal(idx_, wire_->opcodes_.size())) {
     return false;
   }
 
@@ -101,11 +113,11 @@ nextOpCode:
       if (opcode & WOP_BLOCK_RULE) {
         dbTechLayerRule* rule
             = dbTechLayerRule::getTechLayerRule(block_, operand);
-        dw_ = rule->getWidth() >> 1;
+        dw_ = rule->getWidth() / 2;
       } else {
         dbTechLayerRule* rule
             = dbTechLayerRule::getTechLayerRule(tech_, operand);
-        dw_ = rule->getWidth() >> 1;
+        dw_ = rule->getWidth() / 2;
       }
 
       has_width_ = true;

@@ -35,7 +35,7 @@ class Master
 {
  public:
   bool isMultiRow() const;
-  const std::vector<MasterEdge>& getEdges() const;
+  const std::vector<MasterEdge>& getEdges(odb::dbOrientType orient) const;
   odb::Rect getBBox() const;
   int getBottomPowerType() const;
   int getTopPowerType() const;
@@ -60,7 +60,7 @@ class Master
   odb::dbMaster* db_master_{nullptr};
   odb::Rect boundary_box_;
   bool is_multi_row_{false};
-  std::vector<MasterEdge> edges_;
+  std::array<std::vector<MasterEdge>, 8> oriented_edges_;
   int bottom_pwr_{0};
   int top_pwr_{0};
   std::array<std::vector<PinShape>, kMaxPinLevel + 1> pin_shapes_;
@@ -80,6 +80,18 @@ class Node
     MACROCELL,
     FILLER
   };
+
+  // A CELL node for `inst` with footprint `bbox`.
+  static Node makeCell(odb::dbInst* inst, const odb::Rect& bbox);
+  // A fixed TERMINAL node for `bterm`, positioned relative to `core`.
+  static Node makeTerminal(int id, odb::dbBTerm* bterm, const odb::Rect& core);
+  // A fixed FILLER node that blocks [left, left + width) on one row.
+  static Node makeFiller(int id,
+                         DbuX left,
+                         DbuY bottom,
+                         DbuX width,
+                         DbuY height);
+
   ~Node();
   int getId() const;
   DbuY getOrigBottom() const;
@@ -93,6 +105,8 @@ class Node
   DbuX getCenterX() const;
   DbuY getCenterY() const;
   odb::dbInst* getDbInst() const;
+  // Master of the instance; null unless this is a CELL node.
+  odb::dbMaster* getDbMaster() const;
   odb::dbOrientType getOrient() const;
   bool isFixed() const;
   bool isPlaced() const;

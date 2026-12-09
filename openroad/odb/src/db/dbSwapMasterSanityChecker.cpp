@@ -3,6 +3,8 @@
 
 #include "dbSwapMasterSanityChecker.h"
 
+#include <fmt/format.h>
+
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -374,7 +376,7 @@ void dbSwapMasterSanityChecker::checkHashTableIntegrity()
 {
   const std::string ctx = masterContext();
 
-  _dbModule* mod_impl = (_dbModule*) new_master_;
+  _dbModule* mod_impl = reinterpret_cast<_dbModule*>(new_master_);
 
   // ModBTerm hash
   int hash_bterm_count = static_cast<int>(mod_impl->modbterm_hash_.size());
@@ -491,7 +493,7 @@ void dbSwapMasterSanityChecker::checkCombinationalLoops()
   {
     kUnvisited,
     kInPath,
-    kProcessed
+    kProcessed,
   };
   std::vector<DfsState> state(n, kUnvisited);
   std::vector<int> path;
@@ -510,7 +512,7 @@ void dbSwapMasterSanityChecker::checkCombinationalLoops()
     while (!stack.empty()) {
       auto& [u, edge_idx] = stack.back();
 
-      if (edge_idx < static_cast<int>(adj[u].size())) {
+      if (std::cmp_less(edge_idx, adj[u].size())) {
         int v = adj[u][edge_idx];
         ++edge_idx;
 

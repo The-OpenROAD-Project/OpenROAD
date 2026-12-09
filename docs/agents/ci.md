@@ -20,33 +20,36 @@ Clang-Tidy CI fails on any clang-tidy finding in the lines the PR changes; revie
 `bazel-ci` and the flow steps run, in parallel. `bazel-docs`, `bazel-nogui`,
 and the Docker builds run alongside. Each step leaves a log named after it
 (see CI Artifacts). The build and test steps pass `--config=ci` (remote
-cache, needs credentials), `--//:platform=gui` (the local default is
-`cli`), and `--force_pic`. Drop `--config=ci` when reproducing locally;
-keep the other two.
+cache, needs credentials) and `--//:platform=gui` (the local default is
+`cli`); `--force_pic` is set by default in `.bazelrc`. Drop `--config=ci` when
+reproducing locally; keep `--//:platform=gui`.
 
 | Step | Reproduce locally |
 |------|-------------------|
-| `bazel-build-tests` | `bazelisk build --build_tests_only --keep_going --//:platform=gui --force_pic ... //test:<design>_<platform>-tcl_test...` (all 14 flow tests) |
-| `bazel-ci` (all tests) | `bazelisk test --test_output=errors --//:platform=gui --force_pic ...` |
-| `bazel-flow-<design>_<platform>` | `bazelisk test --test_output=errors --//:platform=gui --force_pic //test:<design>_<platform>-tcl_test` |
+| `bazel-build-tests` | `bazelisk build --build_tests_only --keep_going --//:platform=gui ... //test:<design>_<platform>-tcl_test...` (all 14 flow tests) |
+| `bazel-ci` (all tests) | `bazelisk test --test_output=errors --//:platform=gui ...` |
+| `bazel-flow-<design>_<platform>` | `bazelisk test --test_output=errors --//:platform=gui //test:<design>_<platform>-tcl_test` |
 | `bazel-docs` | `bazelisk build //docs:man_pages` |
 | `bazel-nogui` | `bazelisk build --//:platform=cli //:openroad` |
 
+- `bazel-ci` checks C++, Python, Tcl, Bazel, and YAML formatting and lints
+  Tcl and Bazel files. Run `bazelisk test //:lint_test` to run these checks
+  locally.
 - Flow tests are tagged `manual`, so `...` skips them; name them
   explicitly. Each checks `test/<design>_<platform>.metrics_limits`.
-- Jenkins also builds the Docker image on six Linux distros and
+- Jenkins also builds the Docker image on seven Linux distros and
   smoke-tests the binary, which exercises `etc/DependencyInstaller.sh`.
+  The `builder` stage accepts an optional `--secret id=bazelrc` holding a
+  temporary `user.bazelrc`, which lets a caller point the image build at a
+  remote executor or an unauthenticated remote cache. It carries
+  configuration, not credentials. The comment above that mount in the
+  `Dockerfile` lists what a caller has to get right.
 - `[skip ci]` or `[ci skip]` in the latest commit message skips the
   Bazel build-tests, test, and flow steps and the Docker smoke tests;
   docs, nogui, and the Docker image builds still run.
 
 **GitHub Actions:**
-- C++ format on changed files (`bazelisk test //:fmt_cc_test` runs the
-  same check on all files).
 - Clang-Tidy on the PR diff (see above).
-- Tcl lint, Bazel lint (buildifier), and Python format (black). Run
-  `bazelisk test //:lint_test` to check these locally, plus C++ and YAML
-  format.
 - `MODULE.bazel.lock` is up to date, generated ODB and web-bundle files
   are in sync, and no `.ok` file contains `Differences found`.
 - macOS Bazel build.
