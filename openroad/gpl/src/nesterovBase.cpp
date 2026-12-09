@@ -901,11 +901,12 @@ namespace {
 //      evicting to shared `bins_` via relaxed atomic fetch_add.
 struct TileWriteCombiner
 {
-  static constexpr int kTileDim = 16;
+  static constexpr uint32_t kTileDim = 16;
   static_assert((kTileDim & (kTileDim - 1)) == 0,
                 "kTileDim must be a power of 2");
-  static constexpr int kCoordMask = kTileDim - 1;
-  static constexpr int kNumSlots = kTileDim * kTileDim;  // 256 slots = 4 KB
+  static constexpr uint32_t kCoordMask = kTileDim - 1;
+  static constexpr size_t kNumSlots
+      = static_cast<size_t>(kTileDim) * kTileDim;  // 256 slots = 4 KB
 
   struct Slot
   {
@@ -924,7 +925,9 @@ struct TileWriteCombiner
     // Wrap 2D bin coordinates (x, y >= 0) into the 16x16 tile:
     // `(coord & kCoordMask)` computes `coord % kTileDim` in a single bit-AND
     // without signed-integer modulo fixup instructions.
-    const int slot_idx = (y & kCoordMask) * kTileDim + (x & kCoordMask);
+    const uint32_t ux = static_cast<uint32_t>(x);
+    const uint32_t uy = static_cast<uint32_t>(y);
+    const uint32_t slot_idx = (uy & kCoordMask) * kTileDim + (ux & kCoordMask);
     Slot& slot = slots[slot_idx];
     if (slot.bin_idx == bin_idx) {
       slot.area += area;
@@ -1030,9 +1033,9 @@ void BinGrid::scatterDensityAreaInPlace(const std::vector<GCellHandle>& cells,
     TileWriteCombiner filler_cache;
 
 #pragma omp for schedule(dynamic, 1024) nowait
-    for (size_t i = 0; i < cells.size(); ++i) {
+    for (const GCellHandle& cell : cells) {
       scatter_cell(
-          cells[i],
+          cell,
           [&](int x, int y, int bin_idx, int64_t area) {
             inst_cache.add(x, y, bin_idx, area, flush_inst);
           },
