@@ -531,14 +531,15 @@ Instance* PartitionMgr::buildPartitionedInstance(
     }
 
     if (add_port) {
-      const std::string portname = db_network_->name(pin);
+      std::string portname = db_network_->name(pin);
       const PortDirection* sub_module_dir
           = determinePortDirection(net, insts, db_network_);
-      global_ports.push_back({net,
-                              portname,
-                              sub_module_dir != nullptr
-                                  ? sub_module_dir
-                                  : db_network_->direction(pin)});
+      global_ports.push_back({
+          .net = net,
+          .port_name = std::move(portname),
+          .direction = sub_module_dir != nullptr ? sub_module_dir
+                                                 : db_network_->direction(pin),
+      });
     }
   }
   delete pin_iter;
@@ -576,7 +577,11 @@ Instance* PartitionMgr::buildPartitionedInstance(
           }
           std::string port_name = port_prefix;
           port_name += db_network_->name(net);
-          internal_ports.push_back({net, port_name, port_dir});
+          internal_ports.push_back({
+              .net = net,
+              .port_name = std::move(port_name),
+              .direction = port_dir,
+          });
           break;
         }
         delete net_pin_iter;
@@ -614,7 +619,7 @@ Instance* PartitionMgr::buildPartitionedInstance(
     return db_network_->name(lhs.first) < db_network_->name(rhs.first);
   });
   for (auto& [net, port] : ordered_ports) {
-    std::string portname = network->name(port);
+    const std::string portname = network->name(port);
 
     // check if bus and get name
     if (isBusName(portname.c_str(), left_bracket, right_bracket, path_escape)) {
@@ -629,8 +634,7 @@ Instance* PartitionMgr::buildPartitionedInstance(
                    bus_name,
                    idx);
 
-      portname = bus_name;
-      port_buses[portname].push_back(port);
+      port_buses[std::move(bus_name)].push_back(port);
     }
   }
   for (auto& [bus, ports] : port_buses) {

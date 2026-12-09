@@ -108,7 +108,7 @@ CoarseGraphPtrs Coarsener::LazyFirstChoice(const HGraphPtr& hgraph) const
       break;  // the current hypergraph hg is the same as the hypergraph in
               // previous iteration
     }
-    hierarchy.push_back(hg);
+    hierarchy.push_back(std::move(hg));
     if (timing_flag) {
       debugPrint(logger_,
                  PAR,
@@ -565,7 +565,7 @@ void Coarsener::ClusterBasedGroupInfo(
   std::vector<std::vector<int>> fixed_group;
   for (auto& group : temp_fixed_group) {
     if (!group.empty()) {
-      fixed_group.push_back(group);
+      fixed_group.push_back(std::move(group));
     }
   }
 
@@ -606,8 +606,7 @@ void Coarsener::ClusterBasedGroupInfo(
   // update vertex weights
   vertex_weights_c.clear();
   for (int v = 0; v < num_clusters; v++) {
-    std::vector<float> v_wt(hgraph->GetVertexDimensions(), 0.0);
-    vertex_weights_c.push_back(v_wt);
+    vertex_weights_c.emplace_back(hgraph->GetVertexDimensions(), 0.0);
   }
   if (hgraph->HasCommunity()) {
     community_attr_c.clear();
@@ -622,8 +621,7 @@ void Coarsener::ClusterBasedGroupInfo(
   if (hgraph->HasPlacement()) {
     placement_attr_c.clear();
     for (int v = 0; v < num_clusters; v++) {
-      std::vector<float> v_placement(hgraph->GetPlacementDimensions(), 0.0);
-      placement_attr_c.push_back(v_placement);
+      placement_attr_c.emplace_back(hgraph->GetPlacementDimensions(), 0.0);
     }
   }
 
@@ -800,7 +798,7 @@ HGraphPtr Coarsener::Contraction(
       const int hyperedge_c_id = static_cast<int>(hyperedges_c.size());
       hyperedge_cluster_id_vec[e] = hyperedge_c_id;
       parallel_hash_map[hash_value].push_back(hyperedge_c_id);
-      hyperedges_c.push_back(hyperedge_vec);
+      hyperedges_c.push_back(std::move(hyperedge_vec));
       hyperedges_weights_c.push_back(hgraph->GetHyperedgeWeights(e));
       if (hgraph->HasTiming()) {
         hyperedge_slack_c.push_back(
@@ -864,8 +862,7 @@ HGraphPtr Coarsener::Contraction(
           }
         }
         hash_map[hash_value] = static_cast<int>(timing_paths_c.size());
-        TimingPath timing_path_c(path_c, arcs_c, hgraph->PathTimingSlack(p));
-        timing_paths_c.push_back(timing_path_c);
+        timing_paths_c.emplace_back(path_c, arcs_c, hgraph->PathTimingSlack(p));
       } else {
         const int timing_path_c_id = hash_map[hash_value];
         int parallel_timing_path_c_id

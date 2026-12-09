@@ -9,6 +9,7 @@ package(features = ["layering_check"])
 
 COMPULSORY_TESTS = [
     "partition_gcd",
+    "partition_gcd_fence",
     "read_part",
     "write_artnet",
 ]
