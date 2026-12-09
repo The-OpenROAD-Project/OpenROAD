@@ -23,7 +23,7 @@ git clone --recursive https://github.com/The-OpenROAD-Project/OpenROAD.git
 cd OpenROAD
 ```
 
-OpenROAD git submodules (cloned by the `--recursive` flag) are located in `src/`.
+OpenROAD git submodules (cloned by the `--recursive` flag) are located in `openroad/`.
 
 ```{note}
 There are several methods for obtaining OpenROAD (in order of recommendation):
@@ -90,7 +90,7 @@ To only build the binary, without installing it:
 
     bazelisk build :openroad
 
-The binary is `bazel-bin/openroad`.
+The binary is `bazel-bin/openroad/openroad`.
 For a GUI build, add `--//:platform=gui` to the command.
 
 ### Build options
@@ -102,15 +102,15 @@ Pass these options to `bazelisk build` or `bazelisk run`.
 | `-c opt`                       | Optimized build. This is the default.        |
 | `-c dbg`                       | Debug build.                                 |
 | `--cxxopt=<flag>`              | Additional compiler flags.                   |
-| `--config=release`             | Embed the git version string.                |
+| `--config=release`             | Stamp the OpenSTA commit and man page dates. |
 | `--jobs=<N>`                   | Limit the number of parallel build jobs.     |
 | `//:install -- <dir>`          | Install into `<dir>`.                        |
 
 Bazel downloads its own toolchain and libraries, so you do not need to point it to the Tcl or `zlib` libraries.
 
-To embed the real git version string, add `--config=release`:
+The installed `openroad` reports the `git describe --dirty` version:
 
-    bazelisk run --config=release --//:platform=gui //:install
+    bazelisk run --//:platform=gui //:install
 
 ### Using `etc/Build.sh`
 
@@ -157,7 +157,7 @@ See [Bazel](Bazel.md#lto) for details.
 
 Run the tests with the `asan` config:
 
-    bazelisk test --config=asan --test_tag_filters=-py src/...
+    bazelisk test --config=asan --test_tag_filters=-py openroad/...
 
 Address Sanitizer adds instrumentation for detecting memory errors.
 OpenROAD runs slower and uses more RAM with it.

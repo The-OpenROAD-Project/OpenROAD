@@ -1,0 +1,55 @@
+{
+  "name": "dbMasterEdgeType",
+  "cpp_sys_includes": ["cstdint"],
+  "type": "dbObject",
+  "enums": [
+    {
+      "name": "EdgeDir",
+      "values": [
+        "TOP",
+        "RIGHT",
+        "LEFT",
+        "BOTTOM"
+      ],
+      "public": true
+    }
+  ],
+  "fields": [
+    {
+      "type": "uint32_t",
+      "name": "edge_dir_",
+      "default": 0,
+      "flags":[
+        "no-set",
+        "no-get"
+      ]
+    },
+    {
+      "type": "std::string",
+      "name": "edge_type_"
+    },
+    {
+      "type": "int",
+      "name": "cell_row_",
+      "default" : -1
+    },
+    {
+      "type": "int",
+      "name": "half_row_",
+      "default" : -1
+    },
+    {
+      "type": "int",
+      "name": "range_begin_",
+      "default" : -1
+    },
+    {
+      "type": "int",
+      "name": "range_end_",
+      "default" : -1
+    }
+  ],
+  "cpp_includes": [
+    "dbMaster.h"
+  ]
+}

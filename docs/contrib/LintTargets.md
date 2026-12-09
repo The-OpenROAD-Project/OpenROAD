@@ -83,21 +83,22 @@ explicitly pass `-mode=check` to override the default `mode: fix` in that
 config, ensuring they remain read-only checks.
 
 Python formatting is controlled by the `[tool.black]` section of
-`pyproject.toml` at the repository root, which is also what the `black` CI
-workflow reads — the two see the same exclusions. The `black` version in
-`bazel/requirements_black.in` must match the `psf/black` action pinned in
-`.github/workflows/black.yaml`; a mismatch lets `//:fix_lint` produce
-formatting that CI then rejects. Black has its own requirements file and pip
-hub because `tclint` pins `pathspec==0.11.2`, which black >= 26 cannot use.
+`pyproject.toml` at the repository root, which is also what the master
+auto-format step reads — the two see the same exclusions. The `black` version
+in `bazel/requirements_black.in` must match the black pin in
+`.github/workflows/github-actions-on-master-push.yml`; a mismatch lets
+`//:fix_lint` and the auto-format step disagree. Black has its own requirements
+file and pip hub because `tclint` pins `pathspec==0.11.2`, which black >= 26
+cannot use.
 
 C/C++ formatting is controlled by the `.clang-format` files in the tree.
 `bazel/cc_ls_files.sh` lists the files it covers: submodules such as
-`src/sta`, `src/odb/src/codeGenerator/` templates and `third-party/` are
-excluded, as in the clang-format GitHub workflows. Files with no
+`openroad/sta`, `openroad/odb/src/codeGenerator/` templates and `third-party/` are
+excluded. Files with no
 `.clang-format` above them are left alone (`--fallback-style=none`), so a
 downstream workspace running `//:fix_lint` keeps its own C/C++ style. The
-`clang-format` version in `bazel/requirements.in` must match
-`CLANG_FORMAT_VERSION` in those workflows.
+`clang-format` pin in `bazel/requirements.in` sets the version for local
+runs and for CI.
 
 ## POLA
 
@@ -129,9 +130,6 @@ The following linters and formatters are planned for `//:lint_test` and
 - **Python ruff** — lint rules for Python scripts in `etc/`, `docs/`, tests
   (formatting is already covered by `//:fmt_py_test` / `//:tidy_py`)
 - **ShellCheck** — lint for bash scripts in `test/`, `bazel/`, `etc/`
-- **Duplicate message ID check** — replace Jenkins "Find Duplicated Message IDs" stage
-- **Doc consistency checks** — replace Jenkins "Documentation Checks" stage
-  (`man_tcl_check`, `readme_msgs_check`)
 
 The goal is to phase out hand-coded GitHub Actions YAML and Jenkins scripts in
 favor of Bazel-managed targets that are reproducible, version-pinned, and
@@ -139,19 +137,19 @@ testable locally with a single command.
 
 ## Relationship to CI
 
-The GitHub Actions workflows `github-actions-lint-tcl.yml` (`tclint`,
-`tclfmt`), `black.yaml` (`black`) and `github-actions-format-on-push.yml`
-(`clang-format`) run the same checks as `//:lint_tcl_test` /
-`//:fmt_tcl_test`, `//:fmt_py_test` and `//:fmt_cc_test`; the clang-format
-workflow checks only the changed files. Once Bazel
-lint targets are validated in CI, those workflows can be retired. The same
-applies to the Jenkins documentation and duplicate ID check stages.
+The Jenkins `bazel-ci` step runs every `//:lint_test` member as part of
+`bazel test ...`. A lint or format failure in this step fails the Jenkins pull
+request check. The same step runs the Bazel documentation checks and
+`//:dup_id_test`.
 
-While both exist, the tool versions have to be kept in sync by hand:
-`bazel/requirements.in` on the Bazel side, and the workflow pins on the CI
-side (`black.yaml`, `github-actions-lint-tcl.yml`, `CLANG_FORMAT_VERSION` in
-the clang-format workflows and the auto-format step of
-`github-actions-on-master-push.yml`).
+The auto-format step of `github-actions-on-master-push.yml` runs `//:tidy_cc`.
+The ODB generator check in `github-actions-are-odb-files-generated.yml` runs
+`//openroad/odb/src/codeGenerator:gen`, which uses the same clang-format.
+
+The auto-format step has separate pins for `tclint`, `black`, and buildifier.
+A different formatter version can rewrite files that passed Jenkins.
+When updating a pin, check the corresponding version in `bazel/requirements.in`,
+`bazel/requirements_black.in`, or `MODULE.bazel`.
 
 C++ clang-tidy is provided via a separate Bazel aspect (`--config=lint`)
 rather than the `//:lint_test` umbrella. Aspects participate in Bazel's

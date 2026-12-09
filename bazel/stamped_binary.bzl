@@ -6,14 +6,27 @@
 The version changes with every commit. Compiled in, it would change the link
 on every commit, so the link could never come from the remote cache, and a
 local link has to download every object file first. Instead the binary links
-against a placeholder version slot (bazel/version/version.cc), and under
---stamp one cheap action writes the version into a copy of the linked binary.
-Without --stamp the output is a symlink to the linked binary.
+against a placeholder version slot (bazel/version/version.cc), and one cheap
+action writes the version into a copy of the linked binary.
+
+A build in the OpenROAD repository always writes the version, so a plain
+`bazelisk build //:openroad` reports `git describe --dirty`. Tests run the
+unstamped binary, so their results stay cached across commits. When OpenROAD
+is an external module, the workspace status describes the main repository,
+not OpenROAD; there the version is written only under --stamp, and is
+otherwise a symlink to the linked binary.
 """
 
 def _stamped_binary_impl(ctx):
     binary = ctx.executable.binary
-    out = ctx.actions.declare_file(ctx.label.name)
+
+    # bazel-bin/openroad is the output directory of the //openroad/...
+    # packages, so the root //:openroad binary goes one level down, at
+    # bazel-bin/openroad/openroad.
+    out_name = ctx.label.name
+    if ctx.label.package == "" and ctx.label.name == "openroad":
+        out_name = "openroad/openroad"
+    out = ctx.actions.declare_file(out_name)
 
     if ctx.attr.stamp:
         args = ctx.actions.args()
@@ -74,8 +87,7 @@ _stamped_binary = rule(
             default = False,
         ),
         "stamp": attr.bool(
-            doc = "Write the version. Set it from //bazel:stamp so it " +
-                  "follows --stamp.",
+            doc = "Write the version. stamped_binary() sets it.",
             default = False,
         ),
         "_stamp_version": attr.label(
@@ -87,7 +99,7 @@ _stamped_binary = rule(
 )
 
 def stamped_binary(name, binary, **kwargs):
-    """Declares `name`: `binary` with the version written in under --stamp.
+    """Declares `name`: `binary` with the version written in.
 
     Args:
       name: Target name, and the output file name.
@@ -98,7 +110,7 @@ def stamped_binary(name, binary, **kwargs):
     _stamped_binary(
         name = name,
         binary = binary,
-        stamp = select({
+        stamp = True if native.repo_name() == "" else select({
             "//bazel:stamp": True,
             "//conditions:default": False,
         }),

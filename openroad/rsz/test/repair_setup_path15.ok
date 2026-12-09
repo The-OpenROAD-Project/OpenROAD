@@ -1,0 +1,55 @@
+[INFO ODB-0227] LEF file: sky130hd/sky130hd.tlef, created 13 layers, 25 vias
+[INFO ODB-0227] LEF file: sky130hd/sky130hd_std_cell.lef, created 437 library cells
+[INFO ODB-0128] Design: gcd
+[INFO ODB-0130]     Created 35 pins.
+[INFO ODB-0131]     Created 61 components and 339 component-terminals.
+[INFO ODB-0133]     Created 87 nets and 216 connections.
+[INFO RSZ-0100] Repair move sequence: UnbufferMove SizeUpMove SwapPinsMove BufferMove CloneMove SplitLoadMove 
+[INFO RSZ-0094] Found 9 endpoints with setup violations.
+[INFO RSZ-0099] Repairing 9 out of 9 (100.00%) violating endpoints...
+[INFO RSZ-0221] Using custom phase sequence: LEGACY
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -1.863 |       -7.8 |      9 | resp_msg[13]
+      79* |       4 |      13 |        1 |      0 |     4 |    +5.8% |   -1.299 |       -6.7 |      9 | resp_msg[13]
+    final |       4 |      13 |        1 |      0 |     4 |    +5.8% |   -1.299 |       -6.7 |      9 | resp_msg[13]
+------------------------------------------------------------------------------------------------------------------------------
+[INFO RSZ-0059] Removed 4 buffers.
+[INFO RSZ-0040] Inserted 1 buffers.
+[INFO RSZ-0051] Resized 13 instances: 13 up, 0 up match, 0 down, 0 VT
+[INFO RSZ-0043] Swapped pins on 4 instances.
+[WARNING RSZ-0062] Unable to repair all setup violations.
+Startpoint: launch_2 (rising edge-triggered flip-flop clocked by core_clock)
+Endpoint: resp_msg[13] (output port clocked by core_clock)
+Path Group: core_clock
+Path Type: max
+
+    Delay      Time   Description
+-------------------------------------------------------------
+   0.0000    0.0000   clock core_clock (rise edge)
+   0.0000    0.0000   clock network delay (ideal)
+   0.0000    0.0000 ^ launch_2/CLK (sky130_fd_sc_hd__dfrtp_2)
+   0.4033    0.4033 v launch_2/Q (sky130_fd_sc_hd__dfrtp_2)
+   0.3703    0.7736 v inst1/X (sky130_fd_sc_hd__xnor3_1)
+   0.2792    1.0528 v inst2/X (sky130_fd_sc_hd__or2_4)
+   0.1736    1.2264 ^ inst3/Y (sky130_fd_sc_hd__nor3_4)
+   0.0995    1.3259 v inst4/Y (sky130_fd_sc_hd__o31ai_4)
+   0.1867    1.5126 ^ inst6/Y (sky130_fd_sc_hd__o211ai_4)
+   0.1570    1.6696 ^ inst7/Y (sky130_fd_sc_hd__xnor2_2)
+   0.1300    1.7996 ^ inst8/X (sky130_fd_sc_hd__buf_2)
+   0.0000    1.7996 ^ resp_msg[13] (out)
+             1.7996   data arrival time
+
+   0.7150    0.7150   clock core_clock (rise edge)
+   0.0000    0.7150   clock network delay (ideal)
+   0.0000    0.7150   clock reconvergence pessimism
+  -0.2145    0.5005   output external delay
+             0.5005   data required time
+-------------------------------------------------------------
+             0.5005   data required time
+            -1.7996   data arrival time
+-------------------------------------------------------------
+            -1.2991   slack (VIOLATED)
+
+

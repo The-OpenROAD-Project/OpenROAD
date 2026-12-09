@@ -1,0 +1,117 @@
+[INFO ODB-0227] LEF file: sky130hs/sky130hs.tlef, created 13 layers, 25 vias
+[INFO ODB-0227] LEF file: sky130hs/sky130hs_std_cell.lef, created 390 library cells
+[INFO ODB-0128] Design: ibex_core
+[INFO ODB-0130]     Created 295 pins.
+[INFO ODB-0131]     Created 519 components and 3922 component-terminals.
+[INFO ODB-0133]     Created 735 nets and 1845 connections.
+[INFO RSZ-0100] Repair move sequence: UnbufferMove SizeUpMove SwapPinsMove BufferMove CloneMove SplitLoadMove 
+[INFO RSZ-0094] Found 42 endpoints with setup violations.
+[INFO RSZ-0099] Repairing 42 out of 42 (100.00%) violating endpoints...
+[INFO RSZ-0221] Using custom phase sequence: LEGACY
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -3.463 |     -104.5 |     42 | capture_56/D
+     284* |      10 |      78 |       32 |      3 |    21 |   +11.5% |   -1.539 |      -49.4 |     42 | capture_3/D
+    final |      10 |      78 |       32 |      3 |    21 |   +11.5% |   -1.539 |      -49.4 |     38 | capture_3/D
+------------------------------------------------------------------------------------------------------------------------------
+[INFO RSZ-0059] Removed 10 buffers.
+[INFO RSZ-0040] Inserted 32 buffers.
+[INFO RSZ-0051] Resized 78 instances: 78 up, 0 up match, 0 down, 0 VT
+[INFO RSZ-0043] Swapped pins on 21 instances.
+[INFO RSZ-0049] Cloned 3 instances.
+[WARNING RSZ-0062] Unable to repair all setup violations.
+Startpoint: launch_202 (rising edge-triggered flip-flop clocked by core_clock)
+Endpoint: inst42 (recovery check against rising-edge clock core_clock)
+Path Group: asynchronous
+Path Type: max
+
+    Delay      Time   Description
+-------------------------------------------------------------
+   0.0000    0.0000   clock core_clock (rise edge)
+   0.0000    0.0000   clock network delay (ideal)
+   0.0000    0.0000 ^ launch_202/CLK (sky130_fd_sc_hs__dfrtp_2)
+   0.3248    0.3248 ^ launch_202/Q (sky130_fd_sc_hs__dfrtp_2)
+   0.0184    0.3431 ^ inst42/RESET_B (sky130_fd_sc_hs__dfrtp_1)
+             0.3431   data arrival time
+
+   4.5500    4.5500   clock core_clock (rise edge)
+   0.0000    4.5500   clock network delay (ideal)
+   0.0000    4.5500   clock reconvergence pessimism
+             4.5500 ^ inst42/CLK (sky130_fd_sc_hs__dfrtp_1)
+  -0.1958    4.3542   library recovery time
+             4.3542   data required time
+-------------------------------------------------------------
+             4.3542   data required time
+            -0.3431   data arrival time
+-------------------------------------------------------------
+             4.0111   slack (MET)
+
+
+Startpoint: launch_37 (rising edge-triggered flip-flop clocked by core_clock)
+Endpoint: capture_3 (rising edge-triggered flip-flop clocked by core_clock)
+Path Group: core_clock
+Path Type: max
+
+    Delay      Time   Description
+-------------------------------------------------------------
+   0.0000    0.0000   clock core_clock (rise edge)
+   0.0000    0.0000   clock network delay (ideal)
+   0.0000    0.0000 ^ launch_37/CLK (sky130_fd_sc_hs__dfrtp_4)
+   0.3536    0.3536 ^ launch_37/Q (sky130_fd_sc_hs__dfrtp_4)
+   0.2061    0.5597 ^ inst4/X (sky130_fd_sc_hs__mux4_2)
+   0.0509    0.6106 v inst5/Y (sky130_fd_sc_hs__nor2_1)
+   0.2547    0.8653 ^ inst6/Y (sky130_fd_sc_hs__o311ai_4)
+   0.1325    0.9978 ^ inst7/X (sky130_fd_sc_hs__buf_8)
+   0.0472    1.0450 v inst8/Y (sky130_fd_sc_hs__nor2_8)
+   0.2000    1.2450 ^ inst9/Y (sky130_fd_sc_hs__a21oi_4)
+   0.1119    1.3569 ^ inst10/X (sky130_fd_sc_hs__buf_8)
+   0.0334    1.3903 v inst11/Y (sky130_fd_sc_hs__nand2_4)
+   0.3059    1.6961 ^ inst12/SUM (sky130_fd_sc_hs__fa_1)
+   0.0386    1.7347 v inst13/Y (sky130_fd_sc_hs__inv_2)
+   0.2995    2.0342 ^ inst14/SUM (sky130_fd_sc_hs__fa_1)
+   0.0403    2.0745 v inst15/Y (sky130_fd_sc_hs__inv_2)
+   0.2932    2.3677 ^ inst16/SUM (sky130_fd_sc_hs__fa_1)
+   0.0362    2.4038 v inst17/Y (sky130_fd_sc_hs__inv_2)
+   0.2689    2.6727 ^ inst18/SUM (sky130_fd_sc_hs__fa_1)
+   0.0382    2.7109 v inst19/Y (sky130_fd_sc_hs__inv_2)
+   0.2609    2.9718 ^ inst20/SUM (sky130_fd_sc_hs__fa_1)
+   0.0356    3.0074 v inst21/Y (sky130_fd_sc_hs__inv_2)
+   0.2573    3.2647 ^ inst22/SUM (sky130_fd_sc_hs__fa_1)
+   0.1640    3.4287 v inst23/SUM (sky130_fd_sc_hs__ha_1)
+   0.1237    3.5524 v inst24/X (sky130_fd_sc_hs__and3_4)
+   0.2090    3.7614 ^ inst25/Y (sky130_fd_sc_hs__a211oi_4)
+   0.0779    3.8393 v inst26/Y (sky130_fd_sc_hs__o31ai_4)
+   0.1853    4.0246 ^ inst27/Y (sky130_fd_sc_hs__o41ai_4)
+   0.1035    4.1281 v inst28/Y (sky130_fd_sc_hs__o21bai_1)
+   0.1063    4.2345 ^ inst29/Y (sky130_fd_sc_hs__nand4_1)
+   0.0563    4.2908 v inst30/Y (sky130_fd_sc_hs__nand2_2)
+   0.1459    4.4367 ^ inst31/Y (sky130_fd_sc_hs__a21oi_1)
+   0.0737    4.5104 v inst32/Y (sky130_fd_sc_hs__o21bai_2)
+   0.1111    4.6215 ^ inst33/X (sky130_fd_sc_hs__xor2_2)
+   0.1373    4.7588 ^ inst34/X (sky130_fd_sc_hs__buf_4)
+   0.0651    4.8239 v inst35/Y (sky130_fd_sc_hs__a21oi_4)
+   0.1248    4.9487 v inst36/X (sky130_fd_sc_hs__buf_8)
+   0.2107    5.1594 ^ inst37/Y (sky130_fd_sc_hs__a211oi_4)
+   0.1271    5.2865 ^ inst38/X (sky130_fd_sc_hs__buf_8)
+   0.0547    5.3412 v inst39/Y (sky130_fd_sc_hs__o41ai_4)
+   0.1438    5.4850 v rebuffer8/X (sky130_fd_sc_hs__buf_8)
+   0.1488    5.6338 v clone26/X (sky130_fd_sc_hs__buf_8)
+   0.2117    5.8455 ^ inst40_neighbor27/Y (sky130_fd_sc_hs__o21ai_4)
+   0.1067    5.9521 ^ loadbuf_3/X (sky130_fd_sc_hs__buf_2)
+   0.0001    5.9522 ^ capture_3/D (sky130_fd_sc_hs__dfrtp_2)
+             5.9522   data arrival time
+
+   4.5500    4.5500   clock core_clock (rise edge)
+   0.0000    4.5500   clock network delay (ideal)
+   0.0000    4.5500   clock reconvergence pessimism
+             4.5500 ^ capture_3/CLK (sky130_fd_sc_hs__dfrtp_2)
+  -0.1373    4.4127   library setup time
+             4.4127   data required time
+-------------------------------------------------------------
+             4.4127   data required time
+            -5.9522   data arrival time
+-------------------------------------------------------------
+            -1.5395   slack (VIOLATED)
+
+
