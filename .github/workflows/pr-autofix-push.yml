@@ -199,26 +199,44 @@ jobs:
           git -c core.hooksPath="$hooks" push origin "HEAD:$ref"
           printf 'pushed_sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Remove the autofix label
-        if: needs.request.outputs.labeled == 'true'
+        if: needs.request.outputs.labeled == 'true' && (steps.key.outputs.available
+          != 'true' || steps.publish.outputs.pushed_sha != '')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.request.outputs.pr_number }}
-          EXPECTED_SHA: ${{ steps.publish.outputs.pushed_sha || github.event.workflow_run.head_sha }}
+          HEAD_REF: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PUSHED_SHA: ${{ steps.publish.outputs.pushed_sha }}
         run: |-
+          # Skip label removal when apply or publish exited early on a stale head.
+          # After a push, verify the remote ref immediately before DELETE because
+          # the PR API can briefly keep reporting the pre-push HEAD_SHA.
           pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
-          if jq -e --arg sha "$EXPECTED_SHA" '
-            .state == "open" and .head.sha == $sha and any(.labels[]; .name == "autofix")
+          if ! jq -e --arg head "$HEAD_SHA" --arg pushed "$PUSHED_SHA" '
+            .state == "open" and
+            (.head.sha == $head or ($pushed != "" and .head.sha == $pushed)) and
+            any(.labels[]; .name == "autofix")
           ' <<< "$pr" > /dev/null; then
-            if result=$(gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/autofix" 2>&1); then
+            echo '::notice::The PR no longer matches the handled request. The autofix label was not removed.'
+            exit 0
+          fi
+          if [[ -n "$PUSHED_SHA" ]]; then
+            ref="refs/heads/$HEAD_REF"
+            remote=$(git ls-remote origin "$ref")
+            if [[ "$remote" != "$PUSHED_SHA"$'\t'"$ref" ]]; then
+              echo '::notice::The PR head moved after the push. The autofix label was kept.'
               exit 0
             fi
-            if [[ "$result" == *'(HTTP 404)' ]]; then
-              pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
-              if jq -e 'all(.labels[]; .name != "autofix")' <<< "$pr" > /dev/null; then
-                exit 0
-              fi
-            fi
-            printf '%s\n' "$result" >&2
-            exit 1
           fi
+          if result=$(gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/autofix" 2>&1); then
+            exit 0
+          fi
+          if [[ "$result" == *'(HTTP 404)' ]]; then
+            pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
+            if jq -e 'all(.labels[]; .name != "autofix")' <<< "$pr" > /dev/null; then
+              exit 0
+            fi
+          fi
+          printf '%s\n' "$result" >&2
+          exit 1
