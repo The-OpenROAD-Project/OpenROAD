@@ -119,7 +119,7 @@ PixelPt LegalSiteFinder::diamondSearch(const Node* cell,
     visited_gen.resize(win_size, 0);
   }
   if (++cur_gen == 0) {
-    std::fill(visited_gen.begin(), visited_gen.end(), 0);
+    std::ranges::fill(visited_gen, 0);
     cur_gen = 1;
   }
   auto visitedIdx = [vx_lo, vy_lo, win_w](const GridPt pt) -> size_t {
@@ -131,11 +131,11 @@ PixelPt LegalSiteFinder::diamondSearch(const Node* cell,
   heap_buf.clear();
   auto pushHeap = [&](const PQ_entry& entry) {
     heap_buf.push_back(entry);
-    std::push_heap(heap_buf.begin(), heap_buf.end(), std::greater<PQ_entry>{});
+    std::ranges::push_heap(heap_buf, std::greater<PQ_entry>{});
   };
   auto popHeap = [&]() -> GridPt {
     const GridPt top = heap_buf.front().p;
-    std::pop_heap(heap_buf.begin(), heap_buf.end(), std::greater<PQ_entry>{});
+    std::ranges::pop_heap(heap_buf, std::greater<PQ_entry>{});
     heap_buf.pop_back();
     return top;
   };
@@ -145,10 +145,12 @@ PixelPt LegalSiteFinder::diamondSearch(const Node* cell,
   pushHeap({.manhattan_distance = 0, .p = center, .sequence = sequence++});
   visited_gen[visitedIdx(center)] = cur_gen;
 
-  const GridPt neighbors[4] = {{GridX(-1), GridY(0)},
-                               {GridX(1), GridY(0)},
-                               {GridX(0), GridY(-1)},
-                               {GridX(0), GridY(1)}};
+  const GridPt neighbors[4] = {
+      {GridX(-1), GridY(0)},
+      {GridX(1), GridY(0)},
+      {GridX(0), GridY(-1)},
+      {GridX(0), GridY(1)},
+  };
   while (!heap_buf.empty()) {
     const GridPt nearest = popHeap();
 
