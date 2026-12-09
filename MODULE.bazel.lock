@@ -3,8 +3,8 @@
   "registryFileHashes": {
     "https://bcr.bazel.build/bazel_registry.json": "8a28e4aff06ee60aed2a8c281907fb8bcbf3b753c91fb5a5c57da3215d5b3497",
     "https://bcr.bazel.build/modules/abc/0.62-yosyshq/MODULE.bazel": "325231df11fd3480cb0eb3c9095105ccdfacf34583c3a92d8c0ae46967dbaef6",
-    "https://bcr.bazel.build/modules/abc/0.64-yosyshq.bcr.2/MODULE.bazel": "37effc7404ffedfa6c69d229c5d08dd13e66b983a7759475ed5df1183a0b3c70",
-    "https://bcr.bazel.build/modules/abc/0.64-yosyshq.bcr.2/source.json": "d6da852f882e03d814bedb7855f013fdef9876c2bbc72b4d9f0ce5b2565812b3",
+    "https://bcr.bazel.build/modules/abc/0.70-yosyshq/MODULE.bazel": "2876b563522a4526aada6a2622f7d567661ecdfab31e3cfd8968ca13aa8337d3",
+    "https://bcr.bazel.build/modules/abc/0.70-yosyshq/source.json": "c53a9e430777788d714bb9d89ac14c6437a31153ac7916247ff5391a10903960",
     "https://bcr.bazel.build/modules/abseil-cpp/20210324.2/MODULE.bazel": "7cd0312e064fde87c8d1cd79ba06c876bd23630c83466e9500321be55c96ace2",
     "https://bcr.bazel.build/modules/abseil-cpp/20211102.0/MODULE.bazel": "70390338f7a5106231d20620712f7cccb659cd0e9d073d1991c038eb9fc57589",
     "https://bcr.bazel.build/modules/abseil-cpp/20220623.1/MODULE.bazel": "73ae41b6818d423a11fd79d95aedef1258f304448193d4db4ff90e5e7a0f076c",
@@ -666,7 +666,6 @@
     "https://bcr.bazel.build/modules/re2/2025-08-12/MODULE.bazel": "79bf27a1b8b6834cea391794f2db0180b7b53203795497e261ccd89fe695c74f",
     "https://bcr.bazel.build/modules/re2/2025-11-05.bcr.1/MODULE.bazel": "3d9d4995833fc0334fc5c88b56a05288dd25d651544cd7b2233bbd6357bbeba0",
     "https://bcr.bazel.build/modules/re2/2025-11-05.bcr.1/source.json": "7df1394aabda1c9bc188a302f5d54b1c657924edd04ebc57d2be29dbd7efd141",
-    "https://bcr.bazel.build/modules/readline/8.3.bcr.1/MODULE.bazel": "38dea764ad0ba793af4e6da1a9b6839922a56fe6620a0b3c42d3f0ca8cb714a4",
     "https://bcr.bazel.build/modules/readline/8.3.bcr.4/MODULE.bazel": "000822cf0d7e80d6132338d264ae671cb74f1a0aa69dce04cf363d002d4129af",
     "https://bcr.bazel.build/modules/readline/8.3.bcr.4/source.json": "e59baa02705319a06a9d9697855dafc7fa7194c85ca6982d2c02dbf9b78037b9",
     "https://bcr.bazel.build/modules/readline/8.3/MODULE.bazel": "60b0062649137ab4c8a3521fd2a6976bcc65f16a5344c55b9132c80b361ddafe",
