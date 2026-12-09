@@ -122,9 +122,13 @@ class ModuleBuilder
   // Names an object or a placeholder; on a port this renames it. A
   // placeholder's name goes to its driver unless the driver already has one.
   void setName(ObjId id, NameId name);
-  // Adds `attrs` to an object or a placeholder. A placeholder's attributes
-  // are added to its driver's.
+  // Adds `attrs` to an object, or to the net of a placeholder (placed as
+  // addNetAttributes() does).
   void addObjAttributes(ObjId id, ObjAttributes attrs);
+  // Returns the object that carries `attrs` for the net `driver` drives:
+  // `driver`, or a new kBuf of it if `driver` is another net (a placeholder)
+  // or attributesSurviveLowering() is false for it.
+  ObjId addNetAttributes(ObjId driver, ObjAttributes attrs);
   // Sets the source location of an object or a placeholder. A placeholder's
   // location goes to its driver unless the driver already has one.
   void setObjSourceLoc(ObjId id, SourceLoc loc);
@@ -191,8 +195,16 @@ class ModuleBuilder
   bool checkFanins(std::span<const ObjId> fanins);
   bool isKnown(ObjId id) const;
   ObjIndex placeholderIndex(ObjId id) const;
-  // Turns pieces and undriven bits into drivers; false on error.
-  bool assemblePlaceholders();
+  // Turns pieces and undriven bits into drivers, applying `placeholder_attrs`
+  // (indexed by placeholder, or empty) to any kUndriven objects created;
+  // false on error.
+  bool assemblePlaceholders(std::span<const ObjAttributes> placeholder_attrs);
+  // Places each placeholder's attributes, as addNetAttributes() does, on
+  // its whole driver or on each of its pieces' drivers, and returns the
+  // merged attributes by placeholder (empty if none) for
+  // assemblePlaceholders(). Runs before the pieces are assembled and the
+  // chains resolved, which then see the kBufs.
+  std::vector<ObjAttributes> applyPlaceholderAttributes();
   // Cuts each back edge `u -> w` of a DFS over fanins with a loop pair: `u`
   // reads the LoopOut and the LoopIn reads `w`.
   void cutCombinationalLoops();
