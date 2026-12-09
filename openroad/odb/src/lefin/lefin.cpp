@@ -205,6 +205,22 @@ static void create_path_box(dbObject* obj,
 //
 // add geoms to master or terminal
 //
+// Returns true for geometry items that are drawn on the current LAYER.
+static bool isLayerShape(const LefParser::lefiGeomEnum type)
+{
+  switch (type) {
+    case LefParser::lefiGeomPathE:
+    case LefParser::lefiGeomPathIterE:
+    case LefParser::lefiGeomRectE:
+    case LefParser::lefiGeomRectIterE:
+    case LefParser::lefiGeomPolygonE:
+    case LefParser::lefiGeomPolygonIterE:
+      return true;
+    default:
+      return false;
+  }
+}
+
 bool lefinReader::addGeoms(dbObject* object,
                            bool is_pin,
                            LefParser::lefiGeometries* geometry)
@@ -218,7 +234,14 @@ bool lefinReader::addGeoms(dbObject* object,
   for (int i = 0; i < count; i++) {
     master_modified_ = true;
 
-    switch (geometry->itemType(i)) {
+    const LefParser::lefiGeomEnum type = geometry->itemType(i);
+    if (layer == nullptr && isLayerShape(type)) {
+      logger_->warn(
+          utl::ODB, 1224, "error: shape found before any LAYER statement");
+      return false;
+    }
+
+    switch (type) {
       case LefParser::lefiGeomLayerE: {
         layer = tech_->findLayer(geometry->getLayer(i));
 

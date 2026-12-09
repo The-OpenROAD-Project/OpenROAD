@@ -100,13 +100,19 @@ class MoveGenerator
 
   virtual MoveType type() const = 0;
   virtual const char* name() const { return moveName(type()); }
+  // Whether targets that provide `view` can reach this generator.
+  bool acceptsView(const TargetViewMask view) const
+  {
+    return (requiredViews() & view) != 0;
+  }
 
   // === Target preparation and generation ===================================
   virtual bool isApplicable(const Target& target) const
   {
     const TargetViewMask views = requiredViews();
     return ((views & kPathDriverView) != 0 && target.canBePathDriver())
-           || ((views & kInstanceView) != 0 && target.canBeInstance());
+           || ((views & kInstanceView) != 0 && target.canBeInstance())
+           || ((views & kCaptureCellView) != 0 && target.canBeCaptureCell());
   }
 
   virtual PrepareCacheMask prepareRequirements() const

@@ -51,6 +51,17 @@ build --host_cxxopt "-D_LIBCPP_ASSERTION_SEMANTIC=_LIBCPP_ASSERTION_SEMANTIC_ENF
 # Default to optimized build (-c opt)
 build -c opt
 
+# Link executables as PIE: -pie instead of -no-pie on Linux, -Wl,-pie on macOS.
+# This changes no compile action. The hermetic LLVM toolchain declares
+# supports_pic and prefer_pic_for_opt_binaries, so rules_cc already compiles
+# every translation unit once as .pic.o in every mode. Setting the flag here
+# rather than on one command line is what lets CI (--config=ci) and
+# etc/Build.sh, which Docker runs (--config=release), share the executable link
+# and ThinLTO index actions of //:openroad_unstamped through the remote cache.
+# A plain `bazel build` still differs: it gets -c opt from the line above but
+# not --config=opt, and so misses -O3 and ThinLTO.
+build --force_pic
+
 # Settings for --config=opt build: -O3 plus ThinLTO via the toolchain's thin_lto
 # feature. Bazel splits the LTO work into per-object actions that run in parallel
 # and are cached individually, instead of one monolithic link that is redone
@@ -265,6 +276,9 @@ build:profile --//:profile
 # Instrumentation and the coverage tools come from the toolchain; requires
 # llvm >= 0.8.14 (see the bazel_dep note in MODULE.bazel).
 coverage:coverage --combined_report=lcov
+# Coverage slows some placement and field-solver tests by more than an order
+# of magnitude. Use separate limits that fit Buildbarn's 7200-second ceiling.
+coverage:coverage --test_timeout=900,3600,6000,7200
 coverage:coverage --instrumentation_filter=//openroad[/:],-//openroad/sta[/:],-//openroad/drt/src/gr[/:],-//openroad/drt/src/db/grObj[/:]
 coverage:coverage --experimental_generate_llvm_lcov
 coverage:coverage --experimental_use_llvm_covmap
@@ -356,7 +370,8 @@ build:explain --verbose_explanations
 build:cachelog --config=explain
 build:cachelog --execution_log_json_file=bazel-cachelog.json
 
-# Release builds embed real git version info; dev builds use cache-safe placeholders.
+# Release builds also stamp the OpenSTA commit and the man page dates. The
+# openroad version is written in every build (bazel/stamped_binary.bzl).
 # Usage: bazel build --config=release //...
 build:release --stamp
 # Tell the 'release' config to include 'opt'

@@ -242,6 +242,13 @@ regression_test(
 )
 
 regression_test(
+    name = "load_guides_threads",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
     name = "thread_count_reports",
     check_log = False,
     check_passfail = True,
@@ -257,6 +264,13 @@ regression_test(
 
 regression_test(
     name = "congested_routes_are_reported",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
+    name = "estimate_parasitics_droute_guides",
     check_log = False,
     check_passfail = True,
     data = [":test_resources"],

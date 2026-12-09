@@ -81,6 +81,9 @@ class Parser
   void updateDesign();
   frInst* setInst(odb::dbInst*);
   frNet* addNet(odb::dbNet* db_net);
+  // Reads the non-default rules and grows MTSAFEDIST to cover their spacing
+  // on the layers that can hold routed shapes.
+  void setNDRs(odb::dbDatabase* db);
 
  private:
   frDesign* getDesign() const;
@@ -119,7 +122,6 @@ class Parser
   void setRoutingLayerProperties(odb::dbTechLayer* layer, frLayer* tmpLayer);
   void setCutLayerProperties(odb::dbTechLayer* layer, frLayer* tmpLayer);
 
-  void setNDRs(odb::dbDatabase* db);
   void createNDR(odb::dbTechNonDefaultRule* ndr);
   void convertLef58MinCutConstraints();
 

@@ -193,7 +193,7 @@ bool SetupParallelEvalPolicy::start()
 
   // PARALLEL_EVAL is a pipeline entry in its own right, so it subsumes the
   // legacy preamble.  Marking it done keeps a later SetupLegacyBase phase
-  // (e.g. an appended CAPTURE_VT_SWAP) from running the preamble for the
+  // (e.g. a CAPTURE_VT_SWAP listed after it) from running the preamble for the
   // first time here, which would print the violation summary mid-table and,
   // when timing is already closed, short-circuit before the final report.
   setup_context_.legacy_preamble_done = true;
@@ -405,8 +405,11 @@ bool SetupParallelEvalPolicy::judgeBatch(BatchPool& pool,
   }
 
   noteMissedBatch(utilization_legal);
-  if (salvageMissedBatch(
-          pool.evaluations, pool.selection, pre_batch_wns, batch_moves)) {
+  if (salvageMissedBatch(pool.evaluations,
+                         pool.selection,
+                         pre_batch_wns,
+                         after.wns,
+                         batch_moves)) {
     return true;
   }
 
@@ -514,6 +517,19 @@ SetupParallelEvalPolicy::collectTargetEndpoints()
     }
   }
 
+  size_t failing_endpoint_count = 0;
+  const size_t target_endpoints = collectBatchEndpoints(failing_endpoint_count);
+  const int batch_cap = adjustBatchCap(effectiveBatchCap(target_endpoints));
+  stall_.beginBatch(batch_cap, failing_endpoint_count);
+  RepairSetupProfiler::event("batch_fep_at_collect", failing_endpoint_count);
+  RepairSetupProfiler::event("batch_effective_cap", batch_cap);
+
+  return {.target_endpoints = target_endpoints, .batch_cap = batch_cap};
+}
+
+size_t SetupParallelEvalPolicy::collectBatchEndpoints(
+    size_t& failing_endpoint_count)
+{
   target_collector_->init(config_.setup_slack_margin);
 
   // The row shows the state this collection saw: after batch_index_
@@ -529,8 +545,7 @@ SetupParallelEvalPolicy::collectTargetEndpoints()
         showStartpointMetrics(),
         /*worst_by_startpoint=*/false);
   }
-  const size_t failing_endpoint_count
-      = target_collector_->getViolatingEndpoints().size();
+  failing_endpoint_count = target_collector_->getViolatingEndpoints().size();
 
   // -repair_tns and the WNS tail visit only the worst endpoints, so the batch
   // and the evaluation chunks are sized on that subset.
@@ -539,13 +554,7 @@ SetupParallelEvalPolicy::collectTargetEndpoints()
     target_endpoints
         = std::min(target_endpoints, static_cast<size_t>(tail_.endpoints()));
   }
-
-  const int batch_cap = effectiveBatchCap(target_endpoints);
-  stall_.beginBatch(batch_cap, failing_endpoint_count);
-  RepairSetupProfiler::event("batch_fep_at_collect", failing_endpoint_count);
-  RepairSetupProfiler::event("batch_effective_cap", batch_cap);
-
-  return {.target_endpoints = target_endpoints, .batch_cap = batch_cap};
+  return target_endpoints;
 }
 
 SetupParallelEvalPolicy::BatchPool SetupParallelEvalPolicy::evaluateTargets(
@@ -567,22 +576,8 @@ SetupParallelEvalPolicy::BatchPool SetupParallelEvalPolicy::evaluateTargets(
   while (next_endpoint < scope.target_endpoints) {
     const size_t chunk_end
         = std::min(scope.target_endpoints, next_endpoint + chunk_endpoints);
-    std::vector<Target> chunk
-        = collectTargets(next_endpoint, chunk_end, visited_pins);
+    evaluateChunk(pool, collectTargets(next_endpoint, chunk_end, visited_pins));
     next_endpoint = chunk_end;
-    if (!chunk.empty()) {
-      // Prepare reads live STA on the main thread; generation and estimation
-      // then run on the worker pool.
-      prewarmTargets(chunk);
-      prepareTargets(chunk);
-
-      const std::vector<Target*> targets = pool.adopt(std::move(chunk));
-      std::vector<TargetEvaluation> evaluations = generateCandidates(targets);
-      // One worker owns each TargetEvaluation, so the pool is never nested.
-      estimateTargets(evaluations);
-
-      pool.append(std::move(evaluations));
-    }
 
     // The selection so far decides whether another chunk is needed; the last
     // selection is the batch iterate() commits.  A batch cut short by the score
@@ -596,6 +591,13 @@ SetupParallelEvalPolicy::BatchPool SetupParallelEvalPolicy::evaluateTargets(
     }
 
     RepairSetupProfiler::event("batch_eval_chunks_extended");
+  }
+
+  // The cells of the scanned endpoints are prepared only when their moves can
+  // enter the batch: most batches fill with path-driver moves and skip them.
+  if (shouldEvaluateCaptureCells(pool.selection, scope.batch_cap)) {
+    evaluateChunk(pool, collectCaptureCellTargets(next_endpoint));
+    selectBatch(pool, scope.batch_cap);
   }
 
   work_.addEndpoints(next_endpoint);
@@ -626,6 +628,26 @@ void SetupParallelEvalPolicy::BatchPool::append(
   std::ranges::move(chunk_evaluations, std::back_inserter(evaluations));
 }
 
+void SetupParallelEvalPolicy::evaluateChunk(BatchPool& pool,
+                                            std::vector<Target> chunk)
+{
+  if (chunk.empty()) {
+    return;
+  }
+
+  // Prepare reads live STA on the main thread; generation and estimation
+  // then run on the worker pool.
+  prewarmTargets(chunk);
+  prepareTargets(chunk);
+
+  const std::vector<Target*> targets = pool.adopt(std::move(chunk));
+  std::vector<TargetEvaluation> evaluations = generateCandidates(targets);
+  // One worker owns each TargetEvaluation, so the pool is never nested.
+  estimateTargets(evaluations);
+
+  pool.append(std::move(evaluations));
+}
+
 void SetupParallelEvalPolicy::selectBatch(BatchPool& pool, const int batch_cap)
 {
   const ProfileScope profile("batch_selection");
@@ -648,6 +670,7 @@ void SetupParallelEvalPolicy::recordSelection(const BatchPool& pool) const
   RepairSetupProfiler::event("batch_considered", stats.considered);
   RepairSetupProfiler::event("batch_limited", stats.batch_limited);
   RepairSetupProfiler::event("score_limited", stats.score_limited);
+  RepairSetupProfiler::event("batch_capture_cells", stats.capture_cells);
   for (size_t index = 0; index < stats.deferred.size(); ++index) {
     const BatchConflictReason reason = static_cast<BatchConflictReason>(index);
     RepairSetupProfiler::event(
@@ -752,6 +775,36 @@ std::vector<Target> SetupParallelEvalPolicy::collectTargets(
 
   RepairSetupProfiler::event("targets_collected", targets.size());
   return targets;
+}
+
+std::vector<Target> SetupParallelEvalPolicy::collectCaptureCellTargets(
+    const size_t end_endpoint) const
+{
+  // Only VtSwapMt takes these targets, and it reads no fanout.
+  std::vector<Target> targets = target_collector_->collectCaptureCellTargets(
+      [this](sta::Instance* inst) {
+        return resizer_.isEditableLogicStdCell(inst);
+      },
+      end_endpoint);
+
+  RepairSetupProfiler::event("capture_cell_targets_collected", targets.size());
+  return targets;
+}
+
+bool SetupParallelEvalPolicy::shouldEvaluateCaptureCells(
+    const BatchSelection& selection,
+    const int batch_cap) const
+{
+  // A capturing flip-flop sets its endpoint's required time, which only a
+  // move that takes capture-cell targets changes.
+  if (!hasGeneratorFor(kCaptureCellView)) {
+    return false;
+  }
+
+  // Its move takes a slot the path-driver moves leave, or one the stalled
+  // WNS reserves for the worst endpoints.
+  return std::cmp_less(selection.evaluation_indices.size(), batch_cap)
+         || stall_.wnsStalled();
 }
 
 size_t SetupParallelEvalPolicy::evaluationEndpointLimit(
@@ -1030,6 +1083,7 @@ std::vector<BatchCandidate> SetupParallelEvalPolicy::makeBatchCandidates(
                                           policy_config_.parallel_eval.priority)
                                     : local_score,
          .endpoint_slack = sta::delayAsFloat(best.target().slack),
+         .is_capture_cell = best.target().canBeCaptureCell(),
          .impact = best.impact()});
   }
 
@@ -1147,6 +1201,15 @@ bool SetupParallelEvalPolicy::acceptsBatch(const sta::Slack wns_after,
     const float wns_gain = std::max(
         0.0f,
         sta::delayAsFloat(wns_after) - sta::delayAsFloat(checkpoint_wns_));
+    // For a batch of bank swaps the measured setup WNS takes precedence over
+    // per-bit TNS losses.  planSalvage() splits a mixed batch, and the
+    // exemption stays off while a speculative run keeps earlier missed
+    // batches in the same journal, so other moves never pass on a bank
+    // swap's exemption.
+    if (improvesCheckpointWns(wns_after) && !tail_.speculating()
+        && allMovesAreBankSwaps()) {
+      return true;
+    }
     if (sta::fuzzyLess(
             tns_after,
             checkpoint_tns_
@@ -1157,6 +1220,18 @@ bool SetupParallelEvalPolicy::acceptsBatch(const sta::Slack wns_after,
   }
 
   return true;
+}
+
+bool SetupParallelEvalPolicy::improvesCheckpointWns(
+    const sta::Slack wns_after) const
+{
+  return sta::fuzzyLess(checkpoint_wns_, wns_after);
+}
+
+bool SetupParallelEvalPolicy::allMovesAreBankSwaps() const
+{
+  return !batch_candidates_.empty()
+         && std::ranges::all_of(batch_candidates_, &MoveCandidate::isBankSwap);
 }
 
 sta::Slack SetupParallelEvalPolicy::checkpointWnsTolerance() const
@@ -1271,7 +1346,7 @@ void SetupParallelEvalPolicy::saveBatchCheckpoint(const sta::Slack wns,
 
 std::vector<MoveCandidate*> SetupParallelEvalPolicy::findBatchCulprits(
     const sta::Slack pre_batch_wns,
-    std::vector<MoveCandidate*>& spared) const
+    std::vector<MoveCandidate*>& spared)
 {
   const ProfileScope profile("qor_collection");
   std::vector<MoveCandidate*> culprits;
@@ -1310,9 +1385,10 @@ std::vector<MoveCandidate*> SetupParallelEvalPolicy::findBatchCulprits(
     const sta::Pin* endpoint = candidate->target().endpointPin(resizer_);
     sta::Vertex* endpoint_vertex
         = endpoint != nullptr ? graph->pinLoadVertex(endpoint) : nullptr;
+    const sta::Slack floor
+        = candidate->isBankSwap() ? pre_batch_wns : candidate->target().slack;
     if (endpoint_vertex != nullptr
-        && sta::fuzzyLess(endpoint_slack(endpoint, endpoint_vertex),
-                          candidate->target().slack)) {
+        && sta::fuzzyLess(endpoint_slack(endpoint, endpoint_vertex), floor)) {
       culprit = true;
 
       // Many moves share an endpoint, so one bad estimate marks every move on
@@ -1430,6 +1506,7 @@ bool SetupParallelEvalPolicy::salvageMissedBatch(
     std::vector<TargetEvaluation>& evaluations,
     const BatchSelection& selection,
     const sta::Slack pre_batch_wns,
+    const sta::Slack wns_after,
     int& batch_moves)
 {
   if (!batch_journal_open_ || batch_candidates_.empty()) {
@@ -1446,15 +1523,15 @@ bool SetupParallelEvalPolicy::salvageMissedBatch(
   }
 
   const size_t batch_size = batch_candidates_.size();
-  std::vector<MoveCandidate*> victims;
-  const std::vector<MoveCandidate*> culprits
-      = findBatchCulprits(pre_batch_wns, victims);
-  if (culprits.empty() || culprits.size() >= batch_size) {
+  SalvagePlan plan = planSalvage(pre_batch_wns, wns_after);
+  if (plan.reverts.empty() || plan.reverts.size() >= batch_size) {
     return false;
   }
 
   RepairSetupProfiler::event("batch_salvage_attempts");
-  RepairSetupProfiler::event("batch_culprits", culprits.size());
+  RepairSetupProfiler::event(
+      plan.bank_split ? "batch_salvage_bank_split" : "batch_culprits",
+      plan.reverts.size());
 
   std::unordered_set<const MoveCandidate*> skip;
   const auto tabu_moves = [&](const std::vector<MoveCandidate*>& moves) {
@@ -1463,13 +1540,17 @@ bool SetupParallelEvalPolicy::salvageMissedBatch(
       tabu_.addTabu(move->target().inst(resizer_), batch_index_);
     }
   };
-  tabu_moves(culprits);
+  if (plan.bank_split) {
+    skip.insert(plan.reverts.begin(), plan.reverts.end());
+  } else {
+    tabu_moves(plan.reverts);
+  }
 
-  // Revert only the culprits and keep the other moves.  Cell-swap culprits go
-  // back to their old cells in place; any other culprit rolls the batch back
-  // and re-commits the rest.  Spared moves that still miss get a second pass.
+  // Revert only the planned moves and keep the others.  Cell swaps go back to
+  // their old cells in place; any other move rolls the batch back and
+  // re-commits the rest.  Spared moves that still miss get a second pass.
   bool in_place = true;
-  std::vector<MoveCandidate*> blocked = culprits;
+  std::vector<MoveCandidate*> blocked = plan.reverts;
   for (int pass = 0; pass < 2; ++pass) {
     if (in_place && revertInPlace(blocked, batch_moves)) {
       RepairSetupProfiler::event("batch_salvage_in_place");
@@ -1502,18 +1583,42 @@ bool SetupParallelEvalPolicy::salvageMissedBatch(
       return true;
     }
 
-    if (victims.empty() || skip.size() + victims.size() >= batch_size) {
+    if (plan.second_pass.empty()
+        || skip.size() + plan.second_pass.size() >= batch_size) {
       break;
     }
 
     RepairSetupProfiler::event("batch_salvage_second_pass");
-    tabu_moves(victims);
-    blocked = std::move(victims);
-    victims.clear();
+    tabu_moves(plan.second_pass);
+    blocked = std::move(plan.second_pass);
+    plan.second_pass.clear();
   }
 
   RepairSetupProfiler::event("batch_salvage_failed");
   return false;
+}
+
+SetupParallelEvalPolicy::SalvagePlan SetupParallelEvalPolicy::planSalvage(
+    const sta::Slack pre_batch_wns,
+    const sta::Slack wns_after)
+{
+  // Only a batch of bank swaps may trade TNS for its measured WNS gain (see
+  // acceptsBatch()).  A mixed batch that gained WNS in the tail and still
+  // missed keeps its bank swaps alone, unless a speculative run turns the
+  // exemption off.
+  SalvagePlan plan;
+  plan.bank_split
+      = tail_.active() && !tail_.speculating()
+        && improvesCheckpointWns(wns_after)
+        && std::ranges::any_of(batch_candidates_, &MoveCandidate::isBankSwap);
+  if (plan.bank_split) {
+    std::ranges::remove_copy_if(batch_candidates_,
+                                std::back_inserter(plan.reverts),
+                                &MoveCandidate::isBankSwap);
+  } else {
+    plan.reverts = findBatchCulprits(pre_batch_wns, plan.second_pass);
+  }
+  return plan;
 }
 
 bool SetupParallelEvalPolicy::revertInPlace(
@@ -1559,6 +1664,15 @@ bool SetupParallelEvalPolicy::revertInPlace(
 
     RepairSetupProfiler::endRevert("salvage");
     swap->reverted = true;
+    // The batch keeps the other moves, as a re-commit without this one would:
+    // a later undo or speculation of the batch must not count this move.  The
+    // two lists run in parallel, and another kept move may record the same
+    // instance.
+    const std::vector<MoveCandidate*>::iterator position
+        = std::ranges::find(batch_candidates_, swap->candidate);
+    batch_instances_.erase(batch_instances_.begin()
+                           + (position - batch_candidates_.begin()));
+    batch_candidates_.erase(position);
   }
 
   const int reverted = static_cast<int>(swaps.size());
@@ -1623,6 +1737,28 @@ void SetupParallelEvalPolicy::rollBackJournal()
   tentative_moves_ = 0;
 }
 
+void SetupParallelEvalPolicy::resetRetryState()
+{
+  tabu_.reset(resizer_.dbNetwork());
+  checkpoint_misses_ = 0;
+}
+
+bool SetupParallelEvalPolicy::batchStalled(const char*& reason) const
+{
+  if (stall_.windowStalled()) {
+    reason = "stalled_window";
+    return true;
+  }
+
+  const StallMonitor::Stall stall = stall_.stall();
+  if (stall != StallMonitor::Stall::kNone) {
+    reason = stall == StallMonitor::Stall::kMoves ? "stalled_moves"
+                                                  : "stalled_batches";
+    return true;
+  }
+  return false;
+}
+
 void SetupParallelEvalPolicy::applyStopRules(const int batch_moves)
 {
   if (finishIfNoSetupViolations()) {
@@ -1647,15 +1783,9 @@ void SetupParallelEvalPolicy::applyStopRules(const int batch_moves)
     return;
   }
 
-  if (stall_.windowStalled()) {
-    startTailOrFinish("stalled_window");
-    return;
-  }
-
-  const StallMonitor::Stall stall = stall_.stall();
-  if (stall != StallMonitor::Stall::kNone) {
-    startTailOrFinish(stall == StallMonitor::Stall::kMoves ? "stalled_moves"
-                                                           : "stalled_batches");
+  const char* stall_reason = nullptr;
+  if (batchStalled(stall_reason)) {
+    startTailOrFinish(stall_reason);
     return;
   }
 
