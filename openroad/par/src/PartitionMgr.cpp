@@ -935,11 +935,7 @@ void PartitionMgr::readPartitioningFile(const std::string& filename,
     const auto inst = instance_order[i];
     const auto partition_id = inst_partitions[i];
 
-    if (auto property = odb::dbIntProperty::find(inst, "partition_id")) {
-      property->setValue(partition_id);
-    } else {
-      odb::dbIntProperty::create(inst, "partition_id", partition_id);
-    }
+    SetIntProperty(inst, "partition_id", partition_id);
   }
 }
 

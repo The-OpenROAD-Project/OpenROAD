@@ -333,7 +333,7 @@ void PartitionMgr::getRents(float& r_ratio, float& p, float& q, float& avg_k)
       }
     }
     c->addInst(inst);
-    odb::dbIntProperty::create(inst, "inst_id", id);
+    SetIntProperty(inst, "inst_id", id);
     ++id;
   }
   if (id != 0) {
