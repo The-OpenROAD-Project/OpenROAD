@@ -13,6 +13,8 @@
 #include "boost/polygon/polygon.hpp"
 #include "db/drObj/drFig.h"
 #include "db/drObj/drNet.h"
+#include "db/drObj/drShape.h"
+#include "db/drObj/drVia.h"
 #include "db/gcObj/gcNet.h"
 #include "db/gcObj/gcPin.h"
 #include "db/gcObj/gcShape.h"
@@ -24,7 +26,6 @@
 #include "db/obj/frShape.h"
 #include "db/obj/frTerm.h"
 #include "db/obj/frVia.h"
-#include "dr/FlexDR.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "frProfileTask.h"
@@ -200,7 +201,7 @@ void FlexGCWorker::Impl::initDesign(const frDesign* design, bool skipDR)
     }
   }
   // init all dr objs from design
-  if (getDRWorker() || skipDR) {
+  if (getRouteContext() || skipDR) {
     return;
   }
   for (auto i = getTech()->getBottomLayerNum();
@@ -412,10 +413,10 @@ gcNet* FlexGCWorker::Impl::initRouteObj(frBlockObject* obj, gcNet* currNet)
 // creates net polygons based on the net shapes
 void FlexGCWorker::Impl::initDRWorker()
 {
-  if (!getDRWorker()) {
+  if (!getRouteContext()) {
     return;
   }
-  for (auto& uDRNet : getDRWorker()->getNets()) {
+  for (auto& uDRNet : getRouteContext()->getNets()) {
     // always first generate gcnet in case owner does not have any object
     auto it = owner2nets_.find(uDRNet->getFrNet());
     if (it == owner2nets_.end()) {
@@ -1000,7 +1001,7 @@ void FlexGCWorker::Impl::init(const frDesign* design)
   addNet(design->getTopBlock()->getFakeVDDNet());  //[1] floating VDD
   initDesign(design, true);
   initDRWorker();
-  if (getDRWorker() == nullptr) {
+  if (getRouteContext() == nullptr) {
     initNetsFromDesign(design);
   }
   initNets();
@@ -1024,7 +1025,7 @@ void FlexGCWorker::Impl::initPA1()
 
 void FlexGCWorker::Impl::updateGCWorker()
 {
-  if (!getDRWorker()) {
+  if (!getRouteContext()) {
     std::cout << "Error: updateGCWorker expects a valid DRWorker\n";
     exit(1);
   }
@@ -1050,7 +1051,7 @@ void FlexGCWorker::Impl::updateGCWorker()
         net);      // delete all region queries
     net->clear();  // delete all pins and routeXXX
     // re-init gcnet from drobjs
-    auto vecptr = getDRWorker()->getDRNets(fnet);
+    auto vecptr = getRouteContext()->getDRNets(fnet);
     if (vecptr) {
       for (auto dnet : *vecptr) {
         // initialize according to drnets

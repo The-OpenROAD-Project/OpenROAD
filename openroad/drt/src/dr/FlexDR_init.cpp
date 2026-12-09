@@ -3297,7 +3297,7 @@ void FlexDRWorker::init(const frDesign* design)
   initGridGraph(design);
   initMazeIdx();
   std::unique_ptr<FlexGCWorker> gcWorker = std::make_unique<FlexGCWorker>(
-      design->getTech(), logger_, router_cfg_, this);
+      design->getTech(), logger_, router_cfg_, &gc_ctx_);
   gcWorker->setExtBox(getExtBox());
   gcWorker->setDrcBox(getDrcBox());
   gcWorker->init(design);
