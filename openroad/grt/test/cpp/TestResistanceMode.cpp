@@ -468,5 +468,37 @@ INSTANTIATE_TEST_SUITE_P(BothDirections,
                          ResistanceModeAssignmentTest,
                          testing::Bool());
 
+TEST_F(ResistanceModeTest, AssignEdgeMinResultHandlesCostsAboveInt32Max)
+{
+  // Congest all horizontal layers across 3 steps so accumulated gridD costs
+  // reach 3 * BIG_INT (3e9 > INT32_MAX), where truncating min_result to int
+  // wraps negative and prevents selecting the lower-cost layer.
+  constexpr int kSteps = 3;
+  for (int layer = 1; layer <= kNumLayers; layer++) {
+    for (int x = 0; x < kSteps; x++) {
+      router_->setEdgeCapacity(x, 0, x + 1, 0, layer, 0);
+    }
+  }
+  auto run_case = [&](const char* name, int n1_bot, int n1_top, bool n2_asgn) {
+    auto* net = addNet(name, /*selected=*/false, kSteps);
+    StTree t = ResistanceModeTestPeer::tree(*router_, netId(net));
+    t.nodes[0].botL = n1_bot;
+    t.nodes[0].topL = n1_top;
+    t.nodes[1].assigned = n2_asgn;
+    t.nodes[1].botL = 0;
+    t.nodes[1].topL = kNumLayers - 1;
+    ResistanceModeTestPeer::setTree(*router_, netId(net), std::move(t));
+    ResistanceModeTestPeer::assign(*router_, netId(net), /*forward=*/true);
+    return ResistanceModeTestPeer::tree(*router_, netId(net))
+        .edges[0]
+        .route.grids.back()
+        .layer;
+  };
+  // Assigned n2 scans top->bot: layer 0 has cost 3e9 vs layer 2 cost 3e9+2.
+  EXPECT_EQ(run_case("overflow_assigned", 0, 1, true), 0);
+  // Unassigned n2 scans 0->top: layer 2 has cost 3e9 vs layer 0 cost 3e9+2.
+  EXPECT_EQ(run_case("overflow_unassigned", 1, 2, false), 2);
+}
+
 }  // namespace
 }  // namespace grt

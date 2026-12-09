@@ -1038,7 +1038,7 @@ void FastRouteCore::assignEdge(const int netID,
       = [&](const TreeNode& node, int k_idx, bool assigned) -> int {
     int result = 0;
     if (assigned) {
-      int min_result = BIG_INT;
+      int64_t min_result = BIG_INT;
       for (int i = node.topL; i >= node.botL; i--) {
         if (gridD[i][k_idx] < min_result || (min_result == BIG_INT)) {
           min_result = gridD[i][k_idx];
@@ -1046,7 +1046,7 @@ void FastRouteCore::assignEdge(const int netID,
         }
       }
     } else {
-      int min_result = gridD[0][k_idx];
+      int64_t min_result = gridD[0][k_idx];
       result = 0;
       for (int i = 0; i < num_layers_; i++) {
         if (gridD[i][k_idx] < min_result || (min_result == BIG_INT)) {
