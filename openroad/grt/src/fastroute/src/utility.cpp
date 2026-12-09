@@ -910,11 +910,11 @@ void FastRouteCore::assignEdge(const int netID,
   const size_t total = static_cast<size_t>(routelen + 1) * num_layers_;
   s.grid_d.assign(total, BIG_INT);
   s.via_link.assign(total, BIG_INT);
-  s.layer_grid.resize(std::max(s.layer_grid.size(), total));
+  const size_t seg_total = static_cast<size_t>(routelen) * num_layers_;
+  s.layer_grid.resize(std::max(s.layer_grid.size(), seg_total));
   s.wire_cost.resize(num_layers_);
   auto& layer_grid = s.layer_grid;
   auto off = [&](int col) { return static_cast<size_t>(col) * num_layers_; };
-  std::fill_n(layer_grid.data() + off(routelen), num_layers_, 0);
 
   // Enable resistance aware layer assignment only if the net needs it
   resistance_aware_ = enable_resistance_aware_ && net->isResAware();
@@ -1073,16 +1073,15 @@ void FastRouteCore::assignEdge(const int netID,
       }
     }
   };
-  auto stepColumn = [&](int src_k, int dst_k, int avail_k, int dir_k) {
+  auto stepColumn = [&](int src_k, int dst_k, int seg_k) {
     const int64_t* const cur_d = s.grid_d.data() + off(src_k);
     int64_t* const dst_d = s.grid_d.data() + off(dst_k);
-    const int* const lg_a = layer_grid.data() + off(avail_k);
-    const int* const lg_d = layer_grid.data() + off(dir_k);
+    const int* const lg = layer_grid.data() + off(seg_k);
     for (int l = 0; l < num_layers_; l++) {
       int64_t add = BIG_INT;
-      if (lg_a[l] >= net->getLayerEdgeCost(l)) {
+      if (lg[l] >= net->getLayerEdgeCost(l)) {
         add = s.wire_cost[l];
-      } else if (lg_d[l] == std::numeric_limits<int>::min()
+      } else if (lg[l] == std::numeric_limits<int>::min()
                  || l < net->getMinLayer() || l > net->getMaxLayer()) {
         add = int64_t{2} * BIG_INT;
       }
@@ -1096,19 +1095,17 @@ void FastRouteCore::assignEdge(const int netID,
       = [&](const TreeNode& node, int k_idx, bool assigned) -> int {
     const int64_t* const col_d = s.grid_d.data() + off(k_idx);
     int result = 0;
+    int64_t min_result = std::numeric_limits<int64_t>::max();
     if (assigned) {
-      int64_t min_result = BIG_INT;
       for (int i = node.topL; i >= node.botL; i--) {
-        if (col_d[i] < min_result || (min_result == BIG_INT)) {
+        if (col_d[i] < min_result) {
           min_result = col_d[i];
           result = i;
         }
       }
     } else {
-      int64_t min_result = col_d[0];
-      result = 0;
       for (int i = 0; i < num_layers_; i++) {
-        if (col_d[i] < min_result || (min_result == BIG_INT)) {
+        if (col_d[i] < min_result) {
           min_result = col_d[i];
           result = i;
         }
@@ -1131,7 +1128,7 @@ void FastRouteCore::assignEdge(const int netID,
 
     for (k = 0; k < routelen; k++) {
       propagateViaStep(k, k == 0 ? 2 : 3);
-      stepColumn(k, k + 1, k, k);
+      stepColumn(k, k + 1, k);
     }
 
     propagateViaStep(routelen, 1);
@@ -1193,7 +1190,7 @@ void FastRouteCore::assignEdge(const int netID,
 
     for (k = routelen; k > 0; k--) {
       propagateViaStep(k, k == routelen ? 2 : 3);
-      stepColumn(k, k - 1, k - 1, k);
+      stepColumn(k, k - 1, k - 1);
     }
 
     propagateViaStep(0, 1);
