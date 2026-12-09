@@ -1190,7 +1190,6 @@ void EstimateParasitics::estimateWireParasiticSteiner(
       double wire_cap = 0.0;
       double wire_res = 0.0;
       const int branch_count = tree->branchCount();
-      int max_node_index = tree->getMaxIndex();
       size_t resistor_id = 1;
       for (int i = 0; i < branch_count; i++) {
         odb::Point pt1, pt2;
@@ -1259,10 +1258,6 @@ void EstimateParasitics::estimateWireParasiticSteiner(
           parasitics->makeResistor(parasitic, resistor_id++, res, n1, n2);
           parasitics->incrCap(n2, cap / 2.0);
         }
-        // Collapsing a via stack is exact for timing (the intermediate nodes
-        // have no capacitance), but written SPEF keeps one node per via so its
-        // topology matches the layout.
-        const bool collapse_vias = (spef_writer == nullptr);
         parasiticNodeConnectPins(parasitics,
                                  parasitic,
                                  n1,
@@ -1271,10 +1266,7 @@ void EstimateParasitics::estimateWireParasiticSteiner(
                                  resistor_id,
                                  corner,
                                  connected_pins,
-                                 net,
-                                 max_node_index,
-                                 is_clk,
-                                 collapse_vias);
+                                 is_clk);
         parasiticNodeConnectPins(parasitics,
                                  parasitic,
                                  n2,
@@ -1283,10 +1275,7 @@ void EstimateParasitics::estimateWireParasiticSteiner(
                                  resistor_id,
                                  corner,
                                  connected_pins,
-                                 net,
-                                 max_node_index,
-                                 is_clk,
-                                 collapse_vias);
+                                 is_clk);
       }
       if (spef_writer) {
         spef_writer->writeNet(corner, net, parasitic, parasitics);
@@ -1389,10 +1378,7 @@ void EstimateParasitics::parasiticNodeConnectPins(
     size_t& resistor_id,
     sta::Scene* corner,
     std::set<const Pin*>& connected_pins,
-    const sta::Net* net,
-    int& max_node_index,
-    const bool is_clk,
-    const bool collapse_vias)
+    const bool is_clk)
 {
   const sta::PinSeq* pins = tree->pins(pt);
   if (pins) {
@@ -1413,10 +1399,7 @@ void EstimateParasitics::parasiticNodeConnectPins(
                                pin_node,
                                node,
                                resistor_id,
-                               corner,
-                               net,
-                               max_node_index,
-                               collapse_vias);
+                               corner);
         } else {
           double cut_res
               = std::max(computeAverageCutResistance(corner), 1.0e-3);
@@ -1436,20 +1419,25 @@ void EstimateParasitics::insertViaResistances(odb::dbTechLayer* pin_layer,
                                               sta::ParasiticNode* pin_node,
                                               sta::ParasiticNode* node,
                                               size_t& resistor_id,
-                                              sta::Scene* corner,
-                                              const sta::Net* net,
-                                              int& max_node_index,
-                                              const bool collapse_vias)
+                                              sta::Scene* corner)
 {
   constexpr double kMinViaResistance = 1.0e-3;
   const int pin_layer_idx = pin_layer->getNumber();
   const int tree_layer_idx = tree_layer->getNumber();
+  if (pin_layer_idx == tree_layer_idx) {
+    // Add a small resistor between the pin node and tree node to keep
+    // connectivity.
+    parasitics->makeResistor(
+        parasitic, resistor_id++, kMinViaResistance, pin_node, node);
+    return;
+  }
+
   const bool pin_is_below = (pin_layer_idx < tree_layer_idx);
   odb::dbTechLayer* lower_layer = pin_is_below ? pin_layer : tree_layer;
   odb::dbTechLayer* upper_layer = pin_is_below ? tree_layer : pin_layer;
 
   if (std::abs(pin_layer_idx - tree_layer_idx) == 2) {
-    // Directly connect pin node and tree node if they are one cut layer apart
+    // Directly connect pin node and tree node if they are one cut layer apart.
     double res = 0.0;
     double cap = 0.0;
     if (odb::dbTechLayer* cut_layer = lower_layer->getUpperLayer()) {
@@ -1457,83 +1445,24 @@ void EstimateParasitics::insertViaResistances(odb::dbTechLayer* pin_layer,
     }
     const double cut_res = std::max(res, kMinViaResistance);
     parasitics->makeResistor(parasitic, resistor_id++, cut_res, pin_node, node);
-  } else if (pin_layer_idx == tree_layer_idx) {
-    // Add a small resistor between the pin node and tree node to keep
-    // connectivity
+    return;
+  }
+
+  double total_res = 0.0;
+  for (odb::dbTechLayer* layer = lower_layer;
+       layer != nullptr && layer != upper_layer;
+       layer = layer->getUpperLayer()) {
+    if (layer->getType() != odb::dbTechLayerType::CUT) {
+      continue;
+    }
+    double res = 0.0;
+    double cap = 0.0;
+    layerRC(layer, corner, res, cap);
+    total_res += std::max(res, kMinViaResistance);
+  }
+  if (total_res > 0.0) {
     parasitics->makeResistor(
-        parasitic, resistor_id++, kMinViaResistance, pin_node, node);
-  } else if (collapse_vias) {
-    double total_res = 0.0;
-    for (odb::dbTechLayer* layer = lower_layer;
-         layer != nullptr && layer != upper_layer;
-         layer = layer->getUpperLayer()) {
-      if (layer->getType() != odb::dbTechLayerType::CUT) {
-        continue;
-      }
-      double res = 0.0;
-      double cap = 0.0;
-      layerRC(layer, corner, res, cap);
-      total_res += std::max(res, kMinViaResistance);
-    }
-    if (total_res > 0.0) {
-      parasitics->makeResistor(
-          parasitic, resistor_id++, total_res, pin_node, node);
-    }
-  } else {
-    sta::ParasiticNode* prev_node = nullptr;
-    for (odb::dbTechLayer* layer = lower_layer;
-         layer != nullptr && layer != upper_layer;
-         layer = layer->getUpperLayer()) {
-      if (layer->getType() != odb::dbTechLayerType::CUT) {
-        continue;
-      }
-      const int layer_idx = layer->getNumber();
-      double res = 0.0;
-      double cap = 0.0;
-      layerRC(layer, corner, res, cap);
-      const double cut_res = std::max(res, kMinViaResistance);
-
-      // Resolve from/to endpoints first, so we only allocate a new mid_node
-      // when this iteration actually needs one. On the terminal iteration the
-      // resistor connects directly to the pin or tree anchor; pre-allocating
-      // a mid_node here would create a floating ParasiticNode (singular row
-      // in the conductance matrix for Prima/CCS).
-      sta::ParasiticNode* from_node = prev_node;
-      sta::ParasiticNode* to_node = nullptr;
-      bool need_new_mid = true;
-      if (pin_is_below) {
-        if (layer_idx - 1 == pin_layer_idx) {
-          from_node = pin_node;
-        }
-        if (layer_idx + 1 == tree_layer_idx) {
-          to_node = node;
-          need_new_mid = false;
-        }
-      } else {
-        if (layer_idx - 1 == tree_layer_idx) {
-          from_node = node;
-        }
-        if (layer_idx + 1 == pin_layer_idx) {
-          to_node = pin_node;
-          need_new_mid = false;
-        }
-      }
-
-      sta::ParasiticNode* mid_node = nullptr;
-      if (need_new_mid) {
-        mid_node = parasitics->ensureParasiticNode(
-            parasitic, net, ++max_node_index, network_);
-        to_node = mid_node;
-      }
-
-      parasitics->makeResistor(
-          parasitic, resistor_id++, cut_res, from_node, to_node);
-
-      // On the terminal iteration mid_node is nullptr and prev_node is unused
-      // by the next iteration (there is none); on every other iteration we
-      // chain through the freshly allocated mid_node.
-      prev_node = mid_node;
-    }
+        parasitic, resistor_id++, total_res, pin_node, node);
   }
 }
 
