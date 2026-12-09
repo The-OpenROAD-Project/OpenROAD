@@ -1,0 +1,9 @@
+violation type: Lef58SpacingEndOfLine
+	srcs: net:min_both net:min_both_neighbor
+	bbox = (3.4650, 1.5000) - (3.5350, 1.6750) on Layer metal1
+violation type: Lef58SpacingEndOfLine
+	srcs: net:max_one net:max_one_neighbor
+	bbox = (0.9650, 1.5000) - (1.0350, 1.6750) on Layer metal2
+violation type: Lef58SpacingEndOfLine
+	srcs: net:min_parallel net:min_parallel_neighbor
+	bbox = (0.9650, 1.5000) - (1.0350, 1.6750) on Layer metal3

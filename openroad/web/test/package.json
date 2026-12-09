@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "type": "module",
+  "pnpm": {
+    "onlyBuiltDependencies": []
+  },
+  "devDependencies": {
+    "jsdom": "^31.0.1"
+  }
+}
