@@ -49,7 +49,8 @@ class OutStreamHandler
 {
  public:
   // Set binary to true to open in binary mode. For ".gz" files, num_threads
-  // controls parallel RFC 1952 member compression (<= 1 stays serial).
+  // > 1 enables parallel RFC 1952 multi-member compression; <= 1 keeps
+  // single-stream gzip output.
   OutStreamHandler(const char* filename,
                    bool binary = false,
                    std::optional<int> compression_level = std::nullopt,
@@ -63,7 +64,8 @@ class OutStreamHandler
   std::string tmp_filename_;
   std::ofstream os_;
 
-  std::unique_ptr<ParallelGzipBuf> buf_;
+  std::unique_ptr<boost::iostreams::filtering_ostreambuf> boost_buf_;
+  std::unique_ptr<ParallelGzipBuf> gzip_buf_;
   std::unique_ptr<std::ostream> stream_;
 };
 

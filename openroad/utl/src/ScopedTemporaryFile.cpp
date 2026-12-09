@@ -39,6 +39,8 @@ namespace utl {
 namespace {
 namespace bio = boost::iostreams;
 constexpr std::size_t kChunkSize = std::size_t{2} << 20;
+// Cap worker threads and queued 2 MiB chunks (<= 64 MiB raw plus compressed
+// copies).
 constexpr int kMaxWorkers = 16;
 constexpr std::size_t kMaxInflightChunks = 32;
 
@@ -78,7 +80,7 @@ class ParallelGzipBuf : public std::streambuf
                   const int num_threads)
       : os_(os),
         params_(params),
-        workers_(std::clamp(num_threads, 1, kMaxWorkers)),
+        workers_(std::clamp(num_threads, 2, kMaxWorkers)),
         cur_(kChunkSize)
   {
     setp(cur_.data(), cur_.data() + kChunkSize);
@@ -102,10 +104,20 @@ class ParallelGzipBuf : public std::streambuf
       pool_.reset();
     }
   }
+  void abort()
+  {
+    finished_ = true;
+    setp(nullptr, nullptr);
+    inflight_.clear();
+    pool_.reset();
+  }
 
  protected:
   int_type overflow(const int_type ch) override
   {
+    if (finished_) {
+      throw std::logic_error("Write to ParallelGzipBuf after finish()");
+    }
     if (pptr() == epptr()) {
       flushChunk(false);
     }
@@ -118,9 +130,8 @@ class ParallelGzipBuf : public std::streambuf
   }
   int sync() override
   {
-    if (!finished_ && pptr() > pbase()) {
-      flushChunk(false);
-    }
+    // Drain already-queued members without ending a gzip member early for the
+    // partial chunk in cur_ (avoiding tiny members on per-line flushes).
     drainUntil(0);
     os_.flush();
     return os_.good() ? 0 : -1;
@@ -132,8 +143,8 @@ class ParallelGzipBuf : public std::streambuf
     const auto len = static_cast<std::size_t>(pptr() - pbase());
     setp(nullptr, nullptr);
     cur_.resize(len);
-    // Compress inline until a full chunk is flushed with workers available.
-    if (!pool_ && (last || workers_ <= 1 || len < kChunkSize)) {
+    // Compress inline until a full chunk is flushed.
+    if (!pool_ && (last || len < kChunkSize)) {
       if (len > 0 || !any_written_) {
         writeMember(compressGzipMember(cur_, params_));
       }
@@ -168,7 +179,7 @@ class ParallelGzipBuf : public std::streambuf
 
   std::ostream& os_;
   bio::gzip_params params_;
-  int workers_{1};
+  const int workers_;
   std::vector<char> cur_;
   std::unique_ptr<ThreadPool> pool_;
   std::deque<ThreadPoolFuture<std::string>> inflight_;
@@ -233,8 +244,15 @@ OutStreamHandler::OutStreamHandler(const char* filename,
     if (compression_level.has_value()) {
       params.level = compression_level.value();
     }
-    buf_ = std::make_unique<ParallelGzipBuf>(os_, params, num_threads);
-    stream_ = std::make_unique<std::ostream>(buf_.get());
+    if (num_threads > 1) {
+      gzip_buf_ = std::make_unique<ParallelGzipBuf>(os_, params, num_threads);
+      stream_ = std::make_unique<std::ostream>(gzip_buf_.get());
+    } else {
+      boost_buf_ = std::make_unique<boost::iostreams::filtering_ostreambuf>();
+      boost_buf_->push(boost::iostreams::gzip_compressor(params));
+      boost_buf_->push(os_);
+      stream_ = std::make_unique<std::ostream>(boost_buf_.get());
+    }
   }
 }
 
@@ -253,26 +271,60 @@ OutStreamHandler::~OutStreamHandler()
 
 void OutStreamHandler::close()
 {
+  auto abort_temp = [&] {
+    if (gzip_buf_) {
+      gzip_buf_->abort();
+    }
+    stream_ = nullptr;
+    gzip_buf_ = nullptr;
+    boost_buf_ = nullptr;
+    os_.exceptions(std::ios_base::goodbit);
+    if (os_.is_open()) {
+      os_.close();
+    }
+    std::error_code ec;
+    fs::remove(tmp_filename_, ec);
+  };
+
   if (stream_) {
+    const bool stream_bad = stream_->bad();
     try {
-      buf_->finish();
+      if (stream_bad || !os_.good()) {
+        throw std::runtime_error("Write error while closing '" + filename_
+                                 + "'");
+      }
+      if (gzip_buf_) {
+        gzip_buf_->finish();
+      } else if (boost_buf_) {
+        boost::iostreams::close(*boost_buf_);
+      }
+      if (stream_->bad() || !os_.good()) {
+        throw std::runtime_error("Write error while closing '" + filename_
+                                 + "'");
+      }
     } catch (...) {
       // Never rename a truncated temp file over the target.
-      stream_ = nullptr;
-      buf_ = nullptr;
-      os_.exceptions(std::ios_base::goodbit);
+      abort_temp();
+      throw;
+    }
+    stream_ = nullptr;
+    gzip_buf_ = nullptr;
+    boost_buf_ = nullptr;
+  }
+
+  if (os_.is_open()) {
+    if (!os_.good()) {
+      abort_temp();
+      throw std::runtime_error("Write error while closing '" + filename_ + "'");
+    }
+    try {
+      // Any pending output sequence is written to the file.
       os_.close();
+    } catch (...) {
       std::error_code ec;
       fs::remove(tmp_filename_, ec);
       throw;
     }
-    stream_ = nullptr;
-    buf_ = nullptr;
-  }
-
-  if (os_.is_open()) {
-    // Any pending output sequence is written to the file.
-    os_.close();
     // If filename_ exists it will be overwritten
     fs::rename(tmp_filename_, filename_);
   }
