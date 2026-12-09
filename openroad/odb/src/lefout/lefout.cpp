@@ -57,9 +57,14 @@ void lefout::insertObstruction(dbTechLayer* layer,
   }
 
   const int bloat = determineBloat(layer);
-  boost::polygon::polygon_90_set_data<int> poly;
-  poly = boost::polygon::rectangle_data<int>{
+  const boost::polygon::rectangle_data<int> rect_data{
       rect.xMax(), rect.yMax(), rect.xMin(), rect.yMin()};
+  if (bloat == 0) {
+    obstructions[layer].insert(rect_data);
+    return;
+  }
+  boost::polygon::polygon_90_set_data<int> poly;
+  poly = rect_data;
   using boost::polygon::operators::operator+=;
   obstructions[layer] += poly.bloat(bloat, bloat, bloat, bloat);
 }
@@ -329,8 +334,13 @@ void lefout::writeObstructions(std::ostream& out, dbBlock* db_block)
       }
     } else {
       const int bloat = determineBloat(tech_layer);
-      boost::polygon::polygon_90_set_data<int> shrink_poly = polySet;
-      shrink_poly.shrink2(bloat, bloat, bloat, bloat);
+      boost::polygon::polygon_90_set_data<int> shrunk_poly;
+      if (bloat != 0) {
+        shrunk_poly = polySet;
+        shrunk_poly.shrink2(bloat, bloat, bloat, bloat);
+      }
+      const boost::polygon::polygon_90_set_data<int>& shrink_poly
+          = bloat == 0 ? polySet : shrunk_poly;
 
       // Decompose the polygon set to rectanges in non-preferred direction
       std::vector<Rect> rects;

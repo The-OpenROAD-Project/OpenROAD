@@ -28,7 +28,7 @@ class _dbAlignmentMarkerRule : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbAlignmentMarkerRule& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   dbId<_dbLib> lib_a_;
   dbId<_dbMaster> master_a_;
@@ -39,5 +39,20 @@ class _dbAlignmentMarkerRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbAlignmentMarkerRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbAlignmentMarkerRule& obj);
+
+class dbAlignmentMarkerRule;
+
+template <>
+struct dbImplType<dbAlignmentMarkerRule>
+{
+  using type = _dbAlignmentMarkerRule;
+};
+
+template <>
+struct dbPublicType<_dbAlignmentMarkerRule>
+{
+  using type = dbAlignmentMarkerRule;
+};
+
 }  // namespace odb
 // Generator Code End Header

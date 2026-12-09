@@ -154,15 +154,17 @@ Estimate PowerSwapCandidate::estimate()
   }
   Estimate estimate{.legal = true, .raw_gain = delay_est.arrival_impr};
   if (target().sequential_timing_estimator != nullptr) {
+    // Every timing point of the cell (data-input setup checks and launched
+    // paths) must stay at or above the setup floor, and its worst setup drop
+    // is the slack the swap spends when larger than the target's own.
     const SequentialTimingEstimator::Result side
-        = target().sequential_timing_estimator->estimate(
-            candidate_cell_, limits_.setup_floor, limits_.hold_margin);
+        = target().sequential_timing_estimator->estimateWithSetupFloor(
+            candidate_cell_, limits_.setup_floor);
     if (!side.legal) {
       return rejected(side.reason);
     }
-    estimate.sequential_penalty = side.weighted_side_slack_loss;
-    estimate.sequential_side_loss = side.max_side_slack_loss;
-    cost += side.weighted_side_slack_loss;
+    estimate.sequential_penalty = std::max(-side.worst_gain - cost, 0.0f);
+    cost += *estimate.sequential_penalty;
   }
   if (delay_est.side_paths_evaluated > 0) {
     estimate.side_loss = delay_est.side_loss;

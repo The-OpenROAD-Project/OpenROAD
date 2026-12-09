@@ -19,6 +19,7 @@
 
 #include "MoveCandidate.hh"
 #include "MoveGenerator.hh"
+#include "OptimizationPolicy.hh"
 #include "OptimizationPolicyConfig.hh"
 #include "OptimizerTypes.hh"
 #include "PowerSwapCandidate.hh"
@@ -60,7 +61,6 @@ PowerParallelEvalPolicy::PowerParallelEvalPolicy(
       // there spends the whole room.
       swap_limits_{
           .setup_floor = static_cast<float>(config.setup_slack_margin),
-          .hold_margin = static_cast<float>(config.hold_slack_margin),
           .slack_ratio = config.vt_budget_ws.has_value()
                              ? 1.0f
                              : PowerSwapCandidate::kSlackRatio,
@@ -456,6 +456,14 @@ void PowerParallelEvalPolicy::buildMoveGenerators(
   }
 }
 
+SideSlackRules PowerParallelEvalPolicy::targetSideSlackRules() const
+{
+  SideSlackRules rules = OptimizationPolicy::targetSideSlackRules();
+  rules.side_slack_floor
+      = std::min(rules.side_slack_floor, swap_limits_.setup_floor);
+  return rules;
+}
+
 TimingContract PowerParallelEvalPolicy::measureContract() const
 {
   const sta::MinMax* min = sta::MinMax::min();
@@ -469,14 +477,13 @@ TimingContract PowerParallelEvalPolicy::measureContract() const
 
 namespace {
 
-// Floor-dependent rejects (side slack floor, dual-RF, sequential setup/hold)
+// Floor-dependent rejects (side slack floor, dual-RF, sequential setup)
 // may clear if the active floor opens up or timing shifts during the run.
 bool staysRejected(const std::string_view reason)
 {
   return reason != failReasonName(FailReason::kSideSlackFloorViolation)
          && reason != failReasonName(FailReason::kDualRfNonImproving)
-         && reason != "sequential_setup_violation"
-         && reason != "sequential_hold_violation";
+         && reason != "sequential_setup_violation";
 }
 
 // Float arrivals near 1 ns round at ~0.1 fs, and a re-estimated net moves
@@ -818,7 +825,7 @@ void PowerParallelEvalPolicy::addHoldPathMoves(
     while (pin_iter->hasNext()) {
       const sta::Pin* inst_pin = pin_iter->next();
       if (isClockInAnyMode(sta_, inst_pin)) {
-        addNetMoves(network_, moves, network_->net(inst_pin), culprits);
+        addNetMoves(network_, moves, network_->net(inst_pin), beside);
       }
     }
   };

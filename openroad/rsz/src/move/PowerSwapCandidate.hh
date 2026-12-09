@@ -52,7 +52,6 @@ struct PowerSwapLimits
   static constexpr float kDefaultSlackRatio = 0.5f;
 
   float setup_floor{0.0f};
-  float hold_margin{0.0f};
   float slack_ratio{kDefaultSlackRatio};
   bool cheapest_first{false};
 };

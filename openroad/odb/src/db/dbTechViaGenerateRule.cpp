@@ -16,7 +16,6 @@
 #include "dbTechLayer.h"
 #include "dbTechVia.h"
 #include "odb/db.h"
-#include "odb/dbSet.h"
 
 namespace odb {
 
@@ -68,13 +67,13 @@ _dbTechViaGenerateRule::_dbTechViaGenerateRule(_dbDatabase*)
 _dbTechViaGenerateRule::~_dbTechViaGenerateRule()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 }
 
 dbOStream& operator<<(dbOStream& stream, const _dbTechViaGenerateRule& v)
 {
-  uint32_t* bit_field = (uint32_t*) &v.flags_;
+  const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&v.flags_);
   stream << *bit_field;
   stream << v.name_;
   stream << v.layer_rules_;
@@ -83,7 +82,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbTechViaGenerateRule& v)
 
 dbIStream& operator>>(dbIStream& stream, _dbTechViaGenerateRule& v)
 {
-  uint32_t* bit_field = (uint32_t*) &v.flags_;
+  uint32_t* bit_field = reinterpret_cast<uint32_t*>(&v.flags_);
   stream >> *bit_field;
   stream >> v.name_;
   stream >> v.layer_rules_;
@@ -96,28 +95,28 @@ dbIStream& operator>>(dbIStream& stream, _dbTechViaGenerateRule& v)
 //
 ////////////////////////////////////////////////////////////////////
 
-std::string dbTechViaGenerateRule::getName()
+std::string dbTechViaGenerateRule::getName() const
 {
-  _dbTechViaGenerateRule* via = (_dbTechViaGenerateRule*) this;
+  const _dbTechViaGenerateRule* via = impl(this);
   return via->name_;
 }
 
-bool dbTechViaGenerateRule::isDefault()
+bool dbTechViaGenerateRule::isDefault() const
 {
-  _dbTechViaGenerateRule* rule = (_dbTechViaGenerateRule*) this;
+  const _dbTechViaGenerateRule* rule = impl(this);
   return rule->flags_.default_via == 1;
 }
 
-uint32_t dbTechViaGenerateRule::getViaLayerRuleCount()
+uint32_t dbTechViaGenerateRule::getViaLayerRuleCount() const
 {
-  _dbTechViaGenerateRule* rule = (_dbTechViaGenerateRule*) this;
+  const _dbTechViaGenerateRule* rule = impl(this);
   return rule->layer_rules_.size();
 }
 
-dbTechViaLayerRule* dbTechViaGenerateRule::getViaLayerRule(uint32_t idx)
+dbTechViaLayerRule* dbTechViaGenerateRule::getViaLayerRule(uint32_t idx) const
 {
-  _dbTechViaGenerateRule* rule = (_dbTechViaGenerateRule*) this;
-  dbTech* tech = (dbTech*) rule->getOwner();
+  const _dbTechViaGenerateRule* rule = impl(this);
+  dbTech* tech = static_cast<dbTech*>(rule->getOwner());
 
   if (idx >= rule->layer_rules_.size()) {
     return nullptr;
@@ -127,30 +126,30 @@ dbTechViaLayerRule* dbTechViaGenerateRule::getViaLayerRule(uint32_t idx)
   return dbTechViaLayerRule::getTechViaLayerRule(tech, id);
 }
 
-dbTechViaGenerateRule* dbTechViaGenerateRule::create(dbTech* tech_,
+dbTechViaGenerateRule* dbTechViaGenerateRule::create(dbTech* tech,
                                                      const char* name,
                                                      bool is_default)
 {
-  if (tech_->findViaGenerateRule(name)) {
+  if (tech->findViaGenerateRule(name)) {
     return nullptr;
   }
 
-  _dbTech* tech = (_dbTech*) tech_;
-  _dbTechViaGenerateRule* rule = tech->via_generate_rule_tbl_->create();
+  _dbTech* tech_impl = impl(tech);
+  _dbTechViaGenerateRule* rule = tech_impl->via_generate_rule_tbl_->create();
   rule->name_ = safe_strdup(name);
   rule->flags_.default_via = is_default;
-  return (dbTechViaGenerateRule*) rule;
+  return pub(rule);
 }
 
 dbTechViaGenerateRule* dbTechViaGenerateRule::getTechViaGenerateRule(
-    dbTech* tech_,
-    uint32_t dbid_)
+    dbTech* tech,
+    uint32_t oid)
 {
-  _dbTech* tech = (_dbTech*) tech_;
-  return (dbTechViaGenerateRule*) tech->via_generate_rule_tbl_->getPtr(dbid_);
+  _dbTech* tech_impl = impl(tech);
+  return pub(tech_impl->via_generate_rule_tbl_->getPtr(oid));
 }
 
-void _dbTechViaGenerateRule::collectMemInfo(MemInfo& info)
+void _dbTechViaGenerateRule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);

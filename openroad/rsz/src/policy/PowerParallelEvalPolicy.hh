@@ -68,6 +68,9 @@ class PowerParallelEvalPolicy : public SetupParallelEvalPolicy
   void selectMoveSequence() override;
   void buildMoveGenerators(const std::vector<MoveType>& move_types,
                            const GeneratorContext& context) override;
+  // Clamp side_slack_floor to the active setup floor so both DelayEstimator
+  // and SequentialTimingEstimator see the same floor at prepare time.
+  SideSlackRules targetSideSlackRules() const override;
 
   // === Selection ============================================================
   // Swaps in series on a worst path share its slack: each admitted swap keeps

@@ -129,12 +129,6 @@ void PowerVtSwapGenerator::prepareInputs(Target& target) const
 {
   VtSwapMtGenerator::prepareInputs(target);
   slew_headroom_[target.driver_pin] = slewHeadroom(target);
-  // Clamp side_slack_floor to the active floor even when global WNS is
-  // positive, so fanin siblings near positive WNS do not falsely reject swaps.
-  if (target.estimator_context.has_value()) {
-    float& side_floor = target.estimator_context->side_slack_floor;
-    side_floor = std::min(side_floor, limits_.setup_floor);
-  }
   if (!vt_budget_.lowering()) {
     power_model_.prepare(target.inst(resizer_));
   }

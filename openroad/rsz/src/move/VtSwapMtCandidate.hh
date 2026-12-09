@@ -18,7 +18,8 @@ class LibertyCell;
 
 namespace rsz {
 
-// MT-safe VT-swap candidate scored from a prepared EstimatorContext.
+// MT-safe VT-swap candidate scored from a prepared EstimatorContext, or for
+// a flip-flop target from its prepared SequentialTimingEstimator.
 //
 // Same concept as VtSwapCandidate but estimate() reads from a prepared
 // EstimatorContext (built on the main thread and stored on Target) and
@@ -29,7 +30,8 @@ class VtSwapMtCandidate : public MoveCandidate
 {
  public:
   // === Construction =========================================================
-  // Scores from target.estimator_context, which must be prepared.
+  // Scores from target.estimator_context, or for a flip-flop target from
+  // target.sequential_timing_estimator; the one used must be prepared.
   VtSwapMtCandidate(Resizer& resizer,
                     const Target& target,
                     sta::Instance* inst,
@@ -40,10 +42,11 @@ class VtSwapMtCandidate : public MoveCandidate
   Estimate estimate() override;
   MoveResult apply() override;
   MoveImpact impact() const override;
-  std::vector<const sta::Pin*> guardedSidePins() const override
-  {
-    return faninSidePins(target().estimator_context.value());
-  }
+  // Side pins whose slack the estimate charged: the other loads of the cell's
+  // input nets and, for a flip-flop, its own data inputs and outputs.
+  // Guarded means the caller re-checks them after the timing update and
+  // reverts the move when one falls below the WNS before the move.
+  std::vector<const sta::Pin*> guardedSidePins() const override;
   MoveType type() const override { return MoveType::kVtSwap; }
 
  protected:

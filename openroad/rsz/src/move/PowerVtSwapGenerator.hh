@@ -69,6 +69,10 @@ class PowerVtSwapGenerator : public VtSwapMtGenerator
   std::vector<std::unique_ptr<MoveCandidate>> generate(
       const Target& target) override;
 
+ protected:
+  // A capture-cell target has no estimator context to price the slowdown.
+  TargetViewMask requiredViews() const override { return kPathDriverView; }
+
  private:
   SlewHeadroom slewHeadroom(const Target& target) const;
   // The smallest slew limit to slew ratio among the pins of the net, and the

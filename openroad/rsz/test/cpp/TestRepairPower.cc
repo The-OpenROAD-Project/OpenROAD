@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "PowerModel.hh"
+#include "SequentialTimingEstimator.hh"
 #include "TestResizerMtFixture.hh"
 #include "rsz/Resizer.hh"
 #include "sta/PowerClass.hh"
@@ -722,8 +723,12 @@ class TestRepairPowerSeq : public TestResizerMt
                     sta_->cmdMode());
     setInputDelay("d0", 0.0f);
     setInputDelay("d1", 0.0f);
+    setInputDelay("d2", 0.0f);
+    setInputDelay("si2", 0.0f);
+    setInputDelay("se", 0.0f);
     setOutputDelay("q0", 0.0f);
     setOutputDelay("q1", 0.0f);
+    setOutputDelay("sib_out", 0.0f);
   }
 
   sta::Clock* clock() const { return sta_->cmdMode()->sdc()->findClock("clk"); }
@@ -805,6 +810,67 @@ TEST_F(TestRepairPowerSeq, PositiveSetupMarginProtectsFlipFlopDpin)
   resizer_.repairPower(margin, 0.0, false);
   EXPECT_GE(slack("ff0/D"), margin - kNoise);
   EXPECT_EQ(master("ff1"), "DFF_X1");
+}
+
+// A flip-flop with an unconstrained Q output (no output delay) must still be
+// swappable by repair_power rather than failing with
+// sequential_missing_endpoint_check.
+TEST_F(TestRepairPowerSeq, SwapsFlipFlopWithUnconstrainedOutput)
+{
+  // q2 has no output delay in SetUp(), so ff2/Q is unconstrained.
+  resizer_.repairPower(0.0, 0.0, false);
+  EXPECT_EQ(master("ff2"), "SDFF_X1");
+}
+
+// When global WNS is positive, a flip-flop whose input net (SE) shares a
+// driver with a sibling load near global WNS must still swap as long as the
+// sibling stays above setup_floor (0), not rejected against unclamped WNS.
+TEST_F(TestRepairPowerSeq, SwapsFlipFlopWithFaninSiblingAtPositiveWns)
+{
+  setOutputDelay("q2", 0.0f);
+  // Make sib_out the tightest positive-WNS endpoint (~50 ps slack); swapping
+  // SDFF_X1_L -> SDFF_X1 grows SE pin capacitance and drops sib_out slightly
+  // below global WNS while staying well above setup_floor = 0.
+  const float base_sib_slack = slack("sib_out");
+  setOutputDelay("sib_out", base_sib_slack - 50e-12f);
+  ASSERT_GT(slack("sib_out"), 40e-12f);
+  ASSERT_LT(slack("sib_out"), 60e-12f);
+
+  resizer_.repairPower(0.0, 0.0, false);
+  EXPECT_EQ(master("ff2"), "SDFF_X1");
+  EXPECT_GT(slack("sib_out"), 0.0f);
+}
+
+// On a multi-input flip-flop where one input (D) already starts below
+// setup_floor, estimateWithSetupFloor must still reject a swap that pushes a
+// second input (SI) below setup_floor rather than hiding it behind the worse D.
+TEST_F(TestRepairPowerSeq, MultiPinFlopChecksEachPointAgainstSetupFloor)
+{
+  setOutputDelay("q2", 0.0f);
+  const float base_d2_slack = slack("ff2/D");
+  const float base_si2_slack = slack("ff2/SI");
+  // Push ff2/D to -30 ps (already violating) and ff2/SI to +1 ps (barely
+  // above setup_floor = 0 so SDFF_X1 pushes SI negative).
+  setInputDelay("d2", base_d2_slack + 30e-12f);
+  setInputDelay("si2", base_si2_slack - 1e-12f);
+  ASSERT_LT(slack("ff2/D"), -20e-12f);
+  ASSERT_GT(slack("ff2/SI"), 0.0f);
+
+  Target target;
+  target.driver_pin = db_network_->findPin("ff2/Q");
+  SideSlackRules rules{.side_slack_floor = 0.0f};
+  auto estimator = SequentialTimingEstimator::prepare(resizer_, target, rules);
+  ASSERT_NE(estimator, nullptr);
+  const sta::LibertyCell* rvt = db_network_->findLibertyCell("SDFF_X1");
+  ASSERT_NE(rvt, nullptr);
+  const SequentialTimingEstimator::Result res
+      = estimator->estimateWithSetupFloor(rvt, 0.0f);
+  EXPECT_FALSE(res.legal);
+  EXPECT_EQ(res.reason, "sequential_setup_violation");
+
+  resizer_.repairPower(0.0, 0.0, false);
+  EXPECT_EQ(master("ff2"), "SDFF_X1_L");
+  EXPECT_GE(slack("ff2/SI"), -kNoise);
 }
 
 }  // namespace rsz

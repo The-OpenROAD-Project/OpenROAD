@@ -580,10 +580,11 @@ void Grid::initContextGrids()
     return;
   }
   const uint32_t i = _dir ? 0 : 1;
-  for (int j = 1; j <= sdepth && (j + _level) < _gridtable->getColCnt(); j++) {
+  for (uint32_t j = 1; j <= sdepth && (j + _level) < _gridtable->getColCnt();
+       j++) {
     _gridtable->getGrid(i, j + _level)->initContextTracks();
   }
-  for (int j = 1; j <= sdepth && (_level - j) > 0; j++) {
+  for (uint32_t j = 1; j <= sdepth && j < _level; j++) {
     _gridtable->getGrid(i, _level - j)->initContextTracks();
   }
 }
@@ -939,7 +940,6 @@ bool Track::place2(Wire* w, int mark1, int mark2)
     insertWire(w, mark1, mark2);
     return true;
   }
-  bool status = true;
 
   Wire* a = _marker[mark1];
   if (w->_xy <= a->_xy) {
@@ -962,17 +962,10 @@ bool Track::place2(Wire* w, int mark1, int mark2)
     }
     prev = e;
   }
-  if (e == nullptr) {  // at the end of the list
-    prev->setNext(w);
-    insertWire(w, mark1, mark2);
-    return true;
-  }
-
-  if (!status) {
-    fprintf(stdout, "OVERLAP placement\n");
-  }
-
-  return status;
+  // at the end of the list
+  prev->setNext(w);
+  insertWire(w, mark1, mark2);
+  return true;
 }
 
 void Track::linkWire(Wire*& w1, Wire*& w2)
@@ -1029,7 +1022,6 @@ bool Track::place(Wire* w, int markIndex1)
     return true;
   }
   OverlapAdjust adj = (OverlapAdjust) _grid->getGridTable()->getOverlapAdjust();
-  bool status = true;
 
   Wire* a = _marker[markIndex1];
   if (w->_xy <= a->_xy) {
@@ -1067,15 +1059,8 @@ bool Track::place(Wire* w, int markIndex1)
     }
     prev = e;
   }
-  if (e == nullptr) {
-    linkWire(prev, w);
-  }
-
-  if (!status) {
-    fprintf(stdout, "OVERLAP placement\n");
-  }
-
-  return status;
+  linkWire(prev, w);
+  return true;
 }
 Wire* Track::getNextWire(Wire* wire)
 {
@@ -1120,7 +1105,7 @@ void Track::adjustOverlapMakerEnd(uint32_t markerCnt,
   Wire* e;
   uint32_t tailMark;
   uint32_t jj;
-  for (uint32_t ii = 0; ii < markerCnt - 1; ii++) {
+  for (uint32_t ii = 0; ii + 1 < markerCnt; ii++) {
     e = _marker[ii];
     if (e == nullptr) {
       continue;
@@ -1142,30 +1127,6 @@ void Track::adjustOverlapMakerEnd(uint32_t markerCnt,
     }
     jj--;
     if (_marker[jj] != nullptr && e->_xy + e->_len > _marker[jj]->_xy) {
-      e->_len = _marker[jj]->_xy - e->_xy;
-    }
-    ii = jj - 1;
-  }
-}
-void Track::adjustOverlapMakerEnd(uint32_t markerCnt)
-{
-  Wire* e;
-  uint32_t jj;
-  for (uint32_t ii = 0; ii < markerCnt - 1; ii++) {
-    e = _marker[ii];
-    if (e == nullptr) {
-      continue;
-    }
-    for (; e->_next != nullptr; e = e->_next) {
-      ;
-    }
-    for (jj = ii + 1; jj < markerCnt && _marker[jj] == nullptr; jj++) {
-      ;
-    }
-    if (jj == markerCnt) {
-      continue;
-    }
-    if (e->_xy + e->_len > _marker[jj]->_xy) {
       e->_len = _marker[jj]->_xy - e->_xy;
     }
     ii = jj - 1;
@@ -1454,7 +1415,7 @@ uint32_t Grid::placeWire(uint32_t initTrack,
     }
     nextTrack = track + 1;
   } else {
-    for (; (!status) && (track > 0) && (track > initTrack - check); track--) {
+    for (; (track > 0) && (initTrack - track < check); track--) {
       status = addOnTrack(track, w, mark1, mark2);
       if (status) {
         break;
@@ -1990,7 +1951,6 @@ Wire* Grid::getWire_Linear(uint32_t id)
 }
 void Grid::adjustOverlapMakerEnd()
 {
-  int TTTnewAdj = 1;
   Track *track, *tstr;
   for (uint32_t ii = 0; ii < _trackCnt; ii++) {
     track = _trackTable[ii];
@@ -2000,11 +1960,7 @@ void Grid::adjustOverlapMakerEnd()
     tstr = nullptr;
     bool tohi = true;
     while ((tstr = track->getNextSubTrack(tstr, tohi)) != nullptr) {
-      if (TTTnewAdj) {
-        tstr->adjustOverlapMakerEnd(_markerCnt, _start, _markerLen);
-      } else {
-        tstr->adjustOverlapMakerEnd(_markerCnt);
-      }
+      tstr->adjustOverlapMakerEnd(_markerCnt, _start, _markerLen);
     }
   }
 }

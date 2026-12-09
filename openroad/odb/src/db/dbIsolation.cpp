@@ -10,7 +10,7 @@
 #include "dbBlock.h"
 #include "dbCore.h"
 #include "dbDatabase.h"
-#include "dbHashTable.hpp"
+#include "dbHashTable.hpp"  // IWYU pragma: keep
 #include "dbMaster.h"
 #include "dbNet.h"
 #include "dbPowerDomain.h"
@@ -27,7 +27,6 @@ template class dbTable<_dbIsolation>;
 
 bool _dbIsolation::operator==(const _dbIsolation& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (name_ != rhs.name_) {
     return false;
   }
@@ -54,7 +53,6 @@ bool _dbIsolation::operator==(const _dbIsolation& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbIsolation::operator<(const _dbIsolation& rhs) const
@@ -95,7 +93,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbIsolation& obj)
   return stream;
 }
 
-void _dbIsolation::collectMemInfo(MemInfo& info)
+void _dbIsolation::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -217,7 +215,7 @@ dbPowerDomain* dbIsolation::getPowerDomain() const
 // User Code Begin dbIsolationPublicMethods
 dbIsolation* dbIsolation::create(dbBlock* block, const char* name)
 {
-  _dbBlock* _block = (_dbBlock*) block;
+  _dbBlock* _block = impl(block);
   if (_block->isolation_hash_.hasMember(name)) {
     return nullptr;
   }
@@ -225,7 +223,7 @@ dbIsolation* dbIsolation::create(dbBlock* block, const char* name)
   iso->name_ = safe_strdup(name);
 
   _block->isolation_hash_.insert(iso);
-  return (dbIsolation*) iso;
+  return pub(iso);
 }
 
 void dbIsolation::destroy(dbIsolation* iso)
@@ -235,13 +233,13 @@ void dbIsolation::destroy(dbIsolation* iso)
 
 void dbIsolation::addIsolationCell(const std::string& master)
 {
-  _dbIsolation* obj = (_dbIsolation*) this;
+  _dbIsolation* obj = impl(this);
   obj->isolation_cells_.push_back(master);
 }
 
-std::vector<dbMaster*> dbIsolation::getIsolationCells()
+std::vector<dbMaster*> dbIsolation::getIsolationCells() const
 {
-  _dbIsolation* obj = (_dbIsolation*) this;
+  const _dbIsolation* obj = impl(this);
   std::vector<dbMaster*> masters;
 
   for (const auto& cell : obj->isolation_cells_) {
@@ -251,18 +249,16 @@ std::vector<dbMaster*> dbIsolation::getIsolationCells()
   return masters;
 }
 
-bool dbIsolation::appliesTo(const dbIoType& io)
+bool dbIsolation::appliesTo(const dbIoType& io) const
 {
-  _dbIsolation* obj = (_dbIsolation*) this;
+  const _dbIsolation* obj = impl(this);
 
   if (io == dbIoType::OUTPUT) {
     if (obj->applies_to_ == "inputs") {
       return false;
     }
-  } else if (io == dbIoType::INPUT) {
-    if (obj->applies_to_ == "outputs") {
-      return false;
-    }
+  } else if ((io == dbIoType::INPUT) && (obj->applies_to_ == "outputs")) {
+    return false;
   }
 
   // default "both"

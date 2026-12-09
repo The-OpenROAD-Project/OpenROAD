@@ -1589,28 +1589,20 @@ DelayEstimate makeEstimate(const float current_delay,
 namespace {
 
 // Record each input net of the target: the driver's delay per load and the
-// worst slack of each load pin.  The selected-arc net skips the target pin,
-// which the window already scores with the exact fanin delta.
-void collectFaninSideLoads(Resizer& resizer,
-                           sta::Instance* target_inst,
-                           const sta::MinMax* min_max,
-                           const FaninSideLoadOptions& options,
-                           EstimatorContext& context)
+// worst slack of each load pin.  The selected-arc net, the net from
+// selected_fanin_pin into selected_input_pin, skips the target pin, which the
+// window already scores with the exact fanin delta.
+std::vector<FaninSideNet> collectSideNets(Resizer& resizer,
+                                          sta::Instance* target_inst,
+                                          const sta::MinMax* min_max,
+                                          const FaninSideLoadOptions& options,
+                                          const sta::Pin* selected_input_pin,
+                                          const sta::Pin* selected_fanin_pin)
 {
-  if (min_max == nullptr) {
-    return;
-  }
-
+  std::vector<FaninSideNet> side_nets;
   sta::dbSta* sta = resizer.sta();
   sta::Network* network = resizer.network();
   sta::Graph* graph = sta->graph();
-  const sta::Pin* selected_input_pin
-      = network->findPin(target_inst, context.target().arc.inputPort());
-  const sta::Pin* selected_fanin_pin
-      = context.target_stage_index >= 1
-            ? context.path_stages[context.target_stage_index - 1].driver_pin
-            : nullptr;
-
   size_t load_count = 0;
   std::unique_ptr<sta::InstancePinIterator> input_iter(
       network->pinIterator(target_inst));
@@ -1683,10 +1675,38 @@ void collectFaninSideLoads(Resizer& resizer,
     }
 
     load_count += side_net.loads.size();
-    context.fanin_side_nets.push_back(std::move(side_net));
+    side_nets.push_back(std::move(side_net));
   }
 
   RepairSetupProfiler::event("fanin_side_loads_collected", load_count);
+  return side_nets;
+}
+
+// The side nets of the target of context, whose selected arc enters through
+// the window's fanin stage.
+void collectFaninSideLoads(Resizer& resizer,
+                           sta::Instance* target_inst,
+                           const sta::MinMax* min_max,
+                           const FaninSideLoadOptions& options,
+                           EstimatorContext& context)
+{
+  if (min_max == nullptr) {
+    return;
+  }
+
+  sta::Network* network = resizer.network();
+  const sta::Pin* selected_input_pin
+      = network->findPin(target_inst, context.target().arc.inputPort());
+  const sta::Pin* selected_fanin_pin
+      = context.target_stage_index >= 1
+            ? context.path_stages[context.target_stage_index - 1].driver_pin
+            : nullptr;
+  context.fanin_side_nets = collectSideNets(resizer,
+                                            target_inst,
+                                            min_max,
+                                            options,
+                                            selected_input_pin,
+                                            selected_fanin_pin);
 }
 
 // Record the target cell arcs that drive the opposite output transition
@@ -1831,49 +1851,18 @@ void applyFaninSideLoss(const EstimatorContext& context,
     return;
   }
 
-  float loss = 0.0f;
-  float worst_slack_after = std::numeric_limits<float>::infinity();
-  int side_paths = 0;
-  for (const FaninSideNet& side_net : context.fanin_side_nets) {
-    // A slower fanin driver also slows the slew into each side gate, adding
-    // kSideSlewDelayFactor of the slew growth to its delay.  Nets off the
-    // selected arc have no slew model and take kSideSlewPerDelay instead.
-    float delay_delta = selected_fanin_delay_delta;
-    float slew_delta = selected_fanin_slew_delta;
-    if (!side_net.selected_arc) {
-      const sta::LibertyPort* candidate_port
-          = candidate_scene_cell->findLibertyPort(side_net.input_port->name());
-      if (candidate_port == nullptr) {
-        continue;
-      }
-
-      delay_delta = side_net.delay_per_cap
-                    * (candidate_port->capacitance() - side_net.input_cap);
-      slew_delta = kSideSlewPerDelay * delay_delta;
-    }
-
-    if (delay_delta <= 0.0f) {
-      continue;
-    }
-
-    delay_delta += kSideSlewDelayFactor * std::max(slew_delta, 0.0f);
-    for (const SideLoad& side : side_net.loads) {
-      if (side.on_target && context.skip_target_side_loads) {
-        continue;
-      }
-      const float slack_after = side.slack - delay_delta;
-      loss += side.weight
-              * (std::min(side.slack, 0.0f) - std::min(slack_after, 0.0f));
-      worst_slack_after = std::min(worst_slack_after, slack_after);
-      ++side_paths;
-    }
-  }
-
-  if (side_paths == 0) {
+  const DelayEstimator::FaninSideLoss side
+      = DelayEstimator::faninSideLoss(context.fanin_side_nets,
+                                      candidate_scene_cell,
+                                      selected_fanin_delay_delta,
+                                      selected_fanin_slew_delta,
+                                      context.skip_target_side_loads);
+  if (side.side_paths == 0) {
     return;
   }
 
-  chargeSideLoss(context, side_paths, loss, worst_slack_after, estimate);
+  chargeSideLoss(
+      context, side.side_paths, side.loss, side.worst_slack_after, estimate);
 }
 
 // Score a candidate over a path-local fanin/fanout window using cached delay
@@ -2248,6 +2237,61 @@ void DelayEstimator::chargeMovedLoads(const EstimatorContext& context,
                  loss,
                  worst_slack_after,
                  estimate);
+}
+
+std::vector<FaninSideNet> DelayEstimator::collectFaninSideNets(
+    Resizer& resizer,
+    sta::Instance* inst,
+    const sta::MinMax* min_max,
+    const FaninSideLoadOptions& options)
+{
+  return collectSideNets(resizer, inst, min_max, options, nullptr, nullptr);
+}
+
+DelayEstimator::FaninSideLoss DelayEstimator::faninSideLoss(
+    const std::vector<FaninSideNet>& side_nets,
+    const sta::LibertyCell* candidate_scene_cell,
+    const float selected_fanin_delay_delta,
+    const float selected_fanin_slew_delta,
+    const bool skip_target_loads)
+{
+  FaninSideLoss side;
+  for (const FaninSideNet& side_net : side_nets) {
+    // A slower fanin driver also slows the slew into each side gate, adding
+    // kSideSlewDelayFactor of the slew growth to its delay.  Nets off the
+    // selected arc have no slew model and take kSideSlewPerDelay instead.
+    float delay_delta = selected_fanin_delay_delta;
+    float slew_delta = selected_fanin_slew_delta;
+    if (!side_net.selected_arc) {
+      const sta::LibertyPort* candidate_port
+          = candidate_scene_cell->findLibertyPort(side_net.input_port->name());
+      if (candidate_port == nullptr) {
+        continue;
+      }
+
+      delay_delta = side_net.delay_per_cap
+                    * (candidate_port->capacitance() - side_net.input_cap);
+      slew_delta = kSideSlewPerDelay * delay_delta;
+    }
+
+    if (delay_delta <= 0.0f) {
+      continue;
+    }
+
+    delay_delta += kSideSlewDelayFactor * std::max(slew_delta, 0.0f);
+    for (const SideLoad& load : side_net.loads) {
+      if (load.on_target && skip_target_loads) {
+        continue;
+      }
+      const float slack_after = load.slack - delay_delta;
+      side.loss += load.weight
+                   * (std::min(load.slack, 0.0f) - std::min(slack_after, 0.0f));
+      side.worst_slack_after = std::min(side.worst_slack_after, slack_after);
+      ++side.side_paths;
+    }
+  }
+
+  return side;
 }
 
 }  // namespace rsz

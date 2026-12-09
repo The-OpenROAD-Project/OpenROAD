@@ -43,10 +43,10 @@
 [INFO GPL-0051] Source of initial instance position counters:
 	Odb location = 65	Core center = 0	Region center = 0
 [InitialPlace]  Iter: 1 conjugate gradient residual: 0.00000001 HPWL: 2429388
-[InitialPlace]  Iter: 2 conjugate gradient residual: 0.00000001 HPWL: 1896738
-[InitialPlace]  Iter: 3 conjugate gradient residual: 0.00000000 HPWL: 1885175
-[InitialPlace]  Iter: 4 conjugate gradient residual: 0.00000000 HPWL: 1883680
-[InitialPlace]  Iter: 5 conjugate gradient residual: 0.00000000 HPWL: 1882336
+[InitialPlace]  Iter: 2 conjugate gradient residual: 0.00000001 HPWL: 1900852
+[InitialPlace]  Iter: 3 conjugate gradient residual: 0.00000000 HPWL: 1888490
+[InitialPlace]  Iter: 4 conjugate gradient residual: 0.00000000 HPWL: 1886995
+[InitialPlace]  Iter: 5 conjugate gradient residual: 0.00000000 HPWL: 1885651
 [INFO GPL-0033] ---- Initialize Nesterov Region: Top-level
 [INFO GPL-0023] Placement target density:       0.5000
 [INFO GPL-0024] Movable insts average area:      0.222 um^2
@@ -84,7 +84,7 @@ Iteration |   Area    | Resized | Buffers | Nets repaired | Remaining
        60 |     +0.0% |       0 |        0 |         4
     final |     +0.0% |       0 |        0 |         0
 -------------------------------------------------------
-[INFO GPL-0106] Timing-driven: worst slack 6.3502696e-09
+[INFO GPL-0106] Timing-driven: worst slack 6.350248e-09
 [INFO GPL-0107] Timing-driven: repair_design delta area: 0.000 um^2 (+0.00%)
 [INFO GPL-0108] Timing-driven: repair_design, gpl delta gcells: 0 (+0.00%)
 [INFO GPL-0109] Timing-driven: repair_design, gcells created: 0, deleted: 0
@@ -92,36 +92,35 @@ Iteration |   Area    | Resized | Buffers | Nets repaired | Remaining
 [INFO GPL-0111] Timing-driven: restarting Nesterov momentum.
 Iteration | Overflow |     HPWL (um) |  HPWL(%) |   Penalty | Group
 ---------------------------------------------------------------
-       10 |   0.3412 |  4.016612e+02 |   +0.00% |  7.85e-12 |      
-       20 |   0.3821 |  4.006105e+02 |   -0.26% |  1.16e-11 |      
-       30 |   0.3790 |  4.006510e+02 |   +0.01% |  1.70e-11 |      
-       40 |   0.3743 |  4.004980e+02 |   -0.04% |  2.51e-11 |      
-       50 |   0.3440 |  4.004980e+02 |   +0.00% |  3.70e-11 |      
-       60 |   0.3450 |  4.004597e+02 |   -0.01% |  5.45e-11 |      
-       70 |   0.3550 |  4.004783e+02 |   +0.00% |  8.03e-11 |      
-       80 |   0.2904 |  4.008302e+02 |   +0.09% |  1.18e-10 |      
-       90 |   0.2934 |  4.006145e+02 |   -0.05% |  1.74e-10 |      
-      100 |   0.3326 |  4.001960e+02 |   -0.10% |  2.57e-10 |      
-      110 |   0.3220 |  4.007495e+02 |   +0.14% |  3.78e-10 |      
-      120 |   0.3226 |  4.006005e+02 |   -0.04% |  5.57e-10 |      
-      130 |   0.3190 |  4.004820e+02 |   -0.03% |  8.20e-10 |      
-      140 |   0.3237 |  4.004595e+02 |   -0.01% |  1.21e-09 |      
-      150 |   0.3160 |  4.004670e+02 |   +0.00% |  1.78e-09 |      
-      160 |   0.3247 |  4.003648e+02 |   -0.03% |  2.62e-09 |      
-      170 |   0.3197 |  4.005425e+02 |   +0.04% |  3.86e-09 |      
-      180 |   0.3291 |  4.004323e+02 |   -0.03% |  5.69e-09 |      
-      190 |   0.3245 |  4.003918e+02 |   -0.01% |  8.38e-09 |      
-      200 |   0.3002 |  4.004360e+02 |   +0.01% |  1.24e-08 |      
-      210 |   0.2981 |  4.002122e+02 |   -0.06% |  1.82e-08 |      
-      220 |   0.2808 |  4.001603e+02 |   -0.01% |  2.68e-08 |      
-      230 |   0.2602 |  4.001040e+02 |   -0.01% |  3.95e-08 |      
-      240 |   0.2373 |  4.000955e+02 |   -0.00% |  5.82e-08 |      
-      250 |   0.2577 |  3.999853e+02 |   -0.03% |  8.57e-08 |      
-      260 |   0.2400 |  4.001918e+02 |   +0.05% |  1.26e-07 |      
-      270 |   0.2099 |  4.001357e+02 |   -0.01% |  1.86e-07 |      
-      280 |   0.2028 |  4.002222e+02 |   +0.02% |  2.74e-07 |      
+       10 |   0.3889 |  4.016355e+02 |   +0.00% |  7.85e-12 |      
+       20 |   0.3477 |  4.005125e+02 |   -0.28% |  1.16e-11 |      
+       30 |   0.3754 |  4.005100e+02 |   -0.00% |  1.70e-11 |      
+       40 |   0.3782 |  4.004898e+02 |   -0.01% |  2.51e-11 |      
+       50 |   0.3744 |  4.005110e+02 |   +0.01% |  3.70e-11 |      
+       60 |   0.3703 |  4.005038e+02 |   -0.00% |  5.45e-11 |      
+       70 |   0.3470 |  4.005430e+02 |   +0.01% |  8.03e-11 |      
+       80 |   0.3265 |  4.013037e+02 |   +0.19% |  1.18e-10 |      
+       90 |   0.3479 |  4.016370e+02 |   +0.08% |  1.74e-10 |      
+      100 |   0.3243 |  4.006460e+02 |   -0.25% |  2.57e-10 |      
+      110 |   0.2682 |  4.017717e+02 |   +0.28% |  3.78e-10 |      
+      120 |   0.3204 |  4.011943e+02 |   -0.14% |  5.57e-10 |      
+      130 |   0.3405 |  4.015955e+02 |   +0.10% |  8.20e-10 |      
+      140 |   0.2310 |  4.017635e+02 |   +0.04% |  1.21e-09 |      
+      150 |   0.2223 |  4.003868e+02 |   -0.34% |  1.78e-09 |      
+      160 |   0.2459 |  4.002727e+02 |   -0.03% |  2.62e-09 |      
+      170 |   0.2469 |  4.001868e+02 |   -0.02% |  3.86e-09 |      
+      180 |   0.2615 |  4.001042e+02 |   -0.02% |  5.69e-09 |      
+      190 |   0.2693 |  4.002070e+02 |   +0.03% |  8.38e-09 |      
+      200 |   0.2725 |  4.000270e+02 |   -0.04% |  1.24e-08 |      
+      210 |   0.2644 |  4.001550e+02 |   +0.03% |  1.82e-08 |      
+      220 |   0.2533 |  4.000780e+02 |   -0.02% |  2.68e-08 |      
+      230 |   0.2564 |  4.001420e+02 |   +0.02% |  3.95e-08 |      
+      240 |   0.2409 |  3.999795e+02 |   -0.04% |  5.82e-08 |      
+      250 |   0.2264 |  3.998565e+02 |   -0.03% |  8.57e-08 |      
+      260 |   0.2205 |  3.999150e+02 |   +0.01% |  1.26e-07 |      
+      270 |   0.1928 |  4.000353e+02 |   +0.03% |  1.86e-07 |      
 [INFO GPL-0100] Timing-driven iteration 2/2, virtual: false.
-[INFO GPL-0101]    Iter: 284, overflow: 0.190, keep resizer changes at: 1, HPWL: 1600731
+[INFO GPL-0101]    Iter: 271, overflow: 0.193, keep resizer changes at: 1, HPWL: 1600141
 Iteration |   Area    | Resized | Buffers | Nets repaired | Remaining
 ---------------------------------------------------------------------
         0 |     +0.0% |       0 |       0 |             0 |        98
@@ -143,7 +142,7 @@ Iteration |   Area    | Resized | Buffers | Nets repaired | Remaining
        60 |     +0.0% |       0 |        0 |         4
     final |     +0.0% |       0 |        0 |         0
 -------------------------------------------------------
-[INFO GPL-0106] Timing-driven: worst slack 6.3521326e-09
+[INFO GPL-0106] Timing-driven: worst slack 6.348324e-09
 [INFO GPL-0107] Timing-driven: repair_design delta area: 0.000 um^2 (+0.00%)
 [INFO GPL-0108] Timing-driven: repair_design, gpl delta gcells: 0 (+0.00%)
 [INFO GPL-0109] Timing-driven: repair_design, gcells created: 0, deleted: 0
@@ -151,13 +150,12 @@ Iteration |   Area    | Resized | Buffers | Nets repaired | Remaining
 [INFO GPL-0111] Timing-driven: restarting Nesterov momentum.
 Iteration | Overflow |     HPWL (um) |  HPWL(%) |   Penalty | Group
 ---------------------------------------------------------------
-      290 |   0.1738 |  3.998963e+02 |   +0.00% |  4.04e-07 |      
-      300 |   0.1495 |  4.003705e+02 |   +0.12% |  5.95e-07 |      
-      310 |   0.1272 |  4.003285e+02 |   -0.01% |  8.76e-07 |      
-      320 |   0.1045 |  4.004225e+02 |   +0.02% |  1.29e-06 |      
-      321 |   0.0981 |  4.005440e+02 |          |  1.39e-06 |      
+      280 |   0.1746 |  3.998243e+02 |   +0.00% |  2.74e-07 |      
+      290 |   0.1437 |  3.993788e+02 |   -0.11% |  4.04e-07 |      
+      300 |   0.1121 |  4.001280e+02 |   +0.19% |  5.95e-07 |      
+      303 |   0.0932 |  4.001440e+02 |          |  6.94e-07 |      
 ---------------------------------------------------------------
-[INFO GPL-1001] Global placement finished at iteration 321
+[INFO GPL-1001] Global placement finished at iteration 303
 [INFO GPL-1002] Placed Cell Area               14.4343
 [INFO GPL-1003] Available Free Area           116.6400
 [INFO GPL-1004] Minimum Feasible Density        0.1300 (cell_area / free_area)
@@ -168,5 +166,5 @@ Iteration | Overflow |     HPWL (um) |  HPWL(%) |   Penalty | Group
 [INFO GPL-1011] Original area (um^2): 14.43
 [INFO GPL-1013] Total timing-driven delta area: 0.00 (+0.00%)
 [INFO GPL-1014] Final placement area: 14.43 (+0.00%)
-[INFO GPL-1018] Final HPWL (um): 400.35
+[INFO GPL-1018] Final HPWL (um): 400.10
 No differences found.

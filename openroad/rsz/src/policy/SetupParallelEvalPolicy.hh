@@ -173,6 +173,20 @@ class SetupParallelEvalPolicy : public OptimizationPolicy
   // The unit tests (TestResizerMt) reach the internals through this peer.
   friend class ResizerTestPeer;
 
+  // The moves a missed batch reverts.
+  struct SalvagePlan
+  {
+    // Reverted first.
+    std::vector<MoveCandidate*> reverts;
+    // Reverted by a second pass when the batch still misses: the culprit
+    // search's spared moves.
+    std::vector<MoveCandidate*> second_pass;
+    // The reverts are the non-bank moves of a mixed batch.  The split adds no
+    // tabu, so the next batch judges them on their own; if the retry is
+    // undone later, only the instances the batch still records get one.
+    bool bank_split{false};
+  };
+
   // WNS and TNS after a timing update, of the -path_group group when one is
   // selected.
   struct BatchQor
@@ -215,6 +229,14 @@ class SetupParallelEvalPolicy : public OptimizationPolicy
   // Evaluates the scope in chunks, worst slack first, until the batch is full.
   // The returned pool carries the selected batch.
   BatchPool evaluateTargets(const BatchScope& scope);
+  // Prepares, generates and estimates one chunk of targets into the pool.
+  void evaluateChunk(BatchPool& pool, std::vector<Target> chunk);
+  // The capture-cell targets of the violating endpoints [0, end).
+  std::vector<Target> collectCaptureCellTargets(size_t end_endpoint) const;
+  // Whether a capture-cell move can enter the batch selection would take:
+  // a slot the path-driver moves leave, or the stalled-WNS reserve.
+  bool shouldEvaluateCaptureCells(const BatchSelection& selection,
+                                  int batch_cap) const;
   // Candidates in target order, each target's in -sequence order:
   // planGeneration() on the main thread, generate() on the pool, then
   // collectGenerated().
@@ -267,6 +289,10 @@ class SetupParallelEvalPolicy : public OptimizationPolicy
   bool judgeBatch(BatchPool& pool, sta::Slack pre_batch_wns, int& batch_moves);
   bool withinMaxUtilization() const;
   sta::Slack checkpointWnsTolerance() const;
+  // Whether wns_after improves on the checkpoint WNS.
+  bool improvesCheckpointWns(sta::Slack wns_after) const;
+  // Whether the batch has moves and every one is a bank swap.
+  bool allMovesAreBankSwaps() const;
   // Charge a missed batch to the checkpoint-miss and stall counters.
   void noteMissedBatch(bool utilization_legal);
   // Speculates on a missed batch in the WNS tail, else undoes it.
@@ -285,11 +311,17 @@ class SetupParallelEvalPolicy : public OptimizationPolicy
 
   // === Salvage ==============================================================
   // Reverts only the culprits of a missed batch: cell swaps in place, else a
-  // rollback and re-commit.  True when the result is saved as a checkpoint.
+  // rollback and re-commit.  A mixed batch whose WNS gain missed the tail's
+  // TNS limit keeps only its bank swaps.  True when the result is saved as a
+  // checkpoint.
   bool salvageMissedBatch(std::vector<TargetEvaluation>& evaluations,
                           const BatchSelection& selection,
                           sta::Slack pre_batch_wns,
+                          sta::Slack wns_after,
                           int& batch_moves);
+  // Which moves a missed batch reverts: the non-bank moves of a mixed batch
+  // that gained WNS in the tail, else the culprits.
+  SalvagePlan planSalvage(sta::Slack pre_batch_wns, sta::Slack wns_after);
   std::optional<float> graphStageDelay(const DelayStageState& stage) const;
   // Swaps the listed moves back to their old cells.  False, with nothing
   // touched, when a move is not a recorded cell swap.
