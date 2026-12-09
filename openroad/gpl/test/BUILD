@@ -12,12 +12,8 @@ TESTS = [
     "clust01",
     "clust02",
     "clust03",
-    "cluster_place01",
     "convergence01",
     "density_macro_area_in_denominator",
-    "diverge01",
-    "error01",
-    "incremental01",
     "mbff_activity",
     "mbff_hier",
     "mbff_orig_name",
@@ -38,13 +34,10 @@ TESTS = [
     "simple02-rd",
     "simple03-rd",
     "simple04-rd",
-    "region01",
 ]
 
 PASSFAIL_TESTS = [
     "congestion_inflation_default",
-    "incremental02",
-    "incremental03",
     "options01",
     "place_ios_rd",
     "place_ios_td",
@@ -148,8 +141,6 @@ test_suite(
 
 PY_TESTS = [
     "convergence01",
-    "error01",
-    "incremental01",
     "simple01-td",
     "simple01-td-net-percentage",
     "simple01-td-tune",

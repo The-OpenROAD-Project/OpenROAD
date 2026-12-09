@@ -111,29 +111,42 @@ class Rudy
   void getResourceReductions();
   Tile& getEditableTile(int x, int y) { return grid_.at(x).at(y); }
 
-  NetDeposit makeNetDeposit(const odb::Rect& net_rect) const
+  NetDeposit makeNetDeposit(odb::Rect net_rect) const
   {
     NetDeposit dep;
     if (net_rect.isInverted() || tile_size_ <= 0 || grid_.empty()
         || grid_[0].empty()) {
       return dep;
     }
+    const auto hpwl = static_cast<float>(net_rect.dx() + net_rect.dy());
+    if (hpwl == 0) {
+      // All terminals on one point: no wire to route.
+      return dep;
+    }
+    // A line net is one wire_width_ wide wire. Grow it up/right so a line on
+    // a tile boundary goes to the tile above or to the right. hpwl must be
+    // taken before this, or the line's demand is inflated.
+    net_rect.set_xhi(std::max(net_rect.xMax(), net_rect.xMin() + wire_width_));
+    net_rect.set_yhi(std::max(net_rect.yMax(), net_rect.yMin() + wire_width_));
+    // A line on the top/right die edge grows outside the grid; keep it inside.
+    net_rect.moveDelta(std::min(0, grid_block_.xMax() - net_rect.xMax()),
+                       std::min(0, grid_block_.yMax() - net_rect.yMax()));
     const auto net_area = net_rect.area();
     if (net_area == 0) {
-      // TODO: handle nets with 0 area from getTermBBox()
       return dep;
     }
     const int nx = static_cast<int>(grid_.size());
     const int ny = static_cast<int>(grid_[0].size());
-    const auto hpwl = static_cast<float>(net_rect.dx() + net_rect.dy());
     dep.rect = net_rect;
     dep.net_congestion = (hpwl * wire_width_) / net_area;
-    dep.min_x
-        = std::max(0, (net_rect.xMin() - grid_block_.xMin()) / tile_size_);
+    // The last column/row also covers the die remainder, so an index past it
+    // belongs to it, as in Grid::getPositionOnGrid.
+    dep.min_x = std::clamp(
+        (net_rect.xMin() - grid_block_.xMin()) / tile_size_, 0, nx - 1);
     dep.max_x
         = std::min(nx - 1, (net_rect.xMax() - grid_block_.xMin()) / tile_size_);
-    dep.min_y
-        = std::max(0, (net_rect.yMin() - grid_block_.yMin()) / tile_size_);
+    dep.min_y = std::clamp(
+        (net_rect.yMin() - grid_block_.yMin()) / tile_size_, 0, ny - 1);
     dep.max_y
         = std::min(ny - 1, (net_rect.yMax() - grid_block_.yMin()) / tile_size_);
     if (dep.min_x > dep.max_x || dep.min_y > dep.max_y) {
