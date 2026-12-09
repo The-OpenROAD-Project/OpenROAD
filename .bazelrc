@@ -380,6 +380,7 @@ build:release --config=opt
 # instruments target compiles (when //bazel/mull:enable=true), while
 # mull_cc_toolchain_exec builds exec tools (including mull_ir_frontend.so).
 # Both link using @llvm//tools:ld.lld (statically linked from hermetic-llvm).
+build:mull --extra_toolchains=@rust_toolchains//:all
 build:mull --extra_toolchains=//bazel/mull:mull_cc_toolchain_exec
 build:mull --extra_toolchains=//bazel/mull:mull_cc_toolchain
 build:mull --//bazel/mull:enable=true
@@ -392,6 +393,7 @@ test:mull --test_output=all
 # Mutate only lines changed relative to origin/master (override via --test_env=MULL_GIT_DIFF_REF=...).
 build:mull-diff --config=mull
 test:mull-diff --test_env=MULL_GIT_DIFF_REF=origin/master
+test:mull-diff --nocache_test_results
 
 # Report surviving mutants without failing the test (useful for auditing/scoring).
 build:mull-report --config=mull

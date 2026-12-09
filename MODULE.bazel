@@ -307,11 +307,6 @@ mull_rust.toolchain(
 )
 use_repo(mull_rust, "rust_toolchains")
 
-register_toolchains(
-    "@rust_toolchains//:all",
-    dev_dependency = True,
-)
-
 mull_crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate", dev_dependency = True)
 mull_crate.from_cargo(
     name = "crates",

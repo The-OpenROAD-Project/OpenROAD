@@ -24,7 +24,7 @@ source "${RUNFILES_DIR:-/dev/null}/$f" 2>/dev/null || \
 
 MULL_RUNNER="$(rlocation mull/rust/mull-tools/mull-runner || rlocation _main/bazel/mull/mull_runner || true)"
 if [[ -z "${MULL_RUNNER}" || ! -x "${MULL_RUNNER}" ]]; then
-  MULL_RUNNER="$(find "${RUNFILES_DIR:-$0.runfiles}" -name mull-runner -type f -executable 2>/dev/null | head -n 1)"
+  MULL_RUNNER="$(find -L "${RUNFILES_DIR:-$0.runfiles}" -name mull-runner -type f -executable 2>/dev/null | head -n 1 || true)"
 fi
 
 if [[ -z "${MULL_RUNNER}" || ! -x "${MULL_RUNNER}" ]]; then
@@ -47,7 +47,7 @@ if [[ -n "${MULL_INCLUDE_PATH:-}" || -n "${MULL_GIT_DIFF_REF:-}" ]]; then
     printf '\nincludePaths:\n' >> "${TMP_CONFIG}"
     IFS=',' read -ra PATHS <<< "${MULL_INCLUDE_PATH}"
     for p in "${PATHS[@]}"; do
-      printf '  - "%s"\n' "${p}" >> "${TMP_CONFIG}"
+      printf "  - '%s'\n" "${p//\'/\'\'}" >> "${TMP_CONFIG}"
     done
   fi
   if [[ -n "${MULL_GIT_DIFF_REF:-}" ]]; then
@@ -86,8 +86,9 @@ if [[ -n "${TEST_UNDECLARED_OUTPUTS_DIR:-}" ]]; then
 fi
 
 # Crashed mutant subprocesses (e.g. out-of-bounds segfaults that properly kill
-# a mutant) leave GoogleTest's TEST_PREMATURE_EXIT_FILE behind, which makes
-# Bazel fail even when mull-runner exits 0 with 100% score.
-unset TEST_PREMATURE_EXIT_FILE
+# a mutant) leave GoogleTest's TEST_PREMATURE_EXIT_FILE behind, and parallel
+# mutant workers race on Bazel's XML_OUTPUT_FILE (recording killed mutants as
+# XML failures). Unset both so Bazel reports mull-runner's own exit status.
+unset TEST_PREMATURE_EXIT_FILE XML_OUTPUT_FILE
 
 exec "${MULL_RUNNER}" "${ARGS[@]}" "${TEST_BIN}" -- --gtest_fail_fast "$@"

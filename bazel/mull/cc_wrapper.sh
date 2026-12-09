@@ -9,7 +9,7 @@ set -euo pipefail
 SHOULD_MUTATE=0
 for arg in "$@"; do
   case "$arg" in
-    openroad/*_test.cc|openroad/*_test.cpp|openroad/*/test/*|openroad/sta/*)
+    openroad/*_test.cc|openroad/*_test.cpp|openroad/*/test/*|openroad/sta/*|openroad/tst/*)
       ;;
     openroad/*.cc|openroad/*.cpp|openroad/*.cxx|bazel/mull/smoke_math.cc)
       SHOULD_MUTATE=1

@@ -16,6 +16,8 @@ compilerFlags:
 excludePaths:
   - external/.*
   - bazel-out/.*
-  - third_party/.*
+  - third-party/.*
+  - openroad/sta/.*
+  - openroad/tst/.*
   - .*_test\.cc$
   - .*_test\.cpp$
