@@ -304,7 +304,7 @@ TEST(Utl, stream_handler_parallel_gzip_flush)
 
 TEST(Utl, stream_handler_parallel_gzip_compression_levels)
 {
-  // Build > 4 MiB of semi-compressible text so level 9 strictly beats level 1
+  // Build > 4 MiB of compressible text to exercise compression_level forwarding
   // on the parallel path.
   std::string payload;
   payload.reserve(5U << 20);
@@ -316,8 +316,14 @@ TEST(Utl, stream_handler_parallel_gzip_compression_levels)
     payload.push_back((state & 256U) ? '\n' : ' ');
   }
 
+  const char* file_l0 = "test_parallel_l0.bin.gz";
   const char* file_l1 = "test_parallel_l1.bin.gz";
   const char* file_l9 = "test_parallel_l9.bin.gz";
+  {
+    OutStreamHandler sh(file_l0, true, 0, 4);
+    sh.getStream().write(payload.data(),
+                         static_cast<std::streamsize>(payload.size()));
+  }
   {
     OutStreamHandler sh(file_l1, true, 1, 4);
     sh.getStream().write(payload.data(),
@@ -329,16 +335,21 @@ TEST(Utl, stream_handler_parallel_gzip_compression_levels)
                          static_cast<std::streamsize>(payload.size()));
   }
 
-  for (const char* path : {file_l1, file_l9}) {
+  for (const char* path : {file_l0, file_l1, file_l9}) {
     InStreamHandler ish(path, true);
     const std::string contents(
         (std::istreambuf_iterator<char>(ish.getStream())),
         std::istreambuf_iterator<char>());
     EXPECT_EQ(contents, payload);
   }
+  // Compare level 9 against uncompressed level 0 (zlib levels 1-9 may be
+  // remapped in debug builds).
   EXPECT_LT(std::filesystem::file_size(file_l9),
+            std::filesystem::file_size(file_l0));
+  EXPECT_LE(std::filesystem::file_size(file_l9),
             std::filesystem::file_size(file_l1));
 
+  std::filesystem::remove(file_l0);
   std::filesystem::remove(file_l1);
   std::filesystem::remove(file_l9);
 }
