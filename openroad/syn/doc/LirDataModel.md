@@ -1,6 +1,6 @@
 # L-IR Data Model
 
-**L-IR** (`namespace syn::lir`, under `src/syn/src/lir/`) is OpenROAD's word-level, hierarchical intermediate representation for RTL synthesis. It represents a digital design continuously from SystemVerilog elaboration through word-level optimization, operator implementation, bit-blasting, sequential and combinational technology mapping, and export to OpenDB (ODB).
+**L-IR** (`namespace syn::lir`, under `openroad/syn/src/lir/`) is OpenROAD's word-level, hierarchical intermediate representation for RTL synthesis. It represents a digital design continuously from SystemVerilog elaboration through word-level optimization, operator implementation, bit-blasting, sequential and combinational technology mapping, and export to OpenDB (ODB).
 
 This document describes the **data model**: how designs and modules are stored in memory, the semantics of objects, constants, registers, hierarchy, and tri-state nets, the construction and editing APIs, the concurrency model, and the invariants enforced by the structural verifier. Synthesis passes, frontends, and external engine bridges are documented separately.
 
@@ -34,8 +34,8 @@ L-IR is designed to serve as a single synthesis IR inside OpenROAD rather than t
 5. **First-class incremental editing and verification.** In-place edits preserve object IDs, enforce constraint/attribute guards, and are validated by a single structural invariant checker (`checkWellFormed`).
 6. **Tight OpenROAD integration.** Mapped cells and registers bind directly to OpenSTA `sta::LibertyCell` objects, hierarchical naming matches OpenSTA's defaults, and mapped netlists export cleanly to OpenDB.
 
-**Out of scope for the core data model (`src/syn/src/lir/`):**
-* `src/syn/src/lir/` has no dependency on `odb` or optimization passes (`src/syn/src/opt/`).
+**Out of scope for the core data model (`openroad/syn/src/lir/`):**
+* `openroad/syn/src/lir/` has no dependency on `odb` or optimization passes (`openroad/syn/src/opt/`).
 * Timing constraints and arrival/required times stay in OpenSTA (`sta::Sdc`); L-IR stores only the structural attributes and naming metadata that passes must respect.
 * Memory operations (`kMemOut`, `kMemIn`, `kMemRead`, `kMemWrite`) have reserved `Op` enumerators; full memory semantics are deferred.
 * Placement and parasitic data are not stored in the core object records.
@@ -72,7 +72,7 @@ flowchart TB
 * **Cycle-free combinational graph.** Every combinational cycle is cut either by a register pair (`kRegOut` / `kRegIn`) or by a stateless loop-breaker pair (`kLoopOut` / `kLoopIn`).
 * **Two mutation paths.** `ModuleBuilder` constructs or rebuilds a module from scratch in topological order; `Editor` modifies an existing module in place.
 
-### Header Map (`src/syn/src/lir/`)
+### Header Map (`openroad/syn/src/lir/`)
 
 | Header | Role |
 | :--- | :--- |
