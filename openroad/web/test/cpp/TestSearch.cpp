@@ -7,6 +7,7 @@
 #include <functional>
 #include <future>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -18,6 +19,7 @@
 #include "odb/dbTypes.h"
 #include "search.h"
 #include "spdlog/details/log_msg.h"
+#include "spdlog/details/os.h"
 #include "spdlog/sinks/callback_sink.h"
 #include "tst/nangate45_fixture.h"
 #include "utl/Logger.h"
@@ -29,6 +31,8 @@ class SearchTest : public tst::Nangate45Fixture
 {
  protected:
   static constexpr int kDieSize = 100000;
+  // Enough for the builds to fan out on a pool.
+  static constexpr int kThreads = 4;
 
   // Places `count` buffers in a row in `block`.
   odb::PtrSet<odb::dbInst> placeBuffers(odb::dbBlock* block, const int count)
@@ -103,9 +107,31 @@ class SearchTest : public tst::Nangate45Fixture
     return reads;
   }
 
+  // Runs `body` and returns the threads that built the shapes and instances.
+  std::set<size_t> buildThreads(const std::function<void()>& body)
+  {
+    std::set<size_t> threads;
+    const auto sink = std::make_shared<spdlog::sinks::callback_sink_mt>(
+        [&](const spdlog::details::log_msg& msg) {
+          const std::string_view line(msg.payload.data(), msg.payload.size());
+          if (line.find("updateShapes collect") != std::string_view::npos
+              || line.find("updateInsts took") != std::string_view::npos) {
+            threads.insert(msg.thread_id);
+          }
+        });
+    getLogger()->addSink(sink);
+    getLogger()->setDebugLevel(utl::WEB, "timing", 1);
+    getLogger()->setDebugLevel(utl::WEB, "search", 1);
+    body();
+    getLogger()->setDebugLevel(utl::WEB, "search", 0);
+    getLogger()->setDebugLevel(utl::WEB, "timing", 0);
+    getLogger()->removeSink(sink);
+    return threads;
+  }
+
   // eagerInit runs to the end however small the pool is.  One that never
   // returns keeps its thread and its Search, so the test can still fail.
-  void expectEagerInitFinishes(const unsigned threads)
+  void expectEagerInitFinishes(const int threads)
   {
     const auto search = std::make_shared<Search>(getLogger(), threads);
     search->setTopChip(chip_);
@@ -133,7 +159,7 @@ TEST_F(SearchTest, QueryKeepsItsBlockDataAcrossATopChipSwap)
   odb::dbBlock* other = makeChip("other", kBuffers);
   odb::dbBlock* third = makeChip("third", 0);
 
-  Search search(getLogger());
+  Search search(getLogger(), kThreads);
   search.setTopChip(chip_);
 
   std::atomic_bool stop{false};
@@ -160,7 +186,7 @@ TEST_F(SearchTest, QueryKeepsItsBlockDataAcrossATopChipSwap)
 // query to build again, and clients hear of that edit once.
 TEST_F(SearchTest, EditDuringARebuildLeavesTheIndexInvalid)
 {
-  Search search(getLogger());
+  Search search(getLogger(), kThreads);
   search.setTopChip(chip_);
   int notified = 0;
   search.setOnModified([&] { ++notified; });
@@ -184,7 +210,7 @@ TEST_F(SearchTest, EditDuringARebuildLeavesTheIndexInvalid)
 TEST_F(SearchTest, AnEditToAnotherIndexKeepsTheRebuild)
 {
   odb::dbInst* moved = *placeBuffers(block_, 1).begin();
-  Search search(getLogger());
+  Search search(getLogger(), kThreads);
   search.setTopChip(chip_);
 
   EXPECT_EQ(withEditOnShapesRead([&] { search.inDbPostMoveInst(moved); },
@@ -200,7 +226,7 @@ TEST_F(SearchTest, ATopChipSwapDuringARebuildLeavesTheNewTopClean)
   makeStrap();
   odb::dbBlock* other = makeChip("other", 0);
 
-  Search search(getLogger());
+  Search search(getLogger(), kThreads);
   search.setTopChip(chip_);
   std::thread late;
   withEditOnShapesRead(
@@ -223,7 +249,7 @@ TEST_F(SearchTest, ATopChipSwapDuringARebuildLeavesTheNewTopClean)
 TEST_F(SearchTest, ADestroyDuringABuildIsNotServed)
 {
   odb::dbSWire* wire = makeStrap();
-  Search search(getLogger());
+  Search search(getLogger(), kThreads);
   search.setTopChip(chip_);
 
   size_t served = 0;
@@ -250,7 +276,7 @@ struct SBoxesFreedProbe : public odb::dbBlockCallBackObj
 TEST_F(SearchTest, ShapesAreDroppedBeforeTheirBoxesAreFreed)
 {
   odb::dbSWire* wire = makeStrap();
-  Search search(getLogger());
+  Search search(getLogger(), kThreads);
   search.setTopChip(chip_);
   ASSERT_EQ(countStraps(search), 1U);
 
@@ -271,7 +297,7 @@ TEST_F(SearchTest, EditsRaceQueriesWithoutADataRace)
   const odb::PtrSet<odb::dbInst> buffers = placeBuffers(block_, 8);
   odb::dbInst* moved = *buffers.begin();
 
-  Search search(getLogger());
+  Search search(getLogger(), kThreads);
   search.setTopChip(chip_);
 
   std::atomic_bool stop{false};
@@ -310,6 +336,28 @@ TEST_F(SearchTest, EagerInitFinishesOnAPoolOfZeroThreads)
   placeBuffers(block_, 4);
   odb::dbFill::create(block_, false, 0, metal1(), 0, 0, 100, 100);
   expectEagerInitFinishes(0);
+}
+
+// With one thread, every build runs on the thread that asked for it.
+TEST_F(SearchTest, OneThreadBuildsOnTheCaller)
+{
+  placeBuffers(block_, 4);
+  Search search(getLogger(), 1);
+  search.setTopChip(chip_);
+
+  const std::set<size_t> caller{spdlog::details::os::thread_id()};
+  EXPECT_EQ(buildThreads([&] { search.eagerInit(block_); }), caller);
+}
+
+TEST_F(SearchTest, SetThreadCountAppliesToLaterBuilds)
+{
+  placeBuffers(block_, 4);
+  Search search(getLogger(), kThreads);
+  search.setTopChip(chip_);
+  search.setThreadCount(1);
+
+  const std::set<size_t> caller{spdlog::details::os::thread_id()};
+  EXPECT_EQ(buildThreads([&] { search.eagerInit(block_); }), caller);
 }
 
 }  // namespace

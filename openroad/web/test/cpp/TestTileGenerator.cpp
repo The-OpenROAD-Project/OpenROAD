@@ -24,14 +24,19 @@
 #include "boost/json/parse.hpp"
 #include "boost/json/serialize.hpp"
 #include "color.h"
+#include "db_sta/dbSta.hh"
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "spdlog/details/log_msg.h"
+#include "spdlog/details/os.h"
+#include "spdlog/sinks/callback_sink.h"
 #include "third-party/lodepng/lodepng.h"
 #include "tile_generator.h"
 #include "timing_report.h"
 #include "tst/nangate45_fixture.h"
+#include "utl/Logger.h"
 #include "web/heatMap.h"
 
 namespace web {
@@ -2048,6 +2053,37 @@ TEST_F(TileGeneratorTest, ModuleOverlayColorsByNameGroupMapping)
       << "the instance mapped to group " << kGroupA << " was not colored";
   EXPECT_GT(countPixelsOfColor(pixels, blue), 0u)
       << "the instance mapped to group " << kGroupB << " was not colored";
+}
+
+// The thread count set on the generator reaches its spatial index: with one
+// thread, every build runs on the thread that asked for it.
+TEST_F(TileGeneratorTest, SearchFollowsTheThreadCount)
+{
+  placeInst("BUF_X16", "b0", 0, 0);
+  // The generator starts from the timer's thread count.
+  getSta()->setThreadCount(4);
+  TileGenerator gen(getDb(), getSta(), getLogger());
+  gen.setThreadCount(1);
+
+  std::set<size_t> threads;
+  const auto sink = std::make_shared<spdlog::sinks::callback_sink_mt>(
+      [&](const spdlog::details::log_msg& msg) {
+        const std::string_view line(msg.payload.data(), msg.payload.size());
+        if (line.find("updateShapes collect") != std::string_view::npos
+            || line.find("updateInsts took") != std::string_view::npos) {
+          threads.insert(msg.thread_id);
+        }
+      });
+  getLogger()->addSink(sink);
+  getLogger()->setDebugLevel(utl::WEB, "timing", 1);
+  getLogger()->setDebugLevel(utl::WEB, "search", 1);
+  gen.eagerInit();
+  getLogger()->setDebugLevel(utl::WEB, "search", 0);
+  getLogger()->setDebugLevel(utl::WEB, "timing", 0);
+  getLogger()->removeSink(sink);
+
+  const std::set<size_t> caller{spdlog::details::os::thread_id()};
+  EXPECT_EQ(threads, caller);
 }
 
 // The default palette of a flat design is keyed by name group, so building it

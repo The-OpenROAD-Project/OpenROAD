@@ -3,15 +3,13 @@
 
 #include "search.h"
 
-#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
-#include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <future>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -28,38 +26,47 @@
 #include "odb/geom.h"
 #include "tile_generator.h"
 #include "utl/Logger.h"
+#include "utl/ThreadPool.h"
 
 namespace web {
 
-// CountdownLatch replacement for compilers that lack <latch> (e.g. GCC 10).
-class CountdownLatch
+namespace {
+
+// One thread means the caller's own: a pool without workers runs each task as
+// it is submitted.
+size_t poolWorkers(const int threads)
 {
- public:
-  explicit CountdownLatch(int count) : count_(count) {}
+  return threads > 1 ? static_cast<size_t>(threads) : 0;
+}
 
-  void count_down()
-  {
-    std::unique_lock<std::mutex> lock(mu_);
-    if (--count_ <= 0) {
-      cv_.notify_all();
-    }
-  }
-
-  void wait()
-  {
-    std::unique_lock<std::mutex> lock(mu_);
-    cv_.wait(lock, [this] { return count_ <= 0; });
-  }
-
- private:
-  std::mutex mu_;
-  std::condition_variable cv_;
-  int count_;
-};
-
-Search::Search(utl::Logger* logger, const unsigned threads)
-    : logger_(logger), pool_(std::max(1U, threads))
+// Runs every one of `builds` on `pool` and returns once all have finished.
+void runAll(utl::ThreadPool& pool,
+            const std::vector<std::function<void()>>& builds)
 {
+  pool.parallelFor(builds, [](const std::function<void()>& build) { build(); });
+}
+
+}  // namespace
+
+Search::Search(utl::Logger* logger, const int threads)
+    : logger_(logger),
+      pool_(std::make_shared<utl::ThreadPool>(poolWorkers(threads)))
+{
+}
+
+void Search::setThreadCount(const int threads)
+{
+  const size_t workers = poolWorkers(threads);
+  const std::scoped_lock lock(pool_mutex_);
+  if (pool_->threadCount() != workers) {
+    pool_ = std::make_shared<utl::ThreadPool>(workers);
+  }
+}
+
+std::shared_ptr<utl::ThreadPool> Search::threadPool() const
+{
+  const std::scoped_lock lock(pool_mutex_);
+  return pool_;
 }
 
 Search::~Search()
@@ -494,22 +501,26 @@ void Search::eagerInit(odb::dbBlock* block)
   const std::shared_ptr<BlockData> entry = getData(block);
   BlockData& data = *entry;
 
-  // Off pool_: shapes, fills and obstructions post their per-layer trees to it,
-  // and a task on pool_ must not wait on pool_.
-  auto build = [&](auto update) {
-    return std::async(std::launch::async, [this, update, block, &data] {
-      (this->*update)(block, data);
-    });
+  // Only builds that never wait on the pool run on it: a pool task blocked on
+  // an index lock held by a thread waiting on the pool would deadlock.
+  const std::shared_ptr<utl::ThreadPool> pool = threadPool();
+  std::array<utl::ThreadPoolFuture<void>, 3> builds{
+      pool->submit([this, block, &data] { updateInsts(block, data); }),
+      pool->submit([this, block, &data] { updateBlockages(block, data); }),
+      pool->submit([this, block, &data] { updateRows(block, data); }),
   };
-  std::array<std::future<void>, 6> builds{
-      build(&Search::updateShapes),
-      build(&Search::updateFills),
-      build(&Search::updateInsts),
-      build(&Search::updateBlockages),
-      build(&Search::updateObstructions),
-      build(&Search::updateRows),
-  };
-  for (std::future<void>& done : builds) {
+  try {
+    updateShapes(block, data);
+    updateFills(block, data);
+    updateObstructions(block, data);
+  } catch (...) {
+    // The builds on the pool still use `data`.
+    for (utl::ThreadPoolFuture<void>& done : builds) {
+      done.wait();
+    }
+    throw;
+  }
+  for (utl::ThreadPoolFuture<void>& done : builds) {
     done.get();
   }
 
@@ -687,32 +698,26 @@ void Search::updateShapes(odb::dbBlock* block, BlockData& data)
   }
 
   // Build R-trees in parallel — one pool task per layer per map.
-  const auto num_tasks
-      = snet_shapes.size() + snet_net_via_shapes.size() + net_shapes.size();
-  CountdownLatch rtree_done(num_tasks);
-
+  std::vector<std::function<void()>> trees;
   for (auto& [layer, layer_shapes] : snet_shapes) {
-    boost::asio::post(pool_, [&data, layer, &layer_shapes, &rtree_done] {
+    trees.emplace_back([&data, layer, &layer_shapes] {
       data.snet_shapes[layer] = RtreeSNetShapes<odb::dbNet*>(
           layer_shapes.begin(), layer_shapes.end());
-      rtree_done.count_down();
     });
   }
   for (auto& [layer, layer_shapes] : snet_net_via_shapes) {
-    boost::asio::post(pool_, [&data, layer, &layer_shapes, &rtree_done] {
+    trees.emplace_back([&data, layer, &layer_shapes] {
       data.snet_via_shapes[layer] = RtreeSNetDBoxShapes<odb::dbNet*>(
           layer_shapes.begin(), layer_shapes.end());
-      rtree_done.count_down();
     });
   }
   for (auto& [layer, layer_shapes] : net_shapes) {
-    boost::asio::post(pool_, [&data, layer, &layer_shapes, &rtree_done] {
+    trees.emplace_back([&data, layer, &layer_shapes] {
       data.box_shapes[layer] = RtreeRoutingShapes<odb::dbNet*>(
           layer_shapes.begin(), layer_shapes.end());
-      rtree_done.count_down();
     });
   }
-  rtree_done.wait();
+  runAll(*threadPool(), trees);
 
   const auto t_rtree = std::chrono::steady_clock::now();
 
@@ -727,7 +732,7 @@ void Search::updateShapes(odb::dbBlock* block, BlockData& data)
              1,
              "updateShapes rtree took {}ms ({} tasks)",
              rtree_ms,
-             num_tasks);
+             trees.size());
 
   const auto total_ms
       = std::chrono::duration_cast<std::chrono::milliseconds>(t_rtree - t0)
@@ -762,14 +767,13 @@ void Search::updateFills(odb::dbBlock* block, BlockData& data)
   for (const auto& [layer, _] : fills) {
     data.fills[layer];
   }
-  CountdownLatch done(fills.size());
+  std::vector<std::function<void()>> trees;
   for (auto& [layer, layer_fill] : fills) {
-    boost::asio::post(pool_, [&data, layer, &layer_fill, &done] {
+    trees.emplace_back([&data, layer, &layer_fill] {
       data.fills[layer] = RtreeFill(layer_fill.begin(), layer_fill.end());
-      done.count_down();
     });
   }
-  done.wait();
+  runAll(*threadPool(), trees);
 
   finishBuild(data.fills_index, *start, lock, clear_trees);
 
@@ -887,15 +891,14 @@ void Search::updateObstructions(odb::dbBlock* block, BlockData& data)
   for (const auto& [layer, _] : obstructions) {
     data.obstructions[layer];
   }
-  CountdownLatch done(obstructions.size());
+  std::vector<std::function<void()>> trees;
   for (auto& [layer, layer_obs] : obstructions) {
-    boost::asio::post(pool_, [&data, layer, &layer_obs, &done] {
+    trees.emplace_back([&data, layer, &layer_obs] {
       data.obstructions[layer]
           = RtreeRect<odb::dbObstruction*>(layer_obs.begin(), layer_obs.end());
-      done.count_down();
     });
   }
-  done.wait();
+  runAll(*threadPool(), trees);
 
   finishBuild(data.obstructions_index, *start, lock, clear_trees);
 

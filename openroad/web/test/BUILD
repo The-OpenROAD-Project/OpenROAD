@@ -545,8 +545,10 @@ cc_test(
         "//test:nangate45_data",
     ],
     deps = [
+        "//openroad/dbSta",
         "//openroad/odb/src/db",
         "//openroad/tst:nangate45_fixture",
+        "//openroad/utl",
         "//openroad/web",
         "//openroad/web:color",
         "//openroad/web:core",
@@ -554,6 +556,7 @@ cc_test(
         "@boost.json",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@spdlog",
     ],
 )
 

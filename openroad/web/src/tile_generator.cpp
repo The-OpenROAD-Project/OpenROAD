@@ -1730,7 +1730,7 @@ TileGenerator::TileGenerator(odb::dbDatabase* db,
     : db_(db),
       sta_(sta),
       logger_(logger),
-      search_(std::make_unique<Search>(logger))
+      search_(std::make_unique<Search>(logger, effectiveThreadCount()))
 {
   odb::dbChip* chip = db_->getChip();
   if (chip) {
@@ -1744,6 +1744,20 @@ TileGenerator::TileGenerator(odb::dbDatabase* db,
 }
 
 TileGenerator::~TileGenerator() = default;
+
+void TileGenerator::setThreadCount(const int num_threads)
+{
+  num_threads_ = num_threads;
+  search_->setThreadCount(effectiveThreadCount());
+}
+
+int TileGenerator::effectiveThreadCount() const
+{
+  if (num_threads_ > 0) {
+    return num_threads_;
+  }
+  return sta_ ? sta_->threadCount() : 1;
+}
 
 void TileGenerator::eagerInit()
 {
@@ -6800,8 +6814,7 @@ std::vector<unsigned char> TileGenerator::renderImageBuffer(
 
   // Render each tile.  Each (tx, ty) tile maps to a disjoint rectangle of
   // `output`, so tiles render concurrently without locking.
-  const int num_threads
-      = num_threads_ > 0 ? num_threads_ : (sta_ ? sta_->threadCount() : 1);
+  const int num_threads = effectiveThreadCount();
   std::unique_ptr<utl::ThreadPool> thread_pool;
   if (num_threads > 1 && total_tiles > 1) {
     thread_pool = std::make_unique<utl::ThreadPool>(num_threads);

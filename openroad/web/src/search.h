@@ -14,14 +14,12 @@
 #include <set>
 #include <shared_mutex>
 #include <string>
-#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
 
-#include "boost/asio/post.hpp"
-#include "boost/asio/thread_pool.hpp"
 #include "odb/PtrSetMap.h"
+#include "utl/ThreadPool.h"
 
 namespace utl {
 class Logger;
@@ -137,10 +135,14 @@ class Search : public odb::dbBlockCallBackObj
   using BlockageRange = std::vector<odb::dbBlockage*>;
   using RowRange = std::vector<RectValue<odb::dbRow*>>;
 
-  // `threads` sizes the pool that builds the R-trees.
-  explicit Search(utl::Logger* logger,
-                  unsigned threads = std::thread::hardware_concurrency());
+  // `threads` is the number of threads that build the R-trees; see
+  // setThreadCount().
+  Search(utl::Logger* logger, int threads);
   ~Search() override;
+
+  // Builds started after this use `threads`; one or fewer means the calling
+  // thread only.
+  void setThreadCount(int threads);
 
   // Pre-build all R-tree indices in parallel.
   void eagerInit(odb::dbBlock* block);
@@ -448,6 +450,9 @@ class Search : public odb::dbBlockCallBackObj
   // The entry of a block outside the top chip, made if missing.  Needs
   // child_block_data_mutex_ held exclusively.
   std::shared_ptr<BlockData>& childData(odb::dbBlock* block);
+  // The pool to fan out on.  The copy stays usable if setThreadCount() swaps
+  // the pool meanwhile.
+  std::shared_ptr<utl::ThreadPool> threadPool() const;
 
   utl::Logger* logger_;
   // Read by getData() without a lock; written under child_block_data_mutex_.
@@ -509,9 +514,11 @@ class Search : public odb::dbBlockCallBackObj
   odb::PtrMap<odb::dbBlock, std::shared_ptr<BlockData>> child_block_data_;
   BlockData top_block_data_{nullptr};
 
+  // Guards pool_, which setThreadCount() swaps.
+  mutable std::mutex pool_mutex_;
   // Last, so it is destroyed first: its threads are joined before the
   // BlockData their tasks write goes away.
-  boost::asio::thread_pool pool_;
+  std::shared_ptr<utl::ThreadPool> pool_;
 };
 
 }  // namespace web
