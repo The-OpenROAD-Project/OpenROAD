@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <initializer_list>
 #include <limits>
 #include <map>
 #include <memory>
@@ -121,6 +122,21 @@ void reconnectIterm(dbITerm* tray_iterm, dbNet* net, odb::dbModNet* mod_net)
   } else if (mod_net) {
     tray_iterm->connect(mod_net);
   }
+}
+
+// Returns the state port that an output's function reads (IQ for "IQ" or
+// "!IQ"), or nullptr when the function is not a single, optionally inverted,
+// port.
+const sta::LibertyPort* outputStatePort(const sta::LibertyPort* port)
+{
+  const sta::FuncExpr* func = port->function();
+  if (func && func->op() == sta::FuncExpr::Op::not_) {
+    func = func->left();
+  }
+  if (func && func->op() == sta::FuncExpr::Op::port) {
+    return func->port();
+  }
+  return nullptr;
 }
 
 }  // namespace
@@ -280,6 +296,8 @@ MBFF::DataToOutputsMap MBFF::GetPinMapping(dbInst* tray)
   std::vector<const sta::LibertyPort*> d_pins;
   std::vector<const sta::LibertyPort*> q_pins;
   std::vector<const sta::LibertyPort*> qn_pins;
+  // Each sequential's state ports (IQ and IQN), mapped to its D pin.
+  std::map<const sta::LibertyPort*, const sta::LibertyPort*> state_to_d;
 
   // adds the input (D) pins
   for (const sta::Sequential& seq : lib_cell->sequentials()) {
@@ -293,12 +311,20 @@ MBFF::DataToOutputsMap MBFF::GetPinMapping(dbInst* tray)
         dbITerm* iterm = tray->getITerm(mterm);
         if (iterm && network_->isDPin(iterm)) {
           d_pins.push_back(port);
+          for (const sta::LibertyPort* state :
+               {seq.output(), seq.outputInv()}) {
+            if (state) {
+              state_to_d[state] = port;
+            }
+          }
         }
       }
     }
   }
 
   // all output pins are Q pins
+  DataToOutputsMap traced;
+  bool all_traced = true;
   while (port_itr.hasNext()) {
     const sta::LibertyPort* port = port_itr.next();
     if (port->isBus() || port->isBundle()) {
@@ -313,14 +339,35 @@ MBFF::DataToOutputsMap MBFF::GetPinMapping(dbInst* tray)
     if (port->direction()->isOutput()) {
       dbMTerm* mterm = network_->staToDb(port);
       dbITerm* iterm = tray->getITerm(mterm);
-      if (network_->isInvertingQPin(iterm)) {
+      const bool inverting = network_->isInvertingQPin(iterm);
+      if (inverting) {
         qn_pins.push_back(port);
       } else {
         q_pins.push_back(port);
       }
+
+      // Pair the output with the D pin of the state it reads. Port order
+      // alone can't be trusted: a bundle's members may list Q1 before Q0.
+      const auto it = state_to_d.find(outputStatePort(port));
+      if (it == state_to_d.end()) {
+        all_traced = false;
+        continue;
+      }
+      FlopOutputs& outputs = traced[it->second];
+      if (inverting) {
+        outputs.qn = port;
+      } else {
+        outputs.q = port;
+      }
     }
   }
 
+  if (all_traced && traced.size() == d_pins.size()) {
+    return traced;
+  }
+
+  // Fall back to pairing by position when an output's function doesn't name
+  // a sequential's state port.
   DataToOutputsMap ret;
   if (!q_pins.empty() && !qn_pins.empty()) {
     for (size_t i = 0; i < d_pins.size(); i++) {

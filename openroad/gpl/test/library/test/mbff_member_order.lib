@@ -1,0 +1,79 @@
+/* A 2-bit flop whose output bundle lists its members as (Q1, Q0). Each bit
+   has its own state (B0 samples D0, B1 samples D1) and its own output
+   function (Q0 = B0, Q1 = B1), so D0 must pair with Q0 whatever the member
+   order. */
+library (mbff_member_order) {
+  delay_model : table_lookup ;
+  nom_process : 1 ;
+  nom_temperature : 100 ;
+  nom_voltage : 1.000 ;
+
+  voltage_map (VDD, 1.0);
+  voltage_map (VSS, 0);
+
+  capacitive_load_unit (1,pf ) ;
+  voltage_unit : "1V" ;
+  current_unit : "1mA" ;
+  time_unit : "1ns" ;
+  pulling_resistance_unit : "1kohm";
+
+  slew_lower_threshold_pct_rise :  30.00
+  slew_upper_threshold_pct_rise :  70.00
+  slew_derate_from_library :  0.50
+  input_threshold_pct_fall :  50.00
+  output_threshold_pct_fall :  50.00
+  input_threshold_pct_rise :  50.00
+  output_threshold_pct_rise :  50.00
+  slew_lower_threshold_pct_fall :  30.00
+  slew_upper_threshold_pct_fall :  70.00
+
+  cell (MBFF2QR) {
+    area : 0.5000;
+
+    pg_pin (VDD) {
+      pg_type : primary_power;
+      voltage_name : "VDD";
+    }
+    pg_pin (VSS) {
+      pg_type : primary_ground;
+      voltage_name : "VSS";
+    }
+
+    ff (B0,B0N) {
+      clocked_on : "CP";
+      next_state : "D0";
+    }
+    ff (B1,B1N) {
+      clocked_on : "CP";
+      next_state : "D1";
+    }
+
+    pin (CP) {
+      direction : "input";
+      clock : true;
+      capacitance : 0.002;
+    }
+    pin (D0) {
+      direction : "input";
+      nextstate_type : "data";
+      capacitance : 0.002;
+    }
+    pin (D1) {
+      direction : "input";
+      nextstate_type : "data";
+      capacitance : 0.002;
+    }
+
+    bundle (Q) {
+      members (Q1, Q0);
+      direction : "output";
+
+      pin (Q0) {
+        function : "B0";
+      }
+      pin (Q1) {
+        function : "B1";
+      }
+    }
+  }
+}

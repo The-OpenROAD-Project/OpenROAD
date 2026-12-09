@@ -229,6 +229,8 @@ cc_test(
     name = "mbff_test",
     srcs = ["mbff_test.cpp"],
     data = [
+        "library/test/mbff_member_order.lef",
+        "library/test/mbff_member_order.lib",
         "library/test/test0.lef",
         "library/test/test0.lib",
     ],
