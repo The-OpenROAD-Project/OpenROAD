@@ -473,6 +473,7 @@ test_suite(
         "//openroad/odb/test/cpp:TestGuide",
         "//openroad/odb/test/cpp:TestJournal",
         "//openroad/odb/test/cpp:TestLef58Properties",
+        "//openroad/odb/test/cpp:TestLefDefUnusedCallbacks",
         "//openroad/odb/test/cpp:TestLefIn",
         "//openroad/odb/test/cpp:TestMaster",
         "//openroad/odb/test/cpp:TestModule",
