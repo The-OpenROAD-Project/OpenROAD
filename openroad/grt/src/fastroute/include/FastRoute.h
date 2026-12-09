@@ -796,6 +796,17 @@ class FastRouteCore
                         int16_t& bot_pin_l,
                         int16_t& top_pin_l);
   int threeDVIA();
+  struct LayerAssignScratch
+  {
+    std::vector<int64_t> grid_d;
+    std::vector<int> via_link;
+    std::vector<int> layer_grid;
+    std::vector<int> wire_cost;
+    std::array<std::vector<int>, 3> res_via_cost;
+    int res_via_layers = 0;
+  };
+  static void propagateViaLinear(int n_layers, int step, int64_t* d, int* vl);
+  void initResViaTables(LayerAssignScratch& scratch);
   void fixEdgeAssignment(int& net_layer,
                          const multi_array<Edge3D, 3>& edges_3D,
                          int x,
@@ -804,9 +815,12 @@ class FastRouteCore
                          int l,
                          bool horizontal,
                          int& best_cost,
-                         multi_array<int, 2>& layer_grid,
+                         std::vector<int>& layer_grid,
                          int net_cost);
-  void assignEdge(int netID, int edgeID, bool processDIR);
+  void assignEdge(int netID,
+                  int edgeID,
+                  bool processDIR,
+                  LayerAssignScratch* s = nullptr);
   void recoverEdge(int netID, int edgeID);
   void layerAssignmentV4();
   void netpinOrderInc();
