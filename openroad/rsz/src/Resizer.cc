@@ -5949,7 +5949,7 @@ void Resizer::repairPower(const double setup_margin,
   budget_counts.count(*this);
   reportVtBudgets(*this, budget_counts, true);
 
-  logger_->info(RSZ, 3262, "Runtime: {:.2f}s", timer.elapsed());
+  logger_->info(RSZ, 508, "Runtime: {:.2f}s", timer.elapsed());
   // The swaps invalidate the activities, and propagating them again is slow
   // on large designs.
   if (verbose) {
