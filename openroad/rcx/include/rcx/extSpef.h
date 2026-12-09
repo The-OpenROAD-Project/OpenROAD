@@ -244,7 +244,6 @@ class extSpef
   void resetExtIds(uint32_t rit);
   uint32_t endNet(odb::dbNet* net, uint32_t resCnt);
   uint32_t sortRSegs();
-  bool getFirstShape(odb::dbNet* net, odb::dbShape& s);
   uint32_t getNetLW(odb::dbNet* net, uint32_t& w);
   bool mkCapStats(odb::dbNet* net);
   void collectDbCCap(odb::dbNet* net);
@@ -337,10 +336,10 @@ class extSpef
     C_ON
   };
 
-  char _inFile[1024];
-  FILE* _inFP;
+  char _inFile[1024]{};
+  FILE* _inFP = nullptr;
 
-  char _outFile[1024];
+  char _outFile[1024]{};
   FILE* _outFP = nullptr;
 
   Parser* _parser = nullptr;
@@ -349,9 +348,9 @@ class extSpef
   Parser* _nodeCoordParser = nullptr;
   uint32_t _tmpNetSpefId = 0;
 
-  odb::dbTech* _tech;
-  odb::dbBlock* _block;
-  odb::dbBlock* _cornerBlock;
+  odb::dbTech* _tech = nullptr;
+  odb::dbBlock* _block = nullptr;
+  odb::dbBlock* _cornerBlock = nullptr;
   bool _useBaseCornerRc = false;
   uint32_t _blockId = 0;
 
@@ -359,7 +358,7 @@ class extSpef
   ScaleFactors scale_factors_;
 
   uint32_t _cornerCnt = 0;
-  uint32_t _cornersPerBlock;
+  uint32_t _cornersPerBlock = 0;
 
   bool _extracted = false;
 
@@ -370,31 +369,31 @@ class extSpef
   Array1D<double*>* _btermCapTable = nullptr;
   Array1D<double*>* _itermCapTable = nullptr;
 
-  const char* _spefName;
-  uint32_t _maxMapId;
+  const char* _spefName = nullptr;
+  uint32_t _maxMapId = 0;
   Array1D<uint32_t>* _idMapTable;
   Array1D<const char*>* _nameMapTable = nullptr;
   uint32_t _lastNameMapIndex = 0;
 
-  uint32_t _cCnt;
-  uint32_t _rCnt;
+  uint32_t _cCnt = 0;
+  uint32_t _rCnt = 0;
 
   bool _partial = false;
-  bool _btermFound;
+  bool _btermFound = false;
 
   bool _noBackSlash = false;
 
   uint32_t _baseNameMap = 0;
-  uint32_t _firstCapNode;
+  uint32_t _firstCapNode = 0;
 
   bool _preserveCapValues = false;
   bool _symmetricCCcaps = true;
 
   bool _testParsing = false;
 
-  uint32_t _tnetCnt;
+  uint32_t _tnetCnt = 0;
 
-  bool _wOnlyClock;
+  bool _wOnlyClock = false;
   bool _wConn = false;
   bool _wCap = false;
   bool _wOnlyCCcap = false;
@@ -408,59 +407,59 @@ class extSpef
   bool _rCap = false;
   bool _rOnlyCCcap = false;
   bool _rRes = false;
-  bool _mMap;
-  bool _noNameMap;
-  bool _noPorts;
-  bool _keep_loaded_corner;
-  char _mMapName[2000];
-  char _nDvdName[2000];
+  bool _mMap = false;
+  bool _noNameMap = false;
+  bool _noPorts = false;
+  bool _keep_loaded_corner = false;
+  char _mMapName[2000]{};
+  char _nDvdName[2000]{};
   bool _inputNet = false;
 
-  NameTable* _notFoundInst;
+  NameTable* _notFoundInst = nullptr;
   NameTable* _nodeHashTable = nullptr;
   uint32_t _tmpCapId = 1;
-  char _tmpBuff1[1024];
-  char _tmpBuff2[1024];
+  char _tmpBuff1[1024]{};
+  char _tmpBuff2[1024]{};
 
   uint32_t _gndCapCnt = 0;
   uint32_t _ccCapCnt = 0;
   uint32_t _resCnt = 0;
   bool _statsOnly = false;
 
-  uint32_t _maxNetNode;
-  uint32_t _minNetNode;
+  uint32_t _maxNetNode = 0;
+  uint32_t _minNetNode = 0;
 
   bool _gzipFlag = false;
   bool _stopAfterNameMap = false;
-  float _upperCalibLimit;
-  float _lowerCalibLimit;
+  float _upperCalibLimit = 0;
+  float _lowerCalibLimit = 0;
   bool _calib = false;
   bool _diff = false;
   bool _match = false;
-  odb::dbNet* _d_corner_net;
-  odb::dbNet* _d_net;
-  uint32_t _unmatchedSpefNet;
-  uint32_t _unmatchedSpefInst;
+  odb::dbNet* _d_corner_net = nullptr;
+  odb::dbNet* _d_net = nullptr;
+  uint32_t _unmatchedSpefNet = 0;
+  uint32_t _unmatchedSpefInst = 0;
   FILE* _diffLogFP = nullptr;
   FILE* _diffOutFP = nullptr;
-  uint32_t _diffLogCnt;
-  double _upperThres;
-  double _lowerThres;
+  uint32_t _diffLogCnt = 0;
+  double _upperThres = 0;
+  double _lowerThres = 0;
 
-  double _netCCapTable[10];
-  double _netGndCapTable[10];
-  double _netResTable[10];
+  double _netCCapTable[10]{};
+  double _netGndCapTable[10]{};
+  double _netResTable[10]{};
 
   bool _stopBeforeDnets = false;
-  double _cc_thres;
-  bool _cc_thres_flag;
+  double _cc_thres = 0;
+  bool _cc_thres_flag = false;
   uint32_t _cc_break_cnt = 0;
   uint32_t _cc_merge_cnt = 0;
   uint32_t _cc_app_print_limit = 0;
-  int _appcnt[16];
+  int _appcnt[16]{};
   Array1D<int>* _ccidmap = nullptr;
 
-  uint32_t _dbCorner;
+  uint32_t _dbCorner = 0;
   const char* _tmpNetName = nullptr;
   char* _netSubWord = nullptr;
   char* _netExcludeSubWord = nullptr;
@@ -479,23 +478,23 @@ class extSpef
   Array1D<int>* _y2CoordTable = nullptr;
   Array1D<uint32_t>* _levelTable = nullptr;
   Array1D<uint32_t>* _idTable = nullptr;
-  double _lengthUnit;
-  double _nodeCoordFactor;
+  double _lengthUnit = 0;
+  double _nodeCoordFactor = 0;
   bool _doSortRSeg = true;
   COORD_TYPE _readingNodeCoordsInput;
   COORD_TYPE _readingNodeCoords = C_NONE;
   COORD_TYPE _writingNodeCoords = C_NONE;
 
-  int _fixloop;
-  uint32_t _breakLoopNet;
-  uint32_t _loopNet;
-  uint32_t _bigLoop;
-  uint32_t _multipleLoop;
-  uint32_t _srii;
+  int _fixloop = 0;
+  uint32_t _breakLoopNet = 0;
+  uint32_t _loopNet = 0;
+  uint32_t _bigLoop = 0;
+  uint32_t _multipleLoop = 0;
+  uint32_t _srii = 0;
   Array1D<uint32_t>* _srsegi;
   Array1D<odb::dbRSeg*>* _nrseg;
   Array1D<Array1D<int>*>* _hcnrc;
-  uint32_t _rsegCnt;
+  uint32_t _rsegCnt = 0;
 
   bool _readAllCorners = false;
   int _in_spef_corner = -1;
@@ -503,29 +502,29 @@ class extSpef
   uint32_t _childBlockInstBaseMap = 0;
   uint32_t _childBlockNetBaseMap = 0;
 
-  utl::Logger* logger_;
+  utl::Logger* logger_ = nullptr;
 
  public:
   bool _addRepeatedCapValue = true;
   bool _noCapNumCollapse = false;
   FILE* _capNodeFile = nullptr;
-  int _db_calibbase_corner;
+  int _db_calibbase_corner = 0;
   int _db_ext_corner = -1;
   int _active_corner_cnt = 0;
-  int _active_corner_number[32];
-  bool _writeNameMap;
-  bool _moreToRead;
+  int _active_corner_number[32]{};
+  bool _writeNameMap = false;
+  bool _moreToRead = false;
   bool _termJxy = false;
   bool _incrPlusCcNets = false;
-  odb::dbBTerm* _ccbterm1;
-  odb::dbBTerm* _ccbterm2;
-  odb::dbITerm* _cciterm1;
-  odb::dbITerm* _cciterm2;
+  odb::dbBTerm* _ccbterm1 = nullptr;
+  odb::dbBTerm* _ccbterm2 = nullptr;
+  odb::dbITerm* _cciterm1 = nullptr;
+  odb::dbITerm* _cciterm2 = nullptr;
   char* _bufString = nullptr;
-  char* _msgBuf1;
-  char* _msgBuf2;
+  char* _msgBuf1 = nullptr;
+  char* _msgBuf2 = nullptr;
 
-  extMain* _ext;
+  extMain* _ext = nullptr;
 };
 
 }  // namespace rcx

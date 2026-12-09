@@ -345,6 +345,17 @@ cc_test(
 )
 
 cc_test(
+    name = "TestRebuildInPlace",
+    srcs = ["TestRebuildInPlace.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/test/cpp/helper",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestShapeDestroy",
     srcs = ["TestShapeDestroy.cpp"],
     deps = [
