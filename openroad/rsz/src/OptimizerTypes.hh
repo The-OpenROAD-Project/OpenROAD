@@ -240,6 +240,7 @@ struct OppositeRfArc
   const sta::TimingArc* ref_arc{nullptr};
   float input_slew{0.0f};
   float current_model_delay{0.0f};
+  float current_model_slew{0.0f};
 };
 
 // Snapshot of one timing stage's electrical state needed for table-model delay
@@ -622,6 +623,15 @@ struct TargetEvaluation
   MoveCandidate& bestCandidate() const { return *best_candidate; }
 };
 
+// The setup and hold WS and TNS a repair_power batch keeps.
+struct TimingContract
+{
+  sta::Slack setup_ws{0.0f};
+  sta::Slack setup_tns{0.0f};
+  sta::Slack hold_ws{0.0f};
+  sta::Slack hold_tns{0.0f};
+};
+
 // === Run configuration ======================================================
 
 // Full repair_setup run configuration captured from the Tcl/API entry point
@@ -635,6 +645,19 @@ struct TargetEvaluation
 struct OptimizerRunConfig
 {
   double setup_slack_margin{0.0};
+  // repair_power only.
+  double hold_slack_margin{0.0};
+  bool repair_power{false};
+  std::shared_ptr<const TimingContract> power_entry_contract;
+  // The -vt_budget runs went past the setup contract: keep only the entry
+  // hold contract.
+  bool vt_budget_relaxed_setup{false};
+  std::vector<VtBudget> vt_budgets;
+  // Bring the budgets down instead of saving power, every endpoint allowed
+  // to fall to vt_budget_ws when set.
+  bool vt_budget_run{false};
+  std::optional<float> vt_budget_ws;
+
   double repair_tns_end_percent{1.0};
   int max_iterations{0};
   int max_passes{100};

@@ -64,10 +64,7 @@ class SetupParallelEvalPolicy : public OptimizationPolicy
                                       sta::Slack best_wns,
                                       sta::Slack wns_tolerance);
 
- private:
-  // The unit tests (TestResizerMt) reach the internals through this peer.
-  friend class ResizerTestPeer;
-
+ protected:
   // === Batch types ==========================================================
   // The violating endpoints this batch draws from and its move cap.
   struct BatchScope
@@ -89,6 +86,92 @@ class SetupParallelEvalPolicy : public OptimizationPolicy
     std::vector<Target*> adopt(std::vector<Target> chunk);
     void append(std::vector<TargetEvaluation> chunk_evaluations);
   };
+
+  // A cell swap of the current batch with the cell and location it replaced,
+  // so a salvage can revert single moves inside the open journal.
+  struct SwapRecord
+  {
+    MoveCandidate* candidate{nullptr};
+    sta::Instance* inst{nullptr};
+    const sta::LibertyCell* before_cell{nullptr};
+    int x{0};
+    int y{0};
+    MoveResult result{};
+    bool reverted{false};
+  };
+
+  // === Subclass hooks =======================================================
+  // start() step: choose the move set from -sequence.
+  virtual void selectMoveSequence();
+  void buildMoveGenerators(const std::vector<MoveType>& move_types,
+                           const GeneratorContext& context) override;
+  // Collects this batch's target endpoints and returns how many to evaluate;
+  // sets failing_endpoint_count for stall/profiling telemetry.
+  virtual size_t collectBatchEndpoints(size_t& failing_endpoint_count);
+  // Optionally narrows or records the effective batch cap.
+  virtual int adjustBatchCap(int batch_cap) { return batch_cap; }
+  // The cone weights while the saved batches stall WNS; one analysis serves
+  // several batches, and a pause starts the next one fresh.
+  virtual void analyzeBottlenecks(const BatchScope& scope);
+  // The path-driver targets of the violating endpoints [begin, end);
+  // visited_pins dedups drivers across chunks.
+  virtual std::vector<Target> collectTargets(
+      size_t begin_endpoint,
+      size_t end_endpoint,
+      std::unordered_set<sta::Pin*>& visited_pins) const;
+  // The conflict-free batch over the whole pool.
+  virtual void selectBatch(BatchPool& pool, int batch_cap);
+  // The batch's parasitics-and-timing update, charged to the work meter.
+  virtual void updateTiming();
+  // batchImprovesCheckpoint() plus the tail's limit on the TNS a WNS gain may
+  // cost.
+  virtual bool acceptsBatch(sta::Slack wns_after, sta::Slack tns_after) const;
+  // Keep the batch and advance the saved WNS/TNS reference.
+  virtual void saveBatchCheckpoint(sta::Slack wns, sta::Slack tns);
+  // Moves whose guarded side pins fell below the pre-batch design WNS, or
+  // whose own endpoint got worse than the slack its target was collected with
+  // (the group's under -path_group).  spared gets the endpoint-worse cell
+  // swaps whose own stages did not slow down.
+  virtual std::vector<MoveCandidate*> findBatchCulprits(
+      sta::Slack pre_batch_wns,
+      std::vector<MoveCandidate*>& spared);
+  // Ends the run when no setup violation is left in what the verdict judges.
+  virtual bool finishIfNoSetupViolations();
+  // True when setup batch stall rules end the batch phase; sets reason.
+  virtual bool batchStalled(const char*& reason) const;
+  // Hands a stalled run to the small-batch retry when no move was kept, else
+  // to the WNS tail, or ends it with `reason`.
+  virtual void startTailOrFinish(const char* reason);
+  // Starts the tail if it is on and has not run.  False when the run should
+  // stop instead.
+  virtual bool startWnsTail(const char* reason);
+
+  // === Subclass helpers =====================================================
+  // A move type runs only when its -skip_* option and the library allow it.
+  bool moveEnabled(MoveType type) const;
+  // Resolve the target driver's fanout for generation limits.
+  int targetFanout(const Target& target) const;
+  // The change of a cell swap's own and fanin stage delays since prepare;
+  // nullopt for other moves or when a stage arc is gone.
+  std::optional<float> selfStageDelayDelta(
+      const MoveCandidate& candidate) const;
+  // Clears the miss tabu and consecutive miss counter (e.g. when a budget
+  // floor opens new room).
+  void resetRetryState();
+
+  int batchIndex() const { return batch_index_; }
+  int committedMoves() const { return committed_moves_; }
+  int checkpointMisses() const { return checkpoint_misses_; }
+  float referencePeriod() const { return reference_period_; }
+  const std::vector<MoveCandidate*>& batchCandidates() const
+  {
+    return batch_candidates_;
+  }
+  const std::vector<SwapRecord>& batchSwaps() const { return batch_swaps_; }
+
+ private:
+  // The unit tests (TestResizerMt) reach the internals through this peer.
+  friend class ResizerTestPeer;
 
   // The moves a missed batch reverts.
   struct SalvagePlan
@@ -124,23 +207,7 @@ class SetupParallelEvalPolicy : public OptimizationPolicy
     double worker_elapsed{0.0};
   };
 
-  // A cell swap of the current batch with the cell and location it replaced,
-  // so a salvage can revert single moves inside the open journal.
-  struct SwapRecord
-  {
-    MoveCandidate* candidate{nullptr};
-    sta::Instance* inst{nullptr};
-    const sta::LibertyCell* before_cell{nullptr};
-    int x{0};
-    int y{0};
-    MoveResult result{};
-    bool reverted{false};
-  };
-
   // === Run setup ============================================================
-  // start() steps: the move set from -sequence, the run counters and the first
-  // checkpoint.
-  void selectMoveSequence();
   void resetRunState();
   // Capture initial QoR and reset checkpoint, stall, and work references.
   void saveInitialCheckpoint();
@@ -148,22 +215,15 @@ class SetupParallelEvalPolicy : public OptimizationPolicy
   // virtual clock, else the shortest set_max_delay; without any of them, the
   // magnitude of the initial WNS.
   float referencePeriod(sta::Slack initial_wns) const;
-  void buildMoveGenerators(const std::vector<MoveType>& move_types,
-                           const GeneratorContext& context) override;
-  // A move type runs only when its -skip_* option and the library allow it.
-  bool moveEnabled(MoveType type) const;
 
   // === Batch scope ==========================================================
-  // Collects the violating endpoints, prints the progress row and sets the
-  // batch scope.
+  // Prepares per-batch state, collects endpoints via collectBatchEndpoints(),
+  // and sizes the batch cap.
   BatchScope collectTargetEndpoints();
   // Clamp the current failing-endpoint count to the active batch limits.
   int effectiveBatchCap(size_t failing_endpoint_count) const;
   // Restart a run whose batches kept no move with a smaller batch cap once.
   void startSmallBatchRetry();
-  // The cone weights while the saved batches stall WNS; one analysis serves
-  // several batches, and a pause starts the next one fresh.
-  void analyzeBottlenecks(const BatchScope& scope);
 
   // === Evaluation ===========================================================
   // Evaluates the scope in chunks, worst slack first, until the batch is full.
@@ -171,20 +231,12 @@ class SetupParallelEvalPolicy : public OptimizationPolicy
   BatchPool evaluateTargets(const BatchScope& scope);
   // Prepares, generates and estimates one chunk of targets into the pool.
   void evaluateChunk(BatchPool& pool, std::vector<Target> chunk);
-  // The path-driver targets of the violating endpoints [begin, end);
-  // visited_pins dedups drivers across chunks.
-  std::vector<Target> collectTargets(
-      size_t begin_endpoint,
-      size_t end_endpoint,
-      std::unordered_set<sta::Pin*>& visited_pins) const;
   // The capture-cell targets of the violating endpoints [0, end).
   std::vector<Target> collectCaptureCellTargets(size_t end_endpoint) const;
   // Whether a capture-cell move can enter the batch selection would take:
   // a slot the path-driver moves leave, or the stalled-WNS reserve.
   bool shouldEvaluateCaptureCells(const BatchSelection& selection,
                                   int batch_cap) const;
-  // Resolve the target driver's fanout for generation limits.
-  int targetFanout(const Target& target) const;
   // Candidates in target order, each target's in -sequence order:
   // planGeneration() on the main thread, generate() on the pool, then
   // collectGenerated().
@@ -211,8 +263,6 @@ class SetupParallelEvalPolicy : public OptimizationPolicy
   // Candidates know their Target, so the pool alone identifies each entry.
   std::vector<BatchCandidate> makeBatchCandidates(
       const std::vector<TargetEvaluation>& evaluations) const;
-  // The conflict-free batch over the whole pool.
-  void selectBatch(BatchPool& pool, int batch_cap);
   // The profiler records of the batch evaluateTargets() selected.
   void recordSelection(const BatchPool& pool) const;
 
@@ -229,8 +279,6 @@ class SetupParallelEvalPolicy : public OptimizationPolicy
                   = nullptr);
   // A parasitics-and-timing update or journal restore the policy requests.
   void noteTimingUpdate();
-  // The batch's parasitics-and-timing update, charged to the work meter.
-  void updateTiming();
   // Read WNS and TNS after the batch timing update.  Under -path_group they
   // are the group's, as LEGACY judges: another group's worse paths at the
   // same endpoints would hide every gain in the group.
@@ -241,15 +289,10 @@ class SetupParallelEvalPolicy : public OptimizationPolicy
   bool judgeBatch(BatchPool& pool, sta::Slack pre_batch_wns, int& batch_moves);
   bool withinMaxUtilization() const;
   sta::Slack checkpointWnsTolerance() const;
-  // batchImprovesCheckpoint() plus the tail's limit on the TNS a WNS gain may
-  // cost.
-  bool acceptsBatch(sta::Slack wns_after, sta::Slack tns_after) const;
   // Whether wns_after improves on the checkpoint WNS.
   bool improvesCheckpointWns(sta::Slack wns_after) const;
   // Whether the batch has moves and every one is a bank swap.
   bool allMovesAreBankSwaps() const;
-  // Keep the batch and advance the saved WNS/TNS reference.
-  void saveBatchCheckpoint(sta::Slack wns, sta::Slack tns);
   // Charge a missed batch to the checkpoint-miss and stall counters.
   void noteMissedBatch(bool utilization_legal);
   // Speculates on a missed batch in the WNS tail, else undoes it.
@@ -278,18 +321,7 @@ class SetupParallelEvalPolicy : public OptimizationPolicy
                           int& batch_moves);
   // Which moves a missed batch reverts: the non-bank moves of a mixed batch
   // that gained WNS in the tail, else the culprits.
-  SalvagePlan planSalvage(sta::Slack pre_batch_wns, sta::Slack wns_after) const;
-  // Moves whose guarded side pins fell below the pre-batch design WNS, or
-  // whose own endpoint got worse than the slack its target was collected with
-  // (the group's under -path_group).  spared gets the endpoint-worse cell
-  // swaps whose own stages did not slow down.
-  std::vector<MoveCandidate*> findBatchCulprits(
-      sta::Slack pre_batch_wns,
-      std::vector<MoveCandidate*>& spared) const;
-  // The change of a cell swap's own and fanin stage delays since prepare;
-  // nullopt for other moves or when a stage arc is gone.
-  std::optional<float> selfStageDelayDelta(
-      const MoveCandidate& candidate) const;
+  SalvagePlan planSalvage(sta::Slack pre_batch_wns, sta::Slack wns_after);
   std::optional<float> graphStageDelay(const DelayStageState& stage) const;
   // Swaps the listed moves back to their old cells.  False, with nothing
   // touched, when a move is not a recorded cell swap.
@@ -297,8 +329,6 @@ class SetupParallelEvalPolicy : public OptimizationPolicy
                      int& batch_moves);
 
   // === Stop rules ===========================================================
-  // Ends the run when no setup violation is left in what the verdict judges.
-  bool finishIfNoSetupViolations();
   // Ends the run at the -max_utilization area, where nothing may run.
   bool finishAtMaxArea();
   // Ends the run at a hard limit with `reason`: the open journal rolls back to
@@ -308,15 +338,9 @@ class SetupParallelEvalPolicy : public OptimizationPolicy
   void finishWithoutTargets();
   // Apply the batch-stage stall, miss, and work-budget stop rules.
   void applyStopRules(int batch_moves);
-  // Hands a stalled run to the small-batch retry when no move was kept, else
-  // to the WNS tail, or ends it with `reason`.
-  void startTailOrFinish(const char* reason);
   void printTrackerBatchSummary() const;
 
   // === WNS tail =============================================================
-  // Starts the tail if it is on and has not run.  False when the run should
-  // stop instead.
-  bool startWnsTail(const char* reason);
   // The generators the tail adds for moves the batches did not run.
   void addTailGenerators();
   // Whether the tail may add a generator for a move the batches did not run.
