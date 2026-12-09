@@ -1,6 +1,6 @@
 # L-IR Data Model
 
-**L-IR** (`namespace syn::lir`, under `openroad/syn/src/lir/`) is OpenROAD's word-level, hierarchical intermediate representation for RTL synthesis. It represents a digital design continuously from SystemVerilog elaboration through word-level optimization, operator implementation, bit-blasting, sequential and combinational technology mapping, and export to OpenDB (ODB).
+**L-IR** (`namespace syn::lir`, under `openroad/syn/src/lir/`) is OpenROAD's word-level, hierarchical intermediate representation for synthesis.
 
 This document describes the **data model**: how designs and modules are stored in memory, the semantics of objects, constants, registers, hierarchy, and tri-state nets, the construction and editing APIs, the concurrency model, and the invariants enforced by the structural verifier. Synthesis passes, frontends, and external engine bridges are documented separately.
 
