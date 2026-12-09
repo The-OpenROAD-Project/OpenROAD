@@ -19,10 +19,6 @@ TESTS = [
     "mbff_sdc",
     "mbff_clock_power_off",
     "mbff_clock_power_on",
-    "simple01-rd",
-    "simple02-rd",
-    "simple03-rd",
-    "simple04-rd",
 ]
 
 PASSFAIL_TESTS = [
@@ -247,6 +243,23 @@ cc_test(
         "//openroad/tst",
         "//openroad/utl",
         "@abseil-cpp//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "routability_driven_test",
+    srcs = ["routability_driven_test.cpp"],
+    data = ["gcd.def"],
+    env = GPU_ENV_OFF,
+    deps = [
+        "//openroad/gpl",
+        "//openroad/grt",
+        "//openroad/odb/src/db",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:integrated_fixture",
+        "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
