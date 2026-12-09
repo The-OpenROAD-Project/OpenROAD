@@ -50,6 +50,7 @@ import { ContextMenu } from './context-menu.js';
 import { showFindDialog, showGotoDialog } from './search-nav.js';
 import { captureLayout } from './capture.js';
 import { LayerExtents } from './layer-extents.js';
+import { installZoomGesture } from './zoom-gesture.js';
 
 // ─── Status Indicator ───────────────────────────────────────────────────────
 
@@ -1086,12 +1087,14 @@ function createHelpWidget(container) {
         '<tr><td><kbd>f</kbd></td><td>Fit design to viewport</td></tr>' +
         '<tr><td><kbd>scroll</kbd></td><td>Zoom in/out</td></tr>' +
         '<tr><td><kbd>drag</kbd></td><td>Pan the view</td></tr>' +
-        '<tr><td><kbd>right-drag</kbd></td><td>Rubber-band zoom</td></tr>' +
+        '<tr><td><kbd>right-drag down</kbd></td><td>Zoom to the box drawn</td></tr>' +
+        '<tr><td><kbd>right-drag up-left</kbd></td><td>Zoom out (a longer drag zooms out more)</td></tr>' +
+        '<tr><td><kbd>right-drag up-right</kbd></td><td>Fit design to viewport</td></tr>' +
         '<tr><td><kbd>Shift+click</kbd></td><td>Add object to selection</td></tr>' +
         '<tr><td><kbd>Ctrl/Cmd+click</kbd></td><td>Select object and its connected nets</td></tr>' +
         '<tr><td><kbd>k</kbd></td><td>Toggle ruler mode</td></tr>' +
         '<tr><td><kbd>Shift+K</kbd></td><td>Clear all rulers</td></tr>' +
-        '<tr><td><kbd>Escape</kbd></td><td>Cancel ruler (when building)</td></tr>' +
+        '<tr><td><kbd>Escape</kbd></td><td>Cancel ruler (when building) or right-drag</td></tr>' +
         '</table>';
     container.element.appendChild(el);
 }
@@ -1998,79 +2001,20 @@ app.websocketManager.readyPromise.then(async () => {
             });
         });
 
-        // ─── Right-click rubber-band zoom ──────────────────────────────
+        // ─── Right-button gestures: zoom box, zoom out, fit ────────────
         if (!staticCache) {
-            const container = app.map.getContainer();
-            let rbStart = null;   // {x, y} in client coords
-            let rbDiv = null;     // overlay element
-
-            container.addEventListener('contextmenu', (e) => {
-                e.preventDefault();
-            });
-
-            container.addEventListener('mousedown', (e) => {
-                if (e.button !== 2) return;
-                rbStart = { x: e.clientX, y: e.clientY };
-                app.map.dragging.disable();
-            });
-
-            window.addEventListener('mousemove', (e) => {
-                if (!rbStart) return;
-                const dx = e.clientX - rbStart.x;
-                const dy = e.clientY - rbStart.y;
-                if (!rbDiv && Math.abs(dx) >= 4 && Math.abs(dy) >= 4) {
-                    rbDiv = document.createElement('div');
-                    rbDiv.className = 'rubber-band';
-                    document.body.appendChild(rbDiv);
-                }
-                if (rbDiv) {
-                    const left = Math.min(rbStart.x, e.clientX);
-                    const top = Math.min(rbStart.y, e.clientY);
-                    rbDiv.style.left = left + 'px';
-                    rbDiv.style.top = top + 'px';
-                    rbDiv.style.width = Math.abs(dx) + 'px';
-                    rbDiv.style.height = Math.abs(dy) + 'px';
-                }
-            });
-
-            window.addEventListener('mouseup', (e) => {
-                if (!rbStart) return;
-                const wasShowing = !!rbDiv;
-                if (rbDiv) {
-                    rbDiv.remove();
-                    rbDiv = null;
-                }
-                const start = rbStart;
-                rbStart = null;
-                app.map.dragging.enable();
-
-                const rect = container.getBoundingClientRect();
-
-                if (wasShowing) {
-                    // Drag — rubber-band zoom.
-                    const p1 = app.map.containerPointToLatLng([
-                        start.x - rect.left, start.y - rect.top]);
-                    const p2 = app.map.containerPointToLatLng([
-                        e.clientX - rect.left, e.clientY - rect.top]);
-                    app.map.fitBounds([
-                        [Math.min(p1.lat, p2.lat), Math.min(p1.lng, p2.lng)],
-                        [Math.max(p1.lat, p2.lat), Math.max(p1.lng, p2.lng)],
-                    ]);
-                    return;
-                }
-
-                // Pure click — select the object under the cursor, then show
-                // the context menu contextualized on it (Qt-like).  Only over
-                // the map and not while a ruler is being placed.
-                const overMap = e.clientX >= rect.left && e.clientX <= rect.right
-                             && e.clientY >= rect.top  && e.clientY <= rect.bottom;
-                if (!overMap) return;
-                if (app.rulerManager && app.rulerManager.isActive()) return;
-
-                const latlng = app.map.containerPointToLatLng([
-                    e.clientX - rect.left, e.clientY - rect.top]);
-                app.selectAtLatLng(latlng, { context: true, focusInspector: false })
-                    .then(() => app.contextMenu.show({ originalEvent: e }));
+            installZoomGesture(app.map, {
+                onFit: () => {
+                    if (app.fitBounds) app.map.fitBounds(app.fitBounds);
+                },
+                // A right click selects under the cursor and opens the context
+                // menu on it (Qt-like), except while placing a ruler or label.
+                onClick: (e, latlng) => {
+                    if (app.rulerManager && app.rulerManager.isActive()) return;
+                    if (app.labelManager && app.labelManager.isActive()) return;
+                    app.selectAtLatLng(latlng, { context: true, focusInspector: false })
+                        .then(() => app.contextMenu.show({ originalEvent: e }));
+                },
             });
         }
 

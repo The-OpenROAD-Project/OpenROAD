@@ -304,7 +304,8 @@ body.op-busy *,
 body.op-busy .leaflet-container.leaflet-container {
     cursor: progress !important;
 }
-.ruler-label {
+.ruler-label,
+.zoom-gesture-label {
     background: var(--bg-hud);
     color: var(--fg-hud);
     padding: 2px 6px;
@@ -312,6 +313,8 @@ body.op-busy .leaflet-container.leaflet-container {
     font: var(--fs-12) var(--font-mono);
     white-space: nowrap;
     pointer-events: none;
+}
+.ruler-label {
     border: none;
 }
 
@@ -331,13 +334,21 @@ body.op-busy .leaflet-container.leaflet-container {
     border-color: #ffff00;
 }
 
-/* Rubber-band zoom overlay (right-click drag) */
+/* Right-drag gestures (zoom-gesture.js): the zoom box, and the label naming
+   the up-left / up-right action. */
 .rubber-band {
     position: fixed;
     border: 1px solid white;
     background: var(--bg-rubber-band);
     pointer-events: none;
     z-index: 10000;
+}
+.zoom-gesture-label {
+    position: fixed;
+    /* Above #menu-bar (10001): an upward drag can reach the window's top. */
+    z-index: 10002;
+    border: 1px solid var(--border-hud);
+    box-shadow: 0 6px 20px var(--shadow-strong);
 }
 
 /* Full viewport GL container */
