@@ -1004,8 +1004,9 @@ function createTclConsole(container) {
     }
 
     const input = el.querySelector('.tcl-input');
-    setupTclInput(el, input, app.websocketManager, (cmd) => {
-        tclAppend(`>>> ${cmd}\n`, 'tcl-cmd');
+    const { fit } = setupTclInput(el, input, app.websocketManager, (cmd) => {
+        // Mark continuation lines so they don't read as results.
+        tclAppend(`>>> ${cmd.replaceAll('\n', '\n... ')}\n`, 'tcl-cmd');
         // Log output produced while the command runs streams in
         // separately as {"type":"log",...} push messages (handled
         // below in the onPush dispatch).  The eval response only
@@ -1025,6 +1026,7 @@ function createTclConsole(container) {
             })
             .catch(err => tclAppend(`Error: ${err}\n`, 'tcl-error'));
     });
+    app.fitTclInput = fit;
 }
 
 // ─── Inspector Panel ────────────────────────────────────────────────────────
@@ -1361,6 +1363,10 @@ app.applyAppFont = function() {
     // Canvas widgets measure text themselves, so they need a re-render.
     if (app.chartsWidget) app.chartsWidget.render();
     if (app.clockTreeWidget) app.clockTreeWidget.render();
+    // The font sets the Tcl input's line height, so its height must refit.
+    if (app.fitTclInput) {
+        app.fitTclInput();
+    }
 };
 
 app.showArrowStepDialog = () => showArrowStepDialog(app);
@@ -1394,7 +1400,8 @@ app.applyAppFont();
 // Shared entry point for running a Tcl script from a custom menu item or
 // toolbar button: optionally echo the command to the console (like the Qt
 // GUI's -echo), run it, and surface the result/errors in the console.
-app.echoTcl = (cmd) => tclAppend(`>>> ${cmd}\n`, 'tcl-cmd');
+app.echoTcl = (cmd) =>
+    tclAppend(`>>> ${cmd.replaceAll('\n', '\n... ')}\n`, 'tcl-cmd');
 app.runTclScript = (script, echo) => {
     if (!script) return Promise.resolve();
     if (echo) app.echoTcl(script);

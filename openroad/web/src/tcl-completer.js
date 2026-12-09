@@ -172,7 +172,8 @@ export class TclCompleter {
         this._debounceTimer = setTimeout(() => {
             const line = this._input.value;
             const cursor = this._input.selectionStart;
-            const prefix = this._extractPrefix(line, cursor);
+            const start = this._commandStart(line, cursor);
+            const prefix = this._extractPrefix(line.substring(start), cursor - start);
 
             const shouldTrigger =
                 prefix.length >= kMinPrefixLength ||
@@ -206,8 +207,14 @@ export class TclCompleter {
     // tracked, so a ';' inside them also counts.
     _commandStart(line, cursorPos) {
         for (let i = cursorPos - 1; i >= 0; i--) {
-            if ((line[i] === '\n' || line[i] === ';') && line[i - 1] !== '\\') {
-                return i + 1;
+            if (line[i] === '\n' || line[i] === ';') {
+                let slashes = 0;
+                for (let j = i - 1; j >= 0 && line[j] === '\\'; j--) {
+                    slashes++;
+                }
+                if (slashes % 2 === 0) {
+                    return i + 1;
+                }
             }
         }
         return 0;
@@ -387,6 +394,11 @@ export class TclCompleter {
 
         this._selectedIndex = 0;
         this._highlightSelected();
+        // The pane clips the popup: fit it in the console above the input row.
+        const row = this._input.parentElement;
+        const room = row.getBoundingClientRect().top
+            - row.parentElement.getBoundingClientRect().top;
+        this._popup.style.maxHeight = `${Math.min(200, room)}px`;
         this._popup.style.display = 'block';
     }
 

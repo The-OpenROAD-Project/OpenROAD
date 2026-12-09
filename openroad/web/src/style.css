@@ -1891,9 +1891,9 @@ body.is-resizing-h * {
     font-family: var(--font-mono);
     font-size: var(--fs-13);
     line-height: 1.4;
-    /* A textarea: grows with pasted lines (see createTclConsole), then
-     * scrolls. border-box because the fit sets height from scrollHeight,
-     * which already includes the padding. */
+    /* A textarea: grows with pasted lines (see fitInputHeight in
+     * tcl-console-input.js), then scrolls. border-box because the fit sets
+     * height from scrollHeight, which already includes the padding. */
     box-sizing: border-box;
     resize: none;
     max-height: 30vh;

@@ -25,6 +25,10 @@ export function fitInputHeight(consoleEl, input) {
     const caretAtEnd = caret === input.value.length;
     const caretOnFirstLine = !input.value.substring(0, caret).includes('\n');
     const scrollTop = input.scrollTop;
+    const output = consoleEl.querySelector('.tcl-output');
+    // tclAppend keeps the output at its bottom; keep it there as the input grows.
+    const pinned = output
+        && output.scrollHeight - output.clientHeight - output.scrollTop < 2;
     input.style.height = 'auto';
     // At 'auto' the input is one row tall: never cap below that.
     const max = Math.max(input.offsetHeight,
@@ -37,10 +41,14 @@ export function fitInputHeight(consoleEl, input) {
     } else {
         input.scrollTop = scrollTop;
     }
+    if (pinned) {
+        output.scrollTop = output.scrollHeight;
+    }
 }
 
 // Wires up the console's input and its completer.  runCommand(cmd) is
-// called with the trimmed input on Enter.  Returns the completer.
+// called with the trimmed input on Enter.  Returns { completer, fit };
+// call fit() after anything else that changes the input's line height.
 export function setupTclInput(consoleEl, input, websocketManager, runCommand) {
     const fit = () => fitInputHeight(consoleEl, input);
     const completer = new TclCompleter(input, websocketManager, fit);
@@ -59,6 +67,8 @@ export function setupTclInput(consoleEl, input, websocketManager, runCommand) {
             e.preventDefault();
             const cmd = input.value.trim();
             if (!cmd) {
+                input.value = '';
+                fit();
                 return;
             }
             completer.addToHistory(cmd);
@@ -67,5 +77,5 @@ export function setupTclInput(consoleEl, input, websocketManager, runCommand) {
             runCommand(cmd);
         }
     });
-    return completer;
+    return { completer, fit };
 }

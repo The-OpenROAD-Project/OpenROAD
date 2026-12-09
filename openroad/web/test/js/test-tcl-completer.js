@@ -309,6 +309,21 @@ describe('TclCompleter', () => {
             assert.equal(items[0].textContent, 'place_cell');
         });
 
+        it('fits its height in the console above the input row', () => {
+            const row = input.parentElement;
+            const top = (y) => () => ({ top: y });
+            row.parentElement.getBoundingClientRect = top(800);
+            input.value = 'pla';
+
+            row.getBoundingClientRect = top(860);  // input at its cap
+            completer._showPopup(['place_cell', 'place_design'], 0, 3);
+            assert.equal(completer._popup.style.maxHeight, '60px');
+
+            row.getBoundingClientRect = top(1100);  // plenty of room
+            completer._showPopup(['place_cell', 'place_design'], 0, 3);
+            assert.equal(completer._popup.style.maxHeight, '200px');
+        });
+
         it('hides when empty', () => {
             completer._showPopup([], 0, 0);
             assert.equal(completer._popup.style.display, 'none');
@@ -520,10 +535,43 @@ describe('TclCompleter', () => {
             }
         });
 
+        it('waits for two letters after a semicolon while typing',
+           async () => {
+            const sent = [];
+            ws.onRequest((msg) => {
+                // line '' only fills the command cache
+                if (msg.line) {
+                    sent.push(msg.line);
+                }
+                return { completions: [], mode: 'commands' };
+            });
+            const type = async (text) => {
+                input.value = text;
+                input.setSelectionRange(text.length, text.length);
+                input.dispatchEvent(new dom.window.Event('input'));
+                await new Promise(r => setTimeout(r, 150));  // > debounce
+            };
+
+            await type('set a 1;r');
+            assert.deepEqual(sent, []);
+            await type('set a 1;re');
+            assert.deepEqual(sent, ['re']);
+        });
+
         it('treats an escaped newline as the same command', () => {
             assert.equal(
                 completer._commandStart('read_lef \\\n-tech', 15), 0);
             assert.equal(completer._commandStart('a\nb', 3), 2);
+        });
+
+        it('ends the command after an escaped backslash', () => {
+            // puts a\\ <newline> report_w: '\\' is a literal backslash.
+            const line = 'puts a\\\\\nreport_w';
+            assert.equal(completer._commandStart(line, line.length), 9);
+            // An odd count still escapes: a\\\ <newline> continues.
+            const cont = 'puts a\\\\\\\nreport_w';
+            assert.equal(completer._commandStart(cont, cont.length), 0);
+            assert.equal(completer._commandStart('set a\\\\;r', 9), 8);
         });
     });
 
