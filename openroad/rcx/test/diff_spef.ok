@@ -1,0 +1,54 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45_tech.lef, created 22 layers, 27 vias
+[INFO ODB-0227] LEF file: Nangate45/Nangate45_stdcell.lef, created 135 library cells
+[WARNING ORD-0011] Hierarchical flow (-hier) is currently in development and may cause multiple issues. Do not use in production environments.
+[INFO ODB-0128] Design: top
+[INFO ODB-0253]     Updated 6 components.
+[INFO ODB-0254]     Updated 4 nets and 8 connections.
+[INFO RCX-0431] Defined process_corner X with ext_model_index 0
+[INFO RCX-0029] Defined extraction corner X
+[INFO RCX-0435] Reading extraction model file Nangate45/Nangate45.rcx_rules ...
+[INFO RCX-0436] RC segment generation top (max_merge_res 50.0) ...
+[INFO RCX-0040] Final 5 rc segments
+[INFO RCX-0439] Coupling Cap extraction top ...
+[INFO RCX-0440] Coupling threshhold is 0.1000 fF, coupling capacitance less than 0.1000 fF will be grounded.
+[INFO RCX-0442] 44% of 9 wires extracted
+[INFO RCX-0442] 100% of 9 wires extracted
+[INFO RCX-0045] Extract 4 nets, 8 rsegs, 8 caps, 1 ccs
+[INFO RCX-0443] 4 nets finished
+[INFO RCX-0019] diffing spef diff_spef_ref.spef
+[WARNING RCX-0295] There is no *PORTS section
+[WARNING ODB-0053] Net 1, mid has no extraction data
+[INFO RCX-0463] Have read 3 D_NET nets, 5 resistors, 8 gnd caps 2 coupling caps
+[WARNING RCX-0448] Db net 1 mid not read from spef file!
+[WARNING RCX-0048] 1 db nets not read from spef.
+diff_spef.out: -0.0      0.1820 D OK -62.9 ref     0.1820 R OK -62.9 bounds:     0.1820     0.4910  L     5840  WC   1  V   4 netCap corner 0 ,M3:5840  4 b/net2
+diff_spef.out: -0.0      0.1820 D OK -62.9 ref     0.1820 R OK -62.9 bounds:     0.1820     0.4910  L     5840  WC   1  V   4 netGndCap corner 0 ,M3:5840  4 b/net2
+diff_spef.out:  0.0      0.0000 D LO -100.0 ref     0.0000 R LO -100.0 bounds:     0.1820     0.4910  L     5840  WC   1  V   4 netCcap corner 0 ,M3:5840  4 b/net2
+diff_spef.out: -0.0     30.4286 D OK  0.0 ref    30.4286 R OK  0.0 bounds:    10.4285    10.4285 VR 20  V 4  L 5840  WC 1  netRes corner 0 ,M3:5840  4 b/net2
+diff_spef.out:  0.0      0.0827 D LO -14.9 ref     0.0827 R LO -14.9 bounds:     0.0972     0.2038  L     2900  WC   3  V   3 netCap corner 0 ,M2:1260,M2:520,M2:1120  2 w0
+diff_spef.out:  0.0      0.0513 D LO -47.2 ref     0.0513 R LO -47.2 bounds:     0.0972     0.2038  L     2900  WC   3  V   3 netGndCap corner 0 ,M2:1260,M2:520,M2:1120  2 w0
+diff_spef.out: -0.0      0.0313 D LO -67.7 ref     0.0313 R LO -67.7 bounds:     0.0972     0.2038  L     2900  WC   3  V   3 netCcap corner 0 ,M2:1260,M2:520,M2:1120  2 w0
+diff_spef.out:  0.0     20.1786 D OK  0.0 ref    20.1786 R OK  0.0 bounds:     5.1786     5.1786 VR 15  V 3  L 2900  WC 3  netRes corner 0 ,M2:1260,M2:520,M2:1120  2 w0
+diff_spef.out: -0.0      0.1501 D OK -50.4 ref     0.1501 R OK -50.4 bounds:     0.1444     0.3030  L     4310  WC   5  V   2 netCap corner 0 ,M2:420,M2:330,M2:2100,M2:900,M2:560  3 w1
+diff_spef.out:  0.0      0.1188 D LO -17.8 ref     0.1188 R LO -17.8 bounds:     0.1444     0.3030  L     4310  WC   5  V   2 netGndCap corner 0 ,M2:420,M2:330,M2:2100,M2:900,M2:560  3 w1
+diff_spef.out: -0.0      0.0313 D LO -78.3 ref     0.0313 R LO -78.3 bounds:     0.1444     0.3030  L     4310  WC   5  V   2 netCcap corner 0 ,M2:420,M2:330,M2:2100,M2:900,M2:560  3 w1
+diff_spef.out:  0.0     17.6964 D OK  0.0 ref    17.6964 R OK -0.0 bounds:     7.6964     7.6964 VR 10  V 2  L 4310  WC 5  netRes corner 0 ,M2:420,M2:330,M2:2100,M2:900,M2:560  3 w1
+[INFO RCX-0443] 4 nets finished
+No differences found.
+[INFO RCX-0019] diffing spef diff_spef_changed.spef
+[WARNING RCX-0295] There is no *PORTS section
+[INFO RCX-0463] Have read 3 D_NET nets, 5 resistors, 8 gnd caps 2 coupling caps
+[WARNING RCX-0448] Db net 1 mid not read from spef file!
+[WARNING RCX-0048] 1 db nets not read from spef.
+diff_spef.out: -50.0      0.1820 D OK -62.9 ref     0.3640 R OK -25.9 bounds:     0.1820     0.4910  L     5840  WC   1  V   4 netCap corner 0 ,M3:5840  4 b/net2
+diff_spef.out: -50.0      0.1820 D OK -62.9 ref     0.3640 R OK -25.9 bounds:     0.1820     0.4910  L     5840  WC   1  V   4 netGndCap corner 0 ,M3:5840  4 b/net2
+diff_spef.out:  0.0      0.0000 D LO -100.0 ref     0.0000 R LO -100.0 bounds:     0.1820     0.4910  L     5840  WC   1  V   4 netCcap corner 0 ,M3:5840  4 b/net2
+diff_spef.out: -0.0     30.4286 D OK  0.0 ref    30.4286 R OK  0.0 bounds:    10.4285    10.4285 VR 20  V 4  L 5840  WC 1  netRes corner 0 ,M3:5840  4 b/net2
+diff_spef.out:  0.0      0.0827 D LO -14.9 ref     0.0827 R LO -14.9 bounds:     0.0972     0.2038  L     2900  WC   3  V   3 netCap corner 0 ,M2:1260,M2:520,M2:1120  2 w0
+diff_spef.out:  0.0      0.0513 D LO -47.2 ref     0.0513 R LO -47.2 bounds:     0.0972     0.2038  L     2900  WC   3  V   3 netGndCap corner 0 ,M2:1260,M2:520,M2:1120  2 w0
+diff_spef.out: -0.0      0.0313 D LO -67.7 ref     0.0313 R LO -67.7 bounds:     0.0972     0.2038  L     2900  WC   3  V   3 netCcap corner 0 ,M2:1260,M2:520,M2:1120  2 w0
+diff_spef.out:  0.0     20.1786 D OK  0.0 ref    20.1786 R OK  0.0 bounds:     5.1786     5.1786 VR 15  V 3  L 2900  WC 3  netRes corner 0 ,M2:1260,M2:520,M2:1120  2 w0
+diff_spef.out: -0.0      0.1501 D OK -50.4 ref     0.1501 R OK -50.4 bounds:     0.1444     0.3030  L     4310  WC   5  V   2 netCap corner 0 ,M2:420,M2:330,M2:2100,M2:900,M2:560  3 w1
+diff_spef.out:  0.0      0.1188 D LO -17.8 ref     0.1188 R LO -17.8 bounds:     0.1444     0.3030  L     4310  WC   5  V   2 netGndCap corner 0 ,M2:420,M2:330,M2:2100,M2:900,M2:560  3 w1
+diff_spef.out: -0.0      0.0313 D LO -78.3 ref     0.0313 R LO -78.3 bounds:     0.1444     0.3030  L     4310  WC   5  V   2 netCcap corner 0 ,M2:420,M2:330,M2:2100,M2:900,M2:560  3 w1
+diff_spef.out:  0.0     17.6964 D OK  0.0 ref    17.6964 R OK -0.0 bounds:     7.6964     7.6964 VR 10  V 2  L 4310  WC 5  netRes corner 0 ,M2:420,M2:330,M2:2100,M2:900,M2:560  3 w1
