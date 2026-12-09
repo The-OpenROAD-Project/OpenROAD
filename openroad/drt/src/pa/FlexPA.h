@@ -11,7 +11,6 @@
 #include <optional>
 #include <set>
 #include <string>
-#include <string_view>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -180,7 +179,8 @@ class FlexPA
   };
   struct SavedTerm
   {
-    std::string_view name;
+    std::string name;
+    // Compared by identity only; never dereferenced.
     const frNet* net;
     // Per pin; nullopt if the pin had no access point.
     std::vector<std::optional<SavedAccessPoint>> pins;
@@ -189,11 +189,11 @@ class FlexPA
   {
     const frMaster* master;
     odb::dbTransform transform;
+    bool has_ndr;
     std::vector<SavedTerm> terms;
   };
   std::unordered_map<odb::dbInst*, SavedInst> swapped_insts_;
-  std::map<std::pair<const frMaster*, const frMaster*>, bool>
-      same_master_geom_cache_;
+  std::map<std::pair<int, int>, bool> same_master_geom_cache_;
   std::string remote_host_;
   uint16_t remote_port_ = -1;
   std::string shared_vol_;

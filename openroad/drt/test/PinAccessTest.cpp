@@ -354,15 +354,24 @@ class MasterSwapPinAccessTest : public tst::DbFixture
     odb::dbTechLayer* m1 = tech_->findLayer("metal1");
     auto add_pin = [&](const char* pin_name,
                        odb::dbIoType io_type,
-                       const odb::Rect& rect) {
-      odb::dbMTerm* mterm = odb::dbMTerm::create(
-          master, pin_name, io_type, odb::dbSigType::SIGNAL);
+                       const odb::Rect& rect,
+                       odb::dbSigType sig_type = odb::dbSigType::SIGNAL) {
+      odb::dbMTerm* mterm
+          = odb::dbMTerm::create(master, pin_name, io_type, sig_type);
       odb::dbMPin* mpin = odb::dbMPin::create(mterm);
       odb::dbBox::create(
           mpin, m1, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax());
     };
     add_pin("A", odb::dbIoType::INPUT, a_rect);
     add_pin("Y", odb::dbIoType::OUTPUT, y_rect);
+    add_pin("VSS",
+            odb::dbIoType::INOUT,
+            odb::Rect(0, 0, width, 170),
+            odb::dbSigType::GROUND);
+    add_pin("VDD",
+            odb::dbIoType::INOUT,
+            odb::Rect(0, 2630, width, 2800),
+            odb::dbSigType::POWER);
     if (implant != nullptr) {
       odb::dbBox::create(master, implant, 0, 0, width, 2800);
     }
@@ -408,10 +417,15 @@ class MasterSwapPinAccessTest : public tst::DbFixture
   {
     odb::dbITerm* iterm = inst->findITerm(term_name);
     if (iterm == nullptr) {
+      ADD_FAILURE() << "missing iterm " << term_name;
       return odb::Point();
     }
     const auto aps = iterm->getPrefAccessPoints();
-    return aps.empty() ? odb::Point() : aps.front()->getPoint();
+    if (aps.empty()) {
+      ADD_FAILURE() << "no preferred access point on " << term_name;
+      return odb::Point();
+    }
+    return aps.front()->getPoint();
   }
 
   odb::dbTech* tech_ = nullptr;
@@ -542,14 +556,38 @@ TEST_F(MasterSwapPinAccessTest, RewireThenSwapFallsBackToRowPattern)
   EXPECT_GT(observer.count("u2"), 0);
 }
 
-TEST_F(MasterSwapPinAccessTest, DisconnectThenSwapFallsBackToRowPattern)
+TEST_F(MasterSwapPinAccessTest, DisconnectThenSwapKeepsAccessPoints)
 {
+  auto router = makeRouter();
+  const frAccessPoint* orig_a = firstAccessPoint(router.get(), "u1", "A");
+  ASSERT_NE(orig_a, nullptr);
+  const odb::Point orig_a_pt = orig_a->getPoint();
+  AccessPointObserver observer;
+  observer.addOwner(block_);
+
+  u1_->findITerm("Y")->disconnect();
+  u1_->swapMaster(inv_hvt_);
+  router->updateDirtyPinAccess();
+
+  const frAccessPoint* after_a = firstAccessPoint(router.get(), "u1", "A");
+  ASSERT_NE(after_a, nullptr);
+  EXPECT_EQ(after_a->getPoint(), orig_a_pt);
+  EXPECT_EQ(observer.count("u2"), 0);
+}
+
+TEST_F(MasterSwapPinAccessTest, NdrDisconnectThenSwapFallsBackToRowPattern)
+{
+  odb::dbTechNonDefaultRule* ndr
+      = odb::dbTechNonDefaultRule::create(block_, "ndr");
+  odb::dbNet* mid = block_->findNet("mid");
+  mid->setNonDefaultRule(ndr);
+  mid->setAutoTaper(false);
   auto router = makeRouter();
   AccessPointObserver observer;
   observer.addOwner(block_);
 
-  // Disconnecting Y before swapping master marks u1 dirty so saveSwappedInst()
-  // does not snapshot the post-disconnect nullptr net and skip row patterns.
+  // Leaving the no-taper NDR net changes u1's unique class, so its saved
+  // access points must not be kept.
   u1_->findITerm("Y")->disconnect();
   u1_->swapMaster(inv_hvt_);
   router->updateDirtyPinAccess();
@@ -666,6 +704,114 @@ TEST_F(MasterSwapPinAccessTest,
   router->updateDirtyPinAccess();
   ASSERT_NE(firstAccessPoint(router.get(), "u1", "Y"), nullptr);
   EXPECT_EQ(firstAccessPoint(router.get(), "u1", "Y")->getPoint(), orig_y_pt);
+  EXPECT_EQ(observer.count("u2"), 0);
+}
+
+TEST_F(MasterSwapPinAccessTest, SameObsSwapKeepsAccessPoints)
+{
+  auto make_obs_master = [&](const char* name, const char* implant) {
+    odb::dbMaster* master = makeInvMaster(name,
+                                          1520,
+                                          odb::Rect(200, 200, 500, 1200),
+                                          odb::Rect(800, 200, 1100, 1200),
+                                          tech_->findLayer(implant));
+    odb::dbBox::create(master, tech_->findLayer("metal1"), 600, 200, 700, 1200);
+    return master;
+  };
+  odb::dbMaster* obs_lvt = make_obs_master("INV_OBS_LVT", "LVT");
+  odb::dbMaster* obs_hvt = make_obs_master("INV_OBS_HVT", "HVT");
+  u1_->swapMaster(obs_lvt);
+  auto router = makeRouter();
+  const frAccessPoint* orig_y = firstAccessPoint(router.get(), "u1", "Y");
+  ASSERT_NE(orig_y, nullptr);
+  const odb::Point orig_y_pt = orig_y->getPoint();
+  AccessPointObserver observer;
+  observer.addOwner(block_);
+
+  u1_->swapMaster(obs_hvt);
+  router->updateDirtyPinAccess();
+
+  ASSERT_NE(firstAccessPoint(router.get(), "u1", "Y"), nullptr);
+  EXPECT_EQ(firstAccessPoint(router.get(), "u1", "Y")->getPoint(), orig_y_pt);
+  EXPECT_EQ(observer.count("u2"), 0);
+}
+
+class PolygonPinSwapTest : public MasterSwapPinAccessTest,
+                           public ::testing::WithParamInterface<bool>
+{
+ protected:
+  // Adds an L-shaped metal1 polygon to Y; `shifted` moves its notch.
+  odb::dbMaster* makePolyMaster(const char* name,
+                                const char* implant,
+                                const bool shifted)
+  {
+    odb::dbMaster* master = makeInvMaster(name,
+                                          1520,
+                                          odb::Rect(200, 200, 500, 1200),
+                                          odb::Rect(800, 200, 1100, 1200),
+                                          tech_->findLayer(implant));
+    const int notch = shifted ? 1300 : 1400;
+    odb::dbMPin* y_pin = *master->findMTerm("Y")->getMPins().begin();
+    odb::dbPolygon::create(y_pin,
+                           tech_->findLayer("metal1"),
+                           {{800, 1200},
+                            {1100, 1200},
+                            {1100, notch},
+                            {1400, notch},
+                            {1400, 1600},
+                            {800, 1600}});
+    return master;
+  }
+};
+
+TEST_P(PolygonPinSwapTest, KeepsOnlyWhenPolygonsMatch)
+{
+  const bool shifted = GetParam();
+  odb::dbMaster* poly_lvt = makePolyMaster("INV_POLY_LVT", "LVT", false);
+  odb::dbMaster* poly_hvt = makePolyMaster("INV_POLY_HVT", "HVT", shifted);
+  u1_->swapMaster(poly_lvt);
+  auto router = makeRouter();
+  ASSERT_NE(firstAccessPoint(router.get(), "u1", "Y"), nullptr);
+  AccessPointObserver observer;
+  observer.addOwner(block_);
+
+  u1_->swapMaster(poly_hvt);
+  router->updateDirtyPinAccess();
+
+  EXPECT_NE(firstAccessPoint(router.get(), "u1", "Y"), nullptr);
+  if (shifted) {
+    EXPECT_GT(observer.count("u2"), 0);
+  } else {
+    EXPECT_EQ(observer.count("u2"), 0);
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(MasterSwap,
+                         PolygonPinSwapTest,
+                         ::testing::Bool(),
+                         [](const ::testing::TestParamInfo<bool>& info) {
+                           return info.param ? "Mismatch" : "Match";
+                         });
+
+TEST_F(MasterSwapPinAccessTest, FlippedSameGeometrySwapKeepsAccessPoints)
+{
+  u1_->setOrient(odb::dbOrientType::MY);
+  u1_->setLocation(3800, 2800);
+  auto router = makeRouter();
+  const frAccessPoint* orig_y = firstAccessPoint(router.get(), "u1", "Y");
+  ASSERT_NE(orig_y, nullptr);
+  const odb::Point orig_y_pt = orig_y->getPoint();
+  const odb::Point orig_db_y = firstDbPrefAccessPoint(u1_, "Y");
+  AccessPointObserver observer;
+  observer.addOwner(block_);
+
+  u1_->swapMaster(inv_hvt_);
+  router->updateDirtyPinAccess();
+
+  ASSERT_NE(firstAccessPoint(router.get(), "u1", "Y"), nullptr);
+  EXPECT_EQ(firstAccessPoint(router.get(), "u1", "Y")->getPoint(), orig_y_pt);
+  EXPECT_EQ(firstDbPrefAccessPoint(u1_, "Y"), orig_db_y);
+  EXPECT_EQ(u1_->getOrient(), odb::dbOrientType::MY);
   EXPECT_EQ(observer.count("u2"), 0);
 }
 

@@ -226,7 +226,9 @@ bool FlexPA::hasSameMasterGeometry(const frMaster* a, const frMaster* b)
   if (a == nullptr || b == nullptr) {
     return false;
   }
-  const auto key = std::minmax(a, b);
+  const int id_a = a->getId();
+  const int id_b = b->getId();
+  const std::pair<int, int> key = std::minmax(id_a, id_b);
   if (const auto it = same_master_geom_cache_.find(key);
       it != same_master_geom_cache_.end()) {
     return it->second;
@@ -273,11 +275,13 @@ void FlexPA::saveSwappedInst(frInst* inst)
     return;
   }
   // Record the transform where the saved access points were actually computed
-  // (not getTransform(), which may reflect an un-updated move) and per-term
-  // net connectivity so swap + rewiring falls back cleanly.
+  // (not getTransform(), which may reflect an un-updated move), plus NDR and
+  // per-term net connectivity so swap + rewiring/NDR changes fall back cleanly.
+  const UniqueClass* old_uc = unique_insts_.getUniqueClass(inst);
   SavedInst saved{
       .master = inst->getMaster(),
       .transform = inst->getLatestPATransform(),
+      .has_ndr = old_uc != nullptr && old_uc->key().ndr_inst != nullptr,
       .terms = {},
   };
   saved.terms.reserve(inst->getInstTerms().size());
@@ -319,8 +323,15 @@ void FlexPA::clearSwappedInst(odb::dbInst* db_inst)
 bool FlexPA::restoreSwappedInst(frInst* inst)
 {
   const auto saved = swapped_insts_.find(inst->getDBInst());
-  if (saved == swapped_insts_.end()
-      || saved->second.transform != inst->getTransform()
+  if (saved == swapped_insts_.end()) {
+    return false;
+  }
+  const UniqueClass* new_uc = unique_insts_.getUniqueClass(inst);
+  const bool new_has_ndr
+      = new_uc != nullptr && new_uc->key().ndr_inst != nullptr;
+  const int pa_idx = inst->getPinAccessIdx();
+  if (pa_idx < 0 || saved->second.transform != inst->getTransform()
+      || saved->second.has_ndr != new_has_ndr
       || !hasSameMasterGeometry(saved->second.master, inst->getMaster())
       || saved->second.terms.size() != inst->getInstTerms().size()) {
     return false;
@@ -345,12 +356,10 @@ bool FlexPA::restoreSwappedInst(frInst* inst)
       if (!old_ap.has_value()) {
         return false;
       }
-      if (inst->getPinAccessIdx() < 0
-          || inst->getPinAccessIdx() >= pins[pin_idx]->getNumPinAccess()) {
+      if (pa_idx >= pins[pin_idx]->getNumPinAccess()) {
         return false;
       }
-      const frPinAccess* pin_access
-          = pins[pin_idx]->getPinAccess(inst->getPinAccessIdx());
+      const frPinAccess* pin_access = pins[pin_idx]->getPinAccess(pa_idx);
       if (old_ap->id < 0 || old_ap->id >= pin_access->getNumAccessPoints()) {
         return false;
       }
