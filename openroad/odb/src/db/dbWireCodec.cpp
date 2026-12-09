@@ -688,6 +688,8 @@ void dbWireDecoder::begin(dbWire* wire)
   deltaY1_ = 0;
   deltaX2_ = 0;
   deltaY2_ = 0;
+  color_ = std::nullopt;
+  viacolor_ = std::nullopt;
 }
 
 inline unsigned char dbWireDecoder::nextOp(int& value)
@@ -782,6 +784,9 @@ nextOpCode:
 
 dbWireDecoder::OpCode dbWireDecoder::next()
 {
+  // A mask color applies only to the point or rect that follows it.
+  color_ = std::nullopt;
+
 nextOpCode:
 
   if (std::cmp_equal(idx_, wire_->opcodes_.size())) {
@@ -1250,6 +1255,7 @@ void dumpDecoder4Net(dbNet* innet)
                        lyr_rule->getNonDefaultRule()->getName());
 
         } else {
+          lyr_rule = nullptr;
           logger->info(utl::ODB,
                        67,
                        "{} New path: layer {} type {}\n",
@@ -1420,8 +1426,9 @@ void dumpDecoder4Net(dbNet* innet)
       }
 
       case dbWireDecoder::RULE: {
-        if (lyr_rule->getNonDefaultRule()->getName()
-            != decoder.getRule()->getNonDefaultRule()->getName()) {
+        if (lyr_rule
+            && lyr_rule->getNonDefaultRule()->getName()
+                   != decoder.getRule()->getNonDefaultRule()->getName()) {
           logger->error(
               utl::ODB,
               83,
@@ -1438,14 +1445,6 @@ void dumpDecoder4Net(dbNet* innet)
                      lyr_rule->getNonDefaultRule()->getName().c_str());
         break;
       }
-
-      case dbWireDecoder::END_DECODE:
-        logger->info(utl::ODB,
-                     85,
-                     "{} End decoder for net {}",
-                     prfx,
-                     innet->getName().c_str());
-        break;
 
       default: {
         logger->error(utl::ODB, 86, "{} Hit default!", prfx);

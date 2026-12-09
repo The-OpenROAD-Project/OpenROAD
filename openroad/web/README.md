@@ -185,7 +185,7 @@ save_image
 | Switch Name | Description |
 | -------------- | ---------------------------------------------- |
 | `-web` | Use the web tile renderer instead of the GUI renderer. Does not require a display or a running web server. Implied when OpenROAD is built without Qt. |
-| `-area` | Bounding box in microns `{x0 y0 x1 y1}`. Default: the whole design -- the die area unioned with the block bounding box -- plus a 5% margin. |
+| `-area` | Bounding box in microns `{x0 y0 x1 y1}`. Default: the whole design -- the die area unioned with the block bounding box -- plus a 5% margin. An area outside the design holds only the background and any labels placed in it. |
 | `-width` | Output image width in pixels. Cannot be used with `-resolution`. |
 | `-resolution` | Resolution in microns per pixel. Minimum: 1 DBU per pixel. Cannot be used with `-width`. |
 | `-display_option` | Repeatable visibility overrides as `{control value}` pairs. See [Display option keys](#display-option-keys) below. |
@@ -196,9 +196,10 @@ image defaults to 1024 pixels wide. The maximum image dimension is 16384
 pixels; larger requests are clamped automatically.
 
 With no Qt window open, `-web` draws what the `gui::set_display_controls`
-calls have chosen, with the same paths and defaults as the Qt display controls.
-That is how one script, such as ORFS's `save_images.tcl`, can save the same
-views with either renderer.
+calls have chosen, with the same paths and defaults as the Qt display controls,
+and over it the selection and highlight groups from `select`, as the Qt GUI
+does. That is how one script, such as ORFS's `save_images.tcl`, can save the
+same views with either renderer.
 
 The image is opaque: it is painted on the `Misc/Background` color a script has
 set, else on the Background color of the browser that last synced its display
@@ -334,7 +335,7 @@ save_animated_gif
 | `-start` | Open a new GIF stream and return its key. Requires `path`; the frame options are ignored. |
 | `-add` | Capture the design's current state as one frame. Takes no `path`. |
 | `-end` | Finalize and close the GIF. Takes no `path`. |
-| `-area` | Bounding box in microns `{x0 y0 x1 y1}`. The default is the whole design -- the die area unioned with the block bounding box -- plus a 5% margin. |
+| `-area` | Bounding box in microns `{x0 y0 x1 y1}`. The default is the whole design -- the die area unioned with the block bounding box -- plus a 5% margin. An area outside the design holds only the background and any labels placed in it. |
 | `-width` | Frame width in pixels. The type is `int`, and must be positive. Cannot be used with `-resolution`. The default is `1024`. |
 | `-resolution` | Resolution in microns per pixel. The type is `float`, and must be positive; it is raised to 1 DBU per pixel if finer. Cannot be used with `-width`. |
 | `-delay` | Time each frame is shown, in hundredths of a second. The type is `int`, and must be positive. The default is `250`, i.e. 2.5 seconds. |
@@ -393,8 +394,8 @@ web_save_report
 
 | Switch Name | Description |
 | ----------- | ------------------------------------------------- |
-| `-setup_paths` | Maximum number of setup timing paths to include. Default: `100`. |
-| `-hold_paths` | Maximum number of hold timing paths to include. Default: `100`. |
+| `-setup_paths` | Maximum number of setup timing paths per path group to include, at most 10000 in all. Default: `100`. |
+| `-hold_paths` | Maximum number of hold timing paths per path group to include, at most 10000 in all. Default: `100`. |
 | `path` | Output HTML file path. |
 
 The report includes:
@@ -488,9 +489,10 @@ This command is not `gui::save_display_controls`. With no Qt window open,
 `gui::set_display_controls`, `gui::check_display_controls`,
 `gui::save_display_controls`, `gui::restore_display_controls` and `gui::fit`
 act on a copy of the Qt display-control tree kept on the server, with the
-same paths and defaults. That copy works in a build without Qt and needs no
-running server, but it is separate from what a browser shows. Of the colors,
-only `Misc/Background` is kept there.
+same paths and defaults; `select`, `gui::clear_selections` and
+`gui::clear_highlights` act on a selection kept there too. That copy works in
+a build without Qt and needs no running server, but it is separate from what a
+browser shows. Of the colors, only `Misc/Background` is kept there.
 
 ### Restore Display Controls
 

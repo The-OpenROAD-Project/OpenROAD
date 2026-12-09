@@ -368,20 +368,20 @@ void FastRouteCore::setGridsAndLayers(int x, int y, int nLayers)
 
   // maze3D variables
   grid_hv_ = x_grid_ * y_grid_;
-  directions_3D_.resize(boost::extents[num_layers_][y_grid_][x_grid_]);
-  corr_edge_3D_.resize(boost::extents[num_layers_][y_grid_][x_grid_]);
-  pr_3D_.resize(boost::extents[num_layers_][y_grid_][x_grid_]);
-
   total_size = static_cast<int64>(y_grid_) * x_grid_ * num_layers_;
-  pop_heap2_3D_.assign(total_size, 0);
+  maze_3d_scratch_.region_width = x_grid_;
+  maze_3d_scratch_.region_area = grid_hv_;
+  maze_3d_scratch_.directions.resize(total_size);
+  maze_3d_scratch_.corr_edge.resize(total_size);
+  maze_3d_scratch_.pr.resize(total_size);
+  maze_3d_scratch_.pop_heap2.assign(total_size, 0);
 
   // The 3D maze's position table is indexed by GCell and layer; its
   // entries and the destination list grow to the frontier.
-  src_heap_3D_.resize(total_size);
-  dest_heap_3D_.clear();
-
-  d1_3D_.resize(boost::extents[num_layers_][y_grid_][x_grid_]);
-  path_len_3D_.resize(boost::extents[num_layers_][y_grid_][x_grid_]);
+  maze_3d_scratch_.src_heap.resize(total_size);
+  maze_3d_scratch_.dest_heap.clear();
+  maze_3d_scratch_.d1.resize(total_size);
+  maze_3d_scratch_.path_len.resize(total_size);
 }
 
 void FastRouteCore::addVCapacity(int16_t verticalCapacity, int layer)
