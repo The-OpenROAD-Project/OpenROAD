@@ -534,15 +534,6 @@ void TritonPart::EvaluateHypergraphSolution(
     logger_->error(PAR, 8, "Cannot open the solution file : {}", solution_file);
   }
   while (solution_file_input >> part_id) {
-    if (part_id < 0 || part_id >= num_parts_) {
-      logger_->error(PAR,
-                     57,
-                     "Invalid partition id {} in solution file {}. Expected a "
-                     "value in [0, {}).",
-                     part_id,
-                     solution_file,
-                     num_parts_);
-    }
     solution_.push_back(part_id);
   }
   solution_file_input.close();
@@ -676,16 +667,7 @@ void TritonPart::EvaluateHypergraphSolution(
                                                      original_hypergraph_,
                                                      logger_);
 
-  if (static_cast<int>(solution_.size())
-      != original_hypergraph_->GetNumVertices()) {
-    logger_->error(PAR,
-                   58,
-                   "Solution file {} has {} entries but the hypergraph has {} "
-                   "vertices.",
-                   solution_file,
-                   solution_.size(),
-                   original_hypergraph_->GetNumVertices());
-  }
+  CheckSolution(solution_file);
 
   evaluator->ConstraintAndCutEvaluator(original_hypergraph_,
                                        solution_,
@@ -936,6 +918,7 @@ void TritonPart::EvaluatePartDesignSolution(
       solution_.push_back(part_id);
     }
     solution_file_input.close();
+    CheckSolution(solution_file);
     evaluator->ConstraintAndCutEvaluator(original_hypergraph_,
                                          solution_,
                                          ub_factor_,
@@ -952,6 +935,31 @@ void TritonPart::EvaluatePartDesignSolution(
     }
 
     return;
+  }
+}
+
+void TritonPart::CheckSolution(const std::string& solution_file) const
+{
+  if (static_cast<int>(solution_.size())
+      != original_hypergraph_->GetNumVertices()) {
+    logger_->error(PAR,
+                   58,
+                   "Solution file {} has {} entries but the hypergraph has {} "
+                   "vertices.",
+                   solution_file,
+                   solution_.size(),
+                   original_hypergraph_->GetNumVertices());
+  }
+  for (const int part_id : solution_) {
+    if (part_id < 0 || part_id >= num_parts_) {
+      logger_->error(PAR,
+                     57,
+                     "Invalid partition id {} in solution file {}. Expected a "
+                     "value in [0, {}).",
+                     part_id,
+                     solution_file,
+                     num_parts_);
+    }
   }
 }
 

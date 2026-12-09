@@ -626,6 +626,11 @@ void Coarsener::ClusterBasedGroupInfo(
   }
 
   // Update the attributes of clusters
+  // The first vertex of a cluster sets its placement; averaging it against
+  // the zero-initialized location would pull zero-weight vertices toward the
+  // origin.
+  std::vector<bool> cluster_placed(hgraph->HasPlacement() ? num_clusters : 0,
+                                   false);
   for (int v = 0; v < hgraph->GetNumVertices(); v++) {
     const int cluster_id = vertex_cluster_id_vec[v];
     if (hgraph->HasCommunity()) {
@@ -637,11 +642,16 @@ void Coarsener::ClusterBasedGroupInfo(
           = std::max(fixed_attr_c[cluster_id], hgraph->GetFixedAttr(v));
     }
     if (hgraph->HasPlacement()) {
-      placement_attr_c[cluster_id]
-          = evaluator_->GetAvgPlacementLoc(vertex_weights_c[cluster_id],
-                                           hgraph->GetVertexWeights(v),
-                                           placement_attr_c[cluster_id],
-                                           hgraph->GetPlacement(v));
+      if (!cluster_placed[cluster_id]) {
+        placement_attr_c[cluster_id] = hgraph->GetPlacement(v);
+        cluster_placed[cluster_id] = true;
+      } else {
+        placement_attr_c[cluster_id]
+            = evaluator_->GetAvgPlacementLoc(vertex_weights_c[cluster_id],
+                                             hgraph->GetVertexWeights(v),
+                                             placement_attr_c[cluster_id],
+                                             hgraph->GetPlacement(v));
+      }
     }
     vertex_weights_c[cluster_id]
         = vertex_weights_c[cluster_id] + hgraph->GetVertexWeights(v);
