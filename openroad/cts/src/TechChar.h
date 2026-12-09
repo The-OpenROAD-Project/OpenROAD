@@ -278,9 +278,6 @@ class TechChar
   void reduceOrExpand(std::vector<float>& values, unsigned limit);
   std::vector<float>::iterator smallestDiffIter(std::vector<float>& values);
   std::vector<float>::iterator largestDiffIter(std::vector<float>& values);
-  void logPatterns(unsigned setupWirelength,
-                   unsigned numberOfNodes,
-                   unsigned numberOfTopologies) const;
   SolutionData createPattern(odb::dbBlock* topoBlock,
                              unsigned setupWirelength,
                              unsigned numberOfNodes,
