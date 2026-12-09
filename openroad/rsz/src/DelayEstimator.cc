@@ -1768,9 +1768,12 @@ void collectOppositeRfArcs(Resizer& resizer, EstimatorContext& context)
         continue;
       }
 
-      target.opposite_rf_arcs.push_back({.ref_arc = ref_arc,
-                                         .input_slew = input_slew,
-                                         .current_model_delay = delay});
+      target.opposite_rf_arcs.push_back({
+          .ref_arc = ref_arc,
+          .input_slew = input_slew,
+          .current_model_delay = delay,
+          .current_model_slew = output_slew,
+      });
     }
   }
 
@@ -1795,35 +1798,13 @@ void applyDualRfCheck(const EstimatorContext& context,
                       const sta::LibertyCell* candidate_cell,
                       DelayEstimate& estimate)
 {
-  const DelayStageState& target = context.target();
-  if (target.opposite_rf_arcs.empty()) {
+  const std::optional<OppositeRfChange> opposite
+      = oppositeRfChange(context, candidate_cell);
+  if (!opposite.has_value()) {
     return;
   }
 
-  float worst_delta = -std::numeric_limits<float>::infinity();
-  for (const OppositeRfArc& opposite : target.opposite_rf_arcs) {
-    float delay = 0.0f;
-    float output_slew = 0.0f;
-    if (!lookupArcDelayAndSlewForArc(target.arc.scene,
-                                     target.arc.min_max,
-                                     target.arc.pvt,
-                                     opposite.ref_arc,
-                                     opposite.input_slew,
-                                     target.load_cap,
-                                     candidate_cell,
-                                     delay,
-                                     output_slew,
-                                     ArcMatchMode::kRelaxedCandidate)) {
-      continue;
-    }
-
-    worst_delta = std::max(worst_delta, delay - opposite.current_model_delay);
-  }
-
-  if (!std::isfinite(worst_delta)) {
-    return;
-  }
-
+  const float worst_delta = opposite->delay_delta;
   if (worst_delta <= 0.0f || !std::isfinite(context.opposite_rf_slack)) {
     return;
   }
@@ -2156,6 +2137,40 @@ std::optional<EstimatorContext> DelayEstimator::buildContext(
     collectOppositeRfArcs(resizer, context);
   }
   return context;
+}
+
+std::optional<OppositeRfChange> oppositeRfChange(
+    const EstimatorContext& context,
+    const sta::LibertyCell* candidate_scene_cell)
+{
+  const DelayStageState& target = context.target();
+  std::optional<OppositeRfChange> change;
+  for (const OppositeRfArc& opposite : target.opposite_rf_arcs) {
+    float delay = 0.0f;
+    float output_slew = 0.0f;
+    if (!lookupArcDelayAndSlewForArc(target.arc.scene,
+                                     target.arc.min_max,
+                                     target.arc.pvt,
+                                     opposite.ref_arc,
+                                     opposite.input_slew,
+                                     target.load_cap,
+                                     candidate_scene_cell,
+                                     delay,
+                                     output_slew,
+                                     ArcMatchMode::kRelaxedCandidate)) {
+      continue;
+    }
+
+    const float delay_delta = delay - opposite.current_model_delay;
+    if (!change.has_value()) {
+      change = OppositeRfChange{.delay_delta = delay_delta};
+    }
+    change->delay_delta = std::max(change->delay_delta, delay_delta);
+    change->slew_delta = std::max(change->slew_delta,
+                                  output_slew - opposite.current_model_slew);
+    change->output_slew = std::max(change->output_slew, output_slew);
+  }
+  return change;
 }
 
 float oppositeRfSideLoss(const float opposite_slack, const float delay_delta)

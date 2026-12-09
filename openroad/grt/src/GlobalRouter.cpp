@@ -1573,6 +1573,15 @@ bool GlobalRouter::loadRoutingFromDBGuides(odb::dbNet* db_net)
 
   net->setRestoreRouteFromGuides(false);
   if (use_cugr_) {
+    // Take the pin positions at the access points restoreNetRoute chose.
+    updatePinAccessPoints(net, db_net);
+  }
+
+  // Merge the per-GCell segments as every other route is merged, now that
+  // the pin positions are final: a pin's grid point must not be merged
+  // through. The parasitics estimate depends on how the route is split.
+  mergeSegments(net->getPins(), routes_[db_net]);
+  if (use_cugr_) {
     return true;
   }
 

@@ -1539,34 +1539,36 @@ void FlexDRWorker::modPathCost(drConnFig* connFig,
     }
   } else if (connFig->typeId() == drcVia) {
     auto obj = static_cast<drVia*>(connFig);
-    auto [bi, ei] = obj->getMazeIdx();
-    // new
-
-    // assumes enclosure for via is always rectangle
-    odb::Rect box = obj->getLayer1BBox();
     ndr = connFig->getNet()->getFrNet()->getNondefaultRule();
-    modMinSpacingCostPlanar(box, bi.z(), type, false, ndr);
-    modMinSpacingCostVia(box, bi.z(), type, true, false, false, ndr);
-    modMinSpacingCostVia(box, bi.z(), type, false, false, false, ndr);
-    if (modEol) {
-      modEolSpacingRulesCost(box, bi.z(), type, false, ndr);
-    }
-
+    // A via reaching outside the grid, such as one from the top routing
+    // layer up, adds the cost of its metal shapes on the layers in the grid.
     // assumes enclosure for via is always rectangle
-    box = obj->getLayer2BBox();
-
-    modMinSpacingCostPlanar(box, ei.z(), type, false, ndr);
-    modMinSpacingCostVia(box, ei.z(), type, true, false, false, ndr);
-    modMinSpacingCostVia(box, ei.z(), type, false, false, false, ndr);
-    if (modEol) {
-      modEolSpacingRulesCost(box, ei.z(), type, false, ndr);
+    const auto mod_metal_cost
+        = [&](const odb::Rect& box, const frLayerNum layer_num) {
+            if (!gridGraph_.hasMazeZIdx(layer_num)) {
+              return;
+            }
+            const frMIdx z = gridGraph_.getMazeZIdx(layer_num);
+            modMinSpacingCostPlanar(box, z, type, false, ndr);
+            modMinSpacingCostVia(box, z, type, true, false, false, ndr);
+            modMinSpacingCostVia(box, z, type, false, false, false, ndr);
+            if (modEol) {
+              modEolSpacingRulesCost(box, z, type, false, ndr);
+            }
+          };
+    mod_metal_cost(obj->getLayer1BBox(), obj->getViaDef()->getLayer1Num());
+    mod_metal_cost(obj->getLayer2BBox(), obj->getViaDef()->getLayer2Num());
+    // The cut costs go on the grid's via edges, which need both layers.
+    if (!obj->hasMazeIdx()) {
+      return;
     }
+    const FlexMazeIdx bi = obj->getMazeIdx().first;
 
     odb::Point pt = obj->getOrigin();
     odb::dbTransform xform(pt);
     for (auto& uFig : obj->getViaDef()->getCutFigs()) {
       auto rect = static_cast<frRect*>(uFig.get());
-      box = rect->getBBox();
+      odb::Rect box = rect->getBBox();
       xform.apply(box);
       if (modCutSpc) {
         modCutSpacingCost(box, bi.z(), type, false, bi.x(), bi.y());

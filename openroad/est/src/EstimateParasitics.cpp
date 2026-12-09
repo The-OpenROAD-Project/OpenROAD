@@ -1872,6 +1872,11 @@ SteinerTree* EstimateParasitics::makeSteinerTree(const sta::Pin* drvr_pin)
   return nullptr;
 }
 
+void EstimateParasitics::prepareForThreads()
+{
+  stt_builder_->prepareForThreads();
+}
+
 double EstimateParasitics::dbuToMeters(int dist) const
 {
   return dist / (dbu_ * 1e+6);

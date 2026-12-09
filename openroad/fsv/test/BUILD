@@ -125,6 +125,7 @@ cc_test(
     size = "medium",
     srcs = ["cpp/TestSolver.cpp"],
     data = glob(["golden/*.txt"]),
+    shard_count = 4,
     deps = [
         ":structures",
         "//openroad/fsv",

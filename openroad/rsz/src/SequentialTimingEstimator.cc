@@ -2005,6 +2005,21 @@ FlipFlopKind SequentialTimingEstimator::kind() const
 SequentialTimingEstimator::Result SequentialTimingEstimator::estimate(
     const sta::LibertyCell* candidate_cell) const
 {
+  return estimateImpl(candidate_cell, std::nullopt);
+}
+
+SequentialTimingEstimator::Result
+SequentialTimingEstimator::estimateWithSetupFloor(
+    const sta::LibertyCell* candidate_cell,
+    const float setup_floor) const
+{
+  return estimateImpl(candidate_cell, setup_floor);
+}
+
+SequentialTimingEstimator::Result SequentialTimingEstimator::estimateImpl(
+    const sta::LibertyCell* candidate_cell,
+    const std::optional<float> setup_floor) const
+{
   std::string_view reject;
   const std::optional<size_t> index = candidateIndex(candidate_cell, reject);
   if (!index) {
@@ -2025,12 +2040,23 @@ SequentialTimingEstimator::Result SequentialTimingEstimator::estimate(
   WorstSlack worst;
   WorstSlack target;
   NegativeSlackGain negative{.margin = prepared.rules.slack_margin};
+  const auto violates_floor = [setup_floor](const double before,
+                                            const double after) {
+    if (!setup_floor.has_value()) {
+      return false;
+    }
+    const double floor = std::min(static_cast<double>(*setup_floor), before);
+    return after < floor - kWorstSlackTolerance;
+  };
   for (const PreparedSetupHoldCheck& check : prepared.checks) {
     const std::optional<double> slack_delta = checkSlackDelta(check, *index);
     if (!slack_delta) {
       return missingCandidateModel();
     }
     const double after = check.baseline_slack + *slack_delta;
+    if (violates_floor(check.baseline_slack, after)) {
+      return {.reason = "sequential_setup_violation"};
+    }
     worst.add(check.baseline_slack, after);
     negative.add(check.baseline_slack, after);
     if (check.gain_check) {
@@ -2043,11 +2069,38 @@ SequentialTimingEstimator::Result SequentialTimingEstimator::estimate(
       return missingCandidateModel();
     }
     const double after = launch.baseline_slack - arrival_delta;
+    if (violates_floor(launch.baseline_slack, after)) {
+      return {.reason = "sequential_setup_violation"};
+    }
     worst.add(launch.baseline_slack, after);
     negative.add(launch.baseline_slack, after);
     if (launch.output_pin == prepared.target_pin) {
       target.add(launch.baseline_slack, after);
     }
+  }
+
+  if (setup_floor.has_value()) {
+    const double worst_gain
+        = std::isfinite(worst.before) && std::isfinite(worst.after)
+              ? worst.after - worst.before
+              : 0.0;
+    const double target_gain
+        = std::isfinite(target.before) && std::isfinite(target.after)
+              ? target.after - target.before
+              : 0.0;
+    Result result{
+        .legal = true,
+        // Cap gain at 0 so checkInputNetLoads never relaxes side_slack_floor.
+        .gain = std::min(static_cast<float>(worst_gain), 0.0f),
+        .worst_gain = static_cast<float>(worst_gain),
+        .target_gain = static_cast<float>(target_gain),
+        .reason = "sequential_estimate_legal",
+    };
+    if (!checkInputNetLoads(
+            prepared.input_nets, prepared.rules, *index, result)) {
+      return missingCandidateModel();
+    }
+    return result;
   }
 
   // The swap is scored only when the target has a point of its own.
