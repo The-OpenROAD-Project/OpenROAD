@@ -164,4 +164,21 @@ TEST_F(TestUnbufferMt, RebufferMtCandidateReportsInsertedBuffersAsTouched)
   }
 }
 
+TEST_F(TestUnbufferMt, PrepareInputsCountsSetupSlackMarginOnce)
+{
+  // A large setup_slack_margin must not be subtracted twice when checking
+  // whether removing path_pre1 improves slack on its direct fanout.
+  OptimizerRunConfig margin_config = run_config_;
+  margin_config.setup_slack_margin = 1.0e-9;
+
+  MoveCommitter committer(resizer_);
+  UnbufferMtGenerator generator(
+      makeGeneratorContext(resizer_, committer, margin_config, policy_config_));
+  Target target = makeTarget("path_out", "path_pre1", "Z");
+  ASSERT_TRUE(generator.isApplicable(target));
+  generator.prepareInputs(target);
+  ASSERT_TRUE(target.unbuffer_gain.has_value());
+  EXPECT_GT(*target.unbuffer_gain, 0.0f);
+}
+
 }  // namespace rsz
