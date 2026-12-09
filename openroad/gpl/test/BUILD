@@ -12,7 +12,6 @@ TESTS = [
     "clust01",
     "clust02",
     "clust03",
-    "convergence01",
     "density_macro_area_in_denominator",
     "mbff_activity",
     "mbff_hier",
@@ -20,25 +19,12 @@ TESTS = [
     "mbff_sdc",
     "mbff_clock_power_off",
     "mbff_clock_power_on",
-    "simple01-rd",
-    "simple01-td",
-    "simple01-td-net-percentage",
-    "simple01-td-tune",
-    "simple01-td-repair",
-    "simple01-td-restart",
-    "simple01-td-scan-net",
-    "simple01-vcts",
-    "simple01-vcts-clamp",
-    "simple01-vcts-noclk",
-    "simple01-vcts-userlat",
-    "simple02-rd",
-    "simple03-rd",
-    "simple04-rd",
 ]
 
 PASSFAIL_TESTS = [
     "congestion_inflation_default",
     "options01",
+    "timing_options01",
     "place_ios_rd",
     "place_ios_td",
 ]
@@ -140,11 +126,7 @@ test_suite(
 ) for test_name in GPU_TESTS]
 
 PY_TESTS = [
-    "convergence01",
-    "simple01-td",
-    "simple01-td-net-percentage",
-    "simple01-td-tune",
-    "simple01-td-repair",
+    "python_bindings",
 ]
 
 [
@@ -267,6 +249,42 @@ cc_test(
 )
 
 cc_test(
+    name = "routability_driven_test",
+    srcs = ["routability_driven_test.cpp"],
+    data = ["gcd.def"],
+    env = GPU_ENV_OFF,
+    deps = [
+        "//openroad/gpl",
+        "//openroad/grt",
+        "//openroad/odb/src/db",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:integrated_fixture",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "timing_driven_test",
+    srcs = ["timing_driven_test.cpp"],
+    data = ["simple01-td.def"],
+    env = GPU_ENV_OFF,
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/est",
+        "//openroad/gpl",
+        "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:integrated_fixture",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "power_base_test",
     srcs = ["power_base_test.cpp"],
     data = [
@@ -362,7 +380,7 @@ cc_test(
     ],
     data = [
         "gcd.def",
-        "simple01-td-repair.def",
+        "simple01-td.def",
     ],
     env = GPU_ENV_OFF,
     deps = [

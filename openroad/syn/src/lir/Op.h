@@ -192,6 +192,15 @@ constexpr bool isReserved(Op op)
          || op == Op::kMemWrite;
 }
 
+// Kinds that lowering (bit-blasting, operator implementation) keeps, so their
+// object attributes survive; an attribute on any other kind forbids lowering.
+constexpr bool attributesSurviveLowering(Op op)
+{
+  return op == Op::kPi || op == Op::kPo || op == Op::kRegOut
+         || op == Op::kLoopOut || op == Op::kBuf || op == Op::kFan
+         || op == Op::kInst || op == Op::kLut || op == Op::kCell;
+}
+
 // Kinds that can produce z. Two-state engines (ABC blasting, simulation)
 // treat them as cut points or reject them.
 constexpr bool isTriState(Op op)

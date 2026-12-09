@@ -48,8 +48,8 @@ class TimingRepairIntegrationTest : public tst::IntegratedFixture
 
   void SetUp() override
   {
-    block_ = readDef(
-        getFilePath("_main/openroad/gpl/test/simple01-td-repair.def"), {lib_});
+    block_ = readDef(getFilePath("_main/openroad/gpl/test/simple01-td.def"),
+                     {lib_});
     ASSERT_NE(block_, nullptr);
     int index = 0;
     const auto core = block_->getCoreArea();
