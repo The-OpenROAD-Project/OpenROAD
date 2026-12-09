@@ -69,14 +69,15 @@ struct PatternParameters
 class HierRTLMP
 {
  public:
-  HierRTLMP(odb::dbDatabase* db,
+  // Built per run, graphics is owned by MacroPlacer.
+  HierRTLMP(odb::dbBlock* block,
             utl::Logger* logger,
-            par::PartitionMgr* tritonpart);
+            par::PartitionMgr* tritonpart,
+            MplObserver* graphics,
+            bool only_final_result);
   ~HierRTLMP();
 
-  void init();
   void run();
-  void blockMacroChannels(const Channel& min_channel);
 
   // Applies every option accepted by the rtl_macro_placer command in one
   // call, plus the session state MacroPlacer keeps across runs.
@@ -87,11 +88,6 @@ class HierRTLMP
   void setHardMacros(InstToHardMap hard_macros);
 
   const odb::Rect& floorplanShape() const;
-
-  // The observer is owned by MacroPlacer, which outlives this object. With
-  // only_final_result, it is detached during shaping and placement and only
-  // draws the final result.
-  void setGraphics(MplObserver* graphics, bool only_final_result);
 
   void writeMacroPlacement(const std::string& file_name);
 
@@ -116,7 +112,6 @@ class HierRTLMP
   void commitClusteringDataToDb() const;
   void createGroupForCluster(Cluster* cluster,
                              odb::dbGroup* parent_group) const;
-  void clear();
   void computeWireLength() const;
 
   // Coarse Shaping
@@ -246,7 +241,6 @@ class HierRTLMP
   template <typename SACore>
   void writeCostFile(const std::string& file_name_prefix, SACore* sa_core);
 
-  odb::dbDatabase* db_ = nullptr;
   odb::dbBlock* block_ = nullptr;
   utl::Logger* logger_ = nullptr;
   par::PartitionMgr* tritonpart_ = nullptr;

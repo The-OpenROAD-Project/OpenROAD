@@ -68,11 +68,23 @@ float ioDensityFactor(const int cluster_ios, const int total_ios)
 HierRTLMP::~HierRTLMP() = default;
 
 // Constructors
-HierRTLMP::HierRTLMP(odb::dbDatabase* db,
+HierRTLMP::HierRTLMP(odb::dbBlock* block,
                      utl::Logger* logger,
-                     par::PartitionMgr* tritonpart)
-    : db_(db), logger_(logger), tritonpart_(tritonpart)
+                     par::PartitionMgr* tritonpart,
+                     MplObserver* graphics,
+                     const bool only_final_result)
+    : block_(block),
+      logger_(logger),
+      tritonpart_(tritonpart),
+      tree_(std::make_unique<PhysicalHierarchy>()),
+      graphics_(graphics),
+      is_debug_only_final_result_(only_final_result)
 {
+  clustering_engine_ = std::make_unique<ClusteringEngine>(
+      block_, logger_, tritonpart_, graphics_);
+
+  // Set target structure
+  clustering_engine_->setTree(tree_.get());
 }
 
 ///////////////////////////////////////////////////////////////////////////
@@ -209,64 +221,11 @@ void HierRTLMP::run()
   commitMacroPlacementToDb();
   writeMacroPlacement(macro_placement_file_);
 
-  clear();
+  if (graphics_) {
+    graphics_->eraseDrawing();
+  }
 
   computeWireLength();
-}
-
-void HierRTLMP::blockMacroChannels(const Channel& min_channel)
-{
-  if (!block_) {
-    block_ = db_->getChip()->getBlock();
-  }
-
-  int blockage_count = 0;
-  for (odb::dbInst* inst : block_->getInsts()) {
-    if (!inst->isBlock() || !inst->isFixed()) {
-      continue;
-    }
-
-    // There is no need to create blockages for soft halos since other
-    // tools capable of placement are aware of them.
-    if (inst->getHalo() != nullptr && inst->getHalo()->isSoft()) {
-      continue;
-    }
-
-    HardMacro::Halo halo;
-
-    if (inst->getHalo() != nullptr) {
-      const HardMacro::Halo inst_halo(inst->getHalo());
-      halo = inst_halo.flooredToChannel(min_channel);
-    } else {
-      halo = halo.flooredToChannel(min_channel);
-    }
-
-    HardMacro hard_macro(inst, halo);
-    hard_macro.setOrientation(inst->getOrient());
-    hard_macro.setRealLocation(inst->getLocation());
-
-    const odb::Rect box = hard_macro.getBBox();
-    odb::dbBlockage* blockage = odb::dbBlockage::create(block_, box, inst);
-    blockage->setSoft();
-
-    ++blockage_count;
-  }
-
-  logger_->info(
-      MPL, 76, "Created {} soft blockages around macros.", blockage_count);
-}
-
-void HierRTLMP::init()
-{
-  block_ = db_->getChip()->getBlock();
-  tree_ = std::make_unique<PhysicalHierarchy>();
-  placement_blockages_.clear();
-  io_blockages_.clear();
-  clustering_engine_ = std::make_unique<ClusteringEngine>(
-      block_, logger_, tritonpart_, graphics_);
-
-  // Set target structure
-  clustering_engine_->setTree(tree_.get());
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -2618,26 +2577,11 @@ void HierRTLMP::writeMacroPlacement(const std::string& file_name)
                 "included in the macro placement file.");
 }
 
-void HierRTLMP::clear()
-{
-  tree_.reset();
-
-  if (graphics_) {
-    graphics_->eraseDrawing();
-  }
-}
-
 void HierRTLMP::computeWireLength() const
 {
   odb::WireLengthEvaluator wirelength_evaluator(block_);
   logger_->metric("macro_place__wirelength",
                   block_->dbuToMicrons(wirelength_evaluator.hpwl()));
-}
-
-void HierRTLMP::setGraphics(MplObserver* graphics, const bool only_final_result)
-{
-  graphics_ = graphics;
-  is_debug_only_final_result_ = only_final_result;
 }
 
 // Example for a vertical region:

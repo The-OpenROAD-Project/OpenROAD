@@ -31,9 +31,9 @@ MacroPlacer::MacroPlacer(odb::dbDatabase* db,
                          utl::Logger* logger,
                          par::PartitionMgr* tritonpart)
 {
-  hier_rtlmp_ = std::make_unique<HierRTLMP>(db, logger, tritonpart);
   logger_ = logger;
   db_ = db;
+  tritonpart_ = tritonpart;
 }
 
 MacroPlacer::~MacroPlacer() = default;
@@ -42,26 +42,31 @@ bool MacroPlacer::run(int threads, const MacroPlacerOptions& options)
 {
   utl::Timer timer;
 
-  hier_rtlmp_->init();
-  hier_rtlmp_->configure(threads, options, min_channel_, guidance_regions_);
-
   odb::dbBlock* block = db_->getChip()->getBlock();
+
+  HierRTLMP hier_rtlmp(block,
+                       logger_,
+                       tritonpart_,
+                       graphics_.get(),
+                       is_debug_only_final_result_);
+  hier_rtlmp.configure(threads, options, min_channel_, guidance_regions_);
+
   HardMacroFactory factory(block,
                            logger_,
-                           hier_rtlmp_->floorplanShape(),
+                           hier_rtlmp.floorplanShape(),
                            min_channel_,
                            options.pin_aware_channels);
   InstToHardMap hard_macros = factory.create();
   FeasibilityChecker checker(block,
                              logger_,
                              hard_macros,
-                             hier_rtlmp_->floorplanShape(),
+                             hier_rtlmp.floorplanShape(),
                              options.target_util);
   checker.run();
 
   if (checker.foundMacrosToPlace()) {
-    hier_rtlmp_->setHardMacros(std::move(hard_macros));
-    hier_rtlmp_->run();
+    hier_rtlmp.setHardMacros(std::move(hard_macros));
+    hier_rtlmp.run();
   } else {
     logger_->info(
         MPL, 13, "No unfixed macros found. Skipping macro placement.");
@@ -212,7 +217,42 @@ void MacroPlacer::setMinChannelSize(int width, int height)
 
 void MacroPlacer::blockMacroChannels()
 {
-  hier_rtlmp_->blockMacroChannels(min_channel_);
+  odb::dbBlock* block = db_->getChip()->getBlock();
+
+  int blockage_count = 0;
+  for (odb::dbInst* inst : block->getInsts()) {
+    if (!inst->isBlock() || !inst->isFixed()) {
+      continue;
+    }
+
+    // There is no need to create blockages for soft halos since other
+    // tools capable of placement are aware of them.
+    if (inst->getHalo() != nullptr && inst->getHalo()->isSoft()) {
+      continue;
+    }
+
+    HardMacro::Halo halo;
+
+    if (inst->getHalo() != nullptr) {
+      const HardMacro::Halo inst_halo(inst->getHalo());
+      halo = inst_halo.flooredToChannel(min_channel_);
+    } else {
+      halo = halo.flooredToChannel(min_channel_);
+    }
+
+    HardMacro hard_macro(inst, halo);
+    hard_macro.setOrientation(inst->getOrient());
+    hard_macro.setRealLocation(inst->getLocation());
+
+    const odb::Rect box = hard_macro.getBBox();
+    odb::dbBlockage* blockage = odb::dbBlockage::create(block, box, inst);
+    blockage->setSoft();
+
+    ++blockage_count;
+  }
+
+  logger_->info(
+      MPL, 76, "Created {} soft blockages around macros.", blockage_count);
 }
 
 void MacroPlacer::configureDebug(MacroPlacerDebugOptions options)
@@ -224,7 +264,7 @@ void MacroPlacer::configureDebug(MacroPlacerDebugOptions options)
   graphics_->setOnlyFinalResult(options.only_final_result);
   graphics_->setTargetClusterId(options.target_cluster_id);
 
-  hier_rtlmp_->setGraphics(graphics_.get(), options.only_final_result);
+  is_debug_only_final_result_ = options.only_final_result;
 }
 
 }  // namespace mpl

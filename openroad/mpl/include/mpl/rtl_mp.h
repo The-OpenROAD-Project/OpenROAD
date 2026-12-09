@@ -31,7 +31,6 @@ class PartitionMgr;
 
 namespace mpl {
 
-class HierRTLMP;
 class MplObserver;
 
 // Every parameter accepted by the `rtl_macro_placer` command.
@@ -117,12 +116,12 @@ class MacroPlacer
   void configureDebug(MacroPlacerDebugOptions options);
 
  private:
-  // Declared before hier_rtlmp_, which holds a non-owning pointer to it, so
-  // it is destroyed after it.
   std::unique_ptr<MplObserver> graphics_;
-  std::unique_ptr<HierRTLMP> hier_rtlmp_;
+  bool is_debug_only_final_result_{false};
+
   utl::Logger* logger_ = nullptr;
   odb::dbDatabase* db_ = nullptr;
+  par::PartitionMgr* tritonpart_ = nullptr;
 
   odb::PtrMap<odb::dbInst, odb::Rect> guidance_regions_;
 
