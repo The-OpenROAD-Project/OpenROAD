@@ -4,11 +4,14 @@
 #include "Extractor.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <ranges>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -237,6 +240,44 @@ std::vector<IndexBox> conductorBoxes(const BlockBoxes& boxes,
   return result;
 }
 
+// Sorts `ids`, each in [0, limit), ascending by radix, with `buffer` of
+// the same size as working space. Returns whether the result is in
+// `buffer` rather than in `ids`.
+bool sortIds(std::span<int> ids, std::span<int> buffer, const size_t limit)
+{
+  // Below this a comparison sort is as fast.
+  constexpr size_t kSmall = 256;
+  constexpr unsigned kBits = 11;
+  constexpr uint32_t kDigits = 1U << kBits;
+  if (ids.size() < kSmall) {
+    std::ranges::sort(ids);
+    return false;
+  }
+  std::array<uint32_t, kDigits> starts;
+  bool in_buffer = false;
+  for (unsigned shift = 0; shift < 32 && ((limit - 1) >> shift) != 0;
+       shift += kBits) {
+    const std::span<int> from = in_buffer ? buffer : ids;
+    const std::span<int> to = in_buffer ? ids : buffer;
+    auto digit = [&](const int id) {
+      return (static_cast<uint32_t>(id) >> shift) & (kDigits - 1);
+    };
+    starts.fill(0);
+    for (const int id : from) {
+      starts[digit(id)]++;
+    }
+    uint32_t sum = 0;
+    for (uint32_t& start : starts) {
+      sum += std::exchange(start, sum);
+    }
+    for (const int id : from) {
+      to[starts[digit(id)]++] = id;
+    }
+    in_buffer = !in_buffer;
+  }
+  return in_buffer;
+}
+
 }  // namespace
 
 // Vias add nothing to other nets and stay out of the index.
@@ -259,9 +300,13 @@ void BlockIndex::candidates(const int box,
   for (int l = 0; std::cmp_less(l, rects.size()); l++) {
     index_.query(l, rects[l], ids);
   }
-  std::ranges::sort(ids);
-  for (const int i : ids) {
-    out.push_back(indexed_[i]);
+  // The tail of `out` is the sort's working space, then the result.
+  const size_t base = out.size();
+  out.resize(base + ids.size());
+  const std::span<int> tail = std::span(out).subspan(base);
+  const bool in_tail = sortIds(ids, tail, indexed_.size());
+  for (size_t k = 0; k < ids.size(); k++) {
+    tail[k] = indexed_[in_tail ? tail[k] : ids[k]];
   }
 }
 
