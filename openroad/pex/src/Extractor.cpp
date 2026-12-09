@@ -85,6 +85,23 @@ int originId(const fsv::BlockShape& shape)
   }
 }
 
+// Merges the pads among the boxes from `first` on as mergePads does, each
+// box left keeping the origin of the first box it came from.
+void mergeNetPads(BlockBoxes& result, const size_t first)
+{
+  const std::vector<int> from = mergePads(result.boxes, first);
+  if (from.size() == result.origins.size() - first) {
+    return;
+  }
+  std::vector<BoxOrigin> origins;
+  origins.reserve(from.size());
+  for (const int i : from) {
+    origins.push_back(result.origins[i]);
+  }
+  result.origins.resize(first);
+  result.origins.insert(result.origins.end(), origins.begin(), origins.end());
+}
+
 }  // namespace
 
 std::vector<int> BlockBoxes::netBoxes(const NetIndex net) const
@@ -169,18 +186,7 @@ BlockBoxes readBlockBoxes(odb::dbBlock* block,
       }
       add(shape, layer);
     }
-    const size_t first = result.net_first.back();
-    const std::vector<int> from = mergePads(result.boxes, first);
-    if (from.size() < result.origins.size() - first) {
-      std::vector<BoxOrigin> origins;
-      origins.reserve(from.size());
-      for (const int i : from) {
-        origins.push_back(result.origins[i]);
-      }
-      result.origins.resize(first);
-      result.origins.insert(
-          result.origins.end(), origins.begin(), origins.end());
-    }
+    mergeNetPads(result, result.net_first.back());
     for (const fsv::BlockShape* pin : pins) {
       add(*pin, layerOf(pin->layer));
     }

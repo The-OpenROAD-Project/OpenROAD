@@ -1429,8 +1429,27 @@ struct BesideCase
   std::vector<BesideShape> shapes;
 };
 
+// The geometry without a net's boxes; the net keeps its index.
+fsv::Geometry without(const fsv::Geometry& geometry, const int net)
+{
+  fsv::Geometry result;
+  for (int n = 0; n < geometry.netCount(); n++) {
+    result.addNet(geometry.netName(n));
+    if (geometry.grounded(n)) {
+      result.setGrounded(n);
+    }
+  }
+  for (int b = 0; std::cmp_less(b, geometry.boxes().size()); b++) {
+    if (geometry.boxNet(b) != net) {
+      result.addBox(geometry.boxNet(b), geometry.boxes()[b]);
+    }
+  }
+  return result;
+}
+
 // e21's cases at one spacing: a wire along y over [0, 8] with a neighbor
-// `n` of minimum width on its left, and for some a second net `m`.
+// `n` of minimum width on its left, and for some a second net `m` or
+// another shape of the wire's net, `wire`.
 std::vector<BesideCase> besideCases(const Lab& lab, const double sf)
 {
   const double w = lab.wmin();
@@ -1473,6 +1492,10 @@ std::vector<BesideCase> besideCases(const Lab& lab, const double sf)
   // The neighbor turns away from the wire at 4.
   cases.push_back(
       {tag + "bend", w, {to4, {"n", to4.x0 - 2, to4.x1, 4 - w, 4}}});
+  // The neighbor comes from the side and turns to run 2 um along the wire:
+  // the shorter leg is the one beside the wire.
+  cases.push_back(
+      {tag + "turn", w, {{"n", to4.x0 - 4, to4.x1, 4 - w, 4}, left(w, 2, 4)}});
   // Another neighbor along the wire's other side.
   const BesideShape other{"m", (w / 2) + s, (w / 2) + s + w, -far, len + far};
   cases.push_back({tag + "other+all", w, {other, all}});
@@ -1484,18 +1507,33 @@ std::vector<BesideCase> besideCases(const Lab& lab, const double sf)
   const BesideShape behind{"m", to4.x0 - s - w, to4.x0 - s, -far, len + far};
   cases.push_back({tag + "behind+all", w, {behind, all}});
   cases.push_back({tag + "behind+end", w, {behind, to4}});
+  // The same with the wire's own net behind.
+  BesideShape own = behind;
+  own.net = "wire";
+  cases.push_back({tag + "own+all", w, {own, all}});
+  cases.push_back({tag + "own+end", w, {own, to4}});
+  // The neighbor in two boxes that face each other across a gap.
+  for (const double gf : {1.0, 2.0}) {
+    cases.push_back({tag + "split=" + fmt(gf),
+                     w,
+                     {to4, left(w, 4 + (gf * lab.smin()), len + far)}});
+  }
   return cases;
 }
 
 // e21: a wire beside shapes of its layer whose ends lie along it, in each
 // context, against the reference evaluator: the wire's couplings to the
-// shapes' nets and what they add to its total over the wire alone. The
-// neighbor's end runs past the wire's end, ends with it or short of it, or
-// lies before the wire starts; a short neighbor; a second one facing the
-// end across a gap; a neighbor that turns away; and an end with another
-// neighbor on the wire's other side, with a wider wire, and with a farther
-// neighbor behind it. The model is for --layers (default: the layer and
-// those next to it).
+// shapes' nets, the neighbor's coupling to the wire estimated from the
+// neighbor (`from n`, the same value in the field solver), what the wire
+// adds to the neighbor's total (`n added`, with two more solves), and
+// what the shapes add to the wire's total over the wire alone. The
+// neighbor's end runs past the wire's end, ends with it or short of it,
+// or lies before the wire starts; a short neighbor; a second one facing
+// the end across a gap, of another net or its own; a neighbor that turns
+// away, or comes from the side and turns along the wire; and an end
+// with another neighbor on the wire's other side, with a wider wire, and
+// with a farther neighbor or the wire's own net behind it. The model is
+// for --layers (default: the layer and those next to it).
 void neighborEnds(Lab& lab)
 {
   const Options& o = lab.options();
@@ -1540,6 +1578,31 @@ void neighborEnds(Lab& lab)
                   sigma,
                   it == est.couplings.end() ? 0.0 : it->second);
         }
+      }
+      if (std::ranges::any_of(c.shapes, [](const BesideShape& sh) {
+            return std::string(sh.net) == "n";
+          })) {
+        const pex::NetIndex n = g.builder.net("n");
+        const pex::NetEstimate back = pex::estimate(
+            g.builder.geometry(), lab.stack(), model, n, o.reference);
+        const auto it = back.couplings.find(g.wire);
+        lab.row("e21",
+                name,
+                "from n",
+                row.coupling(n),
+                sigma,
+                it == back.couplings.end() ? 0.0 : it->second);
+        const fsv::Geometry bare = without(g.builder.geometry(), g.wire);
+        const fsv::CapRow with = lab.solve(g.builder.geometry(), n, o.tol);
+        const fsv::CapRow alone_n = lab.solve(bare, n, o.tol);
+        lab.row("e21",
+                name,
+                "n added",
+                with.total() - alone_n.total(),
+                std::hypot(with.sigma[n], alone_n.sigma[n]),
+                back.total()
+                    - pex::estimate(bare, lab.stack(), model, n, o.reference)
+                          .total());
       }
       const auto& [solved, estimated] = alone.at(c.width);
       lab.row("e21",

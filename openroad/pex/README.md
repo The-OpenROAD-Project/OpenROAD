@@ -266,17 +266,22 @@ open). Four kinds of table describe a layer:
   covers. The wire's pieces along that length take the lateral table
   with the neighbor, so its total, covers and ground change as they do
   beside the neighbor, which is what the field solver shows (`e21`). The
-  neighbor's end is looked up with the neighbor on its other side, which
-  takes about half of it, and as wide as the shapes of its net joining
-  it there: the other wire of a bend. Another end nearby along the wire
-  keeps 1 − exp(−d / 2 length) of the length at a distance d, the law of
-  the crossing tables' kept share: a shape facing the neighbor's end
-  across a gap, so a narrow gap in a neighbor track all but closes; and
-  the wire's own end, so two wires ending together take none of it from
-  each other, what the wire's end loses going to ground. Wires side by
-  side that do not overlap along their length do not couple, though the
-  field solver finds up to 0.07 fF between two that end where the other
-  starts.
+  neighbor's end is looked up with the shape on its other side, of
+  whatever net, which takes about half of it, and as wide as the shapes
+  of its net joining it there: the other wire of a bend. The net that
+  turns has no end there, so its wire couples that same part to the
+  neighbor running past the bend, out of its ground; where its other
+  wire counts the corner, the corner's side beside the neighbor couples
+  as the wire does along its length. Another end nearby
+  along the wire keeps 1 − exp(−d / 2 length) of the length at a
+  distance d, the law of the crossing tables' kept share: a shape facing
+  the neighbor's end across a gap, of another net or the neighbor's own,
+  so a narrow gap in a neighbor track all but closes; and the wire's own
+  end, so two wires ending together take none of it from each other,
+  what the wire's end loses going to ground. The end is looked up under
+  the wire's covers, not the neighbor's own. Wires side by side that do
+  not overlap along their length do not couple, though the field solver
+  finds up to 0.07 fF between two that end where the other starts.
 
 A point and its mirror share one solve, and each solve is seeded by its
 position, so a table does not depend on the thread count. A table the
@@ -320,7 +325,7 @@ bazel-bin/openroad/pex/test/Experiments --threads 64 --tol 0.003 \
 | e18 power grid | e9's nets with the power nets alone, merged, split by layer, and with groups of signal wires added back | the evaluator | where the coupling to the power grid goes wrong |
 | e19 lateral reach | neighbors at spacings in multiples of the height to the nearest plane | the wire alone | how far the lateral table reaches |
 | e20 end length | wires from 0.5 to 40 µm, alone, between neighbors running past the ends or ending with the wire, and with one neighbor | per-unit-length × length | the length the end is measured at, and the neighbors' end states |
-| e21 neighbor ends | a wire beside a neighbor whose end runs past the wire's end, ends with it, short of it, or before it starts; a short neighbor; a second one facing the end across a gap; a neighbor turning away; an end with another neighbor on the wire's other side, a wider wire, or a farther neighbor behind | the evaluator | the reach of a neighbor's end along the wire, and what ends near each other keep of it |
+| e21 neighbor ends | a wire beside a neighbor whose end runs past the wire's end, ends with it, short of it, or before it starts; a short neighbor; a second one facing the end across a gap, of another net or its own; a neighbor turning away, or toward the wire and along it; an end with another neighbor on the wire's other side, a wider wire, or a farther neighbor or the wire's own net behind | the evaluator, from the wire and from the neighbor, with what each adds to the other's total | the reach of a neighbor's end along the wire, and what ends near each other keep of it |
 
 e9 reads LEF and DEF (by default the gcd window of the fsv tests) or an
 ODB file, builds the model for every routing layer of the design the stack
@@ -361,29 +366,31 @@ experiment group below):
 
 | model alone, 200 nets | gcd | aes |
 | --- | --- | --- |
-| totals within 5% | 81.5% | 88.5% |
-| total error, median | +1.9% | +1.5% |
-| total error, 90th percentile | 6.6% | 5.5% |
-| signal couplings above 5%, within 20% | 91% | 92% |
+| totals within 5% | 80.5% | 88.5% |
+| total error, median | +2.1% | +1.6% |
+| total error, 90th percentile | 6.8% | 5.1% |
+| signal couplings above 5%, within 20% | 92% | 93% |
 
 The instance pins are context here as in extraction (see
 `compare_pex_fsv`). Counting them in their nets instead puts the
-median total at −1.6% (gcd) and −2.5% (aes) and 72% of totals within
-5%: the model takes too little from the irregular li1 shapes inside the
-cells, which the cells' timing models count anyway.
+median total about 2 points lower, at −0.1% (gcd) and −0.9% (aes), with
+82% of totals within 5%: the model takes too little from the irregular
+li1 shapes inside the cells, which the cells' timing models count
+anyway.
 
-Building the same model again moves the share of totals within 5% by up
-to 6 points, so 50 nets do not resolve smaller changes.
+Building the same model again moved the share of totals within 5% by up
+to 6 points on 50 nets, which do not resolve smaller changes; the tables
+here are on 200.
 
 Extraction itself, checked with `compare_pex_fsv -sample 200 -halo 10
 -tol 0.003` on the routed designs with the same model:
 
 | extraction, 200 nets | gcd | aes |
 | --- | --- | --- |
-| totals within 5% | 89.5% | 90.5% |
-| total error, median | +2.0% | +1.4% |
-| total error, 90th percentile | 5.1% | 4.8% |
-| signal couplings above 5%, within 20% | 92% | 91% |
+| totals within 5% | 88.0% | 91.0% |
+| total error, median | +2.1% | +1.6% |
+| total error, 90th percentile | 5.2% | 4.8% |
+| signal couplings above 5%, within 20% | 93% | 93% |
 | extraction, 1 thread | 5.3 s | 338 s |
 | extraction, 16 threads | 0.39 s | 23 s |
 
@@ -408,10 +415,21 @@ What remains, largest first:
   it. Two wires on adjacent tracks that end where the other starts
   couple by up to 0.07 fF, and a second neighbor behind the first takes
   0.13 fF from an 8 µm wire with no covers, 0.02 fF between covers
-  (`e21`); neither is modeled. In the model-alone check the signal
+  (`e21`); neither is modeled. The neighbor between the two, which has
+  a table for a neighbor on each side, reads its coupling to the wire
+  within 1% where the wire reads up to 8% high with no covers (2–3%
+  with one, nothing between two), and extraction commits the mean of
+  the two. In the model-alone check the signal
   couplings sum to 3.4% of a net's total too little at the median, and
   ground and the supplies to 5.5% too much, part of it the straps
   below.
+- **Bends.** The coupling a net's bend adds to a neighbor running past
+  it comes wholly out of the net's ground, where the field solver takes
+  half to most of it from there: the net's total reads up to 0.02 fF
+  low per bend, least between covers (`e21`).
+- **Wide neighbors.** The lateral tables' neighbors are of minimum
+  width. A wire beside one three times as wide reads its coupling to it
+  1.5–4.5% low, where the wide wire reads it within 2.5% (`e21`).
 - **Narrow straps.** A power strap two or three layers up gets 30–50%
   too much (the `e18` experiment with the power nets split by layer):
   the cover tables are solved with full planes, and a strap narrower

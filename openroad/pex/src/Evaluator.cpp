@@ -140,8 +140,11 @@ struct BoxEnd
   // The box's net runs on past the end, so it is no end.
   bool continued = false;
   // The end face's extent across the wire, with what of the net joins the
-  // box at the end without running on: a bend's other wire.
+  // box at the end without running on: a bend's other wire. That reaches
+  // past the box's low or high side across the wire.
   int face = 0;
+  bool joined_lo = false;
+  bool joined_hi = false;
   // The gap to the nearest shape beyond the face (-1 for none) and the
   // share of the box's width that shape overlaps.
   int facing_gap = -1;
@@ -512,12 +515,7 @@ class Wire
   // a wire continuing, or a shape flush against a side over the end's last
   // width [e0, e1], which makes the end the outer corner of a bend. A pin
   // joins nothing: the end on it stays, as if the pin stood a spacing off.
-  // The same for the end at x of box `box` on this layer, along this wire.
-  bool endJoined(int x, int e0, int e1) const
-  {
-    return endJoined(self_, x, e0, e1);
-  }
-  bool endJoined(int box, int x, int e0, int e1) const;
+  bool endJoined(int x, int e0, int e1) const;
 
   // The low (or high) end of box `box` of this layer along this wire.
   // Boxes past the wire's reaches are left out, so that the result
@@ -541,6 +539,15 @@ class Wire
   // no end, the wire does not run past it, or a nearer neighbor hides it.
   int extension(const Lateral& n, bool on_left, bool at_lo) const;
 
+  // The end at x where the net turns to one side: no end of the wire, but
+  // a neighbor that runs past it on the other side takes the wire as
+  // ending there, as wide as what joins it (see extendNeighbors). The same
+  // part of the end tables couples to that neighbor, out of the ground,
+  // so that both nets see the same coupling; with it what the wire couples
+  // to the neighbor along the corner, where a longer box of the net counts
+  // the wire.
+  void addBendEnd(int x, const Cover& below, const Cover& above) const;
+
   // What a neighbor at the end at x keeps of its part of the end's
   // coupling, `coupling`, where the wire's coupling to it per unit length
   // is `per_length`: less when the neighbor itself ends a little past the
@@ -562,10 +569,11 @@ class Wire
                   int gap) const;
 
   // The end with the neighbors at it, blended over the facing wire's
-  // presence. The tables' neighbors run past the end; one that ends
-  // where the wire does or a little past takes their end too, which the
-  // field solver puts 15-18% above its own but below the end with no
-  // neighbor.
+  // presence, but for the neighbors' parts, which are those with nothing
+  // facing the end: addEnd shortens them as a neighbor's extension is. The
+  // tables' neighbors run past the end; one that ends where the wire does or a
+  // little past takes their end too, which the field solver puts 15-18% above
+  // its own but below the end with no neighbor.
   EndCap endCap(const LateralKey& key,
                 const Lateral* l,
                 const Lateral* r,
@@ -772,7 +780,8 @@ void Wire::collect()
             .a1 = o1,
         });
         continue;  // cut where the wire sees it end
-      } else if (lo(s, p_) >= p1_) {
+      }
+      if (lo(s, p_) >= p1_) {
         if (lo(s, p_) - p1_ > lateral_reach_) {
           continue;
         }
@@ -783,14 +792,14 @@ void Wire::collect()
             .a1 = o1,
         });
         continue;
-      } else if (s.net == shape_.net && lo(s, p_) <= p0_ && hi(s, p_) >= p1_
-                 && dominates(i)) {
-        // A box of the net across the wire's whole width that counts the
-        // overlap.
-        inside_.emplace_back(o0, o1);
-      } else {
+      }
+      if (s.net != shape_.net || lo(s, p_) > p0_ || hi(s, p_) < p1_
+          || !dominates(i)) {
         continue;  // overlapping on the same layer: a junction
       }
+      // A box of the net across the wire's whole width that counts the
+      // overlap.
+      inside_.emplace_back(o0, o1);
     } else if (s.layer >= 0) {
       if (std::abs(s.layer - shape_.layer) <= options_.diagonal_depth
           && std::max(lo(s, p_) - p1_, p0_ - hi(s, p_))
@@ -1282,6 +1291,7 @@ void Wire::addEnd(const int x, const Cover& below, const Cover& above) const
   const int e0 = x == a0_ ? a0_ : a1_ - std::min(w_, a1_ - a0_);
   const int e1 = x == a0_ ? a0_ + std::min(w_, a1_ - a0_) : a1_;
   if (endJoined(x, e0, e1)) {
+    addBendEnd(x, below, above);
     return;
   }
   counts_.ends++;
@@ -1312,12 +1322,23 @@ void Wire::addEnd(const int x, const Cover& below, const Cover& above) const
   const Lateral* l = nearest(left_, t0, t0 + d);
   const Lateral* r = nearest(right_, t0, t0 + d);
   EndCaps caps = endCaps(below, above, l, r, faced, gap);
+  // A shape facing the end leaves a neighbor the share of its part that
+  // it leaves of the neighbor's extension past an end it faces, so that
+  // both nets see the same coupling.
+  auto leftBy = [&](const double coupling, const double per_length) {
+    if (faced <= 0 || coupling <= 0 || per_length <= 0) {
+      return 1.0;
+    }
+    return 1 - (faced * (1 - keptBeside(coupling / per_length, gap / dbu_)));
+  };
   // What a neighbor stopping short past the end does not take is ground.
   if (l != nullptr) {
-    caps.left *= keptAtEnd(*l, x, caps.left, caps.lateral_left);
+    caps.left *= keptAtEnd(*l, x, caps.left, caps.lateral_left)
+                 * leftBy(caps.left, caps.lateral_left);
   }
   if (r != nullptr) {
-    caps.right *= keptAtEnd(*r, x, caps.right, caps.lateral_right);
+    caps.right *= keptAtEnd(*r, x, caps.right, caps.lateral_right)
+                  * leftBy(caps.right, caps.lateral_right);
   }
   if (l != nullptr && boxes_[l->box].net != net_) {
     couple(l->box, Source::kEndLateral, caps.left);
@@ -1353,20 +1374,14 @@ void Wire::addEnd(const int x, const Cover& below, const Cover& above) const
   coupleNets(above.nets, Source::kEndCover, to_above);
 }
 
-bool Wire::endJoined(const int box,
-                     const int x,
-                     const int e0,
-                     const int e1) const
+bool Wire::endJoined(const int x, const int e0, const int e1) const
 {
-  const EvalBox& b = boxes_[box];
-  const int b0 = lo(b, p_);
-  const int b1 = hi(b, p_);
   for (const int i : near_) {
     const EvalBox& s = boxes_[i];
-    if (i == box || s.net != b.net || s.layer != b.layer || s.pin) {
+    if (i == self_ || s.net != net_ || s.layer != shape_.layer || s.pin) {
       continue;
     }
-    const bool overlaps_p = std::min(b1, hi(s, p_)) > std::max(b0, lo(s, p_));
+    const bool overlaps_p = std::min(p1_, hi(s, p_)) > std::max(p0_, lo(s, p_));
     const bool reaches = lo(s, a_) <= x && hi(s, a_) >= x;
     if (overlaps_p && reaches) {
       return true;
@@ -1374,14 +1389,12 @@ bool Wire::endJoined(const int box,
   }
   for (const int i : near_) {
     const EvalBox& s = boxes_[i];
-    if (i == box || s.net != b.net || s.layer != b.layer || s.pin) {
+    if (i == self_ || s.net != net_ || s.layer != shape_.layer || s.pin) {
       continue;
     }
-    const bool flush = hi(s, p_) == b0 || lo(s, p_) == b1;
+    const bool flush = hi(s, p_) == p0_ || lo(s, p_) == p1_;
     if (flush && std::min(e1, hi(s, a_)) > std::max(e0, lo(s, a_))) {
-      if (box == self_) {
-        counts_.corners++;
-      }
+      counts_.corners++;
       return true;
     }
   }
@@ -1414,7 +1427,8 @@ BoxEnd Wire::boxEnd(const int box, const bool at_lo) const
     const int s1 = hi(s, p_);
     const int overlap = std::min(b1, s1) - std::max(b0, s0);
     const bool beside_end = std::min(e1, hi(s, a_)) > std::max(e0, lo(s, a_));
-    if (s.net == b.net && !s.pin && overlap >= 0) {
+    const bool touching = lo(s, a_) <= hi(b, a_) && hi(s, a_) >= lo(b, a_);
+    if (s.net == b.net && !s.pin && overlap >= 0 && touching) {
       // Of the net and touching the box: running on past the end, or
       // joining it there.
       const bool past = at_lo ? lo(s, a_) < end.x && hi(s, a_) >= end.x
@@ -1436,12 +1450,13 @@ BoxEnd Wire::boxEnd(const int box, const bool at_lo) const
       end.faced = std::min(1.0, overlap / static_cast<double>(b1 - b0));
     }
     const int far = wire_below ? s0 - b1 : b0 - s1;
-    if (s.net != net_ && beside_end && far > 0
-        && (end.far_gap < 0 || far < end.far_gap)) {
+    if (beside_end && far > 0 && (end.far_gap < 0 || far < end.far_gap)) {
       end.far_gap = far;
     }
   }
   end.face = f1 - f0;
+  end.joined_lo = f0 < b0;
+  end.joined_hi = f1 > b1;
   return end;
 }
 
@@ -1543,7 +1558,77 @@ int Wire::extension(const Lateral& n,
     kept *= 1 - (end.faced * (1 - keptBeside(length, end.facing_gap / dbu_)));
     limit = std::min(limit, end.facing_gap);
   }
-  return std::min(limit, static_cast<int>(std::lround(length * kept * dbu_)));
+  // Clamped before rounding: a coupling per length near zero makes the
+  // length as large as it likes.
+  return static_cast<int>(
+      std::lround(std::min<double>(limit, length * kept * dbu_)));
+}
+
+void Wire::addBendEnd(const int x, const Cover& below, const Cover& above) const
+{
+  const bool at_lo = x == a0_;
+  const BoxEnd end = boxEnd(self_, at_lo);
+  if (end.continued || end.joined_lo == end.joined_hi) {
+    return;
+  }
+  // The neighbor on the side the net does not turn to.
+  const bool on_left = end.joined_hi;
+  const int d = endSpan();
+  const int t0 = at_lo ? a0_ : a1_ - d;
+  const Lateral* n = nearest(on_left ? left_ : right_, t0, t0 + d);
+  if (n == nullptr || boxes_[n->box].net == net_) {
+    return;
+  }
+  const double gap = n->gap / dbu_;
+  const double face = end.face / dbu_;
+  double to_neighbor = 0;  // the end's coupling to the neighbor
+  double per_length = 0;   // the wire's coupling to it
+  double rest = 0;         // what the neighbor adds to the rest, per length
+  forStates(below,
+            above,
+            [&](LateralKey& key,
+                const double share,
+                const bool /* b */,
+                const bool /* t */) {
+              const LateralCap c = model_.lateral(fallback(model_, key),
+                                                  w_um_,
+                                                  on_left ? gap : -1,
+                                                  on_left ? -1 : gap);
+              per_length += share * (on_left ? c.left : c.right);
+              rest += share
+                      * (c.rest()
+                         - model_.lateral(fallback(model_, key), w_um_, -1, -1)
+                               .rest());
+              if (model_.end(key) == nullptr) {
+                key = {.layer = name_, .below = "", .above = ""};
+              }
+              const EndCap e = on_left ? model_.end(key, face, gap, -1)
+                                       : model_.end(key, face, -1, gap);
+              to_neighbor += share * (on_left ? e.left : e.right);
+            });
+  if (to_neighbor <= 0 || per_length <= 0) {
+    return;
+  }
+  double kept = keptAtEnd(*n, x, to_neighbor, per_length);
+  if (end.facing_gap >= 0) {
+    const double length = to_neighbor / per_length;
+    kept *= 1 - (end.faced * (1 - keptBeside(length, end.facing_gap / dbu_)));
+  }
+  // Past the corner the coupling is flux that went to ground.
+  double coupling = to_neighbor * kept;
+  double from_ground = coupling;
+  // Where a longer box of the net counts the wire, the wire's side still
+  // faces the neighbor, as along the rest of the wire.
+  for (const auto& [o0, o1] : inside_) {
+    if (o0 <= t0 && o1 >= t0 + d) {
+      const double beside = (std::min(o1, n->a1) - std::max(o0, n->a0)) / dbu_;
+      coupling += per_length * beside;
+      from_ground -= rest * beside;
+      break;
+    }
+  }
+  couple(n->box, Source::kEndLateral, coupling);
+  ground(Ground::kEnd, -from_ground);
 }
 
 double Wire::keptAtEnd(const Lateral& n,
@@ -1654,9 +1739,13 @@ EndCap Wire::endCap(const LateralKey& key,
     c.total += weight * e.total;
     c.below += weight * e.below;
     c.above += weight * e.above;
-    c.left += weight * e.left;
-    c.right += weight * e.right;
     c.facing += weight * e.facing;
+    if (!hf || faced == 1) {
+      // The neighbors' parts are those with nothing facing the end.
+      const EndCap open = hf ? model_.end(key, w_um_, left, right) : e;
+      c.left = open.left;
+      c.right = open.right;
+    }
   }
   return c;
 }
@@ -1684,6 +1773,109 @@ void Wire::coupleNets(const std::map<int, double>& nets,
   for (const auto& [box, share] : nets) {
     if (boxes_[box].net != net_) {
       couple(box, source, value * share);
+    }
+  }
+}
+
+// A junction of two wires of a net on one layer, on the wire along which
+// the two meet over [x0, x1], with its inner and outer corners.
+struct Junction
+{
+  int x0;
+  int x1;
+  int inner;
+  int outer;
+};
+
+// The junctions among the `target` boxes, by the box that takes them:
+// wires (at least twice as long as wide) of the net on one layer crossing
+// or touching each other. A bend has an inner and an outer corner, a T two
+// inner corners and a cross four. Each junction's corners go to the wire
+// along which the two meet over a length.
+std::map<int, std::vector<Junction>> findJunctions(
+    const std::vector<EvalBox>& boxes,
+    const std::vector<int>& target,
+    EvalCounts& count)
+{
+  std::map<int, std::vector<Junction>> junctions;
+  auto axis
+      = [](const EvalBox& s) { return s.rect.dx() >= s.rect.dy() ? 0 : 1; };
+  auto wire = [&](const EvalBox& s) {
+    return s.rect.maxDXDY() >= 2 * int64_t{s.rect.minDXDY()};
+  };
+  for (size_t ti = 0; ti < target.size(); ti++) {
+    const int i = target[ti];
+    const EvalBox& x = boxes[i];
+    if (x.layer < 0 || !wire(x)) {
+      continue;
+    }
+    for (size_t tj = ti + 1; tj < target.size(); tj++) {
+      const int j = target[tj];
+      const EvalBox& y = boxes[j];
+      if (y.layer != x.layer || !wire(y) || axis(x) == axis(y)) {
+        continue;
+      }
+      std::array<int, 2> o0{};
+      std::array<int, 2> o1{};
+      bool touch = true;
+      bool overlap = false;
+      for (int d = 0; d < 2; d++) {
+        o0[d] = std::max(lo(x, d), lo(y, d));
+        o1[d] = std::min(hi(x, d), hi(y, d));
+        touch = touch && o1[d] >= o0[d];
+        overlap = overlap || o1[d] > o0[d];
+      }
+      if (!touch || !overlap) {
+        continue;
+      }
+      auto atEnd = [&](const EvalBox& s) {
+        const int a = axis(s);
+        return o0[a] <= lo(s, a) || o1[a] >= hi(s, a);
+      };
+      const int ends = atEnd(x) + atEnd(y);
+      // By the wires' ends at the junction: a cross, a tee, a bend.
+      constexpr std::array<int, 3> kInner{4, 2, 1};
+      if (ends == 2) {
+        count.bends++;
+      } else if (ends == 1) {
+        count.tees++;
+      } else {
+        count.crosses++;
+      }
+      const int ax = axis(x);
+      const bool along_x = o1[ax] > o0[ax];
+      const int a = along_x ? ax : axis(y);
+      junctions[along_x ? i : j].push_back({
+          .x0 = o0[a],
+          .x1 = o1[a],
+          .inner = kInner[ends],
+          .outer = ends == 2 ? 1 : 0,
+      });
+    }
+  }
+  return junctions;
+}
+
+// Estimates the square box `i`, which has no long axis: the mean of it
+// estimated along each, placed at its center. `at` is along x for either
+// estimate, the axis a Contribution takes as a square's long one
+// (dx >= dy).
+void estimateSquare(const int i,
+                    const std::vector<EvalBox>& boxes,
+                    const std::vector<int>& near,
+                    const Context& context,
+                    const CoverMap& map,
+                    std::vector<Contribution>& out,
+                    EvalCounts& count)
+{
+  for (const int a : {0, 1}) {
+    const size_t start = out.size();
+    EvalCounts once;
+    Wire wire(i, boxes, near, context, map, out, a == 0 ? count : once, a);
+    wire.estimate();
+    for (size_t k = start; k < out.size(); k++) {
+      out[k].value /= 2;
+      out[k].at = boxes[i].rect.xCenter();
     }
   }
 }
@@ -1806,73 +1998,8 @@ void Evaluator::evaluate(const std::vector<EvalBox>& boxes,
 {
   EvalCounts unused;
   EvalCounts& count = counts != nullptr ? *counts : unused;
-  // The junctions: wires (at least twice as long as wide) of the net on one
-  // layer crossing or touching each other. A bend has an inner and an
-  // outer corner, a T two inner corners and a cross four. Each junction's
-  // corners go to the wire along which the two meet over a length.
-  struct Junction
-  {
-    int x0;
-    int x1;
-    int inner;
-    int outer;
-  };
-  std::map<int, std::vector<Junction>> junctions;
-  auto axis
-      = [](const EvalBox& s) { return s.rect.dx() >= s.rect.dy() ? 0 : 1; };
-  auto wire = [&](const EvalBox& s) {
-    return s.rect.maxDXDY() >= 2 * int64_t{s.rect.minDXDY()};
-  };
-  for (size_t ti = 0; ti < target.size(); ti++) {
-    const int i = target[ti];
-    const EvalBox& x = boxes[i];
-    if (x.layer < 0 || !wire(x)) {
-      continue;
-    }
-    for (size_t tj = ti + 1; tj < target.size(); tj++) {
-      const int j = target[tj];
-      const EvalBox& y = boxes[j];
-      if (y.layer != x.layer || !wire(y) || axis(x) == axis(y)) {
-        continue;
-      }
-      std::array<int, 2> o0{};
-      std::array<int, 2> o1{};
-      bool touch = true;
-      bool overlap = false;
-      for (int d = 0; d < 2; d++) {
-        o0[d] = std::max(lo(x, d), lo(y, d));
-        o1[d] = std::min(hi(x, d), hi(y, d));
-        touch = touch && o1[d] >= o0[d];
-        overlap = overlap || o1[d] > o0[d];
-      }
-      if (!touch || !overlap) {
-        continue;
-      }
-      auto atEnd = [&](const EvalBox& s) {
-        const int a = axis(s);
-        return o0[a] <= lo(s, a) || o1[a] >= hi(s, a);
-      };
-      const int ends = atEnd(x) + atEnd(y);
-      // By the wires' ends at the junction: a cross, a tee, a bend.
-      constexpr std::array<int, 3> kInner{4, 2, 1};
-      if (ends == 2) {
-        count.bends++;
-      } else if (ends == 1) {
-        count.tees++;
-      } else {
-        count.crosses++;
-      }
-      const int ax = axis(x);
-      const bool along_x = o1[ax] > o0[ax];
-      const int a = along_x ? ax : axis(y);
-      junctions[along_x ? i : j].push_back({
-          .x0 = o0[a],
-          .x1 = o1[a],
-          .inner = kInner[ends],
-          .outer = ends == 2 ? 1 : 0,
-      });
-    }
-  }
+  const std::map<int, std::vector<Junction>> junctions
+      = findJunctions(boxes, target, count);
   const Context context{
       .stack = stack_,
       .model = model_,
@@ -1894,37 +2021,13 @@ void Evaluator::evaluate(const std::vector<EvalBox>& boxes,
     near.clear();
     candidates(i, near);
     const odb::Rect& r = boxes[i].rect;
+    const CoverMap& map = maps_[boxes[i].layer];
     if (r.dx() == r.dy()) {
-      // A square has no long axis: the mean of it estimated along each,
-      // placed at its center. `at` is along x for either estimate, the
-      // axis a Contribution takes as a square's long one (dx >= dy).
-      for (const int a : {0, 1}) {
-        const size_t start = out.size();
-        EvalCounts once;
-        Wire wire(i,
-                  boxes,
-                  near,
-                  context,
-                  maps_[boxes[i].layer],
-                  out,
-                  a == 0 ? count : once,
-                  a);
-        wire.estimate();
-        for (size_t k = start; k < out.size(); k++) {
-          out[k].value /= 2;
-          out[k].at = r.xCenter();
-        }
-      }
+      estimateSquare(i, boxes, near, context, map, out, count);
       continue;
     }
-    Wire wire(i,
-              boxes,
-              near,
-              context,
-              maps_[boxes[i].layer],
-              out,
-              count,
-              axis(boxes[i]));
+    Wire wire(
+        i, boxes, near, context, map, out, count, r.dx() >= r.dy() ? 0 : 1);
     wire.estimate();
     const auto found = junctions.find(i);
     if (found != junctions.end()) {

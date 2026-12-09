@@ -57,7 +57,9 @@ double kept(const double length, const double distance)
 // Tables with distinct constants per context, so each piece's lookup is
 // recognizable: ground = base, left = 1, right = 2, below = 3, above = 4,
 // with base 10 for m1 alone, 20 under m2, 30 for m2 alone, 40 over m1.
-Model constantModel()
+// With `one_sided` at least zero, an end with a neighbor at 0.3 on one side
+// only couples that much to it.
+Model constantModel(const double one_sided = -1)
 {
   Model model;
   auto add = [&](const LateralKey& key, const double base) {
@@ -99,6 +101,17 @@ Model constantModel()
                     .facing = facing,
                 });
         }
+      }
+      if (one_sided >= 0) {
+        e.setSides(w,
+                   0,
+                   1,
+                   {
+                       .total = (base / 20) + (one_sided * 2 / 3),
+                       .below = below,
+                       .above = above,
+                       .left = one_sided,
+                   });
       }
     }
   };
@@ -391,6 +404,18 @@ TEST(Evaluator, NeighborEndsBeside)
   EXPECT_NEAR(estimate(bend, stack, model, a, options).couplings.at(b),
               (2 * 2) + (2 * 0.3),
               1e-5);
+  // The net that turns couples the same from its side: its other wire is
+  // the longer and counts the corner, but not toward a.
+  const NetEstimate turned = estimate(bend, stack, model, b, options);
+  EXPECT_NEAR(turned.couplings.at(a), (2 * 2) + (2 * 0.3), 1e-5);
+  // Past the corner the coupling comes out of the ground. The 0.2 µm of
+  // the corner beside a takes the table's ground with the neighbor, here
+  // the same as without, so its coupling adds to the total: 1.8 µm beside
+  // a at 10 and 2, the end at 4 with a on one side, the other wire's
+  // 2.5 µm and its end, and the corner's 0.2 µm at 2.
+  EXPECT_NEAR(turned.total(),
+              (1.8 * 12) + (0.5 + 0.2) + (2.5 * 10) + 0.5 + (0.2 * 2),
+              1e-5);
   // One where the net runs on is none: the end is where that stops.
   fsv::Geometry longer = g;
   longer.addBox(b, {.lo = {6, 0.5, 1}, .hi = {8, 0.7, 2}});
@@ -420,6 +445,22 @@ TEST(Evaluator, NeighborEndsNearEachOther)
   EXPECT_NEAR(est.couplings.at(b), each, 1e-4);
   EXPECT_NEAR(est.couplings.at(c), each, 1e-4);
   EXPECT_LT(0.15 * kept(0.15, 0.2), 0.1);
+  // Each sees the same from its side: the other, facing its end, leaves
+  // the wire as much of the end's part.
+  EXPECT_NEAR(
+      estimate(g, stack, model, b, options).couplings.at(a), each, 1e-4);
+  EXPECT_NEAR(
+      estimate(g, stack, model, c, options).couplings.at(a), each, 1e-4);
+  // The same when the two are boxes of one net that do not touch.
+  fsv::Geometry one;
+  const int wire = one.addNet("a");
+  const int both = one.addNet("b");
+  one.addBox(wire, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+  one.addBox(both, {.lo = {1, 0.5, 1}, .hi = {4.9, 0.7, 2}});
+  one.addBox(both, {.lo = {5.1, 0.5, 1}, .hi = {9, 0.7, 2}});
+  EXPECT_NEAR(estimate(one, stack, model, wire, options).couplings.at(both),
+              2 * each,
+              1e-4);
   // A short wire between many short neighbors keeps its ground.
   fsv::Geometry pads;
   const int w = pads.addNet("w");
@@ -439,6 +480,46 @@ TEST(Evaluator, NeighborEndsNearEachOther)
 
 // A crossing between the wire and a farther plane keeps its coupling: the
 // plane stands for the uncovered rest of the pieces beside it.
+// A neighbor's end is looked up with what lies on its other side from the
+// wire, of whatever net.
+TEST(Evaluator, NeighborEndsBesideAnother)
+{
+  const fsv::Stack stack = twoLayers();
+  // An end with a neighbor on one side only couples 0.5 to it, 0.25 µm at
+  // 2 per µm; between two, 0.3 to each.
+  const Model model = constantModel(0.5);
+  const EvaluatorOptions options{.diagonal_depth = 0};
+  auto pattern = [](const bool behind, const bool own) {
+    fsv::Geometry g;
+    const int a = g.addNet("a");
+    const int b = g.addNet("b");
+    g.addBox(a, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+    g.addBox(b, {.lo = {2, 0.5, 1}, .hi = {6, 0.7, 2}});
+    if (behind) {
+      g.addBox(own ? a : g.addNet("c"), {.lo = {0, 1, 1}, .hi = {10, 1.2, 2}});
+    }
+    return g;
+  };
+  // The one neighbor of a wire takes 2 per µm.
+  auto beside = [](const double length) {
+    return 2 * (4 + (length * kept(length, 2)) + (length * kept(length, 4)));
+  };
+  EXPECT_NEAR(
+      estimate(pattern(false, false), stack, model, 0, options).couplings.at(1),
+      beside(0.25),
+      1e-4);
+  EXPECT_NEAR(
+      estimate(pattern(true, false), stack, model, 0, options).couplings.at(1),
+      beside(0.15),
+      1e-4);
+  // The net's other wire behind b does the same, and sees the first
+  // behind b in turn.
+  EXPECT_NEAR(
+      estimate(pattern(true, true), stack, model, 0, options).couplings.at(1),
+      2 * beside(0.15),
+      1e-4);
+}
+
 TEST(Evaluator, CrossingInFrontOfAPlane)
 {
   fsv::Stack stack;
