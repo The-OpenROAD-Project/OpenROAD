@@ -35,12 +35,11 @@ odb::Rect computeFloorplanShape(odb::dbBlock* block,
 {
   const odb::Rect core = block->getCoreArea();
   const odb::Rect fence = global_fence.area() > 0 ? global_fence : core;
-  const odb::Rect floorplan_shape = core.intersect(fence);
-  if (floorplan_shape.area() == 0) {
+  if (!core.overlaps(fence)) {
     logger->error(
         MPL, 68, "The global fence set is completely outside the core area.");
   }
-  return floorplan_shape;
+  return core.intersect(fence);
 }
 
 }  // namespace
@@ -71,7 +70,7 @@ bool MacroPlacer::run(int threads, const MacroPlacerOptions& options)
                            min_channel_,
                            options.pin_aware_channels);
   InstToHardMap hard_macros = factory.create();
-  
+
   FeasibilityChecker checker(
       block, logger_, hard_macros, floorplan_shape, options.target_util);
   checker.run();
