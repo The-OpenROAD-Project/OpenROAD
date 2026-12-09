@@ -9,6 +9,7 @@
 #                       (e.g. --test_env=MULL_GIT_DIFF_REF=origin/master)
 #   MULL_ALLOW_SURVIVING=1  Report surviving mutants without failing the test
 #   MULL_MIN_SCORE=N    Fail only if mutation score is below N (0-100)
+#   MULL_TIMEOUT=MS     Per-run timeout in milliseconds (default: 30000)
 set -euo pipefail
 
 # --- begin runfiles.bash initialization v3 ---
@@ -69,6 +70,7 @@ fi
 
 ARGS=(
   --no-cache
+  "--timeout=${MULL_TIMEOUT:-30000}"
   --workers=4
   --reporters=IDE
   --ide-reporter-show-killed

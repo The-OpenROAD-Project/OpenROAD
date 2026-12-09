@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: BSD-3-Clause
 #
-# Thin wrapper around clang++ (passed via MULL_CLANG) that injects Mull's
-# -fpass-plugin (passed via MULL_PLUGIN) only for OpenROAD production sources.
+# Thin wrapper around clang++ that injects Mull's -fpass-plugin (passed via
+# MULL_PLUGIN) using MULL_CLANG only for OpenROAD production sources, and
+# delegates all other compiles to DEFAULT_CLANG (hermetic-llvm).
 set -euo pipefail
 
 SHOULD_MUTATE=0
@@ -20,7 +21,7 @@ if [[ "${SHOULD_MUTATE}" -eq 1 && -n "${MULL_PLUGIN:-}" ]]; then
   exec "${MULL_CLANG}" "$@" \
     "-fpass-plugin=${MULL_PLUGIN}" \
     -fprofile-instr-generate -fcoverage-mapping \
-    -g -grecord-command-line -O0
+    -g -grecord-command-line -O0 -U_FORTIFY_SOURCE
 fi
 
-exec "${MULL_CLANG}" "$@"
+exec "${DEFAULT_CLANG:-${MULL_CLANG}}" "$@"

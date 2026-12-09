@@ -48,6 +48,7 @@ bazelisk test --config=mull-diff --test_env=MULL_GIT_DIFF_REF=HEAD~1 //openroad/
 | `MULL_GIT_DIFF_REF` | Mutate only lines changed since this git ref | `--test_env=MULL_GIT_DIFF_REF=origin/master` |
 | `MULL_ALLOW_SURVIVING=1` | Report surviving mutants without failing the test (enabled by `--config=mull-report`) | `--test_env=MULL_ALLOW_SURVIVING=1` |
 | `MULL_MIN_SCORE=N` | Fail only if mutation score is below `N` (`0`–`100`) | `--test_env=MULL_MIN_SCORE=80` |
+| `MULL_TIMEOUT=MS` | Per-run test timeout in milliseconds (default: `30000`) | `--test_env=MULL_TIMEOUT=60000` |
 
 ### Viewing the HTML / JSON report
 
