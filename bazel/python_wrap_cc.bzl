@@ -34,14 +34,21 @@ PYTHON_STABLE_API_DEFINE = "Py_LIMITED_API=0x030A0000"
 # gzread, would be interposed by theirs: with zlib 1.4 bundled, every
 # liberty read failed at line 1 (STA-0164).
 PYTHON_EXTENSION_LINKOPTS = select({
+    "@platforms//os:linux": [
+        "-Wl,--version-script=$(location //bazel:python_extension.lds)",
+    ],
     "@platforms//os:macos": [
         "-undefined",
         "dynamic_lookup",
     ],
-    # python_extension.lds is in the extension's additional_linker_inputs.
-    "//conditions:default": [
-        "-Wl,--version-script=$(location //bazel:python_extension.lds)",
-    ],
+    "//conditions:default": [],
+})
+
+# $(location) in PYTHON_EXTENSION_LINKOPTS resolves only for a target that
+# lists these as additional_linker_inputs.
+PYTHON_EXTENSION_LINKER_INPUTS = select({
+    "@platforms//os:linux": ["//bazel:python_extension.lds"],
+    "//conditions:default": [],
 })
 
 def _python_wrap_cc_impl(ctx):
