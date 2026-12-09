@@ -15,6 +15,7 @@
 #include "object.h"
 #include "odb/db.h"
 #include "odb/geom.h"
+#include "shapes.h"
 #include "snapper.h"
 #include "utl/Logger.h"
 #include "utl/timer.h"
@@ -42,14 +43,13 @@ bool MacroPlacer::run(int threads, const MacroPlacerOptions& options)
   utl::Timer timer;
 
   hier_rtlmp_->init();
-  hier_rtlmp_->configure(threads, options);
-  hier_rtlmp_->setGuidanceRegions(guidance_regions_);
+  hier_rtlmp_->configure(threads, options, min_channel_, guidance_regions_);
 
   odb::dbBlock* block = db_->getChip()->getBlock();
   HardMacroFactory factory(block,
                            logger_,
                            hier_rtlmp_->floorplanShape(),
-                           hier_rtlmp_->minChannel(),
+                           min_channel_,
                            options.pin_aware_channels);
   InstToHardMap hard_macros = factory.create();
   FeasibilityChecker checker(block,
@@ -207,17 +207,24 @@ void MacroPlacer::addGuidanceRegion(odb::dbInst* macro, odb::Rect region)
 
 void MacroPlacer::setMinChannelSize(int width, int height)
 {
-  hier_rtlmp_->setMinChannelSize(width, height);
+  min_channel_ = Channel(width, height);
 }
 
 void MacroPlacer::blockMacroChannels()
 {
-  hier_rtlmp_->blockMacroChannels();
+  hier_rtlmp_->blockMacroChannels(min_channel_);
 }
 
 void MacroPlacer::configureDebug(MacroPlacerDebugOptions options)
 {
-  hier_rtlmp_->configureDebug(std::move(options));
+  graphics_ = std::move(options.graphics);
+  graphics_->setShowBundledNets(options.show_bundled_nets);
+  graphics_->setShowClustersIds(options.show_clusters_ids);
+  graphics_->setSkipSteps(options.skip_steps);
+  graphics_->setOnlyFinalResult(options.only_final_result);
+  graphics_->setTargetClusterId(options.target_cluster_id);
+
+  hier_rtlmp_->setGraphics(graphics_.get(), options.only_final_result);
 }
 
 }  // namespace mpl

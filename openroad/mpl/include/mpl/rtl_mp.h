@@ -11,6 +11,7 @@
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/geom.h"
+#include "shapes.h"
 #include "utl/Logger.h"
 
 namespace odb {
@@ -116,11 +117,17 @@ class MacroPlacer
   void configureDebug(MacroPlacerDebugOptions options);
 
  private:
+  // Declared before hier_rtlmp_, which holds a non-owning pointer to it, so
+  // it is destroyed after it.
+  std::unique_ptr<MplObserver> graphics_;
   std::unique_ptr<HierRTLMP> hier_rtlmp_;
   utl::Logger* logger_ = nullptr;
   odb::dbDatabase* db_ = nullptr;
 
   odb::PtrMap<odb::dbInst, odb::Rect> guidance_regions_;
+
+  // In DBU. Set by set_min_channel, so it outlives a single run.
+  Channel min_channel_;
 };
 
 }  // namespace mpl

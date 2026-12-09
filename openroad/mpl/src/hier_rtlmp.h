@@ -76,24 +76,22 @@ class HierRTLMP
 
   void init();
   void run();
-  void blockMacroChannels();
+  void blockMacroChannels(const Channel& min_channel);
 
   // Applies every option accepted by the rtl_macro_placer command in one
-  // call. Must be called after init() (it reads/writes tree_ and block_)
-  // and before run().
-  void configure(int threads, const MacroPlacerOptions& options = {});
+  // call, plus the session state MacroPlacer keeps across runs.
+  void configure(int threads,
+                 const MacroPlacerOptions& options,
+                 const Channel& min_channel,
+                 const odb::PtrMap<odb::dbInst, odb::Rect>& guidance_regions);
   void setHardMacros(InstToHardMap hard_macros);
 
   const odb::Rect& floorplanShape() const;
-  const Channel& minChannel() const;
 
-  // Options set by commands other than rtl_macro_placer, so they live
-  // outside MacroPlacerOptions.
-  void setMinChannelSize(int width, int height);
-  void setGuidanceRegions(
-      const odb::PtrMap<odb::dbInst, odb::Rect>& guidance_regions);
-
-  void configureDebug(MacroPlacerDebugOptions options);
+  // The observer is owned by MacroPlacer, which outlives this object. With
+  // only_final_result, it is detached during shaping and placement and only
+  // draws the final result.
+  void setGraphics(MplObserver* graphics, bool only_final_result);
 
   void writeMacroPlacement(const std::string& file_name);
 
@@ -284,8 +282,6 @@ class HierRTLMP
   std::map<std::string, odb::Rect> fences_;     // macro_name, fence
   odb::PtrMap<odb::dbInst, odb::Rect> guides_;  // Macro -> Guidance Region
 
-  Channel min_channel_;
-
   std::vector<odb::Rect> placement_blockages_;
   std::vector<odb::Rect> io_blockages_;
 
@@ -308,7 +304,7 @@ class HierRTLMP
   bool pin_aware_channels_{false};
   bool snap_to_site_grid_{false};
 
-  std::unique_ptr<MplObserver> graphics_;
+  MplObserver* graphics_{nullptr};  // Not owned.
   bool is_debug_only_final_result_{false};
 };
 
