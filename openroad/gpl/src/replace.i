@@ -59,6 +59,12 @@ static gpl::PlaceOptions getOptions(
   checkKey(keys,
            "-routability_max_inflation_total",
            options.routabilityMaxInflationTotal);
+  checkKey(keys,
+           "-routability_inflation_overflow",
+           options.routabilityInflationOverflows);
+  checkKey(keys,
+           "-routability_max_inflation_step",
+           options.routabilityMaxInflationStep);
   checkKey(keys, "-pad_left", options.padLeft);
   checkKey(keys, "-pad_right", options.padRight);
   checkKey(keys,

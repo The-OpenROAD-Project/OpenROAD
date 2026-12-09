@@ -61,7 +61,7 @@ predicted at each overflow of `-power_driven_clock_leaf_overflow`, and again
 right after each timing-driven iteration.
 
 When the routability-driven option is enabled, `gpl` measures routing
-congestion along a monotone schedule of falling overflow levels during the
+congestion along a monotone schedule of falling overflow thresholds during the
 Nesterov descent, using RUDY by default (or FastRoute when
 `-routability_use_grt` is set). When the weighted congestion exceeds the target
 RC (`-routability_target_rc_metric`), standard cells in congested tiles are
@@ -80,7 +80,7 @@ Initial-placement arguments
 
 Routability-driven arguments
 - They begin with `-routability`.
-- `-routability_use_grt`, `-routability_target_rc_metric`, `-routability_max_density`, `-routability_inflation_ratio_coef`, `-routability_max_inflation_ratio`, `-routability_min_congestion_for_inflation`, `-routability_max_inflation_total`, `-routability_rc_coefficients`
+- `-routability_use_grt`, `-routability_target_rc_metric`, `-routability_max_density`, `-routability_inflation_ratio_coef`, `-routability_max_inflation_ratio`, `-routability_min_congestion_for_inflation`, `-routability_max_inflation_total`, `-routability_inflation_overflow`, `-routability_max_inflation_step`, `-routability_rc_coefficients`
 
 Timing-driven arguments
 - They begin with `-timing_driven`.
@@ -117,6 +117,8 @@ global_placement
     [-routability_max_inflation_ratio routability_max_inflation_ratio]\
     [-routability_min_congestion_for_inflation routability_min_congestion_for_inflation]\
     [-routability_max_inflation_total routability_max_inflation_total]\
+    [-routability_inflation_overflow routability_inflation_overflow]\
+    [-routability_max_inflation_step routability_max_inflation_step]\
     [-routability_rc_coefficients routability_rc_coefficients]\
     [-keep_resize_below_overflow keep_resize_below_overflow]\
     [-timing_driven_net_reweight_overflow timing_driven_net_reweight_overflow]\
@@ -186,6 +188,8 @@ global_placement
 | `-routability_max_inflation_ratio` | Set inflation ratio threshold for routability mode to prevent overly aggressive adjustments. The default value is `3`, and the allowed values are floats. |
 | `-routability_min_congestion_for_inflation` | Tiles with a congestion value below this value will not be inflated. The default value is `0.95`, and the allowed values are floats `[0, 1]`. |
 | `-routability_max_inflation_total` | Ceiling on the artificial area routability may add, as a fraction of the initial movable area. The default value is `0.30`, and the allowed values are positive floats. |
+| `-routability_inflation_overflow` | Overflow thresholds at which routability inflates cells. Inflation step i runs once the overflow falls to the i-th threshold. It comes in the form of a Tcl list in descending order. The default value is `{0.18 0.15 0.13 0.115 0.105}`, and the allowed values are floats `[0, 1]`. |
+| `-routability_max_inflation_step` | Maximum area one routability inflation step may add, as a fraction of the initial movable area. The default value is `0.06`, and the allowed values are positive floats. |
 | `-routability_rc_coefficients` | Set routability RC coefficients for calculating the averate routing congestion. They relate to the 0.5%, 1%, 2%, and 5% most congested tiles. It comes in the form of a Tcl List `{k1, k2, k3, k4}`. The default value for each coefficient is `{1.0, 1.0, 0.0, 0.0}` respectively, and the allowed values are floats. |
 
 #### Timing-Driven Arguments

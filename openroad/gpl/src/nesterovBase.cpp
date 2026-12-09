@@ -1091,7 +1091,9 @@ NesterovPlaceVars::NesterovPlaceVars(const PlaceOptions& options,
       timingDrivenRepairTnsEndPercent(options.timingDrivenRepairTnsEndPercent),
       powerDrivenClockLeafOverflows(options.powerDrivenClockLeafOverflows),
       routability_driven_mode(options.routabilityDrivenMode),
-      disableRevertIfDiverge(options.disableRevertIfDiverge)
+      disableRevertIfDiverge(options.disableRevertIfDiverge),
+      routabilityInflationOverflows(options.routabilityInflationOverflows),
+      routabilityMaxInflationStep(options.routabilityMaxInflationStep)
 {
 }
 

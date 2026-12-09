@@ -175,6 +175,15 @@ struct PlaceOptions
   // grows the design, and past some point the density penalty is handed more
   // area than the floorplan can absorb.
   float routabilityMaxInflationTotal = 0.30;
+  // Descending overflow thresholds: inflation step i fires once the overflow
+  // falls to threshold i, adding up to routabilityMaxInflationStep of the
+  // original movable area.
+  std::vector<float> routabilityInflationOverflows{0.18f,
+                                                   0.15f,
+                                                   0.13f,
+                                                   0.115f,
+                                                   0.105f};
+  float routabilityMaxInflationStep = 0.06f;
 
   // routability RC metric coefficients
   float routabilityRcK1 = 1.0;

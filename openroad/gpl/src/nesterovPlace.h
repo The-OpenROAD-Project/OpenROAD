@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -241,16 +240,8 @@ class NesterovPlace
   bool is_routability_need_ = true;
   bool allow_divergence_recovery_ = false;
 
-  // Monotone routability schedule. Step i fires once the overflow falls to
-  // kRoutabilityLevels[i] and may add up to kRoutabilityStep of the original
-  // movable area.
-  static constexpr std::array<float, 5> kRoutabilityLevels{0.18f,
-                                                           0.15f,
-                                                           0.13f,
-                                                           0.115f,
-                                                           0.105f};
-  static constexpr float kRoutabilityStep = 0.06f;
-  size_t routability_next_ = 0;
+  // Next threshold in npVars_.routabilityInflationOverflows.
+  size_t routability_next_index_ = 0;
   // Factor on the density penalty after each step that inflates, raised to
   // clamp(sqrt(added / (kRoutabilityEaseRef * orig)), kRoutabilityEaseFloor,
   // 1).

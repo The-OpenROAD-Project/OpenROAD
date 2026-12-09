@@ -283,7 +283,7 @@ void NesterovPlace::reset()
   min_hpwl_iter_ = 0;
   is_min_hpwl_ = false;
   is_routability_need_ = true;
-  routability_next_ = 0;
+  routability_next_index_ = 0;
   routability_last_step_iter_ = -1;
   routability_wait_start_iter_ = -1;
   routability_convergence_held_ = 0;
@@ -847,7 +847,8 @@ bool NesterovPlace::runRoutability(const int iter, float& curA)
   if (!npVars_.routability_driven_mode || !is_routability_need_) {
     return false;
   }
-  if (average_overflow_unscaled_ > kRoutabilityLevels[routability_next_]) {
+  const std::vector<float>& thresholds = npVars_.routabilityInflationOverflows;
+  if (average_overflow_unscaled_ > thresholds[routability_next_index_]) {
     return false;
   }
   if (routability_last_step_iter_ >= 0
@@ -860,8 +861,8 @@ bool NesterovPlace::runRoutability(const int iter, float& curA)
 
   // GRT and RUDY read the IO pins from the db
   getTopLevelNB()->updateDbIoPins();
-  const int64_t added
-      = rb_->inflateInDescent(kRoutabilityStep, average_overflow_unscaled_);
+  const int64_t added = rb_->inflateInDescent(
+      npVars_.routabilityMaxInflationStep, average_overflow_unscaled_);
   if (graphics_ && graphics_->enabled()) {
     graphics_->addRoutabilityIter(iter);
   }
@@ -871,17 +872,18 @@ bool NesterovPlace::runRoutability(const int iter, float& curA)
   routability_wait_start_iter_ = -1;
   if (added > 0) {
     routability_last_step_iter_ = iter;
-    ++routability_next_;
+    ++routability_next_index_;
   } else {
-    // No inflation was needed at this overflow; advance past all levels
-    // already crossed so we do not re-measure congestion before a lower level.
-    while (routability_next_ < kRoutabilityLevels.size()
-           && kRoutabilityLevels[routability_next_]
+    // No inflation was needed at this overflow; advance past all thresholds
+    // already crossed so we do not re-measure congestion before a lower
+    // threshold.
+    while (routability_next_index_ < thresholds.size()
+           && thresholds[routability_next_index_]
                   >= average_overflow_unscaled_) {
-      ++routability_next_;
+      ++routability_next_index_;
     }
   }
-  if (routability_next_ >= kRoutabilityLevels.size()
+  if (routability_next_index_ >= thresholds.size()
       || rb_->isInflationExhausted()) {
     // From here on timing-driven repair keeps (and inflates) its new cells.
     is_routability_need_ = false;
@@ -954,9 +956,10 @@ bool NesterovPlace::isRoutabilityStepPending(const int iter) const
       || routability_last_step_iter_ < 0) {
     return false;
   }
-  const float level = kRoutabilityLevels[std::min(
-      routability_next_, kRoutabilityLevels.size() - 1)];
-  return average_overflow_unscaled_ <= level
+  const std::vector<float>& thresholds = npVars_.routabilityInflationOverflows;
+  const float threshold
+      = thresholds[std::min(routability_next_index_, thresholds.size() - 1)];
+  return average_overflow_unscaled_ <= threshold
          && iter - routability_last_step_iter_ < kRoutabilityCooldown;
 }
 

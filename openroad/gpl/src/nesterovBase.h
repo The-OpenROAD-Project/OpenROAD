@@ -887,6 +887,8 @@ struct NesterovPlaceVars
   int powerDrivenIterCounter = 0;
   const bool routability_driven_mode;
   const bool disableRevertIfDiverge;
+  const std::vector<float> routabilityInflationOverflows;
+  const float routabilityMaxInflationStep;
 
   bool debug = false;
   int debug_pause_iterations = 10;
