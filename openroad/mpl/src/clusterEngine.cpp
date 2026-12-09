@@ -1346,6 +1346,7 @@ std::vector<int> ClusteringEngine::findNeighbors(Cluster* target_cluster,
   std::vector<int> neighbors;
   const ConnectionsMap& target_connections
       = target_cluster->getConnectionsMap();
+  const float all_connections_weight = target_cluster->allConnectionsWeight();
 
   for (const auto& [cluster_id, connection_weight] : target_connections) {
     if (cluster_id == target_cluster->getId()) {
@@ -1359,9 +1360,11 @@ std::vector<int> ClusteringEngine::findNeighbors(Cluster* target_cluster,
       continue;
     }
 
-    const float connection_ratio
-        = connection_weight / target_cluster->allConnectionsWeight();
+    if (all_connections_weight <= 0) {
+      continue;
+    }
 
+    const float connection_ratio = connection_weight / all_connections_weight;
     if (connection_ratio >= minimum_connection_ratio_) {
       neighbors.push_back(cluster_id);
     }

@@ -40,6 +40,7 @@
 #include "odb/dbObject.h"
 #include "odb/dbTypes.h"
 #include "power/Power.hh"
+#include "search/Levelize.hh"
 #include "sta/ArcDelayCalc.hh"
 #include "sta/Clock.hh"
 #include "sta/Delay.hh"
@@ -201,6 +202,8 @@ class dbStaCbk : public odb::dbBlockCallBackObj
  private:
   // for inDbInstSwapMasterBefore/inDbInstSwapMasterAfter
   bool swap_master_arcs_equiv_ = false;
+  // Neither the old nor the new master has a liberty cell.
+  bool swap_master_sta_oblivious_ = false;
 
   dbSta* sta_;
   dbNetwork* network_ = nullptr;
@@ -1210,6 +1213,76 @@ void dbSta::replaceCell(Instance* inst, Cell* to_cell, LibertyCell* to_lib_cell)
   network->replaceCell(inst, to_cell);
 }
 
+void dbSta::replaceCellBefore(const Instance* inst, const LibertyCell* to_cell)
+{
+  if (to_cell && network_->libertyCell(inst)) {
+    Sta::replaceCellBefore(inst, to_cell);
+    return;
+  }
+  if (!graph_) {
+    return;
+  }
+  // Sta::replaceCellBefore needs liberty cells on both sides. When one side
+  // has none, every input pin capacitance changes and every arc between pins
+  // is removed or added.
+  std::unique_ptr<InstancePinIterator> pin_iter{network_->pinIterator(inst)};
+  while (pin_iter->hasNext()) {
+    const Pin* pin = pin_iter->next();
+    Vertex* vertex;
+    Vertex* bidir_drvr_vertex;
+    graph_->pinVertices(pin, vertex, bidir_drvr_vertex);
+    if (!vertex) {
+      continue;
+    }
+    const PortDirection* dir = network_->direction(pin);
+    if (dir->isAnyInput()) {
+      delaysInvalidFromFanin(vertex);
+      // New arcs start at input pins; relevelize through them.
+      levelize_->relevelizeFrom(vertex);
+    }
+    if (bidir_drvr_vertex) {
+      delaysInvalidFrom(bidir_drvr_vertex);
+    } else if (dir->isAnyOutput()) {
+      delaysInvalidFrom(vertex);
+    }
+    for (Vertex* from_vertex : {vertex, bidir_drvr_vertex}) {
+      if (!from_vertex) {
+        continue;
+      }
+      VertexOutEdgeIterator edge_iter(from_vertex, graph_);
+      while (edge_iter.hasNext()) {
+        Edge* edge = edge_iter.next();
+        if (!edge->isWire()) {
+          deleteEdge(edge);
+        }
+      }
+    }
+  }
+}
+
+void dbSta::replaceCellAfter(const Instance* inst)
+{
+  // makeInstanceAfter makes no vertices for an instance without a liberty
+  // cell, so its pins may still lack them.
+  std::vector<const Pin*> new_vertex_pins;
+  if (graph_) {
+    std::unique_ptr<InstancePinIterator> pin_iter{network_->pinIterator(inst)};
+    while (pin_iter->hasNext()) {
+      Pin* pin = pin_iter->next();
+      if (!network_->direction(pin)->isPowerGround()
+          && !graph_->pinLoadVertex(pin)) {
+        graph_->makePinVertices(pin);
+        new_vertex_pins.push_back(pin);
+      }
+    }
+  }
+  Sta::replaceCellAfter(inst);
+  // Make the wire edges to and from the new vertices.
+  for (const Pin* pin : new_vertex_pins) {
+    connectPinAfter(pin);
+  }
+}
+
 void dbSta::deleteNet(Net* net)
 {
   NetworkEdit* network = networkCmdEdit();
@@ -1461,11 +1534,13 @@ void dbStaCbk::inDbInstSwapMasterBefore(odb::dbInst* inst,
   LibertyCell* from_lib_cell = network_->libertyCell(inst);
   Instance* sta_inst = network_->dbToSta(inst);
 
-  if (!to_lib_cell && !from_lib_cell) {
-    return;  // sta is oblivious
+  swap_master_sta_oblivious_ = !to_lib_cell && !from_lib_cell;
+  if (swap_master_sta_oblivious_) {
+    return;
   }
 
-  swap_master_arcs_equiv_ = sta::equivCellsArcs(from_lib_cell, to_lib_cell);
+  swap_master_arcs_equiv_ = from_lib_cell && to_lib_cell
+                            && sta::equivCellsArcs(from_lib_cell, to_lib_cell);
 
   if (swap_master_arcs_equiv_) {
     sta_->replaceEquivCellBefore(sta_inst, to_lib_cell);
@@ -1476,12 +1551,11 @@ void dbStaCbk::inDbInstSwapMasterBefore(odb::dbInst* inst,
 
 void dbStaCbk::inDbInstSwapMasterAfter(odb::dbInst* inst)
 {
-  Instance* sta_inst = network_->dbToSta(inst);
-
-  if (!network_->libertyCell(sta_inst)) {
-    return;  // sta is oblivious
+  if (swap_master_sta_oblivious_) {
+    return;
   }
 
+  Instance* sta_inst = network_->dbToSta(inst);
   if (swap_master_arcs_equiv_) {
     sta_->replaceEquivCellAfter(sta_inst);
   } else {
@@ -1613,7 +1687,7 @@ void dbStaCbk::inDbBTermCreate(odb::dbBTerm* bterm)
   if (decline3DicBoundaryEdit(bterm, "creation")) {
     return;
   }
-  sta_->getDbNetwork()->makeTopPort(bterm);
+  sta_->getDbNetwork()->makeTopPortBeforeBusPorts(bterm);
   Pin* pin = network_->dbToSta(bterm);
   sta_->makePortPinAfter(pin);
 }

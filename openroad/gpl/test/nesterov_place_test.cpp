@@ -12,6 +12,8 @@
 //  - Determinism: the same input gives the same placement, whatever the
 //    thread count.
 //  - Options: each option the flow uses changes what it should.
+//  - Constraints: placement clusters move as one cell, and region members
+//    stay inside their region while other cells keep out.
 
 #include <algorithm>
 #include <cmath>
@@ -459,17 +461,28 @@ TEST_F(NesterovPlaceTest, ThreadCountDoesNotChangeThePlacement)
 // ---------------------------------------------------------------------------
 // Options.
 
-// A target below what the cells need is raised to fit them, with a warning.
+// A target below what the cells need, whether just under or far under, is
+// raised to the uniform density with a warning, and placement converges to it.
 TEST_F(NesterovPlaceTest, TargetDensityBelowUtilizationIsRaised)
 {
   ASSERT_NO_FATAL_FAILURE(
       load({"density_below_utilization.def", "nangate45.lef"}));
-  const std::string log = placeAndLog(withDensity(withoutInitialPlace(), 0.6f));
+  const float uniform = placer().getUniformTargetDensity(uniformDensity(), 1);
+  for (const float density : {0.6f, 0.001f}) {
+    SCOPED_TRACE(density);
+    ASSERT_LT(density, uniform);
+    PlaceResult result;
+    const std::string log
+        = placeAndLog(withDensity(withoutInitialPlace(), density), &result);
 
-  EXPECT_NE(log.find("GPL-0302"), std::string::npos);
-  const std::optional<float> target = targetDensity(log);
-  ASSERT_TRUE(target);
-  EXPECT_GT(*target, 0.6f);
+    EXPECT_NE(log.find("GPL-0302"), std::string::npos);
+    const std::optional<float> target = targetDensity(log);
+    ASSERT_TRUE(target);
+    // The log prints the target to four decimal places.
+    EXPECT_NEAR(*target, uniform, 1e-4);
+    EXPECT_EQ(result.stop, PlaceStop::kConverged);
+    EXPECT_LE(result.overflow, PlaceOptions{}.overflow);
+  }
 }
 
 // Uniform density targets the design's own utilization instead of the
@@ -558,6 +571,134 @@ TEST_F(NesterovPlaceTest, PartialBlockageLimitsDensity)
     EXPECT_LT(density, blockage->getMaxDensity() / 100.0 + 0.05);
   }
   EXPECT_EQ(partial, 1);
+}
+
+// Every member of a placement cluster is placed with its center at the
+// cluster's center, so the cluster moves as one cell; the other cells spread.
+TEST_F(NesterovPlaceTest, ClusterMembersShareACenter)
+{
+  ASSERT_NO_FATAL_FAILURE(load(kGcd));
+  // The cells on one net: the driver and its ten loads.
+  odb::dbNet* net = block_->findNet("_110_");
+  ASSERT_NE(net, nullptr);
+  Cluster cluster;
+  for (odb::dbITerm* iterm : net->getITerms()) {
+    cluster.push_back(iterm->getInst());
+  }
+  ASSERT_EQ(cluster.size(), 11);
+
+  Replace replace = placer();
+  replace.addPlacementCluster(cluster);
+  const PlaceOptions options = withoutInitialPlace();
+  const PlaceResult result = replace.doPlace(1, options);
+
+  EXPECT_EQ(result.stop, PlaceStop::kConverged);
+  EXPECT_LE(result.overflow, options.overflow);
+  const odb::Point center = cluster[0]->getBBox()->getBox().center();
+  for (odb::dbInst* inst : cluster) {
+    EXPECT_TRUE(inst->isPlaced()) << inst->getName();
+    EXPECT_EQ(inst->getBBox()->getBox().center(), center) << inst->getName();
+  }
+  int at_center = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    at_center += inst->getBBox()->getBox().center() == center;
+  }
+  EXPECT_EQ(at_center, cluster.size());
+}
+
+// Members of an exclusive region are placed inside it. Other cells keep out
+// of it, apart from the slight overlap global placement leaves for detailed
+// placement to remove.
+class RegionTest : public NesterovPlaceTest
+{
+ protected:
+  // Adds exclusive regions on the left and right edges of the core, each
+  // width_fraction of the core wide, and gives each the next cell_fraction of
+  // the movable cell area, in instance order.
+  void addRegions(const double width_fraction, const double cell_fraction)
+  {
+    const odb::Rect core = block_->getCoreArea();
+    const int width = static_cast<int>(core.dx() * width_fraction);
+    areas_ = {{core.xMin(), core.yMin(), core.xMin() + width, core.yMax()},
+              {core.xMax() - width, core.yMin(), core.xMax(), core.yMax()}};
+    for (const odb::Rect& area : areas_) {
+      const std::string name = "region" + std::to_string(groups_.size());
+      odb::dbRegion* region = odb::dbRegion::create(block_, name.c_str());
+      region->setRegionType(odb::dbRegionType::EXCLUSIVE);
+      odb::dbBox::create(region, area);
+      groups_.push_back(odb::dbGroup::create(region, name.c_str()));
+    }
+    int64_t cell_area = 0;
+    for (odb::dbInst* inst : block_->getInsts()) {
+      cell_area += inst->isFixed() ? 0 : inst->getBBox()->getBox().area();
+    }
+    int64_t assigned = 0;
+    for (odb::dbInst* inst : block_->getInsts()) {
+      if (inst->isFixed()) {
+        continue;
+      }
+      const int part = static_cast<int>(assigned / (cell_fraction * cell_area));
+      if (part < std::ssize(groups_)) {
+        groups_[part]->addInst(inst);
+      }
+      assigned += inst->getBBox()->getBox().area();
+    }
+  }
+
+  void placeAndCheck(const PlaceOptions& options)
+  {
+    PlaceResult result;
+    const std::string log = placeAndLog(options, &result);
+
+    EXPECT_EQ(result.stop, PlaceStop::kConverged);
+    for (odb::dbGroup* group : groups_) {
+      // Each region is placed on its own.
+      const std::string finished
+          = std::string("Region '") + group->getName() + "' placement finished";
+      EXPECT_NE(log.find(finished), std::string::npos) << finished;
+    }
+    for (int i = 0; i < std::ssize(areas_); ++i) {
+      SCOPED_TRACE(groups_[i]->getName());
+      int64_t intruding = 0;
+      for (odb::dbInst* inst : block_->getInsts()) {
+        if (inst->isFixed()) {
+          continue;
+        }
+        EXPECT_TRUE(inst->isPlaced()) << inst->getName();
+        const odb::Rect box = inst->getBBox()->getBox();
+        if (inst->getGroup() == groups_[i]) {
+          EXPECT_TRUE(areas_[i].intersects(box.center())) << inst->getName();
+        } else if (areas_[i].overlaps(box)) {
+          intruding += areas_[i].intersect(box).area();
+        }
+      }
+      EXPECT_LT(intruding, 0.02 * areas_[i].area());
+    }
+  }
+
+  std::vector<odb::Rect> areas_;
+  std::vector<odb::dbGroup*> groups_;
+};
+
+// Two regions each hold a third of the core and of the cells; the top level
+// places the rest between them.
+TEST_F(RegionTest, MembersStayInsideAndOthersOutside)
+{
+  ASSERT_NO_FATAL_FAILURE(load(kGcd));
+  addRegions(1.0 / 3, 1.0 / 3);
+  placeAndCheck(PlaceOptions{});
+}
+
+// Every cell belongs to a region, so the top level has nothing to place.
+TEST_F(RegionTest, RegionsHoldEveryCell)
+{
+  ASSERT_NO_FATAL_FAILURE(load(kGcd));
+  addRegions(0.45, 0.5);
+  for (odb::dbInst* inst : block_->getInsts()) {
+    ASSERT_TRUE(inst->isFixed() || inst->getGroup() != nullptr)
+        << inst->getName();
+  }
+  placeAndCheck(withDensity({}, 0.8f));
 }
 
 // Initial placement alone places every cell and pulls connected cells

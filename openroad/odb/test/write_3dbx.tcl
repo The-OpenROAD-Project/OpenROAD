@@ -8,6 +8,8 @@ set out_3dbx [make_result_file "write_3dbx/write_3dbx.3dbx"]
 set 3dbx_write_result [write_3dbx $out_3dbx]
 
 diff_files $out_3dbx "write_3dbx.3dbxok"
+diff_files [file join [file dirname $out_3dbx] "SoC_back_reg.bmap"] \
+  "write_3dbx.bmapok"
 
 puts "pass"
 exit 0
