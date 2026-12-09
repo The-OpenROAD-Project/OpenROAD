@@ -96,6 +96,7 @@ HierRTLMP::HierRTLMP(odb::dbBlock* block,
 void HierRTLMP::configure(
     int threads,
     const MacroPlacerOptions& options,
+    const odb::Rect& floorplan_shape,
     const Channel& min_channel,
     const odb::PtrMap<odb::dbInst, odb::Rect>& guidance_regions)
 {
@@ -113,18 +114,7 @@ void HierRTLMP::configure(
   cluster_placement_weights_.notch = options.notch_weight;
   cluster_placement_weights_.soft_blockage = options.soft_blockage_weight;
 
-  if (options.global_fence.area() > 0) {
-    tree_->global_fence = options.global_fence;
-  } else {
-    tree_->global_fence = block_->getCoreArea();
-  }
-
-  tree_->floorplan_shape = block_->getCoreArea().intersect(tree_->global_fence);
-  if (tree_->floorplan_shape.area() == 0) {
-    logger_->error(
-        MPL, 68, "The global fence set is completely outside the core area.");
-  }
-
+  tree_->floorplan_shape = floorplan_shape;
   tree_->die_area = block_->getDieArea();
   tree_->min_channel = min_channel;
 
@@ -154,16 +144,6 @@ void HierRTLMP::configure(
   snap_to_site_grid_ = options.snap_to_site_grid;
 }
 
-void HierRTLMP::setHardMacros(InstToHardMap hard_macros)
-{
-  tree_->maps.inst_to_hard = std::move(hard_macros);
-}
-
-const odb::Rect& HierRTLMP::floorplanShape() const
-{
-  return tree_->floorplan_shape;
-}
-
 // Top Level Function
 // The flow of our MacroPlacer is divided into 6 stages.
 // 1) Multilevel Autoclustering:
@@ -182,8 +162,16 @@ const odb::Rect& HierRTLMP::floorplanShape() const
 //      overlap with either pin access blockages or other macros.
 // 6) Orientation Improvement
 //      Attempts macro flipping to improve WR.
-void HierRTLMP::run()
+void HierRTLMP::run(int threads,
+                    const MacroPlacerOptions& options,
+                    const odb::Rect& floorplan_shape,
+                    const Channel& min_channel,
+                    const odb::PtrMap<odb::dbInst, odb::Rect>& guidance_regions,
+                    InstToHardMap hard_macros)
 {
+  configure(threads, options, floorplan_shape, min_channel, guidance_regions);
+  tree_->maps.inst_to_hard = std::move(hard_macros);
+
   runMultilevelAutoclustering();
 
   if (keep_clustering_data_) {

@@ -58,7 +58,6 @@ struct PhysicalHierarchy
   int64_t macro_with_halo_area{0};
 
   // The constraints set by the user.
-  odb::Rect global_fence;
   Channel min_channel;
 
   // The actual area used by MPL - computed using the dimensions

@@ -26,6 +26,25 @@ using utl::MPL;
 
 class Snapper;
 
+namespace {
+
+// The core intersected with the global fence, which defaults to the core.
+odb::Rect computeFloorplanShape(odb::dbBlock* block,
+                                const odb::Rect& global_fence,
+                                utl::Logger* logger)
+{
+  const odb::Rect core = block->getCoreArea();
+  const odb::Rect fence = global_fence.area() > 0 ? global_fence : core;
+  const odb::Rect floorplan_shape = core.intersect(fence);
+  if (floorplan_shape.area() == 0) {
+    logger->error(
+        MPL, 68, "The global fence set is completely outside the core area.");
+  }
+  return floorplan_shape;
+}
+
+}  // namespace
+
 MacroPlacer::MacroPlacer(odb::dbDatabase* db,
                          sta::dbSta* sta,
                          utl::Logger* logger,
@@ -43,30 +62,32 @@ bool MacroPlacer::run(int threads, const MacroPlacerOptions& options)
   utl::Timer timer;
 
   odb::dbBlock* block = db_->getChip()->getBlock();
-
-  HierRTLMP hier_rtlmp(block,
-                       logger_,
-                       tritonpart_,
-                       graphics_.get(),
-                       is_debug_only_final_result_);
-  hier_rtlmp.configure(threads, options, min_channel_, guidance_regions_);
+  const odb::Rect floorplan_shape
+      = computeFloorplanShape(block, options.global_fence, logger_);
 
   HardMacroFactory factory(block,
                            logger_,
-                           hier_rtlmp.floorplanShape(),
+                           floorplan_shape,
                            min_channel_,
                            options.pin_aware_channels);
   InstToHardMap hard_macros = factory.create();
-  FeasibilityChecker checker(block,
-                             logger_,
-                             hard_macros,
-                             hier_rtlmp.floorplanShape(),
-                             options.target_util);
+  
+  FeasibilityChecker checker(
+      block, logger_, hard_macros, floorplan_shape, options.target_util);
   checker.run();
 
   if (checker.foundMacrosToPlace()) {
-    hier_rtlmp.setHardMacros(std::move(hard_macros));
-    hier_rtlmp.run();
+    HierRTLMP hier_rtlmp(block,
+                         logger_,
+                         tritonpart_,
+                         graphics_.get(),
+                         is_debug_only_final_result_);
+    hier_rtlmp.run(threads,
+                   options,
+                   floorplan_shape,
+                   min_channel_,
+                   guidance_regions_,
+                   std::move(hard_macros));
   } else {
     logger_->info(
         MPL, 13, "No unfixed macros found. Skipping macro placement.");

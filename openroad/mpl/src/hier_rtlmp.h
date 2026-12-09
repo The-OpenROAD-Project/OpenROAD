@@ -77,21 +77,24 @@ class HierRTLMP
             bool only_final_result);
   ~HierRTLMP();
 
-  void run();
-
-  // Applies every option accepted by the rtl_macro_placer command in one
-  // call, plus the session state MacroPlacer keeps across runs.
-  void configure(int threads,
-                 const MacroPlacerOptions& options,
-                 const Channel& min_channel,
-                 const odb::PtrMap<odb::dbInst, odb::Rect>& guidance_regions);
-  void setHardMacros(InstToHardMap hard_macros);
-
-  const odb::Rect& floorplanShape() const;
+  void run(int threads,
+           const MacroPlacerOptions& options,
+           const odb::Rect& floorplan_shape,
+           const Channel& min_channel,
+           const odb::PtrMap<odb::dbInst, odb::Rect>& guidance_regions,
+           InstToHardMap hard_macros);
 
   void writeMacroPlacement(const std::string& file_name);
 
  private:
+  // Applies every option accepted by the rtl_macro_placer command in one
+  // call, plus the session state MacroPlacer keeps across runs.
+  void configure(int threads,
+                 const MacroPlacerOptions& options,
+                 const odb::Rect& floorplan_shape,
+                 const Channel& min_channel,
+                 const odb::PtrMap<odb::dbInst, odb::Rect>& guidance_regions);
+
   struct PinAccessDepthLimits
   {
     Interval x;
