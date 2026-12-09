@@ -9,8 +9,9 @@
 
 namespace odb {
 
-//
-// Decompose a simple rectilinear polygon into rectangles.
+// Decompose a simple polygon into rectangles.
+// Rectilinear polygons are decomposed exactly; non-rectilinear polygons are
+// outer-approximated with covering rectangles.
 // The polygon points are assumed to be in clockwise order.
 //
 void decompose_polygon(const std::vector<Point>& points,

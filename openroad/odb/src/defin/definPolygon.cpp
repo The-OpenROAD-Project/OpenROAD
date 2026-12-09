@@ -13,7 +13,7 @@ namespace odb {
 
 definPolygon::definPolygon(const std::vector<Point>& points) : _points(points)
 {
-  if (_points.size() < 4) {
+  if (_points.size() < 3) {
     return;
   }
 
@@ -21,7 +21,7 @@ definPolygon::definPolygon(const std::vector<Point>& points) : _points(points)
     _points.pop_back();
   }
 
-  if (_points.size() < 4) {
+  if (_points.size() < 3) {
     return;
   }
 
@@ -32,7 +32,7 @@ definPolygon::definPolygon(const std::vector<Point>& points) : _points(points)
 
 void definPolygon::decompose(std::vector<Rect>& rects)
 {
-  if (_points.size() < 4) {
+  if (_points.size() < 3) {
     return;
   }
 

@@ -10,6 +10,7 @@
 #include "odb/geom.h"
 #include "odb/geom_boost.h"
 #include "odb/isotropy.h"
+#include "odb/poly_decomp.h"
 
 namespace odb {
 namespace {
@@ -595,6 +596,49 @@ TEST(geom, test_boost_merge_polygons_polygons)
               testing::IsSupersetOf(corners(polys_from_rects[0])));
 
   EXPECT_TRUE(geom::mergePolygons(std::vector<Polygon>{}).empty());
+}
+
+TEST(geom, test_decompose_non_manhattan_triangle)
+{
+  const Polygon triangle(
+      {Point(2000, 8000), Point(8000, 2000), Point(2000, 2000)});
+  std::vector<Rect> rects;
+  decompose_polygon(triangle.getPoints(), rects);
+
+  ASSERT_FALSE(rects.empty());
+  const auto covers = [&rects](const Point& pt) {
+    return std::ranges::any_of(
+        rects, [&pt](const Rect& r) { return r.intersects(pt); });
+  };
+  EXPECT_TRUE(covers(Point(2000, 2000)));
+  EXPECT_TRUE(covers(Point(8000, 2000)));
+  EXPECT_TRUE(covers(Point(2000, 8000)));
+  EXPECT_TRUE(covers(Point(3000, 3000)));
+  EXPECT_TRUE(covers(Point(4500, 4500)));
+  // The empty corner across the hypotenuse is not over-blocked as one box.
+  EXPECT_FALSE(covers(Point(7500, 7500)));
+}
+
+TEST(geom, test_decompose_non_manhattan_octagon)
+{
+  const Oct oct(Point(0, 0), Point(400, 400), 40);
+  const Polygon poly(oct);
+  std::vector<Rect> rects;
+  decompose_polygon(poly.getPoints(), rects);
+
+  ASSERT_FALSE(rects.empty());
+  const Rect bbox = poly.getEnclosingRect();
+  for (const Rect& r : rects) {
+    EXPECT_TRUE(bbox.contains(r));
+  }
+  const auto covers = [&rects](const Point& pt) {
+    return std::ranges::any_of(
+        rects, [&pt](const Rect& r) { return r.intersects(pt); });
+  };
+  for (const Point& pt : poly.getPoints()) {
+    EXPECT_TRUE(covers(pt));
+  }
+  EXPECT_TRUE(covers(Point(200, 200)));
 }
 
 }  // namespace

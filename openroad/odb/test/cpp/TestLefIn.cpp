@@ -166,5 +166,49 @@ TEST_F(LefInRounding, Lef58CutEnclosureParallelSetsParallelValid)
   EXPECT_TRUE((*rules.begin())->isParallelValid());
 }
 
+TEST_F(LefInRounding, ThreeVertexObsPolygonImportedAndDecomposed)
+{
+  const std::string path = testing::TempDir() + "/three_vertex_obs.lef";
+  std::ofstream lef(path);
+  lef << "VERSION 5.8 ;\n"
+      << "UNITS\n  DATABASE MICRONS 1000 ;\nEND UNITS\n"
+      << "LAYER met1\n  TYPE ROUTING ;\n  DIRECTION HORIZONTAL ;\n"
+      << "  PITCH 0.2 ;\n  WIDTH 0.1 ;\nEND met1\n"
+      << "MACRO tri_obs\n"
+      << "  CLASS BLOCK ;\n"
+      << "  SIZE 10 BY 10 ;\n"
+      << "  OBS\n"
+      << "    LAYER met1 ;\n"
+      << "      POLYGON 2 8 8 2 2 2 ;\n"
+      << "  END\n"
+      << "END tri_obs\n"
+      << "END LIBRARY\n";
+  lef.close();
+
+  lefin reader(db_.get(), &logger_, /*ignore_non_routing_layers=*/false);
+  dbLib* lib = reader.createTechAndLib("tech", "lib", path.c_str());
+  ASSERT_NE(lib, nullptr);
+
+  dbMaster* master = lib->findMaster("tri_obs");
+  ASSERT_NE(master, nullptr);
+  ASSERT_EQ(master->getPolygonObstructions().size(), 1);
+  dbPolygon* poly_obs = *master->getPolygonObstructions().begin();
+  // Closed ring has 4 points for 3 vertices.
+  EXPECT_EQ(poly_obs->getPolygon().getPoints().size(), 4);
+  EXPECT_FALSE(poly_obs->getGeometry().empty());
+  EXPECT_FALSE(master->getObstructions().empty());
+
+  dbTechLayer* met1 = lib->getTech()->findLayer("met1");
+  // Degenerate polygons (< 3 distinct vertices or zero area) are rejected.
+  EXPECT_EQ(dbPolygon::create(master, met1, {Point(0, 0), Point(100, 0)}),
+            nullptr);
+  EXPECT_EQ(dbPolygon::create(
+                master, met1, {Point(0, 0), Point(100, 0), Point(0, 0)}),
+            nullptr);
+  EXPECT_EQ(dbPolygon::create(
+                master, met1, {Point(0, 0), Point(50, 0), Point(100, 0)}),
+            nullptr);
+}
+
 }  // namespace
 }  // namespace odb
