@@ -20,6 +20,7 @@ exports_files(
 COMPULSORY_TESTS = [
     "down_access_term",
     "drc_test",
+    "drc_tile_edge",
     "ispd18_sample",
     "ispd18_sample_incr",
     "ispd18_sample_reroute",

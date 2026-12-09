@@ -1244,6 +1244,12 @@ void TritonRoute::getDRCMarkers(frList<std::unique_ptr<frMarker>>& markers,
         if (!bbox.intersects(requiredDrcBox)) {
           continue;
         }
+        // Shapes are cut off at the worker's ext box, so a marker outside
+        // its DRC box may come from a partial shape. The worker whose DRC box
+        // holds the marker reports it.
+        if (!bbox.intersects(worker->getDrcBox())) {
+          continue;
+        }
         auto layerNum = marker->getLayerNum();
         auto con = marker->getConstraint();
         if (mapMarkers.find({bbox, layerNum, con, marker->getSrcs()})
