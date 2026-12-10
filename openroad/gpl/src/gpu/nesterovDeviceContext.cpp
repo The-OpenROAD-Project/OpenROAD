@@ -292,12 +292,10 @@ void NesterovDeviceContext::initDensityDeviceState(const BinGrid& bg)
   Kokkos::deep_copy(s.d_bin_nonplace, HostLLUM(h_np.data(), nbins));
   Kokkos::deep_copy(s.d_bin_nonplace_unscaled, HostLLUM(h_np_u.data(), nbins));
 
-  // The Poisson solver's binCntX axis is gpl's fast (y) axis — same swap as
-  // GpuFftBackend's solver member.
-  s.solver = std::make_unique<PoissonSolver>(s.bin_cnt_y,
-                                             s.bin_cnt_x,
-                                             static_cast<float>(s.bin_size_y),
-                                             static_cast<float>(s.bin_size_x));
+  s.solver = std::make_unique<PoissonSolver>(s.bin_cnt_x,
+                                             s.bin_cnt_y,
+                                             static_cast<float>(s.bin_size_x),
+                                             static_cast<float>(s.bin_size_y));
 }
 
 NesterovDeviceContext::DensityIterResult
