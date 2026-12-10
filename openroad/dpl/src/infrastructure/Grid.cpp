@@ -614,15 +614,16 @@ void Grid::markBlocked(odb::dbBlock* block)
           continue;
         }
         const odb::Rect wire_rect = sbox->getBox();
-        if (wire_rect.xMin() >= wire_rect.xMax()
-            || wire_rect.yMin() >= wire_rect.yMax()) {
-          continue;
-        }
         if (sbox->getWireShapeType() == odb::dbWireShapeType::DRCFILL) {
           appendViaRect(net_via_rects[level], wire_rect);
           continue;
         }
-        wire_rects[level].push_back(wire_rect);
+        // A degenerate wire has no area to subtract, but it still marks
+        // pixels below.
+        if (wire_rect.xMin() < wire_rect.xMax()
+            && wire_rect.yMin() < wire_rect.yMax()) {
+          wire_rects[level].push_back(wire_rect);
+        }
         // Vertical M2/M3 stripes block pins and their via access
         if (level >= 2 && wire_rect.getDir() != odb::horizontal) {
           const uint8_t mask

@@ -830,6 +830,38 @@ TEST_F(CheckPlacementTest, ContainedAndAbuttingStripeViasDoNotBlockSignalPin)
   EXPECT_EQ(runCheck(/*check_fixed=*/true, /*check_placeable=*/false), "");
 }
 
+TEST_F(CheckPlacementTest, DegenerateVerticalStripeBlocksPinAccess)
+{
+  odb::dbInst* buf = makeCell(
+      "BUF_X1", "buf", {kCoreX, kCoreY}, odb::dbPlacementStatus::FIRM);
+  ASSERT_NE(buf, nullptr);
+  odb::dbNet* signal = odb::dbNet::create(block_, "input");
+  buf->findITerm("A")->connect(signal);
+
+  odb::dbNet* power = odb::dbNet::create(block_, "VDD");
+  power->setSigType(odb::dbSigType::POWER);
+  power->setSpecial();
+  odb::dbSWire* wire = odb::dbSWire::create(power, odb::dbWireType::ROUTED);
+  odb::dbTechLayer* metal2 = db_->getTech()->findLayer("metal2");
+  ASSERT_NE(metal2, nullptr);
+
+  // A zero-width vertical metal2 stripe inside site 1 has no area to
+  // subtract from via metal, but it still blocks the pin's via access.
+  const int x = kCoreX + kSiteWidth + kSiteWidth / 2;
+  ASSERT_NE(odb::dbSBox::create(wire,
+                                metal2,
+                                x,
+                                kCoreY,
+                                x,
+                                kCoreY + kRowHeight,
+                                odb::dbWireShapeType::STRIPE),
+            nullptr);
+
+  EXPECT_EQ(runCheck(/*check_fixed=*/true, /*check_placeable=*/false),
+            "DPL-0041");
+  EXPECT_EQ(failureCount("Blocked_layers_failures"), 1);
+}
+
 TEST_F(CheckPlacementTest, ProtrudingViaMetalOutsideStripeBlocksSignalPin)
 {
   odb::dbInst* buf = makeCell(
