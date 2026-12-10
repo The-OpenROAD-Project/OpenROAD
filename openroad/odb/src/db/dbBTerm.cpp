@@ -59,7 +59,6 @@ _dbBTerm::_dbBTerm(_dbDatabase*)
   name_ = nullptr;
   sta_vertex_id_ = 0;
   constraint_region_.mergeInit();
-  is_mirrored_ = false;
 }
 
 _dbBTerm::_dbBTerm(_dbDatabase*, const _dbBTerm& b)

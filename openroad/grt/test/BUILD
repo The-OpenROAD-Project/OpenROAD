@@ -73,6 +73,7 @@ TESTS = [
     "overlapping_edges",
     "pad_pin_edge",
     "pad_pin_edge_cugr",
+    "pad_pin_edge_drt",
     "pad_pin_edge_odb_roundtrip",
     "pad_pin_edge_restore_cugr",
     "pd1",
@@ -235,6 +236,13 @@ regression_test(
 
 regression_test(
     name = "resistance_aware_asap7_fr_threads",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
+    name = "load_guides_threads",
     check_log = False,
     check_passfail = True,
     data = [":test_resources"],

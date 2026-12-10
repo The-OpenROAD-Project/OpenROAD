@@ -146,7 +146,7 @@ int extMeasureRC::FindCouplingNeighbors(uint32_t dir, BoundaryData& bounds)
   FindCouplingNeighbors_down_opt(dir, bounds);
 
   if (_extMain->_dbgOption > 1) {
-    PrintAllGrids(dir, OpenPrintFile(dir, "couple"), 1);
+    PrintAllGridsToFile(dir, "couple", 1);
   }
 
   uint32_t cnt1 = FindDiagonalNeighbors_vertical_up_opt(
@@ -156,7 +156,7 @@ int extMeasureRC::FindCouplingNeighbors(uint32_t dir, BoundaryData& bounds)
             "%d 1st Pass: FindDiagonalNeighbors_vertical_up met_limit=2 "
             "trackLimit=0",
             cnt1);
-    PrintAllGrids(dir, OpenPrintFile(dir, "vertical_up.pass1"), 2);
+    PrintAllGridsToFile(dir, "vertical_up.pass1", 2);
   }
   uint32_t cnt2 = FindDiagonalNeighbors_vertical_down(
       dir, couplingDist, diag_met_limit, 2, 0, false);
@@ -165,7 +165,7 @@ int extMeasureRC::FindCouplingNeighbors(uint32_t dir, BoundaryData& bounds)
             "%d 1st Pass: FindDiagonalNeighbors_vertical_down met_limit=2 "
             "trackLimit=0",
             cnt2);
-    PrintAllGrids(dir, OpenPrintFile(dir, "vertical_down.pass1"), 2);
+    PrintAllGridsToFile(dir, "vertical_down.pass1", 2);
   }
   return 0;
 }
@@ -511,8 +511,10 @@ int extMeasureRC::CouplingFlow_opt(uint32_t dir,
   }
   if (_segFP != nullptr) {
     fclose(_segFP);
+    _segFP = nullptr;
   }
 
+  DeleteMarkTable(firstWireTable, metalLevelCnt);
   de_allocateTables(metalLevelCnt);
 
   return 0;

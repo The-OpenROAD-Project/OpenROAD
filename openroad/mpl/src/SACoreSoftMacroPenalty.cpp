@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <vector>
 
 #include "MplObserver.h"
@@ -107,23 +108,30 @@ void SACoreSoftMacro::calSoftBlockagePenalty()
   for (const odb::Rect& blockage : soft_blockages_) {
     for (const int macro_id : pos_seq_) {
       const SoftMacro& soft_macro = macros_[macro_id];
-      Cluster* cluster = soft_macro.getCluster();
-
-      if (soft_macro.getNumMacro() > 0 && cluster->getArea() > 0) {
-        odb::Rect overlap;
-        blockage.intersection(soft_macro.getBBox(), overlap);
-
-        // If any of the dimensions is negative, then there's no overlap.
-        if (overlap.dx() < 0 || overlap.dy() < 0) {
-          continue;
-        }
-
-        const float macro_dominance
-            = cluster->getMacroArea() / static_cast<float>(cluster->getArea());
-
-        soft_blockage_penalty.value
-            += overlap.area() * soft_macro.getNumMacro() * macro_dominance;
+      // Blockage soft macros have no cluster and no macros.
+      if (soft_macro.getNumMacro() <= 0) {
+        continue;
       }
+
+      Cluster* cluster = soft_macro.getCluster();
+      const int64_t cluster_area = cluster->getArea();
+      if (cluster_area <= 0) {
+        continue;
+      }
+
+      odb::Rect overlap;
+      blockage.intersection(soft_macro.getBBox(), overlap);
+
+      // If any of the dimensions is negative, then there's no overlap.
+      if (overlap.dx() < 0 || overlap.dy() < 0) {
+        continue;
+      }
+
+      const float macro_dominance
+          = cluster->getMacroArea() / static_cast<float>(cluster_area);
+
+      soft_blockage_penalty.value
+          += overlap.area() * soft_macro.getNumMacro() * macro_dominance;
     }
   }
   // normalization

@@ -297,6 +297,11 @@ InstCategory classifyInstance(odb::dbInst* inst, sta::dbSta* sta);
 // The pseudo layer instance and pin names are drawn on.
 inline constexpr char kInstLabelsLayer[] = "_inst_labels";
 
+// Deepest tile zoom the server will address.  2^kMaxTileZoom must stay inside
+// an int, since the grid size is computed as an int in several renderers.
+// The client mirrors this ceiling in maxUsefulZoom() (ui-utils.js).
+inline constexpr int kMaxTileZoom = 30;
+
 struct TileVisibility
 {
   bool stdcells = true;
