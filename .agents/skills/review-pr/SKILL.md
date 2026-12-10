@@ -64,6 +64,10 @@ Check for:
 - **`openroad/sta/` changes** -- OpenSTA is a separate submodule, updated by
   a PR in the OpenSTA repo and then a submodule bump; ask whether the
   change is needed or could be made in OpenROAD code instead
+- **Unguarded OpenSTA fork-only API** -- a call to OpenSTA API declared
+  with `// OpenROAD fork:` that is not wrapped in
+  `#ifdef STA_OPENROAD_FORK` breaks the build against stock upstream
+  OpenSTA (see `docs/agents/coding.md`, "OpenSTA Fork-only API")
 
 ### Priority 2: QoR Impact
 

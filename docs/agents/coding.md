@@ -68,3 +68,23 @@ once as a named constant (the checker only counts literal IDs):
 constexpr int kMsgIdBufferInserted = 1234;
 logger_->info(RSZ, kMsgIdBufferInserted, "...");
 ```
+
+### OpenSTA Fork-only API
+`openroad/sta` is the OpenROAD fork of OpenSTA, and OpenROAD must also
+build against stock upstream OpenSTA (`parallaxsw/OpenSTA`). The fork
+marks API that upstream lacks with `// OpenROAD fork:` on its
+declaration (`grep -rn 'OpenROAD fork:' openroad/sta/include`) and
+defines `STA_OPENROAD_FORK` for every dependent. Wrap each call to
+fork-only API in `#ifdef STA_OPENROAD_FORK`, with an `#else` branch that
+gives the same results with stock OpenSTA or reports that the feature
+is unavailable:
+```cpp
+#ifdef STA_OPENROAD_FORK
+  sta->forkOnlyFunction(...);
+#else
+  // Stock OpenSTA path.
+#endif
+```
+SWIG `%include`s of fork-only `.i` files take the same guard (see
+`openroad/dbSta/src/dbSta.i`). Use the existing macro; don't add
+per-feature macros.
