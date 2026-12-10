@@ -95,6 +95,11 @@ class OptimizationPolicy
   virtual bool showStartpointMetrics() const { return false; }
 
   // === Estimator context ====================================================
+  // The side slack rules of the current timing under `policy_config`, shared
+  // by path-driver and capture-cell targets.
+  static SideSlackRules sideSlackRules(
+      Resizer& resizer,
+      const OptimizationPolicyConfig& policy_config);
   // The estimator context of `target` under `policy_config`: the window with
   // the policy's slew bias and side models, and the side-path floors of the
   // current timing.  The policies prepare their targets with it, and the
@@ -115,10 +120,16 @@ class OptimizationPolicy
   virtual void buildMoveGenerators(const std::vector<MoveType>& move_types,
                                    const GeneratorContext& context);
 
+  // Side slack rules applied to prepared estimator contexts and sequential
+  // estimators.  Policies with an active setup floor may clamp it lower.
+  virtual SideSlackRules targetSideSlackRules() const;
+
   // The target-level data the enabled generators read.  Each generator's own
   // inputs come from its prepareInputs(), called right before generate().
   PrepareCacheMask accumulatePrepareRequirements() const;
   MoveGenerator* findGenerator(MoveType type) const;
+  // Whether any move generator takes targets that provide `view`.
+  bool hasGeneratorFor(TargetViewMask view) const;
 
   // Main-thread prewarm stage: populate shared Resizer/dbNetwork lazy caches
   // before MT workers call generator code that reads those services.

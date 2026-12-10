@@ -14,13 +14,17 @@ namespace rsz {
 
 namespace {
 
-// True when the two lists share an element.
-template <typename T>
-bool intersects(const std::vector<T>& lhs, const std::vector<T>& rhs)
+template <typename T, typename K>
+void insertAll(const std::vector<T>& objects, std::unordered_set<K>& set)
 {
-  return std::ranges::any_of(lhs, [&rhs](const T& value) {
-    return std::ranges::find(rhs, value) != rhs.end();
-  });
+  set.insert(objects.begin(), objects.end());
+}
+
+template <typename T, typename K>
+bool sharesAny(const std::vector<T>& objects, const std::unordered_set<K>& set)
+{
+  return std::ranges::any_of(
+      objects, [&set](const T& object) { return set.contains(object); });
 }
 
 }  // namespace
@@ -68,11 +72,11 @@ BatchSelection BatchSelector::select(
         return lhs->priority_score > rhs->priority_score;
       });
 
+  // The reserve serves the worst endpoints with any move.
   Admission admission;
-  admission.impacts.reserve(ranked.size());
   fillWorstReserve(
       ranked, worstReserve(ranked.size(), batch_cap, reserve_worst), admission);
-  fillByScore(ranked, batch_cap, admission);
+  fillByScore(std::move(ranked), batch_cap, admission);
   if (admission.selection.stats.wns_reserved > 0) {
     orderByScore(candidates, admission.selection);
   }
@@ -91,27 +95,30 @@ bool BatchSelector::admit(const BatchCandidate& candidate,
     return false;
   }
 
+  const MoveImpact& impact = candidate.impact;
   std::optional<BatchConflictReason> conflict;
-  for (const MoveImpact* selected_impact : admission.impacts) {
-    const BatchConflictReason reason
-        = hardConflict(*selected_impact, candidate.impact);
-    if (reason != BatchConflictReason::kCount) {
-      conflict = reason;
-      break;
-    }
+  if (sharesAny(impact.write_instances, admission.write_instances)) {
+    conflict = BatchConflictReason::kWriteInstance;
+  } else if (sharesAny(impact.write_nets, admission.write_nets)) {
+    conflict = BatchConflictReason::kWriteNet;
+  } else if (sharesAny(impact.reconnect_pins, admission.reconnect_pins)) {
+    conflict = BatchConflictReason::kReconnectPin;
+  } else if (sharesAny(impact.reconnect_instances, admission.write_instances)
+             || sharesAny(impact.write_instances,
+                          admission.reconnect_instances)) {
+    conflict = BatchConflictReason::kWriteReconnectInstance;
   }
 
   // The check is one way.  A member whose estimate read timing this candidate
   // changes does not stop it, though that estimate goes stale too: every
   // estimate reads the pre-batch timing, and the batch verdict and the salvage
   // catch a batch that misses.  A two-way check would defer more candidates.
-  if (!conflict.has_value()) {
-    for (const MoveImpact* selected_impact : admission.impacts) {
-      if (dependsOn(candidate.impact, *selected_impact)) {
-        conflict = BatchConflictReason::kForwardDependency;
-        break;
-      }
-    }
+  if (!conflict.has_value()
+      && (sharesAny(impact.timing_dependency_instances,
+                    admission.timing_effect_instances)
+          || sharesAny(impact.timing_dependency_nets,
+                       admission.timing_effect_nets))) {
+    conflict = BatchConflictReason::kForwardDependency;
   }
 
   if (conflict.has_value()) {
@@ -120,8 +127,14 @@ bool BatchSelector::admit(const BatchCandidate& candidate,
   }
 
   selection.evaluation_indices.push_back(candidate.evaluation_index);
-  admission.impacts.push_back(&candidate.impact);
+  insertAll(impact.write_instances, admission.write_instances);
+  insertAll(impact.write_nets, admission.write_nets);
+  insertAll(impact.reconnect_pins, admission.reconnect_pins);
+  insertAll(impact.reconnect_instances, admission.reconnect_instances);
+  insertAll(impact.timing_effect_instances, admission.timing_effect_instances);
+  insertAll(impact.timing_effect_nets, admission.timing_effect_nets);
   admission.taken.insert(&candidate);
+  selection.stats.capture_cells += candidate.is_capture_cell;
 
   return true;
 }
@@ -167,15 +180,22 @@ void BatchSelector::fillWorstReserve(
   }
 }
 
-void BatchSelector::fillByScore(
-    const std::vector<const BatchCandidate*>& ranked,
-    const int batch_cap,
-    Admission& admission) const
+void BatchSelector::fillByScore(std::vector<const BatchCandidate*> ranked,
+                                const int batch_cap,
+                                Admission& admission) const
 {
+  // Capture-cell moves take only the slots the path-driver moves leave: they
+  // follow the path-driver moves in score order, and the score floor comes
+  // from the first tier, the path-driver moves when there are any.
+  std::ranges::stable_partition(ranked, [](const BatchCandidate* candidate) {
+    return !candidate->is_capture_cell;
+  });
   float best_local_score = 0.0f;
   bool local_score_ordered = true;
   for (size_t index = 0; index < ranked.size(); ++index) {
-    best_local_score = std::max(best_local_score, ranked[index]->local_score);
+    if (ranked[index]->is_capture_cell == ranked.front()->is_capture_cell) {
+      best_local_score = std::max(best_local_score, ranked[index]->local_score);
+    }
     if (index > 0
         && ranked[index]->local_score > ranked[index - 1]->local_score) {
       local_score_ordered = false;
@@ -226,38 +246,6 @@ void BatchSelector::orderByScore(const std::vector<BatchCandidate>& candidates,
                            [&score_of](const size_t lhs, const size_t rhs) {
                              return score_of[lhs] > score_of[rhs];
                            });
-}
-
-BatchConflictReason BatchSelector::hardConflict(const MoveImpact& selected,
-                                                const MoveImpact& candidate)
-{
-  if (intersects(selected.write_instances, candidate.write_instances)) {
-    return BatchConflictReason::kWriteInstance;
-  }
-
-  if (intersects(selected.write_nets, candidate.write_nets)) {
-    return BatchConflictReason::kWriteNet;
-  }
-
-  if (intersects(selected.reconnect_pins, candidate.reconnect_pins)) {
-    return BatchConflictReason::kReconnectPin;
-  }
-
-  if (intersects(selected.write_instances, candidate.reconnect_instances)
-      || intersects(candidate.write_instances, selected.reconnect_instances)) {
-    return BatchConflictReason::kWriteReconnectInstance;
-  }
-
-  return BatchConflictReason::kCount;
-}
-
-bool BatchSelector::dependsOn(const MoveImpact& candidate,
-                              const MoveImpact& selected)
-{
-  return intersects(selected.timing_effect_instances,
-                    candidate.timing_dependency_instances)
-         || intersects(selected.timing_effect_nets,
-                       candidate.timing_dependency_nets);
 }
 
 }  // namespace rsz

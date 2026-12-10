@@ -276,6 +276,9 @@ build:profile --//:profile
 # Instrumentation and the coverage tools come from the toolchain; requires
 # llvm >= 0.8.14 (see the bazel_dep note in MODULE.bazel).
 coverage:coverage --combined_report=lcov
+# Coverage slows some placement and field-solver tests by more than an order
+# of magnitude. Use separate limits that fit Buildbarn's 7200-second ceiling.
+coverage:coverage --test_timeout=900,3600,6000,7200
 coverage:coverage --instrumentation_filter=//openroad[/:],-//openroad/sta[/:],-//openroad/drt/src/gr[/:],-//openroad/drt/src/db/grObj[/:]
 coverage:coverage --experimental_generate_llvm_lcov
 coverage:coverage --experimental_use_llvm_covmap
@@ -313,6 +316,7 @@ common --downloader_config=bazel/downloader.cfg
 
 # CI only needs to know if the build succeeded, not the artifacts themselves.
 build:ci --remote_download_minimal
+# CI inherits the Buildbarn endpoints; uploads need a credential or internal endpoints.
 build:ci --remote_upload_local_results=true
 # Disable disk cache for CI builds
 build:ci --disk_cache=
@@ -325,13 +329,12 @@ build:ci --config=opt
 common --@rules_python//python/config_settings:bootstrap_impl=script
 
 # Setup remote cache
-# Anon: HTTPS read-only cache
-build --remote_cache=https://bazel.precisioninno.com
-build --remote_cache_compression=true
-build --remote_upload_local_results=false
-# CI: gRPC + Remote Asset API, requires --remote_header
-build:ci --remote_cache=grpcs://bazel.precisioninno.com:443
-build:ci --experimental_remote_downloader=grpcs://bazel.precisioninno.com:443
+# Default: anonymous read-only Buildbarn; a downloader miss falls back to the origin.
+common --remote_cache=grpcs://cache.buildbarn.openroad.tools:443
+common --experimental_remote_downloader=grpcs://assets.buildbarn.openroad.tools:443
+common --experimental_remote_downloader_local_fallback
+common --remote_cache_compression=true
+common --remote_upload_local_results=false
 
 # clang-tidy via aspect_rules_lint, using clang-tidy from the LLVM toolchain.
 # Usage: bazel build --config=lint //openroad/utl/...
@@ -367,7 +370,8 @@ build:explain --verbose_explanations
 build:cachelog --config=explain
 build:cachelog --execution_log_json_file=bazel-cachelog.json
 
-# Release builds embed real git version info; dev builds use cache-safe placeholders.
+# Release builds also stamp the OpenSTA commit and the man page dates. The
+# openroad version is written in every build (bazel/stamped_binary.bzl).
 # Usage: bazel build --config=release //...
 build:release --stamp
 # Tell the 'release' config to include 'opt'

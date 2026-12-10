@@ -25,6 +25,7 @@ COMPULSORY_TESTS = [
     "check8",
     "check9",
     "check_fixed_only",
+    "check_offrow_block_blocked_layers",
     "check_offrow_block_padding",
     "check_placeable_only",
     "diamond01",
@@ -93,6 +94,7 @@ COMPULSORY_TESTS = [
     "simple09",
     "simple10",
     "edge_spacing",
+    "edge_spacing_cellrow",
     "aes-opt",
     "blockage1-opt",
     "gcd-opt",
@@ -182,8 +184,13 @@ filegroup(
             "check_fixed_only": [
                 "extra.lef",
             ],
+            "check_offrow_block_blocked_layers": [
+                "offrow_block.lef",
+                "offrow_block.tcl",
+            ],
             "check_offrow_block_padding": [
                 "offrow_block.lef",
+                "offrow_block.tcl",
             ],
             "check_placeable_only": [
                 "check_fixed_only.def",
@@ -212,6 +219,10 @@ filegroup(
             "edge_spacing-opt": [
                 "edge_spacing.lef",
                 "multi_height_rows.def",
+                "Nangate45/fake_macros.lef",
+            ],
+            "edge_spacing_cellrow": [
+                "edge_spacing.lef",
                 "Nangate45/fake_macros.lef",
             ],
             "fillers1": [

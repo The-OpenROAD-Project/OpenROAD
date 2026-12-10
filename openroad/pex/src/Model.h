@@ -35,6 +35,26 @@ struct LateralCap
 // The context a lateral table describes: the piece's layer, the nearest
 // covering layer below it ("" for the substrate alone) and above it ("" for
 // none).
+// Where a value falls on a table's grid: value = (1 - t) * v[lo] + t *
+// v[hi].
+struct Bracket
+{
+  int lo;
+  int hi;
+  double t;
+};
+
+// A width and two spacings placed on a lateral table's grids, which every
+// table on the same grids shares: the width within the grid, the width
+// extended past the widest along the last segment, and the spacings.
+struct LateralPoint
+{
+  Bracket width;
+  Bracket extended;
+  Bracket left;
+  Bracket right;
+};
+
 struct LateralKey
 {
   std::string layer;
@@ -376,6 +396,19 @@ class Model
                      double width,
                      double left,
                      double right) const;
+  // The same on a table already found.
+  static LateralCap lateral(const LateralTable& table,
+                            double width,
+                            double left,
+                            double right);
+  // The same in two steps, so that tables on the same grids share the
+  // first.
+  static LateralPoint lateralPoint(const LateralTable& table,
+                                   double width,
+                                   double left,
+                                   double right);
+  static LateralCap lateral(const LateralTable& table,
+                            const LateralPoint& point);
 
   CrossingTable& addCrossing(const CrossingKey& key, CrossingTable table);
   const CrossingTable* crossing(const CrossingKey& key) const;
@@ -395,6 +428,10 @@ class Model
                              double d,
                              double left = -1,
                              double right = -1) const;
+  static CrossingShare crossingKept(const CrossingTable& table,
+                                    double d,
+                                    double left,
+                                    double right);
   // The share over a gap between two crossings: 1 at a gap of 0, else the
   // kept amount over the gap, so it falls as 1 / gap past the last
   // tabulated gap.
@@ -429,6 +466,24 @@ class Model
                               double extent_b,
                               double left = -1,
                               double right = -1) const;
+  // The same on a table already found, with the reach from `reach`.
+  static CrossingShare crossingReach(const CrossingTable& table,
+                                     const CrossingTable& reach,
+                                     double from,
+                                     double to,
+                                     double extent_a,
+                                     double extent_b,
+                                     double left,
+                                     double right);
+  // The same with `table`'s kept amounts at max(0, from) and at `to`
+  // already found.
+  static CrossingShare crossingReachKept(const CrossingTable& reach,
+                                         double from,
+                                         double to,
+                                         double extent_a,
+                                         double extent_b,
+                                         const CrossingShare& kept_from,
+                                         const CrossingShare& kept_to);
 
   DiagonalTable& addDiagonal(const DiagonalKey& key, DiagonalTable table);
   const DiagonalTable* diagonal(const DiagonalKey& key) const;
@@ -446,12 +501,18 @@ class Model
                        double gap,
                        double spacing,
                        double far_spacing) const;
+  static DiagonalCap diagonal(const DiagonalTable& table,
+                              double width,
+                              double gap,
+                              double spacing,
+                              double far_spacing);
 
   EndTable& addEnd(const LateralKey& key, EndTable table);
   // The context's corners, linear in the width and clamped to the table's
   // range; none when its end table holds no corners. Throws
   // std::out_of_range when the context has no end table.
   Corners corners(const LateralKey& key, double width) const;
+  static Corners corners(const EndTable& table, double width);
   const EndTable* end(const LateralKey& key) const;
   const std::map<LateralKey, EndTable>& ends() const { return ends_; }
   // What one line end adds: linear in the width, and in the logarithms
@@ -468,6 +529,11 @@ class Model
              double left = -1,
              double right = -1,
              double gap = -1) const;
+  static EndCap end(const EndTable& table,
+                    double width,
+                    double left,
+                    double right,
+                    double gap);
   double endExcess(const LateralKey& key, double width) const
   {
     return end(key, width).total;

@@ -169,6 +169,7 @@ cc_library(
         "src/bufferTreeDescriptor.h",
         "src/colorGenerator.h",
         "src/dbDescriptors.h",
+        "src/endpoint_slack.h",
         "src/staDescriptors.h",
     ],
     includes = [
@@ -218,6 +219,7 @@ cc_library(
         "src/group_report.cpp",
         "src/group_report.h",
         "src/hierarchy_report.cpp",
+        "src/image_overlays.cpp",
         "src/module_color_palette.h",
         "src/renderer_controls.cpp",
         "src/report_html.cpp",
@@ -246,6 +248,7 @@ cc_library(
         # libraries, with visibility for the //openroad/web/test path (see :color).
         "src/display_control_tree.h",
         "src/glyph_cache.h",
+        "src/image_overlays.h",
         "src/renderer_controls.h",
         "src/script_view.h",
         "src/search.h",

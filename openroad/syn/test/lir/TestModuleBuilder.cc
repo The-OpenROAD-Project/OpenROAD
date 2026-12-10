@@ -22,6 +22,7 @@
 #include "syn/lir/Ids.h"
 #include "syn/lir/Module.h"
 #include "syn/lir/ModuleBuilder.h"
+#include "syn/lir/ObjAttributes.h"
 #include "syn/lir/Op.h"
 #include "syn/lir/RegClassPool.h"
 #include "syn/lir/RegPinTypes.h"
@@ -47,6 +48,7 @@ using ::syn::lir::Module;
 using ::syn::lir::ModuleAttributes;
 using ::syn::lir::ModuleBuilder;
 using ::syn::lir::NameId;
+using ::syn::lir::ObjAttributes;
 using ::syn::lir::ObjId;
 using ::syn::lir::ObjIndex;
 using ::syn::lir::ObjRecord;
@@ -518,6 +520,164 @@ TEST(ModuleBuilderTest, CopiesLoopPairs)
   EXPECT_TRUE(m.fanins(new_out).empty());
   EXPECT_THAT(m.fanins(new_in), ElementsAre(map[x.value()]));
   EXPECT_TRUE(m.isOrdered());
+}
+
+// Net attributes on placeholders: a register driver keeps them; the net of
+// an adder gets one kBuf (for both of its entries), which its readers and
+// its alias read, but not the adder's other readers. An alias with its own
+// attributes (added first) gets its own kBuf, reading the net's.
+TEST(ModuleBuilderTest, NetAttributesGoOnTheDriverOrOnABuf)
+{
+  constexpr ObjAttributes kKeep = ObjAttributes().setKeepValue();
+  constexpr ObjAttributes kConstrained = ObjAttributes().setConstrained();
+  ModuleBuilder b;
+  const ObjId a = b.addPi(pn(), 4);
+  const ObjId clk = b.addPi(pn(), 1);
+  const ObjId sum = b.add(Op::kAdd, 4, {a, a});
+  const ObjId s = b.addPlaceholder(4);
+  const ObjId alias = b.addPlaceholder(4);
+  const ObjId named = b.addPlaceholder(4);
+  b.drivePlaceholder(named, s);
+  b.addObjAttributes(named, kConstrained);
+  b.drivePlaceholder(s, sum);
+  b.addObjAttributes(s, kKeep);
+  b.addObjAttributes(s, ObjAttributes().setDontTouch());
+  b.drivePlaceholder(alias, s);
+  const RegClassId flop = b.regClasses().intern(RegClass::generic(
+      RegFlags(),
+      regPinBit(RegPinType::kData) | regPinBit(RegPinType::kClock)));
+  const ObjId q = b.addRegisterOut(4, flop);
+  b.addRegisterIn(q, {a, clk});
+  const ObjId r = b.addPlaceholder(4);
+  b.drivePlaceholder(r, q);
+  b.addObjAttributes(r, kKeep);
+  const ObjId y_net = b.addPo(pn(), s);
+  const ObjId y_alias = b.addPo(pn(), alias);
+  const ObjId y_named = b.addPo(pn(), named);
+  const ObjId y_sum = b.addPo(pn(), sum);
+  const ObjId y_reg = b.addPo(pn(), r);
+  const Module m = finishOrDie(std::move(b));
+
+  const ObjId net = m.fanin(y_net, 0);
+  ASSERT_EQ(m.op(net), Op::kBuf);
+  EXPECT_THAT(m.fanins(net), ElementsAre(sum));
+  EXPECT_EQ(m.objAttributes(net), ObjAttributes(kKeep).setDontTouch());
+  EXPECT_FALSE(m.objAttributes(sum).any());
+  EXPECT_EQ(m.fanin(y_alias, 0), net);
+  const ObjId named_net = m.fanin(y_named, 0);
+  ASSERT_EQ(m.op(named_net), Op::kBuf);
+  EXPECT_THAT(m.fanins(named_net), ElementsAre(net));
+  EXPECT_EQ(m.objAttributes(named_net), kConstrained);
+  EXPECT_EQ(m.fanin(y_sum, 0), sum);
+  EXPECT_EQ(m.fanin(y_reg, 0), q);
+  EXPECT_EQ(m.objAttributes(q), kKeep);
+  int bufs = 0;
+  for (const ObjId obj : m.objects()) {
+    bufs += m.op(obj) == Op::kBuf ? 1 : 0;
+  }
+  EXPECT_EQ(bufs, 2);
+}
+
+// A net driven in pieces: each piece's driver takes the net's attributes
+// as a whole driver would (registers directly, logic and another net through
+// a kBuf), and the kConcat carries none.
+TEST(ModuleBuilderTest, NetAttributesGoOnEachPieceOfANet)
+{
+  constexpr ObjAttributes kDontTouch = ObjAttributes().setDontTouch();
+  ModuleBuilder b;
+  const ObjId a = b.addPi(pn(), 2);
+  const ObjId clk = b.addPi(pn(), 1);
+  const RegClassId flop = b.regClasses().intern(RegClass::generic(
+      RegFlags(),
+      regPinBit(RegPinType::kData) | regPinBit(RegPinType::kClock)));
+  const ObjId q = b.addRegisterOut(2, flop);
+  b.addRegisterIn(q, {a, clk});
+  const ObjId inv = b.add(Op::kNot, 2, {a});
+  const ObjId other = b.addPlaceholder(2);
+  b.drivePlaceholder(other, a);
+  const ObjId w = b.addPlaceholder(6);
+  b.addObjAttributes(w, kDontTouch);
+  b.drivePlaceholder(w, 0, q);
+  b.drivePlaceholder(w, 2, inv);
+  b.drivePlaceholder(w, 4, other);
+  const ObjId y = b.addPo(pn(), w);
+  const Module m = finishOrDie(std::move(b));
+
+  const ObjId cat = m.fanin(y, 0);
+  ASSERT_EQ(m.op(cat), Op::kConcat);
+  EXPECT_FALSE(m.objAttributes(cat).any());
+  EXPECT_EQ(m.fanin(cat, 0), q);
+  EXPECT_EQ(m.objAttributes(q), kDontTouch);
+  for (const auto& [k, driver] : {std::pair{1, inv}, std::pair{2, a}}) {
+    const ObjId buf = m.fanin(cat, k);
+    ASSERT_EQ(m.op(buf), Op::kBuf);
+    EXPECT_THAT(m.fanins(buf), ElementsAre(driver));
+    EXPECT_EQ(m.objAttributes(buf), kDontTouch);
+  }
+  EXPECT_FALSE(m.objAttributes(inv).any());
+  EXPECT_FALSE(m.objAttributes(a).any());
+}
+
+// Undriven placeholders (and undriven gaps in piecewise placeholders) keep
+// their attributes through a kBuf when allow_undriven is set, even if
+// nothing reads them.
+TEST(ModuleBuilderTest, NetAttributesSurviveOnUndrivenPlaceholders)
+{
+  constexpr ObjAttributes kDontTouch = ObjAttributes().setDontTouch();
+  constexpr ObjAttributes kKeep = ObjAttributes().setKeepValue();
+  ModuleBuilder b;
+  b.setAllowUndriven(true);
+  const ObjId a = b.addPi(pn(), 2);
+  const ObjId whole = b.addPlaceholder(3);
+  const NameId whole_name = pn();
+  b.setName(whole, whole_name);
+  b.addObjAttributes(whole, kDontTouch);
+  const ObjId unref = b.addPlaceholder(5);
+  const NameId unref_name = pn();
+  b.setName(unref, unref_name);
+  b.addObjAttributes(unref, kKeep);
+  const ObjId partial = b.addPlaceholder(8);
+  b.addObjAttributes(partial, kDontTouch);
+  b.drivePlaceholder(partial, 2, a);
+  const ObjId po_whole = b.addPo(pn(), whole);
+  const ObjId po_partial = b.addPo(pn(), partial);
+  const Module m = finishOrDie(std::move(b));
+
+  const ObjId whole_buf = m.fanin(po_whole, 0);
+  ASSERT_EQ(m.op(whole_buf), Op::kBuf);
+  EXPECT_EQ(m.objAttributes(whole_buf), kDontTouch);
+  EXPECT_EQ(m.objName(whole_buf), whole_name);
+  const ObjId whole_u = m.fanin(whole_buf, 0);
+  EXPECT_EQ(m.op(whole_u), Op::kUndriven);
+  EXPECT_EQ(m.width(whole_u), 3);
+  EXPECT_FALSE(m.objAttributes(whole_u).any());
+
+  ObjId unref_buf;
+  for (const ObjId obj : m.objects()) {
+    if (m.objName(obj) == unref_name) {
+      unref_buf = obj;
+    }
+  }
+  ASSERT_TRUE(unref_buf.isValid());
+  ASSERT_EQ(m.op(unref_buf), Op::kBuf);
+  EXPECT_EQ(m.objAttributes(unref_buf), kKeep);
+  EXPECT_EQ(m.op(m.fanin(unref_buf, 0)), Op::kUndriven);
+  EXPECT_EQ(m.width(m.fanin(unref_buf, 0)), 5);
+
+  const ObjId cat = m.fanin(po_partial, 0);
+  ASSERT_EQ(m.op(cat), Op::kConcat);
+  EXPECT_FALSE(m.objAttributes(cat).any());
+  ASSERT_EQ(m.faninCount(cat), 3);
+  EXPECT_EQ(m.fanin(cat, 1), a);
+  EXPECT_EQ(m.objAttributes(a), kDontTouch);
+  for (const auto& [k, gap_width] : {std::pair{0, 2}, std::pair{2, 4}}) {
+    const ObjId buf = m.fanin(cat, k);
+    ASSERT_EQ(m.op(buf), Op::kBuf);
+    EXPECT_EQ(m.objAttributes(buf), kDontTouch);
+    EXPECT_EQ(m.op(m.fanin(buf, 0)), Op::kUndriven);
+    EXPECT_EQ(m.width(m.fanin(buf, 0)), gap_width);
+    EXPECT_FALSE(m.objAttributes(m.fanin(buf, 0)).any());
+  }
 }
 
 // A module with one object of each op that has a typed accessor

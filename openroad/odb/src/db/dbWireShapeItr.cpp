@@ -29,6 +29,17 @@ dbWireShapeItr::dbWireShapeItr()
   wire_ = nullptr;
   block_ = nullptr;
   tech_ = nullptr;
+  idx_ = 0;
+  prev_x_ = 0;
+  prev_y_ = 0;
+  prev_ext_ = 0;
+  has_prev_ext_ = false;
+  layer_ = nullptr;
+  via_ = nullptr;
+  dw_ = 0;
+  point_cnt_ = 0;
+  shape_id_ = 0;
+  has_width_ = false;
 }
 
 inline unsigned char dbWireShapeItr::nextOp(int& value)
