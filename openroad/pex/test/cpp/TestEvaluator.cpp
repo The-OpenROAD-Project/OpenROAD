@@ -520,6 +520,55 @@ TEST(Evaluator, NeighborEndsBesideAnother)
       1e-4);
 }
 
+// A piece's covers take the neighbors as extended. The wire's first
+// nanometer has b beside it and, once c's end is extended along the wire
+// that runs on past its own end, c on the other side; the crossing ahead
+// reaches it less between two neighbors. The order of the boxes, which is
+// the order the ends are extended in, changes nothing.
+TEST(Evaluator, CoversFollowExtendedNeighbors)
+{
+  const fsv::Stack stack = twoLayers();
+  Model model = constantModel();
+  // Between neighbors at 0.3 the crossing keeps a quarter of its share.
+  model.addCrossing({.layer = "m1", .cover = "m2", .opposite = ""},
+                    CrossingTable({1, 3},
+                                  {
+                                      {.total = 0.2, .cross = 0.175},
+                                      {.total = 0.1, .cross = 0.075},
+                                      {.total = 0.8, .cross = 0.7},
+                                      {.total = 0.4, .cross = 0.3},
+                                  },
+                                  {0.3}));
+  auto pattern = [](const bool b_first) {
+    fsv::Geometry g;
+    const int a = g.addNet("a");
+    const int b = g.addNet("b");
+    const int c = g.addNet("c");
+    const int d = g.addNet("d");
+    const int over = g.addNet("over");
+    g.addBox(a, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+    g.addBox(a, {.lo = {-1, 0, 1}, .hi = {0, 0.2, 2}});
+    g.addBox(c, {.lo = {0.002, -0.5, 1}, .hi = {3, -0.3, 2}});
+    const fsv::Box beside{.lo = {-0.5, 0.5, 1}, .hi = {0.001, 0.7, 2}};
+    const fsv::Box farther{.lo = {6, 0.5, 1}, .hi = {8, 0.7, 2}};
+    if (b_first) {
+      g.addBox(b, beside);
+      g.addBox(d, farther);
+    } else {
+      g.addBox(d, farther);
+      g.addBox(b, beside);
+    }
+    g.addBox(over, {.lo = {0.001, -5, 3}, .hi = {2, 5, 4}});
+    return g;
+  };
+  const EvaluatorOptions options{.diagonal_depth = 0};
+  const NetEstimate first = estimate(pattern(true), stack, model, 0, options);
+  const NetEstimate last = estimate(pattern(false), stack, model, 0, options);
+  EXPECT_NEAR(first.total(), last.total(), 1e-9);
+  EXPECT_NEAR(first.ground, last.ground, 1e-9);
+  EXPECT_NEAR(first.couplings.at(4), last.couplings.at(4), 1e-9);
+}
+
 TEST(Evaluator, CrossingInFrontOfAPlane)
 {
   fsv::Stack stack;
