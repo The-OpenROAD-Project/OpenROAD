@@ -2287,37 +2287,46 @@ Evaluator::Evaluator(const fsv::Stack& stack,
   }
 }
 
-void Evaluator::reach(const EvalBox& box, std::vector<odb::Rect>& rects) const
+void Evaluator::reach(const EvalBox& box, std::vector<ReachRect>& rects) const
 {
   const int l = box.layer;
-  const bool x_along = box.rect.dx() >= box.rect.dy();
   // In 64 bits and clamped, so a box near the coordinate limits still
   // finds its neighbors.
   auto clamped = [](const int64_t v) {
     return static_cast<int>(std::clamp<int64_t>(
         v, std::numeric_limits<int>::min(), std::numeric_limits<int>::max()));
   };
-  // A square is estimated along both axes, so it reaches both ways.
-  const bool square = box.rect.dx() == box.rect.dy();
-  auto grow = [&](const int along, const int across) {
-    int64_t dx = x_along ? along : across;
-    int64_t dy = x_along ? across : along;
-    if (square) {
-      dx = dy = std::max(along, across);
-    }
+  auto grown = [&](const int64_t dx, const int64_t dy) {
     return odb::Rect(clamped(int64_t{box.rect.xMin()} - dx),
                      clamped(int64_t{box.rect.yMin()} - dy),
                      clamped(int64_t{box.rect.xMax()} + dx),
                      clamped(int64_t{box.rect.yMax()} + dy));
   };
+  // A square is estimated along both axes, so it reaches along both.
+  const bool along_x = box.rect.dx() >= box.rect.dy();
+  const bool along_y = box.rect.dy() >= box.rect.dx();
+  auto add = [&](const int layer, const int along, const int across) {
+    if (along_x) {
+      rects.push_back({.layer = layer, .rect = grown(along, across)});
+    }
+    if (along_y && (!along_x || along != across)) {
+      rects.push_back({.layer = layer, .rect = grown(across, along)});
+    }
+  };
   rects.clear();
   for (int k = 0; k < layerCount(); k++) {
     if (k == l) {
-      rects.push_back(grow(facing_reach_[l], lateral_reach_[l]));
-    } else {
-      const bool beside = std::abs(k - l) <= options_.diagonal_depth;
-      rects.push_back(
-          grow(crossing_reach_[l], beside ? diagonal_reach_[l][k] : 0));
+      add(k, facing_reach_[l], lateral_reach_[l]);
+      continue;
+    }
+    const int beside = std::abs(k - l) <= options_.diagonal_depth
+                           ? diagonal_reach_[l][k]
+                           : 0;
+    if (beside > 0) {
+      add(k, 0, beside);
+    }
+    if (beside == 0 || crossing_reach_[l] > 0) {
+      add(k, crossing_reach_[l], 0);
     }
   }
 }
