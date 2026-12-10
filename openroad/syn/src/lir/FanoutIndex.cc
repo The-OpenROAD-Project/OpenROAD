@@ -38,14 +38,19 @@ FanoutIndex::FanoutIndex(const Module& module)
     begin_[i] += begin_[i - 1];
   }
   objects_.resize(begin_[n]);
-  std::vector<ObjIndex> cursor(begin_.begin(), begin_.end() - 1);
+  // Scatter readers using begin_ in place as the write cursor: each begin_[v]
+  // advances to the original begin_[v + 1], then shifting right restores it.
   for (const ObjId id : module.objects()) {
     for (const ObjId fanin : readFanins(module, id)) {
       if (module.isValid(fanin)) {
-        objects_[cursor[fanin.value()]++] = id;
+        objects_[begin_[fanin.value()]++] = id;
       }
     }
   }
+  for (ObjIndex i = n; i > 0; --i) {
+    begin_[i] = begin_[i - 1];
+  }
+  begin_[0] = 0;
 }
 
 std::span<const ObjId> FanoutIndex::fanouts(ObjId id) const

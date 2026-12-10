@@ -71,6 +71,38 @@ class FanoutIndexTest : public ::testing::Test
   int next_port_ = 0;
 };
 
+TEST_F(FanoutIndexTest, HandlesEmptyAndZeroFaninModules)
+{
+  // Empty module (n == 0).
+  {
+    ModuleBuilder b;
+    const ModId mod_id = addModuleOrFail(design_, std::move(b));
+    ASSERT_TRUE(mod_id.isValid());
+    const Module& m = design_.module(mod_id);
+    ASSERT_EQ(m.size(), 0);
+    const FanoutIndex index(m);
+    EXPECT_TRUE(index.isCurrent());
+    EXPECT_EQ(index.numEntries(), 0);
+  }
+
+  // Non-empty module whose objects have zero fanins (numEntries() == 0).
+  {
+    ModuleBuilder b;
+    const ObjId a = b.addPi(port(), 8);
+    const ObjId k = b.addConst(8, 5);
+    const ModId mod_id = addModuleOrFail(design_, std::move(b));
+    ASSERT_TRUE(mod_id.isValid());
+    const Module& m = design_.module(mod_id);
+    const FanoutIndex index(m);
+    EXPECT_TRUE(index.isCurrent());
+    EXPECT_EQ(index.numEntries(), 0);
+    EXPECT_THAT(index.fanouts(a), IsEmpty());
+    EXPECT_THAT(index.fanouts(k), IsEmpty());
+    EXPECT_EQ(index.numFanouts(a), 0);
+    EXPECT_EQ(index.numFanouts(k), 0);
+  }
+}
+
 TEST_F(FanoutIndexTest, ListsReadersInIdOrderOncePerFanin)
 {
   ModuleBuilder b;
