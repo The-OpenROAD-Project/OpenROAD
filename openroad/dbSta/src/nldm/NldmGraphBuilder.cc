@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-#include "NldmTemplateTable.hh"
-
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -12,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "NldmTemplateTable.hh"
 #include "db_sta/dbSta.hh"
 #include "sta/Delay.hh"
 #include "sta/Graph.hh"
@@ -296,8 +295,11 @@ class TemplateCacheBuilder
       return it->second;
     }
 
-    const LibertyPort* from_port = arc->from();
-    const LibertyCell* cell = from_port ? from_port->libertyCell() : nullptr;
+    LibertyPort* from_port = arc->from();
+    LibertyCell* base_cell = from_port ? from_port->libertyCell() : nullptr;
+    LibertyCell* scene_cell
+        = base_cell ? base_cell->sceneCell(scene_, min_max_) : nullptr;
+    const LibertyCell* cell = scene_cell ? scene_cell : base_cell;
     const GateTableModel* gate_model
         = cell ? arc->gateTableModel(scene_, min_max_) : nullptr;
     if (gate_model == nullptr) {
@@ -454,11 +456,12 @@ void assignVerticesAndLevels(
 }
 
 void extractVertexPinCaps(const Network* network,
-                          const Sdc* sdc,
+                          const Scene* scene,
                           const MinMax* min_max,
                           const std::vector<Vertex*>& vertex_to_sta,
                           LevelizedGraphHostData& out)
 {
+  const Sdc* sdc = scene->sdc();
   out.vertex_pin_cap_r.assign(out.num_vertices, 0.0f);
   out.vertex_pin_cap_f.assign(out.num_vertices, 0.0f);
 
@@ -479,10 +482,12 @@ void extractVertexPinCaps(const Network* network,
     } else {
       const LibertyPort* lport = network->libertyPort(pin);
       if (lport != nullptr && lport->direction()->isAnyInput()) {
+        const LibertyPort* sport = lport->scenePort(scene, min_max);
+        const LibertyPort* cap_port = sport ? sport : lport;
         out.vertex_pin_cap_r[idx]
-            = lport->capacitance(RiseFall::rise(), min_max);
+            = cap_port->capacitance(RiseFall::rise(), min_max);
         out.vertex_pin_cap_f[idx]
-            = lport->capacitance(RiseFall::fall(), min_max);
+            = cap_port->capacitance(RiseFall::fall(), min_max);
       }
     }
   }
@@ -499,7 +504,7 @@ void buildNetsAndPinCaps(
 {
   const Network* network = sta->network();
   const GraphDelayCalc* dcalc = sta->graphDelayCalc();
-  extractVertexPinCaps(network, scene->sdc(), min_max, vertex_to_sta, out);
+  extractVertexPinCaps(network, scene, min_max, vertex_to_sta, out);
 
   // Group load vertices by driver vertex via OpenSTA wire edges.
   std::vector<std::vector<int32_t>> net_sinks;
@@ -650,12 +655,14 @@ void seedBoundaryTiming(
     if (!is_clk && !is_root) {
       continue;
     }
-    const float ar = is_clk ? readClockArrival(
-                                  sta, search, scene, min_max, v, RiseFall::rise())
-                            : readArrival(v, RiseFallBoth::rise());
-    const float af = is_clk ? readClockArrival(
-                                  sta, search, scene, min_max, v, RiseFall::fall())
-                            : readArrival(v, RiseFallBoth::fall());
+    const float ar = is_clk
+                         ? readClockArrival(
+                               sta, search, scene, min_max, v, RiseFall::rise())
+                         : readArrival(v, RiseFallBoth::rise());
+    const float af = is_clk
+                         ? readClockArrival(
+                               sta, search, scene, min_max, v, RiseFall::fall())
+                         : readArrival(v, RiseFallBoth::fall());
     if (ar > -kTimerValidThreshold || af > -kTimerValidThreshold) {
       out.seed_at_r[idx] = ar;
       out.seed_at_f[idx] = af;

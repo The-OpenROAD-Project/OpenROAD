@@ -152,8 +152,9 @@ struct LevelizedNldmTimer::Impl
   }
 };
 
-LevelizedNldmTimer::LevelizedNldmTimer(dbSta* sta,
-                                       [[maybe_unused]] const TimerBackend backend)
+LevelizedNldmTimer::LevelizedNldmTimer(
+    dbSta* sta,
+    [[maybe_unused]] const TimerBackend backend)
     : impl_(std::make_unique<Impl>())
 {
   impl_->sta = sta;

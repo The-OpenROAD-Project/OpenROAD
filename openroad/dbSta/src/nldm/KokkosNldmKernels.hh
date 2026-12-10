@@ -220,10 +220,9 @@ KOKKOS_INLINE_FUNCTION void accumulateIncomingCellArcs(
     const float src_sl
         = src_valid ? ((frf == 0) ? slew_r(u) : slew_f(u)) : 0.0f;
     const int net_id = arcs.out_net(a);
-    const float cap = (net_id >= 0)
-                          ? ((trf == 0) ? net_load_cap_r(net_id)
-                                        : net_load_cap_f(net_id))
-                          : 0.0f;
+    const float cap = (net_id >= 0) ? ((trf == 0) ? net_load_cap_r(net_id)
+                                                  : net_load_cap_f(net_id))
+                                    : 0.0f;
     const int tpl_id = arcs.tpl_id(a);
     float dly = 0.0f;
     float slw = 0.0f;
@@ -369,7 +368,8 @@ struct KokkosTimerState
     d_level_vertices
         = toDeviceView<MemSpace>("nldm_lvl_v", host.level_vertices);
 
-    d_in_wires.v_off = toDeviceView<MemSpace>("nldm_in_woff", host.v_in_wire_off);
+    d_in_wires.v_off
+        = toDeviceView<MemSpace>("nldm_in_woff", host.v_in_wire_off);
     d_in_wires.from_vertex
         = toDeviceView<MemSpace>("nldm_w_from", host.wire_from_vertex);
     d_in_wires.delay_r = toDeviceView<MemSpace>("nldm_w_dr", host.wire_delay_r);
