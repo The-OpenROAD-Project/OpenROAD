@@ -9,6 +9,7 @@
 #include <limits>
 #include <memory>
 #include <stack>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,6 +22,7 @@
 #include "infrastructure/Coordinates.h"
 #include "infrastructure/architecture.h"
 #include "infrastructure/detailed_segment.h"
+#include "infrastructure/network.h"
 #include "odb/db.h"
 #include "odb/dbTransform.h"
 #include "odb/geom.h"
@@ -62,6 +64,16 @@ DetailedMgr::DetailedMgr(Architecture* arch,
       drc_engine_(drc_engine),
       journal_(grid, this)
 {
+  if (!network_->hasConnectivity()) {
+    if (utl::Logger* logger = network_->getLogger()) {
+      logger->error(
+          DPL,
+          403,
+          "DetailedMgr requires network connectivity to be imported.");
+    }
+    throw std::runtime_error(
+        "DetailedMgr requires network connectivity to be imported.");
+  }
   singleRowHeight_ = arch_->getRow(0)->getHeight();
   numSingleHeightRows_ = arch_->getNumRows();
 

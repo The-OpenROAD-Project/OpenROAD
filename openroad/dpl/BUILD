@@ -55,7 +55,6 @@ cc_library(
         "src/optimization/detailed_global_legacy.cxx",
         "src/optimization/detailed_global_legacy.h",
         "src/optimization/detailed_manager.cxx",
-        "src/optimization/detailed_manager.h",
         "src/optimization/detailed_mis.cxx",
         "src/optimization/detailed_mis.h",
         "src/optimization/detailed_orient.cxx",
@@ -69,10 +68,8 @@ cc_library(
         "src/util/color.cxx",
         "src/util/color.h",
         "src/util/journal.cxx",
-        "src/util/journal.h",
         "src/util/symmetry.h",
         "src/util/utility.cxx",
-        "src/util/utility.h",
     ],
     hdrs = [
         "include/dpl/Opendp.h",
@@ -83,6 +80,9 @@ cc_library(
         "src/infrastructure/Objects.h",
         "src/infrastructure/architecture.h",
         "src/infrastructure/network.h",
+        "src/optimization/detailed_manager.h",
+        "src/util/journal.h",
+        "src/util/utility.h",
     ],
     includes = [
         "include",

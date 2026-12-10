@@ -10,10 +10,12 @@
 #include "gtest/gtest.h"
 #include "infrastructure/Coordinates.h"
 #include "infrastructure/Grid.h"
+#include "infrastructure/network.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "odb/lefin.h"
+#include "optimization/detailed_manager.h"
 #include "tst/fixture.h"
 #include "tst/nangate45_fixture.h"
 #include "utl/Logger.h"
@@ -778,6 +780,55 @@ TEST_F(CheckPlacementTest, LegalCellPosRebuildsReleasedGridOnce)
   dp_.legalCellPos(buf);
   EXPECT_FALSE(buf->getBBox()->getBox().overlaps(macro_box));
   EXPECT_EQ(dp_.grid_->gridPixel(GridX{0}, GridY{0})->util, 42.0);
+}
+
+TEST_F(CheckPlacementTest, DetailedMgrRequiresConnectivity)
+{
+  odb::dbInst* buf0 = makeCell(
+      "BUF_X1", "buf0", {kCoreX, kCoreY}, odb::dbPlacementStatus::PLACED);
+  odb::dbInst* buf1 = makeCell("BUF_X1",
+                               "buf1",
+                               {kCoreX + 4 * kSiteWidth, kCoreY},
+                               odb::dbPlacementStatus::PLACED);
+  ASSERT_NE(buf0, nullptr);
+  ASSERT_NE(buf1, nullptr);
+  odb::dbNet* net = odb::dbNet::create(block_, "sig0");
+  ASSERT_NE(buf0->findITerm("Z"), nullptr);
+  ASSERT_NE(buf1->findITerm("A"), nullptr);
+  buf0->findITerm("Z")->connect(net);
+  buf1->findITerm("A")->connect(net);
+
+  dp_.importDb();
+  EXPECT_FALSE(dp_.network_->hasConnectivity());
+  EXPECT_EQ(dp_.network_->getNumEdges(), 0);
+  EXPECT_EQ(dp_.network_->getNumPins(), 0);
+  try {
+    DetailedMgr mgr(dp_.arch_.get(),
+                    dp_.network_.get(),
+                    dp_.grid_.get(),
+                    dp_.drc_engine_.get());
+    FAIL() << "Expected DetailedMgr to reject Network without connectivity";
+  } catch (const std::runtime_error& err) {
+    EXPECT_EQ(std::string(err.what()), "DPL-0403");
+  }
+
+  dp_.importDb(/*fixed_only=*/true, /*import_connectivity=*/true);
+  EXPECT_FALSE(dp_.network_->hasConnectivity());
+  EXPECT_EQ(dp_.network_->getNumEdges(), 0);
+
+  dp_.importDb(/*fixed_only=*/false, /*import_connectivity=*/true);
+  EXPECT_TRUE(dp_.network_->hasConnectivity());
+  EXPECT_EQ(dp_.network_->getNumEdges(), 1);
+  EXPECT_EQ(dp_.network_->getNumPins(), 2);
+  EXPECT_NO_THROW({
+    DetailedMgr mgr(dp_.arch_.get(),
+                    dp_.network_.get(),
+                    dp_.grid_.get(),
+                    dp_.drc_engine_.get());
+  });
+
+  dp_.network_->clear();
+  EXPECT_FALSE(dp_.network_->hasConnectivity());
 }
 
 // Higher routing layers isolate supply-via checks from legacy pin blockages.

@@ -336,6 +336,7 @@ void Opendp::createNetwork(const bool fixed_only,
       }
     }
   }
+  network_->setHasConnectivity(!fixed_only && import_connectivity);
 
   for (odb::dbBlockage* blockage : block->getBlockages()) {
     if (!blockage->isSoft()) {
