@@ -1,11 +1,18 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-// A read-only fanout index of one Module: for each object, the objects that
-// read it, in id order, once per reading fanin. For analyses that do not
-// edit; passes that edit use Editor's fanout queries. The index is only
-// valid for the module revision it was built from. Dead objects have no
-// fanouts and read nothing.
+// Read-only fanout snapshot for a single Module.
+//
+// Maps each object to the live objects that read it as a fanin, in ascending
+// ObjId order. If an object reads `id` in multiple fanin slots, it appears
+// once per reading slot. Dead objects are skipped as readers (and in a
+// well-formed module have no fanouts), and state pair links (kRegIn -> kRegOut,
+// kLoopIn -> kLoopOut) are not fanins and are not indexed.
+//
+// Intended for non-mutating analyses; passes that edit the module should use
+// Editor's incrementally maintained fanout queries instead. The index holds a
+// reference to the module (which must outlive it) and becomes stale as soon as
+// the module is edited (see isCurrent()).
 
 #pragma once
 
@@ -28,13 +35,15 @@ class FanoutIndex
   FanoutIndex(const FanoutIndex&) = delete;
   FanoutIndex& operator=(const FanoutIndex&) = delete;
 
-  // The objects reading `id`, in id order.
+  // Live objects reading `id`, in ascending ObjId order (one entry per reading
+  // fanin slot). Asserts that isCurrent() holds and `id` is valid.
   std::span<const ObjId> fanouts(ObjId id) const ABSL_ATTRIBUTE_LIFETIME_BOUND;
   int64_t numFanouts(ObjId id) const { return std::ssize(fanouts(id)); }
-  // Fanout entries in the index.
+  // Total number of fanout entries across the module.
   int64_t numEntries() const { return std::ssize(objects_); }
 
-  // False once the module has been edited.
+  // True while the module's revision matches the revision this index was built
+  // from; becomes false after any edit.
   bool isCurrent() const { return module_.revision() == revision_; }
 
  private:
