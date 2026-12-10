@@ -62,11 +62,10 @@ _DEVICE_BACKEND_CONFIG = {
 }
 
 # General settings of a CMake-generated KokkosCore_config.h for a static C++20
-# build with CUDA_CONSTEXPR and the deprecated APIs enabled.
+# build with the deprecated APIs enabled.
 # DEPRECATED_CODE_4 is required by gpl's View::HostMirror usage.
-_KOKKOS_OPTIONS = [
+_KOKKOS_COMMON_OPTIONS = [
     "KOKKOS_ENABLE_CXX20",
-    "KOKKOS_ENABLE_CUDA_CONSTEXPR",
     "KOKKOS_ENABLE_DEPRECATED_CODE_4",
     "KOKKOS_ENABLE_DEPRECATED_CODE_5",
     "KOKKOS_ENABLE_DEPRECATION_WARNINGS",
@@ -74,6 +73,10 @@ _KOKKOS_OPTIONS = [
     "KOKKOS_ENABLE_IMPL_MDSPAN",
     "KOKKOS_ENABLE_IMPL_REF_COUNT_BRANCH_UNLIKELY",
     "KOKKOS_ENABLE_LIBDL",
+]
+
+_KOKKOS_CUDA_OPTIONS = [
+    "KOKKOS_ENABLE_CUDA_CONSTEXPR",
 ]
 
 # Git revisions of the desul and mdspan copies bundled under tpls/ in the
@@ -102,10 +105,10 @@ def _check_backends():
         if backend not in _DEVICE_BACKEND_CONFIG:
             fail("bazel/gpu/kokkos/configure.bzl: device backend %s has no _DEVICE_BACKEND_CONFIG entry (setup header, desul switch, KokkosFFT TPL)" % backend)
 
-def _kokkos_core_config(arch_defines):
-    """KokkosCore_config.h for one CUDA architecture."""
+def _kokkos_core_config(backends, options, arch_defines):
+    """KokkosCore_config.h for the selected backend set and architecture."""
     major, minor, patch = KOKKOS_VERSION
-    return _KOKKOS_HEADER_PREAMBLE + [
+    lines = _KOKKOS_HEADER_PREAMBLE + [
         "#if !defined(KOKKOS_MACROS_HPP) || defined(KOKKOS_CORE_CONFIG_H)",
         "#error \"Do not include KokkosCore_config.h directly; include Kokkos_Macros.hpp instead.\"",
         "#else",
@@ -118,17 +121,21 @@ def _kokkos_core_config(arch_defines):
         "#define KOKKOS_VERSION_PATCH %d" % patch,
         "",
         "/* Execution Spaces */",
-    ] + _defines(["KOKKOS_ENABLE_" + backend for backend in KOKKOS_BACKENDS]) + [
+    ] + _defines(["KOKKOS_ENABLE_" + backend for backend in backends]) + [
         "",
         "/* General Settings */",
-    ] + _defines(_KOKKOS_OPTIONS) + [
+    ] + _defines(options) + [
         "",
         "/* Embedded dependencies */",
         "#define KOKKOS_IMPL_DESUL_VERSION \"%s\"" % _DESUL_REVISION,
         "#define KOKKOS_IMPL_MDSPAN_VERSION \"%s\"" % _MDSPAN_REVISION,
-        "",
-        "/* Architecture (from --//:cuda_arch) */",
-    ] + _defines(arch_defines) + [""]
+    ]
+    if arch_defines:
+        lines = lines + [
+            "",
+            "/* Architecture (from --//:cuda_arch) */",
+        ] + _defines(arch_defines)
+    return lines + [""]
 
 def _kokkos_backend_header(guard, prefix, names):
     """One of the KokkosCore_Config_*Backend.hpp include lists."""
@@ -142,7 +149,7 @@ def _kokkos_backend_header(guard, prefix, names):
         "",
     ]
 
-def _desul_config():
+def _desul_config(device_backends):
     """desul/atomics/Config.hpp.
 
     Kokkos's CMake enables desul's CUDA/HIP/SYCL atomics for the matching
@@ -162,7 +169,7 @@ def _desul_config():
         "",
     ] + _defines([
         _DEVICE_BACKEND_CONFIG[backend]["desul"]
-        for backend in KOKKOS_DEVICE_BACKENDS
+        for backend in device_backends
     ]) + [
         "",
         "#endif",
@@ -229,14 +236,44 @@ def _config_library(name, headers, **kwargs):
 def kokkos_config(name, **kwargs):
     """The configuration headers Kokkos's CMake build would have generated.
 
-    KokkosCore_config.h carries the KOKKOS_ARCH_* macros for the selected
-    --//:cuda_arch, so it is chosen with a select() over the same dict that
-    drives --cuda-gpu-arch (bazel/gpu/archs.bzl); plain --config=gpu without
-    an architecture fails here with the shared guidance message.
+    Generates both a host-only config (`<name>_cpu`, OpenMP + Serial, zero
+    CUDA/GPU references) for default CPU builds and a CUDA config (`<name>_gpu`,
+    carrying KOKKOS_ARCH_* for the selected --//:cuda_arch) for --config=gpu.
+
+    Args:
+      name: Base name for the generated config cc_library targets.
+      **kwargs: Additional attributes forwarded to the generated cc_library rules.
     """
     _check_backends()
     _config_library(
-        name,
+        name + "_cpu",
+        {
+            "KokkosCore_Config_DeclareBackend.hpp": _kokkos_backend_header(
+                "KOKKOS_DECLARE",
+                "decl/Kokkos_Declare",
+                KOKKOS_HOST_BACKENDS,
+            ),
+            "KokkosCore_Config_FwdBackend.hpp": _kokkos_backend_header(
+                "KOKKOS_FWD",
+                "fwd/Kokkos_Fwd",
+                KOKKOS_HOST_BACKENDS,
+            ),
+            "KokkosCore_Config_SetupBackend.hpp": _kokkos_backend_header(
+                "KOKKOS_SETUP",
+                "setup/Kokkos_Setup",
+                [],
+            ),
+            "KokkosCore_config.h": _kokkos_core_config(
+                KOKKOS_HOST_BACKENDS,
+                _KOKKOS_COMMON_OPTIONS,
+                [],
+            ),
+            "desul/atomics/Config.hpp": _desul_config([]),
+        },
+        **kwargs
+    )
+    _config_library(
+        name + "_gpu",
         {
             "KokkosCore_Config_DeclareBackend.hpp": _kokkos_backend_header(
                 "KOKKOS_DECLARE",
@@ -255,13 +292,26 @@ def kokkos_config(name, **kwargs):
             ),
             "KokkosCore_config.h": select(
                 {
-                    Label("//:cuda_arch_" + arch): _kokkos_core_config(defines)
+                    Label("//:cuda_arch_" + arch): _kokkos_core_config(
+                        KOKKOS_BACKENDS,
+                        _KOKKOS_COMMON_OPTIONS + _KOKKOS_CUDA_OPTIONS,
+                        defines,
+                    )
                     for arch, defines in CUDA_ARCH_DEFINES.items()
                 },
                 no_match_error = CUDA_ARCH_FLAG_ERROR,
             ),
-            "desul/atomics/Config.hpp": _desul_config(),
+            "desul/atomics/Config.hpp": _desul_config(KOKKOS_DEVICE_BACKENDS),
         },
+        tags = ["manual"],
+        **kwargs
+    )
+    cc_library(
+        name = name,
+        deps = select({
+            Label("//:gpu_cuda"): [":" + name + "_gpu"],
+            "//conditions:default": [":" + name + "_cpu"],
+        }),
         **kwargs
     )
 
