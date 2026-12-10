@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "PrimalDualGraph.hh"
+#include "db_sta/NldmTableUtils.hh"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
 #include "odb/db.h"
@@ -38,7 +39,6 @@
 #include "sta/Search.hh"
 #include "sta/SearchPred.hh"
 #include "sta/Sta.hh"
-#include "sta/TableModel.hh"
 #include "sta/TimingArc.hh"
 #include "sta/TimingRole.hh"
 #include "sta/Transition.hh"
@@ -58,21 +58,6 @@ double cellAreaMeters(const Resizer& resizer,
 }
 
 namespace {
-
-bool isSlewAxisVar(const sta::TableAxisVariable var)
-{
-  return var == sta::TableAxisVariable::input_net_transition
-         || var == sta::TableAxisVariable::input_transition_time
-         || var == sta::TableAxisVariable::related_pin_transition;
-}
-
-bool isCapAxisVar(const sta::TableAxisVariable var)
-{
-  return var == sta::TableAxisVariable::total_output_net_capacitance
-         || var
-                == sta::TableAxisVariable::
-                    equal_or_opposite_output_net_capacitance;
-}
 
 float computeAreaToLeakageScale(Resizer& resizer,
                                 sta::dbNetwork* db_network,
@@ -117,216 +102,6 @@ float leakageOrArea(Resizer& resizer,
   return (area_scale > 0.0f) ? (area_scale * a) : a;
 }
 
-float extractTableScale(const sta::TableModel* model,
-                        const sta::LibertyCell* cell,
-                        const sta::Pvt* pvt)
-{
-  if (model == nullptr || cell == nullptr) {
-    return 1.0f;
-  }
-  const sta::TablePtr& table = model->table();
-  if (!table) {
-    return 1.0f;
-  }
-  const int order = table->order();
-  if (order == 0) {
-    const float raw = table->value(0, 0, 0);
-    if (std::abs(raw) > 1.0e-30f) {
-      return model->findValue(cell, pvt, 0.0f, 0.0f, 0.0f) / raw;
-    }
-    return 1.0f;
-  }
-  if (order == 1) {
-    const sta::TableAxis* ax1 = table->axis1();
-    if (ax1 == nullptr) {
-      return 1.0f;
-    }
-    for (size_t i = ax1->size(); i-- > 0;) {
-      const float raw = table->value(i);
-      if (std::abs(raw) > 1.0e-30f) {
-        return model->findValue(cell, pvt, ax1->axisValue(i), 0.0f, 0.0f) / raw;
-      }
-    }
-    return 1.0f;
-  }
-  if (order == 2) {
-    const sta::TableAxis* ax1 = table->axis1();
-    const sta::TableAxis* ax2 = table->axis2();
-    if (ax1 == nullptr || ax2 == nullptr) {
-      return 1.0f;
-    }
-    for (size_t i = ax1->size(); i-- > 0;) {
-      for (size_t j = ax2->size(); j-- > 0;) {
-        const float raw = table->value(i, j);
-        if (std::abs(raw) > 1.0e-30f) {
-          return model->findValue(
-                     cell, pvt, ax1->axisValue(i), ax2->axisValue(j), 0.0f)
-                 / raw;
-        }
-      }
-    }
-  }
-  return 1.0f;
-}
-
-struct NormalizedTable
-{
-  std::vector<float> slew_axis;
-  std::vector<float> cap_axis;
-  std::vector<float> values;
-};
-
-bool extractNormalizedTable(const sta::TableModel* model,
-                            const sta::LibertyCell* cell,
-                            const sta::Pvt* pvt,
-                            NormalizedTable& out)
-{
-  if (model == nullptr || !model->table()) {
-    return false;
-  }
-  const sta::Table& table = *model->table();
-  const int order = table.order();
-  const float scale = extractTableScale(model, cell, pvt);
-
-  if (order == 0) {
-    out.slew_axis = {0.0f};
-    out.cap_axis = {0.0f};
-    out.values = {table.value(0, 0, 0) * scale};
-    return true;
-  }
-  if (order == 1) {
-    const sta::TableAxis* ax1 = table.axis1();
-    if (ax1 == nullptr || ax1->size() == 0) {
-      return false;
-    }
-    const size_t n1 = ax1->size();
-    if (isSlewAxisVar(ax1->variable())) {
-      out.slew_axis = ax1->values();
-      out.cap_axis = {0.0f};
-      out.values.resize(n1);
-      for (size_t i = 0; i < n1; ++i) {
-        out.values[i] = table.value(i) * scale;
-      }
-      return true;
-    }
-    if (isCapAxisVar(ax1->variable())) {
-      out.slew_axis = {0.0f};
-      out.cap_axis = ax1->values();
-      out.values.resize(n1);
-      for (size_t j = 0; j < n1; ++j) {
-        out.values[j] = table.value(j) * scale;
-      }
-      return true;
-    }
-    return false;
-  }
-  if (order == 2) {
-    const sta::TableAxis* ax1 = table.axis1();
-    const sta::TableAxis* ax2 = table.axis2();
-    if (ax1 == nullptr || ax2 == nullptr || ax1->size() == 0
-        || ax2->size() == 0) {
-      return false;
-    }
-    const bool slew_first
-        = isSlewAxisVar(ax1->variable()) && isCapAxisVar(ax2->variable());
-    const bool cap_first
-        = isCapAxisVar(ax1->variable()) && isSlewAxisVar(ax2->variable());
-    if (!slew_first && !cap_first) {
-      return false;
-    }
-    const size_t n1 = ax1->size();
-    const size_t n2 = ax2->size();
-    if (slew_first) {
-      out.slew_axis = ax1->values();
-      out.cap_axis = ax2->values();
-      out.values.resize(n1 * n2);
-      for (size_t i = 0; i < n1; ++i) {
-        for (size_t j = 0; j < n2; ++j) {
-          out.values[i * n2 + j] = table.value(i, j) * scale;
-        }
-      }
-    } else {
-      out.slew_axis = ax2->values();
-      out.cap_axis = ax1->values();
-      out.values.resize(n2 * n1);
-      for (size_t i = 0; i < n2; ++i) {
-        for (size_t j = 0; j < n1; ++j) {
-          out.values[i * n1 + j] = table.value(j, i) * scale;
-        }
-      }
-    }
-    return true;
-  }
-  return false;
-}
-
-std::vector<float> mergeAxis(const std::vector<float>& a,
-                             const std::vector<float>& b)
-{
-  if (a.size() <= 1) {
-    return b;
-  }
-  if (b.size() <= 1 || a == b) {
-    return a;
-  }
-  std::vector<float> combined;
-  combined.reserve(a.size() + b.size());
-  combined.insert(combined.end(), a.begin(), a.end());
-  combined.insert(combined.end(), b.begin(), b.end());
-  std::ranges::sort(combined);
-  std::vector<float> merged;
-  merged.reserve(combined.size());
-  for (const float v : combined) {
-    if (merged.empty() || std::abs(v - merged.back()) > 1.0e-30f) {
-      merged.push_back(v);
-    }
-  }
-  return merged;
-}
-
-std::vector<float> resampleTable(const NormalizedTable& src,
-                                 const std::vector<float>& dst_slew,
-                                 const std::vector<float>& dst_cap)
-{
-  auto interp = [&](const float s, const float c) -> float {
-    const size_t ns = src.slew_axis.size();
-    const size_t nc = src.cap_axis.size();
-    size_t i = 0;
-    float u = 0.0f;
-    if (ns > 1) {
-      while (i + 2 < ns && s >= src.slew_axis[i + 1]) {
-        ++i;
-      }
-      const float ds = src.slew_axis[i + 1] - src.slew_axis[i];
-      u = (std::abs(ds) > 1.0e-30f) ? (s - src.slew_axis[i]) / ds : 0.0f;
-    }
-    size_t j = 0;
-    float v = 0.0f;
-    if (nc > 1) {
-      while (j + 2 < nc && c >= src.cap_axis[j + 1]) {
-        ++j;
-      }
-      const float dc = src.cap_axis[j + 1] - src.cap_axis[j];
-      v = (std::abs(dc) > 1.0e-30f) ? (c - src.cap_axis[j]) / dc : 0.0f;
-    }
-    const size_t i1 = (ns > 1) ? (i + 1) : 0;
-    const size_t j1 = (nc > 1) ? (j + 1) : 0;
-    const float t00 = src.values[i * nc + j];
-    const float t10 = src.values[i1 * nc + j];
-    const float t01 = src.values[i * nc + j1];
-    const float t11 = src.values[i1 * nc + j1];
-    return (1.0f - u) * (1.0f - v) * t00 + u * (1.0f - v) * t10
-           + (1.0f - u) * v * t01 + u * v * t11;
-  };
-  std::vector<float> out(dst_slew.size() * dst_cap.size());
-  for (size_t i = 0; i < dst_slew.size(); ++i) {
-    for (size_t j = 0; j < dst_cap.size(); ++j) {
-      out[i * dst_cap.size() + j] = interp(dst_slew[i], dst_cap[j]);
-    }
-  }
-  return out;
-}
-
 class TemplateCacheBuilder
 {
  public:
@@ -347,63 +122,27 @@ class TemplateCacheBuilder
     if (it != map_.end()) {
       return it->second;
     }
-    sta::LibertyPort* from_port = arc->from();
-    sta::LibertyCell* base_cell
-        = (from_port != nullptr) ? from_port->libertyCell() : nullptr;
-    sta::LibertyCell* scene_cell = (base_cell != nullptr)
-                                       ? base_cell->sceneCell(scene_, min_max_)
-                                       : nullptr;
-    const sta::LibertyCell* cell
-        = (scene_cell != nullptr) ? scene_cell : base_cell;
-    const sta::GateTableModel* gate_model
-        = (cell != nullptr) ? arc->gateTableModel(scene_, min_max_) : nullptr;
-    if (gate_model == nullptr) {
+    sta::levelized_timer::MergedArcTables merged;
+    if (!sta::levelized_timer::extractMergedArcTables(
+            arc, scene_, min_max_, pvt, merged)) {
       map_.try_emplace(arc, -1);
       return -1;
     }
-    NormalizedTable delay_tbl;
-    NormalizedTable slew_tbl;
-    const bool has_delay = extractNormalizedTable(
-        gate_model->delayModel(), cell, pvt, delay_tbl);
-    const bool has_slew
-        = extractNormalizedTable(gate_model->slewModel(), cell, pvt, slew_tbl);
-    if (!has_delay && !has_slew) {
-      map_.try_emplace(arc, -1);
-      return -1;
-    }
-    if (!has_delay) {
-      delay_tbl.slew_axis = slew_tbl.slew_axis;
-      delay_tbl.cap_axis = slew_tbl.cap_axis;
-      delay_tbl.values.assign(slew_tbl.values.size(), 0.0f);
-    } else if (!has_slew) {
-      slew_tbl.slew_axis = delay_tbl.slew_axis;
-      slew_tbl.cap_axis = delay_tbl.cap_axis;
-      slew_tbl.values.assign(delay_tbl.values.size(), 0.0f);
-    }
-    const std::vector<float> slew_axis
-        = mergeAxis(delay_tbl.slew_axis, slew_tbl.slew_axis);
-    const std::vector<float> cap_axis
-        = mergeAxis(delay_tbl.cap_axis, slew_tbl.cap_axis);
-    const std::vector<float> delay_vals
-        = (delay_tbl.slew_axis == slew_axis && delay_tbl.cap_axis == cap_axis)
-              ? delay_tbl.values
-              : resampleTable(delay_tbl, slew_axis, cap_axis);
-    const std::vector<float> slew_vals
-        = (slew_tbl.slew_axis == slew_axis && slew_tbl.cap_axis == cap_axis)
-              ? slew_tbl.values
-              : resampleTable(slew_tbl, slew_axis, cap_axis);
 
     const int32_t id = data_.num_templates++;
-    data_.n_slew.push_back(static_cast<int32_t>(slew_axis.size()));
-    data_.n_cap.push_back(static_cast<int32_t>(cap_axis.size()));
-    data_.slew_axes.insert(
-        data_.slew_axes.end(), slew_axis.begin(), slew_axis.end());
+    data_.n_slew.push_back(static_cast<int32_t>(merged.slew_axis.size()));
+    data_.n_cap.push_back(static_cast<int32_t>(merged.cap_axis.size()));
+    data_.slew_axes.insert(data_.slew_axes.end(),
+                           merged.slew_axis.begin(),
+                           merged.slew_axis.end());
     data_.cap_axes.insert(
-        data_.cap_axes.end(), cap_axis.begin(), cap_axis.end());
-    data_.delay_tables.insert(
-        data_.delay_tables.end(), delay_vals.begin(), delay_vals.end());
-    data_.slew_tables.insert(
-        data_.slew_tables.end(), slew_vals.begin(), slew_vals.end());
+        data_.cap_axes.end(), merged.cap_axis.begin(), merged.cap_axis.end());
+    data_.delay_tables.insert(data_.delay_tables.end(),
+                              merged.delay_values.begin(),
+                              merged.delay_values.end());
+    data_.slew_tables.insert(data_.slew_tables.end(),
+                             merged.slew_values.begin(),
+                             merged.slew_values.end());
     data_.slew_axis_off.push_back(static_cast<int32_t>(data_.slew_axes.size()));
     data_.cap_axis_off.push_back(static_cast<int32_t>(data_.cap_axes.size()));
     data_.table_off.push_back(static_cast<int32_t>(data_.delay_tables.size()));
