@@ -2859,9 +2859,7 @@ float NesterovBase::estimateTargetDensity(float overflow)
   }
 
   // Populates each bin's placed-instance area
-  bg_.updateBinsGCellDensityArea(nb_gcells_,
-                                 nbc_->getKokkosContext(),
-                                 /*use_device_mirror_scatter*/ true);
+  bg_.updateBinsGCellDensityArea(nb_gcells_, nbc_->getKokkosContext());
 
   // Do a binary search to find the density value that results in the
   // target overflow.
