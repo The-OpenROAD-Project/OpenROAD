@@ -18,7 +18,6 @@
 #include <string>
 #include <vector>
 
-#include "CoverMap.h"
 #include "Model.h"
 #include "Patterns.h"
 #include "fsv/Geometry.h"
@@ -99,6 +98,87 @@ struct EvalCounts
 
 // Positions are compared exactly in database units, `dbu` per µm, and
 // converted to µm for the model's lookups.
+// A wire layer's model tables, found once by the index of each layer they
+// name (-1: none), so that a lookup needs no string keys. A lateral context
+// the model lacks falls back to its cover below alone, then above alone,
+// then none; an end context to the same, then to the open end.
+class LayerTables
+{
+ public:
+  struct Lateral
+  {
+    const LateralTable* table;  // null if even the open context is missing
+    int below;                  // the context after falling back
+    int above;
+    int grid = -1;  // the same for tables on the same grids
+  };
+  struct End
+  {
+    const EndTable* table;  // null if even the open end is missing
+    int below;
+    int above;
+  };
+  // A cover resolved onto the tabulated ones (CoverMap::Part).
+  struct Part
+  {
+    int layer;
+    double weight;
+  };
+
+  LayerTables(const fsv::Stack& stack,
+              const Model& model,
+              const std::vector<fsv::Stack::Layer>& layers,
+              const std::vector<std::string>& names,
+              int layer);
+
+  const Lateral& lateral(const int below, const int above) const
+  {
+    return lateral_[pair(below, above)];
+  }
+  int gridCount() const { return grid_count_; }
+  const End& end(const int below, const int above) const
+  {
+    return end_[pair(below, above)];
+  }
+  const std::vector<Part>& parts(const int cover) const
+  {
+    return parts_[cover + 1];
+  }
+  // The crossing table for crossings on layer `cover`, by the tabulated
+  // cover nearest it, with a plane on layer `opposite` (-1: none); null
+  // if the model has none.
+  const CrossingTable* crossing(const int cover, const int opposite = -1) const
+  {
+    return crossing_[pair(cover, opposite)];
+  }
+  const DiagonalTable* diagonal(const int other, const int opposite = -1) const
+  {
+    return diagonal_[pair(other, opposite)];
+  }
+
+  // The tables of a context, or std::out_of_range naming it.
+  const LateralTable& lateralTable(const Lateral& lateral) const;
+  const EndTable& endTable(const End& end) const;
+  const CrossingTable& crossingTable(int cover) const;
+
+ private:
+  int pair(const int a, const int b) const
+  {
+    return ((a + 1) * (count_ + 1)) + b + 1;
+  }
+
+  std::vector<std::string> names_;
+  int layer_;
+  int count_;
+  std::vector<Lateral> lateral_;
+  int grid_count_ = 0;
+  std::vector<End> end_;
+  std::vector<std::vector<Part>> parts_;
+  std::vector<std::string> crossing_covers_;  // by layer: the tabulated name
+  std::vector<const CrossingTable*> crossing_;
+  std::vector<const DiagonalTable*> diagonal_;
+};
+
 class Evaluator
 {
  public:
@@ -150,7 +230,7 @@ class Evaluator
   const int dbu_;
   std::vector<fsv::Stack::Layer> layers_;
   std::vector<std::string> names_;
-  std::vector<CoverMap> maps_;  // per layer
+  std::vector<LayerTables> tables_;  // per layer
   // In database units.
   std::vector<int> radius_;
   // Per layer, the farthest lateral spacing, crossing gap and facing gap.

@@ -11,6 +11,7 @@
 #include <limits>
 #include <map>
 #include <numeric>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -36,6 +37,133 @@ double NetEstimate::total() const
   return sum;
 }
 
+LayerTables::LayerTables(const fsv::Stack& stack,
+                         const Model& model,
+                         const std::vector<fsv::Stack::Layer>& layers,
+                         const std::vector<std::string>& names,
+                         const int layer)
+    : names_(names), layer_(layer), count_(static_cast<int>(names.size()))
+{
+  const int n = count_;
+  const std::string& name = names[layer];
+  auto nameOf = [&](const int i) { return i < 0 ? std::string() : names[i]; };
+  auto indexOf = [&](const std::string& key) {
+    if (key.empty()) {
+      return -1;
+    }
+    const auto it = std::ranges::find(names, key);
+    if (it == names.end()) {
+      throw std::invalid_argument("pex: the model's layer " + key
+                                  + " is not a conductor of the stack");
+    }
+    return static_cast<int>(it - names.begin());
+  };
+  auto lateralAt = [&](const int b, const int a) {
+    return model.lateral(
+        {.layer = name, .below = nameOf(b), .above = nameOf(a)});
+  };
+  std::vector<const LateralTable*> grids;
+  auto gridOf = [&](const LateralTable* table) {
+    if (table == nullptr) {
+      return -1;
+    }
+    for (size_t g = 0; g < grids.size(); g++) {
+      if (grids[g]->widths() == table->widths()
+          && grids[g]->spacings() == table->spacings()) {
+        return static_cast<int>(g);
+      }
+    }
+    grids.push_back(table);
+    return static_cast<int>(grids.size()) - 1;
+  };
+  const size_t pairs = static_cast<size_t>(n + 1) * (n + 1);
+  lateral_.resize(pairs);
+  end_.resize(pairs);
+  for (int b = -1; b < n; b++) {
+    for (int a = -1; a < n; a++) {
+      Lateral l{.table = lateralAt(b, a), .below = b, .above = a};
+      if (l.table == nullptr) {
+        if (a >= 0 && lateralAt(b, -1) != nullptr) {
+          l = {.table = lateralAt(b, -1), .below = b, .above = -1};
+        } else if (b >= 0 && lateralAt(-1, a) != nullptr) {
+          l = {.table = lateralAt(-1, a), .below = -1, .above = a};
+        } else {
+          l = {.table = lateralAt(-1, -1), .below = -1, .above = -1};
+        }
+      }
+      l.grid = gridOf(l.table);
+      lateral_[pair(b, a)] = l;
+      const LateralKey end_key{
+          .layer = name,
+          .below = nameOf(l.below),
+          .above = nameOf(l.above),
+      };
+      End e{.table = model.end(end_key), .below = l.below, .above = l.above};
+      if (e.table == nullptr) {
+        const LateralKey open{.layer = name, .below = "", .above = ""};
+        e = {.table = model.end(open), .below = -1, .above = -1};
+      }
+      end_[pair(b, a)] = e;
+    }
+  }
+  grid_count_ = static_cast<int>(grids.size());
+  const CoverMap map(stack, model, layers[layer]);
+  parts_.resize(n + 1);
+  crossing_covers_.resize(n);
+  crossing_.assign(pairs, nullptr);
+  diagonal_.assign(pairs, nullptr);
+  for (int c = -1; c < n; c++) {
+    const fsv::Stack::Layer cover = c < 0 ? fsv::Stack::Layer() : layers[c];
+    for (const CoverMap::Part& part : map.resolve(cover)) {
+      parts_[c + 1].push_back(
+          {.layer = indexOf(part.key), .weight = part.weight});
+    }
+    if (c < 0) {
+      continue;
+    }
+    crossing_covers_[c] = map.crossingCover(cover);
+    for (int o = -1; o < n; o++) {
+      crossing_[pair(c, o)] = model.crossing(
+          {.layer = name, .cover = crossing_covers_[c], .opposite = nameOf(o)});
+      diagonal_[pair(c, o)] = model.diagonal(
+          {.layer = name, .other = names[c], .opposite = nameOf(o)});
+    }
+  }
+}
+
+const LateralTable& LayerTables::lateralTable(const Lateral& lateral) const
+{
+  if (lateral.table == nullptr) {
+    throw std::out_of_range(
+        "no lateral table for layer " + names_[layer_] + " below "
+        + (lateral.below < 0 ? std::string() : names_[lateral.below])
+        + " above "
+        + (lateral.above < 0 ? std::string() : names_[lateral.above]));
+  }
+  return *lateral.table;
+}
+
+const EndTable& LayerTables::endTable(const End& end) const
+{
+  if (end.table == nullptr) {
+    throw std::out_of_range(
+        "no end table for layer " + names_[layer_] + " below "
+        + (end.below < 0 ? std::string() : names_[end.below]) + " above "
+        + (end.above < 0 ? std::string() : names_[end.above]));
+  }
+  return *end.table;
+}
+
+const CrossingTable& LayerTables::crossingTable(const int cover) const
+{
+  const CrossingTable* table = crossing(cover);
+  if (table == nullptr) {
+    throw std::out_of_range("no crossing table for layer " + names_[layer_]
+                            + " under or over " + crossing_covers_[cover]);
+  }
+  return *table;
+}
+
 namespace {
 
 constexpr double kEps = 1e-9;  // for z extents in µm
@@ -59,7 +187,7 @@ struct Context
   const Model& model;
   const EvaluatorOptions& options;
   const std::vector<fsv::Stack::Layer>& layers;
-  const std::vector<std::string>& names;
+  const std::vector<LayerTables>& tables;
   double dbu;  // per µm
   const std::vector<int>& lateral_reach;
   const std::vector<int>& crossing_reach;
@@ -67,34 +195,9 @@ struct Context
   const std::vector<std::vector<int>>& diagonal_reach;
 };
 
-// The lateral table for a context, falling back to fewer covers. The
-// covers come resolved onto tabulated ones (CoverMap), so this only meets
-// a pair the builder did not tabulate together.
-const LateralKey& fallback(const Model& model, LateralKey& key)
-{
-  if (model.lateral(key) != nullptr) {
-    return key;
-  }
-  LateralKey below_only{.layer = key.layer, .below = key.below, .above = ""};
-  if (!key.above.empty() && model.lateral(below_only) != nullptr) {
-    key = std::move(below_only);
-    return key;
-  }
-  LateralKey above_only{.layer = key.layer, .below = "", .above = key.above};
-  if (!key.below.empty() && model.lateral(above_only) != nullptr) {
-    key = std::move(above_only);
-    return key;
-  }
-  key = {.layer = key.layer, .below = "", .above = ""};
-  return key;
-}
-
-// A cover's state on one side of a piece: the layer, its share (1 when a
-// box covers the piece), and the nets that take the coupling, weighted by
-// their part of it.
 struct Cover
 {
-  std::string layer;
+  int layer = -1;
   double share = 0;            // of the total
   double cross = 0;            // of the plane's coupling
   std::map<int, double> nets;  // weight by box, summing to 1 when any
@@ -104,7 +207,7 @@ struct Cover
   int64_t reach1 = std::numeric_limits<int>::max();
   // Behind crossings, a farther layer covering the piece: it, not open,
   // is what the rest of the piece sees.
-  std::string rest;
+  int rest = -1;
   std::map<int, double> rest_nets;
   int64_t rest_reach0 = 0;
   int64_t rest_reach1 = 0;
@@ -166,14 +269,13 @@ double keptBeside(const double length, const double distance)
 // covers: from the nearest run before and after, through the one-sided
 // shares integrated over the piece, each as much as the run reaches past
 // the wire's sides keeps (Model::crossingReach).
-// The crossing table is `key`'s, the cover of the tabulated layer
-// standing in for `layer` when that one has none (CoverMap), at the
-// piece's neighbor spacings `left` and `right` in µm (negative: none); the
-// reach is `reach_key`'s. Positions are in database units, `dbu` per µm.
-Cover partialCover(const Model& model,
-                   const std::string& layer,
-                   const CrossingKey& key,
-                   const CrossingKey& reach_key,
+// The crossing table is `table`, one of `layer`'s (LayerTables::crossing),
+// at the piece's neighbor spacings `left` and `right` in µm (negative:
+// none); the reach is that of `layer`'s table with no plane opposite.
+// Positions are in database units, `dbu` per µm.
+Cover partialCover(const LayerTables& tables,
+                   const int layer,
+                   const CrossingTable* table,
                    const std::vector<Run>& runs,
                    const int x0,
                    const int x1,
@@ -183,7 +285,7 @@ Cover partialCover(const Model& model,
 {
   Cover cover;
   cover.layer = layer;
-  if (model.crossing(key) == nullptr) {
+  if (table == nullptr) {
     return cover;
   }
   const Run* before = nullptr;
@@ -197,45 +299,43 @@ Cover partialCover(const Model& model,
     }
   }
   const double len = (x1 - x0) / dbu;
-  // The one-sided share integrated from the crossing's edge out to d.
-  auto integral = [&](const int64_t d, const bool cross) {
-    const CrossingShare k = model.crossingKept(key, d / dbu, left, right);
-    return cross ? k.cross : k.total;
-  };
   double total = 0;
   double cross = 0;
-  auto reach = [&](const Run& r, const int64_t from, const int64_t to) {
-    return model.crossingReach(reach_key,
-                               from / dbu,
-                               to / dbu,
-                               r.past_lo / dbu,
-                               r.past_hi / dbu,
-                               left,
-                               right);
+  // The one-sided share integrated from a crossing's edge over [near, far]
+  // (both at least 0), as much as the crossing's reach keeps.
+  auto add = [&](const Run& r, const int64_t near, const int64_t far) {
+    const CrossingShare k0
+        = Model::crossingKept(*table, near / dbu, left, right);
+    const CrossingShare k1
+        = Model::crossingKept(*table, far / dbu, left, right);
+    const CrossingTable& plain = tables.crossingTable(layer);
+    // The reach's kept amounts are the plain table's, found above for it.
+    const CrossingShare f = table == &plain
+                                ? Model::crossingReachKept(plain,
+                                                           near / dbu,
+                                                           far / dbu,
+                                                           r.past_lo / dbu,
+                                                           r.past_hi / dbu,
+                                                           k0,
+                                                           k1)
+                                : Model::crossingReach(plain,
+                                                       plain,
+                                                       near / dbu,
+                                                       far / dbu,
+                                                       r.past_lo / dbu,
+                                                       r.past_hi / dbu,
+                                                       left,
+                                                       right);
+    const double c = f.cross * (k1.cross - k0.cross);
+    total += f.total * (k1.total - k0.total);
+    cross += c;
+    cover.nets[r.box] += c;
   };
   if (before != nullptr) {
-    const CrossingShare f = reach(*before, x0 - before->a1, x1 - before->a1);
-    const double t = f.total
-                     * (integral(x1 - before->a1, false)
-                        - integral(x0 - before->a1, false));
-    const double c
-        = f.cross
-          * (integral(x1 - before->a1, true) - integral(x0 - before->a1, true));
-    total += t;
-    cross += c;
-    cover.nets[before->box] += c;
+    add(*before, x0 - before->a1, x1 - before->a1);
   }
   if (after != nullptr) {
-    const CrossingShare f = reach(*after, after->a0 - x1, after->a0 - x0);
-    const double t
-        = f.total
-          * (integral(after->a0 - x0, false) - integral(after->a0 - x1, false));
-    const double c
-        = f.cross
-          * (integral(after->a0 - x0, true) - integral(after->a0 - x1, true));
-    total += t;
-    cross += c;
-    cover.nets[after->box] += c;
+    add(*after, after->a0 - x1, after->a0 - x0);
   }
   cover.share = total / (2 * len);
   cover.cross = cross / (2 * len);
@@ -274,6 +374,14 @@ Cover blend(const Cover& a, const Cover& b, const double t)
   }
   return out;
 }
+
+// A cover state of a piece: the tabulated layers below and above (-1:
+// none).
+struct State
+{
+  int below;
+  int above;
+};
 
 // One wire of the target, along axis `a`, with what lies around it: the
 // boxes `near` (indices into `boxes`, ascending) within its layer's reach.
@@ -318,7 +426,6 @@ class Wire
        const std::vector<EvalBox>& boxes,
        const std::vector<int>& near,
        const Context& context,
-       const CoverMap& map,
        std::vector<Contribution>& out,
        EvalCounts& counts,
        const int axis)
@@ -329,11 +436,8 @@ class Wire
         near_(near),
         stack_(context.stack),
         layers_(context.layers),
-        names_(context.names),
-        model_(context.model),
         options_(context.options),
-        map_(map),
-        name_(context.names[shape_.layer]),
+        tables_(context.tables[shape_.layer]),
         dbu_(context.dbu),
         lateral_reach_(context.lateral_reach[shape_.layer]),
         crossing_reach_(context.crossing_reach[shape_.layer]),
@@ -372,8 +476,30 @@ class Wire
   }
 
   // Lateral candidates with their gap, cover runs by layer, and the cuts
-  // where any of them starts or ends.
+  // where any of them starts or ends and changes what a piece looks up.
   void collect();
+
+  // Keeps as cuts the candidates (where a box across the wire starts or
+  // ends, and where the wire sees a neighbor beside it do so) across which
+  // a piece's lookups change: the span a longer box of the net counts, the
+  // nearest neighbor on a side, the nearest parallel wire on a nearby
+  // layer, or a run of a layer that no nearer layer covers on both sides
+  // of it. Elsewhere the pieces on either side see the same boxes.
+  void pruneCuts(std::vector<int>& candidates);
+
+  // The elementary piece starting at x among the sorted `candidates`
+  // inside the wire (piece p runs from candidate p - 1 to candidate p),
+  // or one past the last piece at the wire's end.
+  int pieceAt(const std::vector<int>& candidates, int x) const;
+
+  // Marks in `keep` the candidates where a run of a layer starts or ends
+  // that no run of a layer between it and the wire covers across.
+  void keepRunEdges(const std::vector<int>& candidates,
+                    std::vector<bool>& keep) const;
+
+  // Adds box i, across the wire, as a run of its layer over [a0, a1] along
+  // the wire.
+  void addRun(int i, int a0, int a1);
 
   // A box past an end of the wire: kept in `past_start` or `past_end` when
   // it is the nearest on its layer covering the wire's line there.
@@ -431,19 +557,43 @@ class Wire
 
   // The covers below and above a span, each side's crossings sharing as
   // they do with the other side's cover.
-  std::pair<Cover, Cover> coversOn(const int x0, const int x1) const
-  {
-    const Cover below = coverOn(true, x0, x1);
-    const Cover above = coverOn(false, x0, x1);
-    return {coverOn(true, x0, x1, &above), coverOn(false, x0, x1, &below)};
-  }
+  std::pair<Cover, Cover> coversOn(int x0, int x1) const;
 
   // The cover on a side: the nearest layer with a run over the piece, or
   // else the layer whose crossings keep the largest share.
   // A side's crossings keep less where a cover on the other side pulls
   // the field to it: with `other`, the crossing table with a plane on that
   // cover's layer blends in by its share.
-  Cover coverOn(bool below, int x0, int x1, const Cover* other = nullptr) const;
+  // `sl` and `sr` are the span's neighbor spacings in µm (negative: none).
+  Cover coverOn(bool below,
+                int x0,
+                int x1,
+                double sl,
+                double sr,
+                const Cover* other = nullptr) const;
+
+  // What a layer's runs `runs` give the span [x0, x1] with neighbor
+  // spacings `sl` and `sr`: the run covering all of it (an index into
+  // runs, or -1), else the partial cover of its crossings with no plane
+  // opposite. Kept for the last span and spacings asked about.
+  struct Scan
+  {
+    bool done = false;
+    int full = -1;
+    Cover plain;
+  };
+  const Scan& scanOn(int layer,
+                     const std::vector<Run>& runs,
+                     int x0,
+                     int x1,
+                     double sl,
+                     double sr) const;
+
+  // The cover of a run of `layer` over the whole span, which depends only
+  // on the run (its index `k` in runs_): its reach joined with the layer's
+  // runs touching it, and, when the joined runs only cross the wire, the
+  // share a crossing keeps.
+  const Cover& fullCover(int layer, size_t k) const;
 
   // The weighted cover states of a piece: (rest, 1 - share) and (layer,
   // share) on each side, where rest is open unless a farther layer covers
@@ -457,6 +607,10 @@ class Wire
   // the parallel wires on nearby layers beside the piece.
   void addPiece(int x0, int x1, const Cover& below, const Cover& above) const;
 
+  // The lateral table l's result for the wire at gaps sl and sr.
+  LateralCap lateralCap(const LayerTables::Lateral& l,
+                        double sl,
+                        double sr) const;
   PieceCaps pieceCaps(const Cover& below,
                       const Cover& above,
                       double sl,
@@ -530,8 +684,7 @@ class Wire
   // with it the total and the parts to the covers and ground that go with
   // it. Another end nearby keeps the length shorter: a shape facing the
   // end across a gap, or the wire's own end. Extends the spans of the
-  // other nets' neighbors so, and cuts the wire where each neighbor's span
-  // ends.
+  // other nets' neighbors so.
   void extendNeighbors();
 
   // How far the neighbor `n` on the left (or right) looks to run on past
@@ -574,7 +727,7 @@ class Wire
   // tables' neighbors run past the end; one that ends where the wire does or a
   // little past takes their end too, which the field solver puts 15-18% above
   // its own but below the end with no neighbor.
-  EndCap endCap(const LateralKey& key,
+  EndCap endCap(const EndTable& table,
                 const Lateral* l,
                 const Lateral* r,
                 double faced,
@@ -584,7 +737,7 @@ class Wire
   // that takes a part as far as it reaches past the end face at x, against
   // its distance from the wire.
   double reachPast(int x,
-                   const std::string& layer,
+                   int layer,
                    int64_t reach0,
                    int64_t reach1,
                    bool is_below) const;
@@ -627,11 +780,8 @@ class Wire
   const std::vector<int>& near_;
   const fsv::Stack& stack_;
   const std::vector<fsv::Stack::Layer>& layers_;
-  const std::vector<std::string>& names_;
-  const Model& model_;
   const EvaluatorOptions& options_;
-  const CoverMap& map_;
-  const std::string& name_;
+  const LayerTables& tables_;
   const double dbu_;  // per µm
   const int lateral_reach_;
   const int crossing_reach_;
@@ -652,6 +802,10 @@ class Wire
   const double w_um_;
   std::vector<Lateral> left_;
   std::vector<Lateral> right_;
+  // Of near_, in its order: the other boxes of the wire's layer, and the
+  // boxes of its net on other layers.
+  std::vector<int> same_layer_;
+  std::vector<int> net_other_layers_;
   // Whether the net runs on past the wire's low and high end.
   bool continued_lo_ = false;
   bool continued_hi_ = false;
@@ -662,6 +816,22 @@ class Wire
   // Spans along the wire that a longer box of the net counts.
   std::vector<std::pair<int, int>> inside_;
   std::set<int> cuts_;
+  // The lateral lookups at the last piece's gaps, which most pieces
+  // share with the one before: the place on each of the layer's lateral
+  // grids, by grid, and each table's result.
+  struct LateralLookups
+  {
+    double sl = std::numeric_limits<double>::quiet_NaN();
+    double sr = std::numeric_limits<double>::quiet_NaN();
+    std::vector<std::optional<LateralPoint>> points;
+    std::vector<std::pair<const LateralTable*, LateralCap>> caps;
+  };
+  mutable LateralLookups lateral_lookups_;
+  // scanOn's span and gaps to the neighbors, with its scans by layer, and
+  // fullCover's by layer and run.
+  mutable std::tuple<int, int, double, double> scan_key_{0, 0, 0, 0};
+  mutable std::vector<Scan> scans_;
+  mutable std::map<int, std::vector<std::optional<Cover>>> full_;
 };
 
 void Wire::estimate()
@@ -699,12 +869,9 @@ void Wire::addCorners(const int x0,
   forStates(
       below,
       above,
-      [&](LateralKey& key, const double weight, const bool b, const bool t) {
-        fallback(model_, key);
-        if (model_.end(key) == nullptr) {
-          key = {.layer = name_, .below = "", .above = ""};
-        }
-        const Corners c = model_.corners(key, w_um_);
+      [&](const State& state, const double weight, const bool b, const bool t) {
+        const Corners c = Model::corners(
+            tables_.endTable(tables_.end(state.below, state.above)), w_um_);
         const double to_total
             = (inner * c.inner.total) + (outer * c.outer.total);
         const double to_below
@@ -750,7 +917,7 @@ void Wire::addCorners(const int x0,
 
 void Wire::collect()
 {
-  cuts_ = {a0_, a1_};
+  std::vector<int> candidates;
   // On each other layer, the nearest box covering the wire's line past
   // each end: the end pieces and the ends take a share of it.
   // Boxes past the layer's reaches change no lookup and are skipped, so
@@ -762,6 +929,11 @@ void Wire::collect()
       continue;
     }
     const EvalBox& s = boxes_[i];
+    if (s.layer == shape_.layer) {
+      same_layer_.push_back(i);
+    } else if (s.net == net_) {
+      net_other_layers_.push_back(i);
+    }
     const int o0 = std::max(a0_, lo(s, a_));
     const int o1 = std::min(a1_, hi(s, a_));
     if (o1 <= o0) {
@@ -816,37 +988,202 @@ void Wire::collect()
           continue;
         }
       } else {
-        runs_[s.layer].push_back({
-            .box = i,
-            .a0 = o0,
-            .a1 = o1,
-            .e0 = lo(s, a_),
-            .e1 = hi(s, a_),
-            .past_lo = p0_ - lo(s, p_),
-            .past_hi = hi(s, p_) - p1_,
-        });
+        addRun(i, o0, o1);
       }
     } else {
       continue;
     }
-    cuts_.insert(o0);
-    cuts_.insert(o1);
+    candidates.push_back(o0);
+    candidates.push_back(o1);
   }
   for (const auto* past : {&past_start, &past_end}) {
     for (const auto& [layer, i] : *past) {
-      const EvalBox& s = boxes_[i];
-      runs_[layer].push_back({
-          .box = i,
-          .a0 = lo(s, a_),
-          .a1 = hi(s, a_),
-          .e0 = lo(s, a_),
-          .e1 = hi(s, a_),
-          .past_lo = p0_ - lo(s, p_),
-          .past_hi = hi(s, p_) - p1_,
-      });
+      addRun(i, lo(boxes_[i], a_), hi(boxes_[i], a_));
     }
   }
   extendNeighbors();
+  pruneCuts(candidates);
+}
+
+void Wire::addRun(const int i, const int a0, const int a1)
+{
+  const EvalBox& s = boxes_[i];
+  runs_[s.layer].push_back({
+      .box = i,
+      .a0 = a0,
+      .a1 = a1,
+      .e0 = lo(s, a_),
+      .e1 = hi(s, a_),
+      .past_lo = p0_ - lo(s, p_),
+      .past_hi = hi(s, p_) - p1_,
+  });
+}
+
+namespace {
+
+// Boxes beside a wire over its elementary pieces [from, to), at a gap.
+struct PieceSpan
+{
+  int from;
+  int to;
+  int gap;
+};
+
+// Marks keep[p - 1] for each piece p > 0 whose nearest span differs from
+// piece p - 1's: the one of least gap over it, the first of those in
+// order, as Wire::nearest and Wire::nearestParallel choose.
+void markNearestChanges(const std::vector<PieceSpan>& spans,
+                        const int pieces,
+                        std::vector<bool>& keep)
+{
+  std::vector<std::vector<int>> starts(pieces + 1);
+  std::vector<std::vector<int>> ends(pieces + 1);
+  for (size_t q = 0; q < spans.size(); q++) {
+    if (spans[q].from < spans[q].to) {
+      starts[spans[q].from].push_back(static_cast<int>(q));
+      ends[spans[q].to].push_back(static_cast<int>(q));
+    }
+  }
+  std::set<std::pair<int, int>> active;
+  int previous = -1;
+  for (int p = 0; p < pieces; p++) {
+    for (const int q : ends[p]) {
+      active.erase({spans[q].gap, q});
+    }
+    for (const int q : starts[p]) {
+      active.insert({spans[q].gap, q});
+    }
+    const int now = active.empty() ? -1 : active.begin()->second;
+    if (p > 0 && now != previous) {
+      keep[p - 1] = true;
+    }
+    previous = now;
+  }
+}
+
+}  // namespace
+
+int Wire::pieceAt(const std::vector<int>& candidates, const int x) const
+{
+  if (x >= a1_) {
+    return static_cast<int>(candidates.size()) + 1;
+  }
+  return static_cast<int>(std::ranges::upper_bound(candidates, x)
+                          - candidates.begin());
+}
+
+void Wire::pruneCuts(std::vector<int>& candidates)
+{
+  for (const std::vector<Lateral>* side : {&left_, &right_}) {
+    for (const Lateral& n : *side) {
+      candidates.push_back(n.a0);
+      candidates.push_back(n.a1);
+    }
+  }
+  std::ranges::sort(candidates);
+  const auto [first, last] = std::ranges::unique(candidates);
+  candidates.erase(first, last);
+  std::erase_if(candidates, [&](const int x) { return x <= a0_ || x >= a1_; });
+  cuts_ = {a0_, a1_};
+  const int pieces = static_cast<int>(candidates.size()) + 1;
+  std::vector<bool> keep(candidates.size(), false);
+  std::vector<PieceSpan> spans;
+  for (const std::vector<Lateral>* side : {&left_, &right_}) {
+    spans.clear();
+    for (const Lateral& l : *side) {
+      spans.push_back({
+          .from = pieceAt(candidates, l.a0),
+          .to = pieceAt(candidates, l.a1),
+          .gap = l.gap,
+      });
+    }
+    markNearestChanges(spans, pieces, keep);
+  }
+  for (const auto& [k, boxes] : parallels_) {
+    for (const bool right_side : {false, true}) {
+      spans.clear();
+      for (const int b : boxes) {
+        const EvalBox& s = boxes_[b];
+        const int gap = right_side ? lo(s, p_) - p1_ : p0_ - hi(s, p_);
+        // Out of the table's gaps: never nearest, kept for the order.
+        if (2 * int64_t{gap} < -w_ || gap > diagonal_reach_[k]) {
+          spans.push_back({.from = 0, .to = 0, .gap = 0});
+          continue;
+        }
+        spans.push_back({
+            .from = pieceAt(candidates, std::max(a0_, lo(s, a_))),
+            .to = pieceAt(candidates, std::min(a1_, hi(s, a_))),
+            .gap = gap,
+        });
+      }
+      markNearestChanges(spans, pieces, keep);
+    }
+  }
+  for (const auto& [o0, o1] : inside_) {
+    for (const int x : {o0, o1}) {
+      const auto it = std::ranges::lower_bound(candidates, x);
+      if (it != candidates.end() && *it == x) {
+        keep[it - candidates.begin()] = true;
+      }
+    }
+  }
+  keepRunEdges(candidates, keep);
+  for (size_t c = 0; c < candidates.size(); c++) {
+    if (keep[c]) {
+      cuts_.insert(candidates[c]);
+    }
+  }
+}
+
+void Wire::keepRunEdges(const std::vector<int>& candidates,
+                        std::vector<bool>& keep) const
+{
+  // Per layer, the runs over each piece, those ending at each bound (piece
+  // p starts at bound p), and whether a run starts or ends there.
+  const int pieces = static_cast<int>(candidates.size()) + 1;
+  const int n = static_cast<int>(layers_.size());
+  std::vector<std::vector<int>> over(n);
+  std::vector<std::vector<int>> ending(n);
+  std::vector<std::vector<bool>> edge(n);
+  for (const auto& [layer, runs] : runs_) {
+    std::vector<int> diff(pieces + 1, 0);
+    ending[layer].assign(pieces + 1, 0);
+    edge[layer].assign(pieces + 1, false);
+    for (const Run& r : runs) {
+      if (r.a1 <= a0_ || r.a0 >= a1_) {
+        continue;
+      }
+      const int from = pieceAt(candidates, r.a0);
+      const int to = pieceAt(candidates, r.a1);
+      diff[from]++;
+      diff[to]--;
+      ending[layer][to]++;
+      edge[layer][from] = true;
+      edge[layer][to] = true;
+    }
+    over[layer].assign(pieces, 0);
+    int count = 0;
+    for (int p = 0; p < pieces; p++) {
+      count += diff[p];
+      over[layer][p] = count;
+    }
+  }
+  for (size_t c = 0; c < candidates.size(); c++) {
+    // Candidate c is bound c + 1, between pieces c and c + 1; a run of a
+    // layer between covering both shields it.
+    const int b = static_cast<int>(c) + 1;
+    for (const auto& [layer, runs] : runs_) {
+      if (keep[c] || !edge[layer][b]) {
+        continue;
+      }
+      const int step = layer < shape_.layer ? -1 : 1;
+      bool shielded = false;
+      for (int j = shape_.layer + step; j != layer && !shielded; j += step) {
+        shielded = !over[j].empty() && over[j][c] - ending[j][b] > 0;
+      }
+      keep[c] = !shielded;
+    }
+  }
 }
 
 void Wire::notePast(const int i,
@@ -886,84 +1223,121 @@ bool Wire::coveredOn(const int layer, const int x0, const int x1) const
   return false;
 }
 
-Cover Wire::coverOn(const bool below,
-                    const int x0,
-                    const int x1,
-                    const Cover* other) const
+std::pair<Cover, Cover> Wire::coversOn(const int x0, const int x1) const
 {
   // The neighbors over the span, which hold the crossings' reach.
   const Lateral* l = nearest(left_, x0, x1);
   const Lateral* r = nearest(right_, x0, x1);
   const double sl = l == nullptr ? -1 : l->gap / dbu_;
   const double sr = r == nullptr ? -1 : r->gap / dbu_;
+  const Cover below = coverOn(true, x0, x1, sl, sr);
+  const Cover above = coverOn(false, x0, x1, sl, sr);
+  return {coverOn(true, x0, x1, sl, sr, &above),
+          coverOn(false, x0, x1, sl, sr, &below)};
+}
+
+const Wire::Scan& Wire::scanOn(const int layer,
+                               const std::vector<Run>& runs,
+                               const int x0,
+                               const int x1,
+                               const double sl,
+                               const double sr) const
+{
+  if (scan_key_ != std::tuple{x0, x1, sl, sr} || scans_.empty()) {
+    scan_key_ = {x0, x1, sl, sr};
+    scans_.assign(layers_.size(), {});
+  }
+  Scan& scan = scans_[layer];
+  if (scan.done) {
+    return scan;
+  }
+  scan.done = true;
+  for (size_t k = 0; k < runs.size(); k++) {
+    if (runs[k].a0 <= x0 && runs[k].a1 >= x1) {
+      scan.full = static_cast<int>(k);
+      return scan;
+    }
+  }
+  scan.plain = partialCover(
+      tables_, layer, tables_.crossing(layer), runs, x0, x1, sl, sr, dbu_);
+  return scan;
+}
+
+const Cover& Wire::fullCover(const int layer, const size_t k) const
+{
+  const std::vector<Run>& runs = runs_.at(layer);
+  std::vector<std::optional<Cover>>& covers = full_[layer];
+  covers.resize(runs.size());
+  std::optional<Cover>& slot = covers[k];
+  if (slot.has_value()) {
+    return slot.value();
+  }
+  const Run& r = runs[k];
+  Cover full;
+  full.layer = layer;
+  full.share = full.cross = 1;
+  full.nets[r.box] = 1;
+  full.reach0 = r.e0;
+  full.reach1 = r.e1;
+  for (bool grew = true; grew;) {
+    grew = false;
+    for (const Run& q : runs) {
+      if (q.e0 <= full.reach1 && q.e1 >= full.reach0
+          && (q.e0 < full.reach0 || q.e1 > full.reach1)) {
+        full.reach0 = std::min<int64_t>(full.reach0, q.e0);
+        full.reach1 = std::max<int64_t>(full.reach1, q.e1);
+        grew = true;
+      }
+    }
+  }
+  // A box crossing the wire keeps as much of a plane's effect as it runs
+  // past the wire's sides; under the crossing that does not depend on the
+  // neighbors.
+  const CrossingTable* plain = tables_.crossing(layer);
+  if (full.reach1 - full.reach0 <= int64_t{r.past_lo} + r.past_hi + w_
+      && plain != nullptr) {
+    const CrossingShare f = Model::crossingReach(
+        *plain, *plain, 0, 0, r.past_lo / dbu_, r.past_hi / dbu_, -1, -1);
+    full.share = std::clamp(f.total, 0.0, 1.0);
+    full.cross = std::clamp(f.cross, 0.0, 1.0);
+  }
+  return slot.emplace(std::move(full));
+}
+
+Cover Wire::coverOn(const bool below,
+                    const int x0,
+                    const int x1,
+                    const double sl,
+                    const double sr,
+                    const Cover* other) const
+{
   Cover best;
   for (int l = below ? shape_.layer - 1 : shape_.layer + 1;
-       l >= 0 && std::cmp_less(l, names_.size());
+       l >= 0 && std::cmp_less(l, layers_.size());
        l += below ? -1 : 1) {
     const auto it = runs_.find(l);
     if (it == runs_.end()) {
       continue;
     }
-    for (const Run& r : it->second) {
-      if (r.a0 <= x0 && r.a1 >= x1) {
-        Cover full;
-        full.layer = names_[l];
-        full.share = full.cross = 1;
-        full.nets[r.box] = 1;
-        full.reach0 = r.e0;
-        full.reach1 = r.e1;
-        for (bool grew = true; grew;) {
-          grew = false;
-          for (const Run& q : it->second) {
-            if (q.e0 <= full.reach1 && q.e1 >= full.reach0
-                && (q.e0 < full.reach0 || q.e1 > full.reach1)) {
-              full.reach0 = std::min<int64_t>(full.reach0, q.e0);
-              full.reach1 = std::max<int64_t>(full.reach1, q.e1);
-              grew = true;
-            }
-          }
-        }
-        // A box crossing the wire keeps as much of a plane's effect as
-        // it runs past the wire's sides.
-        const CrossingKey key{
-            .layer = name_,
-            .cover = map_.crossingCover(layers_[l]),
-            .opposite = "",
-        };
-        if (full.reach1 - full.reach0 <= int64_t{r.past_lo} + r.past_hi + w_
-            && model_.crossing(key) != nullptr) {
-          const CrossingShare f = model_.crossingReach(
-              key, 0, 0, r.past_lo / dbu_, r.past_hi / dbu_, sl, sr);
-          full.share = std::clamp(f.total, 0.0, 1.0);
-          full.cross = std::clamp(f.cross, 0.0, 1.0);
-        }
-        if (best.share > 0) {
-          best.rest = full.layer;
-          best.rest_nets = full.nets;
-          best.rest_reach0 = full.reach0;
-          best.rest_reach1 = full.reach1;
-          return best;
-        }
-        return full;
+    const Scan& scan = scanOn(l, it->second, x0, x1, sl, sr);
+    if (scan.full >= 0) {
+      const Cover& full = fullCover(l, scan.full);
+      if (best.share > 0) {
+        best.rest = full.layer;
+        best.rest_nets = full.nets;
+        best.rest_reach0 = full.reach0;
+        best.rest_reach1 = full.reach1;
+        return best;
       }
+      return full;
     }
-    const CrossingKey plain{
-        .layer = name_,
-        .cover = map_.crossingCover(layers_[l]),
-        .opposite = "",
-    };
-    Cover partial = partialCover(
-        model_, names_[l], plain, plain, it->second, x0, x1, sl, sr, dbu_);
-    if (other != nullptr && other->share > 0 && !other->layer.empty()) {
-      const CrossingKey planed{
-          .layer = plain.layer,
-          .cover = plain.cover,
-          .opposite = other->layer,
-      };
-      if (model_.crossing(planed) != nullptr) {
+    Cover partial = scan.plain;
+    if (other != nullptr && other->share > 0 && other->layer >= 0) {
+      const CrossingTable* planed = tables_.crossing(l, other->layer);
+      if (planed != nullptr) {
         // The plain table's reach applies; see ModelBuilder.h.
         const Cover with = partialCover(
-            model_, names_[l], planed, plain, it->second, x0, x1, sl, sr, dbu_);
+            tables_, l, planed, it->second, x0, x1, sl, sr, dbu_);
         partial = blend(partial, with, std::clamp(other->share, 0.0, 1.0));
       }
     }
@@ -977,34 +1351,32 @@ Cover Wire::coverOn(const bool below,
 template <class F>
 void Wire::forStates(const Cover& below, const Cover& above, F&& f) const
 {
-  const std::vector<CoverMap::Part> none{{.key = "", .weight = 1}};
-  auto parts = [&](const std::string& layer) {
-    return layer.empty() ? none : map_.resolve(stack_.layer(layer));
-  };
-  const std::vector<CoverMap::Part> covered_below
-      = below.share > 0 ? parts(below.layer) : none;
-  const std::vector<CoverMap::Part> covered_above
-      = above.share > 0 ? parts(above.layer) : none;
-  const std::vector<CoverMap::Part> rest_below = parts(below.rest);
-  const std::vector<CoverMap::Part> rest_above = parts(above.rest);
+  using Parts = std::vector<LayerTables::Part>;
+  const Parts& none = tables_.parts(-1);
+  const Parts& covered_below
+      = below.share > 0 ? tables_.parts(below.layer) : none;
+  const Parts& covered_above
+      = above.share > 0 ? tables_.parts(above.layer) : none;
+  const Parts& rest_below = tables_.parts(below.rest);
+  const Parts& rest_above = tables_.parts(above.rest);
   for (const bool b : {false, true}) {
     const double wb = b ? below.share : 1 - below.share;
     if (wb == 0) {
       continue;
     }
-    const std::vector<CoverMap::Part>& parts_below
-        = b ? covered_below : rest_below;
+    const Parts& parts_below = b ? covered_below : rest_below;
     for (const bool t : {false, true}) {
       const double wt = t ? above.share : 1 - above.share;
       if (wt == 0) {
         continue;
       }
-      const std::vector<CoverMap::Part>& parts_above
-          = t ? covered_above : rest_above;
-      for (const CoverMap::Part& pb : parts_below) {
-        for (const CoverMap::Part& pt : parts_above) {
-          LateralKey key{.layer = name_, .below = pb.key, .above = pt.key};
-          f(key, wb * pb.weight * wt * pt.weight, b, t);
+      const Parts& parts_above = t ? covered_above : rest_above;
+      for (const LayerTables::Part& pb : parts_below) {
+        for (const LayerTables::Part& pt : parts_above) {
+          f(State{.below = pb.layer, .above = pt.layer},
+            wb * pb.weight * wt * pt.weight,
+            b,
+            t);
         }
       }
     }
@@ -1056,6 +1428,32 @@ void Wire::addPiece(const int x0,
   coupleNets(above.nets, Source::kCover, len * to_above);
 }
 
+LateralCap Wire::lateralCap(const LayerTables::Lateral& l,
+                            const double sl,
+                            const double sr) const
+{
+  LateralLookups& lookups = lateral_lookups_;
+  if (lookups.sl != sl || lookups.sr != sr) {
+    lookups.sl = sl;
+    lookups.sr = sr;
+    lookups.points.assign(tables_.gridCount(), std::nullopt);
+    lookups.caps.clear();
+  }
+  const LateralTable& table = tables_.lateralTable(l);
+  for (const auto& [cached, cap] : lookups.caps) {
+    if (cached == &table) {
+      return cap;
+    }
+  }
+  std::optional<LateralPoint>& point = lookups.points[l.grid];
+  if (!point.has_value()) {
+    point.emplace(Model::lateralPoint(table, w_um_, sl, sr));
+  }
+  const LateralCap cap = Model::lateral(table, point.value());
+  lookups.caps.emplace_back(&table, cap);
+  return cap;
+}
+
 PieceCaps Wire::pieceCaps(const Cover& below,
                           const Cover& above,
                           const double sl,
@@ -1065,40 +1463,28 @@ PieceCaps Wire::pieceCaps(const Cover& below,
   forStates(
       below,
       above,
-      [&](LateralKey& key, const double weight, const bool b, const bool t) {
-        {
-          LateralKey only_below{
-              .layer = key.layer,
-              .below = key.below,
-              .above = "",
-          };
-          LateralKey only_above{
-              .layer = key.layer,
-              .below = "",
-              .above = key.above,
-          };
-          caps.ground_below_only
-              += weight
-                 * model_.lateral(fallback(model_, only_below), w_um_, sl, sr)
-                       .ground;
-          caps.ground_above_only
-              += weight
-                 * model_.lateral(fallback(model_, only_above), w_um_, sl, sr)
-                       .ground;
-        }
-        const LateralCap cap
-            = model_.lateral(fallback(model_, key), w_um_, sl, sr);
+      [&](const State& state, const double weight, const bool b, const bool t) {
+        auto lookup = [&](const LayerTables::Lateral& l) {
+          return lateralCap(l, sl, sr);
+        };
+        caps.ground_below_only
+            += weight * lookup(tables_.lateral(state.below, -1)).ground;
+        caps.ground_above_only
+            += weight * lookup(tables_.lateral(-1, state.above)).ground;
+        const LayerTables::Lateral& key
+            = tables_.lateral(state.below, state.above);
+        const LateralCap cap = lookup(key);
         caps.total += weight * cap.total();
         caps.left += weight * cap.left;
         caps.right += weight * cap.right;
-        if (!key.below.empty()) {
+        if (key.below >= 0) {
           if (b) {
             caps.plane_below += weight / below.share * cap.below;
           } else {
             caps.rest_below += weight * cap.below;
           }
         }
-        if (!key.above.empty()) {
+        if (key.above >= 0) {
           if (t) {
             caps.plane_above += weight / above.share * cap.above;
           } else {
@@ -1129,9 +1515,7 @@ void Wire::addDiagonals(const int x0,
   // taken from ground scales by the piece's ground with that side's cover
   // alone over the ground with no cover. Its coupling stays, since the
   // wire beside is nearer than the cover.
-  LateralKey open_key{.layer = name_, .below = "", .above = ""};
-  const double open_ground
-      = model_.lateral(fallback(model_, open_key), w_um_, sl, sr).ground;
+  const double open_ground = lateralCap(tables_.lateral(-1, -1), sl, sr).ground;
   auto ratio = [&](const double g) {
     return open_ground > 0 ? std::clamp(g / open_ground, 0.0, 1.0) : 1.0;
   };
@@ -1141,18 +1525,13 @@ void Wire::addDiagonals(const int x0,
     const double spacing = right_side ? sr : sl;
     double& lateral = right_side ? cr : cl;
     const int first = std::max(0, shape_.layer - options_.diagonal_depth);
-    const int last = std::min(static_cast<int>(names_.size()) - 1,
+    const int last = std::min(static_cast<int>(layers_.size()) - 1,
                               shape_.layer + options_.diagonal_depth);
     for (int k = first; k <= last; k++) {
       if (k == shape_.layer || coveredOn(k, x0, x1)) {
         continue;
       }
-      const DiagonalKey key{
-          .layer = name_,
-          .other = names_[k],
-          .opposite = "",
-      };
-      if (model_.diagonal(key) == nullptr) {
+      if (tables_.diagonal(k) == nullptr) {
         continue;
       }
       const double open = openTo(k, x0, x1, sl, sr);
@@ -1199,29 +1578,15 @@ double Wire::openTo(const int k,
   double open = 1;
   const int step = k < shape_.layer ? -1 : 1;
   for (int j = shape_.layer + step; j != k; j += step) {
-    if (coveredOn(j, x0, x1)) {
+    const auto runs = runs_.find(j);
+    if (runs == runs_.end()) {
+      continue;
+    }
+    const Scan& scan = scanOn(j, runs->second, x0, x1, sl, sr);
+    if (scan.full >= 0) {
       return 0;
     }
-    const auto runs = runs_.find(j);
-    if (runs != runs_.end()) {
-      const CrossingKey crossing{
-          .layer = name_,
-          .cover = map_.crossingCover(layers_[j]),
-          .opposite = "",
-      };
-      open *= 1
-              - partialCover(model_,
-                             names_[j],
-                             crossing,
-                             crossing,
-                             runs->second,
-                             x0,
-                             x1,
-                             sl,
-                             sr,
-                             dbu_)
-                    .share;
-    }
+    open *= 1 - scan.plain.share;
   }
   return open;
 }
@@ -1260,22 +1625,13 @@ DiagonalCap Wire::diagonalCap(const int k,
                               const double far,
                               const Cover& opposite) const
 {
-  const DiagonalKey key{
-      .layer = name_,
-      .other = names_[k],
-      .opposite = "",
-  };
-  DiagonalCap d = model_.diagonal(key, width, gap, spacing, far);
-  const DiagonalKey opposite_key{
-      .layer = name_,
-      .other = names_[k],
-      .opposite = opposite.layer,
-  };
-  if (!opposite.layer.empty() && opposite.share > 0
-      && model_.diagonal(opposite_key) != nullptr) {
+  DiagonalCap d
+      = Model::diagonal(*tables_.diagonal(k), width, gap, spacing, far);
+  const DiagonalTable* planed
+      = opposite.layer >= 0 ? tables_.diagonal(k, opposite.layer) : nullptr;
+  if (opposite.share > 0 && planed != nullptr) {
     const double t = std::clamp(opposite.share, 0.0, 1.0);
-    const DiagonalCap c
-        = model_.diagonal(opposite_key, width, gap, spacing, far);
+    const DiagonalCap c = Model::diagonal(*planed, width, gap, spacing, far);
     d.coupling = ((1 - t) * d.coupling) + (t * c.coupling);
     d.total_delta = ((1 - t) * d.total_delta) + (t * c.total_delta);
     d.lateral_delta = ((1 - t) * d.lateral_delta) + (t * c.lateral_delta);
@@ -1296,11 +1652,8 @@ void Wire::addEnd(const int x, const Cover& below, const Cover& above) const
   }
   counts_.ends++;
   // Reached by the net's own shape on another layer or a via.
-  for (const int i : near_) {
+  for (const int i : net_other_layers_) {
     const EvalBox& s = boxes_[i];
-    if (s.net != net_ || s.layer == shape_.layer) {
-      continue;
-    }
     if (std::min(p1_, hi(s, p_)) > std::max(p0_, lo(s, p_))
         && std::min(e1, hi(s, a_)) > std::max(e0, lo(s, a_))) {
       counts_.via_ends++;
@@ -1376,9 +1729,9 @@ void Wire::addEnd(const int x, const Cover& below, const Cover& above) const
 
 bool Wire::endJoined(const int x, const int e0, const int e1) const
 {
-  for (const int i : near_) {
+  for (const int i : same_layer_) {
     const EvalBox& s = boxes_[i];
-    if (i == self_ || s.net != net_ || s.layer != shape_.layer || s.pin) {
+    if (s.net != net_ || s.pin) {
       continue;
     }
     const bool overlaps_p = std::min(p1_, hi(s, p_)) > std::max(p0_, lo(s, p_));
@@ -1387,9 +1740,9 @@ bool Wire::endJoined(const int x, const int e0, const int e1) const
       return true;
     }
   }
-  for (const int i : near_) {
+  for (const int i : same_layer_) {
     const EvalBox& s = boxes_[i];
-    if (i == self_ || s.net != net_ || s.layer != shape_.layer || s.pin) {
+    if (s.net != net_ || s.pin) {
       continue;
     }
     const bool flush = hi(s, p_) == p0_ || lo(s, p_) == p1_;
@@ -1416,10 +1769,9 @@ BoxEnd Wire::boxEnd(const int box, const bool at_lo) const
   const bool wire_below = p1_ <= b0;
   int f0 = b0;
   int f1 = b1;
-  for (const int i : near_) {
+  for (const int i : same_layer_) {
     const EvalBox& s = boxes_[i];
-    if (i == box || i == self_ || s.layer != b.layer
-        || std::max(lo(s, p_) - p1_, p0_ - hi(s, p_)) > lateral_reach_
+    if (i == box || std::max(lo(s, p_) - p1_, p0_ - hi(s, p_)) > lateral_reach_
         || std::max(lo(s, a_) - a1_, a0_ - hi(s, a_)) > facing_reach_) {
       continue;
     }
@@ -1488,12 +1840,6 @@ void Wire::extendNeighbors()
   for (const Extension& e : extensions) {
     (e.at_lo ? e.neighbor->a0 : e.neighbor->a1) += e.at_lo ? -e.by : e.by;
   }
-  for (const std::vector<Lateral>* side : {&left_, &right_}) {
-    for (const Lateral& n : *side) {
-      cuts_.insert(n.a0);
-      cuts_.insert(n.a1);
-    }
-  }
 }
 
 int Wire::extension(const Lateral& n,
@@ -1524,26 +1870,27 @@ int Wire::extension(const Lateral& n,
   const auto [below, above] = coversOn(t0, t0 + d);
   double to_end = 0;      // the end's coupling to this wire
   double per_length = 0;  // this wire's coupling to the neighbor
-  forStates(below,
-            above,
-            [&](LateralKey& key,
-                const double share,
-                const bool /* b */,
-                const bool /* t */) {
-              const LateralCap c = model_.lateral(fallback(model_, key),
-                                                  w_um_,
-                                                  on_left ? gap : other_gap,
-                                                  on_left ? other_gap : gap);
-              per_length += share * (on_left ? c.left : c.right);
-              if (model_.end(key) == nullptr) {
-                key = {.layer = name_, .below = "", .above = ""};
-              }
-              // This wire is on the neighbor's other side from what lies
-              // beside its end.
-              const EndCap e = on_left ? model_.end(key, face, far, gap)
-                                       : model_.end(key, face, gap, far);
-              to_end += share * (on_left ? e.right : e.left);
-            });
+  forStates(
+      below,
+      above,
+      [&](const State& state,
+          const double share,
+          const bool /* b */,
+          const bool /* t */) {
+        const LateralCap c = Model::lateral(
+            tables_.lateralTable(tables_.lateral(state.below, state.above)),
+            w_um_,
+            on_left ? gap : other_gap,
+            on_left ? other_gap : gap);
+        per_length += share * (on_left ? c.left : c.right);
+        const EndTable& table
+            = tables_.endTable(tables_.end(state.below, state.above));
+        // This wire is on the neighbor's other side from what lies
+        // beside its end.
+        const EndCap e = on_left ? Model::end(table, face, far, gap, -1)
+                                 : Model::end(table, face, gap, far, -1);
+        to_end += share * (on_left ? e.right : e.left);
+      });
   if (to_end <= 0 || per_length <= 0) {
     return 0;
   }
@@ -1584,28 +1931,26 @@ void Wire::addBendEnd(const int x, const Cover& below, const Cover& above) const
   double to_neighbor = 0;  // the end's coupling to the neighbor
   double per_length = 0;   // the wire's coupling to it
   double rest = 0;         // what the neighbor adds to the rest, per length
-  forStates(below,
-            above,
-            [&](LateralKey& key,
-                const double share,
-                const bool /* b */,
-                const bool /* t */) {
-              const LateralCap c = model_.lateral(fallback(model_, key),
-                                                  w_um_,
-                                                  on_left ? gap : -1,
-                                                  on_left ? -1 : gap);
-              per_length += share * (on_left ? c.left : c.right);
-              rest += share
-                      * (c.rest()
-                         - model_.lateral(fallback(model_, key), w_um_, -1, -1)
-                               .rest());
-              if (model_.end(key) == nullptr) {
-                key = {.layer = name_, .below = "", .above = ""};
-              }
-              const EndCap e = on_left ? model_.end(key, face, gap, -1)
-                                       : model_.end(key, face, -1, gap);
-              to_neighbor += share * (on_left ? e.left : e.right);
-            });
+  forStates(
+      below,
+      above,
+      [&](const State& state,
+          const double share,
+          const bool /* b */,
+          const bool /* t */) {
+        const LateralTable& lateral
+            = tables_.lateralTable(tables_.lateral(state.below, state.above));
+        const LateralCap c = Model::lateral(
+            lateral, w_um_, on_left ? gap : -1, on_left ? -1 : gap);
+        per_length += share * (on_left ? c.left : c.right);
+        rest += share
+                * (c.rest() - Model::lateral(lateral, w_um_, -1, -1).rest());
+        const EndTable& table
+            = tables_.endTable(tables_.end(state.below, state.above));
+        const EndCap e = on_left ? Model::end(table, face, gap, -1, -1)
+                                 : Model::end(table, face, -1, gap, -1);
+        to_neighbor += share * (on_left ? e.left : e.right);
+      });
   if (to_neighbor <= 0 || per_length <= 0) {
     return;
   }
@@ -1658,10 +2003,9 @@ std::pair<int, int> Wire::facingAt(const int x) const
 {
   int facing = -1;
   int gap = 0;
-  for (const int i : near_) {
+  for (const int i : same_layer_) {
     const EvalBox& s = boxes_[i];
-    if (i == self_ || s.layer != shape_.layer
-        || std::min(p1_, hi(s, p_)) <= std::max(p0_, lo(s, p_))) {
+    if (std::min(p1_, hi(s, p_)) <= std::max(p0_, lo(s, p_))) {
       continue;
     }
     const int g = x == a0_ ? a0_ - hi(s, a_) : lo(s, a_) - a1_;
@@ -1687,30 +2031,28 @@ EndCaps Wire::endCaps(const Cover& below,
   forStates(
       below,
       above,
-      [&](LateralKey& key, const double weight, const bool b, const bool t) {
-        const LateralCap beside
-            = model_.lateral(fallback(model_, key),
-                             w_um_,
-                             l != nullptr ? l->gap / dbu_ : -1,
-                             r != nullptr ? r->gap / dbu_ : -1);
+      [&](const State& state, const double weight, const bool b, const bool t) {
+        const LateralCap beside = Model::lateral(
+            tables_.lateralTable(tables_.lateral(state.below, state.above)),
+            w_um_,
+            l != nullptr ? l->gap / dbu_ : -1,
+            r != nullptr ? r->gap / dbu_ : -1);
         caps.lateral_left += weight * beside.left;
         caps.lateral_right += weight * beside.right;
-        if (model_.end(key) == nullptr) {
-          key = {.layer = name_, .below = "", .above = ""};
-        }
-        const EndCap c = endCap(key, l, r, faced, gap);
+        const LayerTables::End& key = tables_.end(state.below, state.above);
+        const EndCap c = endCap(tables_.endTable(key), l, r, faced, gap);
         caps.total += weight * c.total;
         caps.facing += weight * c.facing;
         caps.left += weight * c.left;
         caps.right += weight * c.right;
-        if (!key.below.empty()) {
+        if (key.below >= 0) {
           if (b) {
             caps.plane_below += weight / below.share * c.below;
           } else {
             caps.rest_below += weight * c.below;
           }
         }
-        if (!key.above.empty()) {
+        if (key.above >= 0) {
           if (t) {
             caps.plane_above += weight / above.share * c.above;
           } else {
@@ -1721,7 +2063,7 @@ EndCaps Wire::endCaps(const Cover& below,
   return caps;
 }
 
-EndCap Wire::endCap(const LateralKey& key,
+EndCap Wire::endCap(const EndTable& table,
                     const Lateral* l,
                     const Lateral* r,
                     const double faced,
@@ -1735,14 +2077,15 @@ EndCap Wire::endCap(const LateralKey& key,
     if (weight == 0) {
       continue;
     }
-    const EndCap e = model_.end(key, w_um_, left, right, hf ? gap / dbu_ : -1);
+    const EndCap e
+        = Model::end(table, w_um_, left, right, hf ? gap / dbu_ : -1);
     c.total += weight * e.total;
     c.below += weight * e.below;
     c.above += weight * e.above;
     c.facing += weight * e.facing;
     if (!hf || faced == 1) {
       // The neighbors' parts are those with nothing facing the end.
-      const EndCap open = hf ? model_.end(key, w_um_, left, right) : e;
+      const EndCap open = hf ? Model::end(table, w_um_, left, right, -1) : e;
       c.left = open.left;
       c.right = open.right;
     }
@@ -1751,16 +2094,16 @@ EndCap Wire::endCap(const LateralKey& key,
 }
 
 double Wire::reachPast(const int x,
-                       const std::string& layer,
+                       const int layer,
                        const int64_t reach0,
                        const int64_t reach1,
                        const bool is_below) const
 {
-  if (layer.empty()) {
+  if (layer < 0) {
     return 0.0;
   }
   const double past = (x == a0_ ? x - reach0 : reach1 - x) / dbu_;
-  const fsv::Stack::Conductor& c = stack_.conductor(stack_.layer(layer));
+  const fsv::Stack::Conductor& c = stack_.conductor(layers_[layer]);
   const fsv::Stack::Conductor& m = stack_.conductor(layers_[shape_.layer]);
   const double gap = is_below ? m.bottom - c.top : c.bottom - m.top;
   return gap <= 0 ? 1.0 : std::clamp(past / gap, 0.0, 1.0);
@@ -1864,14 +2207,13 @@ void estimateSquare(const int i,
                     const std::vector<EvalBox>& boxes,
                     const std::vector<int>& near,
                     const Context& context,
-                    const CoverMap& map,
                     std::vector<Contribution>& out,
                     EvalCounts& count)
 {
   for (const int a : {0, 1}) {
     const size_t start = out.size();
     EvalCounts once;
-    Wire wire(i, boxes, near, context, map, out, a == 0 ? count : once, a);
+    Wire wire(i, boxes, near, context, out, a == 0 ? count : once, a);
     wire.estimate();
     for (size_t k = start; k < out.size(); k++) {
       out[k].value /= 2;
@@ -1897,10 +2239,12 @@ Evaluator::Evaluator(const fsv::Stack& stack,
         return stack.conductor(a).bottom < stack.conductor(b).bottom;
       });
   const int n = layerCount();
-  maps_.reserve(n);
   for (const fsv::Stack::Layer layer : layers_) {
     names_.push_back(stack.name(layer));
-    maps_.emplace_back(stack, model, layer);
+  }
+  tables_.reserve(n);
+  for (int l = 0; l < n; l++) {
+    tables_.emplace_back(stack, model, layers_, names_, l);
   }
   auto index = [&](const std::string& name) {
     const auto it = std::ranges::find(names_, name);
@@ -2005,7 +2349,7 @@ void Evaluator::evaluate(const std::vector<EvalBox>& boxes,
       .model = model_,
       .options = options_,
       .layers = layers_,
-      .names = names_,
+      .tables = tables_,
       .dbu = static_cast<double>(dbu_),
       .lateral_reach = lateral_reach_,
       .crossing_reach = crossing_reach_,
@@ -2021,13 +2365,11 @@ void Evaluator::evaluate(const std::vector<EvalBox>& boxes,
     near.clear();
     candidates(i, near);
     const odb::Rect& r = boxes[i].rect;
-    const CoverMap& map = maps_[boxes[i].layer];
     if (r.dx() == r.dy()) {
-      estimateSquare(i, boxes, near, context, map, out, count);
+      estimateSquare(i, boxes, near, context, out, count);
       continue;
     }
-    Wire wire(
-        i, boxes, near, context, map, out, count, r.dx() >= r.dy() ? 0 : 1);
+    Wire wire(i, boxes, near, context, out, count, r.dx() >= r.dy() ? 0 : 1);
     wire.estimate();
     const auto found = junctions.find(i);
     if (found != junctions.end()) {

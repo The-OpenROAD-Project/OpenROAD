@@ -205,6 +205,10 @@ class TritonPart
   // Main partititon function
   void MultiLevelPartition();
 
+  // Error out unless solution_ has one partition id in [0, num_parts_) for
+  // each vertex of original_hypergraph_.
+  void CheckSolution(const std::string& solution_file) const;
+
   // read and build hypergraph
   void ReadHypergraph(const std::string& hypergraph,
                       const std::string& fixed_file,
