@@ -3221,14 +3221,10 @@ void IOPlacer::placePin(odb::dbBTerm* bterm,
     movePinToTrack(pos, layer_level);
     Edge edge;
     odb::dbTrackGrid* track_grid = getBlock()->findTrackGrid(layer);
-    int min_spacing, init_track, num_track;
     bool horizontal = layer->getDirection() == odb::dbTechLayerDir::HORIZONTAL;
-
-    if (layer->getDirection() == odb::dbTechLayerDir::HORIZONTAL) {
-      track_grid->getGridPatternY(0, init_track, num_track, min_spacing);
-    } else {
-      track_grid->getGridPatternX(0, init_track, num_track, min_spacing);
-    }
+    // the tracks of all the patterns, sorted
+    const std::vector<int>& tracks
+        = horizontal ? track_grid->getGridY() : track_grid->getGridX();
 
     const int half_span = (horizontal ? height : width) / 2;
     // use the die edge nearest to the requested position, like
@@ -3319,15 +3315,26 @@ void IOPlacer::placePin(odb::dbBTerm* bterm,
       return false;
     };
     bool placed_at_blocked = is_blocked_at(0);
-    bool sum = true;
-    int offset_sum = 1;
+    // try the tracks on both sides of the pin, the nearest one first
+    const int base_coord = pos.get(along);
+    const int base_idx = static_cast<int>(
+        std::ranges::lower_bound(tracks, base_coord) - tracks.begin());
+    const int num_tracks = static_cast<int>(tracks.size());
+    // skip the track the pin is on; a pin that was not snapped may be on
+    // none
+    int offset_sum
+        = (base_idx < num_tracks && tracks[base_idx] == base_coord) ? 1 : 0;
     int offset_sub = 1;
     int offset = 0;
     while (placed_at_blocked) {
-      const int next_sum = offset_sum * min_spacing;
-      const int next_sub = -(offset_sub * min_spacing);
-      const bool sum_valid = next_sum <= max_offset;
-      const bool sub_valid = next_sub >= min_offset;
+      const bool sum_in_grid = base_idx + offset_sum < num_tracks;
+      const bool sub_in_grid = base_idx - offset_sub >= 0;
+      const int next_sum
+          = sum_in_grid ? tracks[base_idx + offset_sum] - base_coord : 0;
+      const int next_sub
+          = sub_in_grid ? tracks[base_idx - offset_sub] - base_coord : 0;
+      const bool sum_valid = sum_in_grid && next_sum <= max_offset;
+      const bool sub_valid = sub_in_grid && next_sub >= min_offset;
       if (!sum_valid && !sub_valid) {
         logger_->error(
             PPL,
@@ -3337,15 +3344,8 @@ void IOPlacer::placePin(odb::dbBTerm* bterm,
             bterm->getName(),
             getEdgeString(edge));
       }
-      if (sum && sum_valid) {
-        offset = next_sum;
-        offset_sum++;
-        sum = false;
-      } else if (!sum && sub_valid) {
-        offset = next_sub;
-        offset_sub++;
-        sum = true;
-      } else if (sum_valid) {
+      // a tie goes to the higher track
+      if (sum_valid && (!sub_valid || next_sum <= -next_sub)) {
         offset = next_sum;
         offset_sum++;
       } else {

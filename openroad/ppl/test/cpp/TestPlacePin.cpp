@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, The OpenROAD Authors
+
+#include "gtest/gtest.h"
+#include "odb/db.h"
+#include "odb/dbTypes.h"
+#include "odb/geom.h"
+#include "ppl/IOPlacer.h"
+#include "tst/db_fixture.h"
+
+namespace ppl {
+namespace {
+
+// A 20000 x 20000 die with one vertical layer. Its pins are 100 x 500 and go
+// on the bottom edge. Each test adds the tracks it needs.
+class PlacePinTest : public tst::DbFixture
+{
+ protected:
+  PlacePinTest()
+  {
+    db_->setDbuPerMicron(1000);
+    odb::dbTech* tech = odb::dbTech::create(db_.get(), "tech");
+    tech->setManufacturingGrid(1);
+
+    layer_
+        = odb::dbTechLayer::create(tech, "M1", odb::dbTechLayerType::ROUTING);
+    layer_->setDirection(odb::dbTechLayerDir::VERTICAL);
+    layer_->setWidth(100);
+    layer_->setMinWidth(100);
+    layer_->setSpacing(100);
+    layer_->setPitch(200);
+    layer_->setArea(50000);
+
+    odb::dbChip* chip = odb::dbChip::create(db_.get(), tech);
+    block_ = odb::dbBlock::create(chip, "top");
+    block_->setDefUnits(1000);
+    block_->setDieArea(odb::Rect(0, 0, 20000, 20000));
+    track_grid_ = odb::dbTrackGrid::create(block_, layer_);
+  }
+
+  // Places a pin on the bottom edge, as close to x as it is legal.
+  odb::dbBTerm* placePin(const char* name, const int x)
+  {
+    odb::dbBTerm* bterm = makeBTerm(block_, name);
+    IOPlacer io_placer(db_.get(), &logger_);
+    io_placer.placePin(bterm,
+                       layer_,
+                       x,
+                       /*y=*/0,
+                       /*width=*/0,
+                       /*height=*/0,
+                       /*force_to_die_bound=*/true,
+                       /*placed_status=*/true);
+    return bterm;
+  }
+
+  odb::dbTechLayer* layer_ = nullptr;
+  odb::dbBlock* block_ = nullptr;
+  odb::dbTrackGrid* track_grid_ = nullptr;
+};
+
+TEST_F(PlacePinTest, SearchesAllTrackPatterns)
+{
+  // Two patterns: {3300, 8300, 13300} and {3000, 8300, 13600}. Together:
+  // 3000, 3300, 8300, 13300, 13600.
+  track_grid_->addGridPatternX(3300, 3, 5000);
+  track_grid_->addGridPatternX(3000, 3, 5300);
+
+  // Power stripes on the bottom edge block the tracks at 3300 and 13300.
+  odb::dbNet* vdd = odb::dbNet::create(block_, "VDD");
+  vdd->setSpecial();
+  vdd->setSigType(odb::dbSigType::POWER);
+  odb::dbSWire* swire = odb::dbSWire::create(vdd, odb::dbWireType::ROUTED);
+  odb::dbSBox::create(
+      swire, layer_, 3310, 0, 3420, 1000, odb::dbWireShapeType::STRIPE);
+  odb::dbSBox::create(
+      swire, layer_, 13180, 0, 13290, 1000, odb::dbWireShapeType::STRIPE);
+
+  // The nearest free track is below the pin: 3000, and not 8300.
+  EXPECT_EQ(placePin("low", 3300)->getBBox().xCenter(), 3000);
+  // The nearest free track is above the pin: 13600, and not 8300.
+  EXPECT_EQ(placePin("high", 13300)->getBBox().xCenter(), 13600);
+}
+
+}  // namespace
+}  // namespace ppl
