@@ -55,17 +55,6 @@ bool equalExcept(const AlignedBox<D>& a, const AlignedBox<D>& b, const int k)
   return true;
 }
 
-template <int D>
-bool contains(const AlignedBox<D>& outer, const AlignedBox<D>& inner)
-{
-  for (int k = 0; k < D; k++) {
-    if (inner.lo[k] < outer.lo[k] || inner.hi[k] > outer.hi[k]) {
-      return false;
-    }
-  }
-  return true;
-}
-
 // The offset by which one master box grows: a fraction of its smallest
 // dimension, at most half the gap to the nearest other conductor or the
 // ground plane.
@@ -82,18 +71,14 @@ double boxOffset(const AlignedBox<D>& box,
   double gap = box.lo[D - 1];
   for (int b = 0; b < static_cast<int>(boxes.size()); b++) {
     if (box_net(b) != master) {
-      gap = std::min(gap, linfGap(box, boxes[b]));
+      gap = std::min(gap, box.linfGap(boxes[b]));
     }
   }
   if (gap <= 0) {
     throw std::invalid_argument("fsv: another conductor touches the master");
   }
-  double min_dim = std::numeric_limits<double>::max();
-  for (int k = 0; k < D; k++) {
-    min_dim = std::min(min_dim, box.hi[k] - box.lo[k]);
-  }
   const double limit = 0.5 * gap;
-  double offset = std::min(limit, offset_frac * min_dim);
+  double offset = std::min(limit, offset_frac * box.minExtent());
   // Keep the surface clear of every shell face parallel to it nearby, so
   // that first hops near it never meet two interfaces at once (their
   // weight grows as the cube shrinks). Each face is an offset to avoid by a
@@ -106,11 +91,11 @@ double boxOffset(const AlignedBox<D>& box,
   // sitting in a wire's shell, a parallel finger) does not move it.
   double own_face = std::numeric_limits<double>::infinity();
   for (const Shell<D>& shell : dielectric.shells()) {
-    if (linfGap(box, shell.outer) >= limit) {
+    if (box.linfGap(shell.outer) >= limit) {
       continue;
     }
     const bool own
-        = box_net(shell.box) == master && contains(box, boxes[shell.box]);
+        = box_net(shell.box) == master && box.contains(boxes[shell.box]);
     for (int k = 0; k < D; k++) {
       for (const double c : {shell.outer.lo[k], shell.outer.hi[k]}) {
         for (const double d : {box.lo[k] - c, c - box.hi[k]}) {
@@ -214,7 +199,7 @@ std::vector<AlignedBox<D>> mergeBoxes(std::vector<AlignedBox<D>> boxes)
     for (size_t i = 0; i < boxes.size(); i++) {
       bool inside = false;
       for (size_t j = 0; j < boxes.size() && !inside; j++) {
-        inside = j != i && contains(boxes[j], boxes[i]);
+        inside = j != i && boxes[j].contains(boxes[i]);
       }
       if (!inside) {
         kept.push_back(boxes[i]);

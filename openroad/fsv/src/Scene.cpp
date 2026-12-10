@@ -32,17 +32,6 @@ double baseEps(const Stack& stack)
                                      : stack.dielectrics().front().eps;
 }
 
-template <int D>
-bool overlaps(const AlignedBox<D>& a, const AlignedBox<D>& b)
-{
-  for (int k = 0; k < D; k++) {
-    if (!(a.lo[k] < b.hi[k] && b.lo[k] < a.hi[k])) {
-      return false;
-    }
-  }
-  return true;
-}
-
 // Whether part of `box`, of positive volume, lies outside every hole from
 // `first` on.
 template <int D>
@@ -52,7 +41,7 @@ bool anyLeft(const AlignedBox<D>& box,
 {
   for (size_t i = first; i < holes.size(); i++) {
     const AlignedBox<D>& hole = *holes[i];
-    if (!overlaps(box, hole)) {
+    if (!box.overlapsOpen(hole)) {
       continue;
     }
     // Split off the slabs of `box` outside the hole, one axis at a time, and
@@ -87,9 +76,7 @@ double smallestDimension(const std::vector<AlignedBox<D>>& boxes)
 {
   double d = std::numeric_limits<double>::max();
   for (const AlignedBox<D>& b : boxes) {
-    for (int k = 0; k < D; k++) {
-      d = std::min(d, b.hi[k] - b.lo[k]);
-    }
+    d = std::min(d, b.minExtent());
   }
   return d;
 }
@@ -145,11 +132,7 @@ std::unique_ptr<Dielectric<D>> stackDielectric(
         }
         side += cf.side_thickness;
         top += cf.top_thickness;
-        AlignedBox<D> outer = box;
-        for (int k = 0; k < kZ; k++) {
-          outer.lo[k] -= side;
-          outer.hi[k] += side;
-        }
+        AlignedBox<D> outer = box.grownLaterally(side);
         outer.hi[kZ] += top;
         const auto [it, added] = materials.try_emplace(
             cf.name, static_cast<int>(material_names.size()));
@@ -186,25 +169,21 @@ std::unique_ptr<Dielectric<D>> stackDielectric(
       const Shell<D>& a = all[i];
       const Shell<D>& s = all[j];
       if (a.material == s.material || a.group == s.group
-          || !overlaps(a.outer, s.outer)) {
+          || !a.outer.overlapsOpen(s.outer)) {
         continue;
       }
-      AlignedBox<D> both;
-      for (int k = 0; k < D; k++) {
-        both.lo[k] = std::max(a.outer.lo[k], s.outer.lo[k]);
-        both.hi[k] = std::min(a.outer.hi[k], s.outer.hi[k]);
-      }
+      const AlignedBox<D> both = a.outer.intersection(s.outer);
       std::vector<const AlignedBox<D>*> holes;
       shell_index.forEachOverlapping(both, [&](const int k) {
         const Shell<D>& t = all[k];
         const bool shallower = (t.group == a.group && t.depth < a.depth)
                                || (t.group == s.group && t.depth < s.depth);
-        if (shallower && overlaps(both, t.outer)) {
+        if (shallower && both.overlapsOpen(t.outer)) {
           holes.push_back(&t.outer);
         }
       });
       box_index.forEachOverlapping(both, [&](const int k) {
-        if (overlaps(both, boxes[k])) {
+        if (both.overlapsOpen(boxes[k])) {
           holes.push_back(&boxes[k]);
         }
       });
@@ -235,7 +214,7 @@ void checkNoOverlap(const Geometry2D& geometry, const SpatialIndex<2>& index)
     for (const int j : candidates) {
       const int a = geometry.rectNet(static_cast<int>(i));
       const int b = geometry.rectNet(j);
-      if (a != b && overlaps(rects[i], rects[j])) {
+      if (a != b && rects[i].overlapsOpen(rects[j])) {
         throw std::invalid_argument("fsv: rectangles of nets "
                                     + geometry.netName(a) + " and "
                                     + geometry.netName(b) + " overlap");

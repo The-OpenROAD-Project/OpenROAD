@@ -36,22 +36,18 @@ void checkShorts(const Geometry& geometry)
   const SpatialIndex<3> index(boxes);
   for (int i = 0; std::cmp_less(i, boxes.size()); i++) {
     index.forEachOverlapping(boxes[i], [&](const int j) {
-      if (j <= i || geometry.boxNet(i) == geometry.boxNet(j)) {
+      if (j <= i || geometry.boxNet(i) == geometry.boxNet(j)
+          || !boxes[i].overlapsOpen(boxes[j])) {
         return;
       }
-      for (int k = 0; k < 3; k++) {
-        if (boxes[i].lo[k] >= boxes[j].hi[k]
-            || boxes[j].lo[k] >= boxes[i].hi[k]) {
-          return;
-        }
-      }
+      const Vec3 corner = boxes[i].intersection(boxes[j]).lo;
       char where[96];
       std::snprintf(where,
                     sizeof(where),
                     "(%g, %g, %g)",
-                    std::max(boxes[i].lo[0], boxes[j].lo[0]),
-                    std::max(boxes[i].lo[1], boxes[j].lo[1]),
-                    std::max(boxes[i].lo[2], boxes[j].lo[2]));
+                    corner[0],
+                    corner[1],
+                    corner[2]);
       throw std::invalid_argument(
           "fsv: shapes of nets " + geometry.netName(geometry.boxNet(i))
           + " and " + geometry.netName(geometry.boxNet(j)) + " overlap at "
@@ -73,16 +69,7 @@ AlignedBox<2> addTargets(const std::vector<odb::dbNet*>& targets,
                          std::set<int>& target_ids,
                          std::vector<std::vector<Obstruction>>& own_pins)
 {
-  AlignedBox<2> bounds{
-      .lo = {
-          std::numeric_limits<double>::max(),
-          std::numeric_limits<double>::max(),
-      },
-      .hi = {
-          std::numeric_limits<double>::lowest(),
-          std::numeric_limits<double>::lowest(),
-      },
-  };
+  AlignedBox<2> bounds = AlignedBox<2>::empty();
   for (odb::dbNet* net : targets) {
     if (!target_ids.insert(net->getId()).second) {
       continue;  // named twice
@@ -205,14 +192,8 @@ NetWindow readNetWindow(odb::dbBlock* block,
       = addTargets(targets, toBox, context, dbu, result, target_ids, own_pins);
   result.halo = options.halo >= 0 ? options.halo : 3 * result.height;
   result.margin = options.margin >= 0 ? options.margin : 0.5 * result.height;
-  AlignedBox<2> window = bounds;
-  AlignedBox<2> clip = bounds;
-  for (int k = 0; k < 2; k++) {
-    window.lo[k] -= result.halo;
-    window.hi[k] += result.halo;
-    clip.lo[k] = window.lo[k] - result.margin;
-    clip.hi[k] = window.hi[k] + result.margin;
-  }
+  AlignedBox<2> window = bounds.grown(result.halo);
+  const AlignedBox<2> clip = window.grown(result.margin);
   // Whether a shape overlaps the window with positive area, in µm as
   // converted by toBox: a shape that only touches it would clip to nothing.
   // Inside, its clipped box keeps a positive area, as clip contains window.

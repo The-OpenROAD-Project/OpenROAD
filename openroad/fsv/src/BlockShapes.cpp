@@ -262,11 +262,7 @@ std::vector<Box> trimObstructions(const std::vector<Box>& net_boxes,
   std::vector<Box> result;
   std::vector<int> cutters;
   for (const Obstruction& o : obstructions) {
-    Box reach = o.box;
-    for (int k = 0; k < 2; k++) {
-      reach.lo[k] -= o.spacing;
-      reach.hi[k] += o.spacing;
-    }
+    const Box reach = o.box.grownLaterally(o.spacing);
     // On the same layer: the same z extent.
     cutters.clear();
     index.forEachOverlapping(reach, [&](const int i) {
@@ -283,11 +279,7 @@ std::vector<Box> trimObstructions(const std::vector<Box>& net_boxes,
     std::vector<Box> pieces{o.box};
     std::vector<Box> next;
     for (const int i : cutters) {
-      Box cut = net_boxes[i];
-      for (int k = 0; k < 2; k++) {
-        cut.lo[k] -= o.spacing;
-        cut.hi[k] += o.spacing;
-      }
+      const Box cut = net_boxes[i].grownLaterally(o.spacing);
       next.clear();
       for (const Box& piece : pieces) {
         subtract(piece, cut, next);
