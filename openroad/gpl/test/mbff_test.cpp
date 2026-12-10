@@ -29,7 +29,11 @@
 #include "openroad/gpl/src/graphicsNone.h"
 #include "power/Power.hh"
 #include "rsz/Resizer.hh"
+#include "sta/MinMax.hh"
+#include "sta/Parasitics.hh"
 #include "sta/PowerClass.hh"
+#include "sta/Scene.hh"
+#include "sta/Transition.hh"
 #include "stt/SteinerTreeBuilder.h"
 #include "tst/fixture.h"
 #include "tst/loaded_design.h"
@@ -654,6 +658,9 @@ class ClusterFlopsTest : public MBFFToolsFixture
     odb::dbNet* d;
     odb::dbNet* qn;
     odb::dbNet* clk;
+    odb::dbModNet* d_mod;
+    odb::dbModNet* qn_mod;
+    odb::dbModNet* clk_mod;
     odb::dbModule* module;
     bool operator==(const Flop& other) const = default;
   };
@@ -663,10 +670,16 @@ class ClusterFlopsTest : public MBFFToolsFixture
     std::vector<Flop> result;
     for (odb::dbInst* inst : block_->getInsts()) {
       if (inst->getMaster()->getLib() == lib_) {
+        odb::dbITerm* d = inst->findITerm("D");
+        odb::dbITerm* qn = inst->findITerm("QN");
+        odb::dbITerm* clk = inst->findITerm("CLK");
         result.push_back({inst->getName(),
-                          inst->findITerm("D")->getNet(),
-                          inst->findITerm("QN")->getNet(),
-                          inst->findITerm("CLK")->getNet(),
+                          d->getNet(),
+                          qn->getNet(),
+                          clk->getNet(),
+                          d->getModNet(),
+                          qn->getModNet(),
+                          clk->getModNet(),
                           inst->getModule()});
       }
     }
@@ -709,7 +722,8 @@ class ClusterFlopsTest : public MBFFToolsFixture
     return iterms.size() == 1 ? *iterms.begin() : nullptr;
   }
 
-  // Each flop that is gone has moved into one tray: its D and QN nets reach
+  // Each flop that is gone has moved into one tray: its D and QN nets (flat
+  // and hierarchical) reach
   // the D and QN pins of one slot of a tray in the flop's module, those pins
   // name the flop, and the tray's clock is the flop's clock. Every tray D pin
   // is connected, so the trays hold exactly the flops that are gone.
@@ -730,15 +744,18 @@ class ClusterFlopsTest : public MBFFToolsFixture
       const std::string slot = d->getMTerm()->getName().substr(1);
       EXPECT_EQ(d->getMTerm()->getName(), "D" + slot);
       EXPECT_EQ(origName(d), flop.name + "/D");
+      EXPECT_EQ(d->getModNet(), flop.d_mod);
       if (flop.qn) {
         odb::dbITerm* qn = tray->findITerm(("QN" + slot).c_str());
         ASSERT_NE(qn, nullptr);
         EXPECT_EQ(qn->getNet(), flop.qn);
+        EXPECT_EQ(qn->getModNet(), flop.qn_mod);
         EXPECT_EQ(origName(qn), flop.name + "/QN");
       }
       odb::dbITerm* clk = tray->findITerm("CLK");
       ASSERT_NE(clk, nullptr);
       EXPECT_EQ(clk->getNet(), flop.clk);
+      EXPECT_EQ(clk->getModNet(), flop.clk_mod);
       EXPECT_EQ(tray->getModule(), flop.module);
       EXPECT_EQ(tray->getPlacementStatus(), odb::dbPlacementStatus::PLACED);
     }
@@ -872,10 +889,50 @@ TEST_F(ClusterFlopsTest, TraysStayInTheModulesOfTheirFlops)
     tray_modules.insert(tray->getModule()->getId());
   }
   EXPECT_EQ(tray_modules, modules);
-  // The hierarchical nets on the tray pins are consistent enough to build
-  // Steiner trees for every net.
-  EXPECT_NO_THROW(
-      estimate_parasitics_->estimateParasitics(est::ParasiticsSrc::kPlacement));
+
+  // The nets on the tray pins are consistent enough to build Steiner trees
+  // and wire parasitics. Estimation skips nets with unplaced pins, so the
+  // ports get pins on the die edge.
+  odb::dbTechLayer* m2 = tech_->findLayer("M2");
+  int y = 0;
+  for (odb::dbBTerm* bterm : block_->getBTerms()) {
+    odb::dbBPin* bpin = odb::dbBPin::create(bterm);
+    odb::dbBox::create(bpin, m2, 0, y, 100, y + 100);
+    bpin->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    y += 500;
+  }
+  // The asap7 tech LEF has no layer RC: 1 ohm/um, 0.1 fF/um.
+  const sta::Scene* scene = sta_->cmdScene();
+  const double res = 1e6;
+  const double cap = 1e-10;
+  estimate_parasitics_->setHWireSignalRC(tech_, scene, res, cap);
+  estimate_parasitics_->setVWireSignalRC(tech_, scene, res, cap);
+  estimate_parasitics_->estimateParasitics(est::ParasiticsSrc::kPlacement);
+
+  sta::dbNetwork* network = sta_->getDbNetwork();
+  sta::Parasitics* parasitics = scene->parasitics(sta::MinMax::max());
+  // Each data net gets a wire model on its driver; the clock is ideal and
+  // gets none.
+  for (odb::dbInst* tray : trays()) {
+    for (odb::dbITerm* iterm : tray->getITerms()) {
+      if (iterm->getNet() == nullptr || iterm->getMTerm()->getName() == "CLK"
+          || iterm->getSigType().isSupply()) {
+        continue;
+      }
+      const sta::PinSet* drivers
+          = network->drivers(network->dbToSta(iterm->getNet()));
+      ASSERT_TRUE(drivers != nullptr && drivers->size() == 1)
+          << iterm->getName();
+      const sta::Parasitic* parasitic = parasitics->findPiElmore(
+          *drivers->begin(), sta::RiseFall::rise(), sta::MinMax::max());
+      ASSERT_NE(parasitic, nullptr) << iterm->getName();
+      float c2 = 0;
+      float rpi = 0;
+      float c1 = 0;
+      parasitics->piModel(parasitic, c2, rpi, c1);
+      EXPECT_GT(c1 + c2, 0) << iterm->getName();
+    }
+  }
 }
 
 TEST_F(ClusterFlopsTest, NegativeClockPowerWeightIsRejected)

@@ -241,10 +241,12 @@ The test links it hierarchically, places the 8 flops on a 4×2 grid,
 runs `cluster_flops`, and checks that:
 
 - Every flop moved into a tray in its own `leaf` module, the trays
-  cover both leaves, and each tray pin is on its flop's net.
-- `estimate_parasitics -placement` completes, so the `dbModNet`
-  topology is consistent enough that the post-cluster Steiner-tree
-  build doesn't trip the crash signature seen in cva6.
+  cover both leaves, and each tray pin is on its flop's `dbNet` and
+  `dbModNet`.
+- With the ports placed and wire RC set, placement parasitic
+  estimation builds a Steiner tree and a wire model for every data
+  net on a tray pin, so the post-cluster Steiner-tree build doesn't
+  trip the crash signature seen in cva6.
 
 ## Files Changed
 
