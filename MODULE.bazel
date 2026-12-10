@@ -219,6 +219,7 @@ bazel_dep(name = "llvm", version = "0.8.24", dev_dependency = True)
 bazel_dep(name = "aspect_rules_lint", version = "2.5.2", dev_dependency = True)
 bazel_dep(name = "bant", version = "0.3.5", dev_dependency = True)
 bazel_dep(name = "buildifier_prebuilt", version = "8.5.1.2", dev_dependency = True)
+bazel_dep(name = "fuzztest", version = "20260629.0.bcr.1", dev_dependency = True)
 
 # kepler-formal: the LEC engine the hierarchy conformance tests shell out to.
 # Never linked (GPL-3.0 vs BSD-3-Clause); built here only so the tests get the

@@ -702,3 +702,49 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "dbsta_incremental_timing_fuzz_test",
+    srcs = ["cpp/TestDbStaIncrementalTimingFuzz.cc"],
+    data = [
+        "Nangate45/Nangate45.lef",
+        "Nangate45/Nangate45_fast.lib",
+        "Nangate45/Nangate45_slow.lib",
+    ],
+    deps = [
+        "//openroad/ant",
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/dpl",
+        "//openroad/est",
+        "//openroad/grt",
+        "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+        "//openroad/stt",
+        "//openroad/tst",
+        "//openroad/utl",
+        "@fuzztest//fuzztest",
+        "@fuzztest//fuzztest:fuzztest_gtest_main",
+        "@fuzztest//fuzztest:googletest_fixture_adapter",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "dbsta_incremental_required_test",
+    srcs = ["cpp/TestDbStaIncrementalRequired.cc"],
+    data = [
+        "Nangate45/Nangate45.lef",
+        "Nangate45/Nangate45_typ.lib",
+    ],
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst",
+        "//openroad/tst:loaded_design",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
