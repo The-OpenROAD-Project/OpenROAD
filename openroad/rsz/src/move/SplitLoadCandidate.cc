@@ -4,11 +4,15 @@
 #include "SplitLoadCandidate.hh"
 
 #include <memory>
+#include <optional>
+#include <string>
 #include <utility>
 
+#include "BufferSiteFinder.hh"
 #include "MoveCandidate.hh"
 #include "OptimizerTypes.hh"
 #include "db_sta/dbSta.hh"
+#include "odb/db.h"
 #include "odb/geom.h"
 #include "rsz/Resizer.hh"
 #include "sta/Liberty.hh"
@@ -61,11 +65,29 @@ void SplitLoadCandidate::invalidateAffectedParasitics(
 
 MoveResult SplitLoadCandidate::applySplitBuffer()
 {
+  // Splitting a load is discretionary, like rebuffering: with -pnr_aware the
+  // buffer is sited the same way, and the move is declined when no GCell
+  // qualifies.
+  const std::optional<BufferSiteFinder::Site> site
+      = siteNewCell(target_.driver_pin,
+                    drvr_loc_,
+                    buffer_cell_,
+                    sta::PinSeq(load_pins_->begin(), load_pins_->end()));
+  if (!site) {
+    debugPrint(resizer_.logger(),
+               RSZ,
+               "split_load_move",
+               2,
+               "REJECT SplitLoadMove {}: no site for the buffer",
+               resizer_.network()->pathName(target_.driver_pin));
+    return rejectedMove();
+  }
+
   sta::Instance* buffer
       = resizer_.insertBufferBeforeLoads(drvr_net_,
                                          load_pins_.get(),
                                          buffer_cell_,
-                                         &drvr_loc_,
+                                         &site->location,
                                          "split",
                                          nullptr,
                                          odb::dbNameUniquifyType::IF_NEEDED);
@@ -87,6 +109,11 @@ MoveResult SplitLoadCandidate::applySplitBuffer()
              resizer_.network()->pathName(target_.driver_pin),
              resizer_.network()->pathName(buffer));
 
+  reportSitedCell(
+      buffer,
+      "splitting net " + std::string(resizer_.network()->pathName(drvr_net_)),
+      *site);
+  // The buffer is not moved after it is resized, as with an upsize.
   static_cast<void>(resizeInsertedBuffer(buffer));
   invalidateAffectedParasitics(buffer);
 

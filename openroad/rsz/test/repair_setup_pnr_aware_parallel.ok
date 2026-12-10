@@ -1,0 +1,105 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0128] Design: gcd
+[INFO ODB-0130]     Created 54 pins.
+[INFO ODB-0131]     Created 571 components and 2554 component-terminals.
+[INFO ODB-0132]     Created 5 special nets and 1142 connections.
+[INFO ODB-0133]     Created 528 nets and 1412 connections.
+[WARNING DPL-0037] Use remove_fillers before detailed placement.
+[INFO DPL-0006] Core area: 6398.36 um^2
+[INFO DPL-0007] Movable instances area: 669.79 um^2
+[INFO DPL-0008] Fixed instances area within core: 30.32 um^2
+[INFO DPL-0009] Utilization: 10.9%
+[INFO DPL-0005] Diamond search max displacement: +/- 500 sites horizontally, +/- 100 rows vertically.
+[INFO DPL-1102] Legalizing using negotiation legalizer.
+[INFO DPL-1103] Negotiation base search window: +/-20 sites horizontally, +/-5 rows vertically 
+	Automatic search window extension enabled.
+	Search window extendable up to the max displacement cap of +/-500 sites, +/-100 rows near walls.
+[INFO DPL-1104] NegotiationLegalizer DRC penalty: 5.
+[INFO DPL-0392] Negotiation cell height distribution (1 unique row-count(s)):
+[INFO DPL-0393]   height 1 row(s): 571 cells
+          |      Total |  Illegal |  Illegal
+Iteration | Violations |    Cells |    Sites
+---------------------------------------------
+        0 |         10 |         4 |         6
+        1 |          0 |         0 |         0
+Negotiation phase 1 converged at iteration 1.
+Detailed Placement Analysis
+---------------------------------
+legalizer            negotiation
+total moves                 432
+total displacement        496.4 u
+average displacement        0.9 u
+max displacement            3.5 u
+original HPWL            6355.6 u
+legalized HPWL           6484.5 u
+delta HPWL                    2 %
+
+pack_core: added 18784 taps, core now 89% full
+starved 7 of 14 bands
+core congestion: mean 0.45 over 784 gcells
+worst slack max -0.27
+[WARNING RSZ-2024] Experimental repair setup policy 'SetupParallelEvalPolicy' selected. Do not use this for production.
+[DEBUG RSZ-pnr_aware] the design is legalized
+[DEBUG RSZ-pnr_aware] routing congestion considered: the design is globally routed
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.275 |       -7.3 |     32 | _869_/D
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt1 BUF_X1 rebuffering net _240_ at (44.27, 58.80), congestion 0.40, density 0.72
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt2 BUF_X1 rebuffering net _240_ at (43.70, 58.80), congestion 0.40, density 0.79
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt3 BUF_X1 rebuffering net _247_ at (45.03, 57.40), congestion 0.40, density 0.87
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt4 BUF_X1 rebuffering net _247_ at (61.28, 35.62), congestion 0.48, density 0.87
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt5 BUF_X1 rebuffering net _247_ at (49.59, 54.60), congestion 0.30, density 0.74
+    final |       0 |      35 |        5 |      0 |     0 |    +0.4% |   -0.237 |       -6.7 |     32 | _877_/D
+------------------------------------------------------------------------------------------------------------------------------
+[INFO RSZ-0040] Inserted 5 buffers.
+[INFO RSZ-0051] Resized 35 instances: 35 up, 0 up match, 0 down, 0 VT
+[WARNING RSZ-0062] Unable to repair all setup violations.
+worst slack max -0.24
+pnr_aware siting: 11315 sited, 5010 kept as costed, 6305 moved, 8239 declined; displacement mean 12524 max 33560 dbu
+pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.541 over 19554 new cells (8609 at the floor, 288 at the cap, 0 with no loads), 0.588 over 79 upsizes (25 at the floor, 5 at the cap)
+pnr_aware stacked sites: 1675 moved within their GCell, 4190 left stacked with the GCell full
+pnr_aware upsizes: 39 accepted, 40 declined for congestion, 0 declined for room
+rebuffer_mt1 net _240_      at   44.27   58.80  congestion 0.45  clear
+rebuffer_mt2 net _240_      at   43.70   58.80  congestion 0.45  clear
+rebuffer_mt3 net _247_      at   45.03   57.40  congestion 0.45  clear
+rebuffer_mt4 net _247_      at   61.37   35.00  congestion 0.48  clear
+rebuffer_mt5 net _247_      at   49.59   54.60  congestion 0.35  clear
+added 5 cells: mean congestion 0.44, 0 in a starved band, 0 at or above 0.50, 0 illegal
+  rebuffer_mt   5 cells, mean congestion 0.44
+worst slack max -0.24
+_496_                    NOR3_X1    -> NOR3_X2    at   34.01   44.80  congestion 0.48
+_520_                    NAND2_X1   -> NAND2_X2   at   33.44   44.80  congestion 0.48
+_536_                    AND4_X2    -> AND4_X4    at   33.82   57.40  congestion 0.35
+_544_                    BUF_X2     -> BUF_X4     at   40.09   57.40  congestion 0.45
+_555_                    MUX2_X1    -> MUX2_X2    at   21.66   47.60  congestion 0.45
+_560_                    NAND3_X1   -> NAND3_X2   at   28.31   44.80  congestion 0.57
+_563_                    MUX2_X1    -> MUX2_X2    at   27.93   30.80  congestion 0.28
+_577_                    MUX2_X1    -> MUX2_X2    at   37.81   30.80  congestion 0.40
+_586_                    MUX2_X1    -> MUX2_X2    at   21.28   51.80  congestion 0.48
+_602_                    MUX2_X1    -> MUX2_X2    at   44.65   30.80  congestion 0.40
+_611_                    MUX2_X1    -> MUX2_X2    at   49.21   44.80  congestion 0.20
+_620_                    MUX2_X1    -> MUX2_X2    at   63.08   46.20  congestion 0.50
+_629_                    MUX2_X1    -> MUX2_X2    at   58.52   42.00  congestion 0.28
+_639_                    MUX2_X1    -> MUX2_X2    at   51.30   65.80  congestion 0.14
+_648_                    OAI21_X1   -> OAI21_X2   at   61.56   63.00  congestion 0.50
+_649_                    OAI21_X1   -> OAI21_X2   at   57.38   63.00  congestion 0.45
+_658_                    OAI211_X2  -> OAI211_X4  at   46.74   58.80  congestion 0.45
+_659_                    MUX2_X1    -> MUX2_X2    at   45.98   67.20  congestion 0.19
+_668_                    MUX2_X1    -> MUX2_X2    at   41.42   67.20  congestion 0.32
+_678_                    MUX2_X1    -> MUX2_X2    at   22.61   65.80  congestion 0.24
+_769_                    BUF_X1     -> BUF_X2     at   17.10   47.60  congestion 0.30
+_781_                    BUF_X1     -> BUF_X2     at   16.53   51.80  congestion 0.33
+_787_                    BUF_X1     -> BUF_X2     at   45.22   29.40  congestion 0.40
+_790_                    BUF_X1     -> BUF_X2     at   50.73   43.40  congestion 0.20
+_793_                    BUF_X1     -> BUF_X2     at   64.79   46.20  congestion 0.50
+_796_                    BUF_X1     -> BUF_X2     at   60.23   42.00  congestion 0.20
+_799_                    BUF_X1     -> BUF_X2     at   50.92   67.20  congestion 0.29
+_802_                    BUF_X1     -> BUF_X2     at   55.48   64.40  congestion 0.40
+_805_                    BUF_X1     -> BUF_X2     at   46.17   68.60  congestion 0.20
+_808_                    BUF_X1     -> BUF_X2     at   40.28   70.00  congestion 0.32
+_811_                    BUF_X1     -> BUF_X2     at   17.48   65.80  congestion 0.19
+_826_                    BUF_X1     -> BUF_X2     at   30.97   54.60  congestion 0.50
+_828_                    BUF_X1     -> BUF_X2     at   41.61   30.80  congestion 0.45
+_840_                    BUF_X1     -> BUF_X2     at   46.74   63.00  congestion 0.55
+resized 34 instances, 0 moved

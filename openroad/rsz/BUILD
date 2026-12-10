@@ -15,6 +15,8 @@ package(
 cc_library(
     name = "rsz_impl",
     srcs = [
+        "src/BufferSiteFinder.cc",
+        "src/BufferSiteFinder.hh",
         "src/BufferedNet.cc",
         "src/ConcreteSwapArithModules.cc",
         "src/ConcreteSwapArithModules.hh",

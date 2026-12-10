@@ -29,6 +29,7 @@
 #include <utility>
 #include <vector>
 
+#include "BufferSiteFinder.hh"
 #include "BufferedNet.hh"
 #include "ConcreteSwapArithModules.hh"
 #include "DelayEstimatorReporter.hh"
@@ -227,6 +228,7 @@ Resizer::Resizer(utl::Logger* logger,
   repair_design_ = std::make_unique<RepairDesign>(this);
   repair_hold_ = std::make_unique<RepairHold>(this);
   rebuffer_ = std::make_unique<Rebuffer>(this);
+  buffer_site_finder_ = std::make_unique<BufferSiteFinder>(this);
 }
 
 Resizer::~Resizer() = default;
@@ -416,6 +418,146 @@ static bool rszFuzzyEqual(double v1, double v2)
     return std::abs(v1 - v2) < double_equal_tolerance;
   }
   return std::abs(v1 - v2) < 1E-9 * std::max(std::abs(v1), std::abs(v2));
+}
+
+void Resizer::setPnrAware(const bool pnr_aware)
+{
+  pnr_aware_ = pnr_aware;
+  // Re-evaluated per command: a design can become placed, legalized or
+  // routed, or get a clock tree, between two calls.
+  pnr_aware_usable_.reset();
+  design_legalized_.reset();
+  globally_routed_.reset();
+  buffer_site_finder_->resetGrids();
+  // A command that ended early may have left the grid behind.
+  releasePlacementDensityGrid();
+}
+
+void Resizer::reportPnrSiting() const
+{
+  const BufferSiteFinder::Stats stats = buffer_site_finder_->stats();
+  const int moved = stats.sited - stats.kept;
+  logger_->report(
+      "pnr_aware siting: {} sited, {} kept as costed, {} moved, {} declined; "
+      "displacement mean {} max {} dbu",
+      stats.sited,
+      stats.kept,
+      moved,
+      stats.no_site,
+      moved > 0 ? stats.displacement_sum / moved : 0,
+      stats.displacement_max);
+  logger_->report(
+      "pnr_aware congestion ceiling: the mean between driver and loads, held "
+      "between the floor and the cap, {:.3f} over {} new cells ({} at the "
+      "floor, {} at the cap, {} with no loads), {:.3f} over {} upsizes ({} at "
+      "the floor, {} at the cap)",
+      stats.mean_ceilings > 0 ? stats.mean_ceiling_sum / stats.mean_ceilings
+                              : 0.0,
+      stats.mean_ceilings,
+      stats.floored,
+      stats.capped,
+      stats.no_loads,
+      stats.upsize_mean_ceilings > 0
+          ? stats.upsize_mean_ceiling_sum / stats.upsize_mean_ceilings
+          : 0.0,
+      stats.upsize_mean_ceilings,
+      stats.upsize_floored,
+      stats.upsize_capped);
+  logger_->report(
+      "pnr_aware stacked sites: {} moved within their GCell, {} left stacked "
+      "with the GCell full",
+      stats.unstacked,
+      stats.stacked_full);
+  logger_->report(
+      "pnr_aware upsizes: {} accepted, {} declined for congestion, {} "
+      "declined for room",
+      stats.upsized,
+      stats.upsize_declined_congestion,
+      stats.upsize_declined_room);
+}
+
+void Resizer::resetPnrStats()
+{
+  buffer_site_finder_->resetStats();
+}
+
+bool Resizer::pnrAware() const
+{
+  if (!pnr_aware_) {
+    return false;
+  }
+  if (!pnr_aware_usable_) {
+    pnr_aware_usable_ = designPlaced() && congestionAware();
+    if (!*pnr_aware_usable_) {
+      logger_->warn(RSZ,
+                    171,
+                    "-pnr_aware ignored: the design is not placed, legalized "
+                    "and globally routed. Placement- and routing-aware "
+                    "optimization applies after global routing.");
+    }
+  }
+  return *pnr_aware_usable_;
+}
+
+bool Resizer::congestionAware() const
+{
+  // Legalization first: the congestion check means nothing before it.
+  return designLegalized() && globallyRouted();
+}
+
+bool Resizer::designLegalized() const
+{
+  if (!design_legalized_) {
+    design_legalized_ = buffer_site_finder_->instancesOnGrid();
+    debugPrint(logger_,
+               RSZ,
+               "pnr_aware",
+               1,
+               "{}",
+               *design_legalized_
+                   ? "the design is legalized"
+                   : "routing congestion ignored: the design is not "
+                     "legalized yet");
+  }
+  return *design_legalized_;
+}
+
+bool Resizer::globallyRouted() const
+{
+  if (!globally_routed_) {
+    // From grt's route table and the guides in ODB, without initializing the
+    // router or building a congestion map.
+    globally_routed_
+        = global_router_ != nullptr && global_router_->haveRoutes();
+    // Only reached on a legalized design (see congestionAware()), so this is
+    // the whole answer.
+    debugPrint(logger_,
+               RSZ,
+               "pnr_aware",
+               1,
+               "{}",
+               *globally_routed_
+                   ? "routing congestion considered: the design is globally "
+                     "routed"
+                   : "routing congestion ignored: the design is not globally "
+                     "routed yet");
+  }
+  return *globally_routed_;
+}
+
+bool Resizer::designPlaced() const
+{
+  if (block_ == nullptr || block_->getRows().empty()) {
+    return false;
+  }
+  for (odb::dbInst* inst : block_->getInsts()) {
+    // Pads and macros sit outside the rows the density queries measure, and
+    // fillers are not there yet at this point in the flow.
+    if (inst->getMaster()->isCore() && !inst->getPlacementStatus().isPlaced()) {
+      return false;
+    }
+  }
+  return true;
 }
 
 // block_ indicates core_, design_area_, db_network_ etc valid.
@@ -5885,6 +6027,9 @@ bool Resizer::repairSetup(double setup_margin,
   rsz::Optimizer optimizer(this);
   optimizer.configure(config);
   bool result = optimizer.run();
+  // -pnr_aware is done with the density grid, so later steps need not keep it
+  // current.
+  releasePlacementDensityGrid();
   logger_->info(RSZ, 505, "Runtime: {:.2f}s", timer.elapsed());
   return result;
 }

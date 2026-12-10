@@ -6,9 +6,11 @@
 #include <algorithm>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
+#include "BufferSiteFinder.hh"
 #include "DelayEstimator.hh"
 #include "MoveCandidate.hh"
 #include "OptimizerTypes.hh"
@@ -97,13 +99,29 @@ sta::Pin* SplitLoadMtCandidate::bufferOutputPin(sta::Instance* buffer) const
 
 MoveResult SplitLoadMtCandidate::apply()
 {
+  // Sited like the serial move: declined when -pnr_aware finds no GCell.
+  const std::optional<BufferSiteFinder::Site> site
+      = siteNewCell(target().driver_pin,
+                    input_->drvr_loc,
+                    input_->buffer_cell,
+                    input_->load_pins);
+  if (!site) {
+    debugPrint(resizer_.logger(),
+               RSZ,
+               "split_load_move",
+               2,
+               "REJECT SplitLoadMove {}: no site for the buffer",
+               resizer_.network()->pathName(target().driver_pin));
+    return rejectedMove();
+  }
+
   // The insertion takes a mutable load list, so it works on a copy.
   sta::PinSeq load_pins = input_->load_pins;
   sta::Instance* buffer
       = resizer_.insertBufferBeforeLoads(input_->drvr_net,
                                          &load_pins,
                                          input_->buffer_cell,
-                                         &input_->drvr_loc,
+                                         &site->location,
                                          "split",
                                          nullptr,
                                          odb::dbNameUniquifyType::IF_NEEDED);
@@ -125,6 +143,11 @@ MoveResult SplitLoadMtCandidate::apply()
              resizer_.network()->pathName(target().driver_pin),
              resizer_.network()->pathName(buffer));
 
+  reportSitedCell(
+      buffer,
+      "splitting net "
+          + std::string(resizer_.network()->pathName(input_->drvr_net)),
+      *site);
   // The new buffer takes the target slew of its load, and both nets drop
   // their stale parasitics.  The resize keeps the instance pins.
   sta::Pin* buffer_output = bufferOutputPin(buffer);

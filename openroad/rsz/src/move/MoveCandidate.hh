@@ -5,10 +5,13 @@
 
 #include <algorithm>
 #include <optional>
+#include <string>
 #include <type_traits>
 #include <vector>
 
+#include "BufferSiteFinder.hh"
 #include "OptimizerTypes.hh"
+#include "odb/geom.h"
 #include "rsz/Resizer.hh"
 
 namespace rsz {
@@ -85,6 +88,23 @@ class MoveCandidate
   // gain) and rejects it once the gain is gone.
   void chargeCellSwapSideCosts(const DelayEstimate& delay_est,
                                Estimate& estimate) const;
+
+  // Where -pnr_aware puts a cell this move adds between `drvr_pin` and
+  // `loads`, near `desired`; see BufferSiteFinder::siteNewCell(). Nothing when
+  // no site qualifies and the move should be declined.
+  std::optional<BufferSiteFinder::Site> siteNewCell(
+      const sta::Pin* drvr_pin,
+      const odb::Point& desired,
+      sta::LibertyCell* cell,
+      const sta::PinSeq& loads) const;
+  // One -pnr_aware level-1 line for a cell placed with siteNewCell(): `why` it
+  // was added, where it stands, and the numbers its site was judged on.
+  void reportSitedCell(sta::Instance* inst,
+                       const std::string& why,
+                       const BufferSiteFinder::Site& site) const;
+  // Whether -pnr_aware lets `inst` become `cell` where it stands; see
+  // BufferSiteFinder::upsizeFits().
+  bool upsizeFits(sta::Instance* inst, sta::LibertyCell* cell) const;
 
   // === Candidate identity ===================================================
   Resizer& resizer_;

@@ -5,17 +5,24 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
+#include "BufferSiteFinder.hh"
 #include "OptimizerTypes.hh"
 #include "SequentialTimingEstimator.hh"
 #include "db_sta/dbNetwork.hh"
+#include "odb/db.h"
+#include "odb/geom.h"
 #include "rsz/Resizer.hh"
 #include "sta/Liberty.hh"
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
+#include "utl/Logger.h"
 
 namespace rsz {
+
+using utl::RSZ;
 
 MoveCandidate::MoveCandidate(Resizer& resizer, const Target& target)
     : resizer_(resizer), target_(target)
@@ -99,6 +106,70 @@ MoveResult MoveCandidate::rejectedMove() const
       .type = type(),
       .touched_instances = {},
   };
+}
+
+std::optional<BufferSiteFinder::Site> MoveCandidate::siteNewCell(
+    const sta::Pin* drvr_pin,
+    const odb::Point& desired,
+    sta::LibertyCell* cell,
+    const sta::PinSeq& loads) const
+{
+  sta::dbNetwork* network = resizer_.dbNetwork();
+  BufferSiteFinder& finder = resizer_.bufferSiteFinder();
+  // Once globally routed the cell stays between the driver and the load
+  // nearest it, under a ceiling set by the mean congestion between the driver
+  // and every load.
+  std::optional<BufferSiteFinder::DriverLoadBoxes> boxes;
+  if (finder.congestionAware()) {
+    std::vector<odb::Point> load_locs;
+    load_locs.reserve(loads.size());
+    for (const sta::Pin* load : loads) {
+      load_locs.push_back(network->location(load));
+    }
+    boxes = BufferSiteFinder::driverLoadBoxes(network->location(drvr_pin),
+                                              load_locs);
+  }
+  return finder.siteNewCell(desired, network->staToDb(cell), boxes);
+}
+
+void MoveCandidate::reportSitedCell(sta::Instance* inst,
+                                    const std::string& why,
+                                    const BufferSiteFinder::Site& site) const
+{
+  if (!resizer_.pnrAware()) {
+    return;
+  }
+  odb::dbInst* db_inst = resizer_.dbNetwork()->staToDb(inst);
+  odb::dbBlock* block = resizer_.block();
+  if (db_inst == nullptr || block == nullptr) {
+    return;
+  }
+  const odb::Point loc = db_inst->getLocation();
+  debugPrint(resizer_.logger(),
+             RSZ,
+             "pnr_aware",
+             1,
+             "insert {} {} {} at ({:.2f}, {:.2f}), congestion {:.2f}, "
+             "density {:.2f}{}",
+             db_inst->getName(),
+             db_inst->getMaster()->getName(),
+             why,
+             block->dbuToMicrons(loc.x()),
+             block->dbuToMicrons(loc.y()),
+             site.congestion,
+             site.density,
+             loc == site.location ? "" : " (moved after siting)");
+}
+
+bool MoveCandidate::upsizeFits(sta::Instance* inst,
+                               sta::LibertyCell* cell) const
+{
+  if (!resizer_.pnrAware()) {
+    return true;
+  }
+  sta::dbNetwork* network = resizer_.dbNetwork();
+  return resizer_.bufferSiteFinder().upsizeFits(network->staToDb(inst),
+                                                network->staToDb(cell));
 }
 
 std::vector<const sta::Pin*> MoveCandidate::faninSidePins(
