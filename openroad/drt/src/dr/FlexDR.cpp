@@ -1747,8 +1747,8 @@ void FlexDR::end(bool done)
   }
 }
 
-std::vector<FlexDR::SearchRepairArgs> strategy(const frUInt4 shapeCost,
-                                               const frUInt4 markerCost)
+std::vector<FlexDR::SearchRepairArgs> FlexDR::strategy(const frUInt4 shapeCost,
+                                                       const frUInt4 markerCost)
 {
   // clang-format off
   return {
@@ -1819,6 +1819,23 @@ std::vector<FlexDR::SearchRepairArgs> strategy(const frUInt4 shapeCost,
     {7, -6, 64, 64 * shapeCost, 16 * markerCost, 100 * shapeCost, 0.999, RipUpMode::DRC    , false}  // 64
   };
   // clang-format on
+}
+
+bool FlexDR::hasUnidirRoutingLayer(const frTechObject* tech,
+                                   const frLayerNum bottom_layer,
+                                   const frLayerNum top_layer)
+{
+  if (tech == nullptr) {
+    return false;
+  }
+  for (const auto& layer : tech->getLayers()) {
+    const frLayerNum lNum = layer->getLayerNum();
+    if (layer->getType() == dbTechLayerType::ROUTING && lNum >= bottom_layer
+        && lNum <= top_layer && layer->isUnidirectional()) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void addRectToPolySet(gtl::polygon_90_set_data<frCoord>& polySet,
@@ -2198,33 +2215,47 @@ int FlexDR::main()
       break;
     }
   }
-  const auto search_repair_args
-      = strategy(router_cfg_->ROUTESHAPECOST, router_cfg_->MARKERCOST);
+  const bool adaptive_enabled = (num_db_markers == 0);
+  const bool has_unidir_layer
+      = adaptive_enabled
+        && hasUnidirRoutingLayer(getTech(),
+                                 router_cfg_->BOTTOM_ROUTING_LAYER,
+                                 router_cfg_->TOP_ROUTING_LAYER);
+  flow_state_machine_->configure(router_cfg_->ROUTESHAPECOST,
+                                 router_cfg_->MARKERCOST,
+                                 has_unidir_layer,
+                                 adaptive_enabled);
+
   // iter_ may start > 0 when resuming from imported DRC markers; index the
   // strategy table by iter_ so the per-iteration parameters stay aligned.
-  while (iter_ >= 0 && iter_ < static_cast<int>(search_repair_args.size())) {
-    if (iter_ > router_cfg_->END_ITERATION) {
+  while (iter_ >= 0 && iter_ <= router_cfg_->END_ITERATION
+         && iter_ < flow_state_machine_->maxIterations()) {
+    const int pre_drvs = getDesign()->getTopBlock()->getNumMarkers();
+    auto next_args = flow_state_machine_->nextArgs(iter_, pre_drvs, logger_);
+    if (!next_args.has_value()) {
       break;
     }
-    auto args = search_repair_args[iter_];
-    int clipSize = args.size;
+    const SearchRepairArgs recorded_args = *next_args;
+    SearchRepairArgs args = *next_args;
     if (args.ripupMode != RipUpMode::ALL) {
       if (increaseClipsize_) {
         clipSizeInc_ += 2;
       } else {
         clipSizeInc_ = std::max((float) 0, clipSizeInc_ - 0.2f);
       }
-      clipSize += std::min(router_cfg_->MAX_CLIPSIZE_INCREASE,
-                           (int) round(clipSizeInc_));
+      args.size += std::min(router_cfg_->MAX_CLIPSIZE_INCREASE,
+                            (int) round(clipSizeInc_));
     }
-    args.size = clipSize;
     if (args.ripupMode == RipUpMode::ALL) {
       if (hasFixed || (incremental && iter_ <= 2)) {
         args.ripupMode = RipUpMode::INCR;
       }
     }
+    flow_state_machine_->logAppliedArgs(logger_, iter_, pre_drvs, args);
     searchRepair(args);
-    if (getDesign()->getTopBlock()->getNumMarkers() == 0) {
+    const int post_drvs = getDesign()->getTopBlock()->getNumMarkers();
+    flow_state_machine_->recordIteration(iter_, recorded_args, post_drvs);
+    if (post_drvs == 0) {
       break;
     }
     if (logger_->debugCheck(DRT, "snapshot", 1)) {
