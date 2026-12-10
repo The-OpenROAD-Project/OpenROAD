@@ -11,10 +11,10 @@
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/synchronization/mutex.h"
-#include "syn/lir/Checksum.h"
 #include "syn/lir/ConstPool.h"
 #include "syn/lir/Ids.h"
 #include "syn/lir/OperatorSpec.h"
+#include "syn/utils/Checksum.h"
 
 namespace syn::lir {
 
