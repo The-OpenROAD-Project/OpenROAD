@@ -3278,15 +3278,18 @@ void IOPlacer::placePin(odb::dbBTerm* bterm,
     } else {
       edge = die_edge.pt0().y() == lb.y() ? Edge::bottom : Edge::top;
     }
-    // polygon die edges miss the intervals of earlier place_pin calls, so
-    // block the pins already on this edge, padded like getIntervalFromPin
+    // polygon die edges miss the intervals of earlier place_pin calls, and
+    // the edges of a rectangular die miss the pins placed by place_pins, so
+    // block those pins on this edge, padded like getIntervalFromPin
     const odb::Rect die_edge_rect(die_edge.pt0(), die_edge.pt1());
     for (odb::dbBTerm* placed_bterm : getBlock()->getBTerms()) {
       for (odb::dbBPin* bpin : placed_bterm->getBPins()) {
+        const odb::dbPlacementStatus status = bpin->getPlacementStatus();
+        const bool block_pin = edge == Edge::polygonEdge
+                                   ? status.isPlaced()
+                                   : status == odb::dbPlacementStatus::PLACED;
         for (odb::dbBox* box : bpin->getBoxes()) {
-          if (edge == Edge::polygonEdge && placed_bterm != bterm
-              && box->getTechLayer() == layer
-              && bpin->getPlacementStatus().isPlaced()
+          if (block_pin && placed_bterm != bterm && box->getTechLayer() == layer
               && die_edge_rect.intersects(box->getBox())) {
             const int pad = layer->getWidth();
             excludeInterval(Interval(edge,

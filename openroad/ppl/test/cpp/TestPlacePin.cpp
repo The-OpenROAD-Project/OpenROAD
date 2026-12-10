@@ -112,5 +112,31 @@ TEST_F(PlacePinTest, KeepsPinsOutOfCornerAvoidance)
   EXPECT_EQ(right->getBBox().xMax(), 20000 - 950);
 }
 
+TEST_F(PlacePinTest, AvoidsPinPlacedBefore)
+{
+  // Tracks every 200, from 200 to 19800.
+  track_grid_->addGridPatternX(200, 99, 200);
+
+  // A pin on the track at 1200, like the ones place_pins leaves, and a fixed
+  // pin on the track at 5000.
+  makeBTerm(block_,
+            "placed",
+            {.bpins = {{.layer_name = "M1",
+                        .rect = odb::Rect(1150, 0, 1250, 500),
+                        .status = odb::dbPlacementStatus::PLACED}}});
+  makeBTerm(block_,
+            "fixed",
+            {.bpins = {{.layer_name = "M1",
+                        .rect = odb::Rect(4950, 0, 5050, 500),
+                        .status = odb::dbPlacementStatus::FIRM}}});
+
+  // The placed pin is avoided. The free tracks on its two sides are as near,
+  // so the higher one is used.
+  EXPECT_EQ(placePin("on_placed", 1200)->getBBox().xCenter(), 1400);
+  // The fixed pin is an explicit user request, like this one, and is not
+  // avoided.
+  EXPECT_EQ(placePin("on_fixed", 5000)->getBBox().xCenter(), 5000);
+}
+
 }  // namespace
 }  // namespace ppl
