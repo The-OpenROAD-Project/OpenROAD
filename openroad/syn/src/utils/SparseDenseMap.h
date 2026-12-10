@@ -93,9 +93,9 @@ class SparseDenseMap
   // Converts between sparse and dense storage and trims excess capacity.
   void repack(size_type total_keys);
   // Rebuilds storage for `new_total_keys` surviving keys after compaction.
-  // `old_of_new(new_key)` returns the old key mapped to `new_key`;
-  // `new_of_old(old_key)` returns the new key or std::nullopt if removed.
-  // Surviving keys must map injectively into [0, new_total_keys).
+  // `old_of_new(new_key)` and `new_of_old(old_key)` must be mutual inverses
+  // (a bijection between surviving old keys and [0, new_total_keys), with
+  // removed old keys mapping to std::nullopt).
   template <typename OldOfNew, typename NewOfOld>
   void remap(size_type new_total_keys,
              OldOfNew&& old_of_new,
@@ -475,7 +475,7 @@ inline void SparseDenseMap<Key, Value>::remapFromDense(size_type new_total_keys,
       const size_type old_idx
           = static_cast<size_type>(old_of_new(static_cast<Key>(i)));
       if (old_idx < dense_size) {
-        next[i] = dense_[old_idx];
+        next[i] = std::move(dense_[old_idx]);
       }
     }
     dense_ = std::move(next);
@@ -488,7 +488,7 @@ inline void SparseDenseMap<Key, Value>::remapFromDense(size_type new_total_keys,
     const size_type old_idx
         = static_cast<size_type>(old_of_new(static_cast<Key>(i)));
     if (old_idx < dense_size && !(dense_[old_idx] == empty_val)) {
-      next.emplace(static_cast<Key>(i), dense_[old_idx]);
+      next.emplace(static_cast<Key>(i), std::move(dense_[old_idx]));
     }
   }
   sparse_ = std::move(next);
