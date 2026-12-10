@@ -30,12 +30,20 @@
 #include "utl/unique_name.h"
 #include "zero_slack_strategy.h"
 
+// Without explicit main the main from ABC is picked over gtest's one
+int main(int argc, char** argv)
+{
+  testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}
+
 // Headers have duplicate declarations so we include
 // a forward one to get at this function without angering
 // gcc.
 namespace abc {
 void* Abc_FrameReadLibGen();
-}
+void Abc_FrameSetLibGen(void* library);
+}  // namespace abc
 
 namespace rmp {
 
@@ -124,6 +132,107 @@ class AbcTest : public tst::Fixture
 };
 
 }  // namespace
+
+TEST_F(AbcTest, OptimizationWithConstantsDoesNotCrashWithoutGlobalLibrary)
+{
+  using namespace std::string_literals;
+  LoadVerilog(kPrefix + "ties_driving_output.v"s, /*top=*/"top");
+
+  AbcLibraryFactory factory(&logger_);
+  factory.AddDbSta(sta_.get());
+  AbcLibrary abc_library = factory.Build();
+
+  sta::dbNetwork* network = sta_->getDbNetwork();
+  sta::InstanceSet cut_instances(network);
+  for (const char* name : {"tie_zero", "tie_one", "buffer"}) {
+    sta::Instance* instance = network->findInstance(name);
+    ASSERT_NE(instance, nullptr);
+    cut_instances.insert(instance);
+  }
+  sta::Net* input = network->findNet("clk");
+  sta::Net* zero = network->findNet("zero");
+  sta::Net* one = network->findNet("one");
+  sta::Net* output = network->findNet("out");
+  ASSERT_NE(input, nullptr);
+  ASSERT_NE(zero, nullptr);
+  ASSERT_NE(one, nullptr);
+  ASSERT_NE(output, nullptr);
+  LogicCut cut({input}, {zero, one, output}, std::move(cut_instances));
+  auto ntk = cut.BuildMappedAbcNetwork(abc_library, network, &logger_);
+
+  // Ensure that lib is null, this normally happens before the first call
+  // to DelayOptimizationStrategy::Optimize()
+  abc::Abc_FrameSetLibGen(nullptr);
+  DelayOptimizationStrategy strategy;
+  auto optimized = strategy.Optimize(ntk.get(), abc_library, &logger_);
+  ASSERT_NE(optimized, nullptr);
+}
+
+TEST_F(AbcTest, OptimizationDoesNotChangeTiePolarityDuringSubsequentCall)
+{
+  using namespace std::string_literals;
+  LoadVerilog(kPrefix + "ties_driving_output.v"s, /*top=*/"top");
+
+  AbcLibraryFactory factory(&logger_);
+  factory.AddDbSta(sta_.get());
+  AbcLibrary abc_library = factory.Build();
+  sta::dbNetwork* network = sta_->getDbNetwork();
+
+  // Process a cut without TIEs first. This in comparison to
+  // OptimizationWithConstantsDoesNotCrashWithoutGlobalLibrary
+  // wouldn't crash when issue with ABC library is not fixed
+  // and will allow us to continue to the second cut with ABC
+  // library installed
+  sta::Net* input = network->findNet("clk");
+  sta::Net* zero = network->findNet("zero");
+  sta::Net* one = network->findNet("one");
+  sta::Net* output = network->findNet("out");
+  ASSERT_NE(input, nullptr);
+  ASSERT_NE(zero, nullptr);
+  ASSERT_NE(one, nullptr);
+  ASSERT_NE(output, nullptr);
+  DelayOptimizationStrategy strategy;
+  sta::InstanceSet buffer_instances(network);
+  buffer_instances.insert(network->findInstance("buffer"));
+  LogicCut buffer_cut({input}, {output}, std::move(buffer_instances));
+  auto buffer_ntk
+      = buffer_cut.BuildMappedAbcNetwork(abc_library, network, &logger_);
+  auto optimized_buffer
+      = strategy.Optimize(buffer_ntk.get(), abc_library, &logger_);
+  ASSERT_NE(optimized_buffer, nullptr);
+
+  // Process a cut with TIEs. If ABC library issue is not fixed
+  // the library set previously will be used in Abc_NtkToLogic
+  // instead of the new one and this will result in
+  // a different constess check result in ABC
+  sta::InstanceSet cut_instances(network);
+  for (const char* name : {"tie_zero", "tie_one", "buffer"}) {
+    sta::Instance* instance = network->findInstance(name);
+    ASSERT_NE(instance, nullptr);
+    cut_instances.insert(instance);
+  }
+
+  LogicCut cut({input}, {zero, one, output}, std::move(cut_instances));
+  auto ntk = cut.BuildMappedAbcNetwork(abc_library, network, &logger_);
+
+  auto optimized = strategy.Optimize(ntk.get(), abc_library, &logger_);
+  ASSERT_NE(optimized, nullptr);
+  char zero_name[] = "zero";
+  auto* const zero_net = abc::Abc_NtkFindNet(optimized.get(), zero_name);
+  ASSERT_NE(zero_net, nullptr);
+  ASSERT_EQ(abc::Abc_ObjFaninNum(zero_net), 1);
+  auto* const zero_driver = abc::Abc_ObjFanin0(zero_net);
+  auto* const zero_gate = static_cast<abc::Mio_Gate_t*>(zero_driver->pData);
+  EXPECT_STREQ(abc::Mio_GateReadSop(zero_gate), " 0\n");
+
+  char one_name[] = "one";
+  auto* const one_net = abc::Abc_NtkFindNet(optimized.get(), one_name);
+  ASSERT_NE(one_net, nullptr);
+  ASSERT_EQ(abc::Abc_ObjFaninNum(one_net), 1);
+  auto* const one_driver = abc::Abc_ObjFanin0(one_net);
+  auto* const one_gate = static_cast<abc::Mio_Gate_t*>(one_driver->pData);
+  EXPECT_STREQ(abc::Mio_GateReadSop(one_gate), " 1\n");
+}
 
 TEST_F(AbcTest, InsertingMappedLogicAfterOptimizationCutDoesNotThrow)
 {
