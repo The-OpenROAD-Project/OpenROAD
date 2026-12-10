@@ -17,7 +17,6 @@
 #include "dbTechLayer.h"
 #include "dbVector.h"
 #include "odb/db.h"
-#include "spdlog/fmt/ostr.h"
 
 namespace odb {
 
@@ -275,7 +274,7 @@ dbIStream& operator>>(dbIStream& stream, _dbTechLayerAntennaRule& inrule)
 
 bool dbTechLayerAntennaRule::isValid() const
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  const _dbTechLayerAntennaRule* ant_rule = impl(this);
 
   return ((ant_rule->par_area_val_.ratio_ > 0)
           || (ant_rule->cum_area_val_.ratio_ > 0)
@@ -285,158 +284,158 @@ bool dbTechLayerAntennaRule::isValid() const
 
 bool dbTechLayerAntennaRule::hasAreaFactor() const
 {
-  auto ant_rule = (const _dbTechLayerAntennaRule*) this;
+  auto ant_rule = impl(this);
   return ant_rule->area_mult_.explicit_;
 }
 
 bool dbTechLayerAntennaRule::hasSideAreaFactor() const
 {
-  auto ant_rule = (const _dbTechLayerAntennaRule*) this;
+  auto ant_rule = impl(this);
   return ant_rule->sidearea_mult_.explicit_;
 }
 
 double dbTechLayerAntennaRule::getAreaFactor() const
 {
-  auto ant_rule = (const _dbTechLayerAntennaRule*) this;
+  auto ant_rule = impl(this);
   return ant_rule->area_mult_.factor_;
 }
 
 double dbTechLayerAntennaRule::getSideAreaFactor() const
 {
-  auto ant_rule = (const _dbTechLayerAntennaRule*) this;
+  auto ant_rule = impl(this);
   return ant_rule->sidearea_mult_.factor_;
 }
 
 bool dbTechLayerAntennaRule::isAreaFactorDiffUseOnly() const
 {
-  auto ant_rule = (const _dbTechLayerAntennaRule*) this;
+  auto ant_rule = impl(this);
   return ant_rule->area_mult_.diff_use_only_;
 }
 
 bool dbTechLayerAntennaRule::isSideAreaFactorDiffUseOnly() const
 {
-  auto ant_rule = (const _dbTechLayerAntennaRule*) this;
+  auto ant_rule = impl(this);
   return ant_rule->sidearea_mult_.diff_use_only_;
 }
 
 void dbTechLayerAntennaRule::setAreaFactor(double factor, bool diffuse)
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  _dbTechLayerAntennaRule* ant_rule = impl(this);
 
   ant_rule->area_mult_.setFactor(factor, diffuse);
 }
 
 void dbTechLayerAntennaRule::setSideAreaFactor(double factor, bool diffuse)
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  _dbTechLayerAntennaRule* ant_rule = impl(this);
 
   ant_rule->sidearea_mult_.setFactor(factor, diffuse);
 }
 
 double dbTechLayerAntennaRule::getPAR() const
 {
-  auto ant_rule = (const _dbTechLayerAntennaRule*) this;
+  auto ant_rule = impl(this);
   return ant_rule->par_area_val_.ratio_;
 }
 
 double dbTechLayerAntennaRule::getCAR() const
 {
-  auto ant_rule = (const _dbTechLayerAntennaRule*) this;
+  auto ant_rule = impl(this);
   return ant_rule->cum_area_val_.ratio_;
 }
 
 double dbTechLayerAntennaRule::getPSR() const
 {
-  auto ant_rule = (const _dbTechLayerAntennaRule*) this;
+  auto ant_rule = impl(this);
   return ant_rule->par_sidearea_val_.ratio_;
 }
 
 double dbTechLayerAntennaRule::getCSR() const
 {
-  auto ant_rule = (const _dbTechLayerAntennaRule*) this;
+  auto ant_rule = impl(this);
   return ant_rule->cum_sidearea_val_.ratio_;
 }
 
 dbTechLayerAntennaRule::pwl_pair dbTechLayerAntennaRule::getDiffPAR() const
 {
-  auto ant_rule = (const _dbTechLayerAntennaRule*) this;
+  auto ant_rule = impl(this);
   auto& rule = ant_rule->par_area_val_;
   return {.indices = rule.diff_idx_, .ratios = rule.diff_ratio_};
 }
 
 dbTechLayerAntennaRule::pwl_pair dbTechLayerAntennaRule::getDiffCAR() const
 {
-  auto ant_rule = (const _dbTechLayerAntennaRule*) this;
+  auto ant_rule = impl(this);
   auto& rule = ant_rule->cum_area_val_;
   return {.indices = rule.diff_idx_, .ratios = rule.diff_ratio_};
 }
 
 dbTechLayerAntennaRule::pwl_pair dbTechLayerAntennaRule::getDiffPSR() const
 {
-  auto ant_rule = (const _dbTechLayerAntennaRule*) this;
+  auto ant_rule = impl(this);
   auto& rule = ant_rule->par_sidearea_val_;
   return {.indices = rule.diff_idx_, .ratios = rule.diff_ratio_};
 }
 
 dbTechLayerAntennaRule::pwl_pair dbTechLayerAntennaRule::getDiffCSR() const
 {
-  auto ant_rule = (const _dbTechLayerAntennaRule*) this;
+  auto ant_rule = impl(this);
   auto& rule = ant_rule->cum_sidearea_val_;
   return {.indices = rule.diff_idx_, .ratios = rule.diff_ratio_};
 }
 
 void dbTechLayerAntennaRule::setPAR(double ratio)
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  _dbTechLayerAntennaRule* ant_rule = impl(this);
 
   ant_rule->par_area_val_.setRatio(ratio);
 }
 
 void dbTechLayerAntennaRule::setCAR(double ratio)
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  _dbTechLayerAntennaRule* ant_rule = impl(this);
 
   ant_rule->cum_area_val_.setRatio(ratio);
 }
 
 void dbTechLayerAntennaRule::setPSR(double ratio)
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  _dbTechLayerAntennaRule* ant_rule = impl(this);
 
   ant_rule->par_sidearea_val_.setRatio(ratio);
 }
 
 void dbTechLayerAntennaRule::setCSR(double ratio)
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  _dbTechLayerAntennaRule* ant_rule = impl(this);
 
   ant_rule->cum_sidearea_val_.setRatio(ratio);
 }
 
 void dbTechLayerAntennaRule::setDiffPAR(double ratio)
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  _dbTechLayerAntennaRule* ant_rule = impl(this);
 
   ant_rule->par_area_val_.setDiff(ratio);
 }
 
 void dbTechLayerAntennaRule::setDiffCAR(double ratio)
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  _dbTechLayerAntennaRule* ant_rule = impl(this);
 
   ant_rule->cum_area_val_.setDiff(ratio);
 }
 
 void dbTechLayerAntennaRule::setDiffPSR(double ratio)
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  _dbTechLayerAntennaRule* ant_rule = impl(this);
 
   ant_rule->par_sidearea_val_.setDiff(ratio);
 }
 
 void dbTechLayerAntennaRule::setDiffCSR(double ratio)
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  _dbTechLayerAntennaRule* ant_rule = impl(this);
 
   ant_rule->cum_sidearea_val_.setDiff(ratio);
 }
@@ -444,7 +443,7 @@ void dbTechLayerAntennaRule::setDiffCSR(double ratio)
 void dbTechLayerAntennaRule::setDiffPAR(const vector<double>& diff_idx,
                                         const vector<double>& ratios)
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  _dbTechLayerAntennaRule* ant_rule = impl(this);
 
   ant_rule->par_area_val_.setDiff(diff_idx, ratios);
 }
@@ -452,7 +451,7 @@ void dbTechLayerAntennaRule::setDiffPAR(const vector<double>& diff_idx,
 void dbTechLayerAntennaRule::setDiffCAR(const vector<double>& diff_idx,
                                         const vector<double>& ratios)
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  _dbTechLayerAntennaRule* ant_rule = impl(this);
 
   ant_rule->cum_area_val_.setDiff(diff_idx, ratios);
 }
@@ -460,7 +459,7 @@ void dbTechLayerAntennaRule::setDiffCAR(const vector<double>& diff_idx,
 void dbTechLayerAntennaRule::setDiffPSR(const vector<double>& diff_idx,
                                         const vector<double>& ratios)
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  _dbTechLayerAntennaRule* ant_rule = impl(this);
 
   ant_rule->par_sidearea_val_.setDiff(diff_idx, ratios);
 }
@@ -468,46 +467,46 @@ void dbTechLayerAntennaRule::setDiffPSR(const vector<double>& diff_idx,
 void dbTechLayerAntennaRule::setDiffCSR(const vector<double>& diff_idx,
                                         const vector<double>& ratios)
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  _dbTechLayerAntennaRule* ant_rule = impl(this);
 
   ant_rule->cum_sidearea_val_.setDiff(diff_idx, ratios);
 }
 
-dbTechLayerAntennaRule* dbTechLayerAntennaRule::getAntennaRule(dbTech* _tech,
+dbTechLayerAntennaRule* dbTechLayerAntennaRule::getAntennaRule(dbTech* inly,
                                                                uint32_t dbid)
 {
-  _dbTech* tech = (_dbTech*) _tech;
-  return (dbTechLayerAntennaRule*) tech->antenna_rule_tbl_->getPtr(dbid);
+  _dbTech* tech = impl(inly);
+  return pub(tech->antenna_rule_tbl_->getPtr(dbid));
 }
 
 bool dbTechLayerAntennaRule::hasAntennaCumRoutingPlusCut() const
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  const _dbTechLayerAntennaRule* ant_rule = impl(this);
   return ant_rule->has_antenna_cumroutingpluscut_;
 }
 
 void dbTechLayerAntennaRule::setAntennaCumRoutingPlusCut(bool value)
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  _dbTechLayerAntennaRule* ant_rule = impl(this);
   ant_rule->has_antenna_cumroutingpluscut_ = value;
 }
 
 double dbTechLayerAntennaRule::getGatePlusDiffFactor() const
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  const _dbTechLayerAntennaRule* ant_rule = impl(this);
   return ant_rule->gate_plus_diff_val_.ratio_;
 }
 
 void dbTechLayerAntennaRule::setGatePlusDiffFactor(double factor)
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  _dbTechLayerAntennaRule* ant_rule = impl(this);
   ant_rule->gate_plus_diff_val_.ratio_ = factor;
 }
 
 dbTechLayerAntennaRule::pwl_pair dbTechLayerAntennaRule::getGatePlusDiffPWL()
     const
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  const _dbTechLayerAntennaRule* ant_rule = impl(this);
   auto& rule = ant_rule->gate_plus_diff_val_;
   return {.indices = rule.diff_idx_, .ratios = rule.diff_ratio_};
 }
@@ -516,26 +515,26 @@ void dbTechLayerAntennaRule::setGatePlusDiffPWL(
     const std::vector<double>& diff_idx,
     const std::vector<double>& ratios)
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  _dbTechLayerAntennaRule* ant_rule = impl(this);
   ant_rule->gate_plus_diff_val_.setDiff(diff_idx, ratios);
 }
 
 double dbTechLayerAntennaRule::getAreaMinusDiffFactor() const
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  const _dbTechLayerAntennaRule* ant_rule = impl(this);
   return ant_rule->area_minus_diff_factor_;
 }
 
 void dbTechLayerAntennaRule::setAreaMinusDiffFactor(double factor)
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  _dbTechLayerAntennaRule* ant_rule = impl(this);
   ant_rule->area_minus_diff_factor_ = factor;
 }
 
 dbTechLayerAntennaRule::pwl_pair dbTechLayerAntennaRule::getAreaDiffReduce()
     const
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  const _dbTechLayerAntennaRule* ant_rule = impl(this);
   auto& rule = ant_rule->area_diff_reduce_val_;
   return {.indices = rule.diff_idx_, .ratios = rule.diff_ratio_};
 }
@@ -544,7 +543,7 @@ void dbTechLayerAntennaRule::setAreaDiffReduce(
     const std::vector<double>& areas,
     const std::vector<double>& factors)
 {
-  _dbTechLayerAntennaRule* ant_rule = (_dbTechLayerAntennaRule*) this;
+  _dbTechLayerAntennaRule* ant_rule = impl(this);
   ant_rule->area_diff_reduce_val_.setDiff(areas, factors);
 }
 
@@ -676,26 +675,26 @@ dbIStream& operator>>(dbIStream& stream, _dbTechAntennaPinModel& inmod)
 
 void dbTechAntennaPinModel::addGateAreaEntry(double inval, dbTechLayer* refly)
 {
-  _dbTechAntennaPinModel* xmod = (_dbTechAntennaPinModel*) this;
+  _dbTechAntennaPinModel* xmod = impl(this);
   _dbTechAntennaAreaElement::create(xmod->gate_area_, inval, refly);
 }
 
 void dbTechAntennaPinModel::addMaxAreaCAREntry(double inval, dbTechLayer* refly)
 {
-  _dbTechAntennaPinModel* xmod = (_dbTechAntennaPinModel*) this;
+  _dbTechAntennaPinModel* xmod = impl(this);
   _dbTechAntennaAreaElement::create(xmod->max_area_car_, inval, refly);
 }
 
 void dbTechAntennaPinModel::addMaxSideAreaCAREntry(double inval,
                                                    dbTechLayer* refly)
 {
-  _dbTechAntennaPinModel* xmod = (_dbTechAntennaPinModel*) this;
+  _dbTechAntennaPinModel* xmod = impl(this);
   _dbTechAntennaAreaElement::create(xmod->max_sidearea_car_, inval, refly);
 }
 
 void dbTechAntennaPinModel::addMaxCutCAREntry(double inval, dbTechLayer* refly)
 {
-  _dbTechAntennaPinModel* xmod = (_dbTechAntennaPinModel*) this;
+  _dbTechAntennaPinModel* xmod = impl(this);
   _dbTechAntennaAreaElement::create(xmod->max_cut_car_, inval, refly);
 }
 
@@ -709,63 +708,63 @@ void _dbTechAntennaPinModel::getAntennaValues(
     dbTechLayer* layer = nullptr;
     dbId<_dbTechLayer> layerId = elem->getLayerId();
     if (layerId.isValid() && tech != nullptr) {
-      layer = (dbTechLayer*) tech->layer_tbl_->getPtr(layerId);
+      layer = pub(tech->layer_tbl_->getPtr(layerId));
     }
     result.emplace_back(elem->getArea(), layer);
   }
 }
 
 void dbTechAntennaPinModel::getGateArea(
-    std::vector<std::pair<double, dbTechLayer*>>& data)
+    std::vector<std::pair<double, dbTechLayer*>>& data) const
 {
-  _dbTechAntennaPinModel* xmod = (_dbTechAntennaPinModel*) this;
-  _dbMaster* master = (_dbMaster*) xmod->getOwner();
-  _dbTech* tech = ((_dbLib*) master->getOwner())->getTech();
+  const _dbTechAntennaPinModel* xmod = impl(this);
+  _dbMaster* master = static_cast<_dbMaster*>(xmod->getOwner());
+  _dbTech* tech = (static_cast<_dbLib*>(master->getOwner()))->getTech();
   _dbTechAntennaPinModel::getAntennaValues(tech, xmod->gate_area_, data);
 }
 
 void dbTechAntennaPinModel::getMaxAreaCAR(
-    std::vector<std::pair<double, dbTechLayer*>>& data)
+    std::vector<std::pair<double, dbTechLayer*>>& data) const
 {
-  _dbTechAntennaPinModel* xmod = (_dbTechAntennaPinModel*) this;
-  _dbMaster* master = (_dbMaster*) xmod->getOwner();
-  _dbTech* tech = ((_dbLib*) master->getOwner())->getTech();
+  const _dbTechAntennaPinModel* xmod = impl(this);
+  _dbMaster* master = static_cast<_dbMaster*>(xmod->getOwner());
+  _dbTech* tech = (static_cast<_dbLib*>(master->getOwner()))->getTech();
   _dbTechAntennaPinModel::getAntennaValues(tech, xmod->max_area_car_, data);
 }
 
 void dbTechAntennaPinModel::getMaxSideAreaCAR(
-    std::vector<std::pair<double, dbTechLayer*>>& data)
+    std::vector<std::pair<double, dbTechLayer*>>& data) const
 {
-  _dbTechAntennaPinModel* xmod = (_dbTechAntennaPinModel*) this;
-  _dbMaster* master = (_dbMaster*) xmod->getOwner();
-  _dbTech* tech = ((_dbLib*) master->getOwner())->getTech();
+  const _dbTechAntennaPinModel* xmod = impl(this);
+  _dbMaster* master = static_cast<_dbMaster*>(xmod->getOwner());
+  _dbTech* tech = (static_cast<_dbLib*>(master->getOwner()))->getTech();
   _dbTechAntennaPinModel::getAntennaValues(tech, xmod->max_sidearea_car_, data);
 }
 
 void dbTechAntennaPinModel::getMaxCutCAR(
-    std::vector<std::pair<double, dbTechLayer*>>& data)
+    std::vector<std::pair<double, dbTechLayer*>>& data) const
 {
-  _dbTechAntennaPinModel* xmod = (_dbTechAntennaPinModel*) this;
-  _dbMaster* master = (_dbMaster*) xmod->getOwner();
-  _dbTech* tech = ((_dbLib*) master->getOwner())->getTech();
+  const _dbTechAntennaPinModel* xmod = impl(this);
+  _dbMaster* master = static_cast<_dbMaster*>(xmod->getOwner());
+  _dbTech* tech = (static_cast<_dbLib*>(master->getOwner()))->getTech();
   _dbTechAntennaPinModel::getAntennaValues(tech, xmod->max_cut_car_, data);
 }
 
 dbTechAntennaPinModel* dbTechAntennaPinModel::getAntennaPinModel(
-    dbMaster* _master,
+    dbMaster* master,
     uint32_t dbid)
 {
-  _dbMaster* master = (_dbMaster*) _master;
-  return (dbTechAntennaPinModel*) master->antenna_pin_model_tbl_->getPtr(dbid);
+  _dbMaster* master_impl = impl(master);
+  return pub(master_impl->antenna_pin_model_tbl_->getPtr(dbid));
 }
 
-void _dbTechLayerAntennaRule::collectMemInfo(MemInfo& info)
+void _dbTechLayerAntennaRule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
 }
 
-void _dbTechAntennaPinModel::collectMemInfo(MemInfo& info)
+void _dbTechAntennaPinModel::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);

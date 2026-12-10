@@ -3,6 +3,8 @@
 
 #include "dbNet.h"
 
+#include <fmt/format.h>
+
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
@@ -20,20 +22,20 @@
 #include "boost/container/small_vector.hpp"
 #include "dbBPin.h"
 #include "dbBTerm.h"
-#include "dbBTermItr.h"
+#include "dbBTermItr.h"  // IWYU pragma: keep
 #include "dbBlock.h"
 #include "dbCCSeg.h"
 #include "dbCCSegItr.h"
 #include "dbCapNode.h"
-#include "dbCapNodeItr.h"
+#include "dbCapNodeItr.h"  // IWYU pragma: keep
 #include "dbCommon.h"
 #include "dbCore.h"
 #include "dbDatabase.h"
 #include "dbGroup.h"
 #include "dbGuide.h"
-#include "dbGuideItr.h"
+#include "dbGuideItr.h"  // IWYU pragma: keep
 #include "dbITerm.h"
-#include "dbITermItr.h"
+#include "dbITermItr.h"  // IWYU pragma: keep
 #include "dbInsertBuffer.h"
 #include "dbInst.h"
 #include "dbJournal.h"
@@ -42,11 +44,11 @@
 #include "dbModNet.h"
 #include "dbModule.h"
 #include "dbNetTrack.h"
-#include "dbNetTrackItr.h"
+#include "dbNetTrackItr.h"  // IWYU pragma: keep
 #include "dbRSeg.h"
-#include "dbRSegItr.h"
+#include "dbRSegItr.h"  // IWYU pragma: keep
 #include "dbSWire.h"
-#include "dbSWireItr.h"
+#include "dbSWireItr.h"  // IWYU pragma: keep
 #include "dbTable.h"
 #include "dbTech.h"
 #include "dbTechNonDefaultRule.h"
@@ -111,8 +113,8 @@ _dbNet::_dbNet(_dbDatabase* db)
   flags_.extracted = 0;
   flags_.rc_graph = 0;
   flags_.unused = 0;
-  flags_.set_io = 0;
-  flags_.io = 0;
+  flags_.unused5 = 0;
+  flags_.unused6 = 0;
   flags_.dont_touch = 0;
   flags_.fixed_bump = 0;
   flags_.source = dbSourceType::NONE;
@@ -132,13 +134,13 @@ _dbNet::_dbNet(_dbDatabase* db)
 _dbNet::~_dbNet()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 }
 
 dbOStream& operator<<(dbOStream& stream, const _dbNet& net)
 {
-  uint32_t* bit_field = (uint32_t*) &net.flags_;
+  const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&net.flags_);
   stream << *bit_field;
   stream << net.name_;
   stream << net.gndc_calibration_factor_;
@@ -164,7 +166,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbNet& net)
 
 dbIStream& operator>>(dbIStream& stream, _dbNet& net)
 {
-  uint32_t* bit_field = (uint32_t*) &net.flags_;
+  uint32_t* bit_field = reinterpret_cast<uint32_t*>(&net.flags_);
   stream >> *bit_field;
   stream >> net.name_;
   stream >> net.gndc_calibration_factor_;
@@ -240,14 +242,6 @@ bool _dbNet::operator==(const _dbNet& rhs) const
   }
 
   if (flags_.rc_graph != rhs.flags_.rc_graph) {
-    return false;
-  }
-
-  if (flags_.set_io != rhs.flags_.set_io) {
-    return false;
-  }
-
-  if (flags_.io != rhs.flags_.io) {
     return false;
   }
 
@@ -361,23 +355,23 @@ bool _dbNet::operator==(const _dbNet& rhs) const
 
 std::string dbNet::getName() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->name_;
 }
 
 const char* dbNet::getConstName() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->name_;
 }
 
-void dbNet::printNetName(FILE* fp, bool idFlag, bool newLine)
+void dbNet::printNetName(FILE* fp, bool idFlag, bool newLine) const
 {
   if (idFlag) {
     fprintf(fp, " %d", getId());
   }
 
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   fprintf(fp, " %s", net->name_);
 
   if (newLine) {
@@ -387,8 +381,8 @@ void dbNet::printNetName(FILE* fp, bool idFlag, bool newLine)
 
 bool dbNet::rename(const char* name)
 {
-  _dbNet* net = (_dbNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
 
   if (block->net_hash_.hasMember(name)) {
     return false;
@@ -407,18 +401,18 @@ bool dbNet::rename(const char* name)
   }
 
   block->net_hash_.remove(net);
-  free((void*) net->name_);
+  free(net->name_);
   net->name_ = safe_strdup(name);
   block->net_hash_.insert(net);
 
   return true;
 }
 
-void dbNet::swapNetNames(dbNet* source, bool ok_to_journal)
+void dbNet::swapNetNames(dbNet* source, bool journal)
 {
-  _dbNet* dest_net = (_dbNet*) this;
-  _dbNet* source_net = (_dbNet*) source;
-  _dbBlock* block = (_dbBlock*) source_net->getOwner();
+  _dbNet* dest_net = impl(this);
+  _dbNet* source_net = impl(source);
+  _dbBlock* block = static_cast<_dbBlock*>(source_net->getOwner());
 
   char* dest_name_ptr = dest_net->name_;
   char* source_name_ptr = source_net->name_;
@@ -432,17 +426,16 @@ void dbNet::swapNetNames(dbNet* source, bool ok_to_journal)
              dest_net->getDebugName());
 
   // allow undo..
-  if (block->journal_ && ok_to_journal) {
-    block->journal_->beginAction(dbJournal::kSwapObject);
-    // a name
-    block->journal_->pushParam(dbNameObj);
-    // the type of name swap
-    block->journal_->pushParam(dbNetObj);
-    // stash the source and dest in that order,
-    // let undo reorder
-    block->journal_->pushParam(source_net->getId());
-    block->journal_->pushParam(dest_net->getId());
-    block->journal_->endAction();
+  if (block->journal_ && journal) {
+    block->journal_->record(dbJournal::kSwapObject,
+                            // a name
+                            dbNameObj,
+                            // the type of name swap
+                            dbNetObj,
+                            // stash the source and dest in that order,
+                            // let undo reorder
+                            source_net->getId(),
+                            dest_net->getId());
   }
 
   block->net_hash_.remove(dest_net);
@@ -456,110 +449,110 @@ void dbNet::swapNetNames(dbNet* source, bool ok_to_journal)
   block->net_hash_.insert(source_net);
 }
 
-bool dbNet::isRCDisconnected()
+bool dbNet::isRCDisconnected() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->flags_.rc_disconnected == 1;
 }
 
 void dbNet::setRCDisconnected(bool value)
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
   net->flags_.rc_disconnected = value;
 }
 
-int dbNet::getWeight()
+int dbNet::getWeight() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->weight_;
 }
 
 void dbNet::setWeight(int weight)
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
   net->weight_ = weight;
 }
 
-dbSourceType dbNet::getSourceType()
+dbSourceType dbNet::getSourceType() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   dbSourceType t(net->flags_.source);
   return t;
 }
 
 void dbNet::setSourceType(dbSourceType type)
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
   net->flags_.source = type;
 }
 
-int dbNet::getXTalkClass()
+int dbNet::getXTalkClass() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->xtalk_;
 }
 
 void dbNet::setXTalkClass(int value)
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
   net->xtalk_ = value;
 }
 
-float dbNet::getCcAdjustFactor()
+float dbNet::getCcAdjustFactor() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->cc_adjust_factor_;
 }
 
 void dbNet::setCcAdjustFactor(float factor)
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
   net->cc_adjust_factor_ = factor;
 }
 
-uint32_t dbNet::getCcAdjustOrder()
+uint32_t dbNet::getCcAdjustOrder() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->cc_adjust_order_;
 }
 
 void dbNet::setCcAdjustOrder(uint32_t order)
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
   net->cc_adjust_order_ = order;
 }
 
 void dbNet::setDrivingITerm(const dbITerm* iterm)
 {
-  _dbNet* net = (_dbNet*) this;
-  net->driving_iterm_ = (iterm) ? iterm->getId() : 0;
+  _dbNet* net = impl(this);
+  net->driving_iterm_ = iterm ? iterm->getId() : 0;
 }
 
 dbITerm* dbNet::getDrivingITerm() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   if (net->driving_iterm_ <= 0) {
     return nullptr;
   }
   return dbITerm::getITerm(getBlock(), net->driving_iterm_);
 }
 
-bool dbNet::hasFixedBump()
+bool dbNet::hasFixedBump() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->flags_.fixed_bump == 1;
 }
 
 void dbNet::setFixedBump(bool value)
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
   net->flags_.fixed_bump = value;
 }
 
 void dbNet::setWireType(dbWireType wire_type)
 {
-  _dbNet* net = (_dbNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
   uint32_t prev_flags = flagsToUInt(net);
   net->flags_.wire_type = wire_type.getValue();
 
@@ -579,20 +572,20 @@ void dbNet::setWireType(dbWireType wire_type)
 
 dbWireType dbNet::getWireType() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return dbWireType(net->flags_.wire_type);
 }
 
 dbSigType dbNet::getSigType() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return dbSigType(net->flags_.sig_type);
 }
 
 void dbNet::setSigType(dbSigType sig_type)
 {
-  _dbNet* net = (_dbNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
   uint32_t prev_flags = flagsToUInt(net);
   net->flags_.sig_type = sig_type.getValue();
 
@@ -610,69 +603,69 @@ void dbNet::setSigType(dbSigType sig_type)
   }
 }
 
-float dbNet::getGndcCalibFactor()
+float dbNet::getGndcCalibFactor() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->gndc_calibration_factor_;
 }
 
 void dbNet::setGndcCalibFactor(float gndcCalib)
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
   net->gndc_calibration_factor_ = gndcCalib;
 }
 
-float dbNet::getRefCc()
+float dbNet::getRefCc() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->ref_cc_;
 }
 
 void dbNet::setRefCc(float cap)
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
   net->ref_cc_ = cap;
 }
 
-float dbNet::getCcCalibFactor()
+float dbNet::getCcCalibFactor() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->cc_calibration_factor_;
 }
 
 void dbNet::setCcCalibFactor(float ccCalib)
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
   net->cc_calibration_factor_ = ccCalib;
 }
 
-float dbNet::getDbCc()
+float dbNet::getDbCc() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->db_cc_;
 }
 
 void dbNet::setDbCc(float cap)
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
   net->db_cc_ = cap;
 }
 
 void dbNet::addDbCc(float cap)
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
   net->db_cc_ += cap;
 }
 
-float dbNet::getCcMatchRatio()
+float dbNet::getCcMatchRatio() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->cc_match_ratio_;
 }
 
 void dbNet::setCcMatchRatio(float ratio)
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
   net->cc_match_ratio_ = ratio;
 }
 
@@ -700,12 +693,12 @@ void dbNet::calibrateCouplingCap()
   calibrateCouplingCap(-1);
 }
 
-uint32_t dbNet::getRSegCount()
+uint32_t dbNet::getRSegCount() const
 {
   return getRSegs().size();
 }
 
-uint32_t dbNet::maxInternalCapNum()
+uint32_t dbNet::maxInternalCapNum() const
 {
   uint32_t max_n = 0;
   for (dbCapNode* capn : getCapNodes()) {
@@ -732,12 +725,12 @@ void dbNet::collapseInternalCapNum(FILE* cap_node_map)
   }
 }
 
-uint32_t dbNet::getCapNodeCount()
+uint32_t dbNet::getCapNodeCount() const
 {
   return getCapNodes().size();
 }
 
-uint32_t dbNet::getCcCount()
+uint32_t dbNet::getCcCount() const
 {
   uint32_t count = 0;
   for (dbCapNode* node : getCapNodes()) {
@@ -762,7 +755,7 @@ bool dbNet::adjustCC(uint32_t adjOrder,
                      std::vector<dbCCSeg*>& adjustedCC,
                      std::vector<dbNet*>& halonets)
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
   if (net->cc_adjust_factor_ > 0) {
     getImpl()->getLogger()->warn(
         utl::ODB,
@@ -794,7 +787,7 @@ bool dbNet::adjustCC(uint32_t adjOrder,
 void dbNet::undoAdjustedCC(std::vector<dbCCSeg*>& adjustedCC,
                            std::vector<dbNet*>& halonets)
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
   if (net->cc_adjust_factor_ < 0) {
     return;
   }
@@ -812,7 +805,9 @@ void dbNet::adjustNetGndCap(uint32_t corner, float factor)
   if (factor == 1.0) {
     return;
   }
-  bool foreign = ((dbBlock*) getImpl()->getOwner())->getExtControl()->_foreign;
+  bool foreign = (static_cast<dbBlock*>(getImpl()->getOwner()))
+                     ->getExtControl()
+                     ->_foreign;
   if (foreign) {
     for (dbCapNode* node : getCapNodes()) {
       node->adjustCapacitance(factor, corner);
@@ -828,7 +823,9 @@ void dbNet::adjustNetGndCap(float factor)
   if (factor == 1.0) {
     return;
   }
-  bool foreign = ((dbBlock*) getImpl()->getOwner())->getExtControl()->_foreign;
+  bool foreign = (static_cast<dbBlock*>(getImpl()->getOwner()))
+                     ->getExtControl()
+                     ->_foreign;
   if (foreign) {
     for (dbCapNode* node : getCapNodes()) {
       node->adjustCapacitance(factor);
@@ -869,18 +866,18 @@ void dbNet::adjustNetRes(float factor)
   }
 }
 
-bool dbNet::isSpef()
+bool dbNet::isSpef() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->flags_.spef == 1;
 }
 
 void dbNet::setSpef(bool value)
 {
-  _dbNet* net = (_dbNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
   uint32_t prev_flags = flagsToUInt(net);
-  net->flags_.spef = (value) ? 1 : 0;
+  net->flags_.spef = value ? 1 : 0;
 
   debugPrint(getImpl()->getLogger(),
              utl::ODB,
@@ -896,18 +893,18 @@ void dbNet::setSpef(bool value)
   }
 }
 
-bool dbNet::isSelect()
+bool dbNet::isSelect() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->flags_.select == 1;
 }
 
 void dbNet::setSelect(bool value)
 {
-  _dbNet* net = (_dbNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
   uint32_t prev_flags = flagsToUInt(net);
-  net->flags_.select = (value) ? 1 : 0;
+  net->flags_.select = value ? 1 : 0;
 
   debugPrint(getImpl()->getLogger(),
              utl::ODB,
@@ -957,18 +954,18 @@ bool dbNet::isEnclosed(Rect* bbox)  // assuming no intersection
   return true;
 }
 
-bool dbNet::isMarked()
+bool dbNet::isMarked() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->flags_.mark == 1;
 }
 
 void dbNet::setMark(bool value)
 {
-  _dbNet* net = (_dbNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
   uint32_t prev_flags = flagsToUInt(net);
-  net->flags_.mark = (value) ? 1 : 0;
+  net->flags_.mark = value ? 1 : 0;
 
   debugPrint(getImpl()->getLogger(),
              utl::ODB,
@@ -984,18 +981,18 @@ void dbNet::setMark(bool value)
   }
 }
 
-bool dbNet::isMark_1ed()
+bool dbNet::isMark_1ed() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->flags_.mark_1 == 1;
 }
 
 void dbNet::setMark_1(bool value)
 {
-  _dbNet* net = (_dbNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
   uint32_t prev_flags = flagsToUInt(net);
-  net->flags_.mark_1 = (value) ? 1 : 0;
+  net->flags_.mark_1 = value ? 1 : 0;
 
   debugPrint(getImpl()->getLogger(),
              utl::ODB,
@@ -1013,12 +1010,12 @@ void dbNet::setMark_1(bool value)
 
 void dbNet::setExtracted(bool value)
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
 
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
   uint32_t prev_flags = flagsToUInt(net);
 
-  net->flags_.extracted = (value) ? 1 : 0;
+  net->flags_.extracted = value ? 1 : 0;
 
   debugPrint(getImpl()->getLogger(),
              utl::ODB,
@@ -1034,20 +1031,20 @@ void dbNet::setExtracted(bool value)
   }
 }
 
-bool dbNet::isExtracted()
+bool dbNet::isExtracted() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->flags_.extracted == 1;
 }
 
 void dbNet::setRCgraph(bool value)
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
 
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
   uint32_t prev_flags = flagsToUInt(net);
 
-  net->flags_.rc_graph = (value) ? 1 : 0;
+  net->flags_.rc_graph = value ? 1 : 0;
 
   debugPrint(getImpl()->getLogger(),
              utl::ODB,
@@ -1063,25 +1060,25 @@ void dbNet::setRCgraph(bool value)
   }
 }
 
-bool dbNet::isRCgraph()
+bool dbNet::isRCgraph() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->flags_.rc_graph == 1;
 }
 
 dbBlock* dbNet::getBlock() const
 {
-  return (dbBlock*) getImpl()->getOwner();
+  return static_cast<dbBlock*>(getImpl()->getOwner());
 }
 
 dbSet<dbITerm> dbNet::getITerms() const
 {
-  _dbNet* net = (_dbNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  const _dbNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
   return dbSet<dbITerm>(net, block->net_iterm_itr_);
 }
 
-dbITerm* dbNet::get1stITerm()
+dbITerm* dbNet::get1stITerm() const
 {
   dbSet<dbITerm> iterms = getITerms();
 
@@ -1095,12 +1092,12 @@ dbITerm* dbNet::get1stITerm()
 
 dbSet<dbBTerm> dbNet::getBTerms() const
 {
-  _dbNet* net = (_dbNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  const _dbNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
   return dbSet<dbBTerm>(net, block->net_bterm_itr_);
 }
 
-dbBTerm* dbNet::get1stBTerm()
+dbBTerm* dbNet::get1stBTerm() const
 {
   dbSet<dbBTerm> bterms = getBTerms();
 
@@ -1179,7 +1176,7 @@ dbITerm* dbNet::getFirstOutput() const
   return nullptr;
 }
 
-dbITerm* dbNet::get1stSignalInput(bool io)
+dbITerm* dbNet::get1stSignalInput(bool io) const
 {
   for (dbITerm* tr : getITerms()) {
     if (tr->getSigType().isSupply()) {
@@ -1200,110 +1197,78 @@ dbITerm* dbNet::get1stSignalInput(bool io)
   return nullptr;
 }
 
-dbSet<dbSWire> dbNet::getSWires()
+dbSet<dbSWire> dbNet::getSWires() const
 {
-  _dbNet* net = (_dbNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  const _dbNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
   return dbSet<dbSWire>(net, block->swire_itr_);
 }
 
-dbSWire* dbNet::getFirstSWire()
+dbSWire* dbNet::getFirstSWire() const
 {
-  _dbNet* net = (_dbNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  const _dbNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
 
   if (net->swires_ == 0) {
     return nullptr;
   }
 
-  return (dbSWire*) block->swire_tbl_->getPtr(net->swires_);
+  return pub(block->swire_tbl_->getPtr(net->swires_));
 }
 
-dbWire* dbNet::getWire()
+dbWire* dbNet::getWire() const
 {
-  _dbNet* net = (_dbNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  const _dbNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
 
   if (net->wire_ == 0) {
     return nullptr;
   }
 
-  return (dbWire*) block->wire_tbl_->getPtr(net->wire_);
+  return pub(block->wire_tbl_->getPtr(net->wire_));
 }
 
-dbWire* dbNet::getGlobalWire()
+dbWire* dbNet::getGlobalWire() const
 {
-  _dbNet* net = (_dbNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  const _dbNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
 
   if (net->global_wire_ == 0) {
     return nullptr;
   }
 
-  return (dbWire*) block->wire_tbl_->getPtr(net->global_wire_);
+  return pub(block->wire_tbl_->getPtr(net->global_wire_));
 }
 
-bool dbNet::setIOflag()
+bool dbNet::isIO() const
 {
-  _dbNet* net = (_dbNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
-  const uint32_t prev_flags = flagsToUInt(net);
-  net->flags_.set_io = 1;
-  net->flags_.io = 0;
-  const uint32_t n = getBTerms().size();
-
-  if (n > 0) {
-    net->flags_.io = 1;
-  }
-
-  debugPrint(getImpl()->getLogger(),
-             utl::ODB,
-             "DB_EDIT",
-             1,
-             "EDIT: {}, setIOFlag",
-             net->getDebugName());
-
-  if (block->journal_) {
-    block->journal_->updateField(
-        this, _dbNet::kFlags, prev_flags, flagsToUInt(net));
-  }
-
-  return (n > 0);
-}
-
-bool dbNet::isIO()
-{
-  _dbNet* net = (_dbNet*) this;
-
-  if (net->flags_.set_io > 0) {
-    return net->flags_.io == 1;
-  }
-  return setIOflag();
+  const _dbNet* net = impl(this);
+  return net->bterms_.isValid();
 }
 
 void dbNet::setDoNotTouch(bool v)
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
   net->flags_.dont_touch = v;
 }
 
 bool dbNet::isDoNotTouch() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->flags_.dont_touch == 1;
 }
 
 bool dbNet::isSpecial() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->flags_.special == 1;
 }
 
 void dbNet::setSpecial()
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
 
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
   uint32_t prev_flags = flagsToUInt(net);
 
   net->flags_.special = 1;
@@ -1323,9 +1288,9 @@ void dbNet::setSpecial()
 
 void dbNet::clearSpecial()
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
 
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
   uint32_t prev_flags = flagsToUInt(net);
 
   net->flags_.special = 0;
@@ -1357,7 +1322,13 @@ bool dbNet::isConnected(const dbModNet* other) const
   return isConnected(net);
 }
 
-bool dbNet::isConnectedByAbutment()
+bool dbNet::needsSignalRouting() const
+{
+  return !getSigType().isSupply() && !isSpecial() && getSWires().empty()
+         && !isConnectedByAbutment();
+}
+
+bool dbNet::isConnectedByAbutment() const
 {
   if (getITerms().hasMoreThan(2) || !getBTerms().empty()) {
     return false;
@@ -1403,17 +1374,17 @@ bool dbNet::isConnectedByAbutment()
   return false;
 }
 
-bool dbNet::isWildConnected()
+bool dbNet::isWildConnected() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->flags_.wild_connect == 1;
 }
 
 void dbNet::setWildConnected()
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
 
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
   uint32_t prev_flags = flagsToUInt(net);
   // uint32_t prev_flags = flagsToUInt(net);
 
@@ -1434,9 +1405,9 @@ void dbNet::setWildConnected()
 
 void dbNet::clearWildConnected()
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
 
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
   uint32_t prev_flags = flagsToUInt(net);
   // uint32_t prev_flags = flagsToUInt(net);
 
@@ -1455,10 +1426,10 @@ void dbNet::clearWildConnected()
   }
 }
 
-dbSet<dbRSeg> dbNet::getRSegs()
+dbSet<dbRSeg> dbNet::getRSegs() const
 {
-  _dbNet* net = (_dbNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  const _dbNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
   return dbSet<dbRSeg>(net, block->r_seg_itr_);
 }
 
@@ -1466,7 +1437,7 @@ void dbNet::reverseRSegs()
 {
   dbSet<dbRSeg> rSet = getRSegs();
   rSet.reverse();
-  _dbBlock* block = (_dbBlock*) getImpl()->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(getImpl()->getOwner());
 
   debugPrint(getImpl()->getLogger(),
              utl::ODB,
@@ -1476,15 +1447,12 @@ void dbNet::reverseRSegs()
              getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbNetObj);
-    block->journal_->pushParam(getId());
-    block->journal_->pushParam(_dbNet::kReverseRSeg);
-    block->journal_->endAction();
+    block->journal_->record(
+        dbJournal::kUpdateField, dbNetObj, getId(), _dbNet::kReverseRSeg);
   }
 }
 
-dbRSeg* dbNet::findRSeg(uint32_t srcn, uint32_t tgtn)
+dbRSeg* dbNet::findRSeg(uint32_t srcn, uint32_t tgtn) const
 {
   for (dbRSeg* rseg : getRSegs()) {
     if (rseg->getSourceNode() == srcn && rseg->getTargetNode() == tgtn) {
@@ -1496,8 +1464,8 @@ dbRSeg* dbNet::findRSeg(uint32_t srcn, uint32_t tgtn)
 
 void dbNet::set1stRSegId(uint32_t rseg_id)
 {
-  _dbNet* net = (_dbNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
   uint32_t pid = net->r_segs_;
   net->r_segs_ = rseg_id;
 
@@ -1510,33 +1478,33 @@ void dbNet::set1stRSegId(uint32_t rseg_id)
              rseg_id);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbNetObj);
-    block->journal_->pushParam(getId());
-    block->journal_->pushParam(_dbNet::kHeadRSeg);
-    block->journal_->pushParam(pid);
-    block->journal_->pushParam(rseg_id);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbNetObj,
+                            getId(),
+                            _dbNet::kHeadRSeg,
+                            pid,
+                            rseg_id);
   }
 }
 
-uint32_t dbNet::get1stRSegId()
+uint32_t dbNet::get1stRSegId() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->r_segs_;
 }
 
-dbRSeg* dbNet::getZeroRSeg()
+dbRSeg* dbNet::getZeroRSeg() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   if (net->r_segs_ == 0) {
     return nullptr;
   }
-  dbRSeg* zrc = dbRSeg::getRSeg((dbBlock*) net->getOwner(), net->r_segs_);
+  dbRSeg* zrc
+      = dbRSeg::getRSeg(static_cast<dbBlock*>(net->getOwner()), net->r_segs_);
   return zrc;
 }
 
-dbCapNode* dbNet::findCapNode(uint32_t nodeId)
+dbCapNode* dbNet::findCapNode(uint32_t nodeId) const
 {
   for (dbCapNode* n : getCapNodes()) {
     if (n->getNode() == nodeId) {
@@ -1547,10 +1515,10 @@ dbCapNode* dbNet::findCapNode(uint32_t nodeId)
   return nullptr;
 }
 
-dbSet<dbCapNode> dbNet::getCapNodes()
+dbSet<dbCapNode> dbNet::getCapNodes() const
 {
-  _dbNet* net = (_dbNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  const _dbNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
   return dbSet<dbCapNode>(net, block->cap_node_itr_);
 }
 
@@ -1558,7 +1526,7 @@ void dbNet::setTermExtIds(int capId)  // 1: capNodeId, 0: reset
 {
   dbSet<dbCapNode> nodeSet = getCapNodes();
   dbSet<dbCapNode>::iterator rc_itr;
-  _dbBlock* block = (_dbBlock*) getImpl()->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(getImpl()->getOwner());
 
   debugPrint(getImpl()->getLogger(),
              utl::ODB,
@@ -1569,19 +1537,15 @@ void dbNet::setTermExtIds(int capId)  // 1: capNodeId, 0: reset
              getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbNetObj);
-    block->journal_->pushParam(getId());
-    block->journal_->pushParam(_dbNet::kTermExtId);
-    block->journal_->pushParam(capId);
-    block->journal_->endAction();
+    block->journal_->record(
+        dbJournal::kUpdateField, dbNetObj, getId(), _dbNet::kTermExtId, capId);
   }
 
   for (rc_itr = nodeSet.begin(); rc_itr != nodeSet.end(); ++rc_itr) {
     dbCapNode* capNode = *rc_itr;
     if (capNode->isBTerm()) {
       uint32_t nodeId = capNode->getNode();
-      dbBTerm* bterm = dbBTerm::getBTerm((dbBlock*) block, nodeId);
+      dbBTerm* bterm = dbBTerm::getBTerm(pub(block), nodeId);
       uint32_t extId = capId ? capNode->getId() : 0;
       bterm->setExtId(extId);
       continue;
@@ -1589,7 +1553,7 @@ void dbNet::setTermExtIds(int capId)  // 1: capNodeId, 0: reset
 
     if (capNode->isITerm()) {
       uint32_t nodeId = capNode->getNode();
-      dbITerm* iterm = dbITerm::getITerm((dbBlock*) block, nodeId);
+      dbITerm* iterm = dbITerm::getITerm(pub(block), nodeId);
       uint32_t extId = capId ? capNode->getId() : 0;
       iterm->setExtId(extId);
     }
@@ -1597,8 +1561,8 @@ void dbNet::setTermExtIds(int capId)  // 1: capNodeId, 0: reset
 }
 void dbNet::set1stCapNodeId(uint32_t capn_id)
 {
-  _dbNet* net = (_dbNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
   uint32_t pid = net->cap_nodes_;
   net->cap_nodes_ = capn_id;
 
@@ -1611,19 +1575,18 @@ void dbNet::set1stCapNodeId(uint32_t capn_id)
              capn_id);
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(dbNetObj);
-    block->journal_->pushParam(getId());
-    block->journal_->pushParam(_dbNet::kHeadCapNode);
-    block->journal_->pushParam(pid);
-    block->journal_->pushParam(capn_id);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbNetObj,
+                            getId(),
+                            _dbNet::kHeadCapNode,
+                            pid,
+                            capn_id);
   }
 }
 
-uint32_t dbNet::get1stCapNodeId()
+uint32_t dbNet::get1stCapNodeId() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->cap_nodes_;
 }
 
@@ -1634,27 +1597,27 @@ void dbNet::reverseCCSegs()
   }
 }
 
-void dbNet::getSrcCCSegs(std::vector<dbCCSeg*>& S)
+void dbNet::getSrcCCSegs(std::vector<dbCCSeg*>& segs) const
 {
   for (dbCapNode* node : getCapNodes()) {
     const uint32_t cap_id = node->getImpl()->getOID();
     for (dbCCSeg* seg : node->getCCSegs()) {
-      _dbCCSeg* seg_impl = (_dbCCSeg*) seg;
+      _dbCCSeg* seg_impl = impl(seg);
       if (seg_impl->cap_node_[0] == cap_id) {
-        S.push_back(seg);
+        segs.push_back(seg);
       }
     }
   }
 }
 
-void dbNet::getTgtCCSegs(std::vector<dbCCSeg*>& S)
+void dbNet::getTgtCCSegs(std::vector<dbCCSeg*>& segs) const
 {
   for (dbCapNode* node : getCapNodes()) {
     const uint32_t cap_id = node->getImpl()->getOID();
     for (dbCCSeg* seg : node->getCCSegs()) {
-      _dbCCSeg* seg_impl = (_dbCCSeg*) seg;
+      _dbCCSeg* seg_impl = impl(seg);
       if (seg_impl->cap_node_[1] == cap_id) {
-        S.push_back(seg);
+        segs.push_back(seg);
       }
     }
   }
@@ -1662,7 +1625,7 @@ void dbNet::getTgtCCSegs(std::vector<dbCCSeg*>& S)
 
 void dbNet::destroyCapNodes(bool cleanExtid)
 {
-  dbBlock* block = (dbBlock*) getImpl()->getOwner();
+  dbBlock* block = static_cast<dbBlock*>(getImpl()->getOwner());
   dbSet<dbCapNode> cap_nodes = getCapNodes();
   dbSet<dbCapNode>::iterator itr;
 
@@ -1672,10 +1635,10 @@ void dbNet::destroyCapNodes(bool cleanExtid)
 
     if (cleanExtid) {
       if (cn->isITerm()) {
-        (dbITerm::getITerm(block, oid))->setExtId(0);
+        dbITerm::getITerm(block, oid)->setExtId(0);
 
       } else if (cn->isBTerm()) {
-        (dbBTerm::getBTerm(block, oid))->setExtId(0);
+        dbBTerm::getBTerm(block, oid)->setExtId(0);
       }
     }
 
@@ -1716,41 +1679,29 @@ void dbNet::destroyCCSegs()
 
 void dbNet::getCouplingNets(const uint32_t corner,
                             const double ccThreshold,
-                            odb::PtrSet<dbNet>& cnets)
+                            odb::PtrSet<dbNet>& cnets) const
 {
-  std::vector<dbNet*> inets;
-  std::vector<double> netccap;
+  odb::PtrMap<dbNet, double> net_ccap;
 
   for (dbCapNode* n : getCapNodes()) {
     for (dbCCSeg* cc : n->getCCSegs()) {
-      const double cccap = cc->getCapacitance(corner);
       dbNet* tnet = cc->getSourceCapNode()->getNet();
       if (tnet == this) {
         tnet = cc->getTargetCapNode()->getNet();
       }
-      if (tnet->isMarked()) {
-        for (uint32_t ii = 0; ii < inets.size(); ii++) {
-          if (inets[ii] == tnet) {
-            netccap[ii] += cccap;
-            break;
-          }
-        }
-        continue;
-      }
-      netccap.push_back(cccap);
-      inets.push_back(tnet);
-      tnet->setMark(true);
+      net_ccap[tnet] += cc->getCapacitance(corner);
     }
   }
-  for (uint32_t ii = 0; ii < inets.size(); ii++) {
-    if (netccap[ii] >= ccThreshold && cnets.find(inets[ii]) == cnets.end()) {
-      cnets.insert(inets[ii]);
+  for (const auto& [net, ccap] : net_ccap) {
+    if (ccap >= ccThreshold) {
+      cnets.insert(net);
     }
-    inets[ii]->setMark(false);
   }
 }
 
-void dbNet::getGndTotalCap(double* gndcap, double* totalcap, double miller_mult)
+void dbNet::getGndTotalCap(double* gndcap,
+                           double* totalcap,
+                           double miller_mult) const
 {
   dbSigType type = getSigType();
   if (type.isSupply()) {
@@ -1765,7 +1716,9 @@ void dbNet::getGndTotalCap(double* gndcap, double* totalcap, double miller_mult)
                                  getConstName());
     return;
   }
-  bool foreign = ((dbBlock*) getImpl()->getOwner())->getExtControl()->_foreign;
+  bool foreign = (static_cast<dbBlock*>(getImpl()->getOwner()))
+                     ->getExtControl()
+                     ->_foreign;
   bool first = true;
   if (foreign) {
     for (dbCapNode* node : getCapNodes()) {
@@ -1788,9 +1741,9 @@ void dbNet::getGndTotalCap(double* gndcap, double* totalcap, double miller_mult)
   }
 }
 
-void dbNet::preExttreeMergeRC(double max_cap, uint32_t corner)
+void dbNet::preExttreeMergeRC(double max_cap, uint32_t corner) const
 {
-  dbBlock* block = (dbBlock*) (getImpl()->getOwner());
+  dbBlock* block = static_cast<dbBlock*>(getImpl()->getOwner());
   double totalcap[ADS_MAX_CORNER];
   dbCapNode* tgtNode;
   std::vector<dbRSeg*> mrsegs;
@@ -1835,13 +1788,13 @@ void dbNet::preExttreeMergeRC(double max_cap, uint32_t corner)
 
 void dbNet::destroyParasitics()
 {
-  dbBlock* block = (dbBlock*) getImpl()->getOwner();
+  dbBlock* block = static_cast<dbBlock*>(getImpl()->getOwner());
   std::vector<dbNet*> nets;
   nets.push_back(this);
   block->destroyParasitics(nets);
 }
 
-double dbNet::getTotalCouplingCap(uint32_t corner)
+double dbNet::getTotalCouplingCap(uint32_t corner) const
 {
   double cap = 0.0;
   for (dbCapNode* n : getCapNodes()) {
@@ -1853,11 +1806,13 @@ double dbNet::getTotalCouplingCap(uint32_t corner)
   return cap;
 }
 
-double dbNet::getTotalCapacitance(uint32_t corner, bool cc)
+double dbNet::getTotalCapacitance(uint32_t corner, bool cc) const
 {
   double cap = 0.0;
   double cap1 = 0.0;
-  bool foreign = ((dbBlock*) getImpl()->getOwner())->getExtControl()->_foreign;
+  bool foreign = (static_cast<dbBlock*>(getImpl()->getOwner()))
+                     ->getExtControl()
+                     ->_foreign;
 
   if (foreign) {
     for (dbCapNode* node : getCapNodes()) {
@@ -1876,7 +1831,7 @@ double dbNet::getTotalCapacitance(uint32_t corner, bool cc)
   return cap;
 }
 
-double dbNet::getTotalResistance(uint32_t corner)
+double dbNet::getTotalResistance(uint32_t corner) const
 {
   double cap = 0.0;
 
@@ -1888,8 +1843,8 @@ double dbNet::getTotalResistance(uint32_t corner)
 
 void dbNet::setNonDefaultRule(dbTechNonDefaultRule* rule)
 {
-  _dbNet* net = (_dbNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
   uint32_t prev_rule = net->non_default_rule_;
   bool prev_block_rule = net->flags_.block_rule;
 
@@ -1910,42 +1865,37 @@ void dbNet::setNonDefaultRule(dbTechNonDefaultRule* rule)
              (rule) ? rule->getImpl()->getOID() : 0);
 
   if (block->journal_) {
-    // block->_journal->updateField(this, _dbNet::NON_DEFAULT_RULE, prev_rule,
-    // net->_non_default_rule );
-    block->journal_->beginAction(dbJournal::kUpdateField);
-    block->journal_->pushParam(rule->getObjectType());
-    block->journal_->pushParam(rule->getId());
-    block->journal_->pushParam(_dbNet::kNonDefaultRule);
-    block->journal_->pushParam(prev_rule);
-    block->journal_->pushParam((uint32_t) net->non_default_rule_);
-    block->journal_->pushParam(prev_block_rule);
-    block->journal_->pushParam((bool) net->flags_.block_rule);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kUpdateField,
+                            dbNetObj,
+                            getId(),
+                            _dbNet::kNonDefaultRule,
+                            prev_rule,
+                            static_cast<uint32_t>(net->non_default_rule_),
+                            prev_block_rule,
+                            static_cast<bool>(net->flags_.block_rule));
   }
 }
 
-dbTechNonDefaultRule* dbNet::getNonDefaultRule()
+dbTechNonDefaultRule* dbNet::getNonDefaultRule() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
 
   if (net->non_default_rule_ == 0) {
     return nullptr;
   }
 
-  dbDatabase* db = (dbDatabase*) net->getDatabase();
+  dbDatabase* db = pub(net->getDatabase());
 
   if (net->flags_.block_rule) {
-    _dbBlock* block = (_dbBlock*) net->getOwner();
-    return (dbTechNonDefaultRule*) block->non_default_rule_tbl_->getPtr(
-        net->non_default_rule_);
+    _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
+    return pub(block->non_default_rule_tbl_->getPtr(net->non_default_rule_));
   }
 
-  _dbTech* tech = (_dbTech*) db->getTech();
-  return (dbTechNonDefaultRule*) tech->non_default_rule_tbl_->getPtr(
-      net->non_default_rule_);
+  _dbTech* tech = impl(db->getTech());
+  return pub(tech->non_default_rule_tbl_->getPtr(net->non_default_rule_));
 }
 
-void dbNet::getSignalWireCount(uint32_t& wireCnt, uint32_t& viaCnt)
+void dbNet::getSignalWireCount(uint32_t& wireCnt, uint32_t& viaCnt) const
 {
   dbWirePath path;
   dbWirePathShape pshape;
@@ -1968,7 +1918,7 @@ void dbNet::getNetStats(uint32_t& wireCnt,
                         uint32_t& viaCnt,
                         uint32_t& len,
                         uint32_t& layerCnt,
-                        uint32_t* levelTable)
+                        uint32_t* levelTable) const
 {
   len = 0;
   wireCnt = 0;
@@ -1998,7 +1948,7 @@ void dbNet::getNetStats(uint32_t& wireCnt,
     }
   }
 }
-void dbNet::getPowerWireCount(uint32_t& wireCnt, uint32_t& viaCnt)
+void dbNet::getPowerWireCount(uint32_t& wireCnt, uint32_t& viaCnt) const
 {
   for (dbSWire* swire : getSWires()) {
     for (dbSBox* s : swire->getWires()) {
@@ -2011,7 +1961,7 @@ void dbNet::getPowerWireCount(uint32_t& wireCnt, uint32_t& viaCnt)
   }
 }
 
-void dbNet::getWireCount(uint32_t& wireCnt, uint32_t& viaCnt)
+void dbNet::getWireCount(uint32_t& wireCnt, uint32_t& viaCnt) const
 {
   if (getSigType() == dbSigType::POWER || getSigType() == dbSigType::GROUND) {
     getPowerWireCount(wireCnt, viaCnt);
@@ -2020,22 +1970,22 @@ void dbNet::getWireCount(uint32_t& wireCnt, uint32_t& viaCnt)
   }
 }
 
-uint32_t dbNet::getITermCount()
+uint32_t dbNet::getITermCount() const
 {
   return getITerms().size();
 }
 
-uint32_t dbNet::getBTermCount()
+uint32_t dbNet::getBTermCount() const
 {
   return getBTerms().size();
 }
 
-uint32_t dbNet::getTermCount()
+uint32_t dbNet::getTermCount() const
 {
   return getITermCount() + getBTermCount();
 }
 
-Rect dbNet::getTermBBox()
+Rect dbNet::getTermBBox() const
 {
   Rect net_box;
   net_box.mergeInit();
@@ -2074,7 +2024,7 @@ Rect dbNet::getTermBBox()
 
 void dbNet::destroySWires()
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
 
   dbSet<dbSWire> swires = getSWires();
 
@@ -2085,61 +2035,59 @@ void dbNet::destroySWires()
   net->swires_ = 0;
 }
 
-dbNet* dbNet::create(dbBlock* block_, const char* name_, bool skipExistingCheck)
+dbNet* dbNet::create(dbBlock* block, const char* name, bool skipExistingCheck)
 {
-  _dbBlock* block = (_dbBlock*) block_;
+  _dbBlock* block_impl = impl(block);
 
-  if (!skipExistingCheck && block->net_hash_.hasMember(name_)) {
+  if (!skipExistingCheck && block_impl->net_hash_.hasMember(name)) {
     return nullptr;
   }
 
-  _dbNet* net = block->net_tbl_->create();
-  if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kCreateObject);
-    block->journal_->pushParam(dbNetObj);
-    block->journal_->pushParam(name_);
-    block->journal_->pushParam(net->getOID());
-    block->journal_->endAction();
+  _dbNet* net = block_impl->net_tbl_->create();
+  if (block_impl->journal_) {
+    block_impl->journal_->record(
+        dbJournal::kCreateObject, dbNetObj, name, net->getOID());
   }
 
-  net->name_ = safe_strdup(name_);
-  block->net_hash_.insert(net);
+  net->name_ = safe_strdup(name);
+  block_impl->net_hash_.insert(net);
 
-  debugPrint(block->getImpl()->getLogger(),
+  debugPrint(block_impl->getImpl()->getLogger(),
              utl::ODB,
              "DB_EDIT",
              1,
              "EDIT: create {}",
              net->getDebugName());
 
-  for (auto cb : block->callbacks_) {
-    cb->inDbNetCreate((dbNet*) net);
+  for (auto cb : block_impl->callbacks_) {
+    cb->inDbNetCreate(pub(net));
   }
 
-  return (dbNet*) net;
+  return pub(net);
 }
 
 dbNet* dbNet::create(dbBlock* block,
-                     const char* name,
+                     const char* base_name,
                      const dbNameUniquifyType& uniquify,
                      dbModule* parent_module)
 {
-  std::string net_name = block->makeNewNetName(parent_module, name, uniquify);
+  std::string net_name
+      = block->makeNewNetName(parent_module, base_name, uniquify);
   return create(block, net_name.c_str());
 }
 
-void dbNet::destroy(dbNet* net_)
+void dbNet::destroy(dbNet* net)
 {
-  _dbNet* net = (_dbNet*) net_;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
-  dbBlock* dbblock = (dbBlock*) block;
+  _dbNet* net_impl = impl(net);
+  _dbBlock* block = static_cast<_dbBlock*>(net_impl->getOwner());
+  dbBlock* dbblock = pub(block);
 
-  if (net->flags_.dont_touch) {
-    net->getLogger()->error(
-        utl::ODB, 364, "Attempt to destroy dont_touch net {}", net->name_);
+  if (net_impl->flags_.dont_touch) {
+    net_impl->getLogger()->error(
+        utl::ODB, 364, "Attempt to destroy dont_touch net {}", net_impl->name_);
   }
 
-  dbSet<dbITerm> iterms = net_->getITerms();
+  dbSet<dbITerm> iterms = net->getITerms();
   dbSet<dbITerm>::iterator iitr = iterms.begin();
 
   while (iitr != iterms.end()) {
@@ -2148,34 +2096,34 @@ void dbNet::destroy(dbNet* net_)
     iterm->disconnect();
   }
 
-  dbSet<dbBTerm> bterms = net_->getBTerms();
+  dbSet<dbBTerm> bterms = net->getBTerms();
   for (auto bitr = bterms.begin(); bitr != bterms.end();) {
     bitr = dbBTerm::destroy(bitr);
   }
 
-  dbSet<dbSWire> swires = net_->getSWires();
+  dbSet<dbSWire> swires = net->getSWires();
   for (auto sitr = swires.begin(); sitr != swires.end();) {
     sitr = dbSWire::destroy(sitr);
   }
 
-  if (net->wire_ != 0) {
-    dbWire* wire = (dbWire*) block->wire_tbl_->getPtr(net->wire_);
+  if (net_impl->wire_ != 0) {
+    dbWire* wire = pub(block->wire_tbl_->getPtr(net_impl->wire_));
     dbWire::destroy(wire);
   }
 
-  for (const dbId<_dbGroup>& _group_id : net->groups_) {
-    dbGroup* group = (dbGroup*) block->group_tbl_->getPtr(_group_id);
-    group->removeNet(net_);
+  for (const dbId<_dbGroup>& _group_id : net_impl->groups_) {
+    dbGroup* group = pub(block->group_tbl_->getPtr(_group_id));
+    group->removeNet(net);
   }
 
-  dbSet<dbGuide> guides = net_->getGuides();
+  dbSet<dbGuide> guides = net->getGuides();
   for (auto gitr = guides.begin(); gitr != guides.end();) {
     gitr = dbGuide::destroy(gitr);
   }
 
   dbSet<dbGlobalConnect> connects = dbblock->getGlobalConnects();
   for (auto gitr = connects.begin(); gitr != connects.end();) {
-    if (gitr->getNet()->getId() == net_->getId()) {
+    if (gitr->getNet()->getId() == net->getId()) {
       gitr = dbGlobalConnect::destroy(gitr);
     } else {
       gitr++;
@@ -2187,26 +2135,25 @@ void dbNet::destroy(dbNet* net_)
              "DB_EDIT",
              1,
              "EDIT: delete {}",
-             net->getDebugName());
+             net_impl->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDeleteObject);
-    block->journal_->pushParam(dbNetObj);
-    block->journal_->pushParam(net_->getName());
-    block->journal_->pushParam(net->getOID());
-    uint32_t* flags = (uint32_t*) &net->flags_;
-    block->journal_->pushParam(*flags);
-    block->journal_->pushParam(net->non_default_rule_);
-    block->journal_->endAction();
+    uint32_t* flags = reinterpret_cast<uint32_t*>(&net_impl->flags_);
+    block->journal_->record(dbJournal::kDeleteObject,
+                            dbNetObj,
+                            net->getName(),
+                            net_impl->getOID(),
+                            *flags,
+                            net_impl->non_default_rule_);
   }
 
   for (auto cb : block->callbacks_) {
-    cb->inDbNetDestroy(net_);
+    cb->inDbNetDestroy(net);
   }
 
-  dbProperty::destroyProperties(net);
-  block->net_hash_.remove(net);
-  block->net_tbl_->destroy(net);
+  dbProperty::destroyProperties(net_impl);
+  block->net_hash_.remove(net_impl);
+  block->net_tbl_->destroy(net_impl);
 }
 
 dbSet<dbNet>::iterator dbNet::destroy(dbSet<dbNet>::iterator& itr)
@@ -2219,20 +2166,20 @@ dbSet<dbNet>::iterator dbNet::destroy(dbSet<dbNet>::iterator& itr)
 
 dbNet* dbNet::getNet(dbBlock* block, uint32_t oid)
 {
-  _dbBlock* block_impl = (_dbBlock*) block;
-  return (dbNet*) block_impl->net_tbl_->getPtr(oid);
+  _dbBlock* block_impl = impl(block);
+  return pub(block_impl->net_tbl_->getPtr(oid));
 }
 
 dbNet* dbNet::getValidNet(dbBlock* block, uint32_t oid)
 {
-  _dbBlock* block_impl = (_dbBlock*) block;
+  _dbBlock* block_impl = impl(block);
   if (!block_impl->net_tbl_->validId(oid)) {
     return nullptr;
   }
-  return (dbNet*) block_impl->net_tbl_->getPtr(oid);
+  return pub(block_impl->net_tbl_->getPtr(oid));
 }
 
-bool dbNet::canMergeNet(dbNet* in_net)
+bool dbNet::canMergeNet(dbNet* in_net) const
 {
   if (isDoNotTouch() || in_net->isDoNotTouch()) {
     return false;
@@ -2249,8 +2196,8 @@ bool dbNet::canMergeNet(dbNet* in_net)
 
 void dbNet::mergeNet(dbNet* in_net)
 {
-  _dbNet* net = (_dbNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  _dbNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
 
   // 1. Connect all terminals of in_net to this net.
 
@@ -2296,8 +2243,8 @@ void dbNet::markNets(std::vector<dbNet*>& nets, dbBlock* block, bool mk)
 
 dbSet<dbGuide> dbNet::getGuides() const
 {
-  _dbNet* net = (_dbNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  const _dbNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
   return dbSet<dbGuide>(net, block->guide_itr_);
 }
 
@@ -2312,8 +2259,8 @@ void dbNet::clearGuides()
 
 dbSet<dbNetTrack> dbNet::getTracks() const
 {
-  _dbNet* net = (_dbNet*) this;
-  _dbBlock* block = (_dbBlock*) net->getOwner();
+  const _dbNet* net = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(net->getOwner());
   return dbSet<dbNetTrack>(net, block->net_track_itr_);
 }
 
@@ -2326,10 +2273,10 @@ void dbNet::clearTracks()
   }
 }
 
-bool dbNet::hasJumpers()
+bool dbNet::hasJumpers() const
 {
   bool has_jumpers = false;
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   _dbDatabase* db = net->getImpl()->getDatabase();
   if (db->isSchema(kSchemaHasJumpers)) {
     has_jumpers = net->flags_.has_jumpers == 1;
@@ -2339,22 +2286,22 @@ bool dbNet::hasJumpers()
 
 void dbNet::setJumpers(bool has_jumpers)
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
   _dbDatabase* db = net->getImpl()->getDatabase();
   if (db->isSchema(kSchemaHasJumpers)) {
     net->flags_.has_jumpers = has_jumpers ? 1 : 0;
   }
 }
 
-bool dbNet::isAutoTaperEnabled()
+bool dbNet::isAutoTaperEnabled() const
 {
-  _dbNet* net = (_dbNet*) this;
+  const _dbNet* net = impl(this);
   return net->flags_.disable_auto_taper == 0;
 }
 
 void dbNet::setAutoTaper(bool enable)
 {
-  _dbNet* net = (_dbNet*) this;
+  _dbNet* net = impl(this);
   net->flags_.disable_auto_taper = enable ? 0 : 1;
 }
 
@@ -2488,7 +2435,7 @@ void dbNet::dump(bool show_modnets) const
   }
 }
 
-void _dbNet::collectMemInfo(MemInfo& info)
+void _dbNet::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -2517,7 +2464,7 @@ dbModNet* dbNet::findModNetInHighestHier() const
   }
 
   dbModNet* highest = nullptr;
-  size_t min_delimiters = (size_t) -1;
+  size_t min_delimiters = static_cast<size_t>(-1);
   char delim = getBlock()->getHierarchyDelimiter();
 
   // Network::highestConnectedNet(Net *net) compares level of hierarchy and

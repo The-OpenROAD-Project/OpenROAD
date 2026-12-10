@@ -138,6 +138,9 @@ class GCell
   float getGradientY() const { return gradientY_; }
   float getSmoothingScale() const { return smoothing_scale_; }
 
+  void setWireLengthPreconditioner(float precond) { wlPrecond_ = precond; }
+  float wireLengthPreconditioner() const { return wlPrecond_; }
+
   bool isInstance() const;
   bool isFiller() const;
   bool isMacroInstance() const;
@@ -163,6 +166,7 @@ class GCell
   float smoothing_scale_ = 0;
   float gradientX_ = 0;
   float gradientY_ = 0;
+  float wlPrecond_ = 0.0f;
 
   GCellChange change_ = GCellChange::kNone;
 };
@@ -550,34 +554,33 @@ class GPin
   bool hasMinExpSumY_ = false;
 };
 
-class Bin
+class alignas(64) Bin
 {
  public:
   Bin() = default;
   Bin(int x, int y, int lx, int ly, int ux, int uy, float targetDensity);
 
-  int x() const { return x_; };
-  int y() const { return y_; };
-
-  int lx() const { return lx_; };
-  int ly() const { return ly_; };
-  int ux() const { return ux_; };
-  int uy() const { return uy_; };
+  int lx() const { return lx_; }
+  int ly() const { return ly_; }
+  int ux() const { return ux_; }
+  int uy() const { return uy_; }
   int cx() const;
   int cy() const;
   int dx() const;
   int dy() const;
 
-  float electroPhi() const;
-  float electroFieldX() const;
-  float electroFieldY() const;
-  float getTargetDensity() const;
-  float getDensity() const;
+  float electroFieldX() const { return electroFieldX_; }
+  float electroFieldY() const { return electroFieldY_; }
+  float getTargetDensity() const { return targetDensity_; }
+  float getDensity() const { return density_; }
 
-  void setDensity(float density);
-  void setBinTargetDensity(float density);
-  void setElectroField(float electroFieldX, float electroFieldY);
-  void setElectroPhi(float phi);
+  void setDensity(float density) { density_ = density; }
+  void setBinTargetDensity(float density) { targetDensity_ = density; }
+  void setElectroField(float electroFieldX, float electroFieldY)
+  {
+    electroFieldX_ = electroFieldX;
+    electroFieldY_ = electroFieldY;
+  }
 
   void setNonPlaceAreaBinormal(int64_t area);
   void setNonPlaceArea(int64_t area);
@@ -585,37 +588,38 @@ class Bin
   void setFillerArea(int64_t area);
 
   void addNonPlaceAreaBinormal(int64_t area);
+  void addInstPlacedArea(int64_t area);
+  void addFillerArea(int64_t area);
   void atomicAddInstPlacedArea(int64_t area);
   void atomicAddFillerArea(int64_t area);
 
-  int64_t getBinArea() const;
+  int64_t getBinArea() const
+  {
+    return static_cast<int64_t>(dx()) * static_cast<int64_t>(dy());
+  }
   int64_t getNonPlaceAreaBinormal() const { return non_place_area_binormal_; }
   int64_t getNonPlaceArea() const { return non_place_area_; }
   int64_t getInstPlacedArea() const { return inst_placed_area_; }
   int64_t getFillerArea() const { return filler_area_; }
 
  private:
-  // index
-  int x_ = 0;
-  int y_ = 0;
-
-  // coordinate
+  // Packed into one 64-byte cache line: coordinates + E-field + areas.
   int lx_ = 0;
   int ly_ = 0;
   int ux_ = 0;
   int uy_ = 0;
 
-  int64_t non_place_area_binormal_ = 0;
-  int64_t non_place_area_ = 0;
-  int64_t inst_placed_area_ = 0;
-  int64_t filler_area_ = 0;
-
-  float density_ = 0;
-  float targetDensity_ = 0;  // will enable bin-wise density screening
-  float electroPhi_ = 0;
   float electroFieldX_ = 0;
   float electroFieldY_ = 0;
+  float targetDensity_ = 0;  // will enable bin-wise density screening
+  float density_ = 0;
+
+  int64_t inst_placed_area_ = 0;
+  int64_t filler_area_ = 0;
+  int64_t non_place_area_binormal_ = 0;
+  int64_t non_place_area_ = 0;
 };
+static_assert(sizeof(Bin) == 64, "Bin must fit in a single 64-byte cache line");
 
 inline int Bin::cx() const
 {
@@ -662,6 +666,16 @@ inline void Bin::addNonPlaceAreaBinormal(int64_t area)
   non_place_area_binormal_ += area;
 }
 
+inline void Bin::addInstPlacedArea(int64_t area)
+{
+  inst_placed_area_ += area;
+}
+
+inline void Bin::addFillerArea(int64_t area)
+{
+  filler_area_ += area;
+}
+
 // For the threaded density scatter. The accumulators are integers and each
 // addend is truncated before it is added, so the sum is over a fixed multiset
 // of integers -- associative and commutative, hence independent of the order
@@ -705,19 +719,19 @@ class BinGrid
   void initBins();
 
   // lx, ly, ux, uy will hold region area
-  int lx() const;
-  int ly() const;
-  int ux() const;
-  int uy() const;
-  int cx() const;
-  int cy() const;
-  int dx() const;
-  int dy() const;
+  int lx() const { return lx_; }
+  int ly() const { return ly_; }
+  int ux() const { return ux_; }
+  int uy() const { return uy_; }
+  int cx() const { return (ux_ + lx_) / 2; }
+  int cy() const { return (uy_ + ly_) / 2; }
+  int dx() const { return (ux_ - lx_); }
+  int dy() const { return (uy_ - ly_); }
 
-  int getBinCntX() const;
-  int getBinCntY() const;
-  double getBinSizeX() const;
-  double getBinSizeY() const;
+  int getBinCntX() const { return binCntX_; }
+  int getBinCntY() const { return binCntY_; }
+  double getBinSizeX() const { return binSizeX_; }
+  double getBinSizeY() const { return binSizeY_; }
 
   int64_t getOverflowAreaBinormal() const;
   int64_t getOverflowArea() const;
@@ -755,6 +769,10 @@ class BinGrid
   int binCntY_ = 0;
   double binSizeX_ = 0;
   double binSizeY_ = 0;
+  std::vector<int> binLx_;
+  std::vector<int> binUx_;
+  std::vector<int> binLy_;
+  std::vector<int> binUy_;
   float targetDensity_ = 0;
   int64_t sum_overflow_area_binormal_ = 0;
   int64_t sum_overflow_area_ = 0;
@@ -765,6 +783,44 @@ class BinGrid
 inline std::vector<Bin>& BinGrid::getBins()
 {
   return bins_;
+}
+
+inline std::pair<int, int> BinGrid::getDensityMinMaxIdxX(
+    const GCell* gcell) const
+{
+  int lowerIdx = (gcell->dLx() - lx()) / binSizeX_;
+  int upperIdx = std::ceil((gcell->dUx() - lx()) / binSizeX_);
+
+  lowerIdx = std::max(lowerIdx, 0);
+  upperIdx = std::min(upperIdx, binCntX_);
+  return std::make_pair(lowerIdx, upperIdx);
+}
+
+inline std::pair<int, int> BinGrid::getDensityMinMaxIdxY(
+    const GCell* gcell) const
+{
+  int lowerIdx = (gcell->dLy() - ly()) / binSizeY_;
+  int upperIdx = std::ceil((gcell->dUy() - ly()) / binSizeY_);
+
+  lowerIdx = std::max(lowerIdx, 0);
+  upperIdx = std::min(upperIdx, binCntY_);
+  return std::make_pair(lowerIdx, upperIdx);
+}
+
+// Note that int64_t is ideal in the following function, but runtime is doubled
+// compared with float.
+inline float getOverlapDensityArea(const Bin& bin, const GCell* cell)
+{
+  const int rectLx = std::max(bin.lx(), cell->dLx());
+  const int rectLy = std::max(bin.ly(), cell->dLy());
+  const int rectUx = std::min(bin.ux(), cell->dUx());
+  const int rectUy = std::min(bin.uy(), cell->dUy());
+
+  if (rectLx >= rectUx || rectLy >= rectUy) {
+    return 0;
+  }
+  return static_cast<float>(rectUx - rectLx)
+         * static_cast<float>(rectUy - rectLy);
 }
 
 struct NesterovBaseVars
@@ -898,6 +954,23 @@ class NesterovBaseCommon
   void getAllWireLengthGradientsWA(const std::vector<GCellHandle>& gCells,
                                    std::vector<FloatPoint>& out);
 
+  // Bulk wirelength gradient routine that iterates and accumulates over pins.
+  // Called by CpuWirelengthGradientBackend::getCellGradients. Defined in
+  // nesterovBase.cpp.
+  void getWireLengthGradientsWA(const std::vector<GCellHandle>& gCells,
+                                std::vector<FloatPoint>& out,
+                                float wlCoeffX,
+                                float wlCoeffY);
+
+  void invalidatePinGradients() { pin_grads_valid_ = false; }
+
+  bool needPinGradientsUpdate(float wlCoeffX, float wlCoeffY) const
+  {
+    return !pin_grads_valid_ || pin_grads_.size() != gPinStor_.size()
+           || pin_grads_wl_coeff_x_ != wlCoeffX
+           || pin_grads_wl_coeff_y_ != wlCoeffY;
+  }
+
   // GPU path: run the per-inst gradient gather on device only (no host
   // copy) so the NB-level device scatter can consume it. No-op on the CPU
   // backend. Defined in wirelengthGradient.cpp.
@@ -915,6 +988,7 @@ class NesterovBaseCommon
 
   // for preconditioner
   FloatPoint getWireLengthPreconditioner(const GCell* gCell) const;
+  void refreshWireLengthPreconditioners();
 
   int64_t getHpwl();
 
@@ -978,7 +1052,13 @@ class NesterovBaseCommon
     return !virtual_clock_leaf_net_grads_.empty();
   }
 
-  GCell& getGCell(size_t index);
+  GCell& getGCell(size_t index)
+  {
+    if (index >= gCellStor_.size()) [[unlikely]] {
+      reportGCellIndexOutOfBounds(index);
+    }
+    return gCellStor_[index];
+  }
   size_t getGCellIndex(const GCell* gCell) const;
 
   void printGCells();
@@ -1003,6 +1083,7 @@ class NesterovBaseCommon
   std::shared_ptr<PlacerBaseCommon> pbc_;
   utl::Logger* log_ = nullptr;
 
+  [[noreturn]] void reportGCellIndexOutOfBounds(size_t index) const;
   std::vector<GCell> gCellStor_;
   std::vector<GNet> gNetStor_;
   std::vector<GPin> gPinStor_;
@@ -1050,6 +1131,10 @@ class NesterovBaseCommon
   int new_gcells_count_;
   int deleted_gcells_count_;
   nesterovDbCbk* db_cbk_{nullptr};
+  std::vector<FloatPoint> pin_grads_;
+  bool pin_grads_valid_ = false;
+  float pin_grads_wl_coeff_x_ = 0.0f;
+  float pin_grads_wl_coeff_y_ = 0.0f;
 
   // For power-driven clock leaf nets, grads parallel to gCellStor_
   void updateVirtualClockLeafNetForceWA(float wlCoeffX, float wlCoeffY);
@@ -1070,7 +1155,13 @@ class NesterovBase
                utl::Logger* log);
   ~NesterovBase();
 
-  GCell& getFillerGCell(size_t index);
+  GCell& getFillerGCell(size_t index)
+  {
+    if (index >= fillerStor_.size()) [[unlikely]] {
+      reportFillerGCellIndexOutOfBounds(index);
+    }
+    return fillerStor_[index];
+  }
 
   NesterovBaseCommon* getNbc() { return nbc_.get(); }
 
@@ -1409,6 +1500,7 @@ class NesterovBase
   int64_t std_insts_area_ = 0;
   int64_t macro_insts_area_ = 0;
 
+  [[noreturn]] void reportFillerGCellIndexOutOfBounds(size_t index) const;
   std::vector<GCell> fillerStor_;
   std::vector<GCellHandle> nb_gcells_;
 
@@ -1631,5 +1723,29 @@ inline constexpr const char* format_label_um2 = "{:27} {:10.3f} um^2";
 inline constexpr const char* format_label_percent = "{:27} {:10.2f} %";
 inline constexpr const char* format_label_um2_with_delta
     = "{:27} {:10.3f} um^2 ({:+.2f}%)";
+
+inline FloatPoint NesterovBase::getDensityGradient(const GCell* gCell) const
+{
+  const std::pair<int, int> pairX = bg_.getDensityMinMaxIdxX(gCell);
+  const std::pair<int, int> pairY = bg_.getDensityMinMaxIdxY(gCell);
+
+  FloatPoint electroForce;
+
+  const int bin_cnt_x = bg_.getBinCntX();
+  const auto& bins = bg_.getBinsConst();
+  const float scale = gCell->getSmoothingScale();
+
+  for (int i = pairX.first; i < pairX.second; i++) {
+    for (int j = pairY.first; j < pairY.second; j++) {
+      const Bin& bin = bins[j * bin_cnt_x + i];
+      const float overlapArea = getOverlapDensityArea(bin, gCell) * scale;
+
+      electroForce.x += overlapArea * bin.electroFieldX();
+      electroForce.y += overlapArea * bin.electroFieldY();
+    }
+  }
+
+  return electroForce;
+}
 
 }  // namespace gpl

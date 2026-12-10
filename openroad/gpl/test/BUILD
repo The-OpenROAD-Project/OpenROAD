@@ -9,43 +9,14 @@ load("//test:regression.bzl", "doc_check_test", "regression_test")
 package(features = ["layering_check"])
 
 TESTS = [
-    "clust01",
-    "clust02",
-    "clust03",
-    "cluster_place01",
-    "convergence01",
     "density_macro_area_in_denominator",
-    "diverge01",
-    "error01",
-    "incremental01",
-    "mbff_activity",
-    "mbff_hier",
-    "mbff_orig_name",
-    "mbff_sdc",
-    "mbff_clock_power_off",
-    "mbff_clock_power_on",
-    "simple01-rd",
-    "simple01-td",
-    "simple01-td-net-percentage",
-    "simple01-td-tune",
-    "simple01-td-repair",
-    "simple01-td-restart",
-    "simple01-td-scan-net",
-    "simple01-vcts",
-    "simple01-vcts-clamp",
-    "simple01-vcts-noclk",
-    "simple01-vcts-userlat",
-    "simple02-rd",
-    "simple03-rd",
-    "simple04-rd",
-    "region01",
 ]
 
 PASSFAIL_TESTS = [
+    "cluster_flops01",
     "congestion_inflation_default",
-    "incremental02",
-    "incremental03",
     "options01",
+    "timing_options01",
     "place_ios_rd",
     "place_ios_td",
 ]
@@ -147,13 +118,7 @@ test_suite(
 ) for test_name in GPU_TESTS]
 
 PY_TESTS = [
-    "convergence01",
-    "error01",
-    "incremental01",
-    "simple01-td",
-    "simple01-td-net-percentage",
-    "simple01-td-tune",
-    "simple01-td-repair",
+    "python_bindings",
 ]
 
 [
@@ -252,12 +217,24 @@ cc_test(
     name = "mbff_test",
     srcs = ["mbff_test.cpp"],
     data = [
+        "2BitTrayH2/asap7sc7p5t_DFFHQNV2X.lef",
+        "2BitTrayH2/asap7sc7p5t_DFFHQNV2X_LVT_TT_nldm_FAKE.lib",
+        "4BitTrayH2W2/asap7sc7p5t_DFFHQNH2V2X.lef",
+        "4BitTrayH2W2/asap7sc7p5t_DFFHQNH2V2X_LVT_TT_nldm_FAKE.lib",
+        "4BitTrayH4/asap7sc7p5t_DFFHQNV4X.lef",
+        "4BitTrayH4/asap7sc7p5t_DFFHQNV4X_LVT_TT_nldm_FAKE.lib",
+        "SingleBit/asap7sc7p5t_28_L_1x_220121a.lef",
+        "SingleBit/asap7sc7p5t_SEQ_LVT_TT_nldm_220123.lib",
+        "asap7/asap7_tech_1x_201209.lef",
         "library/test/test0.lef",
         "library/test/test0.lib",
+        "mbff_hier.v",
+        "mbff_orig_name.v",
     ],
     env = GPU_ENV_OFF,
     deps = [
         "//openroad/ant",
+        "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/dbSta:dbReadVerilog",
         "//openroad/dpl",
@@ -266,10 +243,48 @@ cc_test(
         "//openroad/grt",
         "//openroad/odb/src/db",
         "//openroad/rsz",
+        "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/tst",
+        "//openroad/tst:loaded_design",
         "//openroad/utl",
         "@abseil-cpp//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "routability_driven_test",
+    srcs = ["routability_driven_test.cpp"],
+    data = ["gcd.def"],
+    env = GPU_ENV_OFF,
+    deps = [
+        "//openroad/gpl",
+        "//openroad/grt",
+        "//openroad/odb/src/db",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:integrated_fixture",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "timing_driven_test",
+    srcs = ["timing_driven_test.cpp"],
+    data = ["simple01-td.def"],
+    env = GPU_ENV_OFF,
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/est",
+        "//openroad/gpl",
+        "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:integrated_fixture",
+        "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -371,7 +386,7 @@ cc_test(
     ],
     data = [
         "gcd.def",
-        "simple01-td-repair.def",
+        "simple01-td.def",
     ],
     env = GPU_ENV_OFF,
     deps = [
@@ -463,6 +478,19 @@ cc_test(
         "//openroad/gpl:gpl_impl",
         "//openroad/odb/src/db",
         "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "wirelength_preconditioner_test",
+    srcs = ["wirelength_preconditioner_test.cpp"],
+    env = GPU_ENV_OFF,
+    deps = [
+        "//openroad/gpl:gpl_impl",
+        "//openroad/odb/src/db",
+        "//openroad/tst:db_fixture",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

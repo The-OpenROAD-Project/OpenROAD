@@ -240,6 +240,7 @@ struct OppositeRfArc
   const sta::TimingArc* ref_arc{nullptr};
   float input_slew{0.0f};
   float current_model_delay{0.0f};
+  float current_model_slew{0.0f};
 };
 
 // Snapshot of one timing stage's electrical state needed for table-model delay
@@ -290,12 +291,35 @@ struct FaninSideNet
   std::vector<SideLoad> loads;
 };
 
+// The limits on the side paths of a move and the repair's setup margin,
+// shared by the path-driver delay estimator and the flip-flop estimator,
+// which weighs no side loss.
+struct SideSlackRules
+{
+  // The worst slack at prepare time.  A side path may fall below it by at most
+  // side_floor_margin times the candidate's gain, or the checkpoint would fail.
+  float side_slack_floor{-std::numeric_limits<float>::infinity()};
+  float side_floor_margin{1.0f};
+  // Weight of the summed side loss before the path-driver delay estimator
+  // subtracts it from the gain.
+  float fanin_side_loss_weight{1.0f};
+  // The setup slack the repair aims for (-setup_margin); the flip-flop
+  // estimator counts a point below it as failing.
+  float slack_margin{0.0f};
+
+  // The lowest slack a side path may fall to for a candidate that gains gain.
+  float sideSlackFloor(const float gain) const
+  {
+    return side_slack_floor - side_floor_margin * std::max(gain, 0.0f);
+  }
+};
+
 // Prepared delay-estimator context for a target stage and its optional
 // N-level fanin/fanout timing window.  path_stages always contains at least
 // one entry (the target stage) after a successful buildContext; consumers
 // access electrical state via target() rather than duplicated top-level
 // fields.
-struct EstimatorContext
+struct EstimatorContext : SideSlackRules
 {
   std::vector<DelayStageState> path_stages;
   int target_stage_index{0};
@@ -304,12 +328,6 @@ struct EstimatorContext
   // The target's fanin nets and their other loads, empty when fanin_side_loss
   // is off.
   std::vector<FaninSideNet> fanin_side_nets;
-  // The worst slack at prepare time.  A side path may fall below it by at most
-  // side_floor_margin times the candidate's gain, or the checkpoint would fail.
-  float side_slack_floor{-std::numeric_limits<float>::infinity()};
-  float side_floor_margin{1.0f};
-  // Weight of the summed side loss before it is subtracted from the gain.
-  float fanin_side_loss_weight{1.0f};
   // A SequentialTimingEstimator scores the target's own register inputs
   // (cap-driven data delay and Liberty check margins), so the fanin side
   // loss must skip them or charge them twice.
@@ -324,11 +342,6 @@ struct EstimatorContext
   const DelayStageState& target() const
   {
     return path_stages[target_stage_index];
-  }
-  // The lowest slack a side path may fall to for a candidate that gains gain.
-  float sideSlackFloor(const float gain) const
-  {
-    return side_slack_floor - side_floor_margin * std::max(gain, 0.0f);
   }
 };
 
@@ -374,6 +387,8 @@ struct WireRC
 //   - kPathDriverView : driver of one stage on a timing path (most moves)
 //   - kInstanceView   : target instance output pin, usable by instance-level
 //   moves
+//   - kCaptureCellView : the cell whose constrained input is the violating
+//   endpoint; a cell swap moves the endpoint's required time
 // A single target may provide multiple views, for example a path-driver target
 // can also expose the instance reached through driver_pin.
 using TargetViewMask = uint8_t;
@@ -392,6 +407,7 @@ using RebufferLoadTimingMap
 
 inline constexpr TargetViewMask kPathDriverView = 1u << 0;
 inline constexpr TargetViewMask kInstanceView = 1u << 1;
+inline constexpr TargetViewMask kCaptureCellView = 1u << 2;
 
 // Repairable instance or path driver with timing context prepared for moves.
 struct Target
@@ -402,6 +418,7 @@ struct Target
   // Output-side pin that identifies the move target.
   // - kPathDriverView: target driver output pin
   // - kInstanceView: target instance output pin
+  // - kCaptureCellView: an output pin of the cell that owns endpoint_pin
   sta::Pin* driver_pin{nullptr};
 
   // The current path-segment endpoint survives STA refresh; Path* cannot.
@@ -436,7 +453,9 @@ struct Target
 
   // === Prepared data for MT generation/estimation ==========================
   std::optional<EstimatorContext> estimator_context;
-  // Prepared flip-flop input-side checks for candidate Q-path swaps.
+  // Prepared timing of the flip-flop a cell swap of the target replaces: the
+  // launch flip-flop of a path-driver target or the capture flip-flop of a
+  // capture-cell target, single- or multi-bit.
   std::shared_ptr<const SequentialTimingEstimator> sequential_timing_estimator;
 
   // === Generation inputs (MoveGenerator::prepareInputs()) ===================
@@ -464,6 +483,7 @@ struct Target
   // === Field validation ====================================================
   bool canBePathDriver() const;
   bool canBeInstance() const;
+  bool canBeCaptureCell() const;
 
   // === Lazy STA/OpenDB resolution ==========================================
   std::string name(const Resizer& resizer) const;
@@ -551,12 +571,12 @@ struct Estimate
   std::string_view reason{};
   // A reject by a modelled side cost alone while the own path gains.  The WNS
   // tail may admit it and let the batch STA judge the side cost.  The moves
-  // set it for their side-loss, sequential-check and score-floor rejects;
-  // only SizeUpMt sets it for an opposite-transition reject.
+  // set it for their side-loss and score-floor rejects; only SizeUpMt sets
+  // it for an opposite-transition reject.
   bool tail_admissible{false};
-  // Opposite-side constraint loss stays separate from primary timing gain.
+  // A flip-flop swap: what the cell's other timing points take from the
+  // target's own gain.
   std::optional<float> sequential_penalty{};
-  std::optional<float> sequential_side_loss{};
   // Estimated side-path slack loss charged against the local gain.
   std::optional<float> side_loss{};
 };
@@ -603,6 +623,15 @@ struct TargetEvaluation
   MoveCandidate& bestCandidate() const { return *best_candidate; }
 };
 
+// The setup and hold WS and TNS a repair_power batch keeps.
+struct TimingContract
+{
+  sta::Slack setup_ws{0.0f};
+  sta::Slack setup_tns{0.0f};
+  sta::Slack hold_ws{0.0f};
+  sta::Slack hold_tns{0.0f};
+};
+
 // === Run configuration ======================================================
 
 // Full repair_setup run configuration captured from the Tcl/API entry point
@@ -616,6 +645,19 @@ struct TargetEvaluation
 struct OptimizerRunConfig
 {
   double setup_slack_margin{0.0};
+  // repair_power only.
+  double hold_slack_margin{0.0};
+  bool repair_power{false};
+  std::shared_ptr<const TimingContract> power_entry_contract;
+  // The -vt_budget runs went past the setup contract: keep only the entry
+  // hold contract.
+  bool vt_budget_relaxed_setup{false};
+  std::vector<VtBudget> vt_budgets;
+  // Bring the budgets down instead of saving power, every endpoint allowed
+  // to fall to vt_budget_ws when set.
+  bool vt_budget_run{false};
+  std::optional<float> vt_budget_ws;
+
   double repair_tns_end_percent{1.0};
   int max_iterations{0};
   int max_passes{100};
