@@ -686,18 +686,23 @@ TEST_F(Maze3DTest, LargeRegionDecodeExceedsInt16)
       {{0, 1, make_l_path(199, 198)},
        {1, 2, {{199, 198, 0}, {199, 198, 1}, {199, 199, 1}, {199, 199, 0}}}});
 
+  // Block a shared initial edge so both nets must rip up and reroute.
+  router_->addAdjustment(100, 0, 101, 0, 1, 0, true);
   ASSERT_NO_THROW(Maze3DTestPeer::route(
-      *router_, {net2, net3}, /*expand=*/1, /*ripup_ub=*/500));
+      *router_, {net2, net3, skipped_net_}, /*expand=*/1, /*ripup_ub=*/500));
 
+  auto detoured = [](const std::vector<GPoint3D>& pts) {
+    return std::ranges::any_of(
+        pts, [](const GPoint3D& p) { return p.x < 199 && p.y > 0; });
+  };
   const StTree routed2 = tree(net2);
   ASSERT_EQ(routed2.edges.size(), 1);
-  EXPECT_EQ(routed2.edges[0].route.grids.front().x, 0);
-  EXPECT_EQ(routed2.edges[0].route.grids.back().x, 199);
-  EXPECT_EQ(routed2.edges[0].route.grids.back().y, 199);
+  EXPECT_TRUE(detoured(routed2.edges[0].route.grids));
   EXPECT_EQ(routed2.edges[0].len, 398);
 
   const StTree routed3 = tree(net3);
   ASSERT_GE(routed3.edges.size(), 2);
+  EXPECT_TRUE(detoured(routed3.edges[0].route.grids));
   EXPECT_EQ(routed3.edges[0].route.grids.back().x, 199);
   EXPECT_GE(routed3.edges[0].route.grids.back().y, 198);
   EXPECT_EQ(router_->totalOverflow(), 0);
