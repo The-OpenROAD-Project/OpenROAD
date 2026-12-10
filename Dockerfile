@@ -95,10 +95,12 @@ COPY --chown=user:user . .
 #     excludes, or a file outside the build context. `COPY . .` above runs
 #     before this step, so any other in-context file is copied into this
 #     published stage first.
-#   * Remote-execution callers must also replace .bazelrc's default HTTPS
-#     `--remote_cache` with a gRPC endpoint, or clear it with
-#     `--remote_cache=`. Bazel rejects an HTTP cache next to
-#     `--remote_executor`.
+#   * Remote-execution callers must also replace .bazelrc's default
+#     `--remote_cache` and `--experimental_remote_downloader` (the public
+#     read-only Buildbarn endpoints) with the executor's own endpoints, or
+#     clear them with `--remote_cache=` and
+#     `--experimental_remote_downloader=`. Bazel rejects an HTTP cache next
+#     to `--remote_executor`, so use a gRPC `--remote_cache`.
 #   * etc/Build.sh passes `--jobs=${numThreads}` on the command line, which
 #     overrides `--jobs` in user.bazelrc. Pass `--build-arg numThreads=<N>` to
 #     raise fan-out for remote execution.
