@@ -146,8 +146,10 @@ const LateralTable& LayerTables::lateralTable(const Lateral& lateral) const
 const EndTable& LayerTables::endTable(const End& end) const
 {
   if (end.table == nullptr) {
-    throw std::out_of_range("no end table for layer " + names_[layer_]
-                            + " below  above ");
+    throw std::out_of_range(
+        "no end table for layer " + names_[layer_] + " below "
+        + (end.below < 0 ? std::string() : names_[end.below]) + " above "
+        + (end.above < 0 ? std::string() : names_[end.above]));
   }
   return *end.table;
 }
@@ -573,7 +575,7 @@ class Wire
   // What a layer's runs `runs` give the span [x0, x1] with neighbor
   // spacings `sl` and `sr`: the run covering all of it (an index into
   // runs, or -1), else the partial cover of its crossings with no plane
-  // opposite. Kept for the last span asked about.
+  // opposite. Kept for the last span and spacings asked about.
   struct Scan
   {
     bool done = false;
@@ -825,8 +827,9 @@ class Wire
     std::vector<std::pair<const LateralTable*, LateralCap>> caps;
   };
   mutable LateralLookups lateral_lookups_;
-  // scanOn's span and its scans by layer, and fullCover's by layer and run.
-  mutable std::pair<int, int> scan_span_{0, 0};
+  // scanOn's span and gaps to the neighbors, with its scans by layer, and
+  // fullCover's by layer and run.
+  mutable std::tuple<int, int, double, double> scan_key_{0, 0, 0, 0};
   mutable std::vector<Scan> scans_;
   mutable std::map<int, std::vector<std::optional<Cover>>> full_;
 };
@@ -1240,8 +1243,8 @@ const Wire::Scan& Wire::scanOn(const int layer,
                                const double sl,
                                const double sr) const
 {
-  if (scan_span_ != std::pair{x0, x1} || scans_.empty()) {
-    scan_span_ = {x0, x1};
+  if (scan_key_ != std::tuple{x0, x1, sl, sr} || scans_.empty()) {
+    scan_key_ = {x0, x1, sl, sr};
     scans_.assign(layers_.size(), {});
   }
   Scan& scan = scans_[layer];
