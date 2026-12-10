@@ -14,10 +14,10 @@
 #include "Design.h"
 #include "GRTree.h"
 #include "Layers.h"
-#include "PinGeometry.h"
 #include "geo.h"
 #include "odb/db.h"
 #include "odb/geom.h"
+#include "odb/pinGeometry.h"
 #include "robin_hood.h"
 
 namespace grt {
@@ -508,7 +508,7 @@ class GridGraph
 
   const Design* design_;
   // Pad and macro outlines, cached by the const access point selection.
-  mutable InstOutlines inst_outlines_;
+  mutable odb::InstOutlines inst_outlines_;
 
   // Unit costs
   CostT unit_length_wire_cost_;

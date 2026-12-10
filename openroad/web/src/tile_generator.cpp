@@ -973,6 +973,19 @@ void parallelRanges(utl::ThreadPool* pool,
   }
 }
 
+// Largest side of a rendered image, to bound its memory.
+constexpr int kMaxImageDim = 16384;
+
+// `dbu` as an int, saturated: the pixel-aligned edges of an image as wide as
+// an int can lie past one.
+int saturatedDbu(const double dbu)
+{
+  return static_cast<int>(
+      std::clamp(dbu,
+                 static_cast<double>(std::numeric_limits<int>::min()),
+                 static_cast<double>(std::numeric_limits<int>::max())));
+}
+
 constexpr float kPinMarkerSizeRatio = 0.02;
 constexpr int kMinPinMarkerSize = 8;
 constexpr int kMinPinNameSizePixels = 20;
@@ -2082,10 +2095,10 @@ void TileGenerator::drawImageOverlays(std::vector<unsigned char>& image,
                                       utl::ThreadPool* pool,
                                       const int num_threads) const
 {
-  const odb::Rect bounds(static_cast<int>(std::floor(origin_x)),
-                         static_cast<int>(std::floor(top_y - height / scale)),
-                         static_cast<int>(std::ceil(origin_x + width / scale)),
-                         static_cast<int>(std::ceil(top_y)));
+  const odb::Rect bounds(saturatedDbu(std::floor(origin_x)),
+                         saturatedDbu(std::floor(top_y - height / scale)),
+                         saturatedDbu(std::ceil(origin_x + width / scale)),
+                         saturatedDbu(std::ceil(top_y)));
   auto record = [&](const std::vector<ImagePass>& passes) {
     // Not culled below a pixel: Qt's cosmetic pen still marks a small object.
     WebPainter painter(bounds, scale, /*cull_subpixel=*/false);
@@ -2146,11 +2159,11 @@ void TileGenerator::drawImageOverlays(std::vector<unsigned char>& image,
       frame.origin_x = origin_x + ox / scale;
       frame.origin_y = top_y - (oy + kDim) / scale;
       frame.scale = scale;
-      frame.cull = odb::Rect(
-          static_cast<int>(std::floor(frame.origin_x)),
-          static_cast<int>(std::floor(frame.origin_y)),
-          static_cast<int>(std::ceil(frame.origin_x + kDim / scale)),
-          static_cast<int>(std::ceil(frame.origin_y + kDim / scale)));
+      frame.cull
+          = odb::Rect(saturatedDbu(std::floor(frame.origin_x)),
+                      saturatedDbu(std::floor(frame.origin_y)),
+                      saturatedDbu(std::ceil(frame.origin_x + kDim / scale)),
+                      saturatedDbu(std::ceil(frame.origin_y + kDim / scale)));
       for (const int op : ops_by_tile[i]) {
         rasterizeWebPainterOp(tile, ops[op], frame, kDim);
       }
@@ -2176,11 +2189,12 @@ bool TileGenerator::pinNamesFitImage(odb::dbBlock* block,
                                      const double tile_scale) const
 {
   const odb::Rect die = block->getDieArea();
-  const int margin = std::min({
-      die.xMin() - area.xMin(),
-      area.xMax() - die.xMax(),
-      die.yMin() - area.yMin(),
-      area.yMax() - die.yMax(),
+  // In int64: an area up to INT_MAX wide can lie that far from the die.
+  const int64_t margin = std::min({
+      int64_t{die.xMin()} - area.xMin(),
+      int64_t{area.xMax()} - die.xMax(),
+      int64_t{die.yMin()} - area.yMin(),
+      int64_t{area.yMax()} - die.yMax(),
   });
   const int view_dim = std::min(die.maxDXDY(), area.maxDXDY());
   const int marker = std::max(static_cast<int>(kPinMarkerSizeRatio * view_dim),
@@ -5567,7 +5581,8 @@ std::vector<unsigned char> TileGenerator::renderTileBuffer(
         const int die_pin_size
             = std::max(static_cast<int>(kPinMarkerSizeRatio * die_max_dim),
                        kMinPinMarkerSize);
-        const bool draw_pin_names = (static_cast<int>(die_pin_size * scale)
+        // Truncated in double: deep in a large die this passes an int.
+        const bool draw_pin_names = (std::trunc(die_pin_size * scale)
                                      >= kMinPinNameSizePixels * px_per_css);
         // Fonts are sized in buffer pixels so labels come out the intended
         // CSS size on every display.
@@ -6787,7 +6802,8 @@ std::vector<unsigned char> TileGenerator::renderImageBuffer(
 
   // Determine rendering region (DBU).
   odb::Rect area = region;
-  if (area.dx() == 0 || area.dy() == 0) {
+  // Compared, not subtracted: dx() of a span past INT_MAX overflows.
+  if (area.xMin() == area.xMax() || area.yMin() == area.yMax()) {
     // The rect the viewer frames on -- die area unioned with the block bbox --
     // plus the 5% margin Gui::saveImage gives the Qt path, so a zero-area
     // request means the same rectangle in either renderer.  The margin follows
@@ -6801,7 +6817,10 @@ std::vector<unsigned char> TileGenerator::renderImageBuffer(
     area.bloat(static_cast<int>(std::min(area.dx(), area.dy()) * kMargin),
                area);
   }
-  if (area.dx() <= 0 || area.dy() <= 0) {
+  constexpr int64_t kMaxSpan = std::numeric_limits<int>::max();
+  const int64_t span_x = int64_t{area.xMax()} - area.xMin();
+  const int64_t span_y = int64_t{area.yMax()} - area.yMin();
+  if (span_x <= 0 || span_y <= 0 || span_x > kMaxSpan || span_y > kMaxSpan) {
     logger_->error(utl::WEB, 21, "Invalid image dimensions.");
   }
 
@@ -6828,47 +6847,85 @@ std::vector<unsigned char> TileGenerator::renderImageBuffer(
   }
 
   // Cap image size at 16k x 16k to prevent excessive memory usage.
-  constexpr int kMaxDim = 16384;
-  if (wanted_w > kMaxDim || wanted_h > kMaxDim) {
+  if (wanted_w > kMaxImageDim || wanted_h > kMaxImageDim) {
     logger_->warn(utl::WEB,
                   22,
                   "Image dimensions {:.0f}x{:.0f} exceed max {}; clamping.",
                   wanted_w,
                   wanted_h,
-                  kMaxDim);
-    scale = std::min(static_cast<double>(kMaxDim) / area.dx(),
-                     static_cast<double>(kMaxDim) / area.dy());
+                  kMaxImageDim);
+    scale = std::min(static_cast<double>(kMaxImageDim) / area.dx(),
+                     static_cast<double>(kMaxImageDim) / area.dy());
   }
 
   // Clamping can leave a thin side under a pixel.
   const int final_w = std::max(1, static_cast<int>(pixels(area.dx() * scale)));
   const int final_h = std::max(1, static_cast<int>(pixels(area.dy() * scale)));
+  if (out_width) {
+    *out_width = final_w;
+  }
+  if (out_height) {
+    *out_height = final_h;
+  }
+
+  // The tile grid is the maxDXDY square on bounds' lower-left corner.  The
+  // area is clipped to it in int64: one far from the design passes an int.
+  const odb::Rect bounds = getBounds();
+  const int64_t x0 = std::max<int64_t>(int64_t{area.xMin()} - bounds.xMin(), 0);
+  const int64_t y0 = std::max<int64_t>(int64_t{area.yMin()} - bounds.yMin(), 0);
+  const int64_t x1 = std::min<int64_t>(int64_t{area.xMax()} - bounds.xMin(),
+                                       bounds.maxDXDY());
+  const int64_t y1 = std::min<int64_t>(int64_t{area.yMax()} - bounds.yMin(),
+                                       bounds.maxDXDY());
+
+  // Snapshot the user labels once (locks labels_mutex_ + copies) instead of
+  // per tile — the set is identical for every tile in the image.  Skipped
+  // when Labels is off, so a saved image can reproduce a view with them
+  // hidden; Qt gates its own drawLabels the same way.
+  const std::vector<TextLabel> labels
+      = vis.labels ? labelsForDraw() : std::vector<TextLabel>{};
+
+  // The square reaches past bounds on its shorter side, so the area is held
+  // against bounds there.
+  if (x0 >= x1 || y0 >= y1 || x0 >= bounds.dx() || y0 >= bounds.dy()) {
+    // None of the design is in the area: only the background, as in Qt, and
+    // whatever labels and overlays lie in it.
+    logger_->warn(utl::WEB, 144, "The image area lies outside the design.");
+    std::vector<unsigned char> blank(4UL * final_w * final_h);
+    fillSpan(blank, bg);
+    drawImageOverlays(blank,
+                      final_w,
+                      final_h,
+                      area.xMin(),
+                      area.yMax(),
+                      scale,
+                      overlays,
+                      labels,
+                      /*pool=*/nullptr,
+                      /*num_threads=*/1);
+    return blank;
+  }
 
   // Compute zoom level that gives tile_scale close to our target scale.
   // tile_scale = kTileSizeInPixel / (maxDXDY / 2^z)
-  // We want tile_scale >= scale, so z = ceil(log2(scale * maxDXDY / 256)).
-  const odb::Rect bounds = getBounds();
+  // We want tile_scale >= scale, so z = ceil(log2(scale * maxDXDY / 256)),
+  // kept to [0, kMaxTileZoom].
   const double max_dxdy = bounds.maxDXDY();
-  const int z = std::max(0,
-                         static_cast<int>(std::ceil(
-                             std::log2(scale * max_dxdy / kTileSizeInPixel))));
+  const int z = std::clamp(static_cast<int>(std::ceil(
+                               std::log2(scale * max_dxdy / kTileSizeInPixel))),
+                           0,
+                           kMaxTileZoom);
   const int num_tiles = static_cast<int>(std::pow(2, z));
   const double tile_dbu_size = max_dxdy / num_tiles;
   const double tile_scale = kTileSizeInPixel / tile_dbu_size;
 
   // Determine which tiles overlap our area.
-  const int tx_min = std::max(
-      0, static_cast<int>((area.xMin() - bounds.xMin()) / tile_dbu_size));
-  const int ty_min = std::max(
-      0, static_cast<int>((area.yMin() - bounds.yMin()) / tile_dbu_size));
-  const int tx_max
-      = std::min(num_tiles - 1,
-                 static_cast<int>(
-                     std::ceil((area.xMax() - bounds.xMin()) / tile_dbu_size)));
-  const int ty_max
-      = std::min(num_tiles - 1,
-                 static_cast<int>(
-                     std::ceil((area.yMax() - bounds.yMin()) / tile_dbu_size)));
+  const int tx_min = static_cast<int>(x0 / tile_dbu_size);
+  const int ty_min = static_cast<int>(y0 / tile_dbu_size);
+  const int tx_max = std::min(num_tiles - 1,
+                              static_cast<int>(std::ceil(x1 / tile_dbu_size)));
+  const int ty_max = std::min(num_tiles - 1,
+                              static_cast<int>(std::ceil(y1 / tile_dbu_size)));
 
   // Allocate output buffer (RGBA).
   const int total_tiles_x = tx_max - tx_min + 1;
@@ -6930,13 +6987,6 @@ std::vector<unsigned char> TileGenerator::renderImageBuffer(
       = color_overlay(vis.cluster_view, "cluster_view", "_clusters", [&] {
           return defaultGroupColors();
         });
-
-  // Snapshot the user labels once (locks labels_mutex_ + copies) instead of
-  // per tile — the set is identical for every tile in the image.  Skipped
-  // when Labels is off, so a saved image can reproduce a view with them
-  // hidden; Qt gates its own drawLabels the same way.
-  const std::vector<TextLabel> labels
-      = vis.labels ? labelsForDraw() : std::vector<TextLabel>{};
 
   // Render each tile.  Each (tx, ty) tile maps to a disjoint rectangle of
   // `output`, so tiles render concurrently without locking.
@@ -7022,12 +7072,15 @@ std::vector<unsigned char> TileGenerator::renderImageBuffer(
   // The tile span covers a larger region; compute the pixel offset of the
   // area's origin within the tile span.
   // Floored, as the area can start outside the tiles; rows are counted from
-  // the top, as the resample reads them.
-  const int crop_x = static_cast<int>(std::floor(
-      (area.xMin() - bounds.xMin() - tx_min * tile_dbu_size) * tile_scale));
-  const int crop_y = static_cast<int>(std::floor(
-      tile_span_h
-      - (area.yMax() - bounds.yMin() - ty_min * tile_dbu_size) * tile_scale));
+  // the top, as the resample reads them.  Kept in double: an area much larger
+  // than the design puts these offsets past an int.
+  const double crop_x = std::floor((static_cast<double>(area.xMin())
+                                    - bounds.xMin() - tx_min * tile_dbu_size)
+                                   * tile_scale);
+  const double crop_y = std::floor(tile_span_h
+                                   - (static_cast<double>(area.yMax())
+                                      - bounds.yMin() - ty_min * tile_dbu_size)
+                                         * tile_scale);
 
   // The source span each output pixel covers.  z rounds up, so tile_scale is
   // in [scale, 2*scale) and that span is one or two samples per axis, and the
@@ -7037,21 +7090,27 @@ std::vector<unsigned char> TileGenerator::renderImageBuffer(
   // nearest sample of it, which dropped any feature the step stepped over: a
   // one-pixel die outline vanished from whole edges, and thin wires came and
   // went with the width asked for.
+  // Where z is clamped this loosens: at 0 a span can hold more samples, and
+  // at kMaxTileZoom neighboring pixels can share one.
+  // A sample index off the tile span reads nothing, so clamping it before
+  // the cast keeps the cast defined and reads the same samples.
+  auto sample = [&](const double crop, const int i, const int span) {
+    const double index = crop + std::trunc(i * tile_scale / scale);
+    return static_cast<int>(std::clamp(index, -1.0, span + 1.0));
+  };
   std::vector<int> map_x(final_w);
   std::vector<int> map_x_end(final_w);
   for (int fx = 0; fx < final_w; ++fx) {
-    map_x[fx] = crop_x + static_cast<int>(fx * tile_scale / scale);
+    map_x[fx] = sample(crop_x, fx, tile_span_w);
     map_x_end[fx]
-        = std::max(map_x[fx] + 1,
-                   crop_x + static_cast<int>((fx + 1) * tile_scale / scale));
+        = std::max(map_x[fx] + 1, sample(crop_x, fx + 1, tile_span_w));
   }
   std::vector<int> map_y(final_h);
   std::vector<int> map_y_end(final_h);
   for (int fy = 0; fy < final_h; ++fy) {
-    map_y[fy] = crop_y + static_cast<int>(fy * tile_scale / scale);
+    map_y[fy] = sample(crop_y, fy, tile_span_h);
     map_y_end[fy]
-        = std::max(map_y[fy] + 1,
-                   crop_y + static_cast<int>((fy + 1) * tile_scale / scale));
+        = std::max(map_y[fy] + 1, sample(crop_y, fy + 1, tile_span_h));
   }
 
   // Resample to exact requested dimensions (nearest-neighbor from tile_scale
@@ -7144,12 +7203,6 @@ std::vector<unsigned char> TileGenerator::renderImageBuffer(
                     thread_pool.get(),
                     num_threads);
 
-  if (out_width) {
-    *out_width = final_w;
-  }
-  if (out_height) {
-    *out_height = final_h;
-  }
   return final_buf;
 }
 
@@ -7278,14 +7331,19 @@ std::vector<unsigned char> TileGenerator::renderOverlayPng(
   if (width_px <= 0) {
     width_px = 1024;
   }
-  const double scale = static_cast<double>(width_px) / bounds.dx();
-  const int final_w = static_cast<int>(std::ceil(bounds.dx() * scale));
-  const int final_h = static_cast<int>(std::ceil(bounds.dy() * scale));
+  const double max_dxdy = bounds.maxDXDY();
+  // The viewer stretches the image over bounds, so the cap only costs
+  // resolution.
+  const double scale = std::min(static_cast<double>(width_px) / bounds.dx(),
+                                kMaxImageDim / max_dxdy);
+  const int final_w = std::min(
+      kMaxImageDim, static_cast<int>(std::ceil(bounds.dx() * scale)));
+  const int final_h = std::min(
+      kMaxImageDim, static_cast<int>(std::ceil(bounds.dy() * scale)));
   if (final_w <= 0 || final_h <= 0) {
     return {};
   }
 
-  const double max_dxdy = bounds.maxDXDY();
   const int z = std::max(0,
                          static_cast<int>(std::ceil(
                              std::log2(scale * max_dxdy / kTileSizeInPixel))));
@@ -7313,21 +7371,16 @@ std::vector<unsigned char> TileGenerator::renderOverlayPng(
       const int out_oy = (ty_max - ty) * kTileSizeInPixel;
       const int leaflet_y = num_tiles - 1 - ty;
 
-      auto tile_buf = renderTileBuffer(
+      const auto tile_buf = renderTileBuffer(
           "_instances", z, tx, leaflet_y, vis, {}, {}, rects, lines);
-
-      for (int py = 0; py < kTileSizeInPixel; ++py) {
-        for (int px = 0; px < kTileSizeInPixel; ++px) {
-          const int src_idx = (py * kTileSizeInPixel + px) * 4;
-          const int dst_x = out_ox + px;
-          const int dst_y = out_oy + py;
-          if (dst_x >= tile_span_w || dst_y >= tile_span_h) {
-            continue;
-          }
-          const int dst_idx = (dst_y * tile_span_w + dst_x) * 4;
-          compositePixel(&output[dst_idx], &tile_buf[src_idx]);
-        }
-      }
+      compositeTile(tile_buf,
+                    kTileSizeInPixel,
+                    output.data(),
+                    tile_span_w,
+                    out_ox,
+                    out_oy,
+                    kTileSizeInPixel,
+                    kTileSizeInPixel);
     }
   }
 

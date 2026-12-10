@@ -19,12 +19,12 @@
 #include "Design.h"
 #include "GRNet.h"
 #include "GRTree.h"
-#include "PinGeometry.h"
 #include "geo.h"
 #include "odb/db.h"
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "odb/pinGeometry.h"
 #include "robin_hood.h"
 #include "utl/Logger.h"
 #include "utl/algorithms.h"
@@ -735,7 +735,7 @@ AccessPoint GridGraph::selectAccessPoint(
 static void keepAccessPointsClosestToEdge(const GRNet* net,
                                           const int pin_idx,
                                           std::vector<AccessPoint>& aps,
-                                          InstOutlines& inst_outlines)
+                                          odb::InstOutlines& inst_outlines)
 {
   const auto it = net->getITermsByPinIndex().find(pin_idx);
   if (it == net->getITermsByPinIndex().end()) {
@@ -743,12 +743,12 @@ static void keepAccessPointsClosestToEdge(const GRNet* net,
   }
   odb::dbITerm* iterm = it->second;
   const odb::dbMaster* master = iterm->getInst()->getMaster();
-  if (!master->isPad() && !master->isBlock()) {
+  if (!odb::isPadOrMacro(master)) {
     return;
   }
-  const PinEdge edge = findITermEdge(iterm, inst_outlines);
+  const odb::PinEdge edge = odb::findITermEdge(iterm, inst_outlines);
   auto toward_edge = [edge](const AccessPoint& ap) {
-    return coordinateTowardEdge(edge, {ap.point.x(), ap.point.y()});
+    return odb::coordinateTowardEdge(edge, {ap.point.x(), ap.point.y()});
   };
   const int closest = toward_edge(std::ranges::max(aps, {}, toward_edge));
   std::erase_if(
@@ -802,8 +802,8 @@ std::vector<int> GridGraph::findODBAccessPoints(
                            pref_access_points.begin(),
                            pref_access_points.end());
     } else if (!iterm->getInst()->isCore()) {
-      // For non-core cells, DRT does not assign preferred APs.
-      // Use all APs to ensure the guides covering at least one AP.
+      // DRT assigns preferred APs only to core, pad, and macro pins. Other
+      // pins use all APs to ensure the guides cover at least one AP.
       for (const auto& [pin, aps] : iterm->getAccessPoints()) {
         access_points.insert(access_points.end(), aps.begin(), aps.end());
       }

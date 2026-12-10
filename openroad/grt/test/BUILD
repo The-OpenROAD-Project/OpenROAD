@@ -73,6 +73,7 @@ TESTS = [
     "overlapping_edges",
     "pad_pin_edge",
     "pad_pin_edge_cugr",
+    "pad_pin_edge_drt",
     "pad_pin_edge_odb_roundtrip",
     "pad_pin_edge_restore_cugr",
     "pd1",
@@ -331,20 +332,6 @@ cc_test(
         "//openroad/stt",
         "//openroad/tst:db_fixture",
         "//openroad/utl",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "TestPinGeometry",
-    size = "small",
-    srcs = ["cpp/TestPinGeometry.cpp"],
-    deps = [
-        "//openroad/grt:pin_geometry",
-        "//openroad/odb/src/db",
-        "//openroad/tst:db_fixture",
-        "//openroad/tst:physical_builder",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

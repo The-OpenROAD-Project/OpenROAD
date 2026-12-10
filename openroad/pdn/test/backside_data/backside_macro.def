@@ -1,0 +1,36 @@
+VERSION 5.8 ;
+BUSBITCHARS "[]" ;
+DIVIDERCHAR "/" ;
+DESIGN backside_macro_top ;
+
+UNITS DISTANCE MICRONS 2000 ;
+
+DIEAREA ( 0 0 ) ( 39900 39200 ) ;
+
+ROW row_0 coreSite 0 0 N DO 105 BY 1 STEP 380 0 ;
+ROW row_1 coreSite 0 2800 FS DO 105 BY 1 STEP 380 0 ;
+ROW row_2 coreSite 0 5600 N DO 105 BY 1 STEP 380 0 ;
+ROW row_3 coreSite 0 8400 FS DO 105 BY 1 STEP 380 0 ;
+ROW row_4 coreSite 0 11200 N DO 105 BY 1 STEP 380 0 ;
+ROW row_5 coreSite 0 14000 FS DO 105 BY 1 STEP 380 0 ;
+ROW row_6 coreSite 0 16800 N DO 105 BY 1 STEP 380 0 ;
+ROW row_7 coreSite 0 19600 FS DO 105 BY 1 STEP 380 0 ;
+ROW row_8 coreSite 0 22400 N DO 105 BY 1 STEP 380 0 ;
+ROW row_9 coreSite 0 25200 FS DO 105 BY 1 STEP 380 0 ;
+ROW row_10 coreSite 0 28000 N DO 105 BY 1 STEP 380 0 ;
+ROW row_11 coreSite 0 30800 FS DO 105 BY 1 STEP 380 0 ;
+ROW row_12 coreSite 0 33600 N DO 105 BY 1 STEP 380 0 ;
+ROW row_13 coreSite 0 36400 FS DO 105 BY 1 STEP 380 0 ;
+
+COMPONENTS 2 ;
+- u_macro backside_macro + FIXED ( 7600 8400 ) N ;
+- u_blocked backside_macro_blocked + FIXED ( 24700 8400 ) N ;
+END COMPONENTS
+
+PINS 0 ;
+END PINS
+
+NETS 0 ;
+END NETS
+
+END DESIGN
