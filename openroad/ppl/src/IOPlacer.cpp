@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
@@ -3393,20 +3394,28 @@ void IOPlacer::movePinToTrack(odb::Point& pos, int layer)
 {
   odb::dbTechLayer* tech_layer = getTech()->findRoutingLayer(layer);
   odb::dbTrackGrid* track_grid = getBlock()->findTrackGrid(tech_layer);
-  int min_spacing, init_track, num_track;
 
   // pin is placed in the die boundaries
   if (top_grid_ == nullptr || layer != top_grid_->layer->getRoutingLevel()) {
+    // the nearest track of all the patterns; a tie goes to the higher track
+    const auto nearest_track = [](const std::vector<int>& tracks, int coord) {
+      if (tracks.empty()) {
+        return coord;
+      }
+      const auto high = std::ranges::lower_bound(tracks, coord);
+      if (high == tracks.begin()) {
+        return *high;
+      }
+      const auto low = std::prev(high);
+      if (high == tracks.end() || coord - *low < *high - coord) {
+        return *low;
+      }
+      return *high;
+    };
     if (tech_layer->getDirection() == odb::dbTechLayerDir::HORIZONTAL) {
-      track_grid->getGridPatternY(0, init_track, num_track, min_spacing);
-      pos.setY(round(static_cast<double>((pos.y() - init_track)) / min_spacing)
-                   * min_spacing
-               + init_track);
+      pos.setY(nearest_track(track_grid->getGridY(), pos.y()));
     } else if (tech_layer->getDirection() == odb::dbTechLayerDir::VERTICAL) {
-      track_grid->getGridPatternX(0, init_track, num_track, min_spacing);
-      pos.setX(round(static_cast<double>((pos.x() - init_track)) / min_spacing)
-                   * min_spacing
-               + init_track);
+      pos.setX(nearest_track(track_grid->getGridX(), pos.x()));
     }
   }
 }

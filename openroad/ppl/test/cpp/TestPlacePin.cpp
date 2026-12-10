@@ -82,5 +82,19 @@ TEST_F(PlacePinTest, SearchesAllTrackPatterns)
   EXPECT_EQ(placePin("high", 13300)->getBBox().xCenter(), 13600);
 }
 
+TEST_F(PlacePinTest, SnapsToAllTrackPatterns)
+{
+  // Two patterns: {3000, 8000, 13000} and {3300, 8300, 13300}.
+  track_grid_->addGridPatternX(3000, 3, 5000);
+  track_grid_->addGridPatternX(3300, 3, 5000);
+
+  // The nearest track is above the request: 3300, of the second pattern,
+  // and not 3000, the nearest of the first pattern.
+  EXPECT_EQ(placePin("above", 3290)->getBBox().xCenter(), 3300);
+  // The nearest track is below the request: 8300, of the second pattern,
+  // and not 8000, the nearest of the first pattern.
+  EXPECT_EQ(placePin("below", 8400)->getBBox().xCenter(), 8300);
+}
+
 }  // namespace
 }  // namespace ppl
