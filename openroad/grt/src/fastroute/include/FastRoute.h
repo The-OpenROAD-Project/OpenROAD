@@ -103,17 +103,17 @@ class MinHeap3D
     entries_.push_back({0, idx});
   }
 
-  void insert(int idx, int dist)
+  void insert(int idx, uint64_t key)
   {
     const int i = entries_.size();
-    entries_.push_back({dist, idx});
+    entries_.push_back({key, idx});
     siftUp(i);
   }
 
-  void decreaseKey(int idx, int dist)
+  void decreaseKey(int idx, uint64_t key)
   {
     const int i = pos_[idx];
-    entries_[i].dist = dist;
+    entries_[i].key = key;
     siftUp(i);
   }
 
@@ -130,7 +130,7 @@ class MinHeap3D
  private:
   struct Entry
   {
-    int dist;
+    uint64_t key;
     int idx;
   };
 
@@ -141,7 +141,7 @@ class MinHeap3D
   void siftUp(int i)
   {
     const Entry tmp = entries_[i];
-    while (i > 0 && entries_[parentIndex(i)].dist > tmp.dist) {
+    while (i > 0 && entries_[parentIndex(i)].key > tmp.key) {
       const int parent = parentIndex(i);
       entries_[i] = entries_[parent];
       pos_[entries_[i].idx] = i;
@@ -163,14 +163,14 @@ class MinHeap3D
       const int r = rightIndex(i);
 
       int smallest;
-      if (l < heap_size && entries_[l].dist < tmp.dist) {
+      if (l < heap_size && entries_[l].key < tmp.key) {
         smallest = l;
-        if (r < heap_size && entries_[r].dist < entries_[l].dist) {
+        if (r < heap_size && entries_[r].key < entries_[l].key) {
           smallest = r;
         }
       } else {
         smallest = i;
-        if (r < heap_size && entries_[r].dist < tmp.dist) {
+        if (r < heap_size && entries_[r].key < tmp.key) {
           smallest = r;
         }
       }

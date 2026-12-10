@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <numeric>
 #include <utility>
 #include <vector>
@@ -20,7 +21,11 @@ using utl::GRT;
 
 namespace {
 
+template <typename KeyFn>
 inline void relaxNeighbor3D(const int nbr_idx,
+                            const int nbr_l,
+                            const int nbr_x,
+                            const int nbr_y,
                             const parent3D& parent,
                             const float tmp,
                             const int tmp_int,
@@ -31,7 +36,8 @@ inline void relaxNeighbor3D(const int nbr_idx,
                             int* const path_len_base,
                             parent3D* const pr_base,
                             Direction* const directions_base,
-                            MinHeap3D& src_heap)
+                            MinHeap3D& src_heap,
+                            const KeyFn& astar_key)
 {
   const int prev = d1_base[nbr_idx];
   if (prev >= big_int) {
@@ -39,13 +45,13 @@ inline void relaxNeighbor3D(const int nbr_idx,
     path_len_base[nbr_idx] = path_len;
     pr_base[nbr_idx] = parent;
     directions_base[nbr_idx] = dir;
-    src_heap.insert(nbr_idx, tmp_int);
+    src_heap.insert(nbr_idx, astar_key(tmp_int, nbr_l, nbr_x, nbr_y));
   } else if (prev > tmp) {
     d1_base[nbr_idx] = tmp_int;
     path_len_base[nbr_idx] = path_len;
     pr_base[nbr_idx] = parent;
     directions_base[nbr_idx] = dir;
-    src_heap.decreaseKey(nbr_idx, tmp_int);
+    src_heap.decreaseKey(nbr_idx, astar_key(tmp_int, nbr_l, nbr_x, nbr_y));
   }
 }
 
@@ -728,6 +734,9 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
   std::vector<float> wire_step_cost(num_layers_);
   std::vector<float> down_via_cost(num_layers_, 0.0f);
   std::vector<float> up_via_cost(num_layers_, 0.0f);
+  std::vector<int64_t> up_via_pref(num_layers_, 0);
+  std::vector<int64_t> down_via_pref(num_layers_, 0);
+  std::vector<int64_t> via_h(num_layers_, 0);
 
   for (int orderIndex = 0; orderIndex < endIND; orderIndex++) {
     const int netID = tree_order_pv_[orderIndex].treeIndex;
@@ -776,6 +785,29 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
     const int origEng = enlarge;
     const int min_layer = net->getMinLayer();
     const int max_layer = net->getMaxLayer();
+
+    // A* lower-bound terms: cheapest H/V wire step on the net's layers and
+    // prefix sums of via costs. Costs are floored to match integer d1 updates,
+    // keeping h admissible and consistent.
+    int min_h_cost = BIG_INT;
+    int min_v_cost = BIG_INT;
+    for (int l = min_layer; l <= max_layer; l++) {
+      const int c = static_cast<int>(
+          std::clamp<float>(wire_step_cost[l], 0.0f, BIG_INT));
+      if (layer_directions_[l] == odb::dbTechLayerDir::HORIZONTAL) {
+        min_h_cost = std::min(min_h_cost, c);
+      } else {
+        min_v_cost = std::min(min_v_cost, c);
+      }
+    }
+    for (int l = 1; l < num_layers_; l++) {
+      up_via_pref[l] = up_via_pref[l - 1]
+                       + static_cast<int64_t>(std::clamp<float>(
+                           up_via_cost[l - 1], 0.0f, BIG_INT));
+      down_via_pref[l] = down_via_pref[l - 1]
+                         + static_cast<int64_t>(std::clamp<float>(
+                             down_via_cost[l], 0.0f, BIG_INT));
+    }
 
     // First pass processes all edges; subsequent passes retry only the edges
     // whose content was overwritten by a node shift (updateRouteType1/2).
@@ -862,9 +894,43 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
         // while loop to find shortest path
         int ind1 = scratch.src_heap.topIdx();
 
+        int dest_x1 = x_grid;
+        int dest_x2 = -1;
+        int dest_y1 = y_grid_;
+        int dest_y2 = -1;
+        int dest_l1 = num_layers_;
+        int dest_l2 = -1;
         for (const int i : scratch.dest_heap) {
           pop_heap2_base[i] = 1;
+          const int rem = i % layer_stride;
+          dest_x1 = std::min(dest_x1, rem % x_grid);
+          dest_x2 = std::max(dest_x2, rem % x_grid);
+          dest_y1 = std::min(dest_y1, rem / x_grid);
+          dest_y2 = std::max(dest_y2, rem / x_grid);
+          dest_l1 = std::min(dest_l1, i / layer_stride);
+          dest_l2 = std::max(dest_l2, i / layer_stride);
         }
+        for (int l = 0; l < num_layers_ && dest_l2 >= 0; l++) {
+          if (l < dest_l1) {
+            via_h[l] = up_via_pref[dest_l1] - up_via_pref[l];
+          } else if (l > dest_l2) {
+            via_h[l] = down_via_pref[l] - down_via_pref[dest_l2];
+          } else {
+            via_h[l] = 0;
+          }
+        }
+        // Heap key: f = g + h, ties broken by smaller h.
+        auto astar_key
+            = [&](const int g, const int l, const int x, const int y) {
+                const int64_t dx = std::max({dest_x1 - x, x - dest_x2, 0});
+                const int64_t dy = std::max({dest_y1 - y, y - dest_y2, 0});
+                const int64_t max_u32 = std::numeric_limits<uint32_t>::max();
+                const int64_t h = std::min(
+                    via_h[l] + dx * min_h_cost + dy * min_v_cost, max_u32);
+                const int64_t f = std::min(g + h, max_u32);
+                return (static_cast<uint64_t>(f) << 32)
+                       | static_cast<uint64_t>(h);
+              };
 
         // Track searches that cannot reach the destination subtree.
         bool heap_underflow = false;
@@ -910,6 +976,9 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
                   && h_edges_base[ind1 - 1].usage + edge_cost
                          <= h_edges_base[ind1 - 1].cap) {
                 relaxNeighbor3D(ind1 - 1,
+                                curL,
+                                curX - 1,
+                                curY,
                                 parent_pt,
                                 tmp,
                                 tmp_int,
@@ -920,12 +989,16 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
                                 path_len_base,
                                 pr_base,
                                 directions_base,
-                                scratch.src_heap);
+                                scratch.src_heap,
+                                astar_key);
               }
               if (curX < regionX2 && cur_dir != Direction::West
                   && h_edges_base[ind1].usage + edge_cost
                          <= h_edges_base[ind1].cap) {
                 relaxNeighbor3D(ind1 + 1,
+                                curL,
+                                curX + 1,
+                                curY,
                                 parent_pt,
                                 tmp,
                                 tmp_int,
@@ -936,13 +1009,17 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
                                 path_len_base,
                                 pr_base,
                                 directions_base,
-                                scratch.src_heap);
+                                scratch.src_heap,
+                                astar_key);
               }
             } else {
               if (curY > regionY1 && cur_dir != Direction::South
                   && v_edges_base[ind1 - x_grid].usage + edge_cost
                          <= v_edges_base[ind1 - x_grid].cap) {
                 relaxNeighbor3D(ind1 - x_grid,
+                                curL,
+                                curX,
+                                curY - 1,
                                 parent_pt,
                                 tmp,
                                 tmp_int,
@@ -953,12 +1030,16 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
                                 path_len_base,
                                 pr_base,
                                 directions_base,
-                                scratch.src_heap);
+                                scratch.src_heap,
+                                astar_key);
               }
               if (curY < regionY2 && cur_dir != Direction::North
                   && v_edges_base[ind1].usage + edge_cost
                          <= v_edges_base[ind1].cap) {
                 relaxNeighbor3D(ind1 + x_grid,
+                                curL,
+                                curX,
+                                curY + 1,
                                 parent_pt,
                                 tmp,
                                 tmp_int,
@@ -969,7 +1050,8 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
                                 path_len_base,
                                 pr_base,
                                 directions_base,
-                                scratch.src_heap);
+                                scratch.src_heap,
+                                astar_key);
               }
             }
           }
@@ -977,6 +1059,9 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
           if (curL > 0 && cur_dir != Direction::Up) {
             const float tmp = cur_d1 + down_via_cost[curL];
             relaxNeighbor3D(ind1 - layer_stride,
+                            curL - 1,
+                            curX,
+                            curY,
                             parent_pt,
                             tmp,
                             static_cast<int>(tmp),
@@ -987,12 +1072,16 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
                             path_len_base,
                             pr_base,
                             directions_base,
-                            scratch.src_heap);
+                            scratch.src_heap,
+                            astar_key);
           }
 
           if (curL < num_layers_ - 1 && cur_dir != Direction::Down) {
             const float tmp = cur_d1 + up_via_cost[curL];
             relaxNeighbor3D(ind1 + layer_stride,
+                            curL + 1,
+                            curX,
+                            curY,
                             parent_pt,
                             tmp,
                             static_cast<int>(tmp),
@@ -1003,7 +1092,8 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
                             path_len_base,
                             pr_base,
                             directions_base,
-                            scratch.src_heap);
+                            scratch.src_heap,
+                            astar_key);
           }
 
           if (scratch.src_heap.empty()) {
