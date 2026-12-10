@@ -3,10 +3,14 @@
 
 #include "db/tech/frConstraint.h"
 
+#include <algorithm>
+#include <optional>
 #include <string>
 
 #include "db/tech/frLayer.h"
 #include "frBaseTypes.h"
+#include "odb/db.h"
+#include "odb/dbTypes.h"
 #include "utl/Logger.h"
 namespace drt {
 
@@ -212,6 +216,107 @@ frCoord frSpacingTableTwConstraint::find(frCoord width1,
 {
   auto dbLayer = layer_->getDbLayer();
   return dbLayer->findTwSpacing(width1, width2, prl);
+}
+
+namespace {
+
+bool enclosureRowAppliesTo(const odb::dbCutEnclosureAboveBelow above_below,
+                           const bool above)
+{
+  switch (above_below) {
+    case odb::dbCutEnclosureAboveBelow::kBoth:
+      return true;
+    case odb::dbCutEnclosureAboveBelow::kAbove:
+      return above;
+    case odb::dbCutEnclosureAboveBelow::kBelow:
+      return !above;
+  }
+  return false;
+}
+
+// Overhangs a and b on two opposite sides meet the required pair r1/r2 in
+// either order.
+bool enclosurePairMet(const frCoord a,
+                      const frCoord b,
+                      const frCoord r1,
+                      const frCoord r2)
+{
+  return std::min(a, b) >= std::min(r1, r2)
+         && std::max(a, b) >= std::max(r1, r2);
+}
+
+// overhang1/2 go on one pair of opposite sides and overhang3/4 on the other,
+// in either orientation.
+template <typename Row>
+bool enclosureRowMet(const Row& row,
+                     const frCoord left,
+                     const frCoord right,
+                     const frCoord bottom,
+                     const frCoord top)
+{
+  return (enclosurePairMet(left, right, row.overhang1, row.overhang2)
+          && enclosurePairMet(bottom, top, row.overhang3, row.overhang4))
+         || (enclosurePairMet(left, right, row.overhang3, row.overhang4)
+             && enclosurePairMet(bottom, top, row.overhang1, row.overhang2));
+}
+
+}  // namespace
+
+frLef58EnclosureTableConstraint::frLef58EnclosureTableConstraint(
+    odb::dbTechLayerCutEnclosureTableDefRule* rule)
+    : db_rule_(rule)
+{
+  rule->getDefaultRows(default_rows_);
+  rule->getWidthRows(width_rows_);
+}
+
+bool frLef58EnclosureTableConstraint::hasRows(const bool above) const
+{
+  const auto applies = [above](const auto& row) {
+    return enclosureRowAppliesTo(row.above_below, above);
+  };
+  return std::ranges::any_of(default_rows_, applies)
+         || std::ranges::any_of(width_rows_, applies);
+}
+
+bool frLef58EnclosureTableConstraint::isEnclosureMet(const frCoord wireWidth,
+                                                     const bool above,
+                                                     const frCoord left,
+                                                     const frCoord right,
+                                                     const frCoord bottom,
+                                                     const frCoord top) const
+{
+  bool constrained = false;
+  for (const auto& row : default_rows_) {
+    if (!enclosureRowAppliesTo(row.above_below, above)) {
+      continue;
+    }
+    constrained = true;
+    if (enclosureRowMet(row, left, right, bottom, top)) {
+      return true;
+    }
+  }
+  // Only the last WIDTH row with width < wireWidth applies.
+  std::optional<frCoord> rowWidth;
+  for (const auto& row : width_rows_) {
+    if (enclosureRowAppliesTo(row.above_below, above)
+        && row.width < wireWidth) {
+      rowWidth = std::max(rowWidth.value_or(row.width), row.width);
+    }
+  }
+  if (rowWidth) {
+    for (const auto& row : width_rows_) {
+      if (row.width != *rowWidth
+          || !enclosureRowAppliesTo(row.above_below, above)) {
+        continue;
+      }
+      constrained = true;
+      if (enclosureRowMet(row, left, right, bottom, top)) {
+        return true;
+      }
+    }
+  }
+  return !constrained;
 }
 
 }  // namespace drt

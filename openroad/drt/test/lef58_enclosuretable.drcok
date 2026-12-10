@@ -1,0 +1,6 @@
+violation type: Lef58EnclosureTable
+	srcs: net:et_violating
+	bbox = (13.9650, 3.9650) - (14.0350, 4.0350) on Layer metal1
+violation type: Lef58EnclosureTable
+	srcs: net:et_violating
+	bbox = (13.9650, 3.9650) - (14.0350, 4.0350) on Layer metal2
