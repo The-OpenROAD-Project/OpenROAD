@@ -19,6 +19,7 @@
 namespace odb {
 class dbInst;
 class dbBTerm;
+class dbLib;
 class dbNet;
 }  // namespace odb
 
@@ -78,12 +79,19 @@ class Network
   // setting and getting core area
   void setCore(const odb::Rect& core) { core_ = core; }
   const odb::Rect& getCore() const { return core_; }
+  // The instance's oriented bounding box relative to the core origin.
+  odb::Rect instBBox(odb::dbInst* inst) const;
 
  private:
   Pin* addPin(odb::dbITerm* term);
   Pin* addPin(odb::dbBTerm* term);
   void connect(Pin* pin, Node* node);
   void connect(Pin* pin, Edge* edge);
+  // Infers the DBU height of one CELLROW unit for `lib` on multi-row-height
+  // non-hybrid floorplans as the minimum height / max_cell_row across masters
+  // declaring >= 2 rows (CELLROW >= 2 or HALFROW >= 3) that matches a
+  // floorplan row site height. Returns 0 to use grid->gridHeight() directly.
+  int getCellRowUnit(odb::dbLib* lib, const Grid* grid);
 
   utl::Logger* logger_ = nullptr;
   odb::Rect core_;  // Core area of the design.
@@ -99,6 +107,7 @@ class Network
   std::unordered_map<odb::dbBTerm*, int> term_to_node_idx_;
   std::unordered_map<odb::dbMaster*, int> master_to_idx_;
   std::unordered_map<odb::dbNet*, int> net_to_edge_idx_;
+  std::unordered_map<odb::dbLib*, int> lib_cell_row_unit_;
   uint32_t cells_cnt_{0};
   uint32_t terminals_cnt_{0};
 };

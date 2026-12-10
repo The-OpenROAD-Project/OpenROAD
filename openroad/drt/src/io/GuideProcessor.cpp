@@ -30,6 +30,7 @@
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "odb/pinGeometry.h"
 #include "omp.h"
 #include "utl/Logger.h"
 #include "utl/exception.h"
@@ -137,6 +138,34 @@ std::vector<odb::Point3D> getAccessPoints(const frBlockObject* pin)
     }
   }
   return result;
+}
+
+/**
+ * @brief Returns the pins of the net that its guides must reach.
+ *
+ * As in global routing, a bterm on the metal of a same-net iterm, such as a
+ * pad's bond-pad port, is reached through that iterm. It is kept only when
+ * leaving it out would leave the net fewer than two pins.
+ */
+std::vector<frBlockObject*> getGuidePins(const frNet* net, odb::dbBlock* block)
+{
+  std::vector<frBlockObject*> pins;
+  pins.reserve(net->getInstTerms().size() + net->getBTerms().size());
+  pins.insert(
+      pins.end(), net->getInstTerms().begin(), net->getInstTerms().end());
+  std::vector<frBlockObject*> covered_bterms;
+  for (frBTerm* bterm : net->getBTerms()) {
+    odb::dbBTerm* db_bterm = block->findBTerm(bterm->getName().c_str());
+    if (odb::findCoveringITerm(db_bterm) != nullptr) {
+      covered_bterms.push_back(bterm);
+    } else {
+      pins.push_back(bterm);
+    }
+  }
+  if (pins.size() < 2) {
+    pins.insert(pins.end(), covered_bterms.begin(), covered_bterms.end());
+  }
+  return pins;
 }
 
 /**
@@ -1006,12 +1035,11 @@ void GuideProcessor::patchGuides(frNet* net,
       net, guides, best_pin_loc_idx, best_pin_loc_coords, closest_guide_idx);
 }
 
-void GuideProcessor::coverPins(frNet* net, std::vector<frRect>& guides)
+void GuideProcessor::coverPins(frNet* net,
+                               const std::vector<frBlockObject*>& pins,
+                               std::vector<frRect>& guides)
 {
-  for (auto pin : net->getInstTerms()) {
-    patchGuides(net, pin, guides);
-  }
-  for (auto pin : net->getBTerms()) {
+  for (frBlockObject* pin : pins) {
     patchGuides(net, pin, guides);
   }
 }
@@ -1296,14 +1324,11 @@ void GuideProcessor::mapPinShapesToGCells(
 }
 
 void GuideProcessor::initGCellPinMap(
-    const frNet* net,
+    const std::vector<frBlockObject*>& pins,
     std::map<odb::Point3D, frBlockObjectSet>& gcell_pin_map) const
 {
-  for (auto instTerm : net->getInstTerms()) {
-    mapTermAccessPointsToGCells(gcell_pin_map, instTerm);
-  }
-  for (auto term : net->getBTerms()) {
-    mapTermAccessPointsToGCells(gcell_pin_map, term);
+  for (frBlockObject* pin : pins) {
+    mapTermAccessPointsToGCells(gcell_pin_map, pin);
   }
 }
 
@@ -1320,14 +1345,11 @@ void GuideProcessor::mapTermAccessPointsToGCells(
 }
 
 void GuideProcessor::initPinGCellMap(
-    frNet* net,
+    const std::vector<frBlockObject*>& pins,
     frBlockObjectMap<std::set<odb::Point3D>>& pin_gcell_map)
 {
-  for (auto& instTerm : net->getInstTerms()) {
-    pin_gcell_map[instTerm];
-  }
-  for (auto& term : net->getBTerms()) {
-    pin_gcell_map[term];
+  for (frBlockObject* pin : pins) {
+    pin_gcell_map[pin];
   }
 }
 
@@ -1378,7 +1400,9 @@ std::vector<std::pair<frBlockObject*, odb::Point>> GuideProcessor::genGuides(
 {
   net->clearGuides();
 
-  coverPins(net, rects);
+  const std::vector<frBlockObject*> pins
+      = getGuidePins(net, db_->getChip()->getBlock());
+  coverPins(net, pins, rects);
 
   int size = (int) getTech()->getLayers().size();
   if (router_cfg_->TOP_ROUTING_LAYER < std::numeric_limits<int>::max()
@@ -1393,16 +1417,8 @@ std::vector<std::pair<frBlockObject*, odb::Point>> GuideProcessor::genGuides(
 
   std::map<odb::Point3D, frBlockObjectSet> gcell_pin_map;
   frBlockObjectMap<std::set<odb::Point3D>> pin_gcell_map;
-  std::vector<frBlockObject*> pins;
-  initGCellPinMap(net, gcell_pin_map);
-  initPinGCellMap(net, pin_gcell_map);
-  pins.reserve(net->getInstTerms().size() + net->getBTerms().size());
-  for (auto& inst_term : net->getInstTerms()) {
-    pins.push_back(inst_term);
-  }
-  for (auto& bterm : net->getBTerms()) {
-    pins.push_back(bterm);
-  }
+  initGCellPinMap(pins, gcell_pin_map);
+  initPinGCellMap(pins, pin_gcell_map);
 
   // Run for 3 iterations max
   for (int i = 0; i < 4; i++) {
@@ -1960,11 +1976,13 @@ void GuideProcessor::saveGuidesUpdates()
       const frLayerNum layer_num = guide->getLayerNum();
       auto layerName = getTech()->getLayer(layer_num)->getName();
       auto dbLayer = dbTech->findLayer(layerName.c_str());
-      odb::dbGuide::create(dbNet,
-                           dbLayer,
-                           dbLayer,
-                           {bbox.xMin(), bbox.yMin(), ebox.xMax(), ebox.yMax()},
-                           false);
+      odb::dbGuide* db_guide = odb::dbGuide::create(
+          dbNet,
+          dbLayer,
+          dbLayer,
+          {bbox.xMin(), bbox.yMin(), ebox.xMax(), ebox.yMax()},
+          false);
+      db_guide->setIsFromDetailedRoute(true);
     }
     auto dbGuides = dbNet->getGuides();
     if (dbGuides.orderReversed() && dbGuides.reversible()) {

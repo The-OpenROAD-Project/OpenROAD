@@ -60,6 +60,8 @@ cc_test(
     srcs = ["TestPoolConcurrency.cc"],
     tags = ["tsan"],
     deps = [
+        ":test_liberty",
+        "//openroad/sta:opensta_lib",
         "//openroad/syn/src/lir",
         "@abseil-cpp//absl/strings",
         "@googletest//:gtest",
@@ -79,6 +81,21 @@ cc_test(
     ],
 )
 
+# Core L-IR test utilities: kCheckWellFormed, addModuleOrFail, and
+# ModuleCapacity.
+cc_library(
+    name = "lir_test_utils",
+    testonly = True,
+    srcs = ["helpers/LirTestUtils.cc"],
+    hdrs = ["helpers/LirTestUtils.h"],
+    includes = ["."],
+    deps = [
+        "//openroad/syn/src/lir",
+        "@abseil-cpp//absl/status:statusor",
+        "@googletest//:gtest",
+    ],
+)
+
 # A small Liberty library whose cells the tests build by hand.
 cc_library(
     name = "test_liberty",
@@ -87,6 +104,19 @@ cc_library(
     hdrs = ["helpers/TestLiberty.h"],
     includes = ["."],
     deps = ["//openroad/sta:opensta_lib"],
+)
+
+cc_test(
+    name = "module_builder_test",
+    srcs = ["TestModuleBuilder.cc"],
+    deps = [
+        ":lir_test_utils",
+        "//openroad/syn/src/lir",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 cc_test(
@@ -108,6 +138,187 @@ cc_test(
         "//openroad/syn/src/lir",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "design_test",
+    srcs = ["TestDesign.cc"],
+    tags = ["tsan"],
+    deps = [
+        ":lir_test_utils",
+        ":test_liberty",
+        "//openroad/sta:opensta_lib",
+        "//openroad/syn/src/lir",
+        "//openroad/utl",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "obj_attributes_test",
+    srcs = ["TestObjAttributes.cc"],
+    deps = [
+        ":lir_test_utils",
+        "//openroad/syn/src/lir",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "source_loc_test",
+    srcs = ["TestSourceLoc.cc"],
+    deps = [
+        ":lir_test_utils",
+        "//openroad/syn/src/lir",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "editor_test",
+    srcs = ["TestEditor.cc"],
+    deps = [
+        ":lir_test_utils",
+        "//openroad/syn/src/lir",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "compaction_test",
+    srcs = ["TestCompact.cc"],
+    deps = [
+        ":lir_test_utils",
+        "//openroad/syn/src/lir",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "editor_fuzz_test",
+    size = "medium",
+    srcs = ["TestEditorFuzz.cc"],
+    tags = ["tsan"],
+    deps = [
+        ":lir_test_utils",
+        ":test_liberty",
+        "//openroad/sta:opensta_lib",
+        "//openroad/syn/src/lir",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Fixtures shared by well_formed_test and well_formed_edits_test.
+cc_library(
+    name = "well_formed_fixtures",
+    testonly = True,
+    hdrs = ["helpers/WellFormedFixtures.h"],
+    includes = ["."],
+    deps = [
+        ":lir_test_utils",
+        ":test_liberty",
+        "//openroad/sta:opensta_lib",
+        "//openroad/syn/src/lir",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "well_formed_test",
+    srcs = ["TestWellFormed.cc"],
+    deps = [
+        ":lir_test_utils",
+        ":test_liberty",
+        ":well_formed_fixtures",
+        "//openroad/sta:opensta_lib",
+        "//openroad/syn/src/lir",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# checkWellFormed on modules broken by Editor edits.
+cc_test(
+    name = "well_formed_edits_test",
+    srcs = ["TestWellFormedEdits.cc"],
+    deps = [
+        ":lir_test_utils",
+        ":well_formed_fixtures",
+        "//openroad/syn/src/lir",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "loop_pairs_test",
+    srcs = ["TestLoopPairs.cc"],
+    deps = [
+        ":lir_test_utils",
+        "//openroad/syn/src/lir",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "traversal_test",
+    srcs = ["TestTraversal.cc"],
+    deps = [
+        ":lir_test_utils",
+        "//openroad/syn/src/lir",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "operator_pool_test",
+    srcs = ["TestOperatorPool.cc"],
+    deps = [
+        ":lir_test_utils",
+        "//openroad/syn/src/lir",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

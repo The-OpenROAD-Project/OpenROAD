@@ -19,7 +19,6 @@ template class dbTable<_dbTechLayerAreaRule>;
 
 bool _dbTechLayerAreaRule::operator==(const _dbTechLayerAreaRule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.except_rectangle != rhs.flags_.except_rectangle) {
     return false;
   }
@@ -46,7 +45,6 @@ bool _dbTechLayerAreaRule::operator==(const _dbTechLayerAreaRule& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbTechLayerAreaRule::operator<(const _dbTechLayerAreaRule& rhs) const
@@ -108,7 +106,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbTechLayerAreaRule& obj)
   return stream;
 }
 
-void _dbTechLayerAreaRule::collectMemInfo(MemInfo& info)
+void _dbTechLayerAreaRule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -281,14 +279,14 @@ void dbTechLayerAreaRule::destroy(dbTechLayerAreaRule* obj)
 // User Code Begin dbTechLayerAreaRulePublicMethods
 void dbTechLayerAreaRule::setTrimLayer(dbTechLayer* trim_layer)
 {
-  _dbTechLayerAreaRule* obj = (_dbTechLayerAreaRule*) this;
+  _dbTechLayerAreaRule* obj = impl(this);
 
   obj->trim_layer_ = trim_layer->getImpl()->getOID();
 }
 
 dbTechLayer* dbTechLayerAreaRule::getTrimLayer() const
 {
-  _dbTechLayerAreaRule* obj = (_dbTechLayerAreaRule*) this;
+  const _dbTechLayerAreaRule* obj = impl(this);
   if (!obj->trim_layer_.isValid()) {
     return nullptr;
   }

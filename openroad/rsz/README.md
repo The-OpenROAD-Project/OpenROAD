@@ -219,7 +219,9 @@ endpoints are repaired to reduced the total negative slack.
 repair_timing 
     [-setup]
     [-hold]
+    [-repair_power]
     [-recover_power percent_of_paths_with_slack]
+    [-vt_budget {lib_cells percent ...}]
     [-setup_margin setup_margin]
     [-hold_margin hold_margin]
     [-slack_margin slack_margin]
@@ -257,14 +259,16 @@ repair_timing
 | ----- | ----- |
 | `-setup` | Repair setup timing. |
 | `-hold` | Repair hold timing. |
+| `-repair_power` | Run batched VT-only power recovery (same engine as `repair_power`). Cannot be combined with `-recover_power`. |
 | `-recover_power` | Set the percentage of paths to recover power for. The default value is `0`, and the allowed values are floats `(0, 100]`. |
+| `-vt_budget` | With `-repair_power`, pairs of library cells and the most percent of the logic cells their instances may be. |
 | `-setup_margin` | Add additional setup slack margin. |
 | `-hold_margin` | Add additional hold slack margin. |
 | `-libraries` | Deprecated. The passed value is ignored. |
 | `-allow_setup_violations` | While repairing hold violations, buffers are not inserted that will cause setup violations unless `-allow_setup_violations` is specified. |
 | `-sequence` | Specify a particular order of setup timing optimization moves. The default is "unbuffer vt_swap sizeup swap buffer clone split". Obeys skip flags also. |
-| `-phases` | Specify a particular order of setup timing optimization phases. The default is "LEGACY LAST_GASP CRIT_VT_SWAP". The experimental `PARALLEL_EVAL` policy is described in [PARALLEL_EVAL Policy](#parallel_eval-policy). `CAPTURE_VT_SWAP` VT-swaps registers whose only failing setup checks are at their data inputs, to the VT with the shorter setup time; it is appended after `PARALLEL_EVAL` unless `CRIT_VT_SWAP` or `CAPTURE_VT_SWAP` is already listed. |
-| `-path_group` | Restrict setup and hold repair to one path group: `reg2reg`, `in2reg`, `reg2out`, `in2out` or `gated_clock`. Any other name warns and repairs every path group, which is the default. A supported group that the SDC has no `group_path` for is created, so timing reports group paths the same way `repair_timing` optimizes them. |
+| `-phases` | Specify a particular order of setup timing optimization phases. The default is "LEGACY LAST_GASP CRIT_VT_SWAP". The experimental `PARALLEL_EVAL` policy is described in [PARALLEL_EVAL Policy](#parallel_eval-policy). `CAPTURE_VT_SWAP` VT-swaps registers whose only failing setup checks are at their data inputs, to the VT with the shorter setup time. `PARALLEL_EVAL` VT-swaps the capture flip-flops of its violating data-input setup checks itself, including multi-bit and statetable flip-flops, so it needs no `CAPTURE_VT_SWAP` after it for them. It does not swap capture latches or registers whose only violations are recovery checks; list `CAPTURE_VT_SWAP` after it for those. |
+| `-path_group` | Restrict setup and hold repair to one path group: `reg2reg`, `in2reg`, `reg2out`, `in2out`, `gated_clock`, or a group the SDC defines with `group_path`. Any other name warns and repairs every path group, which is the default. A built-in group that the SDC has no `group_path` for is created, so timing reports group paths the same way `repair_timing` optimizes them. |
 | `-skip_pin_swap` | Flag to skip pin swap. The default is to perform pin swap transform during setup fixing. |
 | `-skip_gate_cloning` | Flag to skip gate cloning. The default is to perform gate cloning transform during setup fixing. |
 | `-skip_size_down_fanout` | Flag to skip fanout gate down sizing. The default is to perform non-critical fanout gate down sizing transform during setup fixing. |
@@ -302,6 +306,13 @@ time, and its overall worst path decides neither group on its own. The groups
 therefore overlap rather than partition - the same endpoint can be repaired
 under two of them - and `repair_timing -path_group G` agrees with
 `report_checks -path_group G` on which paths are violating.
+
+A group the SDC defines with `group_path`, for example `group_path -name G
+-through <nets>`, is used as it is: an endpoint is repaired when it has a
+violating path in that group, and its slack is the worst of those paths. Its
+endpoints are not classified as the built-in groups' are. Repair moves can
+change an endpoint's paths outside the group, which can get worse; an
+unrestricted `repair_timing` afterwards repairs those.
 
 Group membership comes from OpenSTA, so a `-path_group` run costs one path
 query per violating endpoint per pass. On a design with a few hundred
@@ -345,6 +356,20 @@ then works on the worst endpoints one batch at a time. The policy differs from
   loads, for at most 128 targets per batch, worst slack first.
 - Endpoints: `-repair_tns` limits each batch to that share of the violating
   endpoints, as `LEGACY` limits the endpoints it repairs.
+- Flip-flops: `vt_swap` and `sizeup` swap a flip-flop that launches a
+  violating path, and `vt_swap` also swaps the flip-flop that captures a
+  violating endpoint. Every flip-flop swap, single- or multi-bit, is judged
+  the same way over the setup checks of its data inputs and the paths its
+  outputs launch: it may not lower their worst setup slack, and it is scored
+  by the rise of that worst slack or, when larger, by the gain of its own path
+  bounded by the change in their summed negative slack. The other loads of its
+  input nets may not fall below the worst slack of the design by more than
+  that gain, its connected outputs keep their max capacitance and max slew,
+  and hold is left to hold repair. A register that drives a clock in any mode,
+  or lies on a generated clock's source path, is never swapped. In the WNS
+  tail, a batch of only multi-bit flip-flop swaps that improves WNS is kept
+  even when it loses more TNS than the tail otherwise allows, unless missed
+  batches are still pending.
 - Path groups: under `-path_group` a batch is judged by the group's WNS and
   TNS, as in `LEGACY`. The paths beside a move are still kept above the
   design's worst slack, whatever group they belong to.
@@ -364,6 +389,48 @@ then works on the worst endpoints one batch at a time. The policy differs from
 | hold | Hold fixing |
 | rebuffer | Buffering for setup fixing |
 | split | Split off non-critical loads behind a buffer to reduce load |
+
+### Repair Power
+
+The `repair_power` command (also available as `repair_timing -repair_power`)
+swaps cells (combinational and sequential) to a
+higher-VT variant of the same footprint where setup and hold slack allow,
+ranking swaps by total power saved at STA activities per unit of setup slack
+spent. Unlike `repair_timing -recover_power`, it performs batched VT-only swaps
+without resizing or buffering and supports explicit VT cell-share budgets via
+`-vt_budget`. A batch is kept only while setup and hold worst slack stay above
+their margin (or no worse than at the start when already violating) and total
+negative slack stays within 1% of the start. Swaps whose estimate
+creates or worsens a max slew or capacitance violation are skipped.
+
+With `-vt_budget`, the command first brings each budget's share of the logic
+cells down to its limit, taking the swaps that spend the least setup slack
+first. It keeps the setup contract while it can; then it allows endpoints to
+fall to the setup worst slack (spending the full room of each swap), and while
+that stalls it lowers the floor by a growing share of the clock period. The
+power swaps that follow preserve every budget. Instances that cannot change VT,
+such as clock cells, raise a budget's limit to their count.
+
+```tcl
+repair_power
+    [-setup_margin setup_margin]
+    [-hold_margin hold_margin]
+    [-vt_budget {lib_cells percent ...}]
+    [-verbose]
+```
+
+For example, `-vt_budget {*_SL 5 {*_SL *_L} 20}` keeps the `*_SL` cells at
+most 5% of the logic cells, and the `*_SL` and `*_L` cells together at most
+20%.
+
+#### Options
+
+| Switch Name | Description |
+| ----- | ----- |
+| `-setup_margin` | Setup slack the moves leave untouched. The default is 0. |
+| `-hold_margin` | Hold slack the moves leave untouched. The default is 0. |
+| `-vt_budget` | Pairs of library cells, as names, patterns or `get_lib_cells` objects, and the most percent of the logic cells their instances may be. Budgets may share cells. |
+| `-verbose` | Print one row per batch. |
 
 ### Repair Clock Nets
 
