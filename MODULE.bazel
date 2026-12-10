@@ -563,6 +563,25 @@ cuda_local_repository(
 
 # --- Overrides ---
 
+# capnp-cpp headers use #pragma once (no #ifndef include guards) and mix
+# relative includes ("common.h", "../serialize.h") with prefixed includes
+# ("kj/common.h", <capnp/schema.capnp.h>). Its BCR BUILD files set
+# include_prefix, causing Bazel to create _virtual_includes/ symlinks
+# alongside src/{kj,capnp}/. Under remote execution those symlinks are
+# materialized as separate FileNodes; if the worker assigns them different
+# inodes, Clang parses the same header twice and fails with redefinition
+# errors. Expose src/ via includes = [".."] on //src/kj:kj and drop
+# include_prefix so both include styles resolve to the same path with no
+# _virtual_includes. Drop once a capnp-cpp release with this fix lands in BCR.
+single_version_override(
+    module_name = "capnp-cpp",
+    patch_strip = 1,
+    patches = [
+        "//bazel/capnp-cpp-patches:0001-avoid-virtual-includes-include-prefix.patch",
+    ],
+    version = "1.4.0",
+)
+
 # scip 9.2.3's tinycthread uses bare C11 <threads.h> names. Backport
 # scipopt/scip@cc917e07 (TNY_ prefix) until a fixed release lands in BCR.
 # The .bcr.1 revision keeps the 9.2.3 source (patch still applies) but its
