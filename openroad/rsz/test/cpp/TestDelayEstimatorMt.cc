@@ -127,11 +127,12 @@ TEST_F(TestResizerMt, FaninSideLoadsChargeSiblingSlackLoss)
   }
 }
 
-TEST_F(TestResizerMt, FaninSideLoadsChargeWorstLoadNotSum)
+TEST_F(TestResizerMt, FaninSideLoadsCapHighFanoutLoss)
 {
-  // Every load on one fanin net sees the same driver slowdown, so the penalty
-  // is the worst single load, not the sum: a high-fanout sibling net must not
-  // multiply the charge by its load count.
+  // A fanin net's siblings all see the same driver slowdown.  Up to the fanout
+  // cap the charge is their summed slack loss; beyond it the charge is capped
+  // at the cap times the worst single load, so a high-fanout sibling net cannot
+  // dominate the penalty by load count.  The cap is kSideLoadFanoutCap (4).
   prepareUniqueViolatingEndpoint();
   const Target target = makeTarget("out0", "load0", "Z");
 
@@ -163,12 +164,19 @@ TEST_F(TestResizerMt, FaninSideLoadsChargeWorstLoadNotSum)
   EXPECT_EQ(one.side_paths_evaluated, 1);
   EXPECT_GT(one.side_loss, 0.0f);
 
-  // Two identical negative siblings on the same net: both are evaluated, but
-  // the charge is the worst (== one), not the sum (== twice one).
+  // Two identical siblings are under the cap, so the charge is their full sum.
   net.loads.assign(2, *negative);
   const DelayEstimate two = DelayEstimator::estimate(*context, bigger);
   EXPECT_EQ(two.side_paths_evaluated, 2);
-  EXPECT_FLOAT_EQ(two.side_loss, one.side_loss);
+  EXPECT_FLOAT_EQ(two.side_loss, 2.0f * one.side_loss);
+
+  // Sixteen identical siblings are above the cap, so the charge is capped at
+  // the cap (4) times the worst load, not their full sum, so fanout cannot
+  // dominate.
+  net.loads.assign(16, *negative);
+  const DelayEstimate many = DelayEstimator::estimate(*context, bigger);
+  EXPECT_EQ(many.side_paths_evaluated, 16);
+  EXPECT_FLOAT_EQ(many.side_loss, 4.0f * one.side_loss);
 }
 
 TEST_F(TestResizerMt, FaninSideLoadsCoverEveryTargetInput)

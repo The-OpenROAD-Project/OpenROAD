@@ -9,9 +9,9 @@
 ------------------------------------------------------------------------------------------------------------------------------
        0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.253 |       -2.5 |     28 | inst13/D
        1* |      26 |       2 |        1 |      0 |     0 |    -2.8% |   -0.221 |       -1.2 |     15 | inst13/D
-    final |      26 |       7 |        3 |      0 |     0 |    -2.2% |   -0.221 |       -1.0 |     13 | inst13/D
+    final |      26 |       5 |        6 |      0 |     0 |    -2.1% |   -0.212 |       -0.9 |     13 | inst13/D
 ------------------------------------------------------------------------------------------------------------------------------
 [INFO RSZ-0059] Removed 26 buffers.
-[INFO RSZ-0040] Inserted 3 buffers.
-[INFO RSZ-0051] Resized 7 instances: 7 up, 0 up match, 0 down, 0 VT
+[INFO RSZ-0040] Inserted 6 buffers.
+[INFO RSZ-0051] Resized 5 instances: 5 up, 0 up match, 0 down, 0 VT
 [WARNING RSZ-0062] Unable to repair all setup violations.
