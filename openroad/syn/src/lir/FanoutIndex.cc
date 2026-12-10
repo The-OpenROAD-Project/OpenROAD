@@ -4,6 +4,7 @@
 #include "syn/lir/FanoutIndex.h"
 
 #include <cassert>
+#include <cstddef>
 #include <span>
 #include <vector>
 
@@ -25,7 +26,7 @@ std::span<const ObjId> readFanins(const Module& m, ObjId id)
 FanoutIndex::FanoutIndex(const Module& module)
     : module_(module), revision_(module.revision())
 {
-  const ObjIndex n = module.size();
+  const size_t n = module.size();
   begin_.assign(n + 1, 0);
   for (const ObjId id : module.objects()) {
     for (const ObjId fanin : readFanins(module, id)) {
@@ -34,7 +35,7 @@ FanoutIndex::FanoutIndex(const Module& module)
       }
     }
   }
-  for (ObjIndex i = 1; i <= n; ++i) {
+  for (size_t i = 1; i <= n; ++i) {
     begin_[i] += begin_[i - 1];
   }
   objects_.resize(begin_[n]);
@@ -47,7 +48,7 @@ FanoutIndex::FanoutIndex(const Module& module)
       }
     }
   }
-  for (ObjIndex i = n; i > 0; --i) {
+  for (size_t i = n; i > 0; --i) {
     begin_[i] = begin_[i - 1];
   }
   begin_[0] = 0;
