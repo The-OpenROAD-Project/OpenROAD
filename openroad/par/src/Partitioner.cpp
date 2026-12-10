@@ -286,7 +286,7 @@ void Partitioner::ILPPart(const HGraphPtr& hgraph,
     for (const int vertex_id : hgraph->Vertices(e)) {
       hyperedge.push_back(vertex_id);
     }
-    hyperedges.push_back(hyperedge);
+    hyperedges.push_back(std::move(hyperedge));
     hyperedge_weights.push_back(evaluator_->CalculateHyperedgeCost(e, hgraph));
   }
   if (ILPPartitionInst(num_parts_,

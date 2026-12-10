@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 
+#include "odb/db.h"
 #include "ortools/linear_solver/linear_solver.h"
 
 namespace par {
@@ -27,6 +28,15 @@ using operations_research::MPConstraint;
 using operations_research::MPObjective;
 using operations_research::MPSolver;
 using operations_research::MPVariable;
+
+void SetIntProperty(odb::dbObject* object, const char* name, const int value)
+{
+  if (odb::dbIntProperty* property = odb::dbIntProperty::find(object, name)) {
+    property->setValue(value);
+  } else {
+    odb::dbIntProperty::create(object, name, value);
+  }
+}
 
 std::string GetVectorString(const std::vector<float>& vec)
 {

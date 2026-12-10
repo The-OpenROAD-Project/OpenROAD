@@ -131,10 +131,6 @@ class GoldenEvaluator
   int GetGroupCommunityAttr(const HGraphPtr& hgraph,
                             const std::vector<int>& group) const;
 
-  // get the placement location
-  std::vector<float> GetGroupPlacementLoc(const HGraphPtr& hgraph,
-                                          const std::vector<int>& group) const;
-
   // Get average the placement location
   std::vector<float> GetAvgPlacementLoc(int v,
                                         int u,

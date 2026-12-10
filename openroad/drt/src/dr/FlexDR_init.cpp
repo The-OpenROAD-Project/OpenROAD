@@ -1843,7 +1843,8 @@ void FlexDRWorker::initMazeIdx_connFig(drConnFig* connFig)
       gridGraph_.getMazeIdx(ei, bp, layer2Num);
       obj->setMazeIdx(bi, ei);
       // std::cout <<"has idx via" <<std::endl;
-    } else {
+    } else if (gridGraph_.hasMazeZIdx(layer1Num)
+               && gridGraph_.hasMazeZIdx(layer2Num)) {
       std::cout << "Error: initMazeIdx_connFig via no idx (" << bp.x() << ", "
                 << bp.y() << ") "
                 << getTech()->getLayer(layer1Num + 1)->getName() << '\n';
@@ -3235,17 +3236,22 @@ void FlexDRWorker::initMazeCost_minCut_helper(drNet* net, bool isAddPathCost)
       const auto l1Fig = (via->getViaDef()->getLayer1Figs()[0].get());
       odb::Rect l1Box = l1Fig->getBBox();
       xform.apply(l1Box);
-      modMinimumcutCostVia(l1Box, gridGraph_.getMazeZIdx(l1Num), modType, true);
-      modMinimumcutCostVia(
-          l1Box, gridGraph_.getMazeZIdx(l1Num), modType, false);
+      // A via reaching outside the grid has cost only on its layers in it.
+      if (gridGraph_.hasMazeZIdx(l1Num)) {
+        const frMIdx z1 = gridGraph_.getMazeZIdx(l1Num);
+        modMinimumcutCostVia(l1Box, z1, modType, true);
+        modMinimumcutCostVia(l1Box, z1, modType, false);
+      }
 
       const auto l2Num = via->getViaDef()->getLayer2Num();
       const auto l2Fig = (via->getViaDef()->getLayer2Figs()[0].get());
       odb::Rect l2Box = l2Fig->getBBox();
       xform.apply(l2Box);
-      modMinimumcutCostVia(l2Box, gridGraph_.getMazeZIdx(l2Num), modType, true);
-      modMinimumcutCostVia(
-          l2Box, gridGraph_.getMazeZIdx(l2Num), modType, false);
+      if (gridGraph_.hasMazeZIdx(l2Num)) {
+        const frMIdx z2 = gridGraph_.getMazeZIdx(l2Num);
+        modMinimumcutCostVia(l2Box, z2, modType, true);
+        modMinimumcutCostVia(l2Box, z2, modType, false);
+      }
     }
   }
 }
