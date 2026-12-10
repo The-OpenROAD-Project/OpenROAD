@@ -4,7 +4,7 @@
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
-load("//bazel/gpu:defs.bzl", "GPU_ONLY")
+load("//bazel/gpu:defs.bzl", "GPU_ENV_OFF", "GPU_ONLY")
 load("//test:regression.bzl", "regression_test")
 load(
     ":hier_case_test.bzl",
@@ -712,6 +712,7 @@ cc_test(
         "Nangate45/Nangate45_typ.lib",
         "cpp/TestDbSta_LevelsOfLogic.v",
     ],
+    env = GPU_ENV_OFF,
     deps = [
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",

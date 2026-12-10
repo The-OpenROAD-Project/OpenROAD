@@ -10,53 +10,13 @@
 #pragma once
 
 #include <Kokkos_Core.hpp>
-#include <cctype>
 #include <cstdint>
-#include <cstdlib>
-#include <mutex>
-#include <string>
 #include <vector>
 
 #include "NldmTemplateTable.hh"
 #include "db_sta/LevelizedNldmTimer.hh"
 
 namespace sta::nldm {
-
-inline bool isGpuRuntimeEnabled()
-{
-  static const bool enabled = [] {
-    const char* env = std::getenv("ENABLE_GPU");
-    if (env == nullptr) {
-      return true;
-    }
-    std::string value(env);
-    for (char& c : value) {
-      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    if (value.empty() || value == "0" || value == "off" || value == "false"
-        || value == "no") {
-      return false;
-    }
-    return true;
-  }();
-  return enabled;
-}
-
-inline void ensureKokkosInitialized()
-{
-  static std::once_flag once;
-  std::call_once(once, [] {
-    if (Kokkos::is_initialized()) {
-      return;
-    }
-    Kokkos::initialize();
-    std::atexit([] {
-      if (Kokkos::is_initialized() && !Kokkos::is_finalized()) {
-        Kokkos::finalize();
-      }
-    });
-  });
-}
 
 template <typename MemSpace, typename T>
 Kokkos::View<T*, MemSpace> toDeviceView(const char* label,
@@ -82,31 +42,69 @@ void copyToHost(const Kokkos::View<T*, MemSpace>& dev, std::vector<T>& host)
   }
 }
 
+template <typename IntView, typename FloatView>
+struct TemplateViews
+{
+  IntView n_slew;
+  IntView n_cap;
+  IntView slew_off;
+  IntView cap_off;
+  IntView tab_off;
+  FloatView slew_axes;
+  FloatView cap_axes;
+  FloatView delay_tables;
+  FloatView slew_tables;
+};
+
+template <typename IntView, typename FloatView>
+struct WireInViews
+{
+  IntView v_off;
+  IntView from_vertex;
+  FloatView delay_r;
+  FloatView delay_f;
+  FloatView slew_r;
+  FloatView slew_f;
+};
+
+template <typename IntView, typename UInt8View, typename FloatView>
+struct CellArcInViews
+{
+  IntView v_off;
+  IntView from_vertex;
+  IntView out_net;
+  IntView tpl_id;
+  UInt8View from_rf;
+  UInt8View to_rf;
+  FloatView fixed_delay;
+  FloatView fixed_slew;
+};
+
 // Exact 0D/1D/2D bilinear NLDM lookup with linear extrapolation at both axis
 // ends, matching OpenSTA Table::findValueOrder2 semantics.
-template <typename FloatView>
-KOKKOS_INLINE_FUNCTION void evalTemplateBilinear(const FloatView& slew_axes,
-                                                 const FloatView& cap_axes,
-                                                 const FloatView& delay_tables,
-                                                 const FloatView& slew_tables,
-                                                 const int32_t n_slew,
-                                                 const int32_t n_cap,
-                                                 const int32_t s_off,
-                                                 const int32_t c_off,
-                                                 const int32_t t_off,
-                                                 const float in_slew,
-                                                 const float load_cap,
-                                                 float& out_delay,
-                                                 float& out_slew)
+template <typename IntView, typename FloatView>
+KOKKOS_INLINE_FUNCTION void evalTemplateBilinear(
+    const TemplateViews<IntView, FloatView>& tpl,
+    const int32_t id,
+    const float in_slew,
+    const float load_cap,
+    float& out_delay,
+    float& out_slew)
 {
+  const int32_t n_slew = tpl.n_slew(id);
+  const int32_t n_cap = tpl.n_cap(id);
+  const int32_t s_off = tpl.slew_off(id);
+  const int32_t c_off = tpl.cap_off(id);
+  const int32_t t_off = tpl.tab_off(id);
+
   int32_t i = 0;
   float u = 0.0f;
   if (n_slew > 1) {
     for (int32_t k = 1; k < n_slew - 1; ++k) {
-      i += (in_slew >= slew_axes(s_off + k)) ? 1 : 0;
+      i += (in_slew >= tpl.slew_axes(s_off + k)) ? 1 : 0;
     }
-    const float s0 = slew_axes(s_off + i);
-    const float s1 = slew_axes(s_off + i + 1);
+    const float s0 = tpl.slew_axes(s_off + i);
+    const float s1 = tpl.slew_axes(s_off + i + 1);
     const float ds = s1 - s0;
     u = (Kokkos::fabs(ds) > 1.0e-30f) ? ((in_slew - s0) / ds) : 0.0f;
   }
@@ -115,10 +113,10 @@ KOKKOS_INLINE_FUNCTION void evalTemplateBilinear(const FloatView& slew_axes,
   float v = 0.0f;
   if (n_cap > 1) {
     for (int32_t k = 1; k < n_cap - 1; ++k) {
-      j += (load_cap >= cap_axes(c_off + k)) ? 1 : 0;
+      j += (load_cap >= tpl.cap_axes(c_off + k)) ? 1 : 0;
     }
-    const float c0 = cap_axes(c_off + j);
-    const float c1 = cap_axes(c_off + j + 1);
+    const float c0 = tpl.cap_axes(c_off + j);
+    const float c1 = tpl.cap_axes(c_off + j + 1);
     const float dc = c1 - c0;
     v = (Kokkos::fabs(dc) > 1.0e-30f) ? ((load_cap - c0) / dc) : 0.0f;
   }
@@ -130,22 +128,134 @@ KOKKOS_INLINE_FUNCTION void evalTemplateBilinear(const FloatView& slew_axes,
   const int32_t idx01 = t_off + i * n_cap + j1;
   const int32_t idx11 = t_off + i1 * n_cap + j1;
 
-  const float d00 = delay_tables(idx00);
-  const float d10 = delay_tables(idx10);
-  const float d01 = delay_tables(idx01);
-  const float d11 = delay_tables(idx11);
+  const float d00 = tpl.delay_tables(idx00);
+  const float d10 = tpl.delay_tables(idx10);
+  const float d01 = tpl.delay_tables(idx01);
+  const float d11 = tpl.delay_tables(idx11);
   const float df0 = d00 + u * (d10 - d00);
   const float df1 = d01 + u * (d11 - d01);
   out_delay = df0 + v * (df1 - df0);
 
-  const float r00 = slew_tables(idx00);
-  const float r10 = slew_tables(idx10);
-  const float r01 = slew_tables(idx01);
-  const float r11 = slew_tables(idx11);
+  const float r00 = tpl.slew_tables(idx00);
+  const float r10 = tpl.slew_tables(idx10);
+  const float r01 = tpl.slew_tables(idx01);
+  const float r11 = tpl.slew_tables(idx11);
   const float rf0 = r00 + u * (r10 - r00);
   const float rf1 = r01 + u * (r11 - r01);
   const float raw_slew = rf0 + v * (rf1 - rf0);
   out_slew = (raw_slew > 0.0f) ? raw_slew : 0.0f;
+}
+
+template <typename IntView, typename FloatView>
+KOKKOS_INLINE_FUNCTION void accumulateIncomingWires(
+    const int w_begin,
+    const int w_end,
+    const WireInViews<IntView, FloatView>& wires,
+    const FloatView& at_r,
+    const FloatView& at_f,
+    const FloatView& slew_r,
+    const FloatView& slew_f,
+    float& best_at_r,
+    float& best_at_f,
+    float& best_sl_r,
+    float& best_sl_f)
+{
+  for (int w = w_begin; w < w_end; ++w) {
+    const int u = wires.from_vertex(w);
+    const float u_ar = at_r(u);
+    if (u_ar > -kTimerValidThreshold) {
+      const float cand = u_ar + wires.delay_r(w);
+      if (cand > best_at_r) {
+        best_at_r = cand;
+      }
+      const float u_sr = slew_r(u);
+      const float ws = wires.slew_r(w);
+      const float cand_s
+          = (ws > 0.0f) ? Kokkos::sqrt(u_sr * u_sr + ws * ws) : u_sr;
+      if (cand_s > best_sl_r) {
+        best_sl_r = cand_s;
+      }
+    }
+    const float u_af = at_f(u);
+    if (u_af > -kTimerValidThreshold) {
+      const float cand = u_af + wires.delay_f(w);
+      if (cand > best_at_f) {
+        best_at_f = cand;
+      }
+      const float u_sf = slew_f(u);
+      const float ws = wires.slew_f(w);
+      const float cand_s
+          = (ws > 0.0f) ? Kokkos::sqrt(u_sf * u_sf + ws * ws) : u_sf;
+      if (cand_s > best_sl_f) {
+        best_sl_f = cand_s;
+      }
+    }
+  }
+}
+
+template <typename IntView, typename UInt8View, typename FloatView>
+KOKKOS_INLINE_FUNCTION void accumulateIncomingCellArcs(
+    const int a_begin,
+    const int a_end,
+    const CellArcInViews<IntView, UInt8View, FloatView>& arcs,
+    const TemplateViews<IntView, FloatView>& tpl,
+    const FloatView& net_load_cap_r,
+    const FloatView& net_load_cap_f,
+    const FloatView& at_r,
+    const FloatView& at_f,
+    const FloatView& slew_r,
+    const FloatView& slew_f,
+    const FloatView& arc_delay,
+    float& best_at_r,
+    float& best_at_f,
+    float& best_sl_r,
+    float& best_sl_f)
+{
+  for (int a = a_begin; a < a_end; ++a) {
+    const int u = arcs.from_vertex(a);
+    const uint8_t frf = arcs.from_rf(a);
+    const uint8_t trf = arcs.to_rf(a);
+    const float src_at = (frf == 0) ? at_r(u) : at_f(u);
+    const bool src_valid = (src_at > -kTimerValidThreshold);
+    const float src_sl
+        = src_valid ? ((frf == 0) ? slew_r(u) : slew_f(u)) : 0.0f;
+    const int net_id = arcs.out_net(a);
+    const float cap = (net_id >= 0)
+                          ? ((trf == 0) ? net_load_cap_r(net_id)
+                                        : net_load_cap_f(net_id))
+                          : 0.0f;
+    const int tpl_id = arcs.tpl_id(a);
+    float dly = 0.0f;
+    float slw = 0.0f;
+    if (tpl_id >= 0) {
+      evalTemplateBilinear(tpl, tpl_id, src_sl, cap, dly, slw);
+    } else {
+      dly = arcs.fixed_delay(a);
+      slw = arcs.fixed_slew(a);
+    }
+    // Always record arc_delay so backward RAT propagation subtracts the true
+    // cell delay even if this source pin had no forward arrival seed.
+    arc_delay(a) = dly;
+    if (!src_valid) {
+      continue;
+    }
+    const float cand_at = src_at + dly;
+    if (trf == 0) {
+      if (cand_at > best_at_r) {
+        best_at_r = cand_at;
+      }
+      if (slw > best_sl_r) {
+        best_sl_r = slw;
+      }
+    } else {
+      if (cand_at > best_at_f) {
+        best_at_f = cand_at;
+      }
+      if (slw > best_sl_f) {
+        best_sl_f = slw;
+      }
+    }
+  }
 }
 
 template <typename ExecSpace>
@@ -168,18 +278,12 @@ struct KokkosTimerState
   // level.
   std::vector<int32_t> h_level_vertex_off;
 
-  // Device/space-resident template tables.
-  IntView d_tpl_n_slew;
-  IntView d_tpl_n_cap;
-  IntView d_tpl_slew_off;
-  IntView d_tpl_cap_off;
-  IntView d_tpl_tab_off;
-  FloatView d_tpl_slew_axes;
-  FloatView d_tpl_cap_axes;
-  FloatView d_tpl_delay_tables;
-  FloatView d_tpl_slew_tables;
+  // Device/space-resident template tables and incoming graph CSRs.
+  TemplateViews<IntView, FloatView> d_tpl;
+  WireInViews<IntView, FloatView> d_in_wires;
+  CellArcInViews<IntView, UInt8View, FloatView> d_in_arcs;
 
-  // Graph topology, seeds, and net load CSRs.
+  // Seeds, net load CSRs, and outgoing edge CSRs.
   FloatView d_seed_at_r;
   FloatView d_seed_at_f;
   FloatView d_seed_slew_r;
@@ -196,26 +300,10 @@ struct KokkosTimerState
   FloatView d_vertex_pin_cap_f;
   IntView d_level_vertices;
 
-  IntView d_v_in_wire_off;
-  IntView d_wire_from_vertex;
-  FloatView d_wire_delay_r;
-  FloatView d_wire_delay_f;
-  FloatView d_wire_slew_r;
-  FloatView d_wire_slew_f;
-
   IntView d_v_out_wire_off;
   IntView d_out_wire_to_vertex;
   FloatView d_out_wire_delay_r;
   FloatView d_out_wire_delay_f;
-
-  IntView d_v_in_arc_off;
-  IntView d_arc_from_vertex;
-  IntView d_arc_out_net;
-  IntView d_arc_tpl_id;
-  UInt8View d_arc_from_rf;
-  UInt8View d_arc_to_rf;
-  FloatView d_arc_fixed_delay;
-  FloatView d_arc_fixed_slew;
 
   IntView d_v_out_arc_off;
   IntView d_out_arc_to_vertex;
@@ -247,16 +335,16 @@ struct KokkosTimerState
     h_level_vertex_off = host.level_vertex_off;
 
     const NldmTemplateHostData& t = host.templates;
-    d_tpl_n_slew = toDeviceView<MemSpace>("nldm_tpl_ns", t.n_slew);
-    d_tpl_n_cap = toDeviceView<MemSpace>("nldm_tpl_nc", t.n_cap);
-    d_tpl_slew_off = toDeviceView<MemSpace>("nldm_tpl_soff", t.slew_axis_off);
-    d_tpl_cap_off = toDeviceView<MemSpace>("nldm_tpl_coff", t.cap_axis_off);
-    d_tpl_tab_off = toDeviceView<MemSpace>("nldm_tpl_toff", t.table_off);
-    d_tpl_slew_axes = toDeviceView<MemSpace>("nldm_tpl_saxes", t.slew_axes);
-    d_tpl_cap_axes = toDeviceView<MemSpace>("nldm_tpl_caxes", t.cap_axes);
-    d_tpl_delay_tables
+    d_tpl.n_slew = toDeviceView<MemSpace>("nldm_tpl_ns", t.n_slew);
+    d_tpl.n_cap = toDeviceView<MemSpace>("nldm_tpl_nc", t.n_cap);
+    d_tpl.slew_off = toDeviceView<MemSpace>("nldm_tpl_soff", t.slew_axis_off);
+    d_tpl.cap_off = toDeviceView<MemSpace>("nldm_tpl_coff", t.cap_axis_off);
+    d_tpl.tab_off = toDeviceView<MemSpace>("nldm_tpl_toff", t.table_off);
+    d_tpl.slew_axes = toDeviceView<MemSpace>("nldm_tpl_saxes", t.slew_axes);
+    d_tpl.cap_axes = toDeviceView<MemSpace>("nldm_tpl_caxes", t.cap_axes);
+    d_tpl.delay_tables
         = toDeviceView<MemSpace>("nldm_tpl_dtbl", t.delay_tables);
-    d_tpl_slew_tables = toDeviceView<MemSpace>("nldm_tpl_stbl", t.slew_tables);
+    d_tpl.slew_tables = toDeviceView<MemSpace>("nldm_tpl_stbl", t.slew_tables);
 
     d_seed_at_r = toDeviceView<MemSpace>("nldm_seed_at_r", host.seed_at_r);
     d_seed_at_f = toDeviceView<MemSpace>("nldm_seed_at_f", host.seed_at_f);
@@ -281,14 +369,13 @@ struct KokkosTimerState
     d_level_vertices
         = toDeviceView<MemSpace>("nldm_lvl_v", host.level_vertices);
 
-    d_v_in_wire_off
-        = toDeviceView<MemSpace>("nldm_in_woff", host.v_in_wire_off);
-    d_wire_from_vertex
+    d_in_wires.v_off = toDeviceView<MemSpace>("nldm_in_woff", host.v_in_wire_off);
+    d_in_wires.from_vertex
         = toDeviceView<MemSpace>("nldm_w_from", host.wire_from_vertex);
-    d_wire_delay_r = toDeviceView<MemSpace>("nldm_w_dr", host.wire_delay_r);
-    d_wire_delay_f = toDeviceView<MemSpace>("nldm_w_df", host.wire_delay_f);
-    d_wire_slew_r = toDeviceView<MemSpace>("nldm_w_sr", host.wire_slew_r);
-    d_wire_slew_f = toDeviceView<MemSpace>("nldm_w_sf", host.wire_slew_f);
+    d_in_wires.delay_r = toDeviceView<MemSpace>("nldm_w_dr", host.wire_delay_r);
+    d_in_wires.delay_f = toDeviceView<MemSpace>("nldm_w_df", host.wire_delay_f);
+    d_in_wires.slew_r = toDeviceView<MemSpace>("nldm_w_sr", host.wire_slew_r);
+    d_in_wires.slew_f = toDeviceView<MemSpace>("nldm_w_sf", host.wire_slew_f);
 
     d_v_out_wire_off
         = toDeviceView<MemSpace>("nldm_out_woff", host.v_out_wire_off);
@@ -299,16 +386,17 @@ struct KokkosTimerState
     d_out_wire_delay_f
         = toDeviceView<MemSpace>("nldm_ow_df", host.out_wire_delay_f);
 
-    d_v_in_arc_off = toDeviceView<MemSpace>("nldm_in_aoff", host.v_in_arc_off);
-    d_arc_from_vertex
+    d_in_arcs.v_off = toDeviceView<MemSpace>("nldm_in_aoff", host.v_in_arc_off);
+    d_in_arcs.from_vertex
         = toDeviceView<MemSpace>("nldm_a_from", host.arc_from_vertex);
-    d_arc_out_net = toDeviceView<MemSpace>("nldm_a_net", host.arc_out_net);
-    d_arc_tpl_id = toDeviceView<MemSpace>("nldm_a_tpl", host.arc_tpl_id);
-    d_arc_from_rf = toDeviceView<MemSpace>("nldm_a_frf", host.arc_from_rf);
-    d_arc_to_rf = toDeviceView<MemSpace>("nldm_a_trf", host.arc_to_rf);
-    d_arc_fixed_delay
+    d_in_arcs.out_net = toDeviceView<MemSpace>("nldm_a_net", host.arc_out_net);
+    d_in_arcs.tpl_id = toDeviceView<MemSpace>("nldm_a_tpl", host.arc_tpl_id);
+    d_in_arcs.from_rf = toDeviceView<MemSpace>("nldm_a_frf", host.arc_from_rf);
+    d_in_arcs.to_rf = toDeviceView<MemSpace>("nldm_a_trf", host.arc_to_rf);
+    d_in_arcs.fixed_delay
         = toDeviceView<MemSpace>("nldm_a_fd", host.arc_fixed_delay);
-    d_arc_fixed_slew = toDeviceView<MemSpace>("nldm_a_fs", host.arc_fixed_slew);
+    d_in_arcs.fixed_slew
+        = toDeviceView<MemSpace>("nldm_a_fs", host.arc_fixed_slew);
 
     d_v_out_arc_off
         = toDeviceView<MemSpace>("nldm_out_aoff", host.v_out_arc_off);
@@ -372,32 +460,9 @@ struct KokkosTimerState
     Kokkos::deep_copy(d_slew_f, d_seed_slew_f);
 
     const auto level_vertices = d_level_vertices;
-    const auto v_in_wire_off = d_v_in_wire_off;
-    const auto wire_from_vertex = d_wire_from_vertex;
-    const auto wire_delay_r = d_wire_delay_r;
-    const auto wire_delay_f = d_wire_delay_f;
-    const auto wire_slew_r = d_wire_slew_r;
-    const auto wire_slew_f = d_wire_slew_f;
-
-    const auto v_in_arc_off = d_v_in_arc_off;
-    const auto arc_from_vertex = d_arc_from_vertex;
-    const auto arc_out_net = d_arc_out_net;
-    const auto arc_tpl_id = d_arc_tpl_id;
-    const auto arc_from_rf = d_arc_from_rf;
-    const auto arc_to_rf = d_arc_to_rf;
-    const auto arc_fixed_delay = d_arc_fixed_delay;
-    const auto arc_fixed_slew = d_arc_fixed_slew;
-
-    const auto tpl_n_slew = d_tpl_n_slew;
-    const auto tpl_n_cap = d_tpl_n_cap;
-    const auto tpl_slew_off = d_tpl_slew_off;
-    const auto tpl_cap_off = d_tpl_cap_off;
-    const auto tpl_tab_off = d_tpl_tab_off;
-    const auto tpl_slew_axes = d_tpl_slew_axes;
-    const auto tpl_cap_axes = d_tpl_cap_axes;
-    const auto tpl_delay_tables = d_tpl_delay_tables;
-    const auto tpl_slew_tables = d_tpl_slew_tables;
-
+    const auto wires = d_in_wires;
+    const auto arcs = d_in_arcs;
+    const auto tpl = d_tpl;
     const auto net_load_cap_r = d_net_load_cap_r;
     const auto net_load_cap_f = d_net_load_cap_f;
     const auto arc_delay = d_arc_delay;
@@ -417,106 +482,43 @@ struct KokkosTimerState
           Kokkos::RangePolicy<ExecSpace>(begin, end),
           KOKKOS_LAMBDA(const int idx) {
             const int v = level_vertices(idx);
-            const int w_begin = v_in_wire_off(v);
-            const int w_end = v_in_wire_off(v + 1);
-            const int a_begin = v_in_arc_off(v);
-            const int a_end = v_in_arc_off(v + 1);
+            const int w_begin = wires.v_off(v);
+            const int w_end = wires.v_off(v + 1);
+            const int a_begin = arcs.v_off(v);
+            const int a_end = arcs.v_off(v + 1);
             if (w_begin == w_end && a_begin == a_end) {
               return;
             }
-
             float best_at_r = at_r(v);
             float best_at_f = at_f(v);
             float best_sl_r = slew_r(v);
             float best_sl_f = slew_f(v);
-
-            for (int w = w_begin; w < w_end; ++w) {
-              const int u = wire_from_vertex(w);
-              const float u_ar = at_r(u);
-              const float u_af = at_f(u);
-              if (u_ar > -kTimerValidThreshold) {
-                const float cand = u_ar + wire_delay_r(w);
-                if (cand > best_at_r) {
-                  best_at_r = cand;
-                }
-                const float u_sr = slew_r(u);
-                const float ws = wire_slew_r(w);
-                const float cand_s
-                    = (ws > 0.0f) ? Kokkos::sqrt(u_sr * u_sr + ws * ws) : u_sr;
-                if (cand_s > best_sl_r) {
-                  best_sl_r = cand_s;
-                }
-              }
-              if (u_af > -kTimerValidThreshold) {
-                const float cand = u_af + wire_delay_f(w);
-                if (cand > best_at_f) {
-                  best_at_f = cand;
-                }
-                const float u_sf = slew_f(u);
-                const float ws = wire_slew_f(w);
-                const float cand_s
-                    = (ws > 0.0f) ? Kokkos::sqrt(u_sf * u_sf + ws * ws) : u_sf;
-                if (cand_s > best_sl_f) {
-                  best_sl_f = cand_s;
-                }
-              }
-            }
-
-            for (int a = a_begin; a < a_end; ++a) {
-              const int u = arc_from_vertex(a);
-              const uint8_t frf = arc_from_rf(a);
-              const uint8_t trf = arc_to_rf(a);
-              const float src_at = (frf == 0) ? at_r(u) : at_f(u);
-              if (src_at <= -kTimerValidThreshold) {
-                arc_delay(a) = 0.0f;
-                continue;
-              }
-              const float src_sl = (frf == 0) ? slew_r(u) : slew_f(u);
-              const int net_id = arc_out_net(a);
-              const float cap = (net_id >= 0)
-                                    ? ((trf == 0) ? net_load_cap_r(net_id)
-                                                  : net_load_cap_f(net_id))
-                                    : 0.0f;
-              const int tpl = arc_tpl_id(a);
-              float dly = 0.0f;
-              float slw = 0.0f;
-              if (tpl >= 0) {
-                evalTemplateBilinear(tpl_slew_axes,
-                                     tpl_cap_axes,
-                                     tpl_delay_tables,
-                                     tpl_slew_tables,
-                                     tpl_n_slew(tpl),
-                                     tpl_n_cap(tpl),
-                                     tpl_slew_off(tpl),
-                                     tpl_cap_off(tpl),
-                                     tpl_tab_off(tpl),
-                                     src_sl,
-                                     cap,
-                                     dly,
-                                     slw);
-              } else {
-                dly = arc_fixed_delay(a);
-                slw = arc_fixed_slew(a);
-              }
-              arc_delay(a) = dly;
-              const float cand_at = src_at + dly;
-              if (trf == 0) {
-                if (cand_at > best_at_r) {
-                  best_at_r = cand_at;
-                }
-                if (slw > best_sl_r) {
-                  best_sl_r = slw;
-                }
-              } else {
-                if (cand_at > best_at_f) {
-                  best_at_f = cand_at;
-                }
-                if (slw > best_sl_f) {
-                  best_sl_f = slw;
-                }
-              }
-            }
-
+            accumulateIncomingWires(w_begin,
+                                    w_end,
+                                    wires,
+                                    at_r,
+                                    at_f,
+                                    slew_r,
+                                    slew_f,
+                                    best_at_r,
+                                    best_at_f,
+                                    best_sl_r,
+                                    best_sl_f);
+            accumulateIncomingCellArcs(a_begin,
+                                       a_end,
+                                       arcs,
+                                       tpl,
+                                       net_load_cap_r,
+                                       net_load_cap_f,
+                                       at_r,
+                                       at_f,
+                                       slew_r,
+                                       slew_f,
+                                       arc_delay,
+                                       best_at_r,
+                                       best_at_f,
+                                       best_sl_r,
+                                       best_sl_f);
             at_r(v) = best_at_r;
             at_f(v) = best_at_f;
             slew_r(v) = best_sl_r;
@@ -570,13 +572,13 @@ struct KokkosTimerState
             for (int w = w_begin; w < w_end; ++w) {
               const int v = out_wire_to_vertex(w);
               const float v_rr = rat_r(v);
-              const float v_rf = rat_f(v);
               if (v_rr < kTimerValidThreshold) {
                 const float cand = v_rr - out_wire_delay_r(w);
                 if (cand < best_rr) {
                   best_rr = cand;
                 }
               }
+              const float v_rf = rat_f(v);
               if (v_rf < kTimerValidThreshold) {
                 const float cand = v_rf - out_wire_delay_f(w);
                 if (cand < best_rf) {
@@ -614,6 +616,7 @@ struct KokkosTimerState
   {
     LevelizedTimerSummary res;
     if (num_endpoints == 0) {
+      ExecSpace().fence();
       return res;
     }
 
@@ -646,7 +649,7 @@ struct KokkosTimerState
           }
           ep_slack(e) = s;
         });
-    Kokkos::fence();
+    ExecSpace().fence();
 
     // Reduce endpoint slacks on host in double precision for deterministic
     // cross-backend WNS/TNS (num_endpoints << num_vertices).
@@ -686,15 +689,7 @@ struct KokkosTimerState
       return false;
     }
     FloatView d_out("nldm_eval_single_out", 2);
-    const auto tpl_n_slew = d_tpl_n_slew;
-    const auto tpl_n_cap = d_tpl_n_cap;
-    const auto tpl_slew_off = d_tpl_slew_off;
-    const auto tpl_cap_off = d_tpl_cap_off;
-    const auto tpl_tab_off = d_tpl_tab_off;
-    const auto tpl_slew_axes = d_tpl_slew_axes;
-    const auto tpl_cap_axes = d_tpl_cap_axes;
-    const auto tpl_delay_tables = d_tpl_delay_tables;
-    const auto tpl_slew_tables = d_tpl_slew_tables;
+    const auto tpl = d_tpl;
 
     Kokkos::parallel_for(
         "nldm_eval_single",
@@ -702,23 +697,11 @@ struct KokkosTimerState
         KOKKOS_LAMBDA(const int) {
           float dly = 0.0f;
           float slw = 0.0f;
-          evalTemplateBilinear(tpl_slew_axes,
-                               tpl_cap_axes,
-                               tpl_delay_tables,
-                               tpl_slew_tables,
-                               tpl_n_slew(template_id),
-                               tpl_n_cap(template_id),
-                               tpl_slew_off(template_id),
-                               tpl_cap_off(template_id),
-                               tpl_tab_off(template_id),
-                               in_slew,
-                               load_cap,
-                               dly,
-                               slw);
+          evalTemplateBilinear(tpl, template_id, in_slew, load_cap, dly, slw);
           d_out(0) = dly;
           d_out(1) = slw;
         });
-    Kokkos::fence();
+    ExecSpace().fence();
 
     std::vector<float> h_out;
     copyToHost(d_out, h_out);

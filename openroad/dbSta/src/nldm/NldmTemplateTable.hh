@@ -16,7 +16,6 @@ namespace sta {
 class MinMax;
 class Pin;
 class Scene;
-class Vertex;
 class dbSta;
 
 inline constexpr float kTimerInf = 1.0e30f;
@@ -29,8 +28,7 @@ inline constexpr float kTimerValidThreshold = 1.0e20f;
 //
 // Storing variable-length axes and tables via flat CSR offsets supports
 // arbitrary Liberty LUT dimensions (1x1, 1xN, Nx1, 7x7, 8x8, ...) without
-// truncation or wasted padding, and extends cleanly to multi-variant K>1
-// equivalent-cell tables for primal-dual sizing.
+// truncation or wasted padding.
 struct NldmTemplateHostData
 {
   int num_templates = 0;
@@ -62,7 +60,6 @@ struct LevelizedGraphHostData
   // Map OpenSTA Pin* -> dense vertex index (driver vertex if driver, else
   // load vertex). Kept on host for query readback.
   std::unordered_map<const Pin*, int32_t> pin_to_vertex;
-  std::vector<const Vertex*> vertex_to_sta;
 
   // Per-vertex initial arrival/slew seeds (PIs, clock pins, tie roots).
   // Value is valid when > -kTimerValidThreshold.
@@ -88,7 +85,7 @@ struct LevelizedGraphHostData
   std::vector<float> vertex_pin_cap_r;  // [num_vertices]
   std::vector<float> vertex_pin_cap_f;  // [num_vertices]
 
-  // Vertices grouped by topological level [0 .. num_levels - 1].
+  // Vertices grouped by compacted topological level [0 .. num_levels - 1].
   // level_vertex_off[lvl] .. level_vertex_off[lvl + 1] indexes level_vertices.
   std::vector<int32_t> level_vertex_off;
   std::vector<int32_t> level_vertices;

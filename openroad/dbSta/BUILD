@@ -65,7 +65,6 @@ cc_library(
     ],
     visibility = ["//openroad/dbSta:__subpackages__"],
     deps = [
-        ":dbNetwork",
         ":dbSta",
         "//openroad/sta:opensta_lib",
     ],
@@ -92,6 +91,11 @@ cc_library(
         "include",
         "src/nldm",
     ],
+    tags = ["manual"],
+    target_compatible_with = select({
+        "//:gpu_cuda": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
     visibility = ["//openroad/dbSta:__subpackages__"],
     deps = [
         ":nldm_graph_builder",
@@ -137,17 +141,11 @@ cc_library(
     ],
 )
 
-cc_library(
+alias(
     name = "levelized_nldm_timer",
-    hdrs = [
-        "include/db_sta/LevelizedNldmTimer.hh",
-    ],
-    includes = [
-        "include",
-    ],
-    deps = select({
-        "//:gpu_cuda": [":levelized_nldm_timer_gpu"],
-        "//conditions:default": [":levelized_nldm_timer_cpu"],
+    actual = select({
+        "//:gpu_cuda": ":levelized_nldm_timer_gpu",
+        "//conditions:default": ":levelized_nldm_timer_cpu",
     }),
 )
 

@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include "NldmTemplateTable.hh"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <tuple>
+#include <stdexcept>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
-#include "NldmTemplateTable.hh"
-#include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
 #include "sta/Delay.hh"
 #include "sta/Graph.hh"
@@ -19,13 +19,14 @@
 #include "sta/Liberty.hh"
 #include "sta/LibertyClass.hh"
 #include "sta/MinMax.hh"
+#include "sta/Mode.hh"
 #include "sta/Network.hh"
-#include "sta/Parasitics.hh"
 #include "sta/Path.hh"
 #include "sta/PortDirection.hh"
 #include "sta/Scene.hh"
 #include "sta/Sdc.hh"
 #include "sta/Search.hh"
+#include "sta/SearchPred.hh"
 #include "sta/TableModel.hh"
 #include "sta/TimingArc.hh"
 #include "sta/TimingRole.hh"
@@ -48,8 +49,8 @@ bool isCapAxisVar(const TableAxisVariable var)
          || var == TableAxisVariable::equal_or_opposite_output_net_capacitance;
 }
 
-// Compute the exact PVT scale factor applied by a TableModel by comparing
-// scaled vs raw lookup at a non-zero grid point.
+// Compute the exact PVT scale factor applied by a TableModel by probing the
+// first non-zero grid entry (scanning from the high corner downward).
 float extractTableScale(const TableModel* model,
                         const LibertyCell* cell,
                         const Pvt* pvt)
@@ -61,18 +62,45 @@ float extractTableScale(const TableModel* model,
   if (!table) {
     return 1.0f;
   }
-  const float a1 = (table->axis1() && table->axis1()->size() > 0)
-                       ? table->axis1()->axisValue(table->axis1()->size() - 1)
-                       : 0.0f;
-  const float a2 = (table->axis2() && table->axis2()->size() > 0)
-                       ? table->axis2()->axisValue(table->axis2()->size() - 1)
-                       : 0.0f;
-  const float raw = table->findValue(a1, a2, 0.0f);
-  if (std::abs(raw) <= 1.0e-30f) {
+  const int order = table->order();
+  if (order == 0) {
+    const float raw = table->value(0, 0, 0);
+    if (std::abs(raw) <= 1.0e-30f) {
+      return 1.0f;
+    }
+    return model->findValue(cell, pvt, 0.0f, 0.0f, 0.0f) / raw;
+  }
+  if (order == 1) {
+    const TableAxis* ax1 = table->axis1();
+    if (ax1 == nullptr) {
+      return 1.0f;
+    }
+    for (size_t i = ax1->size(); i-- > 0;) {
+      const float raw = table->value(i);
+      if (std::abs(raw) > 1.0e-30f) {
+        return model->findValue(cell, pvt, ax1->axisValue(i), 0.0f, 0.0f) / raw;
+      }
+    }
     return 1.0f;
   }
-  const float scaled = model->findValue(cell, pvt, a1, a2, 0.0f);
-  return scaled / raw;
+  if (order == 2) {
+    const TableAxis* ax1 = table->axis1();
+    const TableAxis* ax2 = table->axis2();
+    if (ax1 == nullptr || ax2 == nullptr) {
+      return 1.0f;
+    }
+    for (size_t i = ax1->size(); i-- > 0;) {
+      for (size_t j = ax2->size(); j-- > 0;) {
+        const float raw = table->value(i, j);
+        if (std::abs(raw) > 1.0e-30f) {
+          return model->findValue(
+                     cell, pvt, ax1->axisValue(i), ax2->axisValue(j), 0.0f)
+                 / raw;
+        }
+      }
+    }
+  }
+  return 1.0f;
 }
 
 struct NormalizedTable
@@ -109,7 +137,7 @@ bool extractNormalizedTable(const TableModel* model,
     }
     const size_t n1 = ax1->size();
     if (isSlewAxisVar(ax1->variable())) {
-      out.slew_axis.assign(ax1->values().begin(), ax1->values().end());
+      out.slew_axis = ax1->values();
       out.cap_axis = {0.0f};
       out.values.resize(n1);
       for (size_t i = 0; i < n1; ++i) {
@@ -119,7 +147,7 @@ bool extractNormalizedTable(const TableModel* model,
     }
     if (isCapAxisVar(ax1->variable())) {
       out.slew_axis = {0.0f};
-      out.cap_axis.assign(ax1->values().begin(), ax1->values().end());
+      out.cap_axis = ax1->values();
       out.values.resize(n1);
       for (size_t j = 0; j < n1; ++j) {
         out.values[j] = table.value(j) * scale;
@@ -147,8 +175,8 @@ bool extractNormalizedTable(const TableModel* model,
     const size_t n1 = ax1->size();
     const size_t n2 = ax2->size();
     if (slew_first) {
-      out.slew_axis.assign(ax1->values().begin(), ax1->values().end());
-      out.cap_axis.assign(ax2->values().begin(), ax2->values().end());
+      out.slew_axis = ax1->values();
+      out.cap_axis = ax2->values();
       out.values.resize(n1 * n2);
       for (size_t i = 0; i < n1; ++i) {
         for (size_t j = 0; j < n2; ++j) {
@@ -156,8 +184,8 @@ bool extractNormalizedTable(const TableModel* model,
         }
       }
     } else {
-      out.slew_axis.assign(ax2->values().begin(), ax2->values().end());
-      out.cap_axis.assign(ax1->values().begin(), ax1->values().end());
+      out.slew_axis = ax2->values();
+      out.cap_axis = ax1->values();
       out.values.resize(n2 * n1);
       for (size_t i = 0; i < n2; ++i) {
         for (size_t j = 0; j < n1; ++j) {
@@ -169,6 +197,32 @@ bool extractNormalizedTable(const TableModel* model,
   }
 
   return false;
+}
+
+// Merge two monotonically ordered axes without losing dimensionality when one
+// table is 0D/1D and the other is 2D.
+std::vector<float> mergeAxis(const std::vector<float>& a,
+                             const std::vector<float>& b)
+{
+  if (a.size() <= 1) {
+    return b;
+  }
+  if (b.size() <= 1 || a == b) {
+    return a;
+  }
+  std::vector<float> combined;
+  combined.reserve(a.size() + b.size());
+  combined.insert(combined.end(), a.begin(), a.end());
+  combined.insert(combined.end(), b.begin(), b.end());
+  std::sort(combined.begin(), combined.end());
+  std::vector<float> merged;
+  merged.reserve(combined.size());
+  for (const float v : combined) {
+    if (merged.empty() || std::abs(v - merged.back()) > 1.0e-30f) {
+      merged.push_back(v);
+    }
+  }
+  return merged;
 }
 
 // Bilinearly resample src onto a target (slew_axis, cap_axis) grid when delay
@@ -217,30 +271,10 @@ std::vector<float> resampleTable(const NormalizedTable& src,
   return out;
 }
 
-struct TemplateKey
-{
-  const LibertyCell* cell;
-  const LibertyPort* from_port;
-  const LibertyPort* to_port;
-  uint8_t from_rf;
-  uint8_t to_rf;
-
-  bool operator==(const TemplateKey& other) const = default;
-};
-
-struct TemplateKeyHash
-{
-  size_t operator()(const TemplateKey& k) const
-  {
-    size_t h = std::hash<const void*>{}(k.cell);
-    h ^= std::hash<const void*>{}(k.from_port) + 0x9e3779b9 + (h << 6)
-         + (h >> 2);
-    h ^= std::hash<const void*>{}(k.to_port) + 0x9e3779b9 + (h << 6) + (h >> 2);
-    h ^= (static_cast<size_t>(k.from_rf) << 1) | static_cast<size_t>(k.to_rf);
-    return h;
-  }
-};
-
+// Deduplicates Liberty NLDM lookup tables keyed by TimingArc*.
+// Each TimingArc belongs to a specific (LibertyCell, TimingArcSet, from_rf,
+// to_rf), so keying by TimingArc* shares tables across all instances of a cell
+// while preserving distinct conditional ("when") timing arc sets.
 class TemplateCacheBuilder
 {
  public:
@@ -254,29 +288,20 @@ class TemplateCacheBuilder
 
   int32_t getOrInsert(const TimingArc* arc, const Pvt* pvt)
   {
-    const LibertyPort* from_port = arc->from();
-    const LibertyPort* to_port = arc->to();
-    const LibertyCell* cell = from_port ? from_port->libertyCell() : nullptr;
-    const RiseFall* from_rf = arc->fromEdge()->asRiseFall();
-    const RiseFall* to_rf = arc->toEdge()->asRiseFall();
-    if (cell == nullptr || from_port == nullptr || to_port == nullptr
-        || from_rf == nullptr || to_rf == nullptr) {
+    if (arc == nullptr) {
       return -1;
     }
-
-    const TemplateKey key{cell,
-                          from_port,
-                          to_port,
-                          static_cast<uint8_t>(from_rf->index()),
-                          static_cast<uint8_t>(to_rf->index())};
-    const auto it = map_.find(key);
+    const auto it = map_.find(arc);
     if (it != map_.end()) {
       return it->second;
     }
 
-    const GateTableModel* gate_model = arc->gateTableModel(scene_, min_max_);
+    const LibertyPort* from_port = arc->from();
+    const LibertyCell* cell = from_port ? from_port->libertyCell() : nullptr;
+    const GateTableModel* gate_model
+        = cell ? arc->gateTableModel(scene_, min_max_) : nullptr;
     if (gate_model == nullptr) {
-      map_.emplace(key, -1);
+      map_.try_emplace(arc, -1);
       return -1;
     }
 
@@ -287,34 +312,40 @@ class TemplateCacheBuilder
     const bool has_slew
         = extractNormalizedTable(gate_model->slewModel(), cell, pvt, slew_tbl);
     if (!has_delay && !has_slew) {
-      map_.emplace(key, -1);
+      map_.try_emplace(arc, -1);
       return -1;
     }
 
+    std::vector<float> merged_slew;
+    std::vector<float> merged_cap;
     if (!has_delay) {
-      delay_tbl.slew_axis = slew_tbl.slew_axis;
-      delay_tbl.cap_axis = slew_tbl.cap_axis;
+      merged_slew = slew_tbl.slew_axis;
+      merged_cap = slew_tbl.cap_axis;
       delay_tbl.values.assign(slew_tbl.values.size(), 0.0f);
-    }
-    if (!has_slew) {
-      slew_tbl.slew_axis = delay_tbl.slew_axis;
-      slew_tbl.cap_axis = delay_tbl.cap_axis;
+    } else if (!has_slew) {
+      merged_slew = delay_tbl.slew_axis;
+      merged_cap = delay_tbl.cap_axis;
       slew_tbl.values.assign(delay_tbl.values.size(), 0.0f);
-    } else if (slew_tbl.slew_axis != delay_tbl.slew_axis
-               || slew_tbl.cap_axis != delay_tbl.cap_axis) {
-      slew_tbl.values
-          = resampleTable(slew_tbl, delay_tbl.slew_axis, delay_tbl.cap_axis);
+    } else {
+      merged_slew = mergeAxis(delay_tbl.slew_axis, slew_tbl.slew_axis);
+      merged_cap = mergeAxis(delay_tbl.cap_axis, slew_tbl.cap_axis);
+      if (delay_tbl.slew_axis != merged_slew
+          || delay_tbl.cap_axis != merged_cap) {
+        delay_tbl.values = resampleTable(delay_tbl, merged_slew, merged_cap);
+      }
+      if (slew_tbl.slew_axis != merged_slew
+          || slew_tbl.cap_axis != merged_cap) {
+        slew_tbl.values = resampleTable(slew_tbl, merged_slew, merged_cap);
+      }
     }
 
     const int32_t id = data_.num_templates++;
-    data_.n_slew.push_back(static_cast<int32_t>(delay_tbl.slew_axis.size()));
-    data_.n_cap.push_back(static_cast<int32_t>(delay_tbl.cap_axis.size()));
-    data_.slew_axes.insert(data_.slew_axes.end(),
-                           delay_tbl.slew_axis.begin(),
-                           delay_tbl.slew_axis.end());
-    data_.cap_axes.insert(data_.cap_axes.end(),
-                          delay_tbl.cap_axis.begin(),
-                          delay_tbl.cap_axis.end());
+    data_.n_slew.push_back(static_cast<int32_t>(merged_slew.size()));
+    data_.n_cap.push_back(static_cast<int32_t>(merged_cap.size()));
+    data_.slew_axes.insert(
+        data_.slew_axes.end(), merged_slew.begin(), merged_slew.end());
+    data_.cap_axes.insert(
+        data_.cap_axes.end(), merged_cap.begin(), merged_cap.end());
     data_.delay_tables.insert(data_.delay_tables.end(),
                               delay_tbl.values.begin(),
                               delay_tbl.values.end());
@@ -325,7 +356,7 @@ class TemplateCacheBuilder
     data_.cap_axis_off.push_back(static_cast<int32_t>(data_.cap_axes.size()));
     data_.table_off.push_back(static_cast<int32_t>(data_.delay_tables.size()));
 
-    map_.emplace(key, id);
+    map_.try_emplace(arc, id);
     return id;
   }
 
@@ -335,14 +366,14 @@ class TemplateCacheBuilder
   const Scene* scene_;
   const MinMax* min_max_;
   NldmTemplateHostData data_;
-  std::unordered_map<TemplateKey, int32_t, TemplateKeyHash> map_;
+  std::unordered_map<const TimingArc*, int32_t> map_;
 };
 
 bool isSupportedCellRole(const TimingRole* role)
 {
   return role == TimingRole::combinational() || role == TimingRole::regClkToQ()
          || role == TimingRole::tristateEnable()
-         || role == TimingRole::latchDtoQ() || role == TimingRole::latchEnToQ();
+         || role == TimingRole::latchEnToQ();
 }
 
 struct TempWireEdge
@@ -371,6 +402,7 @@ void assignVerticesAndLevels(
     dbSta* sta,
     Graph* graph,
     LevelizedGraphHostData& out,
+    std::vector<Vertex*>& vertex_to_sta,
     std::unordered_map<const Vertex*, int32_t>& vertex_to_idx)
 {
   const Network* network = sta->network();
@@ -379,9 +411,9 @@ void assignVerticesAndLevels(
   VertexIterator vit(graph);
   while (vit.hasNext()) {
     Vertex* v = vit.next();
-    const int32_t idx = static_cast<int32_t>(out.vertex_to_sta.size());
-    vertex_to_idx.emplace(v, idx);
-    out.vertex_to_sta.push_back(v);
+    const int32_t idx = static_cast<int32_t>(vertex_to_sta.size());
+    vertex_to_idx.try_emplace(v, idx);
+    vertex_to_sta.push_back(v);
     const Pin* pin = v->pin();
     if (pin != nullptr) {
       // Prefer driver vertex when a bidirect pin has two vertices.
@@ -393,45 +425,47 @@ void assignVerticesAndLevels(
     max_level = std::max(max_level, static_cast<int>(v->level()));
   }
 
-  out.num_vertices = static_cast<int>(out.vertex_to_sta.size());
-  out.num_levels = (out.num_vertices > 0) ? (max_level + 1) : 0;
-
-  std::vector<std::vector<int32_t>> level_buckets(out.num_levels);
-  for (int32_t idx = 0; idx < out.num_vertices; ++idx) {
-    const int lvl = static_cast<int>(out.vertex_to_sta[idx]->level());
-    level_buckets[lvl].push_back(idx);
+  out.num_vertices = static_cast<int>(vertex_to_sta.size());
+  if (out.num_vertices == 0) {
+    out.num_levels = 0;
+    out.level_vertex_off = {0};
+    return;
   }
-  out.level_vertex_off.reserve(out.num_levels + 1);
+
+  // OpenSTA Levelize spaces levels by level_space_ (10); compact non-empty
+  // buckets so levelized sweeps avoid empty launches while preserving strict
+  // topological ordering.
+  std::vector<std::vector<int32_t>> level_buckets(max_level + 1);
+  for (int32_t idx = 0; idx < out.num_vertices; ++idx) {
+    level_buckets[static_cast<int>(vertex_to_sta[idx]->level())].push_back(idx);
+  }
   out.level_vertex_off.push_back(0);
   out.level_vertices.reserve(out.num_vertices);
-  for (int lvl = 0; lvl < out.num_levels; ++lvl) {
-    out.level_vertices.insert(out.level_vertices.end(),
-                              level_buckets[lvl].begin(),
-                              level_buckets[lvl].end());
+  for (const auto& bucket : level_buckets) {
+    if (bucket.empty()) {
+      continue;
+    }
+    out.level_vertices.insert(
+        out.level_vertices.end(), bucket.begin(), bucket.end());
     out.level_vertex_off.push_back(
         static_cast<int32_t>(out.level_vertices.size()));
   }
+  out.num_levels = static_cast<int>(out.level_vertex_off.size()) - 1;
 }
 
-void buildNetsAndPinCaps(
-    dbSta* sta,
-    const Scene* scene,
-    const MinMax* min_max,
-    const std::unordered_map<const Vertex*, int32_t>& vertex_to_idx,
-    LevelizedGraphHostData& out,
-    std::unordered_map<const Pin*, int32_t>& drvr_pin_to_net)
+void extractVertexPinCaps(const Network* network,
+                          const Sdc* sdc,
+                          const MinMax* min_max,
+                          const std::vector<Vertex*>& vertex_to_sta,
+                          LevelizedGraphHostData& out)
 {
-  const Network* network = sta->network();
-  const GraphDelayCalc* dcalc = sta->graphDelayCalc();
-  const Sdc* sdc = scene->sdc();
-
   out.vertex_pin_cap_r.assign(out.num_vertices, 0.0f);
   out.vertex_pin_cap_f.assign(out.num_vertices, 0.0f);
 
-  // Per-load-pin capacitance (liberty input cap or top-level output port load).
   for (int32_t idx = 0; idx < out.num_vertices; ++idx) {
-    const Pin* pin = out.vertex_to_sta[idx]->pin();
-    if (pin == nullptr) {
+    const Vertex* v = vertex_to_sta[idx];
+    const Pin* pin = v->pin();
+    if (pin == nullptr || !v->isLoad(network)) {
       continue;
     }
     if (network->isTopLevelPort(pin)) {
@@ -452,12 +486,26 @@ void buildNetsAndPinCaps(
       }
     }
   }
+}
+
+void buildNetsAndPinCaps(
+    dbSta* sta,
+    const Scene* scene,
+    const MinMax* min_max,
+    const std::vector<Vertex*>& vertex_to_sta,
+    const std::unordered_map<const Vertex*, int32_t>& vertex_to_idx,
+    LevelizedGraphHostData& out,
+    std::unordered_map<const Pin*, int32_t>& drvr_pin_to_net)
+{
+  const Network* network = sta->network();
+  const GraphDelayCalc* dcalc = sta->graphDelayCalc();
+  extractVertexPinCaps(network, scene->sdc(), min_max, vertex_to_sta, out);
 
   // Group load vertices by driver vertex via OpenSTA wire edges.
   std::vector<std::vector<int32_t>> net_sinks;
   Graph* graph = sta->graph();
   for (int32_t idx = 0; idx < out.num_vertices; ++idx) {
-    Vertex* v = const_cast<Vertex*>(out.vertex_to_sta[idx]);
+    Vertex* v = vertex_to_sta[idx];
     const Pin* drvr_pin = v->pin();
     if (drvr_pin == nullptr || !v->isDriver(network)) {
       continue;
@@ -522,10 +570,44 @@ void buildNetsAndPinCaps(
   }
 }
 
+float readClockArrival(const dbSta* sta,
+                       const Search* search,
+                       const Scene* scene,
+                       const MinMax* min_max,
+                       Vertex* v,
+                       const RiseFall* rf)
+{
+  float best = -kTimerInf;
+  VertexPathIterator path_iter(v, scene, min_max, rf, sta);
+  while (path_iter.hasNext()) {
+    const Path* path = path_iter.next();
+    if (!path->isClock(sta)) {
+      continue;
+    }
+    const float val = delayAsFloat(search->clkPathArrival(path));
+    if (std::abs(val) < kTimerValidThreshold && val > best) {
+      best = val;
+    }
+  }
+  return best;
+}
+
+float readClockSlew(GraphDelayCalc* dcalc,
+                    const Scene* scene,
+                    const MinMax* min_max,
+                    Vertex* v,
+                    const RiseFall* rf)
+{
+  const float val = delayAsFloat(
+      dcalc->edgeFromSlew(v, rf, TimingRole::regClkToQ(), scene, min_max));
+  return (std::abs(val) < kTimerValidThreshold) ? std::max(0.0f, val) : 0.0f;
+}
+
 void seedBoundaryTiming(
     dbSta* sta,
     const Scene* scene,
     const MinMax* min_max,
+    const std::vector<Vertex*>& vertex_to_sta,
     const std::unordered_map<const Vertex*, int32_t>& vertex_to_idx,
     LevelizedGraphHostData& out,
     std::vector<uint8_t>& is_seeded_vertex)
@@ -548,24 +630,6 @@ void seedBoundaryTiming(
     const float val = delayAsFloat(sta->arrival(v, rfb, scenes, min_max));
     return (std::abs(val) < kTimerValidThreshold) ? val : -kTimerInf;
   };
-  // For clock pins, use Search::clkPathArrival so ideal clocks respect edge
-  // time + latency instead of physical clock-tree buffer delay, while
-  // propagated clocks include the full clock network delay.
-  auto readClockArrival = [&](Vertex* v, const RiseFall* rf) -> float {
-    float best = -kTimerInf;
-    VertexPathIterator path_iter(v, scene, min_max, rf, sta);
-    while (path_iter.hasNext()) {
-      const Path* path = path_iter.next();
-      if (!path->isClock(sta)) {
-        continue;
-      }
-      const float val = delayAsFloat(search->clkPathArrival(path));
-      if (std::abs(val) < kTimerValidThreshold && val > best) {
-        best = val;
-      }
-    }
-    return best;
-  };
   auto readSlew = [&](Vertex* v, const RiseFallBoth* rfb) -> float {
     const float val = delayAsFloat(sta->slew(v, rfb, scenes, min_max));
     return (std::abs(val) < kTimerValidThreshold) ? std::max(0.0f, val) : 0.0f;
@@ -576,41 +640,32 @@ void seedBoundaryTiming(
   };
 
   for (int32_t idx = 0; idx < out.num_vertices; ++idx) {
-    Vertex* v = const_cast<Vertex*>(out.vertex_to_sta[idx]);
+    Vertex* v = vertex_to_sta[idx];
     const Pin* pin = v->pin();
     const bool is_clk
         = (pin != nullptr && sta->isClock(pin, mode)) || v->isRegClk();
     const bool is_root = !v->hasFanin() || v->isRoot()
                          || (pin != nullptr && network->isTopLevelPort(pin)
                              && v->isDriver(network));
-    if (is_clk || is_root) {
-      const float ar = is_clk ? readClockArrival(v, RiseFall::rise())
-                              : readArrival(v, RiseFallBoth::rise());
-      const float af = is_clk ? readClockArrival(v, RiseFall::fall())
-                              : readArrival(v, RiseFallBoth::fall());
-      const float sr = is_clk ? std::max(0.0f,
-                                         delayAsFloat(dcalc->edgeFromSlew(
-                                             v,
-                                             RiseFall::rise(),
-                                             TimingRole::regClkToQ(),
-                                             scene,
-                                             min_max)))
-                              : readSlew(v, RiseFallBoth::rise());
-      const float sf = is_clk ? std::max(0.0f,
-                                         delayAsFloat(dcalc->edgeFromSlew(
-                                             v,
-                                             RiseFall::fall(),
-                                             TimingRole::regClkToQ(),
-                                             scene,
-                                             min_max)))
-                              : readSlew(v, RiseFallBoth::fall());
-      if (ar > -kTimerValidThreshold || af > -kTimerValidThreshold || is_clk) {
-        out.seed_at_r[idx] = ar;
-        out.seed_at_f[idx] = af;
-        out.seed_slew_r[idx] = sr;
-        out.seed_slew_f[idx] = sf;
-        is_seeded_vertex[idx] = 1;
-      }
+    if (!is_clk && !is_root) {
+      continue;
+    }
+    const float ar = is_clk ? readClockArrival(
+                                  sta, search, scene, min_max, v, RiseFall::rise())
+                            : readArrival(v, RiseFallBoth::rise());
+    const float af = is_clk ? readClockArrival(
+                                  sta, search, scene, min_max, v, RiseFall::fall())
+                            : readArrival(v, RiseFallBoth::fall());
+    if (ar > -kTimerValidThreshold || af > -kTimerValidThreshold) {
+      out.seed_at_r[idx] = ar;
+      out.seed_at_f[idx] = af;
+      out.seed_slew_r[idx]
+          = is_clk ? readClockSlew(dcalc, scene, min_max, v, RiseFall::rise())
+                   : readSlew(v, RiseFallBoth::rise());
+      out.seed_slew_f[idx]
+          = is_clk ? readClockSlew(dcalc, scene, min_max, v, RiseFall::fall())
+                   : readSlew(v, RiseFallBoth::fall());
+      is_seeded_vertex[idx] = 1;
     }
   }
 
@@ -631,9 +686,6 @@ void seedBoundaryTiming(
     }
   }
   std::sort(out.endpoint_vertices.begin(), out.endpoint_vertices.end());
-  out.endpoint_vertices.erase(
-      std::unique(out.endpoint_vertices.begin(), out.endpoint_vertices.end()),
-      out.endpoint_vertices.end());
 }
 
 void packEdgeCsrs(const std::vector<std::vector<TempWireEdge>>& in_wires,
@@ -706,16 +758,137 @@ void packEdgeCsrs(const std::vector<std::vector<TempWireEdge>>& in_wires,
   }
 }
 
+float computeWireRssSlew(const float drv_slew, const float ld_slew)
+{
+  if (std::abs(ld_slew) >= kTimerValidThreshold
+      || std::abs(drv_slew) >= kTimerValidThreshold || ld_slew <= drv_slew) {
+    return 0.0f;
+  }
+  const double diff = static_cast<double>(ld_slew) - drv_slew;
+  const double sum = static_cast<double>(ld_slew) + drv_slew;
+  return static_cast<float>(std::sqrt(std::max(0.0, diff * sum)));
+}
+
+TempWireEdge extractWireEdge(dbSta* sta,
+                             Graph* graph,
+                             const Edge* edge,
+                             Vertex* from_v,
+                             Vertex* to_v,
+                             const int32_t from_idx,
+                             const int32_t to_idx,
+                             const DcalcAPIndex ap_idx,
+                             const SceneSeq& scenes,
+                             const MinMax* min_max)
+{
+  const float raw_r
+      = delayAsFloat(graph->wireArcDelay(edge, RiseFall::rise(), ap_idx));
+  const float raw_f
+      = delayAsFloat(graph->wireArcDelay(edge, RiseFall::fall(), ap_idx));
+  const float wd_r = (std::abs(raw_r) < kTimerValidThreshold) ? raw_r : 0.0f;
+  const float wd_f = (std::abs(raw_f) < kTimerValidThreshold) ? raw_f : 0.0f;
+  const float drv_sr
+      = delayAsFloat(sta->slew(from_v, RiseFallBoth::rise(), scenes, min_max));
+  const float drv_sf
+      = delayAsFloat(sta->slew(from_v, RiseFallBoth::fall(), scenes, min_max));
+  const float ld_sr
+      = delayAsFloat(sta->slew(to_v, RiseFallBoth::rise(), scenes, min_max));
+  const float ld_sf
+      = delayAsFloat(sta->slew(to_v, RiseFallBoth::fall(), scenes, min_max));
+  return TempWireEdge{from_idx,
+                      to_idx,
+                      wd_r,
+                      wd_f,
+                      computeWireRssSlew(drv_sr, ld_sr),
+                      computeWireRssSlew(drv_sf, ld_sf)};
+}
+
+void extractCellArcsForEdge(
+    dbSta* sta,
+    Graph* graph,
+    const Edge* edge,
+    Vertex* from_v,
+    Vertex* to_v,
+    const int32_t from_idx,
+    const int32_t to_idx,
+    const Scene* scene,
+    const Mode* mode,
+    const DcalcAPIndex ap_idx,
+    const Pvt* pvt,
+    const SceneSeq& scenes,
+    const MinMax* min_max,
+    const std::unordered_map<const Pin*, int32_t>& drvr_pin_to_net,
+    TemplateCacheBuilder& tpl_builder,
+    std::vector<TempCellArc>& to_arcs)
+{
+  if (!isSupportedCellRole(edge->role())) {
+    return;
+  }
+  const TimingArcSet* arc_set = edge->timingArcSet();
+  if (arc_set == nullptr) {
+    return;
+  }
+  int32_t out_net = -1;
+  if (to_v->pin() != nullptr) {
+    const auto net_it = drvr_pin_to_net.find(to_v->pin());
+    if (net_it != drvr_pin_to_net.end()) {
+      out_net = net_it->second;
+    }
+  }
+
+  for (const TimingArc* arc : arc_set->arcs()) {
+    if (!searchThru(edge, arc, mode)) {
+      continue;
+    }
+    const RiseFall* from_rf = arc->fromEdge()->asRiseFall();
+    const RiseFall* to_rf = arc->toEdge()->asRiseFall();
+    if (from_rf == nullptr || to_rf == nullptr) {
+      continue;
+    }
+    // Preserve both SDF (graph) and SDC (set_annotated_delay) overrides
+    // instead of recomputing from Liberty LUTs.
+    bool annotated = graph->arcDelayAnnotated(edge, arc, ap_idx);
+    if (!annotated && edge->delayAnnotated() && scene->sdc() != nullptr) {
+      float sdc_delay = 0.0f;
+      bool exists = false;
+      scene->sdc()->annotatedDelay(
+          from_v->pin(), to_v->pin(), arc, min_max, sdc_delay, exists);
+      annotated = exists;
+    }
+    const int32_t tpl_id = annotated ? -1 : tpl_builder.getOrInsert(arc, pvt);
+    float fixed_d = 0.0f;
+    float fixed_s = 0.0f;
+    if (tpl_id < 0) {
+      const float raw_d = delayAsFloat(graph->arcDelay(edge, arc, ap_idx));
+      fixed_d = (std::abs(raw_d) < kTimerValidThreshold) ? raw_d : 0.0f;
+      const float sv = delayAsFloat(
+          sta->slew(to_v, to_rf->asRiseFallBoth(), scenes, min_max));
+      fixed_s
+          = (std::abs(sv) < kTimerValidThreshold) ? std::max(0.0f, sv) : 0.0f;
+    }
+    to_arcs.push_back(TempCellArc{from_idx,
+                                  to_idx,
+                                  out_net,
+                                  tpl_id,
+                                  static_cast<uint8_t>(from_rf->index()),
+                                  static_cast<uint8_t>(to_rf->index()),
+                                  fixed_d,
+                                  fixed_s});
+  }
+}
+
 void buildEdgesAndTemplates(
     dbSta* sta,
     const Scene* scene,
     const MinMax* min_max,
+    const std::vector<Vertex*>& vertex_to_sta,
     const std::unordered_map<const Vertex*, int32_t>& vertex_to_idx,
     const std::unordered_map<const Pin*, int32_t>& drvr_pin_to_net,
     const std::vector<uint8_t>& is_seeded_vertex,
     LevelizedGraphHostData& out)
 {
   Graph* graph = sta->graph();
+  const Mode* mode = scene->mode();
+  const SearchPred1 pred(sta);
   const DcalcAPIndex ap_idx = scene->dcalcAnalysisPtIndex(min_max);
   const Pvt* pvt
       = scene->sdc() ? scene->sdc()->operatingConditions(min_max) : nullptr;
@@ -730,97 +903,58 @@ void buildEdgesAndTemplates(
     if (is_seeded_vertex[to_idx]) {
       continue;
     }
-    Vertex* to_v = const_cast<Vertex*>(out.vertex_to_sta[to_idx]);
+    Vertex* to_v = vertex_to_sta[to_idx];
+    if (!pred.searchTo(to_v, mode)) {
+      continue;
+    }
     VertexInEdgeIterator eiter(to_v, graph);
     while (eiter.hasNext()) {
       Edge* edge = eiter.next();
-      if (edge->isDisabledLoop()) {
+      if (!pred.searchThru(edge, mode)) {
         continue;
       }
       Vertex* from_v = edge->from(graph);
+      if (!pred.searchFrom(from_v, mode)) {
+        continue;
+      }
       const auto from_it = vertex_to_idx.find(from_v);
-      if (from_it == vertex_to_idx.end()) {
+      if (from_it == vertex_to_idx.end() || from_v->level() >= to_v->level()) {
         continue;
       }
       const int32_t from_idx = from_it->second;
-      if (from_v->level() >= to_v->level()) {
-        continue;
-      }
 
       if (edge->isWire()) {
-        const float wd_r = std::max(
-            0.0f,
-            delayAsFloat(graph->wireArcDelay(edge, RiseFall::rise(), ap_idx)));
-        const float wd_f = std::max(
-            0.0f,
-            delayAsFloat(graph->wireArcDelay(edge, RiseFall::fall(), ap_idx)));
-        const float drv_sr = delayAsFloat(
-            sta->slew(from_v, RiseFallBoth::rise(), scenes, min_max));
-        const float drv_sf = delayAsFloat(
-            sta->slew(from_v, RiseFallBoth::fall(), scenes, min_max));
-        const float ld_sr = delayAsFloat(
-            sta->slew(to_v, RiseFallBoth::rise(), scenes, min_max));
-        const float ld_sf = delayAsFloat(
-            sta->slew(to_v, RiseFallBoth::fall(), scenes, min_max));
-        const float ws_r
-            = (std::abs(ld_sr) < kTimerValidThreshold
-               && std::abs(drv_sr) < kTimerValidThreshold && ld_sr > drv_sr)
-                  ? std::sqrt(std::max(0.0f, ld_sr * ld_sr - drv_sr * drv_sr))
-                  : 0.0f;
-        const float ws_f
-            = (std::abs(ld_sf) < kTimerValidThreshold
-               && std::abs(drv_sf) < kTimerValidThreshold && ld_sf > drv_sf)
-                  ? std::sqrt(std::max(0.0f, ld_sf * ld_sf - drv_sf * drv_sf))
-                  : 0.0f;
-
-        const TempWireEdge we{from_idx, to_idx, wd_r, wd_f, ws_r, ws_f};
+        const TempWireEdge we = extractWireEdge(sta,
+                                                graph,
+                                                edge,
+                                                from_v,
+                                                to_v,
+                                                from_idx,
+                                                to_idx,
+                                                ap_idx,
+                                                scenes,
+                                                min_max);
         in_wires[to_idx].push_back(we);
         out_wires[from_idx].push_back(we);
         continue;
       }
 
-      const TimingRole* role = edge->role();
-      if (!isSupportedCellRole(role)) {
-        continue;
-      }
-      const TimingArcSet* arc_set = edge->timingArcSet();
-      if (arc_set == nullptr) {
-        continue;
-      }
-      int32_t out_net = -1;
-      if (to_v->pin() != nullptr) {
-        const auto net_it = drvr_pin_to_net.find(to_v->pin());
-        if (net_it != drvr_pin_to_net.end()) {
-          out_net = net_it->second;
-        }
-      }
-
-      for (const TimingArc* arc : arc_set->arcs()) {
-        const RiseFall* from_rf = arc->fromEdge()->asRiseFall();
-        const RiseFall* to_rf = arc->toEdge()->asRiseFall();
-        if (from_rf == nullptr || to_rf == nullptr) {
-          continue;
-        }
-        const int32_t tpl_id = tpl_builder.getOrInsert(arc, pvt);
-        float fixed_d = 0.0f;
-        float fixed_s = 0.0f;
-        if (tpl_id < 0) {
-          fixed_d = delayAsFloat(graph->arcDelay(edge, arc, ap_idx));
-          const float sv = delayAsFloat(
-              sta->slew(to_v, to_rf->asRiseFallBoth(), scenes, min_max));
-          fixed_s = (std::abs(sv) < kTimerValidThreshold) ? std::max(0.0f, sv)
-                                                          : 0.0f;
-        }
-        in_arcs[to_idx].push_back(
-            TempCellArc{from_idx,
-                        to_idx,
-                        out_net,
-                        tpl_id,
-                        static_cast<uint8_t>(from_rf->index()),
-                        static_cast<uint8_t>(to_rf->index()),
-                        fixed_d,
-                        fixed_s});
-      }
+      extractCellArcsForEdge(sta,
+                             graph,
+                             edge,
+                             from_v,
+                             to_v,
+                             from_idx,
+                             to_idx,
+                             scene,
+                             mode,
+                             ap_idx,
+                             pvt,
+                             scenes,
+                             min_max,
+                             drvr_pin_to_net,
+                             tpl_builder,
+                             in_arcs[to_idx]);
     }
   }
 
@@ -830,7 +964,7 @@ void buildEdgesAndTemplates(
 
 }  // namespace
 
-LevelizedGraphHostData buildLevelizedNldmGraph(dbSta* const sta,
+LevelizedGraphHostData buildLevelizedNldmGraph(dbSta* sta,
                                                const Scene* scene,
                                                const MinMax* min_max)
 {
@@ -844,31 +978,38 @@ LevelizedGraphHostData buildLevelizedNldmGraph(dbSta* const sta,
   if (min_max == nullptr) {
     min_max = MinMax::max();
   }
+  if (min_max != MinMax::max()) {
+    throw std::invalid_argument(
+        "LevelizedNldmTimer currently supports only MinMax::max() (setup/late) "
+        "timing");
+  }
   if (scene == nullptr) {
     return out;
   }
 
-  sta->ensureGraph();
-  sta->ensureLevelized();
-  sta->updateTiming(false);
-
-  Graph* graph = sta->graph();
+  Graph* graph = sta->ensureGraph();
   if (graph == nullptr) {
     return out;
   }
+  sta->ensureLevelized();
+  sta->updateTiming(false);
 
+  std::vector<Vertex*> vertex_to_sta;
   std::unordered_map<const Vertex*, int32_t> vertex_to_idx;
-  assignVerticesAndLevels(sta, graph, out, vertex_to_idx);
+  assignVerticesAndLevels(sta, graph, out, vertex_to_sta, vertex_to_idx);
 
   std::unordered_map<const Pin*, int32_t> drvr_pin_to_net;
-  buildNetsAndPinCaps(sta, scene, min_max, vertex_to_idx, out, drvr_pin_to_net);
+  buildNetsAndPinCaps(
+      sta, scene, min_max, vertex_to_sta, vertex_to_idx, out, drvr_pin_to_net);
 
   std::vector<uint8_t> is_seeded_vertex;
-  seedBoundaryTiming(sta, scene, min_max, vertex_to_idx, out, is_seeded_vertex);
+  seedBoundaryTiming(
+      sta, scene, min_max, vertex_to_sta, vertex_to_idx, out, is_seeded_vertex);
 
   buildEdgesAndTemplates(sta,
                          scene,
                          min_max,
+                         vertex_to_sta,
                          vertex_to_idx,
                          drvr_pin_to_net,
                          is_seeded_vertex,

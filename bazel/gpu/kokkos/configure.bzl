@@ -217,6 +217,10 @@ def _config_library(name, headers, **kwargs):
     so `#include <KokkosCore_config.h>` and `#include <desul/atomics/
     Config.hpp>` resolve exactly as against a CMake build tree.
     """
+    wf_kwargs = {}
+    for attr in ("tags", "target_compatible_with"):
+        if attr in kwargs:
+            wf_kwargs[attr] = kwargs[attr]
     outs = []
     for path, content in headers.items():
         out = name + "/" + path
@@ -224,6 +228,7 @@ def _config_library(name, headers, **kwargs):
             name = name + "_" + path.replace("/", "_").replace(".", "_"),
             out = out,
             content = content,
+            **wf_kwargs
         )
         outs.append(out)
     cc_library(
@@ -272,6 +277,18 @@ def kokkos_config(name, **kwargs):
         },
         **kwargs
     )
+    gpu_kwargs = dict(kwargs)
+    gpu_tags = list(gpu_kwargs.get("tags", []))
+    if "manual" not in gpu_tags:
+        gpu_tags.append("manual")
+    gpu_kwargs["tags"] = gpu_tags
+    gpu_kwargs.setdefault(
+        "target_compatible_with",
+        select({
+            Label("//:gpu_cuda"): [],
+            "//conditions:default": ["@platforms//:incompatible"],
+        }),
+    )
     _config_library(
         name + "_gpu",
         {
@@ -303,8 +320,7 @@ def kokkos_config(name, **kwargs):
             ),
             "desul/atomics/Config.hpp": _desul_config(KOKKOS_DEVICE_BACKENDS),
         },
-        tags = ["manual"],
-        **kwargs
+        **gpu_kwargs
     )
     cc_library(
         name = name,

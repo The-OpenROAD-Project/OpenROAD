@@ -23,12 +23,12 @@ class dbSta;
 enum class TimerBackend
 {
   // Use GPU when compiled with --config=gpu and ENABLE_GPU is not disabled;
-  // otherwise run on Kokkos CPU (OpenMP).
+  // otherwise run on Kokkos host backend (OpenMP / Serial).
   kAuto,
   // Always execute on Kokkos host backend (OpenMP / Serial).
   kCpu,
-  // Execute on Kokkos CUDA backend (requires --config=gpu / ENABLE_GPU;
-  // falls back to CPU if compiled without --config=gpu).
+  // Execute on Kokkos CUDA backend when compiled with --config=gpu (even if
+  // ENABLE_GPU is disabled); falls back to CPU when built without --config=gpu.
   kGpu,
 };
 
@@ -40,6 +40,9 @@ struct LevelizedTimerSummary
   int violating_endpoints = 0;
 };
 
+// Lifecycle note: internally initializes Kokkos lazily on first build() with an
+// atexit finalizer (matching gpl's Kokkos runtime pattern). Instances must be
+// destroyed before process exit (do not store in static-storage globals).
 class LevelizedNldmTimer
 {
  public:
@@ -54,7 +57,15 @@ class LevelizedNldmTimer
 
   // Build deduplicated NLDM template tables and levelized CSR timing graph
   // directly from dbSta's in-memory Graph, Liberty libraries, and Parasitics.
-  // If scene is null, uses sta_->cmdScene().
+  //
+  // Scope and preconditions:
+  // - If scene is null, uses sta_->cmdScene().
+  // - Only late/setup timing (MinMax::max(), or nullptr defaulting to
+  //   MinMax::max()) is currently supported; passing MinMax::min() throws
+  //   std::invalid_argument.
+  // - Models single-scene lumped-cap + pre-extracted wire Elmore delay with
+  //   frozen clock-tree arrival/slew seeds; multi-cycle/false-path exceptions,
+  //   latch time-borrowing, and separate multi-clock domains are not modeled.
   void build(const Scene* scene = nullptr, const MinMax* min_max = nullptr);
 
   // Run net load-cap aggregation, levelized forward arrival/slew sweep,
@@ -64,8 +75,8 @@ class LevelizedNldmTimer
   // Returns true when built with --config=gpu (CUDA execution space available).
   static bool gpuCompiledIn();
 
-  // Returns true when GPU execution is enabled via ENABLE_GPU env var
-  // (matching gpl::gpuEnabled semantics).
+  // Returns true when compiled with --config=gpu and GPU execution is not
+  // disabled via the ENABLE_GPU environment variable.
   static bool gpuRuntimeEnabled();
 
   bool isBuilt() const;
@@ -84,7 +95,9 @@ class LevelizedNldmTimer
   LevelizedTimerSummary summary() const;
 
   // Per-pin timing queries from the most recent updateTiming() call (seconds).
-  // Returns unset sentinel (+/-1e30f) if pin is not in the timing graph.
+  // Thread-safe for concurrent const queries after updateTiming() completes.
+  // Returns unset sentinel (-1e30f for arrival, 0.0f for slew, +1e30f for
+  // required/slack) if updateTiming() has not run or pin is not in the graph.
   float arrival(const Pin* pin, const RiseFall* rf) const;
   float slew(const Pin* pin, const RiseFall* rf) const;
   float required(const Pin* pin, const RiseFall* rf) const;
