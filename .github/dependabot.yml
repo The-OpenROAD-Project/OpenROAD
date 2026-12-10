@@ -1,6 +1,7 @@
 version: 2
 
 # MODULE.bazel is not covered: Dependabot has no Bazel ecosystem.
+# workflows/pr-autofix.yml regenerates MODULE.bazel.lock after dependency updates.
 updates:
   - package-ecosystem: "github-actions"
     directory: "/"

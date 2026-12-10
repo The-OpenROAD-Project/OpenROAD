@@ -8,8 +8,6 @@
 // pipeline) is added on ENABLE_GPU. makeWirelengthGradientBackend() picks
 // per-process at run time via gpl::gpuEnabled().
 
-#include <Kokkos_Core.hpp>
-#include <cassert>
 #include <cstddef>
 #include <memory>
 #include <vector>
@@ -47,19 +45,8 @@ class CpuWirelengthGradientBackend : public WirelengthGradientBackend
   void getCellGradients(const std::vector<GCellHandle>& gCells,
                         std::vector<FloatPoint>& out) override
   {
-    assert(out.size() == gCells.size());
-    const auto& kokkos_ctx = nbc_->getKokkosContext();
-    Kokkos::parallel_for("gpl::wirelengthGradients",
-                         HostRange(kokkos_ctx.space, 0, gCells.size()),
-                         [&](std::size_t i) {
-                           if (!gCells[i].isNesterovBaseCommon()) {
-                             out[i] = FloatPoint();
-                             return;
-                           }
-                           const GCell* gCell = gCells[i];
-                           out[i] = nbc_->getWireLengthGradientWA(
-                               gCell, last_wl_coef_x_, last_wl_coef_y_);
-                         });
+    nbc_->getWireLengthGradientsWA(
+        gCells, out, last_wl_coef_x_, last_wl_coef_y_);
   }
 
   FloatPoint getCellGradient(const GCell* gCell) override

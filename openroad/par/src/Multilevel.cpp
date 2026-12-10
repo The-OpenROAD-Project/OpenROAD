@@ -86,8 +86,10 @@ std::vector<int> MultilevelPartitioner::Partition(
   // lot with different random seed
   Matrix<int> top_solutions;
   float best_cost = std::numeric_limits<float>::max();
-  int best_solution_id = -1;
-  for (int id = 0; id < num_coarsen_solutions_; id++) {
+  int best_solution_id = 0;
+  // At least one candidate is needed for CutOverlayILPPart.
+  const int num_coarsen_solutions = std::max(1, num_coarsen_solutions_);
+  for (int id = 0; id < num_coarsen_solutions; id++) {
     coarsener_->IncreaseRandomSeed();
     top_solutions.push_back(
         SingleLevelPartition(hgraph, upper_block_balance, lower_block_balance));
@@ -155,11 +157,9 @@ std::vector<int> MultilevelPartitioner::SingleLevelPartition(
   // pick top num_best_initial_solutions_ solutions from
   // num_initial_random_solutions_ solutions
   // here we reserve GetNumVertices() for each top_solution
-  Matrix<int> top_solutions;
-  for (int i = 0; i < num_best_initial_solutions_; i++) {
-    std::vector<int> solution{};
-    top_solutions.push_back(solution);
-    top_solutions.back().reserve(hgraph->GetNumVertices());  // reserve the size
+  Matrix<int> top_solutions(num_best_initial_solutions_);
+  for (auto& solution : top_solutions) {
+    solution.reserve(hgraph->GetNumVertices());  // reserve the size
   }
   int best_solution_id = -1;
   InitialPartition(coarsest_hgraph,
@@ -254,7 +254,7 @@ std::vector<int> MultilevelPartitioner::SingleCycleRefinement(
                   top_solutions,
                   best_solution_id);
 
-  return top_solutions[best_solution_id];
+  return std::move(top_solutions[best_solution_id]);
 }
 
 // Generate initial partitioning
@@ -469,7 +469,7 @@ void MultilevelPartitioner::InitialPartition(
 // Refine the solutions in top_solutions in parallel with multi-threading
 // the top_solutions and best_solution_id will be updated during this process
 void MultilevelPartitioner::RefinePartition(
-    CoarseGraphPtrs hierarchy,
+    const CoarseGraphPtrs& hierarchy,
     const Matrix<float>& upper_block_balance,
     const Matrix<float>& lower_block_balance,
     Matrix<int>& top_solutions,
@@ -483,12 +483,12 @@ void MultilevelPartitioner::RefinePartition(
   // rebudget based on the best solution
   auto hgraph_iter = hierarchy.rbegin();
   while (hgraph_iter != hierarchy.rend()) {
-    HGraphPtr coarse_hgraph = *hgraph_iter;
+    const HGraphPtr& coarse_hgraph = *hgraph_iter;
     hgraph_iter++;
     if (hgraph_iter == hierarchy.rend()) {
       return;
     }
-    HGraphPtr hgraph = *hgraph_iter;
+    const HGraphPtr& hgraph = *hgraph_iter;
 
     // convert the solution in coarse_hgraph to the solution of hgraph
     for (auto& top_solution : top_solutions) {
@@ -501,7 +501,7 @@ void MultilevelPartitioner::RefinePartition(
           refined_solution[v] = part_id;
         }
       }
-      top_solution = refined_solution;
+      top_solution = std::move(refined_solution);
     }
 
     // Parallel refine all the solutions
@@ -622,12 +622,7 @@ std::vector<int> MultilevelPartitioner::CutOverlayILPPart(
   }
 
   const int num_clusters = cluster_id + 1;
-  std::vector<std::vector<int>> cluster_attr;
-  cluster_attr.reserve(num_clusters);
-  for (int id = 0; id < num_clusters; id++) {
-    std::vector<int> group_cluster{};
-    cluster_attr.push_back(group_cluster);
-  }
+  std::vector<std::vector<int>> cluster_attr(num_clusters);
   for (int v = 0; v < hgraph->GetNumVertices(); v++) {
     cluster_attr[vertex_cluster_vec[v]].push_back(v);
   }

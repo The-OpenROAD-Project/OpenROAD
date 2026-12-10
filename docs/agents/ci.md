@@ -2,6 +2,23 @@
 
 ## Pull Requests
 
+### PR Autofix
+
+In public OpenROAD, add the `autofix` label to a PR from a branch in the
+same repository to request Bazel formatting and lockfile fixes.
+The push workflow removes the label after handling the request, including
+when the patch is empty.
+If the run fails, is canceled, or the PR head changes, remove and re-add any
+remaining `autofix` label to retry.
+Dependabot PRs run autofix automatically.
+After autofix adds a commit, request a fresh Dependabot PR with
+`@dependabot recreate` if Dependabot stops rebasing it.
+The push workflow loads from `master`.
+It uses the write deploy key stored as `DEPLOY_KEY` in the `pr-autofix`
+Actions environment, which allows deployments only from `master`.
+On fork PRs, the workflow publishes a patch and a command to apply it.
+Review the staged changes before committing and pushing them.
+
 ### Never Close/Reopen a PR to Retrigger CI
 Never close a PR to retrigger CI; it's visible to everyone. Push an empty commit instead:
 ```bash
@@ -32,6 +49,9 @@ reproducing locally; keep `--//:platform=gui`.
 | `bazel-docs` | `bazelisk build //docs:man_pages` |
 | `bazel-nogui` | `bazelisk build --//:platform=cli //:openroad` |
 
+- `bazel-ci` checks C++, Python, Tcl, Bazel, and YAML formatting and lints
+  Tcl and Bazel files. Run `bazelisk test //:lint_test` to run these checks
+  locally.
 - Flow tests are tagged `manual`, so `...` skips them; name them
   explicitly. Each checks `test/<design>_<platform>.metrics_limits`.
 - Jenkins also builds the Docker image on seven Linux distros and
@@ -46,11 +66,7 @@ reproducing locally; keep `--//:platform=gui`.
   docs, nogui, and the Docker image builds still run.
 
 **GitHub Actions:**
-- C++ formatting across the repository (`bazelisk test //:fmt_cc_test`).
 - Clang-Tidy on the PR diff (see above).
-- Tcl lint, Bazel lint (buildifier), and Python format (black). Run
-  `bazelisk test //:lint_test` to check these locally, plus C++ and YAML
-  format.
 - `MODULE.bazel.lock` is up to date, generated ODB and web-bundle files
   are in sync, and no `.ok` file contains `Differences found`.
 - macOS Bazel build.

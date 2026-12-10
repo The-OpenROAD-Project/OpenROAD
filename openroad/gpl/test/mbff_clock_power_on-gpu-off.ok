@@ -12,7 +12,4 @@ GPL-0337
     invoked from within
 "cluster_flops -tray_weight 8.0 -timing_weight 0.0 \
   -max_split_size -1 -num_paths 0 -clock_power_weight 3.0"
-    (file "mbff_clock_power_on.tcl" line 30)
-    invoked from within
-"source mbff_clock_power_on.tcl"
-    (file "mbff_clock_power_on-gpu-off.tcl" line 3)
+    (file "mbff_clock_power_on-gpu-off.tcl" line 29)

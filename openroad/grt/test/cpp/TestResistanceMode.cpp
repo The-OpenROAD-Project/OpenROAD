@@ -3,7 +3,9 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
+#include <random>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -43,6 +45,58 @@ class ResistanceModeTestPeer
   }
 
   static int via(FastRouteCore& router) { return router.getViaCost(0, 2); }
+  static void checkViaSweepAndLut(FastRouteCore& r)
+  {
+    constexpr int kBig = FastRouteCore::BIG_INT;
+    std::mt19937 rng(20261207);
+    auto check = [&](int w, std::vector<int64_t> gd) {
+      const int n = static_cast<int>(gd.size());
+      auto rd = gd;
+      std::vector<int> rvl(n, -7);
+      auto gvl = rvl;
+      for (int l = 0; l < n; ++l) {
+        for (int i = 0; i < n; ++i) {
+          if (const auto c = rd[l] + int64_t{w} * std::abs(i - l); rd[i] > c) {
+            rd[i] = c;
+            rvl[i] = l;
+          }
+        }
+      }
+      FastRouteCore::propagateViaLinear(n, w, gd.data(), gvl.data());
+      ASSERT_EQ(std::tie(gd, gvl), std::tie(rd, rvl));
+    };
+    for (int w : {1, 2, 3}) {
+      check(w, {100, 10 + w, 10, 10 + w, 100, 100, 10, 100, 10, 100});
+      for (int n : {1, 2, 3, 5, 10, 15, 20}) {
+        std::vector<int64_t> d(n, kBig);
+        check(w, d);
+        for (int p = 0; p < n; ++p) {
+          d[p] = 0;
+          check(w, d);
+          d[p] = kBig;
+        }
+        for (int k = 0; k < 400; ++k) {
+          for (int64_t& x : d) {
+            const int v = rng() % 50;
+            x = v < 15 ? kBig : (v < 20 ? 2LL * kBig : v - 20);
+          }
+          check(w, d);
+        }
+      }
+    }
+    r.resistance_aware_ = true;
+    FastRouteCore::LayerAssignScratch s;
+    r.initResViaTables(s);
+    ASSERT_EQ(s.res_via_layers, r.num_layers_);
+    for (int idx = 0; idx < r.num_layers_ * r.num_layers_; ++idx) {
+      const int l = idx / r.num_layers_;
+      const int i = idx % r.num_layers_;
+      const int v = r.getViaCost(l, i);
+      for (int m = 0; m < 3; ++m) {
+        EXPECT_EQ(s.res_via_cost[m][idx], v + std::abs(i - l) * (m + 1));
+      }
+    }
+  }
 
   static float mazeWire(FastRouteCore& router, int net_id)
   {
@@ -467,6 +521,11 @@ TEST_P(ResistanceModeAssignmentTest, PublicModesRespectSelectionOnReuse)
 INSTANTIATE_TEST_SUITE_P(BothDirections,
                          ResistanceModeAssignmentTest,
                          testing::Bool());
+
+TEST_F(ResistanceModeTest, LayerAssignmentViaSweepAndLutExact)
+{
+  ResistanceModeTestPeer::checkViaSweepAndLut(*router_);
+}
 
 }  // namespace
 }  // namespace grt

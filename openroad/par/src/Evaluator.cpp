@@ -376,6 +376,11 @@ GoldenEvaluator::GetAvgPlacementLoc(int v, int u, const HGraphPtr& hgraph) const
   const float v_weight = GetVertexWeightNorm(v, hgraph);
   const float u_weight = GetVertexWeightNorm(u, hgraph);
   const float weight_sum = v_weight + u_weight;
+  // Zero-weight vertices contribute equally.
+  if (weight_sum == 0.0f) {
+    return MultiplyFactor(hgraph->GetPlacement(v), 0.5f)
+           + MultiplyFactor(hgraph->GetPlacement(u), 0.5f);
+  }
 
   return MultiplyFactor(hgraph->GetPlacement(v), v_weight / weight_sum)
          + MultiplyFactor(hgraph->GetPlacement(u), u_weight / weight_sum);
@@ -399,6 +404,11 @@ std::vector<float> GoldenEvaluator::GetAvgPlacementLoc(
                                             0.0f);
 
   const float weight_sum = a_weight + b_weight;
+  // Zero-weight groups contribute equally.
+  if (weight_sum == 0.0f) {
+    return MultiplyFactor(placement_loc_a, 0.5f)
+           + MultiplyFactor(placement_loc_b, 0.5f);
+  }
   return MultiplyFactor(placement_loc_a, a_weight / weight_sum)
          + MultiplyFactor(placement_loc_b, b_weight / weight_sum);
 }
@@ -445,28 +455,6 @@ int GoldenEvaluator::GetGroupCommunityAttr(const HGraphPtr& hgraph,
   }
 
   return community_attr;
-}
-
-// get the placement location
-std::vector<float> GoldenEvaluator::GetGroupPlacementLoc(
-    const HGraphPtr& hgraph,
-    const std::vector<int>& group) const
-{
-  std::vector<float> group_weight(hgraph->GetPlacementDimensions(), 0.0f);
-  std::vector<float> group_loc(hgraph->GetPlacementDimensions(), 0.0f);
-  if (!hgraph->HasPlacement()) {
-    return group_weight;
-  }
-
-  for (const auto& v : group) {
-    group_loc = GetAvgPlacementLoc(group_weight,
-                                   hgraph->GetVertexWeights(v),
-                                   group_loc,
-                                   hgraph->GetPlacement(v));
-    group_weight = group_weight + hgraph->GetVertexWeights(v);
-  }
-
-  return group_weight;
 }
 
 // calculate the hyperedges being cut
@@ -569,7 +557,10 @@ PartitionToken GoldenEvaluator::CutEvaluator(const HGraphPtr& hgraph,
     }  // finish block balance
   }
 
-  return PartitionToken{cost, block_balance};
+  return PartitionToken{
+      .cost = cost,
+      .block_balance = std::move(block_balance),
+  };
 }
 
 // check the constraints
