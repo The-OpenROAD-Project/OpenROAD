@@ -730,15 +730,29 @@ void BinGrid::initBins()
              block->dbuToMicrons(binSizeX_),
              block->dbuToMicrons(binSizeY_));
 
+  // initialize 1D coordinate bounds for fast L1-cached coordinate lookups
+  binLx_.resize(binCntX_);
+  binUx_.resize(binCntX_);
+  for (int idxX = 0; idxX < binCntX_; ++idxX) {
+    binLx_[idxX] = lx_ + std::lround(idxX * binSizeX_);
+    binUx_[idxX] = lx_ + std::lround((idxX + 1) * binSizeX_);
+  }
+  binLy_.resize(binCntY_);
+  binUy_.resize(binCntY_);
+  for (int idxY = 0; idxY < binCntY_; ++idxY) {
+    binLy_[idxY] = ly_ + std::lround(idxY * binSizeY_);
+    binUy_[idxY] = ly_ + std::lround((idxY + 1) * binSizeY_);
+  }
+
   // initialize bins_ vector
   bins_.resize(binCntX_ * (size_t) binCntY_);
 #pragma omp parallel for num_threads(num_threads_)
   for (int idxY = 0; idxY < binCntY_; ++idxY) {
+    const int bin_ly = binLy_[idxY];
+    const int bin_uy = binUy_[idxY];
     for (int idxX = 0; idxX < binCntX_; ++idxX) {
-      const int bin_lx = lx_ + std::lround(idxX * binSizeX_);
-      const int bin_ly = ly_ + std::lround(idxY * binSizeY_);
-      const int bin_ux = lx_ + std::lround((idxX + 1) * binSizeX_);
-      const int bin_uy = ly_ + std::lround((idxY + 1) * binSizeY_);
+      const int bin_lx = binLx_[idxX];
+      const int bin_ux = binUx_[idxX];
       const int bin_index = (idxY * binCntX_) + idxX;
       bins_[bin_index]
           = Bin(idxX, idxY, bin_lx, bin_ly, bin_ux, bin_uy, targetDensity_);
@@ -868,51 +882,170 @@ void BinGrid::updateBinsNonPlaceArea()
   }
 }
 
-// The per-cell density scatter, in place. The bin accumulators are int64_t and
-// each addend is truncated before it is added, so the total is a sum over a
-// fixed multiset of integers -- associative and commutative, hence independent
-// of the order threads reach it, and bit-identical at any thread count.
+static inline float getOverlap1D(int bin_l, int bin_u, int cell_l, int cell_u)
+{
+  const int l = std::max(bin_l, cell_l);
+  const int u = std::min(bin_u, cell_u);
+  return static_cast<float>(std::max(0, u - l));
+}
+
+namespace {
+
+// Stack-allocated 16x16 2D direct-mapped write-combining cache (4 KB in L1d).
 //
-// schedule(dynamic) because per-cell cost is its bin-overlap count, which
-// varies by an order of magnitude between a std cell and a macro.
+// Maps 2D bin coordinates (x, y >= 0) to a wrap-around tile slot:
+//   slot = (y % 16) * 16 + (x % 16)
+// This 2D tile layout ensures:
+//   1. Any cell overlapping up to 16x16 bins never collides with itself.
+//   2. Spatially nearby cells and dense hotspots coalesce in L1 cache before
+//      evicting to shared `bins_` via relaxed atomic fetch_add.
+struct TileWriteCombiner
+{
+  static constexpr uint32_t kTileDim = 16;
+  static_assert((kTileDim & (kTileDim - 1)) == 0,
+                "kTileDim must be a power of 2");
+  static constexpr uint32_t kCoordMask = kTileDim - 1;
+  static constexpr size_t kNumSlots
+      = static_cast<size_t>(kTileDim) * kTileDim;  // 256 slots = 4 KB
+
+  struct Slot
+  {
+    int32_t bin_idx = -1;
+    int64_t area = 0;
+  };
+
+  Slot slots[kNumSlots];
+
+  template <typename FlushFn>
+  void add(int x, int y, int bin_idx, int64_t area, FlushFn&& flush_fn)
+  {
+    if (area == 0) {
+      return;
+    }
+    // Wrap 2D bin coordinates (x, y >= 0) into the 16x16 tile:
+    // `(coord & kCoordMask)` computes `coord % kTileDim` in a single bit-AND
+    // without signed-integer modulo fixup instructions.
+    const uint32_t ux = static_cast<uint32_t>(x);
+    const uint32_t uy = static_cast<uint32_t>(y);
+    const uint32_t slot_idx = (uy & kCoordMask) * kTileDim + (ux & kCoordMask);
+    Slot& slot = slots[slot_idx];
+    if (slot.bin_idx == bin_idx) {
+      slot.area += area;
+      return;
+    }
+    if (slot.bin_idx >= 0) {
+      flush_fn(slot.bin_idx, slot.area);
+    }
+    slot.bin_idx = bin_idx;
+    slot.area = area;
+  }
+
+  template <typename FlushFn>
+  void flush(FlushFn&& flush_fn) const
+  {
+    for (const Slot& slot : slots) {
+      if (slot.bin_idx >= 0) {
+        flush_fn(slot.bin_idx, slot.area);
+      }
+    }
+  }
+};
+
+}  // namespace
+
+// In-place density scatter using 1D L1-cached bin bounds (binLx_/binLy_) and a
+// per-thread stack TileWriteCombiner.
+//
+// Avoids allocating O(threads * bins) scratch buffers (which spill L3 cache and
+// incur a costly O(threads * bins) reduction pass on large grids). Because each
+// overlap area is truncated to int64_t before accumulation, partial sums are
+// associative and commutative — giving bit-identical results at any thread
+// count.
 void BinGrid::scatterDensityAreaInPlace(const std::vector<GCellHandle>& cells,
                                         int parallel_threads)
 {
-  const int threads = std::max(1, parallel_threads);
-#pragma omp parallel for num_threads(threads) if (threads > 1) \
-    schedule(dynamic, 128)
-  for (const GCellHandle& cell : cells) {
-    const GCell* gcell = cell;
-    const std::pair<int, int> pairX = getDensityMinMaxIdxX(gcell);
-    const std::pair<int, int> pairY = getDensityMinMaxIdxY(gcell);
-    const float scale = gcell->getDensityScale();
-
-    if (gcell->isInstance()) {
-      const bool macro = gcell->isMacroInstance();
-      if (!macro && !gcell->isStdInstance()) {
-        continue;
-      }
-      for (int y = pairY.first; y < pairY.second; y++) {
-        Bin* row = &bins_[static_cast<size_t>(y) * binCntX_];
-        for (int x = pairX.first; x < pairX.second; x++) {
-          Bin& bin = row[x];
-          float scaledArea = getOverlapDensityArea(bin, gcell) * scale;
-          if (macro) {
-            scaledArea *= bin.getTargetDensity();
+  auto scatter_cell
+      = [this](const GCell* cell, auto&& add_inst, auto&& add_filler) {
+          const bool is_inst = cell->isInstance();
+          const bool is_filler = !is_inst && cell->isFiller();
+          if (!is_inst && !is_filler) {
+            return;
           }
-          bin.atomicAddInstPlacedAreaUnscaled(static_cast<int64_t>(scaledArea));
-        }
-      }
-    } else if (gcell->isFiller()) {
-      for (int y = pairY.first; y < pairY.second; y++) {
-        Bin* row = &bins_[static_cast<size_t>(y) * binCntX_];
-        for (int x = pairX.first; x < pairX.second; x++) {
-          Bin& bin = row[x];
-          bin.atomicAddFillerArea(
-              static_cast<int64_t>(getOverlapDensityArea(bin, gcell) * scale));
-        }
-      }
+          const bool macro = is_inst && cell->isMacroInstance();
+          if (is_inst && !macro && !cell->isStdInstance()) {
+            return;
+          }
+
+          const std::pair<int, int> pairX = getDensityMinMaxIdxX(cell);
+          const std::pair<int, int> pairY = getDensityMinMaxIdxY(cell);
+          const int c_dLx = cell->dLx();
+          const int c_dUx = cell->dUx();
+          const int c_dLy = cell->dLy();
+          const int c_dUy = cell->dUy();
+          const float densityScale = cell->getDensityScale();
+
+          for (int y = pairY.first; y < pairY.second; ++y) {
+            const float dy = getOverlap1D(binLy_[y], binUy_[y], c_dLy, c_dUy);
+            if (dy == 0.0f) {
+              continue;
+            }
+            const int row_offset = y * binCntX_;
+            for (int x = pairX.first; x < pairX.second; ++x) {
+              const float dx = getOverlap1D(binLx_[x], binUx_[x], c_dLx, c_dUx);
+              float area = (dx * dy) * densityScale;
+              const int bin_idx = row_offset + x;
+              if (is_inst) {
+                if (macro) {
+                  area *= bins_[bin_idx].getTargetDensity();
+                }
+                add_inst(x, y, bin_idx, static_cast<int64_t>(area));
+              } else {
+                add_filler(x, y, bin_idx, static_cast<int64_t>(area));
+              }
+            }
+          }
+        };
+
+  if (parallel_threads <= 1) {
+    for (const GCellHandle& cell : cells) {
+      scatter_cell(
+          cell,
+          [this](int /*x*/, int /*y*/, int bin_idx, int64_t area) {
+            bins_[bin_idx].addInstPlacedAreaUnscaled(area);
+          },
+          [this](int /*x*/, int /*y*/, int bin_idx, int64_t area) {
+            bins_[bin_idx].addFillerArea(area);
+          });
     }
+    return;
+  }
+
+  auto flush_inst = [this](int bin_idx, int64_t area) {
+    bins_[bin_idx].atomicAddInstPlacedAreaUnscaled(area);
+  };
+  auto flush_filler = [this](int bin_idx, int64_t area) {
+    bins_[bin_idx].atomicAddFillerArea(area);
+  };
+
+#pragma omp parallel num_threads(parallel_threads)
+  {
+    TileWriteCombiner inst_cache;
+    TileWriteCombiner filler_cache;
+
+#pragma omp for schedule(dynamic, 1024) nowait
+    for (const GCellHandle& cell : cells) {
+      scatter_cell(
+          cell,
+          [&](int x, int y, int bin_idx, int64_t area) {
+            inst_cache.add(x, y, bin_idx, area, flush_inst);
+          },
+          [&](int x, int y, int bin_idx, int64_t area) {
+            filler_cache.add(x, y, bin_idx, area, flush_filler);
+          });
+    }
+
+    inst_cache.flush(flush_inst);
+    filler_cache.flush(flush_filler);
   }
 }
 
@@ -1321,6 +1454,7 @@ void NesterovBaseCommon::updateWireLengthForceWA_native(float wlCoeffX,
                                                         float wlCoeffY)
 {
   assert(omp_get_thread_num() == 0);
+  invalidatePinGradients();
   // clear all WA variables.
 #pragma omp parallel for num_threads(num_threads_)
   for (auto& gPin : gPinStor_) {
@@ -1640,6 +1774,85 @@ FloatPoint NesterovBaseCommon::getWireLengthGradientPinWA(const GPin* gPin,
   return FloatPoint(gradientMinX - gradientMaxX, gradientMinY - gradientMaxY);
 }
 
+void NesterovBaseCommon::getWireLengthGradientsWA(
+    const std::vector<GCellHandle>& gCells,
+    std::vector<FloatPoint>& out,
+    float wlCoeffX,
+    float wlCoeffY)
+{
+  assert(out.size() == gCells.size());
+
+  const int threads = std::max(1, num_threads_);
+
+  if (needPinGradientsUpdate(wlCoeffX, wlCoeffY)) {
+    const size_t num_pins = gPinStor_.size();
+    if (pin_grads_.size() != num_pins) {
+      pin_grads_.resize(num_pins);
+    }
+
+#pragma omp parallel for num_threads(threads) if (threads > 1) schedule(static)
+    for (size_t p = 0; p < num_pins; ++p) {
+      const GPin& gPin = gPinStor_[p];
+      const GNet* gNet = gPin.getGNet();
+      if (!gNet) {
+        pin_grads_[p] = FloatPoint(0.0f, 0.0f);
+        continue;
+      }
+
+      const FloatPoint grad
+          = getWireLengthGradientPinWA(&gPin, wlCoeffX, wlCoeffY);
+      const float weight = gNet->getTotalWeight();
+      pin_grads_[p] = FloatPoint(grad.x * weight, grad.y * weight);
+    }
+
+    pin_grads_valid_ = true;
+    pin_grads_wl_coeff_x_ = wlCoeffX;
+    pin_grads_wl_coeff_y_ = wlCoeffY;
+  }
+
+  const GPin* gPinStorBase = gPinStor_.data();
+  const size_t num_gcells = gCells.size();
+  const bool has_vclk_grads = !virtual_clock_leaf_net_grads_.empty();
+#pragma omp parallel for num_threads(threads) if (threads > 1) schedule(static)
+  for (size_t i = 0; i < num_gcells; ++i) {
+    if (!gCells[i].isNesterovBaseCommon()) {
+      out[i] = FloatPoint();
+      continue;
+    }
+    const GCell* gCell = gCells[i];
+    float gx = 0.0f;
+    float gy = 0.0f;
+    for (const GPin* gPin : gCell->gPins()) {
+      const size_t p = gPin - gPinStorBase;
+      gx += pin_grads_[p].x;
+      gy += pin_grads_[p].y;
+    }
+    if (has_vclk_grads && gCell->isInstance()) {
+      const FloatPoint& grad
+          = virtual_clock_leaf_net_grads_[getGCellIndex(gCell)];
+      gx += grad.x;
+      gy += grad.y;
+    }
+    out[i] = FloatPoint(gx, gy);
+  }
+
+  if (log_->debugCheck(GPL, "getGradientWA", 1)) {
+    for (size_t i = 0; i < num_gcells; ++i) {
+      const GCell* gCell = gCells[i];
+      if (gCell->isInstance()) {
+        debugPrint(log_,
+                   GPL,
+                   "getGradientWA",
+                   1,
+                   "{}, gradient: {:g} {:g}",
+                   gCell->getName(),
+                   out[i].x,
+                   out[i].y);
+      }
+    }
+  }
+}
+
 FloatPoint NesterovBaseCommon::getWireLengthPreconditioner(
     const GCell* gCell) const
 {
@@ -1705,6 +1918,7 @@ GCell* NesterovBaseCommon::getGCellByIndex(size_t idx)
 //
 void NesterovBaseCommon::fixPointers()
 {
+  invalidatePinGradients();
   nbc_gcells_.clear();
   gCellMap_.clear();
   db_inst_to_nbc_index_map_.clear();
