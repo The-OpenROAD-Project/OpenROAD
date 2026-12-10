@@ -116,11 +116,10 @@ std::optional<BufferSiteFinder::Site> MoveCandidate::siteNewCell(
 {
   sta::dbNetwork* network = resizer_.dbNetwork();
   BufferSiteFinder& finder = resizer_.bufferSiteFinder();
-  // Once globally routed the cell stays between the driver and the load
-  // nearest it, under a ceiling set by the mean congestion between the driver
-  // and every load.
+  // The cell stays between the driver and the load nearest it, under a
+  // ceiling set by the mean congestion between the driver and every load.
   std::optional<BufferSiteFinder::DriverLoadBoxes> boxes;
-  if (finder.congestionAware()) {
+  if (resizer_.pnrAware()) {
     std::vector<odb::Point> load_locs;
     load_locs.reserve(loads.size());
     for (const sta::Pin* load : loads) {

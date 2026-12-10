@@ -724,18 +724,16 @@ class Rebuffer : public sta::dbStaState
 
   ////////////////////////////////////////////////////////////////
   // PNR-aware rebuffering.  All of this is inert unless
-  // `repair_timing -pnr_aware` is given.
+  // `repair_timing -pnr_aware` is given on a globally routed design.
 
   // Site for a buffer costed at `desired` that drives `driven`: the emptiest
   // GCell near it inside driverLoadBoxes(`driven`) at or under the ceiling
   // their mean congestion sets, with room for it (see
   // BufferSiteFinder::siteInBox()). Nothing when no GCell qualifies, and the
-  // caller drops the candidate. Returns the Site so callers can report the
-  // congestion and density it was judged on.
-  std::optional<BufferSiteFinder::Site> adjustBufferLocation(
-      const odb::Point& desired,
-      sta::LibertyCell* buffer_cell,
-      const BufferedNetPtr& driven);
+  // caller drops the candidate.
+  std::optional<odb::Point> adjustBufferLocation(const odb::Point& desired,
+                                                 sta::LibertyCell* buffer_cell,
+                                                 const BufferedNetPtr& driven);
 
   // The boxes between the net's driver and the pins a buffer driving `driven`
   // would drive: its loads, and the inputs of the buffers below it. Nothing

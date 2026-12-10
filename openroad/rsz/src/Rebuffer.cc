@@ -1741,12 +1741,12 @@ BnetPtr Rebuffer::bufferAt(const BnetPtr& head,
 {
   // Site the buffer before building the wire, so the wire and its RC estimate
   // end where the buffer will be.
-  const std::optional<BufferSiteFinder::Site> site
+  const std::optional<odb::Point> site
       = adjustBufferLocation(location, size.cell, head);
   if (!site) {
     return nullptr;
   }
-  const BnetPtr wire_head = addWire(head, site->location, layer);
+  const BnetPtr wire_head = addWire(head, *site, layer);
   if (!bufferSizeCanDriveLoad(size, wire_head, 0)) {
     return nullptr;
   }
@@ -1754,7 +1754,7 @@ BnetPtr Rebuffer::bufferAt(const BnetPtr& head,
   const FixedDelay buffer_delay
       = bufferDelay(size.cell, wire_head->slackTransition(), wire_head->cap());
   BnetPtr buffer = make_shared<BufferedNet>(BnetType::buffer,
-                                            site->location,
+                                            *site,
                                             size.cell,
                                             wire_head,
                                             corner_,
@@ -2099,7 +2099,7 @@ void Rebuffer::warnNoDesignRuleSolution()
 void Rebuffer::warnNoViableBuffering(const sta::Pin* drvr_pin, const int rounds)
 {
   if (pnrDeclinesCandidates()) {
-    // As above: the level refused every site.
+    // As above: -pnr_aware refused every site.
     debugPrint(logger_,
                RSZ,
                "rebuffer",
@@ -2939,12 +2939,8 @@ bool Rebuffer::insertBufferOptions(
         // again would answer differently and put the envelope out of reach.
         buffer_loc = exemplar->location();
       } else {
-        buffer_loc.reset();
-        if (const std::optional<BufferSiteFinder::Site> site
-            = adjustBufferLocation(
-                load_opt->location(), buffer_cell, load_opt)) {
-          buffer_loc = site->location;
-        }
+        buffer_loc
+            = adjustBufferLocation(load_opt->location(), buffer_cell, load_opt);
       }
       if (!buffer_loc) {
         best_slack = emitted_slack;
@@ -3847,22 +3843,17 @@ int Rebuffer::exportBufferTree(const BufferedNetPtr& choice,
         // In this rebuffer logic, target loads can be on different dbNets.
         // So we pass 'true' to 'loads_on_diff_nets' argument.
         odb::Point buffer_loc = node->location();
-        // What the ceilings were compared against for this buffer, while it
-        // still stands where that decision put it.
+        // The GCell this buffer was sited in, measured as the tree is built.
         std::optional<BufferSiteFinder::Site> sited;
-        // The site was chosen before any of this tree's buffers existed, so two
-        // can share a slot. The occupancy index now holds the earlier ones, so
-        // asking again separates them.
         if (resizer_->pnrAware()) {
-          // Two buffers sent to the same GCell can be handed the same site.
-          // freeSiteInRegion() moves this one to a free site inside the GCell
-          // that was judged. When none is free the planned point stands and
+          // The sites were chosen before any of this tree's buffers existed,
+          // so two can share one. freeSiteInRegion() moves this one to a free
+          // site inside its GCell, which the density grid now shows with the
+          // earlier ones in it. When none is free the planned point stands and
           // insertBufferPostProcess() legalizes the overlap: the tree is
-          // chosen, so the buffer cannot be skipped. The tree was sited as it
-          // was planned, so each buffer stays in the GCell chosen for it.
+          // chosen, so the buffer cannot be skipped.
           BufferSiteFinder& finder = resizer_->bufferSiteFinder();
           sited = finder.siteAt(buffer_loc);
-          // Still inside the judged GCell, so `sited` keeps its numbers.
           sited->location = finder.freeSiteInRegion(
               *sited, db_network_->staToDb(buffer_cell));
           buffer_loc = sited->location;
@@ -3904,12 +3895,9 @@ int Rebuffer::exportBufferTree(const BufferedNetPtr& choice,
                      child_loads.size());
 
           // Level 1: one line per buffer a materialized tree inserts (a later
-          // move may still remove it), with the congestion and density the
-          // ceilings were compared against. `(unsited)` marks buffers without
-          // those numbers, such as with -pnr_aware off, which are measured here
-          // instead.
-          const bool as_sited
-              = sited && sited->location == buffer_loc && resizer_->pnrAware();
+          // move may still remove it), with its GCell's congestion and
+          // density. `(unsited)` marks buffers inserted with -pnr_aware off.
+          const bool as_sited = sited.has_value();
           debugPrint(
               logger_,
               RSZ,
@@ -5112,35 +5100,38 @@ int Rebuffer::rebufferPin(const sta::Pin* drvr_pin,
 }
 
 ////////////////////////////////////////////////////////////////
-// Minimal-PNR-impact rebuffering
+// PNR-aware rebuffering
 
 bool Rebuffer::pnrDeclinesCandidates() const
 {
-  // Under -pnr_aware a pin can be left unbuffered because the level refused
-  // every site. That is expected, so the RSZ-2005/2009/2021 warnings go to the
+  // Under -pnr_aware a pin can be left unbuffered because every site was
+  // refused. That is expected, so the RSZ-2005/2009/2021 warnings go to the
   // debug log instead; BufferSiteFinder::Stats counts these as `no_site`.
   return resizer_->pnrAware();
 }
 
-std::optional<BufferSiteFinder::Site> Rebuffer::adjustBufferLocation(
+std::optional<odb::Point> Rebuffer::adjustBufferLocation(
     const odb::Point& desired,
     sta::LibertyCell* buffer_cell,
     const BufferedNetPtr& driven)
 {
-  BufferSiteFinder::Site unjudged;
-  unjudged.location = desired;
   if (!resizer_->pnrAware()) {
-    return unjudged;
+    return desired;
   }
   odb::dbMaster* master = db_network_->staToDb(buffer_cell);
   if (master == nullptr) {
-    return unjudged;
+    return desired;
   }
 
   // Nothing when no GCell near it inside the box is at or under the congestion
   // ceiling with room for the buffer: the candidate is dropped.
-  return resizer_->bufferSiteFinder().siteInBox(
-      desired, master, driverLoadBoxes(driven));
+  const std::optional<BufferSiteFinder::Site> site
+      = resizer_->bufferSiteFinder().siteInBox(
+          desired, master, driverLoadBoxes(driven));
+  if (!site) {
+    return std::nullopt;
+  }
+  return site->location;
 }
 
 std::optional<BufferSiteFinder::DriverLoadBoxes> Rebuffer::driverLoadBoxes(

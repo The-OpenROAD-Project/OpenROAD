@@ -678,8 +678,8 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
 
   ////////////////////////////////////////////////////////////////
   void initBlock();
-  // True once detailed placement has run: the block has rows and every core
-  // instance is placed. Before that a -pnr_aware request is ignored.
+  // Whether the block has rows and every core instance is placed. Until then a
+  // -pnr_aware request is ignored.
   bool designPlaced() const;
   void journalBeginTest();
   void journalRestoreTest();
@@ -1351,8 +1351,8 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   bool disable_buffer_pruning_ = false;
 
   // Placement- and routing-aware optimization; see pnrAware().
-  // `pnr_aware_usable_` memoizes whether the design is placed and is reset by
-  // setPnrAware().
+  // `pnr_aware_usable_` memoizes whether the design is placed, legalized and
+  // globally routed, and is reset by setPnrAware().
   bool pnr_aware_ = false;
   mutable std::optional<bool> pnr_aware_usable_;
   // Memoized designLegalized() and globallyRouted(), reset by setPnrAware().

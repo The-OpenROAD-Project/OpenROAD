@@ -89,11 +89,6 @@ grt::RoutingCongestion* BufferSiteFinder::routingCongestion() const
   return router != nullptr ? router->getRoutingCongestion() : nullptr;
 }
 
-bool BufferSiteFinder::congestionAware() const
-{
-  return routingCongestion() != nullptr;
-}
-
 std::optional<BufferSiteFinder::DriverLoadBoxes>
 BufferSiteFinder::driverLoadBoxes(const odb::Point& driver,
                                   const std::vector<odb::Point>& loads)
@@ -242,11 +237,10 @@ std::vector<BufferSiteFinder::GCell> BufferSiteFinder::gcellsIn(
 
 void BufferSiteFinder::prepareForPlanning()
 {
+  // Also latches the placed, legalized and routed checks, and the row grid.
   if (!resizer_->pnrAware()) {
     return;
   }
-  // The legalized and routed latches, and the row grid behind the first.
-  resizer_->congestionAware();
   // The congestion map, which tileSize() builds.
   tileSize();
   // The density grid, which every density query reads; building it lazily

@@ -64,10 +64,6 @@ class BufferSiteFinder
       const odb::Point& driver,
       const std::vector<odb::Point>& loads);
 
-  // Whether the design is legalized and globally routed, so there is routing
-  // congestion to judge by; see Resizer::congestionAware().
-  bool congestionAware() const;
-
   // Site for `master` asked for at `desired` once globally routed: the
   // emptiest GCell with room for it whose congestion is at most the mean over
   // `boxes`' span, clamped to kMinCeiling and kMaxCeiling, among the one
@@ -81,7 +77,7 @@ class BufferSiteFinder
 
   // `at` in the GCell holding it, judged by nothing: where a buffer planned
   // once globally routed stays when its tree is materialized. No region
-  // without a GCell grid.
+  // without the congestion map.
   Site siteAt(const odb::Point& at);
 
   // Site for a cell `master` that a move adds near `desired`, chosen as
@@ -130,13 +126,13 @@ class BufferSiteFinder
   {
     // An acceptable area was found.
     int sited = 0;
-    // ... and it was the requested location, so the search never ran.
+    // ... and it was the GCell holding the requested location.
     int kept = 0;
     // Nowhere acceptable: rebuffering declines the candidate.
     int no_site = 0;
-    // Buffers whose planned site was taken when the tree was materialized:
-    // moved to a free site in the same GCell, or left stacked with the GCell
-    // full.
+    // Cells whose site in the chosen GCell was taken, when a cell is sited
+    // or a planned tree is materialized: moved to a free site in the same
+    // GCell, or left stacked with the GCell full.
     int unstacked = 0;
     int stacked_full = 0;
     // Upsizes upsizeFits() allowed, and refused for congestion or for room.

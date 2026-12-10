@@ -424,7 +424,7 @@ void Resizer::setPnrAware(const bool pnr_aware)
 {
   pnr_aware_ = pnr_aware;
   // Re-evaluated per command: a design can become placed, legalized or
-  // routed, or get a clock tree, between two calls.
+  // routed between two calls.
   pnr_aware_usable_.reset();
   design_legalized_.reset();
   globally_routed_.reset();
