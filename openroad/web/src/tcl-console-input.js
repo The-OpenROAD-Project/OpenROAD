@@ -20,10 +20,9 @@ export function fitInputHeight(consoleEl, input) {
         return;
     }
     // Resizing loses the scroll position, which can hide the caret: after
-    // a paste longer than the cap, or on line 1 of a recalled entry.
+    // a paste longer than the cap.
     const caret = input.selectionEnd;
     const caretAtEnd = caret === input.value.length;
-    const caretOnFirstLine = !input.value.substring(0, caret).includes('\n');
     const scrollTop = input.scrollTop;
     const output = consoleEl.querySelector('.tcl-output');
     // tclAppend keeps the output at its bottom; keep it there as the input grows.
@@ -36,8 +35,6 @@ export function fitInputHeight(consoleEl, input) {
     input.style.height = `${Math.min(input.scrollHeight, max)}px`;
     if (caretAtEnd) {
         input.scrollTop = input.scrollHeight;
-    } else if (caretOnFirstLine) {
-        input.scrollTop = 0;
     } else {
         input.scrollTop = scrollTop;
     }

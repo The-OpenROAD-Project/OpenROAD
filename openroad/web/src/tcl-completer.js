@@ -105,6 +105,9 @@ export class TclCompleter {
                 // Caret at the end of the entry's first line, so the next Up
                 // goes on to older entries even after a multi-line one.
                 const firstLineEnd = entry.indexOf('\n');
+                // The fit keeps the scroll position, which belongs to the
+                // previous text: start the recalled entry at its top.
+                this._input.scrollTop = 0;
                 this._setValue(entry,
                                firstLineEnd < 0 ? entry.length : firstLineEnd);
                 return true;
@@ -200,8 +203,6 @@ export class TclCompleter {
         return line.substring(pos + 1, cursorPos);
     }
 
-    // Fetch candidates either from the client-side command cache (when at
-    // command position) or from the server, then hand them to `cb`.
     // Start of the Tcl command the cursor is in: Tcl starts a new command
     // after an unescaped newline or ';'.  Quotes and braces are not
     // tracked, so a ';' inside them also counts.
@@ -220,6 +221,8 @@ export class TclCompleter {
         return 0;
     }
 
+    // Fetch candidates either from the client-side command cache (when at
+    // command position) or from the server, then hand them to `cb`.
     _fetchCompletions(line, cursorPos, cb) {
         // Complete only the current command, so an earlier line's command
         // isn't taken for this one's; shift the result back to full-input

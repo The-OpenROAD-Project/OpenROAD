@@ -219,6 +219,15 @@ describe('TclCompleter', () => {
             assert.equal(input.selectionStart, 5);  // end of the entry
         });
 
+        it('starts a recalled entry at its top', () => {
+            completer.addToHistory('line1\nline2\nline3');
+            input.value = 'draft';
+            Object.defineProperty(input, 'scrollTop',
+                                  { value: 100, writable: true });
+            assert.ok(completer.handleKeyDown(makeKeyEvent('ArrowUp')));
+            assert.equal(input.scrollTop, 0);
+        });
+
         it('does not duplicate consecutive entries', () => {
             completer.addToHistory('cmd1');
             completer.addToHistory('cmd1');

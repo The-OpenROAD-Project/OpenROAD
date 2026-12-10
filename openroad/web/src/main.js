@@ -1005,8 +1005,7 @@ function createTclConsole(container) {
 
     const input = el.querySelector('.tcl-input');
     const { fit } = setupTclInput(el, input, app.websocketManager, (cmd) => {
-        // Mark continuation lines so they don't read as results.
-        tclAppend(`>>> ${cmd.replaceAll('\n', '\n... ')}\n`, 'tcl-cmd');
+        app.echoTcl(cmd);
         // Log output produced while the command runs streams in
         // separately as {"type":"log",...} push messages (handled
         // below in the onPush dispatch).  The eval response only
@@ -1400,6 +1399,7 @@ app.applyAppFont();
 // Shared entry point for running a Tcl script from a custom menu item or
 // toolbar button: optionally echo the command to the console (like the Qt
 // GUI's -echo), run it, and surface the result/errors in the console.
+// Mark continuation lines so they don't read as results.
 app.echoTcl = (cmd) =>
     tclAppend(`>>> ${cmd.replaceAll('\n', '\n... ')}\n`, 'tcl-cmd');
 app.runTclScript = (script, echo) => {

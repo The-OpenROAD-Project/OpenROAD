@@ -62,14 +62,14 @@ describe('fitInputHeight', () => {
         assert.equal(input.scrollTop, 242);
     });
 
-    it('scrolls to the top for a caret on the first line', () => {
+    it('keeps the scroll position for a caret on the first line', () => {
         input.value = 'line1\nline2\nline3';
-        input.setSelectionRange(5, 5);  // end of line1, as after Up
+        input.setSelectionRange(5, 5);  // end of line1
         setSizes(input, { scrollHeight: 242 });
         Object.defineProperty(input, 'scrollTop',
                               { value: 100, writable: true });
         fitInputHeight(consoleEl, input);
-        assert.equal(input.scrollTop, 0);
+        assert.equal(input.scrollTop, 100);
     });
 
     it('keeps the scroll position for a caret on a middle line', () => {
