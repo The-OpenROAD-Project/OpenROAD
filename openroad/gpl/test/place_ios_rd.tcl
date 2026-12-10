@@ -7,7 +7,7 @@ source helpers.tcl
 read_liberty ./library/nangate45/NangateOpenCellLibrary_typical.lib
 
 read_lef ./nangate45.lef
-read_def ./simple04-rd.def
+read_def ./gcd.def
 
 # The def places the ports FIXED, which -place_ios keeps as anchors.
 set block [ord::get_db_block]
