@@ -298,6 +298,7 @@ cc_library(
         "//openroad/dbSta",
         "//openroad/dbSta:SpefWriter",
         "//openroad/dbSta:dbNetwork",
+        "//openroad/dbSta:nldm_table_utils",
         "//openroad/dpl",
         "//openroad/est",
         "//openroad/grt",
