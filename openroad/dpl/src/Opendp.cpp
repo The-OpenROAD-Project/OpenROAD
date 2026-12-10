@@ -305,14 +305,14 @@ void Opendp::detailedPlacement(const int max_displacement_x,
     negotiation.legalize();
     negotiation.commitNegotiationPosToDpl();
 
-    if (negotiation.numViolations() > 0) {
-      logger_->warn(DPL,
-                    701,
+    const int num_violations = negotiation.numViolations();
+    if (num_violations > 0) {
+      logger_->info(DPL,
+                    705,
                     "NegotiationLegalizer did not fully converge. "
                     "Violations remain: {}",
-                    negotiation.numViolations());
-      logger_->metric("NL__no__converge__final_violations",
-                      negotiation.numViolations());
+                    num_violations);
+      logger_->metric("NL__no__converge__final_violations", num_violations);
       const auto illegal_nodes = negotiation.getIllegalNodes();
       // Cap the list; saveFailures keeps the full set for the report file.
       constexpr size_t kMaxIllegalNodesReported = 10;
@@ -341,6 +341,12 @@ void Opendp::detailedPlacement(const int max_displacement_x,
     total_moves_ = negotiation_stats_->total_moves;
     findDisplacementStats();
     updateDbInstLocations();
+    if (num_violations > 0) {
+      logger_->error(DPL,
+                     701,
+                     "Detailed placement failed: {} instances remain illegal.",
+                     num_violations);
+    }
   }
   // A pixel per site of the core: every command that reads them makes them
   // again (initGrid), and on a large die they are tens of GB that the
