@@ -20,10 +20,8 @@ class TestGlobalFence : public MplTest
   {
     MplTest::SetUp();
     db_->getChip()->getBlock()->setCoreArea(core_);
-    placer_ = std::make_unique<MacroPlacer>(db_.get(),
-                                            nullptr,
-                                            &logger_,
-                                            nullptr);
+    placer_
+        = std::make_unique<MacroPlacer>(db_.get(), nullptr, &logger_, nullptr);
   }
 
   bool runWithFence(const odb::Rect& fence)

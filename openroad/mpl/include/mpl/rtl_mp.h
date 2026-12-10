@@ -119,9 +119,9 @@ class MacroPlacer
   std::unique_ptr<MplObserver> graphics_;
   bool is_debug_only_final_result_{false};
 
-  utl::Logger* logger_ = nullptr;
-  odb::dbDatabase* db_ = nullptr;
-  par::PartitionMgr* tritonpart_ = nullptr;
+  utl::Logger* logger_{};
+  odb::dbDatabase* db_{};
+  par::PartitionMgr* tritonpart_{};
 
   odb::PtrMap<odb::dbInst, odb::Rect> guidance_regions_;
 

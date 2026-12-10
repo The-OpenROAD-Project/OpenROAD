@@ -87,12 +87,6 @@ HierRTLMP::HierRTLMP(odb::dbBlock* block,
   clustering_engine_->setTree(tree_.get());
 }
 
-///////////////////////////////////////////////////////////////////////////
-// Interfaces for setting up options
-
-// Applies every option accepted by the rtl_macro_placer command, plus the
-// minimum channel and the guidance regions. Must run after init() since it
-// reads/writes tree_ and block_.
 void HierRTLMP::configure(
     int threads,
     const MacroPlacerOptions& options,

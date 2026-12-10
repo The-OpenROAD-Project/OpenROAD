@@ -48,10 +48,8 @@ MacroPlacer::MacroPlacer(odb::dbDatabase* db,
                          sta::dbSta* sta,
                          utl::Logger* logger,
                          par::PartitionMgr* tritonpart)
+    : logger_{logger}, db_{db}, tritonpart_{tritonpart}
 {
-  logger_ = logger;
-  db_ = db;
-  tritonpart_ = tritonpart;
 }
 
 MacroPlacer::~MacroPlacer() = default;

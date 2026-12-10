@@ -57,7 +57,7 @@ struct PhysicalHierarchy
 
   int64_t macro_with_halo_area{0};
 
-  // The constraints set by the user.
+  // Set by the user, only used in the design report.
   Channel min_channel;
 
   // The actual area used by MPL - computed using the dimensions
