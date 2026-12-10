@@ -16,7 +16,7 @@
 #include "NldmTemplateTable.hh"
 #include "db_sta/LevelizedNldmTimer.hh"
 
-namespace sta::nldm {
+namespace sta::levelized_timer {
 
 template <typename MemSpace, typename T>
 Kokkos::View<T*, MemSpace> toDeviceView(const char* label,
@@ -711,4 +711,4 @@ struct KokkosTimerState
   }
 };
 
-}  // namespace sta::nldm
+}  // namespace sta::levelized_timer

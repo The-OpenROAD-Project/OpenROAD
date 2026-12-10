@@ -55,13 +55,13 @@ cc_library(
 cc_library(
     name = "nldm_graph_builder",
     srcs = [
-        "src/nldm/NldmGraphBuilder.cc",
+        "src/levelized_timer/NldmGraphBuilder.cc",
     ],
     hdrs = [
-        "src/nldm/NldmTemplateTable.hh",
+        "src/levelized_timer/NldmTemplateTable.hh",
     ],
     includes = [
-        "src/nldm",
+        "src/levelized_timer",
     ],
     visibility = ["//openroad/dbSta:__subpackages__"],
     deps = [
@@ -73,8 +73,8 @@ cc_library(
 cc_library(
     name = "levelized_nldm_timer_cpu",
     srcs = [
-        "src/nldm/KokkosNldmKernels.hh",
-        "src/nldm/LevelizedNldmTimer.cc",
+        "src/levelized_timer/KokkosNldmKernels.hh",
+        "src/levelized_timer/LevelizedNldmTimer.cc",
     ],
     hdrs = [
         "include/db_sta/LevelizedNldmTimer.hh",
@@ -89,7 +89,7 @@ cc_library(
     ],
     includes = [
         "include",
-        "src/nldm",
+        "src/levelized_timer",
     ],
     tags = ["manual"],
     target_compatible_with = select({
@@ -108,8 +108,8 @@ cc_library(
 cc_library(
     name = "levelized_nldm_timer_gpu",
     srcs = [
-        "src/nldm/KokkosNldmKernels.hh",
-        "src/nldm/LevelizedNldmTimer.cc",
+        "src/levelized_timer/KokkosNldmKernels.hh",
+        "src/levelized_timer/LevelizedNldmTimer.cc",
     ],
     hdrs = [
         "include/db_sta/LevelizedNldmTimer.hh",
@@ -127,7 +127,7 @@ cc_library(
     ],
     includes = [
         "include",
-        "src/nldm",
+        "src/levelized_timer",
     ],
     local_defines = ["ENABLE_GPU"],
     tags = ["manual"],

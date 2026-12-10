@@ -87,9 +87,9 @@ struct LevelizedNldmTimer::Impl
   int num_endpoints = 0;
 
   std::unordered_map<const Pin*, int32_t> pin_to_vertex;
-  std::unique_ptr<nldm::KokkosTimerState<CpuExecSpace>> cpu_state;
+  std::unique_ptr<levelized_timer::KokkosTimerState<CpuExecSpace>> cpu_state;
 #ifdef ENABLE_GPU
-  std::unique_ptr<nldm::KokkosTimerState<GpuExecSpace>> gpu_state;
+  std::unique_ptr<levelized_timer::KokkosTimerState<GpuExecSpace>> gpu_state;
 #endif
 
   // Lazily mirrored per-vertex timing results and mutex for thread-safe const
@@ -120,23 +120,23 @@ struct LevelizedNldmTimer::Impl
     }
 #ifdef ENABLE_GPU
     if (use_gpu && gpu_state) {
-      nldm::copyToHost(gpu_state->d_at_r, h_at_r);
-      nldm::copyToHost(gpu_state->d_at_f, h_at_f);
-      nldm::copyToHost(gpu_state->d_slew_r, h_slew_r);
-      nldm::copyToHost(gpu_state->d_slew_f, h_slew_f);
-      nldm::copyToHost(gpu_state->d_rat_r, h_rat_r);
-      nldm::copyToHost(gpu_state->d_rat_f, h_rat_f);
+      levelized_timer::copyToHost(gpu_state->d_at_r, h_at_r);
+      levelized_timer::copyToHost(gpu_state->d_at_f, h_at_f);
+      levelized_timer::copyToHost(gpu_state->d_slew_r, h_slew_r);
+      levelized_timer::copyToHost(gpu_state->d_slew_f, h_slew_f);
+      levelized_timer::copyToHost(gpu_state->d_rat_r, h_rat_r);
+      levelized_timer::copyToHost(gpu_state->d_rat_f, h_rat_f);
       host_cache_valid.store(true, std::memory_order_release);
       return;
     }
 #endif
     if (cpu_state) {
-      nldm::copyToHost(cpu_state->d_at_r, h_at_r);
-      nldm::copyToHost(cpu_state->d_at_f, h_at_f);
-      nldm::copyToHost(cpu_state->d_slew_r, h_slew_r);
-      nldm::copyToHost(cpu_state->d_slew_f, h_slew_f);
-      nldm::copyToHost(cpu_state->d_rat_r, h_rat_r);
-      nldm::copyToHost(cpu_state->d_rat_f, h_rat_f);
+      levelized_timer::copyToHost(cpu_state->d_at_r, h_at_r);
+      levelized_timer::copyToHost(cpu_state->d_at_f, h_at_f);
+      levelized_timer::copyToHost(cpu_state->d_slew_r, h_slew_r);
+      levelized_timer::copyToHost(cpu_state->d_slew_f, h_slew_f);
+      levelized_timer::copyToHost(cpu_state->d_rat_r, h_rat_r);
+      levelized_timer::copyToHost(cpu_state->d_rat_f, h_rat_f);
       host_cache_valid.store(true, std::memory_order_release);
     }
   }
@@ -171,9 +171,6 @@ LevelizedNldmTimer::LevelizedNldmTimer(
 }
 
 LevelizedNldmTimer::~LevelizedNldmTimer() = default;
-LevelizedNldmTimer::LevelizedNldmTimer(LevelizedNldmTimer&&) noexcept = default;
-LevelizedNldmTimer& LevelizedNldmTimer::operator=(LevelizedNldmTimer&&) noexcept
-    = default;
 
 bool LevelizedNldmTimer::gpuCompiledIn()
 {
@@ -191,9 +188,6 @@ bool LevelizedNldmTimer::gpuRuntimeEnabled()
 
 void LevelizedNldmTimer::build(const Scene* scene, const MinMax* min_max)
 {
-  if (!impl_) {
-    return;
-  }
   ensureKokkosInitialized();
 
   LevelizedGraphHostData host
@@ -214,21 +208,23 @@ void LevelizedNldmTimer::build(const Scene* scene, const MinMax* min_max)
 #ifdef ENABLE_GPU
   if (impl_->use_gpu) {
     impl_->cpu_state.reset();
-    impl_->gpu_state = std::make_unique<nldm::KokkosTimerState<GpuExecSpace>>();
+    impl_->gpu_state
+        = std::make_unique<levelized_timer::KokkosTimerState<GpuExecSpace>>();
     impl_->gpu_state->upload(host);
     impl_->built = true;
     return;
   }
   impl_->gpu_state.reset();
 #endif
-  impl_->cpu_state = std::make_unique<nldm::KokkosTimerState<CpuExecSpace>>();
+  impl_->cpu_state
+      = std::make_unique<levelized_timer::KokkosTimerState<CpuExecSpace>>();
   impl_->cpu_state->upload(host);
   impl_->built = true;
 }
 
 LevelizedTimerSummary LevelizedNldmTimer::updateTiming()
 {
-  if (!impl_ || !impl_->built) {
+  if (!impl_->built) {
     return LevelizedTimerSummary{};
   }
   impl_->invalidateHostCache();
@@ -254,18 +250,18 @@ LevelizedTimerSummary LevelizedNldmTimer::updateTiming()
 
 bool LevelizedNldmTimer::isBuilt() const
 {
-  return impl_ && impl_->built;
+  return impl_->built;
 }
 
 bool LevelizedNldmTimer::isGpuActive() const
 {
-  return impl_ && impl_->use_gpu;
+  return impl_->use_gpu;
 }
 
 const char* LevelizedNldmTimer::backendName() const
 {
 #ifdef ENABLE_GPU
-  if (impl_ && impl_->use_gpu) {
+  if (impl_->use_gpu) {
     return GpuExecSpace::name();
   }
 #endif
@@ -274,47 +270,47 @@ const char* LevelizedNldmTimer::backendName() const
 
 int LevelizedNldmTimer::numVertices() const
 {
-  return impl_ ? impl_->num_vertices : 0;
+  return impl_->num_vertices;
 }
 
 int LevelizedNldmTimer::numNets() const
 {
-  return impl_ ? impl_->num_nets : 0;
+  return impl_->num_nets;
 }
 
 int LevelizedNldmTimer::numLevels() const
 {
-  return impl_ ? impl_->num_levels : 0;
+  return impl_->num_levels;
 }
 
 int LevelizedNldmTimer::numTemplates() const
 {
-  return impl_ ? impl_->num_templates : 0;
+  return impl_->num_templates;
 }
 
 int LevelizedNldmTimer::numCellArcs() const
 {
-  return impl_ ? impl_->num_cell_arcs : 0;
+  return impl_->num_cell_arcs;
 }
 
 int LevelizedNldmTimer::numWireArcs() const
 {
-  return impl_ ? impl_->num_wire_arcs : 0;
+  return impl_->num_wire_arcs;
 }
 
 int LevelizedNldmTimer::numEndpoints() const
 {
-  return impl_ ? impl_->num_endpoints : 0;
+  return impl_->num_endpoints;
 }
 
 LevelizedTimerSummary LevelizedNldmTimer::summary() const
 {
-  return impl_ ? impl_->last_summary : LevelizedTimerSummary{};
+  return impl_->last_summary;
 }
 
 float LevelizedNldmTimer::arrival(const Pin* pin, const RiseFall* rf) const
 {
-  if (!impl_ || !impl_->timing_valid || rf == nullptr) {
+  if (!impl_->timing_valid || rf == nullptr) {
     return -kTimerInf;
   }
   const int32_t v = impl_->findVertex(pin);
@@ -330,7 +326,7 @@ float LevelizedNldmTimer::arrival(const Pin* pin, const RiseFall* rf) const
 
 float LevelizedNldmTimer::slew(const Pin* pin, const RiseFall* rf) const
 {
-  if (!impl_ || !impl_->timing_valid || rf == nullptr) {
+  if (!impl_->timing_valid || rf == nullptr) {
     return 0.0f;
   }
   const int32_t v = impl_->findVertex(pin);
@@ -346,7 +342,7 @@ float LevelizedNldmTimer::slew(const Pin* pin, const RiseFall* rf) const
 
 float LevelizedNldmTimer::required(const Pin* pin, const RiseFall* rf) const
 {
-  if (!impl_ || !impl_->timing_valid || rf == nullptr) {
+  if (!impl_->timing_valid || rf == nullptr) {
     return kTimerInf;
   }
   const int32_t v = impl_->findVertex(pin);
@@ -376,7 +372,7 @@ bool LevelizedNldmTimer::evaluateTemplate(const int template_id,
                                           float& delay,
                                           float& out_slew) const
 {
-  if (!impl_ || !impl_->built) {
+  if (!impl_->built) {
     return false;
   }
   std::scoped_lock lock(impl_->query_mutex);

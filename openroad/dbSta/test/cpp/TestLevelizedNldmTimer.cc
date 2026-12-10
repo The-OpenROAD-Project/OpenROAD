@@ -11,7 +11,6 @@
 #include <string>
 #include <thread>
 #include <unordered_set>
-#include <utility>
 #include <vector>
 
 #include "db_sta/LevelizedNldmTimer.hh"
@@ -495,21 +494,14 @@ TEST_F(TestLevelizedNldmTimer, EdgeCasesAndErrorHandling)
   EXPECT_FALSE(
       timer.evaluateTemplate(timer.numTemplates(), 0.01e-9f, 5.0e-15f, d, s));
 
-  // Moved-from timer handles queries without dereferencing null Impl.
-  LevelizedNldmTimer moved = std::move(timer);
-  EXPECT_FALSE(timer.isBuilt());
-  EXPECT_EQ(timer.numVertices(), 0);
-  EXPECT_LE(timer.arrival(buf1_z, RiseFall::rise()), -kValidTimeThreshold);
-  EXPECT_TRUE(moved.isBuilt());
-
   // Zero-endpoint netlist completes updateTiming() cleanly.
   Clock* clk = sta_->cmdMode()->sdc()->findClock("clk");
   ASSERT_NE(clk, nullptr);
   sta_->removeClock(clk, sta_->cmdSdc());
   sta_->updateTiming(true);
-  moved.build(sta_->cmdScene(), MinMax::max());
-  EXPECT_EQ(moved.numEndpoints(), 0);
-  const LevelizedTimerSummary zero_sum = moved.updateTiming();
+  timer.build(sta_->cmdScene(), MinMax::max());
+  EXPECT_EQ(timer.numEndpoints(), 0);
+  const LevelizedTimerSummary zero_sum = timer.updateTiming();
   EXPECT_EQ(zero_sum.endpoint_count, 0);
   EXPECT_FLOAT_EQ(zero_sum.wns, 0.0f);
   EXPECT_FLOAT_EQ(zero_sum.tns, 0.0f);

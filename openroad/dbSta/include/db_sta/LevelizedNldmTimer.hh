@@ -52,8 +52,8 @@ class LevelizedNldmTimer
 
   LevelizedNldmTimer(const LevelizedNldmTimer&) = delete;
   LevelizedNldmTimer& operator=(const LevelizedNldmTimer&) = delete;
-  LevelizedNldmTimer(LevelizedNldmTimer&&) noexcept;
-  LevelizedNldmTimer& operator=(LevelizedNldmTimer&&) noexcept;
+  LevelizedNldmTimer(LevelizedNldmTimer&&) = delete;
+  LevelizedNldmTimer& operator=(LevelizedNldmTimer&&) = delete;
 
   // Build deduplicated NLDM template tables and levelized CSR timing graph
   // directly from dbSta's in-memory Graph, Liberty libraries, and Parasitics.
