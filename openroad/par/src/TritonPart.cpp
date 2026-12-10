@@ -418,28 +418,28 @@ void TritonPart::PartitionDesign(unsigned int num_parts_arg,
     auto vertex_id_property = odb::dbIntProperty::find(term, "vertex_id");
     const int vertex_id = vertex_id_property->getValue();
     if (vertex_id == -1) {
-      continue;  // This instance is not used
+      // Not partitioned this time; drop any id from an earlier run.
+      if (auto property = odb::dbIntProperty::find(term, "partition_id")) {
+        odb::dbProperty::destroy(property);
+      }
+      continue;
     }
     const int partition_id = solution_[vertex_id];
-    if (auto property = odb::dbIntProperty::find(term, "partition_id")) {
-      property->setValue(partition_id);
-    } else {
-      odb::dbIntProperty::create(term, "partition_id", partition_id);
-    }
+    SetIntProperty(term, "partition_id", partition_id);
   }
 
   for (auto inst : sorted_insts) {
     auto vertex_id_property = odb::dbIntProperty::find(inst, "vertex_id");
     const int vertex_id = vertex_id_property->getValue();
     if (vertex_id == -1) {
-      continue;  // This instance is not used
+      // Not partitioned this time; drop any id from an earlier run.
+      if (auto property = odb::dbIntProperty::find(inst, "partition_id")) {
+        odb::dbProperty::destroy(property);
+      }
+      continue;
     }
     const int partition_id = solution_[vertex_id];
-    if (auto property = odb::dbIntProperty::find(inst, "partition_id")) {
-      property->setValue(partition_id);
-    } else {
-      odb::dbIntProperty::create(inst, "partition_id", partition_id);
-    }
+    SetIntProperty(inst, "partition_id", partition_id);
   }
 
   // Format 2: write the explicit solution
@@ -1284,14 +1284,14 @@ void TritonPart::ReadNetlist(const std::string& fixed_file,
     // check IO ports
     for (auto term : sorted_terms) {
       // -1 means that the instance is not used by the partitioner
-      odb::dbIntProperty::create(term, "vertex_id", -1);
+      SetIntProperty(term, "vertex_id", -1);
       odb::Rect box = term->getBBox();
       if (box.xMin() >= fence_.lx && box.xMax() <= fence_.ux
           && box.yMin() >= fence_.ly && box.yMax() <= fence_.uy) {
         // IO port has no area
         vertex_weights_.emplace_back(vertex_dimensions_, 0.0);
         vertex_types_.emplace_back(kPort);
-        odb::dbIntProperty::find(term, "vertex_id")->setValue(vertex_id++);
+        SetIntProperty(term, "vertex_id", vertex_id++);
         if (placement_flag_) {
           std::vector<float> loc{(box.xMin() + box.xMax()) / 2.0f,
                                  (box.yMin() + box.yMax()) / 2.0f};
@@ -1302,7 +1302,7 @@ void TritonPart::ReadNetlist(const std::string& fixed_file,
     // check instances
     for (auto inst : sorted_insts) {
       // -1 means that the instance is not used by the partitioner
-      odb::dbIntProperty::create(inst, "vertex_id", -1);
+      SetIntProperty(inst, "vertex_id", -1);
       const sta::LibertyCell* liberty_cell = network_->libertyCell(inst);
       if (liberty_cell == nullptr) {
         continue;  // ignore the instance with no liberty
@@ -1330,12 +1330,12 @@ void TritonPart::ReadNetlist(const std::string& fixed_file,
                                  (box->yMin() + box->yMax()) / 2.0f};
           placement_attr_.push_back(std::move(loc));
         }
-        odb::dbIntProperty::find(inst, "vertex_id")->setValue(vertex_id++);
+        SetIntProperty(inst, "vertex_id", vertex_id++);
       }
     }
   } else {
     for (auto term : sorted_terms) {
-      odb::dbIntProperty::create(term, "vertex_id", vertex_id++);
+      SetIntProperty(term, "vertex_id", vertex_id++);
       vertex_types_.emplace_back(kPort);
       vertex_weights_.emplace_back(vertex_dimensions_, 0.0);
       if (placement_flag_) {
@@ -1348,7 +1348,7 @@ void TritonPart::ReadNetlist(const std::string& fixed_file,
 
     for (auto inst : sorted_insts) {
       // -1 means that the instance is not used by the partitioner
-      odb::dbIntProperty::create(inst, "vertex_id", -1);
+      SetIntProperty(inst, "vertex_id", -1);
       const sta::LibertyCell* liberty_cell = network_->libertyCell(inst);
       if (liberty_cell == nullptr) {
         continue;  // ignore the instance with no liberty
@@ -1367,7 +1367,7 @@ void TritonPart::ReadNetlist(const std::string& fixed_file,
       } else {
         vertex_types_.emplace_back(kCombStdCell);
       }
-      odb::dbIntProperty::find(inst, "vertex_id")->setValue(vertex_id++);
+      SetIntProperty(inst, "vertex_id", vertex_id++);
       if (placement_flag_) {
         odb::dbBox* box = inst->getBBox();
         std::vector<float> loc{(box->xMin() + box->xMax()) / 2.0f,
@@ -1471,7 +1471,7 @@ void TritonPart::ReadNetlist(const std::string& fixed_file,
   // the hyperedge_id property will be removed after partitioning
   int hyperedge_id = 0;
   for (auto net : getSortedNets(block_)) {
-    odb::dbIntProperty::create(net, "hyperedge_id", -1);
+    SetIntProperty(net, "hyperedge_id", -1);
     // ignore all the power net
     if (net->getSigType().isSupply()) {
       continue;
@@ -1521,7 +1521,7 @@ void TritonPart::ReadNetlist(const std::string& fixed_file,
     if (hyperedge.size() > 1) {
       hyperedges_.push_back(std::move(hyperedge));
       hyperedge_weights_.emplace_back(hyperedge_dimensions_, 1.0);
-      odb::dbIntProperty::find(net, "hyperedge_id")->setValue(hyperedge_id++);
+      SetIntProperty(net, "hyperedge_id", hyperedge_id++);
     }
   }  // finish hyperedge
   num_hyperedges_ = static_cast<int>(hyperedges_.size());
