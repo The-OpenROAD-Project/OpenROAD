@@ -82,7 +82,7 @@ class _dbBTerm : public _dbObject
   std::uint32_t sta_vertex_id_;  // not saved
   Rect constraint_region_;
   dbId<_dbBTerm> mirrored_bterm_;
-  bool is_mirrored_;
+  bool is_mirrored_{false};
   dbId<_dbChipRegion> chip_region_;
   dbId<_dbChipBump> chip_bump_;
 };

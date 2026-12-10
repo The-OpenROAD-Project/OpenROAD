@@ -1148,6 +1148,20 @@ void TritonRoute::addInstancePAData(frInst* inst)
   }
 }
 
+void TritonRoute::saveInstancePAData(frInst* inst)
+{
+  if (pa_) {
+    pa_->saveSwappedInst(inst);
+  }
+}
+
+void TritonRoute::clearSwappedInstancePAData(odb::dbInst* db_inst)
+{
+  if (pa_) {
+    pa_->clearSwappedInst(db_inst);
+  }
+}
+
 void TritonRoute::addAvoidViaDefPA(const frViaDef* via_def)
 {
   if (pa_) {
@@ -1228,6 +1242,12 @@ void TritonRoute::getDRCMarkers(frList<std::unique_ptr<frMarker>>& markers,
       for (auto& marker : worker->getMarkers()) {
         odb::Rect bbox = marker->getBBox();
         if (!bbox.intersects(requiredDrcBox)) {
+          continue;
+        }
+        // Shapes are cut off at the worker's ext box, so a marker outside
+        // its DRC box may come from a partial shape. The worker whose DRC box
+        // holds the marker reports it.
+        if (!bbox.intersects(worker->getDrcBox())) {
           continue;
         }
         auto layerNum = marker->getLayerNum();

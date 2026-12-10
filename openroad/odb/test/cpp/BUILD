@@ -327,6 +327,18 @@ cc_test(
 )
 
 cc_test(
+    name = "TestPinGeometry",
+    srcs = ["TestPinGeometry.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/pinGeometry",
+        "//openroad/tst:db_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestPolygonalFloorplan",
     srcs = [
         "TestPolygonalFloorplan.cc",
@@ -339,6 +351,17 @@ cc_test(
         "//openroad/odb/src/defin",
         "//openroad/tst:nangate45_fixture",
         "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestRebuildInPlace",
+    srcs = ["TestRebuildInPlace.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/odb/test/cpp/helper",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

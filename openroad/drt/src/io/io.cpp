@@ -506,8 +506,13 @@ void io::Parser::setNDRs(odb::dbDatabase* db)
   for (auto ndr : db->getChip()->getBlock()->getNonDefaultRules()) {
     createNDR(ndr);
   }
+  // Non-default spacing applies to the shapes the workers route, which stop at
+  // TOP_ROUTING_LAYER. The via stack to a pin above it uses the default rule.
+  // Layers below BOTTOM_ROUTING_LAYER count because pin access places vias
+  // there.
   for (auto& layer : getTech()->getLayers()) {
-    if (layer->getType() != dbTechLayerType::ROUTING) {
+    if (layer->getType() != dbTechLayerType::ROUTING
+        || layer->getLayerNum() > router_cfg_->TOP_ROUTING_LAYER) {
       continue;
     }
     router_cfg_->MTSAFEDIST = std::max(
@@ -1967,7 +1972,12 @@ void io::Parser::setCutLayerProperties(odb::dbTechLayer* layer,
           con->setTwoCuts(rule->getTwoCuts());
         }
         con->setSameCut(rule->isSameCut());
-        con->setCutWithin(rule->getWithin());
+        if (rule->getSecondWithin() > 0) {
+          con->setCutWithin1(rule->getWithin());
+          con->setCutWithin2(rule->getSecondWithin());
+        } else {
+          con->setCutWithin(rule->getWithin());
+        }
         if (rule->getCutClass() != nullptr) {
           std::string className = rule->getCutClass()->getName();
           con->setCutClassName(className);

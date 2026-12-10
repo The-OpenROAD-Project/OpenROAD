@@ -227,12 +227,15 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   SteinerTree* makeSteinerTree(odb::Point drvr_location,
                                const std::vector<odb::Point>& sink_locations);
   SteinerTree* makeSteinerTree(const sta::Pin* drvr_pin);
+  // Pre-build shared Steiner LUTs so worker threads can call makeSteinerTree().
+  void prepareForThreads();
   void updateParasitics();
   // Updates pin access deferred by incremental global routing, reroutes the
   // nets whose access points changed and invalidates their parasitics.
   void finishIncrementalRoutes();
-  void ensureWireParasitic(const sta::Pin* drvr_pin);
-  void ensureWireParasitic(const sta::Pin* drvr_pin, const sta::Net* net);
+  // Returns true if the net's wire parasitics were estimated or updated.
+  bool ensureWireParasitic(const sta::Pin* drvr_pin);
+  bool ensureWireParasitic(const sta::Pin* drvr_pin, const sta::Net* net);
   void highlightSteiner(const sta::Pin* drvr);
 
   sta::dbNetwork* getDbNetwork() { return db_network_; }
