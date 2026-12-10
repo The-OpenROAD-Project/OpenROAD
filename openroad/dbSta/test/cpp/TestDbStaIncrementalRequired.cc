@@ -15,6 +15,7 @@
 // pins (nand0/A1, ff_in0/Q) then retain stale finite required times.
 
 #include <cmath>
+#include <limits>
 #include <string>
 
 #include "db_sta/dbNetwork.hh"
@@ -57,10 +58,16 @@ class TestDbStaIncrementalRequired : public tst::Fixture
   {
     Pin* pin = db_network_->findPin(pin_name);
     EXPECT_NE(pin, nullptr) << "Missing pin " << pin_name;
+    if (pin == nullptr) {
+      return std::numeric_limits<float>::quiet_NaN();
+    }
     Graph* graph = sta_->graph();
     Vertex* v
         = is_driver ? graph->pinDrvrVertex(pin) : graph->pinLoadVertex(pin);
     EXPECT_NE(v, nullptr) << "Missing vertex for " << pin_name;
+    if (v == nullptr) {
+      return std::numeric_limits<float>::quiet_NaN();
+    }
     return delayAsFloat(sta_->required(v, rf, sta_->scenes(), min_max));
   }
 
@@ -73,9 +80,8 @@ TEST_F(TestDbStaIncrementalRequired,
   odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
   odb::dbBlock* block = odb::dbBlock::create(chip, "top");
 
-  auto make_net = [&](const char* name) {
-    return odb::dbNet::create(block, name);
-  };
+  auto make_net
+      = [&](const char* name) { return odb::dbNet::create(block, name); };
   auto make_bterm = [&](const char* name, odb::dbIoType io, odb::dbNet* net) {
     odb::dbBTerm* bt = odb::dbBTerm::create(net, name);
     bt->setIoType(io);
@@ -83,7 +89,10 @@ TEST_F(TestDbStaIncrementalRequired,
   };
   auto make_inst = [&](const char* master_name, const char* inst_name) {
     odb::dbMaster* master = db_->findMaster(master_name);
-    EXPECT_NE(master, nullptr);
+    EXPECT_NE(master, nullptr) << "Missing master " << master_name;
+    if (master == nullptr) {
+      return static_cast<odb::dbInst*>(nullptr);
+    }
     return odb::dbInst::create(block, master, inst_name);
   };
 

@@ -730,6 +730,10 @@ cc_test(
     ],
 )
 
+# Minimal reproducer for an unfixed OpenSTA incremental required-time bug
+# (Search::setVertexArrivals resets Path::required_ to +/-INF without
+# invalidating fanin requireds when downstream endpoints are severed).
+# Tagged manual until the OpenSTA submodule fix lands.
 cc_test(
     name = "dbsta_incremental_required_test",
     srcs = ["cpp/TestDbStaIncrementalRequired.cc"],
@@ -737,6 +741,7 @@ cc_test(
         "Nangate45/Nangate45.lef",
         "Nangate45/Nangate45_typ.lib",
     ],
+    tags = ["manual"],
     deps = [
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",

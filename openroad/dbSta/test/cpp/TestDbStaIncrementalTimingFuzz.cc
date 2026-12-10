@@ -141,9 +141,8 @@ using CircuitMove = std::variant<SwapMasterMove,
 
 auto SwapMasterMoveDomain()
 {
-  return fuzztest::StructOf<SwapMasterMove>(
-      fuzztest::InRange<uint16_t>(0, 64),
-      fuzztest::InRange<uint8_t>(0, 15));
+  return fuzztest::StructOf<SwapMasterMove>(fuzztest::InRange<uint16_t>(0, 64),
+                                            fuzztest::InRange<uint8_t>(0, 15));
 }
 
 auto InsertBufferMoveDomain()
@@ -219,9 +218,7 @@ auto CircuitMoveDomain()
 
 auto MoveSequenceDomain()
 {
-  return fuzztest::VectorOf(CircuitMoveDomain())
-      .WithMinSize(1)
-      .WithMaxSize(25);
+  return fuzztest::VectorOf(CircuitMoveDomain()).WithMinSize(1).WithMaxSize(25);
 }
 
 // ---------------------------------------------------------------------------
@@ -270,6 +267,9 @@ bool isFiniteTiming(float v)
 
 bool timingValuesMatch(float inc, float full)
 {
+  if (std::isnan(inc) || std::isnan(full)) {
+    return false;
+  }
   const bool inc_fin = isFiniteTiming(inc);
   const bool full_fin = isFiniteTiming(full);
   if (inc_fin != full_fin) {
@@ -285,7 +285,9 @@ bool timingValuesMatch(float inc, float full)
 std::string formatTimingPs(float sec)
 {
   std::ostringstream oss;
-  if (!isFiniteTiming(sec)) {
+  if (std::isnan(sec)) {
+    oss << "NaN";
+  } else if (!isFiniteTiming(sec)) {
     oss << (sec >= 0.0f ? "+INF" : "-INF");
   } else {
     oss << (sec * 1e12f) << " ps";
@@ -396,10 +398,12 @@ odb::dbInst* DbStaIncrementalTimingBase::createPlacedInst(
 {
   odb::dbMaster* master = db_->findMaster(master_name);
   EXPECT_NE(master, nullptr) << "Missing master " << master_name;
+  if (master == nullptr) {
+    return nullptr;
+  }
   odb::dbInst* inst = odb::dbInst::create(
       block_, master, name.c_str(), /*physical_only=*/false, parent_mod);
-  inst->setLocation(std::clamp(x, 0, kDieMaxDbu),
-                    std::clamp(y, 0, kDieMaxDbu));
+  inst->setLocation(std::clamp(x, 0, kDieMaxDbu), std::clamp(y, 0, kDieMaxDbu));
   inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
   return inst;
 }
@@ -422,6 +426,13 @@ void DbStaIncrementalTimingBase::resetBaseCircuit()
 {
   unique_id_ = 0;
   ep_.reset();
+  if (block_ != nullptr) {
+    for (odb::dbModule* mod : block_->getModules()) {
+      if (mod != block_->getTopModule()) {
+        db_network_->unregisterHierModule(db_network_->dbToSta(mod));
+      }
+    }
+  }
   sta_->clear();
 
   if (odb::dbChip* old_chip = db_->getChip()) {
@@ -443,16 +454,17 @@ void DbStaIncrementalTimingBase::resetBaseCircuit()
   odb::dbModInst* sub_b = odb::dbModInst::create(top_mod, sub_b_mod_, "sub_b");
 
   // Helper to create a flat dbNet + paired dbModNet in a given module.
-  auto make_hier_net = [&](const char* flat_name,
-                           odb::dbModule* mod,
-                           const char* mod_name)
-      -> std::pair<odb::dbNet*, odb::dbModNet*> {
+  auto make_hier_net
+      = [&](const char* flat_name,
+            odb::dbModule* mod,
+            const char* mod_name) -> std::pair<odb::dbNet*, odb::dbModNet*> {
     odb::dbNet* net = odb::dbNet::create(block_, flat_name);
     odb::dbModNet* mnet = odb::dbModNet::create(mod, mod_name);
     return {net, mnet};
   };
 
-  // Primary ports & nets (each has a top-level dbModNet, matching read_verilog).
+  // Primary ports & nets (each has a top-level dbModNet, matching
+  // read_verilog).
   auto [clk, m_clk] = make_hier_net("clk", top_mod, "clk");
   auto [clk_mid, m_clk_mid] = make_hier_net("clk_mid", top_mod, "clk_mid");
   auto [clk_launch, m_clk_launch]
@@ -613,42 +625,14 @@ void DbStaIncrementalTimingBase::resetBaseCircuit()
     ff->findITerm("Q")->connect(q_mnet);
     return ff;
   };
-  make_dff("ff_in0",
-           clk_launch,
-           m_clk_launch,
-           in0,
-           m_in0,
-           q0,
-           m_q0,
-           15000,
-           20000);
-  make_dff("ff_in1",
-           clk_launch,
-           m_clk_launch,
-           in1,
-           m_in1,
-           q1,
-           m_q1,
-           15000,
-           40000);
-  make_dff("ff_in2",
-           clk_launch,
-           m_clk_launch,
-           in2,
-           m_in2,
-           q2,
-           m_q2,
-           15000,
-           60000);
-  make_dff("ff_in3",
-           clk_launch,
-           m_clk_launch,
-           in3,
-           m_in3,
-           q3,
-           m_q3,
-           15000,
-           80000);
+  make_dff(
+      "ff_in0", clk_launch, m_clk_launch, in0, m_in0, q0, m_q0, 15000, 20000);
+  make_dff(
+      "ff_in1", clk_launch, m_clk_launch, in1, m_in1, q1, m_q1, 15000, 40000);
+  make_dff(
+      "ff_in2", clk_launch, m_clk_launch, in2, m_in2, q2, m_q2, 15000, 60000);
+  make_dff(
+      "ff_in3", clk_launch, m_clk_launch, in3, m_in3, q3, m_q3, 15000, 80000);
 
   // Stage 1: Buffers and inverters inside sub_a.
   make_1in("BUF_X1",
@@ -937,7 +921,7 @@ void DbStaIncrementalTimingBase::initParasitics()
 bool DbStaIncrementalTimingBase::isClockNet(const odb::dbNet* net) const
 {
   if (net == nullptr) {
-    return true;
+    return false;
   }
   auto clk_nets = sta_->findClkNets();
   return clk_nets.find(const_cast<odb::dbNet*>(net)) != clk_nets.end();
@@ -985,11 +969,10 @@ std::vector<odb::dbNet*> DbStaIncrementalTimingBase::sortedAllNets() const
   for (odb::dbNet* net : block_->getNets()) {
     nets.push_back(net);
   }
-  std::sort(nets.begin(),
-            nets.end(),
-            [](const odb::dbNet* a, const odb::dbNet* b) {
-              return a->getName() < b->getName();
-            });
+  std::sort(
+      nets.begin(), nets.end(), [](const odb::dbNet* a, const odb::dbNet* b) {
+        return a->getName() < b->getName();
+      });
   return nets;
 }
 
@@ -1001,11 +984,10 @@ std::vector<odb::dbNet*> DbStaIncrementalTimingBase::sortedSignalNets() const
       nets.push_back(net);
     }
   }
-  std::sort(nets.begin(),
-            nets.end(),
-            [](const odb::dbNet* a, const odb::dbNet* b) {
-              return a->getName() < b->getName();
-            });
+  std::sort(
+      nets.begin(), nets.end(), [](const odb::dbNet* a, const odb::dbNet* b) {
+        return a->getName() < b->getName();
+      });
   return nets;
 }
 
@@ -1100,25 +1082,24 @@ void DbStaIncrementalTimingBase::applySwapMaster(const SwapMasterMove& move)
   odb::dbInst* inst = insts[move.inst_index % insts.size()];
   const std::string cur = inst->getMaster()->getName();
 
-  static constexpr std::array<const char*, 4> kBufFamily = {
-      "BUF_X1", "BUF_X2", "BUF_X4", "BUF_X8"};
-  static constexpr std::array<const char*, 4> kInvFamily = {
-      "INV_X1", "INV_X2", "INV_X4", "INV_X8"};
+  static constexpr std::array<const char*, 4> kBufFamily
+      = {"BUF_X1", "BUF_X2", "BUF_X4", "BUF_X8"};
+  static constexpr std::array<const char*, 4> kInvFamily
+      = {"INV_X1", "INV_X2", "INV_X4", "INV_X8"};
   // All 12 cells share identical pin names (A1, A2, ZN), covering both
   // arc-equivalent and polarity-inverting swaps.
-  static constexpr std::array<const char*, 12> kTwoInputFamily = {
-      "NAND2_X1",
-      "NAND2_X2",
-      "NAND2_X4",
-      "NOR2_X1",
-      "NOR2_X2",
-      "NOR2_X4",
-      "AND2_X1",
-      "AND2_X2",
-      "AND2_X4",
-      "OR2_X1",
-      "OR2_X2",
-      "OR2_X4"};
+  static constexpr std::array<const char*, 12> kTwoInputFamily = {"NAND2_X1",
+                                                                  "NAND2_X2",
+                                                                  "NAND2_X4",
+                                                                  "NOR2_X1",
+                                                                  "NOR2_X2",
+                                                                  "NOR2_X4",
+                                                                  "AND2_X1",
+                                                                  "AND2_X2",
+                                                                  "AND2_X4",
+                                                                  "OR2_X1",
+                                                                  "OR2_X2",
+                                                                  "OR2_X4"};
   static constexpr std::array<const char*, 2> kDffFamily = {"DFF_X1", "DFF_X2"};
 
   const char* new_master_name = nullptr;
@@ -1144,8 +1125,7 @@ void DbStaIncrementalTimingBase::applySwapMaster(const SwapMasterMove& move)
   invalidateIncidentNetParasitics(inst);
 }
 
-void DbStaIncrementalTimingBase::applyInsertBuffer(
-    const InsertBufferMove& move)
+void DbStaIncrementalTimingBase::applyInsertBuffer(const InsertBufferMove& move)
 {
   // Allow inserting buffers on both signal nets and clock-tree nets (excluding
   // only the root "clk" port net so clock-tree edits hit clk_mid/clk_launch/
@@ -1249,8 +1229,7 @@ void DbStaIncrementalTimingBase::applyInsertBuffer(
   ep_->parasiticsInvalid(new_net);
 }
 
-void DbStaIncrementalTimingBase::applyRemoveBuffer(
-    const RemoveBufferMove& move)
+void DbStaIncrementalTimingBase::applyRemoveBuffer(const RemoveBufferMove& move)
 {
   auto insts = sortedInstances();
   std::vector<odb::dbInst*> removable;
@@ -1260,9 +1239,9 @@ void DbStaIncrementalTimingBase::applyRemoveBuffer(
       continue;
     }
     odb::dbITerm* in_it = inst->findITerm("A");
-    odb::dbITerm* out_it
-        = (master.rfind("BUF_", 0) == 0) ? inst->findITerm("Z")
-                                         : inst->findITerm("ZN");
+    odb::dbITerm* out_it = (master.rfind("BUF_", 0) == 0)
+                               ? inst->findITerm("Z")
+                               : inst->findITerm("ZN");
     if (in_it == nullptr || out_it == nullptr) {
       continue;
     }
@@ -1281,9 +1260,8 @@ void DbStaIncrementalTimingBase::applyRemoveBuffer(
   odb::dbInst* inst = removable[move.inst_index % removable.size()];
   const std::string master = inst->getMaster()->getName();
   odb::dbITerm* in_it = inst->findITerm("A");
-  odb::dbITerm* out_it
-      = (master.rfind("BUF_", 0) == 0) ? inst->findITerm("Z")
-                                       : inst->findITerm("ZN");
+  odb::dbITerm* out_it = (master.rfind("BUF_", 0) == 0) ? inst->findITerm("Z")
+                                                        : inst->findITerm("ZN");
   odb::dbNet* in_net = in_it->getNet();
   odb::dbNet* out_net = out_it->getNet();
   odb::dbObject* in_driver = findNetDriver(in_net);
@@ -1427,15 +1405,16 @@ void DbStaIncrementalTimingBase::applyAddLoadGate(const AddLoadGateMove& move)
     return;
   }
 
-  static constexpr std::array<const char*, 5> kLoadMasters = {
-      "BUF_X1", "BUF_X4", "INV_X1", "INV_X4", "NAND2_X2"};
-  const char* master_name = kLoadMasters[move.master_index % kLoadMasters.size()];
+  static constexpr std::array<const char*, 5> kLoadMasters
+      = {"BUF_X1", "BUF_X4", "INV_X1", "INV_X4", "NAND2_X2"};
+  const char* master_name
+      = kLoadMasters[move.master_index % kLoadMasters.size()];
 
   const int id = unique_id_++;
   odb::dbInst* gate = createPlacedInst(
       master_name, "fuzz_load_" + std::to_string(id), move.x, move.y);
-  odb::dbNet* sink_net = odb::dbNet::create(
-      block_, ("fuzz_sink_" + std::to_string(id)).c_str());
+  odb::dbNet* sink_net
+      = odb::dbNet::create(block_, ("fuzz_sink_" + std::to_string(id)).c_str());
 
   if (odb::dbITerm* a = gate->findITerm("A")) {
     net->hierarchicalConnect(driver, a);
@@ -1465,8 +1444,7 @@ void DbStaIncrementalTimingBase::applyMoveInst(const MoveInstMove& move)
   invalidateIncidentNetParasitics(inst);
 }
 
-void DbStaIncrementalTimingBase::applyReparentInst(
-    const ReparentInstMove& move)
+void DbStaIncrementalTimingBase::applyReparentInst(const ReparentInstMove& move)
 {
   auto insts = sortedInstances();
   std::vector<odb::dbInst*> movable;
@@ -1631,8 +1609,7 @@ TimingSnapshot DbStaIncrementalTimingBase::captureTimingSnapshot()
     const std::array<const MinMax*, 2> mms = {MinMax::min(), MinMax::max()};
     for (int ri = 0; ri < 2; ++ri) {
       for (int mi = 0; mi < 2; ++mi) {
-        vt.slew[ri][mi]
-            = delayAsFloat(sta_->slew(v, rfs[ri], scenes, mms[mi]));
+        vt.slew[ri][mi] = delayAsFloat(sta_->slew(v, rfs[ri], scenes, mms[mi]));
         vt.arrival[ri][mi]
             = delayAsFloat(sta_->arrival(v, rfs[ri], scenes, mms[mi]));
         vt.required[ri][mi]
