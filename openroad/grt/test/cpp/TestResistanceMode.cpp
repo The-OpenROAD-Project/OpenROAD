@@ -559,5 +559,44 @@ TEST_F(ResistanceModeTest, AssignEdgeMinResultHandlesCostsAboveInt32Max)
   EXPECT_EQ(run_case("overflow_unassigned", 1, 2, false), 2);
 }
 
+TEST_F(ResistanceModeTest, AssignEdgeBigIntSentinelAndReverseDirMask)
+{
+  // Congest all layers on segment 0 so 1-step costs hit BIG_INT exactly.
+  for (int layer = 1; layer <= kNumLayers; layer++) {
+    router_->setEdgeCapacity(0, 0, 1, 0, layer, 0);
+  }
+  auto run_step = [&](const char* name,
+                      bool forward,
+                      int start_bot,
+                      int start_top,
+                      bool end_asgn,
+                      int end_bot) {
+    auto* net = addNet(name, /*selected=*/false, /*length=*/1);
+    StTree t = ResistanceModeTestPeer::tree(*router_, netId(net));
+    const int src = forward ? 0 : 1;
+    const int dst = forward ? 1 : 0;
+    t.nodes[src].assigned = true;
+    t.nodes[src].botL = start_bot;
+    t.nodes[src].topL = start_top;
+    t.nodes[dst].assigned = end_asgn;
+    t.nodes[dst].botL = end_bot;
+    t.nodes[dst].topL = kNumLayers - 1;
+    ResistanceModeTestPeer::setTree(*router_, netId(net), std::move(t));
+    ResistanceModeTestPeer::assign(*router_, netId(net), forward);
+    return ResistanceModeTestPeer::tree(*router_, netId(net))
+        .edges[0]
+        .route.grids[0]
+        .layer;
+  };
+  // Forward 1-step congested: col_d = [BIG_INT, BIG_INT+1, BIG_INT].
+  // Assigned end in [1,2]: layer 2 costs BIG_INT vs layer 1 BIG_INT+1 (via 0).
+  EXPECT_EQ(run_step("sentinel_assigned", true, 0, 2, true, 1), 2);
+  // Unassigned end: layer 0 ties at BIG_INT and must not be overwritten.
+  EXPECT_EQ(run_step("sentinel_unassigned", true, 0, 2, false, 0), 0);
+  // Reverse 1-step congested H edge starting on vertical layer 1: segment 0's
+  // direction mask must penalize vertical layer 1 (2*BIG_INT) and pick H (0).
+  EXPECT_EQ(run_step("reverse_dir_mask", false, 1, 1, false, 0), 0);
+}
+
 }  // namespace
 }  // namespace grt
