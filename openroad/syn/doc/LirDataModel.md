@@ -31,7 +31,7 @@ L-IR is designed to serve as a single synthesis IR inside OpenROAD rather than t
 2. **Unified from elaboration to mapped netlist.** Word-level operators, generic registers with arbitrary control pins, black-box instances, and mapped Liberty cells coexist in the same `Module`.
 3. **Compact and cache-friendly at multi-million-object scale.** Hot graph data lives in contiguous flat vectors with a fixed 16-byte object record and zero per-object heap allocations; cold metadata pays zero bytes when unused.
 4. **Module-level parallelism with deterministic outputs.** Independent threads can read and edit distinct modules concurrently with lock-free reads of design-wide pools, while producing identical results regardless of thread scheduling.
-5. **First-class incremental editing and verification.** In-place edits preserve object IDs, enforce constraint/attribute guards, and are validated by a single structural invariant checker (`checkWellFormed`).
+5. **First-class incremental editing and verification.** In-place edits preserve object IDs, enforce constraint/attribute guards, and are checked for preservation of data model invariants (`checkWellFormed`).
 6. **Tight OpenROAD integration.** Mapped cells and registers bind directly to OpenSTA `sta::LibertyCell` objects, hierarchical naming matches OpenSTA's defaults, and mapped netlists export cleanly to OpenDB.
 
 **Out of scope for the core data model (`openroad/syn/src/lir/`):**
@@ -67,7 +67,7 @@ flowchart TB
 ### Fundamental Concepts
 
 * **Object = value (no separate net or pin objects).** Every value-producing object's `ObjId` *is* the net it drives. Single-driver nets have exactly one driver object; multi-driver and bidirectional nets are represented structurally via `Op::kTriNet` and `Op::kTriDrive`.
-* **Derived fanouts.** `Module` stores only fanins. In-place passes obtain O(1)-maintained fanout lists via `Editor`; read-only analyses build a compact CSR `FanoutIndex`.
+* **Derived fanouts.** `Module` stores fanins for each node. Fanout lists are derived data maintained by either `Editor` or `FanoutIndex` depending on use case.
 * **Topological order is the fast path.** Every module tracks `isOrdered()` (every fanin has a smaller `ObjId` than its reader), allowing passes to sweep the object array linearly with no stack or traversal order array.
 * **Cycle-free combinational graph.** Every combinational cycle is cut either by a register pair (`kRegOut` / `kRegIn`) or by a stateless loop-breaker pair (`kLoopOut` / `kLoopIn`).
 * **Two mutation paths.** `ModuleBuilder` constructs or rebuilds a module from scratch in topological order; `Editor` modifies an existing module in place.
@@ -80,13 +80,13 @@ flowchart TB
 | `Design.h` | Top-level `Design`, module table, pool ownership, `top()`, frozen-module propagation, RAII mode scopes. |
 | `Module.h` | `ObjRecord`, `ObjFlags`, `ModuleAttributes`, `IdRemap`, and read-only `Module` accessors. |
 | `Op.h` | Canonical 46-entry `Op` enum, `Signedness`, and op classification predicates. |
-| `ConstView.h`, `ConstPool.h` | 3-state (`0`/`1`/`x`) constants, inline ≤ 32-bit storage, and hash-consed `ConstPool`. |
+| `ConstView.h`, `ConstPool.h` | 3-state (`0`/`1`/`x`) constants and hash-consed `ConstPool`. |
 | `RegPinTypes.h`, `RegClassPool.h` | Generic register roles (`RegPinType`, `RegOutput`), `RegFlags`, `RegInit`, `RegClass`, and per-module `RegClassPool`. |
 | `LibCellTable.h` | Design-wide `LibCellTable` and `LibCellInfo` mapping Liberty cells to `LibCellKind` and pin lists. |
 | `OperatorSpec.h`, `OperatorPool.h` | `OpSpec`, `DatapathTerm`, `OperatorKey`, `OperatorImpl`, and operator implementation cache. |
 | `TriTypes.h` | `TriNetKind`, `TriPortDir`, `TriPort`, and `TriPin` for bidirectional and tri-state nets. |
 | `NameInterner.h`, `HierarchicalNames.h`, `NetNamePriority.h` | String interning, OpenSTA-compatible path escaping, register naming templates, and alias resolution precedence. |
-| `BitRange.h`, `SourceLoc.h`, `ObjAttributes.h` | Declared RTL bit ranges, file/line provenance, and 2-byte per-object optimization restrictions. |
+| `BitRange.h`, `SourceLoc.h`, `ObjAttributes.h` | Declared RTL bit ranges, file/line provenance, and per-object attributes (e.g., `dont_touch`, `size_only`, `keep_hierarchy`). |
 | `ModuleBuilder.h`, `Editor.h`, `ModuleEditObserver.h` | Construction, in-place incremental/bulk editing, and edit correspondence callbacks. |
 | `FanoutIndex.h`, `Wiring.h`, `Traversal.h`, `WellFormed.h` | Read-only CSR fanout index, bit provenance (`WiringIndex`), topological/hierarchy traversals, and structural verifier. |
 
