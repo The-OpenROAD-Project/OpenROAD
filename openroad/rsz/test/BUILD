@@ -2,6 +2,7 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_python//python:defs.bzl", "py_library", "py_test")
 load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//bazel/gpu:defs.bzl", "GPU_ENV_OFF", "GPU_ONLY")
 load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
@@ -863,6 +864,63 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/odb/src/defin",
         "//openroad/rsz",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:integrated_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "primal_dual_policy_test",
+    size = "small",
+    srcs = ["cpp/TestPrimalDualPolicy.cc"],
+    data = [
+        "Nangate45/Nangate45.lef",
+        "Nangate45/Nangate45_typ.lib",
+        "repair_setup2.def",
+    ],
+    env = GPU_ENV_OFF,
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/est",
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/defin",
+        "//openroad/rsz",
+        "//openroad/rsz:primal_dual_solver",
+        "//openroad/rsz:rsz_impl",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:integrated_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "primal_dual_policy_gpu_test",
+    size = "small",
+    srcs = ["cpp/TestPrimalDualPolicy.cc"],
+    data = [
+        "Nangate45/Nangate45.lef",
+        "Nangate45/Nangate45_typ.lib",
+        "repair_setup2.def",
+    ],
+    env = {"PRIMAL_DUAL_REQUIRE_GPU": "1"},
+    tags = [
+        "gpu",
+        "manual",
+    ],
+    target_compatible_with = GPU_ONLY,
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/est",
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/defin",
+        "//openroad/rsz",
+        "//openroad/rsz:primal_dual_solver",
+        "//openroad/rsz:rsz_impl",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "@googletest//:gtest",

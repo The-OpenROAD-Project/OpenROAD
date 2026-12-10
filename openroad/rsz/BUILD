@@ -5,11 +5,89 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("//bazel:python_wrap_cc.bzl", "python_wrap_cc", "python_wrap_library")
 load("//bazel:tcl_encode_or.bzl", "tcl_encode")
 load("//bazel:tcl_wrap_cc.bzl", "tcl_wrap_cc")
+load("//bazel/gpu:copts.bzl", "CUDA_COPTS")
+load("//bazel/gpu:defs.bzl", "GPU_ONLY")
 load("//test:regression.bzl", "messages_txt")
 
 package(
     default_visibility = ["//:__subpackages__"],
     features = ["layering_check"],
+)
+
+cc_library(
+    name = "primal_dual_solver_cpu",
+    srcs = [
+        "src/policy/PrimalDualKernels.hh",
+        "src/policy/PrimalDualSolver.cc",
+    ],
+    hdrs = [
+        "src/policy/PrimalDualGraph.hh",
+        "src/policy/PrimalDualSolver.hh",
+    ],
+    copts = [
+        "-fopenmp",
+    ],
+    # Kokkos headers have no Bazel module maps.
+    features = [
+        "-layering_check",
+        "-parse_headers",
+    ],
+    includes = [
+        "src/policy",
+    ],
+    tags = ["manual"],
+    target_compatible_with = select({
+        "//:gpu_cuda": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    visibility = ["//openroad/rsz:__subpackages__"],
+    deps = [
+        "@kokkos",
+        "@openmp",
+    ],
+)
+
+cc_library(
+    name = "primal_dual_solver_gpu",
+    srcs = [
+        "src/policy/PrimalDualKernels.hh",
+        "src/policy/PrimalDualSolver.cc",
+    ],
+    hdrs = [
+        "src/policy/PrimalDualGraph.hh",
+        "src/policy/PrimalDualSolver.hh",
+    ],
+    additional_compiler_inputs = [
+        "//bazel/gpu:cuda_placement_new.h",
+        "@cuda_local//:compiler_inputs",
+    ],
+    copts = CUDA_COPTS,
+    # Kokkos/CUDA headers have no module maps, and clang's CUDA mode does
+    # not support header parsing/modules.
+    features = [
+        "-layering_check",
+        "-parse_headers",
+    ],
+    includes = [
+        "src/policy",
+    ],
+    local_defines = ["ENABLE_GPU"],
+    tags = ["manual"],
+    target_compatible_with = GPU_ONLY,
+    visibility = ["//openroad/rsz:__subpackages__"],
+    deps = [
+        "@kokkos",
+        "@openmp",
+    ],
+)
+
+alias(
+    name = "primal_dual_solver",
+    actual = select({
+        "//:gpu_cuda": ":primal_dual_solver_gpu",
+        "//conditions:default": ":primal_dual_solver_cpu",
+    }),
+    visibility = ["//openroad/rsz:__subpackages__"],
 )
 
 cc_library(
@@ -31,7 +109,6 @@ cc_library(
         "src/OptimizationPolicyConfig.cc",
         "src/OptimizationPolicyConfig.hh",
         "src/Optimizer.cc",
-        "src/Optimizer.hh",
         "src/OptimizerTypes.cc",
         "src/PathGroupFilter.cc",
         "src/PathGroupFilter.hh",
@@ -132,13 +209,13 @@ cc_library(
         "src/policy/GlobalSizingPolicy.cc",
         "src/policy/GlobalSizingPolicy.hh",
         "src/policy/OptimizationPolicy.cc",
-        "src/policy/OptimizationPolicy.hh",
         "src/policy/ParallelEvalPolicy.cc",
         "src/policy/ParallelEvalState.cc",
         "src/policy/PowerParallelEvalPolicy.cc",
         "src/policy/PowerParallelEvalPolicy.hh",
+        "src/policy/PrimalDualGraphBuilder.cc",
+        "src/policy/PrimalDualPolicy.cc",
         "src/policy/ProgressReporter.cc",
-        "src/policy/ProgressReporter.hh",
         "src/policy/SetupCritVtSwapPolicy.cc",
         "src/policy/SetupCritVtSwapPolicy.hh",
         "src/policy/SetupDirectionalPolicy.cc",
@@ -164,6 +241,7 @@ cc_library(
         "src/DelayEstimator.hh",
         "src/MoveCommitter.hh",
         "src/MoveTracker.hh",
+        "src/Optimizer.hh",
         "src/OptimizerTypes.hh",
         "src/PreChecks.hh",
         "src/Rebuffer.hh",
@@ -195,8 +273,12 @@ cc_library(
         "src/move/VtSwapMtCandidate.hh",
         "src/policy/BatchSelector.hh",
         "src/policy/BottleneckAnalysis.hh",
+        "src/policy/OptimizationPolicy.hh",
         "src/policy/ParallelEvalPolicy.hh",
         "src/policy/ParallelEvalState.hh",
+        "src/policy/PrimalDualGraphBuilder.hh",
+        "src/policy/PrimalDualPolicy.hh",
+        "src/policy/ProgressReporter.hh",
         "src/policy/SetupLegacyBase.hh",
         "src/policy/SetupLegacyPolicy.hh",
         "src/policy/SetupParallelEvalPolicy.hh",
@@ -212,6 +294,7 @@ cc_library(
         "//openroad/rsz:__subpackages__",
     ],
     deps = [
+        ":primal_dual_solver",
         "//openroad/dbSta",
         "//openroad/dbSta:SpefWriter",
         "//openroad/dbSta:dbNetwork",
