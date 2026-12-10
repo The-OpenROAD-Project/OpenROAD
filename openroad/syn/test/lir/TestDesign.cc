@@ -16,6 +16,7 @@
 #include "helpers/TestLiberty.h"
 #include "sta/LibertyClass.hh"
 #include "syn/lir/Design.h"
+#include "syn/lir/FanoutIndex.h"
 #include "syn/lir/Ids.h"
 #include "syn/lir/Module.h"
 #include "syn/lir/ModuleBuilder.h"
@@ -35,6 +36,7 @@ namespace {
 using ::syn::lir::checkWellFormed;
 using ::syn::lir::ConstId;
 using ::syn::lir::Design;
+using ::syn::lir::FanoutIndex;
 using ::syn::lir::LibCellId;
 using ::syn::lir::ModId;
 using ::syn::lir::Module;
@@ -132,6 +134,30 @@ TEST(DesignTest, ReplaceModuleKeepsIdAndAddress)
 
   ModuleBuilder renamed(design.names().intern("other"));
   EXPECT_FALSE(design.replaceModule(id, *std::move(renamed).finish()).ok());
+}
+
+// Replacing the contents changes the revision even when the incoming module
+// carries the same one (1 after finish()) or an older one (a snapshot), so
+// that an index of the old contents is no longer current.
+TEST(DesignTest, ReplaceModuleAdvancesTheRevision)
+{
+  Design design(kCheckWellFormed);
+  Design::ExclusiveWriteScope write(design);
+  const absl::StatusOr<ModId> id
+      = design.addModule(buildInverter(design, "inv"));
+  ASSERT_TRUE(id.ok());
+  const Module snapshot = design.module(*id).clone();
+  const int64_t revision = design.module(*id).revision();
+  const FanoutIndex index(design.module(*id));
+
+  Module fresh = buildInverter(design, "inv");
+  ASSERT_EQ(fresh.revision(), revision);
+  ASSERT_TRUE(design.replaceModule(*id, std::move(fresh)).ok());
+  EXPECT_EQ(design.module(*id).revision(), revision + 1);
+  EXPECT_FALSE(index.isCurrent());
+
+  ASSERT_TRUE(design.replaceModule(*id, snapshot.clone()).ok());
+  EXPECT_EQ(design.module(*id).revision(), revision + 2);
 }
 
 // A removed slot stays removed: an anonymous replacement would pass the name
