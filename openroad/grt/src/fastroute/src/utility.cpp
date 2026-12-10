@@ -1097,7 +1097,7 @@ void FastRouteCore::assignEdge(const int netID,
     const int64_t* const col_d = s.grid_d.data() + off(k_idx);
     int result = 0;
     if (assigned) {
-      int min_result = BIG_INT;
+      int64_t min_result = BIG_INT;
       for (int i = node.topL; i >= node.botL; i--) {
         if (col_d[i] < min_result || (min_result == BIG_INT)) {
           min_result = col_d[i];
@@ -1105,7 +1105,7 @@ void FastRouteCore::assignEdge(const int netID,
         }
       }
     } else {
-      int min_result = col_d[0];
+      int64_t min_result = col_d[0];
       result = 0;
       for (int i = 0; i < num_layers_; i++) {
         if (col_d[i] < min_result || (min_result == BIG_INT)) {
