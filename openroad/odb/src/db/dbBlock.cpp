@@ -2355,12 +2355,26 @@ void dbBlock::setDieArea(const Polygon& new_area)
   // into rectangles. Which are then used to create obstructions and
   // placement blockages.
 
+  int max_step = 0;
+  for (const dbTechLayer* tech_layer : tech_layers) {
+    if (tech_layer->getType() == dbTechLayerType::ROUTING) {
+      const uint32_t width = tech_layer->getWidth();
+      if (width > 0) {
+        const int layer_step = std::max(1, static_cast<int>(width / 2));
+        if (max_step == 0 || layer_step < max_step) {
+          max_step = layer_step;
+        }
+      }
+    }
+  }
+
   const Polygon bounding_rect = block->die_area_.getEnclosingRect();
   const std::vector<Polygon> results = geom::extractPolygons(
       geom::toPolygonSet(bounding_rect) - geom::toPolygonSet(block->die_area_));
   for (const odb::Polygon& blockage_area : results) {
     std::vector<Rect> blockages;
-    decompose_polygon(blockage_area.getPoints(), blockages);
+    decompose_polygon(
+        blockage_area.getPoints(), blockages, PolyDecompMode::kOuter, max_step);
     for (odb::Rect& blockage_rect : blockages) {
       dbBlockage* db_blockage = dbBlockage::create(this, blockage_rect);
       db_blockage->setIsSystemReserved(true);

@@ -12,6 +12,7 @@
 #include "dbTable.h"
 #include "odb/db.h"
 // User Code Begin Includes
+#include <algorithm>
 #include <cstddef>
 #include <vector>
 
@@ -234,10 +235,26 @@ Polygon _dbPolygon::checkPolygon(const std::vector<Point>& polygon)
 
 void _dbPolygon::decompose()
 {
-  std::vector<Rect> rects;
-  decompose_polygon(polygon_.getPoints(), rects);
-
   dbPolygon* polygon = pub(this);
+  const PolyDecompMode mode = flags_.owner_type == dbBoxOwner::MPIN
+                                  ? PolyDecompMode::kInner
+                                  : PolyDecompMode::kOuter;
+  int max_step = 0;
+  if (const dbTechLayer* layer = polygon->getTechLayer()) {
+    const uint32_t width = layer->getWidth();
+    if (width > 0) {
+      max_step = std::max(1, static_cast<int>(width / 2));
+    } else {
+      const int pitch = layer->getPitch();
+      if (pitch > 0) {
+        max_step = std::max(1, pitch / 4);
+      }
+    }
+  }
+
+  std::vector<Rect> rects;
+  decompose_polygon(polygon_.getPoints(), rects, mode, max_step);
+
   for (Rect& r : rects) {
     dbBox::create(polygon, r);
   }

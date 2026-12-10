@@ -20,6 +20,7 @@
 #include "odb/dbShape.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "odb/poly_decomp.h"
 #include "utl/Logger.h"
 
 namespace odb {
@@ -187,7 +188,7 @@ void definSNet::polygon(const char* layer_name, std::vector<defPoint>& points)
   translate(points, P);
   definPolygon polygon(P);
   std::vector<Rect> R;
-  polygon.decompose(R);
+  polygon.decompose(R, PolyDecompMode::kOuter, layer);
 
   std::vector<Rect>::iterator itr;
 

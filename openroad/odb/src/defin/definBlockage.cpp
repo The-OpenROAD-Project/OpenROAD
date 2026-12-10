@@ -12,6 +12,7 @@
 #include "odb/db.h"
 #include "odb/dbShape.h"
 #include "odb/geom.h"
+#include "odb/poly_decomp.h"
 #include "utl/Logger.h"
 
 namespace odb {
@@ -121,7 +122,7 @@ void definBlockage::blockageRoutingPolygon(const std::vector<Point>& points)
 
   definPolygon polygon(points);
   std::vector<Rect> R;
-  polygon.decompose(R);
+  polygon.decompose(R, PolyDecompMode::kOuter, _layer);
 
   std::vector<Rect>::iterator itr;
 

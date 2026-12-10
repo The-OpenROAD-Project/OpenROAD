@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <vector>
 
@@ -55,8 +56,14 @@ int64_t ceil_div(const int64_t num, const int64_t den)
 }
 
 void decompose_non_manhattan(const std::vector<Point>& points,
-                             std::vector<Rect>& rects)
+                             std::vector<Rect>& rects,
+                             const PolyDecompMode mode,
+                             const int max_step)
 {
+  if (points.size() < 3) {
+    return;
+  }
+
   gtl::polygon_data<int> polygon;
   polygon.set(points.begin(), points.end());
 
@@ -66,9 +73,8 @@ void decompose_non_manhattan(const std::vector<Point>& points,
   std::vector<gtl::polygon_data<int>> trapezoids;
   polygon_set.get_trapezoids(trapezoids, gtl::HORIZONTAL);
 
-  // Outer-approximate slanted trapezoids with horizontal strips so Manhattan
-  // consumers cover the entire non-Manhattan polygon without gaps.
-  constexpr int kMaxStripsPerTrapezoid = 8;
+  constexpr int kDefaultStripsPerTrapezoid = 16;
+  constexpr int kMaxStripsPerTrapezoid = 256;
   gtl::polygon_90_set_data<int> rect_set;
 
   for (const auto& trap : trapezoids) {
@@ -107,14 +113,44 @@ void decompose_non_manhattan(const std::vector<Point>& points,
       }
     }
 
-    if (has_mid_vertex || (x_bot_min == x_top_min && x_bot_max == x_top_max)) {
+    if (has_mid_vertex) {
+      if (mode == PolyDecompMode::kOuter) {
+        rect_set.insert(gtl::rectangle_data<int>(x_min, y_min, x_max, y_max));
+      }
+      continue;
+    }
+
+    if (x_bot_min == x_top_min && x_bot_max == x_top_max) {
       rect_set.insert(gtl::rectangle_data<int>(x_min, y_min, x_max, y_max));
       continue;
     }
 
     const int64_t dy = static_cast<int64_t>(y_max) - y_min;
-    const int num_strips
-        = static_cast<int>(std::min<int64_t>(dy, kMaxStripsPerTrapezoid));
+    const int64_t left_dx = static_cast<int64_t>(x_top_min) - x_bot_min;
+    const int64_t right_dx = static_cast<int64_t>(x_top_max) - x_bot_max;
+    const int64_t dx_slant = std::max(std::abs(left_dx), std::abs(right_dx));
+
+    int64_t desired_strips = kDefaultStripsPerTrapezoid;
+    if (mode == PolyDecompMode::kOuter) {
+      if (max_step > 0) {
+        desired_strips = ceil_div(dx_slant, max_step);
+      }
+    } else {
+      const int64_t max_width
+          = std::max(static_cast<int64_t>(x_bot_max) - x_bot_min,
+                     static_cast<int64_t>(x_top_max) - x_top_min);
+      const int64_t width_step = std::max<int64_t>(1, max_width / 3);
+      if (max_step > 0) {
+        const int64_t eff_step = std::min<int64_t>(max_step, width_step);
+        desired_strips = std::max<int64_t>(2, ceil_div(dx_slant, eff_step));
+      } else {
+        desired_strips = std::max<int64_t>(kDefaultStripsPerTrapezoid,
+                                           ceil_div(dx_slant, width_step));
+      }
+    }
+
+    const int num_strips = static_cast<int>(std::clamp<int64_t>(
+        desired_strips, 1, std::min<int64_t>(dy, kMaxStripsPerTrapezoid)));
     for (int i = 0; i < num_strips; ++i) {
       const int y0 = y_min + static_cast<int>((dy * i) / num_strips);
       const int y1 = y_min + static_cast<int>((dy * (i + 1)) / num_strips);
@@ -123,20 +159,31 @@ void decompose_non_manhattan(const std::vector<Point>& points,
       }
       const int64_t dy0 = static_cast<int64_t>(y0) - y_min;
       const int64_t dy1 = static_cast<int64_t>(y1) - y_min;
-      const int xl0 = static_cast<int>(
-          x_bot_min
-          + floor_div((static_cast<int64_t>(x_top_min) - x_bot_min) * dy0, dy));
-      const int xl1 = static_cast<int>(
-          x_bot_min
-          + floor_div((static_cast<int64_t>(x_top_min) - x_bot_min) * dy1, dy));
-      const int xr0 = static_cast<int>(
-          x_bot_max
-          + ceil_div((static_cast<int64_t>(x_top_max) - x_bot_max) * dy0, dy));
-      const int xr1 = static_cast<int>(
-          x_bot_max
-          + ceil_div((static_cast<int64_t>(x_top_max) - x_bot_max) * dy1, dy));
-      const int strip_xmin = std::min(xl0, xl1);
-      const int strip_xmax = std::max(xr0, xr1);
+      int strip_xmin = 0;
+      int strip_xmax = 0;
+      if (mode == PolyDecompMode::kOuter) {
+        const int xl0
+            = static_cast<int>(x_bot_min + floor_div(left_dx * dy0, dy));
+        const int xl1
+            = static_cast<int>(x_bot_min + floor_div(left_dx * dy1, dy));
+        const int xr0
+            = static_cast<int>(x_bot_max + ceil_div(right_dx * dy0, dy));
+        const int xr1
+            = static_cast<int>(x_bot_max + ceil_div(right_dx * dy1, dy));
+        strip_xmin = std::min(xl0, xl1);
+        strip_xmax = std::max(xr0, xr1);
+      } else {
+        const int xl0
+            = static_cast<int>(x_bot_min + ceil_div(left_dx * dy0, dy));
+        const int xl1
+            = static_cast<int>(x_bot_min + ceil_div(left_dx * dy1, dy));
+        const int xr0
+            = static_cast<int>(x_bot_max + floor_div(right_dx * dy0, dy));
+        const int xr1
+            = static_cast<int>(x_bot_max + floor_div(right_dx * dy1, dy));
+        strip_xmin = std::max(xl0, xl1);
+        strip_xmax = std::min(xr0, xr1);
+      }
       if (strip_xmin < strip_xmax) {
         rect_set.insert(
             gtl::rectangle_data<int>(strip_xmin, y0, strip_xmax, y1));
@@ -150,10 +197,12 @@ void decompose_non_manhattan(const std::vector<Point>& points,
 }  // namespace
 
 void decompose_polygon(const std::vector<Point>& points,
-                       std::vector<Rect>& rects)
+                       std::vector<Rect>& rects,
+                       const PolyDecompMode mode,
+                       const int max_step)
 {
   if (!is_manhattan(points)) {
-    decompose_non_manhattan(points, rects);
+    decompose_non_manhattan(points, rects, mode, max_step);
     return;
   }
 
