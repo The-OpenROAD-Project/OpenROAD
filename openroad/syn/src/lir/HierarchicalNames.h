@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, The OpenROAD Authors
+
+// Hierarchical naming utilities for L-IR paths, bus subscripts, and inferred
+// register instance names (matching OpenSTA's default '/' separator and '\'
+// escape).
+//
+// Path segments are joined by kHierSeparator ('/'). Within each local
+// identifier, '/', '\', '[', and ']' are escaped with kNameEscape ('\') so
+// literal brackets stay distinct from unescaped trailing bus subscripts
+// (e.g. "u0/q[3]"). Importers escape local identifiers once; hierarchy
+// flattening joins escaped paths with '/'.
+
+#pragma once
+
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace syn::lir {
+
+inline constexpr char kHierSeparator = '/';
+inline constexpr char kNameEscape = '\\';
+inline constexpr std::string_view kDefaultRegNameTemplate = "%s_reg%s";
+
+// Escapes kHierSeparator ('/'), kNameEscape ('\'), '[', and ']' in a single
+// local identifier `name` (not an already-joined hierarchical path).
+std::string escapeName(std::string_view name);
+// Appends escapeName(name) to `path`.
+void appendEscapedName(std::string& path, std::string_view name);
+// Splits `path` on unescaped '/' and unescapes each segment (including
+// appended bus subscripts like `[0]`). An empty path has no segments; a
+// trailing escape is kept literally.
+std::vector<std::string> splitPath(std::string_view path);
+// Returns the leaf segment after the last unescaped kHierSeparator, or `path`
+// if there is no unescaped separator (still escaped).
+std::string_view leafName(std::string_view path);
+// Returns the offset of a trailing unescaped bus subscript `[[-]<digits>]`
+// after a non-empty base name, or nullopt if none is present. The index must
+// be 1 to 9 digits with no leading zeros (other than `"0"`) and no `"-0"`.
+std::optional<size_t> findValidTrailingBusBracket(std::string_view name);
+// Formats an inferred register instance name by applying `reg_template` to the
+// leaf base of `q_name`, preserving parent paths and trailing bus subscripts.
+// Up to two "%s" placeholders map to (leaf base, trailing subscripts); a
+// template with no "%s" is inserted between base and subscripts.
+std::string formatRegInstName(std::string_view q_name,
+                              std::string_view reg_template
+                              = kDefaultRegNameTemplate);
+
+}  // namespace syn::lir
