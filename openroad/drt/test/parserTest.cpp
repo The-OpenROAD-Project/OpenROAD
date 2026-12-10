@@ -226,5 +226,24 @@ TEST_F(NdrSafeDistTest, LargestLayerMarginIsTheWorkerMargin)
   EXPECT_GE(router_cfg->MTSAFEDIST, router_cfg->getExtDist(kM2));
 }
 
+TEST_F(NdrSafeDistTest, RectWidthAreaRuleSetsTheDrcFloor)
+{
+  // The layers are 100 wide, so the shortest flagged shape is 4000 long.
+  makeLef58AreaConstraint(kM2, 400000, 200);
+  initSafeDists();
+  EXPECT_GE(router_cfg->getDrcDist(kM2), 4000);
+}
+
+TEST_F(NdrSafeDistTest, ViaOnANetSetsTheOverhang)
+{
+  constexpr frLayerNum kV2 = kM2 + 1;
+  frViaDef* bar = makeViaDef("bar", kV2, {-300, -50}, {300, 50});
+  makeVia(bar, makeNet("n1"), {0, 0});
+  initSafeDists();
+  EXPECT_GE(router_cfg->getDrcDist(kM2), 300);
+  EXPECT_GE(router_cfg->getDrcDist(kV2), 300);
+  EXPECT_GE(router_cfg->getDrcDist(kM3), 300);
+}
+
 }  // namespace
 }  // namespace drt

@@ -1162,9 +1162,10 @@ Reach cutRuleReach(frLayer* layer, const frCoord cut_size)
   return reach;
 }
 
-// The via definitions the router can place: the default and secondary vias of
-// each cut layer, the vias of the non-default rules, and every via that pin
-// access chose for an access point.
+// The via definitions the router can place or find in place: the default and
+// secondary vias of each cut layer, the vias of the non-default rules, every
+// via that pin access chose for an access point, and every via already on a
+// regular net. Special net vias are fixed, so they are left out.
 std::set<const frViaDef*> routedViaDefs(frTechObject* tech,
                                         const frDesign* design)
 {
@@ -1203,6 +1204,11 @@ std::set<const frViaDef*> routedViaDefs(frTechObject* tech,
   for (const auto& term : design->getTopBlock()->getTerms()) {
     for (const auto& pin : term->getPins()) {
       add_pin(pin.get());
+    }
+  }
+  for (const auto& net : design->getTopBlock()->getNets()) {
+    for (const auto& via : net->getVias()) {
+      via_defs.insert(via->getViaDef());
     }
   }
   return via_defs;
@@ -1244,6 +1250,9 @@ frCoord minAreaLength(frLayer* layer)
     min_area = con->getMinArea();
   }
   for (const auto con : layer->getLef58AreaConstraints()) {
+    min_area = std::max(min_area, con->getODBRule()->getArea());
+  }
+  for (const auto con : layer->getLef58AreaConstraintsRectWidth()) {
     min_area = std::max(min_area, con->getODBRule()->getArea());
   }
   const int64_t min_width = std::max<frCoord>(layer->getMinWidth(), 1);

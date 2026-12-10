@@ -1956,8 +1956,6 @@ void FlexDR::fixMaxSpacing()
   logger_->info(DRT, 227, "Checking For LEF58_MAXSPACING violations");
   io::Parser parser(db_, getDesign(), logger_, router_cfg_);
   parser.initSecondaryVias();
-  // The secondary vias can reach farther than the vias the margins counted.
-  parser.initSafeDists();
   std::vector<frVia*> lonely_vias;
   for (const auto& layer : getTech()->getLayers()) {
     if (layer->getType() == odb::dbTechLayerType::CUT) {
@@ -2028,6 +2026,9 @@ void FlexDR::fixMaxSpacing()
     }
   }
   router_->updateDirtyPAData();
+  // The secondary vias, and the vias pin access just chose, can reach farther
+  // than the vias the margins counted.
+  parser.initSafeDists();
   // merge intersecting regions
   std::sort(lonely_vias_regions.begin(),
             lonely_vias_regions.end(),
