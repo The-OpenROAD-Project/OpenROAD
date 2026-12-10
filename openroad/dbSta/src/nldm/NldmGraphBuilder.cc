@@ -14,6 +14,7 @@
 #include "db_sta/dbSta.hh"
 #include "sta/Delay.hh"
 #include "sta/Graph.hh"
+#include "sta/GraphClass.hh"
 #include "sta/GraphDelayCalc.hh"
 #include "sta/Liberty.hh"
 #include "sta/LibertyClass.hh"
@@ -213,7 +214,7 @@ std::vector<float> mergeAxis(const std::vector<float>& a,
   combined.reserve(a.size() + b.size());
   combined.insert(combined.end(), a.begin(), a.end());
   combined.insert(combined.end(), b.begin(), b.end());
-  std::sort(combined.begin(), combined.end());
+  std::ranges::sort(combined);
   std::vector<float> merged;
   merged.reserve(combined.size());
   for (const float v : combined) {
@@ -417,12 +418,10 @@ void assignVerticesAndLevels(
     vertex_to_idx.try_emplace(v, idx);
     vertex_to_sta.push_back(v);
     const Pin* pin = v->pin();
-    if (pin != nullptr) {
-      // Prefer driver vertex when a bidirect pin has two vertices.
-      if (v->isDriver(network)
-          || out.pin_to_vertex.find(pin) == out.pin_to_vertex.end()) {
-        out.pin_to_vertex[pin] = idx;
-      }
+    // Prefer driver vertex when a bidirect pin has two vertices.
+    if (pin != nullptr
+        && (v->isDriver(network) || !out.pin_to_vertex.contains(pin))) {
+      out.pin_to_vertex[pin] = idx;
     }
     max_level = std::max(max_level, static_cast<int>(v->level()));
   }
@@ -692,7 +691,7 @@ void seedBoundaryTiming(
       out.endpoint_vertices.push_back(idx);
     }
   }
-  std::sort(out.endpoint_vertices.begin(), out.endpoint_vertices.end());
+  std::ranges::sort(out.endpoint_vertices);
 }
 
 void packEdgeCsrs(const std::vector<std::vector<TempWireEdge>>& in_wires,
@@ -744,8 +743,12 @@ void packEdgeCsrs(const std::vector<std::vector<TempWireEdge>>& in_wires,
       out.arc_to_rf.push_back(a.to_rf);
       out.arc_fixed_delay.push_back(a.fixed_delay);
       out.arc_fixed_slew.push_back(a.fixed_slew);
-      out_arcs[a.from_v].push_back(
-          OutArcRef{a.to_v, fwd_idx, a.from_rf, a.to_rf});
+      out_arcs[a.from_v].push_back(OutArcRef{
+          .to_v = a.to_v,
+          .fwd_idx = fwd_idx,
+          .from_rf = a.from_rf,
+          .to_rf = a.to_rf,
+      });
     }
     out.v_in_arc_off.push_back(
         static_cast<int32_t>(out.arc_from_vertex.size()));
@@ -801,12 +804,14 @@ TempWireEdge extractWireEdge(dbSta* sta,
       = delayAsFloat(sta->slew(to_v, RiseFallBoth::rise(), scenes, min_max));
   const float ld_sf
       = delayAsFloat(sta->slew(to_v, RiseFallBoth::fall(), scenes, min_max));
-  return TempWireEdge{from_idx,
-                      to_idx,
-                      wd_r,
-                      wd_f,
-                      computeWireRssSlew(drv_sr, ld_sr),
-                      computeWireRssSlew(drv_sf, ld_sf)};
+  return TempWireEdge{
+      .from_v = from_idx,
+      .to_v = to_idx,
+      .delay_r = wd_r,
+      .delay_f = wd_f,
+      .slew_r = computeWireRssSlew(drv_sr, ld_sr),
+      .slew_f = computeWireRssSlew(drv_sf, ld_sf),
+  };
 }
 
 void extractCellArcsForEdge(
@@ -872,14 +877,16 @@ void extractCellArcsForEdge(
       fixed_s
           = (std::abs(sv) < kTimerValidThreshold) ? std::max(0.0f, sv) : 0.0f;
     }
-    to_arcs.push_back(TempCellArc{from_idx,
-                                  to_idx,
-                                  out_net,
-                                  tpl_id,
-                                  static_cast<uint8_t>(from_rf->index()),
-                                  static_cast<uint8_t>(to_rf->index()),
-                                  fixed_d,
-                                  fixed_s});
+    to_arcs.push_back(TempCellArc{
+        .from_v = from_idx,
+        .to_v = to_idx,
+        .out_net = out_net,
+        .tpl_id = tpl_id,
+        .from_rf = static_cast<uint8_t>(from_rf->index()),
+        .to_rf = static_cast<uint8_t>(to_rf->index()),
+        .fixed_delay = fixed_d,
+        .fixed_slew = fixed_s,
+    });
   }
 }
 

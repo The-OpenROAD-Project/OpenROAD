@@ -3,7 +3,7 @@
 
 #include "db_sta/LevelizedNldmTimer.hh"
 
-#include <Kokkos_Core.hpp>
+#include <Kokkos_Core.hpp>  // NOLINT(misc-include-cleaner): umbrella header
 #include <atomic>
 #include <cctype>
 #include <cstddef>
@@ -25,7 +25,8 @@ namespace sta {
 
 namespace {
 
-using CpuExecSpace = Kokkos::DefaultHostExecutionSpace;
+using CpuExecSpace
+    = Kokkos::DefaultHostExecutionSpace;  // NOLINT(misc-include-cleaner)
 #ifdef ENABLE_GPU
 using GpuExecSpace = Kokkos::DefaultExecutionSpace;
 #endif
@@ -41,11 +42,8 @@ bool isGpuEnvEnabled()
     for (char& c : value) {
       c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
-    if (value.empty() || value == "0" || value == "off" || value == "false"
-        || value == "no") {
-      return false;
-    }
-    return true;
+    return !(value.empty() || value == "0" || value == "off" || value == "false"
+             || value == "no");
   }();
   return enabled;
 }
@@ -54,16 +52,17 @@ void ensureKokkosInitialized()
 {
   static std::once_flag once;
   std::call_once(once, [] {
-    if (Kokkos::is_finalized()) {
+    if (Kokkos::is_finalized()) {  // NOLINT(misc-include-cleaner)
       throw std::runtime_error("Kokkos has already been finalized");
     }
-    if (Kokkos::is_initialized()) {
+    if (Kokkos::is_initialized()) {  // NOLINT(misc-include-cleaner)
       return;
     }
-    Kokkos::initialize();
+    Kokkos::initialize();  // NOLINT(misc-include-cleaner)
     std::atexit([] {
-      if (Kokkos::is_initialized() && !Kokkos::is_finalized()) {
-        Kokkos::finalize();
+      if (Kokkos::is_initialized()       // NOLINT(misc-include-cleaner)
+          && !Kokkos::is_finalized()) {  // NOLINT(misc-include-cleaner)
+        Kokkos::finalize();              // NOLINT(misc-include-cleaner)
       }
     });
   });
@@ -106,7 +105,7 @@ struct LevelizedNldmTimer::Impl
 
   void invalidateHostCache()
   {
-    std::lock_guard<std::mutex> lock(query_mutex);
+    std::scoped_lock lock(query_mutex);
     host_cache_valid.store(false, std::memory_order_release);
   }
 
@@ -115,7 +114,7 @@ struct LevelizedNldmTimer::Impl
     if (host_cache_valid.load(std::memory_order_acquire) || !timing_valid) {
       return;
     }
-    std::lock_guard<std::mutex> lock(query_mutex);
+    std::scoped_lock lock(query_mutex);
     if (host_cache_valid.load(std::memory_order_relaxed) || !timing_valid) {
       return;
     }
@@ -380,7 +379,7 @@ bool LevelizedNldmTimer::evaluateTemplate(const int template_id,
   if (!impl_ || !impl_->built) {
     return false;
   }
-  std::lock_guard<std::mutex> lock(impl_->query_mutex);
+  std::scoped_lock lock(impl_->query_mutex);
 #ifdef ENABLE_GPU
   if (impl_->use_gpu && impl_->gpu_state) {
     return impl_->gpu_state->evaluateTemplateSingle(
