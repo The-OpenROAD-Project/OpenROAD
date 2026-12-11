@@ -147,6 +147,7 @@ sta::define_cmd_args "global_route" {[-guide_file out_file] \
                                   [-grid_origin origin] \
                                   [-critical_nets_percentage percent] \
                                   [-res_aware_nets_percentage percent] \
+                                  [-incremental_layer_rule rule] \
                                   [-skip_large_fanout_nets fanout] \
                                   [-allow_congestion] \
                                   [-snapshot_batched_width width] \
@@ -163,7 +164,7 @@ proc global_route { args } {
   sta::parse_key_args "global_route" args \
     keys {-guide_file -congestion_iterations -congestion_report_file \
           -grid_origin -critical_nets_percentage -res_aware_nets_percentage \
-          -congestion_report_iter_step \
+          -congestion_report_iter_step -incremental_layer_rule \
           -skip_large_fanout_nets -snapshot_batched_width
          } \
     flags {-allow_congestion -resistance_aware -infinite_cap -verbose -start_incremental \
@@ -251,6 +252,12 @@ proc global_route { args } {
     sta::check_percent "-res_aware_nets_percentage" $res_aware_percentage
     grt::set_res_aware_nets_percentage $res_aware_percentage
   }
+
+  set layer_rule stock
+  if { [info exists keys(-incremental_layer_rule)] } {
+    set layer_rule $keys(-incremental_layer_rule)
+  }
+  grt::set_incremental_layer_rule $layer_rule
 
   if {
     [info exists flags(-use_cugr)]

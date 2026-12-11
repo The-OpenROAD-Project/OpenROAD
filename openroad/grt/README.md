@@ -34,6 +34,7 @@ global_route
     [-use_cugr]
     [-resistance_aware]
     [-res_aware_nets_percentage percent]
+    [-incremental_layer_rule rule]
     [-infinite_cap]
 ```
 
@@ -55,6 +56,7 @@ global_route
 | `-use_cugr` | This flag run GRT using CUGR as the router solver. NOTE: this is not ready for production. |
 | `-resistance_aware` | FastRoute: this flag enables resistance-aware layer assignment and 3D routing. NOTE: this is not ready for production. CUGR always charges nets with negative slack for their wire delay, scaled by criticality, and ignores this flag. |
 | `-res_aware_nets_percentage` | FastRoute: set the percentage of resistance-aware nets (e.g. `-res_aware_nets_percentage 100` (for 100%)). The default value is `15` with resistance-aware enabled and `0` otherwise, and the allowed values are floats between `[0, 100]`. CUGR ignores it. |
+| `-incremental_layer_rule` | FastRoute: how an incremental route chooses the layers of the nets it reroutes, both at `-end_incremental` and in the reroutes of repair commands that follow this call. `stock`: with `-resistance_aware`, every rerouted net with a timing constraint is resistance-aware. `slack`: resistance-aware nets are chosen by slack, as in the full route, so a net with positive slack is not. `keep`: as `slack`, and each rerouted net stays on the routing layers of its existing route, its detailed wire if it has one and its global route otherwise: from the lowest to the highest layer that holds at least 10% of the route's length, and the layers on both sides of it when that is a single layer, so the net has a layer of each direction. Layer assignment still takes a layer outside them when they have no room. A net shorter than two gcells, a new net, and a net a repair marked resistance-aware keep no layers. The rule is read on every call, like `-resistance_aware`. The default is `stock`. CUGR ignores it. |
 | `-infinite_cap` | Enables "infinite" gcell capacity for testing purpose. NOTE: this is not recommended for production flows. |
 | `-snapshot_batched_width` | Set the semantic width of snapshot-batched routing (max batches per wave). The default is `0`, preserving the non-batched behavior. Set a positive integer to enable batched routing; allowed values are integers `[1, MAX_INT]`. Execution width still follows `set_thread_count`. NOTE: this is not recommended for production flows; it is intended for exploration and research projects. |
 | `-congestion_only` | Run FastRoute's initial 2D L-route congestion pass only, skipping rip-up/reroute, 3D layer assignment, and route guide generation. Useful for fast floorplan congestion estimation. An estimate that overflows is reported as a warning (GRT-0343), not as an error, with or without `-allow_congestion`. It cannot be combined with `-start_incremental`, `-end_incremental` or `-guide_file` (GRT-0344). The default is false. |

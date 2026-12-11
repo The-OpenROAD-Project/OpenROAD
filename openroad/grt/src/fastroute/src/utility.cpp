@@ -741,7 +741,8 @@ void FastRouteCore::updateSlacks()
 
     bool is_short_net = net_size <= kShortNetThreshold;
     bool is_unconstrained_net = slack == sta::INF && !net->isClock();
-    bool is_pos_slack = !is_incremental_grt_ && slack > 0 && !net->isClock();
+    bool is_pos_slack = (!is_incremental_grt_ || incremental_slack_rule_)
+                        && slack > 0 && !net->isClock();
 
     // Dont apply res-aware to unconstrained and short nets
     if (is_unconstrained_net || is_short_net || is_pos_slack) {

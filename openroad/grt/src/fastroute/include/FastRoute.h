@@ -501,6 +501,12 @@ class FastRouteCore
   void getPlanarRoute(odb::dbNet* db_net, GRoute& route);
   void get3DRoute(odb::dbNet* db_net, GRoute& route);
   void setIncrementalGrt(bool is_incremental);
+  // Apply the full route's slack rule for resistance-aware nets in an
+  // incremental route as well.
+  void setIncrementalSlackRule(bool slack_rule)
+  {
+    incremental_slack_rule_ = slack_rule;
+  }
 
   void writeCongestionMap(const std::string& filename);
 
@@ -1000,6 +1006,7 @@ class FastRouteCore
   bool res_aware_logged_ = false;
   bool is_3d_step_ = false;
   bool is_incremental_grt_ = false;
+  bool incremental_slack_rule_ = false;
   float worst_slack_ = std::numeric_limits<float>::max();
   float worst_net_resistance_ = 0;
   int worst_net_length_ = 0;

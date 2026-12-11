@@ -242,6 +242,13 @@ regression_test(
 )
 
 regression_test(
+    name = "incremental_layer_rule",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
     name = "load_guides_threads",
     check_log = False,
     check_passfail = True,
@@ -449,6 +456,7 @@ cc_test(
     deps = [
         "//openroad/dbSta",
         "//openroad/grt",
+        "//openroad/grt:groute",
         "//openroad/odb/src/db",
         "//openroad/odb/src/defin",
         "//openroad/tst:integrated_fixture",

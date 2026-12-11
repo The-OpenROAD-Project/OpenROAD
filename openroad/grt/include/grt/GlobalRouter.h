@@ -108,6 +108,27 @@ enum class NetType
   All
 };
 
+// How an incremental FastRoute reroute chooses the layers of the nets it
+// reroutes.
+enum class IncrementalLayerRule
+{
+  // Every rerouted net with a timing constraint is resistance-aware.
+  kStock,
+  // Resistance-aware nets are chosen by slack, as in the full route.
+  kSlack,
+  // kSlack, and each rerouted net stays on the layers of its existing route.
+  kKeep,
+};
+
+struct LayerBandCounts
+{
+  int rerouted = 0;
+  // Rerouted nets held to the layers of their existing route.
+  int kept = 0;
+  // Nets of kept that the reroute took partly outside those layers.
+  int outside = 0;
+};
+
 using Guides = std::vector<std::pair<int, odb::Rect>>;
 using LayerId = int;
 using TileSet = std::set<std::pair<int, int>>;
@@ -159,6 +180,11 @@ class GlobalRouter
   void setResistanceAware(bool resistance_aware);
   void setCUGRViaDemand(bool enabled);
   void setResAwareNetsPercentage(float percentage);
+  void setIncrementalLayerRule(IncrementalLayerRule rule);
+  // Sets the rule by its name: stock, slack, or keep.
+  void setIncrementalLayerRule(const std::string& rule);
+  // The layer bands of the last incremental FastRoute reroute.
+  LayerBandCounts getLayerBandCounts() const { return layer_band_counts_; }
   void setSnapshotBatchedWidth(int snapshot_batched_width);
   int getSnapshotBatchedWidth() const;
   int getSnapshotBatchCount() const;
@@ -586,6 +612,13 @@ class GlobalRouter
   void pruneMergedNetRoute(Net* net);
   void deleteSegment(Net* net, GRoute& segments, int seg_id);
   void destroyNetWire(Net* net);
+  // Records the routing levels a dirty net keeps under
+  // IncrementalLayerRule::kKeep, from its detailed wire or else its global
+  // route; call it before the reroute releases them.
+  void recordLayerBand(Net* net);
+  std::pair<int, int> findLayerBand(Net* net);
+  // Counts the rerouted nets that kept a layer band, then drops the bands.
+  void countLayerBands(const std::vector<Net*>& nets);
   void removeWireUsage(odb::dbWire* wire);
   GRoute makeRouteFromWires(odb::dbNet* db_net, int max_layer);
   void removeRectUsage(const odb::Rect& rect, odb::dbTechLayer* tech_layer);
@@ -658,6 +691,11 @@ class GlobalRouter
   int congestion_report_iter_step_;
   bool allow_congestion_;
   bool resistance_aware_{false};
+  IncrementalLayerRule incremental_layer_rule_{IncrementalLayerRule::kStock};
+  // Lowest and highest routing level of each net checked for a band in the
+  // current incremental reroute; {0, 0} when the net keeps none.
+  odb::PtrMap<odb::dbNet, std::pair<int, int>> layer_bands_;
+  LayerBandCounts layer_band_counts_;
   int snapshot_batched_width_{0};
   bool congestion_only_ = false;
   int num_threads_;

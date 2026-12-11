@@ -526,6 +526,15 @@ void GlobalRouter::endIncremental(bool save_guides)
   }
   is_incremental_ = true;
   updateDirtyRoutes(save_guides);
+  if (!use_cugr_ && incremental_layer_rule_ == IncrementalLayerRule::kKeep) {
+    logger_->info(GRT,
+                  315,
+                  "Incremental layer bands: {} of {} rerouted nets kept the "
+                  "layers of their route, {} of them routed partly outside.",
+                  layer_band_counts_.kept,
+                  layer_band_counts_.rerouted,
+                  layer_band_counts_.outside);
+  }
   reportIncrementalCongestion();
   grouter_cbk_->removeOwner();
   delete grouter_cbk_;
@@ -1308,6 +1317,7 @@ void GlobalRouter::updateDirtyNets(std::vector<Net*>& dirty_nets)
   for (odb::dbNet* db_net : dirty_nets_) {
     Net* net = db_net_map_[db_net];
     updateNetPins(net);
+    recordLayerBand(net);
     destroyNetWire(net);
     std::string pins_not_covered;
     // compare new positions with last positions & add on vector
@@ -1783,6 +1793,108 @@ void GlobalRouter::destroyNetWire(Net* net)
     odb::dbWire::destroy(wire);
   }
   net->setHasWires(false);
+}
+
+void GlobalRouter::recordLayerBand(Net* net)
+{
+  odb::dbNet* db_net = net->getDbNet();
+  if (!is_incremental_ || incremental_layer_rule_ != IncrementalLayerRule::kKeep
+      || layer_bands_.contains(db_net)) {
+    return;
+  }
+  layer_bands_[db_net] = findLayerBand(net);
+}
+
+// The band spans the lowest to the highest routing level that holds at least
+// a tenth of the route's length within the net's layer range.
+std::pair<int, int> GlobalRouter::findLayerBand(Net* net)
+{
+  constexpr std::pair<int, int> kNoBand{0, 0};
+  // A net marked resistance-aware is rerouted to change its layers.
+  if (net->isResAware()) {
+    return kNoBand;
+  }
+  odb::dbNet* db_net = net->getDbNet();
+  std::map<int, int64_t> length_per_level;
+  if (odb::dbWire* wire = db_net->getWire()) {
+    odb::dbWireShapeItr shapes;
+    odb::dbShape shape;
+    for (shapes.begin(wire); shapes.next(shape);) {
+      if (!shape.isVia()) {
+        length_per_level[shape.getTechLayer()->getRoutingLevel()]
+            += shape.getLength();
+      }
+    }
+  } else if (const auto it = routes_.find(db_net); it != routes_.end()) {
+    for (const GSegment& segment : it->second) {
+      if (!segment.isVia()) {
+        length_per_level[segment.init_layer] += segment.length();
+      }
+    }
+  }
+
+  int min_layer;
+  int max_layer;
+  getNetLayerRange(db_net, min_layer, max_layer);
+  int64_t total = 0;
+  for (const auto& [level, length] : length_per_level) {
+    if (level >= min_layer && level <= max_layer) {
+      total += length;
+    }
+  }
+  if (total < 2 * static_cast<int64_t>(grid_->getTileSize())) {
+    return kNoBand;
+  }
+  int band_min = 0;
+  int band_max = 0;
+  for (const auto& [level, length] : length_per_level) {
+    if (level >= min_layer && level <= max_layer && length * 10 >= total) {
+      band_min = band_min == 0 ? level : band_min;
+      band_max = level;
+    }
+  }
+  // Routing layers alternate direction, and a net needs a layer of each. The
+  // levels on both sides leave the wire's own direction on its level.
+  if (band_min == band_max) {
+    band_min = std::max(band_min - 1, min_layer);
+    band_max = std::min(band_max + 1, max_layer);
+    if (band_min == band_max) {
+      return kNoBand;
+    }
+  }
+  return {band_min, band_max};
+}
+
+void GlobalRouter::countLayerBands(const std::vector<Net*>& nets)
+{
+  layer_band_counts_ = {.rerouted = static_cast<int>(nets.size())};
+  for (Net* net : nets) {
+    odb::dbNet* db_net = net->getDbNet();
+    const auto band = layer_bands_.find(db_net);
+    const auto route = routes_.find(db_net);
+    if (band == layer_bands_.end() || band->second.first == 0
+        || route == routes_.end()) {
+      continue;
+    }
+    layer_band_counts_.kept++;
+    const auto [band_min, band_max] = band->second;
+    for (const GSegment& segment : route->second) {
+      if (!segment.isVia()
+          && (segment.init_layer < band_min || segment.init_layer > band_max)) {
+        layer_band_counts_.outside++;
+        debugPrint(logger_,
+                   GRT,
+                   "layer_band",
+                   1,
+                   "Net {} routed outside its layers {}-{}.",
+                   net->getName(),
+                   band_min,
+                   band_max);
+        break;
+      }
+    }
+  }
+  layer_bands_.clear();
 }
 
 void GlobalRouter::removeWireUsage(odb::dbWire* wire)
@@ -2389,6 +2501,12 @@ void GlobalRouter::makeFastrouteNet(Net* net)
                                      net->getSlack(),
                                      edge_cost_per_layer,
                                      net->areSegmentsRestored());
+  // The slack rule leaves positive-slack nets out of the resistance-aware
+  // set; a net a repair marked resistance-aware stays in it.
+  if (is_incremental_ && net->isResAware()
+      && incremental_layer_rule_ != IncrementalLayerRule::kStock) {
+    fr_net->setIsResAware(true);
+  }
   // TODO: improve net layer range with more dynamic layer restrictions
   // when there's no room in the specified range
   // See https://github.com/The-OpenROAD-Project/OpenROAD/pull/2893 and
@@ -2438,6 +2556,11 @@ void GlobalRouter::getNetLayerRange(odb::dbNet* db_net,
   max_layer = (is_non_leaf_clock && getMaxLayerForClock() > 0)
                   ? getMaxLayerForClock()
                   : getMaxRoutingLayer();
+  if (const auto band = layer_bands_.find(db_net);
+      band != layer_bands_.end() && band->second.first > 0) {
+    min_layer = band->second.first;
+    max_layer = band->second.second;
+  }
 }
 
 void GlobalRouter::getGridSize(int& x_grids, int& y_grids)
@@ -3291,6 +3414,35 @@ void GlobalRouter::setResAwareNetsPercentage(float percentage)
                   "nets percentage to 0.");
   }
   fastroute_->setResAwareNetsPercentage(percentage);
+}
+
+void GlobalRouter::setIncrementalLayerRule(const IncrementalLayerRule rule)
+{
+  if (use_cugr_ && rule != IncrementalLayerRule::kStock) {
+    logger_->warn(GRT,
+                  314,
+                  "-incremental_layer_rule applies to FastRoute only; CUGR "
+                  "ignores it.");
+  }
+  incremental_layer_rule_ = rule;
+  fastroute_->setIncrementalSlackRule(rule != IncrementalLayerRule::kStock);
+}
+
+void GlobalRouter::setIncrementalLayerRule(const std::string& rule)
+{
+  if (rule == "stock") {
+    setIncrementalLayerRule(IncrementalLayerRule::kStock);
+  } else if (rule == "slack") {
+    setIncrementalLayerRule(IncrementalLayerRule::kSlack);
+  } else if (rule == "keep") {
+    setIncrementalLayerRule(IncrementalLayerRule::kKeep);
+  } else {
+    logger_->error(GRT,
+                   313,
+                   "Unknown incremental layer rule {}; use stock, slack, or "
+                   "keep.",
+                   rule);
+  }
 }
 
 void GlobalRouter::setMacroExtension(int macro_extension)
@@ -7769,6 +7921,8 @@ std::vector<Net*> GlobalRouter::updateDirtyRoutesFastRoute(bool save_guides)
   std::vector<Net*> dirty_nets;
 
   fastroute_->setResistanceAware(resistance_aware_);
+  layer_bands_.clear();
+  layer_band_counts_ = {};
 
   if (!initialized_) {
     initEngineWithExistingRouting();
@@ -7791,6 +7945,7 @@ std::vector<Net*> GlobalRouter::updateDirtyRoutesFastRoute(bool save_guides)
     }
 
     if (dirty_nets.empty()) {
+      layer_bands_.clear();
       return dirty_nets;
     }
 
@@ -7841,6 +7996,7 @@ std::vector<Net*> GlobalRouter::updateDirtyRoutesFastRoute(bool save_guides)
         for (odb::dbNet* db_net : congestion_nets) {
           Net* fr_net = db_net_map_[db_net];
           dirty_nets.push_back(db_net_map_[db_net]);
+          recordLayerBand(fr_net);
           // Release resources on FastRouter
           if (fr_net->areSegmentsRestored()) {
             updateNetResources(fr_net, true);
@@ -7874,6 +8030,7 @@ std::vector<Net*> GlobalRouter::updateDirtyRoutesFastRoute(bool save_guides)
     }
     fastroute_->setCriticalNetsPercentage(old_critical_nets_percentage);
     fastroute_->setCongestionReportIterStep(congestion_report_iter_step_);
+    countLayerBands(dirty_nets);
     // dirty_nets now holds every net rerouted above, the congestion recovery's
     // included. Keep all their guides in lockstep with routes_: an rsz journal
     // restore recovers the routing only of nets whose guide edits it recorded,

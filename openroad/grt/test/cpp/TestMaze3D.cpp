@@ -651,6 +651,28 @@ TEST_F(Maze3DTest, InitialResistanceAwareSkipsNonNegativeSlackAndUnconstrained)
   EXPECT_EQ(router_->totalOverflow(), 0);
 }
 
+TEST_F(Maze3DTest, IncrementalSlackRuleSkipsNonNegativeSlackAndUnconstrained)
+{
+  router_->setIncrementalSlackRule(true);
+  enableResistanceAware();
+  const int uncon_net = addDetourNet("unconstrained", sta::INF);
+  const int pos_net = addDetourNet("pos_slack", 1.0f);
+  const int zero_net = addDetourNet("zero_slack", 0.0f);
+  const int neg_net = addDetourNet("neg_slack", -1.0f);
+  const auto uncon_tree = tree(uncon_net);
+  const auto pos_tree = tree(pos_net);
+  const auto zero_tree = tree(zero_net);
+
+  ASSERT_NO_THROW(Maze3DTestPeer::routeResistanceAware(*router_));
+
+  const std::vector<GPoint3D> direct{{0, 2, 0}, {1, 2, 0}, {2, 2, 0}};
+  expectRoute(uncon_net, uncon_tree.edges[0].route.grids);
+  expectRoute(pos_net, pos_tree.edges[0].route.grids);
+  expectRoute(zero_net, zero_tree.edges[0].route.grids);
+  expectRoute(neg_net, direct);
+  EXPECT_EQ(router_->totalOverflow(), 0);
+}
+
 TEST_F(Maze3DTest, NonResistanceAwareRoutesUnconstrainedNets)
 {
   const int uncon_net = addDetourNet("unconstrained", sta::INF);
