@@ -531,9 +531,10 @@ uint32_t extSpef::getCapNodeId(const char* nodeWord,
       if (_block != nullptr) {
         iterm = dbITerm::getITerm(_block, termId);
         net = iterm->getNet();
-        if (net != nullptr) {
-          *netId = net->getId();
+        if (net == nullptr) {
+          return 0;
         }
+        *netId = net->getId();
         if (_cornerBlock != _block) {
           cornerNet = dbNet::getNet(_cornerBlock, net->getId());
         } else {
@@ -864,9 +865,6 @@ dbNet* extSpef::getDbNet(uint32_t* id, const uint32_t spefId)
       return net;
     }
     runcnt++;
-  }
-  if (net) {
-    return net;
   }
   ii = jj = 0;
   while (netName[ii] != '\0')  // m_map type 2
@@ -1223,6 +1221,17 @@ uint32_t extSpef::collectRefCCap(dbNet* srcNet,
   return 0;
 }
 
+// Add the coupling cap values of the current *CAP line to the net's
+// reference total.
+uint32_t extSpef::addRefCCap()
+{
+  const uint32_t capCnt = _nodeParser->mkWords(_parser->get(3));
+  for (uint32_t i = 0; i < capCnt; i++) {
+    _netCCapTable[i] += scale_factors_.capacitance * _nodeParser->getDouble(i);
+  }
+  return capCnt;
+}
+
 uint32_t extSpef::diffCCap(dbNet* srcNet,
                            const uint32_t srcId,
                            dbNet* tgtNet,
@@ -1289,60 +1298,17 @@ uint32_t extSpef::diffGndCap(dbNet* net,
     double refCap = scale_factors_.capacitance * _nodeParser->getDouble(ii);
     _netGndCapTable[ii] += refCap;
   }
-  return 0;  // TODO - have to get cap from Rseg!
-
-  if (capId <= 0) {
-    return 0;
-  }
-
-  dbCapNode* cap = dbCapNode::getCapNode(_cornerBlock, capId);
-  if (_readAllCorners) {
-    for (uint32_t ii = 0; ii < capCnt; ii++) {
-      double dbCap = cap->getCapacitance(ii);
-
-      if ((dbCap == 0.0) && (_netGndCapTable[ii] == 0.0)) {
-        continue;
-      }
-
-      printDiff(net, dbCap, _netGndCapTable[ii], "gndCapNode", ii, capId);
-    }
-  } else {
-    if ((cap->getCapacitance(_db_ext_corner) != 0.0)
-        || (_netGndCapTable[_in_spef_corner] != 0.0)) {
-      printDiff(net,
-                cap->getCapacitance(_db_ext_corner),
-                _netGndCapTable[_in_spef_corner],
-                "gndCap",
-                _db_ext_corner,
-                capId);
-    }
-  }
-  return capCnt;
-}
-
-bool extSpef::getFirstShape(dbNet* net, dbShape& s)
-{
-  dbWirePath path;
-  dbWirePathShape pshape;
-
-  dbWirePathItr pitr;
-  dbWire* wire = net->getWire();
-
-  bool status = false;
-  for (pitr.begin(wire); pitr.getNextPath(path);) {
-    pitr.getNextShape(pshape);
-    s = pshape.shape;
-    status = true;
-    break;
-  }
-  return status;
+  // TODO: compare against the db cap once it can be read from the RSeg.
+  return 0;
 }
 
 uint32_t extSpef::getNetLW(dbNet* net, uint32_t& w)
 {
   dbShape s;
-  if (!getFirstShape(net, s)) {
+  if (!extMain::getFirstShape(net, s)) {
     logger_->info(RCX, 267, "{} has no shapes!", net->getName().c_str());
+    w = 0;
+    return 0;
   }
   w = s.yMax() - s.yMin();
   const uint32_t len = s.xMax() - s.xMin();
@@ -1422,7 +1388,9 @@ uint32_t extSpef::endNet(dbNet* net, const uint32_t resCnt)
     diffNetRes(net);
   }
 
-  if (!_noCapNumCollapse) {
+  // A diff must not renumber the extracted cap nodes. A calibration is a diff
+  // too (it always sets _diff), so this covers it.
+  if (!_noCapNumCollapse && !_diff) {
     net->collapseInternalCapNum(_capNodeFile);
   }
 
@@ -1957,6 +1925,11 @@ uint32_t extSpef::readDNet(const uint32_t debug)
           netId = 1;
           uint32_t srcId = getCapNodeId(_parser->get(1), nullptr, &netId);
           if (!srcId) {
+            if (_diff) {
+              // A diff resolves no internal node to a db cap node, but the
+              // coupling cap still counts in this net's reference total.
+              addRefCCap();
+            }
             continue;
           }
           if (!_testParsing) {
@@ -1966,6 +1939,9 @@ uint32_t extSpef::readDNet(const uint32_t debug)
           netId = 2;
           uint32_t dstId = getCapNodeId(_parser->get(2), nullptr, &netId);
           if (!dstId) {
+            if (_diff) {
+              addRefCCap();
+            }
             continue;
           }
 
@@ -2030,7 +2006,10 @@ uint32_t extSpef::readDNet(const uint32_t debug)
     if (!(_testParsing || _statsOnly) && _rRun == 1 && !_extracted) {
       _d_corner_net->getCapNodes().reverse();
     }
-    if ((!_testParsing) && (!_statsOnly) && _rRun == 1) {
+    // A diff reads against the extracted db and creates no cc segs, so there is
+    // no read order to restore. A calibration is a diff too (it always sets
+    // _diff).
+    if ((!_testParsing) && (!_statsOnly) && _rRun == 1 && !_diff) {
       _d_corner_net->reverseCCSegs();
     }
 

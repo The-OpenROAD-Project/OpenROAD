@@ -255,30 +255,6 @@ uint32_t extMeasureRC::CalcDiag(uint32_t targetMet,
                     s->_ur,
                     "\t\tCalcDiag-new-flow");
   }
-  bool skip_high_acc = true;
-#ifdef HI_ACC_1
-  if (_dist < 0 && !skip_high_acc) {
-    if (diagDist <= _width && diagDist >= 0 && (int) _width < 10 * _minWidth
-        && _verticalDiag) {
-      verticalCap(_rsegSrcId, rsegId, len1, tgWidth, diagDist, targetMet);
-    } else if (((int) tgWidth > 10 * _minWidth)
-               && ((int) _width > 10 * _minWidth)
-               && (tgWidth >= 2 * diagDist)) {
-      areaCap(_rsegSrcId, rsegId, len1, targetMet);
-    } else if ((int) tgWidth > 2 * _minWidth && tgWidth >= 2 * diagDist) {
-      calcDiagRC(_rsegSrcId, rsegId, len1, 1000000, targetMet);
-    }
-    // TO_OPTIMIZE
-    else if (_diagModel == 2) {
-      if (_verticalDiag) {
-        verticalCap(_rsegSrcId, rsegId, len1, tgWidth, diagDist, targetMet);
-      } else {
-        calcDiagRC(_rsegSrcId, rsegId, len1, tgWidth, diagDist, targetMet);
-      }
-    }
-    return len1;
-  }
-#endif
   int DIAG_MAX_DIST_FORCE = 10000000;
   // int DIAG_MAX_DIST_FORCE= 500;
   if (_diagModel == 2) {

@@ -9,6 +9,7 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -76,12 +77,13 @@ void FlexGridGraph::printExpansion(const FlexWavefrontGrid& currGrid,
       "id {} parent_id {}\n", currGrid.getId(), currGrid.getParentId());
   dump_file_.flush();
 }
-void FlexGridGraph::expand(FlexWavefrontGrid& currGrid,
-                           const frDirEnum& dir,
-                           const FlexMazeIdx& dstMazeIdx1,
-                           const FlexMazeIdx& dstMazeIdx2,
-                           const odb::Point& centerPt,
-                           bool route_with_jumpers)
+std::optional<FlexWavefrontGrid> FlexGridGraph::expand(
+    FlexWavefrontGrid& currGrid,
+    const frDirEnum& dir,
+    const FlexMazeIdx& dstMazeIdx1,
+    const FlexMazeIdx& dstMazeIdx2,
+    const odb::Point& centerPt,
+    bool route_with_jumpers)
 {
   frCost nextEstCost, nextPathCost;
   int gridX = currGrid.x();
@@ -177,25 +179,19 @@ void FlexGridGraph::expand(FlexWavefrontGrid& currGrid,
   // non-buffer enablement is faster for ripup all
   // commit grid prev direction if needed
   auto tailIdx = getTailIdx(nextIdx, nextWavefrontGrid);
+  bool accepted = true;
   if (tailDir != frDirEnum::UNKNOWN) {
     if (getPrevAstarNodeDir(tailIdx) == frDirEnum::UNKNOWN
         || getPrevAstarNodeDir(tailIdx) == tailDir) {
       setPrevAstarNodeDir(tailIdx.x(), tailIdx.y(), tailIdx.z(), tailDir);
-      if (debug_) {
-        nextWavefrontGrid.setId(curr_id_++);
-        nextWavefrontGrid.setParentId(currGrid.getId());
-        printExpansion(nextWavefrontGrid, "Pushing");
-      }
-      wavefront_.push(nextWavefrontGrid);
+    } else {
+      accepted = false;
     }
-  } else {
-    // add to wavefront
-    if (debug_) {
-      nextWavefrontGrid.setId(curr_id_++);
-      nextWavefrontGrid.setParentId(currGrid.getId());
-      printExpansion(nextWavefrontGrid, "Pushing");
-    }
-    wavefront_.push(nextWavefrontGrid);
+  }
+  if (accepted && debug_) {
+    nextWavefrontGrid.setId(curr_id_++);
+    nextWavefrontGrid.setParentId(currGrid.getId());
+    printExpansion(nextWavefrontGrid, "Pushing");
   }
   if (drWorker_->getDRIter() >= debugMazeIter) {
     std::cout << "Creating " << nextWavefrontGrid.x() << " "
@@ -205,24 +201,46 @@ void FlexGridGraph::expand(FlexWavefrontGrid& currGrid,
               << nextWavefrontGrid.getCost() << " g "
               << nextWavefrontGrid.getPathCost() << "\n";
   }
+  if (!accepted) {
+    return std::nullopt;
+  }
+  return nextWavefrontGrid;
 }
 
-void FlexGridGraph::expandWavefront(FlexWavefrontGrid& currGrid,
-                                    const FlexMazeIdx& dstMazeIdx1,
-                                    const FlexMazeIdx& dstMazeIdx2,
-                                    const odb::Point& centerPt,
-                                    bool route_with_jumpers)
+std::optional<FlexWavefrontGrid> FlexGridGraph::expandWavefront(
+    FlexWavefrontGrid& currGrid,
+    const FlexMazeIdx& dstMazeIdx1,
+    const FlexMazeIdx& dstMazeIdx2,
+    const odb::Point& centerPt,
+    bool route_with_jumpers)
 {
+  // The highest-ranked successor so far; the others are queued.
+  std::optional<FlexWavefrontGrid> best;
   for (const auto dir : frDirEnumAll) {
-    if (isExpandable(currGrid, dir)) {
-      expand(currGrid,
-             dir,
-             dstMazeIdx1,
-             dstMazeIdx2,
-             centerPt,
-             route_with_jumpers);
+    if (!isExpandable(currGrid, dir)) {
+      continue;
+    }
+    const std::optional<FlexWavefrontGrid> next = expand(
+        currGrid, dir, dstMazeIdx1, dstMazeIdx2, centerPt, route_with_jumpers);
+    if (!next) {
+      continue;
+    }
+    if (best && *next < *best) {
+      wavefront_.push(*next);
+    } else {
+      if (best) {
+        wavefront_.push(*best);
+      }
+      best = next;
     }
   }
+  // Queuing the best successor would only have it popped next when it
+  // outranks the queue top. On a tie it is queued, so the queue decides.
+  if (best && !wavefront_.empty() && !(wavefront_.top() < *best)) {
+    wavefront_.push(*best);
+    best.reset();
+  }
+  return best;
 }
 
 frCost FlexGridGraph::getEstCost(const FlexMazeIdx& src,
@@ -754,6 +772,19 @@ void FlexGridGraph::traceBackPath(const FlexWavefrontGrid& currGrid,
   }
 }
 
+FlexWavefrontGrid FlexGridGraph::takeNext(
+    std::optional<FlexWavefrontGrid>& bypass)
+{
+  if (bypass) {
+    const FlexWavefrontGrid next = *bypass;
+    bypass.reset();
+    return next;
+  }
+  const FlexWavefrontGrid next = wavefront_.top();
+  wavefront_.pop();
+  return next;
+}
+
 bool FlexGridGraph::search(std::vector<FlexMazeIdx>& connComps,
                            drPin* nextPin,
                            std::vector<FlexMazeIdx>& path,
@@ -824,12 +855,13 @@ bool FlexGridGraph::search(std::vector<FlexMazeIdx>& connComps,
     }
     wavefront_.push(currGrid);
   }
-  while (!wavefront_.empty()) {
-    auto currGrid = wavefront_.top();
+  // The successor to process next when it bypasses the queue.
+  std::optional<FlexWavefrontGrid> bypass;
+  while (bypass || !wavefront_.empty()) {
+    auto currGrid = takeNext(bypass);
     if (debug_) {
       printExpansion(currGrid, "Popping");
     }
-    wavefront_.pop();
     if (getPrevAstarNodeDir({currGrid.x(), currGrid.y(), currGrid.z()})
         != frDirEnum::UNKNOWN) {
       continue;
@@ -848,7 +880,7 @@ bool FlexGridGraph::search(std::vector<FlexMazeIdx>& connComps,
       return true;
     }
     // expand and update wavefront
-    expandWavefront(
+    bypass = expandWavefront(
         currGrid, dstMazeIdx1, dstMazeIdx2, centerPt, route_with_jumpers);
   }
   return false;
