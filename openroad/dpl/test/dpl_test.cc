@@ -1157,14 +1157,12 @@ TEST_F(CheckPlacementTest, CountDRCViolationsEarlyExit)
   odb::dbInst* probe = makeCell("INV_X1", "u_probe", {kCoreX, row1}, placed);
   std::shared_ptr<Padding> padding = std::make_shared<Padding>();
   padding->setPaddingGlobal(GridX{1}, GridX{1});
-  Grid grid;
-  grid.init(&logger_);
+  Grid grid(&logger_);
   grid.setCore(block_->getCoreArea());
   grid.examineRows(block_);
   grid.initGrid(db_.get(), block_, padding, 0, 0);
   PlacementDRC drc(&logger_, &grid, db_->getTech(), padding.get(), true);
-  Network net;
-  net.init(&logger_);
+  Network net(&logger_);
   net.setCore(block_->getCoreArea());
   net.addMaster(master, &grid, &drc);
   net.addNode(anchor);
