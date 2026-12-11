@@ -106,6 +106,7 @@ struct Space
 {
   static constexpr int kD = 3;
   using GeometryType = Geometry;
+  using SceneType = Scene;
   using Uniform = CubeGreens;
   using Layered = LayeredCubeGreens;
 
@@ -143,6 +144,7 @@ struct Plane
 {
   static constexpr int kD = 2;
   using GeometryType = Geometry2D;
+  using SceneType = Scene2D;
   using Uniform = SquareGreens;
   using Layered = LayeredSquareGreens;
 
@@ -265,19 +267,17 @@ class Walker
   };
 
  public:
-  Walker(const typename Frame::GeometryType& geometry,
-         const SpatialIndex<D>& index,
-         const Dielectric<D>& dielectric,
+  Walker(const typename Frame::SceneType& scene,
          const GaussianSurface<D>& gauss,
          const typename Frame::Uniform& greens,
          LayeredTableCache<Layered, D>& tables,
          const double capture,
          const int64_t hop_guard,
          const uint64_t key)
-      : geometry_(geometry),
-        window_(Frame::window(geometry)),
-        index_(index),
-        dielectric_(dielectric),
+      : geometry_(scene.geometry()),
+        window_(Frame::window(scene.geometry())),
+        index_(scene.index()),
+        dielectric_(scene.dielectric()),
         gauss_(gauss),
         greens_(greens),
         tables_(tables),
@@ -756,8 +756,8 @@ const Tables<Layered>& cachedTables(std::map<double, Tables<Layered>>& cache,
 }
 
 // One solve in a frame: the Gaussian surface, the walks and the rounds.
-template <class Frame, class SceneType>
-CapRow solveScene(const SceneType& scene,
+template <class Frame>
+CapRow solveScene(const typename Frame::SceneType& scene,
                   const int master,
                   const SolverOptions& options,
                   const SolveOptions& solve_options,
@@ -791,9 +791,7 @@ CapRow solveScene(const SceneType& scene,
       = options.seed
         ^ (0x9E3779B97F4A7C15ull * (static_cast<uint64_t>(master) + 1));
   auto walker = [&](const GaussianSurface<D>& gauss, const uint64_t k) {
-    return Walker<Frame>(geometry,
-                         scene.index(),
-                         scene.dielectric(),
+    return Walker<Frame>(scene,
                          gauss,
                          greens,
                          tables,
