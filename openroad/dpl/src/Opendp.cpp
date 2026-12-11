@@ -59,10 +59,8 @@ Opendp::Opendp(odb::dbDatabase* db, utl::Logger* logger)
   dummy_cell_->setPlaced(true);
   dummy_cell_->setFixed(true);
   padding_ = std::make_shared<Padding>();
-  grid_ = std::make_unique<Grid>();
-  grid_->init(logger);
-  network_ = std::make_unique<Network>();
-  network_->init(logger);
+  grid_ = std::make_unique<Grid>(logger);
+  network_ = std::make_unique<Network>(logger);
   arch_ = std::make_unique<Architecture>();
 }
 

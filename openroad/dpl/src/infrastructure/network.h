@@ -37,7 +37,7 @@ class PlacementDRC;
 class Network
 {
  public:
-  void init(utl::Logger* logger) { logger_ = logger; }
+  explicit Network(utl::Logger* logger) : logger_(logger) {}
   utl::Logger* getLogger() const { return logger_; }
   void setHasConnectivity(bool has_connectivity)
   {
