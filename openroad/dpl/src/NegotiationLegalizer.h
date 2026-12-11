@@ -281,25 +281,29 @@ class NegotiationLegalizer
   [[nodiscard]] std::vector<int> collectIllegalCells(
       const std::vector<int>& cells) const;
   void diamondRecovery(const std::vector<int>& activeCells);
-  // Why cells were left to the diamond search, for DPL-0704.
-  struct RecoveryDiagnosis
+  // Why a cell was left to the diamond search, for DPL-0706.  Kept per cell
+  // across diamond recoveries, so a cell handed over twice counts once.
+  struct RecoveryNote
   {
-    int stuck{0};
-    int over_fixed{0};             // started over a fixed instance
-    std::string over_fixed_where;  // the hierarchy their owners share
-    std::map<std::string, int> over_fixed_by;  // top-level instance
-    int full_window{0};    // no free run of its width in its window
-    int beyond_window{0};  // placed beyond the negotiation window
-    int max_dx{0};         // sites
-    int max_dy{0};         // rows
+    enum class Result
+    {
+      kAlreadyLegal,  // legal by the time the diamond search reached it
+      kPlaced,
+      kNoSite,
+    };
+    Result last{Result::kAlreadyLegal};  // the last diamond search's result
+    // "in <hierarchy>" or "on <instance>" of the fixed instance it started
+    // on; empty if none.
+    std::string over_fixed;
+    bool no_gap{false};          // no empty gap of its size in its windows
+    bool outside_window{false};  // placed outside the negotiation windows
+    int dx{0};                   // sites from its initial position
+    int dy{0};                   // rows from its initial position
   };
-  void diagnoseStart(const NegCell& cell, RecoveryDiagnosis& diag) const;
-  void diagnoseOverFixed(const std::vector<int>& activeCells,
-                         RecoveryDiagnosis& diag) const;
-  void diagnoseMove(const NegCell& cell, RecoveryDiagnosis& diag) const;
-  void reportRecovery(const RecoveryDiagnosis& diag,
-                      int handed,
-                      int recovered) const;
+  void noteOverFixed(const std::vector<int>& activeCells);
+  // DPL-0706: one report for all diamond recoveries.  Reads final legality,
+  // so call it after the DPL grid is re-synced.
+  void reportRecovery() const;
 
   // Constraint helpers
   [[nodiscard]] bool isValidRow(int rowIdx,
@@ -334,6 +338,11 @@ class NegotiationLegalizer
   [[nodiscard]] SearchWindow buildSearchWindow(const NegCell& cell,
                                                int anchor_x,
                                                int anchor_y) const;
+  // Is there an empty gap of the cell's size in `window` around anchor_x?
+  // The cell's own pixels count as empty.
+  [[nodiscard]] bool hasGap(const NegCell& cell,
+                            const SearchWindow& window,
+                            int anchor_x) const;
 
   // Asymmetric X search bounds around base_x on row target_y. When a macro or
   // the core boundary cuts one side of the symmetric [-site_window,
@@ -448,6 +457,7 @@ class NegotiationLegalizer
   int phase1_iterations_{0};
   int phase2_iterations_{0};
   int diamond_recoveries_{0};
+  std::map<int, RecoveryNote> recovery_notes_;  // by cell index
   Finish finish_{Finish::kNotRun};
 
   // Stuck-cell tallies for the current runNegotiation call. Reset at the

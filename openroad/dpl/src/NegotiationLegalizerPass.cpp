@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <functional>
 #include <limits>
 #include <map>
 #include <ranges>
@@ -1197,15 +1198,31 @@ void NegotiationLegalizer::diamondRecovery(const std::vector<int>& activeCells)
     return;
   }
   ++diamond_recoveries_;
-  RecoveryDiagnosis diag;
-  diagnoseOverFixed(activeCells, diag);
+  noteOverFixed(activeCells);
   for (int idx : activeCells) {
-    if (cells_[idx].fixed || isCellLegal(idx)) {
+    if (cells_[idx].fixed) {
       continue;
     }
+    RecoveryNote& note = recovery_notes_[idx];
+    note.last = RecoveryNote::Result::kAlreadyLegal;
+    if (isCellLegal(idx)) {
+      continue;
+    }
+    note.last = RecoveryNote::Result::kNoSite;
     const NegCell& cell = cells_[idx];
-    ++diag.stuck;
-    diagnoseStart(cell, diag);
+    // The windows negotiation searched: around the initial position and,
+    // once the cell has moved, around its current one.
+    std::vector<std::pair<int, SearchWindow>> windows;
+    windows.emplace_back(cell.init_x,
+                         buildSearchWindow(cell, cell.init_x, cell.init_y));
+    if (cell.x != cell.init_x || cell.y != cell.init_y) {
+      windows.emplace_back(cell.x, buildSearchWindow(cell, cell.x, cell.y));
+    }
+    if (std::ranges::none_of(windows, [&](const auto& w) {
+          return hasGap(cell, w.second, w.first);
+        })) {
+      note.no_gap = true;
+    }
     Node* node = cell.node;
     if (node == nullptr) {
       continue;
@@ -1217,7 +1234,15 @@ void NegotiationLegalizer::diamondRecovery(const std::vector<int>& activeCells)
         = site_finder_.diamondSearch(node, GridX{cell.x}, GridY{cell.y});
     if (pt.pixel) {
       place(idx, pt.x.v, pt.y.v);
-      diagnoseMove(cell, diag);
+      note.last = RecoveryNote::Result::kPlaced;
+      note.outside_window = std::ranges::none_of(windows, [&](const auto& w) {
+        const auto& [anchor_x, window] = w;
+        const int dx = cell.x - anchor_x;
+        return dx >= window.dx_lo && dx <= window.dx_hi
+               && std::ranges::find(window.rows, cell.y) != window.rows.end();
+      });
+      note.dx = std::abs(cell.x - cell.init_x);
+      note.dy = std::abs(cell.y - cell.init_y);
       debugPrint(logger_,
                  utl::DPL,
                  "negotiation",
@@ -1232,16 +1257,7 @@ void NegotiationLegalizer::diamondRecovery(const std::vector<int>& activeCells)
       place(idx, cell.x, cell.y);
     }
   }
-  // Recheck rather than trusting diamondSearch: it only consults the DPL
-  // grid, so a cell it placed can still overuse the negotiation grid.
-  const std::vector<int> still_illegal = collectIllegalCells(activeCells);
-  const int recovered
-      = static_cast<int>(activeCells.size() - still_illegal.size());
-  logger_->report("diamond recovery: recovered {}/{} stuck cells.",
-                  recovered,
-                  activeCells.size());
   resyncAndRefreshLegality();
-  reportRecovery(diag, static_cast<int>(activeCells.size()), recovered);
 }
 
 // ===========================================================================
@@ -1250,61 +1266,55 @@ void NegotiationLegalizer::diamondRecovery(const std::vector<int>& activeCells)
 // the placement is the same with or without it.
 // ===========================================================================
 
-void NegotiationLegalizer::diagnoseStart(const NegCell& cell,
-                                         RecoveryDiagnosis& diag) const
+bool NegotiationLegalizer::hasGap(const NegCell& cell,
+                                  const SearchWindow& window,
+                                  const int anchor_x) const
 {
-  // Is there a free run of the cell's width anywhere in the window around
-  // it?  If not, the area is full and no window of that size can help.
-  const int sw = effectiveSiteWindow(cell);
-  const int rw = effectiveRowCap(cell);
-  bool slot = false;
-  for (int y = std::max(0, cell.y - rw);
-       !slot && y + cell.height <= std::min(grid_h_, cell.y + rw + 1);
-       ++y) {
+  const int x_lo = std::max(0, anchor_x + window.dx_lo);
+  const int x_hi = std::min(grid_w_, anchor_x + window.dx_hi + cell.width);
+  for (const int y : window.rows) {
+    if (y < 0 || y + cell.height > grid_h_) {
+      continue;
+    }
     int run = 0;
-    for (int x = std::max(0, cell.x - sw);
-         x < std::min(grid_w_, cell.x + sw + cell.width);
-         ++x) {
-      bool free = true;
-      for (int dy = 0; dy < cell.height; ++dy) {
-        const NegPixel& p = gridAt(x, y + dy);
-        free = free && p.capacity > 0 && p.usage == 0;
+    for (int x = x_lo; x < x_hi; ++x) {
+      const bool own_x = x >= cell.x && x < cell.x + cell.width;
+      bool empty = true;
+      for (int dy = 0; empty && dy < cell.height; ++dy) {
+        const int gy = y + dy;
+        const bool own = own_x && gy >= cell.y && gy < cell.y + cell.height;
+        const NegPixel& pixel = gridAt(x, gy);
+        empty = pixel.capacity > 0 && pixel.usage == (own ? 1 : 0);
       }
-      run = free ? run + 1 : 0;
+      run = empty ? run + 1 : 0;
       if (run >= cell.width) {
-        slot = true;
-        break;
+        return true;
       }
     }
   }
-  if (!slot) {
-    ++diag.full_window;
-  }
+  return false;
 }
 
-// Did global placement put the cells over fixed instances?  Name the
-// instance's hierarchy, where a generator or a hard block shows up.  The
-// grid's pixels do not name fixed cells here, and the cells' grid
-// coordinates are not all taken from the same origin, so this compares
-// the database's boxes: a stuck cell where global placement left it (its
-// position is written back only at the end) against the fixed cells on
-// the rows it spans, collected in one pass.
-void NegotiationLegalizer::diagnoseOverFixed(
-    const std::vector<int>& activeCells,
-    RecoveryDiagnosis& diag) const
+// Did global placement put the cells over fixed instances?  The grid's
+// pixels do not name fixed cells here, and the cells' grid coordinates are
+// not all taken from the same origin, so this compares the database's
+// boxes: a stuck cell where global placement left it (its position is
+// written back only at the end) against the fixed cells on the rows it
+// spans, collected in one pass.
+void NegotiationLegalizer::noteOverFixed(const std::vector<int>& activeCells)
 {
   odb::dbBlock* block = db_->getChip()->getBlock();
   odb::dbRow* first_row = *block->getRows().begin();
   const int row_h = first_row->getSite()->getHeight();
-  std::vector<odb::Rect> stuck;
+  std::vector<int> stuck;
   std::unordered_map<int, std::vector<const NegCell*>> fixed_by_row;
   for (int idx : activeCells) {
     const NegCell& cell = cells_[idx];
     if (cell.fixed || isCellLegal(idx) || cell.db_inst == nullptr) {
       continue;
     }
+    stuck.push_back(idx);
     const odb::Rect box = cell.db_inst->getBBox()->getBox();
-    stuck.push_back(box);
     for (int r = box.yMin() / row_h; r <= (box.yMax() - 1) / row_h; ++r) {
       fixed_by_row.try_emplace(r);
     }
@@ -1324,15 +1334,14 @@ void NegotiationLegalizer::diagnoseOverFixed(
       }
     }
   }
-  for (const odb::Rect& box : stuck) {
+  for (const int idx : stuck) {
+    const odb::Rect box = cells_[idx].db_inst->getBBox()->getBox();
     const NegCell* owner = nullptr;
     for (int r = box.yMin() / row_h;
          owner == nullptr && r <= (box.yMax() - 1) / row_h;
          ++r) {
       for (const NegCell* f : fixed_by_row[r]) {
-        const odb::Rect fb = f->db_inst->getBBox()->getBox();
-        if (fb.xMin() < box.xMax() && box.xMin() < fb.xMax()
-            && fb.yMin() < box.yMax() && box.yMin() < fb.yMax()) {
+        if (f->db_inst->getBBox()->getBox().overlaps(box)) {
           owner = f;
           break;
         }
@@ -1341,123 +1350,118 @@ void NegotiationLegalizer::diagnoseOverFixed(
     if (owner == nullptr) {
       continue;
     }
-    ++diag.over_fixed;
-    // the owner's hierarchy, cut to what all owners share below
-    // Flattened netlists separate the levels with '.', hierarchical ones
-    // with '/'.
+    // Group by the owner's parent hierarchy, so a generator's tiles show as
+    // one line; a top-level instance is its own group.  Flattened netlists
+    // separate the levels with '.', hierarchical ones with '/'.
     const std::string name = owner->db_inst->getName();
-    const size_t dot = name.find_last_of("./");
-    const std::string where = dot == std::string::npos
-                                  ? owner->db_inst->getMaster()->getName()
-                                  : name.substr(0, dot);
-    if (diag.over_fixed == 1) {
-      diag.over_fixed_where = where;
-    } else {
-      // keep the leading hierarchy levels both share
-      std::string& common = diag.over_fixed_where;
-      size_t keep = 0;
-      size_t i = 0;
-      while (i <= common.size() && i <= where.size()) {
-        const bool end_c
-            = i == common.size() || common[i] == '.' || common[i] == '/';
-        const bool end_w
-            = i == where.size() || where[i] == '.' || where[i] == '/';
-        if (end_c && end_w) {
-          keep = i;  // a whole level matches up to here
-          if (i == common.size() || i == where.size()) {
-            break;
-          }
-        } else if (end_c != end_w || common[i] != where[i]) {
-          break;
-        }
-        ++i;
-      }
-      common.resize(keep);
-    }
-    ++diag.over_fixed_by[name.substr(0, name.find_first_of("./"))];
+    const size_t sep = name.find_last_of("./");
+    recovery_notes_[idx].over_fixed
+        = sep == std::string::npos ? "on " + name : "in " + name.substr(0, sep);
   }
 }
 
-void NegotiationLegalizer::diagnoseMove(const NegCell& cell,
-                                        RecoveryDiagnosis& diag) const
+void NegotiationLegalizer::reportRecovery() const
 {
-  const int dx = std::abs(cell.x - cell.init_x);
-  const int dy = std::abs(cell.y - cell.init_y);
-  if (dx > effectiveSiteWindow(cell) || dy > effectiveRowCap(cell)) {
-    ++diag.beyond_window;
-    diag.max_dx = std::max(diag.max_dx, dx);
-    diag.max_dy = std::max(diag.max_dy, dy);
-  }
-}
-
-void NegotiationLegalizer::reportRecovery(const RecoveryDiagnosis& diag,
-                                          int handed,
-                                          int recovered) const
-{
-  if (diag.stuck == 0) {
+  if (recovery_notes_.empty()) {
     return;
   }
-  const double dbu = db_->getTech()->getDbUnitsPerMicron();
-  std::string advice;
-  if (diag.over_fixed > 0) {
-    // where: the hierarchy all their fixed instances share, else the
-    // top-level instance most of them are in
-    std::string where = diag.over_fixed_where;
-    int count = diag.over_fixed;
-    if (where.empty()) {
-      const auto top = std::ranges::max_element(
-          diag.over_fixed_by,
-          [](const auto& a, const auto& b) { return a.second < b.second; });
-      where = top->first;
-      count = top->second;
+  int placed = 0;
+  int freed = 0;
+  int left = 0;
+  int over_fixed = 0;
+  int no_gap = 0;
+  int outside = 0;
+  int no_site = 0;
+  int max_dx = 0;
+  int max_dy = 0;
+  std::map<std::string, int> by_fixed;
+  for (const auto& [idx, note] : recovery_notes_) {
+    if (!note.over_fixed.empty()) {
+      ++over_fixed;
+      ++by_fixed[note.over_fixed];
     }
-    advice += fmt::format(
-        "\n  Started over fixed instances: {} of the {}, {} of them over {}. "
-        "Global placement put them where there are no free sites; keep it "
-        "out of {} (a placement blockage) or leave free rows beside it.",
-        diag.over_fixed,
-        handed,
-        count,
-        where,
-        where);
+    if (note.no_gap) {
+      ++no_gap;
+    }
+    if (!isCellLegal(idx)) {
+      ++left;
+      if (note.last == RecoveryNote::Result::kNoSite) {
+        ++no_site;
+      }
+    } else if (note.last == RecoveryNote::Result::kPlaced) {
+      ++placed;
+      if (note.outside_window) {
+        ++outside;
+        max_dx = std::max(max_dx, note.dx);
+        max_dy = std::max(max_dy, note.dy);
+      }
+    } else {
+      ++freed;
+    }
   }
-  if (diag.full_window > 0) {
-    advice += fmt::format(
-        "\n  No free run of their width anywhere in the window around "
-        "them: {}. The area is full; give it room (fewer cells there, a "
-        "lower placement density, pins spread wider) rather than a wider "
-        "window.",
-        diag.full_window);
+
+  std::string text = fmt::format(
+      "Diamond search took {} cells negotiation could not legalize: {} "
+      "placed by it, {} became legal without it, {} still illegal.",
+      recovery_notes_.size(),
+      placed,
+      freed,
+      left);
+  if (over_fixed + no_gap + outside > 0) {
+    text += "\n  Why negotiation got stuck (a cell can have several reasons):";
   }
-  if (diag.beyond_window > 0) {
-    advice += fmt::format(
-        "\n  Placed beyond the negotiation window: {}, up to {} sites "
-        "({:.2f} um) and {} rows away; -site_search_window {} "
-        "-row_search_window {} would let negotiation reach them.",
-        diag.beyond_window,
-        diag.max_dx,
-        diag.max_dx * site_width_ / dbu,
-        diag.max_dy,
-        std::max(diag.max_dx, options_.site_search_window),
-        std::max(diag.max_dy, options_.row_search_window));
+  if (over_fixed > 0) {
+    text += fmt::format(
+        "\n    {} started on top of fixed instances (no sites there).",
+        over_fixed);
   }
-  const int left = diag.stuck - recovered;
-  if (left > 0) {
-    advice += fmt::format(
-        "\n  No free site within the maximum displacement, +/-{} sites "
-        "and +/-{} rows (-max_displacement): {}.",
+  if (no_gap > 0) {
+    text += fmt::format(
+        "\n    {} had no empty gap as wide as the cell in the search window "
+        "(+/-{} sites, +/-{} rows).",
+        no_gap,
+        options_.site_search_window,
+        options_.row_search_window);
+  }
+  if (outside > 0) {
+    const double dbu = db_->getTech()->getDbUnitsPerMicron();
+    text += fmt::format(
+        "\n    {} had a legal spot only outside the search window (up to {} "
+        "sites / {:.2f} um, {} rows away; -site_search_window {} "
+        "-row_search_window {} reaches them).",
+        outside,
+        max_dx,
+        max_dx * site_width_ / dbu,
+        max_dy,
+        std::max(max_dx, options_.site_search_window),
+        std::max(max_dy, options_.row_search_window));
+  }
+  if (no_site > 0) {
+    text += fmt::format(
+        "\n  Why the diamond search failed:"
+        "\n    {} had no legal site within -max_displacement (+/-{} sites, "
+        "+/-{} rows).",
+        no_site,
         options_.max_displacement_x,
-        options_.max_displacement_y,
-        left);
+        options_.max_displacement_y);
   }
-  logger_->info(utl::DPL,
-                706,
-                "Negotiation left {} cells to the diamond search; still "
-                "illegal when it reached them: {}; placed: {}.{}",
-                handed,
-                diag.stuck,
-                recovered,
-                advice);
+  if (!by_fixed.empty()) {
+    std::vector<std::pair<std::string, int>> groups(by_fixed.begin(),
+                                                    by_fixed.end());
+    std::ranges::stable_sort(
+        groups, std::ranges::greater{}, &std::pair<std::string, int>::second);
+    // Cap the list like DPL-0705's.
+    constexpr size_t kMaxGroupsReported = 10;
+    text += "\n  Fixed instances they started on:";
+    for (size_t i = 0; i < std::min(groups.size(), kMaxGroupsReported); ++i) {
+      text += fmt::format("\n    {} {}", groups[i].second, groups[i].first);
+    }
+    if (groups.size() > kMaxGroupsReported) {
+      text += fmt::format("\n    ... and {} more",
+                          groups.size() - kMaxGroupsReported);
+    }
+  }
+  logger_->info(utl::DPL, 706, "{}", text);
 }
 
 }  // namespace dpl
