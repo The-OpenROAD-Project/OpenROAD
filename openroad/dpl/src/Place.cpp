@@ -7,11 +7,15 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <memory>
+#include <queue>
 #include <random>
 #include <set>
 #include <string>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "LegalSiteFinder.h"
@@ -1153,36 +1157,87 @@ GridPt Opendp::legalGridPt(const Node* cell, const DbuPt& pt) const
   return GridPt(grid_->gridX(legal.x), grid_->gridSnapDownY(legal.y));
 }
 
+const Node* Opendp::overlappingBlock(const Node* cell, const DbuPt& pt) const
+{
+  const odb::Rect bbox(pt.x.v,
+                       pt.y.v,
+                       pt.x.v + cell->getWidth().v,
+                       pt.y.v + cell->getHeight().v);
+  const GridRect grid_box = grid_->gridCovering(bbox);
+  for (GridY y = grid_box.ylo; y < grid_box.yhi; ++y) {
+    for (GridX x = grid_box.xlo; x < grid_box.xhi; ++x) {
+      const Pixel* pixel = grid_->gridPixel(x, y);
+      if (pixel && pixel->cell && pixel->cell->isBlock()) {
+        return pixel->cell;
+      }
+    }
+  }
+  return nullptr;
+}
+
 DbuPt Opendp::nearestBlockEdge(const Node* cell,
                                const DbuPt& legal_pt,
-                               const odb::Rect& block_bbox) const
+                               const Node* block) const
 {
-  const DbuX legal_x = legal_pt.x;
-  const DbuY legal_y = legal_pt.y;
+  struct Candidate
+  {
+    int64_t dist;
+    DbuPt pt;
+    bool operator>(const Candidate& other) const { return dist > other.dist; }
+  };
 
-  const DbuX x_min_dist = abs(legal_x - block_bbox.xMin());
-  const DbuX x_max_dist
-      = abs(DbuX{block_bbox.xMax()} - (legal_x + cell->getWidth()));
-  const DbuY y_min_dist = abs(legal_y - block_bbox.yMin());
-  const DbuY y_max_dist
-      = abs(DbuY{block_bbox.yMax()} - (legal_y + cell->getHeight()));
+  std::priority_queue<Candidate, std::vector<Candidate>, std::greater<>>
+      candidates;
+  std::unordered_set<const Node*> visited_blocks;
+  visited_blocks.insert(block);
 
-  const int min_dist
-      = std::min({x_min_dist.v, x_max_dist.v, y_min_dist.v, y_max_dist.v});
+  const DbuX site_width = grid_->getSiteWidth();
+  const GridY row_count = grid_->getRowCount();
 
-  if (min_dist == x_min_dist) {  // left of block
-    return legalPt(cell,
-                   {DbuX{block_bbox.xMin()} - cell->getWidth(), legal_pt.y});
+  auto push_block_edges = [&](const odb::Rect& rect, const DbuPt& ref_pt) {
+    // Snap macro bounds outward to match Grid::gridCovering so legalPt does
+    // not round non-grid-aligned edges back onto macro-covered pixels.
+    const DbuX left_x = gridToDbu(grid_->gridX(DbuX{rect.xMin()}), site_width)
+                        - cell->getWidth();
+    const DbuX right_x
+        = gridToDbu(grid_->gridEndX(DbuX{rect.xMax()}), site_width);
+    const DbuY below_y
+        = grid_->gridYToDbu(grid_->gridSnapDownY(DbuY{rect.yMin()}))
+          - cell->getHeight();
+    const DbuY above_y = grid_->gridYToDbu(
+        std::min(grid_->gridEndY(DbuY{rect.yMax()}), row_count));
+
+    const DbuPt edges[4] = {
+        legalPt(cell, {left_x, ref_pt.y}),
+        legalPt(cell, {right_x, ref_pt.y}),
+        legalPt(cell, {ref_pt.x, below_y}),
+        legalPt(cell, {ref_pt.x, above_y}),
+    };
+    for (const DbuPt& edge_pt : edges) {
+      const int64_t dist
+          = std::abs(static_cast<int64_t>(edge_pt.x.v) - legal_pt.x.v)
+            + std::abs(static_cast<int64_t>(edge_pt.y.v) - legal_pt.y.v);
+      candidates.push({.dist = dist, .pt = edge_pt});
+    }
+  };
+
+  push_block_edges(block->getBBox(), legal_pt);
+  const DbuPt fallback = candidates.top().pt;
+
+  while (!candidates.empty()) {
+    const DbuPt cand = candidates.top().pt;
+    candidates.pop();
+
+    const Node* hit = overlappingBlock(cell, cand);
+    if (hit == nullptr) {
+      return cand;
+    }
+    if (visited_blocks.insert(hit).second) {
+      push_block_edges(hit->getBBox(), cand);
+    }
   }
-  if (min_dist == x_max_dist) {  // right of block
-    return legalPt(cell, {DbuX{block_bbox.xMax()}, legal_pt.y});
-  }
-  if (min_dist == y_min_dist) {  // below block
-    return legalPt(cell,
-                   {legal_pt.x, DbuY{block_bbox.yMin() - cell->getHeight().v}});
-  }
-  // above block
-  return legalPt(cell, {legal_pt.x, DbuY{block_bbox.yMax()}});
+
+  return fallback;
 }
 
 // Find the nearest valid site left/right/above/below, if any.
@@ -1263,33 +1318,8 @@ DbuPt Opendp::pointOffMacro(const Node& cell)
 {
   // Get cell position
   const DbuPt init = initialLocation(&cell, false);
-  const odb::Rect bbox(init.x.v,
-                       init.y.v,
-                       init.x.v + cell.getWidth().v,
-                       init.y.v + cell.getHeight().v);
-
-  const GridRect grid_box = grid_->gridCovering(bbox);
-
-  Pixel* pixel1 = grid_->gridPixel(grid_box.xlo, grid_box.ylo);
-  Pixel* pixel2 = grid_->gridPixel(grid_box.xhi, grid_box.ylo);
-  Pixel* pixel3 = grid_->gridPixel(grid_box.xlo, grid_box.yhi);
-  Pixel* pixel4 = grid_->gridPixel(grid_box.xhi, grid_box.yhi);
-
-  Node* block = nullptr;
-  if (pixel1 && pixel1->cell && pixel1->cell->isBlock()) {
-    block = pixel1->cell;
-  } else if (pixel2 && pixel2->cell && pixel2->cell->isBlock()) {
-    block = pixel2->cell;
-  } else if (pixel3 && pixel3->cell && pixel3->cell->isBlock()) {
-    block = pixel3->cell;
-  } else if (pixel4 && pixel4->cell && pixel4->cell->isBlock()) {
-    block = pixel4->cell;
-  }
-
-  if (block && block->isBlock()) {
-    // Get new legal position
-    const odb::Rect block_bbox = block->getBBox();
-    return nearestBlockEdge(&cell, init, block_bbox);
+  if (const Node* block = overlappingBlock(&cell, init)) {
+    return nearestBlockEdge(&cell, init, block);
   }
   return init;
 }
@@ -1377,7 +1407,7 @@ DbuPt Opendp::legalPt(const Node* cell, const bool padded) const
           && legal_pt.x <= block_bbox.xMax()
           && (legal_pt.y + cell->getHeight()) >= block_bbox.yMin()
           && legal_pt.y <= block_bbox.yMax()) {
-        legal_pt = nearestBlockEdge(cell, legal_pt, block_bbox);
+        legal_pt = nearestBlockEdge(cell, legal_pt, block);
       }
     }
   }
