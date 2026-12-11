@@ -38,7 +38,8 @@ namespace gtl = boost::polygon;
 
 namespace odb {
 class dbDatabase;
-}
+class InstOutlines;
+}  // namespace odb
 
 namespace dst {
 class Distributed;
@@ -803,8 +804,9 @@ class FlexPA
    * edge than another pin of the same term gets no preferred access point.
    *
    * @param inst pad or macro instance
+   * @param outlines cache of instance outlines
    */
-  void setEdgePrefAccessPoints(frInst* inst);
+  void setEdgePrefAccessPoints(frInst* inst, odb::InstOutlines& outlines);
 
   /**
    * @brief generates valid access patterns for the unique inst, considers both

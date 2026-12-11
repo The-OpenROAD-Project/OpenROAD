@@ -36,6 +36,7 @@ class dbTech;
 class dbBlock;
 class dbDatabase;
 class dbTechLayer;
+class InstOutlines;
 }  // namespace odb
 
 namespace stt {
@@ -647,6 +648,8 @@ class GlobalRouter
   odb::PtrMap<odb::dbNet, int64_t> initial_steiner_wl_;
 
   odb::PtrMap<odb::dbNet, Net*> db_net_map_;
+  // Caches pad and macro outlines for the edges of their pins.
+  std::unique_ptr<odb::InstOutlines> inst_outlines_;
   Grid* grid_;
   std::map<int, odb::dbTechLayer*> routing_layers_;
   std::vector<RoutingTracks> routing_tracks_;

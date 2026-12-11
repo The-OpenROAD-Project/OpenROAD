@@ -1,0 +1,30 @@
+VERSION 5.8 ;
+DIVIDERCHAR "/" ;
+BUSBITCHARS "[]" ;
+DESIGN rectilinear_macro_pin_edge ;
+UNITS DISTANCE MICRONS 2000 ;
+DIEAREA ( 0 0 ) ( 360000 360000 ) ;
+# Notch edges lie on gcell boundaries; blk_r's notch faces south and west.
+COMPONENTS 10 ;
+- blk L_BLOCK + FIXED ( 17000 17000 ) N ;
+- blk_r L_BLOCK + FIXED ( 222100 222100 ) S ;
+- buf1 BUF_X1 + PLACED ( 97000 64000 ) N ;
+- buf2 BUF_X1 + PLACED ( 117000 64000 ) N ;
+- buf3 BUF_X1 + PLACED ( 64000 97000 ) N ;
+- buf4 BUF_X1 + PLACED ( 64000 117000 ) N ;
+- buf5 BUF_X1 + PLACED ( 262100 294000 ) N ;
+- buf6 BUF_X1 + PLACED ( 242100 294000 ) N ;
+- buf7 BUF_X1 + PLACED ( 294000 262100 ) N ;
+- buf8 BUF_X1 + PLACED ( 294000 242100 ) N ;
+END COMPONENTS
+NETS 8 ;
+- net1 ( blk n_short ) ( buf1 Z ) + USE SIGNAL ;
+- net2 ( blk n_long ) ( buf2 Z ) + USE SIGNAL ;
+- net3 ( blk e_short ) ( buf3 Z ) + USE SIGNAL ;
+- net4 ( blk e_long ) ( buf4 Z ) + USE SIGNAL ;
+- net5 ( blk_r n_short ) ( buf5 Z ) + USE SIGNAL ;
+- net6 ( blk_r n_long ) ( buf6 Z ) + USE SIGNAL ;
+- net7 ( blk_r e_short ) ( buf7 Z ) + USE SIGNAL ;
+- net8 ( blk_r e_long ) ( buf8 Z ) + USE SIGNAL ;
+END NETS
+END DESIGN

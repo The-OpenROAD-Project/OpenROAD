@@ -344,6 +344,7 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/odb/src/pinGeometry",
         "//openroad/tst:db_fixture",
+        "//openroad/tst:physical_builder",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
