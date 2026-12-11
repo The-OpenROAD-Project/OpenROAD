@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <memory>
 #include <random>
 #include <set>
@@ -89,6 +90,8 @@ class MBFFTestPeer
   {
     uut->KMeansDecomp(flops, max_sz, pointsets);
   }
+
+  static const auto& TraySizes(const MBFF* m) { return m->tray_sizes_used_; }
 };
 
 namespace {
@@ -497,6 +500,62 @@ TEST_F(MBFFTestFixture, RunDoesNotProduceUnderfilledTrays)
   }
   EXPECT_EQ(two_bit_count, 1);
   EXPECT_EQ(single_bit_count, 1);
+}
+
+TEST_F(MBFFTestFixture, RunParallelMultiChunkDeterministicAndRaceFree)
+{
+  struct Env : MBFFTestFixture
+  {
+    auto RunCase(const int threads)
+    {
+      SetUp();
+      for (int c = 0; c < 2; ++c) {
+        odb::dbNet* clk = odb::dbNet::create(block_, c == 0 ? "clk0" : "clk1");
+        clk->setSigType(odb::dbSigType::CLOCK);
+        for (int i = 0; i < 8; ++i) {
+          odb::dbInst* ff = CreateTmpCell("ff_par", "test0", "DFF");
+          ff->setLocation(i * 1000, c * 4000);
+          ff->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+          ff->findITerm("CP")->connect(clk);
+          for (const char* pin : {"D", "Q", "SE", "SI"}) {
+            ff->findITerm(pin)->connect(odb::dbNet::create(
+                block_, absl::StrCat(pin, c, "_", i).c_str()));
+          }
+        }
+      }
+      sta_->postReadDef(block_);
+      MBFF mbff(getDb(),
+                getSta(),
+                logger_,
+                resizer_.get(),
+                threads,
+                20,
+                0,
+                false,
+                std::make_unique<GraphicsNone>());
+      mbff.Run(4, 40.0f, 0.0f, 1.0f);
+      std::map<std::string, std::string> state;
+      for (odb::dbInst* inst : block_->getInsts()) {
+        const odb::Point p = inst->getLocation();
+        std::string& d = state[inst->getName()];
+        d = absl::StrCat(inst->getMaster()->getName(), "@", p.x(), ",", p.y());
+        for (odb::dbITerm* it : inst->getITerms()) {
+          if (odb::dbNet* n = it->getNet()) {
+            d += absl::StrCat(
+                ";", it->getMTerm()->getName(), "=", n->getName());
+          }
+        }
+      }
+      return std::make_pair(MBFFTestPeer::TraySizes(&mbff), std::move(state));
+    }
+    void TestBody() override {}
+  };
+  const auto ref = Env().RunCase(1);
+  EXPECT_EQ(ref.first, (std::map<int, int>{{2, 8}}));
+  EXPECT_EQ(ref.second.size(), 8);
+  for (const int threads : {8, 16, 8}) {
+    EXPECT_EQ(Env().RunCase(threads), ref) << "threads=" << threads;
+  }
 }
 
 // cluster_flops on asap7 single-bit flops (DFFHQNx1: D, CLK, QN), run through
