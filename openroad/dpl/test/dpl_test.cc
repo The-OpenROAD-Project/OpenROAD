@@ -1259,8 +1259,7 @@ class SmallDisplacementHopelessTest : public tst::Nangate45Fixture
 
   void checkValidSitesReachable(const int max_disp_x, const int max_disp_y)
   {
-    Grid grid;
-    grid.init(&logger_);
+    Grid grid(&logger_);
     grid.setCore(block_->getCoreArea());
     grid.examineRows(block_);
     grid.initGrid(db_.get(), block_, /*padding=*/{}, max_disp_x, max_disp_y);
