@@ -2,6 +2,8 @@
 // Copyright (c) 2020-2025, The OpenROAD Authors
 
 %{
+#include <sstream>
+
 #include "ord/OpenRoad.hh"
 #include "gpl/Replace.h"
 #include "odb/db.h"
@@ -109,6 +111,17 @@ static gpl::PlaceOptions getOptions(
       options.uniformTargetDensityMode = true;
     } else {
       options.density = std::stof(it->second);
+    }
+  }
+  // global_placement has already resolved the net names to dbNet ids.
+  if (auto it = keys.find("-custom_net_weights"); it != keys.end()) {
+    odb::dbBlock* block = ord::getOpenRoad()->getDb()->getChip()->getBlock();
+    std::istringstream stream(it->second);
+    int id;
+    float weight;
+    while (stream >> id >> weight) {
+      options.customNetWeights.emplace_back(odb::dbNet::getNet(block, id),
+                                            weight);
     }
   }
   if (auto it = keys.find("-bin_grid_count"); it != keys.end()) {

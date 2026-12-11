@@ -15,6 +15,7 @@ TESTS = [
 PASSFAIL_TESTS = [
     "cluster_flops01",
     "congestion_inflation_default",
+    "custom_net_weights",
     "options01",
     "timing_options01",
     "place_ios_rd",

@@ -49,7 +49,8 @@ sta::define_cmd_args "global_placement" {\
     [-perturb_dist perturb_dist]\
     [-enable_routing_congestion]\
     [-power_driven_net_weight power_driven_net_weight]\
-    [-power_driven_clock_leaf_overflow power_driven_clock_leaf_overflow]
+    [-power_driven_clock_leaf_overflow power_driven_clock_leaf_overflow]\
+    [-custom_net_weights custom_net_weights]
 }
 
 proc global_placement { args } {
@@ -79,7 +80,8 @@ proc global_placement { args } {
       -perturb_dist \
       -pad_left -pad_right \
       -power_driven_net_weight \
-      -power_driven_clock_leaf_overflow} \
+      -power_driven_clock_leaf_overflow \
+      -custom_net_weights} \
     flags {-skip_initial_place \
       -force_center_initial_place \
       -skip_nesterov_place \
@@ -97,6 +99,25 @@ proc global_placement { args } {
       -enable_routing_congestion}
 
   sta::check_argc_eq0 "global_placement" $args
+
+  # The C++ side gets dbNet ids, so net names need no quoting there.
+  if { [info exists keys(-custom_net_weights)] } {
+    set net_weights $keys(-custom_net_weights)
+    if { [llength $net_weights] % 2 != 0 } {
+      utl::error GPL 437 "-custom_net_weights needs a list of net name and weight pairs."
+    }
+    set block [ord::get_db_block]
+    set id_weights {}
+    foreach {net_name weight} $net_weights {
+      set net [$block findNet $net_name]
+      if { $net == "NULL" } {
+        utl::error GPL 436 "-custom_net_weights: net $net_name not found."
+      }
+      sta::check_positive_float "-custom_net_weights" $weight
+      lappend id_weights [$net getId] $weight
+    }
+    set keys(-custom_net_weights) $id_weights
+  }
 
   if { [info exists flags(-place_ios)] } {
     if { [info exists flags(-skip_io)] } {
