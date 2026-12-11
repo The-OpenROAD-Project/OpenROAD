@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <bitset>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>

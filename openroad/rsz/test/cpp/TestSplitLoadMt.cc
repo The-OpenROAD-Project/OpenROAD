@@ -4,7 +4,13 @@
 // SplitLoadMt: the split prepareInputs() chooses, the candidate generate()
 // wraps around it, and the loads apply() moves.
 
+#include <cstddef>
+#include <string>
+
+#include "OptimizationPolicyConfig.hh"
+#include "OptimizerTypes.hh"
 #include "TestResizerMtFixture.hh"
+#include "gtest/gtest.h"
 
 namespace rsz {
 

@@ -53,6 +53,7 @@
 #include "sta/Transition.hh"
 #include "sta/Units.hh"
 #include "staGuiInterface.h"
+#include "web/core.h"
 
 Q_DECLARE_METATYPE(sta::Scene*);
 

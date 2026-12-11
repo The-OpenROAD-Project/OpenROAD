@@ -10,6 +10,7 @@
 // and the complex-stacked-via path they interact with.
 
 #include <algorithm>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <set>

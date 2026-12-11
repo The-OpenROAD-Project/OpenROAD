@@ -67,6 +67,7 @@
 #include "utl/Logger.h"
 #include "utl/Progress.h"
 #include "utl/algorithms.h"
+#include "web/core.h"
 #include "web/heatMap.h"
 
 // must be loaded in global namespace

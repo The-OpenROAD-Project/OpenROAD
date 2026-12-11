@@ -40,6 +40,7 @@
 #include "renderThread.h"
 #include "ruler.h"
 #include "search.h"
+#include "web/core.h"
 
 namespace utl {
 class Logger;

@@ -19,6 +19,7 @@
 #include "odb/db.h"
 #include "odb/geom.h"
 #include "options.h"
+#include "web/core.h"
 
 namespace web {
 class Options;

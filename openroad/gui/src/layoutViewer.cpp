@@ -61,6 +61,7 @@
 #include "search.h"
 #include "utl/Logger.h"
 #include "utl/timer.h"
+#include "web/core.h"
 
 // Qt's coordinate system is defined with the origin at the UPPER-left
 // and y values increase as you move DOWN the screen.  All EDA tools

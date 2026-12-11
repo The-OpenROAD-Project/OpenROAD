@@ -16,6 +16,7 @@
 #include "PowerModel.hh"
 #include "SequentialTimingEstimator.hh"
 #include "TestResizerMtFixture.hh"
+#include "gtest/gtest.h"
 #include "rsz/Resizer.hh"
 #include "sta/PowerClass.hh"
 

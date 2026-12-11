@@ -6,10 +6,18 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <limits>
+#include <memory>
+#include <optional>
 #include <stdexcept>
+#include <string>
+#include <utility>
 
+#include "OptimizerTypes.hh"
 #include "TestResizerMtFixture.hh"
+#include "gtest/gtest.h"
+#include "rsz/Resizer.hh"
 // The fixture header must come first; see its comment.
 #include "sta/PocvMode.hh"
 

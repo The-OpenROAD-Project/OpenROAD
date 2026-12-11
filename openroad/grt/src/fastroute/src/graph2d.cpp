@@ -4,6 +4,7 @@
 #include "Graph2D.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>

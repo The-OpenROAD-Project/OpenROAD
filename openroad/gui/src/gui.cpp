@@ -52,6 +52,7 @@
 #include "utl/Logger.h"
 #include "utl/decode.h"
 #include "utl/exception.h"
+#include "web/core.h"
 #include "web/descriptor_registry.h"
 
 extern int cmd_argc;

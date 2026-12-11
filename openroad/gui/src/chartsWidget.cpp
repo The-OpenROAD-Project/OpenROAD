@@ -37,6 +37,7 @@
 #include "staGuiInterface.h"
 #include "utl/Logger.h"
 #include "utl/histogram.h"
+#include "web/core.h"
 
 namespace gui {
 

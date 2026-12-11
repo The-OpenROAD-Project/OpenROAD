@@ -2,8 +2,10 @@
 // Copyright (c) 2026-2026, The OpenROAD Authors
 
 #include <cmath>
+#include <cstddef>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 

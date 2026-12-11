@@ -4,10 +4,20 @@
 // PARALLEL_EVAL policy: presets, batch control, stop rules, selection
 // and cone weights.
 
+#include <array>
+#include <cstddef>
+#include <functional>
 #include <limits>
+#include <memory>
+#include <optional>
+#include <string>
 #include <utility>
 
+#include "OptimizationPolicyConfig.hh"
+#include "OptimizerTypes.hh"
 #include "TestResizerMtFixture.hh"
+#include "gtest/gtest.h"
+#include "rsz/Resizer.hh"
 #include "sta/ExceptionPath.hh"
 #include "sta/Transition.hh"
 

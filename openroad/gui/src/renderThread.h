@@ -23,6 +23,7 @@
 #include "odb/geom.h"
 #include "ruler.h"
 #include "utl/Logger.h"
+#include "web/core.h"
 
 namespace gui {
 

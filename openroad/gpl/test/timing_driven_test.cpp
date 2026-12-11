@@ -29,6 +29,7 @@
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
+#include "odb/geom.h"
 #include "odb/util.h"
 #include "sta/Clock.hh"
 #include "sta/MinMax.hh"

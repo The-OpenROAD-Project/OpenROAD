@@ -3,7 +3,11 @@
 
 // RepairTargetCollector endpoint scans and chunked target collection.
 
+#include <cstddef>
+#include <functional>
+
 #include "TestResizerMtFixture.hh"
+#include "gtest/gtest.h"
 
 namespace rsz {
 

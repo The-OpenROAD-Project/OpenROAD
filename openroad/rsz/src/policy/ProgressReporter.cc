@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <string>
+#include <string_view>
 
 #include "MoveCommitter.hh"
 #include "RepairSetupContext.hh"

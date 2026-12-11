@@ -2,8 +2,10 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <stdexcept>
+#include <vector>
 
 #include "Model.h"
 #include "gtest/gtest.h"

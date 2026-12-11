@@ -17,6 +17,7 @@
 #include "gui/gui.h"
 #include "odb/geom.h"
 #include "utl/Logger.h"
+#include "web/core.h"
 
 namespace gui {
 
