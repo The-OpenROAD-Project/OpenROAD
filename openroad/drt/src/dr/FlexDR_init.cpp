@@ -147,9 +147,9 @@ bool FlexDRWorker::isFixableMarker(const frMarker& marker) const
 int FlexDRWorker::countFixableMarkers(
     const std::vector<frMarker>& markers) const
 {
-  return std::ranges::count_if(markers, [this](const frMarker& marker) {
-    return isFixableMarker(marker);
-  });
+  return static_cast<int>(std::ranges::count_if(
+      markers,
+      [this](const frMarker& marker) { return isFixableMarker(marker); }));
 }
 
 int FlexDRWorker::getBestNumMarkers() const
