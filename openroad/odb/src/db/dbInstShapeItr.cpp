@@ -18,6 +18,7 @@ dbInstShapeItr::dbInstShapeItr(bool expand_vias)
   type_ = ALL;
   via_ = nullptr;
   expand_vias_ = expand_vias;
+  prev_state_ = kInit;
 }
 
 void dbInstShapeItr::begin(dbInst* inst, IteratorType type)

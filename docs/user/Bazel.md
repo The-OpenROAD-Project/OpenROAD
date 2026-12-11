@@ -80,6 +80,14 @@ splits into parallel, cached actions. `--config=release` includes
 Use `--config=opt` or `--config=release` for production builds.
 Keep the default for the local edit-rebuild loop.
 
+### Coverage test timeouts
+
+Run coverage with `bazelisk coverage --config=coverage //openroad/...`.
+The coverage config sets per-test limits of 15, 60, 100, and 120 minutes for the short, moderate, long, and eternal timeout categories.
+The limits allow for the runtime cost of instrumentation and fit the Buildbarn action limit of 120 minutes.
+Bazel uses the timeout category declared by a test, or derives it from the test size when the rule omits it.
+A `--test_timeout` flag after `--config=coverage` on the command line overrides the config.
+
 ## Is it compiling, or hitting the cache?
 
 The console counter advances for cache hits and real compiles alike:

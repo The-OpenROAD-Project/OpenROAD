@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
-#include <limits>
 #include <numeric>
 #include <optional>
 #include <set>
@@ -165,12 +164,11 @@ int Snapper::computeSiteSearchWindow(const odb::dbTechLayerDir& direction) const
                                   ? track_grid->getNumGridPatternsX()
                                   : track_grid->getNumGridPatternsY();
 
-    sites_per_period = std::numeric_limits<int>::max();
-
+    // A grid without patterns in this direction keeps the one-site period.
     for (int i = 0; i < pattern_count; i++) {
       const int step = getTrackGridPattern(track_grid, i, direction).step;
-      sites_per_period
-          = std::min(sites_per_period, std::lcm(pitch, step) / pitch);
+      const int period = std::lcm(pitch, step) / pitch;
+      sites_per_period = i == 0 ? period : std::min(sites_per_period, period);
     }
   }
 
@@ -377,6 +375,10 @@ Snapper::LayerDataList Snapper::computeLayerDataList(
       track_grid->getGridX(positions);
     } else {
       track_grid->getGridY(positions);
+    }
+    // Pins can't align to a grid without tracks in the target direction.
+    if (positions.empty()) {
+      continue;
     }
     std::ranges::sort(pins, compare_pin_center);
     layers_data.push_back(LayerData{.track_grid = track_grid,

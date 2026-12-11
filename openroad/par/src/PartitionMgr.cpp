@@ -276,7 +276,8 @@ void PartitionMgr::tritonPartDesign(
     int max_num_vcycle,
     int num_coarsen_solutions,
     int num_vertices_threshold_ilp,
-    int global_net_threshold)
+    int global_net_threshold,
+    bool extra_delay_specified)
 {
   auto triton_part = std::make_unique<TritonPart>(
       db_network_, db_, sta_, logger_, num_threads_);
@@ -289,7 +290,8 @@ void PartitionMgr::tritonPartDesign(
                                path_snaking_factor,
                                timing_exp_factor,
                                extra_delay,
-                               guardband_flag);
+                               guardband_flag,
+                               extra_delay_specified);
   triton_part->SetFineTuneParams(  // coarsening related parameters
       thr_coarsen_hyperedge_size_skip,
       thr_coarsen_vertices,
@@ -367,7 +369,8 @@ void PartitionMgr::evaluatePartDesignSolution(
     bool guardband_flag,
     // weight parameters
     const std::vector<float>& e_wt_factors,
-    const std::vector<float>& v_wt_factors)
+    const std::vector<float>& v_wt_factors,
+    bool extra_delay_specified)
 {
   auto triton_part = std::make_unique<TritonPart>(
       db_network_, db_, sta_, logger_, num_threads_);
@@ -381,7 +384,8 @@ void PartitionMgr::evaluatePartDesignSolution(
                                path_snaking_factor,
                                timing_exp_factor,
                                extra_delay,
-                               guardband_flag);
+                               guardband_flag,
+                               extra_delay_specified);
 
   triton_part->EvaluatePartDesignSolution(num_parts_arg,
                                           balance_constraint_arg,
@@ -531,14 +535,15 @@ Instance* PartitionMgr::buildPartitionedInstance(
     }
 
     if (add_port) {
-      const std::string portname = db_network_->name(pin);
+      std::string portname = db_network_->name(pin);
       const PortDirection* sub_module_dir
           = determinePortDirection(net, insts, db_network_);
-      global_ports.push_back({net,
-                              portname,
-                              sub_module_dir != nullptr
-                                  ? sub_module_dir
-                                  : db_network_->direction(pin)});
+      global_ports.push_back({
+          .net = net,
+          .port_name = std::move(portname),
+          .direction = sub_module_dir != nullptr ? sub_module_dir
+                                                 : db_network_->direction(pin),
+      });
     }
   }
   delete pin_iter;
@@ -576,7 +581,11 @@ Instance* PartitionMgr::buildPartitionedInstance(
           }
           std::string port_name = port_prefix;
           port_name += db_network_->name(net);
-          internal_ports.push_back({net, port_name, port_dir});
+          internal_ports.push_back({
+              .net = net,
+              .port_name = std::move(port_name),
+              .direction = port_dir,
+          });
           break;
         }
         delete net_pin_iter;
@@ -614,7 +623,7 @@ Instance* PartitionMgr::buildPartitionedInstance(
     return db_network_->name(lhs.first) < db_network_->name(rhs.first);
   });
   for (auto& [net, port] : ordered_ports) {
-    std::string portname = network->name(port);
+    const std::string portname = network->name(port);
 
     // check if bus and get name
     if (isBusName(portname.c_str(), left_bracket, right_bracket, path_escape)) {
@@ -629,8 +638,7 @@ Instance* PartitionMgr::buildPartitionedInstance(
                    bus_name,
                    idx);
 
-      portname = bus_name;
-      port_buses[portname].push_back(port);
+      port_buses[std::move(bus_name)].push_back(port);
     }
   }
   for (auto& [bus, ports] : port_buses) {
@@ -931,11 +939,7 @@ void PartitionMgr::readPartitioningFile(const std::string& filename,
     const auto inst = instance_order[i];
     const auto partition_id = inst_partitions[i];
 
-    if (auto property = odb::dbIntProperty::find(inst, "partition_id")) {
-      property->setValue(partition_id);
-    } else {
-      odb::dbIntProperty::create(inst, "partition_id", partition_id);
-    }
+    SetIntProperty(inst, "partition_id", partition_id);
   }
 }
 

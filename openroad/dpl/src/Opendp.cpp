@@ -306,11 +306,11 @@ void Opendp::detailedPlacement(const int max_displacement_x,
     negotiation.commitNegotiationPosToDpl();
 
     // Authoritative from-scratch check at the API boundary, reused for the
-    // warning, metric, and failure list instead of scanning multiple times.
+    // log, metric, failure list, and final error instead of scanning twice.
     const std::vector<Node*> illegal_nodes = negotiation.getIllegalNodes();
     if (!illegal_nodes.empty()) {
-      logger_->warn(DPL,
-                    701,
+      logger_->info(DPL,
+                    705,
                     "NegotiationLegalizer did not fully converge. "
                     "Violations remain: {}",
                     illegal_nodes.size());
@@ -343,6 +343,12 @@ void Opendp::detailedPlacement(const int max_displacement_x,
     total_moves_ = negotiation_stats_->total_moves;
     findDisplacementStats();
     updateDbInstLocations();
+    if (!illegal_nodes.empty()) {
+      logger_->error(DPL,
+                     701,
+                     "Detailed placement failed: {} instances remain illegal.",
+                     illegal_nodes.size());
+    }
   }
   // A pixel per site of the core: every command that reads them makes them
   // again (initGrid), and on a large die they are tens of GB that the
