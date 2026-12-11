@@ -9,7 +9,7 @@
  ,"RSZ::worst_slack_min" : "-0.6385931965420105"
  ,"RSZ::worst_slack_max" : "-0.6225662385498534"
  ,"RSZ::tns_max" : "-3185.0691600000005"
- ,"RSZ::hold_buffer_count" : "13"
+ ,"RSZ::hold_buffer_count" : "16"
  ,"GRT::ANT::errors" : "0"
  ,"DRT::drv" : "0"
  ,"DRT::worst_slack_min" : "-0.6083200783395594"
