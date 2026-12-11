@@ -94,6 +94,7 @@ class RepairDesign : sta::dbStaState
                             const sta::Pin* drvr_pin,
                             int max_fanout);
   void performEarlySizingRound(int& repaired_net_count);
+  bool hasFanoutViolation(const sta::Pin* drvr_pin);
 
   void checkDriverArcSlew(const sta::Scene* corner,
                           const sta::Instance* inst,
@@ -277,6 +278,8 @@ class RepairDesign : sta::dbStaState
   float net_clk_slew_limit_ = sta::INF;
 
   bool reroute_ = false;
+  // Early sizing repairs only nets that violate their fanout limit.
+  bool fanout_violations_only_ = false;
   int rerouted_nets_ = 0;
 
   int resize_count_ = 0;
