@@ -24,25 +24,11 @@ permissions:
   contents: read
 jobs:
   review:
-    if: >-
-      (github.event_name == 'pull_request_target' &&
-      github.repository == 'The-OpenROAD-Project/OpenROAD' &&
-      !github.event.pull_request.draft &&
-      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association))
-      || (
-      github.event_name == 'issue_comment' &&
-      github.event.issue.pull_request &&
-      startsWith(github.event.comment.body, '/review') &&
-      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
-    concurrency:
-      group: openroad-review-${{ github.event.pull_request.number || github.event.issue.number }}
-      cancel-in-progress: true
-    runs-on: ubuntu-26.04
-    timeout-minutes: 30
-    steps:
-      - uses: The-OpenROAD-Project/OpenROAD-review@v1
-        with:
-          auto_review: ${{ github.repository == 'The-OpenROAD-Project/OpenROAD' }}
-          app_id: ${{ vars.OPENROAD_REVIEW_APP_ID }}
-          private_key: ${{ secrets.OPENROAD_REVIEW_APP_PRIVATE_KEY }}
-          gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+    uses: The-OpenROAD-Project/OpenROAD-review/.github/workflows/pr-review.yml@v1
+    with:
+      auto_review: ${{ github.repository == 'The-OpenROAD-Project/OpenROAD' }}
+      app_id: ${{ vars.OPENROAD_REVIEW_APP_ID }}
+      runs_on: ubuntu-26.04
+    secrets:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      OPENROAD_REVIEW_APP_PRIVATE_KEY: ${{ secrets.OPENROAD_REVIEW_APP_PRIVATE_KEY }}
