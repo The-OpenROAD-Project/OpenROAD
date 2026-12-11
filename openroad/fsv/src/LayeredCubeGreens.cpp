@@ -6,13 +6,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
-#include <map>
 #include <memory>
-#include <mutex>
 #include <numbers>
 #include <stdexcept>
 #include <string>
-#include <tuple>
 #include <vector>
 
 #include "AliasTable.h"
@@ -20,6 +17,7 @@
 #include "CubePanels.h"
 #include "LayerModes.h"
 #include "Philox.h"
+#include "SharedTables.h"
 #include "fsv/Geometry.h"
 
 namespace fsv {
@@ -226,18 +224,7 @@ std::shared_ptr<const LayeredCubeGreens> LayeredCubeGreens::shared(
     const int position,
     const double ratio)
 {
-  static std::mutex mutex;
-  static std::map<std::tuple<int, int, double>,
-                  std::weak_ptr<const LayeredCubeGreens>>
-      cache;
-  const std::lock_guard lock(mutex);
-  auto& slot = cache[{panels, position, ratio}];
-  std::shared_ptr<const LayeredCubeGreens> tables = slot.lock();
-  if (!tables) {
-    tables = std::make_shared<const LayeredCubeGreens>(panels, position, ratio);
-    slot = tables;
-  }
-  return tables;
+  return sharedTables<LayeredCubeGreens>(panels, position, ratio);
 }
 
 Vec3 LayeredCubeGreens::sampleTransition(Philox& rng) const
