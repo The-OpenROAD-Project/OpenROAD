@@ -1,18 +1,21 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026-2026, The OpenROAD Authors
 
-#include "UnbufferGenerator.hh"
+#include "move/UnbufferGenerator.hh"
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "MoveCommitter.hh"
-#include "MoveGenerator.hh"
-#include "OptimizerTypes.hh"
-#include "UnbufferCandidate.hh"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "engine/MoveCommitter.hh"
+#include "engine/OptimizerTypes.hh"
+#include "move/MoveCandidate.hh"
+#include "move/MoveGenerator.hh"
+#include "move/UnbufferCandidate.hh"
+#include "odb/geom.h"
 #include "rsz/Resizer.hh"
 #include "sta/Graph.hh"
 #include "sta/GraphDelayCalc.hh"
@@ -21,7 +24,6 @@
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Path.hh"
-#include "sta/PathExpanded.hh"
 #include "sta/TimingArc.hh"
 #include "sta/Transition.hh"
 #include "utl/Logger.h"
@@ -32,27 +34,24 @@ namespace {
 
 using utl::RSZ;
 
+// The fanout limit of the LEGACY buffer removal (UnbufferGenerator), for an
+// upstream driver without a max-fanout limit of its own.
 constexpr int kBufferRemovalMaxFanout = 10;
 
+// The buffer, its upstream driver and the scene the removal checks read.
 struct UnbufferSelectionContext
 {
   Resizer& resizer;
-  MoveCommitter& committer;
   const Target& target;
   float setup_slack_margin;
 
   UnbufferSelectionContext(Resizer& resizer,
-                           MoveCommitter& committer,
                            const Target& target,
                            float setup_slack_margin)
-      : resizer(resizer),
-        committer(committer),
-        target(target),
-        setup_slack_margin(setup_slack_margin)
+      : resizer(resizer), target(target), setup_slack_margin(setup_slack_margin)
   {
   }
 
-  std::unique_ptr<sta::PathExpanded> expanded;
   sta::Pin* drvr_pin{nullptr};
   sta::Instance* drvr{nullptr};
   sta::LibertyPort* drvr_port{nullptr};
@@ -61,42 +60,31 @@ struct UnbufferSelectionContext
   sta::Pin* drvr_input_pin{nullptr};
   const sta::Path* prev_drvr_path{nullptr};
   const sta::Scene* scene{nullptr};
+  // The scene of the upstream driver's worst capacitance check, or the path
+  // scene when the driver has no capacitance limit; isEligible() sets it for
+  // the slack guard and the gain estimate.
   const sta::Scene* slack_scene{nullptr};
   const sta::MinMax* min_max{nullptr};
+  // Reuse the successful slack guard's delay terms for gain scoring.
+  float upstream_delay_delta{0.0f};
+  float buffer_delay_saved{0.0f};
 };
-
-bool validTarget(const Target& target)
-{
-  // Buffer removal needs one upstream driver stage and one buffer stage on the
-  // path.
-  return target.canBePathDriver() && target.path_index >= 2;
-}
 
 bool resolveDriverContext(UnbufferSelectionContext& ctx)
 {
-  // Resolve the buffer instance and its timing corner before any removal checks
-  // run.
+  // The buffer instance and its timing corner; isApplicable() checked that
+  // the driver is a buffer.
   ctx.drvr_pin = ctx.target.driver_pin;
-  if (ctx.drvr_pin == nullptr) {
-    ctx.drvr_pin = ctx.target.endpoint_path->pin(ctx.resizer.staState());
-  }
-  if (ctx.drvr_pin == nullptr) {
-    return false;
-  }
-
   ctx.drvr = ctx.resizer.network()->instance(ctx.drvr_pin);
   ctx.drvr_port = ctx.resizer.network()->libertyPort(ctx.drvr_pin);
-  ctx.drvr_cell
-      = ctx.drvr_port != nullptr ? ctx.drvr_port->libertyCell() : nullptr;
+  ctx.drvr_cell = ctx.drvr_port->libertyCell();
   ctx.scene = ctx.target.activeScene(ctx.resizer);
-  ctx.slack_scene = ctx.scene;
   ctx.min_max = ctx.target.minMax(ctx.resizer);
-  return ctx.drvr != nullptr && ctx.drvr_cell != nullptr
-         && ctx.drvr_cell->isBuffer() && ctx.scene != nullptr
-         && ctx.min_max != nullptr;
+  return ctx.scene != nullptr && ctx.min_max != nullptr;
 }
 
-bool loadExpandedPath(UnbufferSelectionContext& ctx)
+// The buffer's input pin and the upstream driver on the target path.
+bool resolvePathContext(UnbufferSelectionContext& ctx)
 {
   const sta::Path* drvr_path = ctx.target.driverPath(ctx.resizer);
   const sta::TimingArc* in_arc
@@ -118,23 +106,6 @@ bool loadExpandedPath(UnbufferSelectionContext& ctx)
   ctx.prev_drvr_pin
       = prev_drvr_vertex != nullptr ? prev_drvr_vertex->pin() : nullptr;
   return ctx.drvr_input_pin != nullptr && ctx.prev_drvr_pin != nullptr;
-}
-
-bool passesMoveConflictGuard(const UnbufferSelectionContext& ctx)
-{
-  std::string reason;
-  if (!ctx.committer.hasBlockingBufferRemovalMove(ctx.drvr, reason)) {
-    return true;
-  }
-
-  debugPrint(ctx.resizer.logger(),
-             RSZ,
-             "unbuffer_move",
-             4,
-             "buffer {} is not removed because {}",
-             ctx.resizer.dbNetwork()->name(ctx.drvr),
-             reason);
-  return false;
 }
 
 bool passesFanoutGuard(const UnbufferSelectionContext& ctx)
@@ -183,12 +154,15 @@ bool passesFanoutGuard(const UnbufferSelectionContext& ctx)
   return false;
 }
 
-bool passesCapGuard(UnbufferSelectionContext& ctx)
+// Whether the upstream driver stays within its max-cap limit after the merge.
+// corner returns the scene of the driver's worst capacitance check, null when
+// it has no limit.
+bool passesCapGuard(const UnbufferSelectionContext& ctx,
+                    const sta::Scene*& corner)
 {
   float cap;
   float max_cap;
   float cap_slack;
-  const sta::Scene* corner;
   const sta::RiseFall* tr;
   ctx.resizer.sta()->checkCapacitance(ctx.prev_drvr_pin,
                                       ctx.resizer.sta()->scenes(),
@@ -198,7 +172,6 @@ bool passesCapGuard(UnbufferSelectionContext& ctx)
                                       cap_slack,
                                       tr,
                                       corner);
-  ctx.slack_scene = corner;
   if (max_cap <= 0.0 || corner == nullptr) {
     return true;
   }
@@ -225,8 +198,8 @@ bool passesCapGuard(UnbufferSelectionContext& ctx)
   return false;
 }
 
-// Apply the same unbuffer-specific setup check as the parallel generator.
-bool passesSlackGuard(const UnbufferSelectionContext& ctx)
+// Check removal legality and retain the delay terms for gain scoring.
+bool passesSlackGuard(UnbufferSelectionContext& ctx)
 {
   const UnbufferSlackParams params{
       .buffer_output_pin = ctx.drvr_pin,
@@ -238,7 +211,62 @@ bool passesSlackGuard(const UnbufferSelectionContext& ctx)
       .buffer_cell = ctx.drvr_cell,
       .setup_slack_margin = ctx.setup_slack_margin,
       .scene = ctx.slack_scene};
-  return ctx.resizer.estimatedUnbufferSlackOK(params);
+  return ctx.resizer.estimatedUnbufferSlackOK(
+      params, &ctx.upstream_delay_delta, &ctx.buffer_delay_saved);
+}
+
+// The delay the removal saves: the buffer delay less the upstream driver's
+// slowdown from the merged load and the longer wire.  A repeater on a long
+// wire thus estimates at or below zero and is not offered.
+float estimateRemovalGain(const UnbufferSelectionContext& ctx)
+{
+  Resizer& resizer = ctx.resizer;
+  const float slowdown = ctx.upstream_delay_delta;
+  const float saved = ctx.buffer_delay_saved;
+
+  // The Elmore delay of the extra wire the upstream driver drives after the
+  // merge, beyond its longest load today.
+  sta::dbNetwork* db_network = resizer.dbNetwork();
+  const odb::Point prev_loc = db_network->location(ctx.prev_drvr_pin);
+  const int old_dist = resizer.maxLoadManhattenDistance(
+      resizer.graph()->pinDrvrVertex(ctx.prev_drvr_pin));
+  int new_dist = old_dist;
+  sta::Net* out_net = resizer.network()->net(ctx.drvr_pin);
+  std::unique_ptr<sta::NetConnectedPinIterator> pin_iter(
+      resizer.network()->connectedPinIterator(out_net));
+  while (pin_iter->hasNext()) {
+    const sta::Pin* load_pin = pin_iter->next();
+    if (load_pin == ctx.drvr_pin || !resizer.network()->isLoad(load_pin)) {
+      continue;
+    }
+
+    const int dist = odb::Point::manhattanDistance(
+        prev_loc, db_network->location(load_pin));
+    new_dist = std::max(new_dist, dist);
+  }
+
+  const double wire_res
+      = resizer.estimateParasitics()->wireSignalResistance(ctx.slack_scene);
+  const double wire_cap
+      = resizer.estimateParasitics()->wireSignalCapacitance(ctx.slack_scene);
+
+  auto wire_delay = [&](const int dist) {
+    const double length = resizer.dbuToMeters(dist);
+    return 0.5 * (length * wire_res) * (length * wire_cap);
+  };
+  const float longer_wire = wire_delay(new_dist) - wire_delay(old_dist);
+  debugPrint(resizer.logger(),
+             RSZ,
+             "unbuffer_move",
+             3,
+             "buffer {} removal estimate: saved {} slowdown {} wire {} -> {}",
+             db_network->name(ctx.drvr),
+             saved,
+             slowdown,
+             longer_wire,
+             saved - slowdown - longer_wire);
+
+  return saved - slowdown - longer_wire;
 }
 
 bool isEligible(UnbufferSelectionContext& ctx)
@@ -248,12 +276,7 @@ bool isEligible(UnbufferSelectionContext& ctx)
              "unbuffer_move",
              4,
              "checking unbuffer eligibility for {}",
-             ctx.target.driver_pin != nullptr
-                 ? ctx.resizer.network()->pathName(ctx.target.driver_pin)
-                 : "");
-  if (!validTarget(ctx.target)) {
-    return false;
-  }
+             ctx.resizer.network()->pathName(ctx.target.driver_pin));
   if (!resolveDriverContext(ctx)) {
     debugPrint(ctx.resizer.logger(),
                RSZ,
@@ -261,12 +284,10 @@ bool isEligible(UnbufferSelectionContext& ctx)
                4,
                "buffer target {} is not removable because driver context did "
                "not resolve",
-               ctx.target.driver_pin != nullptr
-                   ? ctx.resizer.network()->pathName(ctx.target.driver_pin)
-                   : "");
+               ctx.resizer.network()->pathName(ctx.target.driver_pin));
     return false;
   }
-  if (!loadExpandedPath(ctx)) {
+  if (!resolvePathContext(ctx)) {
     debugPrint(ctx.resizer.logger(),
                RSZ,
                "unbuffer_move",
@@ -275,10 +296,14 @@ bool isEligible(UnbufferSelectionContext& ctx)
                ctx.resizer.dbNetwork()->name(ctx.drvr));
     return false;
   }
-  if (!passesMoveConflictGuard(ctx) || !passesFanoutGuard(ctx)
-      || !passesCapGuard(ctx)) {
+  const sta::Scene* cap_corner = nullptr;
+  if (!passesFanoutGuard(ctx) || !passesCapGuard(ctx, cap_corner)) {
     return false;
   }
+  // The slack guard and the gain estimate read the scene of the upstream
+  // driver's worst capacitance check.  Without a limit there is none, and
+  // estimatedUnbufferSlackOK() would reject every removal on a null scene.
+  ctx.slack_scene = cap_corner != nullptr ? cap_corner : ctx.scene;
   if (!passesSlackGuard(ctx)) {
     debugPrint(ctx.resizer.logger(),
                RSZ,
@@ -307,21 +332,59 @@ UnbufferGenerator::UnbufferGenerator(const GeneratorContext& context)
 {
 }
 
+bool UnbufferGenerator::isApplicable(const Target& target) const
+{
+  // The path has the buffer and the stage that drives it.
+  if (!MoveGenerator::isApplicable(target) || target.path_index < 2) {
+    return false;
+  }
+
+  sta::Network* network = resizer_.network();
+  const sta::LibertyPort* port = network->libertyPort(target.driver_pin);
+  sta::Instance* buffer = network->instance(target.driver_pin);
+  if (port == nullptr || !port->libertyCell()->isBuffer()
+      || buffer == nullptr) {
+    return false;
+  }
+
+  // The moves that block the serial removal, except a resize: batches size
+  // most buffers on the worst paths, and the batch STA judges their removal.
+  for (const MoveType type : {
+           MoveType::kSwapPins,
+           MoveType::kClone,
+           MoveType::kSplitLoad,
+           MoveType::kBuffer,
+           MoveType::kHoldBuffer,
+       }) {
+    if (committer_.hasMoves(type, buffer)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void UnbufferGenerator::prepareInputs(Target& target) const
+{
+  UnbufferSelectionContext ctx{
+      resizer_, target, static_cast<float>(run_config_.setup_slack_margin)};
+  if (!isEligible(ctx)) {
+    return;
+  }
+
+  target.unbuffer_gain = estimateRemovalGain(ctx);
+}
+
 std::vector<std::unique_ptr<MoveCandidate>> UnbufferGenerator::generate(
     const Target& target)
 {
+  // The batch ranks the removal by its estimate and skips one that estimates
+  // as a loss.
   std::vector<std::unique_ptr<MoveCandidate>> candidates;
-  UnbufferSelectionContext ctx{
-      resizer_,
-      committer_,
-      target,
-      static_cast<float>(run_config_.setup_slack_margin)};
-  if (!isEligible(ctx)) {
+  if (!target.unbuffer_gain.has_value() || *target.unbuffer_gain <= 0.0f) {
     return candidates;
   }
 
-  candidates.push_back(
-      std::make_unique<UnbufferCandidate>(resizer_, target, ctx.drvr));
+  candidates.push_back(std::make_unique<UnbufferCandidate>(resizer_, target));
   return candidates;
 }
 

@@ -39,7 +39,7 @@
 [INFO ODB-0131]     Created 470 components and 2159 component-terminals.
 [INFO ODB-0133]     Created 416 nets and 1216 connections.
 before: R 284 L 61 SL 125
-[WARNING RSZ-2024] Experimental repair setup policy 'SetupParallelEvalPolicy' selected. Do not use this for production.
+[WARNING RSZ-2024] Experimental repair setup policy 'SetupPolicy' selected. Do not use this for production.
    Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
@@ -49,7 +49,7 @@ before: R 284 L 61 SL 125
 [INFO RSZ-0051] Resized 38 instances: 0 up, 0 up match, 0 down, 38 VT
 [WARNING RSZ-0062] Unable to repair all setup violations.
 SLVT dont_use: R 246 L 99 SL 125
-[WARNING RSZ-2024] Experimental repair setup policy 'SetupParallelEvalPolicy' selected. Do not use this for production.
+[WARNING RSZ-2024] Experimental repair setup policy 'SetupPolicy' selected. Do not use this for production.
    Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------

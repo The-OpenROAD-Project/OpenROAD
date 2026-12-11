@@ -31,27 +31,25 @@
 
 #include "BufferedNet.hh"
 #include "ConcreteSwapArithModules.hh"
-#include "DelayEstimatorReporter.hh"
-#include "Optimizer.hh"
-#include "OptimizerTypes.hh"
-#include "PathGroupFilter.hh"
 #include "PreChecks.hh"
 #include "Rebuffer.hh"
-#include "RecoverPower.hh"
-#include "RepairDesign.hh"
-#include "RepairHold.hh"
-#include "RepairSetupProfiler.hh"
-#include "RepairTargetCollector.hh"
 #include "ResizerObserver.hh"
 #include "SkewBudget.hh"
-#include "SwapPinsEquivalence.hh"
-#include "VtBudget.hh"
 #include "boost/functional/hash.hpp"
 #include "boost/multi_array.hpp"
 #include "db_sta/dbSta.hh"
+#include "engine/Optimizer.hh"
+#include "engine/OptimizerTypes.hh"
+#include "engine/PathGroupFilter.hh"
+#include "engine/TargetCollector.hh"
+#include "engine/profile/DelayModelReporter.hh"
+#include "engine/profile/RepairSetupProfiler.hh"
 #include "est/EstimateParasitics.h"
 #include "grt/GRoute.h"
 #include "grt/GlobalRouter.h"
+#include "model/TimingContract.hh"
+#include "model/VtBudget.hh"
+#include "move/SwapPinsEquivalence.hh"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbObject.h"
@@ -59,6 +57,9 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "odb/geom_boost.h"
+#include "policy/legacy/RecoverPower.hh"
+#include "policy/legacy/RepairDesign.hh"
+#include "policy/legacy/RepairHold.hh"
 #include "rsz/PlacementDensityGrid.hh"
 #include "sta/ArcDelayCalc.hh"
 #include "sta/ClkNetwork.hh"
@@ -990,10 +991,10 @@ void Resizer::reportFastBufferSizes()
 #define debugRDPrint2(format_str, ...) \
   debugPrint(logger_, utl::RSZ, "resizer", 2, format_str, ##__VA_ARGS__)
 
-void Resizer::findBuffers()
+void Resizer::findBuffers(const bool error_if_none)
 {
   if (disable_buffer_pruning_) {
-    findBuffersNoPruning();
+    findBuffersNoPruning(error_if_none);
     return;
   }
 
@@ -1165,7 +1166,9 @@ void Resizer::findBuffers()
   buffer_cells_.assign(final_buffer_list.begin(), final_buffer_list.end());
 
   if (buffer_cells_.empty()) {
-    logger_->error(RSZ, 22, "no buffers found.");
+    if (error_if_none) {
+      logger_->error(RSZ, 22, "no buffers found.");
+    }
   } else {
     // Keep the repair candidate unchanged because it is coupled to the
     // pruned buffer list and timing-repair heuristics.
@@ -1196,7 +1199,7 @@ void Resizer::findBuffers()
   }
 }
 
-void Resizer::findBuffersNoPruning()
+void Resizer::findBuffersNoPruning(const bool error_if_none)
 {
   if (!lib_data_) {
     sta::LibertyCellSeq buffer_list;
@@ -1223,7 +1226,9 @@ void Resizer::findBuffersNoPruning()
     delete lib_iter;
 
     if (buffer_cells_.empty()) {
-      logger_->error(RSZ, 52, "no buffers found.");
+      if (error_if_none) {
+        logger_->error(RSZ, 52, "no buffers found.");
+      }
     } else {
       sort(buffer_cells_,
            [this](const sta::LibertyCell* buffer1,
@@ -1727,15 +1732,46 @@ float Resizer::outputMaxCap(const sta::LibertyPort* port,
     exists = true;
   }
   const sta::LibertyPort* corner_port = port->scenePort(scene, min_max);
-  corner_port->capacitanceLimit(min_max, limit1, exists1);
-  if (!exists1 && port->direction()->isAnyOutput()) {
-    corner_port->libertyLibrary()->defaultMaxCapacitance(limit1, exists1);
+  if (corner_port != nullptr) {
+    corner_port->capacitanceLimit(min_max, limit1, exists1);
+    if (!exists1 && port->direction()->isAnyOutput()) {
+      corner_port->libertyLibrary()->defaultMaxCapacitance(limit1, exists1);
+    }
+    if (exists1 && (!exists || min_max->compare(limit, limit1))) {
+      limit = limit1;
+      exists = true;
+    }
   }
+  return exists ? limit : 0.0;
+}
+
+float Resizer::outputMaxSlew(const sta::LibertyPort* port,
+                             const sta::Scene* scene)
+{
+  const sta::MinMax* min_max = sta::MinMax::max();
+  float limit = 0.0f;
+  bool exists = false;
+  sta::Sdc* sdc = scene->sdc();
+  sta::Cell* top_cell = network_->cell(network_->topInstance());
+  sdc->slewLimit(top_cell, min_max, limit, exists);
+  float limit1 = 0.0f;
+  bool exists1 = false;
+  sdc->slewLimit(network_->cell(port->libertyCell()), min_max, limit1, exists1);
   if (exists1 && (!exists || min_max->compare(limit, limit1))) {
     limit = limit1;
     exists = true;
   }
-  return exists ? limit : 0.0;
+  if (const sta::LibertyPort* corner_port = port->scenePort(scene, min_max)) {
+    corner_port->slewLimit(min_max, limit1, exists1);
+    if (!exists1) {
+      corner_port->libertyLibrary()->defaultMaxSlew(limit1, exists1);
+    }
+    if (exists1 && (!exists || min_max->compare(limit, limit1))) {
+      limit = limit1;
+      exists = true;
+    }
+  }
+  return (exists && limit > 0.0f) ? limit : 0.0f;
 }
 
 ////////////////////////////////////////////////////////////////
@@ -1769,7 +1805,7 @@ void Resizer::resizeDrvrToTargetSlew(const sta::Pin* drvr_pin)
   resizeToTargetSlew(drvr_pin);
 }
 
-void Resizer::resizePreamble()
+void Resizer::resizePreamble(const bool require_buffers)
 {
   init();
   for (auto mode : sta_->modes()) {
@@ -1777,9 +1813,11 @@ void Resizer::resizePreamble()
   }
   makeEquivCells();
   checkLibertyForAllCorners();
-  findBuffers();
-  findTargetLoads();
-  findFastBuffers();
+  findBuffers(require_buffers);
+  if (!buffer_cells_.empty()) {
+    findTargetLoads();
+    findFastBuffers();
+  }
   computeSlewShapeFactor();
   have_detailed_routes_ = global_router_->haveDetailedRoutes();
 }
@@ -1792,9 +1830,9 @@ bool Resizer::shouldLegalize() const
          || have_detailed_routes_;
 }
 
-void Resizer::runRepairSetupPreamble()
+void Resizer::runRepairSetupPreamble(const bool require_buffers)
 {
-  resizePreamble();
+  resizePreamble(require_buffers);
   if (shouldLegalize()) {
     opendp_->initMacrosAndGrid();
   }
@@ -1802,6 +1840,26 @@ void Resizer::runRepairSetupPreamble()
   sta_->checkCapacitancesPreamble(sta_->scenes());
   sta_->checkSlewsPreamble();
   sta_->checkFanoutPreamble();
+}
+
+void Resizer::runRepairHoldPreamble(const bool full)
+{
+  init();
+  for (auto mode : sta_->modes()) {
+    sta_->ensureClkNetwork(mode);
+  }
+  if (!full) {
+    return;
+  }
+  makeEquivCells();
+  checkLibertyForAllCorners();
+  findBuffers(/*error_if_none=*/false);
+  have_detailed_routes_ = global_router_->haveDetailedRoutes();
+  if (shouldLegalize()) {
+    opendp_->initMacrosAndGrid();
+  }
+  sta_->checkCapacitancesPreamble(sta_->scenes());
+  sta_->checkSlewsPreamble();
 }
 
 // Convert static cell leakage to std::optional.
@@ -2302,7 +2360,7 @@ void Resizer::reportDelayEstimatorAccuracy(sta::Instance* inst,
                                            const std::string& estimator,
                                            const int delay_levels)
 {
-  DelayEstimatorReporter reporter(*this);
+  DelayModelReporter reporter(*this);
   reporter.reportAccuracyForSizing(inst, replacement, estimator, delay_levels);
 }
 
@@ -2311,20 +2369,20 @@ void Resizer::reportDelayEstimatorAccuracyForRebufferTree(
     sta::Pin* driver_pin,
     const int delay_levels)
 {
-  DelayEstimatorReporter reporter(*this);
+  DelayModelReporter reporter(*this);
   reporter.reportAccuracyForRebufferTree(inst, driver_pin, delay_levels);
 }
 
 bool Resizer::isValidDelayEstimatorName(const std::string& name)
 {
-  return DelayEstimatorReporter::parseEstimatorKind(name).has_value();
+  return DelayModelReporter::parseEstimatorKind(name).has_value();
 }
 
 std::string Resizer::delayEstimatorNames()
 {
   std::string joined;
   for (const std::string_view& name :
-       DelayEstimatorReporter::knownEstimatorNames()) {
+       DelayModelReporter::knownEstimatorNames()) {
     if (!joined.empty()) {
       joined += ", ";
     }
@@ -2410,6 +2468,49 @@ void Resizer::getBufferList(sta::LibertyCellSeq& buffer_list)
          });
 
     // Sort VT categories by average leakage
+    lib_data_->sort_vt_categories();
+  } else {
+    classifyVtCategoriesFromLogicCells(vt_categories_with_dont_use);
+  }
+}
+
+void Resizer::classifyVtCategoriesFromLogicCells(
+    std::set<VTCategory>& vt_categories_with_dont_use)
+{
+  // On buffer-restricted libraries (all buffers dont_use), classify usable
+  // VT categories from non-dont_use combinational core cells so VT swaps on
+  // logic cells remain available.
+  std::unique_ptr<sta::LibertyLibraryIterator> cell_lib_iter(
+      network_->libertyLibraryIterator());
+  while (cell_lib_iter->hasNext()) {
+    sta::LibertyLibrary* lib = cell_lib_iter->next();
+    sta::LibertyCellIterator cell_iter(lib);
+    while (cell_iter.hasNext()) {
+      sta::LibertyCell* cell = cell_iter.next();
+      if (cell->isBuffer() || cell->isSequential() || cell->alwaysOn()
+          || cell->isIsolationCell() || cell->isLevelShifter()
+          || !isLinkCell(cell)) {
+        continue;
+      }
+      odb::dbMaster* master = db_network_->staToDb(cell);
+      if (master == nullptr || master->getType() != odb::dbMasterType::CORE) {
+        continue;
+      }
+      const VTCategory vt_category = cellVTType(master);
+      if (!vt_category.isClassified()) {
+        continue;
+      }
+      vt_categories_with_dont_use.insert(vt_category);
+      if (dontUse(cell)) {
+        continue;
+      }
+      lib_data_->vt_leakage_by_category[vt_category].add_cell_leakage(
+          cellLeakage(cell));
+    }
+  }
+  lib_data_->vt_category_count_with_dont_use
+      = static_cast<int>(vt_categories_with_dont_use.size());
+  if (!lib_data_->vt_leakage_by_category.empty()) {
     lib_data_->sort_vt_categories();
   }
 }
@@ -5890,6 +5991,51 @@ bool Resizer::repairSetup(double setup_margin,
   return result;
 }
 
+namespace {
+
+// Brings the VT budgets down, cheapest swaps first: a run within the setup
+// contract, then one that lets every endpoint fall to the setup WS and lowers
+// that floor while it stalls.  True when the second run ran.
+bool lowerVtBudgets(Resizer& resizer, OptimizerRunConfig config)
+{
+  sta::dbSta* sta = resizer.sta();
+  const sta::MinMax* max = sta::MinMax::max();
+  const sta::Slack ws_before = sta->worstSlack(max);
+  const sta::Slack tns_before = sta->totalNegativeSlack(max);
+  VtBudgetCounts counts(config.vt_budgets, false);
+  const auto run = [&] {
+    Optimizer optimizer(&resizer);
+    optimizer.configure(config);
+    optimizer.run();
+    counts.count(resizer);
+    return counts.met();
+  };
+
+  config.vt_budget_run = true;
+  bool relaxed_setup = false;
+  if (!run()) {
+    // Past the contract, allow every endpoint to fall to the setup worst slack.
+    relaxed_setup = true;
+    config.vt_budget_ws = sta::delayAsFloat(sta->worstSlack(max));
+    run();
+  }
+
+  const sta::Unit* time_unit = sta->units()->timeUnit();
+  resizer.logger()->info(
+      utl::RSZ,
+      3270,
+      "VT budget runs: setup WS {} -> {}{}, TNS {} -> {}{}.",
+      time_unit->asString(sta::delayAsFloat(ws_before)),
+      time_unit->asString(sta::delayAsFloat(sta->worstSlack(max))),
+      time_unit->scaleAbbrevSuffix(),
+      time_unit->asString(sta::delayAsFloat(tns_before)),
+      time_unit->asString(sta::delayAsFloat(sta->totalNegativeSlack(max))),
+      time_unit->scaleAbbrevSuffix());
+  return relaxed_setup;
+}
+
+}  // namespace
+
 void Resizer::repairPower(const double setup_margin,
                           const double hold_margin,
                           const bool verbose,
@@ -5920,14 +6066,8 @@ void Resizer::repairPower(const double setup_margin,
   // marks missing-corner cells dont_use before VT equivalence tables are built.
   runRepairSetupPreamble();
 
-  const sta::MinMax* max = sta::MinMax::max();
-  const sta::MinMax* min = sta::MinMax::min();
-  auto entry_contract = std::make_shared<TimingContract>(TimingContract{
-      .setup_ws = sta_->worstSlack(max),
-      .setup_tns = sta_->totalNegativeSlack(max),
-      .hold_ws = sta_->worstSlack(min),
-      .hold_tns = sta_->totalNegativeSlack(min),
-  });
+  auto entry_contract
+      = std::make_shared<TimingContract>(TimingContract::measure(sta_));
 
   OptimizerRunConfig config;
   config.setup_slack_margin = setup_margin;
@@ -6009,6 +6149,80 @@ void Resizer::rebufferNet(const sta::Pin* drvr_pin)
 
 ////////////////////////////////////////////////////////////////
 
+bool Resizer::repairHold(const RepairHoldOptions& options)
+{
+  utl::Timer timer;
+  utl::SetAndRestore set_match_footprint(match_cell_footprint_,
+                                         options.match_cell_footprint);
+  // Scoped so a -path_group restriction never leaks past this command.
+  utl::SetAndRestore<std::string> path_group_override(
+      path_group_, options.path_group != nullptr ? options.path_group : "");
+  bool result = false;
+  std::vector<std::string> phase_tokens;
+  if (options.phases != nullptr && options.phases[0] != '\0') {
+    phase_tokens = sta::parseTokens(options.phases);
+    if (phase_tokens.empty()) {
+      logger_->error(
+          RSZ,
+          3291,
+          "No hold phase names specified. Valid hold phase names are: "
+          "LEGACY, PARALLEL_EVAL");
+    }
+    for (const std::string& token : phase_tokens) {
+      if (token != "LEGACY" && token != "PARALLEL_EVAL") {
+        logger_->error(
+            RSZ,
+            3292,
+            "Unknown hold phase name '{}'. Valid hold phase names are: "
+            "LEGACY, PARALLEL_EVAL",
+            token);
+      }
+    }
+  } else {
+    phase_tokens.emplace_back("LEGACY");
+  }
+  for (const std::string& token : phase_tokens) {
+    if (token == "PARALLEL_EVAL") {
+      if (options.profile_mode < 0 || options.profile_mode > 3) {
+        logger_->error(RSZ, 3290, "-profile_mode must be 0, 1, 2 or 3.");
+      }
+      OptimizerRunConfig config;
+      config.setup_slack_margin = options.setup_margin;
+      config.hold_slack_margin = options.hold_margin;
+      config.allow_setup_violations = options.allow_setup_violations;
+      config.max_buffer_percent = options.max_buffer_percent;
+      config.repair_hold = true;
+      config.max_passes = options.max_passes;
+      config.max_iterations = options.max_iterations;
+      config.match_cell_footprint = options.match_cell_footprint;
+      config.verbose = options.verbose;
+      config.skip_vt_swap = options.skip_vt_swap;
+      config.skip_buffering = options.skip_buffering;
+      config.profile_mode = options.profile_mode;
+      config.profile_dir
+          = options.profile_dir != nullptr ? options.profile_dir : "";
+      config.phases = "PARALLEL_EVAL";
+      rsz::Optimizer optimizer(this);
+      optimizer.configure(config);
+      result |= optimizer.run();
+    } else {
+      resizePreamble();
+      if (shouldLegalize()) {
+        opendp_->initMacrosAndGrid();
+      }
+      result |= repair_hold_->repairHold(options.setup_margin,
+                                         options.hold_margin,
+                                         options.allow_setup_violations,
+                                         options.max_buffer_percent,
+                                         options.max_passes,
+                                         options.max_iterations,
+                                         options.verbose);
+    }
+  }
+  logger_->info(RSZ, 506, "Runtime: {:.2f}s", timer.elapsed());
+  return result;
+}
+
 bool Resizer::repairHold(
     double setup_margin,
     double hold_margin,
@@ -6021,25 +6235,17 @@ bool Resizer::repairHold(
     bool verbose,
     const char* path_group)
 {
-  utl::Timer timer;
-  utl::SetAndRestore set_match_footprint(match_cell_footprint_,
-                                         match_cell_footprint);
-  // Scoped so a -path_group restriction never leaks past this command.
-  utl::SetAndRestore<std::string> path_group_override(
-      path_group_, path_group != nullptr ? path_group : "");
-  resizePreamble();
-  if (shouldLegalize()) {
-    opendp_->initMacrosAndGrid();
-  }
-  bool result = repair_hold_->repairHold(setup_margin,
-                                         hold_margin,
-                                         allow_setup_violations,
-                                         max_buffer_percent,
-                                         max_passes,
-                                         max_iterations,
-                                         verbose);
-  logger_->info(RSZ, 506, "Runtime: {:.2f}s", timer.elapsed());
-  return result;
+  return repairHold(RepairHoldOptions{
+      .setup_margin = setup_margin,
+      .hold_margin = hold_margin,
+      .allow_setup_violations = allow_setup_violations,
+      .max_buffer_percent = max_buffer_percent,
+      .max_passes = max_passes,
+      .max_iterations = max_iterations,
+      .match_cell_footprint = match_cell_footprint,
+      .verbose = verbose,
+      .path_group = path_group,
+  });
 }
 
 void Resizer::repairHold(const sta::Pin* end_pin,
@@ -6061,6 +6267,27 @@ void Resizer::repairHold(const sta::Pin* end_pin,
 int Resizer::holdBufferCount() const
 {
   return repair_hold_->holdBufferCount();
+}
+
+void Resizer::setHoldBufferCount(const int count)
+{
+  repair_hold_->setHoldBufferCount(count);
+}
+
+sta::LibertyCell* Resizer::findHoldBuffers(sta::LibertyCellSeq& hold_buffers,
+                                           const bool error_if_none)
+{
+  return repair_hold_->findHoldBuffers(hold_buffers, error_if_none);
+}
+
+bool Resizer::isClockTreeDriver(const sta::Pin* drvr_pin)
+{
+  return repair_hold_->isClockTreeDriver(drvr_pin);
+}
+
+void Resizer::invalidateClockTreePins()
+{
+  repair_hold_->invalidateClockTreePins();
 }
 
 ////////////////////////////////////////////////////////////////

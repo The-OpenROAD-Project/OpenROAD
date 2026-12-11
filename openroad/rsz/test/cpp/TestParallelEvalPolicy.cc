@@ -23,10 +23,10 @@ TEST_F(TestResizerMt,
   for (const int threads : {1, 4}) {
     sta_->setThreadCount(threads);
     MoveCommitter committer(resizer_);
-    RepairSetupContext setup_context(resizer_);
+    OptimizationContext setup_context(resizer_);
     OptimizerRunConfig config;
     config.setup_slack_margin = 1.0;
-    SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+    SetupPolicy policy(resizer_, committer, setup_context, config);
     ASSERT_TRUE(policy.start());
     std::vector<Target> targets{makeTarget("out0", "target", "Z"),
                                 makeTarget("path_out", "path_pre0", "Z"),
@@ -86,10 +86,10 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyWeightsCandidateScores)
   ep_.estimateWireParasitics();
   resizer_.runRepairSetupPreamble();
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
   OptimizerRunConfig config;
   config.setup_slack_margin = 1.0;
-  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  SetupPolicy policy(resizer_, committer, setup_context, config);
   ASSERT_TRUE(policy.start());
   std::vector<Target> targets{makeTarget("out0", "target", "Z"),
                               makeTarget("path_out", "path_target", "ZN")};
@@ -107,6 +107,7 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyWeightsCandidateScores)
   ResizerTestPeer::estimateTargets(policy, evaluations);
   const OptimizationPolicyConfig& policy_config
       = ResizerTestPeer::policyConfig(policy);
+  const SetupScorer scorer(policy_config);
   int weighted = 0;
   for (TargetEvaluation& evaluation : evaluations) {
     ASSERT_EQ(evaluation.estimates.size(), evaluation.candidates.size());
@@ -114,7 +115,7 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyWeightsCandidateScores)
       MoveCandidate& candidate = *evaluation.candidates[index];
       const float scale = policy_config.scoreScale(candidate.type());
       EXPECT_FLOAT_EQ(evaluation.estimates[index].score,
-                      candidate.estimate().score * scale);
+                      candidate.accept(scorer).score * scale);
       if (scale != 1.0f) {
         ++weighted;
       }
@@ -147,10 +148,10 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyCountsWorkerPlannerWarnings)
   for (const int threads : {1, 4}) {
     sta_->setThreadCount(threads);
     MoveCommitter committer(resizer_);
-    RepairSetupContext setup_context(resizer_);
+    OptimizationContext setup_context(resizer_);
     OptimizerRunConfig config;
     config.sequence = {MoveType::kBuffer};
-    SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+    SetupPolicy policy(resizer_, committer, setup_context, config);
     ASSERT_TRUE(policy.start());
     std::vector<Target> targets{makeTarget("out0", "target", "Z")};
     targets.front().fanout
@@ -188,7 +189,7 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyDefaultSequenceIsFiltered)
   ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
   resizer_.runRepairSetupPreamble();
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
 
   // No VT category (Nangate45 has no implant layers) drops the default
   // VtSwapMt, as it drops a requested one.
@@ -196,7 +197,7 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyDefaultSequenceIsFiltered)
   ASSERT_EQ(resizer_.vtCategoryCount(), 0);
 
   OptimizerRunConfig config;
-  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  SetupPolicy policy(resizer_, committer, setup_context, config);
   ASSERT_TRUE(policy.start());
   const std::vector<MoveType> without_vt_swap{MoveType::kUnbuffer,
                                               MoveType::kSizeUp,
@@ -206,8 +207,7 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyDefaultSequenceIsFiltered)
 
   OptimizerRunConfig requested;
   requested.sequence = {MoveType::kVtSwap, MoveType::kSizeUp};
-  SetupParallelEvalPolicy explicit_policy(
-      resizer_, committer, setup_context, requested);
+  SetupPolicy explicit_policy(resizer_, committer, setup_context, requested);
   ASSERT_TRUE(explicit_policy.start());
   const std::vector<MoveType> size_up_only{MoveType::kSizeUp};
   EXPECT_EQ(ResizerTestPeer::moveSequence(explicit_policy), size_up_only);
@@ -216,7 +216,7 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyDefaultSequenceIsFiltered)
   // way.
   OptimizerRunConfig skipped;
   skipped.skip_buffering = true;
-  SetupParallelEvalPolicy filtered(resizer_, committer, setup_context, skipped);
+  SetupPolicy filtered(resizer_, committer, setup_context, skipped);
   ASSERT_TRUE(filtered.start());
   const std::vector<MoveType> unbuffer_and_size_up{MoveType::kUnbuffer,
                                                    MoveType::kSizeUp};
@@ -227,10 +227,10 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyAcceptsSwapPinsInSequence)
 {
   resizer_.runRepairSetupPreamble();
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
   OptimizerRunConfig config;
   config.sequence = {MoveType::kSwapPins, MoveType::kSizeUp};
-  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  SetupPolicy policy(resizer_, committer, setup_context, config);
   ASSERT_TRUE(policy.start());
   ASSERT_EQ(ResizerTestPeer::moveSequence(policy).size(), 2u);
   EXPECT_EQ(ResizerTestPeer::moveSequence(policy).front(), MoveType::kSwapPins);
@@ -242,7 +242,7 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyAcceptsSwapPinsInSequence)
 namespace {
 
 // Move types of the generators a PARALLEL_EVAL run holds, in order.
-std::vector<MoveType> generatorTypes(const SetupParallelEvalPolicy& policy)
+std::vector<MoveType> generatorTypes(const SetupPolicy& policy)
 {
   std::vector<MoveType> types;
   for (const std::unique_ptr<MoveGenerator>& generator :
@@ -276,29 +276,31 @@ TEST_F(TestResizerMtBank, WnsTailExemptsOnlyBankSwapBatchesFromTnsLimit)
   ASSERT_NE(ff, nullptr);
   resizer_.runRepairSetupPreamble();
   MoveCommitter committer(resizer_);
-  RepairSetupContext context(resizer_);
+  OptimizationContext context(resizer_);
   OptimizerRunConfig config;
   config.sequence = {MoveType::kSizeUp};
-  SetupParallelEvalPolicy policy(resizer_, committer, context, config);
+  SetupPolicy policy(resizer_, committer, context, config);
   ASSERT_TRUE(policy.start());
   ASSERT_TRUE(ResizerTestPeer::startWnsTail(policy, "test"));
 
   Target bank;
   bank.driver_pin = db_network_->findPin("bank/Q0");
   bank.sequential_timing_estimator
-      = SequentialTimingEstimator::prepare(resizer_, bank, SideSlackRules{});
+      = SequentialModel::prepare(resizer_, bank, SideSlackRules{});
   ASSERT_NE(bank.sequential_timing_estimator, nullptr);
-  VtSwapMtCandidate bank_swap(resizer_,
+  CellSwapCandidate bank_swap(resizer_,
                               bank,
                               bank.inst(resizer_),
                               db_network_->findLibertyCell("MBFF_X1_L"),
+                              MoveType::kVtSwap,
                               1.0f);
   Target ordinary;
   ordinary.driver_pin = db_network_->findPin("target/Z");
-  SizeUpMtCandidate path_swap(resizer_,
+  CellSwapCandidate path_swap(resizer_,
                               ordinary,
                               ordinary.inst(resizer_),
                               db_network_->findLibertyCell("BUF_X2"),
+                              MoveType::kSizeUp,
                               1.0f);
   const float gain = 1e-12f;
   const float loss = 100e-12f;
@@ -342,7 +344,7 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyWnsTailHonorsSequenceAndSkips)
 {
   resizer_.runRepairSetupPreamble();
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
 
   // -skip_buffering keeps RebufferMt, which needs wire RC, out of every run
   // below.  The default sequence then holds UnbufferMt and SizeUpMt.
@@ -351,8 +353,7 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyWnsTailHonorsSequenceAndSkips)
   const std::vector<MoveType> size_up_only{MoveType::kSizeUp};
 
   // Under the default sequence the tail adds its pin swaps and size down.
-  SetupParallelEvalPolicy default_policy(
-      resizer_, committer, setup_context, base);
+  SetupPolicy default_policy(resizer_, committer, setup_context, base);
   ASSERT_TRUE(default_policy.start());
   ASSERT_TRUE(ResizerTestPeer::startWnsTail(default_policy, "test"));
   const std::vector<MoveType> default_tail{MoveType::kUnbuffer,
@@ -366,8 +367,7 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyWnsTailHonorsSequenceAndSkips)
   skipped.skip_pin_swap = true;
   skipped.skip_buffer_removal = true;
   skipped.skip_size_down_fanout = true;
-  SetupParallelEvalPolicy skipped_policy(
-      resizer_, committer, setup_context, skipped);
+  SetupPolicy skipped_policy(resizer_, committer, setup_context, skipped);
   ASSERT_TRUE(skipped_policy.start());
   ASSERT_TRUE(ResizerTestPeer::startWnsTail(skipped_policy, "test"));
   EXPECT_EQ(generatorTypes(skipped_policy), size_up_only);
@@ -375,8 +375,7 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyWnsTailHonorsSequenceAndSkips)
   // An explicit -sequence is the complete move set, tail included.
   OptimizerRunConfig requested = base;
   requested.sequence = {MoveType::kSizeUp};
-  SetupParallelEvalPolicy requested_policy(
-      resizer_, committer, setup_context, requested);
+  SetupPolicy requested_policy(resizer_, committer, setup_context, requested);
   ASSERT_TRUE(requested_policy.start());
   ASSERT_TRUE(ResizerTestPeer::startWnsTail(requested_policy, "test"));
   EXPECT_EQ(generatorTypes(requested_policy), size_up_only);
@@ -403,13 +402,12 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyRepairTnsLimitsTargetEndpoints)
 
   resizer_.updateParasiticsAndTiming();
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
   OptimizerRunConfig config;
   config.skip_buffering = true;
 
   // The default -repair_tns of 100% targets every violating endpoint.
-  SetupParallelEvalPolicy all_policy(
-      resizer_, committer, setup_context, config);
+  SetupPolicy all_policy(resizer_, committer, setup_context, config);
   ASSERT_TRUE(all_policy.start());
   const size_t failing_endpoint_count
       = ResizerTestPeer::collectTargetEndpoints(all_policy);
@@ -417,16 +415,14 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyRepairTnsLimitsTargetEndpoints)
 
   // A smaller share targets the worst endpoints only, as many as LEGACY.
   config.repair_tns_end_percent = 0.5;
-  SetupParallelEvalPolicy half_policy(
-      resizer_, committer, setup_context, config);
+  SetupPolicy half_policy(resizer_, committer, setup_context, config);
   ASSERT_TRUE(half_policy.start());
   EXPECT_EQ(ResizerTestPeer::collectTargetEndpoints(half_policy),
             failing_endpoint_count / 2);
 
   // -repair_tns 0 still repairs the worst endpoint.
   config.repair_tns_end_percent = 0.0;
-  SetupParallelEvalPolicy worst_policy(
-      resizer_, committer, setup_context, config);
+  SetupPolicy worst_policy(resizer_, committer, setup_context, config);
   ASSERT_TRUE(worst_policy.start());
   EXPECT_EQ(ResizerTestPeer::collectTargetEndpoints(worst_policy), 1u);
 }
@@ -439,10 +435,10 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyHonorsMaxUtilization)
   block_->setCoreArea(core);
   prepareUniqueViolatingEndpoint();
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
   OptimizerRunConfig config;
   config.skip_buffering = true;
-  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  SetupPolicy policy(resizer_, committer, setup_context, config);
 
   // Below -max_utilization, every batch is legal.
   EXPECT_TRUE(ResizerTestPeer::withinMaxUtilization(policy));
@@ -467,10 +463,10 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyHasNoUtilizationCap)
   prepareUniqueViolatingEndpoint();
   ASSERT_GT(resizer_.utilization(), 1.0);
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
   OptimizerRunConfig config;
   config.skip_buffering = true;
-  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  SetupPolicy policy(resizer_, committer, setup_context, config);
 
   // Without -max_utilization, no utilization rejects a batch.
   EXPECT_TRUE(ResizerTestPeer::withinMaxUtilization(policy));
@@ -499,21 +495,22 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyAreaStopCountsARemoval)
   const double upsize_area = master_area("BUF_X2") - master_area("BUF_X1");
   resizer_.setMaxUtilization((area + 0.5 * upsize_area) / resizer_.coreArea());
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
   OptimizerRunConfig config;
   config.sequence = {MoveType::kUnbuffer, MoveType::kSizeUp};
-  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  SetupPolicy policy(resizer_, committer, setup_context, config);
   ASSERT_TRUE(policy.start());
 
   // A requested unbuffer move shares a batch with an upsize.  The removal frees
   // more area than the upsize takes, so the design stays below the limit and
   // the run goes on.
   ResizerTestPeer::openBatchJournal(policy);
-  UnbufferMtCandidate unbuffer(resizer_, removal);
-  SizeUpMtCandidate size_up(resizer_,
+  UnbufferCandidate unbuffer(resizer_, removal);
+  CellSwapCandidate size_up(resizer_,
                             upsize,
                             upsize.inst(resizer_),
                             larger,
+                            MoveType::kSizeUp,
                             /*cost_divisor=*/1.0f);
   ASSERT_TRUE(committer.commit(unbuffer).accepted);
   ASSERT_TRUE(committer.commit(size_up).accepted);
@@ -543,10 +540,10 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyInPlaceRevertForgetsTheMove)
   ASSERT_FALSE(HasFatalFailure());
   Target target = makeTarget("out2", "target", "Z");
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
   OptimizerRunConfig config;
   config.sequence = {MoveType::kSizeUp};
-  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  SetupPolicy policy(resizer_, committer, setup_context, config);
   ASSERT_TRUE(policy.start());
 
   // Two size-ups under the same target, both selected for the batch: one of
@@ -556,11 +553,12 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyInPlaceRevertForgetsTheMove)
   std::vector<TargetEvaluation> evaluations(instances.size());
   BatchSelection selection;
   for (size_t index = 0; index < instances.size(); ++index) {
-    evaluations[index].candidates.push_back(std::make_unique<SizeUpMtCandidate>(
+    evaluations[index].candidates.push_back(std::make_unique<CellSwapCandidate>(
         resizer_,
         target,
         db_network_->findInstance(instances[index]),
         db_network_->findLibertyCell(larger[index]),
+        MoveType::kSizeUp,
         1.0f));
     evaluations[index].best_candidate
         = evaluations[index].candidates.front().get();
@@ -596,10 +594,10 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyRollbackRecountsDesignArea)
   // Undoing a batch that crossed the limit puts the design back below it, so
   // later phases and the final report do not see the undone upsize.
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
   OptimizerRunConfig config;
   config.skip_buffering = true;
-  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  SetupPolicy policy(resizer_, committer, setup_context, config);
   ASSERT_TRUE(policy.start());
   ResizerTestPeer::openBatchJournal(policy);
   ASSERT_TRUE(resizer_.replaceCell(target, larger));
@@ -700,11 +698,11 @@ TEST_F(TestResizerMtSequential,
   for (const bool enabled : {true, false}) {
     SCOPED_TRACE(enabled ? "sequential" : "combinational");
     MoveCommitter committer(resizer_);
-    RepairSetupContext setup_context(resizer_);
+    OptimizationContext setup_context(resizer_);
     OptimizerRunConfig config;
     config.setup_slack_margin = 1.0;
     config.sequence = {MoveType::kSizeUp};
-    SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+    SetupPolicy policy(resizer_, committer, setup_context, config);
     ASSERT_TRUE(policy.start());
     ResizerTestPeer::policyConfig(policy).delay_estimation_levels = 0;
     Target target = makeTarget("out0", "dq_seq", "Q");
@@ -712,7 +710,7 @@ TEST_F(TestResizerMtSequential,
         policy, target, kEstimatorContextCache | kSequentialEstimatorCache);
     ASSERT_TRUE(target.estimator_context.has_value());
     ASSERT_NE(target.sequential_timing_estimator, nullptr);
-    const std::shared_ptr<const SequentialTimingEstimator> prepared
+    const std::shared_ptr<const SequentialModel> prepared
         = target.sequential_timing_estimator;
     ResizerTestPeer::prepareTarget(
         policy, target, kEstimatorContextCache | kSequentialEstimatorCache);
@@ -722,7 +720,7 @@ TEST_F(TestResizerMtSequential,
       target.sequential_timing_estimator = nullptr;
     }
     const std::optional<EstimatorContext> baseline
-        = DelayEstimator::buildContext(resizer_, target, 0);
+        = DelayModel::buildContext(resizer_, target, 0);
     ASSERT_TRUE(baseline.has_value());
     expectSameDelayContext(*target.estimator_context, *baseline);
 
@@ -730,19 +728,23 @@ TEST_F(TestResizerMtSequential,
       SCOPED_TRACE(size_up ? "size_up" : "vt_swap");
       sta::LibertyCell* replacement = size_up ? larger : low_vt;
       const DelayEstimate raw
-          = DelayEstimator::estimate(*target.estimator_context, replacement);
+          = DelayModel::estimate(*target.estimator_context, replacement);
       ASSERT_TRUE(raw.legal) << failReasonName(raw.reason);
-      SizeUpMtCandidate size(resizer_,
+      CellSwapCandidate size(resizer_,
                              target,
                              target.inst(resizer_),
                              replacement,
+                             MoveType::kSizeUp,
                              /*cost_divisor=*/1.0f);
-      VtSwapMtCandidate vt(resizer_,
+      CellSwapCandidate vt(resizer_,
                            target,
                            target.inst(resizer_),
                            replacement,
+                           MoveType::kVtSwap,
                            /*cost_divisor=*/1.0f);
-      const Estimate estimate = size_up ? size.estimate() : vt.estimate();
+      const OptimizationPolicyConfig score_config;
+      const SetupScorer scorer(score_config);
+      const Estimate estimate = (size_up ? size : vt).accept(scorer);
       ASSERT_TRUE(estimate.raw_gain.has_value());
       if (!enabled) {
         ASSERT_TRUE(estimate.legal) << estimate.reason;
@@ -755,8 +757,7 @@ TEST_F(TestResizerMtSequential,
       // The policy scores a flip-flop swap by the sequential estimate alone:
       // the change of the cell's worst setup slack.  The target's own gain
       // less that score is what the D check costs it.
-      const SequentialTimingEstimator::Result swap
-          = prepared->estimate(replacement);
+      const SequentialModel::Result swap = prepared->estimate(replacement);
       ASSERT_TRUE(swap.legal) << swap.reason;
       ASSERT_TRUE(estimate.sequential_penalty.has_value());
       EXPECT_FLOAT_EQ(estimate.score, swap.gain);
@@ -774,9 +775,9 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyAdaptiveBatchControlsAndRetry)
 {
   resizer_.runRepairSetupPreamble();
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
   OptimizerRunConfig config;
-  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  SetupPolicy policy(resizer_, committer, setup_context, config);
   ResizerTestPeer::policyConfig(policy).parallel_eval.min_batch_cap = 256;
   ResizerTestPeer::policyConfig(policy).parallel_eval.retry_batch_cap = 8;
   ResizerTestPeer::startSmallBatchRetry(policy);
@@ -807,9 +808,9 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyStallBudgetCountsMoves)
 {
   resizer_.runRepairSetupPreamble();
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
   OptimizerRunConfig config;
-  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  SetupPolicy policy(resizer_, committer, setup_context, config);
   ParallelEvalPolicyConfig& parallel_eval
       = ResizerTestPeer::policyConfig(policy).parallel_eval;
   parallel_eval.min_batch_cap = 64;
@@ -831,10 +832,10 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyRetriesWhenNoMoveIsKept)
 {
   prepareUniqueViolatingEndpoint();
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
   OptimizerRunConfig config;
   config.skip_buffering = true;
-  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  SetupPolicy policy(resizer_, committer, setup_context, config);
   sta::Instance* target = db_network_->findInstance("target");
 
   // Missed batches of 512 moves spend the stall budget of three batches
@@ -889,25 +890,25 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyRetriesWhenNoMoveIsKept)
 
 TEST(TestParallelEvalRules, ParallelEvalCheckpointPrioritizesWns)
 {
-  EXPECT_TRUE(SetupParallelEvalPolicy::batchImprovesCheckpoint(
+  EXPECT_TRUE(SetupPolicy::batchImprovesCheckpoint(
       -10.0f, -100.0f, -9.0f, -110.0f, -10.0f, 0.0f));
-  EXPECT_FALSE(SetupParallelEvalPolicy::batchImprovesCheckpoint(
+  EXPECT_FALSE(SetupPolicy::batchImprovesCheckpoint(
       -10.0f, -100.0f, -11.0f, -90.0f, -10.0f, 0.0f));
-  EXPECT_TRUE(SetupParallelEvalPolicy::batchImprovesCheckpoint(
+  EXPECT_TRUE(SetupPolicy::batchImprovesCheckpoint(
       -10.0f, -100.0f, -10.0f, -90.0f, -10.0f, 0.0f));
-  EXPECT_FALSE(SetupParallelEvalPolicy::batchImprovesCheckpoint(
+  EXPECT_FALSE(SetupPolicy::batchImprovesCheckpoint(
       -10.0f, -100.0f, -10.0f, -110.0f, -10.0f, 0.0f));
 
   // Within the tolerance band below the best WNS, TNS progress is enough.
-  EXPECT_TRUE(SetupParallelEvalPolicy::batchImprovesCheckpoint(
+  EXPECT_TRUE(SetupPolicy::batchImprovesCheckpoint(
       -10.0f, -100.0f, -10.05f, -90.0f, -10.0f, 0.1f));
-  EXPECT_FALSE(SetupParallelEvalPolicy::batchImprovesCheckpoint(
+  EXPECT_FALSE(SetupPolicy::batchImprovesCheckpoint(
       -10.0f, -100.0f, -10.05f, -100.0f, -10.0f, 0.1f));
-  EXPECT_FALSE(SetupParallelEvalPolicy::batchImprovesCheckpoint(
+  EXPECT_FALSE(SetupPolicy::batchImprovesCheckpoint(
       -10.0f, -100.0f, -10.2f, -90.0f, -10.0f, 0.1f));
 
   // The band is anchored on the best checkpoint, not the last one.
-  EXPECT_FALSE(SetupParallelEvalPolicy::batchImprovesCheckpoint(
+  EXPECT_FALSE(SetupPolicy::batchImprovesCheckpoint(
       -10.1f, -100.0f, -10.15f, -90.0f, -10.0f, 0.1f));
 }
 
@@ -994,10 +995,10 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyReferencePeriod)
 {
   prepareUniqueViolatingEndpoint();
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
   OptimizerRunConfig config;
   config.sequence = {MoveType::kSizeUp};
-  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  SetupPolicy policy(resizer_, committer, setup_context, config);
   ASSERT_TRUE(policy.start());
 
   sta::Sdc* sdc = sta_->cmdMode()->sdc();
@@ -1133,7 +1134,7 @@ std::vector<const sta::Pin*> loadsBehindBuffers(
   std::vector<const sta::Pin*> loads;
   for (const std::unique_ptr<MoveCandidate>& candidate : candidates) {
     const RebufferTreePlan& plan
-        = static_cast<const RebufferMtCandidate&>(*candidate).plan();
+        = static_cast<const RebufferCandidate&>(*candidate).plan();
     for (const BufferTreeLoadPath& load_path : plan.load_paths) {
       if (std::ranges::any_of(
               load_path.stages, [](const BufferTreePathStage& stage) {
@@ -1169,12 +1170,12 @@ TEST_F(TestResizerMt, RebufferMtDropsTreeWithDontTouchLoadBehindBuffer)
   OptimizerRunConfig run_config;
   const OptimizationPolicyConfig policy_config
       = OptimizationPolicyConfig::forParallelEval(RepairEffort::kHigh);
-  RebufferMtGenerator generator(
+  RebufferGenerator generator(
       makeGeneratorContext(resizer_, committer, run_config, policy_config));
   generator.startPhase(0);
   Target target = makeTarget("out0", "target", "Z");
   target.fanout = 3;
-  target.estimator_context = DelayEstimator::buildContext(resizer_, target, 0);
+  target.estimator_context = DelayModel::buildContext(resizer_, target, 0);
   ASSERT_TRUE(generator.isApplicable(target));
   generator.prepareInputs(target);
 
@@ -1308,11 +1309,11 @@ TEST_F(TestResizerMt, ParallelEvalMaxIterationsEndsTheTail)
 {
   prepareUniqueViolatingEndpoint();
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
   OptimizerRunConfig config;
   config.max_iterations = 2;
   config.sequence = {MoveType::kSizeUp};
-  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  SetupPolicy policy(resizer_, committer, setup_context, config);
   policy.start();
   ASSERT_FALSE(policy.converged());
   ASSERT_TRUE(ResizerTestPeer::tail(policy).start(0.0, 0.0f));
@@ -1365,13 +1366,12 @@ TEST(TestParallelEvalRules, ParallelEvalAdaptiveBatchSize)
   // The configured cap is the floor, the failing endpoint count grows the
   // batch and the adaptive maximum bounds it.
   const size_t max_failing_endpoints = std::numeric_limits<size_t>::max();
-  EXPECT_EQ(SetupParallelEvalPolicy::adaptiveBatchSize(0, 64, 512), 64);
-  EXPECT_EQ(SetupParallelEvalPolicy::adaptiveBatchSize(64, 64, 512), 64);
-  EXPECT_EQ(SetupParallelEvalPolicy::adaptiveBatchSize(65, 64, 512), 65);
-  EXPECT_EQ(SetupParallelEvalPolicy::adaptiveBatchSize(457, 64, 512), 457);
-  EXPECT_EQ(SetupParallelEvalPolicy::adaptiveBatchSize(1826, 64, 512), 512);
-  EXPECT_EQ(SetupParallelEvalPolicy::adaptiveBatchSize(
-                max_failing_endpoints, 64, 512),
+  EXPECT_EQ(SetupPolicy::adaptiveBatchSize(0, 64, 512), 64);
+  EXPECT_EQ(SetupPolicy::adaptiveBatchSize(64, 64, 512), 64);
+  EXPECT_EQ(SetupPolicy::adaptiveBatchSize(65, 64, 512), 65);
+  EXPECT_EQ(SetupPolicy::adaptiveBatchSize(457, 64, 512), 457);
+  EXPECT_EQ(SetupPolicy::adaptiveBatchSize(1826, 64, 512), 512);
+  EXPECT_EQ(SetupPolicy::adaptiveBatchSize(max_failing_endpoints, 64, 512),
             512);
 }
 
@@ -1617,10 +1617,10 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyReservesInsideTheSetupMargin)
   ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
   resizer_.runRepairSetupPreamble();
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
   OptimizerRunConfig config;
   config.setup_slack_margin = 20e-12;
-  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  SetupPolicy policy(resizer_, committer, setup_context, config);
   ASSERT_TRUE(policy.start());
 
   // Twenty candidates whose score order is the reverse of their criticality;
@@ -1709,11 +1709,10 @@ TEST(TestBatchSelector, BatchSelectorRanksByPriorityAndKeepsLocalScoreTail)
 
 TEST_F(TestResizerMt, SetupParallelEvalPolicyEvaluationEndpointLimit)
 {
-  EXPECT_EQ(SetupParallelEvalPolicy::evaluationEndpointLimit(64, 4, 256), 256u);
-  EXPECT_EQ(SetupParallelEvalPolicy::evaluationEndpointLimit(64, 2, 256), 256u);
-  EXPECT_EQ(SetupParallelEvalPolicy::evaluationEndpointLimit(8, 4, 0), 32u);
-  EXPECT_EQ(SetupParallelEvalPolicy::evaluationEndpointLimit(512, 2, 256),
-            1024u);
+  EXPECT_EQ(SetupPolicy::evaluationEndpointLimit(64, 4, 256), 256u);
+  EXPECT_EQ(SetupPolicy::evaluationEndpointLimit(64, 2, 256), 256u);
+  EXPECT_EQ(SetupPolicy::evaluationEndpointLimit(8, 4, 0), 32u);
+  EXPECT_EQ(SetupPolicy::evaluationEndpointLimit(512, 2, 256), 1024u);
 }
 
 }  // namespace rsz

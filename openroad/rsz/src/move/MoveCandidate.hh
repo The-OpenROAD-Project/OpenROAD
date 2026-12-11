@@ -4,14 +4,16 @@
 #pragma once
 
 #include <algorithm>
-#include <optional>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
-#include "OptimizerTypes.hh"
+#include "engine/OptimizerTypes.hh"
 #include "rsz/Resizer.hh"
 
 namespace rsz {
+
+class MoveScorer;
 
 // Appends a non-null value that the list does not hold yet.
 template <typename T>
@@ -28,16 +30,17 @@ void appendUnique(std::vector<T>& values, const std::type_identity_t<T> value)
 // buffer at that pin, etc.).
 //
 // Lifecycle:
-//   constructed by a MoveGenerator -> estimate() scores the move without
-//   mutating design state -> policy compares estimates and picks a winner
-//   -> MoveCommitter::commit(candidate) opens an ECO journal, calls apply()
-//   once, and commits or rolls back depending on MoveResult.accepted.
+//   constructed by a MoveGenerator -> policy scores the proposal via
+//   candidate.accept(policy.moveScorer()) (worker-safe, no DB mutation) ->
+//   policy picks winners -> MoveCommitter::commit(candidate) opens an ECO
+//   journal, calls apply() once, and commits or rolls back depending on
+//   MoveResult.accepted.
 //
 // Separation of concerns:
-//   estimate() must be pure w.r.t. OpenDB/STA so MT policies can call it
-//   from worker threads using only prepared Target data.  apply() runs under
-//   an open ECO journal on the main thread and is the only place that may
-//   mutate the database or perform live STA checks that are not worker-safe.
+//   Active move/ candidates represent domain-neutral physical ECO proposals
+//   (apply, impact, guardedSidePins, and physical parameters).  All objective
+//   scoring lives in policy/.  The virtual estimate() hook remains only for
+//   move/legacy/ candidates and test stubs.
 //
 class MoveCandidate
 {
@@ -45,7 +48,15 @@ class MoveCandidate
   // === Candidate lifecycle ==================================================
   virtual ~MoveCandidate() = default;
 
-  // Provide a dummy implementation for legacy policy
+  // Double-dispatch hook for policy-owned MoveScorer implementations
+  // (worker-safe, no DB mutation).  Default returns unsupported_move for
+  // legacy candidates and test stubs that do not participate in MoveScorer.
+  virtual Estimate accept(const MoveScorer& /*scorer*/) const
+  {
+    return {.legal = false, .reason = "unsupported_move"};
+  }
+  // Legacy-only and test-stub fallback; active BatchEngine policies score
+  // candidates through moveScorer() -> accept().
   virtual Estimate estimate() { return {.legal = true, .score = 1.0f}; }
   virtual MoveResult apply() = 0;
   virtual MoveType type() const = 0;
@@ -54,7 +65,13 @@ class MoveCandidate
   virtual MoveImpact impact() const;
   // Side pins whose slack the estimate charged; PARALLEL_EVAL checks them
   // after the batch STA to find moves whose side effects were underestimated.
-  virtual std::vector<const sta::Pin*> guardedSidePins() const { return {}; }
+  virtual std::vector<const sta::Pin*> guardedSidePins() const;
+  // Side pins paired with their pre-batch slacks for TNS culprit attribution.
+  virtual std::vector<std::pair<const sta::Pin*, float>> guardedSidePinSlacks()
+      const
+  {
+    return {};
+  }
   static std::vector<const sta::Pin*> faninSidePins(
       const EstimatorContext& estimator_context);
   const Target& target() const { return target_; }
@@ -73,18 +90,9 @@ class MoveCandidate
   // limits at the loads after the earlier moves of the batch: the drivers of
   // its inputs keep their max capacitance and, for a flip-flop target, its
   // outputs keep their max capacitance and max slew
-  // (SequentialTimingEstimator::replacementKeepsOutputLimits()).
+  // (SequentialModel::replacementKeepsOutputLimits()).
   bool replacementKeepsLimits(sta::Instance* inst,
                               sta::LibertyCell* replacement) const;
-  // The estimate of a flip-flop swap, which the sequential estimator scores,
-  // before the candidate's cost scaling; null for any other target.
-  std::optional<Estimate> sequentialSwapEstimate(
-      const sta::LibertyCell* replacement) const;
-  // The fanin side paths' cost of a cell swap, charged against the own-path
-  // gain of delay_est.  Updates estimate's side loss and score (the adjusted
-  // gain) and rejects it once the gain is gone.
-  void chargeCellSwapSideCosts(const DelayEstimate& delay_est,
-                               Estimate& estimate) const;
 
   // === Candidate identity ===================================================
   Resizer& resizer_;

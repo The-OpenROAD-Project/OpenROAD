@@ -11,8 +11,8 @@
 #include <unordered_set>
 #include <vector>
 
-#include "MoveCandidate.hh"
-#include "OptimizerTypes.hh"
+#include "engine/OptimizerTypes.hh"
+#include "move/MoveCandidate.hh"
 #include "rsz/Resizer.hh"
 
 namespace sta {
@@ -81,7 +81,7 @@ struct GeneratorContext
 // Thread-safety: generate() runs on worker threads in PARALLEL_EVAL, so it
 // reads prepared Target fields, the netlist and Liberty but no live STA, and
 // does not log.  isApplicable() and prepareInputs() run on the main thread.
-// RebufferMtGenerator is the one exception to the generate() rules; its class
+// RebufferGenerator is the one exception to the generate() rules; its class
 // comment gives the reason.
 class MoveGenerator
 {
@@ -133,6 +133,19 @@ class MoveGenerator
   // Main thread, from the policy's finish(), after the last generate().
   virtual void finishPhase() {}
 
+  // === Shared cell-cost helpers ============================================
+  // Cell costs in the order SizeUpGenerator::upsizeCell tries them: leakage,
+  // then LEF area, then Liberty area.  An unavailable metric is nullopt.
+  // Main thread only: cellLeakage() fills a cache.
+  using CellCosts = std::array<std::optional<float>, 3>;
+  CellCosts cellCosts(sta::LibertyCell* cell) const;
+  // New/old cost of a swap from a cell with `from_costs` to `to`, on the
+  // first metric both cells have, so units never mix.  nullopt when the two
+  // cells share no metric.  A caller finds from_costs once for all the swaps
+  // of one cell.
+  std::optional<float> cellCostRatio(const CellCosts& from_costs,
+                                     sta::LibertyCell* to) const;
+
  protected:
   // === Target-view requirements ============================================
 
@@ -155,19 +168,6 @@ class MoveGenerator
                        int lib_ap_index,
                        const sta::RiseFall* drvr_rf,
                        const sta::MinMax* min_max) const;
-
-  // === Shared cell-cost helpers ============================================
-  // Cell costs in the order SizeUpGenerator::upsizeCell tries them: leakage,
-  // then LEF area, then Liberty area.  An unavailable metric is nullopt.
-  // Main thread only: cellLeakage() fills a cache.
-  using CellCosts = std::array<std::optional<float>, 3>;
-  CellCosts cellCosts(sta::LibertyCell* cell) const;
-  // New/old cost of a swap from a cell with `from_costs` to `to`, on the
-  // first metric both cells have, so units never mix.  nullopt when the two
-  // cells share no metric.  A caller finds from_costs once for all the swaps
-  // of one cell.
-  std::optional<float> cellCostRatio(const CellCosts& from_costs,
-                                     sta::LibertyCell* to) const;
 
   // === Shared fanin max-cap helper =========================================
   // The cell-swap generators' fanin max-cap headroom, captured by their

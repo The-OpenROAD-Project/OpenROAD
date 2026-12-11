@@ -32,37 +32,36 @@
 #include <utility>
 #include <vector>
 
-#include "BatchSelector.hh"
-#include "BottleneckAnalysis.hh"
-#include "BufferGenerator.hh"
-#include "DelayEstimator.hh"
-#include "MoveCandidate.hh"
-#include "MoveCommitter.hh"
-#include "MoveGenerator.hh"
-#include "OptimizerTypes.hh"
 #include "Rebuffer.hh"
-#include "RebufferMtCandidate.hh"
-#include "RebufferMtGenerator.hh"
-#include "RepairSetupAnalysisTarget.hh"
-#include "RepairSetupContext.hh"
-#include "RepairSetupMoveSampler.hh"
-#include "RepairSetupProfiler.hh"
-#include "SequentialTimingEstimator.hh"
-#include "SetupParallelEvalPolicy.hh"
-#include "SizeUpCandidate.hh"
-#include "SizeUpMtCandidate.hh"
-#include "SizeUpMtGenerator.hh"
-#include "SplitLoadMtCandidate.hh"
-#include "SplitLoadMtGenerator.hh"
-#include "SwapPinsMtCandidate.hh"
-#include "UnbufferMtCandidate.hh"
-#include "UnbufferMtGenerator.hh"
-#include "VtSwapMtCandidate.hh"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "engine/BatchSelector.hh"
+#include "engine/BottleneckAnalysis.hh"
+#include "engine/MoveCommitter.hh"
+#include "engine/OptimizationContext.hh"
+#include "engine/OptimizerTypes.hh"
+#include "engine/profile/RepairSetupAnalysisTarget.hh"
+#include "engine/profile/RepairSetupMoveSampler.hh"
+#include "engine/profile/RepairSetupProfiler.hh"
 #include "est/EstimateParasitics.h"
 #include "gtest/gtest.h"
+#include "model/DelayModel.hh"
+#include "model/SequentialModel.hh"
+#include "move/CellSwap.hh"
+#include "move/MoveCandidate.hh"
+#include "move/MoveGenerator.hh"
+#include "move/RebufferCandidate.hh"
+#include "move/RebufferGenerator.hh"
+#include "move/SplitLoadCandidate.hh"
+#include "move/SplitLoadGenerator.hh"
+#include "move/SwapPinsCandidate.hh"
+#include "move/UnbufferCandidate.hh"
+#include "move/UnbufferGenerator.hh"
+#include "move/legacy/BufferGenerator.hh"
+#include "move/legacy/SizeUpCandidate.hh"
 #include "odb/db.h"
+#include "policy/setup/SetupPolicy.hh"
+#include "policy/setup/SetupScorer.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
 #include "sta/Fuzzy.hh"
@@ -89,61 +88,60 @@
 namespace rsz {
 
 // The tests reach the internals of the rsz classes through this peer, which
-// SetupParallelEvalPolicy, StallMonitor, WnsTail, SizeUpMtGenerator,
-// RepairTargetCollector and BottleneckAnalysis befriend.
+// SetupPolicy, StallMonitor, WnsTail, SetupSizeUpStrategy,
+// TargetCollector and BottleneckAnalysis befriend.
 class ResizerTestPeer
 {
  public:
-  // === SetupParallelEvalPolicy ==============================================
-  static std::vector<MoveType>& moveSequence(SetupParallelEvalPolicy& policy)
+  // === SetupPolicy ==============================================
+  static std::vector<MoveType>& moveSequence(SetupPolicy& policy)
   {
     return policy.move_sequence_;
   }
   static const OptimizationPolicy::GeneratorVector& moveGenerators(
-      const SetupParallelEvalPolicy& policy)
+      const SetupPolicy& policy)
   {
     return policy.move_generators_;
   }
-  static OptimizationPolicyConfig& policyConfig(SetupParallelEvalPolicy& policy)
+  static OptimizationPolicyConfig& policyConfig(SetupPolicy& policy)
   {
     return policy.policy_config_;
   }
-  static void prewarmTargets(SetupParallelEvalPolicy& policy,
+  static void prewarmTargets(SetupPolicy& policy,
                              const std::vector<Target>& targets)
   {
     policy.prewarmTargets(targets);
   }
-  static void prepareTargets(SetupParallelEvalPolicy& policy,
-                             std::vector<Target>& targets)
+  static void prepareTargets(SetupPolicy& policy, std::vector<Target>& targets)
   {
     policy.prepareTargets(targets);
   }
-  static void prepareTarget(SetupParallelEvalPolicy& policy,
+  static void prepareTarget(SetupPolicy& policy,
                             Target& target,
                             const PrepareCacheMask mask)
   {
     policy.prepareTarget(target, mask);
   }
   static std::vector<TargetEvaluation> generateCandidates(
-      SetupParallelEvalPolicy& policy,
+      SetupPolicy& policy,
       const std::vector<Target*>& targets)
   {
     return policy.generateCandidates(targets);
   }
-  static void estimateTargets(SetupParallelEvalPolicy& policy,
+  static void estimateTargets(SetupPolicy& policy,
                               std::vector<TargetEvaluation>& evaluations)
   {
     policy.estimateTargets(evaluations);
   }
-  static int targetFanout(SetupParallelEvalPolicy& policy, const Target& target)
+  static int targetFanout(SetupPolicy& policy, const Target& target)
   {
     return policy.targetFanout(target);
   }
-  static bool startWnsTail(SetupParallelEvalPolicy& policy, const char* reason)
+  static bool startWnsTail(SetupPolicy& policy, const char* reason)
   {
     return policy.startWnsTail(reason);
   }
-  static bool acceptsTailBatch(SetupParallelEvalPolicy& policy,
+  static bool acceptsTailBatch(SetupPolicy& policy,
                                const std::vector<MoveCandidate*>& moves,
                                float wns_gain,
                                float tns_loss)
@@ -155,18 +153,18 @@ class ResizerTestPeer
   // Whether planSalvage() splits a missed batch of moves that gained wns_gain,
   // and the moves it then reverts.
   static std::pair<bool, std::vector<MoveCandidate*>> planTailSalvage(
-      SetupParallelEvalPolicy& policy,
+      SetupPolicy& policy,
       const std::vector<MoveCandidate*>& moves,
       float wns_gain)
   {
     policy.batch_candidates_ = moves;
-    const SetupParallelEvalPolicy::SalvagePlan plan = policy.planSalvage(
+    const SetupPolicy::SalvagePlan plan = policy.planSalvage(
         policy.checkpoint_wns_, policy.checkpoint_wns_ + wns_gain);
     return {plan.revert_event == "batch_salvage_bank_split", plan.reverts};
   }
   // Rebuilds the moves as SizeUpMt and VtSwapMt: a one-VT library leaves the
   // VT swap out, and with it the endpoints' own cells.
-  static void useSizeUpAndVtSwap(SetupParallelEvalPolicy& policy)
+  static void useSizeUpAndVtSwap(SetupPolicy& policy)
   {
     policy.buildMoveGenerators({MoveType::kSizeUp, MoveType::kVtSwap},
                                policy.makeGeneratorContext());
@@ -177,54 +175,51 @@ class ResizerTestPeer
   }
   // Evaluates one batch of the target endpoints at batch_cap: the
   // capture-cell targets it prepared and the capture-cell moves it selected.
-  static std::pair<int, int> evaluateCaptureCells(
-      SetupParallelEvalPolicy& policy,
-      const int batch_cap)
+  static std::pair<int, int> evaluateCaptureCells(SetupPolicy& policy,
+                                                  const int batch_cap)
   {
-    const SetupParallelEvalPolicy::BatchScope scope{
+    const SetupPolicy::BatchScope scope{
         .target_endpoints = policy.collectTargetEndpoints().target_endpoints,
         .batch_cap = batch_cap,
     };
-    const SetupParallelEvalPolicy::BatchPool pool
-        = policy.evaluateTargets(scope);
+    const SetupPolicy::BatchPool pool = policy.evaluateTargets(scope);
     const int prepared = static_cast<int>(std::ranges::count_if(
         pool.targets,
         [](const Target& target) { return target.canBeCaptureCell(); }));
     return {prepared, pool.selection.stats.capture_cells};
   }
-  static size_t collectTargetEndpoints(SetupParallelEvalPolicy& policy)
+  static size_t collectTargetEndpoints(SetupPolicy& policy)
   {
     return policy.collectTargetEndpoints().target_endpoints;
   }
-  static bool withinMaxUtilization(SetupParallelEvalPolicy& policy)
+  static bool withinMaxUtilization(SetupPolicy& policy)
   {
     return policy.withinMaxUtilization();
   }
-  static void openBatchJournal(SetupParallelEvalPolicy& policy)
+  static void openBatchJournal(SetupPolicy& policy)
   {
     policy.openBatchJournal();
   }
-  static bool finishAtMaxArea(SetupParallelEvalPolicy& policy)
+  static bool finishAtMaxArea(SetupPolicy& policy)
   {
     return policy.finishAtMaxArea();
   }
-  static void undoBatch(SetupParallelEvalPolicy& policy) { policy.undoBatch(); }
-  static int commitBatch(SetupParallelEvalPolicy& policy,
+  static void undoBatch(SetupPolicy& policy) { policy.undoBatch(); }
+  static int commitBatch(SetupPolicy& policy,
                          std::vector<TargetEvaluation>& evaluations,
                          const BatchSelection& selection)
   {
     return policy.commitBatch(evaluations, selection, nullptr);
   }
   // Reverts moves of the committed batch in place, as a salvage does.
-  static bool revertInPlace(SetupParallelEvalPolicy& policy,
+  static bool revertInPlace(SetupPolicy& policy,
                             const std::vector<MoveCandidate*>& moves)
   {
     int batch_moves = static_cast<int>(policy.batch_candidates_.size());
     return policy.revertInPlace(moves, batch_moves);
   }
   // The instances of the batch's moves, which an undo of the batch counts.
-  static std::vector<sta::Instance*> batchInstances(
-      const SetupParallelEvalPolicy& policy)
+  static std::vector<sta::Instance*> batchInstances(const SetupPolicy& policy)
   {
     std::vector<sta::Instance*> instances;
     for (const InstanceRecord& record : policy.batch_instances_) {
@@ -232,68 +227,56 @@ class ResizerTestPeer
     }
     return instances;
   }
-  static void startSmallBatchRetry(SetupParallelEvalPolicy& policy)
+  static void startSmallBatchRetry(SetupPolicy& policy)
   {
     policy.startSmallBatchRetry();
   }
-  static int effectiveBatchCap(SetupParallelEvalPolicy& policy,
+  static int effectiveBatchCap(SetupPolicy& policy,
                                const size_t failing_endpoint_count)
   {
     return policy.effectiveBatchCap(failing_endpoint_count);
   }
-  static void noteMissedBatch(SetupParallelEvalPolicy& policy,
-                              const bool utilization_legal)
+  static void noteMissedBatch(SetupPolicy& policy, const bool utilization_legal)
   {
     policy.noteMissedBatch(utilization_legal);
   }
-  static void applyStopRules(SetupParallelEvalPolicy& policy,
-                             const int batch_moves)
+  static void applyStopRules(SetupPolicy& policy, const int batch_moves)
   {
     policy.applyStopRules(batch_moves);
   }
-  static int& committedMoves(SetupParallelEvalPolicy& policy)
+  static int& committedMoves(SetupPolicy& policy)
   {
     return policy.committed_moves_;
   }
-  static int& batchIndex(SetupParallelEvalPolicy& policy)
-  {
-    return policy.batch_index_;
-  }
-  static bool& smallBatchRetryStarted(SetupParallelEvalPolicy& policy)
+  static int& batchIndex(SetupPolicy& policy) { return policy.batch_index_; }
+  static bool& smallBatchRetryStarted(SetupPolicy& policy)
   {
     return policy.small_batch_retry_started_;
   }
-  static bool batchJournalOpen(SetupParallelEvalPolicy& policy)
+  static bool batchJournalOpen(SetupPolicy& policy)
   {
     return policy.batch_journal_open_;
   }
-  static BatchSelector& batchSelector(SetupParallelEvalPolicy& policy)
+  static BatchSelector& batchSelector(SetupPolicy& policy)
   {
     return *policy.batch_selector_;
   }
-  static StallMonitor& stall(SetupParallelEvalPolicy& policy)
-  {
-    return policy.stall_;
-  }
-  static WnsTail& tail(SetupParallelEvalPolicy& policy) { return policy.tail_; }
-  static float referencePeriod(const SetupParallelEvalPolicy& policy)
+  static StallMonitor& stall(SetupPolicy& policy) { return policy.stall_; }
+  static WnsTail& tail(SetupPolicy& policy) { return policy.tail_; }
+  static float referencePeriod(const SetupPolicy& policy)
   {
     return policy.reference_period_;
   }
-  static float findReferencePeriod(const SetupParallelEvalPolicy& policy,
+  static float findReferencePeriod(const SetupPolicy& policy,
                                    const sta::Slack initial_wns)
   {
     return policy.referencePeriod(initial_wns);
   }
-  static sta::Slack checkpointWnsTolerance(
-      const SetupParallelEvalPolicy& policy)
+  static sta::Slack checkpointWnsTolerance(const SetupPolicy& policy)
   {
     return policy.checkpointWnsTolerance();
   }
-  static MissTabu& tabu(SetupParallelEvalPolicy& policy)
-  {
-    return policy.tabu_;
-  }
+  static MissTabu& tabu(SetupPolicy& policy) { return policy.tabu_; }
 
   // === StallMonitor and WnsTail =============================================
   static int& lastCap(StallMonitor& stall) { return stall.last_cap_; }
@@ -305,35 +288,37 @@ class ResizerTestPeer
   static int& endpoints(WnsTail& tail) { return tail.endpoints_; }
   static bool& greedyStalled(WnsTail& tail) { return tail.greedy_stalled_; }
 
-  // === SizeUpMtGenerator ====================================================
-  using SizeUpOptions = SizeUpMtGenerator::SizeUpOptions;
+  // === SetupSizeUpStrategy ==================================================
+  using SizeUpOptions = SetupSizeUpStrategy::SizeUpOptions;
   static const SizeUpOptions& findSizeUpOptions(
-      const SizeUpMtGenerator& generator,
+      const SetupSizeUpStrategy& strategy,
+      const CellSwapGenerator& generator,
       const sta::LibertyPort* drvr_port,
       const sta::Scene* scene,
       const sta::MinMax* min_max)
   {
-    return generator.findSizeUpOptions(drvr_port, scene, min_max);
+    return strategy.findSizeUpOptions(generator, drvr_port, scene, min_max);
   }
-  static SizeUpOptions buildSizeUpOptions(const SizeUpMtGenerator& generator,
+  static SizeUpOptions buildSizeUpOptions(const SetupSizeUpStrategy& strategy,
+                                          const CellSwapGenerator& generator,
                                           const sta::LibertyPort* drvr_port,
                                           const sta::Scene* scene,
                                           const sta::MinMax* min_max)
   {
-    return generator.buildSizeUpOptions(drvr_port, scene, min_max);
+    return strategy.buildSizeUpOptions(generator, drvr_port, scene, min_max);
   }
-  static size_t sizeUpOptionCount(const SizeUpMtGenerator& generator)
+  static size_t sizeUpOptionCount(const SetupSizeUpStrategy& strategy)
   {
-    return generator.size_up_options_.size();
+    return strategy.size_up_options_.size();
   }
 
-  // === RepairTargetCollector ================================================
-  static sta::Slack endpointPathSlack(const RepairTargetCollector& collector,
+  // === TargetCollector ================================================
+  static sta::Slack endpointPathSlack(const TargetCollector& collector,
                                       sta::Vertex* endpoint)
   {
     return collector.endpointPathSlack(endpoint);
   }
-  static utl::ThreadPool* scanThreadPool(const RepairTargetCollector& collector)
+  static utl::ThreadPool* scanThreadPool(const TargetCollector& collector)
   {
     return collector.scan_thread_pool_;
   }
@@ -414,7 +399,8 @@ class TestResizerMt : public tst::IntegratedFixture
 
   Target makeTarget(const char* endpoint_name,
                     const char* inst_name,
-                    const char* pin_name) const
+                    const char* pin_name,
+                    const sta::MinMax* min_max = sta::MinMax::max()) const
   {
     odb::dbInst* db_inst = block_->findInst(inst_name);
     if (db_inst == nullptr) {
@@ -443,7 +429,7 @@ class TestResizerMt : public tst::IntegratedFixture
     // The worst slack path reads required times, which updateTiming() leaves
     // to the caller.
     sta_->findRequireds();
-    sta::Path* path = sta_->vertexWorstSlackPath(endpoint, sta::MinMax::max());
+    sta::Path* path = sta_->vertexWorstSlackPath(endpoint, min_max);
     if (path == nullptr) {
       ADD_FAILURE() << "missing worst slack path for " << endpoint_name;
       return {};
@@ -597,7 +583,7 @@ class TestResizerMtSequential : public TestResizerMt
       return std::nullopt;
     }
 
-    const RepairTargetCollector collector(&resizer_);
+    const TargetCollector collector(&resizer_);
     return collector.makeCaptureCellTarget(path, path->slack(sta_.get()));
   }
 
@@ -694,14 +680,12 @@ class TestResizerMtSequential : public TestResizerMt
                             const char* target_pin_name,
                             const float target_tolerance = 0.1e-12f)
   {
-    const std::shared_ptr<const SequentialTimingEstimator> estimator
-        = SequentialTimingEstimator::prepare(
-            resizer_, target, SideSlackRules{}, nullptr);
+    const std::shared_ptr<const SequentialModel> estimator
+        = SequentialModel::prepare(resizer_, target, SideSlackRules{}, nullptr);
     ASSERT_NE(estimator, nullptr);
     sta::LibertyCell* candidate = db_network_->findLibertyCell(candidate_name);
     ASSERT_NE(candidate, nullptr);
-    const SequentialTimingEstimator::Result swap
-        = estimator->estimate(candidate);
+    const SequentialModel::Result swap = estimator->estimate(candidate);
     ASSERT_TRUE(swap.legal) << swap.reason;
 
     const sta::Pin* target_pin = db_network_->findPin(target_pin_name);
