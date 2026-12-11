@@ -25,7 +25,7 @@ namespace rsz {
 //
 // Owns ONLY the physical transform (apply, impact, guardedSidePins) and
 // proposal identity.  All candidate filtering and objective scoring live in
-// policy/ (via CellSwapStrategy and BatchEngine::scoreCandidate()).
+// policy/ (via CellSwapStrategy and MoveScorer).
 class CellSwapCandidate : public MoveCandidate
 {
  public:

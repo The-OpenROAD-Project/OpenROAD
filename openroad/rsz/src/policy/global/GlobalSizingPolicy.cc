@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026-2026, The OpenROAD Authors
 
-#include "policy/GlobalSizingPolicy.hh"
+#include "policy/global/GlobalSizingPolicy.hh"
 
 #include <algorithm>
 #include <cmath>

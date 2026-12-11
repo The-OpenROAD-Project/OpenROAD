@@ -30,9 +30,10 @@ void appendUnique(std::vector<T>& values, const std::type_identity_t<T> value)
 //
 // Lifecycle:
 //   constructed by a MoveGenerator -> policy scores the proposal via
-//   BatchEngine::scoreCandidate() (worker-safe, no DB mutation) -> policy picks
-//   winners -> MoveCommitter::commit(candidate) opens an ECO journal, calls
-//   apply() once, and commits or rolls back depending on MoveResult.accepted.
+//   candidate.accept(policy.moveScorer()) (worker-safe, no DB mutation) ->
+//   policy picks winners -> MoveCommitter::commit(candidate) opens an ECO
+//   journal, calls apply() once, and commits or rolls back depending on
+//   MoveResult.accepted.
 //
 // Separation of concerns:
 //   Active move/ candidates represent domain-neutral physical ECO proposals

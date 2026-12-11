@@ -832,7 +832,7 @@ The default member initializers are the base values. `OptimizationPolicyConfig::
 | Engine & driver | `engine/Optimizer.*`, `engine/OptimizationContext.hh`, `engine/OptimizerTypes.*`, `engine/OptimizationPolicy.*`, `engine/OptimizationPolicyConfig.*`, `engine/ProgressReporter.*` |
 | Batch engine | `engine/BatchEngine.*`, `engine/BatchState.*`, `engine/BatchSelector.*`, `engine/BottleneckAnalysis.*` |
 | Commit, tracking, targets | `engine/MoveCommitter.*`, `engine/MoveTracker.*`, `engine/TargetCollector.*`, `engine/PathGroupFilter.*` |
-| Global sizing | `policy/GlobalSizingPolicy.*`, `engine/global/LRSubproblem.*` |
+| Global sizing | `policy/global/GlobalSizingPolicy.*`, `engine/global/LRSubproblem.*` |
 | Policies & scorers | `policy/setup/Setup{Policy,Scorer}.*`, `policy/power/Power{Policy,Scorer}.*` |
 | Legacy policies | `policy/legacy/SetupLegacyBase.*`, `policy/legacy/SetupLegacyPolicy.*`, `policy/legacy/SetupWnsPolicy.*`, `policy/legacy/SetupTnsPolicy.*`, `policy/legacy/SetupDirectionalPolicy.*`, `policy/legacy/SetupLastGaspPolicy.*`, `policy/legacy/SetupCritVtSwapPolicy.*`, `policy/legacy/SetupReroutePolicy.*`, `policy/legacy/RepairDesign.*`, `policy/legacy/RepairHold.*`, `policy/legacy/RecoverPower.*` |
 | Models & guards | `model/DelayModel.*`, `model/DelayModelBufferTree.cc`, `model/DelayModelInternal.hh`, `model/SequentialModel.*`, `model/PowerModel.*`, `model/VtBudget.*`, `model/TimingContract.*` |

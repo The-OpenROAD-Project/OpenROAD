@@ -16,7 +16,7 @@
 #include "engine/TargetCollector.hh"
 #include "engine/profile/RepairSetupProfiler.hh"
 #include "est/EstimateParasitics.h"
-#include "policy/GlobalSizingPolicy.hh"
+#include "policy/global/GlobalSizingPolicy.hh"
 #include "policy/legacy/SetupCritVtSwapPolicy.hh"
 #include "policy/legacy/SetupDirectionalPolicy.hh"
 #include "policy/legacy/SetupLastGaspPolicy.hh"
