@@ -845,6 +845,33 @@ const Token& blockName(const Node& n)
   return n.words.front();
 }
 
+// The layers a via's FROM or TO names: FROM = M1, or a braced list of
+// layer names, FROM { M1 }.
+std::vector<std::string> viaLayers(const Node& node, const std::string& via)
+{
+  if (node.has_value && !node.has_block) {
+    return {node.value.text};
+  }
+  if (!node.has_block || node.has_value || node.hasHeader()
+      || !node.numbers.empty() || !node.tuples.empty()) {
+    fail(node.line,
+         node.keyword + " of VIA " + via + " expects a layer or { layers }");
+  }
+  std::vector<std::string> layers;
+  for (const Node& c : node.children) {
+    if (c.has_value || c.has_block || c.hasHeader() || !c.tuples.empty()) {
+      fail(c.line,
+           node.keyword + " of VIA " + via + " expects layer names, not "
+               + c.label());
+    }
+    layers.push_back(c.keyword);
+  }
+  if (layers.empty()) {
+    fail(node.line, node.keyword + " of VIA " + via + " names no layer");
+  }
+  return layers;
+}
+
 class Reader
 {
  public:
@@ -875,6 +902,7 @@ class Reader
                      Stack::Conductor& conductor);
   void readDielectric(Fields& fields, Placed& placed, double& planar_top);
   void readVia(const Node& n, Stack& stack);
+  void readViaResistance(Fields& b, int line, Stack::Via& via);
   void readEtchTable(const Node& n, Stack::Conductor& conductor);
 
   std::set<std::string> globals_seen_;
@@ -1306,6 +1334,51 @@ void Reader::readEtchTable(const Node& n, Stack::Conductor& c)
   c.etch_tables.push_back(std::move(table));
 }
 
+// Reads a via's resistance (RPV with AREA, RHO, or RPV_VS_AREA) from its
+// fields at `line`.
+void Reader::readViaResistance(Fields& b, const int line, Stack::Via& via)
+{
+  via.rpv = b.number("RPV", 0);
+  via.area = b.number("AREA", 0);
+  via.rho = b.number("RHO", 0);
+  if (const Node* curve_node = b.take("RPV_VS_AREA")) {
+    via.interpolate_rpv_vs_area
+        = modifiers(*curve_node, {"INTERPOLATE_RPV_AREA"})
+              .count("INTERPOLATE_RPV_AREA")
+          > 0;
+    via.rpv_vs_area = curve(*curve_node, "areas", true);
+  }
+  const int forms = (b.has("RPV") || b.has("AREA")) + b.has("RHO")
+                    + !via.rpv_vs_area.empty();
+  if (forms > 1) {
+    fail(line,
+         "VIA " + via.name
+             + " gives its resistance in more than one form (RPV with AREA, "
+               "RHO, RPV_VS_AREA)");
+  }
+  // RPV is per via of AREA: one without the other is dropped, leaving a
+  // zero-ohm via.
+  const bool rpv_with_area = b.has("RPV") && b.has("AREA");
+  if (b.has("RPV") != b.has("AREA")) {
+    warn()(line,
+           "VIA " + via.name + " has "
+               + (b.has("RPV") ? "RPV without AREA" : "AREA without RPV")
+               + ", which is not supported; its resistance is ignored");
+    via.rpv = 0;
+    via.area = 0;
+  }
+  if (via.rpv < 0 || via.rho < 0 || (rpv_with_area && !(via.area > 0))) {
+    fail(line,
+         "VIA " + via.name + " needs a non-negative resistance and a positive "
+                         "area");
+  }
+  for (const double rpv : via.rpv_vs_area.y) {
+    if (rpv < 0) {
+      fail(line, "VIA " + via.name + " has a negative resistance");
+    }
+  }
+}
+
 // Resolves each via's layers. FROM and TO may come in either order, so the
 // upper layer is decided by height; SUBSTRATE means the ground plane.
 void Reader::readVia(const Node& n, Stack& stack)
@@ -1324,33 +1397,8 @@ void Reader::readVia(const Node& n, Stack& stack)
   }
   const int from_line = b.lineOf("FROM");
   const int to_line = b.lineOf("TO");
-  // FROM = M1, or a braced list of layer names: FROM { M1 }.
-  auto get_layers = [&](const Node* node) -> std::vector<std::string> {
-    if (node->has_value && !node->has_block) {
-      return {node->value.text};
-    }
-    if (!node->has_block || node->has_value || node->hasHeader()
-        || !node->numbers.empty() || !node->tuples.empty()) {
-      fail(
-          node->line,
-          node->keyword + " of VIA " + name + " expects a layer or { layers }");
-    }
-    std::vector<std::string> layers;
-    for (const Node& c : node->children) {
-      if (c.has_value || c.has_block || c.hasHeader() || !c.tuples.empty()) {
-        fail(c.line,
-             node->keyword + " of VIA " + name + " expects layer names, not "
-                 + c.label());
-      }
-      layers.push_back(c.keyword);
-    }
-    if (layers.empty()) {
-      fail(node->line, node->keyword + " of VIA " + name + " names no layer");
-    }
-    return layers;
-  };
-  const std::vector<std::string> from_layers = get_layers(b.take("FROM"));
-  const std::vector<std::string> to_layers = get_layers(b.take("TO"));
+  const std::vector<std::string> from_layers = viaLayers(*b.take("FROM"), name);
+  const std::vector<std::string> to_layers = viaLayers(*b.take("TO"), name);
   if (from_layers.size() > 1 || to_layers.size() > 1) {
     warn()(n.line,
            "VIA " + name + " connecting multiple layers is not supported");
@@ -1361,45 +1409,7 @@ void Reader::readVia(const Node& n, Stack& stack)
   const std::string& to = to_layers.front();
   Stack::Via via;
   via.name = name;
-  via.rpv = b.number("RPV", 0);
-  via.area = b.number("AREA", 0);
-  via.rho = b.number("RHO", 0);
-  if (const Node* curve_node = b.take("RPV_VS_AREA")) {
-    via.interpolate_rpv_vs_area
-        = modifiers(*curve_node, {"INTERPOLATE_RPV_AREA"})
-              .count("INTERPOLATE_RPV_AREA")
-          > 0;
-    via.rpv_vs_area = curve(*curve_node, "areas", true);
-  }
-  const int forms = (b.has("RPV") || b.has("AREA")) + b.has("RHO")
-                    + !via.rpv_vs_area.empty();
-  if (forms > 1) {
-    fail(n.line,
-         "VIA " + name
-             + " gives its resistance in more than one form (RPV with AREA, "
-               "RHO, RPV_VS_AREA)");
-  }
-  // RPV is per via of AREA: one without the other is dropped, leaving a
-  // zero-ohm via.
-  const bool rpv_with_area = b.has("RPV") && b.has("AREA");
-  if (b.has("RPV") != b.has("AREA")) {
-    warn()(n.line,
-           "VIA " + name + " has "
-               + (b.has("RPV") ? "RPV without AREA" : "AREA without RPV")
-               + ", which is not supported; its resistance is ignored");
-    via.rpv = 0;
-    via.area = 0;
-  }
-  if (via.rpv < 0 || via.rho < 0 || (rpv_with_area && !(via.area > 0))) {
-    fail(n.line,
-         "VIA " + name + " needs a non-negative resistance and a positive "
-                         "area");
-  }
-  for (const double rpv : via.rpv_vs_area.y) {
-    if (rpv < 0) {
-      fail(n.line, "VIA " + name + " has a negative resistance");
-    }
-  }
+  readViaResistance(b, n.line, via);
   via.t0 = b.number("T0", stack.globalTemperature());
   via.crt.crt1 = b.number("CRT1", 0);
   via.crt.crt2 = b.number("CRT2", 0);
