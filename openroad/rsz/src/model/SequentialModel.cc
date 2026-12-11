@@ -1513,7 +1513,7 @@ InputNetLoads prepareInputNetLoads(const FlipFlopSwap& swap,
   const sta::MinMax* max = swap.resizer.maxAnalysisMode();
   InputNetLoads input_nets;
   input_nets.side_nets = DelayModel::collectFaninSideNets(
-      swap.resizer, swap.inst, max, fanin_side_loads);
+      swap.resizer, swap.inst, max, fanin_side_loads, scene);
   for (sta::LibertyCell* candidate : swap.candidates) {
     input_nets.candidate_scene_cells.push_back(
         candidate->sceneCell(scene, max));

@@ -41,6 +41,7 @@
 #include "sta/TableModel.hh"
 #include "sta/TimingArc.hh"
 #include "sta/TimingRole.hh"
+#include "sta/Transition.hh"
 #include "utl/Logger.h"
 
 namespace rsz {
@@ -91,15 +92,29 @@ const sta::Pvt* findPvt(const sta::Scene* scene,
                         sta::Instance* inst,
                         const sta::MinMax* min_max)
 {
-  if (scene == nullptr || min_max == nullptr) {
-    return nullptr;
-  }
+  return DelayModel::findPvt(scene, inst, min_max);
+}
 
-  const sta::Pvt* pvt = scene->sdc()->pvt(inst, min_max);
-  if (pvt == nullptr) {
-    pvt = scene->sdc()->operatingConditions(min_max);
+// Thread-safe pin capacitance for one (transition, min_max, pvt) tuple on a
+// scene port: reads LibertyPort::capacitance(rf, min_max) and applies the
+// library/cell PVT pin_cap scale factor without touching scaled_ports_.
+float scaledPinCapacitanceImpl(const sta::LibertyPort* port,
+                               const sta::RiseFall* rf,
+                               const sta::MinMax* min_max,
+                               const sta::Pvt* pvt)
+{
+  if (port == nullptr) {
+    return 0.0f;
   }
-  return pvt;
+  const float cap = rf != nullptr ? port->capacitance(rf, min_max)
+                                  : port->capacitance(min_max);
+  const sta::LibertyCell* cell = port->libertyCell();
+  const sta::LibertyLibrary* lib
+      = cell != nullptr ? cell->libertyLibrary() : nullptr;
+  if (lib == nullptr) {
+    return cap;
+  }
+  return cap * lib->scaleFactor(sta::ScaleFactorType::pin_cap, cell, pvt);
 }
 
 const sta::TimingArc* selectedPathArc(const sta::PathExpanded& expanded,
@@ -991,8 +1006,12 @@ void prepareFaninNeighborSlewBias(Resizer& resizer,
                                   EstimatorContext& context,
                                   DelayModelCache* cache)
 {
-  // STA slew bias is applied only to the immediate fanin driver stage.
-  if (context.target_stage_index <= 0) {
+  // STA slew bias samples upward cap growth on the immediate fanin stage for
+  // setup upsizing.  Hold candidates mostly lower fanin load below the sampled
+  // range, where the bias would reuse the same current-load offset that the
+  // merged-table fallback already applies, so MinMax::min() skips sampling.
+  if (context.target_stage_index <= 0
+      || context.target().arc.min_max == sta::MinMax::min()) {
     return;
   }
 
@@ -1295,8 +1314,15 @@ std::optional<DelayStageState> buildDelayStageState(
 
   const float input_slew = inputSlewOrZero(resizer, inst, *selected_arc);
 
-  const float load_cap = resizer.staState()->graphDelayCalc()->loadCap(
-      driver_pin, selected_arc->scene, selected_arc->min_max);
+  const float load_cap
+      = selected_arc->min_max == sta::MinMax::min()
+            ? resizer.staState()->graphDelayCalc()->loadCap(
+                  driver_pin,
+                  selected_arc->outputRiseFall(),
+                  selected_arc->scene,
+                  selected_arc->min_max)
+            : resizer.staState()->graphDelayCalc()->loadCap(
+                  driver_pin, selected_arc->scene, selected_arc->min_max);
   sta::LibertyCell* current_cell = selected_arc->currentCell();
   float current_model_delay = 0.0f;
   float current_slew = 0.0f;
@@ -1573,9 +1599,12 @@ bool includeLatchFaninStages(const Resizer& resizer,
 namespace estimator_detail {
 
 DelayEstimate makeEstimate(const float current_delay,
-                           const float candidate_delay)
+                           const float candidate_delay,
+                           const sta::MinMax* min_max)
 {
-  const float arrival_impr = current_delay - candidate_delay;
+  const float arrival_impr = min_max == sta::MinMax::min()
+                                 ? (candidate_delay - current_delay)
+                                 : (current_delay - candidate_delay);
   return {.legal = arrival_impr > 0.0f,
           .candidate_delay = candidate_delay,
           .arrival_impr = arrival_impr,
@@ -1596,12 +1625,27 @@ std::vector<FaninSideNet> collectSideNets(Resizer& resizer,
                                           const sta::MinMax* min_max,
                                           const FaninSideLoadOptions& options,
                                           const sta::Pin* selected_input_pin,
-                                          const sta::Pin* selected_fanin_pin)
+                                          const sta::Pin* selected_fanin_pin,
+                                          const sta::Scene* scene = nullptr,
+                                          const sta::Pvt* pvt = nullptr)
 {
   std::vector<FaninSideNet> side_nets;
   sta::dbSta* sta = resizer.sta();
+  sta->findRequireds();
+  const sta::StaState* sta_state = resizer.staState();
   sta::Network* network = resizer.network();
   sta::Graph* graph = sta->graph();
+  const bool collect_rf = (min_max == sta::MinMax::min());
+  const sta::Scene* effective_scene
+      = scene != nullptr ? scene : sta->cmdScene();
+  sta::LibertyCell* current_cell = network->libertyCell(target_inst);
+  const sta::LibertyCell* current_scene_cell
+      = current_cell != nullptr && effective_scene != nullptr
+                && min_max != nullptr
+            ? current_cell->sceneCell(effective_scene, min_max)
+            : current_cell;
+  const sta::Pvt* effective_pvt
+      = pvt != nullptr ? pvt : findPvt(effective_scene, target_inst, min_max);
   size_t load_count = 0;
   std::unique_ptr<sta::InstancePinIterator> input_iter(
       network->pinIterator(target_inst));
@@ -1618,9 +1662,24 @@ std::vector<FaninSideNet> collectSideNets(Resizer& resizer,
       continue;
     }
 
+    const sta::LibertyPort* current_scene_port
+        = current_scene_cell != nullptr
+              ? current_scene_cell->findLibertyPort(input_port->name())
+              : input_port;
+    if (current_scene_port == nullptr) {
+      current_scene_port = input_port;
+    }
+
     FaninSideNet side_net;
     side_net.input_port = input_port;
-    side_net.input_cap = input_port->capacitance();
+    side_net.input_cap = current_scene_port->capacitance();
+    side_net.pvt = effective_pvt;
+    if (min_max != nullptr) {
+      for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+        side_net.rf_input_cap[rf->index()] = scaledPinCapacitanceImpl(
+            current_scene_port, rf, min_max, effective_pvt);
+      }
+    }
     side_net.selected_arc = input_pin == selected_input_pin
                             && selected_fanin_pin != nullptr
                             && network->net(selected_fanin_pin) == net;
@@ -1655,7 +1714,15 @@ std::vector<FaninSideNet> collectSideNets(Resizer& resizer,
         continue;
       }
 
-      const sta::Slack slack = sta->slack(vertex, min_max);
+      std::array<float, sta::RiseFall::index_count> rf_slack{
+          std::numeric_limits<float>::infinity(),
+          std::numeric_limits<float>::infinity(),
+      };
+      const sta::Slack slack
+          = collect_rf
+                ? vertexCachedRfSlacks(vertex, min_max, sta_state, rf_slack)
+                : vertexCachedSlack(
+                      vertex, nullptr, min_max, nullptr, sta_state);
       if (sta::delayInf(slack, sta)) {
         continue;
       }
@@ -1666,6 +1733,7 @@ std::vector<FaninSideNet> collectSideNets(Resizer& resizer,
           .weight = sideLoadWeight(
               pin, options.critical_load_pins, options.off_path_weight),
           .on_target = network->instance(pin) == target_inst,
+          .rf_slack = rf_slack,
       });
     }
 
@@ -1705,7 +1773,9 @@ void collectFaninSideLoads(Resizer& resizer,
                                             min_max,
                                             options,
                                             selected_input_pin,
-                                            selected_fanin_pin);
+                                            selected_fanin_pin,
+                                            context.target().arc.scene,
+                                            context.target().arc.pvt);
 }
 
 // Record the target cell arcs that drive the opposite output transition
@@ -1725,6 +1795,13 @@ void collectOppositeRfArcs(Resizer& resizer, EstimatorContext& context)
   const std::string& input_name = target.arc.inputPort()->name();
   const std::string& output_name = target.arc.outputPort()->name();
   sta::LibertyCell* current_cell = target.arc.currentCell();
+  const float opposite_load_cap
+      = target.arc.min_max == sta::MinMax::min()
+            ? resizer.staState()->graphDelayCalc()->loadCap(target.driver_pin,
+                                                            opposite_rf,
+                                                            target.arc.scene,
+                                                            target.arc.min_max)
+            : target.load_cap;
 
   sta::VertexInEdgeIterator edge_iter(driver_vertex, graph);
   while (edge_iter.hasNext()) {
@@ -1761,7 +1838,7 @@ void collectOppositeRfArcs(Resizer& resizer, EstimatorContext& context)
       if (!gateDelayAndSlewFromTableModel(target.arc.pvt,
                                           ref_arc,
                                           input_slew,
-                                          target.load_cap,
+                                          opposite_load_cap,
                                           delay,
                                           output_slew)) {
         continue;
@@ -1770,6 +1847,7 @@ void collectOppositeRfArcs(Resizer& resizer, EstimatorContext& context)
       target.opposite_rf_arcs.push_back({
           .ref_arc = ref_arc,
           .input_slew = input_slew,
+          .load_cap = opposite_load_cap,
           .current_model_delay = delay,
           .current_model_slew = output_slew,
       });
@@ -1809,8 +1887,8 @@ void applyDualRfCheck(const EstimatorContext& context,
   }
 
   const float slack_after = context.opposite_rf_slack - worst_delta;
-  estimate.side_loss
-      += oppositeRfSideLoss(context.opposite_rf_slack, worst_delta);
+  estimate.side_loss += oppositeRfSideLoss(
+      context.opposite_rf_slack, worst_delta, context.slack_margin);
   ++estimate.side_paths_evaluated;
   if (slack_after < context.sideSlackFloor(estimate.arrival_impr)) {
     estimate.legal = false;
@@ -1837,9 +1915,143 @@ void chargeSideLoss(const EstimatorContext& context,
   }
 }
 
+struct FaninSideLossParams
+{
+  float selected_fanin_delay_delta{0.0f};
+  float selected_fanin_slew_delta{0.0f};
+  bool skip_target_loads{false};
+  const sta::MinMax* min_max{sta::MinMax::max()};
+  float slack_margin{0.0f};
+};
+
+void accumulateMinRfSideNetLoss(const FaninSideNet& side_net,
+                                const sta::LibertyCell* candidate_scene_cell,
+                                const FaninSideLossParams& params,
+                                DelayModel::FaninSideLoss& side)
+{
+  const sta::LibertyPort* candidate_port
+      = candidate_scene_cell->findLibertyPort(side_net.input_port->name());
+  if (candidate_port == nullptr) {
+    return;
+  }
+
+  std::array<float, sta::RiseFall::index_count> rf_losses{0.0f, 0.0f};
+  bool has_loss = false;
+  for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+    const float candidate_cap = scaledPinCapacitanceImpl(
+        candidate_port, rf, params.min_max, side_net.pvt);
+    const float rf_delay_delta
+        = side_net.delay_per_cap
+          * (candidate_cap - side_net.rf_input_cap[rf->index()]);
+    const float rf_slack_loss = -rf_delay_delta;
+    if (rf_slack_loss <= 0.0f) {
+      continue;
+    }
+    const float rf_slew_loss = -(kSideSlewPerDelay * rf_delay_delta);
+    rf_losses[rf->index()]
+        = rf_slack_loss + kSideSlewDelayFactor * std::max(rf_slew_loss, 0.0f);
+    has_loss = true;
+  }
+  if (!has_loss) {
+    return;
+  }
+
+  for (const SideLoad& load : side_net.loads) {
+    if ((load.on_target && params.skip_target_loads)
+        || !std::isfinite(load.slack)) {
+      continue;
+    }
+    const bool has_rf_slack
+        = std::isfinite(load.rf_slack[sta::RiseFall::riseIndex()])
+          || std::isfinite(load.rf_slack[sta::RiseFall::fallIndex()]);
+    float load_loss = 0.0f;
+    float load_worst_after = std::numeric_limits<float>::infinity();
+    bool evaluated = false;
+    for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+      const float rf_loss = rf_losses[rf->index()];
+      if (rf_loss <= 0.0f) {
+        continue;
+      }
+      const float transition_slack = load.rf_slack[rf->index()];
+      if (has_rf_slack && !std::isfinite(transition_slack)) {
+        continue;
+      }
+      const float base_slack = has_rf_slack ? transition_slack : load.slack;
+      const float slack_after = base_slack - rf_loss;
+      load_loss
+          = std::max(load_loss,
+                     load.weight
+                         * (std::min(base_slack, params.slack_margin)
+                            - std::min(slack_after, params.slack_margin)));
+      load_worst_after = std::min(load_worst_after, slack_after);
+      evaluated = true;
+    }
+    if (evaluated) {
+      side.loss += load_loss;
+      side.worst_slack_after
+          = std::min(side.worst_slack_after, load_worst_after);
+      ++side.side_paths;
+    }
+  }
+}
+
+DelayModel::FaninSideLoss computeFaninSideLoss(
+    const std::vector<FaninSideNet>& side_nets,
+    const sta::LibertyCell* candidate_scene_cell,
+    const FaninSideLossParams& params)
+{
+  const bool is_min = params.min_max == sta::MinMax::min();
+  DelayModel::FaninSideLoss side;
+  for (const FaninSideNet& side_net : side_nets) {
+    // A slower fanin driver also slows the slew into each side gate, adding
+    // kSideSlewDelayFactor of the slew growth to its delay.  Nets off the
+    // selected arc have no slew model and take kSideSlewPerDelay instead.
+    if (!side_net.selected_arc && is_min) {
+      accumulateMinRfSideNetLoss(side_net, candidate_scene_cell, params, side);
+      continue;
+    }
+
+    float delay_delta = params.selected_fanin_delay_delta;
+    float slew_delta = params.selected_fanin_slew_delta;
+    if (!side_net.selected_arc) {
+      const sta::LibertyPort* candidate_port
+          = candidate_scene_cell->findLibertyPort(side_net.input_port->name());
+      if (candidate_port == nullptr) {
+        continue;
+      }
+
+      delay_delta = side_net.delay_per_cap
+                    * (candidate_port->capacitance() - side_net.input_cap);
+      slew_delta = kSideSlewPerDelay * delay_delta;
+    }
+
+    float slack_loss = is_min ? -delay_delta : delay_delta;
+    if (slack_loss <= 0.0f) {
+      continue;
+    }
+
+    const float slew_loss = is_min ? -slew_delta : slew_delta;
+    slack_loss += kSideSlewDelayFactor * std::max(slew_loss, 0.0f);
+    for (const SideLoad& load : side_net.loads) {
+      if ((load.on_target && params.skip_target_loads)
+          || !std::isfinite(load.slack)) {
+        continue;
+      }
+      const float slack_after = load.slack - slack_loss;
+      side.loss += load.weight
+                   * (std::min(load.slack, params.slack_margin)
+                      - std::min(slack_after, params.slack_margin));
+      side.worst_slack_after = std::min(side.worst_slack_after, slack_after);
+      ++side.side_paths;
+    }
+  }
+
+  return side;
+}
+
 // Charge the fanin drivers' delay growth to the recorded side paths.  The loss
-// counts only below zero slack, as an estimate of the TNS change.  A side path
-// pushed below the side slack floor rejects the candidate.
+// counts only below slack_margin, as an estimate of the TNS change.  A side
+// path pushed below the side slack floor rejects the candidate.
 void applyFaninSideLoss(const EstimatorContext& context,
                         const sta::LibertyCell* candidate_scene_cell,
                         const float selected_fanin_delay_delta,
@@ -1850,12 +2062,16 @@ void applyFaninSideLoss(const EstimatorContext& context,
     return;
   }
 
-  const DelayModel::FaninSideLoss side
-      = DelayModel::faninSideLoss(context.fanin_side_nets,
-                                  candidate_scene_cell,
-                                  selected_fanin_delay_delta,
-                                  selected_fanin_slew_delta,
-                                  context.skip_target_side_loads);
+  const DelayModel::FaninSideLoss side = computeFaninSideLoss(
+      context.fanin_side_nets,
+      candidate_scene_cell,
+      {
+          .selected_fanin_delay_delta = selected_fanin_delay_delta,
+          .selected_fanin_slew_delta = selected_fanin_slew_delta,
+          .skip_target_loads = context.skip_target_side_loads,
+          .min_max = context.target().arc.min_max,
+          .slack_margin = context.slack_margin,
+      });
   if (side.side_paths == 0) {
     return;
   }
@@ -1895,9 +2111,20 @@ DelayEstimate estimateWindow(const EstimatorContext& context,
     return {.legal = false, .reason = FailReason::kMissingCandidatePort};
   }
 
+  const bool is_min = target_stage.arc.min_max == sta::MinMax::min();
+  const sta::RiseFall* input_rf = target_stage.arc.inputRiseFall();
   const float current_target_input_cap
-      = target_stage.arc.inputPort()->capacitance();
-  const float candidate_target_input_cap = candidate_input->capacitance();
+      = is_min ? scaledPinCapacitanceImpl(target_stage.arc.inputPort(),
+                                          input_rf,
+                                          target_stage.arc.min_max,
+                                          target_stage.arc.pvt)
+               : target_stage.arc.inputPort()->capacitance();
+  const float candidate_target_input_cap
+      = is_min ? scaledPinCapacitanceImpl(candidate_input,
+                                          input_rf,
+                                          target_stage.arc.min_max,
+                                          target_stage.arc.pvt)
+               : candidate_input->capacitance();
   const float target_input_cap_delta
       = candidate_target_input_cap - current_target_input_cap;
 
@@ -2006,8 +2233,8 @@ DelayEstimate estimateWindow(const EstimatorContext& context,
     }
   }
 
-  DelayEstimate estimate
-      = makeEstimate(current_total_delay, candidate_total_delay);
+  DelayEstimate estimate = makeEstimate(
+      current_total_delay, candidate_total_delay, context.target().arc.min_max);
   if (estimate.legal) {
     applyDualRfCheck(context, candidate_scene_cell, estimate);
   }
@@ -2031,6 +2258,26 @@ bool DelayModel::findArcDelay(const SelectedArc& arc,
   float output_slew = 0.0f;
   return lookupArcDelayAndSlew(
       arc, input_slew, load_cap, cell, delay, output_slew);
+}
+
+std::optional<DelayModel::ArcTiming> DelayModel::findArcDelayAndSlew(
+    const SelectedArc& arc,
+    const float input_slew,
+    const float load_cap,
+    const sta::LibertyCell* cell,
+    const ArcMatchMode match_mode)
+{
+  ArcTiming timing;
+  if (!lookupArcDelayAndSlew(arc,
+                             input_slew,
+                             load_cap,
+                             cell,
+                             timing.delay,
+                             timing.output_slew,
+                             match_mode)) {
+    return std::nullopt;
+  }
+  return timing;
 }
 
 std::optional<EstimatorContext> DelayModel::buildContext(
@@ -2143,6 +2390,7 @@ std::optional<OppositeRfChange> oppositeRfChange(
     const sta::LibertyCell* candidate_scene_cell)
 {
   const DelayStageState& target = context.target();
+  const bool is_min = target.arc.min_max == sta::MinMax::min();
   std::optional<OppositeRfChange> change;
   for (const OppositeRfArc& opposite : target.opposite_rf_arcs) {
     float delay = 0.0f;
@@ -2152,7 +2400,7 @@ std::optional<OppositeRfChange> oppositeRfChange(
                                      target.arc.pvt,
                                      opposite.ref_arc,
                                      opposite.input_slew,
-                                     target.load_cap,
+                                     opposite.load_cap,
                                      candidate_scene_cell,
                                      delay,
                                      output_slew,
@@ -2160,7 +2408,8 @@ std::optional<OppositeRfChange> oppositeRfChange(
       continue;
     }
 
-    const float delay_delta = delay - opposite.current_model_delay;
+    const float delay_delta = is_min ? (opposite.current_model_delay - delay)
+                                     : (delay - opposite.current_model_delay);
     if (!change.has_value()) {
       change = OppositeRfChange{.delay_delta = delay_delta};
     }
@@ -2172,13 +2421,15 @@ std::optional<OppositeRfChange> oppositeRfChange(
   return change;
 }
 
-float oppositeRfSideLoss(const float opposite_slack, const float delay_delta)
+float oppositeRfSideLoss(const float opposite_slack,
+                         const float delay_delta,
+                         const float slack_margin)
 {
   if (!std::isfinite(opposite_slack) || delay_delta <= 0.0f) {
     return 0.0f;
   }
-  return std::min(opposite_slack, 0.0f)
-         - std::min(opposite_slack - delay_delta, 0.0f);
+  return std::min(opposite_slack, slack_margin)
+         - std::min(opposite_slack - delay_delta, slack_margin);
 }
 
 DelayEstimate DelayModel::estimate(const EstimatorContext& context,
@@ -2221,12 +2472,16 @@ void DelayModel::chargeMovedLoads(const EstimatorContext& context,
   }
 
   // The same negative-region clamp and floor guard as the fanin siblings.
+  const bool is_min = context.target().arc.min_max == sta::MinMax::min();
+  const float slack_loss_delta = is_min ? -delay_delta : delay_delta;
+
   float loss = 0.0f;
   float worst_slack_after = std::numeric_limits<float>::infinity();
   for (const SideLoad& load : loads) {
-    const float slack_after = load.slack - delay_delta;
+    const float slack_after = load.slack - slack_loss_delta;
     loss += load.weight
-            * (std::min(load.slack, 0.0f) - std::min(slack_after, 0.0f));
+            * (std::min(load.slack, context.slack_margin)
+               - std::min(slack_after, context.slack_margin));
     worst_slack_after = std::min(worst_slack_after, slack_after);
   }
 
@@ -2241,9 +2496,34 @@ std::vector<FaninSideNet> DelayModel::collectFaninSideNets(
     Resizer& resizer,
     sta::Instance* inst,
     const sta::MinMax* min_max,
-    const FaninSideLoadOptions& options)
+    const FaninSideLoadOptions& options,
+    const sta::Scene* scene)
 {
-  return collectSideNets(resizer, inst, min_max, options, nullptr, nullptr);
+  return collectSideNets(
+      resizer, inst, min_max, options, nullptr, nullptr, scene);
+}
+
+const sta::Pvt* DelayModel::findPvt(const sta::Scene* scene,
+                                    sta::Instance* inst,
+                                    const sta::MinMax* min_max)
+{
+  if (scene == nullptr || min_max == nullptr) {
+    return nullptr;
+  }
+  sta::Sdc* sdc = scene->sdc();
+  const sta::Pvt* pvt = inst != nullptr ? sdc->pvt(inst, min_max) : nullptr;
+  if (pvt == nullptr) {
+    pvt = sdc->operatingConditions(min_max);
+  }
+  return pvt;
+}
+
+float DelayModel::scaledPinCapacitance(const sta::LibertyPort* port,
+                                       const sta::RiseFall* rf,
+                                       const sta::MinMax* min_max,
+                                       const sta::Pvt* pvt)
+{
+  return scaledPinCapacitanceImpl(port, rf, min_max, pvt);
 }
 
 DelayModel::FaninSideLoss DelayModel::faninSideLoss(
@@ -2251,45 +2531,19 @@ DelayModel::FaninSideLoss DelayModel::faninSideLoss(
     const sta::LibertyCell* candidate_scene_cell,
     const float selected_fanin_delay_delta,
     const float selected_fanin_slew_delta,
-    const bool skip_target_loads)
+    const bool skip_target_loads,
+    const sta::MinMax* min_max)
 {
-  FaninSideLoss side;
-  for (const FaninSideNet& side_net : side_nets) {
-    // A slower fanin driver also slows the slew into each side gate, adding
-    // kSideSlewDelayFactor of the slew growth to its delay.  Nets off the
-    // selected arc have no slew model and take kSideSlewPerDelay instead.
-    float delay_delta = selected_fanin_delay_delta;
-    float slew_delta = selected_fanin_slew_delta;
-    if (!side_net.selected_arc) {
-      const sta::LibertyPort* candidate_port
-          = candidate_scene_cell->findLibertyPort(side_net.input_port->name());
-      if (candidate_port == nullptr) {
-        continue;
-      }
-
-      delay_delta = side_net.delay_per_cap
-                    * (candidate_port->capacitance() - side_net.input_cap);
-      slew_delta = kSideSlewPerDelay * delay_delta;
-    }
-
-    if (delay_delta <= 0.0f) {
-      continue;
-    }
-
-    delay_delta += kSideSlewDelayFactor * std::max(slew_delta, 0.0f);
-    for (const SideLoad& load : side_net.loads) {
-      if (load.on_target && skip_target_loads) {
-        continue;
-      }
-      const float slack_after = load.slack - delay_delta;
-      side.loss += load.weight
-                   * (std::min(load.slack, 0.0f) - std::min(slack_after, 0.0f));
-      side.worst_slack_after = std::min(side.worst_slack_after, slack_after);
-      ++side.side_paths;
-    }
-  }
-
-  return side;
+  return computeFaninSideLoss(
+      side_nets,
+      candidate_scene_cell,
+      {
+          .selected_fanin_delay_delta = selected_fanin_delay_delta,
+          .selected_fanin_slew_delta = selected_fanin_slew_delta,
+          .skip_target_loads = skip_target_loads,
+          .min_max = min_max,
+          .slack_margin = 0.0f,
+      });
 }
 
 }  // namespace rsz

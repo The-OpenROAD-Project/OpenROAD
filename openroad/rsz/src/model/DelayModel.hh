@@ -30,11 +30,15 @@ class Resizer;
 struct RebufferTreePlan;
 struct Target;
 
-// Negative-region slack lost by the opposite output transition when its delay
-// grows by delay_delta; zero when the transition stays non-critical.
-float oppositeRfSideLoss(float opposite_slack, float delay_delta);
+// Below-margin slack lost by the opposite output transition when its delay
+// grows by delay_delta; zero when the transition stays above slack_margin.
+float oppositeRfSideLoss(float opposite_slack,
+                         float delay_delta,
+                         float slack_margin = 0.0f);
 // The target's opposite output transition with candidate_scene_cell: the
-// largest growth of its delay and output slew, and its largest output slew.
+// worst slack-degrading delay change (delay growth under MinMax::max(), delay
+// reduction under MinMax::min()), largest output slew growth, and largest
+// output slew.
 struct OppositeRfChange
 {
   float delay_delta{0.0f};
@@ -207,11 +211,34 @@ class DelayModel
 {
  public:
   // === Arc delay lookup =====================================================
+  struct ArcTiming
+  {
+    float delay{0.0f};
+    float output_slew{0.0f};
+  };
+
   static bool findArcDelay(const SelectedArc& arc,
                            float input_slew,
                            float load_cap,
                            const sta::LibertyCell* cell,
                            float& delay);
+  static std::optional<ArcTiming> findArcDelayAndSlew(
+      const SelectedArc& arc,
+      float input_slew,
+      float load_cap,
+      const sta::LibertyCell* cell,
+      ArcMatchMode match_mode = ArcMatchMode::kRelaxedCandidate);
+  // Thread-safe PVT lookup for an instance (or operating conditions when
+  // `inst` is null or has no per-instance PVT override).
+  static const sta::Pvt* findPvt(const sta::Scene* scene,
+                                 sta::Instance* inst,
+                                 const sta::MinMax* min_max);
+  // Thread-safe PVT-scaled pin capacitance for a scene port without touching
+  // OpenSTA's scaled_ports_ cache.
+  static float scaledPinCapacitance(const sta::LibertyPort* port,
+                                    const sta::RiseFall* rf,
+                                    const sta::MinMax* min_max,
+                                    const sta::Pvt* pvt);
   // === Context construction =================================================
   // The window holds delay_levels stages before and after the target stage.
   // With include_latch_fanin, a latch at the path start also needs its D-side
@@ -290,7 +317,8 @@ class DelayModel
       Resizer& resizer,
       sta::Instance* inst,
       const sta::MinMax* min_max,
-      const FaninSideLoadOptions& options);
+      const FaninSideLoadOptions& options,
+      const sta::Scene* scene = nullptr);
   // The FaninSideLoss of the input capacitances of candidate_scene_cell on
   // the loads of side_nets.  A net on the scored arc takes the selected fanin
   // deltas.  skip_target_loads skips the loads on the cell itself, whose
@@ -300,12 +328,14 @@ class DelayModel
       const sta::LibertyCell* candidate_scene_cell,
       float selected_fanin_delay_delta,
       float selected_fanin_slew_delta,
-      bool skip_target_loads);
+      bool skip_target_loads,
+      const sta::MinMax* min_max = sta::MinMax::max());
 
-  // === Buffer-tree estimation (DelayEstimatorBufferTree.cc) =================
-  // The target path through the tree, less the summed negative-region slack
-  // loss of the side paths.  A side path pushed below the side_slack_floor
-  // guard makes the estimate illegal, as a fanin side load does.
+  // === Buffer-tree estimation (DelayModelBufferTree.cc) =====================
+  // Setup-only (MinMax::max()): the target path through the tree, less the
+  // summed negative-region slack loss of the side paths.  A side path pushed
+  // below the side_slack_floor guard makes the estimate illegal, as a fanin
+  // side load does.
   static DelayEstimate estimateBufferTreeWithSidePaths(
       const EstimatorContext& context,
       const RebufferTreePlan& plan,

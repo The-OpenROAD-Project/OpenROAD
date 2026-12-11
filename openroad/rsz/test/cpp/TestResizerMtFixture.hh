@@ -399,7 +399,8 @@ class TestResizerMt : public tst::IntegratedFixture
 
   Target makeTarget(const char* endpoint_name,
                     const char* inst_name,
-                    const char* pin_name) const
+                    const char* pin_name,
+                    const sta::MinMax* min_max = sta::MinMax::max()) const
   {
     odb::dbInst* db_inst = block_->findInst(inst_name);
     if (db_inst == nullptr) {
@@ -428,7 +429,7 @@ class TestResizerMt : public tst::IntegratedFixture
     // The worst slack path reads required times, which updateTiming() leaves
     // to the caller.
     sta_->findRequireds();
-    sta::Path* path = sta_->vertexWorstSlackPath(endpoint, sta::MinMax::max());
+    sta::Path* path = sta_->vertexWorstSlackPath(endpoint, min_max);
     if (path == nullptr) {
       ADD_FAILURE() << "missing worst slack path for " << endpoint_name;
       return {};

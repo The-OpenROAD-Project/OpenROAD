@@ -98,7 +98,8 @@ class OptimizationPolicy
   // by path-driver and capture-cell targets.
   static SideSlackRules sideSlackRules(
       Resizer& resizer,
-      const OptimizationPolicyConfig& policy_config);
+      const OptimizationPolicyConfig& policy_config,
+      const sta::MinMax* min_max = nullptr);
   // The estimator context of `target` under `policy_config`: the window with
   // the policy's slew bias and side models, and the side-path floors of the
   // current timing.  The policies prepare their targets with it, and the
@@ -119,7 +120,11 @@ class OptimizationPolicy
 
   // Side slack rules applied to prepared estimator contexts and sequential
   // estimators.  Policies with an active setup floor may clamp it lower.
-  virtual SideSlackRules targetSideSlackRules() const;
+  virtual SideSlackRules targetSideSlackRules(const sta::MinMax* min_max) const;
+  SideSlackRules targetSideSlackRules() const
+  {
+    return targetSideSlackRules(nullptr);
+  }
 
   // The target-level data the enabled generators read.  Each generator's own
   // inputs come from its prepareInputs(), called right before generate().

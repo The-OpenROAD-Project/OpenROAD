@@ -4,7 +4,9 @@
 #include "engine/OptimizerTypes.hh"
 
 #include <algorithm>
+#include <array>
 #include <functional>
+#include <limits>
 #include <set>
 #include <string>
 #include <vector>
@@ -287,6 +289,63 @@ bool visitPathSegments(
   }
 
   return visitLatchFaninSegments(expanded, sta, visitor);
+}
+
+sta::Slack vertexCachedSlack(sta::Vertex* vertex,
+                             const sta::Scene* scene,
+                             const sta::MinMax* min_max,
+                             const sta::RiseFall* rf,
+                             const sta::StaState* sta)
+{
+  sta::Slack min_slack = sta::MinMax::min()->initValue();
+  if (vertex == nullptr) {
+    return min_slack;
+  }
+  sta::VertexPathIterator path_iter(vertex, scene, min_max, rf, sta);
+  while (path_iter.hasNext()) {
+    const sta::Path* path = path_iter.next();
+    const sta::Slack path_slack = path->slack(sta);
+    if (sta::delayLess(path_slack, min_slack, sta)) {
+      min_slack = path_slack;
+    }
+  }
+  return min_slack;
+}
+
+sta::Slack vertexCachedRfSlacks(
+    sta::Vertex* vertex,
+    const sta::MinMax* min_max,
+    const sta::StaState* sta,
+    std::array<float, sta::RiseFall::index_count>& rf_slacks)
+{
+  const float inf = std::numeric_limits<float>::infinity();
+  rf_slacks = {inf, inf};
+  sta::Slack min_slack = sta::MinMax::min()->initValue();
+  if (vertex == nullptr) {
+    return min_slack;
+  }
+  std::array<sta::Slack, sta::RiseFall::index_count> rf_min{
+      min_slack,
+      min_slack,
+  };
+  sta::VertexPathIterator path_iter(vertex, nullptr, min_max, nullptr, sta);
+  while (path_iter.hasNext()) {
+    const sta::Path* path = path_iter.next();
+    const sta::Slack path_slack = path->slack(sta);
+    if (sta::delayLess(path_slack, min_slack, sta)) {
+      min_slack = path_slack;
+    }
+    const int rf_idx = path->rfIndex(sta);
+    if (sta::delayLess(path_slack, rf_min[rf_idx], sta)) {
+      rf_min[rf_idx] = path_slack;
+    }
+  }
+  for (const int rf_idx : sta::RiseFall::rangeIndex()) {
+    if (!sta::delayInf(rf_min[rf_idx], sta)) {
+      rf_slacks[rf_idx] = sta::delayAsFloat(rf_min[rf_idx]);
+    }
+  }
+  return min_slack;
 }
 
 bool Target::canBePathDriver() const

@@ -7,6 +7,7 @@
 
 namespace sta {
 class LibertyCell;
+class MinMax;
 }  // namespace sta
 
 // Helpers DelayModel.cc shares with the buffer-tree estimator in
@@ -46,6 +47,8 @@ float estimateReceiverInputSlew(const DelayStageState& driver_stage,
                                 const DelayStageState& receiver_stage,
                                 float candidate_driver_output_slew);
 float wireElmoreDelay(const WireRC& wire, float load_cap);
-DelayEstimate makeEstimate(float current_delay, float candidate_delay);
+DelayEstimate makeEstimate(float current_delay,
+                           float candidate_delay,
+                           const sta::MinMax* min_max);
 
 }  // namespace rsz::estimator_detail

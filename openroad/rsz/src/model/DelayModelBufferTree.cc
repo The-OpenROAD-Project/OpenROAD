@@ -444,7 +444,8 @@ DelayEstimate estimateBufferTreeWindow(const EstimatorContext& context,
     }
   }
 
-  return makeEstimate(current_total_delay, candidate_total_delay);
+  return makeEstimate(
+      current_total_delay, candidate_total_delay, sta::MinMax::max());
 }
 
 DelayEstimate estimateSidePathWindow(const EstimatorContext& target_context,
@@ -469,7 +470,7 @@ DelayEstimate estimateSidePathWindow(const EstimatorContext& target_context,
 
   const float current_total_delay
       = target_stage.current_delay + side.current_driver_to_load_delay;
-  return makeEstimate(current_total_delay, branch.delay);
+  return makeEstimate(current_total_delay, branch.delay, sta::MinMax::max());
 }
 
 }  // namespace

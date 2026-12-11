@@ -199,20 +199,23 @@ void OptimizationPolicy::prepareTarget(Target& target,
 
 SideSlackRules OptimizationPolicy::sideSlackRules(
     Resizer& resizer,
-    const OptimizationPolicyConfig& policy_config)
+    const OptimizationPolicyConfig& policy_config,
+    const sta::MinMax* min_max)
 {
+  const sta::MinMax* mode
+      = min_max != nullptr ? min_max : resizer.maxAnalysisMode();
   // Side paths may not be pushed below the current global worst slack.
   return {
-      .side_slack_floor
-      = sta::delayAsFloat(resizer.sta()->worstSlack(resizer.maxAnalysisMode())),
+      .side_slack_floor = sta::delayAsFloat(resizer.sta()->worstSlack(mode)),
       .side_floor_margin = policy_config.side_floor_margin,
       .fanin_side_loss_weight = policy_config.fanin_side_loss_weight,
   };
 }
 
-SideSlackRules OptimizationPolicy::targetSideSlackRules() const
+SideSlackRules OptimizationPolicy::targetSideSlackRules(
+    const sta::MinMax* min_max) const
 {
-  return sideSlackRules(resizer_, policy_config_);
+  return sideSlackRules(resizer_, policy_config_, min_max);
 }
 
 std::optional<EstimatorContext> OptimizationPolicy::buildPolicyContext(
@@ -242,7 +245,7 @@ std::optional<EstimatorContext> OptimizationPolicy::buildPolicyContext(
        || policy_config.rebuffer_mt_side_loads)
       && context.has_value()) {
     SideSlackRules& rules = *context;
-    rules = sideSlackRules(resizer, policy_config);
+    rules = sideSlackRules(resizer, policy_config, context->minMax());
   }
   return context;
 }
@@ -268,7 +271,7 @@ void OptimizationPolicy::prepareEstimatorContext(Target& target) const
          || policy_config_.rebuffer_mt_side_loads)
         && target.estimator_context.has_value()) {
       SideSlackRules& rules = *target.estimator_context;
-      rules = targetSideSlackRules();
+      rules = targetSideSlackRules(target.estimator_context->minMax());
     }
   }
 
@@ -295,9 +298,16 @@ void OptimizationPolicy::prepareSequentialEstimator(Target& target) const
       = policy_config_.fanin_side_loss ? &fanin_side_loads : nullptr;
 
   // Only SizeUpMt and VtSwapMt read a path-driver target's estimator, so a
-  // run without them skips the flip-flop snapshots.
+  // run without them skips the flip-flop snapshots.  SequentialModel is
+  // setup-only (MinMax::max()), so skip MinMax::min() targets to avoid mixing
+  // hold slack floors with setup side-load checks.
   const bool capture_cell = target.canBeCaptureCell();
-  if (!capture_cell && !target.estimator_context.has_value()) {
+  if (!capture_cell) {
+    if (!target.estimator_context.has_value()
+        || target.estimator_context->minMax() != resizer_.maxAnalysisMode()) {
+      return;
+    }
+  } else if (target.minMax(resizer_) != resizer_.maxAnalysisMode()) {
     return;
   }
 

@@ -680,11 +680,14 @@ void PowerPolicy::buildMoveGenerators(const std::vector<MoveType>& move_types,
   }
 }
 
-SideSlackRules PowerPolicy::targetSideSlackRules() const
+SideSlackRules PowerPolicy::targetSideSlackRules(
+    const sta::MinMax* min_max) const
 {
-  SideSlackRules rules = OptimizationPolicy::targetSideSlackRules();
-  rules.side_slack_floor
-      = std::min(rules.side_slack_floor, swap_limits_.setup_floor);
+  SideSlackRules rules = OptimizationPolicy::targetSideSlackRules(min_max);
+  if (min_max == nullptr || min_max == max_) {
+    rules.side_slack_floor
+        = std::min(rules.side_slack_floor, swap_limits_.setup_floor);
+  }
   return rules;
 }
 

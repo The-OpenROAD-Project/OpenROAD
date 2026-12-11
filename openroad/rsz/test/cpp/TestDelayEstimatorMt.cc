@@ -1148,6 +1148,156 @@ TEST(TestDelayEstimatorRules, OppositeRfSideLossChargesNegativeRegionOnly)
   EXPECT_FLOAT_EQ(oppositeRfSideLoss(-10e-12f, -1e-12f), 0.0f);
   EXPECT_FLOAT_EQ(
       oppositeRfSideLoss(std::numeric_limits<float>::infinity(), 3e-12f), 0.0f);
+  // Positive slack margin charges slack drops into the [0, margin] band.
+  EXPECT_FLOAT_EQ(oppositeRfSideLoss(4e-12f, 3e-12f, 5e-12f), 3e-12f);
+}
+
+TEST_F(TestResizerMt, MinAnalysisModeScoresSlowdownAndFaninSpeedupSideLoss)
+{
+  prepareUniqueViolatingEndpoint();
+  // Add load on out0 so downsizing load0 slows the 2-stage path despite
+  // unloading the fanin driver, while upsizing load0 speeds it up.
+  sta::Pin* out0_pin = db_network_->findPin("out0");
+  ASSERT_NE(out0_pin, nullptr);
+  sta_->setPortExtPinCap(db_network_->port(out0_pin),
+                         sta::RiseFallBoth::riseFall(),
+                         sta::MinMaxAll::all(),
+                         1000e-15f,
+                         sta_->cmdSdc());
+  resizer_.updateParasiticsAndTiming();
+
+  const Target target = makeTarget("out0", "load0", "Z", sta::MinMax::min());
+  const FaninSideLoadOptions options{.off_path_weight = 1.0f};
+  FailReason fail_reason = FailReason::kNone;
+  std::optional<EstimatorContext> context = DelayModel::buildContext(
+      resizer_, target, 1, &fail_reason, false, false, nullptr, &options, true);
+  ASSERT_TRUE(context.has_value()) << failReasonName(fail_reason);
+  EXPECT_EQ(context->minMax(), sta::MinMax::min());
+  EXPECT_EQ(context->scene(), target.activeScene(resizer_));
+  ASSERT_EQ(context->target_stage_index, 1);
+
+  // Under MinMax::min(), downsizing load0 slows the path (positive
+  // arrival_impr) while shrinking its input cap speeds up the fanin driver and
+  // its siblings.
+  sta::LibertyCell* slow_cell = db_network_->findLibertyCell("BUF_X1");
+  sta::LibertyCell* fast_cell = db_network_->findLibertyCell("BUF_X32");
+  ASSERT_NE(slow_cell, nullptr);
+  ASSERT_NE(fast_cell, nullptr);
+  context->side_slack_floor = -1.0f;
+  context->fanin_side_loss_weight = 1.0f;
+  // Seed a sibling load with negative hold slack so fanin speedup registers.
+  ASSERT_FALSE(context->fanin_side_nets.empty());
+  for (SideLoad& load : context->fanin_side_nets.front().loads) {
+    load.slack = -10e-12f;
+  }
+
+  const DelayEstimate slow_est = DelayModel::estimate(*context, slow_cell);
+  EXPECT_TRUE(slow_est.legal) << failReasonName(slow_est.reason);
+  EXPECT_GT(slow_est.arrival_impr, 0.0f);
+  EXPECT_GT(slow_est.side_loss, 0.0f);
+
+  const DelayEstimate fast_est = DelayModel::estimate(*context, fast_cell);
+  EXPECT_FALSE(fast_est.legal);
+  EXPECT_EQ(fast_est.reason, FailReason::kEstimateNonImproving);
+  EXPECT_LT(fast_est.arrival_impr, 0.0f);
+}
+
+TEST_F(TestResizerMt, MinAnalysisModeChargeMovedLoadsAndDualRfSign)
+{
+  prepareUniqueViolatingEndpoint();
+  const Target target = makeTarget("out0", "load0", "Z", sta::MinMax::min());
+  FailReason fail_reason = FailReason::kNone;
+  std::optional<EstimatorContext> context = DelayModel::buildContext(
+      resizer_, target, 0, &fail_reason, false, false, nullptr, nullptr, true);
+  ASSERT_TRUE(context.has_value()) << failReasonName(fail_reason);
+  context->side_slack_floor = -10e-12f;
+  context->side_floor_margin = 0.0f;
+  context->fanin_side_loss_weight = 1.0f;
+
+  // Under MinMax::min(), negative delay_delta (speedup) reduces hold slack and
+  // charges side_loss; positive delay_delta (slowdown) improves hold slack.
+  const std::vector<SideLoad> moved{
+      {.pin = target.driver_pin, .slack = -5e-12f, .weight = 1.0f}};
+  DelayEstimate speedup_est{.legal = true, .arrival_impr = 1e-12f};
+  DelayModel::chargeMovedLoads(*context, moved, -2e-12f, speedup_est);
+  EXPECT_TRUE(speedup_est.legal);
+  EXPECT_NEAR(speedup_est.side_loss, 2e-12f, 1e-18f);
+
+  DelayEstimate floor_breach_est{.legal = true, .arrival_impr = 1e-12f};
+  DelayModel::chargeMovedLoads(*context, moved, -8e-12f, floor_breach_est);
+  EXPECT_FALSE(floor_breach_est.legal);
+  EXPECT_EQ(floor_breach_est.reason, FailReason::kSideSlackFloorViolation);
+
+  DelayEstimate slowdown_est{.legal = true, .arrival_impr = 1e-12f};
+  DelayModel::chargeMovedLoads(*context, moved, 4e-12f, slowdown_est);
+  EXPECT_TRUE(slowdown_est.legal);
+  EXPECT_NEAR(slowdown_est.side_loss, -4e-12f, 1e-18f);
+}
+
+TEST_F(TestResizerMt, ScaledPinCapacitanceAndFindPvtMatchScenePort)
+{
+  prepareUniqueViolatingEndpoint();
+  const Target target = makeTarget("out0", "load0", "Z", sta::MinMax::min());
+  const sta::Scene* scene = target.activeScene(resizer_);
+  sta::Instance* inst = target.inst(resizer_);
+  ASSERT_NE(scene, nullptr);
+  ASSERT_NE(inst, nullptr);
+  const sta::Pvt* pvt = DelayModel::findPvt(scene, inst, sta::MinMax::min());
+  sta::LibertyCell* cell = db_network_->libertyCell(inst);
+  ASSERT_NE(cell, nullptr);
+  const sta::LibertyPort* port
+      = cell->sceneCell(scene, sta::MinMax::min())->findLibertyPort("A");
+  ASSERT_NE(port, nullptr);
+  const float scaled = DelayModel::scaledPinCapacitance(
+      port, sta::RiseFall::rise(), sta::MinMax::min(), pvt);
+  EXPECT_GT(scaled, 0.0f);
+  EXPECT_FLOAT_EQ(scaled,
+                  port->capacitance(sta::RiseFall::rise(), sta::MinMax::min())
+                      * cell->libertyLibrary()->scaleFactor(
+                          sta::ScaleFactorType::pin_cap, cell, pvt));
+}
+
+TEST_F(TestResizerMt, PolicyContextSideSlackFloorMatchesTargetAnalysisMode)
+{
+  prepareUniqueViolatingEndpoint();
+  const OptimizationPolicyConfig cfg
+      = OptimizationPolicyConfig::forParallelEval(RepairEffort::kHigh);
+  const SideSlackRules min_rules
+      = OptimizationPolicy::sideSlackRules(resizer_, cfg, sta::MinMax::min());
+  const SideSlackRules max_rules
+      = OptimizationPolicy::sideSlackRules(resizer_, cfg, sta::MinMax::max());
+  EXPECT_FLOAT_EQ(min_rules.side_slack_floor,
+                  sta::delayAsFloat(sta_->worstSlack(sta::MinMax::min())));
+  EXPECT_FLOAT_EQ(max_rules.side_slack_floor,
+                  sta::delayAsFloat(sta_->worstSlack(sta::MinMax::max())));
+}
+
+TEST_F(TestResizerMtSequential, MinModeRegisterExcludedFromSetupCellSwap)
+{
+  prepareFlipFlop("DFF_X1");
+  ASSERT_FALSE(HasFatalFailure());
+  // Build a min-mode path-driver target on a launch register and verify setup
+  // CellSwap strategies reject min-mode register swaps.
+  sta_->findRequireds();
+  Target target = makeTarget("out0", "dq_seq", "Q", sta::MinMax::min());
+  FailReason fail_reason = FailReason::kNone;
+  target.estimator_context
+      = DelayModel::buildContext(resizer_, target, 0, &fail_reason);
+  ASSERT_TRUE(target.estimator_context.has_value())
+      << failReasonName(fail_reason);
+
+  MoveCommitter committer(resizer_);
+  OptimizerRunConfig run_cfg;
+  const OptimizationPolicyConfig pol_cfg
+      = OptimizationPolicyConfig::forParallelEval(RepairEffort::kHigh);
+  const GeneratorContext gen_ctx
+      = makeGeneratorContext(resizer_, committer, run_cfg, pol_cfg);
+  CellSwapGenerator size_up_gen(gen_ctx,
+                                std::make_unique<SetupSizeUpStrategy>());
+  CellSwapGenerator vt_swap_gen(gen_ctx,
+                                std::make_unique<SetupVtSwapStrategy>());
+  EXPECT_FALSE(size_up_gen.isApplicable(target));
+  EXPECT_FALSE(vt_swap_gen.isApplicable(target));
 }
 
 }  // namespace rsz

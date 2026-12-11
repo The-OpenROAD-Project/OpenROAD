@@ -49,7 +49,12 @@ bool MoveCandidate::replacementKeepsLimits(sta::Instance* inst,
 {
   // A swap earlier in the batch drops the parasitics of a shared input net;
   // a flip-flop swap estimates them again before it reads the driver's load.
-  const bool flip_flop = target_.sequential_timing_estimator != nullptr;
+  // Check the cell itself as well as the sequential estimator so output limits
+  // are still enforced even when sequential scoring was skipped (e.g. min
+  // mode).
+  const sta::LibertyCell* current_cell = resizer_.network()->libertyCell(inst);
+  const bool flip_flop = target_.sequential_timing_estimator != nullptr
+                         || SequentialModel::isFlipFlop(current_cell);
   if (!resizer_.replacementPreservesMaxCap(
           inst, replacement, target_.mode(resizer_), flip_flop)) {
     return false;

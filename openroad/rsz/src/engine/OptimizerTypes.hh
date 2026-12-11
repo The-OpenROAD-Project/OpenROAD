@@ -20,6 +20,7 @@
 #include "engine/OptimizationPolicyConfig.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
+#include "sta/Transition.hh"
 
 namespace sta {
 class dbSta;
@@ -202,6 +203,20 @@ bool visitPathSegments(
     const sta::StaState* sta,
     const std::function<bool(const sta::Path*, sta::PathExpanded&)>& visitor);
 
+// Fast slack queries reading already-computed graph arrivals/requireds via
+// VertexPathIterator without re-seeding endpoint requireds or building a
+// SceneSet.  Callers must ensure sta->findRequireds() is up to date first.
+sta::Slack vertexCachedSlack(sta::Vertex* vertex,
+                             const sta::Scene* scene,
+                             const sta::MinMax* min_max,
+                             const sta::RiseFall* rf,
+                             const sta::StaState* sta);
+sta::Slack vertexCachedRfSlacks(
+    sta::Vertex* vertex,
+    const sta::MinMax* min_max,
+    const sta::StaState* sta,
+    std::array<float, sta::RiseFall::index_count>& rf_slacks);
+
 // One timing arc that can contribute to the driver's output slew merge for the
 // selected output transition.  STA merges output slew across all such arcs
 // before the next stage consumes it.
@@ -240,6 +255,7 @@ struct OppositeRfArc
 {
   const sta::TimingArc* ref_arc{nullptr};
   float input_slew{0.0f};
+  float load_cap{0.0f};
   float current_model_delay{0.0f};
   float current_model_slew{0.0f};
 };
@@ -278,6 +294,11 @@ struct SideLoad
   // The pin is an input of the target instance itself.  For a register
   // target its setup/hold checks are scored by SequentialModel.
   bool on_target{false};
+  // Per-transition slacks at prepare time, indexed by RiseFall::index(), for
+  // matching per-transition input capacitance deltas on off-arc nets.
+  std::array<float, sta::RiseFall::index_count> rf_slack{
+      std::numeric_limits<float>::infinity(),
+      std::numeric_limits<float>::infinity()};
 };
 
 // One input net of the target instance.  A new cell changes every input pin
@@ -287,6 +308,8 @@ struct FaninSideNet
 {
   const sta::LibertyPort* input_port{nullptr};
   float input_cap{0.0f};
+  std::array<float, sta::RiseFall::index_count> rf_input_cap{0.0f, 0.0f};
+  const sta::Pvt* pvt{nullptr};
   float delay_per_cap{0.0f};
   bool selected_arc{false};
   std::vector<SideLoad> loads;
@@ -344,6 +367,8 @@ struct EstimatorContext : SideSlackRules
   {
     return path_stages[target_stage_index];
   }
+  const sta::MinMax* minMax() const { return target().arc.min_max; }
+  const sta::Scene* scene() const { return target().arc.scene; }
 };
 
 // Raw delay-estimator result before a candidate converts it into a

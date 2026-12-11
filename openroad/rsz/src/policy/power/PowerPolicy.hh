@@ -81,7 +81,9 @@ class PowerPolicy : public SetupPolicy
                            const GeneratorContext& context) override;
   // Clamp side_slack_floor to the active setup floor so both DelayModel
   // and SequentialModel see the same floor at prepare time.
-  SideSlackRules targetSideSlackRules() const override;
+  using OptimizationPolicy::targetSideSlackRules;
+  SideSlackRules targetSideSlackRules(
+      const sta::MinMax* min_max) const override;
 
   // === Selection ============================================================
   // Worker-safe power-domain scorer (DRV headroom, slack budget, power/slack).

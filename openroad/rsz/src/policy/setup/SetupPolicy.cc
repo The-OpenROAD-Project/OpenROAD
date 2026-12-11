@@ -85,6 +85,18 @@ bool SetupVtSwapStrategy::isApplicable(const CellSwapGenerator& generator,
     return false;
   }
 
+  // SequentialModel is setup-only, so exclude min-mode register swaps rather
+  // than scoring a flip-flop through a single-output path model.
+  if (!whole_swap && target.estimator_context.has_value()) {
+    const SelectedArc& target_arc = target.estimator_context->target().arc;
+    if (target_arc.min_max != resizer.maxAnalysisMode()
+        && (SequentialModel::isFlipFlop(current_cell)
+            || isRegisterOutput(target_arc.currentCell(),
+                                target_arc.outputPort()))) {
+      return false;
+    }
+  }
+
   const auto cached = candidate_cells_cache_.try_emplace(current_cell);
   if (cached.second) {
     const sta::LibertyCellSeq equiv_cells
@@ -154,9 +166,25 @@ bool SetupSizeUpStrategy::isApplicable(const CellSwapGenerator& generator,
 {
   Resizer& resizer = generator.resizer();
   sta::Instance* target_inst = target.inst(resizer);
-  return target_inst != nullptr && !resizer.dontTouch(target_inst)
-         && !resizer.isFixed(target_inst)
-         && target.estimator_context.has_value();
+  if (target_inst == nullptr || resizer.dontTouch(target_inst)
+      || resizer.isFixed(target_inst)
+      || !target.estimator_context.has_value()) {
+    return false;
+  }
+
+  // SequentialModel is setup-only, so exclude min-mode register swaps rather
+  // than scoring a flip-flop through a single-output path model.
+  const SelectedArc& target_arc = target.estimator_context->target().arc;
+  if (target_arc.min_max != resizer.maxAnalysisMode()) {
+    const sta::LibertyCell* current_cell
+        = resizer.network()->libertyCell(target_inst);
+    if (SequentialModel::isFlipFlop(current_cell)
+        || isRegisterOutput(target_arc.currentCell(),
+                            target_arc.outputPort())) {
+      return false;
+    }
+  }
+  return true;
 }
 
 void SetupSizeUpStrategy::prepareInputs(const CellSwapGenerator& generator,
