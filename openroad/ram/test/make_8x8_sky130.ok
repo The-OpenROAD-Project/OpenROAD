@@ -42,8 +42,8 @@ Using 2 tracks default min distance between IO pins.
 [INFO DRT-0168] Init region query.
 [INFO DRT-0033] FR_MASTERSLICE shape region query size = 0.
 [INFO DRT-0033] FR_VIA shape region query size = 0.
-[INFO DRT-0033] li1 shape region query size = 7561.
-[INFO DRT-0033] mcon shape region query size = 564.
+[INFO DRT-0033] li1 shape region query size = 7381.
+[INFO DRT-0033] mcon shape region query size = 384.
 [INFO DRT-0033] met1 shape region query size = 1259.
 [INFO DRT-0033] via shape region query size = 25.
 [INFO DRT-0033] met2 shape region query size = 63.

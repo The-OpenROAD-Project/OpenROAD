@@ -20,7 +20,7 @@ generate_ram \
   -hor_layer {met3 0.48 20} \
   -filler_cells {sky130_fd_sc_hd__fill_1 sky130_fd_sc_hd__fill_2 \
     sky130_fd_sc_hd__fill_4 sky130_fd_sc_hd__fill_8} \
-  -tapcell sky130_fd_sc_hd__tap_1 \
+  -tapcell sky130_fd_sc_hd__tapvpwrvgnd_1 \
   -max_tap_dist 15 \
   -write_behavioral_verilog $behavioral_file
 
