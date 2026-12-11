@@ -8,6 +8,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <optional>
 #include <queue>
 #include <set>
 #include <string>
@@ -115,6 +116,11 @@ class FlexDR
   int main();
   void searchRepair(const SearchRepairArgs& args);
   void end(bool done = false);
+  static std::vector<SearchRepairArgs> strategy(frUInt4 shapeCost,
+                                                frUInt4 markerCost);
+  static bool hasUnidirRoutingLayer(const frTechObject* tech,
+                                    frLayerNum bottom_layer,
+                                    frLayerNum top_layer);
 
   const FlexDRViaData* getViaData() const { return &via_data_; }
   void setDebug(std::unique_ptr<AbstractDRGraphics> dr_graphics);
@@ -231,6 +237,31 @@ class FlexDRFlow
 
   FlexDRFlow() = default;
 
+  void configure(frUInt4 shape_cost,
+                 frUInt4 marker_cost,
+                 bool has_unidir_layer,
+                 bool adaptive_enabled = true);
+
+  int maxIterations() const;
+
+  // Selects SearchRepairArgs for the next iteration, or std::nullopt to stop.
+  // Stateful: advances the unidirectional table cursor and records the active
+  // rule name, so this must be called at most once per iteration, paired with
+  // recordIteration().
+  std::optional<FlexDR::SearchRepairArgs> nextArgs(int iter,
+                                                   int num_violations,
+                                                   utl::Logger* logger
+                                                   = nullptr);
+
+  void logAppliedArgs(utl::Logger* logger,
+                      int iter,
+                      int num_violations,
+                      const FlexDR::SearchRepairArgs& args) const;
+
+  void recordIteration(int iter,
+                       const FlexDR::SearchRepairArgs& args,
+                       int post_drvs);
+
   State determineNextFlow(const FlowContext& context);
 
   State getCurrentState() const;
@@ -241,15 +272,76 @@ class FlexDRFlow
 
   void setFixingMaxSpacing(bool value);
 
+  static constexpr int kMinInitialDrvs = 700;
+
  private:
+  struct RuleSelection
+  {
+    FlexDR::SearchRepairArgs args;
+    const char* rule;
+  };
+
+  struct AdaptiveInputs
+  {
+    int iter;
+    int drvs;
+    int stagnant_steps;
+    double improvement_rate;
+    bool moderate_post_it1;
+    int adaptive_size;
+    int low_progress_size;
+  };
+
   bool isArgsChanged(const FlowContext& context) const;
+  int countStagnantSteps() const;
+  int previousDrvs(int fallback_drvs) const;
+  int lastSuccessfulWindowSize() const;
+  FlexDR::SearchRepairArgs makeDrc5x5Args(int iter) const;
+  FlexDR::SearchRepairArgs makeSlowProgressNearDrcArgs(int iter,
+                                                       int window_size) const;
+  std::optional<RuleSelection> selectUnidirArgs(int iter, int stagnant_steps);
+  std::optional<RuleSelection>
+  selectEarlyExpressArgs(int iter, int drvs, double improvement_rate) const;
+  std::optional<RuleSelection> selectEndgameArgs(
+      const AdaptiveInputs& inputs) const;
+  RuleSelection selectHighDrvArgs(const AdaptiveInputs& inputs) const;
+  void updateUnidirStubbornThreshold(int iter, int post_drvs);
 
   State current_state_{State::OPTIMIZATION};
   bool last_iteration_effective_{true};
   bool fixing_max_spacing_{false};
-  FlexDR::SearchRepairArgs last_args_;
+  int stubborn_flow_violation_threshold_{STUBBORN_FLOW_VIOLATION_THRESHOLD};
+  FlexDR::SearchRepairArgs last_args_{};
+
+  frUInt4 shape_cost_{0};
+  frUInt4 marker_cost_{0};
+  bool has_unidir_layer_{false};
+  bool adaptive_enabled_{false};
+  size_t unidir_table_idx_{kUnidirFirstDrcRow};
+  const char* last_rule_{"unknown"};
+  std::vector<FlexDR::SearchRepairArgs> default_strategy_;
+  std::vector<FlexDR::SearchRepairArgs> history_args_;
+  std::vector<int> history_drvs_;
 
   static constexpr int STUBBORN_FLOW_VIOLATION_THRESHOLD = 100;
+  static constexpr size_t kUnidirFirstDrcRow = 3;
+  static constexpr int kUnidirStubbornThreshold = 15;
+  static constexpr int kUnidirSlowReductionNum = 3;
+  static constexpr int kUnidirSlowReductionDen = 5;
+  static constexpr int kStallThreshold = 2;
+  static constexpr int kModeratePostIt1MinDrvs = 500;
+  static constexpr int kModeratePostIt1MaxDrvs = 600;
+  static constexpr int kFastExpressMaxDrvsIt2 = 80;
+  static constexpr int kFastExpressMaxDrvsIt3 = 30;
+  static constexpr int kEndgameMaxDrvs = 10;
+  static constexpr int kVeryHighDrvs = 100;
+  static constexpr int kMinAdaptiveWindowSize = 5;
+  static constexpr int kMinLowProgressWindowSize = 7;
+  static constexpr int kAdaptiveWindowCap = 9;
+  static constexpr int kMaxWindowSize = 11;
+  static constexpr int kWindowShrinkStep = 2;
+  static constexpr double kFastImprovementRate = 0.50;
+  static constexpr double kSlowImprovementRate = 0.15;
 };
 
 class FlexDRWorker;
