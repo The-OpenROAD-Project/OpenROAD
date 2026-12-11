@@ -1853,6 +1853,10 @@ std::pair<int, int> GlobalRouter::findLayerBand(Net* net)
       band_max = level;
     }
   }
+  // More than ten levels can share the wire with none reaching a tenth.
+  if (band_min == 0) {
+    return kNoBand;
+  }
   // Routing layers alternate direction, and a net needs a layer of each. The
   // levels on both sides leave the wire's own direction on its level.
   if (band_min == band_max) {
