@@ -222,6 +222,16 @@ bazel_dep(name = "buildifier_prebuilt", version = "8.5.1.2", dev_dependency = Tr
 bazel_dep(name = "rules_rust", version = "0.74.0", dev_dependency = True)
 bazel_dep(name = "sqlite3", version = "3.53.4", dev_dependency = True)
 
+# flatbuffers 25.12.19 (from fuzztest) passes the removed root_package attribute
+# to aspect_rules_js 3.x's npm_translate_lock; 25.12.19.bcr.1 drops it.
+bazel_dep(name = "flatbuffers", version = "25.12.19.bcr.1", dev_dependency = True)
+bazel_dep(name = "fuzztest", version = "20260219.0", dev_dependency = True)
+
+# highwayhash and snappy (via fuzztest -> riegeli) call the native cc_library
+# rule removed in Bazel 9; their .bcr releases load it from @rules_cc.
+bazel_dep(name = "highwayhash", version = "0.0.0-20240305-5ad3bf8.bcr.1", dev_dependency = True)
+bazel_dep(name = "snappy", version = "1.2.2.bcr.3", dev_dependency = True)
+
 # kepler-formal: the LEC engine the hierarchy conformance tests shell out to.
 # Never linked (GPL-3.0 vs BSD-3-Clause); built here only so the tests get the
 # binary as a runfile instead of requiring a locally installed one.

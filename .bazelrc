@@ -237,6 +237,17 @@ build:ubsan --per_file_copt=.*external/.*@-fno-sanitize=all
 # UBSan does not replace the allocator, so unlike asan/tsan this config keeps
 # TCMalloc.
 
+# Settings for --config=fuzztest coverage-guided FuzzTest build.
+# Builds on --config=asan (hermetic-llvm ASan) and adds sanitizer coverage
+# instrumentation while excluding the FuzzTest/GoogleTest runtime itself.
+build:fuzztest --config=asan
+build:fuzztest --copt=-DFUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+build:fuzztest --copt=-UNDEBUG
+build:fuzztest --dynamic_mode=off
+build:fuzztest --copt=-fsanitize-coverage=inline-8bit-counters,trace-cmp,pc-table
+build:fuzztest --per_file_copt=.*external/fuzztest\+.*/.*@-fsanitize-coverage=0
+build:fuzztest --per_file_copt=.*external/googletest\+.*/.*@-fsanitize-coverage=0
+
 # Opt-in GPU build: Kokkos and KokkosFFT are built from pinned sources with
 # the hermetic LLVM toolchain. The CUDA toolkit remains system-provided via
 # OPENROAD_CUDA_PATH (default /usr/local/cuda-12.8). Select the device compute
