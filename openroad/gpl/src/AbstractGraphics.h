@@ -61,8 +61,7 @@ class AbstractGraphics
   // Update the chart for the current iter
   virtual void addIter(int iter, double overflow) = 0;
   virtual void addTimingDrivenIter(int iter) = 0;
-  virtual void addRoutabilitySnapshot(int iter) = 0;
-  virtual void addRoutabilityIter(int iter, bool revert) = 0;
+  virtual void addRoutabilityIter(int iter) = 0;
 
   // Draw the MBFF mapping
   virtual void mbffMapping(const LineSegs& segs) = 0;

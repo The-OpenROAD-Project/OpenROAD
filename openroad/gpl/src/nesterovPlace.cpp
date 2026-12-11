@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -271,11 +272,6 @@ void NesterovPlace::reset()
   prevHpwl_ = 0;
   num_region_diverged_ = 0;
   diverge_revert_count_ = 0;
-  routability_diverge_attempt_count_ = 0;
-  is_routability_snapshot_saved_ = false;
-  route_snapshot_a_ = 0;
-  route_snapshot_wl_coef_x_ = 0;
-  route_snapshot_wl_coef_y_ = 0;
   is_diverge_snapshot_saved_ = false;
   diverge_snapshot_wl_coef_x_ = 0;
   diverge_snapshot_wl_coef_y_ = 0;
@@ -287,7 +283,10 @@ void NesterovPlace::reset()
   min_hpwl_iter_ = 0;
   is_min_hpwl_ = false;
   is_routability_need_ = true;
-  routability_settle_wait_start_iter_ = -1;
+  routability_next_index_ = 0;
+  routability_last_step_iter_ = -1;
+  routability_wait_start_iter_ = -1;
+  routability_convergence_held_ = 0;
 
   divergeMsg_ = "";
   divergeCode_ = 0;
@@ -300,7 +299,7 @@ void NesterovPlace::updateIterGraphics(
     int iter,
     const std::string& reports_dir,
     const std::string& routability_driven_dir,
-    int routability_driven_revert_count,
+    int routability_step_count,
     int timing_driven_count,
     bool& final_routability_image_saved)
 {
@@ -342,7 +341,7 @@ void NesterovPlace::updateIterGraphics(
     int delay = 20;
     std::string label = fmt::format("Iter {} |R: {} |T: {}",
                                     iter,
-                                    routability_driven_revert_count,
+                                    routability_step_count,
                                     timing_driven_count);
     std::string label_name = fmt::format("frame_label_{}", iter);
 
@@ -352,14 +351,13 @@ void NesterovPlace::updateIterGraphics(
     graphics_->deleteLabel(label_name);
   }
 
-  // Save image once if routability not needed and below routability overflow
+  // Save image once routability finishes.
   if (npVars_.routability_driven_mode && !is_routability_need_
-      && average_overflow_ <= npVars_.routability_end_overflow
       && !final_routability_image_saved) {
     if (npVars_.debug_generate_images) {
       const std::string label = fmt::format("Iter {} |R: {} |T: {}",
                                             iter,
-                                            routability_driven_revert_count,
+                                            routability_step_count,
                                             timing_driven_count);
 
       graphics_->saveLabeledImage(
@@ -388,7 +386,7 @@ void NesterovPlace::updateIterGraphics(
                       iter),
           fmt::format("Iter {} |R: {} |T: {} final route",
                       iter,
-                      routability_driven_revert_count,
+                      routability_step_count,
                       timing_driven_count));
     }
     final_routability_image_saved = true;
@@ -397,18 +395,15 @@ void NesterovPlace::updateIterGraphics(
 
 void NesterovPlace::runTimingDriven(int iter,
                                     const std::string& timing_driven_dir,
-                                    int routability_driven_revert_count,
+                                    int routability_step_count,
                                     int& timing_driven_count,
                                     int64_t& td_accumulated_delta_area,
-                                    bool is_routability_gpl_iter,
                                     int& virtual_cts_count)
 {
   // timing driven feature
   // if virtual, do reweight on timing-critical nets,
   // otherwise keep all modifications by rsz.
   if (npVars_.timingDrivenMode
-      && (!is_routability_gpl_iter || !npVars_.routability_driven_mode)
-      // isTimingNetWeightOverflow() is stateful: keep it last.
       && tb_->isTimingNetWeightOverflow(average_overflow_)) {
     // update db's instance location from current density coordinates
     updateDb();
@@ -429,7 +424,7 @@ void NesterovPlace::runTimingDriven(int iter,
             fmt::format("{}/timing_{:05d}_0.png", timing_driven_dir, iter),
             fmt::format("Iter {} |R: {} |T: {} before TD",
                         iter,
-                        routability_driven_revert_count,
+                        routability_step_count,
                         timing_driven_count));
       }
     }
@@ -490,8 +485,7 @@ void NesterovPlace::runTimingDriven(int iter,
         = tb_->executeTimingDriven(virtual_td_iter, enable_repair_timing);
     // fixPointers() may have moved the GPins the IO pins point at.
     getTopLevelNB()->refreshIoPins();
-    // is_routability_need_ stays true before/during ordinary refinement.
-    // Only runRoutability() clears it, after the final pass and any restore.
+    // is_routability_need_ stays true until the routability schedule finishes.
     const bool retained_inflation = !virtual_td_iter
                                     && npVars_.routability_driven_mode
                                     && !is_routability_need_;
@@ -547,7 +541,7 @@ void NesterovPlace::runTimingDriven(int iter,
           fmt::format("{}/timing_{:05d}_1.png", timing_driven_dir, iter),
           fmt::format("Iter {} |R: {} |T: {} after TD",
                       iter,
-                      routability_driven_revert_count,
+                      routability_step_count,
                       timing_driven_count));
     }
 
@@ -755,66 +749,6 @@ void NesterovPlace::guardIncrementalDensityPenalty(float& current_factor,
              retries);
 }
 
-bool NesterovPlace::tryRoutabilityDivergeRecovery(float& curA)
-{
-  if (!is_routability_snapshot_saved_
-      || routability_diverge_attempt_count_ >= kMaxRoutabilityDivergeAttempts) {
-    return false;
-  }
-
-  // Both snapshots share one buffer, so the first min hpwl save has already
-  // overwritten the routability snapshot.
-  if (!is_routability_need_
-      && (is_diverge_snapshot_saved_ || diverge_revert_count_ > 0)) {
-    return false;
-  }
-
-  ++routability_diverge_attempt_count_;
-  // With routability already off, a second attempt would replay this one.
-  if (!is_routability_need_) {
-    routability_diverge_attempt_count_ = kMaxRoutabilityDivergeAttempts;
-  }
-  const bool is_last_attempt
-      = routability_diverge_attempt_count_ == kMaxRoutabilityDivergeAttempts;
-
-  // Once routability is off the sizes are final: already reverted to the
-  // minimum congestion pass, or the set that met the target.
-  if (is_routability_need_) {
-    rb_->revertToMinCongestion();
-  }
-
-  if (is_last_attempt) {
-    is_routability_need_ = false;
-  }
-
-  log_->warn(GPL,
-             112,
-             "Divergence detected, reverting to the routability snapshot "
-             "(attempt {} of {}), further inflation {}.",
-             routability_diverge_attempt_count_,
-             kMaxRoutabilityDivergeAttempts,
-             is_last_attempt ? "disabled" : "still allowed");
-
-  wireLengthCoefX_ = route_snapshot_wl_coef_x_;
-  wireLengthCoefY_ = route_snapshot_wl_coef_y_;
-  nbc_->updateWireLengthForceWA(wireLengthCoefX_, wireLengthCoefY_);
-
-  for (auto& nb : nbVec_) {
-    nb->revertToSnapshot();
-    nb->resetMinSumOverflow();
-  }
-  overflow_update_is_stale_ = true;
-
-  // Momentum reset due to divergence.
-  curA = 1.0;
-  routability_settle_wait_start_iter_ = -1;
-  // The placement min_hpwl_ was measured on has just been discarded.
-  min_hpwl_ = std::numeric_limits<int64_t>::max();
-  is_min_hpwl_ = false;
-
-  return true;
-}
-
 void NesterovPlace::revertToDivergeSnapshot()
 {
   log_->warn(GPL,
@@ -846,13 +780,8 @@ NesterovPlace::DivergeAction NesterovPlace::isDiverged(float& curA)
     num_region_diverged_ += nb->checkDivergence();
   }
 
-  // While routability is active a divergence reverts to the routability
-  // snapshot, if we keep diverting we will turn off routability. Saving only
-  // once routability is off keeps the routability snapshot intact while it
-  // is still needed, since both share one buffer.
   if (num_region_diverged_ == 0 && is_min_hpwl_
-      && !npVars_.disableRevertIfDiverge
-      && (!npVars_.routability_driven_mode || !is_routability_need_)) {
+      && !npVars_.disableRevertIfDiverge) {
     diverge_snapshot_wl_coef_x_ = wireLengthCoefX_;
     diverge_snapshot_wl_coef_y_ = wireLengthCoefY_;
     diverge_snapshot_hpwl_ = min_hpwl_;
@@ -869,11 +798,6 @@ NesterovPlace::DivergeAction NesterovPlace::isDiverged(float& curA)
   }
 
   log_->report("Divergence occured in {} regions.", num_region_diverged_);
-
-  if (!npVars_.disableRevertIfDiverge && tryRoutabilityDivergeRecovery(curA)) {
-    num_region_diverged_ = 0;
-    return DivergeAction::kResume;
-  }
 
   if (!npVars_.disableRevertIfDiverge && is_diverge_snapshot_saved_
       && diverge_revert_count_ < kMaxDivergeReverts) {
@@ -918,263 +842,132 @@ NesterovPlace::DivergeAction NesterovPlace::isDiverged(float& curA)
   return DivergeAction::kStop;
 }
 
-void NesterovPlace::routabilitySnapshot(
-    int iter,
-    float curA,
-    const std::string& routability_driven_dir,
-    int routability_driven_revert_count,
-    int timing_driven_count)
+bool NesterovPlace::runRoutability(const int iter, float& curA)
 {
-  if (!is_routability_snapshot_saved_ && npVars_.routability_driven_mode
-      && npVars_.routability_snapshot_overflow >= average_overflow_) {
-    route_snapshot_wl_coef_x_ = wireLengthCoefX_;
-    route_snapshot_wl_coef_y_ = wireLengthCoefY_;
-    route_snapshot_a_ = curA;
-    is_routability_snapshot_saved_ = true;
-
-    for (auto& nb : nbVec_) {
-      nb->saveSnapshot();
-    }
-
-    log_->info(GPL, 38, "Routability snapshot saved at iter = {}", iter + 1);
-    odb::dbBlock* block = pbc_->db()->getChip()->getBlock();
-    const int64_t hpwl = nbc_->getHpwl();
-    log_->report("{:9d} | {:8.4f} | {:13.6e} | {:8} | {:9} | {:>5}",
-                 iter,
-                 average_overflow_,
-                 block->dbuToMicrons(hpwl),
-                 " ",
-                 " ",
-                 " ");
-    if (graphics_ && graphics_->enabled()) {
-      graphics_->addRoutabilitySnapshot(iter);
-    }
-
-    // Save image of routability snapshot
-    if (graphics_ && graphics_->enabled() && npVars_.debug_generate_images) {
-      graphics_->saveLabeledImage(
-          fmt::format("{}/0_routability_snapshot_{:05d}.png",
-                      routability_driven_dir,
-                      iter),
-          fmt::format("Iter {} |R: {} |T: {} save snapshot",
-                      iter,
-                      routability_driven_revert_count,
-                      timing_driven_count));
-    }
+  if (!npVars_.routability_driven_mode || !is_routability_need_) {
+    return false;
   }
-}
-
-void NesterovPlace::runRoutability(int iter,
-                                   int timing_driven_count,
-                                   const std::string& routability_driven_dir,
-                                   int& routability_driven_revert_count,
-                                   float& curA)
-{
-  // check routability using RUDY or GR
-  //
-  // The overflow gate alone says the design is spread; it does not say the
-  // cells have stopped moving, and those come apart when the penalty schedule
-  // changes pace. Measured on one design at the same overflow of 0.30: cells
-  // moving 2.02 bins per iteration read a congestion of 1.6447, and cells
-  // moving 6.44 bins per iteration - the same overflow, a faster schedule -
-  // read 2.3458. Inflation sized from the second reading is aimed at a
-  // placement that no longer exists by the time it lands. Wait for the motion
-  // to come off its peak as well.
-  //
-  // This can only ever delay the trigger, so a design already settled at its
-  // overflow gate is unaffected.
-  const bool is_routability_active
-      = npVars_.routability_driven_mode && is_routability_need_
-        && average_overflow_ <= npVars_.routability_end_overflow;
-  const bool is_routability_settled
-      = is_routability_active && isPlacementSettled();
-
-  if (is_routability_active && !is_routability_settled
-      && routability_settle_wait_start_iter_ == -1) {
-    routability_settle_wait_start_iter_ = iter;
-    log_->info(GPL,
-               99,
-               "Routability end extended at iter = {}: overflow {:.4f} "
-               "reached {:.4f}, but cells are still moving at {:.0f}% of "
-               "peak displacement (waiting for {:.0f}%).",
-               iter + 1,
-               average_overflow_,
-               npVars_.routability_end_overflow,
-               getWorstSettleRatio() * 100.0f,
-               NesterovBase::getSettleFraction() * 100.0f);
+  const std::vector<float>& thresholds = npVars_.routabilityInflationOverflows;
+  if (average_overflow_ > thresholds[routability_next_index_]) {
+    return false;
+  }
+  if (routability_last_step_iter_ >= 0
+      && iter - routability_last_step_iter_ < kRoutabilityCooldown) {
+    if (routability_wait_start_iter_ < 0) {
+      routability_wait_start_iter_ = iter;
+    }
+    return false;
   }
 
-  if (is_routability_settled) {
-    if (routability_settle_wait_start_iter_ != -1) {
-      log_->info(GPL,
-                 103,
-                 "Routability end extension finished at iter = {} after {} "
-                 "extra iterations: overflow {:.4f}, cells moving at {:.0f}% "
-                 "of peak displacement.",
-                 iter + 1,
-                 iter - routability_settle_wait_start_iter_,
-                 average_overflow_,
-                 getWorstSettleRatio() * 100.0f);
-      routability_settle_wait_start_iter_ = -1;
+  // GRT and RUDY read the IO pins from the db
+  getTopLevelNB()->updateDbIoPins();
+  const int64_t added = rb_->inflateInDescent(
+      npVars_.routabilityMaxInflationStep, average_overflow_);
+  if (graphics_ && graphics_->enabled()) {
+    graphics_->addRoutabilityIter(iter);
+  }
+  const int waited = routability_wait_start_iter_ >= 0
+                         ? iter - routability_wait_start_iter_
+                         : 0;
+  routability_wait_start_iter_ = -1;
+  if (added > 0) {
+    routability_last_step_iter_ = iter;
+    ++routability_next_index_;
+  } else {
+    // No inflation was needed at this overflow; advance past all thresholds
+    // already crossed so we do not re-measure congestion before a lower
+    // threshold.
+    while (routability_next_index_ < thresholds.size()
+           && thresholds[routability_next_index_] >= average_overflow_) {
+      ++routability_next_index_;
     }
+  }
+  if (routability_next_index_ >= thresholds.size()
+      || rb_->isInflationExhausted()) {
+    // From here on timing-driven repair keeps (and inflates) its new cells.
+    is_routability_need_ = false;
+    log_->info(GPL, 43, "Routability finished.");
+  }
+  if (added <= 0) {
+    return false;
+  }
 
-    getTopLevelNB()->setTrueReprintIterHeader();
-    ++routability_driven_revert_count;
-
-    if (graphics_ && graphics_->enabled() && npVars_.debug_generate_images) {
-      updateDb();
-      std::string label = fmt::format("Iter {} |R: {} |T: {}",
-                                      iter,
-                                      routability_driven_revert_count,
-                                      timing_driven_count);
-
-      graphics_->saveLabeledImage(
-          fmt::format("{}/density_routability_{:05d}.png",
-                      routability_driven_dir,
-                      iter),
-          label,
-          "Heat Maps/Placement Density");
-
-      graphics_->saveLabeledImage(
-          fmt::format(
-              "{}/rudy_routability_{:05d}.png", routability_driven_dir, iter),
-          label,
-          "Heat Maps/Estimated Congestion (RUDY)");
-
-      odb::Rect region;
-      int width_px = 500;
-      odb::Rect bbox = pbc_->db()->getChip()->getBlock()->getBBox()->getBox();
-      int max_dim = std::max(bbox.dx(), bbox.dy());
-      double dbu_per_pixel = static_cast<double>(max_dim) / 1000.0;
-      int delay = 20;
-      std::string label_name = fmt::format("frame_label_routability_{}", iter);
-
-      if (routability_gif_key_ == -1) {
-        log_->report("start routability gif at iter {}", iter);
-        std::string gif_path
-            = fmt::format("{}/routability.gif", routability_driven_dir);
-        gif_path = fmt::format("{}/routability.gif", routability_driven_dir);
-        routability_gif_key_ = graphics_->gifStart(gif_path);
-      }
-
-      graphics_->addFrameLabel(bbox, label, label_name);
-
-      graphics_->setDisplayControl("Heat Maps/Estimated Congestion (RUDY)",
-                                   true);
-      graphics_->gifAddFrame(
-          routability_gif_key_, region, width_px, dbu_per_pixel, delay);
-      graphics_->setDisplayControl("Heat Maps/Estimated Congestion (RUDY)",
-                                   false);
-
-      graphics_->deleteLabel(label_name);
-    }
-
-    // GRT and RUDY read the IO pins from the db
-    getTopLevelNB()->updateDbIoPins();
-
-    // recover the densityPenalty values
-    // if further routability-driven is needed
-    std::pair<bool, bool> result
-        = rb_->routability(routability_driven_revert_count);
-    is_routability_need_ = result.first;
-    bool isRevertInitNeeded = result.second;
-
-    // Every routability pass inflates cells, so the design placed after this
-    // one is not the design min_hpwl_ was measured on. Held across the change,
-    // the old minimum is unbeatable - there is more cell area to place now -
-    // and is_min_hpwl_ never comes true again, so no divergence snapshot is
-    // ever taken and a later divergence has nothing to fall back on but
-    // GPL-0307. Start the search for a minimum over on the new design.
-    min_hpwl_ = std::numeric_limits<int64_t>::max();
-    is_min_hpwl_ = false;
-
-    if (graphics_ && graphics_->enabled()) {
-      graphics_->addRoutabilityIter(iter, isRevertInitNeeded);
-    }
-
-    // if routability is needed
-    if (is_routability_need_ || isRevertInitNeeded) {
-      // revert back the current density penality
-      curA = route_snapshot_a_;
-      wireLengthCoefX_ = route_snapshot_wl_coef_x_;
-      wireLengthCoefY_ = route_snapshot_wl_coef_y_;
-
-      nbc_->updateWireLengthForceWA(wireLengthCoefX_, wireLengthCoefY_);
-
-      for (auto& nb : nbVec_) {
-        nb->revertToSnapshot();
-        nb->resetMinSumOverflow();
-      }
-      overflow_update_is_stale_ = true;
-    }
-
-    if (is_routability_need_ && isRevertInitNeeded) {
-      log_->info(GPL,
-                 87,
-                 "Routability end iteration: increase inflation and revert "
-                 "back to snapshot.");
-    }
-
-    if (!is_routability_need_ && isRevertInitNeeded) {
-      log_->info(GPL,
-                 89,
-                 "Routability finished. Reverting to minimal observed "
-                 "routing congestion, could not reach target.");
-    }
-
-    if (!is_routability_need_ && !isRevertInitNeeded) {
-      log_->info(GPL,
-                 90,
-                 "Routability finished. Target routing congestion achieved "
-                 "succesfully.");
-    }
-
-    if (!is_routability_need_) {
-      if (graphics_ && graphics_->enabled() && npVars_.debug_generate_images
-          && routability_gif_key_ != -1) {
-        graphics_->gifEnd(routability_gif_key_);
-        routability_gif_key_ = -1;
+  // Continue from the current positions with the new sizes: re-evaluate the
+  // gradients, restart momentum and the divergence baselines, and start the
+  // search for a min hpwl snapshot over on the inflated design. Easing the
+  // density penalty per region by the area actually added lets the placement
+  // re-spread around the inflated cells without collapsing regions that
+  // barely grew.
+  getTopLevelNB()->setTrueReprintIterHeader();
+  const std::vector<int64_t> region_deltas = rb_->inflatedAreaDelta();
+  const std::vector<int64_t>& region_orig = rb_->originalRegionMovableArea();
+  double top_factor = 1.0;
+  double top_exponent = 0.0;
+  for (size_t i = 0; i < nbVec_.size(); ++i) {
+    const double exponent
+        = routabilityEasingExponent(region_deltas[i], region_orig[i]);
+    if (exponent >= 0.0) {
+      const float factor
+          = std::pow(kRoutabilityPenaltyFactor, static_cast<float>(exponent));
+      nbVec_[i]->scaleDensityPenalty(factor);
+      if (i == 0) {
+        top_factor = factor;
+        top_exponent = exponent;
       }
     }
+    nbVec_[i]->resetMinSumOverflow();
   }
-}
-
-// Every region has to have settled: routability acts on one congestion map
-// covering all of them.
-bool NesterovPlace::isPlacementSettled() const
-{
-  for (const auto& nb : nbVec_) {
-    if (!nb->isSettled()) {
-      return false;
-    }
-  }
+  log_->report(
+      "Routability step: density penalty x{:.3f} (exponent {:.3f}), waited {} "
+      "iterations on the cooldown.",
+      top_factor,
+      top_exponent,
+      waited);
+  refreshCurGradients();
+  curA = 1.0;
+  min_hpwl_ = std::numeric_limits<int64_t>::max();
+  // The old divergence snapshot predates the inflation; never revert to it.
+  is_diverge_snapshot_saved_ = false;
+  is_min_hpwl_ = false;
+  overflow_update_is_stale_ = true;
   return true;
 }
 
-float NesterovPlace::getWorstSettleRatio() const
+double NesterovPlace::routabilityEasingExponent(const int64_t region_added,
+                                                const int64_t region_orig)
 {
-  float worst = 0;
-  for (const auto& nb : nbVec_) {
-    worst = std::max(worst, nb->getSettleRatio());
+  if (region_added <= 0 || region_orig <= 0) {
+    return -1.0;
   }
-  return worst;
+  // Concave in the added area, with a floor, so a step that adds well under
+  // its ration still eases the penalty enough to re-spread the cells.
+  return std::clamp(
+      std::sqrt(static_cast<double>(region_added)
+                / (static_cast<double>(kRoutabilityEaseRef) * region_orig)),
+      static_cast<double>(kRoutabilityEaseFloor),
+      1.0);
 }
 
-bool NesterovPlace::isRoutabilityGplIter() const
+bool NesterovPlace::isRoutabilityStepPending(const int iter) const
 {
-  return is_routability_snapshot_saved_
-         && (is_routability_need_
-             || average_overflow_ > npVars_.routability_end_overflow);
+  if (!npVars_.routability_driven_mode || !is_routability_need_
+      || routability_convergence_held_ >= kMaxRoutabilityConvergenceHold
+      || routability_last_step_iter_ < 0) {
+    return false;
+  }
+  const std::vector<float>& thresholds = npVars_.routabilityInflationOverflows;
+  const float threshold
+      = thresholds[std::min(routability_next_index_, thresholds.size() - 1)];
+  return average_overflow_ <= threshold
+         && iter - routability_last_step_iter_ < kRoutabilityCooldown;
 }
 
-bool NesterovPlace::isConverged(int gpl_iter_count,
-                                int routability_gpl_iter_count)
+bool NesterovPlace::isConverged(int gpl_iter_count)
 {
   // check each for converge and if all are converged then stop
   int num_region_converge = 0;
   for (auto& nb : nbVec_) {
-    num_region_converge += nb->checkConvergence(
-        gpl_iter_count, routability_gpl_iter_count, rb_.get());
+    num_region_converge += nb->checkConvergence(gpl_iter_count, rb_.get());
   }
 
   if (num_region_converge == nbVec_.size()) {
@@ -1393,13 +1186,6 @@ PlaceResult NesterovPlace::doNesterovPlace(int start_iter)
     log_->error(GPL, divergeCode_, divergeMsg_);
   }
 
-  // routability snapshot info
-  is_routability_snapshot_saved_ = false;
-  route_snapshot_a_ = 0;
-  route_snapshot_wl_coef_x_ = 0;
-  route_snapshot_wl_coef_y_ = 0;
-  routability_diverge_attempt_count_ = 0;
-
   // divergence snapshot info
   is_diverge_snapshot_saved_ = false;
   diverge_snapshot_wl_coef_x_ = 0;
@@ -1434,8 +1220,6 @@ PlaceResult NesterovPlace::doNesterovPlace(int start_iter)
                penalty_guard_best_overflow);
   }
 
-  int routability_driven_revert_count = 0;
-  int routability_gpl_iter_count_ = 0;
   int timing_driven_count = 0;
   int virtual_cts_count = 0;
   bool final_routability_image_saved = false;
@@ -1521,22 +1305,15 @@ PlaceResult NesterovPlace::doNesterovPlace(int start_iter)
     updateIterGraphics(nesterov_iter,
                        reports_dir,
                        routability_driven_dir,
-                       routability_driven_revert_count,
+                       rb_->getStepCount(),
                        timing_driven_count,
                        final_routability_image_saved);
 
-    const bool is_routability_gpl_iter = isRoutabilityGplIter();
-    if (is_routability_gpl_iter) {
-      ++routability_gpl_iter_count_;
-      ++npVars_.maxNesterovIter;
-    }
-
     runTimingDriven(nesterov_iter,
                     timing_driven_dir,
-                    routability_driven_revert_count,
+                    rb_->getStepCount(),
                     timing_driven_count,
                     td_accumulated_delta_area,
-                    is_routability_gpl_iter,
                     virtual_cts_count);
 
     runPowerDriven();
@@ -1553,19 +1330,19 @@ PlaceResult NesterovPlace::doNesterovPlace(int start_iter)
       continue;
     }
 
-    routabilitySnapshot(nesterov_iter,
-                        curA,
-                        routability_driven_dir,
-                        routability_driven_revert_count,
-                        timing_driven_count);
+    if (runRoutability(nesterov_iter, curA)) {
+      // The overflow on record predates the inflation.
+      continue;
+    }
+    // A step waiting on its cooldown must not be lost to convergence, which
+    // needs every region, so their average, at the target overflow.
+    if (average_overflow_ <= npVars_.targetOverflow
+        && isRoutabilityStepPending(nesterov_iter)) {
+      ++routability_convergence_held_;
+      continue;
+    }
 
-    runRoutability(nesterov_iter,
-                   timing_driven_count,
-                   routability_driven_dir,
-                   routability_driven_revert_count,
-                   curA);
-
-    if (isConverged(nesterov_iter, routability_gpl_iter_count_)) {
+    if (isConverged(nesterov_iter)) {
       stop = PlaceStop::kConverged;
       break;
     }
@@ -1618,7 +1395,7 @@ PlaceResult NesterovPlace::doNesterovPlace(int start_iter)
     if (npVars_.debug_generate_images) {
       const std::string label = fmt::format("Iter {} |R: {} |T: {}",
                                             nesterov_iter,
-                                            routability_driven_revert_count,
+                                            rb_->getStepCount(),
                                             timing_driven_count);
 
       graphics_->saveLabeledImage(fmt::format("{}/2_final_placement_{:05d}.png",

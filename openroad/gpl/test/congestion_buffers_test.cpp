@@ -327,7 +327,7 @@ TEST_F(CongestionBuffersTest, RefreshesRudyAndPreservesExistingInflation)
   EXPECT_EQ(cellFor(existing_inst)->dy(), existing_height);
   EXPECT_EQ(liveInflationArea(), existing_inflation + added);
   EXPECT_EQ(rb_->getTotalInflation(), 0);
-  EXPECT_EQ(rb_->getRevertCount(), 0);
+  EXPECT_EQ(rb_->getStepCount(), 0);
   EXPECT_LE(static_cast<double>(cellArea(cellFor(hot))) / hot_area,
             options_.routabilityMaxInflationRatio);
   EXPECT_EQ(rb_->inflateNewCells(), 0) << "do not compound the same insertion";

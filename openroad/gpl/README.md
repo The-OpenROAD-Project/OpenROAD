@@ -60,20 +60,19 @@ each cluster, weighted by the activity of the clock. The leaf nets are
 predicted at each overflow of `-power_driven_clock_leaf_overflow`, and again
 right after each timing-driven iteration.
 
-When the routability-driven option is enabled, each of its iterations will 
-execute RUDY to provide an estimation of routing congestion. Congested tiles 
-will have the area of their logic cells inflated to reduce routing congestion. 
-The iterations will attempt to achieve the target RC (routing congestion) 
-by comparing it to the final RC at each iteration. If the algorithm takes too 
-long during routability-driven execution, consider raising the target RC value 
-(`-routability_target_rc_metric`) to alleviate the constraints. The final RC 
-value is calculated based on the weight coefficients. The algorithm will stop 
-if the RC is not decreasing for three consecutive iterations.
+When the routability-driven option is enabled, `gpl` measures routing
+congestion along a monotone schedule of falling overflow thresholds during the
+Nesterov descent, using RUDY by default (or FastRoute when
+`-routability_use_grt` is set). When the weighted congestion exceeds the target
+RC (`-routability_target_rc_metric`), standard cells in congested tiles are
+inflated in place—split across each hot tile's cells by the RUDY demand on
+their pins (or by cell area on the GRT path)—paid for by removing fillers,
+without snapshots or reverts.
 
 With timing-driven and routability-driven placement enabled, retained timing
 repairs also inflate new cells in congested areas after routability refinement
 finishes. This shares the inflation budget and removes fillers to pay for added
-area, without raising density or restarting routability.
+area, without raising density.
 
 Initial-placement arguments
 - They begin with `-initial_place`.
@@ -81,7 +80,7 @@ Initial-placement arguments
 
 Routability-driven arguments
 - They begin with `-routability`.
-- `-routability_target_rc_metric`, `-routability_snapshot_overflow`, `-routability_check_overflow`, `-routability_max_density`, `-routability_inflation_ratio_coef`, `-routability_max_inflation_ratio`, `-routability_min_congestion_for_inflation`, `-routability_rc_coefficients`
+- `-routability_use_grt`, `-routability_target_rc_metric`, `-routability_max_density`, `-routability_inflation_ratio_coef`, `-routability_max_inflation_ratio`, `-routability_min_congestion_for_inflation`, `-routability_max_inflation_total`, `-routability_inflation_overflow`, `-routability_max_inflation_step`, `-routability_rc_coefficients`
 
 Timing-driven arguments
 - They begin with `-timing_driven`.
@@ -113,11 +112,13 @@ global_placement
     [-initial_place_max_fanout initial_place_max_fanout]\
     [-routability_use_grt]\
     [-routability_target_rc_metric routability_target_rc_metric]\
-    [-routability_check_overflow routability_check_overflow]\
-    [-routability_snapshot_overflow routability_snapshot_overflow]\
     [-routability_max_density routability_max_density]\
     [-routability_inflation_ratio_coef routability_inflation_ratio_coef]\
     [-routability_max_inflation_ratio routability_max_inflation_ratio]\
+    [-routability_min_congestion_for_inflation routability_min_congestion_for_inflation]\
+    [-routability_max_inflation_total routability_max_inflation_total]\
+    [-routability_inflation_overflow routability_inflation_overflow]\
+    [-routability_max_inflation_step routability_max_inflation_step]\
     [-routability_rc_coefficients routability_rc_coefficients]\
     [-keep_resize_below_overflow keep_resize_below_overflow]\
     [-timing_driven_net_reweight_overflow timing_driven_net_reweight_overflow]\
@@ -182,12 +183,13 @@ global_placement
 | ----- | ----- |
 | `-routability_use_grt` | Use this tag to execute routability using FastRoute from grt for routing congestion, which is more precise but has a high runtime cost. By default, routability mode uses RUDY, which is faster. |
 | `-routability_target_rc_metric` | Set target RC metric for routability mode. The algorithm will try to reach this RC value. The default value is `1.01`, and the allowed values are floats. |
-| `-routability_snapshot_overflow` | Set the overflow threshold for saving a snapshot during routability-driven placement. The default value is `0.6` and the allowed values are floats `[0, 1]`. |
-| `-routability_check_overflow` | Set overflow threshold for routability mode. The default value is `0.3`, and the allowed values are floats `[0, 1]`. |
 | `-routability_max_density` | Set density threshold for routability mode. The default value is `0.99`, and the allowed values are floats `[0, 1]`. |
 | `-routability_inflation_ratio_coef` | Set inflation ratio coefficient for routability mode. The default value is `2`, and the allowed values are floats. |
 | `-routability_max_inflation_ratio` | Set inflation ratio threshold for routability mode to prevent overly aggressive adjustments. The default value is `3`, and the allowed values are floats. |
 | `-routability_min_congestion_for_inflation` | Tiles with a congestion value below this value will not be inflated. The default value is `0.95`, and the allowed values are floats `[0, 1]`. |
+| `-routability_max_inflation_total` | Ceiling on the artificial area routability may add, as a fraction of the initial movable area. The default value is `0.30`, and the allowed values are positive floats. |
+| `-routability_inflation_overflow` | Overflow thresholds at which routability inflates cells. Inflation step i runs once the overflow falls to the i-th threshold. It comes in the form of a Tcl list in descending order. The default value is `{0.18 0.15 0.13 0.115 0.105}`, and the allowed values are floats `[0, 1]`. |
+| `-routability_max_inflation_step` | Maximum area one routability inflation step may add, as a fraction of the initial movable area. The default value is `0.06`, and the allowed values are positive floats. |
 | `-routability_rc_coefficients` | Set routability RC coefficients for calculating the averate routing congestion. They relate to the 0.5%, 1%, 2%, and 5% most congested tiles. It comes in the form of a Tcl List `{k1, k2, k3, k4}`. The default value for each coefficient is `{1.0, 1.0, 0.0, 0.0}` respectively, and the allowed values are floats. |
 
 #### Timing-Driven Arguments
@@ -339,7 +341,7 @@ global_placement_debug
 | `-images_path` | Path for saving generated images. |
 | `-draw_bins` | Activates visualization of placement bins, showcasing their density (indicated by the shade of white) and the direction of forces acting on them (depicted in red). The default setting is disabled. |
 | `-initial` | Pauses the debug process during the initial placement phase. The default setting is disabled. |
-| `-generate_images` | Generates a GIF animation showing the placement progression and a GIF composed of images right before each routability revert. Also saves snapshot images at the end of each routability and timing-driven iteration, including heatmaps. |
+| `-generate_images` | Generates a GIF animation showing the placement progression and saves snapshot images at the end of routability and timing-driven iterations, including heatmaps. |
 
 Example: `global_placement_debug -pause 100 -update 1 -initial -draw_bins -inst _614_`
 This command configures the debugger to pause every 100 iterations, with layout updates occurring every iteration. It enables initial placement stage visualization, bin drawing, and specifically highlights instance 614.

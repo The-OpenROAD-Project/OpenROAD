@@ -164,8 +164,6 @@ struct PlaceOptions
   int initialPlacePerturbationSeed = 1;
   float initialPlacePerturbationDist = -1.0f;
 
-  float routabilityCheckOverflow = 0.3;
-  float routabilitySnapshotOverflow = 0.6;
   float routabilityMaxDensity = 0.99;
   float routabilityTargetRcMetric = 1.01;
   float routabilityInflationRatioCoef = 2;
@@ -177,19 +175,15 @@ struct PlaceOptions
   // grows the design, and past some point the density penalty is handed more
   // area than the floorplan can absorb.
   float routabilityMaxInflationTotal = 0.30;
-  // Wirelength weight applied to the nets that put the most wire into the
-  // congested tiles, and the share of those nets that gets weighted. A net
-  // deposits demand in proportion to its own length, so pulling the worst
-  // offenders shorter takes demand out of the region they cross - unlike
-  // inflating cells, which adds wirelength everywhere.
-  //
-  // Off by default at 1.0. The weight multiplies onto the timing weight, so a
-  // net can be pulled for congestion and criticality at once, and shortening a
-  // net packs its cells tighter into the region that was already congested.
-  // Measured on the flow tests it costs setup slack and clock skew without
-  // buying congestion back, so it stays opt-in until it earns its default.
-  float routabilityNetWeightMax = 1.0;
-  float routabilityCongestedNetsPercentage = 1.0;
+  // Descending overflow thresholds: inflation step i fires once the overflow
+  // falls to threshold i, adding up to routabilityMaxInflationStep of the
+  // original movable area.
+  std::vector<float> routabilityInflationOverflows{0.18f,
+                                                   0.15f,
+                                                   0.13f,
+                                                   0.115f,
+                                                   0.105f};
+  float routabilityMaxInflationStep = 0.06f;
 
   // routability RC metric coefficients
   float routabilityRcK1 = 1.0;

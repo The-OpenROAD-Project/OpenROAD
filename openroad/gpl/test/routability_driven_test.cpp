@@ -3,13 +3,12 @@
 
 // Routability-driven global placement, with congestion from RUDY and from the
 // global router:
-//  - A congestion target already met ends the loop and leaves the placement
+//  - A congestion target already met inflates nothing and leaves the placement
 //    exactly as a plain run makes it. GRT mode routes the design to measure
 //    congestion; RUDY mode doesn't.
 //  - Congestion above the target inflates cells in congested tiles, and the
 //    placement still converges, with lower final RUDY congestion than without
-//    inflation. Some pass measures less congestion than the first. When the
-//    loop gives up, it keeps the inflation of its least congested pass.
+//    inflation.
 //  - Inflation stays within its budget.
 
 #include <algorithm>
@@ -119,40 +118,6 @@ class RoutabilityDrivenTest
     }
   }
 
-  // The share of the movable area inflated before the pass with the lowest
-  // congestion: each pass logs GPL-0048 when its congestion is a new minimum,
-  // then the total share inflated so far (GPL-0086).
-  static float inflationAtTheBestPass(const std::string& log)
-  {
-    const std::regex re(
-        R"(GPL-0048\]|GPL-0086\].*, ([0-9.]+)% of the [0-9.]+% budget)");
-    float spent = 0;
-    float best = 0;
-    for (auto it = std::sregex_iterator(log.begin(), log.end(), re);
-         it != std::sregex_iterator();
-         ++it) {
-      if ((*it)[1].matched) {
-        spent = std::stof((*it)[1]);
-      } else {
-        best = spent;
-      }
-    }
-    return best;
-  }
-
-  // Each pass's weighted congestion, from the mode's own source (GPL-0040).
-  static std::vector<float> passCongestion(const std::string& log)
-  {
-    const std::regex re(R"(GPL-0040\].*weighted congestion ([0-9.]+))");
-    std::vector<float> result;
-    for (auto it = std::sregex_iterator(log.begin(), log.end(), re);
-         it != std::sregex_iterator();
-         ++it) {
-      result.push_back(std::stof((*it)[1]));
-    }
-    return result;
-  }
-
   bool routed() { return grt_.haveRoutes() || grt_.haveCongestedRoutes(); }
 
   std::vector<CellState> input_;
@@ -177,8 +142,9 @@ TEST_P(RoutabilityDrivenTest, MetTargetLeavesThePlacementUnchanged)
   PlaceResult result;
   const std::string log = place(options, &result);
 
-  EXPECT_NE(log.find("GPL-0050"), std::string::npos) << log;
-  EXPECT_EQ(log.find("GPL-0086"), std::string::npos) << log;
+  // Congestion is measured (GPL-0041), but nothing inflates (GPL-0042).
+  EXPECT_NE(log.find("GPL-0041"), std::string::npos) << log;
+  EXPECT_EQ(log.find("GPL-0042"), std::string::npos) << log;
   EXPECT_EQ(metric(metrics, "gpl__area__routability_inflation"), 0);
   EXPECT_EQ(result.stop, PlaceStop::kConverged);
   EXPECT_TRUE(cells() == plain);
@@ -205,24 +171,15 @@ TEST_P(RoutabilityDrivenTest, InflatesCellsWhenCongestionIsAboveTarget)
   PlaceResult result;
   const std::string log = place(options, &result);
 
-  EXPECT_EQ(log.find("GPL-0050"), std::string::npos) << log;
   EXPECT_GT(metric(metrics, "gpl__area__routability_inflation"), 0) << log;
-  EXPECT_LT(metric(metrics, "gpl__routability__congestion"), plain_congestion)
-      << log;
+  // The final congestion metric is RUDY's, so it only judges RUDY mode; GRT
+  // mode inflates for the router's congestion instead.
+  if (!GetParam().use_grt) {
+    EXPECT_LT(metric(metrics, "gpl__routability__congestion"), plain_congestion)
+        << log;
+  }
   EXPECT_EQ(result.stop, PlaceStop::kConverged);
   EXPECT_LE(result.overflow, options.overflow);
-
-  // Inflating finds a placement less congested than the first pass measured.
-  const std::vector<float> congestion = passCongestion(log);
-  ASSERT_GE(congestion.size(), 2) << log;
-  EXPECT_LT(*std::ranges::min_element(congestion), congestion.front()) << log;
-
-  // The loop ends without meeting the target, so it keeps the inflation from
-  // the pass with the lowest congestion, recorded before that pass inflated.
-  EXPECT_NEAR(metric(metrics, "gpl__area__routability_inflation__percent"),
-              inflationAtTheBestPass(log),
-              0.01)
-      << log;
 }
 
 TEST_P(RoutabilityDrivenTest, InflationStaysWithinTheBudget)
@@ -238,8 +195,8 @@ TEST_P(RoutabilityDrivenTest, InflationStaysWithinTheBudget)
   PlaceResult result;
   const std::string log = place(options, &result);
 
-  // Each pass logs the share of the movable area inflated so far (GPL-0086).
-  const std::regex re(R"(GPL-0086\].*, ([0-9.]+)% of the [0-9.]+% budget)");
+  // Each step logs the share of the movable area inflated so far (GPL-0042).
+  const std::regex re(R"(GPL-0042\].*, ([0-9.]+)% of the [0-9.]+% budget)");
   float most = 0;
   for (auto it = std::sregex_iterator(log.begin(), log.end(), re);
        it != std::sregex_iterator();
