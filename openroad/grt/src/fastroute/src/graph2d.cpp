@@ -43,6 +43,8 @@ void Graph2D::init(const int x_grid,
   v_dirty_est_edges_.clear();
   h_dirty_history_edges_.clear();
   v_dirty_history_edges_.clear();
+  h_overflow_edges_.clear();
+  v_overflow_edges_.clear();
 
   h_edges_.resize(boost::extents[x_grid - 1][y_grid]);
   v_edges_.resize(boost::extents[x_grid][y_grid - 1]);
@@ -103,10 +105,12 @@ void Graph2D::checkDirtyLists() const
   }
   const auto validate = [](const auto& edges,
                            const auto& estimates,
-                           const auto& history) -> const char* {
+                           const auto& history,
+                           const auto& overflowed) -> const char* {
     const size_t count = edges.num_elements();
     std::vector<bool> estimated(count, false);
     std::vector<bool> historical(count, false);
+    std::vector<bool> queued(count, false);
     for (const auto& [x, y] : estimates) {
       if (x < 0 || y < 0 || x >= static_cast<int>(edges.shape()[0])
           || y >= static_cast<int>(edges.shape()[1])) {
@@ -128,6 +132,15 @@ void Graph2D::checkDirtyLists() const
       }
       historical[index] = true;
     }
+    for (const size_t index : overflowed) {
+      if (index >= count) {
+        return "overflow index out of bounds";
+      }
+      if (queued[index]) {
+        return "duplicate overflow entry";
+      }
+      queued[index] = true;
+    }
     for (size_t i = 0; i < count; ++i) {
       const auto& edge = edges.data()[i];
       if (edge.est_usage_dirty != estimated[i]
@@ -138,16 +151,21 @@ void Graph2D::checkDirtyLists() const
           || ((edge.last_usage != 0 || edge.congCNT != 0) && !historical[i])) {
         return "history flags or values disagree with the list";
       }
+      if (edge.overflow_queued != queued[i]
+          || (edge.usage > edge.cap && !queued[i])) {
+        return "overflow flags or values disagree with the list";
+      }
     }
     return nullptr;
   };
   for (const auto direction :
        {EdgeDirection::Horizontal, EdgeDirection::Vertical}) {
     const bool horizontal = direction == EdgeDirection::Horizontal;
-    const char* error = validate(
-        horizontal ? h_edges_ : v_edges_,
-        horizontal ? h_dirty_est_edges_ : v_dirty_est_edges_,
-        horizontal ? h_dirty_history_edges_ : v_dirty_history_edges_);
+    const char* error
+        = validate(horizontal ? h_edges_ : v_edges_,
+                   horizontal ? h_dirty_est_edges_ : v_dirty_est_edges_,
+                   horizontal ? h_dirty_history_edges_ : v_dirty_history_edges_,
+                   horizontal ? h_overflow_edges_ : v_overflow_edges_);
     if (error != nullptr) {
       logger_->error(utl::GRT,
                      906,
@@ -192,6 +210,8 @@ void Graph2D::copyRoutingStateFrom(const Graph2D& other,
   v_dirty_est_edges_ = other.v_dirty_est_edges_;
   h_dirty_history_edges_ = other.h_dirty_history_edges_;
   v_dirty_history_edges_ = other.v_dirty_history_edges_;
+  h_overflow_edges_ = other.h_overflow_edges_;
+  v_overflow_edges_ = other.v_overflow_edges_;
   overflow_2d_valid_ = other.overflow_2d_valid_;
   h_overflow_ = other.h_overflow_;
   v_overflow_ = other.v_overflow_;
@@ -234,6 +254,8 @@ void Graph2D::clear()
   v_dirty_est_edges_.clear();
   h_dirty_history_edges_.clear();
   v_dirty_history_edges_.clear();
+  h_overflow_edges_.clear();
+  v_overflow_edges_.clear();
 }
 
 // Clears the sets of used horizontal and vertical grid cells.
@@ -916,34 +938,60 @@ void Graph2D::updateCongestionHistory(const int up_type,
     stop_decreasing = max_adj < ahth;
   }
 
-  auto updateEdges = [&](const auto& grid, auto& edges, auto& dirty) {
-    for (const auto& [x, y] : grid) {
-      const int overflow = edges[x][y].usage - edges[x][y].cap;
-      if (overflow > 0) {
-        edges[x][y].congCNT++;
-        edges[x][y].last_usage += overflow;
-      } else if (!stop_decreasing) {
-        if (up_type != 1) {
-          edges[x][y].congCNT = std::max<int>(0, edges[x][y].congCNT - 1);
-        }
-        if (up_type != 3) {
-          edges[x][y].last_usage *= 0.9;
-        } else {
-          edges[x][y].last_usage
-              = std::max<int>(edges[x][y].last_usage + overflow, 0);
-        }
+  const auto updateEdge = [&](Edge& edge, auto& dirty, const size_t index) {
+    const int overflow = edge.usage - edge.cap;
+    if (overflow > 0) {
+      edge.congCNT++;
+      edge.last_usage += overflow;
+    } else if (!stop_decreasing) {
+      if (up_type != 1) {
+        edge.congCNT = std::max<int>(0, edge.congCNT - 1);
       }
-      auto& edge = edges[x][y];
-      if (!edge.history_dirty && (edge.last_usage != 0 || edge.congCNT != 0)) {
-        dirty.push_back(static_cast<size_t>(&edge - edges.data()));
-        edge.history_dirty = true;
+      if (up_type != 3) {
+        edge.last_usage *= 0.9;
+      } else {
+        edge.last_usage = std::max<int>(edge.last_usage + overflow, 0);
       }
-      maxlimit = std::max<int>(maxlimit, edges[x][y].last_usage);
+    }
+    if (!edge.history_dirty && (edge.last_usage != 0 || edge.congCNT != 0)) {
+      dirty.push_back(index);
+      edge.history_dirty = true;
+    }
+    maxlimit = std::max<int>(maxlimit, edge.last_usage);
+  };
+
+  // The update is a no-op on a used edge without overflow or history, so
+  // visiting only the overflow queue and the history list gives the result of
+  // a scan of the used grid at a cost that follows the congestion, not the
+  // routed area.
+  const auto updateEdges = [&](auto& edges, auto& overflowed, auto& dirty) {
+    // Edges entering the history list here are past its current end, so the
+    // second loop visits only the edges that were queued before this update.
+    const size_t queued_history = dirty.size();
+    size_t kept = 0;
+    for (const size_t index : overflowed) {
+      auto& edge = edges.data()[index];
+      if (edge.usage <= edge.cap) {
+        edge.overflow_queued = false;
+        continue;
+      }
+      overflowed[kept++] = index;
+      if (!edge.history_dirty && edge.in_used_grid) {
+        updateEdge(edge, dirty, index);
+      }
+    }
+    overflowed.resize(kept);
+    for (size_t i = 0; i < queued_history; ++i) {
+      const size_t index = dirty[i];
+      auto& edge = edges.data()[index];
+      if (edge.in_used_grid) {
+        updateEdge(edge, dirty, index);
+      }
     }
   };
 
-  updateEdges(h_used_ggrid_, h_edges_, h_dirty_history_edges_);
-  updateEdges(v_used_ggrid_, v_edges_, v_dirty_history_edges_);
+  updateEdges(h_edges_, h_overflow_edges_, h_dirty_history_edges_);
+  updateEdges(v_edges_, v_overflow_edges_, v_dirty_history_edges_);
 
   max_adj = maxlimit;
 }
