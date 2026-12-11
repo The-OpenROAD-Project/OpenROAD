@@ -1358,7 +1358,8 @@ bool Rebuffer::loadSlewSatisfactory(sta::LibertyPort* driver,
   const float r_drvr = (driver == drvr_port_ && pin_ != nullptr)
                            ? resizer_->driveResistance(pin_)
                            : driver->driveResistance();
-  return r_drvr * bnet->cap() <= maxSlewMargined(bnet->maxLoadSlew());
+  return r_drvr * bnet->cap()
+         <= maxSlewMargined(std::min(bnet->maxLoadSlew(), net_clk_slew_limit_));
 }
 
 FixedDelay Rebuffer::slackAtDriverPin(const BufferedNetPtr& bnet)
@@ -1498,7 +1499,8 @@ bool Rebuffer::bufferSizeCanDriveLoad(const BufferSize& size,
       = size.driver_resistance * (bnet->cap() + segment_cap)
         + segment_cap * segment_res * resizer_->slew_shape_factor_ / 2;
 
-  bool load_slew_satisfied = load_slew <= maxSlewMargined(bnet->maxLoadSlew());
+  bool load_slew_satisfied = load_slew <= maxSlewMargined(std::min(
+                                 bnet->maxLoadSlew(), net_clk_slew_limit_));
   bool max_cap_satisfied = (bnet->cap() + segment_cap) <= size.margined_max_cap;
   return load_slew_satisfied && max_cap_satisfied;
 }
@@ -3908,10 +3910,13 @@ void Rebuffer::setPin(sta::Pin* drvr_pin)
         drvr_port_, corner_, sta::MinMax::max(), max_slew, max_slew_exists);
     // Clamp the root driver pin's max slew (used by the driver-slew feasibility
     // checks in slackWithDriverCell/evaluateOption) by the clock
-    // -data_path/-clock_path slew limit, as repair_design does.
+    // -data_path/-clock_path slew limit, as repair_design does.  Keep the raw
+    // clock limit too, applied to every buffering load-slew check so inserted
+    // buffers and intermediate nodes honor it (their pins are not yet in the
+    // timing graph, so findSlewLimit cannot see the clock limit for them).
+    net_clk_slew_limit_ = resizer_->clockSlewLimit(drvr_pin, corner_);
     const float slew_limit
-        = std::min(max_slew_exists ? max_slew : sta::INF,
-                   resizer_->clockSlewLimit(drvr_pin, corner_));
+        = std::min(max_slew_exists ? max_slew : sta::INF, net_clk_slew_limit_);
     drvr_pin_max_slew_ = maxSlewMargined(slew_limit);
   }
 }
