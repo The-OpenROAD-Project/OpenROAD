@@ -4,8 +4,19 @@
 // Timing report widget — path summary + detail tables.
 
 import {
-    ColumnWidths, isStaticMode, makeResizableHeaders, withBusyCursor,
+    ColumnWidths, isStaticMode, makeResizableHeaders, tclQuote, withBusyCursor,
 } from './ui-utils.js';
+
+// Qt's "From Start to End" command, plus the flags report_checks needs to find
+// the same path: `-path_delay min` for hold, `-unconstrained` when the table
+// lists unconstrained paths.
+export function reportChecksFromStartToEnd(
+    path, { hold = false, unconstrained = false } = {}) {
+    return `report_checks -from ${tclQuote(path.start_pin)}`
+        + ` -to ${tclQuote(path.end_pin)}`
+        + (hold ? ' -path_delay min' : '')
+        + (unconstrained ? ' -unconstrained' : '');
+}
 
 // The rows a path's detail table shows, as the Qt GUI's "Expand clock"
 // setting does.  Collapsed (the default), the clock network -- every clock
@@ -658,6 +669,7 @@ export class TimingWidget {
             const slack = Number(p.slack);
             return Number.isFinite(slack) ? Math.max(m, Math.abs(slack)) : m;
         }, 0);
+        const live = !isStaticMode(this._app);
         paths.forEach((p, idx) => {
             const tr = document.createElement('tr');
             if (idx === this._selectedPathIndex) tr.classList.add('selected');
@@ -681,6 +693,10 @@ export class TimingWidget {
             }
             tr.style.cursor = 'pointer';
             tr.addEventListener('click', () => this._selectPathRow(idx));
+            if (live) {
+                tr.addEventListener('contextmenu',
+                                    (e) => this._showPathMenu(e, p));
+            }
             tbody.appendChild(tr);
         });
 
@@ -700,6 +716,23 @@ export class TimingWidget {
         this._pathTable.appendChild(tbody);
 
         makeResizableHeaders(this._pathTable, this._pathColumns);
+    }
+
+    // Qt's path commands menu.  The command goes into the Tcl console for the
+    // user to run; the right-click leaves the selection alone, as in Qt.
+    _showPathMenu(e, path) {
+        e.preventDefault();
+        const command = reportChecksFromStartToEnd(path, {
+            hold: this._currentTab === 'hold',
+            unconstrained: !!this._reportOptions[this._currentTab].unconstrained,
+        });
+        this._app.contextMenu.showItems([{
+            label: 'From Start to End',
+            action: () => {
+                this._app.focusComponent('TclConsole', { reveal: true });
+                this._app.setTclCommand?.(command);
+            },
+        }], e.clientX, e.clientY);
     }
 
     _selectDetailRow(idx) {

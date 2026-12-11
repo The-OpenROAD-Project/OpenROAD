@@ -6620,8 +6620,8 @@ int binPixelFloor(const double px)
   return static_cast<int>(std::floor(std::clamp(px, -kMaxBinPx, kMaxBinPx)));
 }
 
-// Half-open pixel span [lo, hi) of one heat-map bin along one axis, clamped to
-// a `limit`-pixel tile.
+// Half-open pixel span [lo, hi) of one heat-map bin along one axis, not yet
+// clipped to the tile: an edge band has to be placed from the bin's real edge.
 //
 // Heat-map bins tile the plane edge to edge, so both edges round the same way
 // and a boundary pixel belongs to exactly one of the two bins that meet on it.
@@ -6639,16 +6639,108 @@ int binPixelFloor(const double px)
 // bins then shares a pixel and composites into it — but a map that dense reads
 // as a wash of colour rather than as a lattice, which is what the property was
 // protecting.
-std::pair<int, int> heatMapBinSpan(const double px_lo,
-                                   const double px_hi,
-                                   const int limit)
+std::pair<int, int> heatMapBinSpan(const double px_lo, const double px_hi)
 {
   const int lo = binPixelFloor(px_lo);
   int hi = binPixelFloor(px_hi);
   if (hi <= lo) {
     hi = lo + 1;
   }
-  return {std::max(0, lo), std::min(limit, hi)};
+  return {lo, hi};
+}
+
+// A bin's color composited over itself twice: Qt strokes every bin in its own
+// translucent color, so a boundary gets both neighbors' strokes over a fill.
+Color heatMapEdgeColor(const Color& fill)
+{
+  unsigned char px[4];
+  copyRGBA(px, fill);
+  compositePixel(px, fill);
+  compositePixel(px, fill);
+  return Color{.r = px[0], .g = px[1], .b = px[2], .a = px[3]};
+}
+
+// One heat-map bin in tile pixels, y up, from heatMapBinSpan.
+struct BinPixels
+{
+  int x_lo;
+  int x_hi;
+  int y_lo;
+  int y_hi;
+};
+
+BinPixels heatMapBinPixels(const odb::Rect& rect, const TileFrame& frame)
+{
+  const auto [x_lo, x_hi]
+      = heatMapBinSpan(frame.pxX(rect.xMin()), frame.pxX(rect.xMax()));
+  const auto [y_lo, y_hi]
+      = heatMapBinSpan(frame.pxY(rect.yMin()), frame.pxY(rect.yMax()));
+  return {.x_lo = x_lo, .x_hi = x_hi, .y_lo = y_lo, .y_hi = y_hi};
+}
+
+// Bins narrower than this many edge bands get no band, so a dense map, whose
+// bins getVisibleMap merges down to a few pixels, stays a plain fill.
+constexpr int kMinOutlinedBinBands = 4;
+
+// Decided on the bin's size before rounding, which every bin of a uniform grid
+// shares in every tile; its rounded pixel span alternates between two widths.
+bool hasEdgeBands(const odb::Rect& rect, const TileFrame& frame, const int band)
+{
+  const double min_px = kMinOutlinedBinBands * band;
+  return rect.dx() * frame.scale >= min_px && rect.dy() * frame.scale >= min_px;
+}
+
+// Fill `bin` with a `band`-pixel edge (none for 0) inside its low edges, and
+// inside a high edge only when no neighbor beyond it draws that boundary.
+void fillHeatMapBin(std::vector<unsigned char>& image,
+                    const int dim,
+                    const BinPixels& bin,
+                    const Color& fill,
+                    const int band,
+                    const bool close_right,
+                    const bool close_top)
+{
+  const Color edge = band > 0 ? heatMapEdgeColor(fill) : fill;
+  for (int iy = std::max(0, bin.y_lo); iy < std::min(dim, bin.y_hi); ++iy) {
+    const bool edge_row
+        = iy < bin.y_lo + band || (close_top && iy >= bin.y_hi - band);
+    unsigned char* row = &image[static_cast<size_t>(dim - 1 - iy) * dim * 4];
+    for (int ix = std::max(0, bin.x_lo); ix < std::min(dim, bin.x_hi); ++ix) {
+      const bool is_edge = edge_row || ix < bin.x_lo + band
+                           || (close_right && ix >= bin.x_hi - band);
+      compositePixel(&row[static_cast<size_t>(ix) * 4], is_edge ? edge : fill);
+    }
+  }
+}
+
+// The image's DBU rect reaching a band past its high edges: a bin whose
+// high-edge band lands in the image has to see the neighbor just past it.
+odb::Rect heatMapQueryRect(const TileFrame& frame,
+                           const int dim,
+                           const int band)
+{
+  const auto reach = [&](const double origin) {
+    return static_cast<int>(std::ceil(origin + (dim + band) / frame.scale));
+  };
+  return {frame.cull.xMin(),
+          frame.cull.yMin(),
+          std::max(frame.cull.xMax(), reach(frame.origin_x)),
+          std::max(frame.cull.yMax(), reach(frame.origin_y))};
+}
+
+// Lower-left corners of the bins that draw their own low-edge bands.
+std::set<std::pair<int, int>> outlinedBinCorners(
+    const std::vector<web::HeatMapDataSource::MapColor>& bins,
+    const TileFrame& frame,
+    const int band)
+{
+  std::set<std::pair<int, int>> corners;
+  for (const auto& bin : bins) {
+    if (hasEdgeBands(bin.rect, frame, band)) {
+      corners.emplace(bin.rect.xMin(), bin.rect.yMin());
+    }
+  }
+  return corners;
 }
 }  // namespace
 
@@ -6668,9 +6760,16 @@ void TileGenerator::drawHeatMap(std::vector<unsigned char>& image_buffer,
       static_cast<int>(std::lround(kHeatmapFontHeightCss * frame.px_per_css)));
   const auto heatmap_font = fontAtlasGetFont(heatmap_font_px);
   const Color text_color{.r = 255, .g = 255, .b = 255, .a = 255};
+  const int band = hairlineCss(frame);
 
-  for (const auto& map_point : source.getVisibleMap(dbu_tile, scale)) {
-    if (!map_point.rect.overlaps(dbu_tile)) {
+  const auto visible_map
+      = source.getVisibleMap(heatMapQueryRect(frame, dim, band), scale);
+  const std::set<std::pair<int, int>> outlined_corners
+      = outlinedBinCorners(visible_map, frame, band);
+
+  for (const auto& map_point : visible_map) {
+    const odb::Rect& rect = map_point.rect;
+    if (!rect.overlaps(dbu_tile)) {
       continue;
     }
     const Color color{.r = static_cast<uint8_t>(map_point.color.r),
@@ -6678,17 +6777,13 @@ void TileGenerator::drawHeatMap(std::vector<unsigned char>& image_buffer,
                       .b = static_cast<uint8_t>(map_point.color.b),
                       .a = static_cast<uint8_t>(map_point.color.a)};
 
-    const auto [x_lo, x_hi] = heatMapBinSpan(frame.pxX(map_point.rect.xMin()),
-                                             frame.pxX(map_point.rect.xMax()),
-                                             dim);
-    const auto [y_lo, y_hi] = heatMapBinSpan(frame.pxY(map_point.rect.yMin()),
-                                             frame.pxY(map_point.rect.yMax()),
-                                             dim);
-    for (int iy = y_lo; iy < y_hi; ++iy) {
-      for (int ix = x_lo; ix < x_hi; ++ix) {
-        blendPixel(image_buffer, ix, dim - 1 - iy, color, dim);
-      }
-    }
+    fillHeatMapBin(image_buffer,
+                   dim,
+                   heatMapBinPixels(rect, frame),
+                   color,
+                   hasEdgeBands(rect, frame, band) ? band : 0,
+                   !outlined_corners.contains({rect.xMax(), rect.yMin()}),
+                   !outlined_corners.contains({rect.xMin(), rect.yMax()}));
 
     if (!source.getShowNumbers() || !map_point.has_value) {
       continue;

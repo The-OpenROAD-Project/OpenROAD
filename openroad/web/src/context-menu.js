@@ -80,8 +80,6 @@ export class ContextMenu {
     }
 
     show(e) {
-        this._el.innerHTML = '';
-
         // Enable items by selection type, mirroring the Qt GUI's
         // updateContextMenuItems(): "Connected Insts" needs a selected net;
         // the net/buffer-tree items need a selected instance.
@@ -124,7 +122,15 @@ export class ContextMenu {
             ]},
         ];
 
-        this._buildMenu(menuItems, this._el);
+        this.showItems(menuItems, e.originalEvent.clientX,
+                       e.originalEvent.clientY);
+    }
+
+    // Show a menu of the caller's own items (the _buildMenu item shape) at a
+    // viewport position, for a widget's right-click.
+    showItems(items, clientX, clientY) {
+        this._el.innerHTML = '';
+        this._buildMenu(items, this._el);
 
         // Show first so we can measure, then clamp into the viewport so the
         // menu (and its submenus) never spills off the right/bottom edge.
@@ -133,10 +139,8 @@ export class ContextMenu {
         const rect = this._el.getBoundingClientRect();
         const maxLeft = window.innerWidth - rect.width - margin;
         const maxTop = window.innerHeight - rect.height - margin;
-        const left = Math.max(margin,
-            Math.min(e.originalEvent.clientX, maxLeft));
-        const top = Math.max(margin,
-            Math.min(e.originalEvent.clientY, maxTop));
+        const left = Math.max(margin, Math.min(clientX, maxLeft));
+        const top = Math.max(margin, Math.min(clientY, maxTop));
         this._el.style.left = left + 'px';
         this._el.style.top = top + 'px';
     }

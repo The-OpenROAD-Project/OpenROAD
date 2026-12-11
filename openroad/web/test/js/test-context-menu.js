@@ -234,3 +234,29 @@ describe('ContextMenu refreshes the panels after a server action', () => {
         assert.ok(toast.textContent.includes('Nothing connected'));
     });
 });
+
+// A widget's own right-click menu: the same rows, closing and placement as
+// the layout's, with the caller's items.
+describe('ContextMenu.showItems', () => {
+    it('shows the given items and runs the clicked one', () => {
+        document.body.innerHTML = '';
+        const { app } = makeApp();
+        const cm = new ContextMenu(app);
+        let ran = 0;
+        cm.showItems([
+            { label: 'First', action: () => { ran++; } },
+            { label: 'Second', disabled: true },
+        ], 7, 9);
+
+        const el = document.querySelector('.context-menu');
+        assert.equal(el.style.display, 'block');
+        assert.deepEqual(
+            [...el.querySelectorAll('.cm-item')].map(i => i.textContent),
+            ['First', 'Second']);
+        assert.deepEqual([el.style.left, el.style.top], ['7px', '9px']);
+
+        clickItem('First');
+        assert.equal(ran, 1);
+        assert.equal(el.style.display, 'none');
+    });
+});

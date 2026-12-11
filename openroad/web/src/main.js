@@ -1007,6 +1007,14 @@ function createTclConsole(container) {
     const input = el.querySelector('.tcl-input');
     const completer = new TclCompleter(input, app.websocketManager);
 
+    // Put a command in the input for the user to edit and run, as Qt's
+    // ScriptWidget::setCommand does.
+    app.setTclCommand = (text) => {
+        input.value = text;
+        input.focus();
+        input.setSelectionRange(text.length, text.length);
+    };
+
     input.addEventListener('keydown', (e) => {
         // Let completer handle first (Tab, arrow keys, Enter-when-popup-visible)
         if (completer.handleKeyDown(e)) return;
@@ -1074,7 +1082,7 @@ function createClockWidget(container) {
 }
 
 function createChartsWidget(container) {
-    app.chartsWidget = new ChartsWidget(app, redrawAllLayers);
+    app.chartsWidget = new ChartsWidget(app, redrawAllLayers, container);
     container.element.appendChild(app.chartsWidget.element);
 }
 

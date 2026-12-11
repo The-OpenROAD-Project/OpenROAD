@@ -2724,35 +2724,49 @@ body.is-resizing-h * {
     min-height: 0;
 }
 
+/* The tree cell of the Hierarchy and Instance Groups tables, in the Qt order:
+   arrow, checkbox, swatch, name, all centered on one line. */
+.hierarchy-cell {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
 .hierarchy-arrow {
-    display: inline-block;
+    flex: none;
     width: 14px;
     text-align: center;
     cursor: pointer;
     color: var(--fg-muted);
     user-select: none;
     font-size: var(--fs-9);
-    margin-right: 4px;
 }
 
 .hierarchy-color-swatch {
-    display: inline-block;
+    flex: none;
     width: 12px;
     height: 12px;
     border-radius: var(--radius-xs);
     border: 1px solid var(--border-strong);
-    margin-right: 4px;
-    vertical-align: middle;
 }
 
 .hierarchy-module-cb {
-    margin-right: 4px;
+    flex: none;
+    margin: 0;
+}
+
+/* A cell's text beside other items elides itself, since the td's ellipsis
+   does not reach into a flex line; showElidedText puts the tooltip on it. */
+.cell-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 /* A row recovered from instance names rather than read from a dbModule.  The
    tree is synthesized automatically on a flat design, so these rows have to
    be visibly not-the-netlist: dotted underline marks the name as inferred. */
-.hierarchy-name-group > td:first-child {
+.hierarchy-name-group .hierarchy-name {
     text-decoration: underline dotted var(--fg-muted);
     text-underline-offset: 3px;
 }
@@ -2885,19 +2899,32 @@ body.is-resizing-h * {
 .heatmap-settings {
     display: flex;
     flex-direction: column;
+}
+
+/* The 14px is the hidden arrow of the heat map rows above, so the setting
+   labels line up with the heat map names. */
+.heatmap-settings {
     gap: 4px;
+    padding-left: 14px;
 }
 
 .heatmap-setting {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
     color: var(--fg-primary);
+}
+
+/* Takes the free width and wraps, keeping the control in the Visible column;
+   a row gap would also land between the control and its spacer. */
+.heatmap-setting-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-right: 8px;
 }
 
 .heatmap-setting input[type="number"],
 .heatmap-setting select {
+    flex: none;
     width: 96px;
     background: var(--bg-input);
     color: var(--fg-bright);
@@ -2906,6 +2933,11 @@ body.is-resizing-h * {
     padding: 2px 4px;
     font-family: var(--font-mono);
     font-size: var(--fs-12);
+}
+
+/* Narrower than a select, so "Display min" stays on one line. */
+.heatmap-setting input[type="number"] {
+    width: 80px;
 }
 
 .heatmap-rebuild {

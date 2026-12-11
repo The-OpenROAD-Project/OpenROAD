@@ -824,16 +824,18 @@ export function makeResizableHeaders(table, columns = new ColumnWidths()) {
     });
 }
 
-// A cell whose text is elided shows it in full as its tooltip.  The title
-// is set on hover, when the cell's layout is known.
+// A cell whose text is elided shows it in full as its tooltip, set on hover
+// once the layout is known.  A .cell-text span elides in place of the td.
 function showElidedText(table) {
     if (table.dataset.elidedTooltips) return;  // the table is re-rendered
     table.dataset.elidedTooltips = '1';
     table.addEventListener('mouseover', (e) => {
         const td = e.target.closest?.('td');
-        if (!td || td.hasAttribute('title')) return;
-        if (td.scrollWidth > td.clientWidth) {
-            td.title = td.textContent;
+        if (!td) return;
+        const text = td.querySelector('.cell-text') ?? td;
+        if (text.hasAttribute('title')) return;
+        if (text.scrollWidth > text.clientWidth) {
+            text.title = text.textContent;
         }
     });
 }

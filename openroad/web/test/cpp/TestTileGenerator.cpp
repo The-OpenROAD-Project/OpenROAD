@@ -8,6 +8,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
@@ -212,6 +214,79 @@ int coveredColumns(const std::vector<unsigned char>& rgba,
     }
   }
   return covered;
+}
+
+using Rgba = std::array<unsigned char, 4>;
+
+// The `n` pixels of a straight line through an RGBA image: `n` steps of
+// `stride` pixels from pixel `first`.
+std::vector<Rgba> linePixels(const std::vector<unsigned char>& rgba,
+                             const size_t first,
+                             const size_t stride,
+                             const size_t n)
+{
+  std::vector<Rgba> line;
+  for (size_t i = 0; i < n; ++i) {
+    const size_t p = (first + i * stride) * 4;
+    line.push_back({rgba[p], rgba[p + 1], rgba[p + 2], rgba[p + 3]});
+  }
+  return line;
+}
+
+// The middle row of a `width` x `height` RGBA image, left to right.
+std::vector<Rgba> middleRow(const std::vector<unsigned char>& rgba,
+                            const unsigned width,
+                            const unsigned height)
+{
+  return linePixels(rgba, static_cast<size_t>(height / 2) * width, 1, width);
+}
+
+// The middle column of a `width` x `height` RGBA image, top to bottom.
+std::vector<Rgba> middleColumn(const std::vector<unsigned char>& rgba,
+                               const unsigned width,
+                               const unsigned height)
+{
+  return linePixels(rgba, width / 2, width, height);
+}
+
+// Lengths of the runs of `color` along `line`, in order.
+std::vector<int> colorRuns(const std::vector<Rgba>& line, const Rgba& color)
+{
+  std::vector<int> runs;
+  int run = 0;
+  for (const Rgba& px : line) {
+    if (px == color) {
+      run++;
+    } else if (run > 0) {
+      runs.push_back(run);
+      run = 0;
+    }
+  }
+  if (run > 0) {
+    runs.push_back(run);
+  }
+  return runs;
+}
+
+// The non-transparent colors of an RGBA image, most frequent first.
+std::vector<Rgba> opaqueColorsByCount(const std::vector<unsigned char>& rgba)
+{
+  std::map<Rgba, size_t> counts;
+  for (size_t i = 0; i + 3 < rgba.size(); i += 4) {
+    if (rgba[i + 3] != 0) {
+      counts[{rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]}]++;
+    }
+  }
+  std::vector<std::pair<size_t, Rgba>> by_count;
+  for (const auto& [color, count] : counts) {
+    by_count.emplace_back(count, color);
+  }
+  std::ranges::sort(by_count, std::greater{});
+  std::vector<Rgba> colors;
+  for (const auto& [count, color] : by_count) {
+    colors.push_back(color);
+  }
+  return colors;
 }
 
 // Covered width over columns [x0, x1) of `row`, in pixels: the coverage
@@ -7437,35 +7512,193 @@ TEST(DbuFormatTest, NoScaleFallsBackToRawDbu)
   EXPECT_EQ(dbuToMicronString(12345, -1.0), "12345");
 }
 
-// Heat-map bins tile the plane, so every pixel belongs to exactly one bin.
-// Rounding each bin's edges outward handed the pixels on a shared edge to both
-// neighbours, and each was composited twice: a lattice of darker seams over the
-// whole map, and — because a doubled pixel mixes two ramp entries — a tile
-// colour count far past the 256 the ramp holds.  Every bin here carries the
-// same value, so one colour is the whole of a correctly drawn tile.
-TEST_F(TileGeneratorTest, HeatMapBinsDoNotOverlapOnSharedEdges)
+// A boundary pixel drawn by both neighbors mixes two colors and widens the
+// edge, so each edge is one band, one CSS pixel wide, drawn by a single bin.
+TEST_F(TileGeneratorTest, HeatMapBinEdgesAreOneBandWide)
 {
-  // A cell spanning the design populates every bin, so the tile is full of
-  // shared bin edges.
+  // Every bin of the 3x3 grid carries the same value.
   ASSERT_NO_FATAL_FAILURE(
       buildSeamDesign(odb::Rect(0, 0, kSeamDieSide, kSeamDieSide)));
   // Below 255 a second composite lands on a different colour than the first.
+  heatmap_->setColorAlpha(150);
+
+  for (const double dpr : {1.0, 2.0}) {
+    SCOPED_TRACE(dpr);
+    unsigned width = 0;
+    unsigned height = 0;
+    const std::vector<unsigned char> rgba = decodePng(
+        tile_gen_->generateHeatMapTile(*heatmap_, 0, 0, 0, dpr), width, height);
+    ASSERT_TRUE(hasNonTransparentPixel(rgba));
+
+    const std::vector<Rgba> colors = opaqueColorsByCount(rgba);
+    ASSERT_EQ(colors.size(), 2u) << "one fill color and one edge color";
+    const Rgba& fill = colors[0];
+    const Rgba& edge = colors[1];
+    EXPECT_EQ(std::vector(edge.begin(), edge.begin() + 3),
+              std::vector(fill.begin(), fill.begin() + 3));
+    const int fill_a = fill[3];
+    const auto over = [fill_a](const int below) {
+      return fill_a
+             + static_cast<int>(std::lround(below * (255 - fill_a) / 255.0));
+    };
+    EXPECT_EQ(static_cast<int>(edge[3]), over(over(fill_a)))
+        << "the fill composited over itself twice, as Qt strokes both bins "
+           "on the line they share";
+
+    // The middle row and the middle column each cross the map's two outer
+    // edges and the two boundaries between its bins.
+    const int band = static_cast<int>(std::lround(dpr));
+    EXPECT_EQ(colorRuns(middleRow(rgba, width, height), edge),
+              std::vector<int>(4, band))
+        << "middle row";
+    EXPECT_EQ(colorRuns(middleColumn(rgba, width, height), edge),
+              std::vector<int>(4, band))
+        << "middle column";
+  }
+}
+
+// A bin with no drawn neighbor is outlined on all four sides.
+TEST_F(TileGeneratorTest, HeatMapOutlinesABinWithoutNeighbors)
+{
+  // Only the center bin of the 3x3 grid has a value.
+  ASSERT_NO_FATAL_FAILURE(buildSeamDesign(odb::Rect(kSeamDieSide / 3,
+                                                    kSeamDieSide / 3,
+                                                    2 * kSeamDieSide / 3,
+                                                    2 * kSeamDieSide / 3)));
   heatmap_->setColorAlpha(150);
 
   unsigned width = 0;
   unsigned height = 0;
   const std::vector<unsigned char> rgba = decodePng(
       tile_gen_->generateHeatMapTile(*heatmap_, 0, 0, 0), width, height);
-  ASSERT_TRUE(hasNonTransparentPixel(rgba));
+  const std::vector<Rgba> colors = opaqueColorsByCount(rgba);
+  ASSERT_EQ(colors.size(), 2u);
+  const Rgba& edge = colors[1];
 
-  std::set<std::array<unsigned char, 4>> colors;
-  for (size_t i = 0; i + 3 < rgba.size(); i += 4) {
-    if (rgba[i + 3] != 0) {
-      colors.insert({rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]});
+  const std::vector<int> row = colorRuns(middleRow(rgba, width, height), edge);
+  const std::vector<int> column
+      = colorRuns(middleColumn(rgba, width, height), edge);
+  EXPECT_EQ(row, std::vector<int>({1, 1})) << "left and right sides";
+  EXPECT_EQ(column, std::vector<int>({1, 1})) << "top and bottom sides";
+}
+
+// A boundary on a tile seam, or less than a pixel past it, is drawn once: the
+// bin left of or below it sees its neighbor even though that bin starts
+// outside the tile, so it does not close its edge in the tile's last column
+// or row.
+TEST_F(TileGeneratorTest, HeatMapEdgeNearATileSeamIsDrawnOnce)
+{
+  ASSERT_NO_FATAL_FAILURE(
+      buildSeamDesign(odb::Rect(0, 0, kSeamDieSide, kSeamDieSide)));
+  heatmap_->setColorAlpha(150);
+  for (const double dpr : {1.0, 2.0}) {
+    // 22.5 um bins make a 2x2 grid whose middle boundaries are the z=1 tile
+    // seams; the larger ones move them a fraction of a pixel past the seams,
+    // and the smaller one splits a 2 px band between the two tiles.
+    for (const double grid_um : {22.47, 22.5, 22.53, 22.56}) {
+      heatmap_->setGridSizes(grid_um, grid_um);
+      const int tile_px = static_cast<int>(std::lround(256 * dpr));
+      // Rows run left to right across the vertical seam; columns run top to
+      // bottom across the horizontal one, and tile y = 0 is the upper one.
+      for (const bool across_columns : {true, false}) {
+        SCOPED_TRACE(
+            "dpr " + std::to_string(dpr) + ", grid " + std::to_string(grid_um)
+            + (across_columns ? ", vertical seam" : ", horizontal seam"));
+        std::vector<Rgba> line;
+        Rgba edge{};
+        for (const int i : {0, 1}) {
+          const int x = across_columns ? i : 0;
+          const int y = across_columns ? 0 : i;
+          unsigned width = 0;
+          unsigned height = 0;
+          const std::vector<unsigned char> rgba = decodePng(
+              tile_gen_->generateHeatMapTile(*heatmap_, 1, x, y, dpr, tile_px),
+              width,
+              height);
+          const std::vector<Rgba> colors = opaqueColorsByCount(rgba);
+          ASSERT_EQ(colors.size(), 2u);
+          edge = colors[1];
+          const std::vector<Rgba> half
+              = across_columns ? middleRow(rgba, width, height)
+                               : middleColumn(rgba, width, height);
+          line.insert(line.end(), half.begin(), half.end());
+        }
+        // The map's two outer edges and the boundary near the seam.
+        const int band = static_cast<int>(std::lround(dpr));
+        EXPECT_EQ(colorRuns(line, edge), std::vector<int>(3, band));
+      }
     }
   }
-  EXPECT_EQ(colors.size(), 1u)
-      << "a pixel covered by two bins blends the bin colour with itself";
+}
+
+// A bin too narrow for edge bands draws none of its own, so the bin next to it
+// closes the boundary they share.
+TEST_F(TileGeneratorTest, HeatMapClosesAnEdgeAgainstASliverBin)
+{
+  ASSERT_NO_FATAL_FAILURE(
+      buildSeamDesign(odb::Rect(0, 0, kSeamDieSide, kSeamDieSide)));
+  heatmap_->setColorAlpha(150);
+  // Two 44600 DBU bins per axis leave a sliver at the die's high edges.
+  heatmap_->setGridSizes(22.3, 22.3);
+  constexpr int kTilePx = 256;
+  const double sliver_px = (kSeamDieSide - 2 * 44600) * double{kTilePx}
+                           / tile_gen_->getBounds().maxDXDY();
+  ASSERT_LT(sliver_px, 4.0) << "the sliver must be narrower than four bands";
+
+  unsigned width = 0;
+  unsigned height = 0;
+  const std::vector<unsigned char> rgba = decodePng(
+      tile_gen_->generateHeatMapTile(*heatmap_, 0, 0, 0, /*dpr=*/1.0, kTilePx),
+      width,
+      height);
+  const std::vector<Rgba> colors = opaqueColorsByCount(rgba);
+  ASSERT_EQ(colors.size(), 2u);
+  const std::vector<Rgba> row = middleRow(rgba, width, height);
+  // The outer edge, the boundary between the full bins, and the one the
+  // second bin closes against the sliver.
+  EXPECT_EQ(colorRuns(row, colors[1]), std::vector<int>({1, 1, 1}));
+  // The sliver after that last edge stays a fill.
+  const auto last_edge = std::find(row.rbegin(), row.rend(), colors[1]);
+  ASSERT_NE(last_edge, row.rbegin());
+  EXPECT_EQ(*std::prev(last_edge), colors[0]);
+}
+
+// Bins too narrow for an edge band stay a plain fill, so a dense map does not
+// turn into a lattice of edges.  Between three and four bands wide, a uniform
+// grid's bins round to alternating pixel spans, and none of them may get one.
+TEST_F(TileGeneratorTest, HeatMapDrawsNoEdgesOnSmallBins)
+{
+  ASSERT_NO_FATAL_FAILURE(
+      buildSeamDesign(odb::Rect(0, 0, kSeamDieSide, kSeamDieSide)));
+  heatmap_->setColorAlpha(150);
+  constexpr int kCssTilePx = 128;
+  const double max_dxdy = tile_gen_->getBounds().maxDXDY();
+  const int dbu_per_micron = block_->getDbUnitsPerMicron();
+  // 1 um, and 3.75 CSS px, whose spans round to 3 or 4 px (7 or 8 at dpr 2).
+  const double uneven_grid_um = 3.75 * max_dxdy / kCssTilePx / dbu_per_micron;
+  ASSERT_GT(uneven_grid_um, heatmap_->getGridSizeMinimumValue());
+  for (const double grid_um : {1.0, uneven_grid_um}) {
+    heatmap_->setGridSizes(grid_um, grid_um);
+    const int bin_dbu = static_cast<int>(grid_um * dbu_per_micron);
+    for (const double dpr : {1.0, 2.0}) {
+      SCOPED_TRACE("grid " + std::to_string(grid_um) + ", dpr "
+                   + std::to_string(dpr));
+      const int tile_px = static_cast<int>(std::lround(kCssTilePx * dpr));
+      const int band = static_cast<int>(std::lround(dpr));
+      const double bin_px = bin_dbu * static_cast<double>(tile_px) / max_dxdy;
+      ASSERT_LT(bin_px, 4.0 * band)
+          << "the bins must be narrower than four bands";
+
+      unsigned width = 0;
+      unsigned height = 0;
+      const std::vector<unsigned char> rgba = decodePng(
+          tile_gen_->generateHeatMapTile(*heatmap_, 0, 0, 0, dpr, tile_px),
+          width,
+          height);
+      ASSERT_TRUE(hasNonTransparentPixel(rgba));
+      EXPECT_EQ(opaqueColorsByCount(rgba).size(), 1u);
+    }
+  }
 }
 
 // A layer with nothing in the tile encodes to bytes that depend only on the
