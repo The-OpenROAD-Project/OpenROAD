@@ -2356,7 +2356,7 @@ void InstanceGrid::checkSetup() const
 
   checkHalo();
 
-  // check blockages above pins
+  // check blockages outside pins (above, or below for backside pins)
   const auto nets = getNets(startsWithPower());
   for (auto* iterm : inst_->getITerms()) {
     if (std::ranges::find(nets, iterm->getNet()) == nets.end()) {
@@ -2393,7 +2393,15 @@ void InstanceGrid::checkSetup() const
         if (obs_layer->getType() != odb::dbTechLayerType::ROUTING) {
           continue;
         }
-        if (obs_layer->getNumber() > top_idx) {
+        // Only obstructions outside the pin, on the side the grid reaches it
+        // from, block it: above a front-side pin, and for a backside pin the
+        // backside layers further from the substrate, which are declared
+        // outermost-first and so have the lower layer numbers.
+        const bool outside
+            = top->isBackside()
+                  ? obs_layer->isBackside() && obs_layer->getNumber() < top_idx
+                  : obs_layer->getNumber() > top_idx;
+        if (outside) {
           for (const auto& pin : boxes) {
             const odb::Rect mobs = master_obs->getBox();
 

@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-// Read-only queries derived from a Module's public API: traversal orders
-// and loop-pair resolution.
+// Read-only queries derived from the Module and Design public APIs: object
+// and module traversal orders, and loop-pair resolution.
 
 #pragma once
 
 #include <vector>
 
 #include "absl/status/statusor.h"
+#include "syn/lir/Design.h"
 #include "syn/lir/Ids.h"
 #include "syn/lir/Module.h"
 
@@ -29,5 +30,16 @@ absl::StatusOr<std::vector<ObjId>> acyclicTopologicalOrder(const Module& m);
 // LoopIn, following chained pairs. Returns `id` itself if it is not a linked
 // LoopOut; if the chain loops back on itself, returns one of its LoopOuts.
 ObjId loopPairDriver(const Module& m, ObjId id);
+
+// The live modules reachable from `top`, every child before its parents (a
+// DFS post-order over the live instances in id order). Black boxes are
+// leaves; out-of-range, removed and cyclic instances are skipped.
+std::vector<ModId> bottomUpModuleOrder(const Design& design, ModId top);
+
+// bottomUpModuleOrder(design, top), or InvalidArgumentError on an
+// out-of-range or removed `top` or child, or an instantiation cycle.
+absl::StatusOr<std::vector<ModId>> acyclicBottomUpModuleOrder(
+    const Design& design,
+    ModId top);
 
 }  // namespace syn::lir

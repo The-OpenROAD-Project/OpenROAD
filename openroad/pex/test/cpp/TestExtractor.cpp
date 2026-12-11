@@ -330,8 +330,8 @@ TEST_F(ExtractorTest, Commit)
     for (const double g : p.ground) {
       seen += g;
     }
-    for (const auto& [key, value] : p.couplings) {
-      seen += value;
+    for (const NetCoupling& c : p.couplings) {
+      seen += c.value;
     }
   }
   EXPECT_GT(extracted, 100);

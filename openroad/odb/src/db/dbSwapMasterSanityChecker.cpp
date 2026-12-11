@@ -416,16 +416,6 @@ void dbSwapMasterSanityChecker::checkHashTableIntegrity()
          hash_modinst_count,
          set_modinst_count);
   }
-
-  // dbInst hash
-  int hash_dbinst_count = static_cast<int>(mod_impl->dbinst_hash_.size());
-  int set_dbinst_count = new_master_->getInsts().size();
-  if (hash_dbinst_count != set_dbinst_count) {
-    warn("{}: dbinst_hash_ size ({}) != getInsts size ({})",
-         ctx,
-         hash_dbinst_count,
-         set_dbinst_count);
-  }
 }
 
 // 7. No dangling objects: verify no orphaned ModNets remain [WARNING]

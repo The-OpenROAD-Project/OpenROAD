@@ -76,7 +76,7 @@ class PixelPt
 class Grid
 {
  public:
-  void init(utl::Logger* logger) { logger_ = logger; }
+  explicit Grid(utl::Logger* logger) : logger_(logger) {}
   void setCore(const odb::Rect& core) { core_ = core; }
   void initGrid(odb::dbDatabase* db,
                 odb::dbBlock* block,
@@ -218,6 +218,14 @@ class Grid
   bool hasPixels() const { return !pixels_.empty(); }
 
   bool hasHybridRows() const { return has_hybrid_rows_; }
+  std::optional<DbuY> getUniformRowHeight() const
+  {
+    return uniform_row_height_;
+  }
+  const std::unordered_set<int>& getRowSiteHeights() const
+  {
+    return row_site_heights_;
+  }
 
   GridY getRowCount(DbuY row_height) const;
 
@@ -305,6 +313,7 @@ class Grid
   odb::Rect core_;
 
   std::optional<DbuY> uniform_row_height_;  // unset if hybrid
+  std::unordered_set<int> row_site_heights_;
   // Set when every row has this height and row i starts at y = i * height.
   std::optional<int> contiguous_row_height_;
   DbuX site_width_{0};
