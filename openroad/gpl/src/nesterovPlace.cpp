@@ -878,8 +878,7 @@ bool NesterovPlace::runRoutability(const int iter, float& curA)
     // already crossed so we do not re-measure congestion before a lower
     // threshold.
     while (routability_next_index_ < thresholds.size()
-           && thresholds[routability_next_index_]
-                  >= average_overflow_) {
+           && thresholds[routability_next_index_] >= average_overflow_) {
       ++routability_next_index_;
     }
   }

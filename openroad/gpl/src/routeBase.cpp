@@ -1131,13 +1131,15 @@ bool RouteBase::attributeAndBudgetInflation(const double step_ration,
       for (size_t i = grp.first; i < grp.last; ++i) {
         const HotCell& hc = region_hot_cells[r][i];
         group_carried += carried[hc.c];
-        tc.push_back(TileCell{.c = hc.c,
-                              .area = hc.area,
-                              .carried = carried[hc.c],
-                              .max_ratio = hc.max_ratio,
-                              .max_add = hc.max_add,
-                              .add = 0.0,
-                              .capped = (hc.max_add <= 0.0)});
+        tc.push_back(TileCell{
+            .c = hc.c,
+            .area = hc.area,
+            .carried = carried[hc.c],
+            .max_ratio = hc.max_ratio,
+            .max_add = hc.max_add,
+            .add = 0.0,
+            .capped = (hc.max_add <= 0.0),
+        });
       }
       splitTileArea(
           region_scale[r] * grp.wanted, grp.max_add, group_carried, tc);
@@ -1235,13 +1237,14 @@ std::vector<std::vector<RouteBase::HotCell>> RouteBase::collectHotCells(
       const double max_ratio
           = cellMaxRatio(area, physical, rbVars_.maxInflationRatio);
       cell_tile[c] = t;
-      region_hot_cells[r].push_back(
-          HotCell{.tile = t,
-                  .c = c,
-                  .area = area,
-                  .physical = physical,
-                  .max_ratio = max_ratio,
-                  .max_add = area * (max_ratio - 1.0)});
+      region_hot_cells[r].push_back(HotCell{
+          .tile = t,
+          .c = c,
+          .area = area,
+          .physical = physical,
+          .max_ratio = max_ratio,
+          .max_add = area * (max_ratio - 1.0),
+      });
     }
   }
   return region_hot_cells;
@@ -1273,12 +1276,13 @@ std::vector<std::vector<RouteBase::TileGroup>> RouteBase::groupByTile(
       }
       const double ratio_excess
           = static_cast<double>(tiles[t]->inflatedRatio()) - 1.0;
-      region_groups[r].push_back(
-          TileGroup{.tile = t,
-                    .first = first,
-                    .last = last,
-                    .wanted = std::min(rt_area * ratio_excess, rt_max_add),
-                    .max_add = rt_max_add});
+      region_groups[r].push_back(TileGroup{
+          .tile = t,
+          .first = first,
+          .last = last,
+          .wanted = std::min(rt_area * ratio_excess, rt_max_add),
+          .max_add = rt_max_add,
+      });
       first = last;
     }
   }
