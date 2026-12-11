@@ -122,11 +122,11 @@ class RoutabilityMinimumTest : public tst::IntegratedFixture
   void measure(const float overflow)
   {
     for (const auto& region : nb_vec_) {
+      region->sum_overflow_binormal_ = overflow;
       region->sum_overflow_ = overflow;
-      region->sum_overflow_unscaled_ = overflow;
     }
+    np_->average_overflow_binormal_ = overflow;
     np_->average_overflow_ = overflow;
-    np_->average_overflow_unscaled_ = overflow;
     np_->overflow_update_is_stale_ = false;
   }
 
@@ -254,9 +254,8 @@ TEST_P(RevertToMinimumTest, MeasuresOverflowOnTheCellsAsTheyAre)
   EXPECT_EQ(region.getMovableArea(),
             static_cast<int64_t>(region.getWhiteSpaceArea()
                                  * region.getTargetDensity()));
-  EXPECT_FLOAT_EQ(
-      region.getCurrentSumOverflowUnscaled(iter_),
-      region.getOverflowAreaUnscaled() / static_cast<float>(cellAreaSum()))
+  EXPECT_FLOAT_EQ(region.getCurrentSumOverflow(iter_),
+                  region.getOverflowArea() / static_cast<float>(cellAreaSum()))
       << "the overflow must be a fraction of the cells' area as they are";
 }
 
