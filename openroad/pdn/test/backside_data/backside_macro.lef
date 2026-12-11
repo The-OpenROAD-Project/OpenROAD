@@ -1,0 +1,148 @@
+VERSION 5.8 ;
+BUSBITCHARS "[]" ;
+DIVIDERCHAR "/" ;
+
+UNITS
+  DATABASE MICRONS 2000 ;
+END UNITS
+
+PROPERTYDEFINITIONS
+  LAYER LEF58_BACKSIDE STRING ;
+END PROPERTYDEFINITIONS
+
+SITE coreSite
+  CLASS CORE ;
+  SIZE 0.190 BY 1.400 ;
+  SYMMETRY Y ;
+END coreSite
+
+#
+# Backside layers are declared outermost-first, so B2 (furthest from the
+# substrate) has the lowest routing level and B1 sits next to the front side.
+#
+LAYER B2
+  TYPE ROUTING ;
+  DIRECTION VERTICAL ;
+  WIDTH 0.200 ;
+  PITCH 0.400 ;
+  SPACING 0.200 ;
+  PROPERTY LEF58_BACKSIDE "BACKSIDE ;" ;
+END B2
+
+LAYER BV1
+  TYPE CUT ;
+  WIDTH 0.070 ;
+  SPACING 0.080 ;
+  PROPERTY LEF58_BACKSIDE "BACKSIDE ;" ;
+END BV1
+
+LAYER B1
+  TYPE ROUTING ;
+  DIRECTION HORIZONTAL ;
+  WIDTH 0.070 ;
+  PITCH 0.140 ;
+  SPACING 0.070 ;
+  PROPERTY LEF58_BACKSIDE "BACKSIDE ;" ;
+END B1
+
+LAYER M1
+  TYPE ROUTING ;
+  DIRECTION VERTICAL ;
+  WIDTH 0.070 ;
+  PITCH 0.190 ;
+  SPACING 0.070 ;
+END M1
+
+LAYER V1
+  TYPE CUT ;
+  WIDTH 0.070 ;
+  SPACING 0.080 ;
+END V1
+
+LAYER M2
+  TYPE ROUTING ;
+  DIRECTION HORIZONTAL ;
+  WIDTH 0.070 ;
+  PITCH 0.140 ;
+  SPACING 0.070 ;
+END M2
+
+VIARULE BV1_GEN GENERATE
+  LAYER B2 ;
+    ENCLOSURE 0 0 ;
+  LAYER BV1 ;
+    RECT -0.035 -0.035 0.035 0.035 ;
+    SPACING 0.150 BY 0.150 ;
+  LAYER B1 ;
+    ENCLOSURE 0 0 ;
+END BV1_GEN
+
+#
+# Macro with its supply pins on the backside layer B1 and front-side
+# obstructions on M1 and M2 covering the whole macro, pins included.
+# The grid reaches B1 from B2, through BV1; the front-side obstructions
+# are on the other side of the substrate.
+#
+MACRO backside_macro
+  CLASS BLOCK ;
+  ORIGIN 0 0 ;
+  SIZE 6.000 BY 6.000 ;
+  PIN vdd
+    DIRECTION INOUT ;
+    USE POWER ;
+    PORT
+      LAYER B1 ;
+        RECT 0.500 4.000 5.500 4.500 ;
+    END
+  END vdd
+  PIN vss
+    DIRECTION INOUT ;
+    USE GROUND ;
+    PORT
+      LAYER B1 ;
+        RECT 0.500 1.500 5.500 2.000 ;
+    END
+  END vss
+  OBS
+    LAYER M1 ;
+      RECT 0.000 0.000 6.000 6.000 ;
+    LAYER M2 ;
+      RECT 0.000 0.000 6.000 6.000 ;
+  END
+END backside_macro
+
+#
+# The same macro with a backside obstruction on B2 over the pins as well:
+# that one is on the grid's side of the pin and does block it.
+#
+MACRO backside_macro_blocked
+  CLASS BLOCK ;
+  ORIGIN 0 0 ;
+  SIZE 6.000 BY 6.000 ;
+  PIN vdd
+    DIRECTION INOUT ;
+    USE POWER ;
+    PORT
+      LAYER B1 ;
+        RECT 0.500 4.000 5.500 4.500 ;
+    END
+  END vdd
+  PIN vss
+    DIRECTION INOUT ;
+    USE GROUND ;
+    PORT
+      LAYER B1 ;
+        RECT 0.500 1.500 5.500 2.000 ;
+    END
+  END vss
+  OBS
+    LAYER M1 ;
+      RECT 0.000 0.000 6.000 6.000 ;
+    LAYER M2 ;
+      RECT 0.000 0.000 6.000 6.000 ;
+    LAYER B2 ;
+      RECT 0.000 0.000 6.000 6.000 ;
+  END
+END backside_macro_blocked
+
+END LIBRARY
