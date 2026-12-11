@@ -239,10 +239,9 @@ bool LegalSiteFinder::checkPixels(const Node* cell,
   if (x_end > grid_->getRowSiteCount()) {
     return false;
   }
-  if (!checkRegionOverlap(cell, x, y, x_end, y_end)) {
-    return false;
-  }
 
+  // The pixels before the region tree: in a full region nearly every site
+  // the diamond search tries fails on its first pixel.
   odb::dbSite* site = cell->getSite();
   for (GridY y1 = y; y1 < y_end; y1++) {
     const bool first_row = (y1 == y);
@@ -258,6 +257,9 @@ bool LegalSiteFinder::checkPixels(const Node* cell,
         return false;
       }
     }
+  }
+  if (!checkRegionOverlap(cell, x, y, x_end, y_end)) {
+    return false;
   }
 
   if (limits_.disallow_one_site_gaps) {
