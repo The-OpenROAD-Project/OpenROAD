@@ -145,6 +145,7 @@ test_suite(
 cc_test(
     name = "rcx_unittest",
     srcs = [
+        "AthPoolTest.cpp",
         "TestExtractor.cpp",
         "ext2dBoxTest.cpp",
     ],
