@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026-2026, The OpenROAD Authors
 
-#include "GlobalSizingPolicy.hh"
+#include "policy/GlobalSizingPolicy.hh"
 
 #include <algorithm>
 #include <cmath>
@@ -14,11 +14,11 @@
 #include <utility>
 #include <vector>
 
-#include "LRSubproblem.hh"
-#include "OptimizationPolicy.hh"
-#include "OptimizerTypes.hh"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "engine/OptimizationPolicy.hh"
+#include "engine/OptimizerTypes.hh"
+#include "engine/global/LRSubproblem.hh"
 #include "est/EstimateParasitics.h"
 #include "odb/db.h"
 #include "rsz/GlobalSizingConfig.hh"
@@ -48,7 +48,7 @@ using utl::RSZ;
 
 GlobalSizingPolicy::GlobalSizingPolicy(Resizer& resizer,
                                        MoveCommitter& committer,
-                                       RepairSetupContext& setup_context,
+                                       OptimizationContext& setup_context,
                                        const OptimizerRunConfig& config)
     : OptimizationPolicy(resizer, committer, setup_context, config)
 {

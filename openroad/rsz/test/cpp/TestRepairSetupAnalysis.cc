@@ -124,7 +124,7 @@ TEST_F(TestResizerMt, AnalysisMeasuresTheWindowOfADriverPrefix)
   RepairSetupAnalysisTarget live(resizer_, target);
   ASSERT_TRUE(live.refresh());
   Target prefix = live.target();
-  prefix.estimator_context = DelayEstimator::buildContext(resizer_, prefix, 0);
+  prefix.estimator_context = DelayModel::buildContext(resizer_, prefix, 0);
   ASSERT_TRUE(prefix.estimator_context.has_value());
   const RepairSetupMoveSampler observer(
       resizer_, prefix, live.originalEndpoint());
@@ -296,9 +296,9 @@ TEST_F(TestResizerMt, AnalysisWritesBadMoveReportAndRevertedOutcome)
   resizer_.updateParasiticsAndTiming();
   const Target target = makeTarget("path_out", "path_target", "ZN");
   ASSERT_NE(target.driver_pin, nullptr);
-  SizeUpCandidate candidate(
+  legacy::SizeUpCandidate candidate(
       resizer_, target, target.driver_pin, instance, weak);
-  SizeUpCandidate unselected(
+  legacy::SizeUpCandidate unselected(
       resizer_, target, target.driver_pin, instance, strong);
 
   MoveCommitter committer(resizer_);
@@ -422,7 +422,7 @@ TEST_F(TestResizerMt, AnalysisExplainsSharedInputLoadLoss)
   sta::Instance* instance = db_network_->dbToSta(block_->findInst("load0"));
   sta::LibertyCell* large = db_network_->findLibertyCell("BUF_X32");
   ASSERT_NE(large, nullptr);
-  SizeUpCandidate candidate(
+  legacy::SizeUpCandidate candidate(
       resizer_, target, target.driver_pin, instance, large);
 
   MoveCommitter committer(resizer_);

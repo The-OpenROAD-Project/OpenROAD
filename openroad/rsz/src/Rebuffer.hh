@@ -17,10 +17,10 @@
 #include <vector>
 
 #include "BufferedNet.hh"
-#include "OptimizerTypes.hh"
 #include "absl/container/flat_hash_map.h"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "engine/OptimizerTypes.hh"
 #include "odb/geom.h"
 #include "sta/Delay.hh"
 #include "sta/Graph.hh"
@@ -44,7 +44,9 @@ namespace rsz {
 
 class Resizer;
 class BufferedNet;
+namespace legacy {
 class BufferCandidate;
+}  // namespace legacy
 class RebufferPlannerPool;
 class SetupLegacyBase;
 enum class BufferedNetType;
@@ -865,7 +867,7 @@ class Rebuffer : public sta::dbStaState
   // kCapGrowthLimit guard; a refresh times those resizes and clears it.
   NetCapGrowth net_cap_growth_;
 
-  friend class rsz::BufferCandidate;
+  friend class rsz::legacy::BufferCandidate;
   friend class RebufferTestPeer;
   friend class rsz::SetupLegacyBase;
   friend class Resizer;

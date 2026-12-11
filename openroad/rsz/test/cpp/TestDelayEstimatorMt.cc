@@ -24,7 +24,7 @@ TEST_F(TestResizerMt, FaninSideLoadsChargeSiblingSlackLoss)
 
   FailReason fail_reason = FailReason::kNone;
   const std::optional<EstimatorContext> plain
-      = DelayEstimator::buildContext(resizer_, target, 1, &fail_reason);
+      = DelayModel::buildContext(resizer_, target, 1, &fail_reason);
   ASSERT_TRUE(plain.has_value()) << failReasonName(fail_reason);
   EXPECT_TRUE(plain->fanin_side_nets.empty());
 
@@ -36,7 +36,7 @@ TEST_F(TestResizerMt, FaninSideLoadsChargeSiblingSlackLoss)
   const std::unordered_set<const sta::Pin*> critical_pins{load2_pin};
   const FaninSideLoadOptions options{.critical_load_pins = &critical_pins,
                                      .off_path_weight = 0.25f};
-  std::optional<EstimatorContext> context = DelayEstimator::buildContext(
+  std::optional<EstimatorContext> context = DelayModel::buildContext(
       resizer_, target, 1, &fail_reason, false, false, nullptr, &options);
   ASSERT_TRUE(context.has_value()) << failReasonName(fail_reason);
   ASSERT_EQ(context->target_stage_index, 1);
@@ -71,13 +71,13 @@ TEST_F(TestResizerMt, FaninSideLoadsChargeSiblingSlackLoss)
 
   sta::LibertyCell* bigger = sta_->network()->findLibertyCell("BUF_X32");
   ASSERT_NE(bigger, nullptr);
-  const DelayEstimate baseline = DelayEstimator::estimate(*plain, bigger);
+  const DelayEstimate baseline = DelayModel::estimate(*plain, bigger);
   EXPECT_EQ(baseline.side_paths_evaluated, 0);
   EXPECT_FLOAT_EQ(baseline.side_loss, 0.0f);
 
   // The window gain is unchanged.  The side loss, reported apart, is the fanin
   // delay growth charged to the negative sibling only.
-  const DelayEstimate charged = DelayEstimator::estimate(*context, bigger);
+  const DelayEstimate charged = DelayModel::estimate(*context, bigger);
   EXPECT_EQ(charged.side_paths_evaluated, 2);
   EXPECT_FLOAT_EQ(charged.arrival_impr, baseline.arrival_impr);
   EXPECT_GT(charged.side_loss, 0.0f);
@@ -85,41 +85,34 @@ TEST_F(TestResizerMt, FaninSideLoadsChargeSiblingSlackLoss)
 
   // The weight scales the charged loss linearly.
   context->fanin_side_loss_weight = 2.0f;
-  EXPECT_FLOAT_EQ(DelayEstimator::estimate(*context, bigger).side_loss,
+  EXPECT_FLOAT_EQ(DelayModel::estimate(*context, bigger).side_loss,
                   2.0f * charged.side_loss);
 
   // A sibling at the worst slack may lose at most the margin.  With no margin,
   // the candidate is rejected.
   context->side_slack_floor = sibling_slack;
   context->side_floor_margin = 0.0f;
-  const DelayEstimate rejected = DelayEstimator::estimate(*context, bigger);
+  const DelayEstimate rejected = DelayModel::estimate(*context, bigger);
   EXPECT_FALSE(rejected.legal);
   EXPECT_EQ(rejected.reason, FailReason::kSideSlackFloorViolation);
 
   // A margin covering the whole drop keeps the candidate legal.
   context->side_floor_margin
       = charged.side_loss / std::max(charged.arrival_impr, 1e-15f) + 1.0f;
-  EXPECT_EQ(DelayEstimator::estimate(*context, bigger).legal, baseline.legal);
+  EXPECT_EQ(DelayModel::estimate(*context, bigger).legal, baseline.legal);
   context->side_floor_margin = 1.0f;
 
   // A smaller replacement lowers the fanin load and charges nothing.
   sta::LibertyCell* smaller = sta_->network()->findLibertyCell("BUF_X4");
   ASSERT_NE(smaller, nullptr);
-  const DelayEstimate relieved = DelayEstimator::estimate(*context, smaller);
+  const DelayEstimate relieved = DelayModel::estimate(*context, smaller);
   EXPECT_EQ(relieved.side_paths_evaluated, 0);
   EXPECT_FLOAT_EQ(relieved.side_loss, 0.0f);
 
   // Without a critical pin set every sibling keeps full weight.
   const FaninSideLoadOptions all_critical{};
-  const std::optional<EstimatorContext> unweighted
-      = DelayEstimator::buildContext(resizer_,
-                                     target,
-                                     1,
-                                     &fail_reason,
-                                     false,
-                                     false,
-                                     nullptr,
-                                     &all_critical);
+  const std::optional<EstimatorContext> unweighted = DelayModel::buildContext(
+      resizer_, target, 1, &fail_reason, false, false, nullptr, &all_critical);
   ASSERT_TRUE(unweighted.has_value()) << failReasonName(fail_reason);
   ASSERT_EQ(unweighted->fanin_side_nets.size(), 1u);
   for (const SideLoad& side : unweighted->fanin_side_nets.front().loads) {
@@ -135,7 +128,7 @@ TEST_F(TestResizerMt, FaninSideLoadsCoverEveryTargetInput)
   const Target target = makeTarget("path_out", "path_target", "ZN");
   FailReason fail_reason = FailReason::kNone;
   const FaninSideLoadOptions options{};
-  const std::optional<EstimatorContext> context = DelayEstimator::buildContext(
+  const std::optional<EstimatorContext> context = DelayModel::buildContext(
       resizer_, target, 1, &fail_reason, false, false, nullptr, &options);
   ASSERT_TRUE(context.has_value()) << failReasonName(fail_reason);
   ASSERT_EQ(context->target_stage_index, 1);
@@ -155,7 +148,7 @@ TEST_F(TestResizerMt, FaninSideLoadsCoverEveryTargetInput)
   EstimatorContext floored = *context;
   floored.side_slack_floor = side_net.loads.front().slack;
   floored.side_floor_margin = 0.0f;
-  const DelayEstimate charged = DelayEstimator::estimate(floored, bigger);
+  const DelayEstimate charged = DelayModel::estimate(floored, bigger);
   EXPECT_EQ(charged.side_paths_evaluated, 1);
   EXPECT_FALSE(charged.legal);
   EXPECT_EQ(charged.reason, FailReason::kSideSlackFloorViolation);
@@ -169,34 +162,32 @@ TEST_F(TestResizerMt, SequentialTimingOffPreservesCombinationalWindow)
   for (const int levels : {0, 1, 2}) {
     SCOPED_TRACE(levels);
     const std::optional<EstimatorContext> baseline
-        = DelayEstimator::buildContext(resizer_, target, levels);
-    const std::optional<EstimatorContext> disabled
-        = DelayEstimator::buildContext(
-            resizer_, target, levels, nullptr, false, false);
-    const std::optional<EstimatorContext> enabled
-        = DelayEstimator::buildContext(
-            resizer_, target, levels, nullptr, false, true);
+        = DelayModel::buildContext(resizer_, target, levels);
+    const std::optional<EstimatorContext> disabled = DelayModel::buildContext(
+        resizer_, target, levels, nullptr, false, false);
+    const std::optional<EstimatorContext> enabled = DelayModel::buildContext(
+        resizer_, target, levels, nullptr, false, true);
     const std::optional<EstimatorContext> lower_default
-        = DelayEstimator::buildContext(resizer_,
-                                       target.inst(resizer_),
-                                       target.driver_pin,
-                                       expanded,
-                                       target.path_index,
-                                       target.scene,
-                                       target.minMax(resizer_),
-                                       levels);
+        = DelayModel::buildContext(resizer_,
+                                   target.inst(resizer_),
+                                   target.driver_pin,
+                                   expanded,
+                                   target.path_index,
+                                   target.scene,
+                                   target.minMax(resizer_),
+                                   levels);
     const std::optional<EstimatorContext> lower_disabled
-        = DelayEstimator::buildContext(resizer_,
-                                       target.inst(resizer_),
-                                       target.driver_pin,
-                                       expanded,
-                                       target.path_index,
-                                       target.scene,
-                                       target.minMax(resizer_),
-                                       levels,
-                                       nullptr,
-                                       false,
-                                       false);
+        = DelayModel::buildContext(resizer_,
+                                   target.inst(resizer_),
+                                   target.driver_pin,
+                                   expanded,
+                                   target.path_index,
+                                   target.scene,
+                                   target.minMax(resizer_),
+                                   levels,
+                                   nullptr,
+                                   false,
+                                   false);
 
     ASSERT_TRUE(baseline.has_value());
     ASSERT_TRUE(disabled.has_value());
@@ -208,8 +199,8 @@ TEST_F(TestResizerMt, SequentialTimingOffPreservesCombinationalWindow)
     expectSameDelayContext(*baseline, *lower_default);
     expectSameDelayContext(*baseline, *lower_disabled);
     sta::LibertyCell* candidate = db_network_->findLibertyCell("NAND2_X1_L");
-    const DelayEstimate before = DelayEstimator::estimate(*baseline, candidate);
-    const DelayEstimate after = DelayEstimator::estimate(*disabled, candidate);
+    const DelayEstimate before = DelayModel::estimate(*baseline, candidate);
+    const DelayEstimate after = DelayModel::estimate(*disabled, candidate);
     EXPECT_EQ(before.legal, after.legal);
     EXPECT_EQ(before.reason, after.reason);
     EXPECT_FLOAT_EQ(before.candidate_delay, after.candidate_delay);
@@ -254,27 +245,25 @@ TEST_F(TestResizerMtSequential, LatchWindowIncludesPhysicalDataFanin)
     for (const int levels : {0, 1, 2}) {
       SCOPED_TRACE(levels);
       const std::optional<EstimatorContext> baseline
-          = DelayEstimator::buildContext(resizer_, target, levels);
-      const std::optional<EstimatorContext> disabled
-          = DelayEstimator::buildContext(
-              resizer_, target, levels, nullptr, false, false);
+          = DelayModel::buildContext(resizer_, target, levels);
+      const std::optional<EstimatorContext> disabled = DelayModel::buildContext(
+          resizer_, target, levels, nullptr, false, false);
 
       FailReason reason = FailReason::kNone;
-      const std::optional<EstimatorContext> enabled
-          = DelayEstimator::buildContext(
-              resizer_, target, levels, &reason, false, true);
+      const std::optional<EstimatorContext> enabled = DelayModel::buildContext(
+          resizer_, target, levels, &reason, false, true);
       const std::optional<EstimatorContext> lower_enabled
-          = DelayEstimator::buildContext(resizer_,
-                                         target.inst(resizer_),
-                                         target.driver_pin,
-                                         expanded,
-                                         target.path_index,
-                                         target.scene,
-                                         sta::MinMax::max(),
-                                         levels,
-                                         nullptr,
-                                         false,
-                                         true);
+          = DelayModel::buildContext(resizer_,
+                                     target.inst(resizer_),
+                                     target.driver_pin,
+                                     expanded,
+                                     target.path_index,
+                                     target.scene,
+                                     sta::MinMax::max(),
+                                     levels,
+                                     nullptr,
+                                     false,
+                                     true);
 
       ASSERT_TRUE(baseline.has_value());
       ASSERT_TRUE(disabled.has_value());
@@ -312,9 +301,9 @@ TEST_F(TestResizerMtSequential, LatchWindowIncludesPhysicalDataFanin)
       ASSERT_GT(input_cap_delta, 0.0f);
       std::vector<StageEvaluation> trace;
       const DelayEstimate charged
-          = DelayEstimator::estimate(*enabled, candidate, &trace);
+          = DelayModel::estimate(*enabled, candidate, &trace);
       const DelayEstimate uncharged
-          = DelayEstimator::estimate(*disabled, candidate);
+          = DelayModel::estimate(*disabled, candidate);
 
       ASSERT_EQ(trace.size(), enabled->path_stages.size());
       EXPECT_FLOAT_EQ(trace.front().load_cap, fanin.load_cap + input_cap_delta);
@@ -338,14 +327,13 @@ TEST_F(TestResizerMtSequential, LatchContextBuildAndEstimatePreserveLiveTiming)
   const float load_cap = sta_->graphDelayCalc()->loadCap(
       target.driver_pin, target.scene, sta::MinMax::max());
   const std::optional<EstimatorContext> context
-      = DelayEstimator::buildContext(resizer_, target, 1, nullptr, false, true);
+      = DelayModel::buildContext(resizer_, target, 1, nullptr, false, true);
   ASSERT_TRUE(context.has_value());
   const EstimatorContext captured = *context;
   sta::LibertyCell* candidate = db_network_->findLibertyCell("DLH_X2");
-  const DelayEstimate first = DelayEstimator::estimate(*context, candidate);
+  const DelayEstimate first = DelayModel::estimate(*context, candidate);
   for (int repeat = 0; repeat < 3; ++repeat) {
-    const DelayEstimate repeated
-        = DelayEstimator::estimate(*context, candidate);
+    const DelayEstimate repeated = DelayModel::estimate(*context, candidate);
     EXPECT_EQ(repeated.legal, first.legal);
     EXPECT_FLOAT_EQ(repeated.arrival_impr, first.arrival_impr);
   }
@@ -364,7 +352,7 @@ TEST_F(TestResizerMtSequential, LatchContextBuildAndEstimatePreserveLiveTiming)
   const Target refreshed = makeTarget("out0", "dq_seq", "Q");
   EXPECT_NEAR(refreshed.endpoint_path->slack(sta_.get()), slack, 1e-15);
   EXPECT_NEAR(refreshed.endpoint_path->arrival(), arrival, 1e-15);
-  EXPECT_FLOAT_EQ(DelayEstimator::estimate(*context, candidate).arrival_impr,
+  EXPECT_FLOAT_EQ(DelayModel::estimate(*context, candidate).arrival_impr,
                   first.arrival_impr);
 }
 
@@ -384,22 +372,21 @@ TEST_F(TestResizerMtSequential, FlipFlopSwapScoresItsWorstSetupSlack)
   ASSERT_FALSE(HasFatalFailure());
   const Target target = makeTarget("out0", "dq_seq", "Q");
   const float worst_before = cellWorstSetupSlack("dq_seq");
-  const std::shared_ptr<const SequentialTimingEstimator> estimator
-      = SequentialTimingEstimator::prepare(resizer_, target, SideSlackRules{});
+  const std::shared_ptr<const SequentialModel> estimator
+      = SequentialModel::prepare(resizer_, target, SideSlackRules{});
   ASSERT_NE(estimator, nullptr);
   EXPECT_EQ(estimator->kind(), FlipFlopKind::kLaunchCell);
 
-  const SequentialTimingEstimator::Result identity
-      = estimator->estimate(current);
+  const SequentialModel::Result identity = estimator->estimate(current);
   ASSERT_TRUE(identity.legal) << identity.reason;
   EXPECT_FLOAT_EQ(identity.gain, 0.0f);
   EXPECT_FLOAT_EQ(identity.target_gain, 0.0f);
-  const SequentialTimingEstimator::Result swap = estimator->estimate(candidate);
+  const SequentialModel::Result swap = estimator->estimate(candidate);
   ASSERT_TRUE(swap.legal) << swap.reason;
   EXPECT_EQ(flip_flop->getMaster(), original);
   EXPECT_FLOAT_EQ(cellWorstSetupSlack("dq_seq"), worst_before);
 
-  std::vector<SequentialTimingEstimator::Result> parallel_results(4);
+  std::vector<SequentialModel::Result> parallel_results(4);
   std::vector<std::thread> workers;
   for (size_t index = 0; index < parallel_results.size(); ++index) {
     workers.emplace_back([&, index] {
@@ -409,7 +396,7 @@ TEST_F(TestResizerMtSequential, FlipFlopSwapScoresItsWorstSetupSlack)
   for (std::thread& worker : workers) {
     worker.join();
   }
-  for (const SequentialTimingEstimator::Result& result : parallel_results) {
+  for (const SequentialModel::Result& result : parallel_results) {
     EXPECT_EQ(result.legal, swap.legal);
     EXPECT_FLOAT_EQ(result.gain, swap.gain);
     EXPECT_FLOAT_EQ(result.target_gain, swap.target_gain);
@@ -436,8 +423,8 @@ TEST_F(TestResizerMtSequential, FlipFlopSwapLeavesHoldToHoldRepair)
   setDataSlack(0.0f, sta::MinMax::min());
   ASSERT_FALSE(HasFatalFailure());
   const Target target = makeTarget("out0", "dq_seq", "Q");
-  const SequentialTimingEstimator::Result swap
-      = SequentialTimingEstimator::prepare(resizer_, target, SideSlackRules{})
+  const SequentialModel::Result swap
+      = SequentialModel::prepare(resizer_, target, SideSlackRules{})
             ->estimate(candidate);
   ASSERT_TRUE(swap.legal) << swap.reason;
 
@@ -464,15 +451,14 @@ TEST_F(TestResizerMtSequential, FlipFlopDrivingItsOwnDataInputIsScored)
   sta::LibertyCell* current = db_network_->findLibertyCell("DFF_X1");
   sta::LibertyCell* candidate = db_network_->findLibertyCell("DFF_X2");
   const Target target = makeTarget("out0", "dq_seq", "Q");
-  const std::shared_ptr<const SequentialTimingEstimator> estimator
-      = SequentialTimingEstimator::prepare(resizer_, target, SideSlackRules{});
+  const std::shared_ptr<const SequentialModel> estimator
+      = SequentialModel::prepare(resizer_, target, SideSlackRules{});
   ASSERT_NE(estimator, nullptr);
 
-  const SequentialTimingEstimator::Result identity
-      = estimator->estimate(current);
+  const SequentialModel::Result identity = estimator->estimate(current);
   ASSERT_TRUE(identity.legal) << identity.reason;
   EXPECT_FLOAT_EQ(identity.gain, 0.0f);
-  const SequentialTimingEstimator::Result swap = estimator->estimate(candidate);
+  const SequentialModel::Result swap = estimator->estimate(candidate);
   EXPECT_NE(swap.reason, "sequential_missing_check_context");
   EXPECT_NE(swap.reason, "sequential_missing_candidate_model");
 }
@@ -494,14 +480,12 @@ TEST_F(TestResizerMtSequential, CaptureCellGainIsItsSetupSlackChange)
   EXPECT_EQ(target->inst(resizer_), db_network_->findInstance("dq_seq"));
   EXPECT_FALSE(makeCaptureCellTarget("out0").has_value());
 
-  const std::shared_ptr<const SequentialTimingEstimator> estimator
-      = SequentialTimingEstimator::prepare(
-          resizer_, *target, SideSlackRules{}, nullptr);
+  const std::shared_ptr<const SequentialModel> estimator
+      = SequentialModel::prepare(resizer_, *target, SideSlackRules{}, nullptr);
   ASSERT_NE(estimator, nullptr);
   EXPECT_EQ(estimator->kind(), FlipFlopKind::kCaptureCell);
   sta::LibertyCell* current = db_network_->findLibertyCell("DFF_X1");
-  const SequentialTimingEstimator::Result identity
-      = estimator->estimate(current);
+  const SequentialModel::Result identity = estimator->estimate(current);
   ASSERT_TRUE(identity.legal) << identity.reason;
   EXPECT_FLOAT_EQ(identity.gain, 0.0f);
   EXPECT_FLOAT_EQ(identity.target_gain, 0.0f);
@@ -586,9 +570,8 @@ TEST_F(TestResizerMtSequential, CaptureCellScoresItsFeedbackPathOnce)
   ASSERT_TRUE(target.has_value());
   sta::LibertyCell* candidate = db_network_->findLibertyCell("DFF_X2");
   candidate->findLibertyPort("CK")->setCapacitance(3e-15f);
-  const SequentialTimingEstimator::Result swap
-      = SequentialTimingEstimator::prepare(
-            resizer_, *target, SideSlackRules{}, nullptr)
+  const SequentialModel::Result swap
+      = SequentialModel::prepare(resizer_, *target, SideSlackRules{}, nullptr)
             ->estimate(candidate);
   ASSERT_TRUE(swap.legal) << swap.reason;
 
@@ -616,10 +599,11 @@ TEST_F(TestResizerMtSequential, CaptureCellMoveDependsOnItsDataNet)
   ASSERT_FALSE(HasFatalFailure());
   const std::optional<Target> target = makeCaptureCellTarget("dq_seq/D");
   ASSERT_TRUE(target.has_value());
-  const VtSwapMtCandidate swap(resizer_,
+  const CellSwapCandidate swap(resizer_,
                                *target,
                                target->inst(resizer_),
                                db_network_->findLibertyCell("DFF_X1_L"),
+                               MoveType::kVtSwap,
                                1.0f);
   const MoveImpact impact = swap.impact();
   sta::Net* data_net = db_network_->dbToSta(block_->findNet("n1"));
@@ -654,24 +638,22 @@ TEST_F(TestResizerMtSequential, CaptureCellKeepsItsInputNetLoadsAboveTheFloor)
   const float worst_slack
       = sta::delayAsFloat(sta_->worstSlack(resizer_.maxAnalysisMode()));
   const FaninSideLoadOptions every_load;
-  const auto estimate
-      = [&](const float floor, const FaninSideLoadOptions* fanin_side_loads) {
-          const SideSlackRules rules{.side_slack_floor = floor,
-                                     .side_floor_margin = 0.0f};
-          return SequentialTimingEstimator::prepare(
-                     resizer_, *target, rules, fanin_side_loads)
-              ->estimate(candidate);
-        };
-  const SequentialTimingEstimator::Result unloaded = estimate(-1.0f, nullptr);
-  const SequentialTimingEstimator::Result loaded = estimate(-1.0f, &every_load);
+  const auto estimate = [&](const float floor,
+                            const FaninSideLoadOptions* fanin_side_loads) {
+    const SideSlackRules rules{.side_slack_floor = floor,
+                               .side_floor_margin = 0.0f};
+    return SequentialModel::prepare(resizer_, *target, rules, fanin_side_loads)
+        ->estimate(candidate);
+  };
+  const SequentialModel::Result unloaded = estimate(-1.0f, nullptr);
+  const SequentialModel::Result loaded = estimate(-1.0f, &every_load);
   ASSERT_TRUE(unloaded.legal) << unloaded.reason;
   ASSERT_TRUE(loaded.legal) << loaded.reason;
   EXPECT_FLOAT_EQ(loaded.gain, unloaded.gain);
 
   // No load may fall below the worst slack, so the slower n1 is illegal.
   EXPECT_TRUE(estimate(worst_slack, nullptr).legal);
-  const SequentialTimingEstimator::Result floored
-      = estimate(worst_slack, &every_load);
+  const SequentialModel::Result floored = estimate(worst_slack, &every_load);
   EXPECT_FALSE(floored.legal);
   EXPECT_EQ(floored.reason,
             failReasonName(FailReason::kSideSlackFloorViolation));
@@ -699,7 +681,7 @@ TEST_F(TestResizerMtSequential, FlipFlopSidePinsLeaveOutTheTargetsOwnPin)
   ASSERT_FALSE(HasFatalFailure());
   const FaninSideLoadOptions every_load;
   const auto side_pins = [&](const Target& target) {
-    return SequentialTimingEstimator::prepare(
+    return SequentialModel::prepare(
                resizer_, target, SideSlackRules{}, &every_load)
         ->sidePins();
   };
@@ -771,12 +753,11 @@ TEST_F(TestResizerMtBankCapture, BankSwapKeepsItsInputNetLoadsAboveTheFloor)
   const FaninSideLoadOptions every_load;
   const auto estimate = [&](const SideSlackRules& rules,
                             const FaninSideLoadOptions* fanin_side_loads) {
-    const std::shared_ptr<const SequentialTimingEstimator> estimator
-        = SequentialTimingEstimator::prepare(
-            resizer_, *target, rules, fanin_side_loads);
+    const std::shared_ptr<const SequentialModel> estimator
+        = SequentialModel::prepare(resizer_, *target, rules, fanin_side_loads);
     EXPECT_NE(estimator, nullptr);
     if (estimator == nullptr) {
-      return SequentialTimingEstimator::Result{};
+      return SequentialModel::Result{};
     }
     EXPECT_EQ(estimator->kind(), FlipFlopKind::kBank);
     return estimator->estimate(candidate);
@@ -785,9 +766,8 @@ TEST_F(TestResizerMtBankCapture, BankSwapKeepsItsInputNetLoadsAboveTheFloor)
   // A loose floor: the loads only gate legality, so the swap scores alike.
   const SideSlackRules loose{.side_slack_floor = -1.0f,
                              .side_floor_margin = 1.0f};
-  const SequentialTimingEstimator::Result plain = estimate(loose, nullptr);
-  const SequentialTimingEstimator::Result checked
-      = estimate(loose, &every_load);
+  const SequentialModel::Result plain = estimate(loose, nullptr);
+  const SequentialModel::Result checked = estimate(loose, &every_load);
   ASSERT_TRUE(plain.legal) << plain.reason;
   ASSERT_TRUE(checked.legal) << checked.reason;
   EXPECT_GT(plain.gain, 0.0f);
@@ -797,8 +777,7 @@ TEST_F(TestResizerMtBankCapture, BankSwapKeepsItsInputNetLoadsAboveTheFloor)
   const SideSlackRules floor_at_worst{.side_slack_floor = worst_slack,
                                       .side_floor_margin = 0.0f};
   EXPECT_TRUE(estimate(floor_at_worst, nullptr).legal);
-  const SequentialTimingEstimator::Result floored
-      = estimate(floor_at_worst, &every_load);
+  const SequentialModel::Result floored = estimate(floor_at_worst, &every_load);
   EXPECT_FALSE(floored.legal);
   EXPECT_EQ(floored.reason,
             failReasonName(FailReason::kSideSlackFloorViolation));
@@ -827,17 +806,17 @@ TEST_F(TestResizerMtBankCapture,
 
   // Cell swaps only, so the policy needs no wire RC for buffering.
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
   OptimizerRunConfig config;
   config.sequence = {MoveType::kSizeUp, MoveType::kVtSwap};
-  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  SetupPolicy policy(resizer_, committer, setup_context, config);
   ASSERT_TRUE(policy.start());
   Target target = makeTarget("path_out", "bank", "Q0");
   ResizerTestPeer::prepareTarget(
       policy, target, kEstimatorContextCache | kSequentialEstimatorCache);
   ASSERT_NE(target.sequential_timing_estimator, nullptr);
   ASSERT_EQ(target.sequential_timing_estimator->kind(), FlipFlopKind::kBank);
-  const SequentialTimingEstimator::Result swap
+  const SequentialModel::Result swap
       = target.sequential_timing_estimator->estimate(candidate);
   EXPECT_FALSE(swap.legal);
   EXPECT_EQ(swap.reason, failReasonName(FailReason::kSideSlackFloorViolation));
@@ -845,8 +824,8 @@ TEST_F(TestResizerMtBankCapture,
 
   // Prepared without rules, as a unit test or a direct caller does, the
   // same swap is legal.
-  const std::shared_ptr<const SequentialTimingEstimator> unchecked
-      = SequentialTimingEstimator::prepare(resizer_, target, SideSlackRules{});
+  const std::shared_ptr<const SequentialModel> unchecked
+      = SequentialModel::prepare(resizer_, target, SideSlackRules{});
   ASSERT_NE(unchecked, nullptr);
   EXPECT_TRUE(unchecked->estimate(candidate).legal);
 }
@@ -871,7 +850,7 @@ TEST_F(TestResizerMtSequential, CaptureCellTargetsComeOncePerConstrainedCell)
   ASSERT_LT(si_slack, 0.0f);
   ASSERT_NE(d_slack, si_slack);
 
-  RepairTargetCollector collector(&resizer_);
+  TargetCollector collector(&resizer_);
   collector.init(1.0f);
   const size_t endpoint_count = collector.getViolatingEndpoints().size();
   ASSERT_GT(endpoint_count, 2u);
@@ -911,9 +890,9 @@ TEST_F(TestResizerMtSequential, ParallelEvalPreparesCaptureCellsForOpenSlots)
   setDataSlack(-20e-12, sta::MinMax::max());
   ASSERT_FALSE(HasFatalFailure());
   MoveCommitter committer(resizer_);
-  RepairSetupContext setup_context(resizer_);
+  OptimizationContext setup_context(resizer_);
   OptimizerRunConfig config;
-  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  SetupPolicy policy(resizer_, committer, setup_context, config);
   ASSERT_TRUE(policy.start());
   ResizerTestPeer::useSizeUpAndVtSwap(policy);
 
@@ -961,11 +940,9 @@ TEST_F(TestResizerMtSequential, FlipFlopEstimatorExcludesLatchAndCombinational)
   ASSERT_FALSE(HasFatalFailure());
   const Target latch = makeTarget("out0", "dq_seq", "Q");
   const Target combinational = makeTarget("path_out", "path_target", "ZN");
-  EXPECT_EQ(
-      SequentialTimingEstimator::prepare(resizer_, latch, SideSlackRules{}),
-      nullptr);
-  EXPECT_EQ(SequentialTimingEstimator::prepare(
-                resizer_, combinational, SideSlackRules{}),
+  EXPECT_EQ(SequentialModel::prepare(resizer_, latch, SideSlackRules{}),
+            nullptr);
+  EXPECT_EQ(SequentialModel::prepare(resizer_, combinational, SideSlackRules{}),
             nullptr);
 }
 
@@ -980,9 +957,8 @@ TEST_F(TestResizerMtSequential, FlipFlopPreparationCountsCandidateCells)
                                  directory.root().string());
     profiler.beginPhase("PARALLEL_EVAL", 1);
     const Target target = makeTarget("out0", "dq_seq", "Q");
-    ASSERT_NE(
-        SequentialTimingEstimator::prepare(resizer_, target, SideSlackRules{}),
-        nullptr);
+    ASSERT_NE(SequentialModel::prepare(resizer_, target, SideSlackRules{}),
+              nullptr);
     profiler.complete(true);
   }
 
@@ -1001,8 +977,8 @@ TEST_F(TestResizerMtSequential, FlipFlopPropagatedClockUsesCheckSlewPoint)
   sta_->updateTiming(true);
   sta::LibertyCell* current = db_network_->findLibertyCell("DFF_X1");
   Target target = makeTarget("out0", "dq_seq", "Q");
-  const std::shared_ptr<const SequentialTimingEstimator> ideal
-      = SequentialTimingEstimator::prepare(resizer_, target, SideSlackRules{});
+  const std::shared_ptr<const SequentialModel> ideal
+      = SequentialModel::prepare(resizer_, target, SideSlackRules{});
   ASSERT_NE(ideal, nullptr);
   ASSERT_TRUE(ideal->estimate(current).legal);
 
@@ -1021,11 +997,10 @@ TEST_F(TestResizerMtSequential, FlipFlopPropagatedClockUsesCheckSlewPoint)
                           sta::RiseFall::rise(),
                           target.scene->checkClkSlewIndex(sta::MinMax::max())),
       0.0f);
-  const std::shared_ptr<const SequentialTimingEstimator> propagated
-      = SequentialTimingEstimator::prepare(resizer_, target, SideSlackRules{});
+  const std::shared_ptr<const SequentialModel> propagated
+      = SequentialModel::prepare(resizer_, target, SideSlackRules{});
   ASSERT_NE(propagated, nullptr);
-  const SequentialTimingEstimator::Result identity
-      = propagated->estimate(current);
+  const SequentialModel::Result identity = propagated->estimate(current);
   EXPECT_TRUE(identity.legal) << identity.reason;
   EXPECT_FLOAT_EQ(identity.gain, 0.0f);
 }
@@ -1057,8 +1032,8 @@ TEST_F(TestResizerMtSequential, FlipFlopCandidateUsesActiveScaledCheckModel)
 
   sta_->updateTiming(true);
   const Target target = makeTarget("out0", "dq_seq", "Q");
-  const std::shared_ptr<const SequentialTimingEstimator> nominal
-      = SequentialTimingEstimator::prepare(resizer_, target, SideSlackRules{});
+  const std::shared_ptr<const SequentialModel> nominal
+      = SequentialModel::prepare(resizer_, target, SideSlackRules{});
   ASSERT_NE(nominal, nullptr);
   ASSERT_TRUE(nominal->estimate(candidate).legal);
   EXPECT_FLOAT_EQ(nominal->estimate(candidate).gain, 0.0f);
@@ -1084,11 +1059,10 @@ TEST_F(TestResizerMtSequential, FlipFlopCandidateUsesActiveScaledCheckModel)
   }
 
   ASSERT_EQ(scaled_checks, 2);
-  const std::shared_ptr<const SequentialTimingEstimator> estimator
-      = SequentialTimingEstimator::prepare(resizer_, target, SideSlackRules{});
+  const std::shared_ptr<const SequentialModel> estimator
+      = SequentialModel::prepare(resizer_, target, SideSlackRules{});
   ASSERT_NE(estimator, nullptr);
-  const SequentialTimingEstimator::Result result
-      = estimator->estimate(candidate);
+  const SequentialModel::Result result = estimator->estimate(candidate);
   EXPECT_TRUE(result.legal) << result.reason;
   EXPECT_NEAR(result.gain, -4e-12, 1e-15);
   EXPECT_FLOAT_EQ(nominal->estimate(candidate).gain, 0.0f);
@@ -1126,19 +1100,18 @@ TEST_F(TestResizerMtSequential,
   setDataSlack(5e-12f, sta::MinMax::max());
   ASSERT_FALSE(HasFatalFailure());
   const Target target = makeTarget("out0", "dq_seq", "Q");
-  const std::shared_ptr<const SequentialTimingEstimator> nominal
-      = SequentialTimingEstimator::prepare(resizer_, target, SideSlackRules{});
+  const std::shared_ptr<const SequentialModel> nominal
+      = SequentialModel::prepare(resizer_, target, SideSlackRules{});
   ASSERT_NE(nominal, nullptr);
   ASSERT_TRUE(nominal->estimate(candidate).legal);
   EXPECT_FLOAT_EQ(nominal->estimate(candidate).gain, 0.0f);
   ScaledLibertyPort::addPort(
       candidate->findLibertyPort("D"), op_cond, scaled->findLibertyPort("D"));
 
-  const std::shared_ptr<const SequentialTimingEstimator> estimator
-      = SequentialTimingEstimator::prepare(resizer_, target, SideSlackRules{});
+  const std::shared_ptr<const SequentialModel> estimator
+      = SequentialModel::prepare(resizer_, target, SideSlackRules{});
   ASSERT_NE(estimator, nullptr);
-  const SequentialTimingEstimator::Result result
-      = estimator->estimate(candidate);
+  const SequentialModel::Result result = estimator->estimate(candidate);
   EXPECT_TRUE(result.legal) << result.reason;
   EXPECT_LT(result.gain, 0.0f);
   EXPECT_GT(result.gain, -5e-12f);

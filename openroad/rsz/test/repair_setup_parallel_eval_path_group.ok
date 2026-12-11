@@ -16,7 +16,7 @@ Startpoint                           Endpoint                                 Sl
 ----------------------------------------------------------------------------------
 req_msg[28] (input)                  _877_/D (DFF_X1)                       -0.1611
 
-[WARNING RSZ-2024] Experimental repair setup policy 'SetupParallelEvalPolicy' selected. Do not use this for production.
+[WARNING RSZ-2024] Experimental repair setup policy 'SetupPolicy' selected. Do not use this for production.
    Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------

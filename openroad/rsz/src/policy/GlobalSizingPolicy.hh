@@ -7,11 +7,11 @@
 #include <unordered_map>
 #include <vector>
 
-#include "LRSubproblem.hh"
-#include "MoveCommitter.hh"
-#include "OptimizationPolicy.hh"
-#include "OptimizerTypes.hh"
-#include "RepairSetupContext.hh"
+#include "engine/MoveCommitter.hh"
+#include "engine/OptimizationContext.hh"
+#include "engine/OptimizationPolicy.hh"
+#include "engine/OptimizerTypes.hh"
+#include "engine/global/LRSubproblem.hh"
 #include "rsz/GlobalSizingConfig.hh"
 #include "rsz/Resizer.hh"
 #include "sta/GraphClass.hh"
@@ -40,7 +40,7 @@ class GlobalSizingPolicy : public OptimizationPolicy
  public:
   GlobalSizingPolicy(Resizer& resizer,
                      MoveCommitter& committer,
-                     RepairSetupContext& setup_context,
+                     OptimizationContext& setup_context,
                      const OptimizerRunConfig& config);
   ~GlobalSizingPolicy() override;
 

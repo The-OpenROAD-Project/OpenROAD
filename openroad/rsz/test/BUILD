@@ -737,7 +737,6 @@ cc_test(
     srcs = ["cpp/TestNestedJournal.cc"],
     copts = [
         "-Iopenroad/rsz/src",
-        "-Iopenroad/rsz/src/move",
     ],
     data = [
         "Nangate45/Nangate45.lef",

@@ -13,9 +13,9 @@
 #include <string>
 #include <vector>
 
-#include "PowerModel.hh"
-#include "SequentialTimingEstimator.hh"
 #include "TestResizerMtFixture.hh"
+#include "model/PowerModel.hh"
+#include "model/SequentialModel.hh"
 #include "rsz/Resizer.hh"
 #include "sta/PowerClass.hh"
 
@@ -691,7 +691,7 @@ TEST_F(TestRepairPower, TieredTwoGroupVtBudgetEnforcesBothLimits)
   EXPECT_LE(lvtCount(), 4);
 }
 
-// Sequential fixture exercising SequentialTimingEstimator floor threading on
+// Sequential fixture exercising SequentialModel floor threading on
 // LVT flip-flops under -vt_budget floor drops and positive -setup_margin.
 class TestRepairPowerSeq : public TestResizerMt
 {
@@ -859,11 +859,11 @@ TEST_F(TestRepairPowerSeq, MultiPinFlopChecksEachPointAgainstSetupFloor)
   Target target;
   target.driver_pin = db_network_->findPin("ff2/Q");
   SideSlackRules rules{.side_slack_floor = 0.0f};
-  auto estimator = SequentialTimingEstimator::prepare(resizer_, target, rules);
+  auto estimator = SequentialModel::prepare(resizer_, target, rules);
   ASSERT_NE(estimator, nullptr);
   const sta::LibertyCell* rvt = db_network_->findLibertyCell("SDFF_X1");
   ASSERT_NE(rvt, nullptr);
-  const SequentialTimingEstimator::Result res
+  const SequentialModel::Result res
       = estimator->estimateWithSetupFloor(rvt, 0.0f);
   EXPECT_FALSE(res.legal);
   EXPECT_EQ(res.reason, "sequential_setup_violation");

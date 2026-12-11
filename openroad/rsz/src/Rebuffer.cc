@@ -21,12 +21,12 @@
 #include <vector>
 
 #include "BufferedNet.hh"
-#include "RebufferPlannerPool.hh"
-#include "RepairSetupProfiler.hh"
 #include "boost/functional/hash.hpp"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "engine/profile/RepairSetupProfiler.hh"
 #include "est/EstimateParasitics.h"
+#include "move/RebufferPlannerPool.hh"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -3044,7 +3044,7 @@ void Rebuffer::initForPlanning(sta::Scene* corner, const bool worker)
 {
   // A worker planner skips the max wire length search, which takes nearly all
   // of a planner's set-up and whose result no planner reads.  The Resizer's
-  // planner, which RebufferMtGenerator::startPhase() initializes first, still
+  // planner, which RebufferGenerator::startPhase() initializes first, still
   // runs it, so the buffers are found and the wire RC is checked once.
   init(/*find_max_wire_length=*/!worker);
   owned_delay_calc_.reset(worker ? arc_delay_calc_->copy() : nullptr);
