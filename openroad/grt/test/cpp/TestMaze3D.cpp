@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <set>
+#include <span>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -61,26 +62,53 @@ class Maze3DTestPeer
   static void route(FastRouteCore& router,
                     const std::vector<int>& net_ids,
                     int expand = 3,
-                    int ripup_ub = 10)
+                    int ripup_ub = 10,
+                    std::vector<PendingGraphUpdate>* pending = nullptr)
   {
     router.getOverflow3D();
+    router.clearCongestionDirtyTiles();
     router.tree_order_pv_.clear();
     for (int net_id : net_ids) {
       OrderNetPin order{};
       order.treeIndex = net_id;
       router.tree_order_pv_.push_back(order);
     }
+    router.maze_3d_scratch_.pending_updates = pending;
     router.mazeRouteMSMDOrder3D(expand, /*ripupTHlb=*/0, ripup_ub);
+    router.maze_3d_scratch_.pending_updates = nullptr;
+    if (pending == nullptr) {
+      router.getOverflow3D();
+    }
+  }
+
+  static std::set<std::pair<int, int>> dirtyTiles(FastRouteCore& router)
+  {
+    std::set<std::pair<int, int>> tiles;
+    for (const odb::Point& pt : router.congestion_dirty_tiles_) {
+      tiles.emplace(pt.x(), pt.y());
+    }
+    return tiles;
+  }
+
+  static void flushPending(FastRouteCore& router,
+                           std::span<const PendingGraphUpdate> updates,
+                           bool inv)
+  {
+    if (inv) {
+      router.invalidateOverflow3D();
+    }
+    router.applyPendingGraphUpdates(updates);
     router.getOverflow3D();
   }
 
-  static std::vector<int> getUsage(const FastRouteCore& router)
+  static std::vector<int> getUsage(const FastRouteCore& router,
+                                   bool include_3d = true)
   {
     std::vector<int> result;
     for (int y = 0; y < router.y_grid_; y++) {
       for (int x = 0; x < router.x_grid_ - 1; x++) {
         result.push_back(router.graph2d_.getUsageH(x, y));
-        for (int layer = 0; layer < router.num_layers_; layer++) {
+        for (int layer = 0; include_3d && layer < router.num_layers_; layer++) {
           result.push_back(router.h_edges_3D_[layer][y][x].usage);
         }
       }
@@ -88,7 +116,7 @@ class Maze3DTestPeer
     for (int y = 0; y < router.y_grid_ - 1; y++) {
       for (int x = 0; x < router.x_grid_; x++) {
         result.push_back(router.graph2d_.getUsageV(x, y));
-        for (int layer = 0; layer < router.num_layers_; layer++) {
+        for (int layer = 0; include_3d && layer < router.num_layers_; layer++) {
           result.push_back(router.v_edges_3D_[layer][y][x].usage);
         }
       }
@@ -706,6 +734,34 @@ TEST_F(Maze3DTest, LargeRegionDecodeExceedsInt16)
   EXPECT_EQ(routed3.edges[0].route.grids.back().x, 199);
   EXPECT_GE(routed3.edges[0].route.grids.back().y, 198);
   EXPECT_EQ(router_->totalOverflow(), 0);
+}
+
+TEST_F(Maze3DTest, DeferredUsageUpdatesMatchImmediate)
+{
+  auto build = [&](const char* sub) {
+    initGrid(kXGrid, kYGrid, sub);
+    return std::vector<int>{
+        addBlockedNet("blocked"), addDetourNet("detour", -1.0f), skipped_net_};
+  };
+  const auto imm_nets = build("imm");
+  ASSERT_NO_THROW(Maze3DTestPeer::route(*router_, imm_nets));
+  const auto imm_usage = usage();
+  const auto imm_dirty = Maze3DTestPeer::dirtyTiles(*router_);
+  const int imm_overflow = router_->totalOverflow();
+
+  for (const bool inv : {false, true}) {
+    SCOPED_TRACE(inv);
+    const auto nets = build(inv ? "def_uncached" : "def_cached");
+    const auto before_2d = Maze3DTestPeer::getUsage(*router_, false);
+    std::vector<PendingGraphUpdate> updates;
+    ASSERT_NO_THROW(Maze3DTestPeer::route(*router_, nets, 3, 10, &updates));
+    EXPECT_FALSE(updates.empty());
+    EXPECT_EQ(Maze3DTestPeer::getUsage(*router_, false), before_2d);
+    ASSERT_NO_THROW(Maze3DTestPeer::flushPending(*router_, updates, inv));
+    EXPECT_EQ(usage(), imm_usage);
+    EXPECT_EQ(Maze3DTestPeer::dirtyTiles(*router_), imm_dirty);
+    EXPECT_EQ(router_->totalOverflow(), imm_overflow);
+  }
 }
 
 }  // namespace

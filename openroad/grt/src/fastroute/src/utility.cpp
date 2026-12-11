@@ -1747,7 +1747,10 @@ float FastRouteCore::getNetSlack(odb::dbNet* net)
   return sta_->slack(net, sta::MinMax::max());
 }
 
-void FastRouteCore::recoverEdge(const int netID, const int edgeID)
+void FastRouteCore::recoverEdge(
+    const int netID,
+    const int edgeID,
+    std::vector<PendingGraphUpdate>* pending_updates)
 {
   const auto& treeedges = sttrees_[netID].edges;
   const TreeEdge& treeedge = treeedges[edgeID];
@@ -1801,21 +1804,23 @@ void FastRouteCore::recoverEdge(const int netID, const int edgeID)
       if (grids[i].x == grids[i + 1].x)  // a vertical edge
       {
         const int ymin = std::min(grids[i].y, grids[i + 1].y);
-        graph2d_.updateUsageV(grids[i].x, ymin, net, net->getEdgeCost());
-        updateEdge3DUsage(grids[i].x,
-                          ymin,
-                          grids[i].layer,
-                          EdgeDirection::Vertical,
-                          net->getLayerEdgeCost(grids[i].layer));
+        applyUsageUpdate(grids[i].x,
+                         ymin,
+                         grids[i].layer,
+                         EdgeDirection::Vertical,
+                         net,
+                         1,
+                         pending_updates);
       } else if (grids[i].y == grids[i + 1].y)  // a horizontal edge
       {
         const int xmin = std::min(grids[i].x, grids[i + 1].x);
-        graph2d_.updateUsageH(xmin, grids[i].y, net, net->getEdgeCost());
-        updateEdge3DUsage(xmin,
-                          grids[i].y,
-                          grids[i].layer,
-                          EdgeDirection::Horizontal,
-                          net->getLayerEdgeCost(grids[i].layer));
+        applyUsageUpdate(xmin,
+                         grids[i].y,
+                         grids[i].layer,
+                         EdgeDirection::Horizontal,
+                         net,
+                         1,
+                         pending_updates);
       }
     }
   }
