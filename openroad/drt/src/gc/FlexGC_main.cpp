@@ -1722,7 +1722,7 @@ void FlexGCWorker::Impl::checkMetalShape_minArea(gcPin* pin,
   gtl::rectangle_data<frCoord> bbox;
   gtl::extents(bbox, *pin->getPolygon());
   odb::Rect bbox2(gtl::xl(bbox), gtl::yl(bbox), gtl::xh(bbox), gtl::yh(bbox));
-  if (!drcBox_.contains(bbox2)) {
+  if (!getDrcBox(layerNum).contains(bbox2)) {
     return;
   }
   for (auto& edges : pin->getPolygonEdges()) {
@@ -2202,7 +2202,7 @@ void FlexGCWorker::Impl::checkMetalShape_lef58Area(gcPin* pin,
   gtl::extents(bbox, *pin->getPolygon());
   const odb::Rect bbox2(
       gtl::xl(bbox), gtl::yl(bbox), gtl::xh(bbox), gtl::yh(bbox));
-  if (!drcBox_.contains(bbox2)) {
+  if (!getDrcBox(layer_idx).contains(bbox2)) {
     return;
   }
   // Do not patch or mark shapes containing fixed geometry (e.g. a library pin

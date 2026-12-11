@@ -120,7 +120,6 @@ class GCell
   int dDy() const;
 
   void setCenterLocation(int cx, int cy);
-  // void setLocation(int x, int y);
   void setSize(int dx, int dy, GCellChange change = GCellChange::kNone);
   int64_t getInflationArea() const;
   void setAreaChangeType(GCellChange change) { change_ = change; }
@@ -131,13 +130,13 @@ class GCell
   void setDensityCenterLocation(int dCx, int dCy);
   void setDensitySize(int dDx, int dDy);
 
-  void setDensityScale(float densityScale);
+  void setSmoothingScale(float smoothing_scale);
   void setGradientX(float gradientX);
   void setGradientY(float gradientY);
 
   float getGradientX() const { return gradientX_; }
   float getGradientY() const { return gradientY_; }
-  float getDensityScale() const { return densityScale_; }
+  float getSmoothingScale() const { return smoothing_scale_; }
 
   void setWireLengthPreconditioner(float precond) { wlPrecond_ = precond; }
   float wireLengthPreconditioner() const { return wlPrecond_; }
@@ -164,7 +163,7 @@ class GCell
   int dUx_ = 0;
   int dUy_ = 0;
 
-  float densityScale_ = 0;
+  float smoothing_scale_ = 0;
   float gradientX_ = 0;
   float gradientY_ = 0;
   float wlPrecond_ = 0.0f;
@@ -583,30 +582,25 @@ class alignas(64) Bin
     electroFieldY_ = electroFieldY;
   }
 
+  void setNonPlaceAreaBinormal(int64_t area);
   void setNonPlaceArea(int64_t area);
+  void setInstPlacedArea(int64_t area);
   void setFillerArea(int64_t area);
 
-  void setNonPlaceAreaUnscaled(int64_t area);
-  void setInstPlacedAreaUnscaled(int64_t area);
-
-  void addNonPlaceArea(int64_t area);
+  void addNonPlaceAreaBinormal(int64_t area);
+  void addInstPlacedArea(int64_t area);
   void addFillerArea(int64_t area);
+  void atomicAddInstPlacedArea(int64_t area);
   void atomicAddFillerArea(int64_t area);
-
-  void addNonPlaceAreaUnscaled(int64_t area);
-  void addInstPlacedAreaUnscaled(int64_t area);
-  void atomicAddInstPlacedAreaUnscaled(int64_t area);
 
   int64_t getBinArea() const
   {
     return static_cast<int64_t>(dx()) * static_cast<int64_t>(dy());
   }
-  int64_t getNonPlaceArea() const { return nonPlaceArea_; }
-  int64_t instPlacedArea() const { return instPlacedAreaUnscaled_; }
-  int64_t getNonPlaceAreaUnscaled() const { return nonPlaceAreaUnscaled_; }
-  int64_t getInstPlacedAreaUnscaled() const { return instPlacedAreaUnscaled_; }
-
-  int64_t getFillerArea() const { return fillerArea_; }
+  int64_t getNonPlaceAreaBinormal() const { return non_place_area_binormal_; }
+  int64_t getNonPlaceArea() const { return non_place_area_; }
+  int64_t getInstPlacedArea() const { return inst_placed_area_; }
+  int64_t getFillerArea() const { return filler_area_; }
 
  private:
   // Packed into one 64-byte cache line: coordinates + E-field + areas.
@@ -620,10 +614,10 @@ class alignas(64) Bin
   float targetDensity_ = 0;  // will enable bin-wise density screening
   float density_ = 0;
 
-  int64_t instPlacedAreaUnscaled_ = 0;
-  int64_t fillerArea_ = 0;
-  int64_t nonPlaceArea_ = 0;
-  int64_t nonPlaceAreaUnscaled_ = 0;
+  int64_t inst_placed_area_ = 0;
+  int64_t filler_area_ = 0;
+  int64_t non_place_area_binormal_ = 0;
+  int64_t non_place_area_ = 0;
 };
 static_assert(sizeof(Bin) == 64, "Bin must fit in a single 64-byte cache line");
 
@@ -647,44 +641,39 @@ inline int Bin::dy() const
   return (uy_ - ly_);
 }
 
+inline void Bin::setNonPlaceAreaBinormal(int64_t area)
+{
+  non_place_area_binormal_ = area;
+}
+
 inline void Bin::setNonPlaceArea(int64_t area)
 {
-  nonPlaceArea_ = area;
+  non_place_area_ = area;
 }
 
-inline void Bin::setNonPlaceAreaUnscaled(int64_t area)
+inline void Bin::setInstPlacedArea(int64_t area)
 {
-  nonPlaceAreaUnscaled_ = area;
-}
-
-inline void Bin::setInstPlacedAreaUnscaled(int64_t area)
-{
-  instPlacedAreaUnscaled_ = area;
+  inst_placed_area_ = area;
 }
 
 inline void Bin::setFillerArea(int64_t area)
 {
-  fillerArea_ = area;
+  filler_area_ = area;
 }
 
-inline void Bin::addNonPlaceArea(int64_t area)
+inline void Bin::addNonPlaceAreaBinormal(int64_t area)
 {
-  nonPlaceArea_ += area;
+  non_place_area_binormal_ += area;
 }
 
-inline void Bin::addNonPlaceAreaUnscaled(int64_t area)
+inline void Bin::addInstPlacedArea(int64_t area)
 {
-  nonPlaceAreaUnscaled_ += area;
-}
-
-inline void Bin::addInstPlacedAreaUnscaled(int64_t area)
-{
-  instPlacedAreaUnscaled_ += area;
+  inst_placed_area_ += area;
 }
 
 inline void Bin::addFillerArea(int64_t area)
 {
-  fillerArea_ += area;
+  filler_area_ += area;
 }
 
 // For the threaded density scatter. The accumulators are integers and each
@@ -692,18 +681,17 @@ inline void Bin::addFillerArea(int64_t area)
 // of integers -- associative and commutative, hence independent of the order
 // threads reach it. Relaxed suffices: we need atomicity, not ordering, and the
 // result is consumed only after the parallel region's implicit barrier.
-// atomic_ref rather than an atomic member so the field stays a plain int64_t:
-// Bin remains trivially copyable for its vector, and the serial path keeps its
-// non-atomic add.
-inline void Bin::atomicAddInstPlacedAreaUnscaled(int64_t area)
+// atomic_ref rather than an atomic member so the field stays a plain int64_t
+// and Bin remains trivially copyable for its vector.
+inline void Bin::atomicAddInstPlacedArea(int64_t area)
 {
-  std::atomic_ref<int64_t> ref(instPlacedAreaUnscaled_);
+  std::atomic_ref<int64_t> ref(inst_placed_area_);
   ref.fetch_add(area, std::memory_order_relaxed);
 }
 
 inline void Bin::atomicAddFillerArea(int64_t area)
 {
-  std::atomic_ref<int64_t> ref(fillerArea_);
+  std::atomic_ref<int64_t> ref(filler_area_);
   ref.fetch_add(area, std::memory_order_relaxed);
 }
 
@@ -745,16 +733,16 @@ class BinGrid
   double getBinSizeX() const { return binSizeX_; }
   double getBinSizeY() const { return binSizeY_; }
 
+  int64_t getOverflowAreaBinormal() const;
   int64_t getOverflowArea() const;
-  int64_t getOverflowAreaUnscaled() const;
 
   // GPU device-resident density path: the per-iteration scatter runs on
   // device, so the host bins are not updated; the device-reduced overflow
   // sums are stored here for the updateNextIter consumers.
-  void setOverflowAreas(int64_t overflow_area, int64_t overflow_area_unscaled)
+  void setOverflowAreas(int64_t overflow_area_binormal, int64_t overflow_area)
   {
-    sumOverflowArea_ = overflow_area;
-    sumOverflowAreaUnscaled_ = overflow_area_unscaled;
+    sum_overflow_area_binormal_ = overflow_area_binormal;
+    sum_overflow_area_ = overflow_area;
   }
 
   // return bins_ index with given gcell
@@ -781,9 +769,13 @@ class BinGrid
   int binCntY_ = 0;
   double binSizeX_ = 0;
   double binSizeY_ = 0;
+  std::vector<int> binLx_;
+  std::vector<int> binUx_;
+  std::vector<int> binLy_;
+  std::vector<int> binUy_;
   float targetDensity_ = 0;
-  int64_t sumOverflowArea_ = 0;
-  int64_t sumOverflowAreaUnscaled_ = 0;
+  int64_t sum_overflow_area_binormal_ = 0;
+  int64_t sum_overflow_area_ = 0;
   bool isSetBinCnt_ = false;
   int num_threads_ = 1;
 };
@@ -962,6 +954,23 @@ class NesterovBaseCommon
   void getAllWireLengthGradientsWA(const std::vector<GCellHandle>& gCells,
                                    std::vector<FloatPoint>& out);
 
+  // Bulk wirelength gradient routine that iterates and accumulates over pins.
+  // Called by CpuWirelengthGradientBackend::getCellGradients. Defined in
+  // nesterovBase.cpp.
+  void getWireLengthGradientsWA(const std::vector<GCellHandle>& gCells,
+                                std::vector<FloatPoint>& out,
+                                float wlCoeffX,
+                                float wlCoeffY);
+
+  void invalidatePinGradients() { pin_grads_valid_ = false; }
+
+  bool needPinGradientsUpdate(float wlCoeffX, float wlCoeffY) const
+  {
+    return !pin_grads_valid_ || pin_grads_.size() != gPinStor_.size()
+           || pin_grads_wl_coeff_x_ != wlCoeffX
+           || pin_grads_wl_coeff_y_ != wlCoeffY;
+  }
+
   // GPU path: run the per-inst gradient gather on device only (no host
   // copy) so the NB-level device scatter can consume it. No-op on the CPU
   // backend. Defined in wirelengthGradient.cpp.
@@ -1122,6 +1131,10 @@ class NesterovBaseCommon
   int new_gcells_count_;
   int deleted_gcells_count_;
   nesterovDbCbk* db_cbk_{nullptr};
+  std::vector<FloatPoint> pin_grads_;
+  bool pin_grads_valid_ = false;
+  float pin_grads_wl_coeff_x_ = 0.0f;
+  float pin_grads_wl_coeff_y_ = 0.0f;
 
   // For power-driven clock leaf nets, grads parallel to gCellStor_
   void updateVirtualClockLeafNetForceWA(float wlCoeffX, float wlCoeffY);
@@ -1161,13 +1174,13 @@ class NesterovBase
     return new_instances_;
   }
 
+  float getSumOverflowBinormal() const { return sum_overflow_binormal_; }
   float getSumOverflow() const { return sum_overflow_; }
-  float getSumOverflowUnscaled() const { return sum_overflow_unscaled_; }
-  // Unscaled overflow of the placement the bins hold now, normalized as
-  // updateNextIter(iter) normalizes it.  Unlike getSumOverflowUnscaled(),
+  // Overflow of the placement the bins hold now, normalized as
+  // updateNextIter(iter) normalizes it.  Unlike getSumOverflow(),
   // this reflects a revert to the snapshot or a change in cell sizes since
   // the last update.
-  float getCurrentSumOverflowUnscaled(int iter) const;
+  float getCurrentSumOverflow(int iter) const;
   float getBaseWireLengthCoef() const { return baseWireLengthCoef_; }
   float getDensityPenalty() const { return densityPenalty_; }
   // HPWL that the last updateNextIter() measured.  A converged region skips
@@ -1190,8 +1203,8 @@ class NesterovBase
   int getBinCntY() const;
   double getBinSizeX() const;
   double getBinSizeY() const;
+  int64_t getOverflowAreaBinormal() const;
   int64_t getOverflowArea() const;
-  int64_t getOverflowAreaUnscaled() const;
 
   std::vector<Bin>& getBins();
   const std::vector<Bin>& getBinsConst() const { return bg_.getBinsConst(); };
@@ -1223,8 +1236,8 @@ class NesterovBase
   // This is mainly used for NesterovLoop
   int64_t getNesterovInstsArea() const;
   int64_t getInflationArea() const;
-  int64_t getStdInstArea() const { return this->stdInstsArea_; }
-  int64_t getMacroInstArea() const { return this->macroInstsArea_; }
+  int64_t getStdInstArea() const { return std_insts_area_; }
+  int64_t getMacroInstArea() const { return macro_insts_area_; }
 
   // sum phi and target density
   // used in NesterovPlace
@@ -1256,9 +1269,6 @@ class NesterovBase
 
   float getDensityCoordiLayoutInsideX(const GCell* gCell, float cx) const;
   float getDensityCoordiLayoutInsideY(const GCell* gCell, float cy) const;
-
-  // FloatPoint getRegionGradient(const GCell* gCell, FloatPoint nextLocation)
-  // const;
 
   // for preconditioner
   FloatPoint getDensityPreconditioner(const GCell* gCell) const;
@@ -1489,8 +1499,8 @@ class NesterovBase
   int64_t totalFillerArea_ = 0;
   int64_t initial_filler_area_ = 0;
 
-  int64_t stdInstsArea_ = 0;
-  int64_t macroInstsArea_ = 0;
+  int64_t std_insts_area_ = 0;
+  int64_t macro_insts_area_ = 0;
 
   [[noreturn]] void reportFillerGCellIndexOutOfBounds(size_t index) const;
   std::vector<GCell> fillerStor_;
@@ -1606,9 +1616,9 @@ class NesterovBase
   float baseWireLengthCoef_ = 0;
 
   // phi is described in ePlace paper.
+  float sum_overflow_binormal_ = 0;
   float sum_overflow_ = 0;
-  float sum_overflow_unscaled_ = 0;
-  float prev_reported_overflow_unscaled_ = 0;
+  float prev_reported_overflow_ = 0;
   // Set by revertToSnapshot(): the overflow above was measured on the
   // placement the revert discarded. Cleared by updateNextIter(), where the
   // main loop measures it again.
@@ -1729,7 +1739,7 @@ inline FloatPoint NesterovBase::getDensityGradient(const GCell* gCell) const
 
   const int bin_cnt_x = bg_.getBinCntX();
   const auto& bins = bg_.getBinsConst();
-  const float scale = gCell->getDensityScale();
+  const float scale = gCell->getSmoothingScale();
 
   for (int i = pairX.first; i < pairX.second; i++) {
     for (int j = pairY.first; j < pairY.second; j++) {
