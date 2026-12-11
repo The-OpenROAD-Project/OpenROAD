@@ -186,7 +186,11 @@ int64_t LatencyBalancer::computeWireLumpedDelay(
 
 void LatencyBalancer::findLeafBuilders(TreeBuilder* builder)
 {
-  if (builder->isLeafTree()) {
+  // A leaf register tree is balanced as one sink at its sinks' average
+  // arrival. A macro tree never is: averaged, a macro clocked late would be
+  // paid for by one clocked early, so the graph descends to each macro and
+  // balances it on its own clock pin arrival and insertion delay.
+  if (builder->isLeafTree() && builder->getTreeType() != TreeType::MacroTree) {
     std::string topBufferName = builder->getTopBufferName();
     inst2builder_[topBufferName] = builder;
   }

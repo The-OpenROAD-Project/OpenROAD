@@ -137,25 +137,26 @@
 [INFO CTS-0102]  Path depth 17 - 19
 [INFO CTS-0207]  Dummy loads inserted 40
 [INFO CTS-0033] Balancing latency for clock clk
-[INFO CTS-0036]  inserted 0 delay buffers
+[INFO CTS-0036]  inserted 92 delay buffers
+[INFO CTS-0037] Total number of delay buffers: 92
 Total number of Clock Roots: 2.
 Total number of Buffers Inserted: 941.
 Total number of Clock Subnets: 941.
 Total number of Sinks: 2475.
 Cells used:
-  BUF_X4: 942
+  BUF_X4: 1034
 Dummys used:
   BUF_X4: 30
   INV_X8: 10
 [INFO RSZ-0058] Using max wire length 693um.
-[INFO RSZ-0047] Found 77 long wires.
-[INFO RSZ-0048] Inserted 101 buffers in 77 nets.
+[INFO RSZ-0047] Found 71 long wires.
+[INFO RSZ-0048] Inserted 95 buffers in 71 nets.
 Clock clk
-   1.16 source latency inst_5_0/clk ^
-  -1.26 target latency inst_6_0/clk ^
+   1.30 source latency inst_7_10/clk ^
+  -1.24 target latency inst_8_10/clk ^
    0.00 CRPR
 --------------
-  -0.09 setup skew
+   0.06 setup skew
 
 Startpoint: inst_1_1 (rising edge-triggered flip-flop clocked by clk)
 Endpoint: inst_0_1 (rising edge-triggered flip-flop clocked by clk)
@@ -174,31 +175,36 @@ Path Type: max
    0.06    0.28 ^ wire4/Z (BUF_X32)
    0.06    0.34 ^ wire3/Z (BUF_X32)
    0.06    0.40 ^ wire2/Z (BUF_X32)
-   0.06    0.47 ^ clkbuf_0_clk/Z (BUF_X4)
-   0.03    0.50 ^ clkbuf_1_0_0_clk/Z (BUF_X4)
-   0.03    0.54 ^ clkbuf_1_0_1_clk/Z (BUF_X4)
-   0.03    0.57 ^ clkbuf_1_0_2_clk/Z (BUF_X4)
-   0.03    0.61 ^ clkbuf_1_0_3_clk/Z (BUF_X4)
-   0.03    0.64 ^ clkbuf_1_0_4_clk/Z (BUF_X4)
-   0.03    0.67 ^ clkbuf_2_0_0_clk/Z (BUF_X4)
-   0.03    0.70 ^ clkbuf_2_0_1_clk/Z (BUF_X4)
-   0.03    0.73 ^ clkbuf_2_0_2_clk/Z (BUF_X4)
-   0.03    0.77 ^ clkbuf_2_0_3_clk/Z (BUF_X4)
-   0.04    0.80 ^ clkbuf_2_0_4_clk/Z (BUF_X4)
-   0.03    0.84 ^ clkbuf_3_0_0_clk/Z (BUF_X4)
-   0.03    0.87 ^ clkbuf_3_0_1_clk/Z (BUF_X4)
-   0.03    0.91 ^ clkbuf_3_0_2_clk/Z (BUF_X4)
-   0.03    0.94 ^ clkbuf_4_0_0_clk/Z (BUF_X4)
-   0.03    0.97 ^ clkbuf_4_0_1_clk/Z (BUF_X4)
-   0.03    1.01 ^ clkbuf_4_0_2_clk/Z (BUF_X4)
-   0.03    1.04 ^ clkbuf_5_0_0_clk/Z (BUF_X4)
-   0.03    1.07 ^ clkbuf_6_0_0_clk/Z (BUF_X4)
-   0.05    1.12 ^ clkbuf_6_0_1_clk/Z (BUF_X4)
-   0.04    1.16 ^ clkbuf_leaf_1_clk/Z (BUF_X4)
-   0.00    1.16 ^ inst_1_1/clk (array_tile)
-   0.21    1.37 ^ inst_1_1/w_out (array_tile)
-   0.00    1.37 ^ inst_0_1/e_in (array_tile)
-           1.37   data arrival time
+   0.06    0.46 ^ clkbuf_0_clk/Z (BUF_X4)
+   0.03    0.49 ^ delaybuf_91_clk/Z (BUF_X4)
+   0.03    0.52 ^ clkbuf_1_0_0_clk/Z (BUF_X4)
+   0.03    0.55 ^ clkbuf_1_0_1_clk/Z (BUF_X4)
+   0.03    0.59 ^ clkbuf_1_0_2_clk/Z (BUF_X4)
+   0.03    0.62 ^ clkbuf_1_0_3_clk/Z (BUF_X4)
+   0.03    0.65 ^ clkbuf_1_0_4_clk/Z (BUF_X4)
+   0.03    0.68 ^ clkbuf_2_0_0_clk/Z (BUF_X4)
+   0.03    0.72 ^ clkbuf_2_0_1_clk/Z (BUF_X4)
+   0.03    0.75 ^ clkbuf_2_0_2_clk/Z (BUF_X4)
+   0.03    0.79 ^ clkbuf_2_0_3_clk/Z (BUF_X4)
+   0.03    0.82 ^ clkbuf_2_0_4_clk/Z (BUF_X4)
+   0.02    0.84 ^ delaybuf_84_clk/Z (BUF_X4)
+   0.02    0.86 ^ delaybuf_85_clk/Z (BUF_X4)
+   0.02    0.88 ^ delaybuf_86_clk/Z (BUF_X4)
+   0.02    0.90 ^ delaybuf_87_clk/Z (BUF_X4)
+   0.03    0.93 ^ clkbuf_3_0_0_clk/Z (BUF_X4)
+   0.03    0.96 ^ clkbuf_3_0_1_clk/Z (BUF_X4)
+   0.03    1.00 ^ clkbuf_3_0_2_clk/Z (BUF_X4)
+   0.03    1.03 ^ clkbuf_4_0_0_clk/Z (BUF_X4)
+   0.03    1.06 ^ clkbuf_4_0_1_clk/Z (BUF_X4)
+   0.03    1.10 ^ clkbuf_4_0_2_clk/Z (BUF_X4)
+   0.03    1.13 ^ clkbuf_5_0_0_clk/Z (BUF_X4)
+   0.03    1.16 ^ clkbuf_6_0_0_clk/Z (BUF_X4)
+   0.05    1.21 ^ clkbuf_6_0_1_clk/Z (BUF_X4)
+   0.04    1.24 ^ clkbuf_leaf_1_clk/Z (BUF_X4)
+   0.00    1.24 ^ inst_1_1/clk (array_tile)
+   0.21    1.46 ^ inst_1_1/w_out (array_tile)
+   0.00    1.46 ^ inst_0_1/e_in (array_tile)
+           1.46   data arrival time
 
    5.00    5.00   clock clk (rise edge)
    0.00    5.00   clock source latency
@@ -210,40 +216,45 @@ Path Type: max
    0.06    5.28 ^ wire4/Z (BUF_X32)
    0.06    5.34 ^ wire3/Z (BUF_X32)
    0.06    5.40 ^ wire2/Z (BUF_X32)
-   0.06    5.47 ^ clkbuf_0_clk/Z (BUF_X4)
-   0.03    5.50 ^ clkbuf_1_0_0_clk/Z (BUF_X4)
-   0.03    5.54 ^ clkbuf_1_0_1_clk/Z (BUF_X4)
-   0.03    5.57 ^ clkbuf_1_0_2_clk/Z (BUF_X4)
-   0.03    5.61 ^ clkbuf_1_0_3_clk/Z (BUF_X4)
-   0.03    5.64 ^ clkbuf_1_0_4_clk/Z (BUF_X4)
-   0.03    5.67 ^ clkbuf_2_0_0_clk/Z (BUF_X4)
-   0.03    5.70 ^ clkbuf_2_0_1_clk/Z (BUF_X4)
-   0.03    5.73 ^ clkbuf_2_0_2_clk/Z (BUF_X4)
-   0.03    5.77 ^ clkbuf_2_0_3_clk/Z (BUF_X4)
-   0.04    5.80 ^ clkbuf_2_0_4_clk/Z (BUF_X4)
-   0.03    5.84 ^ clkbuf_3_0_0_clk/Z (BUF_X4)
-   0.03    5.87 ^ clkbuf_3_0_1_clk/Z (BUF_X4)
-   0.03    5.91 ^ clkbuf_3_0_2_clk/Z (BUF_X4)
-   0.03    5.94 ^ clkbuf_4_0_0_clk/Z (BUF_X4)
-   0.03    5.97 ^ clkbuf_4_0_1_clk/Z (BUF_X4)
-   0.03    6.01 ^ clkbuf_4_0_2_clk/Z (BUF_X4)
-   0.03    6.04 ^ clkbuf_5_0_0_clk/Z (BUF_X4)
-   0.03    6.07 ^ clkbuf_6_0_0_clk/Z (BUF_X4)
-   0.05    6.12 ^ clkbuf_6_0_1_clk/Z (BUF_X4)
-   0.05    6.16 ^ clkbuf_leaf_0_clk/Z (BUF_X4)
-   0.00    6.16 ^ inst_0_1/clk (array_tile)
-   0.00    6.16   clock reconvergence pessimism
-  -0.05    6.11   library setup time
-           6.11   data required time
+   0.06    5.46 ^ clkbuf_0_clk/Z (BUF_X4)
+   0.03    5.49 ^ delaybuf_91_clk/Z (BUF_X4)
+   0.03    5.52 ^ clkbuf_1_0_0_clk/Z (BUF_X4)
+   0.03    5.55 ^ clkbuf_1_0_1_clk/Z (BUF_X4)
+   0.03    5.59 ^ clkbuf_1_0_2_clk/Z (BUF_X4)
+   0.03    5.62 ^ clkbuf_1_0_3_clk/Z (BUF_X4)
+   0.03    5.65 ^ clkbuf_1_0_4_clk/Z (BUF_X4)
+   0.03    5.68 ^ clkbuf_2_0_0_clk/Z (BUF_X4)
+   0.03    5.72 ^ clkbuf_2_0_1_clk/Z (BUF_X4)
+   0.03    5.75 ^ clkbuf_2_0_2_clk/Z (BUF_X4)
+   0.03    5.79 ^ clkbuf_2_0_3_clk/Z (BUF_X4)
+   0.03    5.82 ^ clkbuf_2_0_4_clk/Z (BUF_X4)
+   0.02    5.84 ^ delaybuf_84_clk/Z (BUF_X4)
+   0.02    5.86 ^ delaybuf_85_clk/Z (BUF_X4)
+   0.02    5.88 ^ delaybuf_86_clk/Z (BUF_X4)
+   0.02    5.90 ^ delaybuf_87_clk/Z (BUF_X4)
+   0.03    5.93 ^ clkbuf_3_0_0_clk/Z (BUF_X4)
+   0.03    5.96 ^ clkbuf_3_0_1_clk/Z (BUF_X4)
+   0.03    6.00 ^ clkbuf_3_0_2_clk/Z (BUF_X4)
+   0.03    6.03 ^ clkbuf_4_0_0_clk/Z (BUF_X4)
+   0.03    6.06 ^ clkbuf_4_0_1_clk/Z (BUF_X4)
+   0.03    6.10 ^ clkbuf_4_0_2_clk/Z (BUF_X4)
+   0.03    6.13 ^ clkbuf_5_0_0_clk/Z (BUF_X4)
+   0.03    6.16 ^ clkbuf_6_0_0_clk/Z (BUF_X4)
+   0.05    6.21 ^ clkbuf_6_0_1_clk/Z (BUF_X4)
+   0.05    6.25 ^ clkbuf_leaf_0_clk/Z (BUF_X4)
+   0.00    6.25 ^ inst_0_1/clk (array_tile)
+   0.00    6.25   clock reconvergence pessimism
+  -0.05    6.20   library setup time
+           6.20   data required time
 ---------------------------------------------------------
-           6.11   data required time
-          -1.37   data arrival time
+           6.20   data required time
+          -1.46   data arrival time
 ---------------------------------------------------------
            4.74   slack (MET)
 
 
 Startpoint: inst_2_1 (rising edge-triggered flip-flop clocked by clk)
-Endpoint: inst_3_1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: inst_1_1 (rising edge-triggered flip-flop clocked by clk)
 Path Group: clk
 Path Type: max
 
@@ -259,32 +270,38 @@ Path Type: max
    0.06    0.28 ^ wire4/Z (BUF_X32)
    0.06    0.34 ^ wire3/Z (BUF_X32)
    0.06    0.40 ^ wire2/Z (BUF_X32)
-   0.06    0.47 ^ clkbuf_0_clk/Z (BUF_X4)
-   0.03    0.50 ^ clkbuf_1_0_0_clk/Z (BUF_X4)
-   0.03    0.54 ^ clkbuf_1_0_1_clk/Z (BUF_X4)
-   0.03    0.57 ^ clkbuf_1_0_2_clk/Z (BUF_X4)
-   0.03    0.61 ^ clkbuf_1_0_3_clk/Z (BUF_X4)
-   0.03    0.64 ^ clkbuf_1_0_4_clk/Z (BUF_X4)
-   0.03    0.67 ^ clkbuf_2_0_0_clk/Z (BUF_X4)
-   0.03    0.70 ^ clkbuf_2_0_1_clk/Z (BUF_X4)
-   0.03    0.73 ^ clkbuf_2_0_2_clk/Z (BUF_X4)
-   0.03    0.77 ^ clkbuf_2_0_3_clk/Z (BUF_X4)
-   0.04    0.80 ^ clkbuf_2_0_4_clk/Z (BUF_X4)
-   0.03    0.84 ^ clkbuf_3_0_0_clk/Z (BUF_X4)
-   0.03    0.87 ^ clkbuf_3_0_1_clk/Z (BUF_X4)
-   0.03    0.91 ^ clkbuf_3_0_2_clk/Z (BUF_X4)
-   0.03    0.94 ^ clkbuf_4_0_0_clk/Z (BUF_X4)
-   0.03    0.97 ^ clkbuf_4_0_1_clk/Z (BUF_X4)
-   0.03    1.01 ^ clkbuf_4_0_2_clk/Z (BUF_X4)
-   0.03    1.04 ^ clkbuf_5_1_0_clk/Z (BUF_X4)
-   0.03    1.07 ^ clkbuf_6_2_0_clk/Z (BUF_X4)
-   0.04    1.11 ^ clkbuf_6_2_1_clk/Z (BUF_X4)
-   0.04    1.15 ^ max_length11/Z (BUF_X8)
-   0.02    1.16 ^ clkbuf_leaf_222_clk/Z (BUF_X4)
-   0.00    1.16 ^ inst_2_1/clk (array_tile)
-   0.21    1.38 ^ inst_2_1/e_out (array_tile)
-   0.00    1.38 ^ inst_3_1/w_in (array_tile)
-           1.38   data arrival time
+   0.06    0.46 ^ clkbuf_0_clk/Z (BUF_X4)
+   0.03    0.49 ^ delaybuf_91_clk/Z (BUF_X4)
+   0.03    0.52 ^ clkbuf_1_0_0_clk/Z (BUF_X4)
+   0.03    0.55 ^ clkbuf_1_0_1_clk/Z (BUF_X4)
+   0.03    0.59 ^ clkbuf_1_0_2_clk/Z (BUF_X4)
+   0.03    0.62 ^ clkbuf_1_0_3_clk/Z (BUF_X4)
+   0.03    0.65 ^ clkbuf_1_0_4_clk/Z (BUF_X4)
+   0.03    0.68 ^ clkbuf_2_0_0_clk/Z (BUF_X4)
+   0.03    0.72 ^ clkbuf_2_0_1_clk/Z (BUF_X4)
+   0.03    0.75 ^ clkbuf_2_0_2_clk/Z (BUF_X4)
+   0.03    0.79 ^ clkbuf_2_0_3_clk/Z (BUF_X4)
+   0.03    0.82 ^ clkbuf_2_0_4_clk/Z (BUF_X4)
+   0.02    0.84 ^ delaybuf_84_clk/Z (BUF_X4)
+   0.02    0.86 ^ delaybuf_85_clk/Z (BUF_X4)
+   0.02    0.88 ^ delaybuf_86_clk/Z (BUF_X4)
+   0.02    0.90 ^ delaybuf_87_clk/Z (BUF_X4)
+   0.03    0.93 ^ clkbuf_3_0_0_clk/Z (BUF_X4)
+   0.03    0.96 ^ clkbuf_3_0_1_clk/Z (BUF_X4)
+   0.03    1.00 ^ clkbuf_3_0_2_clk/Z (BUF_X4)
+   0.03    1.03 ^ clkbuf_4_0_0_clk/Z (BUF_X4)
+   0.03    1.06 ^ clkbuf_4_0_1_clk/Z (BUF_X4)
+   0.03    1.10 ^ clkbuf_4_0_2_clk/Z (BUF_X4)
+   0.02    1.12 ^ delaybuf_83_clk/Z (BUF_X4)
+   0.03    1.14 ^ clkbuf_5_1_0_clk/Z (BUF_X4)
+   0.03    1.18 ^ clkbuf_6_2_0_clk/Z (BUF_X4)
+   0.04    1.22 ^ clkbuf_6_2_1_clk/Z (BUF_X4)
+   0.04    1.26 ^ max_length11/Z (BUF_X8)
+   0.02    1.27 ^ clkbuf_leaf_222_clk/Z (BUF_X4)
+   0.00    1.27 ^ inst_2_1/clk (array_tile)
+   0.21    1.49 ^ inst_2_1/w_out (array_tile)
+   0.00    1.49 ^ inst_1_1/e_in (array_tile)
+           1.49   data arrival time
 
    5.00    5.00   clock clk (rise edge)
    0.00    5.00   clock source latency
@@ -296,35 +313,40 @@ Path Type: max
    0.06    5.28 ^ wire4/Z (BUF_X32)
    0.06    5.34 ^ wire3/Z (BUF_X32)
    0.06    5.40 ^ wire2/Z (BUF_X32)
-   0.06    5.47 ^ clkbuf_0_clk/Z (BUF_X4)
-   0.03    5.50 ^ clkbuf_1_0_0_clk/Z (BUF_X4)
-   0.03    5.54 ^ clkbuf_1_0_1_clk/Z (BUF_X4)
-   0.03    5.57 ^ clkbuf_1_0_2_clk/Z (BUF_X4)
-   0.03    5.61 ^ clkbuf_1_0_3_clk/Z (BUF_X4)
-   0.03    5.64 ^ clkbuf_1_0_4_clk/Z (BUF_X4)
-   0.03    5.67 ^ clkbuf_2_0_0_clk/Z (BUF_X4)
-   0.03    5.70 ^ clkbuf_2_0_1_clk/Z (BUF_X4)
-   0.03    5.73 ^ clkbuf_2_0_2_clk/Z (BUF_X4)
-   0.03    5.77 ^ clkbuf_2_0_3_clk/Z (BUF_X4)
-   0.04    5.80 ^ clkbuf_2_0_4_clk/Z (BUF_X4)
-   0.03    5.84 ^ clkbuf_3_0_0_clk/Z (BUF_X4)
-   0.03    5.87 ^ clkbuf_3_0_1_clk/Z (BUF_X4)
-   0.03    5.91 ^ clkbuf_3_0_2_clk/Z (BUF_X4)
-   0.03    5.94 ^ clkbuf_4_0_0_clk/Z (BUF_X4)
-   0.03    5.97 ^ clkbuf_4_0_1_clk/Z (BUF_X4)
-   0.03    6.01 ^ clkbuf_4_0_2_clk/Z (BUF_X4)
-   0.03    6.04 ^ clkbuf_5_1_0_clk/Z (BUF_X4)
-   0.03    6.07 ^ clkbuf_6_2_0_clk/Z (BUF_X4)
-   0.04    6.11 ^ clkbuf_6_2_1_clk/Z (BUF_X4)
-   0.03    6.14 ^ clkbuf_leaf_219_clk/Z (BUF_X4)
-   0.00    6.14 ^ inst_3_1/clk (array_tile)
-   0.00    6.14   clock reconvergence pessimism
-  -0.05    6.09   library setup time
-           6.09   data required time
+   0.06    5.46 ^ clkbuf_0_clk/Z (BUF_X4)
+   0.03    5.49 ^ delaybuf_91_clk/Z (BUF_X4)
+   0.03    5.52 ^ clkbuf_1_0_0_clk/Z (BUF_X4)
+   0.03    5.55 ^ clkbuf_1_0_1_clk/Z (BUF_X4)
+   0.03    5.59 ^ clkbuf_1_0_2_clk/Z (BUF_X4)
+   0.03    5.62 ^ clkbuf_1_0_3_clk/Z (BUF_X4)
+   0.03    5.65 ^ clkbuf_1_0_4_clk/Z (BUF_X4)
+   0.03    5.68 ^ clkbuf_2_0_0_clk/Z (BUF_X4)
+   0.03    5.72 ^ clkbuf_2_0_1_clk/Z (BUF_X4)
+   0.03    5.75 ^ clkbuf_2_0_2_clk/Z (BUF_X4)
+   0.03    5.79 ^ clkbuf_2_0_3_clk/Z (BUF_X4)
+   0.03    5.82 ^ clkbuf_2_0_4_clk/Z (BUF_X4)
+   0.02    5.84 ^ delaybuf_84_clk/Z (BUF_X4)
+   0.02    5.86 ^ delaybuf_85_clk/Z (BUF_X4)
+   0.02    5.88 ^ delaybuf_86_clk/Z (BUF_X4)
+   0.02    5.90 ^ delaybuf_87_clk/Z (BUF_X4)
+   0.03    5.93 ^ clkbuf_3_0_0_clk/Z (BUF_X4)
+   0.03    5.96 ^ clkbuf_3_0_1_clk/Z (BUF_X4)
+   0.03    6.00 ^ clkbuf_3_0_2_clk/Z (BUF_X4)
+   0.03    6.03 ^ clkbuf_4_0_0_clk/Z (BUF_X4)
+   0.03    6.06 ^ clkbuf_4_0_1_clk/Z (BUF_X4)
+   0.03    6.10 ^ clkbuf_4_0_2_clk/Z (BUF_X4)
+   0.03    6.13 ^ clkbuf_5_0_0_clk/Z (BUF_X4)
+   0.03    6.16 ^ clkbuf_6_0_0_clk/Z (BUF_X4)
+   0.05    6.21 ^ clkbuf_6_0_1_clk/Z (BUF_X4)
+   0.04    6.24 ^ clkbuf_leaf_1_clk/Z (BUF_X4)
+   0.00    6.24 ^ inst_1_1/clk (array_tile)
+   0.00    6.24   clock reconvergence pessimism
+  -0.05    6.19   library setup time
+           6.19   data required time
 ---------------------------------------------------------
-           6.09   data required time
-          -1.38   data arrival time
+           6.19   data required time
+          -1.49   data arrival time
 ---------------------------------------------------------
-           4.72   slack (MET)
+           4.71   slack (MET)
 
 

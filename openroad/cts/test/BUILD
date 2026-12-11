@@ -68,6 +68,7 @@ PASSFAIL_TESTS = [
     "dont_touch_skipped_net",
     "dont_touch_timing_buffer",
     "hier_dummy_load",
+    "macro_balance",
     "macro_skew",
 ]
 
@@ -227,6 +228,14 @@ filegroup(
                 "cts-helpers.tcl",
                 "Nangate45/Nangate45_lvt.lef",
                 "Nangate45/Nangate45_lvt.lib",
+            ],
+            "macro_balance": [
+                "array_tile_ins_delay.lef",
+                "array_tile_ins_delay.lib",
+                "array_tile_slow.lef",
+                "array_tile_slow.lib",
+                "macro_skew.def",
+                "macro_skew_big.lef",
             ],
             "macro_skew": [
                 "array_tile_ins_delay.lef",

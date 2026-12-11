@@ -136,14 +136,15 @@
 [INFO CTS-0102]  Path depth 17 - 19
 [INFO CTS-0207]  Dummy loads inserted 40
 [INFO CTS-0033] Balancing latency for clock clk
-[INFO CTS-0036]  inserted 0 delay buffers
+[INFO CTS-0036]  inserted 75 delay buffers
+[INFO CTS-0037] Total number of delay buffers: 75
 [INFO RSZ-0058] Using max wire length 693um.
-[INFO RSZ-0047] Found 73 long wires.
-[INFO RSZ-0048] Inserted 100 buffers in 73 nets.
+[INFO RSZ-0047] Found 72 long wires.
+[INFO RSZ-0048] Inserted 99 buffers in 72 nets.
 Clock clk
-   1.16 source latency inst_5_0/clk ^
-  -1.25 target latency inst_6_0/clk ^
+   1.28 source latency inst_3_7/clk ^
+  -1.21 target latency inst_5_7/clk ^
    0.00 CRPR
 --------------
-  -0.09 setup skew
+   0.07 setup skew
 
