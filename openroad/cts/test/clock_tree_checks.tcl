@@ -56,3 +56,29 @@ proc unclocked_count { iterms port } {
   }
   return $unclocked
 }
+
+# The number of buffers report_cts says CTS inserted.
+proc cts_buffer_count { } {
+  tee -quiet -variable report { report_cts }
+  if { ![regexp {Total number of Buffers Inserted: (\d+)} $report -> count] } {
+    error "report_cts reports no buffer count"
+  }
+  return $count
+}
+
+# The min and max latency of clock, rise to rise, from its source to its
+# sinks, in ns.
+proc clock_latency_range { clock } {
+  tee -quiet -variable report [list report_clock_latency -clocks $clock]
+  if {
+    ![regexp {\n\s*(-?[0-9.]+)\s+(-?[0-9.]+) latency\n} $report -> min max]
+  } {
+    error "report_clock_latency reports no latency for $clock"
+  }
+  return [list $min $max]
+}
+
+# Whether value lies within [low, high].
+proc within { value low high } {
+  return [expr { $low <= $value && $value <= $high }]
+}

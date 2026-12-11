@@ -153,17 +153,26 @@ report_checks -through inst_1_1/clk -format full_clock_expanded
 report_checks -through inst_2_1/clk -format full_clock_expanded
 
 # Every register and every tile's clock pin is driven from the clk port
-# through the tree CTS built, and the tree is balanced.
+# through the tree CTS built, and the tree is balanced. The skew, buffer
+# count and insertion latency bounds lie about 10% around what CTS builds,
+# so a QoR regression fails here.
 check "every tile is clocked from clk" \
   { unclocked_count [clock_pins $block inst_* clk] clk } 0
 check "every flop is clocked from clk" \
   { unclocked_count [clock_pins $block dff_* CK] clk } 0
 check "the clk port drives the tree's root, not the sinks" \
   { llength [[$block findNet clk] getITerms] } 1
-check "the clock skew is within 5% of the 5 ns period" \
-  { expr { abs([sta::worst_clock_skew -setup]) < 0.25 } } 1
-check "with the tiles' own clock tree, the skew is within 5% of the period" \
-  { expr { abs([sta::worst_clock_skew -setup -include_internal_latency]) < 0.25 } } \
+check "the clock skew is under 0.15 ns" \
+  { expr { abs([sta::worst_clock_skew -setup]) < 0.15 } } 1
+check "CTS inserts 810 to 1000 buffers" \
+  { within [cts_buffer_count] 810 1000 } 1
+lassign [clock_latency_range clk] min_latency max_latency
+check "the nearest sink's insertion latency is 1.0 to 1.3 ns" \
+  { within $min_latency 1.0 1.3 } 1
+check "the farthest sink's insertion latency is 1.25 to 1.55 ns" \
+  { within $max_latency 1.25 1.55 } 1
+check "with the tiles' own clock tree, the skew is under 0.15 ns" \
+  { expr { abs([sta::worst_clock_skew -setup -include_internal_latency]) < 0.15 } } \
   1
 
 exit_summary

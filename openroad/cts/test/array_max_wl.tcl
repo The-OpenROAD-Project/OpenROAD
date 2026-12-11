@@ -154,15 +154,24 @@ report_checks -through inst_1_1/clk -format full_clock_expanded
 report_checks -through inst_2_1/clk -format full_clock_expanded
 
 # Every register and every tile's clock pin is driven from the clk port
-# through the tree CTS built, and the tree is balanced.
+# through the tree CTS built, and the tree is balanced. The skew, buffer
+# count and insertion latency bounds lie about 10% around what CTS builds,
+# so a QoR regression fails here.
 check "every tile is clocked from clk" \
   { unclocked_count [clock_pins $block inst_* clk] clk } 0
 check "every flop is clocked from clk" \
   { unclocked_count [clock_pins $block dff_* CK] clk } 0
 check "the clk port drives the tree's root, not the sinks" \
   { llength [[$block findNet clk] getITerms] } 1
-check "the clock skew is within 5% of the 5 ns period" \
-  { expr { abs([sta::worst_clock_skew -setup]) < 0.25 } } 1
+check "the clock skew is under 0.15 ns" \
+  { expr { abs([sta::worst_clock_skew -setup]) < 0.15 } } 1
+check "CTS inserts 1070 to 1310 buffers" \
+  { within [cts_buffer_count] 1070 1310 } 1
+lassign [clock_latency_range clk] min_latency max_latency
+check "the nearest sink's insertion latency is 1.25 to 1.5 ns" \
+  { within $min_latency 1.25 1.5 } 1
+check "the farthest sink's insertion latency is 1.5 to 1.8 ns" \
+  { within $max_latency 1.5 1.8 } 1
 
 # The H-tree stops subdividing once its sink regions are shorter than the
 # longest wire the resizer allows.
