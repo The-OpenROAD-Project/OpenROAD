@@ -1410,12 +1410,16 @@ ScalarAccum KokkosPrimalDualState<ExecSpace>::accumCapErc(
       KOKKOS_LAMBDA(const int32_t d, ScalarAccum& a) {
         const int32_t sidx = d_s(d);
         const int32_t n = d_n(d);
-        const int32_t c0 = cand_off(sidx);
-        const int32_t k_cnt = cand_off(sidx + 1) - c0;
         const int32_t moff = d_moff(d);
         float max_c = 0.0f;
-        for (int32_t k = 0; k < k_cnt; ++k) {
-          max_c += w(c0 + k) * d_mcap(moff + k);
+        if (sidx >= 0) {
+          const int32_t c0 = cand_off(sidx);
+          const int32_t k_cnt = cand_off(sidx + 1) - c0;
+          for (int32_t k = 0; k < k_cnt; ++k) {
+            max_c += w(c0 + k) * d_mcap(moff + k);
+          }
+        } else {
+          max_c = d_mcap(moff);
         }
         const float cr = ncap_r(n);
         const float cf = ncap_f(n);

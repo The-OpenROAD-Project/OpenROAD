@@ -13,7 +13,6 @@
 #include "PrimalDualGraph.hh"
 #include "PrimalDualGraphBuilder.hh"
 #include "PrimalDualSolver.hh"
-#include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
 #include "est/EstimateParasitics.h"
 #include "rsz/Resizer.hh"
@@ -22,7 +21,6 @@
 #include "sta/LibertyClass.hh"
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
-#include "sta/Sta.hh"
 #include "utl/Logger.h"
 
 namespace rsz {
@@ -203,6 +201,7 @@ void PrimalDualPolicy::iterate()
     resizer_.journalEnd();
   } else {
     resizer_.journalRestore();
+    resizer_.recountDesignAreaAfterUndo();
     if (replaced > 0) {
       logger_->info(
           RSZ,

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "sta/Liberty.hh"
+#include "sta/LibertyClass.hh"
 #include "sta/MinMax.hh"
 #include "sta/Scene.hh"
 #include "sta/TableModel.hh"

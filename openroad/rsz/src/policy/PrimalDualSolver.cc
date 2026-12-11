@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <initializer_list>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -164,7 +165,7 @@ void repairDiscreteCapViolations(
         const float mc = host.drv_cand_maxcap[host.drv_maxcap_off[d] + cur_k];
         if (mc > 0.0f && load > cfg.cap_guard * mc) {
           violated = true;
-          cur_excess = std::max(cur_excess, std::max(0.0f, load - mc));
+          cur_excess = std::max({cur_excess, 0.0f, load - mc});
         }
       }
       if (!violated) {
@@ -186,7 +187,7 @@ void repairDiscreteCapViolations(
           const float mc = host.drv_cand_maxcap[host.drv_maxcap_off[d] + k];
           if (mc > 0.0f && load > cfg.cap_guard * mc) {
             all_ok = false;
-            max_excess = std::max(max_excess, std::max(0.0f, load - mc));
+            max_excess = std::max({max_excess, 0.0f, load - mc});
           }
         }
         const float lk = host.cand_leakage[c0 + k];
@@ -201,11 +202,12 @@ void repairDiscreteCapViolations(
           fallback_k = k;
         }
       }
-      const int32_t chosen_k
-          = (best_k >= 0)
-                ? best_k
-                : ((fallback_excess < cur_excess - 1.0e-18f) ? fallback_k
-                                                             : cur_k);
+      int32_t chosen_k = cur_k;
+      if (best_k >= 0) {
+        chosen_k = best_k;
+      } else if (fallback_excess < cur_excess - 1.0e-18f) {
+        chosen_k = fallback_k;
+      }
       if (chosen_k != cur_k) {
         k_work[i] = chosen_k;
         changed = true;
@@ -319,6 +321,18 @@ int runKktDiscretePolish(primal_dual::KokkosPrimalDualState<ExecSpace>& state,
 }
 
 template <typename ExecSpace>
+void resetDualMultipliers(primal_dual::KokkosPrimalDualState<ExecSpace>& state)
+{
+  if (state.num_drv_checks > 0) {
+    Kokkos::deep_copy(ExecSpace(), state.d_mu_cap, 0.0f);
+  }
+  if (state.num_vertices > 0) {
+    Kokkos::deep_copy(ExecSpace(), state.d_mu_slew, 0.0f);
+  }
+  ExecSpace().fence();
+}
+
+template <typename ExecSpace>
 PrimalDualResult solveOnBackend(
     primal_dual::KokkosPrimalDualState<ExecSpace>& state,
     const PrimalDualGraphData& host,
@@ -326,6 +340,7 @@ PrimalDualResult solveOnBackend(
 {
   PrimalDualResult res;
   res.best_k = host.inst_init_k;
+  resetDualMultipliers(state);
   if (host.num_vertices == 0 || host.num_sizable == 0) {
     res.init_metrics = evalDiscreteAssignment(
         state, res.best_k, cfg, primal_dual::RefScales{});
@@ -392,6 +407,7 @@ PrimalDualResult solveOnBackend(
   repairDiscreteCapViolations(state, host, cfg, scales, res.best_k, best_m);
   res.kkt_passes_accepted
       = runKktDiscretePolish(state, host, cfg, scales, res.best_k, best_m);
+  resetDualMultipliers(state);
   res.final_metrics = evalDiscreteAssignment(state, res.best_k, cfg, scales);
 
   int changed = 0;
@@ -549,9 +565,11 @@ PrimalDualMetrics PrimalDualSolver::evaluateDiscrete(
   const primal_dual::RefScales unit_scales;
 #ifdef ENABLE_GPU
   if (impl_->use_gpu) {
+    resetDualMultipliers(*impl_->gpu_state);
     return evalDiscreteAssignment(*impl_->gpu_state, k_idx, cfg, unit_scales);
   }
 #endif
+  resetDualMultipliers(*impl_->cpu_state);
   return evalDiscreteAssignment(*impl_->cpu_state, k_idx, cfg, unit_scales);
 }
 

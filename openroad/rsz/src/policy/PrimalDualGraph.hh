@@ -124,7 +124,9 @@ struct PrimalDualGraphData
   std::vector<float> sink_cand_cap_r;
   std::vector<float> sink_cand_cap_f;
 
-  // Driver max-cap checks (one per sizable output pin driving an active net).
+  // Driver max-cap checks (sizable drivers have drv_sidx >= 0 with K_i
+  // candidate limits; non-sizable drivers driving sizable sinks have
+  // drv_sidx == -1 with a single scalar limit in drv_cand_maxcap).
   std::vector<int32_t> drv_sidx;
   std::vector<int32_t> drv_net;
   std::vector<int32_t> drv_maxcap_off;

@@ -9,6 +9,7 @@
 
 #include <vector>
 
+#include "sta/LibertyClass.hh"
 #include "sta/TableModel.hh"
 
 namespace sta {
