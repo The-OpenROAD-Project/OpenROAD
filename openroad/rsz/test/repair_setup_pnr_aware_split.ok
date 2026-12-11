@@ -65,7 +65,7 @@ worst slack max -0.27
 ------------------------------------------------------------------------------------------------------------------------------
 [INFO RSZ-0045] Inserted 1 buffers, 1 to split loads.
 [WARNING RSZ-0062] Unable to repair all setup violations.
-worst slack max -0.28
+worst slack max -0.27
 pnr_aware siting: 13 sited, 0 kept as costed, 13 moved, 0 declined; displacement mean 12071 max 18125 dbu
 pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.539 over 13 new cells (0 at the floor, 0 at the cap, 0 with no loads), 0.000 over 0 upsizes (0 at the floor, 0 at the cap)
 pnr_aware stacked sites: 13 moved within their GCell, 0 left stacked with the GCell full

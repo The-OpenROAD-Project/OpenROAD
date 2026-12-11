@@ -77,8 +77,8 @@ worst slack max -0.27
 [INFO RSZ-0049] Cloned 2 instances.
 [WARNING RSZ-0062] Unable to repair all setup violations.
 worst slack max -0.20
-pnr_aware siting: 16947 sited, 5043 kept as costed, 11904 moved, 23025 declined; displacement mean 13921 max 35180 dbu
-pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.615 over 39972 new cells (14992 at the floor, 5098 at the cap, 0 with no loads), 0.620 over 583 upsizes (58 at the floor, 3 at the cap)
+pnr_aware siting: 16947 sited, 5043 kept as costed, 11904 moved, 23026 declined; displacement mean 13921 max 35180 dbu
+pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.615 over 39973 new cells (14992 at the floor, 5098 at the cap, 0 with no loads), 0.620 over 583 upsizes (58 at the floor, 3 at the cap)
 pnr_aware stacked sites: 3635 moved within their GCell, 6716 left stacked with the GCell full
 pnr_aware upsizes: 74 accepted, 354 declined for congestion, 155 declined for room
 clone9     net _240_      at   48.45   56.00  congestion 0.40  clear
