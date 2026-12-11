@@ -197,8 +197,8 @@ pixels; larger requests are clamped automatically.
 
 With no Qt window open, `-web` draws what the `gui::set_display_controls`
 calls have chosen, with the same paths and defaults as the Qt display controls,
-and over it the selection and highlight groups from `select`, as the Qt GUI
-does. That is how one script, such as ORFS's `save_images.tcl`, can save the
+and over it the registered renderers (the heat maps among them), then the
+selection and highlight groups from `select`, as the Qt GUI does. That is how one script, such as ORFS's `save_images.tcl`, can save the
 same views with either renderer.
 
 The image is opaque: it is painted on the `Misc/Background` color a script has
@@ -214,6 +214,10 @@ boolean (`true`/`false`, `1`/`0`, `yes`/`no`, `on`/`off`); any other value is
 an error. The key is either one of the visibility fields below or a display
 control path such as `Nets/Power` or `Instances/*`, matched the way
 `gui::set_display_controls` matches it. Any other key is an error.
+A path may name a renderer's control, such as
+`{{Heat Maps/Placement Density} true}`; as with
+`gui::set_display_controls`, turning one heat map on turns the others off,
+and the shared controls are left as they were.
 
 | Key | Default | Description |
 | --- | ------- | ----------- |

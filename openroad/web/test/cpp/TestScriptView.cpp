@@ -5,6 +5,7 @@
 #include <any>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "dbDescriptors.h"
@@ -223,17 +224,36 @@ TEST_F(ScriptViewTest, ARendererControlsColorIsIgnored)
   Gui::get()->unregisterRenderer(&renderer);
 }
 
-// A renderer's control is shared with the browser, so one image cannot set it.
-TEST_F(ScriptViewTest, ARendererControlInAnImagesOptionsWarns)
+// A renderer's control is shared with the browser, so an image's option holds
+// only for the renderers drawn into that image, on the thread drawing it, by
+// the rule set_display_controls follows.
+TEST_F(ScriptViewTest, ARendererControlInAnImagesOptionsHoldsForTheImage)
 {
   ControlsOnlyRenderer renderer;
-  renderer.addDisplayControl("A", true);
+  renderer.addDisplayControl("A", true, {}, {"B"});
+  renderer.addDisplayControl("B", true);
   Gui::get()->registerRenderer(&renderer);
   getLogger()->redirectStringBegin();
-  view_.frame({{"Test Group/A", false}});
-  EXPECT_NE(getLogger()->redirectStringEnd().find("WEB-0135"),
+  const ScriptView::Frame frame = view_.frame({{"Test Group/A", true}});
+  EXPECT_EQ(getLogger()->redirectStringEnd().find("WEB-0135"),
             std::string::npos);
+  ASSERT_NE(frame.renderer_controls, nullptr);
+  EXPECT_TRUE(frame.renderer_controls->check("Test Group/A"));
+  EXPECT_FALSE(frame.renderer_controls->check("Test Group/B"))
+      << "turning A on turns off what it excludes";
+
+  const ScriptView::Frame off = view_.frame({{"Test Group/A", false}});
+  {
+    const ScriptView::ImageRendererControls scope(off.renderer_controls.get());
+    EXPECT_FALSE(view_.checkRendererControl("Test Group/A"));
+    bool other_thread = false;
+    std::thread([&] {
+      other_thread = view_.checkRendererControl("Test Group/A");
+    }).join();
+    EXPECT_TRUE(other_thread) << "another thread reads the shared controls";
+  }
   EXPECT_TRUE(view_.checkRendererControl("Test Group/A"));
+  EXPECT_TRUE(view_.checkRendererControl("Test Group/B"));
   Gui::get()->unregisterRenderer(&renderer);
 }
 

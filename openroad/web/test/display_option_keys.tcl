@@ -51,6 +51,16 @@ foreach render { image gif } {
     expr { $plain ne $no_cells }
   } 1
 
+  # A heat map is a renderer's control, drawn for this image only.
+  set density [$render density \
+    -display_option {{Heat Maps/Placement Density} true}]
+  check "$render: a heat map changes the image" {
+    expr { $plain ne $density }
+  } 1
+  check "$render: the heat map does not stick" {
+    expr { [$render plain_again] eq $plain }
+  } 1
+
   # The whole key names no option, rather than setting stdcells.
   check_error "$render: a quote in a key sets no other option" {
     $render injected -display_option {{stdcells":false,"x} true}
