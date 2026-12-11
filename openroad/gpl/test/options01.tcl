@@ -98,9 +98,10 @@ check "skip_io skips initial place" {
   regexp {\[InitialPlace\]  Iter:} $log
 } 0
 
-# The first routability pass logs its congestion and target (GPL-0040).
+# The first routability step logs its congestion and target (GPL-0041).
 proc first_pass { log } {
-  set pattern {GPL-0040\] Routability pass 1: weighted congestion ([0-9.]+)}
+  set pattern {GPL-0041\] Routability step 1 at overflow [0-9.]+: weighted}
+  append pattern { congestion ([0-9.]+)}
   append pattern { \(target ([0-9.]+)\)}
   if { ![regexp $pattern $log -> congestion target] } {
     return { -1 -1 }
@@ -123,7 +124,7 @@ set log [place -routability_driven -routability_target_rc_metric 0.1 \
   -routability_min_congestion_for_inflation 0.2 \
   -routability_max_inflation_total 0.02]
 set inflation 0
-regexp {GPL-0086\] Inflation \+([0-9.]+)} $log -> inflation
+regexp {GPL-0042\] Inflation \+([0-9.]+)} $log -> inflation
 check "routability inflates cells" { expr { $inflation > 0 } } 1
 check "inflation budget" { regexp {of the 2.00% budget} $log } 1
 
