@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <numeric>
 #include <utility>
@@ -17,6 +18,32 @@
 namespace grt {
 
 using utl::GRT;
+
+void Maze3DScratch::resetRegion(const int x1,
+                                const int x2,
+                                const int y1,
+                                const int y2)
+{
+  region_x1 = x1;
+  region_x2 = x2;
+  region_y1 = y1;
+  region_y2 = y2;
+  region_width = x2 - x1 + 1;
+  region_area = region_width * (y2 - y1 + 1);
+  const int total = region_area * num_layers;
+  if (d1.size() < static_cast<size_t>(total)) {
+    d1.resize(total);
+    path_len.resize(total);
+    directions.resize(total);
+    pr.resize(total);
+    corr_edge.resize(total);
+    pop_heap2.resize(total, 0);
+  }
+  std::fill_n(d1.data(), total, big_int);
+  src_heap.clear();
+  src_heap.ensureCapacity(total);
+  dest_heap.clear();
+}
 
 namespace {
 
@@ -62,8 +89,6 @@ void FastRouteCore::addNeighborPoints(const int netID,
 
   const int x1 = treenodes[n1].x;
   const int y1 = treenodes[n1].y;
-  const int x_grid = x_grid_;
-  const int layer_stride = grid_hv_;
 
   int* d1_base = scratch.d1.data();
   int* path_len_base = scratch.path_len.data();
@@ -87,9 +112,8 @@ void FastRouteCore::addNeighborPoints(const int netID,
   int nt = treenodes[n1].stackAlias;
 
   // add n1 into heap
-  const int n1_xy = y1 * x_grid + x1;
   for (int l = treenodes[nt].botL; l <= treenodes[nt].topL; l++) {
-    const int idx = l * layer_stride + n1_xy;
+    const int idx = scratch.localIndex(l, y1, x1);
     if (is_src) {
       d1_base[idx] = 0;
       path_len_base[idx] = 0;
@@ -125,13 +149,12 @@ void FastRouteCore::addNeighborPoints(const int netID,
       if (treeedges[edge].route.routelen > 0) {
         // not a degraded edge
         // put nbr into heap if in enlarged region
-        if (in_region_[treenodes[nbr].y][treenodes[nbr].x]) {
-          const int nbrX = treenodes[nbr].x;
-          const int nbrY = treenodes[nbr].y;
-          const int nbr_xy = nbrY * x_grid + nbrX;
+        const int nbrX = treenodes[nbr].x;
+        const int nbrY = treenodes[nbr].y;
+        if (scratch.inRegion(nbrX, nbrY)) {
           nt = treenodes[nbr].stackAlias;
           for (int l = treenodes[nt].botL; l <= treenodes[nt].topL; l++) {
-            const int idx = l * layer_stride + nbr_xy;
+            const int idx = scratch.localIndex(l, nbrY, nbrX);
             if (is_src) {
               d1_base[idx] = 0;
               path_len_base[idx] = 0;
@@ -152,8 +175,8 @@ void FastRouteCore::addNeighborPoints(const int netID,
             // don't put edge_n1 and edge_n2 into heap
             const GPoint3D& pt = route->grids[j];
 
-            if (in_region_[pt.y][pt.x]) {
-              const int idx = pt.layer * layer_stride + pt.y * x_grid + pt.x;
+            if (scratch.inRegion(pt.x, pt.y)) {
+              const int idx = scratch.localIndex(pt.layer, pt.y, pt.x);
               if (is_src) {
                 d1_base[idx] = 0;
                 path_len_base[idx] = 0;
@@ -177,13 +200,7 @@ void FastRouteCore::addNeighborPoints(const int netID,
   }  // while heapQueue is not empty
 }
 
-void FastRouteCore::setupHeap3D(int netID,
-                                int edgeID,
-                                int regionX1,
-                                int regionX2,
-                                int regionY1,
-                                int regionY2,
-                                Maze3DScratch& scratch)
+void FastRouteCore::setupHeap3D(int netID, int edgeID, Maze3DScratch& scratch)
 {
   const auto& treeedges = sttrees_[netID].edges;
   const auto& treenodes = sttrees_[netID].nodes;
@@ -222,11 +239,6 @@ void FastRouteCore::setupHeap3D(int netID,
     scratch.src_heap.pushSeed(idx1);
     scratch.dest_heap.push_back(idx2);
   } else {  // net with more than 2 pins
-    for (int i = regionY1; i <= regionY2; i++) {
-      for (int j = regionX1; j <= regionX2; j++) {
-        in_region_[i][j] = true;
-      }
-    }
     // find all the grids on tree edges in subtree t1 (connecting to n1) and put
     // them into src_heap
     addNeighborPoints(netID, n1, n2, /*is_src=*/true, scratch);
@@ -234,12 +246,6 @@ void FastRouteCore::setupHeap3D(int netID,
     // find all the grids on tree edges in subtree t2 (connecting
     // to n2) and put them into dest_heap
     addNeighborPoints(netID, n2, n1, /*is_src=*/false, scratch);
-
-    for (int i = regionY1; i <= regionY2; i++) {
-      for (int j = regionX1; j <= regionX2; j++) {
-        in_region_[i][j] = false;
-      }
-    }
   }  // net with more than two pins
 }
 
@@ -685,12 +691,6 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
                                          int ripupTHlb,
                                          int ripupTHub)
 {
-  for (int i = 0; i < y_grid_; i++) {
-    for (int j = 0; j < x_grid_; j++) {
-      in_region_[i][j] = false;
-    }
-  }
-
   const int kLowDetourPenalty = 5;
   const int kHighDetourPenalty = 15;
 
@@ -715,13 +715,10 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
   int recovered_nets = 0;
 
   Maze3DScratch& scratch = maze_3d_scratch_;
-  int* d1_base = scratch.d1.data();
-  int* path_len_base = scratch.path_len.data();
-  Direction* directions_base = scratch.directions.data();
-  parent3D* pr_base = scratch.pr.data();
+  scratch.num_layers = num_layers_;
+  scratch.big_int = BIG_INT;
   const Edge3D* h_edges_base = h_edges_3D_.data();
   const Edge3D* v_edges_base = v_edges_3D_.data();
-  uint8_t* pop_heap2_base = scratch.pop_heap2.data();
   const int x_grid = x_grid_;
   const int layer_stride = grid_hv_;
 
@@ -842,22 +839,19 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
         int n1a = treeedge->n1a;
         int n2a = treeedge->n2a;
 
-        // Reinitialize d1_3D_ distance grid within search region to BIG_INT.
-        // path_len_3D_, directions_3D_, and pr_3D_ are write-before-read during
-        // exploration and do not require clearing.
-        const int region_width = regionX2 - regionX1 + 1;
-        for (int k = 0; k < num_layers_; k++) {
-          int* d1_layer = d1_base + k * layer_stride;
-          for (int i = regionY1; i <= regionY2; i++) {
-            std::fill_n(
-                d1_layer + i * x_grid + regionX1, region_width, BIG_INT);
-          }
-        }
+        // Reinitialize local-region scratch buffers for this edge.
+        scratch.resetRegion(regionX1, regionX2, regionY1, regionY2);
+        const int reg_w = scratch.region_width;
+        const int reg_hv = scratch.region_area;
+        int* d1_base = scratch.d1.data();
+        int* path_len_base = scratch.path_len.data();
+        Direction* directions_base = scratch.directions.data();
+        parent3D* pr_base = scratch.pr.data();
+        uint8_t* pop_heap2_base = scratch.pop_heap2.data();
 
         // setup src_heap, dest_heap and initialize d1 for all the
         // grids on the two subtrees
-        setupHeap3D(
-            netID, edgeID, regionX1, regionX2, regionY1, regionY2, scratch);
+        setupHeap3D(netID, edgeID, scratch);
 
         // while loop to find shortest path
         int ind1 = scratch.src_heap.topIdx();
@@ -875,10 +869,11 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
         {
           // relax all the adjacent grids within the enlarged region for
           // source subtree
-          const int curL = ind1 / layer_stride;
-          const int remd = ind1 % layer_stride;
-          const int curX = remd % x_grid;
-          const int curY = remd / x_grid;
+          const int curL = ind1 / reg_hv;
+          const int remd = ind1 % reg_hv;
+          const int curX = regionX1 + remd % reg_w;
+          const int curY = regionY1 + remd / reg_w;
+          const int g_idx = curL * layer_stride + curY * x_grid + curX;
           scratch.src_heap.removeMin();
 
           const int cur_d1 = d1_base[ind1];
@@ -907,8 +902,8 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
 
             if (Horizontal) {
               if (curX > regionX1 && cur_dir != Direction::East
-                  && h_edges_base[ind1 - 1].usage + edge_cost
-                         <= h_edges_base[ind1 - 1].cap) {
+                  && h_edges_base[g_idx - 1].usage + edge_cost
+                         <= h_edges_base[g_idx - 1].cap) {
                 relaxNeighbor3D(ind1 - 1,
                                 parent_pt,
                                 tmp,
@@ -923,8 +918,8 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
                                 scratch.src_heap);
               }
               if (curX < regionX2 && cur_dir != Direction::West
-                  && h_edges_base[ind1].usage + edge_cost
-                         <= h_edges_base[ind1].cap) {
+                  && h_edges_base[g_idx].usage + edge_cost
+                         <= h_edges_base[g_idx].cap) {
                 relaxNeighbor3D(ind1 + 1,
                                 parent_pt,
                                 tmp,
@@ -940,9 +935,9 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
               }
             } else {
               if (curY > regionY1 && cur_dir != Direction::South
-                  && v_edges_base[ind1 - x_grid].usage + edge_cost
-                         <= v_edges_base[ind1 - x_grid].cap) {
-                relaxNeighbor3D(ind1 - x_grid,
+                  && v_edges_base[g_idx - x_grid].usage + edge_cost
+                         <= v_edges_base[g_idx - x_grid].cap) {
+                relaxNeighbor3D(ind1 - reg_w,
                                 parent_pt,
                                 tmp,
                                 tmp_int,
@@ -956,9 +951,9 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
                                 scratch.src_heap);
               }
               if (curY < regionY2 && cur_dir != Direction::North
-                  && v_edges_base[ind1].usage + edge_cost
-                         <= v_edges_base[ind1].cap) {
-                relaxNeighbor3D(ind1 + x_grid,
+                  && v_edges_base[g_idx].usage + edge_cost
+                         <= v_edges_base[g_idx].cap) {
+                relaxNeighbor3D(ind1 + reg_w,
                                 parent_pt,
                                 tmp,
                                 tmp_int,
@@ -976,7 +971,7 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
 
           if (curL > 0 && cur_dir != Direction::Up) {
             const float tmp = cur_d1 + down_via_cost[curL];
-            relaxNeighbor3D(ind1 - layer_stride,
+            relaxNeighbor3D(ind1 - reg_hv,
                             parent_pt,
                             tmp,
                             static_cast<int>(tmp),
@@ -992,7 +987,7 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
 
           if (curL < num_layers_ - 1 && cur_dir != Direction::Down) {
             const float tmp = cur_d1 + up_via_cost[curL];
-            relaxNeighbor3D(ind1 + layer_stride,
+            relaxNeighbor3D(ind1 + reg_hv,
                             parent_pt,
                             tmp,
                             static_cast<int>(tmp),
@@ -1035,9 +1030,10 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
         // get the new route for the edge and store it in gridsX[] and
         // gridsY[] temporarily
 
-        const int16_t crossL = ind1 / layer_stride;
-        const int16_t crossX = (ind1 % layer_stride) % x_grid;
-        const int16_t crossY = (ind1 % layer_stride) / x_grid;
+        const int16_t crossL = ind1 / reg_hv;
+        const int remd_cross = ind1 % reg_hv;
+        const int16_t crossX = regionX1 + remd_cross % reg_w;
+        const int16_t crossY = regionY1 + remd_cross / reg_w;
 
         int cnt = 0;
         int16_t curX = crossX;

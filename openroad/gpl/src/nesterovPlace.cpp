@@ -184,13 +184,13 @@ void NesterovPlace::npUpdateNextGradient(
 void NesterovPlace::init()
 {
   // foreach nesterovbase call init
-  total_sum_overflow_ = 0;
+  total_sum_overflow_binormal_ = 0;
   float totalBaseWireLengthCoeff = 0;
   for (auto& nb : nbVec_) {
     nb->setNpVars(&npVars_);
     nb->spreadStackedGCells();
     nb->initDensity1();
-    total_sum_overflow_ += nb->getSumOverflow();
+    total_sum_overflow_binormal_ += nb->getSumOverflowBinormal();
     totalBaseWireLengthCoeff += nb->getBaseWireLengthCoef();
   }
 
@@ -203,9 +203,9 @@ void NesterovPlace::init()
   auto& hpwl_gauge = hpwl_gauge_family.Add({});
   hpwl_gauge_ = &hpwl_gauge;
 
-  average_overflow_ = total_sum_overflow_ / nbVec_.size();
+  average_overflow_binormal_ = total_sum_overflow_binormal_ / nbVec_.size();
   baseWireLengthCoef_ = totalBaseWireLengthCoeff / nbVec_.size();
-  updateWireLengthCoef(average_overflow_);
+  updateWireLengthCoef(average_overflow_binormal_);
 
   nbc_->updateWireLengthForceWA(wireLengthCoefX_, wireLengthCoefY_);
 
@@ -276,7 +276,7 @@ void NesterovPlace::reset()
   diverge_snapshot_wl_coef_x_ = 0;
   diverge_snapshot_wl_coef_y_ = 0;
   diverge_snapshot_hpwl_ = 0;
-  diverge_snapshot_average_overflow_unscaled_ = 0;
+  diverge_snapshot_average_overflow_ = 0;
   diverge_snapshot_iter_ = 0;
   min_hpwl_ = std::numeric_limits<int64_t>::max();
   min_hpwl_overflow_ = 0;
@@ -307,7 +307,7 @@ void NesterovPlace::updateIterGraphics(
     return;
   }
 
-  graphics_->addIter(iter, average_overflow_unscaled_);
+  graphics_->addIter(iter, average_overflow_);
 
   // For JPEG Saving
   updateDb();
@@ -404,7 +404,7 @@ void NesterovPlace::runTimingDriven(int iter,
   // if virtual, do reweight on timing-critical nets,
   // otherwise keep all modifications by rsz.
   if (npVars_.timingDrivenMode
-      && tb_->isTimingNetWeightOverflow(average_overflow_unscaled_)) {
+      && tb_->isTimingNetWeightOverflow(average_overflow_)) {
     // update db's instance location from current density coordinates
     updateDb();
 
@@ -413,7 +413,7 @@ void NesterovPlace::runTimingDriven(int iter,
                  164,
                  "Virtual CTS iteration {}, overflow: {:.3f}.",
                  ++virtual_cts_count,
-                 average_overflow_unscaled_);
+                 average_overflow_);
     }
 
     if (graphics_ && graphics_->enabled()) {
@@ -435,7 +435,7 @@ void NesterovPlace::runTimingDriven(int iter,
     //
     // See timingBase.cpp in detail
     bool virtual_td_iter
-        = (average_overflow_unscaled_ > npVars_.keepResizeBelowOverflow);
+        = (average_overflow_ > npVars_.keepResizeBelowOverflow);
 
     log_->info(GPL,
                100,
@@ -449,7 +449,7 @@ void NesterovPlace::runTimingDriven(int iter,
                "   Iter: {}, overflow: {:.3f}, keep resizer changes at: {}, "
                "HPWL: {}",
                iter + 1,
-               average_overflow_unscaled_,
+               average_overflow_,
                npVars_.keepResizeBelowOverflow,
                nbc_->getHpwl());
 
@@ -624,9 +624,9 @@ void NesterovPlace::runTimingDriven(int iter,
 
       // update snapshot after non-virtual TD
       int64_t hpwl = nbc_->getHpwl();
-      if (average_overflow_unscaled_ <= 0.25) {
+      if (average_overflow_ <= 0.25) {
         min_hpwl_ = hpwl;
-        min_hpwl_overflow_ = average_overflow_unscaled_;
+        min_hpwl_overflow_ = average_overflow_;
         min_hpwl_iter_ = iter + 1;
         is_min_hpwl_ = true;
       } else {
@@ -650,7 +650,7 @@ void NesterovPlace::runPowerDriven()
   if (!pwb_ || !pwb_->clockLeafNetsEnabled()) {
     return;
   }
-  const int overflow = std::round(average_overflow_unscaled_ * 100);
+  const int overflow = std::round(average_overflow_ * 100);
   const int reached = std::ranges::count_if(
       npVars_.powerDrivenClockLeafOverflows,
       [overflow](const int threshold) { return threshold > overflow; });
@@ -667,7 +667,7 @@ void NesterovPlace::runPowerDriven()
                "Power-driven iteration {}/{}, overflow: {:.3f}.",
                npVars_.powerDrivenIterCounter,
                npVars_.powerDrivenClockLeafOverflows.size(),
-               average_overflow_unscaled_);
+               average_overflow_);
   }
   updateDb();
   pwb_->updateClockLeafNets();
@@ -723,12 +723,12 @@ void NesterovPlace::guardIncrementalDensityPenalty(float& current_factor,
   constexpr float kGrowthRatio = 2.0f;
   constexpr int kMaxRetries = 10;
 
-  if (average_overflow_unscaled_ < best_overflow - kOverflowTolerance) {
-    best_overflow = average_overflow_unscaled_;
+  if (average_overflow_ < best_overflow - kOverflowTolerance) {
+    best_overflow = average_overflow_;
     return;
   }
 
-  if (average_overflow_unscaled_ <= best_overflow + kOverflowTolerance) {
+  if (average_overflow_ <= best_overflow + kOverflowTolerance) {
     return;
   }
 
@@ -755,7 +755,7 @@ void NesterovPlace::revertToDivergeSnapshot()
              999,
              "Revert to iter: {:4d} overflow: {:.3f} HPWL: {}",
              diverge_snapshot_iter_,
-             diverge_snapshot_average_overflow_unscaled_,
+             diverge_snapshot_average_overflow_,
              diverge_snapshot_hpwl_);
   wireLengthCoefX_ = diverge_snapshot_wl_coef_x_;
   wireLengthCoefY_ = diverge_snapshot_wl_coef_y_;
@@ -785,7 +785,7 @@ NesterovPlace::DivergeAction NesterovPlace::isDiverged(float& curA)
     diverge_snapshot_wl_coef_x_ = wireLengthCoefX_;
     diverge_snapshot_wl_coef_y_ = wireLengthCoefY_;
     diverge_snapshot_hpwl_ = min_hpwl_;
-    diverge_snapshot_average_overflow_unscaled_ = min_hpwl_overflow_;
+    diverge_snapshot_average_overflow_ = min_hpwl_overflow_;
     diverge_snapshot_iter_ = min_hpwl_iter_;
     for (auto& nb : nbVec_) {
       nb->saveSnapshot();
@@ -848,7 +848,7 @@ bool NesterovPlace::runRoutability(const int iter, float& curA)
     return false;
   }
   const std::vector<float>& thresholds = npVars_.routabilityInflationOverflows;
-  if (average_overflow_unscaled_ > thresholds[routability_next_index_]) {
+  if (average_overflow_ > thresholds[routability_next_index_]) {
     return false;
   }
   if (routability_last_step_iter_ >= 0
@@ -862,7 +862,7 @@ bool NesterovPlace::runRoutability(const int iter, float& curA)
   // GRT and RUDY read the IO pins from the db
   getTopLevelNB()->updateDbIoPins();
   const int64_t added = rb_->inflateInDescent(
-      npVars_.routabilityMaxInflationStep, average_overflow_unscaled_);
+      npVars_.routabilityMaxInflationStep, average_overflow_);
   if (graphics_ && graphics_->enabled()) {
     graphics_->addRoutabilityIter(iter);
   }
@@ -879,7 +879,7 @@ bool NesterovPlace::runRoutability(const int iter, float& curA)
     // threshold.
     while (routability_next_index_ < thresholds.size()
            && thresholds[routability_next_index_]
-                  >= average_overflow_unscaled_) {
+                  >= average_overflow_) {
       ++routability_next_index_;
     }
   }
@@ -959,7 +959,7 @@ bool NesterovPlace::isRoutabilityStepPending(const int iter) const
   const std::vector<float>& thresholds = npVars_.routabilityInflationOverflows;
   const float threshold
       = thresholds[std::min(routability_next_index_, thresholds.size() - 1)];
-  return average_overflow_unscaled_ <= threshold
+  return average_overflow_ <= threshold
          && iter - routability_last_step_iter_ < kRoutabilityCooldown;
 }
 
@@ -1088,7 +1088,7 @@ void NesterovPlace::reportResults(int nesterov_iter,
 
   if (graphics_ && graphics_->enabled()) {
     // Final plot point
-    graphics_->addIter(nesterov_iter, average_overflow_unscaled_);
+    graphics_->addIter(nesterov_iter, average_overflow_);
 
     if (npVars_.debug_generate_images) {
       updateDb();
@@ -1169,7 +1169,7 @@ PlaceResult NesterovPlace::doNesterovPlace(int start_iter)
   // snapshot an earlier call reverted to. Only the penalty guard uses it.
   const float start_overflow
       = incremental_penalty_guard_requested_ ? getFinalOverflow() : 0;
-  // Until this call's first update, average_overflow_unscaled_ is from
+  // Until this call's first update, average_overflow_ is from
   // init() or an earlier call, if it was set at all.
   overflow_update_is_stale_ = true;
   last_overflow_iter_ = start_iter;
@@ -1192,7 +1192,7 @@ PlaceResult NesterovPlace::doNesterovPlace(int start_iter)
   diverge_snapshot_wl_coef_x_ = 0;
   diverge_snapshot_wl_coef_y_ = 0;
   diverge_snapshot_hpwl_ = 0;
-  diverge_snapshot_average_overflow_unscaled_ = 0;
+  diverge_snapshot_average_overflow_ = 0;
   diverge_snapshot_iter_ = 0;
   diverge_revert_count_ = 0;
   min_hpwl_ = std::numeric_limits<int64_t>::max();
@@ -1337,7 +1337,7 @@ PlaceResult NesterovPlace::doNesterovPlace(int start_iter)
     }
     // A step waiting on its cooldown must not be lost to convergence, which
     // needs every region, so their average, at the target overflow.
-    if (average_overflow_unscaled_ <= npVars_.targetOverflow
+    if (average_overflow_ <= npVars_.targetOverflow
         && isRoutabilityStepPending(nesterov_iter)) {
       ++routability_convergence_held_;
       continue;
@@ -1355,8 +1355,7 @@ PlaceResult NesterovPlace::doNesterovPlace(int start_iter)
   if (nesterov_iter >= npVars_.maxNesterovIter
       && !npVars_.disableRevertIfDiverge
       && (is_diverge_snapshot_saved_ || diverge_revert_count_ > 0)
-      && diverge_snapshot_average_overflow_unscaled_
-             <= average_overflow_unscaled_
+      && diverge_snapshot_average_overflow_ <= average_overflow_
       && diverge_snapshot_hpwl_ < nbc_->getHpwl()) {
     log_->warn(GPL,
                121,
@@ -1438,8 +1437,8 @@ void NesterovPlace::updateWireLengthCoef(float overflow)
 
 void NesterovPlace::updateNextIter(int iter)
 {
+  total_sum_overflow_binormal_ = 0;
   total_sum_overflow_ = 0;
-  total_sum_overflow_unscaled_ = 0;
 
   // The penalty before this update is the one the iteration table reports.
   const float density_penalty = nbVec_[0]->getDensityPenalty();
@@ -1453,31 +1452,31 @@ void NesterovPlace::updateNextIter(int iter)
     if (updates) {
       updated_hpwl = nb->getIterHpwl();
     }
+    total_sum_overflow_binormal_ += nb->getSumOverflowBinormal();
     total_sum_overflow_ += nb->getSumOverflow();
-    total_sum_overflow_unscaled_ += nb->getSumOverflowUnscaled();
   }
 
+  average_overflow_binormal_ = total_sum_overflow_binormal_ / nbVec_.size();
   average_overflow_ = total_sum_overflow_ / nbVec_.size();
-  average_overflow_unscaled_ = total_sum_overflow_unscaled_ / nbVec_.size();
 
   // For coefficient, using average regions' overflow
-  updateWireLengthCoef(average_overflow_);
+  updateWireLengthCoef(average_overflow_binormal_);
 
   overflow_update_is_stale_ = false;
   last_overflow_iter_ = iter;
 
   const int64_t hpwl = updated_hpwl ? *updated_hpwl : nbc_->getHpwl();
   trace_.push_back({.iteration = iter,
-                    .overflow = average_overflow_unscaled_,
+                    .overflow = average_overflow_,
                     .hpwl = hpwl,
                     .density_penalty = density_penalty});
 
   // Update divergence snapshot
   if (!npVars_.disableRevertIfDiverge) {
     hpwl_gauge_->Set(hpwl);
-    if (hpwl < min_hpwl_ && average_overflow_unscaled_ <= 0.25) {
+    if (hpwl < min_hpwl_ && average_overflow_ <= 0.25) {
       min_hpwl_ = hpwl;
-      min_hpwl_overflow_ = average_overflow_unscaled_;
+      min_hpwl_overflow_ = average_overflow_;
       min_hpwl_iter_ = iter + 1;
       is_min_hpwl_ = true;
     } else {
@@ -1489,13 +1488,13 @@ void NesterovPlace::updateNextIter(int iter)
 float NesterovPlace::getFinalOverflow() const
 {
   if (!overflow_update_is_stale_) {
-    return average_overflow_unscaled_;
+    return average_overflow_;
   }
   // The bins hold the placement as it is now, including any regions a
   // revert left alone because they had converged.
   float sum = 0;
   for (const auto& nb : nbVec_) {
-    sum += nb->getCurrentSumOverflowUnscaled(last_overflow_iter_);
+    sum += nb->getCurrentSumOverflow(last_overflow_iter_);
   }
   return sum / nbVec_.size();
 }
