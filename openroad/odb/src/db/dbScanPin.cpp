@@ -24,15 +24,7 @@ template class dbTable<_dbScanPin>;
 
 bool _dbScanPin::operator==(const _dbScanPin& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
-
-  // User Code Begin ==
-  if (pin_ != rhs.pin_) {
-    return false;
-  }
-  // User Code End ==
-  return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
+  return pin_ == rhs.pin_;
 }
 
 bool _dbScanPin::operator<(const _dbScanPin& rhs) const
@@ -64,7 +56,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbScanPin& obj)
   return stream;
 }
 
-void _dbScanPin::collectMemInfo(MemInfo& info)
+void _dbScanPin::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -79,19 +71,19 @@ void _dbScanPin::collectMemInfo(MemInfo& info)
 // User Code Begin dbScanPinPublicMethods
 std::variant<dbBTerm*, dbITerm*> dbScanPin::getPin() const
 {
-  const _dbScanPin* scan_pin = (_dbScanPin*) this;
-  const _dbDft* dft = (_dbDft*) scan_pin->getOwner();
-  const _dbBlock* block = (_dbBlock*) dft->getOwner();
+  const _dbScanPin* scan_pin = impl(this);
+  const _dbDft* dft = static_cast<_dbDft*>(scan_pin->getOwner());
+  const _dbBlock* block = static_cast<_dbBlock*>(dft->getOwner());
 
   return std::visit(
       [block](auto&& pin) {
         using T = std::decay_t<decltype(pin)>;
         if constexpr (std::is_same_v<T, dbId<_dbBTerm>>) {
           return std::variant<dbBTerm*, dbITerm*>(
-              (dbBTerm*) block->bterm_tbl_->getPtr(pin));
+              pub(block->bterm_tbl_->getPtr(pin)));
         } else if constexpr (std::is_same_v<T, dbId<_dbITerm>>) {
           return std::variant<dbBTerm*, dbITerm*>(
-              (dbITerm*) block->iterm_tbl_->getPtr(pin));
+              pub(block->iterm_tbl_->getPtr(pin)));
         } else {
           static_assert(always_false_v<T>, "non-exhaustive visitor!");
         }
@@ -101,30 +93,30 @@ std::variant<dbBTerm*, dbITerm*> dbScanPin::getPin() const
 
 void dbScanPin::setPin(dbBTerm* bterm)
 {
-  _dbScanPin* scan_pin = (_dbScanPin*) this;
-  scan_pin->pin_.emplace<dbId<_dbBTerm>>(((_dbBTerm*) bterm)->getId());
+  _dbScanPin* scan_pin = impl(this);
+  scan_pin->pin_.emplace<dbId<_dbBTerm>>(impl(bterm)->getId());
 }
 
 void dbScanPin::setPin(dbITerm* iterm)
 {
-  _dbScanPin* scan_pin = (_dbScanPin*) this;
-  scan_pin->pin_.emplace<dbId<_dbITerm>>(((_dbITerm*) iterm)->getId());
+  _dbScanPin* scan_pin = impl(this);
+  scan_pin->pin_.emplace<dbId<_dbITerm>>(impl(iterm)->getId());
 }
 
 dbScanPin* dbScanPin::create(dbDft* dft, dbBTerm* bterm)
 {
-  _dbDft* obj = (_dbDft*) dft;
-  _dbScanPin* scan_pin = (_dbScanPin*) obj->scan_pins_->create();
-  ((dbScanPin*) scan_pin)->setPin(bterm);
-  return (dbScanPin*) scan_pin;
+  _dbDft* obj = impl(dft);
+  _dbScanPin* scan_pin = static_cast<_dbScanPin*>(obj->scan_pins_->create());
+  pub(scan_pin)->setPin(bterm);
+  return pub(scan_pin);
 }
 
 dbScanPin* dbScanPin::create(dbDft* dft, dbITerm* iterm)
 {
-  _dbDft* obj = (_dbDft*) dft;
-  _dbScanPin* scan_pin = (_dbScanPin*) obj->scan_pins_->create();
-  ((dbScanPin*) scan_pin)->setPin(iterm);
-  return (dbScanPin*) scan_pin;
+  _dbDft* obj = impl(dft);
+  _dbScanPin* scan_pin = static_cast<_dbScanPin*>(obj->scan_pins_->create());
+  pub(scan_pin)->setPin(iterm);
+  return pub(scan_pin);
 }
 
 // User Code End dbScanPinPublicMethods

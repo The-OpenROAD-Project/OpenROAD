@@ -18,6 +18,10 @@ namespace sta {
 class dbSta;
 }
 
+namespace cts {
+class TritonCTS;
+}
+
 namespace ppl {
 class IOPlacer;
 }
@@ -58,7 +62,7 @@ using Clusters = std::vector<Cluster>;
 struct PlaceIteration
 {
   int iteration = 0;
-  // Unscaled overflow, averaged over the regions.
+  // Overflow, averaged over the regions.
   float overflow = 0;
   // Total HPWL of the nets, in DBU.
   int64_t hpwl = 0;
@@ -95,7 +99,7 @@ struct PlaceResult
   // runs out stops at the iteration limit, one past the trace, and one that
   // diverges in the gradient step stops before recording that iteration.
   int final_iteration = 0;
-  // Unscaled overflow of the final placement, averaged over the regions.
+  // Overflow of the final placement, averaged over the regions.
   // After a revert to a snapshot this is the overflow of the restored
   // placement, not that of the last iteration in the trace.
   float overflow = 0;
@@ -130,6 +134,7 @@ struct PlaceOptions
   float timingNetWeightMax = 5;
   bool powerDrivenMode = false;
   float powerDrivenNetWeight = 1;
+  std::vector<int> powerDrivenClockLeafOverflows{64, 20};
   float timingDrivenNetsPercentage = 10;
   float overflow = 0.1;
   int nesterovPlaceMaxIter = 5000;
@@ -212,6 +217,7 @@ class Replace
           rsz::Resizer* resizer,
           grt::GlobalRouter* router,
           ppl::IOPlacer* pin_placer,
+          cts::TritonCTS* cts,
           utl::Logger* logger);
 
   ~Replace();
@@ -280,6 +286,7 @@ class Replace
   rsz::Resizer* rs_ = nullptr;
   grt::GlobalRouter* fr_ = nullptr;
   ppl::IOPlacer* pin_placer_ = nullptr;
+  cts::TritonCTS* cts_ = nullptr;
   utl::Logger* log_ = nullptr;
 
   std::unique_ptr<AbstractGraphics> graphics_;

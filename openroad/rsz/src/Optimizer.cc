@@ -12,6 +12,7 @@
 #include "GlobalSizingPolicy.hh"
 #include "OptimizationPolicy.hh"
 #include "OptimizerTypes.hh"
+#include "PowerParallelEvalPolicy.hh"
 #include "ProgressReporter.hh"
 #include "RepairSetupContext.hh"
 #include "RepairSetupProfiler.hh"
@@ -85,14 +86,6 @@ std::vector<std::string> appendImplicitCritVtSwapForLegacyPhases(
     // requested CRIT_VT_SWAP explicitly.
     effective_phase_names.emplace_back("CRIT_VT_SWAP");
   }
-  // PARALLEL_EVAL only sizes path drivers, so a register whose only failing
-  // checks are at its data inputs is never a target.  Close with the
-  // capture-register VT sweep unless a VT sweep is already in the pipeline.
-  if (containsPhase(effective_phase_names, "PARALLEL_EVAL")
-      && !containsPhase(effective_phase_names, "CRIT_VT_SWAP")
-      && !containsPhase(effective_phase_names, "CAPTURE_VT_SWAP")) {
-    effective_phase_names.emplace_back("CAPTURE_VT_SWAP");
-  }
   return effective_phase_names;
 }
 
@@ -145,6 +138,11 @@ std::unique_ptr<OptimizationPolicy> Optimizer::makePolicyForPhase(
 
   if (phase_name == "PARALLEL_EVAL") {
     return std::make_unique<SetupParallelEvalPolicy>(
+        resizer_, committer_, setup_context, config_);
+  }
+  // POWER is reserved for repair_power, not exposed via repair_timing -phases.
+  if (phase_name == "POWER" && config_.repair_power) {
+    return std::make_unique<PowerParallelEvalPolicy>(
         resizer_, committer_, setup_context, config_);
   }
   if (phase_name == "GLOBAL_SIZING") {
@@ -307,8 +305,11 @@ bool Optimizer::reportRepairSummary(
                  "Replaced {} buffers with inverters.",
                  buffer_to_inverters_moves);
   }
-  logger->metric("design__instance__count__setup_buffer",
-                 buffer_moves + split_load_moves);
+  // repair_power inserts no buffers; the metric is repair_timing's.
+  if (!config_.repair_power) {
+    logger->metric("design__instance__count__setup_buffer",
+                   buffer_moves + split_load_moves);
+  }
   if (size_up_moves + size_down_fanout_moves + size_up_match_moves
           + vt_swap_moves
       > 0) {
@@ -338,7 +339,8 @@ bool Optimizer::reportRepairSummary(
         utl::RSZ, 53, "Rerouted {} nets resistance-aware.", reroute_moves);
   }
 
-  if (sta::fuzzyLess(setup_context.final_wns, config_.setup_slack_margin)) {
+  if (!config_.repair_power
+      && sta::fuzzyLess(setup_context.final_wns, config_.setup_slack_margin)) {
     repaired = true;
     logger->warn(utl::RSZ, 62, "Unable to repair all setup violations.");
   }

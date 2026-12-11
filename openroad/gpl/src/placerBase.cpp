@@ -106,10 +106,19 @@ void Instance::copyDbLocation(PlacerBaseCommon* pbc)
   ux_ = lx_ + bbox->getDX();
   uy_ = ly_ + bbox->getDY();
 
+  const int db_lx = lx_;
+  const int db_ly = ly_;
   if (isPlaceInstance()) {
     lx_ -= pbc->getPadLeft() * pbc->siteSizeX();
     ux_ += pbc->getPadRight() * pbc->siteSizeX();
   }
+  db_offset_x_ = db_lx - cx();
+  db_offset_y_ = db_ly - cy();
+}
+
+odb::Point Instance::dbLocationAt(const int center_x, const int center_y) const
+{
+  return {center_x + db_offset_x_, center_y + db_offset_y_};
 }
 
 bool Instance::isFixed() const
@@ -178,7 +187,8 @@ void Instance::dbSetPlacementStatus(const dbPlacementStatus& ps)
 
 void Instance::dbSetLocation()
 {
-  inst_->setLocation(lx_, ly_);
+  const odb::Point loc = dbLocationAt(cx(), cy());
+  inst_->setLocation(loc.x(), loc.y());
 }
 
 void Instance::dbSetLocation(int x, int y)
@@ -839,10 +849,6 @@ void PlacerBaseCommon::init()
     }
 
     instStor_.push_back(temp_inst);
-
-    if (temp_inst.dy() > siteSizeY_ * 6) {
-      macroInstsArea_ += temp_inst.getArea();
-    }
   }
 
   // Extending instances by average pin density.
@@ -1185,15 +1191,12 @@ void PlacerBase::init(bool check_density)
       placeInsts_.push_back(inst);
       int64_t instArea = inst->getArea();
       placeInstsArea_ += instArea;
-      // macro cells should be
-      // macroInstsArea_
+      // ePlace macros are defined as taller than 6 rows
       if (inst->dy() > siteSizeY_ * 6) {
-        macroInstsArea_ += instArea;
-      }
-      // smaller or equal height cells should be
-      // stdInstArea_
-      else {
-        stdInstsArea_ += instArea;
+        large_insts_area_ += instArea;
+      } else {
+        // smaller or equal height cells go into std_insts_area_
+        std_insts_area_ += instArea;
       }
     }
 
@@ -1588,12 +1591,12 @@ void PlacerBase::printInfo(bool check_density) const
   log_->info(GPL,
              20,
              "Standard cells area:        {:10.3f} um^2",
-             block->dbuAreaToMicrons(stdInstsArea_));
+             block->dbuAreaToMicrons(std_insts_area_));
 
   log_->info(GPL,
              21,
              "Large instances area:       {:10.3f} um^2",
-             block->dbuAreaToMicrons(macroInstsArea_));
+             block->dbuAreaToMicrons(large_insts_area_));
 
   if (check_density && util >= 100.1) {
     log_->error(GPL, 301, "Utilization {:.3f} % exceeds 100%.", util);
@@ -1607,9 +1610,9 @@ void PlacerBase::unlockAll()
   }
 }
 
-int64_t PlacerBase::macroInstsArea() const
+int64_t PlacerBase::largeInstsArea() const
 {
-  return macroInstsArea_;
+  return large_insts_area_;
 }
 
 PlacerBase::UniformTargetDensityResult PlacerBase::computeUniformTargetDensity(
@@ -1622,14 +1625,14 @@ PlacerBase::UniformTargetDensityResult PlacerBase::computeUniformTargetDensity(
   UniformTargetDensityResult res;
   res.white_space_area = region_area_ - nonPlaceInstsArea_;
   const float auto_target_density
-      = static_cast<float>(stdInstsArea_)
-            / static_cast<float>(res.white_space_area - macroInstsArea_)
+      = static_cast<float>(std_insts_area_)
+            / static_cast<float>(res.white_space_area - large_insts_area_)
         + 0.01;
   res.target_density
       = use_uniform_target_density ? auto_target_density : target_density;
-  res.nesterov_insts_area = stdInstsArea_
+  res.nesterov_insts_area = std_insts_area_
                             + static_cast<int64_t>(std::round(
-                                macroInstsArea() * res.target_density));
+                                large_insts_area_ * res.target_density));
   const float raw_uniform_density = static_cast<float>(res.nesterov_insts_area)
                                     / static_cast<float>(res.white_space_area);
   res.uniform_target_density = ceilf(raw_uniform_density * 100) / 100;

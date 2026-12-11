@@ -18,13 +18,7 @@ template class dbTable<_dbUnfoldedChipNet>;
 
 bool _dbUnfoldedChipNet::operator==(const _dbUnfoldedChipNet& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
-  if (chip_net_ != rhs.chip_net_) {
-    return false;
-  }
-
-  return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
+  return chip_net_ == rhs.chip_net_;
 }
 
 bool _dbUnfoldedChipNet::operator<(const _dbUnfoldedChipNet& rhs) const
@@ -50,7 +44,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbUnfoldedChipNet& obj)
   return stream;
 }
 
-void _dbUnfoldedChipNet::collectMemInfo(MemInfo& info)
+void _dbUnfoldedChipNet::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -66,25 +60,26 @@ void _dbUnfoldedChipNet::collectMemInfo(MemInfo& info)
 
 dbChipNet* dbUnfoldedChipNet::getChipNet() const
 {
-  _dbUnfoldedChipNet* obj = (_dbUnfoldedChipNet*) this;
+  const _dbUnfoldedChipNet* obj
+      = reinterpret_cast<const _dbUnfoldedChipNet*>(this);
   if (obj->chip_net_ == 0) {
     return nullptr;
   }
-  _dbDatabase* par = (_dbDatabase*) obj->getOwner();
-  return (dbChipNet*) par->chip_net_tbl_->getPtr(obj->chip_net_);
+  _dbDatabase* par = static_cast<_dbDatabase*>(obj->getOwner());
+  return reinterpret_cast<dbChipNet*>(
+      par->chip_net_tbl_->getPtr(obj->chip_net_));
 }
 
 // User Code Begin dbUnfoldedChipNetPublicMethods
 std::vector<dbUnfoldedChipBumpInst*> dbUnfoldedChipNet::getConnectedBumps()
     const
 {
-  _dbUnfoldedChipNet* obj = (_dbUnfoldedChipNet*) this;
-  _dbDatabase* db = (_dbDatabase*) obj->getOwner();
+  const _dbUnfoldedChipNet* obj = impl(this);
+  _dbDatabase* db = static_cast<_dbDatabase*>(obj->getOwner());
   std::vector<dbUnfoldedChipBumpInst*> bumps;
   bumps.reserve(obj->connected_bumps_.size());
   for (const auto& id : obj->connected_bumps_) {
-    bumps.push_back(
-        (dbUnfoldedChipBumpInst*) db->unfolded_chip_bump_inst_tbl_->getPtr(id));
+    bumps.push_back(pub(db->unfolded_chip_bump_inst_tbl_->getPtr(id)));
   }
   return bumps;
 }

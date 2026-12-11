@@ -1,5 +1,6 @@
 {
     "name":"dbModBTerm",
+  "cpp_sys_includes": ["cstdint", "fmt/format.h"],
     "needs_non_default_destructor" : "true",
     "fields":[
         {

@@ -37,6 +37,10 @@ struct BatchCandidate
   float priority_score{0.0f};
   // Slack of the endpoint this target sits on; the reserve ranks on it.
   float endpoint_slack{0.0f};
+  // A swap of the endpoint's own cell gains that endpoint alone, while a
+  // path-driver move gains every endpoint behind its driver: in score order
+  // it takes only the slots the path-driver moves leave.
+  bool is_capture_cell{false};
   MoveImpact impact;
 };
 
@@ -47,6 +51,8 @@ struct BatchSelectionStats
   int batch_limited{0};
   int score_limited{0};
   int wns_reserved{0};
+  // Selected capture-cell moves.
+  int capture_cells{0};
   std::array<int, static_cast<size_t>(BatchConflictReason::kCount)> deferred{};
 };
 
@@ -72,13 +78,19 @@ class BatchSelector
                         bool reserve_worst) const;
 
  private:
-  // The batch under construction: the selection, the impacts of its members
-  // for the conflict checks and the candidates already admitted.
+  // The batch under construction: the selection, the candidates already
+  // admitted, and what its members change, so a candidate is checked against
+  // the whole batch at once.
   struct Admission
   {
     BatchSelection selection;
-    std::vector<const MoveImpact*> impacts;
     std::unordered_set<const BatchCandidate*> taken;
+    std::unordered_set<const sta::Instance*> write_instances;
+    std::unordered_set<const sta::Net*> write_nets;
+    std::unordered_set<const sta::Pin*> reconnect_pins;
+    std::unordered_set<const sta::Instance*> reconnect_instances;
+    std::unordered_set<const sta::Instance*> timing_effect_instances;
+    std::unordered_set<const sta::Net*> timing_effect_nets;
   };
 
   // Takes one candidate when it does not conflict with the batch.
@@ -92,21 +104,15 @@ class BatchSelector
   void fillWorstReserve(const std::vector<const BatchCandidate*>& ranked,
                         int reserve,
                         Admission& admission) const;
-  // Takes the other candidates in score order, up to the cap and the score
-  // floor.
-  void fillByScore(const std::vector<const BatchCandidate*>& ranked,
+  // Takes the other candidates in score order, the path-driver moves before
+  // the capture-cell moves, up to the cap and the score floor.
+  void fillByScore(std::vector<const BatchCandidate*> ranked,
                    int batch_cap,
                    Admission& admission) const;
   // Orders the selection by priority score, so the reserve changes which moves
   // are in the batch, not the order they are applied in.
   static void orderByScore(const std::vector<BatchCandidate>& candidates,
                            BatchSelection& selection);
-  // Returns the first write or reconnect conflict between two moves.
-  static BatchConflictReason hardConflict(const MoveImpact& selected,
-                                          const MoveImpact& candidate);
-  // Tests whether the candidate's estimate read timing changed by a member.
-  static bool dependsOn(const MoveImpact& candidate,
-                        const MoveImpact& selected);
 
   // Score floor and worst-endpoint reserve used for each selection.
   BatchSelectorConfig config_;

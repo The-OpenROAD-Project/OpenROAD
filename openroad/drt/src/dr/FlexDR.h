@@ -35,13 +35,13 @@
 #include "dr/FlexGridGraph.h"
 #include "dr/FlexMazeTypes.h"
 #include "dr/FlexWavefront.h"
-#include "dst/JobMessage.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "frRegionQuery.h"
 #include "gc/FlexGC.h"
 #include "odb/dbTransform.h"
 #include "odb/geom.h"
+#include "openroad/dst/JobMessage.h"
 
 using Rectangle = boost::polygon::rectangle_data<int>;
 namespace dst {
@@ -382,7 +382,7 @@ class FlexDRWorker
   {
     markers_.clear();
     for (auto& marker : in) {
-      if (getDrcBox().intersects(marker.getBBox())) {
+      if (isInDrcBox(marker)) {
         markers_.push_back(marker);
       }
     }
@@ -392,7 +392,7 @@ class FlexDRWorker
     markers_.clear();
     for (auto& uMarker : in) {
       auto& marker = *uMarker;
-      if (getDrcBox().intersects(marker.getBBox())) {
+      if (isInDrcBox(marker)) {
         markers_.push_back(marker);
       }
     }
@@ -401,7 +401,7 @@ class FlexDRWorker
   {
     markers_.clear();
     for (auto& marker : in) {
-      if (getDrcBox().intersects(marker->getBBox())) {
+      if (isInDrcBox(*marker)) {
         markers_.push_back(*marker);
       }
     }
@@ -431,6 +431,14 @@ class FlexDRWorker
   odb::Rect& getExtBox() { return extBox_; }
   const odb::Rect& getDrcBox() const { return drcBox_; }
   odb::Rect& getDrcBox() { return drcBox_; }
+  // The ext box and the DRC box of one layer. Each lies within the box of
+  // the same name above, which is the largest over the layers.
+  odb::Rect getExtBox(frLayerNum layer_num) const;
+  odb::Rect getDrcBox(frLayerNum layer_num) const;
+  // True if the worker loads this routed shape of the design as context.
+  bool isInExtBox(const frBlockObject* obj) const;
+  // True if the worker owns a marker with this box on this layer.
+  bool isInDrcBox(const frMarker& marker) const;
   bool isInitDR() const { return (drIter_ == 0); }
   int getDRIter() const { return drIter_; }
   int getMazeEndIter() const { return mazeEndIter_; }

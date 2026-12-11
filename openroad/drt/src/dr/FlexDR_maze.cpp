@@ -11,6 +11,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <optional>
 #include <queue>
 #include <random>
 #include <set>
@@ -89,6 +90,10 @@ void FlexDRWorker::modViaForbiddenThrough(const FlexMazeIdx& bi,
 
   if (isHorz) {
     for (int xIdx = bi.x(); xIdx < ei.x(); xIdx++) {
+      // The segment can extend past the nodes that have state.
+      if (!gridGraph_.isValid(xIdx, bi.y(), bi.z())) {
+        continue;
+      }
       if (isLowerViaForbidden) {
         frMIdx idx = gridGraph_.getIdx(xIdx, bi.y(), bi.z() - 1);
         switch (type) {
@@ -129,6 +134,9 @@ void FlexDRWorker::modViaForbiddenThrough(const FlexMazeIdx& bi,
     }
   } else {
     for (int yIdx = bi.y(); yIdx < ei.y(); yIdx++) {
+      if (!gridGraph_.isValid(bi.x(), yIdx, bi.z())) {
+        continue;
+      }
       if (isLowerViaForbidden) {
         frMIdx idx = gridGraph_.getIdx(bi.x(), yIdx, bi.z() - 1);
         switch (type) {
@@ -198,7 +206,7 @@ void FlexDRWorker::modBlockedVia(const odb::Rect& box, frMIdx z, bool setBlock)
 {
   FlexMazeIdx mIdx1;
   FlexMazeIdx mIdx2;
-  gridGraph_.getIdxBox(mIdx1, mIdx2, box);
+  gridGraph_.getNodeIdxBox(mIdx1, mIdx2, box);
   for (int i = mIdx1.x(); i <= mIdx2.x(); i++) {
     for (int j = mIdx1.y(); j <= mIdx2.y(); j++) {
       if (setBlock) {
@@ -217,7 +225,7 @@ void FlexDRWorker::modCornerToCornerSpacing_helper(const odb::Rect& box,
                                                    ModCostType type)
 {
   FlexMazeIdx p1, p2;
-  gridGraph_.getIdxBox(p1, p2, box, FlexGridGraph::isEnclosed);
+  gridGraph_.getNodeIdxBox(p1, p2, box, FlexGridGraph::isEnclosed);
   for (int i = p1.x(); i <= p2.x(); i++) {
     for (int j = p1.y(); j <= p2.y(); j++) {
       frMIdx idx = gridGraph_.getIdx(i, j, z);
@@ -351,7 +359,7 @@ void FlexDRWorker::modMinSpacingCostPlanarHelper(const odb::Rect& box,
                box.yMin() - bloatDist - halfwidth2 + 1,
                box.xMax() + bloatDist + halfwidth2 - 1,
                box.yMax() + bloatDist + halfwidth2 - 1);
-  gridGraph_.getIdxBox(mIdx1, mIdx2, bx);
+  gridGraph_.getNodeIdxBox(mIdx1, mIdx2, bx);
   if (isMacroPin && type == ModCostType::resetBlocked) {
     odb::Rect sBox(box.xMin() + width2 / 2,
                    box.yMin() + width2 / 2,
@@ -588,7 +596,7 @@ void FlexDRWorker::modMinimumcutCostVia(const odb::Rect& box,
               box.yMin() - dist - (viaBox.yMax() - 0) + 1,
               box.xMax() + dist + (0 - viaBox.xMin()) - 1,
               box.yMax() + dist + (0 - viaBox.yMin()) - 1);
-      gridGraph_.getIdxBox(mIdx1, mIdx2, bx);
+      gridGraph_.getNodeIdxBox(mIdx1, mIdx2, bx);
 
       for (int i = mIdx1.x(); i <= mIdx2.x(); i++) {
         for (int j = mIdx1.y(); j <= mIdx2.y(); j++) {
@@ -789,7 +797,7 @@ void FlexDRWorker::modMinSpacingCostViaHelper(const odb::Rect& box,
       box.xMax() + std::max(bloatDist, bloatDistEolX) + (0 - viaBox.xMin()) - 1,
       box.yMax() + std::max(bloatDist, bloatDistEolY) + (0 - viaBox.yMin())
           - 1);
-  gridGraph_.getIdxBox(mIdx1, mIdx2, bx);
+  gridGraph_.getNodeIdxBox(mIdx1, mIdx2, bx);
   odb::Point pt;
   odb::Rect tmpBx;
   frSquaredDistance distSquare = 0;
@@ -911,7 +919,7 @@ void FlexDRWorker::modEolSpacingCost_helper(const odb::Rect& testbox,
 
   FlexMazeIdx mIdx1;
   FlexMazeIdx mIdx2;
-  gridGraph_.getIdxBox(mIdx1, mIdx2, bx);  // >= bx
+  gridGraph_.getNodeIdxBox(mIdx1, mIdx2, bx);  // >= bx
 
   frVia sVia;
   odb::Rect sViaBox;
@@ -1154,7 +1162,7 @@ void FlexDRWorker::modAdjCutSpacingCost_fixedObj(const frDesign* design,
       } else {
         origCutBox.bloat(reqDist + cutWidth / 2, spacingBox);
       }
-      gridGraph_.getIdxBox(mIdx1, mIdx2, spacingBox);
+      gridGraph_.getNodeIdxBox(mIdx1, mIdx2, spacingBox);
 
       frMIdx zIdx
           = gridGraph_.getMazeZIdx(origVia->getViaDef()->getLayer1Num());
@@ -1213,7 +1221,7 @@ void FlexDRWorker::modAdjCutSpacingCost_fixedObj(const frDesign* design,
                box.yMin() - bloatDist - (viaBox.yMax() - 0) + 1,
                box.xMax() + bloatDist + (0 - viaBox.xMin()) - 1,
                box.yMax() + bloatDist + (0 - viaBox.yMin()) - 1);
-  gridGraph_.getIdxBox(mIdx1, mIdx2, bx);
+  gridGraph_.getNodeIdxBox(mIdx1, mIdx2, bx);
 
   odb::Point pt;
   frSquaredDistance distSquare = 0;
@@ -1402,7 +1410,7 @@ void FlexDRWorker::modInterLayerCutSpacingCost(const odb::Rect& box,
                box.yMin() - bloatDist - (viaBox.yMax() - 0) + 1,
                box.xMax() + bloatDist + (0 - viaBox.xMin()) - 1,
                box.yMax() + bloatDist + (0 - viaBox.yMin()) - 1);
-  gridGraph_.getIdxBox(mIdx1, mIdx2, bx);
+  gridGraph_.getNodeIdxBox(mIdx1, mIdx2, bx);
 
   odb::Point pt;
   frSquaredDistance distSquare = 0;
@@ -1532,34 +1540,36 @@ void FlexDRWorker::modPathCost(drConnFig* connFig,
     }
   } else if (connFig->typeId() == drcVia) {
     auto obj = static_cast<drVia*>(connFig);
-    auto [bi, ei] = obj->getMazeIdx();
-    // new
-
-    // assumes enclosure for via is always rectangle
-    odb::Rect box = obj->getLayer1BBox();
     ndr = connFig->getNet()->getFrNet()->getNondefaultRule();
-    modMinSpacingCostPlanar(box, bi.z(), type, false, ndr);
-    modMinSpacingCostVia(box, bi.z(), type, true, false, false, ndr);
-    modMinSpacingCostVia(box, bi.z(), type, false, false, false, ndr);
-    if (modEol) {
-      modEolSpacingRulesCost(box, bi.z(), type, false, ndr);
-    }
-
+    // A via reaching outside the grid, such as one from the top routing
+    // layer up, adds the cost of its metal shapes on the layers in the grid.
     // assumes enclosure for via is always rectangle
-    box = obj->getLayer2BBox();
-
-    modMinSpacingCostPlanar(box, ei.z(), type, false, ndr);
-    modMinSpacingCostVia(box, ei.z(), type, true, false, false, ndr);
-    modMinSpacingCostVia(box, ei.z(), type, false, false, false, ndr);
-    if (modEol) {
-      modEolSpacingRulesCost(box, ei.z(), type, false, ndr);
+    const auto mod_metal_cost
+        = [&](const odb::Rect& box, const frLayerNum layer_num) {
+            if (!gridGraph_.hasMazeZIdx(layer_num)) {
+              return;
+            }
+            const frMIdx z = gridGraph_.getMazeZIdx(layer_num);
+            modMinSpacingCostPlanar(box, z, type, false, ndr);
+            modMinSpacingCostVia(box, z, type, true, false, false, ndr);
+            modMinSpacingCostVia(box, z, type, false, false, false, ndr);
+            if (modEol) {
+              modEolSpacingRulesCost(box, z, type, false, ndr);
+            }
+          };
+    mod_metal_cost(obj->getLayer1BBox(), obj->getViaDef()->getLayer1Num());
+    mod_metal_cost(obj->getLayer2BBox(), obj->getViaDef()->getLayer2Num());
+    // The cut costs go on the grid's via edges, which need both layers.
+    if (!obj->hasMazeIdx()) {
+      return;
     }
+    const FlexMazeIdx bi = obj->getMazeIdx().first;
 
     odb::Point pt = obj->getOrigin();
     odb::dbTransform xform(pt);
     for (auto& uFig : obj->getViaDef()->getCutFigs()) {
       auto rect = static_cast<frRect*>(uFig.get());
-      box = rect->getBBox();
+      odb::Rect box = rect->getBBox();
       xform.apply(box);
       if (modCutSpc) {
         modCutSpacingCost(box, bi.z(), type, false, bi.x(), bi.y());
@@ -1683,6 +1693,36 @@ void FlexDRWorker::mazeNetEnd(drNet* net)
   gridGraph_.setWrongWayWatermarkMultiplier(1.0f);
 }
 
+// Returns the origin nearest to `origin` of a via of `net` that has metal on
+// `layer_num`, if there is one.
+static std::optional<odb::Point> nearestViaOrigin(const drNet* net,
+                                                  const frLayerNum layer_num,
+                                                  const odb::Point& origin)
+{
+  std::optional<odb::Point> nearest;
+  frSquaredDistance nearest_dist
+      = std::numeric_limits<frSquaredDistance>::max();
+  for (const auto& fig : net->getRouteConnFigs()) {
+    if (fig->typeId() != drcVia) {
+      continue;
+    }
+    const auto via = static_cast<const drVia*>(fig.get());
+    const frViaDef* via_def = via->getViaDef();
+    if (via_def->getLayer1Num() != layer_num
+        && via_def->getLayer2Num() != layer_num) {
+      continue;
+    }
+    const odb::Point via_origin = via->getOrigin();
+    const frSquaredDistance dist
+        = odb::Point::squaredDistance(origin, via_origin);
+    if (dist < nearest_dist) {
+      nearest_dist = dist;
+      nearest = via_origin;
+    }
+  }
+  return nearest;
+}
+
 void FlexDRWorker::writeGCPatchesToDRWorker(
     drNet* target_net,
     const std::vector<FlexMazeIdx>& valid_indices)
@@ -1705,9 +1745,12 @@ void FlexDRWorker::writeGCPatchesToDRWorker(
       odb::Point closest;
       frSquaredDistance closest_dist
           = std::numeric_limits<frSquaredDistance>::max();
-      auto origin = pwire->getOrigin();
+      const odb::Point origin = pwire->getOrigin();
       auto box = pwire->getOffsetBox();
       for (auto p : valid_indices) {
+        if (gridGraph_.getLayerNum(p.z()) != pwire->getLayerNum()) {
+          continue;
+        }
         odb::Point pp;
         gridGraph_.getPoint(pp, p.x(), p.y());
         frSquaredDistance path_length = odb::Point::squaredDistance(origin, pp);
@@ -1715,6 +1758,19 @@ void FlexDRWorker::writeGCPatchesToDRWorker(
           closest_dist = path_length;
           closest = pp;
         }
+      }
+      if (closest_dist == std::numeric_limits<frSquaredDistance>::max()) {
+        // A via stack has path points only at its two ends, so a patch on a
+        // layer in between is placed at the nearest via instead.
+        const std::optional<odb::Point> via_origin
+            = nearestViaOrigin(net, pwire->getLayerNum(), origin);
+        if (!via_origin) {
+          // The checker holds this patch in its copy of the net. It must
+          // rebuild the net from the shapes kept here.
+          gcWorker_->updateDRNet(net);
+          continue;
+        }
+        closest = *via_origin;
       }
       tmp_pwire->setOrigin(closest);
       tmp_pwire->setOffsetBox(
