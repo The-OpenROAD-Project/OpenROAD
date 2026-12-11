@@ -102,6 +102,7 @@ exports_files(
         "git_ls_files.sh",
         "install.sh",
         "py_fmt_test.sh",
+        "python_extension.lds",
         "py_tidy.sh",
         "tcl_fmt_test.sh",
         "tcl_lint_test.sh",

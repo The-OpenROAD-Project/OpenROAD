@@ -27,8 +27,7 @@ clk I
 1 clk:0 clk:0 1e-06
 2 clk clk:0 1e-06
 3 clk:1 clk:0 0.0101591
-4 hi_inst\/gclk2_inst:CK clk:2 1e-06
-5 clk:2 clk:1 1e-06
+4 hi_inst\/gclk2_inst:CK clk:1 2e-06
 *END
 
 *D_NET hi_gclk2 0.430855
@@ -42,13 +41,10 @@ clk I
 3 hi_gclk2:2 0.135664
 *RES
 1 hi_gclk2:0 hi_gclk2:0 1e-06
-2 hi_inst\/gclk2_inst:GCK hi_gclk2:3 1e-06
-3 hi_gclk2:3 hi_gclk2:0 1e-06
-4 hi_gclk2:1 hi_gclk2:0 0.00758582
-5 h1\/ff1:CK hi_gclk2:4 1e-06
-6 hi_gclk2:4 hi_gclk2:1 1e-06
-7 hi_gclk2:2 hi_gclk2:1 0.0129021
-8 ff0\/name:CK hi_gclk2:5 1e-06
-9 hi_gclk2:5 hi_gclk2:2 1e-06
+2 hi_inst\/gclk2_inst:GCK hi_gclk2:0 2e-06
+3 hi_gclk2:1 hi_gclk2:0 0.00758582
+4 h1\/ff1:CK hi_gclk2:1 2e-06
+5 hi_gclk2:2 hi_gclk2:1 0.0129021
+6 ff0\/name:CK hi_gclk2:2 2e-06
 *END
 

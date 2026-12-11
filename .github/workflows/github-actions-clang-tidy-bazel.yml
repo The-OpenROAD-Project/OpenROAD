@@ -36,28 +36,9 @@ jobs:
           bazelisk-cache: true
 
       - name: Run bazel clang-tidy
-        env:
-          BAZEL_CACHE_LOGIN: ${{ secrets.BAZEL_CACHE_LOGIN }}
         run: |
-          # Same auth pattern as github-actions-macos-bazel.yml: when
-          # BAZEL_CACHE_LOGIN is set (a PR from a branch of this repo), add
-          # authed gRPC + Remote Asset API on top of the .bazelrc anon
-          # HTTPS read-only cache. Fork PRs of the public repo have no
-          # secret and just read the anon cache.
-          # BAZEL_CACHE_LOGIN is "user:password"; the cache accepts two
-          # write users so the login can rotate without a 401 window.
-          LOGIN="${BAZEL_CACHE_LOGIN}"
-          REMOTE_FLAGS=()
-          if [ -n "${LOGIN}" ]; then
-            TOKEN_B64=$(printf '%s' "${LOGIN}" | base64 | tr -d '\n')
-            echo "::add-mask::${TOKEN_B64}"
-            REMOTE_FLAGS=(
-              --remote_cache=grpcs://bazel.precisioninno.com:443
-              --experimental_remote_downloader=grpcs://bazel.precisioninno.com:443
-              --remote_upload_local_results=true
-              --remote_header="Authorization=Basic ${TOKEN_B64}"
-            )
-          fi
+          # The anonymous, read-only Buildbarn cache comes from .bazelrc; this
+          # job neither uploads nor uses a secret.
           # Note: do NOT use --config=ci here. That config sets
           # --remote_download_minimal and --config=opt (LTO), but we need
           # the .AspectRulesLintClangTidy.out files materialized locally
@@ -71,7 +52,6 @@ jobs:
           fi
           set -x
           bazel build \
-            "${REMOTE_FLAGS[@]}" \
             --config=lint \
             -- //openroad/... //third-party/... -//openroad/sta/...
 
