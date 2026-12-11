@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -43,7 +44,13 @@ CellSwapCandidate::CellSwapCandidate(Resizer& resizer,
 
 const char* CellSwapCandidate::logTag() const
 {
-  return move_type_ == MoveType::kSizeUp ? "size_up" : "vt_swap";
+  if (move_type_ == MoveType::kSizeUp) {
+    return "size_up";
+  }
+  if (move_type_ == MoveType::kSizeDown) {
+    return "size_down";
+  }
+  return "vt_swap";
 }
 
 MoveResult CellSwapCandidate::apply()
@@ -97,6 +104,26 @@ MoveImpact CellSwapCandidate::impact() const
 std::vector<const sta::Pin*> CellSwapCandidate::guardedSidePins() const
 {
   return cellSwapSidePins();
+}
+
+std::vector<std::pair<const sta::Pin*, float>>
+CellSwapCandidate::guardedSidePinSlacks() const
+{
+  const std::optional<EstimatorContext>& est_ctx = target().estimator_context;
+  if (!est_ctx.has_value()) {
+    return {};
+  }
+  std::vector<std::pair<const sta::Pin*, float>> pins;
+  for (const FaninSideNet& side_net : est_ctx->fanin_side_nets) {
+    for (const SideLoad& load : side_net.loads) {
+      if (load.pin == nullptr
+          || (load.on_target && est_ctx->skip_target_side_loads)) {
+        continue;
+      }
+      pins.emplace_back(load.pin, load.slack);
+    }
+  }
+  return pins;
 }
 
 // ============================================================================

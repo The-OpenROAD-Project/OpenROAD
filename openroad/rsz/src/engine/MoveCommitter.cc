@@ -423,14 +423,17 @@ void MoveCommitter::logPendingMoves(const char* action,
              RSZ,
              "opt_moves",
              2,
-             "{} {} moves: up {} up_match {} down {} buffer {} clone {} swap "
-             "{} vt_swap {} unbuf {} split {} reroute {}",
+             "{} {} moves: up {} up_match {} size_down {} down {} buffer {} "
+             "hold_buf {} clone {} swap {} vt_swap {} unbuf {} split {} "
+             "reroute {}",
              action,
              move_count,
              pendingMoves(MoveType::kSizeUp),
              pendingMoves(MoveType::kSizeUpMatch),
+             pendingMoves(MoveType::kSizeDown),
              pendingMoves(MoveType::kSizeDownFanout),
              pendingMoves(MoveType::kBuffer),
+             pendingMoves(MoveType::kHoldBuffer),
              pendingMoves(MoveType::kClone),
              pendingMoves(MoveType::kSwapPins),
              pendingMoves(MoveType::kVtSwap),
@@ -446,15 +449,18 @@ void MoveCommitter::logCommittedTotals() const
       RSZ,
       "opt_moves",
       1,
-      "TOTAL {} moves (acc {} rej {}): up {} up_match {} down {} buffer "
-      "{} clone {} swap {} vt_swap {} unbuf {} split {} reroute {}",
+      "TOTAL {} moves (acc {} rej {}): up {} up_match {} size_down {} down {} "
+      "buffer {} hold_buf {} clone {} swap {} vt_swap {} unbuf {} split {} "
+      "reroute {}",
       resizer_.acceptedLegacyMoveCount() + resizer_.rejectedLegacyMoveCount(),
       resizer_.acceptedLegacyMoveCount(),
       resizer_.rejectedLegacyMoveCount(),
       committedMoves(MoveType::kSizeUp),
       committedMoves(MoveType::kSizeUpMatch),
+      committedMoves(MoveType::kSizeDown),
       committedMoves(MoveType::kSizeDownFanout),
       committedMoves(MoveType::kBuffer),
+      committedMoves(MoveType::kHoldBuffer),
       committedMoves(MoveType::kClone),
       committedMoves(MoveType::kSwapPins),
       committedMoves(MoveType::kVtSwap),
@@ -620,7 +626,8 @@ void MoveCommitter::rejectPendingMoves()
 
 bool MoveCommitter::isRevertibleCellMove(const MoveType type)
 {
-  return type == MoveType::kSizeUp || type == MoveType::kVtSwap;
+  return type == MoveType::kSizeUp || type == MoveType::kVtSwap
+         || type == MoveType::kSizeDown;
 }
 
 bool MoveCommitter::rejectPendingCellMove(const MoveResult& result,
@@ -701,6 +708,8 @@ bool MoveCommitter::hasBlockingBufferRemovalMove(sta::Instance* inst,
     reason = "it was from split load buffering";
   } else if (hasMoves(MoveType::kBuffer, inst)) {
     reason = "it was from rebuffering";
+  } else if (hasMoves(MoveType::kHoldBuffer, inst)) {
+    reason = "it was from hold buffering";
   } else if (hasMoves(MoveType::kSizeUp, inst)) {
     reason = "it has been resized";
   }

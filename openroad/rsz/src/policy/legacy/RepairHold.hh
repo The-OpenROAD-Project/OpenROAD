@@ -48,12 +48,29 @@ class RepairHold : public sta::dbStaState
                   float max_buffer_percent,
                   int max_passes);
   int holdBufferCount() const { return inserted_buffer_count_; }
+  void setHoldBufferCount(const int count) { inserted_buffer_count_ = count; }
   sta::LibertyCell* reportHoldBuffer();
+  sta::LibertyCell* findHoldBuffers(sta::LibertyCellSeq& hold_buffers,
+                                    bool error_if_none = true);
+  // True if drvr_pin is part of the clock tree proper, i.e. it is in the
+  // clock network and (transitively) drives a clock sink.  Hold moves
+  // must not touch such nets: that would change clock latency.
+  bool isClockTreeDriver(const sta::Pin* drvr_pin);
+  void invalidateClockTreePins()
+  {
+    clk_tree_pins_.clear();
+    clk_tree_pins_valid_ = false;
+  }
 
  private:
   void init();
   sta::LibertyCell* findHoldBuffer();
-  void filterHoldBuffers(sta::LibertyCellSeq& hold_buffers);
+  sta::LibertyCell* selectPrimaryHoldBuffer(
+      const sta::LibertyCellSeq& hold_buffers);
+  void collectHoldBuffers(sta::LibertyCellSeq& hold_buffers,
+                          bool error_if_none = true);
+  void filterHoldBuffers(sta::LibertyCellSeq& hold_buffers,
+                         bool error_if_none = true);
   bool addMatchingBuffers(const sta::LibertyCellSeq& buffer_list,
                           sta::LibertyCellSeq& hold_buffers,
                           int best_vt_index,
@@ -91,10 +108,6 @@ class RepairHold : public sta::dbStaState
                       int max_buffer_count,
                       bool verbose,
                       int& pass);
-  // True if drvr_pin is part of the clock tree proper, i.e. it is in the
-  // clock network and (transitively) drives a clock sink.  Hold buffers
-  // must not be inserted on such nets: that would change clock latency.
-  bool isClockTreeDriver(const sta::Pin* drvr_pin);
   void findClockTreePins();
   void repairEndHold(sta::Vertex* end_vertex,
                      sta::LibertyCell* buffer_cell,

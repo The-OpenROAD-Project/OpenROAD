@@ -102,11 +102,13 @@ void ProgressReporter::printRow(const std::string_view label,
       label,
       committer_.totalMoves(MoveType::kUnbuffer),
       committer_.totalMoves(MoveType::kSizeUp)
+          + committer_.totalMoves(MoveType::kSizeDown)
           + committer_.totalMoves(MoveType::kSizeDownFanout)
           + committer_.totalMoves(MoveType::kSizeUpMatch)
           + committer_.totalMoves(MoveType::kVtSwap),
       committer_.totalMoves(MoveType::kBuffer)
-          + committer_.totalMoves(MoveType::kSplitLoad),
+          + committer_.totalMoves(MoveType::kSplitLoad)
+          + committer_.totalMoves(MoveType::kHoldBuffer),
       committer_.totalMoves(MoveType::kClone),
       committer_.totalMoves(MoveType::kSwapPins),
       areaGrowthPercent(),

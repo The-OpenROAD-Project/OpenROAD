@@ -4,6 +4,7 @@
 #pragma once
 
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "engine/OptimizerTypes.hh"
@@ -46,6 +47,8 @@ class CellSwapCandidate : public MoveCandidate
   // Side pins whose slack a cell swap can perturb: the other loads of the
   // cell's input nets and, for a flip-flop, its own data inputs and outputs.
   std::vector<const sta::Pin*> guardedSidePins() const override;
+  std::vector<std::pair<const sta::Pin*, float>> guardedSidePinSlacks()
+      const override;
   MoveType type() const override { return move_type_; }
 
   sta::Instance* inst() const { return inst_; }
@@ -133,6 +136,7 @@ class CellSwapGenerator : public MoveGenerator
       const Target& target) override;
 
   Resizer& resizer() const { return resizer_; }
+  const OptimizerRunConfig& runConfig() const { return run_config_; }
   const OptimizationPolicyConfig& policyConfig() const
   {
     return policy_config_;

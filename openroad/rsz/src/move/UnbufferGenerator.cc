@@ -354,6 +354,7 @@ bool UnbufferGenerator::isApplicable(const Target& target) const
            MoveType::kClone,
            MoveType::kSplitLoad,
            MoveType::kBuffer,
+           MoveType::kHoldBuffer,
        }) {
     if (committer_.hasMoves(type, buffer)) {
       return false;

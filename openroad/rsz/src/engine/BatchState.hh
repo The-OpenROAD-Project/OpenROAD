@@ -23,19 +23,28 @@ namespace rsz {
 // Run state of SetupPolicy.  These classes hold counters and
 // decisions only; the policy owns the journal, the STA and the generators.
 
-// An instance and its OpenDB name, read while the instance exists.  A journal
-// rollback deletes the instances the journal created, and OpenDB gives the
-// address of a deleted instance to the next instance it creates or restores,
-// so the name tells whether the instance at the address is the same one.
+// An instance (or top-level port driver) and its OpenDB name, read while the
+// object exists.  A journal rollback deletes the instances the journal created,
+// and OpenDB gives the address of a deleted instance to the next instance it
+// creates or restores, so the name tells whether the object at the address is
+// the same one.
 struct InstanceRecord
 {
   sta::Instance* inst{nullptr};
   std::string name;
+  // Non-null when the target is a top-level port driver (dbBTerm) instead of a
+  // dbInst; `name` then holds the dbBTerm name.
+  const sta::Pin* port_pin{nullptr};
 };
 
 // The instances of `records` that are still there after a rollback.  The
 // recorded addresses are compared, never dereferenced.
 std::vector<sta::Instance*> keptInstances(
+    const sta::dbNetwork* network,
+    const std::vector<InstanceRecord>& records);
+
+// The top-level port pins of `records` that are still there after a rollback.
+std::vector<const sta::Pin*> keptPortPins(
     const sta::dbNetwork* network,
     const std::vector<InstanceRecord>& records);
 
@@ -235,12 +244,12 @@ class WnsTail
   bool greedy_stalled_{false};
 };
 
-// Instances the batches skip.  An undone batch puts its instances on the
-// tabu for a few batches; an instance in too many undone batches is excluded
-// for the rest of the run.  Each entry keeps the instance name: a deleted
-// instance's address can go to a new instance, which must not inherit the
-// entry.  A rollback restores a deleted instance at its old address with its
-// old name, so it keeps its entry.
+// Instances and top-level port drivers the batches skip.  An undone batch puts
+// its targets on the tabu for a few batches; a target in too many undone
+// batches is excluded for the rest of the run.  Each entry keeps the OpenDB
+// object name: a deleted instance's address can go to a new instance, which
+// must not inherit the entry.  A rollback restores a deleted instance at its
+// old address with its old name, so it keeps its entry.
 class MissTabu
 {
  public:
@@ -248,40 +257,87 @@ class MissTabu
 
   // Clear the tabu and the exclusions for a new policy run on network.
   void reset(const sta::dbNetwork* network);
-  // Skip `inst` for miss_tabu_batches batches after batch `now`.
+  // Skip `inst` (or top-level port `port_pin`) for miss_tabu_batches batches
+  // after batch `now`.
   void addTabu(sta::Instance* inst, int now);
-  // addTabu() plus the undo count.  True once `inst` was in
+  void addTabu(const sta::Pin* port_pin, int now);
+  // addTabu() plus the undo count.  True once the target was in
   // max_undos_per_instance undone batches and is excluded for good.
   bool recordUndo(sta::Instance* inst, int now);
-  // End the tabu of the instances whose tabu ends at batch `now`.
+  bool recordUndo(const sta::Pin* port_pin, int now);
+  // End the tabu of the targets whose tabu ends at batch `now`.
   void expire(int now);
+  // True while at least one temporary miss-tabu entry is active.
+  bool hasTemporary() const
+  {
+    return !insts_.until.empty() || !ports_.until.empty();
+  }
   // Drop the tabu; the exclusions stay.
-  void clearTemporary() { until_.clear(); }
+  void clearTemporary()
+  {
+    insts_.until.clear();
+    ports_.until.clear();
+  }
   bool isExcluded(sta::Instance* inst) const;
+  bool isExcluded(const sta::Pin* port_pin) const;
   bool isTabu(sta::Instance* inst) const;
+  bool isTabu(const sta::Pin* port_pin) const;
 
  private:
-  // A per-instance value and the name of the instance it was recorded for.
+  // A per-target value and the OpenDB name of the object it was recorded for.
   struct Entry
   {
     std::string name;
     int value{0};
   };
 
-  // The name of a live instance.
+  template <typename Key>
+  struct Table
+  {
+    // Batch index until which each target is temporarily skipped.
+    std::unordered_map<Key, Entry> until;
+    // Number of missed batches containing each target.
+    std::unordered_map<Key, Entry> undo_counts;
+    // Targets excluded for the remainder of the policy run.
+    std::unordered_map<Key, Entry> excluded;
+
+    void clear()
+    {
+      until.clear();
+      undo_counts.clear();
+      excluded.clear();
+    }
+    void expire(int now)
+    {
+      std::erase_if(until, [now](const std::pair<const Key, Entry>& entry) {
+        return entry.second.value <= now;
+      });
+    }
+  };
+
+  // The name of a live instance or top-level port.
   std::string name(sta::Instance* inst) const;
-  // Whether the entry of `inst` in entries was recorded for this instance.
-  bool hasEntry(const std::unordered_map<sta::Instance*, Entry>& entries,
-                sta::Instance* inst) const;
+  std::string portName(const sta::Pin* port_pin) const;
+  // Shared tabu/exclusion helpers over Table<Key>.
+  template <typename Key>
+  void addTabuEntry(Table<Key>& table,
+                    Key key,
+                    const std::string& obj_name,
+                    int now);
+  template <typename Key>
+  bool recordUndoEntry(Table<Key>& table,
+                       Key key,
+                       const std::string& obj_name,
+                       int now);
+  template <typename Key>
+  static bool hasEntry(const std::unordered_map<Key, Entry>& entries,
+                       Key key,
+                       const char* live_name);
 
   const ParallelEvalPolicyConfig& config_;
   const sta::dbNetwork* network_{nullptr};
-  // Batch index until which each instance is temporarily skipped.
-  std::unordered_map<sta::Instance*, Entry> until_;
-  // Number of missed batches containing each instance.
-  std::unordered_map<sta::Instance*, Entry> undo_counts_;
-  // Instances excluded for the remainder of the policy run.
-  std::unordered_map<sta::Instance*, Entry> excluded_;
+  Table<sta::Instance*> insts_;
+  Table<const sta::Pin*> ports_;
 };
 
 }  // namespace rsz

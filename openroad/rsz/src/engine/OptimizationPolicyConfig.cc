@@ -67,8 +67,10 @@ float OptimizationPolicyConfig::scoreScale(const MoveType type) const
       return size_down_fanout_mt_score_scale;
     case MoveType::kClone:
     case MoveType::kSizeUpMatch:
+    case MoveType::kSizeDown:
     case MoveType::kSwapPins:
     case MoveType::kUnbuffer:
+    case MoveType::kHoldBuffer:
     case MoveType::kReroute:
     case MoveType::kBufferToInverters:
     case MoveType::kCount:

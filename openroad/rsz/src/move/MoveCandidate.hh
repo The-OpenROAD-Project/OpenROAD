@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "engine/OptimizerTypes.hh"
@@ -64,7 +65,13 @@ class MoveCandidate
   virtual MoveImpact impact() const;
   // Side pins whose slack the estimate charged; PARALLEL_EVAL checks them
   // after the batch STA to find moves whose side effects were underestimated.
-  virtual std::vector<const sta::Pin*> guardedSidePins() const { return {}; }
+  virtual std::vector<const sta::Pin*> guardedSidePins() const;
+  // Side pins paired with their pre-batch slacks for TNS culprit attribution.
+  virtual std::vector<std::pair<const sta::Pin*, float>> guardedSidePinSlacks()
+      const
+  {
+    return {};
+  }
   static std::vector<const sta::Pin*> faninSidePins(
       const EstimatorContext& estimator_context);
   const Target& target() const { return target_; }

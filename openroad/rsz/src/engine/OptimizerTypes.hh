@@ -46,6 +46,8 @@ class BufferedNet;
 class MoveCandidate;
 class Resizer;
 class SequentialModel;
+struct HoldBufferInput;
+struct HoldSlowdownInput;
 struct SizeDownFanoutLoad;
 struct SplitLoadInput;
 struct SwapPinsInput;
@@ -315,7 +317,7 @@ struct FaninSideNet
   std::vector<SideLoad> loads;
 };
 
-// The limits on the side paths of a move and the repair's setup margin,
+// The limits on the side paths of a move and the repair's target slack margin,
 // shared by the path-driver delay estimator and the flip-flop estimator,
 // which weighs no side loss.
 struct SideSlackRules
@@ -327,8 +329,10 @@ struct SideSlackRules
   // Weight of the summed side loss before the path-driver delay estimator
   // subtracts it from the gain.
   float fanin_side_loss_weight{1.0f};
-  // The setup slack the repair aims for (-setup_margin); the flip-flop
-  // estimator counts a point below it as failing.
+  // Target slack margin (-setup_margin or -hold_margin): SequentialModel
+  // counts points below it as failing, and DelayModel clamps opposite-RF,
+  // fanin, and moved-load side-loss calculations against it (default 0.0f on
+  // setup paths).
   float slack_margin{0.0f};
 
   // The lowest slack a side path may fall to for a candidate that gains gain.
@@ -352,9 +356,10 @@ struct EstimatorContext : SideSlackRules
   // The target's fanin nets and their other loads, empty when fanin_side_loss
   // is off.
   std::vector<FaninSideNet> fanin_side_nets;
-  // A SequentialModel scores the target's own register inputs
-  // (cap-driven data delay and Liberty check margins), so the fanin side
-  // loss must skip them or charge them twice.
+  // Skip fanin side loads that belong to the target instance itself:
+  // SequentialModel already scores the target's register inputs (cap-driven
+  // data delay and Liberty check margins), and hold slowdown on multi-input
+  // combinational cells slows every input arc through the gate.
   bool skip_target_side_loads{false};
   // Worst slack of the opposite output transition at the target driver; the
   // dual rise/fall check treats that transition as one more side path.
@@ -431,6 +436,21 @@ struct RebufferLoadTiming
 using RebufferLoadTimingMap
     = std::unordered_map<const sta::Pin*, RebufferLoadTiming>;
 
+// One hold-violating endpoint covered by a driver pin on its worst min path.
+struct HoldCoveredEndpoint
+{
+  const sta::Pin* pin{nullptr};
+  float hold_deficit{0.0f};
+};
+
+// Violating endpoints traversed through one wire load pin of a hold buffer
+// target, recorded in deterministic endpoint-collection order.
+struct HoldLoadEndpoints
+{
+  const sta::Pin* load_pin{nullptr};
+  std::vector<HoldCoveredEndpoint> endpoints{};
+};
+
 inline constexpr TargetViewMask kPathDriverView = 1u << 0;
 inline constexpr TargetViewMask kInstanceView = 1u << 1;
 inline constexpr TargetViewMask kCaptureCellView = 1u << 2;
@@ -504,6 +524,11 @@ struct Target
   std::shared_ptr<const SwapPinsInput> swap_pins_input;
   std::optional<float> unbuffer_gain;
   std::vector<std::shared_ptr<const SizeDownFanoutLoad>> size_down_fanout_loads;
+  // Hold slowdown / hold buffer prepared per-target inputs.
+  std::vector<HoldCoveredEndpoint> hold_covered_endpoints;
+  std::vector<HoldLoadEndpoints> hold_load_endpoints;
+  std::shared_ptr<const HoldSlowdownInput> hold_slowdown_input;
+  std::shared_ptr<const HoldBufferInput> hold_buffer_input;
 
   // === Field validation ====================================================
   bool canBePathDriver() const;
@@ -664,8 +689,12 @@ struct TargetEvaluation
 struct OptimizerRunConfig
 {
   double setup_slack_margin{0.0};
-  // repair_power only.
   double hold_slack_margin{0.0};
+  // repair_hold only.
+  bool repair_hold{false};
+  bool allow_setup_violations{false};
+  float max_buffer_percent{0.2f};
+  // repair_power only.
   bool repair_power{false};
   std::shared_ptr<const TimingContract> power_entry_contract;
   // The -vt_budget runs went past the setup contract: keep only the entry
@@ -716,6 +745,8 @@ inline const char* moveName(const MoveType move_type)
       return "SizeUpMove";
     case MoveType::kSizeUpMatch:
       return "SizeUpMatchMove";
+    case MoveType::kSizeDown:
+      return "SizeDownMove";
     case MoveType::kSizeDownFanout:
       return "SizeDownFanoutMove";
     case MoveType::kSwapPins:
@@ -726,6 +757,8 @@ inline const char* moveName(const MoveType move_type)
       return "UnbufferMove";
     case MoveType::kSplitLoad:
       return "SplitLoadMove";
+    case MoveType::kHoldBuffer:
+      return "HoldBufferMove";
     case MoveType::kReroute:
       return "RerouteMove";
     case MoveType::kBufferToInverters:

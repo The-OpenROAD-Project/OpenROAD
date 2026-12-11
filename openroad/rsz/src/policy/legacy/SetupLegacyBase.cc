@@ -115,6 +115,8 @@ void SetupLegacyBase::buildMoveGenerators(
       case MoveType::kReroute:
         generator = std::make_unique<legacy::RerouteGenerator>(context);
         break;
+      case MoveType::kSizeDown:
+      case MoveType::kHoldBuffer:
       case MoveType::kCount:
         break;
     }
@@ -259,6 +261,8 @@ void SetupLegacyBase::buildMainMoveSequence(const bool log_sequence)
           pushMoveIfEnabled(!config_.skip_buffer_to_inverters,
                             MoveType::kBufferToInverters);
           break;
+        case MoveType::kSizeDown:
+        case MoveType::kHoldBuffer:
         case MoveType::kCount:
           break;
       }

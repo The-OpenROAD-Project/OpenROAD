@@ -44,6 +44,8 @@ const char* batchConflictReasonName(const BatchConflictReason reason)
       return "write_reconnect_instance";
     case BatchConflictReason::kForwardDependency:
       return "forward_dependency";
+    case BatchConflictReason::kEndpointBudget:
+      return "endpoint_budget";
     case BatchConflictReason::kCount:
       break;
   }
@@ -59,7 +61,8 @@ BatchSelector::BatchSelector(BatchSelectorConfig config)
 BatchSelection BatchSelector::select(
     const std::vector<BatchCandidate>& candidates,
     const int batch_cap,
-    const bool reserve_worst) const
+    const bool reserve_worst,
+    const AdmissionGuard& admission_guard) const
 {
   std::vector<const BatchCandidate*> ranked;
   ranked.reserve(candidates.size());
@@ -74,9 +77,11 @@ BatchSelection BatchSelector::select(
 
   // The reserve serves the worst endpoints with any move.
   Admission admission;
-  fillWorstReserve(
-      ranked, worstReserve(ranked.size(), batch_cap, reserve_worst), admission);
-  fillByScore(std::move(ranked), batch_cap, admission);
+  fillWorstReserve(ranked,
+                   worstReserve(ranked.size(), batch_cap, reserve_worst),
+                   admission,
+                   admission_guard);
+  fillByScore(std::move(ranked), batch_cap, admission, admission_guard);
   if (admission.selection.stats.wns_reserved > 0) {
     orderByScore(candidates, admission.selection);
   }
@@ -85,7 +90,8 @@ BatchSelection BatchSelector::select(
 }
 
 bool BatchSelector::admit(const BatchCandidate& candidate,
-                          Admission& admission) const
+                          Admission& admission,
+                          const AdmissionGuard& admission_guard) const
 {
   BatchSelection& selection = admission.selection;
   ++selection.stats.considered;
@@ -119,6 +125,10 @@ bool BatchSelector::admit(const BatchCandidate& candidate,
           || sharesAny(impact.timing_dependency_nets,
                        admission.timing_effect_nets))) {
     conflict = BatchConflictReason::kForwardDependency;
+  }
+
+  if (!conflict.has_value() && admission_guard && !admission_guard(candidate)) {
+    conflict = BatchConflictReason::kEndpointBudget;
   }
 
   if (conflict.has_value()) {
@@ -157,7 +167,8 @@ int BatchSelector::worstReserve(const size_t candidate_count,
 void BatchSelector::fillWorstReserve(
     const std::vector<const BatchCandidate*>& ranked,
     const int reserve,
-    Admission& admission) const
+    Admission& admission,
+    const AdmissionGuard& admission_guard) const
 {
   if (reserve <= 0) {
     return;
@@ -174,7 +185,7 @@ void BatchSelector::fillWorstReserve(
         || candidate->endpoint_slack >= config_.slack_margin) {
       break;
     }
-    if (admit(*candidate, admission)) {
+    if (admit(*candidate, admission, admission_guard)) {
       ++stats.wns_reserved;
     }
   }
@@ -182,7 +193,8 @@ void BatchSelector::fillWorstReserve(
 
 void BatchSelector::fillByScore(std::vector<const BatchCandidate*> ranked,
                                 const int batch_cap,
-                                Admission& admission) const
+                                Admission& admission,
+                                const AdmissionGuard& admission_guard) const
 {
   // Capture-cell moves take only the slots the path-driver moves leave: they
   // follow the path-driver moves in score order, and the score floor comes
@@ -229,7 +241,7 @@ void BatchSelector::fillByScore(std::vector<const BatchCandidate*> ranked,
       continue;
     }
 
-    admit(*ranked[ranked_index], admission);
+    admit(*ranked[ranked_index], admission, admission_guard);
   }
 }
 

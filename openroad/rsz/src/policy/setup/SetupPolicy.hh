@@ -180,11 +180,6 @@ class SetupPolicy : public BatchEngine
   // === Subclass helpers =====================================================
   // A move type runs only when its -skip_* option and the library allow it.
   bool moveEnabled(MoveType type) const;
-  // The change of a cell swap's own and fanin stage delays since prepare, less
-  // the culprit slowdown threshold; nullopt for other moves or when a stage
-  // arc is gone.
-  std::optional<float> selfStageDelayDelta(
-      const MoveCandidate& candidate) const;
   // Clears the miss tabu and consecutive miss counter (e.g. when a budget
   // floor opens new room).
   void resetRetryState();
@@ -258,7 +253,6 @@ class SetupPolicy : public BatchEngine
   // Which moves a missed batch reverts: the non-bank moves of a mixed batch
   // that gained WNS in the tail, else the culprits.
   SalvagePlan planSalvage(sta::Slack pre_batch_wns, sta::Slack wns_after);
-  std::optional<float> graphStageDelay(const DelayStageState& stage) const;
 
   // === Verdict and stop rules ===============================================
   // The verdict: saves a batch that beats the checkpoint, else salvages it

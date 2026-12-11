@@ -108,11 +108,13 @@ enum class MoveType : uint8_t
   kClone,
   kSizeUp,
   kSizeUpMatch,
+  kSizeDown,
   kSizeDownFanout,
   kSwapPins,
   kVtSwap,
   kUnbuffer,
   kSplitLoad,
+  kHoldBuffer,
   kReroute,
   kBufferToInverters,
   kCount
@@ -469,6 +471,27 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
 
   ////////////////////////////////////////////////////////////////
 
+  struct RepairHoldOptions
+  {
+    double setup_margin{0.0};
+    double hold_margin{0.0};
+    bool allow_setup_violations{false};
+    // Max buffer count as percent of design instance count.
+    float max_buffer_percent{0.2f};
+    int max_passes{10000};
+    int max_iterations{-1};
+    bool match_cell_footprint{false};
+    bool verbose{false};
+    // Path group to restrict repair to, "" for all groups.
+    const char* path_group{""};
+    const char* phases{""};
+    bool skip_vt_swap{false};
+    bool skip_buffering{false};
+    int profile_mode{0};
+    const char* profile_dir{""};
+  };
+
+  bool repairHold(const RepairHoldOptions& options);
   bool repairHold(double setup_margin,
                   double hold_margin,
                   bool allow_setup_violations,
@@ -487,6 +510,11 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                   float max_buffer_percent,
                   int max_passes);
   int holdBufferCount() const;
+  void setHoldBufferCount(int count);
+  sta::LibertyCell* findHoldBuffers(sta::LibertyCellSeq& hold_buffers,
+                                    bool error_if_none = true);
+  bool isClockTreeDriver(const sta::Pin* drvr_pin);
+  void invalidateClockTreePins();
 
   ////////////////////////////////////////////////////////////////
   bool recoverPower(float recover_power_percent,
@@ -764,11 +792,15 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   bool bufferSizeOutmatched(sta::LibertyCell* worse,
                             sta::LibertyCell* better,
                             float max_drive_resist);
-  void findBuffers();
-  void findBuffersNoPruning();
+  void findBuffers(bool error_if_none = true);
+  void findBuffersNoPruning(bool error_if_none = true);
   // Builds lib_data_ when it is unset: before its first use or after a
   // dont_use change reset it.
   void ensureLibData();
+  // Fallback VT classification from combinational core cells when all buffers
+  // are dont_use.
+  void classifyVtCategoriesFromLogicCells(
+      std::set<VTCategory>& vt_categories_with_dont_use);
   void findFastBuffers();
   MoveType moveTypeFromString(const std::string& str) const;
   sta::LibertyCell* selectBufferCell(sta::LibertyCell* buffer_cell = nullptr);
@@ -798,6 +830,9 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   float outputMaxCap(sta::Cell* cell, const sta::Scene* scene);
   // The same limit for the output `port` of a cell with several outputs.
   float outputMaxCap(const sta::LibertyPort* port, const sta::Scene* scene);
+  // Max slew limit of output `port` in `scene` (SDC design/cell limits,
+  // Liberty port limit or library default); 0 when there is no limit.
+  float outputMaxSlew(const sta::LibertyPort* port, const sta::Scene* scene);
   //==============================
   float findTargetLoad(sta::LibertyCell* cell);
   float findTargetLoad(sta::LibertyCell* cell,
@@ -818,8 +853,9 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                              int counts[]);
   bool hasMultipleOutputs(const sta::Instance* inst);
 
-  void resizePreamble();
-  void runRepairSetupPreamble();
+  void resizePreamble(bool require_buffers = true);
+  void runRepairSetupPreamble(bool require_buffers = true);
+  void runRepairHoldPreamble(bool full = true);
   sta::LibertyCellSeq getSwappableCells(sta::LibertyCell* source_cell);
   // getSwappableCells() without the sizing leakage limit, for callers that
   // limit the leakage of a whole net instead of a single cell.

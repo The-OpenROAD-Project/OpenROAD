@@ -144,6 +144,7 @@ class BatchEngine : public OptimizationPolicy
   void beginBatch();
   // Drop temporary tabu entries (e.g. before a retry or tail transition).
   void clearTemporaryTabu();
+  bool hasTemporaryTabu() const { return tabu_.hasTemporary(); }
   // Reset all miss/undo tabu state (e.g. when a budget floor opens new room).
   void resetTabu();
   // Advance the batch counter after committing a batch.
@@ -207,6 +208,12 @@ class BatchEngine : public OptimizationPolicy
                           const BatchSelection& selection,
                           SalvagePlan plan,
                           int& batch_moves);
+  // The change of a cell swap's own and fanin stage delays since prepare, less
+  // the culprit slowdown threshold (sign-flipped under MinMax::min()); nullopt
+  // for other moves or when a stage arc is gone.
+  std::optional<float> selfStageDelayDelta(
+      const MoveCandidate& candidate) const;
+  std::optional<float> graphStageDelay(const DelayStageState& stage) const;
 
   // === Domain hooks (implemented by concrete policies) ======================
   virtual std::vector<Target> collectTargets(

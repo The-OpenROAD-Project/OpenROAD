@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <unordered_set>
 #include <vector>
 
@@ -21,6 +22,7 @@ enum class BatchConflictReason
   kReconnectPin,
   kWriteReconnectInstance,
   kForwardDependency,
+  kEndpointBudget,
   kCount
 };
 
@@ -71,11 +73,17 @@ class BatchSelector
  public:
   explicit BatchSelector(BatchSelectorConfig config);
 
+  // Optional domain admission guard called after conflict checks pass (e.g.,
+  // per-endpoint hold-deficit budget).  Returning false defers the candidate
+  // without occupying a batch slot or blocking unrelated targets.
+  using AdmissionGuard = std::function<bool(const BatchCandidate&)>;
+
   // Selects at most batch_cap candidates.  reserve_worst turns on the
   // worst-endpoint reserve; the policy asks for it once WNS stops improving.
   BatchSelection select(const std::vector<BatchCandidate>& candidates,
                         int batch_cap,
-                        bool reserve_worst) const;
+                        bool reserve_worst,
+                        const AdmissionGuard& admission_guard = {}) const;
 
  private:
   // The batch under construction: the selection, the candidates already
@@ -94,7 +102,9 @@ class BatchSelector
   };
 
   // Takes one candidate when it does not conflict with the batch.
-  bool admit(const BatchCandidate& candidate, Admission& admission) const;
+  bool admit(const BatchCandidate& candidate,
+             Admission& admission,
+             const AdmissionGuard& admission_guard) const;
   // Slots reserved for the worst endpoints; zero when the reserve is off or
   // every candidate fits anyway.
   int worstReserve(size_t candidate_count,
@@ -103,12 +113,14 @@ class BatchSelector
   // Fills the reserve with the candidates of the most negative endpoints.
   void fillWorstReserve(const std::vector<const BatchCandidate*>& ranked,
                         int reserve,
-                        Admission& admission) const;
+                        Admission& admission,
+                        const AdmissionGuard& admission_guard) const;
   // Takes the other candidates in score order, the path-driver moves before
   // the capture-cell moves, up to the cap and the score floor.
   void fillByScore(std::vector<const BatchCandidate*> ranked,
                    int batch_cap,
-                   Admission& admission) const;
+                   Admission& admission,
+                   const AdmissionGuard& admission_guard) const;
   // Orders the selection by priority score, so the reserve changes which moves
   // are in the batch, not the order they are applied in.
   static void orderByScore(const std::vector<BatchCandidate>& candidates,

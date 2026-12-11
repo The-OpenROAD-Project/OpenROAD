@@ -3,12 +3,14 @@
 
 #pragma once
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "sta/Delay.hh"
+#include "sta/NetworkClass.hh"
 
 namespace sta {
 class MinMax;
@@ -16,6 +18,7 @@ class Network;
 class Path;
 class PathEnd;
 class Pin;
+class RiseFall;
 class Sdc;
 class Sta;
 class Vertex;
@@ -122,6 +125,13 @@ class PathGroupFilter
                                 const sta::MinMax* min_max) const;
 
   using GroupSlacks = std::vector<std::pair<const sta::Pin*, sta::Slack>>;
+  struct GroupEndpointPath
+  {
+    const sta::Pin* pin{nullptr};
+    sta::Slack slack{0.0f};
+    sta::Path* path{nullptr};
+  };
+  using GroupPaths = std::vector<GroupEndpointPath>;
 
   // Every endpoint below `slack_max` in the selected group, worst first, from
   // one OpenSTA query. Far cheaper than asking endpoint by endpoint: each
@@ -130,6 +140,15 @@ class PathGroupFilter
   GroupSlacks groupEndpointSlacks(const sta::MinMax* min_max,
                                   sta::Slack slack_max,
                                   size_t max_endpoints = 0) const;
+  // Same single-query group scan, also returning each endpoint's graph-owned
+  // worst path in the selected group.  When `end_rf` or `to_pins` is non-null,
+  // restricts the query to matching endpoints/transitions while keeping OpenSTA
+  // on the unfiltered-arrivals path.
+  GroupPaths groupEndpointPaths(const sta::MinMax* min_max,
+                                sta::Slack slack_max,
+                                size_t max_endpoints = 0,
+                                const sta::RiseFall* end_rf = nullptr,
+                                const sta::PinSet* to_pins = nullptr) const;
 
   // The selected group's worst path across the whole design.
   struct GroupWorst

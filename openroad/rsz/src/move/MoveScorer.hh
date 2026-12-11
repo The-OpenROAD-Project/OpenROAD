@@ -8,6 +8,7 @@
 namespace rsz {
 
 class CellSwapCandidate;
+class HoldBufferCandidate;
 class RebufferCandidate;
 class SizeDownFanoutCandidate;
 class SplitLoadCandidate;
@@ -48,6 +49,10 @@ class MoveScorer
     return {.legal = false, .reason = "unsupported_move"};
   }
   virtual Estimate score(const SizeDownFanoutCandidate& /*candidate*/) const
+  {
+    return {.legal = false, .reason = "unsupported_move"};
+  }
+  virtual Estimate score(const HoldBufferCandidate& /*candidate*/) const
   {
     return {.legal = false, .reason = "unsupported_move"};
   }

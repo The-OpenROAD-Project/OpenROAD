@@ -56,7 +56,6 @@
 #include "sta/NetworkClass.hh"
 #include "sta/Scene.hh"
 #include "sta/Sdc.hh"
-#include "sta/TimingArc.hh"
 #include "utl/Logger.h"
 #include "utl/ThreadPool.h"
 
@@ -342,6 +341,8 @@ std::unique_ptr<MoveGenerator> makeParallelEvalGenerator(
       return std::make_unique<UnbufferGenerator>(context);
     case MoveType::kClone:
     case MoveType::kSizeUpMatch:
+    case MoveType::kSizeDown:
+    case MoveType::kHoldBuffer:
     case MoveType::kReroute:
     case MoveType::kBufferToInverters:
     case MoveType::kCount:
@@ -855,10 +856,12 @@ bool SetupPolicy::generatorAllowed(const MoveGenerator& generator) const
     case MoveType::kClone:
     case MoveType::kSizeUp:
     case MoveType::kSizeUpMatch:
+    case MoveType::kSizeDown:
     case MoveType::kSizeDownFanout:
     case MoveType::kSwapPins:
     case MoveType::kVtSwap:
     case MoveType::kSplitLoad:
+    case MoveType::kHoldBuffer:
     case MoveType::kReroute:
     case MoveType::kBufferToInverters:
     case MoveType::kCount:
@@ -1253,73 +1256,6 @@ std::vector<MoveCandidate*> SetupPolicy::findBatchCulprits(
   return culprits;
 }
 
-std::optional<float> SetupPolicy::selfStageDelayDelta(
-    const MoveCandidate& candidate) const
-{
-  if (!MoveCommitter::isRevertibleCellMove(candidate.type())) {
-    return std::nullopt;
-  }
-
-  const std::optional<EstimatorContext>& state
-      = candidate.target().estimator_context;
-  if (!state.has_value() || state->path_stages.empty()) {
-    return std::nullopt;
-  }
-
-  // The swap changes its own arc and, through the input capacitance, the
-  // fanin arc that drives it; the prepared window holds both baselines.
-  float delta = 0.0f;
-  float baseline = 0.0f;
-  const int first = std::max(state->target_stage_index - 1, 0);
-  for (int index = first; index <= state->target_stage_index; ++index) {
-    const DelayStageState& stage = state->path_stages[index];
-    const std::optional<float> delay = graphStageDelay(stage);
-    if (!delay.has_value()) {
-      return std::nullopt;
-    }
-
-    delta += *delay - stage.current_delay;
-    baseline += stage.current_delay;
-  }
-
-  // Only a visible fraction of the stage delay counts as a slowdown.
-  return delta
-         - policy_config_.parallel_eval.culprit_delay_ratio
-               * std::abs(baseline);
-}
-
-std::optional<float> SetupPolicy::graphStageDelay(
-    const DelayStageState& stage) const
-{
-  const sta::TimingArc* reference = stage.arc.ref_arc;
-  if (stage.driver_pin == nullptr || reference == nullptr) {
-    return std::nullopt;
-  }
-
-  sta::Vertex* driver = graph_->pinDrvrVertex(stage.driver_pin);
-  if (driver == nullptr) {
-    return std::nullopt;
-  }
-
-  const int dcalc_ap = stage.arc.scene->dcalcAnalysisPtIndex(stage.arc.min_max);
-  sta::VertexInEdgeIterator edge_iter(driver, graph_);
-  while (edge_iter.hasNext()) {
-    sta::Edge* edge = edge_iter.next();
-    if (edge->isWire()) {
-      continue;
-    }
-
-    // The swapped cell carries a new arc set; match it by ports and edges.
-    const sta::TimingArc* arc
-        = findMatchingTimingArc(reference, edge->timingArcSet());
-    if (arc != nullptr) {
-      return sta::delayAsFloat(graph_->arcDelay(edge, arc, dcalc_ap));
-    }
-  }
-
-  return std::nullopt;
-}
-
 void SetupPolicy::resetRetryState()
 {
   resetTabu();
@@ -1472,6 +1408,9 @@ bool SetupPolicy::moveEnabled(const MoveType type) const
       return !config_.skip_size_down_fanout;
     case MoveType::kBufferToInverters:
       return !config_.skip_buffer_to_inverters;
+    // Hold-only move types never enter SetupPolicy.
+    case MoveType::kSizeDown:
+    case MoveType::kHoldBuffer:
     // parseMoveSequence() never yields kCount.
     case MoveType::kCount:
       break;

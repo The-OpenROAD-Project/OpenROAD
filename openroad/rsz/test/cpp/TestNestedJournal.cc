@@ -364,17 +364,20 @@ TEST_F(NestedJournalTest, RejectPendingCellMoveMatchesIsRevertibleCellMove)
                                 MoveType::kClone,
                                 MoveType::kSizeUp,
                                 MoveType::kSizeUpMatch,
+                                MoveType::kSizeDown,
                                 MoveType::kSizeDownFanout,
                                 MoveType::kSwapPins,
                                 MoveType::kVtSwap,
                                 MoveType::kUnbuffer,
                                 MoveType::kSplitLoad,
+                                MoveType::kHoldBuffer,
                                 MoveType::kReroute,
                                 MoveType::kBufferToInverters};
 
   for (const MoveType type : all_types) {
-    const bool expected_revertible
-        = type == MoveType::kSizeUp || type == MoveType::kVtSwap;
+    const bool expected_revertible = type == MoveType::kSizeUp
+                                     || type == MoveType::kVtSwap
+                                     || type == MoveType::kSizeDown;
     EXPECT_EQ(MoveCommitter::isRevertibleCellMove(type), expected_revertible);
 
     committer_->beginJournal();

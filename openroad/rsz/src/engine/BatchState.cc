@@ -25,9 +25,29 @@ std::vector<sta::Instance*> keptInstances(
 {
   std::vector<sta::Instance*> kept;
   for (const InstanceRecord& record : records) {
+    if (record.inst == nullptr || record.name.empty()) {
+      continue;
+    }
     odb::dbInst* db_inst = network->block()->findInst(record.name.c_str());
     if (db_inst != nullptr && network->dbToSta(db_inst) == record.inst) {
       kept.push_back(record.inst);
+    }
+  }
+  return kept;
+}
+
+std::vector<const sta::Pin*> keptPortPins(
+    const sta::dbNetwork* network,
+    const std::vector<InstanceRecord>& records)
+{
+  std::vector<const sta::Pin*> kept;
+  for (const InstanceRecord& record : records) {
+    if (record.port_pin == nullptr || record.name.empty()) {
+      continue;
+    }
+    odb::dbBTerm* bterm = network->block()->findBTerm(record.name.c_str());
+    if (bterm != nullptr && network->dbToSta(bterm) == record.port_pin) {
+      kept.push_back(record.port_pin);
     }
   }
   return kept;
@@ -335,65 +355,136 @@ std::vector<InstanceRecord> WnsTail::endSpeculation()
 void MissTabu::reset(const sta::dbNetwork* network)
 {
   network_ = network;
-  until_.clear();
-  undo_counts_.clear();
-  excluded_.clear();
+  insts_.clear();
+  ports_.clear();
 }
 
 void MissTabu::addTabu(sta::Instance* inst, const int now)
 {
-  until_[inst] = {.name = name(inst), .value = now + config_.miss_tabu_batches};
+  addTabuEntry(insts_, inst, name(inst), now);
+}
+
+void MissTabu::addTabu(const sta::Pin* port_pin, const int now)
+{
+  addTabuEntry(ports_, port_pin, portName(port_pin), now);
 }
 
 bool MissTabu::recordUndo(sta::Instance* inst, const int now)
 {
-  addTabu(inst, now);
-  // An entry left by a deleted instance at this address starts over.
-  if (!hasEntry(undo_counts_, inst)) {
-    undo_counts_[inst] = {.name = name(inst), .value = 0};
+  return recordUndoEntry(insts_, inst, name(inst), now);
+}
+
+bool MissTabu::recordUndo(const sta::Pin* port_pin, const int now)
+{
+  return recordUndoEntry(ports_, port_pin, portName(port_pin), now);
+}
+
+void MissTabu::expire(const int now)
+{
+  insts_.expire(now);
+  ports_.expire(now);
+}
+
+bool MissTabu::isExcluded(sta::Instance* inst) const
+{
+  if (insts_.excluded.empty() || inst == nullptr) {
+    return false;
   }
-  if (++undo_counts_[inst].value >= config_.max_undos_per_instance) {
-    excluded_[inst] = {.name = name(inst)};
+  odb::dbInst* db_inst = network_->staToDb(inst);
+  return db_inst != nullptr
+         && hasEntry(insts_.excluded, inst, db_inst->getConstName());
+}
+
+bool MissTabu::isExcluded(const sta::Pin* port_pin) const
+{
+  if (ports_.excluded.empty() || port_pin == nullptr) {
+    return false;
+  }
+  const std::string bterm_name = portName(port_pin);
+  return !bterm_name.empty()
+         && hasEntry(ports_.excluded, port_pin, bterm_name.c_str());
+}
+
+bool MissTabu::isTabu(sta::Instance* inst) const
+{
+  if (insts_.until.empty() || inst == nullptr) {
+    return false;
+  }
+  odb::dbInst* db_inst = network_->staToDb(inst);
+  return db_inst != nullptr
+         && hasEntry(insts_.until, inst, db_inst->getConstName());
+}
+
+bool MissTabu::isTabu(const sta::Pin* port_pin) const
+{
+  if (ports_.until.empty() || port_pin == nullptr) {
+    return false;
+  }
+  const std::string bterm_name = portName(port_pin);
+  return !bterm_name.empty()
+         && hasEntry(ports_.until, port_pin, bterm_name.c_str());
+}
+
+std::string MissTabu::name(sta::Instance* inst) const
+{
+  odb::dbInst* db_inst = inst != nullptr ? network_->staToDb(inst) : nullptr;
+  return db_inst != nullptr ? db_inst->getName() : std::string{};
+}
+
+std::string MissTabu::portName(const sta::Pin* port_pin) const
+{
+  if (port_pin == nullptr || !network_->isTopLevelPort(port_pin)) {
+    return {};
+  }
+  odb::dbITerm* iterm = nullptr;
+  odb::dbBTerm* bterm = nullptr;
+  odb::dbModITerm* moditerm = nullptr;
+  network_->staToDb(port_pin, iterm, bterm, moditerm);
+  return bterm != nullptr ? bterm->getName() : std::string{};
+}
+
+template <typename Key>
+void MissTabu::addTabuEntry(Table<Key>& table,
+                            Key key,
+                            const std::string& obj_name,
+                            const int now)
+{
+  if (obj_name.empty()) {
+    return;
+  }
+  table.until[key]
+      = {.name = obj_name, .value = now + config_.miss_tabu_batches};
+}
+
+template <typename Key>
+bool MissTabu::recordUndoEntry(Table<Key>& table,
+                               Key key,
+                               const std::string& obj_name,
+                               const int now)
+{
+  if (obj_name.empty()) {
+    return false;
+  }
+  addTabuEntry(table, key, obj_name, now);
+  // An entry left by a deleted object at this address starts over.
+  if (!hasEntry(table.undo_counts, key, obj_name.c_str())) {
+    table.undo_counts[key] = {.name = obj_name, .value = 0};
+  }
+  if (++table.undo_counts[key].value >= config_.max_undos_per_instance) {
+    table.excluded[key] = {.name = obj_name};
     return true;
   }
   return false;
 }
 
-void MissTabu::expire(const int now)
+template <typename Key>
+bool MissTabu::hasEntry(const std::unordered_map<Key, Entry>& entries,
+                        Key key,
+                        const char* live_name)
 {
-  std::erase_if(until_,
-                [now](const std::pair<sta::Instance* const, Entry>& entry) {
-                  return entry.second.value <= now;
-                });
-}
-
-bool MissTabu::isExcluded(sta::Instance* inst) const
-{
-  return hasEntry(excluded_, inst);
-}
-
-bool MissTabu::isTabu(sta::Instance* inst) const
-{
-  return hasEntry(until_, inst);
-}
-
-std::string MissTabu::name(sta::Instance* inst) const
-{
-  return network_->staToDb(inst)->getName();
-}
-
-bool MissTabu::hasEntry(
-    const std::unordered_map<sta::Instance*, Entry>& entries,
-    sta::Instance* inst) const
-{
-  // Only the live `inst` is read; a stale key is compared, never read.
-  if (entries.empty()) {
-    return false;
-  }
-  const std::unordered_map<sta::Instance*, Entry>::const_iterator entry
-      = entries.find(inst);
-  return entry != entries.end()
-         && entry->second.name == network_->staToDb(inst)->getConstName();
+  // Only the live object's name is read; a stale key is compared, never read.
+  const auto entry = entries.find(key);
+  return entry != entries.end() && entry->second.name == live_name;
 }
 
 }  // namespace rsz

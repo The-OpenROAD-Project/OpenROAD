@@ -63,6 +63,8 @@ class Optimizer
   // The committed moves and the RSZ-62 verdict.  Returns true when the run
   // committed a move or left a setup violation.
   bool reportRepairSummary(const OptimizationContext& setup_context) const;
+  // Summary for parallel-eval hold repair runs (`config_.repair_hold`).
+  bool reportHoldSummary() const;
 
   // === Run state ============================================================
   OptimizerRunConfig config_;

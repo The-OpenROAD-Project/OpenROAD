@@ -3,6 +3,7 @@
 
 #include "engine/PathGroupFilter.hh"
 
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -419,23 +420,40 @@ sta::Path* PathGroupFilter::findWorstSlackPath(sta::Vertex* endpoint,
   return sta_->vertexWorstSlackPath(endpoint, min_max);
 }
 
-PathGroupFilter::GroupSlacks PathGroupFilter::groupEndpointSlacks(
+PathGroupFilter::GroupPaths PathGroupFilter::groupEndpointPaths(
     const sta::MinMax* min_max,
     const sta::Slack slack_max,
-    const size_t max_endpoints) const
+    const size_t max_endpoints,
+    const sta::RiseFall* end_rf,
+    const sta::PinSet* to_pins) const
 {
-  GroupSlacks slacks;
-  if (!enabled()) {
-    return slacks;
+  GroupPaths paths;
+  if (!enabled() || (to_pins != nullptr && to_pins->empty())) {
+    return paths;
   }
 
   const bool setup = min_max == sta::MinMax::max();
   sta::StringSeq group_names{std::string(groupName())};
-  // No `to` filter: one unfiltered query returns the whole group.
+  // findPathEnds takes ownership of `to`; a -to-only ExceptionTo keeps
+  // Search::findFilteredArrivals() on the unfiltered path while restricting
+  // PathGroups::makeGroupPathEnds() to the requested endpoints.
+  sta::ExceptionTo* to = nullptr;
+  if (to_pins != nullptr || end_rf != nullptr) {
+    auto* owned_to_pins
+        = to_pins != nullptr ? new sta::PinSet(*to_pins) : nullptr;
+    to = sta_->makeExceptionTo(owned_to_pins,
+                               /*to_clks=*/nullptr,
+                               /*to_insts=*/nullptr,
+                               sta::RiseFallBoth::riseFall(),
+                               end_rf != nullptr
+                                   ? end_rf->asRiseFallBoth()
+                                   : sta::RiseFallBoth::riseFall(),
+                               sdc_);
+  }
   const sta::PathEndSeq ends = sta_->findPathEnds(
       /*from=*/nullptr,
       /*thrus=*/nullptr,
-      /*to=*/nullptr,
+      to,
       /*unconstrained=*/false,
       sta_->scenes(),
       setup ? sta::MinMaxAll::max() : sta::MinMaxAll::min(),
@@ -456,12 +474,31 @@ PathGroupFilter::GroupSlacks PathGroupFilter::groupEndpointSlacks(
       /*clk_gating_setup=*/setup,
       /*clk_gating_hold=*/!setup);
 
-  slacks.reserve(ends.size());
+  paths.reserve(ends.size());
   for (sta::PathEnd* end : ends) {
     sta::Vertex* vertex = end->vertex(sta_);
     if (vertex != nullptr) {
-      slacks.emplace_back(vertex->pin(), end->slack(sta_));
+      paths.push_back({
+          .pin = vertex->pin(),
+          .slack = end->slack(sta_),
+          .path = end->path(),
+      });
     }
+  }
+  return paths;
+}
+
+PathGroupFilter::GroupSlacks PathGroupFilter::groupEndpointSlacks(
+    const sta::MinMax* min_max,
+    const sta::Slack slack_max,
+    const size_t max_endpoints) const
+{
+  const GroupPaths paths
+      = groupEndpointPaths(min_max, slack_max, max_endpoints);
+  GroupSlacks slacks;
+  slacks.reserve(paths.size());
+  for (const GroupEndpointPath& entry : paths) {
+    slacks.emplace_back(entry.pin, entry.slack);
   }
   return slacks;
 }

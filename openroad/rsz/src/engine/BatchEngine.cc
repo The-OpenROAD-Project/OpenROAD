@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <iterator>
 #include <memory>
@@ -28,10 +29,15 @@
 #include "move/MoveGenerator.hh"
 #include "odb/db.h"
 #include "rsz/Resizer.hh"
+#include "sta/Delay.hh"
 #include "sta/Graph.hh"
 #include "sta/GraphClass.hh"
 #include "sta/Liberty.hh"
+#include "sta/MinMax.hh"
 #include "sta/Network.hh"
+#include "sta/NetworkClass.hh"
+#include "sta/Scene.hh"
+#include "sta/TimingArc.hh"
 #include "utl/Logger.h"
 #include "utl/ThreadPool.h"
 
@@ -118,6 +124,9 @@ void BatchEngine::resetBatchState()
 
 void BatchEngine::startGeneratorPhase()
 {
+  if (thread_pool_ == nullptr) {
+    thread_pool_ = makeWorkerThreadPool();
+  }
   for (const std::unique_ptr<MoveGenerator>& generator : move_generators_) {
     generator->startPhase(thread_pool_->threadCount());
   }
@@ -296,13 +305,15 @@ std::vector<TargetEvaluation> BatchEngine::generateCandidates(
 BatchEngine::GenerationTask BatchEngine::planGeneration(Target& target)
 {
   GenerationTask task{.target = &target};
-  sta::Instance* inst = target.inst(resizer_);
-  if (tabu_.isExcluded(inst)) {
+  const bool is_port = target.driver_pin != nullptr
+                       && network_->isTopLevelPort(target.driver_pin);
+  sta::Instance* inst = is_port ? nullptr : target.inst(resizer_);
+  if (is_port ? tabu_.isExcluded(target.driver_pin) : tabu_.isExcluded(inst)) {
     RepairSetupProfiler::event("skip_undo_blocked");
     return task;
   }
 
-  if (tabu_.isTabu(inst)) {
+  if (is_port ? tabu_.isTabu(target.driver_pin) : tabu_.isTabu(inst)) {
     RepairSetupProfiler::event("skip_miss_tabu");
     return task;
   }
@@ -512,13 +523,29 @@ int BatchEngine::commitBatch(
 
     const Target& target = candidate.target();
     sta::Instance* inst = target.inst(resizer_);
+    const sta::dbNetwork* db_network = resizer_.dbNetwork();
+    odb::dbInst* db_inst
+        = inst != nullptr ? db_network->staToDb(inst) : nullptr;
     // The name is read before the move, which may delete the instance.
-    InstanceRecord record{
-        .inst = inst,
-        .name = resizer_.dbNetwork()->staToDb(inst)->getName(),
-    };
+    // Top-level port targets (e.g. in2reg hold buffering) have no dbInst; track
+    // their dbBTerm so undo/tabu skips them and batch_instances_ stays aligned
+    // with batch_candidates_ for revertInPlace().
+    InstanceRecord record;
+    if (db_inst != nullptr) {
+      record = {.inst = inst, .name = db_inst->getName()};
+    } else if (target.driver_pin != nullptr
+               && db_network->isTopLevelPort(target.driver_pin)) {
+      odb::dbITerm* iterm = nullptr;
+      odb::dbBTerm* bterm = nullptr;
+      odb::dbModITerm* moditerm = nullptr;
+      db_network->staToDb(target.driver_pin, iterm, bterm, moditerm);
+      if (bterm != nullptr) {
+        record = {.name = bterm->getName(), .port_pin = target.driver_pin};
+      }
+    }
 
-    std::optional<SwapRecord> swap = recordSwap(candidate, inst);
+    std::optional<SwapRecord> swap
+        = db_inst != nullptr ? recordSwap(candidate, inst) : std::nullopt;
     const MoveResult result = committer_.commit(candidate);
     if (!result.accepted) {
       continue;
@@ -579,11 +606,19 @@ void BatchEngine::undoBatch(const std::vector<InstanceRecord>& speculative)
   for (sta::Instance* inst : keptInstances(db_network, speculative)) {
     tabu_.addTabu(inst, batch_index_);
   }
+  for (const sta::Pin* port_pin : keptPortPins(db_network, speculative)) {
+    tabu_.addTabu(port_pin, batch_index_);
+  }
 
   // The same targets would win again from this state, so skip them for a
   // few batches.
   for (sta::Instance* inst : keptInstances(db_network, batch_instances_)) {
     if (tabu_.recordUndo(inst, batch_index_)) {
+      RepairSetupProfiler::event("undo_blocked_instances");
+    }
+  }
+  for (const sta::Pin* port_pin : keptPortPins(db_network, batch_instances_)) {
+    if (tabu_.recordUndo(port_pin, batch_index_)) {
       RepairSetupProfiler::event("undo_blocked_instances");
     }
   }
@@ -656,7 +691,13 @@ bool BatchEngine::salvageMissedBatch(std::vector<TargetEvaluation>& evaluations,
   const auto tabu_moves = [&](const std::vector<MoveCandidate*>& moves) {
     for (MoveCandidate* move : moves) {
       skip.insert(move);
-      tabu_.addTabu(move->target().inst(resizer_), batch_index_);
+      const Target& target = move->target();
+      if (target.driver_pin != nullptr
+          && network_->isTopLevelPort(target.driver_pin)) {
+        tabu_.addTabu(target.driver_pin, batch_index_);
+      } else {
+        tabu_.addTabu(target.inst(resizer_), batch_index_);
+      }
     }
   };
   if (plan.tabu_reverts) {
@@ -773,6 +814,76 @@ bool BatchEngine::revertInPlace(const std::vector<MoveCandidate*>& moves,
   RepairSetupProfiler::event("batch_salvage_in_place_reverts", reverted);
 
   return true;
+}
+
+std::optional<float> BatchEngine::selfStageDelayDelta(
+    const MoveCandidate& candidate) const
+{
+  if (!MoveCommitter::isRevertibleCellMove(candidate.type())) {
+    return std::nullopt;
+  }
+
+  const std::optional<EstimatorContext>& state
+      = candidate.target().estimator_context;
+  if (!state.has_value() || state->path_stages.empty()) {
+    return std::nullopt;
+  }
+
+  // The swap changes its own arc and, through the input capacitance, the
+  // fanin arc that drives it; the prepared window holds both baselines.
+  float delta = 0.0f;
+  float baseline = 0.0f;
+  const int first = std::max(state->target_stage_index - 1, 0);
+  for (int index = first; index <= state->target_stage_index; ++index) {
+    const DelayStageState& stage = state->path_stages[index];
+    const std::optional<float> delay = graphStageDelay(stage);
+    if (!delay.has_value()) {
+      return std::nullopt;
+    }
+
+    delta += *delay - stage.current_delay;
+    baseline += stage.current_delay;
+  }
+
+  // Positive when the swap regressed its own stages (slowdown under max,
+  // speedup under min); only a visible fraction of the stage delay counts.
+  const bool is_min = state->minMax() == sta::MinMax::min();
+  const float regression_delta = is_min ? -delta : delta;
+  return regression_delta
+         - policy_config_.parallel_eval.culprit_delay_ratio
+               * std::abs(baseline);
+}
+
+std::optional<float> BatchEngine::graphStageDelay(
+    const DelayStageState& stage) const
+{
+  const sta::TimingArc* reference = stage.arc.ref_arc;
+  if (stage.driver_pin == nullptr || reference == nullptr) {
+    return std::nullopt;
+  }
+
+  sta::Vertex* driver = graph_->pinDrvrVertex(stage.driver_pin);
+  if (driver == nullptr) {
+    return std::nullopt;
+  }
+
+  const int dcalc_ap = stage.arc.scene->dcalcAnalysisPtIndex(stage.arc.min_max);
+  sta::VertexInEdgeIterator edge_iter(driver, graph_);
+  while (edge_iter.hasNext()) {
+    sta::Edge* edge = edge_iter.next();
+    if (edge->isWire()) {
+      continue;
+    }
+
+    // The swapped cell carries a new arc set; match it by ports and edges.
+    const sta::TimingArc* arc
+        = findMatchingTimingArc(reference, edge->timingArcSet());
+    if (arc != nullptr) {
+      return sta::delayAsFloat(graph_->arcDelay(edge, arc, dcalc_ap));
+    }
+  }
+
+  return std::nullopt;
 }
 
 }  // namespace rsz

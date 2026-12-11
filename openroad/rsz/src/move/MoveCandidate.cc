@@ -21,6 +21,17 @@ MoveCandidate::MoveCandidate(Resizer& resizer, const Target& target)
 {
 }
 
+std::vector<const sta::Pin*> MoveCandidate::guardedSidePins() const
+{
+  const auto entries = guardedSidePinSlacks();
+  std::vector<const sta::Pin*> pins;
+  pins.reserve(entries.size());
+  for (const auto& [pin, slack] : entries) {
+    pins.push_back(pin);
+  }
+  return pins;
+}
+
 bool MoveCandidate::isBankSwap() const
 {
   return (type() == MoveType::kSizeUp || type() == MoveType::kVtSwap)

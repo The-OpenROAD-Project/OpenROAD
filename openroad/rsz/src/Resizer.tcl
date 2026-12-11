@@ -299,7 +299,8 @@ proc repair_timing { args } {
   sta::parse_key_args "repair_timing" args \
     keys {-setup_margin -hold_margin -slack_margin -vt_budget \
             -libraries -max_utilization -max_buffer_percent -sequence \
-            -phases -policy -policies -path_group -effort -profile_mode -profile_dir \
+            -phases -policy -policies -path_group -effort \
+            -profile_mode -profile_dir \
             -recover_power -repair_tns -max_passes -max_iterations -max_repairs_per_pass} \
     flags {-setup -hold -repair_power -allow_setup_violations -skip_pin_swap -skip_gate_cloning \
              -skip_size_down -skip_buffering -skip_buffer_removal -skip_buffer_to_inverters \
@@ -355,6 +356,22 @@ proc repair_timing { args } {
       "specify at most one of -phases / -policy / -policies"
   }
 
+  set hold_phases ""
+  if { !$setup && !$hold } {
+    if { $phases ne "" } {
+      utl::warn RSZ 3293 "-phases has no effect without -setup or -hold."
+    }
+  } elseif { !$setup && $hold } {
+    set hold_phases $phases
+    set phases ""
+  } elseif { $setup && $hold && $phases ne "" } {
+    # Combined setup+hold call: select PARALLEL_EVAL for hold when -phases
+    # includes PARALLEL_EVAL; otherwise keep legacy hold repair.
+    if { [lsearch -exact [string toupper $phases] "PARALLEL_EVAL"] != -1 } {
+      set hold_phases "PARALLEL_EVAL"
+    }
+  }
+
   # Unknown names warn and resolve to "", which repairs every path group.
   set path_group ""
   if { [info exists keys(-path_group)] } {
@@ -375,8 +392,9 @@ proc repair_timing { args } {
   set effort "high"
   if { [info exists keys(-effort)] } {
     set effort $keys(-effort)
-    if { [lsearch -exact [string toupper $phases] "PARALLEL_EVAL"] == -1 } {
-      utl::warn RSZ 3244 "-effort has no effect unless -phases lists PARALLEL_EVAL."
+    if { !$setup || [lsearch -exact [string toupper $phases] "PARALLEL_EVAL"] == -1 } {
+      utl::warn RSZ 3244 \
+        "-effort has no effect unless setup repair uses -phases PARALLEL_EVAL."
     }
   }
   # Setup repair profiler level and output directory; 0 writes nothing.
@@ -450,8 +468,29 @@ proc repair_timing { args } {
   }
   # The pass options drive the per-endpoint policies only.
   if { [info exists keys(-max_passes)] || [info exists keys(-max_repairs_per_pass)] } {
-    set pass_phases [lsearch -all -inline -not -exact [string toupper $phases] "PARALLEL_EVAL"]
-    if { $phases ne "" && [llength $pass_phases] == 0 } {
+    set active_phases {}
+    if { $setup } {
+      if { $phases ne "" } {
+        lappend active_phases {*}[string toupper $phases]
+      } else {
+        lappend active_phases "LEGACY"
+      }
+    }
+    if { $hold } {
+      if { $hold_phases ne "" } {
+        lappend active_phases {*}[string toupper $hold_phases]
+      } else {
+        lappend active_phases "LEGACY"
+      }
+    }
+    set has_pass_phase 0
+    foreach phase $active_phases {
+      if { $phase ne "PARALLEL_EVAL" } {
+        set has_pass_phase 1
+        break
+      }
+    }
+    if { [llength $active_phases] > 0 && !$has_pass_phase } {
       utl::warn RSZ 3246 \
         "-max_passes and -max_repairs_per_pass have no effect on the PARALLEL_EVAL policy."
     }
@@ -493,7 +532,8 @@ proc repair_timing { args } {
         }
         set repaired_hold [rsz::repair_hold $setup_margin $hold_margin \
           $allow_setup_violations $max_buffer_percent $max_passes \
-          $max_iterations $match_cell_footprint $verbose $path_group]
+          $max_iterations $match_cell_footprint $verbose $path_group \
+          $hold_phases $skip_vt_swap $skip_buffering $profile_mode $profile_dir]
       }
       if { $repair_power } {
         rsz::repair_power_cmd $setup_margin $hold_margin \

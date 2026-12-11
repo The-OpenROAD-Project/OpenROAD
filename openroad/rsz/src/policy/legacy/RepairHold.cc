@@ -164,8 +164,39 @@ sta::LibertyCell* RepairHold::reportHoldBuffer()
   return findHoldBuffer();
 }
 
+sta::LibertyCell* RepairHold::findHoldBuffers(sta::LibertyCellSeq& hold_buffers,
+                                              const bool error_if_none)
+{
+  init();
+  collectHoldBuffers(hold_buffers, error_if_none);
+  return selectPrimaryHoldBuffer(hold_buffers);
+}
+
+void RepairHold::collectHoldBuffers(sta::LibertyCellSeq& hold_buffers,
+                                    const bool error_if_none)
+{
+  hold_buffers.clear();
+  if (resizer_->disable_buffer_pruning_) {
+    if (!resizer_->buffer_cells_.empty()) {
+      hold_buffers = resizer_->buffer_cells_;
+    } else {
+      resizer_->getBufferList(hold_buffers);
+    }
+  } else {
+    filterHoldBuffers(hold_buffers, error_if_none);
+  }
+}
+
 // Find a good hold buffer using delay/area as the metric.
 sta::LibertyCell* RepairHold::findHoldBuffer()
+{
+  sta::LibertyCellSeq hold_buffers;
+  collectHoldBuffers(hold_buffers, /*error_if_none=*/true);
+  return selectPrimaryHoldBuffer(hold_buffers);
+}
+
+sta::LibertyCell* RepairHold::selectPrimaryHoldBuffer(
+    const sta::LibertyCellSeq& hold_buffers)
 {
   // Build a vector of buffers sorted by the metric
   struct MetricBuffer
@@ -174,16 +205,8 @@ sta::LibertyCell* RepairHold::findHoldBuffer()
     sta::LibertyCell* cell;
   };
   std::vector<MetricBuffer> buffers;
-  sta::LibertyCellSeq* hold_buffers = nullptr;
-  sta::LibertyCellSeq buffer_list;
-  if (resizer_->disable_buffer_pruning_) {
-    hold_buffers = &resizer_->buffer_cells_;
-  } else {
-    filterHoldBuffers(buffer_list);
-    hold_buffers = &buffer_list;
-  }
 
-  for (sta::LibertyCell* buffer : *hold_buffers) {
+  for (sta::LibertyCell* buffer : hold_buffers) {
     const float buffer_area = buffer->area();
     if (buffer_area != 0.0) {
       const float buffer_cost = bufferHoldDelay(buffer) / buffer_area;
@@ -234,7 +257,8 @@ static bool isDelayCell(const std::string& cell_name)
               || cell_name.find("dlygate") != std::string::npos));
 }
 
-void RepairHold::filterHoldBuffers(sta::LibertyCellSeq& hold_buffers)
+void RepairHold::filterHoldBuffers(sta::LibertyCellSeq& hold_buffers,
+                                   const bool error_if_none)
 {
   sta::LibertyCellSeq buffer_list;
   resizer_->getBufferList(buffer_list);
@@ -313,7 +337,7 @@ void RepairHold::filterHoldBuffers(sta::LibertyCellSeq& hold_buffers)
     match = true;
   }
 
-  if (!match) {
+  if (!match && error_if_none) {
     logger_->error(RSZ, 167, "No suitable hold buffers have been found");
   }
 }
@@ -586,6 +610,9 @@ class RepairHoldPredicate : public sta::SearchPred1
 
 bool RepairHold::isClockTreeDriver(const sta::Pin* drvr_pin)
 {
+  if (sta_ == nullptr) {
+    init();
+  }
   if (!sta_->isClock(drvr_pin, sta_->cmdMode())) {
     return false;
   }

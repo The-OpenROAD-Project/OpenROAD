@@ -17,6 +17,7 @@
 #include "engine/profile/RepairSetupProfiler.hh"
 #include "est/EstimateParasitics.h"
 #include "policy/global/GlobalSizingPolicy.hh"
+#include "policy/hold/HoldPolicy.hh"
 #include "policy/legacy/SetupCritVtSwapPolicy.hh"
 #include "policy/legacy/SetupDirectionalPolicy.hh"
 #include "policy/legacy/SetupLastGaspPolicy.hh"
@@ -28,6 +29,7 @@
 #include "policy/power/PowerPolicy.hh"
 #include "policy/setup/SetupPolicy.hh"
 #include "rsz/Resizer.hh"
+#include "sta/Delay.hh"
 #include "sta/Fuzzy.hh"
 #include "sta/StringUtil.hh"
 #include "utl/Logger.h"
@@ -137,6 +139,10 @@ std::unique_ptr<OptimizationPolicy> Optimizer::makePolicyForPhase(
   }
 
   if (phase_name == "PARALLEL_EVAL") {
+    if (config_.repair_hold) {
+      return std::make_unique<HoldPolicy>(
+          resizer_, committer_, setup_context, config_);
+    }
     return std::make_unique<SetupPolicy>(
         resizer_, committer_, setup_context, config_);
   }
@@ -175,10 +181,16 @@ bool Optimizer::run()
   utl::SetAndRestore<bool> match_cell_footprint_override(
       resizer_.matchCellFootprint(), config_.match_cell_footprint);
 
-  // Common initialize
+  // Common initialize.  Hold repair defers equivalence/buffer preamble into
+  // HoldPolicy::start() after confirming violations exist so clean designs
+  // exit immediately without setup-only characterization work.
   {
     const ProfileScope scope("init_onetime");
-    resizer_.runRepairSetupPreamble();
+    if (config_.repair_hold) {
+      resizer_.runRepairHoldPreamble(/*full=*/false);
+    } else {
+      resizer_.runRepairSetupPreamble();
+    }
     committer_.init();
   }
 
@@ -235,10 +247,55 @@ bool Optimizer::run()
 
   // Final report
   const ProfileScope report_scope("final_reporting");
-  const bool result = reportRunResult(setup_context, show_startpoint_metrics);
+  if (config_.repair_hold) {
+    resizer_.setHoldBufferCount(
+        committer_.summaryCommittedMoves(MoveType::kHoldBuffer));
+  }
+  const bool result
+      = config_.repair_hold
+            ? reportHoldSummary()
+            : reportRunResult(setup_context, show_startpoint_metrics);
   profile.complete(result);
 
   return result;
+}
+
+bool Optimizer::reportHoldSummary() const
+{
+  const ProfileScope profile("reporting");
+  utl::Logger* logger = resizer_.logger();
+  const int size_down_moves
+      = committer_.summaryCommittedMoves(MoveType::kSizeDown);
+  const int vt_swap_moves = committer_.summaryCommittedMoves(MoveType::kVtSwap);
+  const int hold_buffer_moves
+      = committer_.summaryCommittedMoves(MoveType::kHoldBuffer);
+
+  const int resized = size_down_moves + vt_swap_moves;
+  if (resized > 0) {
+    logger->info(utl::RSZ,
+                 3285,
+                 "Resized {} instances for hold: {} down, {} VT.",
+                 resized,
+                 size_down_moves,
+                 vt_swap_moves);
+  }
+  if (hold_buffer_moves > 0) {
+    logger->info(
+        utl::RSZ, 3286, "Inserted {} hold buffers.", hold_buffer_moves);
+  }
+  logger->metric("design__instance__count__hold_buffer", hold_buffer_moves);
+
+  const sta::Slack hold_wns
+      = measureHoldQor(
+            resizer_, config_.hold_slack_margin, /*respect_path_group=*/true)
+            .wns;
+  if (sta::fuzzyLess(hold_wns, config_.hold_slack_margin)) {
+    logger->warn(utl::RSZ, 3287, "Unable to repair all hold violations.");
+  }
+  if (resizer_.overMaxArea()) {
+    logger->error(utl::RSZ, 3288, "Max utilization reached.");
+  }
+  return resized > 0 || hold_buffer_moves > 0;
 }
 
 bool Optimizer::reportRunResult(OptimizationContext& setup_context,
