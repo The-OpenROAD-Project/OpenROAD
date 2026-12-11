@@ -13,7 +13,6 @@
 #include <vector>
 
 #include "backendContext.h"
-#include "kokkosRuntime.h"
 #include "nesterovBase.h"
 #include "point.h"
 #include "wirelengthGradientBackend.h"
@@ -22,6 +21,7 @@
 #include "gpu/deviceState.h"
 #include "gpu/gpuRuntime.h"
 #include "gpu/gpuWirelengthGradientBackend.h"
+#include "kokkosRuntime.h"
 #endif
 
 namespace gpl {

@@ -16,6 +16,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -1137,7 +1138,7 @@ void BinGrid::updateBinsGCellDensityArea(const std::vector<GCellHandle>& cells,
 
         int64_t bin_area = bin.getBinArea();
         const float scaled_bin_area
-            = static_cast<float>(bin_area * bin.getTargetDensity());
+            = bin_area * bin.getTargetDensity();
         bin.setDensity((static_cast<float>(bin.getInstPlacedArea())
                         + static_cast<float>(bin.getFillerArea())
                         + static_cast<float>(bin.getNonPlaceAreaBinormal()))
@@ -1521,7 +1522,7 @@ void NesterovBaseCommon::updateWireLengthForceWA_native(float wlCoeffX,
           float expMaxY = (gPin->cy() - gNet->uy()) * wlCoeffY;
 
           // min x
-          if (expMinX > nbVars_.minWireLengthForceBar) {
+          if (expMinX > NesterovBaseVars::minWireLengthForceBar) {
             gPin->setMinExpSumX(fastExp(expMinX));
             gNet->addWaExpMinSumX(gPin->minExpSumX());
             gNet->addWaXExpMinSumX(gPin->cx() * gPin->minExpSumX());
@@ -1538,7 +1539,7 @@ void NesterovBaseCommon::updateWireLengthForceWA_native(float wlCoeffX,
           }
 
           // max x
-          if (expMaxX > nbVars_.minWireLengthForceBar) {
+          if (expMaxX > NesterovBaseVars::minWireLengthForceBar) {
             gPin->setMaxExpSumX(fastExp(expMaxX));
             gNet->addWaExpMaxSumX(gPin->maxExpSumX());
             gNet->addWaXExpMaxSumX(gPin->cx() * gPin->maxExpSumX());
@@ -1555,7 +1556,7 @@ void NesterovBaseCommon::updateWireLengthForceWA_native(float wlCoeffX,
           }
 
           // min y
-          if (expMinY > nbVars_.minWireLengthForceBar) {
+          if (expMinY > NesterovBaseVars::minWireLengthForceBar) {
             gPin->setMinExpSumY(fastExp(expMinY));
             gNet->addWaExpMinSumY(gPin->minExpSumY());
             gNet->addWaYExpMinSumY(gPin->cy() * gPin->minExpSumY());
@@ -1572,7 +1573,7 @@ void NesterovBaseCommon::updateWireLengthForceWA_native(float wlCoeffX,
           }
 
           // max y
-          if (expMaxY > nbVars_.minWireLengthForceBar) {
+          if (expMaxY > NesterovBaseVars::minWireLengthForceBar) {
             gPin->setMaxExpSumY(fastExp(expMaxY));
             gNet->addWaExpMaxSumY(gPin->maxExpSumY());
             gNet->addWaYExpMaxSumY(gPin->cy() * gPin->maxExpSumY());
@@ -3160,21 +3161,22 @@ void NesterovBase::updateDensitySize()
       [&](std::size_t index) {
         auto it = nb_gcells_.begin() + index;
         auto& gCell = *it;  // Host iteration over the placement data
+        constexpr long double kSqrt2 = std::numbers::sqrt2_v<long double>;
         float scaleX = 0, scaleY = 0;
         float densitySizeX = 0, densitySizeY = 0;
-        if (gCell->dx() < REPLACE_SQRT2 * bg_.getBinSizeX()) {
+        if (gCell->dx() < kSqrt2 * bg_.getBinSizeX()) {
           scaleX = static_cast<float>(gCell->dx())
-                   / static_cast<float>(REPLACE_SQRT2 * bg_.getBinSizeX());
-          densitySizeX = REPLACE_SQRT2 * static_cast<float>(bg_.getBinSizeX());
+                   / static_cast<float>(kSqrt2 * bg_.getBinSizeX());
+          densitySizeX = kSqrt2 * static_cast<float>(bg_.getBinSizeX());
         } else {
           scaleX = 1.0;
           densitySizeX = gCell->dx();
         }
 
-        if (gCell->dy() < REPLACE_SQRT2 * bg_.getBinSizeY()) {
+        if (gCell->dy() < kSqrt2 * bg_.getBinSizeY()) {
           scaleY = static_cast<float>(gCell->dy())
-                   / static_cast<float>(REPLACE_SQRT2 * bg_.getBinSizeY());
-          densitySizeY = REPLACE_SQRT2 * static_cast<float>(bg_.getBinSizeY());
+                   / static_cast<float>(kSqrt2 * bg_.getBinSizeY());
+          densitySizeY = kSqrt2 * static_cast<float>(bg_.getBinSizeY());
         } else {
           scaleY = 1.0;
           densitySizeY = gCell->dy();

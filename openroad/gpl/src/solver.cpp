@@ -63,7 +63,7 @@ ResidualError cpuSparseSolve(int maxSolverIter,
                              utl::Logger* logger,
                              int threads)
 {
-  Eigen::setNbThreads(threads);
+  Eigen::setNbThreads(threads);  // NOLINT(misc-include-cleaner)
   return {
       .x = solveAxis(maxSolverIter,
                      placeInstForceMatrixX,

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <mutex>
+#include <optional>
 
 #ifdef KOKKOS_ENABLE_CUDA
 #include <cuda_runtime.h>

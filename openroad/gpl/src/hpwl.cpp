@@ -7,6 +7,7 @@
 // (Kokkos reduction over nets). NesterovBaseCommon::getHpwl() just delegates.
 
 #include <Kokkos_Core.hpp>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <vector>
