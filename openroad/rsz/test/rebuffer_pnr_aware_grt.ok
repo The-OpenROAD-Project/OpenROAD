@@ -42,12 +42,12 @@ worst slack max -0.38
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
        0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.379 |       -0.5 |      4 | r2/D
-      15* |       3 |       7 |        1 |      0 |     0 |    +5.0% |    0.001 |        0.0 |      4 | r2/D
-    final |       3 |       7 |        1 |      0 |     0 |    +5.0% |    0.001 |        0.0 |      0 | r2/D
+      14* |       3 |       6 |        2 |      0 |     0 |    +5.9% |    0.003 |        0.0 |      4 | r2/D
+    final |       3 |       6 |        2 |      0 |     0 |    +5.9% |    0.003 |        0.0 |      0 | r2/D
 ------------------------------------------------------------------------------------------------------------------------------
 [INFO RSZ-0059] Removed 3 buffers.
-[INFO RSZ-0040] Inserted 1 buffers.
-[INFO RSZ-0051] Resized 7 instances: 7 up, 0 up match, 0 down, 0 VT
+[INFO RSZ-0040] Inserted 2 buffers.
+[INFO RSZ-0051] Resized 6 instances: 6 up, 0 up match, 0 down, 0 VT
 worst slack max 0.00
-inserted 1 instances, 0 placement failures
+inserted 2 instances, 0 placement failures
 worst slack max 0.00

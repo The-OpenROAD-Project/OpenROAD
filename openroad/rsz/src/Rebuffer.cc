@@ -2853,6 +2853,8 @@ bool Rebuffer::insertBufferOptions(
   // capacitance
   BufferedNetSeq new_opts;
   new_opts.reserve(opts.size() * 2);
+  // Buffer options sited away from their segment, added to `opts` below.
+  std::vector<const BufferedNet*> moved_opts;
   auto opts_iter = opts.begin();
 
   auto pass_through = [&](float threshold_cap) {
@@ -2908,6 +2910,9 @@ bool Rebuffer::insertBufferOptions(
                   : opts_iter;
     for (; it != opts.end(); it++) {
       BnetPtr& opt = *it;
+      if (std::ranges::find(moved_opts, opt.get()) != moved_opts.end()) {
+        continue;
+      }
 
       if ((area_oriented
                ? (opt->slack() - buffer_size.intrinsic_delay >= slack_threshold
@@ -2948,12 +2953,20 @@ bool Rebuffer::insertBufferOptions(
         continue;
       }
 
-      // The site may differ from the point the delay above was costed at. Cost
-      // the displacement as wire, as the long-wire chain does, so the option's
-      // slack matches its geometry.
+      // The option meets its parent at `join`. A buffer sited elsewhere drives
+      // the option's load straight from its site and is wired back to `join`,
+      // as a long-wire chain is.
+      const odb::Point join = load_opt->location();
+      const bool moved = *buffer_loc != join;
       BnetPtr driven = load_opt;
-      if (*buffer_loc != load_opt->location()) {
-        driven = addWire(load_opt, *buffer_loc, BufferedNet::null_layer, level);
+      int layer = BufferedNet::null_layer;
+      if (moved) {
+        BnetPtr below = load_opt;
+        if (load_opt->type() == BnetType::wire) {
+          layer = load_opt->layer();
+          below = load_opt->ref();
+        }
+        driven = addWire(below, *buffer_loc, layer, level);
         if (!bufferSizeCanDriveLoad(buffer_size, driven)) {
           best_slack = emitted_slack;
           best_area = emitted_area;
@@ -2961,16 +2974,6 @@ bool Rebuffer::insertBufferOptions(
         }
         load_opt_buffer_delay = bufferDelay(
             buffer_cell, driven->slackTransition(), driven->cap());
-        best_slack = driven->slack() - load_opt_buffer_delay;
-        best_area = driven->area() + buffer_cell->area();
-        // Paying for the wire can cost the candidate the property it was
-        // picked for.
-        if (area_oriented ? best_slack < slack_threshold
-                          : best_slack <= emitted_slack) {
-          best_slack = emitted_slack;
-          best_area = emitted_area;
-          continue;
-        }
       }
 
       BnetPtr z = make_shared<BufferedNet>(BnetType::buffer,
@@ -2980,9 +2983,38 @@ bool Rebuffer::insertBufferOptions(
                                            corner_,
                                            resizer_,
                                            estimate_parasitics_);
-      z->setSlack(best_slack);
+      z->setSlack(driven->slack() - load_opt_buffer_delay);
       z->setSlackTransition(driven->slackTransition());
       z->setDelay(load_opt_buffer_delay);
+
+      if (moved) {
+        z = addWire(z, join, layer, level);
+        debugPrint(logger_,
+                   RSZ,
+                   "rebuffer",
+                   3,
+                   "{:{}s}buffer {} sited away, load {} delay {}: {}",
+                   "",
+                   level,
+                   buffer_cell->name(),
+                   units_->capacitanceUnit()->asString(driven->cap()),
+                   delayAsString(load_opt_buffer_delay.toSeconds(), this),
+                   z->to_string(resizer_));
+        // The wire back puts it past this size's input cap: it joins the
+        // options yet to pass in cap order, to be kept or dropped as they
+        // are, but is not buffered again.
+        const auto passed = opts_iter - opts.begin();
+        const auto at
+            = std::find_if(opts_iter, opts.end(), [&z](const BnetPtr& opt) {
+                return opt->cap() > z->cap();
+              });
+        moved_opts.push_back(z.get());
+        opts.insert(at, std::move(z));
+        opts_iter = opts.begin() + passed;
+        best_slack = emitted_slack;
+        best_area = emitted_area;
+        continue;
+      }
 
       if (!assured_satisfied && z->fitsEnvelope(assured_envelope)) {
         assured_satisfied = true;
