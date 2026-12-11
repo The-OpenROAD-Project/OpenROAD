@@ -101,6 +101,18 @@ class Maze3DTestPeer
     router.getOverflow3D();
   }
 
+  static std::pair<int, int> edgeUsage(const FastRouteCore& router,
+                                       int x,
+                                       int y,
+                                       int layer,
+                                       bool vertical)
+  {
+    return vertical ? std::pair{router.graph2d_.getUsageV(x, y),
+                                router.v_edges_3D_[layer][y][x].usage}
+                    : std::pair{router.graph2d_.getUsageH(x, y),
+                                router.h_edges_3D_[layer][y][x].usage};
+  }
+
   static std::vector<int> getUsage(const FastRouteCore& router,
                                    bool include_3d = true)
   {
@@ -214,18 +226,24 @@ class Maze3DTest : public tst::Fixture
                  const std::vector<GPoint3D>& pins,
                  const std::vector<GPoint3D>& steiner_points,
                  const std::vector<RoutedEdge>& edges,
-                 bool is_clock = false)
+                 bool is_clock = false,
+                 int8_t cost = 1,
+                 const std::vector<int8_t>& layer_costs = {})
   {
     auto* db_net = odb::dbNet::create(block_, name);
+    auto* per_layer
+        = layer_costs.empty()
+              ? nullptr
+              : std::make_unique<std::vector<int8_t>>(layer_costs).release();
     FrNet* net = router_->addNet(db_net,
                                  is_clock,
                                  /*is_local=*/pins.empty(),
                                  /*driver_idx=*/0,
-                                 /*cost=*/1,
+                                 cost,
                                  /*min_layer=*/0,
                                  /*max_layer=*/kNumLayers - 1,
                                  /*slack=*/0,
-                                 /*edge_cost_per_layer=*/nullptr);
+                                 per_layer);
     int net_id;
     bool exists;
     router_->getNetId(db_net, net_id, exists);
@@ -738,16 +756,38 @@ TEST_F(Maze3DTest, LargeRegionDecodeExceedsInt16)
 
 TEST_F(Maze3DTest, DeferredUsageUpdatesMatchImmediate)
 {
+  const std::vector<GPoint3D> weighted_grids{{0, 3, 0},
+                                             {0, 3, 1},
+                                             {0, 2, 1},
+                                             {0, 2, 0},
+                                             {1, 2, 0},
+                                             {2, 2, 0},
+                                             {2, 2, 1},
+                                             {2, 3, 1},
+                                             {2, 3, 0}};
   auto build = [&](const char* sub) {
     initGrid(kXGrid, kYGrid, sub);
-    return std::vector<int>{
-        addBlockedNet("blocked"), addDetourNet("detour", -1.0f), skipped_net_};
+    const int weighted = addTreeNet("weighted",
+                                    {{0, 3, 0}, {2, 3, 0}},
+                                    {},
+                                    {{0, 1, weighted_grids}},
+                                    false,
+                                    /*cost=*/2,
+                                    /*layer_costs=*/{3, 4});
+    return std::vector<int>{addBlockedNet("blocked"),
+                            addDetourNet("detour", -1.0f),
+                            weighted,
+                            skipped_net_};
   };
   const auto imm_nets = build("imm");
   ASSERT_NO_THROW(Maze3DTestPeer::route(*router_, imm_nets));
   const auto imm_usage = usage();
   const auto imm_dirty = Maze3DTestPeer::dirtyTiles(*router_);
   const int imm_overflow = router_->totalOverflow();
+  EXPECT_EQ(Maze3DTestPeer::edgeUsage(*router_, 0, 3, 0, false),
+            (std::pair{2, 3}));
+  EXPECT_EQ(Maze3DTestPeer::edgeUsage(*router_, 0, 2, 1, true),
+            (std::pair{0, 0}));
 
   for (const bool inv : {false, true}) {
     SCOPED_TRACE(inv);
