@@ -993,8 +993,11 @@ bool RepairDesign::repairDriverSlew(const sta::Scene* corner,
       for (const auto& [size_cell, vt_change] : candidates) {
         // Repairing slew never downsizes the driver: a smaller cell has a
         // higher drive resistance, and only the arcs to drvr_pin are checked,
-        // so a multi-output driver's other outputs are not evaluated.
-        if (!vt_change && size_cell->area() < cell->area()) {
+        // so a multi-output driver's other outputs are not evaluated.  This
+        // also blocks faster-VT equivalents of smaller cells (vt_change), which
+        // carry the smaller area; a same-footprint VT swap keeps the area and
+        // passes.
+        if (sta::fuzzyLess(size_cell->area(), cell->area())) {
           continue;
         }
         float limit, violation = 0;
