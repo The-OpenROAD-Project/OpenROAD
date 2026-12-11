@@ -91,24 +91,32 @@ std::unique_ptr<Dielectric<D>> uniformDielectric(const double eps_r)
       eps_r, std::vector<Stack::PlanarInterface>{}, std::vector<Shell<D>>{});
 }
 
-// The dielectric of a stack around conductor boxes (rectangles, in 2D). A
-// box on a conductor layer (its z extent equals the layer's) gets the
-// layer's conformal dielectrics, each the box grown by the summed side
+// Conformal shells, with the names of their materials (indexed by
+// Shell::material).
+template <int D>
+struct StackShells
+{
+  std::vector<Shell<D>> shells;
+  std::vector<std::string> material_names;
+};
+
+// The conformal shells of a stack around conductor boxes (rectangles, in
+// 2D). A box on a conductor layer (its z extent equals the layer's) gets
+// the layer's conformal dielectrics, each the box grown by the summed side
 // thicknesses so far along every horizontal axis and by the summed top
 // thicknesses along z. The boxes of one net on one layer form a group (see
 // Shell).
 template <int D>
-std::unique_ptr<Dielectric<D>> stackDielectric(
-    const std::vector<AlignedBox<D>>& boxes,
-    const std::function<int(int)>& box_net,
-    const SpatialIndex<D>& box_index,
-    const Stack& stack)
+StackShells<D> stackShells(const std::vector<AlignedBox<D>>& boxes,
+                           const std::function<int(int)>& box_net,
+                           const Stack& stack)
 {
   constexpr int kZ = D - 1;
   std::map<std::string, int> materials;
   std::map<std::pair<int, int>, int> groups;
-  std::vector<std::string> material_names;
-  std::vector<Shell<D>> shells;
+  StackShells<D> result;
+  std::vector<std::string>& material_names = result.material_names;
+  std::vector<Shell<D>>& shells = result.shells;
   for (int b = 0; b < static_cast<int>(boxes.size()); b++) {
     const AlignedBox<D>& box = boxes[b];
     for (int layer = 0; layer < static_cast<int>(stack.conductors().size());
@@ -145,17 +153,22 @@ std::unique_ptr<Dielectric<D>> stackDielectric(
       break;
     }
   }
+  return result;
+}
 
-  auto dielectric = std::make_unique<Dielectric<D>>(
-      baseEps(stack), stack.planarInterfaces(), std::move(shells));
-
-  // Outside a group, shells of different conformal dielectrics may not
-  // overlap, except where a conductor cuts into them. A shell's region is
-  // its outer box minus the shallower shells of its group. Pairs are checked
-  // in index order, so the error names the same pair however the indexes
-  // visit them.
-  const std::vector<Shell<D>>& all = dielectric->shells();
-  const SpatialIndex<D>& shell_index = dielectric->shellIndex();
+// Outside a group, shells of different conformal dielectrics may not
+// overlap, except where a conductor cuts into them. A shell's region is
+// its outer box minus the shallower shells of its group. Pairs are checked
+// in index order, so the error names the same pair however the indexes
+// visit them.
+template <int D>
+void checkShellOverlaps(const Dielectric<D>& dielectric,
+                        const std::vector<AlignedBox<D>>& boxes,
+                        const SpatialIndex<D>& box_index,
+                        const std::vector<std::string>& material_names)
+{
+  const std::vector<Shell<D>>& all = dielectric.shells();
+  const SpatialIndex<D>& shell_index = dielectric.shellIndex();
   std::vector<int> candidates;
   for (size_t i = 0; i < all.size(); i++) {
     candidates.clear();
@@ -194,6 +207,20 @@ std::unique_ptr<Dielectric<D>> stackDielectric(
       }
     }
   }
+}
+
+// The dielectric of a stack around conductor boxes (see stackShells).
+template <int D>
+std::unique_ptr<Dielectric<D>> stackDielectric(
+    const std::vector<AlignedBox<D>>& boxes,
+    const std::function<int(int)>& box_net,
+    const SpatialIndex<D>& box_index,
+    const Stack& stack)
+{
+  StackShells<D> shells = stackShells(boxes, box_net, stack);
+  auto dielectric = std::make_unique<Dielectric<D>>(
+      baseEps(stack), stack.planarInterfaces(), std::move(shells.shells));
+  checkShellOverlaps(*dielectric, boxes, box_index, shells.material_names);
   return dielectric;
 }
 
