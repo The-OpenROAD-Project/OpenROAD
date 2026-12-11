@@ -1137,24 +1137,23 @@ void BinGrid::updateBinsGCellDensityArea(const std::vector<GCellHandle>& cells,
         Bin& bin = *it;  // Host iteration over the placement data
 
         int64_t bin_area = bin.getBinArea();
-        const float scaled_bin_area
-            = bin_area * bin.getTargetDensity();
+        const float scaled_bin_area = bin_area * bin.getTargetDensity();
         bin.setDensity((static_cast<float>(bin.getInstPlacedArea())
                         + static_cast<float>(bin.getFillerArea())
                         + static_cast<float>(bin.getNonPlaceAreaBinormal()))
                        / scaled_bin_area);
 
-        const float overflow_area_binormal = std::max(
-            0.0f,
-            static_cast<float>(bin.getInstPlacedArea())
-                + static_cast<float>(bin.getNonPlaceAreaBinormal()) - scaled_bin_area);
-        overflowAreas_[index] = overflow_area_binormal;
-
-        const float overflow_area
+        const float overflow_area_binormal
             = std::max(0.0f,
                        static_cast<float>(bin.getInstPlacedArea())
-                           + static_cast<float>(bin.getNonPlaceArea())
+                           + static_cast<float>(bin.getNonPlaceAreaBinormal())
                            - scaled_bin_area);
+        overflowAreas_[index] = overflow_area_binormal;
+
+        const float overflow_area = std::max(
+            0.0f,
+            static_cast<float>(bin.getInstPlacedArea())
+                + static_cast<float>(bin.getNonPlaceArea()) - scaled_bin_area);
         overflowAreasUnscaled_[index] = overflow_area;
         if (overflow_area > 0) {
           debugPrint(log_,
@@ -3364,10 +3363,10 @@ void NesterovBase::updateDensityFieldBin()
 
         const float electroPhi = fft_->getElectroPhi(x, y);
 
-        phi_sum
-            += electroPhi
-               * static_cast<float>(bin.getNonPlaceAreaBinormal() + bin.getInstPlacedArea()
-                                    + bin.getFillerArea());
+        phi_sum += electroPhi
+                   * static_cast<float>(bin.getNonPlaceAreaBinormal()
+                                        + bin.getInstPlacedArea()
+                                        + bin.getFillerArea());
       },
       Kokkos::Sum<float>(sumPhi_));
 }
