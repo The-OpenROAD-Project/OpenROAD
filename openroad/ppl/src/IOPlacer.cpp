@@ -3227,7 +3227,10 @@ void IOPlacer::placePin(odb::dbBTerm* bterm,
     const std::vector<int>& tracks
         = horizontal ? track_grid->getGridY() : track_grid->getGridX();
 
+    // the corner avoidance of set_placer_config, when it is set
+    const int corner_avoidance = std::max(0, getSettings().corner_avoidance);
     const int half_span = (horizontal ? height : width) / 2;
+    const int end_keepout = half_span + corner_avoidance;
     // use the die edge nearest to the requested position, like
     // nearestFreeSlot, since a polygon die can be inside its bounding box
     const odb::Orientation2D along
@@ -3243,9 +3246,11 @@ void IOPlacer::placePin(odb::dbBTerm* bterm,
         continue;
       }
       const odb::Rect span(line.pt0(), line.pt1());
-      // the pin center stays half a pin away from the edge ends
+      // an edge shorter than the two keepouts shrinks to its middle
+      const int span_len = span.high(along) - span.low(along);
+      const int shrink = std::min(end_keepout, span_len / 2);
       const odb::Point nearest
-          = span.bloat(-half_span, along).closestPtInside(odb::Point(x, y));
+          = span.bloat(-shrink, along).closestPtInside(odb::Point(x, y));
       const int64_t dist
           = odb::Point::manhattanDistance(nearest, odb::Point(x, y));
       if (dist < best_dist) {
@@ -3292,16 +3297,14 @@ void IOPlacer::placePin(odb::dbBTerm* bterm,
         }
       }
     }
-    // keep the search inside the die edge, so the pin is never pushed out of it
-    const int max_offset = horizontal ? edge_max - height / 2 - pos.y()
-                                      : edge_max - width / 2 - pos.x();
-    const int min_offset = horizontal ? edge_min + height / 2 - pos.y()
-                                      : edge_min + width / 2 - pos.x();
+    // keep the search inside the die edge and out of the corner avoidance
+    const int max_offset = edge_max - end_keepout - pos.get(along);
+    const int min_offset = edge_min + end_keepout - pos.get(along);
 
     // check the center and the extremities of the pin shape, so wide pins do
     // not straddle a blocked region
     auto is_blocked_at = [&](const int offset) {
-      // a track past the end of the edge is off the die
+      // no pin past the end of the edge or in the corner avoidance
       if (offset < min_offset || offset > max_offset) {
         return true;
       }

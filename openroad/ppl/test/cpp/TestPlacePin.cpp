@@ -96,5 +96,21 @@ TEST_F(PlacePinTest, SnapsToAllTrackPatterns)
   EXPECT_EQ(placePin("below", 8400)->getBBox().xCenter(), 8300);
 }
 
+TEST_F(PlacePinTest, KeepsPinsOutOfCornerAvoidance)
+{
+  // Tracks every 200, from 200 to 19800. The pins are 100 wide, so a pin on
+  // the track at 1000 or at 19000 is exactly 950 from the end of the edge.
+  track_grid_->addGridPatternX(200, 99, 200);
+  odb::dbIntProperty::create(
+      block_, "placer_config_io_pin_corner_avoidance", 950);
+
+  // Pins requested at the two ends of the bottom edge.
+  odb::dbBTerm* left = placePin("left", 0);
+  odb::dbBTerm* right = placePin("right", 20000);
+
+  EXPECT_EQ(left->getBBox().xMin(), 950);
+  EXPECT_EQ(right->getBBox().xMax(), 20000 - 950);
+}
+
 }  // namespace
 }  // namespace ppl
