@@ -47,59 +47,130 @@ worst slack max -0.27
        0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.275 |       -7.3 |     32 | _869_/D
 [DEBUG RSZ-pnr_aware] insert rebuffer_mt1 BUF_X1 rebuffering net _240_ at (44.27, 58.80), congestion 0.40, density 0.72
 [DEBUG RSZ-pnr_aware] insert rebuffer_mt2 BUF_X1 rebuffering net _240_ at (43.70, 58.80), congestion 0.40, density 0.79
-[DEBUG RSZ-pnr_aware] insert rebuffer_mt3 BUF_X1 rebuffering net _247_ at (45.03, 57.40), congestion 0.40, density 0.87
-[DEBUG RSZ-pnr_aware] insert rebuffer_mt4 BUF_X1 rebuffering net _247_ at (61.28, 35.62), congestion 0.48, density 0.87
-[DEBUG RSZ-pnr_aware] insert rebuffer_mt5 BUF_X1 rebuffering net _247_ at (56.43, 46.20), congestion 0.35, density 0.84
-    final |       0 |      35 |        5 |      0 |     0 |    +0.4% |   -0.238 |       -6.7 |     32 | _877_/D
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt3 BUF_X1 rebuffering net _130_ at (31.35, 70.00), congestion 0.15, density 0.78
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt4 BUF_X1 rebuffering net _247_ at (45.03, 57.40), congestion 0.40, density 0.87
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt5 BUF_X1 rebuffering net _247_ at (61.28, 35.62), congestion 0.48, density 0.87
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt6 BUF_X1 rebuffering net _247_ at (56.43, 46.20), congestion 0.35, density 0.84
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt7 BUF_X1 rebuffering net _185_ at (38.76, 54.60), congestion 0.40, density 0.79
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt8 BUF_X1 rebuffering net _184_ at (39.90, 63.00), congestion 0.44, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt9 BUF_X2 rebuffering net _241_ at (40.85, 43.40), congestion 0.38, density 0.82
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt10 BUF_X2 rebuffering net _241_ at (27.17, 51.80), congestion 0.57, density 0.77
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt11 BUF_X1 rebuffering net _137_ at (33.63, 53.20), congestion 0.67, density 0.87
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt12 BUF_X1 rebuffering net _335_ at (23.37, 57.40), congestion 0.50, density 0.72
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt13 BUF_X1 rebuffering net _129_ at (46.17, 63.00), congestion 0.55, density 0.83
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt14 BUF_X1 rebuffering net _129_ at (42.18, 65.80), congestion 0.32, density 0.88
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt15 BUF_X1 rebuffering net _132_ at (30.59, 58.80), congestion 0.60, density 1.00
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt16 BUF_X1 rebuffering net _132_ at (23.37, 57.40), congestion 0.55, density 0.72
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt17 BUF_X1 rebuffering net _179_ at (28.50, 63.00), congestion 0.55, density 0.88
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt18 BUF_X1 rebuffering net _132_ at (30.59, 58.80), congestion 0.60, density 1.00
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt19 BUF_X1 rebuffering net _132_ at (23.37, 57.40), congestion 0.55, density 0.72
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt20 BUF_X1 rebuffering net _179_ at (28.50, 63.00), congestion 0.55, density 0.88
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt21 BUF_X1 rebuffering net _132_ at (30.59, 58.80), congestion 0.60, density 1.00
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt22 BUF_X1 rebuffering net _132_ at (23.37, 57.40), congestion 0.55, density 0.72
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt23 BUF_X1 rebuffering net _179_ at (28.50, 63.00), congestion 0.55, density 0.88
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt24 BUF_X1 rebuffering net _335_ at (22.80, 57.40), congestion 0.55, density 0.82
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt25 BUF_X1 rebuffering net _179_ at (28.50, 63.00), congestion 0.55, density 0.88
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt26 BUF_X1 rebuffering net _335_ at (22.80, 57.40), congestion 0.55, density 0.82
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt27 BUF_X1 rebuffering net _179_ at (28.50, 63.00), congestion 0.55, density 0.88
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt28 BUF_X1 rebuffering net _335_ at (22.80, 57.40), congestion 0.55, density 0.82
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt29 BUF_X1 rebuffering net _179_ at (28.50, 63.00), congestion 0.55, density 0.88
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt30 BUF_X1 rebuffering net _179_ at (28.50, 63.00), congestion 0.55, density 0.88
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt31 BUF_X1 rebuffering net _179_ at (28.50, 63.00), congestion 0.55, density 0.88
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt32 BUF_X1 rebuffering net _179_ at (28.50, 63.00), congestion 0.55, density 0.88
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt33 BUF_X1 rebuffering net _179_ at (28.50, 63.00), congestion 0.55, density 0.88
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt34 BUF_X1 rebuffering net _179_ at (28.50, 63.00), congestion 0.55, density 0.88
+    final |       0 |      76 |       15 |      0 |     0 |    +1.1% |   -0.205 |       -5.6 |     32 | _877_/D
 ------------------------------------------------------------------------------------------------------------------------------
-[INFO RSZ-0040] Inserted 5 buffers.
-[INFO RSZ-0051] Resized 35 instances: 35 up, 0 up match, 0 down, 0 VT
+[INFO RSZ-0040] Inserted 15 buffers.
+[INFO RSZ-0051] Resized 76 instances: 76 up, 0 up match, 0 down, 0 VT
 [WARNING RSZ-0062] Unable to repair all setup violations.
-worst slack max -0.24
-pnr_aware siting: 12688 sited, 2650 kept as costed, 10038 moved, 7958 declined; displacement mean 11937 max 32780 dbu
-pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.541 over 20646 new cells (8830 at the floor, 244 at the cap, 0 with no loads), 0.588 over 79 upsizes (26 at the floor, 5 at the cap)
-pnr_aware stacked sites: 2537 moved within their GCell, 6988 left stacked with the GCell full
-pnr_aware upsizes: 39 accepted, 40 declined for congestion, 0 declined for room
+worst slack max -0.20
+pnr_aware siting: 124560 sited, 28512 kept as costed, 96048 moved, 134391 declined; displacement mean 11655 max 34480 dbu
+pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.551 over 258951 new cells (99824 at the floor, 9315 at the cap, 0 with no loads), 0.569 over 230 upsizes (123 at the floor, 1 at the cap)
+pnr_aware stacked sites: 29345 moved within their GCell, 56270 left stacked with the GCell full
+pnr_aware upsizes: 230 accepted, 0 declined for congestion, 0 declined for room
 rebuffer_mt1 net _240_      at   44.27   58.80  congestion 0.45  clear
 rebuffer_mt2 net _240_      at   43.70   58.80  congestion 0.45  clear
-rebuffer_mt3 net _247_      at   45.03   57.40  congestion 0.45  clear
-rebuffer_mt4 net _247_      at   61.37   35.00  congestion 0.48  clear
-rebuffer_mt5 net _247_      at   56.43   46.20  congestion 0.35  clear
-added 5 cells: mean congestion 0.44, 0 in a starved band, 0 at or above 0.50, 0 illegal
-  rebuffer_mt   5 cells, mean congestion 0.44
-worst slack max -0.24
-_496_                    NOR3_X1    -> NOR3_X2    at   34.01   44.80  congestion 0.33
-_520_                    NAND2_X1   -> NAND2_X2   at   33.44   44.80  congestion 0.33
-_536_                    AND4_X2    -> AND4_X4    at   33.82   57.40  congestion 0.35
-_544_                    BUF_X2     -> BUF_X4     at   40.09   57.40  congestion 0.40
-_555_                    MUX2_X1    -> MUX2_X2    at   21.66   47.60  congestion 0.45
-_560_                    NAND3_X1   -> NAND3_X2   at   28.31   44.80  congestion 0.48
+rebuffer_mt3 net _130_      at   31.35   70.00  congestion 0.20  clear
+rebuffer_mt4 net _247_      at   45.03   57.40  congestion 0.45  clear
+rebuffer_mt5 net _247_      at   61.37   35.00  congestion 0.52  clear
+rebuffer_mt6 net _247_      at   56.43   46.20  congestion 0.30  clear
+rebuffer_mt7 net _185_      at   38.76   54.60  congestion 0.35  clear
+rebuffer_mt8 net _184_      at   39.90   63.00  congestion 0.52  starved
+rebuffer_mt9 net _241_      at   40.85   43.40  congestion 0.43  clear
+rebuffer_mt10 net _241_      at   27.17   51.80  congestion 0.62  starved
+rebuffer_mt11 net _137_      at   33.63   53.20  congestion 0.71  clear
+rebuffer_mt13 net _129_      at   46.17   63.00  congestion 0.55  starved
+rebuffer_mt14 net _129_      at   42.18   65.80  congestion 0.32  clear
+rebuffer_mt21 net _132_      at   30.59   58.80  congestion 0.60  clear
+rebuffer_mt22 net _132_      at   23.37   57.40  congestion 0.55  clear
+added 15 cells: mean congestion 0.47, 3 in a starved band, 7 at or above 0.50, 0 illegal
+  rebuffer_mt  15 cells, mean congestion 0.47
+worst slack max -0.21
+_470_                    AND2_X1    -> AND2_X2    at   58.33   54.60  congestion 0.25
+_479_                    AND2_X2    -> AND2_X4    at   42.56   42.00  congestion 0.44
+_485_                    INV_X1     -> INV_X2     at   37.62   64.40  congestion 0.80
+_490_                    INV_X1     -> INV_X2     at   29.45   36.40  congestion 0.57
+_494_                    XNOR2_X1   -> XNOR2_X2   at   26.79   40.60  congestion 0.45
+_496_                    NOR3_X1    -> NOR3_X2    at   34.01   44.80  congestion 0.57
+_497_                    NAND3_X1   -> NAND3_X2   at   36.29   43.40  congestion 0.48
+_502_                    OR3_X2     -> OR3_X4     at   30.97   43.40  congestion 0.48
+_518_                    NAND3_X1   -> NAND3_X2   at   33.25   43.40  congestion 0.57
+_519_                    AND2_X1    -> AND2_X2    at   34.77   44.80  congestion 0.48
+_520_                    NAND2_X1   -> NAND2_X4   at   33.44   44.80  congestion 0.57
+_536_                    AND4_X2    -> AND4_X4    at   33.82   57.40  congestion 0.40
+_544_                    BUF_X2     -> BUF_X4     at   40.09   57.40  congestion 0.45
+_550_                    BUF_X8     -> BUF_X16    at   47.50   56.00  congestion 0.25
+_555_                    MUX2_X1    -> MUX2_X2    at   21.66   47.60  congestion 0.55
+_560_                    NAND3_X1   -> NAND3_X2   at   28.31   44.80  congestion 0.52
 _563_                    MUX2_X1    -> MUX2_X2    at   27.93   30.80  congestion 0.28
+_565_                    AOI21_X1   -> AOI21_X2   at   28.50   42.00  congestion 0.35
 _577_                    MUX2_X1    -> MUX2_X2    at   37.81   30.80  congestion 0.35
-_586_                    MUX2_X1    -> MUX2_X2    at   21.28   51.80  congestion 0.43
+_584_                    NAND3_X1   -> NAND3_X2   at   39.33   56.00  congestion 0.40
+_586_                    MUX2_X1    -> MUX2_X2    at   21.28   51.80  congestion 0.67
+_600_                    NAND3_X1   -> NAND3_X2   at   44.27   36.40  congestion 0.43
 _602_                    MUX2_X1    -> MUX2_X2    at   44.65   30.80  congestion 0.35
-_611_                    MUX2_X1    -> MUX2_X2    at   49.21   44.80  congestion 0.24
-_620_                    MUX2_X1    -> MUX2_X2    at   63.08   46.20  congestion 0.55
+_611_                    MUX2_X1    -> MUX2_X2    at   49.21   44.80  congestion 0.20
+_615_                    OAI21_X2   -> OAI21_X4   at   37.81   40.60  congestion 0.32
+_616_                    NAND2_X2   -> NAND2_X4   at   42.37   47.60  congestion 0.40
+_620_                    MUX2_X1    -> MUX2_X2    at   63.08   46.20  congestion 0.50
+_626_                    NAND3_X1   -> NAND3_X2   at   57.00   36.40  congestion 0.71
 _629_                    MUX2_X1    -> MUX2_X2    at   58.52   42.00  congestion 0.28
-_639_                    MUX2_X1    -> MUX2_X2    at   51.30   65.80  congestion 0.10
-_648_                    OAI21_X1   -> OAI21_X2   at   61.56   63.00  congestion 0.50
-_649_                    OAI21_X1   -> OAI21_X2   at   57.38   63.00  congestion 0.50
-_658_                    OAI211_X2  -> OAI211_X4  at   46.74   58.80  congestion 0.35
-_659_                    MUX2_X1    -> MUX2_X2    at   45.98   67.20  congestion 0.14
+_638_                    OAI211_X2  -> OAI211_X4  at   52.06   63.00  congestion 0.40
+_639_                    MUX2_X1    -> MUX2_X2    at   51.30   65.80  congestion 0.14
+_648_                    OAI21_X1   -> OAI21_X2   at   61.56   63.00  congestion 0.45
+_649_                    OAI21_X1   -> OAI21_X2   at   57.38   63.00  congestion 0.45
+_658_                    OAI211_X2  -> OAI211_X4  at   46.74   58.80  congestion 0.45
+_659_                    MUX2_X1    -> MUX2_X2    at   45.98   67.20  congestion 0.24
 _668_                    MUX2_X1    -> MUX2_X2    at   41.42   67.20  congestion 0.32
+_672_                    AND3_X1    -> AND3_X2    at   32.49   64.40  congestion 0.55
+_675_                    NAND2_X1   -> NAND2_X2   at   24.89   64.40  congestion 0.60
 _678_                    MUX2_X1    -> MUX2_X2    at   22.61   65.80  congestion 0.24
-_769_                    BUF_X1     -> BUF_X2     at   17.10   47.60  congestion 0.30
-_781_                    BUF_X1     -> BUF_X2     at   16.53   51.80  congestion 0.33
+_684_                    OAI21_X1   -> OAI21_X2   at   28.88   56.00  congestion 0.40
+_727_                    BUF_X1     -> BUF_X2     at   28.50   68.60  congestion 0.20
+_728_                    BUF_X1     -> BUF_X4     at   28.31   57.40  congestion 0.45
+_731_                    BUF_X1     -> BUF_X2     at   40.85   70.00  congestion 0.32
+_733_                    BUF_X1     -> BUF_X4     at   47.69   68.60  congestion 0.20
+_734_                    BUF_X1     -> BUF_X4     at   47.31   65.80  congestion 0.24
+_736_                    BUF_X1     -> BUF_X2     at   60.61   67.20  congestion 0.12
+_743_                    BUF_X1     -> BUF_X2     at   53.77   44.80  congestion 0.24
+_750_                    BUF_X1     -> BUF_X2     at   23.37   54.60  congestion 0.35
+_752_                    BUF_X1     -> BUF_X2     at   34.96   32.20  congestion 0.30
+_753_                    BUF_X1     -> BUF_X2     at   19.19   40.60  congestion 0.30
+_756_                    BUF_X1     -> BUF_X2     at   25.65   30.80  congestion 0.28
+_769_                    BUF_X1     -> BUF_X2     at   17.10   47.60  congestion 0.40
+_781_                    BUF_X1     -> BUF_X2     at   16.53   51.80  congestion 0.48
 _787_                    BUF_X1     -> BUF_X2     at   45.22   29.40  congestion 0.35
-_790_                    BUF_X1     -> BUF_X2     at   50.73   43.40  congestion 0.24
-_793_                    BUF_X1     -> BUF_X2     at   64.79   46.20  congestion 0.55
+_790_                    BUF_X1     -> BUF_X2     at   50.73   43.40  congestion 0.20
+_793_                    BUF_X1     -> BUF_X2     at   64.79   46.20  congestion 0.50
 _796_                    BUF_X1     -> BUF_X2     at   60.23   42.00  congestion 0.20
 _799_                    BUF_X1     -> BUF_X2     at   50.92   67.20  congestion 0.24
-_802_                    BUF_X1     -> BUF_X2     at   55.48   64.40  congestion 0.50
+_802_                    BUF_X1     -> BUF_X2     at   55.48   64.40  congestion 0.45
 _805_                    BUF_X1     -> BUF_X2     at   46.17   68.60  congestion 0.20
 _808_                    BUF_X1     -> BUF_X2     at   40.28   70.00  congestion 0.32
 _811_                    BUF_X1     -> BUF_X2     at   17.48   65.80  congestion 0.24
-_826_                    BUF_X1     -> BUF_X2     at   30.97   54.60  congestion 0.45
+_814_                    BUF_X1     -> BUF_X2     at   26.98   65.80  congestion 0.19
+_826_                    BUF_X1     -> BUF_X2     at   30.97   54.60  congestion 0.40
 _828_                    BUF_X1     -> BUF_X2     at   41.61   30.80  congestion 0.40
-_840_                    BUF_X1     -> BUF_X2     at   46.74   63.00  congestion 0.65
-resized 34 instances, 0 moved
+_840_                    BUF_X1     -> BUF_X2     at   46.74   63.00  congestion 0.55
+resized 66 instances, 0 moved

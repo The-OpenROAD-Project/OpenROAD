@@ -725,6 +725,18 @@ std::optional<BufferSiteFinder::Site> BufferSiteFinder::siteEmptiest(
 
 bool BufferSiteFinder::upsizeFits(odb::dbInst* inst, odb::dbMaster* master)
 {
+  return judgeUpsize(inst, master, /*tally=*/true);
+}
+
+bool BufferSiteFinder::upsizeAllowed(odb::dbInst* inst, odb::dbMaster* master)
+{
+  return judgeUpsize(inst, master, /*tally=*/false);
+}
+
+bool BufferSiteFinder::judgeUpsize(odb::dbInst* inst,
+                                   odb::dbMaster* master,
+                                   const bool tally)
+{
   if (inst == nullptr || !siting(master)) {
     return true;
   }
@@ -763,19 +775,24 @@ bool BufferSiteFinder::upsizeFits(odb::dbInst* inst, odb::dbMaster* master)
   if (span) {
     if (const std::optional<float> mean = meanCongestion(*span)) {
       ceiling = std::clamp(*mean, kMinCeiling, kMaxCeiling);
-      record([&mean, ceiling](Stats& s) {
-        s.upsize_mean_ceilings++;
-        s.upsize_mean_ceiling_sum += ceiling;
-        if (*mean < kMinCeiling) {
-          s.upsize_floored++;
-        } else if (*mean > kMaxCeiling) {
-          s.upsize_capped++;
-        }
-      });
+      if (tally) {
+        record([&mean, ceiling](Stats& s) {
+          s.upsize_mean_ceilings++;
+          s.upsize_mean_ceiling_sum += ceiling;
+          if (*mean < kMinCeiling) {
+            s.upsize_floored++;
+          } else if (*mean > kMaxCeiling) {
+            s.upsize_capped++;
+          }
+        });
+      }
     }
   }
   const bool congested = home->congestion > ceiling;
   const bool fits = density + growth <= kMaxDensity;
+  if (!tally) {
+    return !congested && fits;
+  }
   record([congested, fits](Stats& s) {
     if (congested) {
       s.upsize_declined_congestion++;

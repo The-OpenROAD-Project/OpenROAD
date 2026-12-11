@@ -93,6 +93,10 @@ class BufferSiteFinder
   // loads, clamped as in siteInBox(), and the GCells within one ring of it
   // must have room for the extra footprint. True with -pnr_aware off.
   bool upsizeFits(odb::dbInst* inst, odb::dbMaster* master);
+  // The same verdict, left out of the stats and the debug log: for a policy
+  // that screens candidates before they are applied.  Main thread only: it
+  // may build the congestion map and the density grid.
+  bool upsizeAllowed(odb::dbInst* inst, odb::dbMaster* master);
 
   // Congestion at a point.  Zero when nothing has been routed yet.
   float congestion(const odb::Point& at);
@@ -159,6 +163,8 @@ class BufferSiteFinder
   void resetStats();
 
  private:
+  // upsizeFits() and upsizeAllowed(): `tally` records the stats and logs.
+  bool judgeUpsize(odb::dbInst* inst, odb::dbMaster* master, bool tally);
   // Apply `update` to the counters.  The searches also run on rsz's worker
   // planners (RebufferMtGenerator), so every update is serialized here.
   void record(const std::function<void(Stats&)>& update);
