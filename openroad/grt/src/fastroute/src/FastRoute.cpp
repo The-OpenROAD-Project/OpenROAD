@@ -180,6 +180,7 @@ void FastRouteCore::clear()
   corr_edge_.resize(boost::extents[0][0]);
 
   in_region_.resize(boost::extents[0][0]);
+  pop_heap2_2D_.clear();
 
   v_capacity_3D_.clear();
   h_capacity_3D_.clear();
