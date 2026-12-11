@@ -108,6 +108,7 @@ COMPULSORY_TESTS = [
 ]
 
 PASSFAIL_TESTS = [
+    "diamond_recovery_over_fixed",
     "diamond_small_max_disp",
     "pdn_via",
     "pdn_via_array",
@@ -206,6 +207,12 @@ filegroup(
             ],
             "diamond_one_site_gap": [
                 "one_site_gap_disallow.def",
+            ],
+            "diamond_recovery_over_fixed": [
+                "cell_on_block2.def",
+                "cell_on_block2.lef",
+                "sky130hd/sky130hd.tlef",
+                "sky130hd/sky130hd_std_cell.lef",
             ],
             "diamond_regions": [
                 "regions1.def",

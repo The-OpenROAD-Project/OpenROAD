@@ -26,12 +26,15 @@ Iteration | Violations |    Cells |    Sites
         2 |          8 |         1 |         7
         3 |          8 |         1 |         7
 [WARNING DPL-0700] Negotiation phase 1: violations stuck at 8 for 3 consecutive iterations. Using diamond search for 1 remaining illegal cells.
-diamond recovery: recovered 0/1 stuck cells.
 Negotiation phase 2: isolation point active, 1000 iterations.
       400 |          8 |         1 |         7
       403 |          8 |         1 |         7
 [WARNING DPL-0700] Negotiation phase 2: violations stuck at 8 for 3 consecutive iterations. Using diamond search for 1 remaining illegal cells.
-diamond recovery: recovered 0/1 stuck cells.
+[INFO DPL-0706] Diamond search took 1 cells negotiation could not legalize: 0 placed by it, 0 became legal without it, 1 still illegal.
+  Why negotiation got stuck (a cell can have several reasons):
+    1 had no empty gap as wide as the cell in the search window (+/-20 sites, +/-5 rows).
+  Why the diamond search failed:
+    1 had no legal site within -max_displacement (+/-500 sites, +/-100 rows).
 [INFO DPL-0705] NegotiationLegalizer did not fully converge. Violations remain: 1
   _277_ (BUF_X4) at dbu (31420, 28000)
 [ERROR DPL-0701] Detailed placement failed: 1 instances remain illegal.
