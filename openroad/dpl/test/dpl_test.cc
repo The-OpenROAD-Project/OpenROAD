@@ -1,15 +1,22 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2025-2025, The OpenROAD Authors
 
+#include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
+#include "PlacementDRC.h"
 #include "dpl/Opendp.h"
 #include "gtest/gtest.h"
 #include "infrastructure/Coordinates.h"
 #include "infrastructure/Grid.h"
+#include "infrastructure/Objects.h"
+#include "infrastructure/Padding.h"
+#include "infrastructure/network.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -1126,6 +1133,58 @@ TEST_F(FixedSupplyViaTest, QuietWrapperKeepsPdnDisabled)
   EXPECT_EQ(log.find("Core area:"), std::string::npos);
   EXPECT_EQ(inst_->getLocation(), odb::Point(kCellX, 0));
   EXPECT_NO_THROW(dp_.checkPlacement(false));
+}
+
+TEST_F(CheckPlacementTest, CountDRCViolationsEarlyExit)
+{
+  odb::dbCellEdgeSpacing* rule = odb::dbCellEdgeSpacing::create(db_->getTech());
+  rule->setFirstEdgeType("E");
+  rule->setSecondEdgeType("E");
+  rule->setSpacing(3 * kSiteWidth);
+  odb::dbMaster* master = lib_->findMaster("INV_X1");
+  ASSERT_NE(master, nullptr);
+  master->setFrozen();
+  for (const odb::dbMasterEdgeType::EdgeDir dir :
+       {odb::dbMasterEdgeType::LEFT, odb::dbMasterEdgeType::RIGHT}) {
+    odb::dbMasterEdgeType* edge = odb::dbMasterEdgeType::create(master);
+    edge->setEdgeDir(dir);
+    edge->setEdgeType("E");
+  }
+  const int row1 = kCoreY + kRowHeight;
+  const odb::dbPlacementStatus placed = odb::dbPlacementStatus::PLACED;
+  odb::dbInst* anchor = makeCell(
+      "INV_X1", "u_anchor", {kCoreX + 10 * kSiteWidth, row1}, placed);
+  odb::dbInst* probe = makeCell("INV_X1", "u_probe", {kCoreX, row1}, placed);
+  std::shared_ptr<Padding> padding = std::make_shared<Padding>();
+  padding->setPaddingGlobal(GridX{1}, GridX{1});
+  Grid grid;
+  grid.init(&logger_);
+  grid.setCore(block_->getCoreArea());
+  grid.examineRows(block_);
+  grid.initGrid(db_.get(), block_, padding, 0, 0);
+  PlacementDRC drc(&logger_, &grid, db_->getTech(), padding.get(), true);
+  Network net;
+  net.init(&logger_);
+  net.setCore(block_->getCoreArea());
+  net.addMaster(master, &grid, &drc);
+  net.addNode(anchor);
+  net.addNode(probe);
+  grid.paintPixel(net.getNode(anchor));
+
+  // Anchor [10, 12) + 1-site pad; 2-site probe at x=4/6/8/7 -> 0/1/2/3 DRCs.
+  const Node* node = net.getNode(probe);
+  const odb::dbOrientType r0 = odb::dbOrientType::R0;
+  const std::array<std::pair<int, int>, 4> cases{
+      {{4, 0}, {6, 1}, {8, 2}, {7, 3}}};
+  for (const auto& [x, expected] : cases) {
+    EXPECT_EQ(drc.countDRCViolations(node, GridX{x}, GridY{1}, r0, false),
+              expected);
+    for (int cap = 1; cap <= PlacementDRC::kNumCoreDrcChecks; ++cap) {
+      EXPECT_EQ(
+          drc.countDRCViolations(node, GridX{x}, GridY{1}, r0, false, cap),
+          std::min(expected, cap));
+    }
+  }
 }
 
 TEST_F(CheckPlacementTest, MirroredOrientEdgeSpacing)
