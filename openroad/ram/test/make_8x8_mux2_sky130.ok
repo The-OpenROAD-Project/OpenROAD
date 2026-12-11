@@ -73,10 +73,6 @@ Using 2 tracks default min distance between IO pins.
 [INFO RAM-0047] Using maximum path delay of 1.259 ns as the clock period for power estimation
 [INFO RAM-0046] RAM estimated power at maximum frequency: 529679.125 nW
 [INFO RAM-0048] RAM estimated energy efficiency: 83.384 fJ/bit
-Differences found at line 41.
-        RECT  213.1 4.27 213.9 4.57 ;
-        RECT  213.1 5.63 213.9 5.93 ;
-Differences found at line 5.
-UNITS DISTANCE MICRONS 100 ;
-UNITS DISTANCE MICRONS 1000 ;
+No differences found.
+No differences found.
 No differences found.
