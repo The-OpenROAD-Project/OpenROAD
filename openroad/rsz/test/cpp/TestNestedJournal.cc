@@ -158,13 +158,7 @@ TEST_F(NestedJournalTest, OuterRestoreUnwindsPendingMoves)
   EXPECT_EQ(committer_->pendingMoves(MoveType::kSizeUp), 0);
   EXPECT_EQ(committer_->committedMoves(MoveType::kSizeUp), 0);
   EXPECT_FALSE(committer_->hasPendingMoves(MoveType::kSizeUp, inst_a_));
-  // hasMoves() still returns true: recordAcceptedResult inserts into
-  // committed_instances_by_type_ on the spot to preserve the legacy
-  // "once touched, always touched" guard semantics until policies start
-  // using nested journals. Tracked by the FIXME in
-  // MoveCommitter::recordAcceptedResult; flip this expectation when that
-  // FIXME is removed.
-  EXPECT_TRUE(committer_->hasMoves(MoveType::kSizeUp, inst_a_));
+  EXPECT_FALSE(committer_->hasMoves(MoveType::kSizeUp, inst_a_));
 }
 
 // === Nested journal - should handle the nested journals ====================
@@ -206,24 +200,21 @@ TEST_F(NestedJournalTest, NestedRestoreUnwindsInnerOnly)
   EXPECT_EQ(committer_->pendingMoves(MoveType::kSizeUp), 1);
   EXPECT_EQ(committer_->pendingMoves(MoveType::kClone), 1);
 
-  // Restoring the inner journal must drop B's pending touch but leave A
-  // intact. hasMoves() on inst_b_/Clone still returns true because of the
-  // legacy "once touched, always touched" insert in recordAcceptedResult
-  // (see FIXME in MoveCommitter); use hasPendingMoves to assert the actual
-  // restore behaviour.
+  // Restoring the inner journal must drop B's pending touch and leave A
+  // intact.
   committer_->restoreJournal();
   EXPECT_EQ(committer_->pendingMoves(MoveType::kSizeUp), 1);
   EXPECT_EQ(committer_->pendingMoves(MoveType::kClone), 0);
   EXPECT_TRUE(committer_->hasPendingMoves(MoveType::kSizeUp, inst_a_));
   EXPECT_FALSE(committer_->hasPendingMoves(MoveType::kClone, inst_b_));
-  EXPECT_TRUE(committer_->hasMoves(MoveType::kClone, inst_b_));  // FIXME
+  EXPECT_FALSE(committer_->hasMoves(MoveType::kClone, inst_b_));
 
   // Outer commit then folds A into committed totals
   committer_->commitJournal();
   EXPECT_EQ(committer_->committedMoves(MoveType::kSizeUp), 1);
   EXPECT_EQ(committer_->committedMoves(MoveType::kClone), 0);
   EXPECT_TRUE(committer_->hasMoves(MoveType::kSizeUp, inst_a_));
-  EXPECT_TRUE(committer_->hasMoves(MoveType::kClone, inst_b_));  // FIXME
+  EXPECT_FALSE(committer_->hasMoves(MoveType::kClone, inst_b_));
 }
 
 TEST_F(NestedJournalTest, MultisetMembershipSurvivesPartialUndo)
@@ -362,6 +353,40 @@ TEST_F(NestedJournalTest, MoveTrackerNestedCommitFinalizesAtOuterCommit)
   }
   EXPECT_EQ(committed, 2);
   EXPECT_EQ(rejected, 0);
+}
+
+TEST_F(NestedJournalTest, RejectPendingCellMoveMatchesIsRevertibleCellMove)
+{
+  const sta::Pin* pin = firstPin();
+  ASSERT_NE(pin, nullptr);
+
+  const MoveType all_types[] = {MoveType::kBuffer,
+                                MoveType::kClone,
+                                MoveType::kSizeUp,
+                                MoveType::kSizeUpMatch,
+                                MoveType::kSizeDownFanout,
+                                MoveType::kSwapPins,
+                                MoveType::kVtSwap,
+                                MoveType::kUnbuffer,
+                                MoveType::kSplitLoad,
+                                MoveType::kReroute,
+                                MoveType::kBufferToInverters};
+
+  for (const MoveType type : all_types) {
+    const bool expected_revertible
+        = type == MoveType::kSizeUp || type == MoveType::kVtSwap;
+    EXPECT_EQ(MoveCommitter::isRevertibleCellMove(type), expected_revertible);
+
+    committer_->beginJournal();
+    auto cand = makeCandidate(type, inst_a_);
+    const MoveResult result = committer_->commit(*cand);
+    ASSERT_TRUE(result.accepted);
+    EXPECT_EQ(committer_->rejectPendingCellMove(result, pin),
+              expected_revertible);
+    EXPECT_EQ(committer_->pendingMoves(type), expected_revertible ? 0 : 1);
+    committer_->restoreJournal();
+    EXPECT_EQ(committer_->pendingMoves(type), 0);
+  }
 }
 
 }  // namespace rsz
