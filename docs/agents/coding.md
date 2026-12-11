@@ -75,9 +75,11 @@ build against stock upstream OpenSTA (`parallaxsw/OpenSTA`). The fork
 marks API that upstream lacks with `// OpenROAD fork:` on its
 declaration (`grep -rn 'OpenROAD fork:' openroad/sta/include`) and
 defines `STA_OPENROAD_FORK` for every dependent. Wrap each call to
-fork-only API in `#ifdef STA_OPENROAD_FORK`, with an `#else` branch that
-gives the same results with stock OpenSTA or reports that the feature
-is unavailable:
+fork-only API in `#ifdef STA_OPENROAD_FORK`. When stock OpenSTA can
+give the same results, add an `#else` branch that does so, or omit it
+when there is nothing to do (no corner Sdcs, for example). When it
+cannot, and the user asked for the feature, the `#else` branch calls
+`logger_->error(...)` saying it needs the OpenROAD fork of OpenSTA:
 ```cpp
 #ifdef STA_OPENROAD_FORK
   sta->forkOnlyFunction(...);
