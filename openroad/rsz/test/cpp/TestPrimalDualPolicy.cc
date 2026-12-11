@@ -294,10 +294,15 @@ TEST_F(TestPrimalDualPolicy, JournalRollbackPreservesNetlistOnOverMaxArea)
     masters_before.push_back(inst->getMaster()->getName());
   }
 
-  // Force max_utilization far below current utilization so overMaxArea() is
-  // guaranteed true and the journal must roll back all tentative swaps.
-  resizer_.setMaxUtilization(1.0e-6);
-  ASSERT_TRUE(resizer_.overMaxArea());
+  // Set max_utilization just above initial utilization so overMaxArea() starts
+  // false, tentative upsizing crosses the limit, and journal rollback must
+  // restore both the netlist and design_area_ (overMaxArea() == false).
+  const double init_area = resizer_.designArea();
+  const double core_area = resizer_.coreArea();
+  ASSERT_GT(init_area, 0.0);
+  ASSERT_GT(core_area, 0.0);
+  resizer_.setMaxUtilization((init_area / core_area) * 1.01);
+  ASSERT_FALSE(resizer_.overMaxArea());
   est::IncrementalParasiticsGuard parasitics_guard(&ep_);
   MoveCommitter committer(resizer_);
   RepairSetupContext ctx(resizer_);
@@ -307,6 +312,7 @@ TEST_F(TestPrimalDualPolicy, JournalRollbackPreservesNetlistOnOverMaxArea)
   ASSERT_TRUE(policy.start());
   policy.iterate();
   EXPECT_TRUE(policy.converged());
+  EXPECT_FALSE(resizer_.overMaxArea());
 
   std::vector<std::string> masters_after;
   for (odb::dbInst* inst : block_->getInsts()) {
@@ -325,17 +331,76 @@ TEST_F(TestPrimalDualPolicy, DeterministicAcrossRepeatedSolves)
   PrimalDualConfig cfg;
   PrimalDualSolver solver1(PrimalDualBackend::kCpu);
   solver1.load(built.graph);
+  const PrimalDualMetrics eval_before
+      = solver1.evaluateDiscrete(built.graph.inst_init_k);
   const PrimalDualResult r1 = solver1.solve(cfg);
+  const PrimalDualMetrics eval_after
+      = solver1.evaluateDiscrete(built.graph.inst_init_k);
+  const PrimalDualResult r1_repeat = solver1.solve(cfg);
 
   PrimalDualSolver solver2(PrimalDualBackend::kCpu);
   solver2.load(built.graph);
   const PrimalDualResult r2 = solver2.solve(cfg);
 
   EXPECT_EQ(r1.best_k, r2.best_k);
+  EXPECT_EQ(r1.best_k, r1_repeat.best_k);
+  EXPECT_FLOAT_EQ(eval_before.loss, eval_after.loss);
+  EXPECT_FLOAT_EQ(r1.init_metrics.loss, r1_repeat.init_metrics.loss);
+  EXPECT_FLOAT_EQ(r1.final_metrics.loss, r1_repeat.final_metrics.loss);
   EXPECT_FLOAT_EQ(r1.final_metrics.wns, r2.final_metrics.wns);
   EXPECT_FLOAT_EQ(r1.final_metrics.tns, r2.final_metrics.tns);
   EXPECT_FLOAT_EQ(r1.final_metrics.total_leakage,
                   r2.final_metrics.total_leakage);
+}
+
+TEST_F(TestPrimalDualPolicy, FixedDriverMaxCapPenalizesSizableFanout)
+{
+  loadRepairSetup2(/*period_ns=*/0.1);
+  sta::Network* network = sta_->network();
+  // Mark U3 dont_touch so it is non-sizable while still driving sizable
+  // fanout U4 over net n1. Adding external wire load pushes n1 over U3's
+  // max_capacitance and must emit a fixed-driver check (drv_sidx == -1).
+  sta::Instance* u3 = network->findInstance("U3");
+  ASSERT_NE(u3, nullptr);
+  resizer_.setDontTouch(u3, true);
+  sta::Net* n1 = network->findNet("n1");
+  ASSERT_NE(n1, nullptr);
+  sta_->setNetWireCap(
+      n1, false, sta::MinMaxAll::all(), 5.0e-13f, sta_->cmdMode()->sdc());
+  sta_->updateTiming(true);
+  sta_->findRequireds();
+
+  const PrimalDualBuildResult built
+      = buildPrimalDualGraph(resizer_, sta_->cmdScene());
+  ASSERT_GT(built.graph.num_sizable, 0);
+  bool found_fixed_drv = false;
+  for (const int32_t sidx : built.graph.drv_sidx) {
+    if (sidx < 0) {
+      found_fixed_drv = true;
+      break;
+    }
+  }
+  EXPECT_TRUE(found_fixed_drv);
+
+  PrimalDualSolver solver(PrimalDualBackend::kCpu);
+  solver.load(built.graph);
+  PrimalDualConfig cfg;
+  cfg.w_tns = 0.0f;
+  cfg.w_wns = 0.0f;
+  cfg.w_leak = 0.0f;
+  cfg.w_dyn_cap = 0.0f;
+  cfg.rho_cap = 10.0f;
+  cfg.rho_slew = 0.0f;
+  const std::vector<float> logits(built.graph.cand_leakage.size(), 0.0f);
+  std::vector<float> grad;
+  const PrimalDualMetrics m = solver.evaluateLossAndGrad(
+      logits, cfg, /*tau=*/1.0f, /*beta_prox=*/0.0f, {}, {}, grad);
+  EXPECT_GT(m.cap_violation, 0.0f);
+  float max_abs_grad = 0.0f;
+  for (const float g : grad) {
+    max_abs_grad = std::max(max_abs_grad, std::abs(g));
+  }
+  EXPECT_GT(max_abs_grad, 0.0f);
 }
 
 TEST_F(TestPrimalDualPolicy, EdgeCasesAndInputValidation)
@@ -429,7 +494,7 @@ TEST_F(TestPrimalDualPolicy, CpuGpuParity)
   }
 
   loadRepairSetup2(/*period_ns=*/0.1);
-  // Arm both max-slew and max-cap ERC channels so GPU parity covers active
+  // Enable both max-slew and max-cap ERC channels so GPU parity covers active
   // ERC adjoint paths as well as timing and power gradients.
   sta::Network* network = sta_->network();
   sta_->setSlewLimit(network->cell(network->topInstance()),

@@ -905,11 +905,11 @@ cc_test(
         "Nangate45/Nangate45_typ.lib",
         "repair_setup2.def",
     ],
-    env = {"PRIMAL_DUAL_REQUIRE_GPU": "1"},
-    tags = [
-        "gpu",
-        "manual",
-    ],
+    env = {
+        "ENABLE_GPU": "1",
+        "PRIMAL_DUAL_REQUIRE_GPU": "1",
+    },
+    tags = ["gpu"],
     target_compatible_with = GPU_ONLY,
     deps = [
         "//openroad/dbSta",

@@ -632,6 +632,7 @@ void extractNetsAndDriverChecks(
     drvr_pin_to_net.emplace(pin, net_idx);
 
     std::vector<int32_t> sinks;
+    bool has_sizable_sink = false;
     double pin_cap_sum_r = 0.0;
     double pin_cap_sum_f = 0.0;
     sta::VertexOutEdgeIterator eiter(v, graph);
@@ -651,6 +652,7 @@ void extractNetsAndDriverChecks(
       const int32_t sink_sidx = out.vertex_sizable_inst[to_idx];
       if (sink_sidx >= 0 && out.vertex_sink_cap_off[to_idx] >= 0) {
         inst_sinks[sink_sidx].emplace_back(to_idx, net_idx);
+        has_sizable_sink = true;
       }
     }
     const float tot_r
@@ -681,6 +683,17 @@ void extractNetsAndDriverChecks(
             effectiveCandidateMaxCap(cp, pin, scene, min_max, top_cell));
       }
       inst_drvs[drv_sidx].push_back(d_idx);
+    } else if (drv_sidx < 0 && has_sizable_sink && base_port != nullptr) {
+      const float fixed_mc
+          = effectiveCandidateMaxCap(base_port, pin, scene, min_max, top_cell);
+      if (fixed_mc > 0.0f) {
+        out.num_drv_checks++;
+        out.drv_sidx.push_back(-1);
+        out.drv_net.push_back(net_idx);
+        out.drv_maxcap_off.push_back(
+            static_cast<int32_t>(out.drv_cand_maxcap.size()));
+        out.drv_cand_maxcap.push_back(fixed_mc);
+      }
     }
   }
 }
