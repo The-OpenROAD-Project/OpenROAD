@@ -16,6 +16,23 @@ ImageOverlays buildImageOverlays(ScriptView::Frame frame)
 {
   ImageOverlays overlays;
 
+  // RenderThread::draw: every renderer's drawObjects, under the selection,
+  // each judging its own controls by the image's options (a heat map draws
+  // only when its Heat Maps/<name> control is on).
+  overlays.passes.emplace_back(
+      [controls = std::move(frame.renderer_controls)](Painter& painter) {
+        const ScriptView::ImageRendererControls scope(controls.get());
+        Gui* gui = Gui::get();
+        // A console session gets no MainWindow::setBlock: bring the heat
+        // maps onto the design loaded since.
+        gui->getHeatMaps();
+        for (Renderer* renderer : gui->renderers()) {
+          painter.saveState();
+          renderer->drawObjects(painter);
+          painter.restoreState();
+        }
+      });
+
   // RenderThread::drawSelected.
   if (!frame.selection.empty()) {
     overlays.passes.emplace_back(

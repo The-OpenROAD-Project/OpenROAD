@@ -35,6 +35,9 @@ constexpr const char* kTimingPathRows[] = {
 
 constexpr const char* kBackground = "Misc/Background";
 
+// The controls of the image being drawn on this thread, if any.
+thread_local const RendererControls* image_renderer_controls = nullptr;
+
 const char* columnName(const bool selectable)
 {
   return selectable ? "select" : "visible";
@@ -225,8 +228,23 @@ void ScriptView::restoreDisplayControls()
   renderer_controls_.restore(saved_->renderer_controls);
 }
 
+ScriptView::ImageRendererControls::ImageRendererControls(
+    const RendererControls* controls)
+    : previous_(image_renderer_controls)
+{
+  image_renderer_controls = controls;
+}
+
+ScriptView::ImageRendererControls::~ImageRendererControls()
+{
+  image_renderer_controls = previous_;
+}
+
 bool ScriptView::checkRendererControl(const std::string& path)
 {
+  if (image_renderer_controls != nullptr) {
+    return image_renderer_controls->check(path);
+  }
   seedRendererControls(renderer_controls_);
   return renderer_controls_.check(path);
 }
@@ -255,8 +273,12 @@ ScriptView::Frame ScriptView::frame(
   const std::scoped_lock lock(mutex_);
   refreshLocked();
 
-  // The patterns go on a copy, so an image's options do not stick.
+  // The patterns go on copies, so an image's options do not stick.
   DisplayControlTree tree = tree_;
+  auto renderer_controls = std::make_shared<RendererControls>();
+  for (const auto& [path, value] : renderer_controls_.values()) {
+    renderer_controls->seed(path, value);
+  }
   std::map<std::string, bool> flags;
   for (const auto& [key, value] : overrides) {
     if (TileVisibility::isFlag(key)) {
@@ -271,20 +293,12 @@ ScriptView::Frame ScriptView::frame(
                      "{} is neither a display control nor a display option.",
                      key);
     }
-    bool renderer_matched = false;
     for (const Match& match : matches) {
       if (match.leaf != nullptr) {
         match.leaf->visible = value;
       } else {
-        renderer_matched = true;
+        web::setRendererControl(*renderer_controls, match.path, value);
       }
-    }
-    if (renderer_matched) {
-      logger_->warn(utl::WEB,
-                    135,
-                    "Renderer controls matching {} cannot be set for one "
-                    "image; ignoring them.",
-                    key);
     }
   }
 
@@ -300,6 +314,7 @@ ScriptView::Frame ScriptView::frame(
     frame.selection = selection_;
   }
   frame.highlights = highlights_;
+  frame.renderer_controls = std::move(renderer_controls);
   return frame;
 }
 

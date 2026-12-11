@@ -77,10 +77,30 @@ class ScriptView : public GuiBackend
     // Empty when Misc/Highlight selected is off.
     SelectionSet selection;
     HighlightSet highlights;
+    // The renderers' controls with the image's renderer options on top, by
+    // the rule set_display_controls follows (exclusivity included).  The
+    // shared controls are left as they were: the renderers read these only
+    // while they draw the image (ImageRendererControls).
+    std::shared_ptr<const RendererControls> renderer_controls;
   };
   // The current controls with `overrides` (TileVisibility JSON keys or
   // display-control patterns) on top, leaving the controls as they were.
   Frame frame(const std::map<std::string, bool>& overrides = {});
+
+  // While one lives, checkRendererControl answers from `controls` on this
+  // thread only, so the renderers drawn into a saved image see its options
+  // and a browser's tiles drawn meanwhile on other threads do not.
+  class ImageRendererControls
+  {
+   public:
+    explicit ImageRendererControls(const RendererControls* controls);
+    ~ImageRendererControls();
+    ImageRendererControls(const ImageRendererControls&) = delete;
+    ImageRendererControls& operator=(const ImageRendererControls&) = delete;
+
+   private:
+    const RendererControls* previous_;
+  };
 
  private:
   // A control a pattern can name: a leaf of the tree, or a registered
