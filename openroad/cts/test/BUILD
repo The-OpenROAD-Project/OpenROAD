@@ -68,6 +68,7 @@ PASSFAIL_TESTS = [
     "dont_touch_skipped_net",
     "dont_touch_timing_buffer",
     "hier_dummy_load",
+    "macro_skew",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
@@ -226,6 +227,11 @@ filegroup(
                 "cts-helpers.tcl",
                 "Nangate45/Nangate45_lvt.lef",
                 "Nangate45/Nangate45_lvt.lib",
+            ],
+            "macro_skew": [
+                "array_tile_ins_delay.lef",
+                "array_tile_ins_delay.lib",
+                "macro_skew_big.lef",
             ],
             "max_cap": [
                 "//openroad/rsz/test:hi_fanout.tcl",

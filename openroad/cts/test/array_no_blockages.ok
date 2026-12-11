@@ -21,52 +21,47 @@
 [INFO CTS-0201] 225 blockages from hard placement blockages and placed macros will be used.
 [INFO CTS-0027] Generating H-Tree topology for net clk.
 [INFO CTS-0028]  Total number of sinks: 225.
-[INFO CTS-0029]  Macro  sinks will be clustered in groups of up to 4 and with maximum cluster diameter of 600.0 um.
+[INFO CTS-0029]  Macro  sinks will be clustered in groups of up to 4 and with maximum cluster diameter of 50.0 um.
 [INFO CTS-0030]  Number of static layers: 0.
 [INFO CTS-0020]  Wire segment unit: 14000  dbu (7 um).
-[INFO CTS-0204] A clustering solution was found from clustering size of 4 and clustering diameter of 600.
+[INFO CTS-0204] A clustering solution was found from clustering size of 4 and clustering diameter of 50.
 [INFO CTS-0205] Better solution may be possible if either -sink_clustering_size, -sink_clustering_max_diameter, or both options are omitted to enable automatic clustering.
-[INFO CTS-0019]  Total number of sinks after clustering: 120.
-[INFO CTS-0024]  Normalized sink region: [(1.23857, 44.2857), (661.239, 680.704)].
+[INFO CTS-0019]  Total number of sinks after clustering: 225.
+[INFO CTS-0024]  Normalized sink region: [(1.43857, 44.2857), (661.439, 704.286)].
 [INFO CTS-0025]     Width:  660.0000.
-[INFO CTS-0026]     Height: 636.4186.
+[INFO CTS-0026]     Height: 660.0000.
  Level 1
     Direction: Horizontal
-    Sinks per sub-region: 60
-    Sub-region size: 330.0000 X 636.4186
+    Sinks per sub-region: 113
+    Sub-region size: 330.0000 X 660.0000
 [INFO CTS-0034]     Segment length (rounded): 166.
  Level 2
     Direction: Vertical
-    Sinks per sub-region: 30
-    Sub-region size: 330.0000 X 318.2093
-[INFO CTS-0034]     Segment length (rounded): 160.
+    Sinks per sub-region: 57
+    Sub-region size: 330.0000 X 330.0000
+[INFO CTS-0034]     Segment length (rounded): 164.
  Level 3
     Direction: Horizontal
-    Sinks per sub-region: 15
-    Sub-region size: 165.0000 X 318.2093
+    Sinks per sub-region: 29
+    Sub-region size: 165.0000 X 330.0000
 [INFO CTS-0034]     Segment length (rounded): 82.
  Level 4
     Direction: Vertical
-    Sinks per sub-region: 8
-    Sub-region size: 165.0000 X 159.1046
-[INFO CTS-0034]     Segment length (rounded): 80.
+    Sinks per sub-region: 15
+    Sub-region size: 165.0000 X 165.0000
+[INFO CTS-0034]     Segment length (rounded): 82.
  Level 5
     Direction: Horizontal
-    Sinks per sub-region: 4
-    Sub-region size: 82.5000 X 159.1046
+    Sinks per sub-region: 8
+    Sub-region size: 82.5000 X 165.0000
 [INFO CTS-0034]     Segment length (rounded): 42.
  Level 6
     Direction: Vertical
-    Sinks per sub-region: 2
-    Sub-region size: 82.5000 X 79.5523
-[INFO CTS-0034]     Segment length (rounded): 40.
- Level 7
-    Direction: Horizontal
-    Sinks per sub-region: 1
-    Sub-region size: 41.2500 X 79.5523
-[INFO CTS-0034]     Segment length (rounded): 20.
+    Sinks per sub-region: 4
+    Sub-region size: 82.5000 X 82.5000
+[INFO CTS-0034]     Segment length (rounded): 42.
 [INFO CTS-0038]  Stop criterion found. Sink region hpwl is smaller than max wirelength (692.813 um) and max number of sinks is 15.
-[INFO CTS-0035]  Number of sinks covered: 120.
+[INFO CTS-0035]  Number of sinks covered: 225.
 [INFO CTS-0201] 225 blockages from hard placement blockages and placed macros will be used.
 [INFO CTS-0027] Generating H-Tree topology for net clk_regs.
 [INFO CTS-0028]  Total number of sinks: 2250.
@@ -116,12 +111,12 @@
 [INFO CTS-0034]     Segment length (rounded): 20.
 [INFO CTS-0038]  Stop criterion found. Sink region hpwl is smaller than max wirelength (692.813 um) and max number of sinks is 15.
 [INFO CTS-0035]  Number of sinks covered: 136.
-[INFO CTS-0018]     Created 453 clock buffers.
+[INFO CTS-0018]     Created 488 clock buffers.
 [INFO CTS-0012]     Minimum number of buffers in the clock path: 21.
 [INFO CTS-0013]     Maximum number of buffers in the clock path: 21.
-[INFO CTS-0015]     Created 453 clock nets.
-[INFO CTS-0016]     Fanout distribution for the current clock = 1:131, 2:107..
-[INFO CTS-0017]     Max level of the clock tree: 7.
+[INFO CTS-0015]     Created 488 clock nets.
+[INFO CTS-0016]     Fanout distribution for the current clock = 1:226, 2:4, 3:20, 4:39..
+[INFO CTS-0017]     Max level of the clock tree: 6.
 [INFO CTS-0018]     Created 453 clock buffers.
 [INFO CTS-0012]     Minimum number of buffers in the clock path: 19.
 [INFO CTS-0013]     Maximum number of buffers in the clock path: 19.
@@ -130,10 +125,10 @@
 [INFO CTS-0017]     Max level of the clock tree: 7.
 [INFO CTS-0098] Clock net "clk"
 [INFO CTS-0099]  Sinks 225
-[INFO CTS-0100]  Leaf buffers 120
-[INFO CTS-0101]  Average sink wire length 9787.62 um
+[INFO CTS-0100]  Leaf buffers 225
+[INFO CTS-0101]  Average sink wire length 9411.80 um
 [INFO CTS-0102]  Path depth 21 - 21
-[INFO CTS-0207]  Dummy loads inserted 12
+[INFO CTS-0207]  Dummy loads inserted 0
 [INFO CTS-0098] Clock net "clk_regs"
 [INFO CTS-0099]  Sinks 2290
 [INFO CTS-0100]  Leaf buffers 136
@@ -143,12 +138,12 @@
 [INFO CTS-0033] Balancing latency for clock clk
 [INFO CTS-0036]  inserted 0 delay buffers
 [INFO RSZ-0058] Using max wire length 693um.
-[INFO RSZ-0047] Found 58 long wires.
-[INFO RSZ-0048] Inserted 78 buffers in 58 nets.
+[INFO RSZ-0047] Found 73 long wires.
+[INFO RSZ-0048] Inserted 100 buffers in 73 nets.
 Clock clk
-   1.18 source latency inst_12_11/clk ^
-  -1.24 target latency inst_13_11/clk ^
+   1.16 source latency inst_5_0/clk ^
+  -1.25 target latency inst_6_0/clk ^
    0.00 CRPR
 --------------
-  -0.06 setup skew
+  -0.09 setup skew
 
