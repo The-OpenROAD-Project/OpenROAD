@@ -65,6 +65,8 @@ TESTS = [
     "retime_tie_cells",
     "retime_tristate",
     "retime_unmap",
+    "retime_unread_register",
+    "retime_untimed_register",
     "retime_wire",
 ]
 

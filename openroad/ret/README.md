@@ -49,16 +49,18 @@ Registers move by class, read from the liberty `next_state` function:
 Latches, scan cells, negative-edge registers, registers with a live
 asynchronous set or reset, and anything marked don't-touch or fixed never
 move, and neither does a register chain whose output reaches a primary
-output or a control pin of another register (those read the chain at its
-current depth). Registers the SDC names stay too, except those it names only
-as cells in a path delay or a path group, as `-to [all_registers]` does.
-Registers fed by one net are rebuilt together on one clock net, so a
-register also stays when it shares its input net with one of these or with
-a register on another clock net. A gate fed through such a register,
-connected to a primary input or output, driving a control pin of a register,
-or reachable by registers on different clock nets is never crossed, and only
-plain combinational gates are. The design must have one clock defined with
-`create_clock`; gated copies of it are fine.
+output, a control pin of another register, or a register that nothing reads
+(those read the chain at its current depth). Registers the SDC names stay
+too, except those it names only as cells in a path delay or a path group, as
+`-to [all_registers]` does; a timing derate, a PVT, or a minimum pulse width
+set on such a cell does not keep it (see Limitations). Registers fed by one
+net are rebuilt together on one clock net, so a register also stays when it
+shares its input net with one of these or with a register on another clock
+net. A gate fed through such a register, connected to a primary input or
+output, driving a control pin of a register or a register that nothing
+reads, or reachable by registers on different clock nets is never crossed,
+and only plain combinational gates are. The design must have one clock
+defined with `create_clock`; gated copies of it are fine.
 
 ```tcl
 retime
@@ -112,6 +114,9 @@ registers have no defined initial value, so verify the result with
 sequential equivalence checking.
 
 Moving a register removes it from path delays and path groups that named it.
+A register that a path delay or a path group names as a cell moves even with
+a timing derate, a PVT, or a minimum pulse width set on that cell, and the
+new register has none of them.
 STA judges each trial using the constraints on the trial netlist. For later
 flow stages, re-source the original SDC when its selectors can match the new
 registers, as `[all_registers]` does. Explicit name selectors need to be

@@ -367,7 +367,14 @@ void RetimeGraph::walkThrough(const int source,
   }
   chain.flops.push_back(reg);
   chain.entries.push_back(entry);
+  const size_t edges_before = adj_[source].size();
+  const size_t fenced_before = fenced_from_[source].size();
   walkFanout(source, reg, chain, reached);
+  // Nothing reads the register: no edge and no fence holds it at its depth.
+  if (adj_[source].size() == edges_before
+      && fenced_from_[source].size() == fenced_before) {
+    fenceChain(source, chain);
+  }
   chain.flops.pop_back();
   chain.entries.pop_back();
 }

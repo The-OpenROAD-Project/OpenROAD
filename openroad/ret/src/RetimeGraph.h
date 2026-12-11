@@ -170,7 +170,7 @@ class RetimeGraph
   std::vector<std::vector<EdgeRef>> fanin_;
   std::vector<bool> pinned_;
   std::vector<bool> fixed_pinned_;           // the result of pinGates
-  std::vector<bool> walk_fence_;             // a fencing net behind the gate
+  std::vector<bool> walk_fence_;             // a fenced chain behind the gate
   std::unordered_set<odb::dbInst*> fenced_;  // registers on fenced chains
   std::vector<std::vector<odb::dbInst*>> fenced_from_;  // per gate
   std::unordered_set<odb::dbInst*> sdc_cells_;

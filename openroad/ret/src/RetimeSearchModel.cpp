@@ -804,10 +804,11 @@ void RetimeSearch::sampleLaunch(odb::dbInst* flop, std::vector<float>& offsets)
     const sta::LibertyPort* port
         = network->libertyPort(network->dbToSta(iterm));
     if (port != nullptr && drivesNet(iterm)) {
+      const float arrival = pinArrival(iterm);
       const float table
           = registerClockToQ(sta_, cell, port, clock_slew_, loadCap(iterm));
-      if (table >= 0.0f) {
-        offsets.push_back(pinArrival(iterm) - table);
+      if (arrival > kNoArrival && table >= 0.0f) {
+        offsets.push_back(arrival - table);
       }
     }
   }
