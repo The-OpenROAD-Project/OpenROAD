@@ -139,8 +139,10 @@ BoxOffset boxOffset(const AlignedBox<D>& box,
     // short of the face.
     return {.offset = std::min(offset, inside_offset), .inside = true};
   }
-  return {.offset = clearOfFaces(offset, faces.distances, limit),
-          .inside = false};
+  return {
+      .offset = clearOfFaces(offset, faces.distances, limit),
+      .inside = false,
+  };
 }
 
 }  // namespace

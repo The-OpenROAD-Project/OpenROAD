@@ -1384,7 +1384,7 @@ void Reader::readViaResistance(Fields& b, const int line, Stack::Via& via)
 void Reader::readVia(const Node& n, Stack& stack)
 {
   const std::string name = blockName(n).text;
-  if (stack.isVia(stack.layer(name)) || skipped_vias_.count(name)) {
+  if (stack.isVia(stack.layer(name)) || skipped_vias_.contains(name)) {
     fail(n.line, "VIA " + name + " is defined twice");
   }
   if (stack.layer(name).valid()) {

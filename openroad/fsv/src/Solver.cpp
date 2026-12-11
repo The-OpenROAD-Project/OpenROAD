@@ -267,9 +267,9 @@ class Walker
   };
 
  public:
-  Walker(const typename Frame::SceneType& scene,
+  Walker(const Frame::SceneType& scene,
          const GaussianSurface<D>& gauss,
-         const typename Frame::Uniform& greens,
+         const Frame::Uniform& greens,
          LayeredTableCache<Layered, D>& tables,
          const double capture,
          const int64_t hop_guard,
