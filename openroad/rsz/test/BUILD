@@ -54,6 +54,7 @@ TESTS = [
     "pin_swap1",
     "rebuffer1",
     "rebuffer1_hier",
+    "rebuffer_clk_data_path_slew",
     "rebuffer_size_driver",
     "rebuffer_size_driver_cap_guard_downsize",
     "rebuffer_size_driver_cap_guard_multidriver",
