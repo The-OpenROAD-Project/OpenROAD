@@ -172,8 +172,12 @@ TEST_P(RoutabilityDrivenTest, InflatesCellsWhenCongestionIsAboveTarget)
   const std::string log = place(options, &result);
 
   EXPECT_GT(metric(metrics, "gpl__area__routability_inflation"), 0) << log;
-  EXPECT_LT(metric(metrics, "gpl__routability__congestion"), plain_congestion)
-      << log;
+  // The final congestion metric is RUDY's, so it only judges RUDY mode; GRT
+  // mode inflates for the router's congestion instead.
+  if (!GetParam().use_grt) {
+    EXPECT_LT(metric(metrics, "gpl__routability__congestion"), plain_congestion)
+        << log;
+  }
   EXPECT_EQ(result.stop, PlaceStop::kConverged);
   EXPECT_LE(result.overflow, options.overflow);
 }
