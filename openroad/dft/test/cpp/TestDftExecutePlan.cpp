@@ -4,6 +4,7 @@
 // End-to-end tests of execute_dft_plan: scan replace, architect and stitch a
 // design, then check the scan chains written to ODB.
 
+#include <fstream>
 #include <string>
 #include <variant>
 
@@ -107,6 +108,39 @@ TEST_F(TestDftExecutePlan, MaxChainsAboveBalancedCountStitchesNoEmptyChain)
     }
     EXPECT_EQ(num_insts, 2) << chain->getName();
   }
+}
+
+// Skeleton test verifying chain enumeration and report output prior to full
+// backtracing and chain-verification integration.
+TEST_F(TestDftExecutePlan, ScanValidateSkeletonReturnsChainCountAndWritesReport)
+{
+  readDesign("max_chain_count_sky130.v", "max_chain_count");
+
+  Dft dft(db_.get(), sta_.get(), /*resizer=*/nullptr, &logger_);
+  const ScanValidateResult empty_result = dft.scanValidate();
+  EXPECT_FALSE(empty_result.passed());
+  EXPECT_EQ(empty_result.total_chains, 0);
+
+  ScanArchitectConfig* config
+      = dft.getMutableDftConfig()->getMutableScanArchitectConfig();
+  config->setMaxLength(1);
+  config->setMaxChains(6);
+
+  dft.scanReplace();
+  dft.executeDftPlan();
+
+  const std::string report_path
+      = std::string(testing::TempDir()) + "/scan_validate.rpt";
+  ScanValidateConfig validate_config;
+  validate_config.report_path = report_path;
+  const ScanValidateResult pass_result = dft.scanValidate(validate_config);
+  EXPECT_TRUE(pass_result.passed());
+  EXPECT_EQ(pass_result.total_chains, 5);
+  EXPECT_EQ(pass_result.verified_chains, 5);
+  EXPECT_EQ(pass_result.failed_chains, 0);
+
+  std::ifstream report_stream(report_path);
+  EXPECT_TRUE(report_stream.good());
 }
 
 }  // namespace
