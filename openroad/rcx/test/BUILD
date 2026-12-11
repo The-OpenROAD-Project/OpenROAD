@@ -147,6 +147,7 @@ cc_test(
     srcs = [
         "TestExtractor.cpp",
         "ext2dBoxTest.cpp",
+        "extSpefTest.cpp",
     ],
     deps = [
         "//openroad/odb/src/db",
