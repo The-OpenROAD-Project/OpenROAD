@@ -57,8 +57,8 @@ jobs:
             exit 0
           fi
 
-          # Get files changed in the full pushed range.
-          changed=$(git diff --name-only "${{ github.event.before }}..${{ github.sha }}")
+          # Get files changed in the full pushed range, without deleted files.
+          changed=$(git diff --name-only --diff-filter=d "${{ github.event.before }}..${{ github.sha }}")
 
           # Format C++ with the same target and file set as the PR check.
           bazel run //:tidy_cc
