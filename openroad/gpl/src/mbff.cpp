@@ -2443,6 +2443,21 @@ bool MBFF::IsValidTray(dbInst* tray)
 
 void MBFF::ReadLibs()
 {
+  // Detailed placement can only place a tray on a row of its own site, so a
+  // tray whose site has no rows would be left unplaceable. A block without
+  // rows has nothing to check against.
+  odb::PtrSet<odb::dbSite> row_sites;
+  for (odb::dbRow* row : block_->getRows()) {
+    odb::dbSite* site = row->getSite();
+    row_sites.insert(site);
+    for (const auto& child : site->getRowPattern()) {
+      row_sites.insert(child.site);
+    }
+  }
+
+  int num_usable_trays = 0;
+  int num_skipped_trays = 0;
+  std::map<std::string, int> skipped_trays_by_site;
   test_idx_ = 0;
   for (odb::dbLib* lib : db_->getLibs()) {
     for (dbMaster* master : lib->getMasters()) {
@@ -2452,6 +2467,24 @@ void MBFF::ReadLibs()
       if (!IsValidTray(tmp_tray)) {
         dbInst::destroy(tmp_tray);
         --test_idx_;
+        continue;
+      }
+
+      odb::dbSite* site = master->getSite();
+      if (!row_sites.empty()
+          && (site == nullptr || !row_sites.contains(site))) {
+        const std::string site_name = site ? site->getName() : "<none>";
+        debugPrint(log_,
+                   GPL,
+                   "mbff",
+                   1,
+                   "Skipping tray {} on site {}",
+                   master->getName(),
+                   site_name);
+        ++skipped_trays_by_site[site_name];
+        dbInst::destroy(tmp_tray);
+        --test_idx_;
+        ++num_skipped_trays;
         continue;
       }
 
@@ -2541,6 +2574,7 @@ void MBFF::ReadLibs()
         }
       }
 
+      ++num_usable_trays;
       tray_candidates_[array_mask][idx].push_back(
           TrayCandidate{master,
                         cur_area,
@@ -2551,6 +2585,25 @@ void MBFF::ReadLibs()
                         std::move(slot_x),
                         std::move(slot_y)});
     }
+  }
+
+  for (const auto& [site_name, count] : skipped_trays_by_site) {
+    log_->warn(GPL,
+               337,
+               "Skipping {} tray masters on site {}, which has no rows.",
+               count,
+               site_name);
+  }
+  if (num_usable_trays == 0 && num_skipped_trays > 0) {
+    for (int i = 0; i < test_idx_; i++) {
+      const std::string tray_name = "test_tray_" + std::to_string(i);
+      dbInst::destroy(block_->findInst(tray_name.c_str()));
+    }
+    log_->error(GPL,
+                338,
+                "None of the {} tray masters has a site with rows. Add rows "
+                "for a tray site (e.g. make_rows -additional_sites).",
+                num_skipped_trays);
   }
 }
 

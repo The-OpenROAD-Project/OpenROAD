@@ -2,6 +2,7 @@
 // Copyright (c) 2019-2025, The OpenROAD Authors
 
 #include <algorithm>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <set>
@@ -718,8 +719,6 @@ void io::Parser::convertLef58MinCutConstraints()
       auto rptr = static_cast<frMinimumcutConstraint*>(uCon.get());
       rptr->setNumCuts(num_cuts);
       if (dbRule->isLengthValid()) {
-        router_cfg_->MTSAFEDIST
-            = std::max(router_cfg_->MTSAFEDIST, dbRule->getLengthWithinDist());
         rptr->setLength(dbRule->getLength(), dbRule->getLengthWithinDist());
       }
       rptr->setWidth(dbRule->getWidth());
@@ -932,6 +931,433 @@ void io::Parser::checkPins()
   }
 }
 
+namespace {
+
+// Keeps the largest distance seen and the name of the rule that set it.
+struct Reach
+{
+  frCoord dist = 0;
+  const char* rule = "none";
+  void add(const frCoord d, const char* r)
+  {
+    if (d > dist) {
+      dist = d;
+      rule = r;
+    }
+  }
+};
+
+frCoord nonNeg(const frCoord v)
+{
+  return std::max(v, 0);
+}
+
+// The largest spacing in the layer's spacing rule, whatever the widths.
+frCoord maxSpacing(frLayer* layer)
+{
+  frConstraint* con = layer->getMinSpacing();
+  if (con == nullptr) {
+    return 0;
+  }
+  switch (con->typeId()) {
+    case frConstraintTypeEnum::frcSpacingConstraint:
+      return static_cast<frSpacingConstraint*>(con)->getMinSpacing();
+    case frConstraintTypeEnum::frcSpacingTablePrlConstraint: {
+      frCoord spc = 0;
+      auto tbl = static_cast<frSpacingTablePrlConstraint*>(con)->getLookupTbl();
+      for (const auto& row : tbl.getValues()) {
+        for (const frCoord v : row) {
+          spc = std::max(spc, v);
+        }
+      }
+      return spc;
+    }
+    case frConstraintTypeEnum::frcSpacingTableTwConstraint:
+      return static_cast<frSpacingTableTwConstraint*>(con)->findMax();
+    default:
+      return 0;
+  }
+}
+
+// The distance at which the metal rules of the layer, other than its spacing
+// table, can relate two shapes. Where a check depends on a third shape, the
+// distances along the chain are added.
+Reach metalRuleReach(frLayer* layer)
+{
+  Reach reach;
+  for (const auto con : layer->getSpacingRangeConstraints()) {
+    reach.add(con->getMinSpacing(), "spacing range");
+  }
+  for (const auto con : layer->getEolSpacing()) {
+    const frCoord out = con->getMinSpacing() + nonNeg(con->getParWithin());
+    const frCoord side
+        = con->getEolWithin() + con->getEolWidth() + nonNeg(con->getParSpace());
+    reach.add(std::max(out, side), "end of line");
+  }
+  for (const auto con : layer->getLef58SpacingEndOfLineConstraints()) {
+    frCoord space = con->getEolSpace();
+    if (con->hasWrongDirSpacing()) {
+      space = std::max(space, con->getWrongDirSpace());
+    }
+    frCoord within = 0;
+    frCoord par_space = 0;
+    frCoord behind = 0;
+    if (con->hasWithinConstraint()) {
+      const auto within_con = con->getWithinConstraint();
+      within = std::max(within_con->getEolWithin(),
+                        within_con->getWrongDirWithin());
+      space = std::max(space, within_con->getEndPrlSpacing());
+      if (within_con->hasEndToEndConstraint()) {
+        const auto ete = within_con->getEndToEndConstraint();
+        space = std::max(space, ete->getEndToEndSpace());
+        if (ete->hasExtension()) {
+          within = std::max(within, 2 * ete->getExtension());
+        }
+      }
+      if (within_con->hasParallelEdgeConstraint()) {
+        const auto par = within_con->getParallelEdgeConstraint();
+        par_space = nonNeg(par->getParSpace());
+        behind = nonNeg(par->getParWithin());
+      }
+      if (within_con->hasEncloseCutConstraint()) {
+        const auto enc = within_con->getEncloseCutConstraint();
+        behind = std::max(
+            behind, enc->getEncloseDist() + nonNeg(enc->getCutToMetalSpace()));
+      }
+    }
+    const frCoord out = space + behind;
+    const frCoord side = within + con->getEolWidth() + par_space;
+    reach.add(std::max(out, side), "LEF58 end of line");
+  }
+  for (const auto con : layer->getLef58SpacingWrongDirConstraints()) {
+    reach.add(con->getODBRule()->getWrongdirSpace(), "wrong direction");
+  }
+  for (const auto con : layer->getLef58CornerSpacingConstraints()) {
+    reach.add(con->findMax(), "corner spacing");
+  }
+  for (const auto con : layer->getLef58EolKeepOutConstraints()) {
+    reach.add(
+        std::max(
+            {con->getForwardExt(), con->getBackwardExt(), con->getSideExt()}),
+        "end of line keep out");
+  }
+  for (const auto con : layer->getLef58EolExtConstraints()) {
+    reach.add(con->getMinSpacing() + 2 * con->getExtensionTable().findMax(),
+              "end of line extension");
+  }
+  if (const auto con = layer->getWidthTblOrthCon()) {
+    reach.add(std::max(con->getHorzSpc(), con->getVertSpc()),
+              "width table orthogonal");
+  }
+  for (const auto con : layer->getTwoWiresForbiddenSpacingConstraints()) {
+    reach.add(con->getODBRule()->getMaxSpacing(), "two wires forbidden");
+  }
+  // The rule checks a wire against one up to the maximum spacing away, and
+  // needs a wire within the two-edges distance beyond the far side of it.
+  for (const auto con : layer->getForbiddenSpacingConstraints()) {
+    reach.add(con->getMaxSpc() + con->getODBRule()->getWidth()
+                  + con->getTwoEdgesWithin(),
+              "forbidden spacing");
+  }
+  if (layer->hasSpacingTableInfluence()) {
+    // A wide wire's influence reaches "within" across to the orthogonal wires,
+    // which then need "spacing" between them.
+    for (const auto& [within, spacing] :
+         layer->getSpacingTableInfluence()->getLookupTbl().getValues()) {
+      reach.add(std::max(within, spacing), "spacing table influence");
+    }
+  }
+  for (const auto con : layer->getMinimumcutConstraints()) {
+    if (con->hasLength()) {
+      reach.add(con->getDistance(), "minimum cut");
+    }
+  }
+  return reach;
+}
+
+// The largest value in a cut spacing table.
+frCoord maxCutTableSpacing(const frLef58CutSpacingTableConstraint* con)
+{
+  if (con == nullptr) {
+    return 0;
+  }
+  const auto rule = con->getODBRule();
+  const auto [first, second] = con->getDefaultSpacing();
+  frCoord spc = std::max({first, second, rule->getDefault()});
+  std::vector<std::vector<std::pair<int, int>>> table;
+  std::map<std::string, uint32_t> rows;
+  std::map<std::string, uint32_t> cols;
+  rule->getSpacingTable(table, rows, cols);
+  for (const auto& row : table) {
+    for (const auto& [a, b] : row) {
+      spc = std::max({spc, a, b});
+    }
+  }
+  // The table's classes may carry a side suffix, as in "VA/SIDE".
+  for (const auto& names : {rows, cols}) {
+    for (const auto& [name, idx] : names) {
+      spc = std::max(
+          spc, rule->getExactAlignedSpacing(name.substr(0, name.find('/'))));
+    }
+  }
+  return spc;
+}
+
+// The distance at which the cut rules of the layer can relate two cuts. A
+// rule that counts the cuts near the second cut adds that cut's size and the
+// counting distance.
+Reach cutRuleReach(frLayer* layer, const frCoord cut_size)
+{
+  Reach reach;
+  for (const bool same_net : {false, true}) {
+    for (const auto con : layer->getCutSpacing(same_net)) {
+      const frCoord within
+          = con->isAdjacentCuts() ? nonNeg(con->getCutWithin()) : 0;
+      reach.add(std::max(con->getCutSpacing(), within)
+                    + (within > 0 ? cut_size + within : 0),
+                "cut spacing");
+    }
+    for (const auto con : layer->getLef58CutSpacingConstraints(same_net)) {
+      const frCoord within = (con->hasAdjacentCuts() || con->hasTwoCuts())
+                                 ? nonNeg(con->getCutWithin())
+                                 : 0;
+      reach.add(std::max(con->getCutSpacing(), within)
+                    + (within > 0 ? cut_size + within : 0),
+                "LEF58 cut spacing");
+    }
+    // Spacing to the cuts of another cut layer.
+    for (const auto con : layer->getInterLayerCutSpacingConstraint(same_net)) {
+      if (con != nullptr) {
+        reach.add(con->getCutSpacing(), "inter-layer cut spacing");
+      }
+    }
+  }
+  for (const auto con : {
+           layer->getLef58SameNetCutSpcTblConstraint(),
+           layer->getLef58SameMetalCutSpcTblConstraint(),
+           layer->getLef58DiffNetCutSpcTblConstraint(),
+           layer->getLef58SameNetInterCutSpcTblConstraint(),
+           layer->getLef58SameMetalInterCutSpcTblConstraint(),
+           layer->getLef58DefaultInterCutSpcTblConstraint(),
+       }) {
+    reach.add(maxCutTableSpacing(con), "cut spacing table");
+  }
+  for (const auto con : layer->getKeepOutZoneConstraints()) {
+    const auto rule = con->getODBRule();
+    reach.add(std::max({
+                  rule->getSideExtension(),
+                  rule->getForwardExtension(),
+                  rule->getEndSideExtension(),
+                  rule->getEndForwardExtension(),
+                  rule->getSideSideExtension(),
+                  rule->getSideForwardExtension(),
+              }),
+              "keep out zone");
+  }
+  if (const auto con = layer->getOrthSpacingTableConstraint()) {
+    for (const auto& [within, spacing] : con->getSpacingTable()) {
+      reach.add(within + cut_size + spacing, "orthogonal spacing table");
+    }
+  }
+  return reach;
+}
+
+// The via definitions the router can place or find in place: the default and
+// secondary vias of each cut layer, the vias of the non-default rules, every
+// via that pin access chose for an access point, and every via already on a
+// regular net. Special net vias are fixed, so they are left out.
+std::set<const frViaDef*> routedViaDefs(frTechObject* tech,
+                                        const frDesign* design)
+{
+  std::set<const frViaDef*> via_defs;
+  for (const auto& layer : tech->getLayers()) {
+    if (layer->getDefaultViaDef() != nullptr) {
+      via_defs.insert(layer->getDefaultViaDef());
+    }
+    const auto& secondary = layer->getSecondaryViaDefs();
+    via_defs.insert(secondary.begin(), secondary.end());
+  }
+  const int num_z = tech->getLayers().size() / 2 + 1;
+  for (const auto& ndr : tech->getNondefaultRules()) {
+    for (int z = 0; z < num_z; z++) {
+      if (const frViaDef* via_def = ndr->getPrefVia(z)) {
+        via_defs.insert(via_def);
+      }
+    }
+  }
+  const auto add_pin = [&via_defs](const frPin* pin) {
+    for (int i = 0; i < pin->getNumPinAccess(); i++) {
+      for (const auto& ap : pin->getPinAccess(i)->getAccessPoints()) {
+        for (const auto& cut_via_defs : ap->getAllViaDefs()) {
+          via_defs.insert(cut_via_defs.begin(), cut_via_defs.end());
+        }
+      }
+    }
+  };
+  for (const auto& master : design->getMasters()) {
+    for (const auto& term : master->getTerms()) {
+      for (const auto& pin : term->getPins()) {
+        add_pin(pin.get());
+      }
+    }
+  }
+  for (const auto& term : design->getTopBlock()->getTerms()) {
+    for (const auto& pin : term->getPins()) {
+      add_pin(pin.get());
+    }
+  }
+  for (const auto& net : design->getTopBlock()->getNets()) {
+    for (const auto& via : net->getVias()) {
+      via_defs.insert(via->getViaDef());
+    }
+  }
+  return via_defs;
+}
+
+// For each layer, the farthest that a shape of these vias reaches from the
+// via origin.
+std::vector<frCoord> viaOverhangs(const std::set<const frViaDef*>& via_defs,
+                                  const int num_layers)
+{
+  std::vector<frCoord> overhang(num_layers, 0);
+  const auto add = [&overhang](const frLayerNum layer_num, const auto& figs) {
+    for (const auto& fig : figs) {
+      const odb::Rect box = fig->getBBox();
+      overhang[layer_num] = std::max({
+          overhang[layer_num],
+          -box.xMin(),
+          box.xMax(),
+          -box.yMin(),
+          box.yMax(),
+      });
+    }
+  };
+  for (const frViaDef* via_def : via_defs) {
+    add(via_def->getLayer1Num(), via_def->getLayer1Figs());
+    add(via_def->getCutLayerNum(), via_def->getCutFigs());
+    add(via_def->getLayer2Num(), via_def->getLayer2Figs());
+  }
+  return overhang;
+}
+
+// The length of the longest shape of the layer's minimum width that the
+// minimum area rules can flag. A checker patch extends a shape by up to this
+// much, and a shape this short must fit in one worker's DRC box to be checked.
+frCoord minAreaLength(frLayer* layer)
+{
+  int64_t min_area = 0;
+  if (const auto con = layer->getAreaConstraint()) {
+    min_area = con->getMinArea();
+  }
+  for (const auto con : layer->getLef58AreaConstraints()) {
+    min_area = std::max(min_area, con->getODBRule()->getArea());
+  }
+  for (const auto con : layer->getLef58AreaConstraintsRectWidth()) {
+    min_area = std::max(min_area, con->getODBRule()->getArea());
+  }
+  const int64_t min_width = std::max<frCoord>(layer->getMinWidth(), 1);
+  return static_cast<frCoord>((min_area + min_width - 1) / min_width);
+}
+
+// Ensures that each layer is loaded as far out as the rules of the layers next
+// to it reach into it. A cut spacing rule can name the cut layer below or
+// above; end-of-line and minimum cut rules look at the cuts below and above a
+// wire; aligned cut spacing looks at the metal above a cut.
+void addNeighborReach(frTechObject* tech, std::vector<int>& ext_dist)
+{
+  const std::vector<int> own_ext_dist = ext_dist;
+  const int num_layers = ext_dist.size();
+  for (const auto& layer : tech->getLayers()) {
+    const auto type = layer->getType();
+    if (type != dbTechLayerType::ROUTING && type != dbTechLayerType::CUT) {
+      continue;
+    }
+    const frLayerNum lnum = layer->getLayerNum();
+    for (const frLayerNum other : {lnum - 2, lnum - 1, lnum + 1, lnum + 2}) {
+      if (other < 0 || other >= num_layers) {
+        continue;
+      }
+      const auto other_type = tech->getLayer(other)->getType();
+      const bool adjacent = other == lnum - 1 || other == lnum + 1;
+      if ((adjacent
+           && (other_type == dbTechLayerType::ROUTING
+               || other_type == dbTechLayerType::CUT))
+          || (type == dbTechLayerType::CUT
+              && other_type == dbTechLayerType::CUT)) {
+        ext_dist[lnum] = std::max(ext_dist[lnum], own_ext_dist[other]);
+      }
+    }
+  }
+}
+
+}  // namespace
+
+void io::Parser::initSafeDists()
+{
+  frTechObject* tech = getTech();
+  const int num_layers = tech->getLayers().size();
+  std::vector<int> ext_dist(num_layers, 0);
+  std::vector<int> drc_dist(num_layers, 0);
+  std::vector<Reach> reaches(num_layers);
+  const std::vector<frCoord> via_overhang
+      = viaOverhangs(routedViaDefs(tech, getDesign()), num_layers);
+  for (const auto& layer : tech->getLayers()) {
+    const frLayerNum lnum = layer->getLayerNum();
+    // How far a routed shape of this layer can lie outside the route box of
+    // the worker that made it.
+    frCoord overhang = via_overhang[lnum];
+    Reach reach;
+    if (layer->getType() == dbTechLayerType::ROUTING) {
+      const int z = lnum / 2 - 1;
+      reach = metalRuleReach(layer.get());
+      reach.add(maxSpacing(layer.get()), "spacing");
+      // Non-default rules apply to the shapes the workers route, which stop
+      // at TOP_ROUTING_LAYER. The via stack to a pin above it uses the default
+      // rule. Layers below BOTTOM_ROUTING_LAYER count because pin access
+      // places vias there.
+      const bool has_ndr = z >= 0 && lnum <= router_cfg_->TOP_ROUTING_LAYER;
+      if (has_ndr) {
+        reach.add(tech->getMaxNondefaultSpacing(z), "non-default rule");
+        overhang = std::max(overhang, tech->getMaxNondefaultWidth(z) / 2);
+        for (const auto& ndr : tech->getNondefaultRules()) {
+          overhang = std::max(overhang, ndr->getWireExtension(z));
+        }
+      }
+      if (const auto step = layer->getMinStepConstraint()) {
+        overhang = std::max(overhang, step->getMinStepLength());
+      }
+      overhang = std::max({
+          overhang,
+          static_cast<frCoord>(layer->getWidth() / 2),
+          minAreaLength(layer.get()),
+      });
+    } else if (layer->getType() == dbTechLayerType::CUT) {
+      reach = cutRuleReach(layer.get(), 2 * overhang);
+    }
+    drc_dist[lnum] = overhang;
+    ext_dist[lnum] = overhang + reach.dist;
+    reaches[lnum] = reach;
+  }
+  addNeighborReach(tech, ext_dist);
+  for (const auto& layer : tech->getLayers()) {
+    const frLayerNum lnum = layer->getLayerNum();
+    debugPrint(logger_,
+               DRT,
+               "safe_dist",
+               1,
+               "layer {}: DRC margin {} ext margin {} (reach {} from {})",
+               layer->getName(),
+               drc_dist[lnum],
+               ext_dist[lnum],
+               reaches[lnum].dist,
+               reaches[lnum].rule);
+  }
+  router_cfg_->MTSAFEDIST = *std::ranges::max_element(ext_dist);
+  router_cfg_->DRCSAFEDIST = *std::ranges::max_element(drc_dist);
+  router_cfg_->LAYER_MTSAFEDIST = std::move(ext_dist);
+  router_cfg_->LAYER_DRCSAFEDIST = std::move(drc_dist);
+}
+
 void io::Parser::postProcess()
 {
   checkPins();
@@ -949,6 +1375,7 @@ void io::Parser::postProcess()
   getDesign()->getRegionQuery()->init();
   getDesign()->getRegionQuery()->print();
   getDesign()->getRegionQuery()->initDRObj();  // second init from FlexDR.cpp
+  initSafeDists();
 }
 
 }  // namespace drt
