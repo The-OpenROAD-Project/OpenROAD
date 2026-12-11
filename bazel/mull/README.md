@@ -44,7 +44,7 @@ bazelisk test --config=mull-diff --test_env=MULL_GIT_DIFF_REF=HEAD~1 //openroad/
 
 | Variable | Effect | Example |
 | :--- | :--- | :--- |
-| `MULL_INCLUDE_PATH` | Comma-separated path regexes to narrow which source files are mutated | `--test_env=MULL_INCLUDE_PATH=openroad/syn/src/lir` |
+| `MULL_INCLUDE_PATH` | Comma-separated path regexes to narrow which source files are mutated. Defaults to the test's own module (`openroad/<module>/` for `//openroad/<module>/...`); set it empty to mutate all instrumented code | `--test_env=MULL_INCLUDE_PATH=openroad/syn/src/lir` |
 | `MULL_GIT_DIFF_REF` | Mutate only lines changed since this git ref | `--test_env=MULL_GIT_DIFF_REF=origin/master` |
 | `MULL_ALLOW_SURVIVING=1` | Report surviving mutants without failing the test (enabled by `--config=mull-report`) | `--test_env=MULL_ALLOW_SURVIVING=1` |
 | `MULL_MIN_SCORE=N` | Fail only if mutation score is below `N` (`0`–`100`) | `--test_env=MULL_MIN_SCORE=80` |
@@ -92,6 +92,7 @@ Not every surviving mutant requires a new test. When you see a `Survived` entry,
    - **Action:** Add a focused assertion or boundary case to your unit test.
 2. **Covered by a sibling test, not this one:**
    - Because Bazel runs each `cc_test` target independently, `design_test` may execute a helper in `ConstPool.cc` without testing every edge case of `ConstPool`—even though `const_pool_test` already kills that mutant.
+   - Mutants in other modules (for example `utl/src/Logger.cpp` run by a `gpl` test) are filtered out by default, since `MULL_INCLUDE_PATH` defaults to the test's own module.
    - **Action:** Narrow with `--test_env=MULL_INCLUDE_PATH=...` to the file under test, or verify the mutant is killed by the owning unit test.
 3. **Equivalent mutant (no action needed):**
    - Some mutations don't actually change program behavior (for example, changing `<` to `<=` when equality is impossible by construction, or mutating a `>= 0` check on an unsigned value, or an internal `assert(...)` precondition that valid tests never violate).
