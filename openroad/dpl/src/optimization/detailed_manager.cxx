@@ -3095,9 +3095,21 @@ void DetailedMgr::paintInGrid(Node* node)
   const auto grid_y = grid_->gridSnapDownY(node);
   odb::dbSite* site = node->getSite();
 
-  const auto orientation
-      = grid_->getSiteOrientation(grid_x, grid_y, site).value();
+  const auto orientation = grid_->getSiteOrientation(grid_x, grid_y, site);
+  if (!orientation) {
+    const odb::Rect core = grid_->getCore();
+    logger_->error(DPL,
+                   406,
+                   "Cell {} ({}) at dbu ({}, {}) is not on a row of its site "
+                   "{}. Legalize it with detailed_placement, and make rows "
+                   "of that site if it has none.",
+                   node->name(),
+                   node->getDbMaster()->getName(),
+                   core.xMin() + node->getLeft().v,
+                   core.yMin() + node->getBottom().v,
+                   site ? site->getName() : "<none>");
+  }
   grid_->paintPixel(node, grid_x, grid_y);
-  node->adjustCurrOrient(orientation);
+  node->adjustCurrOrient(*orientation);
 }
 }  // namespace dpl

@@ -19,6 +19,7 @@
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "TritonPart.h"
@@ -188,7 +189,6 @@ void PartitionMgr::BuildTimingPath(int& max_flop_depth, int& max_macro_depth)
   sta::ExceptionThruSeq* e_thrus = nullptr;
   sta::ExceptionTo* e_to = nullptr;
   bool include_unconstrained = false;
-  bool get_max = true;  // max for setup check, min for hold check
   // Timing paths are grouped into path groups according to the clock
   // associated with the endpoint of the path, for example, path group for clk
   // int group_count = top_n_;
@@ -226,8 +226,7 @@ void PartitionMgr::BuildTimingPath(int& max_flop_depth, int& max_macro_depth)
       include_unconstrained,  // return unconstrained paths
       // corner, min_max,
       sta_->cmdMode()->scenes(),  // return paths for a process corner
-      get_max ? sta::MinMaxAll::max()
-              : sta::MinMaxAll::min(),  // return max/min paths checks
+      sta::MinMaxAll::max(),      // max paths for setup checks
       // group_count, endpoint_count, unique_pins
       group_count,     // number of paths in total
       endpoint_count,  // number of paths for each endpoint
@@ -238,8 +237,8 @@ void PartitionMgr::BuildTimingPath(int& max_flop_depth, int& max_macro_depth)
       true,               // sort_by_slack
       group_names_empty,  // group_names
       // setup, hold, recovery, removal,
-      get_max,
-      !get_max,
+      true,
+      false,
       false,
       false,
       // clk_gating_setup, clk_gating_hold
@@ -255,7 +254,6 @@ void PartitionMgr::BuildTimingPath(int& max_flop_depth, int& max_macro_depth)
     auto* path = path_end->path();
 
     int depth = 0;
-    std::string end_point_name;
     std::unordered_set<std::string> visited_instances;
     std::unordered_set<std::string> visited_bterms;
 
@@ -287,8 +285,7 @@ void PartitionMgr::BuildTimingPath(int& max_flop_depth, int& max_macro_depth)
       }
 
       if (i == expand.size() - 1) {
-        end_point_name = name;
-        path_depth_map[end_point_name] = depth;
+        path_depth_map[std::move(name)] = depth;
       }
     }
   }  // path_end
@@ -336,7 +333,7 @@ void PartitionMgr::getRents(float& r_ratio, float& p, float& q, float& avg_k)
       }
     }
     c->addInst(inst);
-    odb::dbIntProperty::create(inst, "inst_id", id);
+    SetIntProperty(inst, "inst_id", id);
     ++id;
   }
   if (id != 0) {
@@ -353,7 +350,7 @@ void PartitionMgr::getRents(float& r_ratio, float& p, float& q, float& avg_k)
     m->setAvgInsts(block->getInsts().size());
     m->setAvgT(block->getBTerms().size());
     m->setSigmaT(0.0);
-    mod_mgr.addModule(m);
+    mod_mgr.addModule(std::move(m));
     linCurvFit(mod_mgr, r_ratio, p, q);
   }
 }
@@ -367,6 +364,9 @@ bool PartitionMgr::partitionCluster(
   bool flag = true;
   SharedClusterVector result_cv;
   int cluster_num = cv.size();
+  if (cluster_num == 0) {
+    return false;
+  }
   double sample_num = (double) cluster_num * 2.0;
   double expo = 1.0 / sample_num;
   double avg_insts = 0;
@@ -377,9 +377,8 @@ bool PartitionMgr::partitionCluster(
   int num_insts = getDbBlock()->getInsts().size();
 
   for (int i = 0; i < cluster_num; ++i) {
-    auto c = cv[i];
     result_cv.clear();
-    Partitioning(triton_part, c, result_cv);
+    Partitioning(triton_part, cv[i], result_cv);
     cv.push_back(result_cv[0]);
     cv.push_back(result_cv[1]);
 
@@ -424,7 +423,7 @@ bool PartitionMgr::partitionCluster(
     m->setAvgInsts(avg_insts);
     m->setAvgT(avg_t);
     m->setSigmaT(stdev_t);
-    mod_mgr.addModule(m);
+    mod_mgr.addModule(std::move(m));
   }
 
   // erase the first clusterNum elements
@@ -504,7 +503,7 @@ void PartitionMgr::Partitioning(const std::shared_ptr<TritonPart>& triton_part,
         && loads_id.size() < large_net_threshold) {
       std::vector<int> hyperedge;
       hyperedge.insert(hyperedge.end(), loads_id.begin(), loads_id.end());
-      hyperedges.push_back(hyperedge);
+      hyperedges.push_back(std::move(hyperedge));
     }
   }
 
@@ -558,7 +557,7 @@ void PartitionMgr::Partitioning(const std::shared_ptr<TritonPart>& triton_part,
     }
   }
 
-  result_cv.push_back(cluster_part_1);
+  result_cv.push_back(std::move(cluster_part_1));
   result_cv.push_back(cluster);
 }
 
@@ -709,7 +708,9 @@ void PartitionMgr::fit_mul(const double* x,
   /* In terms of y =  b x */
   {
     double d2 = 0;
-    const double b = (m_x * m_y + m_dxdy) / (m_x * m_x + m_dx2);
+    // mean(x^2) is zero only when every x is zero; fall back to b = 0.
+    const double mean_x2 = m_x * m_x + m_dx2;
+    const double b = (mean_x2 != 0.0) ? (m_x * m_y + m_dxdy) / mean_x2 : 0.0;
     *c1 = b;
     /* Compute chi^2 = \sum (y_i -  b * x_i)^2 */
     for (size_t i = 0; i < n; i++) {
@@ -718,8 +719,12 @@ void PartitionMgr::fit_mul(const double* x,
       const double d = (m_y - b * m_x) + dy - b * dx;
       d2 += d * d;
     }
-    const double s2 = d2 / (n - 1.0); /* chisq per degree of freedom */
-    *cov_11 = s2 * 1.0 / (n * (m_x * m_x + m_dx2));
+    if (n > 1 && mean_x2 != 0.0) {
+      const double s2 = d2 / (n - 1.0); /* chisq per degree of freedom */
+      *cov_11 = s2 * 1.0 / (n * mean_x2);
+    } else {
+      *cov_11 = 0.0;
+    }
     *sumsq = d2;
   }
 }

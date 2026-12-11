@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <optional>
 
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
@@ -271,6 +272,17 @@ class SlackHistogramGroupsTest : public tst::Nangate45Fixture
                     sta_->cmdMode());
 
     // Late enough that in2reg is the worse path into ff2/D.
+    setInputDelay(0.8f);
+
+    groupPathFrom("r2r", iterm("ff1", "CK"));
+    groupPathFrom("i2r", bterm("in"));
+    groupPathTo("g1", iterm("ff2", "D"));
+    groupPathTo("g2", iterm("ff2", "D"));
+  }
+
+  // Input delay on `in` relative to clk, in ns.
+  void setInputDelay(const float delay)
+  {
     sta_->setInputDelay(bterm("in"),
                         sta::RiseFallBoth::riseFall(),
                         sdc_->findClock("clk"),
@@ -279,14 +291,9 @@ class SlackHistogramGroupsTest : public tst::Nangate45Fixture
                         false,
                         false,
                         sta::MinMaxAll::all(),
-                        true,
-                        0.8f * period,
+                        false,
+                        sta_->units()->timeUnit()->userToSta(delay),
                         sdc_);
-
-    groupPathFrom("r2r", iterm("ff1", "CK"));
-    groupPathFrom("i2r", bterm("in"));
-    groupPathTo("g1", iterm("ff2", "D"));
-    groupPathTo("g2", iterm("ff2", "D"));
   }
 
   sta::Pin* bterm(const char* name) const
@@ -337,6 +344,17 @@ class SlackHistogramGroupsTest : public tst::Nangate45Fixture
       sum += count;
     }
     return sum;
+  }
+
+  // Lower edge of the first non-empty bin; nullopt when there is none.
+  static std::optional<float> binLower(const SlackHistogramResult& h)
+  {
+    for (const SlackHistogramBin& bin : h.bins) {
+      if (bin.count > 0) {
+        return bin.lower;
+      }
+    }
+    return std::nullopt;
   }
 
   sta::dbNetwork* network_ = nullptr;
@@ -411,6 +429,34 @@ TEST_F(SlackHistogramGroupsTest, GroupFilterKeepsTheSetupOrHoldSide)
     }
     EXPECT_EQ(counted, 1) << "setup=" << is_setup;
   }
+}
+
+TEST_F(SlackHistogramGroupsTest, FilteredHistogramFollowsInputDelayChange)
+{
+  sta_->updateTiming(false);  // up to date before the change
+  TimingReport report(sta_.get());
+  const std::optional<float> before
+      = binLower(report.getSlackHistogram(true, "", {"i2r"}));
+  ASSERT_TRUE(before);
+
+  // Down from 0.8 ns, so the in2reg slack grows.
+  setInputDelay(0.1f);
+  const std::optional<float> after
+      = binLower(report.getSlackHistogram(true, "", {"i2r"}));
+  ASSERT_TRUE(after);
+  EXPECT_GT(*after, *before);
+}
+
+TEST_F(SlackHistogramGroupsTest, FilteredHistogramSeesNewGroupPath)
+{
+  sta_->updateTiming(false);  // up to date before the change
+  TimingReport report(sta_.get());
+  ASSERT_EQ(report.getSlackHistogram(true, "", {"i2r"}).total_endpoints, 1);
+
+  groupPathTo("late", iterm("ff1", "D"));
+
+  EXPECT_EQ(report.getSlackHistogram(true, "", {"late"}).total_endpoints, 1);
+  EXPECT_EQ(report.getSlackHistogram(true, "", {"i2r"}).total_endpoints, 1);
 }
 
 }  // namespace
