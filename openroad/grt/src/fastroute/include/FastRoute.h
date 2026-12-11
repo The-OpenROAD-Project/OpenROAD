@@ -630,6 +630,7 @@ class FastRouteCore
                         std::vector<PendingGraphUpdate>* pending_updates
                         = nullptr);
   // Replays deferred 2D usage, dirty tiles, and (when valid) 3D overflow.
+  // When overflow_3d_valid_, other unapplied buffers must be (x, y)-disjoint.
   void applyPendingGraphUpdates(std::span<const PendingGraphUpdate> updates);
   void setEdge3DCapacity(int x,
                          int y,
