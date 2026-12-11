@@ -19,7 +19,6 @@
 #include "odb/dbTypes.h"
 #include "odb/defin.h"
 #include "odb/geom.h"
-#include "odb/poly_decomp.h"
 #include "utl/Logger.h"
 
 namespace odb {
@@ -341,7 +340,7 @@ void definPin::addPolygon(Polygon& p, dbBPin* pin)
 {
   std::vector<Rect> R;
 
-  p.decompose(R, PolyDecompMode::kInner, p._layer);
+  p.decompose(R);
 
   std::vector<Rect>::iterator itr;
 

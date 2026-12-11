@@ -6,20 +6,15 @@
 #include <vector>
 
 #include "odb/geom.h"
-#include "odb/poly_decomp.h"
 
 namespace odb {
-
-class dbTechLayer;
 
 class definPolygon
 {
  public:
   definPolygon() = default;
   definPolygon(const std::vector<Point>& points);
-  void decompose(std::vector<Rect>& rects,
-                 PolyDecompMode mode = PolyDecompMode::kOuter,
-                 const dbTechLayer* layer = nullptr);
+  void decompose(std::vector<Rect>& rect);
 
  private:
   std::vector<Point> _points;

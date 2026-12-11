@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-#include <algorithm>
 #include <fstream>
 #include <string>
 
@@ -168,59 +167,15 @@ TEST_F(LefInRounding, Lef58CutEnclosureParallelSetsParallelValid)
   EXPECT_TRUE((*rules.begin())->isParallelValid());
 }
 
-TEST_F(LefInRounding, ThreeVertexObsPolygonImportedAndDecomposed)
+TEST_F(LefInRounding, ThreeVertexLefPolygonsPreserved)
 {
-  const std::string path = testing::TempDir() + "/three_vertex_obs.lef";
-  std::ofstream lef(path);
-  lef << "VERSION 5.8 ;\n"
-      << "UNITS\n  DATABASE MICRONS 1000 ;\nEND UNITS\n"
-      << "LAYER met1\n  TYPE ROUTING ;\n  DIRECTION HORIZONTAL ;\n"
-      << "  PITCH 0.2 ;\n  WIDTH 0.1 ;\nEND met1\n"
-      << "MACRO tri_obs\n"
-      << "  CLASS BLOCK ;\n"
-      << "  SIZE 10 BY 10 ;\n"
-      << "  OBS\n"
-      << "    LAYER met1 ;\n"
-      << "      POLYGON 2 8 8 2 2 2 ;\n"
-      << "  END\n"
-      << "END tri_obs\n"
-      << "END LIBRARY\n";
-  lef.close();
-
-  lefin reader(db_.get(), &logger_, /*ignore_non_routing_layers=*/false);
-  dbLib* lib = reader.createTechAndLib("tech", "lib", path.c_str());
-  ASSERT_NE(lib, nullptr);
-
-  dbMaster* master = lib->findMaster("tri_obs");
-  ASSERT_NE(master, nullptr);
-  ASSERT_EQ(master->getPolygonObstructions().size(), 1);
-  dbPolygon* poly_obs = *master->getPolygonObstructions().begin();
-  // Closed ring has 4 points for 3 vertices.
-  EXPECT_EQ(poly_obs->getPolygon().getPoints().size(), 4);
-  EXPECT_FALSE(poly_obs->getGeometry().empty());
-  EXPECT_FALSE(master->getObstructions().empty());
-
-  dbTechLayer* met1 = lib->getTech()->findLayer("met1");
-  // Degenerate polygons (< 3 distinct vertices or zero area) are rejected.
-  EXPECT_EQ(dbPolygon::create(master, met1, {Point(0, 0), Point(100, 0)}),
-            nullptr);
-  EXPECT_EQ(dbPolygon::create(
-                master, met1, {Point(0, 0), Point(100, 0), Point(0, 0)}),
-            nullptr);
-  EXPECT_EQ(dbPolygon::create(
-                master, met1, {Point(0, 0), Point(50, 0), Point(100, 0)}),
-            nullptr);
-}
-
-TEST_F(LefInRounding, ThreeVertexPinAndObsUseInnerAndOuterDecomp)
-{
-  const std::string path = testing::TempDir() + "/three_vertex_pin_obs.lef";
+  const std::string path = testing::TempDir() + "/three_vertex_only.lef";
   std::ofstream lef(path);
   lef << "VERSION 5.8 ;\n"
       << "UNITS\n  DATABASE MICRONS 1000 ;\nEND UNITS\n"
       << "LAYER met1\n  TYPE ROUTING ;\n  DIRECTION HORIZONTAL ;\n"
       << "  PITCH 0.28 ;\n  WIDTH 0.14 ;\nEND met1\n"
-      << "MACRO tri_pin_obs\n"
+      << "MACRO tri_only\n"
       << "  CLASS BLOCK ;\n"
       << "  SIZE 20 BY 10 ;\n"
       << "  PIN P1\n"
@@ -235,7 +190,7 @@ TEST_F(LefInRounding, ThreeVertexPinAndObsUseInnerAndOuterDecomp)
       << "    LAYER met1 ;\n"
       << "      POLYGON 12 8 18 2 12 2 ;\n"
       << "  END\n"
-      << "END tri_pin_obs\n"
+      << "END tri_only\n"
       << "END LIBRARY\n";
   lef.close();
 
@@ -243,61 +198,82 @@ TEST_F(LefInRounding, ThreeVertexPinAndObsUseInnerAndOuterDecomp)
   dbLib* lib = reader.createTechAndLib("tech", "lib", path.c_str());
   ASSERT_NE(lib, nullptr);
 
-  dbMaster* master = lib->findMaster("tri_pin_obs");
+  dbMaster* master = lib->findMaster("tri_only");
   ASSERT_NE(master, nullptr);
+  ASSERT_EQ(master->getPolygonObstructions().size(), 1);
+  dbPolygon* poly_obs = *master->getPolygonObstructions().begin();
+  EXPECT_EQ(poly_obs->getPolygon().getPoints().size(), 4);
+  EXPECT_TRUE(poly_obs->getGeometry().empty());
+  EXPECT_TRUE(master->getObstructions().empty());
 
   dbMTerm* p1 = master->findMTerm("P1");
   ASSERT_NE(p1, nullptr);
   ASSERT_EQ(p1->getMPins().size(), 1);
   dbMPin* mpin = *p1->getMPins().begin();
   ASSERT_EQ(mpin->getPolygonGeometry().size(), 1);
-  ASSERT_FALSE(mpin->getGeometry().empty());
-  for (dbBox* box : mpin->getGeometry()) {
-    const Rect r = box->getBox();
-    EXPECT_GE(r.xMin(), 2000);
-    EXPECT_GE(r.yMin(), 2000);
-    EXPECT_LE(r.xMax() + r.yMax(), 10000);
-  }
+  EXPECT_TRUE(mpin->getGeometry().empty());
   EXPECT_EQ(mpin->getBBox(), Rect(2000, 2000, 8000, 8000));
 
-  ASSERT_FALSE(master->getObstructions().empty());
-  const auto obs_covers = [&master](const Point& pt) {
-    return std::ranges::any_of(master->getObstructions(), [&pt](dbBox* box) {
-      return box->getBox().intersects(pt);
-    });
-  };
-  EXPECT_TRUE(obs_covers(Point(12000, 2000)));
-  EXPECT_TRUE(obs_covers(Point(18000, 2000)));
-  EXPECT_TRUE(obs_covers(Point(12000, 8000)));
-  EXPECT_TRUE(obs_covers(Point(13000, 3000)));
-  for (dbBox* box : master->getObstructions()) {
-    const Rect r = box->getBox();
-    EXPECT_GE(r.xMin(), 12000);
-    EXPECT_GE(r.yMin(), 2000);
-    EXPECT_LE(r.xMax() + r.yMax() - 20000, 70);
-  }
-
   dbTechLayer* met1 = lib->getTech()->findLayer("met1");
-  dbMaster* sliver_master = dbMaster::create(lib, "sliver_master");
-  ASSERT_NE(sliver_master, nullptr);
-  dbMTerm* sliver_mterm
-      = dbMTerm::create(sliver_master, "SLIVER", dbIoType::INPUT);
-  ASSERT_NE(sliver_mterm, nullptr);
-  dbMPin* sliver_mpin = dbMPin::create(sliver_mterm);
-  ASSERT_NE(sliver_mpin, nullptr);
-  dbPolygon* sliver_poly = dbPolygon::create(
-      sliver_mpin, met1, {Point(0, 0), Point(1, 0), Point(0, 1)});
-  ASSERT_NE(sliver_poly, nullptr);
-  EXPECT_TRUE(sliver_mpin->getGeometry().empty());
-  EXPECT_EQ(sliver_mpin->getBBox(), Rect(0, 0, 1, 1));
+  dbMaster* mixed = dbMaster::create(lib, "mixed");
+  ASSERT_NE(mixed, nullptr);
 
-  // Verify iterating through a non-empty polygon followed by an empty sliver
-  // polygon (prepended list order: second_poly -> sliver_poly -> 0).
-  dbPolygon* second_poly = dbPolygon::create(
-      sliver_mpin, met1, {Point(100, 100), Point(500, 100), Point(100, 500)});
-  ASSERT_NE(second_poly, nullptr);
-  EXPECT_GT(sliver_mpin->getGeometry().size(), 0);
-  EXPECT_EQ(sliver_mpin->getBBox(), Rect(0, 0, 500, 500));
+  // Degenerate polygons (< 3 distinct vertices or zero area) are rejected.
+  EXPECT_EQ(dbPolygon::create(mixed, met1, {Point(0, 0), Point(100, 0)}),
+            nullptr);
+  EXPECT_EQ(
+      dbPolygon::create(mixed, met1, {Point(0, 0), Point(100, 0), Point(0, 0)}),
+      nullptr);
+  EXPECT_EQ(dbPolygon::create(
+                mixed, met1, {Point(0, 0), Point(50, 0), Point(100, 0)}),
+            nullptr);
+
+  // Leading and interior empty 3-vertex polygons must be skipped safely when
+  // iterating decomposed boxes across dbMaster and dbMPin.
+  ASSERT_NE(dbPolygon::create(
+                mixed,
+                met1,
+                {Point(0, 0), Point(500, 0), Point(500, 500), Point(0, 500)}),
+            nullptr);
+  ASSERT_NE(dbPolygon::create(
+                mixed, met1, {Point(0, 0), Point(100, 0), Point(0, 100)}),
+            nullptr);
+  ASSERT_NE(
+      dbPolygon::create(
+          mixed,
+          met1,
+          {Point(1000, 0), Point(1200, 0), Point(1200, 200), Point(1000, 200)}),
+      nullptr);
+  ASSERT_NE(
+      dbPolygon::create(
+          mixed, met1, {Point(2000, 0), Point(2100, 0), Point(2000, 100)}),
+      nullptr);
+  EXPECT_EQ(mixed->getObstructions().size(), 2);
+
+  dbMTerm* mixed_mterm = dbMTerm::create(mixed, "M", dbIoType::INPUT);
+  ASSERT_NE(mixed_mterm, nullptr);
+  dbMPin* mixed_mpin = dbMPin::create(mixed_mterm);
+  ASSERT_NE(mixed_mpin, nullptr);
+  ASSERT_NE(dbPolygon::create(
+                mixed_mpin,
+                met1,
+                {Point(0, 0), Point(500, 0), Point(500, 500), Point(0, 500)}),
+            nullptr);
+  ASSERT_NE(dbPolygon::create(
+                mixed_mpin, met1, {Point(0, 0), Point(100, 0), Point(0, 100)}),
+            nullptr);
+  ASSERT_NE(
+      dbPolygon::create(
+          mixed_mpin,
+          met1,
+          {Point(1000, 0), Point(1200, 0), Point(1200, 200), Point(1000, 200)}),
+      nullptr);
+  ASSERT_NE(
+      dbPolygon::create(
+          mixed_mpin, met1, {Point(2000, 0), Point(2100, 0), Point(2000, 100)}),
+      nullptr);
+  EXPECT_EQ(mixed_mpin->getGeometry().size(), 2);
+  EXPECT_EQ(mixed_mpin->getBBox(), Rect(0, 0, 2100, 500));
 }
 
 }  // namespace

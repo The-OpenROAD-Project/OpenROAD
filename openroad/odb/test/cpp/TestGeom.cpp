@@ -598,150 +598,23 @@ TEST(geom, test_boost_merge_polygons_polygons)
   EXPECT_TRUE(geom::mergePolygons(std::vector<Polygon>{}).empty());
 }
 
-TEST(geom, test_decompose_non_manhattan_triangle)
+TEST(geom, test_decompose_three_vertex_polygon_is_empty)
 {
-  const Polygon triangle(
-      {Point(2000, 8000), Point(8000, 2000), Point(2000, 2000)});
-  std::vector<Rect> rects;
-  decompose_polygon(triangle.getPoints(), rects);
-
-  ASSERT_FALSE(rects.empty());
-  const auto covers = [&rects](const Point& pt) {
-    return std::ranges::any_of(
-        rects, [&pt](const Rect& r) { return r.intersects(pt); });
-  };
-  EXPECT_TRUE(covers(Point(2000, 2000)));
-  EXPECT_TRUE(covers(Point(8000, 2000)));
-  EXPECT_TRUE(covers(Point(2000, 8000)));
-  EXPECT_TRUE(covers(Point(3000, 3000)));
-  EXPECT_TRUE(covers(Point(4500, 4500)));
-  // The empty corner across the hypotenuse is not over-blocked as one box.
-  EXPECT_FALSE(covers(Point(7500, 7500)));
-}
-
-TEST(geom, test_decompose_non_manhattan_octagon)
-{
-  const Oct oct(Point(0, 0), Point(400, 400), 40);
-  const Polygon poly(oct);
-  std::vector<Rect> rects;
-  decompose_polygon(poly.getPoints(), rects);
-
-  ASSERT_FALSE(rects.empty());
-  const Rect bbox = poly.getEnclosingRect();
-  for (const Rect& r : rects) {
-    EXPECT_TRUE(bbox.contains(r));
-  }
-  const auto covers = [&rects](const Point& pt) {
-    return std::ranges::any_of(
-        rects, [&pt](const Rect& r) { return r.intersects(pt); });
-  };
-  for (const Point& pt : poly.getPoints()) {
-    EXPECT_TRUE(covers(pt));
-  }
-  EXPECT_TRUE(covers(Point(200, 200)));
-}
-
-TEST(geom, test_decompose_non_manhattan_inner_triangle)
-{
-  const Polygon triangle(
-      {Point(2000, 8000), Point(8000, 2000), Point(2000, 2000)});
-  std::vector<Rect> rects;
-  decompose_polygon(
-      triangle.getPoints(), rects, PolyDecompMode::kInner, /*max_step=*/70);
-
-  ASSERT_FALSE(rects.empty());
-  for (const Rect& r : rects) {
-    EXPECT_GT(r.dx(), 0);
-    EXPECT_GT(r.dy(), 0);
-    EXPECT_GE(r.xMin(), 2000);
-    EXPECT_GE(r.yMin(), 2000);
-    EXPECT_LE(r.xMax() + r.yMax(), 10000);
-  }
-  const auto covers = [&rects](const Point& pt) {
-    return std::ranges::any_of(
-        rects, [&pt](const Rect& r) { return r.intersects(pt); });
-  };
-  EXPECT_TRUE(covers(Point(3000, 3000)));
-  EXPECT_FALSE(covers(Point(5001, 5000)));
-  EXPECT_FALSE(covers(Point(5500, 5500)));
-}
-
-TEST(geom, test_decompose_non_manhattan_inner_thin_parallelogram_and_oct)
-{
-  const Polygon parallelogram(
-      {Point(0, 0), Point(400, 400), Point(420, 400), Point(20, 0)});
-  for (const int max_step : {0, 70}) {
-    std::vector<Rect> rects;
-    decompose_polygon(
-        parallelogram.getPoints(), rects, PolyDecompMode::kInner, max_step);
-    ASSERT_FALSE(rects.empty()) << "max_step=" << max_step;
-    for (const Rect& r : rects) {
-      EXPECT_GE(r.yMin(), 0);
-      EXPECT_LE(r.yMax(), 400);
-      EXPECT_GE(r.xMin() - r.yMax(), 0);
-      EXPECT_LE(r.xMax() - r.yMin(), 20);
+  const std::vector<Point> vertices{
+      Point(2000, 8000), Point(8000, 2000), Point(2000, 2000)};
+  for (std::size_t offset = 0; offset < vertices.size(); ++offset) {
+    std::vector<Point> open_ring;
+    for (std::size_t i = 0; i < vertices.size(); ++i) {
+      open_ring.push_back(vertices[(i + offset) % vertices.size()]);
     }
+    std::vector<Rect> rects;
+    decompose_polygon(open_ring, rects);
+    EXPECT_TRUE(rects.empty()) << "offset=" << offset;
+
+    const Polygon closed_poly(open_ring);
+    decompose_polygon(closed_poly.getPoints(), rects);
+    EXPECT_TRUE(rects.empty()) << "closed offset=" << offset;
   }
-
-  const Oct oct(Point(0, 0), Point(400, 400), 40);
-  const Polygon poly(oct);
-
-  std::vector<Rect> oct_rects;
-  decompose_polygon(poly.getPoints(), oct_rects, PolyDecompMode::kInner, 0);
-  ASSERT_FALSE(oct_rects.empty());
-  const Rect bbox = poly.getEnclosingRect();
-  for (const Rect& r : oct_rects) {
-    EXPECT_TRUE(bbox.contains(r));
-  }
-  using boost::polygon::operators::operator-;
-  EXPECT_TRUE(geom::extractPolygons(geom::toPolygonSet(oct_rects)
-                                    - geom::toPolygonSet(oct))
-                  .empty());
-}
-
-TEST(geom, test_decompose_non_manhattan_outer_step_bounded)
-{
-  const Polygon large_triangle(
-      {Point(0, 100000), Point(100000, 0), Point(0, 0)});
-  std::vector<Rect> large_rects;
-  decompose_polygon(large_triangle.getPoints(),
-                    large_rects,
-                    PolyDecompMode::kOuter,
-                    /*max_step=*/70);
-
-  ASSERT_FALSE(large_rects.empty());
-  int max_overhang = 0;
-  for (const Rect& r : large_rects) {
-    max_overhang = std::max(max_overhang, r.xMax() + r.yMax() - 100000);
-  }
-  EXPECT_LE(max_overhang, 400);
-
-  const auto large_covers = [&large_rects](const Point& pt) {
-    return std::ranges::any_of(
-        large_rects, [&pt](const Rect& r) { return r.intersects(pt); });
-  };
-  EXPECT_TRUE(large_covers(Point(0, 0)));
-  EXPECT_TRUE(large_covers(Point(100000, 0)));
-  EXPECT_TRUE(large_covers(Point(0, 100000)));
-  EXPECT_TRUE(large_covers(Point(25000, 25000)));
-
-  const Polygon small_triangle({Point(0, 100), Point(100, 0), Point(0, 0)});
-  std::vector<Rect> small_rects;
-  decompose_polygon(small_triangle.getPoints(),
-                    small_rects,
-                    PolyDecompMode::kOuter,
-                    /*max_step=*/70);
-
-  ASSERT_FALSE(small_rects.empty());
-  EXPECT_LE(small_rects.size(), 2);
-  const auto small_covers = [&small_rects](const Point& pt) {
-    return std::ranges::any_of(
-        small_rects, [&pt](const Rect& r) { return r.intersects(pt); });
-  };
-  EXPECT_TRUE(small_covers(Point(0, 0)));
-  EXPECT_TRUE(small_covers(Point(100, 0)));
-  EXPECT_TRUE(small_covers(Point(0, 100)));
-  EXPECT_TRUE(small_covers(Point(25, 25)));
 }
 
 }  // namespace
