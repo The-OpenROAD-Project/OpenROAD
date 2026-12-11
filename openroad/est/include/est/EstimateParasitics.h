@@ -306,6 +306,8 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   bool isPad(const sta::Instance* inst) const;
   odb::dbTechLayer* getPinLayer(const sta::Pin* pin);
   double computeAverageCutResistance(sta::Scene* scene);
+  // Connect the pins at a Steiner point to `node`, collapsing any multi-layer
+  // via stack into a single equivalent series resistor.
   void parasiticNodeConnectPins(sta::Parasitics* parasitics,
                                 sta::Parasitic* parasitic,
                                 sta::ParasiticNode* node,
@@ -314,9 +316,9 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
                                 size_t& resistor_id,
                                 sta::Scene* scene,
                                 std::set<const sta::Pin*>& connected_pins,
-                                const sta::Net* net,
-                                int& max_node_index,
                                 bool is_clk);
+  // Insert equivalent via resistance between `pin_layer` and `tree_layer`,
+  // summing all intermediate cut resistances into one series resistor.
   void insertViaResistances(odb::dbTechLayer* pin_layer,
                             odb::dbTechLayer* tree_layer,
                             sta::Parasitics* parasitics,
@@ -324,9 +326,7 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
                             sta::ParasiticNode* pin_node,
                             sta::ParasiticNode* node,
                             size_t& resistor_id,
-                            sta::Scene* corner,
-                            const sta::Net* net,
-                            int& max_node_index);
+                            sta::Scene* corner);
   void net2Pins(const sta::Net* net,
                 const sta::Pin*& pin1,
                 const sta::Pin*& pin2) const;
