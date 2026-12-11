@@ -88,7 +88,9 @@ class InitialPlace
   void placeInstsInitialPositions();
   void setPlaceInstExtId();
   void updatePinInfo();
-  void createSparseMatrix();
+  // Assemble B2B sparse force matrices and RHS vectors deterministically in
+  // parallel across nets.
+  void createSparseMatrix(int threads);
   void updateCoordi();
 };
 

@@ -4,9 +4,11 @@
 #include "initialPlace.h"
 
 #include <algorithm>
+#include <array>
 #include <climits>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <limits>
 #include <memory>
 #include <utility>
@@ -14,6 +16,7 @@
 
 #include "AbstractGraphics.h"
 #include "odb/dbTypes.h"
+#include "omp.h"
 #include "placerBase.h"
 #include "solver.h"
 #include "utl/Logger.h"
@@ -72,7 +75,7 @@ void InitialPlace::doConjugateGradientPlace(int threads)
 
   for (size_t iter = 1; iter <= ipVars_.maxIter; iter++) {
     updatePinInfo();
-    createSparseMatrix();
+    createSparseMatrix(threads);
     error = cpuSparseSolve(ipVars_.maxSolverIter,
                            iter,
                            placeInstForceMatrixX_,
@@ -200,9 +203,135 @@ static bool isMovableIoPin(const Pin* pin, bool place_ios_mode)
          && !pin->getDbBTerm()->getFirstPinPlacementStatus().isFixed();
 }
 
+namespace {
+// Per-thread B2B buffers merged in thread order for deterministic assembly.
+struct alignas(64) AxisAccum
+{
+  std::vector<T> triplets;
+  std::vector<std::pair<int, float>> rhs;
+};
+
+void addB2bEdge(const Pin* p1,
+                const Pin* p2,
+                const bool is_x,
+                const float net_w,
+                const InitialPlaceVars& vars,
+                AxisAccum& out)
+{
+  // No need to fill in when both pins belong to the same instance.
+  if (p1->getInstance() == p2->getInstance()) {
+    return;
+  }
+  const auto pos = [is_x](const auto* o) { return is_x ? o->cx() : o->cy(); };
+  const int x1 = pos(p1);
+  const int x2 = pos(p2);
+  const float w = net_w / std::max(std::abs(x1 - x2), vars.minDiffLength);
+  const Instance* i1 = p1->getInstance();
+  const Instance* i2 = p2->getInstance();
+  const bool c1 = p1->isPlaceInstConnected();
+  const bool c2 = p2->isPlaceInstConnected();
+  auto add_fixed_terminal
+      = [&](const Instance* inst, const int pin_pos, const int fixed_pos) {
+          const int id = inst->getExtId();
+          out.triplets.emplace_back(id, id, w);
+          out.rhs.emplace_back(id, w * (fixed_pos - (pin_pos - pos(inst))));
+        };
+
+  if (c1 && c2) {
+    // Both pins come from placement instances.
+    const bool locked1 = i1->isLocked();
+    const bool locked2 = i2->isLocked();
+    if (!locked1 && !locked2) {
+      // Both movable: standard B2B matrix terms.
+      const int id1 = i1->getExtId();
+      const int id2 = i2->getExtId();
+      const float f = w * ((x1 - pos(i1)) - (x2 - pos(i2)));
+      out.triplets.insert(
+          out.triplets.end(),
+          {{id1, id1, w}, {id2, id2, w}, {id1, id2, -w}, {id2, id1, -w}});
+      out.rhs.insert(out.rhs.end(), {{id1, -f}, {id2, f}});
+    } else if (locked1 && !locked2) {
+      // inst1 is fixed: treat pin1 as a fixed terminal for inst2.
+      add_fixed_terminal(i2, x2, x1);
+    } else if (!locked1 && locked2) {
+      // inst2 is fixed: treat pin2 as a fixed terminal for inst1.
+      add_fixed_terminal(i1, x1, x2);
+    }
+    // Both locked: no matrix or RHS contribution needed.
+  } else if (!c1 && c2) {
+    // pin1 from IO port / pin2 from placement instance.
+    add_fixed_terminal(i2, x2, x1);
+  } else if (c1 && !c2) {
+    // pin1 from placement instance / pin2 from IO port.
+    add_fixed_terminal(i1, x1, x2);
+  }
+}
+
+void accumulateNetB2b(const Net* net,
+                      const InitialPlaceVars& vars,
+                      std::vector<Pin*>& solve_pins,
+                      std::array<AxisAccum, 2>& local)
+{
+  // Skip small nets and escape long calculations on huge fanout.
+  // Preserve prior semantics where negative maxFanout means never skip.
+  const size_t raw_pins = net->getPins().size();
+  if (raw_pins <= 1
+      || (vars.maxFanout >= 0
+          && std::cmp_greater_equal(raw_pins, vars.maxFanout))) {
+    return;
+  }
+  const float net_w = vars.netWeightScale / (raw_pins - 1);
+  solve_pins.clear();
+  constexpr size_t kNoExt = std::numeric_limits<size_t>::max();
+  std::array<size_t, 4> ext{kNoExt, kNoExt, kNoExt, kNoExt};
+  for (Pin* pin : net->getPins()) {
+    if (!isMovableIoPin(pin, vars.placeIosMode)) {
+      const size_t idx = solve_pins.size();
+      ext[0] = pin->isMinPinX() ? idx : ext[0];
+      ext[1] = pin->isMaxPinX() ? idx : ext[1];
+      ext[2] = pin->isMinPinY() ? idx : ext[2];
+      ext[3] = pin->isMaxPinY() ? idx : ext[3];
+      solve_pins.push_back(pin);
+    }
+  }
+  // B2B modeling on min/max X and Y pins for each pair of pins on the net.
+  for (size_t i = 1; i < solve_pins.size(); ++i) {
+    for (size_t j = 0; j < i; ++j) {
+      for (size_t a = 0; a < 2; ++a) {
+        if (i == ext[2 * a] || i == ext[2 * a + 1] || j == ext[2 * a]
+            || j == ext[2 * a + 1]) {
+          addB2bEdge(
+              solve_pins[i], solve_pins[j], a == 0, net_w, vars, local[a]);
+        }
+      }
+    }
+  }
+}
+
+void finalizeAxis(std::vector<T>& base_list,
+                  const std::vector<std::array<AxisAccum, 2>>& local,
+                  const int axis,
+                  Eigen::VectorXf& rhs_vec,  // NOLINT(misc-include-cleaner)
+                  SMatrix& mat)
+{
+  size_t total = base_list.size();
+  for (const auto& loc : local) {
+    total += loc[axis].triplets.size();
+  }
+  base_list.reserve(total);
+  for (const auto& loc : local) {
+    const auto& ax = loc[axis];
+    base_list.insert(base_list.end(), ax.triplets.begin(), ax.triplets.end());
+    for (const auto& [idx, val] : ax.rhs) {
+      rhs_vec(idx) += val;
+    }
+  }
+  mat.setFromTriplets(base_list.begin(), base_list.end());
+}
+}  // namespace
+
 void InitialPlace::updatePinInfo()
 {
-  // reset all MinMax attributes
   for (auto& pin : pbc_->getPins()) {
     pin->unsetMinPinX();
     pin->unsetMinPinY();
@@ -262,7 +391,7 @@ void InitialPlace::updatePinInfo()
 
 // solve placeInstForceMatrixX_ * xcg_x_ = xcg_b_ and placeInstForceMatrixY_ *
 // ycg_x_ = ycg_b_ eq.
-void InitialPlace::createSparseMatrix()
+void InitialPlace::createSparseMatrix(const int threads)
 {
   const int placeCnt = pbc_->placeInsts().size();
   instLocVecX_.resize(placeCnt);
@@ -273,29 +402,14 @@ void InitialPlace::createSparseMatrix()
   placeInstForceMatrixX_.resize(placeCnt, placeCnt);
   placeInstForceMatrixY_.resize(placeCnt, placeCnt);
 
-  //
-  // listX and listY is a temporary vector that have tuples, (idx1, idx2, val)
-  //
-  // listX finally becomes placeInstForceMatrixX_
-  // listY finally becomes placeInstForceMatrixY_
-  //
-  // The triplet vector is recommended usages
-  // to fill in SparseMatrix from Eigen docs.
-  //
-
+  // listX/listY hold Eigen triplets (row, col, val) for SparseMatrix assembly.
   std::vector<T> listX, listY;
-  listX.reserve(1000000);
-  listY.reserve(1000000);
-
-  // initialize vector
+  // Initialize coordinate/RHS vectors and pin locked instances.
   for (auto& inst : pbc_->placeInsts()) {
     int idx = inst->getExtId();
-
     instLocVecX_(idx) = inst->cx();
     instLocVecY_(idx) = inst->cy();
-
     fixedInstForceVecX_(idx) = fixedInstForceVecY_(idx) = 0;
-
     if (inst->isLocked()) {
       listX.emplace_back(idx, idx, 1.0f);
       listY.emplace_back(idx, idx, 1.0f);
@@ -304,182 +418,26 @@ void InitialPlace::createSparseMatrix()
     }
   }
 
-  std::vector<Pin*> solve_pins;
-  // for each net
-  for (auto& net : pbc_->getNets()) {
-    // skip for small nets.
-    if (net->getPins().size() <= 1) {
-      continue;
-    }
-
-    // escape long time cals on huge fanout.
-    //
-    if (net->getPins().size() >= ipVars_.maxFanout) {
-      continue;
-    }
-
-    float netWeight = ipVars_.netWeightScale / (net->getPins().size() - 1);
-    solve_pins.clear();
-    for (Pin* pin : net->getPins()) {
-      if (!isMovableIoPin(pin, ipVars_.placeIosMode)) {
-        solve_pins.push_back(pin);
-      }
-    }
-    // foreach two pins in single nets.
-    for (int pinIdx1 = 1; pinIdx1 < solve_pins.size(); ++pinIdx1) {
-      Pin* pin1 = solve_pins[pinIdx1];
-      for (int pinIdx2 = 0; pinIdx2 < pinIdx1; ++pinIdx2) {
-        Pin* pin2 = solve_pins[pinIdx2];
-        // no need to fill in when instance is same
-        if (pin1->getInstance() == pin2->getInstance()) {
-          continue;
-        }
-
-        // B2B modeling on min/maxX pins.
-        if (pin1->isMinPinX() || pin1->isMaxPinX() || pin2->isMinPinX()
-            || pin2->isMaxPinX()) {
-          int diffX = abs(pin1->cx() - pin2->cx());
-          float weightX = 0;
-          if (diffX > ipVars_.minDiffLength) {
-            weightX = netWeight / diffX;
-          } else {
-            weightX = netWeight / ipVars_.minDiffLength;
-          }
-
-          // both pin cames from instance
-          if (pin1->isPlaceInstConnected() && pin2->isPlaceInstConnected()) {
-            Instance* instance1 = pin1->getInstance();
-            Instance* instance2 = pin2->getInstance();
-            const int inst1 = instance1->getExtId();
-            const int inst2 = instance2->getExtId();
-            const bool locked1 = instance1->isLocked();
-            const bool locked2 = instance2->isLocked();
-
-            if (!locked1 && !locked2) {
-              // Both movable: standard B2B matrix terms
-              listX.emplace_back(inst1, inst1, weightX);
-              listX.emplace_back(inst2, inst2, weightX);
-              listX.emplace_back(inst1, inst2, -weightX);
-              listX.emplace_back(inst2, inst1, -weightX);
-
-              fixedInstForceVecX_(inst1)
-                  += -weightX
-                     * ((pin1->cx() - instance1->cx())
-                        - (pin2->cx() - instance2->cx()));
-              fixedInstForceVecX_(inst2)
-                  += -weightX
-                     * ((pin2->cx() - instance2->cx())
-                        - (pin1->cx() - instance1->cx()));
-            } else if (locked1 && !locked2) {
-              // inst1 is fixed: treat pin1 as a fixed terminal for inst2
-              listX.emplace_back(inst2, inst2, weightX);
-              fixedInstForceVecX_(inst2)
-                  += weightX * (pin1->cx() - (pin2->cx() - instance2->cx()));
-            } else if (!locked1 && locked2) {
-              // inst2 is fixed: treat pin2 as a fixed terminal for inst1
-              listX.emplace_back(inst1, inst1, weightX);
-              fixedInstForceVecX_(inst1)
-                  += weightX * (pin2->cx() - (pin1->cx() - instance1->cx()));
-            }
-            // both locked: no matrix or RHS contribution needed
-          }
-          // pin1 from IO port / pin2 from Instance
-          else if (!pin1->isPlaceInstConnected()
-                   && pin2->isPlaceInstConnected()) {
-            const int inst2 = pin2->getInstance()->getExtId();
-            listX.emplace_back(inst2, inst2, weightX);
-
-            fixedInstForceVecX_(inst2)
-                += weightX
-                   * (pin1->cx() - (pin2->cx() - pin2->getInstance()->cx()));
-          }
-          // pin1 from Instance / pin2 from IO port
-          else if (pin1->isPlaceInstConnected()
-                   && !pin2->isPlaceInstConnected()) {
-            const int inst1 = pin1->getInstance()->getExtId();
-            listX.emplace_back(inst1, inst1, weightX);
-
-            fixedInstForceVecX_(inst1)
-                += weightX
-                   * (pin2->cx() - (pin1->cx() - pin1->getInstance()->cx()));
-          }
-        }
-
-        // B2B modeling on min/maxY pins.
-        if (pin1->isMinPinY() || pin1->isMaxPinY() || pin2->isMinPinY()
-            || pin2->isMaxPinY()) {
-          int diffY = abs(pin1->cy() - pin2->cy());
-          float weightY = 0;
-          if (diffY > ipVars_.minDiffLength) {
-            weightY = netWeight / diffY;
-          } else {
-            weightY = netWeight / ipVars_.minDiffLength;
-          }
-
-          // both pin cames from instance
-          if (pin1->isPlaceInstConnected() && pin2->isPlaceInstConnected()) {
-            Instance* instance1 = pin1->getInstance();
-            Instance* instance2 = pin2->getInstance();
-            const int inst1 = instance1->getExtId();
-            const int inst2 = instance2->getExtId();
-            const bool locked1 = instance1->isLocked();
-            const bool locked2 = instance2->isLocked();
-
-            if (!locked1 && !locked2) {
-              // Both movable: standard B2B matrix terms
-              listY.emplace_back(inst1, inst1, weightY);
-              listY.emplace_back(inst2, inst2, weightY);
-              listY.emplace_back(inst1, inst2, -weightY);
-              listY.emplace_back(inst2, inst1, -weightY);
-
-              fixedInstForceVecY_(inst1)
-                  += -weightY
-                     * ((pin1->cy() - instance1->cy())
-                        - (pin2->cy() - instance2->cy()));
-              fixedInstForceVecY_(inst2)
-                  += -weightY
-                     * ((pin2->cy() - instance2->cy())
-                        - (pin1->cy() - instance1->cy()));
-            } else if (locked1 && !locked2) {
-              // inst1 is fixed: treat pin1 as a fixed terminal for inst2
-              listY.emplace_back(inst2, inst2, weightY);
-              fixedInstForceVecY_(inst2)
-                  += weightY * (pin1->cy() - (pin2->cy() - instance2->cy()));
-            } else if (!locked1 && locked2) {
-              // inst2 is fixed: treat pin2 as a fixed terminal for inst1
-              listY.emplace_back(inst1, inst1, weightY);
-              fixedInstForceVecY_(inst1)
-                  += weightY * (pin2->cy() - (pin1->cy() - instance1->cy()));
-            }
-            // both locked: no matrix or RHS contribution needed
-          }
-          // pin1 from IO port / pin2 from Instance
-          else if (!pin1->isPlaceInstConnected()
-                   && pin2->isPlaceInstConnected()) {
-            const int inst2 = pin2->getInstance()->getExtId();
-            listY.emplace_back(inst2, inst2, weightY);
-
-            fixedInstForceVecY_(inst2)
-                += weightY
-                   * (pin1->cy() - (pin2->cy() - pin2->getInstance()->cy()));
-          }
-          // pin1 from Instance / pin2 from IO port
-          else if (pin1->isPlaceInstConnected()
-                   && !pin2->isPlaceInstConnected()) {
-            const int inst1 = pin1->getInstance()->getExtId();
-            listY.emplace_back(inst1, inst1, weightY);
-
-            fixedInstForceVecY_(inst1)
-                += weightY
-                   * (pin2->cy() - (pin1->cy() - pin1->getInstance()->cy()));
-          }
-        }
-      }
+  const int num_threads = std::max(1, threads);
+  const auto& nets = pbc_->getNets();
+  std::vector<std::array<AxisAccum, 2>> local(num_threads);
+#pragma omp parallel num_threads(num_threads)
+  {
+    const int tid = omp_get_thread_num();
+    std::vector<Pin*> solve_pins;
+#pragma omp for schedule(static)
+    for (const Net* net : nets) {
+      accumulateNetB2b(net, ipVars_, solve_pins, local[tid]);
     }
   }
 
-  placeInstForceMatrixX_.setFromTriplets(listX.begin(), listX.end());
-  placeInstForceMatrixY_.setFromTriplets(listY.begin(), listY.end());
+#pragma omp parallel sections num_threads(std::min(2, num_threads))
+  {
+#pragma omp section
+    finalizeAxis(listX, local, 0, fixedInstForceVecX_, placeInstForceMatrixX_);
+#pragma omp section
+    finalizeAxis(listY, local, 1, fixedInstForceVecY_, placeInstForceMatrixY_);
+  }
 }
 
 void InitialPlace::updateCoordi()
