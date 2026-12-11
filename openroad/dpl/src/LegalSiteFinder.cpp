@@ -12,6 +12,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "DiamondSearch.h"
 #include "PlacementDRC.h"
 #include "boost/geometry/geometry.hpp"
 #include "boost/geometry/index/predicates.hpp"
@@ -49,6 +50,41 @@ LegalSiteFinder::LegalSiteFinder(utl::Logger* logger,
       limits_(limits)
 {
 }
+
+namespace {
+
+// Points by (distance, sequence) in a binary heap, for any push order.
+class HeapQueue
+{
+ public:
+  void push(const int distance, const int sequence, const GridPt& p)
+  {
+    heap_.push({.manhattan_distance = distance, .p = p, .sequence = sequence});
+  }
+  bool empty() const { return heap_.empty(); }
+  GridPt pop()
+  {
+    const GridPt p = heap_.top().p;
+    heap_.pop();
+    return p;
+  }
+
+ private:
+  struct Entry
+  {
+    int manhattan_distance;
+    GridPt p;
+    int sequence;
+    bool operator>(const Entry& other) const
+    {
+      return std::tie(manhattan_distance, sequence)
+             > std::tie(other.manhattan_distance, other.sequence);
+    }
+  };
+  std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> heap_;
+};
+
+}  // namespace
 
 PixelPt LegalSiteFinder::diamondSearch(const Node* cell,
                                        const GridX x,
@@ -95,63 +131,59 @@ PixelPt LegalSiteFinder::diamondSearch(const Node* cell,
              y_min,
              y_max - 1);
 
-  struct PQ_entry
-  {
-    int manhattan_distance;
-    GridPt p;
-    int sequence;
-    bool operator>(const PQ_entry& other) const
-    {
-      return std::tie(manhattan_distance, sequence)
-             > std::tie(other.manhattan_distance, other.sequence);
-    }
-  };
-  std::priority_queue<PQ_entry, std::vector<PQ_entry>, std::greater<PQ_entry>>
-      positionsHeap;
-  std::unordered_set<GridPt> visited;
-  int sequence = 0;
   const GridPt center{x, y};
-  positionsHeap.push(
-      {.manhattan_distance = 0, .p = center, .sequence = sequence++});
-  visited.insert(center);
-
   const std::vector<GridPt> neighbors = {
       {GridX(-1), GridY(0)},
       {GridX(1), GridY(0)},
       {GridX(0), GridY(-1)},
       {GridX(0), GridY(1)},
   };
-  while (!positionsHeap.empty()) {
-    const GridPt nearest = positionsHeap.top().p;
-    positionsHeap.pop();
+  // Pops the nearest point first, ties in push order; pushes every
+  // in-bounds neighbor of a popped point not pushed before.
+  auto search = [&](auto& visited, auto& queue) {
+    int sequence = 0;
+    queue.push(0, sequence++, center);
+    while (!queue.empty()) {
+      const GridPt nearest = queue.pop();
 
-    if (canBePlaced(cell, nearest.x, nearest.y)) {
-      return PixelPt(
-          grid_->gridPixel(nearest.x, nearest.y), nearest.x, nearest.y);
-    }
-
-    // Put neighbors in the queue
-    for (const GridPt& offset : neighbors) {
-      const GridPt neighbor = {nearest.x + offset.x, nearest.y + offset.y};
-      // Check if it was already put in the queue
-      if (visited.contains(neighbor)) {
-        continue;
-      }
-      // Check limits
-      if (neighbor.x < x_min || neighbor.x > x_max || neighbor.y < y_min
-          || neighbor.y > y_max) {
-        continue;
+      if (canBePlaced(cell, nearest.x, nearest.y)) {
+        return PixelPt(
+            grid_->gridPixel(nearest.x, nearest.y), nearest.x, nearest.y);
       }
 
-      visited.insert(neighbor);
-      positionsHeap.push({
-          .manhattan_distance = calcDist(center, neighbor),
-          .p = neighbor,
-          .sequence = sequence++,
-      });
+      // Put neighbors in the queue
+      for (const GridPt& offset : neighbors) {
+        const GridPt neighbor = {nearest.x + offset.x, nearest.y + offset.y};
+        // Check if it was already put in the queue
+        if (visited.contains(neighbor)) {
+          continue;
+        }
+        // Check limits
+        if (neighbor.x < x_min || neighbor.x > x_max || neighbor.y < y_min
+            || neighbor.y > y_max) {
+          continue;
+        }
+
+        visited.insert(neighbor);
+        queue.push(calcDist(center, neighbor), sequence++, neighbor);
+      }
     }
+    return PixelPt();
+  };
+
+  if (center.x >= x_min && center.x <= x_max && center.y >= y_min
+      && center.y <= y_max) {
+    DiamondVisited visited(center);
+    DiamondQueue queue;
+    return search(visited, queue);
   }
-  return PixelPt();
+  // A center out of bounds (a group cell placed outside its group, a cell
+  // off the grid): the points are not reached nearest first, which
+  // DiamondVisited and DiamondQueue rely on.
+  HeapQueue queue;
+  std::unordered_set<GridPt> visited;
+  visited.insert(center);
+  return search(visited, queue);
 }
 
 int LegalSiteFinder::calcDist(const GridPt p0, const GridPt p1) const
