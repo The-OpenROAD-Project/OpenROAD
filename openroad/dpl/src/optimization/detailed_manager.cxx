@@ -9,7 +9,6 @@
 #include <limits>
 #include <memory>
 #include <stack>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -65,14 +64,8 @@ DetailedMgr::DetailedMgr(Architecture* arch,
       journal_(grid, this)
 {
   if (!network_->hasConnectivity()) {
-    if (utl::Logger* logger = network_->getLogger()) {
-      logger->error(
-          DPL,
-          403,
-          "DetailedMgr requires network connectivity to be imported.");
-    }
-    throw std::runtime_error(
-        "DetailedMgr requires network connectivity to be imported.");
+    network_->getLogger()->error(
+        DPL, 403, "DetailedMgr requires network connectivity to be imported.");
   }
   singleRowHeight_ = arch_->getRow(0)->getHeight();
   numSingleHeightRows_ = arch_->getNumRows();
