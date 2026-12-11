@@ -1,0 +1,628 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>InitialPlace · 从网表到初始位置</title>
+  <style>
+    :root{--paper:#f4f3ed;--white:#fffefa;--ink:#192d34;--muted:#66757a;--line:#d9ded7;--orange:#cf582d;--orange-soft:#f9e8df;--teal:#167d83;--teal-soft:#e2f0ed;--violet:#7661a6;--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--paper);color:var(--ink);font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;line-height:1.6}
+    button,input,select{font:inherit}
+    button,select{cursor:pointer}button{color:inherit}
+    button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--teal);outline-offset:4px}
+    button:disabled{opacity:.35;cursor:default}a{color:var(--teal);text-underline-offset:3px}
+    .app{max-width:1520px;margin:auto;padding:18px 32px 12px;height:100dvh;min-height:780px;display:flex;flex-direction:column}
+    .topbar{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:15px;gap:14px}
+    .brand{display:flex;align-items:center;gap:11px;font-size:13px;font-weight:700;letter-spacing:1px}
+    .brand-icon{width:30px;height:30px;background:var(--ink);display:grid;grid-template-columns:repeat(2,6px);grid-template-rows:repeat(2,6px);gap:3px;place-content:center;border-radius:5px}
+    .brand-icon i{background:var(--paper)}.brand-icon i:last-child{background:#ed996e}
+    .brand small{font-weight:400;color:var(--muted);letter-spacing:0;margin-left:8px}
+    .top-actions{display:flex;gap:14px;align-items:center;font-size:12px}
+    .text-btn{border:0;background:none;padding:5px 0;color:var(--muted)}
+    .titlebar{display:flex;align-items:end;justify-content:space-between;gap:25px;padding:14px 0 12px;flex-shrink:0}
+    .eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:2px;color:var(--orange);font-weight:700;text-transform:uppercase}
+    h1{font-size:clamp(27px,2.7vw,38px);line-height:1.25;margin:6px 0 5px;letter-spacing:-1px}
+    .subtitle{font-size:14px;color:var(--muted);margin:0;max-width:850px}
+    .slide-counter{font-family:var(--mono);font-size:36px;line-height:1.2;white-space:nowrap}
+    .slide-counter small{font-size:14px;color:var(--muted)}
+    .step-nav{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin-bottom:16px;flex-shrink:0}
+    .step{border:0;border-top:2px solid var(--line);background:none;text-align:left;padding:10px 6px 2px;font-size:12px;color:var(--muted);white-space:nowrap}
+    .step span{font-family:var(--mono);margin-right:8px;color:#9aa3a0}
+    .step.active{border-color:var(--orange);color:var(--orange);font-weight:700}.step.active span{color:var(--orange)}.step.done{border-color:#8fac9d}
+    .workspace{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(350px,1fr);gap:23px;align-items:stretch;flex:1;min-height:0}
+    .workspace>section:first-child{display:flex;flex-direction:column;min-height:0}
+    .scene-panel{background:var(--white);border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;flex:1;min-height:0}
+    .scene-toolbar{display:flex;align-items:center;justify-content:space-between;padding:10px 17px;gap:8px;border-bottom:1px solid var(--line);font-size:12px;flex-shrink:0}
+    .panel-label{font-family:var(--mono);font-size:11px;letter-spacing:1px;font-weight:700}
+    .segmented{display:flex;border:1px solid var(--line);padding:2px;border-radius:5px;gap:2px}
+    .segmented button{border:0;background:none;padding:3px 12px;border-radius:3px;font-size:12px}
+    .segmented button[aria-pressed="true"]{background:var(--ink);color:white}
+    .scene{display:block;width:100%;height:0;min-height:0;flex:1}
+    .scene text{font-family:inherit}.scene .edge{cursor:pointer}.scene .edge:hover{stroke-width:5}
+    .legend{display:flex;align-items:center;flex-wrap:wrap;gap:14px;padding:0 18px 10px;font-size:11px;color:var(--muted);flex-shrink:0}
+    .legend span{display:flex;align-items:center;gap:5px}
+    .swatch{width:11px;height:11px;border-radius:2px;background:var(--teal)}
+    .swatch.fixed{background:var(--ink);transform:rotate(45deg);width:8px;height:8px}
+    .swatch.pin{background:var(--white);border:2px solid var(--orange);border-radius:50%;width:8px;height:8px}
+    .swatch.old{background:none;border:1px dashed #81938c}
+    .scene-note{border-top:1px solid var(--line);padding:8px 17px;color:var(--muted);font-size:12px;min-height:37px;flex-shrink:0}
+    .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:15px;margin-top:11px;padding:0 5px;flex-shrink:0}
+    .metric{border-left:2px solid var(--line);padding-left:12px}
+    .metric small{display:block;font-size:11px;color:var(--muted)}
+    .metric strong{font-family:var(--mono);font-size:20px;font-weight:500}.metric em{font-size:11px;font-style:normal;color:var(--muted);margin-left:5px}
+    .inspector{min-width:0;min-height:0;display:flex;flex-direction:column;overflow-y:auto;padding-right:5px;scrollbar-width:thin}
+    .inspector>*{flex-shrink:0}
+    .section-kicker{color:var(--orange);font-size:11px;font-family:var(--mono);letter-spacing:1px}
+    h2{font-size:22px;line-height:1.35;letter-spacing:-.5px;margin:6px 0 9px}h3{font-size:13px;margin:16px 0 8px}
+    p{font-size:13px;margin:9px 0}.muted{color:var(--muted)}.tiny{font-size:11px}.mono,code{font-family:var(--mono)}code{font-size:.92em}
+    .lead{font-size:14px;line-height:1.75;margin-bottom:11px}
+    .callout{border-left:3px solid var(--orange);padding:8px 12px;background:var(--orange-soft);font-size:12px;line-height:1.85;margin:10px 0}
+    .callout.teal{border-color:var(--teal);background:var(--teal-soft)}
+    .formula{font-family:var(--mono);background:#e9ece5;border:1px solid var(--line);border-radius:5px;padding:12px;font-size:12px;line-height:1.85;overflow-x:auto}
+    .flow{display:flex;flex-direction:column;gap:0;margin:12px 0}
+    .flow div{padding:6px 0 6px 28px;border-left:1px solid var(--line);position:relative;font-size:13px;margin-left:6px}
+    .flow div:before{content:"";width:9px;height:9px;background:var(--paper);border:2px solid var(--teal);border-radius:50%;position:absolute;left:-5px;top:16px}
+    .flow strong{display:block}.flow code{font-size:11px;color:var(--muted)}
+    .table-scroll{overflow:auto;max-height:235px}
+    table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+    th{text-align:left;color:var(--muted);font-weight:500;font-size:11px;border-bottom:1px solid var(--line);padding:7px 6px}
+    td{padding:7px 6px;border-bottom:1px solid #e1e4dc}td.num{text-align:right;font-family:var(--mono);white-space:nowrap}
+    .tag{display:inline-block;font-size:10px;line-height:1.5;padding:2px 5px;border-radius:3px;background:var(--teal-soft);color:var(--teal);margin:1px}
+    .tag.extreme{background:var(--orange-soft);color:var(--orange)}.tag.gray{background:#e7e9e3;color:var(--muted)}
+    .row-button{border:0;background:none;padding:0;color:inherit;text-align:left;width:100%;font-family:var(--mono);font-size:12px}
+    tr.selected{background:var(--orange-soft)}tr.rejected{color:#8a9692}
+    .control-row{display:flex;gap:12px;align-items:center;justify-content:space-between;font-size:12px;margin:11px 0}
+    select{border:1px solid var(--line);background:var(--white);color:var(--ink);border-radius:4px;padding:4px 8px;max-width:100%}
+    .global-controls{display:flex;gap:14px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line);margin-top:14px;padding-top:10px;font-size:11px;color:var(--muted);flex-shrink:0}
+    .global-controls label{display:flex;align-items:center;gap:5px}
+    input[type="checkbox"]{accent-color:var(--teal)}input[type="range"]{accent-color:var(--orange);width:100%;cursor:pointer}
+    .range-label{display:flex;justify-content:space-between;font-size:11px;margin-top:9px}
+    .button{border:1px solid var(--line);border-radius:4px;background:var(--white);padding:6px 11px;font-size:12px}
+    .button.primary{background:var(--ink);color:white;border-color:var(--ink)}
+    .equation{display:flex;align-items:center;gap:10px;margin:14px 0;overflow-x:auto;padding:5px 0}
+    .matrix{position:relative;border-left:2px solid var(--ink);border-right:2px solid var(--ink);padding:5px 7px;display:grid;grid-template-columns:repeat(3,minmax(54px,1fr));gap:3px;font-family:var(--mono);font-size:11px}
+    .matrix.vector{grid-template-columns:minmax(53px,1fr)}.matrix div{padding:6px 3px;text-align:right;white-space:nowrap;border-radius:2px}
+    .matrix div.hot{background:var(--orange-soft);color:var(--orange)}.matrix div.zero{color:#a3aca6}
+    .matrix:before,.matrix:after{content:"";position:absolute;inset:-1px -2px;border-top:2px solid var(--ink);border-bottom:2px solid var(--ink);width:6px;pointer-events:none}.matrix:after{left:auto}
+    .unknown{font-family:var(--mono);font-size:12px;line-height:36px;text-align:center;padding:0 3px}
+    .equation-labels{font-size:11px;color:var(--muted);margin-bottom:-8px}
+    .contribution{font-family:var(--mono);font-size:11px;line-height:1.85;background:var(--white);border:1px solid var(--line);padding:10px;border-radius:5px;margin-top:10px;overflow-wrap:anywhere;min-height:82px}
+    .assembly-ledger{margin:12px 0;font-size:12px}.assembly-ledger summary{cursor:pointer;color:var(--teal);font-weight:600}.assembly-ledger .table-scroll{max-height:none}.assembly-ledger code{white-space:nowrap}
+    .spark{display:block;width:100%;height:auto;max-height:155px;background:var(--white);border:1px solid var(--line);border-radius:5px;margin:10px 0}
+    .source{margin-top:auto;padding-top:12px;font-size:11px;color:var(--muted);overflow-wrap:anywhere}.source a{color:var(--muted)}
+    .footer{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:11px;margin-top:13px;gap:12px;flex-shrink:0}
+    .footer-left{font-size:11px;color:var(--muted)}kbd{font-family:var(--mono);border:1px solid var(--line);padding:1px 5px;background:var(--white);border-radius:3px;margin:0 2px}
+    .footer-buttons{display:flex;gap:7px;align-items:center}.footer-buttons .button{padding:8px 16px}
+    .progress-track{height:3px;background:var(--line);margin-top:13px}.progress-fill{height:100%;background:var(--orange);transition:width .3s}
+    @media(min-width:1100px) and (max-height:850px){.app{padding-top:14px}.titlebar{padding:12px 0}.step-nav{margin-bottom:12px}.global-controls{margin-top:12px}.footer{margin-top:12px}h1{font-size:34px}}
+    @media(max-width:1050px){.app{padding:20px}.workspace{grid-template-columns:minmax(0,1.3fr) minmax(330px,1fr);gap:18px}.step{font-size:11px}.step span{margin-right:4px}.matrix{font-size:10px;grid-template-columns:repeat(3,minmax(45px,1fr));padding:4px}.equation{gap:6px}.brand small{display:none}}
+    @media(max-width:780px){.app{padding:16px;height:auto;min-height:0;display:block}.top-actions{gap:9px}.workspace{grid-template-columns:1fr}.inspector{overflow:visible;padding:0}.step-nav{overflow-x:auto;display:flex;padding-bottom:5px}.step{flex:0 0 92px}.titlebar{padding:20px 0}.slide-counter{font-size:26px}.subtitle{font-size:12px}.scene{height:auto;flex:none;aspect-ratio:840/525;max-height:490px}.footer-left{display:none}.footer{justify-content:center}.source{margin-top:0}.brand{font-size:11px}.top-actions a{display:none}.metrics{margin-bottom:10px}.equation{justify-content:center}.matrix{font-size:12px;grid-template-columns:repeat(3,minmax(56px,1fr))}}
+    @media print{body{background:white}.app{padding:0;height:auto;min-height:0;display:block}.top-actions,.footer,.global-controls,.step-nav{display:none}.workspace{grid-template-columns:1.4fr 1fr}.scene-panel{break-inside:avoid}.scene{height:350px;flex:none}.inspector{overflow:visible}.subtitle{max-width:none}}
+    @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+  </style>
+</head>
+<body>
+<main class="app">
+  <header class="topbar">
+    <div class="brand"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></span> OpenROAD <small>GPL / ALGORITHM WALKTHROUGH</small></div>
+    <div class="top-actions"><a href="doInitialPlace.md">阅读配套文档 ↗</a><button class="text-btn" id="matrix-example">文档算例</button><button class="text-btn" id="reset">重置示例</button><button class="text-btn" id="fullscreen">全屏 ⤢</button></div>
+  </header>
+  <div class="titlebar">
+    <div><div class="eyebrow" id="eyebrow"></div><h1 id="title"></h1><p class="subtitle" id="subtitle"></p></div>
+    <div class="slide-counter"><span id="page-number">01</span><small> / 08</small></div>
+  </div>
+  <nav class="step-nav" id="steps" aria-label="演示步骤"></nav>
+  <div class="workspace">
+    <section aria-label="布局可视化">
+      <div class="scene-panel">
+        <div class="scene-toolbar"><span class="panel-label" id="scene-label">EXAMPLE / FLOORPLAN</span><div class="segmented" aria-label="建模方向"><button data-axis="x" aria-pressed="true">X 方向</button><button data-axis="y" aria-pressed="false">Y 方向</button></div></div>
+        <svg class="scene" id="scene" viewBox="0 0 840 525" role="img" aria-labelledby="scene-title scene-desc"></svg>
+        <div class="legend"><span><i class="swatch"></i>实例中心</span><span><i class="swatch fixed"></i>固定 IO</span><span><i class="swatch pin"></i>pin</span><span><i class="swatch old"></i>更新前</span><span id="edge-legend"></span></div>
+        <div class="scene-note" id="scene-note"></div>
+      </div>
+      <div class="metrics" aria-label="当前数值">
+        <div class="metric"><small>HPWL · 当前画面</small><strong id="metric-hpwl"></strong><em>DBU</em></div>
+        <div class="metric"><small id="metric-middle-label">实例 / 固定端</small><strong id="metric-middle">3 / 2</strong></div>
+        <div class="metric"><small id="metric-last-label">当前显示</small><strong id="metric-last"></strong></div>
+      </div>
+    </section>
+    <section class="inspector" id="inspector" aria-label="步骤解释"></section>
+  </div>
+  <div class="global-controls">
+    <label>起点 <select id="start-mode"><option value="placed">保留已有布局</option><option value="center">强制 core 居中</option></select></label>
+    <label><input type="checkbox" id="offsets" checked>计入 pin 偏移</label>
+    <span>core 12,000 × 8,000 DBU · 固定 IO 保留 · 无 region / 锁定实例</span>
+    <span id="status" role="status"></span>
+  </div>
+  <footer class="footer">
+    <div class="footer-left"><kbd>←</kbd><kbd>→</kbd>翻页 <kbd>Space</kbd>自动播放 <kbd>F</kbd>全屏 · 本地独立页面</div>
+    <div class="footer-buttons"><button class="button" id="previous">← 上一步</button><button class="button" id="autoplay" aria-pressed="false">自动播放</button><button class="button primary" id="next">下一步 →</button></div>
+  </footer>
+  <div class="progress-track" role="progressbar" aria-label="演示进度" aria-valuemin="1" aria-valuemax="8" aria-valuenow="1"><div class="progress-fill" id="progress"></div></div>
+  <noscript><p>此演示需要启用 JavaScript 才能计算矩阵和交互。算法说明可阅读同目录下的 doInitialPlace.md。</p></noscript>
+</main>
+<script>
+'use strict';
+// Coordinates are DBU. Browser arithmetic is double precision, unlike Eigen float.
+const CELLS = [
+  {id:'A', x:3000, y:5500, dx:400, dy:200},
+  {id:'B', x:6000, y:2500, dx:-300, dy:0},
+  {id:'C', x:8500, y:5000, dx:0, dy:-300}
+];
+const FIXED = [{id:'L', x:0, y:1000}, {id:'R', x:12000, y:7000}];
+const NETS = [
+  {id:'n1', pins:['L','A','B','C'], color:'#cf582d'},
+  {id:'n2', pins:['B','R'], color:'#167d83'},
+  {id:'n3', pins:['C','R'], color:'#7661a6'}
+];
+const TITLES = [
+  ['THE QUESTION', '从连接关系，得到一组起始坐标', '用 3 个实例、2 个固定 IO，走完一次 InitialPlace 的核心流程。'],
+  ['01 / INITIALIZE', '先确定，哪些坐标是未知量', '每个可布局实例对应一个矩阵索引；连接端点使用 pin 的位置。'],
+  ['02 / FIND BOUNDS', '每条 net，先找边界上的 pin', 'X、Y 分别选 min / max；一个方向的边界并不决定另一个方向。'],
+  ['03 / B2B MODEL', '让内部 pin，与边界建立连接', '至少一端是当前方向的极值 pin，才生成该方向的 B2B 边。'],
+  ['04 / ASSEMBLE', '把一条条连接，累加成 A 和 b', '矩阵的一行对应一个实例；固定位置与 pin 偏移进入右端项。'],
+  ['05 / SOLVE', '解两个稀疏系统，得到中心坐标', '在本轮固定的矩阵上运行 BiCGSTAB，X、Y 按顺序独立求解。'],
+  ['06 / WRITE BACK', '将连续解，写回整数 DBU 坐标', '向零截断、限制中心位置，再同步内部几何、pin 与 OpenDB。'],
+  ['07 / REBUILD & REPEAT', '位置变了，再建模、再求解', '外层重选极值 pin、重算边权；内层只求解本轮的固定矩阵。']
+];
+const STEP_NAMES = ['示例网表','位置初始化','极值 pin','B2B 连边','矩阵装配','线性求解','坐标回写','外层迭代'];
+const state = {step:0, axis:'x', mode:'placed', offsets:true, minDiff:1500, net:0, edge:null, assembly:0, inner:0, round:0};
+let rounds = [], initial = [], playback = null;
+const $ = id => document.getElementById(id);
+const fmt = (n, digits=0) => (Math.abs(n) < Math.pow(10,-digits)/2 ? 0 : n).toLocaleString('en-US',{minimumFractionDigits:digits,maximumFractionDigits:digits});
+const coord = (n, digits=0) => '('+fmt(n.x,digits)+', '+fmt(n.y,digits)+')';
+const clone = a => a.map(v=>({...v}));
+const dot = (a,b) => a.reduce((s,x,i)=>s+x*b[i],0);
+const norm = a => Math.sqrt(dot(a,a));
+const mul = (A,x) => A.map(row=>dot(row,x));
+const sub = (a,b) => a.map((v,i)=>v-b[i]);
+const zeroMatrix = () => Array.from({length:3},()=>[0,0,0]);
+const edgeKey = (net,a,b) => net+':'+[a,b].sort().join('-');
+function pinsAt(positions) {
+  return [...positions.map((c,i)=>({id:c.id, inst:i, x:c.x+(state.offsets?CELLS[i].dx:0), y:c.y+(state.offsets?CELLS[i].dy:0), dx:state.offsets?CELLS[i].dx:0, dy:state.offsets?CELLS[i].dy:0})),...FIXED.map(p=>({...p,inst:null,dx:0,dy:0}))];
+}
+function hpwl(positions) {
+  const p = Object.fromEntries(pinsAt(positions).map(p=>[p.id,p]));
+  return NETS.reduce((sum,n)=>{
+    const xs=n.pins.map(id=>p[id].x), ys=n.pins.map(id=>p[id].y);
+    return sum+Math.max(...xs)-Math.min(...xs)+Math.max(...ys)-Math.min(...ys);
+  },0);
+}
+function build(positions,axis) {
+  const pins=Object.fromEntries(pinsAt(positions).map(p=>[p.id,p]));
+  const all=[], bounds=[];
+  NETS.forEach((net,ni)=>{
+    // This example has no movable IO, locked instances or high-fanout nets.
+    const pp=net.pins.map(id=>pins[id]);
+    let min=pp[0],max=pp[0];
+    pp.forEach(p=>{if(p[axis]<min[axis])min=p;if(p[axis]>max[axis])max=p;});
+    bounds.push({min:min.id,max:max.id});
+    for(let i=1;i<pp.length;i++)for(let j=0;j<i;j++){
+      const a=pp[i], b=pp[j];
+      if(a.inst===b.inst)continue;
+      const accepted=[a.id,b.id].some(id=>id===min.id||id===max.id);
+      const d=Math.abs(a[axis]-b[axis]),alpha=800/(pp.length-1),w=alpha/Math.max(d,state.minDiff);
+      const A=zeroMatrix(),rhs=[0,0,0],triplets=[];
+      const add=(i,j,v)=>{A[i][j]+=v;triplets.push([i,j,v]);};
+      if(accepted){
+        if(a.inst!==null&&b.inst!==null){
+          add(a.inst,a.inst,w);add(b.inst,b.inst,w);add(a.inst,b.inst,-w);add(b.inst,a.inst,-w);
+          rhs[a.inst]-=w*(a['d'+axis]-b['d'+axis]);rhs[b.inst]-=w*(b['d'+axis]-a['d'+axis]);
+        }else{
+          const p=a.inst!==null?a:b,q=a.inst===null?a:b;
+          add(p.inst,p.inst,w);rhs[p.inst]+=w*(q[axis]-p['d'+axis]);
+        }
+      }
+      all.push({key:edgeKey(net.id,a.id,b.id),net:ni,a,b,d,w,alpha,accepted,A,bvec:rhs,triplets});
+    }
+  });
+  const edges=all.filter(e=>e.accepted);
+  return {...accumulate(edges,edges.length),all,edges,bounds,pins};
+}
+function accumulate(edges,count) {
+  const A=zeroMatrix(),b=[0,0,0];
+  edges.slice(0,count).forEach(e=>{for(let i=0;i<3;i++){b[i]+=e.bvec[i];for(let j=0;j<3;j++)A[i][j]+=e.A[i][j];}});
+  return {A,b};
+}
+function bicgstab(A,b,guess) {
+  let x=guess.slice(),r=sub(b,mul(A,x)),shadow=r.slice(),p=[0,0,0],v=[0,0,0],rhoOld=1,alpha=1,omega=1;
+  const scale=norm(b)||1,history=[{x:x.slice(),error:norm(r)/scale}];
+  if(history[0].error<=1e-7)return {x,history,error:history[0].error};
+  for(let iter=0;iter<100;iter++){
+    const rho=dot(shadow,r);
+    if(Math.abs(rho)<1e-28)break;
+    const beta=(rho/rhoOld)*(alpha/omega);
+    p=r.map((ri,i)=>ri+beta*(p[i]-omega*v[i]));v=mul(A,p);
+    const divisor=dot(shadow,v);
+    if(Math.abs(divisor)<1e-28)break;
+    alpha=rho/divisor;
+    const s=r.map((ri,i)=>ri-alpha*v[i]);
+    if(norm(s)/scale<=1e-7){
+      x=x.map((xi,i)=>xi+alpha*p[i]);
+      history.push({x:x.slice(),error:norm(sub(b,mul(A,x)))/scale});break;
+    }
+    const t=mul(A,s),tt=dot(t,t);
+    if(tt<1e-28)break;
+    omega=dot(t,s)/tt;
+    x=x.map((xi,i)=>xi+alpha*p[i]+omega*s[i]);r=s.map((si,i)=>si-omega*t[i]);
+    const error=norm(sub(b,mul(A,x)))/scale;
+    history.push({x:x.slice(),error});
+    if(error<=1e-7||Math.abs(omega)<1e-28)break;
+    rhoOld=rho;
+  }
+  return {x,history,error:history[history.length-1].error};
+}
+function recompute() {
+  initial=CELLS.map(c=>({id:c.id,x:state.mode==='center'?6000:c.x,y:state.mode==='center'?4000:c.y}));
+  let before=clone(initial);rounds=[];
+  for(let iter=1;iter<=20;iter++){
+    const x=build(before,'x'),y=build(before,'y');
+    const sx=bicgstab(x.A,x.b,before.map(c=>c.x)),sy=bicgstab(y.A,y.b,before.map(c=>c.y));
+    const continuous=before.map((c,i)=>({id:c.id,x:sx.x[i],y:sy.x[i]}));
+    const after=continuous.map(c=>({id:c.id,x:Math.max(0,Math.min(12000,Math.trunc(c.x))),y:Math.max(0,Math.min(8000,Math.trunc(c.y)))}));
+    const error=Math.max(sx.error,sy.error);
+    rounds.push({iter,before:clone(before),x,y,sx,sy,continuous,after,hpwlBefore:hpwl(before),hpwlAfter:hpwl(after),error});
+    before=after;if(error<=1e-5&&iter>=5)break;
+  }
+  state.round=Math.min(state.round,rounds.length-1);
+  state.assembly=Math.min(state.assembly,rounds[0][state.axis].edges.length);state.inner=0;
+}
+function currentRound(){return rounds[state.step===7?state.round:0];}
+function displayPositions(){
+  const r=currentRound();
+  if(state.step===7||state.step===6)return r.after;
+  if(state.step===5){
+    const hist=r['s'+state.axis].history,h=hist[Math.min(state.inner,hist.length-1)];
+    return r.before.map((c,i)=>({...c,[state.axis]:h.x[i]}));
+  }
+  return r.before;
+}
+function table(headers,rows){
+  return '<div class="table-scroll"><table><thead><tr>'+headers.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table></div>';
+}
+function source(symbol,file){
+  return '<div class="source">源码对照 · <a href="../src/'+file+'">'+symbol+'</a><br><span class="tiny">示例仅含普通可移动实例与固定 IO；完整过滤与锁定分支见配套文档。</span></div>';
+}
+function inspectorHeader(k,title){return '<div class="section-kicker">'+k+'</div><h2>'+title+'</h2>';}
+function netSelect(){
+  return '<div class="control-row"><label for="net-select">观察 net</label><select id="net-select">'+NETS.map((n,i)=>'<option value="'+i+'"'+(state.net===i?' selected':'')+'>'+n.id+' · '+n.pins.join(' / ')+'</option>').join('')+'</select></div>';
+}
+function matrixHTML(A,b,edge){
+  return '<div class="equation-labels">A'+(state.axis==='x'?'ₓ':'ᵧ')+' · 行列顺序 A / B / C</div><div class="equation"><div class="matrix">'+A.flatMap((row,i)=>row.map((v,j)=>'<div class="'+((edge&&edge.A[i][j]!==0)?'hot':(v===0?'zero':''))+'">'+fmt(v,6)+'</div>')).join('')+'</div><div class="unknown">'+state.axis+'<sub>A</sub><br>'+state.axis+'<sub>B</sub><br>'+state.axis+'<sub>C</sub></div><span>=</span><div class="matrix vector">'+b.map((v,i)=>'<div class="'+((edge&&edge.bvec[i]!==0)?'hot':'')+'">'+fmt(v,6)+'</div>').join('')+'</div></div>';
+}
+function assemblyExplanation(e,axis){
+  let s='<strong>'+NETS[e.net].id+' · '+e.a.id+' ↔ '+e.b.id+'</strong><br>';
+  s+='α = 800 / ('+NETS[e.net].pins.length+' − 1) = '+fmt(e.alpha,6)+'<br>';
+  s+='w = '+fmt(e.alpha,6)+' / max('+fmt(e.d)+', '+fmt(state.minDiff)+') = '+fmt(e.w,9)+'<br>';
+  if(e.a.inst!==null&&e.b.inst!==null){
+    const da=e.a['d'+axis],db=e.b['d'+axis];
+    s+='δ'+e.a.id+' = '+fmt(da)+'，δ'+e.b.id+' = '+fmt(db)+'<br>';
+    s+='Δb'+e.a.id+' = −w × ('+fmt(da)+' − ('+fmt(db)+')) = '+fmt(e.bvec[e.a.inst],6)+'<br>';
+    s+='Δb'+e.b.id+' = '+fmt(e.bvec[e.b.inst],6)+'（相反数）<br>';
+  }else{
+    const p=e.a.inst!==null?e.a:e.b,q=e.a.inst===null?e.a:e.b;
+    s+='q = '+fmt(q[axis])+'，δ'+p.id+' = '+fmt(p['d'+axis])+'<br>';
+    s+='Δb'+p.id+' = w × ('+fmt(q[axis])+' − ('+fmt(p['d'+axis])+')) = '+fmt(e.bvec[p.inst],6)+'<br>';
+  }
+  s+='triplet (行, 列, 值)：<br>'+e.triplets.map(t=>'('+t[0]+', '+t[1]+', '+fmt(t[2],6)+')').join(' &nbsp; ')+'<br>';
+  return s+'Δb = ['+e.bvec.map(v=>fmt(v,6)).join(', ')+']';
+}
+function assemblyLedger(m,r){
+  const a=state.axis;
+  let s='<details class="assembly-ledger"><summary>本轮输入、B2B 筛边与逐边明细</summary>';
+  s+=table(['实例 / ExtId','中心 '+a,'偏移 δ','pin '+a],r.before.map((c,i)=>'<tr><td>'+c.id+' / '+i+'</td><td class="num">'+fmt(c[a])+'</td><td class="num">'+fmt(m.pins[c.id]['d'+a])+'</td><td class="num">'+fmt(m.pins[c.id][a])+'</td></tr>'));
+  s+='<p class="tiny">固定 pin：L = '+fmt(m.pins.L[a])+'，R = '+fmt(m.pins.R[a])+' DBU。下表依照源码枚举顺序；点击保留的边可累加到该边。</p>';
+  s+=table(['net / pin 对','w / 筛选','Δb · A / B / C'],m.all.map(e=>{
+    const index=m.edges.indexOf(e),selected=e.accepted&&index===state.assembly-1;
+    return '<tr class="'+(selected?'selected':!e.accepted?'rejected':'')+'"><td>'+(e.accepted?'<button class="row-button" data-assembly-edge="'+index+'">'+NETS[e.net].id+' · '+e.a.id+'–'+e.b.id+'</button>':NETS[e.net].id+' · '+e.a.id+'–'+e.b.id)+'</td><td class="num">'+(e.accepted?fmt(e.w,6):'非极值，跳过')+'</td><td class="num">'+(e.accepted?e.bvec.map(v=>fmt(v,3)).join(' / '):'—')+'</td></tr>';
+  }));
+  return s+'</details>';
+}
+function linearSystemValues(r){
+  const matrixText=M=>'[\n'+M.map(row=>'  ['+row.map(v=>v.toFixed(6)).join(', ')+']').join(',\n')+'\n]';
+  const vectorText=(v,digits)=>'['+v.map(n=>n.toFixed(digits)).join(', ')+']ᵀ';
+  const values=[
+    ['placeInstForceMatrixX_',matrixText(r.x.A)],
+    ['placeInstForceMatrixY_',matrixText(r.y.A)],
+    ['fixedInstForceVecX_',vectorText(r.x.b,6)],
+    ['fixedInstForceVecY_',vectorText(r.y.b,6)],
+    ['instLocVecX_',vectorText(r.before.map(c=>c.x),0)],
+    ['instLocVecY_',vectorText(r.before.map(c=>c.y),0)]
+  ];
+  return '<details class="assembly-ledger" open><summary>函数返回时：6 个变量的具体值</summary><p>第一轮完整装配后、求解前；行列顺序 A / B / C。这里始终显示全部边装配完毕的结果，上方滑杆用于查看中间过程。</p>'+values.map(([name,value])=>'<h3><code>'+name+'</code></h3><pre class="formula">'+value+'</pre>').join('')+'<p>两个 instLocVec 仍是当前中心，即求解初值；下一步求解器才会用新坐标覆盖它们。数值跟随下方的起点和 pin 偏移选项重新计算。</p></details>';
+}
+function chart(values,log=false,current=values.length-1){
+  const data=values.map(v=>log?Math.log10(Math.max(v,1e-16)):v),lo=Math.min(...data),hi=Math.max(...data),range=hi-lo||1;
+  const px=i=>42+i/Math.max(1,data.length-1)*334,py=v=>112-(v-lo)/range*84;
+  let s='<svg class="spark" viewBox="0 0 405 145" role="img" aria-label="'+(log?'BiCGSTAB 相对残差曲线，纵轴对数':'HPWL 随外层迭代变化')+'">';
+  [lo,(lo+hi)/2,hi].forEach(v=>{s+='<line x1="42" y1="'+py(v)+'" x2="376" y2="'+py(v)+'" stroke="#e2e5dc"/><text x="35" y="'+(py(v)+3)+'" text-anchor="end" fill="#66757a" font-size="9">'+(log?'10^'+fmt(v,0):fmt(v/1000,1)+'k')+'</text>';});
+  s+='<path d="'+data.map((v,i)=>(i?'L':'M')+px(i)+' '+py(v)).join(' ')+'" fill="none" stroke="#167d83" stroke-width="2.5"/>';
+  data.forEach((v,i)=>{s+='<circle cx="'+px(i)+'" cy="'+py(v)+'" r="'+(i===current?5:3)+'" fill="'+(i===current?'#cf582d':'#167d83')+'"/><text x="'+px(i)+'" y="133" fill="#66757a" font-size="10" text-anchor="middle">'+i+'</text>';});
+  return s+'</svg>';
+}
+function renderInspector(preserveRange){
+  const r=currentRound(),m=r[state.axis],a=state.axis;
+  let s='';
+  if(state.step===0){
+    s=inspectorHeader('A SMALL NETLIST','连接关系，是位置的出发点');
+    s+='<p class="lead">A、B、C 可以移动；L、R 是位置已知的固定 IO。初始布局用连接关系建立二次线长模型，为后续全局布局提供起点。</p>';
+    s+=table(['net','端点','角色'],NETS.map(n=>'<tr><td><strong style="color:'+n.color+'">'+n.id+'</strong></td><td class="mono">'+n.pins.join(', ')+'</td><td>'+n.pins.length+'-pin net</td></tr>'));
+    s+='<p class="tiny muted">同一实例连接不同 net 时使用不同 pin；本例将这些 pin 设为相同偏移，因此它们在图中重合。</p>';
+    s+='<div class="flow"><div><strong>初始化坐标与索引</strong><code>placeInstsInitialPositions → setPlaceInstExtId</code></div><div><strong>更新极值，装配方程组</strong><code>updatePinInfo → createSparseMatrix</code></div><div><strong>求解、写回、再建模</strong><code>cpuSparseSolve → updateCoordi → repeat</code></div></div>';
+    s+='<div class="callout">本阶段没有密度惩罚。实例重叠仍可能出现，后续还需要 Nesterov 全局布局和合法化。</div>';
+    s+=source('InitialPlace::doBicgstabPlace','initialPlace.cpp');
+  }else if(state.step===1){
+    s=inspectorHeader('CENTER ≠ PIN','求中心坐标，用 pin 建模');
+    s+='<p class="lead">三个实例都是 <code>PLACED</code>，无 region 且未锁定。当前选择：<strong>'+(state.mode==='placed'?'保留数据库包围盒中心':'forceCenter = true，使用 core 中心')+'</strong>。</p>';
+    s+=table(['实例 / ExtId','中心 (x, y)','偏移 (δx, δy)'],r.before.map((c,i)=>'<tr><td><strong>'+c.id+'</strong> <span class="tag gray">'+i+'</span></td><td class="num">'+coord(c)+'</td><td class="num">'+coord({x:state.offsets?CELLS[i].dx:0,y:state.offsets?CELLS[i].dy:0})+'</td></tr>'));
+    s+='<div class="formula">p<sub>i,x</sub> = x<sub>i</sub> + δ<sub>i,x</sub><br>p<sub>i,y</sub> = y<sub>i</sub> + δ<sub>i,y</sub><br>未知向量 x = [x<sub>A</sub>, x<sub>B</sub>, x<sub>C</sub>]<sup>T</sup></div>';
+    s+='<p>固定 IO：L = (0, 1,000)，R = (12,000, 7,000)。它们提供位置锚点，不占据矩阵行列。</p>';
+    s+='<div class="callout teal">橙色小圆点是 pin，十字是实例中心。关闭下方「计入 pin 偏移」，可对比中心与连接端点重合时的结果。</div>';
+    s+=source('placeInstsInitialPositions / setPlaceInstExtId','initialPlace.cpp');
+  }else if(state.step===2){
+    const b=m.bounds[state.net],n=NETS[state.net];
+    s=inspectorHeader('UPDATE PIN INFO','边界标记，每一轮重新选择');s+=netSelect();
+    s+='<p class="lead">沿 <strong>'+a.toUpperCase()+' 方向</strong>扫描 '+n.id+' 的 pin，最小值来自 <strong>'+b.min+'</strong>，最大值来自 <strong>'+b.max+'</strong>。</p>';
+    s+=table(['pin',a+' 坐标 · DBU','本方向标记'],n.pins.map(id=>'<tr><td><strong>'+id+'</strong></td><td class="num">'+fmt(m.pins[id][a])+'</td><td>'+(b.min===id?'<span class="tag extreme">MIN</span>':'')+(b.max===id?'<span class="tag extreme">MAX</span>':'')+(![b.min,b.max].includes(id)?'<span class="tag gray">内部 pin</span>':'')+'</td></tr>'));
+    s+='<div class="callout">切换上方 X / Y，比较两组极值。源码使用严格比较；坐标并列时，遍历中先遇到的 pin 保留标记。</div>';
+    s+='<p class="muted">这里只标记端点，尚未求解，也没有更新实例位置。联合 IO 模式下的可移动 IO 会在极值选择中排除。</p>';
+    s+=source('InitialPlace::updatePinInfo','initialPlace.cpp');
+  }else if(state.step===3){
+    const es=m.all.filter(e=>e.net===state.net),selected=es.find(e=>e.key===state.edge)||es.find(e=>e.accepted),accepted=es.filter(e=>e.accepted);
+    s=inspectorHeader('BOUND-TO-BOUND','枚举 pin 对，保留边界连接');s+=netSelect();
+    s+='<p>当前 net 检查 <strong>'+es.length+'</strong> 对，保留 <strong>'+accepted.length+'</strong> 条 '+a.toUpperCase()+' 方向边。虚线为未通过极值条件的候选。</p>';
+    s+=table(['pin 对','距离 / DBU','w'],es.map(e=>'<tr class="'+(e.key===selected.key?'selected ': '')+(e.accepted?'':'rejected')+'"><td><button class="row-button" data-edge="'+e.key+'">'+e.a.id+' ↔ '+e.b.id+(e.accepted?'':' ×')+'</button></td><td class="num">'+fmt(e.d)+'</td><td class="num">'+(e.accepted?fmt(e.w,5):'跳过')+'</td></tr>'));
+    s+='<div class="range-label"><label for="min-diff">minDiffLength · 距离下限</label><strong>'+fmt(state.minDiff)+' DBU</strong></div><input id="min-diff" type="range" min="500" max="4000" step="100" value="'+state.minDiff+'">';
+    s+='<div class="formula">α = 800 / (k − 1)<br>w = α / max(|p<sub>i</sub> − p<sub>j</sub>|, minDiffLength)</div>';
+    s+='<p class="tiny muted">点击边或表格行查看连接。当前 pin 对：'+selected.a.id+' ↔ '+selected.b.id+'。k 为原始 net 的 pin 数；源码在 k ≤ 1 或 k ≥ 200 时跳过整条 net。</p>';
+    s+=source('createSparseMatrix · B2B 条件与 weightX / weightY','initialPlace.cpp');
+  }else if(state.step===4){
+    const count=Math.min(state.assembly,m.edges.length),e=m.edges[count-1],partial=accumulate(m.edges,count);
+    s=inspectorHeader('CREATE SPARSE MATRIX / WORKED EXAMPLE','从空列表到 3 × 3 稀疏矩阵');
+    s+='<p>第一轮 '+a.toUpperCase()+' 方向 · <a href="doInitialPlace.md#66-完整算例从-3-个实例的网表到稀疏矩阵">配套文档 §6.6</a>。橙色格标出当前边的贡献。点击顶部「文档算例」恢复文档中的 X 方向输入。</p>';
+    s+='<div class="formula">N = 3，ExtId：A → 0，B → 1，C → 2<br>instLocVec'+a.toUpperCase()+'_ = ['+r.before.map(c=>fmt(c[a])).join(', ')+']ᵀ<br>初始 b = [0, 0, 0]ᵀ，list'+a.toUpperCase()+' = []</div>';
+    s+='<div class="control-row"><span>已累加 <strong>'+count+' / '+m.edges.length+'</strong> 条边</span><div><button class="button" data-assemble="-1"'+(count===0?' disabled':'')+'>−</button> <button class="button" data-assemble="1"'+(count===m.edges.length?' disabled':'')+'>＋</button> <button class="button" id="all-edges">全部</button></div></div>';
+    s+='<input id="assembly-range" aria-label="累加边数" type="range" min="0" max="'+m.edges.length+'" value="'+count+'">';
+    s+=matrixHTML(partial.A,partial.b,e);
+    s+='<div class="contribution">'+(e?assemblyExplanation(e,a):'初始化完成：还没有追加 triplet。<br>点击「＋」或拖动滑杆，依次累加所有 net 的保留边。<br>此时求解初值已填入，右端项已清零。')+'</div>';
+    if(e)s+='<div class="callout">'+(e.a.inst!==null&&e.b.inst!==null?'自由实例 ↔ 自由实例：对角 +w，交叉 −w；bᵢ += −w(δᵢ − δⱼ)，bⱼ 为相反数。':'自由实例 ↔ 固定 pin：Aᵢᵢ += w；bᵢ += w(q − δᵢ)。q 是固定 pin 的绝对位置。')+'</div>';
+    const tripletCount=m.edges.slice(0,count).reduce((sum,edge)=>sum+edge.triplets.length,0),nonzeros=partial.A.flat().filter(v=>v!==0).length;
+    s+='<p><code>setFromTriplets()</code> 合并后：<strong>'+tripletCount+' 个 triplet → '+nonzeros+' 个非零元素</strong>。重复行列项相加；固定 IO 不占据行列。上方矩阵预览已收集的 triplet，源码在遍历完所有 net 后统一转换。</p>';
+    const skipped=m.all.filter(edge=>!edge.accepted);
+    if(skipped.length)s+='<p class="tiny muted">本方向跳过：'+skipped.map(edge=>NETS[edge.net].id+' · '+edge.a.id+'–'+edge.b.id).join('、')+'（两端均非极值）。</p>';
+    if(a==='y')s+='<p class="tiny muted">Y 的极值与 X 不同；默认输入下 n1 跳过 C–B，保留 A–B。矩阵随方向独立装配。</p>';
+    s+=assemblyLedger(m,r);
+    s+='<div class="callout teal">createSparseMatrix() 到装配为止；实例位置仍保持初值。下一步 cpuSparseSolve() 才求解，updateCoordi() 随后写回。</div>';
+    s+=linearSystemValues(r);
+    s+=source('createSparseMatrix / setFromTriplets','initialPlace.cpp');
+  }else if(state.step===5){
+    const sol=r['s'+a],index=Math.min(state.inner,sol.history.length-1),h=sol.history[index];
+    s=inspectorHeader('BICGSTAB / IDENTITY','固定本轮 A，用当前坐标作初值');
+    s+='<p>实例中心向量作为 <code>solveWithGuess()</code> 的初值。拖动滑杆查看内层迭代；画面只更新所选方向，另一方向保留求解前坐标。</p>';
+    s+='<div class="control-row"><strong>'+a.toUpperCase()+' 内层迭代 '+index+' / '+(sol.history.length-1)+'</strong><button class="button" id="solve-end">查看最终解 →</button></div>';
+    s+='<input id="inner-range" aria-label="BiCGSTAB 内层迭代" type="range" min="0" max="'+(sol.history.length-1)+'" value="'+index+'">';
+    s+=chart(sol.history.map(h=>h.error),true,index);
+    s+='<div class="formula">相对残差 ‖b − A'+a+'‖ / ‖b‖<br><strong>'+h.error.toExponential(3)+'</strong><br>'+a+' = ['+h.x.map(v=>fmt(v,2)).join(', ')+']</div>';
+    s+='<p class="tiny muted">本页实际运行 JavaScript 双精度 BiCGSTAB，Identity 预条件，演示容差 10⁻⁷、上限 100 次。源码为 Eigen float，使用其默认内层容差，末位数值和迭代数可能不同。</p>';
+    s+=source('cpuSparseSolve / solveWithGuess','solver.cpp');
+  }else if(state.step===6){
+    s=inspectorHeader('APPLY COORDINATES','解是浮点数，数据库使用整数坐标');
+    s+='<p>这里展示 X、Y 两个系统都求解后的回写。先向零截断，再将中心约束到 core；示例没有 region。</p>';
+    s+=table(['实例','连续解 (x, y)','写回 (x, y)'],r.after.map((c,i)=>'<tr><td><strong>'+c.id+'</strong></td><td class="num">'+coord(r.continuous[i],2)+'</td><td class="num">'+coord(c)+'</td></tr>'));
+    s+='<div class="formula">new_x = int(solution_x)<br>new_x = clamp(new_x, coreLx, coreUx)<br>dbSetCenterLocation(new_x, new_y)<br>dbSetPlaced()</div>';
+    s+='<div class="callout">边界约束作用于实例中心，未扣除半宽/半高，也没有消除重叠。此阶段结果仍需后续全局布局与合法化。</div>';
+    s+='<p class="tiny muted">源码的本轮 HPWL 日志在 updateCoordi() 之前打印；左侧显示的是当前画面位置对应的 HPWL。</p>';
+    s+=source('InitialPlace::updateCoordi','initialPlace.cpp');
+  }else{
+    const reduction=100*(1-r.hpwlAfter/hpwl(initial));
+    s=inspectorHeader('OUTER ITERATION','一轮线性求解，只对应一轮模型');
+    s+='<div class="control-row"><strong>外层第 '+r.iter+' / '+rounds.length+' 轮</strong><span class="tag">写回后的位置</span></div>';
+    s+='<input id="round-range" aria-label="外层迭代轮次" type="range" min="0" max="'+(rounds.length-1)+'" value="'+state.round+'">';
+    s+=chart([hpwl(initial),...rounds.map(r=>r.hpwlAfter)],false,state.round+1);
+    s+='<p>本轮 HPWL：<strong>'+fmt(r.hpwlBefore)+' → '+fmt(r.hpwlAfter)+' DBU</strong>，相对起点变化 '+(reduction>=0?'−':'+')+fmt(Math.abs(reduction),1)+'%。这条曲线展示写回后的 HPWL。</p>';
+    s+='<div class="formula">updatePinInfo()<br>→ createSparseMatrix()<br>→ cpuSparseSolve() → updateCoordi()<br>→ 更新距离、极值和边权后继续</div>';
+    s+='<div class="callout teal">源码提前停止：max(error.x, error.y) ≤ 10⁻⁵ 且 iter ≥ 5，或达到外层上限。残差衡量本轮线性系统精度，不表示布局已合法。</div>';
+    s+='<p class="tiny muted">当前演示共运行 '+rounds.length+' 轮。没有密度目标，也不保证每轮真实 HPWL 都下降。高 fanout、IO 过滤和缺少锚点会改变求解行为。</p>';
+    s+=source('InitialPlace::doBicgstabPlace · 外层循环','initialPlace.cpp');
+  }
+  const input=preserveRange?$(preserveRange):null;
+  if(input){
+    // All ranges are direct inspector children. Update their siblings while the
+    // live control stays connected, retaining native pointer capture and focus.
+    const template=document.createElement('template');template.innerHTML=s;
+    const replacement=template.content.querySelector('#'+preserveRange);
+    const before=[],after=[];
+    let passed=false;
+    for(const node of [...template.content.childNodes]){
+      if(node===replacement){passed=true;continue;}
+      (passed?after:before).push(node);
+    }
+    const scroll=$('inspector').scrollTop;
+    while(input.previousSibling)input.previousSibling.remove();
+    while(input.nextSibling)input.nextSibling.remove();
+    input.max=replacement.max;input.min=replacement.min;input.value=replacement.value;
+    $('inspector').prepend(...before);$('inspector').append(...after);
+    $('inspector').scrollTop=scroll;
+  }else $('inspector').innerHTML=s;
+}
+function renderScene(){
+  const r=currentRound(),m=r[state.axis],positions=displayPositions(),pins=Object.fromEntries(pinsAt(positions).map(p=>[p.id,p]));
+  const height=Math.max(340,Math.min(525,$('scene').clientHeight/Math.max(1,$('scene').clientWidth)*840));
+  const top=50,bottom=height-65,coreHeight=bottom-top;
+  $('scene').setAttribute('viewBox','0 0 840 '+height);
+  const sx=x=>76+x/12000*690,sy=y=>bottom-y/8000*coreHeight;
+  const line=(a,b,attrs)=>'<line x1="'+sx(a.x)+'" y1="'+sy(a.y)+'" x2="'+sx(b.x)+'" y2="'+sy(b.y)+'" '+attrs+'/>';
+  let s='<title id="scene-title">'+STEP_NAMES[state.step]+' · '+state.axis.toUpperCase()+' 方向</title><desc id="scene-desc">三个可移动实例 A、B、C，固定 IO L、R。橙色圆点为 pin。所有位置由示例模型计算，单位 DBU。</desc>';
+  s+='<defs><pattern id="grid" width="28.75" height="'+(coreHeight/16)+'" patternUnits="userSpaceOnUse"><path d="M 28.75 0 L 0 0 0 '+(coreHeight/16)+'" fill="none" stroke="#e9ece4" stroke-width=".7"/></pattern><marker id="arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6" fill="#738f84"/></marker></defs>';
+  s+='<rect x="76" y="'+top+'" width="690" height="'+coreHeight+'" fill="url(#grid)" stroke="#b6c2b7"/>';
+  s+='<text x="76" y="28" fill="#66757a" font-size="11">CORE / 12,000 × 8,000 DBU</text><text x="766" y="28" text-anchor="end" fill="#66757a" font-size="10">'+(state.step===7?'OUTER ITERATION '+r.iter:'FIRST OUTER ITERATION')+'</text>';
+  [0,3000,6000,9000,12000].forEach(x=>{s+='<text x="'+sx(x)+'" y="'+(bottom+25)+'" text-anchor="middle" font-size="10" fill="#7b8982">'+fmt(x)+'</text>';});
+  [0,2000,4000,6000,8000].forEach(y=>{s+='<text x="62" y="'+(sy(y)+4)+'" text-anchor="end" font-size="10" fill="#7b8982">'+fmt(y)+'</text>';});
+  s+='<text x="796" y="'+(bottom+25)+'" fill="#66757a" font-size="12">x</text><text x="57" y="40" fill="#66757a" font-size="12">y</text>';
+  if(state.step<=1){
+    NETS.forEach(n=>{
+      const pp=n.pins.map(id=>pins[id]),hub={x:pp.reduce((s,p)=>s+p.x,0)/pp.length,y:pp.reduce((s,p)=>s+p.y,0)/pp.length};
+      pp.forEach(p=>{s+=line(p,hub,'stroke="'+n.color+'" stroke-width="1.6" opacity=".65"');});
+      s+='<circle cx="'+sx(hub.x)+'" cy="'+sy(hub.y)+'" r="4" fill="'+n.color+'"/><text x="'+(sx(hub.x)+8)+'" y="'+(sy(hub.y)-7)+'" font-size="12" fill="'+n.color+'" font-weight="700">'+n.id+'</text>';
+    });
+  }
+  if(state.step===2){
+    const selected=NETS[state.net].pins.map(id=>pins[id]),minx=Math.min(...selected.map(p=>p.x)),maxx=Math.max(...selected.map(p=>p.x)),miny=Math.min(...selected.map(p=>p.y)),maxy=Math.max(...selected.map(p=>p.y));
+    s+='<rect x="'+sx(minx)+'" y="'+sy(maxy)+'" width="'+(sx(maxx)-sx(minx))+'" height="'+(sy(miny)-sy(maxy))+'" fill="#cf582d" fill-opacity=".035" stroke="#cf582d" stroke-dasharray="6 5"/>';
+    [m.bounds[state.net].min,m.bounds[state.net].max].forEach((id,i)=>{
+      const p=pins[id];
+      s+=state.axis==='x'?line({x:p.x,y:0},{x:p.x,y:8000},'stroke="#cf582d" stroke-dasharray="3 5" opacity=".55"'):line({x:0,y:p.y},{x:12000,y:p.y},'stroke="#cf582d" stroke-dasharray="3 5" opacity=".55"');
+      s+='<text x="'+(sx(p.x)+(p.x>10000?-12:12))+'" y="'+(sy(p.y)+(i?-27:29))+'" text-anchor="'+(p.x>10000?'end':'start')+'" font-size="11" font-weight="700" fill="#cf582d">'+(i?'MAX ':'MIN ')+state.axis.toUpperCase()+' · '+id+'</text>';
+    });
+  }
+  if(state.step>=3){
+    const edges=state.step===3?m.all.filter(e=>e.net===state.net):state.step===4?m.edges.slice(0,state.assembly):m.edges;
+    const active=state.step===4?m.edges[Math.min(state.assembly,m.edges.length)-1]?.key:state.edge||(state.step===3?edges.find(e=>e.accepted)?.key:null);
+    edges.forEach(e=>{
+      const selected=e.key===active,color=e.accepted?NETS[e.net].color:'#aeb8b0',a=pins[e.a.id],b=pins[e.b.id];
+      s+=line(a,b,'class="edge" data-edge="'+e.key+'" stroke="'+color+'" stroke-width="'+(selected?4:2)+'" opacity="'+(selected?1:(e.accepted ? .63 : .5))+'"'+(e.accepted?'':' stroke-dasharray="5 6"'));
+      if(selected)s+='<text x="'+((sx(a.x)+sx(b.x))/2+6)+'" y="'+((sy(a.y)+sy(b.y))/2-9)+'" fill="'+color+'" stroke="#fffefa" stroke-width="4" paint-order="stroke" font-size="11" font-weight="700">'+e.a.id+'–'+e.b.id+' · '+fmt(e.w,5)+'</text>';
+    });
+  }
+  if(state.step>=5){
+    r.before.forEach((c,i)=>{
+      s+='<rect x="'+(sx(c.x)-24)+'" y="'+(sy(c.y)-16)+'" width="48" height="32" rx="3" fill="none" stroke="#8ba395" stroke-dasharray="4 4"/>';
+      if(Math.hypot(positions[i].x-c.x,positions[i].y-c.y)>100)s+=line(c,positions[i],'stroke="#738f84" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arrow)"');
+    });
+  }
+  positions.forEach((c,i)=>{
+    const p=pins[c.id],x=sx(c.x),y=sy(c.y),crowded=positions.some((o,j)=>i!==j&&Math.hypot(o.x-c.x,o.y-c.y)<1100);
+    s+='<rect x="'+(x-26)+'" y="'+(y-18)+'" width="52" height="36" rx="4" fill="#e2f0ed" stroke="#167d83" stroke-width="1.4" fill-opacity=".88"/>';
+    s+='<path d="M'+(x-4)+' '+y+'h8 M'+x+' '+(y-4)+'v8" stroke="#167d83" stroke-width="1.2"/>';
+    s+=line(c,p,'stroke="#cf582d" stroke-width="1"');
+    s+='<circle cx="'+sx(p.x)+'" cy="'+sy(p.y)+'" r="4" fill="#fffefa" stroke="#cf582d" stroke-width="2"/>';
+    if(crowded){
+      const labelX=600+i*65,labelY=105+i*37;
+      s+='<path d="M'+x+' '+y+'L'+(labelX-12)+' '+labelY+'" stroke="#167d83" stroke-width=".8" opacity=".65"/><text x="'+labelX+'" y="'+labelY+'" fill="#167d83" font-size="15" font-weight="700">'+c.id+'</text>';
+    }else s+='<text x="'+(x-32)+'" y="'+(y-24)+'" fill="#167d83" font-size="15" font-weight="700">'+c.id+'</text>';
+  });
+  FIXED.forEach(p=>{
+    const x=sx(p.x),y=sy(p.y);
+    s+='<path d="M'+x+' '+(y-8)+'L'+(x+8)+' '+y+'L'+x+' '+(y+8)+'L'+(x-8)+' '+y+'Z" fill="#192d34"/>';
+    s+='<text x="'+(x+(p.id==='L'?14:-14))+'" y="'+(y+4)+'" text-anchor="'+(p.id==='L'?'start':'end')+'" font-size="13" fill="#192d34" font-weight="700">'+p.id+' · FIXED</text>';
+  });
+  s+='<text x="76" y="'+(height-13)+'" fill="#89948c" font-size="10">实例外框仅用于示意；中心、pin 坐标及连接按各轴 DBU 比例绘制。</text>';
+  $('scene').innerHTML=s;
+  const notes=[
+    '网表连通性示意：细线连接 net 汇合点，此处尚未生成 B2B 边。',
+    '初值来自实例中心；pin = 中心 + 偏移，固定 IO 不参与未知量索引。',
+    '橙色虚框为所选 net 的 pin 包围盒；虚线标出当前方向的 min / max。',
+    '实线：保留的 B2B 边。灰色虚线：两个端点都不是本方向极值。',
+    '当前显示已累加的边；加粗边对应最近加入的 triplet 与右端项贡献。',
+    '虚框为求解前位置；箭头指向所选方向的内层解，另一方向尚未应用。',
+    '显示第一轮 X / Y 坐标同时写回后的结果；虚框保留更新前位置。',
+    '显示所选外层轮次的写回位置；连边拓扑来自该轮求解前的 B2B 模型。'
+  ];
+  $('scene-note').textContent=notes[state.step];
+  $('edge-legend').textContent=state.step<=1?'彩线：net 关系':state.step===2?'橙线：极值边界':'彩线：B2B 连接';
+  $('metric-hpwl').textContent=fmt(hpwl(positions));
+  $('metric-middle-label').textContent=state.step>=3?'本轮 B2B 边数 · '+state.axis.toUpperCase():'实例 / 固定端';
+  $('metric-middle').textContent=state.step>=3?m.edges.length:'3 / 2';
+  $('metric-last-label').textContent=state.step===7?'外层轮次':'当前方向';
+  $('metric-last').textContent=state.step===7?r.iter+' / '+rounds.length:state.axis.toUpperCase();
+  $('scene-label').textContent=state.step===7?'REWEIGHT / ITERATION '+r.iter:state.step===4?'ASSEMBLY / A'+state.axis+' · '+state.axis+' = b'+state.axis:'EXAMPLE / FLOORPLAN';
+}
+function render(){
+  const [eye,title,subtitle]=TITLES[state.step];
+  $('eyebrow').textContent=eye;$('title').textContent=title;$('subtitle').textContent=subtitle;
+  $('page-number').textContent=String(state.step+1).padStart(2,'0');
+  $('steps').innerHTML=STEP_NAMES.map((n,i)=>'<button class="step '+(i===state.step?'active':i<state.step?'done':'')+'" data-step="'+i+'"'+(i===state.step?' aria-current="step"':'')+'><span>'+String(i+1).padStart(2,'0')+'</span>'+n+'</button>').join('');
+  document.querySelectorAll('[data-axis]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.axis===state.axis)));
+  $('previous').disabled=state.step===0;$('next').disabled=state.step===7;
+  $('progress').style.width=((state.step+1)/8*100)+'%';
+  document.querySelector('[role="progressbar"]').setAttribute('aria-valuenow',state.step+1);
+  renderInspector();renderScene();
+}
+function go(step){
+  const next=Math.max(0,Math.min(7,step));
+  if(next!==state.step){state.step=next;state.edge=null;state.inner=0;state.assembly=0;if(next===7)state.round=0;}
+  render();$('inspector').scrollTop=0;history.replaceState(null,'','#step-'+(state.step+1));
+  if(window.matchMedia('(max-width:780px)').matches)window.scrollTo({top:0,behavior:'auto'});
+}
+function stopPlayback(){
+  if(playback)clearInterval(playback);playback=null;
+  $('autoplay').textContent='自动播放';$('autoplay').setAttribute('aria-pressed','false');
+}
+function togglePlayback(){
+  if(playback){stopPlayback();return;}
+  if(state.step===7)go(0);
+  $('autoplay').textContent='暂停播放';$('autoplay').setAttribute('aria-pressed','true');
+  playback=setInterval(()=>{
+    if(state.step===4&&state.assembly<currentRound()[state.axis].edges.length){state.assembly++;renderInspector();renderScene();}
+    else if(state.step===5&&state.inner<currentRound()['s'+state.axis].history.length-1){state.inner++;renderInspector();renderScene();}
+    else if(state.step===7&&state.round<rounds.length-1){state.round++;renderInspector();renderScene();}
+    else if(state.step===7)stopPlayback();
+    else go(state.step+1);
+  },6000);
+}
+async function fullscreen(){
+  try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}
+  catch{$('status').textContent='浏览器未允许全屏，可使用浏览器的全屏功能。';}
+}
+$('previous').addEventListener('click',()=>{stopPlayback();go(state.step-1);});
+$('next').addEventListener('click',()=>{stopPlayback();go(state.step+1);});
+$('autoplay').addEventListener('click',togglePlayback);
+$('fullscreen').addEventListener('click',fullscreen);
+document.addEventListener('fullscreenchange',()=>{$('fullscreen').textContent=document.fullscreenElement?'退出全屏 ⤡':'全屏 ⤢';});
+function resetExample(step=0){
+  stopPlayback();Object.assign(state,{step:0,axis:'x',mode:'placed',offsets:true,minDiff:1500,net:0,edge:null,assembly:0,inner:0,round:0});
+  $('start-mode').value='placed';$('offsets').checked=true;$('status').textContent='';recompute();go(step);
+}
+$('reset').addEventListener('click',()=>resetExample());
+$('matrix-example').addEventListener('click',()=>resetExample(4));
+document.addEventListener('click',event=>{
+  const step=event.target.closest('[data-step]'),axis=event.target.closest('[data-axis]'),edge=event.target.closest('[data-edge]'),assembly=event.target.closest('[data-assemble]');
+  if(step){stopPlayback();go(Number(step.dataset.step));}
+  if(axis){state.axis=axis.dataset.axis;state.edge=null;state.inner=0;state.assembly=Math.min(state.assembly,currentRound()[state.axis].edges.length);render();}
+  if(edge&&state.step===3){state.edge=edge.dataset.edge;renderInspector();renderScene();}
+  if(assembly){state.assembly+=Number(assembly.dataset.assemble);renderInspector();renderScene();}
+  const ledgerEdge=event.target.closest('[data-assembly-edge]');
+  if(ledgerEdge){
+    state.assembly=Number(ledgerEdge.dataset.assemblyEdge)+1;
+    const scroll=$('inspector').scrollTop;renderInspector();renderScene();
+    $('inspector').querySelector('.assembly-ledger').open=true;$('inspector').scrollTop=scroll;
+  }
+  if(event.target.id==='all-edges'){state.assembly=currentRound()[state.axis].edges.length;renderInspector();renderScene();}
+  if(event.target.id==='solve-end'){state.inner=currentRound()['s'+state.axis].history.length-1;renderInspector();renderScene();}
+});
+document.addEventListener('input',event=>{
+  const id=event.target.id;
+  if(id==='assembly-range')state.assembly=Number(event.target.value);
+  else if(id==='inner-range')state.inner=Number(event.target.value);
+  else if(id==='round-range')state.round=Number(event.target.value);
+  else if(id==='min-diff'){state.minDiff=Number(event.target.value);recompute();}
+  else return;
+  renderInspector(id);renderScene();
+});
+document.addEventListener('change',event=>{
+  if(event.target.id==='net-select'){state.net=Number(event.target.value);state.edge=null;renderInspector();renderScene();}
+  if(event.target.id==='start-mode'||event.target.id==='offsets'){
+    state.mode=$('start-mode').value;state.offsets=$('offsets').checked;state.assembly=0;state.edge=null;recompute();render();
+  }
+});
+document.addEventListener('keydown',event=>{
+  if(event.target.closest('input,select,textarea,button,a')||event.altKey||event.ctrlKey||event.metaKey)return;
+  if(event.key==='ArrowRight'||event.key==='PageDown'){event.preventDefault();stopPlayback();go(state.step+1);}
+  if(event.key==='ArrowLeft'||event.key==='PageUp'){event.preventDefault();stopPlayback();go(state.step-1);}
+  if(event.key==='Home'){event.preventDefault();stopPlayback();go(0);}
+  if(event.key==='End'){event.preventDefault();stopPlayback();go(7);}
+  if(event.code==='Space'){event.preventDefault();togglePlayback();}
+  if(event.key.toLowerCase()==='f')fullscreen();
+});
+window.addEventListener('hashchange',()=>{const n=Number(location.hash.replace('#step-',''));if(n>=1&&n<=8){stopPlayback();state.step=n-1;render();}});
+let resizeFrame=0;
+window.addEventListener('resize',()=>{cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(renderScene);});
+recompute();
+const requested=Number(location.hash.replace('#step-',''));
+if(requested>=1&&requested<=8)state.step=requested-1;
+render();
+</script>
+</body>
+</html>
