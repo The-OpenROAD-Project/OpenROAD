@@ -439,6 +439,11 @@ class FlexDRWorker
   bool isInExtBox(const frBlockObject* obj) const;
   // True if the worker owns a marker with this box on this layer.
   bool isInDrcBox(const frMarker& marker) const;
+  // True if the marker or one of its source shapes touches the route box,
+  // that is if rerouting this worker's nets can change it.
+  bool isFixableMarker(const frMarker& marker) const;
+  // The number of markers that isFixableMarker accepts.
+  int countFixableMarkers(const std::vector<frMarker>& markers) const;
   bool isInitDR() const { return (drIter_ == 0); }
   int getDRIter() const { return drIter_; }
   int getMazeEndIter() const { return mazeEndIter_; }
@@ -467,7 +472,8 @@ class FlexDRWorker
   FlexDRWorkerRegionQuery& getWorkerRegionQuery() { return rq_; }
   int getInitNumMarkers() const { return initNumMarkers_; }
   int getNumMarkers() const { return markers_.size(); }
-  int getBestNumMarkers() const { return bestMarkers_.size(); }
+  // The number of best markers the worker can fix.
+  int getBestNumMarkers() const;
   FlexGCWorker* getGCWorker() { return gcWorker_.get(); }
   const FlexDRViaData* getViaData() const { return via_data_; }
   const FlexGridGraph& getGridGraph() const { return gridGraph_; }
