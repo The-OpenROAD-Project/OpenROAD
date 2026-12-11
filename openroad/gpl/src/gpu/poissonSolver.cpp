@@ -64,25 +64,26 @@ PoissonSolver::PoissonSolver(int binCntX,
   initBackend();
 }
 
-KOKKOS_FUNCTION void divideByWSquare(const int wID,
-                                     const int hID,
+KOKKOS_FUNCTION void divideByWSquare(const int xID,
+                                     const int yID,
                                      const int binCntX,
                                      const int binCntY,
                                      const float binSizeX,
                                      const float binSizeY,
                                      Kokkos::View<float*> input)
 {
-  if (wID < binCntX && hID < binCntY) {
-    int binID = wID + hID * binCntX;
+  if (xID < binCntX && yID < binCntY) {
+    const int binID = xID * binCntY + yID;
 
-    if (hID == 0 && wID == 0) {
+    if (xID == 0 && yID == 0) {
       input[binID] = 0.0;
     } else {
-      float denom1 = (2.0 * float(FFT_PI) * wID) / binCntX;
-      float denom2
-          = (2.0 * float(FFT_PI) * hID) / binCntY * binSizeX / binSizeY;
+      // Wave numbers normalized by the X bin size, as in CpuFftBackend.
+      const float wx = (2.0 * float(FFT_PI) * xID) / binCntX;
+      const float wy
+          = (2.0 * float(FFT_PI) * yID) / binCntY * binSizeX / binSizeY;
 
-      input[binID] /= (denom1 * denom1 + denom2 * denom2);
+      input[binID] /= (wx * wx + wy * wy);
     }
   }
 }
@@ -95,9 +96,12 @@ void PoissonSolver::launchDivideByWSquare()
   const auto binSizeY = binSizeY_;
   auto d_auv = d_auv_;
   Kokkos::parallel_for(
-      Kokkos::MDRangePolicy<Kokkos::Rank<2>>({0, 0}, {binCntX_, binCntY_}),
-      KOKKOS_LAMBDA(const int wID, const int hID) {
-        divideByWSquare(wID, hID, binCntX, binCntY, binSizeX, binSizeY, d_auv);
+      // Iterate::Right makes y, the contiguous index, the fastest.
+      Kokkos::MDRangePolicy<
+          Kokkos::Rank<2, Kokkos::Iterate::Right, Kokkos::Iterate::Right>>(
+          {0, 0}, {binCntX_, binCntY_}),
+      KOKKOS_LAMBDA(const int xID, const int yID) {
+        divideByWSquare(xID, yID, binCntX, binCntY, binSizeX, binSizeY, d_auv);
       });
 }
 
@@ -105,8 +109,8 @@ void PoissonSolver::solvePoissonPotential(Kokkos::View<float*> binDensity,
                                           Kokkos::View<float*> potential)
 {
   // Step #1. Compute Coefficient (a_uv)
-  dct_2d_fft(binCntY_,
-             binCntX_,
+  dct_2d_fft(binCntX_,
+             binCntY_,
              d_expkM_,
              d_expkN_,
              binDensity,
@@ -114,12 +118,12 @@ void PoissonSolver::solvePoissonPotential(Kokkos::View<float*> binDensity,
              d_workSpaceComplex_,
              d_auv_);
 
-  // Step #2. Divide by (w_u^2 + w_v^2)
+  // Step #2. Divide by (wx^2 + wy^2)
   launchDivideByWSquare();
 
   // Step #3. Compute Potential
-  idct_2d_fft(binCntY_,
-              binCntX_,
+  idct_2d_fft(binCntX_,
+              binCntY_,
               d_expkMForInverse_,
               d_expkNForInverse_,
               d_expkMN1_,
@@ -136,8 +140,8 @@ void PoissonSolver::solvePoisson(Kokkos::View<float*> binDensity,
                                  Kokkos::View<float*> electroForceY)
 {
   // Step #1. Compute Coefficient (a_uv)
-  dct_2d_fft(binCntY_,
-             binCntX_,
+  dct_2d_fft(binCntX_,
+             binCntY_,
              d_expkM_,
              d_expkN_,
              binDensity,
@@ -145,12 +149,12 @@ void PoissonSolver::solvePoisson(Kokkos::View<float*> binDensity,
              d_workSpaceComplex_,
              d_auv_);
 
-  // Step #2. Divide by (w_u^2 + w_v^2)
+  // Step #2. Divide by (wx^2 + wy^2)
   launchDivideByWSquare();
 
   // Step #3. Compute Potential
-  idct_2d_fft(binCntY_,
-              binCntX_,
+  idct_2d_fft(binCntX_,
+              binCntY_,
               d_expkMForInverse_,
               d_expkNForInverse_,
               d_expkMN1_,
@@ -168,8 +172,8 @@ void PoissonSolver::solvePoissonField(Kokkos::View<float*> binDensity,
                                       Kokkos::View<float*> electroForceY)
 {
   // Steps #1-#2 of solvePoisson; the potential IDCT (step #3) is skipped.
-  dct_2d_fft(binCntY_,
-             binCntX_,
+  dct_2d_fft(binCntX_,
+             binCntY_,
              d_expkM_,
              d_expkN_,
              binDensity,
@@ -185,7 +189,7 @@ void PoissonSolver::solvePoissonField(Kokkos::View<float*> binDensity,
 void PoissonSolver::solveFieldFromAuv(Kokkos::View<float*> electroForceX,
                                       Kokkos::View<float*> electroForceY)
 {
-  // Step #4. Multiply w_u , w_v
+  // Step #4. Multiply wx, wy
   const auto binCntX = binCntX_;
   const auto binCntY = binCntY_;
   const auto binSizeX = binSizeX_;
@@ -193,20 +197,25 @@ void PoissonSolver::solveFieldFromAuv(Kokkos::View<float*> electroForceX,
   auto d_auv = d_auv_;
   auto d_inputForX = d_inputForX_, d_inputForY = d_inputForY_;
   Kokkos::parallel_for(
-      Kokkos::MDRangePolicy<Kokkos::Rank<2>>({0, 0}, {binCntX_, binCntY_}),
-      KOKKOS_LAMBDA(const int wID, const int hID) {
-        int binID = wID + hID * binCntX;
+      // Iterate::Right makes y, the contiguous index, the fastest.
+      Kokkos::MDRangePolicy<
+          Kokkos::Rank<2, Kokkos::Iterate::Right, Kokkos::Iterate::Right>>(
+          {0, 0}, {binCntX_, binCntY_}),
+      KOKKOS_LAMBDA(const int xID, const int yID) {
+        const int binID = xID * binCntY + yID;
 
-        float w_u = (2.0 * float(FFT_PI) * wID) / binCntX;
-        float w_v = (2.0 * float(FFT_PI) * hID) / binCntY * binSizeX / binSizeY;
+        // Same normalization as divideByWSquare.
+        const float wx = (2.0 * float(FFT_PI) * xID) / binCntX;
+        const float wy
+            = (2.0 * float(FFT_PI) * yID) / binCntY * binSizeX / binSizeY;
 
-        d_inputForX[binID] = w_u * d_auv[binID];
-        d_inputForY[binID] = w_v * d_auv[binID];
+        d_inputForX[binID] = wx * d_auv[binID];
+        d_inputForY[binID] = wy * d_auv[binID];
       });
 
   // Step #5. Compute ElectroForceX
-  idxst_idct(binCntY_,
-             binCntX_,
+  idct_idxst(binCntX_,
+             binCntY_,
              d_expkMForInverse_,
              d_expkNForInverse_,
              d_expkMN1_,
@@ -219,8 +228,8 @@ void PoissonSolver::solveFieldFromAuv(Kokkos::View<float*> electroForceX,
              electroForceX);
 
   // Step #6. Compute ElectroForceY
-  idct_idxst(binCntY_,
-             binCntX_,
+  idxst_idct(binCntX_,
+             binCntY_,
              d_expkMForInverse_,
              d_expkNForInverse_,
              d_expkMN1_,
@@ -235,6 +244,10 @@ void PoissonSolver::solveFieldFromAuv(Kokkos::View<float*> electroForceX,
 
 void PoissonSolver::initBackend()
 {
+  // The DCT kernels take M rows (gpl x) by N contiguous columns (gpl y).
+  const int M = binCntX_;
+  const int N = binCntY_;
+
   d_auv_ = Kokkos::View<float*>("d_auv", binCntX_ * binCntY_);
 
   d_workSpaceReal1_
@@ -245,18 +258,18 @@ void PoissonSolver::initBackend()
       = Kokkos::View<float*>("d_workSpaceReal3", binCntX_ * binCntY_);
 
   d_workSpaceComplex_ = Kokkos::View<Kokkos::complex<float>*>(
-      "d_workSpaceComplex", (binCntX_ / 2 + 1) * binCntY_);
+      "d_workSpaceComplex", (N / 2 + 1) * M);
 
   // expk
   // For DCT2D
-  d_expkM_ = Kokkos::View<Kokkos::complex<float>*>("d_expkM", binCntY_ / 2 + 1);
-  d_expkN_ = Kokkos::View<Kokkos::complex<float>*>("d_expkN", binCntX_ / 2 + 1);
+  d_expkM_ = Kokkos::View<Kokkos::complex<float>*>("d_expkM", M / 2 + 1);
+  d_expkN_ = Kokkos::View<Kokkos::complex<float>*>("d_expkN", N / 2 + 1);
 
   // For IDCT2D & IDXST_IDCT & IDCT_IDXST
   d_expkMForInverse_
-      = Kokkos::View<Kokkos::complex<float>*>("d_expkMForInverse", binCntY_);
-  d_expkNForInverse_ = Kokkos::View<Kokkos::complex<float>*>(
-      "d_expkNForInverse", binCntX_ / 2 + 1);
+      = Kokkos::View<Kokkos::complex<float>*>("d_expkMForInverse", M);
+  d_expkNForInverse_
+      = Kokkos::View<Kokkos::complex<float>*>("d_expkNForInverse", N / 2 + 1);
 
   d_expkMN1_ = Kokkos::View<Kokkos::complex<float>*>(
       "d_expkMN1", 2 * std::max(binCntX_, binCntY_));
@@ -267,7 +280,6 @@ void PoissonSolver::initBackend()
   d_inputForX_ = Kokkos::View<float*>("d_inputForX", binCntX_ * binCntY_);
   d_inputForY_ = Kokkos::View<float*>("d_inputForY", binCntX_ * binCntY_);
 
-  auto M = binCntY_, N = binCntX_;
   auto expkM = d_expkM_, expkN = d_expkN_;
   Kokkos::parallel_for(
       std::max(binCntX_, binCntY_), KOKKOS_LAMBDA(const int tID) {

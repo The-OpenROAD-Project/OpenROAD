@@ -1722,7 +1722,7 @@ void FlexGCWorker::Impl::checkMetalShape_minArea(gcPin* pin,
   gtl::rectangle_data<frCoord> bbox;
   gtl::extents(bbox, *pin->getPolygon());
   odb::Rect bbox2(gtl::xl(bbox), gtl::yl(bbox), gtl::xh(bbox), gtl::yh(bbox));
-  if (!drcBox_.contains(bbox2)) {
+  if (!getDrcBox(layerNum).contains(bbox2)) {
     return;
   }
   for (auto& edges : pin->getPolygonEdges()) {
@@ -2202,7 +2202,7 @@ void FlexGCWorker::Impl::checkMetalShape_lef58Area(gcPin* pin,
   gtl::extents(bbox, *pin->getPolygon());
   const odb::Rect bbox2(
       gtl::xl(bbox), gtl::yl(bbox), gtl::xh(bbox), gtl::yh(bbox));
-  if (!drcBox_.contains(bbox2)) {
+  if (!getDrcBox(layer_idx).contains(bbox2)) {
     return;
   }
   // Do not patch or mark shapes containing fixed geometry (e.g. a library pin
@@ -2973,6 +2973,11 @@ bool FlexGCWorker::Impl::checkLef58CutSpacing_spc_hasAdjCuts(
   box_t queryBox;
   myBloat(*rect, cutWithinSquare, queryBox);
   cutWithinSquare *= cutWithinSquare;
+  frSquaredDistance cutWithin1Square = 0;
+  if (con->hasTwoCutWithin()) {
+    cutWithin1Square = con->getCutWithin1();
+    cutWithin1Square *= cutWithin1Square;
+  }
   auto& workerRegionQuery = getWorkerRegionQuery();
   std::vector<rq_box_value_t<gcRect*>> result;
   workerRegionQuery.queryMaxRectangle(queryBox, layerNum, result);
@@ -2990,6 +2995,10 @@ bool FlexGCWorker::Impl::checkLef58CutSpacing_spc_hasAdjCuts(
       distSquare = gtl::square_euclidean_distance(*rect, *ptr);
     }
     if (distSquare >= cutWithinSquare) {
+      continue;
+    }
+    if (con->hasTwoCutWithin() && ptr != rect
+        && distSquare < cutWithin1Square) {
       continue;
     }
 
@@ -3035,6 +3044,11 @@ bool FlexGCWorker::Impl::checkLef58CutSpacing_spc_hasTwoCuts_helper(
   box_t queryBox;
   myBloat(*rect, cutWithinSquare, queryBox);
   cutWithinSquare *= cutWithinSquare;
+  frSquaredDistance cutWithin1Square = 0;
+  if (con->hasTwoCutWithin()) {
+    cutWithin1Square = con->getCutWithin1();
+    cutWithin1Square *= cutWithin1Square;
+  }
   auto& workerRegionQuery = getWorkerRegionQuery();
   std::vector<rq_box_value_t<gcRect*>> result;
   workerRegionQuery.queryMaxRectangle(queryBox, layerNum, result);
@@ -3052,6 +3066,10 @@ bool FlexGCWorker::Impl::checkLef58CutSpacing_spc_hasTwoCuts_helper(
       distSquare = gtl::square_euclidean_distance(*rect, *ptr);
     }
     if (distSquare >= cutWithinSquare) {
+      continue;
+    }
+    if (con->hasTwoCutWithin() && ptr != rect
+        && distSquare < cutWithin1Square) {
       continue;
     }
 

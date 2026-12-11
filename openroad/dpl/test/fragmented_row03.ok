@@ -27,7 +27,7 @@ Iteration | Violations |    Cells |    Sites
         3 |          8 |         1 |         7
 [WARNING DPL-0700] Negotiation phase 1: violations stuck at 8 for 3 consecutive iterations. Using diamond search for 1 remaining illegal cells.
 diamond recovery: recovered 0/1 stuck cells.
-[INFO DPL-0705] Negotiation left 1 cells to the diamond search; still illegal when it reached them: 1; placed: 0.
+[INFO DPL-0706] Negotiation left 1 cells to the diamond search; still illegal when it reached them: 1; placed: 0.
   No free run of their width anywhere in the window around them: 1. The area is full; give it room (fewer cells there, a lower placement density, pins spread wider) rather than a wider window.
   No free site within the maximum displacement, +/-500 sites and +/-100 rows (-max_displacement): 1.
 Negotiation phase 2: isolation point active, 1000 iterations.
@@ -35,23 +35,13 @@ Negotiation phase 2: isolation point active, 1000 iterations.
       403 |          8 |         1 |         7
 [WARNING DPL-0700] Negotiation phase 2: violations stuck at 8 for 3 consecutive iterations. Using diamond search for 1 remaining illegal cells.
 diamond recovery: recovered 0/1 stuck cells.
-[INFO DPL-0705] Negotiation left 1 cells to the diamond search; still illegal when it reached them: 1; placed: 0.
+[INFO DPL-0706] Negotiation left 1 cells to the diamond search; still illegal when it reached them: 1; placed: 0.
   No free run of their width anywhere in the window around them: 1. The area is full; give it room (fewer cells there, a lower placement density, pins spread wider) rather than a wider window.
   No free site within the maximum displacement, +/-500 sites and +/-100 rows (-max_displacement): 1.
-[WARNING DPL-0701] NegotiationLegalizer did not fully converge. Violations remain: 1
+[INFO DPL-0705] NegotiationLegalizer did not fully converge. Violations remain: 1
   _277_ (BUF_X4) at dbu (31420, 28000)
-Detailed Placement Analysis
----------------------------------
-legalizer            negotiation
-total moves                   8
-total displacement          0.1 u
-average displacement        0.1 u
-max displacement            0.1 u
-original HPWL              61.5 u
-legalized HPWL             61.7 u
-delta HPWL                    0 %
-
-
+[ERROR DPL-0701] Detailed placement failed: 1 instances remain illegal.
+DPL-0701
 [WARNING DPL-0004] Placed in rows check failed (1).
  _277_
 [ERROR DPL-0033] detailed placement checks failed during check placement.
