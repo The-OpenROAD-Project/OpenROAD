@@ -9,7 +9,7 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_python//python:defs.bzl", "py_library")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("//bazel:python_wrap_cc.bzl", "PYTHON_EXTENSION_LINKOPTS", "python_wrap_cc", "python_wrap_library")
+load("//bazel:python_wrap_cc.bzl", "PYTHON_EXTENSION_LINKER_INPUTS", "PYTHON_EXTENSION_LINKOPTS", "python_wrap_cc", "python_wrap_library")
 load("//bazel:stamped_binary.bzl", "stamped_binary")
 load("//bazel:tcl_encode_or.bzl", "tcl_encode")
 load("//bazel:tcl_wrap_cc.bzl", "tcl_wrap_cc")
@@ -466,6 +466,7 @@ python_wrap_library(
 
 cc_binary(
     name = "_openroad.so",
+    additional_linker_inputs = PYTHON_EXTENSION_LINKER_INPUTS,
     linkopts = PYTHON_EXTENSION_LINKOPTS,
     linkshared = True,
     deps = [

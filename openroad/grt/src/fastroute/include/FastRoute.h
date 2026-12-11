@@ -87,6 +87,14 @@ class MinHeap3D
     pos_.assign(max_nodes, -1);
   }
 
+  // Ensures pos_ can index [0, max_nodes) without shrinking existing storage.
+  void ensureCapacity(size_t max_nodes)
+  {
+    if (pos_.size() < max_nodes) {
+      pos_.resize(max_nodes, -1);
+    }
+  }
+
   // Clears active heap entries; pos_ entries are left as-is because pos_[idx]
   // is only valid for nodes currently in the heap.
   void clear() { entries_.clear(); }
@@ -190,11 +198,18 @@ class MinHeap3D
   std::vector<int> pos_;
 };
 
-// Reusable scratch buffers for 3D maze routing.
+// Reusable scratch buffers for 3D maze routing, sized to the active edge's
+// local routing region [region_x1, region_x2] x [region_y1, region_y2].
 struct Maze3DScratch
 {
+  int region_x1 = 0;
+  int region_x2 = 0;
+  int region_y1 = 0;
+  int region_y2 = 0;
   int region_width = 0;
   int region_area = 0;
+  int num_layers = 0;
+  int big_int = 0;
   std::vector<int> d1;
   std::vector<int> path_len;
   std::vector<int> corr_edge;
@@ -206,10 +221,17 @@ struct Maze3DScratch
   std::vector<bool> visited;
   MinHeap3D src_heap;
 
+  bool inRegion(int x, int y) const
+  {
+    return x >= region_x1 && x <= region_x2 && y >= region_y1 && y <= region_y2;
+  }
+
   int localIndex(int l, int y, int x) const
   {
-    return l * region_area + y * region_width + x;
+    return l * region_area + (y - region_y1) * region_width + (x - region_x1);
   }
+
+  void resetRegion(int x1, int x2, int y1, int y2);
 };
 
 struct CostParams
@@ -661,13 +683,7 @@ class FastRouteCore
                          int n2,
                          bool is_src,
                          Maze3DScratch& scratch);
-  void setupHeap3D(int netID,
-                   int edgeID,
-                   int regionX1,
-                   int regionX2,
-                   int regionY1,
-                   int regionY2,
-                   Maze3DScratch& scratch);
+  void setupHeap3D(int netID, int edgeID, Maze3DScratch& scratch);
   void newUpdateNodeLayers(std::vector<TreeNode>& treenodes,
                            int edgeID,
                            int n1,

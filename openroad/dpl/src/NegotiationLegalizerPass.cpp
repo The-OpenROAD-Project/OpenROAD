@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <ranges>
 #include <string>
 #include <tuple>
@@ -693,12 +694,26 @@ std::pair<int, int> NegotiationLegalizer::findBestLocation(int cell_idx,
     // but a DRC-violating position can still be chosen if nothing
     // better is available (avoids infinite non-convergence).
     if (node != nullptr) {
+      int max_drc = std::numeric_limits<int>::max();
+      if (drc_penalty > 0.0 && best_cost < static_cast<double>(kInfCost)) {
+        for (int k = 1; k <= PlacementDRC::kNumCoreDrcChecks; ++k) {
+          const double bound = cost + drc_penalty * k;
+          if (bound > best_cost || (bound == best_cost && rank >= best_rank)) {
+            max_drc = k;
+            break;
+          }
+        }
+      }
       const int drcCount = drc_engine_->countDRCViolations(
           node,
           GridX{target_x},
           GridY{target_y},
           targetOrient,
-          /* include_fixed_supply_vias */ false);
+          /* include_fixed_supply_vias */ false,
+          max_drc);
+      if (drcCount >= max_drc) {
+        return;
+      }
       cost += drc_penalty * drcCount;
     }
     if (cost < best_cost || (cost == best_cost && rank < best_rank)) {
