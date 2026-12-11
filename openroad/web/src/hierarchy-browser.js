@@ -123,6 +123,10 @@ export class HierarchyBrowser {
         this._updateBtn.disabled = true;
         this._updateBtn.textContent = 'Loading...';
         this._statusLabel.textContent = '';
+        // An empty table says a load is under way, and stops when it ends.
+        if (this._rows.length === 0) {
+            this._render();
+        }
         try {
             const data = await this._app.websocketManager.request({
                 type: 'module_hierarchy',
@@ -143,6 +147,9 @@ export class HierarchyBrowser {
         }
         this._updateBtn.disabled = false;
         this._updateBtn.textContent = 'Update';
+        if (this._rows.length === 0) {
+            this._render();
+        }
     }
 
     // The tree is automatic, so the label is what tells the user which one
@@ -318,10 +325,30 @@ export class HierarchyBrowser {
                            + 'this design has no module hierarchy';
             }
 
-            // Column 0: Instance (with tree indent, color swatch, and arrow)
+            // Column 0: Instance (tree indent, arrow, checkbox, swatch, name)
             const tdInst = document.createElement('td');
             tdInst.style.paddingLeft = (8 + row.depth * 16) + 'px';
             tdInst.style.whiteSpace = 'nowrap';
+            const cell = document.createElement('div');
+            cell.className = 'hierarchy-cell';
+            tdInst.appendChild(cell);
+
+            if (hasChildren) {
+                const arrow = document.createElement('span');
+                arrow.className = 'hierarchy-arrow';
+                arrow.textContent = isCollapsed ? '▶' : '▼';
+                arrow.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    this._toggleNode(row.id);
+                });
+                cell.appendChild(arrow);
+            } else {
+                const spacer = document.createElement('span');
+                spacer.className = 'hierarchy-arrow';
+                spacer.style.visibility = 'hidden';
+                spacer.textContent = '▶';
+                cell.appendChild(spacer);
+            }
 
             // Module color swatch + visibility checkbox
             if (isColorable(kind) && node.odb_id != null) {
@@ -343,36 +370,20 @@ export class HierarchyBrowser {
                         this._checkModel.check(node.id, cb.checked);
                         this._render();
                     });
-                    tdInst.appendChild(cb);
+                    cell.appendChild(cb);
 
                     const swatch = document.createElement('span');
                     swatch.className = 'hierarchy-color-swatch';
                     const [r, g, b] = st.effectiveColor;
                     swatch.style.backgroundColor = `rgb(${r},${g},${b})`;
-                    tdInst.appendChild(swatch);
+                    cell.appendChild(swatch);
                 }
             }
 
-            if (hasChildren) {
-                const arrow = document.createElement('span');
-                arrow.className = 'hierarchy-arrow';
-                arrow.textContent = isCollapsed ? '▶' : '▼';
-                arrow.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    this._toggleNode(row.id);
-                });
-                tdInst.appendChild(arrow);
-            } else {
-                const spacer = document.createElement('span');
-                spacer.className = 'hierarchy-arrow';
-                spacer.style.visibility = 'hidden';
-                spacer.textContent = '▶';
-                tdInst.appendChild(spacer);
-            }
-
             const nameSpan = document.createElement('span');
+            nameSpan.className = 'hierarchy-name cell-text';
             nameSpan.textContent = node.inst_name;
-            tdInst.appendChild(nameSpan);
+            cell.appendChild(nameSpan);
             tr.appendChild(tdInst);
 
             // Columns 1-8
@@ -404,9 +415,13 @@ export class HierarchyBrowser {
             td.colSpan = COLS.length;
             td.style.textAlign = 'center';
             td.style.color = 'var(--fg-secondary)';
-            td.textContent = isStaticMode(this._app) ?
-                'No hierarchy data available' :
-                'Click "Update" to load hierarchy';
+            if (isStaticMode(this._app)) {
+                td.textContent = 'No hierarchy data available';
+            } else if (this._updateBtn.disabled) {
+                td.textContent = 'Loading hierarchy...';
+            } else {
+                td.textContent = 'Click "Update" to load hierarchy';
+            }
             tr.appendChild(td);
             tbody.appendChild(tr);
         }
