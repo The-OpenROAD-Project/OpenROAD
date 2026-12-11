@@ -12,7 +12,6 @@
 #include "MoveCandidate.hh"
 #include "OptimizerTypes.hh"
 #include "db_sta/dbSta.hh"
-#include "odb/db.h"
 #include "odb/geom.h"
 #include "rsz/Resizer.hh"
 #include "sta/Liberty.hh"

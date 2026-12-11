@@ -15,9 +15,11 @@
 #include <utility>
 #include <vector>
 
+#include "fmt/format.h"
 #include "grt/GlobalRouter.h"
 #include "grt/RoutingCongestion.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "rsz/PlacementDensityGrid.hh"
 #include "rsz/Resizer.hh"
@@ -68,9 +70,11 @@ const PlacementDensityGrid* BufferSiteFinder::densityGrid()
     if (const PlacementDensityGrid* grid = resizer_->placementDensityGrid()) {
       return grid;
     }
-  } catch (const std::runtime_error&) {
+  } catch (const std::runtime_error& error) {
     // A routing layer short of tracks, which the GCells are measured from:
     // the siting is advisory, so do without it rather than abort.
+    debugPrint(
+        logger_, RSZ, "pnr_aware", 1, "no density grid: {}", error.what());
   }
   no_density_block_ = block;
   return nullptr;
@@ -136,7 +140,7 @@ const BufferSiteFinder::RowGrid* BufferSiteFinder::rowGrid()
     const int height = bbox.dy();
     row_grid_.row_pitch
         = first ? height : std::min(row_grid_.row_pitch, height);
-    const int width = static_cast<int>(site->getWidth());
+    const int width = site->getWidth();
     // Mixed site widths are rare; the narrowest one is the safe grid to snap
     // to, since every wider row is a multiple of it in practice.
     row_grid_.site_width
@@ -230,7 +234,7 @@ std::vector<BufferSiteFinder::GCell> BufferSiteFinder::gcellsIn(
   }
   for (const grt::RoutingCongestion::GCell& cell :
        congestion->gcellsByCongestion(region, prefer_near)) {
-    gcells.push_back({cell.rect, cell.congestion});
+    gcells.push_back({.rect = cell.rect, .congestion = cell.congestion});
   }
   return gcells;
 }
@@ -250,19 +254,19 @@ void BufferSiteFinder::prepareForPlanning()
 
 BufferSiteFinder::Stats BufferSiteFinder::stats() const
 {
-  const std::lock_guard<std::mutex> lock(stats_mutex_);
+  const std::scoped_lock lock(stats_mutex_);
   return stats_;
 }
 
 void BufferSiteFinder::resetStats()
 {
-  const std::lock_guard<std::mutex> lock(stats_mutex_);
+  const std::scoped_lock lock(stats_mutex_);
   stats_ = Stats();
 }
 
 void BufferSiteFinder::record(const std::function<void(Stats&)>& update)
 {
-  const std::lock_guard<std::mutex> lock(stats_mutex_);
+  const std::scoped_lock lock(stats_mutex_);
   update(stats_);
 }
 
@@ -348,7 +352,7 @@ std::optional<odb::Point> BufferSiteFinder::searchSpot(
           continue;  // walked by an earlier, closer ring
         }
         const int row = static_cast<int>(anchor_row) + dy;
-        if (row < 0 || row >= static_cast<int>(grid->row_y.size())) {
+        if (row < 0 || std::cmp_greater_equal(row, grid->row_y.size())) {
           continue;
         }
         const int x = anchor.x() + (dx * width);
@@ -652,11 +656,13 @@ std::optional<BufferSiteFinder::Candidate> BufferSiteFinder::emptiestGCell(
     if (density + footprintShare(master, cell.rect) > kMaxDensity) {
       continue;
     }
-    Candidate candidate{cell,
-                        cell.rect,
-                        density,
-                        is_home,
-                        odb::manhattanDistance(cell.rect, desired)};
+    Candidate candidate{
+        .gcell = cell,
+        .region = cell.rect,
+        .density = density,
+        .home = is_home,
+        .distance = odb::manhattanDistance(cell.rect, desired),
+    };
     // The home GCell stays a candidate; any other must reach into the box.
     if (box && !is_home) {
       cell.rect.intersection(*box, candidate.region);
