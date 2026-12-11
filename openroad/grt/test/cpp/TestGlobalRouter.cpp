@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "db_sta/dbSta.hh"
+#include "grt/GRoute.h"
 #include "grt/GlobalRouter.h"
 #include "grt/Rudy.h"
 #include "gtest/gtest.h"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
+#include "odb/dbWireCodec.h"
 #include "odb/defin.h"
 #include "tst/IntegratedFixture.h"
 
@@ -369,6 +372,139 @@ TEST_F(GlobalRouterTest, RudyNetsOnTheDieRemainderAndEdgeKeepTheirWire)
     const float hpwl = net_box.dx() + net_box.dy();
     EXPECT_NEAR(wire_area, hpwl * kWireWidth, hpwl * kWireWidth * 1e-4);
   }
+}
+
+// An incremental route that reroutes a net after one of its cells moved, on
+// net48 of gcd, a two-pin net across the die.
+class IncrementalLayerRuleTest : public GlobalRouterTest
+{
+ protected:
+  void SetUp() override
+  {
+    GlobalRouterTest::SetUp();
+    net_ = block_->findNet("net48");
+    ASSERT_NE(net_, nullptr);
+  }
+
+  // Wire length of the net's global route per routing level.
+  std::map<int, int> routeLengths()
+  {
+    std::map<int, int> lengths;
+    for (const GSegment& segment : grt_.getRoutes().at(net_)) {
+      if (!segment.isVia()) {
+        lengths[segment.init_layer] += segment.length();
+      }
+    }
+    return lengths;
+  }
+
+  // Gives the net a detailed wire along its global route, each segment raised
+  // by `raise` levels, or all of it on `level` when that is set.
+  void makeWire(const int raise, const int level = 0)
+  {
+    odb::dbTech* tech = db_->getTech();
+    odb::dbWireEncoder encoder;
+    encoder.begin(odb::dbWire::create(net_));
+    for (const GSegment& segment : grt_.getRoutes().at(net_)) {
+      if (segment.isVia()) {
+        continue;
+      }
+      const int wire_level = level > 0 ? level : segment.init_layer + raise;
+      encoder.newPath(tech->findRoutingLayer(wire_level),
+                      odb::dbWireType::ROUTED);
+      encoder.addPoint(segment.init_x, segment.init_y);
+      encoder.addPoint(segment.final_x, segment.final_y);
+    }
+    encoder.end();
+    net_->setWireType(odb::dbWireType::ROUTED);
+  }
+
+  // Moves a cell of the net two gcells inside an incremental route under
+  // the rule.
+  void moveCell(const IncrementalLayerRule rule)
+  {
+    grt_.setIncrementalLayerRule(rule);
+    grt_.startIncremental();
+    odb::dbInst* inst = (*net_->getITerms().begin())->getInst();
+    const odb::Point location = inst->getLocation();
+    inst->setLocation(location.x() + 2 * grt_.getGridTileSize(), location.y());
+    grt_.endIncremental();
+  }
+
+  odb::dbNet* net_ = nullptr;
+};
+
+// Wire on metal6 (vertical) and metal7 (horizontal), four levels above the
+// global route of a design with free low layers.
+TEST_F(IncrementalLayerRuleTest, StockDropsAReroutedNetBelowItsWire)
+{
+  grt_.globalRoute(true);
+  makeWire(4);
+
+  moveCell(IncrementalLayerRule::kStock);
+
+  EXPECT_LT(routeLengths().begin()->first, 6);
+}
+
+TEST_F(IncrementalLayerRuleTest, KeepHoldsAReroutedNetToTheLayersOfItsWire)
+{
+  grt_.globalRoute(true);
+  ASSERT_EQ(routeLengths().begin()->first, 2);
+  ASSERT_EQ(routeLengths().rbegin()->first, 3);
+  makeWire(4);
+
+  moveCell(IncrementalLayerRule::kKeep);
+
+  const std::map<int, int> lengths = routeLengths();
+  EXPECT_EQ(lengths.begin()->first, 6);
+  EXPECT_EQ(lengths.rbegin()->first, 7);
+  EXPECT_GE(grt_.getLayerBandCounts().kept, 1);
+  EXPECT_EQ(grt_.getLayerBandCounts().outside, 0);
+}
+
+// A non-leaf clock net routes on its clock layers, metal6 and up; with those
+// opened to metal2, a reroute keeps or leaves the layers of that route.
+TEST_F(IncrementalLayerRuleTest, KeepHoldsAReroutedNetToTheLayersOfItsRoute)
+{
+  net_->setSigType(odb::dbSigType::CLOCK);
+  grt_.setMinLayerForClock(6);
+  grt_.globalRoute(true);
+  ASSERT_GE(routeLengths().begin()->first, 6);
+  grt_.setMinLayerForClock(2);
+
+  moveCell(IncrementalLayerRule::kKeep);
+
+  EXPECT_GE(routeLengths().begin()->first, 6);
+  EXPECT_EQ(grt_.getLayerBandCounts().outside, 0);
+}
+
+TEST_F(IncrementalLayerRuleTest, StockDropsAReroutedNetBelowItsRoute)
+{
+  net_->setSigType(odb::dbSigType::CLOCK);
+  grt_.setMinLayerForClock(6);
+  grt_.globalRoute(true);
+  ASSERT_GE(routeLengths().begin()->first, 6);
+  grt_.setMinLayerForClock(2);
+
+  moveCell(IncrementalLayerRule::kStock);
+
+  EXPECT_LT(routeLengths().begin()->first, 6);
+}
+
+// A wire on metal6 alone gives a single-level band, which also takes the
+// horizontal levels on both sides, so the reroute needs no layer outside it.
+TEST_F(IncrementalLayerRuleTest, KeepAddsTheLevelsAroundASingleLevel)
+{
+  grt_.globalRoute(true);
+  makeWire(0, 6);
+
+  moveCell(IncrementalLayerRule::kKeep);
+
+  const std::map<int, int> lengths = routeLengths();
+  EXPECT_GE(lengths.begin()->first, 5);
+  EXPECT_LE(lengths.rbegin()->first, 7);
+  EXPECT_TRUE(lengths.contains(6));
+  EXPECT_EQ(grt_.getLayerBandCounts().outside, 0);
 }
 
 }  // namespace
