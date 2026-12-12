@@ -208,6 +208,27 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "dft_scan_validate_unittest",
+    srcs = [
+        "cpp/TestScanValidate.cpp",
+        "cpp/TestStaticPropagator.cpp",
+    ],
+    data = [":regression_resources"],
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/dft/src/clock_domain",
+        "//openroad/dft/src/validate",
+        "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 man_tcl_check_test(
     name = "dft_man_tcl_check",
     module = "dft",
