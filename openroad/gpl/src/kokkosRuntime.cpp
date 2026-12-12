@@ -4,19 +4,15 @@
 #include "kokkosRuntime.h"
 
 #include <Kokkos_Core.hpp>
+#ifdef KOKKOS_ENABLE_OPENMP
 #include <algorithm>
-#include <cstdlib>
-#include <mutex>
-#include <optional>
+#endif
 
 #ifdef KOKKOS_ENABLE_CUDA
 #include <cuda_runtime.h>
 #endif
 
-#ifdef KOKKOS_ENABLE_OPENMP
-#include <omp.h>
-#endif
-
+#include "utl/KokkosRuntime.h"
 #include "utl/Logger.h"
 
 namespace gpl {
@@ -49,56 +45,20 @@ void checkKokkosDevice(utl::Logger* logger)
 
 }  // namespace
 
-void ensureKokkosInitialized(std::optional<int> num_threads)
-{
-  static std::once_flag once;
-  std::call_once(once, [=] {
-    if (Kokkos::is_initialized()) {
-      return;
-    }
-    Kokkos::InitializationSettings settings;
-    // Keep Kokkos warnings enabled on the GPU build. In particular, Kokkos
-    // reports when the compiled CUDA architecture differs from the selected
-    // device. Compatible architectures can still run, but the mismatch may
-    // reduce performance.
-#ifndef ENABLE_GPU
-    settings.set_disable_warnings(true);
-#endif
-    if (num_threads) {
-      settings.set_num_threads(*num_threads);
-    }
-    Kokkos::initialize(settings);
-    std::atexit([] {
-      if (Kokkos::is_initialized() && !Kokkos::is_finalized()) {
-        Kokkos::finalize();
-      }
-    });
-  });
-}
-
 Kokkos::DefaultHostExecutionSpace hostExecutionSpace(utl::Logger* logger,
                                                      int num_threads)
 {
   checkKokkosDevice(logger);
+  // Initialize the shared Kokkos pool with the process-wide configuration so
+  // gpl's placementThreads() cap does not shrink the pool for other modules.
+  // On OpenMP, the returned instance uses num_threads directly; on
+  // Threads/Serial, Kokkos has only the single fixed host pool.
+  utl::ensureKokkosInitialized();
 #ifdef KOKKOS_ENABLE_OPENMP
-  // Kokkos splits OpenMP work into one chunk per pool rank and assumes the
-  // runtime supplies all of them; OMP_THREAD_LIMIT can cap the team below the
-  // pool size, and the missing ranks' work is then skipped. Never ask for more
-  // threads than OpenMP will provide.
-  num_threads
-      = std::clamp(num_threads,
-                   1,
-                   std::min(omp_get_thread_limit(),
-                            Kokkos::Impl::OpenMPTraits::MAX_THREAD_COUNT));
-#endif
-#ifdef KOKKOS_ENABLE_THREADS
-  num_threads = std::clamp(
-      num_threads, 1, Kokkos::Impl::ThreadsInternal::MAX_THREAD_COUNT);
-#endif
-  ensureKokkosInitialized(num_threads);
-#ifdef KOKKOS_ENABLE_OPENMP
+  num_threads = std::clamp(num_threads, 1, utl::kokkosHostMaxThreads());
   return Kokkos::DefaultHostExecutionSpace(num_threads);
 #else
+  (void) num_threads;
   return Kokkos::DefaultHostExecutionSpace();
 #endif
 }

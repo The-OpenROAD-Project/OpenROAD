@@ -18,7 +18,6 @@
 #include "densityOp.h"
 #include "deviceState.h"
 #include "deviceState_kokkos.h"
-#include "gpuRuntime.h"
 #include "nesterovBase.h"
 #include "point.h"
 #include "regionDensityField.h"
