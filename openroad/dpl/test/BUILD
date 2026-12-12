@@ -400,6 +400,17 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "diamond_search_test",
+    srcs = ["diamond_search_test.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//openroad/dpl:dpl_impl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 man_tcl_check_test(
     name = "dpl_man_tcl_check",
     module = "dpl",
