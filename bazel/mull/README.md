@@ -49,6 +49,7 @@ bazelisk test --config=mull-diff --test_env=MULL_GIT_DIFF_REF=HEAD~1 //openroad/
 | `MULL_ALLOW_SURVIVING=1` | Report surviving mutants without failing the test (enabled by `--config=mull-report`) | `--test_env=MULL_ALLOW_SURVIVING=1` |
 | `MULL_MIN_SCORE=N` | Fail only if mutation score is below `N` (`0`–`100`) | `--test_env=MULL_MIN_SCORE=80` |
 | `MULL_TIMEOUT=MS` | Per-run test timeout in milliseconds (default: `30000`) | `--test_env=MULL_TIMEOUT=60000` |
+| `MULL_WORKERS=N` | Mutants run in parallel per test target (default: `4`). Bazel runs several targets at once, so for a high `N` add `--local_test_jobs=1` to keep the total near the core count. | `--test_env=MULL_WORKERS=32 --local_test_jobs=1` |
 
 ### Viewing the HTML / JSON report
 
