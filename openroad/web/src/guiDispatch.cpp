@@ -1159,8 +1159,13 @@ void Gui::unregisterHeatMap(HeatMapDataSource* heatmap)
     unregisterRenderer(renderer_itr->second.get());
     heat_map_renderers_.erase(renderer_itr);
   }
-  if (auto* backend = activeBackend()) {
+  GuiBackend* backend = activeBackend();
+  if (backend != nullptr) {
     backend->unregisterHeatMap(heatmap);
+  }
+  // The script view shows heat maps too, with or without a Qt window.
+  if (script_view_ != nullptr && script_view_ != backend) {
+    script_view_->unregisterHeatMap(heatmap);
   }
   heat_maps_.erase(heatmap);
 }
@@ -1209,43 +1214,38 @@ void Gui::timingPathsThrough(const std::set<Term>& terms)
 
 void Gui::showWorstTimingPath(bool setup)
 {
-  if (!hasUI()) {
-    return;
+  if (auto* target = viewTarget()) {
+    target->showWorstTimingPath(setup);
   }
-  activeBackend()->showWorstTimingPath(setup);
 }
 
 void Gui::clearTimingPath()
 {
-  if (!hasUI()) {
-    return;
+  if (auto* target = viewTarget()) {
+    target->clearTimingPath();
   }
-  activeBackend()->clearTimingPath();
 }
 
 void Gui::selectMarkers(odb::dbMarkerCategory* markers)
 {
-  if (!hasUI()) {
-    return;
+  if (auto* target = viewTarget()) {
+    target->selectMarkers(markers);
   }
-  activeBackend()->selectMarkers(markers);
 }
 
 void Gui::selectClockviewerClock(const std::string& clock_name,
                                  std::optional<int> depth)
 {
-  if (!hasUI()) {
-    return;
+  if (auto* target = viewTarget()) {
+    target->selectClockviewerClock(clock_name, depth);
   }
-  activeBackend()->selectClockviewerClock(clock_name, depth);
 }
 
 void Gui::showWidget(const std::string& name, bool show)
 {
-  if (!hasUI()) {
-    return;
+  if (auto* target = viewTarget()) {
+    target->showWidget(name, show);
   }
-  activeBackend()->showWidget(name, show);
 }
 
 void Gui::triggerAction(const std::string& name)

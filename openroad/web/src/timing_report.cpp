@@ -9,6 +9,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <ranges>
 #include <set>
 #include <string>
@@ -159,15 +160,20 @@ void TimingReport::expandPath(sta::Path* path,
       total_fanout += node_fanout;
     }
 
-    nodes.push_back(TimingNode{.pin_name = std::move(pin_name),
-                               .inst_name = std::move(inst_name),
-                               .fanout = node_fanout,
-                               .is_rising = is_rising,
-                               .is_clock = pin_is_clock,
-                               .time = (arrival_cur + offset) / time_scale,
-                               .delay = pin_delay / time_scale,
-                               .slew = slew / time_scale,
-                               .load = cap / cap_scale});
+    nodes.push_back(TimingNode{
+        .pin_name = std::move(pin_name),
+        .inst_name = std::move(inst_name),
+        .fanout = node_fanout,
+        .is_rising = is_rising,
+        .is_clock = pin_is_clock,
+        .time = (arrival_cur + offset) / time_scale,
+        .delay = pin_delay / time_scale,
+        .slew = slew / time_scale,
+        .load = cap / cap_scale,
+        .iterm = term,
+        .bterm = port,
+        .is_driver = is_driver,
+    });
 
     arrival_prev = arrival_cur;
   }
@@ -230,6 +236,44 @@ std::vector<TimingPathSummary> TimingReport::getReport(
     result.push_back(summarizePathEnd(*path_end));
   }
   return result;
+}
+
+std::optional<TimingPathSummary> TimingReport::getWorstPath(
+    const bool is_setup) const
+{
+  if (!sta_) {
+    return std::nullopt;
+  }
+  sta_->ensureGraph();
+  sta_->searchPreamble();
+
+  // TimingWidget's first row, as STAGuiInterface::getTimingPaths finds it.
+  sta::StringSeq group_names;
+  sta::PathEndSeq path_ends = sta_->search()->findPathEnds(
+      /*from*/ nullptr,
+      /*thrus*/ nullptr,
+      /*to*/ nullptr,
+      /*unconstrained*/ false,
+      sta::SceneSeq{sta_->cmdScene()},
+      is_setup ? sta::MinMaxAll::max() : sta::MinMaxAll::min(),
+      /*group_count*/ 1,
+      /*endpoint_count*/ 1,
+      /*unique_pins*/ true,
+      /*unique_edges*/ true,
+      -sta::INF,
+      sta::INF,
+      /*sort_by_slack*/ true,
+      group_names,
+      /*setup*/ is_setup,
+      /*hold*/ !is_setup,
+      /*recovery*/ false,
+      /*removal*/ false,
+      /*clk_gating_setup*/ is_setup,
+      /*clk_gating_hold*/ !is_setup);
+  if (path_ends.empty()) {
+    return std::nullopt;
+  }
+  return summarizePathEnd(*path_ends.front());
 }
 
 TimingPathSummary TimingReport::summarizePathEnd(sta::PathEnd& path_end) const
