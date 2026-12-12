@@ -2102,6 +2102,8 @@ void TileGenerator::drawImageOverlays(std::vector<unsigned char>& image,
   auto record = [&](const std::vector<ImagePass>& passes) {
     // Not culled below a pixel: Qt's cosmetic pen still marks a small object.
     WebPainter painter(bounds, scale, /*cull_subpixel=*/false);
+    // Text a pass does not size itself comes out as Qt's default font does.
+    painter.setFont(Painter::Font("sans-serif", kImageFontPx));
     for (const ImagePass& pass : passes) {
       painter.saveState();
       pass(painter);
@@ -2110,10 +2112,12 @@ void TileGenerator::drawImageOverlays(std::vector<unsigned char>& image,
     return painter.takeOps();
   };
   std::vector<DrawOp> ops;
+  std::vector<DrawOp> legend_ops;
   if (overlays != nullptr) {
     ops = record(overlays->passes);
+    legend_ops = record(overlays->legends);
   }
-  if (ops.empty() && labels.empty()) {
+  if (ops.empty() && labels.empty() && legend_ops.empty()) {
     return;
   }
 
@@ -2146,10 +2150,12 @@ void TileGenerator::drawImageOverlays(std::vector<unsigned char>& image,
     return tiles;
   };
   const std::vector<std::vector<int>> ops_by_tile = by_tile(ops);
+  const std::vector<std::vector<int>> legends_by_tile = by_tile(legend_ops);
   auto draw_tiles = [&](const int start, const int end) {
     std::vector<unsigned char> tile(4UL * kDim * kDim);
     for (int i = start; i < end; ++i) {
-      if (ops_by_tile[i].empty() && labels.empty()) {
+      if (ops_by_tile[i].empty() && legends_by_tile[i].empty()
+          && labels.empty()) {
         continue;
       }
       const int ox = (i % tiles_x) * kDim;
@@ -2168,6 +2174,9 @@ void TileGenerator::drawImageOverlays(std::vector<unsigned char>& image,
         rasterizeWebPainterOp(tile, ops[op], frame, kDim);
       }
       drawTextLabels(tile, labels, frame);
+      for (const int op : legends_by_tile[i]) {
+        rasterizeWebPainterOp(tile, legend_ops[op], frame, kDim);
+      }
       compositeTile(tile,
                     kDim,
                     image.data(),
@@ -2407,8 +2416,21 @@ bool patternCovers(const FillPattern pattern, const int ax, const int ay)
     case FillPattern::kDots:
       return wrapMod(ax, kDotPeriod) < kDotSize
              && wrapMod(ay, kDotPeriod) < kDotSize;
+    case FillPattern::kDiagonalCross:
+      // Qt's DiagCrossPattern: one-pixel lines in an 8x8 cell.
+      return wrapMod(ax + ay, kHatchPeriod) == 0
+             || wrapMod(ax - ay, kHatchPeriod) == 0;
   }
   return true;
+}
+
+// The fill a Painter brush asks for, as the Qt gui draws it.
+FillPattern painterFill(const web::Painter::Brush style)
+{
+  if (style == web::Painter::Brush::kDiagonal) {
+    return FillPattern::kDiagonalCross;
+  }
+  return static_cast<FillPattern>(style);
 }
 
 }  // namespace
@@ -6990,8 +7012,7 @@ std::vector<unsigned char> TileGenerator::renderImageBuffer(
 
   // Render each tile.  Each (tx, ty) tile maps to a disjoint rectangle of
   // `output`, so tiles render concurrently without locking.
-  const int num_threads
-      = num_threads_ > 0 ? num_threads_ : (sta_ ? sta_->threadCount() : 1);
+  const int num_threads = imageThreadCount();
   std::unique_ptr<utl::ThreadPool> thread_pool;
   if (num_threads > 1 && total_tiles > 1) {
     thread_pool = std::make_unique<utl::ThreadPool>(num_threads);
@@ -7221,13 +7242,9 @@ std::vector<unsigned char> TileGenerator::renderImagePng(
   const std::vector<unsigned char> final_buf = renderImageBuffer(
       region, width_px, dbu_per_pixel, vis, bg, &final_w, &final_h, overlays);
 
-  // Encode to PNG.
-  unsigned encode_error = 0;
-  std::vector<unsigned char> png_data
-      = encodeImagePng(final_buf, final_w, final_h, &encode_error);
-  if (encode_error != 0) {
-    logger_->error(
-        utl::WEB, 23, "PNG encode error: {}", lodepng_error_text(encode_error));
+  std::vector<unsigned char> png_data = encodePng(final_buf, final_w, final_h);
+  if (png_data.empty()) {
+    return {};
   }
   if (out_width) {
     *out_width = final_w;
@@ -7248,8 +7265,73 @@ void TileGenerator::saveImage(const std::string& filename,
 {
   int final_w = 0;
   int final_h = 0;
-  const std::vector<unsigned char> png_data = renderImagePng(
+  const std::vector<unsigned char> image = renderImageBuffer(
       region, width_px, dbu_per_pixel, vis, bg, &final_w, &final_h, overlays);
+  savePng(filename, image, final_w, final_h);
+}
+
+std::vector<unsigned char> TileGenerator::encodePng(
+    const std::vector<unsigned char>& rgba,
+    const int width,
+    const int height) const
+{
+  unsigned encode_error = 0;
+  std::vector<unsigned char> png_data
+      = encodeImagePng(rgba, width, height, &encode_error);
+  if (encode_error != 0) {
+    logger_->error(
+        utl::WEB, 23, "PNG encode error: {}", lodepng_error_text(encode_error));
+    return {};
+  }
+  return png_data;
+}
+
+int TileGenerator::imageThreadCount() const
+{
+  if (num_threads_ > 0) {
+    return num_threads_;
+  }
+  return sta_ ? sta_->threadCount() : 1;
+}
+
+std::vector<unsigned char> TileGenerator::renderPainterImage(
+    const int width,
+    const int height,
+    const Color& bg,
+    const int units_per_pixel,
+    const ImagePass& pass) const
+{
+  std::vector<unsigned char> image(4UL * width * height);
+  fillSpan(image, bg);
+  ImageOverlays overlays;
+  overlays.passes.push_back(pass);
+  const int num_threads = imageThreadCount();
+  std::unique_ptr<utl::ThreadPool> pool;
+  if (num_threads > 1) {
+    pool = std::make_unique<utl::ThreadPool>(num_threads);
+  }
+  drawImageOverlays(image,
+                    width,
+                    height,
+                    0.0,
+                    static_cast<double>(height) * units_per_pixel,
+                    1.0 / units_per_pixel,
+                    &overlays,
+                    {},
+                    pool.get(),
+                    num_threads);
+  return image;
+}
+
+void TileGenerator::savePng(const std::string& filename,
+                            const std::vector<unsigned char>& rgba,
+                            const int width,
+                            const int height) const
+{
+  const std::vector<unsigned char> png_data = encodePng(rgba, width, height);
+  if (png_data.empty()) {
+    return;
+  }
   const unsigned save_error = lodepng::save_file(png_data, filename);
   if (save_error != 0) {
     logger_->error(utl::WEB,
@@ -7259,7 +7341,7 @@ void TileGenerator::saveImage(const std::string& filename,
                    lodepng_error_text(save_error));
   }
   logger_->info(
-      utl::WEB, 24, "Saved {}x{} image to {}", final_w, final_h, filename);
+      utl::WEB, 24, "Saved {}x{} image to {}", width, height, filename);
 }
 
 TileVisibility overlayOnlyVisibility()
@@ -7453,6 +7535,11 @@ Color toTileColor(const web::Painter::Color& c)
   };
 }
 
+web::Painter::Color toPainterColor(const Color& c)
+{
+  return web::Painter::Color(c.r, c.g, c.b, c.a);
+}
+
 /* static */
 void TileGenerator::setRendererHooks(RendererHooks hooks)
 {
@@ -7512,6 +7599,9 @@ void TileGenerator::rasterizeWebPainterOp(std::vector<unsigned char>& image,
     // Fill first (if the brush paints), outline on top.
     if (r->brush.style != web::Painter::Brush::kNone && r->brush.color.a > 0) {
       const Color fill = toTileColor(r->brush.color);
+      const FillPattern pattern = painterFill(r->brush.style);
+      const int ox = patternAnchor(frame.origin_x, scale);
+      const int oy = patternAnchor(frame.origin_y, scale);
       // Clipped to the buffer: a rect much larger than the tile would
       // otherwise visit every one of its pixels.
       const int y_lo = std::max(px.yMin(), 0);
@@ -7520,7 +7610,9 @@ void TileGenerator::rasterizeWebPainterOp(std::vector<unsigned char>& image,
       const int x_hi = std::min(px.xMax(), dim);
       for (int iy = y_lo; iy < y_hi; ++iy) {
         for (int ix = x_lo; ix < x_hi; ++ix) {
-          blendPixel(image, ix, dim - 1 - iy, fill, dim);
+          if (patternCovers(pattern, ix + ox, iy + oy)) {
+            blendPixel(image, ix, dim - 1 - iy, fill, dim);
+          }
         }
       }
     }
@@ -7550,34 +7642,22 @@ void TileGenerator::rasterizeWebPainterOp(std::vector<unsigned char>& image,
              toTileColor(l->pen.color),
              penWidthPx(l->pen, scale));
   } else if (const auto* c = std::get_if<DrawCircleOp>(&op)) {
-    // Simple midpoint circle (outline only).
-    const int cx = toPxX(c->cx, frame);
-    const int cy = toPxY(c->cy, frame, dim);
-    const int pr = std::max(1, static_cast<int>(c->r * scale));
-    if (c->pen.color.a == 0) {
-      return;
-    }
     const Color pen = toTileColor(c->pen.color);
-    int dx = pr;
-    int dy = 0;
-    int err = 1 - dx;
-    while (dx >= dy) {
-      blendPixel(image, cx + dx, cy + dy, pen);
-      blendPixel(image, cx + dy, cy + dx, pen);
-      blendPixel(image, cx - dy, cy + dx, pen);
-      blendPixel(image, cx - dx, cy + dy, pen);
-      blendPixel(image, cx - dx, cy - dy, pen);
-      blendPixel(image, cx - dy, cy - dx, pen);
-      blendPixel(image, cx + dy, cy - dx, pen);
-      blendPixel(image, cx + dx, cy - dy, pen);
-      ++dy;
-      if (err < 0) {
-        err += 2 * dy + 1;
-      } else {
-        --dx;
-        err += 2 * (dy - dx) + 1;
-      }
-    }
+    const Color fill = toTileColor(c->brush.color);
+    const bool fills
+        = c->brush.style != web::Painter::Brush::kNone && c->brush.color.a > 0;
+    drawCircle(image,
+               toPxX(c->cx, frame),
+               toPxY(c->cy, frame, dim),
+               // Bounded as toPxX/toPxY bound the center, so cx ± r fits.
+               static_cast<int>(std::clamp(c->r * scale, 1.0, 1.0e7)),
+               c->pen.color.a > 0 ? &pen : nullptr,
+               penWidthPx(c->pen, scale),
+               fills ? &fill : nullptr,
+               painterFill(c->brush.style),
+               patternAnchor(frame.origin_x, scale),
+               patternAnchor(frame.origin_y, scale),
+               dim);
   } else if (const auto* xop = std::get_if<DrawXOp>(&op)) {
     if (xop->pen.color.a == 0) {
       return;
@@ -7597,7 +7677,8 @@ void TileGenerator::rasterizeWebPainterOp(std::vector<unsigned char>& image,
                   poly,
                   frame,
                   toTileColor(p->brush.color),
-                  /*blend=*/true);
+                  /*blend=*/true,
+                  painterFill(p->brush.style));
     }
     if (p->pen.color.a > 0) {
       const Color pen = toTileColor(p->pen.color);
@@ -7887,6 +7968,82 @@ void TileGenerator::blendPixel(std::vector<unsigned char>& image,
   }
   const int i = (y * dim + x) * 4;
   compositePixel(&image[i], c);
+}
+
+void TileGenerator::drawCircle(std::vector<unsigned char>& image,
+                               const int cx,
+                               const int cy,
+                               const int r,
+                               const Color* pen,
+                               const int width,
+                               const Color* fill,
+                               const FillPattern pattern,
+                               const int ox,
+                               const int oy,
+                               const int dim)
+{
+  const double r2 = static_cast<double>(r) * r;
+  if (fill != nullptr) {
+    for (int y = std::max(cy - r, 0); y <= std::min(cy + r, dim - 1); ++y) {
+      const double dy = y - cy;
+      const int half = static_cast<int>(std::sqrt(r2 - dy * dy));
+      for (int x = std::max(cx - half, 0); x <= std::min(cx + half, dim - 1);
+           ++x) {
+        // Rows count from the bottom, as the rect fill's pattern does.
+        if (patternCovers(pattern, x + ox, dim - 1 - y + oy)) {
+          blendPixel(image, x, y, *fill, dim);
+        }
+      }
+    }
+  }
+  if (pen == nullptr) {
+    return;
+  }
+  const int stroke = std::max(width, 1);
+  const double inner = std::max(0.0, r - stroke / 2.0);
+  const double outer = r + stroke / 2.0;
+  const int reach = static_cast<int>(std::ceil(outer));
+  if (cx + reach < 0 || cx - reach >= dim || cy + reach < 0
+      || cy - reach >= dim) {
+    return;
+  }
+  // The midpoint walk takes O(r) steps; past the buffer's size the ring below,
+  // which visits only the buffer, is cheaper.
+  if (stroke == 1 && r <= dim) {
+    int dx = r;
+    int dy = 0;
+    int err = 1 - dx;
+    while (dx >= dy) {
+      blendPixel(image, cx + dx, cy + dy, *pen, dim);
+      blendPixel(image, cx + dy, cy + dx, *pen, dim);
+      blendPixel(image, cx - dy, cy + dx, *pen, dim);
+      blendPixel(image, cx - dx, cy + dy, *pen, dim);
+      blendPixel(image, cx - dx, cy - dy, *pen, dim);
+      blendPixel(image, cx - dy, cy - dx, *pen, dim);
+      blendPixel(image, cx + dy, cy - dx, *pen, dim);
+      blendPixel(image, cx + dx, cy - dy, *pen, dim);
+      ++dy;
+      if (err < 0) {
+        err += 2 * dy + 1;
+      } else {
+        --dx;
+        err += 2 * (dy - dx) + 1;
+      }
+    }
+    return;
+  }
+  for (int y = std::max(cy - reach, 0); y <= std::min(cy + reach, dim - 1);
+       ++y) {
+    for (int x = std::max(cx - reach, 0); x <= std::min(cx + reach, dim - 1);
+         ++x) {
+      const double dx = x - cx;
+      const double dy = y - cy;
+      const double d2 = dx * dx + dy * dy;
+      if (d2 >= inner * inner && d2 < outer * outer) {
+        blendPixel(image, x, y, *pen, dim);
+      }
+    }
+  }
 }
 
 void TileGenerator::drawFilledRect(std::vector<unsigned char>& buffer,

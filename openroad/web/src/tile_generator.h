@@ -161,12 +161,19 @@ struct TileFrame
 // Drawn once over a whole saved image at its own resolution, in Qt's order
 // (RenderThread::draw): after the layers and under the labels.
 using ImagePass = std::function<void(Painter&)>;
+// About the height Qt's default application font draws at, for the text in
+// a saved image.
+inline constexpr int kImageFontPx = 20;
 
-// The tile renderer's color for a web::Painter one; they share the RGBA layout.
+// Between a web::Painter color and the tile renderer's, which share the RGBA
+// layout.
 Color toTileColor(const Painter::Color& c);
+Painter::Color toPainterColor(const Color& c);
 struct ImageOverlays
 {
   std::vector<ImagePass> passes;
+  // Drawn after the labels, so a legend stays readable.
+  std::vector<ImagePass> legends;
 };
 
 struct SelectionResult
@@ -932,6 +939,19 @@ class TileGenerator
                  const Color& bg = {},
                  const ImageOverlays* overlays = nullptr) const;
 
+  // `pass` alone over `bg` into a width x height RGBA buffer, not of the
+  // layout; it draws in 1/units_per_pixel pixels, with y up from the bottom.
+  std::vector<unsigned char> renderPainterImage(int width,
+                                                int height,
+                                                const Color& bg,
+                                                int units_per_pixel,
+                                                const ImagePass& pass) const;
+  // Writes an RGBA buffer as a PNG file, logging it as saveImage does.
+  void savePng(const std::string& filename,
+               const std::vector<unsigned char>& rgba,
+               int width,
+               int height) const;
+
   // Where a label goes, decided by the caller.  A chiplet rendered in its own
   // frame cannot draw text into that frame — the reverse mapping that places
   // the frame would mirror the glyphs — so the caller routes the label
@@ -1063,6 +1083,13 @@ class TileGenerator
   size_t tileCacheSize() const;  // for tests
 
  private:
+  // The threads a saved image renders with.
+  int imageThreadCount() const;
+  // PNG bytes for an RGBA buffer, the error logged if the encoder fails.
+  std::vector<unsigned char> encodePng(const std::vector<unsigned char>& rgba,
+                                       int width,
+                                       int height) const;
+
   // Render a single tile into a raw RGBA buffer (pre-PNG-encoding).
   // Same signature as generateTile but returns raw pixels.
   std::vector<unsigned char> renderTileBuffer(
@@ -1228,6 +1255,21 @@ class TileGenerator
                          int y,
                          const Color& c,
                          int dim = -1);
+
+  // QPainter::drawEllipse's circle around tile pixel (cx, cy): `fill`, when
+  // given, inside radius r, then a `width`-pixel `pen`, when given, centered on
+  // r.  ox/oy anchor the fill's pattern, as in drawFilledRect.
+  static void drawCircle(std::vector<unsigned char>& image,
+                         int cx,
+                         int cy,
+                         int r,
+                         const Color* pen,
+                         int width,
+                         const Color* fill,
+                         FillPattern pattern,
+                         int ox,
+                         int oy,
+                         int dim);
 
   // Endpoints are tile-pixel coordinates, in double so that a segment far
   // outside the tile keeps its exact SLOPE: the clip below runs on the values
