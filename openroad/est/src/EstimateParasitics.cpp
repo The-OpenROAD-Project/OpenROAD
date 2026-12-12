@@ -819,7 +819,9 @@ void EstimateParasitics::updateParasitics()
   // groute call.
   if (parasitics_src_ != ParasiticsSrc::kNone) {
     for (const sta::Net* net : parasitics_invalid_) {
-      if (isSkipNet(net)) {
+      // STA/rsz do not time ideal clock nets, so skip delay invalidation for
+      // all ideal clocks even when their parasitics were re-estimated above.
+      if (isSkipNet(net, /*skip_all_ideal_clocks=*/true)) {
         continue;
       }
       debugPrint(logger_,
@@ -1022,8 +1024,8 @@ void EstimateParasitics::estimateWireParasitics(sta::SpefWriter* spef_writer)
 
     sortClkAndSignalLayers();
 
-    // Network::drivers fills a cache and the first isConstant per mode
-    // propagates constants: do both before the threads.
+    // Network::drivers fills a cache and the first isSkipPin propagates
+    // constants and clock networks: do both before the threads.
     std::vector<std::pair<const sta::Pin*, const sta::Net*>> work;
     for (odb::dbNet* db_net : block_->getNets()) {
       const sta::Net* net = db_network_->dbToSta(db_net);
@@ -1185,10 +1187,6 @@ void EstimateParasitics::estimateWireParasiticSteiner(
                "estimate wire {}",
                sdc_network_->pathName(net));
     for (sta::Scene* corner : sta_->scenes()) {
-      if (hasIdealClocks(corner->mode())
-          && sta_->isIdealClock(drvr_pin, corner->mode())) {
-        continue;
-      }
       std::set<const Pin*> connected_pins;
       Parasitics* parasitics = corner->parasitics(max_);
       Parasitic* parasitic = parasitics->makeParasiticNetwork(net, false);
@@ -1552,50 +1550,50 @@ bool EstimateParasitics::isPad(const sta::Instance* inst) const
   return false;
 }
 
-bool EstimateParasitics::isSkipPin(const sta::Pin* pin) const
+bool EstimateParasitics::isSkipPin(const sta::Pin* pin,
+                                   const bool skip_all_ideal_clocks) const
 {
-  // A pin can be skipped when its parasitics never affect timing in any mode.
-  // The clock reason spans modes: a pin is an ideal clock if it is a clock in
-  // at least one mode and ideal in every mode where it is a clock (non-clock
-  // modes are ignored, e.g. a scan clock absent from function mode). The
-  // remaining reasons are combined per mode: a pin is skippable when it is
-  // timing-irrelevant in every mode, even if the reason differs across modes
-  // (e.g. constant in one mode and disabled in another).
   bool is_clock = false;
   bool ideal_clock = true;
-  bool irrelevant_in_all_modes = true;
+  bool constant_or_disabled = true;
   // With no ideal clock in any mode, no pin is an ideal clock. Asking
   // whether the pin is a clock would then only rebuild the clock network,
   // which repair_clock_nets invalidates with every repeater it inserts.
-  const bool ideal_clocks = hasIdealClocks();
+  const bool has_ideal_clocks = hasIdealClocks();
   for (sta::Mode* mode : sta_->modes()) {
     // In multi-mode designs, a pin may be an ideal clock only in a subset of
     // modes. Ignore modes where the pin is not a clock at all.
     // e.g., scan clock pin may not be defined as clock in function mode.
-    if (ideal_clocks && sta_->isClock(pin, mode)) {
+    if (has_ideal_clocks && sta_->isClock(pin, mode)) {
       is_clock = true;
-      if (!sta_->isIdealClock(pin, mode)) {
-        ideal_clock = false;
-      }
+      ideal_clock &= sta_->isIdealClock(pin, mode);
     }
     // A constant or disabled pin carries no parasitic-dependent timing in this
     // mode.
-    if (!sta_->isConstant(pin, mode)
-        && !mode->sdc()->isDisabledConstraint(pin)) {
-      irrelevant_in_all_modes = false;
+    constant_or_disabled &= (sta_->isConstant(pin, mode)
+                             || mode->sdc()->isDisabledConstraint(pin));
+  }
+  if (constant_or_disabled) {
+    return true;
+  }
+  if (is_clock && ideal_clock) {
+    if (skip_all_ideal_clocks) {
+      return true;
+    }
+    // Skip very large ideal clock nets (e.g., ungated pre-CTS clock trunks) to
+    // avoid slow Steiner tree construction and parasitic reduction.
+    odb::dbNet* db_net = db_network_->findFlatDbNet(pin);
+    if (db_net && db_net->getTermCount() > kMaxIdealClockTermCount) {
+      debugPrint(logger_,
+                 EST,
+                 "estimate_parasitics",
+                 1,
+                 "skip high-fanout ideal clock {} ({} terms)",
+                 sdc_network_->pathName(db_network_->dbToSta(db_net)),
+                 db_net->getTermCount());
+      return true;
     }
   }
-
-  // An ideal clock pin carries fixed arrivals that do not depend on parasitics.
-  if (is_clock && ideal_clock) {
-    return true;
-  }
-
-  // The pin is constant or disabled in every mode.
-  if (irrelevant_in_all_modes) {
-    return true;
-  }
-
   return false;
 }
 
@@ -1628,7 +1626,8 @@ bool EstimateParasitics::hasIdealClocks() const
   return false;
 }
 
-bool EstimateParasitics::isSkipNet(const sta::Net* net) const
+bool EstimateParasitics::isSkipNet(const sta::Net* net,
+                                   const bool skip_all_ideal_clocks) const
 {
   odb::dbNet* db_net = db_network_->staToDb(net);
   if (db_net == nullptr) {
@@ -1641,7 +1640,7 @@ bool EstimateParasitics::isSkipNet(const sta::Net* net) const
   }
 
   const Pin* drvr_pin = *drivers->begin();
-  return isSkipPin(drvr_pin);
+  return isSkipPin(drvr_pin, skip_all_ideal_clocks);
 }
 
 void EstimateParasitics::parasiticsInvalid(const sta::Net* net)

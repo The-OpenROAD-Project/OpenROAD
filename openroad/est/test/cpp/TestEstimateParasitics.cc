@@ -775,4 +775,172 @@ TEST_F(TestEstimateParasitics, DriverOnlyNetSerialMatchesParallelPrima)
   ep_.setIncrementalParasiticsEnabled(false);
 }
 
+// Verifies that estimateWireParasitics() estimates Steiner wire RC on ideal
+// clock nets (up to the high-fanout term cap) using the same isNonLeafClock()
+// RC selection as post-CTS (signal RC on leaf clock nets, clock RC on non-leaf
+// USE CLOCK nets), while preserving identical ideal-clock timing.
+TEST_F(TestEstimateParasitics, IdealClocksEstimateWireCapAndPreserveTiming)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+
+  // Insert a clock buffer so clk (USE CLOCK, non-leaf) and clk_leaf (leaf) can
+  // both be exercised as ideal clocks.
+  odb::dbNet* clk_db_net = block_->findNet("clk");
+  ASSERT_NE(clk_db_net, nullptr);
+  clk_db_net->setSigType(odb::dbSigType::CLOCK);
+  odb::dbNet* clk_leaf_db_net = odb::dbNet::create(block_, "clk_leaf");
+  clk_leaf_db_net->setSigType(odb::dbSigType::CLOCK);
+  for (const char* reg_name : {"reg0", "reg1"}) {
+    odb::dbITerm* ck = block_->findInst(reg_name)->findITerm("CK");
+    ck->disconnect();
+    ck->connect(clk_leaf_db_net);
+  }
+  odb::dbMaster* buf_master = db_->findMaster("BUF_X1");
+  ASSERT_NE(buf_master, nullptr);
+  odb::dbInst* clk_buf = odb::dbInst::create(block_, buf_master, "clk_buf");
+  clk_buf->findITerm("A")->connect(clk_db_net);
+  clk_buf->findITerm("Z")->connect(clk_leaf_db_net);
+
+  placeDesign();
+
+  sta::Scene* scene = sta_->scenes().front();
+  sta::Pin* clk_pin = findTopPin("clk");
+  sta::Pin* d_pin = findTopPin("d");
+  ASSERT_NE(clk_pin, nullptr);
+  ASSERT_NE(d_pin, nullptr);
+  sta::Net* clk_net = flatNet(clk_pin);
+  sta::Net* clk_leaf_net = db_network_->dbToSta(clk_leaf_db_net);
+  sta::Net* d_net = flatNet(d_pin);
+  ASSERT_NE(clk_net, nullptr);
+  ASSERT_NE(clk_leaf_net, nullptr);
+  ASSERT_NE(d_net, nullptr);
+
+  // Set distinct signal and clock wire capacitances so we can verify leaf ideal
+  // clock nets use signal RC and non-leaf USE CLOCK nets use clock RC.
+  const double sig_cap_per_m = 1.0e-10;
+  const double clk_cap_per_m = 3.0e-10;
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e3, sig_cap_per_m);
+  ep_.setVWireSignalRC(nullptr, scene, 1.0e3, sig_cap_per_m);
+  ep_.setHWireClkRC(nullptr, scene, 5.0e2, clk_cap_per_m);
+  ep_.setVWireClkRC(nullptr, scene, 5.0e2, clk_cap_per_m);
+
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+  const float wns_initial = sta_->worstSlack(sta::MinMax::max());
+  EXPECT_TRUE(hasPi(clk_net));
+  EXPECT_TRUE(hasPi(clk_leaf_net));
+  EXPECT_TRUE(hasPi(d_net));
+
+  float trunk_pin_cap = 0.0f;
+  float trunk_wire_cap = 0.0f;
+  sta_->connectedCap(
+      clk_net, scene, sta::MinMax::max(), trunk_pin_cap, trunk_wire_cap);
+  EXPECT_GT(trunk_wire_cap, 0.0f);
+
+  float leaf_pin_cap = 0.0f;
+  float leaf_wire_cap = 0.0f;
+  sta_->connectedCap(
+      clk_leaf_net, scene, sta::MinMax::max(), leaf_pin_cap, leaf_wire_cap);
+  EXPECT_GT(leaf_wire_cap, 0.0f);
+
+  // Double clock wire cap: only the non-leaf USE CLOCK net's wire cap doubles;
+  // the leaf clock net keeps its signal RC wire cap, and ideal-clock timing is
+  // unchanged.
+  ep_.setHWireClkRC(nullptr, scene, 5.0e2, 2.0 * clk_cap_per_m);
+  ep_.setVWireClkRC(nullptr, scene, 5.0e2, 2.0 * clk_cap_per_m);
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+  EXPECT_FLOAT_EQ(sta_->worstSlack(sta::MinMax::max()), wns_initial);
+
+  float trunk_wire_cap_2x = 0.0f;
+  sta_->connectedCap(
+      clk_net, scene, sta::MinMax::max(), trunk_pin_cap, trunk_wire_cap_2x);
+  EXPECT_NEAR(trunk_wire_cap_2x, 2.0 * trunk_wire_cap, trunk_wire_cap * 1e-6);
+
+  float leaf_wire_cap_after = 0.0f;
+  sta_->connectedCap(clk_leaf_net,
+                     scene,
+                     sta::MinMax::max(),
+                     leaf_pin_cap,
+                     leaf_wire_cap_after);
+  EXPECT_FLOAT_EQ(leaf_wire_cap_after, leaf_wire_cap);
+}
+
+// Verifies that incremental updateParasitics() re-estimates ideal clock wire RC
+// after a clock sink edit (so report_power after repair_design/repair_timing
+// still sees clock wire cap) while still skipping ideal clock STA delay
+// invalidation.
+TEST_F(TestEstimateParasitics,
+       IdealClocksUpdateParasiticsReestimatesAndSkipsStaInvalidation)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  placeDesign();
+
+  sta::Scene* scene = sta_->scenes().front();
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setHWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+  ep_.setVWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+
+  sta::Pin* clk_pin = findTopPin("clk");
+  ASSERT_NE(clk_pin, nullptr);
+  sta::Net* clk_net = flatNet(clk_pin);
+  ASSERT_NE(clk_net, nullptr);
+  ASSERT_TRUE(hasPi(clk_net));
+
+  ep_.setIncrementalParasiticsEnabled(true);
+  resizeDff("reg0");
+  // Resizing a clock sink invalidates clk_net; updateParasitics() restores its
+  // reduced parasitics so subsequent report_power still counts clock wire cap.
+  ep_.updateParasitics();
+  EXPECT_TRUE(hasPi(clk_net));
+  sta_->updateTiming(true);
+  ASSERT_TRUE(sta_->search()->arrivalsValid());
+
+  ep_.parasiticsInvalid(clk_net);
+  ASSERT_TRUE(ep_.hasParasiticsInvalid());
+
+  ep_.updateParasitics();
+  EXPECT_TRUE(hasPi(clk_net));
+  EXPECT_TRUE(sta_->search()->arrivalsValid());
+  ep_.setIncrementalParasiticsEnabled(false);
+}
+
+// Verifies that very high-fanout ideal clock nets (e.g., ungated pre-CTS clock
+// trunks) are skipped by estimateWireParasitics() to avoid Steiner/reduction
+// runtime blowups, while ordinary nets are still estimated.
+TEST_F(TestEstimateParasitics, IdealClocksSkipHighFanout)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+
+  odb::dbMaster* dff_master = db_->findMaster("DFF_X1");
+  ASSERT_NE(dff_master, nullptr);
+  odb::dbNet* clk_db_net = block_->findNet("clk");
+  ASSERT_NE(clk_db_net, nullptr);
+  for (int i = 0; i < 2001; ++i) {
+    odb::dbInst* inst = odb::dbInst::create(
+        block_, dff_master, ("hf_ff_" + std::to_string(i)).c_str());
+    inst->findITerm("CK")->connect(clk_db_net);
+  }
+  placeDesign();
+
+  sta::Scene* scene = sta_->scenes().front();
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setHWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+  ep_.setVWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+
+  ep_.estimateWireParasitics();
+
+  sta::Net* clk_net = flatNet(findTopPin("clk"));
+  sta::Net* d_net = flatNet(findTopPin("d"));
+  ASSERT_NE(clk_net, nullptr);
+  ASSERT_NE(d_net, nullptr);
+  EXPECT_FALSE(hasPi(clk_net));
+  EXPECT_TRUE(hasPi(d_net));
+}
+
 }  // namespace est

@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -289,10 +290,16 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   // unset for a tech falls back to the defaults (nullptr entry) independently.
   template <typename T>
   const std::vector<T>& resolveWireRC(std::vector<T> WireRC::* category) const;
-  bool isSkipPin(const sta::Pin* pin) const;
+
+  // Cap Steiner RC estimation on ideal clock nets to avoid excessive runtime
+  // on very large ungated pre-CTS clock trunks (measured by dbNet term count,
+  // including the driver).
+  static constexpr uint32_t kMaxIdealClockTermCount = 2000;
+
+  bool isSkipPin(const sta::Pin* pin, bool skip_all_ideal_clocks = false) const;
   bool hasIdealClocks(const sta::Mode* mode) const;
   bool hasIdealClocks() const;
-  bool isSkipNet(const sta::Net* net) const;
+  bool isSkipNet(const sta::Net* net, bool skip_all_ideal_clocks = false) const;
   void updatePlacementParasitics();
   void estimateWireParasiticSteiner(const sta::Pin* drvr_pin,
                                     const sta::Net* net,
