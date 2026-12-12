@@ -35,6 +35,6 @@ set block [ord::get_db_block]
 record_routed_nets $block
 
 set_debug_level GRT verify_demand 1
-repair_antennas
+repair_antennas -skip_detailed_route
 
 report_moved_wires $block

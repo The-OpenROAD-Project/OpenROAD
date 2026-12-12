@@ -96,8 +96,7 @@ def detailed_route(
     params.saveGuideUpdates = save_guide_updates
     params.num_threads = openroad.thread_count()
 
-    router.setParams(params)
-    router.main()
+    router.detailedRoute(params)
 
 
 def step_dr(

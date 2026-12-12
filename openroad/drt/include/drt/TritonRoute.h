@@ -15,6 +15,7 @@
 
 #include "absl/synchronization/mutex.h"
 #include "boost/asio/thread_pool.hpp"
+#include "drt/DetailedRouteService.h"
 #include "drt/PinAccessService.h"
 #include "odb/geom.h"
 
@@ -80,7 +81,7 @@ struct ParamStruct
   int num_threads = 1;
 };
 
-class TritonRoute : public PinAccessService
+class TritonRoute : public PinAccessService, public DetailedRouteService
 {
  public:
   TritonRoute(odb::dbDatabase* db,
@@ -91,6 +92,8 @@ class TritonRoute : public PinAccessService
   ~TritonRoute() override;
 
   void updateDirtyPinAccess() override;
+  bool canReroute() const override;
+  void rerouteIncremental(int num_threads) override;
 
   void initGraphics(std::unique_ptr<AbstractGraphicsFactory> graphics_factory);
 
@@ -102,6 +105,8 @@ class TritonRoute : public PinAccessService
   }
 
   int main();
+  // Run detailed routing with params, kept for rerouteIncremental.
+  void detailedRoute(const ParamStruct& params);
   void endFR();
   void pinAccess(const std::vector<odb::dbInst*>& target_insts
                  = std::vector<odb::dbInst*>());
@@ -201,6 +206,10 @@ class TritonRoute : public PinAccessService
   utl::Logger* logger_{nullptr};
   utl::ServiceRegistry* service_registry_{nullptr};
   std::unique_ptr<FlexDR> dr_;  // kept for single stepping
+  // Parameters of the last detailed_route call.
+  std::optional<ParamStruct> detailed_route_params_;
+  // Whether the last detailed_route call ran in distributed mode.
+  bool detailed_route_distributed_{false};
   stt::SteinerTreeBuilder* stt_builder_{nullptr};
   int num_drvs_{-1};
   dst::Distributed* dist_{nullptr};

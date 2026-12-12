@@ -47,6 +47,6 @@ $enc end
 puts "added li1 span to [$target getName]"
 
 check_antennas
-repair_antennas
+repair_antennas -skip_detailed_route
 check_antennas
 check_placement
