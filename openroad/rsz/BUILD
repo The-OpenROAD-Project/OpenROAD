@@ -17,7 +17,7 @@ package(
 cc_library(
     name = "primal_dual_solver_cpu",
     srcs = [
-        "src/policy/PrimalDualKernels.hh",
+        "src/policy/KokkosPrimalDualKernels.hh",
         "src/policy/PrimalDualSolver.cc",
     ],
     hdrs = [
@@ -50,7 +50,7 @@ cc_library(
 cc_library(
     name = "primal_dual_solver_gpu",
     srcs = [
-        "src/policy/PrimalDualKernels.hh",
+        "src/policy/KokkosPrimalDualKernels.hh",
         "src/policy/PrimalDualSolver.cc",
     ],
     hdrs = [
