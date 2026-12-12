@@ -9,7 +9,6 @@
 #include <iterator>
 #include <queue>
 #include <tuple>
-#include <unordered_set>
 #include <vector>
 
 #include "PlacementDRC.h"
@@ -69,19 +68,26 @@ PixelPt LegalSiteFinder::diamondSearch(const Node* cell,
   if (group) {
     // Boundary to grid staying inside.
     const GridRect grid_boundary = grid_->gridWithin(group->getBBox());
-    const GridPt min = grid_boundary.closestPtInside({x_min, y_min});
-    const GridPt max = grid_boundary.closestPtInside({x_max, y_max});
-    x_min = min.x;
-    y_min = min.y;
-    x_max = max.x;
-    y_max = max.y;
+    const GridRect window = grid_boundary.intersect({
+        .xlo = x_min,
+        .ylo = y_min,
+        .xhi = x_max,
+        .yhi = y_max,
+    });
+    if (window.xlo > window.xhi || window.ylo > window.yhi) {
+      return PixelPt();
+    }
+    x_min = window.xlo;
+    y_min = window.ylo;
+    x_max = window.xhi;
+    y_max = window.yhi;
   }
 
-  // Clip limits to grid bounds.
-  x_min = max(GridX{0}, x_min);
-  y_min = max(GridY{0}, y_min);
-  x_max = min(grid_->getRowSiteCount(), x_max);
-  y_max = min(grid_->getRowCount(), y_max);
+  // Clip limits to inclusive valid grid bounds.
+  const GridX rx_min = max(GridX{0}, x_min);
+  const GridY ry_min = max(GridY{0}, y_min);
+  const GridX rx_max = min(grid_->getRowSiteCount() - GridX{1}, x_max);
+  GridY ry_max = min(grid_->getRowCount() - GridY{1}, y_max);
   debugPrint(logger_,
              DPL,
              "place",
@@ -90,65 +96,92 @@ PixelPt LegalSiteFinder::diamondSearch(const Node* cell,
              cell->name(),
              x,
              y,
-             x_min,
-             x_max - 1,
-             y_min,
-             y_max - 1);
+             rx_min,
+             rx_max,
+             ry_min,
+             ry_max);
 
-  struct PQ_entry
+  // gridYToDbu() is core-relative, so compare against core height.
+  const DbuY core_dy{grid_->getCore().dy()};
+  while (ry_max >= ry_min
+         && grid_->gridYToDbu(ry_max) + cell->getHeight() > core_dy) {
+    --ry_max;
+  }
+  if (rx_min > rx_max || ry_min > ry_max) {
+    return PixelPt();
+  }
+
+  const GridX x_start = std::clamp(x, rx_min, rx_max);
+  const GridY y_start = std::clamp(y, ry_min, ry_max);
+  if (canBePlaced(cell, x_start, y_start)) {
+    return PixelPt(grid_->gridPixel(x_start, y_start), x_start, y_start);
+  }
+
+  const int site_w = grid_->getSiteWidth().v;
+  const GridPt origin{x_start, y_start};
+
+  // Lazy row-frontier search: each row has constant y-distance and strictly
+  // increasing x-distance as we expand left/right from x_start, giving exact
+  // DBU Manhattan order with O(1) local work and O(H) worst-case memory.
+  struct RowFrontier
   {
-    int manhattan_distance;
-    GridPt p;
-    int sequence;
-    bool operator>(const PQ_entry& other) const
+    int dist;
+    int y_tie;
+    GridY ry;
+    GridX dx;
+    bool operator>(const RowFrontier& other) const
     {
-      return std::tie(manhattan_distance, sequence)
-             > std::tie(other.manhattan_distance, other.sequence);
+      return std::tie(dist, y_tie) > std::tie(other.dist, other.y_tie);
     }
   };
-  std::priority_queue<PQ_entry, std::vector<PQ_entry>, std::greater<PQ_entry>>
-      positionsHeap;
-  std::unordered_set<GridPt> visited;
-  int sequence = 0;
-  const GridPt center{x, y};
-  positionsHeap.push(
-      {.manhattan_distance = 0, .p = center, .sequence = sequence++});
-  visited.insert(center);
+  std::priority_queue<RowFrontier,
+                      std::vector<RowFrontier>,
+                      std::greater<RowFrontier>>
+      frontier;
 
-  const std::vector<GridPt> neighbors = {
-      {GridX(-1), GridY(0)},
-      {GridX(1), GridY(0)},
-      {GridX(0), GridY(-1)},
-      {GridX(0), GridY(1)},
+  auto push_row = [&](const GridY ry) {
+    const int dy = (ry - y).v;
+    const int y_tie = (std::abs(dy) * 2) + (dy > 0 ? 1 : 0);
+    frontier.push({
+        .dist = calcDist(origin, {x_start, ry}),
+        .y_tie = y_tie,
+        .ry = ry,
+        .dx = GridX{0},
+    });
   };
-  while (!positionsHeap.empty()) {
-    const GridPt nearest = positionsHeap.top().p;
-    positionsHeap.pop();
+  push_row(y_start);
 
-    if (canBePlaced(cell, nearest.x, nearest.y)) {
-      return PixelPt(
-          grid_->gridPixel(nearest.x, nearest.y), nearest.x, nearest.y);
+  while (!frontier.empty()) {
+    RowFrontier cur = frontier.top();
+    frontier.pop();
+
+    if (cur.dx == GridX{0}) {
+      if (cur.ry != y_start && canBePlaced(cell, x_start, cur.ry)) {
+        return PixelPt(grid_->gridPixel(x_start, cur.ry), x_start, cur.ry);
+      }
+      if (cur.ry <= y_start && cur.ry > ry_min) {
+        push_row(cur.ry - GridY{1});
+      }
+      if (cur.ry >= y_start && cur.ry < ry_max) {
+        push_row(cur.ry + GridY{1});
+      }
+    } else {
+      const GridX lx = x_start - cur.dx;
+      if (lx >= rx_min && canBePlaced(cell, lx, cur.ry)) {
+        return PixelPt(grid_->gridPixel(lx, cur.ry), lx, cur.ry);
+      }
+      const GridX rx = x_start + cur.dx;
+      if (rx <= rx_max && canBePlaced(cell, rx, cur.ry)) {
+        return PixelPt(grid_->gridPixel(rx, cur.ry), rx, cur.ry);
+      }
     }
 
-    // Put neighbors in the queue
-    for (const GridPt& offset : neighbors) {
-      const GridPt neighbor = {nearest.x + offset.x, nearest.y + offset.y};
-      // Check if it was already put in the queue
-      if (visited.contains(neighbor)) {
-        continue;
-      }
-      // Check limits
-      if (neighbor.x < x_min || neighbor.x > x_max || neighbor.y < y_min
-          || neighbor.y > y_max) {
-        continue;
-      }
-
-      visited.insert(neighbor);
-      positionsHeap.push({
-          .manhattan_distance = calcDist(center, neighbor),
-          .p = neighbor,
-          .sequence = sequence++,
-      });
+    const GridX next_dx = cur.dx + GridX{1};
+    if (x_start - next_dx >= rx_min || x_start + next_dx <= rx_max) {
+      cur.dx = next_dx;
+      // Uniform site width is enforced by Grid::examineRows (DPL-0051).
+      cur.dist += site_w;
+      frontier.push(cur);
     }
   }
   return PixelPt();

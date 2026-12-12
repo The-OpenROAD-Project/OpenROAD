@@ -218,6 +218,8 @@ class Opendp
 
   friend class OpendpTest_IsPlaced_Test;
   friend class CheckPlacementTest_LegalCellPosRebuildsReleasedGridOnce_Test;
+  friend class CheckPlacementTest_DiamondSearchOutOfFenceRespectsMaxDisp_Test;
+  friend class CheckPlacementTest_DiamondSearchOrderingAndTieBreaking_Test;
   friend class Graphics;
   friend class CellPlaceOrderLess;
   void findDisplacementStats();
