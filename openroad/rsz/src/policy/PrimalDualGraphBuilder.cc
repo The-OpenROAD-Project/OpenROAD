@@ -45,6 +45,8 @@
 
 namespace rsz {
 
+namespace {
+
 double cellAreaMeters(const Resizer& resizer,
                       sta::dbNetwork* db_network,
                       sta::LibertyCell* cell)
@@ -56,8 +58,6 @@ double cellAreaMeters(const Resizer& resizer,
   return resizer.dbuToMeters(master->getWidth())
          * resizer.dbuToMeters(master->getHeight());
 }
-
-namespace {
 
 float computeAreaToLeakageScale(Resizer& resizer,
                                 sta::dbNetwork* db_network,
@@ -322,13 +322,15 @@ void collectSizableInstances(
     if (cur_cell == nullptr) {
       continue;
     }
-    bool sizable
-        = resizer.isEditableLogicStdCell(inst) && !resizer.isFixed(inst);
+    // Keep sequential cells fixed until candidate setup checks and latch arcs
+    // are modeled in the continuous graph.
+    bool sizable = resizer.isEditableLogicStdCell(inst)
+                   && !resizer.isFixed(inst) && !cur_cell->isSequential();
     if (sizable) {
       std::unique_ptr<sta::InstancePinIterator> pit(network->pinIterator(inst));
       while (pit->hasNext()) {
         const sta::Pin* pin = pit->next();
-        if (network->direction(pin)->isOutput() && sta->isClock(pin, mode)) {
+        if (network->direction(pin)->isAnyOutput() && sta->isClock(pin, mode)) {
           sizable = false;
           break;
         }
@@ -364,8 +366,6 @@ void collectSizableInstances(
     for (sta::LibertyCell* c : cands) {
       result.graph.cand_leakage.push_back(
           leakageOrArea(resizer, db_network, c, area_scale));
-      result.graph.cand_area.push_back(
-          static_cast<float>(cellAreaMeters(resizer, db_network, c)));
     }
     result.sizable_cands.push_back(std::move(cands));
     result.graph.inst_cand_off.push_back(
@@ -376,6 +376,7 @@ void collectSizableInstances(
 }
 
 void extractVertexPinAndLimitData(
+    const Resizer& resizer,
     sta::dbSta* sta,
     const sta::Scene* scene,
     const sta::MinMax* min_max,
@@ -388,13 +389,11 @@ void extractVertexPinAndLimitData(
   for (int32_t idx = 0; idx < out.num_vertices; ++idx) {
     sta::Vertex* v = vertex_to_sta[idx];
     const sta::Pin* pin = v->pin();
+    const float max_slew = resizer.maxInputSlew(pin, scene);
+    if (max_slew > 0.0f && max_slew < kPdValidThreshold) {
+      out.vertex_max_slew[idx] = max_slew;
+    }
     if (const sta::LibertyPort* base_port = network->libertyPort(pin)) {
-      float max_slew = 0.0f;
-      bool exists = false;
-      sta->findSlewLimit(base_port, scene, min_max, max_slew, exists);
-      if (exists && max_slew > 0.0f) {
-        out.vertex_max_slew[idx] = max_slew;
-      }
       const sta::LibertyPort* lp = base_port->scenePort(scene, min_max);
       const sta::LibertyPort* p = (lp != nullptr) ? lp : base_port;
       out.vertex_pin_cap_r[idx]
@@ -485,6 +484,7 @@ void buildLevelBucketsFromSta(
 }
 
 void extractVerticesAndSeeds(
+    const Resizer& resizer,
     sta::dbSta* sta,
     const sta::Scene* scene,
     const sta::MinMax* min_max,
@@ -518,8 +518,14 @@ void extractVerticesAndSeeds(
   out.vertex_sink_cap_off.assign(out.num_vertices, -1);
   is_seeded_vertex.assign(out.num_vertices, 0);
 
-  extractVertexPinAndLimitData(
-      sta, scene, min_max, vertex_to_sta, inst_to_sidx, sizable_cands, out);
+  extractVertexPinAndLimitData(resizer,
+                               sta,
+                               scene,
+                               min_max,
+                               vertex_to_sta,
+                               inst_to_sidx,
+                               sizable_cands,
+                               out);
 
   for (int32_t idx = 0; idx < out.num_vertices; ++idx) {
     sta::Vertex* v = vertex_to_sta[idx];
@@ -1025,7 +1031,8 @@ PrimalDualBuildResult buildPrimalDualGraph(Resizer& resizer,
   std::unordered_map<const sta::Vertex*, int32_t> vertex_to_idx;
   std::vector<int32_t> vertex_level;
   std::vector<uint8_t> is_seeded_vertex;
-  extractVerticesAndSeeds(sta,
+  extractVerticesAndSeeds(resizer,
+                          sta,
                           scene,
                           min_max,
                           inst_to_sidx,

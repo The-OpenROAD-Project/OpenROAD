@@ -365,7 +365,6 @@ TESTS = [
     "global_sizing",
     "global_sizing_threads",
     "global_sizing_presize",
-    "primal_dual",
     "repair_timing_crpr",
     "inferred_clock_gator_time_borrow",
     "inferred_clock_gator_time_borrow_covered",
@@ -790,7 +789,6 @@ cc_test(
     deps = [
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
-        "//openroad/est",
         "//openroad/odb/src/db",
         "//openroad/rsz:rsz_impl",
         "//openroad/sta:opensta_lib",
@@ -872,12 +870,13 @@ cc_test(
 )
 
 cc_test(
-    name = "primal_dual_policy_test",
+    name = "primal_dual_solver_test",
     size = "small",
-    srcs = ["cpp/TestPrimalDualPolicy.cc"],
+    srcs = ["cpp/TestPrimalDualSolver.cc"],
     data = [
         "Nangate45/Nangate45.lef",
         "Nangate45/Nangate45_typ.lib",
+        "buffer_ports1.def",
         "repair_setup2.def",
     ],
     env = GPU_ENV_OFF,
@@ -888,8 +887,9 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/odb/src/defin",
         "//openroad/rsz",
+        "//openroad/rsz:primal_dual_graph",
+        "//openroad/rsz:primal_dual_graph_builder",
         "//openroad/rsz:primal_dual_solver",
-        "//openroad/rsz:rsz_impl",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "@googletest//:gtest",
@@ -898,12 +898,13 @@ cc_test(
 )
 
 cc_test(
-    name = "primal_dual_policy_gpu_test",
+    name = "primal_dual_solver_gpu_test",
     size = "small",
-    srcs = ["cpp/TestPrimalDualPolicy.cc"],
+    srcs = ["cpp/TestPrimalDualSolver.cc"],
     data = [
         "Nangate45/Nangate45.lef",
         "Nangate45/Nangate45_typ.lib",
+        "buffer_ports1.def",
         "repair_setup2.def",
     ],
     env = {
@@ -919,8 +920,9 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/odb/src/defin",
         "//openroad/rsz",
+        "//openroad/rsz:primal_dual_graph",
+        "//openroad/rsz:primal_dual_graph_builder",
         "//openroad/rsz:primal_dual_solver",
-        "//openroad/rsz:rsz_impl",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "@googletest//:gtest",

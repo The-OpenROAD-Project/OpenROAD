@@ -12,21 +12,19 @@
 #include <string>
 #include <vector>
 
-#include "MoveCommitter.hh"
-#include "Optimizer.hh"
-#include "OptimizerTypes.hh"
 #include "PrimalDualGraph.hh"
 #include "PrimalDualGraphBuilder.hh"
-#include "PrimalDualPolicy.hh"
 #include "PrimalDualSolver.hh"
-#include "RepairSetupContext.hh"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
 #include "est/EstimateParasitics.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
 #include "odb/defin.h"
 #include "rsz/Resizer.hh"
+#include "sta/Clock.hh"
 #include "sta/Delay.hh"
+#include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
 #include "sta/Mode.hh"
 #include "sta/Network.hh"
@@ -42,10 +40,10 @@ namespace rsz {
 
 namespace {
 
-class TestPrimalDualPolicy : public tst::IntegratedFixture
+class TestPrimalDualSolver : public tst::IntegratedFixture
 {
  protected:
-  TestPrimalDualPolicy()
+  TestPrimalDualSolver()
       : tst::IntegratedFixture(tst::IntegratedFixture::Technology::kNangate45,
                                "_main/openroad/rsz/test/")
   {
@@ -124,9 +122,52 @@ class TestPrimalDualPolicy : public tst::IntegratedFixture
     sta_->updateTiming(true);
     sta_->findRequireds();
   }
+
+  void loadSequentialBufferPorts1(const double period_ns = 0.08)
+  {
+    odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
+    odb::defin def_reader(db_.get(), &logger_, odb::defin::DEFAULT);
+    std::vector<odb::dbLib*> search_libs;
+    for (odb::dbLib* lib : db_->getLibs()) {
+      search_libs.push_back(lib);
+    }
+    def_reader.readChip(
+        search_libs,
+        getFilePath("_main/openroad/rsz/test/buffer_ports1.def").c_str(),
+        chip);
+    block_ = db_->getChip()->getBlock();
+    sta_->postReadDef(block_);
+
+    sta::PinSet clk_pins(db_network_);
+    for (const char* cname : {"clk1", "clk2", "clk3"}) {
+      sta::Pin* cpin = db_network_->findPin(cname);
+      ASSERT_NE(cpin, nullptr);
+      clk_pins.insert(cpin);
+    }
+    const float period = ns(period_ns);
+    sta_->makeClock("clk",
+                    clk_pins,
+                    /*add_to_pins=*/false,
+                    period,
+                    {0.0f, 0.5f * period},
+                    /*comment=*/"",
+                    sta_->cmdMode());
+    ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
+    ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
+    ep_.estimateWireParasitics();
+    // buffer_ports1.def has unplaced components (0 fF wire cap), so add
+    // explicit wire load on u2z so upsizing u1/u2 decisively improves WNS.
+    sta::Net* u2z = sta_->network()->findNet("u2z");
+    ASSERT_NE(u2z, nullptr);
+    sta_->setNetWireCap(
+        u2z, false, sta::MinMaxAll::all(), 3.0e-14f, sta_->cmdMode()->sdc());
+    resizer_.runRepairSetupPreamble();
+    sta_->updateTiming(true);
+    sta_->findRequireds();
+  }
 };
 
-TEST_F(TestPrimalDualPolicy, DiscreteForwardMatchesOpenSta)
+TEST_F(TestPrimalDualSolver, DiscreteForwardMatchesOpenSta)
 {
   loadRepairSetup2(/*period_ns=*/0.1);
   const float sta_wns = sta::delayAsFloat(sta_->worstSlack(sta::MinMax::max()));
@@ -152,7 +193,7 @@ TEST_F(TestPrimalDualPolicy, DiscreteForwardMatchesOpenSta)
   EXPECT_GT(m.total_cap, 0.0f);
 }
 
-TEST_F(TestPrimalDualPolicy, AnalyticalAdjointMatchesFiniteDifferences)
+TEST_F(TestPrimalDualSolver, AnalyticalAdjointMatchesFiniteDifferences)
 {
   loadRepairSetup2(/*period_ns=*/0.1);
 
@@ -227,36 +268,7 @@ TEST_F(TestPrimalDualPolicy, AnalyticalAdjointMatchesFiniteDifferences)
   }
 }
 
-TEST_F(TestPrimalDualPolicy, PolicyImprovesTimingAndComposesWithParallelEval)
-{
-  loadRepairSetup2(/*period_ns=*/0.1);
-  const float wns_before
-      = sta::delayAsFloat(sta_->worstSlack(sta::MinMax::max()));
-  ASSERT_LT(wns_before, 0.0f);
-
-  OptimizerRunConfig cfg;
-  cfg.phases = "PRIMAL_DUAL";
-  Optimizer opt(&resizer_);
-  opt.configure(cfg);
-  opt.run();
-
-  const float wns_after_pd
-      = sta::delayAsFloat(sta_->worstSlack(sta::MinMax::max()));
-  EXPECT_GT(wns_after_pd, wns_before);
-
-  // Compose PRIMAL_DUAL followed by PARALLEL_EVAL in a single Optimizer run.
-  OptimizerRunConfig combo_cfg;
-  combo_cfg.phases = "PRIMAL_DUAL PARALLEL_EVAL";
-  Optimizer combo_opt(&resizer_);
-  combo_opt.configure(combo_cfg);
-  combo_opt.run();
-
-  const float wns_after_combo
-      = sta::delayAsFloat(sta_->worstSlack(sta::MinMax::max()));
-  EXPECT_GE(wns_after_combo, wns_after_pd - 1.0e-12f);
-}
-
-TEST_F(TestPrimalDualPolicy, DiscreteCapRepairResolvesLoadViolation)
+TEST_F(TestPrimalDualSolver, DiscreteCapRepairResolvesLoadViolation)
 {
   loadRepairSetup2(/*period_ns=*/1.0);
   sta::Network* network = sta_->network();
@@ -286,42 +298,68 @@ TEST_F(TestPrimalDualPolicy, DiscreteCapRepairResolvesLoadViolation)
   EXPECT_LT(res.final_metrics.cap_violation, res.init_metrics.cap_violation);
 }
 
-TEST_F(TestPrimalDualPolicy, JournalRollbackPreservesNetlistOnOverMaxArea)
+TEST_F(TestPrimalDualSolver, SkipsSequentialCellsWhileSizingCombinationalPath)
 {
-  loadRepairSetup2(/*period_ns=*/0.1);
-  std::vector<std::string> masters_before;
-  for (odb::dbInst* inst : block_->getInsts()) {
-    masters_before.push_back(inst->getMaster()->getName());
+  loadSequentialBufferPorts1(/*period_ns=*/0.08);
+  const PrimalDualBuildResult built
+      = buildPrimalDualGraph(resizer_, sta_->cmdScene());
+  // buffer_ports1.def has 3 DFF_X1 (r1, r2, r3) plus combinational u1 and u2.
+  // Only combinational gates should be sizable; all FFs must be skipped.
+  ASSERT_EQ(built.graph.num_sizable, 2);
+  sta::Network* network = sta_->network();
+  for (sta::Instance* inst : built.sizable_insts) {
+    const sta::LibertyCell* cell = network->libertyCell(inst);
+    ASSERT_NE(cell, nullptr);
+    EXPECT_FALSE(cell->isSequential());
   }
 
-  // Set max_utilization just above initial utilization so overMaxArea() starts
-  // false, tentative upsizing crosses the limit, and journal rollback must
-  // restore both the netlist and design_area_ (overMaxArea() == false).
-  const double init_area = resizer_.designArea();
-  const double core_area = resizer_.coreArea();
-  ASSERT_GT(init_area, 0.0);
-  ASSERT_GT(core_area, 0.0);
-  resizer_.setMaxUtilization((init_area / core_area) * 1.01);
-  ASSERT_FALSE(resizer_.overMaxArea());
-  est::IncrementalParasiticsGuard parasitics_guard(&ep_);
-  MoveCommitter committer(resizer_);
-  RepairSetupContext ctx(resizer_);
-  OptimizerRunConfig run_cfg;
-  PrimalDualPolicy policy(
-      resizer_, committer, ctx, run_cfg, PrimalDualBackend::kCpu);
-  ASSERT_TRUE(policy.start());
-  policy.iterate();
-  EXPECT_TRUE(policy.converged());
-  EXPECT_FALSE(resizer_.overMaxArea());
-
-  std::vector<std::string> masters_after;
-  for (odb::dbInst* inst : block_->getInsts()) {
-    masters_after.push_back(inst->getMaster()->getName());
-  }
-  EXPECT_EQ(masters_after, masters_before);
+  PrimalDualSolver solver(PrimalDualBackend::kCpu);
+  solver.load(built.graph);
+  const PrimalDualResult res = solver.solve(PrimalDualConfig{});
+  EXPECT_LT(res.init_metrics.wns, 0.0f);
+  EXPECT_GT(res.final_metrics.wns, res.init_metrics.wns);
 }
 
-TEST_F(TestPrimalDualPolicy, DeterministicAcrossRepeatedSolves)
+TEST_F(TestPrimalDualSolver, SlewLimitMatchesClockDataPathAndPortSdc)
+{
+  loadRepairSetup2(/*period_ns=*/0.1);
+  sta::Network* network = sta_->network();
+  sta::Clock* clk = sta_->cmdMode()->sdc()->findClock("clk");
+  ASSERT_NE(clk, nullptr);
+  const float clk_data_slew = ns(0.015);
+  sta_->setSlewLimit(clk,
+                     sta::RiseFallBoth::riseFall(),
+                     sta::PathClkOrData::data,
+                     sta::MinMax::max(),
+                     clk_data_slew,
+                     sta_->cmdMode()->sdc());
+  sta::Pin* y1_pin = db_network_->findPin("y1");
+  ASSERT_NE(y1_pin, nullptr);
+  const float port_slew = ns(0.012);
+  sta_->setSlewLimit(network->port(y1_pin),
+                     sta::MinMax::max(),
+                     port_slew,
+                     sta_->cmdMode()->sdc());
+  sta_->updateTiming(true);
+  sta_->findRequireds();
+
+  const PrimalDualBuildResult built
+      = buildPrimalDualGraph(resizer_, sta_->cmdScene());
+  bool saw_clk_data_limit = false;
+  bool saw_port_limit = false;
+  for (const float lim : built.graph.vertex_max_slew) {
+    if (lim > 0.0f && std::abs(lim - clk_data_slew) <= 1.0e-13f) {
+      saw_clk_data_limit = true;
+    }
+    if (lim > 0.0f && std::abs(lim - port_slew) <= 1.0e-13f) {
+      saw_port_limit = true;
+    }
+  }
+  EXPECT_TRUE(saw_clk_data_limit);
+  EXPECT_TRUE(saw_port_limit);
+}
+
+TEST_F(TestPrimalDualSolver, DeterministicAcrossRepeatedSolves)
 {
   loadRepairSetup2(/*period_ns=*/0.1);
   const PrimalDualBuildResult built
@@ -353,7 +391,7 @@ TEST_F(TestPrimalDualPolicy, DeterministicAcrossRepeatedSolves)
                   r2.final_metrics.total_leakage);
 }
 
-TEST_F(TestPrimalDualPolicy, FixedDriverMaxCapPenalizesSizableFanout)
+TEST_F(TestPrimalDualSolver, FixedDriverMaxCapPenalizesSizableFanout)
 {
   loadRepairSetup2(/*period_ns=*/0.1);
   sta::Network* network = sta_->network();
@@ -403,7 +441,7 @@ TEST_F(TestPrimalDualPolicy, FixedDriverMaxCapPenalizesSizableFanout)
   EXPECT_GT(max_abs_grad, 0.0f);
 }
 
-TEST_F(TestPrimalDualPolicy, EdgeCasesAndInputValidation)
+TEST_F(TestPrimalDualSolver, EdgeCasesAndInputValidation)
 {
   // Unloaded solver returns safe empty defaults.
   PrimalDualSolver empty_solver(PrimalDualBackend::kCpu);
@@ -464,21 +502,20 @@ TEST_F(TestPrimalDualPolicy, EdgeCasesAndInputValidation)
   EXPECT_EQ(zero_res.steps_run, 0);
   EXPECT_EQ(zero_res.best_k, built.graph.inst_init_k);
 
-  // Fixing every instance leaves num_sizable == 0 and policy exits cleanly.
+  // Fixing every instance leaves num_sizable == 0 and solves cleanly.
   for (odb::dbInst* inst : block_->getInsts()) {
     inst->setPlacementStatus(odb::dbPlacementStatus::FIRM);
   }
-  MoveCommitter committer(resizer_);
-  RepairSetupContext ctx(resizer_);
-  OptimizerRunConfig run_cfg;
-  PrimalDualPolicy policy(
-      resizer_, committer, ctx, run_cfg, PrimalDualBackend::kCpu);
-  ASSERT_TRUE(policy.start());
-  policy.iterate();
-  EXPECT_TRUE(policy.converged());
+  const PrimalDualBuildResult all_fixed
+      = buildPrimalDualGraph(resizer_, sta_->cmdScene());
+  EXPECT_EQ(all_fixed.graph.num_sizable, 0);
+  solver.load(all_fixed.graph);
+  const PrimalDualResult fixed_res = solver.solve(PrimalDualConfig{});
+  EXPECT_TRUE(fixed_res.best_k.empty());
+  EXPECT_EQ(fixed_res.cells_changed, 0);
 }
 
-TEST_F(TestPrimalDualPolicy, CpuGpuParity)
+TEST_F(TestPrimalDualSolver, CpuGpuParity)
 {
   const char* req_env = std::getenv("PRIMAL_DUAL_REQUIRE_GPU");
   const bool require_gpu = (req_env != nullptr && std::string(req_env) == "1");
@@ -487,7 +524,7 @@ TEST_F(TestPrimalDualPolicy, CpuGpuParity)
       FAIL() << "PRIMAL_DUAL_REQUIRE_GPU=1 but built without --config=gpu";
     }
     GTEST_SKIP() << "Built without --config=gpu; run "
-                    "primal_dual_policy_gpu_test for CUDA parity.";
+                    "primal_dual_solver_gpu_test for CUDA parity.";
   }
   if (!require_gpu && !PrimalDualSolver::gpuRuntimeEnabled()) {
     GTEST_SKIP() << "GPU disabled via ENABLE_GPU environment variable.";
