@@ -100,6 +100,14 @@ bool RepairDesign::rerouteEnabled() const
   return reroute_;
 }
 
+bool RepairDesign::hasFanoutViolation(const sta::Pin* drvr_pin)
+{
+  float fanout, max_fanout, fanout_slack;
+  resizer_->checkFanout(
+      drvr_pin, sta_->cmdMode(), max_, fanout, max_fanout, fanout_slack);
+  return max_fanout > 0.0 && fanout_slack < 0.0;
+}
+
 // Repair long wires, max slew, max capacitance, max fanout violations
 // The whole enchilada.
 // max_wire_length zero for none (meters)
@@ -197,12 +205,18 @@ void RepairDesign::performEarlySizingRound(int& repaired_net_count)
     odb::dbNet* net_db = nullptr;
     odb::dbModNet* mod_net_db = nullptr;
     db_network_->staToDb(net, net_db, mod_net_db);
-    search_->findRequireds(drvr->level() + 1);
+    // On an unplaced netlist only nets over their fanout limit are repaired:
+    // gain buffering and sizing on top of synthesis's own buffer trees and
+    // sizes lengthen their paths.
+    const bool repair_net
+        = resizer_->okToBufferNet(drvr_pin)
+          && !sta_->isClock(drvr_pin, sta_->cmdMode())
+          // Exclude tie hi/low cells and supply nets.
+          && !sta_->isConstant(drvr_pin, sta_->cmdMode())
+          && (!fanout_violations_only_ || hasFanoutViolation(drvr_pin));
 
-    if (resizer_->okToBufferNet(drvr_pin)
-        && !sta_->isClock(drvr_pin, sta_->cmdMode())
-        // Exclude tie hi/low cells and supply nets.
-        && !sta_->isConstant(drvr_pin, sta_->cmdMode())) {
+    if (repair_net) {
+      search_->findRequireds(drvr->level() + 1);
       debugPrint(logger_,
                  RSZ,
                  "early_sizing",

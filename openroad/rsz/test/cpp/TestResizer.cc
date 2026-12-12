@@ -2495,4 +2495,156 @@ TEST_F(TestResizer, RepairDesignRecomputesAllDriversOnMultiDriverNet)
   EXPECT_EQ(delay_after_rd, delay_fresh);
 }
 
+// repair_design on a synthesized netlist before placement: the broadcast net
+// from d/inv fans out to every leaf instance of m.
+class TestResizerUnplaced : public TestResizer
+{
+ protected:
+  static constexpr int kMaxFanout = 10;
+
+  void readUnplacedFanout(const bool hierarchy,
+                          const int max_fanout = kMaxFanout)
+  {
+    readVerilogAndSetup("TestResizer_UnplacedFanout.v",
+                        /*init_default_sdc=*/true,
+                        hierarchy);
+    sta::Cell* top_cell = db_network_->cell(db_network_->topInstance());
+    sta_->setFanoutLimit(
+        top_cell, sta::MinMax::max(), max_fanout, sta_->cmdMode()->sdc());
+    for (odb::dbInst* inst : block_->getInsts()) {
+      original_insts_.insert(inst->getName());
+    }
+  }
+
+  // Spreads every instance over a grid and marks it placed.
+  void placeAll()
+  {
+    int i = 0;
+    for (odb::dbInst* inst : block_->getInsts()) {
+      inst->setLocation((i % 16) * 10000, (i / 16) * 10000);
+      inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+      i++;
+    }
+  }
+
+  void repairDesign()
+  {
+    resizer_.repairDesign(/*max_wire_length=*/0.0,
+                          /*slew_margin=*/0.0,
+                          /*cap_margin=*/0.0,
+                          /*pre_placement=*/false,
+                          /*match_cell_footprint=*/false,
+                          /*reroute=*/false,
+                          /*verbose=*/false);
+  }
+
+  float worstSlack()
+  {
+    sta_->updateTiming(true);
+    return sta_->worstSlack(sta::MinMax::max());
+  }
+
+  std::vector<odb::dbInst*> newInsts() const
+  {
+    std::vector<odb::dbInst*> insts;
+    for (odb::dbInst* inst : block_->getInsts()) {
+      if (!original_insts_.contains(inst->getName())) {
+        insts.push_back(inst);
+      }
+    }
+    return insts;
+  }
+
+  // Loads on the flat net driven by d/inv.
+  int broadcastFanout() const
+  {
+    odb::dbInst* inv = block_->findInst("d/inv");
+    EXPECT_NE(inv, nullptr);
+    if (inv == nullptr) {
+      return -1;
+    }
+    return findITerm(inv, "ZN")->getNet()->getITermCount() - 1;
+  }
+
+  void checkUnplacedRepair(const bool hierarchy)
+  {
+    readUnplacedFanout(hierarchy);
+    ASSERT_FALSE(resizer_.hasPlacedStdCells());
+    ASSERT_GT(broadcastFanout(), kMaxFanout);
+    const float slack_before = worstSlack();
+
+    repairDesign();
+
+    const std::vector<odb::dbInst*> buffers = newInsts();
+    EXPECT_GT(resizer_.repairDesignBufferCount(), 0);
+    EXPECT_EQ(buffers.size(), resizer_.repairDesignBufferCount());
+    EXPECT_LE(broadcastFanout(), kMaxFanout);
+    for (odb::dbInst* buffer : buffers) {
+      EXPECT_FALSE(buffer->isPlaced()) << buffer->getName();
+      EXPECT_FALSE(buffer->isDoNotTouch()) << buffer->getName();
+    }
+    EXPECT_GT(worstSlack(), slack_before);
+
+    resizer_.removeBuffers({});
+    EXPECT_TRUE(newInsts().empty());
+  }
+
+  std::unordered_set<std::string> original_insts_;
+};
+
+TEST_F(TestResizerUnplaced, RepairDesignBuffersUnplacedHierarchicalNetlist)
+{
+  checkUnplacedRepair(/*hierarchy=*/true);
+}
+
+TEST_F(TestResizerUnplaced, RepairDesignBuffersUnplacedFlatNetlist)
+{
+  checkUnplacedRepair(/*hierarchy=*/false);
+}
+
+// Synthesis has already buffered and sized a netlist's nets within their
+// fanout limit; gain buffering and sizing on top would lengthen their paths.
+TEST_F(TestResizerUnplaced, RepairDesignLeavesUnplacedNetsWithinFanoutLimit)
+{
+  readUnplacedFanout(/*hierarchy=*/true, /*max_fanout=*/100);
+  ASSERT_FALSE(resizer_.hasPlacedStdCells());
+  std::map<std::string, std::string> masters;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    masters[inst->getName()] = inst->getMaster()->getName();
+  }
+
+  repairDesign();
+
+  EXPECT_EQ(resizer_.repairDesignBufferCount(), 0);
+  EXPECT_TRUE(newInsts().empty());
+  for (odb::dbInst* inst : block_->getInsts()) {
+    EXPECT_EQ(inst->getMaster()->getName(), masters[inst->getName()])
+        << inst->getName();
+  }
+}
+
+TEST_F(TestResizerUnplaced, RepairDesignPlacesBuffersOnPlacedNetlist)
+{
+  readUnplacedFanout(/*hierarchy=*/false);
+  placeAll();
+  ASSERT_TRUE(resizer_.hasPlacedStdCells());
+
+  repairDesign();
+
+  EXPECT_GT(resizer_.repairDesignBufferCount(), 0);
+  for (odb::dbInst* buffer : newInsts()) {
+    EXPECT_TRUE(buffer->isPlaced()) << buffer->getName();
+  }
+}
+
+TEST_F(TestResizerUnplaced, OnePlacedStdCellCountsAsPlaced)
+{
+  readUnplacedFanout(/*hierarchy=*/true);
+  ASSERT_FALSE(resizer_.hasPlacedStdCells());
+  odb::dbInst* inv = block_->findInst("d/inv");
+  ASSERT_NE(inv, nullptr);
+  inv->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  EXPECT_TRUE(resizer_.hasPlacedStdCells());
+}
+
 }  // namespace rsz
