@@ -655,6 +655,16 @@ bool MoveCommitter::rejectPendingCellMove(const MoveResult& result,
   return true;
 }
 
+void MoveCommitter::recordCommittedMoves(const MoveType type, const int count)
+{
+  if (count <= 0 || type == MoveType::kCount) {
+    return;
+  }
+  committed_by_type_[typeIndex(type)] += count;
+  netlist_edits_ += count;
+  resizer_.addAcceptedLegacyMoveCount(count);
+}
+
 int MoveCommitter::pendingMoves(const MoveType type) const
 {
   return pending_by_type_[typeIndex(type)];
