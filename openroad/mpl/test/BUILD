@@ -345,6 +345,7 @@ cc_test(
         "cpp/TestPusher.cpp",
     ],
     deps = [
+        "//openroad/mpl:model",
         "//openroad/mpl:pusher",
         "//openroad/odb/src/db",
         "//openroad/tst",
@@ -361,8 +362,8 @@ cc_test(
         "cpp/TestSACorePenalties.cpp",
     ],
     deps = [
+        "//openroad/mpl:model",
         "//openroad/mpl:mpl_impl",
-        "//openroad/mpl:pusher",
         "//openroad/odb/src/db",
         "//openroad/tst",
         "//openroad/utl",

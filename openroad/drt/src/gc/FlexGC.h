@@ -35,6 +35,10 @@ class FlexGCWorker
   // setters
   void setExtBox(const odb::Rect& in);
   void setDrcBox(const odb::Rect& in);
+  // Sets the ext box and the DRC box from the margins of each layer around
+  // the route box, in place of the two setters above.
+  void setRouteBox(const odb::Rect& in);
+  odb::Rect getDrcBox(frLayerNum layer_num) const;
   bool setTargetNet(frBlockObject* in);
   bool setTargetNet(drNet* in);
   gcNet* getTargetNet();

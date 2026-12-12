@@ -144,6 +144,7 @@ class defrCallbacks
   defrStylesCbkFnType StylesCbk{nullptr};
   defrStringCbkFnType ExtensionCbk{nullptr};
   defrComponentMaskShiftLayerCbkFnType ComponentMaskShiftLayerCbk{nullptr};
+  defrVoidCbkFnType UnusedCbk{nullptr};
 };
 
 END_DEF_PARSER_NAMESPACE
