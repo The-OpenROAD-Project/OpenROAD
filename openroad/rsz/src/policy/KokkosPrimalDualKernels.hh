@@ -25,6 +25,13 @@ inline constexpr uint8_t kWinArc = 2;
 inline constexpr float kCapNormFarad = 1.0e-14f;
 inline constexpr float kSlewNormSec = 5.0e-11f;
 
+// Empirically tuned warm-start logit bias at tau_start = 1.0: penalizes
+// leakage per decade (~0.58x weight per 10x leakage) to avoid high-cap initial
+// spikes while softly anchoring the current cell (~1.42x weight) without
+// saturating softmax gradients.
+inline constexpr float kInitLeakLogPenalty = 0.55f;
+inline constexpr float kInitCurrentCellBias = 0.35f;
+
 template <typename MemSpace, typename T>
 Kokkos::View<T*, MemSpace> toDeviceView(const char* label,
                                         const std::vector<T>& host)
@@ -1046,9 +1053,9 @@ void KokkosPrimalDualState<ExecSpace>::initLogitsAndDuals()
         for (int32_t c = c0; c < c1; ++c) {
           const float lv = Kokkos::fmax(leak(c), 1.0e-15f);
           const float pen = Kokkos::log10(Kokkos::fmax(lv / min_l, 1.0f));
-          float val = -0.55f * pen;
+          float val = -kInitLeakLogPenalty * pen;
           if ((c - c0) == k0) {
-            val += 0.35f;
+            val += kInitCurrentCellBias;
           }
           logits(c) = val;
           adam_m(c) = 0.0f;

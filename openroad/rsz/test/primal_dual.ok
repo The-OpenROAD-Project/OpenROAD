@@ -1,0 +1,15 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0128] Design: td1
+[INFO ODB-0130]     Created 6 pins.
+[INFO ODB-0131]     Created 3 components and 15 component-terminals.
+[INFO ODB-0132]     Created 2 special nets and 0 connections.
+[INFO ODB-0133]     Created 7 nets and 9 connections.
+[INFO RSZ-0420] PRIMAL_DUAL [OpenMP]: 2 cells replaced (40 steps, 0 KKT polish passes, 3 sizable instances).
+[INFO RSZ-0421] PRIMAL_DUAL QoR: WNS -0.278 -> -0.195 (0.083); TNS -0.5 -> -0.3 (0.2); leakage 7.89e-08 -> 1.22e-07W (+54.09%); area 3.46e-12 -> 4.26e-12m^2 (+23.08%).
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+    final |       0 |       0 |        0 |      0 |     0 |   +23.1% |   -0.195 |       -0.3 |      2 | y2
+------------------------------------------------------------------------------------------------------------------------------
+[WARNING RSZ-0062] Unable to repair all setup violations.
+worst slack max -0.195

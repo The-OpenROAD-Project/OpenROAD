@@ -18,8 +18,8 @@
 #include <utility>
 #include <vector>
 
+#include "KokkosPrimalDualKernels.hh"
 #include "PrimalDualGraph.hh"
-#include "PrimalDualKernels.hh"
 
 namespace rsz {
 
@@ -58,7 +58,9 @@ void ensureKokkosInitialized()
     if (Kokkos::is_initialized()) {  // NOLINT(misc-include-cleaner)
       return;
     }
-    Kokkos::initialize();  // NOLINT(misc-include-cleaner)
+    Kokkos::InitializationSettings settings;  // NOLINT(misc-include-cleaner)
+    settings.set_disable_warnings(true);
+    Kokkos::initialize(settings);  // NOLINT(misc-include-cleaner)
     std::atexit([] {
       if (Kokkos::is_initialized()       // NOLINT(misc-include-cleaner)
           && !Kokkos::is_finalized()) {  // NOLINT(misc-include-cleaner)
