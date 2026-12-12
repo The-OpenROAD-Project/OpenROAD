@@ -303,15 +303,17 @@ void Opendp::detailedPlacement(const int max_displacement_x,
     negotiation.legalize();
     negotiation.commitNegotiationPosToDpl();
 
-    const int num_violations = negotiation.numViolations();
-    if (num_violations > 0) {
+    // Authoritative from-scratch check at the API boundary, reused for the
+    // log, metric, failure list, and final error instead of scanning twice.
+    const std::vector<Node*> illegal_nodes = negotiation.getIllegalNodes();
+    if (!illegal_nodes.empty()) {
       logger_->info(DPL,
                     705,
                     "NegotiationLegalizer did not fully converge. "
                     "Violations remain: {}",
-                    num_violations);
-      logger_->metric("NL__no__converge__final_violations", num_violations);
-      const auto illegal_nodes = negotiation.getIllegalNodes();
+                    illegal_nodes.size());
+      logger_->metric("NL__no__converge__final_violations",
+                      illegal_nodes.size());
       // Cap the list; saveFailures keeps the full set for the report file.
       constexpr size_t kMaxIllegalNodesReported = 10;
       const size_t num_reported
@@ -339,11 +341,11 @@ void Opendp::detailedPlacement(const int max_displacement_x,
     total_moves_ = negotiation_stats_->total_moves;
     findDisplacementStats();
     updateDbInstLocations();
-    if (num_violations > 0) {
+    if (!illegal_nodes.empty()) {
       logger_->error(DPL,
                      701,
                      "Detailed placement failed: {} instances remain illegal.",
-                     num_violations);
+                     illegal_nodes.size());
     }
   }
   // A pixel per site of the core: every command that reads them makes them

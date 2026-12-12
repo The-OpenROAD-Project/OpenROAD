@@ -193,19 +193,20 @@ void NegotiationLegalizer::legalize()
 
   debugPause("Pause after negotiation pass");
 
-  const double avgDisp = avgDisplacement();
-  const int maxDisp = maxDisplacement();
-  const int nViol = numViolations();
-
-  debugPrint(
-      logger_,
-      utl::DPL,
-      "negotiation",
-      1,
-      "NegotiationLegalizer: done. AvgDisp={:.2f} MaxDisp={} Violations={}.",
-      avgDisp,
-      maxDisp,
-      nViol);
+  if (logger_->debugCheck(utl::DPL, "negotiation", 1)) {
+    const double avgDisp = avgDisplacement();
+    const int maxDisp = maxDisplacement();
+    const int nViol = numViolations();
+    debugPrint(
+        logger_,
+        utl::DPL,
+        "negotiation",
+        1,
+        "NegotiationLegalizer: done. AvgDisp={:.2f} MaxDisp={} Violations={}.",
+        avgDisp,
+        maxDisp,
+        nViol);
+  }
 
   const Grid* dplGrid = dpl_grid_;
   for (const auto& cell : cells_) {
@@ -1048,6 +1049,15 @@ bool NegotiationLegalizer::isCellLegal(int cell_idx) const
     return false;
   }
 
+  for (int dy = 0; dy < cell.height; ++dy) {
+    for (int gx = cell.x; gx < cell.x + cell.width; ++gx) {
+      const NegPixel& g = gridAt(gx, cell.y + dy);
+      if (g.capacity == 0 || g.overuse() > 0) {
+        return false;
+      }
+    }
+  }
+
   // Check placement DRCs (edge spacing, blocked layers, padding, one-site
   // gaps, and fixed supply vias) using the DPL Grid.
   if (drc_engine_ && network_) {
@@ -1060,15 +1070,6 @@ bool NegotiationLegalizer::isCellLegal(int cell_idx) const
   } else {
     logger_->report("DRC objects not available!");
     return false;
-  }
-
-  for (int dy = 0; dy < cell.height; ++dy) {
-    for (int gx = cell.x; gx < cell.x + cell.width; ++gx) {
-      const NegPixel& g = gridAt(gx, cell.y + dy);
-      if (g.capacity == 0 || g.overuse() > 0) {
-        return false;
-      }
-    }
   }
   return true;
 }
