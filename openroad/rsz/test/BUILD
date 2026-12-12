@@ -823,6 +823,17 @@ cc_test(
 )
 
 cc_test(
+    name = "TestRepairHoldPrintInterval",
+    size = "small",
+    srcs = ["cpp/TestRepairHoldPrintInterval.cc"],
+    deps = [
+        "//openroad/rsz:rsz_impl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestRepairHold",
     srcs = ["cpp/TestRepairHold.cc"],
     copts = ["-Iopenroad/rsz/src"],
