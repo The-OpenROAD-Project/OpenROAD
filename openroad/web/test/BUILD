@@ -612,6 +612,29 @@ cc_test(
 )
 
 cc_test(
+    name = "clock_tree_overlay_test",
+    srcs = [
+        "cpp/TestClockTreeOverlay.cpp",
+        "cpp/clock_tree_fixture.h",
+    ],
+    data = [
+        "//test:nangate45_data",
+    ],
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:nangate45_fixture",
+        "//openroad/web",
+        "//openroad/web:core",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "script_view_test",
     srcs = ["cpp/TestScriptView.cpp"],
     data = [
