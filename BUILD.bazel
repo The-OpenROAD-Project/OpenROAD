@@ -949,6 +949,7 @@ test_suite(
         ":fmt_yaml_test",
         ":lint_bzl_test",
         ":lint_tcl_test",
+        "//openroad/web/test:eslint_test",
     ],
     visibility = ["//visibility:public"],
 )
