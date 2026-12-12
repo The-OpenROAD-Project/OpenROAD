@@ -176,10 +176,10 @@ bazel_dep(name = "spdlog", version = "1.17.0")
 # sv-elab: the SystemVerilog frontend whose sources src/syn/src/elab
 # compiles
 bazel_dep(name = "sv-elab", version = "2026-11-24")
-bazel_dep(name = "tcl_lang", version = "9.0.2.bcr.2")
+bazel_dep(name = "tcl_lang", version = "9.0.4.bcr.1")
 bazel_dep(name = "tcmalloc", version = "0.0.0-20250927-12f2552")
 bazel_dep(name = "yaml-cpp", version = "0.9.0")
-bazel_dep(name = "zlib", version = "1.3.1.bcr.8")
+bazel_dep(name = "zlib", version = "1.4")
 
 # A from source build of QT that allows it to link into OpenROAD.
 # Building like any other bazel project. scripts in the docker folder
@@ -219,6 +219,8 @@ bazel_dep(name = "llvm", version = "0.8.24", dev_dependency = True)
 bazel_dep(name = "aspect_rules_lint", version = "2.5.2", dev_dependency = True)
 bazel_dep(name = "bant", version = "0.3.5", dev_dependency = True)
 bazel_dep(name = "buildifier_prebuilt", version = "8.5.1.2", dev_dependency = True)
+bazel_dep(name = "rules_rust", version = "0.74.0", dev_dependency = True)
+bazel_dep(name = "sqlite3", version = "3.53.4", dev_dependency = True)
 
 # kepler-formal: the LEC engine the hierarchy conformance tests shell out to.
 # Never linked (GPL-3.0 vs BSD-3-Clause); built here only so the tests get the
@@ -288,6 +290,46 @@ register_toolchains(
     "@llvm//toolchain:all",
     dev_dependency = True,
 )
+
+# Rust toolchain + Cargo crates for Mull 0.39.1 (mull-runner & mull-cxx-bridge).
+# Fetched lazily only when building Mull targets under --config=mull.
+mull_rust = use_extension("@rules_rust//rust:extensions.bzl", "rust", dev_dependency = True)
+mull_rust.toolchain(
+    edition = "2024",
+    sha256s = {
+        "cargo-1.99.1-x86_64-unknown-linux-gnu.tar.xz": "53f3521949404d595efb06a55c12c5658d4ed1c75566f33d3d514eaebe70bd8a",
+        "clippy-1.99.1-x86_64-unknown-linux-gnu.tar.xz": "458339712a058e52cc4522ff9ef8b59cd1ea1340312216cd94194c464a3f6dc5",
+        "llvm-tools-1.99.1-x86_64-unknown-linux-gnu.tar.xz": "8429c5117debfb45c22cf2f97712ef00e0e94976c96cf92f661974a458ca7e84",
+        "rust-std-1.99.1-x86_64-unknown-linux-gnu.tar.xz": "109b074225bf5b9ea3820890876bfdf4ed161adbfaf94b2b4b5984c85ee5d958",
+        "rustc-1.99.1-x86_64-unknown-linux-gnu.tar.xz": "2ff05ff9c08a90861e7f6e4065b40a8b87463b4576186fd613871c3e37f2091f",
+    },
+    versions = ["1.99.1"],
+)
+use_repo(mull_rust, "rust_toolchains")
+
+mull_crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate", dev_dependency = True)
+mull_crate.from_cargo(
+    name = "crates",
+    cargo_lockfile = "@mull//rust:Cargo.lock",
+    manifests = ["@mull//rust:Cargo.toml"],
+)
+mull_crate.annotation(
+    additive_build_file_content = """
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "cxx_cc",
+    srcs = ["src/cxx.cc"],
+    hdrs = ["include/cxx.h"],
+    strip_include_prefix = "include",
+    include_prefix = "rust",
+    copts = ["-fPIC"],
+    visibility = ["//visibility:public"],
+)
+""",
+    crate = "cxx",
+)
+use_repo(mull_crate, "crates")
 
 # hermetic-llvm ships a minimal macOS SDK subset (frameworks are opt-in).
 # Qt (qt-bazel) needs the desktop frameworks; the first six entries are
@@ -430,6 +472,39 @@ use_repo(npm, "npm")
 
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 
+# --- Mull mutation testing (opt-in, fetched lazily under --config=mull) ---
+#
+# Upstream LLVM 23.1.2 provides a plugin-capable clang plus LLVM/Clang headers
+# and libclangTooling.a (hermetic-llvm's statically linked clang cannot dlopen
+# -fpass-plugin). Linking still uses @llvm//tools:ld.lld from hermetic-llvm.
+http_archive(
+    name = "mull_llvm",
+    build_file = "//bazel/mull:BUILD.llvm.bazel",
+    sha256 = "b5ed9675149cc837c282e9b6962c276c9fa62863d5b2f91537b60848552995b7",
+    strip_prefix = "LLVM-23.1.2-Linux-X64",
+    urls = ["https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.2/LLVM-23.1.2-Linux-X64.tar.xz"],
+)
+
+http_archive(
+    name = "mull",
+    integrity = "sha256-hkjzh/ohKZRjwnhzk2QPJ7oZn/lyhxWzZ1fRgmlnEdk=",
+    patch_args = ["-p1"],
+    patches = [
+        "//bazel/mull-patches:0001-hermetic-bazel-module.patch",
+    ],
+    strip_prefix = "mull-0.39.1",
+    urls = ["https://github.com/mull-project/mull/archive/refs/tags/0.39.1.tar.gz"],
+)
+
+# libirm: Mull's LLVM IR mutation library (matched to mull 0.39.1).
+http_archive(
+    name = "mull_irm",
+    build_file = "//bazel/mull:BUILD.irm.bazel",
+    integrity = "sha256-FyFy4xNbgNQOoOmW8+q84jwb5U2atEz7Uv5plBen6aY=",
+    strip_prefix = "libirm-dfaf9660867bad1814b0cae8e38f251a106fe858",
+    urls = ["https://github.com/mull-project/libirm/archive/dfaf9660867bad1814b0cae8e38f251a106fe858.zip"],
+)
+
 # --- pandoc for macOS arm64 (used by //docs:man_pages) ---
 #
 # The macosx_11_0_arm64 wheel of pypandoc-binary (1.16 through 1.17) ships
@@ -457,8 +532,10 @@ filegroup(
 # Kokkos and KokkosFFT are not available from BCR at these versions and do not
 # publish Bazel targets, so checksum-pinned archives use small BUILD overlays.
 # Remove these rules if supported upstream/BCR Bazel targets become available.
-# Bazel fetches the archives lazily: CPU targets neither download nor compile
-# them. The CUDA toolkit remains system-provided and is wrapped separately.
+# Bazel fetches the archives lazily: @kokkos provides a host-only CPU backend
+# (OpenMP/Serial) for CPU targets that opt in and a CUDA backend under
+# --config=gpu; @kokkos_fft is reached only under --config=gpu. The CUDA
+# toolkit remains system-provided and is wrapped separately.
 http_archive(
     name = "kokkos",
     build_file = "//bazel/gpu/kokkos:BUILD.kokkos.bazel",
