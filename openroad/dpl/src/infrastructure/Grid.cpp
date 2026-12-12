@@ -401,11 +401,15 @@ void Grid::visitCellPixels(
       rect.moveDelta(-core.xMin(), -core.yMin());
       GridRect grid_rect = gridCovering(rect);
 
-      for (GridX x = grid_rect.xlo; x < grid_rect.xhi; x++) {
-        for (GridY y = grid_rect.ylo; y < grid_rect.yhi; y++) {
-          Pixel* pixel = gridPixel(x, y);
-          if (pixel) {
-            visitor(pixel, false);
+      const int xlo = std::max(0, grid_rect.xlo.v);
+      const int xhi = std::min(row_site_count_.v, grid_rect.xhi.v);
+      const GridY ylo = std::max(GridY{0}, grid_rect.ylo);
+      const GridY yhi = std::min(row_count_, grid_rect.yhi);
+      if (xlo < xhi) {
+        for (GridY y = ylo; y < yhi; y++) {
+          Pixel* row = const_cast<Pixel*>(&pixel(y, GridX{0}));
+          for (int x = xlo; x < xhi; x++) {
+            visitor(&row[x], false);
           }
         }
       }
@@ -416,16 +420,17 @@ void Grid::visitCellPixels(
     auto pad_left = padded ? padding_->padLeft(&cell) : GridX{0};
     auto pad_right = padded ? padding_->padRight(&cell) : GridX{0};
 
-    auto x_start = grid_box.xlo - pad_left;
-    auto x_end = grid_box.xhi + pad_right;
-    for (GridX x{x_start}; x < x_end; x++) {
-      for (GridY y{grid_box.ylo}; y < grid_box.yhi; y++) {
-        Pixel* pixel = gridPixel(x, y);
-        if (pixel == nullptr) {
-          continue;
+    const int xlo = std::max(0, (grid_box.xlo - pad_left).v);
+    const int xhi = std::min(row_site_count_.v, (grid_box.xhi + pad_right).v);
+    const GridY ylo = std::max(GridY{0}, grid_box.ylo);
+    const GridY yhi = std::min(row_count_, grid_box.yhi);
+    if (xlo < xhi) {
+      for (GridY y = ylo; y < yhi; y++) {
+        Pixel* row = const_cast<Pixel*>(&pixel(y, GridX{0}));
+        for (int x = xlo; x < xhi; x++) {
+          const bool within_cell = x >= grid_box.xlo.v && x < grid_box.xhi.v;
+          visitor(&row[x], !within_cell);
         }
-        const bool within_cell = x >= grid_box.xlo && x < grid_box.xhi;
-        visitor(pixel, !within_cell);
       }
     }
   }
@@ -517,13 +522,20 @@ void Grid::setFixedGridCells(Network& network)
 {
   for (const auto& cell : network.getNodes()) {
     if (cell->getType() == Node::CELL && cell->isFixed()) {
-      visitCellPixels(*cell, true, [&](Pixel* pixel, const bool padded) {
-        if (padded) {
-          setPaddingReservedBy(pixel, cell.get());
-        } else {
-          setGridCell(*cell, pixel);
-        }
-      });
+      const bool is_block = cell->isBlock();
+      Node* raw_cell = cell.get();
+      visitCellPixels(
+          *cell, true, [this, raw_cell, is_block](Pixel* pixel, bool padded) {
+            if (padded) {
+              setPaddingReservedBy(pixel, raw_cell);
+            } else {
+              pixel->cell = raw_cell;
+              pixel->util = 1.0;
+              if (is_block) {
+                pixel->is_hopeless = true;
+              }
+            }
+          });
     }
   }
 }

@@ -4,12 +4,11 @@
 #include "LegalSiteFinder.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <functional>
 #include <iterator>
-#include <queue>
 #include <tuple>
-#include <unordered_set>
 #include <vector>
 
 #include "PlacementDRC.h"
@@ -106,24 +105,54 @@ PixelPt LegalSiteFinder::diamondSearch(const Node* cell,
              > std::tie(other.manhattan_distance, other.sequence);
     }
   };
-  std::priority_queue<PQ_entry, std::vector<PQ_entry>, std::greater<PQ_entry>>
-      positionsHeap;
-  std::unordered_set<GridPt> visited;
+  const int vx_lo = std::min(x.v, x_min.v);
+  const int vx_hi = std::max(x.v, x_max.v);
+  const int vy_lo = std::min(y.v, y_min.v);
+  const int vy_hi = std::max(y.v, y_max.v);
+  const size_t win_w = static_cast<size_t>(vx_hi - vx_lo) + 1;
+  const size_t win_h = static_cast<size_t>(vy_hi - vy_lo) + 1;
+  const size_t win_size = win_w * win_h;
+
+  thread_local std::vector<uint32_t> visited_gen;
+  thread_local uint32_t cur_gen = 0;
+  if (visited_gen.size() < win_size) {
+    visited_gen.resize(win_size, 0);
+  }
+  if (++cur_gen == 0) {
+    std::ranges::fill(visited_gen, 0);
+    cur_gen = 1;
+  }
+  auto visitedIdx = [vx_lo, vy_lo, win_w](const GridPt pt) -> size_t {
+    return static_cast<size_t>(pt.y.v - vy_lo) * win_w
+           + static_cast<size_t>(pt.x.v - vx_lo);
+  };
+
+  thread_local std::vector<PQ_entry> heap_buf;
+  heap_buf.clear();
+  auto pushHeap = [&](const PQ_entry& entry) {
+    heap_buf.push_back(entry);
+    std::ranges::push_heap(heap_buf, std::greater<PQ_entry>{});
+  };
+  auto popHeap = [&]() -> GridPt {
+    const GridPt top = heap_buf.front().p;
+    std::ranges::pop_heap(heap_buf, std::greater<PQ_entry>{});
+    heap_buf.pop_back();
+    return top;
+  };
+
   int sequence = 0;
   const GridPt center{x, y};
-  positionsHeap.push(
-      {.manhattan_distance = 0, .p = center, .sequence = sequence++});
-  visited.insert(center);
+  pushHeap({.manhattan_distance = 0, .p = center, .sequence = sequence++});
+  visited_gen[visitedIdx(center)] = cur_gen;
 
-  const std::vector<GridPt> neighbors = {
+  const GridPt neighbors[4] = {
       {GridX(-1), GridY(0)},
       {GridX(1), GridY(0)},
       {GridX(0), GridY(-1)},
       {GridX(0), GridY(1)},
   };
-  while (!positionsHeap.empty()) {
-    const GridPt nearest = positionsHeap.top().p;
-    positionsHeap.pop();
+  while (!heap_buf.empty()) {
+    const GridPt nearest = popHeap();
 
     if (canBePlaced(cell, nearest.x, nearest.y)) {
       return PixelPt(
@@ -133,18 +162,19 @@ PixelPt LegalSiteFinder::diamondSearch(const Node* cell,
     // Put neighbors in the queue
     for (const GridPt& offset : neighbors) {
       const GridPt neighbor = {nearest.x + offset.x, nearest.y + offset.y};
-      // Check if it was already put in the queue
-      if (visited.contains(neighbor)) {
-        continue;
-      }
-      // Check limits
+      // Check limits before the window index, which covers only them
       if (neighbor.x < x_min || neighbor.x > x_max || neighbor.y < y_min
           || neighbor.y > y_max) {
         continue;
       }
+      // Check if it was already put in the queue
+      const size_t n_idx = visitedIdx(neighbor);
+      if (visited_gen[n_idx] == cur_gen) {
+        continue;
+      }
 
-      visited.insert(neighbor);
-      positionsHeap.push({
+      visited_gen[n_idx] = cur_gen;
+      pushHeap({
           .manhattan_distance = calcDist(center, neighbor),
           .p = neighbor,
           .sequence = sequence++,
@@ -194,6 +224,9 @@ bool LegalSiteFinder::checkRegionOverlap(const Node* cell,
                                          const GridX x_end,
                                          const GridY y_end) const
 {
+  if (regions_rtree_->empty()) {
+    return cell->getRegion() == nullptr;
+  }
   // TODO: Investigate the caching of this function
   // it is called with the same cell and x,y,x_end,y_end multiple times
   debugPrint(logger_,
