@@ -24,7 +24,11 @@
 #include "grt/GRoute.h"
 #include "odb/db.h"
 #include "odb/geom.h"
+#include "sta/Delay.hh"
+#include "sta/Graph.hh"
 #include "sta/MinMax.hh"
+#include "sta/Path.hh"
+#include "sta/Scene.hh"
 #include "stt/SteinerTreeBuilder.h"
 #include "utl/Logger.h"
 #include "utl/ServiceRegistry.h"
@@ -703,12 +707,56 @@ void FastRouteCore::setIncrementalGrt(bool is_incremental)
   is_incremental_grt_ = is_incremental;
 }
 
+namespace {
+
+float readNetMaxSlack(odb::dbNet* db_net,
+                      const sta::dbNetwork* db_network,
+                      const sta::Graph* graph,
+                      const sta::SceneSet& scenes_set,
+                      const sta::StaState* sta)
+{
+  sta::Slack min_slack = sta::MinMax::min()->initValue();
+  if (db_net == nullptr) {
+    return sta::delayAsFloat(min_slack);
+  }
+  const auto scan_pin = [&](const sta::Pin* pin) {
+    if (!db_network->isLoad(pin)) {
+      return;
+    }
+    sta::Vertex* vertex = graph->pinLoadVertex(pin);
+    if (vertex == nullptr) {
+      return;
+    }
+    sta::VertexPathIterator path_iter(vertex, nullptr, sta::MinMax::max(), sta);
+    while (path_iter.hasNext()) {
+      const sta::Path* path = path_iter.next();
+      if (!scenes_set.contains(path->scene(sta))) {
+        continue;
+      }
+      const sta::Slack path_slack = path->slack(sta);
+      if (sta::delayLess(path_slack, min_slack, sta)) {
+        min_slack = path_slack;
+      }
+    }
+  };
+  for (odb::dbITerm* iterm : db_net->getITerms()) {
+    scan_pin(db_network->dbToSta(iterm));
+  }
+  for (odb::dbBTerm* bterm : db_net->getBTerms()) {
+    scan_pin(db_network->dbToSta(bterm));
+  }
+  return sta::delayAsFloat(min_slack);
+}
+
+}  // namespace
+
 // Update and sort the critical nets. Finally pick a percentage of the
 // nets to use the resistance-aware strategy
 void FastRouteCore::updateSlacks()
 {
   // Check if liberty file was loaded before calculating slack
-  if (sta_->getDbNetwork()->defaultLibertyLibrary() == nullptr
+  sta::dbNetwork* db_network = sta_->getDbNetwork();
+  if (db_network->defaultLibertyLibrary() == nullptr
       || !enable_resistance_aware_) {
     return;
   }
@@ -723,12 +771,33 @@ void FastRouteCore::updateSlacks()
 
   resetWorstMetrics();
 
+  // Compute all required times once before scanning every net in full-chip
+  // GRT so each net query avoids repeated searchPreamble()/seedRequired()
+  // calls and per-pin SceneSet allocations.
+  bool bulk_slack
+      = !is_incremental_grt_ && !db_network->has3DicChip() && !net_ids_.empty();
+  const sta::Graph* graph = nullptr;
+  sta::SceneSet scenes_set;
+  if (bulk_slack) {
+    sta_->ensureGraph();
+    sta_->findRequireds();
+    graph = sta_->graph();
+    if (graph != nullptr) {
+      scenes_set = sta::Scene::sceneSet(sta_->scenes());
+    } else {
+      bulk_slack = false;
+    }
+  }
+
   std::vector<std::pair<int, float>> res_aware_list;
   const int kShortNetThreshold = 3;
 
   for (const int net_id : net_ids_) {
     FrNet* net = nets_[net_id];
-    float slack = getNetSlack(net->getDbNet());
+    const float slack
+        = bulk_slack ? readNetMaxSlack(
+                           net->getDbNet(), db_network, graph, scenes_set, sta_)
+                     : getNetSlack(net->getDbNet());
     net->setSlack(slack);
 
     // Calculate net size (steiner size) and route length

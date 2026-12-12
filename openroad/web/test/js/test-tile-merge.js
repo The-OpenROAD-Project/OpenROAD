@@ -235,17 +235,6 @@ describe('partitionIntoGroups', () => {
 });
 
 describe('mergeOntoContext', () => {
-    function fakeCtx() {
-        const calls = [];
-        return {
-            calls,
-            globalAlpha: 1,
-            clearRect: (...a) => calls.push(['clearRect', ...a]),
-            drawImage: (img, x, y, w, h) => calls.push(
-                ['drawImage', img.id, x, y, w, h, calls.ctxAlpha]),
-        };
-    }
-
     // drawImage must observe the alpha set immediately before it, so record it.
     function recordingCtx() {
         const drawn = [];

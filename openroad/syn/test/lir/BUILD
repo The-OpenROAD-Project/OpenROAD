@@ -162,6 +162,19 @@ cc_test(
 )
 
 cc_test(
+    name = "fanout_index_test",
+    srcs = ["TestFanoutIndex.cc"],
+    deps = [
+        ":lir_test_utils",
+        ":test_liberty",
+        "//openroad/syn/src/lir",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "obj_attributes_test",
     srcs = ["TestObjAttributes.cc"],
     deps = [

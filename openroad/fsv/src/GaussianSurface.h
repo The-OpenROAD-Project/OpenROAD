@@ -92,6 +92,16 @@ std::vector<typename GaussianSurface<D>::Piece> exposedPieces(
     int axis,
     bool high);
 
+// The offset moved, if needed, to keep a clearance of a quarter of itself
+// from every face: first hops near the surface then never meet two
+// interfaces at once (their weight grows as the cube shrinks). It moves to
+// the nearest point clear of them all within (0, limit], or else into the
+// middle of the widest gap between them. `faces` are the distances of
+// nearby parallel faces from the box, ascending, each in (0, limit).
+double clearOfFaces(double offset,
+                    const std::vector<double>& faces,
+                    double limit);
+
 // The master's Gaussian surface: its boxes merged, then each grown by its
 // own offset, a fraction offset_frac of its smallest dimension that keeps
 // clear of other conductors and is placed against the shells' faces by

@@ -65,6 +65,7 @@ cc_library(
         "src/LayeredCubeGreens.h",
         "src/LayeredSquareGreens.h",
         "src/Philox.h",
+        "src/SharedTables.h",
         "src/SpatialIndex.h",
         "src/SquareGreens.h",
     ],

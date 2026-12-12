@@ -5,9 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <map>
 #include <memory>
-#include <mutex>
 #include <numbers>
 #include <utility>
 #include <vector>
@@ -15,6 +13,7 @@
 #include "AliasTable.h"
 #include "CubePanels.h"
 #include "Philox.h"
+#include "SharedTables.h"
 #include "fsv/Geometry.h"
 
 namespace fsv {
@@ -105,15 +104,7 @@ SquareGreens::SquareGreens(const int panels, Tables tables)
 
 std::shared_ptr<const SquareGreens> SquareGreens::shared(const int panels)
 {
-  static std::mutex mutex;
-  static std::map<int, std::weak_ptr<const SquareGreens>> cache;
-  const std::lock_guard lock(mutex);
-  std::shared_ptr<const SquareGreens> tables = cache[panels].lock();
-  if (!tables) {
-    tables = std::make_shared<const SquareGreens>(panels);
-    cache[panels] = tables;
-  }
-  return tables;
+  return sharedTables<SquareGreens>(panels);
 }
 
 Vec2 SquareGreens::sampleTransition(Philox& rng) const

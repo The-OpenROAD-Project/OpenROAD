@@ -83,7 +83,7 @@ class BlockIndex
 
   // Evaluator::Candidates for `box`; `rects` and `ids` are scratch.
   void candidates(int box,
-                  std::vector<odb::Rect>& rects,
+                  std::vector<ReachRect>& rects,
                   std::vector<int>& ids,
                   std::vector<int>& out) const;
 

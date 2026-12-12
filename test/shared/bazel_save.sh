@@ -27,7 +27,7 @@
 # parallelizes within an invocation -- a loop of single-target runs is serial.
 #
 # The colon form saves several goldens from one run, e.g.
-#   bazel_save.sh ok:log defok:def large01 macro01
+#   bazel_save.sh ok:log defok:def array_max_wl twice
 # A .ok log embeds the test's own DEF comparison ("No differences found."
 # vs "Differences found at line N."), so when the .defok changes, the .ok
 # saved alongside it records a mismatch against the old one. Run the same
