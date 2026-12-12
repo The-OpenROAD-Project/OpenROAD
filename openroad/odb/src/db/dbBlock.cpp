@@ -78,8 +78,11 @@
 #include "dbIsolation.h"
 #include "dbJournal.h"
 #include "dbLevelShifter.h"
+#include "dbLib.h"
 #include "dbLogicPort.h"
+#include "dbMPin.h"
 #include "dbMarkerCategory.h"
+#include "dbMaster.h"
 #include "dbModBTerm.h"
 #include "dbModITerm.h"
 #include "dbModInst.h"
@@ -130,6 +133,7 @@
 #include "odb/db.h"
 #include "odb/dbBlockCallBackObj.h"
 #include "odb/dbExtControl.h"
+#include "odb/dbId.h"
 #include "odb/dbObject.h"
 #include "odb/dbSet.h"
 #include "odb/dbShape.h"
@@ -525,6 +529,34 @@ void dbBlock::clear()
 
   for (auto callback : block->callbacks_) {
     callback->inDbBlockClearBefore(this);
+  }
+
+  // Master pins outlive the block contents and must not retain their AP IDs.
+  for (auto access_point : getAccessPoints()) {
+    const auto* ap = static_cast<_dbAccessPoint*>(access_point->getImpl());
+    if (!ap->mpin_.isValid() || !db->lib_tbl_->validId(ap->lib_)) {
+      continue;
+    }
+    const auto* lib = db->lib_tbl_->getPtr(ap->lib_);
+    if (!lib->master_tbl_->validId(ap->master_)) {
+      continue;
+    }
+    const auto* master = lib->master_tbl_->getPtr(ap->master_);
+    if (master->mpin_tbl_->validId(ap->mpin_)) {
+      auto& pin_aps = master->mpin_tbl_->getPtr(ap->mpin_)->aps_;
+      for (auto& aps : pin_aps) {
+        const auto pos
+            = std::ranges::find(aps, dbId<_dbAccessPoint>(ap->getOID()));
+        if (pos != aps.end()) {
+          aps.erase(pos);
+          break;
+        }
+      }
+      if (std::ranges::all_of(pin_aps,
+                              [](const auto& aps) { return aps.empty(); })) {
+        pin_aps.clear();
+      }
+    }
   }
 
   // save callbacks
