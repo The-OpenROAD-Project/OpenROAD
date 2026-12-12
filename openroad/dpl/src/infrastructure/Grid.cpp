@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "boost/geometry/index/predicates.hpp"
+#include "boost/icl/interval_map.hpp"
 #include "boost/polygon/polygon.hpp"  // NOLINT(misc-include-cleaner) Boost polygon headers require a specific include order.
 #include "boost/polygon/polygon_90_set_data.hpp"
 #include "boost/polygon/rectangle_concept.hpp"
@@ -25,6 +26,7 @@
 #include "infrastructure/Objects.h"
 #include "infrastructure/Padding.h"
 #include "infrastructure/network.h"
+#include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbShape.h"
 #include "odb/dbTransform.h"
@@ -45,6 +47,32 @@ using odb::dbRow;
 
 using utl::format_as;  // NOLINT(misc-unused-using-decls)
 
+namespace {
+
+using SiteToOrientation = odb::PtrMap<odb::dbSite, odb::dbOrientType>;
+
+template <typename MapType>
+struct SitesCombiner
+{
+  using first_argument_type = MapType&;
+  using second_argument_type = const MapType&;
+
+  static MapType identity_element() { return MapType(); }
+
+  void operator()(MapType& target, const MapType& source) const
+  {
+    target.insert(source.begin(), source.end());
+  }
+};
+
+using RowSitesMap = boost::icl::interval_map<int,
+                                             SiteToOrientation,
+                                             boost::icl::total_absorber,
+                                             std::less,
+                                             SitesCombiner>;
+
+}  // namespace
+
 PixelPt::PixelPt(Pixel* pixel1, GridX grid_x, GridY grid_y)
     : pixel(pixel1), x(grid_x), y(grid_y)
 {
@@ -58,7 +86,7 @@ void Grid::clear()
   row_y_dbu_to_index_.clear();
   row_index_to_y_dbu_.clear();
   row_index_to_pixel_height_.clear();
-  row_sites_.clear();
+  flat_row_sites_.clear();
   for (NetRectTree& tree : pin_blockages_) {
     tree.clear();
   }
@@ -93,8 +121,7 @@ void Grid::allocateGrid()
   std::vector<Group*>().swap(pixel_groups_);
   clearPaddingReservations();
 
-  row_sites_.clear();
-  row_sites_.resize(row_count_.v);
+  flat_row_sites_.assign(row_count_.v, {});
 }
 
 void Grid::markHopeless(odb::dbBlock* block,
@@ -111,6 +138,7 @@ void Grid::markHopeless(odb::dbBlock* block,
   reachable_rects.reserve(block->getRows().size());
 
   const odb::Rect core = getCore();
+  std::vector<RowSitesMap> row_sites(row_count_.v);
 
   // Fragmented row support; mark valid sites.
   visitDbRows(block, [&](odb::dbRow* db_row) {
@@ -127,7 +155,7 @@ void Grid::markHopeless(odb::dbBlock* block,
         row_pixels[x].is_valid = true;
       }
     }
-    row_sites_[y_row.v].add(
+    row_sites[y_row.v].add(
         {{x_start.v, x_end.v}, {{db_row->getSite(), db_row->getOrient()}}});
 
     // The safety margin is to avoid having only a very few sites
@@ -163,6 +191,20 @@ void Grid::markHopeless(odb::dbBlock* block,
       Pixel* row_pixels = &pixel(GridY{y}, GridX{0});
       for (int x = gtl::xl(rect); x < gtl::xh(rect); x++) {
         row_pixels[x].is_hopeless = true;
+      }
+    }
+  }
+
+  flat_row_sites_.assign(row_count_.v, {});
+  for (int y = 0; y < row_count_.v; ++y) {
+    for (const auto& [interval, sites_orient] : row_sites[y]) {
+      for (const auto& [site, orient] : sites_orient) {
+        flat_row_sites_[y].push_back({
+            .x_lo = interval.lower(),
+            .x_hi = interval.upper(),
+            .site = site,
+            .orient = orient,
+        });
       }
     }
   }
@@ -336,17 +378,18 @@ std::pair<odb::dbSite*, odb::dbOrientType> Grid::getShortestSite(GridX grid_x,
   odb::dbOrientType selected_orient;
   DbuY min_height{std::numeric_limits<int>::max()};
 
-  const RowSitesMap& sites_map = row_sites_[grid_y.v];
-  auto it = sites_map.find(grid_x.v);
-
-  if (it != sites_map.end()) {
-    for (const auto& [site, orient] : it->second) {
-      DbuY site_height{site->getHeight()};
-      if (site_height < min_height) {
-        min_height = site_height;
-        selected_site = site;
-        selected_orient = orient;
-      }
+  const std::vector<RowSiteSpan>& spans = flat_row_sites_[grid_y.v];
+  for (std::vector<RowSiteSpan>::const_iterator it
+       = std::ranges::partition_point(
+           spans,
+           [grid_x](const RowSiteSpan& span) { return span.x_hi <= grid_x.v; });
+       it != spans.end() && it->x_lo <= grid_x.v;
+       ++it) {
+    const DbuY site_height{it->site->getHeight()};
+    if (site_height < min_height) {
+      min_height = site_height;
+      selected_site = it->site;
+      selected_orient = it->orient;
     }
   }
 
@@ -356,19 +399,16 @@ std::pair<odb::dbSite*, odb::dbOrientType> Grid::getShortestSite(GridX grid_x,
 std::optional<odb::dbOrientType>
 Grid::getSiteOrientation(GridX x, GridY y, odb::dbSite* site) const
 {
-  const RowSitesMap& sites_map = row_sites_[y.v];
-  auto interval_it = sites_map.find(x.v);
-
-  if (interval_it == sites_map.end()) {
-    return {};
+  const std::vector<RowSiteSpan>& spans = flat_row_sites_[y.v];
+  for (std::vector<RowSiteSpan>::const_iterator it
+       = std::ranges::partition_point(
+           spans, [x](const RowSiteSpan& span) { return span.x_hi <= x.v; });
+       it != spans.end() && it->x_lo <= x.v;
+       ++it) {
+    if (it->site == site) {
+      return it->orient;
+    }
   }
-
-  const SiteToOrientation& sites_orient = interval_it->second;
-
-  if (auto it = sites_orient.find(site); it != sites_orient.end()) {
-    return it->second;
-  }
-
   return {};
 }
 

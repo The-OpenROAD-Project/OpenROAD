@@ -913,6 +913,55 @@ bool NegotiationLegalizer::isValidRow(int rowIdx,
   return true;
 }
 
+bool NegotiationLegalizer::isHardWall(int row, int cell_height) const
+{
+  if (row < 0 || row + cell_height > grid_h_) {
+    return true;
+  }
+  for (int dy = 0; dy < cell_height; ++dy) {
+    if (!row_has_sites_[row + dy]) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool NegotiationLegalizer::isRowUsable(int row, const RowProbe& probe) const
+{
+  if (isHardWall(row, probe.cell_height)) {
+    return false;
+  }
+  if (probe.multi_row
+      && !site_finder_.checkRowPowerCompatible(probe.node, GridY{row})) {
+    return false;
+  }
+  if (probe.site == nullptr) {
+    for (int x = probe.probe_lo; x <= probe.probe_hi; ++x) {
+      if (gridAt(x, row).capacity > 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+  for (const Grid::RowSiteSpan& span : dpl_grid_->getRowSiteSpans(GridY{row})) {
+    if (span.x_lo > probe.probe_hi) {
+      break;
+    }
+    if (span.site != probe.site
+        || !LegalSiteFinder::checkMasterSym(probe.master_sym, span.orient)) {
+      continue;
+    }
+    const int lo = std::max(probe.probe_lo, span.x_lo);
+    const int hi = std::min(probe.probe_hi, span.x_hi - 1);
+    for (int x = lo; x <= hi; ++x) {
+      if (gridAt(x, row).capacity > 0) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 std::vector<int> NegotiationLegalizer::verticalWindowRows(const NegCell& cell,
                                                           int seed_y,
                                                           int x_lo,
@@ -920,36 +969,23 @@ std::vector<int> NegotiationLegalizer::verticalWindowRows(const NegCell& cell,
                                                           int count_per_side,
                                                           int max_scan) const
 {
-  // A "wall" in the Y direction is off-core: the die edge, or a band of rows
-  // with no placement sites at all (e.g. a full-width macro/blockage row).
-  auto hardWall = [&](int r) {
-    if (r < 0 || r + cell.height > grid_h_) {
-      return true;
-    }
-    for (int dy = 0; dy < cell.height; ++dy) {
-      if (!row_has_sites_[r + dy]) {
-        return true;
-      }
-    }
-    return false;
-  };
-
   // A row counts toward the quota only when it can host the cell somewhere
   // inside the horizontal span: probing a single column would declare rows
   // beside a macro usable (or dead) based on one pixel.
-  const int probe_lo = std::max(0, x_lo);
-  const int probe_hi = std::min(grid_w_ - cell.width, x_hi);
-  auto rowUsable = [&](int r) {
-    if (r < 0 || r + cell.height > grid_h_) {
-      return false;
+  RowProbe probe;
+  probe.probe_lo = std::max(0, x_lo);
+  probe.probe_hi = std::min(grid_w_ - cell.width, x_hi);
+  probe.cell_height = cell.height;
+  if (cell.db_inst != nullptr && dpl_grid_ && network_ != nullptr) {
+    odb::dbMaster* dbMaster = cell.db_inst->getMaster();
+    probe.site = dbMaster->getSite();
+    if (probe.site != nullptr) {
+      probe.master_sym = DetailedOrient::getMasterSymmetry(dbMaster);
     }
-    for (int x = probe_lo; x <= probe_hi; ++x) {
-      if (gridAt(x, r).capacity > 0 && isValidRow(r, cell, x)) {
-        return true;
-      }
-    }
-    return false;
-  };
+    probe.node = cell.node;
+    probe.multi_row
+        = probe.node != nullptr && probe.node->getMaster()->isMultiRow();
+  }
 
   // Each side walks outward collecting usable rows against its own quota
   // (`count_per_side`) and distance cap (`max_scan`). A side closes when it
@@ -994,12 +1030,12 @@ std::vector<int> NegotiationLegalizer::verticalWindowRows(const NegCell& cell,
       return;
     }
     if (self.step >= self.cap
-        || hardWall(seed_y + self.dir * (self.step + 1))) {
+        || isHardWall(seed_y + self.dir * (self.step + 1), cell.height)) {
       close(self, other);
       return;
     }
     const int r = seed_y + self.dir * ++self.step;
-    if (rowUsable(r)) {
+    if (isRowUsable(r, probe)) {
       self.found.push_back(r);
       --self.quota;
     }
@@ -1012,7 +1048,7 @@ std::vector<int> NegotiationLegalizer::verticalWindowRows(const NegCell& cell,
 
   std::vector<int> rows;
   rows.reserve(below.found.size() + above.found.size() + 1);
-  if (rowUsable(seed_y)) {
+  if (isRowUsable(seed_y, probe)) {
     rows.push_back(seed_y);
   }
   rows.insert(rows.end(), below.found.begin(), below.found.end());
