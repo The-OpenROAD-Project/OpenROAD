@@ -1,7 +1,7 @@
 common --enable_bzlmod
 
 # abc is driven programmatically by OpenROAD, so skip the interactive
-# readline dependency exposed by abc@0.64-yosyshq.bcr.2.
+# readline dependency exposed by abc@0.70-yosyshq.
 common --@abc//:use_readline=false
 
 # protoc from protobuf's release binaries (pinned by sha256 in protobuf's
