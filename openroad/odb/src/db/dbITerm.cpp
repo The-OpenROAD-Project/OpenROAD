@@ -920,6 +920,16 @@ std::vector<std::pair<dbTechLayer*, Rect>> dbITerm::getGeometries() const
   std::vector<std::pair<dbTechLayer*, Rect>> geometries;
   for (dbMPin* mpin : getMTerm()->getMPins()) {
     for (dbBox* box : mpin->getGeometry()) {
+      if (box->isVia()) {
+        std::vector<dbShape> via_shapes;
+        box->getViaBoxes(via_shapes);
+        for (const dbShape& shape : via_shapes) {
+          Rect rect = shape.getBox();
+          transform.apply(rect);
+          geometries.emplace_back(shape.getTechLayer(), rect);
+        }
+        continue;
+      }
       Rect rect = box->getBox();
       transform.apply(rect);
       geometries.emplace_back(box->getTechLayer(), rect);
