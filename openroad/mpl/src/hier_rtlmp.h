@@ -69,35 +69,32 @@ struct PatternParameters
 class HierRTLMP
 {
  public:
-  HierRTLMP(odb::dbDatabase* db,
+  // Built per run, graphics is owned by MacroPlacer.
+  HierRTLMP(odb::dbBlock* block,
             utl::Logger* logger,
-            par::PartitionMgr* tritonpart);
+            par::PartitionMgr* tritonpart,
+            MplObserver* graphics,
+            bool only_final_result);
   ~HierRTLMP();
 
-  void init();
-  void run();
-  void blockMacroChannels();
-
-  // Applies every option accepted by the rtl_macro_placer command in one
-  // call. Must be called after init() (it reads/writes tree_ and block_)
-  // and before run().
-  void configure(int threads, const MacroPlacerOptions& options = {});
-  void setHardMacros(InstToHardMap hard_macros);
-
-  const odb::Rect& floorplanShape() const;
-  const Channel& minChannel() const;
-
-  // Options set by commands other than rtl_macro_placer, so they live
-  // outside MacroPlacerOptions.
-  void setMinChannelSize(int width, int height);
-  void setGuidanceRegions(
-      const odb::PtrMap<odb::dbInst, odb::Rect>& guidance_regions);
-
-  void configureDebug(MacroPlacerDebugOptions options);
+  void run(int threads,
+           const MacroPlacerOptions& options,
+           const odb::Rect& floorplan_shape,
+           const Channel& min_channel,
+           const odb::PtrMap<odb::dbInst, odb::Rect>& guidance_regions,
+           InstToHardMap hard_macros);
 
   void writeMacroPlacement(const std::string& file_name);
 
  private:
+  // Applies every option accepted by the rtl_macro_placer command in one
+  // call, plus the session state MacroPlacer keeps across runs.
+  void configure(int threads,
+                 const MacroPlacerOptions& options,
+                 const odb::Rect& floorplan_shape,
+                 const Channel& min_channel,
+                 const odb::PtrMap<odb::dbInst, odb::Rect>& guidance_regions);
+
   struct PinAccessDepthLimits
   {
     Interval x;
@@ -118,7 +115,6 @@ class HierRTLMP
   void commitClusteringDataToDb() const;
   void createGroupForCluster(Cluster* cluster,
                              odb::dbGroup* parent_group) const;
-  void clear();
   void computeWireLength() const;
 
   // Coarse Shaping
@@ -248,7 +244,6 @@ class HierRTLMP
   template <typename SACore>
   void writeCostFile(const std::string& file_name_prefix, SACore* sa_core);
 
-  odb::dbDatabase* db_ = nullptr;
   odb::dbBlock* block_ = nullptr;
   utl::Logger* logger_ = nullptr;
   par::PartitionMgr* tritonpart_ = nullptr;
@@ -284,8 +279,6 @@ class HierRTLMP
   std::map<std::string, odb::Rect> fences_;     // macro_name, fence
   odb::PtrMap<odb::dbInst, odb::Rect> guides_;  // Macro -> Guidance Region
 
-  Channel min_channel_;
-
   std::vector<odb::Rect> placement_blockages_;
   std::vector<odb::Rect> io_blockages_;
 
@@ -308,7 +301,7 @@ class HierRTLMP
   bool pin_aware_channels_{false};
   bool snap_to_site_grid_{false};
 
-  std::unique_ptr<MplObserver> graphics_;
+  MplObserver* graphics_{nullptr};  // Not owned.
   bool is_debug_only_final_result_{false};
 };
 

@@ -32,6 +32,7 @@
 #include "clusterEngine.h"
 #include "db_sta/dbNetwork.hh"
 #include "mpl-util.h"
+#include "mpl/rtl_mp.h"
 #include "object.h"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
@@ -41,6 +42,7 @@
 #include "odb/util.h"
 #include "par/PartitionMgr.h"
 #include "pusher.h"
+#include "shapes.h"
 #include "snapper.h"
 #include "utl/Logger.h"
 
@@ -66,21 +68,34 @@ float ioDensityFactor(const int cluster_ios, const int total_ios)
 HierRTLMP::~HierRTLMP() = default;
 
 // Constructors
-HierRTLMP::HierRTLMP(odb::dbDatabase* db,
+HierRTLMP::HierRTLMP(odb::dbBlock* block,
                      utl::Logger* logger,
-                     par::PartitionMgr* tritonpart)
-    : db_(db), logger_(logger), tritonpart_(tritonpart)
+                     par::PartitionMgr* tritonpart,
+                     MplObserver* graphics,
+                     const bool only_final_result)
+    : block_(block),
+      logger_(logger),
+      tritonpart_(tritonpart),
+      tree_(std::make_unique<PhysicalHierarchy>()),
+      graphics_(graphics),
+      is_debug_only_final_result_(only_final_result)
 {
+  clustering_engine_ = std::make_unique<ClusteringEngine>(
+      block_, logger_, tritonpart_, graphics_);
+
+  // Set target structure
+  clustering_engine_->setTree(tree_.get());
 }
 
-///////////////////////////////////////////////////////////////////////////
-// Interfaces for setting up options
-
-// Applies every option accepted by the rtl_macro_placer command. Must run
-// after init() since it reads/writes tree_ and block_.
-void HierRTLMP::configure(int threads, const MacroPlacerOptions& options)
+void HierRTLMP::configure(
+    int threads,
+    const MacroPlacerOptions& options,
+    const odb::Rect& floorplan_shape,
+    const Channel& min_channel,
+    const odb::PtrMap<odb::dbInst, odb::Rect>& guidance_regions)
 {
   num_threads_ = threads;
+  guides_ = guidance_regions;
 
   // Options related to macro placement
   placement_core_weights_.area = options.area_weight;
@@ -93,20 +108,9 @@ void HierRTLMP::configure(int threads, const MacroPlacerOptions& options)
   cluster_placement_weights_.notch = options.notch_weight;
   cluster_placement_weights_.soft_blockage = options.soft_blockage_weight;
 
-  if (options.global_fence.area() > 0) {
-    tree_->global_fence = options.global_fence;
-  } else {
-    tree_->global_fence = block_->getCoreArea();
-  }
-
-  tree_->floorplan_shape = block_->getCoreArea().intersect(tree_->global_fence);
-  if (tree_->floorplan_shape.area() == 0) {
-    logger_->error(
-        MPL, 68, "The global fence set is completely outside the core area.");
-  }
-
+  tree_->floorplan_shape = floorplan_shape;
   tree_->die_area = block_->getDieArea();
-  tree_->min_channel = min_channel_;
+  tree_->min_channel = min_channel;
 
   // Options related to clustering
   tree_->base_max_macro = options.max_num_macro;
@@ -134,32 +138,6 @@ void HierRTLMP::configure(int threads, const MacroPlacerOptions& options)
   snap_to_site_grid_ = options.snap_to_site_grid;
 }
 
-void HierRTLMP::setHardMacros(InstToHardMap hard_macros)
-{
-  tree_->maps.inst_to_hard = std::move(hard_macros);
-}
-
-const odb::Rect& HierRTLMP::floorplanShape() const
-{
-  return tree_->floorplan_shape;
-}
-
-const Channel& HierRTLMP::minChannel() const
-{
-  return min_channel_;
-}
-
-void HierRTLMP::setMinChannelSize(int width, int height)
-{
-  min_channel_ = {width, height};
-}
-
-void HierRTLMP::setGuidanceRegions(
-    const odb::PtrMap<odb::dbInst, odb::Rect>& guidance_regions)
-{
-  guides_ = guidance_regions;
-}
-
 // Top Level Function
 // The flow of our MacroPlacer is divided into 6 stages.
 // 1) Multilevel Autoclustering:
@@ -178,8 +156,16 @@ void HierRTLMP::setGuidanceRegions(
 //      overlap with either pin access blockages or other macros.
 // 6) Orientation Improvement
 //      Attempts macro flipping to improve WR.
-void HierRTLMP::run()
+void HierRTLMP::run(int threads,
+                    const MacroPlacerOptions& options,
+                    const odb::Rect& floorplan_shape,
+                    const Channel& min_channel,
+                    const odb::PtrMap<odb::dbInst, odb::Rect>& guidance_regions,
+                    InstToHardMap hard_macros)
 {
+  configure(threads, options, floorplan_shape, min_channel, guidance_regions);
+  tree_->maps.inst_to_hard = std::move(hard_macros);
+
   runMultilevelAutoclustering();
 
   if (keep_clustering_data_) {
@@ -190,16 +176,18 @@ void HierRTLMP::run()
     resetSAParameters();
   }
 
-  std::unique_ptr<MplObserver> save_graphics;
+  // With only_final_result, shaping and placement run without the observer,
+  // which then draws only the final result.
+  MplObserver* const graphics = graphics_;
   if (is_debug_only_final_result_) {
-    save_graphics = std::move(graphics_);
+    graphics_ = nullptr;
   }
 
   runCoarseShaping();
   runHierarchicalMacroPlacement();
 
-  if (save_graphics) {
-    graphics_ = std::move(save_graphics);
+  if (is_debug_only_final_result_) {
+    graphics_ = graphics;
     graphics_->setMaxLevel(tree_->max_level);
     graphics_->drawResult();
   }
@@ -215,64 +203,11 @@ void HierRTLMP::run()
   commitMacroPlacementToDb();
   writeMacroPlacement(macro_placement_file_);
 
-  clear();
+  if (graphics_) {
+    graphics_->eraseDrawing();
+  }
 
   computeWireLength();
-}
-
-void HierRTLMP::blockMacroChannels()
-{
-  if (!block_) {
-    block_ = db_->getChip()->getBlock();
-  }
-
-  int blockage_count = 0;
-  for (odb::dbInst* inst : block_->getInsts()) {
-    if (!inst->isBlock() || !inst->isFixed()) {
-      continue;
-    }
-
-    // There is no need to create blockages for soft halos since other
-    // tools capable of placement are aware of them.
-    if (inst->getHalo() != nullptr && inst->getHalo()->isSoft()) {
-      continue;
-    }
-
-    HardMacro::Halo halo;
-
-    if (inst->getHalo() != nullptr) {
-      const HardMacro::Halo inst_halo(inst->getHalo());
-      halo = inst_halo.flooredToChannel(min_channel_);
-    } else {
-      halo = halo.flooredToChannel(min_channel_);
-    }
-
-    HardMacro hard_macro(inst, halo);
-    hard_macro.setOrientation(inst->getOrient());
-    hard_macro.setRealLocation(inst->getLocation());
-
-    const odb::Rect box = hard_macro.getBBox();
-    odb::dbBlockage* blockage = odb::dbBlockage::create(block_, box, inst);
-    blockage->setSoft();
-
-    ++blockage_count;
-  }
-
-  logger_->info(
-      MPL, 76, "Created {} soft blockages around macros.", blockage_count);
-}
-
-void HierRTLMP::init()
-{
-  block_ = db_->getChip()->getBlock();
-  tree_ = std::make_unique<PhysicalHierarchy>();
-  placement_blockages_.clear();
-  io_blockages_.clear();
-  clustering_engine_ = std::make_unique<ClusteringEngine>(
-      block_, logger_, tritonpart_, graphics_.get());
-
-  // Set target structure
-  clustering_engine_->setTree(tree_.get());
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -515,7 +450,7 @@ void HierRTLMP::calculateChildrenTilings(Cluster* parent)
               .num_perturb_per_step = num_perturb_per_step,
           },
           random_seed_,
-          graphics_.get(),
+          graphics_,
           logger_,
           block_);
       sa_batch.push_back(std::move(sa));
@@ -577,7 +512,7 @@ void HierRTLMP::calculateChildrenTilings(Cluster* parent)
               .num_perturb_per_step = num_perturb_per_step,
           },
           random_seed_,
-          graphics_.get(),
+          graphics_,
           logger_,
           block_);
       sa_batch.push_back(std::move(sa));
@@ -1417,7 +1352,7 @@ void HierRTLMP::placeChildren(Cluster* parent)
               .num_perturb_per_step = num_perturb_per_step,
           },
           random_seed_,
-          graphics_.get(),
+          graphics_,
           logger_,
           block_);
       sa->setNumberOfSequencePairMacros(number_of_sequence_pair_macros);
@@ -1982,7 +1917,7 @@ void HierRTLMP::placeMacros(Cluster* cluster)
               .num_perturb_per_step = perturbations_per_step,
           },
           random_seed_ + run_id,
-          graphics_.get(),
+          graphics_,
           logger_,
           block_);
       sa->setNumberOfSequencePairMacros(number_of_sequence_pair_macros);
@@ -2624,32 +2559,11 @@ void HierRTLMP::writeMacroPlacement(const std::string& file_name)
                 "included in the macro placement file.");
 }
 
-void HierRTLMP::clear()
-{
-  tree_.reset();
-
-  if (graphics_) {
-    graphics_->eraseDrawing();
-  }
-}
-
 void HierRTLMP::computeWireLength() const
 {
   odb::WireLengthEvaluator wirelength_evaluator(block_);
   logger_->metric("macro_place__wirelength",
                   block_->dbuToMicrons(wirelength_evaluator.hpwl()));
-}
-
-void HierRTLMP::configureDebug(MacroPlacerDebugOptions options)
-{
-  // graphics_ must be populated before any of the rest are applied to it.
-  graphics_ = std::move(options.graphics);
-  graphics_->setShowBundledNets(options.show_bundled_nets);
-  graphics_->setShowClustersIds(options.show_clusters_ids);
-  graphics_->setSkipSteps(options.skip_steps);
-  graphics_->setOnlyFinalResult(options.only_final_result);
-  is_debug_only_final_result_ = options.only_final_result;
-  graphics_->setTargetClusterId(options.target_cluster_id);
 }
 
 // Example for a vertical region:

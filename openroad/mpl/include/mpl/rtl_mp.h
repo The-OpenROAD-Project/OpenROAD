@@ -11,6 +11,7 @@
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/geom.h"
+#include "shapes.h"
 #include "utl/Logger.h"
 
 namespace odb {
@@ -30,7 +31,6 @@ class PartitionMgr;
 
 namespace mpl {
 
-class HierRTLMP;
 class MplObserver;
 
 // Every parameter accepted by the `rtl_macro_placer` command.
@@ -116,11 +116,17 @@ class MacroPlacer
   void configureDebug(MacroPlacerDebugOptions options);
 
  private:
-  std::unique_ptr<HierRTLMP> hier_rtlmp_;
-  utl::Logger* logger_ = nullptr;
-  odb::dbDatabase* db_ = nullptr;
+  std::unique_ptr<MplObserver> graphics_;
+  bool is_debug_only_final_result_{false};
+
+  utl::Logger* logger_{};
+  odb::dbDatabase* db_{};
+  par::PartitionMgr* tritonpart_{};
 
   odb::PtrMap<odb::dbInst, odb::Rect> guidance_regions_;
+
+  // In DBU. Set by set_min_channel, so it outlives a single run.
+  Channel min_channel_;
 };
 
 }  // namespace mpl
