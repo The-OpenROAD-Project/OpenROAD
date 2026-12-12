@@ -1844,7 +1844,11 @@ void FlexGCWorker::Impl::checkMetalShape_lef58MinStep_minAdjLength(
   auto poly = pin->getPolygon();
   auto layerNum = poly->getLayerNum();
   auto net = poly->getNet();
-  if (poly->size() == 4 && con->isExceptRectangle()) {
+  // On 4-edge rectangles without EXCEPTRECTANGLE, MINADJACENTLENGTH acts as a
+  // 1D minimum-length rule; PA's short probes and bare pattern vias ignore it
+  // like MINAREA, while stepped polygons (> 4 vertices) are still checked.
+  if (poly->size() == 4 && poly->size_holes() == 0
+      && (con->isExceptRectangle() || ignoreRectMinStep_)) {
     return;
   }
 
@@ -3669,8 +3673,9 @@ void FlexGCWorker::Impl::patchMetalShape_cornerSpacing()
   auto& workerRegionQuery = getDRWorker()->getWorkerRegionQuery();
   for (auto& marker : markers_) {
     results.clear();
-    if (marker->getConstraint()->typeId()
-        != frConstraintTypeEnum::frcLef58CornerSpacingConstraint) {
+    if (!marker->getConstraint()
+        || marker->getConstraint()->typeId()
+               != frConstraintTypeEnum::frcLef58CornerSpacingConstraint) {
       continue;
     }
     const auto lNum = marker->getLayerNum();
@@ -3774,10 +3779,11 @@ void FlexGCWorker::Impl::patchMetalShape_minStep()
   std::vector<drConnFig*> results;
   for (auto& marker : markers_) {
     results.clear();
-    if (marker->getConstraint()->typeId()
-            != frConstraintTypeEnum::frcMinStepConstraint
-        && marker->getConstraint()->typeId()
-               != frConstraintTypeEnum::frcLef58MinStepConstraint) {
+    if (!marker->getConstraint()
+        || (marker->getConstraint()->typeId()
+                != frConstraintTypeEnum::frcMinStepConstraint
+            && marker->getConstraint()->typeId()
+                   != frConstraintTypeEnum::frcLef58MinStepConstraint)) {
       continue;
     }
     auto lNum = marker->getLayerNum();
