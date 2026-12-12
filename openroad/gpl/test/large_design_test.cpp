@@ -24,7 +24,7 @@ namespace {
 constexpr int kThreads = 8;
 
 // Largest share of the macro area that may overlap another macro; the
-// macro designs measure 0.04-0.41%.
+// macro designs measure 0.03-0.39%.
 constexpr double kMaxMacroOverlap = 0.01;
 
 struct LargeCase
@@ -51,22 +51,22 @@ std::vector<LargeCase> largeCases()
           .name = "Macro01",
           .design = nangate45("macro01.def", "bp_be_top_macro.lef"),
           .density = 0.7f,
-          .hpwl = 9240444150,
-          .iterations = 424,
+          .hpwl = 9147584076,
+          .iterations = 419,
       },
       {
           .name = "Macro02",
           .design = nangate45("macro02.def", "bp_fe_top_macro.lef"),
           .density = 0.7f,
-          .hpwl = 4386098486,
-          .iterations = 389,
+          .hpwl = 4293477284,
+          .iterations = 382,
       },
       {
           .name = "Macro03",
           .design = nangate45("macro03.def", "swerv_wrapper_macro.lef"),
           .density = 0.7f,
-          .hpwl = 7902096968,
-          .iterations = 464,
+          .hpwl = 7694417981,
+          .iterations = 456,
       },
       // Standard cells among fixed cells.
       {
