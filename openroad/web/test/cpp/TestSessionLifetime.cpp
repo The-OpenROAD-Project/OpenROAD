@@ -514,6 +514,29 @@ TEST_F(DieOnlyDesignFixture, WronglyTypedVisStillAnswers200)
             200);
 }
 
+// The die is (0,0)-(100000,100000).  A bbox is four fields making a rect that
+// is not empty and no wider than odb::Rect's int dx(); one clear of the die,
+// below and to the left or above and to the right, gets a background image.
+TEST_F(DieOnlyDesignFixture, DownloadImageChecksTheBbox)
+{
+  const std::pair<const char*, int> cases[] = {
+      {"0,0,10000,10000", 200},
+      {"0,0,10000,10000,99", 400},
+      {"-2000000000,-2000000000,2000000000,2000000000", 400},
+      {"100,100,100,200", 400},
+      {"-1000000000,-1000000000,1000000000,1000000000", 200},
+      {"-400000,-400000,-300000,-300000", 200},
+      {"300000,300000,400000,400000", 200},
+  };
+  for (const auto& [bbox, status] : cases) {
+    EXPECT_EQ(statusOf(httpGet(withToken(
+                  std::string("/download/image?type=visible&bbox=") + bbox))),
+              status)
+        << bbox;
+  }
+  EXPECT_EQ(statusOf(httpGet(withToken("/"))), 200);
+}
+
 TEST_F(ListenerFixture, RedirectKeepsTheViewerOptions)
 {
   const std::string head

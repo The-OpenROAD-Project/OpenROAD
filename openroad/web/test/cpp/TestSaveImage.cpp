@@ -63,6 +63,14 @@ class SaveImageTest : public tst::Nangate45Fixture
     tile_gen_->eagerInit();
   }
 
+  // Swaps the fixture's design for a chip holding an empty block `name`.
+  void replaceWithEmptyBlock(const char* name)
+  {
+    odb::dbChip::destroy(chip_);
+    chip_ = odb::dbChip::create(getDb(), getDb()->getTech());
+    block_ = odb::dbBlock::create(chip_, name);
+  }
+
   odb::dbInst* placeInst(const char* master_name,
                          const char* inst_name,
                          int x,
@@ -587,10 +595,7 @@ TEST_F(SaveImageTest, VisibilityPinsOff)
 
 TEST_F(SaveImageTest, EmptyDesign)
 {
-  // Create a fresh block with no instances.
-  odb::dbChip::destroy(chip_);
-  chip_ = odb::dbChip::create(getDb(), getDb()->getTech());
-  block_ = odb::dbBlock::create(chip_, "empty");
+  replaceWithEmptyBlock("empty");
   block_->setDefUnits(lib_->getTech()->getLefUnits());
   block_->setDieArea(odb::Rect(0, 0, 100000, 100000));
   makeTileGen();
@@ -682,9 +687,7 @@ TEST_F(SaveImageTest, HairlineStrokesKeepTheirWidth)
 // the step between the two scales.
 TEST_F(SaveImageTest, DieOutlineSurvivesEveryWidth)
 {
-  odb::dbChip::destroy(chip_);
-  chip_ = odb::dbChip::create(getDb(), getDb()->getTech());
-  block_ = odb::dbBlock::create(chip_, "outline_only");
+  replaceWithEmptyBlock("outline_only");
   block_->setDefUnits(lib_->getTech()->getLefUnits());
   block_->setDieArea(odb::Rect(0, 0, 100000, 100000));
   makeTileGen();
@@ -719,9 +722,7 @@ TEST_F(SaveImageTest, DieOutlineSurvivesEveryWidth)
 TEST_F(SaveImageTest, NothingToFrameRaisesAnError)
 {
   // Neither a die area nor a shape to fall back on.
-  odb::dbChip::destroy(chip_);
-  chip_ = odb::dbChip::create(getDb(), getDb()->getTech());
-  block_ = odb::dbBlock::create(chip_, "bare");
+  replaceWithEmptyBlock("bare");
   makeTileGen();
 
   EXPECT_ANY_THROW(
@@ -906,6 +907,60 @@ TEST_F(SaveImageTest, AreaAcrossTheDieEdgeKeepsItsContent)
   EXPECT_EQ(rgba[lower_left], kBg.r);
   EXPECT_EQ(rgba[lower_left + 1], kBg.g);
   EXPECT_EQ(rgba[lower_left + 2], kBg.b);
+}
+
+// Any pixel of add_label's "orange", give or take antialiasing.
+bool hasOrangePixel(const std::vector<unsigned char>& rgba)
+{
+  constexpr int kSlack = 20;
+  const Painter::Color& orange = Painter::kOrange;
+  for (std::size_t i = 0; i + 3 < rgba.size(); i += 4) {
+    if (std::abs(rgba[i] - orange.r) <= kSlack
+        && std::abs(rgba[i + 1] - orange.g) <= kSlack
+        && std::abs(rgba[i + 2] - orange.b) <= kSlack) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// An empty block reports a (0,0,0,0) bbox, which Gui::saveImage leaves out;
+// save_image -web has to frame the same die.
+TEST_F(SaveImageTest, ZeroAreaFramesTheDieOfAnEmptyBlock)
+{
+  replaceWithEmptyBlock("bare");
+  block_->setDieArea(odb::Rect(10000, 10000, 20000, 20000));
+  makeTileGen();
+  EXPECT_EQ(tile_gen_->getFitBounds(), odb::Rect(10000, 10000, 20000, 20000));
+
+  int w = 0;
+  int h = 0;
+  tile_gen_->renderImageBuffer(
+      odb::Rect(), 0, /*dbu_per_pixel=*/100, {}, kBg, &w, &h);
+  // The die plus 5% of its side on each edge, as Gui::saveImage frames it.
+  EXPECT_EQ(w, 110);
+  EXPECT_EQ(h, 110);
+
+  block_->setDieArea(odb::Rect(0, 0, 0, 0));
+  makeTileGen();
+  EXPECT_EQ(tile_gen_->getFitBounds(), odb::Rect());
+}
+
+// add_label takes the Qt gui's colors: "orange" is a name, not hex digits, and
+// a name nobody knows is an error rather than a silent white.
+TEST_F(SaveImageTest, LabelTakesTheQtColors)
+{
+  WebServer server(getDb(), /*sta=*/nullptr, getLogger(), /*interp=*/nullptr);
+  server.addLabel(50000, 50000, "WWW", "center", "orange", 64, "");
+  const std::string path = tempPng("orange_label");
+  server.saveImage(path, 0, 0, 0, 0, /*width_px=*/512, /*dbu_per_pixel=*/0, {});
+
+  unsigned w = 0;
+  unsigned h = 0;
+  EXPECT_TRUE(hasOrangePixel(decodePngFile(path, w, h)));
+
+  EXPECT_ANY_THROW(server.addLabel(0, 0, "x", "center", "nope", 0, ""));
+  EXPECT_NO_THROW(server.addLabel(0, 0, "y", "center", "", 0, ""));
 }
 
 TEST_F(SaveImageTest, UnwritablePathRaisesAnError)

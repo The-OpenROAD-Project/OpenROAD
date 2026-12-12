@@ -3,15 +3,19 @@
 
 #include "tile_generator.h"
 
+#include <stdlib.h>  // NOLINT(modernize-deprecated-headers): for mkdtemp
+
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cassert>
+#include <cerrno>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <filesystem>
 #include <functional>
 #include <initializer_list>
 #include <iterator>
@@ -27,6 +31,7 @@
 #include <span>  // NOLINT(build/c++20)
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
@@ -112,6 +117,27 @@ std::string dbuToMicronString(const int dbu, const double dbu_per_micron)
   }
   return utl::to_numeric_string(dbu / dbu_per_micron,
                                 dbuPrecision(dbu_per_micron));
+}
+
+bool spanFitsInt(const odb::Rect& rect)
+{
+  constexpr int64_t kMaxSpan = std::numeric_limits<int>::max();
+  return int64_t{rect.xMax()} - rect.xMin() <= kMaxSpan
+         && int64_t{rect.yMax()} - rect.yMin() <= kMaxSpan;
+}
+
+std::string fileSafeName(const std::string_view name)
+{
+  std::string safe(name);
+  for (char& c : safe) {
+    const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+                    || (c >= '0' && c <= '9') || c == '.' || c == '_'
+                    || c == '-';
+    if (!ok) {
+      c = '_';
+    }
+  }
+  return safe;
 }
 
 namespace {
@@ -930,6 +956,40 @@ void compositeTile(std::span<const unsigned char> tile,
       compositePixel(&drow[px * 4], &srow[px * 4]);
     }
   }
+}
+
+// A private directory for the tile dumps under $TMPDIR, made on first use and
+// again when $TMPDIR changes or the last attempt failed; empty when it cannot
+// be made, and then nothing is dumped.
+std::string debugTileDir(utl::Logger* logger)
+{
+  static std::mutex mutex;
+  static std::filesystem::path made_in;
+  static std::string dir;
+  std::error_code ec;
+  const std::filesystem::path tmp = std::filesystem::temp_directory_path(ec);
+  const std::scoped_lock lock(mutex);
+  if (!ec && !dir.empty() && tmp == made_in) {
+    return dir;
+  }
+  std::string path = (tmp / "openroad-tiles-XXXXXX").string();
+  if (!ec && mkdtemp(path.data()) == nullptr) {
+    ec.assign(errno, std::generic_category());
+  }
+  if (ec) {
+    debugPrint(logger,
+               utl::WEB,
+               "tile_generator",
+               1,
+               "Cannot make a directory for the tile dumps: {}.",
+               ec.message());
+    return std::string();
+  }
+  debugPrint(
+      logger, utl::WEB, "tile_generator", 1, "Tile dumps go to {}.", path);
+  made_in = tmp;
+  dir = path;
+  return dir;
 }
 
 // Splits [0, n) into up to `threads` contiguous ranges and runs
@@ -2492,9 +2552,11 @@ void TileGenerator::fillPolygon(std::vector<unsigned char>& image,
 
 odb::Rect TileGenerator::getFitBounds() const
 {
-  // Union of every reachable chiplet's block bbox AND die area, in world
-  // coordinates.  Mirrors LayoutViewer::getBounds() in the Qt GUI, and this is
-  // what the client frames on: the Qt Fit zooms to exactly this rect.
+  // Union of every reachable chiplet's die area AND, when it has any extent,
+  // block bbox, in world coordinates.  This is what the client frames on, and
+  // the rect Gui::saveImage frames.  It follows LayoutViewer::getBounds() in
+  // the Qt GUI but for empty rects: that viewer starts from {0, 0, w, h} and
+  // merges the bbox regardless, so its Fit always takes in the origin.
   //
   // The die area must be in the union: dbBlock::getBBox() covers the placed
   // SHAPES, not the die, so a design whose content sits in a corner of a much
@@ -2506,24 +2568,21 @@ odb::Rect TileGenerator::getFitBounds() const
   }
   odb::Rect bounds;
   bounds.mergeInit();
-  bool any = false;
-  const std::vector<ChipletNode>& nodes = chiplets();
-  for (const ChipletNode& node : nodes) {
+  for (const ChipletNode& node : chiplets()) {
     if (!node.block) {
       continue;
     }
-    odb::Rect b = node.block->getBBox()->getBox();
-    node.world_xfm.apply(b);
-    bounds.merge(b);
-    const odb::Rect die = node.block->getDieArea();
-    if (die.area() > 0) {
-      odb::Rect d = die;
-      node.world_xfm.apply(d);
-      bounds.merge(d);
+    // A block with nothing in it reports an empty bbox at its origin.
+    for (odb::Rect rect :
+         {node.block->getBBox()->getBox(), node.block->getDieArea()}) {
+      if (rect.area() > 0) {
+        node.world_xfm.apply(rect);
+        bounds.merge(rect);
+      }
     }
-    any = true;
   }
-  if (!any) {
+  // Nothing with an extent leaves bounds as mergeInit() made it.
+  if (bounds.isInverted()) {
     return {};
   }
   return bounds;
@@ -3889,10 +3948,14 @@ std::vector<unsigned char> TileGenerator::generateTile(
   }
 
   if (logger_->debugCheck(utl::WEB, "tile_generator", 1)) {
-    const std::string filename = "/tmp/tile_" + layer + "_" + std::to_string(z)
-                                 + "_" + std::to_string(x) + "_"
-                                 + std::to_string(y) + ".png";
-    lodepng::save_file(png_data, filename);
+    const std::string dir = debugTileDir(logger_);
+    if (!dir.empty()) {
+      // The layer comes from the client: no '/' may reach the path.
+      const std::string filename = dir + "/tile_" + fileSafeName(layer) + "_"
+                                   + std::to_string(z) + "_" + std::to_string(x)
+                                   + "_" + std::to_string(y) + ".png";
+      lodepng::save_file(png_data, filename);
+    }
   }
 
   return png_data;

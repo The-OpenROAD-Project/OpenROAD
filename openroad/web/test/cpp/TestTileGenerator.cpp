@@ -7,7 +7,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <limits>
 #include <map>
 #include <memory>
@@ -8187,6 +8189,55 @@ TEST_F(LayerExtentsTest, ResponseIsOnTheTileGrid)
   EXPECT_DOUBLE_EQ(e[1].as_double(), 1.0 - (22000 - bounds.yMin()) / side);
   EXPECT_DOUBLE_EQ(e[2].as_double(), (60000 - bounds.xMin()) / side);
   EXPECT_DOUBLE_EQ(e[3].as_double(), 1.0 - (20000 - bounds.yMin()) / side);
+}
+
+// `set_debug_level WEB tile_generator 1` dumps each tile to a file named after
+// the client's layer.  A "../" in that name must not lead out of the private
+// directory the dumps go to under $TMPDIR.  That directory is made once per
+// $TMPDIR, so a repeat of this test finds it already there and clears the old
+// dump first.
+TEST_F(TileGeneratorTest, DebugTileDumpStaysInAPrivateDirectory)
+{
+  namespace fs = std::filesystem;
+  const fs::path tmp = fs::path(::testing::TempDir()) / "tile_dumps";
+  const std::string dump = "tile_.._escape_0_0_0.png";
+  fs::create_directories(tmp);
+  for (const fs::directory_entry& dir : fs::directory_iterator(tmp)) {
+    fs::remove(dir.path() / dump);
+  }
+
+  // TMPDIR is the whole process's, so it goes back however the test ends; the
+  // logger, and so the debug level, is this test's own.
+  struct RestoreTmpdir
+  {
+    std::optional<std::string> value;
+    ~RestoreTmpdir()
+    {
+      if (value.has_value()) {
+        setenv("TMPDIR", value->c_str(), /*overwrite=*/1);
+      } else {
+        unsetenv("TMPDIR");
+      }
+    }
+  };
+  const char* const old_tmpdir = std::getenv("TMPDIR");
+  const RestoreTmpdir restore{old_tmpdir != nullptr
+                                  ? std::optional<std::string>(old_tmpdir)
+                                  : std::nullopt};
+  setenv("TMPDIR", tmp.c_str(), /*overwrite=*/1);
+  getLogger()->setDebugLevel(utl::WEB, "tile_generator", 1);
+
+  makeTileGen();
+  tile_gen_->generateTile("../escape", 0, 0, 0, TileVisibility{});
+
+  const std::vector<fs::path> entries{fs::directory_iterator(tmp),
+                                      fs::directory_iterator()};
+  ASSERT_EQ(entries.size(), 1u);
+  const fs::path& dir = entries.front();
+  EXPECT_TRUE(dir.filename().string().starts_with("openroad-tiles-")) << dir;
+  EXPECT_EQ(fs::status(dir).permissions() & fs::perms::all,
+            fs::perms::owner_all);
+  EXPECT_TRUE(fs::exists(dir / dump)) << dir;
 }
 
 }  // namespace
