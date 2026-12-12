@@ -10,6 +10,7 @@
 #pragma once
 
 #include <Kokkos_Core.hpp>
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -647,7 +648,6 @@ struct KokkosPrimalDualState
   IntView d_inst_cand_off;
   IntView d_inst_init_k;
   FloatView d_cand_leakage;
-  FloatView d_cand_area;
 
   FloatView d_seed_at_r;
   FloatView d_seed_at_f;
@@ -876,7 +876,6 @@ void KokkosPrimalDualState<ExecSpace>::uploadCandidateAndSeedViews(
   d_inst_cand_off = toDeviceView<MemSpace>("pd_cand_off", host.inst_cand_off);
   d_inst_init_k = toDeviceView<MemSpace>("pd_init_k", host.inst_init_k);
   d_cand_leakage = toDeviceView<MemSpace>("pd_cand_leak", host.cand_leakage);
-  d_cand_area = toDeviceView<MemSpace>("pd_cand_area", host.cand_area);
 
   d_seed_at_r = toDeviceView<MemSpace>("pd_seed_at_r", host.seed_at_r);
   d_seed_at_f = toDeviceView<MemSpace>("pd_seed_at_f", host.seed_at_f);

@@ -93,9 +93,8 @@ struct PrimalDualGraphData
   // Sizable instances and their CSR candidate lists (size num_sizable + 1).
   std::vector<int32_t> inst_cand_off;
   std::vector<int32_t> inst_init_k;
-  // Per-candidate leakage-equivalent cost and area (size total_cands).
+  // Per-candidate leakage-equivalent cost (size total_cands).
   std::vector<float> cand_leakage;
-  std::vector<float> cand_area;
   // Fixed baseline leakage (non-sizable cells) for stable normalization.
   float fixed_leakage = 0.0f;
 

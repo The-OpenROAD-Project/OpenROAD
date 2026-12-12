@@ -13,7 +13,6 @@
 
 namespace sta {
 class Scene;
-class dbNetwork;
 }  // namespace sta
 
 namespace rsz {
@@ -28,11 +27,6 @@ struct PrimalDualBuildResult
   std::vector<sta::Instance*> sizable_insts;
   std::vector<sta::LibertyCellSeq> sizable_cands;
 };
-
-// Compute auto-placeable standard-cell area in square meters.
-double cellAreaMeters(const Resizer& resizer,
-                      sta::dbNetwork* db_network,
-                      sta::LibertyCell* cell);
 
 // Extract deduplicated NLDM templates, swappable candidate tables, levelized
 // CSR timing graph, and ERC limits directly from live Resizer / dbSta state
