@@ -27,8 +27,8 @@ class dbModuleModNetITermItr : public dbIterator
   uint32_t size(dbObject* parent) const override;
   uint32_t begin(dbObject* parent) const override;
   uint32_t end(dbObject* parent) const override;
-  uint32_t next(uint32_t id, ...) const override;
-  dbObject* getObject(uint32_t id, ...) override;
+  uint32_t next(uint32_t id, dbObject* parent) const override;
+  dbObject* getObject(uint32_t id, dbObject* parent) override;
 
  private:
   dbTable<_dbITerm, 1024>* iterm_tbl_;

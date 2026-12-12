@@ -18,7 +18,6 @@ template class dbTable<_dbTechLayerMaxSpacingRule>;
 bool _dbTechLayerMaxSpacingRule::operator==(
     const _dbTechLayerMaxSpacingRule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (cut_class_ != rhs.cut_class_) {
     return false;
   }
@@ -33,7 +32,6 @@ bool _dbTechLayerMaxSpacingRule::operator==(
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbTechLayerMaxSpacingRule::operator<(
@@ -71,7 +69,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbTechLayerMaxSpacingRule& obj)
   return stream;
 }
 
-void _dbTechLayerMaxSpacingRule::collectMemInfo(MemInfo& info)
+void _dbTechLayerMaxSpacingRule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -164,7 +162,7 @@ void dbTechLayerMaxSpacingRule::destroy(dbTechLayerMaxSpacingRule* obj)
 
 bool dbTechLayerMaxSpacingRule::hasCutClass() const
 {
-  _dbTechLayerMaxSpacingRule* obj = (_dbTechLayerMaxSpacingRule*) this;
+  const _dbTechLayerMaxSpacingRule* obj = impl(this);
   return (!obj->cut_class_.empty());
 }
 // User Code End dbTechLayerMaxSpacingRulePublicMethods

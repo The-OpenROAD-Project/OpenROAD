@@ -506,14 +506,6 @@ void io::Parser::setNDRs(odb::dbDatabase* db)
   for (auto ndr : db->getChip()->getBlock()->getNonDefaultRules()) {
     createNDR(ndr);
   }
-  for (auto& layer : getTech()->getLayers()) {
-    if (layer->getType() != dbTechLayerType::ROUTING) {
-      continue;
-    }
-    router_cfg_->MTSAFEDIST = std::max(
-        router_cfg_->MTSAFEDIST,
-        getTech()->getMaxNondefaultSpacing(getZIdx(layer->getLayerNum())));
-  }
 }
 
 void io::Parser::getSBoxCoords(odb::dbSBox* box,
@@ -1658,9 +1650,9 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
           frLef58SpacingEndOfLineWithinMaxMinLengthConstraint>();
       within->setMaxMinLengthConstraint(len);
       if (rule->isMinLengthValid()) {
-        len->setLength(false, rule->getMinLength(), rule->isTwoEdgesValid());
+        len->setLength(false, rule->getMinLength(), rule->isTwoSidesValid());
       } else {
-        len->setLength(true, rule->getMaxLength(), rule->isTwoEdgesValid());
+        len->setLength(true, rule->getMaxLength(), rule->isTwoSidesValid());
       }
     }
     if (rule->isEncloseCutValid()) {
@@ -1967,7 +1959,12 @@ void io::Parser::setCutLayerProperties(odb::dbTechLayer* layer,
           con->setTwoCuts(rule->getTwoCuts());
         }
         con->setSameCut(rule->isSameCut());
-        con->setCutWithin(rule->getWithin());
+        if (rule->getSecondWithin() > 0) {
+          con->setCutWithin1(rule->getWithin());
+          con->setCutWithin2(rule->getSecondWithin());
+        } else {
+          con->setCutWithin(rule->getWithin());
+        }
         if (rule->getCutClass() != nullptr) {
           std::string className = rule->getCutClass()->getName();
           con->setCutClassName(className);
@@ -3855,19 +3852,16 @@ void io::Writer::writeViaDefToODB(odb::dbBlock* block,
   _db_via->setDefault(true);
   for (auto& fig : via->getLayer2Figs()) {
     odb::Rect box = fig->getBBox();
-    odb::dbBox::create(
-        _db_via, _layer2, box.xMin(), box.yMin(), box.xMax(), box.yMax());
+    odb::dbBox::create(_db_via, _layer2, box);
   }
   for (auto& fig : via->getCutFigs()) {
     odb::Rect box = fig->getBBox();
-    odb::dbBox::create(
-        _db_via, _cut_layer, box.xMin(), box.yMin(), box.xMax(), box.yMax());
+    odb::dbBox::create(_db_via, _cut_layer, box);
   }
 
   for (auto& fig : via->getLayer1Figs()) {
     odb::Rect box = fig->getBBox();
-    odb::dbBox::create(
-        _db_via, _layer1, box.xMin(), box.yMin(), box.xMax(), box.yMax());
+    odb::dbBox::create(_db_via, _layer1, box);
   }
 }
 

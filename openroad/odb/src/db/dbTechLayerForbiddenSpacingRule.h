@@ -25,7 +25,7 @@ class _dbTechLayerForbiddenSpacingRule : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbTechLayerForbiddenSpacingRule& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   std::pair<int, int> forbidden_spacing_;
   int width_;
@@ -36,5 +36,20 @@ class _dbTechLayerForbiddenSpacingRule : public _dbObject
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerForbiddenSpacingRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerForbiddenSpacingRule& obj);
+
+class dbTechLayerForbiddenSpacingRule;
+
+template <>
+struct dbImplType<dbTechLayerForbiddenSpacingRule>
+{
+  using type = _dbTechLayerForbiddenSpacingRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerForbiddenSpacingRule>
+{
+  using type = dbTechLayerForbiddenSpacingRule;
+};
+
 }  // namespace odb
    // Generator Code End Header

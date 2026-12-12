@@ -118,4 +118,50 @@ TEST_F(TestUnbufferMt, ApplyRemovesTheBuffer)
             network->net(db_network_->findPin("path_pre0/Z")));
 }
 
+TEST_F(TestUnbufferMt, RebufferMtCandidateReportsInsertedBuffersAsTouched)
+{
+  // Spread load0 far from target so RebufferMt inserts at least one buffer.
+  odb::dbInst* drv = block_->findInst("target");
+  odb::dbInst* load0 = block_->findInst("load0");
+  ASSERT_NE(drv, nullptr);
+  ASSERT_NE(load0, nullptr);
+  drv->setLocation(0, 1000);
+  load0->setLocation(800000, 1000);
+  ep_.estimateWireParasitics();
+  resizer_.updateParasiticsAndTiming();
+
+  MoveCommitter committer(resizer_);
+  RebufferMtGenerator generator(
+      makeGeneratorContext(resizer_, committer, run_config_, policy_config_));
+  generator.startPhase(0);
+
+  Target target = makeTarget("out0", "target", "Z");
+  target.fanout = 3;
+  FailReason fail_reason = FailReason::kNone;
+  target.estimator_context
+      = DelayEstimator::buildContext(resizer_, target, 0, &fail_reason);
+  ASSERT_TRUE(target.estimator_context.has_value())
+      << failReasonName(fail_reason);
+  ASSERT_TRUE(generator.isApplicable(target));
+  generator.prepareInputs(target);
+
+  const std::vector<std::unique_ptr<MoveCandidate>> candidates
+      = generator.generate(target);
+  ASSERT_FALSE(candidates.empty());
+
+  const MoveResult result = committer.commit(*candidates.front());
+  ASSERT_TRUE(result.accepted);
+  ASSERT_GT(result.move_count, 0);
+  ASSERT_EQ(result.touched_instances.size(),
+            static_cast<size_t>(result.move_count) + 1);
+  EXPECT_EQ(result.touched_instances.front(),
+            db_network_->instance(target.driver_pin));
+  for (size_t i = 1; i < result.touched_instances.size(); ++i) {
+    std::string reason;
+    EXPECT_TRUE(committer.hasBlockingBufferRemovalMove(
+        result.touched_instances[i], reason));
+    EXPECT_EQ(reason, "it was from rebuffering");
+  }
+}
+
 }  // namespace rsz

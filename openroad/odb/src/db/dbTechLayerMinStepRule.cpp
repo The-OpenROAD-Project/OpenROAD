@@ -19,7 +19,6 @@ template class dbTable<_dbTechLayerMinStepRule>;
 bool _dbTechLayerMinStepRule::operator==(
     const _dbTechLayerMinStepRule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.max_edges_valid != rhs.flags_.max_edges_valid) {
     return false;
   }
@@ -70,7 +69,6 @@ bool _dbTechLayerMinStepRule::operator==(
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbTechLayerMinStepRule::operator<(
@@ -120,7 +118,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbTechLayerMinStepRule& obj)
   return stream;
 }
 
-void _dbTechLayerMinStepRule::collectMemInfo(MemInfo& info)
+void _dbTechLayerMinStepRule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -402,8 +400,8 @@ dbTechLayerMinStepRule* dbTechLayerMinStepRule::getTechLayerMinStepRule(
     dbTechLayer* inly,
     uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return (dbTechLayerMinStepRule*) layer->minstep_rules_tbl_->getPtr(dbid);
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->minstep_rules_tbl_->getPtr(dbid));
 }
 // User Code End dbTechLayerMinStepRulePublicMethods
 }  // namespace odb

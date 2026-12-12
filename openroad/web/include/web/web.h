@@ -33,6 +33,10 @@ namespace sta {
 class dbSta;
 }
 
+namespace fsv {
+class FieldSolver;
+}
+
 namespace spdlog::sinks {
 class sink;
 }
@@ -250,6 +254,15 @@ struct ListenerHandle
   uint16_t port;
 };
 
+// A connection that does not send a request, or read a response, in time is
+// dropped; past max_connections, new ones are closed on accept.
+struct ConnectionLimits
+{
+  std::chrono::milliseconds request_timeout{std::chrono::seconds(30)};
+  std::chrono::milliseconds write_timeout{std::chrono::seconds(60)};
+  int max_connections = 128;
+};
+
 // Factory that creates, starts, and returns a handle for a Listener.
 // Defined in web.cpp (where Listener is local); called from web_serve.cpp.
 ListenerHandle createAndRunListener(
@@ -262,7 +275,9 @@ ListenerHandle createAndRunListener(
     utl::Logger* logger,
     WebViewerHook* viewer_hook,
     int max_in_flight,
-    std::shared_ptr<SessionAuth> auth);
+    std::shared_ptr<SessionAuth> auth,
+    ConnectionLimits limits = {},
+    fsv::FieldSolver* field_solver = nullptr);
 
 // A layout web server.  serve() starts the server in background I/O
 // threads; waitForStop() blocks the calling thread until requestStop()
@@ -274,7 +289,8 @@ class WebServer
   WebServer(odb::dbDatabase* db,
             sta::dbSta* sta,
             utl::Logger* logger,
-            Tcl_Interp* interp);
+            Tcl_Interp* interp,
+            fsv::FieldSolver* field_solver = nullptr);
   ~WebServer();
 
   // Register the WebLogSink with the Logger so startup output is captured
@@ -448,6 +464,7 @@ class WebServer
   sta::dbSta* sta_ = nullptr;
   utl::Logger* logger_ = nullptr;
   Tcl_Interp* interp_ = nullptr;
+  fsv::FieldSolver* field_solver_ = nullptr;
   int num_threads_ = 0;
   std::shared_ptr<TclEvaluator> tcl_eval_;
 

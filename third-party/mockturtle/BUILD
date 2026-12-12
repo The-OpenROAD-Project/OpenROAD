@@ -39,6 +39,8 @@ cc_test(
     copts = [
         "-Wno-c++11-narrowing",
     ],
+    # clang-tidy drops -W flags, so it can't build this vendored test.
+    tags = ["no-lint"],
     visibility = ["//visibility:public"],
     deps = [
         ":mockturtle",

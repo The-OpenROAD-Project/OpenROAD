@@ -27,7 +27,7 @@ class _dbUnfoldedChipConn : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbUnfoldedChipConn& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   dbId<_dbChipConn> chip_conn_;
   dbId<_dbUnfoldedChipRegionInst> top_region_;
@@ -35,5 +35,20 @@ class _dbUnfoldedChipConn : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbUnfoldedChipConn& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbUnfoldedChipConn& obj);
+
+class dbUnfoldedChipConn;
+
+template <>
+struct dbImplType<dbUnfoldedChipConn>
+{
+  using type = _dbUnfoldedChipConn;
+};
+
+template <>
+struct dbPublicType<_dbUnfoldedChipConn>
+{
+  using type = dbUnfoldedChipConn;
+};
+
 }  // namespace odb
 // Generator Code End Header

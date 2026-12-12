@@ -35,7 +35,7 @@ class _dbCellEdgeSpacing : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbCellEdgeSpacing& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   dbCellEdgeSpacingFlags flags_;
   std::string first_edge_type_;
@@ -44,5 +44,20 @@ class _dbCellEdgeSpacing : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbCellEdgeSpacing& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbCellEdgeSpacing& obj);
+
+class dbCellEdgeSpacing;
+
+template <>
+struct dbImplType<dbCellEdgeSpacing>
+{
+  using type = _dbCellEdgeSpacing;
+};
+
+template <>
+struct dbPublicType<_dbCellEdgeSpacing>
+{
+  using type = dbCellEdgeSpacing;
+};
+
 }  // namespace odb
    // Generator Code End Header

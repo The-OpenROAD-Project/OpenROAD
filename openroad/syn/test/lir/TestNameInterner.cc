@@ -29,7 +29,7 @@ TEST(NameInternerTest, DefaultsToReadOnly)
 TEST(NameInternerTest, InternIsIdempotent)
 {
   NameInterner names;
-  names.setMode(TableMode::kSingleWrite);
+  names.setMode(TableMode::kExclusiveWrite);
   const NameId a = names.intern("clk");
   const NameId b = names.intern("rst");
   EXPECT_TRUE(a.isValid());
@@ -43,7 +43,7 @@ TEST(NameInternerTest, InternIsIdempotent)
 TEST(NameInternerTest, FindDoesNotAdd)
 {
   NameInterner names;
-  names.setMode(TableMode::kSingleWrite);
+  names.setMode(TableMode::kExclusiveWrite);
   EXPECT_FALSE(names.find("missing").isValid());
   EXPECT_EQ(names.size(), 0u);
   const NameId id = names.intern("present");
@@ -53,7 +53,7 @@ TEST(NameInternerTest, FindDoesNotAdd)
 TEST(NameInternerTest, EmptyAndLargeStrings)
 {
   NameInterner names;
-  names.setMode(TableMode::kSingleWrite);
+  names.setMode(TableMode::kExclusiveWrite);
   const std::string large(100000, 'x');
   const NameId empty = names.intern("");
   const NameId big = names.intern(large);
@@ -70,7 +70,7 @@ TEST(NameInternerTest, ManyNamesStayValid)
   constexpr int kNames = 12000;
   const std::string path = absl::StrCat("top/", std::string(80, 'h'), "/u");
   NameInterner names;
-  names.setMode(TableMode::kSingleWrite);
+  names.setMode(TableMode::kExclusiveWrite);
   std::vector<NameId> ids;
   ids.reserve(kNames);
   for (int i = 0; i < kNames; ++i) {
@@ -87,7 +87,7 @@ TEST(NameInternerTest, ManyNamesStayValid)
 TEST(NameInternerTest, ReadOnlyModeAllowsLookupsOnly)
 {
   NameInterner names;
-  names.setMode(TableMode::kSingleWrite);
+  names.setMode(TableMode::kExclusiveWrite);
   const NameId clk = names.intern("clk");
   names.setMode(TableMode::kReadOnly);
   EXPECT_TRUE(names.isReadOnly());
@@ -96,7 +96,7 @@ TEST(NameInternerTest, ReadOnlyModeAllowsLookupsOnly)
   EXPECT_FALSE(names.find("rst").isValid());
   EXPECT_EQ(names.name(clk), "clk");
   EXPECT_EQ(names.size(), 1u);
-  names.setMode(TableMode::kSingleWrite);
+  names.setMode(TableMode::kExclusiveWrite);
   EXPECT_TRUE(names.intern("rst").isValid());
   EXPECT_EQ(names.size(), 2u);
 }
@@ -104,7 +104,7 @@ TEST(NameInternerTest, ReadOnlyModeAllowsLookupsOnly)
 TEST(NameInternerTest, IdsAreDenseInInsertionOrder)
 {
   NameInterner names;
-  names.setMode(TableMode::kSingleWrite);
+  names.setMode(TableMode::kExclusiveWrite);
   for (int i = 0; i < 1000; ++i) {
     ASSERT_EQ(names.intern(absl::StrCat("n", i)),
               NameId(static_cast<uint32_t>(i)));
@@ -116,7 +116,7 @@ TEST(NameInternerTest, IdsAreDenseInInsertionOrder)
 TEST(NameInternerTest, ContainsOnlyIssuedIds)
 {
   NameInterner names;
-  names.setMode(TableMode::kSingleWrite);
+  names.setMode(TableMode::kExclusiveWrite);
   EXPECT_FALSE(names.contains(NameId(0)));
   const NameId a = names.intern("a");
   EXPECT_TRUE(names.contains(a));
@@ -129,7 +129,7 @@ TEST(NameInternerTest, ContainsOnlyIssuedIds)
 TEST(NameInternerTest, LengthPrefixesAndChunkBoundaries)
 {
   NameInterner names;
-  names.setMode(TableMode::kSingleWrite);
+  names.setMode(TableMode::kExclusiveWrite);
   std::vector<std::string> texts;
   for (const int length :
        {0, 1, 127, 128, 129, 1000, 16383, 16384, 16385, 300000}) {
@@ -152,7 +152,7 @@ TEST(NameInternerTest, LengthPrefixesAndChunkBoundaries)
 TEST(NameInternerTest, InternPrefixedJoinsPrefixAndLeaf)
 {
   NameInterner names;
-  names.setMode(TableMode::kSingleWrite);
+  names.setMode(TableMode::kExclusiveWrite);
   const NameId leaf = names.intern("q");
   const NameId path = names.internPrefixed("u1/u2/", leaf);
   EXPECT_EQ(names.name(path), "u1/u2/q");
@@ -173,7 +173,7 @@ TEST(NameInternerTest, SmallFootprint)
   EXPECT_LT(empty.memoryBytes(), 1024u);  // no chunk until the first name
 
   NameInterner names;
-  names.setMode(TableMode::kSingleWrite);
+  names.setMode(TableMode::kExclusiveWrite);
   constexpr int kNames = 16000;
   size_t text_bytes = 0;
   for (int i = 0; i < kNames; ++i) {

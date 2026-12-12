@@ -54,7 +54,7 @@ namespace odb {
     {% if klass.hasTables %}
     dbObjectTable* getObjectTable(dbObjectType type);
     {% endif %}
-    void collectMemInfo(MemInfo& info);
+    void collectMemInfo(MemInfo& info) const;
     // User Code Begin Methods
     // User Code End Methods
 
@@ -70,6 +70,21 @@ namespace odb {
   };
 dbIStream& operator>>(dbIStream& stream, _{{klass.name}}& obj);
 dbOStream& operator<<(dbOStream& stream, const _{{klass.name}}& obj);
+
+class {{klass.name}};
+
+template <>
+struct dbImplType<{{klass.name}}>
+{
+  using type = _{{klass.name}};
+};
+
+template <>
+struct dbPublicType<_{{klass.name}}>
+{
+  using type = {{klass.name}};
+};
+
 // User Code Begin General
 // User Code End General
 } // namespace odb

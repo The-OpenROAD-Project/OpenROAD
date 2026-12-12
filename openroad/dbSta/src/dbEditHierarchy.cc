@@ -97,7 +97,7 @@ void PinModuleConnection::operator()(const Pin* pin)
   (void) (bterm);
   if (moditerm) {
     odb::dbModBTerm* modbterm = moditerm->getChildModBTerm();
-    if (modbterm->getParent() == target_module_) {
+    if (modbterm && modbterm->getParent() == target_module_) {
       dest_modbterm_ = modbterm;
     }
   }
@@ -470,18 +470,22 @@ void dbEditHierarchy::hierarchicalConnect(odb::dbITerm* source_pin,
   // to the dest_pin hierarchy.
   odb::dbModNet* dest_mod_net = dest_pin->getModNet();
   odb::dbModBTerm* dest_mod_bterm = dest_pin->getChildModBTerm();
-  odb::dbModNet* dest_mod_bterm_net = dest_mod_bterm->getModNet();
+  odb::dbModNet* dest_mod_bterm_net
+      = dest_mod_bterm ? dest_mod_bterm->getModNet() : nullptr;
 
   odb::PtrSet<odb::dbITerm> load_iterms;
   odb::dbModInst* dest_mod_inst = dest_pin->getParent();
-  for (odb::dbITerm* iterm : dest_mod_bterm_net->getITerms()) {
-    if (iterm == source_pin) {
-      continue;  // Skip the source pin
-    }
+  // No net inside the module means no loads to move.
+  if (dest_mod_bterm_net) {
+    for (odb::dbITerm* iterm : dest_mod_bterm_net->getITerms()) {
+      if (iterm == source_pin) {
+        continue;  // Skip the source pin
+      }
 
-    odb::dbInst* load_inst = iterm->getInst();
-    if (dest_mod_inst->containsDbInst(load_inst)) {
-      load_iterms.insert(iterm);
+      odb::dbInst* load_inst = iterm->getInst();
+      if (dest_mod_inst->containsDbInst(load_inst)) {
+        load_iterms.insert(iterm);
+      }
     }
   }
 

@@ -37,7 +37,7 @@ class _dbRow : public _dbObject
   bool operator==(const _dbRow& rhs) const;
   bool operator!=(const _dbRow& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbRow& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   // PERSISTANT-MEMBERS
   dbRowFlags flags_;
@@ -111,5 +111,19 @@ inline dbIStream& operator>>(dbIStream& stream, _dbRow& row)
   stream >> row.spacing_;
   return stream;
 }
+
+class dbRow;
+
+template <>
+struct dbImplType<dbRow>
+{
+  using type = _dbRow;
+};
+
+template <>
+struct dbPublicType<_dbRow>
+{
+  using type = dbRow;
+};
 
 }  // namespace odb

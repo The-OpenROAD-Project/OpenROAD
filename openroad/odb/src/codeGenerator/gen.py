@@ -133,7 +133,15 @@ def _add_type_includes(field: Field, klass: Class) -> None:
     hdr = STD_TYPE_HDR.get(field.type)
     if hdr:
         klass.h_sys_includes.append(hdr)
-        if cpp_emits_type:
+        # A scalar type is spelled in the .cpp only by a getter or setter;
+        # comparison and serializer bodies use the field without naming it.
+        # This runs before "private" expands to no-get and no-set.
+        private = "private" in field.flags
+        spelled = not (
+            (private or "no-get" in field.flags)
+            and (private or "no-set" in field.flags)
+        )
+        if cpp_emits_type and spelled:
             klass.cpp_sys_includes.append(hdr)
 
     if field.type.startswith("std::"):
@@ -367,7 +375,7 @@ def preprocess_klass(klass: Class) -> None:
     add_include(klass, "dbId<", "odb/dbId.h")
     add_include(klass, "dbVector", "dbVector.h")
     add_include(klass, "dbObjectType", "odb/dbObject.h", cpp=True)
-    add_include(klass, "tuple", "tuple", cpp=True, sys=True)
+    add_include(klass, "tuple", "tuple", sys=True)
 
     # Owned tables are constructed in the class constructor. The member type and
     # table_base_type come from the field's TableType kind (field.member_decl /

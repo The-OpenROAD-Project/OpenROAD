@@ -10,9 +10,7 @@
 #include "dbModNet.h"
 #include "dbModule.h"
 #include "dbTable.h"
-// User Code Begin Includes
 #include "odb/dbObject.h"
-// User Code End Includes
 
 namespace odb {
 
@@ -48,7 +46,7 @@ uint32_t dbModuleModNetModBTermItr::size(dbObject* parent) const
 
   for (id = dbModuleModNetModBTermItr::begin(parent);
        id != dbModuleModNetModBTermItr::end(parent);
-       id = dbModuleModNetModBTermItr::next(id)) {
+       id = dbModuleModNetModBTermItr::next(id, parent)) {
     ++cnt;
   }
 
@@ -58,7 +56,7 @@ uint32_t dbModuleModNetModBTermItr::size(dbObject* parent) const
 uint32_t dbModuleModNetModBTermItr::begin(dbObject* parent) const
 {
   // User Code Begin begin
-  _dbModNet* mod_net = (_dbModNet*) parent;
+  _dbModNet* mod_net = static_cast<_dbModNet*>(parent);
   return mod_net->modbterms_;
   // User Code End begin
 }
@@ -68,7 +66,8 @@ uint32_t dbModuleModNetModBTermItr::end(dbObject* /* unused: parent */) const
   return 0;
 }
 
-uint32_t dbModuleModNetModBTermItr::next(uint32_t id, ...) const
+uint32_t dbModuleModNetModBTermItr::next(uint32_t id,
+                                         dbObject* /* parent */) const
 {
   // User Code Begin next
   _dbModBTerm* _modbterm = modbterm_tbl_->getPtr(id);
@@ -76,7 +75,8 @@ uint32_t dbModuleModNetModBTermItr::next(uint32_t id, ...) const
   // User Code End next
 }
 
-dbObject* dbModuleModNetModBTermItr::getObject(uint32_t id, ...)
+dbObject* dbModuleModNetModBTermItr::getObject(uint32_t id,
+                                               dbObject* /* parent */)
 {
   return modbterm_tbl_->getPtr(id);
 }

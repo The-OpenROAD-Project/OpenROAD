@@ -123,8 +123,7 @@ class MetamorphicTest : public tst::Fixture
         }
         for (const auto& [layer, shape] : shapes) {
           const odb::Rect r = move(shape);
-          odb::dbBox::create(
-              pin, layer, r.xMin(), r.yMin(), r.xMax(), r.yMax());
+          odb::dbBox::create(pin, layer, r);
         }
       }
     }

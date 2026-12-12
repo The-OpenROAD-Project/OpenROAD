@@ -17,12 +17,12 @@
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
        0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -4.638 |      -75.7 |     38 | inst23/D
-     252* |      12 |      39 |        6 |      0 |     5 |    +9.7% |   -3.608 |      -58.3 |     38 | inst23/D
-    final |      12 |      39 |        6 |      0 |     5 |    +9.7% |   -3.608 |      -58.3 |     31 | inst23/D
+     175* |      12 |      40 |        6 |      0 |     5 |   +10.0% |   -3.608 |      -58.3 |     38 | inst23/D
+    final |      12 |      40 |        6 |      0 |     5 |   +10.0% |   -3.608 |      -58.3 |     31 | inst23/D
 ------------------------------------------------------------------------------------------------------------------------------
 [INFO RSZ-0059] Removed 12 buffers.
 [INFO RSZ-0040] Inserted 6 buffers.
-[INFO RSZ-0051] Resized 39 instances: 39 up, 0 up match, 0 down, 0 VT
+[INFO RSZ-0051] Resized 40 instances: 40 up, 0 up match, 0 down, 0 VT
 [INFO RSZ-0043] Swapped pins on 5 instances.
 [WARNING RSZ-0062] Unable to repair all setup violations.
 Startpoint: launch_7 (rising edge-triggered flip-flop clocked by clk)

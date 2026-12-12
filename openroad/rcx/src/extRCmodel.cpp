@@ -12,6 +12,9 @@
 #include <cstring>
 #include <filesystem>
 #include <limits>
+#include <memory>
+#include <string>
+#include <utility>
 
 #include "odb/db.h"
 #include "parse.h"
@@ -470,7 +473,9 @@ uint32_t extDistRCTable::readRules_res2(Parser* parser,
                                         bool ignore,
                                         double dbFactor)
 {
-  parser->parseNextLine();
+  if (parser->parseNextLine() <= 0) {
+    return 0;
+  }
   uint32_t cnt = parser->getInt(2);
   cnt = std::max<uint32_t>(cnt, 32);
 
@@ -538,7 +543,9 @@ uint32_t extDistRCTable::readRules(Parser* parser,
                                    bool ignore,
                                    double dbFactor)
 {
-  parser->parseNextLine();
+  if (parser->parseNextLine() <= 0) {
+    return 0;
+  }
   uint32_t cnt = parser->getInt(2);
   cnt = std::max<uint32_t>(cnt, 32);
 
@@ -1340,9 +1347,14 @@ uint32_t extDistWidthRCTable::readRulesDiagUnder(Parser* parser,
     }
     Array1D<double>* dwTable = nullptr;
     Array1D<double>* ddTable = nullptr;
-    parser->parseNextLine();
+    if (parser->parseNextLine() <= 0) {
+      return 0;
+    }
     dwTable = parser->readDoubleArray("DIAG_WIDTH", 4);
-    parser->parseNextLine();
+    if (parser->parseNextLine() <= 0) {
+      delete dwTable;
+      return 0;
+    }
     ddTable = parser->readDoubleArray("DIAG_DIST", 4);
     uint32_t diagWidthCnt = dwTable->getCnt();
     uint32_t diagDistCnt = ddTable->getCnt();
@@ -1878,7 +1890,10 @@ extDistRC* extRCModel::getOverUnderRC(extMeasure* m)
 {
   uint32_t maxOverUnderIndex
       = _modelTable[_tmpDataRate]->_capOverUnder[m->_met]->_metCnt;
-  uint32_t n = getOverUnderIndex(m, maxOverUnderIndex);
+  const int n = getOverUnderIndex(m, maxOverUnderIndex);
+  if (n < 0) {
+    return nullptr;
+  }
   extDistRC* rc = _modelTable[_tmpDataRate]->_capOverUnder[m->_met]->getRC(
       n, m->_width, m->_dist);
 
@@ -1892,9 +1907,11 @@ extDistRC* extRCModel::getOverUnderRC(uint32_t met,
 {
   uint32_t maxOverUnderIndex
       = _modelTable[_tmpDataRate]->_capOverUnder[met]->_metCnt;
-  // uint32_t n = getOverUnderIndex(m, maxOverUnderIndex);
-  uint32_t n = getMetIndexOverUnder(
+  const int n = getMetIndexOverUnder(
       met, underMet, overMet, _layerCnt, maxOverUnderIndex);
+  if (n < 0) {
+    return nullptr;
+  }
   extDistRC* rc
       = _modelTable[_tmpDataRate]->_capOverUnder[met]->getRC(n, width, dist);
 
@@ -1984,7 +2001,7 @@ extDistRC* extMeasure::getOverUnderFringeRC(extMetRCTable* rcModel)
   int n = extRCModel::getMetIndexOverUnder(
       _met, _underMet, _overMet, _layerCnt, maxCnt);
 
-  if (rcModel == nullptr || rcModel->_capOverUnder[_met] == nullptr) {
+  if (n < 0 || rcModel == nullptr || rcModel->_capOverUnder[_met] == nullptr) {
     return nullptr;
   }
 
@@ -2000,6 +2017,9 @@ extDistRC* extMeasure::getOverUnderRC(extMetRCTable* rcModel)
       _met, _underMet, _overMet, _layerCnt, maxCnt);
 
   extDistRC* rc = nullptr;
+  if (n < 0) {
+    return rc;
+  }
   if (_dist < 0) {
     rc = rcModel->_capOverUnder[_met]->getFringeRC(n, _width);
   } else {
@@ -2168,7 +2188,7 @@ extRCModel::extRCModel(uint32_t layerCnt, const char* name, utl::Logger* logger)
 {
   logger_ = logger;
   _layerCnt = layerCnt;
-  strcpy(_name, name);
+  snprintf(_name, sizeof(_name), "%s", name);
   _resOver = new extRCTable(true, layerCnt);
   _capOver = new extRCTable(true, layerCnt);
   _capUnder = new extRCTable(false, layerCnt);
@@ -2203,7 +2223,7 @@ extRCModel::extRCModel(const char* name, utl::Logger* logger)
 {
   logger_ = logger;
   _layerCnt = 0;
-  strcpy(_name, name);
+  snprintf(_name, sizeof(_name), "%s", name);
   _resOver = nullptr;
   _capOver = nullptr;
   _capUnder = nullptr;
@@ -2224,6 +2244,7 @@ extRCModel::extRCModel(const char* name, utl::Logger* logger)
   _commentFlag = false;
 
   _modelCnt = 0;
+  _dataRateTable = nullptr;
   _modelTable = nullptr;
   _tmpDataRate = 0;
 
@@ -2258,6 +2279,7 @@ extRCModel::~extRCModel()
 
   delete[] _modelTable;
   delete _dataRateTable;
+  delete _process;
 }
 
 void extRCModel::setExtMain(extMain* x)
@@ -2278,11 +2300,21 @@ void extRCModel::setProcess(extProcess* p)
 // extMetRCTable holds one RC model per process corner
 void extRCModel::createModelTable(uint32_t n, uint32_t layerCnt)
 {
-  _layerCnt = layerCnt;
-  _modelCnt = n;
+  // Leave the object destructible if an allocation below throws.
+  for (uint32_t ii = 0; ii < _modelCnt; ii++) {
+    delete _modelTable[ii];
+  }
+  delete[] _modelTable;
+  _modelTable = nullptr;
+  _modelCnt = 0;
+  delete _dataRateTable;
+  _dataRateTable = nullptr;
 
-  _dataRateTable = new Array1D<double>(_modelCnt);
-  _modelTable = new extMetRCTable*[_modelCnt];
+  _layerCnt = layerCnt;
+
+  _dataRateTable = new Array1D<double>(n);
+  _modelTable = new extMetRCTable* [n] {};
+  _modelCnt = n;
   for (uint32_t jj = 0; jj < _modelCnt; jj++) {
     _modelTable[jj]
         = new extMetRCTable(_layerCnt, _rcPoolPtr, logger_, OUReverseOrder_);
@@ -2314,7 +2346,7 @@ void extRCModel::setDataRateTable(uint32_t met)
       _dataRateTable->add(i);
     }
   } else if (thickVarFlag) {
-    Array1D<double>* dTable = _process->getDataRateTable(1);
+    Array1D<double>* dTable = _process->getDataRateTable();
     createModelTable(dTable->getCnt(), _layerCnt);
     for (uint32_t ii = 0; ii < dTable->getCnt(); ii++) {
       _dataRateTable->add(dTable->get(ii));
@@ -2633,18 +2665,16 @@ FILE* extRCModel::openFile(const char* topDir,
                            const char* suffix,
                            const char* permissions)
 {
-  char filename[2048];
-
-  filename[0] = '\0';
+  std::string filename;
   if (topDir != nullptr) {
-    sprintf(filename, "%s/", topDir);
+    filename = std::string(topDir) + "/";
   }
-  strcat(filename, name);
+  filename += name;
   if (suffix != nullptr) {
-    strcat(filename, suffix);
+    filename += suffix;
   }
 
-  FILE* fp = fopen(filename, permissions);
+  FILE* fp = fopen(filename.c_str(), permissions);
   if (fp == nullptr) {
     logger_->info(RCX,
                   486,
@@ -3076,8 +3106,15 @@ uint32_t extRCModel::getUnderIndex(extMeasure* m)
 
 void extDistWidthRCTable::addRCw(uint32_t n, uint32_t w, extDistRC* rc)
 {
+  if (n >= _metCnt) {
+    return;
+  }
   int wIndex = _widthTable->findIndex(w);
   if (wIndex < 0) {
+    // _rcDistTable has room for only _widthCnt widths.
+    if (std::cmp_greater_equal(_widthTable->getCnt(), _widthCnt)) {
+      return;
+    }
     wIndex = _widthTable->add(w);
   }
 
@@ -3127,7 +3164,9 @@ void extMetRCTable::addRCw(extMeasure* m)
                                          m->_overMet,
                                          _layerCnt,
                                          _capOverUnder[m->_met]->_metCnt);
-    assert(n >= 0);
+    if (n < 0) {
+      return;
+    }
     if (m->_open) {
       table = _capOverUnder_open[m->_met][0];
     } else if (m->_over1) {
@@ -3240,7 +3279,6 @@ void extMetRCTable::mkWidthAndSpaceMappings()
 
 void extRCModel::writeRules(char* name, bool binary)
 {
-  bool writeRes = true;
   FILE* fp = fopen(name, "w");
 
   fprintf(fp, "Extraction Rules for OpenRCX\n\n");
@@ -3263,19 +3301,17 @@ void extRCModel::writeRules(char* name, bool binary)
     fprintf(fp, "\nDensityModel %d\n", m);
 
     for (uint32_t ii = 1; ii < _layerCnt; ii++) {
-      if (writeRes) {
-        if (_modelTable[m]->_resOver[ii] != nullptr) {
-          _modelTable[m]->_resOver[ii]->writeRulesOver_res(fp, binary);
-        } else if ((m > 0) && (_modelTable[0]->_resOver[ii] != nullptr)) {
-          _modelTable[0]->_resOver[ii]->writeRulesOver_res(fp, binary);
-        } else if (m == 0) {
-          logger_->info(RCX,
-                        413,
-                        "Cannot write <OVER> Res rules for <DensityModel> {} "
-                        "and layer {}",
-                        m,
-                        ii);
-        }
+      if (_modelTable[m]->_resOver[ii] != nullptr) {
+        _modelTable[m]->_resOver[ii]->writeRulesOver_res(fp, binary);
+      } else if ((m > 0) && (_modelTable[0]->_resOver[ii] != nullptr)) {
+        _modelTable[0]->_resOver[ii]->writeRulesOver_res(fp, binary);
+      } else if (m == 0) {
+        logger_->info(RCX,
+                      413,
+                      "Cannot write <OVER> Res rules for <DensityModel> {} "
+                      "and layer {}",
+                      m,
+                      ii);
       }
       if (_modelTable[m]->_capOver[ii] != nullptr) {
         _modelTable[m]->_capOver[ii]->writeRulesOver(fp, binary);
@@ -3508,12 +3544,10 @@ uint32_t extRCModel::readRules(Parser* parser,
   uint32_t diagDistCnt = 0;
 
   if (diag && strcmp(ouKey, "DIAGUNDER") == 0 && _diagModel == 2) {
-    parser->parseNextLine();
-    if (parser->isKeyword(0, "DIAG_WIDTH")) {
+    if (parser->parseNextLine() > 0 && parser->isKeyword(0, "DIAG_WIDTH")) {
       diagWidthCnt = parser->getInt(3);
     }
-    parser->parseNextLine();
-    if (parser->isKeyword(0, "DIAG_DIST")) {
+    if (parser->parseNextLine() > 0 && parser->isKeyword(0, "DIAG_DIST")) {
       diagDistCnt = parser->getInt(3);
     }
   }
@@ -3878,10 +3912,10 @@ void extRCModel::getDiagTables(extMeasure* m,
                                uint32_t widthCnt,
                                uint32_t spaceCnt)
 {
-  Array1D<double>* diagSTable0 = nullptr;
-  Array1D<double>* diagWTable0 = nullptr;
-  diagSTable0 = _process->getDiagSpaceTable(m->_overMet);
-  diagWTable0 = _process->getWidthTable(m->_overMet);
+  const std::unique_ptr<Array1D<double>> diagSTable0
+      = _process->getDiagSpaceTable(m->_overMet);
+  const std::unique_ptr<Array1D<double>> diagWTable0
+      = _process->getWidthTable(m->_overMet);
   m->_diagWidthTable0.resetCnt();
   if (diagWTable0) {
     for (uint32_t wIndex = 0;
@@ -3919,34 +3953,36 @@ void extRCModel::computeTables(extMeasure* m,
   Array1D<double>* sTable = nullptr;
   Array1D<double>* dTable = nullptr;
   Array1D<double>* pTable = nullptr;
-  Array1D<double>* wTable0 = nullptr;
-  Array1D<double>* sTable0 = nullptr;
-  Array1D<double>* diagSTable0 = nullptr;
-  Array1D<double>* diagWTable0 = nullptr;
+  // Owners of the tables extProcess allocates for this call.
+  std::unique_ptr<Array1D<double>> wTableOwner;
+  std::unique_ptr<Array1D<double>> sTableOwner;
+  Array1D<double> defaultDataRateTable(8);
+  const std::unique_ptr<Array1D<double>> wTable0
+      = _process->getWidthTable(m->_met);
+  const std::unique_ptr<Array1D<double>> sTable0
+      = _process->getSpaceTable(m->_met);
+  std::unique_ptr<Array1D<double>> diagSTable0;
+  std::unique_ptr<Array1D<double>> diagWTable0;
+  if (_diagModel == 2 && std::cmp_less(m->_overMet, _layerCnt)) {
+    diagSTable0 = _process->getDiagSpaceTable(m->_overMet);
+    diagWTable0 = _process->getWidthTable(m->_overMet);
+  } else {
+    diagSTable0 = _process->getDiagSpaceTable(m->_met);
+  }
   if (xvar != nullptr) {
     wTable = xvar->getWidthTable();
     sTable = xvar->getSpaceTable();
     dTable = xvar->getDataRateTable();
     pTable = xvar->getPTable();
-    wTable0 = _process->getWidthTable(m->_met);
-    sTable0 = _process->getSpaceTable(m->_met);
-    if (_diagModel == 2 && m->_overMet < (int) _layerCnt) {
-      diagSTable0 = _process->getDiagSpaceTable(m->_overMet);
-      diagWTable0 = _process->getWidthTable(m->_overMet);
-    } else {
-      diagSTable0 = _process->getDiagSpaceTable(m->_met);
-    }
   } else {  // no variation
-    wTable = _process->getWidthTable(m->_met);
-    sTable = _process->getSpaceTable(m->_met);
-    dTable = _process->getDataRateTable(m->_met);
-    wTable0 = _process->getWidthTable(m->_met);
-    sTable0 = _process->getSpaceTable(m->_met);
-    if (_diagModel == 2 && m->_overMet < (int) _layerCnt) {
-      diagSTable0 = _process->getDiagSpaceTable(m->_overMet);
-      diagWTable0 = _process->getWidthTable(m->_overMet);
-    } else {
-      diagSTable0 = _process->getDiagSpaceTable(m->_met);
+    wTableOwner = _process->getWidthTable(m->_met);
+    sTableOwner = _process->getSpaceTable(m->_met);
+    wTable = wTableOwner.get();
+    sTable = sTableOwner.get();
+    dTable = _process->getDataRateTable();
+    if (dTable == nullptr) {
+      defaultDataRateTable.add(0.0);
+      dTable = &defaultDataRateTable;
     }
     if (_maxMinFlag) {
       for (uint32_t i = 1; i < 3; i++) {
@@ -4018,12 +4054,6 @@ void extRCModel::computeTables(extMeasure* m,
   }
   if (m->_diagModel == 2) {
     m->_spaceTable0.add(99);
-  }
-  bool add_last_spacing = false;
-  if (add_last_spacing) {
-    lastSpacing = 2 * m->_spaceTable0.getLast();
-    m->_spaceTable0.add(lastSpacing);
-    // DKF 7/27/24 m->_spaceTable0.add(100);
   }
 
   for (uint32_t dIndex = 0; (dIndex < dTable->getCnt()) && (dIndex < dCnt);
@@ -4132,7 +4162,7 @@ int extRCModel::findDatarateIndex(double d)
       return ii;
     }
     if (d > _dataRateTable->get(ii)) {
-      return ii - 1;
+      return static_cast<int>(ii) - 1;
     }
   }
   return -1;

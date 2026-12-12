@@ -46,4 +46,18 @@ class _dbSBox : public _dbBox
 dbOStream& operator<<(dbOStream& stream, const _dbSBox& box);
 dbIStream& operator>>(dbIStream& stream, _dbSBox& box);
 
+class dbSBox;
+
+template <>
+struct dbImplType<dbSBox>
+{
+  using type = _dbSBox;
+};
+
+template <>
+struct dbPublicType<_dbSBox>
+{
+  using type = dbSBox;
+};
+
 }  // namespace odb

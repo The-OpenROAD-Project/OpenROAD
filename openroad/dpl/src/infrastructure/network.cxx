@@ -18,6 +18,7 @@
 #include "infrastructure/architecture.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
+#include "odb/geom.h"
 #include "utl/Logger.h"
 namespace dpl {
 
@@ -296,6 +297,61 @@ std::pair<int, int> getMasterPwrs(odb::dbMaster* master)
 
 }  // namespace
 
+int Network::getCellRowUnit(odb::dbLib* lib, const Grid* grid)
+{
+  if (const auto it = lib_cell_row_unit_.find(lib);
+      it != lib_cell_row_unit_.end()) {
+    return it->second;
+  }
+  const auto& row_heights = grid->getRowSiteHeights();
+  if (grid->hasHybridRows() || row_heights.size() <= 1) {
+    lib_cell_row_unit_[lib] = 0;
+    return 0;
+  }
+  int unit = 0;
+  for (odb::dbMaster* master : lib->getMasters()) {
+    if (const odb::dbSite* site = master->getSite();
+        site && site->hasRowPattern()) {
+      continue;
+    }
+    int max_cell_row = 0;
+    for (const auto* edge : master->getEdgeTypes()) {
+      max_cell_row = std::max(
+          {max_cell_row, edge->getCellRow(), (edge->getHalfRow() + 1) / 2});
+    }
+    // Require >= 2 declared rows; CELLROW 1 / HALFROW 1..2 is ambiguous
+    // between half-height cells and partially declared multi-row cells.
+    if (max_cell_row < 2) {
+      continue;
+    }
+    odb::Rect bbox;
+    master->getPlacementBoundary(bbox);
+    const int dy = bbox.dy();
+    if (dy > 0 && dy % max_cell_row == 0) {
+      const int candidate = dy / max_cell_row;
+      if (row_heights.contains(candidate)) {
+        unit = (unit == 0) ? candidate : std::min(unit, candidate);
+      }
+    }
+  }
+  if (unit > 0) {
+    const auto uniform_row_h = grid->getUniformRowHeight();
+    if (uniform_row_h && unit != uniform_row_h->v) {
+      logger_->warn(utl::DPL,
+                    1282,
+                    "Library {} inferred CELLROW height ({} DBU) differs from "
+                    "grid row height ({} DBU); using {} DBU for "
+                    "CELLROW/HALFROW edges.",
+                    lib->getConstName(),
+                    unit,
+                    uniform_row_h->v,
+                    unit);
+    }
+  }
+  lib_cell_row_unit_[lib] = unit;
+  return unit;
+}
+
 Master* Network::addMaster(odb::dbMaster* db_master,
                            const Grid* grid,
                            const PlacementDRC* drc_engine)
@@ -369,8 +425,31 @@ Master* Network::addMaster(odb::dbMaster* db_master,
     return master;
   }
   std::map<odb::dbMasterEdgeType::EdgeDir, std::vector<odb::Rect>> typed_segs;
-  int num_rows = grid->gridHeight(db_master).v;
-  for (auto edge : db_master->getEdgeTypes()) {
+  // Grid::gridHeight() counts the shortest row site in the floorplan.
+  const int grid_rows = grid->gridHeight(db_master).v;
+  int num_rows = grid_rows;
+  const odb::dbSite* master_site = db_master->getSite();
+  const int cell_row_unit = (master_site && master_site->hasRowPattern())
+                                ? 0
+                                : getCellRowUnit(db_master->getLib(), grid);
+  const int master_dy = bbox.dy();
+  if (cell_row_unit > 0 && master_dy > 0 && master_dy % cell_row_unit == 0) {
+    const int inferred_rows = master_dy / cell_row_unit;
+    if (inferred_rows == 1 && grid_rows > 1 && master_site
+        && master_site->getHeight() < master_dy) {
+      logger_->warn(utl::DPL,
+                    1283,
+                    "Inferred CELLROW height ({} DBU) yields 1 row for "
+                    "multi-row master {} (grid height {}); falling back to "
+                    "grid row count.",
+                    cell_row_unit,
+                    db_master->getConstName(),
+                    grid_rows);
+    } else {
+      num_rows = inferred_rows;
+    }
+  }
+  for (const auto* edge : db_master->getEdgeTypes()) {
     auto dir = edge->getEdgeDir();
     odb::Rect edge_rect = getBoundarySegment(bbox, dir);
     if (dir == odb::dbMasterEdgeType::TOP
@@ -474,32 +553,11 @@ void Network::addNode(odb::dbInst* inst)
 ////////////////////////////////////////////////////////////////////////////////
 void Network::addNode(odb::dbBTerm* bterm)
 {
-  // Just allocate a node, append it and give it the id
-  // that corresponds to its index.
-  Node ndi;
+  // The node's id is its index.
   const int id = nodes_.size();
-  ndi.setId(id);
-  ndi.setBTerm(bterm);
-  // Fill in data.
-  ndi.setType(Node::TERMINAL);
-  ndi.setFixed(true);
-  ndi.setOrient(odb::dbOrientType::R0);
-
-  DbuX ww(bterm->getBBox().xMax() - bterm->getBBox().xMin());
-  DbuY hh(bterm->getBBox().yMax() - bterm->getBBox().yMax());
-
-  ndi.setHeight(hh);
-  ndi.setWidth(ww);
-  ndi.setOrigLeft(DbuX{bterm->getBBox().xMin() - core_.xMin()});
-  ndi.setOrigBottom(DbuY{bterm->getBBox().yMin() - core_.yMin()});
-  ndi.setLeft(ndi.getOrigLeft());
-  ndi.setBottom(ndi.getOrigBottom());
-
-  // Not relevant for terminal.
-  ndi.setBottomPower(Architecture::Row::Power_UNK);
-  ndi.setTopPower(Architecture::Row::Power_UNK);
   term_to_node_idx_[bterm] = id;
-  nodes_.emplace_back(std::make_unique<Node>(ndi));
+  nodes_.emplace_back(
+      std::make_unique<Node>(Node::makeTerminal(id, bterm, core_)));
   ++terminals_cnt_;
 }
 ////////////////////////////////////////////////////////////////////////////////
@@ -515,19 +573,26 @@ void Network::addFillerNode(const DbuX left,
                             const DbuX width,
                             const DbuY height)
 {
-  Node ndi;
-  const int id = (int) nodes_.size();
-  ndi.setFixed(true);
-  ndi.setType(Node::FILLER);
-  ndi.setId(id);
-  ndi.setHeight(height);
-  ndi.setWidth(width);
-  ndi.setBottom(bottom);
-  ndi.setLeft(left);
-  nodes_.emplace_back(std::make_unique<Node>(ndi));
+  const int id = static_cast<int>(nodes_.size());
+  nodes_.emplace_back(std::make_unique<Node>(
+      Node::makeFiller(id, left, bottom, width, height)));
 }
 ////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////
+odb::Rect Network::instBBox(odb::dbInst* inst) const
+{
+  const odb::dbMaster* master = inst->getMaster();
+  const odb::Point loc = inst->getLocation();
+  int width = master->getWidth();
+  int height = master->getHeight();
+  if (inst->getOrient().isRightAngleRotation()) {
+    std::swap(width, height);
+  }
+  const int x = loc.x() - core_.xMin();
+  const int y = loc.y() - core_.yMin();
+  return {x, y, x + width, y + height};
+}
+
 void Network::clear()
 {
   nodes_.clear();
@@ -540,6 +605,7 @@ void Network::clear()
   term_to_node_idx_.clear();
   master_to_idx_.clear();
   net_to_edge_idx_.clear();
+  lib_cell_row_unit_.clear();
   cells_cnt_ = 0;
   terminals_cnt_ = 0;
 }

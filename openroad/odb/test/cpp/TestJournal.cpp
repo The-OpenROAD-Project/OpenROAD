@@ -9,6 +9,7 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "openroad/odb/test/cpp/helper/helper.h"
+#include "utl/Logger.h"
 
 namespace odb {
 namespace {
@@ -18,6 +19,8 @@ class JournalFixture : public SimpleDbFixture
  protected:
   JournalFixture()
   {
+    // Tag each journal value with its type so a writer/reader mismatch fails.
+    getLogger()->setDebugLevel(utl::ODB, "journal_check", 1);
     createSimpleDB();
     block = db_->getChip()->getBlock();
     lib = db_->findLib("lib1");
@@ -508,6 +511,239 @@ TEST_F(JournalFixture, EndedEcoStaysStoppedAfterNestedCommit)
   EXPECT_EQ(block->findInst("a"), nullptr);
   EXPECT_NE(block->findInst("b"), nullptr);
   EXPECT_TRUE(dbDatabase::ecoStackEmpty(block));
+}
+
+TEST_F(JournalFixture, test_undo_redo_net_non_default_rule)
+{
+  auto net = dbNet::create(block, "n");
+  auto rule = dbTechNonDefaultRule::create(block, "ndr");
+  const std::string eco_file = testing::TempDir() + "/net_ndr.eco";
+  dbDatabase::beginEco(block);
+  net->setNonDefaultRule(rule);
+  dbDatabase::writeEco(block, eco_file.c_str());
+  dbDatabase::undoEco(block);
+  EXPECT_EQ(net->getNonDefaultRule(), nullptr);
+
+  dbDatabase::readEco(block, eco_file.c_str());
+  EXPECT_EQ(net->getNonDefaultRule(), rule);
+
+  // Clearing the rule journals a null rule.
+  in_eco([&]() { net->setNonDefaultRule(nullptr); });
+  EXPECT_EQ(net->getNonDefaultRule(), rule);
+}
+
+// A net with parasitics stored for two corners. Ground caps live either on
+// foreign cap nodes (as read from SPEF) or on the rsegs (as extracted), never
+// both: the two share c_val_tbl_ slots indexed by their own ids.
+class ParasiticsJournalFixture : public JournalFixture
+{
+ protected:
+  ParasiticsJournalFixture() : ParasiticsJournalFixture(/*rseg_caps=*/false) {}
+
+  explicit ParasiticsJournalFixture(const bool rseg_caps)
+      : rseg_caps_(rseg_caps)
+  {
+    block->setCornerCount(2, 2, "c1 c2");
+    net = dbNet::create(block, "pn");
+    node1 = dbCapNode::create(net, 1, /*foreign=*/!rseg_caps);
+    node2 = dbCapNode::create(net, 2, /*foreign=*/!rseg_caps);
+    node3 = dbCapNode::create(net, 3, /*foreign=*/!rseg_caps);
+    rseg1 = dbRSeg::create(net, 0, 0, 0, /*allocate_cap=*/rseg_caps);
+    rseg2 = dbRSeg::create(net, 0, 0, 0, /*allocate_cap=*/rseg_caps);
+    for (int corner = 0; corner < 2; corner++) {
+      rseg1->setResistance(5.0 + corner, corner);
+      rseg2->setResistance(9.0 + corner, corner);
+      if (rseg_caps) {
+        rseg1->setCapacitance(7.0 + corner, corner);
+        rseg2->setCapacitance(11.0 + corner, corner);
+      } else {
+        node1->setCapacitance(1.0 + corner, corner);
+        node2->setCapacitance(3.0 + corner, corner);
+      }
+    }
+  }
+
+  // Every parasitic value on the net, in a fixed order.
+  std::vector<double> values() const
+  {
+    std::vector<double> result;
+    for (int corner = 0; corner < 2; corner++) {
+      for (dbCapNode* node : {node1, node2, node3}) {
+        result.push_back(node->getCapacitance(corner));
+      }
+      for (dbRSeg* rseg : {rseg1, rseg2}) {
+        result.push_back(rseg->getResistance(corner));
+        if (rseg_caps_) {
+          result.push_back(rseg->getGroundCapacitance(corner));
+        }
+      }
+      for (dbCCSeg* seg : block->getCCSegs()) {
+        result.push_back(seg->getCapacitance(corner));
+      }
+    }
+    return result;
+  }
+
+  // The cc segs on node, in list order.
+  static std::vector<dbCCSeg*> ccSegs(dbCapNode* node)
+  {
+    std::vector<dbCCSeg*> result;
+    for (dbCCSeg* seg : node->getCCSegs()) {
+      result.push_back(seg);
+    }
+    return result;
+  }
+
+  // Records func in an ECO and checks that undo restores every value and
+  // that replaying the ECO gives the values func produced.
+  void checkUndoRedo(const std::function<void(void)>& func)
+  {
+    const std::vector<double> before = values();
+    const std::string eco_file = testing::TempDir() + "/parasitics.eco";
+    dbDatabase::beginEco(block);
+    func();
+    const std::vector<double> after = values();
+    dbDatabase::writeEco(block, eco_file.c_str());
+    dbDatabase::undoEco(block);
+    EXPECT_EQ(values(), before);
+
+    dbDatabase::readEco(block, eco_file.c_str());
+    EXPECT_EQ(values(), after);
+  }
+
+  dbNet* net;
+  dbCapNode* node1;
+  dbCapNode* node2;
+  dbCapNode* node3;
+  dbRSeg* rseg1;
+  dbRSeg* rseg2;
+
+ private:
+  const bool rseg_caps_;
+};
+
+// Ground caps stored on the rsegs, as extraction does.
+class RSegCapJournalFixture : public ParasiticsJournalFixture
+{
+ protected:
+  RSegCapJournalFixture() : ParasiticsJournalFixture(/*rseg_caps=*/true) {}
+};
+
+TEST_F(RSegCapJournalFixture, test_undo_redo_rseg_values)
+{
+  checkUndoRedo([&]() {
+    rseg1->setResistance(20.0, 1);
+    rseg1->adjustResistance(2.0, 0);
+    rseg1->setCapacitance(21.0, 0);
+    rseg1->adjustCapacitance(3.0, 1);
+    rseg2->addRSegResistance(rseg1);
+    rseg2->addRSegCapacitance(rseg1);
+  });
+}
+
+TEST_F(RSegCapJournalFixture, test_undo_rseg_coords_and_update_cap)
+{
+  rseg1->setCoords(10, 20);
+  rseg1->setCapacitance(0.0, 0);
+  EXPECT_FALSE(rseg1->updatedCap());
+  in_eco([&]() {
+    rseg1->setCoords(30, 40);
+    rseg1->setCapacitance(5.0, 0);
+    EXPECT_TRUE(rseg1->updatedCap());
+  });
+  int x;
+  int y;
+  rseg1->getCoords(x, y);
+  EXPECT_EQ(x, 10);
+  EXPECT_EQ(y, 20);
+  EXPECT_FALSE(rseg1->updatedCap());
+}
+
+TEST_F(ParasiticsJournalFixture, test_undo_redo_cap_node_values)
+{
+  checkUndoRedo([&]() {
+    node1->setCapacitance(30.0, 1);
+    node1->addCapacitance(1.5, 0);
+    node2->adjustCapacitance(2.0, 1);
+    node3->addCapnCapacitance(node2);
+  });
+}
+
+TEST_F(ParasiticsJournalFixture, test_undo_redo_cc_seg_values)
+{
+  dbCCSeg* seg1 = dbCCSeg::create(node1, node2);
+  dbCCSeg* seg2 = dbCCSeg::create(node1, node3);
+  for (int corner = 0; corner < 2; corner++) {
+    seg1->setCapacitance(0.5 + corner, corner);
+    seg2->setCapacitance(1.5 + corner, corner);
+  }
+  checkUndoRedo([&]() {
+    seg1->setCapacitance(40.0, 0);
+    seg1->addCapacitance(1.0, 1);
+    seg2->adjustCapacitance(2.0, 1);
+    double caps[2] = {41.0, 42.0};
+    seg2->setAllCcCap(caps);
+    seg1->addCcCapacitance(seg2);
+  });
+}
+
+TEST_F(ParasiticsJournalFixture, test_undo_cc_seg_list_edits)
+{
+  dbCCSeg* seg1 = dbCCSeg::create(node1, node2);
+  dbCCSeg* seg2 = dbCCSeg::create(node1, node3);
+  dbCCSeg* seg3 = dbCCSeg::create(node1, node2);
+  const std::vector<dbCCSeg*> node1_segs = ccSegs(node1);
+  const std::vector<dbCCSeg*> node2_segs = ccSegs(node2);
+  const std::vector<dbCCSeg*> node3_segs = ccSegs(node3);
+  ASSERT_EQ(node1_segs.size(), 3);
+
+  in_eco([&]() {
+    // seg2 sits in the middle of node1's list.
+    seg2->unLink_cc_seg(node1);
+    seg3->swapCapnode(node2, node3);
+    dbCCSeg::disconnect(seg1);
+    dbCCSeg::connect(seg1);
+  });
+
+  EXPECT_EQ(ccSegs(node1), node1_segs);
+  EXPECT_EQ(ccSegs(node2), node2_segs);
+  EXPECT_EQ(ccSegs(node3), node3_segs);
+  EXPECT_EQ(seg3->getTargetCapNode(), node2);
+}
+
+TEST_F(ParasiticsJournalFixture, test_undo_cc_seg_swap_onto_other_end)
+{
+  dbCCSeg* seg = dbCCSeg::create(node1, node2);
+  const std::vector<dbCCSeg*> node1_segs = ccSegs(node1);
+  const std::vector<dbCCSeg*> node2_segs = ccSegs(node2);
+
+  // Both ends end up on node1, so undo can't tell which end changed.
+  in_eco([&]() { seg->swapCapnode(node2, node1); });
+
+  EXPECT_EQ(seg->getSourceCapNode(), node1);
+  EXPECT_EQ(seg->getTargetCapNode(), node2);
+  EXPECT_EQ(ccSegs(node1), node1_segs);
+  EXPECT_EQ(ccSegs(node2), node2_segs);
+}
+
+TEST_F(ParasiticsJournalFixture, test_undo_parasitic_links_and_flags)
+{
+  dbNet* other_net = dbNet::create(block, "other");
+  rseg1->setSourceNode(1);
+  rseg1->setTargetNode(2);
+  in_eco([&]() {
+    rseg1->setSourceNode(3);
+    rseg1->setTargetNode(4);
+    node1->setBTermFlag();
+    node1->setNode(7);
+    node1->setNet(other_net->getId());
+    node1->setNext(node2->getId());
+  });
+  EXPECT_EQ(rseg1->getSourceNode(), 1);
+  EXPECT_EQ(rseg1->getTargetNode(), 2);
+  EXPECT_FALSE(node1->isBTerm());
+  EXPECT_EQ(node1->getNode(), 1);
+  EXPECT_EQ(node1->getNet(), net);
 }
 
 }  // namespace

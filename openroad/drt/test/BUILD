@@ -20,10 +20,13 @@ exports_files(
 COMPULSORY_TESTS = [
     "down_access_term",
     "drc_test",
+    "drc_tile_edge",
     "ispd18_sample",
     "ispd18_sample_incr",
     "ispd18_sample_reroute",
     "ispd18_sample_reroute_unrouted",
+    "layer_safe_dist",
+    "min_area_tile_edge",
     "ndr_vias1",
     "ndr_vias2",
     "ndr_vias3",
@@ -37,10 +40,12 @@ COMPULSORY_TESTS = [
     "ta_pin_aligned",
     "top_level_term",
     "top_level_term2",
+    "via_above_grid",
     "via_access_layer",
 ]
 
 PASSFAIL_TESTS = [
+    "eol_two_sides",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
@@ -136,6 +141,7 @@ filegroup(
     regression_test(
         name = test_name,
         size = "large" if test_name in BIG_TESTS else "small",
+        check_log = test_name not in PASSFAIL_TESTS,
         check_passfail = True if test_name in PASSFAIL_TESTS else False,
         data = [":" + test_name + "_resources"],
         visibility = ["//visibility:public"],

@@ -4,6 +4,8 @@
 // Generator Code Begin Cpp
 #include "dbMarker.h"
 
+#include <fmt/format.h>
+
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -20,16 +22,15 @@
 #include "dbTable.h"
 #include "dbTech.h"
 #include "dbTechLayer.h"
-#include "dbVector.h"
 #include "odb/db.h"
 // User Code Begin Includes
 #include <fstream>
 #include <set>
+#include <utility>
 #include <variant>
 #include <vector>
 
 #include "dbChip.h"
-#include "dbCore.h"
 #include "odb/PtrSetMap.h"
 #include "odb/dbChipCallBackObj.h"
 #include "odb/dbObject.h"
@@ -41,7 +42,6 @@ template class dbTable<_dbMarker>;
 
 bool _dbMarker::operator==(const _dbMarker& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.visited != rhs.flags_.visited) {
     return false;
   }
@@ -70,7 +70,6 @@ bool _dbMarker::operator==(const _dbMarker& rhs) const
   }
   // User Code End ==
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbMarker::operator<(const _dbMarker& rhs) const
@@ -109,7 +108,7 @@ dbIStream& operator>>(dbIStream& stream, _dbMarker& obj)
   // handle shapes
   int item_count;
   stream >> item_count;
-  for (std::size_t i = 0; i < item_count; i++) {
+  for (std::size_t i = 0; std::cmp_less(i, item_count); i++) {
     std::string db_type;
     stream >> db_type;
     uint32_t db_id;
@@ -120,7 +119,7 @@ dbIStream& operator>>(dbIStream& stream, _dbMarker& obj)
   }
 
   stream >> item_count;
-  for (std::size_t i = 0; i < item_count; i++) {
+  for (std::size_t i = 0; std::cmp_less(i, item_count); i++) {
     _dbMarker::ShapeType type;
     stream >> type;
 
@@ -203,7 +202,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbMarker& obj)
   return stream;
 }
 
-void _dbMarker::collectMemInfo(MemInfo& info)
+void _dbMarker::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -220,24 +219,24 @@ void _dbMarker::collectMemInfo(MemInfo& info)
 
 _dbBlock* _dbMarker::getBlock() const
 {
-  dbMarker* marker = (dbMarker*) this;
-  _dbMarkerCategory* category = (_dbMarkerCategory*) marker->getCategory();
+  const dbMarker* marker = pub(this);
+  _dbMarkerCategory* category = impl(marker->getCategory());
   return category->getBlock();
 }
 
 _dbChip* _dbMarker::getChip() const
 {
-  dbMarker* marker = (dbMarker*) this;
-  _dbMarkerCategory* category = (_dbMarkerCategory*) marker->getCategory();
+  const dbMarker* marker = pub(this);
+  _dbMarkerCategory* category = impl(marker->getCategory());
   return category->getChip();
 }
 
 void _dbMarker::writeTR(std::ofstream& report) const
 {
-  dbBlock* block = (dbBlock*) getBlock();
+  dbBlock* block = pub(getBlock());
   const double dbus = block->getDbUnitsPerMicron();
 
-  dbMarker* marker = (dbMarker*) this;
+  const dbMarker* marker = pub(this);
 
   report << "violation type: " << marker->getCategory()->getName() << '\n';
   report << "\tsrcs:";
@@ -285,8 +284,8 @@ void _dbMarker::writeTR(std::ofstream& report) const
 
 void _dbMarker::populatePTree(_dbMarkerCategory::PropertyTree& tree) const
 {
-  dbBlock* block = (dbBlock*) getBlock();
-  dbMarker* marker = (dbMarker*) this;
+  dbBlock* block = pub(getBlock());
+  const dbMarker* marker = pub(this);
 
   _dbMarkerCategory::PropertyTree marker_tree;
 
@@ -392,7 +391,7 @@ void _dbMarker::populatePTree(_dbMarkerCategory::PropertyTree& tree) const
 
 void _dbMarker::fromPTree(const _dbMarkerCategory::PropertyTree& tree)
 {
-  dbBlock* block = (dbBlock*) getBlock();
+  dbBlock* block = pub(getBlock());
   const int dbus = block->getDbUnitsPerMicron();
 
   const auto comment = tree.get_optional<std::string>("comment");
@@ -477,7 +476,7 @@ void _dbMarker::fromPTree(const _dbMarkerCategory::PropertyTree& tree)
     }
   }
 
-  dbMarker* marker = (dbMarker*) this;
+  dbMarker* marker = pub(this);
 
   auto sources = tree.get_child_optional("sources");
   if (sources) {
@@ -623,7 +622,7 @@ bool dbMarker::isWaived() const
 
 std::string dbMarker::getName() const
 {
-  _dbMarker* obj = (_dbMarker*) this;
+  const _dbMarker* obj = impl(this);
 
   dbTechLayer* layer = getTechLayer();
   std::string name;
@@ -673,7 +672,7 @@ std::string dbMarker::getName() const
     }
   }
   if (!name.empty() && !sources.empty()) {
-    name += " ";
+    name += ' ';
   }
   name += sources;
 
@@ -687,53 +686,53 @@ std::string dbMarker::getName() const
 
 dbMarkerCategory* dbMarker::getCategory() const
 {
-  _dbMarker* marker = (_dbMarker*) this;
-  return (dbMarkerCategory*) marker->getOwner();
+  const _dbMarker* marker = impl(this);
+  return static_cast<dbMarkerCategory*>(marker->getOwner());
 }
 
 std::vector<dbMarker::MarkerShape> dbMarker::getShapes() const
 {
-  _dbMarker* marker = (_dbMarker*) this;
+  const _dbMarker* marker = impl(this);
   return marker->shapes_;
 }
 
 void dbMarker::addShape(const Point& pt)
 {
-  _dbMarker* marker = (_dbMarker*) this;
+  _dbMarker* marker = impl(this);
   marker->shapes_.emplace_back(pt);
 }
 
 void dbMarker::addShape(const Line& line)
 {
-  _dbMarker* marker = (_dbMarker*) this;
+  _dbMarker* marker = impl(this);
   marker->shapes_.emplace_back(line);
 }
 
 void dbMarker::addShape(const Rect& rect)
 {
-  _dbMarker* marker = (_dbMarker*) this;
+  _dbMarker* marker = impl(this);
   marker->shapes_.emplace_back(rect);
 }
 
 void dbMarker::addShape(const Polygon& polygon)
 {
-  _dbMarker* marker = (_dbMarker*) this;
+  _dbMarker* marker = impl(this);
   marker->shapes_.emplace_back(polygon);
 }
 
 void dbMarker::addShape(const Cuboid& cuboid)
 {
-  _dbMarker* marker = (_dbMarker*) this;
+  _dbMarker* marker = impl(this);
   marker->shapes_.emplace_back(cuboid);
 }
 
 void dbMarker::setTechLayer(dbTechLayer* layer)
 {
-  _dbMarker* marker = (_dbMarker*) this;
+  _dbMarker* marker = impl(this);
   if (layer == nullptr) {
     marker->layer_ = 0;
   } else {
-    _dbTechLayer* _layer = (_dbTechLayer*) layer;
+    _dbTechLayer* _layer = impl(layer);
     marker->layer_ = _layer->getId();
   }
 }
@@ -743,7 +742,7 @@ void dbMarker::addSource(dbObject* obj)
   if (obj == nullptr) {
     return;
   }
-  _dbMarker* marker = (_dbMarker*) this;
+  _dbMarker* marker = impl(this);
   marker->sources_.emplace(obj->getObjectType(), obj->getId());
 }
 
@@ -755,7 +754,7 @@ bool dbMarker::addObstructionFromBlock(dbBlock* block)
 
   const Rect bbox = getBBox();
 
-  _dbMarker* marker = (_dbMarker*) this;
+  _dbMarker* marker = impl(this);
   bool found = false;
   for (const auto obs : block->getObstructions()) {
     auto obs_bbox = obs->getBBox();
@@ -776,14 +775,14 @@ bool dbMarker::addObstructionFromBlock(dbBlock* block)
 
 dbTechLayer* dbMarker::getTechLayer() const
 {
-  _dbMarker* marker = (_dbMarker*) this;
+  const _dbMarker* marker = impl(this);
   if (marker->layer_ == 0) {
     return nullptr;
   }
 
-  dbBlock* block = (dbBlock*) marker->getBlock();
-  _dbTech* tech = (_dbTech*) block->getTech();
-  return (dbTechLayer*) tech->layer_tbl_->getPtr(marker->layer_);
+  dbBlock* block = pub(marker->getBlock());
+  _dbTech* tech = impl(block->getTech());
+  return pub(tech->layer_tbl_->getPtr(marker->layer_));
 }
 
 Rect dbMarker::getBBox() const
@@ -813,7 +812,7 @@ Rect dbMarker::getBBox() const
 
 odb::PtrSet<dbObject> dbMarker::getSources() const
 {
-  _dbMarker* marker = (_dbMarker*) this;
+  const _dbMarker* marker = impl(this);
   _dbBlock* block = marker->getBlock();
   _dbChip* chip = marker->getChip();
 
@@ -838,7 +837,7 @@ odb::PtrSet<dbObject> dbMarker::getSources() const
 
 dbMarker* dbMarker::create(dbMarkerCategory* category)
 {
-  _dbMarkerCategory* _category = (_dbMarkerCategory*) category;
+  _dbMarkerCategory* _category = impl(category);
 
   if (_category->hasMaxMarkerLimit()
       && _category->marker_tbl_->size() >= _category->max_markers_) {
@@ -849,22 +848,23 @@ dbMarker* dbMarker::create(dbMarkerCategory* category)
 
   _dbChip* chip = marker->getChip();
   for (auto cb : chip->callbacks_) {
-    cb->inDbMarkerCreate((dbMarker*) marker);
+    cb->inDbMarkerCreate(pub(marker));
   }
 
-  return (dbMarker*) marker;
+  return pub(marker);
 }
 
 void dbMarker::destroy(dbMarker* marker)
 {
-  _dbMarker* _marker = (_dbMarker*) marker;
+  _dbMarker* _marker = impl(marker);
 
   _dbChip* chip = _marker->getChip();
   for (auto cb : chip->callbacks_) {
     cb->inDbMarkerDestroy(marker);
   }
 
-  _dbMarkerCategory* category = (_dbMarkerCategory*) _marker->getOwner();
+  _dbMarkerCategory* category
+      = static_cast<_dbMarkerCategory*>(_marker->getOwner());
   category->marker_tbl_->destroy(_marker);
 }
 
@@ -872,13 +872,13 @@ dbIStream& operator>>(dbIStream& stream, _dbMarker::ShapeType& obj)
 {
   int type;
   stream >> type;
-  obj = (_dbMarker::ShapeType) type;
+  obj = static_cast<_dbMarker::ShapeType>(type);
   return stream;
 }
 
 dbOStream& operator<<(dbOStream& stream, const _dbMarker::ShapeType& obj)
 {
-  stream << (int) obj;
+  stream << static_cast<int>(obj);
   return stream;
 }
 

@@ -20,7 +20,6 @@ template class dbTable<_dbUnfoldedChipBumpInst>;
 bool _dbUnfoldedChipBumpInst::operator==(
     const _dbUnfoldedChipBumpInst& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (chip_bump_inst_ != rhs.chip_bump_inst_) {
     return false;
   }
@@ -32,7 +31,6 @@ bool _dbUnfoldedChipBumpInst::operator==(
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbUnfoldedChipBumpInst::operator<(
@@ -62,7 +60,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbUnfoldedChipBumpInst& obj)
   return stream;
 }
 
-void _dbUnfoldedChipBumpInst::collectMemInfo(MemInfo& info)
+void _dbUnfoldedChipBumpInst::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -101,19 +99,18 @@ dbUnfoldedChipRegionInst* dbUnfoldedChipBumpInst::getParentRegion() const
 // User Code Begin dbUnfoldedChipBumpInstPublicMethods
 Point3D dbUnfoldedChipBumpInst::getGlobalPosition() const
 {
-  _dbUnfoldedChipBumpInst* obj = (_dbUnfoldedChipBumpInst*) this;
-  _dbDatabase* db = (_dbDatabase*) obj->getOwner();
+  const _dbUnfoldedChipBumpInst* obj = impl(this);
+  _dbDatabase* db = static_cast<_dbDatabase*>(obj->getOwner());
   dbChipBumpInst* bump_inst
-      = (dbChipBumpInst*) db->chip_bump_inst_tbl_->getPtr(obj->chip_bump_inst_);
+      = pub(db->chip_bump_inst_tbl_->getPtr(obj->chip_bump_inst_));
   dbInst* inst = bump_inst->getChipBump()->getInst();
   if (inst == nullptr) {
     return Point3D();
   }
   Point pt = inst->getBBox()->getBox().center();
   dbUnfoldedChipRegionInst* region
-      = (dbUnfoldedChipRegionInst*) db->unfolded_chip_region_inst_tbl_->getPtr(
-          obj->parent_region_);
-  _dbUnfoldedChipRegionInst* _region = (_dbUnfoldedChipRegionInst*) region;
+      = pub(db->unfolded_chip_region_inst_tbl_->getPtr(obj->parent_region_));
+  _dbUnfoldedChipRegionInst* _region = impl(region);
   _dbUnfoldedChipInst* parent_chip
       = db->unfolded_chip_inst_tbl_->getPtr(_region->parent_chip_);
   parent_chip->transform_.apply(pt);
