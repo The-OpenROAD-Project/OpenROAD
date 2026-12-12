@@ -8,6 +8,7 @@
 
 #include "gui/gui.h"
 #include "ui_highlightGroupDlg.h"
+#include "web/core.h"
 
 namespace gui {
 class HighlightGroupDialog : public QDialog, private Ui::HighlightGroupDlg

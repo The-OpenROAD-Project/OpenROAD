@@ -13,6 +13,7 @@
 
 #include "BatchSelector.hh"
 #include "OptimizationPolicy.hh"
+#include "OptimizationPolicyConfig.hh"
 #include "OptimizerTypes.hh"
 #include "ParallelEvalState.hh"
 #include "RepairSetupContext.hh"

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -11,6 +12,7 @@
 #include <vector>
 
 #include "MoveCommitter.hh"
+#include "OptimizationPolicyConfig.hh"
 #include "OptimizerTypes.hh"
 #include "Rebuffer.hh"
 #include "RepairDesign.hh"

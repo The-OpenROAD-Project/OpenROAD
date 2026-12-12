@@ -4,7 +4,12 @@
 // Statetable-modelled registers (e.g. MBFF libraries without ff/ff_bank
 // groups) and the SequentialTimingEstimator.
 
+#include <memory>
+#include <optional>
+
+#include "OptimizerTypes.hh"
 #include "TestResizerMtFixture.hh"
+#include "gtest/gtest.h"
 // The fixture header must come first; see its comment.
 #include "sta/Sequential.hh"
 

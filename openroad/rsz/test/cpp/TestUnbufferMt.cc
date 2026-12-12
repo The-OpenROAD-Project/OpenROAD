@@ -5,7 +5,14 @@
 // prepareInputs() estimates, the candidate generate() offers, and the buffer
 // apply() removes.
 
+#include <cstddef>
+#include <string>
+
+#include "OptimizationPolicyConfig.hh"
+#include "OptimizerTypes.hh"
 #include "TestResizerMtFixture.hh"
+#include "gtest/gtest.h"
+#include "rsz/Resizer.hh"
 
 namespace rsz {
 

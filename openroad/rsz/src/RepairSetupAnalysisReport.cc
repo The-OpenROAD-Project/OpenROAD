@@ -5,12 +5,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <initializer_list>
 #include <optional>
 #include <set>
 #include <sstream>
+#include <string>
 #include <system_error>
 #include <utility>
 #include <vector>

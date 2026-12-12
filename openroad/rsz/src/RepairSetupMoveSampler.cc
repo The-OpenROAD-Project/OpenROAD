@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <optional>
 
 #include "OptimizerTypes.hh"
 #include "db_sta/dbSta.hh"

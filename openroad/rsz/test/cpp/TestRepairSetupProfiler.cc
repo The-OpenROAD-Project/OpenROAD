@@ -3,7 +3,13 @@
 
 // Setup repair profiler, modes 1 and 2.
 
+#include <cstddef>
+#include <filesystem>
+
+#include "OptimizerTypes.hh"
 #include "TestResizerMtFixture.hh"
+#include "gtest/gtest.h"
+#include "rsz/Resizer.hh"
 
 namespace rsz {
 

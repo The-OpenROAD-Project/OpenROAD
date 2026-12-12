@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2025, The OpenROAD Authors
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <set>

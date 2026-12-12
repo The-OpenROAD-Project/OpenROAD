@@ -14,6 +14,7 @@
 
 #include "OptimizerTypes.hh"
 #include "RepairSetupMoveSnapshot.hh"
+#include "rsz/Resizer.hh"
 
 namespace rsz {
 

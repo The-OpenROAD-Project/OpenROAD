@@ -3,7 +3,13 @@
 
 // VtSwapMt, SizeUpMt and SwapPinsMt moves.
 
+#include <memory>
+#include <optional>
+
+#include "OptimizationPolicyConfig.hh"
+#include "OptimizerTypes.hh"
 #include "TestResizerMtFixture.hh"
+#include "gtest/gtest.h"
 
 namespace rsz {
 

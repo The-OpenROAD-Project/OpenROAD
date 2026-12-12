@@ -3,6 +3,7 @@
 
 #include <clocale>
 #include <cmath>
+#include <cstddef>
 #include <sstream>
 #include <stdexcept>
 #include <string>

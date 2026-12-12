@@ -9,6 +9,7 @@
 // implicit in the header.
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>

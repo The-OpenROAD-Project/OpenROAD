@@ -2,6 +2,7 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <cmath>
+#include <cstdint>
 #include <string>
 
 #include "boost/json/array.hpp"

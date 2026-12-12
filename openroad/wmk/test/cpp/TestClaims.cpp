@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
+#include <cstddef>
 #include <ios>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Claims.h"

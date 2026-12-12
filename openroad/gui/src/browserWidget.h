@@ -25,6 +25,7 @@
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbBlockCallBackObj.h"
+#include "web/core.h"
 
 namespace sta {
 class dbSta;

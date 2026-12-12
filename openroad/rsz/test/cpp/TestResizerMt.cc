@@ -4,9 +4,12 @@
 // Estimator basics, cell-swap candidates, thread pool and STA warm-up
 // concurrency.
 
+#include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "OptimizerTypes.hh"
 #include "TestResizerMtFixture.hh"
 #include "gtest/gtest.h"
 #include "odb/db.h"

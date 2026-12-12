@@ -4,6 +4,7 @@
 #include "heatMapPlacementDensity.h"
 
 #include <cstdint>
+#include <optional>
 #include <set>
 #include <utility>
 #include <vector>

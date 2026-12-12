@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "fsv/Geometry.h"
 #include "fsv/Stack.h"

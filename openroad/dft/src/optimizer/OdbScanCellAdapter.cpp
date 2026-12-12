@@ -3,6 +3,7 @@
 
 #include "OdbScanCellAdapter.hh"
 
+#include <cstdint>
 #include <memory>
 #include <variant>
 

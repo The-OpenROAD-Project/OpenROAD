@@ -13,6 +13,7 @@
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/defin.h"
+#include "odb/geom.h"
 #include "tst/IntegratedFixture.h"
 
 namespace grt {

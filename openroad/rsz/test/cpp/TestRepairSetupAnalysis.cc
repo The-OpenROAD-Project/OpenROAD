@@ -3,7 +3,12 @@
 
 // Setup repair profiler mode 3: the per-move analysis.
 
+#include <cstddef>
+#include <filesystem>
+
+#include "OptimizerTypes.hh"
 #include "TestResizerMtFixture.hh"
+#include "gtest/gtest.h"
 
 namespace rsz {
 
