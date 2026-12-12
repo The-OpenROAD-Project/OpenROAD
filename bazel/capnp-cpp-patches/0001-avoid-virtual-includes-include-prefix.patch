@@ -1,0 +1,170 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Henner Zeller <h.zeller@acm.org>
+Date: Thu, 10 Dec 2026 19:01:52 +0100
+Subject: [PATCH] [build] Avoid include_prefix virtual includes in Bazel for RBE compatibility
+
+Backport of the upstream capnproto fix for capnp-cpp@1.4.0.
+
+`kj` and `capnp` headers rely exclusively on `#pragma once` (no `#ifndef`
+include guards), while internal sources and headers mix relative includes
+(e.g. `#include "common.h"`, `#include "../serialize.h"`) with prefixed
+includes (e.g. `#include "kj/common.h"`, `#include <capnp/schema.capnp.h>`).
+
+Setting `include_prefix` on `cc_library` causes Bazel to materialize a
+`_virtual_includes/<target>/<prefix>/...` symlink tree alongside the real
+`src/{kj,capnp}/...` headers. Relative includes resolve to `src/...` while
+prefixed includes resolve to `_virtual_includes/...`. Locally, the symlinks
+point to the same inode so Clang's inode-based `#pragma once` deduplicates
+them. Under Remote Build Execution (REAPI), however, Bazel dereferences
+`_virtual_includes` symlinks into separate `FileNode` entries in the input
+root; whenever a remote worker materializes those two paths with distinct
+inodes, Clang parses the same header twice and fails with redefinition errors
+such as `EnableIf_<true>` in `kj/common.h` or `Kind_<bool>` in
+`capnp/common.h`.
+
+Replace all `include_prefix` attributes across `src/` with a single
+`includes = [".."]` on `//src/kj:kj` (which every other `kj` and `capnp`
+target depends on transitively) so both relative and prefixed includes always
+resolve to the exact same file path with zero `_virtual_includes`.
+---
+diff --git a/src/capnp/BUILD.bazel b/src/capnp/BUILD.bazel
+--- a/src/capnp/BUILD.bazel
++++ b/src/capnp/BUILD.bazel
+@@ -54,7 +54,6 @@
+         # `//src/capnp` and `//src/capnp/compat:std-iterator``.
+         "//src/capnp/compat:std-iterator.h",
+     ],
+-    include_prefix = "capnp",
+     visibility = ["//visibility:public"],
+     deps = [
+         "//src/kj:kj-async",
+@@ -86,7 +85,6 @@
+         "rpc-twoparty.capnp.h",
+         "rpc-twoparty.h",
+     ],
+-    include_prefix = "capnp",
+     visibility = ["//visibility:public"],
+     deps = [
+         ":capnp",
+@@ -121,7 +119,6 @@
+         "compiler/resolver.h",
+         "compiler/type-id.h",
+     ],
+-    include_prefix = "capnp",
+     visibility = ["//visibility:public"],
+     deps = [
+         ":capnp",
+@@ -204,7 +201,6 @@
+         "stream.capnp",
+         ":testdata",
+     ],
+-    include_prefix = "capnp",
+     src_prefix = "src",
+ )
+ 
+diff --git a/src/capnp/compat/BUILD.bazel b/src/capnp/compat/BUILD.bazel
+--- a/src/capnp/compat/BUILD.bazel
++++ b/src/capnp/compat/BUILD.bazel
+@@ -18,7 +18,6 @@
+         "json.capnp.h",
+         "json.h",
+     ],
+-    include_prefix = "capnp/compat",
+     visibility = ["//visibility:public"],
+     deps = [
+         "//src/capnp",
+@@ -31,7 +30,6 @@
+         "byte-stream.capnp",
+         "http-over-capnp.capnp",
+     ],
+-    include_prefix = "capnp/compat",
+     src_prefix = "src",
+     visibility = ["//visibility:public"],
+ )
+@@ -46,7 +44,6 @@
+         "byte-stream.h",
+         "http-over-capnp.h",
+     ],
+-    include_prefix = "capnp/compat",
+     visibility = ["//visibility:public"],
+     deps = [
+         ":http-over-capnp_capnp",
+@@ -62,7 +59,6 @@
+     hdrs = [
+         "websocket-rpc.h",
+     ],
+-    include_prefix = "capnp/compat",
+     visibility = ["//visibility:public"],
+     deps = [
+         "//src/capnp",
+diff --git a/src/kj/BUILD.bazel b/src/kj/BUILD.bazel
+--- a/src/kj/BUILD.bazel
++++ b/src/kj/BUILD.bazel
+@@ -68,7 +68,7 @@
+         "win32-api-version.h",
+         "windows-sanity.h",
+     ],
+-    include_prefix = "kj",
++    includes = [".."],
+     linkopts = select({
+         "@platforms//os:windows": [],
+         ":use_libdl": [
+@@ -105,7 +105,6 @@
+         "cidr.h",
+         "timer.h",
+     ],
+-    include_prefix = "kj",
+     linkopts = select({
+         "@platforms//os:windows": [
+             "Ws2_32.lib",
+@@ -122,7 +121,6 @@
+     srcs = [
+         "test.c++",
+     ],
+-    include_prefix = "kj",
+     visibility = ["//visibility:public"],
+     deps = [
+         ":kj",
+diff --git a/src/kj/compat/BUILD.bazel b/src/kj/compat/BUILD.bazel
+--- a/src/kj/compat/BUILD.bazel
++++ b/src/kj/compat/BUILD.bazel
+@@ -12,7 +12,6 @@
+         "readiness-io.h",
+         "tls.h",
+     ],
+-    include_prefix = "kj/compat",
+     target_compatible_with = select({
+         "//src/kj:use_openssl": [],
+         "//conditions:default": ["@platforms//:incompatible"],
+@@ -34,7 +33,6 @@
+         "http.h",
+         "url.h",
+     ],
+-    include_prefix = "kj/compat",
+     visibility = ["//visibility:public"],
+     deps = [
+         "//src/kj:kj-async",
+@@ -46,7 +44,6 @@
+     name = "kj-gzip",
+     srcs = ["gzip.c++"],
+     hdrs = ["gzip.h"],
+-    include_prefix = "kj/compat",
+     visibility = ["//visibility:public"],
+     deps = [
+         "//src/kj:kj-async",
+@@ -58,7 +55,6 @@
+     name = "kj-brotli",
+     srcs = ["brotli.c++"],
+     hdrs = ["brotli.h"],
+-    include_prefix = "kj/compat",
+     visibility = ["//visibility:public"],
+     target_compatible_with = select({
+         "//src/kj:use_brotli": [],
+@@ -74,7 +70,6 @@
+ cc_library(
+     name = "gtest",
+     hdrs = ["gtest.h"],
+-    include_prefix = "kj/compat",
+     visibility = ["//visibility:public"],
+     deps = ["//src/kj"],
+ )
