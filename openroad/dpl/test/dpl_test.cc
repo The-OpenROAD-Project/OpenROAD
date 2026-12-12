@@ -787,6 +787,104 @@ TEST_F(CheckPlacementTest, LegalCellPosRebuildsReleasedGridOnce)
   EXPECT_EQ(dp_.grid_->gridPixel(GridX{0}, GridY{0})->util, 42.0);
 }
 
+TEST_F(CheckPlacementTest, LegalCellPosMovesOffAbuttingMacros)
+{
+  odb::dbInst* macro1 = makeCell("BLOCK1",
+                                 "macro1",
+                                 {kCoreX + 10 * kSiteWidth, kCoreY},
+                                 odb::dbPlacementStatus::FIRM);
+  ASSERT_NE(macro1, nullptr);
+  const odb::Rect macro1_box = macro1->getBBox()->getBox();
+
+  odb::dbInst* macro2 = makeCell("BLOCK1",
+                                 "macro2",
+                                 {macro1_box.xMax(), kCoreY},
+                                 odb::dbPlacementStatus::FIRM);
+  ASSERT_NE(macro2, nullptr);
+  const odb::Rect macro2_box = macro2->getBBox()->getBox();
+
+  // Place buf inside macro1 near the shared edge with macro2; moving to
+  // macro1's nearest edge (right) would land on macro2.
+  odb::dbInst* buf
+      = makeCell("BUF_X1",
+                 "buf",
+                 {macro1_box.xMax() - 2 * kSiteWidth, kCoreY + kRowHeight},
+                 odb::dbPlacementStatus::PLACED);
+  ASSERT_NE(buf, nullptr);
+  ASSERT_TRUE(buf->getBBox()->getBox().overlaps(macro1_box));
+
+  dp_.legalCellPos(buf);
+
+  const odb::Rect moved_box = buf->getBBox()->getBox();
+  EXPECT_FALSE(moved_box.overlaps(macro1_box));
+  EXPECT_FALSE(moved_box.overlaps(macro2_box));
+}
+
+TEST_F(CheckPlacementTest, LegalCellPosMovesOffMisalignedMacro)
+{
+  // Macro shifted by < half a site/row so naive rounding via legalPt would
+  // snap back onto the macro's own covered pixels.
+  odb::dbInst* macro = makeCell(
+      "BLOCK1",
+      "macro",
+      {kCoreX + 10 * kSiteWidth + kSiteWidth / 4, kCoreY + kRowHeight / 4},
+      odb::dbPlacementStatus::FIRM);
+  ASSERT_NE(macro, nullptr);
+  const odb::Rect macro_box = macro->getBBox()->getBox();
+
+  odb::dbInst* buf = makeCell(
+      "BUF_X1",
+      "buf",
+      {macro_box.xMax() - 2 * kSiteWidth, macro_box.yMin() + kRowHeight},
+      odb::dbPlacementStatus::PLACED);
+  ASSERT_NE(buf, nullptr);
+  ASSERT_TRUE(buf->getBBox()->getBox().overlaps(macro_box));
+
+  dp_.legalCellPos(buf);
+
+  EXPECT_FALSE(buf->getBBox()->getBox().overlaps(macro_box));
+}
+
+TEST_F(CheckPlacementTest, LegalCellPosMovesAroundLShapedAbuttingMacros)
+{
+  // macro1 along left core edge, macro2 abutting macro1 on the right and
+  // spanning the bottom rows so escaping requires stepping around the corner.
+  odb::dbInst* macro1 = makeCell(
+      "BLOCK1", "macro1", {kCoreX, kCoreY}, odb::dbPlacementStatus::FIRM);
+  ASSERT_NE(macro1, nullptr);
+  const odb::Rect macro1_box = macro1->getBBox()->getBox();
+
+  odb::dbInst* macro2 = makeCell("BLOCK1",
+                                 "macro2",
+                                 {macro1_box.xMax(), kCoreY},
+                                 odb::dbPlacementStatus::FIRM);
+  ASSERT_NE(macro2, nullptr);
+  const odb::Rect macro2_box = macro2->getBBox()->getBox();
+
+  odb::dbInst* macro3 = makeCell("BLOCK1",
+                                 "macro3",
+                                 {kCoreX, macro1_box.yMax()},
+                                 odb::dbPlacementStatus::FIRM);
+  ASSERT_NE(macro3, nullptr);
+  const odb::Rect macro3_box = macro3->getBBox()->getBox();
+
+  // Cell inside macro1 near macro2; open space is above macro2.
+  odb::dbInst* buf = makeCell(
+      "BUF_X1",
+      "buf",
+      {macro1_box.xMax() - 2 * kSiteWidth, macro1_box.yMax() - 2 * kRowHeight},
+      odb::dbPlacementStatus::PLACED);
+  ASSERT_NE(buf, nullptr);
+  ASSERT_TRUE(buf->getBBox()->getBox().overlaps(macro1_box));
+
+  dp_.legalCellPos(buf);
+
+  const odb::Rect moved_box = buf->getBBox()->getBox();
+  EXPECT_FALSE(moved_box.overlaps(macro1_box));
+  EXPECT_FALSE(moved_box.overlaps(macro2_box));
+  EXPECT_FALSE(moved_box.overlaps(macro3_box));
+}
+
 // Higher routing layers isolate supply-via checks from legacy pin blockages.
 class FixedSupplyViaTest : public tst::Nangate45Fixture
 {
