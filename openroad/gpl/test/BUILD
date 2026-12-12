@@ -216,6 +216,7 @@ cc_test(
     target_compatible_with = GPU_ONLY,
     deps = [
         "//openroad/gpl:gpl_kokkos",
+        "//openroad/utl:kokkos_runtime",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

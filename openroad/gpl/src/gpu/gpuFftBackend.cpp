@@ -14,11 +14,10 @@
 #include <cstddef>
 #include <memory>
 
-#include "gpuRuntime.h"
-#include "kokkosRuntime.h"
 #include "poissonSolver.h"
 #include "regionDensityField.h"
 #include "regionDensityField_kokkos.h"
+#include "utl/KokkosRuntime.h"
 
 namespace gpl {
 
@@ -92,7 +91,7 @@ void GpuFftBackend::solve(BinGridSpan density,
                           BinGridSpan field_x,
                           BinGridSpan field_y)
 {
-  ensureKokkosInitialized();
+  utl::ensureKokkosInitialized();
   auto& impl = *impl_;
 
   // Pack density into the flat row-major View the Poisson solver expects:

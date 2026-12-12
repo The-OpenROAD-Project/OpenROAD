@@ -5,7 +5,6 @@
 
 #include <Kokkos_Core.hpp>
 #include <cstddef>
-#include <optional>
 
 namespace utl {
 class Logger;
@@ -15,9 +14,6 @@ namespace gpl {
 
 using HostRange = Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace,
                                       Kokkos::IndexType<std::size_t>>;
-
-// Initialize Kokkos once and finalize it at exit only if GPL initialized it.
-void ensureKokkosInitialized(std::optional<int> num_threads = {});
 
 // OpenMP supports per-instance sizing. Threads uses its initialization-time
 // pool. When Kokkos is built with CUDA (--config=gpu), initializing it needs a

@@ -5,7 +5,7 @@
 //
 // Compiled only in the GPU build (--config=gpu). makeHpwlBackend() (in
 // ../hpwl.cpp) constructs a GpuHpwlBackend when the GPU path is selected at run
-// time (gpl::gpuEnabled()); CpuHpwlBackend stays the default. Both backends
+// time (utl::gpuEnabled()); CpuHpwlBackend stays the default. Both backends
 // coexist in an ENABLE_GPU build — the choice is a runtime one.
 //
 // Reads pin coords from a DeviceState shared with the owning
@@ -26,9 +26,9 @@
 
 #include "deviceState.h"
 #include "deviceState_kokkos.h"
-#include "gpuRuntime.h"
 #include "kokkosRuntime.h"
 #include "nesterovBase.h"
+#include "utl/KokkosRuntime.h"
 
 namespace gpl {
 
@@ -75,7 +75,7 @@ int64_t GpuHpwlBackend::computeHpwl(std::vector<GNet>& gNetStor)
     return 0;
   }
 
-  ensureKokkosInitialized();
+  utl::ensureKokkosInitialized();
 
   Impl& s = *impl_;
   KokkosDeviceState& ds = s.device_state->kokkos();

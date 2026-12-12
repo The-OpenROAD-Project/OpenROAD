@@ -6,7 +6,7 @@
 // CpuWirelengthGradientBackend wraps the Kokkos host loops in
 // NesterovBaseCommon. GpuWirelengthGradientBackend (a 5-kernel Kokkos
 // pipeline) is added on ENABLE_GPU. makeWirelengthGradientBackend() picks
-// per-process at run time via gpl::gpuEnabled().
+// per-process at run time via utl::gpuEnabled().
 
 #include <cstddef>
 #include <memory>
@@ -19,9 +19,9 @@
 
 #ifdef ENABLE_GPU
 #include "gpu/deviceState.h"
-#include "gpu/gpuRuntime.h"
 #include "gpu/gpuWirelengthGradientBackend.h"
-#include "kokkosRuntime.h"
+#include "utl/GpuRuntime.h"
+#include "utl/KokkosRuntime.h"
 #endif
 
 namespace gpl {
@@ -71,8 +71,8 @@ std::unique_ptr<WirelengthGradientBackend> makeWirelengthGradientBackend(
     const BackendContext& ctx)
 {
 #ifdef ENABLE_GPU
-  if (gpuEnabled() && !ctx.place_ios_mode) {
-    ensureKokkosInitialized();
+  if (utl::gpuEnabled() && !ctx.place_ios_mode) {
+    utl::ensureKokkosInitialized();
     return std::make_unique<GpuWirelengthGradientBackend>(ctx.nbc,
                                                           ctx.device_state);
   }
