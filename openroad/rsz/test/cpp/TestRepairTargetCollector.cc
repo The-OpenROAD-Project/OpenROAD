@@ -59,6 +59,36 @@ TEST_F(TestResizerMt, CollectorParallelScanMatchesSerialScan)
   }
 }
 
+TEST_F(TestResizerMt, CollectorParallelCritPathLoadPinsMatchSerialScan)
+{
+  resizer_.runRepairSetupPreamble();
+  RepairTargetCollector serial(&resizer_);
+  serial.setRecordCritPathLoadPins(true);
+  serial.init(1.0f);
+  ASSERT_FALSE(serial.critPathLoadPins().empty());
+
+  utl::ThreadPool scan_pool(3);
+  RepairTargetCollector parallel(&resizer_);
+  parallel.setRecordCritPathLoadPins(true);
+  parallel.setScanThreadPool(&scan_pool, 0);
+  parallel.init(1.0f);
+
+  EXPECT_EQ(parallel.critPathLoadPins(), serial.critPathLoadPins());
+}
+
+TEST_F(TestResizerMt, CollectorParallelCritPathLoadPinsEmptyViolators)
+{
+  resizer_.runRepairSetupPreamble();
+  utl::ThreadPool scan_pool(3);
+  RepairTargetCollector collector(&resizer_);
+  collector.setRecordCritPathLoadPins(true);
+  collector.setScanThreadPool(&scan_pool, 0);
+  collector.init(-1e9f);
+
+  EXPECT_TRUE(collector.getViolatingEndpoints().empty());
+  EXPECT_TRUE(collector.critPathLoadPins().empty());
+}
+
 TEST_F(TestResizerMt, CollectorChunkedCritPathTargetsMatchFullCollection)
 {
   resizer_.runRepairSetupPreamble();
