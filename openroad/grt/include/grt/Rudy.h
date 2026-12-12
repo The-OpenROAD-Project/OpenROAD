@@ -131,14 +131,10 @@ class Rudy
     // A line on the top/right die edge grows outside the grid; keep it inside.
     net_rect.moveDelta(std::min(0, grid_block_.xMax() - net_rect.xMax()),
                        std::min(0, grid_block_.yMax() - net_rect.yMax()));
-    const auto net_area = net_rect.area();
-    if (net_area == 0) {
-      return dep;
-    }
     const int nx = static_cast<int>(grid_.size());
     const int ny = static_cast<int>(grid_[0].size());
     dep.rect = net_rect;
-    dep.net_congestion = (hpwl * wire_width_) / net_area;
+    dep.net_congestion = (hpwl * wire_width_) / net_rect.area();
     // The last column/row also covers the die remainder, so an index past it
     // belongs to it, as in Grid::getPositionOnGrid.
     dep.min_x = std::clamp(
