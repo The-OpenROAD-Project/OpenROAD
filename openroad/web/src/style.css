@@ -2855,6 +2855,13 @@ body.is-resizing-h * {
 .charts-select:hover {
     border-color: var(--fg-muted);
 }
+/* After :hover, which it ties with on specificity. */
+.charts-select:disabled {
+    background: var(--bg-header);
+    border-color: var(--border);
+    color: var(--fg-muted);
+    cursor: default;
+}
 
 .charts-canvas {
     flex: 1;

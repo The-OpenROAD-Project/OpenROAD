@@ -444,6 +444,7 @@ describe('ChartsWidget slack bar drill-down', () => {
             assert.deepEqual(shown.query, {
                 max_paths: 50, slack_min: -20, slack_max: -10,
                 unconstrained: false, clock_name: 'clk_b',
+                clock_mode: 'capture',
             });
         });
 
@@ -467,11 +468,13 @@ describe('ChartsWidget slack bar drill-down', () => {
             opt.selected = opt.value !== 'reg2out';
         }
         widget._clockSelect.value = 'clk_b';
+        widget._clockModeSelect.value = 'launch';
         await showBar(widget);
         await widget._handleClick({ clientX: 50, clientY: 50 });
         const [req] = timingReports(app);
         assert.deepEqual(req.path_groups, ['in2reg', 'reg2reg']);
         assert.equal(req.clock_name, 'clk_b');
+        assert.equal(req.clock_mode, 'launch');
         assert.equal(req.slack_min, -20);
         assert.equal(req.slack_max, -10);
     });
@@ -485,12 +488,14 @@ describe('ChartsWidget slack bar drill-down', () => {
             widget._clockSelect.value = 'clk_b';
             await showBar(widget);
             widget._clockSelect.value = 'clk_a';
+            widget._clockModeSelect.value = 'launch';
             for (const opt of widget._pathGroupSelect.options) {
                 opt.selected = opt.value === 'reg2reg';
             }
             await widget._handleClick({ clientX: 50, clientY: 50 });
             const [req] = timingReports(app);
             assert.equal(req.clock_name, 'clk_b');
+            assert.equal(req.clock_mode, 'capture');
             assert.equal('path_groups' in req, false);
         });
 
@@ -539,7 +544,8 @@ describe('ChartsWidget slack bar drill-down', () => {
             await first;
             assert.equal(widget._histogramData, latest);
             assert.deepEqual(widget._drawnHistogram,
-                { tab: 'setup', filters: { clock_name: 'clk_b' } });
+                { tab: 'setup',
+                  filters: { clock_name: 'clk_b', clock_mode: 'capture' } });
         });
 });
 
@@ -714,6 +720,118 @@ describe('ChartsWidget fanout tab', () => {
         // nor reported in the (now Setup) status label.
         assert.notEqual(widget._histogramData, fanoutResponse);
         assert.doesNotMatch(widget._statusLabel.textContent, /20 nets/);
+    });
+});
+
+describe('ChartsWidget slack clock mode', () => {
+    const responses = {
+        chart_filters: { path_groups: ['a', 'b'], clocks: ['clk'] },
+        slack_histogram: {
+            bins: [{ lower: 0, upper: 1, count: 1, negative: false }],
+            total_endpoints: 1,
+            unconstrained_count: 0,
+            time_unit: 'ns',
+        },
+    };
+    const lastSlackRequest = (app) => app.requests
+        .filter((r) => r.type === 'slack_histogram').at(-1);
+
+    it('enables launch/capture only with a clock selected', async () => {
+        const { widget } = createWidget(responses);
+        await widget.update();
+        assert.equal(widget._clockModeSelect.disabled, true);
+
+        widget._clockSelect.value = 'clk';
+        widget._clockSelect.dispatchEvent(new Event('change'));
+        assert.equal(widget._clockModeSelect.disabled, false);
+    });
+
+    it('sends clock_mode with the selected clock', async () => {
+        const { app, widget } = createWidget(responses);
+        await widget.update();
+        widget._clockSelect.value = 'clk';
+        widget._clockModeSelect.value = 'launch';
+        await widget._fetchHistogram();
+        const req = lastSlackRequest(app);
+        assert.equal(req.clock_name, 'clk');
+        assert.equal(req.clock_mode, 'launch');
+    });
+
+    it('refetches with the mode the mode select changes to', async () => {
+        const { app, widget } = createWidget(responses);
+        await widget.update();
+        widget._clockSelect.value = 'clk';
+        widget._clockSelect.dispatchEvent(new Event('change'));
+        widget._clockModeSelect.value = 'launch';
+        widget._clockModeSelect.dispatchEvent(new Event('change'));
+        const req = lastSlackRequest(app);
+        assert.equal(req.clock_name, 'clk');
+        assert.equal(req.clock_mode, 'launch');
+    });
+
+    it('disables the mode when a refresh drops the selected clock',
+        async () => {
+            const { widget } = createWidget(responses);
+            await widget.update();
+            widget._clockSelect.value = 'clk';
+            widget._clockSelect.dispatchEvent(new Event('change'));
+
+            widget._populateClocks(['clk', 'other']);
+            assert.equal(widget._clockModeSelect.disabled, false);
+
+            widget._populateClocks(['other']);
+            assert.equal(widget._clockSelect.value, '');
+            assert.equal(widget._clockModeSelect.disabled, true);
+        });
+
+    it('sends no clock filter when no clock is selected', async () => {
+        const { app, widget } = createWidget(responses);
+        await widget.update();
+        const req = lastSlackRequest(app);
+        assert.equal('clock_name' in req, false);
+        assert.equal('clock_mode' in req, false);
+    });
+});
+
+describe('ChartsWidget slack tooltip', () => {
+    function hoverBar(histogramData) {
+        const { widget } = createWidget();
+        widget._histogramData = histogramData;
+        widget._bars = [{
+            x: 0, y: 0, width: 160, height: 120, count: 4, lower: 0, upper: 1,
+        }];
+        widget._chartArea = { left: 0, right: 200, top: 0, bottom: 200 };
+        widget._render = () => {};
+        widget._handleHover({ clientX: 10, clientY: 10 });
+        return widget._tooltip.textContent;
+    }
+
+    it('breaks a stacked bar down by path group', () => {
+        const text = hoverBar({
+            bins: [{ lower: 0, upper: 1, count: 4, negative: false }],
+            series: [{ name: 'a', counts: [3] }, { name: 'b', counts: [1] }],
+            time_unit: 'ns',
+        });
+        assert.match(text, /Endpoints: 4/);
+        assert.match(text, /a: 3 \(75\.0 %\)/);
+        assert.match(text, /b: 1 \(25\.0 %\)/);
+    });
+
+    it('names an unnamed group like the legend does', () => {
+        const text = hoverBar({
+            bins: [{ lower: 0, upper: 1, count: 4, negative: false }],
+            series: [{ name: '', counts: [3] }, { name: 'b', counts: [1] }],
+            time_unit: 'ns',
+        });
+        assert.match(text, /group 0: 3 \(75\.0 %\)/);
+    });
+
+    it('has no breakdown without stacked series', () => {
+        const text = hoverBar({
+            bins: [{ lower: 0, upper: 1, count: 4, negative: false }],
+            time_unit: 'ns',
+        });
+        assert.match(text, /Endpoints: 4\nSlack:/);
     });
 });
 

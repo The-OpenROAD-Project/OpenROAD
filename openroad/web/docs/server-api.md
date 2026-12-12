@@ -678,23 +678,24 @@ reports candidate completions plus the replacement range.
 
 Return the worst N timing paths.
 
-| Field           | Type       | Required | Default    | Description                                                                                                                                                     |
-| --------------- | ---------- | :------: | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `is_setup`      | `bool`     |    ✓     | —          | `true` → setup paths, `false` → hold.                                                                                                                           |
-| `max_paths`     | `int`      |    ✓     | —          | Maximum number of paths to return, 0 to 10000. See below.                                                                                                       |
-| `slack_min`     | `double`   |          | `-FLT_MAX` | Lower edge (inclusive) of a slack histogram bar. See below.                                                                                                     |
-| `slack_max`     | `double`   |          | `+FLT_MAX` | Upper edge (exclusive) of a slack histogram bar. See below.                                                                                                     |
-| `unconstrained` | `bool`     |          | `false`    | Include paths with no timing constraint. Only in the per-group report.                                                                                          |
-| `path_groups`   | `string[]` |          | `[]`       | The slack histogram's path groups. See below.                                                                                                                   |
-| `clock_name`    | `string`   |          | `""`       | The slack histogram's clock: without `path_groups`, its path group; with them, the paths it captures in those groups. A name that is no clock returns no paths. |
+| Field           | Type       | Required | Default    | Description                                                            |
+| --------------- | ---------- | :------: | ---------- | ---------------------------------------------------------------------- |
+| `is_setup`      | `bool`     |    ✓     | —          | `true` → setup paths, `false` → hold.                                  |
+| `max_paths`     | `int`      |    ✓     | —          | Maximum number of paths to return, 0 to 10000. See below.              |
+| `slack_min`     | `double`   |          | `-FLT_MAX` | Lower edge (inclusive) of a slack histogram bar. See below.            |
+| `slack_max`     | `double`   |          | `+FLT_MAX` | Upper edge (exclusive) of a slack histogram bar. See below.            |
+| `unconstrained` | `bool`     |          | `false`    | Include paths with no timing constraint. Only in the per-group report. |
+| `path_groups`   | `string[]` |          | `[]`       | The slack histogram's path groups. See below.                          |
+| `clock_name`    | `string`   |          | `""`       | The slack histogram's clock. A name that is no clock returns no paths. |
+| `clock_mode`    | `string`   |          | `capture`  | The slack histogram's clock mode: `capture` or `launch`.               |
 
 With none of `slack_min`, `slack_max`, `path_groups`, and `clock_name`, the
 report lists the worst `max_paths` paths of each path group, at most 10000
 in all. With any of them, it lists the endpoints a `slack_histogram` with
-the same `path_groups` and `clock_name` counts in `[slack_min, slack_max)`,
-the bar a client drills into: the worst path of each, by slack, `max_paths`
-at most. Those endpoints have a finite slack, so `unconstrained` does not
-apply.
+the same `path_groups`, `clock_name`, and `clock_mode` counts in
+`[slack_min, slack_max)`, the bar a client drills into: the worst path of
+each, by slack, `max_paths` at most. Those endpoints have a finite slack, so
+`unconstrained` does not apply.
 
 A design with no SDC constraints has no constrained path ends, so
 `unconstrained: false` returns an empty `paths` array. This mirrors the
@@ -741,14 +742,15 @@ single stage emphasized.
 | `slack_min`  | `double` | optional, `>= 0` only    | Report lower slack bound. Defaults to `-FLT_MAX`.             |
 | `slack_max`  | `double` | optional, `>= 0` only    | Report upper slack bound. Defaults to `+FLT_MAX`.             |
 | `path_groups` | `string[]` | optional, `>= 0` only | Report path groups, as in `timing_report`. Defaults to every group. |
-| `clock_name` | `string` | optional, `>= 0` only    | Report capturing clock, as in `timing_report`. Defaults to every clock. |
+| `clock_name` | `string` | optional, `>= 0` only    | Report clock, as in `timing_report`. Defaults to every clock. |
+| `clock_mode` | `string` | optional, `>= 0` only    | Report clock mode, as in `timing_report`. Defaults to `capture`. |
 | `pin_name`   | `string` | optional, `>= 0` only    | If set, emphasize this pin's net within the path.              |
 
 The server re-runs the report with `unconstrained`, `max_paths`,
-`slack_min`, `slack_max`, `path_groups`, and `clock_name`, then picks the
-path whose pins and clocks all match: a register two clocks capture has a
-path per clock with the same pins. If the options differ from the
-`timing_report` the row came from, the worst case is no highlight rather
+`slack_min`, `slack_max`, `path_groups`, `clock_name`, and `clock_mode`,
+then picks the path whose pins and clocks all match: a register two clocks
+capture has a path per clock with the same pins. If the options differ from
+the `timing_report` the row came from, the worst case is no highlight rather
 than a different path.
 
 **Response (JSON):** `{"ok": true}`. The actual update is the layer
@@ -758,18 +760,19 @@ overlay redraw on the next `tile` request.
 
 Histogram of endpoint slacks for one side of the timing report.
 
-| Field         | Type       | Required | Description                                                                                                                                             |
-| ------------- | ---------- | :------: | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `is_setup`    | `bool`     |    ✓     | Setup vs hold endpoints.                                                                                                                                |
-| `path_group`  | `string`   |          | If non-empty, restrict to this path group. Default: all.                                                                                                |
-| `path_groups` | `string[]` |          | If non-empty, one stacked `series` per group; `bins` count their union. Takes precedence over `path_group`.                                             |
-| `clock_name`  | `string`   |          | If non-empty, restrict to the endpoints this clock captures, in its own path group when no group is given. A name that is no clock counts no endpoints. |
+| Field         | Type       | Required | Description                                                                                                       |
+| ------------- | ---------- | :------: | ----------------------------------------------------------------------------------------------------------------- |
+| `is_setup`    | `bool`     |    ✓     | Setup vs hold endpoints.                                                                                          |
+| `path_group`  | `string`   |          | If non-empty, restrict to this path group. Default: all.                                                          |
+| `path_groups` | `string[]` |          | If non-empty, one stacked `series` per group; `bins` count their union. Takes precedence over `path_group`.       |
+| `clock_name`  | `string`   |          | If non-empty, restrict to the paths of this clock; see `clock_mode`. A name that is no clock counts no endpoints. |
+| `clock_mode`  | `string`   |          | `capture` (default) or `launch`: which clock of a path `clock_name` matches.                                      |
 
 Each endpoint counts once, in the bin `[lower, upper)` that holds its worst
 slack; with several `path_groups`, in the group where that slack is (ties go
 to the earlier group). A `timing_report` with a bin's `lower` and
-`upper` as `slack_min` and `slack_max`, and the same `path_groups` and
-`clock_name`, lists that bin's endpoints.
+`upper` as `slack_min` and `slack_max`, and the same `path_groups`,
+`clock_name`, and `clock_mode`, lists that bin's endpoints.
 
 **Response (JSON):**
 ```json
@@ -786,6 +789,11 @@ to the earlier group). A `timing_report` with a bin's `lower` and
 `series` is present only when `path_groups` has more than one group; each
 entry's `counts` parallels `bins`, and the `counts` of a bin sum to its
 `bins[i].count`.
+
+With `clock_name`, a path counts when that clock captures it
+(`clock_mode` `capture`) or launches it (`launch`), within the selected
+path groups if there are any. Without a path group the filter covers
+every constrained path, including those in a `group_path`.
 
 ### `chart_filters`
 

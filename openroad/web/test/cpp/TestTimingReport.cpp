@@ -160,11 +160,12 @@ class TimingReportTest : public tst::Nangate45Fixture
   // it counts; returns how many bars list each end pin.
   std::map<std::string, int> barsListing(
       const std::vector<std::string>& path_groups,
-      const std::string& clock_name) const
+      const std::string& clock_name,
+      const ClockMode clock_mode = ClockMode::kCapture) const
   {
     TimingReport timing_report(getSta());
     const SlackHistogramResult histogram = timing_report.getSlackHistogram(
-        /*is_setup=*/true, clock_name, path_groups);
+        /*is_setup=*/true, clock_name, path_groups, clock_mode);
     std::map<std::string, int> listing;
     for (const auto& bin : histogram.bins) {
       const std::vector<TimingPathSummary> paths
@@ -174,7 +175,8 @@ class TimingReportTest : public tst::Nangate45Fixture
                                     bin.upper,
                                     /*include_unconstrained=*/false,
                                     path_groups,
-                                    clock_name);
+                                    clock_name,
+                                    clock_mode);
       EXPECT_EQ(static_cast<int>(paths.size()), bin.count)
           << "[" << bin.lower << ", " << bin.upper << ")";
       for (const TimingPathSummary& path : paths) {
@@ -200,7 +202,8 @@ class TimingReportTest : public tst::Nangate45Fixture
   std::vector<TimingPathSummary> report(
       const std::vector<std::string>& path_groups,
       const std::string& clock_name,
-      const int max_paths = 100) const
+      const int max_paths = 100,
+      const ClockMode clock_mode = ClockMode::kCapture) const
   {
     TimingReport timing_report(getSta());
     return timing_report.getReport(/*is_setup=*/true,
@@ -209,7 +212,8 @@ class TimingReportTest : public tst::Nangate45Fixture
                                    std::numeric_limits<float>::max(),
                                    /*include_unconstrained=*/false,
                                    path_groups,
-                                   clock_name);
+                                   clock_name,
+                                   clock_mode);
   }
 
   static std::multiset<std::string> endPins(
@@ -241,11 +245,11 @@ TEST_F(TimingReportTest, NoFilterReportsEveryClock)
             (std::multiset<std::string>{"clk_a", "clk_a", "clk_b", "clk_b"}));
 }
 
-// As the histogram counts a clock with no path group: its default group,
-// which to_b1 took b1/D out of.
-TEST_F(TimingReportTest, ClockFilterKeepsItsDefaultGroup)
+// A clock with no path group covers every path it captures, to_b1's too.
+TEST_F(TimingReportTest, ClockFilterCoversEveryGroup)
 {
-  EXPECT_EQ(endPins(report({}, "clk_b")), (std::multiset<std::string>{"b0/D"}));
+  EXPECT_EQ(endPins(report({}, "clk_b")),
+            (std::multiset<std::string>{"b0/D", "b1/D"}));
 }
 
 TEST_F(TimingReportTest, PathGroupFilterKeepsItsPaths)
@@ -275,16 +279,22 @@ TEST_F(TimingReportTest, ReportListsWhatHistogramCounts)
       {.path_groups = {"to_b1"}, .clock_name = "clk_c"},
   };
   for (const Filter& filter : filters) {
-    SCOPED_TRACE("path_groups=" + testing::PrintToString(filter.path_groups)
-                 + " clock_name=" + filter.clock_name);
-    int counted = 0;
-    for (const auto& [end_pin, bars] :
-         barsListing(filter.path_groups, filter.clock_name)) {
-      counted += bars;
+    for (const ClockMode mode : {ClockMode::kCapture, ClockMode::kLaunch}) {
+      SCOPED_TRACE("path_groups=" + testing::PrintToString(filter.path_groups)
+                   + " clock_name=" + filter.clock_name
+                   + " launch=" + std::to_string(mode == ClockMode::kLaunch));
+      int counted = 0;
+      for (const auto& [end_pin, bars] :
+           barsListing(filter.path_groups, filter.clock_name, mode)) {
+        counted += bars;
+      }
+      EXPECT_EQ(static_cast<int>(report(filter.path_groups,
+                                        filter.clock_name,
+                                        /*max_paths=*/100,
+                                        mode)
+                                     .size()),
+                counted);
     }
-    EXPECT_EQ(
-        static_cast<int>(report(filter.path_groups, filter.clock_name).size()),
-        counted);
   }
 }
 
@@ -347,6 +357,19 @@ TEST_F(TimingReportTest, TwoClocksOnOneRootListEachEndpointOnce)
 {
   makeClock("clk_a2", "ca/Z", 0.5, /*add_to_pins=*/true);
   EXPECT_EQ(barsListing({}, ""), onceEach({"a0/D", "a1/D", "b0/D", "b1/D"}));
+}
+
+// An output delay on a0/Q against clk_b adds a path clk_a launches and clk_b
+// captures; each mode's bars list the endpoints that mode counts.
+TEST_F(TimingReportTest, ClockModeBarsListTheirEndpoints)
+{
+  setPortDelay("a0/Q", "clk_b", false);
+  EXPECT_EQ(barsListing({}, "clk_a", ClockMode::kLaunch),
+            onceEach({"a0/D", "a1/D", "a0/Q"}));
+  EXPECT_EQ(barsListing({}, "clk_a", ClockMode::kCapture),
+            onceEach({"a0/D", "a1/D"}));
+  EXPECT_EQ(barsListing({}, "clk_b", ClockMode::kCapture),
+            onceEach({"b0/D", "b1/D", "a0/Q"}));
 }
 
 // An output delay makes a0/Q an endpoint with fanout: its own slack (about

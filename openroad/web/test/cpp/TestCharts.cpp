@@ -2,8 +2,12 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
+#include <string>
+#include <vector>
 
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
@@ -218,82 +222,29 @@ TEST(EndpointWorstGroupTest, EmptyGroupKeepsItsIndex)
 }
 
 //------------------------------------------------------------------------------
-// Stacked slack histogram over path groups that share an endpoint.
-//
-//   ff1/QN -> ff1/D                    (reg2reg)
-//   ff1/Q  -> a1/A1, a1/ZN -> ff2/D    (reg2reg)
-//   in     -> a1/A2, a1/ZN -> ff2/D    (in2reg)
-//
-// r2r = -from ff1/CK, i2r = -from in, g1 = g2 = -to ff2/D.
+// Slack histogram on small netlists with SDC built through the STA API.
 //------------------------------------------------------------------------------
 
-class SlackHistogramGroupsTest : public tst::Nangate45Fixture
+class SlackHistogramTest : public tst::Nangate45Fixture
 {
  protected:
-  void SetUp() override
+  // Hand the netlist built in block_ to STA.
+  void linkBlock()
   {
-    readLiberty("_main/test/Nangate45/Nangate45_typ.lib");
-
-    makeBTerm(block_, "clk");
-    makeBTerm(block_, "in");
-
-    odb::dbMaster* dff = lib_->findMaster("DFF_X1");
-    odb::dbMaster* and2 = lib_->findMaster("AND2_X1");
-    ASSERT_NE(dff, nullptr);
-    ASSERT_NE(and2, nullptr);
-
-    tst::InstOptions ff1;
-    ff1.iterms
-        = {{"clk", "CK"}, {"ff1_q", "Q"}, {"ff1_qn", "QN"}, {"ff1_qn", "D"}};
-    makeInst(block_, dff, "ff1", ff1);
-
-    tst::InstOptions ff2;
-    ff2.iterms = {{"clk", "CK"}, {"d2", "D"}};
-    makeInst(block_, dff, "ff2", ff2);
-
-    tst::InstOptions a1;
-    a1.iterms = {{"ff1_q", "A1"}, {"in", "A2"}, {"d2", "ZN"}};
-    makeInst(block_, and2, "a1", a1);
-
     sta_->postReadDef(block_);
     network_ = sta_->getDbNetwork();
     network_->setBlock(block_);
     sdc_ = sta_->cmdSdc();
-
-    const float period = sta_->units()->timeUnit()->userToSta(1.0);
-    sta::PinSet clk_pins(network_);
-    clk_pins.insert(bterm("clk"));
-    sta_->makeClock("clk",
-                    clk_pins,
-                    false,
-                    period,
-                    {0.0f, period / 2},
-                    "",
-                    sta_->cmdMode());
-
-    // Late enough that in2reg is the worse path into ff2/D.
-    setInputDelay(0.8f);
-
-    groupPathFrom("r2r", iterm("ff1", "CK"));
-    groupPathFrom("i2r", bterm("in"));
-    groupPathTo("g1", iterm("ff2", "D"));
-    groupPathTo("g2", iterm("ff2", "D"));
   }
 
-  // Input delay on `in` relative to clk, in ns.
-  void setInputDelay(const float delay)
+  // 1 ns clock on the port of the same name.
+  void makeClock(const char* name)
   {
-    sta_->setInputDelay(bterm("in"),
-                        sta::RiseFallBoth::riseFall(),
-                        sdc_->findClock("clk"),
-                        sta::RiseFall::rise(),
-                        nullptr,
-                        false,
-                        false,
-                        sta::MinMaxAll::all(),
-                        false,
-                        sta_->units()->timeUnit()->userToSta(delay),
-                        sdc_);
+    const float period = sta_->units()->timeUnit()->userToSta(1.0);
+    sta::PinSet pins(network_);
+    pins.insert(bterm(name));
+    sta_->makeClock(
+        name, pins, false, period, {0.0f, period / 2}, "", sta_->cmdMode());
   }
 
   sta::Pin* bterm(const char* name) const
@@ -361,6 +312,70 @@ class SlackHistogramGroupsTest : public tst::Nangate45Fixture
   sta::Sdc* sdc_ = nullptr;
 };
 
+// Stacked slack histogram over path groups that share an endpoint.
+//
+//   ff1/QN -> ff1/D                    (reg2reg)
+//   ff1/Q  -> a1/A1, a1/ZN -> ff2/D    (reg2reg)
+//   in     -> a1/A2, a1/ZN -> ff2/D    (in2reg)
+//
+// r2r = -from ff1/CK, i2r = -from in, g1 = g2 = -to ff2/D.
+class SlackHistogramGroupsTest : public SlackHistogramTest
+{
+ protected:
+  void SetUp() override
+  {
+    readLiberty("_main/test/Nangate45/Nangate45_typ.lib");
+
+    makeBTerm(block_, "clk");
+    makeBTerm(block_, "in");
+
+    odb::dbMaster* dff = lib_->findMaster("DFF_X1");
+    odb::dbMaster* and2 = lib_->findMaster("AND2_X1");
+    ASSERT_NE(dff, nullptr);
+    ASSERT_NE(and2, nullptr);
+
+    tst::InstOptions ff1;
+    ff1.iterms
+        = {{"clk", "CK"}, {"ff1_q", "Q"}, {"ff1_qn", "QN"}, {"ff1_qn", "D"}};
+    makeInst(block_, dff, "ff1", ff1);
+
+    tst::InstOptions ff2;
+    ff2.iterms = {{"clk", "CK"}, {"d2", "D"}};
+    makeInst(block_, dff, "ff2", ff2);
+
+    tst::InstOptions a1;
+    a1.iterms = {{"ff1_q", "A1"}, {"in", "A2"}, {"d2", "ZN"}};
+    makeInst(block_, and2, "a1", a1);
+
+    linkBlock();
+    makeClock("clk");
+
+    // Late enough that in2reg is the worse path into ff2/D.
+    setInputDelay(0.8f);
+
+    groupPathFrom("r2r", iterm("ff1", "CK"));
+    groupPathFrom("i2r", bterm("in"));
+    groupPathTo("g1", iterm("ff2", "D"));
+    groupPathTo("g2", iterm("ff2", "D"));
+  }
+
+  // Input delay on `in` relative to clk, in ns.
+  void setInputDelay(const float delay)
+  {
+    sta_->setInputDelay(bterm("in"),
+                        sta::RiseFallBoth::riseFall(),
+                        sdc_->findClock("clk"),
+                        sta::RiseFall::rise(),
+                        nullptr,
+                        false,
+                        false,
+                        sta::MinMaxAll::all(),
+                        false,
+                        sta_->units()->timeUnit()->userToSta(delay),
+                        sdc_);
+  }
+};
+
 TEST_F(SlackHistogramGroupsTest, SharedEndpointCountsOnceInWorstGroup)
 {
   TimingReport report(sta_.get());
@@ -395,6 +410,25 @@ TEST_F(SlackHistogramGroupsTest, SamePathEndInTwoGroupsGoesToFirstSelected)
   EXPECT_EQ(g2_first.series[0].name, "g2");
   EXPECT_EQ(seriesTotal(g2_first.series[0]), 1);
   EXPECT_EQ(seriesTotal(g2_first.series[1]), 0);
+}
+
+TEST_F(SlackHistogramGroupsTest, EmptyGroupNameMatchesNothing)
+{
+  TimingReport report(sta_.get());
+  const SlackHistogramResult h
+      = report.getSlackHistogram(true, "", {"", "r2r"});
+
+  EXPECT_EQ(h.total_endpoints, 2);
+  ASSERT_EQ(h.series.size(), 2u);
+  EXPECT_EQ(seriesTotal(h.series[0]), 0);
+  EXPECT_EQ(seriesTotal(h.series[1]), 2);
+
+  const SlackHistogramResult with_clk
+      = report.getSlackHistogram(true, "clk", {"", "r2r"});
+  EXPECT_EQ(with_clk.total_endpoints, 2);
+  ASSERT_EQ(with_clk.series.size(), 2u);
+  EXPECT_EQ(seriesTotal(with_clk.series[0]), 0);
+  EXPECT_EQ(seriesTotal(with_clk.series[1]), 2);
 }
 
 // The histogram tests path group membership by name; it makes no PathGroups.
@@ -457,6 +491,102 @@ TEST_F(SlackHistogramGroupsTest, FilteredHistogramSeesNewGroupPath)
 
   EXPECT_EQ(report.getSlackHistogram(true, "", {"late"}).total_endpoints, 1);
   EXPECT_EQ(report.getSlackHistogram(true, "", {"i2r"}).total_endpoints, 1);
+}
+
+// Clock filter by the launching or the capturing clock.
+//
+//   ff1/QN -> ff1/D    (clk_a -> clk_a)
+//   ff1/Q  -> ff2/D    (clk_a -> clk_b)
+//   ff1/Q  -> out      (clk_a, no output delay: unconstrained)
+//
+// g = -to ff2/D.
+class SlackHistogramClockModeTest : public SlackHistogramTest
+{
+ protected:
+  void SetUp() override
+  {
+    readLiberty("_main/test/Nangate45/Nangate45_typ.lib");
+
+    makeBTerm(block_, "clk_a");
+    makeBTerm(block_, "clk_b");
+    tst::BTermOptions out;
+    out.io_type = odb::dbIoType::OUTPUT;
+    makeBTerm(block_, "out", out);
+
+    odb::dbMaster* dff = lib_->findMaster("DFF_X1");
+    ASSERT_NE(dff, nullptr);
+
+    tst::InstOptions ff1;
+    ff1.iterms = {{"clk_a", "CK"}, {"out", "Q"}, {"qn1", "QN"}, {"qn1", "D"}};
+    makeInst(block_, dff, "ff1", ff1);
+
+    tst::InstOptions ff2;
+    ff2.iterms = {{"clk_b", "CK"}, {"out", "D"}};
+    makeInst(block_, dff, "ff2", ff2);
+
+    linkBlock();
+    makeClock("clk_a");
+    makeClock("clk_b");
+    groupPathTo("g", iterm("ff2", "D"));
+  }
+
+  // Endpoints of the setup histogram for `clock` in `mode`, within `groups`.
+  int endpoints(const char* clock,
+                const ClockMode mode,
+                const std::vector<std::string>& groups = {}) const
+  {
+    TimingReport report(sta_.get());
+    return report.getSlackHistogram(true, clock, groups, mode).total_endpoints;
+  }
+};
+
+TEST_F(SlackHistogramClockModeTest, CaptureCountsWhatTheClockCaptures)
+{
+  // ff2/D is in group g; the clock filter still counts it.
+  EXPECT_EQ(endpoints("clk_a", ClockMode::kCapture), 1);
+  EXPECT_EQ(endpoints("clk_b", ClockMode::kCapture), 1);
+}
+
+TEST_F(SlackHistogramClockModeTest, LaunchCountsWhatTheClockLaunches)
+{
+  EXPECT_EQ(endpoints("clk_a", ClockMode::kLaunch), 2);
+  EXPECT_EQ(endpoints("clk_b", ClockMode::kLaunch), 0);
+}
+
+// STA visits unconstrained path ends only after a report that asked for them.
+TEST_F(SlackHistogramClockModeTest, LaunchSkipsUnconstrainedEnds)
+{
+  TimingReport report(sta_.get());
+  report.getReport(/*is_setup=*/true,
+                   /*max_paths=*/10,
+                   -std::numeric_limits<float>::max(),
+                   std::numeric_limits<float>::max(),
+                   /*include_unconstrained=*/true);
+  EXPECT_EQ(endpoints("clk_a", ClockMode::kLaunch), 2);
+}
+
+TEST_F(SlackHistogramClockModeTest, ModeAppliesWithinPathGroup)
+{
+  EXPECT_EQ(endpoints("clk_a", ClockMode::kCapture, {"g"}), 0);
+  EXPECT_EQ(endpoints("clk_a", ClockMode::kLaunch, {"g"}), 1);
+  EXPECT_EQ(endpoints("clk_b", ClockMode::kCapture, {"g"}), 1);
+}
+
+TEST_F(SlackHistogramClockModeTest, ClockFilterKeepsTheSetupOrHoldSide)
+{
+  // clk_a launches every constrained endpoint, so the filtered histogram must
+  // match the unfiltered one on each side.
+  TimingReport report(sta_.get());
+  for (const bool is_setup : {true, false}) {
+    const SlackHistogramResult all = report.getSlackHistogram(is_setup);
+    const SlackHistogramResult launched
+        = report.getSlackHistogram(is_setup, "clk_a", {}, ClockMode::kLaunch);
+    ASSERT_EQ(launched.bins.size(), all.bins.size()) << "setup=" << is_setup;
+    for (size_t i = 0; i < all.bins.size(); ++i) {
+      EXPECT_EQ(launched.bins[i].lower, all.bins[i].lower);
+      EXPECT_EQ(launched.bins[i].count, all.bins[i].count);
+    }
+  }
 }
 
 }  // namespace

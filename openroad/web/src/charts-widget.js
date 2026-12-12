@@ -299,12 +299,23 @@ export class ChartsWidget {
         this._clockSelect = document.createElement('select');
         this._clockSelect.className = 'charts-select';
         this._clockSelect.innerHTML = '<option value="">All</option>';
+        // Whether the clock filter matches the clock that captures or the one
+        // that launches each path.
+        this._clockModeSelect = document.createElement('select');
+        this._clockModeSelect.className = 'charts-select';
+        this._clockModeSelect.innerHTML =
+            '<option value="capture">capture</option>'
+            + '<option value="launch">launch</option>';
+        this._clockModeSelect.title =
+            'Filter by the clock that captures or launches the path';
 
         filterRow.appendChild(pgLabel);
         filterRow.appendChild(this._pathGroupSelect);
         filterRow.appendChild(clkLabel);
         filterRow.appendChild(this._clockSelect);
+        filterRow.appendChild(this._clockModeSelect);
         el.appendChild(filterRow);
+        this._syncClockMode();
 
         // Canvas
         this._canvas = document.createElement('canvas');
@@ -340,7 +351,11 @@ export class ChartsWidget {
 
         this._pathGroupSelect.addEventListener('change',
             () => this._fetchHistogram());
-        this._clockSelect.addEventListener('change',
+        this._clockSelect.addEventListener('change', () => {
+            this._syncClockMode();
+            this._fetchHistogram();
+        });
+        this._clockModeSelect.addEventListener('change',
             () => this._fetchHistogram());
 
         this._canvas.addEventListener('mousemove', (e) => this._handleHover(e));
@@ -455,6 +470,12 @@ export class ChartsWidget {
             this._clockSelect.appendChild(opt);
         }
         if (items.includes(prev)) this._clockSelect.value = prev;
+        this._syncClockMode();
+    }
+
+    // The launch/capture choice only means something with a clock selected.
+    _syncClockMode() {
+        this._clockModeSelect.disabled = !this._clockSelect.value;
     }
 
     async _fetchGenericCharts() {
@@ -525,6 +546,7 @@ export class ChartsWidget {
         if (groups.length > 0) filters.path_groups = groups;
         if (this._clockSelect.value) {
             filters.clock_name = this._clockSelect.value;
+            filters.clock_mode = this._clockModeSelect.value;
         }
         return filters;
     }
@@ -796,8 +818,19 @@ export class ChartsWidget {
             } else {
                 const unit = this._histogramData?.time_unit || '';
                 const prec = Math.max(0, -Math.floor(Math.log10(binWidth)));
-                this._tooltip.textContent =
-                    `Endpoints: ${bar.count}\n`
+                let text = `Endpoints: ${bar.count}\n`;
+                // Stacked: break the bar down by path group (Qt parity).
+                const series = this._stackedSeries();
+                if (series) {
+                    const i = this._bars.indexOf(bar);
+                    series.forEach((s, k) => {
+                        const c = (s.counts && s.counts[i]) || 0;
+                        const pct = bar.count ? (100 * c) / bar.count : 0;
+                        const name = s.name || `group ${k}`;
+                        text += `${name}: ${c} (${pct.toFixed(1)} %)\n`;
+                    });
+                }
+                this._tooltip.textContent = text
                     + `Slack: [${bar.lower.toFixed(prec)}, `
                     + `${bar.upper.toFixed(prec)}) ${unit}`;
             }
