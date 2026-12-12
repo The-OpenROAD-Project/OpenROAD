@@ -4,6 +4,7 @@
 #pragma once
 
 #include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,10 @@ struct TimingNode
   float delay = 0.0f;  // incremental
   float slew = 0.0f;
   float load = 0.0f;
+  // Not serialized: what a saved image draws the node by.
+  odb::dbITerm* iterm = nullptr;
+  odb::dbBTerm* bterm = nullptr;
+  bool is_driver = false;
 };
 
 struct TimingPathSummary
@@ -184,6 +189,10 @@ class TimingReport
       const std::vector<std::string>& path_groups = {}) const;
 
   ChartFilters getChartFilters() const;
+
+  // The path the Qt timing report puts first: the worst over the command
+  // scene, clock-gating checks included and unconstrained paths not.
+  std::optional<TimingPathSummary> getWorstPath(bool is_setup) const;
 
   // Compute the timing (logic) cone through `pin_name` (an ITerm "inst/pin" or
   // a BTerm port name).  Mirrors the Qt GUI's TimingConeRenderer: walks the STA

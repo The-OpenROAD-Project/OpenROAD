@@ -1,0 +1,75 @@
+/* A macro whose clock pin has an insertion delay, for the clock tree
+   diagram tests. */
+library(clock_tree_macro) {
+    delay_model : table_lookup;
+    time_unit : "1ns";
+    voltage_unit : "1V";
+    current_unit : "1uA";
+    leakage_power_unit : "1nw";
+    pulling_resistance_unit : "1kohm";
+    capacitive_load_unit (1,ff);
+    nom_process : 1;
+    nom_temperature : 25.000;
+    nom_voltage : 1.1;
+    slew_lower_threshold_pct_fall : 20.000;
+    slew_upper_threshold_pct_fall : 80.000;
+    slew_lower_threshold_pct_rise : 20.000;
+    slew_upper_threshold_pct_rise : 80.000;
+    input_threshold_pct_fall : 50.000;
+    input_threshold_pct_rise : 50.000;
+    output_threshold_pct_fall : 50.000;
+    output_threshold_pct_rise : 50.000;
+
+cell(CLOCK_MACRO) {
+    interface_timing : true;
+    pin(CK) {
+        direction : input;
+        clock : true;
+        capacitance : 1.0;
+        timing() {
+            timing_sense : positive_unate;
+            timing_type : max_clock_tree_path;
+            cell_rise(scalar) {
+                values ("0.05");
+            }
+            cell_fall(scalar) {
+                values ("0.07");
+            }
+        }
+    }
+    pin(D) {
+        direction : input;
+        capacitance : 1.0;
+        timing() {
+            related_pin : "CK";
+            timing_type : setup_rising;
+            rise_constraint(scalar) {
+                values ("0.05");
+            }
+            fall_constraint(scalar) {
+                values ("0.05");
+            }
+        }
+    }
+    pin(Q) {
+        direction : output;
+        timing() {
+            related_pin : "CK";
+            timing_type : rising_edge;
+            timing_sense : non_unate;
+            cell_rise(scalar) {
+                values ("0.2");
+            }
+            cell_fall(scalar) {
+                values ("0.2");
+            }
+            rise_transition(scalar) {
+                values ("0.01");
+            }
+            fall_transition(scalar) {
+                values ("0.01");
+            }
+        }
+    }
+}
+}

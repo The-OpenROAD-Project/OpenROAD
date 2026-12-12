@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -514,6 +515,96 @@ TEST(WebRasterizerTest, HonorsCosmeticPenWidth)
   const int screen_y = 255 - 128;
   EXPECT_EQ(alpha_at(narrow_image, 20, screen_y - 1), 0);
   EXPECT_GT(alpha_at(wide_image, 20, screen_y - 1), 0);
+}
+
+// QPainter::drawEllipse fills with the brush and strokes with the pen; the
+// rasterizer does both.
+TEST(WebRasterizerTest, FillsACircleWithItsBrush)
+{
+  std::unique_ptr<odb::dbDatabase, void (*)(odb::dbDatabase*)> db(
+      odb::dbDatabase::create(), odb::dbDatabase::destroy);
+  TileGenerator gen(db.get(), /*sta=*/nullptr, /*logger=*/nullptr);
+  const odb::Rect dbu_tile(0, 0, 256, 256);
+  const TileFrame frame{
+      .origin_x = 0.0, .origin_y = 0.0, .scale = 1.0, .cull = dbu_tile};
+
+  WebPainter painter(dbu_tile, 1.0);
+  painter.setPen(web::Painter::kRed, /*cosmetic=*/true, /*width=*/1);
+  painter.setBrush(web::Painter::kBlue);
+  painter.drawCircle(128, 128, 20);
+  std::vector<unsigned char> image(256 * 256 * 4, 0);
+  gen.rasterizeWebPainterOps(image, painter.ops(), frame);
+
+  const auto pixel = [&](const int x, const int y) {
+    const auto* p = &image[(y * 256 + x) * 4];
+    return std::array<unsigned char, 4>{p[0], p[1], p[2], p[3]};
+  };
+  const int screen_y = 255 - 128;
+  EXPECT_EQ(pixel(128, screen_y),
+            (std::array<unsigned char, 4>{0, 0, 255, 255}))
+      << "the center, in the brush";
+  EXPECT_EQ(pixel(128 + 20, screen_y),
+            (std::array<unsigned char, 4>{255, 0, 0, 255}))
+      << "on the radius, the pen";
+  EXPECT_EQ(pixel(128 + 22, screen_y)[3], 0) << "outside, nothing";
+}
+
+TEST(WebRasterizerTest, CircleHonorsCosmeticPenWidth)
+{
+  std::unique_ptr<odb::dbDatabase, void (*)(odb::dbDatabase*)> db(
+      odb::dbDatabase::create(), odb::dbDatabase::destroy);
+  TileGenerator gen(db.get(), /*sta=*/nullptr, /*logger=*/nullptr);
+  const odb::Rect dbu_tile(0, 0, 256, 256);
+  const TileFrame frame{
+      .origin_x = 0.0, .origin_y = 0.0, .scale = 1.0, .cull = dbu_tile};
+
+  WebPainter narrow(dbu_tile, 1.0);
+  narrow.setPen(web::Painter::kRed, /*cosmetic=*/true, /*width=*/1);
+  narrow.drawCircle(128, 128, 20);
+  WebPainter wide(dbu_tile, 1.0);
+  wide.setPen(web::Painter::kRed, /*cosmetic=*/true, /*width=*/4);
+  wide.drawCircle(128, 128, 20);
+
+  const int image_bytes = 256 * 256 * 4;
+  std::vector<unsigned char> narrow_image(image_bytes, 0);
+  std::vector<unsigned char> wide_image(image_bytes, 0);
+  gen.rasterizeWebPainterOps(narrow_image, narrow.ops(), frame);
+  gen.rasterizeWebPainterOps(wide_image, wide.ops(), frame);
+
+  const auto alpha_at
+      = [](const std::vector<unsigned char>& image, int x, int y) {
+          return image[(y * 256 + x) * 4 + 3];
+        };
+  const int screen_y = 255 - 128;
+  EXPECT_EQ(alpha_at(narrow_image, 128 + 21, screen_y), 0);
+  EXPECT_GT(alpha_at(wide_image, 128 + 21, screen_y), 0);
+  EXPECT_EQ(alpha_at(wide_image, 128, screen_y), 0) << "no brush, no fill";
+}
+
+// A radius far past the tile at deep zoom is bounded, not overflowed: the
+// circle covers the whole tile.
+TEST(WebRasterizerTest, AHugeCircleFillsTheTile)
+{
+  std::unique_ptr<odb::dbDatabase, void (*)(odb::dbDatabase*)> db(
+      odb::dbDatabase::create(), odb::dbDatabase::destroy);
+  TileGenerator gen(db.get(), /*sta=*/nullptr, /*logger=*/nullptr);
+  const odb::Rect dbu_tile(0, 0, 128, 128);
+  const TileFrame frame{
+      .origin_x = 0.0, .origin_y = 0.0, .scale = 2.0, .cull = dbu_tile};
+
+  WebPainter painter(dbu_tile, 2.0);
+  painter.setPen(web::Painter::kRed, /*cosmetic=*/true, /*width=*/1);
+  painter.setBrush(web::Painter::kBlue);
+  painter.drawCircle(64, 64, 2'000'000'000);
+  std::vector<unsigned char> image(256 * 256 * 4, 0);
+  gen.rasterizeWebPainterOps(image, painter.ops(), frame);
+
+  for (const auto& [x, y] : {std::pair{0, 0}, {255, 0}, {0, 255}, {255, 255}}) {
+    const auto* p = &image[(y * 256 + x) * 4];
+    EXPECT_EQ((std::array<unsigned char, 4>{p[0], p[1], p[2], p[3]}),
+              (std::array<unsigned char, 4>{0, 0, 255, 255}))
+        << x << "," << y;
+  }
 }
 
 //------------------------------------------------------------------------------

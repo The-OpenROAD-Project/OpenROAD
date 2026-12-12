@@ -153,6 +153,7 @@ cc_library(
     name = "core",
     srcs = [
         "src/bufferTreeDescriptor.cpp",
+        "src/clockTree.cpp",
         "src/colorGenerator.cpp",
         "src/dbDescriptors.cpp",
         "src/descriptor_registry.cpp",
@@ -169,9 +170,11 @@ cc_library(
         "src/staDescriptors.cpp",
     ],
     hdrs = [
+        "include/web/clockTree.h",
         "include/web/core.h",
         "include/web/descriptor_registry.h",
         "include/web/heatMap.h",
+        "include/web/timing_path_style.h",
         # The Qt gui's widgets build on these: its windows and views name
         # the descriptors, and its layout tabs take colours from the same
         # palette.  Private while this code and the gui shared a package;
@@ -220,6 +223,7 @@ cc_library(
     name = "web",
     srcs = [
         "src/asset_gzip.cpp",
+        "src/clock_tree_diagram.cpp",
         "src/clock_tree_report.cpp",
         "src/display_control_tree.cpp",
         "src/font_atlas.h",
@@ -240,6 +244,7 @@ cc_library(
         "src/search.cpp",
         "src/search.h",
         "src/tile_generator.cpp",
+        "src/timing_path_painter.cpp",
         "src/timing_report.cpp",
         "src/web.cpp",
         "src/web_chart.cpp",
@@ -265,12 +270,14 @@ cc_library(
         "src/renderer_controls.h",
         "src/script_view.h",
         "src/tile_generator.h",
+        "src/timing_path_painter.h",
         "src/timing_report.h",
         "src/web_chart.h",
         "src/web_painter.h",
         "src/web_viewer_hook.h",
         "src/request_handler.h",
         "src/report_html.h",
+        "src/clock_tree_diagram.h",
         "src/clock_tree_report.h",
         "src/hierarchy_report.h",
         "src/shape_collector.h",
