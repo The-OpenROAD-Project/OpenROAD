@@ -41,7 +41,7 @@ import { RulerManager } from './ruler.js';
 import { LabelManager } from './label-manager.js';
 import { SchematicWidget } from './schematic-widget.js';
 import { DrcWidget } from './drc-widget.js';
-import { TclCompleter } from './tcl-completer.js';
+import { setupTclInput } from './tcl-console-input.js';
 import { getCookie, setCookie, applyGLTheme, persistTheme } from './theme.js';
 import { serializeDisplayState, applyDisplayStateEntries } from './display-state.js';
 import { updateDocumentTitle } from './title.js';
@@ -986,7 +986,7 @@ function createTclConsole(container) {
         '<div class="tcl-output"></div>' +
         '<div class="tcl-input-row">' +
         '  <span class="tcl-prompt">%</span>' +
-        '  <input class="tcl-input" type="text" placeholder="Enter Tcl command..." spellcheck="false" autocomplete="off" autocapitalize="none" autocorrect="off"/>' +
+        '  <textarea class="tcl-input" rows="1" placeholder="Enter Tcl command... (Shift+Enter for a new line)" spellcheck="false" autocomplete="off" autocapitalize="none" autocorrect="off"></textarea>' +
         '</div>';
     container.element.appendChild(el);
 
@@ -1005,38 +1005,28 @@ function createTclConsole(container) {
     }
 
     const input = el.querySelector('.tcl-input');
-    const completer = new TclCompleter(input, app.websocketManager);
-
-    input.addEventListener('keydown', (e) => {
-        // Let completer handle first (Tab, arrow keys, Enter-when-popup-visible)
-        if (completer.handleKeyDown(e)) return;
-
-        if (e.key === 'Enter') {
-            const cmd = input.value.trim();
-            if (!cmd) return;
-            tclAppend(`>>> ${cmd}\n`, 'tcl-cmd');
-            completer.addToHistory(cmd);
-            input.value = '';
-            // Log output produced while the command runs streams in
-            // separately as {"type":"log",...} push messages (handled
-            // below in the onPush dispatch).  The eval response only
-            // carries the Tcl return value plus shutdown signaling.
-            app.websocketManager.request({ type: 'tcl_eval', cmd })
-                .then(data => {
-                    if (data.result) {
-                        tclAppend(data.result + '\n',
-                                  data.is_error ? 'tcl-error' : '');
-                    }
-                    if (data.action === 'shutdown') {
-                        handleServerShutdown();
-                    }
-                    if (!data.is_error && app.drcWidget) {
-                        app.drcWidget.refresh();
-                    }
-                })
-                .catch(err => tclAppend(`Error: ${err}\n`, 'tcl-error'));
-        }
+    const { fit } = setupTclInput(el, input, app.websocketManager, (cmd) => {
+        app.echoTcl(cmd);
+        // Log output produced while the command runs streams in
+        // separately as {"type":"log",...} push messages (handled
+        // below in the onPush dispatch).  The eval response only
+        // carries the Tcl return value plus shutdown signaling.
+        app.websocketManager.request({ type: 'tcl_eval', cmd })
+            .then(data => {
+                if (data.result) {
+                    tclAppend(data.result + '\n',
+                              data.is_error ? 'tcl-error' : '');
+                }
+                if (data.action === 'shutdown') {
+                    handleServerShutdown();
+                }
+                if (!data.is_error && app.drcWidget) {
+                    app.drcWidget.refresh();
+                }
+            })
+            .catch(err => tclAppend(`Error: ${err}\n`, 'tcl-error'));
     });
+    app.fitTclInput = fit;
 }
 
 // ─── Inspector Panel ────────────────────────────────────────────────────────
@@ -1383,6 +1373,10 @@ app.applyAppFont = function() {
     // Canvas widgets measure text themselves, so they need a re-render.
     if (app.chartsWidget) app.chartsWidget.render();
     if (app.clockTreeWidget) app.clockTreeWidget.render();
+    // The font sets the Tcl input's line height, so its height must refit.
+    if (app.fitTclInput) {
+        app.fitTclInput();
+    }
 };
 
 app.showArrowStepDialog = () => showArrowStepDialog(app);
@@ -1416,7 +1410,9 @@ app.applyAppFont();
 // Shared entry point for running a Tcl script from a custom menu item or
 // toolbar button: optionally echo the command to the console (like the Qt
 // GUI's -echo), run it, and surface the result/errors in the console.
-app.echoTcl = (cmd) => tclAppend(`>>> ${cmd}\n`, 'tcl-cmd');
+// Mark continuation lines so they don't read as results.
+app.echoTcl = (cmd) =>
+    tclAppend(`>>> ${cmd.replaceAll('\n', '\n... ')}\n`, 'tcl-cmd');
 app.runTclScript = (script, echo) => {
     if (!script) return Promise.resolve();
     if (echo) app.echoTcl(script);

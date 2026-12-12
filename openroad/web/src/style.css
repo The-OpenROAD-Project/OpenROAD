@@ -1869,13 +1869,15 @@ body.is-resizing-h * {
 }
 .tcl-input-row {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     background: var(--bg-input-deep);
     border-top: 1px solid var(--border);
     position: relative;
 }
 .tcl-prompt {
     color: var(--accent-text);
+    /* Same as .tcl-input, so '%' lines up with its first line. */
+    line-height: 1.4;
     padding: 6px 4px 6px 8px;
     user-select: none;
 }
@@ -1888,10 +1890,20 @@ body.is-resizing-h * {
     padding: 6px 8px 6px 0;
     font-family: var(--font-mono);
     font-size: var(--fs-13);
+    line-height: 1.4;
+    /* A textarea: grows with pasted lines (see fitInputHeight in
+     * tcl-console-input.js), then scrolls. border-box because the fit sets
+     * height from scrollHeight, which already includes the padding. */
+    box-sizing: border-box;
+    resize: none;
+    max-height: 30vh;
+    overflow-y: auto;
+    white-space: pre-wrap;
 }
 
 /* Tcl completion popup */
 .tcl-complete-popup {
+    box-sizing: border-box;
     position: absolute;
     bottom: 100%;
     left: 0;
