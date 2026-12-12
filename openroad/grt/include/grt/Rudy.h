@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstdint>
 #include <optional>
 #include <set>
 #include <utility>
@@ -93,29 +94,34 @@ class Rudy
       const std::vector<bool>& selected) const;
 
  private:
+  struct NetDeposit
+  {
+    odb::Rect rect;
+    int min_x = 0;
+    int max_x = -1;
+    int min_y = 0;
+    int max_y = -1;
+    float net_congestion = 0.0f;
+  };
+
   /**
    * \pre This function should be called after `setGridConfig`
    * */
   void makeGrid();
   void getResourceReductions();
   Tile& getEditableTile(int x, int y) { return grid_.at(x).at(y); }
-  void processNet(odb::dbNet* net);
-  void processIntersectionSignalNet(odb::Rect net_rect);
 
-  // Call `visit(x, y, demand)` for each tile the net's terminal bounding box
-  // covers, with the demand the net deposits there. The single definition of
-  // the deposit model; both the accumulated grid and the per-net query go
-  // through it.
-  template <typename Visitor>
-  void visitNetTiles(odb::Rect net_rect, Visitor&& visit) const
+  NetDeposit makeNetDeposit(odb::Rect net_rect) const
   {
-    if (net_rect.isInverted()) {
-      return;
+    NetDeposit dep;
+    if (net_rect.isInverted() || tile_size_ <= 0 || grid_.empty()
+        || grid_[0].empty()) {
+      return dep;
     }
     const auto hpwl = static_cast<float>(net_rect.dx() + net_rect.dy());
     if (hpwl == 0) {
       // All terminals on one point: no wire to route.
-      return;
+      return dep;
     }
     // A line net is one wire_width_ wide wire. Grow it up/right so a line on
     // a tile boundary goes to the tile above or to the right. hpwl must be
@@ -125,34 +131,87 @@ class Rudy
     // A line on the top/right die edge grows outside the grid; keep it inside.
     net_rect.moveDelta(std::min(0, grid_block_.xMax() - net_rect.xMax()),
                        std::min(0, grid_block_.yMax() - net_rect.yMax()));
-    const auto net_congestion = (hpwl * wire_width_) / net_rect.area();
-
+    const int nx = static_cast<int>(grid_.size());
+    const int ny = static_cast<int>(grid_[0].size());
+    dep.rect = net_rect;
+    dep.net_congestion = (hpwl * wire_width_) / net_rect.area();
     // The last column/row also covers the die remainder, so an index past it
     // belongs to it, as in Grid::getPositionOnGrid.
-    const int min_x_index
-        = std::clamp((net_rect.xMin() - grid_block_.xMin()) / tile_size_,
-                     0,
-                     tile_cnt_x_ - 1);
-    const int max_x_index = std::min(
-        tile_cnt_x_ - 1, (net_rect.xMax() - grid_block_.xMin()) / tile_size_);
-    const int min_y_index
-        = std::clamp((net_rect.yMin() - grid_block_.yMin()) / tile_size_,
-                     0,
-                     tile_cnt_y_ - 1);
-    const int max_y_index = std::min(
-        tile_cnt_y_ - 1, (net_rect.yMax() - grid_block_.yMin()) / tile_size_);
+    dep.min_x = std::clamp(
+        (net_rect.xMin() - grid_block_.xMin()) / tile_size_, 0, nx - 1);
+    dep.max_x
+        = std::min(nx - 1, (net_rect.xMax() - grid_block_.xMin()) / tile_size_);
+    dep.min_y = std::clamp(
+        (net_rect.yMin() - grid_block_.yMin()) / tile_size_, 0, ny - 1);
+    dep.max_y
+        = std::min(ny - 1, (net_rect.yMax() - grid_block_.yMin()) / tile_size_);
+    if (dep.min_x > dep.max_x || dep.min_y > dep.max_y) {
+      dep.max_x = -1;
+    }
+    return dep;
+  }
 
-    for (int x = min_x_index; x <= max_x_index; ++x) {
-      for (int y = min_y_index; y <= max_y_index; ++y) {
-        const auto tile_box = grid_[x][y].getRect();
-        if (!net_rect.intersects(tile_box)) {
-          continue;
+  // Call `visit(x, y, demand)` for each tile in x-range [x_lo, x_hi] covered
+  // by `dep`, with the demand the net deposits there. The single definition of
+  // the deposit model; both calculateRudy() and getNetDemandInTiles() go
+  // through it.
+  template <typename Visitor>
+  void visitNetTiles(const NetDeposit& dep,
+                     int x_lo,
+                     int x_hi,
+                     Visitor&& visit) const
+  {
+    if (dep.max_x < x_lo || dep.min_x > x_hi) {
+      return;
+    }
+    const int x0 = std::max(dep.min_x, x_lo);
+    const int x1 = std::min(dep.max_x, x_hi);
+    const float full_demand = dep.net_congestion * 100.0f;
+    auto visitPartial = [&](int x, int y, const odb::Rect& tb, int ix, int tw) {
+      const int iy = std::min(dep.rect.yMax(), tb.yMax())
+                     - std::max(dep.rect.yMin(), tb.yMin());
+      if (iy > 0) {
+        const int th = tb.yMax() - tb.yMin();
+        const float ratio = static_cast<float>(static_cast<int64_t>(ix) * iy)
+                            / static_cast<float>(static_cast<int64_t>(tw) * th);
+        visit(x, y, dep.net_congestion * ratio * 100);
+      }
+    };
+    for (int x = x0; x <= x1; ++x) {
+      const auto& col = grid_[x];
+      const odb::Rect xr = col[0].getRect();
+      const int ix = std::min(dep.rect.xMax(), xr.xMax())
+                     - std::max(dep.rect.xMin(), xr.xMin());
+      if (ix <= 0) {
+        continue;
+      }
+      const int tw = xr.xMax() - xr.xMin();
+      int y0 = dep.min_y;
+      int y1 = dep.max_y;
+      if (ix == tw) {
+        const odb::Rect r0 = col[y0].getRect();
+        if (dep.rect.yMin() > r0.yMin() || dep.rect.yMax() < r0.yMax()) {
+          visitPartial(x, y0, r0, ix, tw);
+          ++y0;
         }
-        const odb::Rect intersect = net_rect.intersect(tile_box);
-        const auto tile_area = static_cast<float>(tile_box.area());
-        const auto tile_net_box_ratio
-            = static_cast<float>(intersect.area()) / tile_area;
-        visit(x, y, net_congestion * tile_net_box_ratio * 100);
+        const int y_tail = y1;
+        const odb::Rect r1 = y1 >= y0 ? col[y1].getRect() : odb::Rect();
+        const bool tail_partial
+            = y1 >= y0
+              && (dep.rect.yMin() > r1.yMin() || dep.rect.yMax() < r1.yMax());
+        if (tail_partial) {
+          --y1;
+        }
+        for (int y = y0; y <= y1; ++y) {
+          visit(x, y, full_demand);
+        }
+        if (tail_partial) {
+          visitPartial(x, y_tail, r1, ix, tw);
+        }
+      } else {
+        for (int y = y0; y <= y1; ++y) {
+          visitPartial(x, y, col[y].getRect(), ix, tw);
+        }
       }
     }
   }

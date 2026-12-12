@@ -9,6 +9,7 @@
 #include <optional>
 #include <set>
 #include <utility>
+#include <vector>
 
 #include "grt/GRoute.h"
 #include "grt/GlobalRouter.h"
@@ -119,48 +120,77 @@ void Rudy::calculateRudy(std::optional<odb::PtrSet<odb::dbNet>*> selection)
   }
 
   getResourceReductions();
+  if (grid_.empty() || grid_[0].empty() || tile_size_ <= 0) {
+    return;
+  }
 
+  std::vector<odb::dbNet*> nets;
+  auto pushNet = [&](odb::dbNet* net) {
+    if (!net->getSigType().isSupply()) {
+      nets.push_back(net);
+    }
+  };
   if (selection.has_value()) {
-    for (auto net : *selection.value()) {
-      processNet(net);
+    nets.reserve(selection.value()->size());
+    for (odb::dbNet* net : *selection.value()) {
+      pushNet(net);
     }
   } else {
-    for (auto net : block_->getNets()) {
-      processNet(net);
+    auto block_nets = block_->getNets();
+    nets.reserve(block_nets.size());
+    for (odb::dbNet* net : block_nets) {
+      pushNet(net);
     }
   }
-}
 
-void Rudy::processNet(odb::dbNet* net)
-{
+  const int num_nets = static_cast<int>(nets.size());
+  const int nx = static_cast<int>(grid_.size());
+  const int threads = grouter_ ? std::max(1, grouter_->getNumThreads()) : 1;
+
   // refer: https://ieeexplore.ieee.org/document/4211973
-  if (!net->getSigType().isSupply()) {
-    const auto net_rect = net->getTermBBox();
-    processIntersectionSignalNet(net_rect);
+  std::vector<NetDeposit> deposits(num_nets);
+#pragma omp parallel for num_threads( \
+        threads) if (threads > 1 && num_nets >= 256) schedule(static, 64)
+  for (int i = 0; i < num_nets; ++i) {
+    deposits[i] = makeNetDeposit(nets[i]->getTermBBox());
   }
-}
 
-void Rudy::processIntersectionSignalNet(const odb::Rect net_rect)
-{
-  visitNetTiles(net_rect, [this](int x, int y, float demand) {
-    getEditableTile(x, y).addDemand(demand);
-  });
+  // Partition x-columns into disjoint chunks; each chunk iterates nets in
+  // original order so tile floating-point sums are bit-identical across
+  // thread counts.
+  const int nt = std::min(threads, nx);
+  const int num_chunks = nt > 1 ? std::min(nx, nt * 4) : 1;
+#pragma omp parallel for num_threads(nt) if (nt > 1 && num_nets >= 256) \
+    schedule(static, 1)
+  for (int c = 0; c < num_chunks; ++c) {
+    const int x_lo = (nx * c) / num_chunks;
+    const int x_hi = (nx * (c + 1)) / num_chunks - 1;
+    for (const NetDeposit& dep : deposits) {
+      visitNetTiles(dep, x_lo, x_hi, [this](int x, int y, float demand) {
+        grid_[x][y].addDemand(demand);
+      });
+    }
+  }
 }
 
 std::vector<std::pair<odb::dbNet*, float>> Rudy::getNetDemandInTiles(
     const std::vector<bool>& selected) const
 {
   std::vector<std::pair<odb::dbNet*, float>> net_demand;
-  if (tile_cnt_y_ == 0) {
+  if (tile_cnt_y_ == 0 || grid_.empty()) {
     return net_demand;
   }
 
+  const int max_x = static_cast<int>(grid_.size()) - 1;
   for (odb::dbNet* net : block_->getNets()) {
     if (net->getSigType().isSupply()) {
       continue;
     }
     float demand = 0;
-    visitNetTiles(net->getTermBBox(),
+    const NetDeposit dep = makeNetDeposit(net->getTermBBox());
+    visitNetTiles(dep,
+                  0,
+                  max_x,
                   [&selected, &demand, this](int x, int y, float tile_demand) {
                     const size_t index
                         = static_cast<size_t>(x) * tile_cnt_y_ + y;
