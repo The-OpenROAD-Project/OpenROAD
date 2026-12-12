@@ -164,8 +164,15 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   // Reject a source the design cannot estimate from, before any state
   // changes, so a caught error leaves the parasitics as they were.
   void checkParasiticsSrc(ParasiticsSrc src);
-  // read_spef annotated the parasitics; designParasiticsSrc leaves them.
-  void spefRead() { spef_read_ = true; }
+  // read_spef annotated the parasitics; designParasiticsSrc and incremental
+  // parasitics updates leave them.
+  void spefRead()
+  {
+    spef_read_ = true;
+    parasitics_src_ = ParasiticsSrc::kNone;
+    parasitics_invalid_.clear();
+    observer_estimated_nets_.clear();
+  }
   // Where the parasitics came from: spef, placement, global_routing or none.
   const char* parasiticsSource() const;
   void estimateWireParasitics(sta::SpefWriter* spef_writer = nullptr);
