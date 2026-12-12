@@ -161,12 +161,11 @@ class TemplateCacheBuilder
 
 bool isSupportedCellRole(const sta::TimingRole* role)
 {
-  return role != nullptr
-         && (role == sta::TimingRole::combinational()
-             || role == sta::TimingRole::tristateEnable()
-             || role == sta::TimingRole::tristateDisable()
-             || role == sta::TimingRole::regClkToQ()
-             || role == sta::TimingRole::regSetClr());
+  return role == sta::TimingRole::combinational()
+         || role == sta::TimingRole::tristateEnable()
+         || role == sta::TimingRole::tristateDisable()
+         || role == sta::TimingRole::regClkToQ()
+         || role == sta::TimingRole::regSetClr();
 }
 
 const sta::TimingArc* findCandidateTimingArc(const sta::LibertyCell* cand_cell,
@@ -175,14 +174,8 @@ const sta::TimingArc* findCandidateTimingArc(const sta::LibertyCell* cand_cell,
                                              const sta::RiseFall* from_rf,
                                              const sta::RiseFall* to_rf)
 {
-  if (cand_cell == nullptr || orig_set == nullptr || orig_arc == nullptr) {
-    return nullptr;
-  }
   const sta::LibertyPort* orig_from = orig_arc->from();
   const sta::LibertyPort* orig_to = orig_arc->to();
-  if (orig_from == nullptr || orig_to == nullptr) {
-    return nullptr;
-  }
   if (orig_from->libertyCell() == cand_cell) {
     return orig_arc;
   }
@@ -289,26 +282,20 @@ float effectiveCandidateMaxCap(const sta::LibertyPort* base_port,
       }
     }
   }
-  if (scene->sdc() != nullptr) {
-    float sdc_cap = 0.0f;
-    bool sdc_exists = false;
-    if (pin != nullptr) {
-      scene->sdc()->capacitanceLimit(
-          const_cast<sta::Pin*>(pin), min_max, sdc_cap, sdc_exists);
-      if (sdc_exists && sdc_cap > 0.0f) {
-        limit = std::min(limit, sdc_cap);
-        found = true;
-      }
-    }
-    if (top_cell != nullptr) {
-      sdc_exists = false;
-      scene->sdc()->capacitanceLimit(
-          const_cast<sta::Cell*>(top_cell), min_max, sdc_cap, sdc_exists);
-      if (sdc_exists && sdc_cap > 0.0f) {
-        limit = std::min(limit, sdc_cap);
-        found = true;
-      }
-    }
+  float sdc_cap = 0.0f;
+  bool sdc_exists = false;
+  scene->sdc()->capacitanceLimit(
+      const_cast<sta::Pin*>(pin), min_max, sdc_cap, sdc_exists);
+  if (sdc_exists && sdc_cap > 0.0f) {
+    limit = std::min(limit, sdc_cap);
+    found = true;
+  }
+  sdc_exists = false;
+  scene->sdc()->capacitanceLimit(
+      const_cast<sta::Cell*>(top_cell), min_max, sdc_cap, sdc_exists);
+  if (sdc_exists && sdc_cap > 0.0f) {
+    limit = std::min(limit, sdc_cap);
+    found = true;
   }
   return found ? limit : 0.0f;
 }
@@ -401,9 +388,6 @@ void extractVertexPinAndLimitData(
   for (int32_t idx = 0; idx < out.num_vertices; ++idx) {
     sta::Vertex* v = vertex_to_sta[idx];
     const sta::Pin* pin = v->pin();
-    if (pin == nullptr) {
-      continue;
-    }
     if (const sta::LibertyPort* base_port = network->libertyPort(pin)) {
       float max_slew = 0.0f;
       bool exists = false;
@@ -443,8 +427,7 @@ void extractVertexPinAndLimitData(
           }
         }
       }
-    } else if (network->isTopLevelPort(pin) && !v->isDriver(network)
-               && scene->sdc() != nullptr) {
+    } else if (network->isTopLevelPort(pin) && !v->isDriver(network)) {
       const sta::Port* port = network->port(pin);
       out.vertex_pin_cap_r[idx]
           = scene->sdc()->portExtCap(port, sta::RiseFall::rise(), min_max);
@@ -541,11 +524,10 @@ void extractVerticesAndSeeds(
   for (int32_t idx = 0; idx < out.num_vertices; ++idx) {
     sta::Vertex* v = vertex_to_sta[idx];
     const sta::Pin* pin = v->pin();
-    const bool is_clk
-        = (pin != nullptr && sta->isClock(pin, mode)) || v->isRegClk();
-    const bool is_root = !v->hasFanin() || v->isRoot()
-                         || (pin != nullptr && network->isTopLevelPort(pin)
-                             && v->isDriver(network));
+    const bool is_clk = sta->isClock(pin, mode) || v->isRegClk();
+    const bool is_root
+        = !v->hasFanin() || v->isRoot()
+          || (network->isTopLevelPort(pin) && v->isDriver(network));
     if (!is_clk && !is_root) {
       continue;
     }
@@ -624,8 +606,7 @@ void extractNetsAndDriverChecks(
   for (int32_t v_idx = 0; v_idx < out.num_vertices; ++v_idx) {
     sta::Vertex* v = vertex_to_sta[v_idx];
     const sta::Pin* pin = v->pin();
-    if (pin == nullptr || !v->isDriver(network)
-        || drvr_pin_to_net.contains(pin)) {
+    if (!v->isDriver(network) || drvr_pin_to_net.contains(pin)) {
       continue;
     }
     const int32_t net_idx = out.num_nets++;
@@ -745,15 +726,10 @@ void extractCellArcsForEdge(
     return;
   }
   const sta::TimingArcSet* arc_set = edge->timingArcSet();
-  if (arc_set == nullptr) {
-    return;
-  }
   int32_t out_net = -1;
-  if (to_v->pin() != nullptr) {
-    const auto net_it = drvr_pin_to_net.find(to_v->pin());
-    if (net_it != drvr_pin_to_net.end()) {
-      out_net = net_it->second;
-    }
+  const auto net_it = drvr_pin_to_net.find(to_v->pin());
+  if (net_it != drvr_pin_to_net.end()) {
+    out_net = net_it->second;
   }
   const int32_t to_sidx = out.vertex_sizable_inst[to_idx];
 
@@ -767,7 +743,7 @@ void extractCellArcsForEdge(
       continue;
     }
     bool annotated = graph->arcDelayAnnotated(edge, arc, ap_idx);
-    if (!annotated && edge->delayAnnotated() && scene->sdc() != nullptr) {
+    if (!annotated && edge->delayAnnotated()) {
       float sdc_d = 0.0f;
       bool exists = false;
       scene->sdc()->annotatedDelay(
@@ -930,8 +906,7 @@ void buildEdgesAndTransposedCsrs(
   const sta::Mode* mode = scene->mode();
   const sta::SearchPred1 pred(sta);
   const sta::DcalcAPIndex ap_idx = scene->dcalcAnalysisPtIndex(min_max);
-  const sta::Pvt* pvt
-      = scene->sdc() ? scene->sdc()->operatingConditions(min_max) : nullptr;
+  const sta::Pvt* pvt = scene->sdc()->operatingConditions(min_max);
   const sta::SceneSeq scenes = {const_cast<sta::Scene*>(scene)};
 
   TemplateCacheBuilder tpl_builder(scene, min_max);
@@ -1020,11 +995,9 @@ void buildEdgesAndTransposedCsrs(
 float findMinClockPeriod(const sta::Scene* scene)
 {
   float min_period = kPdTimerInf;
-  if (scene->sdc() != nullptr) {
-    for (const sta::Clock* clk : scene->sdc()->clocks()) {
-      if (clk != nullptr && clk->period() > 0.0f) {
-        min_period = std::min(min_period, clk->period());
-      }
+  for (const sta::Clock* clk : scene->sdc()->clocks()) {
+    if (clk->period() > 0.0f) {
+      min_period = std::min(min_period, clk->period());
     }
   }
   return (min_period < kPdValidThreshold) ? min_period : 1.0e-9f;
@@ -1038,29 +1011,22 @@ PrimalDualBuildResult buildPrimalDualGraph(Resizer& resizer,
   PrimalDualBuildResult result;
   sta::dbSta* sta = resizer.sta();
   sta::dbNetwork* db_network = resizer.dbNetwork();
-  if (sta == nullptr || db_network == nullptr) {
-    return result;
-  }
   sta->updateTiming(false);
   sta->findRequireds();
 
-  const sta::Scene* eff_scene = (scene != nullptr) ? scene : sta->cmdScene();
-  if (eff_scene == nullptr) {
-    return result;
-  }
   const sta::MinMax* min_max = sta::MinMax::max();
-  result.graph.clock_period_sec = findMinClockPeriod(eff_scene);
+  result.graph.clock_period_sec = findMinClockPeriod(scene);
 
   std::unordered_map<const sta::Instance*, int32_t> inst_to_sidx;
   collectSizableInstances(
-      resizer, sta, db_network, eff_scene->mode(), result, inst_to_sidx);
+      resizer, sta, db_network, scene->mode(), result, inst_to_sidx);
 
   std::vector<sta::Vertex*> vertex_to_sta;
   std::unordered_map<const sta::Vertex*, int32_t> vertex_to_idx;
   std::vector<int32_t> vertex_level;
   std::vector<uint8_t> is_seeded_vertex;
   extractVerticesAndSeeds(sta,
-                          eff_scene,
+                          scene,
                           min_max,
                           inst_to_sidx,
                           result.sizable_cands,
@@ -1075,7 +1041,7 @@ PrimalDualBuildResult buildPrimalDualGraph(Resizer& resizer,
       result.graph.num_sizable);
   std::vector<std::vector<int32_t>> inst_drvs(result.graph.num_sizable);
   extractNetsAndDriverChecks(sta,
-                             eff_scene,
+                             scene,
                              min_max,
                              vertex_to_sta,
                              vertex_to_idx,
@@ -1086,7 +1052,7 @@ PrimalDualBuildResult buildPrimalDualGraph(Resizer& resizer,
                              inst_drvs);
 
   buildEdgesAndTransposedCsrs(sta,
-                              eff_scene,
+                              scene,
                               min_max,
                               vertex_to_sta,
                               vertex_to_idx,
