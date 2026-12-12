@@ -32,17 +32,6 @@ double baseEps(const Stack& stack)
                                      : stack.dielectrics().front().eps;
 }
 
-template <int D>
-bool overlaps(const AlignedBox<D>& a, const AlignedBox<D>& b)
-{
-  for (int k = 0; k < D; k++) {
-    if (!(a.lo[k] < b.hi[k] && b.lo[k] < a.hi[k])) {
-      return false;
-    }
-  }
-  return true;
-}
-
 // Whether part of `box`, of positive volume, lies outside every hole from
 // `first` on.
 template <int D>
@@ -52,7 +41,7 @@ bool anyLeft(const AlignedBox<D>& box,
 {
   for (size_t i = first; i < holes.size(); i++) {
     const AlignedBox<D>& hole = *holes[i];
-    if (!overlaps(box, hole)) {
+    if (!box.overlapsOpen(hole)) {
       continue;
     }
     // Split off the slabs of `box` outside the hole, one axis at a time, and
@@ -87,9 +76,7 @@ double smallestDimension(const std::vector<AlignedBox<D>>& boxes)
 {
   double d = std::numeric_limits<double>::max();
   for (const AlignedBox<D>& b : boxes) {
-    for (int k = 0; k < D; k++) {
-      d = std::min(d, b.hi[k] - b.lo[k]);
-    }
+    d = std::min(d, b.minExtent());
   }
   return d;
 }
@@ -104,24 +91,32 @@ std::unique_ptr<Dielectric<D>> uniformDielectric(const double eps_r)
       eps_r, std::vector<Stack::PlanarInterface>{}, std::vector<Shell<D>>{});
 }
 
-// The dielectric of a stack around conductor boxes (rectangles, in 2D). A
-// box on a conductor layer (its z extent equals the layer's) gets the
-// layer's conformal dielectrics, each the box grown by the summed side
+// Conformal shells, with the names of their materials (indexed by
+// Shell::material).
+template <int D>
+struct StackShells
+{
+  std::vector<Shell<D>> shells;
+  std::vector<std::string> material_names;
+};
+
+// The conformal shells of a stack around conductor boxes (rectangles, in
+// 2D). A box on a conductor layer (its z extent equals the layer's) gets
+// the layer's conformal dielectrics, each the box grown by the summed side
 // thicknesses so far along every horizontal axis and by the summed top
 // thicknesses along z. The boxes of one net on one layer form a group (see
 // Shell).
 template <int D>
-std::unique_ptr<Dielectric<D>> stackDielectric(
-    const std::vector<AlignedBox<D>>& boxes,
-    const std::function<int(int)>& box_net,
-    const SpatialIndex<D>& box_index,
-    const Stack& stack)
+StackShells<D> stackShells(const std::vector<AlignedBox<D>>& boxes,
+                           const std::function<int(int)>& box_net,
+                           const Stack& stack)
 {
   constexpr int kZ = D - 1;
   std::map<std::string, int> materials;
   std::map<std::pair<int, int>, int> groups;
-  std::vector<std::string> material_names;
-  std::vector<Shell<D>> shells;
+  StackShells<D> result;
+  std::vector<std::string>& material_names = result.material_names;
+  std::vector<Shell<D>>& shells = result.shells;
   for (int b = 0; b < static_cast<int>(boxes.size()); b++) {
     const AlignedBox<D>& box = boxes[b];
     for (int layer = 0; layer < static_cast<int>(stack.conductors().size());
@@ -145,11 +140,7 @@ std::unique_ptr<Dielectric<D>> stackDielectric(
         }
         side += cf.side_thickness;
         top += cf.top_thickness;
-        AlignedBox<D> outer = box;
-        for (int k = 0; k < kZ; k++) {
-          outer.lo[k] -= side;
-          outer.hi[k] += side;
-        }
+        AlignedBox<D> outer = box.grownLaterally(side);
         outer.hi[kZ] += top;
         const auto [it, added] = materials.try_emplace(
             cf.name, static_cast<int>(material_names.size()));
@@ -162,17 +153,22 @@ std::unique_ptr<Dielectric<D>> stackDielectric(
       break;
     }
   }
+  return result;
+}
 
-  auto dielectric = std::make_unique<Dielectric<D>>(
-      baseEps(stack), stack.planarInterfaces(), std::move(shells));
-
-  // Outside a group, shells of different conformal dielectrics may not
-  // overlap, except where a conductor cuts into them. A shell's region is
-  // its outer box minus the shallower shells of its group. Pairs are checked
-  // in index order, so the error names the same pair however the indexes
-  // visit them.
-  const std::vector<Shell<D>>& all = dielectric->shells();
-  const SpatialIndex<D>& shell_index = dielectric->shellIndex();
+// Outside a group, shells of different conformal dielectrics may not
+// overlap, except where a conductor cuts into them. A shell's region is
+// its outer box minus the shallower shells of its group. Pairs are checked
+// in index order, so the error names the same pair however the indexes
+// visit them.
+template <int D>
+void checkShellOverlaps(const Dielectric<D>& dielectric,
+                        const std::vector<AlignedBox<D>>& boxes,
+                        const SpatialIndex<D>& box_index,
+                        const std::vector<std::string>& material_names)
+{
+  const std::vector<Shell<D>>& all = dielectric.shells();
+  const SpatialIndex<D>& shell_index = dielectric.shellIndex();
   std::vector<int> candidates;
   for (size_t i = 0; i < all.size(); i++) {
     candidates.clear();
@@ -186,25 +182,21 @@ std::unique_ptr<Dielectric<D>> stackDielectric(
       const Shell<D>& a = all[i];
       const Shell<D>& s = all[j];
       if (a.material == s.material || a.group == s.group
-          || !overlaps(a.outer, s.outer)) {
+          || !a.outer.overlapsOpen(s.outer)) {
         continue;
       }
-      AlignedBox<D> both;
-      for (int k = 0; k < D; k++) {
-        both.lo[k] = std::max(a.outer.lo[k], s.outer.lo[k]);
-        both.hi[k] = std::min(a.outer.hi[k], s.outer.hi[k]);
-      }
+      const AlignedBox<D> both = a.outer.intersection(s.outer);
       std::vector<const AlignedBox<D>*> holes;
       shell_index.forEachOverlapping(both, [&](const int k) {
         const Shell<D>& t = all[k];
         const bool shallower = (t.group == a.group && t.depth < a.depth)
                                || (t.group == s.group && t.depth < s.depth);
-        if (shallower && overlaps(both, t.outer)) {
+        if (shallower && both.overlapsOpen(t.outer)) {
           holes.push_back(&t.outer);
         }
       });
       box_index.forEachOverlapping(both, [&](const int k) {
-        if (overlaps(both, boxes[k])) {
+        if (both.overlapsOpen(boxes[k])) {
           holes.push_back(&boxes[k]);
         }
       });
@@ -215,6 +207,20 @@ std::unique_ptr<Dielectric<D>> stackDielectric(
       }
     }
   }
+}
+
+// The dielectric of a stack around conductor boxes (see stackShells).
+template <int D>
+std::unique_ptr<Dielectric<D>> stackDielectric(
+    const std::vector<AlignedBox<D>>& boxes,
+    const std::function<int(int)>& box_net,
+    const SpatialIndex<D>& box_index,
+    const Stack& stack)
+{
+  StackShells<D> shells = stackShells(boxes, box_net, stack);
+  auto dielectric = std::make_unique<Dielectric<D>>(
+      baseEps(stack), stack.planarInterfaces(), std::move(shells.shells));
+  checkShellOverlaps(*dielectric, boxes, box_index, shells.material_names);
   return dielectric;
 }
 
@@ -235,7 +241,7 @@ void checkNoOverlap(const Geometry2D& geometry, const SpatialIndex<2>& index)
     for (const int j : candidates) {
       const int a = geometry.rectNet(static_cast<int>(i));
       const int b = geometry.rectNet(j);
-      if (a != b && overlaps(rects[i], rects[j])) {
+      if (a != b && rects[i].overlapsOpen(rects[j])) {
         throw std::invalid_argument("fsv: rectangles of nets "
                                     + geometry.netName(a) + " and "
                                     + geometry.netName(b) + " overlap");

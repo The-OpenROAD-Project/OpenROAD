@@ -55,84 +55,102 @@ bool equalExcept(const AlignedBox<D>& a, const AlignedBox<D>& b, const int k)
   return true;
 }
 
-template <int D>
-bool contains(const AlignedBox<D>& outer, const AlignedBox<D>& inner)
+// Faces of shells near `box`, closer than `limit`, as distances from it.
+struct ShellFaces
 {
-  for (int k = 0; k < D; k++) {
-    if (inner.lo[k] < outer.lo[k] || inner.hi[k] > outer.hi[k]) {
-      return false;
-    }
-  }
-  return true;
-}
+  // Ascending.
+  std::vector<double> distances;
+  // The nearest outer face of the shells wrapping this box: those around
+  // the master's boxes merged into it. Another master box's shell nearby
+  // (a via sitting in a wire's shell, a parallel finger) does not count.
+  double own = std::numeric_limits<double>::infinity();
+};
 
-// The offset by which one master box grows: a fraction of its smallest
-// dimension, at most half the gap to the nearest other conductor or the
-// ground plane.
 template <int D>
-double boxOffset(const AlignedBox<D>& box,
-                 const std::vector<AlignedBox<D>>& boxes,
-                 const std::function<int(int)>& box_net,
-                 const Dielectric<D>& dielectric,
-                 const int master,
-                 const double offset_frac,
-                 const SurfacePlacement placement,
-                 bool& inside)
+ShellFaces nearbyShellFaces(const AlignedBox<D>& box,
+                            const std::vector<AlignedBox<D>>& boxes,
+                            const std::function<int(int)>& box_net,
+                            const Dielectric<D>& dielectric,
+                            const int master,
+                            const double limit)
 {
-  double gap = box.lo[D - 1];
-  for (int b = 0; b < static_cast<int>(boxes.size()); b++) {
-    if (box_net(b) != master) {
-      gap = std::min(gap, linfGap(box, boxes[b]));
-    }
-  }
-  if (gap <= 0) {
-    throw std::invalid_argument("fsv: another conductor touches the master");
-  }
-  double min_dim = std::numeric_limits<double>::max();
-  for (int k = 0; k < D; k++) {
-    min_dim = std::min(min_dim, box.hi[k] - box.lo[k]);
-  }
-  const double limit = 0.5 * gap;
-  double offset = std::min(limit, offset_frac * min_dim);
-  // Keep the surface clear of every shell face parallel to it nearby, so
-  // that first hops near it never meet two interfaces at once (their
-  // weight grows as the cube shrinks). Each face is an offset to avoid by a
-  // clearance of a quarter of the offset. If the offset is too close to one,
-  // move it to the nearest point clear of them all within (0, limit], or
-  // into the middle of the widest gap between them.
-  std::vector<double> faces;
-  // The nearest outer face of the shells wrapping this box: those around the
-  // master's boxes merged into it. Another master box's shell nearby (a via
-  // sitting in a wire's shell, a parallel finger) does not move it.
-  double own_face = std::numeric_limits<double>::infinity();
+  ShellFaces faces;
   for (const Shell<D>& shell : dielectric.shells()) {
-    if (linfGap(box, shell.outer) >= limit) {
+    if (box.linfGap(shell.outer) >= limit) {
       continue;
     }
     const bool own
-        = box_net(shell.box) == master && contains(box, boxes[shell.box]);
+        = box_net(shell.box) == master && box.contains(boxes[shell.box]);
     for (int k = 0; k < D; k++) {
       for (const double c : {shell.outer.lo[k], shell.outer.hi[k]}) {
         for (const double d : {box.lo[k] - c, c - box.hi[k]}) {
           if (d > 0 && d < limit) {
-            faces.push_back(d);
+            faces.distances.push_back(d);
             if (own) {
-              own_face = std::min(own_face, d);
+              faces.own = std::min(faces.own, d);
             }
           }
         }
       }
     }
   }
-  std::ranges::sort(faces);
-  const double inside_offset = kInsideFraction * own_face;
-  if (placement == SurfacePlacement::kInsideShells && std::isfinite(own_face)
+  std::ranges::sort(faces.distances);
+  return faces;
+}
+
+// The offset by which one master box grows, and whether it lies inside the
+// box's own shells.
+struct BoxOffset
+{
+  double offset;
+  bool inside;
+};
+
+// The offset is a fraction of the box's smallest dimension, at most half
+// the gap to the nearest other conductor or the ground plane. Around
+// shells it is kept clear of their faces (clearOfFaces), or placed inside
+// the box's own shells when `placement` asks and they leave room.
+template <int D>
+BoxOffset boxOffset(const AlignedBox<D>& box,
+                    const std::vector<AlignedBox<D>>& boxes,
+                    const std::function<int(int)>& box_net,
+                    const Dielectric<D>& dielectric,
+                    const int master,
+                    const double offset_frac,
+                    const SurfacePlacement placement)
+{
+  double gap = box.lo[D - 1];
+  for (int b = 0; b < static_cast<int>(boxes.size()); b++) {
+    if (box_net(b) != master) {
+      gap = std::min(gap, box.linfGap(boxes[b]));
+    }
+  }
+  if (gap <= 0) {
+    throw std::invalid_argument("fsv: another conductor touches the master");
+  }
+  const double limit = 0.5 * gap;
+  const double offset = std::min(limit, offset_frac * box.minExtent());
+  const ShellFaces faces
+      = nearbyShellFaces(box, boxes, box_net, dielectric, master, limit);
+  const double inside_offset = kInsideFraction * faces.own;
+  if (placement == SurfacePlacement::kInsideShells && std::isfinite(faces.own)
       && inside_offset >= kMinInsideShare * offset) {
     // The first cube reaches twice the offset from the box, so it stays
     // short of the face.
-    inside = true;
-    return std::min(offset, inside_offset);
+    return {.offset = std::min(offset, inside_offset), .inside = true};
   }
+  return {
+      .offset = clearOfFaces(offset, faces.distances, limit),
+      .inside = false,
+  };
+}
+
+}  // namespace
+
+double clearOfFaces(double offset,
+                    const std::vector<double>& faces,
+                    const double limit)
+{
   // Moving the offset changes its clearance, so repeat until it holds.
   for (int attempt = 0; attempt < 4; attempt++) {
     const double clearance = 0.25 * offset;
@@ -167,11 +185,8 @@ double boxOffset(const AlignedBox<D>& box,
     }
     offset = std::isfinite(best_move) ? best : widest_mid;
   }
-
   return offset;
 }
-
-}  // namespace
 
 template <int D>
 std::vector<AlignedBox<D>> mergeBoxes(std::vector<AlignedBox<D>> boxes)
@@ -214,7 +229,7 @@ std::vector<AlignedBox<D>> mergeBoxes(std::vector<AlignedBox<D>> boxes)
     for (size_t i = 0; i < boxes.size(); i++) {
       bool inside = false;
       for (size_t j = 0; j < boxes.size() && !inside; j++) {
-        inside = j != i && contains(boxes[j], boxes[i]);
+        inside = j != i && boxes[j].contains(boxes[i]);
       }
       if (!inside) {
         kept.push_back(boxes[i]);
@@ -348,20 +363,11 @@ GaussianSurface<D> makeGaussianSurface(const std::vector<AlignedBox<D>>& boxes,
   std::vector<double> offsets;
   bool inside_shells = false;
   for (const AlignedBox<D>& box : mergeBoxes(std::move(own))) {
-    const double offset = boxOffset(box,
-                                    boxes,
-                                    box_net,
-                                    dielectric,
-                                    master,
-                                    offset_frac,
-                                    placement,
-                                    inside_shells);
-    offsets.push_back(offset);
-    AlignedBox<D>& g = grown.emplace_back();
-    for (int k = 0; k < D; k++) {
-      g.lo[k] = box.lo[k] - offset;
-      g.hi[k] = box.hi[k] + offset;
-    }
+    const BoxOffset b = boxOffset(
+        box, boxes, box_net, dielectric, master, offset_frac, placement);
+    inside_shells = inside_shells || b.inside;
+    offsets.push_back(b.offset);
+    grown.push_back(box.grown(b.offset));
   }
   if (grown.empty()) {
     throw std::invalid_argument("fsv: master net has no boxes");
