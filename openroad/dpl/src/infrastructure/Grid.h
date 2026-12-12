@@ -76,7 +76,7 @@ class PixelPt
 class Grid
 {
  public:
-  void init(utl::Logger* logger) { logger_ = logger; }
+  explicit Grid(utl::Logger* logger) : logger_(logger) {}
   void setCore(const odb::Rect& core) { core_ = core; }
   void initGrid(odb::dbDatabase* db,
                 odb::dbBlock* block,
