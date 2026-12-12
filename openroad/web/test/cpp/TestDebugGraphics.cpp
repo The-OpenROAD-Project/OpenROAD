@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <random>
 #include <string>
 #include <thread>
 #include <utility>
@@ -224,6 +225,56 @@ TEST(SessionRegistryTest, WaitForClientCanBeInterrupted)
   const auto elapsed = std::chrono::steady_clock::now() - t0;
   EXPECT_FALSE(got_client);
   EXPECT_LT(elapsed, std::chrono::seconds(5));
+}
+
+// An interrupt can land between the waiter's predicate check and its wait; a
+// notify that skips the registry's mutex is lost there, and the wait runs to
+// its timeout.  The random delay sweeps the interrupt across that window.
+TEST(SessionRegistryTest, InterruptIsNeverLost)
+{
+  constexpr int kIterations = 1000;
+  constexpr int kStop = -1;
+  SessionRegistry registry;
+  std::atomic<bool> interrupted{false};
+  std::atomic<int> go{0};
+  std::atomic<int> done{0};
+  std::atomic<int> stalls{0};
+
+  std::thread waiter([&]() {
+    for (int i = 1;; ++i) {
+      int turn = 0;
+      while ((turn = go.load()) != i && turn != kStop) {
+      }
+      if (turn == kStop) {
+        return;
+      }
+      const auto start = std::chrono::steady_clock::now();
+      registry.waitForClient(/*timeout_seconds=*/1,
+                             [&]() { return interrupted.load(); });
+      if (std::chrono::steady_clock::now() - start >= std::chrono::seconds(1)) {
+        ++stalls;
+      }
+      done.store(i);
+    }
+  });
+
+  std::mt19937 rng(1);
+  std::uniform_int_distribution<int> delay_ns(0, 2000);
+  for (int i = 1; i <= kIterations && stalls.load() == 0; ++i) {
+    interrupted.store(false);
+    go.store(i);
+    const auto until = std::chrono::steady_clock::now()
+                       + std::chrono::nanoseconds(delay_ns(rng));
+    while (std::chrono::steady_clock::now() < until) {
+    }
+    interrupted.store(true);
+    registry.notifyClientWaiters();
+    while (done.load() != i) {
+    }
+  }
+  go.store(kStop);
+  waiter.join();
+  EXPECT_EQ(stalls.load(), 0);
 }
 
 TEST(WebViewerHookTest, PauseUnblocksOnContinue)

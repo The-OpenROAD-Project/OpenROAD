@@ -568,6 +568,7 @@ cc_test(
         "//openroad/utl",
         "//openroad/web",
         "@boost.asio",
+        "@boost.beast",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
