@@ -28,6 +28,7 @@ TESTS = [
     "buffer_varying_lengths_asap7",
     "buffer_varying_lengths_asap7_size_driver",
     "buffer_varying_lengths_size_driver",
+    "buffers_off_macros",
     "clone_flat",
     "clone_hier",
     "clone_hier_cross",
