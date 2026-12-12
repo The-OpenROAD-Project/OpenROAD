@@ -12,7 +12,6 @@
 #include <utility>
 #include <vector>
 
-#include "syn/lir/Checksum.h"
 #include "syn/lir/ConstPool.h"
 #include "syn/lir/ConstView.h"
 #include "syn/lir/Design.h"
@@ -23,6 +22,7 @@
 #include "syn/lir/Op.h"
 #include "syn/lir/RegClassPool.h"
 #include "syn/lir/SourceLoc.h"
+#include "syn/utils/Checksum.h"
 
 namespace syn::lir {
 

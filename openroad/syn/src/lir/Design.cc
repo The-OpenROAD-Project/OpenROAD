@@ -19,13 +19,13 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/synchronization/mutex.h"
-#include "syn/lir/Checksum.h"
 #include "syn/lir/Ids.h"
 #include "syn/lir/Module.h"
 #include "syn/lir/Op.h"
 #include "syn/lir/OperatorSpec.h"
 #include "syn/lir/SourceLoc.h"
 #include "syn/lir/WellFormed.h"
+#include "syn/utils/Checksum.h"
 #include "utl/Logger.h"
 
 namespace syn::lir {
