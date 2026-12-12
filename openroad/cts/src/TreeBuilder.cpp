@@ -3,10 +3,8 @@
 
 #include "TreeBuilder.h"
 
-#include <algorithm>
 #include <cassert>
 #include <cmath>
-#include <cstdint>
 #include <limits>
 #include <string>
 #include <vector>
@@ -27,8 +25,8 @@ void TreeBuilder::mergeBlockages()
   namespace gtl = boost::polygon;
   using boost::polygon::operators::operator+=;
 
-  uint32_t macros_max_dx = 0, macros_max_dy = 0;
   odb::dbBlock* block = db_->getChip()->getBlock();
+  bool has_macros = false;
   gtl::polygon_90_set_data<int> blockage_polygons;
   // Add the macros into the polygon set
   for (odb::dbInst* inst : block->getInsts()) {
@@ -47,19 +45,18 @@ void TreeBuilder::mergeBlockages()
                                 inst_box.xMax() + transformed_halo.xMax(),
                                 inst_box.yMax() + transformed_halo.yMax());
 
-      macros_max_dx = std::max(macros_max_dx, static_cast<uint32_t>(box.dx()));
-      macros_max_dy = std::max(macros_max_dy, static_cast<uint32_t>(box.dy()));
       blockage_polygons += box;
+      has_macros = true;
     }
   }
 
-  // Set macros clustering diameter as 2 * macros highest dimention.
-  double max_diameter
-      = block->dbuToMicrons(2 * std::max(macros_max_dx, macros_max_dy));
-
-  if (max_diameter && !options_->isMacroMaxDiameterSet()) {
-    options_->setMacroMaxDiameter(
-        std::max(max_diameter, options_->getMacroMaxDiameter()));
+  // Macros are clustered within the macro clustering diameter, its default
+  // unless given, whatever the size of the macros. A cluster is one leaf
+  // buffer driving its macros over a net the latency balancer does not
+  // see, so the diameter bounds the skew between the macros of a cluster.
+  // Marking the default as set makes the macro tree's clustering use it.
+  if (has_macros && !options_->isMacroMaxDiameterSet()) {
+    options_->setMacroMaxDiameter(options_->getMacroMaxDiameter());
   }
 
   // Add the hard blockages into the polygon set
