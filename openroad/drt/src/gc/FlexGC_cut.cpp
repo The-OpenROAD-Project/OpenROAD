@@ -789,6 +789,69 @@ void FlexGCWorker::Impl::checkLef58Enclosure_main(gcRect* rect)
   }
 }
 
+void FlexGCWorker::Impl::checkLef58EnclosureTable_main(gcRect* rect)
+{
+  if (rect->isFixed()) {
+    return;
+  }
+  auto layer = getTech()->getLayer(rect->getLayerNum());
+  if (!layer->hasEnclosureTableConstraints()) {
+    return;
+  }
+  const int cutClassIdx = layer->getCutClassIdx(rect->width(), rect->length());
+  for (auto con : layer->getEnclosureTableConstraints()) {
+    if (con->getCutClassIdx() != -1 && con->getCutClassIdx() != cutClassIdx) {
+      continue;
+    }
+    checkLef58EnclosureTable_main(rect, con, false);
+    checkLef58EnclosureTable_main(rect, con, true);
+  }
+}
+
+void FlexGCWorker::Impl::checkLef58EnclosureTable_main(
+    gcRect* cut,
+    frLef58EnclosureTableConstraint* con,
+    const bool above)
+{
+  const frLayerNum encLayerNum = cut->getLayerNum() + (above ? 1 : -1);
+  if (encLayerNum < getTech()->getBottomLayerNum()
+      || encLayerNum > getTech()->getTopLayerNum() || !con->hasRows(above)) {
+    return;
+  }
+  std::vector<rq_box_value_t<gcRect*>> results;
+  getWorkerRegionQuery().queryMaxRectangle(*cut, encLayerNum, results);
+  // The cut is legal if any same-net max rectangle fully containing it
+  // satisfies the table; the wire width is that rectangle's width.
+  for (auto& [box, enc] : results) {
+    if (enc->getNet() != cut->getNet() || !gtl::contains(*enc, *cut)) {
+      continue;
+    }
+    if (con->isEnclosureMet(enc->width(),
+                            above,
+                            gtl::xl(*cut) - gtl::xl(*enc),
+                            gtl::xh(*enc) - gtl::xh(*cut),
+                            gtl::yl(*cut) - gtl::yl(*enc),
+                            gtl::yh(*enc) - gtl::yh(*cut))) {
+      return;
+    }
+  }
+  const odb::Rect cutBox(
+      gtl::xl(*cut), gtl::yl(*cut), gtl::xh(*cut), gtl::yh(*cut));
+  auto net = cut->getNet();
+  auto marker = std::make_unique<frMarker>();
+  marker->setBBox(cutBox);
+  marker->setLayerNum(encLayerNum);
+  marker->setConstraint(con);
+  marker->addSrc(net->getOwner());
+  marker->addVictim(
+      net->getOwner(),
+      std::make_tuple(cut->getLayerNum(), cutBox, cut->isFixed()));
+  marker->addAggressor(
+      net->getOwner(),
+      std::make_tuple(cut->getLayerNum(), cutBox, cut->isFixed()));
+  addMarker(std::move(marker));
+}
+
 namespace orth {
 gtl::rectangle_data<frCoord> bloatRectangle(
     const gtl::rectangle_data<frCoord>& rect,

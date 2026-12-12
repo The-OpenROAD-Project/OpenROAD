@@ -1,0 +1,20 @@
+VERSION 5.8 ;
+DIVIDERCHAR "/" ;
+BUSBITCHARS "[]" ;
+DESIGN lef58_enclosuretable ;
+UNITS DISTANCE MICRONS 2000 ;
+DIEAREA ( 0 0 ) ( 40000 20000 ) ;
+GCELLGRID X 0 DO 6 STEP 4000 ;
+GCELLGRID Y 0 DO 4 STEP 4000 ;
+NETS 2 ;
+- et_clean
+  + ROUTED metal1 ( 8000 8000 ) via1_4
+    NEW metal1 ( 7860 7860 ) RECT ( 0 0 280 280 )
+    NEW metal2 ( 7860 7860 ) RECT ( 0 0 280 280 ) ;
+- et_violating
+  + ROUTED metal1 ( 28000 8000 ) via1_4
+    NEW metal1 ( 27890 7890 ) RECT ( 0 0 220 220 )
+    NEW metal2 ( 27890 7890 ) RECT ( 0 0 220 220 ) ;
+END NETS
+
+END DESIGN
