@@ -703,6 +703,11 @@ void FastRouteCore::setIncrementalGrt(bool is_incremental)
   is_incremental_grt_ = is_incremental;
 }
 
+void FastRouteCore::updateTotalOverflow()
+{
+  getOverflow3D();
+}
+
 // Update and sort the critical nets. Finally pick a percentage of the
 // nets to use the resistance-aware strategy
 void FastRouteCore::updateSlacks()
