@@ -83,6 +83,7 @@ test_suite(
         ":interconnect3d_test",
         ":request_handler_test",
         ":save_display_controls_test",
+        ":script_gate_test",
         ":script_view_test",
         ":session_lifetime_test",
         ":tile_generator_test",
@@ -554,6 +555,17 @@ cc_test(
         "@boost.asio",
         "@boost.beast",
         "@boost.json",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "script_gate_test",
+    timeout = "short",
+    srcs = ["cpp/TestScriptGate.cpp"],
+    deps = [
+        "//openroad/web",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
