@@ -900,11 +900,13 @@ void PlacerBaseCommon::init()
                  avg_area_per_pin_micron);
   }
 
-  // Adjust each movable instance to match the average density
+  // Adjust each movable standard cell to match the average density. Macros
+  // keep their size: the core clamp holds a resized box, so a shrunk macro
+  // could end up partly outside the core.
   int64_t total_adjustment_area = 0;
   if (!pbVars_.disablePinDensityAdjust) {
     for (auto& inst : instStor_) {
-      if (!inst.isFixed() && inst.isInstance()) {
+      if (!inst.isFixed() && inst.isInstance() && !inst.isMacro()) {
         int pin_count = count_signal_pins(inst);
         if (pin_count > 2 && avg_density > 0.0) {
           double target_area = static_cast<double>(pin_count) / avg_density;
