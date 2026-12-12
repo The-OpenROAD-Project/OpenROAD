@@ -25,27 +25,10 @@ cc_library(
     visibility = ["//openroad/rsz:__subpackages__"],
 )
 
-cc_library(
+alias(
     name = "primal_dual_graph_builder",
-    srcs = [
-        "src/policy/PrimalDualGraphBuilder.cc",
-    ],
-    hdrs = [
-        "src/policy/PrimalDualGraphBuilder.hh",
-    ],
-    includes = [
-        "src/policy",
-    ],
+    actual = ":rsz_impl",
     visibility = ["//openroad/rsz:__subpackages__"],
-    deps = [
-        ":primal_dual_graph",
-        ":rsz",
-        "//openroad/dbSta",
-        "//openroad/dbSta:dbNetwork",
-        "//openroad/dbSta:nldm_table_utils",
-        "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
-    ],
 )
 
 cc_library(
@@ -57,9 +40,10 @@ cc_library(
     hdrs = [
         "src/policy/PrimalDualSolver.hh",
     ],
-    copts = [
-        "-fopenmp",
-    ],
+    copts = select({
+        "@kokkos//:openmp": ["-fopenmp"],
+        "//conditions:default": [],
+    }),
     # Kokkos headers have no Bazel module maps.
     features = [
         "-layering_check",
@@ -68,7 +52,6 @@ cc_library(
     includes = [
         "src/policy",
     ],
-    tags = ["manual"],
     target_compatible_with = select({
         "//:gpu_cuda": ["@platforms//:incompatible"],
         "//conditions:default": [],
@@ -77,8 +60,10 @@ cc_library(
     deps = [
         ":primal_dual_graph",
         "@kokkos",
-        "@openmp",
-    ],
+    ] + select({
+        "@kokkos//:openmp": ["@openmp"],
+        "//conditions:default": [],
+    }),
 )
 
 cc_library(
@@ -111,8 +96,10 @@ cc_library(
     deps = [
         ":primal_dual_graph",
         "@kokkos",
-        "@openmp",
-    ],
+    ] + select({
+        "@kokkos//:openmp": ["@openmp"],
+        "//conditions:default": [],
+    }),
 )
 
 alias(
@@ -140,7 +127,6 @@ cc_library(
         "src/OdbCallBack.cc",
         "src/OptimizationPolicyConfig.cc",
         "src/Optimizer.cc",
-        "src/Optimizer.hh",
         "src/OptimizerTypes.cc",
         "src/PathGroupFilter.cc",
         "src/PathGroupFilter.hh",
@@ -246,6 +232,8 @@ cc_library(
         "src/policy/ParallelEvalState.cc",
         "src/policy/PowerParallelEvalPolicy.cc",
         "src/policy/PowerParallelEvalPolicy.hh",
+        "src/policy/PrimalDualGraphBuilder.cc",
+        "src/policy/PrimalDualPolicy.cc",
         "src/policy/ProgressReporter.cc",
         "src/policy/SetupCritVtSwapPolicy.cc",
         "src/policy/SetupCritVtSwapPolicy.hh",
@@ -272,6 +260,7 @@ cc_library(
         "src/MoveCommitter.hh",
         "src/MoveTracker.hh",
         "src/OptimizationPolicyConfig.hh",
+        "src/Optimizer.hh",
         "src/OptimizerTypes.hh",
         "src/PreChecks.hh",
         "src/Rebuffer.hh",
@@ -317,6 +306,8 @@ cc_library(
         "src/policy/OptimizationPolicy.hh",
         "src/policy/ParallelEvalPolicy.hh",
         "src/policy/ParallelEvalState.hh",
+        "src/policy/PrimalDualGraphBuilder.hh",
+        "src/policy/PrimalDualPolicy.hh",
         "src/policy/ProgressReporter.hh",
         "src/policy/SetupLegacyBase.hh",
         "src/policy/SetupLegacyPolicy.hh",
@@ -334,9 +325,12 @@ cc_library(
         "//openroad/rsz:__subpackages__",
     ],
     deps = [
+        ":primal_dual_graph",
+        ":primal_dual_solver",
         "//openroad/dbSta",
         "//openroad/dbSta:SpefWriter",
         "//openroad/dbSta:dbNetwork",
+        "//openroad/dbSta:nldm_table_utils",
         "//openroad/dpl",
         "//openroad/est",
         "//openroad/grt",
