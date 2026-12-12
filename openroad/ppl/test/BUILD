@@ -229,6 +229,19 @@ cc_test(
 )
 
 cc_test(
+    name = "TestPlacePin",
+    size = "small",
+    srcs = ["cpp/TestPlacePin.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/ppl",
+        "//openroad/tst:db_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestSlotGrid",
     size = "small",
     srcs = ["cpp/TestSlotGrid.cpp"],
