@@ -41,6 +41,20 @@ class FindMessagesTest(unittest.TestCase):
                 self.assertIn("Error: ODB 0001 used 2 times", result.stderr)
                 self.assertIn("dbTable.inc", result.stderr)
 
+    def test_tcl_message_with_escaped_quotes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "message.tcl")
+            message = r'missing \"cell\" in netlist'
+            with open(path, "w", encoding="utf-8") as f:
+                f.write('utl::warn ODB 42 "{}"\n'.format(message))
+            result = subprocess.run(
+                [sys.executable, FIND_MESSAGES, path],
+                stdout=subprocess.PIPE,
+                universal_newlines=True,
+                check=True,
+            )
+            self.assertIn(message, result.stdout)
+
     def test_inc_file_messages_are_listed(self):
         for use_dir in (False, True):
             with self.subTest(use_dir=use_dir):
