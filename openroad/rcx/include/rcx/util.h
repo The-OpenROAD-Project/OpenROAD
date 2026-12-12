@@ -9,6 +9,8 @@
 #include <cassert>
 #include <cstdlib>
 #include <cstring>
+#include <new>
+#include <type_traits>
 
 #include "rcx/array1.h"
 
@@ -119,8 +121,11 @@ class AthArray
 
 // A simple pool allocation function
 //
-// Note: T must be default-constructible, as `new` is used to construct T when
-// memory debugging is enabled.
+// alloc() value-initializes an object taken fresh from the heap, so a caller
+// that sets only some of its fields reads zero in the rest. An object recycled
+// through free() is returned as it was freed: callers keep state in it (Wire
+// keeps its _id). The pool never runs destructors, so T must be trivially
+// destructible.
 template <class T>
 class AthPool
 {
@@ -139,6 +144,8 @@ class AthPool
 
   T* alloc(int* freeTableFlag = nullptr, int* id = nullptr)
   {
+    static_assert(std::is_trivially_destructible_v<T>);
+
     T* a = nullptr;
 
     if (free_table_->notEmpty()) {
@@ -149,8 +156,8 @@ class AthPool
       }
     } else {
       m_heap_->add();
-      int n = m_heap_->getLast() - 1;
-      a = &(*m_heap_)[n];
+      const int n = m_heap_->getLast() - 1;
+      a = new (&(*m_heap_)[n]) T();
 
       if (id != nullptr) {
         *id = n;
