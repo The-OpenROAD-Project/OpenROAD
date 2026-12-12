@@ -35,9 +35,9 @@ double cellAreaMeters(const Resizer& resizer,
                       sta::LibertyCell* cell);
 
 // Extract deduplicated NLDM templates, swappable candidate tables, levelized
-// CSR timing graph, and ERC limits directly from live Resizer / dbSta state.
-// Clock-network instances stay fixed so clock arrivals/slews remain valid
-// frozen seeds.
+// CSR timing graph, and ERC limits directly from live Resizer / dbSta state
+// for a non-null scene. Clock-network instances stay fixed so clock
+// arrivals/slews remain valid frozen seeds.
 PrimalDualBuildResult buildPrimalDualGraph(Resizer& resizer,
                                            const sta::Scene* scene);
 
