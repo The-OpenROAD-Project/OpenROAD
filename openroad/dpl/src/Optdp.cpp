@@ -38,7 +38,7 @@ void Opendp::improvePlacement(const int seed,
   }
 
   // Get needed information from DB.
-  importDb();
+  importDb(/*fixed_only=*/false, /*import_connectivity=*/true);
 
   // importDb() rebuilds the network from scratch; fresh Node objects have
   // orientation hard coded as R0. The legalizer writes row-correct orientations

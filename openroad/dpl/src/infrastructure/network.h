@@ -38,6 +38,12 @@ class Network
 {
  public:
   explicit Network(utl::Logger* logger) : logger_(logger) {}
+  utl::Logger* getLogger() const { return logger_; }
+  void setHasConnectivity(bool has_connectivity)
+  {
+    has_connectivity_ = has_connectivity;
+  }
+  bool hasConnectivity() const { return has_connectivity_; }
   std::vector<std::unique_ptr<Node>>& getNodes() { return nodes_; }
   int getNumNodes() const { return (int) nodes_.size(); }
   uint32_t getNumCells() const { return cells_cnt_; }
@@ -110,6 +116,7 @@ class Network
   std::unordered_map<odb::dbLib*, int> lib_cell_row_unit_;
   uint32_t cells_cnt_{0};
   uint32_t terminals_cnt_{0};
+  bool has_connectivity_{false};
 };
 
 }  // namespace dpl

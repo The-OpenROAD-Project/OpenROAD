@@ -21,6 +21,7 @@
 #include "infrastructure/Coordinates.h"
 #include "infrastructure/architecture.h"
 #include "infrastructure/detailed_segment.h"
+#include "infrastructure/network.h"
 #include "odb/db.h"
 #include "odb/dbTransform.h"
 #include "odb/geom.h"
@@ -62,6 +63,10 @@ DetailedMgr::DetailedMgr(Architecture* arch,
       drc_engine_(drc_engine),
       journal_(grid, this)
 {
+  if (!network_->hasConnectivity()) {
+    network_->getLogger()->error(
+        DPL, 403, "DetailedMgr requires network connectivity to be imported.");
+  }
   singleRowHeight_ = arch_->getRow(0)->getHeight();
   numSingleHeightRows_ = arch_->getNumRows();
 
