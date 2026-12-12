@@ -11,4 +11,6 @@ clang_tidy = lint_clang_tidy_aspect(
     # Defer header filtering to HeaderFilterRegex in //:.clang-tidy.
     lint_target_headers = False,
     angle_includes_are_system = False,
+    # The default kinds leave out tests.
+    rule_kinds = ["cc_binary", "cc_library", "cc_test"],
 )

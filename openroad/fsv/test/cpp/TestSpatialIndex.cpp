@@ -55,12 +55,12 @@ TEST(SpatialIndex, MatchesBruteForce)
                  rng.uniform() * scale};
     double best = p[2];
     for (const Box& b : boxes) {
-      best = std::min(best, linfDistance(p, b));
+      best = std::min(best, b.linfDistance(p));
     }
     const SpatialIndex<3>::Nearest n = index.nearest(p);
     ASSERT_DOUBLE_EQ(n.dist, best);
     if (n.box != SpatialIndex<3>::kGround) {
-      ASSERT_DOUBLE_EQ(linfDistance(p, boxes[n.box]), best);
+      ASSERT_DOUBLE_EQ(boxes[n.box].linfDistance(p), best);
     }
   }
 }
@@ -85,7 +85,7 @@ TEST(SpatialIndex, LayeredWiresMatchBruteForce)
         rng.uniform() * 16 - 1, rng.uniform() * 16 - 1, rng.uniform() * 1.5};
     double best = p[2];
     for (const Box& b : boxes) {
-      best = std::min(best, linfDistance(p, b));
+      best = std::min(best, b.linfDistance(p));
     }
     ASSERT_DOUBLE_EQ(index.nearest(p).dist, best);
   }
@@ -111,12 +111,12 @@ TEST(SpatialIndex, RectsMatchBruteForce)
     const Vec2 p{rng.uniform() * scale - scale / 4, rng.uniform() * scale};
     double best = p[1];
     for (const Rect& r : rects) {
-      best = std::min(best, linfDistance(p, r));
+      best = std::min(best, r.linfDistance(p));
     }
     const SpatialIndex<2>::Nearest n = index.nearest(p);
     ASSERT_DOUBLE_EQ(n.dist, best);
     if (n.box != SpatialIndex<2>::kGround) {
-      ASSERT_DOUBLE_EQ(linfDistance(p, rects[n.box]), best);
+      ASSERT_DOUBLE_EQ(rects[n.box].linfDistance(p), best);
     }
   }
 }
@@ -148,7 +148,7 @@ TEST(SpatialIndex, OverlapsMatchBruteForce)
     std::ranges::sort(found);
     std::vector<int> expected;
     for (int i = 0; i < static_cast<int>(boxes.size()); i++) {
-      if (linfGap(query, boxes[i]) == 0) {
+      if (query.linfGap(boxes[i]) == 0) {
         expected.push_back(i);
       }
     }

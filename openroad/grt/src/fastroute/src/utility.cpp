@@ -24,7 +24,11 @@
 #include "grt/GRoute.h"
 #include "odb/db.h"
 #include "odb/geom.h"
+#include "sta/Delay.hh"
+#include "sta/Graph.hh"
 #include "sta/MinMax.hh"
+#include "sta/Path.hh"
+#include "sta/Scene.hh"
 #include "stt/SteinerTreeBuilder.h"
 #include "utl/Logger.h"
 #include "utl/ServiceRegistry.h"
@@ -703,12 +707,56 @@ void FastRouteCore::setIncrementalGrt(bool is_incremental)
   is_incremental_grt_ = is_incremental;
 }
 
+namespace {
+
+float readNetMaxSlack(odb::dbNet* db_net,
+                      const sta::dbNetwork* db_network,
+                      const sta::Graph* graph,
+                      const sta::SceneSet& scenes_set,
+                      const sta::StaState* sta)
+{
+  sta::Slack min_slack = sta::MinMax::min()->initValue();
+  if (db_net == nullptr) {
+    return sta::delayAsFloat(min_slack);
+  }
+  const auto scan_pin = [&](const sta::Pin* pin) {
+    if (!db_network->isLoad(pin)) {
+      return;
+    }
+    sta::Vertex* vertex = graph->pinLoadVertex(pin);
+    if (vertex == nullptr) {
+      return;
+    }
+    sta::VertexPathIterator path_iter(vertex, nullptr, sta::MinMax::max(), sta);
+    while (path_iter.hasNext()) {
+      const sta::Path* path = path_iter.next();
+      if (!scenes_set.contains(path->scene(sta))) {
+        continue;
+      }
+      const sta::Slack path_slack = path->slack(sta);
+      if (sta::delayLess(path_slack, min_slack, sta)) {
+        min_slack = path_slack;
+      }
+    }
+  };
+  for (odb::dbITerm* iterm : db_net->getITerms()) {
+    scan_pin(db_network->dbToSta(iterm));
+  }
+  for (odb::dbBTerm* bterm : db_net->getBTerms()) {
+    scan_pin(db_network->dbToSta(bterm));
+  }
+  return sta::delayAsFloat(min_slack);
+}
+
+}  // namespace
+
 // Update and sort the critical nets. Finally pick a percentage of the
 // nets to use the resistance-aware strategy
 void FastRouteCore::updateSlacks()
 {
   // Check if liberty file was loaded before calculating slack
-  if (sta_->getDbNetwork()->defaultLibertyLibrary() == nullptr
+  sta::dbNetwork* db_network = sta_->getDbNetwork();
+  if (db_network->defaultLibertyLibrary() == nullptr
       || !enable_resistance_aware_) {
     return;
   }
@@ -723,12 +771,33 @@ void FastRouteCore::updateSlacks()
 
   resetWorstMetrics();
 
+  // Compute all required times once before scanning every net in full-chip
+  // GRT so each net query avoids repeated searchPreamble()/seedRequired()
+  // calls and per-pin SceneSet allocations.
+  bool bulk_slack
+      = !is_incremental_grt_ && !db_network->has3DicChip() && !net_ids_.empty();
+  const sta::Graph* graph = nullptr;
+  sta::SceneSet scenes_set;
+  if (bulk_slack) {
+    sta_->ensureGraph();
+    sta_->findRequireds();
+    graph = sta_->graph();
+    if (graph != nullptr) {
+      scenes_set = sta::Scene::sceneSet(sta_->scenes());
+    } else {
+      bulk_slack = false;
+    }
+  }
+
   std::vector<std::pair<int, float>> res_aware_list;
   const int kShortNetThreshold = 3;
 
   for (const int net_id : net_ids_) {
     FrNet* net = nets_[net_id];
-    float slack = getNetSlack(net->getDbNet());
+    const float slack
+        = bulk_slack ? readNetMaxSlack(
+                           net->getDbNet(), db_network, graph, scenes_set, sta_)
+                     : getNetSlack(net->getDbNet());
     net->setSlack(slack);
 
     // Calculate net size (steiner size) and route length
@@ -910,11 +979,11 @@ void FastRouteCore::assignEdge(const int netID,
   const size_t total = static_cast<size_t>(routelen + 1) * num_layers_;
   s.grid_d.assign(total, BIG_INT);
   s.via_link.assign(total, BIG_INT);
-  s.layer_grid.resize(std::max(s.layer_grid.size(), total));
+  const size_t seg_total = static_cast<size_t>(routelen) * num_layers_;
+  s.layer_grid.resize(std::max(s.layer_grid.size(), seg_total));
   s.wire_cost.resize(num_layers_);
   auto& layer_grid = s.layer_grid;
   auto off = [&](int col) { return static_cast<size_t>(col) * num_layers_; };
-  std::fill_n(layer_grid.data() + off(routelen), num_layers_, 0);
 
   // Enable resistance aware layer assignment only if the net needs it
   resistance_aware_ = enable_resistance_aware_ && net->isResAware();
@@ -1073,16 +1142,15 @@ void FastRouteCore::assignEdge(const int netID,
       }
     }
   };
-  auto stepColumn = [&](int src_k, int dst_k, int avail_k, int dir_k) {
+  auto stepColumn = [&](int src_k, int dst_k, int seg_k) {
     const int64_t* const cur_d = s.grid_d.data() + off(src_k);
     int64_t* const dst_d = s.grid_d.data() + off(dst_k);
-    const int* const lg_a = layer_grid.data() + off(avail_k);
-    const int* const lg_d = layer_grid.data() + off(dir_k);
+    const int* const lg = layer_grid.data() + off(seg_k);
     for (int l = 0; l < num_layers_; l++) {
       int64_t add = BIG_INT;
-      if (lg_a[l] >= net->getLayerEdgeCost(l)) {
+      if (lg[l] >= net->getLayerEdgeCost(l)) {
         add = s.wire_cost[l];
-      } else if (lg_d[l] == std::numeric_limits<int>::min()
+      } else if (lg[l] == std::numeric_limits<int>::min()
                  || l < net->getMinLayer() || l > net->getMaxLayer()) {
         add = int64_t{2} * BIG_INT;
       }
@@ -1096,19 +1164,17 @@ void FastRouteCore::assignEdge(const int netID,
       = [&](const TreeNode& node, int k_idx, bool assigned) -> int {
     const int64_t* const col_d = s.grid_d.data() + off(k_idx);
     int result = 0;
+    int64_t min_result = std::numeric_limits<int64_t>::max();
     if (assigned) {
-      int min_result = BIG_INT;
       for (int i = node.topL; i >= node.botL; i--) {
-        if (col_d[i] < min_result || (min_result == BIG_INT)) {
+        if (col_d[i] < min_result) {
           min_result = col_d[i];
           result = i;
         }
       }
     } else {
-      int min_result = col_d[0];
-      result = 0;
       for (int i = 0; i < num_layers_; i++) {
-        if (col_d[i] < min_result || (min_result == BIG_INT)) {
+        if (col_d[i] < min_result) {
           min_result = col_d[i];
           result = i;
         }
@@ -1131,7 +1197,7 @@ void FastRouteCore::assignEdge(const int netID,
 
     for (k = 0; k < routelen; k++) {
       propagateViaStep(k, k == 0 ? 2 : 3);
-      stepColumn(k, k + 1, k, k);
+      stepColumn(k, k + 1, k);
     }
 
     propagateViaStep(routelen, 1);
@@ -1193,7 +1259,7 @@ void FastRouteCore::assignEdge(const int netID,
 
     for (k = routelen; k > 0; k--) {
       propagateViaStep(k, k == routelen ? 2 : 3);
-      stepColumn(k, k - 1, k - 1, k);
+      stepColumn(k, k - 1, k - 1);
     }
 
     propagateViaStep(0, 1);

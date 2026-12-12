@@ -82,6 +82,81 @@ std::tuple<int, std::string, int> getBlockObjectSortKey(frBlockObject* obj)
 
 }  // namespace
 
+odb::Rect FlexDRWorker::getExtBox(const frLayerNum layer_num) const
+{
+  odb::Rect box;
+  getRouteBox().bloat(router_cfg_->getExtDist(layer_num), box);
+  return box;
+}
+
+odb::Rect FlexDRWorker::getDrcBox(const frLayerNum layer_num) const
+{
+  odb::Rect box;
+  getRouteBox().bloat(router_cfg_->getDrcDist(layer_num), box);
+  return box;
+}
+
+bool FlexDRWorker::isInExtBox(const frBlockObject* obj) const
+{
+  switch (obj->typeId()) {
+    case frcPathSeg: {
+      const auto seg = static_cast<const frPathSeg*>(obj);
+      return seg->getBBox().intersects(getExtBox(seg->getLayerNum()));
+    }
+    case frcPatchWire: {
+      const auto patch = static_cast<const frPatchWire*>(obj);
+      return patch->getBBox().intersects(getExtBox(patch->getLayerNum()));
+    }
+    case frcVia: {
+      // A via is context for the rules of all three of its layers.
+      const auto via = static_cast<const frVia*>(obj);
+      const frViaDef* via_def = via->getViaDef();
+      const int dist = std::max({
+          router_cfg_->getExtDist(via_def->getLayer1Num()),
+          router_cfg_->getExtDist(via_def->getCutLayerNum()),
+          router_cfg_->getExtDist(via_def->getLayer2Num()),
+      });
+      odb::Rect box;
+      getRouteBox().bloat(dist, box);
+      return via->getBBox().intersects(box);
+    }
+    default:
+      return true;
+  }
+}
+
+bool FlexDRWorker::isInDrcBox(const frMarker& marker) const
+{
+  return getDrcBox(marker.getLayerNum()).intersects(marker.getBBox());
+}
+
+bool FlexDRWorker::isFixableMarker(const frMarker& marker) const
+{
+  const odb::Rect& route_box = getRouteBox();
+  if (route_box.intersects(marker.getBBox())) {
+    return true;
+  }
+  const auto touches = [&route_box](const auto& sources) {
+    return std::ranges::any_of(sources, [&route_box](const auto& source) {
+      return std::get<1>(source.second).intersects(route_box);
+    });
+  };
+  return touches(marker.getAggressors()) || touches(marker.getVictims());
+}
+
+int FlexDRWorker::countFixableMarkers(
+    const std::vector<frMarker>& markers) const
+{
+  return static_cast<int>(std::ranges::count_if(
+      markers,
+      [this](const frMarker& marker) { return isFixableMarker(marker); }));
+}
+
+int FlexDRWorker::getBestNumMarkers() const
+{
+  return countFixableMarkers(bestMarkers_);
+}
+
 bool FlexDRWorker::isRoutePatchWire(const frPatchWire* pwire) const
 {
   const auto& gridBBox = getRouteBox();
@@ -270,6 +345,9 @@ void FlexDRWorker::initNetObjs(
   std::vector<frBlockObject*> result;
   design->getRegionQuery()->queryDRObj(getExtBox(), result);
   for (auto rptr : result) {
+    if (!isInExtBox(rptr)) {
+      continue;
+    }
     if (rptr->typeId() == frcPathSeg) {
       auto cptr = static_cast<frPathSeg*>(rptr);
       if (cptr->hasNet()) {
@@ -2456,26 +2534,8 @@ void FlexDRWorker::route_queue_update_from_marker(
     std::vector<RouteQueueEntry>& routes,
     frBlockObject* checkingObj)
 {
-  // if shapes don't overlap routeBox, ignore violation
-  if (!getRouteBox().intersects(marker->getBBox())) {
-    bool overlaps = false;
-    for (auto& s : marker->getAggressors()) {
-      if (std::get<1>(s.second).intersects(getRouteBox())) {
-        overlaps = true;
-        break;
-      }
-    }
-    if (!overlaps) {
-      for (auto& s : marker->getVictims()) {
-        if (std::get<1>(s.second).intersects(getRouteBox())) {
-          overlaps = true;
-          break;
-        }
-      }
-      if (!overlaps) {
-        return;
-      }
-    }
+  if (!isFixableMarker(*marker)) {
+    return;
   }
   std::vector<frBlockObject*> uniqueVictimOwners;     // to maintain order
   std::vector<frBlockObject*> uniqueAggressorOwners;  // to maintain order
@@ -2639,26 +2699,8 @@ void FlexDRWorker::getRipUpNetsFromMarker(frMarker* marker,
                                           frOrderedIdSet<drNet*>& nets,
                                           const frCoord bloatDist)
 {
-  // if shapes don't overlap routeBox, ignore violation
-  if (!getRouteBox().intersects(marker->getBBox())) {
-    bool overlaps = false;
-    for (auto& s : marker->getAggressors()) {
-      if (std::get<1>(s.second).intersects(getRouteBox())) {
-        overlaps = true;
-        break;
-      }
-    }
-    if (!overlaps) {
-      for (auto& s : marker->getVictims()) {
-        if (std::get<1>(s.second).intersects(getRouteBox())) {
-          overlaps = true;
-          break;
-        }
-      }
-      if (!overlaps) {
-        return;
-      }
-    }
+  if (!isFixableMarker(*marker)) {
+    return;
   }
   auto bbox = marker->getBBox();
   bbox.bloat(bloatDist, bbox);
@@ -2766,7 +2808,7 @@ void FlexDRWorker::initMazeCost_fixedObj(const frDesign* design)
     } else {
       continue;
     }
-    design->getRegionQuery()->query(getExtBox(), layerNum, result);
+    design->getRegionQuery()->query(getExtBox(layerNum), layerNum, result);
     // process blockage first, then unblock based on pin shape
     for (auto& [box, obj] : result) {
       if ((obj->typeId() == frcBlockage)
@@ -3099,7 +3141,7 @@ void FlexDRWorker::initMazeCost_planarTerm(const frDesign* design)
       continue;
     }
     const frMIdx zIdx = gridGraph_.getMazeZIdx(layerNum);
-    design->getRegionQuery()->query(getExtBox(), layerNum, result);
+    design->getRegionQuery()->query(getExtBox(layerNum), layerNum, result);
     for (auto& [box, obj] : result) {
       // term no bloat
       switch (obj->typeId()) {
@@ -3274,6 +3316,9 @@ void FlexDRWorker::initMarkers(const frDesign* design)
   // get all markers within drc box
   design->getRegionQuery()->queryMarker(getDrcBox(), result);
   for (auto mptr : result) {
+    if (!isInDrcBox(*mptr)) {
+      continue;
+    }
     // check recheck  if true  then markers.clear(), set drWorker bit to check
     // drc at start
     if (mptr->getConstraint()->typeId()
@@ -3283,9 +3328,9 @@ void FlexDRWorker::initMarkers(const frDesign* design)
       needRecheck_ = true;
     }
   }
-  setInitNumMarkers(getNumMarkers());
+  setInitNumMarkers(countFixableMarkers(markers_));
   if (getDRIter() <= 1) {
-    if (getNumMarkers() == 0) {
+    if (getInitNumMarkers() == 0) {
       setInitNumMarkers(1);
     }
   }
@@ -3304,8 +3349,7 @@ void FlexDRWorker::init(const frDesign* design)
   initMazeIdx();
   std::unique_ptr<FlexGCWorker> gcWorker = std::make_unique<FlexGCWorker>(
       design->getTech(), logger_, router_cfg_, this);
-  gcWorker->setExtBox(getExtBox());
-  gcWorker->setDrcBox(getDrcBox());
+  gcWorker->setRouteBox(getRouteBox());
   gcWorker->init(design);
   gcWorker->setEnableSurgicalFix(true);
   setGCWorker(std::move(gcWorker));

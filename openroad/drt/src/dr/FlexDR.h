@@ -382,7 +382,7 @@ class FlexDRWorker
   {
     markers_.clear();
     for (auto& marker : in) {
-      if (getDrcBox().intersects(marker.getBBox())) {
+      if (isInDrcBox(marker)) {
         markers_.push_back(marker);
       }
     }
@@ -392,7 +392,7 @@ class FlexDRWorker
     markers_.clear();
     for (auto& uMarker : in) {
       auto& marker = *uMarker;
-      if (getDrcBox().intersects(marker.getBBox())) {
+      if (isInDrcBox(marker)) {
         markers_.push_back(marker);
       }
     }
@@ -401,7 +401,7 @@ class FlexDRWorker
   {
     markers_.clear();
     for (auto& marker : in) {
-      if (getDrcBox().intersects(marker->getBBox())) {
+      if (isInDrcBox(*marker)) {
         markers_.push_back(*marker);
       }
     }
@@ -431,6 +431,19 @@ class FlexDRWorker
   odb::Rect& getExtBox() { return extBox_; }
   const odb::Rect& getDrcBox() const { return drcBox_; }
   odb::Rect& getDrcBox() { return drcBox_; }
+  // The ext box and the DRC box of one layer. Each lies within the box of
+  // the same name above, which is the largest over the layers.
+  odb::Rect getExtBox(frLayerNum layer_num) const;
+  odb::Rect getDrcBox(frLayerNum layer_num) const;
+  // True if the worker loads this routed shape of the design as context.
+  bool isInExtBox(const frBlockObject* obj) const;
+  // True if the worker owns a marker with this box on this layer.
+  bool isInDrcBox(const frMarker& marker) const;
+  // True if the marker or one of its source shapes touches the route box,
+  // that is if rerouting this worker's nets can change it.
+  bool isFixableMarker(const frMarker& marker) const;
+  // The number of markers that isFixableMarker accepts.
+  int countFixableMarkers(const std::vector<frMarker>& markers) const;
   bool isInitDR() const { return (drIter_ == 0); }
   int getDRIter() const { return drIter_; }
   int getMazeEndIter() const { return mazeEndIter_; }
@@ -459,7 +472,8 @@ class FlexDRWorker
   FlexDRWorkerRegionQuery& getWorkerRegionQuery() { return rq_; }
   int getInitNumMarkers() const { return initNumMarkers_; }
   int getNumMarkers() const { return markers_.size(); }
-  int getBestNumMarkers() const { return bestMarkers_.size(); }
+  // The number of best markers the worker can fix.
+  int getBestNumMarkers() const;
   FlexGCWorker* getGCWorker() { return gcWorker_.get(); }
   const FlexDRViaData* getViaData() const { return via_data_; }
   const FlexGridGraph& getGridGraph() const { return gridGraph_; }

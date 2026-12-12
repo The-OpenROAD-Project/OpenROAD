@@ -21,23 +21,6 @@ PASSFAIL_TESTS = [
     "place_ios_td",
 ]
 
-# Longer-running regression tests. These are
-# tagged "manual" so they are excluded from the default `bazel test //...`
-# wildcard and must be requested explicitly, e.g. via the :large_tests suite.
-LARGE_TESTS = [
-    "macro01",
-    "macro02",
-    "macro03",
-    "medium01",
-    "medium02",
-    "medium03",
-    "medium04",
-    "medium05",
-    "medium06",
-    "large01",
-    "large02",
-]
-
 # GPU-only PASSFAIL regressions, pinned to the GPU code path (ENABLE_GPU=1).
 GPU_TESTS = [
     "region01_gpu",
@@ -74,7 +57,7 @@ filegroup(
         ["**/*"],
         exclude = [
             test + "." + ext
-            for test in ALL_TESTS + LARGE_TESTS + GPU_TESTS
+            for test in ALL_TESTS + GPU_TESTS
             for ext in [
                 "tcl",
                 "py",
@@ -89,21 +72,6 @@ filegroup(
     check_passfail = True if test_name in PASSFAIL_TESTS else False,
     data = [":test_resources"],
 ) for test_name in ALL_TESTS]
-
-[regression_test(
-    name = test_name,
-    size = "enormous",
-    data = [":test_resources"],
-    tags = ["manual"],
-) for test_name in LARGE_TESTS]
-
-# Convenience suite to run all long-running tests explicitly:
-#   bazel test //openroad/gpl/test:large_tests
-test_suite(
-    name = "large_tests",
-    tags = ["manual"],
-    tests = [":" + test_name + "-tcl_test" for test_name in LARGE_TESTS],
-)
 
 # ENABLE_GPU=1 overrides the GPU_ENV_OFF default that regression_test()
 # applies to every other test here.
@@ -418,6 +386,20 @@ cc_test(
     ],
 )
 
+cc_library(
+    name = "nesterov_place_fixture",
+    testonly = True,
+    srcs = ["nesterov_place_fixture.cpp"],
+    hdrs = ["nesterov_place_fixture.h"],
+    deps = [
+        "//openroad/gpl",
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/defin",
+        "//openroad/tst",
+        "@googletest//:gtest",
+    ],
+)
+
 cc_test(
     name = "nesterov_place_test",
     srcs = ["nesterov_place_test.cpp"],
@@ -442,10 +424,49 @@ cc_test(
     ],
     env = GPU_ENV_OFF,
     deps = [
+        ":nesterov_place_fixture",
         "//openroad/gpl",
         "//openroad/odb/src/db",
-        "//openroad/odb/src/defin",
-        "//openroad/tst",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Manual: under 2 minutes on 8 threads over 4 shards.
+cc_test(
+    name = "large_design_test",
+    size = "enormous",
+    srcs = ["large_design_test.cpp"],
+    data = [
+        "RocketTile_macro.lef",
+        "bp_be_top_macro.lef",
+        "bp_fe_top_macro.lef",
+        "large01.def",
+        "large02.def",
+        "macro01.def",
+        "macro02.def",
+        "macro03.def",
+        "medium01.def",
+        "medium02.def",
+        "medium03.def",
+        "medium04.def",
+        "medium05.def",
+        "medium06.def",
+        "medium07.def",
+        "nangate45.lef",
+        "swerv_wrapper_macro.lef",
+        "//test:nangate45_data",
+    ],
+    env = GPU_ENV_OFF,
+    shard_count = 4,
+    tags = [
+        "cpu:8",
+        "manual",
+    ],
+    deps = [
+        ":nesterov_place_fixture",
+        "//openroad/gpl",
+        "//openroad/odb/src/db",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
