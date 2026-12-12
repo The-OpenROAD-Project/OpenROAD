@@ -134,7 +134,7 @@ class Grid
   // Occupy the pixels of every fixed cell and reserve their padding.
   void setFixedGridCells(Network& network);
   void visitCellPixels(
-      Node& cell,
+      const Node& cell,
       bool padded,
       const std::function<void(Pixel* pixel, bool padded)>& visitor) const;
   void visitCellBoundaryPixels(
