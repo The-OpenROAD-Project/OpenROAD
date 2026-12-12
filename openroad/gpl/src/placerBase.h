@@ -20,6 +20,7 @@ class dbBTerm;
 class dbGroup;
 class dbITerm;
 class dbInst;
+class dbMTerm;
 class dbNet;
 class dbObject;
 
@@ -129,6 +130,7 @@ class Pin
  public:
   Pin();
   Pin(odb::dbITerm* iTerm);
+  Pin(odb::dbITerm* iTerm, const odb::Point& offset);
   Pin(odb::dbBTerm* bTerm, utl::Logger* logger, bool placeIosMode = false);
   ~Pin();
 
@@ -172,7 +174,13 @@ class Pin
 
   void updateCoordi(odb::dbITerm* iTerm);
 
+  // Offset of the pin's bbox center from the instance center for an
+  // instance of mterm's master placed with orient.
+  static odb::Point computeOffset(odb::dbMTerm* mterm, int orient);
+
  private:
+  void updateCoordi(odb::dbITerm* iTerm, const odb::Point& offset);
+
   odb::dbObject* term_ = nullptr;
   Instance* inst_ = nullptr;
   Net* net_ = nullptr;
