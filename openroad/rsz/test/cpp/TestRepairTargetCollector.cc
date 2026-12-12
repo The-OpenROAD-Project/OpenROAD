@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026-2026, The OpenROAD Authors
 
-// RepairTargetCollector endpoint scans and chunked target collection.
+// TargetCollector endpoint scans and chunked target collection.
 
 #include "TestResizerMtFixture.hh"
 
@@ -10,7 +10,7 @@ namespace rsz {
 TEST_F(TestResizerMt, CollectorEndpointScanMatchesStaSlack)
 {
   resizer_.runRepairSetupPreamble();
-  RepairTargetCollector collector(&resizer_);
+  TargetCollector collector(&resizer_);
 
   // A one-second margin makes every constrained endpoint a violator.
   collector.init(1.0f);
@@ -37,13 +37,13 @@ TEST_F(TestResizerMt, CollectorEndpointScanMatchesStaSlack)
 TEST_F(TestResizerMt, CollectorParallelScanMatchesSerialScan)
 {
   resizer_.runRepairSetupPreamble();
-  RepairTargetCollector serial(&resizer_);
+  TargetCollector serial(&resizer_);
   serial.init(1.0f);
   ASSERT_EQ(ResizerTestPeer::scanThreadPool(serial), nullptr);
 
   // Force the worker path on the small test design.
   utl::ThreadPool scan_pool(3);
-  RepairTargetCollector parallel(&resizer_);
+  TargetCollector parallel(&resizer_);
   parallel.setScanThreadPool(&scan_pool, 0);
   parallel.init(1.0f);
 
@@ -62,7 +62,7 @@ TEST_F(TestResizerMt, CollectorParallelScanMatchesSerialScan)
 TEST_F(TestResizerMt, CollectorChunkedCritPathTargetsMatchFullCollection)
 {
   resizer_.runRepairSetupPreamble();
-  RepairTargetCollector collector(&resizer_);
+  TargetCollector collector(&resizer_);
   collector.init(1.0f);
   const std::function<bool(sta::Pin*)> valid = [this](sta::Pin* pin) {
     return resizer_.isEditableLogicStdCell(resizer_.network()->instance(pin));

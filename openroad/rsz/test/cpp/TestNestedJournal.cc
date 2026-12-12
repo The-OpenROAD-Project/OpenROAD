@@ -22,12 +22,12 @@
 #include <memory>
 #include <string>
 
-#include "MoveCandidate.hh"
-#include "MoveCommitter.hh"
-#include "MoveTracker.hh"
-#include "OptimizerTypes.hh"
 #include "db_sta/dbSta.hh"
+#include "engine/MoveCommitter.hh"
+#include "engine/MoveTracker.hh"
+#include "engine/OptimizerTypes.hh"
 #include "gtest/gtest.h"
+#include "move/MoveCandidate.hh"
 #include "odb/db.h"
 #include "odb/dbSet.h"
 #include "rsz/Resizer.hh"

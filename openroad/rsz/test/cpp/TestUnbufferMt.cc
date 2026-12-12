@@ -33,9 +33,9 @@ class TestUnbufferMt : public TestResizerMt
     resizer_.updateParasiticsAndTiming();
   }
 
-  UnbufferMtGenerator makeGenerator(MoveCommitter& committer)
+  UnbufferGenerator makeGenerator(MoveCommitter& committer)
   {
-    return UnbufferMtGenerator(
+    return UnbufferGenerator(
         makeGeneratorContext(resizer_, committer, run_config_, policy_config_));
   }
 
@@ -46,7 +46,7 @@ class TestUnbufferMt : public TestResizerMt
 TEST_F(TestUnbufferMt, IsApplicableTakesABufferWithADrivingStage)
 {
   MoveCommitter committer(resizer_);
-  UnbufferMtGenerator generator = makeGenerator(committer);
+  UnbufferGenerator generator = makeGenerator(committer);
 
   // path_pre1 is a buffer driven by path_pre0; the NAND2 is not a buffer.
   EXPECT_TRUE(generator.isApplicable(makeTarget("path_out", "path_pre1", "Z")));
@@ -57,7 +57,7 @@ TEST_F(TestUnbufferMt, IsApplicableTakesABufferWithADrivingStage)
 TEST_F(TestUnbufferMt, GenerateOffersARemovalThatGains)
 {
   MoveCommitter committer(resizer_);
-  UnbufferMtGenerator generator = makeGenerator(committer);
+  UnbufferGenerator generator = makeGenerator(committer);
   Target target = makeTarget("path_out", "path_pre1", "Z");
   ASSERT_TRUE(generator.isApplicable(target));
 
@@ -68,7 +68,10 @@ TEST_F(TestUnbufferMt, GenerateOffersARemovalThatGains)
   const std::vector<std::unique_ptr<MoveCandidate>> candidates
       = generator.generate(target);
   ASSERT_EQ(candidates.size(), 1u);
-  EXPECT_FLOAT_EQ(candidates.front()->estimate().score, *target.unbuffer_gain);
+  const OptimizationPolicyConfig policy_config;
+  const SetupScorer scorer(policy_config);
+  EXPECT_FLOAT_EQ(candidates.front()->accept(scorer).score,
+                  *target.unbuffer_gain);
 
   // A removal that estimates as no gain is not offered.
   target.unbuffer_gain = 0.0f;
@@ -81,7 +84,7 @@ TEST_F(TestUnbufferMt, ImpactReconnectsThePinsOfTheDroppedNet)
 {
   // path_pre1 keeps its input net, so the NAND2 input moves.
   const Target inner_target = makeTarget("path_out", "path_pre1", "Z");
-  const UnbufferMtCandidate inner(resizer_, inner_target);
+  const UnbufferCandidate inner(resizer_, inner_target);
   EXPECT_EQ(
       inner.impact().reconnect_pins,
       std::vector<const sta::Pin*>{db_network_->findPin("path_target/A1")});
@@ -89,7 +92,7 @@ TEST_F(TestUnbufferMt, ImpactReconnectsThePinsOfTheDroppedNet)
   // path_load drives the path_out port, so its output net stays and the NAND2
   // output moves onto it.
   const Target outer_target = makeTarget("path_out", "path_load", "Z");
-  const UnbufferMtCandidate outer(resizer_, outer_target);
+  const UnbufferCandidate outer(resizer_, outer_target);
   EXPECT_EQ(
       outer.impact().reconnect_pins,
       std::vector<const sta::Pin*>{db_network_->findPin("path_target/ZN")});
@@ -98,7 +101,7 @@ TEST_F(TestUnbufferMt, ImpactReconnectsThePinsOfTheDroppedNet)
 TEST_F(TestUnbufferMt, ApplyRemovesTheBuffer)
 {
   MoveCommitter committer(resizer_);
-  UnbufferMtGenerator generator = makeGenerator(committer);
+  UnbufferGenerator generator = makeGenerator(committer);
   Target target = makeTarget("path_out", "path_pre1", "Z");
   ASSERT_TRUE(generator.isApplicable(target));
   generator.prepareInputs(target);
@@ -131,7 +134,7 @@ TEST_F(TestUnbufferMt, RebufferMtCandidateReportsInsertedBuffersAsTouched)
   resizer_.updateParasiticsAndTiming();
 
   MoveCommitter committer(resizer_);
-  RebufferMtGenerator generator(
+  RebufferGenerator generator(
       makeGeneratorContext(resizer_, committer, run_config_, policy_config_));
   generator.startPhase(0);
 
@@ -139,7 +142,7 @@ TEST_F(TestUnbufferMt, RebufferMtCandidateReportsInsertedBuffersAsTouched)
   target.fanout = 3;
   FailReason fail_reason = FailReason::kNone;
   target.estimator_context
-      = DelayEstimator::buildContext(resizer_, target, 0, &fail_reason);
+      = DelayModel::buildContext(resizer_, target, 0, &fail_reason);
   ASSERT_TRUE(target.estimator_context.has_value())
       << failReasonName(fail_reason);
   ASSERT_TRUE(generator.isApplicable(target));

@@ -3,38 +3,32 @@
 
 #pragma once
 
-#include "MoveCandidate.hh"
-#include "OptimizerTypes.hh"
+#include "engine/OptimizerTypes.hh"
+#include "move/MoveCandidate.hh"
+#include "move/MoveScorer.hh"
 #include "rsz/Resizer.hh"
-
-namespace sta {
-class Instance;
-}
 
 namespace rsz {
 
-// Candidate that removes one existing buffer instance (buffer removal /
-// bypass).
-//
-// The generator pre-checks that the buffer has a single output, that the
-// downstream capacitance stays within max-cap limits, and that local slack
-// is sufficient.  apply() calls Resizer::removeBuffer to short-circuit the
-// buffer's input and output nets and delete the instance.
+// Domain-neutral MT-safe buffer-removal proposal.  apply() merges the buffer's
+// input and output nets and deletes the buffer.  Objective scoring lives in
+// policy/.
 class UnbufferCandidate : public MoveCandidate
 {
  public:
   // === Construction =========================================================
-  UnbufferCandidate(Resizer& resizer,
-                    const Target& target,
-                    sta::Instance* drvr);
+  UnbufferCandidate(Resizer& resizer, const Target& target);
 
   // === MoveCandidate API ====================================================
+  Estimate accept(const MoveScorer& scorer) const override
+  {
+    return scorer.score(*this);
+  }
   MoveResult apply() override;
   MoveType type() const override { return MoveType::kUnbuffer; }
-
- private:
-  // === Candidate state ======================================================
-  sta::Instance* drvr_{nullptr};
+  // The input net takes over the loads, the output net goes, and the upstream
+  // driver and every load see new timing.
+  MoveImpact impact() const override;
 };
 
 }  // namespace rsz

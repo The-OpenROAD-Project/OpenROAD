@@ -31,27 +31,25 @@
 
 #include "BufferedNet.hh"
 #include "ConcreteSwapArithModules.hh"
-#include "DelayEstimatorReporter.hh"
-#include "Optimizer.hh"
-#include "OptimizerTypes.hh"
-#include "PathGroupFilter.hh"
 #include "PreChecks.hh"
 #include "Rebuffer.hh"
-#include "RecoverPower.hh"
-#include "RepairDesign.hh"
-#include "RepairHold.hh"
-#include "RepairSetupProfiler.hh"
-#include "RepairTargetCollector.hh"
 #include "ResizerObserver.hh"
 #include "SkewBudget.hh"
-#include "SwapPinsEquivalence.hh"
-#include "VtBudget.hh"
 #include "boost/functional/hash.hpp"
 #include "boost/multi_array.hpp"
 #include "db_sta/dbSta.hh"
+#include "engine/Optimizer.hh"
+#include "engine/OptimizerTypes.hh"
+#include "engine/PathGroupFilter.hh"
+#include "engine/TargetCollector.hh"
+#include "engine/profile/DelayModelReporter.hh"
+#include "engine/profile/RepairSetupProfiler.hh"
 #include "est/EstimateParasitics.h"
 #include "grt/GRoute.h"
 #include "grt/GlobalRouter.h"
+#include "model/TimingContract.hh"
+#include "model/VtBudget.hh"
+#include "move/SwapPinsEquivalence.hh"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbObject.h"
@@ -59,6 +57,9 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "odb/geom_boost.h"
+#include "policy/legacy/RecoverPower.hh"
+#include "policy/legacy/RepairDesign.hh"
+#include "policy/legacy/RepairHold.hh"
 #include "rsz/PlacementDensityGrid.hh"
 #include "sta/ArcDelayCalc.hh"
 #include "sta/ClkNetwork.hh"
@@ -2302,7 +2303,7 @@ void Resizer::reportDelayEstimatorAccuracy(sta::Instance* inst,
                                            const std::string& estimator,
                                            const int delay_levels)
 {
-  DelayEstimatorReporter reporter(*this);
+  DelayModelReporter reporter(*this);
   reporter.reportAccuracyForSizing(inst, replacement, estimator, delay_levels);
 }
 
@@ -2311,20 +2312,20 @@ void Resizer::reportDelayEstimatorAccuracyForRebufferTree(
     sta::Pin* driver_pin,
     const int delay_levels)
 {
-  DelayEstimatorReporter reporter(*this);
+  DelayModelReporter reporter(*this);
   reporter.reportAccuracyForRebufferTree(inst, driver_pin, delay_levels);
 }
 
 bool Resizer::isValidDelayEstimatorName(const std::string& name)
 {
-  return DelayEstimatorReporter::parseEstimatorKind(name).has_value();
+  return DelayModelReporter::parseEstimatorKind(name).has_value();
 }
 
 std::string Resizer::delayEstimatorNames()
 {
   std::string joined;
   for (const std::string_view& name :
-       DelayEstimatorReporter::knownEstimatorNames()) {
+       DelayModelReporter::knownEstimatorNames()) {
     if (!joined.empty()) {
       joined += ", ";
     }
@@ -5890,6 +5891,51 @@ bool Resizer::repairSetup(double setup_margin,
   return result;
 }
 
+namespace {
+
+// Brings the VT budgets down, cheapest swaps first: a run within the setup
+// contract, then one that lets every endpoint fall to the setup WS and lowers
+// that floor while it stalls.  True when the second run ran.
+bool lowerVtBudgets(Resizer& resizer, OptimizerRunConfig config)
+{
+  sta::dbSta* sta = resizer.sta();
+  const sta::MinMax* max = sta::MinMax::max();
+  const sta::Slack ws_before = sta->worstSlack(max);
+  const sta::Slack tns_before = sta->totalNegativeSlack(max);
+  VtBudgetCounts counts(config.vt_budgets, false);
+  const auto run = [&] {
+    Optimizer optimizer(&resizer);
+    optimizer.configure(config);
+    optimizer.run();
+    counts.count(resizer);
+    return counts.met();
+  };
+
+  config.vt_budget_run = true;
+  bool relaxed_setup = false;
+  if (!run()) {
+    // Past the contract, allow every endpoint to fall to the setup worst slack.
+    relaxed_setup = true;
+    config.vt_budget_ws = sta::delayAsFloat(sta->worstSlack(max));
+    run();
+  }
+
+  const sta::Unit* time_unit = sta->units()->timeUnit();
+  resizer.logger()->info(
+      utl::RSZ,
+      3270,
+      "VT budget runs: setup WS {} -> {}{}, TNS {} -> {}{}.",
+      time_unit->asString(sta::delayAsFloat(ws_before)),
+      time_unit->asString(sta::delayAsFloat(sta->worstSlack(max))),
+      time_unit->scaleAbbrevSuffix(),
+      time_unit->asString(sta::delayAsFloat(tns_before)),
+      time_unit->asString(sta::delayAsFloat(sta->totalNegativeSlack(max))),
+      time_unit->scaleAbbrevSuffix());
+  return relaxed_setup;
+}
+
+}  // namespace
+
 void Resizer::repairPower(const double setup_margin,
                           const double hold_margin,
                           const bool verbose,
@@ -5920,14 +5966,8 @@ void Resizer::repairPower(const double setup_margin,
   // marks missing-corner cells dont_use before VT equivalence tables are built.
   runRepairSetupPreamble();
 
-  const sta::MinMax* max = sta::MinMax::max();
-  const sta::MinMax* min = sta::MinMax::min();
-  auto entry_contract = std::make_shared<TimingContract>(TimingContract{
-      .setup_ws = sta_->worstSlack(max),
-      .setup_tns = sta_->totalNegativeSlack(max),
-      .hold_ws = sta_->worstSlack(min),
-      .hold_tns = sta_->totalNegativeSlack(min),
-  });
+  auto entry_contract
+      = std::make_shared<TimingContract>(TimingContract::measure(sta_));
 
   OptimizerRunConfig config;
   config.setup_slack_margin = setup_margin;
