@@ -15,6 +15,7 @@
 #include "helpers/LirTestUtils.h"
 #include "syn/lir/Design.h"
 #include "syn/lir/Editor.h"
+#include "syn/lir/FanoutIndex.h"
 #include "syn/lir/Ids.h"
 #include "syn/lir/Module.h"
 #include "syn/lir/ModuleBuilder.h"
@@ -31,6 +32,7 @@ using ::syn::lir::checkWellFormed;
 using ::syn::lir::Design;
 using ::syn::lir::EditMode;
 using ::syn::lir::Editor;
+using ::syn::lir::FanoutIndex;
 using ::syn::lir::IdRemap;
 using ::syn::lir::loopPairDriver;
 using ::syn::lir::ModId;
@@ -43,6 +45,7 @@ using ::syn::lir::Op;
 using ::syn::lir::topologicalOrder;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
+using ::testing::IsEmpty;
 
 class LoopPairTest : public ::testing::Test
 {
@@ -221,6 +224,16 @@ TEST_F(LoopPairTest, EditorRefusesToDissolveADontTouchPair)
       EXPECT_EQ(m.fanin(p.y, 0), p.loop_out);
     }
   }
+}
+
+TEST_F(LoopPairTest, FanoutIndexSkipsThePairLink)
+{
+  const Handshake h = handshake();
+  const Module& m = design_.module(h.top);
+  const FanoutIndex index(m);
+  EXPECT_THAT(index.fanouts(h.loop_out), ElementsAre(h.inst));
+  EXPECT_THAT(index.fanouts(h.y), ElementsAre(h.loop_in));
+  EXPECT_THAT(index.fanouts(h.loop_in), IsEmpty());
 }
 
 TEST_F(LoopPairTest, TopologicalOrderPutsTheOutputBeforeItsReaders)
