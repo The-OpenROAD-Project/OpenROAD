@@ -127,6 +127,58 @@ TEST_F(TestResizerMt, FaninSideLoadsChargeSiblingSlackLoss)
   }
 }
 
+TEST_F(TestResizerMt, FaninSideLoadsCapHighFanoutLoss)
+{
+  // A fanin net's siblings all see the same driver slowdown.  Up to the fanout
+  // cap the charge is their summed slack loss; beyond it the charge is capped
+  // at the cap times the worst single load, so a high-fanout sibling net cannot
+  // dominate the penalty by load count.  The cap is kSideLoadFanoutCap (4).
+  prepareUniqueViolatingEndpoint();
+  const Target target = makeTarget("out0", "load0", "Z");
+
+  FailReason fail_reason = FailReason::kNone;
+  const FaninSideLoadOptions all_critical{};
+  std::optional<EstimatorContext> context = DelayEstimator::buildContext(
+      resizer_, target, 1, &fail_reason, false, false, nullptr, &all_critical);
+  ASSERT_TRUE(context.has_value()) << failReasonName(fail_reason);
+  ASSERT_EQ(context->fanin_side_nets.size(), 1u);
+
+  // Take the sibling at negative slack; all_critical gives it full weight.
+  FaninSideNet& net = context->fanin_side_nets.front();
+  std::optional<SideLoad> negative;
+  for (const SideLoad& side : net.loads) {
+    if (side.slack < 0.0f) {
+      negative = side;
+      break;
+    }
+  }
+  ASSERT_TRUE(negative.has_value());
+  EXPECT_FLOAT_EQ(negative->weight, 1.0f);
+
+  sta::LibertyCell* bigger = sta_->network()->findLibertyCell("BUF_X32");
+  ASSERT_NE(bigger, nullptr);
+
+  // One negative sibling charges one load's slack drop.
+  net.loads.assign(1, *negative);
+  const DelayEstimate one = DelayEstimator::estimate(*context, bigger);
+  EXPECT_EQ(one.side_paths_evaluated, 1);
+  EXPECT_GT(one.side_loss, 0.0f);
+
+  // Two identical siblings are under the cap, so the charge is their full sum.
+  net.loads.assign(2, *negative);
+  const DelayEstimate two = DelayEstimator::estimate(*context, bigger);
+  EXPECT_EQ(two.side_paths_evaluated, 2);
+  EXPECT_FLOAT_EQ(two.side_loss, 2.0f * one.side_loss);
+
+  // Sixteen identical siblings are above the cap, so the charge is capped at
+  // the cap (4) times the worst load, not their full sum, so fanout cannot
+  // dominate.
+  net.loads.assign(16, *negative);
+  const DelayEstimate many = DelayEstimator::estimate(*context, bigger);
+  EXPECT_EQ(many.side_paths_evaluated, 16);
+  EXPECT_FLOAT_EQ(many.side_loss, 4.0f * one.side_loss);
+}
+
 TEST_F(TestResizerMt, FaninSideLoadsCoverEveryTargetInput)
 {
   // path_target is a NAND2: A1 is the selected arc (path_pre1 net), A2 comes

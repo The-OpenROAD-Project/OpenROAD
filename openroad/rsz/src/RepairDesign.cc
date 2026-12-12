@@ -1081,6 +1081,15 @@ bool RepairDesign::repairDriverSlew(const sta::Scene* corner,
 
       std::vector<SizeCandidate> sizes;
       for (const auto& [size_cell, vt_change] : candidates) {
+        // Repairing slew never downsizes the driver: a smaller cell has a
+        // higher drive resistance, and only the arcs to drvr_pin are checked,
+        // so a multi-output driver's other outputs are not evaluated.  This
+        // also blocks faster-VT equivalents of smaller cells (vt_change), which
+        // carry the smaller area; a same-footprint VT swap keeps the area and
+        // passes.
+        if (sta::fuzzyLess(size_cell->area(), cell->area())) {
+          continue;
+        }
         float limit, violation = 0;
         bool limit_exists = false;
         sta::LibertyPort* port
@@ -1503,6 +1512,27 @@ void RepairDesign::repairNet(sta::Net* net,
         if (repair_cap || repair_load_slew || repair_wire) {
           repaired_net = true;
           repairNet(bnet, drvr_pin, max_cap, max_length, corner);
+
+          // Repeater insertion changes the driver's load, so re-check the
+          // driver slew and resize the driver if a violation remains.
+          if (check_slew) {
+            estimate_parasitics_->ensureWireParasitic(drvr_pin, net);
+            graph_delay_calc_->findDelays(drvr);
+            sta::Slew drvr_slew;
+            float drvr_max_slew, drvr_slew_slack;
+            const sta::Scene* drvr_corner;
+            checkSlew(drvr_pin,
+                      drvr_slew,
+                      drvr_max_slew,
+                      drvr_slew_slack,
+                      drvr_corner);
+            if (drvr_slew_slack < 0.0f
+                && repairDriverSlew(drvr_corner, drvr_pin)) {
+              resize_count_++;
+              estimate_parasitics_->ensureWireParasitic(drvr_pin, net);
+              graph_delay_calc_->findDelays(drvr);
+            }
+          }
         }
       }
     }

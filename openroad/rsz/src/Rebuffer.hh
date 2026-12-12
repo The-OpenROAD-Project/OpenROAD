@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -762,6 +763,9 @@ class Rebuffer : public sta::dbStaState
   sta::Pin* pin_ = nullptr;
   float fanout_limit_ = 0.0f;
   float drvr_pin_max_slew_ = 0.0f;
+  // The net's clock -data_path/-clock_path slew limit (INF if none), applied to
+  // every buffering load-slew check so inserted buffers honor it too.
+  float net_clk_slew_limit_ = std::numeric_limits<float>::infinity();
   float drvr_load_high_water_mark_ = 0.0f;
   const sta::Scene* corner_ = nullptr;
   sta::LibertyPort* drvr_port_ = nullptr;
