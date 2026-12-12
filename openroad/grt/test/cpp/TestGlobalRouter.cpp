@@ -2,6 +2,7 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <algorithm>
+#include <cstddef>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -377,15 +378,18 @@ TEST_F(GlobalRouterTest, RudyParallelMatchesExactDepositModel)
 {
   grt::Rudy* rudy = grt_.getRudy();
   const auto [nx, ny] = rudy->getGridSize();
+  const auto num_tiles
+      = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny);
   const odb::Rect die = block_->getDieArea();
   rudy->setWireWidth(100);
   odb::PtrSet<odb::dbNet> sub{
       makeTwoPinNet("par_hline", {20000, 50000}, {180000, 50000}),
-      makeTwoPinNet("par_edge", {die.xMax(), 20000}, {die.xMax(), 80000})};
+      makeTwoPinNet("par_edge", {die.xMax(), 20000}, {die.xMax(), 80000}),
+  };
   bool has_partial_ends = false;
   decltype(rudy->getNetDemandInTiles({})) ref_net;
   auto verify = [&](std::optional<odb::PtrSet<odb::dbNet>*> sel, auto&& nets) {
-    std::vector<float> ref(nx * ny, 0.0f);
+    std::vector<float> ref(num_tiles, 0.0f);
     for (odb::dbNet* net : nets) {
       auto nr = net->getSigType().isSupply() ? odb::Rect() : net->getTermBBox();
       const float hpwl = nr.dx() + nr.dy();
@@ -399,7 +403,7 @@ TEST_F(GlobalRouterTest, RudyParallelMatchesExactDepositModel)
       const float nc = (hpwl * 100) / nr.area();
       float sum = 0;
       for (int x = 0; x < nx; ++x) {
-        int mask = 0;
+        unsigned mask = 0;
         for (int y = 0; y < ny; ++y) {
           if (const auto tb = rudy->getTile(x, y).getRect(); nr.overlaps(tb)) {
             const auto ia = nr.intersect(tb).area();
@@ -407,11 +411,15 @@ TEST_F(GlobalRouterTest, RudyParallelMatchesExactDepositModel)
             ref[x * ny + y] += d;
             sum += d;
             if (nr.xMin() <= tb.xMin() && nr.xMax() >= tb.xMax()) {
-              mask |= ia == tb.area() ? 1 : (mask & 1 ? 4 : 2);
+              if (ia == tb.area()) {
+                mask |= 1U;
+              } else {
+                mask |= (mask & 1U) != 0U ? 4U : 2U;
+              }
             }
           }
         }
-        has_partial_ends |= (mask == 7);
+        has_partial_ends = has_partial_ends || (mask == 7U);
       }
       if (!sel && sum > 0) {
         ref_net.emplace_back(net, sum);
@@ -427,7 +435,7 @@ TEST_F(GlobalRouterTest, RudyParallelMatchesExactDepositModel)
   };
   verify(std::nullopt, block_->getNets());
   EXPECT_TRUE(has_partial_ends);
-  EXPECT_EQ(rudy->getNetDemandInTiles(std::vector(nx * ny, true)), ref_net);
+  EXPECT_EQ(rudy->getNetDemandInTiles(std::vector(num_tiles, true)), ref_net);
   verify(&sub, sub);
 }
 
