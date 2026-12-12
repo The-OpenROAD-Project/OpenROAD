@@ -370,9 +370,11 @@ class InstanceGrid : public Grid
   virtual bool isValid() const;
   void checkSetup() const override;
 
-  // Obstructions of a pad cell, split so that the metal coincident with a
-  // pin is attributed to that pin's net instead of blocking every net.
-  static ShapeVectorMap getPadObstructions(odb::dbInst* inst);
+  // Obstructions of a pad cell (or, with include_pins = false, the non-pin
+  // routing/cut OBS of a fixed supply-only row cell), split so metal under a
+  // pin does not block that pin's net.
+  static ShapeVectorMap getPadObstructions(odb::dbInst* inst,
+                                           bool include_pins = true);
   static ShapeVectorMap getInstanceObstructions(odb::dbInst* inst,
                                                 const Halo& halo
                                                 = {0, 0, 0, 0});
