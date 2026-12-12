@@ -15,11 +15,17 @@
 #include "odb/dbChipCallBackObj.h"
 #include "renderer_controls.h"
 #include "tile_generator.h"
+#include "timing_path_painter.h"
+#include "timing_report.h"
 #include "web/core.h"
 
 namespace odb {
 class dbDatabase;
 }  // namespace odb
+
+namespace sta {
+class dbSta;
+}  // namespace sta
 
 namespace utl {
 class Logger;
@@ -32,7 +38,9 @@ namespace web {
 class ScriptView : public GuiBackend
 {
  public:
-  ScriptView(odb::dbDatabase* db, utl::Logger* logger);
+  ScriptView(odb::dbDatabase* db, sta::dbSta* sta, utl::Logger* logger);
+  // Hides the heat map it shows, as one of the map's viewers.
+  ~ScriptView() override;
 
   void redraw() override {}
   void pause(int /* timeout_ms */) override {}
@@ -63,6 +71,13 @@ class ScriptView : public GuiBackend
   void addHighlighted(const SelectionSet& selection,
                       int highlight_group) override;
   void clearHighlighted(int highlight_group) override;
+  // The DRC viewer's category, kept by name as DRCWidget does.
+  void selectMarkers(odb::dbMarkerCategory* markers) override;
+  // A map Gui drops is no longer shown, so no pointer to it is kept.
+  void unregisterHeatMap(HeatMapDataSource* heatmap) override;
+  // The path the timing report would show first, taken now as Qt's is.
+  void showWorstTimingPath(bool setup) override;
+  void clearTimingPath() override;
 
   // Shared with the web viewer, so the browser's renderer toggles and Tcl's
   // agree.
@@ -77,6 +92,12 @@ class ScriptView : public GuiBackend
     // Empty when Misc/Highlight selected is off.
     SelectionSet selection;
     HighlightSet highlights;
+    // The markers the DRC viewer would show, if any.
+    odb::dbMarkerCategory* markers = nullptr;
+    // The heat map whose control is on, if any.
+    HeatMapDataSource* heat_map = nullptr;
+    std::optional<TimingPathSummary> timing_path;
+    TimingPathParts timing_path_parts;
   };
   // The current controls with `overrides` (TileVisibility JSON keys or
   // display-control patterns) on top, leaving the controls as they were.
@@ -204,9 +225,14 @@ class ScriptView : public GuiBackend
   void watchBlockLocked();
   void forget();
   void forgetLocked();
+  HeatMapDataSource* activeHeatMapLocked(
+      const std::map<std::string, bool>& overrides);
+  // Gives the heat map that is shown the onShow/onHide Qt's renderer gives it.
+  void showHeatMapLocked(HeatMapDataSource* heat_map);
   void set(const std::string& name, bool selectable, bool value);
 
   odb::dbDatabase* db_;
+  sta::dbSta* sta_;
   utl::Logger* logger_;
 
   std::mutex mutex_;
@@ -215,6 +241,9 @@ class ScriptView : public GuiBackend
   std::optional<Painter::Color> background_;
   SelectionSet selection_;
   HighlightSet highlights_;
+  std::string marker_category_;
+  HeatMapDataSource* shown_heat_map_ = nullptr;
+  std::optional<TimingPathSummary> timing_path_;
   std::vector<odb::dbChip*> watched_chips_;
   std::vector<odb::dbBlock*> watched_;
   std::vector<std::unique_ptr<MarkerWatcher>> marker_watchers_;

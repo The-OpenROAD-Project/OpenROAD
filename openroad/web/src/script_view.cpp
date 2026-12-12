@@ -17,21 +17,30 @@
 #include "odb/db.h"
 #include "renderer_controls.h"
 #include "tile_generator.h"
+#include "timing_path_painter.h"
+#include "timing_report.h"
 #include "utl/Logger.h"
 #include "web/core.h"
+#include "web/heatMap.h"
+#include "web/timing_path_style.h"
 
 namespace web {
 
 namespace {
 
-// TimingPathRenderer's controls (staGui.cpp), which the Qt gui lists whether
-// or not its timing widget is open.
-constexpr const char* kTimingPathRows[] = {
-    "Timing Path/Data path",
-    "Timing Path/Launch clock",
-    "Timing Path/Capture clock",
-    "Timing Path/Legend",
+// TimingPathRenderer's controls, which the Qt gui lists whether or not its
+// timing widget is open, and the part of the path each one draws.
+constexpr std::pair<const char*, bool TimingPathParts::*> kTimingPathRows[] = {
+    {kTimingPathDataRow, &TimingPathParts::data},
+    {kTimingPathLaunchClockRow, &TimingPathParts::launch_clock},
+    {kTimingPathCaptureClockRow, &TimingPathParts::capture_clock},
+    {kTimingPathLegendRow, &TimingPathParts::legend},
 };
+
+std::string timingPathRow(const char* name)
+{
+  return std::string(kTimingPathGroup) + "/" + name;
+}
 
 constexpr const char* kBackground = "Misc/Background";
 
@@ -42,12 +51,21 @@ const char* columnName(const bool selectable)
 
 }  // namespace
 
-ScriptView::ScriptView(odb::dbDatabase* db, utl::Logger* logger)
-    : db_(db), logger_(logger)
+ScriptView::ScriptView(odb::dbDatabase* db,
+                       sta::dbSta* sta,
+                       utl::Logger* logger)
+    : db_(db), sta_(sta), logger_(logger)
 {
-  for (const char* path : kTimingPathRows) {
-    tree_.addLeaf(path, {.visible = true, .selectable = std::nullopt});
+  for (const auto& [name, part] : kTimingPathRows) {
+    tree_.addLeaf(timingPathRow(name),
+                  {.visible = true, .selectable = std::nullopt});
   }
+}
+
+ScriptView::~ScriptView()
+{
+  const std::scoped_lock lock(mutex_);
+  showHeatMapLocked(nullptr);
 }
 
 void ScriptView::refreshLocked()
@@ -258,6 +276,7 @@ ScriptView::Frame ScriptView::frame(
   // The patterns go on a copy, so an image's options do not stick.
   DisplayControlTree tree = tree_;
   std::map<std::string, bool> flags;
+  std::map<std::string, bool> renderer_overrides;
   for (const auto& [key, value] : overrides) {
     if (TileVisibility::isFlag(key)) {
       flags.emplace(key, value);
@@ -275,6 +294,9 @@ ScriptView::Frame ScriptView::frame(
     for (const Match& match : matches) {
       if (match.leaf != nullptr) {
         match.leaf->visible = value;
+      } else if (match.path.starts_with(std::string(kHeatMapGroup) + "/")) {
+        // The image draws its heat map itself, so it can pick its own.
+        renderer_overrides[match.path] = value;
       } else {
         renderer_matched = true;
       }
@@ -292,6 +314,16 @@ ScriptView::Frame ScriptView::frame(
   tree.apply(frame.vis);
   frame.vis.setFlags(flags);
   frame.background = background_;
+  frame.heat_map = activeHeatMapLocked(renderer_overrides);
+  // Drawn as the heat map, so not again by the tiles' own layer for it.
+  if (frame.heat_map != nullptr && frame.heat_map->getShortName() == "RUDY") {
+    frame.vis.rudy = false;
+  }
+  if (frame.heat_map != nullptr
+      && frame.heat_map->getShortName() == "Routing") {
+    frame.vis.routing_congestion = false;
+  }
+  showHeatMapLocked(frame.heat_map);
   watchBlockLocked();
   const DisplayControlTree::Leaf* highlight_selected
       = tree.find("Misc/Highlight selected");
@@ -300,7 +332,77 @@ ScriptView::Frame ScriptView::frame(
     frame.selection = selection_;
   }
   frame.highlights = highlights_;
+  frame.timing_path = timing_path_;
+  for (const auto& [name, part] : kTimingPathRows) {
+    const DisplayControlTree::Leaf* leaf = tree.find(timingPathRow(name));
+    frame.timing_path_parts.*part
+        = leaf != nullptr && leaf->visible.value_or(false);
+  }
+  odb::dbChip* chip = db_ != nullptr ? db_->getChip() : nullptr;
+  if (!marker_category_.empty() && chip != nullptr) {
+    frame.markers = chip->findMarkerCategory(marker_category_.c_str());
+  }
   return frame;
+}
+
+void ScriptView::selectMarkers(odb::dbMarkerCategory* markers)
+{
+  const std::scoped_lock lock(mutex_);
+  // The top category, as DRCWidget::selectCategory shows; by name, so one
+  // destroyed since is simply not found.
+  marker_category_
+      = markers != nullptr ? markers->getTopCategory()->getName() : "";
+}
+
+HeatMapDataSource* ScriptView::activeHeatMapLocked(
+    const std::map<std::string, bool>& overrides)
+{
+  // By name, so the answer does not depend on the set's pointer order; the
+  // controls exclude each other, so normally one at most is on.
+  std::vector<HeatMapDataSource*> sources(Gui::get()->getHeatMaps().begin(),
+                                          Gui::get()->getHeatMaps().end());
+  std::ranges::sort(sources, {}, &HeatMapDataSource::getName);
+  auto path = [](const HeatMapDataSource* source) {
+    return std::string(kHeatMapGroup) + "/" + source->getName();
+  };
+  // A map an image's options turn on wins, as Qt's exclusive rows switch the
+  // others off.
+  for (HeatMapDataSource* source : sources) {
+    const auto it = overrides.find(path(source));
+    if (it != overrides.end() && it->second) {
+      return source;
+    }
+  }
+  for (HeatMapDataSource* source : sources) {
+    if (!overrides.contains(path(source))
+        && renderer_controls_.check(path(source), false)) {
+      return source;
+    }
+  }
+  return nullptr;
+}
+
+void ScriptView::showHeatMapLocked(HeatMapDataSource* heat_map)
+{
+  if (heat_map == shown_heat_map_) {
+    return;
+  }
+  if (shown_heat_map_ != nullptr) {
+    shown_heat_map_->hide();
+  }
+  if (heat_map != nullptr) {
+    heat_map->ensureMap();
+    heat_map->show();
+  }
+  shown_heat_map_ = heat_map;
+}
+
+void ScriptView::unregisterHeatMap(HeatMapDataSource* heatmap)
+{
+  const std::scoped_lock lock(mutex_);
+  if (heatmap == shown_heat_map_) {
+    showHeatMapLocked(nullptr);
+  }
 }
 
 void ScriptView::watchBlockLocked()
@@ -352,6 +454,26 @@ void ScriptView::forgetLocked()
   for (SelectionSet& group : highlights_) {
     group.clear();
   }
+  timing_path_.reset();
+}
+
+void ScriptView::showWorstTimingPath(const bool setup)
+{
+  // An STA error goes to the caller and, as in TimingWidget, leaves no path.
+  clearTimingPath();
+  std::optional<TimingPathSummary> path;
+  if (sta_ != nullptr) {
+    path = TimingReport(sta_).getWorstPath(setup);
+  }
+  const std::scoped_lock lock(mutex_);
+  watchBlockLocked();
+  timing_path_ = std::move(path);
+}
+
+void ScriptView::clearTimingPath()
+{
+  const std::scoped_lock lock(mutex_);
+  timing_path_.reset();
 }
 
 void ScriptView::setSelected(const Selected& selection)

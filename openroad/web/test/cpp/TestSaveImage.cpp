@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <any>
+#include <array>
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
@@ -29,6 +30,8 @@
 #include "odb/geom.h"
 #include "third-party/lodepng/lodepng.h"
 #include "tile_generator.h"
+#include "timing_path_painter.h"
+#include "timing_report.h"
 #include "tst/nangate45_fixture.h"
 #include "web/core.h"
 #include "web/descriptor_registry.h"
@@ -1765,6 +1768,322 @@ TEST_F(SaveImageViewTest, SelectionAndHighlightGroupsAreDrawn)
   gui->clearHighlights(-1);
   gui->clearSelections();
   EXPECT_EQ(readBytes(save("cleared")), readBytes(plain));
+}
+
+// The DRC viewer's markers, as DRCRenderer draws them: a white outline and a
+// cross hatch, and an X for a marker too small to see.
+TEST_F(SaveImageViewTest, DrcMarkersAreDrawn)
+{
+  DescriptorRegistry::instance()->initDescriptors(getDb(), getSta());
+  const std::string plain = save("no_markers");
+
+  odb::dbMarkerCategory* drc = odb::dbMarkerCategory::create(block_, "DRC");
+  odb::dbMarkerCategory* shorts = odb::dbMarkerCategory::create(drc, "Short");
+  odb::dbMarker::create(shorts)->addShape(
+      odb::Rect(30000, 30000, 70000, 70000));
+  odb::dbMarker::create(shorts)->addShape(
+      odb::Rect(85000, 85000, 85100, 85100));
+  Gui::get()->selectMarkers(shorts);
+
+  unsigned w = 0, h = 0;
+  const auto before = decodePngFile(plain, w, h);
+  const auto pixels = decodePngFile(save("markers"), w, h);
+  // Inside the large marker, away from its outline: hatched, not filled.
+  int hatched = 0;
+  int untouched = 0;
+  const double scale = static_cast<double>(w) / 110000;
+  for (int y = static_cast<int>((105000 - 65000) * scale);
+       y < static_cast<int>((105000 - 35000) * scale);
+       ++y) {
+    for (int x = static_cast<int>((35000 + 5000) * scale);
+         x < static_cast<int>((65000 + 5000) * scale);
+         ++x) {
+      const size_t i = (static_cast<size_t>(y) * w + x) * 4;
+      if (pixels[i] > before[i] + 20) {
+        ++hatched;
+      } else if (pixels[i] == before[i]) {
+        ++untouched;
+      }
+    }
+  }
+  EXPECT_GT(hatched, 0);
+  EXPECT_GT(untouched, hatched) << "a hatch leaves most pixels alone";
+  // The small marker's X, around its center.
+  int near_x = 0;
+  for (const auto& [x, y] : pixelsOf(pixels, w, Painter::kWhite)) {
+    if (std::abs(x - (85050 + 5000) * scale) < 12
+        && std::abs(y - (105000 - 85050) * scale) < 12) {
+      ++near_x;
+    }
+  }
+  EXPECT_GT(near_x, 0);
+
+  Gui::get()->selectMarkers(nullptr);
+  EXPECT_EQ(readBytes(save("markers_cleared")), readBytes(plain));
+}
+
+namespace {
+
+// Every bin the same value, so the map covers the whole design.
+class UniformHeatMap : public HeatMapDataSource
+{
+ public:
+  explicit UniformHeatMap(utl::Logger* logger,
+                          const std::string& name = "Uniform")
+      : HeatMapDataSource(logger, name, name)
+  {
+  }
+
+ protected:
+  bool populateMap() override
+  {
+    addToMap(getBounds(), 1.0);
+    return true;
+  }
+
+  void combineMapData(bool /* base_has_value */,
+                      double& base,
+                      double new_data,
+                      double /* data_area */,
+                      double /* intersection_area */,
+                      double /* rect_area */) override
+  {
+    base = new_data;
+  }
+};
+
+// No bins at all, so it draws nothing; its name sorts before "Uniform".
+class BlankHeatMap : public UniformHeatMap
+{
+ public:
+  explicit BlankHeatMap(utl::Logger* logger) : UniformHeatMap(logger, "Blank")
+  {
+  }
+
+ protected:
+  bool populateMap() override { return true; }
+};
+
+}  // namespace
+
+// The heat map whose control is on is drawn as HeatMapRenderer draws it, and
+// its legend once, in the image's top right corner.
+TEST_F(SaveImageViewTest, HeatMapAndLegendAreDrawn)
+{
+  UniformHeatMap heat_map(getLogger());
+  heat_map.setChip(chip_);
+  Gui* gui = Gui::get();
+  gui->registerHeatMap(&heat_map);
+
+  const std::string plain = save("no_heat_map");
+  gui->setDisplayControlsVisible("Heat Maps/Uniform", true);
+  const std::string shown = save("heat_map");
+  EXPECT_NE(readBytes(shown), readBytes(plain));
+
+  gui->setHeatMapSetting("Uniform", "ShowLegend", true);
+  unsigned w = 0, h = 0;
+  const auto without_legend = decodePngFile(shown, w, h);
+  const auto with_legend = decodePngFile(save("legend"), w, h);
+  int in_corner = 0;
+  int elsewhere = 0;
+  for (size_t i = 0; i + 3 < with_legend.size(); i += 4) {
+    const auto at = static_cast<std::ptrdiff_t>(i);
+    if (std::equal(with_legend.begin() + at,
+                   with_legend.begin() + at + 4,
+                   without_legend.begin() + at)) {
+      continue;
+    }
+    const int p = static_cast<int>(i / 4);
+    const int x = p % static_cast<int>(w);
+    const int y = p / static_cast<int>(w);
+    (x > static_cast<int>(w) / 2 && y < static_cast<int>(h) * 3 / 4 ? in_corner
+                                                                    : elsewhere)
+        += 1;
+  }
+  EXPECT_GT(in_corner, 0);
+  EXPECT_EQ(elsewhere, 0);
+
+  // A -display_option naming the control turns it on for that image.
+  gui->setDisplayControlsVisible("Heat Maps/Uniform", false);
+  getLogger()->redirectStringBegin();
+  const std::string via_option = save("option", {{"Heat Maps/Uniform", true}});
+  EXPECT_EQ(getLogger()->redirectStringEnd().find("WEB-0135"),
+            std::string::npos);
+  gui->setDisplayControlsVisible("Heat Maps/Uniform", true);
+  EXPECT_EQ(readBytes(via_option), readBytes(save("legend_again")));
+  gui->unregisterHeatMap(&heat_map);
+}
+
+// TimingPathRenderer's look: the path's instances in magenta, its terminals in
+// blue, its nets from driver to sink; each control drops its part and only it.
+TEST_F(SaveImageTest, TimingPathIsDrawnAsQtDraws)
+{
+  DescriptorRegistry::instance()->initDescriptors(getDb(), getSta());
+  makeBTermAtEdge("clk", "metal2", 0, 50000, 400, 400);
+  odb::dbBTerm* clk = block_->findBTerm("clk");
+  odb::dbInst* buf1 = block_->findInst("buf1");
+  odb::dbInst* buf2 = placeInst("BUF_X16", "buf2", 60000, 60000);
+  odb::dbInst* buf3 = placeInst("BUF_X16", "buf3", 20000, 80000);
+  odb::dbInst* buf4 = placeInst("BUF_X16", "buf4", 80000, 20000);
+  buf1->findITerm("A")->connect(clk->getNet());
+  // driver's Z to sink's A on a net of its own.
+  auto hop = [&](odb::dbInst* driver, odb::dbInst* sink, const bool is_clock) {
+    odb::dbNet* net = odb::dbNet::create(
+        block_, (driver->getName() + "_" + sink->getName()).c_str());
+    odb::dbITerm* z = driver->findITerm("Z");
+    odb::dbITerm* a = sink->findITerm("A");
+    z->connect(net);
+    a->connect(net);
+    return std::vector<TimingNode>{
+        TimingNode{
+            .pin_name = z->getName(),
+            .is_clock = is_clock,
+            .iterm = z,
+            .is_driver = true,
+        },
+        TimingNode{
+            .pin_name = a->getName(),
+            .is_clock = is_clock,
+            .iterm = a,
+        },
+    };
+  };
+  const std::vector<TimingNode> launch = {
+      TimingNode{
+          .pin_name = "clk",
+          .is_clock = true,
+          .bterm = clk,
+          .is_driver = true,
+      },
+      TimingNode{
+          .pin_name = "buf1/A",
+          .is_clock = true,
+          .iterm = buf1->findITerm("A"),
+      },
+  };
+  const std::vector<TimingNode> data = hop(buf1, buf2, false);
+  const std::vector<TimingNode> capture = hop(buf3, buf4, true);
+  std::vector<TimingNode> launch_and_data = launch;
+  launch_and_data.insert(launch_and_data.end(), data.begin(), data.end());
+  makeTileGen();
+
+  auto render = [&](const std::vector<TimingNode>& data_nodes,
+                    const std::vector<TimingNode>& capture_nodes,
+                    const TimingPathParts& parts) {
+    TimingPathSummary path;
+    path.data_nodes = data_nodes;
+    path.capture_nodes = capture_nodes;
+    ImageOverlays overlays;
+    overlays.passes.emplace_back([path, parts](Painter& painter) {
+      paintTimingPath(path, parts, painter);
+    });
+    return tile_gen_->renderImageBuffer(odb::Rect(0, 0, 0, 0),
+                                        512,
+                                        0,
+                                        TileVisibility(),
+                                        Color(),
+                                        nullptr,
+                                        nullptr,
+                                        &overlays);
+  };
+  const auto plain = tile_gen_->renderImageBuffer(
+      odb::Rect(0, 0, 0, 0), 512, 0, TileVisibility(), Color());
+  // Pixels the overlay brightened in `hue`'s channels (r, g, b) and no other:
+  // what blending one of the path's colors over the plain image does.
+  using Hue = std::array<bool, 3>;
+  auto tinted
+      = [&plain](const std::vector<unsigned char>& rgba, const Hue& hue) {
+          int n = 0;
+          for (size_t i = 0; i + 3 < rgba.size(); i += 4) {
+            bool match = true;
+            for (int c = 0; c < 3; ++c) {
+              const int delta = int{rgba[i + c]} - int{plain[i + c]};
+              match = match && (hue[c] ? delta > 10 : delta <= 0);
+            }
+            n += match ? 1 : 0;
+          }
+          return n;
+        };
+  constexpr Hue kMagenta{true, false, true};
+  constexpr Hue kBlue{false, false, true};
+  constexpr Hue kCyan{false, true, true};
+  constexpr Hue kRed{true, false, false};
+  constexpr Hue kGreen{false, true, false};
+
+  EXPECT_GT(tinted(render(data, {}, {}), kMagenta), 0) << "instances";
+  EXPECT_GT(tinted(render({launch.front()}, {}, {}), kBlue), 0) << "terms";
+  EXPECT_GT(tinted(render(launch, {}, {}), kCyan), 0) << "launch clock";
+  EXPECT_GT(tinted(render(data, {}, {}), kRed), 0) << "data";
+  EXPECT_GT(tinted(render({}, capture, {}), kGreen), 0) << "capture clock";
+  EXPECT_EQ(tinted(render(data, {}, {}), kCyan), 0);
+  EXPECT_EQ(tinted(render(data, {}, {}), kGreen), 0);
+
+  EXPECT_EQ(render(launch_and_data, capture, {.data = false}),
+            render(launch, capture, {}));
+  EXPECT_EQ(render(launch_and_data, capture, {.launch_clock = false}),
+            render(data, capture, {}));
+  EXPECT_EQ(render(launch_and_data, capture, {.capture_clock = false}),
+            render(launch_and_data, {}, {}));
+  EXPECT_EQ(
+      render(launch_and_data,
+             capture,
+             {.data = false, .launch_clock = false, .capture_clock = false}),
+      plain);
+}
+
+// An image's option turns its map on over the one the controls show, as Qt's
+// exclusive heat map rows would.
+TEST_F(SaveImageViewTest, AnImagesHeatMapOptionWins)
+{
+  UniformHeatMap uniform(getLogger());
+  uniform.setChip(chip_);
+  BlankHeatMap blank(getLogger());
+  blank.setChip(chip_);
+  Gui* gui = Gui::get();
+  gui->registerHeatMap(&uniform);
+  gui->registerHeatMap(&blank);
+
+  gui->setDisplayControlsVisible("Heat Maps/Uniform", true);
+  const std::string uniform_shown = save("uniform_shown");
+  gui->setDisplayControlsVisible("Heat Maps/Blank", true);
+  const std::string blank_shown = save("blank_shown");
+  ASSERT_NE(readBytes(blank_shown), readBytes(uniform_shown));
+  EXPECT_EQ(readBytes(save("uniform_option", {{"Heat Maps/Uniform", true}})),
+            readBytes(uniform_shown));
+
+  gui->unregisterHeatMap(&blank);
+  gui->unregisterHeatMap(&uniform);
+}
+
+// The image draws the RUDY or routing congestion map it shows itself, so the
+// tiles' own layer for it does not draw it again.
+TEST_F(SaveImageViewTest, AShownCongestionMapIsDrawnOnce)
+{
+  auto* logger = getLogger();
+  registerHeatMapSource(
+      "Estimated Congestion (RUDY)", "RUDY", "RUDY", [logger]() {
+        return std::make_shared<TestRUDYHeatMap>(logger);
+      });
+  registerHeatMapSource(
+      "Routing Congestion", "Routing", "RoutingCongestion", [logger]() {
+        return std::make_shared<TestRoutingCongestionHeatMap>(logger);
+      });
+  TestRUDYHeatMap rudy(logger);
+  TestRoutingCongestionHeatMap routing(logger);
+  const std::vector<std::pair<HeatMapDataSource*, std::string>> cases
+      = {{&rudy, "rudy"}, {&routing, "routing_congestion"}};
+  Gui* gui = Gui::get();
+  for (const auto& [heat_map, flag] : cases) {
+    heat_map->setChip(chip_);
+    gui->registerHeatMap(heat_map);
+    const std::string control = "Heat Maps/" + heat_map->getName();
+    gui->setDisplayControlsVisible(control, true);
+    EXPECT_EQ(readBytes(save(flag + "_and_map", {{flag, true}})),
+              readBytes(save(flag + "_map")))
+        << heat_map->getName();
+    gui->setDisplayControlsVisible(control, false);
+    gui->unregisterHeatMap(heat_map);
+  }
 }
 
 }  // namespace
