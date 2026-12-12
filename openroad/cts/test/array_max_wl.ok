@@ -91,51 +91,51 @@ final slew/load values
 2.423e-13 
 [DEBUG CTS-tech char] Wirelength = 60000
 [DEBUG CTS-tech char] *createPatterns for #nodes = 1 #topologies = 2
-[DEBUG CTS-tech char] **topology 1
-[DEBUG CTS-tech char] ***wire at node : 0
-[DEBUG CTS-tech char] ***IN -- OUT
-[DEBUG CTS-tech char] **topology 2
-[DEBUG CTS-tech char] ***buffer buf_60000_00001_0 at node : 0
-[DEBUG CTS-tech char] ***IN -> OUT
 [DEBUG CTS-tech char] *genrate combinations for topology: 1 of 2
 [DEBUG CTS-tech char] *# bufs = 1; # nodes with buf = 0
 [DEBUG CTS-tech char] **monotonic
 [DEBUG CTS-tech char] **Monotonic entries: 1
+[DEBUG CTS-tech char] **topology 1
+[DEBUG CTS-tech char] ***wire at node : 0
+[DEBUG CTS-tech char] ***IN -- OUT
 [DEBUG CTS-tech char] *genrate combinations for topology: 2 of 2
 [DEBUG CTS-tech char] *# bufs = 1; # nodes with buf = 1
 [DEBUG CTS-tech char] **0 monotonic
 [DEBUG CTS-tech char] **Monotonic entries: 1
+[DEBUG CTS-tech char] **topology 2
+[DEBUG CTS-tech char] ***buffer buf_60000_00001_0 at node : 0
+[DEBUG CTS-tech char] ***IN -> OUT
 [DEBUG CTS-tech char] Wirelength = 120000
 [DEBUG CTS-tech char] *createPatterns for #nodes = 2 #topologies = 4
+[DEBUG CTS-tech char] *genrate combinations for topology: 1 of 4
+[DEBUG CTS-tech char] *# bufs = 1; # nodes with buf = 0
+[DEBUG CTS-tech char] **Monotonic entries are already hashed: 1
 [DEBUG CTS-tech char] **topology 1
 [DEBUG CTS-tech char] ***wire at node : 0
 [DEBUG CTS-tech char] ***wire at node : 1
 [DEBUG CTS-tech char] ***IN -- -- OUT
+[DEBUG CTS-tech char] *genrate combinations for topology: 2 of 4
+[DEBUG CTS-tech char] *# bufs = 1; # nodes with buf = 1
+[DEBUG CTS-tech char] **Monotonic entries are already hashed: 1
 [DEBUG CTS-tech char] **topology 2
 [DEBUG CTS-tech char] ***buffer buf_120000_00001_0 at node : 0
 [DEBUG CTS-tech char] ***wire at node : 1
 [DEBUG CTS-tech char] ***IN -> -- OUT
+[DEBUG CTS-tech char] *genrate combinations for topology: 3 of 4
+[DEBUG CTS-tech char] *# bufs = 1; # nodes with buf = 1
+[DEBUG CTS-tech char] **Monotonic entries are already hashed: 1
 [DEBUG CTS-tech char] **topology 3
 [DEBUG CTS-tech char] ***wire at node : 0
 [DEBUG CTS-tech char] ***buffer buf_120000_00010_0 at node : 1
 [DEBUG CTS-tech char] ***IN -- -> OUT
-[DEBUG CTS-tech char] **topology 4
-[DEBUG CTS-tech char] ***buffer buf_120000_00011_0 at node : 0
-[DEBUG CTS-tech char] ***buffer buf_120000_00011_1 at node : 1
-[DEBUG CTS-tech char] ***IN -> -> OUT
-[DEBUG CTS-tech char] *genrate combinations for topology: 1 of 4
-[DEBUG CTS-tech char] *# bufs = 1; # nodes with buf = 0
-[DEBUG CTS-tech char] **Monotonic entries are already hashed: 1
-[DEBUG CTS-tech char] *genrate combinations for topology: 2 of 4
-[DEBUG CTS-tech char] *# bufs = 1; # nodes with buf = 1
-[DEBUG CTS-tech char] **Monotonic entries are already hashed: 1
-[DEBUG CTS-tech char] *genrate combinations for topology: 3 of 4
-[DEBUG CTS-tech char] *# bufs = 1; # nodes with buf = 1
-[DEBUG CTS-tech char] **Monotonic entries are already hashed: 1
 [DEBUG CTS-tech char] *genrate combinations for topology: 4 of 4
 [DEBUG CTS-tech char] *# bufs = 1; # nodes with buf = 2
 [DEBUG CTS-tech char] **0 0 monotonic
 [DEBUG CTS-tech char] **Monotonic entries: 1
+[DEBUG CTS-tech char] **topology 4
+[DEBUG CTS-tech char] ***buffer buf_120000_00011_0 at node : 0
+[DEBUG CTS-tech char] ***buffer buf_120000_00011_1 at node : 1
+[DEBUG CTS-tech char] ***IN -> -> OUT
 [INFO CTS-0039] Number of created patterns = 840.
 [DEBUG CTS-tech char] Compiling LUT.
 Min. len    Max. len    Min. cap    Max. cap    Min. slew   Max. slew
