@@ -21,7 +21,6 @@
 #include <iterator>
 #include <optional>
 #include <ostream>
-#include <random>
 #include <regex>
 #include <string>
 #include <utility>
@@ -29,164 +28,15 @@
 
 #include "gpl/Replace.h"
 #include "gtest/gtest.h"
+#include "nesterov_place_fixture.h"
 #include "odb/db.h"
-#include "odb/dbTypes.h"
-#include "odb/defin.h"
 #include "odb/geom.h"
-#include "odb/util.h"
-#include "tst/fixture.h"
 
 namespace gpl {
 namespace {
 
-struct Design
-{
-  const char* def;
-  const char* tech_lef;
-  // nullptr when tech_lef holds the cells too.
-  const char* lib_lef = nullptr;
-};
-
-const Design kGcd{"gcd.def", "nangate45.lef"};
-const Design kInsetCore{"inset_core.def", "nangate45.lef"};
-
-// A placed cell, to compare placements and to restore the input.
-struct CellState
-{
-  odb::dbInst* inst;
-  odb::Point location;
-  odb::dbPlacementStatus status;
-
-  bool operator==(const CellState& other) const
-  {
-    return inst == other.inst && location == other.location
-           && status == other.status;
-  }
-};
-
-std::ostream& operator<<(std::ostream& os, const CellState& cell)
-{
-  return os << cell.inst->getName() << " at (" << cell.location.x() << ", "
-            << cell.location.y() << ")";
-}
-
-class NesterovPlaceTest : public tst::Fixture
-{
- protected:
-  void load(const Design& design)
-  {
-    const std::string dir = "_main/openroad/gpl/test/";
-    odb::dbLib* lib = nullptr;
-    if (design.lib_lef) {
-      odb::dbTech* tech = loadTechLef("tech", dir + design.tech_lef);
-      lib = loadLibaryLef(tech, "lib", dir + design.lib_lef);
-    } else {
-      lib = loadTechAndLib("tech", "lib", dir + design.tech_lef);
-    }
-    ASSERT_NE(lib, nullptr);
-    odb::dbChip* chip = odb::dbChip::create(db_.get(), lib->getTech());
-    std::vector<odb::dbLib*> libs{lib};
-    odb::defin reader(db_.get(), &logger_);
-    const std::string def = getFilePath(dir + design.def);
-    ASSERT_TRUE(reader.readChip(libs, def.c_str(), chip));
-    block_ = chip->getBlock();
-  }
-
-  // A placer that has not seen the design, as a separate command would be.
-  Replace placer()
-  {
-    return Replace{
-        db_.get(), sta_.get(), nullptr, nullptr, nullptr, nullptr, &logger_};
-  }
-
-  // Runs global placement and returns what it logged.
-  std::string placeAndLog(const PlaceOptions& options,
-                          PlaceResult* result = nullptr)
-  {
-    logger_.redirectStringBegin();
-    const PlaceResult r = placer().doPlace(1, options);
-    if (result) {
-      *result = r;
-    }
-    return logger_.redirectStringEnd();
-  }
-
-  int64_t hpwl() const { return odb::WireLengthEvaluator(block_).hpwl(); }
-
-  std::vector<CellState> cells() const
-  {
-    std::vector<CellState> result;
-    for (odb::dbInst* inst : block_->getInsts()) {
-      result.push_back({inst, inst->getLocation(), inst->getPlacementStatus()});
-    }
-    return result;
-  }
-
-  static void restore(const std::vector<CellState>& saved)
-  {
-    for (const CellState& cell : saved) {
-      cell.inst->setLocation(cell.location.x(), cell.location.y());
-      cell.inst->setPlacementStatus(cell.status);
-    }
-  }
-
-  // HPWL of the movable cells dropped at uniformly random spots in the core,
-  // which spreads them about as evenly as global placement does but ignores
-  // the nets.
-  int64_t randomSpreadHpwl()
-  {
-    const std::vector<CellState> saved = cells();
-    const odb::Rect core = block_->getCoreArea();
-    std::mt19937 rng(1);
-    for (odb::dbInst* inst : block_->getInsts()) {
-      if (inst->isFixed()) {
-        continue;
-      }
-      const odb::Rect box = inst->getBBox()->getBox();
-      std::uniform_int_distribution<int> x(core.xMin(), core.xMax() - box.dx());
-      std::uniform_int_distribution<int> y(core.yMin(), core.yMax() - box.dy());
-      inst->setLocation(x(rng), y(rng));
-    }
-    const int64_t result = hpwl();
-    restore(saved);
-    return result;
-  }
-
-  // Area of all cells inside area.
-  int64_t coveredArea(const odb::Rect& area) const
-  {
-    int64_t covered = 0;
-    for (odb::dbInst* inst : block_->getInsts()) {
-      const odb::Rect box = inst->getBBox()->getBox();
-      if (area.overlaps(box)) {
-        covered += area.intersect(box).area();
-      }
-    }
-    return covered;
-  }
-
-  int movableCount() const
-  {
-    int count = 0;
-    for (odb::dbInst* inst : block_->getInsts()) {
-      count += !inst->isFixed();
-    }
-    return count;
-  }
-
-  // The target density the run logged (GPL-0023).
-  static std::optional<float> targetDensity(const std::string& log)
-  {
-    const std::regex re(R"(Placement target density:\s+([0-9.]+))");
-    std::smatch m;
-    if (!std::regex_search(log, m, re)) {
-      return std::nullopt;
-    }
-    return std::stof(m[1]);
-  }
-
-  odb::dbBlock* block_ = nullptr;
-};
+constexpr Design kGcd = nangate45("gcd.def");
+constexpr Design kInsetCore = nangate45("inset_core.def");
 
 // ---------------------------------------------------------------------------
 // QoR limits, invariants and convergence path, on each design and option set
@@ -196,10 +46,9 @@ struct QorCase
 {
   const char* name;
   Design design;
-  PlaceOptions options;
-  // Recorded results. A run must stay within kHpwlTolerance /
-  // kIterationTolerance of them in both directions, so a gain beyond the
-  // tolerance is recorded and kept.
+  PlaceOptions options{};
+  // Recorded results. A run must stay within tolerance of them in both
+  // directions, so a gain beyond the tolerance is recorded and kept.
   int64_t hpwl;
   int iterations;
 };
@@ -208,10 +57,6 @@ void PrintTo(const QorCase& c, std::ostream* os)
 {
   *os << c.name;
 }
-
-// Ordinary gpl changes move these HPWLs by under 0.5%.
-constexpr double kHpwlTolerance = 0.01;
-constexpr double kIterationTolerance = 0.2;
 
 // Designs with enough cells for spreading and the convergence path to mean
 // something; the rest are 1-6 cell edge cases.
@@ -227,7 +72,7 @@ PlaceOptions withoutInitialPlace(const float density_penalty = 0.01f)
   return options;
 }
 
-PlaceOptions withDensity(PlaceOptions options, const float density)
+PlaceOptions withDensity(const float density, PlaceOptions options = {})
 {
   options.density = density;
   return options;
@@ -235,7 +80,7 @@ PlaceOptions withDensity(PlaceOptions options, const float density)
 
 PlaceOptions coarseBins()
 {
-  PlaceOptions options = withDensity({}, 0.75f);
+  PlaceOptions options = withDensity(0.75f);
   options.binGridCntX = 64;
   options.binGridCntY = 64;
   options.overflow = 0.2f;
@@ -265,120 +110,115 @@ PlaceOptions skipIo()
 
 std::vector<QorCase> qorCases()
 {
-  const Design one_movable_cell{"one_movable_cell.def", "sky130hd.lef"};
+  const Design one_movable_cell{
+      .def = "one_movable_cell.def",
+      .tech_lef = "sky130hd.lef",
+  };
   return {
       // 294-cell gcd, 65% utilization, IOs on all four sides.
-      {"Basic", kGcd, withoutInitialPlace(), 5195638, 235},
-      {"WithInitialPlace", kGcd, {}, 5200644, 357},
-      {"MovedIos", {"moved_ios.def", "nangate45.lef"}, {}, 5299387, 363},
+      {.name = "Basic",
+       .design = kGcd,
+       .options = withoutInitialPlace(),
+       .hpwl = 5195638,
+       .iterations = 235,},
+      {.name = "WithInitialPlace",
+       .design = kGcd,
+       .hpwl = 5200644,
+       .iterations = 357,},
+      {.name = "MovedIos",
+       .design = nangate45("moved_ios.def"),
+       .hpwl = 5299387,
+       .iterations = 363,},
       // A row one site short adds a dummy cell; the target is raised to fit.
-      {"DensityBelowUtilization",
-       {"density_below_utilization.def", "nangate45.lef"},
-       withDensity(withoutInitialPlace(), 0.6f),
-       5361141,
-       240},
+      {.name = "DensityBelowUtilization",
+       .design = nangate45("density_below_utilization.def"),
+       .options = withDensity(0.6f, withoutInitialPlace()),
+       .hpwl = 5361141,
+       .iterations = 240,},
       // The core is inset from the die.
-      {"InsetCore",
-       kInsetCore,
-       withDensity(withoutInitialPlace(), 0.6f),
-       5770600,
-       236},
-      {"TallCore",
-       {"tall_core.def", "nangate45.lef"},
-       withDensity(withoutInitialPlace(), 0.6f),
-       5989080,
-       236},
-      {"WideCore",
-       {"wide_core.def", "nangate45.lef"},
-       withDensity(withoutInitialPlace(), 0.6f),
-       5905140,
-       232},
+      {.name = "InsetCore",
+       .design = kInsetCore,
+       .options = withDensity(0.6f, withoutInitialPlace()),
+       .hpwl = 5770600,
+       .iterations = 236,},
+      {.name = "TallCore",
+       .design = nangate45("tall_core.def"),
+       .options = withDensity(0.6f, withoutInitialPlace()),
+       .hpwl = 5989080,
+       .iterations = 236,},
+      {.name = "WideCore",
+       .design = nangate45("wide_core.def"),
+       .options = withDensity(0.6f, withoutInitialPlace()),
+       .hpwl = 5905140,
+       .iterations = 232,},
       // A hard and a 50% partial placement blockage.
-      {"Blockages",
-       {"blockages.def", "nangate45.lef"},
-       withDensity(withoutInitialPlace(), 0.8f),
-       5432148,
-       239},
-      {"UniformDensity", kGcd, uniformDensity(), 5327360, 240},
-      {"ReferenceHpwl", kGcd, referenceHpwl(), 5199938, 242},
-      {"SkipIo", kGcd, skipIo(), 6002435, 376},
+      {.name = "Blockages",
+       .design = nangate45("blockages.def"),
+       .options = withDensity(0.8f, withoutInitialPlace()),
+       .hpwl = 5432148,
+       .iterations = 239,},
+      {.name = "UniformDensity",
+       .design = kGcd,
+       .options = uniformDensity(),
+       .hpwl = 5327360,
+       .iterations = 240,},
+      {.name = "ReferenceHpwl",
+       .design = kGcd,
+       .options = referenceHpwl(),
+       .hpwl = 5199938,
+       .iterations = 242,},
+      {.name = "SkipIo",
+       .design = kGcd,
+       .options = skipIo(),
+       .hpwl = 6002435,
+       .iterations = 376,},
       // One cell, two nets, in a 2x2 bin grid.
-      {"SingleCellSmallCore",
-       {"single_cell_small_core.def", "nangate45.lef"},
-       withoutInitialPlace(0.00008f),
-       28787,
-       0},
+      {.name = "SingleCellSmallCore",
+       .design = nangate45("single_cell_small_core.def"),
+       .options = withoutInitialPlace(0.00008f),
+       .hpwl = 28787,
+       .iterations = 0,},
       // One cell with a density penalty high enough to diverge a real
       // design.
-      {"SingleCellHighPenalty",
-       {"single_cell_high_penalty.def", "nangate45.lef"},
-       withoutInitialPlace(1.0f),
-       9989,
-       0},
+      {.name = "SingleCellHighPenalty",
+       .design = nangate45("single_cell_high_penalty.def"),
+       .options = withoutInitialPlace(1.0f),
+       .hpwl = 9989,
+       .iterations = 0,},
       // One movable inverter between two IO pins, among 31 fixed tap and
       // decap cells with no signal nets.
-      {"OneMovableCell", one_movable_cell, withDensity({}, 0.75f), 84481, 0},
-      {"OneMovableCellCoarseBins", one_movable_cell, coarseBins(), 84481, 0},
+      {.name = "OneMovableCell",
+       .design = one_movable_cell,
+       .options = withDensity(0.75f),
+       .hpwl = 84481,
+       .iterations = 0,},
+      {.name = "OneMovableCellCoarseBins",
+       .design = one_movable_cell,
+       .options = coarseBins(),
+       .hpwl = 84481,
+       .iterations = 0,},
       // One movable cell in an 8 mm die: a 2048 x 2048 bin grid.
-      {"OneCellHugeDie",
-       {"one_cell_huge_die.def", "sky130hd.lef"},
-       withDensity({}, 0.75f),
-       2065311,
-       0},
+      {.name = "OneCellHugeDie",
+       .design = {.def = "one_cell_huge_die.def", .tech_lef = "sky130hd.lef"},
+       .options = withDensity(0.75f),
+       .hpwl = 2065311,
+       .iterations = 0,},
       // Six buffers, each driven by one IO pin and driving another. With
       // skip_io every net has a single pin, so wirelength gives no gradient
       // and the density penalty alone has to start the spreading.
-      {"NetsWithoutGradient",
-       {"nets_without_gradient.def",
-        "asap7/asap7_tech_1x_201209.lef",
-        "asap7/asap7sc7p5t_28_R_1x_220121a.lef"},
-       skipIo(),
-       4560638,
-       2},
+      {.name = "NetsWithoutGradient",
+       .design = {.def = "nets_without_gradient.def",
+                  .tech_lef = "asap7/asap7_tech_1x_201209.lef",
+                  .lib_lef = "asap7/asap7sc7p5t_28_R_1x_220121a.lef",},
+       .options = skipIo(),
+       .hpwl = 4560638,
+       .iterations = 2,},
   };
 }
 
 class QorTest : public NesterovPlaceTest,
                 public testing::WithParamInterface<QorCase>
 {
- protected:
-  void expectInvariants(const std::vector<CellState>& before)
-  {
-    const odb::Rect core = block_->getCoreArea();
-    for (const CellState& cell : before) {
-      odb::dbInst* inst = cell.inst;
-      if (cell.status.isFixed()) {
-        EXPECT_EQ(inst->getPlacementStatus(), cell.status) << inst->getName();
-        EXPECT_EQ(inst->getLocation(), cell.location)
-            << inst->getName() << " is fixed";
-        continue;
-      }
-      EXPECT_TRUE(inst->isPlaced()) << inst->getName();
-      // Global placement keeps a cell's density footprint in the core. For
-      // wide cells that is a little narrower than the cell, so only the
-      // center is sure to be inside.
-      const odb::Point center = inst->getBBox()->getBox().center();
-      EXPECT_TRUE(core.intersects(center))
-          << inst->getName() << " center (" << center.x() << ", " << center.y()
-          << ") outside the core";
-    }
-  }
-
-  static void expectConvergencePath(const PlaceResult& result)
-  {
-    const std::vector<PlaceIteration>& trace = result.trace;
-    ASSERT_EQ(std::ssize(trace), result.final_iteration + 1);
-    int upticks = 0;
-    for (int i = 1; i < std::ssize(trace); ++i) {
-      const float rise = trace[i].overflow - trace[i - 1].overflow;
-      if (rise > 0) {
-        ++upticks;
-        EXPECT_LT(rise, 0.005f) << "iteration " << trace[i].iteration;
-      }
-    }
-    EXPECT_LE(upticks, std::ssize(trace) / 4);
-    EXPECT_GT(trace.back().density_penalty, trace.front().density_penalty);
-  }
 };
 
 TEST_P(QorTest, PlacesWithinLimits)
@@ -392,22 +232,7 @@ TEST_P(QorTest, PlacesWithinLimits)
   const int64_t initial_hpwl = hpwl();
   const PlaceResult result = replace.doNesterovPlace(1, c.options);
 
-  EXPECT_EQ(result.stop, PlaceStop::kConverged);
-  EXPECT_LE(result.overflow, c.options.overflow);
-  EXPECT_EQ(result.hpwl, hpwl());
-  const std::string record = "Record " + std::to_string(result.hpwl) + ", "
-                             + std::to_string(result.final_iteration)
-                             + " as this case's HPWL and iterations.";
-  EXPECT_LE(result.hpwl, c.hpwl * (1 + kHpwlTolerance)) << record;
-  EXPECT_GE(result.hpwl, c.hpwl * (1 - kHpwlTolerance)) << record;
-  EXPECT_LE(
-      result.final_iteration,
-      std::max(c.iterations * (1 + kIterationTolerance), c.iterations + 5.0))
-      << record;
-  EXPECT_GE(
-      result.final_iteration,
-      std::min(c.iterations * (1 - kIterationTolerance), c.iterations - 5.0))
-      << record;
+  expectRecordedResult(result, c.options, c.hpwl, c.iterations);
   expectInvariants(before);
 
   if (movableCount() < kMinCellsForQualityChecks) {
@@ -433,7 +258,7 @@ INSTANTIATE_TEST_SUITE_P(Designs,
 TEST_F(NesterovPlaceTest, SameInputGivesTheSamePlacement)
 {
   ASSERT_NO_FATAL_FAILURE(load(kInsetCore));
-  const PlaceOptions options = withDensity(withoutInitialPlace(), 0.6f);
+  const PlaceOptions options = withDensity(0.6f, withoutInitialPlace());
   const std::vector<CellState> input = cells();
 
   placer().doPlace(1, options);
@@ -447,7 +272,7 @@ TEST_F(NesterovPlaceTest, SameInputGivesTheSamePlacement)
 TEST_F(NesterovPlaceTest, ThreadCountDoesNotChangeThePlacement)
 {
   ASSERT_NO_FATAL_FAILURE(load(kInsetCore));
-  const PlaceOptions options = withDensity(withoutInitialPlace(), 0.6f);
+  const PlaceOptions options = withDensity(0.6f, withoutInitialPlace());
   const std::vector<CellState> input = cells();
 
   placer().doPlace(1, options);
@@ -473,7 +298,7 @@ TEST_F(NesterovPlaceTest, TargetDensityBelowUtilizationIsRaised)
     ASSERT_LT(density, uniform);
     PlaceResult result;
     const std::string log
-        = placeAndLog(withDensity(withoutInitialPlace(), density), &result);
+        = placeAndLog(withDensity(density, withoutInitialPlace()), &result);
 
     EXPECT_NE(log.find("GPL-0302"), std::string::npos);
     const std::optional<float> target = targetDensity(log);
@@ -537,7 +362,7 @@ TEST_F(NesterovPlaceTest, BinGridCountIsUsed)
 TEST_F(NesterovPlaceTest, CellsStayOutOfHardBlockages)
 {
   ASSERT_NO_FATAL_FAILURE(load({"blockages.def", "nangate45.lef"}));
-  placer().doPlace(1, withDensity(withoutInitialPlace(), 0.8f));
+  placer().doPlace(1, withDensity(0.8f, withoutInitialPlace()));
 
   int hard = 0;
   for (odb::dbBlockage* blockage : block_->getBlockages()) {
@@ -556,7 +381,7 @@ TEST_F(NesterovPlaceTest, CellsStayOutOfHardBlockages)
 TEST_F(NesterovPlaceTest, PartialBlockageLimitsDensity)
 {
   ASSERT_NO_FATAL_FAILURE(load({"blockages.def", "nangate45.lef"}));
-  const PlaceOptions options = withDensity(withoutInitialPlace(), 0.8f);
+  const PlaceOptions options = withDensity(0.8f, withoutInitialPlace());
   placer().doPlace(1, options);
 
   int partial = 0;
@@ -698,7 +523,7 @@ TEST_F(RegionTest, RegionsHoldEveryCell)
     ASSERT_TRUE(inst->isFixed() || inst->getGroup() != nullptr)
         << inst->getName();
   }
-  placeAndCheck(withDensity({}, 0.8f));
+  placeAndCheck(withDensity(0.8f));
 }
 
 // Initial placement alone places every cell and pulls connected cells

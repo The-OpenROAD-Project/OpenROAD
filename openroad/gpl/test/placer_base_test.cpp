@@ -7,6 +7,8 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "gpl/Replace.h"
 #include "gtest/gtest.h"
@@ -277,6 +279,106 @@ TEST_F(EndcapObstacles, EndcapsAreFixedObstaclesWithArea)
   EXPECT_EQ(fixed_area, endcap_area)
       << "endcap area must be taken out of the area gpl is free to fill";
   EXPECT_LT(fixed_area, pb.getRegionArea());
+}
+
+// The pin density adjust resizes each movable standard cell with more than
+// two signal pins toward the average pin density of those cells.
+class PinDensityAdjust : public PlacerBaseTest
+{
+ protected:
+  // A master `sites` wide and `rows` tall with `pins` signal pins.
+  odb::dbMaster* makePinnedMaster(const char* name,
+                                  const odb::dbMasterType::Value type,
+                                  const int sites,
+                                  const int rows,
+                                  const int pins)
+  {
+    odb::dbMaster* master = odb::dbMaster::create(lib_, name);
+    master->setType(odb::dbMasterType(type));
+    master->setWidth(sites * kSiteWidth);
+    master->setHeight(rows * kRowHeight);
+    master->setSite(site_);
+    for (int i = 0; i < pins; ++i) {
+      odb::dbMTerm::create(master,
+                           ("p" + std::to_string(i)).c_str(),
+                           odb::dbIoType::INPUT,
+                           odb::dbSigType::SIGNAL);
+    }
+    master->setFrozen();
+    return master;
+  }
+
+  odb::dbInst* place(odb::dbMaster* master,
+                     const std::string& name,
+                     const int site,
+                     const int row)
+  {
+    odb::dbInst* inst = odb::dbInst::create(block_, master, name.c_str());
+    inst->setLocation((site + 1) * kSiteWidth, (row + 1) * kRowHeight);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    return inst;
+  }
+
+  // Five movable three-pin cells along the bottom row.
+  std::vector<odb::dbInst*> placeCells()
+  {
+    odb::dbMaster* cell
+        = makePinnedMaster("cell", odb::dbMasterType::CORE, 2, 1, 3);
+    constexpr int kCells = 5;
+    std::vector<odb::dbInst*> cells;
+    cells.reserve(kCells);
+    for (int i = 0; i < kCells; ++i) {
+      cells.push_back(place(cell, "u_cell" + std::to_string(i), 4 * i, 0));
+    }
+    return cells;
+  }
+
+  // A movable 20-site by 4-row macro with three signal pins.
+  odb::dbInst* placeMacro()
+  {
+    odb::dbMaster* macro
+        = makePinnedMaster("macro", odb::dbMasterType::BLOCK, 20, 4, 3);
+    return place(macro, "u_macro", 50, 5);
+  }
+
+  // The width and height gpl gives each of `insts`.
+  std::vector<std::pair<int, int>> placerSizes(
+      const std::vector<odb::dbInst*>& insts)
+  {
+    const PlaceOptions options;
+    const PlacerBaseVars vars(options);
+    const PlacerBaseCommon pbc(db_.get(), vars, &logger_);
+    std::vector<std::pair<int, int>> sizes;
+    for (odb::dbInst* inst : insts) {
+      const Instance* placed = pbc.dbToPb(inst);
+      sizes.emplace_back(placed->dx(), placed->dy());
+    }
+    return sizes;
+  }
+};
+
+// A resized macro box could overhang the core, since the core clamp holds
+// the resized box.
+TEST_F(PinDensityAdjust, MovableMacroKeepsItsSize)
+{
+  placeCells();
+  odb::dbInst* macro = placeMacro();
+
+  const std::vector<std::pair<int, int>> sizes = placerSizes({macro});
+
+  EXPECT_EQ(sizes[0], std::pair(20 * kSiteWidth, 4 * kRowHeight));
+}
+
+// A macro has few pins for its area; counted in the average it would push
+// every multi-pin cell to the growth cap.
+TEST_F(PinDensityAdjust, MovableMacroLeavesCellSizesUnchanged)
+{
+  const std::vector<odb::dbInst*> cells = placeCells();
+  const std::vector<std::pair<int, int>> alone = placerSizes(cells);
+
+  placeMacro();
+
+  EXPECT_EQ(placerSizes(cells), alone);
 }
 
 }  // namespace
