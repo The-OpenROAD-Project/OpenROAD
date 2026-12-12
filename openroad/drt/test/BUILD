@@ -24,6 +24,7 @@ COMPULSORY_TESTS = [
     "ispd18_sample",
     "ispd18_sample_incr",
     "ispd18_sample_reroute",
+    "ispd18_sample_reroute_eco",
     "ispd18_sample_reroute_unrouted",
     "layer_safe_dist",
     "min_area_tile_edge",
@@ -130,7 +131,10 @@ filegroup(
         ] else []) + ([
             "ispd18_sample_reroute.drc.rpt",
             "ispd18_sample_reroute.input.def",
-        ] if test_name == "ispd18_sample_reroute_unrouted" else []) + ([
+        ] if test_name in [
+            "ispd18_sample_reroute_eco",
+            "ispd18_sample_reroute_unrouted",
+        ] else []) + ([
             "gf180/gf180mcu_5LM_1TM_9K_9t_tech.lef",
         ] if test_name == "pa_single_pin" else []),
     )
