@@ -130,6 +130,33 @@ bool FlexDRWorker::isInDrcBox(const frMarker& marker) const
   return getDrcBox(marker.getLayerNum()).intersects(marker.getBBox());
 }
 
+bool FlexDRWorker::isFixableMarker(const frMarker& marker) const
+{
+  const odb::Rect& route_box = getRouteBox();
+  if (route_box.intersects(marker.getBBox())) {
+    return true;
+  }
+  const auto touches = [&route_box](const auto& sources) {
+    return std::ranges::any_of(sources, [&route_box](const auto& source) {
+      return std::get<1>(source.second).intersects(route_box);
+    });
+  };
+  return touches(marker.getAggressors()) || touches(marker.getVictims());
+}
+
+int FlexDRWorker::countFixableMarkers(
+    const std::vector<frMarker>& markers) const
+{
+  return static_cast<int>(std::ranges::count_if(
+      markers,
+      [this](const frMarker& marker) { return isFixableMarker(marker); }));
+}
+
+int FlexDRWorker::getBestNumMarkers() const
+{
+  return countFixableMarkers(bestMarkers_);
+}
+
 bool FlexDRWorker::isRoutePatchWire(const frPatchWire* pwire) const
 {
   const auto& gridBBox = getRouteBox();
@@ -2507,26 +2534,8 @@ void FlexDRWorker::route_queue_update_from_marker(
     std::vector<RouteQueueEntry>& routes,
     frBlockObject* checkingObj)
 {
-  // if shapes don't overlap routeBox, ignore violation
-  if (!getRouteBox().intersects(marker->getBBox())) {
-    bool overlaps = false;
-    for (auto& s : marker->getAggressors()) {
-      if (std::get<1>(s.second).intersects(getRouteBox())) {
-        overlaps = true;
-        break;
-      }
-    }
-    if (!overlaps) {
-      for (auto& s : marker->getVictims()) {
-        if (std::get<1>(s.second).intersects(getRouteBox())) {
-          overlaps = true;
-          break;
-        }
-      }
-      if (!overlaps) {
-        return;
-      }
-    }
+  if (!isFixableMarker(*marker)) {
+    return;
   }
   std::vector<frBlockObject*> uniqueVictimOwners;     // to maintain order
   std::vector<frBlockObject*> uniqueAggressorOwners;  // to maintain order
@@ -2690,26 +2699,8 @@ void FlexDRWorker::getRipUpNetsFromMarker(frMarker* marker,
                                           frOrderedIdSet<drNet*>& nets,
                                           const frCoord bloatDist)
 {
-  // if shapes don't overlap routeBox, ignore violation
-  if (!getRouteBox().intersects(marker->getBBox())) {
-    bool overlaps = false;
-    for (auto& s : marker->getAggressors()) {
-      if (std::get<1>(s.second).intersects(getRouteBox())) {
-        overlaps = true;
-        break;
-      }
-    }
-    if (!overlaps) {
-      for (auto& s : marker->getVictims()) {
-        if (std::get<1>(s.second).intersects(getRouteBox())) {
-          overlaps = true;
-          break;
-        }
-      }
-      if (!overlaps) {
-        return;
-      }
-    }
+  if (!isFixableMarker(*marker)) {
+    return;
   }
   auto bbox = marker->getBBox();
   bbox.bloat(bloatDist, bbox);
@@ -3337,9 +3328,9 @@ void FlexDRWorker::initMarkers(const frDesign* design)
       needRecheck_ = true;
     }
   }
-  setInitNumMarkers(getNumMarkers());
+  setInitNumMarkers(countFixableMarkers(markers_));
   if (getDRIter() <= 1) {
-    if (getNumMarkers() == 0) {
+    if (getInitNumMarkers() == 0) {
       setInitNumMarkers(1);
     }
   }
