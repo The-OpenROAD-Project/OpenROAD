@@ -1436,6 +1436,10 @@ std::set<odb::Line> DbNetDescriptor::convertGuidesToLines(
   if (guides.empty()) {
     return {};
   }
+  odb::dbGCellGrid* gcell_grid = net->getBlock()->getGCellGrid();
+  if (gcell_grid == nullptr) {
+    return {};
+  }
 
   std::set<odb::Line> lines;
 
@@ -1482,7 +1486,7 @@ std::set<odb::Line> DbNetDescriptor::convertGuidesToLines(
 
   // Build gcell grid centers
   std::vector<int> grid;
-  net->getBlock()->getGCellGrid()->getGridX(grid);
+  gcell_grid->getGridX(grid);
   grid.push_back(net->getBlock()->getDieArea().xMax());
   std::vector<int> x_grid;
   x_grid.reserve(grid.size() - 1);
@@ -1491,7 +1495,7 @@ std::set<odb::Line> DbNetDescriptor::convertGuidesToLines(
   }
 
   grid.clear();
-  net->getBlock()->getGCellGrid()->getGridY(grid);
+  gcell_grid->getGridY(grid);
   grid.push_back(net->getBlock()->getDieArea().yMax());
   std::vector<int> y_grid;
   y_grid.reserve(grid.size() - 1);
@@ -2012,7 +2016,8 @@ Selected DbNetDescriptor::makeSelected(const std::any& object) const
     return net_selected;
   }
 
-  if (auto net = std::any_cast<NetWithSink>(&object)) {
+  if (auto net = std::any_cast<NetWithSink>(&object);
+      net != nullptr && net->net != nullptr) {
     return Selected(*net, this);
   }
   return Selected();
@@ -2548,8 +2553,9 @@ Descriptor::Properties DbViaDescriptor::getDBProperties(odb::dbVia* via) const
     props.emplace_back("Pattern", via->getPattern());
   }
 
-  props.emplace_back("Tech Via Generate Rule",
-                     gui->makeSelected(via->getViaGenerateRule()));
+  if (auto* rule = via->getViaGenerateRule()) {
+    props.emplace_back("Tech Via Generate Rule", gui->makeSelected(rule));
+  }
 
   if (via->hasParams()) {
     const odb::dbViaParams via_params = via->getViaParams();
@@ -3297,9 +3303,9 @@ Descriptor::Properties DbTermAccessPointDescriptor::getProperties(
 
 Selected DbTermAccessPointDescriptor::makeSelected(const std::any& object) const
 {
-  if (object.type() == typeid(DbTermAccessPoint)) {
-    auto iterm_ap = std::any_cast<DbTermAccessPoint>(object);
-    return Selected(iterm_ap, this);
+  if (auto term_ap = std::any_cast<DbTermAccessPoint>(&object);
+      term_ap != nullptr && term_ap->ap != nullptr) {
+    return Selected(*term_ap, this);
   }
   return Selected();
 }
@@ -4768,7 +4774,8 @@ Selected DbSiteDescriptor::makeSelected(const std::any& object) const
     return site_selected;
   }
 
-  if (auto site = std::any_cast<SpecificSite>(&object)) {
+  if (auto site = std::any_cast<SpecificSite>(&object);
+      site != nullptr && site->site != nullptr) {
     return Selected(*site, this);
   }
   return Selected();
@@ -5484,7 +5491,8 @@ Selected DbBoxDescriptor::makeSelected(const std::any& object) const
     return box_selected;
   }
 
-  if (auto box = std::any_cast<BoxWithTransform>(&object)) {
+  if (auto box = std::any_cast<BoxWithTransform>(&object);
+      box != nullptr && box->box != nullptr) {
     return Selected(*box, this);
   }
   return Selected();

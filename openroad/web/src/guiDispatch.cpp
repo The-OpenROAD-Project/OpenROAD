@@ -148,12 +148,6 @@ Selected Gui::makeSelected(const std::any& object)
   return DescriptorRegistry::instance()->makeSelected(object);
 }
 
-void Gui::registerDescriptor(const std::type_info& type,
-                             const Descriptor* descriptor)
-{
-  DescriptorRegistry::instance()->registerDescriptor(type, descriptor);
-}
-
 const Descriptor* Gui::getDescriptor(const std::type_info& type) const
 {
   return DescriptorRegistry::instance()->getDescriptor(type);
