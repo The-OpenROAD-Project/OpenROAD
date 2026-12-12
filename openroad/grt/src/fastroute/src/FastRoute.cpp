@@ -10,9 +10,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
+#include <queue>
 #include <string>
 #include <tuple>
 #include <unordered_set>
@@ -2437,6 +2439,8 @@ NetRouteMap FastRouteCore::run()
     newTH = std::max(newTH, 1);
   }
 
+  routeAroundBlockedEdges();
+
   graph2d_.InitEstUsage();
 
   int i = 1;
@@ -3529,6 +3533,202 @@ void FrNet::reset(odb::dbNet* db_net,
   pin_x_.clear();
   pin_y_.clear();
   pin_l_.clear();
+}
+
+// The pattern routes stay inside a tree edge's bounding box, so one between
+// two points on either side of a region that every layer blocks (a cut-out of
+// a polygon die, a fully blocked macro) crosses it; only the overflow
+// iterations would take it around, and there may be none. Each tree edge that
+// uses a 2D edge with no capacity takes the shortest path, then the fewest
+// bends, through edges that have capacity, whatever their usage; one with no
+// such path keeps its route.
+void FastRouteCore::routeAroundBlockedEdges()
+{
+  auto blocked = [&](const GPoint3D& a, const GPoint3D& b) {
+    if (a.x == b.x) {
+      return a.y != b.y && graph2d_.getCapV(a.x, std::min(a.y, b.y)) == 0;
+    }
+    return graph2d_.getCapH(std::min(a.x, b.x), a.y) == 0;
+  };
+  std::vector<std::pair<int, int>> jobs;
+  for (const int net_id : net_ids_) {
+    const auto& edges = sttrees_[net_id].edges;
+    for (int edge_id = 0; edge_id < sttrees_[net_id].num_edges(); edge_id++) {
+      const Route& route = edges[edge_id].route;
+      if (edges[edge_id].len == 0 || route.type != RouteType::MazeRoute) {
+        continue;
+      }
+      for (int k = 0; k < route.routelen; k++) {
+        if (blocked(route.grids[k], route.grids[k + 1])) {
+          jobs.emplace_back(net_id, edge_id);
+          break;
+        }
+      }
+    }
+  }
+  if (jobs.empty()) {
+    return;
+  }
+  std::vector<std::vector<GPoint3D>> paths(jobs.size());
+  const int num_jobs = static_cast<int>(jobs.size());
+#pragma omp parallel num_threads(std::clamp(num_threads_, 1, 4))
+  {
+    const size_t states = 2 * static_cast<size_t>(x_grid_) * y_grid_;
+    std::vector<int32_t> cost(states);
+    std::vector<uint32_t> seen(states, 0);
+    std::vector<uint8_t> from(states);
+    uint32_t stamp = 0;
+#pragma omp for schedule(dynamic)
+    for (int j = 0; j < num_jobs; j++) {
+      const Route& route = sttrees_[jobs[j].first].edges[jobs[j].second].route;
+      const GPoint3D& a = route.grids[0];
+      const GPoint3D& b = route.grids[route.routelen];
+      blockedPath(a.x, a.y, b.x, b.y, paths[j], cost, seen, from, ++stamp);
+    }
+  }
+  int rerouted = 0;
+  for (size_t j = 0; j < jobs.size(); j++) {
+    std::vector<GPoint3D>& path = paths[j];
+    if (path.empty()) {
+      continue;
+    }
+    FrNet* net = nets_[jobs[j].first];
+    const int8_t edge_cost = net->getEdgeCost();
+    Route& route = sttrees_[jobs[j].first].edges[jobs[j].second].route;
+    auto use = [&](const std::vector<GPoint3D>& grids, int usage) {
+      for (size_t k = 0; k + 1 < grids.size(); k++) {
+        if (grids[k].x == grids[k + 1].x) {
+          if (grids[k].y != grids[k + 1].y) {
+            graph2d_.updateUsageV(
+                grids[k].x, std::min(grids[k].y, grids[k + 1].y), net, usage);
+          }
+        } else {
+          graph2d_.updateUsageH(
+              std::min(grids[k].x, grids[k + 1].x), grids[k].y, net, usage);
+        }
+      }
+    };
+    route.grids.resize(route.routelen + 1);
+    use(route.grids, -edge_cost);
+    use(path, edge_cost);
+    route.routelen = path.size() - 1;
+    route.grids = std::move(path);
+    rerouted++;
+  }
+  if (rerouted > 0) {
+    logger_->info(GRT,
+                  1300,
+                  "Rerouted {} of {} tree edges that crossed a fully blocked "
+                  "edge.",
+                  rerouted,
+                  jobs.size());
+  }
+}
+
+// A* over (gcell, direction of arrival) from (x1, y1) to (x2, y2), each step
+// costing kStep and each bend 1, through 2D edges with capacity.
+bool FastRouteCore::blockedPath(const int x1,
+                                const int y1,
+                                const int x2,
+                                const int y2,
+                                std::vector<GPoint3D>& path,
+                                std::vector<int32_t>& cost,
+                                std::vector<uint32_t>& seen,
+                                std::vector<uint8_t>& from,
+                                const uint32_t stamp) const
+{
+  path.clear();
+  // A gcell whose four 2D edges all lack capacity can be neither left nor
+  // entered; without this the search would visit every gcell it can reach.
+  auto enclosed = [this](int x, int y) {
+    return (x == 0 || graph2d_.getCapH(x - 1, y) == 0)
+           && (x == x_grid_ - 1 || graph2d_.getCapH(x, y) == 0)
+           && (y == 0 || graph2d_.getCapV(x, y - 1) == 0)
+           && (y == y_grid_ - 1 || graph2d_.getCapV(x, y) == 0);
+  };
+  if (enclosed(x1, y1) || enclosed(x2, y2)) {
+    return false;
+  }
+  constexpr int32_t kStep = 1 << 10;
+  const int nx = x_grid_;
+  auto state = [nx](int x, int y, int vertical) {
+    return 2 * (static_cast<size_t>(y) * nx + x) + vertical;
+  };
+  auto estimate = [&](int x, int y) {
+    return kStep * (std::abs(x - x2) + std::abs(y - y2));
+  };
+  // (f, -g, state): the lowest f, then the deepest, then the lowest state
+  using Entry = std::tuple<int64_t, int64_t, size_t>;
+  std::priority_queue<Entry, std::vector<Entry>, std::greater<>> frontier;
+  for (int vertical = 0; vertical < 2; vertical++) {
+    const size_t s = state(x1, y1, vertical);
+    seen[s] = stamp;
+    cost[s] = 0;
+    from[s] = 0xff;
+    frontier.emplace(estimate(x1, y1), 0, s);
+  }
+  constexpr int kDx[4] = {1, -1, 0, 0};
+  constexpr int kDy[4] = {0, 0, 1, -1};
+  size_t goal = std::numeric_limits<size_t>::max();
+  while (!frontier.empty()) {
+    const auto [f, neg_g, s] = frontier.top();
+    frontier.pop();
+    if (-neg_g != cost[s]) {
+      continue;
+    }
+    const int vertical = s & 1;
+    const int x = (s / 2) % nx;
+    const int y = (s / 2) / nx;
+    if (x == x2 && y == y2) {
+      goal = s;
+      break;
+    }
+    for (int d = 0; d < 4; d++) {
+      const int qx = x + kDx[d];
+      const int qy = y + kDy[d];
+      if (qx < 0 || qy < 0 || qx >= x_grid_ || qy >= y_grid_) {
+        continue;
+      }
+      const int q_vertical = d >= 2;
+      const bool open_edge = q_vertical
+                                 ? graph2d_.getCapV(x, std::min(y, qy)) > 0
+                                 : graph2d_.getCapH(std::min(x, qx), y) > 0;
+      if (!open_edge) {
+        continue;
+      }
+      const int32_t g = cost[s] + kStep
+                        + (from[s] != 0xff && q_vertical != vertical ? 1 : 0);
+      const size_t q = state(qx, qy, q_vertical);
+      if (seen[q] == stamp && cost[q] <= g) {
+        continue;
+      }
+      seen[q] = stamp;
+      cost[q] = g;
+      from[q] = static_cast<uint8_t>(static_cast<unsigned>(d)
+                                     | (static_cast<unsigned>(vertical) << 2U));
+      frontier.emplace(g + estimate(qx, qy), -static_cast<int64_t>(g), q);
+    }
+  }
+  if (goal == std::numeric_limits<size_t>::max()) {
+    return false;
+  }
+  for (size_t s = goal;;) {
+    const int x = (s / 2) % nx;
+    const int y = (s / 2) / nx;
+    path.push_back({
+        .x = static_cast<int16_t>(x),
+        .y = static_cast<int16_t>(y),
+        .layer = -1,
+    });
+    if (from[s] == 0xff) {
+      break;
+    }
+    const unsigned packed = from[s];
+    const int d = static_cast<int>(packed & 3U);
+    s = state(x - kDx[d], y - kDy[d], static_cast<int>((packed >> 2U) & 1U));
+  }
+  std::ranges::reverse(path);
+  return true;
 }
 
 }  // namespace grt
