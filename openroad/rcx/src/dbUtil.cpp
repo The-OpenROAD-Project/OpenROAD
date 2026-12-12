@@ -409,20 +409,16 @@ odb::dbSBox* dbCreateNetUtil::createSpecialWire(odb::dbNet* mainNet,
 
 uint32_t dbCreateNetUtil::getFirstShape(odb::dbNet* net, odb::dbShape& s)
 {
+  dbWirePathItr pitr;
+  pitr.begin(net->getWire());
+
   dbWirePath path;
   dbWirePathShape pshape;
-
-  dbWirePathItr pitr;
-  dbWire* wire = net->getWire();
-
-  uint32_t status = 0;
-  for (pitr.begin(wire); pitr.getNextPath(path);) {
-    pitr.getNextShape(pshape);
-    s = pshape.shape;
-    status = pshape.junction_id;
-    break;
+  if (!pitr.getNextPath(path) || !pitr.getNextShape(pshape)) {
+    return 0;
   }
-  return status;
+  s = pshape.shape;
+  return pshape.junction_id;
 }
 bool dbCreateNetUtil::setFirstShapeProperty(odb::dbNet* net, uint32_t prop)
 {
@@ -610,11 +606,6 @@ odb::dbNet* dbCreateNetUtil::createNetSingleWire(const char* netName,
   dbWireEncoder encoder;
   encoder.begin(dbWire::create(net));
 
-  // 0 is not a valid value, and is the same as no color.
-  if (color != 0) {
-    encoder.setColor(color);
-  }
-
   if (rule == nullptr) {
     encoder.newPath(layer, dbWireType::ROUTED);
   } else {
@@ -627,6 +618,11 @@ odb::dbNet* dbCreateNetUtil::createNetSingleWire(const char* netName,
     encoder.addBTerm(blutrms.first);
   }
 
+  // A mask color applies to the segment ending at the next point.
+  // 0 is not a valid value, and is the same as no color.
+  if (color != 0) {
+    encoder.setColor(color);
+  }
   encoder.addPoint(p1.x(), p1.y(), 0);
 
   if (!skipBterms) {

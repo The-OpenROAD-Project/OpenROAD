@@ -78,7 +78,7 @@ void Grid::contextsOn(int orig, int len, int base, int width)
   for (jj = 1; jj <= sdepth && (jj + _level) < _gridtable->getColCnt(); jj++) {
     _gridtable->getGrid(ii, jj + _level)->gridContextOn(orig, len, base, width);
   }
-  for (jj = 1; jj <= sdepth && (_level - jj) > 0; jj++) {
+  for (jj = 1; jj <= sdepth && jj < _level; jj++) {
     _gridtable->getGrid(ii, _level - jj)->gridContextOn(orig, len, base, width);
   }
 }

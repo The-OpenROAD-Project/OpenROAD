@@ -63,6 +63,7 @@ void Grid::clear()
     tree.clear();
   }
   uniform_row_height_.reset();
+  row_site_heights_.clear();
   contiguous_row_height_.reset();
 }
 
@@ -846,6 +847,7 @@ void Grid::examineRows(odb::dbBlock* block)
 {
   block_ = block;
   has_hybrid_rows_ = false;
+  row_site_heights_.clear();
   bool has_non_hybrid_rows = false;
   odb::dbSite* first_site = nullptr;
 
@@ -855,6 +857,9 @@ void Grid::examineRows(odb::dbBlock* block)
       has_hybrid_rows_ = true;
     } else {
       has_non_hybrid_rows = true;
+    }
+    if (!site->hasRowPattern()) {
+      row_site_heights_.insert(site->getHeight());
     }
 
     const int y_lo = row->getOrigin().getY() - core_.yMin();

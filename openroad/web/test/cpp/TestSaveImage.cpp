@@ -159,6 +159,39 @@ class SaveImageTest : public tst::Nangate45Fixture
     return count;
   }
 
+  static constexpr Color kBg{.r = 0x12, .g = 0x34, .b = 0x56, .a = 255};
+
+  static bool isOnlyBackground(const std::vector<unsigned char>& rgba)
+  {
+    for (size_t i = 0; i + 3 < rgba.size(); i += 4) {
+      if (rgba[i] != kBg.r || rgba[i + 1] != kBg.g || rgba[i + 2] != kBg.b
+          || rgba[i + 3] != kBg.a) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // An area that misses the design: a side x side image of kBg only, with the
+  // warning that says so.
+  void expectOnlyBackground(const odb::Rect& area,
+                            const int width_px,
+                            const int side)
+  {
+    int w = 0;
+    int h = 0;
+    std::vector<unsigned char> rgba;
+    getLogger()->redirectStringBegin();
+    EXPECT_NO_THROW(rgba = tile_gen_->renderImageBuffer(
+                        area, width_px, 0, {}, kBg, &w, &h));
+    EXPECT_NE(getLogger()->redirectStringEnd().find("WEB-0144"),
+              std::string::npos);
+    EXPECT_EQ(w, side);
+    EXPECT_EQ(h, side);
+    EXPECT_EQ(rgba.size(), static_cast<std::size_t>(w) * h * 4);
+    EXPECT_TRUE(isOnlyBackground(rgba));
+  }
+
   // Only _instances and the tech layers stacked: the pins and every overlay
   // off, including `regions` and the instance names, which default ON.
   static TileVisibility noOverlaysVis()
@@ -712,6 +745,167 @@ TEST_F(SaveImageTest, ThinRegionAtHighScaleIsClamped)
   EXPECT_GE(w, 1);
   EXPECT_LE(h, 16384);
   EXPECT_EQ(rgba.size(), static_cast<std::size_t>(w) * h * 4);
+}
+
+// An area that misses the design draws nothing, as in the Qt viewer: the image
+// keeps its size and holds only the background, on every side.
+TEST_F(SaveImageTest, AreaBesideTheDesignIsBackground)
+{
+  // The die is 100000 square; each area is the same size, 300000 away, or
+  // ends 1 DBU short of the tile grid.
+  const odb::Rect grid = tile_gen_->getBounds();
+  const std::vector<std::pair<std::string, odb::Rect>> areas = {
+      {"just left",
+       odb::Rect(grid.xMin() - 100001, 0, grid.xMin() - 1, 100000)},
+      {"just below",
+       odb::Rect(0, grid.yMin() - 100001, 100000, grid.yMin() - 1)},
+      {"left", odb::Rect(-400000, 0, -300000, 100000)},
+      {"right", odb::Rect(400000, 0, 500000, 100000)},
+      {"below", odb::Rect(0, -400000, 100000, -300000)},
+      {"above", odb::Rect(0, 400000, 100000, 500000)},
+      {"lower left", odb::Rect(-400000, -400000, -300000, -300000)},
+      {"upper right", odb::Rect(400000, 400000, 500000, 500000)},
+      {"upper left", odb::Rect(-400000, 400000, -300000, 500000)},
+      {"lower right", odb::Rect(400000, -400000, 500000, -300000)},
+  };
+  for (const auto& [side, area] : areas) {
+    SCOPED_TRACE(side);
+    expectOnlyBackground(area, 256, 256);
+  }
+}
+
+// The tile grid is a square on the design's longer side; an area in the rest of
+// that square misses the design all the same.
+TEST_F(SaveImageTest, AreaOnTheTileGridBesideTheDesignIsBackground)
+{
+  const std::vector<std::pair<std::string, odb::Rect>> dies = {
+      {"right of a tall die", odb::Rect(0, 0, 20000, 100000)},
+      {"above a wide die", odb::Rect(0, 0, 100000, 20000)},
+  };
+  for (const auto& [side, die] : dies) {
+    SCOPED_TRACE(side);
+    block_->setDieArea(die);
+    makeTileGen();
+    const odb::Rect grid = tile_gen_->getBounds();
+    const odb::Rect area
+        = grid.dx() < grid.dy()
+              ? odb::Rect(grid.xMax() + 1, 0, grid.xMax() + 50001, 50000)
+              : odb::Rect(0, grid.yMax() + 1, 50000, grid.yMax() + 50001);
+    ASSERT_LE(area.xMax(), grid.xMin() + grid.maxDXDY()) << "off the grid";
+    ASSERT_LE(area.yMax(), grid.yMin() + grid.maxDXDY()) << "off the grid";
+    expectOnlyBackground(area, 256, 256);
+  }
+}
+
+TEST_F(SaveImageTest, AreaFarFromTheDesignIsBackground)
+{
+  // At the default 1024 px a 1 DBU area this far out lies ~10^10 tiles away.
+  expectOnlyBackground(
+      odb::Rect(2000000000, 2000000000, 2000000001, 2000000001), 0, 1024);
+  expectOnlyBackground(
+      odb::Rect(-2000000001, -2000000001, -2000000000, -2000000000), 0, 1024);
+}
+
+TEST_F(SaveImageTest, AreaWiderThanAnIntIsAnError)
+{
+  EXPECT_ANY_THROW(tile_gen_->renderImageBuffer(
+      odb::Rect(-2000000000, 0, 2000000000, 1000), 0, 0, {}));
+  EXPECT_ANY_THROW(tile_gen_->renderImageBuffer(
+      odb::Rect(0, -2000000000, 1000, 2000000000), 0, 0, {}));
+}
+
+TEST_F(SaveImageTest, HugeAreaBesideATinyDieIsBackground)
+{
+  // Areas from near INT_MIN up to a 100 DBU die at the origin: their offsets
+  // from the die and their widths in tile pixels pass an int.
+  odb::dbChip::destroy(chip_);
+  chip_ = odb::dbChip::create(getDb(), getDb()->getTech());
+  block_ = odb::dbBlock::create(chip_, "tiny");
+  block_->setDefUnits(lib_->getTech()->getLefUnits());
+  block_->setDieArea(odb::Rect(0, 0, 100, 100));
+  makeTileGen();
+  const odb::Rect grid = tile_gen_->getBounds();
+  ASSERT_LT(grid.maxDXDY(), 256)
+      << "a tile pixel no longer spans less than a DBU";
+  ASSERT_LT(grid.xMin(), -1) << "the area beside the die misses the tile grid";
+  ASSERT_LT(grid.yMin(), -1) << "the area beside the die misses the tile grid";
+
+  constexpr int kMin = std::numeric_limits<int>::min();
+  auto render = [&](const odb::Rect& area) {
+    int w = 0;
+    int h = 0;
+    std::vector<unsigned char> rgba
+        = tile_gen_->renderImageBuffer(area, 0, 0, {}, kBg, &w, &h);
+    EXPECT_EQ(w, 1024);
+    EXPECT_EQ(h, 1024);
+    EXPECT_EQ(rgba.size(), static_cast<std::size_t>(w) * h * 4);
+    return rgba;
+  };
+  EXPECT_TRUE(isOnlyBackground(render(odb::Rect(kMin, kMin, -1, -1))));
+  // Half the die, as wide as an int allows.  The label has the overlays drawn
+  // over the whole image.
+  tile_gen_->addLabel(odb::Point(50, 50),
+                      "L",
+                      Color{.r = 255, .g = 255, .b = 255, .a = 255},
+                      20,
+                      "center",
+                      "die");
+  EXPECT_FALSE(
+      isOnlyBackground(render(odb::Rect(kMin + 100, kMin + 100, 50, 50))))
+      << "the die is missing";
+}
+
+TEST_F(SaveImageTest, DeepZoomStaysOnTheTileGrid)
+{
+  // 2 DBU around the corner of a die this large asks for zoom 31, a 2^31-tile
+  // grid; the die outline still has to show.
+  block_->setDieArea(odb::Rect(0, 0, 600000000, 600000000));
+  makeTileGen();
+
+  int w = 0;
+  int h = 0;
+  const std::vector<unsigned char> rgba = tile_gen_->renderImageBuffer(
+      odb::Rect(-1, -1, 1, 1), 0, 0, {}, {}, &w, &h);
+  EXPECT_EQ(w, 1024);
+  EXPECT_EQ(h, 1024);
+  EXPECT_TRUE(hasNonTransparentPixel(rgba)) << "the die outline is missing";
+}
+
+TEST_F(SaveImageTest, ExplicitAreaWithNothingToDrawIsBackground)
+{
+  // Neither a die area nor a shape, so the tile grid has no size.
+  odb::dbChip::destroy(chip_);
+  chip_ = odb::dbChip::create(getDb(), getDb()->getTech());
+  block_ = odb::dbBlock::create(chip_, "bare");
+  makeTileGen();
+
+  expectOnlyBackground(odb::Rect(0, 0, 1000, 1000), 256, 256);
+}
+
+TEST_F(SaveImageTest, AreaAcrossTheDieEdgeKeepsItsContent)
+{
+  // The lower-left quarter is outside the die, the upper-right one holds buf1.
+  int w = 0;
+  int h = 0;
+  getLogger()->redirectStringBegin();
+  const std::vector<unsigned char> rgba
+      = tile_gen_->renderImageBuffer(odb::Rect(-50000, -50000, 50000, 50000),
+                                     256,
+                                     0,
+                                     noOverlaysVis(),
+                                     kBg,
+                                     &w,
+                                     &h);
+  EXPECT_EQ(getLogger()->redirectStringEnd().find("WEB-0144"),
+            std::string::npos);
+  ASSERT_EQ(w, 256);
+  ASSERT_EQ(h, 256);
+  ASSERT_EQ(rgba.size(), static_cast<std::size_t>(w) * h * 4);
+  EXPECT_FALSE(isOnlyBackground(rgba)) << "buf1 and the die are missing";
+  const std::size_t lower_left = 4UL * (h - 1) * w;
+  EXPECT_EQ(rgba[lower_left], kBg.r);
+  EXPECT_EQ(rgba[lower_left + 1], kBg.g);
+  EXPECT_EQ(rgba[lower_left + 2], kBg.b);
 }
 
 TEST_F(SaveImageTest, UnwritablePathRaisesAnError)
@@ -1475,6 +1669,23 @@ TEST_F(SaveImageTest, LabelsKeepTheirSizeAtAnyWidth)
   const int small = label_height(512);
   EXPECT_GT(small, 5);
   EXPECT_NEAR(label_height(2048), small, 1);
+}
+
+// A label in an area off the design is drawn over its background.
+TEST_F(SaveImageTest, LabelsBesideTheDesignAreDrawn)
+{
+  constexpr Color kWhite{.r = 255, .g = 255, .b = 255, .a = 255};
+  tile_gen_->addLabel(
+      odb::Point(450000, 50000), "LABEL", kWhite, 20, "center", "beside");
+  int w = 0;
+  int h = 0;
+  getLogger()->redirectStringBegin();
+  const auto rgba = tile_gen_->renderImageBuffer(
+      odb::Rect(400000, 0, 500000, 100000), 256, 0, {}, kBg, &w, &h);
+  EXPECT_NE(getLogger()->redirectStringEnd().find("WEB-0144"),
+            std::string::npos);
+  EXPECT_FALSE(pixelsOf(rgba, w, Painter::Color(255, 255, 255)).empty())
+      << "the label is missing";
 }
 
 TEST_F(SaveImageTest, OverlaysDoNotDependOnTheThreadCount)

@@ -506,14 +506,6 @@ void io::Parser::setNDRs(odb::dbDatabase* db)
   for (auto ndr : db->getChip()->getBlock()->getNonDefaultRules()) {
     createNDR(ndr);
   }
-  for (auto& layer : getTech()->getLayers()) {
-    if (layer->getType() != dbTechLayerType::ROUTING) {
-      continue;
-    }
-    router_cfg_->MTSAFEDIST = std::max(
-        router_cfg_->MTSAFEDIST,
-        getTech()->getMaxNondefaultSpacing(getZIdx(layer->getLayerNum())));
-  }
 }
 
 void io::Parser::getSBoxCoords(odb::dbSBox* box,
@@ -1967,7 +1959,12 @@ void io::Parser::setCutLayerProperties(odb::dbTechLayer* layer,
           con->setTwoCuts(rule->getTwoCuts());
         }
         con->setSameCut(rule->isSameCut());
-        con->setCutWithin(rule->getWithin());
+        if (rule->getSecondWithin() > 0) {
+          con->setCutWithin1(rule->getWithin());
+          con->setCutWithin2(rule->getSecondWithin());
+        } else {
+          con->setCutWithin(rule->getWithin());
+        }
         if (rule->getCutClass() != nullptr) {
           std::string className = rule->getCutClass()->getName();
           con->setCutClassName(className);
