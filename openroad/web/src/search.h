@@ -14,14 +14,12 @@
 #include <set>
 #include <shared_mutex>
 #include <string>
-#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
 
-#include "boost/asio/post.hpp"
-#include "boost/asio/thread_pool.hpp"
 #include "odb/PtrSetMap.h"
+#include "utl/ThreadPool.h"
 
 namespace utl {
 class Logger;
@@ -137,8 +135,14 @@ class Search : public odb::dbBlockCallBackObj
   using BlockageRange = std::vector<odb::dbBlockage*>;
   using RowRange = std::vector<RectValue<odb::dbRow*>>;
 
-  explicit Search(utl::Logger* logger);
+  // `threads` is the number of threads that build the R-trees; see
+  // setThreadCount().
+  Search(utl::Logger* logger, int threads);
   ~Search() override;
+
+  // Builds started after this use `threads`; one or fewer means the calling
+  // thread only.
+  void setThreadCount(int threads);
 
   // Pre-build all R-tree indices in parallel.
   void eagerInit(odb::dbBlock* block);
@@ -342,6 +346,8 @@ class Search : public odb::dbBlockCallBackObj
   void inDbSWireDestroy(odb::dbSWire* wire) override;
   void inDbSWireAddSBox(odb::dbSBox* box) override;
   void inDbSWireRemoveSBox(odb::dbSBox* box) override;
+  // dbSWire::destroy() frees the boxes before inDbSWireDestroy() fires.
+  void inDbSWirePreDestroySBoxes(odb::dbSWire* wire) override;
   void inDbBlockSetDieArea(odb::dbBlock* block) override;
   void inDbBlockSetCoreArea(odb::dbBlock* block) override;
   void inDbBlockageCreate(odb::dbBlockage* blockage) override;
@@ -378,6 +384,15 @@ class Search : public odb::dbBlockCallBackObj
  private:
   struct BlockData;
 
+  // One index's lock and state.  `edits` counts invalidate() calls, so a build
+  // can tell whether one landed while it read the design.
+  struct IndexState
+  {
+    std::shared_mutex mutex;
+    std::atomic_bool built{false};
+    std::atomic_uint64_t edits{0};
+  };
+
   void addSNet(
       odb::dbNet* net,
       LayerMap<std::vector<RectValue<SNetValue<odb::dbNet*>>>>& net_shapes,
@@ -390,32 +405,61 @@ class Search : public odb::dbBlockCallBackObj
               int y,
               LayerMap<std::vector<RouteBoxValue<odb::dbNet*>>>& tree_shapes);
 
-  void updateShapes(odb::dbBlock* block);
-  void updateFills(odb::dbBlock* block);
-  void updateInsts(odb::dbBlock* block);
-  void updateBlockages(odb::dbBlock* block);
-  void updateObstructions(odb::dbBlock* block);
-  void updateRows(odb::dbBlock* block);
+  // Each builds one of `data`'s indices from `block`.  An edit that lands while
+  // it reads the design leaves the index invalid, to be built again.
+  void updateShapes(odb::dbBlock* block, BlockData& data);
+  void updateFills(odb::dbBlock* block, BlockData& data);
+  void updateInsts(odb::dbBlock* block, BlockData& data);
+  void updateBlockages(odb::dbBlock* block, BlockData& data);
+  void updateObstructions(odb::dbBlock* block, BlockData& data);
+  void updateRows(odb::dbBlock* block, BlockData& data);
+
+  // Under `index`'s unique lock: the edit count a build of `data` from `block`
+  // starts at, or nullopt when it is built or `data` now holds another block.
+  static std::optional<uint64_t> beginBuild(const BlockData& data,
+                                            const IndexState& index,
+                                            odb::dbBlock* block);
+  // Releases `lock` with `index` built, or, if an edit landed since `start`,
+  // emptied by `clear_trees` (the edit may have freed what was read) and the
+  // edit announced, as invalidate() skipped it.
+  void finishBuild(IndexState& index,
+                   uint64_t start,
+                   std::unique_lock<std::shared_mutex>& lock,
+                   const std::function<void()>& clear_trees);
+  // `index` locked shared, built by `build` first when it is not.  An edit
+  // landing in that build leaves it empty for this query.
+  template <typename Build>
+  std::shared_lock<std::shared_mutex> lockBuilt(IndexState& index,
+                                                const Build& build);
 
   void clear();
 
-  void announceModified(std::atomic_bool& flag);
-  // Shared by every owner-colour callback; see its definition for why it
-  // announces rather than notifies.
+  // Drops one of the top block's indices after an edit.  Exclusive, so the
+  // queries reading it finish first and none after them sees its old entries.
+  void invalidate(IndexState& index, const std::function<void()>& clear_trees);
+  // Shared by every owner-colour callback; see its definition for why it does
+  // not always notify.
   void ownerColorsModified();
   // Fire on_modified_ unconditionally (no per-index debounce).  Used for design
   // edits that change rendering but not a spatial index (die/core area, region
-  // boxes), which announceModified's flag-based path would otherwise miss.
+  // boxes), which invalidate()'s flag-based path would otherwise miss.
   void notifyModified();
-  BlockData& getData(odb::dbBlock* block);
+  // Shared, so a query keeps a child entry alive while setTopChip() clears the
+  // map.  The top entry's is non-owning.
+  std::shared_ptr<BlockData> getData(odb::dbBlock* block);
+  // The entry of a block outside the top chip, made if missing.  Needs
+  // child_block_data_mutex_ held exclusively.
+  std::shared_ptr<BlockData>& childData(odb::dbBlock* block);
+  // The pool to fan out on.  The copy stays usable if setThreadCount() swaps
+  // the pool meanwhile.
+  std::shared_ptr<utl::ThreadPool> threadPool() const;
 
   utl::Logger* logger_;
-  odb::dbChip* top_chip_{nullptr};
-  boost::asio::thread_pool pool_{std::thread::hardware_concurrency()};
+  // Read by getData() without a lock; written under child_block_data_mutex_.
+  std::atomic<odb::dbChip*> top_chip_{nullptr};
 
-  // Fired by announceModified() on a valid→invalid index transition (see
-  // setOnModified).  Set once at server startup; read on the design-mutation
-  // thread — guarded by on_modified_mutex_.
+  // Fired through notifyModified() (see setOnModified); set at server startup
+  // and read on edit and query threads, so guarded by on_modified_mutex_.
   std::function<void()> on_modified_;
   mutable std::mutex on_modified_mutex_;
 
@@ -424,16 +468,22 @@ class Search : public odb::dbBlockCallBackObj
 
   struct BlockData
   {
+    explicit BlockData(odb::dbBlock* block) : block(block) {}
+
+    // The block the indices are built from.  The top entry's changes with
+    // setTopChip().
+    std::atomic<odb::dbBlock*> block;
+
     RtreeRect<odb::dbInst*> insts;
     RtreeRect<odb::dbBlockage*> blockages;
     RtreeRect<odb::dbRow*> rows;
 
-    std::shared_mutex shapes_init_mutex;
-    std::shared_mutex fills_init_mutex;
-    std::shared_mutex insts_init_mutex;
-    std::shared_mutex blockages_init_mutex;
-    std::shared_mutex obstructions_init_mutex;
-    std::shared_mutex rows_init_mutex;
+    IndexState shapes_index;
+    IndexState fills_index;
+    IndexState insts_index;
+    IndexState blockages_index;
+    IndexState obstructions_index;
+    IndexState rows_index;
 
     // The net is used for filter shapes by net type
     LayerMap<RtreeRoutingShapes<odb::dbNet*>> box_shapes;
@@ -445,12 +495,6 @@ class Search : public odb::dbBlockCallBackObj
     LayerMap<RtreeFill> fills;
     LayerMap<RtreeRect<odb::dbObstruction*>> obstructions;
 
-    std::atomic_bool shapes_init{false};
-    std::atomic_bool fills_init{false};
-    std::atomic_bool insts_init{false};
-    std::atomic_bool blockages_init{false};
-    std::atomic_bool obstructions_init{false};
-    std::atomic_bool rows_init{false};
     // Not an index: the latch that debounces the owner-colour overlays, armed
     // by noteOwnerColorsUsed() and disarmed by the first edit after it.
     std::atomic_bool overlay_owners_init{false};
@@ -467,8 +511,14 @@ class Search : public odb::dbBlockCallBackObj
   // map's structure (insert/clear), not the BlockData inside — those
   // each have their own per-category mutexes.
   mutable std::shared_mutex child_block_data_mutex_;
-  odb::PtrMap<odb::dbBlock, BlockData> child_block_data_;
-  BlockData top_block_data_;
+  odb::PtrMap<odb::dbBlock, std::shared_ptr<BlockData>> child_block_data_;
+  BlockData top_block_data_{nullptr};
+
+  // Guards pool_, which setThreadCount() swaps.
+  mutable std::mutex pool_mutex_;
+  // Last, so it is destroyed first: its threads are joined before the
+  // BlockData their tasks write goes away.
+  std::shared_ptr<utl::ThreadPool> pool_;
 };
 
 }  // namespace web

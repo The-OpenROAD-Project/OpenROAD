@@ -7,7 +7,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
-#include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <limits>
@@ -26,37 +26,47 @@
 #include "odb/geom.h"
 #include "tile_generator.h"
 #include "utl/Logger.h"
+#include "utl/ThreadPool.h"
 
 namespace web {
 
-// CountdownLatch replacement for compilers that lack <latch> (e.g. GCC 10).
-class CountdownLatch
+namespace {
+
+// One thread means the caller's own: a pool without workers runs each task as
+// it is submitted.
+size_t poolWorkers(const int threads)
 {
- public:
-  explicit CountdownLatch(int count) : count_(count) {}
+  return threads > 1 ? static_cast<size_t>(threads) : 0;
+}
 
-  void count_down()
-  {
-    std::unique_lock<std::mutex> lock(mu_);
-    if (--count_ <= 0) {
-      cv_.notify_all();
-    }
-  }
-
-  void wait()
-  {
-    std::unique_lock<std::mutex> lock(mu_);
-    cv_.wait(lock, [this] { return count_ <= 0; });
-  }
-
- private:
-  std::mutex mu_;
-  std::condition_variable cv_;
-  int count_;
-};
-
-Search::Search(utl::Logger* logger) : logger_(logger)
+// Runs every one of `builds` on `pool` and returns once all have finished.
+void runAll(utl::ThreadPool& pool,
+            const std::vector<std::function<void()>>& builds)
 {
+  pool.parallelFor(builds, [](const std::function<void()>& build) { build(); });
+}
+
+}  // namespace
+
+Search::Search(utl::Logger* logger, const int threads)
+    : logger_(logger),
+      pool_(std::make_shared<utl::ThreadPool>(poolWorkers(threads)))
+{
+}
+
+void Search::setThreadCount(const int threads)
+{
+  const size_t workers = poolWorkers(threads);
+  const std::scoped_lock lock(pool_mutex_);
+  if (pool_->threadCount() != workers) {
+    pool_ = std::make_shared<utl::ThreadPool>(workers);
+  }
+}
+
+std::shared_ptr<utl::ThreadPool> Search::threadPool() const
+{
+  const std::scoped_lock lock(pool_mutex_);
+  return pool_;
 }
 
 Search::~Search()
@@ -145,6 +155,11 @@ void Search::inDbSWireRemoveSBox(odb::dbSBox* box)
   clearShapes();
 }
 
+void Search::inDbSWirePreDestroySBoxes(odb::dbSWire* wire)
+{
+  clearShapes();
+}
+
 void Search::inDbBlockageCreate(odb::dbBlockage* blockage)
 {
   clearBlockages();
@@ -209,37 +224,40 @@ void Search::setTopChip(odb::dbChip* chip)
     return;
   }
   odb::dbBlock* block = chip->getBlock();
-  if (top_chip_ != chip) {
-    {
-      // Hold the unique lock for the entire reset+repopulate cycle so
-      // that shapesReady()/getData() callers from other threads see
-      // either the old or the new state, never a partial view.
-      std::unique_lock lock(child_block_data_mutex_);
-      clear();
+  // Hold the unique lock for the entire reset+repopulate cycle so
+  // that shapesReady()/getData() callers from other threads see
+  // either the old or the new state, never a partial view.
+  std::unique_lock lock(child_block_data_mutex_);
+  // Compared under the lock, so two calls never both swap.
+  if (top_chip_ == chip) {
+    return;
+  }
+  // Set before clear() counts its edits: a build still seeing the old block
+  // then ends invalid.
+  top_block_data_.block = block;
+  clear();
 
-      if (top_chip_ != nullptr) {
-        removeOwner();
-      }
+  if (top_chip_ != nullptr) {
+    removeOwner();
+  }
 
-      addOwner(block);  // register as a callback object
+  addOwner(block);  // register as a callback object
 
-      // Pre-populate children so the common path through getData() is
-      // a lock-free hit.  This covers two distinct hierarchies:
-      //   1. dbBlock children of the top block (intra-chip hierarchy).
-      //   2. Every dbBlock reachable through dbChipInst (3D-IC /
-      //      multi-die hierarchy).  These belong to dbChips other than
-      //      top_chip_, so getData() routes them into
-      //      child_block_data_ as well.
-      if (block) {
-        for (auto child : block->getChildren()) {
-          child_block_data_[child];
-        }
-      }
-      for (const ChipletNode& node : collectChiplets(chip)) {
-        if (node.block && node.block != block) {
-          child_block_data_[node.block];
-        }
-      }
+  // Pre-populate children so the common path through getData() is
+  // a lock-free hit.  This covers two distinct hierarchies:
+  //   1. dbBlock children of the top block (intra-chip hierarchy).
+  //   2. Every dbBlock reachable through dbChipInst (3D-IC /
+  //      multi-die hierarchy).  These belong to dbChips other than
+  //      top_chip_, so getData() routes them into
+  //      child_block_data_ as well.
+  if (block) {
+    for (auto child : block->getChildren()) {
+      childData(child);
+    }
+  }
+  for (const ChipletNode& node : collectChiplets(chip)) {
+    if (node.block && node.block != block) {
+      childData(node.block);
     }
   }
 
@@ -250,7 +268,7 @@ void Search::setTopChip(odb::dbChip* chip)
 
 bool Search::shapesReady() const
 {
-  if (top_block_data_.shapes_init.load()) {
+  if (top_block_data_.shapes_index.built.load()) {
     return true;
   }
   // Multi-die designs: check chiplet master blocks too.  Hold the
@@ -258,7 +276,7 @@ bool Search::shapesReady() const
   // holds the unique lock) cannot reshape the map under us.
   std::shared_lock lock(child_block_data_mutex_);
   for (const auto& [block, data] : child_block_data_) {
-    if (data.shapes_init.load()) {
+    if (data->shapes_index.built.load()) {
       return true;
     }
   }
@@ -273,9 +291,9 @@ void Search::setOnModified(std::function<void()> cb)
 
 void Search::notifyModified()
 {
-  // Bumped here as well as in announceModified so revision() moves for the
-  // edits that call this directly (die/core area, region boxes).  Bumping
-  // twice for one edit is harmless: callers only compare it for equality.
+  // Bumped here as well as in invalidate() so revision() moves for the edits
+  // that call this directly (die/core area, region boxes).  Bumping twice for
+  // one edit is harmless: callers only compare it for equality.
   revision_.fetch_add(1, std::memory_order_release);
 
   std::function<void()> cb;
@@ -288,18 +306,27 @@ void Search::notifyModified()
   }
 }
 
-void Search::announceModified(std::atomic_bool& flag)
+void Search::invalidate(IndexState& index,
+                        const std::function<void()>& clear_trees)
 {
-  // Unconditional, unlike the callback below: an edit that arrives while this
-  // index is already invalid still has to be visible to revision() pollers.
   revision_.fetch_add(1, std::memory_order_release);
+  // Counted before `built` is read, the reverse of finishBuild(), so one of
+  // the two always sees the other.
+  index.edits.fetch_add(1);
 
-  const bool prev_flag = flag.exchange(false);
-
-  if (prev_flag) {
-    // emit modified();
-    notifyModified();
+  // Nothing to drop while the index is invalid, and taking the lock then would
+  // make every edit wait for the rebuild in progress.
+  if (!index.built) {
+    return;
   }
+  {
+    std::unique_lock lock(index.mutex);
+    if (!index.built.exchange(false)) {
+      return;
+    }
+    clear_trees();
+  }
+  notifyModified();
 }
 
 void Search::clear()
@@ -318,7 +345,8 @@ void Search::setInstGroups(
     std::shared_ptr<const std::vector<uint32_t>> inst_groups,
     const uint64_t built_at_revision)
 {
-  BlockData& data = getData(block);
+  const std::shared_ptr<BlockData> entry = getData(block);
+  BlockData& data = *entry;
   std::unique_lock lock(data.inst_groups_mutex);
   data.inst_groups = std::move(inst_groups);
   data.inst_groups_revision = built_at_revision;
@@ -327,7 +355,8 @@ void Search::setInstGroups(
 std::shared_ptr<const std::vector<uint32_t>> Search::instGroups(
     odb::dbBlock* block)
 {
-  BlockData& data = getData(block);
+  const std::shared_ptr<BlockData> entry = getData(block);
+  BlockData& data = *entry;
   std::shared_lock lock(data.inst_groups_mutex);
   if (data.inst_groups_revision != revision()) {
     return nullptr;
@@ -337,17 +366,24 @@ std::shared_ptr<const std::vector<uint32_t>> Search::instGroups(
 
 void Search::clearShapes()
 {
-  announceModified(top_block_data_.shapes_init);
+  BlockData& data = top_block_data_;
+  invalidate(data.shapes_index, [&data] {
+    data.box_shapes.clear();
+    data.snet_via_shapes.clear();
+    data.snet_shapes.clear();
+  });
 }
 
 void Search::clearFills()
 {
-  announceModified(top_block_data_.fills_init);
+  BlockData& data = top_block_data_;
+  invalidate(data.fills_index, [&data] { data.fills.clear(); });
 }
 
 void Search::clearInsts()
 {
-  announceModified(top_block_data_.insts_init);
+  BlockData& data = top_block_data_;
+  invalidate(data.insts_index, [&data] { data.insts.clear(); });
 }
 
 void Search::noteOwnerColorsUsed()
@@ -355,13 +391,15 @@ void Search::noteOwnerColorsUsed()
   top_block_data_.overlay_owners_init = true;
 }
 
-// announceModified, not notifyModified: it moves revision() on every edit --
-// which the cached palettes poll -- but calls out only once per render of the
-// overlay, so a cluster tree written one addInst at a time does not broadcast
-// once per instance.
+// Moves revision() on every edit -- which the cached palettes poll -- but calls
+// out only once per render of the overlay, so a cluster tree written one
+// addInst at a time does not broadcast once per instance.
 void Search::ownerColorsModified()
 {
-  announceModified(top_block_data_.overlay_owners_init);
+  revision_.fetch_add(1, std::memory_order_release);
+  if (top_block_data_.overlay_owners_init.exchange(false)) {
+    notifyModified();
+  }
 }
 
 void Search::inDbInstCreate(odb::dbInst* inst)
@@ -437,17 +475,20 @@ void Search::inDbGroupRemoveGroup(odb::dbGroup* /* group */,
 
 void Search::clearBlockages()
 {
-  announceModified(top_block_data_.blockages_init);
+  BlockData& data = top_block_data_;
+  invalidate(data.blockages_index, [&data] { data.blockages.clear(); });
 }
 
 void Search::clearObstructions()
 {
-  announceModified(top_block_data_.obstructions_init);
+  BlockData& data = top_block_data_;
+  invalidate(data.obstructions_index, [&data] { data.obstructions.clear(); });
 }
 
 void Search::clearRows()
 {
-  announceModified(top_block_data_.rows_init);
+  BlockData& data = top_block_data_;
+  invalidate(data.rows_index, [&data] { data.rows.clear(); });
 }
 
 void Search::eagerInit(odb::dbBlock* block)
@@ -457,20 +498,31 @@ void Search::eagerInit(odb::dbBlock* block)
   }
   const auto t0 = std::chrono::steady_clock::now();
 
-  CountdownLatch done(6);
-  auto run = [&](auto fn) {
-    boost::asio::post(pool_, [&done, fn] {
-      fn();
-      done.count_down();
-    });
+  const std::shared_ptr<BlockData> entry = getData(block);
+  BlockData& data = *entry;
+
+  // Only builds that never wait on the pool run on it: a pool task blocked on
+  // an index lock held by a thread waiting on the pool would deadlock.
+  const std::shared_ptr<utl::ThreadPool> pool = threadPool();
+  std::array<utl::ThreadPoolFuture<void>, 3> builds{
+      pool->submit([this, block, &data] { updateInsts(block, data); }),
+      pool->submit([this, block, &data] { updateBlockages(block, data); }),
+      pool->submit([this, block, &data] { updateRows(block, data); }),
   };
-  run([&] { updateShapes(block); });
-  run([&] { updateInsts(block); });
-  run([&] { updateFills(block); });
-  run([&] { updateBlockages(block); });
-  run([&] { updateObstructions(block); });
-  run([&] { updateRows(block); });
-  done.wait();
+  try {
+    updateShapes(block, data);
+    updateFills(block, data);
+    updateObstructions(block, data);
+  } catch (...) {
+    // The builds on the pool still use `data`.
+    for (utl::ThreadPoolFuture<void>& done : builds) {
+      done.wait();
+    }
+    throw;
+  }
+  for (utl::ThreadPoolFuture<void>& done : builds) {
+    done.get();
+  }
 
   const auto t1 = std::chrono::steady_clock::now();
   const auto ms
@@ -479,16 +531,22 @@ void Search::eagerInit(odb::dbBlock* block)
       logger_, utl::WEB, "timing", 1, "Search init took {}ms (parallel)", ms);
 }
 
-Search::BlockData& Search::getData(odb::dbBlock* block)
+std::shared_ptr<Search::BlockData> Search::getData(odb::dbBlock* block)
 {
+  // Aliases no owner: the top entry lives as long as this object, so queries
+  // on it have no count to touch.
+  const auto top = [this] {
+    return std::shared_ptr<BlockData>(std::shared_ptr<BlockData>(),
+                                      &top_block_data_);
+  };
   // Defensive: a null block can reach here if a db callback fires during
   // teardown or before the design is loaded.  Fall back to the top-level
   // entry rather than dereferencing null in getChip().
   if (block == nullptr) {
-    return top_block_data_;
+    return top();
   }
   if (block->getChip() == top_chip_) {
-    return top_block_data_;
+    return top();
   }
   // Common path: setTopChip() pre-populated this entry.  Try a
   // lock-free find under shared lock first; only escalate to a unique
@@ -502,25 +560,93 @@ Search::BlockData& Search::getData(odb::dbBlock* block)
     }
   }
   std::unique_lock lock(child_block_data_mutex_);
-  return child_block_data_[block];
+  // setTopChip() may have made `block` the top one while this waited.
+  if (block->getChip() == top_chip_) {
+    return top();
+  }
+  return childData(block);
 }
 
-void Search::updateShapes(odb::dbBlock* block)
+std::shared_ptr<Search::BlockData>& Search::childData(odb::dbBlock* block)
+{
+  std::shared_ptr<BlockData>& entry = child_block_data_[block];
+  if (!entry) {
+    entry = std::make_shared<BlockData>(block);
+  }
+  return entry;
+}
+
+std::optional<uint64_t> Search::beginBuild(const BlockData& data,
+                                           const IndexState& index,
+                                           odb::dbBlock* block)
+{
+  if (index.built) {
+    return std::nullopt;  // already done by another thread
+  }
+  // Read before the block, which setTopChip() changes before counting edits.
+  const uint64_t start = index.edits;
+  if (data.block != block) {
+    return std::nullopt;
+  }
+  return start;
+}
+
+void Search::finishBuild(IndexState& index,
+                         const uint64_t start,
+                         std::unique_lock<std::shared_mutex>& lock,
+                         const std::function<void()>& clear_trees)
+{
+  // Stored before `edits` is read, the reverse of invalidate(), so one of the
+  // two always sees the other.
+  index.built = true;
+  const bool stale = index.edits != start;
+  if (stale) {
+    index.built = false;
+    clear_trees();
+  }
+  lock.unlock();
+  if (stale) {
+    notifyModified();
+  }
+}
+
+template <typename Build>
+std::shared_lock<std::shared_mutex> Search::lockBuilt(IndexState& index,
+                                                      const Build& build)
+{
+  for (;;) {
+    const bool building = !index.built;
+    if (building) {
+      build();
+    }
+    std::shared_lock lock(index.mutex);
+    // Otherwise an edit cleared the index after the check: build it, once.
+    if (building || index.built) {
+      return lock;
+    }
+  }
+}
+
+void Search::updateShapes(odb::dbBlock* block, BlockData& data)
 {
   if (block == nullptr) {
     return;
   }
-  BlockData& data = getData(block);
-  std::unique_lock<std::shared_mutex> lock(data.shapes_init_mutex);
-  if (data.shapes_init) {
-    return;  // already done by another thread
+  std::unique_lock<std::shared_mutex> lock(data.shapes_index.mutex);
+  const std::optional<uint64_t> start
+      = beginBuild(data, data.shapes_index, block);
+  if (!start) {
+    return;
   }
 
   const auto t0 = std::chrono::steady_clock::now();
 
-  data.box_shapes.clear();
-  data.snet_via_shapes.clear();
-  data.snet_shapes.clear();
+  const auto clear_trees = [&data] {
+    data.box_shapes.clear();
+    data.snet_via_shapes.clear();
+    data.snet_shapes.clear();
+  };
+  clear_trees();
 
   // Single pass over all nets to collect both special and routing shapes.
   LayerMap<std::vector<RectValue<SNetValue<odb::dbNet*>>>> snet_shapes;
@@ -572,36 +698,30 @@ void Search::updateShapes(odb::dbBlock* block)
   }
 
   // Build R-trees in parallel — one pool task per layer per map.
-  const auto num_tasks
-      = snet_shapes.size() + snet_net_via_shapes.size() + net_shapes.size();
-  CountdownLatch rtree_done(num_tasks);
-
+  std::vector<std::function<void()>> trees;
   for (auto& [layer, layer_shapes] : snet_shapes) {
-    boost::asio::post(pool_, [&data, layer, &layer_shapes, &rtree_done] {
+    trees.emplace_back([&data, layer, &layer_shapes] {
       data.snet_shapes[layer] = RtreeSNetShapes<odb::dbNet*>(
           layer_shapes.begin(), layer_shapes.end());
-      rtree_done.count_down();
     });
   }
   for (auto& [layer, layer_shapes] : snet_net_via_shapes) {
-    boost::asio::post(pool_, [&data, layer, &layer_shapes, &rtree_done] {
+    trees.emplace_back([&data, layer, &layer_shapes] {
       data.snet_via_shapes[layer] = RtreeSNetDBoxShapes<odb::dbNet*>(
           layer_shapes.begin(), layer_shapes.end());
-      rtree_done.count_down();
     });
   }
   for (auto& [layer, layer_shapes] : net_shapes) {
-    boost::asio::post(pool_, [&data, layer, &layer_shapes, &rtree_done] {
+    trees.emplace_back([&data, layer, &layer_shapes] {
       data.box_shapes[layer] = RtreeRoutingShapes<odb::dbNet*>(
           layer_shapes.begin(), layer_shapes.end());
-      rtree_done.count_down();
     });
   }
-  rtree_done.wait();
+  runAll(*threadPool(), trees);
 
   const auto t_rtree = std::chrono::steady_clock::now();
 
-  data.shapes_init = true;
+  finishBuild(data.shapes_index, *start, lock, clear_trees);
 
   const auto rtree_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                             t_rtree - t_collect)
@@ -612,7 +732,7 @@ void Search::updateShapes(odb::dbBlock* block)
              1,
              "updateShapes rtree took {}ms ({} tasks)",
              rtree_ms,
-             num_tasks);
+             trees.size());
 
   const auto total_ms
       = std::chrono::duration_cast<std::chrono::milliseconds>(t_rtree - t0)
@@ -621,20 +741,22 @@ void Search::updateShapes(odb::dbBlock* block)
       logger_, utl::WEB, "timing", 1, "updateShapes took {}ms", total_ms);
 }
 
-void Search::updateFills(odb::dbBlock* block)
+void Search::updateFills(odb::dbBlock* block, BlockData& data)
 {
   if (block == nullptr) {
     return;
   }
-  BlockData& data = getData(block);
-  std::unique_lock<std::shared_mutex> lock(data.fills_init_mutex);
-  if (data.fills_init) {
-    return;  // already done by another thread
+  std::unique_lock<std::shared_mutex> lock(data.fills_index.mutex);
+  const std::optional<uint64_t> start
+      = beginBuild(data, data.fills_index, block);
+  if (!start) {
+    return;
   }
 
   const auto t0 = std::chrono::steady_clock::now();
 
-  data.fills.clear();
+  const auto clear_trees = [&data] { data.fills.clear(); };
+  clear_trees();
 
   LayerMap<std::vector<odb::dbFill*>> fills;
   for (odb::dbFill* fill : block->getFills()) {
@@ -645,16 +767,15 @@ void Search::updateFills(odb::dbBlock* block)
   for (const auto& [layer, _] : fills) {
     data.fills[layer];
   }
-  CountdownLatch done(fills.size());
+  std::vector<std::function<void()>> trees;
   for (auto& [layer, layer_fill] : fills) {
-    boost::asio::post(pool_, [&data, layer, &layer_fill, &done] {
+    trees.emplace_back([&data, layer, &layer_fill] {
       data.fills[layer] = RtreeFill(layer_fill.begin(), layer_fill.end());
-      done.count_down();
     });
   }
-  done.wait();
+  runAll(*threadPool(), trees);
 
-  data.fills_init = true;
+  finishBuild(data.fills_index, *start, lock, clear_trees);
 
   const auto t1 = std::chrono::steady_clock::now();
   const auto ms
@@ -665,20 +786,22 @@ void Search::updateFills(odb::dbBlock* block)
   }
 }
 
-void Search::updateInsts(odb::dbBlock* block)
+void Search::updateInsts(odb::dbBlock* block, BlockData& data)
 {
   if (block == nullptr) {
     return;
   }
-  BlockData& data = getData(block);
-  std::unique_lock<std::shared_mutex> lock(data.insts_init_mutex);
-  if (data.insts_init) {
-    return;  // already done by another thread
+  std::unique_lock<std::shared_mutex> lock(data.insts_index.mutex);
+  const std::optional<uint64_t> start
+      = beginBuild(data, data.insts_index, block);
+  if (!start) {
+    return;
   }
 
   const auto t0 = std::chrono::steady_clock::now();
 
-  data.insts.clear();
+  const auto clear_trees = [&data] { data.insts.clear(); };
+  clear_trees();
 
   std::vector<RectValue<odb::dbInst*>> insts;
   for (odb::dbInst* inst : block->getInsts()) {
@@ -688,7 +811,7 @@ void Search::updateInsts(odb::dbBlock* block)
   }
   data.insts = RtreeRect<odb::dbInst*>(insts.begin(), insts.end());
 
-  data.insts_init = true;
+  finishBuild(data.insts_index, *start, lock, clear_trees);
 
   const auto t1 = std::chrono::steady_clock::now();
   const auto ms
@@ -697,20 +820,22 @@ void Search::updateInsts(odb::dbBlock* block)
       logger_, utl::WEB, "search", 1, "Search::updateInsts took {}ms", ms);
 }
 
-void Search::updateBlockages(odb::dbBlock* block)
+void Search::updateBlockages(odb::dbBlock* block, BlockData& data)
 {
   if (block == nullptr) {
     return;
   }
-  BlockData& data = getData(block);
-  std::unique_lock<std::shared_mutex> lock(data.blockages_init_mutex);
-  if (data.blockages_init) {
-    return;  // already done by another thread
+  std::unique_lock<std::shared_mutex> lock(data.blockages_index.mutex);
+  const std::optional<uint64_t> start
+      = beginBuild(data, data.blockages_index, block);
+  if (!start) {
+    return;
   }
 
   const auto t0 = std::chrono::steady_clock::now();
 
-  data.blockages.clear();
+  const auto clear_trees = [&data] { data.blockages.clear(); };
+  clear_trees();
 
   std::vector<RectValue<odb::dbBlockage*>> blockages;
   for (odb::dbBlockage* blockage : block->getBlockages()) {
@@ -722,7 +847,7 @@ void Search::updateBlockages(odb::dbBlock* block)
   data.blockages
       = RtreeRect<odb::dbBlockage*>(blockages.begin(), blockages.end());
 
-  data.blockages_init = true;
+  finishBuild(data.blockages_index, *start, lock, clear_trees);
 
   const auto t1 = std::chrono::steady_clock::now();
   const auto ms
@@ -737,20 +862,22 @@ void Search::updateBlockages(odb::dbBlock* block)
   }
 }
 
-void Search::updateObstructions(odb::dbBlock* block)
+void Search::updateObstructions(odb::dbBlock* block, BlockData& data)
 {
   if (block == nullptr) {
     return;
   }
-  BlockData& data = getData(block);
-  std::unique_lock<std::shared_mutex> lock(data.obstructions_init_mutex);
-  if (data.obstructions_init) {
-    return;  // already done by another thread
+  std::unique_lock<std::shared_mutex> lock(data.obstructions_index.mutex);
+  const std::optional<uint64_t> start
+      = beginBuild(data, data.obstructions_index, block);
+  if (!start) {
+    return;
   }
 
   const auto t0 = std::chrono::steady_clock::now();
 
-  data.obstructions.clear();
+  const auto clear_trees = [&data] { data.obstructions.clear(); };
+  clear_trees();
 
   LayerMap<std::vector<RectValue<odb::dbObstruction*>>> obstructions;
   for (odb::dbObstruction* obs : block->getObstructions()) {
@@ -764,17 +891,16 @@ void Search::updateObstructions(odb::dbBlock* block)
   for (const auto& [layer, _] : obstructions) {
     data.obstructions[layer];
   }
-  CountdownLatch done(obstructions.size());
+  std::vector<std::function<void()>> trees;
   for (auto& [layer, layer_obs] : obstructions) {
-    boost::asio::post(pool_, [&data, layer, &layer_obs, &done] {
+    trees.emplace_back([&data, layer, &layer_obs] {
       data.obstructions[layer]
           = RtreeRect<odb::dbObstruction*>(layer_obs.begin(), layer_obs.end());
-      done.count_down();
     });
   }
-  done.wait();
+  runAll(*threadPool(), trees);
 
-  data.obstructions_init = true;
+  finishBuild(data.obstructions_index, *start, lock, clear_trees);
 
   const auto t1 = std::chrono::steady_clock::now();
   const auto ms
@@ -789,20 +915,22 @@ void Search::updateObstructions(odb::dbBlock* block)
   }
 }
 
-void Search::updateRows(odb::dbBlock* block)
+void Search::updateRows(odb::dbBlock* block, BlockData& data)
 {
   if (block == nullptr) {
     return;
   }
-  BlockData& data = getData(block);
-  std::unique_lock<std::shared_mutex> lock(data.rows_init_mutex);
-  if (data.rows_init) {
-    return;  // already done by another thread
+  std::unique_lock<std::shared_mutex> lock(data.rows_index.mutex);
+  const std::optional<uint64_t> start
+      = beginBuild(data, data.rows_index, block);
+  if (!start) {
+    return;
   }
 
   const auto t0 = std::chrono::steady_clock::now();
 
-  data.rows.clear();
+  const auto clear_trees = [&data] { data.rows.clear(); };
+  clear_trees();
 
   std::vector<RectValue<odb::dbRow*>> rows;
   for (odb::dbRow* row : block->getRows()) {
@@ -810,7 +938,7 @@ void Search::updateRows(odb::dbBlock* block)
   }
   data.rows = RtreeRect<odb::dbRow*>(rows.begin(), rows.end());
 
-  data.rows_init = true;
+  finishBuild(data.rows_index, *start, lock, clear_trees);
 
   const auto t1 = std::chrono::steady_clock::now();
   const auto ms
@@ -1017,13 +1145,12 @@ static void mergeLayerTreeBounds(const LayerTrees& trees,
 std::optional<odb::Rect> Search::shapeBounds(odb::dbBlock* block,
                                              odb::dbTechLayer* layer)
 {
-  BlockData& data = getData(block);
-  if (!data.shapes_init) {
-    updateShapes(block);
-  }
+  const std::shared_ptr<BlockData> entry = getData(block);
+  BlockData& data = *entry;
+  const auto lock
+      = lockBuilt(data.shapes_index, [&] { updateShapes(block, data); });
 
   std::optional<odb::Rect> bounds;
-  std::shared_lock<std::shared_mutex> lock(data.shapes_init_mutex);
   mergeLayerTreeBounds(data.box_shapes, layer, bounds);
   mergeLayerTreeBounds(data.snet_shapes, layer, bounds);
   mergeLayerTreeBounds(data.snet_via_shapes, layer, bounds);
@@ -1033,13 +1160,12 @@ std::optional<odb::Rect> Search::shapeBounds(odb::dbBlock* block,
 std::optional<odb::Rect> Search::fillBounds(odb::dbBlock* block,
                                             odb::dbTechLayer* layer)
 {
-  BlockData& data = getData(block);
-  if (!data.fills_init) {
-    updateFills(block);
-  }
+  const std::shared_ptr<BlockData> entry = getData(block);
+  BlockData& data = *entry;
+  const auto lock
+      = lockBuilt(data.fills_index, [&] { updateFills(block, data); });
 
   std::optional<odb::Rect> bounds;
-  std::shared_lock<std::shared_mutex> lock(data.fills_init_mutex);
   mergeLayerTreeBounds(data.fills, layer, bounds);
   return bounds;
 }
@@ -1047,13 +1173,12 @@ std::optional<odb::Rect> Search::fillBounds(odb::dbBlock* block,
 std::optional<odb::Rect> Search::obstructionBounds(odb::dbBlock* block,
                                                    odb::dbTechLayer* layer)
 {
-  BlockData& data = getData(block);
-  if (!data.obstructions_init) {
-    updateObstructions(block);
-  }
+  const std::shared_ptr<BlockData> entry = getData(block);
+  BlockData& data = *entry;
+  const auto lock = lockBuilt(data.obstructions_index,
+                              [&] { updateObstructions(block, data); });
 
   std::optional<odb::Rect> bounds;
-  std::shared_lock<std::shared_mutex> lock(data.obstructions_init_mutex);
   mergeLayerTreeBounds(data.obstructions, layer, bounds);
   return bounds;
 }
@@ -1061,26 +1186,24 @@ std::optional<odb::Rect> Search::obstructionBounds(odb::dbBlock* block,
 std::optional<odb::Rect> Search::snetViaBounds(odb::dbBlock* block,
                                                odb::dbTechLayer* layer)
 {
-  BlockData& data = getData(block);
-  if (!data.shapes_init) {
-    updateShapes(block);
-  }
+  const std::shared_ptr<BlockData> entry = getData(block);
+  BlockData& data = *entry;
+  const auto lock
+      = lockBuilt(data.shapes_index, [&] { updateShapes(block, data); });
 
   std::optional<odb::Rect> bounds;
-  std::shared_lock<std::shared_mutex> lock(data.shapes_init_mutex);
   mergeLayerTreeBounds(data.snet_via_shapes, layer, bounds);
   return bounds;
 }
 
 std::optional<odb::Rect> Search::instBounds(odb::dbBlock* block)
 {
-  BlockData& data = getData(block);
-  if (!data.insts_init) {
-    updateInsts(block);
-  }
+  const std::shared_ptr<BlockData> entry = getData(block);
+  BlockData& data = *entry;
+  const auto lock
+      = lockBuilt(data.insts_index, [&] { updateInsts(block, data); });
 
   std::optional<odb::Rect> bounds;
-  std::shared_lock<std::shared_mutex> lock(data.insts_init_mutex);
   mergeTreeBounds(data.insts, bounds);
   return bounds;
 }
@@ -1093,12 +1216,11 @@ Search::RoutingRange Search::searchBoxShapes(odb::dbBlock* block,
                                              int y_hi,
                                              int min_size)
 {
-  BlockData& data = getData(block);
-  if (!data.shapes_init) {
-    updateShapes(block);
-  }
+  const std::shared_ptr<BlockData> entry = getData(block);
+  BlockData& data = *entry;
+  const auto lock
+      = lockBuilt(data.shapes_index, [&] { updateShapes(block, data); });
 
-  std::shared_lock<std::shared_mutex> lock(data.shapes_init_mutex);
   auto it = data.box_shapes.find(layer);
   if (it == data.box_shapes.end()) {
     return {};
@@ -1132,12 +1254,11 @@ Search::SNetSBoxRange Search::searchSNetViaShapes(odb::dbBlock* block,
                                                   int y_hi,
                                                   int min_size)
 {
-  BlockData& data = getData(block);
-  if (!data.shapes_init) {
-    updateShapes(block);
-  }
+  const std::shared_ptr<BlockData> entry = getData(block);
+  BlockData& data = *entry;
+  const auto lock
+      = lockBuilt(data.shapes_index, [&] { updateShapes(block, data); });
 
-  std::shared_lock<std::shared_mutex> lock(data.shapes_init_mutex);
   auto it = data.snet_via_shapes.find(layer);
   if (it == data.snet_via_shapes.end()) {
     return {};
@@ -1171,12 +1292,11 @@ Search::SNetShapeRange Search::searchSNetShapes(odb::dbBlock* block,
                                                 int y_hi,
                                                 int min_size)
 {
-  BlockData& data = getData(block);
-  if (!data.shapes_init) {
-    updateShapes(block);
-  }
+  const std::shared_ptr<BlockData> entry = getData(block);
+  BlockData& data = *entry;
+  const auto lock
+      = lockBuilt(data.shapes_index, [&] { updateShapes(block, data); });
 
-  std::shared_lock<std::shared_mutex> lock(data.shapes_init_mutex);
   auto it = data.snet_shapes.find(layer);
   if (it == data.snet_shapes.end()) {
     return {};
@@ -1214,12 +1334,11 @@ Search::FillRange Search::searchFills(odb::dbBlock* block,
                                       int y_hi,
                                       int min_size)
 {
-  BlockData& data = getData(block);
-  if (!data.fills_init) {
-    updateFills(block);
-  }
+  const std::shared_ptr<BlockData> entry = getData(block);
+  BlockData& data = *entry;
+  const auto lock
+      = lockBuilt(data.fills_index, [&] { updateFills(block, data); });
 
-  std::shared_lock<std::shared_mutex> lock(data.fills_init_mutex);
   auto it = data.fills.find(layer);
   if (it == data.fills.end()) {
     return FillRange();
@@ -1252,15 +1371,14 @@ Search::InstRange Search::searchInsts(odb::dbBlock* block,
                                       int y_hi,
                                       int min_height)
 {
-  BlockData& data = getData(block);
-  if (!data.insts_init) {
-    updateInsts(block);
-  }
+  const std::shared_ptr<BlockData> entry = getData(block);
+  BlockData& data = *entry;
+  const auto lock
+      = lockBuilt(data.insts_index, [&] { updateInsts(block, data); });
 
   // Eagerly collect results so we don't hold a lazy iterator into the
   // R-tree — another thread may rebuild it (via ODB callbacks from the
   // placer) between the query and the caller's iteration.
-  std::shared_lock<std::shared_mutex> lock(data.insts_init_mutex);
   const odb::Rect query(x_lo, y_lo, x_hi, y_hi);
   InstRange results;
   if (min_height > 0) {
@@ -1288,12 +1406,11 @@ Search::BlockageRange Search::searchBlockages(odb::dbBlock* block,
                                               int y_hi,
                                               int min_height)
 {
-  BlockData& data = getData(block);
-  if (!data.blockages_init) {
-    updateBlockages(block);
-  }
+  const std::shared_ptr<BlockData> entry = getData(block);
+  BlockData& data = *entry;
+  const auto lock
+      = lockBuilt(data.blockages_index, [&] { updateBlockages(block, data); });
 
-  std::shared_lock<std::shared_mutex> lock(data.blockages_init_mutex);
   const odb::Rect query(x_lo, y_lo, x_hi, y_hi);
   BlockageRange results;
   if (min_height > 0) {
@@ -1323,12 +1440,11 @@ Search::ObstructionRange Search::searchObstructions(odb::dbBlock* block,
                                                     int y_hi,
                                                     int min_size)
 {
-  BlockData& data = getData(block);
-  if (!data.obstructions_init) {
-    updateObstructions(block);
-  }
+  const std::shared_ptr<BlockData> entry = getData(block);
+  BlockData& data = *entry;
+  const auto lock = lockBuilt(data.obstructions_index,
+                              [&] { updateObstructions(block, data); });
 
-  std::shared_lock<std::shared_mutex> lock(data.obstructions_init_mutex);
   auto it = data.obstructions.find(layer);
   if (it == data.obstructions.end()) {
     return {};
@@ -1362,12 +1478,11 @@ Search::RowRange Search::searchRows(odb::dbBlock* block,
                                     int y_hi,
                                     int min_height)
 {
-  BlockData& data = getData(block);
-  if (!data.rows_init) {
-    updateRows(block);
-  }
+  const std::shared_ptr<BlockData> entry = getData(block);
+  BlockData& data = *entry;
+  const auto lock
+      = lockBuilt(data.rows_index, [&] { updateRows(block, data); });
 
-  std::shared_lock<std::shared_mutex> lock(data.rows_init_mutex);
   const odb::Rect query(x_lo, y_lo, x_hi, y_hi);
   RowRange results;
   if (min_height > 0) {
