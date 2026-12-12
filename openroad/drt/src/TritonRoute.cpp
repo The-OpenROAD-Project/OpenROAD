@@ -685,6 +685,7 @@ void TritonRoute::dr()
   io::Parser(db_, getDesign(), logger_, router_cfg_.get()).initSafeDists();
   dr_ = std::make_unique<FlexDR>(
       this, getDesign(), logger_, db_, router_cfg_.get());
+  dr_->setRun(++num_dr_runs_);
   if (debug_->debugDR) {
     dr_->setDebug(graphics_factory_->makeUniqueDRGraphics());
   }

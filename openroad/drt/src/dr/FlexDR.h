@@ -141,6 +141,7 @@ class FlexDR
 
   void reportGuideCoverage();
   void incIter() { ++iter_; }
+  void setRun(const int run) { run_ = run; }
   // maxSpacing fix
   void fixMaxSpacing();
 
@@ -171,6 +172,8 @@ class FlexDR
   bool increaseClipsize_;
   float clipSizeInc_;
   int iter_;
+  // Which detailed_route call of the session this is, counting from 1.
+  int run_{1};
 
   // others
   void initFromTA();

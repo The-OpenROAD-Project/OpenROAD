@@ -1642,9 +1642,13 @@ void FlexDR::end(bool done)
     logger_->metric("route__vias__singlecut", totSCut);
     logger_->metric("route__vias__multicut", totMCut);
   } else {
-    logger_->metric(fmt::format("route__drc_errors__iter:{}", iter_),
+    // Later calls in the session (e.g. rerouting after repair_antennas) key
+    // their iterations by run, so they don't overwrite the first routing's.
+    // The final metrics above always describe the latest routing.
+    const std::string run = run_ > 1 ? fmt::format("__run:{}", run_) : "";
+    logger_->metric(fmt::format("route__drc_errors{}__iter:{}", run, iter_),
                     topBlock->getNumMarkers());
-    logger_->metric(fmt::format("route__wirelength__iter:{}", iter_),
+    logger_->metric(fmt::format("route__wirelength{}__iter:{}", run, iter_),
                     totWlen / topBlock->getDBUPerUU());
   }
 
