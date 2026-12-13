@@ -180,13 +180,6 @@ class LayerTables
   std::vector<const DiagonalTable*> diagonal_;
 };
 
-// A rectangle on a layer (an index of the evaluator's layers).
-struct ReachRect
-{
-  int layer;
-  odb::Rect rect;
-};
-
 class Evaluator
 {
  public:
@@ -209,19 +202,9 @@ class Evaluator
   // ignored.
   int radius(int layer) const { return radius_[layer]; }
 
-  // The rectangles within which a box can change the lookups of `box`, a
-  // box on a conductor layer, edges touching included. On its own layer,
-  // its lateral reach across it and its facing reach along it. On any
-  // other, the box itself, with the diagonal reach across it within the
-  // diagonal depth, and the box's line for the crossing reach past each
-  // end, where only the nearest box over the line counts. A square has
-  // these along both axes. A layer's rectangles may overlap; all lie
-  // within radius() of the box.
-  void reach(const EvalBox& box, std::vector<ReachRect>& rects) const;
-
   // Appends to `out` the boxes that can change the estimate of box `box`,
   // a box of `boxes` on a conductor layer, from the answers of `around`
-  // about them; ascending, each once, all within its reach() rectangles.
+  // about them; ascending, each once, all within radius() of it.
   // On its own layer: those touching it; those facing its ends; on each
   // side the nearest neighbors (BesideQuery); and at each end of those
   // that the estimate reads (one within the box's span, or the end on the

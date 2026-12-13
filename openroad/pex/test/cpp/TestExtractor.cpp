@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "Evaluator.h"
@@ -17,6 +18,7 @@
 #include "Index.h"
 #include "Model.h"
 #include "Network.h"
+#include "Surroundings.h"
 #include "fsv/Itf.h"
 #include "fsv/Stack.h"
 #include "gtest/gtest.h"
@@ -381,8 +383,34 @@ TEST_F(ExtractorTest, ModelLacksLayer)
   }
 }
 
-// A box at the coordinate limits reaches up to them, not past them.
-TEST_F(ExtractorTest, ReachAtLimits)
+// The rectangles a box asks about, answered with no boxes.
+class Asked : public Surroundings
+{
+ public:
+  void overlapping(const int layer,
+                   const odb::Rect& rect,
+                   std::vector<int>& /* out */) override
+  {
+    rects.emplace_back(layer, rect);
+  }
+  void beside(const int layer,
+              const BesideQuery& query,
+              std::vector<int>& /* out */) override
+  {
+    rects.emplace_back(layer, query.within);
+  }
+  void past(const int layer,
+            const PastQuery& query,
+            std::vector<int>& /* out */) override
+  {
+    rects.emplace_back(layer, query.rect);
+  }
+
+  std::vector<std::pair<int, odb::Rect>> rects;
+};
+
+// A box at the coordinate limits asks up to them, not past them.
+TEST_F(ExtractorTest, GatherAtLimits)
 {
   const Evaluator evaluator(stack_, model_, 1000);
   constexpr int kMax = std::numeric_limits<int>::max();
@@ -391,28 +419,36 @@ TEST_F(ExtractorTest, ReachAtLimits)
   while (evaluator.layerName(met1) != "met1") {
     met1++;
   }
-  // Each layer has a rectangle reaching past the box along it.
+  // Every rectangle asked about holds the box and ends at the limits, each
+  // layer is asked about, and the box's own layer past the box along it.
   auto check = [&](const odb::Rect& box, const bool at_max) {
-    std::vector<ReachRect> rects;
-    evaluator.reach({.net = 0, .layer = met1, .rect = box}, rects);
-    std::vector<bool> past(evaluator.layerCount(), false);
-    for (const ReachRect& r : rects) {
+    const std::vector<EvalBox> boxes{{.net = 0, .layer = met1, .rect = box}};
+    Asked asked;
+    std::vector<int> out;
+    evaluator.gather(boxes, 0, asked, out);
+    EXPECT_TRUE(out.empty());
+    std::vector<bool> seen(evaluator.layerCount(), false);
+    bool past = false;
+    for (const auto& [layer, rect] : asked.rects) {
+      seen[layer] = true;
+      EXPECT_TRUE(rect.contains(box)) << evaluator.layerName(layer);
       if (at_max) {
-        EXPECT_EQ(r.rect.xMax(), kMax);
-        EXPECT_LE(r.rect.xMin(), box.xMin());
-        past[r.layer] = past[r.layer] || r.rect.xMin() < box.xMin();
+        EXPECT_EQ(rect.xMax(), kMax);
+        EXPECT_EQ(rect.yMax(), kMax);
+        past = past || (layer == met1 && rect.xMin() < box.xMin());
       } else {
-        EXPECT_EQ(r.rect.xMin(), kMin);
-        EXPECT_GE(r.rect.xMax(), box.xMax());
-        past[r.layer] = past[r.layer] || r.rect.xMax() > box.xMax();
+        EXPECT_EQ(rect.xMin(), kMin);
+        EXPECT_EQ(rect.yMin(), kMin);
+        past = past || (layer == met1 && rect.xMax() > box.xMax());
       }
     }
+    EXPECT_TRUE(past);
     for (int l = 0; l < evaluator.layerCount(); l++) {
-      EXPECT_TRUE(past[l]) << evaluator.layerName(l);
+      EXPECT_TRUE(seen[l]) << evaluator.layerName(l);
     }
   };
-  check({kMax - 1000, 0, kMax, 140}, true);
-  check({kMin, 0, kMin + 1000, 140}, false);
+  check({kMax - 1000, kMax - 140, kMax, kMax}, true);
+  check({kMin, kMin, kMin + 1000, kMin + 140}, false);
 }
 
 }  // namespace
