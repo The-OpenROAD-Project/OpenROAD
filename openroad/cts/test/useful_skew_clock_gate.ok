@@ -1,0 +1,89 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO IFP-0001] Added 94 rows of 1052 site FreePDK45_38x28_10R_NP_162NW_34O.
+[INFO IFP-0100] Die BBox:  (  0.000  0.000 ) ( 200.000 132.000 ) um
+[INFO IFP-0101] Core BBox: (  0.000  0.000 ) ( 199.880 131.600 ) um
+[INFO IFP-0102] Core area:                        26304.208 um^2
+[INFO IFP-0103] Total instances area:               218.652 um^2
+[INFO IFP-0104] Effective utilization:                0.008
+[INFO IFP-0105] Number of instances:                    154
+[INFO CTS-0050] Root buffer is CLKBUF_X3.
+[INFO CTS-0051] Sink buffer is CLKBUF_X3.
+[INFO CTS-0052] The following clock buffers will be used for CTS:
+                    CLKBUF_X3
+[INFO CTS-0049] Characterization buffer is CLKBUF_X3.
+[INFO CTS-0232] Resized 1 of 1 clock gate sinks to drive like CLKBUF_X3.
+[INFO CTS-0007] Net "clk" found for clock "clk".
+[INFO CTS-0010]  Clock net "clk" has 18 sinks.
+[INFO CTS-0008] TritonCTS found 1 clock nets.
+[INFO CTS-0097] Characterization used 1 buffer(s) types.
+[INFO CTS-0201] 0 blockages from hard placement blockages and placed macros will be used.
+[INFO CTS-0027] Generating H-Tree topology for net clk.
+[INFO CTS-0028]  Total number of sinks: 18.
+[INFO CTS-0029]  Register sinks will be clustered in groups of up to 8 and with maximum cluster diameter of 60.0 um.
+[INFO CTS-0030]  Number of static layers: 0.
+[INFO CTS-0020]  Wire segment unit: 14000  dbu (7 um).
+[INFO CTS-0023]  Original sink region: [(23230, 5230), (387230, 89230)].
+[INFO CTS-0024]  Normalized sink region: [(1.65929, 0.373571), (27.6593, 6.37357)].
+[INFO CTS-0025]     Width:  26.0000.
+[INFO CTS-0026]     Height: 6.0000.
+ Level 1
+    Direction: Horizontal
+    Sinks per sub-region: 9
+    Sub-region size: 13.0000 X 6.0000
+[INFO CTS-0034]     Segment length (rounded): 6.
+[INFO CTS-0038]  Stop criterion found. Sink region hpwl is smaller than max wirelength (692.813 um) and max number of sinks is 15.
+[INFO CTS-0035]  Number of sinks covered: 18.
+[INFO CTS-0018]     Created 3 clock buffers.
+[INFO CTS-0012]     Minimum number of buffers in the clock path: 2.
+[INFO CTS-0013]     Maximum number of buffers in the clock path: 2.
+[INFO CTS-0015]     Created 3 clock nets.
+[INFO CTS-0016]     Fanout distribution for the current clock = 8:1, 10:1..
+[INFO CTS-0017]     Max level of the clock tree: 1.
+[INFO CTS-0098] Clock net "clk"
+[INFO CTS-0099]  Sinks 19
+[INFO CTS-0100]  Leaf buffers 0
+[INFO CTS-0101]  Average sink wire length 224.06 um
+[INFO CTS-0102]  Path depth 2 - 2
+[INFO CTS-0207]  Dummy loads inserted 1
+compute_skew_budget cutting-plane:
+ iter | new edges | total edges |   LP WNS |   LP TNS |  STA WNS |  STA TNS
+------+-----------+-------------+----------+----------+----------+----------
+    0 |        36 |          36 |     0.00 |     0.00 |    -0.19 |    -1.53
+    1 |         0 |          36 |     0.00 |     0.00 |     0.00 |     0.00
+[INFO RSZ-0605] compute_skew_budget: 25 registers, 16 annotated, WNS = 0.000, TNS = 0.000.
+[INFO RSZ-0606] compute_skew_budget: 36 edges in final LP, 442 path ends seen, 0 pruned by slack gate, across all iterations.
+[INFO RSZ-0607] compute_skew_budget: augmentation pass enumerated 26 path ends over 26 critical endpoints (cap 200 paths/endpoint).
+Skew target distribution (annotated registers only):
+[0.041, 0.049): ************************************************** (8)
+[0.049, 0.056):  (0)
+[0.056, 0.064):  (0)
+[0.064, 0.071):  (0)
+[0.071, 0.079):  (0)
+[0.079, 0.086):  (0)
+[0.086, 0.094):  (0)
+[0.094, 0.101):  (0)
+[0.101, 0.109):  (0)
+[0.109, 0.116):  (0)
+[0.116, 0.124):  (0)
+[0.124, 0.131):  (0)
+[0.131, 0.139):  (0)
+[0.139, 0.146):  (0)
+[0.146, 0.153):  (0)
+[0.153, 0.161):  (0)
+[0.161, 0.168):  (0)
+[0.168, 0.176):  (0)
+[0.176, 0.183):  (0)
+[0.183, 0.191]: ************************************************** (8)
+[INFO CTS-0544] Applying useful skew for clock clk
+[INFO CTS-0545] inserted 7 delay buffers for applying useful skew
+[INFO CTS-0037] Total number of delay buffers: 7
+Delay buffers: 7
+Ideal clock: WNS -0.218 TNS -1.740
+Useful skew clock: WNS -0.010 TNS -0.130
+min_delay/hold group clk
+
+                                     Required   Actual
+Endpoint                                Delay    Delay    Slack
+---------------------------------------------------------------
+icg/E (CLKGATE_X4)                      0.262    0.155   -0.108 (VIOLATED)
+
