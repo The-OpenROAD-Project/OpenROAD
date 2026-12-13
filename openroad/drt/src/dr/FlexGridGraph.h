@@ -1038,6 +1038,7 @@ class FlexGridGraph
   template <bool kWatermark>
   frCost getNextPathCostImpl(const FlexWavefrontGrid& currGrid,
                              const frDirEnum& dir,
+                             const FlexMazeIdx& next,
                              bool route_with_jumpers) const;
   template <bool kWatermark>
   frCost getCostsImpl(frMIdx gridX,
@@ -1172,7 +1173,8 @@ class FlexGridGraph
     frUInt4 isBlockedEast : 1;
     frUInt4 isBlockedNorth : 1;
     frUInt4 isBlockedUp : 1;
-    frUInt4 unused1 : 1;
+    // Exactly two collinear planar edges and no via edge.
+    frUInt4 isPassThrough : 1;
     frUInt4 unused2 : 1;
     // Byte 1
     frUInt4 hasSpecialVia : 1;
@@ -1363,6 +1365,25 @@ class FlexGridGraph
     z += (dir == frDirEnum::U) - (dir == frDirEnum::D);
     dir = oppositeDir(dir);
   }
+  // True when a search step ends at the node: every node but a pass-through
+  // node that is neither a source nor a destination.
+  bool isSearchStop(frMIdx x, frMIdx y, frMIdx z) const
+  {
+    const frMIdx idx = getIdx(x, y, z);
+    return !nodes_[idx].isPassThrough || srcs_[idx] || dsts_[idx];
+  }
+  // A search step moves one edge in z, or in x or y on to the next search
+  // stop, crossing any pass-through nodes on the way.
+  void getNextSearchGrid(frMIdx& gridX,
+                         frMIdx& gridY,
+                         frMIdx& gridZ,
+                         frDirEnum dir) const;
+  void getPrevSearchGrid(frMIdx& gridX,
+                         frMIdx& gridY,
+                         frMIdx& gridZ,
+                         frDirEnum dir) const;
+  // Sets isPassThrough on every node from its edges.
+  void initPassThrough();
   frMIdx getLowerBoundIndex(const frVector<frCoord>& tracks, frCoord v) const;
   frMIdx getUpperBoundIndex(const frVector<frCoord>& tracks, frCoord v) const;
 
@@ -1404,12 +1425,15 @@ class FlexGridGraph
                  const frLayerDirMap& zMap,
                  const odb::Rect& bbox,
                  bool initDR);
+  // next is the node a step from src in dir reaches.
   frCost getEstCost(const FlexMazeIdx& src,
+                    const FlexMazeIdx& next,
                     const FlexMazeIdx& dstMazeIdx1,
                     const FlexMazeIdx& dstMazeIdx2,
                     const frDirEnum& dir) const;
   frCost getNextPathCost(const FlexWavefrontGrid& currGrid,
                          const frDirEnum& dir,
+                         const FlexMazeIdx& next,
                          bool route_with_jumpers) const;
   frDirEnum getLastDir(const std::bitset<WAVEFRONTBITSIZE>& buffer) const;
   void traceBackPath(const FlexWavefrontGrid& currGrid,
@@ -1428,13 +1452,18 @@ class FlexGridGraph
   // Returns the node to process next and removes it from where it came:
   // the bypassing successor if there is one, otherwise the queue top.
   FlexWavefrontGrid takeNext(std::optional<FlexWavefrontGrid>& bypass);
-  bool isExpandable(const FlexWavefrontGrid& currGrid, frDirEnum dir) const;
+  // Returns whether currGrid may step in dir, and sets next to the node the
+  // step reaches.
+  bool isExpandable(const FlexWavefrontGrid& currGrid,
+                    frDirEnum dir,
+                    FlexMazeIdx& next) const;
   FlexMazeIdx getTailIdx(const FlexMazeIdx& currIdx,
                          const FlexWavefrontGrid& currGrid) const;
   // Returns the successor of currGrid in direction dir, or nothing when the
   // back-trace tail it would commit is already claimed by another path.
   std::optional<FlexWavefrontGrid> expand(FlexWavefrontGrid& currGrid,
                                           const frDirEnum& dir,
+                                          const FlexMazeIdx& nextIdx,
                                           const FlexMazeIdx& dstMazeIdx1,
                                           const FlexMazeIdx& dstMazeIdx2,
                                           const odb::Point& centerPt,

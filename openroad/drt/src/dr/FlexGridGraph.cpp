@@ -514,7 +514,47 @@ void FlexGridGraph::init(const frDesign* design,
   initGrids(xMap, yMap, zMap, routeBBox, followGuide);  // buildGridGraph
   initEdges(
       design, xMap, yMap, zMap, routeBBox, initDR);  // add edges and edgeCost
+  initPassThrough();
   ap_locs_.clear();
+}
+
+void FlexGridGraph::initPassThrough()
+{
+  const frMIdx x_size = node_x_hi_ - node_x_lo_ + 1;
+  const frMIdx y_size = node_y_hi_ - node_y_lo_ + 1;
+  const frMIdx z_dim = zCoords_.size();
+  // Index steps in x and y on layer z, as getIdx lays the nodes out.
+  const auto x_step = [&](const frMIdx z) {
+    return getZDir(z) == dbTechLayerDir::HORIZONTAL ? 1 : y_size;
+  };
+  const auto y_step = [&](const frMIdx z) {
+    return getZDir(z) == dbTechLayerDir::HORIZONTAL ? x_size : 1;
+  };
+  for (frMIdx z = 0; z < z_dim; z++) {
+    const frMIdx dx = x_step(z);
+    const frMIdx dy = y_step(z);
+    const frMIdx base = z * x_size * y_size;
+    const frMIdx below_dx = z > 0 ? x_step(z - 1) : 0;
+    const frMIdx below_dy = z > 0 ? y_step(z - 1) : 0;
+    const frMIdx below_base = (z - 1) * x_size * y_size;
+    for (frMIdx y = 0; y < y_size; y++) {
+      for (frMIdx x = 0; x < x_size; x++) {
+        Node& node = nodes_[base + x * dx + y * dy];
+        const bool e = node.hasEastEdge;
+        const bool n = node.hasNorthEdge;
+        const bool w
+            = x > 0 && nodes_[base + (x - 1) * dx + y * dy].hasEastEdge;
+        const bool s
+            = y > 0 && nodes_[base + x * dx + (y - 1) * dy].hasNorthEdge;
+        const bool via = node.hasUpEdge
+                         || (z > 0
+                             && nodes_[below_base + x * below_dx + y * below_dy]
+                                    .hasUpEdge);
+        node.isPassThrough
+            = !via && ((e && w && !n && !s) || (n && s && !e && !w));
+      }
+    }
+  }
 }
 
 // initialization helpers
