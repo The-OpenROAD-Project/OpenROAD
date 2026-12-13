@@ -96,7 +96,7 @@ class BlockIndex
 
    private:
     // Appends the boxes of the index ids found to `out`.
-    void give(std::vector<int>& out);
+    void give(std::vector<int>& out) const;
 
     const BlockIndex& index_;
     Index::Scratch scratch_;

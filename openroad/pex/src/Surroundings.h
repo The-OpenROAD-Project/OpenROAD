@@ -22,8 +22,8 @@ struct BesideQuery
 {
   odb::Rect rect;
   int axis;
-  bool high;  // on the side of greater coordinates
-  int min_gap;
+  bool high;    // on the side of greater coordinates
+  int min_gap;  // at least 0
   int reach;
   odb::Rect within;
 };
@@ -38,7 +38,7 @@ struct PastQuery
   int axis;
   bool high;  // past the end of greater coordinates
   int reach;
-  double overlap;
+  double overlap;  // at least 0
 };
 
 // The boxes around a box, by id. Each answer is appended to `out`; a box

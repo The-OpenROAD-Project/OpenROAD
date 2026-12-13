@@ -290,7 +290,7 @@ void BlockIndex::Reader::past(const int layer,
   give(out);
 }
 
-void BlockIndex::Reader::give(std::vector<int>& out)
+void BlockIndex::Reader::give(std::vector<int>& out) const
 {
   for (const int id : ids_) {
     out.push_back(index_.indexed_[id]);

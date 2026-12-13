@@ -308,6 +308,41 @@ struct Flanks
   std::optional<CrossingShare> reach_after;
 };
 
+// Finds the runs flanking [x0, x1], unless `flanks` holds them.
+void findFlanks(const std::vector<Run>& runs,
+                const int x0,
+                const int x1,
+                Flanks& flanks)
+{
+  if (flanks.found) {
+    return;
+  }
+  flanks.found = true;
+  for (int k = 0; std::cmp_less(k, runs.size()); k++) {
+    const Run& r = runs[k];
+    if (r.a1 <= x0 && (flanks.before < 0 || r.a1 > runs[flanks.before].a1)) {
+      flanks.before = k;
+    }
+    if (r.a0 >= x1 && (flanks.after < 0 || r.a0 < runs[flanks.after].a0)) {
+      flanks.after = k;
+    }
+  }
+}
+
+// Scales weights to sum to 1, when any is positive.
+void normalize(std::map<int, double>& weights)
+{
+  double sum = 0;
+  for (const auto& [key, wt] : weights) {
+    sum += wt;
+  }
+  if (sum > 0) {
+    for (auto& [key, wt] : weights) {
+      wt /= sum;
+    }
+  }
+}
+
 // Two partial covers of one layer mixed, `b` by t: the shares, and the
 // boxes by their part of the coupling.
 Cover blend(const Cover& a, const Cover& b, const double t)
@@ -1351,18 +1386,7 @@ Cover Wire::partialCover(const int layer,
   if (table == nullptr) {
     return cover;
   }
-  if (!flanks.found) {
-    flanks.found = true;
-    for (int k = 0; std::cmp_less(k, runs.size()); k++) {
-      const Run& r = runs[k];
-      if (r.a1 <= x0 && (flanks.before < 0 || r.a1 > runs[flanks.before].a1)) {
-        flanks.before = k;
-      }
-      if (r.a0 >= x1 && (flanks.after < 0 || r.a0 < runs[flanks.after].a0)) {
-        flanks.after = k;
-      }
-    }
-  }
+  findFlanks(runs, x0, x1, flanks);
   const double len = (x1 - x0) / dbu_;
   double total = 0;
   double cross = 0;
@@ -1427,23 +1451,23 @@ Cover Wire::partialCover(const int layer,
   };
   if (flanks.before >= 0) {
     const Run& before = runs[flanks.before];
-    add(before, x0 - before.a1, x1 - before.a1, true, flanks.reach_before);
+    add(before,
+        int64_t{x0} - before.a1,
+        int64_t{x1} - before.a1,
+        true,
+        flanks.reach_before);
   }
   if (flanks.after >= 0) {
     const Run& after = runs[flanks.after];
-    add(after, after.a0 - x1, after.a0 - x0, false, flanks.reach_after);
+    add(after,
+        int64_t{after.a0} - x1,
+        int64_t{after.a0} - x0,
+        false,
+        flanks.reach_after);
   }
   cover.share = total / (2 * len);
   cover.cross = cross / (2 * len);
-  double sum = 0;
-  for (const auto& [net, wt] : cover.nets) {
-    sum += wt;
-  }
-  if (sum > 0) {
-    for (auto& [net, wt] : cover.nets) {
-      wt /= sum;
-    }
-  }
+  normalize(cover.nets);
   return cover;
 }
 

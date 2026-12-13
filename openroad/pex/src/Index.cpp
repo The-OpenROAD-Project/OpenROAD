@@ -182,7 +182,7 @@ Index::Index(const std::vector<IndexBox>& boxes,
       throw std::invalid_argument("pex: box " + std::to_string(id)
                                   + " is on no indexed layer");
     }
-    if (b.rect.dx() <= 0 || b.rect.dy() <= 0) {
+    if (b.rect.xMin() >= b.rect.xMax() || b.rect.yMin() >= b.rect.yMax()) {
       throw std::invalid_argument("pex: box " + std::to_string(id)
                                   + " has no area");
     }
@@ -352,8 +352,8 @@ void Index::past(const int layer,
         along(a, std::min(near, far), std::max(near, far), p0, p1),
         [&](const odb::Rect& r, const int id) {
           const int64_t gap = query.high ? lo(r, a) - end : end - hi(r, a);
-          const int overlap
-              = std::min(p1, hi(r, 1 - a)) - std::max(p0, lo(r, 1 - a));
+          const int64_t overlap = int64_t{std::min(p1, hi(r, 1 - a))}
+                                  - std::max(p0, lo(r, 1 - a));
           if (gap >= 0 && gap <= query.reach && !(overlap < query.overlap)) {
             scratch.hits.push_back({.gap = gap, .id = id, .lo = 0, .hi = 0});
           }
@@ -379,7 +379,7 @@ void Index::pastAcrossTracks(const Tracks& tracks,
        k += step) {
     tracks.scan(k, p0, p1, [&](const Tracks::Item& i) {
       const int64_t gap = query.high ? i.c0 - end : end - i.c1;
-      const int overlap = std::min(p1, i.hi) - std::max(p0, i.lo);
+      const int64_t overlap = int64_t{std::min(p1, i.hi)} - std::max(p0, i.lo);
       if (tracks.slot(query.high ? i.c0 : i.c1) == k && gap >= 0
           && gap <= query.reach && !(overlap < query.overlap)) {
         scratch.hits.push_back({.gap = gap, .id = i.id, .lo = 0, .hi = 0});
@@ -408,7 +408,8 @@ void Index::pastAlongTracks(const Tracks& tracks,
         std::max(near, far),
         [&](const Tracks::Item& i) {
           const int64_t gap = query.high ? i.lo - end : end - i.hi;
-          const int overlap = std::min(p1, i.c1) - std::max(p0, i.c0);
+          const int64_t overlap
+              = int64_t{std::min(p1, i.c1)} - std::max(p0, i.c0);
           if (gap >= 0 && gap <= query.reach && !(overlap < query.overlap)) {
             scratch.hits.push_back({.gap = gap, .id = i.id, .lo = 0, .hi = 0});
           }

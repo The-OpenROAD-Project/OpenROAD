@@ -258,6 +258,32 @@ TEST(Index, TracksWhereTheSlotsAreFew)
   EXPECT_EQ(index.query(all).size(), boxes.size());
 }
 
+// A box whose extent across the axis lies farther from a layer's boxes
+// than an int holds has none of them past its end, however the layer is
+// held.
+TEST(Index, PastFarAcross)
+{
+  const std::vector<IndexBox> boxes{
+      {.layer = 0, .rect = odb::Rect(100, -1000000000, 500, -999999900)},
+      {.layer = 0, .rect = odb::Rect(600, -1000000000, 1000, -999999900)},
+  };
+  for (const Index::Layout layout :
+       {Index::Layout::kTracks, Index::Layout::kTrees}) {
+    const Index index(boxes, 1, 1, layout);
+    Index::Scratch scratch;
+    std::vector<int> out;
+    index.past(0,
+               {.rect = odb::Rect(0, 1500000000, 90, 1500000100),
+                .axis = 0,
+                .high = true,
+                .reach = 200,
+                .overlap = 50.0},
+               scratch,
+               out);
+    EXPECT_TRUE(out.empty());
+  }
+}
+
 // An index with no boxes, or a layer with none, finds nothing.
 TEST(Index, Empty)
 {

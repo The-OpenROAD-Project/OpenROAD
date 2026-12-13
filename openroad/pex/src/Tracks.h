@@ -37,7 +37,8 @@ class Tracks
                            int axis,
                            int pitch);
 
-  // `axis` is the one the tracks run along (0: x); `pitch` is positive.
+  // `axis` is the one the tracks run along (0: x); `pitch` is positive,
+  // and the boxes span fewer slots across the tracks than an int holds.
   Tracks(const std::vector<std::pair<odb::Rect, int>>& boxes,
          int axis,
          int pitch);

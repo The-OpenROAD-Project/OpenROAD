@@ -75,13 +75,13 @@ class Index
   std::vector<int> query(const odb::Rect& rect) const;
 
   // Appends to `out` the ids of the boxes on `layer` that answer `query`,
-  // each once, nearest first.
+  // each once, in an unspecified order.
   void beside(int layer,
               const BesideQuery& query,
               Scratch& scratch,
               std::vector<int>& out) const;
   // Appends to `out` the ids of the boxes on `layer` that answer `query`; a
-  // box may be given twice.
+  // box may be given more than once.
   void past(int layer,
             const PastQuery& query,
             Scratch& scratch,
