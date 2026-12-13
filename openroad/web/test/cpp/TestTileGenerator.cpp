@@ -5708,13 +5708,14 @@ TEST_F(TileGeneratorTest, FocusNetEmptySetHidesEveryNet)
   makeTileGen();
   tile_gen_->eagerInit();
 
+  const TileVisibility vis;
   const std::set<uint32_t> none;
   const std::set<uint32_t> only_idle{idle->getId()};
   for (const char* layer : {"metal1", "via1"}) {
     SCOPED_TRACE(layer);
     const auto tile = [&](const std::set<uint32_t>* focus) {
       return tile_gen_->generateTile(
-          layer, 0, 0, 0, {}, {}, {}, {}, {}, nullptr, nullptr, focus);
+          layer, 0, 0, 0, vis, {}, {}, {}, {}, nullptr, nullptr, focus);
     };
     const auto focused_elsewhere = tile(&only_idle);
     ASSERT_NE(tile(nullptr), focused_elsewhere) << "nets are drawn unfocused";

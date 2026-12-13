@@ -844,9 +844,11 @@ class ViewerClient
     }
     uint32_t id_be = 0;
     std::memcpy(&id_be, data.data(), sizeof(id_be));
-    return Frame{.id = ntohl(id_be),
-                 .type = static_cast<uint8_t>(data[4]),
-                 .payload = data.substr(8)};
+    return Frame{
+        .id = ntohl(id_be),
+        .type = static_cast<uint8_t>(data[4]),
+        .payload = data.substr(8),
+    };
   }
 
   net::io_context ioc_;
