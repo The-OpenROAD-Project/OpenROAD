@@ -627,21 +627,73 @@ frCost FlexGridGraph::getCostsImpl(frMIdx gridX,
                                    bool considerNDR,
                                    bool route_with_jumpers) const
 {
-  bool gridCost = hasGridCost(gridX, gridY, gridZ, dir);
-  bool apCost = hasApCost(gridX, gridY, gridZ, dir);
-  bool drcCost = hasRouteShapeCostAdj(gridX, gridY, gridZ, dir, considerNDR);
-  bool markerCost = hasMarkerCostAdj(gridX, gridY, gridZ, dir);
-  bool shapeCost = hasFixedShapeCostAdj(gridX, gridY, gridZ, dir, considerNDR);
-  bool blockCost = isBlocked(gridX, gridY, gridZ, dir);
-  bool guideCost = hasGuide(gridX, gridY, gridZ, dir);
-  frCoord edgeLength = getEdgeLength(gridX, gridY, gridZ, dir);
+  // The edge's own state and the via costs are on the edge's lower node; the
+  // planar costs and the guide are on the node the step ends on.
+  frMIdx edge_x = gridX;
+  frMIdx edge_y = gridY;
+  frMIdx edge_z = gridZ;
+  frDirEnum edge_dir = dir;
+  correct(edge_x, edge_y, edge_z, edge_dir);
+  frMIdx end_x = gridX;
+  frMIdx end_y = gridY;
+  frMIdx end_z = gridZ;
+  frDirEnum end_dir = dir;
+  reverse(end_x, end_y, end_z, end_dir);
+  const Node& edge_node = nodes_[getIdx(edge_x, edge_y, edge_z)];
+  const frMIdx end_idx = getIdx(end_x, end_y, end_z);
+  const Node& end_node = nodes_[end_idx];
+
+  const bool planar = dir != frDirEnum::U && dir != frDirEnum::D;
+  const bool horz = dir == frDirEnum::E || dir == frDirEnum::W;
+  bool gridCost;
+  bool apCost;
+  bool blocked;
+  frCoord edgeLength;
+  if (edge_dir == frDirEnum::E) {
+    gridCost = edge_node.hasGridCostEast;
+    apCost = edge_node.hasApCostEast;
+    blocked = edge_node.isBlockedEast;
+    edgeLength = xCoords_[edge_x + 1] - xCoords_[edge_x];
+  } else if (edge_dir == frDirEnum::N) {
+    gridCost = edge_node.hasGridCostNorth;
+    apCost = edge_node.hasApCostNorth;
+    blocked = edge_node.isBlockedNorth;
+    edgeLength = yCoords_[edge_y + 1] - yCoords_[edge_y];
+  } else {
+    gridCost = edge_node.hasGridCostUp;
+    apCost = edge_node.hasApCostUp;
+    blocked = edge_node.isBlockedUp;
+    edgeLength = zHeights_[edge_z + 1] - zHeights_[edge_z];
+  }
+  bool drcCost;
+  bool markerCost;
+  bool shapeCost;
+  if (planar) {
+    drcCost = end_node.routeShapeCostPlanar
+              || (considerNDR && end_node.routeShapeCostPlanarNDR);
+    markerCost = end_node.markerCostPlanar;
+    shapeCost
+        = horz ? end_node.fixedShapeCostPlanarHorz
+                     || (considerNDR && end_node.fixedShapeCostPlanarHorzNDR)
+               : end_node.fixedShapeCostPlanarVert
+                     || (considerNDR && end_node.fixedShapeCostPlanarVertNDR);
+  } else {
+    drcCost = edge_node.routeShapeCostVia
+              || (considerNDR && edge_node.routeShapeCostViaNDR);
+    markerCost = edge_node.markerCostVia;
+    shapeCost = !edge_node.overrideShapeCostVia
+                && (edge_node.fixedShapeCostVia
+                    || (considerNDR && edge_node.fixedShapeCostViaNDR));
+  }
+  const bool blockCost = isValid(edge_x, edge_y, edge_z) && blocked;
+  const bool guideCost = guides_[end_idx];
 
   // increase cost when a net has jumper
   frUInt4 jumper_cost = route_with_jumpers ? 10 : 1;
 
   if constexpr (!kWatermark) {
     // temporarily disable guideCost
-    return getEdgeLength(gridX, gridY, gridZ, dir)
+    return edgeLength
            + (gridCost || apCost ? router_cfg_->GRIDCOST * edgeLength : 0)
            + (drcCost ? ggDRCCost_ * edgeLength : 0)
            + (markerCost ? ggMarkerCost_ * edgeLength : 0)
