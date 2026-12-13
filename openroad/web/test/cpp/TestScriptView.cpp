@@ -450,6 +450,67 @@ TEST_F(ScriptViewTest, AHeatMapFollowsANewDesign)
   gui->setScriptView(previous);
 }
 
+// However its control goes off, the map is hidden at once; turned on, it waits
+// for an image.
+TEST_F(ScriptViewTest, TurningAHeatMapOffHidesIt)
+{
+  Gui* gui = Gui::get();
+  GuiBackend* previous = gui->getScriptView();
+  gui->setScriptView(&view_);
+  CountingHeatMap heat_map(getLogger());
+  heat_map.setChip(chip_);
+  gui->registerHeatMap(&heat_map);
+  const std::string control = "Heat Maps/Counting";
+
+  view_.setDisplayControlVisible(control, true);
+  EXPECT_EQ(heat_map.shows, 0);
+  view_.frame();
+  view_.setDisplayControlVisible(control, false);
+  EXPECT_EQ(heat_map.hides, 1);
+
+  view_.saveDisplayControls();
+  view_.setDisplayControlVisible(control, true);
+  view_.frame();
+  view_.restoreDisplayControls();
+  EXPECT_EQ(heat_map.hides, 2);
+
+  view_.setRendererControl(control, true);
+  view_.frame();
+  view_.setRendererControl(control, false);
+  EXPECT_EQ(heat_map.shows, 3);
+  EXPECT_EQ(heat_map.hides, 3);
+
+  gui->unregisterHeatMap(&heat_map);
+  gui->setScriptView(previous);
+}
+
+// A map only an image's options turn on is hidden once the image is drawn; one
+// its control turns on stays shown for the next image.
+TEST_F(ScriptViewTest, AnImagesHeatMapIsHiddenAfterIt)
+{
+  Gui* gui = Gui::get();
+  GuiBackend* previous = gui->getScriptView();
+  gui->setScriptView(&view_);
+  CountingHeatMap heat_map(getLogger());
+  heat_map.setChip(chip_);
+  gui->registerHeatMap(&heat_map);
+  const std::string control = "Heat Maps/Counting";
+
+  EXPECT_EQ(view_.frame({{control, true}}).heat_map, &heat_map);
+  view_.endImage();
+  EXPECT_EQ(heat_map.shows, 1);
+  EXPECT_EQ(heat_map.hides, 1);
+
+  view_.setDisplayControlVisible(control, true);
+  view_.frame();
+  view_.endImage();
+  EXPECT_EQ(heat_map.shows, 2);
+  EXPECT_EQ(heat_map.hides, 1);
+
+  gui->unregisterHeatMap(&heat_map);
+  gui->setScriptView(previous);
+}
+
 class ScriptViewSelectionTest : public ScriptViewTest
 {
  protected:

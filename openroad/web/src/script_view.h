@@ -91,6 +91,8 @@ class ScriptView : public GuiBackend
   // The current controls with `overrides` (TileVisibility JSON keys or
   // display-control patterns) on top, leaving the controls as they were.
   Frame frame(const std::map<std::string, bool>& overrides = {});
+  // Once a frame's image is drawn: hides a heat map only its options showed.
+  void endImage();
 
  private:
   // A control a pattern can name: a leaf of the tree, or a registered
@@ -218,6 +220,9 @@ class ScriptView : public GuiBackend
       const std::map<std::string, bool>& overrides);
   // Gives the heat map that is shown the onShow/onHide Qt's renderer gives it.
   void showHeatMapLocked(HeatMapDataSource* heat_map);
+  // Hides the shown heat map once the controls no longer pick it; never shows
+  // one before an image needs it.
+  void settleHeatMapLocked();
   void set(const std::string& name, bool selectable, bool value);
 
   odb::dbDatabase* db_;

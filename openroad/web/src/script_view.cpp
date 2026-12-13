@@ -148,6 +148,7 @@ void ScriptView::set(const std::string& name,
       web::setRendererControl(renderer_controls_, match.path, value);
     }
   }
+  settleHeatMapLocked();
 }
 
 bool ScriptView::checkDisplayControlVisible(const std::string& name)
@@ -230,6 +231,7 @@ void ScriptView::restoreDisplayControls()
     }
   }
   renderer_controls_.restore(saved_->renderer_controls);
+  settleHeatMapLocked();
 }
 
 bool ScriptView::checkRendererControl(const std::string& path)
@@ -240,8 +242,10 @@ bool ScriptView::checkRendererControl(const std::string& path)
 
 void ScriptView::setRendererControl(const std::string& path, const bool value)
 {
+  const std::scoped_lock lock(mutex_);
   seedRendererControls(renderer_controls_);
   web::setRendererControl(renderer_controls_, path, value);
+  settleHeatMapLocked();
 }
 
 std::vector<std::string> ScriptView::displayControlPaths()
@@ -378,6 +382,20 @@ void ScriptView::showHeatMapLocked(HeatMapDataSource* heat_map)
     heat_map->show();
   }
   shown_heat_map_ = heat_map;
+}
+
+void ScriptView::settleHeatMapLocked()
+{
+  if (shown_heat_map_ != nullptr
+      && shown_heat_map_ != activeHeatMapLocked(/*overrides=*/{})) {
+    showHeatMapLocked(nullptr);
+  }
+}
+
+void ScriptView::endImage()
+{
+  const std::scoped_lock lock(mutex_);
+  settleHeatMapLocked();
 }
 
 void ScriptView::unregisterHeatMap(HeatMapDataSource* heatmap)

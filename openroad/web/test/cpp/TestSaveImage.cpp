@@ -1755,5 +1755,40 @@ TEST_F(SaveImageViewTest, AShownCongestionMapIsDrawnOnce)
   }
 }
 
+// Counts the hides its viewers' calls lead to.
+class HidingHeatMap : public UniformHeatMap
+{
+ public:
+  using UniformHeatMap::UniformHeatMap;
+
+  void onHide() override
+  {
+    UniformHeatMap::onHide();
+    ++hides;
+  }
+
+  int hides = 0;
+};
+
+// The server ends each image and GIF frame, so a map only its options showed
+// is hidden after it.
+TEST_F(SaveImageViewTest, AnImagesHeatMapIsHiddenAfterIt)
+{
+  HidingHeatMap heat_map(getLogger());
+  heat_map.setChip(chip_);
+  Gui* gui = Gui::get();
+  gui->registerHeatMap(&heat_map);
+  const std::map<std::string, bool> option = {{"Heat Maps/Uniform", true}};
+
+  save("option_only", option);
+  EXPECT_EQ(heat_map.hides, 1);
+
+  const int key = server_.gifStart(tempPng("option_gif"));
+  server_.gifAddFrame(key, odb::Rect(0, 0, 0, 0), 256, 0, 5, option);
+  EXPECT_EQ(heat_map.hides, 2);
+  server_.gifEnd(key);
+  gui->unregisterHeatMap(&heat_map);
+}
+
 }  // namespace
 }  // namespace web
