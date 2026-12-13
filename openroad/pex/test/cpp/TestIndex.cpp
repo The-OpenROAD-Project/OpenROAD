@@ -175,7 +175,7 @@ std::vector<int> pastByScan(const std::vector<IndexBox>& boxes,
 // queries' definitions however the layers are held.
 TEST(Index, BesideAndPastEqualABruteForceScan)
 {
-  std::mt19937 rng(11);
+  std::mt19937 rng(11);  // NOLINT(bugprone-random-generator-seed)
   const std::vector<IndexBox> boxes = randomBlock(rng);
   std::uniform_int_distribution<int> pick(0,
                                           static_cast<int>(boxes.size()) - 1);
@@ -200,12 +200,14 @@ TEST(Index, BesideAndPastEqualABruteForceScan)
       const bool high = coin(rng) == 1;
       odb::Rect within = rect;
       within.bloat(reach(rng), within);
-      const BesideQuery beside{.rect = rect,
-                               .axis = axis,
-                               .high = high,
-                               .min_gap = coin(rng),
-                               .reach = reach(rng),
-                               .within = within};
+      const BesideQuery beside{
+          .rect = rect,
+          .axis = axis,
+          .high = high,
+          .min_gap = coin(rng),
+          .reach = reach(rng),
+          .within = within,
+      };
       std::vector<int> out;
       index.beside(layer, beside, scratch, out);
       std::ranges::sort(out);
@@ -215,7 +217,8 @@ TEST(Index, BesideAndPastEqualABruteForceScan)
           .axis = axis,
           .high = high,
           .reach = reach(rng),
-          .overlap = share(rng) * (hi(rect, 1 - axis) - lo(rect, 1 - axis))};
+          .overlap = share(rng) * (hi(rect, 1 - axis) - lo(rect, 1 - axis)),
+      };
       out.clear();
       index.past(layer, past, scratch, out);
       std::ranges::sort(out);
@@ -239,9 +242,10 @@ TEST(Index, TracksWhereTheSlotsAreFew)
         {.layer = 1, .rect = odb::Rect(0, 40 * i, 500, 40 * i + 20)});
     boxes.push_back(
         {.layer = 1, .rect = odb::Rect(600, 40 * i, 2600, 40 * i + 2000)});
-    boxes.push_back(
-        {.layer = 2,
-         .rect = odb::Rect(40 * i, 40 * i, 40 * i + 30, 40 * i + 30)});
+    boxes.push_back({
+        .layer = 2,
+        .rect = odb::Rect(40 * i, 40 * i, 40 * i + 30, 40 * i + 30),
+    });
   }
   const Index index(boxes, 4);
   EXPECT_TRUE(index.tracked(0));
@@ -273,11 +277,13 @@ TEST(Index, PastFarAcross)
     Index::Scratch scratch;
     std::vector<int> out;
     index.past(0,
-               {.rect = odb::Rect(0, 1500000000, 90, 1500000100),
-                .axis = 0,
-                .high = true,
-                .reach = 200,
-                .overlap = 50.0},
+               {
+                   .rect = odb::Rect(0, 1500000000, 90, 1500000100),
+                   .axis = 0,
+                   .high = true,
+                   .reach = 200,
+                   .overlap = 50.0,
+               },
                scratch,
                out);
     EXPECT_TRUE(out.empty());

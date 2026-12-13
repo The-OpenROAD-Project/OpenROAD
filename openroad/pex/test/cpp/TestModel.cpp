@@ -201,11 +201,13 @@ TEST(Model, CrossingShareWithNeighbors)
   // The spacings placed on the table's columns once give the same kept
   // amounts at every distance.
   const CrossingTable& table = *model.crossing(key);
-  for (const auto& [left, right] : {std::pair{0.1, 0.1},
-                                    std::pair{0.1, 0.4},
-                                    std::pair{0.2, -1.0},
-                                    std::pair{-1.0, -1.0},
-                                    std::pair{0.3, 0.7}}) {
+  for (const auto& [left, right] : {
+           std::pair{0.1, 0.1},
+           std::pair{0.1, 0.4},
+           std::pair{0.2, -1.0},
+           std::pair{-1.0, -1.0},
+           std::pair{0.3, 0.7},
+       }) {
     const CrossingSides sides = Model::crossingSides(table, left, right);
     EXPECT_EQ(sides.same, left == right);
     for (const double d : {-1.0, 0.0, 0.3, 1.0, 2.5}) {
