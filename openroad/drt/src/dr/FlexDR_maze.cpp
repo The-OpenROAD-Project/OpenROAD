@@ -3004,14 +3004,14 @@ void FlexDRWorker::processPathSeg(frMIdx startX,
   getWorkerRegionQuery().add(tmp.get());
   net->addRoute(std::move(tmp));
 
-  // quick drc cnt
+  // quick drc cnt: route shape cost on each step along the segment
   bool prevHasCost = false;
   int endI = segIsVertical ? endY : endX;
   for (int i = (segIsVertical ? startY : startX); i < endI; i++) {
     if ((segIsVertical
-         && gridGraph_.hasRouteShapeCostAdj(startX, i, z, frDirEnum::E))
+         && gridGraph_.hasRouteShapeCostAdj(startX, i, z, frDirEnum::N))
         || (!segIsVertical
-            && gridGraph_.hasRouteShapeCostAdj(i, startY, z, frDirEnum::N))) {
+            && gridGraph_.hasRouteShapeCostAdj(i, startY, z, frDirEnum::E))) {
       if (!prevHasCost) {
         net->addMarker();
         prevHasCost = true;
