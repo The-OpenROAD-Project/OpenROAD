@@ -120,6 +120,10 @@ class OptimizationPolicy
   virtual void buildMoveGenerators(const std::vector<MoveType>& move_types,
                                    const GeneratorContext& context);
 
+  // Side slack rules applied to prepared estimator contexts and sequential
+  // estimators.  Policies with an active setup floor may clamp it lower.
+  virtual SideSlackRules targetSideSlackRules() const;
+
   // The target-level data the enabled generators read.  Each generator's own
   // inputs come from its prepareInputs(), called right before generate().
   PrepareCacheMask accumulatePrepareRequirements() const;

@@ -14,8 +14,8 @@ namespace odb {
 
 void MinCutParser::addCutClass(boost::fusion::vector<std::string, int>& params)
 {
-  auto className = at_c<0>(params);
-  auto numCuts = at_c<1>(params);
+  const auto& className = at_c<0>(params);
+  const auto numCuts = at_c<1>(params);
   rule_->setCutsPerCutClass(className, numCuts);
 }
 

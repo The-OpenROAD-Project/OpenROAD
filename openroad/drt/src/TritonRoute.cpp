@@ -680,6 +680,9 @@ void TritonRoute::ta()
 void TritonRoute::dr()
 {
   num_drvs_ = -1;
+  // Pin access has now chosen the vias of the access points, which the
+  // margins around a worker's route box must cover.
+  io::Parser(db_, getDesign(), logger_, router_cfg_.get()).initSafeDists();
   dr_ = std::make_unique<FlexDR>(
       this, getDesign(), logger_, db_, router_cfg_.get());
   if (debug_->debugDR) {
@@ -1148,6 +1151,20 @@ void TritonRoute::addInstancePAData(frInst* inst)
   }
 }
 
+void TritonRoute::saveInstancePAData(frInst* inst)
+{
+  if (pa_) {
+    pa_->saveSwappedInst(inst);
+  }
+}
+
+void TritonRoute::clearSwappedInstancePAData(odb::dbInst* db_inst)
+{
+  if (pa_) {
+    pa_->clearSwappedInst(db_inst);
+  }
+}
+
 void TritonRoute::addAvoidViaDefPA(const frViaDef* via_def)
 {
   if (pa_) {
@@ -1199,17 +1216,14 @@ void TritonRoute::getDRCMarkers(frList<std::unique_ptr<frMarker>>& markers,
                          routeBox1.yMin(),
                          routeBox2.xMax(),
                          routeBox2.yMax());
-      odb::Rect extBox;
       odb::Rect drcBox;
       routeBox.bloat(router_cfg_->DRCSAFEDIST, drcBox);
-      routeBox.bloat(router_cfg_->MTSAFEDIST, extBox);
       if (!drcBox.intersects(requiredDrcBox)) {
         continue;
       }
       auto gcWorker = std::make_unique<FlexGCWorker>(
           design_->getTech(), logger_, router_cfg_.get());
-      gcWorker->setDrcBox(drcBox);
-      gcWorker->setExtBox(extBox);
+      gcWorker->setRouteBox(routeBox);
       if (workersBatches.back().size() >= router_cfg_->BATCHSIZE) {
         workersBatches.emplace_back();
       }
@@ -1228,6 +1242,12 @@ void TritonRoute::getDRCMarkers(frList<std::unique_ptr<frMarker>>& markers,
       for (auto& marker : worker->getMarkers()) {
         odb::Rect bbox = marker->getBBox();
         if (!bbox.intersects(requiredDrcBox)) {
+          continue;
+        }
+        // Shapes are cut off at the worker's ext box, so a marker outside
+        // its DRC box may come from a partial shape. The worker whose DRC box
+        // holds the marker reports it.
+        if (!bbox.intersects(worker->getDrcBox(marker->getLayerNum()))) {
           continue;
         }
         auto layerNum = marker->getLayerNum();

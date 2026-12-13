@@ -203,10 +203,13 @@ bool Connect::isComplexStackedVia(const odb::Rect& lower,
   return false;
 }
 
-// The pads a stack leaves on a shared routing layer are concentric, so their
-// union is the larger of each dimension; width-conditioned rules measure the
-// smaller dimension of that union.  Returns true when any layer got wider,
-// meaning the stack has to be rebuilt against the new widths.
+// Size the cached stack assuming concentric pads on each shared routing layer,
+// where the union is the larger of each dimension and width-conditioned rules
+// measure the smaller dimension of that union.  Returns true when any layer got
+// wider, meaning the stack has to be rebuilt against the new widths.  When
+// DbGenerateStackedVia::generate shifts parallel end vias off-center, it
+// rechecks both adjacent generators against the actual merged metal rect via
+// ViaGenerator::recheckConstraints.
 bool Connect::updateSharedLayerWidths(
     const std::vector<std::unique_ptr<DbVia>>& stack,
     std::vector<std::optional<int>>& shared_widths) const
@@ -741,8 +744,18 @@ void Connect::makeVia(odb::dbSWire* wire,
         std::move(stack), layer0_, wire->getBlock());
   }
 
-  shapes = via->generate(
-      wire->getBlock(), wire, type, x, y, ongrid_, grid_->getLogger());
+  // Only a tapered stack has end pads wider than the overlap of the two
+  // shapes, so only then do its end vias have to move onto their own shape.
+  const bool tapered = isComplexStackedVia(lower_rect, upper_rect);
+  shapes = via->generate(wire->getBlock(),
+                         wire,
+                         type,
+                         x,
+                         y,
+                         ongrid_,
+                         grid_->getLogger(),
+                         tapered ? &lower_rect : nullptr,
+                         tapered ? &upper_rect : nullptr);
   if (!via->canCache()) {
     skip_caching = true;
   }

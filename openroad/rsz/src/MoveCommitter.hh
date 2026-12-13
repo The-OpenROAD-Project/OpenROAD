@@ -127,6 +127,9 @@ class MoveCommitter
   // applied.
   void acceptPendingMoves();
   void rejectPendingMoves();
+  // True for single-instance cell-swap moves whose pending record can be
+  // dropped via rejectPendingCellMove() after an in-place replaceCell() revert.
+  static bool isRevertibleCellMove(MoveType type);
   // Remove one native cell move from the current pending level after the
   // caller swapped the cell back inside the open journal. Does not edit the
   // database or settle the profiler; returns false if the result is

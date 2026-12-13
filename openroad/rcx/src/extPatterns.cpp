@@ -249,7 +249,7 @@ extPattern::extPattern(int cnt,
                        const int org[2],
                        dbCreateNetUtil* net_util)
 {
-  nameHash = new AthHash<int, false>(10000000);  // TODO: check for memory free
+  nameHash = new AthHash<int>(10000000);
 
   patternLog = fp;
   opt = opt1;
@@ -300,6 +300,10 @@ extPattern::extPattern(int cnt,
 
   db_net_util = nullptr;
   init(net_util);
+}
+extPattern::~extPattern()
+{
+  delete nameHash;
 }
 float extPattern::init(dbCreateNetUtil* net_util)
 {
@@ -827,16 +831,12 @@ bool extPattern::SetPatternName()
   _totEnumerationCnt++;
 
   setName();
-  char* pname = strdup(currentName);
 
   int n;
-  if (nameHash->get(pname, n)) {
-    free(pname);
+  if (nameHash->get(currentName, n)) {
     return true;
   }
-  nameHash->add(pname, 1);
-  // pname is store in nameHash, not leaked
-  // NOLINTNEXTLINE(clang-analyzer-unix.Malloc)
+  nameHash->add(currentName, 1);
   return false;
 }
 
@@ -862,16 +862,15 @@ extWirePattern* extPattern::MainPattern(float mw,
 
   int n = wireCnt / 2;
 
-  int jj;
   for (uint32_t ii = n; ii > 1; ii--) {
-    jj = wp->addCoords(cwl, csl, "ML", ii);
+    wp->addCoords(cwl, csl, "ML", ii);
   }
-  jj = wp->addCoords(mwL, csl, "ML1", -1);
-  jj = wp->addCoords(mw, msL, "MC", -1);
-  wp->setCenterXY(jj);
-  jj = wp->addCoords(mwR, msR, "MR1", -1);
+  wp->addCoords(mwL, csl, "ML1", -1);
+  const int center = wp->addCoords(mw, msL, "MC", -1);
+  wp->setCenterXY(center);
+  wp->addCoords(mwR, msR, "MR1", -1);
   for (uint32_t ii = 2; ii <= n; ii++) {
-    jj = wp->addCoords(cwl, csl, "MR", ii);
+    wp->addCoords(cwl, csl, "MR", ii);
   }
   if (dbg_p) {
     wp->printWires(patternLog);
@@ -885,6 +884,7 @@ extWirePattern* extPattern::MainPattern(float mw,
   max_ur[1] = wp->last_trans(1);
 
   if (!printWiresDEF(wp, met)) {
+    delete wp;
     return nullptr;
   }
 
@@ -1391,16 +1391,7 @@ uint32_t extPattern::createNetSingleWire(char* netName,
     return 0;
   }
 
-  bool rename_all_bterms = true;
-  if (rename_all_bterms) {
-    RenameAllBterms(net);
-  } else {
-    dbBTerm* in1 = net->get1stBTerm();
-    if (in1 != nullptr) {
-      in1->rename(net->getConstName());
-    }
-    RenameBterm1stInput(net);
-  }
+  RenameAllBterms(net);
   uint32_t netId = net->getId();
   return netId;
 }
@@ -1433,10 +1424,9 @@ bool extPattern::RenameBterm1stInput(dbNet* net)
 }
 bool extPattern::RenameAllBterms(dbNet* net)
 {
-  const char* bterm1 = nullptr;
   dbSet<dbBTerm> bterms = net->getBTerms();
   for (dbBTerm* bterm : bterms) {
-    bterm1 = bterm->getConstName();
+    const char* bterm1 = bterm->getConstName();
     const char* io = "_in";
     if (bterm->getIoType() != dbIoType::INPUT) {
       io = "_out";
@@ -1446,9 +1436,7 @@ bool extPattern::RenameAllBterms(dbNet* net)
 
     char buff[32];
     sprintf(buff, "B%d%s", net->getId(), io);
-    if (bterm->rename(buff)) {
-      bterm1 = bterm->getConstName();
-    } else {
+    if (!bterm->rename(buff)) {
       fprintf(stdout, "Cannot rename %s to %s\n", bterm1, buff);
     }
   }

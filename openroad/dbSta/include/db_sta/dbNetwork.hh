@@ -553,6 +553,8 @@ class dbNetwork : public ConcreteNetwork
   void makeAccessHashes();
   bool portMsbFirst(std::string_view port_name, std::string_view cell_name);
   ObjectId getDbNwkObjectId(const odb::dbObject* object) const;
+  // The flat net of net for connect(); errors if net is not a flat net.
+  odb::dbNet* flatNetForConnect(const Net* net) const;
 
   ////////////////////////////////////////////////////////////////
   // Debug functions
