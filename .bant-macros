@@ -88,7 +88,7 @@ genyacc = genrule(
     outs = [header_out, source_out] + extra_outs,
 )
 
-# The wrapper defaults to ":swig-py"; deps gets the macro's common deps
+# The wrapper is the package's ":swig-py"; deps gets the macro's common deps
 # (_PYTHON_WRAP_COMMON_DEPS in bazel/python_wrap_cc.bzl).
 python_wrap_library = cc_library(
     name = name,
