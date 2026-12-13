@@ -17,6 +17,16 @@ regression_test(
 )
 
 regression_test(
+    name = "acd_resynth_names",
+    data = [
+        "Nangate45/Nangate45.lef",
+        "Nangate45/Nangate45_typ.lib",
+        "acd_resynth_names.ok",
+        "gcd.v",
+    ],
+)
+
+regression_test(
     name = "comb_loop",
     data = [
         "Nangate45/Nangate45.lef",

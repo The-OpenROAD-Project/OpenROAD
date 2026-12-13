@@ -65,6 +65,7 @@ class Resynthesis : public sta::dbStaState
                     float timing_opt_effort,
                     bool apply);
   void resynthesizePin(const sta::Pin* head);
+  odb::dbNet* createRemapNet(odb::dbBlock* block);
 
   // Put the substitutions found in place of the logic they stand for.
   void commit();

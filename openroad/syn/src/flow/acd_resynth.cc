@@ -378,6 +378,15 @@ void Resynthesis::resynthesizePin(const sta::Pin* head)
   }
 }
 
+odb::dbNet* Resynthesis::createRemapNet(odb::dbBlock* block)
+{
+  std::string name;
+  do {
+    name = "remap_net" + std::to_string(made_++);
+  } while (block->findNet(name.c_str()) != nullptr);
+  return odb::dbNet::create(block, name.c_str());
+}
+
 bool Resynthesis::applySubstitution(const Substitution& s, ConePins& obsoleted)
 {
   odb::dbBlock* block = db_network_->block();
@@ -408,17 +417,16 @@ bool Resynthesis::applySubstitution(const Substitution& s, ConePins& obsoleted)
   for (size_t ni = 0; ni < s.replacement.nodes.size(); ni++) {
     const GateNode& node = s.replacement.nodes[ni];
     sta::LibertyCell* cell = node.driver_port->libertyCell();
-    odb::dbInst* inst
-        = odb::dbInst::create(block,
-                              db_network_->staToDb(cell),
-                              ("remap" + std::to_string(made_++)).c_str());
+    // An earlier session may have left remap names behind: skip to a free one
+    std::string inst_name;
+    do {
+      inst_name = "remap" + std::to_string(made_++);
+    } while (block->findInst(inst_name.c_str()) != nullptr);
+    odb::dbInst* inst = odb::dbInst::create(
+        block, db_network_->staToDb(cell), inst_name.c_str());
 
     auto it = taken_over.find((int) ni);
-    node_net[ni]
-        = it != taken_over.end()
-              ? it->second
-              : odb::dbNet::create(
-                    block, ("remap_net" + std::to_string(made_++)).c_str());
+    node_net[ni] = it != taken_over.end() ? it->second : createRemapNet(block);
     inst->getITerm(db_network_->staToDb(node.driver_port))
         ->connect(node_net[ni]);
 
