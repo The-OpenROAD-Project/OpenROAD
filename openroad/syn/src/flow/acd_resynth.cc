@@ -339,6 +339,11 @@ void Resynthesis::reportStats()
 
 void Resynthesis::resynthesizePin(const sta::Pin* head)
 {
+  // An earlier pass can leave a two-output gate with this output
+  // disconnected: it drives no net, so there is no cone to resynthesize.
+  if (!db_network_->flatNet(head)) {
+    return;
+  }
   head_ = head;
   pin_best_.reset();
 
