@@ -2878,8 +2878,7 @@ void RamGen::generate(const int mask_size,
   // the widest AND the row decoder's predecoders use: its widest stage is
   // the larger half of the row bits (the word decoder uses AND2s only)
   const int decoder_and_inputs
-      = banked_ ? 2
-                : predecodeGroups((num_row_bits + 1) / 2, max_and_inputs_);
+      = banked_ ? 2 : predecodeGroups((num_row_bits + 1) / 2, max_and_inputs_);
   findMasters(decoder_and_inputs);
 
   // -register_read_address 1: a plain positive-edge flop for the read addresses
