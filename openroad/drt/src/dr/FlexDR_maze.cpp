@@ -806,10 +806,14 @@ void FlexDRWorker::modMinSpacingCostViaHelper(const odb::Rect& box,
   frMIdx zIdx = isUpperVia ? z : z - 1;
   for (int i = mIdx1.x(); i <= mIdx2.x(); i++) {
     for (int j = mIdx1.y(); j <= mIdx2.y(); j++) {
+      const frMIdx idx = gridGraph_.getIdx(i, j, zIdx);
+      // A node without a via edge never has its via cost read.
+      if (!gridGraph_.hasUpEdge(idx)) {
+        continue;
+      }
       gridGraph_.getPoint(pt, i, j);
       odb::dbTransform xform(pt);
       tmpBx = viaBox;
-      frMIdx idx = gridGraph_.getIdx(i, j, zIdx);
       if (gridGraph_.isSVia(idx)) {
         auto sViaDef = apSVia_[FlexMazeIdx(i, j, zIdx)]->getAccessViaDef();
         sVia.setViaDef(sViaDef);

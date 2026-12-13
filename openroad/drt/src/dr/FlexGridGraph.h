@@ -87,6 +87,9 @@ class FlexGridGraph
     return nodes_[getIdx(x, y, z)].hasSpecialVia;
   }
   bool isSVia(frMIdx idx) const { return nodes_[idx].hasSpecialVia; }
+  // True when a via edge leaves the node upward: via costs are read only at
+  // such nodes.
+  bool hasUpEdge(frMIdx idx) const { return nodes_[idx].hasUpEdge; }
   // unsafe access, no check
   bool hasGridCostE(frMIdx x, frMIdx y, frMIdx z) const
   {
