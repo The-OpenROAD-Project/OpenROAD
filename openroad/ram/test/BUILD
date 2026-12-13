@@ -45,6 +45,7 @@ PASSFAIL_TESTS = [
     "fold_odd_groups_asap7",
     "read_drive_asap7",
     "decoder_predecode_sky130",
+    "decoder_and3_sky130",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
