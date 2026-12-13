@@ -33,8 +33,10 @@
 #include "boost/json/object.hpp"
 #include "boost/json/parse.hpp"
 #include "boost/json/serialize.hpp"
+#include "dbDescriptors.h"
 #include "db_sta/dbNetwork.hh"
 #include "gtest/gtest.h"
+#include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "request_handler.h"
 #include "shape_collector.h"
@@ -4929,6 +4931,61 @@ TEST_F(FindHandlerTest, FindDropsAStaleSelection)
   std::lock_guard<std::mutex> lock(state_.selection_mutex);
   EXPECT_FALSE(
       state_.selection_set.contains(makeFakeSelected(&fake_preselected_)));
+}
+
+// The real port and net descriptors, so a find reaches the inspector payload
+// as it does in the viewer.
+class FindPortTest : public FindHandlerTest
+{
+ protected:
+  void SetUp() override
+  {
+    FindHandlerTest::SetUp();
+    auto* const registry = web::DescriptorRegistry::instance();
+    registry->registerDescriptor<odb::dbBTerm*>(
+        new web::DbBTermDescriptor(getDb()));
+    registry->registerDescriptor<odb::dbNet*>(new web::DbNetDescriptor(
+        getDb(), getSta(), no_nets_, no_nets_, no_nets_));
+  }
+
+  void TearDown() override
+  {
+    auto* const registry = web::DescriptorRegistry::instance();
+    registry->unregisterDescriptor<odb::dbBTerm*>();
+    registry->unregisterDescriptor<odb::dbNet*>();
+    FindHandlerTest::TearDown();
+  }
+
+  const odb::PtrSet<odb::dbNet> no_nets_;
+};
+
+// A port inspects with its net as a link, and with "<none>" once
+// disconnect_pin leaves it without one.
+TEST_F(FindPortTest, UnconnectedPortHasNoNet)
+{
+  odb::dbBTerm* const port = makeBTerm(block_, "open");
+  const auto net_property = [&] {
+    runFind("port", "open");
+    EXPECT_EQ(last_resp_.type, WebSocketResponse::kJson);
+    const auto root = parseObj(payloadStr(last_resp_));
+    EXPECT_EQ(root.at("count").as_int64(), 1);
+    for (const auto& prop : root.at("properties").as_array()) {
+      if (prop.as_object().at("name").as_string() == "Net") {
+        return prop.as_object();
+      }
+    }
+    ADD_FAILURE() << "no Net property";
+    return boost::json::object{};
+  };
+
+  const auto connected = net_property();
+  EXPECT_EQ(connected.at("value").as_string(), "open");
+  EXPECT_TRUE(connected.contains("value_select_id"));
+
+  port->disconnect();
+  const auto open = net_property();
+  EXPECT_EQ(open.at("value").as_string(), "<none>");
+  EXPECT_FALSE(open.contains("value_select_id"));
 }
 
 // set_property tests (descriptor editors)

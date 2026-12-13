@@ -2240,6 +2240,13 @@ Descriptor::Properties DbBTermDescriptor::getDBProperties(
       aps.insert(gui->makeSelected(bap));
     }
   }
+  odb::dbNet* const net = bterm->getNet();
+  std::any net_value;
+  if (net != nullptr) {
+    net_value = gui->makeSelected(net);
+  } else {
+    net_value = "<none>";
+  }
   auto mod_net = bterm->getModNet();
   std::any mod_net_value;
   if (mod_net != nullptr) {
@@ -2248,7 +2255,7 @@ Descriptor::Properties DbBTermDescriptor::getDBProperties(
     mod_net_value = "<none>";
   }
   Properties props{{"Block", gui->makeSelected(bterm->getBlock())},
-                   {"Net", gui->makeSelected(bterm->getNet())},
+                   {.name = "Net", .value = std::move(net_value)},
                    {"ModNet", std::move(mod_net_value)},
                    {"Signal type", bterm->getSigType().getString()},
                    {"IO type", bterm->getIoType().getString()},

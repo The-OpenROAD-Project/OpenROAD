@@ -1725,6 +1725,19 @@ TEST_F(SaveImageTest, OverlaysDoNotDependOnTheThreadCount)
   EXPECT_EQ(one, eight);
 }
 
+// A port left with no net, as disconnect_pin leaves it, draws as it did with
+// its net.
+TEST_F(SaveImageViewTest, UnconnectedPortIsDrawn)
+{
+  const std::string plain = readBytes(save("no_port"));
+  makeBTermAtEdge("open", "metal1", 0, 40000, 5000, 5000);
+  const std::string connected = readBytes(save("connected"));
+  ASSERT_NE(connected, plain);
+  odb::dbBTerm* const port = block_->findBTerm("open");
+  port->disconnect();
+  EXPECT_EQ(readBytes(save("open_port")), connected);
+}
+
 // select draws as Qt's drawSelected and drawHighlighted do: the selection in
 // a yellow outline unless Misc/Highlight selected is off, and each highlight
 // group filled in its color.
