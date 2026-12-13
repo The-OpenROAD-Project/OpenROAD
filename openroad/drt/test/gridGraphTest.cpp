@@ -11,7 +11,6 @@
 #include "db/tech/frConstraint.h"
 #include "db/tech/frLayer.h"
 #include "db/tech/frTechObject.h"
-#include "db/tech/frViaDef.h"
 #include "dr/FlexDR.h"
 #include "dr/FlexGridGraph.h"
 #include "dr/FlexMazeTypes.h"
@@ -80,7 +79,10 @@ class InterLayerCutSpacingTest : public Fixture
 
     for (const auto& [cut_layer, name] :
          std::vector<std::pair<frLayerNum, const char*>>{
-             {3, "via1"}, {5, "via2"}, {7, "via3"}}) {
+             {3, "via1"},
+             {5, "via2"},
+             {7, "via3"},
+         }) {
       const auto* via_def = makeViaDef(name, cut_layer, {-50, -50}, {50, 50});
       tech->getLayer(cut_layer)->setDefaultViaDef(via_def);
     }
