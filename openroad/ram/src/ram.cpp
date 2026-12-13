@@ -2832,9 +2832,9 @@ void RamGen::generate(const int mask_size,
       if (slot == roles.end()) {
         logger_->error(RAM,
                        80,
-                       "-cells: no role {}; the roles are inv, and2, buffer, "
-                       "clock_gate, aoi22, ao22, or2, nand2, nor2, tie and "
-                       "addr_flop.",
+                       "-cells: no role {}; the roles are inv, and2, and3, "
+                       "buffer, clock_gate, aoi22, ao22, or2, nand2, nor2, "
+                       "tie, and addr_flop.",
                        role);
       }
       dbMaster* master = db_->findMaster(master_name.c_str());
