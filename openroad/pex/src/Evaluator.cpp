@@ -21,6 +21,7 @@
 #include "CoverMap.h"
 #include "Model.h"
 #include "Patterns.h"
+#include "Surroundings.h"
 #include "fsv/Geometry.h"
 #include "fsv/Stack.h"
 #include "odb/geom.h"
@@ -234,6 +235,14 @@ struct Lateral
   int a0;
   int a1;
 };
+
+// The span at an end of a wire over [a0, a1] over which the end's covers
+// and neighbors are taken: a nanometer, within half the wire's length.
+int spanAtEnd(const double dbu, const int a0, const int a1)
+{
+  const int nm = std::max(1, static_cast<int>(std::lround(dbu / 1000)));
+  return std::max(1, std::min(nm, (a1 - a0) / 2));
+}
 
 // An end of a box along a wire beside it, as that wire sees it.
 struct BoxEnd
@@ -466,13 +475,8 @@ class Wire
   void addCorners(int x0, int x1, int inner, int outer) const;
 
  private:
-  // The span at an end over which its covers and neighbors are taken: a
-  // nanometer, within half the wire's length.
-  int endSpan() const
-  {
-    const int nm = std::max(1, static_cast<int>(std::lround(dbu_ / 1000)));
-    return std::max(1, std::min(nm, (a1_ - a0_) / 2));
-  }
+  // The span at an end over which its covers and neighbors are taken.
+  int endSpan() const { return spanAtEnd(dbu_, a0_, a1_); }
 
   // Lateral candidates with their gap, cover runs by layer, and the cuts
   // where any of them starts or ends and changes what a piece looks up.
@@ -2389,30 +2393,65 @@ Evaluator::Evaluator(const fsv::Stack& stack,
   }
 }
 
+namespace {
+
+// In 64 bits and clamped, so a box near the coordinate limits still finds
+// its neighbors.
+int clamped(const int64_t v)
+{
+  return static_cast<int>(std::clamp<int64_t>(
+      v, std::numeric_limits<int>::min(), std::numeric_limits<int>::max()));
+}
+
+// The rectangle over [a0, a1] along `axis` and [c0, c1] across it.
+odb::Rect along(const int axis,
+                const int64_t a0,
+                const int64_t a1,
+                const int64_t c0,
+                const int64_t c1)
+{
+  return axis == 0
+             ? odb::Rect(clamped(a0), clamped(c0), clamped(a1), clamped(c1))
+             : odb::Rect(clamped(c0), clamped(a0), clamped(c1), clamped(a1));
+}
+
+int lo(const odb::Rect& r, const int axis)
+{
+  return axis == 0 ? r.xMin() : r.yMin();
+}
+
+int hi(const odb::Rect& r, const int axis)
+{
+  return axis == 0 ? r.xMax() : r.yMax();
+}
+
+// `rect` grown by `by` along `axis` and by `across` across it.
+odb::Rect grown(const odb::Rect& rect,
+                const int axis,
+                const int64_t by,
+                const int64_t across)
+{
+  return along(axis,
+               lo(rect, axis) - by,
+               hi(rect, axis) + by,
+               lo(rect, 1 - axis) - across,
+               hi(rect, 1 - axis) + across);
+}
+
+}  // namespace
+
 void Evaluator::reach(const EvalBox& box, std::vector<ReachRect>& rects) const
 {
   const int l = box.layer;
-  // In 64 bits and clamped, so a box near the coordinate limits still
-  // finds its neighbors.
-  auto clamped = [](const int64_t v) {
-    return static_cast<int>(std::clamp<int64_t>(
-        v, std::numeric_limits<int>::min(), std::numeric_limits<int>::max()));
-  };
-  auto grown = [&](const int64_t dx, const int64_t dy) {
-    return odb::Rect(clamped(int64_t{box.rect.xMin()} - dx),
-                     clamped(int64_t{box.rect.yMin()} - dy),
-                     clamped(int64_t{box.rect.xMax()} + dx),
-                     clamped(int64_t{box.rect.yMax()} + dy));
-  };
   // A square is estimated along both axes, so it reaches along both.
   const bool along_x = box.rect.dx() >= box.rect.dy();
   const bool along_y = box.rect.dy() >= box.rect.dx();
-  auto add = [&](const int layer, const int along, const int across) {
+  auto add = [&](const int layer, const int by, const int across) {
     if (along_x) {
-      rects.push_back({.layer = layer, .rect = grown(along, across)});
+      rects.push_back({.layer = layer, .rect = grown(box.rect, 0, by, across)});
     }
-    if (along_y && (!along_x || along != across)) {
-      rects.push_back({.layer = layer, .rect = grown(across, along)});
+    if (along_y && (!along_x || by != across)) {
+      rects.push_back({.layer = layer, .rect = grown(box.rect, 1, by, across)});
     }
   };
   rects.clear();
@@ -2429,6 +2468,177 @@ void Evaluator::reach(const EvalBox& box, std::vector<ReachRect>& rects) const
     }
     if (beside == 0 || crossing_reach_[l] > 0) {
       add(k, crossing_reach_[l], 0);
+    }
+  }
+}
+
+void Evaluator::gather(const std::vector<EvalBox>& boxes,
+                       const int box,
+                       Surroundings& around,
+                       std::vector<int>& out) const
+{
+  const EvalBox& b = boxes[box];
+  const auto base = static_cast<std::ptrdiff_t>(out.size());
+  for (const int axis : {0, 1}) {
+    // A square is estimated along both axes.
+    if (axis == 0 ? b.rect.dx() >= b.rect.dy() : b.rect.dy() >= b.rect.dx()) {
+      gatherOwnLayer(boxes, b, axis, around, out);
+      gatherOtherLayers(b, axis, around, out);
+    }
+  }
+  std::sort(out.begin() + base, out.end());
+  out.erase(std::unique(out.begin() + base, out.end()), out.end());
+}
+
+void Evaluator::gatherOwnLayer(const std::vector<EvalBox>& boxes,
+                               const EvalBox& box,
+                               const int axis,
+                               Surroundings& around,
+                               std::vector<int>& out) const
+{
+  const int l = box.layer;
+  const int p = 1 - axis;
+  const int facing = facing_reach_[l];
+  const odb::Rect bound = grown(box.rect, axis, facing, lateral_reach_[l]);
+  const int a0 = lo(box.rect, axis);
+  const int a1 = hi(box.rect, axis);
+  const int d = spanAtEnd(dbu_, a0, a1);
+  // Touching the box, where the net joins or overlaps it, and facing each
+  // end across a gap.
+  around.overlapping(l, grown(box.rect, axis, facing, 0), out);
+  for (const bool high : {false, true}) {
+    const size_t first = out.size();
+    around.beside(l,
+                  {
+                      .rect = box.rect,
+                      .axis = axis,
+                      .high = high,
+                      .min_gap = 0,
+                      .reach = lateral_reach_[l],
+                      .within = bound,
+                  },
+                  out);
+    const size_t last = out.size();
+    auto gap = [&](const odb::Rect& r) {
+      return high ? lo(r, p) - hi(box.rect, p) : lo(box.rect, p) - hi(r, p);
+    };
+    // The least gap of the neighbors over the start of each end of the box
+    // (0: its low end) and of those over the end's whole span.
+    constexpr int kNone = std::numeric_limits<int>::max();
+    std::array<int, 2> over{kNone, kNone};
+    std::array<int, 2> whole{kNone, kNone};
+    for (size_t i = first; i < last; i++) {
+      const odb::Rect& r = boxes[out[i]].rect;
+      if (lo(r, axis) <= a0) {
+        over[0] = std::min(over[0], gap(r));
+        whole[0]
+            = hi(r, axis) >= a0 + d ? std::min(whole[0], gap(r)) : whole[0];
+      }
+      if (hi(r, axis) >= a1) {
+        over[1] = std::min(over[1], gap(r));
+        whole[1]
+            = lo(r, axis) <= a1 - d ? std::min(whole[1], gap(r)) : whole[1];
+      }
+    }
+    // The estimate reads an end of a neighbor that lies inside the box's
+    // span, and the same end as the box's of the nearest neighbor there.
+    for (size_t i = first; i < last; i++) {
+      const odb::Rect r = boxes[out[i]].rect;
+      for (const bool at_lo : {true, false}) {
+        const int x = at_lo ? lo(r, axis) : hi(r, axis);
+        const int e = at_lo ? 0 : 1;
+        const bool inside = int64_t{x} - d >= a0 && int64_t{x} + d <= a1;
+        const bool runs_past = at_lo ? x <= a0 : x >= a1;
+        if (inside
+            || (runs_past && (gap(r) == over[e] || gap(r) == whole[e]))) {
+          gatherNeighborEnd(r, at_lo, box, axis, high, bound, around, out);
+        }
+      }
+    }
+  }
+}
+
+void Evaluator::gatherNeighborEnd(const odb::Rect& neighbor,
+                                  const bool at_lo,
+                                  const EvalBox& box,
+                                  const int axis,
+                                  const bool high,
+                                  const odb::Rect& bound,
+                                  Surroundings& around,
+                                  std::vector<int>& out) const
+{
+  const int l = box.layer;
+  const int p = 1 - axis;
+  const int width = std::min(hi(neighbor, p) - lo(neighbor, p),
+                             hi(neighbor, axis) - lo(neighbor, axis));
+  const int64_t end = at_lo ? lo(neighbor, axis) : hi(neighbor, axis);
+  // The end's last width along the axis.
+  const int64_t e0 = at_lo ? end : end - width;
+  const int64_t e1 = at_lo ? end + width : end;
+  // Touching the neighbor there, or facing the end across a gap. A box
+  // that also touches `bound` touches this much of it, a slice of its edge
+  // where the end lies outside.
+  auto within = [&](const int64_t v, const int a) {
+    return static_cast<int>(std::clamp<int64_t>(v, lo(bound, a), hi(bound, a)));
+  };
+  around.overlapping(l,
+                     along(axis,
+                           within(at_lo ? e0 - facing_reach_[l] : e0, axis),
+                           within(at_lo ? e1 : e1 + facing_reach_[l], axis),
+                           within(lo(neighbor, p), p),
+                           within(hi(neighbor, p), p)),
+                     out);
+  // Beyond the neighbor beside the end, as far as the box's own reach goes.
+  const int64_t room
+      = high ? int64_t{hi(box.rect, p)} + lateral_reach_[l] - hi(neighbor, p)
+             : int64_t{lo(neighbor, p)} + lateral_reach_[l] - lo(box.rect, p);
+  if (room < 1) {
+    return;
+  }
+  around.beside(
+      l,
+      {
+          .rect = along(axis, e0, e1, lo(neighbor, p), hi(neighbor, p)),
+          .axis = axis,
+          .high = high,
+          .min_gap = 1,
+          .reach = clamped(room),
+          .within = bound,
+      },
+      out);
+}
+
+void Evaluator::gatherOtherLayers(const EvalBox& box,
+                                  const int axis,
+                                  Surroundings& around,
+                                  std::vector<int>& out) const
+{
+  const int l = box.layer;
+  const int p = 1 - axis;
+  const double overlap
+      = options_.cover_overlap * (hi(box.rect, p) - lo(box.rect, p));
+  for (int k = 0; k < layerCount(); k++) {
+    if (k == l) {
+      continue;
+    }
+    // Over the box, and beside it where parallel wires count.
+    const int beside = std::abs(k - l) <= options_.diagonal_depth
+                           ? diagonal_reach_[l][k]
+                           : 0;
+    around.overlapping(k, grown(box.rect, axis, 0, beside), out);
+    if (crossing_reach_[l] <= 0) {
+      continue;
+    }
+    for (const bool high : {false, true}) {
+      around.past(k,
+                  {
+                      .rect = box.rect,
+                      .axis = axis,
+                      .high = high,
+                      .reach = crossing_reach_[l],
+                      .overlap = overlap,
+                  },
+                  out);
     }
   }
 }

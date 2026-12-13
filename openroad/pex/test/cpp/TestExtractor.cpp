@@ -14,6 +14,7 @@
 
 #include "Evaluator.h"
 #include "Extractor.h"
+#include "Index.h"
 #include "Model.h"
 #include "Network.h"
 #include "fsv/Itf.h"
@@ -192,31 +193,24 @@ class ExtractorTest : public tst::DbFixture
   Model model_;
 };
 
-// The index gives each box every box that can change its lookups: a net's
-// contributions equal those with every box of the block as candidates.
+// The index gives each box every box that can change its lookups, however
+// it holds the layers: a net's contributions equal those with every box of
+// the block as candidates.
 TEST_F(ExtractorTest, IndexEqualsEveryBox)
 {
   const Evaluator evaluator(stack_, model_, block_->getDbUnitsPerMicron());
   const BlockBoxes boxes = readBlockBoxes(block_, stack_, evaluator);
-  const BlockIndex index(boxes, evaluator, 2);
+  const BlockIndex by_layer(boxes, evaluator, 2);
+  const BlockIndex trees(boxes, evaluator, 2, Index::Layout::kTrees);
+  const BlockIndex tracks(boxes, evaluator, 2, Index::Layout::kTracks);
   const int count = static_cast<int>(boxes.boxes.size());
-  std::vector<ReachRect> rects;
-  std::vector<int> ids;
   int compared = 0;
   for (size_t n = 0; n < boxes.nets.size(); n++) {
     if (boxes.nets[n]->getSigType().isSupply()
         || boxes.net_first[n] == boxes.net_first[n + 1]) {
       continue;
     }
-    std::vector<Contribution> indexed;
     std::vector<Contribution> brute;
-    evaluator.evaluate(
-        boxes.boxes,
-        boxes.netBoxes(n),
-        [&](const int box, std::vector<int>& out) {
-          index.candidates(box, rects, ids, out);
-        },
-        indexed);
     evaluator.evaluate(
         boxes.boxes,
         boxes.netBoxes(n),
@@ -225,12 +219,23 @@ TEST_F(ExtractorTest, IndexEqualsEveryBox)
           std::iota(out.begin(), out.end(), 0);
         },
         brute);
-    ASSERT_EQ(indexed.size(), brute.size()) << boxes.nets[n]->getName();
-    for (size_t i = 0; i < brute.size(); i++) {
-      EXPECT_EQ(indexed[i].box, brute[i].box);
-      EXPECT_EQ(indexed[i].other, brute[i].other);
-      EXPECT_EQ(indexed[i].value, brute[i].value);
-      EXPECT_EQ(indexed[i].at, brute[i].at);
+    for (const BlockIndex* index : {&by_layer, &trees, &tracks}) {
+      BlockIndex::Reader reader(*index);
+      std::vector<Contribution> indexed;
+      evaluator.evaluate(
+          boxes.boxes,
+          boxes.netBoxes(n),
+          [&](const int box, std::vector<int>& out) {
+            index->candidates(box, reader, out);
+          },
+          indexed);
+      ASSERT_EQ(indexed.size(), brute.size()) << boxes.nets[n]->getName();
+      for (size_t i = 0; i < brute.size(); i++) {
+        EXPECT_EQ(indexed[i].box, brute[i].box);
+        EXPECT_EQ(indexed[i].other, brute[i].other);
+        EXPECT_EQ(indexed[i].value, brute[i].value);
+        EXPECT_EQ(indexed[i].at, brute[i].at);
+      }
     }
     compared++;
   }

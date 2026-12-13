@@ -20,6 +20,7 @@
 
 #include "Model.h"
 #include "Patterns.h"
+#include "Surroundings.h"
 #include "fsv/Geometry.h"
 #include "fsv/Stack.h"
 #include "odb/geom.h"
@@ -218,8 +219,22 @@ class Evaluator
   // within radius() of the box.
   void reach(const EvalBox& box, std::vector<ReachRect>& rects) const;
 
-  // Gives, for box `box`, ascending indices of the boxes that overlap one
-  // of its reach() rectangles on their layer, each once; it may give more.
+  // Appends to `out` the boxes that can change the estimate of box `box`,
+  // a box of `boxes` on a conductor layer, from the answers of `around`
+  // about them; ascending, each once, all within its reach() rectangles.
+  // On its own layer: those touching it; those facing its ends; on each
+  // side the nearest neighbors (BesideQuery); and around each of those,
+  // within the box's reach, those touching it, facing its ends, and nearest
+  // beyond it beside each end. On any other layer: those over the box,
+  // those beside it within the diagonal reach, and the nearest over its
+  // line past each end (PastQuery). A square has these along both axes.
+  void gather(const std::vector<EvalBox>& boxes,
+              int box,
+              Surroundings& around,
+              std::vector<int>& out) const;
+
+  // Gives, for box `box`, ascending indices of at least the boxes that
+  // gather() gives, each once.
   using Candidates = std::function<void(int box, std::vector<int>& out)>;
 
   // Adds the contributions of the net whose boxes are `target` (indices
@@ -233,6 +248,29 @@ class Evaluator
                 EvalCounts* counts = nullptr) const;
 
  private:
+  // gather() on the box's own layer, for its estimate along `axis`.
+  void gatherOwnLayer(const std::vector<EvalBox>& boxes,
+                      const EvalBox& box,
+                      int axis,
+                      Surroundings& around,
+                      std::vector<int>& out) const;
+  // What the estimate of `box` reads around the low or high end along
+  // `axis` of `neighbor`, a box beside it on its `high` or low side across
+  // the axis: within `bound`, the box's reach on the layer.
+  void gatherNeighborEnd(const odb::Rect& neighbor,
+                         bool at_lo,
+                         const EvalBox& box,
+                         int axis,
+                         bool high,
+                         const odb::Rect& bound,
+                         Surroundings& around,
+                         std::vector<int>& out) const;
+  // gather() on the other layers, for the box's estimate along `axis`.
+  void gatherOtherLayers(const EvalBox& box,
+                         int axis,
+                         Surroundings& around,
+                         std::vector<int>& out) const;
+
   const fsv::Stack& stack_;
   const Model& model_;
   const EvaluatorOptions options_;

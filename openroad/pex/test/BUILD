@@ -81,6 +81,7 @@ cc_test(
     deps = [
         "//openroad/odb/src/db",
         "//openroad/pex:index",
+        "//openroad/pex:surroundings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -134,6 +135,7 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/pex:evaluator",
         "//openroad/pex:extractor",
+        "//openroad/pex:index",
         "//openroad/pex:model",
         "//openroad/pex:network",
         "//openroad/tst:db_fixture",

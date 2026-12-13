@@ -2,12 +2,14 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <algorithm>
+#include <cstdint>
 #include <random>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
 #include "Index.h"
+#include "Surroundings.h"
 #include "gtest/gtest.h"
 #include "odb/geom.h"
 #include "odb/isotropy.h"
@@ -60,8 +62,8 @@ TEST(Index, QueriesEqualABruteForceScan)
 {
   std::mt19937 rng(7);
   const std::vector<IndexBox> boxes = randomBlock(rng);
-  const Index one(boxes, 3, 1);
-  const Index four(boxes, 3, 4);
+  const Index one(boxes, 3, 1, Index::Layout::kTracks);
+  const Index four(boxes, 3, 4, Index::Layout::kTrees);
   std::uniform_int_distribution<int> pos(-200, 6200);
   std::uniform_int_distribution<int> size(0, 800);
   for (int q = 0; q < 2000; q++) {
@@ -88,6 +90,172 @@ TEST(Index, QueriesEqualABruteForceScan)
     }
     ASSERT_EQ(layer, expected_layer) << "query " << q;
   }
+}
+
+int lo(const odb::Rect& r, const int axis)
+{
+  return axis == 0 ? r.xMin() : r.yMin();
+}
+
+int hi(const odb::Rect& r, const int axis)
+{
+  return axis == 0 ? r.xMax() : r.yMax();
+}
+
+// BesideQuery's answer by its definition, ascending.
+std::vector<int> besideByScan(const std::vector<IndexBox>& boxes,
+                              const int layer,
+                              const BesideQuery& q)
+{
+  struct Found
+  {
+    int64_t gap;
+    int id;
+    int lo;
+    int hi;
+  };
+  const int a = q.axis;
+  std::vector<Found> found;
+  for (int i = 0; std::cmp_less(i, boxes.size()); i++) {
+    const odb::Rect& r = boxes[i].rect;
+    const int64_t gap = q.high ? int64_t{lo(r, 1 - a)} - hi(q.rect, 1 - a)
+                               : int64_t{lo(q.rect, 1 - a)} - hi(r, 1 - a);
+    const int o0 = std::max(lo(q.rect, a), lo(r, a));
+    const int o1 = std::min(hi(q.rect, a), hi(r, a));
+    if (boxes[i].layer == layer && gap >= q.min_gap && gap <= q.reach && o1 > o0
+        && q.within.intersects(r)) {
+      found.push_back({.gap = gap, .id = i, .lo = o0, .hi = o1});
+    }
+  }
+  std::vector<int> out;
+  for (const Found& n : found) {
+    const bool covered = std::ranges::any_of(found, [&](const Found& m) {
+      return std::pair{m.gap, m.id} < std::pair{n.gap, n.id} && m.lo <= n.lo
+             && m.hi >= n.hi;
+    });
+    if (!covered) {
+      out.push_back(n.id);
+    }
+  }
+  return out;
+}
+
+// PastQuery's answer by its definition, ascending.
+std::vector<int> pastByScan(const std::vector<IndexBox>& boxes,
+                            const int layer,
+                            const PastQuery& q)
+{
+  const int a = q.axis;
+  std::vector<std::pair<int64_t, int>> found;  // gap, id
+  for (int i = 0; std::cmp_less(i, boxes.size()); i++) {
+    const odb::Rect& r = boxes[i].rect;
+    const int64_t gap = q.high ? int64_t{lo(r, a)} - hi(q.rect, a)
+                               : int64_t{lo(q.rect, a)} - hi(r, a);
+    const int overlap = std::min(hi(q.rect, 1 - a), hi(r, 1 - a))
+                        - std::max(lo(q.rect, 1 - a), lo(r, 1 - a));
+    if (boxes[i].layer == layer && gap >= 0 && gap <= q.reach
+        && overlap >= q.overlap) {
+      found.emplace_back(gap, i);
+    }
+  }
+  std::vector<int> out;
+  if (!found.empty()) {
+    const int64_t nearest = std::ranges::min(found).first;
+    for (const auto& [gap, id] : found) {
+      if (gap == nearest) {
+        out.push_back(id);
+      }
+    }
+  }
+  return out;
+}
+
+// The boxes beside a box and past its ends, around boxes of the block and
+// around arbitrary ones, along both axes of each layer, are those of the
+// queries' definitions however the layers are held.
+TEST(Index, BesideAndPastEqualABruteForceScan)
+{
+  std::mt19937 rng(11);
+  const std::vector<IndexBox> boxes = randomBlock(rng);
+  std::uniform_int_distribution<int> pick(0,
+                                          static_cast<int>(boxes.size()) - 1);
+  std::uniform_int_distribution<int> pos(-200, 6200);
+  std::uniform_int_distribution<int> size(1, 800);
+  std::uniform_int_distribution<int> reach(0, 700);
+  std::uniform_int_distribution<int> coin(0, 1);
+  std::uniform_real_distribution<double> share(0, 1.2);
+  for (const Index::Layout layout :
+       {Index::Layout::kTracks, Index::Layout::kTrees}) {
+    const Index index(boxes, 3, 2, layout);
+    Index::Scratch scratch;
+    for (int q = 0; q < 6000; q++) {
+      const int layer = q % 3;
+      odb::Rect rect = boxes[pick(rng)].rect;
+      if (q % 4 == 0) {
+        const int x = pos(rng);
+        const int y = pos(rng);
+        rect = odb::Rect(x, y, x + size(rng), y + size(rng));
+      }
+      const int axis = coin(rng);
+      const bool high = coin(rng) == 1;
+      odb::Rect within = rect;
+      within.bloat(reach(rng), within);
+      const BesideQuery beside{.rect = rect,
+                               .axis = axis,
+                               .high = high,
+                               .min_gap = coin(rng),
+                               .reach = reach(rng),
+                               .within = within};
+      std::vector<int> out;
+      index.beside(layer, beside, scratch, out);
+      std::ranges::sort(out);
+      ASSERT_EQ(out, besideByScan(boxes, layer, beside)) << "query " << q;
+      const PastQuery past{
+          .rect = rect,
+          .axis = axis,
+          .high = high,
+          .reach = reach(rng),
+          .overlap = share(rng) * (hi(rect, 1 - axis) - lo(rect, 1 - axis))};
+      out.clear();
+      index.past(layer, past, scratch, out);
+      std::ranges::sort(out);
+      const auto [first, last] = std::ranges::unique(out);
+      out.erase(first, last);
+      ASSERT_EQ(out, pastByScan(boxes, layer, past)) << "query " << q;
+    }
+  }
+}
+
+// A layer of wires is held by track, and one whose boxes would each lie in
+// many slots, or that has no wires, in a tree.
+TEST(Index, TracksWhereTheSlotsAreFew)
+{
+  std::vector<IndexBox> boxes;
+  for (int i = 0; i < 2000; i++) {
+    boxes.push_back(
+        {.layer = 0, .rect = odb::Rect(0, 40 * i, 500, 40 * i + 20)});
+    // Wires among shapes that span fifty of the wires' pitches.
+    boxes.push_back(
+        {.layer = 1, .rect = odb::Rect(0, 40 * i, 500, 40 * i + 20)});
+    boxes.push_back(
+        {.layer = 1, .rect = odb::Rect(600, 40 * i, 2600, 40 * i + 2000)});
+    boxes.push_back(
+        {.layer = 2,
+         .rect = odb::Rect(40 * i, 40 * i, 40 * i + 30, 40 * i + 30)});
+  }
+  const Index index(boxes, 4);
+  EXPECT_TRUE(index.tracked(0));
+  EXPECT_FALSE(index.tracked(1));
+  EXPECT_FALSE(index.tracked(2));
+  EXPECT_FALSE(index.tracked(3));  // empty
+  const Index trees(boxes, 4, 1, Index::Layout::kTrees);
+  EXPECT_FALSE(trees.tracked(0));
+  const Index tracks(boxes, 4, 1, Index::Layout::kTracks);
+  EXPECT_TRUE(tracks.tracked(1));
+  EXPECT_TRUE(tracks.tracked(2));
+  const odb::Rect all(-10, -10, 100000, 100000);
+  EXPECT_EQ(tracks.query(all).size(), boxes.size());
+  EXPECT_EQ(index.query(all).size(), boxes.size());
 }
 
 // An index with no boxes, or a layer with none, finds nothing.
