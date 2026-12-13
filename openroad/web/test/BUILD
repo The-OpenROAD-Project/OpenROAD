@@ -568,6 +568,7 @@ cc_test(
         "//openroad/utl",
         "//openroad/web",
         "@boost.asio",
+        "@boost.beast",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -582,6 +583,7 @@ cc_test(
     deps = [
         "//openroad/odb/src/db",
         "//openroad/tst:nangate45_fixture",
+        "//openroad/tst:physical_builder",
         "//openroad/web",
         "//openroad/web:color",
         "//openroad/web:core",
