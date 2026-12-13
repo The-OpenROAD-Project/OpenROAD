@@ -4,7 +4,6 @@
 [INFO RAM-0016] Selected inverter cell sky130_fd_sc_hd__clkinv_1
 [INFO RAM-0016] Selected tristate cell sky130_fd_sc_hd__ebufn_1
 [INFO RAM-0016] Selected and2 cell sky130_fd_sc_hd__and2_0
-[INFO RAM-0016] Selected and3 cell sky130_fd_sc_hd__and3_1
 [INFO RAM-0016] Selected clock gate cell sky130_fd_sc_hd__dlclkp_1
 [INFO RAM-0016] Selected buffer cell sky130_fd_sc_hd__buf_1
 [INFO RAM-0016] Selected latch cell sky130_fd_sc_hd__dlxtn_1

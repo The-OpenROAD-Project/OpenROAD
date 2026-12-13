@@ -24,7 +24,6 @@
 [INFO RAM-0016] Selected inverter cell INV_X1
 [INFO RAM-0016] Selected tristate cell TBUF_X1
 [INFO RAM-0016] Selected and2 cell AND2_X1
-[INFO RAM-0016] Selected and3 cell AND3_X1
 [INFO RAM-0016] Selected clock gate cell CLKGATE_X1
 [INFO RAM-0016] Selected buffer cell BUF_X1
 [INFO RAM-0016] Selected aoi22 cell AOI22_X1
