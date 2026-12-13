@@ -924,6 +924,13 @@ std::unique_ptr<Layout> RamGen::generateTapColumn(const int num_rows,
   return tapcell_layout;
 }
 
+// The number of groups a predecode stage of width address bits splits into,
+// which is the input count of its ANDs.
+static int predecodeGroups(const int width, const int max_inputs)
+{
+  return std::clamp((width + 1) / 2, 2, max_inputs);
+}
+
 // Builds one-hot nets for values 0..count-1 of address bits [lo, lo+width).
 // The bits are split into groups that are decoded recursively (predecoders),
 // then each output ANDs together one line from every group.
@@ -942,10 +949,15 @@ vector<dbNet*> RamGen::buildDecoder(const std::string& prefix,
     return lines;
   }
 
+  // the widest AND that findMasters found a cell for
+  int max_inputs = 2;
+  if (and3_cell_) {
+    max_inputs = and4_cell_ ? 4 : 3;
+  }
+
   // the final stage is always AND2, best for area
   const bool is_final = !out_nets.empty();
-  const int num_groups
-      = is_final ? 2 : std::clamp((width + 1) / 2, 2, max_and_inputs_);
+  const int num_groups = is_final ? 2 : predecodeGroups(width, max_inputs);
 
   vector<vector<dbNet*>> group_lines;
   vector<unsigned> group_shift;
@@ -1834,7 +1846,7 @@ void RamGen::findResetPins()
   }
 }
 
-void RamGen::findMasters()
+void RamGen::findMasters(const int decoder_and_inputs)
 {
   inv_cell_ = findMaster(
       [](sta::LibertyPort* port) { return port->libertyCell()->isInverter(); },
@@ -1886,14 +1898,23 @@ void RamGen::findMasters()
 
   static_assert(max_and_inputs_ >= 2 && max_and_inputs_ <= 4,
                 "The decoder supports AND gates with 2 to 4 inputs");
-  // wider ANDs are only needed when the decoder is allowed to use them
-  if (max_and_inputs_ >= 3) {
-    and3_cell_ = findMaster(is_and(3), "and3", /*required=*/true, and3_cell_);
-    and3_ports_ = buildPortMap(and3_cell_);
+  // wider ANDs are looked up only when the decoder uses them; without
+  // one the predecoders fall back to narrower ANDs
+  if (decoder_and_inputs >= 3) {
+    and3_cell_ = findMaster(is_and(3), "and3", /*required=*/false, and3_cell_);
+    if (and3_cell_) {
+      and3_ports_ = buildPortMap(and3_cell_);
+    }
+  } else {
+    and3_cell_ = nullptr;
   }
-  if (max_and_inputs_ >= 4) {
-    and4_cell_ = findMaster(is_and(4), "and4", /*required=*/true, and4_cell_);
-    and4_ports_ = buildPortMap(and4_cell_);
+  if (decoder_and_inputs >= 4 && and3_cell_) {
+    and4_cell_ = findMaster(is_and(4), "and4", /*required=*/false, and4_cell_);
+    if (and4_cell_) {
+      and4_ports_ = buildPortMap(and4_cell_);
+    }
+  } else {
+    and4_cell_ = nullptr;
   }
 
   if (!use_latch_) {
@@ -2869,7 +2890,12 @@ void RamGen::generate(const int mask_size,
     storage_cell_ = nullptr;
   }
 
-  findMasters();
+  // the widest AND the row decoder's predecoders use: its widest stage is
+  // the larger half of the row bits (the word decoder uses AND2s only)
+  const int decoder_and_inputs
+      = banked_ ? 2
+                : predecodeGroups((num_row_bits + 1) / 2, max_and_inputs_);
+  findMasters(decoder_and_inputs);
 
   // -register_read_address 1: a plain positive-edge flop for the read addresses
   if (register_read_address_ > 0) {

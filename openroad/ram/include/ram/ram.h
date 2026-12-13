@@ -161,7 +161,9 @@ class RamGen
   void reportPower(double clock_period, int word_size);
 
  private:
-  void findMasters();
+  // decoder_and_inputs: the widest AND the decoder uses; AND3 and AND4 cells
+  // are looked up only when it needs them
+  void findMasters(int decoder_and_inputs);
   // `inverted`, if given, is set when a flop's only data output is its
   // inverted one (QN), which then stands as DataOut.
   std::map<PortRole, std::string> buildPortMap(odb::dbMaster*,
