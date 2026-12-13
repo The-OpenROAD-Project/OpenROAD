@@ -1305,7 +1305,7 @@ void dbNetwork::ensureUnfoldedMapsFresh() const
   // first thread to see stale maps rebuilds them; the others wait on the lock
   // and then find the maps fresh. The count is stored after the maps, so a
   // thread that passes the check above sees the rebuilt maps.
-  std::lock_guard<std::mutex> lock(unfolded_mutex_);
+  std::scoped_lock lock(unfolded_mutex_);
   if (unfolded_built_ && net_count == unfolded_cache_net_count_) {
     return;
   }
