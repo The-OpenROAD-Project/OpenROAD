@@ -246,7 +246,11 @@ class FlexGridGraph
     return layerRouteDirections_[in];
   }
   int getLayerCount() { return zCoords_.size(); }
-  bool hasEdge(frMIdx x, frMIdx y, frMIdx z, frDirEnum dir) const
+  // Inlined into the maze search, where it is on the hottest path.
+  [[gnu::always_inline]] bool hasEdge(frMIdx x,
+                                      frMIdx y,
+                                      frMIdx z,
+                                      frDirEnum dir) const
   {
     correct(x, y, z, dir);
     if (isValid(x, y, z)) {
@@ -472,7 +476,12 @@ class FlexGridGraph
       sol = false;
     } else {
       correct(x, y, z, dir);
-      if (isValid(x, y, z, dir)) {
+      if (isValid(x, y, z, dir) && marking_lines_) {
+        markLineStored(x, y, z);
+        reverse(x, y, z, dir);
+        markLineStored(x, y, z);
+        sol = true;
+      } else if (isValid(x, y, z, dir)) {
         Node& node = nodes_[getIdx(x, y, z)];
         switch (dir) {
           case frDirEnum::E:
@@ -859,14 +868,23 @@ class FlexGridGraph
   }
   void setGridCostE(frMIdx x, frMIdx y, frMIdx z)
   {
+    if (marking_lines_) {
+      return;
+    }
     nodes_[getIdx(x, y, z)].hasGridCostEast = true;
   }
   void setGridCostN(frMIdx x, frMIdx y, frMIdx z)
   {
+    if (marking_lines_) {
+      return;
+    }
     nodes_[getIdx(x, y, z)].hasGridCostNorth = true;
   }
   void setGridCostU(frMIdx x, frMIdx y, frMIdx z)
   {
+    if (marking_lines_) {
+      return;
+    }
     nodes_[getIdx(x, y, z)].hasGridCostUp = true;
   }
   // unsafe access, no idx check
@@ -1094,6 +1112,12 @@ class FlexGridGraph
   {
     nodes_.clear();
     nodes_.shrink_to_fit();
+    line_base_.clear();
+    line_base_.shrink_to_fit();
+    line_start_.clear();
+    line_start_.shrink_to_fit();
+    prevDirs_.clear();
+    prevDirs_.shrink_to_fit();
     srcs_.clear();
     srcs_.shrink_to_fit();
     dsts_.clear();
@@ -1221,6 +1245,16 @@ class FlexGridGraph
   // The coordinate vectors span the ext box, so maze indices outside this range
   // name a location that has no node.
   frVector<Node> nodes_;
+  // The nodes of a layer lie on lines along its preferred direction: rows on a
+  // horizontal layer and columns on a vertical one. Only lines that have an
+  // edge store state. line_start_[line_base_[z] + line] is the index of the
+  // line's first node. Every unstored line shares the spare line at
+  // spare_line_start_, whose state is never read for a node with an edge.
+  std::vector<frMIdx> line_base_;
+  std::vector<frMIdx> line_start_;
+  frMIdx spare_line_start_ = 0;
+  // While true, addEdge only records the lines its edge touches.
+  bool marking_lines_ = false;
   std::vector<bool> prevDirs_;
   std::vector<bool> srcs_;
   std::vector<bool> dsts_;
@@ -1298,20 +1332,19 @@ class FlexGridGraph
 
   // internal getters
   // unsafe access, the node must exist (see isValid)
+  // Nodes on lines without stored state share the nodes of the spare line.
   frMIdx getIdx(frMIdx xIdx, frMIdx yIdx, frMIdx zIdx) const
   {
-    const frMIdx xSize = node_x_hi_ - node_x_lo_ + 1;
-    const frMIdx ySize = node_y_hi_ - node_y_lo_ + 1;
     const frMIdx x = xIdx - node_x_lo_;
     const frMIdx y = yIdx - node_y_lo_;
-
-    const frMIdx zDirModifier
-        = (getZDir(zIdx) == odb::dbTechLayerDir::HORIZONTAL) ? (x + y * xSize)
-                                                             : (y + x * ySize);
-    const frMIdx partialCoordinates = zIdx * xSize * ySize;
-
-    return zDirModifier + partialCoordinates;
+    const bool horz = getZDir(zIdx) == odb::dbTechLayerDir::HORIZONTAL;
+    return line_start_[line_base_[zIdx] + (horz ? y : x)] + (horz ? x : y);
   }
+  // Records that the line through (x, y, z) along the layer's preferred
+  // direction needs stored state.
+  void markLineStored(frMIdx x, frMIdx y, frMIdx z);
+  // Sets line_base_ and clears line_start_ for the current node range.
+  void initLineTables();
   // Narrows an x and y index range to the nodes that have state. Returns false
   // when none are left.
   bool clipToNodes(frMIdx& x1, frMIdx& y1, frMIdx& x2, frMIdx& y2) const;
@@ -1420,8 +1453,28 @@ class FlexGridGraph
   void initGrids(const frLayerCoordTrackPatternMap& xMap,
                  const frLayerCoordTrackPatternMap& yMap,
                  const frLayerDirMap& zMap,
+                 const odb::Rect& routeBBox);
+  // Finds the lines that can have an edge, then allocates the per-node arrays
+  // for those lines.
+  void initNodes(const frDesign* design,
+                 const frLayerCoordTrackPatternMap& xMap,
+                 const frLayerCoordTrackPatternMap& yMap,
+                 const frLayerDirMap& zMap,
                  const odb::Rect& routeBBox,
+                 bool initDR,
                  bool followGuide);
+  // Marks every line that initEdges can give an edge, other than the edges
+  // of special access points.
+  void markStoredLines(const frLayerCoordTrackPatternMap& xMap,
+                       const frLayerCoordTrackPatternMap& yMap,
+                       const frLayerDirMap& zMap);
+  // Adds via edges over each special access point, and jogs to nearby tracks
+  // where a layer has no track at the point.
+  void initSpecialAccessEdges(const frDesign* design,
+                              frLayerCoordTrackPatternMap& xMap,
+                              frLayerCoordTrackPatternMap& yMap,
+                              const odb::Rect& bbox,
+                              bool initDR);
   void initEdges(const frDesign* design,
                  frLayerCoordTrackPatternMap& xMap,
                  frLayerCoordTrackPatternMap& yMap,
