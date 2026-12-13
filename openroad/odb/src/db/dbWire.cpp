@@ -384,7 +384,7 @@ uint32_t dbWire::count() const
       cnt++;
     }
   }
-  return cnt - 2;
+  return cnt >= 2 ? cnt - 2 : 0;
 }
 
 //

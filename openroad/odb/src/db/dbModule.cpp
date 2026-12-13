@@ -125,7 +125,6 @@ void _dbModule::collectMemInfo(MemInfo& info) const
 
   // User Code Begin collectMemInfo
   info.children["name"].add(name_);
-  info.children["_dbinst_hash"].add(dbinst_hash_);
   info.children["_modinst_hash"].add(modinst_hash_);
   info.children["_modbterm_hash"].add(modbterm_hash_);
   info.children["_modnet_hash"].add(modnet_hash_);
@@ -248,7 +247,6 @@ void dbModule::addInst(dbInst* inst)
   }
 
   _inst->module_ = module->getOID();
-  module->dbinst_hash_[inst->getName()] = dbId<_dbInst>(_inst->getOID());
 
   if (module->insts_ == 0) {
     _inst->module_next_ = 0;
@@ -287,7 +285,6 @@ void _dbModule::removeInst(dbInst* inst, bool notify)
   }
 
   _dbBlock* block = static_cast<_dbBlock*>(getOwner());
-  module->dbinst_hash_.erase(inst->getName());
 
   if (module->insts_ == id) {
     module->insts_ = _inst->module_next_;
@@ -527,11 +524,10 @@ dbModInst* dbModule::findModInst(const char* name) const
 dbInst* dbModule::findDbInst(const char* name) const
 {
   const _dbModule* obj = impl(this);
-  const _dbBlock* par = static_cast<const _dbBlock*>(obj->getOwner());
-  auto it = obj->dbinst_hash_.find(name);
-  if (it != obj->dbinst_hash_.end()) {
-    auto db_id = (*it).second;
-    return pub(par->inst_tbl_->getPtr(db_id));
+  _dbBlock* par = static_cast<_dbBlock*>(obj->getOwner());
+  _dbInst* inst = par->inst_hash_.find(name);
+  if (inst != nullptr && inst->module_ == obj->getOID()) {
+    return pub(inst);
   }
   return nullptr;
 }

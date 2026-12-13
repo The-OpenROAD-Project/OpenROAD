@@ -432,6 +432,8 @@ class Rebuffer : public sta::dbStaState
     // reads.
     const Rebuffer* planner{nullptr};
     bool area_recovery_failed{false};
+    bool import_failed{false};
+    std::vector<const sta::Pin*> inner_import_failed_pins{};
   };
   // Claims drivers from jobs via next_job and computes buffer/sizing plans
   // without mutating ODB or STA.  Stored slacks at or below `critical_limit`
@@ -479,8 +481,12 @@ class Rebuffer : public sta::dbStaState
                          int wire_layer,
                          int level = -1);
 
-  BufferedNetPtr importBufferTree(const sta::Pin* drvr_pin,
-                                  const sta::Scene* corner);
+  BufferedNetPtr importBufferTree(
+      const sta::Pin* drvr_pin,
+      const sta::Scene* corner,
+      std::vector<const sta::Pin*>* failed_inner_pins = nullptr);
+  // Reports a failed bnet import (RSZ 2002 for inner buffers, else RSZ 2001).
+  void reportBnetFailure(const sta::Pin* pin, bool inner);
   BufferedNetPtr cloneBufferedNetTree(const BufferedNetPtr& tree);
   // Appends the stages from the root to every load of tree.
   void buildLoadPaths(const BufferedNetPtr& tree,

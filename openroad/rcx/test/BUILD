@@ -10,6 +10,7 @@ package(features = ["layering_check"])
 
 COMPULSORY_TESTS = [
     "45_gcd",
+    "diff_spef",
     "dup_pattern_names",
     "ext_pattern",
     "gcd",
@@ -95,6 +96,10 @@ filegroup(
                 test_name + ".*",
             ],
         ) + {
+            "diff_spef": [
+                "net_name_consistency.def",
+                "net_name_consistency.v",
+            ],
             "ext_pattern": ["generate_pattern.defok"],
             "gcd": ["ext_pattern.rules"],
             "no_merging": [

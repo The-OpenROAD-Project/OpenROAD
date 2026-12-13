@@ -95,6 +95,7 @@ COMPULSORY_TESTS = [
     "simple09",
     "simple10",
     "edge_spacing",
+    "edge_spacing_cellrow",
     "aes-opt",
     "blockage1-opt",
     "gcd-opt",
@@ -114,6 +115,7 @@ PASSFAIL_TESTS = [
     "pdn_via_cut",
     "pdn_via_euclidean",
     "pdn_via_mirror",
+    "site_without_rows",
     "window_supply_fence",
     "window_supply_fence_full",
     "window_supply_mixed_rows",
@@ -219,6 +221,10 @@ filegroup(
             "edge_spacing-opt": [
                 "edge_spacing.lef",
                 "multi_height_rows.def",
+                "Nangate45/fake_macros.lef",
+            ],
+            "edge_spacing_cellrow": [
+                "edge_spacing.lef",
                 "Nangate45/fake_macros.lef",
             ],
             "fillers1": [

@@ -38,7 +38,7 @@ void dbOStream::popScope()
       std::ranges::transform(
           scopes_,
           std::ostream_iterator<std::string>(scope_name, "/"),
-          [](const Scope& scope) { return scope.name; });
+          [](const Scope& scope) -> const std::string& { return scope.name; });
 
       logger->report("{:8.1f} MB in {}", size / 1048576.0, scope_name.str());
     }

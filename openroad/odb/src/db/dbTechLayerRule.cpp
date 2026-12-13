@@ -34,6 +34,7 @@ _dbTechLayerRule::_dbTechLayerRule(_dbDatabase*, const _dbTechLayerRule& r)
 
 _dbTechLayerRule::_dbTechLayerRule(_dbDatabase*)
 {
+  flags_.block_rule = 0;
   flags_.spare_bits = 0;
   width_ = 0;
   spacing_ = 0;

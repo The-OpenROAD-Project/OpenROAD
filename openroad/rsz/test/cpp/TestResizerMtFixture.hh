@@ -25,6 +25,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <unordered_set>
@@ -161,7 +162,7 @@ class ResizerTestPeer
     policy.batch_candidates_ = moves;
     const SetupParallelEvalPolicy::SalvagePlan plan = policy.planSalvage(
         policy.checkpoint_wns_, policy.checkpoint_wns_ + wns_gain);
-    return {plan.bank_split, plan.reverts};
+    return {plan.revert_event == "batch_salvage_bank_split", plan.reverts};
   }
   // Rebuilds the moves as SizeUpMt and VtSwapMt: a one-VT library leaves the
   // VT swap out, and with it the endpoints' own cells.

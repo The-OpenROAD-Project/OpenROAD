@@ -690,12 +690,11 @@ class extMeasureRC : public extMeasure
                        uint32_t dir,
                        Array1D<Wire*>** firstWireTable);
   int PrintAllGrids(uint32_t dir, FILE* fp, uint32_t mode);
+  // Prints all grids to the file OpenPrintFile(dir, name) and closes it.
+  void PrintAllGridsToFile(uint32_t dir, const char* name, uint32_t mode);
 
   // dkf 10042023
   void PrintDiagwires(FILE* fp, Wire* w, uint32_t level);
-  int CouplingFlow_new(uint32_t dir,
-                       uint32_t couplingDist,
-                       uint32_t diag_met_limit);
 
   // dkf 10052023
   void Print(FILE* fp, Array1D<extSegment*>* segTable, uint32_t d, bool lookUp);

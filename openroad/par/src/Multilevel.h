@@ -83,7 +83,7 @@ class MultilevelPartitioner
 
   // Refine the solutions in top_solutions in parallel with multi-threading
   // the top_solutions and best_solution_id will be updated during this process
-  void RefinePartition(CoarseGraphPtrs hierarchy,
+  void RefinePartition(const CoarseGraphPtrs& hierarchy,
                        const Matrix<float>& upper_block_balance,
                        const Matrix<float>& lower_block_balance,
                        Matrix<int>& top_solutions,

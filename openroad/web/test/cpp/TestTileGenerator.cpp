@@ -2394,6 +2394,39 @@ TEST_F(TileGeneratorTest, RenderOverlayPngIsEmptyWithNoShapes)
   EXPECT_TRUE(tile_gen_->renderOverlayPng(/*width_px=*/512, {}, {}).empty());
 }
 
+// A design far taller than wide keeps to the 16384 px ceiling of save_image,
+// scaled down rather than cut off.
+TEST_F(TileGeneratorTest, RenderOverlayPngOfATallDesignIsCapped)
+{
+  block_->setDieArea(odb::Rect(0, 0, 2000, 2000000));
+  makeTileGen();
+
+  // A rect over the bottom tenth only: cutting the image would drop it.
+  const odb::Rect bounds = tile_gen_->getBounds();
+  ASSERT_GT(bounds.dx(), 0);
+  const std::vector<ColoredRect> rects
+      = {ColoredRect{.rect = odb::Rect(bounds.xMin(),
+                                       bounds.yMin(),
+                                       bounds.xMax(),
+                                       bounds.yMin() + bounds.dy() / 10),
+                     .color = Color{.r = 255, .g = 255, .b = 0, .a = 255},
+                     .layer = "",
+                     .filled = true}};
+  // Wide enough that the height comes out 1.5 times the ceiling.
+  const int width_px
+      = static_cast<int>(1.5 * 16384 * bounds.dx() / bounds.dy());
+  const auto png = tile_gen_->renderOverlayPng(width_px, rects, {});
+  ASSERT_FALSE(png.empty());
+  unsigned w = 0, h = 0;
+  const auto pixels = decodePng(png, w, h);
+  ASSERT_GE(w, 1u);
+  EXPECT_LE(h, 16384u);
+  ASSERT_GE(h, 3u);
+  const size_t i = 4UL * ((h - 1 - std::max(2u, h / 50)) * w + w / 2);
+  EXPECT_TRUE(pixels[i] > 200 && pixels[i + 1] > 200 && pixels[i + 2] < 100)
+      << "the bottom of the design is missing from the overlay";
+}
+
 // Regression: getPinLocation falls back to the die origin for a null terminal,
 // so an unrouted net with an unresolved end used to draw a flight line from the
 // pin off to the corner of the die.  The stage highlight passes no sink at all.

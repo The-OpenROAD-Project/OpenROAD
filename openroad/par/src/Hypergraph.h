@@ -15,6 +15,7 @@
 #pragma once
 #include <memory>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include "Utilities.h"
@@ -149,7 +150,7 @@ class Hypergraph
 
   void SetHyperedgeTimingCost(std::vector<float>&& costs)
   {
-    hyperedge_timing_cost_ = costs;
+    hyperedge_timing_cost_ = std::move(costs);
   }
 
   void ResetVertexCAttr();

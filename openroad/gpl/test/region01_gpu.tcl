@@ -7,7 +7,7 @@
 # placement. With per-region RegionDensityField the GPU result must track the
 # CPU result.
 #
-# This is the same dual-domain design as region01 but run on the GPU path
+# This is a dual-domain design (region01-*) run on the GPU path
 # (ENABLE_GPU=1). The golden integration tests force ENABLE_GPU=0; this test is
 # registered only on ENABLE_GPU builds and left on the GPU path, then checks
 # the total HPWL against the CPU reference within a tolerance (the GPU Poisson
