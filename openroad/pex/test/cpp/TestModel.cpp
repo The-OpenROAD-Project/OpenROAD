@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 #include "Model.h"
 #include "gtest/gtest.h"
@@ -197,6 +198,26 @@ TEST(Model, CrossingShareWithNeighbors)
   EXPECT_DOUBLE_EQ(model.crossing(key, 1, 0.5, 0.5).total, 0.8);
   EXPECT_DOUBLE_EQ(model.crossingKept(key, 0.5, 0.4, 0.4).total, 0.3);
   EXPECT_DOUBLE_EQ(model.crossingOneSided(key, 0.5, 0.1, 0.4).total, 0.5);
+  // The spacings placed on the table's columns once give the same kept
+  // amounts at every distance.
+  const CrossingTable& table = *model.crossing(key);
+  for (const auto& [left, right] : {std::pair{0.1, 0.1},
+                                    std::pair{0.1, 0.4},
+                                    std::pair{0.2, -1.0},
+                                    std::pair{-1.0, -1.0},
+                                    std::pair{0.3, 0.7}}) {
+    const CrossingSides sides = Model::crossingSides(table, left, right);
+    EXPECT_EQ(sides.same, left == right);
+    for (const double d : {-1.0, 0.0, 0.3, 1.0, 2.5}) {
+      const CrossingShare at = Model::crossingKept(table, d, sides);
+      const CrossingShare direct = Model::crossingKept(table, d, left, right);
+      EXPECT_EQ(at.total, direct.total);
+      EXPECT_EQ(at.cross, direct.cross);
+    }
+  }
+  EXPECT_DOUBLE_EQ(
+      Model::crossingKept(table, 1, Model::crossingSides(table, 0.1, -1)).total,
+      0.6);
 }
 
 // A table whose kept amount dips between gaps (noise at a saturated gap)

@@ -223,11 +223,14 @@ class Evaluator
   // a box of `boxes` on a conductor layer, from the answers of `around`
   // about them; ascending, each once, all within its reach() rectangles.
   // On its own layer: those touching it; those facing its ends; on each
-  // side the nearest neighbors (BesideQuery); and around each of those,
-  // within the box's reach, those touching it, facing its ends, and nearest
-  // beyond it beside each end. On any other layer: those over the box,
-  // those beside it within the diagonal reach, and the nearest over its
-  // line past each end (PastQuery). A square has these along both axes.
+  // side the nearest neighbors (BesideQuery); and at each end of those
+  // that the estimate reads (one within the box's span, or the end on the
+  // side of a box's end of the nearest neighbor running past that), within
+  // the box's reach, those touching the neighbor there, facing the end,
+  // and nearest beyond it beside the end. On any other layer: those over
+  // the box, those beside it within the diagonal reach, and the nearest
+  // over its line past each end (PastQuery). A square has these along both
+  // axes.
   void gather(const std::vector<EvalBox>& boxes,
               int box,
               Surroundings& around,

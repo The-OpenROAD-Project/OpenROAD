@@ -273,91 +273,40 @@ double keptBeside(const double length, const double distance)
   return length > 0 ? -std::expm1(-std::max(0.0, distance) / (2 * length)) : 1;
 }
 
-// The share of a layer's crossings over a piece [x0, x1] that no run
-// covers: from the nearest run before and after, through the one-sided
-// shares integrated over the piece, each as much as the run reaches past
-// the wire's sides keeps (Model::crossingReach).
-// The crossing table is `table`, one of `layer`'s (LayerTables::crossing),
-// at the piece's neighbor spacings `left` and `right` in µm (negative:
-// none); the reach is that of `layer`'s table with no plane opposite.
-// Positions are in database units, `dbu` per µm.
-Cover partialCover(const LayerTables& tables,
-                   const int layer,
-                   const CrossingTable* table,
-                   const std::vector<Run>& runs,
-                   const int x0,
-                   const int x1,
-                   const double left,
-                   const double right,
-                   const double dbu)
+// A crossing table's kept amount `d` database units from a run's edge at
+// neighbor spacings `left` and `right`.
+struct KeptAt
 {
-  Cover cover;
-  cover.layer = layer;
-  if (table == nullptr) {
-    return cover;
-  }
-  const Run* before = nullptr;
-  const Run* after = nullptr;
-  for (const Run& r : runs) {
-    if (r.a1 <= x0 && (before == nullptr || r.a1 > before->a1)) {
-      before = &r;
-    }
-    if (r.a0 >= x1 && (after == nullptr || r.a0 < after->a0)) {
-      after = &r;
-    }
-  }
-  const double len = (x1 - x0) / dbu;
-  double total = 0;
-  double cross = 0;
-  // The one-sided share integrated from a crossing's edge over [near, far]
-  // (both at least 0), as much as the crossing's reach keeps.
-  auto add = [&](const Run& r, const int64_t near, const int64_t far) {
-    const CrossingShare k0
-        = Model::crossingKept(*table, near / dbu, left, right);
-    const CrossingShare k1
-        = Model::crossingKept(*table, far / dbu, left, right);
-    const CrossingTable& plain = tables.crossingTable(layer);
-    // The reach's kept amounts are the plain table's, found above for it.
-    const CrossingShare f = table == &plain
-                                ? Model::crossingReachKept(plain,
-                                                           near / dbu,
-                                                           far / dbu,
-                                                           r.past_lo / dbu,
-                                                           r.past_hi / dbu,
-                                                           k0,
-                                                           k1)
-                                : Model::crossingReach(plain,
-                                                       plain,
-                                                       near / dbu,
-                                                       far / dbu,
-                                                       r.past_lo / dbu,
-                                                       r.past_hi / dbu,
-                                                       left,
-                                                       right);
-    const double c = f.cross * (k1.cross - k0.cross);
-    total += f.total * (k1.total - k0.total);
-    cross += c;
-    cover.nets[r.box] += c;
-  };
-  if (before != nullptr) {
-    add(*before, x0 - before->a1, x1 - before->a1);
-  }
-  if (after != nullptr) {
-    add(*after, after->a0 - x1, after->a0 - x0);
-  }
-  cover.share = total / (2 * len);
-  cover.cross = cross / (2 * len);
-  double sum = 0;
-  for (const auto& [net, wt] : cover.nets) {
-    sum += wt;
-  }
-  if (sum > 0) {
-    for (auto& [net, wt] : cover.nets) {
-      wt /= sum;
-    }
-  }
-  return cover;
-}
+  const CrossingTable* table = nullptr;
+  int64_t d = 0;
+  double left = 0;
+  double right = 0;
+  CrossingShare kept;
+};
+
+// A diagonal table's value at the arguments of a lookup.
+struct DiagonalAt
+{
+  const DiagonalTable* table = nullptr;
+  double width = 0;
+  double gap = 0;
+  double spacing = 0;
+  double far = 0;
+  DiagonalCap cap;
+};
+
+// The nearest of a layer's runs before a piece and after it (indices into
+// the runs, -1 for none), and what each one's reach past the wire's sides
+// keeps of its part over the piece once that is known: the same for
+// every crossing table of the layer.
+struct Flanks
+{
+  bool found = false;
+  int before = -1;
+  int after = -1;
+  std::optional<CrossingShare> reach_before;
+  std::optional<CrossingShare> reach_after;
+};
 
 // Two partial covers of one layer mixed, `b` by t: the shares, and the
 // boxes by their part of the coupling.
@@ -593,22 +542,41 @@ class Wire
                 double sr,
                 const Cover* other = nullptr) const;
 
+  // The share of a layer's crossings over a piece [x0, x1] that no run
+  // covers: from the nearest run before and after, through the one-sided
+  // shares integrated over the piece, each as much as the run reaches past
+  // the wire's sides keeps (Model::crossingReach).
+  // The crossing table is `table`, one of `layer`'s (LayerTables::crossing),
+  // at the piece's neighbor spacings `left` and `right` in µm (negative:
+  // none); the reach is that of `layer`'s table with no plane opposite.
+  // `flanks` is the piece's on the layer, filled in as found.
+  Cover partialCover(int layer,
+                     const CrossingTable* table,
+                     const std::vector<Run>& runs,
+                     int x0,
+                     int x1,
+                     double left,
+                     double right,
+                     Flanks& flanks) const;
+
   // What a layer's runs `runs` give the span [x0, x1] with neighbor
   // spacings `sl` and `sr`: the run covering all of it (an index into
   // runs, or -1), else the partial cover of its crossings with no plane
-  // opposite. Kept for the last span and spacings asked about.
+  // opposite, and the runs that gives it, for the layer's other crossing
+  // tables. Kept for the last span and spacings asked about.
   struct Scan
   {
     bool done = false;
     int full = -1;
     Cover plain;
+    Flanks flanks;
   };
-  const Scan& scanOn(int layer,
-                     const std::vector<Run>& runs,
-                     int x0,
-                     int x1,
-                     double sl,
-                     double sr) const;
+  Scan& scanOn(int layer,
+               const std::vector<Run>& runs,
+               int x0,
+               int x1,
+               double sl,
+               double sr) const;
 
   // The cover of a run of `layer` over the whole span, which depends only
   // on the run (its index `k` in runs_): its reach joined with the layer's
@@ -632,6 +600,8 @@ class Wire
   LateralCap lateralCap(const LayerTables::Lateral& l,
                         double sl,
                         double sr) const;
+  // Where the gaps sl and sr fall on a crossing table's columns.
+  CrossingSides sidesOn(const CrossingTable& table, double sl, double sr) const;
   PieceCaps pieceCaps(const Cover& below,
                       const Cover& above,
                       double sl,
@@ -672,14 +642,23 @@ class Wire
                                       int x1,
                                       bool right_side) const;
 
-  // The diagonal table with the parallel wire on layer k, the table with a
-  // plane on the `opposite` cover blending in by its share.
+  // The diagonal table with the parallel wire on layer k on the wire's
+  // right or left, the table with a plane on the `opposite` cover blending
+  // in by its share.
   DiagonalCap diagonalCap(int k,
+                          bool right_side,
                           double width,
                           double gap,
                           double spacing,
                           double far,
                           const Cover& opposite) const;
+  // Model::diagonal, or `last` when it is the same lookup.
+  static const DiagonalCap& diagonalAt(DiagonalAt& last,
+                                       const DiagonalTable& table,
+                                       double width,
+                                       double gap,
+                                       double spacing,
+                                       double far);
 
   // A line end at x, unless something of the net on this layer touches
   // the end face (a wire continuing, or one meeting it at a corner); its
@@ -853,6 +832,23 @@ class Wire
     std::vector<std::pair<const LateralTable*, LateralCap>> caps;
   };
   mutable LateralLookups lateral_lookups_;
+  // The same for the crossing tables: where the last piece's gaps fall on
+  // each table's columns.
+  struct CrossingLookups
+  {
+    double sl = std::numeric_limits<double>::quiet_NaN();
+    double sr = std::numeric_limits<double>::quiet_NaN();
+    std::vector<std::pair<const CrossingTable*, CrossingSides>> sides;
+  };
+  mutable CrossingLookups crossing_lookups_;
+  // The kept amounts last found at a piece's edge toward the next piece,
+  // from the run before the piece and from the one after: by layer, for
+  // its table with no plane opposite and then for one with.
+  mutable std::vector<std::array<KeptAt, 2>> kept_at_;
+  // The last diagonal lookups, which most pieces repeat from the one
+  // before: by layer and side, for the layer's table with no plane
+  // opposite and then for one with.
+  mutable std::vector<DiagonalAt> diagonal_at_;
   // scanOn's span and gaps to the neighbors, with its scans by layer, and
   // fullCover's by layer and run.
   mutable std::tuple<int, int, double, double> scan_key_{0, 0, 0, 0};
@@ -1341,12 +1337,122 @@ std::pair<Cover, Cover> Wire::coversOn(const int x0, const int x1) const
           coverOn(false, x0, x1, sl, sr, &below)};
 }
 
-const Wire::Scan& Wire::scanOn(const int layer,
-                               const std::vector<Run>& runs,
-                               const int x0,
-                               const int x1,
-                               const double sl,
-                               const double sr) const
+Cover Wire::partialCover(const int layer,
+                         const CrossingTable* table,
+                         const std::vector<Run>& runs,
+                         const int x0,
+                         const int x1,
+                         const double left,
+                         const double right,
+                         Flanks& flanks) const
+{
+  Cover cover;
+  cover.layer = layer;
+  if (table == nullptr) {
+    return cover;
+  }
+  if (!flanks.found) {
+    flanks.found = true;
+    for (int k = 0; std::cmp_less(k, runs.size()); k++) {
+      const Run& r = runs[k];
+      if (r.a1 <= x0 && (flanks.before < 0 || r.a1 > runs[flanks.before].a1)) {
+        flanks.before = k;
+      }
+      if (r.a0 >= x1 && (flanks.after < 0 || r.a0 < runs[flanks.after].a0)) {
+        flanks.after = k;
+      }
+    }
+  }
+  const double len = (x1 - x0) / dbu_;
+  double total = 0;
+  double cross = 0;
+  const CrossingSides sides = sidesOn(*table, left, right);
+  const CrossingTable& plain = tables_.crossingTable(layer);
+  // The kept amount at the edge the piece shares with the next one is
+  // found once: at its far edge from a run before, its near edge from one
+  // after.
+  if (kept_at_.empty()) {
+    kept_at_.resize(2 * layers_.size());
+  }
+  std::array<KeptAt, 2>& edges
+      = kept_at_[(2 * layer) + (table == &plain ? 0 : 1)];
+  auto kept = [&](const int64_t d, KeptAt& edge, const bool shared) {
+    if (edge.table == table && edge.d == d && edge.left == left
+        && edge.right == right) {
+      return edge.kept;
+    }
+    const CrossingShare k = Model::crossingKept(*table, d / dbu_, sides);
+    if (shared) {
+      edge = {.table = table, .d = d, .left = left, .right = right, .kept = k};
+    }
+    return k;
+  };
+  // The one-sided share integrated from a crossing's edge over [near, far]
+  // (both at least 0), as much as the crossing's reach keeps.
+  auto add = [&](const Run& r,
+                 const int64_t near,
+                 const int64_t far,
+                 const bool before,
+                 std::optional<CrossingShare>& reach) {
+    KeptAt& edge = edges[before ? 0 : 1];
+    // The edge shared with the last piece first, before this piece's
+    // takes its place.
+    const CrossingShare last = kept(before ? near : far, edge, false);
+    const CrossingShare next = kept(before ? far : near, edge, true);
+    const CrossingShare& k0 = before ? last : next;
+    const CrossingShare& k1 = before ? next : last;
+    if (!reach.has_value()) {
+      // The reach's kept amounts are the plain table's, found above for it.
+      reach = table == &plain ? Model::crossingReachKept(plain,
+                                                         near / dbu_,
+                                                         far / dbu_,
+                                                         r.past_lo / dbu_,
+                                                         r.past_hi / dbu_,
+                                                         k0,
+                                                         k1)
+                              : Model::crossingReach(plain,
+                                                     plain,
+                                                     near / dbu_,
+                                                     far / dbu_,
+                                                     r.past_lo / dbu_,
+                                                     r.past_hi / dbu_,
+                                                     left,
+                                                     right);
+    }
+    const CrossingShare& f = reach.value();
+    const double c = f.cross * (k1.cross - k0.cross);
+    total += f.total * (k1.total - k0.total);
+    cross += c;
+    cover.nets[r.box] += c;
+  };
+  if (flanks.before >= 0) {
+    const Run& before = runs[flanks.before];
+    add(before, x0 - before.a1, x1 - before.a1, true, flanks.reach_before);
+  }
+  if (flanks.after >= 0) {
+    const Run& after = runs[flanks.after];
+    add(after, after.a0 - x1, after.a0 - x0, false, flanks.reach_after);
+  }
+  cover.share = total / (2 * len);
+  cover.cross = cross / (2 * len);
+  double sum = 0;
+  for (const auto& [net, wt] : cover.nets) {
+    sum += wt;
+  }
+  if (sum > 0) {
+    for (auto& [net, wt] : cover.nets) {
+      wt /= sum;
+    }
+  }
+  return cover;
+}
+
+Wire::Scan& Wire::scanOn(const int layer,
+                         const std::vector<Run>& runs,
+                         const int x0,
+                         const int x1,
+                         const double sl,
+                         const double sr) const
 {
   if (scan_key_ != std::tuple{x0, x1, sl, sr} || scans_.empty()) {
     scan_key_ = {x0, x1, sl, sr};
@@ -1364,7 +1470,7 @@ const Wire::Scan& Wire::scanOn(const int layer,
     }
   }
   scan.plain = partialCover(
-      tables_, layer, tables_.crossing(layer), runs, x0, x1, sl, sr, dbu_);
+      layer, tables_.crossing(layer), runs, x0, x1, sl, sr, scan.flanks);
   return scan;
 }
 
@@ -1424,7 +1530,7 @@ Cover Wire::coverOn(const bool below,
     if (it == runs_.end()) {
       continue;
     }
-    const Scan& scan = scanOn(l, it->second, x0, x1, sl, sr);
+    Scan& scan = scanOn(l, it->second, x0, x1, sl, sr);
     if (scan.full >= 0) {
       const Cover& full = fullCover(l, scan.full);
       if (best.share > 0) {
@@ -1441,8 +1547,8 @@ Cover Wire::coverOn(const bool below,
       const CrossingTable* planed = tables_.crossing(l, other->layer);
       if (planed != nullptr) {
         // The plain table's reach applies; see ModelBuilder.h.
-        const Cover with = partialCover(
-            tables_, l, planed, it->second, x0, x1, sl, sr, dbu_);
+        const Cover with
+            = partialCover(l, planed, it->second, x0, x1, sl, sr, scan.flanks);
         partial = blend(partial, with, std::clamp(other->share, 0.0, 1.0));
       }
     }
@@ -1531,6 +1637,25 @@ void Wire::addPiece(const int x0,
   }
   coupleNets(below.nets, Source::kCover, len * to_below);
   coupleNets(above.nets, Source::kCover, len * to_above);
+}
+
+CrossingSides Wire::sidesOn(const CrossingTable& table,
+                            const double sl,
+                            const double sr) const
+{
+  CrossingLookups& lookups = crossing_lookups_;
+  if (lookups.sl != sl || lookups.sr != sr) {
+    lookups.sl = sl;
+    lookups.sr = sr;
+    lookups.sides.clear();
+  }
+  for (const auto& [cached, sides] : lookups.sides) {
+    if (cached == &table) {
+      return sides;
+    }
+  }
+  return lookups.sides.emplace_back(&table, Model::crossingSides(table, sl, sr))
+      .second;
 }
 
 LateralCap Wire::lateralCap(const LayerTables::Lateral& l,
@@ -1650,8 +1775,13 @@ void Wire::addDiagonals(const int x0,
       const double width = (hi(boxes_[best], p_) - lo(boxes_[best], p_)) / dbu_;
       const double gap = best_gap / dbu_;
       const double far = right_side ? sl : sr;
-      DiagonalCap d = diagonalCap(
-          k, width, gap, spacing, far, k < shape_.layer ? above : below);
+      DiagonalCap d = diagonalCap(k,
+                                  right_side,
+                                  width,
+                                  gap,
+                                  spacing,
+                                  far,
+                                  k < shape_.layer ? above : below);
       d.coupling *= open;
       d.total_delta *= open;
       d.lateral_delta *= open;
@@ -1723,20 +1853,47 @@ std::pair<int, int> Wire::nearestParallel(const int k,
   return {best, best_gap};
 }
 
+const DiagonalCap& Wire::diagonalAt(DiagonalAt& last,
+                                    const DiagonalTable& table,
+                                    const double width,
+                                    const double gap,
+                                    const double spacing,
+                                    const double far)
+{
+  if (last.table != &table || last.width != width || last.gap != gap
+      || last.spacing != spacing || last.far != far) {
+    last = {
+        .table = &table,
+        .width = width,
+        .gap = gap,
+        .spacing = spacing,
+        .far = far,
+        .cap = Model::diagonal(table, width, gap, spacing, far),
+    };
+  }
+  return last.cap;
+}
+
 DiagonalCap Wire::diagonalCap(const int k,
+                              const bool right_side,
                               const double width,
                               const double gap,
                               const double spacing,
                               const double far,
                               const Cover& opposite) const
 {
+  if (diagonal_at_.empty()) {
+    diagonal_at_.resize(4 * layers_.size());
+  }
+  DiagonalAt* const last = &diagonal_at_[(4 * k) + (right_side ? 2 : 0)];
   DiagonalCap d
-      = Model::diagonal(*tables_.diagonal(k), width, gap, spacing, far);
+      = diagonalAt(last[0], *tables_.diagonal(k), width, gap, spacing, far);
   const DiagonalTable* planed
       = opposite.layer >= 0 ? tables_.diagonal(k, opposite.layer) : nullptr;
   if (opposite.share > 0 && planed != nullptr) {
     const double t = std::clamp(opposite.share, 0.0, 1.0);
-    const DiagonalCap c = Model::diagonal(*planed, width, gap, spacing, far);
+    const DiagonalCap& c
+        = diagonalAt(last[1], *planed, width, gap, spacing, far);
     d.coupling = ((1 - t) * d.coupling) + (t * c.coupling);
     d.total_delta = ((1 - t) * d.total_delta) + (t * c.total_delta);
     d.lateral_delta = ((1 - t) * d.lateral_delta) + (t * c.lateral_delta);

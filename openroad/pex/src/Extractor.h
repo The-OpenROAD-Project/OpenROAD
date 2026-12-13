@@ -103,7 +103,8 @@ class BlockIndex
     std::vector<int> ids_;
   };
 
-  // Builds the index on `threads` threads.
+  // Builds the index on `threads` threads, its layers held as `layout`
+  // says.
   BlockIndex(const BlockBoxes& boxes,
              const Evaluator& evaluator,
              int threads,
