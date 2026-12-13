@@ -453,7 +453,7 @@ tcl_wrap_cc(
 # state. python/modules/_openroad_loader.py loads each module's init
 # function from that library.
 python_wrap_cc(
-    name = "openroad_swig-py",
+    name = "swig-py",
     srcs = [
         "include/ord/Design.h",
         "include/ord/Tech.h",
@@ -476,7 +476,6 @@ python_wrap_cc(
 python_wrap_library(
     name = "ord_py_wrap",
     local_defines = [],
-    wrapper = ":openroad_swig-py",
     deps = [
         ":openroad_lib",
         ":ord",
@@ -520,7 +519,7 @@ cc_binary(
 
 py_library(
     name = "openroad_py",
-    srcs = [":openroad_swig-py"] + [
+    srcs = [":swig-py"] + [
         "//openroad/ant:swig-py",
         "//openroad/cgt:swig-py",
         "//openroad/cts:swig-py",
