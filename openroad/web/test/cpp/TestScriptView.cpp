@@ -12,6 +12,8 @@
 #include "dbDescriptors.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbBlockCallBackObj.h"
+#include "odb/geom.h"
 #include "script_view.h"
 #include "tile_generator.h"
 #include "tst/nangate45_fixture.h"
@@ -382,6 +384,69 @@ TEST_F(ScriptViewTest, ADroppedHeatMapIsNoLongerShown)
   EXPECT_EQ(view_.frame().heat_map, &second);
   EXPECT_EQ(second.shows, 1);
   gui->unregisterHeatMap(&second);
+  gui->setScriptView(previous);
+}
+
+// Counts the instances created in the block it is added to.
+class CreateCounter : public odb::dbBlockCallBackObj
+{
+ public:
+  void inDbInstCreate(odb::dbInst* /* inst */) override { ++creates; }
+
+  int creates = 0;
+};
+
+// Follows its block only while shown, as the density and RUDY maps do.
+class OwnerHeatMap : public CountingHeatMap
+{
+ public:
+  using CountingHeatMap::CountingHeatMap;
+
+  void onShow() override
+  {
+    CountingHeatMap::onShow();
+    block_events.addOwner(getBlock());
+  }
+  void onHide() override
+  {
+    CountingHeatMap::onHide();
+    block_events.removeOwner();
+  }
+
+  CreateCounter block_events;
+};
+
+// Another design: the map shown on the old one is shown afresh, so it follows
+// the new block.
+TEST_F(ScriptViewTest, AHeatMapFollowsANewDesign)
+{
+  Gui* gui = Gui::get();
+  GuiBackend* previous = gui->getScriptView();
+  gui->setScriptView(&view_);
+  OwnerHeatMap heat_map(getLogger());
+  heat_map.setChip(chip_);
+  gui->registerHeatMap(&heat_map);
+  view_.setDisplayControlVisible("Heat Maps/Counting", true);
+  EXPECT_EQ(view_.frame().heat_map, &heat_map);
+  EXPECT_TRUE(heat_map.block_events.hasOwner());
+
+  odb::dbChip::destroy(chip_);
+  chip_ = odb::dbChip::create(getDb(), getDb()->getTech());
+  block_ = odb::dbBlock::create(chip_, "next");
+  block_->setDefUnits(lib_->getTech()->getLefUnits());
+  block_->setDieArea(odb::Rect(0, 0, 100000, 100000));
+  heat_map.setChip(chip_);
+  EXPECT_FALSE(heat_map.block_events.hasOwner()) << "the old block dropped it";
+
+  EXPECT_EQ(view_.frame().heat_map, &heat_map);
+  EXPECT_EQ(heat_map.shows, 2);
+  EXPECT_EQ(heat_map.hides, 1);
+  EXPECT_TRUE(heat_map.block_events.hasOwner());
+  odb::dbInst::create(block_, lib_->findMaster("BUF_X1"), "b1");
+  EXPECT_EQ(heat_map.block_events.creates, 1)
+      << "edits to the new block reach the map";
+
+  gui->unregisterHeatMap(&heat_map);
   gui->setScriptView(previous);
 }
 

@@ -261,6 +261,7 @@ ScriptView::Frame ScriptView::frame(
 {
   const std::scoped_lock lock(mutex_);
   refreshLocked();
+  watchBlockLocked();
 
   // The patterns go on a copy, so an image's options do not stick.
   DisplayControlTree tree = tree_;
@@ -313,7 +314,6 @@ ScriptView::Frame ScriptView::frame(
     frame.vis.routing_congestion = false;
   }
   showHeatMapLocked(frame.heat_map);
-  watchBlockLocked();
   const DisplayControlTree::Leaf* highlight_selected
       = tree.find("Misc/Highlight selected");
   if (highlight_selected != nullptr
@@ -409,6 +409,8 @@ void ScriptView::watchBlockLocked()
   }
   // Another design, or a watched one destroyed: nothing selected is left.
   forgetLocked();
+  // A map shown on the old design follows the new block once shown afresh.
+  showHeatMapLocked(nullptr);
   marker_watchers_.clear();
   watchers_.clear();
   watched_chips_ = chips;
