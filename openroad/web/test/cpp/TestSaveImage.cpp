@@ -1730,11 +1730,11 @@ TEST_F(SaveImageViewTest, AShownCongestionMapIsDrawnOnce)
 {
   auto* logger = getLogger();
   registerHeatMapSource(
-      "Estimated Congestion (RUDY)", "RUDY", "RUDY", [logger]() {
+      "Estimated Congestion (RUDY)", "RUDY", "RUDY", [logger] {
         return std::make_shared<TestRUDYHeatMap>(logger);
       });
   registerHeatMapSource(
-      "Routing Congestion", "Routing", "RoutingCongestion", [logger]() {
+      "Routing Congestion", "Routing", "RoutingCongestion", [logger] {
         return std::make_shared<TestRoutingCongestionHeatMap>(logger);
       });
   TestRUDYHeatMap rudy(logger);
