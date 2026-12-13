@@ -378,8 +378,9 @@ void Resynthesis::resynthesizePin(const sta::Pin* head)
   }
 }
 
-odb::dbNet* Resynthesis::createRemapNet(odb::dbBlock* block)
+odb::dbNet* Resynthesis::createRemapNet()
 {
+  odb::dbBlock* block = db_network_->block();
   std::string name;
   do {
     name = "remap_net" + std::to_string(made_++);
@@ -426,7 +427,7 @@ bool Resynthesis::applySubstitution(const Substitution& s, ConePins& obsoleted)
         block, db_network_->staToDb(cell), inst_name.c_str());
 
     auto it = taken_over.find((int) ni);
-    node_net[ni] = it != taken_over.end() ? it->second : createRemapNet(block);
+    node_net[ni] = it != taken_over.end() ? it->second : createRemapNet();
     inst->getITerm(db_network_->staToDb(node.driver_port))
         ->connect(node_net[ni]);
 
