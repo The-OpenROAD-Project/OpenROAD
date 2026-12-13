@@ -190,6 +190,7 @@ void NegotiationLegalizer::legalize()
   // is correctly painted so subsequent DRC checks (numViolations, etc.)
   // see the true placement state.
   syncAllCellsToDplGrid();
+  reportRecovery();
 
   debugPause("Pause after negotiation pass");
 
