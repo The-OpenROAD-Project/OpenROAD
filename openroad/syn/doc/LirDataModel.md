@@ -210,7 +210,7 @@ Every object in a `Module` (`Module.h`) occupies one fixed-size `ObjRecord` in `
 ```cpp
 struct ObjFlags  // 1 byte (static_assert'ed)
 {
-  bool is_signed : 1;     // operation or declared signedness (only if hasSignedFlag(op))
+  bool is_signed : 1;     // operation signedness (only if isSignSensitive(op))
   bool dead : 1;          // tombstone; reclaimed by Editor::compact()
   bool inline_const : 1;  // kConst <= 32 bits stored in data / fanin_begin
   bool has_attr : 1;      // presence bit for obj_attrs_
@@ -275,7 +275,7 @@ Most synthesis algorithms (constant propagation, structural hashing, simulation,
 | **Mapped** | `kLut`, `kCell` | `kLut` is 1-bit with `data = ConstId` (LSB-first truth table of 2^k bits); `kCell` has `data = LibCellId` (output 0 on owner, outputs ≥ 1 as `kFan`s). |
 | **Tri-state** | `kTriNet`, `kTriDrive` | `kTriNet` has 0 fanins (`data = TriNetKind`); `kTriDrive [en(W), d(W)]` is a sink (`data = target kTriNet`). |
 
-**Signedness (`hasSignedFlag(op)`):** Only sign-sensitive ops (`kCast`, `kLt`, `kDiv`, `kMod`, `kMul`, `kShr`, `kPow`) use `flags.is_signed` semantically; `kPi`, `kTriNet`, and state halves may carry it solely to record declared signedness for export. All other ops must have `is_signed == false`.
+**Signedness (`isSignSensitive(op)`):** Only sign-sensitive ops (`kCast`, `kLt`, `kDiv`, `kMod`, `kMul`, `kShr`, `kPow`) carry `flags.is_signed`. All other ops must have `is_signed == false`.
 
 **Unknowns (`x`) and don't-cares:** L-IR uses `x` for both unknown values and RTL output don't-cares (input wildcards like `casez`/`==?` lower to masked comparisons at import). By default, passes treat every `x` bit as an independent unknown and refine `x` only when explicitly opted in (and never for `kUndriven`).
 
@@ -588,7 +588,7 @@ Other core `Editor` operations:
 
 `checkWellFormed(design, module)` and `checkWellFormed(design)` are the single source of truth for IR invariants (invoked automatically on `ModuleBuilder::install()` and `Editor::commit()` when `DesignOptions::check_well_formed` is set). They verify:
 
-1. **Records & flags:** Known non-reserved ops; live fanins; sinks (`kPo`, state inputs, `kInst`, `kTriDrive`) never read as values; only `kInst` has width 0; `is_signed` only where `hasSignedFlag(op)` holds; `inline_const` iff `kConst` with width ≤ 32; `has_attr`/`has_loc` match side tables; reserved and scratch mark bits are clear.
+1. **Records & flags:** Known non-reserved ops; live fanins; sinks (`kPo`, state inputs, `kInst`, `kTriDrive`) never read as values; only `kInst` has width 0; `is_signed` only where `isSignSensitive(op)` holds; `inline_const` iff `kConst` with width ≤ 32; `has_attr`/`has_loc` match side tables; reserved and scratch mark bits are clear.
 2. **Ports:** Valid, unique interned names across `inputs()`, `outputs()`, and `triPorts()`; port indices match list positions.
 3. **Op arity & widths:** Exact per-op fanin counts, width rules, slice bounds, shift/mux dimensions, and normalized 3-state constant bit planes.
 4. **Multi-output & registers:** Bidirectional state-pair links, `RegClass` pin counts, mandatory `kData` and `kClock`, generic reset normal form, Liberty pin counts, valid `kFan` owners/indices/widths, and 1-to-1 Liberty pin `kFan`s.
