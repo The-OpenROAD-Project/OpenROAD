@@ -161,8 +161,8 @@ class RamGen
   void reportPower(double clock_period, int word_size);
 
  private:
-  // decoder_and_inputs: the widest AND the decoder uses; AND3 and AND4 cells
-  // are looked up only when it needs them
+  // decoder_and_inputs: the widest AND the decoder uses; an AND3 cell is
+  // looked up only when it needs one
   void findMasters(int decoder_and_inputs);
   // `inverted`, if given, is set when a flop's only data output is its
   // inverted one (QN), which then stands as DataOut.
@@ -388,7 +388,6 @@ class RamGen
   odb::dbMaster* inv_cell_{nullptr};
   odb::dbMaster* and2_cell_{nullptr};
   odb::dbMaster* and3_cell_{nullptr};
-  odb::dbMaster* and4_cell_{nullptr};
   odb::dbMaster* clock_gate_cell_{nullptr};
   odb::dbMaster* buffer_cell_{nullptr};
   odb::dbMaster* aoi22_cell_{nullptr};
@@ -411,7 +410,6 @@ class RamGen
   std::map<PortRole, std::string> inv_ports_;
   std::map<PortRole, std::string> and2_ports_;
   std::map<PortRole, std::string> and3_ports_;
-  std::map<PortRole, std::string> and4_ports_;
   std::map<PortRole, std::string> clock_gate_ports_;
   std::map<PortRole, std::string> buffer_ports_;
   std::map<PortRole, std::string> latch_ports_;

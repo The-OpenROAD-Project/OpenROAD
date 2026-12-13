@@ -950,10 +950,7 @@ vector<dbNet*> RamGen::buildDecoder(const std::string& prefix,
   }
 
   // the widest AND that findMasters found a cell for
-  int max_inputs = 2;
-  if (and3_cell_) {
-    max_inputs = and4_cell_ ? 4 : 3;
-  }
+  const int max_inputs = and3_cell_ ? 3 : 2;
 
   // the final stage is always AND2, best for area
   const bool is_final = !out_nets.empty();
@@ -1094,9 +1091,6 @@ void RamGen::makeAnd(Cell* cell,
   if (inputs.size() == 3) {
     master = and3_cell_;
     ports = &and3_ports_;
-  } else if (inputs.size() == 4) {
-    master = and4_cell_;
-    ports = &and4_ports_;
   }
 
   vector<std::pair<std::string, dbNet*>> connections;
@@ -1896,10 +1890,10 @@ void RamGen::findMasters(const int decoder_and_inputs)
   and2_cell_ = findMaster(is_and(2), "and2", /*required=*/true, and2_cell_);
   and2_ports_ = buildPortMap(and2_cell_);
 
-  static_assert(max_and_inputs_ >= 2 && max_and_inputs_ <= 4,
-                "The decoder supports AND gates with 2 to 4 inputs");
-  // wider ANDs are looked up only when the decoder uses them; without
-  // one the predecoders fall back to narrower ANDs
+  static_assert(max_and_inputs_ >= 2 && max_and_inputs_ <= 3,
+                "The decoder supports AND gates with 2 or 3 inputs");
+  // AND3 is looked up only when the decoder uses it; without one the
+  // predecoders fall back to AND2s
   if (decoder_and_inputs >= 3) {
     and3_cell_ = findMaster(is_and(3), "and3", /*required=*/false, and3_cell_);
     if (and3_cell_) {
@@ -1907,14 +1901,6 @@ void RamGen::findMasters(const int decoder_and_inputs)
     }
   } else {
     and3_cell_ = nullptr;
-  }
-  if (decoder_and_inputs >= 4 && and3_cell_) {
-    and4_cell_ = findMaster(is_and(4), "and4", /*required=*/false, and4_cell_);
-    if (and4_cell_) {
-      and4_ports_ = buildPortMap(and4_cell_);
-    }
-  } else {
-    and4_cell_ = nullptr;
   }
 
   if (!use_latch_) {
@@ -2809,7 +2795,6 @@ void RamGen::generate(const int mask_size,
   tapcell_ = tapcell;
   and2_cell_ = nullptr;
   and3_cell_ = nullptr;
-  and4_cell_ = nullptr;
   clock_gate_cell_ = nullptr;
   buffer_cell_ = nullptr;
   aoi22_cell_ = nullptr;
