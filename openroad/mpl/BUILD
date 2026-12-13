@@ -29,16 +29,14 @@ cc_library(
 )
 
 cc_library(
-    name = "pusher",
+    name = "model",
     srcs = [
         "src/object.cpp",
-        "src/pusher.cpp",
         "src/shapes.cpp",
     ],
     hdrs = [
         "src/mpl-util.h",
         "src/object.h",
-        "src/pusher.h",
         "src/shapes.h",
     ],
     includes = [
@@ -52,12 +50,33 @@ cc_library(
 )
 
 cc_library(
+    name = "pusher",
+    srcs = [
+        "src/pusher.cpp",
+    ],
+    hdrs = [
+        "src/pusher.h",
+    ],
+    includes = [
+        "src",
+    ],
+    deps = [
+        ":model",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
+    ],
+)
+
+cc_library(
     name = "mpl_impl",
     srcs = [
+        "src/SACore.cpp",
         "src/SACoreHardMacro.cpp",
+        "src/SACorePenalty.cpp",
+        "src/SACoreReporting.cpp",
         "src/SACoreSoftMacro.cpp",
         "src/SACoreSoftMacro.h",
-        "src/SimulatedAnnealingCore.cpp",
+        "src/SACoreSoftMacroPenalty.cpp",
         "src/clusterEngine.cpp",
         "src/feasibilityChecker.cpp",
         "src/feasibilityChecker.h",
@@ -70,8 +89,8 @@ cc_library(
     hdrs = [
         "include/mpl/rtl_mp.h",
         "src/MplObserver.h",
+        "src/SACore.h",
         "src/SACoreHardMacro.h",
-        "src/SimulatedAnnealingCore.h",
         "src/clusterEngine.h",
     ],
     includes = [
@@ -82,6 +101,7 @@ cc_library(
         "//openroad/mpl:__subpackages__",
     ],
     deps = [
+        ":model",
         ":pusher",
         ":snapper",
         "//openroad/dbSta:dbNetwork",
@@ -127,8 +147,8 @@ cc_library(
         "src",
     ],
     deps = [
+        ":model",
         ":mpl_impl",
-        ":pusher",
         "//:ord",
         "//openroad/odb/src/db",
         "//openroad/utl",

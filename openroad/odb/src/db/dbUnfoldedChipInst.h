@@ -31,7 +31,7 @@ class _dbUnfoldedChipInst : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbUnfoldedChipInst& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   std::string name_;
   dbVector<dbId<_dbChipInst>> chip_inst_path_;
@@ -40,5 +40,20 @@ class _dbUnfoldedChipInst : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbUnfoldedChipInst& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbUnfoldedChipInst& obj);
+
+class dbUnfoldedChipInst;
+
+template <>
+struct dbImplType<dbUnfoldedChipInst>
+{
+  using type = _dbUnfoldedChipInst;
+};
+
+template <>
+struct dbPublicType<_dbUnfoldedChipInst>
+{
+  using type = dbUnfoldedChipInst;
+};
+
 }  // namespace odb
 // Generator Code End Header

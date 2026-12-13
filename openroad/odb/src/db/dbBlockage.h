@@ -33,13 +33,13 @@ class _dbBlockage : public _dbObject
   _dbBlockage(_dbDatabase* db);
   _dbBlockage(_dbDatabase* db, const _dbBlockage& b);
 
-  _dbInst* getInst();
+  _dbInst* getInst() const;
   _dbBox* getBBox() const;
 
   bool operator==(const _dbBlockage& rhs) const;
   bool operator!=(const _dbBlockage& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbBlockage& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   _dbBlockageFlags flags_;
   dbId<_dbInst> inst_;
@@ -83,5 +83,19 @@ inline dbIStream& operator>>(dbIStream& stream, _dbBlockage& blockage)
   stream >> blockage.max_density_;
   return stream;
 }
+
+class dbBlockage;
+
+template <>
+struct dbImplType<dbBlockage>
+{
+  using type = _dbBlockage;
+};
+
+template <>
+struct dbPublicType<_dbBlockage>
+{
+  using type = dbBlockage;
+};
 
 }  // namespace odb

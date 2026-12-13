@@ -45,6 +45,7 @@
 #include "sta/LeakagePower.hh"
 #include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
+#include "sta/Mode.hh"
 #include "sta/Path.hh"
 #include "sta/PathEnd.hh"
 #include "sta/PathExpanded.hh"
@@ -438,8 +439,9 @@ void MBFF::ModifyPinConnections(const std::vector<Flop>& flops,
     }
 
     // Classify each original iterm and record its tray-port mapping
-    // *before* disconnecting, then disconnect/reconnect and store the
-    // original pin name as a property on the tray instance.
+    // *before* disconnecting, then reconnect, move the constraints,
+    // disconnect and store the original pin name as a property on the
+    // tray instance.
     const std::string orig_inst_name(insts_[flops[i].idx]->getName());
     for (dbITerm* iterm : insts_[flops[i].idx]->getITerms()) {
       // Classify while the iterm is still connected.
@@ -457,8 +459,6 @@ void MBFF::ModifyPinConnections(const std::vector<Flop>& flops,
         reconnectIterm(tray_iterm, net, mod_net);
       };
       if (net || mod_net) {
-        iterm->disconnect();
-
         if (is_d) {
           reconnect(tray_inst[tray_idx]->findITerm(d_pin->name().c_str()));
         }
@@ -513,8 +513,10 @@ void MBFF::ModifyPinConnections(const std::vector<Flop>& flops,
         }
       }
       if (tray_iterm) {
-        // Keep the activity annotation of the flop pin on the tray pin.
+        // Keep the activity annotation and SDC constraints of the flop
+        // pin on the tray pin.
         sta_->copyUserActivity(iterm, tray_iterm);
+        sta_->moveConstraints(iterm, tray_iterm);
 
         const std::string val = orig_inst_name + "/" + orig_port_name;
         odb::dbStringProperty* prop
@@ -538,8 +540,22 @@ void MBFF::ModifyPinConnections(const std::vector<Flop>& flops,
           }
         }
       }
+
+      // Disconnect the flop pin after the move, so the disables on its wire
+      // edges move to the tray pin on the same net.
+      if (net || mod_net) {
+        iterm->disconnect();
+      }
     }
   }
+
+  std::vector<dbInst*> clustered_flops;
+  for (int i = 0; i < num_flops; i++) {
+    if (new_mapping[i].first != std::numeric_limits<int>::max()) {
+      clustered_flops.push_back(insts_[flops[i].idx]);
+    }
+  }
+  WarnDroppedConstraints(clustered_flops);
 
   // all FFs in flops have the same block clock
   std::vector<bool> isConnected(tray_inst.size());
@@ -555,6 +571,75 @@ void MBFF::ModifyPinConnections(const std::vector<Flop>& flops,
         isConnected[new_mapping[i].first] = true;
       }
       dbInst::destroy(insts_[flops[i].idx]);
+    }
+  }
+}
+
+void MBFF::WarnDroppedConstraints(const std::vector<dbInst*>& flops)
+{
+  if (flops.empty()) {
+    return;
+  }
+  // Each mode has its own SDC plus one per analysis corner.
+  std::vector<const sta::Sdc*> sdcs;
+  for (const sta::Mode* mode : sta_->modes()) {
+    sdcs.push_back(mode->sdc());
+#ifdef STA_OPENROAD_FORK
+    // Analysis corner overlay Sdcs exist only in the OpenROAD fork.
+    for (const auto& [corner, corner_sdc] : mode->cornerSdcs()) {
+      sdcs.push_back(corner_sdc);
+    }
+#endif
+  }
+  // Sdc::isConstrained only sees the first point of an exception, so
+  // collect the pins and instances named anywhere in an exception.
+  std::set<const sta::Pin*> exception_pins;
+  std::set<const sta::Instance*> exception_insts;
+  for (const sta::Sdc* sdc : sdcs) {
+    for (const sta::ExceptionPath* exception : sdc->exceptions()) {
+      sta::ExceptionPtIterator pt_iter(exception);
+      while (pt_iter.hasNext()) {
+        sta::ExceptionPt* pt = pt_iter.next();
+        if (pt->pins()) {
+          exception_pins.insert(pt->pins()->begin(), pt->pins()->end());
+        }
+        if (pt->instances()) {
+          exception_insts.insert(pt->instances()->begin(),
+                                 pt->instances()->end());
+        }
+      }
+    }
+  }
+  const auto is_constrained = [&](const auto* obj, const auto& exception_objs) {
+    if (exception_objs.contains(obj)) {
+      return true;
+    }
+    return std::ranges::any_of(
+        sdcs, [obj](const sta::Sdc* sdc) { return sdc->isConstrained(obj); });
+  };
+
+  for (dbInst* flop : flops) {
+    std::string dropped;
+    const auto add = [&dropped](const std::string& name) {
+      dropped += dropped.empty() ? name : ", " + name;
+    };
+    if (is_constrained(network_->dbToSta(flop), exception_insts)) {
+      add("instance");
+    }
+    for (dbITerm* iterm : flop->getITerms()) {
+      if (iterm->getSigType().isSupply()) {
+        continue;
+      }
+      if (is_constrained(network_->dbToSta(iterm), exception_pins)) {
+        add(iterm->getMTerm()->getName());
+      }
+    }
+    if (!dropped.empty()) {
+      log_->warn(GPL,
+                 336,
+                 "SDC constraints on {} of flop {} are dropped by clustering.",
+                 dropped,
+                 flop->getName());
     }
   }
 }
@@ -2299,6 +2384,21 @@ bool MBFF::IsValidTray(dbInst* tray)
 
 void MBFF::ReadLibs()
 {
+  // Detailed placement can only place a tray on a row of its own site, so a
+  // tray whose site has no rows would be left unplaceable. A block without
+  // rows has nothing to check against.
+  odb::PtrSet<odb::dbSite> row_sites;
+  for (odb::dbRow* row : block_->getRows()) {
+    odb::dbSite* site = row->getSite();
+    row_sites.insert(site);
+    for (const auto& child : site->getRowPattern()) {
+      row_sites.insert(child.site);
+    }
+  }
+
+  int num_usable_trays = 0;
+  int num_skipped_trays = 0;
+  std::map<std::string, int> skipped_trays_by_site;
   test_idx_ = 0;
   for (odb::dbLib* lib : db_->getLibs()) {
     for (dbMaster* master : lib->getMasters()) {
@@ -2308,6 +2408,24 @@ void MBFF::ReadLibs()
       if (!IsValidTray(tmp_tray)) {
         dbInst::destroy(tmp_tray);
         --test_idx_;
+        continue;
+      }
+
+      odb::dbSite* site = master->getSite();
+      if (!row_sites.empty()
+          && (site == nullptr || !row_sites.contains(site))) {
+        const std::string site_name = site ? site->getName() : "<none>";
+        debugPrint(log_,
+                   GPL,
+                   "mbff",
+                   1,
+                   "Skipping tray {} on site {}",
+                   master->getName(),
+                   site_name);
+        ++skipped_trays_by_site[site_name];
+        dbInst::destroy(tmp_tray);
+        --test_idx_;
+        ++num_skipped_trays;
         continue;
       }
 
@@ -2397,6 +2515,7 @@ void MBFF::ReadLibs()
         }
       }
 
+      ++num_usable_trays;
       tray_candidates_[array_mask][idx].push_back(
           TrayCandidate{master,
                         cur_area,
@@ -2407,6 +2526,25 @@ void MBFF::ReadLibs()
                         std::move(slot_x),
                         std::move(slot_y)});
     }
+  }
+
+  for (const auto& [site_name, count] : skipped_trays_by_site) {
+    log_->warn(GPL,
+               337,
+               "Skipping {} tray masters on site {}, which has no rows.",
+               count,
+               site_name);
+  }
+  if (num_usable_trays == 0 && num_skipped_trays > 0) {
+    for (int i = 0; i < test_idx_; i++) {
+      const std::string tray_name = "test_tray_" + std::to_string(i);
+      dbInst::destroy(block_->findInst(tray_name.c_str()));
+    }
+    log_->error(GPL,
+                338,
+                "None of the {} tray masters has a site with rows. Add rows "
+                "for a tray site (e.g. make_rows -additional_sites).",
+                num_skipped_trays);
   }
 }
 

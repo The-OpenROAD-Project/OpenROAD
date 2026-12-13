@@ -16,7 +16,6 @@
 #include <utility>
 #include <vector>
 
-#include "dbTechLayer.h"
 // User Code End Includes
 namespace odb {
 template class dbTable<_dbTechLayerCutSpacingTableOrthRule>;
@@ -24,10 +23,7 @@ template class dbTable<_dbTechLayerCutSpacingTableOrthRule>;
 bool _dbTechLayerCutSpacingTableOrthRule::operator==(
     const _dbTechLayerCutSpacingTableOrthRule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
-
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbTechLayerCutSpacingTableOrthRule::operator<(
@@ -55,7 +51,7 @@ dbOStream& operator<<(dbOStream& stream,
   return stream;
 }
 
-void _dbTechLayerCutSpacingTableOrthRule::collectMemInfo(MemInfo& info)
+void _dbTechLayerCutSpacingTableOrthRule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -97,8 +93,7 @@ void dbTechLayerCutSpacingTableOrthRule::destroy(
 void dbTechLayerCutSpacingTableOrthRule::setSpacingTable(
     const std::vector<std::pair<int, int>>& tbl)
 {
-  _dbTechLayerCutSpacingTableOrthRule* obj
-      = (_dbTechLayerCutSpacingTableOrthRule*) this;
+  _dbTechLayerCutSpacingTableOrthRule* obj = impl(this);
   obj->spacing_tbl_ = tbl;
 }
 dbTechLayerCutSpacingTableOrthRule*
@@ -106,9 +101,8 @@ dbTechLayerCutSpacingTableOrthRule::getTechLayerCutSpacingTableOrthSubRule(
     dbTechLayer* parent,
     uint32_t dbid)
 {
-  _dbTechLayer* _parent = (_dbTechLayer*) parent;
-  return (dbTechLayerCutSpacingTableOrthRule*)
-      _parent->cut_spacing_table_orth_tbl_->getPtr(dbid);
+  _dbTechLayer* _parent = impl(parent);
+  return pub(_parent->cut_spacing_table_orth_tbl_->getPtr(dbid));
 }
 // User Code End dbTechLayerCutSpacingTableOrthRulePublicMethods
 }  // namespace odb

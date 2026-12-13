@@ -3,8 +3,6 @@
 
 #pragma once
 
-#include <string.h>  // NOLINT(modernize-deprecated-headers): for strdup()
-
 #include <cstdlib>
 #include <cstring>
 #include <new>
@@ -21,21 +19,21 @@ inline unsigned int flagsToUInt(T* obj)
   return i;
 }
 
-inline char* safe_strdup(const char* s)
+inline void* safe_malloc(const size_t size)
 {
-  char* p = strdup(s);
+  void* p = std::malloc(size);
   if (p == nullptr) {
     throw std::bad_alloc();
   }
   return p;
 }
 
-inline void* safe_malloc(const size_t size)
+// Like strdup(), but throws std::bad_alloc on failure.  Free with free().
+inline char* safe_strdup(const char* s)
 {
-  void* p = malloc(size);
-  if (p == nullptr) {
-    throw std::bad_alloc();
-  }
+  const size_t size = std::strlen(s) + 1;
+  char* p = static_cast<char*>(safe_malloc(size));
+  std::memcpy(p, s, size);
   return p;
 }
 

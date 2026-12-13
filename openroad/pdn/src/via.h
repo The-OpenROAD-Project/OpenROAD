@@ -380,6 +380,18 @@ class DbGenerateStackedVia : public DbVia
                          const odb::PtrSet<odb::dbTechLayer>& ongrid,
                          utl::Logger* logger) override;
 
+  // Generates the via stack, optionally using `lower_rect` and `upper_rect` to
+  // center the bottom and top end vias onto parallel offset end straps.
+  ViaLayerShape generate(odb::dbBlock* block,
+                         odb::dbSWire* wire,
+                         odb::dbWireShapeType type,
+                         int x,
+                         int y,
+                         const odb::PtrSet<odb::dbTechLayer>& ongrid,
+                         utl::Logger* logger,
+                         const odb::Rect* lower_rect,
+                         const odb::Rect* upper_rect);
+
   ViaReport getViaReport() const override;
 
   bool canCache() const override;
@@ -506,7 +518,9 @@ class ViaGenerator
   int getGeneratorWidth(bool bottom) const;
   int getGeneratorHeight(bool bottom) const;
 
-  bool recheckConstraints(const odb::Rect& rect, bool bottom);
+  bool recheckConstraints(const odb::Rect& rect,
+                          bool bottom,
+                          bool check_enclosure = false);
 
   bool canCache() const { return can_cache_; }
 

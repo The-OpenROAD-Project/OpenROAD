@@ -237,12 +237,7 @@ odb::dbMaster* makeMaster(odb::dbLib* lib,
     }
     odb::dbMPin* mpin = odb::dbMPin::create(mterm);
     if (pin.layer != nullptr) {
-      odb::dbBox::create(mpin,
-                         pin.layer,
-                         pin.rect.xMin(),
-                         pin.rect.yMin(),
-                         pin.rect.xMax(),
-                         pin.rect.yMax());
+      odb::dbBox::create(mpin, pin.layer, pin.rect);
     }
     if (pin.gate_area) {
       mterm->createDefaultAntennaModel()->addGateAreaEntry(*pin.gate_area);

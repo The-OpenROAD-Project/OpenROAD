@@ -789,6 +789,8 @@ void RouterConfiguration::serialize(Archive& ar, const unsigned int /*version*/)
   (ar) & BATCHSIZETA;
   (ar) & MTSAFEDIST;
   (ar) & DRCSAFEDIST;
+  (ar) & LAYER_MTSAFEDIST;
+  (ar) & LAYER_DRCSAFEDIST;
   (ar) & VERBOSE;
   (ar) & BOTTOM_ROUTING_LAYER;
   (ar) & TOP_ROUTING_LAYER;

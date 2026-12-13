@@ -10,6 +10,7 @@
 #include <random>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -76,11 +77,18 @@ using InstToHardMap = odb::PtrMap<odb::dbInst, std::unique_ptr<HardMacro>>;
 // we do not accept pre-placed std cells as our inputs.
 //*****************************************************************************
 
-enum ClusterType
+enum class ClusterKind
 {
-  StdCellCluster,
-  HardMacroCluster,
-  MixedCluster
+  kStdCell,
+  kMixed,
+  kMacro,
+  kMacroFixed,
+  kMacroArray,
+  kMacroInterconnectedArray,
+  kIOBundle,
+  kIOPad,
+  kIOUnplacedConstrained,
+  kIOUnplacedUnconstrained
 };
 
 // Metrics class for logical modules and clusters
@@ -119,9 +127,9 @@ class Cluster
   int getId() const;
   const std::string& getName() const;
   void setName(const std::string& name);
-  void setClusterType(const ClusterType& cluster_type);
-  ClusterType getClusterType() const;
-  std::string getClusterTypeString() const;
+  void setClusterKind(const ClusterKind& cluster_kind);
+  ClusterKind getClusterKind() const;
+  std::string_view getClusterKindString() const;
 
   void addDbModule(odb::dbModule* db_module);
   void addLeafStdCell(odb::dbInst* leaf_std_cell);
@@ -139,7 +147,15 @@ class Cluster
   void clearLeafStdCells();
   void clearLeafMacros();
   void clearHardMacros();
-  void copyInstances(const Cluster& cluster);
+
+  bool isStdCellCluster() const;
+  bool isMixedCluster() const;
+  bool isMacroCluster() const;
+  // True when a SoftMacro's shape must not be resized through the
+  // continuous width/height/area setters: hard macro clusters use a
+  // discrete tiling-based shape curve instead, and IO clusters have an
+  // already-fixed box.
+  bool isMacroOrIOCluster() const;
 
   bool isIOCluster() const;
   bool isClusterOfUnconstrainedIOPins() const;
@@ -148,18 +164,18 @@ class Cluster
                                     int width,
                                     int height,
                                     bool is_cluster_of_unconstrained_io_pins);
-  bool isIOPadCluster() const { return is_io_pad_cluster_; }
+  bool isIOPadCluster() const;
   void setAsIOPadCluster(const odb::Point& pos, int width, int height);
-  bool isIOBundle() const { return is_io_bundle_; }
+  bool isIOBundle() const;
   void setAsIOBundle(const odb::Point& pos, int width, int height);
 
-  bool isFixedMacro() const { return is_fixed_macro_; }
+  bool isFixedMacro() const;
   void setAsFixedMacro(const HardMacro* hard_macro);
 
   void setAsArrayOfInterconnectedMacros();
   bool isArrayOfInterconnectedMacros() const;
-  void setAsMacroArray() { is_macro_array_ = true; }
-  bool isMacroArray() const { return is_macro_array_; }
+  void setAsMacroArray();
+  bool isMacroArray() const;
   bool isEmpty() const;
   bool correspondsToLogicalModule() const;
 
@@ -216,21 +232,13 @@ class Cluster
   int id_{-1};
   std::string name_;
 
-  ClusterType type_{MixedCluster};
+  ClusterKind kind_{ClusterKind::kMixed};
   Metrics metrics_;
 
   std::vector<odb::dbModule*> db_modules_;
   std::vector<odb::dbInst*> leaf_std_cells_;
   std::vector<odb::dbInst*> leaf_macros_;
   std::vector<HardMacro*> hard_macros_;
-
-  bool is_cluster_of_unplaced_io_pins_{false};
-  bool is_cluster_of_unconstrained_io_pins_{false};
-  bool is_io_pad_cluster_{false};
-  bool is_io_bundle_{false};
-  bool is_array_of_interconnected_macros_{false};
-  bool is_macro_array_{false};
-  bool is_fixed_macro_{false};
 
   std::unique_ptr<SoftMacro> soft_macro_;
   TilingList tilings_;

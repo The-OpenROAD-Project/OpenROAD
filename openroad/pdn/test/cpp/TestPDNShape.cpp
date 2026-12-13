@@ -1233,12 +1233,7 @@ TEST_F(TestShape, WriteToDbReusesMatchingExistingPinBox)
   // Use a bterm rect interior to the block so the die-edge adjustment in
   // writeToDb leaves it unchanged, then pre-place the matching box.
   const odb::Rect existing_rect(50, 10, 60, 20);
-  odb::dbBox::create(pin,
-                     metal1_,
-                     existing_rect.xMin(),
-                     existing_rect.yMin(),
-                     existing_rect.xMax(),
-                     existing_rect.yMax());
+  odb::dbBox::create(pin, metal1_, existing_rect);
   // Add another box on a different layer so the layer-mismatch continue
   // branch fires while scanning.
   odb::dbBox::create(pin, metal2_, 0, 0, 50, 50);

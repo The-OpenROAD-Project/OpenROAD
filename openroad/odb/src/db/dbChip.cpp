@@ -10,16 +10,16 @@
 #include <unordered_map>
 
 #include "dbBlock.h"
-#include "dbBlockItr.h"
+#include "dbBlockItr.h"  // IWYU pragma: keep
 #include "dbChipCapNode.h"
 #include "dbChipConn.h"
-#include "dbChipConnItr.h"
+#include "dbChipConnItr.h"  // IWYU pragma: keep
 #include "dbChipInst.h"
-#include "dbChipInstItr.h"
+#include "dbChipInstItr.h"  // IWYU pragma: keep
 #include "dbChipNet.h"
-#include "dbChipNetCapNodeItr.h"
-#include "dbChipNetItr.h"
-#include "dbChipNetRSegItr.h"
+#include "dbChipNetCapNodeItr.h"  // IWYU pragma: keep
+#include "dbChipNetItr.h"         // IWYU pragma: keep
+#include "dbChipNetRSegItr.h"     // IWYU pragma: keep
 #include "dbChipPath.h"
 #include "dbChipRSeg.h"
 #include "dbChipRegion.h"
@@ -29,7 +29,7 @@
 #include "dbMarkerCategory.h"
 #include "dbNameCache.h"
 #include "dbProperty.h"
-#include "dbPropertyItr.h"
+#include "dbPropertyItr.h"  // IWYU pragma: keep
 #include "dbTable.h"
 #include "dbTech.h"
 #include "odb/db.h"
@@ -51,7 +51,6 @@ template class dbHashTable<_dbChipPath>;
 
 bool _dbChip::operator==(const _dbChip& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (name_ != rhs.name_) {
     return false;
   }
@@ -149,18 +148,11 @@ bool _dbChip::operator==(const _dbChip& rhs) const
   }
   // User Code End ==
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbChip::operator<(const _dbChip& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
-  if (top_ >= rhs.top_) {
-    return false;
-  }
-
-  return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
+  return top_ < rhs.top_;
 }
 
 _dbChip::_dbChip(_dbDatabase* db)
@@ -182,41 +174,22 @@ _dbChip::_dbChip(_dbDatabase* db)
   scribe_line_south_ = 0;
   tsv_ = false;
   prop_tbl_ = new dbTable<_dbProperty>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbChip::getObjectTable),
-      dbPropertyObj);
+      db, this, &_dbChip::getObjectTable, dbPropertyObj);
   chip_region_tbl_ = new dbTable<_dbChipRegion>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbChip::getObjectTable),
-      dbChipRegionObj);
+      db, this, &_dbChip::getObjectTable, dbChipRegionObj);
   chip_cap_node_tbl_ = new dbTable<_dbChipCapNode>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbChip::getObjectTable),
-      dbChipCapNodeObj);
+      db, this, &_dbChip::getObjectTable, dbChipCapNodeObj);
   chip_r_seg_tbl_ = new dbTable<_dbChipRSeg>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbChip::getObjectTable),
-      dbChipRSegObj);
+      db, this, &_dbChip::getObjectTable, dbChipRSegObj);
   marker_categories_tbl_ = new dbTable<_dbMarkerCategory>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbChip::getObjectTable),
-      dbMarkerCategoryObj);
+      db, this, &_dbChip::getObjectTable, dbMarkerCategoryObj);
   chip_path_tbl_ = new dbTable<_dbChipPath>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbChip::getObjectTable),
-      dbChipPathObj);
+      db, this, &_dbChip::getObjectTable, dbChipPathObj);
   chip_path_hash_.setTable(chip_path_tbl_);
   // User Code Begin Constructor
-  block_tbl_ = new dbTable<_dbBlock>(
-      db, this, (GetObjTbl_t) &_dbChip::getObjectTable, dbBlockObj);
-  name_cache_
-      = new _dbNameCache(db, this, (GetObjTbl_t) &_dbChip::getObjectTable);
+  block_tbl_
+      = new dbTable<_dbBlock>(db, this, &_dbChip::getObjectTable, dbBlockObj);
+  name_cache_ = new _dbNameCache(db, this, &_dbChip::getObjectTable);
 
   block_itr_ = new dbBlockItr(block_tbl_);
 
@@ -319,15 +292,15 @@ dbIStream& operator>>(dbIStream& stream, _dbChip& obj)
   // Read chip path table and rebuild hash from its contents
   if (obj.getDatabase()->isSchema(kSchemaChipPath)) {
     stream >> *obj.chip_path_tbl_;
-    for (dbChipPath* path : ((dbChip*) &obj)->getChipPaths()) {
-      obj.chip_path_hash_.insert((_dbChipPath*) path);
+    for (dbChipPath* path : pub(&obj)->getChipPaths()) {
+      obj.chip_path_hash_.insert(impl(path));
     }
   }
-  auto chip = (dbChip*) &obj;
+  auto chip = pub(&obj);
   for (const auto& chip_region : chip->getChipRegions()) {
     obj.chip_region_map_[chip_region->getName()] = chip_region->getId();
   }
-  for (const auto& marker_category : ((dbChip*) &obj)->getMarkerCategories()) {
+  for (const auto& marker_category : pub(&obj)->getMarkerCategories()) {
     obj.marker_categories_map_[marker_category->getName()]
         = marker_category->getId();
   }
@@ -397,7 +370,7 @@ dbObjectTable* _dbChip::getObjectTable(dbObjectType type)
   }
   return getTable()->getObjectTable(type);
 }
-void _dbChip::collectMemInfo(MemInfo& info)
+void _dbChip::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -680,49 +653,49 @@ dbChipPath* dbChip::findChipPath(const char* name) const
 
 dbChip::ChipType dbChip::getChipType() const
 {
-  _dbChip* obj = (_dbChip*) this;
-  return (dbChip::ChipType) obj->type_;
+  const _dbChip* obj = impl(this);
+  return static_cast<dbChip::ChipType>(obj->type_);
 }
 
-dbBlock* dbChip::getBlock()
+dbBlock* dbChip::getBlock() const
 {
-  _dbChip* chip = (_dbChip*) this;
+  const _dbChip* chip = impl(this);
 
   if (chip->top_ == 0) {
     return nullptr;
   }
 
-  return (dbBlock*) chip->block_tbl_->getPtr(chip->top_);
+  return pub(chip->block_tbl_->getPtr(chip->top_));
 }
 
 dbSet<dbChipInst> dbChip::getChipInsts() const
 {
-  _dbChip* chip = (_dbChip*) this;
-  _dbDatabase* db = (_dbDatabase*) chip->getOwner();
+  const _dbChip* chip = impl(this);
+  _dbDatabase* db = static_cast<_dbDatabase*>(chip->getOwner());
   return dbSet<dbChipInst>(chip, db->chip_inst_itr_);
 }
 
 dbSet<dbChipConn> dbChip::getChipConns() const
 {
-  _dbChip* chip = (_dbChip*) this;
-  _dbDatabase* db = (_dbDatabase*) chip->getOwner();
+  const _dbChip* chip = impl(this);
+  _dbDatabase* db = static_cast<_dbDatabase*>(chip->getOwner());
   return dbSet<dbChipConn>(chip, db->chip_conn_itr_);
 }
 
 dbSet<dbChipNet> dbChip::getChipNets() const
 {
-  _dbChip* chip = (_dbChip*) this;
-  _dbDatabase* db = (_dbDatabase*) chip->getOwner();
+  const _dbChip* chip = impl(this);
+  _dbDatabase* db = static_cast<_dbDatabase*>(chip->getOwner());
   return dbSet<dbChipNet>(chip, db->chip_net_itr_);
 }
 
 dbChipInst* dbChip::findChipInst(const std::string& name) const
 {
-  _dbChip* chip = (_dbChip*) this;
+  const _dbChip* chip = impl(this);
   auto it = chip->chipinsts_map_.find(name);
   if (it != chip->chipinsts_map_.end()) {
-    auto db = (_dbDatabase*) chip->getOwner();
-    return (dbChipInst*) db->chip_inst_tbl_->getPtr((*it).second);
+    auto db = static_cast<_dbDatabase*>(chip->getOwner());
+    return pub(db->chip_inst_tbl_->getPtr((*it).second));
   }
   return nullptr;
 }
@@ -739,27 +712,27 @@ dbChipNet* dbChip::findChipNet(const std::string& name) const
 
 dbChipRegion* dbChip::findChipRegion(const std::string& name) const
 {
-  _dbChip* chip = (_dbChip*) this;
+  const _dbChip* chip = impl(this);
   auto it = chip->chip_region_map_.find(name);
   if (it != chip->chip_region_map_.end()) {
-    return (dbChipRegion*) chip->chip_region_tbl_->getPtr((*it).second);
+    return pub(chip->chip_region_tbl_->getPtr((*it).second));
   }
   return nullptr;
 }
 
 dbTech* dbChip::getTech() const
 {
-  _dbChip* chip = (_dbChip*) this;
+  const _dbChip* chip = impl(this);
   if (!chip->tech_.isValid()) {
     return nullptr;
   }
-  _dbDatabase* db = (_dbDatabase*) chip->getOwner();
-  return (dbTech*) db->tech_tbl_->getPtr(chip->tech_);
+  _dbDatabase* db = static_cast<_dbDatabase*>(chip->getOwner());
+  return pub(db->tech_tbl_->getPtr(chip->tech_));
 }
 
 Rect dbChip::getBBox() const
 {
-  _dbChip* _chip = (_dbChip*) this;
+  const _dbChip* _chip = impl(this);
   const int dx = _chip->width_ + _chip->scribe_line_east_
                  + _chip->seal_ring_east_ + _chip->scribe_line_west_
                  + _chip->seal_ring_west_;
@@ -772,7 +745,7 @@ Rect dbChip::getBBox() const
 
 Cuboid dbChip::getCuboid() const
 {
-  _dbChip* _chip = (_dbChip*) this;
+  const _dbChip* _chip = impl(this);
   Rect box = getBBox();
   return Cuboid(
       box.xMin(), box.yMin(), 0, box.xMax(), box.yMax(), _chip->thickness_);
@@ -780,57 +753,57 @@ Cuboid dbChip::getCuboid() const
 
 dbMarkerCategory* dbChip::findMarkerCategory(const char* name) const
 {
-  _dbChip* obj = (_dbChip*) this;
+  const _dbChip* obj = impl(this);
   auto it = obj->marker_categories_map_.find(name);
   if (it != obj->marker_categories_map_.end()) {
-    return (dbMarkerCategory*) obj->marker_categories_tbl_->getPtr(it->second);
+    return pub(obj->marker_categories_tbl_->getPtr(it->second));
   }
   return nullptr;
 }
 
-dbChip* dbChip::create(dbDatabase* db_,
+dbChip* dbChip::create(dbDatabase* db,
                        dbTech* tech,
                        const std::string& name,
                        ChipType type)
 {
-  _dbDatabase* db = (_dbDatabase*) db_;
-  if (db->chip_hash_.hasMember(name.c_str())) {
-    db->getLogger()->error(utl::ODB, 385, "Chip {} already exists", name);
+  _dbDatabase* db_impl = impl(db);
+  if (db_impl->chip_hash_.hasMember(name.c_str())) {
+    db_impl->getLogger()->error(utl::ODB, 385, "Chip {} already exists", name);
   }
-  _dbChip* chip = db->chip_tbl_->create();
+  _dbChip* chip = db_impl->chip_tbl_->create();
   chip->name_ = safe_strdup(name.c_str());
-  chip->type_ = (uint32_t) type;
-  if (db->chip_ == 0) {
-    db->chip_ = chip->getOID();
+  chip->type_ = static_cast<uint32_t>(type);
+  if (db_impl->chip_ == 0) {
+    db_impl->chip_ = chip->getOID();
   }
-  db->chip_hash_.insert(chip);
+  db_impl->chip_hash_.insert(chip);
   if (tech) {
     chip->tech_ = tech->getId();
   } else if (type == ChipType::DIE) {
     chip->getLogger()->error(
         utl::ODB, 422, "Cannot create DIE chip without technology");
   }
-  return (dbChip*) chip;
+  return pub(chip);
 }
 
-dbChip* dbChip::getChip(dbDatabase* db_, uint32_t dbid_)
+dbChip* dbChip::getChip(dbDatabase* db, uint32_t oid)
 {
-  _dbDatabase* db = (_dbDatabase*) db_;
-  return (dbChip*) db->chip_tbl_->getPtr(dbid_);
+  _dbDatabase* db_impl = impl(db);
+  return pub(db_impl->chip_tbl_->getPtr(oid));
 }
 
-void dbChip::destroy(dbChip* chip_)
+void dbChip::destroy(dbChip* chip)
 {
-  _dbChip* chip = (_dbChip*) chip_;
+  _dbChip* chip_impl = impl(chip);
   // Destroy chip connections
-  auto chip_conns = chip_->getChipConns();
+  auto chip_conns = chip->getChipConns();
   auto chip_conns_itr = chip_conns.begin();
   while (chip_conns_itr != chip_conns.end()) {
     auto chipConn = *chip_conns_itr++;
     dbChipConn::destroy(chipConn);
   }
   // destroy chip insts
-  auto chip_insts = chip_->getChipInsts();
+  auto chip_insts = chip->getChipInsts();
   auto chip_insts_itr = chip_insts.begin();
   while (chip_insts_itr != chip_insts.end()) {
     auto chipInst = *chip_insts_itr++;
@@ -838,13 +811,13 @@ void dbChip::destroy(dbChip* chip_)
   }
   // TODO: destroy instances of the current chip
   // Destroy chip
-  _dbDatabase* db = chip->getDatabase();
-  if (db->chip_ == chip->getOID()) {
+  _dbDatabase* db = chip_impl->getDatabase();
+  if (db->chip_ == chip_impl->getOID()) {
     db->chip_ = 0;
   }
-  dbProperty::destroyProperties(chip);
-  db->chip_hash_.remove(chip);
-  db->chip_tbl_->destroy(chip);
+  dbProperty::destroyProperties(chip_impl);
+  db->chip_hash_.remove(chip_impl);
+  db->chip_tbl_->destroy(chip_impl);
 }
 // User Code End dbChipPublicMethods
 }  // namespace odb

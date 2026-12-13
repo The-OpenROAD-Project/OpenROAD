@@ -25,9 +25,9 @@
 #include <vector>
 
 #include "MplObserver.h"
+#include "SACore.h"
 #include "SACoreHardMacro.h"
 #include "SACoreSoftMacro.h"
-#include "SimulatedAnnealingCore.h"
 #include "boost/polygon/polygon.hpp"
 #include "clusterEngine.h"
 #include "db_sta/dbNetwork.hh"
@@ -49,6 +49,19 @@ namespace mpl {
 ///////////////////////////////////////////////////////////
 // Class HierRTLMP
 using utl::MPL;
+
+namespace {
+
+// Scales a pin access blockage's depth by its share of the design's IOs.
+float ioDensityFactor(const int cluster_ios, const int total_ios)
+{
+  if (total_ios == 0) {
+    return 1.0f;
+  }
+  return 1.0f + (cluster_ios / static_cast<float>(total_ios));
+}
+
+}  // namespace
 
 HierRTLMP::~HierRTLMP() = default;
 
@@ -239,8 +252,7 @@ void HierRTLMP::blockMacroChannels()
     hard_macro.setRealLocation(inst->getLocation());
 
     const odb::Rect box = hard_macro.getBBox();
-    odb::dbBlockage* blockage = odb::dbBlockage::create(
-        block_, box.xMin(), box.yMin(), box.xMax(), box.yMax(), inst);
+    odb::dbBlockage* blockage = odb::dbBlockage::create(block_, box, inst);
     blockage->setSoft();
 
     ++blockage_count;
@@ -327,7 +339,7 @@ void HierRTLMP::runCoarseShaping()
 
   if (tree_->has_only_macros) {
     logger_->warn(MPL, 27, "Design has only macros!");
-    tree_->root->setClusterType(HardMacroCluster);
+    tree_->root->setClusterKind(ClusterKind::kMacro);
     return;
   }
 
@@ -378,7 +390,7 @@ void HierRTLMP::calculateChildrenTilings(Cluster* parent)
              parent->getName());
 
   // Current cluster is a hard macro cluster
-  if (parent->getClusterType() == HardMacroCluster) {
+  if (parent->isMacroCluster()) {
     debugPrint(logger_,
                MPL,
                "coarse_shaping",
@@ -482,26 +494,30 @@ void HierRTLMP::calculateChildrenTilings(Cluster* parent)
       if (graphics_) {
         graphics_->setOutline(new_outline);
       }
-      std::unique_ptr<SACoreSoftMacro> sa
-          = std::make_unique<SACoreSoftMacro>(tree_.get(),
-                                              new_outline,
-                                              macros,
-                                              shaping_core_weights_,
-                                              SASoftWeights(),
-                                              0.0,  // no notch size
-                                              0.0,  // no notch size
-                                              pos_swap_prob_ / action_sum,
-                                              neg_swap_prob_ / action_sum,
-                                              double_swap_prob_ / action_sum,
-                                              exchange_swap_prob_ / action_sum,
-                                              resize_prob_ / action_sum,
-                                              init_prob_,
-                                              max_num_step_,
-                                              num_perturb_per_step,
-                                              random_seed_,
-                                              graphics_.get(),
-                                              logger_,
-                                              block_);
+      std::unique_ptr<SACoreSoftMacro> sa = std::make_unique<SACoreSoftMacro>(
+          tree_.get(),
+          new_outline,
+          macros,
+          shaping_core_weights_,
+          SASoftWeights(),
+          0.0,  // no notch size
+          0.0,  // no notch size
+          SACoreActionProbs{
+              .pos_swap = pos_swap_prob_ / action_sum,
+              .neg_swap = neg_swap_prob_ / action_sum,
+              .double_swap = double_swap_prob_ / action_sum,
+              .exchange = exchange_swap_prob_ / action_sum,
+          },
+          SASoftActionsProbs{.resize = resize_prob_ / action_sum},
+          SAHyperparams{
+              .init_prob = init_prob_,
+              .max_num_step = max_num_step_,
+              .num_perturb_per_step = num_perturb_per_step,
+          },
+          random_seed_,
+          graphics_.get(),
+          logger_,
+          block_);
       sa_batch.push_back(std::move(sa));
     }
     if (sa_batch.size() == 1) {
@@ -540,26 +556,30 @@ void HierRTLMP::calculateChildrenTilings(Cluster* parent)
       if (graphics_) {
         graphics_->setOutline(new_outline);
       }
-      std::unique_ptr<SACoreSoftMacro> sa
-          = std::make_unique<SACoreSoftMacro>(tree_.get(),
-                                              new_outline,
-                                              macros,
-                                              shaping_core_weights_,
-                                              SASoftWeights(),
-                                              0.0,  // no notch size
-                                              0.0,  // no notch size
-                                              pos_swap_prob_ / action_sum,
-                                              neg_swap_prob_ / action_sum,
-                                              double_swap_prob_ / action_sum,
-                                              exchange_swap_prob_ / action_sum,
-                                              resize_prob_ / action_sum,
-                                              init_prob_,
-                                              max_num_step_,
-                                              num_perturb_per_step,
-                                              random_seed_,
-                                              graphics_.get(),
-                                              logger_,
-                                              block_);
+      std::unique_ptr<SACoreSoftMacro> sa = std::make_unique<SACoreSoftMacro>(
+          tree_.get(),
+          new_outline,
+          macros,
+          shaping_core_weights_,
+          SASoftWeights(),
+          0.0,  // no notch size
+          0.0,  // no notch size
+          SACoreActionProbs{
+              .pos_swap = pos_swap_prob_ / action_sum,
+              .neg_swap = neg_swap_prob_ / action_sum,
+              .double_swap = double_swap_prob_ / action_sum,
+              .exchange = exchange_swap_prob_ / action_sum,
+          },
+          SASoftActionsProbs{.resize = resize_prob_ / action_sum},
+          SAHyperparams{
+              .init_prob = init_prob_,
+              .max_num_step = max_num_step_,
+              .num_perturb_per_step = num_perturb_per_step,
+          },
+          random_seed_,
+          graphics_.get(),
+          logger_,
+          block_);
       sa_batch.push_back(std::move(sa));
     }
     if (sa_batch.size() == 1) {
@@ -825,10 +845,10 @@ void HierRTLMP::createBlockagesForIOBundles()
   const int base_depth = computePinAccessBaseDepth(io_bundles_span);
 
   for (Cluster* io_bundle : io_bundles) {
-    const float number_of_ios
-        = static_cast<float>(clustering_engine_->getNumberOfIOs(io_bundle));
-    const float io_density_factor = 1.0 + (number_of_ios / total_fixed_ios);
-    const int depth = base_depth * io_density_factor;
+    const int depth
+        = base_depth
+          * ioDensityFactor(clustering_engine_->getNumberOfIOs(io_bundle),
+                            total_fixed_ios);
     const odb::Rect rect = io_bundle->getBBox();
     const odb::Line line = rectToLine(block_, rect, logger_);
     const BoundaryRegion region(line, getBoundary(block_, rect));
@@ -927,9 +947,8 @@ void HierRTLMP::createBlockagesForConstraintRegions()
     const int cluster_number_of_ios
         = clustering_engine_->getNumberOfIOs(cluster_of_unplaced_ios);
 
-    const float io_density_factor
-        = 1.0 + (cluster_number_of_ios / static_cast<float>(total_ios));
-    const int depth = base_depth * io_density_factor;
+    const int depth
+        = base_depth * ioDensityFactor(cluster_number_of_ios, total_ios);
 
     const odb::Rect region_rect = cluster_of_unplaced_ios->getBBox();
     const odb::Line region_line = rectToLine(block_, region_rect, logger_);
@@ -941,13 +960,12 @@ void HierRTLMP::createBlockagesForConstraintRegions()
 BoundaryToRegionsMap HierRTLMP::getBoundaryToBlockedRegionsMap(
     const std::vector<odb::Rect>& blocked_regions_for_pins) const
 {
-  BoundaryToRegionsMap boundary_to_blocked_regions;
-  std::queue<odb::Rect> blocked_regions;
-
-  boundary_to_blocked_regions[Boundary::L] = blocked_regions;
-  boundary_to_blocked_regions[Boundary::R] = blocked_regions;
-  boundary_to_blocked_regions[Boundary::B] = blocked_regions;
-  boundary_to_blocked_regions[Boundary::T] = blocked_regions;
+  BoundaryToRegionsMap boundary_to_blocked_regions{
+      {Boundary::L, {}},
+      {Boundary::R, {}},
+      {Boundary::B, {}},
+      {Boundary::T, {}},
+  };
 
   for (const odb::Rect& blocked_region : blocked_regions_for_pins) {
     Boundary boundary = getBoundary(block_, blocked_region);
@@ -1071,16 +1089,21 @@ std::vector<Cluster*> HierRTLMP::getClustersOfUnplacedIOPins() const
 // 3) Macro dominance quadratic factor.
 int HierRTLMP::computePinAccessBaseDepth(const int io_span) const
 {
+  // Blockages along a zero-length span have no area, so depth is moot.
+  if (io_span <= 0) {
+    return 0;
+  }
+
   int64_t std_cell_area = 0;
   for (auto& cluster : tree_->root->getChildren()) {
-    if (cluster->getClusterType() == StdCellCluster) {
+    if (cluster->isStdCellCluster()) {
       std_cell_area += cluster->getArea();
     }
   }
 
   if (std_cell_area == 0) {
     for (auto& cluster : tree_->root->getChildren()) {
-      if (cluster->getClusterType() == MixedCluster) {
+      if (cluster->isMixedCluster()) {
         std_cell_area += cluster->getArea();
       }
     }
@@ -1183,7 +1206,7 @@ void HierRTLMP::adjustSoftBlockageWeight()
 
 void HierRTLMP::placeChildren(Cluster* parent)
 {
-  if (parent->getClusterType() == HardMacroCluster) {
+  if (parent->isMacroCluster()) {
     placeMacros(parent);
     return;
   }
@@ -1256,7 +1279,7 @@ void HierRTLMP::placeChildren(Cluster* parent)
     cluster->setSoftMacro(std::move(soft_macro));
 
     // merge fences and guides for hard macros within cluster
-    if (cluster->getClusterType() == StdCellCluster) {
+    if (cluster->isStdCellCluster()) {
       continue;
     }
     odb::Rect fence, guide;
@@ -1373,26 +1396,30 @@ void HierRTLMP::placeChildren(Cluster* parent)
       const bool single_array_single_std_cell_cluster
           = singleArraySingleStdCellCluster(macros);
 
-      std::unique_ptr<SACoreSoftMacro> sa
-          = std::make_unique<SACoreSoftMacro>(tree_.get(),
-                                              outline,
-                                              inflated_macros,
-                                              placement_core_weights_,
-                                              cluster_placement_weights_,
-                                              notch_h_th_,
-                                              notch_v_th_,
-                                              pos_swap_prob_ / action_sum,
-                                              neg_swap_prob_ / action_sum,
-                                              double_swap_prob_ / action_sum,
-                                              exchange_swap_prob_ / action_sum,
-                                              resize_prob_ / action_sum,
-                                              init_prob_,
-                                              max_num_step_,
-                                              num_perturb_per_step,
-                                              random_seed_,
-                                              graphics_.get(),
-                                              logger_,
-                                              block_);
+      std::unique_ptr<SACoreSoftMacro> sa = std::make_unique<SACoreSoftMacro>(
+          tree_.get(),
+          outline,
+          inflated_macros,
+          placement_core_weights_,
+          cluster_placement_weights_,
+          notch_h_th_,
+          notch_v_th_,
+          SACoreActionProbs{
+              .pos_swap = pos_swap_prob_ / action_sum,
+              .neg_swap = neg_swap_prob_ / action_sum,
+              .double_swap = double_swap_prob_ / action_sum,
+              .exchange = exchange_swap_prob_ / action_sum,
+          },
+          SASoftActionsProbs{.resize = resize_prob_ / action_sum},
+          SAHyperparams{
+              .init_prob = init_prob_,
+              .max_num_step = max_num_step_,
+              .num_perturb_per_step = num_perturb_per_step,
+          },
+          random_seed_,
+          graphics_.get(),
+          logger_,
+          block_);
       sa->setNumberOfSequencePairMacros(number_of_sequence_pair_macros);
       sa->enableEnhancements();
       sa->setFences(fences);
@@ -1705,21 +1732,15 @@ bool HierRTLMP::validUtilization(
       continue;
     }
 
-    switch (cluster->getClusterType()) {
-      case StdCellCluster: {
-        std_cell_cluster_area += cluster->getStdCellArea();
-        break;
-      }
-      case HardMacroCluster: {
-        const TilingList& tilings = cluster->getTilings();
-        macro_cluster_area += tilings.front().area();
-        break;
-      }
-      case MixedCluster: {
-        const TilingList& tilings = cluster->getTilings();
-        mixed_cluster_macro_area += tilings.front().area();
-        mixed_cluster_std_cell_area += cluster->getStdCellArea();
-      }
+    if (cluster->isStdCellCluster()) {
+      std_cell_cluster_area += cluster->getStdCellArea();
+    } else if (cluster->isMacroCluster()) {
+      const TilingList& tilings = cluster->getTilings();
+      macro_cluster_area += tilings.front().area();
+    } else if (cluster->isMixedCluster()) {
+      const TilingList& tilings = cluster->getTilings();
+      mixed_cluster_macro_area += tilings.front().area();
+      mixed_cluster_std_cell_area += cluster->getStdCellArea();
     }
   }
 
@@ -1944,22 +1965,26 @@ void HierRTLMP::placeMacros(Cluster* cluster)
       new_weights.outline *= (run_id + 1) * 10;
       new_weights.wirelength /= (run_id + 1);
 
-      std::unique_ptr<SACoreHardMacro> sa
-          = std::make_unique<SACoreHardMacro>(tree_.get(),
-                                              outline,
-                                              sa_macros,
-                                              new_weights,
-                                              pos_swap_prob,
-                                              neg_swap_prob,
-                                              double_swap_prob,
-                                              exchange_swap_prob,
-                                              init_prob_,
-                                              max_num_step_,
-                                              perturbations_per_step,
-                                              random_seed_ + run_id,
-                                              graphics_.get(),
-                                              logger_,
-                                              block_);
+      std::unique_ptr<SACoreHardMacro> sa = std::make_unique<SACoreHardMacro>(
+          tree_.get(),
+          outline,
+          sa_macros,
+          new_weights,
+          SACoreActionProbs{
+              .pos_swap = pos_swap_prob,
+              .neg_swap = neg_swap_prob,
+              .double_swap = double_swap_prob,
+              .exchange = exchange_swap_prob,
+          },
+          SAHyperparams{
+              .init_prob = init_prob_,
+              .max_num_step = max_num_step_,
+              .num_perturb_per_step = perturbations_per_step,
+          },
+          random_seed_ + run_id,
+          graphics_.get(),
+          logger_,
+          block_);
       sa->setNumberOfSequencePairMacros(number_of_sequence_pair_macros);
       sa->setNets(nets);
       sa->setFences(fences);
@@ -1990,7 +2015,7 @@ void HierRTLMP::placeMacros(Cluster* cluster)
 
     for (auto& sa : sa_batch) {
       // Reset weights so we can compare the final costs.
-      sa->setWeights(placement_core_weights_);
+      sa->setCoreWeights(placement_core_weights_);
 
       if (sa->isValid() && sa->getNormCost() < best_cost) {
         best_cost = sa->getNormCost();
@@ -2418,8 +2443,7 @@ void HierRTLMP::adjustRealMacroOrientation(
 void HierRTLMP::correctMacroOrientationByCluster()
 {
   for (auto& [_, cluster] : tree_->maps.id_to_cluster) {
-    if (cluster->getClusterType() != HardMacroCluster
-        || cluster->isFixedMacro()) {
+    if (!cluster->isMacroCluster() || cluster->isFixedMacro()) {
       continue;
     }
 
@@ -2502,8 +2526,7 @@ void HierRTLMP::commitMacroPlacementToDb()
     if (inst->getHalo() == nullptr || !inst->getHalo()->isSoft()) {
       hard_macro->setRealLocation(inst->getLocation());
       odb::Rect box = hard_macro->getBBox();
-      odb::dbBlockage* blockage = odb::dbBlockage::create(
-          block_, box.xMin(), box.yMin(), box.xMax(), box.yMax(), inst);
+      odb::dbBlockage* blockage = odb::dbBlockage::create(block_, box, inst);
       blockage->setSoft();
     }
   }
@@ -2572,7 +2595,7 @@ void HierRTLMP::createGroupForCluster(Cluster* cluster,
         continue;
       }
 
-      if (inst->isBlock() && cluster->getClusterType() == StdCellCluster) {
+      if (inst->isBlock() && cluster->isStdCellCluster()) {
         continue;
       }
 

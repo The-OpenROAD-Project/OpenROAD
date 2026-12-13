@@ -18,7 +18,6 @@ template class dbTable<_dbTechLayerTwoWiresForbiddenSpcRule>;
 bool _dbTechLayerTwoWiresForbiddenSpcRule::operator==(
     const _dbTechLayerTwoWiresForbiddenSpcRule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.min_exact_span_length != rhs.flags_.min_exact_span_length) {
     return false;
   }
@@ -42,7 +41,6 @@ bool _dbTechLayerTwoWiresForbiddenSpcRule::operator==(
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbTechLayerTwoWiresForbiddenSpcRule::operator<(
@@ -92,7 +90,7 @@ dbOStream& operator<<(dbOStream& stream,
   return stream;
 }
 
-void _dbTechLayerTwoWiresForbiddenSpcRule::collectMemInfo(MemInfo& info)
+void _dbTechLayerTwoWiresForbiddenSpcRule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -215,21 +213,20 @@ bool dbTechLayerTwoWiresForbiddenSpcRule::isMaxExactSpanLength() const
 
 // User Code Begin dbTechLayerTwoWiresForbiddenSpcRulePublicMethods
 dbTechLayerTwoWiresForbiddenSpcRule*
-dbTechLayerTwoWiresForbiddenSpcRule::create(dbTechLayer* _layer)
+dbTechLayerTwoWiresForbiddenSpcRule::create(dbTechLayer* layer)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) _layer;
+  _dbTechLayer* layer_impl = impl(layer);
   _dbTechLayerTwoWiresForbiddenSpcRule* newrule
-      = layer->two_wires_forbidden_spc_rules_tbl_->create();
-  return ((dbTechLayerTwoWiresForbiddenSpcRule*) newrule);
+      = layer_impl->two_wires_forbidden_spc_rules_tbl_->create();
+  return pub(newrule);
 }
 
 void dbTechLayerTwoWiresForbiddenSpcRule::destroy(
     dbTechLayerTwoWiresForbiddenSpcRule* rule)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) rule->getImpl()->getOwner();
+  _dbTechLayer* layer = static_cast<_dbTechLayer*>(rule->getImpl()->getOwner());
   dbProperty::destroyProperties(rule);
-  layer->two_wires_forbidden_spc_rules_tbl_->destroy(
-      (_dbTechLayerTwoWiresForbiddenSpcRule*) rule);
+  layer->two_wires_forbidden_spc_rules_tbl_->destroy(impl(rule));
 }
 // User Code End dbTechLayerTwoWiresForbiddenSpcRulePublicMethods
 }  // namespace odb

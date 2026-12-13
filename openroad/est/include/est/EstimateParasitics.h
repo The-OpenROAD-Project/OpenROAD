@@ -103,6 +103,9 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
                // Return values.
                double& res,
                double& cap) const;
+  void layerRC(odb::dbTechLayer* layer,
+               double& res,
+               double& cap) const override;
   // A null tech in the setters below writes the default values used by
   // chips whose technology has no specific values.
   void addClkLayer(odb::dbTech* tech, odb::dbTechLayer* layer);
@@ -155,6 +158,12 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   // placement; kNone once a SPEF has been read. An unplaced design, a
   // congested route and a placement without wire RC are errors.
   ParasiticsSrc designParasiticsSrc();
+  // Whether global routes can estimate parasitics. Routes rebuilt from
+  // detailed_route guides cannot: they are not usable global routes.
+  bool canEstimateFromGlobalRoutes();
+  // Reject a source the design cannot estimate from, before any state
+  // changes, so a caught error leaves the parasitics as they were.
+  void checkParasiticsSrc(ParasiticsSrc src);
   // read_spef annotated the parasitics; designParasiticsSrc leaves them.
   void spefRead() { spef_read_ = true; }
   // Where the parasitics came from: spef, placement, global_routing or none.
@@ -167,11 +176,13 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
                              const sta::Net* net,
                              sta::SpefWriter* spef_writer = nullptr,
                              sta::ArcDelayCalc* arc_delay_calc = nullptr);
+  // is_clk uses the clock layer RC instead of the signal layer's.
   void makeWireParasitic(sta::Net* net,
                          sta::Pin* drvr_pin,
                          sta::Pin* load_pin,
                          double wire_length,  // meters
-                         const sta::Scene* corner);
+                         const sta::Scene* corner,
+                         bool is_clk = false);
   bool haveEstimatedParasitics() const;
   void parasiticsInvalid(const sta::Net* net);
   void parasiticsInvalid(const odb::dbNet* net);
@@ -216,12 +227,15 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   SteinerTree* makeSteinerTree(odb::Point drvr_location,
                                const std::vector<odb::Point>& sink_locations);
   SteinerTree* makeSteinerTree(const sta::Pin* drvr_pin);
+  // Pre-build shared Steiner LUTs so worker threads can call makeSteinerTree().
+  void prepareForThreads();
   void updateParasitics();
   // Updates pin access deferred by incremental global routing, reroutes the
   // nets whose access points changed and invalidates their parasitics.
   void finishIncrementalRoutes();
-  void ensureWireParasitic(const sta::Pin* drvr_pin);
-  void ensureWireParasitic(const sta::Pin* drvr_pin, const sta::Net* net);
+  // Returns true if the net's wire parasitics were estimated or updated.
+  bool ensureWireParasitic(const sta::Pin* drvr_pin);
+  bool ensureWireParasitic(const sta::Pin* drvr_pin, const sta::Net* net);
   void highlightSteiner(const sta::Pin* drvr);
 
   sta::dbNetwork* getDbNetwork() { return db_network_; }
@@ -279,6 +293,7 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   bool hasIdealClocks(const sta::Mode* mode) const;
   bool hasIdealClocks() const;
   bool isSkipNet(const sta::Net* net) const;
+  void updatePlacementParasitics();
   void estimateWireParasiticSteiner(const sta::Pin* drvr_pin,
                                     const sta::Net* net,
                                     sta::SpefWriter* spef_writer,
@@ -291,6 +306,8 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   bool isPad(const sta::Instance* inst) const;
   odb::dbTechLayer* getPinLayer(const sta::Pin* pin);
   double computeAverageCutResistance(sta::Scene* scene);
+  // Connect the pins at a Steiner point to `node`, collapsing any multi-layer
+  // via stack into a single equivalent series resistor.
   void parasiticNodeConnectPins(sta::Parasitics* parasitics,
                                 sta::Parasitic* parasitic,
                                 sta::ParasiticNode* node,
@@ -299,9 +316,9 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
                                 size_t& resistor_id,
                                 sta::Scene* scene,
                                 std::set<const sta::Pin*>& connected_pins,
-                                const sta::Net* net,
-                                int& max_node_index,
                                 bool is_clk);
+  // Insert equivalent via resistance between `pin_layer` and `tree_layer`,
+  // summing all intermediate cut resistances into one series resistor.
   void insertViaResistances(odb::dbTechLayer* pin_layer,
                             odb::dbTechLayer* tree_layer,
                             sta::Parasitics* parasitics,
@@ -309,9 +326,7 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
                             sta::ParasiticNode* pin_node,
                             sta::ParasiticNode* node,
                             size_t& resistor_id,
-                            sta::Scene* corner,
-                            const sta::Net* net,
-                            int& max_node_index);
+                            sta::Scene* corner);
   void net2Pins(const sta::Net* net,
                 const sta::Pin*& pin1,
                 const sta::Pin*& pin2) const;

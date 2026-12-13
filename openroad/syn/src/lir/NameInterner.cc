@@ -125,7 +125,7 @@ NameId NameInterner::intern(std::string_view name)
     assert(id.isValid() && "NameInterner is read-only: cannot add a name");
     return id;
   }
-  absl::MutexLockMaybe lock(lockIfParallel());
+  absl::MutexLockMaybe lock(lockIfConcurrent());
   return internUnlocked(key);
 }
 
@@ -163,23 +163,23 @@ NameId NameInterner::internPrefixed(std::string_view prefix, NameId leaf)
     path.append(text(leaf.rawIndex()));
     return intern(path);
   }
-  absl::MutexLockMaybe lock(lockIfParallel());
+  absl::MutexLockMaybe lock(lockIfConcurrent());
   return internPrefixedUnlocked(prefix, leaf);
 }
 
 NameId NameInterner::find(std::string_view name) const
 {
-  // Parallel-write mode would make the result depend on thread order.
-  assert(!isParallelWrite()
-         && "NameInterner::find() cannot be called in parallel write mode");
-  absl::MutexLockMaybe lock(lockIfParallel());
+  // Concurrent-write mode would make the result depend on thread order.
+  assert(!isConcurrentWrite()
+         && "NameInterner::find() cannot be called in concurrent write mode");
+  absl::MutexLockMaybe lock(lockIfConcurrent());
   return lookup(Key{.text = name, .hash = hashOf(name)});
 }
 
 std::string_view NameInterner::name(NameId id) const
 {
   assert(id.isValid());
-  absl::MutexLockMaybe lock(lockIfParallel());
+  absl::MutexLockMaybe lock(lockIfConcurrent());
   return text(id.rawIndex());
 }
 
@@ -198,7 +198,7 @@ bool NameInterner::contains(NameId id) const
 
 size_t NameInterner::size() const
 {
-  absl::MutexLockMaybe lock(lockIfParallel());
+  absl::MutexLockMaybe lock(lockIfConcurrent());
   return count();
 }
 

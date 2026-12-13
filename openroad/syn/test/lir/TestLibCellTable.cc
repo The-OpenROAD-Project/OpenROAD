@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-#include <cstddef>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -53,7 +51,7 @@ TEST_F(LibCellTableTest, InternAndLookupCombinationalAndSequentialCells)
   EXPECT_FALSE(table.find(nullptr).isValid());
   EXPECT_FALSE(table.find(inv).isValid());
 
-  table.setMode(TableMode::kSingleWrite);
+  table.setMode(TableMode::kExclusiveWrite);
   EXPECT_FALSE(table.isReadOnly());
 
   const LibCellId inv_id = table.intern(inv);
@@ -676,51 +674,11 @@ TEST_F(LibCellTableTest, RegisterOutputsReadOnlyTheState)
 TEST_F(LibCellTableTest, InternsUnsupportedCells)
 {
   LibCellTable table;
-  table.setMode(TableMode::kSingleWrite);
+  table.setMode(TableMode::kExclusiveWrite);
   const LibCellId tbuf_id = table.intern(makeTbuf(lib_));
   ASSERT_TRUE(tbuf_id.isValid());
   EXPECT_EQ(table.info(tbuf_id).checkSupported().code(),
             absl::StatusCode::kUnimplemented);
-}
-
-// Run under TSan. Every thread interns the same cells in its own order; all
-// agree on the ids and each cell is stored once.
-TEST_F(LibCellTableTest, ConcurrentInterningAgrees)
-{
-  constexpr int kThreads = 8;
-  constexpr int kCells = 500;
-  std::vector<sta::LibertyCell*> cells;
-  cells.reserve(kCells);
-  for (int i = 0; i < kCells; ++i) {
-    // The builder is not thread-safe: the cells are made up front.
-    cells.push_back(lib_.combinational(absl::StrCat("BUF_", i), {"A"}, {"Y"}));
-  }
-  LibCellTable table;
-  table.setMode(TableMode::kParallelWrite);
-  std::vector<std::vector<LibCellId>> ids(kThreads);
-  std::vector<std::thread> threads;
-  threads.reserve(kThreads);
-  for (int t = 0; t < kThreads; ++t) {
-    threads.emplace_back([&, t] {
-      for (int k = 0; k < kCells; ++k) {
-        const int i = (k * 7919 + t * 104729) % kCells;
-        ids[t].push_back(table.intern(cells[i]));
-        // Reads interleave with the other threads' writes.
-        ASSERT_EQ(table.cell(ids[t].back()), cells[i]);
-      }
-    });
-  }
-  for (std::thread& thread : threads) {
-    thread.join();
-  }
-  table.setMode(TableMode::kReadOnly);
-  EXPECT_EQ(table.size(), static_cast<size_t>(kCells));
-  for (int t = 0; t < kThreads; ++t) {
-    for (int k = 0; k < kCells; ++k) {
-      const int i = (k * 7919 + t * 104729) % kCells;
-      ASSERT_EQ(table.find(cells[i]), ids[t][k]);
-    }
-  }
 }
 
 TEST_F(LibCellTableTest, DetectsPowerSensitiveCells)

@@ -9,12 +9,15 @@ package(features = ["layering_check"])
 
 COMPULSORY_TESTS = [
     "partition_gcd",
+    "partition_gcd_fence",
+    "partition_gcd_rerun",
     "read_part",
     "write_artnet",
 ]
 
 PASSFAIL_TESTS = [
     "ilp_fixed_vertices",
+    "partition_cut_delay",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
@@ -86,6 +89,18 @@ filegroup(
     )
     for test_name in ALL_TESTS
 ]
+
+cc_test(
+    name = "TestCutDelay",
+    srcs = ["cpp/TestCutDelay.cpp"],
+    features = ["-layering_check"],
+    deps = [
+        "//openroad/par",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
 
 cc_test(
     name = "TestILPFixedVertices",

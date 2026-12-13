@@ -1,0 +1,6 @@
+[INFO ODB-0227] LEF file: backside_data/backside_macro.lef, created 6 layers, 2 library cells
+[INFO ODB-0128] Design: backside_macro_top
+[INFO ODB-0131]     Created 2 components and 4 component-terminals.
+[INFO PDN-0001] Inserting grid: grid
+[INFO PDN-0001] Inserting grid: macro - u_macro
+No differences found.
