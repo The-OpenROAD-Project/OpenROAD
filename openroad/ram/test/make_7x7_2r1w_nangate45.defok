@@ -1344,9 +1344,8 @@ NETS 179 ;
       NEW metal2 ( 5595 749 ) ( * 777 )
       NEW metal3 ( 5329 749 ) ( 5595 * )
       NEW metal2 ( 5291 217 ) ( * 245 )
-      NEW metal3 ( 5291 245 ) ( 5301 * )
-      NEW metal3 ( 5301 245 ) ( * 259 )
-      NEW metal3 ( 5301 259 ) ( 5658 * 0 )
+      NEW metal3 ( 5291 245 ) ( * 259 )
+      NEW metal3 ( 5291 259 ) ( 5658 * 0 )
       NEW metal2 ( 5329 259 ) ( * 805 )
       NEW metal1 ( 5291 777 ) via1_4
       NEW metal1 ( 5595 777 ) via1_4
@@ -1577,16 +1576,16 @@ NETS 179 ;
       NEW metal1 ( 4702 329 ) via1_7
       NEW metal1 ( 4702 511 ) via1_7 ;
     - decoder_p0.pre_a1_0_0 ( decoder_p0.and_pre_a1_0_0 ZN ) ( decoder_p0.and_word4 A1 ) ( decoder_p0.and_word0 A1 ) + USE SIGNAL
-      + ROUTED metal2 ( 4968 63 ) ( 5006 * )
-      NEW metal2 ( 4968 63 ) ( * 623 )
-      NEW metal2 ( 4968 623 ) ( 5006 * )
-      NEW metal2 ( 5006 623 ) ( * 630 )
-      NEW metal2 ( 5006 63 ) ( * 77 )
+      + ROUTED metal2 ( 4968 609 ) ( 5006 * )
+      NEW metal2 ( 5006 609 ) ( * 623 )
+      NEW metal2 ( 4968 63 ) ( 5006 * )
       NEW metal3 ( 5006 77 ) ( 5139 * )
+      NEW metal2 ( 5006 63 ) ( * 77 )
+      NEW metal2 ( 4968 63 ) ( * 609 )
+      NEW metal1 ( 5006 623 ) via1_4
+      NEW metal1 ( 5006 63 ) via1_4
       NEW metal1 ( 5139 77 ) via1_4
       NEW metal2 ( 5139 77 ) via2_5
-      NEW metal1 ( 5006 63 ) via1_4
-      NEW metal1 ( 5006 630 ) via1_4
       NEW metal2 ( 5006 77 ) via2_5 ;
     - decoder_p0.pre_a1_0_1 ( decoder_p0.and_pre_a1_0_1 ZN ) ( decoder_p0.and_word5 A1 ) ( decoder_p0.and_word1 A1 ) + USE SIGNAL
       + ROUTED metal3 ( 4993 217 ) ( 5006 * )

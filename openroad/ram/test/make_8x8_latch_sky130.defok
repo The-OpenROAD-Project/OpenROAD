@@ -1006,18 +1006,19 @@ NETS 149 ;
     - addr_rw[2] ( PIN addr_rw[2] ) ( decoder_p0.inv_p0_a2 A ) ( decoder_p0.and_word7 B ) ( decoder_p0.and_word6 B ) ( decoder_p0.and_word5 B ) ( decoder_p0.and_word4 B ) + USE SIGNAL
       + ROUTED met2 ( 9453 85 ) ( * 170 )
       NEW met3 ( 9453 170 ) ( 9522 * 0 )
-      NEW met1 ( 9085 1241 ) ( 9131 * )
+      NEW met1 ( 9088 1241 ) ( 9131 * )
       NEW met1 ( 9131 1241 ) ( * 1275 )
       NEW met1 ( 9131 1275 ) ( 9407 * )
       NEW met2 ( 9407 170 ) ( * 1275 )
       NEW met2 ( 9407 170 ) ( 9453 * )
+      NEW met1 ( 9085 1241 ) ( 9088 * )
       NEW met2 ( 9085 1479 ) ( * 1751 )
       NEW met2 ( 9085 1751 ) ( * 2023 )
       NEW met2 ( 9085 1241 ) ( * 1479 )
       NEW li1 ( 9453 85 ) L1M1_PR_MR
       NEW met1 ( 9453 85 ) M1M2_PR
       NEW met2 ( 9453 170 ) M2M3_PR
-      NEW li1 ( 9085 1241 ) L1M1_PR_MR
+      NEW li1 ( 9088 1241 ) L1M1_PR_MR
       NEW met1 ( 9407 1275 ) M1M2_PR
       NEW met1 ( 9085 1241 ) M1M2_PR
       NEW li1 ( 9085 1479 ) L1M1_PR_MR
@@ -1908,33 +1909,33 @@ NETS 149 ;
       + ROUTED met1 ( 713 867 ) ( * 935 )
       NEW met1 ( 7475 901 ) ( * 935 )
       NEW met1 ( 7475 901 ) ( 8717 * )
-      NEW met1 ( 7475 935 ) ( * 1003 )
-      NEW met1 ( 1679 867 ) ( * 935 )
-      NEW met1 ( 713 867 ) ( 1679 * )
-      NEW met1 ( 2645 867 ) ( * 935 )
-      NEW met1 ( 3611 867 ) ( * 935 )
-      NEW met1 ( 2645 867 ) ( 3611 * )
-      NEW met1 ( 4577 867 ) ( * 935 )
-      NEW met1 ( 3611 867 ) ( 4577 * )
-      NEW met1 ( 5543 867 ) ( * 935 )
-      NEW met1 ( 4577 867 ) ( 5543 * )
       NEW met1 ( 6509 969 ) ( * 1003 )
-      NEW met1 ( 5819 1003 ) ( 6509 * )
-      NEW met2 ( 5819 901 ) ( * 1003 )
-      NEW met1 ( 5543 901 ) ( 5819 * )
-      NEW met1 ( 1679 867 ) ( 2645 * )
       NEW met1 ( 6509 1003 ) ( 7475 * )
+      NEW met1 ( 7475 935 ) ( * 1003 )
+      NEW met1 ( 5543 969 ) ( 5727 * )
+      NEW met1 ( 5727 969 ) ( * 974 )
+      NEW met1 ( 5727 974 ) ( 5773 * )
+      NEW met1 ( 5773 974 ) ( * 1003 )
+      NEW met1 ( 4577 867 ) ( * 935 )
+      NEW met1 ( 4577 867 ) ( 5543 * )
+      NEW met1 ( 5543 867 ) ( * 969 )
+      NEW met1 ( 3611 867 ) ( * 935 )
+      NEW met1 ( 3611 867 ) ( 4577 * )
+      NEW met1 ( 2645 867 ) ( * 935 )
+      NEW met1 ( 2645 867 ) ( 3611 * )
+      NEW met1 ( 1679 867 ) ( * 935 )
+      NEW met1 ( 1679 867 ) ( 2645 * )
+      NEW met1 ( 713 867 ) ( 1679 * )
+      NEW met1 ( 5773 1003 ) ( 6509 * )
       NEW li1 ( 713 935 ) L1M1_PR_MR
       NEW li1 ( 7475 935 ) L1M1_PR_MR
       NEW li1 ( 8717 901 ) L1M1_PR_MR
-      NEW li1 ( 1679 935 ) L1M1_PR_MR
-      NEW li1 ( 2645 935 ) L1M1_PR_MR
-      NEW li1 ( 3611 935 ) L1M1_PR_MR
-      NEW li1 ( 4577 935 ) L1M1_PR_MR
-      NEW li1 ( 5543 935 ) L1M1_PR_MR
       NEW li1 ( 6509 969 ) L1M1_PR_MR
-      NEW met1 ( 5819 1003 ) M1M2_PR
-      NEW met1 ( 5819 901 ) M1M2_PR ;
+      NEW li1 ( 5543 969 ) L1M1_PR_MR
+      NEW li1 ( 4577 935 ) L1M1_PR_MR
+      NEW li1 ( 3611 935 ) L1M1_PR_MR
+      NEW li1 ( 2645 935 ) L1M1_PR_MR
+      NEW li1 ( 1679 935 ) L1M1_PR_MR ;
     - storage_3_0_0.we ( storage_3_0_0.gcand X ) ( storage_3_0_0.cg GATE ) + USE SIGNAL
       + ROUTED met1 ( 7981 1003 ) ( 8625 * )
       NEW li1 ( 7981 1003 ) L1M1_PR_MR
@@ -2138,26 +2139,29 @@ NETS 149 ;
       NEW met1 ( 5543 1513 ) ( * 1547 )
       NEW met1 ( 4577 1513 ) ( * 1547 )
       NEW met1 ( 4577 1547 ) ( 5543 * )
+      NEW met1 ( 3611 1445 ) ( * 1479 )
+      NEW met1 ( 3611 1445 ) ( 3703 * )
+      NEW met1 ( 3703 1445 ) ( * 1513 )
+      NEW met1 ( 3703 1513 ) ( 3979 * )
+      NEW met1 ( 3979 1513 ) ( * 1547 )
+      NEW met1 ( 3979 1547 ) ( 4577 * )
+      NEW met1 ( 3611 1411 ) ( * 1445 )
+      NEW met1 ( 2645 1411 ) ( 3611 * )
       NEW met1 ( 7475 1445 ) ( * 1479 )
       NEW met1 ( 7475 1445 ) ( 8717 * )
       NEW met1 ( 6509 1513 ) ( * 1547 )
       NEW met1 ( 6509 1547 ) ( 7475 * )
       NEW met1 ( 7475 1479 ) ( * 1547 )
       NEW met1 ( 5543 1547 ) ( 6509 * )
-      NEW met1 ( 3611 1513 ) ( 3979 * )
-      NEW met1 ( 3979 1513 ) ( * 1547 )
-      NEW met1 ( 3611 1411 ) ( * 1513 )
-      NEW met1 ( 2645 1411 ) ( 3611 * )
-      NEW met1 ( 3979 1547 ) ( 4577 * )
       NEW li1 ( 1679 1479 ) L1M1_PR_MR
       NEW li1 ( 713 1479 ) L1M1_PR_MR
       NEW li1 ( 2645 1479 ) L1M1_PR_MR
       NEW li1 ( 5543 1513 ) L1M1_PR_MR
       NEW li1 ( 4577 1513 ) L1M1_PR_MR
+      NEW li1 ( 3611 1479 ) L1M1_PR_MR
       NEW li1 ( 7475 1479 ) L1M1_PR_MR
       NEW li1 ( 8717 1445 ) L1M1_PR_MR
-      NEW li1 ( 6509 1513 ) L1M1_PR_MR
-      NEW li1 ( 3611 1513 ) L1M1_PR_MR ;
+      NEW li1 ( 6509 1513 ) L1M1_PR_MR ;
     - storage_5_0_0.we ( storage_5_0_0.gcand X ) ( storage_5_0_0.cg GATE ) + USE SIGNAL
       + ROUTED met1 ( 7981 1547 ) ( 8625 * )
       NEW li1 ( 7981 1547 ) L1M1_PR_MR
