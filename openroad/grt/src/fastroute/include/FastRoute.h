@@ -121,8 +121,8 @@ class MinHeap3D
 
   void decreaseKey(int idx, int dist)
   {
-    const int i = pos_[idx];
-    entries_[i].dist = dist;
+    const int i = pos_.data()[idx];
+    entries_.data()[i].dist = dist;
     siftUp(i);
   }
 
@@ -149,47 +149,51 @@ class MinHeap3D
 
   void siftUp(int i)
   {
-    const Entry tmp = entries_[i];
-    while (i > 0 && entries_[parentIndex(i)].dist > tmp.dist) {
+    Entry* const entries = entries_.data();
+    int* const pos = pos_.data();
+    const Entry tmp = entries[i];
+    while (i > 0 && entries[parentIndex(i)].dist > tmp.dist) {
       const int parent = parentIndex(i);
-      entries_[i] = entries_[parent];
-      pos_[entries_[i].idx] = i;
+      entries[i] = entries[parent];
+      pos[entries[i].idx] = i;
       i = parent;
     }
-    entries_[i] = tmp;
-    pos_[tmp.idx] = i;
+    entries[i] = tmp;
+    pos[tmp.idx] = i;
   }
 
   void siftDown()
   {
     bool stop = false;
     const int heap_size = entries_.size();
+    Entry* const entries = entries_.data();
+    int* const pos = pos_.data();
     int i = 0;
 
-    const Entry tmp = entries_[i];
+    const Entry tmp = entries[i];
     do {
       const int l = leftIndex(i);
       const int r = rightIndex(i);
 
       int smallest;
-      if (l < heap_size && entries_[l].dist < tmp.dist) {
+      if (l < heap_size && entries[l].dist < tmp.dist) {
         smallest = l;
-        if (r < heap_size && entries_[r].dist < entries_[l].dist) {
+        if (r < heap_size && entries[r].dist < entries[l].dist) {
           smallest = r;
         }
       } else {
         smallest = i;
-        if (r < heap_size && entries_[r].dist < tmp.dist) {
+        if (r < heap_size && entries[r].dist < tmp.dist) {
           smallest = r;
         }
       }
       if (smallest != i) {
-        entries_[i] = entries_[smallest];
-        pos_[entries_[i].idx] = i;
+        entries[i] = entries[smallest];
+        pos[entries[i].idx] = i;
         i = smallest;
       } else {
-        entries_[i] = tmp;
-        pos_[tmp.idx] = i;
+        entries[i] = tmp;
+        pos[tmp.idx] = i;
         stop = true;
       }
     } while (!stop);
@@ -720,6 +724,13 @@ class FastRouteCore
                            bool is_via);
   void mazeRouteMSMDOrder3D(int expand, int ripupTHlb, int ripupTHub);
   Maze3DViaCosts computeMaze3DViaCosts();
+  bool mazeRouteNet3D(int netID,
+                      int expand,
+                      int ripupTHlb,
+                      int ripupTHub,
+                      int max_reroute_iter,
+                      const Maze3DViaCosts& via_costs,
+                      Maze3DScratch& scratch);
   bool canRunMaze3D(int overflow_2d) const;
   void addNeighborPoints(int netID,
                          int n1,
