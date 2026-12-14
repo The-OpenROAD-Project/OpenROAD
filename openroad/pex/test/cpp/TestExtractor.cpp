@@ -200,7 +200,7 @@ TEST_F(ExtractorTest, IndexEqualsEveryBox)
   const BlockBoxes boxes = readBlockBoxes(block_, stack_, evaluator);
   const BlockIndex index(boxes, evaluator, 2);
   const int count = static_cast<int>(boxes.boxes.size());
-  std::vector<odb::Rect> rects;
+  std::vector<ReachRect> rects;
   std::vector<int> ids;
   int compared = 0;
   for (size_t n = 0; n < boxes.nets.size(); n++) {
@@ -330,8 +330,8 @@ TEST_F(ExtractorTest, Commit)
     for (const double g : p.ground) {
       seen += g;
     }
-    for (const auto& [key, value] : p.couplings) {
-      seen += value;
+    for (const NetCoupling& c : p.couplings) {
+      seen += c.value;
     }
   }
   EXPECT_GT(extracted, 100);
@@ -386,20 +386,28 @@ TEST_F(ExtractorTest, ReachAtLimits)
   while (evaluator.layerName(met1) != "met1") {
     met1++;
   }
-  std::vector<odb::Rect> rects;
-  evaluator.reach(
-      {.net = 0, .layer = met1, .rect = {kMax - 1000, 0, kMax, 140}}, rects);
-  ASSERT_EQ(rects.size(), evaluator.layerCount());
-  for (const odb::Rect& r : rects) {
-    EXPECT_EQ(r.xMax(), kMax);
-    EXPECT_LT(r.xMin(), kMax - 1000);
-  }
-  evaluator.reach(
-      {.net = 0, .layer = met1, .rect = {kMin, 0, kMin + 1000, 140}}, rects);
-  for (const odb::Rect& r : rects) {
-    EXPECT_EQ(r.xMin(), kMin);
-    EXPECT_GT(r.xMax(), kMin + 1000);
-  }
+  // Each layer has a rectangle reaching past the box along it.
+  auto check = [&](const odb::Rect& box, const bool at_max) {
+    std::vector<ReachRect> rects;
+    evaluator.reach({.net = 0, .layer = met1, .rect = box}, rects);
+    std::vector<bool> past(evaluator.layerCount(), false);
+    for (const ReachRect& r : rects) {
+      if (at_max) {
+        EXPECT_EQ(r.rect.xMax(), kMax);
+        EXPECT_LE(r.rect.xMin(), box.xMin());
+        past[r.layer] = past[r.layer] || r.rect.xMin() < box.xMin();
+      } else {
+        EXPECT_EQ(r.rect.xMin(), kMin);
+        EXPECT_GE(r.rect.xMax(), box.xMax());
+        past[r.layer] = past[r.layer] || r.rect.xMax() > box.xMax();
+      }
+    }
+    for (int l = 0; l < evaluator.layerCount(); l++) {
+      EXPECT_TRUE(past[l]) << evaluator.layerName(l);
+    }
+  };
+  check({kMax - 1000, 0, kMax, 140}, true);
+  check({kMin, 0, kMin + 1000, 140}, false);
 }
 
 }  // namespace

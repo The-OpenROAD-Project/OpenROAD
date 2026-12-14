@@ -25,6 +25,7 @@ test_suite(
     tests = [
         ":code_coverage_test",
         ":coverity_bazel_rules_test",
+        ":find_messages_test",
         ":test_whittle",
     ],
 )
@@ -54,6 +55,13 @@ py_library(
     name = "coverity_bazel_rules",
     srcs = ["coverity_bazel_rules.py"],
     imports = ["."],
+)
+
+py_test(
+    name = "find_messages_test",
+    size = "small",
+    srcs = ["find_messages_test.py"],
+    data = ["find_messages.py"],
 )
 
 py_test(

@@ -9,9 +9,9 @@
 #include "GeoTypes.h"
 #include "GridGraph.h"
 #include "Netlist.h"
-#include "PinGeometry.h"
 #include "geo.h"
 #include "odb/db.h"
+#include "odb/pinGeometry.h"
 
 namespace grt {
 
@@ -61,7 +61,7 @@ GRNet::GRNet(const CUGRNet& base_net, const GridGraph* grid_graph)
   }
 
   for (const auto& [port_index, bterm] : pin_index_to_bterm_) {
-    odb::dbITerm* covering_iterm = findCoveringITerm(bterm);
+    odb::dbITerm* covering_iterm = odb::findCoveringITerm(bterm);
     if (covering_iterm == nullptr) {
       continue;
     }

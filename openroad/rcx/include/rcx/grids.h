@@ -245,7 +245,6 @@ class Track
   void initTargetWire(int noPowerWire);
   Wire* nextTargetWire(int noPowerWire);
   Wire* getTargetWire();
-  void adjustOverlapMakerEnd(uint32_t markerCnt);
   void adjustOverlapMakerEnd(uint32_t markerCnt, int start, uint32_t markerLen);
   uint32_t trackContextOn(int orig,
                           int end,
@@ -450,35 +449,35 @@ class Grid
   GridTable* _gridtable = nullptr;
   Track** _trackTable = nullptr;
   uint32_t* _blockedTrackTable = nullptr;
-  int _trackCnt;
+  int _trackCnt = 0;
   uint32_t* _subTrackCnt = nullptr;
-  int _base;
-  int _max;
+  int _base = 0;
+  int _max = 0;
 
-  int _start;  // laterally
-  int _end;
+  int _start = 0;  // laterally
+  int _end = 0;
 
-  int _lo[2];
-  int _hi[2];
+  int _lo[2]{};
+  int _hi[2]{};
 
-  int _width;
-  int _pitch;
-  uint32_t _level;
-  uint32_t _dir;
-  int _markerLen;
-  uint32_t _markerCnt;
-  uint32_t _searchLowTrack;
-  uint32_t _searchHiTrack;
-  uint32_t _searchLowMarker;
-  uint32_t _searchHiMarker;
+  int _width = 0;
+  int _pitch = 0;
+  uint32_t _level = 0;
+  uint32_t _dir = 0;
+  int _markerLen = 0;
+  uint32_t _markerCnt = 0;
+  uint32_t _searchLowTrack = 0;
+  uint32_t _searchHiTrack = 0;
+  uint32_t _searchLowMarker = 0;
+  uint32_t _searchHiMarker = 0;
 
-  AthPool<Track>* _trackPoolPtr;
-  AthPool<Wire>* _wirePoolPtr;
+  AthPool<Track>* _trackPoolPtr = nullptr;
+  AthPool<Wire>* _wirePoolPtr = nullptr;
 
-  uint32_t _wireType;
+  uint32_t _wireType = 0;
 
-  uint32_t _currentTrack;
-  uint32_t _lastFreeTrack;
+  uint32_t _currentTrack = 0;
+  uint32_t _lastFreeTrack = 0;
 
   friend class GridTable;
 };
