@@ -3160,7 +3160,7 @@ void NesterovBase::updateDensitySize()
       [&](std::size_t index) {
         auto it = nb_gcells_.begin() + index;
         auto& gCell = *it;  // Host iteration over the placement data
-        constexpr long double kSqrt2 = std::numbers::sqrt2_v<long double>;
+        constexpr double kSqrt2 = std::numbers::sqrt2;
         float scaleX = 0, scaleY = 0;
         float densitySizeX = 0, densitySizeY = 0;
         if (gCell->dx() < kSqrt2 * bg_.getBinSizeX()) {
