@@ -364,7 +364,8 @@ class WellFormedChecker
       case Op::kSlice:
       case Op::kConcat:
       case Op::kReplicate:
-      case Op::kCast:
+      case Op::kZext:
+      case Op::kSext:
       case Op::kInst:
       case Op::kFan:
         return checkStructureOp(id);
@@ -393,14 +394,20 @@ class WellFormedChecker
       case Op::kNeg:
       case Op::kAdd:
       case Op::kSub:
-      case Op::kDiv:
-      case Op::kMod:
-      case Op::kMul:
-      case Op::kPow:
+      case Op::kUdiv:
+      case Op::kSdiv:
+      case Op::kUmod:
+      case Op::kSmod:
+      case Op::kUmul:
+      case Op::kSmul:
+      case Op::kUpow:
+      case Op::kSpow:
       case Op::kEq:
-      case Op::kLt:
+      case Op::kUlt:
+      case Op::kSlt:
       case Op::kShl:
-      case Op::kShr:
+      case Op::kLshr:
+      case Op::kAshr:
       case Op::kShiftx:
         return checkArithmeticOp(id);
       case Op::kLut:
@@ -427,10 +434,7 @@ class WellFormedChecker
     if (r.flags.inline_const && op != Op::kConst) {
       return fail(id, "inline-constant flag on a non-constant");
     }
-    if (r.flags.is_signed && !hasSignedFlag(op)) {
-      return fail(id, "signed flag on an op without signedness");
-    }
-    if (r.flags.reserved) {
+    if (r.flags.reserved0 || r.flags.reserved1) {
       return fail(id, "reserved flag bits set");
     }
     if (r.flags.mark1 || r.flags.mark2) {
@@ -503,8 +507,19 @@ class WellFormedChecker
         return expectWidth(id,
                            static_cast<int64_t>(static_cast<uint64_t>(fw(0))
                                                 * uint64_t{r.data}));
-      case Op::kCast:
-        return expectFaninCount(id, n, 1);
+      case Op::kZext:
+      case Op::kSext:
+        if (!expectFaninCount(id, n, 1)) {
+          return false;
+        }
+        if (w <= fw(0)) {
+          return fail(id,
+                      absl::StrCat("extension width ",
+                                   w,
+                                   " must be greater than fanin width ",
+                                   fw(0)));
+        }
+        return true;
       case Op::kInst:
         return checkInstance(id);
       case Op::kFan:
@@ -589,18 +604,24 @@ class WellFormedChecker
         return expectUniform(id, 1);
       case Op::kAdd:
       case Op::kSub:
-      case Op::kDiv:
-      case Op::kMod:
+      case Op::kUdiv:
+      case Op::kSdiv:
+      case Op::kUmod:
+      case Op::kSmod:
         return expectUniform(id, 2);
-      case Op::kMul:
-      case Op::kPow:
+      case Op::kUmul:
+      case Op::kSmul:
+      case Op::kUpow:
+      case Op::kSpow:
         return expectFaninCount(id, n, 2);  // operands keep their widths
       case Op::kEq:
-      case Op::kLt:
+      case Op::kUlt:
+      case Op::kSlt:
         return expectFaninCount(id, n, 2) && expectWidth(id, 1)
                && expectFaninWidth(id, 1, module_.width(f[0]));
       case Op::kShl:
-      case Op::kShr:
+      case Op::kLshr:
+      case Op::kAshr:
       case Op::kShiftx:
         return expectFaninCount(id, n, 2) && expectFaninWidth(id, 0, w);
       default:
