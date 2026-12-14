@@ -848,7 +848,10 @@ void dbITerm::setAccessPoint(dbMPin* pin, dbAccessPoint* ap)
     iterms.insert(pos, iterm->getOID());
   } else if (_dbITerm::ApsMap* iterm_aps = iterm->aps()) {
     // An iterm without a map has no access point for any pin already.
-    (*iterm_aps)[pin->getImpl()->getOID()] = dbId<_dbAccessPoint>();
+    iterm_aps->erase(pin->getImpl()->getOID());
+    if (iterm_aps->empty()) {
+      iterm->clearAps();
+    }
   }
 
   _dbBlock* block = static_cast<_dbBlock*>(iterm->getOwner());

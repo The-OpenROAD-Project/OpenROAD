@@ -201,5 +201,41 @@ TEST_F(SimpleDbFixture, PrefAccessPointsPerITerm)
   dbDatabase::destroy(db2);
 }
 
+// Clearing a pin's access point leaves the same state, and writes the same
+// database, whether or not the terminal has access points for other pins.
+TEST_F(SimpleDbFixture, ClearAccessPointIsOrderIndependent)
+{
+  createSimpleDB();
+  dbBlock* block = db_->getChip()->getBlock();
+  dbMaster* and2 = db_->findMaster("and2");
+  dbMPin* pin_a = dbMPin::create(and2->findMTerm("a"));
+  dbMPin* pin_a2 = dbMPin::create(and2->findMTerm("a"));
+  dbAccessPoint* ap_a = dbAccessPoint::create(block, pin_a, 0);
+  dbInst* i1 = dbInst::create(block, and2, "i1");
+  dbITerm* iterm = i1->findITerm("a");
+
+  auto written = [this] {
+    std::stringstream stream;
+    db_->write(stream);
+    return stream.str();
+  };
+
+  // No access points: clearing one stores nothing.
+  const std::string none = written();
+  iterm->setAccessPoint(pin_a2, nullptr);
+  EXPECT_EQ(written(), none);
+
+  // An access point for another pin: clearing this one stores nothing either.
+  iterm->setAccessPoint(pin_a, ap_a);
+  const std::string one = written();
+  iterm->setAccessPoint(pin_a2, nullptr);
+  EXPECT_EQ(written(), one);
+  EXPECT_EQ(iterm->getPrefAccessPoints(), std::vector<dbAccessPoint*>{ap_a});
+
+  // Clearing the last one empties the terminal.
+  iterm->setAccessPoint(pin_a, nullptr);
+  EXPECT_TRUE(iterm->getPrefAccessPoints().empty());
+}
+
 }  // namespace
 }  // namespace odb
