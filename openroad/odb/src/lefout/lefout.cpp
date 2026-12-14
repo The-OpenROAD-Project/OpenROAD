@@ -1806,6 +1806,25 @@ void lefout::writeMaster(std::ostream& out, dbMaster* master)
     }
     fmt::print(out, " ;\" ;\n");
   }
+  auto tap_offsets = master->getTapCenterOffsets();
+  if (!tap_offsets.empty()) {
+    fmt::print(out, "    PROPERTY LEF58_TAPCENTEROFFSET \"TAPCENTEROFFSET");
+    for (dbMasterTapCenterOffset* off : tap_offsets) {
+      if (off->isLeftValid()) {
+        fmt::print(out,
+                   " HALFROW {} LEFT {:.11g}",
+                   off->getHalfRow(),
+                   lefdist(off->getLeftOffset()));
+      }
+      if (off->isRightValid()) {
+        fmt::print(out,
+                   " HALFROW {} RIGHT {:.11g}",
+                   off->getHalfRow(),
+                   lefdist(off->getRightOffset()));
+      }
+    }
+    fmt::print(out, " ;\" ;\n");
+  }
 
   const odb::Point origin = master->getOrigin();
 
@@ -2060,6 +2079,11 @@ void lefout::writePropertyDefinitions(std::ostream& out, dbLib* lib)
         && !(propertiesMap["LEF58_CLASS"] & (0x1 << 2))) {
       propertiesMap["LEF58_CLASS"] |= (0x1 << 2);
       fmt::print(out, "    MACRO LEF58_CLASS STRING ;\n");
+    }
+    if (!master->getTapCenterOffsets().empty()
+        && !(propertiesMap["LEF58_TAPCENTEROFFSET"] & (0x1 << 2))) {
+      propertiesMap["LEF58_TAPCENTEROFFSET"] |= (0x1 << 2);
+      fmt::print(out, "    MACRO LEF58_TAPCENTEROFFSET STRING ;\n");
     }
     writeObjectPropertyDefinitions(out, master, propertiesMap);
     for (dbMTerm* term : master->getMTerms()) {

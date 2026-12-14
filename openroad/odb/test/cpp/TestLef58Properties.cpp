@@ -1398,4 +1398,62 @@ TEST_F(Fixture, TestLef58ClassTapWallTapType)
   EXPECT_EQ(crlf->getTapType(), "TAP_CRLF");
 }
 
+TEST_F(Fixture, TestLef58TapCenterOffset)
+{
+  dbLib* lib = loadTechAndLib("tech",
+                              "lef58_floorplan_rules.lef",
+                              prefix + "data/lef58_floorplan_rules.lef");
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+
+  checkWithRoundTrips(
+      lib, &logger_, "TestLef58TapCenterOffset", [](dbDatabase* db) {
+        dbMaster* tap = db->findMaster("WELLTAP_NW");
+        ASSERT_NE(tap, nullptr);
+        ASSERT_EQ(tap->getTapCenterOffsets().size(), 4);
+        // {left, right} of half rows 1 to 4
+        const std::pair<int, int> expected[]
+            = {{-100, 200}, {50, 300}, {0, 150}, {-50, 20}};
+        for (int half_row = 1; half_row <= 4; ++half_row) {
+          dbMasterTapCenterOffset* offset = tap->findTapCenterOffset(half_row);
+          ASSERT_NE(offset, nullptr);
+          EXPECT_TRUE(offset->isLeftValid());
+          EXPECT_TRUE(offset->isRightValid());
+          EXPECT_EQ(offset->getLeftOffset(), expected[half_row - 1].first);
+          EXPECT_EQ(offset->getRightOffset(), expected[half_row - 1].second);
+        }
+
+        dbMaster* wall = db->findMaster("WALL_FILL");
+        ASSERT_NE(wall, nullptr);
+        EXPECT_TRUE(wall->getTapCenterOffsets().empty());
+      });
+
+  // Duplicate side or a failing second sub-rule creates no offsets.
+  const std::string bad_lef = "results/TestLef58TapCenterOffsetBad.lef";
+  std::ofstream(bad_lef) << R"(VERSION 5.8 ;
+PROPERTYDEFINITIONS
+  MACRO LEF58_TAPCENTEROFFSET STRING ;
+END PROPERTYDEFINITIONS
+MACRO BAD_OFFSET
+  CLASS CORE ;
+  PROPERTY LEF58_TAPCENTEROFFSET
+    "TAPCENTEROFFSET HALFROW 1 LEFT 0.01 HALFROW 1 LEFT 0.02 ;" ;
+END BAD_OFFSET
+MACRO BAD_OFFSET_MULTI
+  CLASS CORE ;
+  PROPERTY LEF58_TAPCENTEROFFSET
+    "TAPCENTEROFFSET HALFROW 1 LEFT 0.01 ; TAPCENTEROFFSET HALFROW 0 LEFT 0.02 ;" ;
+END BAD_OFFSET_MULTI
+END LIBRARY
+)";
+  const int warns_before = logger_.getWarningCount();
+  lefin reader(db_.get(), &logger_, false);
+  EXPECT_TRUE(reader.updateLib(lib, bad_lef.c_str()));
+  EXPECT_EQ(logger_.getWarningCount(), warns_before + 2);
+  for (const char* name : {"BAD_OFFSET", "BAD_OFFSET_MULTI"}) {
+    dbMaster* bad = db_->findMaster(name);
+    ASSERT_NE(bad, nullptr);
+    EXPECT_TRUE(bad->getTapCenterOffsets().empty());
+  }
+}
+
 }  // namespace odb

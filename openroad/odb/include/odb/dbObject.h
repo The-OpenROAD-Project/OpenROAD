@@ -91,6 +91,7 @@ enum dbObjectType
   dbMarkerObj,
   dbMarkerCategoryObj,
   dbMasterEdgeTypeObj,
+  dbMasterTapCenterOffsetObj,
   dbMetalWidthViaMapObj,
   dbModBTermObj,
   dbModInstObj,

@@ -139,6 +139,7 @@ class dbLogicPort;
 class dbMarker;
 class dbMarkerCategory;
 class dbMasterEdgeType;
+class dbMasterTapCenterOffset;
 class dbMetalWidthViaMap;
 class dbModBTerm;
 class dbModInst;
@@ -5673,6 +5674,10 @@ class dbMaster : public dbObject
   ///
   dbSet<dbMasterEdgeType> getEdgeTypes() const;
 
+  dbSet<dbMasterTapCenterOffset> getTapCenterOffsets() const;
+
+  dbMasterTapCenterOffset* findTapCenterOffset(int half_row) const;
+
   ///
   /// Find a specific master-terminal
   /// Returns nullptr if the object was not found.
@@ -8750,6 +8755,36 @@ class dbMasterEdgeType : public dbObject
   static void destroy(dbMasterEdgeType* edge_type);
 
   // User Code End dbMasterEdgeType
+};
+
+class dbMasterTapCenterOffset : public dbObject
+{
+ public:
+  void setHalfRow(int half_row);
+
+  int getHalfRow() const;
+
+  void setLeftOffset(int left_offset);
+
+  int getLeftOffset() const;
+
+  void setRightOffset(int right_offset);
+
+  int getRightOffset() const;
+
+  void setLeftValid(bool left_valid);
+
+  bool isLeftValid() const;
+
+  void setRightValid(bool right_valid);
+
+  bool isRightValid() const;
+
+  // User Code Begin dbMasterTapCenterOffset
+  static dbMasterTapCenterOffset* create(dbMaster* master);
+
+  static void destroy(dbMasterTapCenterOffset* offset);
+  // User Code End dbMasterTapCenterOffset
 };
 
 class dbMetalWidthViaMap : public dbObject
