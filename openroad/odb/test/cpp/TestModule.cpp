@@ -676,6 +676,60 @@ TEST_F(ModuleFixture, makeNewInstName_avoids_net_collision)
   EXPECT_STREQ(block_->getBaseName(fresh.c_str()), "fresh_inst");
 }
 
+// dbModule::findDbInst finds the instances of that module by name, follows
+// renames and removals, and does not find an instance of another module.
+TEST_F(ModuleFixture, FindDbInstFollowsInstanceEdits)
+{
+  dbModule* top = block_->getTopModule();
+  dbModule* child = dbModule::create(block_, "child");
+  dbModInst::create(top, child, "u");
+  dbMaster* and2 = lib_->findMaster("and2");
+
+  dbInst* a = dbInst::create(block_, and2, "a");
+  dbInst* b = dbInst::create(block_, and2, "u/b", false, child);
+  EXPECT_EQ(top->findDbInst("a"), a);
+  EXPECT_EQ(child->findDbInst("u/b"), b);
+  EXPECT_EQ(top->findDbInst("missing"), nullptr);
+  // An instance of another module is not found.
+  EXPECT_EQ(top->findDbInst("u/b"), nullptr);
+  EXPECT_EQ(child->findDbInst("a"), nullptr);
+
+  ASSERT_TRUE(a->rename("a2"));
+  EXPECT_EQ(top->findDbInst("a"), nullptr);
+  EXPECT_EQ(top->findDbInst("a2"), a);
+
+  // Moving an instance to another module moves where it is found.
+  child->addInst(a);
+  EXPECT_EQ(top->findDbInst("a2"), nullptr);
+  EXPECT_EQ(child->findDbInst("a2"), a);
+  top->addInst(a);
+  EXPECT_EQ(top->findDbInst("a2"), a);
+  EXPECT_EQ(child->findDbInst("a2"), nullptr);
+
+  dbInst::destroy(b);
+  EXPECT_EQ(child->findDbInst("u/b"), nullptr);
+  // The name is free again, and a new instance under it is found.
+  dbInst* c = dbInst::create(block_, and2, "u/b", false, child);
+  EXPECT_EQ(child->findDbInst("u/b"), c);
+
+  // A database read back finds the same instances.
+  std::stringstream stream;
+  db_->write(stream);
+  dbDatabase* db = dbDatabase::create();
+  db->read(stream);
+  dbBlock* block = db->getChip()->getBlock();
+  dbModule* top2 = block->getTopModule();
+  dbModule* child2 = block->findModule("child");
+  ASSERT_NE(child2, nullptr);
+  EXPECT_EQ(top2->findDbInst("a2"), block->findInst("a2"));
+  EXPECT_NE(top2->findDbInst("a2"), nullptr);
+  EXPECT_EQ(child2->findDbInst("u/b"), block->findInst("u/b"));
+  EXPECT_NE(child2->findDbInst("u/b"), nullptr);
+  EXPECT_EQ(top2->findDbInst("u/b"), nullptr);
+  EXPECT_EQ(child2->findDbInst("a2"), nullptr);
+  dbDatabase::destroy(db);
+}
+
 // removeUnusedPortsAndPins removes the ports of a module instance that have
 // no connection inside the module, except the elements of a bus port, which
 // stay so that the bus keeps its width.

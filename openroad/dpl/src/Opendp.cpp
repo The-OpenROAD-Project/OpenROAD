@@ -59,10 +59,8 @@ Opendp::Opendp(odb::dbDatabase* db, utl::Logger* logger)
   dummy_cell_->setPlaced(true);
   dummy_cell_->setFixed(true);
   padding_ = std::make_shared<Padding>();
-  grid_ = std::make_unique<Grid>();
-  grid_->init(logger);
-  network_ = std::make_unique<Network>();
-  network_->init(logger);
+  grid_ = std::make_unique<Grid>(logger);
+  network_ = std::make_unique<Network>(logger);
   arch_ = std::make_unique<Architecture>();
 }
 
@@ -305,15 +303,17 @@ void Opendp::detailedPlacement(const int max_displacement_x,
     negotiation.legalize();
     negotiation.commitNegotiationPosToDpl();
 
-    if (negotiation.numViolations() > 0) {
-      logger_->warn(DPL,
-                    701,
+    // Authoritative from-scratch check at the API boundary, reused for the
+    // log, metric, failure list, and final error instead of scanning twice.
+    const std::vector<Node*> illegal_nodes = negotiation.getIllegalNodes();
+    if (!illegal_nodes.empty()) {
+      logger_->info(DPL,
+                    705,
                     "NegotiationLegalizer did not fully converge. "
                     "Violations remain: {}",
-                    negotiation.numViolations());
+                    illegal_nodes.size());
       logger_->metric("NL__no__converge__final_violations",
-                      negotiation.numViolations());
-      const auto illegal_nodes = negotiation.getIllegalNodes();
+                      illegal_nodes.size());
       // Cap the list; saveFailures keeps the full set for the report file.
       constexpr size_t kMaxIllegalNodesReported = 10;
       const size_t num_reported
@@ -341,6 +341,12 @@ void Opendp::detailedPlacement(const int max_displacement_x,
     total_moves_ = negotiation_stats_->total_moves;
     findDisplacementStats();
     updateDbInstLocations();
+    if (!illegal_nodes.empty()) {
+      logger_->error(DPL,
+                     701,
+                     "Detailed placement failed: {} instances remain illegal.",
+                     illegal_nodes.size());
+    }
   }
   // A pixel per site of the core: every command that reads them makes them
   // again (initGrid), and on a large die they are tens of GB that the

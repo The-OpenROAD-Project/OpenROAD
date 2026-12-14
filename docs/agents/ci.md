@@ -2,6 +2,23 @@
 
 ## Pull Requests
 
+### PR Autofix
+
+In public OpenROAD, add the `autofix` label to a PR from a branch in the
+same repository to request Bazel formatting and lockfile fixes.
+The push workflow removes the label after handling the request, including
+when the patch is empty.
+If the run fails, is canceled, or the PR head changes, remove and re-add any
+remaining `autofix` label to retry.
+Dependabot PRs run autofix automatically.
+After autofix adds a commit, request a fresh Dependabot PR with
+`@dependabot recreate` if Dependabot stops rebasing it.
+The push workflow loads from `master`.
+It uses the write deploy key stored as `DEPLOY_KEY` in the `pr-autofix`
+Actions environment, which allows deployments only from `master`.
+On fork PRs, the workflow publishes a patch and a command to apply it.
+Review the staged changes before committing and pushing them.
+
 ### Never Close/Reopen a PR to Retrigger CI
 Never close a PR to retrigger CI; it's visible to everyone. Push an empty commit instead:
 ```bash
@@ -19,10 +36,14 @@ Clang-Tidy CI fails on any clang-tidy finding in the lines the PR changes; revie
 **Jenkins** first runs `bazel-build-tests`; only if it succeeds do
 `bazel-ci` and the flow steps run, in parallel. `bazel-docs`, `bazel-nogui`,
 and the Docker builds run alongside. Each step leaves a log named after it
-(see CI Artifacts). The build and test steps pass `--config=ci` (remote
-cache, needs credentials) and `--//:platform=gui` (the local default is
-`cli`); `--force_pic` is set by default in `.bazelrc`. Drop `--config=ci` when
-reproducing locally; keep `--//:platform=gui`.
+(see CI Artifacts). The build and test steps pass `--config=ci` (adds
+`--config=opt`, `--remote_download_minimal`, `--disk_cache=`, and
+`--remote_upload_local_results=true`; uploads need a credential or Jenkins'
+internal Buildbarn endpoints) and `--//:platform=gui` (the local default is
+`cli`); `--force_pic` is set by default in `.bazelrc`. `.bazelrc` already reads
+the public Buildbarn cache anonymously. Drop `--config=ci` when reproducing
+locally, or keep `--config=opt` to hit CI's cached Linux results; keep
+`--//:platform=gui`.
 
 | Step | Reproduce locally |
 |------|-------------------|
@@ -41,7 +62,7 @@ reproducing locally; keep `--//:platform=gui`.
   smoke-tests the binary, which exercises `etc/DependencyInstaller.sh`.
   The `builder` stage accepts an optional `--secret id=bazelrc` holding a
   temporary `user.bazelrc`, which lets a caller point the image build at a
-  remote executor or an unauthenticated remote cache. It carries
+  remote executor or internal Buildbarn endpoints. It carries
   configuration, not credentials. The comment above that mount in the
   `Dockerfile` lists what a caller has to get right.
 - `[skip ci]` or `[ci skip]` in the latest commit message skips the

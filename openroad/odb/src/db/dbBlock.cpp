@@ -995,11 +995,6 @@ dbIStream& operator>>(dbIStream& stream, _dbBlock& block)
     stream >> *block.inst_tbl_;
     stream >> *block.module_tbl_;
   }
-  if (db->isSchema(kSchemaDbRemoveHash)) {
-    // Construct dbinst_hash_
-    rebuildModuleHash<dbInst>(
-        block, block.inst_tbl_, &_dbInst::module_, &_dbModule::dbinst_hash_);
-  }
   if (db->isSchema(kSchemaBlockOwnsScanInsts)) {
     stream >> *block.scan_inst_tbl_;
   }
@@ -3639,6 +3634,8 @@ void _dbBlock::collectMemInfo(MemInfo& info) const
 
   bterm_tbl_->collectMemInfo(info.children["bterm"]);
   iterm_tbl_->collectMemInfo(info.children["iterm"]);
+  info.children["iterm_aps"].add(iterm_aps_);
+  info.children["iterm_aps_free"].add(iterm_aps_free_);
   net_tbl_->collectMemInfo(info.children["net"]);
   inst_hdr_tbl_->collectMemInfo(info.children["inst_hdr"]);
   inst_tbl_->collectMemInfo(info.children["inst"]);

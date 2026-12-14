@@ -1099,24 +1099,61 @@ int PlacementDRC::countDRCViolations(const Node* cell) const
       cell, grid_->gridX(cell), grid_->gridRoundY(cell), cell->getOrient());
 }
 
+namespace {
+using CoreDrcCheck = bool (*)(const PlacementDRC&,
+                              const Node*,
+                              GridX,
+                              GridY,
+                              const odb::dbOrientType&);
+
+// Evaluate cheapest checks first so callers passing max_violations can bail
+// out before edge-spacing traversal.
+constexpr std::array kCoreDrcChecks = std::to_array<CoreDrcCheck>({
+    [](const PlacementDRC& drc,
+       const Node* cell,
+       const GridX x,
+       const GridY y,
+       const odb::dbOrientType& orient) {
+      return drc.checkBlockedLayers(cell, x, y, orient);
+    },
+    [](const PlacementDRC& drc,
+       const Node* cell,
+       const GridX x,
+       const GridY y,
+       const odb::dbOrientType&) { return drc.checkOneSiteGap(cell, x, y); },
+    [](const PlacementDRC& drc,
+       const Node* cell,
+       const GridX x,
+       const GridY y,
+       const odb::dbOrientType&) { return drc.checkPadding(cell, x, y); },
+    [](const PlacementDRC& drc,
+       const Node* cell,
+       const GridX x,
+       const GridY y,
+       const odb::dbOrientType& orient) {
+      return drc.checkEdgeSpacing(cell, x, y, orient);
+    },
+});
+}  // namespace
+
+const int PlacementDRC::kNumCoreDrcChecks
+    = static_cast<int>(kCoreDrcChecks.size());
+
 int PlacementDRC::countDRCViolations(const Node* cell,
                                      const GridX x,
                                      const GridY y,
                                      const odb::dbOrientType& orient,
-                                     const bool include_fixed_supply_vias) const
+                                     const bool include_fixed_supply_vias,
+                                     const int max_violations) const
 {
   int count = 0;
-  if (!checkEdgeSpacing(cell, x, y, orient)) {
-    ++count;
-  }
-  if (!checkPadding(cell, x, y)) {
-    ++count;
-  }
-  if (!checkBlockedLayers(cell, x, y, orient)) {
-    ++count;
-  }
-  if (!checkOneSiteGap(cell, x, y)) {
-    ++count;
+  for (const CoreDrcCheck check : kCoreDrcChecks) {
+    if (!check(*this, cell, x, y, orient)) {
+      ++count;
+      if (count >= max_violations) {
+        return count;
+      }
+    }
   }
   if (include_fixed_supply_vias && !checkFixedSupplyVias(cell, x, y, orient)) {
     ++count;

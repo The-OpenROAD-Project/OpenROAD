@@ -283,6 +283,7 @@ void Pex::compare(const std::vector<std::string>& names,
                   const int sample,
                   const double halo,
                   const double tol,
+                  const double floor,
                   const int threads)
 {
   if (stack_ == nullptr) {
@@ -311,12 +312,7 @@ void Pex::compare(const std::vector<std::string>& names,
     logger_->error(
         utl::PEX, 27, "Comparing with the field solver failed: {}", e.what());
   }
-  std::vector<double> errors;
-  int couplings = 0;
-  int close = 0;
   for (const NetComparison& c : result) {
-    const double error = (c.pex_total - c.fsv_total) / c.fsv_total;
-    errors.push_back(std::abs(error));
     logger_->info(utl::PEX,
                   28,
                   "Net {}: {:.4g} fF against the field solver's {:.4g} +- "
@@ -325,31 +321,27 @@ void Pex::compare(const std::vector<std::string>& names,
                   c.pex_total,
                   c.fsv_total,
                   c.fsv_sigma,
-                  100 * error,
+                  100 * (c.pex_total - c.fsv_total) / c.fsv_total,
                   c.couplings.size());
-    for (const NetComparison::Coupling& k : c.couplings) {
-      couplings++;
-      close += std::abs(k.pex - k.fsv) <= 0.2 * k.fsv ? 1 : 0;
-    }
   }
-  std::ranges::sort(errors);
-  const int within = static_cast<int>(
-      std::ranges::count_if(errors, [](const double e) { return e <= 0.05; }));
-  const double p90 = errors[std::max(
-      0, static_cast<int>(std::ceil(0.9 * errors.size())) - 1)];
+  const CompareScore s = score(result, floor);
   logger_->info(utl::PEX,
                 29,
-                "Totals within 5% of the field solver: {} of {} nets; 90th "
-                "percentile error {:.1f}%.",
-                within,
-                errors.size(),
-                100 * p90);
+                "Totals within 5% or {:g} fF of the field solver: {} of {} "
+                "nets ({} within 5%); 90th percentile error {:.1f}%.",
+                floor,
+                s.totals_accurate,
+                s.totals,
+                s.totals_relative,
+                100 * s.p90);
   logger_->info(utl::PEX,
                 33,
                 "Couplings to signal nets above 5% of a net's total within "
-                "20%: {} of {}.",
-                close,
-                couplings);
+                "20% or {:g} fF: {} of {} ({} within 20%).",
+                floor,
+                s.couplings_accurate,
+                s.couplings,
+                s.couplings_relative);
 }
 
 }  // namespace pex

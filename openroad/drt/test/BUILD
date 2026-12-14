@@ -4,7 +4,8 @@
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_python//python:defs.bzl", "py_library", "py_test")
 load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -25,6 +26,8 @@ COMPULSORY_TESTS = [
     "ispd18_sample_incr",
     "ispd18_sample_reroute",
     "ispd18_sample_reroute_unrouted",
+    "layer_safe_dist",
+    "min_area_tile_edge",
     "ndr_vias1",
     "ndr_vias2",
     "ndr_vias3",
@@ -38,6 +41,7 @@ COMPULSORY_TESTS = [
     "ta_pin_aligned",
     "top_level_term",
     "top_level_term2",
+    "via_above_grid",
     "via_access_layer",
 ]
 
@@ -233,7 +237,7 @@ man_tcl_check_test(
     module = "drt",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "drt_readme_msgs_check",
     data = [
         "//openroad/drt:doc_files",

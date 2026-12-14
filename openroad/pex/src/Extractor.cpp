@@ -4,8 +4,10 @@
 #include "Extractor.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <ranges>
 #include <set>
@@ -21,6 +23,7 @@
 #include "Network.h"
 #include "Patterns.h"
 #include "Resistance.h"
+#include "Surroundings.h"
 #include "fsv/BlockShapes.h"
 #include "fsv/Geometry.h"
 #include "fsv/Stack.h"
@@ -242,26 +245,55 @@ std::vector<IndexBox> conductorBoxes(const BlockBoxes& boxes,
 // Vias add nothing to other nets and stay out of the index.
 BlockIndex::BlockIndex(const BlockBoxes& boxes,
                        const Evaluator& evaluator,
-                       const int threads)
+                       const int threads,
+                       const Index::Layout layout)
     : boxes_(boxes),
       evaluator_(evaluator),
-      index_(conductorBoxes(boxes, indexed_), evaluator.layerCount(), threads)
+      index_(conductorBoxes(boxes, indexed_),
+             evaluator.layerCount(),
+             threads,
+             layout)
 {
 }
 
 void BlockIndex::candidates(const int box,
-                            std::vector<odb::Rect>& rects,
-                            std::vector<int>& ids,
+                            Reader& reader,
                             std::vector<int>& out) const
 {
-  evaluator_.reach(boxes_.boxes[box], rects);
-  ids.clear();
-  for (int l = 0; std::cmp_less(l, rects.size()); l++) {
-    index_.query(l, rects[l], ids);
-  }
-  std::ranges::sort(ids);
-  for (const int i : ids) {
-    out.push_back(indexed_[i]);
+  evaluator_.gather(boxes_.boxes, box, reader, out);
+}
+
+void BlockIndex::Reader::overlapping(const int layer,
+                                     const odb::Rect& rect,
+                                     std::vector<int>& out)
+{
+  ids_.clear();
+  index_.index_.query(layer, rect, ids_);
+  give(out);
+}
+
+void BlockIndex::Reader::beside(const int layer,
+                                const BesideQuery& query,
+                                std::vector<int>& out)
+{
+  ids_.clear();
+  index_.index_.beside(layer, query, scratch_, ids_);
+  give(out);
+}
+
+void BlockIndex::Reader::past(const int layer,
+                              const PastQuery& query,
+                              std::vector<int>& out)
+{
+  ids_.clear();
+  index_.index_.past(layer, query, scratch_, ids_);
+  give(out);
+}
+
+void BlockIndex::Reader::give(std::vector<int>& out) const
+{
+  for (const int id : ids_) {
+    out.push_back(index_.indexed_[id]);
   }
 }
 
@@ -383,6 +415,29 @@ int Extractor::unreachedPins(odb::dbNet* net, const Network& network)
   return count;
 }
 
+namespace {
+
+// The entries of `v` with equal keys summed into one, in ascending key
+// order; each sum adds its entries in their order in `v`, from 0, as a
+// map accumulating them would.
+template <class T, class Key>
+std::vector<T> sumByKey(std::vector<T> v, Key key)
+{
+  std::ranges::stable_sort(
+      v, [&](const T& a, const T& b) { return key(a) < key(b); });
+  std::vector<T> out;
+  for (const T& e : v) {
+    if (out.empty() || key(out.back()) != key(e)) {
+      out.push_back(e);
+      out.back().value = 0;
+    }
+    out.back().value += e.value;
+  }
+  return out;
+}
+
+}  // namespace
+
 NetParasitics Extractor::evaluateNet(const NetIndex net,
                                      const std::vector<Network>& networks,
                                      const BlockIndex& index,
@@ -428,13 +483,12 @@ NetParasitics Extractor::evaluateNet(const NetIndex net,
   };
 
   std::vector<Contribution> parts;
-  std::vector<odb::Rect> rects;
-  std::vector<int> ids;
+  BlockIndex::Reader reader(index);
   evaluator_.evaluate(
       boxes_.boxes,
       boxes_.netBoxes(net),
       [&](const int box, std::vector<int>& out) {
-        index.candidates(box, rects, ids, out);
+        index.candidates(box, reader, out);
       },
       parts);
 
@@ -459,59 +513,151 @@ NetParasitics Extractor::evaluateNet(const NetIndex net,
                   boxes_.boxes[c.other].rect.closestPtInside(point),
                   theirs,
                   nullptr);
-    result.couplings[{nearer(own, network), other, nearer(far, theirs)}]
-        += c.value;
+    result.couplings.push_back({
+        .node = nearer(own, network),
+        .other = other,
+        .other_node = nearer(far, theirs),
+        .value = c.value,
+    });
   }
   unplaced = static_cast<int>(missed_boxes.size());
+  result.couplings = sumByKey(std::move(result.couplings), [](const auto& c) {
+    return std::tuple{c.node, c.other, c.other_node};
+  });
   return result;
+}
+
+std::vector<Extractor::Pairs> Extractor::couplingsFromHigher() const
+{
+  std::vector<Pairs> from_high(parasitics_.size());
+  for (size_t n = 0; n < parasitics_.size(); n++) {
+    const NetIndex own = static_cast<NetIndex>(n);
+    for (const NetCoupling& c : parasitics_[n].couplings) {
+      if (c.other < own) {
+        from_high[c.other].push_back({
+            .low = c.other,
+            .high = own,
+            .low_node = c.other_node,
+            .high_node = c.node,
+            .value = c.value / 2,
+        });
+      }
+    }
+  }
+  return from_high;
+}
+
+template <class F>
+void Extractor::forPairs(const NetIndex own,
+                         Pairs& high,
+                         Pairs& from_low,
+                         F&& f) const
+{
+  // Each node pair has at most one coupling from each net. Its sum takes
+  // the lower net's first, as each net's are taken in ascending order.
+  auto key = [](const PairCoupling& c) {
+    return std::tuple{c.high, c.low_node, c.high_node};
+  };
+  auto byKey = [&](const PairCoupling& a, const PairCoupling& b) {
+    return key(a) < key(b);
+  };
+  from_low.clear();
+  for (const NetCoupling& c : parasitics_[own].couplings) {
+    if (own < c.other) {
+      from_low.push_back({
+          .low = own,
+          .high = c.other,
+          .low_node = c.node,
+          .high_node = c.other_node,
+          .value = c.value / 2,
+      });
+    }
+  }
+  std::ranges::sort(from_low, byKey);
+  std::ranges::sort(high, byKey);
+  size_t i = 0;
+  size_t j = 0;
+  while (i < from_low.size() || j < high.size()) {
+    const bool take_low
+        = j == high.size()
+          || (i < from_low.size() && !byKey(high[j], from_low[i]));
+    PairCoupling c = take_low ? from_low[i] : high[j];
+    c.value = 0;
+    if (take_low) {
+      c.value += from_low[i++].value;
+    }
+    if (j < high.size() && (!take_low || key(high[j]) == key(c))) {
+      c.value += high[j++].value;
+    }
+    f(c);
+  }
+}
+
+void Extractor::keepOrGround(Pairs& group,
+                             const std::vector<double>& totals,
+                             Pairs& kept,
+                             ExtractStats& stats)
+{
+  if (group.empty()) {
+    return;
+  }
+  const NetIndex low = group.front().low;
+  const NetIndex high = group.front().high;
+  double sum = 0;
+  for (const PairCoupling& c : group) {
+    sum += c.value;
+  }
+  if (!options_.coupling_to_ground
+      && (sum >= options_.coupling_threshold
+          || sum >= options_.coupling_ratio * totals[low]
+          || sum >= options_.coupling_ratio * totals[high])) {
+    stats.coupled_pairs++;
+    kept.insert(kept.end(), group.begin(), group.end());
+  } else {
+    stats.grounded_pairs++;
+    for (const PairCoupling& c : group) {
+      parasitics_[low].ground[c.low_node] += c.value;
+      parasitics_[high].ground[c.high_node] += c.value;
+    }
+  }
+  group.clear();
 }
 
 Extractor::Pairs Extractor::combine(ExtractStats& stats)
 {
-  Pairs pairs;
-  for (size_t n = 0; n < parasitics_.size(); n++) {
-    const NetIndex own = static_cast<NetIndex>(n);
-    for (const auto& [key, value] : parasitics_[n].couplings) {
-      const auto [own_node, other, other_node] = key;
-      if (own < other) {
-        pairs[{own, other}][{own_node, other_node}] += value / 2;
-      } else {
-        pairs[{other, own}][{other_node, own_node}] += value / 2;
-      }
-    }
-  }
-  std::vector<double> totals(parasitics_.size(), 0);
-  for (size_t n = 0; n < parasitics_.size(); n++) {
+  const size_t net_count = parasitics_.size();
+  std::vector<Pairs> from_high = couplingsFromHigher();
+  Pairs from_low;
+  std::vector<double> totals(net_count, 0);
+  for (size_t n = 0; n < net_count; n++) {
     for (const double g : parasitics_[n].ground) {
       totals[n] += g;
     }
   }
-  for (const auto& [nets, nodes] : pairs) {
-    for (const auto& [ends, value] : nodes) {
-      totals[nets.first] += value;
-      totals[nets.second] += value;
-    }
+  for (size_t n = 0; n < net_count; n++) {
+    forPairs(static_cast<NetIndex>(n),
+             from_high[n],
+             from_low,
+             [&](const PairCoupling& c) {
+               totals[c.low] += c.value;
+               totals[c.high] += c.value;
+             });
   }
+  // Each net pair's node pairs are kept, or grounded.
   Pairs kept;
-  for (auto& [nets, nodes] : pairs) {
-    double sum = 0;
-    for (const auto& [ends, value] : nodes) {
-      sum += value;
-    }
-    const auto [low, high] = nets;
-    if (!options_.coupling_to_ground
-        && (sum >= options_.coupling_threshold
-            || sum >= options_.coupling_ratio * totals[low]
-            || sum >= options_.coupling_ratio * totals[high])) {
-      stats.coupled_pairs++;
-      kept.emplace(nets, std::move(nodes));
-      continue;
-    }
-    stats.grounded_pairs++;
-    for (const auto& [ends, value] : nodes) {
-      parasitics_[low].ground[ends.first] += value;
-      parasitics_[high].ground[ends.second] += value;
-    }
+  Pairs group;
+  for (size_t n = 0; n < net_count; n++) {
+    forPairs(static_cast<NetIndex>(n),
+             from_high[n],
+             from_low,
+             [&](const PairCoupling& c) {
+               if (!group.empty() && group.back().high != c.high) {
+                 keepOrGround(group, totals, kept, stats);
+               }
+               group.push_back(c);
+             });
+    keepOrGround(group, totals, kept, stats);
+    Pairs().swap(from_high[n]);
   }
   return kept;
 }
@@ -574,13 +720,11 @@ void Extractor::commit(const Pairs& pairs) const
     }
     net->setRCgraph(true);
   }
-  for (const auto& [nets, nodes] : pairs) {
-    for (const auto& [ends, value] : nodes) {
-      odb::dbCCSeg* cc = odb::dbCCSeg::create(caps[nets.first][ends.first],
-                                              caps[nets.second][ends.second],
-                                              /*mergeParallel=*/false);
-      cc->setCapacitance(value);
-    }
+  for (const PairCoupling& c : pairs) {
+    odb::dbCCSeg* cc = odb::dbCCSeg::create(caps[c.low][c.low_node],
+                                            caps[c.high][c.high_node],
+                                            /*mergeParallel=*/false);
+    cc->setCapacitance(c.value);
   }
 }
 

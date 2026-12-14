@@ -316,6 +316,7 @@ common --downloader_config=bazel/downloader.cfg
 
 # CI only needs to know if the build succeeded, not the artifacts themselves.
 build:ci --remote_download_minimal
+# CI inherits the Buildbarn endpoints; uploads need a credential or internal endpoints.
 build:ci --remote_upload_local_results=true
 # Disable disk cache for CI builds
 build:ci --disk_cache=
@@ -328,13 +329,12 @@ build:ci --config=opt
 common --@rules_python//python/config_settings:bootstrap_impl=script
 
 # Setup remote cache
-# Anon: HTTPS read-only cache
-build --remote_cache=https://bazel.precisioninno.com
-build --remote_cache_compression=true
-build --remote_upload_local_results=false
-# CI: gRPC + Remote Asset API, requires --remote_header
-build:ci --remote_cache=grpcs://bazel.precisioninno.com:443
-build:ci --experimental_remote_downloader=grpcs://bazel.precisioninno.com:443
+# Default: anonymous read-only Buildbarn; a downloader miss falls back to the origin.
+common --remote_cache=grpcs://cache.buildbarn.openroad.tools:443
+common --experimental_remote_downloader=grpcs://assets.buildbarn.openroad.tools:443
+common --experimental_remote_downloader_local_fallback
+common --remote_cache_compression=true
+common --remote_upload_local_results=false
 
 # clang-tidy via aspect_rules_lint, using clang-tidy from the LLVM toolchain.
 # Usage: bazel build --config=lint //openroad/utl/...
@@ -376,5 +376,30 @@ build:cachelog --execution_log_json_file=bazel-cachelog.json
 build:release --stamp
 # Tell the 'release' config to include 'opt'
 build:release --config=opt
+
+# Settings for --config=mull C++ mutation testing (Mull 0.39.1 + LLVM 23.1.2).
+# Usage: bazelisk test --config=mull //openroad/syn/test/lir/...
+# The last --extra_toolchains entry has highest priority: mull_cc_toolchain
+# instruments target compiles (when //bazel/mull:enable=true), while
+# mull_cc_toolchain_exec builds exec tools (including mull_ir_frontend.so).
+# Both link using @llvm//tools:ld.lld (statically linked from hermetic-llvm).
+build:mull --extra_toolchains=@rust_toolchains//:all
+build:mull --extra_toolchains=//bazel/mull:mull_cc_toolchain_exec
+build:mull --extra_toolchains=//bazel/mull:mull_cc_toolchain
+build:mull --//bazel/mull:enable=true
+build:mull --@llvm//config:profile=true
+build:mull --action_env=MULL_CONFIG=bazel/mull/mull.yml
+build:mull --strip=never
+test:mull --run_under=//bazel/mull:mull_runner_wrapper
+test:mull --test_output=all
+
+# Mutate only lines changed relative to origin/master (override via --test_env=MULL_GIT_DIFF_REF=...).
+build:mull-diff --config=mull
+test:mull-diff --test_env=MULL_GIT_DIFF_REF=origin/master
+test:mull-diff --nocache_test_results
+
+# Report surviving mutants without failing the test (useful for auditing/scoring).
+build:mull-report --config=mull
+test:mull-report --test_env=MULL_ALLOW_SURVIVING=1
 
 try-import %workspace%/user.bazelrc

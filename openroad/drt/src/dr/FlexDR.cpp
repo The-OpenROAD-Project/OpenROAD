@@ -2026,6 +2026,9 @@ void FlexDR::fixMaxSpacing()
     }
   }
   router_->updateDirtyPAData();
+  // The secondary vias, and the vias pin access just chose, can reach farther
+  // than the vias the margins counted.
+  parser.initSafeDists();
   // merge intersecting regions
   std::sort(lonely_vias_regions.begin(),
             lonely_vias_regions.end(),

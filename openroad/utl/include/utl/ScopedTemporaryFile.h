@@ -17,6 +17,8 @@
 
 namespace utl {
 
+class ParallelGzipBuf;
+
 // Creates a temporary file that is unlinked/closed at the end of the object's
 // lifetime scope.
 //
@@ -46,10 +48,13 @@ class ScopedTemporaryFile
 class OutStreamHandler
 {
  public:
-  // Set binary to true to open in binary mode
+  // Set binary to true to open in binary mode. For ".gz" files, num_threads
+  // > 1 enables parallel RFC 1952 multi-member compression; <= 1 keeps
+  // single-stream gzip output.
   OutStreamHandler(const char* filename,
                    bool binary = false,
-                   std::optional<int> compression_level = std::nullopt);
+                   std::optional<int> compression_level = std::nullopt,
+                   int num_threads = 1);
   ~OutStreamHandler();
   std::ostream& getStream();
   void close();
@@ -59,7 +64,8 @@ class OutStreamHandler
   std::string tmp_filename_;
   std::ofstream os_;
 
-  std::unique_ptr<boost::iostreams::filtering_ostreambuf> buf_;
+  std::unique_ptr<boost::iostreams::filtering_ostreambuf> boost_buf_;
+  std::unique_ptr<ParallelGzipBuf> gzip_buf_;
   std::unique_ptr<std::ostream> stream_;
 };
 

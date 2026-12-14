@@ -184,13 +184,13 @@ void FlexGCWorker::Impl::initDesign(const frDesign* design, bool skipDR)
     logger_->error(DRT, 253, "Design and tech mismatch.");
   }
 
-  auto& extBox = getExtBox();
-  box_t queryBox(point_t(extBox.xMin(), extBox.yMin()),
-                 point_t(extBox.xMax(), extBox.yMax()));
   auto regionQuery = design->getRegionQuery();
   frRegionQuery::Objects<frBlockObject> queryResult;
   // init all non-dr objs from design
   for (auto i = 0; i <= getTech()->getTopLayerNum(); i++) {
+    const odb::Rect extBox = getExtBox(i);
+    const box_t queryBox(point_t(extBox.xMin(), extBox.yMin()),
+                         point_t(extBox.xMax(), extBox.yMax()));
     queryResult.clear();
     regionQuery->query(queryBox, i, queryResult);
     for (auto& [box, obj] : queryResult) {
@@ -208,7 +208,7 @@ void FlexGCWorker::Impl::initDesign(const frDesign* design, bool skipDR)
        i <= getTech()->getTopLayerNum();
        i++) {
     queryResult.clear();
-    regionQuery->queryDRObj(queryBox, i, queryResult);
+    regionQuery->queryDRObj(getExtBox(), i, queryResult);
     for (auto& [box, obj] : queryResult) {
       if (initDesign_skipObj(obj)) {
         continue;
@@ -363,11 +363,12 @@ gcNet* FlexGCWorker::Impl::initRouteObj(frBlockObject* obj, gcNet* currNet)
     // The region query returns whole vias. Import only figures that intersect
     // this worker's context, as for the other shapes in the query.
     layerNum = via->getViaDef()->getLayer1Num();
+    const odb::Rect via_ext_box = getExtBox(via->getViaDef());
     odb::dbTransform xform = via->getTransform();
     for (auto& fig : via->getViaDef()->getLayer1Figs()) {
       odb::Rect box = fig->getBBox();
       xform.apply(box);
-      if (!box.intersects(getExtBox())) {
+      if (!box.intersects(via_ext_box)) {
         continue;
       }
       if (via->isTapered()) {
@@ -383,7 +384,7 @@ gcNet* FlexGCWorker::Impl::initRouteObj(frBlockObject* obj, gcNet* currNet)
     for (auto& fig : via->getViaDef()->getCutFigs()) {
       odb::Rect box = fig->getBBox();
       xform.apply(box);
-      if (!box.intersects(getExtBox())) {
+      if (!box.intersects(via_ext_box)) {
         continue;
       }
       currNet->addRectangle(box, layerNum);
@@ -393,7 +394,7 @@ gcNet* FlexGCWorker::Impl::initRouteObj(frBlockObject* obj, gcNet* currNet)
     for (auto& fig : via->getViaDef()->getLayer2Figs()) {
       odb::Rect box = fig->getBBox();
       xform.apply(box);
-      if (!box.intersects(getExtBox())) {
+      if (!box.intersects(via_ext_box)) {
         continue;
       }
       if (via->isTapered()) {
@@ -441,7 +442,8 @@ void FlexGCWorker::Impl::initNetsFromDesign(const frDesign* design)
   for (auto rptr : result) {
     if (rptr->typeId() == frcPathSeg) {
       auto cptr = static_cast<frPathSeg*>(rptr);
-      if (cptr->hasNet()) {
+      if (cptr->hasNet()
+          && cptr->getBBox().intersects(getExtBox(cptr->getLayerNum()))) {
         initRouteObj(cptr);
       }
     } else if (rptr->typeId() == frcVia) {
@@ -451,7 +453,8 @@ void FlexGCWorker::Impl::initNetsFromDesign(const frDesign* design)
       }
     } else if (rptr->typeId() == frcPatchWire) {
       auto cptr = static_cast<frPatchWire*>(rptr);
-      if (cptr->hasNet()) {
+      if (cptr->hasNet()
+          && cptr->getBBox().intersects(getExtBox(cptr->getLayerNum()))) {
         auto gNet = initRouteObj(cptr);
         pwires[gNet].push_back(cptr);
       }

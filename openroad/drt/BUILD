@@ -213,6 +213,7 @@ cc_library(
         "//openroad/drc:engine",
         "//openroad/dst",
         "//openroad/odb/src/db",
+        "//openroad/odb/src/pinGeometry",
         "//openroad/stt",
         "//openroad/utl",
         "@abseil-cpp//absl/synchronization",

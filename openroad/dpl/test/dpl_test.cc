@@ -1,15 +1,22 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2025-2025, The OpenROAD Authors
 
+#include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
+#include "PlacementDRC.h"
 #include "dpl/Opendp.h"
 #include "gtest/gtest.h"
 #include "infrastructure/Coordinates.h"
 #include "infrastructure/Grid.h"
+#include "infrastructure/Objects.h"
+#include "infrastructure/Padding.h"
+#include "infrastructure/network.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -780,6 +787,137 @@ TEST_F(CheckPlacementTest, LegalCellPosRebuildsReleasedGridOnce)
   EXPECT_EQ(dp_.grid_->gridPixel(GridX{0}, GridY{0})->util, 42.0);
 }
 
+TEST_F(CheckPlacementTest, ContainedAndAbuttingStripeViasDoNotBlockSignalPin)
+{
+  odb::dbInst* buf = makeCell(
+      "BUF_X1", "buf", {kCoreX, kCoreY}, odb::dbPlacementStatus::FIRM);
+  ASSERT_NE(buf, nullptr);
+  odb::dbNet* signal = odb::dbNet::create(block_, "sig");
+  buf->findITerm("A")->connect(signal);
+
+  odb::dbNet* power = odb::dbNet::create(block_, "VDD");
+  power->setSigType(odb::dbSigType::POWER);
+  power->setSpecial();
+  odb::dbSWire* wire = odb::dbSWire::create(power, odb::dbWireType::ROUTED);
+  odb::dbTechLayer* metal1 = db_->getTech()->findLayer("metal1");
+  ASSERT_NE(metal1, nullptr);
+
+  // Two abutting horizontal metal1 followpin rails at the top of row 0.
+  const int rail_ylo = kCoreY + kRowHeight - 100;
+  const int rail_yhi = kCoreY + kRowHeight + 100;
+  const int split_x = kCoreX + kSiteWidth;
+  ASSERT_NE(odb::dbSBox::create(wire,
+                                metal1,
+                                kCoreX,
+                                rail_ylo,
+                                split_x,
+                                rail_yhi,
+                                odb::dbWireShapeType::FOLLOWPIN),
+            nullptr);
+  ASSERT_NE(odb::dbSBox::create(wire,
+                                metal1,
+                                split_x,
+                                rail_ylo,
+                                kCoreX + 8 * kSiteWidth,
+                                rail_yhi,
+                                odb::dbWireShapeType::FOLLOWPIN),
+            nullptr);
+
+  // A via whose metal1 enclosure straddles split_x while staying inside
+  // [rail_ylo, rail_yhi] adds no pin blockage outside the rail.
+  odb::dbVia* via = odb::dbVia::create(block_, "rail_via");
+  odb::dbBox::create(via, metal1, -80, -80, 80, 80);
+  ASSERT_NE(odb::dbSBox::create(wire,
+                                via,
+                                split_x,
+                                kCoreY + kRowHeight,
+                                odb::dbWireShapeType::FOLLOWPIN),
+            nullptr);
+
+  EXPECT_EQ(runCheck(/*check_fixed=*/true, /*check_placeable=*/false), "");
+}
+
+TEST_F(CheckPlacementTest, DegenerateVerticalStripeBlocksPinAccess)
+{
+  odb::dbInst* buf = makeCell(
+      "BUF_X1", "buf", {kCoreX, kCoreY}, odb::dbPlacementStatus::FIRM);
+  ASSERT_NE(buf, nullptr);
+  odb::dbNet* signal = odb::dbNet::create(block_, "input");
+  buf->findITerm("A")->connect(signal);
+
+  odb::dbNet* power = odb::dbNet::create(block_, "VDD");
+  power->setSigType(odb::dbSigType::POWER);
+  power->setSpecial();
+  odb::dbSWire* wire = odb::dbSWire::create(power, odb::dbWireType::ROUTED);
+  odb::dbTechLayer* metal2 = db_->getTech()->findLayer("metal2");
+  ASSERT_NE(metal2, nullptr);
+
+  // A zero-width vertical metal2 stripe inside site 1 has no area to
+  // subtract from via metal, but it still blocks the pin's via access.
+  const int x = kCoreX + kSiteWidth + kSiteWidth / 2;
+  ASSERT_NE(odb::dbSBox::create(wire,
+                                metal2,
+                                x,
+                                kCoreY,
+                                x,
+                                kCoreY + kRowHeight,
+                                odb::dbWireShapeType::STRIPE),
+            nullptr);
+
+  EXPECT_EQ(runCheck(/*check_fixed=*/true, /*check_placeable=*/false),
+            "DPL-0041");
+  EXPECT_EQ(failureCount("Blocked_layers_failures"), 1);
+}
+
+TEST_F(CheckPlacementTest, ProtrudingViaMetalOutsideStripeBlocksSignalPin)
+{
+  odb::dbInst* buf = makeCell(
+      "BUF_X1", "buf", {kCoreX, kCoreY}, odb::dbPlacementStatus::FIRM);
+  ASSERT_NE(buf, nullptr);
+  odb::dbITerm* pin_a = buf->findITerm("A");
+  ASSERT_NE(pin_a, nullptr);
+  odb::dbNet* signal = odb::dbNet::create(block_, "sig");
+  pin_a->connect(signal);
+  const odb::Rect pin_bbox = pin_a->getBBox();
+
+  odb::dbNet* power = odb::dbNet::create(block_, "VDD");
+  power->setSigType(odb::dbSigType::POWER);
+  power->setSpecial();
+  odb::dbSWire* wire = odb::dbSWire::create(power, odb::dbWireType::ROUTED);
+  odb::dbTechLayer* metal1 = db_->getTech()->findLayer("metal1");
+  ASSERT_NE(metal1, nullptr);
+
+  // Horizontal stripe clear of pin_a, plus a via pad protruding down onto
+  // pin_a's metal1 geometry.
+  const int rail_ylo = kCoreY + kRowHeight - 80;
+  const int rail_yhi = kCoreY + kRowHeight + 80;
+  ASSERT_NE(odb::dbSBox::create(wire,
+                                metal1,
+                                kCoreX,
+                                rail_ylo,
+                                kCoreX + 8 * kSiteWidth,
+                                rail_yhi,
+                                odb::dbWireShapeType::FOLLOWPIN),
+            nullptr);
+  odb::dbVia* tall_via = odb::dbVia::create(block_, "protruding_via");
+  odb::dbBox::create(tall_via,
+                     metal1,
+                     -40,
+                     pin_bbox.yCenter() - (kCoreY + kRowHeight) - 20,
+                     40,
+                     40);
+  ASSERT_NE(odb::dbSBox::create(wire,
+                                tall_via,
+                                pin_bbox.xCenter(),
+                                kCoreY + kRowHeight,
+                                odb::dbWireShapeType::STRIPE),
+            nullptr);
+
+  EXPECT_EQ(runCheck(/*check_fixed=*/true, /*check_placeable=*/false),
+            "DPL-0041");
+  EXPECT_EQ(failureCount("Blocked_layers_failures"), 1);
+}
+
 // Higher routing layers isolate supply-via checks from legacy pin blockages.
 class FixedSupplyViaTest : public tst::Nangate45Fixture
 {
@@ -1128,6 +1266,56 @@ TEST_F(FixedSupplyViaTest, QuietWrapperKeepsPdnDisabled)
   EXPECT_NO_THROW(dp_.checkPlacement(false));
 }
 
+TEST_F(CheckPlacementTest, CountDRCViolationsEarlyExit)
+{
+  odb::dbCellEdgeSpacing* rule = odb::dbCellEdgeSpacing::create(db_->getTech());
+  rule->setFirstEdgeType("E");
+  rule->setSecondEdgeType("E");
+  rule->setSpacing(3 * kSiteWidth);
+  odb::dbMaster* master = lib_->findMaster("INV_X1");
+  ASSERT_NE(master, nullptr);
+  master->setFrozen();
+  for (const odb::dbMasterEdgeType::EdgeDir dir :
+       {odb::dbMasterEdgeType::LEFT, odb::dbMasterEdgeType::RIGHT}) {
+    odb::dbMasterEdgeType* edge = odb::dbMasterEdgeType::create(master);
+    edge->setEdgeDir(dir);
+    edge->setEdgeType("E");
+  }
+  const int row1 = kCoreY + kRowHeight;
+  const odb::dbPlacementStatus placed = odb::dbPlacementStatus::PLACED;
+  odb::dbInst* anchor = makeCell(
+      "INV_X1", "u_anchor", {kCoreX + 10 * kSiteWidth, row1}, placed);
+  odb::dbInst* probe = makeCell("INV_X1", "u_probe", {kCoreX, row1}, placed);
+  std::shared_ptr<Padding> padding = std::make_shared<Padding>();
+  padding->setPaddingGlobal(GridX{1}, GridX{1});
+  Grid grid(&logger_);
+  grid.setCore(block_->getCoreArea());
+  grid.examineRows(block_);
+  grid.initGrid(db_.get(), block_, padding, 0, 0);
+  PlacementDRC drc(&logger_, &grid, db_->getTech(), padding.get(), true);
+  Network net(&logger_);
+  net.setCore(block_->getCoreArea());
+  net.addMaster(master, &grid, &drc);
+  net.addNode(anchor);
+  net.addNode(probe);
+  grid.paintPixel(net.getNode(anchor));
+
+  // Anchor [10, 12) + 1-site pad; 2-site probe at x=4/6/8/7 -> 0/1/2/3 DRCs.
+  const Node* node = net.getNode(probe);
+  const odb::dbOrientType r0 = odb::dbOrientType::R0;
+  const std::array<std::pair<int, int>, 4> cases{
+      {{4, 0}, {6, 1}, {8, 2}, {7, 3}}};
+  for (const auto& [x, expected] : cases) {
+    EXPECT_EQ(drc.countDRCViolations(node, GridX{x}, GridY{1}, r0, false),
+              expected);
+    for (int cap = 1; cap <= PlacementDRC::kNumCoreDrcChecks; ++cap) {
+      EXPECT_EQ(
+          drc.countDRCViolations(node, GridX{x}, GridY{1}, r0, false, cap),
+          std::min(expected, cap));
+    }
+  }
+}
+
 TEST_F(CheckPlacementTest, MirroredOrientEdgeSpacing)
 {
   odb::dbTech* tech = db_->getTech();
@@ -1200,8 +1388,7 @@ class SmallDisplacementHopelessTest : public tst::Nangate45Fixture
 
   void checkValidSitesReachable(const int max_disp_x, const int max_disp_y)
   {
-    Grid grid;
-    grid.init(&logger_);
+    Grid grid(&logger_);
     grid.setCore(block_->getCoreArea());
     grid.examineRows(block_);
     grid.initGrid(db_.get(), block_, /*padding=*/{}, max_disp_x, max_disp_y);
