@@ -707,6 +707,11 @@ void FastRouteCore::setIncrementalGrt(bool is_incremental)
   is_incremental_grt_ = is_incremental;
 }
 
+void FastRouteCore::updateTotalOverflow()
+{
+  getOverflow3D();
+}
+
 namespace {
 
 float readNetMaxSlack(odb::dbNet* db_net,
