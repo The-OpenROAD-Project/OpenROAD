@@ -624,9 +624,6 @@ void GlobalRouter::startIncrementalPartial()
     if (!db_net->getGuides().empty()) {
       net->setRestoreRouteFromGuides(true);
       if (loadRoutingFromDBGuides(db_net)) {
-        // One segment per GCell, as read, would count a tile per segment
-        // in the wirelength.
-        mergeSegments(net->getPins(), routes_[db_net]);
         kept++;
         continue;
       }
