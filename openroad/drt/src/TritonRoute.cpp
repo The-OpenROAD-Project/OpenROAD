@@ -127,6 +127,12 @@ void TritonRoute::rerouteIncremental(const int num_threads)
   // last call left unset, as when that command runs again.
   ParamStruct params = *detailed_route_params_;
   params.num_threads = num_threads;
+  // Instances inserted since the last run (e.g. diodes) get pin access only
+  // when pin access ran in this session. Without it, as after read_db and
+  // detailed_route -no_pin_access, compute pin access in the rerun.
+  if (!pa_) {
+    params.doPa = true;
+  }
   setParams(params);
   // Distributed routing cannot run twice in one session: the first run
   // joins the job pool, and the workers refuse a second copy of the
