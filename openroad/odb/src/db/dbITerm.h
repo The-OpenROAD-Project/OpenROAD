@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <iterator>
 #include <map>
 #include <utility>
 
@@ -145,6 +146,11 @@ inline dbIStream& operator>>(dbIStream& stream, _dbITerm& iterm)
   }
   _dbITerm::ApsMap aps;
   stream >> aps;
+  // Older databases stored a cleared access point as an invalid id; drop
+  // those so that a map holds only access points and empties when cleared.
+  for (auto it = aps.begin(); it != aps.end();) {
+    it = it->second.isValid() ? std::next(it) : aps.erase(it);
+  }
   if (!aps.empty()) {
     iterm.makeAps() = std::move(aps);
   }
