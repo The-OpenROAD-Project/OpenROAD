@@ -110,6 +110,86 @@ void Rudy::getResourceReductions()
   }
 }
 
+Rudy::NetDeposit Rudy::makeNetDeposit(odb::Rect net_rect) const
+{
+  NetDeposit dep;
+  if (net_rect.isInverted() || tile_size_ <= 0 || grid_.empty()
+      || grid_[0].empty()) {
+    return dep;
+  }
+  const auto hpwl = static_cast<float>(net_rect.dx() + net_rect.dy());
+  if (hpwl == 0) {
+    // All terminals on one point: no wire to route.
+    return dep;
+  }
+  // A line net is one wire_width_ wide wire. Grow it up/right so a line on
+  // a tile boundary goes to the tile above or to the right. hpwl must be
+  // taken before this, or the line's demand is inflated.
+  net_rect.set_xhi(std::max(net_rect.xMax(), net_rect.xMin() + wire_width_));
+  net_rect.set_yhi(std::max(net_rect.yMax(), net_rect.yMin() + wire_width_));
+  // A line on the top/right die edge grows outside the grid; keep it inside.
+  net_rect.moveDelta(std::min(0, grid_block_.xMax() - net_rect.xMax()),
+                     std::min(0, grid_block_.yMax() - net_rect.yMax()));
+  const int nx = static_cast<int>(grid_.size());
+  const int ny = static_cast<int>(grid_[0].size());
+  dep.rect = net_rect;
+  dep.net_congestion = (hpwl * wire_width_) / net_rect.area();
+  // The last column/row also covers the die remainder, so an index past it
+  // belongs to it, as in Grid::getPositionOnGrid.
+  dep.min_x = std::clamp(
+      (net_rect.xMin() - grid_block_.xMin()) / tile_size_, 0, nx - 1);
+  dep.max_x
+      = std::min(nx - 1, (net_rect.xMax() - grid_block_.xMin()) / tile_size_);
+  dep.min_y = std::clamp(
+      (net_rect.yMin() - grid_block_.yMin()) / tile_size_, 0, ny - 1);
+  dep.max_y
+      = std::min(ny - 1, (net_rect.yMax() - grid_block_.yMin()) / tile_size_);
+  if (dep.min_x > dep.max_x || dep.min_y > dep.max_y) {
+    dep.max_x = -1;
+  }
+  return dep;
+}
+
+template <typename Visitor>
+void Rudy::visitNetTiles(const NetDeposit& dep,
+                         const int x_lo,
+                         const int x_hi,
+                         Visitor&& visit) const
+{
+  if (dep.max_x < x_lo || dep.min_x > x_hi) {
+    return;
+  }
+  const int x0 = std::max(dep.min_x, x_lo);
+  const int x1 = std::min(dep.max_x, x_hi);
+  const float full_demand = dep.net_congestion * 100.0f;
+  for (int x = x0; x <= x1; ++x) {
+    const auto& col = grid_[x];
+    const odb::Rect xr = col[0].getRect();
+    const int ix = std::min(dep.rect.xMax(), xr.xMax())
+                   - std::max(dep.rect.xMin(), xr.xMin());
+    if (ix <= 0) {
+      continue;
+    }
+    const int tw = xr.xMax() - xr.xMin();
+    for (int y = dep.min_y; y <= dep.max_y; ++y) {
+      const odb::Rect tb = col[y].getRect();
+      if (ix == tw && dep.rect.yMin() <= tb.yMin()
+          && dep.rect.yMax() >= tb.yMax()) {
+        visit(x, y, full_demand);
+        continue;
+      }
+      const int iy = std::min(dep.rect.yMax(), tb.yMax())
+                     - std::max(dep.rect.yMin(), tb.yMin());
+      if (iy > 0) {
+        const int th = tb.yMax() - tb.yMin();
+        const float ratio = static_cast<float>(static_cast<int64_t>(ix) * iy)
+                            / static_cast<float>(static_cast<int64_t>(tw) * th);
+        visit(x, y, dep.net_congestion * ratio * 100);
+      }
+    }
+  }
+}
+
 void Rudy::calculateRudy(std::optional<odb::PtrSet<odb::dbNet>*> selection)
 {
   // Clear previous computation
@@ -145,7 +225,7 @@ void Rudy::calculateRudy(std::optional<odb::PtrSet<odb::dbNet>*> selection)
 
   const int num_nets = static_cast<int>(nets.size());
   const int nx = static_cast<int>(grid_.size());
-  const int threads = grouter_ ? std::max(1, grouter_->getNumThreads()) : 1;
+  const int threads = std::max(1, grouter_->getNumThreads());
 
   // refer: https://ieeexplore.ieee.org/document/4211973
   std::vector<NetDeposit> deposits(num_nets);
