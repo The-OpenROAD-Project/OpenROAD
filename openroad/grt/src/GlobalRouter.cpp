@@ -573,7 +573,7 @@ void GlobalRouter::endIncremental(bool save_guides)
   finishGlobalRouting(save_guides && !partial);
 }
 
-bool GlobalRouter::isPartiallyGuided()
+bool GlobalRouter::isPartiallyGuided() const
 {
   bool guided = false;
   bool unguided = false;

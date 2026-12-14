@@ -453,7 +453,7 @@ class GlobalRouter
   void initEngineWithExistingRouting();
   // Some nets have guides and others have none: the nets haveDbGuides()
   // checks are neither all guided nor all unguided.
-  bool isPartiallyGuided();
+  bool isPartiallyGuided() const;
   // -start_incremental on a partially guided design: the guided nets keep
   // their guides and the resources they use, the others are routed around
   // them in endIncremental().
