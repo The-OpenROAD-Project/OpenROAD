@@ -23,8 +23,8 @@ namespace syn {
 
 // Integer-keyed map that switches between sparse hash storage and dense vector
 // storage only inside repack() and remap(). A default-constructed `Value{}`
-// represents an absent entry (so dense slots stay sizeof(Value) bytes). Reads
-// via get() and contains() are lock-free when no writer is active;
+// represents an absent entry (so dense slots stay sizeof(Value) bytes).
+// Concurrent reads via get() and contains() are safe while no writer is active;
 // default-constructed, cleared, and repacked-empty maps hold zero heap bytes.
 // Iteration is intentionally omitted to prevent hash-order non-determinism
 // between sparse and dense modes.
@@ -79,7 +79,7 @@ class SparseDenseMap
   size_type size() const { return size_; }
   bool isDense() const { return dense_mode_; }
 
-  // Stages writes directly in the dense vector (must be called while empty).
+  // Switches representation on an empty map to dense.
   void beginDenseBuild();
   // Pre-allocates capacity in the active representation (dense or sparse).
   void reserve(size_type capacity);
