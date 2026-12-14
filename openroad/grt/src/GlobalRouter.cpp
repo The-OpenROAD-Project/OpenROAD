@@ -121,6 +121,7 @@ void GlobalRouter::setNumThreads(int num_threads)
 {
   num_threads_ = num_threads;
   fastroute_->setNumThreads(num_threads_);
+  cugr_->setNumThreads(num_threads_);
 }
 
 void GlobalRouter::setSnapshotBatchedWidth(int snapshot_batched_width)
