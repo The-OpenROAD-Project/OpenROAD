@@ -1515,4 +1515,69 @@ END LIBRARY
   dbDatabase::destroy(bad_db);
 }
 
+TEST_F(Fixture, TestLef58TapDistance)
+{
+  dbLib* lib = loadTechAndLib("tech",
+                              "lef58_floorplan_rules.lef",
+                              prefix + "data/lef58_floorplan_rules.lef");
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+
+  checkWithRoundTrips(
+      lib, &logger_, "TestLef58TapDistance", [](dbDatabase* db) {
+        dbTech* tech = db->getTech();
+        ASSERT_EQ(tech->getTapDistances().size(), 2);
+
+        dbTechTapDistance* tap = tech->findTapDistance("TAPTYPE_NW");
+        ASSERT_NE(tap, nullptr);
+        ASSERT_EQ(tap->getEntryCount(), 8);
+        int idx = tap->findEntryIndex(1, dbTechTapDistance::LEFT);
+        ASSERT_GE(idx, 0);
+        EXPECT_TRUE(tap->isRule(idx));
+        EXPECT_EQ(tap->getRuleName(idx), "TAP_RULE");
+        EXPECT_EQ(tap->getTapDistanceRule(idx),
+                  tech->findTapDistanceRule("TAP_RULE"));
+        idx = tap->findEntryIndex(2, dbTechTapDistance::RIGHT);
+        ASSERT_GE(idx, 0);
+        EXPECT_FALSE(tap->isRule(idx));
+        EXPECT_EQ(tap->getDistance(idx), 0);
+
+        // The -1 and -2 keywords stay as they are; a distance is scaled to DBU.
+        dbTechTapDistance* endcap
+            = tech->findTapDistance("TAPTYPE_ENDCAP_BOTTOM");
+        ASSERT_NE(endcap, nullptr);
+        ASSERT_EQ(endcap->getEntryCount(), 8);
+        idx = endcap->findEntryIndex(1, dbTechTapDistance::RIGHT);
+        ASSERT_GE(idx, 0);
+        EXPECT_EQ(endcap->getDistance(idx), dbTechTapDistance::kIsolated);
+        idx = endcap->findEntryIndex(2, dbTechTapDistance::LEFT);
+        ASSERT_GE(idx, 0);
+        EXPECT_EQ(endcap->getDistance(idx), dbTechTapDistance::kBoundaryEnd);
+        idx = endcap->findEntryIndex(4, dbTechTapDistance::RIGHT);
+        ASSERT_GE(idx, 0);
+        EXPECT_FALSE(endcap->isRule(idx));
+        EXPECT_EQ(endcap->getDistance(idx), 12500);
+      });
+
+  // A second statement for a known TAPTYPE is ignored; a negative value other
+  // than -1 and -2 is rejected with a warning.
+  const std::string bad_lef = "results/TestLef58TapDistanceBad.lef";
+  std::ofstream(bad_lef) << R"(VERSION 5.8 ;
+PROPERTYDEFINITIONS
+  LIBRARY LEF58_TAPDISTANCE STRING "
+    TAPDISTANCE HALFROW 1 LEFT -2 HALFROW 1 RIGHT 0 TAPTYPE TAPTYPE_NW ;
+    TAPDISTANCE HALFROW 1 LEFT -3 HALFROW 1 RIGHT 0 TAPTYPE TAPTYPE_BAD ;
+  " ;
+END PROPERTYDEFINITIONS
+END LIBRARY
+)";
+  const int warns_before = logger_.getWarningCount();
+  lefin reader(db_.get(), &logger_, false);
+  EXPECT_TRUE(reader.updateLib(lib, bad_lef.c_str()));
+  EXPECT_EQ(logger_.getWarningCount(), warns_before + 1);
+  dbTech* tech = db_->getTech();
+  EXPECT_EQ(tech->getTapDistances().size(), 2);
+  EXPECT_EQ(tech->findTapDistance("TAPTYPE_NW")->getEntryCount(), 8);
+  EXPECT_EQ(tech->findTapDistance("TAPTYPE_BAD"), nullptr);
+}
+
 }  // namespace odb

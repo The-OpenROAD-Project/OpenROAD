@@ -1,0 +1,51 @@
+{
+  "name": "dbTechTapDistance",
+  "type": "dbObject",
+  "enums": [
+    {
+      "name": "Side",
+      "values": [
+        "LEFT",
+        "RIGHT"
+      ],
+      "public": true
+    }
+  ],
+  "fields": [
+    {
+      "type": "std::string",
+      "name": "tap_type_"
+    },
+    {
+      "type": "dbVector<int>",
+      "name": "half_rows_",
+      "flags": [
+        "private"
+      ]
+    },
+    {
+      "type": "dbVector<int>",
+      "name": "sides_",
+      "flags": [
+        "private"
+      ]
+    },
+    {
+      "type": "dbVector<int>",
+      "name": "distances_",
+      "flags": [
+        "private"
+      ]
+    },
+    {
+      "type": "dbVector<std::string>",
+      "name": "rule_names_",
+      "flags": [
+        "private"
+      ]
+    }
+  ],
+  "cpp_includes": [
+    "dbTech.h"
+  ]
+}

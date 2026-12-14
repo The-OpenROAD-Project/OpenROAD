@@ -787,6 +787,7 @@ void lefout::writeTechBody(std::ostream& out, dbTech* tech)
   writeViaMap(out, tech, false);
   writeViaMap(out, tech, true);
   writeTapDistanceRules(out, tech);
+  writeTapDistances(out, tech);
 
   // VIA's not using generate rule and not default
   dbSet<dbTechVia> vias = tech->getVias();
@@ -924,6 +925,33 @@ void lefout::writeTapDistanceRules(std::ostream& out, dbTech* tech)
       fmt::print(out, " LAYER {} {:.11g}", layer->getName(), lefdist(dist));
     }
     fmt::print(out, " ;");
+  }
+  fmt::print(out, "\n  \" ;\nEND PROPERTYDEFINITIONS\n");
+}
+
+void lefout::writeTapDistances(std::ostream& out, dbTech* tech)
+{
+  auto tds = tech->getTapDistances();
+  if (tds.empty()) {
+    return;
+  }
+  fmt::print(out, "PROPERTYDEFINITIONS\n");
+  fmt::print(out, " LIBRARY LEF58_TAPDISTANCE STRING\n  \"");
+  for (dbTechTapDistance* td : tds) {
+    fmt::print(out, "\n   TAPDISTANCE");
+    for (size_t i = 0; i < td->getEntryCount(); ++i) {
+      const char* side_str
+          = (td->getSide(i) == dbTechTapDistance::LEFT) ? "LEFT" : "RIGHT";
+      fmt::print(out, " HALFROW {} {}", td->getHalfRow(i), side_str);
+      if (td->isRule(i)) {
+        fmt::print(out, " TAPDISTANCERULE {}", td->getRuleName(i));
+      } else if (td->getDistance(i) < 0) {
+        fmt::print(out, " {}", td->getDistance(i));
+      } else {
+        fmt::print(out, " {:.11g}", lefdist(td->getDistance(i)));
+      }
+    }
+    fmt::print(out, " TAPTYPE {} ;", td->getTapType());
   }
   fmt::print(out, "\n  \" ;\nEND PROPERTYDEFINITIONS\n");
 }

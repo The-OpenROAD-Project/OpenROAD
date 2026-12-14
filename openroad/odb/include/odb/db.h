@@ -182,6 +182,7 @@ class dbTechLayerTwoWiresForbiddenSpcRule;
 class dbTechLayerVoltageSpacing;
 class dbTechLayerWidthTableRule;
 class dbTechLayerWrongDirSpacingRule;
+class dbTechTapDistance;
 class dbTechTapDistanceRule;
 class dbUnfoldedChipBumpInst;
 class dbUnfoldedChipConn;
@@ -6198,6 +6199,10 @@ class dbTech : public dbObject
 
   dbTechTapDistanceRule* findTapDistanceRule(const std::string& name) const;
 
+  dbSet<dbTechTapDistance> getTapDistances() const;
+
+  dbTechTapDistance* findTapDistance(const std::string& tap_type) const;
+
   ///
   ///
   ///
@@ -11835,6 +11840,50 @@ class dbTechLayerWrongDirSpacingRule : public dbObject
       uint32_t dbid);
 
   // User Code End dbTechLayerWrongDirSpacingRule
+};
+
+class dbTechTapDistance : public dbObject
+{
+ public:
+  enum Side
+  {
+    LEFT,
+    RIGHT
+  };
+
+  void setTapType(const std::string& tap_type);
+
+  const std::string& getTapType() const;
+
+  // User Code Begin dbTechTapDistance
+  static constexpr int kIsolated = -1;
+  static constexpr int kBoundaryEnd = -2;
+
+  void addEntry(int half_row,
+                Side side,
+                int distance,
+                const std::string& rule_name = "");
+
+  size_t getEntryCount() const;
+
+  int getHalfRow(size_t idx) const;
+
+  Side getSide(size_t idx) const;
+
+  int getDistance(size_t idx) const;
+
+  const std::string& getRuleName(size_t idx) const;
+
+  bool isRule(size_t idx) const;
+
+  dbTechTapDistanceRule* getTapDistanceRule(size_t idx) const;
+
+  int findEntryIndex(int half_row, Side side) const;
+
+  static dbTechTapDistance* create(dbTech* tech);
+
+  static void destroy(dbTechTapDistance* td);
+  // User Code End dbTechTapDistance
 };
 
 class dbTechTapDistanceRule : public dbObject
