@@ -66,9 +66,19 @@ PixelPt LegalSiteFinder::diamondSearch(const Node* cell,
   // Restrict search to group boundary.
   Group* group = cell->getGroup();
   if (group) {
-    // Boundary to grid staying inside.
+    // Boundary to grid staying inside (gridWithin returns half-open bounds).
     const GridRect grid_boundary = grid_->gridWithin(group->getBBox());
-    const GridRect window = grid_boundary.intersect({
+    if (grid_boundary.xlo >= grid_boundary.xhi
+        || grid_boundary.ylo >= grid_boundary.yhi) {
+      return PixelPt();
+    }
+    const GridRect inclusive_boundary{
+        .xlo = grid_boundary.xlo,
+        .ylo = grid_boundary.ylo,
+        .xhi = grid_boundary.xhi - GridX{1},
+        .yhi = grid_boundary.yhi - GridY{1},
+    };
+    const GridRect window = inclusive_boundary.intersect({
         .xlo = x_min,
         .ylo = y_min,
         .xhi = x_max,

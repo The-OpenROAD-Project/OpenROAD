@@ -757,6 +757,7 @@ TEST_F(CheckPlacementTest, DiamondSearchOutOfFenceRespectsMaxDisp)
   // Fence is [20, 28) x [0, 1) with max_displacement = (2, 1).
   EXPECT_EQ(finder.diamondSearch(node, GridX{0}, GridY{0}).pixel, nullptr);
   EXPECT_EQ(finder.diamondSearch(node, GridX{17}, GridY{0}).pixel, nullptr);
+  EXPECT_EQ(finder.diamondSearch(node, GridX{29}, GridY{0}).pixel, nullptr);
   EXPECT_EQ(finder.diamondSearch(node, GridX{30}, GridY{0}).pixel, nullptr);
   EXPECT_EQ(finder.diamondSearch(node, GridX{20}, GridY{2}).pixel, nullptr);
 
@@ -770,6 +771,11 @@ TEST_F(CheckPlacementTest, DiamondSearchOutOfFenceRespectsMaxDisp)
     EXPECT_EQ(pt.x, GridX{20});
     EXPECT_EQ(pt.y, GridY{0});
   }
+
+  const PixelPt right_pt = finder.diamondSearch(node, GridX{28}, GridY{0});
+  ASSERT_NE(right_pt.pixel, nullptr);
+  EXPECT_EQ(right_pt.x, GridX{26});
+  EXPECT_EQ(right_pt.y, GridY{0});
 }
 
 TEST_F(CheckPlacementTest, DiamondSearchOrderingAndTieBreaking)
