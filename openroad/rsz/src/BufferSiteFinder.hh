@@ -217,6 +217,8 @@ class BufferSiteFinder
     odb::Rect rect;
     float congestion = 0.0f;
     float density = 0.0f;
+    // Area standard cells can use in it (see rectFill()).
+    double usable = 0.0;
   };
 
   // The GCell holding `at`, with its congestion and density. Nothing without
@@ -255,14 +257,22 @@ class BufferSiteFinder
   // The mean congestion over `span`; nothing without a congestion map.
   std::optional<float> meanCongestion(const odb::Rect& span) const;
 
-  // Placement density of `rect`, unmemoized: its instance area over the area
-  // standard cells can use in it, at most 1, and 1 where they can use none.
-  // Zero without a density grid.
-  float rectDensity(const odb::Rect& rect);
+  // Placement density of a rectangle and the area standard cells can use in it.
+  struct RectFill
+  {
+    float density = 0.0f;
+    double usable = 0.0;
+  };
 
-  // The share of `gcell` a `master`-sized cell covers. Added to the GCell's
-  // density so the fit test counts the buffer itself.
-  float footprintShare(odb::dbMaster* master, const odb::Rect& gcell) const;
+  // Placement density of `rect`, unmemoized: its instance area over its usable
+  // area, at most 1, and 1 where there is none. Without a density grid the
+  // density is zero and all of `rect` is usable.
+  RectFill rectFill(const odb::Rect& rect);
+
+  // The share of `usable` area a `master`-sized cell covers. Added to a density
+  // taken over the same area so the fit test counts the buffer itself; more
+  // than 1 when the cell does not fit.
+  static float footprintShare(odb::dbMaster* master, double usable);
 
   // Whether a `master`-sized cell at `at` would stand on placeable rows that
   // nothing else is using.

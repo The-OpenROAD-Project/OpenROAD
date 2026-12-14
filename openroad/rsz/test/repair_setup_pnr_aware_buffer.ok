@@ -65,9 +65,9 @@ worst slack max -0.27
 [INFO RSZ-0040] Inserted 12 buffers.
 [WARNING RSZ-0062] Unable to repair all setup violations.
 worst slack max -0.24
-pnr_aware siting: 6214 sited, 1010 kept as costed, 5204 moved, 5381 declined; displacement mean 11343 max 33560 dbu
-pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.588 over 11595 new cells (4258 at the floor, 738 at the cap, 0 with no loads), 0.000 over 0 upsizes (0 at the floor, 0 at the cap)
-pnr_aware stacked sites: 1039 moved within their GCell, 4027 left stacked with the GCell full
+pnr_aware siting: 6139 sited, 980 kept as costed, 5159 moved, 5471 declined; displacement mean 11315 max 33560 dbu
+pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.588 over 11610 new cells (4153 at the floor, 738 at the cap, 0 with no loads), 0.000 over 0 upsizes (0 at the floor, 0 at the cap)
+pnr_aware stacked sites: 1009 moved within their GCell, 4012 left stacked with the GCell full
 pnr_aware upsizes: 0 accepted, 0 declined for congestion, 0 declined for room
 rebuffer1  net _240_      at   44.27   58.80  congestion 0.45  clear
 rebuffer2  net _240_      at   43.70   58.80  congestion 0.45  clear

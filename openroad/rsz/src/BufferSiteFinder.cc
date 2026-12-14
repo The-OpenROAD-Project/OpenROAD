@@ -468,11 +468,11 @@ bool BufferSiteFinder::siting(odb::dbMaster* master)
          && tileSize() > 0 && densityGrid() != nullptr;
 }
 
-float BufferSiteFinder::rectDensity(const odb::Rect& rect)
+BufferSiteFinder::RectFill BufferSiteFinder::rectFill(const odb::Rect& rect)
 {
   const PlacementDensityGrid* grid = densityGrid();
   if (grid == nullptr) {
-    return 0.0f;
+    return {.density = 0.0f, .usable = static_cast<double>(rect.area())};
   }
   const PlacementDensity density = grid->getDensity(rect);
   const double usable
@@ -480,25 +480,25 @@ float BufferSiteFinder::rectDensity(const odb::Rect& rect)
   // Nothing fits where no cell can go, off the core or under a blockage, so
   // that reads full rather than empty.
   if (usable <= 0.0) {
-    return 1.0f;
+    return {.density = 1.0f, .usable = 0.0};
   }
-  return static_cast<float>(std::min(1.0, density.instance_area / usable));
+  return {.density
+          = static_cast<float>(std::min(1.0, density.instance_area / usable)),
+          .usable = usable};
 }
 
 float BufferSiteFinder::footprintShare(odb::dbMaster* master,
-                                       const odb::Rect& gcell) const
+                                       const double usable)
 {
   if (master == nullptr) {
     return 0.0f;
   }
-  const double area
-      = static_cast<double>(gcell.dx()) * static_cast<double>(gcell.dy());
-  if (area <= 0.0) {
-    return 0.0f;
-  }
   const double cell = static_cast<double>(master->getWidth())
                       * static_cast<double>(master->getHeight());
-  return static_cast<float>(cell / area);
+  if (usable <= 0.0) {
+    return 1.0f;
+  }
+  return static_cast<float>(cell / usable);
 }
 
 std::optional<BufferSiteFinder::HomeCell> BufferSiteFinder::gcellAt(
@@ -520,7 +520,9 @@ std::optional<BufferSiteFinder::HomeCell> BufferSiteFinder::gcellAt(
   HomeCell home;
   home.rect = holding->rect;
   home.congestion = holding->congestion;
-  home.density = rectDensity(home.rect);
+  const RectFill fill = rectFill(home.rect);
+  home.density = fill.density;
+  home.usable = fill.usable;
   return home;
 }
 
@@ -652,8 +654,11 @@ std::optional<BufferSiteFinder::Candidate> BufferSiteFinder::emptiestGCell(
       continue;
     }
     const bool is_home = cell.rect == home.rect;
-    const float density = is_home ? home.density : rectDensity(cell.rect);
-    if (density + footprintShare(master, cell.rect) > kMaxDensity) {
+    const RectFill fill
+        = is_home ? RectFill{.density = home.density, .usable = home.usable}
+                  : rectFill(cell.rect);
+    const float density = fill.density;
+    if (density + footprintShare(master, fill.usable) > kMaxDensity) {
       continue;
     }
     Candidate candidate{
@@ -752,9 +757,10 @@ bool BufferSiteFinder::judgeUpsize(odb::dbInst* inst,
   for (const GCell& cell : gcellsIn(home->rect.bloat(tile / 2), at)) {
     window.merge(cell.rect);
   }
-  const float density = rectDensity(window);
-  const float growth = footprintShare(master, window)
-                       - footprintShare(inst->getMaster(), window);
+  const RectFill fill = rectFill(window);
+  const float density = fill.density;
+  const float growth = footprintShare(master, fill.usable)
+                       - footprintShare(inst->getMaster(), fill.usable);
   // Refused in a GCell more congested than the mean between the instance and
   // its loads, clamped to kMinCeiling and kMaxCeiling, or than kMinCeiling
   // without loads.
