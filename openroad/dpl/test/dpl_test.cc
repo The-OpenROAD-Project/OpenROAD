@@ -1,15 +1,22 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2025-2025, The OpenROAD Authors
 
+#include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
+#include "PlacementDRC.h"
 #include "dpl/Opendp.h"
 #include "gtest/gtest.h"
 #include "infrastructure/Coordinates.h"
 #include "infrastructure/Grid.h"
+#include "infrastructure/Objects.h"
+#include "infrastructure/Padding.h"
+#include "infrastructure/network.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -1128,6 +1135,56 @@ TEST_F(FixedSupplyViaTest, QuietWrapperKeepsPdnDisabled)
   EXPECT_NO_THROW(dp_.checkPlacement(false));
 }
 
+TEST_F(CheckPlacementTest, CountDRCViolationsEarlyExit)
+{
+  odb::dbCellEdgeSpacing* rule = odb::dbCellEdgeSpacing::create(db_->getTech());
+  rule->setFirstEdgeType("E");
+  rule->setSecondEdgeType("E");
+  rule->setSpacing(3 * kSiteWidth);
+  odb::dbMaster* master = lib_->findMaster("INV_X1");
+  ASSERT_NE(master, nullptr);
+  master->setFrozen();
+  for (const odb::dbMasterEdgeType::EdgeDir dir :
+       {odb::dbMasterEdgeType::LEFT, odb::dbMasterEdgeType::RIGHT}) {
+    odb::dbMasterEdgeType* edge = odb::dbMasterEdgeType::create(master);
+    edge->setEdgeDir(dir);
+    edge->setEdgeType("E");
+  }
+  const int row1 = kCoreY + kRowHeight;
+  const odb::dbPlacementStatus placed = odb::dbPlacementStatus::PLACED;
+  odb::dbInst* anchor = makeCell(
+      "INV_X1", "u_anchor", {kCoreX + 10 * kSiteWidth, row1}, placed);
+  odb::dbInst* probe = makeCell("INV_X1", "u_probe", {kCoreX, row1}, placed);
+  std::shared_ptr<Padding> padding = std::make_shared<Padding>();
+  padding->setPaddingGlobal(GridX{1}, GridX{1});
+  Grid grid(&logger_);
+  grid.setCore(block_->getCoreArea());
+  grid.examineRows(block_);
+  grid.initGrid(db_.get(), block_, padding, 0, 0);
+  PlacementDRC drc(&logger_, &grid, db_->getTech(), padding.get(), true);
+  Network net(&logger_);
+  net.setCore(block_->getCoreArea());
+  net.addMaster(master, &grid, &drc);
+  net.addNode(anchor);
+  net.addNode(probe);
+  grid.paintPixel(net.getNode(anchor));
+
+  // Anchor [10, 12) + 1-site pad; 2-site probe at x=4/6/8/7 -> 0/1/2/3 DRCs.
+  const Node* node = net.getNode(probe);
+  const odb::dbOrientType r0 = odb::dbOrientType::R0;
+  const std::array<std::pair<int, int>, 4> cases{
+      {{4, 0}, {6, 1}, {8, 2}, {7, 3}}};
+  for (const auto& [x, expected] : cases) {
+    EXPECT_EQ(drc.countDRCViolations(node, GridX{x}, GridY{1}, r0, false),
+              expected);
+    for (int cap = 1; cap <= PlacementDRC::kNumCoreDrcChecks; ++cap) {
+      EXPECT_EQ(
+          drc.countDRCViolations(node, GridX{x}, GridY{1}, r0, false, cap),
+          std::min(expected, cap));
+    }
+  }
+}
+
 TEST_F(CheckPlacementTest, MirroredOrientEdgeSpacing)
 {
   odb::dbTech* tech = db_->getTech();
@@ -1200,8 +1257,7 @@ class SmallDisplacementHopelessTest : public tst::Nangate45Fixture
 
   void checkValidSitesReachable(const int max_disp_x, const int max_disp_y)
   {
-    Grid grid;
-    grid.init(&logger_);
+    Grid grid(&logger_);
     grid.setCore(block_->getCoreArea());
     grid.examineRows(block_);
     grid.initGrid(db_.get(), block_, /*padding=*/{}, max_disp_x, max_disp_y);
@@ -1267,6 +1323,110 @@ TEST_F(SmallDisplacementHopelessTest, DiamondLegalizerHandlesSmallDisplacement)
                                        /*incremental=*/false,
                                        /*use_diamond_legalizer=*/true));
   EXPECT_NO_THROW(dp.checkPlacement(false));
+}
+
+TEST_F(CheckPlacementTest, CellRowUnitUniformPartialHalfRowAndFallback)
+{
+  auto* spc = odb::dbCellEdgeSpacing::create(db_->getTech());
+  spc->setFirstEdgeType("E2");
+  spc->setSecondEdgeType("E2");
+  spc->setSpacing(1000);
+  auto makeSite = [&](const char* name, int h) {
+    auto* s = odb::dbSite::create(lib_, name);
+    s->setClass(odb::dbSiteClass::CORE);
+    s->setWidth(kSiteWidth);
+    s->setHeight(h);
+    return s;
+  };
+  auto* dbl = makeSite("DblSite", 2 * kRowHeight);
+  auto* half = makeSite("HalfSite", kRowHeight / 2);
+  auto makeM = [&](odb::dbLib* lib,
+                   const char* name,
+                   int h,
+                   odb::dbSite* s,
+                   odb::dbMasterEdgeType::EdgeDir dir,
+                   int cr,
+                   int hr) {
+    auto* m = odb::dbMaster::create(lib, name);
+    m->setType(odb::dbMasterType::CORE);
+    m->setWidth(kSiteWidth * 2);
+    m->setHeight(h);
+    m->setSite(s);
+    auto* e = odb::dbMasterEdgeType::create(m);
+    e->setEdgeDir(dir);
+    e->setEdgeType("E2");
+    if (cr > 0) {
+      e->setCellRow(cr);
+    } else if (hr > 0) {
+      e->setHalfRow(hr);
+    }
+    m->setFrozen();
+    return m;
+  };
+  auto violates = [&](odb::dbMaster* lhs, odb::dbMaster* rhs, int y_rhs) {
+    auto* a = makeInst(block_,
+                       lhs,
+                       "a",
+                       {.location = {kCoreX, kCoreY},
+                        .status = odb::dbPlacementStatus::PLACED});
+    auto* b = makeInst(block_,
+                       rhs,
+                       "b",
+                       {.location = {kCoreX + 3 * kSiteWidth, kCoreY + y_rhs},
+                        .status = odb::dbPlacementStatus::PLACED});
+    Opendp dp(db_.get(), &logger_);
+    bool failed = false;
+    try {
+      dp.checkPlacement(false);
+    } catch (const std::runtime_error&) {
+      failed = true;
+    }
+    odb::dbInst::destroy(a);
+    odb::dbInst::destroy(b);
+    return failed;
+  };
+  constexpr auto kR = odb::dbMasterEdgeType::RIGHT;
+  constexpr auto kL = odb::dbMasterEdgeType::LEFT;
+  // 1) Uniform rows + library whose only multi-row cell declares CELLROW 1.
+  auto* ulib = odb::dbLib::create(db_.get(), "uniform_partial", db_->getTech());
+  auto* u_dbl = makeM(ulib, "U_DBL", 2 * kRowHeight, dbl, kR, 1, -1);
+  auto* u_sgl = makeM(ulib, "U_SGL", kRowHeight, site_, kL, -1, -1);
+  odb::dbRow::create(block_,
+                     "ROW_DBL",
+                     dbl,
+                     kCoreX,
+                     kCoreY,
+                     odb::dbOrientType::R0,
+                     odb::dbRowDir::HORIZONTAL,
+                     16,
+                     kSiteWidth);
+  EXPECT_TRUE(violates(u_dbl, u_sgl, 0));
+  EXPECT_FALSE(violates(u_dbl, u_sgl, kRowHeight));
+  // 2) Half+full rows: HALFROW 3, partial CELLROW 1, half-height CELLROW 1,
+  //    and non-divisible height fallback (1.5x full row -> 3 grid rows).
+  for (int i = 0; i < 4; ++i) {
+    odb::dbRow::create(block_,
+                       ("ROW_H" + std::to_string(i)).c_str(),
+                       half,
+                       kCoreX,
+                       kCoreY + i * (kRowHeight / 2),
+                       odb::dbOrientType::R0,
+                       odb::dbRowDir::HORIZONTAL,
+                       16,
+                       kSiteWidth);
+  }
+  auto* mlib = odb::dbLib::create(db_.get(), "mixed_lib", db_->getTech());
+  auto* m_half = makeM(mlib, "M_HALF", kRowHeight / 2, half, kR, 1, -1);
+  auto* m_hl = makeM(mlib, "M_HL", kRowHeight / 2, half, kL, -1, -1);
+  auto* m_p = makeM(mlib, "M_P", 2 * kRowHeight, dbl, kR, 1, -1);
+  auto* m_hr = makeM(mlib, "M_HR", 2 * kRowHeight, dbl, kR, -1, 3);
+  auto* m_odd = makeM(mlib, "M_ODD", 3 * kRowHeight / 2, half, kR, 1, -1);
+  EXPECT_FALSE(violates(m_hr, u_sgl, 0));
+  EXPECT_TRUE(violates(m_hr, u_sgl, kRowHeight));
+  EXPECT_FALSE(violates(m_p, u_sgl, kRowHeight));
+  EXPECT_TRUE(violates(m_half, m_hl, 0));
+  EXPECT_TRUE(violates(m_odd, m_hl, 0));
+  EXPECT_FALSE(violates(m_odd, m_hl, kRowHeight / 2));
 }
 
 TEST_F(SmallDisplacementHopelessTest,

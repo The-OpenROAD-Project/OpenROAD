@@ -45,6 +45,7 @@
 #include "ResizerObserver.hh"
 #include "SkewBudget.hh"
 #include "SwapPinsEquivalence.hh"
+#include "VtBudget.hh"
 #include "boost/functional/hash.hpp"
 #include "boost/multi_array.hpp"
 #include "db_sta/dbSta.hh"
@@ -57,6 +58,7 @@
 #include "odb/dbSet.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "odb/geom_boost.h"
 #include "rsz/PlacementDensityGrid.hh"
 #include "sta/ArcDelayCalc.hh"
 #include "sta/ClkNetwork.hh"
@@ -430,6 +432,14 @@ void Resizer::initBlock()
   core_ = block_->getCoreArea();
   core_exists_ = core_.xMin() != 0 || core_.xMax() != 0 || core_.yMin() != 0
                  || core_.yMax() != 0;
+  core_rects_.clear();
+  if (core_exists_) {
+    const odb::Polygon core_polygon = block_->getCoreAreaPolygon();
+    if (!core_polygon.isRect()) {
+      core_rects_ = odb::geom::extractRectangles(
+          odb::geom::toPolygonSet90(core_polygon));
+    }
+  }
   dbu_ = db_->getTech()->getDbUnitsPerMicron();
 
   // Apply sizing restrictions
@@ -5880,6 +5890,81 @@ bool Resizer::repairSetup(double setup_margin,
   return result;
 }
 
+void Resizer::repairPower(const double setup_margin,
+                          const double hold_margin,
+                          const bool verbose,
+                          const std::vector<VtBudget>& vt_budgets)
+{
+  utl::Timer timer;
+  const auto design_power = [this] {
+    sta::PowerResult total, sequential, combinational, clock, macro, pad;
+    sta_->power(
+        sta_->cmdScene(), total, sequential, combinational, clock, macro, pad);
+    return total;
+  };
+  const sta::PowerResult before = design_power();
+  logger_->info(RSZ,
+                3260,
+                "Power before: internal {:.4g} W, switching {:.4g} W, leakage "
+                "{:.4g} W, total {:.4g} W.",
+                before.internal(),
+                before.switching(),
+                before.leakage(),
+                before.total());
+
+  // Cell swaps preserve area; temporarily clear any max_area_ limit left by
+  // earlier commands for both Tcl and C++/Python callers.
+  utl::SetAndRestore<double> max_area_guard(max_area_, 0.0);
+
+  // Run preamble before initial VT budget counting so checkLibertyForAllCorners
+  // marks missing-corner cells dont_use before VT equivalence tables are built.
+  runRepairSetupPreamble();
+
+  const sta::MinMax* max = sta::MinMax::max();
+  const sta::MinMax* min = sta::MinMax::min();
+  auto entry_contract = std::make_shared<TimingContract>(TimingContract{
+      .setup_ws = sta_->worstSlack(max),
+      .setup_tns = sta_->totalNegativeSlack(max),
+      .hold_ws = sta_->worstSlack(min),
+      .hold_tns = sta_->totalNegativeSlack(min),
+  });
+
+  OptimizerRunConfig config;
+  config.setup_slack_margin = setup_margin;
+  config.hold_slack_margin = hold_margin;
+  config.repair_power = true;
+  config.power_entry_contract = entry_contract;
+  config.verbose = verbose;
+  config.phases = "POWER";
+  config.vt_budgets = vt_budgets;
+  VtBudgetCounts budget_counts(vt_budgets, false);
+  budget_counts.count(*this);
+  reportVtBudgets(*this, budget_counts, false);
+  if (!budget_counts.met()) {
+    config.vt_budget_relaxed_setup = lowerVtBudgets(*this, config);
+  }
+  rsz::Optimizer optimizer(this);
+  optimizer.configure(config);
+  optimizer.run();
+  budget_counts.count(*this);
+  reportVtBudgets(*this, budget_counts, true);
+
+  logger_->info(RSZ, 508, "Runtime: {:.2f}s", timer.elapsed());
+  // The swaps invalidate the activities, and propagating them again is slow
+  // on large designs.
+  if (verbose) {
+    const sta::PowerResult after = design_power();
+    logger_->info(RSZ,
+                  3261,
+                  "Power after: internal {:.4g} W, switching {:.4g} W, leakage "
+                  "{:.4g} W, total {:.4g} W.",
+                  after.internal(),
+                  after.switching(),
+                  after.leakage(),
+                  after.total());
+  }
+}
+
 void Resizer::reportSwappablePins()
 {
   resizePreamble();
@@ -6171,6 +6256,8 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
   // strip it. Capture it here (before the cutting-plane loop) so
   // restore_pin_latency can re-apply it afterwards.
   std::vector<bool> orig_pin_propagated(ck_pins.size(), false);
+  std::vector<bool> pin_at_applied(ck_pins.size(), false);
+  std::vector<bool> pin_modified(ck_pins.size(), false);
   for (int i = 0; i < static_cast<int>(ck_pins.size()); ++i) {
     // Read the raw SDC annotation (the source of truth setClockLatency
     // strips), not Sta::isPropagatedClock, which queries the derived clock
@@ -6211,6 +6298,7 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
       sdc->clockLatency(ck_clocks[i], rf_rise, mm_max, val, exists);
     }
     initial_latency[i] = val;
+    bool already_at_initial = !orig_pin_propagated[i];
     for (const sta::RiseFall* rf : sta::RiseFall::range()) {
       for (const sta::MinMax* mm : sta::MinMax::range()) {
         float lat = 0.0f;
@@ -6218,8 +6306,25 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
         sdc->clockLatency(ck_clocks[i], ck_pins[i], rf, mm, lat, lat_exists);
         orig_pin_latency_set[i][rf->index()][mm->index()] = lat_exists;
         orig_pin_latency[i][rf->index()][mm->index()] = lat;
+        if (already_at_initial) {
+          float any_lat = 0.0f;
+          bool any_exists = false;
+          sdc->clockLatency(nullptr, ck_pins[i], rf, mm, any_lat, any_exists);
+          if (any_exists) {
+            already_at_initial = false;
+          } else if (lat_exists) {
+            already_at_initial = (lat == initial_latency[i]);
+          } else {
+            float clk_lat = 0.0f;
+            bool clk_exists = false;
+            sdc->clockLatency(ck_clocks[i], rf, mm, clk_lat, clk_exists);
+            already_at_initial
+                = ((clk_exists ? clk_lat : 0.0f) == initial_latency[i]);
+          }
+        }
       }
     }
+    pin_at_applied[i] = already_at_initial;
   }
 
   // 4. Cutting-plane iteration.
@@ -6318,16 +6423,26 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
       "----");
 
   int total_skipped_slack = 0;
-  for (int iter = 0; iter < max_iters; ++iter) {
-    // a/b: apply current_t and refresh STA.
+  std::vector<float> applied_t(ck_pins.size(), 0.0f);
+  auto apply_latencies = [&](const std::vector<float>& ts) {
     for (int i = 0; i < static_cast<int>(ck_pins.size()); ++i) {
-      sta_->setClockLatency(ck_clocks[i],
-                            const_cast<sta::Pin*>(ck_pins[i]),
-                            sta::RiseFallBoth::riseFall(),
-                            sta::MinMaxAll::all(),
-                            initial_latency[i] + current_t[i],
-                            sdc);
+      const float ti = ts.empty() ? 0.0f : ts[i];
+      if (!pin_at_applied[i] || ti != applied_t[i]) {
+        sta_->setClockLatency(ck_clocks[i],
+                              const_cast<sta::Pin*>(ck_pins[i]),
+                              sta::RiseFallBoth::riseFall(),
+                              sta::MinMaxAll::all(),
+                              initial_latency[i] + ti,
+                              sdc);
+        applied_t[i] = ti;
+        pin_at_applied[i] = true;
+        pin_modified[i] = true;
+      }
     }
+  };
+  for (int iter = 0; iter < max_iters; ++iter) {
+    // a/b: apply changed latencies and refresh STA.
+    apply_latencies(current_t);
     sta_->findRequireds();
 
     // Pre-iter STA state. Used both for the slack filter in this
@@ -6529,12 +6644,26 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
     const sta::MinMax* hold_mm = sta::MinMax::min();
     sta::VertexSet& endpoints = sta_->search()->endpoints();
     for (sta::Vertex* end : endpoints) {
-      // Sta::slack runs findRequired(vertex) first — call it before
-      // creating any VertexPathIterator on this vertex (mid-iteration it
-      // invalidates the path table) and cache the worst slacks for the
-      // genuineness filter in record_path.
-      const sta::Slack worst_setup = sta_->slack(end, setup_mm);
-      const sta::Slack worst_hold = sta_->slack(end, hold_mm);
+      // Required times are already current from sta_->findRequireds() above.
+      // Scan stored paths directly to cache worst setup/hold slack for the
+      // genuineness filter without redundant Sta::slack() / SceneSet overhead.
+      sta::Slack worst_setup = sta::MinMax::min()->initValue();
+      sta::Slack worst_hold = sta::MinMax::min()->initValue();
+      {
+        sta::VertexPathIterator pit(end, this);
+        while (pit.hasNext()) {
+          const sta::Path* path = pit.next();
+          const sta::Slack s = path->slack(this);
+          if (path->minMax(this) == setup_mm) {
+            if (sta::delayLess(s, worst_setup, this)) {
+              worst_setup = s;
+            }
+          } else if (path->minMax(this) == hold_mm
+                     && sta::delayLess(s, worst_hold, this)) {
+            worst_hold = s;
+          }
+        }
+      }
       endpoint_worst_slack[end] = {worst_setup, worst_hold};
       for (const sta::RiseFall* rf : sta::RiseFall::range()) {
         sta::VertexPathIterator pit_setup(end, rf, setup_mm, this);
@@ -6641,6 +6770,9 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
   // clock-agnostic pin latency survives removeClockLatency, so re-applying it
   // would duplicate the original as a clock-specific annotation.
   auto restore_pin_latency = [&](int i) {
+    if (!pin_modified[i]) {
+      return;
+    }
     sta_->removeClockLatency(ck_clocks[i], ck_pins[i], sdc);
     // Restore the per-clock annotated latencies first. A pin can be propagated
     // and still carry a clock-specific set_clock_latency: setPropagatedClock
@@ -6716,15 +6848,7 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
   // target). Keep whichever measures better, hold first, then WNS, then
   // TNS.
   auto apply_schedule = [&](const std::vector<float>& ts) {
-    for (int i = 0; i < static_cast<int>(ck_pins.size()); ++i) {
-      const float ti = ts.empty() ? 0.0f : ts[i];
-      sta_->setClockLatency(ck_clocks[i],
-                            const_cast<sta::Pin*>(ck_pins[i]),
-                            sta::RiseFallBoth::riseFall(),
-                            sta::MinMaxAll::all(),
-                            initial_latency[i] + ti,
-                            sdc);
-    }
+    apply_latencies(ts);
     sta_->findRequireds();
   };
   struct StaMetrics
@@ -6783,16 +6907,7 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
   // left the latencies at current_t from the last iteration's apply
   // step; we want the final_t values now, which equal current_t since
   // we copy final_t = result.t at end of each non-failing iter).
-  for (int i = 0; i < static_cast<int>(ck_pins.size()); ++i) {
-    const float ti = final_t.empty() ? 0.0f : final_t[i];
-    sta_->setClockLatency(ck_clocks[i],
-                          const_cast<sta::Pin*>(ck_pins[i]),
-                          sta::RiseFallBoth::riseFall(),
-                          sta::MinMaxAll::all(),
-                          initial_latency[i] + ti,
-                          sdc);
-  }
-  sta_->findRequireds();
+  apply_schedule(final_t);
   const float final_sta_wns
       = static_cast<float>(sta_->worstSlack(sta::MinMax::max()));
   const float final_sta_tns
@@ -6878,10 +6993,8 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
       n_emitted++;
     }
   }
-  // Refresh STA so downstream commands (and any subsequent
-  // report_wns / report_tns the user runs) see the emitted state, not
-  // the cutting-plane's last intermediate.
-  sta_->findRequireds();
+  // Restoring latencies above already invalidated affected STA vertices, so
+  // downstream STA queries update lazily without an eager full required BFS.
 
   logger_->info(
       utl::RSZ,
@@ -7474,12 +7587,51 @@ odb::Point Resizer::clampLocToCore(const odb::Point& loc,
   if (!core_exists_) {
     return loc;
   }
-  const int x_max = std::max(
-      core_.xMin(), core_.xMax() - static_cast<int>(master->getWidth()));
-  const int y_max = std::max(
-      core_.yMin(), core_.yMax() - static_cast<int>(master->getHeight()));
-  return {std::clamp(loc.x(), core_.xMin(), x_max),
-          std::clamp(loc.y(), core_.yMin(), y_max)};
+  const int width = master->getWidth();
+  const int height = master->getHeight();
+  auto clamp_to = [&](const odb::Rect& rect) -> odb::Point {
+    const int x_max = std::max(rect.xMin(), rect.xMax() - width);
+    const int y_max = std::max(rect.yMin(), rect.yMax() - height);
+    return {std::clamp(loc.x(), rect.xMin(), x_max),
+            std::clamp(loc.y(), rect.yMin(), y_max)};
+  };
+  if (core_rects_.empty()) {
+    return clamp_to(core_);
+  }
+  // A rectilinear core leaves parts of its bounding box outside the core.
+  // A cell that already lies inside the core stays where it is; any other
+  // goes to the nearest location inside one of the core's rectangles.
+  const odb::Rect cell(loc.x(), loc.y(), loc.x() + width, loc.y() + height);
+  int64_t covered = 0;
+  for (const odb::Rect& rect : core_rects_) {
+    if (rect.overlaps(cell)) {
+      covered += rect.intersect(cell).area();
+    }
+  }
+  if (covered == cell.area()) {
+    return loc;
+  }
+  odb::Point best;
+  int64_t best_dist = std::numeric_limits<int64_t>::max();
+  for (const odb::Rect& rect : core_rects_) {
+    // A rectangle narrower or lower than the cell cannot hold it: clamped
+    // into it, the cell would stick out past its far edge, possibly out of
+    // the core.
+    if (rect.dx() < width || rect.dy() < height) {
+      continue;
+    }
+    const odb::Point pt = clamp_to(rect);
+    const int64_t dist = odb::Point::manhattanDistance(pt, loc);
+    if (dist < best_dist) {
+      best = pt;
+      best_dist = dist;
+    }
+  }
+  if (best_dist == std::numeric_limits<int64_t>::max()) {
+    // No rectangle holds the cell on its own: keep it in the bounding box.
+    return clamp_to(core_);
+  }
+  return best;
 }
 
 float Resizer::portCapacitance(sta::LibertyPort* input,
@@ -7533,6 +7685,23 @@ float Resizer::maxInputSlew(const sta::Pin* pin, const sta::Scene* scene) const
   const sta::LibertyPort* port = network_->libertyPort(pin);
   if (port) {
     limit = maxInputSlew(port, scene);
+  } else if (network_->isTopLevelPort(pin)) {
+    // The design's set_max_transition, then the port's own, as CheckSlews
+    // finds them.
+    const sta::Sdc* sdc = scene->sdc();
+    float port_limit;
+    bool exists;
+    sdc->slewLimit(network_->cell(network_->topInstance()),
+                   sta::MinMax::max(),
+                   port_limit,
+                   exists);
+    if (exists && port_limit > 0.0) {
+      limit = std::min(limit, port_limit);
+    }
+    sdc->slewLimit(network_->port(pin), sta::MinMax::max(), port_limit, exists);
+    if (exists && port_limit > 0.0) {
+      limit = std::min(limit, port_limit);
+    }
   }
   return std::min(limit, clockSlewLimit(pin, scene));
 }

@@ -50,6 +50,19 @@ namespace mpl {
 // Class HierRTLMP
 using utl::MPL;
 
+namespace {
+
+// Scales a pin access blockage's depth by its share of the design's IOs.
+float ioDensityFactor(const int cluster_ios, const int total_ios)
+{
+  if (total_ios == 0) {
+    return 1.0f;
+  }
+  return 1.0f + (cluster_ios / static_cast<float>(total_ios));
+}
+
+}  // namespace
+
 HierRTLMP::~HierRTLMP() = default;
 
 // Constructors
@@ -832,10 +845,10 @@ void HierRTLMP::createBlockagesForIOBundles()
   const int base_depth = computePinAccessBaseDepth(io_bundles_span);
 
   for (Cluster* io_bundle : io_bundles) {
-    const float number_of_ios
-        = static_cast<float>(clustering_engine_->getNumberOfIOs(io_bundle));
-    const float io_density_factor = 1.0 + (number_of_ios / total_fixed_ios);
-    const int depth = base_depth * io_density_factor;
+    const int depth
+        = base_depth
+          * ioDensityFactor(clustering_engine_->getNumberOfIOs(io_bundle),
+                            total_fixed_ios);
     const odb::Rect rect = io_bundle->getBBox();
     const odb::Line line = rectToLine(block_, rect, logger_);
     const BoundaryRegion region(line, getBoundary(block_, rect));
@@ -934,9 +947,8 @@ void HierRTLMP::createBlockagesForConstraintRegions()
     const int cluster_number_of_ios
         = clustering_engine_->getNumberOfIOs(cluster_of_unplaced_ios);
 
-    const float io_density_factor
-        = 1.0 + (cluster_number_of_ios / static_cast<float>(total_ios));
-    const int depth = base_depth * io_density_factor;
+    const int depth
+        = base_depth * ioDensityFactor(cluster_number_of_ios, total_ios);
 
     const odb::Rect region_rect = cluster_of_unplaced_ios->getBBox();
     const odb::Line region_line = rectToLine(block_, region_rect, logger_);
@@ -948,13 +960,12 @@ void HierRTLMP::createBlockagesForConstraintRegions()
 BoundaryToRegionsMap HierRTLMP::getBoundaryToBlockedRegionsMap(
     const std::vector<odb::Rect>& blocked_regions_for_pins) const
 {
-  BoundaryToRegionsMap boundary_to_blocked_regions;
-  std::queue<odb::Rect> blocked_regions;
-
-  boundary_to_blocked_regions[Boundary::L] = blocked_regions;
-  boundary_to_blocked_regions[Boundary::R] = blocked_regions;
-  boundary_to_blocked_regions[Boundary::B] = blocked_regions;
-  boundary_to_blocked_regions[Boundary::T] = blocked_regions;
+  BoundaryToRegionsMap boundary_to_blocked_regions{
+      {Boundary::L, {}},
+      {Boundary::R, {}},
+      {Boundary::B, {}},
+      {Boundary::T, {}},
+  };
 
   for (const odb::Rect& blocked_region : blocked_regions_for_pins) {
     Boundary boundary = getBoundary(block_, blocked_region);
@@ -1078,6 +1089,11 @@ std::vector<Cluster*> HierRTLMP::getClustersOfUnplacedIOPins() const
 // 3) Macro dominance quadratic factor.
 int HierRTLMP::computePinAccessBaseDepth(const int io_span) const
 {
+  // Blockages along a zero-length span have no area, so depth is moot.
+  if (io_span <= 0) {
+    return 0;
+  }
+
   int64_t std_cell_area = 0;
   for (auto& cluster : tree_->root->getChildren()) {
     if (cluster->isStdCellCluster()) {

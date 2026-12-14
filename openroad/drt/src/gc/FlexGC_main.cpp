@@ -14,13 +14,19 @@
 
 #include "boost/geometry/geometry.hpp"
 #include "boost/polygon/polygon.hpp"
+#include "db/drObj/drFig.h"
 #include "db/drObj/drNet.h"
+#include "db/drObj/drPin.h"
 #include "db/drObj/drShape.h"
 #include "db/drObj/drVia.h"
 #include "db/gcObj/gcShape.h"
+#include "db/obj/frBTerm.h"
 #include "db/obj/frBlockObject.h"
+#include "db/obj/frInstTerm.h"
 #include "db/obj/frMarker.h"
+#include "db/obj/frShape.h"
 #include "db/tech/frConstraint.h"
+#include "db/tech/frViaDef.h"
 #include "frBaseTypes.h"
 #include "frProfileTask.h"
 #include "gc/FlexGC.h"
@@ -1716,7 +1722,7 @@ void FlexGCWorker::Impl::checkMetalShape_minArea(gcPin* pin,
   gtl::rectangle_data<frCoord> bbox;
   gtl::extents(bbox, *pin->getPolygon());
   odb::Rect bbox2(gtl::xl(bbox), gtl::yl(bbox), gtl::xh(bbox), gtl::yh(bbox));
-  if (!drcBox_.contains(bbox2)) {
+  if (!getDrcBox(layerNum).contains(bbox2)) {
     return;
   }
   for (auto& edges : pin->getPolygonEdges()) {
@@ -2196,7 +2202,7 @@ void FlexGCWorker::Impl::checkMetalShape_lef58Area(gcPin* pin,
   gtl::extents(bbox, *pin->getPolygon());
   const odb::Rect bbox2(
       gtl::xl(bbox), gtl::yl(bbox), gtl::xh(bbox), gtl::yh(bbox));
-  if (!drcBox_.contains(bbox2)) {
+  if (!getDrcBox(layer_idx).contains(bbox2)) {
     return;
   }
   // Do not patch or mark shapes containing fixed geometry (e.g. a library pin
@@ -2298,6 +2304,57 @@ bool isPatchValid(drPatchWire* pwire, const odb::Rect& boundary_box)
 {
   return pwire->getBBox().intersects(boundary_box)
          || boundary_box.intersects(pwire->getOrigin());
+}
+
+static bool intersectsOnLayer(const drConnFig* fig,
+                              const odb::Rect& box,
+                              const frLayerNum layer_num)
+{
+  if (fig->typeId() == drcVia) {
+    const auto via = static_cast<const drVia*>(fig);
+    const frViaDef* via_def = via->getViaDef();
+    const std::vector<std::unique_ptr<frShape>>* via_figs = nullptr;
+    if (via_def->getLayer1Num() == layer_num) {
+      via_figs = &via_def->getLayer1Figs();
+    } else if (via_def->getLayer2Num() == layer_num) {
+      via_figs = &via_def->getLayer2Figs();
+    } else {
+      return false;
+    }
+    const odb::dbTransform xform = via->getTransform();
+    for (const auto& via_fig : *via_figs) {
+      odb::Rect fig_box = via_fig->getBBox();
+      xform.apply(fig_box);
+      if (box.intersects(fig_box)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  const auto shape = static_cast<const drShape*>(fig);
+  return shape->getLayerNum() == layer_num && box.intersects(shape->getBBox());
+}
+
+static bool intersectsPinOnLayer(const drPin* pin,
+                                 const odb::Rect& box,
+                                 const frLayerNum layer_num)
+{
+  frBlockObject* term = pin->getFrTerm();
+  if (term == nullptr) {
+    return false;
+  }
+  std::vector<frRect> shapes;
+  if (term->typeId() == frcInstTerm) {
+    static_cast<frInstTerm*>(term)->getShapes(shapes);
+  } else if (term->typeId() == frcBTerm) {
+    static_cast<frBTerm*>(term)->getShapes(shapes);
+  }
+  for (const frRect& shape : shapes) {
+    if (shape.getLayerNum() == layer_num && box.intersects(shape.getBBox())) {
+      return true;
+    }
+  }
+  return false;
 }
 }  // namespace gc_patch
 
@@ -2406,23 +2463,27 @@ void FlexGCWorker::Impl::checkMetalShape_patchOwner_helper(
     drPatchWire* patch,
     const std::vector<drNet*>* dr_nets)
 {
-  odb::Rect patch_box = patch->getOffsetBox();
+  odb::Rect patch_box = patch->getBBox();
   for (drNet* dr_net : *dr_nets) {
-    // check if patch overlaps with some rect of dr_net
-    if (patch_box.overlaps(dr_net->getPinBox())) {
-      patch->addToNet(dr_net);
-      return;
-    }
-
     for (auto&& conn_fig : dr_net->getExtConnFigs()) {
-      if (patch_box.overlaps(conn_fig->getBBox())) {
+      if (gc_patch::intersectsOnLayer(
+              conn_fig.get(), patch_box, patch->getLayerNum())) {
         patch->addToNet(dr_net);
         return;
       }
     }
 
     for (auto&& conn_fig : dr_net->getRouteConnFigs()) {
-      if (patch_box.overlaps(conn_fig->getBBox())) {
+      if (gc_patch::intersectsOnLayer(
+              conn_fig.get(), patch_box, patch->getLayerNum())) {
+        patch->addToNet(dr_net);
+        return;
+      }
+    }
+
+    for (auto&& pin : dr_net->getPins()) {
+      if (gc_patch::intersectsPinOnLayer(
+              pin.get(), patch_box, patch->getLayerNum())) {
         patch->addToNet(dr_net);
         return;
       }
@@ -2912,6 +2973,11 @@ bool FlexGCWorker::Impl::checkLef58CutSpacing_spc_hasAdjCuts(
   box_t queryBox;
   myBloat(*rect, cutWithinSquare, queryBox);
   cutWithinSquare *= cutWithinSquare;
+  frSquaredDistance cutWithin1Square = 0;
+  if (con->hasTwoCutWithin()) {
+    cutWithin1Square = con->getCutWithin1();
+    cutWithin1Square *= cutWithin1Square;
+  }
   auto& workerRegionQuery = getWorkerRegionQuery();
   std::vector<rq_box_value_t<gcRect*>> result;
   workerRegionQuery.queryMaxRectangle(queryBox, layerNum, result);
@@ -2929,6 +2995,10 @@ bool FlexGCWorker::Impl::checkLef58CutSpacing_spc_hasAdjCuts(
       distSquare = gtl::square_euclidean_distance(*rect, *ptr);
     }
     if (distSquare >= cutWithinSquare) {
+      continue;
+    }
+    if (con->hasTwoCutWithin() && ptr != rect
+        && distSquare < cutWithin1Square) {
       continue;
     }
 
@@ -2974,6 +3044,11 @@ bool FlexGCWorker::Impl::checkLef58CutSpacing_spc_hasTwoCuts_helper(
   box_t queryBox;
   myBloat(*rect, cutWithinSquare, queryBox);
   cutWithinSquare *= cutWithinSquare;
+  frSquaredDistance cutWithin1Square = 0;
+  if (con->hasTwoCutWithin()) {
+    cutWithin1Square = con->getCutWithin1();
+    cutWithin1Square *= cutWithin1Square;
+  }
   auto& workerRegionQuery = getWorkerRegionQuery();
   std::vector<rq_box_value_t<gcRect*>> result;
   workerRegionQuery.queryMaxRectangle(queryBox, layerNum, result);
@@ -2991,6 +3066,10 @@ bool FlexGCWorker::Impl::checkLef58CutSpacing_spc_hasTwoCuts_helper(
       distSquare = gtl::square_euclidean_distance(*rect, *ptr);
     }
     if (distSquare >= cutWithinSquare) {
+      continue;
+    }
+    if (con->hasTwoCutWithin() && ptr != rect
+        && distSquare < cutWithin1Square) {
       continue;
     }
 

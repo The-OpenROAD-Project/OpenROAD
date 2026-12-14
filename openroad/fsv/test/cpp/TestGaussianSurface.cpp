@@ -395,5 +395,35 @@ TEST(GaussianSurface, InsidePlacementStaysShortOfShellFaces)
   EXPECT_NEAR(lone.first_cube_shrink, 1, 1e-12);
 }
 
+// An offset already clear of every face stays.
+TEST(ClearOfFaces, ClearOffsetStays)
+{
+  EXPECT_EQ(clearOfFaces(1.0, {}, 5.0), 1.0);
+  EXPECT_EQ(clearOfFaces(1.0, {0.5, 3.0}, 5.0), 1.0);
+}
+
+// A face just above the offset pushes it down to the nearest clear point.
+TEST(ClearOfFaces, MovesToNearestClearPoint)
+{
+  // Clearance 0.25: below the face the offset may reach 1.1 - 0.25.
+  EXPECT_DOUBLE_EQ(clearOfFaces(1.0, {1.1}, 5.0), 0.85);
+}
+
+// Moving away from a face shrinks or grows the clearance with the offset,
+// so the moves repeat toward the fixed point d - x = x / 4 (x = 1.2).
+TEST(ClearOfFaces, RepeatsAsClearanceGrows)
+{
+  const double offset = clearOfFaces(1.0, {0.9}, 5.0);
+  EXPECT_GT(offset, 1.15);
+  EXPECT_NEAR(offset, 1.2, 1e-3);
+}
+
+// With no room clear of the faces it goes to the middle of the widest gap.
+TEST(ClearOfFaces, CrowdedFacesTakeTheWidestGap)
+{
+  // Clearance 0.25 fits in no gap; the widest is (0.5, 0.875).
+  EXPECT_EQ(clearOfFaces(1.0, {0.25, 0.5, 0.875, 1.0, 1.25}, 1.375), 0.6875);
+}
+
 }  // namespace
 }  // namespace fsv

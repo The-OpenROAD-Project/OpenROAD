@@ -398,11 +398,13 @@ find . -type f \( -name '*.c' -o -name '*.cc' -o -name '*.cpp' -o -name '*.cxx' 
 Use the group name with `set_debug_level` to enable those messages; quote group names that contain spaces in Tcl (for example `set_debug_level CTS "tech char" 1`).
 Calls that use a variable for the group name need source inspection.
 
-To see the messages of an existing Tcl test, write a short script outside the repository (here `/tmp/debug_init.tcl`) that enables the group and then sources the test:
+To see the messages, write a short script outside the repository (here `/tmp/debug_init.tcl`) that enables the group and then runs the tool on a test design:
 
 ```tcl
 set_debug_level GPL init 1
-source incremental02.tcl
+read_lef nangate45.lef
+read_def gcd.def
+global_placement
 ```
 
 Run the script from the test directory with an OpenROAD binary from `bazelisk build //:openroad`; a debug build is not needed:

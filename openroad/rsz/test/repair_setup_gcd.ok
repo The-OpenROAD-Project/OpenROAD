@@ -23,6 +23,6 @@
 [INFO RSZ-0049] Cloned 3 instances.
 [WARNING RSZ-0062] Unable to repair all setup violations.
 Pre-ECO:  WNS=  -0.162   TNS=  -4.061   Area=     684 um^2   Power= 1.402199e-03 W
-Post-ECO: WNS=  -0.060   TNS=  -1.370   Area=     753 um^2   Power= 1.553584e-03 W
-Delta:    WNS=   0.102   TNS=   2.691   Area=     +69 um^2   Power=+1.513846e-04 W
+Post-ECO: WNS=  -0.060   TNS=  -1.370   Area=     753 um^2   Power= 1.553583e-03 W
+Delta:    WNS=   0.102   TNS=   2.691   Area=     +69 um^2   Power=+1.513845e-04 W
 pass

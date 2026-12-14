@@ -19,10 +19,12 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <new>
 #include <set>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "boost/container/flat_map.hpp"
@@ -174,13 +176,31 @@ class _dbObject : public dbObject
   utl::Logger* getLogger() const;
   bool isValid() const { return offset_in_bytes_ & kAllocBit; };
 
+  // Destroys obj and constructs a new T(args...) in its place, keeping the
+  // allocation state and object id that its table assigned.
+  template <class T, class... Args>
+  static void reconstruct(T* obj, Args&&... args);
+
  private:
-  uint32_t offset_in_bytes_;
+  // Set by the owning dbTable after construction.
+  uint32_t offset_in_bytes_ = 0;
   uint32_t oid_ = 0;  // cached object id (non-persistent)
 
   template <class T, uint32_t page_size>
   friend class dbTable;
 };
+
+template <class T, class... Args>
+void _dbObject::reconstruct(T* obj, Args&&... args)
+{
+  const _dbObject* old = obj;
+  const uint32_t offset = old->offset_in_bytes_;
+  const uint32_t oid = old->oid_;
+  obj->~T();
+  _dbObject* rebuilt = new (obj) T(std::forward<Args>(args)...);
+  rebuilt->offset_in_bytes_ = offset;
+  rebuilt->oid_ = oid;
+}
 
 // Maps each public odb type (dbNet) to its implementation type (_dbNet).
 // Specialized after each implementation class.
