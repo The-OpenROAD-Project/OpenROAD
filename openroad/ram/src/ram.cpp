@@ -2801,6 +2801,7 @@ void RamGen::generate(const int mask_size,
     const std::string block_name
         = periphery_verilog_ ? ram_name + "_core" : ram_name;
     block_ = odb::dbBlock::create(chip, block_name.c_str());
+    block_->setDefUnits(db_->getTech()->getDbUnitsPerMicron());
   }
 
   // One column per bit plus one select/control column per slice,

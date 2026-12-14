@@ -37,7 +37,7 @@ class PlacementDRC;
 class Network
 {
  public:
-  void init(utl::Logger* logger) { logger_ = logger; }
+  explicit Network(utl::Logger* logger) : logger_(logger) {}
   std::vector<std::unique_ptr<Node>>& getNodes() { return nodes_; }
   int getNumNodes() const { return (int) nodes_.size(); }
   uint32_t getNumCells() const { return cells_cnt_; }
