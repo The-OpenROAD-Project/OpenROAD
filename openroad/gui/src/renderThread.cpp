@@ -348,10 +348,9 @@ void RenderThread::drawTracks(dbTechLayer* layer,
   if ((!is_horizontal && viewer_->options_->arePrefTracksVisible())
       || (is_horizontal && viewer_->options_->areNonPrefTracksVisible())) {
     bool show_grid = true;
-    for (int i = 0; i < grid->getNumGridPatternsX(); i++) {
-      int origin, line_count, step;
-      grid->getGridPatternX(i, origin, line_count, step);
-      show_grid &= step > min_resolution;
+    for (const odb::dbTrackGrid::Pattern& pattern :
+         grid->getGridPatterns(odb::dbTechLayerDir::VERTICAL)) {
+      show_grid &= pattern.step > min_resolution;
     }
 
     if (show_grid) {
@@ -373,10 +372,9 @@ void RenderThread::drawTracks(dbTechLayer* layer,
   if ((is_horizontal && viewer_->options_->arePrefTracksVisible())
       || (!is_horizontal && viewer_->options_->areNonPrefTracksVisible())) {
     bool show_grid = true;
-    for (int i = 0; i < grid->getNumGridPatternsY(); i++) {
-      int origin, line_count, step;
-      grid->getGridPatternY(i, origin, line_count, step);
-      show_grid &= step > min_resolution;
+    for (const odb::dbTrackGrid::Pattern& pattern :
+         grid->getGridPatterns(odb::dbTechLayerDir::HORIZONTAL)) {
+      show_grid &= pattern.step > min_resolution;
     }
 
     if (show_grid) {

@@ -5,6 +5,7 @@
 
 #include <cassert>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <utility>  // IWYU pragma: keep (std::cmp_less in asserts)
 #include <vector>
@@ -214,6 +215,37 @@ void dbTrackGrid::getGridPatternY(int i,
   step = grid->y_step_[i];
   first_mask = grid->first_mask_[i];
   samemask = grid->samemask_[i];
+}
+
+std::vector<dbTrackGrid::Pattern> dbTrackGrid::getGridPatterns(
+    const dbTechLayerDir& direction) const
+{
+  if (direction == dbTechLayerDir::NONE) {
+    getImpl()->getLogger()->error(
+        utl::ODB,
+        1225,
+        "Could not get the grid patterns of the tracks of layer {}. The "
+        "direction must be HORIZONTAL or VERTICAL.",
+        getTechLayer()->getName());
+  }
+
+  const _dbTrackGrid* grid = impl(this);
+  const bool is_vertical = direction == dbTechLayerDir::VERTICAL;
+
+  const dbVector<int>& origins
+      = is_vertical ? grid->x_origin_ : grid->y_origin_;
+  const dbVector<int>& counts = is_vertical ? grid->x_count_ : grid->y_count_;
+  const dbVector<int>& steps = is_vertical ? grid->x_step_ : grid->y_step_;
+
+  std::vector<Pattern> patterns;
+  patterns.reserve(origins.size());
+
+  for (size_t i = 0; i < origins.size(); i++) {
+    patterns.push_back(
+        {.origin = origins[i], .line_count = counts[i], .step = steps[i]});
+  }
+
+  return patterns;
 }
 
 void dbTrackGrid::getAverageTrackSpacing(int& track_step,

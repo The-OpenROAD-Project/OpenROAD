@@ -51,13 +51,6 @@ class Snapper
     odb::dbSite* site{nullptr};
   };
 
-  struct GridPattern
-  {
-    int origin{0};
-    int count{0};
-    int step{0};
-  };
-
   // ordered by TrackGrid layer number
   using LayerDataList = std::vector<LayerData>;
   using TrackGridToPinListMap
@@ -93,10 +86,6 @@ class Snapper
   LayerDataList computeLayerDataList(
       const odb::dbTechLayerDir& target_direction);
   odb::dbTechLayer* getPinLayer(odb::dbMPin* pin);
-  static GridPattern getTrackGridPattern(
-      odb::dbTrackGrid* track_grid,
-      int pattern_idx,
-      const odb::dbTechLayerDir& target_direction);
   int getPinOffset(odb::dbITerm* pin, const odb::dbTechLayerDir& direction);
   void snapPinToPosition(odb::dbITerm* pin,
                          int position,
