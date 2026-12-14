@@ -139,7 +139,7 @@ void TritonRoute::rerouteIncremental(const int num_threads)
   // design. So the rerun is always local.
   if (detailed_route_distributed_) {
     logger_->warn(DRT,
-                  624,
+                  630,
                   "Rerunning detailed routing locally. Distributed "
                   "routing cannot run twice in one session.");
   }
