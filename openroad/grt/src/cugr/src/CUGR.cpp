@@ -434,9 +434,8 @@ void CUGR::updateAllNetSlacks()
   sta_->findRequireds();
   const sta::dbNetwork* network = sta_->getDbNetwork();
   const int net_count = static_cast<int>(gr_nets_.size());
-  const int threads = sta_->threadCount();
   // Reading the timing graph after the update leaves it unchanged.
-#pragma omp parallel for num_threads(threads) if (threads > 1) \
+#pragma omp parallel for num_threads(num_threads_) if (num_threads_ > 1) \
     schedule(dynamic, 256)
   for (int i = 0; i < net_count; i++) {
     GRNet* net = gr_nets_[i].get();
@@ -456,9 +455,9 @@ void CUGR::updateNetSlacks(const std::vector<int>& net_indices)
   }
   if (auto* estimator = service_registry_->find<est::ParasiticsService>()) {
     // Nothing else reads or writes parasitics or delays during route(), so
-    // the estimates may use the STA threads.
+    // the estimates may run in parallel.
     if (!full_slack_update_done_) {
-      estimator->estimateAllGlobalRouteParasitics(sta_->threadCount());
+      estimator->estimateAllGlobalRouteParasitics(num_threads_);
       full_slack_update_done_ = true;
       // The full estimate covers any nets marked before it ran.
       parasitics_dirty_nets_.clear();
@@ -485,8 +484,8 @@ void CUGR::refreshDirtyParasitics(est::ParasiticsService& estimator)
   std::ranges::sort(parasitics_dirty_nets_);
   const auto duplicates = std::ranges::unique(parasitics_dirty_nets_);
   parasitics_dirty_nets_.erase(duplicates.begin(), duplicates.end());
-  // Build every route first so the estimates can run on the STA threads; the
-  // reserve keeps the route pointers stable.
+  // Build every route first so the estimates can run in parallel; the reserve
+  // keeps the route pointers stable.
   std::vector<GRoute> routes;
   routes.reserve(parasitics_dirty_nets_.size());
   std::vector<std::pair<odb::dbNet*, GRoute*>> work;
@@ -499,7 +498,7 @@ void CUGR::refreshDirtyParasitics(est::ParasiticsService& estimator)
     buildNetRoute(net, routes.emplace_back());
     work.emplace_back(net->getDbNet(), &routes.back());
   }
-  estimator.updateGlobalRouteParasitics(work, sta_->threadCount());
+  estimator.updateGlobalRouteParasitics(work, num_threads_);
 }
 
 void CUGR::updateReroutedParasitics(est::ParasiticsService& estimator)
@@ -520,7 +519,7 @@ void CUGR::refreshParasiticsForDebug()
   // Mirrors updateNetSlacks' parasitics half, but leaves the dirty list and
   // full_slack_update_done_ alone so the real refresh still runs.
   if (!full_slack_update_done_) {
-    estimator->estimateAllGlobalRouteParasitics(sta_->threadCount());
+    estimator->estimateAllGlobalRouteParasitics(num_threads_);
   } else {
     refreshDirtyParasitics(*estimator);
   }

@@ -149,6 +149,7 @@ class CUGR
     selected_nets_ = odb::PtrSet<odb::dbNet>(nets.begin(), nets.end());
   }
   void setVerbose(bool verbose) { verbose_ = verbose; }
+  void setNumThreads(int num_threads) { num_threads_ = num_threads; }
   void updateNet(odb::dbNet* net);
   void removeNet(odb::dbNet* net);
   // Transfer removed net tree ownership to preserved net without removing
@@ -221,7 +222,7 @@ class CUGR
   // parasitics (incremental scope).
   void refreshNetSlacks(const std::vector<int>& net_indices);
   // Set every net's slack from STA: one timing update for the sweep, then
-  // the slacks read from the timing graph on the STA threads.
+  // the slacks read from the timing graph in parallel.
   void updateAllNetSlacks();
   // Push nets with zero criticality to the back of the default ordering by
   // maxing their slack, so they order by size alone.
@@ -418,6 +419,7 @@ class CUGR
   int skip_large_fanout_ = std::numeric_limits<int>::max();
   odb::PtrSet<odb::dbNet> selected_nets_;
   bool verbose_ = true;
+  int num_threads_ = 1;
 
   // Suppresses the global parasitics re-estimate during incremental routing.
   bool incremental_routing_ = false;
