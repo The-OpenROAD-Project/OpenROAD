@@ -4,7 +4,9 @@
 #include "odb/pinGeometry.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <limits>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -93,12 +95,25 @@ static int findExitCoordinate(const std::vector<Rect>& outline,
   return pos;
 }
 
+// Returns the area where a and b overlap, or 0.
+static int64_t overlapArea(const Rect& a, const Rect& b)
+{
+  const int64_t dx
+      = std::min(a.xMax(), b.xMax()) - std::max(a.xMin(), b.xMin());
+  const int64_t dy
+      = std::min(a.yMax(), b.yMax()) - std::max(a.yMin(), b.yMin());
+  return (dx > 0 && dy > 0) ? dx * dy : 0;
+}
+
 // Returns where rays from box's center, clamped into outline, leave it.
 static Rect findBoundsAround(const std::vector<Rect>& outline, const Rect& box)
 {
   const Point center = box.center();
+  // Ties go to the rect overlapping box most, then the lowest, so the order of
+  // outline does not matter.
   const Rect nearest = std::ranges::min(outline, {}, [&](const Rect& rect) {
-    return manhattanDistance(rect, center);
+    return std::tuple(
+        manhattanDistance(rect, center), -overlapArea(rect, box), rect);
   });
   const Point start = nearest.closestPtInside(center);
   return Rect(findExitCoordinate(outline, start, PinEdge::west),

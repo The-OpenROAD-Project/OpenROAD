@@ -248,6 +248,16 @@ TEST(PinGeometry, DecompositionDoesNotMatter)
   }
 }
 
+TEST(PinGeometry, RectOrderDoesNotMatter)
+{
+  const LShape l;
+  // Centered in the notch, equally far from both bars but only on the left one.
+  const Rect pin(19000, 29000, 41000, 31000);
+  std::vector<Rect> reversed(l.outline.rbegin(), l.outline.rend());
+  EXPECT_EQ(findPinEdge(l.outline, {pin}), PinEdge::east);
+  EXPECT_EQ(findPinEdge(reversed, {pin}), PinEdge::east);
+}
+
 TEST(PinGeometry, PinCenteredOutsideOutline)
 {
   const LShape l;
