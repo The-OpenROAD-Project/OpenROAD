@@ -65,7 +65,13 @@ float ioDensityFactor(const int cluster_ios, const int total_ios)
 
 }  // namespace
 
-HierRTLMP::~HierRTLMP() = default;
+HierRTLMP::~HierRTLMP()
+{
+  // The drawing points into tree_, erase it even if run() threw.
+  if (original_graphics_) {
+    original_graphics_->eraseDrawing();
+  }
+}
 
 // Constructors
 HierRTLMP::HierRTLMP(odb::dbBlock* block,
@@ -78,6 +84,7 @@ HierRTLMP::HierRTLMP(odb::dbBlock* block,
       tritonpart_(tritonpart),
       tree_(std::make_unique<PhysicalHierarchy>()),
       graphics_(graphics),
+      original_graphics_(graphics),
       is_debug_only_final_result_(only_final_result)
 {
   clustering_engine_ = std::make_unique<ClusteringEngine>(
@@ -178,7 +185,6 @@ void HierRTLMP::run(int threads,
 
   // With only_final_result, shaping and placement run without the observer,
   // which then draws only the final result.
-  MplObserver* const graphics = graphics_;
   if (is_debug_only_final_result_) {
     graphics_ = nullptr;
   }
@@ -187,7 +193,7 @@ void HierRTLMP::run(int threads,
   runHierarchicalMacroPlacement();
 
   if (is_debug_only_final_result_) {
-    graphics_ = graphics;
+    graphics_ = original_graphics_;
     graphics_->setMaxLevel(tree_->max_level);
     graphics_->drawResult();
   }
@@ -202,10 +208,6 @@ void HierRTLMP::run(int threads,
 
   commitMacroPlacementToDb();
   writeMacroPlacement(macro_placement_file_);
-
-  if (graphics_) {
-    graphics_->eraseDrawing();
-  }
 
   computeWireLength();
 }

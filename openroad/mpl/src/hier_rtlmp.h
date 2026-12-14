@@ -302,6 +302,7 @@ class HierRTLMP
   bool snap_to_site_grid_{false};
 
   MplObserver* graphics_{nullptr};  // Not owned.
+  MplObserver* const original_graphics_;
   bool is_debug_only_final_result_{false};
 };
 
