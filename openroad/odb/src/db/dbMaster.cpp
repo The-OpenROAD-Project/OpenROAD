@@ -67,6 +67,14 @@ bool _dbMaster::operator==(const _dbMaster& rhs) const
     return false;
   }
 
+  if (flags_.is_tap_wall != rhs.flags_.is_tap_wall) {
+    return false;
+  }
+
+  if (tap_type_ != rhs.tap_type_) {
+    return false;
+  }
+
   if (x_ != rhs.x_) {
     return false;
   }
@@ -174,7 +182,8 @@ _dbMaster::_dbMaster(_dbDatabase* db)
   flags_.special_power = 0;
   flags_.sequential = 0;
   flags_.is_backside_bridge = 0;
-  flags_.spare_bits_19 = 0;
+  flags_.is_tap_wall = 0;
+  flags_.spare_bits_18 = 0;
 
   x_ = 0;
   y_ = 0;
@@ -234,6 +243,7 @@ _dbMaster::~_dbMaster()
 
 dbOStream& operator<<(dbOStream& stream, const _dbMaster& master)
 {
+  static_assert(sizeof(master.flags_) == sizeof(uint32_t));
   const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&master.flags_);
   stream << *bit_field;
   stream << master.x_;
@@ -257,6 +267,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbMaster& master)
   stream << *master.poly_box_tbl_;
   stream << *master.antenna_pin_model_tbl_;
   stream << *master.edge_types_tbl_;
+  stream << master.tap_type_;
   return stream;
 }
 
@@ -301,6 +312,9 @@ dbIStream& operator>>(dbIStream& stream, _dbMaster& master)
   stream >> *master.antenna_pin_model_tbl_;
   if (db->isSchema(kSchemaMasterEdgeType)) {
     stream >> *master.edge_types_tbl_;
+  }
+  if (db->isSchema(kSchemaLef58FloorplanRules)) {
+    stream >> master.tap_type_;
   }
   return stream;
 }
@@ -656,6 +670,30 @@ bool dbMaster::isBacksideBridge() const
   return master->flags_.is_backside_bridge == 1;
 }
 
+void dbMaster::setTapWall(bool is_tap_wall)
+{
+  _dbMaster* master = impl(this);
+  master->flags_.is_tap_wall = is_tap_wall ? 1 : 0;
+}
+
+bool dbMaster::isTapWall() const
+{
+  const _dbMaster* master = impl(this);
+  return master->flags_.is_tap_wall == 1;
+}
+
+void dbMaster::setTapType(const std::string& tap_type)
+{
+  _dbMaster* master = impl(this);
+  master->tap_type_ = tap_type;
+}
+
+const std::string& dbMaster::getTapType() const
+{
+  const _dbMaster* master = impl(this);
+  return master->tap_type_;
+}
+
 bool dbMaster::isSpecialPower() const
 {
   const _dbMaster* master = impl(this);
@@ -850,6 +888,7 @@ void _dbMaster::collectMemInfo(MemInfo& info) const
   poly_box_tbl_->collectMemInfo(info.children["poly_box"]);
   antenna_pin_model_tbl_->collectMemInfo(info.children["antenna_pin_model"]);
   edge_types_tbl_->collectMemInfo(info.children["edge_types"]);
+  info.children["tap_type"].add(tap_type_);
 }
 
 }  // namespace odb

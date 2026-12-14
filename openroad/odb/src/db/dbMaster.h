@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 #include "dbCore.h"
 #include "dbHashTable.h"
@@ -40,7 +41,8 @@ struct dbMasterFlags
   uint32_t sequential : 1;
   uint32_t special_power : 1;
   uint32_t is_backside_bridge : 1;
-  uint32_t spare_bits_19 : 18;
+  uint32_t is_tap_wall : 1;
+  uint32_t spare_bits_18 : 17;
 };
 
 class _dbMaster : public _dbObject
@@ -76,6 +78,7 @@ class _dbMaster : public _dbObject
   dbTable<_dbPolygon, 8>* poly_box_tbl_;
   dbTable<_dbTechAntennaPinModel, 8>* antenna_pin_model_tbl_;
   dbTable<_dbMasterEdgeType, 8>* edge_types_tbl_;
+  std::string tap_type_;
 
   void* sta_cell_;  // not saved
 

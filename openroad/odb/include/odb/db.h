@@ -5595,6 +5595,14 @@ class dbMaster : public dbObject
 
   bool isBacksideBridge() const;
 
+  void setTapWall(bool is_tap_wall);
+
+  bool isTapWall() const;
+
+  void setTapType(const std::string& tap_type);
+
+  const std::string& getTapType() const;
+
   ///
   /// Get the Logical equivalent of this master
   /// Returns nullptr if no equivalent was set.

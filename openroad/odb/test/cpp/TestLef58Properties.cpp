@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <string>
@@ -16,6 +17,7 @@
 #include "odb/lefin.h"
 #include "odb/lefout.h"
 #include "tst/fixture.h"
+#include "utl/Logger.h"
 
 namespace odb {
 
@@ -1282,6 +1284,118 @@ TEST_F(Fixture, TestLef58CoreEdgeLength)
     EXPECT_EQ(r->getMinLength(), 2.5 * 1000);
     EXPECT_EQ(r->getMaxLength(), 45.0 * 1000);
   }
+}
+
+// Runs check on the database of lib as loaded, on a copy read back from an
+// .odb file and on a copy read back from the LEF that lefout writes.
+static void checkWithRoundTrips(dbLib* lib,
+                                utl::Logger* logger,
+                                const std::string& name,
+                                const std::function<void(dbDatabase*)>& check)
+{
+  dbDatabase* db = lib->getDb();
+  check(db);
+
+  std::filesystem::create_directory("results");
+  const std::string odb_path = "results/" + name + ".odb";
+  {
+    std::ofstream out(odb_path, std::ios::binary);
+    ASSERT_TRUE(out.is_open());
+    db->write(out);
+  }
+  {
+    dbDatabase* db2 = dbDatabase::create();
+    db2->setLogger(logger);
+    std::ifstream in(odb_path, std::ios::binary);
+    ASSERT_TRUE(in.is_open());
+    db2->read(in);
+    check(db2);
+    dbDatabase::destroy(db2);
+  }
+
+  const std::string lef_path = "results/" + name + ".lef";
+  {
+    std::ofstream out(lef_path);
+    ASSERT_TRUE(out.is_open());
+    lefout writer(logger, out);
+    writer.writeTechAndLib(lib);
+  }
+  {
+    dbDatabase* db3 = dbDatabase::create();
+    db3->setLogger(logger);
+    lefin reader(db3, logger, false);
+    ASSERT_NE(reader.createTechAndLib("tech", "roundtrip", lef_path.c_str()),
+              nullptr);
+    check(db3);
+    dbDatabase::destroy(db3);
+  }
+}
+
+TEST_F(Fixture, TestLef58ClassTapWallTapType)
+{
+  dbLib* lib = loadTechAndLib("tech",
+                              "lef58_floorplan_rules.lef",
+                              prefix + "data/lef58_floorplan_rules.lef");
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+
+  checkWithRoundTrips(
+      lib, &logger_, "TestLef58ClassTapWallTapType", [](dbDatabase* db) {
+        dbMaster* tap = db->findMaster("WELLTAP_NW");
+        ASSERT_NE(tap, nullptr);
+        EXPECT_EQ(tap->getType(), dbMasterType::CORE_WELLTAP);
+        EXPECT_FALSE(tap->isTapWall());
+        EXPECT_EQ(tap->getTapType(), "TAPTYPE_NW");
+
+        dbMaster* wall = db->findMaster("WALL_FILL");
+        ASSERT_NE(wall, nullptr);
+        EXPECT_EQ(wall->getType(), dbMasterType::CORE_WELLTAP);
+        EXPECT_TRUE(wall->isTapWall());
+        EXPECT_TRUE(wall->getTapType().empty());
+
+        dbMaster* endcap = db->findMaster("ENDCAP_BOTTOM_TAP");
+        ASSERT_NE(endcap, nullptr);
+        EXPECT_EQ(endcap->getType(), dbMasterType::ENDCAP_LEF58_BOTTOMEDGE);
+        EXPECT_TRUE(endcap->isTapWall());
+        EXPECT_EQ(endcap->getTapType(), "TAPTYPE_ENDCAP_BOTTOM");
+      });
+
+  // Malformed statements (including missing separator after TAPTYPE) leave
+  // the master unchanged, and CRLF line endings do not pollute TAPTYPE.
+  const std::string extra_lef = "results/TestLef58ClassExtra.lef";
+  std::ofstream(extra_lef, std::ios::binary)
+      << "VERSION 5.8 ;\r\n"
+      << "PROPERTYDEFINITIONS\r\n"
+      << "  MACRO LEF58_CLASS STRING ;\r\n"
+      << "END PROPERTYDEFINITIONS\r\n"
+      << "MACRO BAD_TAP\r\n"
+      << "  CLASS CORE ;\r\n"
+      << "  PROPERTY LEF58_CLASS \"CLASS CORE WELLTAP TAPWALL BOGUS ;\" ;\r\n"
+      << "END BAD_TAP\r\n"
+      << "MACRO BAD_TAP_CONCAT\r\n"
+      << "  CLASS CORE ;\r\n"
+      << "  PROPERTY LEF58_CLASS \"CLASS CORE WELLTAP TAPTYPEFOO ;\" ;\r\n"
+      << "END BAD_TAP_CONCAT\r\n"
+      << "MACRO CRLF_TAP\r\n"
+      << "  CLASS CORE ;\r\n"
+      << "  PROPERTY LEF58_CLASS \"CLASS CORE WELLTAP TAPTYPE TAP_CRLF\r\n;\" "
+         ";\r\n"
+      << "END CRLF_TAP\r\n"
+      << "END LIBRARY\r\n";
+  const int warns_before = logger_.getWarningCount();
+  lefin reader(db_.get(), &logger_, false);
+  EXPECT_TRUE(reader.updateLib(lib, extra_lef.c_str()));
+  EXPECT_EQ(logger_.getWarningCount(), warns_before + 2);
+  for (const char* name : {"BAD_TAP", "BAD_TAP_CONCAT"}) {
+    dbMaster* bad = db_->findMaster(name);
+    ASSERT_NE(bad, nullptr);
+    EXPECT_EQ(bad->getType(), dbMasterType::CORE);
+    EXPECT_FALSE(bad->isTapWall());
+    EXPECT_TRUE(bad->getTapType().empty());
+  }
+  dbMaster* crlf = db_->findMaster("CRLF_TAP");
+  ASSERT_NE(crlf, nullptr);
+  EXPECT_EQ(crlf->getType(), dbMasterType::CORE_WELLTAP);
+  EXPECT_EQ(crlf->getTapType(), "TAP_CRLF");
 }
 
 }  // namespace odb

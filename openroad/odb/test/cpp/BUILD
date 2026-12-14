@@ -234,6 +234,7 @@ cc_test(
         "//openroad/odb/src/lefin",
         "//openroad/odb/src/lefout",
         "//openroad/tst",
+        "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

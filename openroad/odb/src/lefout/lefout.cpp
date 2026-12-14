@@ -30,6 +30,31 @@
 
 namespace odb {
 
+namespace {
+
+bool isLef58EndCapType(const dbMasterType& type)
+{
+  switch (type.getValue()) {
+    case dbMasterType::ENDCAP_LEF58_BOTTOMEDGE:
+    case dbMasterType::ENDCAP_LEF58_TOPEDGE:
+    case dbMasterType::ENDCAP_LEF58_RIGHTEDGE:
+    case dbMasterType::ENDCAP_LEF58_LEFTEDGE:
+    case dbMasterType::ENDCAP_LEF58_RIGHTBOTTOMEDGE:
+    case dbMasterType::ENDCAP_LEF58_LEFTBOTTOMEDGE:
+    case dbMasterType::ENDCAP_LEF58_RIGHTTOPEDGE:
+    case dbMasterType::ENDCAP_LEF58_LEFTTOPEDGE:
+    case dbMasterType::ENDCAP_LEF58_RIGHTBOTTOMCORNER:
+    case dbMasterType::ENDCAP_LEF58_LEFTBOTTOMCORNER:
+    case dbMasterType::ENDCAP_LEF58_RIGHTTOPCORNER:
+    case dbMasterType::ENDCAP_LEF58_LEFTTOPCORNER:
+      return true;
+    default:
+      return false;
+  }
+}
+
+}  // namespace
+
 int lefout::determineBloat(dbTechLayer* layer) const
 {
   int bloat = 0;
@@ -1763,7 +1788,24 @@ void lefout::writeMaster(std::ostream& out, dbMaster* master)
     fmt::print(out, "\nMACRO {}\n", name.c_str());
   }
 
-  fmt::print(out, "    CLASS {} ;\n", master->getType().getString());
+  const dbMasterType master_type = master->getType();
+  if (isLef58EndCapType(master_type)) {
+    fmt::print(out, "    CLASS CORE ;\n");
+  } else {
+    fmt::print(out, "    CLASS {} ;\n", master_type.getString());
+  }
+  if (isLef58EndCapType(master_type) || master->isTapWall()
+      || !master->getTapType().empty()) {
+    fmt::print(
+        out, "    PROPERTY LEF58_CLASS \"CLASS {}", master_type.getString());
+    if (master->isTapWall()) {
+      fmt::print(out, " TAPWALL");
+    }
+    if (!master->getTapType().empty()) {
+      fmt::print(out, " TAPTYPE {}", master->getTapType());
+    }
+    fmt::print(out, " ;\" ;\n");
+  }
 
   const odb::Point origin = master->getOrigin();
 
@@ -2013,6 +2055,12 @@ void lefout::writePropertyDefinitions(std::ostream& out, dbLib* lib)
 
   // writing property definitions of objectType MACRO
   for (dbMaster* master : lib->getMasters()) {
+    if ((isLef58EndCapType(master->getType()) || master->isTapWall()
+         || !master->getTapType().empty())
+        && !(propertiesMap["LEF58_CLASS"] & (0x1 << 2))) {
+      propertiesMap["LEF58_CLASS"] |= (0x1 << 2);
+      fmt::print(out, "    MACRO LEF58_CLASS STRING ;\n");
+    }
     writeObjectPropertyDefinitions(out, master, propertiesMap);
     for (dbMTerm* term : master->getMTerms()) {
       for (dbMPin* pin : term->getMPins()) {
