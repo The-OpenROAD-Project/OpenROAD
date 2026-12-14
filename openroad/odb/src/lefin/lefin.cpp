@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "CellEdgeSpacingTableParser.h"
+#include "TapDistanceParser.h"
 #include "TapDistanceRuleParser.h"
 #include "absl/base/attributes.h"
 #include "absl/base/const_init.h"
@@ -1886,6 +1887,10 @@ void lefinReader::propDef(LefParser::lefiProp* prop)
   } else if (std::string(prop->propName()) == "LEF58_TAPDISTANCERULE"
              && tech_ != nullptr && prop->hasString()) {
     TapDistanceRuleParser parser(tech_, this, pending_layer_refs_);
+    parser.parse(prop->string());
+  } else if (std::string(prop->propName()) == "LEF58_TAPDISTANCE"
+             && tech_ != nullptr && prop->hasString()) {
+    TapDistanceParser parser(tech_, this);
     parser.parse(prop->string());
   }
 }
