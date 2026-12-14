@@ -25,11 +25,57 @@ static constexpr double kDelayTolerance = 0.02;
 // Maximum Pareto frontier size per level.
 static constexpr size_t kMaxFrontier = 64;
 
-// Violations within this of the smallest are treated as equal.
-static constexpr double kViolationTolerance = 1e-9;
+// Violations within this fraction of the smallest, plus kViolationFloor, are
+// treated as equal, so delay and area decide among them.
+static constexpr double kViolationTolerance = 0.1;
+static constexpr double kViolationFloor = 0.01;
+
+// Solve sweeps stop once the slews the chosen chain delivers move by less than
+// this fraction from those it was solved with, or after kMaxSweeps.
+static constexpr double kSlewConvergence = 0.01;
+static constexpr int kMaxSweeps = 6;
 
 // Weight of skew against delay in the root objective; both are seconds.
 static constexpr double kSkewWeight = 1.0;
+
+// Violation difference below which two violations count as equal.
+static double violationSlack(const double violation)
+{
+  return (kViolationTolerance * violation) + kViolationFloor;
+}
+
+// Records value's relative excess over limit (0 means no limit) in plan if it
+// is the largest so far; true if value exceeds limit.
+static bool recordExcess(LevelBuffering::Plan& plan,
+                         const double value,
+                         const double limit,
+                         const LevelBuffering::Limit which)
+{
+  if (limit <= 0.0 || value <= limit) {
+    return false;
+  }
+  const double excess = (value / limit) - 1.0;
+  if (excess > plan.violation) {
+    plan.violation = excess;
+    plan.violated = which;
+  }
+  return true;
+}
+
+const char* LevelBuffering::limitName(const Limit limit)
+{
+  switch (limit) {
+    case Limit::kSlew:
+      return "slew";
+    case Limit::kCapacitance:
+      return "capacitance";
+    case Limit::kWireLength:
+      return "wire length";
+    case Limit::kNone:
+      break;
+  }
+  return "none";
+}
 
 LevelBuffering::LevelBuffering(const ClockDelayModel* model,
                                std::vector<sta::LibertyCell*> buffers)
@@ -51,15 +97,11 @@ LevelBuffering::Plan LevelBuffering::evaluate(sta::LibertyCell* master,
   plan.master = master;
   plan.count = count;
 
-  // Records value's relative excess over limit (0 means no limit) in the
-  // plan's violation; true if the plan must be rejected.
-  const auto exceeds = [&](const double value, const double limit) {
-    if (limit <= 0.0 || value <= limit) {
-      return false;
-    }
-    plan.violation = std::max(plan.violation, value / limit - 1.0);
-    return !relaxed;
-  };
+  // Records the excess of a limit; true if the plan must be rejected.
+  const auto exceeds
+      = [&](const double value, const double limit, const Limit which) {
+          return recordExcess(plan, value, limit, which) && !relaxed;
+        };
 
   // count == 0: plain wire; the parent drives its capacitance and load_cap.
   if (count == 0) {
@@ -79,8 +121,8 @@ LevelBuffering::Plan LevelBuffering::evaluate(sta::LibertyCell* master,
         tightest_len = len;
       }
     }
-    if (exceeds(wire.out_slew, tightest_slew)
-        || exceeds(length_dbu, tightest_len)) {
+    if (exceeds(wire.out_slew, tightest_slew, Limit::kSlew)
+        || exceeds(length_dbu, tightest_len, Limit::kWireLength)) {
       return plan;
     }
 
@@ -94,7 +136,7 @@ LevelBuffering::Plan LevelBuffering::evaluate(sta::LibertyCell* master,
 
   const double stage_len = length_dbu / std::max(count, 1);
   const double max_len = model_->maxWireLength(master);
-  if (exceeds(stage_len, max_len)) {
+  if (exceeds(stage_len, max_len, Limit::kWireLength)) {
     return plan;
   }
 
@@ -117,29 +159,18 @@ LevelBuffering::Plan LevelBuffering::evaluate(sta::LibertyCell* master,
     for (int stage = 0; stage < count; ++stage) {
       const bool last = (stage == count - 1);
       if (last) {
-        // Last buffer drives the leaf distribution wire, estimated as one
-        // stage length, plus load_cap.
-        const double leaf_wire_cap = model_->capPerDBU() * stage_len;
-        if (exceeds(load_cap + leaf_wire_cap, load_limit)) {
+        // The last buffer sits on the branching point and drives load_cap,
+        // which already holds the leaf distribution wire.
+        if (exceeds(load_cap, load_limit, Limit::kCapacitance)) {
           return plan;
         }
-        const double extra = std::max(0.0, load_cap - buf_in_cap);
-        const ClockDelayModel::StageResult st
-            = model_->stageDelay(master, stage_len, extra, slew);
-        if (st.valid) {
-          delay += st.delay;
-          slew = st.out_slew;
-        } else {
-          const ClockDelayModel::Result gate
-              = model_->bufferDelay(master, load_cap + leaf_wire_cap, slew);
-          const ClockDelayModel::Result wire
-              = model_->wireDelay(stage_len, load_cap, gate.out_slew);
-          delay += gate.delay + wire.delay;
-          slew = wire.out_slew;
-        }
+        const ClockDelayModel::Result gate
+            = model_->bufferDelay(master, load_cap, slew);
+        delay += gate.delay;
+        slew = gate.out_slew;
       } else {
         const double stage_load = model_->capPerDBU() * stage_len + buf_in_cap;
-        if (exceeds(stage_load, load_limit)) {
+        if (exceeds(stage_load, load_limit, Limit::kCapacitance)) {
           return plan;
         }
         const ClockDelayModel::StageResult st
@@ -156,7 +187,7 @@ LevelBuffering::Plan LevelBuffering::evaluate(sta::LibertyCell* master,
           slew = wire.out_slew;
         }
       }
-      if (exceeds(slew, slew_limit)) {
+      if (exceeds(slew, slew_limit, Limit::kSlew)) {
         return plan;
       }
     }
@@ -180,7 +211,7 @@ LevelBuffering::Plan LevelBuffering::evaluate(sta::LibertyCell* master,
     const double wire_cap = model_->capPerDBU() * stage_len;
     const double stage_load = wire_cap + downstream_pin;
 
-    if (exceeds(stage_load, load_limit)) {
+    if (exceeds(stage_load, load_limit, Limit::kCapacitance)) {
       return plan;
     }
 
@@ -202,7 +233,7 @@ LevelBuffering::Plan LevelBuffering::evaluate(sta::LibertyCell* master,
       slew = wire.out_slew;
     }
 
-    if (exceeds(slew, slew_limit)) {
+    if (exceeds(slew, slew_limit, Limit::kSlew)) {
       return plan;
     }
   }
@@ -224,7 +255,7 @@ LevelBuffering::Plan LevelBuffering::evaluate(sta::LibertyCell* master,
 sta::LibertyCell* LevelBuffering::findCell(const std::string& name) const
 {
   for (sta::LibertyCell* cell : buffers_) {
-    if (cell != nullptr && name == cell->name()) {
+    if (name == cell->name()) {
       return cell;
     }
   }
@@ -347,14 +378,11 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
     return (d_delay_dcap + d_slew_dcap * d_delay_dslew) * load_sigma;
   };
 
-  // Records the violation of a limit checked here; true if rejected.
-  const auto exceeds = [&](Plan& plan, const double value, const double limit) {
-    if (limit <= 0.0 || value <= limit) {
-      return false;
-    }
-    plan.violation = std::max(plan.violation, value / limit - 1.0);
-    return !relaxed;
-  };
+  // Records the excess of the wire length limit; true if rejected.
+  const auto exceeds_length =
+      [&](Plan& plan, const double value, const double limit) {
+        return recordExcess(plan, value, limit, Limit::kWireLength) && !relaxed;
+      };
   // Limits on the heaviest branch; its violation replaces the nominal one.
   const auto fails_heaviest = [&](Plan& plan, const double slew) {
     if (!check_heaviest) {
@@ -362,7 +390,10 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
     }
     const Plan heaviest = evaluate(
         plan.master, plan.count, length_dbu, limit_load, slew, tail, relaxed);
-    plan.violation = std::max(plan.violation, heaviest.violation);
+    if (heaviest.violation > plan.violation) {
+      plan.violation = heaviest.violation;
+      plan.violated = heaviest.violated;
+    }
     return !heaviest.feasible;
   };
 
@@ -377,7 +408,7 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
   // The parent's net spans this segment and the unbuffered wire below it.
   const double unbuffered_span = length_dbu + child_span_dbu;
   if (unbuffered.feasible
-      && (exceeds(unbuffered, unbuffered_span, tightest_len)
+      && (exceeds_length(unbuffered, unbuffered_span, tightest_len)
           || fails_heaviest(unbuffered, unbuffered_slew))) {
     unbuffered.feasible = false;
   }
@@ -391,9 +422,6 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
   }
 
   for (sta::LibertyCell* master : buffers_) {
-    if (master == nullptr) {
-      continue;
-    }
     const double max_len = model_->maxWireLength(master);
     int min_count = 1;
     if (max_len > 0.0) {
@@ -416,14 +444,14 @@ std::vector<LevelBuffering::Option> LevelBuffering::expand(
       if (!plan.feasible) {
         continue;
       }
-      // Delay is convex in count; stop once it rises without reducing the
-      // violation.
+      // Delay is convex in count; stop once it rises without clearly reducing
+      // the violation.
       if (best_delay > 0.0 && plan.delay > best_delay
-          && plan.violation >= best_violation) {
+          && plan.violation > best_violation - violationSlack(best_violation)) {
         break;
       }
       // The last buffer also drives the unbuffered wire below.
-      if (exceeds(plan, (length_dbu / count) + child_span_dbu, max_len)
+      if (exceeds_length(plan, (length_dbu / count) + child_span_dbu, max_len)
           || fails_heaviest(plan, slew)) {
         continue;
       }
@@ -508,8 +536,8 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
 
   std::vector<double> slews(levels, root_slew);
 
-  // Two sweeps: the second uses the slews delivered by the first's solution.
-  for (int sweep = 0; sweep < 2; ++sweep) {
+  // Each sweep solves with the slews the previous sweep's chain delivered.
+  for (int sweep = 0; sweep < kMaxSweeps; ++sweep) {
     std::vector<std::vector<Option>> frontier(levels);
 
     for (int k = levels - 1; k >= 0; --k) {
@@ -600,7 +628,7 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
 
       prune(frontier[k]);
       if (frontier[k].empty()) {
-        return plans;  // infeasible; caller reports
+        return std::vector<Plan>(levels);  // infeasible; caller reports
       }
     }
 
@@ -624,13 +652,13 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
       return option.delay + best + kSkewWeight * option.skew;
     };
 
-    // Only the options with the smallest violation compete; 0 when strict.
+    // Only the options near the smallest violation compete; 0 when strict.
     double min_violation = frontier[0].front().violation;
     for (const Option& option : frontier[0]) {
       min_violation = std::min(min_violation, option.violation);
     }
     const auto least_violating = [&](const Option& option) {
-      return option.violation <= min_violation + kViolationTolerance;
+      return option.violation <= min_violation + violationSlack(min_violation);
     };
 
     double best_delay = std::numeric_limits<double>::max();
@@ -652,9 +680,6 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
         chosen = &option;
       }
     }
-    if (chosen == nullptr) {
-      chosen = &frontier[0].front();
-    }
 
     // Walk the back-pointers to recover the per-level choices.
     int index = static_cast<int>(chosen - frontier[0].data());
@@ -667,10 +692,18 @@ std::vector<LevelBuffering::Plan> LevelBuffering::solve(
     }
 
     // Slews the chosen chain delivers, for the next sweep.
+    bool converged = true;
     double slew = root_slew;
     for (int k = 0; k < levels; ++k) {
+      if (std::abs(slew - slews[k])
+          > kSlewConvergence * std::max(slew, slews[k])) {
+        converged = false;
+      }
       slews[k] = slew;
       slew = plans[k].out_slew;
+    }
+    if (converged) {
+      break;
     }
   }
 

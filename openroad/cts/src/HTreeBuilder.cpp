@@ -1569,13 +1569,25 @@ void HTreeBuilder::applyModelBuffering()
   };
   std::vector<LevelBuffering::Plan> plans = solve(/* relaxed */ false);
   if (!plans.front().feasible) {
+    plans = solve(/* relaxed */ true);
+    // Report the level with the largest violation.
+    size_t worst = 0;
+    for (size_t k = 1; k < plans.size(); ++k) {
+      if (plans[k].violation > plans[worst].violation) {
+        worst = k;
+      }
+    }
     logger_->warn(CTS,
                   546,
                   "No buffering of clock {} meets the slew, capacitance, and "
                   "wire length limits; using the one with the smallest "
-                  "violation.",
-                  clock_.getName());
-    plans = solve(/* relaxed */ true);
+                  "violation, where the {} on level {} exceeds its limit by "
+                  "{:.0f}%. Add stronger buffers to the buffer list or relax "
+                  "the limit.",
+                  clock_.getName(),
+                  LevelBuffering::limitName(plans[worst].violated),
+                  worst,
+                  plans[worst].violation * 100.0);
   }
 
   for (size_t k = 0; k < plans.size(); ++k) {

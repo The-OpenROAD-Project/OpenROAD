@@ -20,6 +20,7 @@
 #include "sta/Scene.hh"
 #include "sta/TimingArc.hh"
 #include "sta/Transition.hh"
+#include "utl/Logger.h"
 
 namespace cts {
 
@@ -28,8 +29,12 @@ static constexpr double kSlewFactor = 2.1972246;  // ln(9)
 
 ClockDelayModel::ClockDelayModel(rsz::Resizer* resizer,
                                  sta::dbSta* sta,
-                                 est::EstimateParasitics* estimate_parasitics)
-    : resizer_(resizer), sta_(sta), estimate_parasitics_(estimate_parasitics)
+                                 est::EstimateParasitics* estimate_parasitics,
+                                 utl::Logger* logger)
+    : resizer_(resizer),
+      sta_(sta),
+      logger_(logger),
+      estimate_parasitics_(estimate_parasitics)
 {
   scene_ = sta_->cmdScene();
   min_max_ = sta::MinMax::max();
@@ -40,6 +45,15 @@ ClockDelayModel::ClockDelayModel(rsz::Resizer* resizer,
       = estimate_parasitics->wireClkCapacitance(scene_) * 1e-6 / dbu_per_micron;
   res_per_dbu_
       = estimate_parasitics->wireClkResistance(scene_) * 1e-6 / dbu_per_micron;
+}
+
+ClockDelayModel::~ClockDelayModel()
+{
+  // The scratch STA refers to the block, so it goes first.
+  scratch_sta_.reset();
+  if (scratch_block_ != nullptr) {
+    odb::dbBlock::destroy(scratch_block_);
+  }
 }
 
 ClockDelayModel::Result ClockDelayModel::bufferDelay(sta::LibertyCell* buffer,
@@ -76,44 +90,27 @@ ClockDelayModel::Result ClockDelayModel::bufferDelay(sta::LibertyCell* buffer,
   return result;
 }
 
-// Builds the scratch block and its STA once; returns false if that fails.
-bool ClockDelayModel::ensureScratch() const
+// Builds the scratch block and its STA once.
+void ClockDelayModel::ensureScratch() const
 {
   if (scratch_sta_) {
-    return true;
-  }
-  if (scratch_failed_) {
-    return false;
+    return;
   }
 
-  odb::dbBlock* parent
-      = sta_->db()->getChip() ? sta_->db()->getChip()->getBlock() : nullptr;
-  if (parent == nullptr) {
-    scratch_failed_ = true;
-    return false;
-  }
-
+  odb::dbBlock* parent = sta_->db()->getChip()->getBlock();
   const char* name = "cts_delay_model_scratch";
   if (odb::dbBlock* stale = parent->findChild(name)) {
     odb::dbBlock::destroy(stale);
   }
   scratch_block_ = odb::dbBlock::create(parent, name, '/');
-  if (scratch_block_ == nullptr) {
-    scratch_failed_ = true;
-    return false;
-  }
   scratch_sta_ = sta_->makeBlockSta(scratch_block_);
-  if (!scratch_sta_) {
-    scratch_failed_ = true;
-    return false;
-  }
 
-  // Same scenes in the same order so liberty indices line up with sta_.
+  // Same scenes in the same order so liberty and wire RC indices line up with
+  // sta_; stages are evaluated in the scene matching scene_.
   for (const sta::Scene* s : sta_->scenes()) {
     scratch_sta_->makeScene(s->name(), "default", {}, {}, "", "");
   }
-  scratch_sta_->setCmdScene(scratch_sta_->scenes()[0]);
-  return true;
+  scratch_sta_->setCmdScene(scratch_sta_->scenes()[scene_->index()]);
 }
 
 ClockDelayModel::StageResult ClockDelayModel::stageDelay(
@@ -123,15 +120,24 @@ ClockDelayModel::StageResult ClockDelayModel::stageDelay(
     const double in_slew) const
 {
   StageResult result;
-  if (driver == nullptr || !ensureScratch()) {
+  // Reports the fallback to the closed form once per driver.
+  const auto invalid = [&] {
+    if (invalid_stage_.insert(driver).second) {
+      logger_->warn(utl::CTS,
+                    553,
+                    "Cannot compute the stage delay of {} with the delay "
+                    "calculator; using a closed-form estimate.",
+                    driver->name());
+    }
     return result;
-  }
+  };
 
   sta::LibertyPort *drvr_in = nullptr, *drvr_out = nullptr;
   driver->bufferPorts(drvr_in, drvr_out);
   if (drvr_in == nullptr || drvr_out == nullptr) {
-    return result;
+    return invalid();
   }
+  ensureScratch();
 
   sta::Network* net_api = scratch_sta_->network();
   sta::Instance* top = net_api->topInstance();
@@ -200,6 +206,9 @@ ClockDelayModel::StageResult ClockDelayModel::stageDelay(
   scratch_sta_->deleteInstance(load);
   scratch_sta_->deleteNet(net);
 
+  if (!result.valid) {
+    return invalid();
+  }
   result.delay = best_delay;
   result.out_slew = best_slew;
   return result;

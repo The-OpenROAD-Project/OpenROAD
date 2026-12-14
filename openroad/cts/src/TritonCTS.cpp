@@ -508,9 +508,15 @@ void TritonCTS::buildClockTrees()
   std::unique_ptr<ClockDelayModel> model;
   std::unique_ptr<LevelBuffering> buffering;
   if (options_->isModelBuffering()) {
+    // -tree_buf, when set, is the only candidate.
+    std::vector<std::string> names = options_->getBufferList();
+    if (!options_->getTreeBuffer().empty()) {
+      names = {options_->getTreeBuffer()};
+    }
     std::vector<sta::LibertyCell*> buffers;
-    for (const std::string& name : options_->getBufferList()) {
-      if (sta::LibertyCell* cell = network_->findLibertyCell(name)) {
+    for (const std::string& name : names) {
+      sta::LibertyCell* cell = network_->findLibertyCell(name);
+      if (cell != nullptr && cell->isBuffer()) {
         buffers.push_back(cell);
       }
     }
@@ -518,7 +524,7 @@ void TritonCTS::buildClockTrees()
       logger_->error(CTS, 547, "No usable clock buffers for -buffering model.");
     }
     model = std::make_unique<ClockDelayModel>(
-        resizer_, openSta_, estimate_parasitics_);
+        resizer_, openSta_, estimate_parasitics_, logger_);
     buffering = std::make_unique<LevelBuffering>(model.get(), buffers);
     logger_->info(CTS,
                   548,

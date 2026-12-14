@@ -17,6 +17,7 @@ COMPULSORY_TESTS = [
     "buffer_ports",
     "buffering_model",
     "buffering_model_clock_rc",
+    "buffering_model_interior",
     "buffering_model_relaxed",
     "check_buffers",
     "check_buffers_blockages",
@@ -141,6 +142,9 @@ filegroup(
                 "cts-helpers.tcl",
             ],
             "buffering_model_clock_rc": [
+                "cts-helpers.tcl",
+            ],
+            "buffering_model_interior": [
                 "cts-helpers.tcl",
             ],
             "buffering_model_relaxed": [

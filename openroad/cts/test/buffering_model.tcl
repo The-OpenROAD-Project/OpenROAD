@@ -24,6 +24,9 @@ clock_tree_synthesis -buffering model \
   -root_buf CLKBUF_X3 \
   -buf_list {CLKBUF_X1 CLKBUF_X2 CLKBUF_X3}
 
+# The delay model's scratch block is removed after CTS.
+puts "child blocks: [llength [[ord::get_db_block] getChildren]]"
+
 report_cts
 
 report_clock_latency

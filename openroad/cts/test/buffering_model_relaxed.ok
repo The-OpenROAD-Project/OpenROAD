@@ -32,46 +32,53 @@
     Sub-region size: 6.1791 X 6.1224
 [INFO CTS-0034]     Segment length (rounded): 4.
 [INFO CTS-0038]  Stop criterion found. Sink region hpwl is smaller than max wirelength (832.619 um) and max number of sinks is 15.
-[WARNING CTS-0546] No buffering of clock clk meets the slew, capacitance, and wire length limits; using the one with the smallest violation.
+[WARNING CTS-0546] No buffering of clock clk meets the slew, capacitance, and wire length limits; using the one with the smallest violation, where the slew on level 1 exceeds its limit by 18%. Add stronger buffers to the buffer list or relax the limit.
 [INFO CTS-0035]  Number of sinks covered: 43.
-[INFO CTS-0018]     Created 124 clock buffers.
-[INFO CTS-0012]     Minimum number of buffers in the clock path: 22.
-[INFO CTS-0013]     Maximum number of buffers in the clock path: 22.
-[INFO CTS-0015]     Created 124 clock nets.
+[INFO CTS-0018]     Created 48 clock buffers.
+[INFO CTS-0012]     Minimum number of buffers in the clock path: 3.
+[INFO CTS-0013]     Maximum number of buffers in the clock path: 3.
+[INFO CTS-0015]     Created 48 clock nets.
 [INFO CTS-0016]     Fanout distribution for the current clock = 6:1, 7:42, 10:2, 11:1, 12:1..
 [INFO CTS-0017]     Max level of the clock tree: 2.
 [INFO CTS-0098] Clock net "clk"
-[INFO CTS-0099]  Sinks 301
+[INFO CTS-0099]  Sinks 304
 [INFO CTS-0100]  Leaf buffers 43
-[INFO CTS-0101]  Average sink wire length 147.43 um
-[INFO CTS-0102]  Path depth 22 - 22
-[INFO CTS-0207]  Dummy loads inserted 1
+[INFO CTS-0101]  Average sink wire length 134.68 um
+[INFO CTS-0102]  Path depth 2 - 3
+[INFO CTS-0207]  Dummy loads inserted 4
 Total number of Clock Roots: 1.
-Total number of Buffers Inserted: 124.
-Total number of Clock Subnets: 124.
+Total number of Buffers Inserted: 48.
+Total number of Clock Subnets: 48.
 Total number of Sinks: 300.
 Cells used:
   CLKBUF_X1: 43
-  CLKBUF_X3: 81
+  CLKBUF_X3: 5
 Dummys used:
-  CLKBUF_X1: 1
+  CLKBUF_X1: 2
+  CLKBUF_X3: 2
 Clock clk
 rise -> rise
     min     max
    0.00    0.00 source latency
-   0.58         network latency ff186/CK
-           0.59 network latency ff97/CK
+   0.11         network latency ff55/CK
+           0.11 network latency ff97/CK
 ---------------
-   0.58    0.59 latency
+   0.11    0.11 latency
            0.00 skew
 
 fall -> fall
     min     max
    0.00    0.00 source latency
-   0.60         network latency ff186/CK
-           0.60 network latency ff97/CK
+   0.11         network latency ff55/CK
+           0.11 network latency ff97/CK
 ---------------
-   0.60    0.60 latency
+   0.11    0.11 latency
            0.00 skew
 
+
+max slew
+
+Pin                                    Limit    Slew   Slack
+------------------------------------------------------------
+ff97/CK                                 0.01    0.02   -0.01 (VIOLATED)
 

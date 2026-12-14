@@ -23,3 +23,5 @@ clock_tree_synthesis -buffering model \
 report_cts
 
 report_clock_latency
+
+report_check_types -max_slew

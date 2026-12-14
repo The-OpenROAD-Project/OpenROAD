@@ -52,6 +52,7 @@ CTS-0549
 [INFO CTS-0101]  Average sink wire length 371.41 um
 [INFO CTS-0102]  Path depth 2 - 3
 [INFO CTS-0207]  Dummy loads inserted 55
+child blocks: 0
 Total number of Clock Roots: 1.
 Total number of Buffers Inserted: 102.
 Total number of Clock Subnets: 102.

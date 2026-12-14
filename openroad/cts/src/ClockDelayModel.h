@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "est/EstimateParasitics.h"
 #include "odb/db.h"
@@ -18,6 +19,10 @@ namespace sta {
 class dbSta;
 }
 
+namespace utl {
+class Logger;
+}
+
 namespace cts {
 
 // Delay and slew of clock tree stages for buffer selection, computed from
@@ -27,7 +32,9 @@ class ClockDelayModel
  public:
   ClockDelayModel(rsz::Resizer* resizer,
                   sta::dbSta* sta,
-                  est::EstimateParasitics* estimate_parasitics);
+                  est::EstimateParasitics* estimate_parasitics,
+                  utl::Logger* logger);
+  ~ClockDelayModel();
 
   struct Result
   {
@@ -43,7 +50,7 @@ class ClockDelayModel
 
   // Driver, wire of length_dbu, and extra_load at the far end, evaluated by the
   // session's ArcDelayCalc on a scratch network.  valid is false if the
-  // network cannot be built.
+  // network cannot be built, which is reported once per driver.
   struct StageResult
   {
     double delay = 0.0;
@@ -78,10 +85,11 @@ class ClockDelayModel
   double capPerDBU() const { return cap_per_dbu_; }
 
  private:
-  bool ensureScratch() const;
+  void ensureScratch() const;
 
   rsz::Resizer* resizer_;
   sta::dbSta* sta_;
+  utl::Logger* logger_;
   const sta::Scene* scene_ = nullptr;
   const sta::MinMax* min_max_ = nullptr;
   double res_per_dbu_ = 0.0;  // ohms/dbu
@@ -92,7 +100,8 @@ class ClockDelayModel
   est::EstimateParasitics* estimate_parasitics_ = nullptr;
   mutable odb::dbBlock* scratch_block_ = nullptr;
   mutable std::unique_ptr<sta::dbSta> scratch_sta_;
-  mutable bool scratch_failed_ = false;
+  // Drivers whose stage delay could not be computed, already reported.
+  mutable std::unordered_set<const sta::LibertyCell*> invalid_stage_;
 };
 
 }  // namespace cts

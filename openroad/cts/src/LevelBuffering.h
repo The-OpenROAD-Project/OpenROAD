@@ -18,6 +18,16 @@ namespace cts {
 class LevelBuffering
 {
  public:
+  // Limits a plan is checked against.
+  enum class Limit
+  {
+    kNone,
+    kSlew,
+    kCapacitance,
+    kWireLength
+  };
+  static const char* limitName(Limit limit);
+
   struct Plan
   {
     sta::LibertyCell* master = nullptr;
@@ -29,7 +39,8 @@ class LevelBuffering
     // Largest relative excess over the slew, capacitance, and wire length
     // limits; 0 unless solved relaxed.
     double violation = 0.0;
-    bool feasible = false;  // false if no candidate meets the limits
+    Limit violated = Limit::kNone;  // limit with that excess
+    bool feasible = false;          // false if no candidate meets the limits
 
     // Buffer positions as ascending fractions of segment length.
     std::vector<double> offsets;
