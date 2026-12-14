@@ -2468,10 +2468,13 @@ bool FlexGCWorker::Impl::checkMetalShape_addPatch_isBlocked(
   };
   // A patch is blocked when another shape lies in its path (the patch plus
   // reach beyond it), within spacing of its sides, or in the side windows of
-  // its new line end.
+  // its new line end. The region query returns shapes that only touch a box,
+  // which GC does not flag, so each box stops 1 short of its keepout and the
+  // tip box starts 1 past the new line end.
   const odb::Rect edge_box(
       edge->low().x(), edge->low().y(), edge->high().x(), edge->high().y());
   const frCoord side_gap = std::max(spacing - 1, 0);
+  const frCoord tip_gap = std::max(within - 1, 0);
   odb::Rect path = edge_box;
   odb::Rect sides = edge_box;
   odb::Rect tip = edge_box;
@@ -2482,9 +2485,9 @@ bool FlexGCWorker::Impl::checkMetalShape_addPatch_isBlocked(
                  edge_box.yMax(),
                  edge_box.xMax() + side_gap,
                  edge_box.yMax() + length);
-      tip.init(edge_box.xMin() - within,
-               edge_box.yMax() + length,
-               edge_box.xMax() + within,
+      tip.init(edge_box.xMin() - tip_gap,
+               edge_box.yMax() + length + 1,
+               edge_box.xMax() + tip_gap,
                path.yMax());
       break;
     case frDirEnum::S:
@@ -2493,10 +2496,10 @@ bool FlexGCWorker::Impl::checkMetalShape_addPatch_isBlocked(
                  edge_box.yMin() - length,
                  edge_box.xMax() + side_gap,
                  edge_box.yMin());
-      tip.init(edge_box.xMin() - within,
+      tip.init(edge_box.xMin() - tip_gap,
                path.yMin(),
-               edge_box.xMax() + within,
-               edge_box.yMin() - length);
+               edge_box.xMax() + tip_gap,
+               edge_box.yMin() - length - 1);
       break;
     case frDirEnum::E:
       path.set_xhi(edge_box.xMax() + length + reach - 1);
@@ -2504,10 +2507,10 @@ bool FlexGCWorker::Impl::checkMetalShape_addPatch_isBlocked(
                  edge_box.yMin() - side_gap,
                  edge_box.xMax() + length,
                  edge_box.yMax() + side_gap);
-      tip.init(edge_box.xMax() + length,
-               edge_box.yMin() - within,
+      tip.init(edge_box.xMax() + length + 1,
+               edge_box.yMin() - tip_gap,
                path.xMax(),
-               edge_box.yMax() + within);
+               edge_box.yMax() + tip_gap);
       break;
     case frDirEnum::W:
       path.set_xlo(edge_box.xMin() - length - reach + 1);
@@ -2516,15 +2519,16 @@ bool FlexGCWorker::Impl::checkMetalShape_addPatch_isBlocked(
                  edge_box.xMin(),
                  edge_box.yMax() + side_gap);
       tip.init(path.xMin(),
-               edge_box.yMin() - within,
-               edge_box.xMin() - length,
-               edge_box.yMax() + within);
+               edge_box.yMin() - tip_gap,
+               edge_box.xMin() - length - 1,
+               edge_box.yMax() + tip_gap);
       break;
     default:
       break;
   }
+  // With no gap the tip box lies inside path, which was already queried.
   return hits_other_shape(path) || hits_other_shape(sides)
-         || (within > 0 && hits_other_shape(tip));
+         || (tip_gap > 0 && hits_other_shape(tip));
 }
 
 gcSegment* FlexGCWorker::Impl::checkMetalShape_addPatch_chooseEdge(
