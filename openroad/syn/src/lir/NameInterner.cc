@@ -17,8 +17,8 @@
 
 #include "absl/hash/hash.h"
 #include "absl/synchronization/mutex.h"
-#include "syn/lir/Checksum.h"
 #include "syn/lir/Ids.h"
+#include "syn/utils/Checksum.h"
 #include "utl/Logger.h"
 
 namespace syn::lir {
