@@ -11,9 +11,9 @@
 
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
-#include "syn/lir/Checksum.h"
 #include "syn/lir/ConstPool.h"
 #include "syn/lir/Op.h"
+#include "syn/utils/Checksum.h"
 
 namespace syn::lir {
 
