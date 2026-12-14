@@ -605,11 +605,37 @@ void GlobalRouter::startIncrementalPartial()
   incremental_partial_ = true;
   int min_layer, max_layer;
   getMinMaxLayer(min_layer, max_layer);
-  // The capacities are computed for the design as it is placed now.
-  const std::vector<Net*> nets = initFastRoute(min_layer, max_layer);
+  // Every guided or wired net holds its routing resources, also one that
+  // set_nets_to_route or -skip_large_fanout_nets leaves out: those select
+  // only which nets without guides are routed.
+  const odb::PtrSet<odb::dbNet> selected(nets_to_route_.begin(),
+                                         nets_to_route_.end());
+  const int skip_large_fanout = skip_large_fanout_;
+  std::vector<Net*> nets;
+  {
+    struct SelectionRestore
+    {
+      GlobalRouter* router;
+      std::vector<odb::dbNet*> nets_to_route;
+      int skip_large_fanout;
+      ~SelectionRestore()
+      {
+        router->nets_to_route_ = std::move(nets_to_route);
+        router->skip_large_fanout_ = skip_large_fanout;
+      }
+    } selection_restore{
+        .router = this,
+        .nets_to_route = std::exchange(nets_to_route_, {}),
+        .skip_large_fanout = skip_large_fanout,
+    };
+    skip_large_fanout_ = std::numeric_limits<int>::max();
+    // The capacities are computed for the design as it is placed now.
+    nets = initFastRoute(min_layer, max_layer);
+  }
   fastroute_->clearNetsToRoute();
   int kept = 0;
   int wired = 0;
+  int unselected = 0;
   for (Net* net : nets) {
     odb::dbNet* db_net = net->getDbNet();
     // initFastRoute already took a detailed-routed net's edges for its
@@ -631,6 +657,11 @@ void GlobalRouter::startIncrementalPartial()
       net->setRestoreRouteFromGuides(false);
       routes_.erase(db_net);
     }
+    if ((!selected.empty() && !selected.contains(db_net))
+        || db_net->getTermCount() > skip_large_fanout) {
+      unselected++;
+      continue;
+    }
     partial_unrouted_nets_.insert(db_net);
   }
   fastroute_->initAuxVar();
@@ -641,10 +672,12 @@ void GlobalRouter::startIncrementalPartial()
   logger_->info(GRT,
                 339,
                 "Incremental global routing keeps the guides of {} nets and "
-                "the wires of {} nets, and routes {} nets without guides.",
+                "the wires of {} nets, and routes {} nets without guides; {} "
+                "nets without guides are not selected for routing.",
                 kept,
                 wired,
-                partial_unrouted_nets_.size());
+                partial_unrouted_nets_.size(),
+                unselected);
 }
 
 void GlobalRouter::reportIncrementalCongestion()

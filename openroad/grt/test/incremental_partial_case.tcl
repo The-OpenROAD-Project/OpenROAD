@@ -37,6 +37,22 @@ proc locations { } {
   return $locations
 }
 
+proc guided_count { } {
+  set count 0
+  foreach net [[ord::get_db_block] getNets] {
+    if { [llength [$net getGuides]] > 0 } {
+      incr count
+    }
+  }
+  return $count
+}
+
+proc kept_count { log } {
+  regexp {GRT-0339\] Incremental global routing keeps the guides of (\d+)} \
+    $log -> kept
+  return $kept
+}
+
 proc clear_guides { names } {
   set block [ord::get_db_block]
   foreach name $names {
@@ -99,6 +115,23 @@ if { $case eq "partial" } {
   check "a bracket after an abandoned partial one changes no guide" {
     changed_nets $before
   } {}
+} elseif { $case eq "selected" } {
+  # set_nets_to_route and -skip_large_fanout_nets select the nets without
+  # guides that are routed; every guided net keeps its resources.
+  clear_guides {clk _000_ _002_}
+  set guided [guided_count]
+  set before [all_guides]
+  set_nets_to_route {clk _000_ _001_}
+  set fanout [expr { [[$block findNet clk] getTermCount] - 1 }]
+  tee -quiet -variable log [list global_route -start_incremental \
+    -skip_large_fanout_nets $fanout]
+  check "every guided net keeps its guides" {
+    kept_count $log
+  } $guided
+  global_route -end_incremental
+  check "only the selected net without guides is routed" {
+    changed_nets $before
+  } {_000_}
 } elseif { $case eq "guided" } {
   set before [all_guides]
   global_route -start_incremental
