@@ -182,6 +182,7 @@ class dbTechLayerTwoWiresForbiddenSpcRule;
 class dbTechLayerVoltageSpacing;
 class dbTechLayerWidthTableRule;
 class dbTechLayerWrongDirSpacingRule;
+class dbTechTapDistanceRule;
 class dbUnfoldedChipBumpInst;
 class dbUnfoldedChipConn;
 class dbUnfoldedChipInst;
@@ -6193,6 +6194,10 @@ class dbTech : public dbObject
   ///
   dbSet<dbCellEdgeSpacing> getCellEdgeSpacingTable() const;
 
+  dbSet<dbTechTapDistanceRule> getTapDistanceRules() const;
+
+  dbTechTapDistanceRule* findTapDistanceRule(const std::string& name) const;
+
   ///
   ///
   ///
@@ -11830,6 +11835,34 @@ class dbTechLayerWrongDirSpacingRule : public dbObject
       uint32_t dbid);
 
   // User Code End dbTechLayerWrongDirSpacingRule
+};
+
+class dbTechTapDistanceRule : public dbObject
+{
+ public:
+  void setName(const std::string& name);
+
+  const std::string& getName() const;
+
+  void setDefaultDistance(int default_distance);
+
+  int getDefaultDistance() const;
+
+  void setDefaultDistanceValid(bool default_distance_valid);
+
+  bool isDefaultDistanceValid() const;
+
+  // User Code Begin dbTechTapDistanceRule
+  void addLayerDistance(dbTechLayer* layer, int distance);
+
+  std::vector<std::pair<dbTechLayer*, int>> getLayerDistances() const;
+
+  bool findLayerDistance(const dbTechLayer* layer, int& distance) const;
+
+  static dbTechTapDistanceRule* create(dbTech* tech);
+
+  static void destroy(dbTechTapDistanceRule* rule);
+  // User Code End dbTechTapDistanceRule
 };
 
 class dbUnfoldedChipBumpInst : public dbObject

@@ -1456,4 +1456,63 @@ END LIBRARY
   }
 }
 
+TEST_F(Fixture, TestLef58TapDistanceRule)
+{
+  dbLib* lib = loadTechAndLib("tech",
+                              "lef58_floorplan_rules.lef",
+                              prefix + "data/lef58_floorplan_rules.lef");
+  EXPECT_EQ(logger_.getWarningCount(), 0);
+
+  checkWithRoundTrips(
+      lib, &logger_, "TestLef58TapDistanceRule", [](dbDatabase* db) {
+        dbTech* tech = db->getTech();
+        ASSERT_EQ(tech->getTapDistanceRules().size(), 1);
+        dbTechTapDistanceRule* rule = tech->findTapDistanceRule("TAP_RULE");
+        ASSERT_NE(rule, nullptr);
+        EXPECT_TRUE(rule->isDefaultDistanceValid());
+        EXPECT_EQ(rule->getDefaultDistance(), 50000);
+
+        dbTechLayer* layer_a = tech->findLayer("WELLDIST_A");
+        dbTechLayer* layer_b = tech->findLayer("WELLDIST_B");
+        ASSERT_NE(layer_a, nullptr);
+        ASSERT_NE(layer_b, nullptr);
+        const auto layer_dists = rule->getLayerDistances();
+        ASSERT_EQ(layer_dists.size(), 2);
+        EXPECT_EQ(layer_dists[0].first, layer_a);
+        EXPECT_EQ(layer_dists[0].second, 5000);
+        EXPECT_EQ(layer_dists[1].first, layer_b);
+        EXPECT_EQ(layer_dists[1].second, 12500);
+
+        // A layer without a LAYER clause gets the DEFAULT distance.
+        int dist = 0;
+        EXPECT_TRUE(rule->findLayerDistance(layer_b, dist));
+        EXPECT_EQ(dist, 12500);
+        EXPECT_TRUE(rule->findLayerDistance(tech->findLayer("M1"), dist));
+        EXPECT_EQ(dist, 50000);
+      });
+
+  // Undefined layers and negative distances are rejected cleanly.
+  const std::string bad_lef = "results/TestLef58TapDistanceRuleBad.lef";
+  std::ofstream(bad_lef) << R"(VERSION 5.8 ;
+UNITS
+  DATABASE MICRONS 1000 ;
+END UNITS
+PROPERTYDEFINITIONS
+  LIBRARY LEF58_TAPDISTANCERULE STRING "
+    TAPDISTANCERULE BAD_RULE DEFAULT 50 LAYER NO_SUCH_LAYER 5 ;
+    TAPDISTANCERULE NEG_RULE DEFAULT -5 ;
+  " ;
+END PROPERTYDEFINITIONS
+END LIBRARY
+)";
+  dbDatabase* bad_db = dbDatabase::create();
+  bad_db->setLogger(&logger_);
+  const int warns_before = logger_.getWarningCount();
+  lefin reader(bad_db, &logger_, false);
+  ASSERT_NE(reader.createTech("tech_bad", bad_lef.c_str()), nullptr);
+  EXPECT_EQ(logger_.getWarningCount(), warns_before + 2);
+  EXPECT_TRUE(bad_db->getTech()->getTapDistanceRules().empty());
+  dbDatabase::destroy(bad_db);
+}
+
 }  // namespace odb

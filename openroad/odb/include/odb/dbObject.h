@@ -134,6 +134,7 @@ enum dbObjectType
   dbTechLayerVoltageSpacingObj,
   dbTechLayerWidthTableRuleObj,
   dbTechLayerWrongDirSpacingRuleObj,
+  dbTechTapDistanceRuleObj,
   dbUnfoldedChipBumpInstObj,
   dbUnfoldedChipConnObj,
   dbUnfoldedChipInstObj,

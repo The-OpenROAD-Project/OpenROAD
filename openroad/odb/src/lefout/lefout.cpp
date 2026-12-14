@@ -786,6 +786,7 @@ void lefout::writeTechBody(std::ostream& out, dbTech* tech)
 
   writeViaMap(out, tech, false);
   writeViaMap(out, tech, true);
+  writeTapDistanceRules(out, tech);
 
   // VIA's not using generate rule and not default
   dbSet<dbTechVia> vias = tech->getVias();
@@ -904,6 +905,27 @@ void lefout::writeViaMap(std::ostream& out,
   fmt::print(out, "   ;\n");
   fmt::print(out, " \" ;\n");
   fmt::print(out, "END PROPERTYDEFINITIONS\n");
+}
+
+void lefout::writeTapDistanceRules(std::ostream& out, dbTech* tech)
+{
+  auto rules = tech->getTapDistanceRules();
+  if (rules.empty()) {
+    return;
+  }
+  fmt::print(out, "PROPERTYDEFINITIONS\n");
+  fmt::print(out, " LIBRARY LEF58_TAPDISTANCERULE STRING\n  \"");
+  for (dbTechTapDistanceRule* rule : rules) {
+    fmt::print(out, "\n   TAPDISTANCERULE {}", rule->getName());
+    if (rule->isDefaultDistanceValid()) {
+      fmt::print(out, " DEFAULT {:.11g}", lefdist(rule->getDefaultDistance()));
+    }
+    for (const auto& [layer, dist] : rule->getLayerDistances()) {
+      fmt::print(out, " LAYER {} {:.11g}", layer->getName(), lefdist(dist));
+    }
+    fmt::print(out, " ;");
+  }
+  fmt::print(out, "\n  \" ;\nEND PROPERTYDEFINITIONS\n");
 }
 
 void lefout::writeNonDefaultRule(std::ostream& out,
