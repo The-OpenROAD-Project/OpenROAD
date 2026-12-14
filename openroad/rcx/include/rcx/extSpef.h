@@ -178,7 +178,7 @@ class extSpef
 
   uint32_t getNetMapId(uint32_t netId);
   const char* tinkerSpefName(const char* iname);
-  const char* addEscChar(const char* iname, bool esc_bus_brkts);
+  const char* addEscChar(const char* iname);
 
   bool isITermMarked(uint32_t node);
   void markITerm(uint32_t node);
