@@ -541,7 +541,6 @@ void GlobalRouter::endIncremental(bool save_guides)
     ~PartialReset()
     {
       router->incremental_partial_ = false;
-      router->partial_fixed_nets_.clear();
       router->partial_unrouted_nets_.clear();
     }
   } partial_reset{this};
@@ -610,7 +609,6 @@ void GlobalRouter::startIncrementalPartial()
     // initFastRoute already took a detailed-routed net's edges for its
     // wires (findNetsObstructions); its guides must not take them again.
     if (isDetailedRouted(db_net)) {
-      partial_fixed_nets_.insert(db_net);
       wired++;
       continue;
     }
@@ -623,7 +621,6 @@ void GlobalRouter::startIncrementalPartial()
         // One segment per GCell, as read, would count a tile per segment
         // in the wirelength.
         mergeSegments(net->getPins(), routes_[db_net]);
-        partial_fixed_nets_.insert(db_net);
         kept++;
         continue;
       }
@@ -1433,8 +1430,6 @@ void GlobalRouter::updateDirtyNets(std::vector<Net*>& dirty_nets)
                     && (!net->isMergedNet()
                         || !netIsCovered(db_net, pins_not_covered)))))) {
       dirty_nets.push_back(db_net_map_[db_net]);
-      // Rerouted, so free to move like the nets routed with it.
-      partial_fixed_nets_.erase(db_net);
       if (net->areSegmentsRestored()) {
         updateNetResources(net, true);
         net->setAreSegmentsRestored(false);
@@ -6052,7 +6047,6 @@ void GlobalRouter::removeNet(odb::dbNet* db_net)
   // updateDirtyRoutes never dereferences a dangling dbNet.
   dirty_nets_.erase(db_net);
   initial_steiner_wl_.erase(db_net);
-  partial_fixed_nets_.erase(db_net);
   partial_unrouted_nets_.erase(db_net);
 
   if (use_cugr_) {
@@ -7937,8 +7931,10 @@ std::vector<Net*> GlobalRouter::updateDirtyRoutesFastRoute(bool save_guides)
       for (auto& it : dirty_nets) {
         congestion_nets.insert(it->getDbNet());
       }
-      while (fastroute_->totalOverflow() && reroutingOverflow && add_max >= 0) {
-        const size_t candidates = congestion_nets.size();
+      // A partial bracket runs no congestion recovery: the routes it started
+      // with and the cells are fixed, so its overflow is an error.
+      while (!incremental_partial_ && fastroute_->totalOverflow()
+             && reroutingOverflow && add_max >= 0) {
         // The nets that cross the congestion area are obtained and added to
         // the set
         // if the nets have wires
@@ -7949,19 +7945,9 @@ std::vector<Net*> GlobalRouter::updateDirtyRoutesFastRoute(bool save_guides)
           // find nets on congestion areas using guides
           fastroute_->getCongestionNets(congestion_nets);
         }
-        if (incremental_partial_) {
-          // The nets routed before a partial bracket and the cells stay
-          // fixed; once no other net crosses the congestion, it stays.
-          std::erase_if(congestion_nets, [this](odb::dbNet* db_net) {
-            return partial_fixed_nets_.contains(db_net);
-          });
-          if (congestion_nets.size() == candidates) {
-            break;
-          }
-        }
         // When every attempt to increase the congestion region failed, try
         // legalizing the buffers inserted
-        if (add_max == 0 && !incremental_partial_) {
+        if (add_max == 0) {
           opendp_->detailedPlacementQuiet();
           updateDirtyNets(dirty_nets);
           for (auto& it : dirty_nets) {

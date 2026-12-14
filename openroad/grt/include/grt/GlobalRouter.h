@@ -730,9 +730,6 @@ class GlobalRouter
   bool is_incremental_;
   // The bracket was opened on a design where only some nets had guides.
   bool incremental_partial_{false};
-  // Nets whose routes or wires predate the partial bracket: never ripped up
-  // to relieve congestion.
-  odb::PtrSet<odb::dbNet> partial_fixed_nets_;
   // Nets without guides (or with guides that miss a pin) that the partial
   // bracket routes in endIncremental().
   odb::PtrSet<odb::dbNet> partial_unrouted_nets_;
