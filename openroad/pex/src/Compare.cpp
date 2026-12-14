@@ -3,6 +3,9 @@
 
 #include "Compare.h"
 
+#include <algorithm>
+#include <cassert>
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <stdexcept>
@@ -44,6 +47,33 @@ Extracted extracted(odb::dbNet* net)
 }
 
 }  // namespace
+
+CompareScore score(const std::vector<NetComparison>& nets, const double floor)
+{
+  assert(!nets.empty());
+  CompareScore result;
+  std::vector<double> errors;
+  for (const NetComparison& c : nets) {
+    assert(c.fsv_total > 0);
+    const double off = std::abs(c.pex_total - c.fsv_total);
+    const double error = std::abs((c.pex_total - c.fsv_total) / c.fsv_total);
+    errors.push_back(error);
+    result.totals++;
+    result.totals_relative += error <= 0.05 ? 1 : 0;
+    result.totals_accurate += error <= 0.05 || off <= floor ? 1 : 0;
+    for (const NetComparison::Coupling& k : c.couplings) {
+      const double coupling_off = std::abs(k.pex - k.fsv);
+      const bool close = coupling_off <= 0.2 * k.fsv;
+      result.couplings++;
+      result.couplings_relative += close ? 1 : 0;
+      result.couplings_accurate += close || coupling_off <= floor ? 1 : 0;
+    }
+  }
+  std::ranges::sort(errors);
+  result.p90 = errors[std::max(
+      0, static_cast<int>(std::ceil(0.9 * errors.size())) - 1)];
+  return result;
+}
 
 std::vector<odb::dbNet*> sampleNets(odb::dbBlock* block, const int count)
 {

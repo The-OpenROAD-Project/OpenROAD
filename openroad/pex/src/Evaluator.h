@@ -20,6 +20,7 @@
 
 #include "Model.h"
 #include "Patterns.h"
+#include "Surroundings.h"
 #include "fsv/Geometry.h"
 #include "fsv/Stack.h"
 #include "odb/geom.h"
@@ -179,13 +180,6 @@ class LayerTables
   std::vector<const DiagonalTable*> diagonal_;
 };
 
-// A rectangle on a layer (an index of the evaluator's layers).
-struct ReachRect
-{
-  int layer;
-  odb::Rect rect;
-};
-
 class Evaluator
 {
  public:
@@ -208,18 +202,25 @@ class Evaluator
   // ignored.
   int radius(int layer) const { return radius_[layer]; }
 
-  // The rectangles within which a box can change the lookups of `box`, a
-  // box on a conductor layer, edges touching included. On its own layer,
-  // its lateral reach across it and its facing reach along it. On any
-  // other, the box itself, with the diagonal reach across it within the
-  // diagonal depth, and the box's line for the crossing reach past each
-  // end, where only the nearest box over the line counts. A square has
-  // these along both axes. A layer's rectangles may overlap; all lie
-  // within radius() of the box.
-  void reach(const EvalBox& box, std::vector<ReachRect>& rects) const;
+  // Appends to `out` the boxes that can change the estimate of box `box`,
+  // a box of `boxes` on a conductor layer, from the answers of `around`
+  // about them; ascending, each once, all within radius() of it.
+  // On its own layer: those touching it; those facing its ends; on each
+  // side the nearest neighbors (BesideQuery); and at each end of those
+  // that the estimate reads (one within the box's span, or the end on the
+  // side of a box's end of the nearest neighbor running past that), within
+  // the box's reach, those touching the neighbor there, facing the end,
+  // and nearest beyond it beside the end. On any other layer: those over
+  // the box, those beside it within the diagonal reach, and the nearest
+  // over its line past each end (PastQuery). A square has these along both
+  // axes.
+  void gather(const std::vector<EvalBox>& boxes,
+              int box,
+              Surroundings& around,
+              std::vector<int>& out) const;
 
-  // Gives, for box `box`, ascending indices of the boxes that overlap one
-  // of its reach() rectangles on their layer, each once; it may give more.
+  // Gives, for box `box`, ascending indices of at least the boxes that
+  // gather() gives, each once.
   using Candidates = std::function<void(int box, std::vector<int>& out)>;
 
   // Adds the contributions of the net whose boxes are `target` (indices
@@ -233,6 +234,29 @@ class Evaluator
                 EvalCounts* counts = nullptr) const;
 
  private:
+  // gather() on the box's own layer, for its estimate along `axis`.
+  void gatherOwnLayer(const std::vector<EvalBox>& boxes,
+                      const EvalBox& box,
+                      int axis,
+                      Surroundings& around,
+                      std::vector<int>& out) const;
+  // What the estimate of `box` reads around the low or high end along
+  // `axis` of `neighbor`, a box beside it on its `high` or low side across
+  // the axis: within `bound`, the box's reach on the layer.
+  void gatherNeighborEnd(const odb::Rect& neighbor,
+                         bool at_lo,
+                         const EvalBox& box,
+                         int axis,
+                         bool high,
+                         const odb::Rect& bound,
+                         Surroundings& around,
+                         std::vector<int>& out) const;
+  // gather() on the other layers, for the box's estimate along `axis`.
+  void gatherOtherLayers(const EvalBox& box,
+                         int axis,
+                         Surroundings& around,
+                         std::vector<int>& out) const;
+
   const fsv::Stack& stack_;
   const Model& model_;
   const EvaluatorOptions options_;

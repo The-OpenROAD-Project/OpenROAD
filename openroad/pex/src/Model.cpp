@@ -535,20 +535,16 @@ Segment segmentAt(const CrossingTable& t,
 // A per-column value over the two sides' spacings: each side half, from
 // its spacing's column, interpolated in the spacing's logarithm.
 template <class F>
-CrossingShare overSides(const CrossingTable& t,
-                        const double left,
-                        const double right,
-                        F&& column)
+CrossingShare overSides(const CrossingSides& sides, F&& column)
 {
-  auto side = [&](const double s) {
-    const Bracket b = bracketSpacing(t.spacings(), s);
+  auto side = [&](const Bracket& b) {
     const CrossingShare lo = column(b.lo);
     const CrossingShare hi = b.hi == b.lo ? lo : column(b.hi);
     return CrossingShare{(1 - b.t) * lo.total + b.t * hi.total,
                          (1 - b.t) * lo.cross + b.t * hi.cross};
   };
-  const CrossingShare l = side(left);
-  const CrossingShare r = left == right ? l : side(right);
+  const CrossingShare l = side(sides.left);
+  const CrossingShare r = sides.same ? l : side(sides.right);
   return {(l.total + r.total) / 2, (l.cross + r.cross) / 2};
 }
 
@@ -570,7 +566,32 @@ CrossingShare Model::crossingKept(const CrossingTable& t,
   if (d <= 0) {
     return {0, 0};
   }
-  return overSides(t, left, right, [&](const int c) { return t.kept(c, d); });
+  return crossingKept(t, d, crossingSides(t, left, right));
+}
+
+CrossingSides Model::crossingSides(const CrossingTable& table,
+                                   const double left,
+                                   const double right)
+{
+  const Bracket l = bracketSpacing(table.spacings(), left);
+  if (left == right) {
+    return {.left = l, .right = l, .same = true};
+  }
+  return {
+      .left = l,
+      .right = bracketSpacing(table.spacings(), right),
+      .same = false,
+  };
+}
+
+CrossingShare Model::crossingKept(const CrossingTable& table,
+                                  const double d,
+                                  const CrossingSides& sides)
+{
+  if (d <= 0) {
+    return {.total = 0, .cross = 0};
+  }
+  return overSides(sides, [&](const int c) { return table.kept(c, d); });
 }
 
 CrossingShare Model::crossing(const CrossingKey& key,
@@ -595,7 +616,7 @@ CrossingShare Model::crossingOneSided(const CrossingKey& key,
   if (d <= 0) {
     return {1, 1};
   }
-  return overSides(t, left, right, [&](const int c) {
+  return overSides(crossingSides(t, left, right), [&](const int c) {
     return CrossingShare{segmentAt(t, c, d, false).rate,
                          segmentAt(t, c, d, true).rate};
   });

@@ -112,6 +112,14 @@ struct CrossingShare
   double cross = 0;
 };
 
+// A wire's two neighbor spacings placed on a crossing table's columns.
+struct CrossingSides
+{
+  Bracket left;
+  Bracket right;
+  bool same;  // the spacings are equal, and so are the two places
+};
+
 // Crossings on `cover` over or under a wire on `layer`, with a plane on
 // `opposite`, a layer on the wire's other side (none when empty).
 struct CrossingKey
@@ -432,6 +440,14 @@ class Model
                                     double d,
                                     double left,
                                     double right);
+  // The neighbor spacings placed on `table`'s columns once, for its kept
+  // amounts at several distances.
+  static CrossingSides crossingSides(const CrossingTable& table,
+                                     double left,
+                                     double right);
+  static CrossingShare crossingKept(const CrossingTable& table,
+                                    double d,
+                                    const CrossingSides& sides);
   // The share over a gap between two crossings: 1 at a gap of 0, else the
   // kept amount over the gap, so it falls as 1 / gap past the last
   // tabulated gap.

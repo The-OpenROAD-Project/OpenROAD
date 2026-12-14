@@ -11,7 +11,6 @@
 #include <map>
 #include <ranges>
 #include <set>
-#include <span>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -24,6 +23,7 @@
 #include "Network.h"
 #include "Patterns.h"
 #include "Resistance.h"
+#include "Surroundings.h"
 #include "fsv/BlockShapes.h"
 #include "fsv/Geometry.h"
 #include "fsv/Stack.h"
@@ -240,82 +240,61 @@ std::vector<IndexBox> conductorBoxes(const BlockBoxes& boxes,
   return result;
 }
 
-// Sorts `ids`, each in [0, limit), ascending by radix, with `buffer` of
-// the same size as working space. Returns whether the result is in
-// `buffer` rather than in `ids`.
-bool sortIds(std::span<int> ids, std::span<int> buffer, const size_t limit)
-{
-  // Below this a comparison sort is as fast.
-  constexpr size_t kSmall = 256;
-  constexpr unsigned kBits = 11;
-  constexpr uint32_t kDigits = 1U << kBits;
-  if (ids.size() < kSmall) {
-    std::ranges::sort(ids);
-    return false;
-  }
-  std::array<uint32_t, kDigits> starts;
-  bool in_buffer = false;
-  for (unsigned shift = 0; shift < 32 && ((limit - 1) >> shift) != 0;
-       shift += kBits) {
-    const std::span<int> from = in_buffer ? buffer : ids;
-    const std::span<int> to = in_buffer ? ids : buffer;
-    auto digit = [&](const int id) {
-      return (static_cast<uint32_t>(id) >> shift) & (kDigits - 1);
-    };
-    starts.fill(0);
-    for (const int id : from) {
-      starts[digit(id)]++;
-    }
-    uint32_t sum = 0;
-    for (uint32_t& start : starts) {
-      sum += std::exchange(start, sum);
-    }
-    for (const int id : from) {
-      to[starts[digit(id)]++] = id;
-    }
-    in_buffer = !in_buffer;
-  }
-  return in_buffer;
-}
-
 }  // namespace
 
 // Vias add nothing to other nets and stay out of the index.
 BlockIndex::BlockIndex(const BlockBoxes& boxes,
                        const Evaluator& evaluator,
-                       const int threads)
+                       const int threads,
+                       const Index::Layout layout)
     : boxes_(boxes),
       evaluator_(evaluator),
-      index_(conductorBoxes(boxes, indexed_), evaluator.layerCount(), threads)
+      index_(conductorBoxes(boxes, indexed_),
+             evaluator.layerCount(),
+             threads,
+             layout)
 {
 }
 
 void BlockIndex::candidates(const int box,
-                            std::vector<ReachRect>& rects,
-                            std::vector<int>& ids,
+                            Reader& reader,
                             std::vector<int>& out) const
 {
-  evaluator_.reach(boxes_.boxes[box], rects);
-  ids.clear();
-  for (const ReachRect& r : rects) {
-    index_.query(r.layer, r.rect, ids);
+  evaluator_.gather(boxes_.boxes, box, reader, out);
+}
+
+void BlockIndex::Reader::overlapping(const int layer,
+                                     const odb::Rect& rect,
+                                     std::vector<int>& out)
+{
+  ids_.clear();
+  index_.index_.query(layer, rect, ids_);
+  give(out);
+}
+
+void BlockIndex::Reader::beside(const int layer,
+                                const BesideQuery& query,
+                                std::vector<int>& out)
+{
+  ids_.clear();
+  index_.index_.beside(layer, query, scratch_, ids_);
+  give(out);
+}
+
+void BlockIndex::Reader::past(const int layer,
+                              const PastQuery& query,
+                              std::vector<int>& out)
+{
+  ids_.clear();
+  index_.index_.past(layer, query, scratch_, ids_);
+  give(out);
+}
+
+void BlockIndex::Reader::give(std::vector<int>& out) const
+{
+  for (const int id : ids_) {
+    out.push_back(index_.indexed_[id]);
   }
-  // The tail of `out` is the sort's working space, then the result. A box
-  // in two of a layer's rectangles is given once.
-  const size_t base = out.size();
-  out.resize(base + ids.size());
-  const std::span<int> tail = std::span(out).subspan(base);
-  const bool in_tail = sortIds(ids, tail, indexed_.size());
-  size_t count = 0;
-  int last = -1;
-  for (size_t k = 0; k < ids.size(); k++) {
-    const int id = in_tail ? tail[k] : ids[k];
-    if (id != last) {
-      tail[count++] = indexed_[id];
-      last = id;
-    }
-  }
-  out.resize(base + count);
 }
 
 Extractor::Extractor(odb::dbBlock* block,
@@ -504,13 +483,12 @@ NetParasitics Extractor::evaluateNet(const NetIndex net,
   };
 
   std::vector<Contribution> parts;
-  std::vector<ReachRect> rects;
-  std::vector<int> ids;
+  BlockIndex::Reader reader(index);
   evaluator_.evaluate(
       boxes_.boxes,
       boxes_.netBoxes(net),
       [&](const int box, std::vector<int>& out) {
-        index.candidates(box, rects, ids, out);
+        index.candidates(box, reader, out);
       },
       parts);
 
