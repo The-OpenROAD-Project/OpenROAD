@@ -692,17 +692,6 @@ proc clear_bool_prop { name } {
   }
 }
 
-proc set_double_prop { value opt_name prop_name } {
-  sta::check_float $opt_name $value
-  set block [get_block]
-  set prop [odb::dbDoubleProperty_find $block $prop_name]
-  if { $prop eq "NULL" } {
-    odb::dbDoubleProperty_create $block $prop_name $value
-  } else {
-    $prop setValue $value
-  }
-}
-
 proc set_positive_int_prop { value opt_name prop_name } {
   sta::check_positive_integer $opt_name $value
   set block [get_block]
@@ -975,104 +964,68 @@ proc report_opt_config { args } {
 # Global sizing (Lagrangian-Relaxation) configuration. Knobs only affect the
 # `repair_timing -phases GLOBAL_SIZING` policy; values persist as dbProperties
 # on the block (gs_* names on disk).
+namespace eval rsz {
+# {option prop_name type allowed}
+variable global_sizing_props {
+    {-max_iterations        gs_max_iterations        int    {}}
+    {-timing_bias           gs_timing_bias           double {}}
+    {-power_objective       gs_power_objective       string {leakage total}}
+    {-size_registers        gs_size_registers        bool   {}}
+    {-include_clock_network gs_include_clock_network bool   {}}
+    {-max_wall_time         gs_max_wall_time         double {}}
+  }
+}
+
 sta::define_cmd_args "set_global_sizing_config" { \
-    [-presize_mode mode] \
-    [-include_clock_network bool] \
-    [-setup_slack_margin margin] \
     [-max_iterations iterations] \
-    [-beta value] \
-    [-mu_exponent value] \
-    [-lambda_floor value] \
     [-timing_bias value] \
-    [-budget_safety_factor value] }
+    [-power_objective objective] \
+    [-size_registers bool] \
+    [-include_clock_network bool] \
+    [-max_wall_time seconds] }
 
 proc set_global_sizing_config { args } {
   sta::parse_key_args "set_global_sizing_config" args \
-    keys {-presize_mode -include_clock_network -setup_slack_margin \
-            -max_iterations -beta -mu_exponent -lambda_floor -timing_bias \
-            -budget_safety_factor} flags {}
+    keys {-max_iterations -timing_bias -power_objective \
+          -size_registers -include_clock_network -max_wall_time} \
+    flags {}
+  sta::check_argc_eq0 "set_global_sizing_config" $args
 
-  if { [info exists keys(-presize_mode)] } {
-    rsz::set_string_prop $keys(-presize_mode) "-presize_mode" \
-      "gs_presize_mode" {disabled min_size_max_vt max_size_min_vt}
-  }
-  if { [info exists keys(-include_clock_network)] } {
-    rsz::set_boolean_prop $keys(-include_clock_network) \
-      "-include_clock_network" "gs_include_clock_network"
-  }
-  if { [info exists keys(-setup_slack_margin)] } {
-    rsz::set_double_prop $keys(-setup_slack_margin) \
-      "-setup_slack_margin" "gs_setup_slack_margin"
-  }
-  if { [info exists keys(-max_iterations)] } {
-    rsz::set_positive_int_prop $keys(-max_iterations) \
-      "-max_iterations" "gs_max_iterations"
-  }
-  if { [info exists keys(-beta)] } {
-    rsz::set_positive_double_prop $keys(-beta) "-beta" "gs_beta"
-  }
-  if { [info exists keys(-mu_exponent)] } {
-    rsz::set_positive_double_prop $keys(-mu_exponent) \
-      "-mu_exponent" "gs_mu_exponent"
-  }
-  if { [info exists keys(-lambda_floor)] } {
-    rsz::set_positive_double_prop $keys(-lambda_floor) \
-      "-lambda_floor" "gs_lambda_floor"
-  }
-  if { [info exists keys(-timing_bias)] } {
-    rsz::set_positive_double_prop $keys(-timing_bias) \
-      "-timing_bias" "gs_timing_bias"
-  }
-  if { [info exists keys(-budget_safety_factor)] } {
-    rsz::set_positive_double_prop $keys(-budget_safety_factor) \
-      "-budget_safety_factor" "gs_budget_safety_factor"
+  foreach entry $rsz::global_sizing_props {
+    lassign $entry opt prop type allowed
+    if { ![info exists keys($opt)] } {
+      continue
+    }
+    switch $type {
+      int { rsz::set_positive_int_prop $keys($opt) $opt $prop }
+      double { rsz::set_positive_double_prop $keys($opt) $opt $prop }
+      bool { rsz::set_boolean_prop $keys($opt) $opt $prop }
+      string { rsz::set_string_prop $keys($opt) $opt $prop $allowed }
+    }
   }
 }
 
 sta::define_cmd_args "reset_global_sizing_config" { \
-    [-presize_mode] \
-    [-include_clock_network] \
-    [-setup_slack_margin] \
     [-max_iterations] \
-    [-beta] \
-    [-mu_exponent] \
-    [-lambda_floor] \
     [-timing_bias] \
-    [-budget_safety_factor] }
+    [-power_objective] \
+    [-size_registers] \
+    [-include_clock_network] \
+    [-max_wall_time] }
 
 proc reset_global_sizing_config { args } {
   sta::parse_key_args "reset_global_sizing_config" args \
-    keys {} flags {-presize_mode -include_clock_network -setup_slack_margin \
-                     -max_iterations -beta -mu_exponent -lambda_floor \
-                     -timing_bias -budget_safety_factor}
+    keys {} \
+    flags {-max_iterations -timing_bias -power_objective \
+           -size_registers -include_clock_network -max_wall_time}
+  sta::check_argc_eq0 "reset_global_sizing_config" $args
   set reset_all [expr { [array size flags] == 0 }]
 
-  if { $reset_all || [info exists flags(-presize_mode)] } {
-    rsz::clear_string_prop "gs_presize_mode"
-  }
-  if { $reset_all || [info exists flags(-include_clock_network)] } {
-    rsz::clear_bool_prop "gs_include_clock_network"
-  }
-  if { $reset_all || [info exists flags(-setup_slack_margin)] } {
-    rsz::clear_double_prop "gs_setup_slack_margin"
-  }
-  if { $reset_all || [info exists flags(-max_iterations)] } {
-    rsz::clear_int_prop "gs_max_iterations"
-  }
-  if { $reset_all || [info exists flags(-beta)] } {
-    rsz::clear_double_prop "gs_beta"
-  }
-  if { $reset_all || [info exists flags(-mu_exponent)] } {
-    rsz::clear_double_prop "gs_mu_exponent"
-  }
-  if { $reset_all || [info exists flags(-lambda_floor)] } {
-    rsz::clear_double_prop "gs_lambda_floor"
-  }
-  if { $reset_all || [info exists flags(-timing_bias)] } {
-    rsz::clear_double_prop "gs_timing_bias"
-  }
-  if { $reset_all || [info exists flags(-budget_safety_factor)] } {
-    rsz::clear_double_prop "gs_budget_safety_factor"
+  foreach entry $rsz::global_sizing_props {
+    lassign $entry opt prop type _
+    if { $reset_all || [info exists flags($opt)] } {
+      rsz::clear_${type}_prop $prop
+    }
   }
 }
 
@@ -1080,75 +1033,28 @@ sta::define_cmd_args "report_global_sizing_config" {}
 
 proc report_global_sizing_config { args } {
   sta::parse_key_args "report_global_sizing_config" args keys {} flags {}
+  sta::check_argc_eq0 "report_global_sizing_config" $args
   set block [rsz::get_block]
 
-  set presize_mode_value "undefined"
-  set prop [odb::dbStringProperty_find $block "gs_presize_mode"]
-  if { $prop ne "NULL" && $prop ne "" } {
-    set presize_mode_value [$prop getValue]
+  utl::report "*******************************************"
+  utl::report "Global sizing config:"
+  foreach entry $rsz::global_sizing_props {
+    lassign $entry opt prop type _
+    set finder [dict get {
+      int    odb::dbIntProperty_find
+      double odb::dbDoubleProperty_find
+      string odb::dbStringProperty_find
+      bool   odb::dbBoolProperty_find
+    } $type]
+    set value "undefined"
+    set p [$finder $block $prop]
+    if { $p ne "NULL" && $p ne "" } {
+      set v [$p getValue]
+      set value [expr { $type eq "bool" ? ($v ? "true" : "false") : $v }]
+    }
+    utl::report [format "%-24s%s" "${opt}:" $value]
   }
-
-  set include_clock_network_value "undefined"
-  set prop [odb::dbBoolProperty_find $block "gs_include_clock_network"]
-  if { $prop ne "NULL" && $prop ne "" } {
-    set v [$prop getValue]
-    set include_clock_network_value [expr { $v ? "true" : "false" }]
-  }
-
-  set setup_slack_margin_value "undefined"
-  set prop [odb::dbDoubleProperty_find $block "gs_setup_slack_margin"]
-  if { $prop ne "NULL" && $prop ne "" } {
-    set setup_slack_margin_value [$prop getValue]
-  }
-
-  set max_iterations_value "undefined"
-  set prop [odb::dbIntProperty_find $block "gs_max_iterations"]
-  if { $prop ne "NULL" && $prop ne "" } {
-    set max_iterations_value [$prop getValue]
-  }
-
-  set beta_value "undefined"
-  set prop [odb::dbDoubleProperty_find $block "gs_beta"]
-  if { $prop ne "NULL" && $prop ne "" } {
-    set beta_value [$prop getValue]
-  }
-
-  set mu_exponent_value "undefined"
-  set prop [odb::dbDoubleProperty_find $block "gs_mu_exponent"]
-  if { $prop ne "NULL" && $prop ne "" } {
-    set mu_exponent_value [$prop getValue]
-  }
-
-  set lambda_floor_value "undefined"
-  set prop [odb::dbDoubleProperty_find $block "gs_lambda_floor"]
-  if { $prop ne "NULL" && $prop ne "" } {
-    set lambda_floor_value [$prop getValue]
-  }
-
-  set timing_bias_value "undefined"
-  set prop [odb::dbDoubleProperty_find $block "gs_timing_bias"]
-  if { $prop ne "NULL" && $prop ne "" } {
-    set timing_bias_value [$prop getValue]
-  }
-
-  set budget_safety_factor_value "undefined"
-  set prop [odb::dbDoubleProperty_find $block "gs_budget_safety_factor"]
-  if { $prop ne "NULL" && $prop ne "" } {
-    set budget_safety_factor_value [$prop getValue]
-  }
-
-  puts "*******************************************"
-  puts "Global sizing config:"
-  puts "-presize_mode:           $presize_mode_value"
-  puts "-include_clock_network:  $include_clock_network_value"
-  puts "-setup_slack_margin:     $setup_slack_margin_value"
-  puts "-max_iterations:         $max_iterations_value"
-  puts "-beta:                   $beta_value"
-  puts "-mu_exponent:            $mu_exponent_value"
-  puts "-lambda_floor:           $lambda_floor_value"
-  puts "-timing_bias:            $timing_bias_value"
-  puts "-budget_safety_factor:   $budget_safety_factor_value"
-  puts "*******************************************"
+  utl::report "*******************************************"
 }
 
 sta::define_cmd_args "report_equiv_cells" { -match_cell_footprint -all -vt }

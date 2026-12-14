@@ -1,0 +1,61 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0128] Design: gcd
+[INFO ODB-0130]     Created 54 pins.
+[INFO ODB-0131]     Created 571 components and 2554 component-terminals.
+[INFO ODB-0132]     Created 5 special nets and 1142 connections.
+[INFO ODB-0133]     Created 528 nets and 1412 connections.
+=== leakage objective ===
+*******************************************
+Global sizing config:
+-max_iterations:        undefined
+-timing_bias:           undefined
+-power_objective:       leakage
+-size_registers:        undefined
+-include_clock_network: undefined
+-max_wall_time:         undefined
+*******************************************
+[INFO RSZ-0418] GLOBAL_SIZING config: max_iter=20 timing_bias=1 power_objective=leakage size_registers=false clock_net=false max_wall_time=2.59e+05s.
+[INFO RSZ-0450] GLOBAL_SIZING: timing phase ended after 5 iteration(s) (TNS improvement stalled); switching to power recovery [tns=-9.31728e-09 wns=-3.17438e-10 leakage=1.81302e-05 T=3e-10].
+[INFO RSZ-0451] GLOBAL_SIZING: stopped after 9 iteration(s) (5 timing + 4 power) in power phase (power improvement stalled) [tns=-9.31728e-09 wns=-3.17438e-10 leakage=1.81159e-05 T=3e-10].
+[INFO RSZ-0400] GLOBAL_SIZING: 169 cells replaced in 9 iterations (169 replacements attempted: 123 upsize, 46 downsize).
+[INFO RSZ-0409] GLOBAL_SIZING QoR: WNS -0.362 -> -0.317 (0.044); TNS -10.7 -> -9.3 (1.4); leakage 1.55e-05 -> 1.81e-05W (+16.51%); area 7e-10 -> 7.35e-10m^2 (+4.98%).
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+    final |       0 |       0 |        0 |      0 |     0 |    +5.2% |   -0.317 |       -9.3 |     35 | _877_/D
+------------------------------------------------------------------------------------------------------------------------------
+[WARNING RSZ-0062] Unable to repair all setup violations.
+=== total objective (default) ===
+*******************************************
+Global sizing config:
+-max_iterations:        undefined
+-timing_bias:           undefined
+-power_objective:       undefined
+-size_registers:        undefined
+-include_clock_network: undefined
+-max_wall_time:         undefined
+*******************************************
+[INFO RSZ-0418] GLOBAL_SIZING config: max_iter=20 timing_bias=1 power_objective=total size_registers=false clock_net=false max_wall_time=2.59e+05s.
+[INFO RSZ-0450] GLOBAL_SIZING: timing phase ended after 5 iteration(s) (TNS improvement stalled); switching to power recovery [tns=-9.31533e-09 wns=-3.17438e-10 leakage=1.82185e-05 total_power=0.00232442 T=3e-10].
+[INFO RSZ-0451] GLOBAL_SIZING: stopped after 9 iteration(s) (5 timing + 4 power) in power phase (power improvement stalled) [tns=-9.31533e-09 wns=-3.17438e-10 leakage=1.82041e-05 total_power=0.00232216 T=3e-10].
+[INFO RSZ-0400] GLOBAL_SIZING: 170 cells replaced in 9 iterations (170 replacements attempted: 124 upsize, 46 downsize).
+[INFO RSZ-0409] GLOBAL_SIZING QoR: WNS -0.362 -> -0.317 (0.044); TNS -10.7 -> -9.3 (1.4); leakage 1.55e-05 -> 1.82e-05W (+17.08%); area 7e-10 -> 7.36e-10m^2 (+5.13%).
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+    final |       0 |       0 |        0 |      0 |     0 |    +5.4% |   -0.317 |       -9.3 |     35 | _877_/D
+------------------------------------------------------------------------------------------------------------------------------
+[WARNING RSZ-0062] Unable to repair all setup violations.
+3 instance(s) differ from the leakage objective's result.
+=== an unknown objective is rejected ===
+[ERROR RSZ-0417] -power_objective argument 'dynamic' is not one of: leakage, total
+=== reset clears -power_objective ===
+*******************************************
+Global sizing config:
+-max_iterations:        undefined
+-timing_bias:           undefined
+-power_objective:       undefined
+-size_registers:        undefined
+-include_clock_network: undefined
+-max_wall_time:         undefined
+*******************************************

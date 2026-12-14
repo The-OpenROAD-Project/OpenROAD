@@ -1,0 +1,32 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0128] Design: cap_recheck
+[INFO ODB-0130]     Created 1 pins.
+[INFO ODB-0131]     Created 13 components and 66 component-terminals.
+[INFO ODB-0133]     Created 8 nets and 26 connections.
+=== before: 1.88 fF of headroom on the driver's net ===
+max capacitance
+
+Pin                                    Limit     Cap   Slack
+------------------------------------------------------------
+src/Q                                  60.73   58.85    1.88 (MET)
+
+[INFO RSZ-0418] GLOBAL_SIZING config: max_iter=20 timing_bias=1 power_objective=total size_registers=false clock_net=false max_wall_time=2.59e+05s.
+[INFO RSZ-0450] GLOBAL_SIZING: timing phase ended after 4 iteration(s) (TNS improvement stalled); switching to power recovery [tns=-1.08822e-09 wns=-1.9985e-10 leakage=7.25661e-07 total_power=7.25661e-07 T=2e-10].
+[INFO RSZ-0451] GLOBAL_SIZING: stopped after 6 iteration(s) (4 timing + 2 power) in power phase (TNS degraded past the end of the timing phase) [tns=-1.17577e-09 wns=-1.95962e-10 leakage=6.82416e-07 total_power=6.82416e-07 T=2e-10].
+[INFO RSZ-0400] GLOBAL_SIZING: 4 cells replaced in 6 iterations (8 replacements attempted: 6 upsize, 2 downsize).
+[INFO RSZ-0443] GLOBAL_SIZING: reverted 4 move(s) to preserve max-capacitance limits.
+[INFO RSZ-0409] GLOBAL_SIZING QoR: WNS -0.196 -> -0.196 (0.000); TNS -1.2 -> -1.2 (0.0); leakage 6.82e-07 -> 6.82e-07W (+0.00%); area 3.64e-11 -> 3.64e-11m^2 (+0.00%).
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+    final |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.196 |       -1.2 |      6 | e0/D
+------------------------------------------------------------------------------------------------------------------------------
+[WARNING RSZ-0062] Unable to repair all setup violations.
+=== after: the kept moves fit under the limit ===
+max capacitance
+
+Pin                                    Limit     Cap   Slack
+------------------------------------------------------------
+src/Q                                  60.73   58.85    1.88 (MET)
+
+worst slack max -0.196

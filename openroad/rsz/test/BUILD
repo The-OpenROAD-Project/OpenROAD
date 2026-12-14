@@ -364,7 +364,11 @@ TESTS = [
     "repair_setup_vt_swap_unset_dont_use_no_pruning",
     "global_sizing",
     "global_sizing_threads",
-    "global_sizing_presize",
+    "global_sizing_cap_recheck",
+    "global_sizing_dont_touch",
+    "global_sizing_closable",
+    "global_sizing_registers",
+    "global_sizing_power_objective",
     "repair_timing_crpr",
     "inferred_clock_gator_time_borrow",
     "inferred_clock_gator_time_borrow_covered",
@@ -478,6 +482,8 @@ test_suite(
     name = "cpp_tests",
     tests = [
         ":TestBufRem1",
+        ":TestGlobalSizing",
+        ":TestGlobalSizingSta",
         ":TestPlacementDensityGrid",
         ":TestResizer",
         ":TestSkewBudget",
@@ -864,6 +870,40 @@ cc_test(
         "//openroad/odb/src/defin",
         "//openroad/rsz",
         "//openroad/sta:opensta_lib",
+        "//openroad/tst:integrated_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestGlobalSizing",
+    srcs = ["cpp/TestGlobalSizing.cc"],
+    deps = [
+        "//openroad/rsz:rsz_impl",
+        "//openroad/sta:opensta_lib",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestGlobalSizingSta",
+    srcs = ["cpp/TestGlobalSizingSta.cc"],
+    data = [
+        "asap7/asap7_tech_1x_201209.lef",
+        "asap7/asap7sc7p5t_28_R_1x_220121a.lef",
+        "asap7/asap7sc7p5t_AO_RVT_FF_nldm_211120.lib.gz",
+        "cpp/TestObjectivePower.v",
+    ],
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/odb/src/db",
+        "//openroad/rsz:rsz_impl",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst",
         "//openroad/tst:integrated_fixture",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
