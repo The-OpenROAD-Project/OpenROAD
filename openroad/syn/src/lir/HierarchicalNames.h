@@ -2,14 +2,16 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 // Hierarchical naming utilities for L-IR paths, bus subscripts, and inferred
-// register instance names (matching OpenSTA's default '/' separator and '\'
-// escape).
+// register instance names.
 //
-// Path segments are joined by kHierSeparator ('/'). Within each local
-// identifier, '/', '\', '[', and ']' are escaped with kNameEscape ('\') so
-// literal brackets stay distinct from unescaped trailing bus subscripts
-// (e.g. "u0/q[3]"). Importers escape local identifiers once; hierarchy
-// flattening joins escaped paths with '/'.
+// Uses OpenSTA/ODB's internal namespace (matching sta::verilogToSta() and
+// odb::dbBlock::getBaseName()), not raw Verilog/SPEF/SDF syntax. Path segments
+// are joined by kHierSeparator ('/'). Within each local identifier, '/', '\',
+// '[', and ']' are escaped with kNameEscape ('\') so literal brackets stay
+// distinct from unescaped trailing bus subscripts (e.g. "u0/q[3]"). Importers
+// strip input syntax delimiters (e.g. Verilog's leading '\' and trailing space)
+// and escape each logical identifier once; hierarchy flattening joins escaped
+// paths with '/'; external writers convert to target syntax on output.
 
 #pragma once
 
