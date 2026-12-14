@@ -46,6 +46,7 @@ bool _dbMasterEdgeType::operator<(const _dbMasterEdgeType& rhs) const
 
 _dbMasterEdgeType::_dbMasterEdgeType(_dbDatabase* db)
 {
+  edge_dir_ = 0;
   cell_row_ = -1;
   half_row_ = -1;
   range_begin_ = -1;

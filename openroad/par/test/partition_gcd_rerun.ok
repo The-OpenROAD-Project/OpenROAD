@@ -1,0 +1,71 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[WARNING STA-0441] set_input_delay relative to a clock defined on the same port/pin not allowed.
+[WARNING IFP-0028] Core area lower left (10.000, 10.000) snapped to (10.070, 11.200).
+[INFO IFP-0001] Added 56 rows of 420 site FreePDK45_38x28_10R_NP_162NW_34O.
+[INFO IFP-0100] Die BBox:  (  0.000  0.000 ) ( 100.000 100.000 ) um
+[INFO IFP-0101] Core BBox: ( 10.070 11.200 ) ( 89.870 89.600 ) um
+[INFO IFP-0102] Core area:                         6256.320 um^2
+[INFO IFP-0103] Total instances area:               552.216 um^2
+[INFO IFP-0104] Effective utilization:                0.088
+[INFO IFP-0105] Number of instances:                    415
+Found 0 macro blocks.
+Using 2 tracks default min distance between IO pins.
+[INFO PPL-0001] Number of available slots 1212
+[INFO PPL-0002] Number of I/O             54
+[INFO PPL-0003] Number of I/O w/sink      54
+[INFO PPL-0004] Number of I/O w/o sink    0
+[INFO PPL-0005] Slots per section         200
+[INFO PPL-0008] Successfully assigned pins to sections.
+[INFO PPL-0012] I/O nets HPWL: 2977.02 um.
+[INFO PAR-0004] Partitioning netlist.
+Netlist Partitioning Parameters
+	Number of partitions = 2
+	UBfactor = 1
+	Seed = 1
+	Vertex dimensions = 1
+	Hyperedge dimensions = 1
+	Placement dimensions = 0
+	Timing aware flag = true
+	Guardband flag = false
+	Global net threshold = 1000
+	Top 1000 critical timing paths are extracted.
+	Fence aware flag = false
+[INFO PAR-0005] Reading netlist.
+[INFO PAR-0037] Extracting timing paths.
+[INFO PAR-0018] Read netlist has 469 vertices, 451 hyperedges and 52 timing paths.
+Display Timing Path Cuts Statistics
+	Total number of timing paths = 52
+	Total number of timing-critical paths = 1
+	Total number of timing-noncritical paths = 51
+	The worst number of cuts on timing-critical paths = 1
+	The average number of cuts on timing-critical paths = 1.00
+	Total number of timing-noncritical to timing critical paths = 31
+	The worst number of cuts on timing-non2critical paths = 2
+	The average number of cuts on timing-non2critical paths = 1.29
+[INFO PAR-0004] Partitioning netlist.
+Netlist Partitioning Parameters
+	Number of partitions = 2
+	UBfactor = 1
+	Seed = 1
+	Vertex dimensions = 1
+	Hyperedge dimensions = 1
+	Placement dimensions = 0
+	Timing aware flag = true
+	Guardband flag = false
+	Global net threshold = 1000
+	Top 1000 critical timing paths are extracted.
+	Fence aware flag = true
+	fence_lx = -10, fence_ly = -10, fence_ux = 10, fence_uy = 10
+[INFO PAR-0005] Reading netlist.
+[INFO PAR-0037] Extracting timing paths.
+[INFO PAR-0018] Read netlist has 415 vertices, 414 hyperedges and 52 timing paths.
+Display Timing Path Cuts Statistics
+	Total number of timing paths = 52
+	Total number of timing-critical paths = 1
+	Total number of timing-noncritical paths = 51
+	The worst number of cuts on timing-critical paths = 1
+	The average number of cuts on timing-critical paths = 1.00
+	Total number of timing-noncritical to timing critical paths = 39
+	The worst number of cuts on timing-non2critical paths = 2
+	The average number of cuts on timing-non2critical paths = 1.44
+No differences found.

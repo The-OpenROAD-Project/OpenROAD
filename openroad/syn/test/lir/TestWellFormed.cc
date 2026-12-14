@@ -60,7 +60,6 @@ using ::syn::lir::RegInit;
 using ::syn::lir::regPinBit;
 using ::syn::lir::RegPinMask;
 using ::syn::lir::RegPinType;
-using ::syn::lir::Signedness;
 using ::syn::lir::SourceLoc;
 using ::syn::lir::TableMode;
 
@@ -86,7 +85,8 @@ TEST_F(WellFormedTest, AcceptsEveryOpWhenWellFormed)
   const ObjId hi = b.add(Op::kSlice, 4, {a}, 4);
   b.addPo(pn(design_), b.add(Op::kConcat, 8, {hi, lo}));
   b.addPo(pn(design_), b.add(Op::kReplicate, 12, {lo}, 3));
-  b.addPo(pn(design_), b.add(Op::kCast, 16, {a}, 0, Signedness::kSigned));
+  b.addPo(pn(design_), b.add(Op::kSext, 16, {a}));
+  b.addPo(pn(design_), b.add(Op::kZext, 16, {a}));
   b.addPo(pn(design_), b.add(Op::kMux, 8, {s, a, c}));
   b.addPo(pn(design_),
           b.add(Op::kPmux, 8, {sel2, b.add(Op::kConcat, 16, {a, c}), a}));
@@ -95,12 +95,15 @@ TEST_F(WellFormedTest, AcceptsEveryOpWhenWellFormed)
   b.addPo(pn(design_), b.add(Op::kDemux, 32, {sel2, a}));
   b.addPo(pn(design_), b.add(Op::kAnd, 8, {a, c, a}));
   b.addPo(pn(design_), b.add(Op::kAdd, 8, {a, b.addConst(8, 1)}));
-  b.addPo(pn(design_), b.add(Op::kMul, 16, {a, lo}));
+  b.addPo(pn(design_), b.add(Op::kUmul, 16, {a, lo}));
+  b.addPo(pn(design_), b.add(Op::kSmul, 16, {a, lo}));
   // Pow keeps native operand widths, each may differ from the result's.
-  b.addPo(pn(design_), b.add(Op::kPow, 6, {a, sel2}, 0, Signedness::kSigned));
-  b.addPo(pn(design_), b.add(Op::kPow, 1, {lo, a}));
-  b.addPo(pn(design_), b.add(Op::kLt, 1, {a, c}, 0, Signedness::kSigned));
-  b.addPo(pn(design_), b.add(Op::kShr, 8, {a, sel2}));
+  b.addPo(pn(design_), b.add(Op::kSpow, 6, {a, sel2}));
+  b.addPo(pn(design_), b.add(Op::kUpow, 1, {lo, a}));
+  b.addPo(pn(design_), b.add(Op::kUlt, 1, {a, c}));
+  b.addPo(pn(design_), b.add(Op::kSlt, 1, {a, c}));
+  b.addPo(pn(design_), b.add(Op::kLshr, 8, {a, sel2}));
+  b.addPo(pn(design_), b.add(Op::kAshr, 8, {a, sel2}));
   b.addPo(pn(design_), b.add(Op::kReduceXor, 1, {a}));
   const ObjId s0 = b.add(Op::kSlice, 1, {a}, 0);
   b.addPo(pn(design_), b.add(Op::kLut, 1, {s0, s}, and2_table.rawIndex()));
@@ -223,20 +226,30 @@ TEST_F(WellFormedTest, ReportsWidthErrors)
       },
       {
           .build
-          = [](ModuleBuilder& b, ObjId a, ObjId) { b.add(Op::kPow, 8, {a}); },
-          .message = "(pow): has 1 fanins, expected 2",
+          = [](ModuleBuilder& b, ObjId a, ObjId) { b.add(Op::kUpow, 8, {a}); },
+          .message = "(upow): has 1 fanins, expected 2",
       },
       {
           .build = [](ModuleBuilder& b,
                       ObjId a,
-                      ObjId s) { b.add(Op::kPow, 8, {a, s, s}); },
-          .message = "(pow): has 3 fanins, expected 2",
+                      ObjId s) { b.add(Op::kSpow, 8, {a, s, s}); },
+          .message = "(spow): has 3 fanins, expected 2",
       },
       {
           .build = [](ModuleBuilder& b,
                       ObjId a,
-                      ObjId s) { b.add(Op::kPow, 0, {a, s}); },
-          .message = "(pow): width 0",
+                      ObjId s) { b.add(Op::kUpow, 0, {a, s}); },
+          .message = "(upow): width 0",
+      },
+      {
+          .build
+          = [](ModuleBuilder& b, ObjId a, ObjId) { b.add(Op::kZext, 8, {a}); },
+          .message = "extension width 8 must be greater than fanin width 8",
+      },
+      {
+          .build
+          = [](ModuleBuilder& b, ObjId a, ObjId) { b.add(Op::kSext, 4, {a}); },
+          .message = "extension width 4 must be greater than fanin width 8",
       },
   };
   for (const Case& c : cases) {

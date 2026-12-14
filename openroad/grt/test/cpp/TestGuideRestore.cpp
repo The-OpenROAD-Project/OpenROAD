@@ -40,11 +40,39 @@ std::multiset<Via> getVias(const GRoute& route)
   return vias;
 }
 
+// x0, y0, layer0, x1, y1, layer1, with (x0, y0, layer0) the lower end.
+using Segment = std::tuple<int, int, int, int, int, int>;
+
+// The segments of a route, endpoints and order normalized, so two routes
+// compare equal only if they are split into the same segments.
+std::vector<Segment> getSegments(const GRoute& route)
+{
+  std::vector<Segment> segments;
+  segments.reserve(route.size());
+  for (const GSegment& segment : route) {
+    Segment a{segment.init_x,
+              segment.init_y,
+              segment.init_layer,
+              segment.final_x,
+              segment.final_y,
+              segment.final_layer};
+    Segment b{segment.final_x,
+              segment.final_y,
+              segment.final_layer,
+              segment.init_x,
+              segment.init_y,
+              segment.init_layer};
+    segments.push_back(std::min(a, b));
+  }
+  std::ranges::sort(segments);
+  return segments;
+}
+
 // x, y, layer, is horizontal
 using WireEdge = std::tuple<int, int, int, bool>;
 
 // The wires of a route as unit GCell edges, so two routes compare equal however
-// their segments are split; a route restored from guides is split per guide.
+// their segments are split.
 std::set<WireEdge> getWireEdges(const GRoute& route,
                                 const int gcell_width,
                                 const int gcell_height)
@@ -149,6 +177,47 @@ TEST_P(GuideRestoreTest, EcoUndoPreservesVias)
     const auto restored = restored_routes.find(net);
     ASSERT_NE(restored, restored_routes.end());
     EXPECT_EQ(getVias(restored->second), getVias(route));
+    // Restored routes are merged like any other, not left a segment per
+    // GCell: the parasitics estimate depends on how a route is split.
+    EXPECT_EQ(getSegments(restored->second), getSegments(route));
+  }
+}
+
+// A net restored from its guides by an ECO undo gets the route a fresh load
+// of the same guides gives, segment for segment.
+TEST_P(GuideRestoreTest, EcoUndoMatchesFreshLoad)
+{
+  ASSERT_FALSE(router_.getRoutes().empty());
+
+  odb::PtrMap<odb::dbNet, std::vector<Segment>> restored_segments;
+  {
+    // Move the instances so their nets are rerouted, then undo the move.
+    IncrementalGRoute incremental(&router_, block_);
+    odb::dbDatabase::beginEco(block_);
+    const odb::Rect die = block_->getDieArea();
+    for (odb::dbInst* inst : block_->getInsts()) {
+      if (inst->getPlacementStatus() == odb::dbPlacementStatus::PLACED) {
+        inst->setLocation(die.xCenter(), die.yCenter());
+      }
+    }
+    ASSERT_FALSE(incremental.updateRoutes().empty());
+    odb::dbDatabase::undoEco(block_);
+    const odb::PtrSet<odb::dbNet> restored_nets = router_.getDirtyNets();
+    ASSERT_FALSE(restored_nets.empty());
+    incremental.updateRoutes();
+    for (odb::dbNet* net : restored_nets) {
+      restored_segments[net] = getSegments(router_.getRoutes().at(net));
+    }
+  }
+
+  router_.clear();
+  router_.loadGuidesFromDB();
+  const NetRouteMap& loaded_routes = router_.getRoutes();
+  for (const auto& [net, segments] : restored_segments) {
+    SCOPED_TRACE(net->getName());
+    const auto loaded = loaded_routes.find(net);
+    ASSERT_NE(loaded, loaded_routes.end());
+    EXPECT_EQ(segments, getSegments(loaded->second));
   }
 }
 
@@ -193,8 +262,10 @@ TEST_F(CongestionRecoveryUndoTest, EcoUndoRestoresRecoveryReroutes)
   };
 
   odb::PtrMap<odb::dbNet, std::set<WireEdge>> original_edges;
+  odb::PtrMap<odb::dbNet, std::vector<Segment>> original_segments;
   for (const auto& [net, route] : router_.getRoutes()) {
     original_edges[net] = wire_edges(net);
+    original_segments[net] = getSegments(route);
   }
 
   IncrementalGRoute incremental(&router_, block_);
@@ -226,8 +297,9 @@ TEST_F(CongestionRecoveryUndoTest, EcoUndoRestoresRecoveryReroutes)
   incremental.updateRoutes();
 
   std::vector<std::string> off_original_route;
-  for (const auto& [net, edges] : original_edges) {
-    if (!router_.getRoutes().contains(net) || wire_edges(net) != edges) {
+  for (const auto& [net, segments] : original_segments) {
+    if (!router_.getRoutes().contains(net)
+        || getSegments(router_.getRoutes().at(net)) != segments) {
       off_original_route.push_back(net->getName());
     }
   }

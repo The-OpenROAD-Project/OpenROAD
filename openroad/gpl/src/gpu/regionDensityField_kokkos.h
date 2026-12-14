@@ -21,14 +21,13 @@ namespace gpl {
 // Per-region FFT field Views (size = binCntX × binCntY, row-major
 // [x * binCntY + y]). One instance per placement region (per NesterovBase),
 // so concurrent regions in the Nesterov loop never clobber each other's bin
-// buffers. The solver's axis convention differs from gpl's — the gather
-// kernel applies the axis swap + 0.5× scale inline.
+// buffers. The gather kernel applies the solver's 0.5× field scale inline.
 struct KokkosRegionDensityField
 {
   Kokkos::View<float*> d_bin_density;  // FFT input (scatter result)
   Kokkos::View<float*> d_bin_phi;      // FFT output (electrostatic potential)
-  Kokkos::View<float*> d_bin_elec_x;   // FFT output (solver X = gpl Y)
-  Kokkos::View<float*> d_bin_elec_y;   // FFT output (solver Y = gpl X)
+  Kokkos::View<float*> d_bin_elec_x;   // FFT output (X field)
+  Kokkos::View<float*> d_bin_elec_y;   // FFT output (Y field)
   Kokkos::View<float*>::HostMirror h_bin_density;
   Kokkos::View<float*>::HostMirror h_bin_phi;
   Kokkos::View<float*>::HostMirror h_bin_elec_x;

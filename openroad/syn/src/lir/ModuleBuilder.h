@@ -54,9 +54,7 @@ class ModuleBuilder
   // Ports.
   // Adds a module input at the next port index. Port names must be valid and
   // unique among all ports; finish() fails otherwise.
-  ObjId addPi(NameId name,
-              int width,
-              Signedness signedness = Signedness::kUnsigned);
+  ObjId addPi(NameId name, int width);
   // Adds a module output driven by `driver`, at the next port index. In a
   // rebuild, an invalid `name` keeps the source port's name.
   ObjId addPo(NameId name, ObjId driver);
@@ -64,16 +62,11 @@ class ModuleBuilder
   // Objects: gates, constants, registers and loop pairs.
   // Adds any object except ports, constants, register and loop halves, and
   // memory ops, which have their own methods (or none yet).
-  ObjId add(Op op,
-            int width,
-            std::span<const ObjId> fanins,
-            uint32_t data = 0,
-            Signedness signedness = Signedness::kUnsigned);
+  ObjId add(Op op, int width, std::span<const ObjId> fanins, uint32_t data = 0);
   ObjId add(Op op,
             int width,
             std::initializer_list<ObjId> fanins,
-            uint32_t data = 0,
-            Signedness signedness = Signedness::kUnsigned);
+            uint32_t data = 0);
   // Inline only: `width` must be at most kMaxInlineConstWidth. Bits above the
   // width are ignored.
   ObjId addConst(int width, uint32_t bits, uint32_t x_mask = 0);
@@ -90,15 +83,13 @@ class ModuleBuilder
   // right away, then the input once its pin drivers exist. `pins` are the
   // present pin types, in RegPinType order. An invalid `reg_class` fails
   // (FailedPrecondition).
-  ObjId addRegisterOut(int width,
-                       RegClassId reg_class,
-                       Signedness signedness = Signedness::kUnsigned);
+  ObjId addRegisterOut(int width, RegClassId reg_class);
   void setRegisterClass(ObjId reg_out, RegClassId reg_class);
   ObjId addRegisterIn(ObjId reg_out, std::span<const ObjId> pins);
   ObjId addRegisterIn(ObjId reg_out, std::initializer_list<ObjId> pins);
   // A loop pair (a wire cut to break a combinational cycle) is added the same
   // way. `driver` must have the loop output's width.
-  ObjId addLoopOut(int width, Signedness signedness = Signedness::kUnsigned);
+  ObjId addLoopOut(int width);
   ObjId addLoopIn(ObjId loop_out, ObjId driver);
 
   // Placeholders.
@@ -122,9 +113,13 @@ class ModuleBuilder
   // Names an object or a placeholder; on a port this renames it. A
   // placeholder's name goes to its driver unless the driver already has one.
   void setName(ObjId id, NameId name);
-  // Adds `attrs` to an object or a placeholder. A placeholder's attributes
-  // are added to its driver's.
+  // Adds `attrs` to an object, or to the net of a placeholder (placed as
+  // addNetAttributes() does).
   void addObjAttributes(ObjId id, ObjAttributes attrs);
+  // Returns the object that carries `attrs` for the net `driver` drives:
+  // `driver`, or a new kBuf of it if `driver` is another net (a placeholder)
+  // or attributesSurviveLowering() is false for it.
+  ObjId addNetAttributes(ObjId driver, ObjAttributes attrs);
   // Sets the source location of an object or a placeholder. A placeholder's
   // location goes to its driver unless the driver already has one.
   void setObjSourceLoc(ObjId id, SourceLoc loc);
@@ -183,16 +178,20 @@ class ModuleBuilder
   static_assert(sizeof(Piece) == 3 * sizeof(ObjIndex),
                 "Piece must stay 12 bytes (24 with 64-bit object ids)");
 
-  ObjId append(Op op,
-               int width,
-               std::span<const ObjId> fanins,
-               ObjIndex data,
-               bool is_signed);
+  ObjId append(Op op, int width, std::span<const ObjId> fanins, ObjIndex data);
   bool checkFanins(std::span<const ObjId> fanins);
   bool isKnown(ObjId id) const;
   ObjIndex placeholderIndex(ObjId id) const;
-  // Turns pieces and undriven bits into drivers; false on error.
-  bool assemblePlaceholders();
+  // Turns pieces and undriven bits into drivers, applying `placeholder_attrs`
+  // (indexed by placeholder, or empty) to any kUndriven objects created;
+  // false on error.
+  bool assemblePlaceholders(std::span<const ObjAttributes> placeholder_attrs);
+  // Places each placeholder's attributes, as addNetAttributes() does, on
+  // its whole driver or on each of its pieces' drivers, and returns the
+  // merged attributes by placeholder (empty if none) for
+  // assemblePlaceholders(). Runs before the pieces are assembled and the
+  // chains resolved, which then see the kBufs.
+  std::vector<ObjAttributes> applyPlaceholderAttributes();
   // Cuts each back edge `u -> w` of a DFS over fanins with a loop pair: `u`
   // reads the LoopOut and the LoopIn reads `w`.
   void cutCombinationalLoops();
@@ -242,11 +241,9 @@ class ModuleBuilder
 inline ObjId ModuleBuilder::add(Op op,
                                 int width,
                                 std::initializer_list<ObjId> fanins,
-                                uint32_t data,
-                                Signedness signedness)
+                                uint32_t data)
 {
-  return add(
-      op, width, std::span(fanins.begin(), fanins.size()), data, signedness);
+  return add(op, width, std::span(fanins.begin(), fanins.size()), data);
 }
 
 inline ObjId ModuleBuilder::addRegisterIn(ObjId reg_out,

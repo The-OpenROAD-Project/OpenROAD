@@ -128,6 +128,14 @@ class SequentialTimingEstimator
   // never has.
   Result estimate(const sta::LibertyCell* candidate_cell) const;
 
+  // Score a candidate swap against a setup floor (for power recovery).  Every
+  // prepared timing point (input setup check or launched path) must stay at or
+  // above min(setup_floor, baseline); unlike estimate(), unconstrained-output
+  // and direct self-feedback flip-flops are allowed without a timed launch on
+  // the target pin.
+  Result estimateWithSetupFloor(const sta::LibertyCell* candidate_cell,
+                                float setup_floor) const;
+
   // A cell with an ff group or a statetable, a register output and no latch,
   // clock-gate or transparent output, decided from its timing arcs so that a
   // statetable register counts; latches, clock gates and clocked macros are
@@ -157,6 +165,9 @@ class SequentialTimingEstimator
   // Retains the immutable context while worker threads score candidates.
   explicit SequentialTimingEstimator(
       std::shared_ptr<const PreparedFlipFlopTiming> prepared_timing);
+  // Shared implementation of estimate() and estimateWithSetupFloor().
+  Result estimateImpl(const sta::LibertyCell* candidate_cell,
+                      std::optional<float> setup_floor) const;
   // The index of candidate_cell among the prepared candidates, or null with
   // reject set.
   std::optional<size_t> candidateIndex(const sta::LibertyCell* candidate_cell,

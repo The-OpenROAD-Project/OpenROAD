@@ -6,6 +6,8 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_python//python:defs.bzl", "py_binary")
 load("//bazel:tcl_encode_or.bzl", "tcl_encode")
 load("//bazel:tcl_wrap_cc.bzl", "tcl_wrap_cc")
+load("//bazel/gpu:copts.bzl", "CUDA_COPTS")
+load("//bazel/gpu:defs.bzl", "GPU_ONLY")
 load("//test:regression.bzl", "messages_txt")
 
 package(
@@ -48,6 +50,103 @@ cc_library(
         "@spdlog",
         "@tcl_lang//:tcl",
     ],
+)
+
+cc_library(
+    name = "nldm_graph_builder",
+    srcs = [
+        "src/levelized_timer/NldmGraphBuilder.cc",
+    ],
+    hdrs = [
+        "src/levelized_timer/NldmTemplateTable.hh",
+    ],
+    includes = [
+        "src/levelized_timer",
+    ],
+    visibility = ["//openroad/dbSta:__subpackages__"],
+    deps = [
+        ":dbSta",
+        "//openroad/sta:opensta_lib",
+    ],
+)
+
+cc_library(
+    name = "levelized_nldm_timer_cpu",
+    srcs = [
+        "src/levelized_timer/KokkosNldmKernels.hh",
+        "src/levelized_timer/LevelizedNldmTimer.cc",
+    ],
+    hdrs = [
+        "include/db_sta/LevelizedNldmTimer.hh",
+    ],
+    copts = [
+        "-fopenmp",
+    ],
+    # Kokkos headers have no Bazel module maps.
+    features = [
+        "-layering_check",
+        "-parse_headers",
+    ],
+    includes = [
+        "include",
+        "src/levelized_timer",
+    ],
+    tags = ["manual"],
+    target_compatible_with = select({
+        "//:gpu_cuda": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    visibility = ["//openroad/dbSta:__subpackages__"],
+    deps = [
+        ":nldm_graph_builder",
+        "//openroad/sta:opensta_lib",
+        "@kokkos",
+        "@openmp",
+    ],
+)
+
+cc_library(
+    name = "levelized_nldm_timer_gpu",
+    srcs = [
+        "src/levelized_timer/KokkosNldmKernels.hh",
+        "src/levelized_timer/LevelizedNldmTimer.cc",
+    ],
+    hdrs = [
+        "include/db_sta/LevelizedNldmTimer.hh",
+    ],
+    additional_compiler_inputs = [
+        "//bazel/gpu:cuda_placement_new.h",
+        "@cuda_local//:compiler_inputs",
+    ],
+    copts = CUDA_COPTS,
+    # Kokkos/CUDA headers have no module maps, and clang's CUDA mode does
+    # not support header parsing/modules.
+    features = [
+        "-layering_check",
+        "-parse_headers",
+    ],
+    includes = [
+        "include",
+        "src/levelized_timer",
+    ],
+    local_defines = ["ENABLE_GPU"],
+    tags = ["manual"],
+    target_compatible_with = GPU_ONLY,
+    visibility = ["//openroad/dbSta:__subpackages__"],
+    deps = [
+        ":nldm_graph_builder",
+        "//openroad/sta:opensta_lib",
+        "@kokkos",
+        "@openmp",
+    ],
+)
+
+alias(
+    name = "levelized_nldm_timer",
+    actual = select({
+        "//:gpu_cuda": ":levelized_nldm_timer_gpu",
+        "//conditions:default": ":levelized_nldm_timer_cpu",
+    }),
 )
 
 cc_library(

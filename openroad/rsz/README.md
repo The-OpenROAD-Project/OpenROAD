@@ -219,7 +219,9 @@ endpoints are repaired to reduced the total negative slack.
 repair_timing 
     [-setup]
     [-hold]
+    [-repair_power]
     [-recover_power percent_of_paths_with_slack]
+    [-vt_budget {lib_cells percent ...}]
     [-setup_margin setup_margin]
     [-hold_margin hold_margin]
     [-slack_margin slack_margin]
@@ -257,7 +259,9 @@ repair_timing
 | ----- | ----- |
 | `-setup` | Repair setup timing. |
 | `-hold` | Repair hold timing. |
+| `-repair_power` | Run batched VT-only power recovery (same engine as `repair_power`). Cannot be combined with `-recover_power`. |
 | `-recover_power` | Set the percentage of paths to recover power for. The default value is `0`, and the allowed values are floats `(0, 100]`. |
+| `-vt_budget` | With `-repair_power`, pairs of library cells and the most percent of the logic cells their instances may be. |
 | `-setup_margin` | Add additional setup slack margin. |
 | `-hold_margin` | Add additional hold slack margin. |
 | `-libraries` | Deprecated. The passed value is ignored. |
@@ -385,6 +389,48 @@ then works on the worst endpoints one batch at a time. The policy differs from
 | hold | Hold fixing |
 | rebuffer | Buffering for setup fixing |
 | split | Split off non-critical loads behind a buffer to reduce load |
+
+### Repair Power
+
+The `repair_power` command (also available as `repair_timing -repair_power`)
+swaps cells (combinational and sequential) to a
+higher-VT variant of the same footprint where setup and hold slack allow,
+ranking swaps by total power saved at STA activities per unit of setup slack
+spent. Unlike `repair_timing -recover_power`, it performs batched VT-only swaps
+without resizing or buffering and supports explicit VT cell-share budgets via
+`-vt_budget`. A batch is kept only while setup and hold worst slack stay above
+their margin (or no worse than at the start when already violating) and total
+negative slack stays within 1% of the start. Swaps whose estimate
+creates or worsens a max slew or capacitance violation are skipped.
+
+With `-vt_budget`, the command first brings each budget's share of the logic
+cells down to its limit, taking the swaps that spend the least setup slack
+first. It keeps the setup contract while it can; then it allows endpoints to
+fall to the setup worst slack (spending the full room of each swap), and while
+that stalls it lowers the floor by a growing share of the clock period. The
+power swaps that follow preserve every budget. Instances that cannot change VT,
+such as clock cells, raise a budget's limit to their count.
+
+```tcl
+repair_power
+    [-setup_margin setup_margin]
+    [-hold_margin hold_margin]
+    [-vt_budget {lib_cells percent ...}]
+    [-verbose]
+```
+
+For example, `-vt_budget {*_SL 5 {*_SL *_L} 20}` keeps the `*_SL` cells at
+most 5% of the logic cells, and the `*_SL` and `*_L` cells together at most
+20%.
+
+#### Options
+
+| Switch Name | Description |
+| ----- | ----- |
+| `-setup_margin` | Setup slack the moves leave untouched. The default is 0. |
+| `-hold_margin` | Hold slack the moves leave untouched. The default is 0. |
+| `-vt_budget` | Pairs of library cells, as names, patterns or `get_lib_cells` objects, and the most percent of the logic cells their instances may be. Budgets may share cells. |
+| `-verbose` | Print one row per batch. |
 
 ### Repair Clock Nets
 
