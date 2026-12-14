@@ -128,11 +128,16 @@ void TritonRoute::rerouteIncremental(const int num_threads)
   ParamStruct params = *detailed_route_params_;
   params.num_threads = num_threads;
   setParams(params);
-  // detailed_route turns distributed mode off when it returns, but keeps
-  // the worker settings, so only the mode is restored here.
-  setDistributed(detailed_route_distributed_);
+  // Distributed routing cannot run twice in one session: the first run
+  // joins the job pool, and the workers refuse a second copy of the
+  // design. So the rerun is always local.
+  if (detailed_route_distributed_) {
+    logger_->warn(DRT,
+                  624,
+                  "Rerunning detailed routing locally. Distributed "
+                  "routing cannot run twice in one session.");
+  }
   main();
-  setDistributed(false);
 }
 
 void TritonRoute::detailedRoute(const ParamStruct& params)

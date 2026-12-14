@@ -206,6 +206,7 @@ iterations stop early when one inserts no diodes. Detailed routing
 reruns with the options of the last `detailed_route` call and the
 current thread count. As when that command runs again, an option it left
 unset keeps its current value, which `pin_access` may have set since.
+The rerun is local, even after `detailed_route -distributed`.
 
 When `detailed_route` has not run in the current session, or with
 `-skip_detailed_route`, detailed routing is not rerun: the repaired nets
