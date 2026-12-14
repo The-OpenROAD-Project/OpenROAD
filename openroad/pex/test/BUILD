@@ -105,6 +105,16 @@ cc_test(
 )
 
 cc_test(
+    name = "TestCompare",
+    srcs = ["cpp/TestCompare.cpp"],
+    deps = [
+        "//openroad/pex:compare",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestNetwork",
     srcs = ["cpp/TestNetwork.cpp"],
     data = [
