@@ -760,9 +760,11 @@ TEST_F(CheckPlacementTest, DiamondSearchOutOfFenceRespectsMaxDisp)
   EXPECT_EQ(finder.diamondSearch(node, GridX{30}, GridY{0}).pixel, nullptr);
   EXPECT_EQ(finder.diamondSearch(node, GridX{20}, GridY{2}).pixel, nullptr);
 
-  for (const GridPt center : {GridPt{GridX{18}, GridY{0}},
-                              GridPt{GridX{19}, GridY{0}},
-                              GridPt{GridX{20}, GridY{1}}}) {
+  for (const GridPt center : {
+           GridPt{GridX{18}, GridY{0}},
+           GridPt{GridX{19}, GridY{0}},
+           GridPt{GridX{20}, GridY{1}},
+       }) {
     const PixelPt pt = finder.diamondSearch(node, center.x, center.y);
     ASSERT_NE(pt.pixel, nullptr);
     EXPECT_EQ(pt.x, GridX{20});
@@ -783,7 +785,7 @@ TEST_F(CheckPlacementTest, DiamondSearchOrderingAndTieBreaking)
   Node* node = dp_.network_->getNode(cell);
   ASSERT_NE(node, nullptr);
 
-  auto block_all = [&]() {
+  auto block_all = [&] {
     for (GridY y{0}; y < dp_.grid_->getRowCount(); ++y) {
       for (GridX x{0}; x < dp_.grid_->getRowSiteCount(); ++x) {
         if (Pixel* p = dp_.grid_->gridPixel(x, y)) {
