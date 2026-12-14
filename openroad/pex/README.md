@@ -368,7 +368,7 @@ experiment group below):
 | --- | --- | --- |
 | totals within 5% | 80.5% | 88.5% |
 | total error, median | +2.1% | +1.6% |
-| total error, 90th percentile | 6.8% | 5.1% |
+| total error, 90th percentile | 6.7% | 5.1% |
 | signal couplings above 5%, within 20% | 92% | 93% |
 
 The instance pins are context here as in extraction (see
@@ -387,20 +387,21 @@ Extraction itself, checked with `compare_pex_fsv -sample 200 -halo 10
 
 | extraction, 200 nets | gcd | aes |
 | --- | --- | --- |
-| totals within 5% | 88.0% | 91.0% |
+| totals within 5% | 88.0% | 90.5% |
 | total error, median | +2.1% | +1.6% |
-| total error, 90th percentile | 5.2% | 4.8% |
+| total error, 90th percentile | 5.2% | 4.9% |
 | signal couplings above 5%, within 20% | 93% | 93% |
-| extraction, 1 thread | 5.3 s | 338 s |
-| extraction, 16 threads | 0.39 s | 23 s |
+| extraction, 1 thread | 1.0 s | 63 s |
+| extraction, 16 threads | 0.12 s | 5.3 s |
 
 These are the same measures, but taken from the extracted block rather
 than from each net's 10 µm window: crossings and neighbors are not cut
 off at the window's edge, and couplings are averaged between the two
 nets and grounded below the thresholds. rcx takes about 2 s for aes on
-one thread, so extraction must become far faster; most of its time is
-in the crossing lookups, through string-keyed tables and logarithms per
-piece.
+one thread, so extraction must become far faster. A wire gathers the
+boxes over it and beside it, and those over its line for the crossing
+reach past each end, about 540 on aes; that takes a sixth of the time,
+and the rest goes to the pieces' covers and table lookups.
 
 Resistance agrees with rcx on gcd: over the 485 nets above 1 Ω, pex's
 total resistance per net is 0.995 of rcx's at the median (0.989 to

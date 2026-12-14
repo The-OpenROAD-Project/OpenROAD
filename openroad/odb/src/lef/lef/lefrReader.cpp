@@ -33,6 +33,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <type_traits>
 
 #include "lefiDebug.hpp"
 #include "lefiKRDefs.hpp"
@@ -303,206 +304,111 @@ int lefrRead(FILE* f, const char* fName, lefiUserData uData)
   return status;
 }
 
+namespace {
+
+template <typename Arg>
+int lefrUnusedCallbackAdapter(const lefrCallbackType_e type,
+                              const Arg arg,
+                              lefiUserData user_data)
+{
+  if (lefCallbacks == nullptr || lefCallbacks->UnusedCbk == nullptr) {
+    return 0;
+  }
+  void* data = nullptr;
+  if constexpr (std::is_pointer_v<Arg>) {
+    data = const_cast<void*>(static_cast<const void*>(arg));
+  }
+  return lefCallbacks->UnusedCbk(type, data, user_data);
+}
+
+template <typename Arg>
+void setUnusedCallback(int (*&slot)(lefrCallbackType_e, Arg, lefiUserData),
+                       lefrVoidCbkFnType func)
+{
+  if (func == nullptr && slot == &lefrUnusedCallbackAdapter<Arg>) {
+    slot = nullptr;
+  } else if (func != nullptr && slot == nullptr) {
+    slot = &lefrUnusedCallbackAdapter<Arg>;
+  }
+}
+
+}  // namespace
+
 void lefrSetUnusedCallbacks(lefrVoidCbkFnType func)
 {
   // Set all of the callbacks that have not been set yet to
   // the given function.
   LEF_INIT;
 
-  if (lefCallbacks->ArrayBeginCbk == nullptr) {
-    lefCallbacks->ArrayBeginCbk = (lefrStringCbkFnType) func;
-  }
-  if (lefCallbacks->ArrayCbk == nullptr) {
-    lefCallbacks->ArrayCbk = (lefrArrayCbkFnType) func;
-  }
-  if (lefCallbacks->ArrayEndCbk == nullptr) {
-    lefCallbacks->ArrayEndCbk = (lefrStringCbkFnType) func;
-  }
-  if (lefCallbacks->DividerCharCbk == nullptr) {
-    lefCallbacks->DividerCharCbk = (lefrStringCbkFnType) func;
-  }
-  if (lefCallbacks->BusBitCharsCbk == nullptr) {
-    lefCallbacks->BusBitCharsCbk = (lefrStringCbkFnType) func;
-  }
-  if (lefCallbacks->CaseSensitiveCbk == nullptr) {
-    lefCallbacks->CaseSensitiveCbk = (lefrIntegerCbkFnType) func;
-  }
-  if (lefCallbacks->NoWireExtensionCbk == nullptr) {
-    lefCallbacks->NoWireExtensionCbk = (lefrStringCbkFnType) func;
-  }
-  if (lefCallbacks->CorrectionTableCbk == nullptr) {
-    lefCallbacks->CorrectionTableCbk = (lefrCorrectionTableCbkFnType) func;
-  }
-  if (lefCallbacks->DielectricCbk == nullptr) {
-    lefCallbacks->DielectricCbk = (lefrDoubleCbkFnType) func;
-  }
-  if (lefCallbacks->EdgeRateScaleFactorCbk == nullptr) {
-    lefCallbacks->EdgeRateScaleFactorCbk = (lefrDoubleCbkFnType) func;
-  }
-  if (lefCallbacks->EdgeRateThreshold1Cbk == nullptr) {
-    lefCallbacks->EdgeRateThreshold1Cbk = (lefrDoubleCbkFnType) func;
-  }
-  if (lefCallbacks->EdgeRateThreshold2Cbk == nullptr) {
-    lefCallbacks->EdgeRateThreshold2Cbk = (lefrDoubleCbkFnType) func;
-  }
-  if (lefCallbacks->IRDropBeginCbk == nullptr) {
-    lefCallbacks->IRDropBeginCbk = func;
-  }
-  if (lefCallbacks->IRDropCbk == nullptr) {
-    lefCallbacks->IRDropCbk = (lefrIRDropCbkFnType) func;
-  }
-  if (lefCallbacks->IRDropEndCbk == nullptr) {
-    lefCallbacks->IRDropEndCbk = func;
-  }
-  if (lefCallbacks->LayerCbk == nullptr) {
-    lefCallbacks->LayerCbk = (lefrLayerCbkFnType) func;
-  }
-  if (lefCallbacks->LibraryEndCbk == nullptr) {
-    lefCallbacks->LibraryEndCbk = func;
-  }
-  if (lefCallbacks->MacroBeginCbk == nullptr) {
-    lefCallbacks->MacroBeginCbk = (lefrStringCbkFnType) func;
-  }
-  if (lefCallbacks->MacroCbk == nullptr) {
-    lefCallbacks->MacroCbk = (lefrMacroCbkFnType) func;
-  }
-  if (lefCallbacks->MacroClassTypeCbk == nullptr) {
-    lefCallbacks->MacroClassTypeCbk = (lefrStringCbkFnType) func;
-  }
-  if (lefCallbacks->MacroOriginCbk == nullptr) {
-    lefCallbacks->MacroOriginCbk = (lefrMacroNumCbkFnType) func;
-  }
-  if (lefCallbacks->MacroSiteCbk == nullptr) {
-    lefCallbacks->MacroSiteCbk = (lefrMacroSiteCbkFnType) func;
-  }
-  if (lefCallbacks->MacroForeignCbk == nullptr) {
-    lefCallbacks->MacroForeignCbk = (lefrMacroForeignCbkFnType) func;
-  }
-  if (lefCallbacks->MacroSizeCbk == nullptr) {
-    lefCallbacks->MacroSizeCbk = (lefrMacroNumCbkFnType) func;
-  }
-  if (lefCallbacks->MacroFixedMaskCbk == nullptr) {
-    lefCallbacks->MacroFixedMaskCbk = (lefrIntegerCbkFnType) func;
-  }
-  if (lefCallbacks->TimingCbk == nullptr) {
-    lefCallbacks->TimingCbk = (lefrTimingCbkFnType) func;
-  }
-  if (lefCallbacks->MinFeatureCbk == nullptr) {
-    lefCallbacks->MinFeatureCbk = (lefrMinFeatureCbkFnType) func;
-  }
-  if (lefCallbacks->NoiseMarginCbk == nullptr) {
-    lefCallbacks->NoiseMarginCbk = (lefrNoiseMarginCbkFnType) func;
-  }
-  if (lefCallbacks->NoiseTableCbk == nullptr) {
-    lefCallbacks->NoiseTableCbk = (lefrNoiseTableCbkFnType) func;
-  }
-  if (lefCallbacks->NonDefaultCbk == nullptr) {
-    lefCallbacks->NonDefaultCbk = (lefrNonDefaultCbkFnType) func;
-  }
-  if (lefCallbacks->ObstructionCbk == nullptr) {
-    lefCallbacks->ObstructionCbk = (lefrObstructionCbkFnType) func;
-  }
-  if (lefCallbacks->PinCbk == nullptr) {
-    lefCallbacks->PinCbk = (lefrPinCbkFnType) func;
-  }
-  if (lefCallbacks->PropBeginCbk == nullptr) {
-    lefCallbacks->PropBeginCbk = func;
-  }
-  if (lefCallbacks->PropCbk == nullptr) {
-    lefCallbacks->PropCbk = (lefrPropCbkFnType) func;
-  }
-  if (lefCallbacks->PropEndCbk == nullptr) {
-    lefCallbacks->PropEndCbk = func;
-  }
-  if (lefCallbacks->SiteCbk == nullptr) {
-    lefCallbacks->SiteCbk = (lefrSiteCbkFnType) func;
-  }
-  if (lefCallbacks->SpacingBeginCbk == nullptr) {
-    lefCallbacks->SpacingBeginCbk = func;
-  }
-  if (lefCallbacks->SpacingCbk == nullptr) {
-    lefCallbacks->SpacingCbk = (lefrSpacingCbkFnType) func;
-  }
-  if (lefCallbacks->SpacingEndCbk == nullptr) {
-    lefCallbacks->SpacingEndCbk = func;
-  }
-  if (lefCallbacks->UnitsCbk == nullptr) {
-    lefCallbacks->UnitsCbk = (lefrUnitsCbkFnType) func;
-  }
-  if ((lefCallbacks->VersionCbk == nullptr)
-      && (lefCallbacks->VersionStrCbk == nullptr)) {
+  lefCallbacks->UnusedCbk = func;
+
+  setUnusedCallback(lefCallbacks->ArrayBeginCbk, func);
+  setUnusedCallback(lefCallbacks->ArrayCbk, func);
+  setUnusedCallback(lefCallbacks->ArrayEndCbk, func);
+  setUnusedCallback(lefCallbacks->DividerCharCbk, func);
+  setUnusedCallback(lefCallbacks->BusBitCharsCbk, func);
+  setUnusedCallback(lefCallbacks->CaseSensitiveCbk, func);
+  setUnusedCallback(lefCallbacks->NoWireExtensionCbk, func);
+  setUnusedCallback(lefCallbacks->CorrectionTableCbk, func);
+  setUnusedCallback(lefCallbacks->DielectricCbk, func);
+  setUnusedCallback(lefCallbacks->EdgeRateScaleFactorCbk, func);
+  setUnusedCallback(lefCallbacks->EdgeRateThreshold1Cbk, func);
+  setUnusedCallback(lefCallbacks->EdgeRateThreshold2Cbk, func);
+  setUnusedCallback(lefCallbacks->IRDropBeginCbk, func);
+  setUnusedCallback(lefCallbacks->IRDropCbk, func);
+  setUnusedCallback(lefCallbacks->IRDropEndCbk, func);
+  setUnusedCallback(lefCallbacks->LayerCbk, func);
+  setUnusedCallback(lefCallbacks->LibraryEndCbk, func);
+  setUnusedCallback(lefCallbacks->MacroBeginCbk, func);
+  setUnusedCallback(lefCallbacks->MacroCbk, func);
+  setUnusedCallback(lefCallbacks->MacroClassTypeCbk, func);
+  setUnusedCallback(lefCallbacks->MacroOriginCbk, func);
+  setUnusedCallback(lefCallbacks->MacroSiteCbk, func);
+  setUnusedCallback(lefCallbacks->MacroForeignCbk, func);
+  setUnusedCallback(lefCallbacks->MacroSizeCbk, func);
+  setUnusedCallback(lefCallbacks->MacroFixedMaskCbk, func);
+  setUnusedCallback(lefCallbacks->TimingCbk, func);
+  setUnusedCallback(lefCallbacks->MinFeatureCbk, func);
+  setUnusedCallback(lefCallbacks->NoiseMarginCbk, func);
+  setUnusedCallback(lefCallbacks->NoiseTableCbk, func);
+  setUnusedCallback(lefCallbacks->NonDefaultCbk, func);
+  setUnusedCallback(lefCallbacks->ObstructionCbk, func);
+  setUnusedCallback(lefCallbacks->PinCbk, func);
+  setUnusedCallback(lefCallbacks->PropBeginCbk, func);
+  setUnusedCallback(lefCallbacks->PropCbk, func);
+  setUnusedCallback(lefCallbacks->PropEndCbk, func);
+  setUnusedCallback(lefCallbacks->SiteCbk, func);
+  setUnusedCallback(lefCallbacks->SpacingBeginCbk, func);
+  setUnusedCallback(lefCallbacks->SpacingCbk, func);
+  setUnusedCallback(lefCallbacks->SpacingEndCbk, func);
+  setUnusedCallback(lefCallbacks->UnitsCbk, func);
+  if (func == nullptr) {
+    setUnusedCallback(lefCallbacks->VersionCbk, nullptr);
+    setUnusedCallback(lefCallbacks->VersionStrCbk, nullptr);
+  } else if (lefCallbacks->VersionCbk == nullptr
+             && lefCallbacks->VersionStrCbk == nullptr) {
     // both version callbacks weren't set, if either one is set, it is ok
-    lefCallbacks->VersionCbk = (lefrDoubleCbkFnType) func;
-    lefCallbacks->VersionStrCbk = (lefrStringCbkFnType) func;
+    setUnusedCallback(lefCallbacks->VersionCbk, func);
+    setUnusedCallback(lefCallbacks->VersionStrCbk, func);
   }
-  if (lefCallbacks->ViaCbk == nullptr) {
-    lefCallbacks->ViaCbk = (lefrViaCbkFnType) func;
-  }
-  if (lefCallbacks->ViaRuleCbk == nullptr) {
-    lefCallbacks->ViaRuleCbk = (lefrViaRuleCbkFnType) func;
-  }
-  if (lefCallbacks->InputAntennaCbk == nullptr) {
-    lefCallbacks->InputAntennaCbk = (lefrDoubleCbkFnType) func;
-  }
-  if (lefCallbacks->OutputAntennaCbk == nullptr) {
-    lefCallbacks->OutputAntennaCbk = (lefrDoubleCbkFnType) func;
-  }
-  if (lefCallbacks->InoutAntennaCbk == nullptr) {
-    lefCallbacks->InoutAntennaCbk = (lefrDoubleCbkFnType) func;
-  }
+  setUnusedCallback(lefCallbacks->ViaCbk, func);
+  setUnusedCallback(lefCallbacks->ViaRuleCbk, func);
+  setUnusedCallback(lefCallbacks->InputAntennaCbk, func);
+  setUnusedCallback(lefCallbacks->OutputAntennaCbk, func);
+  setUnusedCallback(lefCallbacks->InoutAntennaCbk, func);
 
   // NEW CALLBACK - Add a line here for each new callback routine
-  if (lefCallbacks->AntennaInputCbk == nullptr) {
-    lefCallbacks->AntennaInputCbk = (lefrDoubleCbkFnType) func;
-  }
-  if (lefCallbacks->AntennaInoutCbk == nullptr) {
-    lefCallbacks->AntennaInoutCbk = (lefrDoubleCbkFnType) func;
-  }
-  if (lefCallbacks->AntennaOutputCbk == nullptr) {
-    lefCallbacks->AntennaOutputCbk = (lefrDoubleCbkFnType) func;
-  }
-  if (lefCallbacks->ManufacturingCbk == nullptr) {
-    lefCallbacks->ManufacturingCbk = (lefrDoubleCbkFnType) func;
-  }
-  if (lefCallbacks->UseMinSpacingCbk == nullptr) {
-    lefCallbacks->UseMinSpacingCbk = (lefrUseMinSpacingCbkFnType) func;
-  }
-  if (lefCallbacks->ClearanceMeasureCbk == nullptr) {
-    lefCallbacks->ClearanceMeasureCbk = (lefrStringCbkFnType) func;
-  }
-  if (lefCallbacks->MacroClassTypeCbk == nullptr) {
-    lefCallbacks->MacroClassTypeCbk = (lefrStringCbkFnType) func;
-  }
-  if (lefCallbacks->MacroOriginCbk == nullptr) {
-    lefCallbacks->MacroOriginCbk = (lefrMacroNumCbkFnType) func;
-  }
-  if (lefCallbacks->MacroSiteCbk == nullptr) {
-    lefCallbacks->MacroSiteCbk = (lefrMacroSiteCbkFnType) func;
-  }
-  if (lefCallbacks->MacroForeignCbk == nullptr) {
-    lefCallbacks->MacroForeignCbk = (lefrMacroForeignCbkFnType) func;
-  }
-  if (lefCallbacks->MacroSizeCbk == nullptr) {
-    lefCallbacks->MacroSizeCbk = (lefrMacroNumCbkFnType) func;
-  }
-  if (lefCallbacks->MacroFixedMaskCbk == nullptr) {
-    lefCallbacks->MacroFixedMaskCbk = (lefrIntegerCbkFnType) func;
-  }
-  if (lefCallbacks->MacroEndCbk == nullptr) {
-    lefCallbacks->MacroEndCbk = (lefrStringCbkFnType) func;
-  }
-  if (lefCallbacks->MaxStackViaCbk == nullptr) {
-    lefCallbacks->MaxStackViaCbk = (lefrMaxStackViaCbkFnType) func;
-  }
-  if (lefCallbacks->ExtensionCbk == nullptr) {
-    lefCallbacks->ExtensionCbk = (lefrStringCbkFnType) func;
-  }
-  if (lefCallbacks->DensityCbk == nullptr) {
-    lefCallbacks->DensityCbk = (lefrDensityCbkFnType) func;
-  }
-  if (lefCallbacks->FixedMaskCbk == nullptr) {
-    lefCallbacks->FixedMaskCbk = (lefrIntegerCbkFnType) func;
-  }
+  setUnusedCallback(lefCallbacks->AntennaInputCbk, func);
+  setUnusedCallback(lefCallbacks->AntennaInoutCbk, func);
+  setUnusedCallback(lefCallbacks->AntennaOutputCbk, func);
+  setUnusedCallback(lefCallbacks->ManufacturingCbk, func);
+  setUnusedCallback(lefCallbacks->UseMinSpacingCbk, func);
+  setUnusedCallback(lefCallbacks->ClearanceMeasureCbk, func);
+  setUnusedCallback(lefCallbacks->MacroEndCbk, func);
+  setUnusedCallback(lefCallbacks->MaxStackViaCbk, func);
+  setUnusedCallback(lefCallbacks->ExtensionCbk, func);
+  setUnusedCallback(lefCallbacks->DensityCbk, func);
+  setUnusedCallback(lefCallbacks->FixedMaskCbk, func);
 }
 
 // These count up the number of times an unset callback is called...

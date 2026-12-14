@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -520,6 +521,55 @@ TEST(Evaluator, NeighborEndsBesideAnother)
       1e-4);
 }
 
+// A piece's covers take the neighbors as extended. The wire's first
+// nanometer has b beside it and, once c's end is extended along the wire
+// that runs on past its own end, c on the other side; the crossing ahead
+// reaches it less between two neighbors. The order of the boxes, which is
+// the order the ends are extended in, changes nothing.
+TEST(Evaluator, CoversFollowExtendedNeighbors)
+{
+  const fsv::Stack stack = twoLayers();
+  Model model = constantModel();
+  // Between neighbors at 0.3 the crossing keeps a quarter of its share.
+  model.addCrossing({.layer = "m1", .cover = "m2", .opposite = ""},
+                    CrossingTable({1, 3},
+                                  {
+                                      {.total = 0.2, .cross = 0.175},
+                                      {.total = 0.1, .cross = 0.075},
+                                      {.total = 0.8, .cross = 0.7},
+                                      {.total = 0.4, .cross = 0.3},
+                                  },
+                                  {0.3}));
+  auto pattern = [](const bool b_first) {
+    fsv::Geometry g;
+    const int a = g.addNet("a");
+    const int b = g.addNet("b");
+    const int c = g.addNet("c");
+    const int d = g.addNet("d");
+    const int over = g.addNet("over");
+    g.addBox(a, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+    g.addBox(a, {.lo = {-1, 0, 1}, .hi = {0, 0.2, 2}});
+    g.addBox(c, {.lo = {0.002, -0.5, 1}, .hi = {3, -0.3, 2}});
+    const fsv::Box beside{.lo = {-0.5, 0.5, 1}, .hi = {0.001, 0.7, 2}};
+    const fsv::Box farther{.lo = {6, 0.5, 1}, .hi = {8, 0.7, 2}};
+    if (b_first) {
+      g.addBox(b, beside);
+      g.addBox(d, farther);
+    } else {
+      g.addBox(d, farther);
+      g.addBox(b, beside);
+    }
+    g.addBox(over, {.lo = {0.001, -5, 3}, .hi = {2, 5, 4}});
+    return g;
+  };
+  const EvaluatorOptions options{.diagonal_depth = 0};
+  const NetEstimate first = estimate(pattern(true), stack, model, 0, options);
+  const NetEstimate last = estimate(pattern(false), stack, model, 0, options);
+  EXPECT_NEAR(first.total(), last.total(), 1e-9);
+  EXPECT_NEAR(first.ground, last.ground, 1e-9);
+  EXPECT_NEAR(first.couplings.at(4), last.couplings.at(4), 1e-9);
+}
+
 TEST(Evaluator, CrossingInFrontOfAPlane)
 {
   fsv::Stack stack;
@@ -805,6 +855,94 @@ TEST(Evaluator, RadiusAndAttribution)
   EXPECT_FALSE(by_box.contains(kC));
   EXPECT_FALSE(by_box.contains(kZ));
   EXPECT_FALSE(by_box.contains(kE));
+}
+
+// A box's reach holds every box that counts for it: a wire's and a
+// square's results from the boxes in their reach rectangles equal those
+// from every box, bit for bit. Past an end only boxes over the box's line
+// are in reach, and the nearest of them counts.
+TEST(Evaluator, ReachHoldsWhatCounts)
+{
+  const fsv::Stack stack = twoLayers();
+  const Model model = constantModel();
+  const Evaluator evaluator(stack, model, 1000);
+  enum
+  {
+    kWire,
+    kSquare,
+    kPastOnLine,
+    kPastOffLine,
+  };
+  const std::vector<EvalBox> boxes{
+      // A wire along x, with a crossing 2 past its end over its line and
+      // one as far past it beside the line.
+      {.net = 0, .layer = 0, .rect = odb::Rect(0, 0, 4000, 200)},
+      {.net = 1, .layer = 0, .rect = odb::Rect(20000, 0, 20200, 200)},
+      {.net = 2, .layer = 1, .rect = odb::Rect(6000, -5000, 7000, 5000)},
+      {.net = 3, .layer = 1, .rect = odb::Rect(6000, 400, 7000, 900)},
+      // Beside the wire on its layer and the next, and over it.
+      {.net = 4, .layer = 0, .rect = odb::Rect(0, 500, 4000, 700)},
+      {.net = 5, .layer = 1, .rect = odb::Rect(0, -700, 4000, -500)},
+      {.net = 6, .layer = 1, .rect = odb::Rect(2000, -5000, 3000, 5000)},
+      // Around the square: beside it along each axis on its layer, past
+      // it along each axis on the next, and a wire beside it there.
+      {.net = 7, .layer = 0, .rect = odb::Rect(20000, 500, 20200, 700)},
+      {.net = 8, .layer = 0, .rect = odb::Rect(20500, 0, 20700, 200)},
+      {.net = 9, .layer = 1, .rect = odb::Rect(22000, -100, 22300, 300)},
+      {.net = 10, .layer = 1, .rect = odb::Rect(19900, 2000, 20300, 2300)},
+      {.net = 11, .layer = 1, .rect = odb::Rect(19000, -700, 21000, -500)},
+  };
+  auto all = [&](int, std::vector<int>& out) {
+    for (int i = 0; std::cmp_less(i, boxes.size()); i++) {
+      out.push_back(i);
+    }
+  };
+  std::vector<ReachRect> rects;
+  auto reached = [&](const int box, std::vector<int>& out) {
+    evaluator.reach(boxes[box], rects);
+    for (int i = 0; std::cmp_less(i, boxes.size()); i++) {
+      for (const ReachRect& r : rects) {
+        if (r.layer == boxes[i].layer && r.rect.intersects(boxes[i].rect)) {
+          out.push_back(i);
+          break;
+        }
+      }
+    }
+  };
+  for (const int target : {kWire, kSquare}) {
+    std::vector<Contribution> from_all;
+    std::vector<Contribution> from_reach;
+    evaluator.evaluate(boxes, {target}, all, from_all);
+    evaluator.evaluate(boxes, {target}, reached, from_reach);
+    ASSERT_EQ(from_all.size(), from_reach.size());
+    for (size_t i = 0; i < from_all.size(); i++) {
+      EXPECT_EQ(from_all[i].other, from_reach[i].other);
+      EXPECT_EQ(from_all[i].source, from_reach[i].source);
+      EXPECT_EQ(from_all[i].ground, from_reach[i].ground);
+      EXPECT_EQ(from_all[i].value, from_reach[i].value);
+      EXPECT_EQ(from_all[i].at, from_reach[i].at);
+    }
+    std::map<int, double> by_box;
+    for (const Contribution& c : from_all) {
+      if (c.other >= 0) {
+        by_box[c.other] += c.value;
+      }
+    }
+    if (target == kWire) {
+      EXPECT_GT(by_box[kPastOnLine], 0);
+      EXPECT_FALSE(by_box.contains(kPastOffLine));
+    } else {
+      // Every box around the square counts.
+      for (int i = 7; std::cmp_less(i, boxes.size()); i++) {
+        EXPECT_GT(by_box[i], 0) << i;
+      }
+    }
+  }
+  // The box beside the line past the wire's end is out of its reach.
+  std::vector<int> near;
+  reached(kWire, near);
+  EXPECT_TRUE(std::ranges::find(near, kPastOnLine) != near.end());
+  EXPECT_TRUE(std::ranges::find(near, kPastOffLine) == near.end());
 }
 
 // A via stack's overlapping pads become their bounding box; a wire, a pad

@@ -520,7 +520,7 @@ export class DragController {
 
     start(e, isVertical = true) {
         e.preventDefault();
-        try { this.host.setPointerCapture(e.pointerId); } catch (_) {}
+        try { this.host.setPointerCapture(e.pointerId); } catch (_) { /* not an active pointer */ }
         this.isDragging = true;
         this.host.classList.add('dragging');
         if (document.body) {
@@ -540,7 +540,7 @@ export class DragController {
         }, { signal });
 
         const endHandler = (ev) => {
-            try { this.host.releasePointerCapture(e.pointerId); } catch (_) {}
+            try { this.host.releasePointerCapture(e.pointerId); } catch (_) { /* not an active pointer */ }
             this.stop(isVertical);
             this.options.onEnd?.({ event: ev });
         };
@@ -636,6 +636,7 @@ export const TabIcon = Object.freeze({
     LAYOUT:           makeIcon(svg`<rect x="2.5" y="2.5" width="19" height="19" rx="2"/><path d="M2.5 9h19M9 2.5v19"/>`),
     SCHEMATIC:        makeIcon(svg`<circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M6 15.5V8a2 2 0 012-2h7.5"/>`),
     VIEWER_3D:        makeIcon(svg`<path d="M12 2.5l9 5v9l-9 5-9-5v-9z"/><path d="M12 12l9-4.5M12 12v9.5M12 12L3 7.5"/>`),
+    FIELD_SOLVER:     makeIcon(svg`<rect x="9" y="7" width="6" height="6" rx="0.5"/><rect x="2.5" y="7" width="4" height="6" rx="0.5"/><rect x="17.5" y="7" width="4" height="6" rx="0.5"/><line x1="2" y1="18.5" x2="22" y2="18.5"/>`),
     DISPLAY_CONTROLS: makeIcon(svg`<path d="M3 6h18M3 12h18M3 18h18"/><circle cx="8" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/>`),
     INSPECTOR:        makeIcon(svg`<path d="M4 6h16M4 12h16M4 18h10"/>`),
     HIERARCHY:        makeIcon(svg`<path d="M5 4v13a2 2 0 002 2h4M5 10h6"/><rect x="13" y="2" width="7" height="5" rx="1"/><rect x="13" y="15" width="7" height="5" rx="1"/>`),
@@ -809,6 +810,7 @@ export const COMPONENT_CONFIG = {
     LayoutViewer:    { pane: 'main',   title: 'Layout',           icon: TabIcon.LAYOUT,           closable: false },
     SchematicWidget: { pane: 'main',   title: 'Schematic',        icon: TabIcon.SCHEMATIC },
     '3DViewer':      { pane: 'main',   title: '3D Viewer',        icon: TabIcon.VIEWER_3D },
+    FieldSolver2D:   { pane: 'main',   title: 'Field Solver',     icon: TabIcon.FIELD_SOLVER },
     TclConsole:      { pane: 'bottom', title: 'Tcl Console',      icon: TabIcon.TCL_CONSOLE,      closable: false },
     Inspector:       { pane: 'right',  title: 'Inspector',        icon: TabIcon.INSPECTOR },
     Browser:         { pane: 'right',  title: 'Hierarchy',        icon: TabIcon.HIERARCHY },
@@ -1092,9 +1094,9 @@ export class GridLayoutManager extends EventEmitter {
     resetLayout() {
         try {
             localStorage.removeItem('or_ide_layout');
-        } catch (_) {}
+        } catch (_) { /* storage unavailable */ }
 
-        for (const [paneName, cfg] of Object.entries(SPLITTER_CONFIG)) {
+        for (const cfg of Object.values(SPLITTER_CONFIG)) {
             this.containerEl.style.setProperty(cfg.cssVar, `${cfg.defaultSize}px`);
         }
 
@@ -1143,7 +1145,7 @@ export class GridLayoutManager extends EventEmitter {
         try {
             const raw = localStorage.getItem('or_ide_layout');
             if (raw) savedState = JSON.parse(raw);
-        } catch (_) {}
+        } catch (_) { /* no storage or bad JSON: default layout */ }
 
         if (savedState) {
             if (savedState.leftWidth) {
@@ -1285,7 +1287,7 @@ export class GridLayoutManager extends EventEmitter {
 
         try {
             comp.tabEl.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
-        } catch (_) {}
+        } catch (_) { /* scrolling the tab into view is cosmetic */ }
 
         this.notifyResize();
         this.emit('stateChanged');
@@ -1356,7 +1358,7 @@ export class GridLayoutManager extends EventEmitter {
         };
         try {
             localStorage.setItem('or_ide_layout', JSON.stringify(state));
-        } catch (_) {}
+        } catch (_) { /* storage unavailable or full */ }
         return state;
     }
 
@@ -1372,9 +1374,6 @@ export class GridLayoutManager extends EventEmitter {
                 if (this.isComponentActive(comp)) {
                     comp.container.fire('resize');
                 }
-            }
-            if (typeof app !== 'undefined' && app && app.map) {
-                app.map.invalidateSize({ animate: false });
             }
             // Internal changes notify components directly. Emitting a window
             // resize here would feed back through its updateSize() listener.

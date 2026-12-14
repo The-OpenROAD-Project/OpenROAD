@@ -86,7 +86,7 @@ class OperatorPoolTest : public ::testing::Test
     } else if (input_widths[0] > width) {
       y = builder.add(Op::kSlice, width, {pis[0]}, 0);
     } else {
-      y = builder.add(Op::kCast, width, {pis[0]});
+      y = builder.add(Op::kZext, width, {pis[0]});
     }
     builder.addPo(design_.names().intern("y"), y);
     return addModuleOrFail(design_, std::move(builder));
@@ -106,14 +106,14 @@ TEST_F(OperatorPoolTest, InternDeduplicatesSpecs)
   OperatorPool& pool = design_.operators();
   const OpSpecId a = pool.intern(adderSpec(8));
   const OpSpecId b = pool.intern(adderSpec(8));
-  OpSpec signed_spec = adderSpec(8);
-  signed_spec.is_signed = true;
-  const OpSpecId c = pool.intern(signed_spec);
+  OpSpec sub_spec = adderSpec(8);
+  sub_spec.op = Op::kSub;
+  const OpSpecId c = pool.intern(sub_spec);
   EXPECT_EQ(a, b);
   EXPECT_NE(a, c);
   EXPECT_EQ(pool.size(), 2u);
   EXPECT_EQ(pool.get(a), adderSpec(8));
-  EXPECT_TRUE(pool.get(c).is_signed);
+  EXPECT_EQ(pool.get(c).op, Op::kSub);
 
   // References stay valid while the pool grows.
   const OpSpec* first = &pool.get(a);
@@ -170,8 +170,12 @@ TEST_F(OperatorPoolTest, CheckOpSpecRejectsInconsistentSpecs)
   EXPECT_FALSE(checkOpSpec(bad_term).ok());
 
   OpSpec bad_op = datapath;
-  bad_op.op = Op::kMul;
+  bad_op.op = Op::kUmul;
   EXPECT_FALSE(checkOpSpec(bad_op).ok());
+  bad_op.op = Op::kUlt;
+  EXPECT_FALSE(checkOpSpec(bad_op).ok());
+  datapath.op = Op::kSlt;
+  EXPECT_TRUE(checkOpSpec(datapath).ok());
 
   OpSpec no_terms = datapath;
   no_terms.terms.clear();

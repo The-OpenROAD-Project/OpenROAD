@@ -2,6 +2,7 @@
 // Copyright (c) 2023-2025, The OpenROAD Authors
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
@@ -11,6 +12,7 @@
 #include <iterator>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <ostream>
 #include <stdexcept>
 #include <string>
@@ -203,6 +205,199 @@ TEST(Utl, stream_handler_gzip_compression_levels)
 
   std::filesystem::remove(filename_l1);
   std::filesystem::remove(filename_l9);
+}
+
+TEST(Utl, stream_handler_parallel_gzip_multi_chunk)
+{
+  // Exceed two 2 MiB chunks to exercise multi-member parallel compression.
+  constexpr std::size_t kPayloadBytes = (5U << 20) + 12345U;
+  std::string payload(kPayloadBytes, '\0');
+  for (std::size_t i = 0; i < kPayloadBytes; ++i) {
+    payload[i] = static_cast<char>('a' + (i % 26));
+  }
+
+  for (const int threads : {1, 4}) {
+    const std::string filename
+        = "test_parallel_" + std::to_string(threads) + ".bin.gz";
+    {
+      OutStreamHandler sh(filename.c_str(), true, std::nullopt, threads);
+      sh.getStream().write(payload.data(),
+                           static_cast<std::streamsize>(payload.size()));
+    }
+    InStreamHandler ish(filename.c_str(), true);
+    const std::string contents(
+        (std::istreambuf_iterator<char>(ish.getStream())),
+        std::istreambuf_iterator<char>());
+    EXPECT_EQ(contents, payload);
+    std::filesystem::remove(filename);
+  }
+
+  // Serial num_threads=1 must produce byte-identical single-stream gzip output.
+  const char* serial_default = "test_serial_default.bin.gz";
+  const char* serial_t1 = "test_serial_t1.bin.gz";
+  {
+    OutStreamHandler sh(serial_default, true);
+    sh.getStream().write(payload.data(),
+                         static_cast<std::streamsize>(payload.size()));
+  }
+  {
+    OutStreamHandler sh(serial_t1, true, std::nullopt, 1);
+    sh.getStream().write(payload.data(),
+                         static_cast<std::streamsize>(payload.size()));
+  }
+  {
+    std::ifstream f_def(serial_default, std::ios::binary);
+    std::ifstream f_t1(serial_t1, std::ios::binary);
+    const std::string bytes_def((std::istreambuf_iterator<char>(f_def)),
+                                std::istreambuf_iterator<char>());
+    const std::string bytes_t1((std::istreambuf_iterator<char>(f_t1)),
+                               std::istreambuf_iterator<char>());
+    EXPECT_EQ(bytes_t1, bytes_def);
+  }
+  std::filesystem::remove(serial_default);
+  std::filesystem::remove(serial_t1);
+
+  const char* empty_file = "test_parallel_empty.bin.gz";
+  {
+    OutStreamHandler sh(empty_file, true, std::nullopt, 4);
+    (void) sh.getStream();
+  }
+  InStreamHandler empty_in(empty_file, true);
+  const std::string empty_contents(
+      (std::istreambuf_iterator<char>(empty_in.getStream())),
+      std::istreambuf_iterator<char>());
+  EXPECT_TRUE(empty_contents.empty());
+  std::filesystem::remove(empty_file);
+}
+
+TEST(Utl, stream_handler_parallel_gzip_flush)
+{
+  // Exercise mid-stream flush() both before pool creation (< 2 MiB) and after
+  // pool creation (> 4 MiB) to verify member ordering through sync().
+  constexpr std::size_t kPart1 = 100U << 10;
+  constexpr std::size_t kPart2 = (5U << 20) + 777U;
+  constexpr std::size_t kPart3 = (2U << 20) + 3333U;
+  std::string expected;
+  expected.reserve(kPart1 + kPart2 + kPart3);
+  for (std::size_t i = 0; i < kPart1 + kPart2 + kPart3; ++i) {
+    expected.push_back(static_cast<char>('A' + ((i * 7 + (i >> 8)) % 26)));
+  }
+
+  const char* filename = "test_parallel_flush.bin.gz";
+  {
+    OutStreamHandler sh(filename, true, std::nullopt, 4);
+    std::ostream& os = sh.getStream();
+    os.write(expected.data(), static_cast<std::streamsize>(kPart1));
+    os.flush();  // Before pool creation
+    os.write(expected.data() + kPart1, static_cast<std::streamsize>(kPart2));
+    os.flush();  // After pool creation with inflight members + partial chunk
+    os.write(expected.data() + kPart1 + kPart2,
+             static_cast<std::streamsize>(kPart3));
+  }
+
+  InStreamHandler ish(filename, true);
+  const std::string contents((std::istreambuf_iterator<char>(ish.getStream())),
+                             std::istreambuf_iterator<char>());
+  EXPECT_EQ(contents, expected);
+  std::filesystem::remove(filename);
+}
+
+TEST(Utl, stream_handler_parallel_gzip_compression_levels)
+{
+  // Build > 4 MiB of compressible text to exercise compression_level forwarding
+  // on the parallel path.
+  std::string payload;
+  payload.reserve(5U << 20);
+  uint32_t state = 0x12345678U;
+  while (payload.size() < (5U << 20)) {
+    state = state * 1664525U + 1013904223U;
+    payload.append("inst_");
+    payload.append(std::to_string(state % 256));
+    payload.push_back((state & 256U) ? '\n' : ' ');
+  }
+
+  const char* file_l0 = "test_parallel_l0.bin.gz";
+  const char* file_l1 = "test_parallel_l1.bin.gz";
+  const char* file_l9 = "test_parallel_l9.bin.gz";
+  {
+    OutStreamHandler sh(file_l0, true, 0, 4);
+    sh.getStream().write(payload.data(),
+                         static_cast<std::streamsize>(payload.size()));
+  }
+  {
+    OutStreamHandler sh(file_l1, true, 1, 4);
+    sh.getStream().write(payload.data(),
+                         static_cast<std::streamsize>(payload.size()));
+  }
+  {
+    OutStreamHandler sh(file_l9, true, 9, 4);
+    sh.getStream().write(payload.data(),
+                         static_cast<std::streamsize>(payload.size()));
+  }
+
+  for (const char* path : {file_l0, file_l1, file_l9}) {
+    InStreamHandler ish(path, true);
+    const std::string contents(
+        (std::istreambuf_iterator<char>(ish.getStream())),
+        std::istreambuf_iterator<char>());
+    EXPECT_EQ(contents, payload);
+  }
+  // Compare level 9 against uncompressed level 0 (zlib levels 1-9 may be
+  // remapped in debug builds).
+  EXPECT_LT(std::filesystem::file_size(file_l9),
+            std::filesystem::file_size(file_l0));
+  EXPECT_LE(std::filesystem::file_size(file_l9),
+            std::filesystem::file_size(file_l1));
+
+  std::filesystem::remove(file_l0);
+  std::filesystem::remove(file_l1);
+  std::filesystem::remove(file_l9);
+}
+
+TEST(Utl, stream_handler_parallel_gzip_error_does_not_overwrite)
+{
+  constexpr std::size_t kTwoChunks = 4U << 20;
+  const std::string payload(kTwoChunks, 'x');
+
+  // Existing target must not be overwritten when stream_ records a write error
+  // (even if finish() has no remaining bytes to write after flush()).
+  const char* existing_target = "test_parallel_err_existing.bin.gz";
+  const std::string existing_tmp = std::string(existing_target) + ".1";
+  const std::string sentinel = "ORIGINAL_TARGET_CONTENTS";
+  {
+    std::ofstream orig(existing_target, std::ios::binary);
+    orig << sentinel;
+  }
+  {
+    OutStreamHandler sh(existing_target, true, std::nullopt, 4);
+    std::ostream& os = sh.getStream();
+    os.write(payload.data(), static_cast<std::streamsize>(payload.size()));
+    os.flush();
+    os.setstate(std::ios::badbit);
+    EXPECT_THROW(sh.close(), std::runtime_error);
+  }
+  EXPECT_FALSE(std::filesystem::exists(existing_tmp));
+  {
+    std::ifstream check(existing_target, std::ios::binary);
+    const std::string after((std::istreambuf_iterator<char>(check)),
+                            std::istreambuf_iterator<char>());
+    EXPECT_EQ(after, sentinel);
+  }
+  std::filesystem::remove(existing_target);
+
+  // Non-existent target must not be created if stream_ is bad on destruction.
+  const char* new_target = "test_parallel_err_new.bin.gz";
+  const std::string new_tmp = std::string(new_target) + ".1";
+  std::filesystem::remove(new_target);
+  {
+    OutStreamHandler sh(new_target, true, std::nullopt, 4);
+    std::ostream& os = sh.getStream();
+    os.write(payload.data(), static_cast<std::streamsize>(payload.size()));
+    os.flush();
+    os.setstate(std::ios::badbit);
+  }
+  EXPECT_FALSE(std::filesystem::exists(new_target));
+  EXPECT_FALSE(std::filesystem::exists(new_tmp));
 }
 
 TEST(Utl, stream_handler_temp_file_handling)
