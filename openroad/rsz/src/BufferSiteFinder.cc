@@ -386,12 +386,15 @@ odb::Point BufferSiteFinder::freeSiteInRegion(const Site& site,
   if (site.region.dx() <= 0 || site.region.dy() <= 0) {
     return site.location;
   }
-  if (isFreeSpot(site.location, master)) {
-    return site.location;
+  // A point costed off the rows (a rebuffer kept in its home GCell) is snapped
+  // to a site first, so what is checked for room is where the cell will sit.
+  const odb::Point planned = alignIn(site.region, site.location, master);
+  if (isFreeSpot(planned, master)) {
+    return planned;
   }
   const RowGrid* grid = rowGrid();
   if (grid == nullptr) {
-    return site.location;
+    return planned;
   }
 
   // Just enough rings to cover the GCell: searchSpot() steps a footprint in x
@@ -403,11 +406,7 @@ odb::Point BufferSiteFinder::freeSiteInRegion(const Site& site,
   const int rings = std::clamp(std::max(rings_x, rings_y), 1, kFreeSpotRings);
 
   const std::optional<odb::Point> spot = searchSpot(
-      site.region,
-      site.location,
-      master,
-      rings,
-      [&](const odb::Rect& footprint) {
+      site.region, planned, master, rings, [&](const odb::Rect& footprint) {
         return isFreeSpot(odb::Point(footprint.xMin(), footprint.yMin()),
                           master);
       });
@@ -422,10 +421,10 @@ odb::Point BufferSiteFinder::freeSiteInRegion(const Site& site,
                "stacked {} at ({}, {}): every site of {} is taken, keeping "
                "the planned point",
                master->getName(),
-               site.location.x(),
-               site.location.y(),
+               planned.x(),
+               planned.y(),
                asMicrons(site.region));
-    return site.location;
+    return planned;
   }
 
   record([](Stats& s) { s.unstacked++; });
@@ -436,12 +435,12 @@ odb::Point BufferSiteFinder::freeSiteInRegion(const Site& site,
              "unstack {} at ({}, {}) -> ({}, {}) within {}: planned site "
              "taken, moved {} DBU inside the same GCell",
              master->getName(),
-             site.location.x(),
-             site.location.y(),
+             planned.x(),
+             planned.y(),
              spot->x(),
              spot->y(),
              asMicrons(site.region),
-             odb::Point::manhattanDistance(site.location, *spot));
+             odb::Point::manhattanDistance(planned, *spot));
   return *spot;
 }
 
@@ -482,9 +481,9 @@ BufferSiteFinder::RectFill BufferSiteFinder::rectFill(const odb::Rect& rect)
   if (usable <= 0.0) {
     return {.density = 1.0f, .usable = 0.0};
   }
-  return {.density
-          = static_cast<float>(std::min(1.0, density.instance_area / usable)),
-          .usable = usable};
+  const float fill
+      = static_cast<float>(std::min(1.0, density.instance_area / usable));
+  return {.density = fill, .usable = usable};
 }
 
 float BufferSiteFinder::footprintShare(odb::dbMaster* master,
@@ -540,8 +539,7 @@ std::optional<BufferSiteFinder::Site> BufferSiteFinder::siteNewCell(
   if (!site || site->region.dx() <= 0 || site->region.dy() <= 0) {
     return site;
   }
-  // Snapped into the judged GCell, then moved off any cell already there.
-  site->location = alignIn(site->region, site->location, master);
+  // Snapped into the judged GCell and off any cell already there.
   site->location = freeSiteInRegion(*site, master);
   return site;
 }
@@ -717,7 +715,7 @@ std::optional<BufferSiteFinder::Site> BufferSiteFinder::siteEmptiest(
   site.region = best->region;
   site.congestion = best->gcell.congestion;
   site.density = best->density;
-  site.location = alignIn(site.region, desired, master);
+  site.location = desired;
   site.location = freeSiteInRegion(site, master);
   site.displacement = odb::Point::manhattanDistance(desired, site.location);
   record([&site](Stats& s) {

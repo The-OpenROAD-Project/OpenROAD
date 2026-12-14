@@ -51,12 +51,12 @@ worst slack max -0.27
 [DEBUG RSZ-pnr_aware] insert rebuffer2 BUF_X1 rebuffering net dpath.a_lt_b$in1\[12\] at (46.74, 65.80), congestion 0.14, density 0.73
 [DEBUG RSZ-pnr_aware] insert rebuffer3 BUF_X1 rebuffering net dpath.a_lt_b$in1\[13\] at (31.35, 70.00), congestion 0.15, density 0.78
 [DEBUG RSZ-pnr_aware] insert rebuffer4 BUF_X1 rebuffering net dpath.a_lt_b$in1\[15\] at (28.50, 57.40), congestion 0.45, density 0.91
-[DEBUG RSZ-pnr_aware] insert rebuffer5 BUF_X1 rebuffering net _246_ at (61.28, 35.62), congestion 0.48, density 0.87
-[DEBUG RSZ-pnr_aware] insert rebuffer6 BUF_X2 rebuffering net _246_ at (49.88, 52.73), congestion 0.43, density 0.78
+[DEBUG RSZ-pnr_aware] insert rebuffer5 BUF_X1 rebuffering net _246_ at (61.37, 35.00), congestion 0.48, density 0.87
+[DEBUG RSZ-pnr_aware] insert rebuffer6 BUF_X2 rebuffering net _246_ at (49.97, 53.20), congestion 0.43, density 0.78
 [DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _248_ at (58.14, 33.60), congestion 0.25, density 0.78
 [DEBUG RSZ-pnr_aware] insert rebuffer7 BUF_X1 rebuffering net _240_ at (44.27, 58.80), congestion 0.45, density 0.84
 [DEBUG RSZ-pnr_aware] insert clone8 BUF_X4 cloning _544_ at (48.45, 56.00), congestion 0.30, density 0.63
-[DEBUG RSZ-pnr_aware] insert rebuffer9 BUF_X2 rebuffering net _354_ at (50.73, 67.20), congestion 0.19, density 0.76
+[DEBUG RSZ-pnr_aware] insert rebuffer9 BUF_X2 rebuffering net _354_ at (50.54, 67.20), congestion 0.19, density 0.76
 [DEBUG RSZ-pnr_aware] insert rebuffer10 BUF_X1 rebuffering net _354_ at (47.69, 56.00), congestion 0.35, density 0.86
 [DEBUG RSZ-pnr_aware] insert rebuffer11 BUF_X1 rebuffering net _354_ at (49.59, 54.60), congestion 0.35, density 0.79
 [DEBUG RSZ-pnr_aware] insert split12 BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.50, density 0.79
@@ -109,9 +109,9 @@ worst slack max -0.27
 [INFO RSZ-0049] Cloned 1 instances.
 [WARNING RSZ-0062] Unable to repair all setup violations.
 worst slack max -0.19
-pnr_aware siting: 23653 sited, 2586 kept as costed, 21067 moved, 21705 declined; displacement mean 14884 max 36760 dbu
+pnr_aware siting: 23689 sited, 2586 kept as costed, 21103 moved, 21669 declined; displacement mean 14869 max 36760 dbu
 pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.624 over 45358 new cells (15544 at the floor, 7171 at the cap, 0 with no loads), 0.594 over 755 upsizes (135 at the floor, 4 at the cap)
-pnr_aware stacked sites: 3766 moved within their GCell, 15333 left stacked with the GCell full
+pnr_aware stacked sites: 3765 moved within their GCell, 15369 left stacked with the GCell full
 pnr_aware upsizes: 77 accepted, 378 declined for congestion, 300 declined for room
 clone8     net _240_      at   48.45   56.00  congestion 0.45  clear
 rebuffer1  net _179_      at   28.31   57.40  congestion 0.65  clear
@@ -121,7 +121,7 @@ rebuffer4  net dpath.a_lt_b$in1\[15\] at   28.50   57.40  congestion 0.50  clear
 rebuffer5  net _246_      at   61.37   35.00  congestion 0.57  clear
 rebuffer6  net _246_      at   49.97   53.20  congestion 0.43  clear
 rebuffer7  net _240_      at   44.27   58.80  congestion 0.35  clear
-rebuffer9  net _354_      at   50.73   67.20  congestion 0.24  clear
+rebuffer9  net _354_      at   50.54   67.20  congestion 0.24  clear
 rebuffer10 net _354_      at   47.69   56.00  congestion 0.45  clear
 rebuffer11 net _354_      at   49.59   54.60  congestion 0.45  clear
 split      net _248_      at   58.14   33.60  congestion 0.20  clear

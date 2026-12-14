@@ -120,9 +120,9 @@ class BufferSiteFinder
   float gcellDensity(const odb::Point& at);
 
   // Nearest free spot to `site.location` inside `site.region`, the GCell that
-  // was accepted; `site.location` when its footprint is free or nothing in
-  // the GCell is. Separates buffers of one tree planned onto the same site
-  // without leaving the judged GCell.
+  // was accepted, on the rows and sites; `site.location` snapped there when
+  // its footprint is free or nothing in the GCell is. Separates buffers of one
+  // tree planned onto the same site without leaving the judged GCell.
   odb::Point freeSiteInRegion(const Site& site, odb::dbMaster* master);
 
   // What the siting did, for -pnr_aware debugging.
