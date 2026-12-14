@@ -58,9 +58,10 @@ struct CompareScore
   int couplings_accurate = 0;  // within 20% or the floor
 };
 
-// Scores `nets`, which is not empty. An error of at most `floor` fF counts
-// as accurate whatever its share of the value: on a small net it changes
-// the load its driver sees by little next to the pins' capacitance.
+// Scores `nets`, which is not empty and whose field solver totals are
+// positive. An error of at most `floor` fF counts as accurate whatever its
+// share of the value: on a small net it changes the load its driver sees by
+// little next to the pins' capacitance.
 CompareScore score(const std::vector<NetComparison>& nets, double floor);
 
 // `count` of the N nets with parasitics: every (N/count)-th in the

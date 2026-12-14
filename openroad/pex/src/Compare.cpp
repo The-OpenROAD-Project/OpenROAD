@@ -4,6 +4,7 @@
 #include "Compare.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstdint>
 #include <map>
@@ -49,9 +50,11 @@ Extracted extracted(odb::dbNet* net)
 
 CompareScore score(const std::vector<NetComparison>& nets, const double floor)
 {
+  assert(!nets.empty());
   CompareScore result;
   std::vector<double> errors;
   for (const NetComparison& c : nets) {
+    assert(c.fsv_total > 0);
     const double off = std::abs(c.pex_total - c.fsv_total);
     const double error = std::abs((c.pex_total - c.fsv_total) / c.fsv_total);
     errors.push_back(error);
