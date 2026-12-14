@@ -935,7 +935,7 @@ TEST(DetailedMgrTest, RequiresConnectivity)
 
   EXPECT_FALSE(network.hasConnectivity());
   try {
-    DetailedMgr mgr(&arch, &network, &grid, nullptr);
+    DetailedMgr mgr(&arch, &network, &grid, nullptr, &logger);
     FAIL() << "Expected DetailedMgr to reject Network without connectivity";
   } catch (const std::runtime_error& err) {
     EXPECT_EQ(std::string(err.what()), "DPL-0403");
@@ -943,12 +943,13 @@ TEST(DetailedMgrTest, RequiresConnectivity)
 
   network.setHasConnectivity(true);
   EXPECT_TRUE(network.hasConnectivity());
-  EXPECT_NO_THROW({ DetailedMgr mgr(&arch, &network, &grid, nullptr); });
+  EXPECT_NO_THROW(
+      { DetailedMgr mgr(&arch, &network, &grid, nullptr, &logger); });
 
   network.clear();
   EXPECT_FALSE(network.hasConnectivity());
   try {
-    DetailedMgr mgr(&arch, &network, &grid, nullptr);
+    DetailedMgr mgr(&arch, &network, &grid, nullptr, &logger);
     FAIL() << "Expected DetailedMgr to reject Network after clear()";
   } catch (const std::runtime_error& err) {
     EXPECT_EQ(std::string(err.what()), "DPL-0403");

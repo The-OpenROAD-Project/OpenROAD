@@ -56,15 +56,17 @@ static bool checkMasterSymmetry(Architecture* arch, const Node* nd, int rowId)
 DetailedMgr::DetailedMgr(Architecture* arch,
                          Network* network,
                          Grid* grid,
-                         PlacementDRC* drc_engine)
+                         PlacementDRC* drc_engine,
+                         utl::Logger* logger)
     : arch_(arch),
       network_(network),
       grid_(grid),
       drc_engine_(drc_engine),
-      journal_(grid, this)
+      journal_(grid, this),
+      logger_(logger)
 {
   if (!network_->hasConnectivity()) {
-    network_->getLogger()->error(
+    logger_->error(
         DPL, 403, "DetailedMgr requires network connectivity to be imported.");
   }
   singleRowHeight_ = arch_->getRow(0)->getHeight();

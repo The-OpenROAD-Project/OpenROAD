@@ -168,7 +168,7 @@ std::optional<bool> orientFlipsY(const odb::dbOrientType& orient)
 
 }  // namespace
 
-void Opendp::importDb(const bool fixed_only, const bool import_connectivity)
+void Opendp::importDb(const ImportMode mode)
 {
   block_ = db_->getChip()->getBlock();
   core_ = block_->getCoreArea();
@@ -184,7 +184,7 @@ void Opendp::importDb(const bool fixed_only, const bool import_connectivity)
   importClear();
   grid_->examineRows(block_);
   initPlacementDRC();
-  createNetwork(fixed_only, import_connectivity);
+  createNetwork(mode);
   createArchitecture();
   setUpPlacementGroups();
 
@@ -221,9 +221,11 @@ void Opendp::initPlacementDRC()
                                                !odb::hasOneSiteMaster(db_));
 }
 
-void Opendp::createNetwork(const bool fixed_only,
-                           const bool import_connectivity)
+void Opendp::createNetwork(const ImportMode mode)
 {
+  const bool fixed_only = (mode == ImportMode::kFixedOnly);
+  const bool import_connectivity
+      = (mode == ImportMode::kAllCellsWithConnectivity);
   odb::dbBlock* block = db_->getChip()->getBlock();
   network_->setCore(core_);
   const auto row_outer_shell_rects
@@ -336,7 +338,7 @@ void Opendp::createNetwork(const bool fixed_only,
       }
     }
   }
-  network_->setHasConnectivity(!fixed_only && import_connectivity);
+  network_->setHasConnectivity(import_connectivity);
 
   for (odb::dbBlockage* blockage : block->getBlockages()) {
     if (!blockage->isSoft()) {

@@ -38,7 +38,6 @@ class Network
 {
  public:
   explicit Network(utl::Logger* logger) : logger_(logger) {}
-  utl::Logger* getLogger() const { return logger_; }
   void setHasConnectivity(bool has_connectivity)
   {
     has_connectivity_ = has_connectivity;
