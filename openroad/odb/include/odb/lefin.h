@@ -239,6 +239,8 @@ class lefinReader
     std::string layer_name;
     std::function<void(dbTechLayer*)> attach;
     std::function<void()> drop;
+    // Names the rule in the diagnostics when it has no owner layer.
+    std::string rule_name{};
   };
 
  private:

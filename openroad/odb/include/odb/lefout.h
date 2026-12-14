@@ -107,6 +107,7 @@ class lefout
   void writeMTerm(std::ostream& out, dbMTerm* mterm);
   void writeSite(std::ostream& out, dbSite* site);
   void writeViaMap(std::ostream& out, dbTech* tech, bool use_via_cut_class);
+  void writeTapDistanceRules(std::ostream& out, dbTech* tech);
   void writeNonDefaultRule(std::ostream& out,
                            dbTech* tech,
                            dbTechNonDefaultRule* rule);

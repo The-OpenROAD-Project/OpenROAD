@@ -816,6 +816,13 @@ struct less<odb::dbTechLayerWrongDirSpacingRule*>
 };
 
 template <>
+struct less<odb::dbTechTapDistanceRule*>
+{
+  bool operator()(const odb::dbTechTapDistanceRule* lhs,
+                  const odb::dbTechTapDistanceRule* rhs) const = delete;
+};
+
+template <>
 struct less<odb::dbUnfoldedChipBumpInst*>
 {
   bool operator()(const odb::dbUnfoldedChipBumpInst* lhs,

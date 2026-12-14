@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "CellEdgeSpacingTableParser.h"
+#include "TapDistanceRuleParser.h"
 #include "absl/base/attributes.h"
 #include "absl/base/const_init.h"
 #include "absl/synchronization/mutex.h"
@@ -1882,6 +1883,10 @@ void lefinReader::propDef(LefParser::lefiProp* prop)
   } else if (std::string(prop->propName()) == "LEF58_CELLEDGESPACINGTABLE") {
     auto parser = CellEdgeSpacingTableParser(tech_, this);
     parser.parse(prop->string());
+  } else if (std::string(prop->propName()) == "LEF58_TAPDISTANCERULE"
+             && tech_ != nullptr && prop->hasString()) {
+    TapDistanceRuleParser parser(tech_, this, pending_layer_refs_);
+    parser.parse(prop->string());
   }
 }
 
@@ -2550,13 +2555,22 @@ bool lefinReader::readLefInner(const char* lef_file)
     if (auto* ref_layer = tech_->findLayer(ref.layer_name.c_str())) {
       ref.attach(ref_layer);
     } else {
-      logger_->warn(
-          utl::ODB,
-          568,
-          "dropping {} for layer {} for referencing undefined layer {}",
-          ref.prop_name,
-          ref.owner->getName(),
-          ref.layer_name);
+      if (ref.owner != nullptr) {
+        logger_->warn(
+            utl::ODB,
+            568,
+            "dropping {} for layer {} for referencing undefined layer {}",
+            ref.prop_name,
+            ref.owner->getName(),
+            ref.layer_name);
+      } else {
+        logger_->warn(utl::ODB,
+                      571,
+                      "dropping {} {} for referencing undefined layer {}",
+                      ref.prop_name,
+                      ref.rule_name,
+                      ref.layer_name);
+      }
       dropped_rules.insert(ref.rule_key);
       ref.drop();
     }

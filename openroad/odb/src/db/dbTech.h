@@ -32,6 +32,7 @@ class _dbBox;
 class _dbDatabase;
 class _dbMetalWidthViaMap;
 class _dbCellEdgeSpacing;
+class _dbTechTapDistanceRule;
 class dbTechLayerItr;
 template <uint32_t page_size>
 class dbBoxItr;
@@ -100,6 +101,7 @@ class _dbTech : public _dbObject
   dbTable<_dbProperty>* prop_tbl_;
   dbTable<_dbMetalWidthViaMap>* metal_width_via_map_tbl_;
   dbTable<_dbCellEdgeSpacing>* cell_edge_spacing_tbl_;
+  dbTable<_dbTechTapDistanceRule>* tap_distance_rule_tbl_;
 
   _dbNameCache* name_cache_;
 
