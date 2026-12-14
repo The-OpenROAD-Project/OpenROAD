@@ -252,6 +252,13 @@ regression_test(
 )
 
 regression_test(
+    name = "critical_nets_percentage_cugr_threads",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
     name = "thread_count_reports",
     check_log = False,
     check_passfail = True,
@@ -260,6 +267,13 @@ regression_test(
 
 regression_test(
     name = "congestion_acceptance_is_recorded",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
+    name = "incremental_partial",
     check_log = False,
     check_passfail = True,
     data = [":test_resources"],

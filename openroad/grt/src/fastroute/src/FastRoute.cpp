@@ -13,6 +13,8 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <ranges>
+#include <span>
 #include <string>
 #include <tuple>
 #include <unordered_set>
@@ -668,6 +670,68 @@ void FastRouteCore::updateEdge3DUsage(int x,
     auto& totals = horizontal ? h_overflow_3d_ : v_overflow_3d_;
     totals.remove(old_usage, edge.cap);
     totals.add(edge.usage, edge.cap);
+  }
+}
+
+void FastRouteCore::applyUsageUpdate(
+    const int x,
+    const int y,
+    const int layer,
+    const EdgeDirection direction,
+    FrNet* net,
+    const int sign,
+    std::vector<PendingGraphUpdate>* pending_updates)
+{
+  const int delta_3d = sign * net->getLayerEdgeCost(layer);
+  const int delta_2d = sign * net->getEdgeCost();
+  if (pending_updates != nullptr) {
+    const bool vertical = direction == EdgeDirection::Vertical;
+    auto& edge = vertical ? v_edges_3D_[layer][y][x] : h_edges_3D_[layer][y][x];
+    edge.usage += delta_3d;
+    pending_updates->push_back(PendingGraphUpdate{
+        .vertical = vertical,
+        .layer = static_cast<int16_t>(layer),
+        .delta_3d = static_cast<int16_t>(delta_3d),
+        .delta = static_cast<int16_t>(delta_2d),
+        .x = static_cast<int16_t>(x),
+        .y = static_cast<int16_t>(y),
+        .net = net,
+    });
+    return;
+  }
+  if (direction == EdgeDirection::Vertical) {
+    graph2d_.updateUsageV(x, y, net, delta_2d);
+  } else {
+    graph2d_.updateUsageH(x, y, net, delta_2d);
+  }
+  updateEdge3DUsage(x, y, layer, direction, delta_3d);
+}
+
+void FastRouteCore::applyPendingGraphUpdates(
+    const std::span<const PendingGraphUpdate> updates)
+{
+  const bool track_overflow = overflow_3d_valid_;
+  if (track_overflow) {
+    for (const PendingGraphUpdate& update : std::views::reverse(updates)) {
+      auto& edge = update.vertical
+                       ? v_edges_3D_[update.layer][update.y][update.x]
+                       : h_edges_3D_[update.layer][update.y][update.x];
+      edge.usage -= update.delta_3d;
+    }
+  }
+  for (const PendingGraphUpdate& update : updates) {
+    if (update.vertical) {
+      graph2d_.updateUsageV(update.x, update.y, update.net, update.delta);
+    } else {
+      graph2d_.updateUsageH(update.x, update.y, update.net, update.delta);
+    }
+    if (track_overflow) {
+      const EdgeDirection dir = update.vertical ? EdgeDirection::Vertical
+                                                : EdgeDirection::Horizontal;
+      updateEdge3DUsage(update.x, update.y, update.layer, dir, update.delta_3d);
+    } else {
+      markCongestionTile(update.x, update.y);
+    }
   }
 }
 
