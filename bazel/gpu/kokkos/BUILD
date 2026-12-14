@@ -4,8 +4,9 @@
 # Bazel-built Kokkos and KokkosFFT for the opt-in GPU build.
 #
 # Kokkos and KokkosFFT both come from the registry (bazel_dep kokkos,
-# kokkos_fft). Under --config=gpu, .bazelrc configures them from this
-# package:
+# kokkos_fft). Default CPU builds get @kokkos's host-only OpenMP backend
+# (--@kokkos//:device defaults to none) with no CUDA dependency. Under
+# --config=gpu, .bazelrc configures them from this package:
 #   --@kokkos//:cuda_toolkit=:kokkos_cuda_toolkit  (the system CUDA toolkit)
 #   --@kokkos_fft//:config=:kokkos_fft_config      (KokkosFFT_config.hpp)
 # together with --@kokkos//:device=cuda. --@kokkos//:cuda_arch also selects the

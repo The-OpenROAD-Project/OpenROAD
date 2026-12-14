@@ -2308,7 +2308,6 @@ export class FieldSolver2DWidget {
         for (const v of vals) sum += v;
         const isPos = sum >= 0;
         const fill = isPos ? 'rgba(255, 112, 67, 0.24)' : 'rgba(41, 182, 246, 0.22)';
-        const stroke = isPos ? 'rgba(255, 138, 101, 0.9)' : 'rgba(79, 195, 247, 0.9)';
 
         const pts = [];
         for (let k = 0; k < n; k++) {
