@@ -179,6 +179,13 @@ class LayerTables
   std::vector<const DiagonalTable*> diagonal_;
 };
 
+// A rectangle on a layer (an index of the evaluator's layers).
+struct ReachRect
+{
+  int layer;
+  odb::Rect rect;
+};
+
 class Evaluator
 {
  public:
@@ -201,16 +208,18 @@ class Evaluator
   // ignored.
   int radius(int layer) const { return radius_[layer]; }
 
-  // The rectangle on each layer (by index) within which a box can change
-  // the lookups of `box`, a box on a conductor layer, edges touching
-  // included: on its own layer, its lateral reach across it and its facing
-  // reach along it; on any other, the crossing reach along it and, within
-  // the diagonal depth, the diagonal reach across it. All lie within
-  // radius() of it.
-  void reach(const EvalBox& box, std::vector<odb::Rect>& rects) const;
+  // The rectangles within which a box can change the lookups of `box`, a
+  // box on a conductor layer, edges touching included. On its own layer,
+  // its lateral reach across it and its facing reach along it. On any
+  // other, the box itself, with the diagonal reach across it within the
+  // diagonal depth, and the box's line for the crossing reach past each
+  // end, where only the nearest box over the line counts. A square has
+  // these along both axes. A layer's rectangles may overlap; all lie
+  // within radius() of the box.
+  void reach(const EvalBox& box, std::vector<ReachRect>& rects) const;
 
-  // Gives, for box `box`, ascending indices of the boxes that overlap its
-  // reach() on their layer; it may give more.
+  // Gives, for box `box`, ascending indices of the boxes that overlap one
+  // of its reach() rectangles on their layer, each once; it may give more.
   using Candidates = std::function<void(int box, std::vector<int>& out)>;
 
   // Adds the contributions of the net whose boxes are `target` (indices

@@ -61,6 +61,9 @@ class Parser
   void readDesign(odb::dbDatabase*);
   void readTechAndLibs(odb::dbDatabase*);
   void postProcess();
+  // Sets the margins of each layer around a worker's route box from the
+  // layer's rules.
+  void initSafeDists();
   frLayerNum getTopPinLayer();
   void initDefaultVias();
   /**
@@ -81,8 +84,7 @@ class Parser
   void updateDesign();
   frInst* setInst(odb::dbInst*);
   frNet* addNet(odb::dbNet* db_net);
-  // Reads the non-default rules and grows MTSAFEDIST to cover their spacing
-  // on the layers that can hold routed shapes.
+  // Reads the non-default rules.
   void setNDRs(odb::dbDatabase* db);
 
  private:

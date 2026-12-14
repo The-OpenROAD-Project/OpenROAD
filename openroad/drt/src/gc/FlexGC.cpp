@@ -206,9 +206,51 @@ void FlexGCWorker::setDrcBox(const odb::Rect& in)
   impl_->drcBox_ = in;
 }
 
-const odb::Rect& FlexGCWorker::getDrcBox() const
+void FlexGCWorker::setRouteBox(const odb::Rect& in)
 {
-  return impl_->drcBox_;
+  impl_->route_box_ = in;
+  in.bloat(impl_->router_cfg_->MTSAFEDIST, impl_->extBox_);
+  in.bloat(impl_->router_cfg_->DRCSAFEDIST, impl_->drcBox_);
+}
+
+odb::Rect FlexGCWorker::getDrcBox(const frLayerNum layer_num) const
+{
+  return impl_->getDrcBox(layer_num);
+}
+
+odb::Rect FlexGCWorker::Impl::getExtBox(const frLayerNum layer_num) const
+{
+  if (!route_box_) {
+    return extBox_;
+  }
+  odb::Rect box;
+  route_box_->bloat(router_cfg_->getExtDist(layer_num), box);
+  return box;
+}
+
+odb::Rect FlexGCWorker::Impl::getDrcBox(const frLayerNum layer_num) const
+{
+  if (!route_box_) {
+    return drcBox_;
+  }
+  odb::Rect box;
+  route_box_->bloat(router_cfg_->getDrcDist(layer_num), box);
+  return box;
+}
+
+odb::Rect FlexGCWorker::Impl::getExtBox(const frViaDef* via_def) const
+{
+  if (!route_box_) {
+    return extBox_;
+  }
+  const int dist = std::max({
+      router_cfg_->getExtDist(via_def->getLayer1Num()),
+      router_cfg_->getExtDist(via_def->getCutLayerNum()),
+      router_cfg_->getExtDist(via_def->getLayer2Num()),
+  });
+  odb::Rect box;
+  route_box_->bloat(dist, box);
+  return box;
 }
 
 const std::vector<std::unique_ptr<frMarker>>& FlexGCWorker::getMarkers() const

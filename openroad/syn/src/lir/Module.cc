@@ -107,9 +107,6 @@ ObjId Module::appendObject(Op op,
       || !faninArenaFits(fanins.size() + 1)) {
     return ObjId();
   }
-  if (!hasSignedFlag(op)) {
-    flags.is_signed = false;  // canonical: the flag means nothing on `op`
-  }
   // `fanins` may be a span into `fanins_` (e.g. `module.fanins(other)`).
   // Capture its index offset before growing `fanins_` can reallocate it.
   const auto arena_begin = reinterpret_cast<uintptr_t>(fanins_.data());
@@ -224,7 +221,6 @@ uint64_t Module::objChecksum(const Design& design, ObjId id) const
   const ObjRecord& rec = record(id);
   hash = checksumCombine(hash, static_cast<uint64_t>(rec.op));
   hash = checksumCombine(hash, static_cast<uint32_t>(rec.width));
-  hash = checksumCombine(hash, rec.flags.is_signed ? 1 : 0);
 
   const std::span<const ObjId> fanin_ids = fanins(id);
   hash = checksumCombine(hash, fanin_ids.size());
