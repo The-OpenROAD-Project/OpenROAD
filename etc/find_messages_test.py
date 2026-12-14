@@ -44,9 +44,10 @@ class FindMessagesTest(unittest.TestCase):
     def test_tcl_message_with_escaped_quotes(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "message.tcl")
-            message = r'missing \"cell\" in netlist'
+            message = r"missing \"cell\" in netlist"
             with open(path, "w", encoding="utf-8") as f:
                 f.write('utl::warn ODB 42 "{}"\n'.format(message))
+                f.write('utl::warn ODB 43 "first \\\n  second"\n')
             result = subprocess.run(
                 [sys.executable, FIND_MESSAGES, path],
                 stdout=subprocess.PIPE,
@@ -54,6 +55,7 @@ class FindMessagesTest(unittest.TestCase):
                 check=True,
             )
             self.assertIn(message, result.stdout)
+            self.assertRegex(result.stdout, r"ODB 0043 .*second WARN")
 
     def test_inc_file_messages_are_listed(self):
         for use_dir in (False, True):
