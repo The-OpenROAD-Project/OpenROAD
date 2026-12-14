@@ -14,7 +14,7 @@ This document describes the **data model**: how designs and modules are stored i
 4. [Design and Concurrency Model](#4-design-and-concurrency-model)
 5. [Module Storage and Object Layout](#5-module-storage-and-object-layout)
 6. [Operations, Constants, and Wiring](#6-operations-constants-and-wiring)
-7. [Registers and Liberty Cell Binding](#7-registers-and-liberty-cell-binding)
+7. [Registers and Library Cell Binding](#7-registers-and-library-cell-binding)
 8. [Hierarchy, Multi-Output Objects, and Operator Modules](#8-hierarchy-multi-output-objects-and-operator-modules)
 9. [Tri-State and Bidirectional Nets](#9-tri-state-and-bidirectional-nets)
 10. [Naming, Provenance, Attributes, and Constraints](#10-naming-provenance-attributes-and-constraints)
@@ -28,7 +28,7 @@ This document describes the **data model**: how designs and modules are stored i
 L-IR is designed to serve as a single synthesis IR inside OpenROAD rather than translating between separate representations for word-level RTL, generic gates, and mapped standard cells:
 
 1. **Word-level and hierarchical.** Multi-bit operators retain their widths and semantics until lowered; module hierarchy survives until a pass explicitly flattens or ungroups it.
-2. **Unified from elaboration to mapped netlist.** Word-level operators, generic registers with arbitrary control pins, black-box instances, and mapped Liberty cells coexist in the same `Module`.
+2. **Unified from elaboration to mapped netlist.** Word-level operators, generic registers with arbitrary control pins, black-box instances, and mapped library cells coexist in the same `Module`.
 3. **Compact and cache-friendly at multi-million-object scale.** Hot graph data lives in contiguous flat vectors with a fixed 16-byte object record and zero per-object heap allocations; cold metadata pays zero bytes when unused.
 4. **Module-level parallelism with deterministic outputs.** Independent threads can read and edit distinct modules concurrently with lock-free reads of design-wide pools, while producing identical results regardless of thread scheduling.
 5. **First-class incremental editing and verification.** In-place edits preserve object IDs, enforce constraint/attribute guards, and are checked for preservation of data model invariants (`checkWellFormed`).
@@ -79,10 +79,10 @@ flowchart TB
 | `Ids.h` | Typed ID handles (`ObjId`, `ModId`, `NameId`, `ConstId`, `RegClassId`, `LibCellId`, `OpSpecId`) and `TableMode`. |
 | `Design.h` | Top-level `Design`, module table, pool ownership, `top()`, frozen-module propagation, RAII mode scopes. |
 | `Module.h` | `ObjRecord`, `ObjFlags`, `ModuleAttributes`, `IdRemap`, and read-only `Module` accessors. |
-| `Op.h` | Canonical 46-entry `Op` enum, `Signedness`, and op classification predicates. |
+| `Op.h` | Canonical 53-entry `Op` enum, `Signedness`, and op classification predicates. |
 | `ConstView.h`, `ConstPool.h` | 3-state (`0`/`1`/`x`) constants and hash-consed `ConstPool`. |
 | `RegPinTypes.h`, `RegClassPool.h` | Generic register roles (`RegPinType`, `RegOutput`), `RegFlags`, `RegInit`, `RegClass`, and per-module `RegClassPool`. |
-| `LibCellTable.h` | Design-wide `LibCellTable` and `LibCellInfo` mapping Liberty cells to `LibCellKind` and pin lists. |
+| `LibCellTable.h` | Design-wide `LibCellTable` and `LibCellInfo` mapping library cells to `LibCellKind` and pin lists. |
 | `OperatorSpec.h`, `OperatorPool.h` | `OpSpec`, `DatapathTerm`, `OperatorKey`, `OperatorImpl`, and operator implementation cache. |
 | `TriTypes.h` | `TriNetKind`, `TriPortDir`, `TriPort`, and `TriPin` for bidirectional and tri-state nets. |
 | `NameInterner.h`, `HierarchicalNames.h`, `NetNamePriority.h` | String interning, OpenSTA-compatible path escaping, register naming templates, and alias resolution precedence. |
@@ -122,7 +122,7 @@ using ModId      = Id<ModTag, uint32_t, /*Ordered=*/true>;  // design-local
 using NameId     = Id<NameTag>;      // design-wide interned string
 using ConstId    = Id<ConstTag>;     // design-wide 3-state constant / LUT table
 using RegClassId = Id<RegClassTag>;  // module-local register class
-using LibCellId  = Id<LibCellTag>;   // design-wide Liberty cell
+using LibCellId  = Id<LibCellTag>;   // design-wide library cell
 using OpSpecId   = Id<OpSpecTag>;    // design-wide operator spec
 ```
 
@@ -210,12 +210,12 @@ Every object in a `Module` (`Module.h`) occupies one fixed-size `ObjRecord` in `
 ```cpp
 struct ObjFlags  // 1 byte (static_assert'ed)
 {
-  bool is_signed : 1;     // operation signedness (only if isSignSensitive(op))
   bool dead : 1;          // tombstone; reclaimed by Editor::compact()
   bool inline_const : 1;  // kConst <= 32 bits stored in data / fanin_begin
   bool has_attr : 1;      // presence bit for obj_attrs_
   bool has_loc : 1;       // presence bit for obj_locs_
-  bool reserved : 1;      // must be false
+  bool reserved0 : 1;     // must be false
+  bool reserved1 : 1;     // must be false
   bool mark1 : 1;         // exclusive-owner scratch mark (must be cleared)
   bool mark2 : 1;         // exclusive-owner scratch mark (must be cleared)
 };
@@ -261,21 +261,21 @@ Most synthesis algorithms (constant propagation, structural hashing, simulation,
 
 ### Canonical Op Set (`Op.h`)
 
-`Op` is an 8-bit enum with 46 entries (42 active + 4 reserved for memories). Importers lower derived syntax sugar (`~^`, `!=`, `>`, `>=`, `<=`, logical `&&`/`||`/`!`, unary `+`, bitwise muxes, constant-exponent `**`) into canonical primitives so every pass handles one normalized form per function:
+`Op` is an 8-bit enum with 53 entries (49 active + 4 reserved for memories). Importers lower derived syntax sugar (`~^`, `!=`, `>`, `>=`, `<=`, logical `&&`/`||`/`!`, unary `+`, bitwise muxes, constant-exponent `**`) into canonical primitives so every pass handles one normalized form per function:
 
 | Group | Ops | Key Conventions |
 | :--- | :--- | :--- |
-| **Structure** | `kPi`, `kPo`, `kConst`, `kUndriven`, `kBuf`, `kSlice`, `kConcat`, `kReplicate`, `kCast`, `kInst`, `kFan` | `kInst` has width 0; `kBuf` is an opaque net anchor (not wiring); `kUndriven` is opaque (never refined); `kConcat` is LSB-first; `kSlice` extracts `fanin[0][data +: width]`; `kCast` resizes (sign-extends if `is_signed`). |
+| **Structure** | `kPi`, `kPo`, `kConst`, `kUndriven`, `kBuf`, `kSlice`, `kConcat`, `kReplicate`, `kZext`, `kSext`, `kInst`, `kFan` | `kInst` has width 0; `kBuf` is an opaque net anchor (not wiring); `kUndriven` is opaque (never refined); `kConcat` is LSB-first; `kSlice` extracts `fanin[0][data +: width]`; `kZext`/`kSext` strictly widen `fanin[0]` (`width > width(fanin[0])`) with zero or sign-bit fill. |
 | **State** | `kRegOut`, `kRegIn`, `kLoopOut`, `kLoopIn` *(reserved: `kMemOut`, `kMemIn`, `kMemRead`, `kMemWrite`)* | `(Out, In)` pairs linked via `stateIn()` / `stateOut()`, never via fanins. `In` halves are sinks (never read as values). |
 | **Bitwise & Selection** | `kNot`, `kAnd`, `kOr`, `kXor`, `kMux`, `kPmux`, `kBmux`, `kDemux` | Control fanins come first: `kMux [sel(1), when_one, when_zero]`; `kPmux [one_hot_sel(n), alts(n*W), default(W)]`; `kBmux [sel(s), alts((1<<s)*W)]`; `kDemux [sel(s), a(W)]`. Packed alternatives are LSB-first. |
-| **Arithmetic** | `kNeg`, `kAdd`, `kSub`, `kMul`, `kDiv`, `kMod`, `kPow` | `kNeg`/`kAdd`/`kSub`/`kDiv`/`kMod` operands match result width (extend explicitly with `kCast`); `kMul` and `kPow` keep native operand widths. |
-| **Comparison** | `kEq`, `kLt` | Operands have equal widths; 1-bit result. |
-| **Shifts** | `kShl`, `kShr`, `kShiftx` | `[a, amount]` with unsigned shift amount; `kShr` is arithmetic when `is_signed`; `kShiftx` pads out-of-range bits with `x`. |
+| **Arithmetic** | `kNeg`, `kAdd`, `kSub`, `kUmul`, `kSmul`, `kUdiv`, `kSdiv`, `kUmod`, `kSmod`, `kUpow`, `kSpow` | `kNeg`/`kAdd`/`kSub`/`kUdiv`/`kSdiv`/`kUmod`/`kSmod` operands match result width (extend explicitly with `kZext`/`kSext`). `kUmul`/`kSmul` and `kUpow`/`kSpow` keep native operand widths and store an explicit result width `W > 0`, returning the low `W` bits (`mod 2^W`) of the exact unsigned or two's-complement result (truncating or zero-/sign-extending as needed). |
+| **Comparison** | `kEq`, `kUlt`, `kSlt` | Operands have equal widths; 1-bit result. |
+| **Shifts** | `kShl`, `kLshr`, `kAshr`, `kShiftx` | `[a, amount]` with unsigned shift amount; `kLshr` fills with 0, `kAshr` fills with `a[W-1]`, and `kShiftx` pads out-of-range bits with `x`. |
 | **Reductions** | `kReduceAnd`, `kReduceOr`, `kReduceXor` | 1-bit result. |
 | **Mapped** | `kLut`, `kCell` | `kLut` is 1-bit with `data = ConstId` (LSB-first truth table of 2^k bits); `kCell` has `data = LibCellId` (output 0 on owner, outputs ≥ 1 as `kFan`s). |
 | **Tri-state** | `kTriNet`, `kTriDrive` | `kTriNet` has 0 fanins (`data = TriNetKind`); `kTriDrive [en(W), d(W)]` is a sink (`data = target kTriNet`). |
 
-**Signedness (`isSignSensitive(op)`):** Only sign-sensitive ops (`kCast`, `kLt`, `kDiv`, `kMod`, `kMul`, `kShr`, `kPow`) carry `flags.is_signed`. All other ops must have `is_signed == false`.
+**Signedness (`isSignedOp(op)`):** Signedness is encoded directly in the op enum (`kZext`/`kSext`, `kLshr`/`kAshr`, `kUlt`/`kSlt`, `kUdiv`/`kSdiv`, `kUmod`/`kSmod`, `kUmul`/`kSmul`, `kUpow`/`kSpow`) rather than in `ObjFlags`. `isSignedOp(op)` identifies the 7 signed/arithmetic ops.
 
 **Unknowns (`x`) and don't-cares:** L-IR uses `x` for both unknown values and RTL output don't-cares (input wildcards like `casez`/`==?` lower to masked comparisons at import). By default, passes treat every `x` bit as an independent unknown and refine `x` only when explicitly opted in (and never for `kUndriven`).
 
@@ -289,21 +289,21 @@ Constants are 3-state (`LogicValue`: `kZero = 0`, `kOne = 1`, `kX = 2`), stored 
 
 ### Wiring Normal Form and `WiringIndex` (`Wiring.h`)
 
-The four pure wiring ops (`isWiring(op)`: `kSlice`, `kConcat`, `kReplicate`, `kCast`, excluding opaque `kBuf`) only permute, slice, replicate, or extend bits. Importers and rewriting passes construct wiring in a shallow normal form so every bit resolves to a non-wiring driver in at most three hops:
+The five pure wiring ops (`isWiring(op)`: `kSlice`, `kConcat`, `kReplicate`, `kZext`, `kSext`, excluding opaque `kBuf`) only permute, slice, replicate, or extend bits. Importers and rewriting passes construct wiring in a shallow normal form so every bit resolves to a non-wiring driver in at most three hops:
 
 * `base` = a non-wiring object, or `kSlice(non-wiring)`
-* `piece` = a `base`, a zero `kConst`, `kReplicate(base)`, or `kCast(base)`
+* `piece` = a `base`, a zero `kConst`, `kReplicate(base)`, `kZext(base)`, or `kSext(base)`
 * `root` = a `piece`, or `kConcat(pieces...)`
 
 Because subsequent in-place edits may break this normal form, it is a construction convention rather than a `checkWellFormed` invariant. `WiringIndex` (`Wiring.h`) flattens arbitrary wiring graphs for a module into contiguous `WireSegment` (`{ObjId src, int32_t lsb, int32_t width, int32_t repeat}`) lists, resolving any bit to its underlying `BitRef {ObjId obj, int32_t bit}` in one step.
 
 ---
 
-## 7. Registers and Liberty Cell Binding
+## 7. Registers and Library Cell Binding
 
 A register is represented as a **`(kRegOut, kRegIn)` pair** throughout the entire flow, from elaboration through technology mapping to export:
 
-* `kRegOut` carries output 0 (state `Q` in generic mode; Liberty output 0 in mapped mode), has **0 fanins**, stores its link to `kRegIn` in `fanin_begin` (accessed via `Module::stateIn(out)`), and stores its `RegClassId` in `data`.
+* `kRegOut` carries output 0 (state `Q` in generic mode; cell output 0 in mapped mode), has **0 fanins**, stores its link to `kRegIn` in `fanin_begin` (accessed via `Module::stateIn(out)`), and stores its `RegClassId` in `data`.
 * `kRegIn` collects all input pins as fanins and stores its `kRegOut` in `data` (accessed via `Module::stateOut(in)`).
 * Both Q→D and D→Q lookups are O(1), combinational walkers see `kRegOut` as a source and `kRegIn` as a sink with zero special-casing, and register identity, names, and attributes stay anchored to the same pair across mapping.
 
@@ -343,7 +343,7 @@ class RegClass
 ```
 
 #### Generic Mode
-* **Normalized polarities:** Every control pin is active-high; flip-flops sample on the rising clock edge, and latches are transparent when `kClock == 1`. Inverted controls are explicit `kNot` fanins that the sequential mapper absorbs into active-low / negative-edge Liberty pins.
+* **Normalized polarities:** Every control pin is active-high; flip-flops sample on the rising clock edge, and latches are transparent when `kClock == 1`. Inverted controls are explicit `kNot` fanins that the sequential mapper absorbs into active-low / negative-edge cell pins.
 * **Fanin order:** `kRegIn` has one fanin per bit set in `RegClass::pins()`, ordered strictly by `RegPinType`.
 * **Cycle semantics (`RegPinTypes.h`):** With `g(x) = EN ? x : Q`, `s` = sync reset/set, and `rs` = async reset/set (`set_over_reset` selects priority; async reset/set always override `ALOAD`):
   ```text
@@ -358,14 +358,14 @@ class RegClass
 #### Mapped Mode and `LibCellTable` (`LibCellTable.h`)
 Technology mapping preserves the `(kRegOut, kRegIn)` pair, switches `RegClass` to `Mode::kMapped(LibCellId)`, and drops `RegInit` (ASIC flops power up unknown).
 
-* **Positional Liberty pins:** `kRegIn` holds one 1-bit fanin per Liberty input bit pin in Liberty declaration order (buses expanded LSB-first; power/ground and internal pins excluded; unused pins explicitly tied to constants). `kRegOut` carries Liberty output 0, and every additional Liberty output pin is a 1-bit `kFan` (kept even if unread). Multi-bit flop cells follow the same 1-bit-per-pin layout, with bank size recorded in `LibCellInfo` *(mapped multi-bit flop lowering is planned)*.
+* **Positional cell pins:** `kRegIn` holds one 1-bit fanin per cell input bit pin in Liberty declaration order (buses expanded LSB-first; power/ground and internal pins excluded; unused pins explicitly tied to constants). `kRegOut` carries cell output 0, and every additional output pin is a 1-bit `kFan` (kept even if unread). Multi-bit flop cells follow the same 1-bit-per-pin layout, with bank size recorded in `LibCellInfo` *(mapped multi-bit flop lowering is planned)*.
 * **Design-wide `LibCellTable` (`Design::cells()`):** Built from OpenSTA `sta::LibertyCell*` entries (which must outlive the `Design`) and read lock-free during parallel mapping. Each cell is classified once into `LibCellKind`:
   * `kCombinational` → `Op::kCell` (stateless, every output is a known function of inputs).
   * `kClockGate` → `Op::kCell` (integrated clock gate; in cycle semantics `GCLK = CLK & enable` or `CLK | !enable`; marked clock-network so combinational restructuring leaves it alone).
   * `kRegister` → mapped `(kRegOut, kRegIn)` pair (flip-flop or latch whose outputs depend only on internal state). `LibCellInfo::isModeledRegister()` distinguishes standard modeled cells from exotic sequential cells (e.g., retention, dual-edge, JK), which remain valid mapped registers that sequential optimization passes skip safely.
   * `kBlackBox` → `Op::kInst` of a black-box module (cells with bidirectional or `three_state` pins such as pads/`TBUF`/`TINV`, outputless cells like fillers/antennas, hard macros, memories, cells with unknown output functions, or stateful cells whose outputs depend directly on inputs).
 
-| Example Cell | Liberty Pins (in order) | L-IR Representation |
+| Example Cell | Cell Pins (in order) | L-IR Representation |
 | :--- | :--- | :--- |
 | Flip-flop with `Q`, `Q_N`, `RESET_B`, `SET_B` | `CLK, D, Q, Q_N, RESET_B, SET_B` | `kRegIn [CLK, D, RESET_B, SET_B]`; `kRegOut` = `Q`; `kFan(1)` = `Q_N` |
 | Scan flip-flop | `CLK, D, Q, RESET_B, SCD, SCE` | `kRegIn [CLK, D, RESET_B, SCD, SCE]`; `SCE` tied to `0` before scan stitching |
@@ -385,13 +385,13 @@ Because every object has a single output value, multi-output entities expose sec
 | Owner Op | Owner's Own Output | `kFan` `data` Meaning | `kFan` Presence Rule |
 | :--- | :--- | :--- | :--- |
 | `kInst` | None (`width == 0`, never read directly) | Child module's output port index | On demand (at most one per output; unread outputs may omit `kFan`) |
-| `kCell` | Liberty output 0 | Liberty output pin index (≥ 1) | **Strict 1-to-1:** one `kFan` per output ≥ 1, kept even if unread |
+| `kCell` | Cell output 0 | Cell output pin index (≥ 1) | **Strict 1-to-1:** one `kFan` per output ≥ 1, kept even if unread |
 | `kRegOut` (generic) | `RegOutput::kQ` | `RegOutput::kQN` or `kScanOut` | On demand (optional; at most one per output) |
-| `kRegOut` (mapped) | Liberty output 0 | Liberty output pin index (≥ 1) | **Strict 1-to-1:** one `kFan` per output ≥ 1, kept even if unread |
+| `kRegOut` (mapped) | Cell output 0 | Cell output pin index (≥ 1) | **Strict 1-to-1:** one `kFan` per output ≥ 1, kept even if unread |
 
-* **Logical unit rule:** An owner and its `kFan`s are managed as one logical object. Passes obtain fans through `Editor::getOrAddFan(owner, output, width)` rather than calling `add(Op::kFan, ...)`. Replacing or removing an owner moves or removes all of its `kFan`s together; unread Liberty pin `kFan`s cannot be removed individually, ensuring positional ODB export and SDC pin lookup always resolve.
+* **Logical unit rule:** An owner and its `kFan`s are managed as one logical object. Passes obtain fans through `Editor::getOrAddFan(owner, output, width)` rather than calling `add(Op::kFan, ...)`. Replacing or removing an owner moves or removes all of its `kFan`s together; unread cell pin `kFan`s cannot be removed individually, ensuring positional ODB export and SDC pin lookup always resolve.
 * **Black boxes:** A black box is simply a `Module` with `ModuleAttributes::blackbox = true` (containing only ports and optional `triPorts()`). Parameterized black-box specializations use deterministic `<def>_<NAME><value>` naming. There is no separate `kBox` op.
-* **Single-output word ops:** Word-level operations never produce multiple outputs; carry-out is the MSB of a widened `kAdd` (`kCast` + `kAdd` + `kSlice`), and quotient/remainder are separate `kDiv` and `kMod` objects. Sharing hardware between them is handled by operator implementation rather than complicating the core record layout.
+* **Single-output word ops:** Word-level operations never produce multiple outputs; carry-out is the MSB of a widened `kAdd` (`kZext`/`kSext` + `kAdd` + `kSlice`), and quotient/remainder are separate `kUdiv`/`kSdiv` and `kUmod`/`kSmod` objects. Sharing hardware between them is handled by operator implementation rather than complicating the core record layout.
 
 ### Operator Implementation Modules (`OperatorSpec.h`, `OperatorPool.h`)
 
@@ -418,8 +418,7 @@ struct DatapathTerm  // +/- operands[a] (* operands[b])
 struct OpSpec  // interned in OperatorPool -> OpSpecId
 {
   OpSpecKind kind = OpSpecKind::kSingleOp;
-  Op op = Op::kAdd;                       // kDatapath: kAdd, kLt (S < 0), or kEq (S == 0)
-  bool is_signed = false;
+  Op op = Op::kAdd;                       // kDatapath: kAdd, kSlt (S < 0), or kEq (S == 0)
   int result_width = 0;
   std::vector<OpOperand> operands;
   std::vector<DatapathTerm> terms;        // kDatapath only
@@ -573,7 +572,7 @@ absl::StatusOr<ModId> top = design.addModule(std::move(*mod));
 * **`EditMode::kBulk`:** Designed for single-pass topological rewrites (such as structural hashing or constant propagation). `replace()` records a deferred redirect (`resolve()` follows pending redirects) and marks non-PI `from` dead without maintaining fanout lists; redirects are applied in one linear pass on `applyRedirects()`, `lockFrozenNets()`, `sweep()`, `compact()`, `commit()`, or `~Editor()`. Fanout queries, `getOrAddFan()`, `transferFanouts()`, and `remove()` are disallowed in `kBulk`.
 
 Other core `Editor` operations:
-* `sweep()` removes unreachable dead logic while keeping `kPo`, `kInst`, protected objects, `TriPort`/`TriPin`/`kTriDrive` roots, and Liberty cell pin `kFan`s.
+* `sweep()` removes unreachable dead logic while keeping `kPo`, `kInst`, protected objects, `TriPort`/`TriPin`/`kTriDrive` roots, and mapped cell pin `kFan`s.
 * `compact()` reclaims dead object slots and fanin arena holes, reorders the module topologically (`isOrdered() == true`), migrates side tables, and returns `IdRemap`.
 * `commit(design)` flushes redirects and runs `checkWellFormed()` when `DesignOptions::check_well_formed` is enabled.
 * Errors (attribute violations, read-only pool insertions, resource exhaustion) leave the module unchanged and enter a sticky error state (`ok()`, `status()`); `reserve()` and `setInstModule()` return `absl::Status` directly without entering the sticky state.
@@ -588,10 +587,10 @@ Other core `Editor` operations:
 
 `checkWellFormed(design, module)` and `checkWellFormed(design)` are the single source of truth for IR invariants (invoked automatically on `ModuleBuilder::install()` and `Editor::commit()` when `DesignOptions::check_well_formed` is set). They verify:
 
-1. **Records & flags:** Known non-reserved ops; live fanins; sinks (`kPo`, state inputs, `kInst`, `kTriDrive`) never read as values; only `kInst` has width 0; `is_signed` only where `isSignSensitive(op)` holds; `inline_const` iff `kConst` with width ≤ 32; `has_attr`/`has_loc` match side tables; reserved and scratch mark bits are clear.
+1. **Records & flags:** Known non-reserved ops; live fanins; sinks (`kPo`, state inputs, `kInst`, `kTriDrive`) never read as values; only `kInst` has width 0; `inline_const` iff `kConst` with width ≤ 32; `has_attr`/`has_loc` match side tables; reserved (`reserved0`/`reserved1`) and scratch mark bits are clear.
 2. **Ports:** Valid, unique interned names across `inputs()`, `outputs()`, and `triPorts()`; port indices match list positions.
 3. **Op arity & widths:** Exact per-op fanin counts, width rules, slice bounds, shift/mux dimensions, and normalized 3-state constant bit planes.
-4. **Multi-output & registers:** Bidirectional state-pair links, `RegClass` pin counts, mandatory `kData` and `kClock`, generic reset normal form, Liberty pin counts, valid `kFan` owners/indices/widths, and 1-to-1 Liberty pin `kFan`s.
+4. **Multi-output & registers:** Bidirectional state-pair links, `RegClass` pin counts, mandatory `kData` and `kClock`, generic reset normal form, mapped cell pin counts, valid `kFan` owners/indices/widths, and 1-to-1 cell pin `kFan`s.
 5. **Attributes & tri-states:** Consistent `ObjAttributes` placement, `frozenLocked`/`pinsFrozen` witness matching, valid loop-pair constraint relays (`isValidLoopPairRelay`), live `TriPort` nets, sorted/disjoint/in-bounds `TriPin`s on live `kInst`s, and matching `kTriDrive` widths.
 6. **Hierarchy & acyclicity:** Live child `ModId`s with matching port widths, acyclic instance hierarchy, consistent `frozen_by_parent` and `top()`, and no uncut combinational cycles (or strict `ObjId` ordering when `isOrdered()` is claimed).
 
@@ -604,7 +603,7 @@ Other core `Editor` operations:
 | **Hot object layout** | Fixed 16-byte `ObjRecord` (AoS) + contiguous fanin arena | Keeps op, flags, width, and fanin span on one cache line with zero per-object heap allocations; avoids pointer-chasing and expensive teardown. |
 | **Nets** | Driver `ObjId` is the net (+ `kTriNet` for multi-driver/`inout`) | Avoids doubling object counts with explicit net objects that every pass must step through; multi-driver buses remain first-class without polluting single-driver logic. |
 | **Op payloads** | 32-bit `data` + typed pools (`ConstPool`, `RegClassPool`, `LibCellTable`, `OperatorPool`) | Keeps `ObjRecord` at 16 bytes while providing deduplication, stable storage, and type safety without untyped leak-prone arenas. |
-| **Canonical op set** | 46 canonical ops (importers lower sugar) | Keeps every optimization pass small and gives structural hashing a single canonical shape per function. |
+| **Canonical op set** | 53 canonical ops (importers lower sugar) | Keeps every optimization pass small, encodes signedness directly in the op, and gives structural hashing a single canonical shape per function. |
 | **3-state constants + structural tri-state** | `(bits, x_mask)` constants; `z` modeled via `kTriNet`/`kTriDrive` | Keeps `z` out of combinational rewrites while preserving full SystemVerilog/Liberty tri-state and `inout` semantics. |
 | **Registers** | `(kRegOut, kRegIn)` pair + per-module `RegClassPool` | Cuts combinational cycles structurally, gives O(1) Q↔D navigation, avoids combinatorial flop-op explosion, and enables lock-free per-module sequential passes. |
 | **Multi-output objects** | Owner carries output 0; secondary outputs are `kFan` records | Preserves fixed 16-byte records and uniform single-value `ObjId` references across all passes. |
