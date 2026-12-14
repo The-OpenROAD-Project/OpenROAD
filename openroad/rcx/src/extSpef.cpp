@@ -1685,7 +1685,7 @@ uint32_t extSpef::getMappedBTermId(const uint32_t spefId)
     return 0;
   }
   const char* name = _nameMapTable->geti(spefId);
-  odb::dbBTerm* bterm = _block->findBTerm(name);
+  odb::dbBTerm* bterm = _block->findBTerm(computeDbName(name).c_str());
   return bterm->getId();
 }
 

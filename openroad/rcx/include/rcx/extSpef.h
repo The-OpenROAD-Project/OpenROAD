@@ -305,6 +305,7 @@ class extSpef
   const char* makeName(const char* name);
   odb::dbNet* getDbNet(uint32_t* id, uint32_t spefId = 0);
   odb::dbInst* getDbInst(uint32_t id);
+  std::string computeDbName(const char* spef_name) const;
   odb::dbCapNode* createCapNode(uint32_t nodeId, char* capWord = nullptr);
   void addCouplingCaps(odb::dbNet* net, double* totCap);
   void addCouplingCaps(odb::dbSet<odb::dbCCSeg>& capSet, double* totCap);
@@ -413,7 +414,6 @@ class extSpef
   bool _noPorts = false;
   bool _keep_loaded_corner = false;
   char _mMapName[2000]{};
-  char _nDvdName[2000]{};
   bool _inputNet = false;
 
   NameTable* _notFoundInst = nullptr;

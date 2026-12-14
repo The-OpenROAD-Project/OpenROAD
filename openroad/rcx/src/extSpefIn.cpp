@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "name.h"
@@ -17,6 +18,7 @@
 #include "rcx/extRCap.h"
 #include "rcx/extSpef.h"
 #include "rcx/grids.h"
+#include "sta/SpefNamespace.hh"
 #include "utl/Logger.h"
 
 using odb::dbBTerm;
@@ -39,29 +41,16 @@ namespace rcx {
 dbInst* extSpef::getDbInst(const uint32_t id)
 {
   uint32_t ii = 0;
-  const char hierD = _block->getHierarchyDelimiter();
-  const char* instName = _spefName;
-  const char* iName;
-  if (!_mMap && spef_header_.divider[0] != hierD) {
-    while (instName[ii] != '\0') {
-      if (instName[ii] == spef_header_.divider[0]) {
-        _nDvdName[ii] = hierD;
-      } else {
-        _nDvdName[ii] = instName[ii];
-      }
-      ii++;
-    }
-    _nDvdName[ii] = '\0';
-    iName = &_nDvdName[0];
-  } else {
-    iName = instName;
-  }
-  dbInst* inst = _block->findInst(iName);
+  const char* spef_inst_name = _spefName;
+  const std::string db_inst_name
+      = _mMap ? spef_inst_name : computeDbName(spef_inst_name);
+  dbInst* inst = _block->findInst(db_inst_name.c_str());
   if (inst || !_mMap) {
-    if (!inst && _notFoundInst->getDataId(iName, 1, 0) == 0) {
+    if (!inst && _notFoundInst->getDataId(db_inst_name.c_str(), 1, 0) == 0) {
       _unmatchedSpefInst++;
-      _notFoundInst->addNewName(iName, 1);
-      logger_->warn(RCX, 452, "Spef instance {} not found in db.", instName);
+      _notFoundInst->addNewName(db_inst_name.c_str(), 1);
+      logger_->warn(
+          RCX, 452, "Spef instance {} not found in db.", spef_inst_name);
     }
     return inst;
   }
@@ -71,17 +60,17 @@ dbInst* extSpef::getDbInst(const uint32_t id)
   //
   ii = 0;
   uint32_t jj = 0;
-  while (instName[ii] != '\0')  // m_map type 1
+  while (spef_inst_name[ii] != '\0')  // m_map type 1
   {
-    if (instName[ii] == '|') {
+    if (spef_inst_name[ii] == '|') {
       _mMapName[jj] = '/';
-    } else if (instName[ii] == '/' || instName[ii] == '['
-               || instName[ii] == ']') {
+    } else if (spef_inst_name[ii] == '/' || spef_inst_name[ii] == '['
+               || spef_inst_name[ii] == ']') {
       sprintf(&_mMapName[jj], "\\");
       jj++;
-      _mMapName[jj] = instName[ii];
+      _mMapName[jj] = spef_inst_name[ii];
     } else {
-      _mMapName[jj] = instName[ii];
+      _mMapName[jj] = spef_inst_name[ii];
     }
     ii++;
     jj++;
@@ -98,14 +87,14 @@ dbInst* extSpef::getDbInst(const uint32_t id)
   // map2:  "cnfgctrl/instPktProcess/globalRegister/r_glbstate0/q_reg\[0\]"
   //
   ii = jj = 0;
-  while (instName[ii] != '\0')  // m_map type 2
+  while (spef_inst_name[ii] != '\0')  // m_map type 2
   {
-    if (instName[ii] == '[' || instName[ii] == ']') {
+    if (spef_inst_name[ii] == '[' || spef_inst_name[ii] == ']') {
       sprintf(&_mMapName[jj], "\\");
       jj++;
-      _mMapName[jj] = instName[ii];
+      _mMapName[jj] = spef_inst_name[ii];
     } else {
-      _mMapName[jj] = instName[ii];
+      _mMapName[jj] = spef_inst_name[ii];
     }
     ii++;
     jj++;
@@ -116,28 +105,37 @@ dbInst* extSpef::getDbInst(const uint32_t id)
     return inst;
   }
   ii = jj = 0;
-  while (instName[ii] != '\0')  // m_map type 2
+  while (spef_inst_name[ii] != '\0')  // m_map type 2
   {
-    if (instName[ii] == '\\' && instName[ii + 1] == '[') {
+    if (spef_inst_name[ii] == '\\' && spef_inst_name[ii + 1] == '[') {
       _mMapName[jj] = '[';
       ii++;
-    } else if (instName[ii] == '\\' && instName[ii + 1] == ']') {
+    } else if (spef_inst_name[ii] == '\\' && spef_inst_name[ii + 1] == ']') {
       _mMapName[jj] = ']';
       ii++;
     } else {
-      _mMapName[jj] = instName[ii];
+      _mMapName[jj] = spef_inst_name[ii];
     }
     ii++;
     jj++;
   }
   _mMapName[jj] = '\0';
   inst = _block->findInst(_mMapName);
-  if (!inst && _notFoundInst->getDataId(iName, 1, 0) == 0) {
+  if (!inst && _notFoundInst->getDataId(db_inst_name.c_str(), 1, 0) == 0) {
     _unmatchedSpefInst++;
-    _notFoundInst->addNewName(iName, 1);
-    logger_->warn(RCX, 258, "Spef instance {} not found in db.", instName);
+    _notFoundInst->addNewName(db_inst_name.c_str(), 1);
+    logger_->warn(
+        RCX, 258, "Spef instance {} not found in db.", spef_inst_name);
   }
   return inst;
+}
+
+std::string extSpef::computeDbName(const char* spef_name) const
+{
+  return sta::spefToSta(spef_name,
+                        spef_header_.divider[0],
+                        _block->getHierarchyDelimiter(),
+                        '\\');
 }
 
 uint32_t extSpef::getITermId(const uint32_t id, const char* name)
@@ -155,7 +153,7 @@ uint32_t extSpef::getITermId(const uint32_t id, const char* name)
     return 0;
   }
   inst->setUserFlag1();
-  dbITerm* iterm = inst->findITerm(name);
+  dbITerm* iterm = inst->findITerm(computeDbName(name).c_str());
   return iterm->getId();
 }
 
@@ -165,7 +163,7 @@ uint32_t extSpef::getBTermId(const char* name)
     return 1;
   }
 
-  dbBTerm* bterm = _block->findBTerm(name);
+  dbBTerm* bterm = _block->findBTerm(computeDbName(name).c_str());
   if (!bterm) {
     logger_->error(RCX, 259, "Can't find bterm {} in db.", name);
   }
@@ -721,29 +719,14 @@ dbNet* extSpef::getDbNet(uint32_t* id, const uint32_t spefId)
     return nullptr;
   }
 
-  const char hierD = _block->getHierarchyDelimiter();
-  const char* netName = _spefName;
-  const char* nName;
-  if (!_mMap && spef_header_.divider[0] != hierD) {
-    uint32_t ii = 0;
-    while (netName[ii] != '\0') {
-      if (netName[ii] == spef_header_.divider[0]) {
-        _nDvdName[ii] = hierD;
-      } else {
-        _nDvdName[ii] = netName[ii];
-      }
-      ii++;
-    }
-    _nDvdName[ii] = '\0';
-    nName = &_nDvdName[0];
-  } else {
-    nName = netName;
-  }
+  const char* spef_net_name = _spefName;
+  const std::string db_net_name
+      = _mMap ? spef_net_name : computeDbName(spef_net_name);
   dbNet* net;
-  net = _block->findNet(nName);
+  net = _block->findNet(db_net_name.c_str());
   if (!_mMap || net) {
     if (!net) {
-      logger_->warn(RCX, 77, "Spef net {} not found in db.", netName);
+      logger_->warn(RCX, 77, "Spef net {} not found in db.", spef_net_name);
       _unmatchedSpefNet++;
     } else {
       *id = net->getId();
@@ -757,19 +740,19 @@ dbNet* extSpef::getDbNet(uint32_t* id, const uint32_t spefId)
   uint32_t ii = 0;
   uint32_t jj = 0;
   uint32_t lcnt = 0;
-  while (netName[ii] != '\0')  // m_map type 1 v 1
+  while (spef_net_name[ii] != '\0')  // m_map type 1 v 1
   {
-    if (netName[ii] == '|') {
+    if (spef_net_name[ii] == '|') {
       lcnt++;
       _mMapName[jj] = '/';
     } else if (lcnt
-               && (netName[ii] == '/' || netName[ii] == '['
-                   || netName[ii] == ']')) {
+               && (spef_net_name[ii] == '/' || spef_net_name[ii] == '['
+                   || spef_net_name[ii] == ']')) {
       sprintf(&_mMapName[jj], "\\");
       jj++;
-      _mMapName[jj] = netName[ii];
+      _mMapName[jj] = spef_net_name[ii];
     } else {
-      _mMapName[jj] = netName[ii];
+      _mMapName[jj] = spef_net_name[ii];
     }
     ii++;
     jj++;
@@ -793,20 +776,20 @@ dbNet* extSpef::getDbNet(uint32_t* id, const uint32_t spefId)
     ii = 0;
     jj = 0;
     lcnt = runcnt;
-    while (netName[ii] != '\0')  // m_map type 1 v 2
+    while (spef_net_name[ii] != '\0')  // m_map type 1 v 2
     {
-      if (netName[ii] == '|') {
+      if (spef_net_name[ii] == '|') {
         lcnt++;
         _mMapName[jj] = '/';
       }
-      // else if (lcnt && (netName[ii] == '/' || netName[ii] == '[' ||
-      // netName[ii] == ']'))
-      else if (lcnt && netName[ii] == '/') {
+      // else if (lcnt && (spef_net_name[ii] == '/' || spef_net_name[ii] == '['
+      // || spef_net_name[ii] == ']'))
+      else if (lcnt && spef_net_name[ii] == '/') {
         sprintf(&_mMapName[jj], "\\");
         jj++;
-        _mMapName[jj] = netName[ii];
+        _mMapName[jj] = spef_net_name[ii];
       } else {
-        _mMapName[jj] = netName[ii];
+        _mMapName[jj] = spef_net_name[ii];
       }
       ii++;
       jj++;
@@ -824,14 +807,14 @@ dbNet* extSpef::getDbNet(uint32_t* id, const uint32_t spefId)
     // ok  map2:  "cnfgctrl/pwin_3\[31\]"
     //
     ii = jj = 0;
-    while (netName[ii] != '\0')  // m_map type 2
+    while (spef_net_name[ii] != '\0')  // m_map type 2
     {
-      if (netName[ii] == '[' || netName[ii] == ']') {
+      if (spef_net_name[ii] == '[' || spef_net_name[ii] == ']') {
         sprintf(&_mMapName[jj], "\\");
         jj++;
-        _mMapName[jj] = netName[ii];
+        _mMapName[jj] = spef_net_name[ii];
       } else {
-        _mMapName[jj] = netName[ii];
+        _mMapName[jj] = spef_net_name[ii];
       }
       ii++;
       jj++;
@@ -846,14 +829,15 @@ dbNet* extSpef::getDbNet(uint32_t* id, const uint32_t spefId)
     // ok  map3:  "cnfgctrl\/pwin_3\[31\]"
     //
     ii = jj = 0;
-    while (netName[ii] != '\0')  // m_map type 3
+    while (spef_net_name[ii] != '\0')  // m_map type 3
     {
-      if (netName[ii] == '/' || netName[ii] == '[' || netName[ii] == ']') {
+      if (spef_net_name[ii] == '/' || spef_net_name[ii] == '['
+          || spef_net_name[ii] == ']') {
         sprintf(&_mMapName[jj], "\\");
         jj++;
-        _mMapName[jj] = netName[ii];
+        _mMapName[jj] = spef_net_name[ii];
       } else {
-        _mMapName[jj] = netName[ii];
+        _mMapName[jj] = spef_net_name[ii];
       }
       ii++;
       jj++;
@@ -867,16 +851,16 @@ dbNet* extSpef::getDbNet(uint32_t* id, const uint32_t spefId)
     runcnt++;
   }
   ii = jj = 0;
-  while (netName[ii] != '\0')  // m_map type 2
+  while (spef_net_name[ii] != '\0')  // m_map type 2
   {
-    if (netName[ii] == '\\' && netName[ii + 1] == '[') {
+    if (spef_net_name[ii] == '\\' && spef_net_name[ii + 1] == '[') {
       _mMapName[jj] = '[';
       ii++;
-    } else if (netName[ii] == '\\' && netName[ii + 1] == ']') {
+    } else if (spef_net_name[ii] == '\\' && spef_net_name[ii + 1] == ']') {
       _mMapName[jj] = ']';
       ii++;
     } else {
-      _mMapName[jj] = netName[ii];
+      _mMapName[jj] = spef_net_name[ii];
     }
     ii++;
     jj++;
@@ -884,7 +868,7 @@ dbNet* extSpef::getDbNet(uint32_t* id, const uint32_t spefId)
   _mMapName[jj] = '\0';
   net = _block->findNet(_mMapName);
   if (!net) {
-    logger_->warn(RCX, 264, "Spef net {} not found in db.", netName);
+    logger_->warn(RCX, 264, "Spef net {} not found in db.", spef_net_name);
     _unmatchedSpefNet++;
     return net;
   }
