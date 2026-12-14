@@ -66,6 +66,7 @@ double extDistRC::interpolate_res(uint32_t d, extDistRC* rc2)
 
 void extDistRC::set(uint32_t d, double cc, double fr, double a, double r)
 {
+  Reset();
   sep_ = d;
   coupling_ = cc;
   fringe_ = fr;
@@ -75,6 +76,7 @@ void extDistRC::set(uint32_t d, double cc, double fr, double a, double r)
 
 void extDistRC::readRC(Parser* parser, double dbFactor)
 {
+  Reset();
   sep_ = lround(dbFactor * 1000 * parser->getDouble(0));
   coupling_ = parser->getDouble(1) / dbFactor;
   fringe_ = parser->getDouble(2) / dbFactor;
@@ -83,6 +85,7 @@ void extDistRC::readRC(Parser* parser, double dbFactor)
 
 void extDistRC::readRC_res2(Parser* parser, double dbFactor)
 {
+  Reset();
   sep_ = lround(dbFactor * 1000 * parser->getDouble(1));
   coupling_ = lround(dbFactor * 1000 * parser->getDouble(0));
   fringe_ = parser->getDouble(2) / dbFactor;
