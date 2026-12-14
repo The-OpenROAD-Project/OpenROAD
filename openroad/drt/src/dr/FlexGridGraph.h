@@ -1090,6 +1090,8 @@ class FlexGridGraph
   {
     nodes_.clear();
     nodes_.shrink_to_fit();
+    prevDirs_.clear();
+    prevDirs_.shrink_to_fit();
     srcs_.clear();
     srcs_.shrink_to_fit();
     dsts_.clear();
@@ -1104,12 +1106,14 @@ class FlexGridGraph
     xCoords_.shrink_to_fit();
     yCoords_.clear();
     yCoords_.shrink_to_fit();
+    zCoords_.clear();
+    zCoords_.shrink_to_fit();
     zHeights_.clear();
     zHeights_.shrink_to_fit();
     layerRouteDirections_.clear();
-    yCoords_.shrink_to_fit();
-    yCoords_.clear();
-    yCoords_.shrink_to_fit();
+    layerRouteDirections_.shrink_to_fit();
+    ap_locs_.clear();
+    ap_locs_.shrink_to_fit();
     wavefront_.cleanup();
     wavefront_.fit();
   }
