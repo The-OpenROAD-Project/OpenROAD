@@ -232,9 +232,11 @@ TEST_F(SimpleDbFixture, ClearAccessPointIsOrderIndependent)
   EXPECT_EQ(written(), one);
   EXPECT_EQ(iterm->getPrefAccessPoints(), std::vector<dbAccessPoint*>{ap_a});
 
-  // Clearing the last one empties the terminal.
+  // Clearing the last one empties the terminal and the access point's
+  // terminal list: "set then clear" writes the same database as "never set".
   iterm->setAccessPoint(pin_a, nullptr);
   EXPECT_TRUE(iterm->getPrefAccessPoints().empty());
+  EXPECT_EQ(written(), none);
 }
 
 }  // namespace

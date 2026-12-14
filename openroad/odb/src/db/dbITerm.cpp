@@ -848,7 +848,14 @@ void dbITerm::setAccessPoint(dbMPin* pin, dbAccessPoint* ap)
     iterms.insert(pos, iterm->getOID());
   } else if (_dbITerm::ApsMap* iterm_aps = iterm->aps()) {
     // An iterm without a map has no access point for any pin already.
-    iterm_aps->erase(pin->getImpl()->getOID());
+    // Drop the old access point's back-reference, as clearPrefAccessPoints()
+    // does.
+    auto it = iterm_aps->find(pin->getImpl()->getOID());
+    if (it != iterm_aps->end()) {
+      _dbBlock* block = static_cast<_dbBlock*>(iterm->getOwner());
+      std::erase(block->ap_tbl_->getPtr(it->second)->iterms_, iterm->getOID());
+      iterm_aps->erase(it);
+    }
     if (iterm_aps->empty()) {
       iterm->clearAps();
     }
