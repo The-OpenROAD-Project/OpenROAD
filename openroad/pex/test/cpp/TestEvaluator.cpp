@@ -19,6 +19,7 @@
 #include "fsv/Stack.h"
 #include "gtest/gtest.h"
 #include "odb/geom.h"
+#include "odb/isotropy.h"
 
 namespace pex {
 namespace {
@@ -877,39 +878,32 @@ class EveryBox : public Surroundings
               const BesideQuery& q,
               std::vector<int>& out) override
   {
-    const int a = q.axis;
+    const odb::Orientation2D a = q.axis;
+    const odb::Orientation2D p = a.turn_90();
     give(layer, out, [&](const odb::Rect& r) {
-      const int64_t gap = q.high ? int64_t{lo(r, 1 - a)} - hi(q.rect, 1 - a)
-                                 : int64_t{lo(q.rect, 1 - a)} - hi(r, 1 - a);
+      const int64_t gap = q.high ? int64_t{r.low(p)} - q.rect.high(p)
+                                 : int64_t{q.rect.low(p)} - r.high(p);
       return gap >= q.min_gap && gap <= q.reach
-             && std::min(hi(q.rect, a), hi(r, a))
-                    > std::max(lo(q.rect, a), lo(r, a))
+             && std::min(q.rect.high(a), r.high(a))
+                    > std::max(q.rect.low(a), r.low(a))
              && q.within.intersects(r);
     });
   }
 
   void past(const int layer, const PastQuery& q, std::vector<int>& out) override
   {
-    const int a = q.axis;
+    const odb::Orientation2D a = q.axis;
+    const odb::Orientation2D p = a.turn_90();
     give(layer, out, [&](const odb::Rect& r) {
-      const int64_t gap = q.high ? int64_t{lo(r, a)} - hi(q.rect, a)
-                                 : int64_t{lo(q.rect, a)} - hi(r, a);
-      const int overlap = std::min(hi(q.rect, 1 - a), hi(r, 1 - a))
-                          - std::max(lo(q.rect, 1 - a), lo(r, 1 - a));
+      const int64_t gap = q.high ? int64_t{r.low(a)} - q.rect.high(a)
+                                 : int64_t{q.rect.low(a)} - r.high(a);
+      const int overlap = std::min(q.rect.high(p), r.high(p))
+                          - std::max(q.rect.low(p), r.low(p));
       return gap >= 0 && gap <= q.reach && overlap >= q.overlap;
     });
   }
 
  private:
-  static int lo(const odb::Rect& r, const int axis)
-  {
-    return axis == 0 ? r.xMin() : r.yMin();
-  }
-  static int hi(const odb::Rect& r, const int axis)
-  {
-    return axis == 0 ? r.xMax() : r.yMax();
-  }
-
   // Appends the boxes of `layer` that `meets` holds for.
   template <class F>
   void give(const int layer, std::vector<int>& out, const F& meets) const

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "odb/geom.h"
+#include "odb/isotropy.h"
 
 namespace pex {
 
@@ -34,16 +35,16 @@ class Tracks
   // The slots that `boxes` (each with its id) would take in all at `pitch`
   // across `axis`: the cost of holding them by track.
   static int64_t slotItems(const std::vector<std::pair<odb::Rect, int>>& boxes,
-                           int axis,
+                           odb::Orientation2D axis,
                            int pitch);
 
-  // `axis` is the one the tracks run along (0: x); `pitch` is positive,
+  // `axis` is the one the tracks run along; `pitch` is positive,
   // and the boxes span fewer slots across the tracks than an int holds.
   Tracks(const std::vector<std::pair<odb::Rect, int>>& boxes,
-         int axis,
+         odb::Orientation2D axis,
          int pitch);
 
-  int axis() const { return axis_; }
+  odb::Orientation2D axis() const { return axis_; }
   // The slot holding coordinate `c` across the tracks, or the first or
   // last slot for one outside them all.
   int slot(const int64_t c) const
@@ -53,7 +54,7 @@ class Tracks
   }
   odb::Rect rect(const Item& item) const
   {
-    return axis_ == 0
+    return axis_ == odb::horizontal
                ? odb::Rect(item.lo, item.across_lo, item.hi, item.across_hi)
                : odb::Rect(item.across_lo, item.lo, item.across_hi, item.hi);
   }
@@ -69,7 +70,7 @@ class Tracks
   void visit(int lo, int hi, int across_lo, int across_hi, F&& f) const;
 
  private:
-  int axis_;
+  odb::Orientation2D axis_;
   int pitch_;
   int64_t origin_ = 0;  // the first slot's low edge
   int slots_ = 1;

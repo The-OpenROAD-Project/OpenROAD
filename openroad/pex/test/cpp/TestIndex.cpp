@@ -92,16 +92,6 @@ TEST(Index, QueriesEqualABruteForceScan)
   }
 }
 
-int lo(const odb::Rect& r, const int axis)
-{
-  return axis == 0 ? r.xMin() : r.yMin();
-}
-
-int hi(const odb::Rect& r, const int axis)
-{
-  return axis == 0 ? r.xMax() : r.yMax();
-}
-
 // BesideQuery's answer by its definition, ascending.
 std::vector<int> besideByScan(const std::vector<IndexBox>& boxes,
                               const int layer,
@@ -114,14 +104,15 @@ std::vector<int> besideByScan(const std::vector<IndexBox>& boxes,
     int lo;
     int hi;
   };
-  const int a = q.axis;
+  const odb::Orientation2D a = q.axis;
+  const odb::Orientation2D p = a.turn_90();
   std::vector<Found> found;
   for (int i = 0; std::cmp_less(i, boxes.size()); i++) {
     const odb::Rect& r = boxes[i].rect;
-    const int64_t gap = q.high ? int64_t{lo(r, 1 - a)} - hi(q.rect, 1 - a)
-                               : int64_t{lo(q.rect, 1 - a)} - hi(r, 1 - a);
-    const int o0 = std::max(lo(q.rect, a), lo(r, a));
-    const int o1 = std::min(hi(q.rect, a), hi(r, a));
+    const int64_t gap = q.high ? int64_t{r.low(p)} - q.rect.high(p)
+                               : int64_t{q.rect.low(p)} - r.high(p);
+    const int o0 = std::max(q.rect.low(a), r.low(a));
+    const int o1 = std::min(q.rect.high(a), r.high(a));
     if (boxes[i].layer == layer && gap >= q.min_gap && gap <= q.reach && o1 > o0
         && q.within.intersects(r)) {
       found.push_back({.gap = gap, .id = i, .lo = o0, .hi = o1});
@@ -145,14 +136,15 @@ std::vector<int> pastByScan(const std::vector<IndexBox>& boxes,
                             const int layer,
                             const PastQuery& q)
 {
-  const int a = q.axis;
+  const odb::Orientation2D a = q.axis;
+  const odb::Orientation2D p = a.turn_90();
   std::vector<std::pair<int64_t, int>> found;  // gap, id
   for (int i = 0; std::cmp_less(i, boxes.size()); i++) {
     const odb::Rect& r = boxes[i].rect;
-    const int64_t gap = q.high ? int64_t{lo(r, a)} - hi(q.rect, a)
-                               : int64_t{lo(q.rect, a)} - hi(r, a);
-    const int overlap = std::min(hi(q.rect, 1 - a), hi(r, 1 - a))
-                        - std::max(lo(q.rect, 1 - a), lo(r, 1 - a));
+    const int64_t gap = q.high ? int64_t{r.low(a)} - q.rect.high(a)
+                               : int64_t{q.rect.low(a)} - r.high(a);
+    const int overlap = std::min(q.rect.high(p), r.high(p))
+                        - std::max(q.rect.low(p), r.low(p));
     if (boxes[i].layer == layer && gap >= 0 && gap <= q.reach
         && overlap >= q.overlap) {
       found.emplace_back(gap, i);
@@ -196,7 +188,8 @@ TEST(Index, BesideAndPastEqualABruteForceScan)
         const int y = pos(rng);
         rect = odb::Rect(x, y, x + size(rng), y + size(rng));
       }
-      const int axis = coin(rng);
+      const odb::Orientation2D axis
+          = coin(rng) == 0 ? odb::horizontal : odb::vertical;
       const bool high = coin(rng) == 1;
       odb::Rect within = rect;
       within.bloat(reach(rng), within);
@@ -217,7 +210,8 @@ TEST(Index, BesideAndPastEqualABruteForceScan)
           .axis = axis,
           .high = high,
           .reach = reach(rng),
-          .overlap = share(rng) * (hi(rect, 1 - axis) - lo(rect, 1 - axis)),
+          .overlap
+          = share(rng) * (rect.high(axis.turn_90()) - rect.low(axis.turn_90())),
       };
       out.clear();
       index.past(layer, past, scratch, out);
@@ -279,7 +273,7 @@ TEST(Index, PastFarAcross)
     index.past(0,
                {
                    .rect = odb::Rect(0, 1500000000, 90, 1500000100),
-                   .axis = 0,
+                   .axis = odb::horizontal,
                    .high = true,
                    .reach = 200,
                    .overlap = 50.0,
