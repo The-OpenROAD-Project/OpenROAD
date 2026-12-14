@@ -7,7 +7,9 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 #include "PlacementDRC.h"
 #include "dpl/Opendp.h"
@@ -1633,6 +1635,82 @@ TEST_F(SmallDisplacementHopelessTest,
                                        /*incremental=*/false,
                                        /*use_diamond_legalizer=*/false));
   EXPECT_NO_THROW(dp.checkPlacement(false));
+}
+
+TEST_F(CheckPlacementTest, NegotiationParallelBitExact)
+{
+  constexpr int kRows = 24;
+  constexpr int kSites = 1200;
+  constexpr int kCells = 4500;
+
+  auto run_with_threads = [&](const int threads) {
+    std::vector<std::tuple<int, int, int>> placements;
+    odb::dbBlock::destroy(block_);
+    block_ = odb::dbBlock::create(chip_, "par_test");
+    block_->setDefUnits(lib_->getTech()->getLefUnits());
+    block_->setDieArea(
+        odb::Rect(0, 0, (kSites + 20) * kSiteWidth, (kRows + 4) * kRowHeight));
+    for (int r = 0; r < kRows; ++r) {
+      const odb::dbOrientType orient
+          = (r % 2 == 0) ? odb::dbOrientType::R0 : odb::dbOrientType::MX;
+      odb::dbRow::create(block_,
+                         ("PROW_" + std::to_string(r)).c_str(),
+                         site_,
+                         kCoreX,
+                         kCoreY + r * kRowHeight,
+                         orient,
+                         odb::dbRowDir::HORIZONTAL,
+                         kSites,
+                         kSiteWidth);
+    }
+    block_->setCoreArea(block_->computeCoreArea());
+
+    makeCell("BLOCK1",
+             "fixed_macro",
+             {kCoreX + 500 * kSiteWidth, kCoreY + 10 * kRowHeight},
+             odb::dbPlacementStatus::FIRM);
+
+    odb::dbMaster* inv = lib_->findMaster("INV_X1");
+    odb::dbMaster* buf = lib_->findMaster("BUF_X1");
+    EXPECT_NE(inv, nullptr);
+    EXPECT_NE(buf, nullptr);
+
+    std::vector<odb::dbInst*> insts;
+    insts.reserve(kCells);
+    for (int i = 0; i < kCells; ++i) {
+      const int r = (i * 7) % kRows;
+      const int sx = (i * 13) % (kSites - 20);
+      odb::dbMaster* m = (i % 3 == 0) ? buf : inv;
+      odb::dbInst* inst = makeInst(
+          block_,
+          m,
+          ("c_" + std::to_string(i)).c_str(),
+          {
+              .location = {kCoreX + sx * kSiteWidth, kCoreY + r * kRowHeight},
+              .status = odb::dbPlacementStatus::PLACED,
+          });
+      insts.push_back(inst);
+    }
+
+    Opendp dp(db_.get(), &logger_);
+    dp.setThreadCount(threads);
+    dp.setPaddingGlobal(1, 0);
+    dp.detailedPlacement(0, 0);
+    dp.checkPlacement(/*verbose=*/false);
+
+    placements.reserve(insts.size());
+    for (odb::dbInst* inst : insts) {
+      const odb::Point pt = inst->getLocation();
+      placements.emplace_back(pt.x(), pt.y(), inst->getOrient().getValue());
+    }
+    return placements;
+  };
+
+  const auto ref_1t = run_with_threads(1);
+  const auto res_4t = run_with_threads(4);
+  const auto res_8t = run_with_threads(8);
+  EXPECT_EQ(res_4t, ref_1t);
+  EXPECT_EQ(res_8t, ref_1t);
 }
 
 }  // namespace dpl

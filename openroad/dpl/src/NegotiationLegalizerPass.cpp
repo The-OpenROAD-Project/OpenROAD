@@ -1147,11 +1147,17 @@ void NegotiationLegalizer::sortByNegotiationOrder(
     int width;
     int idx;
   };
-  std::vector<SortKey> keys;
-  keys.reserve(indices.size());
-  for (int idx : indices) {
-    keys.push_back(
-        {cellOveruse(idx), cells_[idx].height, cells_[idx].width, idx});
+  const int n = static_cast<int>(indices.size());
+  std::vector<SortKey> keys(n);
+  const int threads = effectiveThreads();
+#pragma omp parallel for num_threads(threads) if (threads > 1 && n >= 4096) \
+    schedule(static)
+  for (int i = 0; i < n; ++i) {
+    const int idx = indices[i];
+    keys[i] = {.overuse = cellOveruse(idx),
+               .height = cells_[idx].height,
+               .width = cells_[idx].width,
+               .idx = idx};
   }
 
   std::ranges::sort(keys, [](const SortKey& a, const SortKey& b) {

@@ -129,6 +129,7 @@ class Opendp
   void reportLegalizationStats() const;
   void reportLegalizationSummary(double runtime);
 
+  void setThreadCount(int threads) { num_threads_ = threads; }
   void setPaddingGlobal(int left, int right);
   void setPadding(odb::dbMaster* master, int left, int right);
   void setPadding(odb::dbInst* inst, int left, int right);
@@ -388,6 +389,7 @@ class Opendp
   std::shared_ptr<Padding> padding_;
   std::unique_ptr<PlacementDRC> drc_engine_;
   Journal* journal_ = nullptr;
+  int num_threads_ = 1;
 
   // DPL-wide displacement budget set via detailedPlacement() and honored
   // by every DPL pass (diamond search, and negotiation).

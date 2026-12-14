@@ -8,6 +8,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
@@ -190,6 +191,9 @@ class PlacementDRC::FixedSupplyVias
           && origin_y + master->getHeight() <= grid_->getCore().yMax()) {
         return true;
       }
+    }
+    std::scoped_lock lock(cache_mutex_);
+    if (legal_sites_safe_) {
       buildIndexes();
     }
     const int page = x.v / page_size_;
@@ -817,8 +821,10 @@ class PlacementDRC::FixedSupplyVias
       source_master_shapes_;
   std::unordered_map<odb::dbTechLayer*, LayerData> layers_;
   std::map<GeometryKey, std::vector<MasterShape>> master_shapes_;
-  // Lazy caches rely on placement DRC's single-threaded check() contract.
+  // Immutable after construction. Lazy page and index caches below hold
+  // cache_mutex_.
   bool legal_sites_safe_{false};
+  mutable std::mutex cache_mutex_;
   bool warned_unconnected_supply_{false};
   std::unordered_map<PhysicalPageKey, PageRecipe, boost::hash<PhysicalPageKey>>
       physical_pages_;
