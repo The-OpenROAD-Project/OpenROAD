@@ -3,18 +3,22 @@ load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2022-2025, The OpenROAD Authors
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
 COMPULSORY_TESTS = [
     "partition_gcd",
+    "partition_gcd_fence",
+    "partition_gcd_rerun",
     "read_part",
     "write_artnet",
 ]
 
 PASSFAIL_TESTS = [
     "ilp_fixed_vertices",
+    "partition_cut_delay",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
@@ -88,6 +92,18 @@ filegroup(
 ]
 
 cc_test(
+    name = "TestCutDelay",
+    srcs = ["cpp/TestCutDelay.cpp"],
+    features = ["-layering_check"],
+    deps = [
+        "//openroad/par",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestILPFixedVertices",
     srcs = ["cpp/TestILPFixedVertices.cpp"],
     features = ["-layering_check"],
@@ -104,7 +120,7 @@ man_tcl_check_test(
     module = "par",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "par_readme_msgs_check",
     data = [
         "//openroad/par:doc_files",

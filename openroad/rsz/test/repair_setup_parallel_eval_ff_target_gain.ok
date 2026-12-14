@@ -1,0 +1,17 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0227] LEF file: repair_setup_parallel_eval_mbff.lef, created 2 library cells
+[WARNING IFP-0028] Core area lower left (1.000, 1.000) snapped to (1.140, 1.400).
+[INFO IFP-0001] Added 12 rows of 94 site FreePDK45_38x28_10R_NP_162NW_34O.
+[INFO IFP-0100] Die BBox:  (  0.000  0.000 ) ( 20.000 20.000 ) um
+[INFO IFP-0101] Core BBox: (  1.140  1.400 ) ( 19.000 18.200 ) um
+[INFO IFP-0102] Core area:                          300.048 um^2
+[INFO IFP-0103] Total instances area:                 4.522 um^2
+[INFO IFP-0104] Effective utilization:                0.015
+[INFO IFP-0105] Number of instances:                      1
+before: MBFF_X1 D0 -180 ps D1 inf ps q0 -80 ps
+all paths: MBFF_X1_L D0 -180 ps D1 inf ps q0 -60 ps
+path group focus: MBFF_X1_L D0 -180 ps D1 inf ps q0 -60 ps
+D1 fails: MBFF_X1 D0 -180 ps D1 -30 ps q0 -80 ps
+D1 fails, after: MBFF_X1 D0 -180 ps D1 -30 ps q0 -80 ps
+15 ps margin: MBFF_X1 D0 -180 ps D1 180 ps q0 5 ps
+15 ps margin, after: MBFF_X1_L D0 -180 ps D1 140 ps q0 25 ps

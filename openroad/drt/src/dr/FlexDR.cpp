@@ -44,9 +44,6 @@
 #include "dr/AbstractDRGraphics.h"
 #include "dr/FlexDR_conn.h"
 #include "drt/TritonRoute.h"
-#include "dst/BalancerJobDescription.h"
-#include "dst/Distributed.h"
-#include "dst/JobMessage.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "frProfileTask.h"
@@ -55,6 +52,9 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "omp.h"
+#include "openroad/dst/BalancerJobDescription.h"
+#include "openroad/dst/Distributed.h"
+#include "openroad/dst/JobMessage.h"
 #include "serialization.h"
 #include "utl/Logger.h"
 #include "utl/Progress.h"
@@ -2026,6 +2026,9 @@ void FlexDR::fixMaxSpacing()
     }
   }
   router_->updateDirtyPAData();
+  // The secondary vias, and the vias pin access just chose, can reach farther
+  // than the vias the margins counted.
+  parser.initSafeDists();
   // merge intersecting regions
   std::sort(lonely_vias_regions.begin(),
             lonely_vias_regions.end(),

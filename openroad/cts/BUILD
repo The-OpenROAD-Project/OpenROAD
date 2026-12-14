@@ -158,5 +158,8 @@ messages_txt(
 python_wrap_library(
     name = "py_wrap",
     includes = ["src"],
-    deps = [":cts"],
+    deps = [
+        ":cts",
+        ":cts_impl",
+    ],
 )

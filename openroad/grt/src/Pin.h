@@ -8,10 +8,10 @@
 #include <string>
 #include <vector>
 
-#include "PinGeometry.h"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/geom.h"
+#include "odb/pinGeometry.h"
 
 namespace grt {
 
@@ -41,7 +41,7 @@ class Pin
   int getNumLayers() const { return layers_.size(); }
   int getConnectionLayer() const { return connection_layer_; }
   void setConnectionLayer(int layer) { connection_layer_ = layer; }
-  PinEdge getEdge() const { return edge_; }
+  odb::PinEdge getEdge() const { return edge_; }
   const std::map<int, std::vector<odb::Rect>>& getBoxes() const
   {
     return boxes_per_layer_;
@@ -73,7 +73,7 @@ class Pin
   odb::Point on_grid_position_;
   std::vector<int> layers_;
   int connection_layer_;
-  PinEdge edge_;
+  odb::PinEdge edge_;
   std::map<int, std::vector<odb::Rect>> boxes_per_layer_;
   bool is_port_;
   bool connected_to_pad_or_macro_;

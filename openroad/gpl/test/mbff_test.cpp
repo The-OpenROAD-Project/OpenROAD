@@ -3,26 +3,40 @@
 
 #include "openroad/gpl/src/mbff.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <random>
+#include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "absl/strings/str_cat.h"
 #include "ant/AntennaChecker.hh"
+#include "db_sta/dbNetwork.hh"
 #include "db_sta/dbReadVerilog.hh"
+#include "db_sta/dbSta.hh"
 #include "dpl/Opendp.h"
 #include "est/EstimateParasitics.h"
+#include "gpl/Replace.h"
 #include "grt/GlobalRouter.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "openroad/gpl/src/graphicsNone.h"
+#include "power/Power.hh"
 #include "rsz/Resizer.hh"
+#include "sta/MinMax.hh"
+#include "sta/Parasitics.hh"
+#include "sta/PowerClass.hh"
+#include "sta/Scene.hh"
+#include "sta/Transition.hh"
 #include "stt/SteinerTreeBuilder.h"
 #include "tst/fixture.h"
+#include "tst/loaded_design.h"
 #include "utl/ServiceRegistry.h"
 
 namespace gpl {
@@ -79,7 +93,8 @@ class MBFFTestPeer
 
 namespace {
 
-class MBFFTestFixture : public tst::Fixture
+// The tools MBFF needs, without libraries.
+class MBFFToolsFixture : public tst::Fixture
 {
  protected:
   void SetUp() override
@@ -113,6 +128,25 @@ class MBFFTestFixture : public tst::Fixture
                                               global_router_.get(),
                                               opendp_.get(),
                                               estimate_parasitics_.get());
+  }
+
+  utl::Logger* logger_;
+  std::unique_ptr<utl::ServiceRegistry> service_registry_;
+  std::unique_ptr<ord::dbVerilogNetwork> verilog_network_;
+  std::unique_ptr<stt::SteinerTreeBuilder> stt_builder_;
+  std::unique_ptr<ant::AntennaChecker> antenna_checker_;
+  std::unique_ptr<dpl::Opendp> opendp_;
+  std::unique_ptr<grt::GlobalRouter> global_router_;
+  std::unique_ptr<est::EstimateParasitics> estimate_parasitics_;
+  std::unique_ptr<rsz::Resizer> resizer_;
+};
+
+class MBFFTestFixture : public MBFFToolsFixture
+{
+ protected:
+  void SetUp() override
+  {
+    MBFFToolsFixture::SetUp();
 
     loadTechAndLib(
         "test0",
@@ -156,15 +190,6 @@ class MBFFTestFixture : public tst::Fixture
     return odb::dbInst::create(block_, master, cell_name.c_str());
   }
 
-  utl::Logger* logger_;
-  std::unique_ptr<utl::ServiceRegistry> service_registry_;
-  std::unique_ptr<ord::dbVerilogNetwork> verilog_network_;
-  std::unique_ptr<stt::SteinerTreeBuilder> stt_builder_;
-  std::unique_ptr<ant::AntennaChecker> antenna_checker_;
-  std::unique_ptr<dpl::Opendp> opendp_;
-  std::unique_ptr<grt::GlobalRouter> global_router_;
-  std::unique_ptr<est::EstimateParasitics> estimate_parasitics_;
-  std::unique_ptr<rsz::Resizer> resizer_;
   std::unique_ptr<MBFF> mbff_;
 
   odb::dbLib* lib_;
@@ -472,6 +497,489 @@ TEST_F(MBFFTestFixture, RunDoesNotProduceUnderfilledTrays)
   }
   EXPECT_EQ(two_bit_count, 1);
   EXPECT_EQ(single_bit_count, 1);
+}
+
+// cluster_flops on asap7 single-bit flops (DFFHQNx1: D, CLK, QN), run through
+// Replace as the Tcl command does.
+class ClusterFlopsTest : public MBFFToolsFixture
+{
+ protected:
+  void SetUp() override
+  {
+    MBFFToolsFixture::SetUp();
+    tech_ = loadTechLef("asap7", path("asap7/asap7_tech_1x_201209.lef"));
+    lib_ = loadLibaryLef(
+        tech_, "SingleBit", path("SingleBit/asap7sc7p5t_28_L_1x_220121a.lef"));
+    readLiberty(path("SingleBit/asap7sc7p5t_SEQ_LVT_TT_nldm_220123.lib"));
+  }
+
+  std::string path(const std::string& file) const
+  {
+    return getFilePath("_main/openroad/gpl/test/" + file);
+  }
+
+  // Loads the 2-bit tray and the 4-bit tray four rows high.
+  void loadTrays()
+  {
+    loadLibaryLef(tech_, "2Bit", path("2BitTrayH2/asap7sc7p5t_DFFHQNV2X.lef"));
+    readLiberty(path("2BitTrayH2/asap7sc7p5t_DFFHQNV2X_LVT_TT_nldm_FAKE.lib"));
+    loadLibaryLef(tech_, "4Bit", path("4BitTrayH4/asap7sc7p5t_DFFHQNV4X.lef"));
+    readLiberty(path("4BitTrayH4/asap7sc7p5t_DFFHQNV4X_LVT_TT_nldm_FAKE.lib"));
+  }
+
+  int um(const int microns) const
+  {
+    return microns * tech_->getDbUnitsPerMicron();
+  }
+
+  // Adds a second 4-bit tray, two rows high and two slots wide.
+  void loadSquareTray()
+  {
+    loadLibaryLef(
+        tech_, "4BitH2W2", path("4BitTrayH2W2/asap7sc7p5t_DFFHQNH2V2X.lef"));
+    readLiberty(
+        path("4BitTrayH2W2/asap7sc7p5t_DFFHQNH2V2X_LVT_TT_nldm_FAKE.lib"));
+  }
+
+  // A 1 ns clock on the given port, so clustering weighs clock power.
+  void makeClock(const char* port)
+  {
+    sta::dbNetwork* network = sta_->getDbNetwork();
+    sta::PinSet pins(network);
+    pins.insert(network->dbToSta(block_->findBTerm(port)));
+    sta::FloatSeq waveform = {0.0f, 0.5e-9f};
+    sta_->makeClock("clk", pins, false, 1e-9f, waveform, "", sta_->cmdMode());
+  }
+
+  // Four flops in a 2 um square, each between its own input and output port.
+  void readFourFlops()
+  {
+    block_ = tst::readVerilogAndLink(path("mbff_orig_name.v"),
+                                     "tray_test",
+                                     /*hierarchy=*/false,
+                                     db_.get(),
+                                     sta_.get(),
+                                     logger_,
+                                     lib_);
+    block_->setDieArea(odb::Rect(0, 0, um(10), um(10)));
+    place("ff1", um(6), um(6));
+    place("ff2", um(4), um(6));
+    place("ff3", um(4), um(4));
+    place("ff4", um(6), um(4));
+    makeClock("clk1");
+  }
+
+  // Eight flops, four in each of two leaf modules under one mid module, placed
+  // on a 2 um grid.
+  void readHierarchicalFlops()
+  {
+    block_ = tst::readVerilogAndLink(path("mbff_hier.v"),
+                                     "mbff_hier",
+                                     /*hierarchy=*/true,
+                                     db_.get(),
+                                     sta_.get(),
+                                     logger_,
+                                     lib_);
+    block_->setDieArea(odb::Rect(0, 0, um(10), um(10)));
+    int i = 0;
+    for (odb::dbInst* inst : block_->getInsts()) {
+      inst->setLocation(um(2 + (i % 4) * 2), um(2 + (i / 4) * 2));
+      inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+      ++i;
+    }
+    makeClock("clk1");
+  }
+
+  // Flops scattered over a 100 um die, sharing a clock, each with its own D
+  // net.
+  void makeScatteredFlops(const int count)
+  {
+    odb::dbChip* chip = odb::dbChip::create(db_.get(), tech_);
+    block_ = odb::dbBlock::create(chip, "top");
+    block_->setDieArea(odb::Rect(0, 0, um(100), um(100)));
+    odb::dbNet* clk = odb::dbNet::create(block_, "clk");
+    clk->setSigType(odb::dbSigType::CLOCK);
+    odb::dbBTerm::create(clk, "clk")->setIoType(odb::dbIoType::INPUT);
+    odb::dbMaster* master = lib_->findMaster("DFFHQNx1_ASAP7_75t_L");
+    std::mt19937 rng(17);
+    std::uniform_int_distribution<int> coord(0, um(100) - 1);
+    for (int i = 0; i < count; ++i) {
+      const std::string name = absl::StrCat("ff", i);
+      odb::dbInst* inst = odb::dbInst::create(block_, master, name.c_str());
+      inst->setLocation(coord(rng), coord(rng));
+      inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+      inst->findITerm("CLK")->connect(clk);
+      inst->findITerm("D")->connect(
+          odb::dbNet::create(block_, absl::StrCat("d", i).c_str()));
+    }
+    sta_->postReadDef(block_);
+    makeClock("clk");
+  }
+
+  void place(const char* name, const int x, const int y)
+  {
+    odb::dbInst* inst = block_->findInst(name);
+    inst->setLocation(x, y);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  }
+
+  // Runs cluster_flops and returns what it logged.
+  std::string clusterFlops(const int max_split_size,
+                           const float tray_weight,
+                           const float timing_weight,
+                           const float clock_power_weight = 0)
+  {
+    Replace replace(db_.get(),
+                    sta_.get(),
+                    resizer_.get(),
+                    global_router_.get(),
+                    nullptr,
+                    nullptr,
+                    logger_);
+    logger_->redirectStringBegin();
+    try {
+      replace.runMBFF(max_split_size,
+                      tray_weight,
+                      timing_weight,
+                      /*threads=*/1,
+                      /*num_paths=*/0,
+                      clock_power_weight);
+    } catch (...) {
+      logger_->redirectStringEnd();
+      throw;
+    }
+    return logger_->redirectStringEnd();
+  }
+
+  // A single-bit flop and what its pins connect to.
+  struct Flop
+  {
+    std::string name;
+    odb::dbNet* d;
+    odb::dbNet* qn;
+    odb::dbNet* clk;
+    odb::dbModNet* d_mod;
+    odb::dbModNet* qn_mod;
+    odb::dbModNet* clk_mod;
+    odb::dbModule* module;
+    bool operator==(const Flop& other) const = default;
+  };
+
+  std::vector<Flop> flops() const
+  {
+    std::vector<Flop> result;
+    for (odb::dbInst* inst : block_->getInsts()) {
+      if (inst->getMaster()->getLib() == lib_) {
+        odb::dbITerm* d = inst->findITerm("D");
+        odb::dbITerm* qn = inst->findITerm("QN");
+        odb::dbITerm* clk = inst->findITerm("CLK");
+        result.push_back({inst->getName(),
+                          d->getNet(),
+                          qn->getNet(),
+                          clk->getNet(),
+                          d->getModNet(),
+                          qn->getModNet(),
+                          clk->getModNet(),
+                          inst->getModule()});
+      }
+    }
+    return result;
+  }
+
+  std::vector<odb::dbInst*> trays() const
+  {
+    std::vector<odb::dbInst*> result;
+    for (odb::dbInst* inst : block_->getInsts()) {
+      if (inst->getMaster()->getLib() != lib_) {
+        result.push_back(inst);
+      }
+    }
+    return result;
+  }
+
+  static int bits(odb::dbInst* tray)
+  {
+    int count = 0;
+    for (odb::dbITerm* iterm : tray->getITerms()) {
+      if (iterm->getMTerm()->getName().starts_with("D")) {
+        ++count;
+      }
+    }
+    return count;
+  }
+
+  static std::string origName(odb::dbITerm* iterm)
+  {
+    odb::dbStringProperty* prop
+        = odb::dbStringProperty::find(iterm, "orig_name");
+    return prop ? prop->getValue() : "";
+  }
+
+  // The one instance pin on a net, or null if it doesn't have exactly one.
+  static odb::dbITerm* onlyITerm(odb::dbNet* net)
+  {
+    auto iterms = net->getITerms();
+    return iterms.size() == 1 ? *iterms.begin() : nullptr;
+  }
+
+  // Each flop that is gone has moved into one tray: its D and QN nets (flat
+  // and hierarchical) reach
+  // the D and QN pins of one slot of a tray in the flop's module, those pins
+  // name the flop, and the tray's clock is the flop's clock. Every tray D pin
+  // is connected, so the trays hold exactly the flops that are gone.
+  void expectClusteredFrom(const std::vector<Flop>& before)
+  {
+    const std::vector<Flop> after = flops();
+    int moved = 0;
+    for (const Flop& flop : before) {
+      SCOPED_TRACE(flop.name);
+      if (block_->findInst(flop.name.c_str()) != nullptr) {
+        EXPECT_TRUE(std::ranges::find(after, flop) != after.end());
+        continue;
+      }
+      ++moved;
+      odb::dbITerm* d = onlyITerm(flop.d);
+      ASSERT_NE(d, nullptr);
+      odb::dbInst* tray = d->getInst();
+      const std::string slot = d->getMTerm()->getName().substr(1);
+      EXPECT_EQ(d->getMTerm()->getName(), "D" + slot);
+      EXPECT_EQ(origName(d), flop.name + "/D");
+      EXPECT_EQ(d->getModNet(), flop.d_mod);
+      if (flop.qn) {
+        odb::dbITerm* qn = tray->findITerm(("QN" + slot).c_str());
+        ASSERT_NE(qn, nullptr);
+        EXPECT_EQ(qn->getNet(), flop.qn);
+        EXPECT_EQ(qn->getModNet(), flop.qn_mod);
+        EXPECT_EQ(origName(qn), flop.name + "/QN");
+      }
+      odb::dbITerm* clk = tray->findITerm("CLK");
+      ASSERT_NE(clk, nullptr);
+      EXPECT_EQ(clk->getNet(), flop.clk);
+      EXPECT_EQ(clk->getModNet(), flop.clk_mod);
+      EXPECT_EQ(tray->getModule(), flop.module);
+      EXPECT_EQ(tray->getPlacementStatus(), odb::dbPlacementStatus::PLACED);
+    }
+
+    int slots = 0;
+    for (odb::dbInst* tray : trays()) {
+      for (odb::dbITerm* iterm : tray->getITerms()) {
+        if (iterm->getMTerm()->getName().starts_with("D")) {
+          EXPECT_NE(iterm->getNet(), nullptr)
+              << tray->getName() << "/" << iterm->getMTerm()->getName();
+        }
+      }
+      slots += bits(tray);
+    }
+    EXPECT_EQ(slots, moved);
+  }
+
+  odb::dbTech* tech_ = nullptr;
+  odb::dbLib* lib_ = nullptr;
+  odb::dbBlock* block_ = nullptr;
+};
+
+TEST_F(ClusterFlopsTest, FourFlopsMoveIntoTrays)
+{
+  loadTrays();
+  loadSquareTray();
+  readFourFlops();
+  const std::vector<Flop> before = flops();
+
+  clusterFlops(/*max_split_size=*/-1, /*tray_weight=*/40, /*timing_weight=*/1);
+
+  EXPECT_TRUE(flops().empty());
+  EXPECT_FALSE(trays().empty());
+  expectClusteredFrom(before);
+}
+
+TEST_F(ClusterFlopsTest, ActivityMovesToTheTrayPins)
+{
+  loadTrays();
+  readFourFlops();
+  const std::vector<Flop> before = flops();
+  sta::dbNetwork* network = sta_->getDbNetwork();
+  sta::Power* power = sta_->power();
+  // A distinct density and duty on each flop's D and QN pins.
+  auto density = [](const int flop, const bool qn) {
+    return 0.01f * (flop + 1) + (qn ? 0.5f : 0.0f);
+  };
+  auto duty = [](const int flop, const bool qn) {
+    return 0.1f * (flop + 1) + (qn ? 0.05f : 0.0f);
+  };
+  for (int i = 0; i < std::ssize(before); ++i) {
+    odb::dbInst* inst = block_->findInst(before[i].name.c_str());
+    power->setUserActivity(network->dbToSta(inst->findITerm("D")),
+                           density(i, false),
+                           duty(i, false),
+                           sta::PwrActivityOrigin::user);
+    power->setUserActivity(network->dbToSta(inst->findITerm("QN")),
+                           density(i, true),
+                           duty(i, true),
+                           sta::PwrActivityOrigin::user);
+  }
+
+  clusterFlops(/*max_split_size=*/-1, /*tray_weight=*/40, /*timing_weight=*/1);
+
+  ASSERT_TRUE(flops().empty());
+  for (int i = 0; i < std::ssize(before); ++i) {
+    SCOPED_TRACE(before[i].name);
+    odb::dbITerm* d = onlyITerm(before[i].d);
+    odb::dbITerm* qn = onlyITerm(before[i].qn);
+    ASSERT_NE(d, nullptr);
+    ASSERT_NE(qn, nullptr);
+    for (const auto [iterm, qn_pin] :
+         {std::pair{d, false}, std::pair{qn, true}}) {
+      const sta::Pin* pin = network->dbToSta(iterm);
+      ASSERT_TRUE(power->hasUserActivity(pin)) << iterm->getName();
+      const sta::PwrActivity activity = power->userActivity(pin);
+      EXPECT_FLOAT_EQ(activity.density(), density(i, qn_pin));
+      EXPECT_FLOAT_EQ(activity.duty(), duty(i, qn_pin));
+      EXPECT_EQ(activity.origin(), sta::PwrActivityOrigin::user);
+    }
+  }
+}
+
+TEST_F(ClusterFlopsTest, ScatteredFlopsMostlyMoveIntoTrays)
+{
+  loadTrays();
+  loadSquareTray();
+  makeScatteredFlops(100);
+  const std::vector<Flop> before = flops();
+
+  clusterFlops(/*max_split_size=*/50, /*tray_weight=*/60, /*timing_weight=*/1);
+
+  // Measured: 16 flops stay single, in 8 2-bit and 17 4-bit trays.
+  EXPECT_LT(flops().size() + trays().size(), 60);
+  EXPECT_TRUE(std::ranges::any_of(
+      trays(), [](odb::dbInst* tray) { return bits(tray) == 4; }));
+  expectClusteredFrom(before);
+}
+
+TEST_F(ClusterFlopsTest, FlopsWithoutTraysStay)
+{
+  makeScatteredFlops(100);
+  const std::vector<Flop> before = flops();
+
+  const std::string log = clusterFlops(
+      /*max_split_size=*/50, /*tray_weight=*/60, /*timing_weight=*/1);
+
+  EXPECT_NE(log.find("GPL-0137"), std::string::npos) << log;
+  EXPECT_NE(log.find("GPL-0138"), std::string::npos) << log;
+  EXPECT_TRUE(flops() == before);
+  EXPECT_TRUE(trays().empty());
+}
+
+TEST_F(ClusterFlopsTest, TraysStayInTheModulesOfTheirFlops)
+{
+  loadTrays();
+  readHierarchicalFlops();
+  const std::vector<Flop> before = flops();
+  std::set<uint32_t> modules;
+  for (const Flop& flop : before) {
+    modules.insert(flop.module->getId());
+  }
+  ASSERT_EQ(modules.size(), 2);
+
+  clusterFlops(/*max_split_size=*/-1, /*tray_weight=*/40, /*timing_weight=*/0);
+
+  EXPECT_TRUE(flops().empty());
+  expectClusteredFrom(before);
+  std::set<uint32_t> tray_modules;
+  for (odb::dbInst* tray : trays()) {
+    tray_modules.insert(tray->getModule()->getId());
+  }
+  EXPECT_EQ(tray_modules, modules);
+
+  // The nets on the tray pins are consistent enough to build Steiner trees
+  // and wire parasitics. Estimation skips nets with unplaced pins, so the
+  // ports get pins on the die edge.
+  odb::dbTechLayer* m2 = tech_->findLayer("M2");
+  int y = 0;
+  for (odb::dbBTerm* bterm : block_->getBTerms()) {
+    odb::dbBPin* bpin = odb::dbBPin::create(bterm);
+    odb::dbBox::create(bpin, m2, 0, y, 100, y + 100);
+    bpin->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    y += 500;
+  }
+  // The asap7 tech LEF has no layer RC: 1 ohm/um, 0.1 fF/um.
+  const sta::Scene* scene = sta_->cmdScene();
+  const double res = 1e6;
+  const double cap = 1e-10;
+  estimate_parasitics_->setHWireSignalRC(tech_, scene, res, cap);
+  estimate_parasitics_->setVWireSignalRC(tech_, scene, res, cap);
+  estimate_parasitics_->estimateParasitics(est::ParasiticsSrc::kPlacement);
+
+  sta::dbNetwork* network = sta_->getDbNetwork();
+  sta::Parasitics* parasitics = scene->parasitics(sta::MinMax::max());
+  // Each data net gets a wire model on its driver; the clock is ideal and
+  // gets none.
+  for (odb::dbInst* tray : trays()) {
+    for (odb::dbITerm* iterm : tray->getITerms()) {
+      if (iterm->getNet() == nullptr || iterm->getMTerm()->getName() == "CLK"
+          || iterm->getSigType().isSupply()) {
+        continue;
+      }
+      const sta::PinSet* drivers
+          = network->drivers(network->dbToSta(iterm->getNet()));
+      ASSERT_TRUE(drivers != nullptr && drivers->size() == 1)
+          << iterm->getName();
+      const sta::Parasitic* parasitic = parasitics->findPiElmore(
+          *drivers->begin(), sta::RiseFall::rise(), sta::MinMax::max());
+      ASSERT_NE(parasitic, nullptr) << iterm->getName();
+      float c2 = 0;
+      float rpi = 0;
+      float c1 = 0;
+      parasitics->piModel(parasitic, c2, rpi, c1);
+      EXPECT_GT(c1 + c2, 0) << iterm->getName();
+    }
+  }
+}
+
+TEST_F(ClusterFlopsTest, NegativeClockPowerWeightIsRejected)
+{
+  loadTrays();
+  readFourFlops();
+  const std::vector<Flop> before = flops();
+
+  EXPECT_THROW(clusterFlops(/*max_split_size=*/-1,
+                            /*tray_weight=*/40,
+                            /*timing_weight=*/0,
+                            /*clock_power_weight=*/-1),
+               std::runtime_error);
+  EXPECT_TRUE(flops() == before);
+}
+
+// The clock-tree power that banking saves outweighs a moderate tray weight:
+// without it the eight flops go into 2-bit trays, with it into 4-bit trays.
+class ClockPowerWeightTest
+    : public ClusterFlopsTest,
+      public ::testing::WithParamInterface<std::pair<float, int>>
+{
+};
+
+INSTANTIATE_TEST_SUITE_P(Weights,
+                         ClockPowerWeightTest,
+                         ::testing::Values(std::pair{0.0f, 2},
+                                           std::pair{3.0f, 4}));
+
+TEST_P(ClockPowerWeightTest, SetsTheTraySize)
+{
+  const auto [weight, tray_bits] = GetParam();
+  loadTrays();
+  readHierarchicalFlops();
+  const std::vector<Flop> before = flops();
+
+  clusterFlops(/*max_split_size=*/-1,
+               /*tray_weight=*/8,
+               /*timing_weight=*/0,
+               weight);
+
+  EXPECT_TRUE(flops().empty());
+  expectClusteredFrom(before);
+  ASSERT_FALSE(trays().empty());
+  for (odb::dbInst* tray : trays()) {
+    EXPECT_EQ(bits(tray), tray_bits) << tray->getName();
+  }
 }
 
 }  // namespace

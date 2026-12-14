@@ -59,10 +59,8 @@ Opendp::Opendp(odb::dbDatabase* db, utl::Logger* logger)
   dummy_cell_->setPlaced(true);
   dummy_cell_->setFixed(true);
   padding_ = std::make_shared<Padding>();
-  grid_ = std::make_unique<Grid>();
-  grid_->init(logger);
-  network_ = std::make_unique<Network>();
-  network_->init(logger);
+  grid_ = std::make_unique<Grid>(logger);
+  network_ = std::make_unique<Network>(logger);
   arch_ = std::make_unique<Architecture>();
 }
 
@@ -261,12 +259,15 @@ void Opendp::detailedPlacement(const int max_displacement_x,
   } else {
     initGrid(pdn_aware_);
     grid_->setFixedGridCells(*network_);
-    // Populate pixel->group for each fence region so diamondRecovery's
-    // underlying diamondSearch correctly enforces region constraints.
+    // Set each pixel's group (Grid::setPixelGroup) for each fence region so
+    // diamondRecovery's underlying diamondSearch enforces region constraints.
     if (!arch_->getRegions().empty()) {
       groupInitPixels2();
       groupInitPixels();
     }
+    // The negotiation can move a cell further than its window, so a
+    // shortfall within the windows is a warning here, not a stop.
+    checkWindowSupply(/*fatal=*/false);
     if (!quiet_) {
       logger_->info(DPL, 1102, "Legalizing using negotiation legalizer.");
     }
@@ -302,14 +303,14 @@ void Opendp::detailedPlacement(const int max_displacement_x,
     negotiation.legalize();
     negotiation.commitNegotiationPosToDpl();
 
-    if (negotiation.numViolations() > 0) {
-      logger_->warn(DPL,
-                    701,
+    const int num_violations = negotiation.numViolations();
+    if (num_violations > 0) {
+      logger_->info(DPL,
+                    705,
                     "NegotiationLegalizer did not fully converge. "
                     "Violations remain: {}",
-                    negotiation.numViolations());
-      logger_->metric("NL__no__converge__final_violations",
-                      negotiation.numViolations());
+                    num_violations);
+      logger_->metric("NL__no__converge__final_violations", num_violations);
       const auto illegal_nodes = negotiation.getIllegalNodes();
       // Cap the list; saveFailures keeps the full set for the report file.
       constexpr size_t kMaxIllegalNodesReported = 10;
@@ -338,6 +339,12 @@ void Opendp::detailedPlacement(const int max_displacement_x,
     total_moves_ = negotiation_stats_->total_moves;
     findDisplacementStats();
     updateDbInstLocations();
+    if (num_violations > 0) {
+      logger_->error(DPL,
+                     701,
+                     "Detailed placement failed: {} instances remain illegal.",
+                     num_violations);
+    }
   }
   // A pixel per site of the core: every command that reads them makes them
   // again (initGrid), and on a large die they are tens of GB that the
@@ -739,7 +746,7 @@ void Opendp::groupAssignCellRegions()
       for (GridX x{0}; x < row_site_count; x++) {
         for (GridY y{0}; y < row_count; y++) {
           const Pixel* pixel = grid_->gridPixel(x, y);
-          if (pixel->is_valid && pixel->group == group) {
+          if (pixel->is_valid && grid_->pixelGroup(pixel) == group) {
             total_site_area += grid_->rowHeight(y).v * site_width;
           }
         }
@@ -907,7 +914,7 @@ void Opendp::groupInitPixels()
           // Assign group to each pixel.
           Pixel* pixel = grid_->gridPixel(l, k);
           if (pixel->util == 1.0) {
-            pixel->group = group;
+            grid_->setPixelGroup(pixel, group);
             pixel->is_valid = true;
             pixel->util = 1.0;
           } else if (pixel->util > 0.0 && pixel->util < 1.0) {

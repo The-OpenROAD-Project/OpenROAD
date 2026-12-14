@@ -9,11 +9,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <string>
 
 #include "rcx/array1.h"
 #include "utl/Logger.h"
 
 namespace rcx {
+
+constexpr int kWordSeparatorsSize = 24;
 
 static FILE* ath_openFile(const char* name,
                           const char* mode,
@@ -89,7 +92,7 @@ void Parser::init()
     _wordArray[ii] = ath_allocCharWord(512, _logger);
   }
 
-  _wordSeparators = ath_allocCharWord(24, _logger);
+  _wordSeparators = ath_allocCharWord(kWordSeparatorsSize, _logger);
 
   strcpy(_wordSeparators, " \n\t");
 
@@ -253,17 +256,18 @@ int Parser::mkWords(const char* word, const char* sep)
     return 0;
   }
 
-  char buf1[100];
+  std::string saved_separators;
   if (sep != nullptr) {
-    strcpy(buf1, _wordSeparators);
-    strcpy(_wordSeparators, sep);
+    saved_separators = _wordSeparators;
+    snprintf(_wordSeparators, kWordSeparatorsSize, "%s", sep);
   }
 
-  strcpy(_line, word);
+  snprintf(_line, _lineSize, "%s", word);
   _currentWordCnt = mkWords(0);
 
   if (sep != nullptr) {
-    strcpy(_wordSeparators, buf1);
+    snprintf(
+        _wordSeparators, kWordSeparatorsSize, "%s", saved_separators.c_str());
   }
 
   return _currentWordCnt;
