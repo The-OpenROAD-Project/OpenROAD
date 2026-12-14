@@ -1440,6 +1440,8 @@ class Gui
   void unregisterHeatMap(HeatMapDataSource* heatmap);
   // Whether `renderer` is the one registerHeatMap made for a heat map.
   bool isHeatMapRenderer(const Renderer* renderer) const;
+  // The heat map `renderer` draws, or null when it is no heat map's.
+  HeatMapDataSource* getHeatMapOf(const Renderer* renderer) const;
   const std::set<HeatMapDataSource*>& getHeatMaps();
   HeatMapDataSource* getHeatMap(const std::string& name);
 

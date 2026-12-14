@@ -233,10 +233,7 @@ TEST_F(ScriptViewTest, ARendererControlInAnImagesOptionsHoldsForTheImage)
   renderer.addDisplayControl("A", true, {}, {"B"});
   renderer.addDisplayControl("B", true);
   Gui::get()->registerRenderer(&renderer);
-  getLogger()->redirectStringBegin();
   const ScriptView::Frame frame = view_.frame({{"Test Group/A", true}});
-  EXPECT_EQ(getLogger()->redirectStringEnd().find("WEB-0135"),
-            std::string::npos);
   ASSERT_NE(frame.renderer_controls, nullptr);
   EXPECT_TRUE(frame.renderer_controls->check("Test Group/A"));
   EXPECT_FALSE(frame.renderer_controls->check("Test Group/B"))
@@ -254,6 +251,41 @@ TEST_F(ScriptViewTest, ARendererControlInAnImagesOptionsHoldsForTheImage)
   }
   EXPECT_TRUE(view_.checkRendererControl("Test Group/A"));
   EXPECT_TRUE(view_.checkRendererControl("Test Group/B"));
+  Gui::get()->unregisterRenderer(&renderer);
+}
+
+// A backend with a window, as Qt's MainWindow is.
+class WindowBackend : public GuiBackend
+{
+ public:
+  bool hasWindow() const override { return true; }
+  void redraw() override {}
+  void pause(int) override {}
+  bool isPaused() const override { return false; }
+};
+
+// With a Qt window open, Qt's display controls and its RenderThread own the
+// renderers: an image draws none of them and ignores, with a warning, the
+// renderer options it is given.
+TEST_F(ScriptViewTest, WithAQtWindowAnImageDrawsNoRenderers)
+{
+  ControlsOnlyRenderer renderer;
+  renderer.addDisplayControl("A", true);
+  Gui::get()->registerRenderer(&renderer);
+  WindowBackend window;
+  Gui::get()->setBackend(&window);
+  ASSERT_TRUE(Gui::hasUI());
+  getLogger()->redirectStringBegin();
+  const ScriptView::Frame frame = view_.frame({{"Test Group/A", false}});
+  const std::string log = getLogger()->redirectStringEnd();
+  Gui::get()->setBackend(nullptr);
+  EXPECT_NE(log.find("WEB-0135"), std::string::npos);
+  EXPECT_FALSE(frame.draw_renderers);
+  EXPECT_TRUE(frame.renderer_layers.empty());
+  EXPECT_EQ(frame.vis.renderer_controls, nullptr);
+
+  const ScriptView::Frame without = view_.frame({{"Test Group/A", false}});
+  EXPECT_TRUE(without.draw_renderers);
   Gui::get()->unregisterRenderer(&renderer);
 }
 

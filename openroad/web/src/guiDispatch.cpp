@@ -1172,6 +1172,16 @@ bool Gui::isHeatMapRenderer(const Renderer* renderer) const
       [renderer](const auto& entry) { return entry.second.get() == renderer; });
 }
 
+HeatMapDataSource* Gui::getHeatMapOf(const Renderer* renderer) const
+{
+  for (const auto& [heat_map, heat_map_renderer] : heat_map_renderers_) {
+    if (heat_map_renderer.get() == renderer) {
+      return heat_map;
+    }
+  }
+  return nullptr;
+}
+
 void Gui::setChartFactory(ChartFactory factory)
 {
   chart_factory_ = std::move(factory);

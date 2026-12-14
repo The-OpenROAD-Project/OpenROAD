@@ -26,6 +26,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
 #include <sstream>
 #include <string>
@@ -494,6 +495,11 @@ void WebServer::serve(int port,
         }
       }
       seedRendererControls(hook);
+      // A saved image's tile reads that image's controls, on this thread.
+      std::optional<ScriptView::ImageRendererControls> image_controls;
+      if (frame.renderer_controls != nullptr) {
+        image_controls.emplace(frame.renderer_controls);
+      }
       for (web::Renderer* renderer : web::Gui::get()->renderers()) {
         // Heat maps have a tile layer of their own here, and their own pass
         // in save_image -web.

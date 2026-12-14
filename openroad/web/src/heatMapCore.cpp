@@ -1441,6 +1441,50 @@ void registerBuiltinHeatMapSources(sta::dbSta* sta, utl::Logger* logger)
   }
 }
 
+void HeatMapDataSource::drawMap(Painter& painter)
+{
+  for (const auto& map_point :
+       getVisibleMap(painter.getBounds(), painter.getPixelsPerDBU())) {
+    painter.setPen(map_point.color, true);
+    painter.setBrush(map_point.color);
+    painter.drawRect(map_point.rect);
+
+    if (getShowNumbers()) {
+      const int x = map_point.rect.xCenter();
+      const int y = map_point.rect.yCenter();
+      const Painter::Anchor text_anchor = Painter::Anchor::kCenter;
+      const double text_rect_margin = 0.8;
+
+      const std::string text = formatValue(map_point.value, false);
+      const odb::Rect text_bound
+          = painter.stringBoundaries(x, y, text_anchor, text);
+      if (text_bound.dx() < text_rect_margin * map_point.rect.dx()
+          && text_bound.dy() < text_rect_margin * map_point.rect.dy()) {
+        painter.setPen(Painter::kWhite, true);
+        painter.drawString(x, y, text_anchor, text);
+      }
+    }
+  }
+
+  if (getShowLegend()) {
+    std::vector<std::pair<int, std::string>> legend;
+    for (const auto& [color_index, color_value] : getLegendValues()) {
+      legend.emplace_back(color_index, formatValue(color_value, true));
+    }
+    getColorGenerator().drawLegend(painter, legend);
+  }
+}
+
+void HeatMapDataSource::drawMapForImage(Painter& painter)
+{
+  setIssueRedraw(false);
+  destroyMap();
+  ensureMap();
+  drawMap(painter);
+  destroyMap();
+  setIssueRedraw(true);
+}
+
 // Internal: reachable only through makeHeatMapRenderer below.
 namespace {
 
@@ -1468,45 +1512,16 @@ class HeatMapRenderer : public Renderer
       return;
     }
 
-    if (first_paint_) {
+    // A design read since it was shown is another block: show it again, so
+    // the map's callbacks move to the new block.
+    if (first_paint_ || shown_chip_ != datasource_.getChip()) {
       first_paint_ = false;
+      shown_chip_ = datasource_.getChip();
       datasource_.ensureMap();
       datasource_.onShow();
     }
 
-    for (const auto& map_point : datasource_.getVisibleMap(
-             painter.getBounds(), painter.getPixelsPerDBU())) {
-      painter.setPen(map_point.color, true);
-      painter.setBrush(map_point.color);
-      painter.drawRect(map_point.rect);
-
-      if (datasource_.getShowNumbers()) {
-        const int x = map_point.rect.xCenter();
-        const int y = map_point.rect.yCenter();
-        const Painter::Anchor text_anchor = Painter::Anchor::kCenter;
-        const double text_rect_margin = 0.8;
-
-        const std::string text
-            = datasource_.formatValue(map_point.value, false);
-        const odb::Rect text_bound
-            = painter.stringBoundaries(x, y, text_anchor, text);
-        if (text_bound.dx() < text_rect_margin * map_point.rect.dx()
-            && text_bound.dy() < text_rect_margin * map_point.rect.dy()) {
-          painter.setPen(Painter::kWhite, true);
-          painter.drawString(x, y, text_anchor, text);
-        }
-      }
-    }
-
-    if (datasource_.getShowLegend()) {
-      std::vector<std::pair<int, std::string>> legend;
-      for (const auto& [color_index, color_value] :
-           datasource_.getLegendValues()) {
-        legend.emplace_back(color_index,
-                            datasource_.formatValue(color_value, true));
-      }
-      datasource_.getColorGenerator().drawLegend(painter, legend);
-    }
+    datasource_.drawMap(painter);
   }
 
   std::string getSettingsGroupName() override
@@ -1538,6 +1553,8 @@ class HeatMapRenderer : public Renderer
  private:
   HeatMapDataSource& datasource_;
   bool first_paint_;
+  // The chip the map was last shown on.
+  odb::dbChip* shown_chip_ = nullptr;
 
   static constexpr char kDatasourcePrefix[] = "data#";
   static constexpr char kGroupnamePrefix[] = "HeatMap#";

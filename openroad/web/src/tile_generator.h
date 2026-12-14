@@ -39,7 +39,8 @@ class dbSta;
 
 namespace web {
 class HeatMapDataSource;
-}
+class RendererControls;
+}  // namespace web
 
 namespace utl {
 class Logger;
@@ -151,6 +152,10 @@ struct TileFrame
   // font heights — are multiplied by it so they come out the same size on every
   // display instead of shrinking as the ratio rises: the display's dpr.
   double px_per_css = 1.0;
+  // The renderer controls of the saved image this frame belongs to, or null
+  // for the shared ones: the renderer hook opens them on the thread drawing
+  // the frame (ScriptView::ImageRendererControls).
+  const RendererControls* renderer_controls = nullptr;
 
   // DBU → pixels within the tile.  Y counts up from the tile's bottom edge;
   // callers that write into the buffer apply the row flip themselves.
@@ -434,6 +439,11 @@ struct TileVisibility
   // overlay renders every frame even when not paused, accepting the
   // occasional inconsistency for smoother visualization.
   bool debug_live = false;
+
+  // A saved image's renderer controls (ScriptView::Frame), which the debug
+  // renderers drawn into its tiles read instead of the shared ones.  Null for
+  // the browser's tiles.
+  std::shared_ptr<const RendererControls> renderer_controls;
 
   // Per-metal-layer visibility: when has_visible_layers is true, pin marker
   // rendering skips BPin boxes whose tech layer is not in this set.
@@ -1030,6 +1040,9 @@ class TileGenerator
   // Install (or clear with `{}`) the renderer bridge.  Global process state;
   // installed by WebServer on serve() and cleared on stop().
   static void setRendererHooks(RendererHooks hooks);
+  // True while a draw hook is installed: save_image's debug_renderers pass
+  // then draws the renderers other than the heat maps.
+  static bool rendererHooksInstalled();
 
   // Rasterize a WebPainter's recorded DrawOps into the tile's pixel
   // buffer.  Public so that the debug-overlay callback (living in
@@ -1178,10 +1191,12 @@ class TileGenerator
   // The same, for the layer-independent Renderer::drawObjects pass, so
   // save_image composites it once per tile instead of once per layer.  The
   // interactive path gets it from generateOverlayTile.
-  std::vector<unsigned char> renderDebugRendererTile(int z,
-                                                     int x,
-                                                     int y,
-                                                     bool debug_live) const;
+  std::vector<unsigned char> renderDebugRendererTile(
+      int z,
+      int x,
+      int y,
+      bool debug_live,
+      const RendererControls* renderer_controls) const;
 
   // Private counterpart of setRendererHooks: invokes the installed draw hook
   // (if any) for this tile.  See RendererHooks above for the `layer`

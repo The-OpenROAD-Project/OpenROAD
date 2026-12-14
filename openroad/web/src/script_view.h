@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "display_control_tree.h"
+#include "odb/db.h"
 #include "odb/dbBlockCallBackObj.h"
 #include "odb/dbChipCallBackObj.h"
 #include "renderer_controls.h"
@@ -84,6 +85,13 @@ class ScriptView : public GuiBackend
     // shared controls are left as they were: the renderers read these only
     // while they draw the image (ImageRendererControls).
     std::shared_ptr<const RendererControls> renderer_controls;
+    // False with a Qt window open: the renderers answer to Qt's display
+    // controls then, and Qt's RenderThread draws them, so the image draws
+    // none of them and its renderer options are ignored (WEB-0135).
+    bool draw_renderers = true;
+    // The visible tech layers the renderers' drawLayer is called for, in
+    // RenderThread's order.
+    std::vector<odb::dbTechLayer*> renderer_layers;
     // The markers the DRC viewer would show, if any.
     odb::dbMarkerCategory* markers = nullptr;
   };
