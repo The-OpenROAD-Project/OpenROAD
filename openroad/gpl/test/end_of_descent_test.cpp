@@ -162,9 +162,11 @@ class EndOfDescentTest : public tst::Fixture
       if (!gcell->isInstance()) {
         continue;
       }
-      worst = std::max({worst,
-                        std::abs(gcell->dCx() - coordis[i].x),
-                        std::abs(gcell->dCy() - coordis[i].y)});
+      worst = std::max({
+          worst,
+          std::abs(gcell->dCx() - coordis[i].x),
+          std::abs(gcell->dCy() - coordis[i].y),
+      });
     }
     return worst;
   }
