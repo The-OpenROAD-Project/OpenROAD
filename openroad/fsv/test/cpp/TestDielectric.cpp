@@ -99,7 +99,7 @@ void checkCubes(const Dielectric<D>& d, const AlignedBox<D>& region)
     }
     double clearance = 0.5;
     for (const AlignedBox<D>& w : wires) {
-      clearance = std::min(clearance, linfDistance(p, w));
+      clearance = std::min(clearance, w.linfDistance(p));
     }
     if (clearance <= 0) {
       continue;
