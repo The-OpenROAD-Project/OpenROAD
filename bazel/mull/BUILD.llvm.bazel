@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: BSD-3-Clause
+load("@bazel_skylib//rules/directory:directory.bzl", "directory")
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "bin/clang",
+    "bin/clang++",
+    "lib/libclangTooling.a",
+])
+
+directory(
+    name = "resource_dir",
+    srcs = glob(["lib/clang/23/**"]),
+)
+
+directory(
+    name = "resource_include_dir",
+    srcs = glob(["lib/clang/23/include/**"]),
+)
+
+filegroup(
+    name = "include",
+    srcs = glob([
+        "include/**",
+        "lib/clang/*/include/**",
+    ]) + glob(
+        ["lib/clang/*/share/**"],
+        allow_empty = True,
+    ),
+)
+
+filegroup(
+    name = "lib",
+    srcs = glob(
+        [
+            "lib/clang/*/lib/**",
+            "lib/libLLVM*.so*",
+            "lib/libclang*.so*",
+        ],
+        allow_empty = True,
+    ),
+)
+
+cc_library(
+    name = "clang_headers",
+    hdrs = glob(["include/**"]),
+    strip_include_prefix = "include",
+)

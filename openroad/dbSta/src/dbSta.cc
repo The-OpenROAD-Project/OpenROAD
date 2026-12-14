@@ -40,6 +40,7 @@
 #include "odb/dbObject.h"
 #include "odb/dbTypes.h"
 #include "power/Power.hh"
+#include "search/Levelize.hh"
 #include "sta/ArcDelayCalc.hh"
 #include "sta/Clock.hh"
 #include "sta/Delay.hh"
@@ -174,12 +175,16 @@ class dbStaCbk : public odb::dbBlockCallBackObj
   void inDbModNetDestroy(odb::dbModNet* modnet) override;
   void inDbITermPostConnect(odb::dbITerm* iterm) override;
   void inDbITermPreDisconnect(odb::dbITerm* iterm) override;
+  void inDbITermPostConnectModNet(odb::dbITerm* iterm) override;
+  void inDbITermPreDisconnectModNet(odb::dbITerm* iterm) override;
   void inDbITermDestroy(odb::dbITerm* iterm) override;
   void inDbModITermPostConnect(odb::dbModITerm* moditerm) override;
   void inDbModITermPreDisconnect(odb::dbModITerm* moditerm) override;
   void inDbModITermDestroy(odb::dbModITerm* moditerm) override;
   void inDbBTermPostConnect(odb::dbBTerm* bterm) override;
   void inDbBTermPreDisconnect(odb::dbBTerm* bterm) override;
+  void inDbBTermPostConnectModNet(odb::dbBTerm* bterm) override;
+  void inDbBTermPreDisconnectModNet(odb::dbBTerm* bterm) override;
   void inDbBTermCreate(odb::dbBTerm*) override;
   void inDbBTermDestroy(odb::dbBTerm* bterm) override;
   void inDbBTermSetIoType(odb::dbBTerm* bterm,
@@ -197,6 +202,8 @@ class dbStaCbk : public odb::dbBlockCallBackObj
  private:
   // for inDbInstSwapMasterBefore/inDbInstSwapMasterAfter
   bool swap_master_arcs_equiv_ = false;
+  // Neither the old nor the new master has a liberty cell.
+  bool swap_master_sta_oblivious_ = false;
 
   dbSta* sta_;
   dbNetwork* network_ = nullptr;
@@ -1206,6 +1213,76 @@ void dbSta::replaceCell(Instance* inst, Cell* to_cell, LibertyCell* to_lib_cell)
   network->replaceCell(inst, to_cell);
 }
 
+void dbSta::replaceCellBefore(const Instance* inst, const LibertyCell* to_cell)
+{
+  if (to_cell && network_->libertyCell(inst)) {
+    Sta::replaceCellBefore(inst, to_cell);
+    return;
+  }
+  if (!graph_) {
+    return;
+  }
+  // Sta::replaceCellBefore needs liberty cells on both sides. When one side
+  // has none, every input pin capacitance changes and every arc between pins
+  // is removed or added.
+  std::unique_ptr<InstancePinIterator> pin_iter{network_->pinIterator(inst)};
+  while (pin_iter->hasNext()) {
+    const Pin* pin = pin_iter->next();
+    Vertex* vertex;
+    Vertex* bidir_drvr_vertex;
+    graph_->pinVertices(pin, vertex, bidir_drvr_vertex);
+    if (!vertex) {
+      continue;
+    }
+    const PortDirection* dir = network_->direction(pin);
+    if (dir->isAnyInput()) {
+      delaysInvalidFromFanin(vertex);
+      // New arcs start at input pins; relevelize through them.
+      levelize_->relevelizeFrom(vertex);
+    }
+    if (bidir_drvr_vertex) {
+      delaysInvalidFrom(bidir_drvr_vertex);
+    } else if (dir->isAnyOutput()) {
+      delaysInvalidFrom(vertex);
+    }
+    for (Vertex* from_vertex : {vertex, bidir_drvr_vertex}) {
+      if (!from_vertex) {
+        continue;
+      }
+      VertexOutEdgeIterator edge_iter(from_vertex, graph_);
+      while (edge_iter.hasNext()) {
+        Edge* edge = edge_iter.next();
+        if (!edge->isWire()) {
+          deleteEdge(edge);
+        }
+      }
+    }
+  }
+}
+
+void dbSta::replaceCellAfter(const Instance* inst)
+{
+  // makeInstanceAfter makes no vertices for an instance without a liberty
+  // cell, so its pins may still lack them.
+  std::vector<const Pin*> new_vertex_pins;
+  if (graph_) {
+    std::unique_ptr<InstancePinIterator> pin_iter{network_->pinIterator(inst)};
+    while (pin_iter->hasNext()) {
+      Pin* pin = pin_iter->next();
+      if (!network_->direction(pin)->isPowerGround()
+          && !graph_->pinLoadVertex(pin)) {
+        graph_->makePinVertices(pin);
+        new_vertex_pins.push_back(pin);
+      }
+    }
+  }
+  Sta::replaceCellAfter(inst);
+  // Make the wire edges to and from the new vertices.
+  for (const Pin* pin : new_vertex_pins) {
+    connectPinAfter(pin);
+  }
+}
+
 void dbSta::deleteNet(Net* net)
 {
   NetworkEdit* network = networkCmdEdit();
@@ -1228,6 +1305,59 @@ void dbSta::disconnectPin(Pin* pin)
 {
   NetworkEdit* network = networkCmdEdit();
   network->disconnectPin(pin);
+}
+
+void dbSta::connectModNetPinAfter(const Pin* pin)
+{
+  if (pin == nullptr) {
+    return;
+  }
+  for (Mode* mode : modes_) {
+    mode->sdc()->connectPinAfter(pin);
+    for (const auto& [corner, corner_sdc] : mode->cornerSdcs()) {
+      corner_sdc->connectPinAfter(pin);
+    }
+  }
+  if (graph_) {
+    if (network_->isHierarchical(pin)) {
+      EdgesThruHierPinIterator edge_iter(pin, network_, graph_);
+      while (edge_iter.hasNext()) {
+        Edge* edge = edge_iter.next();
+        if (edge->isWire()) {
+          Vertex* from_vertex = edge->from(graph_);
+          Vertex* to_vertex = edge->to(graph_);
+          search_->requiredInvalid(from_vertex);
+          search_->arrivalInvalid(to_vertex);
+          search_->endpointInvalid(to_vertex);
+        }
+      }
+    } else {
+      Vertex* vertex = nullptr;
+      Vertex* bidir_drvr_vertex = nullptr;
+      graph_->pinVertices(pin, vertex, bidir_drvr_vertex);
+      auto invalidate_vertex = [this](Vertex* v) {
+        if (v) {
+          search_->arrivalInvalid(v);
+          search_->requiredInvalid(v);
+          search_->endpointInvalid(v);
+        }
+      };
+      invalidate_vertex(vertex);
+      invalidate_vertex(bidir_drvr_vertex);
+      if (network_->isDriver(pin)) {
+        Vertex* drvr_vertex = bidir_drvr_vertex ? bidir_drvr_vertex : vertex;
+        if (drvr_vertex) {
+          VertexOutEdgeIterator edge_iter(drvr_vertex, graph_);
+          while (edge_iter.hasNext()) {
+            Edge* edge = edge_iter.next();
+            Vertex* to_vertex = edge->to(graph_);
+            search_->arrivalInvalid(to_vertex);
+            search_->endpointInvalid(to_vertex);
+          }
+        }
+      }
+    }
+  }
 }
 
 ////////////////////////////////////////////////////////////////
@@ -1404,11 +1534,13 @@ void dbStaCbk::inDbInstSwapMasterBefore(odb::dbInst* inst,
   LibertyCell* from_lib_cell = network_->libertyCell(inst);
   Instance* sta_inst = network_->dbToSta(inst);
 
-  if (!to_lib_cell && !from_lib_cell) {
-    return;  // sta is oblivious
+  swap_master_sta_oblivious_ = !to_lib_cell && !from_lib_cell;
+  if (swap_master_sta_oblivious_) {
+    return;
   }
 
-  swap_master_arcs_equiv_ = sta::equivCellsArcs(from_lib_cell, to_lib_cell);
+  swap_master_arcs_equiv_ = from_lib_cell && to_lib_cell
+                            && sta::equivCellsArcs(from_lib_cell, to_lib_cell);
 
   if (swap_master_arcs_equiv_) {
     sta_->replaceEquivCellBefore(sta_inst, to_lib_cell);
@@ -1419,12 +1551,11 @@ void dbStaCbk::inDbInstSwapMasterBefore(odb::dbInst* inst,
 
 void dbStaCbk::inDbInstSwapMasterAfter(odb::dbInst* inst)
 {
-  Instance* sta_inst = network_->dbToSta(inst);
-
-  if (!network_->libertyCell(sta_inst)) {
-    return;  // sta is oblivious
+  if (swap_master_sta_oblivious_) {
+    return;
   }
 
+  Instance* sta_inst = network_->dbToSta(inst);
   if (swap_master_arcs_equiv_) {
     sta_->replaceEquivCellAfter(sta_inst);
   } else {
@@ -1459,6 +1590,21 @@ void dbStaCbk::inDbITermPreDisconnect(odb::dbITerm* iterm)
   network_->disconnectPinBefore(pin);
 }
 
+void dbStaCbk::inDbITermPostConnectModNet(odb::dbITerm* iterm)
+{
+  Pin* pin = network_->dbToSta(iterm);
+  network_->connectPinAfter(pin);
+  if (iterm->getNet() != nullptr) {
+    sta_->connectModNetPinAfter(pin);
+  }
+}
+
+void dbStaCbk::inDbITermPreDisconnectModNet(odb::dbITerm* iterm)
+{
+  Pin* pin = network_->dbToSta(iterm);
+  network_->disconnectModNetPinBefore(pin);
+}
+
 void dbStaCbk::inDbITermDestroy(odb::dbITerm* iterm)
 {
   sta_->deletePinBefore(network_->dbToSta(iterm));
@@ -1468,8 +1614,8 @@ void dbStaCbk::inDbModITermPostConnect(odb::dbModITerm* moditerm)
 {
   Pin* pin = network_->dbToSta(moditerm);
   network_->connectPinAfter(pin);
-  // Connection is made by odb::dbITerm callbacks. Calling this causes problem.
-  // sta_->connectPinAfter(pin);
+  // Wire edges are maintained by odb::dbITerm/dbBTerm callbacks on dbNet.
+  sta_->connectModNetPinAfter(pin);
 }
 
 void dbStaCbk::inDbModITermPreDisconnect(odb::dbModITerm* moditerm)
@@ -1477,7 +1623,7 @@ void dbStaCbk::inDbModITermPreDisconnect(odb::dbModITerm* moditerm)
   Pin* pin = network_->dbToSta(moditerm);
   // Connection is made by odb::dbITerm callbacks. Calling this causes problem.
   // sta_->disconnectPinBefore(pin);
-  network_->disconnectPinBefore(pin);
+  network_->disconnectModNetPinBefore(pin);
 }
 
 void dbStaCbk::inDbModITermDestroy(odb::dbModITerm* moditerm)
@@ -1497,6 +1643,21 @@ void dbStaCbk::inDbBTermPreDisconnect(odb::dbBTerm* bterm)
   Pin* pin = network_->dbToSta(bterm);
   sta_->disconnectPinBefore(pin);
   network_->disconnectPinBefore(pin);
+}
+
+void dbStaCbk::inDbBTermPostConnectModNet(odb::dbBTerm* bterm)
+{
+  Pin* pin = network_->dbToSta(bterm);
+  network_->connectPinAfter(pin);
+  if (bterm->getNet() != nullptr) {
+    sta_->connectModNetPinAfter(pin);
+  }
+}
+
+void dbStaCbk::inDbBTermPreDisconnectModNet(odb::dbBTerm* bterm)
+{
+  Pin* pin = network_->dbToSta(bterm);
+  network_->disconnectModNetPinBefore(pin);
 }
 
 // 3DIC: these callbacks are hooked on chiplet blocks, whose bterms are
@@ -1526,7 +1687,7 @@ void dbStaCbk::inDbBTermCreate(odb::dbBTerm* bterm)
   if (decline3DicBoundaryEdit(bterm, "creation")) {
     return;
   }
-  sta_->getDbNetwork()->makeTopPort(bterm);
+  sta_->getDbNetwork()->makeTopPortBeforeBusPorts(bterm);
   Pin* pin = network_->dbToSta(bterm);
   sta_->makePortPinAfter(pin);
 }
@@ -1584,10 +1745,19 @@ void dbStaCbk::inDbModInstDestroy(odb::dbModInst* modinst)
 
 void dbStaCbk::inDbModBTermPostConnect(odb::dbModBTerm* modbterm)
 {
+  if (odb::dbModITerm* parent_moditerm = modbterm->getParentModITerm()) {
+    Pin* pin = network_->dbToSta(parent_moditerm);
+    network_->connectPinAfter(pin);
+    sta_->connectModNetPinAfter(pin);
+  }
 }
 
 void dbStaCbk::inDbModBTermPreDisconnect(odb::dbModBTerm* modbterm)
 {
+  if (odb::dbModITerm* parent_moditerm = modbterm->getParentModITerm()) {
+    Pin* pin = network_->dbToSta(parent_moditerm);
+    network_->disconnectModNetPinBefore(pin);
+  }
 }
 
 ////////////////////////////////////////////////////////////////

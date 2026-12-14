@@ -6,8 +6,12 @@
 
 #include "db/obj/frShape.h"
 #include "db/obj/frVia.h"
+#include "drt-global.h"
 #include "fixture.h"
+#include "frBaseTypes.h"
 #include "io/io.h"
+#include "odb/db.h"
+#include "odb/dbTypes.h"
 
 namespace drt {
 namespace {
@@ -115,6 +119,130 @@ TEST_F(DefaultViaTest, MissingViasBelowRoutingFloor)
 {
   initDefaultVias();
   EXPECT_EQ(design->getTech()->getLayer(3)->getDefaultViaDef(), nullptr);
+}
+
+class NdrSafeDistTest : public Fixture
+{
+ protected:
+  void SetUp() override
+  {
+    auto tech = design->getTech();
+    addLayer(tech, "v1", odb::dbTechLayerType::CUT);
+    addLayer(tech,
+             "m2",
+             odb::dbTechLayerType::ROUTING,
+             odb::dbTechLayerDir::VERTICAL);
+    addLayer(tech, "v2", odb::dbTechLayerType::CUT);
+    addLayer(tech,
+             "m3",
+             odb::dbTechLayerType::ROUTING,
+             odb::dbTechLayerDir::HORIZONTAL);
+    router_cfg->BOTTOM_ROUTING_LAYER = kM2;
+    router_cfg->TOP_ROUTING_LAYER = kM2;
+    odb::dbBlock::create(odb::dbChip::create(db_tech->getDb(), db_tech),
+                         "block");
+    ndr_ = odb::dbTechNonDefaultRule::create(db_tech, "ndr");
+  }
+
+  void setSpacing(const frLayerNum layer_num, const int spacing)
+  {
+    odb::dbTechLayer* layer
+        = design->getTech()->getLayer(layer_num)->getDbLayer();
+    odb::dbTechLayerRule* rule = ndr_->getLayerRule(layer);
+    if (rule == nullptr) {
+      rule = odb::dbTechLayerRule::create(ndr_, layer);
+    }
+    rule->setSpacing(spacing);
+  }
+
+  // Derives the margins of each layer from the rules.
+  void initSafeDists()
+  {
+    io::Parser parser(
+        db_tech->getDb(), design.get(), logger.get(), router_cfg.get());
+    parser.setNDRs(db_tech->getDb());
+    parser.initSafeDists();
+  }
+
+  // The part of a layer's ext margin that comes from the reach of its rules.
+  int reach(const frLayerNum layer_num) const
+  {
+    return router_cfg->getExtDist(layer_num)
+           - router_cfg->getDrcDist(layer_num);
+  }
+
+  static constexpr frLayerNum kM1 = 2;
+  static constexpr frLayerNum kM2 = 4;
+  static constexpr frLayerNum kM3 = 6;
+  static constexpr int kSpacing = 1000;
+  odb::dbTechNonDefaultRule* ndr_ = nullptr;
+};
+
+TEST_F(NdrSafeDistTest, IgnoreSpacingAboveTopRoutingLayer)
+{
+  setSpacing(kM3, 5 * kSpacing);
+  initSafeDists();
+  EXPECT_EQ(reach(kM3), 0);
+}
+
+TEST_F(NdrSafeDistTest, UseSpacingOnTopRoutingLayer)
+{
+  setSpacing(kM2, 2 * kSpacing);
+  setSpacing(kM3, 5 * kSpacing);
+  initSafeDists();
+  EXPECT_EQ(reach(kM2), 2 * kSpacing);
+  EXPECT_EQ(reach(kM3), 0);
+}
+
+TEST_F(NdrSafeDistTest, UseSpacingBelowBottomRoutingLayer)
+{
+  setSpacing(kM1, 3 * kSpacing);
+  initSafeDists();
+  EXPECT_EQ(reach(kM1), 3 * kSpacing);
+}
+
+TEST_F(NdrSafeDistTest, UseSpacingWhenTopRoutingLayerIsRaised)
+{
+  router_cfg->TOP_ROUTING_LAYER = kM3;
+  setSpacing(kM3, 5 * kSpacing);
+  initSafeDists();
+  EXPECT_EQ(reach(kM3), 5 * kSpacing);
+}
+
+TEST_F(NdrSafeDistTest, SpacingOfOneLayerLeavesTheOthersAlone)
+{
+  setSpacing(kM2, 2 * kSpacing);
+  initSafeDists();
+  EXPECT_EQ(reach(kM1), 0);
+  EXPECT_EQ(reach(kM2), 2 * kSpacing);
+}
+
+TEST_F(NdrSafeDistTest, LargestLayerMarginIsTheWorkerMargin)
+{
+  setSpacing(kM1, 3 * kSpacing);
+  setSpacing(kM2, 2 * kSpacing);
+  initSafeDists();
+  EXPECT_EQ(router_cfg->MTSAFEDIST, router_cfg->getExtDist(kM1));
+  EXPECT_GE(router_cfg->MTSAFEDIST, router_cfg->getExtDist(kM2));
+}
+
+TEST_F(NdrSafeDistTest, RectWidthAreaRuleSetsTheDrcFloor)
+{
+  // The layers are 100 wide, so the shortest flagged shape is 4000 long.
+  makeLef58AreaConstraint(kM2, 400000, 200);
+  initSafeDists();
+  EXPECT_GE(router_cfg->getDrcDist(kM2), 4000);
+}
+
+TEST_F(NdrSafeDistTest, ViaOnANetSetsTheOverhang)
+{
+  constexpr frLayerNum kV2 = kM2 + 1;
+  frViaDef* bar = makeViaDef("bar", kV2, {-300, -50}, {300, 50});
+  makeVia(bar, makeNet("n1"), {0, 0});
+  initSafeDists();
+  EXPECT_GE(router_cfg->getDrcDist(kM2), 300);
+  EXPECT_GE(router_cfg->getDrcDist(kV2), 300);
+  EXPECT_GE(router_cfg->getDrcDist(kM3), 300);
 }
 
 }  // namespace

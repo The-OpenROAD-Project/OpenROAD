@@ -6,7 +6,9 @@
 #include <fstream>
 #include <string>
 
+#include "fmt/format.h"
 #include "odb/db.h"
+#include "odb/geom.h"
 #include "utl/Logger.h"
 
 namespace odb {
@@ -18,21 +20,30 @@ BmapWriter::BmapWriter(utl::Logger* logger) : logger_(logger)
 void BmapWriter::writeFile(const std::string& filename,
                            odb::dbChipRegion* region)
 {
-  const auto u = region->getDb()->getDbuPerMicron();
+  const double u = region->getDb()->getDbuPerMicron();
+  const Point offset = region->getChip()->getOffset();
   std::ofstream bmap_file(filename);
   if (bmap_file.is_open()) {
     for (auto bump : region->getChipBumps()) {
       std::string line;
-      const auto inst_name = bump->getInst()->getName();
-      const auto cell_type = bump->getInst()->getMaster()->getName();
-      auto point = bump->getInst()->getOrigin();
+      dbInst* inst = bump->getInst();
+      const auto inst_name = inst->getName();
+      const auto cell_type = inst->getMaster()->getName();
+      // The bump map holds the bump center. This must stay the inverse of
+      // ThreeDBlox::createBump so that a written bump map reads back to the
+      // same placement.
+      Rect bbox;
+      inst->getMaster()->getPlacementBoundary(bbox);
+      const Point origin = inst->getOrigin();
+      const double x = (origin.getX() + bbox.xCenter() - offset.getX()) / u;
+      const double y = (origin.getY() + bbox.yCenter() - offset.getY()) / u;
       line.append(inst_name);
       line.append(" ");
       line.append(cell_type);
       line.append(" ");
-      line.append(std::to_string(point.getX() / u));
+      line.append(fmt::format("{}", x));
       line.append(" ");
-      line.append(std::to_string(point.getY() / u));
+      line.append(fmt::format("{}", y));
       line.append(" ");
       if (bump->getBTerm() != nullptr) {
         line.append(bump->getBTerm()->getName());

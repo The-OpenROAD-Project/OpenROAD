@@ -126,12 +126,15 @@ class GuideProcessor
   /**
    * @brief Adds patch guides to cover net pins if needed.
    *
-   * The function calls `patchGuides` for all net pins
+   * The function calls `patchGuides` for all the given pins
    * @param net the current net whose pins we are checking with the nets guides
+   * @param pins the pins of net that its guides must reach
    * @param guides list of gr guides of the net before any processing. The list
    * is modified by patchGuides if needed.
    */
-  void coverPins(frNet* net, std::vector<frRect>& guides);
+  void coverPins(frNet* net,
+                 const std::vector<frBlockObject*>& pins,
+                 std::vector<frRect>& guides);
   /**
    * @brief Prepares guides for a star traversal
    *
@@ -187,12 +190,11 @@ class GuideProcessor
    * The function maps each gcell index to a set of pins that are to be
    * considered part of the gcell.
    *
-   * @param net The current net being processes. Its pins are the ones
-   * considered by this function.
+   * @param pins The pins of the current net that its guides must reach.
    * @param gcell_pin_map A map to be populated by the result of this function.
    */
   void initGCellPinMap(
-      const frNet* net,
+      const std::vector<frBlockObject*>& pins,
       std::map<odb::Point3D, frBlockObjectSet>& gcell_pin_map) const;
   /**
    * Populates gcell_pin_map with the values associated with the passed term
@@ -223,7 +225,7 @@ class GuideProcessor
       std::map<odb::Point3D, frBlockObjectSet>& gcell_pin_map,
       frBlockObject* pin) const;
 
-  void initPinGCellMap(frNet* net,
+  void initPinGCellMap(const std::vector<frBlockObject*>& pins,
                        frBlockObjectMap<std::set<odb::Point3D>>& pin_gcell_map);
   // write guide
   void saveGuidesUpdates();

@@ -12,6 +12,7 @@ class dbBTerm;
 class dbBlock;
 class dbBlockage;
 class dbBox;
+class dbDft;
 class dbFill;
 class dbGroup;
 class dbITerm;
@@ -93,6 +94,10 @@ class dbBlockCallBackObj
   virtual void inDbITermPostDisconnect(dbITerm*, dbNet*) {}
   virtual void inDbITermPreConnect(dbITerm*, dbNet*) {}
   virtual void inDbITermPostConnect(dbITerm*) {}
+  virtual void inDbITermPreDisconnectModNet(dbITerm*) {}
+  virtual void inDbITermPostDisconnectModNet(dbITerm*, dbModNet*) {}
+  virtual void inDbITermPreConnectModNet(dbITerm*, dbModNet*) {}
+  virtual void inDbITermPostConnectModNet(dbITerm*) {}
   virtual void inDbITermPostSetAccessPoints(dbITerm*) {}
   // dbITerm End
 
@@ -112,6 +117,10 @@ class dbBlockCallBackObj
   virtual void inDbBTermPostConnect(dbBTerm*) {}
   virtual void inDbBTermPreDisconnect(dbBTerm*) {}
   virtual void inDbBTermPostDisConnect(dbBTerm*, dbNet*) {}
+  virtual void inDbBTermPreConnectModNet(dbBTerm*, dbModNet*) {}
+  virtual void inDbBTermPostConnectModNet(dbBTerm*) {}
+  virtual void inDbBTermPreDisconnectModNet(dbBTerm*) {}
+  virtual void inDbBTermPostDisconnectModNet(dbBTerm*, dbModNet*) {}
   virtual void inDbBTermSetIoType(dbBTerm*, const dbIoType&) {}
   virtual void inDbBTermSetSigType(dbBTerm*, const dbSigType&) {}
   // dbBTerm End
@@ -198,9 +207,16 @@ class dbBlockCallBackObj
   virtual void inDbFillCreate(dbFill*) {}
   // dbFill End
 
+  // dbDft Start
+  // Before reset() destroys the scan chains and their scan insts.
+  virtual void inDbDftPreReset(dbDft*) {}
+  // dbDft End
+
   virtual void inDbBlockStreamOutBefore(dbBlock*) {}
   virtual void inDbBlockStreamOutAfter(dbBlock*) {}
   virtual void inDbBlockReadNetsBefore(dbBlock*) {}
+  // Before clear() empties the block, with its callbacks set aside.
+  virtual void inDbBlockClearBefore(dbBlock*) {}
   virtual void inDbBlockSetDieArea(dbBlock*) {}
   virtual void inDbBlockSetCoreArea(dbBlock*) {}
 

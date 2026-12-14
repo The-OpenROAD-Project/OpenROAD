@@ -501,7 +501,8 @@ int ModuleBuilder::width(ObjId id) const
                            : module_.width(id);
 }
 
-bool ModuleBuilder::assemblePlaceholders()
+bool ModuleBuilder::assemblePlaceholders(
+    std::span<const ObjAttributes> placeholder_attrs)
 {
   auto undriven = [&](ObjIndex index, int lsb, int width) {
     if (!allow_undriven_) {
@@ -514,7 +515,12 @@ bool ModuleBuilder::assemblePlaceholders()
                         " are never driven"));
       return ObjId();
     }
-    return append(Op::kUndriven, width, {}, 0, false);
+    ObjId obj = append(Op::kUndriven, width, {}, 0, false);
+    if (obj.isValid() && !placeholder_attrs.empty()
+        && placeholder_attrs[index].any()) {
+      obj = addNetAttributes(obj, placeholder_attrs[index]);
+    }
+    return obj;
   };
 
   // Piecewise placeholders: one LSB-first Concat each, gaps filled.
@@ -591,9 +597,19 @@ bool ModuleBuilder::assemblePlaceholders()
         fail(absl::StrCat("placeholder ", index, " is never resolved"));
         return false;
       }
-      if (referenced[index]) {
-        placeholder_driver_[index]
+      const ObjAttributes attrs = !placeholder_attrs.empty()
+                                      ? placeholder_attrs[index]
+                                      : ObjAttributes();
+      if (referenced[index] || attrs.any()) {
+        ObjId obj
             = append(Op::kUndriven, placeholder_width_[index], {}, 0, false);
+        if (obj.isValid() && attrs.any()) {
+          obj = addNetAttributes(obj, attrs);
+        }
+        if (!obj.isValid()) {
+          return false;
+        }
+        placeholder_driver_[index] = obj;
       }
     }
   }
@@ -701,7 +717,9 @@ absl::StatusOr<Module> ModuleBuilder::finish() &&
     return absl::InvalidArgumentError(
         absl::StrCat(open_pairs_, " register or loop output(s) have no input"));
   }
-  if (!assemblePlaceholders()) {
+  const std::vector<ObjAttributes> placeholder_attrs
+      = applyPlaceholderAttributes();
+  if (!ok() || !assemblePlaceholders(placeholder_attrs)) {
     return error();
   }
 
@@ -765,20 +783,50 @@ absl::StatusOr<std::vector<ObjId>> ModuleBuilder::resolvePlaceholderChains()
   return final_driver;
 }
 
+std::vector<ObjAttributes> ModuleBuilder::applyPlaceholderAttributes()
+{
+  if (placeholder_attrs_.empty()) {
+    return {};
+  }
+  std::vector<ObjAttributes> attrs_of(placeholder_driver_.size());
+  for (const auto& [index, attrs] : placeholder_attrs_) {
+    attrs_of[index] |= attrs;
+  }
+  for (ObjIndex index = 0; index < attrs_of.size(); ++index) {
+    ObjId& driver = placeholder_driver_[index];
+    if (attrs_of[index].any() && driver.isValid()) {
+      driver = addNetAttributes(driver, attrs_of[index]);
+    }
+  }
+  for (Piece& piece : pieces_) {
+    if (attrs_of[piece.placeholder].any()) {
+      piece.driver
+          = addNetAttributes(piece.driver, attrs_of[piece.placeholder]);
+    }
+  }
+  return attrs_of;
+}
+
+ObjId ModuleBuilder::addNetAttributes(ObjId driver, ObjAttributes attrs)
+{
+  if (attrs.any() && ok() && isKnown(driver)
+      && (isPlaceholder(driver)
+          || !attributesSurviveLowering(module_.op(driver)))) {
+    driver = add(Op::kBuf, width(driver), {driver});
+  }
+  addObjAttributes(driver, attrs);
+  return driver;
+}
+
 void ModuleBuilder::applyPlaceholderMetadata(
     std::span<const ObjId> final_driver)
 {
+  // TODO: name each piece's driver of a net driven piecewise (`x[3:0]`);
+  // the name now goes to the kConcat, so such registers stay anonymous.
   for (const auto& [index, name] : placeholder_names_) {
     const ObjId driver = final_driver[index];
     if (driver.isValid() && !module_.objName(driver).isValid()) {
       module_.assignName(driver, name);
-    }
-  }
-  for (const auto& [index, attrs] : placeholder_attrs_) {
-    const ObjId driver = final_driver[index];
-    if (driver.isValid()) {
-      module_.obj_attrs_[driver.value()] |= attrs;
-      module_.objs_[driver.value()].flags.has_attr = true;
     }
   }
   for (const auto& [index, loc] : placeholder_locs_) {
