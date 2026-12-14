@@ -66,11 +66,11 @@ Tracks::Tracks(const std::vector<std::pair<odb::Rect, int>>& boxes,
     const Item item{
         .lo = axis == 0 ? rect.xMin() : rect.yMin(),
         .hi = axis == 0 ? rect.xMax() : rect.yMax(),
-        .c0 = acrossLo(rect, axis),
-        .c1 = acrossHi(rect, axis),
+        .across_lo = acrossLo(rect, axis),
+        .across_hi = acrossHi(rect, axis),
         .id = id,
     };
-    for (int k = slot(item.c0); k <= slot(item.c1); k++) {
+    for (int k = slot(item.across_lo); k <= slot(item.across_hi); k++) {
       placed.emplace_back(k, item);
     }
   }

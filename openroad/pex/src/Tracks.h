@@ -24,10 +24,10 @@ class Tracks
   // A box: its extent along the tracks and across them, and its id.
   struct Item
   {
-    int lo;
+    int lo;  // along the tracks
     int hi;
-    int c0;
-    int c1;
+    int across_lo;  // across the tracks
+    int across_hi;
     int id;
   };
 
@@ -53,8 +53,9 @@ class Tracks
   }
   odb::Rect rect(const Item& item) const
   {
-    return axis_ == 0 ? odb::Rect(item.lo, item.c0, item.hi, item.c1)
-                      : odb::Rect(item.c0, item.lo, item.c1, item.hi);
+    return axis_ == 0
+               ? odb::Rect(item.lo, item.across_lo, item.hi, item.across_hi)
+               : odb::Rect(item.across_lo, item.lo, item.across_hi, item.hi);
   }
 
   // Calls f(item) for the boxes of slot `k` that touch [lo, hi] along the
@@ -63,9 +64,9 @@ class Tracks
   void scan(int k, int lo, int hi, F&& f) const;
 
   // Calls f(item) once for each box that touches [lo, hi] along the tracks
-  // and [c0, c1] across them.
+  // and [across_lo, across_hi] across them.
   template <class F>
-  void visit(int lo, int hi, int c0, int c1, F&& f) const;
+  void visit(int lo, int hi, int across_lo, int across_hi, F&& f) const;
 
  private:
   int axis_;
@@ -106,17 +107,17 @@ void Tracks::scan(const int k, const int lo, const int hi, F&& f) const
 template <class F>
 void Tracks::visit(const int lo,
                    const int hi,
-                   const int c0,
-                   const int c1,
+                   const int across_lo,
+                   const int across_hi,
                    F&& f) const
 {
-  const int from = slot(c0);
-  const int to = slot(c1);
+  const int from = slot(across_lo);
+  const int to = slot(across_hi);
   for (int k = from; k <= to; k++) {
     scan(k, lo, hi, [&](const Item& item) {
       // A box in several slots is given in the first of them visited.
-      if (item.c1 >= c0 && item.c0 <= c1
-          && k == std::max(from, slot(item.c0))) {
+      if (item.across_hi >= across_lo && item.across_lo <= across_hi
+          && k == std::max(from, slot(item.across_lo))) {
         f(item);
       }
     });

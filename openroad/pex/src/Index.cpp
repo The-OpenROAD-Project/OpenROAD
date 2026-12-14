@@ -310,11 +310,11 @@ void Index::besideOnTracks(const Tracks& tracks,
        k += step) {
     scratch.hits.clear();
     tracks.scan(k, a0, a1, [&](const Tracks::Item& i) {
-      const int64_t gap = query.high ? i.c0 - edge : edge - i.c1;
+      const int64_t gap = query.high ? i.across_lo - edge : edge - i.across_hi;
       const int o0 = std::max(a0, i.lo);
       const int o1 = std::min(a1, i.hi);
-      if (tracks.slot(query.high ? i.c0 : i.c1) == k && gap >= query.min_gap
-          && gap <= query.reach && o1 > o0
+      if (tracks.slot(query.high ? i.across_lo : i.across_hi) == k
+          && gap >= query.min_gap && gap <= query.reach && o1 > o0
           && within.intersects(tracks.rect(i))) {
         scratch.hits.push_back({.gap = gap, .id = i.id, .lo = o0, .hi = o1});
       }
@@ -378,9 +378,9 @@ void Index::pastAcrossTracks(const Tracks& tracks,
   for (int k = tracks.slot(end); step * (last - k) >= 0 && scratch.hits.empty();
        k += step) {
     tracks.scan(k, p0, p1, [&](const Tracks::Item& i) {
-      const int64_t gap = query.high ? i.c0 - end : end - i.c1;
+      const int64_t gap = query.high ? i.across_lo - end : end - i.across_hi;
       const int64_t overlap = int64_t{std::min(p1, i.hi)} - std::max(p0, i.lo);
-      if (tracks.slot(query.high ? i.c0 : i.c1) == k && gap >= 0
+      if (tracks.slot(query.high ? i.across_lo : i.across_hi) == k && gap >= 0
           && gap <= query.reach && !(overlap < query.overlap)) {
         scratch.hits.push_back({.gap = gap, .id = i.id, .lo = 0, .hi = 0});
       }
@@ -409,7 +409,7 @@ void Index::pastAlongTracks(const Tracks& tracks,
         [&](const Tracks::Item& i) {
           const int64_t gap = query.high ? i.lo - end : end - i.hi;
           const int64_t overlap
-              = int64_t{std::min(p1, i.c1)} - std::max(p0, i.c0);
+              = int64_t{std::min(p1, i.across_hi)} - std::max(p0, i.across_lo);
           if (gap >= 0 && gap <= query.reach && !(overlap < query.overlap)) {
             scratch.hits.push_back({.gap = gap, .id = i.id, .lo = 0, .hi = 0});
           }
