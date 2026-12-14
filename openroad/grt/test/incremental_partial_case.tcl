@@ -84,6 +84,21 @@ if { $case eq "partial" } {
   check "a bracket on a fully guided design reroutes nothing" {
     changed_nets $before
   } {}
+} elseif { $case eq "abandoned" } {
+  # A partial bracket left open by a full global route: the next bracket
+  # starts from that route and is not partial.
+  clear_guides {clk _000_ _001_ _002_ {resp_msg[0]}}
+  global_route -start_incremental
+  global_route
+  set before [all_guides]
+  global_route -start_incremental
+  tee -quiet -variable log {global_route -end_incremental -verbose}
+  check "a bracket after an abandoned partial one reroutes nothing" {
+    string first "GRT-0009" $log
+  } -1
+  check "a bracket after an abandoned partial one changes no guide" {
+    changed_nets $before
+  } {}
 } elseif { $case eq "guided" } {
   set before [all_guides]
   global_route -start_incremental

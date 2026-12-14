@@ -458,6 +458,7 @@ class GlobalRouter
   // their guides and the resources they use, the others are routed around
   // them in endIncremental().
   void startIncrementalPartial();
+  void resetIncrementalPartial();
   void makeFastrouteNet(Net* net);
   bool pinPositionsChanged(Net* net);
   bool newPinOnGrid(Net* net, std::multiset<RoutePt>& last_pos);

@@ -170,6 +170,15 @@ void GlobalRouter::clear()
   initialized_ = false;
   edges_3d_released_ = false;
   congestion_accepted_ = false;
+  resetIncrementalPartial();
+}
+
+// The partial mode belongs to one bracket: a bracket left open by a full
+// global_route, and every incremental update after it, is not partial.
+void GlobalRouter::resetIncrementalPartial()
+{
+  incremental_partial_ = false;
+  partial_unrouted_nets_.clear();
 }
 
 // A -congestion_only pass releases the 3D edges once it has its estimate,
@@ -509,6 +518,7 @@ void GlobalRouter::startIncremental()
 {
   ensureEngineSelected();
   discardCongestionOnlyState();
+  resetIncrementalPartial();
   is_incremental_ = true;
   // A design read from odb has its global routing only as guides; load them
   // so the update starts from the existing routing, not an empty grid.
@@ -538,11 +548,7 @@ void GlobalRouter::endIncremental(bool save_guides)
   struct PartialReset
   {
     GlobalRouter* router;
-    ~PartialReset()
-    {
-      router->incremental_partial_ = false;
-      router->partial_unrouted_nets_.clear();
-    }
+    ~PartialReset() { router->resetIncrementalPartial(); }
   } partial_reset{this};
   const bool partial = incremental_partial_;
   if (partial) {
