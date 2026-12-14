@@ -23,6 +23,7 @@ class _dbSite;
 class _dbDatabase;
 class _dbTechAntennaPinModel;
 class _dbMasterEdgeType;
+class _dbMasterTapCenterOffset;
 template <uint32_t page_size>
 class dbBoxItr;
 class dbPolygonItr;
@@ -78,6 +79,7 @@ class _dbMaster : public _dbObject
   dbTable<_dbPolygon, 8>* poly_box_tbl_;
   dbTable<_dbTechAntennaPinModel, 8>* antenna_pin_model_tbl_;
   dbTable<_dbMasterEdgeType, 8>* edge_types_tbl_;
+  dbTable<_dbMasterTapCenterOffset, 8>* tap_center_offsets_tbl_;
   std::string tap_type_;
 
   void* sta_cell_;  // not saved

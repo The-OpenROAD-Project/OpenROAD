@@ -515,6 +515,13 @@ struct less<odb::dbMasterEdgeType*>
 };
 
 template <>
+struct less<odb::dbMasterTapCenterOffset*>
+{
+  bool operator()(const odb::dbMasterTapCenterOffset* lhs,
+                  const odb::dbMasterTapCenterOffset* rhs) const = delete;
+};
+
+template <>
 struct less<odb::dbMetalWidthViaMap*>
 {
   bool operator()(const odb::dbMetalWidthViaMap* lhs,

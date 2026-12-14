@@ -38,4 +38,18 @@ class lefMacroEdgeTypeParser
   lefinReader* lefin_;
   dbMasterEdgeType* edge_type_{nullptr};
 };
+
+class lefMacroTapCenterOffsetParser
+{
+ public:
+  lefMacroTapCenterOffsetParser(dbMaster* master, lefinReader* lefin)
+      : master_(master), lefin_(lefin)
+  {
+  }
+  bool parse(const std::string& s);
+
+ private:
+  dbMaster* master_;
+  lefinReader* lefin_;
+};
 }  // namespace odb

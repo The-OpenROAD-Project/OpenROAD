@@ -21,6 +21,7 @@
 #include "dbMPinItr.h"
 #include "dbMTerm.h"
 #include "dbMasterEdgeType.h"
+#include "dbMasterTapCenterOffset.h"
 #include "dbPolygon.h"
 #include "dbPolygonItr.h"
 #include "dbSite.h"
@@ -163,6 +164,10 @@ bool _dbMaster::operator==(const _dbMaster& rhs) const
     return false;
   }
 
+  if (*tap_center_offsets_tbl_ != *rhs.tap_center_offsets_tbl_) {
+    return false;
+  }
+
   return true;
 }
 
@@ -209,6 +214,8 @@ _dbMaster::_dbMaster(_dbDatabase* db)
       db, this, &_dbMaster::getObjectTable, dbTechAntennaPinModelObj);
   edge_types_tbl_ = new dbTable<_dbMasterEdgeType, 8>(
       db, this, &_dbMaster::getObjectTable, dbMasterEdgeTypeObj);
+  tap_center_offsets_tbl_ = new dbTable<_dbMasterTapCenterOffset, 8>(
+      db, this, &_dbMaster::getObjectTable, dbMasterTapCenterOffsetObj);
 
   box_itr_ = new dbBoxItr<8>(box_tbl_, poly_box_tbl_, true);
 
@@ -231,6 +238,7 @@ _dbMaster::~_dbMaster()
   delete poly_box_tbl_;
   delete antenna_pin_model_tbl_;
   delete edge_types_tbl_;
+  delete tap_center_offsets_tbl_;
   delete box_itr_;
   delete pbox_itr_;
   delete pbox_box_itr_;
@@ -268,6 +276,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbMaster& master)
   stream << *master.antenna_pin_model_tbl_;
   stream << *master.edge_types_tbl_;
   stream << master.tap_type_;
+  stream << *master.tap_center_offsets_tbl_;
   return stream;
 }
 
@@ -315,6 +324,7 @@ dbIStream& operator>>(dbIStream& stream, _dbMaster& master)
   }
   if (db->isSchema(kSchemaLef58FloorplanRules)) {
     stream >> master.tap_type_;
+    stream >> *master.tap_center_offsets_tbl_;
   }
   return stream;
 }
@@ -334,6 +344,8 @@ dbObjectTable* _dbMaster::getObjectTable(dbObjectType type)
       return antenna_pin_model_tbl_;
     case dbMasterEdgeTypeObj:
       return edge_types_tbl_;
+    case dbMasterTapCenterOffsetObj:
+      return tap_center_offsets_tbl_;
     default:
       break;  // DIMITRIS_COMP_WARN
   }
@@ -471,6 +483,23 @@ dbSet<dbMasterEdgeType> dbMaster::getEdgeTypes() const
 {
   const _dbMaster* master = impl(this);
   return dbSet<dbMasterEdgeType>(master, master->edge_types_tbl_);
+}
+
+dbSet<dbMasterTapCenterOffset> dbMaster::getTapCenterOffsets() const
+{
+  const _dbMaster* master = impl(this);
+  return dbSet<dbMasterTapCenterOffset>(master,
+                                        master->tap_center_offsets_tbl_);
+}
+
+dbMasterTapCenterOffset* dbMaster::findTapCenterOffset(int half_row) const
+{
+  for (dbMasterTapCenterOffset* off : getTapCenterOffsets()) {
+    if (off->getHalfRow() == half_row) {
+      return off;
+    }
+  }
+  return nullptr;
 }
 
 void dbMaster::clearPinAccess(int pin_access_idx)
@@ -888,6 +917,7 @@ void _dbMaster::collectMemInfo(MemInfo& info) const
   poly_box_tbl_->collectMemInfo(info.children["poly_box"]);
   antenna_pin_model_tbl_->collectMemInfo(info.children["antenna_pin_model"]);
   edge_types_tbl_->collectMemInfo(info.children["edge_types"]);
+  tap_center_offsets_tbl_->collectMemInfo(info.children["tap_center_offsets"]);
   info.children["tap_type"].add(tap_type_);
 }
 
