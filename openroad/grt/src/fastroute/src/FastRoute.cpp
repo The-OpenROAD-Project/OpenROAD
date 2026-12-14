@@ -1430,6 +1430,7 @@ std::unique_ptr<FastRouteCore> FastRouteCore::buildSnapshotBatchWorker() const
   worker->enable_resistance_aware_ = enable_resistance_aware_;
   worker->is_3d_step_ = is_3d_step_;
   worker->is_incremental_grt_ = is_incremental_grt_;
+  worker->incremental_slack_rule_ = incremental_slack_rule_;
   worker->worst_slack_ = worst_slack_;
   worker->worst_net_resistance_ = worst_net_resistance_;
   worker->worst_net_length_ = worst_net_length_;

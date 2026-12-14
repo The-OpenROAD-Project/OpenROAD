@@ -144,6 +144,12 @@ set_cugr_via_demand(bool enabled)
 }
 
 void
+set_incremental_layer_rule(const char* rule)
+{
+  getGlobalRouter()->setIncrementalLayerRule(std::string(rule));
+}
+
+void
 set_res_aware_nets_percentage(float percentage)
 {
   getGlobalRouter()->setResAwareNetsPercentage(percentage);

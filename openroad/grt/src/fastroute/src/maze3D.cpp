@@ -744,11 +744,12 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
     resistance_aware_ = enable_resistance_aware_ && net->isResAware();
     if (enable_resistance_aware_) {
       // Skip unconstrained non-clock nets (also excluded from res-aware in
-      // updateSlacks) and, in initial GRT, nets with non-negative slack.
+      // updateSlacks) and, in initial GRT or under the incremental slack
+      // rule, nets with non-negative slack.
       const bool is_unconstrained_net
           = net->getSlack() == sta::INF && !net->isClock();
-      if (is_unconstrained_net
-          || (!is_incremental_grt_ && net->getSlack() >= 0)) {
+      const bool slack_rule = !is_incremental_grt_ || incremental_slack_rule_;
+      if (is_unconstrained_net || (slack_rule && net->getSlack() >= 0)) {
         continue;
       }
     }
