@@ -858,15 +858,22 @@ void PlacerBaseCommon::init()
         [](odb::dbITerm* iterm) { return !iterm->getSigType().isSupply(); });
   };
 
+  // The average pin density covers the movable standard cells, the cells the
+  // adjust below resizes. Macros have few pins for their area, so counting
+  // them would push nearly every multi-pin cell to the growth cap.
   int total_signal_pins = 0;
+  int64_t movable_cell_area = 0;
   int64_t movable_area = 0;
   int64_t total_area = 0;
   for (const auto& inst : instStor_) {
     if (inst.isInstance()) {
       total_area += inst.getArea();
       if (!inst.isFixed()) {
-        total_signal_pins += count_signal_pins(inst);
         movable_area += inst.getArea();
+        if (!inst.isMacro()) {
+          total_signal_pins += count_signal_pins(inst);
+          movable_cell_area += inst.getArea();
+        }
       }
     }
   }
@@ -881,14 +888,14 @@ void PlacerBaseCommon::init()
              block->dbuAreaToMicrons(total_area));
 
   double avg_density
-      = (movable_area > 0)
-            ? static_cast<double>(total_signal_pins) / movable_area
+      = (movable_cell_area > 0)
+            ? static_cast<double>(total_signal_pins) / movable_cell_area
             : 0.0;
   if (log_->debugCheck(GPL, "extendPinDensity", 1)) {
     double avg_density_micron = block->dbuToMicrons(avg_density);
     double avg_area_per_pin_dbu
         = (total_signal_pins > 0)
-              ? static_cast<double>(movable_area) / total_signal_pins
+              ? static_cast<double>(movable_cell_area) / total_signal_pins
               : 0.0;
     double avg_area_per_pin_micron
         = block->dbuAreaToMicrons(avg_area_per_pin_dbu);
@@ -900,11 +907,13 @@ void PlacerBaseCommon::init()
                  avg_area_per_pin_micron);
   }
 
-  // Adjust each movable instance to match the average density
+  // Adjust each movable standard cell to match the average density. Macros
+  // keep their size: the core clamp holds a resized box, so a shrunk macro
+  // could end up partly outside the core.
   int64_t total_adjustment_area = 0;
   if (!pbVars_.disablePinDensityAdjust) {
     for (auto& inst : instStor_) {
-      if (!inst.isFixed() && inst.isInstance()) {
+      if (!inst.isFixed() && inst.isInstance() && !inst.isMacro()) {
         int pin_count = count_signal_pins(inst);
         if (pin_count > 2 && avg_density > 0.0) {
           double target_area = static_cast<double>(pin_count) / avg_density;

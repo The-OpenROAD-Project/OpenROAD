@@ -146,6 +146,27 @@ def _doc_check_test_impl(ctx):
     """Lightweight test rule for pure-Python doc checks (no OpenROAD binary)."""
     test_script = ctx.actions.declare_file(ctx.label.name + "_test.sh")
 
+    # Shared scripts are linked into the test's package in the runfiles tree,
+    # because the regression harness runs the test from the test file's
+    # directory and derives the test name from the test file's basename.
+    package_path = (ctx.label.repo_name or ctx.workspace_name) + "/" + ctx.label.package
+    root_symlinks = {
+        package_path + "/" + script.basename: script
+        for script in ctx.files.shared_scripts
+    }
+    if ctx.file.shared_test_file:
+        if ctx.file.test_file:
+            fail("Set only one of test_file and shared_test_file")
+        test_file_path = package_path + "/" + ctx.attr.test_name + ".py"
+        root_symlinks[test_file_path] = ctx.file.shared_test_file
+
+        # Runfiles root paths are relative to the parent of the workspace.
+        test_file_path = "../" + test_file_path
+        test_files = []
+    else:
+        test_file_path = ctx.file.test_file.short_path
+        test_files = [ctx.file.test_file]
+
     ctx.actions.write(
         output = test_script,
         content = """#!/usr/bin/env bash
@@ -161,7 +182,7 @@ exec "{bazel_test_sh}" "$@"
 """.format(
             bazel_test_sh = ctx.file.bazel_test_sh.short_path,
             TEST_NAME_BAZEL = ctx.attr.test_name,
-            TEST_FILE = ctx.file.test_file.short_path,
+            TEST_FILE = test_file_path,
             REGRESSION_TEST = ctx.file.regression_test.short_path,
             TEST_CHECK_LOG = "True" if ctx.attr.check_log else "False",
         ),
@@ -177,11 +198,11 @@ exec "{bazel_test_sh}" "$@"
     return DefaultInfo(
         executable = test_script,
         runfiles = ctx.runfiles(
-            files = [
-                ctx.file.test_file,
+            files = test_files + [
                 ctx.file.bazel_test_sh,
                 ctx.file.regression_test,
             ] + ctx.files.data,
+            root_symlinks = root_symlinks,
         ).merge_all(data_runfiles),
     )
 
@@ -202,6 +223,15 @@ doc_check_rule_test = rule(
         ),
         "regression_test": attr.label(
             doc = "The regression test script.",
+            allow_single_file = True,
+        ),
+        "shared_scripts": attr.label_list(
+            doc = "Scripts placed in the test's package, for the test file to import.",
+            allow_files = True,
+        ),
+        "shared_test_file": attr.label(
+            doc = "A shared .py file run as <test_name>.py from the test's " +
+                  "package, in place of test_file.",
             allow_single_file = True,
         ),
         "test_file": attr.label(

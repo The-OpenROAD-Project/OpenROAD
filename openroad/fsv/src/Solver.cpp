@@ -115,6 +115,7 @@ struct Space
 {
   static constexpr int kD = 3;
   using GeometryType = Geometry;
+  using SceneType = Scene;
   using Uniform = CubeGreens;
   using Layered = LayeredCubeGreens;
 
@@ -161,6 +162,7 @@ struct Plane
 {
   static constexpr int kD = 2;
   using GeometryType = Geometry2D;
+  using SceneType = Scene2D;
   using Uniform = SquareGreens;
   using Layered = LayeredSquareGreens;
 
@@ -269,7 +271,7 @@ struct Plane
       if (g.rectNet(static_cast<int>(i)) != master) {
         continue;
       }
-      const double d = linfDistance(p, rects[i]);
+      const double d = rects[i].linfDistance(p);
       if (d < best_dist) {
         best_dist = d;
         best_rect = static_cast<int>(i);
@@ -386,11 +388,9 @@ class Walker
   };
 
  public:
-  Walker(const typename Frame::GeometryType& geometry,
-         const SpatialIndex<D>& index,
-         const Dielectric<D>& dielectric,
+  Walker(const Frame::SceneType& scene,
          const GaussianSurface<D>& gauss,
-         const typename Frame::Uniform& greens,
+         const Frame::Uniform& greens,
          LayeredTableCache<Layered, D>& tables,
          const double capture,
          const int64_t hop_guard,
@@ -401,10 +401,10 @@ class Walker
          const double ground_x_lo = 0.0,
          const double ground_x_hi = 0.0,
          const int ground_bin_offset = 0)
-      : geometry_(geometry),
-        window_(Frame::window(geometry)),
-        index_(index),
-        dielectric_(dielectric),
+      : geometry_(scene.geometry()),
+        window_(Frame::window(scene.geometry())),
+        index_(scene.index()),
+        dielectric_(scene.dielectric()),
         gauss_(gauss),
         greens_(greens),
         tables_(tables),
@@ -1021,8 +1021,8 @@ const Tables<Layered>& cachedTables(std::map<double, Tables<Layered>>& cache,
 }
 
 // One solve in a frame: the Gaussian surface, the walks and the rounds.
-template <class Frame, class SceneType>
-CapRow solveScene(const SceneType& scene,
+template <class Frame>
+CapRow solveScene(const typename Frame::SceneType& scene,
                   const int master,
                   const SolverOptions& options,
                   const SolveOptions& solve_options,
@@ -1062,9 +1062,7 @@ CapRow solveScene(const SceneType& scene,
                     const double ground_x_lo = 0.0,
                     const double ground_x_hi = 0.0,
                     const int ground_bin_offset = 0) {
-    return Walker<Frame>(geometry,
-                         scene.index(),
-                         scene.dielectric(),
+    return Walker<Frame>(scene,
                          gauss,
                          greens,
                          tables,

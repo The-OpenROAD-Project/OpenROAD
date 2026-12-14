@@ -532,8 +532,10 @@ filegroup(
 # Kokkos and KokkosFFT are not available from BCR at these versions and do not
 # publish Bazel targets, so checksum-pinned archives use small BUILD overlays.
 # Remove these rules if supported upstream/BCR Bazel targets become available.
-# Bazel fetches the archives lazily: CPU targets neither download nor compile
-# them. The CUDA toolkit remains system-provided and is wrapped separately.
+# Bazel fetches the archives lazily: @kokkos provides a host-only CPU backend
+# (OpenMP/Serial) for CPU targets that opt in and a CUDA backend under
+# --config=gpu; @kokkos_fft is reached only under --config=gpu. The CUDA
+# toolkit remains system-provided and is wrapped separately.
 http_archive(
     name = "kokkos",
     build_file = "//bazel/gpu/kokkos:BUILD.kokkos.bazel",

@@ -291,23 +291,31 @@ BlockIndex::BlockIndex(const BlockBoxes& boxes,
 }
 
 void BlockIndex::candidates(const int box,
-                            std::vector<odb::Rect>& rects,
+                            std::vector<ReachRect>& rects,
                             std::vector<int>& ids,
                             std::vector<int>& out) const
 {
   evaluator_.reach(boxes_.boxes[box], rects);
   ids.clear();
-  for (int l = 0; std::cmp_less(l, rects.size()); l++) {
-    index_.query(l, rects[l], ids);
+  for (const ReachRect& r : rects) {
+    index_.query(r.layer, r.rect, ids);
   }
-  // The tail of `out` is the sort's working space, then the result.
+  // The tail of `out` is the sort's working space, then the result. A box
+  // in two of a layer's rectangles is given once.
   const size_t base = out.size();
   out.resize(base + ids.size());
   const std::span<int> tail = std::span(out).subspan(base);
   const bool in_tail = sortIds(ids, tail, indexed_.size());
+  size_t count = 0;
+  int last = -1;
   for (size_t k = 0; k < ids.size(); k++) {
-    tail[k] = indexed_[in_tail ? tail[k] : ids[k]];
+    const int id = in_tail ? tail[k] : ids[k];
+    if (id != last) {
+      tail[count++] = indexed_[id];
+      last = id;
+    }
   }
+  out.resize(base + count);
 }
 
 Extractor::Extractor(odb::dbBlock* block,
@@ -496,7 +504,7 @@ NetParasitics Extractor::evaluateNet(const NetIndex net,
   };
 
   std::vector<Contribution> parts;
-  std::vector<odb::Rect> rects;
+  std::vector<ReachRect> rects;
   std::vector<int> ids;
   evaluator_.evaluate(
       boxes_.boxes,

@@ -39,3 +39,4 @@ Skills are located in `.agents/skills/` (with `.claude/skills` symlink for Claud
 | `test-change` | Build corner-case inputs for a PR or local branch, run them on it and its base, report what reproduces | `/test-change <pr#-or-url-or-branch>` |
 | `run-web-viewer` | Launch the web viewer on a design and drive it in headless Chrome; screenshots | `/run-web-viewer` |
 | `design-smells` | Find design smells (Feature Envy, God/Data Class, Message Chains, Shotgun Surgery, Data Clumps, ...) via libclang metrics, then triage | `/design-smells <module>` |
+| `mutation-test-audit` | Run Mull mutation testing across a module's C++ unit tests, aggregate suite-wide survivors, and propose high-ROI property-based tests | `/mutation-test-audit <module>` |
