@@ -18,6 +18,7 @@
 #include "dbTable.h"
 #include "dbTech.h"
 #include "dbTechLayer.h"
+#include "dbVector.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "utl/Logger.h"
