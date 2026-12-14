@@ -1446,7 +1446,10 @@ uint32_t extRCModel::calcMinMaxRC(odb::dbTech* tech, const char* out_file)
   dbSet<odb::dbTechLayer> layers = tech->getLayers();
   dbSet<odb::dbTechLayer>::iterator itr;
 
-  FILE* fp = openFile(out_file, "", "", "w");
+  FILE* fp = openFile(nullptr, out_file, nullptr, "w");
+  if (fp == nullptr) {
+    return 0;
+  }
   uint32_t cnt = 0;
   for (itr = layers.begin(); itr != layers.end(); ++itr) {
     odb::dbTechLayer* layer = *itr;

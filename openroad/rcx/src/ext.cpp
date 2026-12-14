@@ -550,11 +550,17 @@ bool Ext::define_rcx_corners(const std::string& corner_list)
 bool Ext::rc_estimate(const std::string& ext_model_file,
                       const std::string& out_file_prefix)
 {
-  extRCModel* m = new extRCModel("MINTYPMAX", nullptr);
+  auto m = std::make_unique<extRCModel>("MINTYPMAX", logger_);
 
   double version = 0.0;
   std::list<std::string> corner_list
       = extModelGen::GetCornerNames(ext_model_file.c_str(), version, logger_);
+  if (corner_list.empty()) {
+    logger_->error(RCX,
+                   541,
+                   "No process corners found in extraction model file {}.",
+                   ext_model_file);
+  }
   const auto extDbCnt = corner_list.size();
 
   uint32_t cornerTable[10];
@@ -584,8 +590,6 @@ bool Ext::rc_estimate(const std::string& ext_model_file,
   char buff[1000];
   sprintf(buff, "%s.estimate.wire.rc", out_file_prefix.c_str());
   m->calcMinMaxRC(tech, buff);
-
-  delete m;
 
   return true;
 }
