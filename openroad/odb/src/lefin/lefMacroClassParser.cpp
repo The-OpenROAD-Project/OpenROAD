@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2022-2025, The OpenROAD Authors
 
+#include <string>
 #include <string_view>
 
 #include "boost/bind/bind.hpp"
@@ -16,10 +17,11 @@ namespace odb::lefMacroClassType {
  * Convient function to encapsulate endcap types.
  *
  * @param make_lit
+ * @param tap_opts
  * @return qi::rule<std::string_view::iterator, space_type>
  */
-template <class T>
-auto endcap(const T& make_lit)
+template <class T, class TapOpts>
+auto endcap(const T& make_lit, const TapOpts& tap_opts)
 {
   return qi::copy(
       lit("ENDCAP")
@@ -47,7 +49,8 @@ auto endcap(const T& make_lit)
           | make_lit("TOPLEFT", odb::dbMasterType::ENDCAP_TOPLEFT)
           | make_lit("TOPRIGHT", odb::dbMasterType::ENDCAP_TOPRIGHT)
           | make_lit("BOTTOMLEFT", odb::dbMasterType::ENDCAP_BOTTOMLEFT)
-          | make_lit("BOTTOMRIGHT", odb::dbMasterType::ENDCAP_BOTTOMRIGHT)));
+          | make_lit("BOTTOMRIGHT", odb::dbMasterType::ENDCAP_BOTTOMRIGHT))
+      >> tap_opts);
 }
 
 template <class T>
@@ -71,8 +74,8 @@ auto block(const T& make_lit)
                   >> -(make_lit("SOFT", odb::dbMasterType::BLOCK_SOFT)));
 }
 
-template <class T>
-auto core(const T& make_lit)
+template <class T, class TapOpts>
+auto core(const T& make_lit, const TapOpts& tap_opts)
 {
   return qi::copy(
       make_lit("CORE", odb::dbMasterType::CORE)
@@ -81,7 +84,7 @@ auto core(const T& make_lit)
       >> -(make_lit("TIELOW", odb::dbMasterType::CORE_TIELOW))
       >> -(make_lit("SPACER", odb::dbMasterType::CORE_SPACER))
       >> -(make_lit("ANTENNACELL", odb::dbMasterType::CORE_ANTENNACELL))
-      >> -(make_lit("WELLTAP", odb::dbMasterType::CORE_WELLTAP)));
+      >> -(make_lit("WELLTAP", odb::dbMasterType::CORE_WELLTAP) >> tap_opts));
 }
 
 template <class T>
@@ -99,6 +102,12 @@ auto pad(const T& make_lit)
 template <typename Iterator>
 bool parse(Iterator first, Iterator last, odb::dbMaster* master)
 {
+  const odb::dbMasterType prev_type = master->getType();
+  const bool prev_tap_wall = master->isTapWall();
+  const std::string prev_tap_type = master->getTapType();
+  master->setTapWall(false);
+  master->setTapType("");
+
   // Create a quick lambda to automatically apply the type to the given master
   // instance.
   auto make_lit = [master](const char* name, odb::dbMasterType::Value type) {
@@ -106,14 +115,27 @@ bool parse(Iterator first, Iterator last, odb::dbMaster* master)
         lit(name)[boost::bind(&odb::dbMaster::setType, master, type)]);
   };
 
+  auto tap_opts = qi::copy(
+      -qi::lexeme[lit("TAPWALL") >> !(char_ - space - ';')]
+                 [boost::bind(&odb::dbMaster::setTapWall, master, true)]
+      >> -(qi::lexeme[lit("TAPTYPE") >> !(char_ - space - ';')]
+           >> qi::as_string[qi::lexeme[+(char_ - space - ';')]][boost::bind(
+               &odb::dbMaster::setTapType, master, _1)]));
+
   qi::rule<std::string_view::iterator, space_type> type_rule
-      = (lit("CLASS") >> (endcap(make_lit) | cover(make_lit) | ring(make_lit)
-                          | block(make_lit) | core(make_lit) | pad(make_lit))
+      = (lit("CLASS")
+         >> (endcap(make_lit, tap_opts) | cover(make_lit) | ring(make_lit)
+             | block(make_lit) | core(make_lit, tap_opts) | pad(make_lit))
          >> lit(";"));
 
-  bool valid = qi::phrase_parse(first, last, type_rule, space);
+  bool valid = qi::phrase_parse(first, last, type_rule, space) && first == last;
+  if (!valid) {
+    master->setType(prev_type);
+    master->setTapWall(prev_tap_wall);
+    master->setTapType(prev_tap_type);
+  }
 
-  return valid && first == last;
+  return valid;
 }
 }  // namespace odb::lefMacroClassType
 
