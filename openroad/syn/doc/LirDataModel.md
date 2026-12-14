@@ -345,14 +345,19 @@ class RegClass
 #### Generic Mode
 * **Normalized polarities:** Every control pin is active-high; flip-flops sample on the rising clock edge, and latches are transparent when `kClock == 1`. Inverted controls are explicit `kNot` fanins that the sequential mapper absorbs into active-low / negative-edge cell pins.
 * **Fanin order:** `kRegIn` has one fanin per bit set in `RegClass::pins()`, ordered strictly by `RegPinType`.
-* **Cycle semantics (`RegPinTypes.h`):** With `g(x) = EN ? x : Q`, `s` = sync reset/set, and `rs` = async reset/set (`set_over_reset` selects priority; async reset/set always override `ALOAD`):
+* **Cycle semantics (`RegPinTypes.h`):** Let `D` = `kData`, `G` = latch `kClock`, `EN` = `kEnable` (`1` when absent), `SRST`/`SSET`/`SRVAL` = `kSyncReset`/`kSyncSet`/`kSyncResetValue`, `ARST`/`ASET`/`ARVAL` = `kAsyncReset`/`kAsyncSet`/`kAsyncResetValue`, `ALOAD`/`AD` = `kAsyncLoad`/`kAsyncData`, and `SE`/`SI` = `kScanEnable`/`kScanIn` (absent controls other than `EN` default to `0`; `SRVAL`/`ARVAL` default to all-0). With `S_k` as the stored state at the start of cycle `k` and `Q_k` as `kQ`:
   ```text
-  next = SE ? SI : (sync_over_enable ? s(g(D)) : g(s(D)))
-  A(v) = rs(ALOAD ? AD : v)
+  g(x)  = EN ? x : Q_k
+  s(x)  = set_over_reset ? (SSET ? ~0 : (SRST ? SRVAL : x))
+                         : (SRST ? SRVAL : (SSET ? ~0 : x))
+  rs(x) = set_over_reset ? (ASET ? ~0 : (ARST ? ARVAL : x))
+                         : (ARST ? ARVAL : (ASET ? ~0 : x))
+  next  = SE ? SI : (sync_over_enable ? s(g(D)) : g(s(D)))
+  A(v)  = rs(ALOAD ? AD : v)
   flip-flop:  Q_k = A(S_k);                  S_{k+1} = A(next)
-  latch:      Q_k = A(G_k ? D_k : S_k);      S_{k+1} = Q_k
+  latch:      Q_k = A(G ? D : S_k);          S_{k+1} = Q_k
   ```
-* **Reset normal form** (enforced by `checkWellFormed`): 1-bit registers use `Reset` (loads 0) or `Set` (loads 1) only; word registers with uniform all-0 or all-1 reset values likewise use `Reset`/`Set`; `kSyncResetValue` / `kAsyncResetValue` (a `kConst` fanin) appears only on multi-bit registers with mixed 0/1 reset bits so registers with different reset constants share a single `RegClass`.
+* **Reset normal form** (enforced by `checkWellFormed`): `kSyncReset` and `kAsyncReset` load all-0 unless a `kSyncResetValue` or `kAsyncResetValue` (`kConst`) fanin is present, while `kSyncSet` and `kAsyncSet` load all-1. A reset-value fanin is allowed only on multi-bit registers with mixed reset bits (neither all-0 nor all-1), so registers with different reset constants share a single `RegClass`.
 * **Initial state (`RegInit`):** Per-bit `0`/`1`/`x` (`all x` = none), stored inline for widths ≤ 32 bits and via `ConstId` in `ConstPool` when wider.
 
 #### Mapped Mode and `LibCellTable` (`LibCellTable.h`)
@@ -380,7 +385,7 @@ Technology mapping preserves the `(kRegOut, kRegIn)` pair, switches `RegClass` t
 
 ### Instances, Black Boxes, and `kFan`
 
-Because every object has a single output value, multi-output entities expose secondary outputs as regular 16-byte `Op::kFan` objects whose sole fanin (`fanin[0]`) is the owner and whose `data` is the output index (`fanOutput()`):
+Because every object has a single output value, multi-output entities expose secondary outputs as regular `Op::kFan` objects whose sole fanin (`fanin[0]`) is the owner and whose `data` is the output index (`fanOutput()`):
 
 | Owner Op | Owner's Own Output | `kFan` `data` Meaning | `kFan` Presence Rule |
 | :--- | :--- | :--- | :--- |
@@ -486,10 +491,10 @@ This separation cleanly supports two synthesis regimes:
 
 * **`NameInterner` (`NameInterner.h`):** Design-wide string pool mapping unique strings to dense `NameId`s. Strings are stored once in immutable chunks; hierarchical names are constructed efficiently via `internPrefixed(prefix, leaf)`.
 * **Typed name channels (`Module.h`):** Net names (`netName()`, valid on width > 0 objects; port objects delegate to port tables) and explicit instance names (`instName()`, valid on `isInstanceOp(op)`: `kInst`, `kCell`, `kRegOut`, `kLut`) are stored in separate adaptive `SparseDenseMap`s.
-  * Inferred registers derive their instance name at export from `Design::regNameTemplate()` (default `"%s_reg%s"` via `formatRegInstName()`). Whenever an edit would change an inferred register's `Q` net name, `Editor::setNetName()` automatically materializes an explicit `instName()` from the original name so equivalence key points stay stable.
+  * To save memory, inferred registers omit explicit instance names and derive them at export from their `Q` net name via `formatRegInstName()` and `Design::regNameTemplate()` (default `"%s_reg%s"`). Whenever an edit would change the `Q` net name of a register without an explicit instance name, `Editor::setNetName()` stores the name derived from the pre-edit net name in `instName()`, keeping equivalence key points stable.
   * When aliases collapse onto one driver (e.g., placeholder resolution or net legalization), `NetNamePriority.h` selects the winner deterministically by: constraint rank (`frozen > keep_value > normal`) → named over unnamed → alias hop depth → user over generated name → `SourceLoc` → alphabetical name → deterministic ordinal tie-breaker.
 * **Hierarchical naming (`HierarchicalNames.h`):** Object names are paths relative to their module using `'/'` as the hierarchy separator and `'\\'` to escape `'/'`, `'\\'`, `'['`, and `']'` inside local identifiers. Bus subscripts (`q[3]`) are appended after escaping. These conventions match OpenSTA's defaults so flattened paths (`u1/u0/r0`) work directly with SDC and ODB without translation.
-* **Declared bit ranges (`BitRange.h`):** Sparse 8-byte `[left:right]` records (supporting both descending `[8:1]` and ascending `[0:7]` RTL vectors; bit 0 in L-IR always corresponds to `right()`).
+* **Declared bit ranges (`BitRange.h`):** Sparse 8-byte `[left:right]` records supporting both descending (`[8:1]`) and ascending (`[0:7]`) RTL vectors. Regardless of HDL indexing, bit `0` in L-IR is always the LSB (`right()`), and bit `width - 1` is the MSB (`left()`).
 * **Source locations (`SourceLoc.h`):** Sparse 8-byte `{NameId file, int line}` records behind `ObjFlags::has_loc` (plus module-level `Module::sourceLoc()`).
 * **Edit observer (`ModuleEditObserver.h`):** Optional callback interface attached to `ModuleBuilder` / `Editor` receiving `onRename`, `onAliasDropped`, `onReplace`, `onRemove`, `onUngroup`, and `onRemap` notifications (useful for equivalence-checking guide logs and incremental tracking).
 
