@@ -35,7 +35,7 @@ class _dbTechSameNetRule : public _dbObject
   {
     return !operator==(rhs);
   }
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   // PERSISTANT-MEMBERS
   _dbTechSameNetRuleFlags flags_;
@@ -79,5 +79,19 @@ inline dbIStream& operator>>(dbIStream& stream, _dbTechSameNetRule& rule)
   stream >> rule.layer_2_;
   return stream;
 }
+
+class dbTechSameNetRule;
+
+template <>
+struct dbImplType<dbTechSameNetRule>
+{
+  using type = _dbTechSameNetRule;
+};
+
+template <>
+struct dbPublicType<_dbTechSameNetRule>
+{
+  using type = dbTechSameNetRule;
+};
 
 }  // namespace odb

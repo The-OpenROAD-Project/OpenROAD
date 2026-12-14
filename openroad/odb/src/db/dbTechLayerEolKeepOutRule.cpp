@@ -20,7 +20,6 @@ template class dbTable<_dbTechLayerEolKeepOutRule>;
 bool _dbTechLayerEolKeepOutRule::operator==(
     const _dbTechLayerEolKeepOutRule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.class_valid != rhs.flags_.class_valid) {
     return false;
   }
@@ -53,7 +52,6 @@ bool _dbTechLayerEolKeepOutRule::operator==(
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbTechLayerEolKeepOutRule::operator<(
@@ -106,7 +104,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbTechLayerEolKeepOutRule& obj)
   return stream;
 }
 
-void _dbTechLayerEolKeepOutRule::collectMemInfo(MemInfo& info)
+void _dbTechLayerEolKeepOutRule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -293,9 +291,8 @@ dbTechLayerEolKeepOutRule*
 dbTechLayerEolKeepOutRule::getTechLayerEolKeepOutRule(dbTechLayer* inly,
                                                       uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return (dbTechLayerEolKeepOutRule*) layer->eol_keep_out_rules_tbl_->getPtr(
-      dbid);
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->eol_keep_out_rules_tbl_->getPtr(dbid));
 }
 // User Code End dbTechLayerEolKeepOutRulePublicMethods
 }  // namespace odb

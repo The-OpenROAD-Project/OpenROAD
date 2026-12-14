@@ -35,7 +35,6 @@ template class dbTable<_dbMarkerCategory>;
 
 bool _dbMarkerCategory::operator==(const _dbMarkerCategory& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (name_ != rhs.name_) {
     return false;
   }
@@ -62,7 +61,6 @@ bool _dbMarkerCategory::operator==(const _dbMarkerCategory& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbMarkerCategory::operator<(const _dbMarkerCategory& rhs) const
@@ -75,15 +73,9 @@ _dbMarkerCategory::_dbMarkerCategory(_dbDatabase* db)
   name_ = nullptr;
   max_markers_ = 10000;
   marker_tbl_ = new dbTable<_dbMarker>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbMarkerCategory::getObjectTable),
-      dbMarkerObj);
+      db, this, &_dbMarkerCategory::getObjectTable, dbMarkerObj);
   categories_tbl_ = new dbTable<_dbMarkerCategory>(
-      db,
-      this,
-      static_cast<GetObjTbl_t>(&_dbMarkerCategory::getObjectTable),
-      dbMarkerCategoryObj);
+      db, this, &_dbMarkerCategory::getObjectTable, dbMarkerCategoryObj);
   categories_hash_.setTable(categories_tbl_);
 }
 
@@ -125,7 +117,7 @@ dbObjectTable* _dbMarkerCategory::getObjectTable(dbObjectType type)
   }
   return getTable()->getObjectTable(type);
 }
-void _dbMarkerCategory::collectMemInfo(MemInfo& info)
+void _dbMarkerCategory::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -155,19 +147,17 @@ bool _dbMarkerCategory::isTopCategory() const
 
 _dbBlock* _dbMarkerCategory::getBlock() const
 {
-  dbMarkerCategory* category = (dbMarkerCategory*) this;
-  _dbMarkerCategory* top_category
-      = (_dbMarkerCategory*) category->getTopCategory();
-  dbChip* chip = (dbChip*) top_category->getOwner();
-  return (_dbBlock*) chip->getBlock();
+  const dbMarkerCategory* category = pub(this);
+  _dbMarkerCategory* top_category = impl(category->getTopCategory());
+  dbChip* chip = static_cast<dbChip*>(top_category->getOwner());
+  return impl(chip->getBlock());
 }
 
 _dbChip* _dbMarkerCategory::getChip() const
 {
-  dbMarkerCategory* category = (dbMarkerCategory*) this;
-  _dbMarkerCategory* top_category
-      = (_dbMarkerCategory*) category->getTopCategory();
-  return (_dbChip*) top_category->getOwner();
+  const dbMarkerCategory* category = pub(this);
+  _dbMarkerCategory* top_category = impl(category->getTopCategory());
+  return static_cast<_dbChip*>(top_category->getOwner());
 }
 
 bool _dbMarkerCategory::hasMaxMarkerLimit() const
@@ -178,7 +168,7 @@ bool _dbMarkerCategory::hasMaxMarkerLimit() const
 void _dbMarkerCategory::populatePTree(
     _dbMarkerCategory::PropertyTree& tree) const
 {
-  dbMarkerCategory* category = (dbMarkerCategory*) this;
+  const dbMarkerCategory* category = pub(this);
 
   _dbMarkerCategory::PropertyTree category_tree;
 
@@ -190,7 +180,7 @@ void _dbMarkerCategory::populatePTree(
 
   _dbMarkerCategory::PropertyTree subcategory_tree;
   for (dbMarkerCategory* category : category->getMarkerCategories()) {
-    _dbMarkerCategory* category_ = (_dbMarkerCategory*) category;
+    _dbMarkerCategory* category_ = impl(category);
     category_->populatePTree(subcategory_tree);
   }
   if (!category->getMarkerCategories().empty()) {
@@ -199,7 +189,7 @@ void _dbMarkerCategory::populatePTree(
 
   _dbMarkerCategory::PropertyTree violations_tree;
   for (dbMarker* marker : category->getMarkers()) {
-    _dbMarker* marker_ = (_dbMarker*) marker;
+    _dbMarker* marker_ = impl(marker);
     marker_->populatePTree(violations_tree);
   }
   if (!category->getMarkers().empty()) {
@@ -225,9 +215,9 @@ void _dbMarkerCategory::fromPTree(const PropertyTree& tree)
   auto child_category = tree.get_child_optional("category");
   if (child_category) {
     for (const auto& [name, subtree] : child_category.value()) {
-      dbMarkerCategory* category = dbMarkerCategory::createOrReplace(
-          (dbMarkerCategory*) this, name.c_str());
-      _dbMarkerCategory* category_ = (_dbMarkerCategory*) category;
+      dbMarkerCategory* category
+          = dbMarkerCategory::createOrReplace(pub(this), name.c_str());
+      _dbMarkerCategory* category_ = impl(category);
 
       category_->fromPTree(subtree);
     }
@@ -236,12 +226,12 @@ void _dbMarkerCategory::fromPTree(const PropertyTree& tree)
   auto child_violations = tree.get_child_optional("violations");
   if (child_violations) {
     for (const auto& [_, subtree] : child_violations.value()) {
-      dbMarker* marker = dbMarker::create((dbMarkerCategory*) this);
+      dbMarker* marker = dbMarker::create(pub(this));
       if (marker == nullptr) {
         continue;
       }
 
-      _dbMarker* marker_ = (_dbMarker*) marker;
+      _dbMarker* marker_ = impl(marker);
       marker_->fromPTree(subtree);
     }
   }
@@ -257,12 +247,12 @@ void _dbMarkerCategory::writeJSON(
 
   odb::PtrSet<dbMarkerCategory> ordered_categories;
   for (_dbMarkerCategory* category : categories) {
-    ordered_categories.insert((dbMarkerCategory*) category);
+    ordered_categories.insert(pub(category));
   }
 
   _dbMarkerCategory::PropertyTree tree;
   for (dbMarkerCategory* category : ordered_categories) {
-    _dbMarkerCategory* category_ = (_dbMarkerCategory*) category;
+    _dbMarkerCategory* category_ = impl(category);
     category_->populatePTree(tree);
   }
 
@@ -270,7 +260,7 @@ void _dbMarkerCategory::writeJSON(
     boost::property_tree::json_parser::write_json(report, tree);
   } catch (const boost::property_tree::json_parser_error& e1) {
     _dbMarkerCategory* _top_category
-        = (_dbMarkerCategory*) (*ordered_categories.begin())->getTopCategory();
+        = impl((*ordered_categories.begin())->getTopCategory());
     _dbBlock* block = _top_category->getBlock();
     utl::Logger* logger = block->getLogger();
 
@@ -280,15 +270,15 @@ void _dbMarkerCategory::writeJSON(
 
 void _dbMarkerCategory::writeTR(std::ofstream& report) const
 {
-  dbMarkerCategory* marker_category = (dbMarkerCategory*) this;
+  const dbMarkerCategory* marker_category = pub(this);
 
   for (dbMarker* marker : marker_category->getMarkers()) {
-    _dbMarker* marker_ = (_dbMarker*) marker;
+    _dbMarker* marker_ = impl(marker);
     marker_->writeTR(report);
   }
 
   for (dbMarkerCategory* category : marker_category->getMarkerCategories()) {
-    _dbMarkerCategory* category_ = (_dbMarkerCategory*) category;
+    _dbMarkerCategory* category_ = impl(category);
     category_->writeTR(report);
   }
 }
@@ -368,7 +358,7 @@ dbMarkerCategory* dbMarkerCategory::findMarkerCategory(const char* name) const
 
 int dbMarkerCategory::getMarkerCount() const
 {
-  _dbMarkerCategory* obj = (_dbMarkerCategory*) this;
+  const _dbMarkerCategory* obj = impl(this);
   int count = obj->marker_tbl_->size();
 
   for (dbMarkerCategory* category : getMarkerCategories()) {
@@ -380,22 +370,22 @@ int dbMarkerCategory::getMarkerCount() const
 
 dbMarkerCategory* dbMarkerCategory::getTopCategory() const
 {
-  _dbMarkerCategory* top = (_dbMarkerCategory*) this;
+  const _dbMarkerCategory* top = impl(this);
   while (!top->isTopCategory()) {
-    top = (_dbMarkerCategory*) top->getOwner();
+    top = static_cast<_dbMarkerCategory*>(top->getOwner());
   }
-  return (dbMarkerCategory*) top;
+  return const_cast<dbMarkerCategory*>(pub(top));
 }
 
 dbObject* dbMarkerCategory::getParent() const
 {
-  _dbMarkerCategory* obj = (_dbMarkerCategory*) this;
+  const _dbMarkerCategory* obj = impl(this);
   return obj->getOwner();
 }
 
 std::string dbMarkerCategory::getSource() const
 {
-  _dbMarkerCategory* obj = (_dbMarkerCategory*) this;
+  const _dbMarkerCategory* obj = impl(this);
   if (!obj->source_.empty() || obj->isTopCategory()) {
     return obj->source_;
   }
@@ -405,24 +395,24 @@ std::string dbMarkerCategory::getSource() const
 
 bool dbMarkerCategory::rename(const char* name)
 {
-  _dbMarkerCategory* _category = (_dbMarkerCategory*) this;
+  _dbMarkerCategory* _category = impl(this);
 
   if (_category->isTopCategory()) {
-    _dbChip* chip = (_dbChip*) _category->getOwner();
+    _dbChip* chip = static_cast<_dbChip*>(_category->getOwner());
 
-    if (chip->marker_categories_map_.find(name)
-        != chip->marker_categories_map_.end()) {
+    if (chip->marker_categories_map_.contains(name)) {
       return false;
     }
 
-    chip->marker_categories_map_.erase(name);
+    chip->marker_categories_map_.erase(_category->name_);
 
-    free((void*) _category->name_);
+    free(_category->name_);
     _category->name_ = safe_strdup(name);
 
     chip->marker_categories_map_[name] = _category->getImpl()->getId();
   } else {
-    _dbMarkerCategory* parent = (_dbMarkerCategory*) _category->getOwner();
+    _dbMarkerCategory* parent
+        = static_cast<_dbMarkerCategory*>(_category->getOwner());
 
     if (parent->categories_hash_.hasMember(name)) {
       return false;
@@ -430,7 +420,7 @@ bool dbMarkerCategory::rename(const char* name)
 
     parent->categories_hash_.remove(_category);
 
-    free((void*) _category->name_);
+    free(_category->name_);
     _category->name_ = safe_strdup(name);
 
     parent->categories_hash_.insert(_category);
@@ -444,7 +434,7 @@ void dbMarkerCategory::writeJSON(const std::string& path) const
   std::ofstream report(path);
 
   if (!report) {
-    _dbMarkerCategory* obj = (_dbMarkerCategory*) this;
+    const _dbMarkerCategory* obj = impl(this);
     utl::Logger* logger = obj->getLogger();
 
     logger->error(utl::ODB, 281, "Unable to open {} to write markers", path);
@@ -457,7 +447,8 @@ void dbMarkerCategory::writeJSON(const std::string& path) const
 
 void dbMarkerCategory::writeJSON(std::ofstream& report) const
 {
-  _dbMarkerCategory* obj = (_dbMarkerCategory*) this;
+  // writeJSON only reads the categories.
+  _dbMarkerCategory* obj = const_cast<_dbMarkerCategory*>(impl(this));
   _dbMarkerCategory::writeJSON(report, {obj});
 }
 
@@ -466,7 +457,7 @@ void dbMarkerCategory::writeTR(const std::string& path) const
   std::ofstream report(path);
 
   if (!report) {
-    _dbMarkerCategory* obj = (_dbMarkerCategory*) this;
+    const _dbMarkerCategory* obj = impl(this);
     utl::Logger* logger = obj->getLogger();
 
     logger->error(utl::ODB, 269, "Unable to open {} to write markers", path);
@@ -479,7 +470,7 @@ void dbMarkerCategory::writeTR(const std::string& path) const
 
 void dbMarkerCategory::writeTR(std::ofstream& report) const
 {
-  _dbMarkerCategory* obj = (_dbMarkerCategory*) this;
+  const _dbMarkerCategory* obj = impl(this);
 
   obj->writeTR(report);
 }
@@ -490,7 +481,7 @@ odb::PtrSet<dbMarkerCategory> dbMarkerCategory::fromJSON(
 {
   std::ifstream report(path);
   if (!report.is_open()) {
-    _dbChip* _chip = (_dbChip*) chip;
+    _dbChip* _chip = impl(chip);
     utl::Logger* logger = _chip->getLogger();
 
     logger->error(utl::ODB, 31, "Unable to open marker report: {}", path);
@@ -508,7 +499,7 @@ odb::PtrSet<dbMarkerCategory> dbMarkerCategory::fromJSON(dbChip* chip,
                                                          const char* source,
                                                          std::ifstream& report)
 {
-  _dbChip* _chip = (_dbChip*) chip;
+  _dbChip* _chip = impl(chip);
   utl::Logger* logger = _chip->getLogger();
 
   _dbMarkerCategory::PropertyTree tree;
@@ -523,7 +514,7 @@ odb::PtrSet<dbMarkerCategory> dbMarkerCategory::fromJSON(dbChip* chip,
     dbMarkerCategory* top_category
         = dbMarkerCategory::createOrReplace(chip, name.c_str());
     categories.insert(top_category);
-    _dbMarkerCategory* top_category_ = (_dbMarkerCategory*) top_category;
+    _dbMarkerCategory* top_category_ = impl(top_category);
 
     top_category_->fromPTree(subtree);
   }
@@ -537,7 +528,7 @@ dbMarkerCategory* dbMarkerCategory::fromTR(dbChip* chip,
 {
   std::ifstream report(path);
   if (!report.is_open()) {
-    _dbChip* _chip = (_dbChip*) chip;
+    _dbChip* _chip = impl(chip);
     utl::Logger* logger = _chip->getLogger();
 
     logger->error(
@@ -559,7 +550,7 @@ dbMarkerCategory* dbMarkerCategory::fromTR(dbChip* chip,
   dbMarkerCategory* marker_category = createOrReplace(chip, name);
   marker_category->setSource(source);
 
-  _dbChip* _chip = (_dbChip*) chip;
+  _dbChip* _chip = impl(chip);
   utl::Logger* logger = _chip->getLogger();
 
   const std::regex violation_type("\\s*violation type: (.*)");
@@ -788,10 +779,9 @@ odb::PtrSet<dbMarker> dbMarkerCategory::getAllMarkers() const
 
 dbMarkerCategory* dbMarkerCategory::create(dbChip* chip, const char* name)
 {
-  _dbChip* parent = (_dbChip*) chip;
+  _dbChip* parent = impl(chip);
 
-  if (parent->marker_categories_map_.find(name)
-      != parent->marker_categories_map_.end()) {
+  if (parent->marker_categories_map_.contains(name)) {
     return nullptr;
   }
 
@@ -802,20 +792,19 @@ dbMarkerCategory* dbMarkerCategory::create(dbChip* chip, const char* name)
   parent->marker_categories_map_[name] = _category->getImpl()->getId();
 
   for (auto cb : parent->callbacks_) {
-    cb->inDbMarkerCategoryCreate((dbMarkerCategory*) _category);
+    cb->inDbMarkerCategoryCreate(pub(_category));
   }
 
-  return (dbMarkerCategory*) _category;
+  return pub(_category);
 }
 
 dbMarkerCategory* dbMarkerCategory::createOrGet(dbChip* chip, const char* name)
 {
-  _dbChip* parent = (_dbChip*) chip;
+  _dbChip* parent = impl(chip);
 
   auto it = parent->marker_categories_map_.find(name);
   if (it != parent->marker_categories_map_.end()) {
-    return (dbMarkerCategory*) parent->marker_categories_tbl_->getPtr(
-        it->second);
+    return pub(parent->marker_categories_tbl_->getPtr(it->second));
   }
 
   return create(chip, name);
@@ -824,12 +813,11 @@ dbMarkerCategory* dbMarkerCategory::createOrGet(dbChip* chip, const char* name)
 dbMarkerCategory* dbMarkerCategory::createOrReplace(dbChip* chip,
                                                     const char* name)
 {
-  _dbChip* parent = (_dbChip*) chip;
+  _dbChip* parent = impl(chip);
 
   auto it = parent->marker_categories_map_.find(name);
   if (it != parent->marker_categories_map_.end()) {
-    destroy(
-        (dbMarkerCategory*) parent->marker_categories_tbl_->getPtr(it->second));
+    destroy(pub(parent->marker_categories_tbl_->getPtr(it->second)));
   }
 
   return create(chip, name);
@@ -861,7 +849,7 @@ dbMarkerCategory* dbMarkerCategory::createOrReplace(dbBlock* block,
 dbMarkerCategory* dbMarkerCategory::create(dbMarkerCategory* category,
                                            const char* name)
 {
-  _dbMarkerCategory* parent = (_dbMarkerCategory*) category;
+  _dbMarkerCategory* parent = impl(category);
 
   if (parent->categories_hash_.hasMember(name)) {
     return nullptr;
@@ -876,20 +864,20 @@ dbMarkerCategory* dbMarkerCategory::create(dbMarkerCategory* category,
   _dbChip* chip = parent->getChip();
   if (chip) {
     for (auto cb : chip->callbacks_) {
-      cb->inDbMarkerCategoryCreate((dbMarkerCategory*) _category);
+      cb->inDbMarkerCategoryCreate(pub(_category));
     }
   }
 
-  return (dbMarkerCategory*) _category;
+  return pub(_category);
 }
 
 dbMarkerCategory* dbMarkerCategory::createOrGet(dbMarkerCategory* category,
                                                 const char* name)
 {
-  _dbMarkerCategory* parent = (_dbMarkerCategory*) category;
+  _dbMarkerCategory* parent = impl(category);
 
   if (parent->categories_hash_.hasMember(name)) {
-    return (dbMarkerCategory*) parent->categories_hash_.find(name);
+    return pub(parent->categories_hash_.find(name));
   }
 
   return create(category, name);
@@ -898,10 +886,10 @@ dbMarkerCategory* dbMarkerCategory::createOrGet(dbMarkerCategory* category,
 dbMarkerCategory* dbMarkerCategory::createOrReplace(dbMarkerCategory* category,
                                                     const char* name)
 {
-  _dbMarkerCategory* parent = (_dbMarkerCategory*) category;
+  _dbMarkerCategory* parent = impl(category);
 
   if (parent->categories_hash_.hasMember(name)) {
-    destroy((dbMarkerCategory*) parent->categories_hash_.find(name));
+    destroy(pub(parent->categories_hash_.find(name)));
   }
 
   return create(category, name);
@@ -909,10 +897,10 @@ dbMarkerCategory* dbMarkerCategory::createOrReplace(dbMarkerCategory* category,
 
 void dbMarkerCategory::destroy(dbMarkerCategory* category)
 {
-  _dbMarkerCategory* _category = (_dbMarkerCategory*) category;
+  _dbMarkerCategory* _category = impl(category);
 
   if (_category->isTopCategory()) {
-    _dbChip* _chip = (_dbChip*) _category->getOwner();
+    _dbChip* _chip = static_cast<_dbChip*>(_category->getOwner());
     for (auto cb : _chip->callbacks_) {
       cb->inDbMarkerCategoryDestroy(category);
     }
@@ -920,7 +908,8 @@ void dbMarkerCategory::destroy(dbMarkerCategory* category)
     _chip->marker_categories_map_.erase(_category->name_);
     _chip->marker_categories_tbl_->destroy(_category);
   } else {
-    _dbMarkerCategory* parent = (_dbMarkerCategory*) _category->getOwner();
+    _dbMarkerCategory* parent
+        = static_cast<_dbMarkerCategory*>(_category->getOwner());
 
     _dbChip* chip = parent->getChip();
     for (auto cb : chip->callbacks_) {

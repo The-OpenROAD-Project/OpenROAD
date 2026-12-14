@@ -8,6 +8,7 @@
 #include <list>
 #include <memory>
 #include <string>
+#include <utility>
 
 #include "odb/db.h"
 #include "odb/dbObject.h"
@@ -509,8 +510,7 @@ bool Ext::gen_rcx_model(const std::string& spef_file_list,
 
   std::list<std::string> file_list;
   for (int ii = 0; ii < n; ii++) {
-    std::string name(parser.get(ii));
-    file_list.push_back(name);
+    file_list.emplace_back(parser.get(ii));
   }
   int n1 = parser.mkWords(corner_list.c_str());
   if (n != n1) {
@@ -519,11 +519,10 @@ bool Ext::gen_rcx_model(const std::string& spef_file_list,
 
   std::list<std::string> corners_list;
   for (int ii = 0; ii < n; ii++) {
-    std::string name(parser.get(ii));
-    corners_list.push_back(name);
+    corners_list.emplace_back(parser.get(ii));
   }
-  _ext->GenExtModel(file_list,
-                    corners_list,
+  _ext->GenExtModel(std::move(file_list),
+                    std::move(corners_list),
                     out_file.c_str(),
                     comment.c_str(),
                     version.c_str(),

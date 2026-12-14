@@ -4,12 +4,16 @@
 #include "infrastructure/Objects.h"
 
 #include <algorithm>
+#include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 #include "dpl/Opendp.h"
+#include "infrastructure/architecture.h"
 #include "odb/db.h"
+#include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 
@@ -36,9 +40,10 @@ bool Master::isMultiRow() const
 {
   return is_multi_row_;
 }
-const std::vector<MasterEdge>& Master::getEdges() const
+const std::vector<MasterEdge>& Master::getEdges(
+    const odb::dbOrientType orient) const
 {
-  return edges_;
+  return oriented_edges_[orient.getValue()];
 }
 odb::Rect Master::getBBox() const
 {
@@ -58,11 +63,22 @@ void Master::setMultiRow(const bool in)
 }
 void Master::addEdge(const MasterEdge& edge)
 {
-  edges_.emplace_back(edge);
+  for (size_t i = 0; i < oriented_edges_.size(); ++i) {
+    const odb::dbOrientType orient(static_cast<odb::dbOrientType::Value>(i));
+    odb::Rect bbox = boundary_box_;
+    odb::dbTransform transform(orient);
+    transform.apply(bbox);
+    transform.setOffset({-bbox.xMin(), -bbox.yMin()});
+    odb::Rect rect = edge.getBBox();
+    transform.apply(rect);
+    oriented_edges_[i].emplace_back(edge.getEdgeType(), rect);
+  }
 }
 void Master::clearEdges()
 {
-  edges_.clear();
+  for (std::vector<MasterEdge>& edges : oriented_edges_) {
+    edges.clear();
+  }
 }
 void Master::setBBox(const odb::Rect box)
 {
@@ -97,6 +113,61 @@ const std::vector<Master::PinShape>& Master::getPinShapes(const int level) const
 
 ////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////
+
+Node Node::makeCell(odb::dbInst* inst, const odb::Rect& bbox)
+{
+  Node node;
+  node.setType(CELL);
+  node.setDbInst(inst);
+  node.setWidth(DbuX{bbox.dx()});
+  node.setHeight(DbuY{bbox.dy()});
+  node.setLeft(DbuX{bbox.xMin()});
+  node.setBottom(DbuY{bbox.yMin()});
+  node.setOrient(inst->getOrient());
+  return node;
+}
+
+Node Node::makeTerminal(const int id,
+                        odb::dbBTerm* bterm,
+                        const odb::Rect& core)
+{
+  const odb::Rect bbox = bterm->getBBox();
+  Node node;
+  node.setId(id);
+  node.setBTerm(bterm);
+  node.setType(TERMINAL);
+  node.setFixed(true);
+  node.setOrient(odb::dbOrientType::R0);
+  node.setWidth(DbuX{bbox.dx()});
+  // Height is zero, so the terminal's pin (zero offset, at the node center)
+  // sits on the shape's bottom edge.
+  node.setHeight(DbuY{0});
+  node.setOrigLeft(DbuX{bbox.xMin() - core.xMin()});
+  node.setOrigBottom(DbuY{bbox.yMin() - core.yMin()});
+  node.setLeft(node.getOrigLeft());
+  node.setBottom(node.getOrigBottom());
+  // Not relevant for terminal.
+  node.setBottomPower(Architecture::Row::Power_UNK);
+  node.setTopPower(Architecture::Row::Power_UNK);
+  return node;
+}
+
+Node Node::makeFiller(const int id,
+                      const DbuX left,
+                      const DbuY bottom,
+                      const DbuX width,
+                      const DbuY height)
+{
+  Node node;
+  node.setFixed(true);
+  node.setType(FILLER);
+  node.setId(id);
+  node.setHeight(height);
+  node.setWidth(width);
+  node.setBottom(bottom);
+  node.setLeft(left);
+  return node;
+}
 
 Node::~Node() = default;
 int Node::getId() const
@@ -150,6 +221,11 @@ odb::dbInst* Node::getDbInst() const
   }
   return static_cast<odb::dbInst*>(db_owner_);
 }
+odb::dbMaster* Node::getDbMaster() const
+{
+  const odb::dbInst* inst = getDbInst();
+  return inst ? inst->getMaster() : nullptr;
+}
 odb::dbBTerm* Node::getBTerm() const
 {
   if (type_ != TERMINAL) {
@@ -175,20 +251,13 @@ bool Node::isHold() const
 }
 odb::dbSite* Node::getSite() const
 {
-  if (!getDbInst() || !getDbInst()->getMaster()) {
-    return nullptr;
-  }
-  return getDbInst()->getMaster()->getSite();
+  odb::dbMaster* const master = getDbMaster();
+  return master ? master->getSite() : nullptr;
 }
 DbuX Node::siteWidth() const
 {
-  if (getDbInst()) {
-    auto site = getDbInst()->getMaster()->getSite();
-    if (site) {
-      return DbuX{site->getWidth()};
-    }
-  }
-  return DbuX{0};
+  odb::dbSite* const site = getSite();
+  return site ? DbuX{site->getWidth()} : DbuX{0};
 }
 bool Node::isHybrid() const
 {
@@ -202,7 +271,8 @@ bool Node::isHybridParent() const
 }
 int64_t Node::area() const
 {
-  odb::dbMaster* master = getDbInst()->getMaster();
+  const odb::dbMaster* const master = getDbMaster();
+  assert(master != nullptr);  // Only CELL nodes have a master.
   return int64_t(master->getWidth()) * master->getHeight();
 }
 std::string Node::name() const
@@ -247,8 +317,8 @@ bool Node::isStdCell() const
 }
 bool Node::isBlock() const
 {
-  return getDbInst()
-         && getDbInst()->getMaster()->getType() == odb::dbMasterType::BLOCK;
+  const odb::dbMaster* master = getDbMaster();
+  return master && master->getType() == odb::dbMasterType::BLOCK;
 }
 Group* Node::getGroup() const
 {

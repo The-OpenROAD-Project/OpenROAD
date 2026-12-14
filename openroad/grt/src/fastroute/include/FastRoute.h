@@ -87,6 +87,14 @@ class MinHeap3D
     pos_.assign(max_nodes, -1);
   }
 
+  // Ensures pos_ can index [0, max_nodes) without shrinking existing storage.
+  void ensureCapacity(size_t max_nodes)
+  {
+    if (pos_.size() < max_nodes) {
+      pos_.resize(max_nodes, -1);
+    }
+  }
+
   // Clears active heap entries; pos_ entries are left as-is because pos_[idx]
   // is only valid for nodes currently in the heap.
   void clear() { entries_.clear(); }
@@ -190,6 +198,42 @@ class MinHeap3D
   std::vector<int> pos_;
 };
 
+// Reusable scratch buffers for 3D maze routing, sized to the active edge's
+// local routing region [region_x1, region_x2] x [region_y1, region_y2].
+struct Maze3DScratch
+{
+  int region_x1 = 0;
+  int region_x2 = 0;
+  int region_y1 = 0;
+  int region_y2 = 0;
+  int region_width = 0;
+  int region_area = 0;
+  int num_layers = 0;
+  int big_int = 0;
+  std::vector<int> d1;
+  std::vector<int> path_len;
+  std::vector<int> corr_edge;
+  std::vector<int> dest_heap;
+  std::vector<int> queue;
+  std::vector<Direction> directions;
+  std::vector<parent3D> pr;
+  std::vector<uint8_t> pop_heap2;
+  std::vector<bool> visited;
+  MinHeap3D src_heap;
+
+  bool inRegion(int x, int y) const
+  {
+    return x >= region_x1 && x <= region_x2 && y >= region_y1 && y <= region_y2;
+  }
+
+  int localIndex(int l, int y, int x) const
+  {
+    return l * region_area + (y - region_y1) * region_width + (x - region_x1);
+  }
+
+  void resetRegion(int x1, int x2, int y1, int y2);
+};
+
 struct CostParams
 {
   const float logistic_coef;
@@ -239,10 +283,15 @@ class FastRouteCore
   void initEdges();
   void init3DEdges();
   void release3DEdges();
+  void initLayerCapacities(int layer,
+                           bool horizontal,
+                           const std::vector<int>& line_caps);
   void initLowerBoundCapacities();
   void setEdgeCapacity(int x1, int y1, int x2, int y2, int layer, int capacity);
   int getDbNetLayerEdgeCost(odb::dbNet* db_net, int layer);
   void initEdgesCapacityPerLayer();
+  void clearEdgesCapacityPerLayer();
+  bool hasEdgesCapacityPerLayer() const { return graph2d_.hasCap3D(); }
   void setNumAdjustments(int nAdjustments);
   void addAdjustment(int x1,
                      int y1,
@@ -492,7 +541,18 @@ class FastRouteCore
                           int x,
                           int y,
                           EdgeDirection direction,
-                          double usage) const;
+                          double usage) const
+  {
+    if (net->getEdgeCost() == 1) {
+      return usage;
+    }
+    return getUsageForNDRNet(net, x, y, direction, usage);
+  }
+  double getUsageForNDRNet(FrNet* net,
+                           int x,
+                           int y,
+                           EdgeDirection direction,
+                           double usage) const;
   double getEstUsageRedH(FrNet* net, int x, int y) const
   {
     return getUsageNDRAware(
@@ -621,13 +681,12 @@ class FastRouteCore
                            bool is_via);
   void mazeRouteMSMDOrder3D(int expand, int ripupTHlb, int ripupTHub);
   bool canRunMaze3D(int overflow_2d) const;
-  void addNeighborPoints(int netID, int n1, int n2, bool is_src);
-  void setupHeap3D(int netID,
-                   int edgeID,
-                   int regionX1,
-                   int regionX2,
-                   int regionY1,
-                   int regionY2);
+  void addNeighborPoints(int netID,
+                         int n1,
+                         int n2,
+                         bool is_src,
+                         Maze3DScratch& scratch);
+  void setupHeap3D(int netID, int edgeID, Maze3DScratch& scratch);
   void newUpdateNodeLayers(std::vector<TreeNode>& treenodes,
                            int edgeID,
                            int n1,
@@ -756,6 +815,17 @@ class FastRouteCore
                         int16_t& bot_pin_l,
                         int16_t& top_pin_l);
   int threeDVIA();
+  struct LayerAssignScratch
+  {
+    std::vector<int64_t> grid_d;
+    std::vector<int> via_link;
+    std::vector<int> layer_grid;
+    std::vector<int> wire_cost;
+    std::array<std::vector<int>, 3> res_via_cost;
+    int res_via_layers = 0;
+  };
+  static void propagateViaLinear(int n_layers, int step, int64_t* d, int* vl);
+  void initResViaTables(LayerAssignScratch& scratch);
   void fixEdgeAssignment(int& net_layer,
                          const multi_array<Edge3D, 3>& edges_3D,
                          int x,
@@ -764,9 +834,12 @@ class FastRouteCore
                          int l,
                          bool horizontal,
                          int& best_cost,
-                         multi_array<int, 2>& layer_grid,
+                         std::vector<int>& layer_grid,
                          int net_cost);
-  void assignEdge(int netID, int edgeID, bool processDIR);
+  void assignEdge(int netID,
+                  int edgeID,
+                  bool processDIR,
+                  LayerAssignScratch* s = nullptr);
   void recoverEdge(int netID, int edgeID);
   void layerAssignmentV4();
   void netpinOrderInc();
@@ -1048,20 +1121,9 @@ class FastRouteCore
   std::vector<bool> visited_2D_;
   std::vector<int> queue_2D_;
 
-  // Maze 3D variables
-  multi_array<Direction, 3> directions_3D_;
-  multi_array<int, 3> corr_edge_3D_;
-  multi_array<parent3D, 3> pr_3D_;
-  std::vector<uint8_t> pop_heap2_3D_;
-  MinHeap3D src_heap_3D_;
-  std::vector<int> dest_heap_3D_;
-  multi_array<int, 3> d1_3D_;
-  multi_array<int, 3> path_len_3D_;
-  // Reusable BFS scratch for addNeighborPoints (3D). Mirrors the maze2D
-  // visited_2D_/queue_2D_ reuse pattern: allocate once, reset the used region
-  // each call instead of reallocating per call.
-  std::vector<bool> visited_3D_;
-  std::vector<int> queue_3D_;
+  // Maze 3D scratch buffers (bundled so worker-local instances can be created
+  // for parallel 3D maze routing).
+  Maze3DScratch maze_3d_scratch_;
   double snapshot_batch_sync_time_ = 0.0;
   double snapshot_batch_route_time_ = 0.0;
   double snapshot_batch_apply_time_ = 0.0;

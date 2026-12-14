@@ -4,6 +4,8 @@
 // Generator Code Begin Cpp
 #include "dbDatabase.h"
 
+#include <fmt/format.h>
+
 #include <cstdint>
 
 #include "dbAlignmentMarkerRule.h"
@@ -51,7 +53,6 @@
 #include "dbChipInstItr.h"
 #include "dbChipNetItr.h"
 #include "dbChipRegionInstItr.h"
-#include "dbCore.h"
 #include "dbGDSLib.h"
 #include "dbITerm.h"
 #include "dbJournal.h"
@@ -86,13 +87,16 @@ constexpr int kMagic2 = 0x4E414442;  // NADB
 
 static dbTable<_dbDatabase>* db_tbl = nullptr;
 // Must be held to access db_tbl
-static absl::Mutex* db_tbl_mutex = new absl::Mutex;
+static absl::Mutex& dbTblMutex()
+{
+  static absl::Mutex mutex;
+  return mutex;
+}
 static std::atomic<uint32_t> db_unique_id = 0;
 // User Code End Static
 
 bool _dbDatabase::operator==(const _dbDatabase& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (master_id_ != rhs.master_id_) {
     return false;
   }
@@ -168,7 +172,6 @@ bool _dbDatabase::operator==(const _dbDatabase& rhs) const
   }
   // User Code End ==
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbDatabase::operator<(const _dbDatabase& rhs) const
@@ -188,71 +191,32 @@ _dbDatabase::_dbDatabase(_dbDatabase* db)
 {
   dbu_per_micron_ = 0;
   alignment_marker_rule_tbl_ = new dbTable<_dbAlignmentMarkerRule>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbAlignmentMarkerRuleObj);
+      this, this, &_dbDatabase::getObjectTable, dbAlignmentMarkerRuleObj);
   chip_tbl_ = new dbTable<_dbChip, 2>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbChipObj);
+      this, this, &_dbDatabase::getObjectTable, dbChipObj);
   chip_hash_.setTable(chip_tbl_);
   prop_tbl_ = new dbTable<_dbProperty>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbPropertyObj);
+      this, this, &_dbDatabase::getObjectTable, dbPropertyObj);
   chip_inst_tbl_ = new dbTable<_dbChipInst>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbChipInstObj);
+      this, this, &_dbDatabase::getObjectTable, dbChipInstObj);
   chip_region_inst_tbl_ = new dbTable<_dbChipRegionInst>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbChipRegionInstObj);
+      this, this, &_dbDatabase::getObjectTable, dbChipRegionInstObj);
   chip_conn_tbl_ = new dbTable<_dbChipConn>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbChipConnObj);
+      this, this, &_dbDatabase::getObjectTable, dbChipConnObj);
   chip_bump_inst_tbl_ = new dbTable<_dbChipBumpInst>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbChipBumpInstObj);
+      this, this, &_dbDatabase::getObjectTable, dbChipBumpInstObj);
   chip_net_tbl_ = new dbTable<_dbChipNet>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbChipNetObj);
+      this, this, &_dbDatabase::getObjectTable, dbChipNetObj);
   unfolded_chip_inst_tbl_ = new dbTable<_dbUnfoldedChipInst>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbUnfoldedChipInstObj);
+      this, this, &_dbDatabase::getObjectTable, dbUnfoldedChipInstObj);
   unfolded_chip_region_inst_tbl_ = new dbTable<_dbUnfoldedChipRegionInst>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbUnfoldedChipRegionInstObj);
+      this, this, &_dbDatabase::getObjectTable, dbUnfoldedChipRegionInstObj);
   unfolded_chip_bump_inst_tbl_ = new dbTable<_dbUnfoldedChipBumpInst>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbUnfoldedChipBumpInstObj);
+      this, this, &_dbDatabase::getObjectTable, dbUnfoldedChipBumpInstObj);
   unfolded_chip_conn_tbl_ = new dbTable<_dbUnfoldedChipConn>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbUnfoldedChipConnObj);
+      this, this, &_dbDatabase::getObjectTable, dbUnfoldedChipConnObj);
   unfolded_chip_net_tbl_ = new dbTable<_dbUnfoldedChipNet>(
-      this,
-      this,
-      static_cast<GetObjTbl_t>(&_dbDatabase::getObjectTable),
-      dbUnfoldedChipNetObj);
+      this, this, &_dbDatabase::getObjectTable, dbUnfoldedChipNetObj);
   // User Code Begin Constructor
   magic1_ = kMagic1;
   magic2_ = kMagic2;
@@ -264,16 +228,15 @@ _dbDatabase::_dbDatabase(_dbDatabase* db)
   hierarchy_ = false;
 
   gds_lib_tbl_ = new dbTable<_dbGDSLib, 2>(
-      this, this, (GetObjTbl_t) &_dbDatabase::getObjectTable, dbGdsLibObj);
+      this, this, &_dbDatabase::getObjectTable, dbGdsLibObj);
 
   tech_tbl_ = new dbTable<_dbTech, 2>(
-      this, this, (GetObjTbl_t) &_dbDatabase::getObjectTable, dbTechObj);
+      this, this, &_dbDatabase::getObjectTable, dbTechObj);
 
-  lib_tbl_ = new dbTable<_dbLib>(
-      this, this, (GetObjTbl_t) &_dbDatabase::getObjectTable, dbLibObj);
+  lib_tbl_
+      = new dbTable<_dbLib>(this, this, &_dbDatabase::getObjectTable, dbLibObj);
 
-  name_cache_ = new _dbNameCache(
-      this, this, (GetObjTbl_t) &_dbDatabase::getObjectTable);
+  name_cache_ = new _dbNameCache(this, this, &_dbDatabase::getObjectTable);
 
   prop_itr_ = new dbPropertyItr(prop_tbl_);
 
@@ -393,50 +356,47 @@ dbIStream& operator>>(dbIStream& stream, _dbDatabase& obj)
       chip->tech_ = old_db_tech;
     }
 
-    auto db_public = (dbDatabase*) &obj;
+    auto db_public = pub(&obj);
     for (auto lib : db_public->getLibs()) {
-      _dbLib* lib_impl = (_dbLib*) lib;
+      _dbLib* lib_impl = impl(lib);
       lib_impl->tech_ = old_db_tech;
     }
   }
 
-  dbDatabase* db = (dbDatabase*) &obj;
+  dbDatabase* db = pub(&obj);
   // Fix area scaling
   if (!obj.isSchema(kSchemaStoreAreaAsInt64)) {
     const int64_t dbu_per_micron = obj.dbu_per_micron_;
     const int64_t single_dbu_scale = 20000 / dbu_per_micron;
     const int64_t double_dbu_scaling
-        = (20000 * 20000) / (dbu_per_micron * dbu_per_micron);
+        = (int64_t{20000} * 20000) / (dbu_per_micron * dbu_per_micron);
     // Fix techlayer area
     for (dbTech* tech : db->getTechs()) {
       for (dbTechLayer* layer : tech->getLayers()) {
-        _dbTechLayer* layer_impl = (_dbTechLayer*) layer;
+        _dbTechLayer* layer_impl = impl(layer);
         layer_impl->area_ /= double_dbu_scaling;
 
         for (dbTechLayerAreaRule* area_rule : layer->getTechLayerAreaRules()) {
-          _dbTechLayerAreaRule* area_rule_impl
-              = (_dbTechLayerAreaRule*) area_rule;
+          _dbTechLayerAreaRule* area_rule_impl = impl(area_rule);
           area_rule_impl->area_ /= single_dbu_scale;
         }
 
         for (dbTechLayerCutSpacingRule* cut_spacing_rule :
              layer->getTechLayerCutSpacingRules()) {
           _dbTechLayerCutSpacingRule* cut_spacing_rule_impl
-              = (_dbTechLayerCutSpacingRule*) cut_spacing_rule;
+              = impl(cut_spacing_rule);
           cut_spacing_rule_impl->cut_area_ /= single_dbu_scale;
         }
 
         for (dbTechLayerMinCutRule* min_cut_rule :
              layer->getTechLayerMinCutRules()) {
-          _dbTechLayerMinCutRule* min_cut_rule_impl
-              = (_dbTechLayerMinCutRule*) min_cut_rule;
+          _dbTechLayerMinCutRule* min_cut_rule_impl = impl(min_cut_rule);
           min_cut_rule_impl->area_ /= single_dbu_scale;
         }
 
         for (dbTechLayerSpacingRule* spacing_rule :
              layer->getV54SpacingRules()) {
-          _dbTechLayerSpacingRule* spacing_rule_impl
-              = (_dbTechLayerSpacingRule*) spacing_rule;
+          _dbTechLayerSpacingRule* spacing_rule_impl = impl(spacing_rule);
           spacing_rule_impl->cut_area_ /= single_dbu_scale;
         }
       }
@@ -456,12 +416,12 @@ dbIStream& operator>>(dbIStream& stream, _dbDatabase& obj)
 
   // Set the chipinsts_map_ of the chip
   for (const auto& inst : db->getChipInsts()) {
-    _dbChip* parent_chip = (_dbChip*) inst->getParentChip();
+    _dbChip* parent_chip = impl(inst->getParentChip());
     parent_chip->chipinsts_map_[inst->getName()] = inst->getId();
   }
   // Set the region_insts_map_ of the chipinst
   for (const auto& chip_region_inst : db->getChipRegionInsts()) {
-    _dbChipInst* chipinst = (_dbChipInst*) chip_region_inst->getChipInst();
+    _dbChipInst* chipinst = impl(chip_region_inst->getChipInst());
     chipinst->region_insts_map_[chip_region_inst->getChipRegion()->getId()]
         = chip_region_inst->getId();
   }
@@ -547,7 +507,7 @@ dbObjectTable* _dbDatabase::getObjectTable(dbObjectType type)
   }
   return getTable()->getObjectTable(type);
 }
-void _dbDatabase::collectMemInfo(MemInfo& info)
+void _dbDatabase::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -617,53 +577,9 @@ _dbDatabase::~_dbDatabase()
 // This constructor is used by dbDatabase::clear(), so the unique-id is
 // reset.
 //
-_dbDatabase::_dbDatabase(_dbDatabase* /* unused: db */, int id)
+_dbDatabase::_dbDatabase(_dbDatabase* db, int id) : _dbDatabase(db)
 {
-  magic1_ = kMagic1;
-  magic2_ = kMagic2;
-  schema_major_ = kSchemaMajor;
-  schema_minor_ = kSchemaMinor;
-  master_id_ = 0;
-  logger_ = nullptr;
   unique_id_ = id;
-  dbu_per_micron_ = 0;
-  hierarchy_ = false;
-
-  chip_tbl_ = new dbTable<_dbChip, 2>(
-      this, this, (GetObjTbl_t) &_dbDatabase::getObjectTable, dbChipObj);
-
-  gds_lib_tbl_ = new dbTable<_dbGDSLib, 2>(
-      this, this, (GetObjTbl_t) &_dbDatabase::getObjectTable, dbGdsLibObj);
-
-  tech_tbl_ = new dbTable<_dbTech, 2>(
-      this, this, (GetObjTbl_t) &_dbDatabase::getObjectTable, dbTechObj);
-
-  lib_tbl_ = new dbTable<_dbLib>(
-      this, this, (GetObjTbl_t) &_dbDatabase::getObjectTable, dbLibObj);
-
-  prop_tbl_ = new dbTable<_dbProperty>(
-      this, this, (GetObjTbl_t) &_dbDatabase::getObjectTable, dbPropertyObj);
-
-  name_cache_ = new _dbNameCache(
-      this, this, (GetObjTbl_t) &_dbDatabase::getObjectTable);
-
-  prop_itr_ = new dbPropertyItr(prop_tbl_);
-
-  chip_inst_itr_ = new dbChipInstItr(chip_inst_tbl_);
-
-  chip_region_inst_itr_ = new dbChipRegionInstItr(chip_region_inst_tbl_);
-
-  chip_conn_itr_ = new dbChipConnItr(chip_conn_tbl_);
-
-  chip_bump_inst_itr_ = new dbChipBumpInstItr(chip_bump_inst_tbl_);
-
-  chip_net_itr_ = new dbChipNetItr(chip_net_tbl_);
-
-  unfolded_region_itr_
-      = new dbUnfoldedChipRegionInstItr(unfolded_chip_region_inst_tbl_);
-
-  unfolded_bump_itr_
-      = new dbUnfoldedChipBumpInstItr(unfolded_chip_bump_inst_tbl_);
 }
 
 utl::Logger* _dbDatabase::getLogger() const
@@ -804,17 +720,17 @@ dbSet<dbUnfoldedChipNet> dbDatabase::getUnfoldedChipNets() const
 
 void dbDatabase::setTopChip(dbChip* chip)
 {
-  _dbDatabase* db = (_dbDatabase*) this;
+  _dbDatabase* db = impl(this);
   db->chip_ = chip->getImpl()->getOID();
 }
 
-dbSet<dbLib> dbDatabase::getLibs()
+dbSet<dbLib> dbDatabase::getLibs() const
 {
-  _dbDatabase* db = (_dbDatabase*) this;
+  const _dbDatabase* db = impl(this);
   return dbSet<dbLib>(db, db->lib_tbl_);
 }
 
-dbLib* dbDatabase::findLib(const char* name)
+dbLib* dbDatabase::findLib(const char* name) const
 {
   for (dbLib* lib : getLibs()) {
     if (strcmp(lib->getConstName(), name) == 0) {
@@ -825,16 +741,16 @@ dbLib* dbDatabase::findLib(const char* name)
   return nullptr;
 }
 
-dbSet<dbTech> dbDatabase::getTechs()
+dbSet<dbTech> dbDatabase::getTechs() const
 {
-  _dbDatabase* db = (_dbDatabase*) this;
+  const _dbDatabase* db = impl(this);
   return dbSet<dbTech>(db, db->tech_tbl_);
 }
 
-dbTech* dbDatabase::findTech(const char* name)
+dbTech* dbDatabase::findTech(const char* name) const
 {
   for (auto tech : getTechs()) {
-    auto tech_impl = (_dbTech*) tech;
+    auto tech_impl = impl(tech);
     if (tech_impl->name_ == name) {
       return tech;
     }
@@ -843,7 +759,7 @@ dbTech* dbDatabase::findTech(const char* name)
   return nullptr;
 }
 
-dbMaster* dbDatabase::findMaster(const char* name)
+dbMaster* dbDatabase::findMaster(const char* name) const
 {
   for (dbLib* lib : getLibs()) {
     dbMaster* master = lib->findMaster(name);
@@ -888,26 +804,26 @@ int dbDatabase::removeUnusedMasters()
   return unused_masters.size();
 }
 
-uint32_t dbDatabase::getNumberOfMasters()
+uint32_t dbDatabase::getNumberOfMasters() const
 {
-  _dbDatabase* db = (_dbDatabase*) this;
+  const _dbDatabase* db = impl(this);
   return db->master_id_;
 }
 
-dbChip* dbDatabase::getChip()
+dbChip* dbDatabase::getChip() const
 {
-  _dbDatabase* db = (_dbDatabase*) this;
+  const _dbDatabase* db = impl(this);
 
   if (db->chip_ == 0) {
     return nullptr;
   }
 
-  return (dbChip*) db->chip_tbl_->getPtr(db->chip_);
+  return pub(db->chip_tbl_->getPtr(db->chip_));
 }
 
 void dbDatabase::constructUnfoldedModel()
 {
-  _dbDatabase* db = (_dbDatabase*) this;
+  _dbDatabase* db = impl(this);
   dbUnfoldedBuilder builder(db);
   builder.build();
 }
@@ -922,7 +838,7 @@ dbUnfoldedChipInst* dbDatabase::findUnfoldedChip(const std::string& path) const
   return nullptr;
 }
 
-dbTech* dbDatabase::getTech()
+dbTech* dbDatabase::getTech() const
 {
   auto techs = getTechs();
 
@@ -935,9 +851,8 @@ dbTech* dbDatabase::getTech()
     return *techs.begin();
   }
 
-  auto impl = (_dbDatabase*) this;
-  impl->logger_->error(
-      utl::ODB, 432, "getTech() is obsolete in a multi-tech db");
+  const _dbDatabase* db = impl(this);
+  db->logger_->error(utl::ODB, 432, "getTech() is obsolete in a multi-tech db");
 }
 
 void dbDatabase::setHierarchy(bool value)
@@ -952,17 +867,17 @@ bool dbDatabase::hasHierarchy() const
   return db->hierarchy_;
 }
 
-void dbDatabase::read(std::istream& file)
+void dbDatabase::read(std::istream& f)
 {
-  _dbDatabase* db = (_dbDatabase*) this;
-  dbIStream stream(db, file);
+  _dbDatabase* db = impl(this);
+  dbIStream stream(db, f);
   stream >> *db;
-  ((dbDatabase*) db)->triggerPostReadDb();
+  pub(db)->triggerPostReadDb();
 }
 
 void dbDatabase::write(std::ostream& file)
 {
-  _dbDatabase* db = (_dbDatabase*) this;
+  _dbDatabase* db = impl(this);
   dbOStream stream(db, file);
   stream << *db;
   stream.flush();
@@ -982,142 +897,144 @@ static void resumeSuspendedEco(_dbBlock* block)
   block->journal_stack_.pop();
 }
 
-void dbDatabase::beginEco(dbBlock* block_)
+void dbDatabase::beginEco(dbBlock* block)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  if (block->journal_) {
+  _dbBlock* block_impl = impl(block);
+  if (block_impl->journal_) {
     // Suspend the enclosing ECO; it resumes when this one is committed
     // or undone.
-    block->journal_stack_.push({block->journal_, true});
-    block->journal_ = nullptr;
+    block_impl->journal_stack_.push(
+        {.journal = block_impl->journal_, .resume = true});
+    block_impl->journal_ = nullptr;
   }
-  block->journal_ = new dbJournal(block_);
-  assert(block->journal_);
-  debugPrint(block_->getImpl()->getLogger(),
+  block_impl->journal_ = new dbJournal(block);
+  assert(block_impl->journal_);
+  debugPrint(block->getImpl()->getLogger(),
              utl::ODB,
              "DB_ECO",
              2,
              "ECO: Started ECO #{}",
-             block->journal_stack_.size());
+             block_impl->journal_stack_.size());
 }
 
-void dbDatabase::endEco(dbBlock* block_)
+void dbDatabase::endEco(dbBlock* block)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  assert(block->journal_);
-  block->journal_stack_.push({block->journal_, false});
-  block->journal_ = nullptr;
-  debugPrint(block_->getImpl()->getLogger(),
+  _dbBlock* block_impl = impl(block);
+  assert(block_impl->journal_);
+  block_impl->journal_stack_.push(
+      {.journal = block_impl->journal_, .resume = false});
+  block_impl->journal_ = nullptr;
+  debugPrint(block->getImpl()->getLogger(),
              utl::ODB,
              "DB_ECO",
              2,
              "ECO: Ended ECO #{} (size {}) and pushed to ECO stack",
-             block->journal_stack_.size() - 1,
-             block->journal_stack_.top().journal->size());
+             block_impl->journal_stack_.size() - 1,
+             block_impl->journal_stack_.top().journal->size());
 }
 
-void dbDatabase::commitEco(dbBlock* block_)
+void dbDatabase::commitEco(dbBlock* block)
 {
-  _dbBlock* block = (_dbBlock*) block_;
+  _dbBlock* block_impl = impl(block);
   // Commit the current ECO or the last ECO into stack
-  assert(block->journal_ || !block->journal_stack_.empty());
-  if (!block->journal_) {
-    block->journal_ = block->journal_stack_.top().journal;
-    block->journal_stack_.pop();
+  assert(block_impl->journal_ || !block_impl->journal_stack_.empty());
+  if (!block_impl->journal_) {
+    block_impl->journal_ = block_impl->journal_stack_.top().journal;
+    block_impl->journal_stack_.pop();
   }
-  if (!block->journal_stack_.empty()) {
-    dbJournal* prev_journal = block->journal_stack_.top().journal;
+  if (!block_impl->journal_stack_.empty()) {
+    dbJournal* prev_journal = block_impl->journal_stack_.top().journal;
     int old_size = prev_journal->size();
-    prev_journal->append(block->journal_);
-    debugPrint(block_->getImpl()->getLogger(),
+    prev_journal->append(block_impl->journal_);
+    debugPrint(block->getImpl()->getLogger(),
                utl::ODB,
                "DB_ECO",
                2,
                "ECO: Merged ECO #{} (size {}) with ECO #{} (size {} -> {})",
-               block->journal_stack_.size(),
-               block->journal_->size(),
-               block->journal_stack_.size() - 1,
+               block_impl->journal_stack_.size(),
+               block_impl->journal_->size(),
+               block_impl->journal_stack_.size() - 1,
                old_size,
                prev_journal->size());
   } else {
-    debugPrint(block_->getImpl()->getLogger(),
+    debugPrint(block->getImpl()->getLogger(),
                utl::ODB,
                "DB_ECO",
                2,
                "ECO: Committed ECO #{} (size {}) and removed from ECO stack",
-               block->journal_stack_.size(),
-               block->journal_->size());
+               block_impl->journal_stack_.size(),
+               block_impl->journal_->size());
   }
-  delete block->journal_;
-  block->journal_ = nullptr;
-  resumeSuspendedEco(block);
+  delete block_impl->journal_;
+  block_impl->journal_ = nullptr;
+  resumeSuspendedEco(block_impl);
 }
 
-void dbDatabase::undoEco(dbBlock* block_)
+void dbDatabase::undoEco(dbBlock* block)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  assert(block->journal_ || !block->journal_stack_.empty());
-  if (!block->journal_) {
-    block->journal_ = block->journal_stack_.top().journal;
-    block->journal_stack_.pop();
+  _dbBlock* block_impl = impl(block);
+  assert(block_impl->journal_ || !block_impl->journal_stack_.empty());
+  if (!block_impl->journal_) {
+    block_impl->journal_ = block_impl->journal_stack_.top().journal;
+    block_impl->journal_stack_.pop();
   }
-  debugPrint(block_->getImpl()->getLogger(),
+  debugPrint(block->getImpl()->getLogger(),
              utl::ODB,
              "DB_ECO",
              2,
              "ECO: Undid ECO #{} (size {})",
-             block->journal_stack_.size(),
-             block->journal_->size());
-  dbJournal* journal = block->journal_;
-  block->journal_ = nullptr;
+             block_impl->journal_stack_.size(),
+             block_impl->journal_->size());
+  dbJournal* journal = block_impl->journal_;
+  block_impl->journal_ = nullptr;
   journal->undo();
   delete journal;
-  resumeSuspendedEco(block);
+  resumeSuspendedEco(block_impl);
 }
 
-bool dbDatabase::ecoEmpty(dbBlock* block_)
+bool dbDatabase::ecoEmpty(dbBlock* block)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  if (block->journal_) {
-    return block->journal_->empty();
+  _dbBlock* block_impl = impl(block);
+  if (block_impl->journal_) {
+    return block_impl->journal_->empty();
   }
   return false;
 }
 
-bool dbDatabase::ecoStackEmpty(dbBlock* block_)
+bool dbDatabase::ecoStackEmpty(dbBlock* block)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  return block->journal_stack_.empty();
+  _dbBlock* block_impl = impl(block);
+  return block_impl->journal_stack_.empty();
 }
 
-void dbDatabase::readEco(dbBlock* block_, const char* filename)
+void dbDatabase::readEco(dbBlock* block, const char* filename)
 {
-  _dbBlock* block = (_dbBlock*) block_;
+  _dbBlock* block_impl = impl(block);
 
   std::ifstream file;
   file.exceptions(std::ifstream::failbit | std::ifstream::badbit
                   | std::ios::eofbit);
   file.open(filename, std::ios::binary);
 
-  dbIStream stream(block->getDatabase(), file);
-  dbJournal* eco = new dbJournal(block_);
+  dbIStream stream(block_impl->getDatabase(), file);
+  dbJournal* eco = new dbJournal(block);
   assert(eco);
   stream >> *eco;
 
-  delete block->journal_;
-  block->journal_ = nullptr;
+  delete block_impl->journal_;
+  block_impl->journal_ = nullptr;
   eco->redo();
-  block->journal_ = eco;
+  block_impl->journal_ = eco;
 }
 
-void dbDatabase::writeEco(dbBlock* block_, const char* filename)
+void dbDatabase::writeEco(dbBlock* block, const char* filename)
 {
-  _dbBlock* block = (_dbBlock*) block_;
+  _dbBlock* block_impl = impl(block);
 
   std::ofstream file(filename, std::ios::binary);
   if (!file) {
     int errnum = errno;
-    block->getImpl()->getLogger()->error(
+    block_impl->getImpl()->getLogger()->error(
         utl::ODB, 2, "Error opening file {}", strerror(errnum));
     return;
   }
@@ -1125,64 +1042,64 @@ void dbDatabase::writeEco(dbBlock* block_, const char* filename)
   file.exceptions(std::ifstream::failbit | std::ifstream::badbit
                   | std::ios::eofbit);
 
-  if (block->journal_) {
-    dbOStream stream(block->getDatabase(), file);
-    stream << *block->journal_;
+  if (block_impl->journal_) {
+    dbOStream stream(block_impl->getDatabase(), file);
+    stream << *block_impl->journal_;
     stream.flush();
-  } else if (!block->journal_stack_.empty()) {
-    dbOStream stream(block->getDatabase(), file);
-    stream << *block->journal_stack_.top().journal;
+  } else if (!block_impl->journal_stack_.empty()) {
+    dbOStream stream(block_impl->getDatabase(), file);
+    stream << *block_impl->journal_stack_.top().journal;
     stream.flush();
   }
 }
 
 void dbDatabase::setLogger(utl::Logger* logger)
 {
-  _dbDatabase* _db = (_dbDatabase*) this;
+  _dbDatabase* _db = impl(this);
   _db->logger_ = logger;
 }
 
 dbDatabase* dbDatabase::create()
 {
-  absl::MutexLock lock(db_tbl_mutex);
+  absl::MutexLock lock(dbTblMutex());
   if (db_tbl == nullptr) {
-    db_tbl = new dbTable<_dbDatabase>(
-        nullptr, nullptr, (GetObjTbl_t) nullptr, dbDatabaseObj);
+    db_tbl = new dbTable<_dbDatabase>(dbDatabaseObj);
   }
 
   _dbDatabase* db = db_tbl->create();
-  return (dbDatabase*) db;
+  return pub(db);
 }
 
 void dbDatabase::clear()
 {
-  _dbDatabase* db = (_dbDatabase*) this;
-  int id = db->unique_id_;
-  db->~_dbDatabase();
-  new (db) _dbDatabase(db, id);
+  _dbDatabase* db = impl(this);
+  const int id = db->unique_id_;
+  utl::Logger* logger = db->logger_;
+  _dbObject::reconstruct(db, db, id);
+  db->logger_ = logger;
 }
 
-void dbDatabase::destroy(dbDatabase* db_)
+void dbDatabase::destroy(dbDatabase* db)
 {
-  absl::MutexLock lock(db_tbl_mutex);
-  _dbDatabase* db = (_dbDatabase*) db_;
-  db_tbl->destroy(db);
+  absl::MutexLock lock(dbTblMutex());
+  _dbDatabase* db_impl = impl(db);
+  db_tbl->destroy(db_impl);
 }
 
-dbDatabase* dbDatabase::getDatabase(uint32_t dbid)
+dbDatabase* dbDatabase::getDatabase(uint32_t oid)
 {
-  absl::MutexLock lock(db_tbl_mutex);
-  return (dbDatabase*) db_tbl->getPtr(dbid);
+  absl::MutexLock lock(dbTblMutex());
+  return pub(db_tbl->getPtr(oid));
 }
 
 dbDatabase* dbObject::getDb() const
 {
-  return (dbDatabase*) getImpl()->getDatabase();
+  return pub(getImpl()->getDatabase());
 }
 
-void dbDatabase::report()
+void dbDatabase::report() const
 {
-  _dbDatabase* db = (_dbDatabase*) this;
+  const _dbDatabase* db = impl(this);
   MemInfo root;
   db->collectMemInfo(root);
   utl::Logger* logger = db->getLogger();
@@ -1212,20 +1129,20 @@ void dbDatabase::addObserver(dbDatabaseObserver* observer)
 {
   observer->setUnregisterObserver(
       [this, observer] { removeObserver(observer); });
-  _dbDatabase* db = (_dbDatabase*) this;
+  _dbDatabase* db = impl(this);
   db->observers_.insert(observer);
 }
 
 void dbDatabase::removeObserver(dbDatabaseObserver* observer)
 {
   observer->setUnregisterObserver(nullptr);
-  _dbDatabase* db = (_dbDatabase*) this;
+  _dbDatabase* db = impl(this);
   db->observers_.erase(observer);
 }
 
 void dbDatabase::triggerPostReadLef(dbTech* tech, dbLib* library)
 {
-  _dbDatabase* db = (_dbDatabase*) this;
+  _dbDatabase* db = impl(this);
   for (dbDatabaseObserver* observer : db->observers_) {
     observer->postReadLef(tech, library);
   }
@@ -1235,7 +1152,7 @@ void dbDatabase::triggerPostReadDef(dbBlock* block, const bool floorplan)
 {
   block->setCoreArea(block->computeCoreArea());
 
-  _dbDatabase* db = (_dbDatabase*) this;
+  _dbDatabase* db = impl(this);
   for (dbDatabaseObserver* observer : db->observers_) {
     if (floorplan) {
       observer->postReadFloorplanDef(block);
@@ -1247,7 +1164,7 @@ void dbDatabase::triggerPostReadDef(dbBlock* block, const bool floorplan)
 
 void dbDatabase::triggerPostRead3Dbx(dbChip* chip)
 {
-  _dbDatabase* db = (_dbDatabase*) this;
+  _dbDatabase* db = impl(this);
   for (dbDatabaseObserver* observer : db->observers_) {
     observer->postRead3Dbx(chip);
   }
@@ -1255,7 +1172,7 @@ void dbDatabase::triggerPostRead3Dbx(dbChip* chip)
 
 void dbDatabase::triggerPostReadDb()
 {
-  _dbDatabase* db = (_dbDatabase*) this;
+  _dbDatabase* db = impl(this);
   for (dbDatabaseObserver* observer : db->observers_) {
     observer->postReadDb(this);
   }

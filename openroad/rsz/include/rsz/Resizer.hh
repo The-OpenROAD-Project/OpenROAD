@@ -155,6 +155,14 @@ struct VTCategory
   bool operator!=(const VTCategory& other) const { return !(*this == other); }
 };
 
+// repair_power: instances of these cells may be at most max_percent of the
+// logic cells.
+struct VtBudget
+{
+  sta::LibertyCellSeq cells;
+  float max_percent{100.0f};
+};
+
 // Leakage statistics for cells in a single VT category
 struct VTLeakageStats
 {
@@ -442,6 +450,15 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                    RepairEffort effort = RepairEffort::kHigh,
                    int profile_mode = 0,
                    const char* profile_dir = "");
+  // Swaps cells for lower power where setup slack allows, keeping setup and
+  // hold WS above their margins (or no worse than at the start below them)
+  // and their TNS within 1% of the start.  VT budgets are brought down first,
+  // at the cost of TNS and then WNS where the setup slack does not cover them,
+  // and no later swap breaks them.
+  void repairPower(double setup_margin,
+                   double hold_margin,
+                   bool verbose,
+                   const std::vector<VtBudget>& vt_budgets = {});
   // For testing.
   void repairSetup(const sta::Pin* end_pin);
   // For testing.
@@ -804,6 +821,10 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   void resizePreamble();
   void runRepairSetupPreamble();
   sta::LibertyCellSeq getSwappableCells(sta::LibertyCell* source_cell);
+  // getSwappableCells() without the sizing leakage limit, for callers that
+  // limit the leakage of a whole net instead of a single cell.
+  sta::LibertyCellSeq getSwappableCellsAnyLeakage(
+      sta::LibertyCell* source_cell);
   sta::LibertyCellSeq getFastBufferSizes(sta::LibertyCell* source_cell) const;
   sta::LibertyCellSeq getVTEquivCells(sta::LibertyCell* source_cell);
 
@@ -1039,9 +1060,13 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                                    bool revisiting_inst);
   bool removeBufferIfPossible(sta::Instance* buffer,
                               bool honor_dont_touch_fixed = true);
+  // estimate_wires first estimates the wire parasitics an earlier move
+  // dropped from each fanin net it checks, which would otherwise leave only
+  // pin capacitances in the driver's load.
   bool replacementPreservesMaxCap(sta::Instance* inst,
                                   const sta::LibertyCell* replacement,
-                                  const sta::Mode* mode = nullptr);
+                                  const sta::Mode* mode = nullptr,
+                                  bool estimate_wires = false);
   // An input pin whose fanin max-cap check a cell swap skips: a register
   // clock pin of an ideal clock, or a scan-enable/scan-in pin.
   bool skipsFaninMaxCap(const sta::Pin* pin, const sta::Mode* mode);
@@ -1109,13 +1134,19 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                    const sta::MinMax* min_max);
   float maxInputSlew(const sta::LibertyPort* input,
                      const sta::Scene* scene) const;
-  // maxInputSlew(port) tightened by the set_max_transition
+  // maxInputSlew(port), or for a top-level port the design's and the
+  // port's set_max_transition, tightened by the set_max_transition
   // -clock_path/-data_path limits of the clocks whose paths reach pin.
   float maxInputSlew(const sta::Pin* pin, const sta::Scene* scene) const;
   // Tightest clock -clock_path/-data_path slew limit at pin, INF when none.
   // Uses the paths already found at pin (no arrival search), so a pin
   // created since the last arrival update has none.
   float clockSlewLimit(const sta::Pin* pin, const sta::Scene* scene) const;
+  // The same limit for the rf transition at pin, as CheckSlews finds it for
+  // each transition.
+  float clockSlewLimit(const sta::Pin* pin,
+                       const sta::Scene* scene,
+                       const sta::RiseFall* rf) const;
   // True when any scene constrains clock slew (set_max_transition with
   // -clock_path/-data_path or a [get_clocks] object).  The slew checks do
   // the per-pin clock-domain lookup (check_clks) only when it is true.
@@ -1173,6 +1204,10 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   ////////////////////////////////////////////////////////////////
 
   void computeSlewShapeFactor();
+  // Whether moves keep cells on legal sites: under global or detailed
+  // routing parasitics, and on a detail-routed design whatever the
+  // parasitics source.
+  bool shouldLegalize() const;
   ////////////////////////////////////////////////////////////////
 
   // Components
@@ -1200,6 +1235,11 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
 
   odb::Rect core_;
   bool core_exists_ = false;
+  // A rectilinear core decomposed into rectangles; empty when the core is
+  // a rectangle.
+  std::vector<odb::Rect> core_rects_;
+  // Refreshed by resizePreamble(); read by shouldLegalize().
+  bool have_detailed_routes_ = false;
 
   double design_area_ = 0.0;
   const sta::MinMax* min_ = sta::MinMax::min();
@@ -1212,9 +1252,16 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   // exact same buffers when reparing clock nets.
   sta::LibertyCellSeq clk_buffers_;
 
-  // Cache results of getSwappableCells() as this is expensive for large PDKs.
-  std::unordered_map<sta::LibertyCell*, sta::LibertyCellSeq>
-      swappable_cells_cache_;
+  struct SwappableCells
+  {
+    sta::LibertyCellSeq cells;
+    // Also the cells only the sizing leakage limit excludes.
+    sta::LibertyCellSeq any_leakage;
+  };
+  const SwappableCells& findSwappableCells(sta::LibertyCell* source_cell);
+  // Cache results of findSwappableCells() as this is expensive for large
+  // PDKs.
+  std::unordered_map<sta::LibertyCell*, SwappableCells> swappable_cells_cache_;
   // Cache VT equivalent cells for each cell, equivalent cells are sorted in
   // increasing order of leakage
   // BUF_X1_RVT : { BUF_X1_RVT, BUF_X1_LVT, BUF_X1_SLVT }
@@ -1320,6 +1367,7 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   friend class PreChecks;
   friend class RecoverPower;
   friend class RepairDesign;
+  friend class RepairDesignTestPeer;
   friend class RepairHold;
   friend class SwapArithModules;
   friend class ConcreteSwapArithModules;

@@ -301,6 +301,12 @@ bool Target::canBeInstance() const
   return (views & kInstanceView) != 0 && driver_pin != nullptr;
 }
 
+bool Target::canBeCaptureCell() const
+{
+  return (views & kCaptureCellView) != 0 && driver_pin != nullptr
+         && endpoint_pin != nullptr;
+}
+
 Target makePathDriverTarget(const sta::Path* endpoint_path,
                             const sta::PathExpanded& expanded,
                             const int path_index,

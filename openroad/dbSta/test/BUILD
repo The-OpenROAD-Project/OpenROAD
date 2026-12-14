@@ -4,6 +4,7 @@
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("//bazel/gpu:defs.bzl", "GPU_ENV_OFF", "GPU_ONLY")
 load("//test:regression.bzl", "regression_test")
 load(
     ":hier_case_test.bzl",
@@ -31,6 +32,7 @@ ALL_TESTS = [
     "3dic_spef",
     "block_sta1",
     "check_axioms",
+    "check_ip_liberty_pins",
     "check_ip_multilayer_alignment",
     "clock_pin",
     "constant1",
@@ -93,7 +95,9 @@ ALL_TESTS = [
     "sta_to_db1",
     "sta_to_db1_hier",
     "supply_port_graph",
+    "swap_master_nolib",
     "tcl_unknown_handler",
+    "top_port_order_read_db",
     "write_sdc1",
     "write_spef_hier_inst_name",
     "write_verilog1",
@@ -110,7 +114,7 @@ ALL_TESTS = [
 ]
 
 PASSFAIL_TESTS = [
-    "check_ip_liberty_pins",
+    "hier_thru_pin_swap",
     "write_verilog_def_alias",
     "write_verilog_def_shared_inputs",
 ]
@@ -333,6 +337,9 @@ _3DIC_CROSS_FIXTURES = [
             ],
             "tcl_unknown_handler": [
                 "hier1.def",
+            ],
+            "top_port_order_read_db": [
+                "top_port_order_read_db_reload.tcl",
             ],
             "write_sdc1": [
                 "hier1.sdc",
@@ -638,6 +645,7 @@ cc_test(
         "cpp/TestDbSta_0.v",
         "cpp/TestDbSta_DriverInputPortAcrossNetlistEdits.v",
         "cpp/TestDbSta_LevelsOfLogic.v",
+        "hier_thru_pin_swap.v",
     ],
     deps = [
         "//openroad/dbSta",
@@ -646,6 +654,7 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
+        "//openroad/tst:loaded_design",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -687,6 +696,53 @@ cc_test(
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/dbSta:lambertw_delay_calc",
+        "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:integrated_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "levelized_nldm_timer_test",
+    srcs = ["cpp/TestLevelizedNldmTimer.cc"],
+    data = [
+        "Nangate45/Nangate45.lef",
+        "Nangate45/Nangate45_typ.lib",
+        "cpp/TestDbSta_LevelsOfLogic.v",
+    ],
+    env = GPU_ENV_OFF,
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/dbSta:levelized_nldm_timer",
+        "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:integrated_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "levelized_nldm_timer_gpu_test",
+    srcs = ["cpp/TestLevelizedNldmTimer.cc"],
+    data = [
+        "Nangate45/Nangate45.lef",
+        "Nangate45/Nangate45_typ.lib",
+        "cpp/TestDbSta_LevelsOfLogic.v",
+    ],
+    env = {
+        "ENABLE_GPU": "1",
+        "LEVELIZED_TIMER_REQUIRE_GPU": "1",
+    },
+    tags = ["gpu"],
+    target_compatible_with = GPU_ONLY,
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/dbSta:levelized_nldm_timer",
         "//openroad/odb/src/db",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",

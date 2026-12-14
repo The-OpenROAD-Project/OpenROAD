@@ -1,5 +1,6 @@
 # Lightweight lock file check on Linux only.
 # The macOS bazel build does not need to duplicate this.
+# pr-autofix.yml regenerates the lockfile on Dependabot PRs.
 name: Check MODULE.bazel.lock
 
 on:

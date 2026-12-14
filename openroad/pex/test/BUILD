@@ -3,8 +3,10 @@
 
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_python//python:defs.bzl", "py_binary")
 load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -211,9 +213,23 @@ cc_test(
     deps = EXPERIMENT_DEPS,
 )
 
+py_binary(
+    name = "make_patterns",
+    srcs = ["make_patterns.py"],
+)
+
+# The experiments' patterns as a design, for pex_patterns.
+genrule(
+    name = "patterns_def",
+    outs = ["patterns.def"],
+    cmd = "$(execpath :make_patterns) > $@",
+    tools = [":make_patterns"],
+)
+
 TESTS = [
     "pex_errors",
     "pex_extract",
+    "pex_patterns",
     "pex_python",
 ]
 
@@ -227,6 +243,7 @@ filegroup(
         "sky130hd/sky130hd.tlef",
         "sky130hd/sky130hd_tt.lib",
         "version_two.json",
+        ":patterns_def",
         "//openroad/fsv/test:field_solver_gcd.def",
         "//openroad/fsv/test:sky130.itf",
     ] + [test + ".ok" for test in TESTS],
@@ -242,7 +259,7 @@ man_tcl_check_test(
     module = "pex",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "pex_readme_msgs_check",
     data = [
         "//openroad/pex:doc_files",

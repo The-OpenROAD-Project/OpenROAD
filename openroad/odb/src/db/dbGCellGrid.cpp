@@ -22,19 +22,20 @@
 #include <vector>
 
 #include "dbBlock.h"
+#include "dbGridLines.h"
 #include "dbTech.h"
-#include "odb/dbSet.h"
 #include "odb/dbTypes.h"
-#include "utl/algorithms.h"
 // User Code End Includes
 namespace odb {
 template class dbTable<_dbGCellGrid>;
 // User Code Begin Static
+namespace {
 struct OldGCellData
 {
   uint8_t usage = 0;
   uint8_t capacity = 0;
 };
+}  // namespace
 
 static dbIStream& operator>>(dbIStream& stream, OldGCellData& obj)
 {
@@ -46,7 +47,6 @@ static dbIStream& operator>>(dbIStream& stream, OldGCellData& obj)
 
 bool _dbGCellGrid::operator==(const _dbGCellGrid& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.x_grid_valid != rhs.flags_.x_grid_valid) {
     return false;
   }
@@ -80,14 +80,13 @@ bool _dbGCellGrid::operator==(const _dbGCellGrid& rhs) const
   }
   // User Code End ==
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbGCellGrid::operator<(const _dbGCellGrid& rhs) const
 {
   // User Code Begin <
   if (getOID() >= rhs.getOID()) {
-    return false;
+    return false;  // NOLINT(readability-simplify-boolean-expr)
   }
   // User Code End <
   return true;
@@ -121,8 +120,8 @@ dbIStream& operator>>(dbIStream& stream, _dbGCellGrid& obj)
     stream >> old_format;
     for (const auto& [lid, cells] : old_format) {
       auto& matrix = obj.get(lid);
-      const uint32_t num_rows = cells.numRows();
-      const uint32_t num_cols = cells.numCols();
+      const int num_rows = cells.numRows();
+      const int num_cols = cells.numCols();
       for (int row = 0; row < num_rows; ++row) {
         for (int col = 0; col < num_cols; ++col) {
           auto& old = cells(row, col);
@@ -142,6 +141,15 @@ dbIStream& operator>>(dbIStream& stream, _dbGCellGrid& obj)
         obj.get(lid)(coord.first, coord.second) = data;
       }
     }
+  }
+  // Databases written before the grid was built eagerly may hold a stale grid.
+  if (!obj.flags_.x_grid_valid) {
+    buildGridLines(obj.x_origin_, obj.x_count_, obj.x_step_, obj.x_grid_);
+    obj.flags_.x_grid_valid = true;
+  }
+  if (!obj.flags_.y_grid_valid) {
+    buildGridLines(obj.y_origin_, obj.y_count_, obj.y_step_, obj.y_grid_);
+    obj.flags_.y_grid_valid = true;
   }
   // User Code End >>
   return stream;
@@ -174,7 +182,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbGCellGrid& obj)
   return stream;
 }
 
-void _dbGCellGrid::collectMemInfo(MemInfo& info)
+void _dbGCellGrid::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -228,7 +236,7 @@ dbMatrix<dbGCellGrid::GCellData>& _dbGCellGrid::get(
     const dbId<_dbTechLayer>& lid)
 {
   if (congestion_map_.empty()) {
-    dbGCellGrid* pub_grid = (dbGCellGrid*) this;
+    dbGCellGrid* pub_grid = pub(this);
     std::vector<int> grid;
     pub_grid->getGridX(grid);
     const uint32_t num_x = grid.size();
@@ -253,12 +261,19 @@ dbMatrix<dbGCellGrid::GCellData>& _dbGCellGrid::get(
   return iter->second;
 }
 
+const dbMatrix<dbGCellGrid::GCellData>* _dbGCellGrid::find(
+    const dbId<_dbTechLayer>& lid) const
+{
+  const auto it = congestion_map_.find(lid);
+  return it == congestion_map_.end() ? nullptr : &it->second;
+}
+
 dbTechLayer* _dbGCellGrid::getLayer(const dbId<_dbTechLayer>& lid) const
 {
-  _dbGCellGrid* obj = (_dbGCellGrid*) this;
-  dbDatabase* db = (dbDatabase*) obj->getDatabase();
-  _dbTech* tech = (_dbTech*) db->getTech();
-  return (dbTechLayer*) tech->layer_tbl_->getPtr(lid);
+  _dbGCellGrid* obj = const_cast<_dbGCellGrid*>(this);
+  dbDatabase* db = pub(obj->getDatabase());
+  _dbTech* tech = impl(db->getTech());
+  return pub(tech->layer_tbl_->getPtr(lid));
 }
 
 // User Code End PrivateMethods
@@ -271,118 +286,64 @@ dbTechLayer* _dbGCellGrid::getLayer(const dbId<_dbTechLayer>& lid) const
 
 // User Code Begin dbGCellGridPublicMethods
 
-void dbGCellGrid::getGridX(std::vector<int>& x_grid)
+void dbGCellGrid::getGridX(std::vector<int>& x_grid) const
 {
-  _dbGCellGrid* grid = (_dbGCellGrid*) this;
-  if (grid->flags_.x_grid_valid) {
-    x_grid = grid->x_grid_;
-    return;
-  }
-  grid->x_grid_.clear();
-  uint32_t i;
-  for (i = 0; i < grid->x_origin_.size(); ++i) {
-    int j;
-
-    int x = grid->x_origin_[i];
-    int count = grid->x_count_[i];
-    int step = grid->x_step_[i];
-
-    for (j = 0; j < count; ++j) {
-      grid->x_grid_.push_back(x);
-      x += step;
-    }
-  }
-  grid->flags_.x_grid_valid = true;
-  // empty grid
-  if (grid->x_grid_.begin() == grid->x_grid_.end()) {
-    x_grid = grid->x_grid_;
-    return;
-  }
-
-  // sort coords in asscending order
-  utl::sort_and_unique(grid->x_grid_);
+  const _dbGCellGrid* grid = impl(this);
   x_grid = grid->x_grid_;
 }
 
-void dbGCellGrid::getGridY(std::vector<int>& y_grid)
+void dbGCellGrid::getGridY(std::vector<int>& y_grid) const
 {
-  _dbGCellGrid* grid = (_dbGCellGrid*) this;
-  if (grid->flags_.y_grid_valid) {
-    y_grid = grid->y_grid_;
-    return;
-  }
-  grid->y_grid_.clear();
-
-  uint32_t i;
-
-  for (i = 0; i < grid->y_origin_.size(); ++i) {
-    int j;
-
-    int y = grid->y_origin_[i];
-    int count = grid->y_count_[i];
-    int step = grid->y_step_[i];
-
-    for (j = 0; j < count; ++j) {
-      grid->y_grid_.push_back(y);
-      y += step;
-    }
-  }
-  grid->flags_.y_grid_valid = true;
-  // empty grid
-  if (grid->y_grid_.begin() == grid->y_grid_.end()) {
-    y_grid = grid->y_grid_;
-    return;
-  }
-
-  // sort coords in asscending order
-  utl::sort_and_unique(grid->y_grid_);
+  const _dbGCellGrid* grid = impl(this);
   y_grid = grid->y_grid_;
 }
 
-dbBlock* dbGCellGrid::getBlock()
+dbBlock* dbGCellGrid::getBlock() const
 {
-  return (dbBlock*) getImpl()->getOwner();
+  return static_cast<dbBlock*>(getImpl()->getOwner());
 }
 
 void dbGCellGrid::addGridPatternX(int origin_x, int line_count, int step)
 {
-  _dbGCellGrid* grid = (_dbGCellGrid*) this;
+  _dbGCellGrid* grid = impl(this);
   grid->x_origin_.push_back(origin_x);
   grid->x_count_.push_back(line_count);
   grid->x_step_.push_back(step);
-  grid->flags_.x_grid_valid = false;
+  addGridLines(origin_x, line_count, step, grid->x_grid_);
+  grid->flags_.x_grid_valid = true;
   resetCongestionMap();
 }
 
 void dbGCellGrid::addGridPatternY(int origin_y, int line_count, int step)
 {
-  _dbGCellGrid* grid = (_dbGCellGrid*) this;
+  _dbGCellGrid* grid = impl(this);
   grid->y_origin_.push_back(origin_y);
   grid->y_count_.push_back(line_count);
   grid->y_step_.push_back(step);
-  grid->flags_.y_grid_valid = false;
+  addGridLines(origin_y, line_count, step, grid->y_grid_);
+  grid->flags_.y_grid_valid = true;
   resetCongestionMap();
 }
 
-int dbGCellGrid::getNumGridPatternsX()
+int dbGCellGrid::getNumGridPatternsX() const
 {
-  _dbGCellGrid* grid = (_dbGCellGrid*) this;
+  const _dbGCellGrid* grid = impl(this);
   return grid->x_origin_.size();
 }
 
-int dbGCellGrid::getNumGridPatternsY()
+int dbGCellGrid::getNumGridPatternsY() const
 {
-  _dbGCellGrid* grid = (_dbGCellGrid*) this;
+  const _dbGCellGrid* grid = impl(this);
   return grid->y_origin_.size();
 }
 
 void dbGCellGrid::getGridPatternX(int i,
                                   int& origin_x,
                                   int& line_count,
-                                  int& step)
+                                  int& step) const
 {
-  _dbGCellGrid* grid = (_dbGCellGrid*) this;
-  assert(i < (int) grid->x_origin_.size());
+  const _dbGCellGrid* grid = impl(this);
+  assert(std::cmp_less(i, grid->x_origin_.size()));
   origin_x = grid->x_origin_[i];
   line_count = grid->x_count_[i];
   step = grid->x_step_[i];
@@ -391,72 +352,78 @@ void dbGCellGrid::getGridPatternX(int i,
 void dbGCellGrid::getGridPatternY(int i,
                                   int& origin_y,
                                   int& line_count,
-                                  int& step)
+                                  int& step) const
 {
-  _dbGCellGrid* grid = (_dbGCellGrid*) this;
-  assert(i < (int) grid->y_origin_.size());
+  const _dbGCellGrid* grid = impl(this);
+  assert(std::cmp_less(i, grid->y_origin_.size()));
   origin_y = grid->y_origin_[i];
   line_count = grid->y_count_[i];
   step = grid->y_step_[i];
 }
 
-dbGCellGrid* dbGCellGrid::create(dbBlock* block_)
+dbGCellGrid* dbGCellGrid::create(dbBlock* block)
 {
-  _dbBlock* block = (_dbBlock*) block_;
+  _dbBlock* block_impl = impl(block);
 
-  if (block->gcell_grid_ != 0) {
+  if (block_impl->gcell_grid_ != 0) {
     return nullptr;
   }
 
-  _dbGCellGrid* grid = block->gcell_grid_tbl_->create();
-  block->gcell_grid_ = grid->getOID();
-  return (dbGCellGrid*) grid;
+  _dbGCellGrid* grid = block_impl->gcell_grid_tbl_->create();
+  block_impl->gcell_grid_ = grid->getOID();
+  return pub(grid);
 }
 
-dbGCellGrid* dbGCellGrid::getGCellGrid(dbBlock* block_, uint32_t dbid_)
+dbGCellGrid* dbGCellGrid::getGCellGrid(dbBlock* block, uint32_t oid)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbGCellGrid*) block->gcell_grid_tbl_->getPtr(dbid_);
+  _dbBlock* block_impl = impl(block);
+  return pub(block_impl->gcell_grid_tbl_->getPtr(oid));
 }
 
-uint32_t dbGCellGrid::getXIdx(int x)
+uint32_t dbGCellGrid::getXIdx(int x) const
 {
   std::vector<int> grid;
   getGridX(grid);
   if (grid.empty() || grid[0] > x) {
     return 0;
   }
-  auto pos = --(std::ranges::upper_bound(grid, x));
-  return (int) std::distance(grid.begin(), pos);
+  auto pos = --std::ranges::upper_bound(grid, x);
+  return static_cast<int>(std::distance(grid.begin(), pos));
 }
 
-uint32_t dbGCellGrid::getYIdx(int y)
+uint32_t dbGCellGrid::getYIdx(int y) const
 {
   std::vector<int> grid;
   getGridY(grid);
   if (grid.empty() || grid[0] > y) {
     return 0;
   }
-  auto pos = --(std::ranges::upper_bound(grid, y));
-  return (int) std::distance(grid.begin(), pos);
+  auto pos = --std::ranges::upper_bound(grid, y);
+  return static_cast<int>(std::distance(grid.begin(), pos));
 }
 
 float dbGCellGrid::getCapacity(dbTechLayer* layer,
                                uint32_t x_idx,
                                uint32_t y_idx) const
 {
-  _dbGCellGrid* _grid = (_dbGCellGrid*) this;
-  uint32_t lid = layer->getId();
-  return _grid->get(lid)(x_idx, y_idx).capacity;
+  const _dbGCellGrid* grid = impl(this);
+  const dbMatrix<GCellData>* matrix = grid->find(layer->getId());
+  if (matrix == nullptr) {
+    return 0;
+  }
+  return (*matrix)(x_idx, y_idx).capacity;
 }
 
 float dbGCellGrid::getUsage(dbTechLayer* layer,
                             uint32_t x_idx,
                             uint32_t y_idx) const
 {
-  _dbGCellGrid* _grid = (_dbGCellGrid*) this;
-  uint32_t lid = layer->getId();
-  return _grid->get(lid)(x_idx, y_idx).usage;
+  const _dbGCellGrid* grid = impl(this);
+  const dbMatrix<GCellData>* matrix = grid->find(layer->getId());
+  if (matrix == nullptr) {
+    return 0;
+  }
+  return (*matrix)(x_idx, y_idx).usage;
 }
 
 void dbGCellGrid::setCapacity(dbTechLayer* layer,
@@ -464,7 +431,7 @@ void dbGCellGrid::setCapacity(dbTechLayer* layer,
                               uint32_t y_idx,
                               float capacity)
 {
-  _dbGCellGrid* _grid = (_dbGCellGrid*) this;
+  _dbGCellGrid* _grid = impl(this);
   uint32_t lid = layer->getId();
   _grid->get(lid)(x_idx, y_idx).capacity = capacity;
 }
@@ -474,20 +441,20 @@ void dbGCellGrid::setUsage(dbTechLayer* layer,
                            uint32_t y_idx,
                            float use)
 {
-  _dbGCellGrid* _grid = (_dbGCellGrid*) this;
+  _dbGCellGrid* _grid = impl(this);
   uint32_t lid = layer->getId();
   _grid->get(lid)(x_idx, y_idx).usage = use;
 }
 
 void dbGCellGrid::resetCongestionMap()
 {
-  _dbGCellGrid* _grid = (_dbGCellGrid*) this;
+  _dbGCellGrid* _grid = impl(this);
   _grid->congestion_map_.clear();
 }
 
 void dbGCellGrid::resetGrid()
 {
-  _dbGCellGrid* _grid = (_dbGCellGrid*) this;
+  _dbGCellGrid* _grid = impl(this);
   _grid->x_origin_.clear();
   _grid->x_count_.clear();
   _grid->x_step_.clear();
@@ -502,20 +469,20 @@ void dbGCellGrid::resetGrid()
 }
 
 dbMatrix<dbGCellGrid::GCellData> dbGCellGrid::getLayerCongestionMap(
-    dbTechLayer* layer)
+    dbTechLayer* layer) const
 {
-  _dbGCellGrid* _grid = (_dbGCellGrid*) this;
+  const _dbGCellGrid* _grid = impl(this);
   const auto& cmap = _grid->congestion_map_;
-  if (cmap.find(layer->getId()) != cmap.end()) {
+  if (cmap.contains(layer->getId())) {
     return cmap.at(layer->getId());
   }
   return {};
 }
 
 dbMatrix<dbGCellGrid::GCellData> dbGCellGrid::getDirectionCongestionMap(
-    const dbTechLayerDir& direction)
+    const dbTechLayerDir& direction) const
 {
-  _dbGCellGrid* _grid = (_dbGCellGrid*) this;
+  const _dbGCellGrid* _grid = impl(this);
   const auto& cmap = _grid->congestion_map_;
   auto iter = cmap.begin();
   if (iter == cmap.end()) {

@@ -61,7 +61,7 @@ class _dbBTerm : public _dbObject
   bool operator==(const _dbBTerm& rhs) const;
   bool operator!=(const _dbBTerm& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbBTerm& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   // PERSISTANT-MEMBERS
   _dbBTermFlags flags_;
@@ -82,12 +82,26 @@ class _dbBTerm : public _dbObject
   std::uint32_t sta_vertex_id_;  // not saved
   Rect constraint_region_;
   dbId<_dbBTerm> mirrored_bterm_;
-  bool is_mirrored_;
+  bool is_mirrored_{false};
   dbId<_dbChipRegion> chip_region_;
   dbId<_dbChipBump> chip_bump_;
 };
 
 dbOStream& operator<<(dbOStream& stream, const _dbBTerm& bterm);
 dbIStream& operator>>(dbIStream& stream, _dbBTerm& bterm);
+
+class dbBTerm;
+
+template <>
+struct dbImplType<dbBTerm>
+{
+  using type = _dbBTerm;
+};
+
+template <>
+struct dbPublicType<_dbBTerm>
+{
+  using type = dbBTerm;
+};
 
 }  // namespace odb

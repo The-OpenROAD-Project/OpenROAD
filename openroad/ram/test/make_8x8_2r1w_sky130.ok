@@ -42,8 +42,8 @@ Using 2 tracks default min distance between IO pins.
 [INFO DRT-0168] Init region query.
 [INFO DRT-0033] FR_MASTERSLICE shape region query size = 0.
 [INFO DRT-0033] FR_VIA shape region query size = 0.
-[INFO DRT-0033] li1 shape region query size = 10291.
-[INFO DRT-0033] mcon shape region query size = 582.
+[INFO DRT-0033] li1 shape region query size = 10093.
+[INFO DRT-0033] mcon shape region query size = 384.
 [INFO DRT-0033] met1 shape region query size = 1561.
 [INFO DRT-0033] via shape region query size = 35.
 [INFO DRT-0033] met2 shape region query size = 89.
@@ -71,8 +71,8 @@ Using 2 tracks default min distance between IO pins.
 [INFO RAM-0044] RAM maximum path delay: 1.021 ns
 [INFO RAM-0045] RAM minimum path delay: 0.097 ns
 [INFO RAM-0047] Using maximum path delay of 1.021 ns as the clock period for power estimation
-[INFO RAM-0046] RAM estimated power at maximum frequency: 1092766.875 nW
-[INFO RAM-0048] RAM estimated energy efficiency: 139.500 fJ/bit
+[INFO RAM-0046] RAM estimated power at maximum frequency: 811313.000 nW
+[INFO RAM-0048] RAM estimated energy efficiency: 103.570 fJ/bit
 No differences found.
 No differences found.
 No differences found.

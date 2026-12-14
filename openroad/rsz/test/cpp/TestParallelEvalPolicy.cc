@@ -4,6 +4,7 @@
 // PARALLEL_EVAL policy: presets, batch control, stop rules, selection
 // and cone weights.
 
+#include <limits>
 #include <utility>
 
 #include "TestResizerMtFixture.hh"
@@ -253,6 +254,90 @@ std::vector<MoveType> generatorTypes(const SetupParallelEvalPolicy& policy)
 
 }  // namespace
 
+class TestResizerMtBank : public TestResizerMt
+{
+ protected:
+  void SetUp() override
+  {
+    readLiberty(getFilePath(
+        "_main/openroad/rsz/test/repair_setup_parallel_eval_mbff.lib"));
+    odb::dbTechLayer::create(
+        db_->getTech(), "MBFF_LVT", odb::dbTechLayerType::IMPLANT);
+    ASSERT_TRUE(updateLib(
+        lib_, "_main/openroad/rsz/test/repair_setup_parallel_eval_mbff.lef"));
+    readVerilogAndSetup("TestResizerMt_DelayEstimator.v", true, false);
+  }
+};
+
+TEST_F(TestResizerMtBank, WnsTailExemptsOnlyBankSwapBatchesFromTnsLimit)
+{
+  odb::dbInst* ff
+      = odb::dbInst::create(block_, db_->findMaster("MBFF_X1"), "bank");
+  ASSERT_NE(ff, nullptr);
+  resizer_.runRepairSetupPreamble();
+  MoveCommitter committer(resizer_);
+  RepairSetupContext context(resizer_);
+  OptimizerRunConfig config;
+  config.sequence = {MoveType::kSizeUp};
+  SetupParallelEvalPolicy policy(resizer_, committer, context, config);
+  ASSERT_TRUE(policy.start());
+  ASSERT_TRUE(ResizerTestPeer::startWnsTail(policy, "test"));
+
+  Target bank;
+  bank.driver_pin = db_network_->findPin("bank/Q0");
+  bank.sequential_timing_estimator
+      = SequentialTimingEstimator::prepare(resizer_, bank, SideSlackRules{});
+  ASSERT_NE(bank.sequential_timing_estimator, nullptr);
+  VtSwapMtCandidate bank_swap(resizer_,
+                              bank,
+                              bank.inst(resizer_),
+                              db_network_->findLibertyCell("MBFF_X1_L"),
+                              1.0f);
+  Target ordinary;
+  ordinary.driver_pin = db_network_->findPin("target/Z");
+  SizeUpMtCandidate path_swap(resizer_,
+                              ordinary,
+                              ordinary.inst(resizer_),
+                              db_network_->findLibertyCell("BUF_X2"),
+                              1.0f);
+  const float gain = 1e-12f;
+  const float loss = 100e-12f;
+  EXPECT_FALSE(
+      ResizerTestPeer::acceptsTailBatch(policy, {&path_swap}, gain, loss));
+  // The path swap of a mixed batch still faces the TNS limit; the salvage
+  // keeps the bank swap alone.
+  EXPECT_FALSE(ResizerTestPeer::acceptsTailBatch(
+      policy, {&path_swap, &bank_swap}, gain, loss));
+  EXPECT_TRUE(
+      ResizerTestPeer::acceptsTailBatch(policy, {&bank_swap}, gain, loss));
+  EXPECT_FALSE(
+      ResizerTestPeer::acceptsTailBatch(policy, {&bank_swap}, 0.0f, loss));
+  // A missed mixed batch that gained WNS reverts its path swap alone.
+  const std::pair<bool, std::vector<MoveCandidate*>> split
+      = ResizerTestPeer::planTailSalvage(
+          policy, {&path_swap, &bank_swap}, gain);
+  EXPECT_TRUE(split.first);
+  EXPECT_EQ(split.second, std::vector<MoveCandidate*>{&path_swap});
+
+  // The speculative stage alone keeps the exemption.  A missed batch kept by
+  // speculation stays in the open journal, which a saved bank swap would
+  // commit with it: the TNS limit applies again, and a loss within it passes.
+  WnsTail& tail = ResizerTestPeer::tail(policy);
+  tail.beginSpeculativeStage();
+  EXPECT_TRUE(
+      ResizerTestPeer::acceptsTailBatch(policy, {&bank_swap}, gain, loss));
+  tail.keepSpeculative({});
+  EXPECT_FALSE(
+      ResizerTestPeer::acceptsTailBatch(policy, {&bank_swap}, gain, loss));
+  EXPECT_TRUE(
+      ResizerTestPeer::acceptsTailBatch(policy, {&bank_swap}, gain, 0.0f));
+  // Without the exemption a split would gain nothing: the culprit search
+  // decides instead.
+  EXPECT_FALSE(
+      ResizerTestPeer::planTailSalvage(policy, {&path_swap, &bank_swap}, gain)
+          .first);
+}
+
 TEST_F(TestResizerMt, SetupParallelEvalPolicyWnsTailHonorsSequenceAndSkips)
 {
   resizer_.runRepairSetupPreamble();
@@ -447,6 +532,51 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyAreaStopCountsARemoval)
   EXPECT_EQ(block_->findInst("target")->getMaster(), db_->findMaster("BUF_X1"));
 }
 
+TEST_F(TestResizerMt, SetupParallelEvalPolicyInPlaceRevertForgetsTheMove)
+{
+  // A salvage that reverts a cell swap in place keeps the other moves of the
+  // batch, as a re-commit without the swap would: the reverted move leaves
+  // the batch's instances, so an undo of the batch does not count it.  A
+  // batch records each move under its target's instance, so a kept move that
+  // changes a cell beside the same target keeps its record.
+  prepareUniqueViolatingEndpoint();
+  ASSERT_FALSE(HasFatalFailure());
+  Target target = makeTarget("out2", "target", "Z");
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  OptimizerRunConfig config;
+  config.sequence = {MoveType::kSizeUp};
+  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  ASSERT_TRUE(policy.start());
+
+  // Two size-ups under the same target, both selected for the batch: one of
+  // the target's own buffer, one of path_target.
+  const std::array<const char*, 2> instances{"target", "path_target"};
+  const std::array<const char*, 2> larger{"BUF_X2", "NAND2_X2"};
+  std::vector<TargetEvaluation> evaluations(instances.size());
+  BatchSelection selection;
+  for (size_t index = 0; index < instances.size(); ++index) {
+    evaluations[index].candidates.push_back(std::make_unique<SizeUpMtCandidate>(
+        resizer_,
+        target,
+        db_network_->findInstance(instances[index]),
+        db_network_->findLibertyCell(larger[index]),
+        1.0f));
+    evaluations[index].best_candidate
+        = evaluations[index].candidates.front().get();
+    selection.evaluation_indices.push_back(index);
+  }
+  ResizerTestPeer::openBatchJournal(policy);
+  ASSERT_EQ(ResizerTestPeer::commitBatch(policy, evaluations, selection), 2);
+  ASSERT_TRUE(
+      ResizerTestPeer::revertInPlace(policy, {evaluations[0].best_candidate}));
+  EXPECT_EQ(block_->findInst("target")->getMaster(), db_->findMaster("BUF_X1"));
+  EXPECT_EQ(block_->findInst("path_target")->getMaster(),
+            db_->findMaster("NAND2_X2"));
+  EXPECT_EQ(ResizerTestPeer::batchInstances(policy),
+            std::vector<sta::Instance*>{target.inst(resizer_)});
+}
+
 TEST_F(TestResizerMt, SetupParallelEvalPolicyRollbackRecountsDesignArea)
 {
   // -max_utilization is a share of the core area, which the fixture lacks.
@@ -613,28 +743,27 @@ TEST_F(TestResizerMtSequential,
                            replacement,
                            /*cost_divisor=*/1.0f);
       const Estimate estimate = size_up ? size.estimate() : vt.estimate();
-      ASSERT_TRUE(estimate.legal) << estimate.reason;
       ASSERT_TRUE(estimate.raw_gain.has_value());
-      EXPECT_FLOAT_EQ(*estimate.raw_gain, raw.arrival_impr);
       if (!enabled) {
+        ASSERT_TRUE(estimate.legal) << estimate.reason;
+        EXPECT_FLOAT_EQ(*estimate.raw_gain, raw.arrival_impr);
         EXPECT_FALSE(estimate.sequential_penalty.has_value());
-        EXPECT_FALSE(estimate.sequential_side_loss.has_value());
         EXPECT_FLOAT_EQ(estimate.score, raw.arrival_impr);
         continue;
       }
 
-      const SequentialTimingEstimator::Result side
+      // The policy scores a flip-flop swap by the sequential estimate alone:
+      // the change of the cell's worst setup slack.  The target's own gain
+      // less that score is what the D check costs it.
+      const SequentialTimingEstimator::Result swap
           = prepared->estimate(replacement);
-      ASSERT_TRUE(side.legal) << side.reason;
-      ASSERT_GT(side.weighted_side_slack_loss, 0.0f);
+      ASSERT_TRUE(swap.legal) << swap.reason;
       ASSERT_TRUE(estimate.sequential_penalty.has_value());
-      ASSERT_TRUE(estimate.sequential_side_loss.has_value());
+      EXPECT_FLOAT_EQ(estimate.score, swap.gain);
+      EXPECT_FLOAT_EQ(*estimate.raw_gain, swap.target_gain);
       EXPECT_FLOAT_EQ(*estimate.sequential_penalty,
-                      side.weighted_side_slack_loss);
-      EXPECT_FLOAT_EQ(*estimate.sequential_side_loss, side.max_side_slack_loss);
-      const float adjusted_gain
-          = raw.arrival_impr - side.weighted_side_slack_loss;
-      EXPECT_FLOAT_EQ(estimate.score, adjusted_gain);
+                      swap.target_gain - swap.gain);
+      EXPECT_EQ(estimate.legal, swap.gain > 0.0f);
     }
   }
 
@@ -1389,6 +1518,52 @@ TEST(TestBatchSelector, BatchSelectorSupportsBatchCap)
   EXPECT_EQ(selector.select(candidates, 1, false).stats.batch_limited, 2);
   EXPECT_EQ(selector.select(candidates, 3, false).evaluation_indices,
             (std::vector<size_t>{0, 1, 2}));
+}
+
+TEST(TestBatchSelector, BatchSelectorFillsCaptureCellsAfterPathDrivers)
+{
+  // Four capture-cell moves outscore four path-driver moves, but each gains
+  // its own endpoint alone, so the score order takes them last.  The worst
+  // endpoint is a capture cell's.
+  std::vector<BatchCandidate> candidates;
+  candidates.reserve(8);
+  for (size_t index = 0; index < 8; ++index) {
+    MoveImpact impact;
+    impact.complete = true;
+    const bool capture_cell = index < 4;
+    const float score
+        = (capture_cell ? 100.0f : 50.0f) - static_cast<float>(index % 4);
+    candidates.push_back({.evaluation_index = index,
+                          .local_score = score,
+                          .priority_score = score,
+                          .endpoint_slack = index == 3 ? -10e-9f : -1e-9f,
+                          .is_capture_cell = capture_cell,
+                          .impact = std::move(impact)});
+  }
+
+  BatchSelector selector({.wns_reserve_pct = 25});
+  const BatchSelection drivers = selector.select(candidates, 4, false);
+  EXPECT_EQ(drivers.evaluation_indices, (std::vector<size_t>{4, 5, 6, 7}));
+  EXPECT_EQ(drivers.stats.capture_cells, 0);
+
+  // Slots the path-driver moves leave go to the capture cells by score.
+  const BatchSelection roomy = selector.select(candidates, 6, false);
+  EXPECT_EQ(roomy.evaluation_indices, (std::vector<size_t>{4, 5, 6, 7, 0, 1}));
+  EXPECT_EQ(roomy.stats.capture_cells, 2);
+
+  // The worst-endpoint reserve takes any move.
+  const BatchSelection reserved = selector.select(candidates, 4, true);
+  EXPECT_EQ(reserved.stats.wns_reserved, 1);
+  EXPECT_EQ(reserved.stats.capture_cells, 1);
+  EXPECT_EQ(reserved.evaluation_indices, (std::vector<size_t>{3, 4, 5, 6}));
+
+  // The score floor comes from the best path-driver move: a floor at 60% of
+  // the best capture-cell score would cut every path-driver move after the
+  // first.
+  BatchSelector floored({.score_floor_start = 1, .min_score_ratio = 0.6f});
+  const BatchSelection all = floored.select(candidates, 8, false);
+  EXPECT_EQ(all.evaluation_indices.size(), 8u);
+  EXPECT_EQ(all.stats.score_limited, 0);
 }
 
 TEST(TestBatchSelector, BatchSelectorReservesSlotsForTheWorstPath)

@@ -22,6 +22,7 @@
 #include <sstream>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "Coarsener.h"
@@ -108,7 +109,8 @@ void TritonPart::SetTimingParams(float net_timing_factor,
                                  float path_snaking_factor,
                                  float timing_exp_factor,
                                  float extra_delay,
-                                 bool guardband_flag)
+                                 bool guardband_flag,
+                                 bool extra_delay_specified)
 {
   // the timing weight for cutting a hyperedge
   net_timing_factor_ = net_timing_factor;
@@ -123,8 +125,9 @@ void TritonPart::SetTimingParams(float net_timing_factor,
   path_snaking_factor_ = path_snaking_factor;
 
   timing_exp_factor_ = timing_exp_factor;  // exponential factor
-  extra_delay_ = extra_delay;              // extra delay introduced by cut
-  guardband_flag_ = guardband_flag;        // timing guardband_flag
+  extra_delay_specified_ = extra_delay_specified;
+  extra_delay_ = extra_delay;        // extra delay introduced by cut
+  guardband_flag_ = guardband_flag;  // timing guardband_flag
 }
 
 void TritonPart::SetFineTuneParams(
@@ -417,34 +420,34 @@ void TritonPart::PartitionDesign(unsigned int num_parts_arg,
     auto vertex_id_property = odb::dbIntProperty::find(term, "vertex_id");
     const int vertex_id = vertex_id_property->getValue();
     if (vertex_id == -1) {
-      continue;  // This instance is not used
+      // Not partitioned this time; drop any id from an earlier run.
+      if (auto property = odb::dbIntProperty::find(term, "partition_id")) {
+        odb::dbProperty::destroy(property);
+      }
+      continue;
     }
     const int partition_id = solution_[vertex_id];
-    if (auto property = odb::dbIntProperty::find(term, "partition_id")) {
-      property->setValue(partition_id);
-    } else {
-      odb::dbIntProperty::create(term, "partition_id", partition_id);
-    }
+    SetIntProperty(term, "partition_id", partition_id);
   }
 
   for (auto inst : sorted_insts) {
     auto vertex_id_property = odb::dbIntProperty::find(inst, "vertex_id");
     const int vertex_id = vertex_id_property->getValue();
     if (vertex_id == -1) {
-      continue;  // This instance is not used
+      // Not partitioned this time; drop any id from an earlier run.
+      if (auto property = odb::dbIntProperty::find(inst, "partition_id")) {
+        odb::dbProperty::destroy(property);
+      }
+      continue;
     }
     const int partition_id = solution_[vertex_id];
-    if (auto property = odb::dbIntProperty::find(inst, "partition_id")) {
-      property->setValue(partition_id);
-    } else {
-      odb::dbIntProperty::create(inst, "partition_id", partition_id);
-    }
+    SetIntProperty(inst, "partition_id", partition_id);
   }
 
   // Format 2: write the explicit solution
   // each line :  instance_name  partition_id
   if (!solution_file.empty()) {
-    std::string solution_file_name = solution_file;
+    std::string solution_file_name = std::move(solution_file);
     if (fence_flag_) {
       // if the fence_flag_ is set to true, we need to update the solution file
       // to reflect the fence
@@ -664,7 +667,10 @@ void TritonPart::EvaluateHypergraphSolution(
                                                      timing_exp_factor_,
                                                      extra_delay_,
                                                      original_hypergraph_,
-                                                     logger_);
+                                                     logger_,
+                                                     extra_delay_specified_);
+
+  CheckSolution(solution_file);
 
   evaluator->ConstraintAndCutEvaluator(original_hypergraph_,
                                        solution_,
@@ -888,7 +894,8 @@ void TritonPart::EvaluatePartDesignSolution(
                                                      timing_exp_factor_,
                                                      extra_delay_,
                                                      original_hypergraph_,
-                                                     logger_);
+                                                     logger_,
+                                                     extra_delay_specified_);
 
   evaluator->InitializeTiming(original_hypergraph_);
 
@@ -915,6 +922,7 @@ void TritonPart::EvaluatePartDesignSolution(
       solution_.push_back(part_id);
     }
     solution_file_input.close();
+    CheckSolution(solution_file);
     evaluator->ConstraintAndCutEvaluator(original_hypergraph_,
                                          solution_,
                                          ub_factor_,
@@ -931,6 +939,31 @@ void TritonPart::EvaluatePartDesignSolution(
     }
 
     return;
+  }
+}
+
+void TritonPart::CheckSolution(const std::string& solution_file) const
+{
+  if (static_cast<int>(solution_.size())
+      != original_hypergraph_->GetNumVertices()) {
+    logger_->error(PAR,
+                   58,
+                   "Solution file {} has {} entries but the hypergraph has {} "
+                   "vertices.",
+                   solution_file,
+                   solution_.size(),
+                   original_hypergraph_->GetNumVertices());
+  }
+  for (const int part_id : solution_) {
+    if (part_id < 0 || part_id >= num_parts_) {
+      logger_->error(PAR,
+                     57,
+                     "Invalid partition id {} in solution file {}. Expected a "
+                     "value in [0, {}).",
+                     part_id,
+                     solution_file,
+                     num_parts_);
+    }
   }
 }
 
@@ -963,13 +996,11 @@ std::vector<int> TritonPart::PartitionKWaySimpleMode(
 
   // convert vertex and hyperedge weights
   for (const auto& weight : vertex_weights) {
-    std::vector<float> v_wt{weight};
-    vertex_weights_.push_back(v_wt);
+    vertex_weights_.push_back({weight});
   }
 
   for (const auto& weight : hyperedge_weights) {
-    std::vector<float> e_wt{weight};
-    hyperedge_weights_.push_back(e_wt);
+    hyperedge_weights_.push_back({weight});
   }
 
   // Build the original hypergraph first
@@ -1052,8 +1083,8 @@ void TritonPart::ReadHypergraph(const std::string& hypergraph_file,
       for (auto& value : hyperedge) {
         value--;  // the vertex id starts from 1 in the hypergraph file
       }
-      hyperedge_weights_.push_back(hwts);
-      hyperedges_.push_back(hyperedge);
+      hyperedge_weights_.push_back(std::move(hwts));
+      hyperedges_.push_back(std::move(hyperedge));
     } else {
       std::istringstream cur_line_buf(cur_line);
       std::vector<int> hyperedge{std::istream_iterator<int>(cur_line_buf),
@@ -1063,8 +1094,8 @@ void TritonPart::ReadHypergraph(const std::string& hypergraph_file,
       }
       std::vector<float> hwts(hyperedge_dimensions_,
                               1.0);  // each dimension has the same weight
-      hyperedge_weights_.push_back(hwts);
-      hyperedges_.push_back(hyperedge);
+      hyperedge_weights_.push_back(std::move(hwts));
+      hyperedges_.push_back(std::move(hyperedge));
     }
   }
 
@@ -1075,10 +1106,9 @@ void TritonPart::ReadHypergraph(const std::string& hypergraph_file,
       std::istringstream cur_line_buf(cur_line);
       std::vector<float> vwts{std::istream_iterator<float>(cur_line_buf),
                               std::istream_iterator<float>()};
-      vertex_weights_.push_back(vwts);
+      vertex_weights_.push_back(std::move(vwts));
     } else {
-      std::vector<float> vwts(vertex_dimensions_, 1.0);
-      vertex_weights_.push_back(vwts);
+      vertex_weights_.emplace_back(vertex_dimensions_, 1.0);
     }
   }
 
@@ -1139,7 +1169,7 @@ void TritonPart::ReadHypergraph(const std::string& hypergraph_file,
         value--;
       }
       if (group_info.size() > 1) {
-        group_attr_.push_back(group_info);
+        group_attr_.push_back(std::move(group_info));
       }
     }
     group_file_input.close();
@@ -1181,7 +1211,7 @@ void TritonPart::ReadHypergraph(const std::string& hypergraph_file,
           }
         }
       }
-      temp_placement_attr.push_back(vertex_placement);
+      temp_placement_attr.push_back(std::move(vertex_placement));
     }
     placement_file_input.close();
     // Here comes the very important part for placement-driven clustering
@@ -1258,27 +1288,25 @@ void TritonPart::ReadNetlist(const std::string& fixed_file,
     // check IO ports
     for (auto term : sorted_terms) {
       // -1 means that the instance is not used by the partitioner
-      odb::dbIntProperty::create(term, "vertex_id", -1);
+      SetIntProperty(term, "vertex_id", -1);
       odb::Rect box = term->getBBox();
       if (box.xMin() >= fence_.lx && box.xMax() <= fence_.ux
           && box.yMin() >= fence_.ly && box.yMax() <= fence_.uy) {
-        odb::dbIntProperty::create(term, "vertex_id", vertex_id++);
-        std::vector<float> vwts(vertex_dimensions_,
-                                0.0);  // IO port has no area
-        vertex_weights_.emplace_back(vwts);
+        // IO port has no area
+        vertex_weights_.emplace_back(vertex_dimensions_, 0.0);
         vertex_types_.emplace_back(kPort);
-        odb::dbIntProperty::find(term, "vertex_id")->setValue(vertex_id++);
+        SetIntProperty(term, "vertex_id", vertex_id++);
         if (placement_flag_) {
           std::vector<float> loc{(box.xMin() + box.xMax()) / 2.0f,
                                  (box.yMin() + box.yMax()) / 2.0f};
-          placement_attr_.emplace_back(loc);
+          placement_attr_.push_back(std::move(loc));
         }
       }
     }
     // check instances
     for (auto inst : sorted_insts) {
       // -1 means that the instance is not used by the partitioner
-      odb::dbIntProperty::create(inst, "vertex_id", -1);
+      SetIntProperty(inst, "vertex_id", -1);
       const sta::LibertyCell* liberty_cell = network_->libertyCell(inst);
       if (liberty_cell == nullptr) {
         continue;  // ignore the instance with no liberty
@@ -1293,8 +1321,7 @@ void TritonPart::ReadNetlist(const std::string& fixed_file,
       if (box->xMin() >= fence_.lx && box->xMax() <= fence_.ux
           && box->yMin() >= fence_.ly && box->yMax() <= fence_.uy) {
         const float area = computeMicronArea(inst);
-        std::vector<float> vwts(vertex_dimensions_, area);
-        vertex_weights_.emplace_back(vwts);
+        vertex_weights_.emplace_back(vertex_dimensions_, area);
         if (master->isBlock()) {
           vertex_types_.emplace_back(kMacro);
         } else if (liberty_cell->isSequential()) {
@@ -1305,28 +1332,27 @@ void TritonPart::ReadNetlist(const std::string& fixed_file,
         if (placement_flag_) {
           std::vector<float> loc{(box->xMin() + box->xMax()) / 2.0f,
                                  (box->yMin() + box->yMax()) / 2.0f};
-          placement_attr_.emplace_back(loc);
+          placement_attr_.push_back(std::move(loc));
         }
-        odb::dbIntProperty::find(inst, "vertex_id")->setValue(vertex_id++);
+        SetIntProperty(inst, "vertex_id", vertex_id++);
       }
     }
   } else {
     for (auto term : sorted_terms) {
-      odb::dbIntProperty::create(term, "vertex_id", vertex_id++);
+      SetIntProperty(term, "vertex_id", vertex_id++);
       vertex_types_.emplace_back(kPort);
-      std::vector<float> vwts(vertex_dimensions_, 0.0);
-      vertex_weights_.push_back(vwts);
+      vertex_weights_.emplace_back(vertex_dimensions_, 0.0);
       if (placement_flag_) {
         odb::Rect box = term->getBBox();
         std::vector<float> loc{(box.xMin() + box.xMax()) / 2.0f,
                                (box.yMin() + box.yMax()) / 2.0f};
-        placement_attr_.emplace_back(loc);
+        placement_attr_.push_back(std::move(loc));
       }
     }
 
     for (auto inst : sorted_insts) {
       // -1 means that the instance is not used by the partitioner
-      odb::dbIntProperty::create(inst, "vertex_id", -1);
+      SetIntProperty(inst, "vertex_id", -1);
       const sta::LibertyCell* liberty_cell = network_->libertyCell(inst);
       if (liberty_cell == nullptr) {
         continue;  // ignore the instance with no liberty
@@ -1337,8 +1363,7 @@ void TritonPart::ReadNetlist(const std::string& fixed_file,
         continue;
       }
       const float area = computeMicronArea(inst);
-      std::vector<float> vwts(vertex_dimensions_, area);
-      vertex_weights_.emplace_back(vwts);
+      vertex_weights_.emplace_back(vertex_dimensions_, area);
       if (master->isBlock()) {
         vertex_types_.emplace_back(kMacro);
       } else if (liberty_cell->isSequential()) {
@@ -1346,12 +1371,12 @@ void TritonPart::ReadNetlist(const std::string& fixed_file,
       } else {
         vertex_types_.emplace_back(kCombStdCell);
       }
-      odb::dbIntProperty::find(inst, "vertex_id")->setValue(vertex_id++);
+      SetIntProperty(inst, "vertex_id", vertex_id++);
       if (placement_flag_) {
         odb::dbBox* box = inst->getBBox();
         std::vector<float> loc{(box->xMin() + box->xMax()) / 2.0f,
                                (box->yMin() + box->yMax()) / 2.0f};
-        placement_attr_.emplace_back(loc);
+        placement_attr_.push_back(std::move(loc));
       }
     }
   }
@@ -1433,7 +1458,7 @@ void TritonPart::ReadNetlist(const std::string& fixed_file,
           }
         }
         if (inst_group.size() > 1) {
-          group_attr_.push_back(inst_group);
+          group_attr_.push_back(std::move(inst_group));
         }
       }
     }
@@ -1450,7 +1475,7 @@ void TritonPart::ReadNetlist(const std::string& fixed_file,
   // the hyperedge_id property will be removed after partitioning
   int hyperedge_id = 0;
   for (auto net : getSortedNets(block_)) {
-    odb::dbIntProperty::create(net, "hyperedge_id", -1);
+    SetIntProperty(net, "hyperedge_id", -1);
     // ignore all the power net
     if (net->getSigType().isSupply()) {
       continue;
@@ -1498,9 +1523,9 @@ void TritonPart::ReadNetlist(const std::string& fixed_file,
     // Ignore all the single-vertex hyperedge and large global netthreshold
     // if (hyperedge.size() > 1 && hyperedge.size() <= global_net_threshold_) {
     if (hyperedge.size() > 1) {
-      hyperedges_.push_back(hyperedge);
+      hyperedges_.push_back(std::move(hyperedge));
       hyperedge_weights_.emplace_back(hyperedge_dimensions_, 1.0);
-      odb::dbIntProperty::find(net, "hyperedge_id")->setValue(hyperedge_id++);
+      SetIntProperty(net, "hyperedge_id", hyperedge_id++);
     }
   }  // finish hyperedge
   num_hyperedges_ = static_cast<int>(hyperedges_.size());
@@ -1518,9 +1543,9 @@ void TritonPart::ReadNetlist(const std::string& fixed_file,
   // build the timing graph
   // map each net to the timing arc in the timing graph
   std::vector<std::set<int>> hyperedges_arc_set;
+  hyperedges_arc_set.reserve(num_hyperedges_);
   for (int e = 0; e < num_hyperedges_; e++) {
-    const std::set<int> arc_set{e};
-    hyperedges_arc_set.push_back(arc_set);
+    hyperedges_arc_set.push_back({e});
   }
 
   original_hypergraph_ = std::make_shared<Hypergraph>(vertex_dimensions_,
@@ -1566,7 +1591,6 @@ void TritonPart::BuildTimingPaths()
   sta::ExceptionThruSeq* e_thrus = nullptr;
   sta::ExceptionTo* e_to = nullptr;
   bool include_unconstrained = false;
-  bool get_max = true;  // max for setup check, min for hold check
   // Timing paths are grouped into path groups according to the clock
   // associated with the endpoint of the path, for example, path group for clk
   int group_count = top_n_;
@@ -1603,8 +1627,7 @@ void TritonPart::BuildTimingPaths()
       include_unconstrained,  // return unconstrained paths
       // corner, min_max,
       sta_->cmdMode()->scenes(),  // return paths for a process corner
-      get_max ? sta::MinMaxAll::max()
-              : sta::MinMaxAll::min(),  // return max/min paths checks
+      sta::MinMaxAll::max(),      // max paths for setup checks
       // group_count, endpoint_count, unique_pins
       group_count,     // number of paths in total
       endpoint_count,  // number of paths for each endpoint
@@ -1615,8 +1638,8 @@ void TritonPart::BuildTimingPaths()
       true,               // sort_by_slack
       group_names_empty,  // group_names
       // setup, hold, recovery, removal,
-      get_max,
-      !get_max,
+      true,
+      false,
       false,
       false,
       // clk_gating_setup, clk_gating_hold
@@ -1681,7 +1704,7 @@ void TritonPart::BuildTimingPaths()
     }
     // add timing path
     if (!timing_path.arcs.empty()) {
-      timing_paths_.push_back(timing_path);
+      timing_paths_.push_back(std::move(timing_path));
     }
   }
 
@@ -1900,7 +1923,8 @@ void TritonPart::MultiLevelPartition()
                                           timing_exp_factor_,
                                           extra_delay_,
                                           original_hypergraph_,
-                                          logger_);
+                                          logger_,
+                                          extra_delay_specified_);
 
   Matrix<float> upper_block_balance
       = original_hypergraph_->GetUpperVertexBalance(

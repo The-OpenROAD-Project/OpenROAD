@@ -12,7 +12,7 @@
 // User Code Begin Includes
 #include "dbChip.h"
 #include "dbChipBumpInst.h"
-#include "dbChipBumpInstItr.h"
+#include "dbChipBumpInstItr.h"  // IWYU pragma: keep
 #include "dbChipInst.h"
 #include "odb/dbSet.h"
 #include "odb/dbTransform.h"
@@ -23,7 +23,6 @@ template class dbTable<_dbChipRegionInst>;
 
 bool _dbChipRegionInst::operator==(const _dbChipRegionInst& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (region_ != rhs.region_) {
     return false;
   }
@@ -38,7 +37,6 @@ bool _dbChipRegionInst::operator==(const _dbChipRegionInst& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbChipRegionInst::operator<(const _dbChipRegionInst& rhs) const
@@ -68,7 +66,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbChipRegionInst& obj)
   return stream;
 }
 
-void _dbChipRegionInst::collectMemInfo(MemInfo& info)
+void _dbChipRegionInst::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -93,23 +91,23 @@ Cuboid dbChipRegionInst::getCuboid() const
 
 dbChipInst* dbChipRegionInst::getChipInst() const
 {
-  _dbChipRegionInst* obj = (_dbChipRegionInst*) this;
-  _dbDatabase* db = (_dbDatabase*) obj->getOwner()->getImpl();
-  return (dbChipInst*) db->chip_inst_tbl_->getPtr(obj->parent_chipinst_);
+  const _dbChipRegionInst* obj = impl(this);
+  _dbDatabase* db = static_cast<_dbDatabase*>(obj->getOwner()->getImpl());
+  return pub(db->chip_inst_tbl_->getPtr(obj->parent_chipinst_));
 }
 
 dbChipRegion* dbChipRegionInst::getChipRegion() const
 {
-  _dbChipRegionInst* obj = (_dbChipRegionInst*) this;
+  const _dbChipRegionInst* obj = impl(this);
   auto chip_inst = getChipInst();
-  _dbChip* chip = (_dbChip*) chip_inst->getMasterChip();
-  return (dbChipRegion*) chip->chip_region_tbl_->getPtr(obj->region_);
+  _dbChip* chip = impl(chip_inst->getMasterChip());
+  return pub(chip->chip_region_tbl_->getPtr(obj->region_));
 }
 
 dbSet<dbChipBumpInst> dbChipRegionInst::getChipBumpInsts() const
 {
-  _dbChipRegionInst* obj = (_dbChipRegionInst*) this;
-  _dbDatabase* db = (_dbDatabase*) obj->getOwner();
+  const _dbChipRegionInst* obj = impl(this);
+  _dbDatabase* db = static_cast<_dbDatabase*>(obj->getOwner());
   return dbSet<dbChipBumpInst>(obj, db->chip_bump_inst_itr_);
 }
 

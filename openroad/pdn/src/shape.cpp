@@ -416,13 +416,7 @@ std::vector<odb::dbBox*> Shape::writeToDb(odb::dbSWire* swire,
 
   std::vector<odb::dbBox*> objs;
 
-  objs.push_back(odb::dbSBox::create(swire,
-                                     layer_,
-                                     rect_.xMin(),
-                                     rect_.yMin(),
-                                     rect_.xMax(),
-                                     rect_.yMax(),
-                                     type_));
+  objs.push_back(odb::dbSBox::create(swire, layer_, rect_, type_));
 
   if (bterm != nullptr) {
     if (make_rect_as_pin) {
@@ -478,8 +472,7 @@ odb::dbBox* Shape::addBPinToDb(odb::dbBTerm* bterm, const odb::Rect& rect) const
     } else {
       pin = *pins.begin();
     }
-    box = odb::dbBox::create(
-        pin, layer_, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax());
+    box = odb::dbBox::create(pin, layer_, rect);
   }
 
   pin->setPlacementStatus(odb::dbPlacementStatus::FIRM);

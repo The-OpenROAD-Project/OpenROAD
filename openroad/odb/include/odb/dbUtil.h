@@ -3,9 +3,13 @@
 
 #pragma once
 
+#include <fmt/format.h>
+#include <fmt/ranges.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "odb/db.h"
@@ -42,11 +46,11 @@ void findBTermDrivers(const NetType* net,
     dbBTerm* bterm = static_cast<dbBTerm*>(driver);
     dbBlock* block = bterm->getBlock();
     dbModule* parent_module = block->getTopModule();
-    drvr_info_list.push_back(fmt::format(  // NOLINT(misc-include-cleaner)
-        "\n  - bterm: '{}' (block: '{}', parent_module: '{}')",
-        bterm->getName(),
-        (block) ? block->getConstName() : "null",
-        (parent_module) ? parent_module->getName() : "null"));
+    drvr_info_list.push_back(
+        fmt::format("\n  - bterm: '{}' (block: '{}', parent_module: '{}')",
+                    bterm->getName(),
+                    (block) ? block->getConstName() : "null",
+                    (parent_module) ? parent_module->getName() : "null"));
   }
 }
 
@@ -79,7 +83,7 @@ void findITermDrivers(const NetType* net,
     dbMaster* master = inst->getMaster();
     dbModule* parent_module = inst->getModule();
     dbBlock* block = inst->getBlock();
-    drvr_info_list.push_back(fmt::format(  // NOLINT(misc-include-cleaner)
+    drvr_info_list.push_back(fmt::format(
         "\n  - iterm: '{}' (block: '{}', parent_module: '{}', master: '{}')",
         iterm->getName(),
         (block) ? block->getConstName() : "null",
@@ -112,9 +116,8 @@ inline void findModBTermDrivers(const dbModNet* net,
   findModBTermDrivers(net, drivers);
   for (dbObject* driver : drivers) {
     dbModBTerm* modbterm = static_cast<dbModBTerm*>(driver);
-    drvr_info_list.push_back(fmt::format(  // NOLINT(misc-include-cleaner)
-        "\n  - modbterm: '{}'",
-        modbterm->getHierarchicalName()));
+    drvr_info_list.push_back(
+        fmt::format("\n  - modbterm: '{}'", modbterm->getHierarchicalName()));
   }
 }
 
@@ -144,9 +147,8 @@ inline void findModITermDrivers(const dbModNet* net,
   findModITermDrivers(net, drivers);
   for (dbObject* driver : drivers) {
     dbModITerm* moditerm = static_cast<dbModITerm*>(driver);
-    drvr_info_list.push_back(fmt::format(  // NOLINT(misc-include-cleaner)
-        "\n  - moditerm: '{}'",
-        moditerm->getHierarchicalName()));
+    drvr_info_list.push_back(
+        fmt::format("\n  - moditerm: '{}'", moditerm->getHierarchicalName()));
   }
 }
 
@@ -173,13 +175,13 @@ void checkNetSanity(const NetType* net,
                    49,
                    "SanityCheck: dbNet '{}' has multiple drivers: {}",
                    net->getName(),
-                   drvr_info_list.size());  // NOLINT(misc-include-cleaner)
+                   fmt::join(drvr_info_list, ""));
     } else {
       logger->warn(utl::ODB,
                    481,  // Reusing error code from dbNet
                    "SanityCheck: dbModNet '{}' has multiple drivers: {}",
                    net->getHierarchicalName(),
-                   drvr_info_list.size());  // NOLINT(misc-include-cleaner)
+                   fmt::join(drvr_info_list, ""));
     }
   }
 
