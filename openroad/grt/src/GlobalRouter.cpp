@@ -636,6 +636,7 @@ void GlobalRouter::startIncrementalPartial()
   int kept = 0;
   int wired = 0;
   int unselected = 0;
+  int uncovered = 0;
   for (Net* net : nets) {
     odb::dbNet* db_net = net->getDbNet();
     // initFastRoute already took a detailed-routed net's edges for its
@@ -653,9 +654,13 @@ void GlobalRouter::startIncrementalPartial()
         kept++;
         continue;
       }
-      // The guides do not cover the pins (GRT-0304): route the net.
+      // The guides do not cover the pins (GRT-0304). The net is guided, so
+      // it holds resources whatever the selection: route it.
       net->setRestoreRouteFromGuides(false);
       routes_.erase(db_net);
+      partial_unrouted_nets_.insert(db_net);
+      uncovered++;
+      continue;
     }
     if ((!selected.empty() && !selected.contains(db_net))
         || db_net->getTermCount() > skip_large_fanout) {
@@ -672,11 +677,13 @@ void GlobalRouter::startIncrementalPartial()
   logger_->info(GRT,
                 339,
                 "Incremental global routing keeps the guides of {} nets and "
-                "the wires of {} nets, and routes {} nets without guides; {} "
-                "nets without guides are not selected for routing.",
+                "the wires of {} nets, and routes {} nets without guides and "
+                "{} nets whose guides miss a pin; {} nets without guides are "
+                "not selected for routing.",
                 kept,
                 wired,
-                partial_unrouted_nets_.size(),
+                partial_unrouted_nets_.size() - uncovered,
+                uncovered,
                 unselected);
 }
 

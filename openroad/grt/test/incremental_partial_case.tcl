@@ -53,6 +53,11 @@ proc kept_count { log } {
   return $kept
 }
 
+proc log_count { log pattern } {
+  regexp $pattern $log -> count
+  return $count
+}
+
 proc clear_guides { names } {
   set block [ord::get_db_block]
   foreach name $names {
@@ -132,6 +137,26 @@ if { $case eq "partial" } {
   check "only the selected net without guides is routed" {
     changed_nets $before
   } {_000_}
+} elseif { $case eq "uncovered" } {
+  # A guided net whose guides miss a pin after a cell moved is routed also
+  # when set_nets_to_route leaves it out: it must hold resources.
+  clear_guides {_000_}
+  set before [all_guides]
+  set inst [$block findInst _775_]
+  lassign [$inst getLocation] x y
+  $inst setLocation [expr { $x + 20000 }] $y
+  set_nets_to_route {_000_}
+  tee -quiet -variable log {global_route -start_incremental}
+  check "no guided net is left out of the selection" {
+    log_count $log {; (\d+) nets without guides are not}
+  } 0
+  check "the nets whose guides miss a pin are counted" {
+    log_count $log {and (\d+) nets whose guides miss a pin}
+  } 2
+  global_route -end_incremental
+  check "the nets whose guides miss a pin are routed" {
+    changed_nets $before
+  } {_000_ _010_ _064_}
 } elseif { $case eq "guided" } {
   set before [all_guides]
   global_route -start_incremental

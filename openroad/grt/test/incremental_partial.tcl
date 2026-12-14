@@ -26,7 +26,7 @@ set_routing_layers -signal metal2-metal10
 global_route -allow_congestion
 write_db [make_result_file "incremental_partial_congested.odb"]
 
-foreach name {partial abandoned selected guided congested congested_allowed cugr} {
+foreach name {partial abandoned selected uncovered guided congested congested_allowed cugr} {
   run_case $name
 }
 
