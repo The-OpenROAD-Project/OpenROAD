@@ -12,10 +12,9 @@
 namespace syn::test {
 namespace {
 
-using ::syn::lir::hasSignedFlag;
 using ::syn::lir::isLoopPair;
 using ::syn::lir::isReserved;
-using ::syn::lir::isSignSensitive;
+using ::syn::lir::isSignedOp;
 using ::syn::lir::isStateIn;
 using ::syn::lir::isStateOut;
 using ::syn::lir::isStorageOut;
@@ -23,6 +22,8 @@ using ::syn::lir::isTriState;
 using ::syn::lir::kNumOps;
 using ::syn::lir::Op;
 using ::syn::lir::opName;
+using ::syn::lir::Signedness;
+using ::syn::lir::signednessOf;
 
 TEST(OpTest, EveryOpHasAUniqueName)
 {
@@ -64,25 +65,28 @@ TEST(OpTest, StateClassification)
   EXPECT_FALSE(isTriState(Op::kMux));
 }
 
-TEST(OpTest, SignedFlagClassification)
+TEST(OpTest, SignedOpClassification)
 {
-  int sensitive = 0;
+  const std::set<Op> signed_ops = {
+      Op::kSext,
+      Op::kSlt,
+      Op::kSdiv,
+      Op::kSmod,
+      Op::kSmul,
+      Op::kAshr,
+      Op::kSpow,
+  };
+  int signed_count = 0;
   for (int i = 0; i < kNumOps; ++i) {
     const auto op = static_cast<Op>(i);
-    sensitive += isSignSensitive(op) ? 1 : 0;
-    // Every sign-sensitive kind may carry the flag.
-    EXPECT_TRUE(!isSignSensitive(op) || hasSignedFlag(op)) << opName(op);
+    signed_count += isSignedOp(op) ? 1 : 0;
+    EXPECT_EQ(isSignedOp(op), signed_ops.contains(op)) << opName(op);
+    EXPECT_EQ(
+        signednessOf(op),
+        signed_ops.contains(op) ? Signedness::kSigned : Signedness::kUnsigned)
+        << opName(op);
   }
-  EXPECT_EQ(sensitive, 7);  // Cast, Lt, Div, Mod, Mul, Shr, Pow
-  EXPECT_TRUE(isSignSensitive(Op::kShr));
-  EXPECT_FALSE(isSignSensitive(Op::kShl));
-  EXPECT_FALSE(isSignSensitive(Op::kPi));
-  EXPECT_TRUE(hasSignedFlag(Op::kPi));
-  EXPECT_TRUE(hasSignedFlag(Op::kRegOut));
-  EXPECT_TRUE(hasSignedFlag(Op::kLoopIn));
-  EXPECT_FALSE(hasSignedFlag(Op::kPo));
-  EXPECT_FALSE(hasSignedFlag(Op::kAdd));
-  EXPECT_FALSE(hasSignedFlag(Op::kAnd));
+  EXPECT_EQ(signed_count, 7);
 }
 
 }  // namespace

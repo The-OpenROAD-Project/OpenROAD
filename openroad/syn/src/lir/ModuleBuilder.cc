@@ -76,8 +76,7 @@ ModuleBuilder::ModuleBuilder(const Module& src) : src_(&src)
   const int num_inputs = static_cast<int>(src.inputs().size());
   for (int port = 0; port < num_inputs; ++port) {
     const ObjId pi = src.inputs()[port];
-    const ObjId id
-        = addPi(src.inputName(port), src.width(pi), src.signedness(pi));
+    const ObjId id = addPi(src.inputName(port), src.width(pi));
     if (!id.isValid()) {
       return;
     }
@@ -109,7 +108,7 @@ void ModuleBuilder::setModuleSourceLoc(SourceLoc loc)
   module_.source_loc_ = loc;
 }
 
-ObjId ModuleBuilder::addPi(NameId name, int width, Signedness signedness)
+ObjId ModuleBuilder::addPi(NameId name, int width)
 {
   if (!ok()) {
     return ObjId();
@@ -117,11 +116,7 @@ ObjId ModuleBuilder::addPi(NameId name, int width, Signedness signedness)
   assert(module_.inputs_.size()
          <= static_cast<size_t>(std::numeric_limits<int>::max()));
   const int port = static_cast<int>(module_.inputs_.size());
-  const ObjId id = append(Op::kPi,
-                          width,
-                          {},
-                          static_cast<ObjIndex>(port),
-                          signedness == Signedness::kSigned);
+  const ObjId id = append(Op::kPi, width, {}, static_cast<ObjIndex>(port));
   if (id.isValid()) {
     module_.inputs_.push_back(id);
     module_.input_names_.push_back(name);
@@ -144,8 +139,7 @@ ObjId ModuleBuilder::addPo(NameId name, ObjId driver)
   const ObjId id = append(Op::kPo,
                           width(driver),
                           std::span(&driver, 1),
-                          static_cast<ObjIndex>(port),
-                          false);
+                          static_cast<ObjIndex>(port));
   if (id.isValid()) {
     module_.outputs_.push_back(id);
     module_.output_names_.push_back(name);
@@ -156,8 +150,7 @@ ObjId ModuleBuilder::addPo(NameId name, ObjId driver)
 ObjId ModuleBuilder::add(Op op,
                          int width,
                          std::span<const ObjId> fanins,
-                         uint32_t data,
-                         Signedness signedness)
+                         uint32_t data)
 {
   if (!ok()) {
     return ObjId();
@@ -170,7 +163,7 @@ ObjId ModuleBuilder::add(Op op,
   if (!checkFanins(fanins)) {
     return ObjId();
   }
-  return append(op, width, fanins, data, signedness == Signedness::kSigned);
+  return append(op, width, fanins, data);
 }
 
 ObjId ModuleBuilder::addConst(int width, uint32_t bits, uint32_t x_mask)
@@ -213,7 +206,7 @@ ObjId ModuleBuilder::addConst(ConstView value, ConstPool& pool)
          absl::StatusCode::kFailedPrecondition);
     return ObjId();
   }
-  return append(Op::kConst, value.width(), {}, id.rawIndex(), false);
+  return append(Op::kConst, value.width(), {}, id.rawIndex());
 }
 
 ObjId ModuleBuilder::copyConst(const Module& from, ObjId obj)
@@ -231,12 +224,10 @@ ObjId ModuleBuilder::copyConst(const Module& from, ObjId obj)
              ? addConst(r.width,
                         static_cast<uint32_t>(r.data),
                         static_cast<uint32_t>(r.fanin_begin))
-             : append(Op::kConst, r.width, {}, r.data, false);  // pooled
+             : append(Op::kConst, r.width, {}, r.data);  // pooled
 }
 
-ObjId ModuleBuilder::addRegisterOut(int width,
-                                    RegClassId reg_class,
-                                    Signedness signedness)
+ObjId ModuleBuilder::addRegisterOut(int width, RegClassId reg_class)
 {
   if (!ok()) {
     return ObjId();
@@ -246,11 +237,7 @@ ObjId ModuleBuilder::addRegisterOut(int width,
     return ObjId();
   }
   // The pair link (stateIn()) stays unset until addRegisterIn().
-  const ObjId id = append(Op::kRegOut,
-                          width,
-                          {},
-                          reg_class.rawIndex(),
-                          signedness == Signedness::kSigned);
+  const ObjId id = append(Op::kRegOut, width, {}, reg_class.rawIndex());
   ++open_pairs_;
   return id;
 }
@@ -295,24 +282,20 @@ ObjId ModuleBuilder::addRegisterIn(ObjId reg_out, std::span<const ObjId> pins)
   if (!checkFanins(pins)) {
     return ObjId();
   }
-  const ObjId id = append(Op::kRegIn,
-                          module_.width(reg_out),
-                          pins,
-                          reg_out.value(),
-                          module_.isSigned(reg_out));
+  const ObjId id
+      = append(Op::kRegIn, module_.width(reg_out), pins, reg_out.value());
   module_.linkStateIn(reg_out, id);
   --open_pairs_;
   return id;
 }
 
-ObjId ModuleBuilder::addLoopOut(int width, Signedness signedness)
+ObjId ModuleBuilder::addLoopOut(int width)
 {
   if (!ok()) {
     return ObjId();
   }
   // The pair link (stateIn()) stays unset until addLoopIn().
-  const ObjId id
-      = append(Op::kLoopOut, width, {}, 0, signedness == Signedness::kSigned);
+  const ObjId id = append(Op::kLoopOut, width, {}, 0);
   ++open_pairs_;
   return id;
 }
@@ -347,11 +330,8 @@ ObjId ModuleBuilder::addLoopIn(ObjId loop_out, ObjId driver)
                       width(driver)));
     return ObjId();
   }
-  const ObjId id = append(Op::kLoopIn,
-                          w,
-                          std::span(&driver, 1),
-                          loop_out.value(),
-                          module_.isSigned(loop_out));
+  const ObjId id
+      = append(Op::kLoopIn, w, std::span(&driver, 1), loop_out.value());
   module_.linkStateIn(loop_out, id);
   --open_pairs_;
   return id;
@@ -515,7 +495,7 @@ bool ModuleBuilder::assemblePlaceholders(
                         " are never driven"));
       return ObjId();
     }
-    ObjId obj = append(Op::kUndriven, width, {}, 0, false);
+    ObjId obj = append(Op::kUndriven, width, {}, 0);
     if (obj.isValid() && !placeholder_attrs.empty()
         && placeholder_attrs[index].any()) {
       obj = addNetAttributes(obj, placeholder_attrs[index]);
@@ -564,9 +544,8 @@ bool ModuleBuilder::assemblePlaceholders(
       parts.push_back(gap);
     }
     placeholder_driver_[index]
-        = parts.size() == 1
-              ? parts[0]
-              : append(Op::kConcat, placeholder_width, parts, 0, false);
+        = parts.size() == 1 ? parts[0]
+                            : append(Op::kConcat, placeholder_width, parts, 0);
   }
 
   // Placeholders that nothing drives at all.
@@ -601,8 +580,7 @@ bool ModuleBuilder::assemblePlaceholders(
                                       ? placeholder_attrs[index]
                                       : ObjAttributes();
       if (referenced[index] || attrs.any()) {
-        ObjId obj
-            = append(Op::kUndriven, placeholder_width_[index], {}, 0, false);
+        ObjId obj = append(Op::kUndriven, placeholder_width_[index], {}, 0);
         if (obj.isValid() && attrs.any()) {
           obj = addNetAttributes(obj, attrs);
         }
@@ -683,10 +661,7 @@ void ModuleBuilder::cutCombinationalLoops()
       }
       ObjId& loop_out = loop_out_of[w.value()];
       if (!loop_out.isValid()) {
-        loop_out = addLoopOut(objs[w.value()].width,
-                              objs[w.value()].flags.is_signed
-                                  ? Signedness::kSigned
-                                  : Signedness::kUnsigned);
+        loop_out = addLoopOut(objs[w.value()].width);
         if (!loop_out.isValid()) {
           return;
         }
@@ -926,8 +901,6 @@ ObjId ModuleBuilder::copyByOp(const ObjRecord& r,
                               ObjId src_obj,
                               std::span<const ObjId> fanins)
 {
-  const Signedness signedness
-      = r.flags.is_signed ? Signedness::kSigned : Signedness::kUnsigned;
   switch (r.op) {
     case Op::kPi:
       return copyTakesNoFanins(r, src_obj, fanins)
@@ -954,12 +927,12 @@ ObjId ModuleBuilder::copyByOp(const ObjRecord& r,
                  ? addConst(r.width,
                             static_cast<uint32_t>(r.data),
                             static_cast<uint32_t>(r.fanin_begin))
-                 : append(Op::kConst, r.width, {}, r.data, false);  // pooled
+                 : append(Op::kConst, r.width, {}, r.data);  // pooled
     case Op::kRegOut:
       if (!copyTakesNoFanins(r, src_obj, fanins)) {
         return ObjId();
       }
-      return addRegisterOut(r.width, src_->regClassId(src_obj), signedness);
+      return addRegisterOut(r.width, src_->regClassId(src_obj));
     case Op::kRegIn: {
       const ObjId reg_out = copyOf(src_->stateOut(src_obj));
       if (!reg_out.isValid()) {
@@ -974,7 +947,7 @@ ObjId ModuleBuilder::copyByOp(const ObjRecord& r,
       if (!copyTakesNoFanins(r, src_obj, fanins)) {
         return ObjId();
       }
-      return addLoopOut(r.width, signedness);
+      return addLoopOut(r.width);
     case Op::kLoopIn: {
       const ObjId loop_out = copyOf(src_->stateOut(src_obj));
       if (!loop_out.isValid()) {
@@ -993,8 +966,7 @@ ObjId ModuleBuilder::copyByOp(const ObjRecord& r,
     }
     default:
       // Not a state input, so data fits 32 bits.
-      return add(
-          r.op, r.width, fanins, static_cast<uint32_t>(r.data), signedness);
+      return add(r.op, r.width, fanins, static_cast<uint32_t>(r.data));
   }
 }
 
@@ -1040,16 +1012,14 @@ absl::StatusOr<IdRemap> ModuleBuilder::install(Design& design, ModId id) &&
 ObjId ModuleBuilder::append(Op op,
                             int width,
                             std::span<const ObjId> fanins,
-                            ObjIndex data,
-                            bool is_signed)
+                            ObjIndex data)
 {
   // The builder's cap is lower than the Module's: ids with kPlaceholderBit
   // set are placeholders.
-  ObjFlags flags{};
-  flags.is_signed = is_signed;
-  const ObjId id = module_.size() >= kMaxObjects
-                       ? ObjId()
-                       : module_.appendObject(op, width, fanins, data, flags);
+  const ObjId id
+      = module_.size() >= kMaxObjects
+            ? ObjId()
+            : module_.appendObject(op, width, fanins, data, ObjFlags{});
   if (!id.isValid()) {
     failTooLarge();
   }
