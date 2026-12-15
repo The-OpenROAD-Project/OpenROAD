@@ -3140,12 +3140,12 @@ NetEstimate estimate(const fsv::Geometry& geometry,
       }
     }
     auto units = [dbu](const double um) {
-      const double via_layer = std::round(um * dbu);
-      if (std::abs(via_layer) > std::numeric_limits<int>::max()) {
+      const double rounded = std::round(um * dbu);
+      if (std::abs(rounded) > std::numeric_limits<int>::max()) {
         throw std::invalid_argument("pex: a coordinate is too far out for "
                                     + std::to_string(dbu) + " units per µm");
       }
-      return static_cast<int>(via_layer);
+      return static_cast<int>(rounded);
     };
     boxes.push_back({
         .net = net,
