@@ -218,10 +218,10 @@ TEST_F(Fixture, NodeStateBitpackAndDirtyReset)
   router_cfg->BOTTOM_ROUTING_LAYER = 2;
   router_cfg->TOP_ROUTING_LAYER = 2;
   design->getTopBlock()->addTrackPattern(
-      std::make_unique<frTrackPattern>(false, 100, 3, 100, 2));
+      std::make_unique<frTrackPattern>(false, 100, 1, 100, 2));
   FlexDRViaData via_data;
   FlexDRWorker worker(&via_data, design.get(), logger.get(), router_cfg.get());
-  const odb::Rect box(0, 0, 500, 500);
+  const odb::Rect box(0, 0, 600, 300);
   worker.setRouteBox(box);
   worker.setExtBox(box);
 
@@ -232,13 +232,15 @@ TEST_F(Fixture, NodeStateBitpackAndDirtyReset)
     x[2][100] = nullptr;
     x[2][200] = nullptr;
     x[2][300] = nullptr;
+    x[2][400] = nullptr;
+    x[2][500] = nullptr;
     y[2][100] = nullptr;
-    y[2][200] = nullptr;
     graph.init(design.get(), box, box, x, y, true, follow_guide);
 
-    FlexMazeIdx a, b;
+    FlexMazeIdx a, b, far;
     graph.getMazeIdx(a, {100, 100}, 2);
     graph.getMazeIdx(b, {200, 100}, 2);
+    graph.getMazeIdx(far, {500, 100}, 2);
     EXPECT_TRUE(graph.hasEdge(a.x(), a.y(), a.z(), frDirEnum::E));
     EXPECT_TRUE(graph.hasEdge(b.x(), b.y(), b.z(), frDirEnum::W));
     EXPECT_EQ(graph.hasGuide(a.x(), a.y(), a.z(), frDirEnum::E), !follow_guide);
@@ -249,8 +251,7 @@ TEST_F(Fixture, NodeStateBitpackAndDirtyReset)
       EXPECT_FALSE(graph.hasGuide(a.x(), a.y(), a.z(), frDirEnum::E));
     }
 
-    // Run a real maze search, then resetStatus() and verify a second search
-    // in the opposite direction succeeds cleanly with no stale prevDir/src/dst.
+    // Search 4 hops along a single y track so tailDir commits Node::prevDir.
     auto make_pin = [](const FlexMazeIdx& dst) {
       drPin pin;
       auto ap = std::make_unique<drAccessPattern>();
@@ -258,29 +259,46 @@ TEST_F(Fixture, NodeStateBitpackAndDirtyReset)
       pin.addAccessPattern(std::move(ap));
       return pin;
     };
-    drPin dst_b = make_pin(b);
+    drPin dst_far = make_pin(far);
     std::vector<FlexMazeIdx> conn_comps = {a};
     std::vector<FlexMazeIdx> path;
     FlexMazeIdx cc1 = a;
     FlexMazeIdx cc2 = a;
     std::map<FlexMazeIdx, frBox3D*> taper_boxes;
     graph.setSrc(a);
-    graph.setDst(b);
+    graph.setDst(far);
     EXPECT_TRUE(graph.search(
-        conn_comps, &dst_b, path, cc1, cc2, {150, 100}, taper_boxes, false));
-    ASSERT_FALSE(path.empty());
+        conn_comps, &dst_far, path, cc1, cc2, {300, 100}, taper_boxes, false));
+    ASSERT_EQ(path.size(), 2);
+    EXPECT_EQ(path.front(), far);
+    EXPECT_EQ(path.back(), a);
 
-    graph.resetStatus();
+    // Clearing only src/dst leaves prevDir set and blocks the reverse search.
+    graph.resetSrc();
+    graph.resetDst();
     drPin dst_a = make_pin(a);
     path.clear();
-    conn_comps = {b};
-    cc1 = b;
-    cc2 = b;
-    graph.setSrc(b);
+    conn_comps = {far};
+    cc1 = far;
+    cc2 = far;
+    graph.setSrc(far);
+    graph.setDst(a);
+    EXPECT_FALSE(graph.search(
+        conn_comps, &dst_a, path, cc1, cc2, {300, 100}, taper_boxes, false));
+
+    // resetStatus() clears prevDir via dirtyPrevDirs_ so reverse search works.
+    graph.resetStatus();
+    path.clear();
+    conn_comps = {far};
+    cc1 = far;
+    cc2 = far;
+    graph.setSrc(far);
     graph.setDst(a);
     EXPECT_TRUE(graph.search(
-        conn_comps, &dst_a, path, cc1, cc2, {150, 100}, taper_boxes, false));
-    ASSERT_FALSE(path.empty());
+        conn_comps, &dst_a, path, cc1, cc2, {300, 100}, taper_boxes, false));
+    ASSERT_EQ(path.size(), 2);
+    EXPECT_EQ(path.front(), a);
+    EXPECT_EQ(path.back(), far);
 
     // Removing an edge must clear both endpoints in adjEdgeMask.
     EXPECT_TRUE(graph.removeEdge(a.x(), a.y(), a.z(), frDirEnum::E));
