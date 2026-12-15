@@ -36,11 +36,11 @@ Extracted extracted(odb::dbNet* net)
   Extracted result;
   for (odb::dbCapNode* node : net->getCapNodes()) {
     result.total += node->getCapacitance(0);
-    for (odb::dbCCSeg* cc : node->getCCSegs()) {
+    for (odb::dbCCSeg* coupling_seg : node->getCCSegs()) {
       uint32_t unused;
-      odb::dbNet* other = cc->getTheOtherCapn(node, unused)->getNet();
-      result.total += cc->getCapacitance(0);
-      result.couplings[other->getName()] += cc->getCapacitance(0);
+      odb::dbNet* other = coupling_seg->getTheOtherCapn(node, unused)->getNet();
+      result.total += coupling_seg->getCapacitance(0);
+      result.couplings[other->getName()] += coupling_seg->getCapacitance(0);
     }
   }
   return result;
@@ -53,17 +53,18 @@ CompareScore score(const std::vector<NetComparison>& nets, const double floor)
   assert(!nets.empty());
   CompareScore result;
   std::vector<double> errors;
-  for (const NetComparison& c : nets) {
-    assert(c.fsv_total > 0);
-    const double off = std::abs(c.pex_total - c.fsv_total);
-    const double error = std::abs((c.pex_total - c.fsv_total) / c.fsv_total);
+  for (const NetComparison& comparison : nets) {
+    assert(comparison.fsv_total > 0);
+    const double off = std::abs(comparison.pex_total - comparison.fsv_total);
+    const double error = std::abs((comparison.pex_total - comparison.fsv_total)
+                                  / comparison.fsv_total);
     errors.push_back(error);
     result.totals++;
     result.totals_relative += error <= 0.05 ? 1 : 0;
     result.totals_accurate += error <= 0.05 || off <= floor ? 1 : 0;
-    for (const NetComparison::Coupling& k : c.couplings) {
-      const double coupling_off = std::abs(k.pex - k.fsv);
-      const bool close = coupling_off <= 0.2 * k.fsv;
+    for (const NetComparison::Coupling& coupling : comparison.couplings) {
+      const double coupling_off = std::abs(coupling.pex - coupling.fsv);
+      const bool close = coupling_off <= 0.2 * coupling.fsv;
       result.couplings++;
       result.couplings_relative += close ? 1 : 0;
       result.couplings_accurate += close || coupling_off <= floor ? 1 : 0;
@@ -100,13 +101,13 @@ std::vector<NetComparison> compareWithFsv(odb::dbBlock* block,
                                           const CompareOptions& options)
 {
   const fsv::LayerExtent extent = [&](const std::string_view layer) {
-    const fsv::Stack::Layer l = stack.layer(layer);
-    if (!l.valid()) {
+    const fsv::Stack::Layer stack_layer = stack.layer(layer);
+    if (!stack_layer.valid()) {
       throw std::invalid_argument("the stack has no layer "
                                   + std::string(layer));
     }
-    const fsv::Stack::ZExtent z = stack.zExtent(l);
-    return std::make_pair(z.bottom, z.top);
+    const fsv::Stack::ZExtent z_extent = stack.zExtent(stack_layer);
+    return std::make_pair(z_extent.bottom, z_extent.top);
   };
   fsv::SolverOptions solver_options;
   solver_options.threads = options.threads;
@@ -129,31 +130,33 @@ std::vector<NetComparison> compareWithFsv(odb::dbBlock* block,
     const int pins = window.pins.front();
     const fsv::CapRow row = solver.solve(scene, master, solve_options);
     const Extracted pex = extracted(net);
-    NetComparison c;
-    c.net = net->getName();
+    NetComparison comparison;
+    comparison.net = net->getName();
     // The pins are at the net's potential: what couples to them is not
     // the routing's.
-    c.fsv_total = row.total() - (pins < 0 ? 0 : row.coupling(pins));
-    c.fsv_sigma = row.sigma[master];
-    c.pex_total = pex.total;
-    for (int n = 0; n < window.geometry.netCount(); n++) {
-      if (n == master || n == pins || window.geometry.grounded(n)
-          || row.coupling(n) < 0.05 * c.fsv_total) {
+    comparison.fsv_total = row.total() - (pins < 0 ? 0 : row.coupling(pins));
+    comparison.fsv_sigma = row.sigma[master];
+    comparison.pex_total = pex.total;
+    for (int window_net = 0; window_net < window.geometry.netCount();
+         window_net++) {
+      if (window_net == master || window_net == pins
+          || window.geometry.grounded(window_net)
+          || row.coupling(window_net) < 0.05 * comparison.fsv_total) {
         continue;
       }
-      const std::string& name = window.geometry.netName(n);
+      const std::string& name = window.geometry.netName(window_net);
       odb::dbNet* other = block->findNet(name.c_str());
       if (other == nullptr || other->getSigType().isSupply()) {
         continue;
       }
       const auto it = pex.couplings.find(name);
-      c.couplings.push_back({
+      comparison.couplings.push_back({
           .net = name,
-          .fsv = row.coupling(n),
+          .fsv = row.coupling(window_net),
           .pex = it == pex.couplings.end() ? 0 : it->second,
       });
     }
-    result.push_back(std::move(c));
+    result.push_back(std::move(comparison));
   }
   return result;
 }

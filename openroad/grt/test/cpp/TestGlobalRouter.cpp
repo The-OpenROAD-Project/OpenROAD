@@ -13,6 +13,7 @@
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/defin.h"
+#include "odb/geom.h"
 #include "tst/IntegratedFixture.h"
 
 namespace grt {
@@ -180,9 +181,9 @@ TEST_F(GlobalRouterTest, RudyDepositsWireAreaPerTile)
     odb::Point a;
     odb::Point b;
   } cases[] = {
-      {"horizontal_line", center(1, 2), center(6, 2)},
-      {"vertical_line", center(3, 1), center(3, 6)},
-      {"rectangle", center(1, 1), center(5, 4)},
+      {.name = "horizontal_line", .a = center(1, 2), .b = center(6, 2)},
+      {.name = "vertical_line", .a = center(3, 1), .b = center(3, 6)},
+      {.name = "rectangle", .a = center(1, 1), .b = center(5, 4)},
   };
   const float tile_area = rudy->getTile(0, 0).getRect().area();
   for (const auto& [name, a, b] : cases) {
@@ -220,7 +221,8 @@ TEST_F(GlobalRouterTest, RudyLineNetIsTheLimitOfAThinRectangle)
   // (180000, 50000 + dy).
   auto total_demand = [&](const std::string& name, int dy) {
     odb::PtrSet<odb::dbNet> selection{
-        makeTwoPinNet(name, {20000, 50000}, {180000, 50000 + dy})};
+        makeTwoPinNet(name, {20000, 50000}, {180000, 50000 + dy}),
+    };
     rudy->calculateRudy(&selection);
     const auto [grid_x, grid_y] = rudy->getGridSize();
     float demand = 0;
@@ -273,16 +275,20 @@ TEST_F(GlobalRouterTest, RudyLineNetOnTileBoundaryGoesToOneTile)
     int dx;  // Shift into the tile that owns the boundary.
     int dy;
   } cases[] = {
-      {"row_boundary",
-       {lo.xCenter(), lo.yMax()},
-       {hi.xCenter(), lo.yMax()},
-       0,
-       1},
-      {"column_boundary",
-       {lo.xMax(), lo.yCenter()},
-       {lo.xMax(), hi.yCenter()},
-       1,
-       0},
+      {
+          .name = "row_boundary",
+          .a = {lo.xCenter(), lo.yMax()},
+          .b = {hi.xCenter(), lo.yMax()},
+          .dx = 0,
+          .dy = 1,
+      },
+      {
+          .name = "column_boundary",
+          .a = {lo.xMax(), lo.yCenter()},
+          .b = {lo.xMax(), hi.yCenter()},
+          .dx = 1,
+          .dy = 0,
+      },
   };
   for (const auto& [name, a, b, dx, dy] : cases) {
     SCOPED_TRACE(name);
@@ -340,15 +346,37 @@ TEST_F(GlobalRouterTest, RudyNetsOnTheDieRemainderAndEdgeKeepTheirWire)
     odb::Point b;
   } cases[] = {
       // The net box starts in the remainder strip, past the last whole tile.
-      {"line_in_right_strip", {mid_x, lo_y}, {mid_x, mid_y}},
-      {"line_in_top_strip", {lo_x, mid_y}, {mid_x, mid_y}},
-      {"rect_in_right_strip", {strip_x + 10, lo_y}, {mid_x, mid_y}},
+      {
+          .name = "line_in_right_strip",
+          .a = {mid_x, lo_y},
+          .b = {mid_x, mid_y},
+      },
+      {
+          .name = "line_in_top_strip",
+          .a = {lo_x, mid_y},
+          .b = {mid_x, mid_y},
+      },
+      {
+          .name = "rect_in_right_strip",
+          .a = {strip_x + 10, lo_y},
+          .b = {mid_x, mid_y},
+      },
       // The line, grown wire_width up/right, sticks out of the die.
-      {"line_on_right_edge", {die.xMax(), lo_y}, {die.xMax(), mid_y}},
-      {"line_on_top_edge", {lo_x, die.yMax()}, {mid_x, die.yMax()}},
-      {"line_near_right_edge",
-       {die.xMax() - kWireWidth / 2, lo_y},
-       {die.xMax() - kWireWidth / 2, mid_y}},
+      {
+          .name = "line_on_right_edge",
+          .a = {die.xMax(), lo_y},
+          .b = {die.xMax(), mid_y},
+      },
+      {
+          .name = "line_on_top_edge",
+          .a = {lo_x, die.yMax()},
+          .b = {mid_x, die.yMax()},
+      },
+      {
+          .name = "line_near_right_edge",
+          .a = {die.xMax() - kWireWidth / 2, lo_y},
+          .b = {die.xMax() - kWireWidth / 2, mid_y},
+      },
   };
   for (const auto& [name, a, b] : cases) {
     SCOPED_TRACE(name);

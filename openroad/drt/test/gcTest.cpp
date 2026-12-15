@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2020-2026, The OpenROAD Authors
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -28,6 +29,7 @@
 using odb::dbTechLayerType;
 
 namespace drt {
+namespace {
 
 // Fixture for GC tests
 struct GCFixture : public Fixture
@@ -200,9 +202,14 @@ TEST_P(GCViaContextFixture, imports_intersecting_figures)
   if (transpose) {
     local = odb::Rect(100, offset, 200, offset + 100);
   }
-  auto* figure = layer == 2   ? via->getLayer1Figs()[0].get()
-                 : layer == 3 ? via->getCutFigs()[0].get()
-                              : via->getLayer2Figs()[0].get();
+  frShape* figure = nullptr;
+  if (layer == 2) {
+    figure = via->getLayer1Figs()[0].get();
+  } else if (layer == 3) {
+    figure = via->getCutFigs()[0].get();
+  } else {
+    figure = via->getLayer2Figs()[0].get();
+  }
   static_cast<frRect*>(figure)->setBBox(local);
   auto outside = std::make_unique<frRect>();
   outside->setLayerNum(layer);
@@ -1983,10 +1990,14 @@ struct EnclosureCandidateFixture
     for (int layer = 2; layer <= 4; ++layer) {
       auto shape = std::make_unique<frRect>();
       shape->setLayerNum(layer);
-      shape->setBBox(rectangle(layer == 3 ? cut
-                               : layer == (above ? 4 : 2)
-                                   ? plate
-                                   : odb::Rect(-250, -250, 250, 250)));
+      const int target_layer = above ? 4 : 2;
+      odb::Rect local_box(-250, -250, 250, 250);
+      if (layer == 3) {
+        local_box = cut;
+      } else if (layer == target_layer) {
+        local_box = plate;
+      }
+      shape->setBBox(rectangle(local_box));
       if (layer == 2) {
         via->addLayer1Fig(std::move(shape));
       } else if (layer == 3) {
@@ -2167,4 +2178,5 @@ TEST_F(GCFixture, fixed_only_layer_preserves_cross_net_and_mixed_checks)
              odb::Rect(60, 50, 100, 150));
 }
 
+}  // namespace
 }  // namespace drt

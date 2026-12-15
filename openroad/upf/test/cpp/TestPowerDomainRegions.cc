@@ -9,8 +9,10 @@
 
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbSet.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "tst/db_fixture.h"
 #include "tst/nangate45_fixture.h"
 #include "upf/upf.h"
 

@@ -164,9 +164,18 @@ class LayerTables
   const CrossingTable& crossingTable(int cover) const;
 
  private:
-  int pair(const int a, const int b) const
+  // A layer's name by its index; empty for -1.
+  std::string nameOf(int layer) const;
+  // Resolves each cover onto the tabulated ones, and finds the crossing and
+  // diagonal tables by cover and by the plane opposite.
+  void findCoverTables(const fsv::Stack& stack,
+                       const Model& model,
+                       const std::vector<fsv::Stack::Layer>& layers);
+
+  // The place of a pair of layers (-1: none) in the tables held by pair.
+  int pair(const int first, const int second) const
   {
-    return ((a + 1) * (count_ + 1)) + b + 1;
+    return ((first + 1) * (count_ + 1)) + second + 1;
   }
 
   std::vector<std::string> names_;

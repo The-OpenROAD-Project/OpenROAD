@@ -155,7 +155,7 @@ TEST_F(ClockTreeHighlightTest, HighlightExistingInstance)
   EXPECT_NE(json.find("\"ok\""), std::string::npos);
 
   // Should have populated highlight_rects with the instance bbox
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_EQ(state_.highlight_rects.size(), 1u);
 }
 
@@ -172,7 +172,7 @@ TEST_F(ClockTreeHighlightTest, HighlightNonExistentInstance)
   EXPECT_EQ(resp.type, WebSocketResponse::kJson);
 
   // No instance found → no highlight rects
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(state_.highlight_rects.empty());
 }
 
@@ -180,10 +180,13 @@ TEST_F(ClockTreeHighlightTest, EmptyNameClearsState)
 {
   // Pre-populate some state
   {
-    std::lock_guard<std::mutex> lock(state_.selection_mutex);
+    std::scoped_lock<std::mutex> lock(state_.selection_mutex);
     state_.highlight_rects.emplace_back(0, 0, 100, 100);
-    state_.timing_rects.push_back(
-        {odb::Rect(0, 0, 1, 1), {.r = 255, .g = 0, .b = 0, .a = 255}, ""});
+    state_.timing_rects.push_back({
+        .rect = odb::Rect(0, 0, 1, 1),
+        .color = {.r = 255, .g = 0, .b = 0, .a = 255},
+        .layer = "",
+    });
   }
 
   auto handler = std::make_unique<ClockTreeHandler>(gen_, nullptr, nullptr);
@@ -197,7 +200,7 @@ TEST_F(ClockTreeHighlightTest, EmptyNameClearsState)
   EXPECT_EQ(resp.type, WebSocketResponse::kJson);
 
   // All state should be cleared
-  std::lock_guard<std::mutex> lock(state_.selection_mutex);
+  std::scoped_lock<std::mutex> lock(state_.selection_mutex);
   EXPECT_TRUE(state_.highlight_rects.empty());
   EXPECT_TRUE(state_.timing_rects.empty());
   EXPECT_TRUE(state_.timing_lines.empty());
