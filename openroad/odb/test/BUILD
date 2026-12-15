@@ -157,6 +157,8 @@ COMPULSORY_TESTS = [
     "abstract_polygon",
     "abstract_polygon_no_overlap",
     "abstract_lef_detailed",
+    "abstract_lef_symmetry_single_track",
+    "abstract_lef_symmetry_unalignable_pins",
     "all_pins_placed1",
     "all_pins_placed2",
     "bterm_hier_create",
@@ -404,6 +406,12 @@ filegroup(
                 test_name + ".*",
             ],
         ) + {
+            "abstract_lef_symmetry_single_track": [
+                "asap7/asap7_tech_1x_201209.lef",
+            ],
+            "abstract_lef_symmetry_unalignable_pins": [
+                "asap7/asap7_tech_1x_201209.lef",
+            ],
             "abstract_polygon": [
                 "abstract_polygon_bloat.lefok",
             ],
