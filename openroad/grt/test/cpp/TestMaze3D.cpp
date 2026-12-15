@@ -157,17 +157,20 @@ class Maze3DTestPeer
                 marked)};
   }
 
-  static void fillCorArrays(FastRouteCore& router, int value)
+  static void fillCorArrays(FastRouteCore& router,
+                            int value,
+                            std::size_t size = 8)
   {
-    std::ranges::fill(router.xcor_, value);
-    std::ranges::fill(router.ycor_, value);
-    std::ranges::fill(router.dcor_, value);
+    router.xcor_.assign(size, value);
+    router.ycor_.assign(size, value);
+    router.dcor_.assign(size, value);
   }
 
   static bool allCorEqual(const FastRouteCore& router, int value)
   {
     auto eq = [value](int v) { return v == value; };
-    return std::ranges::all_of(router.xcor_, eq)
+    return !router.xcor_.empty() && !router.ycor_.empty()
+           && !router.dcor_.empty() && std::ranges::all_of(router.xcor_, eq)
            && std::ranges::all_of(router.ycor_, eq)
            && std::ranges::all_of(router.dcor_, eq);
   }
