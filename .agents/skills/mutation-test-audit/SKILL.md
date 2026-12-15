@@ -84,7 +84,7 @@ or `Timeout` in *any* test kills the mutant suite-wide):
 
 ```bash
 python3 - << 'EOF'
-import glob, json, os
+import glob, json, os, re
 from collections import defaultdict
 
 module = "MODULE"  # replace with target module name
@@ -97,8 +97,9 @@ runs = defaultdict(lambda: defaultdict(list))  # test dir -> layout -> reports
 for jpath in glob.glob(f"{base}/**/test.outputs/*.json", recursive=True):
     test_dir = os.path.dirname(os.path.dirname(jpath))
     layout = "unsharded"
-    if os.path.basename(test_dir).startswith("shard_"):
-        layout = os.path.basename(test_dir).split("_of_")[1]
+    shard = re.fullmatch(r"shard_\d+_of_(\d+)", os.path.basename(test_dir))
+    if shard:
+        layout = shard.group(1)
         test_dir = os.path.dirname(test_dir)
     runs[test_dir][layout].append(jpath)
 reports = []
