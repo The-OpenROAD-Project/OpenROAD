@@ -179,6 +179,7 @@ class IOPlacer
  private:
   // temporary blocking state used by one place_pin call
   struct ManualPinBlocking;
+  class BoundaryBlockingObserver;
   // private so SWIG doesn't wrap it: copying it needs the complete Interval
   struct BoundaryBlocking
   {
@@ -364,10 +365,10 @@ class IOPlacer
   std::map<int, std::vector<odb::Rect>> layer_blocked_shapes_;
   // die edges for one place_pin call, which never runs initCore
   std::vector<odb::Line> place_pin_die_edges_;
-  // keyed by layer, pin width, and pin height; assumes the PDN and
-  // obstructions don't change until clear()
+  // keyed by layer, pin width, and pin height
   std::map<std::tuple<int, int, int>, BoundaryBlocking>
       place_pin_blocking_cache_;
+  std::unique_ptr<BoundaryBlockingObserver> blocking_observer_;
   // a pin size only depends on its layer, wrong way pins are rejected
   std::map<int, PinSize> pin_size_cache_;
   // dbTechLayer::getSpacing(w, l) copies the whole spacing table per call

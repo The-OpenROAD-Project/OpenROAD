@@ -29,6 +29,7 @@
 #include "SimulatedAnnealing.h"
 #include "Slots.h"
 #include "odb/db.h"
+#include "odb/dbBlockCallBackObj.h"
 #include "odb/dbSet.h"
 #include "odb/dbShape.h"
 #include "odb/dbTypes.h"
@@ -42,6 +43,25 @@ namespace ppl {
 
 using utl::PPL;
 
+class IOPlacer::BoundaryBlockingObserver : public odb::dbBlockCallBackObj
+{
+ public:
+  explicit BoundaryBlockingObserver(IOPlacer* placer) : placer_(placer) {}
+
+  void inDbSWireAddSBox(odb::dbSBox*) override { invalidate(); }
+  void inDbSWireRemoveSBox(odb::dbSBox*) override { invalidate(); }
+  void inDbSWireDestroy(odb::dbSWire*) override { invalidate(); }
+  void inDbObstructionCreate(odb::dbObstruction*) override { invalidate(); }
+  void inDbObstructionDestroy(odb::dbObstruction*) override { invalidate(); }
+  void inDbBlockSetDieArea(odb::dbBlock*) override { invalidate(); }
+  void inDbBlockClearBefore(odb::dbBlock*) override { invalidate(); }
+
+ private:
+  void invalidate() { placer_->place_pin_blocking_cache_.clear(); }
+
+  IOPlacer* placer_;
+};
+
 IOPlacer::IOPlacer(odb::dbDatabase* db, utl::Logger* logger)
     : logger_(logger), top_grid_(nullptr), ioplacer_renderer_(nullptr), db_(db)
 {
@@ -49,6 +69,7 @@ IOPlacer::IOPlacer(odb::dbDatabase* db, utl::Logger* logger)
   core_ = std::make_unique<Core>();
   parms_ = std::make_unique<Parameters>();
   validator_ = std::make_unique<utl::Validator>(logger, PPL);
+  blocking_observer_ = std::make_unique<BoundaryBlockingObserver>(this);
 }
 
 IOPlacer::~IOPlacer() = default;
@@ -3130,8 +3151,8 @@ struct IOPlacer::ManualPinBlocking
                     const int height)
       : placer_(placer), num_intervals_(placer->excluded_intervals_.size())
   {
-    // no cache to drop: the runs that fill the keepouts, shapes and pin sizes
-    // clear them when they end, even when they fail
+    // the runs that fill the keepouts, shapes and pin sizes clear them when
+    // they end, even when they fail
     const bool vertical_pin
         = layer->getDirection() == odb::dbTechLayerDir::VERTICAL;
     PinSize pin_size;
@@ -3179,6 +3200,9 @@ void IOPlacer::addPlacePinBoundaryBlocking(odb::dbTechLayer* layer,
                layer->getName(),
                getBlock()->dbuToMicrons(width),
                getBlock()->dbuToMicrons(height));
+    if (!blocking_observer_->hasOwner()) {
+      blocking_observer_->addOwner(getBlock());
+    }
     const size_t num_intervals = excluded_intervals_.size();
     getBlockedRegionsFromDbObstructions();
     getBlockedRegionsFromPDN();
