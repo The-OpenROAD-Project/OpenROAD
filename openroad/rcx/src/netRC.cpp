@@ -2278,6 +2278,9 @@ uint32_t extMain::readSPEF(char* filename,
   if (openSpefFile(filename, 0) > 0) {
     return 0;
   }
+  // diff_spef and calibrate read through here: hand their mode to the reader,
+  // which opens diff_spef.out and diff_spef.log for a diff.
+  _spef->setUseIdsFlag(diff, calib);
 
   _spef->_noCapNumCollapse = noCapNumCollapse;
   _spef->_capNodeFile = nullptr;

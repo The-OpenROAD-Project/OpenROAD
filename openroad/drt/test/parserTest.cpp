@@ -155,51 +155,94 @@ class NdrSafeDistTest : public Fixture
     rule->setSpacing(spacing);
   }
 
-  int safeDist()
+  // Derives the margins of each layer from the rules.
+  void initSafeDists()
   {
     io::Parser parser(
         db_tech->getDb(), design.get(), logger.get(), router_cfg.get());
     parser.setNDRs(db_tech->getDb());
-    return router_cfg->MTSAFEDIST;
+    parser.initSafeDists();
+  }
+
+  // The part of a layer's ext margin that comes from the reach of its rules.
+  int reach(const frLayerNum layer_num) const
+  {
+    return router_cfg->getExtDist(layer_num)
+           - router_cfg->getDrcDist(layer_num);
   }
 
   static constexpr frLayerNum kM1 = 2;
   static constexpr frLayerNum kM2 = 4;
   static constexpr frLayerNum kM3 = 6;
-  const int default_safe_dist_ = RouterConfiguration().MTSAFEDIST;
+  static constexpr int kSpacing = 1000;
   odb::dbTechNonDefaultRule* ndr_ = nullptr;
 };
 
 TEST_F(NdrSafeDistTest, IgnoreSpacingAboveTopRoutingLayer)
 {
-  setSpacing(kM3, 5 * default_safe_dist_);
-  EXPECT_EQ(safeDist(), default_safe_dist_);
+  setSpacing(kM3, 5 * kSpacing);
+  initSafeDists();
+  EXPECT_EQ(reach(kM3), 0);
 }
 
 TEST_F(NdrSafeDistTest, UseSpacingOnTopRoutingLayer)
 {
-  setSpacing(kM2, 2 * default_safe_dist_);
-  setSpacing(kM3, 5 * default_safe_dist_);
-  EXPECT_EQ(safeDist(), 2 * default_safe_dist_);
+  setSpacing(kM2, 2 * kSpacing);
+  setSpacing(kM3, 5 * kSpacing);
+  initSafeDists();
+  EXPECT_EQ(reach(kM2), 2 * kSpacing);
+  EXPECT_EQ(reach(kM3), 0);
 }
 
 TEST_F(NdrSafeDistTest, UseSpacingBelowBottomRoutingLayer)
 {
-  setSpacing(kM1, 3 * default_safe_dist_);
-  EXPECT_EQ(safeDist(), 3 * default_safe_dist_);
+  setSpacing(kM1, 3 * kSpacing);
+  initSafeDists();
+  EXPECT_EQ(reach(kM1), 3 * kSpacing);
 }
 
 TEST_F(NdrSafeDistTest, UseSpacingWhenTopRoutingLayerIsRaised)
 {
   router_cfg->TOP_ROUTING_LAYER = kM3;
-  setSpacing(kM3, 5 * default_safe_dist_);
-  EXPECT_EQ(safeDist(), 5 * default_safe_dist_);
+  setSpacing(kM3, 5 * kSpacing);
+  initSafeDists();
+  EXPECT_EQ(reach(kM3), 5 * kSpacing);
 }
 
-TEST_F(NdrSafeDistTest, KeepDefaultForSmallSpacing)
+TEST_F(NdrSafeDistTest, SpacingOfOneLayerLeavesTheOthersAlone)
 {
-  setSpacing(kM2, default_safe_dist_ / 2);
-  EXPECT_EQ(safeDist(), default_safe_dist_);
+  setSpacing(kM2, 2 * kSpacing);
+  initSafeDists();
+  EXPECT_EQ(reach(kM1), 0);
+  EXPECT_EQ(reach(kM2), 2 * kSpacing);
+}
+
+TEST_F(NdrSafeDistTest, LargestLayerMarginIsTheWorkerMargin)
+{
+  setSpacing(kM1, 3 * kSpacing);
+  setSpacing(kM2, 2 * kSpacing);
+  initSafeDists();
+  EXPECT_EQ(router_cfg->MTSAFEDIST, router_cfg->getExtDist(kM1));
+  EXPECT_GE(router_cfg->MTSAFEDIST, router_cfg->getExtDist(kM2));
+}
+
+TEST_F(NdrSafeDistTest, RectWidthAreaRuleSetsTheDrcFloor)
+{
+  // The layers are 100 wide, so the shortest flagged shape is 4000 long.
+  makeLef58AreaConstraint(kM2, 400000, 200);
+  initSafeDists();
+  EXPECT_GE(router_cfg->getDrcDist(kM2), 4000);
+}
+
+TEST_F(NdrSafeDistTest, ViaOnANetSetsTheOverhang)
+{
+  constexpr frLayerNum kV2 = kM2 + 1;
+  frViaDef* bar = makeViaDef("bar", kV2, {-300, -50}, {300, 50});
+  makeVia(bar, makeNet("n1"), {0, 0});
+  initSafeDists();
+  EXPECT_GE(router_cfg->getDrcDist(kM2), 300);
+  EXPECT_GE(router_cfg->getDrcDist(kV2), 300);
+  EXPECT_GE(router_cfg->getDrcDist(kM3), 300);
 }
 
 }  // namespace

@@ -1,7 +1,8 @@
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_python//python:defs.bzl", "py_library", "py_test")
 load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -370,6 +371,7 @@ TESTS = [
     "inferred_clock_gator_time_borrow_repair_pin",
     "inferred_clock_gator_time_borrow_tns",
     "latch_borrow_chain",
+    "repair_power_smoke",
 ]
 
 PASSFAIL_TESTS = [
@@ -760,6 +762,7 @@ cc_test(
         "cpp/TestDelayEstimatorMt.cc",
         "cpp/TestParallelEvalPolicy.cc",
         "cpp/TestRebufferMt.cc",
+        "cpp/TestRepairPower.cc",
         "cpp/TestRepairSetupAnalysis.cc",
         "cpp/TestRepairSetupProfiler.cc",
         "cpp/TestRepairTargetCollector.cc",
@@ -774,6 +777,8 @@ cc_test(
         "Nangate45/Nangate45_lvt.lef",
         "Nangate45/Nangate45_lvt.lib",
         "Nangate45/Nangate45_typ.lib",
+        "cpp/TestRepairPower.v",
+        "cpp/TestRepairPowerSeq.v",
         "cpp/TestResizerMt_DelayEstimator.v",
         "cpp/TestSplitLoadMt.v",
         "repair_setup_parallel_eval_mbff.lef",
@@ -901,7 +906,7 @@ man_tcl_check_test(
     module = "rsz",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "rsz_readme_msgs_check",
     data = [
         "//openroad/rsz:doc_files",

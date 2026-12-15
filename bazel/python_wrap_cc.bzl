@@ -28,11 +28,26 @@ PythonSwigInfo = provider(
 
 PYTHON_STABLE_API_DEFINE = "Py_LIMITED_API=0x030A0000"
 
+# On Linux the extension exports PyInit_* only. The interpreter's own
+# libraries are loaded first (python3 links the system libz), and a
+# library symbol the extension exported, such as its bundled zlib's
+# gzread, would be interposed by theirs: with zlib 1.4 bundled, every
+# liberty read failed at line 1 (STA-0164).
 PYTHON_EXTENSION_LINKOPTS = select({
+    "@platforms//os:linux": [
+        "-Wl,--version-script=$(location //bazel:python_extension.lds)",
+    ],
     "@platforms//os:macos": [
         "-undefined",
         "dynamic_lookup",
     ],
+    "//conditions:default": [],
+})
+
+# $(location) in PYTHON_EXTENSION_LINKOPTS resolves only for a target that
+# lists these as additional_linker_inputs.
+PYTHON_EXTENSION_LINKER_INPUTS = select({
+    "@platforms//os:linux": ["//bazel:python_extension.lds"],
     "//conditions:default": [],
 })
 
@@ -162,25 +177,24 @@ def python_wrap_library(
         srcs = [],
         deps = [],
         includes = [],
-        wrapper = ":swig-py",
         local_defines = ["BAZEL=1"]):
     """Compiles a tool's SWIG Python wrapper for linking into //:_openroad.so.
 
     Every module's wrapper goes into that one library, so all of them share
     one copy of the C++ state; python/modules/_openroad_loader.py loads each
-    module's init function from it.
+    module's init function from it. The wrapper compiled is the package's
+    python_wrap_cc target, which must be named "swig-py".
 
     Args:
       name: The library name.
       srcs: Headers the wrapper includes, beyond the tool's libraries.
       deps: The tool's own libraries; the common dependencies are added.
       includes: Include directories the wrapper needs, relative to the package.
-      wrapper: The python_wrap_cc target to compile.
       local_defines: Defines for compiling the wrapper.
     """
     cc_library(
         name = name,
-        srcs = srcs + [wrapper],
+        srcs = srcs + [":swig-py"],
         includes = includes,
         local_defines = local_defines + [PYTHON_STABLE_API_DEFINE],
         visibility = ["//:__pkg__"],

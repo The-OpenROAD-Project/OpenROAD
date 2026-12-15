@@ -33,6 +33,18 @@ struct Target;
 // Negative-region slack lost by the opposite output transition when its delay
 // grows by delay_delta; zero when the transition stays non-critical.
 float oppositeRfSideLoss(float opposite_slack, float delay_delta);
+// The target's opposite output transition with candidate_scene_cell: the
+// largest growth of its delay and output slew, and its largest output slew.
+struct OppositeRfChange
+{
+  float delay_delta{0.0f};
+  float slew_delta{0.0f};
+  float output_slew{0.0f};
+};
+// None without dual rise/fall arcs in context.
+std::optional<OppositeRfChange> oppositeRfChange(
+    const EstimatorContext& context,
+    const sta::LibertyCell* candidate_scene_cell);
 
 // Weights of the fanin side loads in buildContext().  Loads in
 // critical_load_pins, the worst paths of all violating endpoints, keep weight

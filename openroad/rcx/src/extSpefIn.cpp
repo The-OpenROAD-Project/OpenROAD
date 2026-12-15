@@ -1221,6 +1221,17 @@ uint32_t extSpef::collectRefCCap(dbNet* srcNet,
   return 0;
 }
 
+// Add the coupling cap values of the current *CAP line to the net's
+// reference total.
+uint32_t extSpef::addRefCCap()
+{
+  const uint32_t capCnt = _nodeParser->mkWords(_parser->get(3));
+  for (uint32_t i = 0; i < capCnt; i++) {
+    _netCCapTable[i] += scale_factors_.capacitance * _nodeParser->getDouble(i);
+  }
+  return capCnt;
+}
+
 uint32_t extSpef::diffCCap(dbNet* srcNet,
                            const uint32_t srcId,
                            dbNet* tgtNet,
@@ -1377,7 +1388,9 @@ uint32_t extSpef::endNet(dbNet* net, const uint32_t resCnt)
     diffNetRes(net);
   }
 
-  if (!_noCapNumCollapse) {
+  // A diff must not renumber the extracted cap nodes. A calibration is a diff
+  // too (it always sets _diff), so this covers it.
+  if (!_noCapNumCollapse && !_diff) {
     net->collapseInternalCapNum(_capNodeFile);
   }
 
@@ -1912,6 +1925,11 @@ uint32_t extSpef::readDNet(const uint32_t debug)
           netId = 1;
           uint32_t srcId = getCapNodeId(_parser->get(1), nullptr, &netId);
           if (!srcId) {
+            if (_diff) {
+              // A diff resolves no internal node to a db cap node, but the
+              // coupling cap still counts in this net's reference total.
+              addRefCCap();
+            }
             continue;
           }
           if (!_testParsing) {
@@ -1921,6 +1939,9 @@ uint32_t extSpef::readDNet(const uint32_t debug)
           netId = 2;
           uint32_t dstId = getCapNodeId(_parser->get(2), nullptr, &netId);
           if (!dstId) {
+            if (_diff) {
+              addRefCCap();
+            }
             continue;
           }
 
@@ -1985,7 +2006,10 @@ uint32_t extSpef::readDNet(const uint32_t debug)
     if (!(_testParsing || _statsOnly) && _rRun == 1 && !_extracted) {
       _d_corner_net->getCapNodes().reverse();
     }
-    if ((!_testParsing) && (!_statsOnly) && _rRun == 1) {
+    // A diff reads against the extracted db and creates no cc segs, so there is
+    // no read order to restore. A calibration is a diff too (it always sets
+    // _diff).
+    if ((!_testParsing) && (!_statsOnly) && _rRun == 1 && !_diff) {
       _d_corner_net->reverseCCSegs();
     }
 
