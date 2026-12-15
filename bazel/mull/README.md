@@ -40,6 +40,22 @@ To diff against a different ref (for example, the previous commit):
 bazelisk test --config=mull-diff --test_env=MULL_GIT_DIFF_REF=HEAD~1 //openroad/syn/test/lir:lib_cell_table_test
 ```
 
+### Run a slow test binary in shards
+
+Mull treats a test binary as one test: for every mutant it reruns all of the binary's GoogleTest cases, and the warmup run must finish within `MULL_TIMEOUT` (30 s by default) or the binary reports no mutants at all. Integration tests with many multi-second cases exceed that even though each case is short.
+
+`--config=mull-shard` splits each binary into 64 Bazel shards. Bazel passes the shard to GoogleTest through `GTEST_SHARD_INDEX`/`GTEST_TOTAL_SHARDS`, and `mull-runner` passes them on to every run, so each shard warms up, measures coverage and runs mutants for its own case only:
+
+```bash
+bazelisk test --config=mull-report --config=mull-shard \
+  //openroad/gpl/test:place_result_test
+```
+
+- A binary with up to 64 cases gets one case per shard; shards with no case report "No mutants found" and pass. Use `--test_sharding_strategy=forced=N` to choose another count.
+- Each shard writes its own report to `bazel-testlogs/<package>/<test_name>/shard_K_of_N/test.outputs/`. Merge reports by mutant id: a mutant killed in any shard is killed. Bazel keeps the `shard_K_of_N` directories of earlier runs with a different shard count, so merge only the newest run's.
+- The config runs a quarter of the host CPUs as test jobs (`--local_test_jobs=HOST_CPUS*.25`), which with the default 4 `MULL_WORKERS` keeps the load near the core count, and allows a shard 4 hours (`--test_timeout=14400`).
+- A single case slower than `MULL_TIMEOUT` still reports no mutants; raise the timeout, or leave the case out with `--test_filter=-<pattern>`.
+
 ### Optional environment variables (`--test_env=...`)
 
 | Variable | Effect | Example |
@@ -49,6 +65,7 @@ bazelisk test --config=mull-diff --test_env=MULL_GIT_DIFF_REF=HEAD~1 //openroad/
 | `MULL_ALLOW_SURVIVING=1` | Report surviving mutants without failing the test (enabled by `--config=mull-report`) | `--test_env=MULL_ALLOW_SURVIVING=1` |
 | `MULL_MIN_SCORE=N` | Fail only if mutation score is below `N` (`0`–`100`) | `--test_env=MULL_MIN_SCORE=80` |
 | `MULL_TIMEOUT=MS` | Per-run test timeout in milliseconds (default: `30000`) | `--test_env=MULL_TIMEOUT=60000` |
+| `MULL_WORKERS=N` | Mutants run in parallel per test target (default: `4`). Bazel runs several targets at once, so for a high `N` add `--local_test_jobs=1` to keep the total near the core count. | `--test_env=MULL_WORKERS=32 --local_test_jobs=1` |
 
 ### Viewing the HTML / JSON report
 

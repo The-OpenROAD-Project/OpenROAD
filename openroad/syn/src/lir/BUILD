@@ -22,11 +22,11 @@ config_setting(
 cc_library(
     name = "lir",
     srcs = [
-        "Checksum.cc",
         "ConstPool.cc",
         "ConstView.cc",
         "Design.cc",
         "Editor.cc",
+        "FanoutIndex.cc",
         "LibCellTable.cc",
         "Module.cc",
         "ModuleBuilder.cc",
@@ -40,11 +40,11 @@ cc_library(
         "WellFormed.cc",
     ],
     hdrs = [
-        "Checksum.h",
         "ConstPool.h",
         "ConstView.h",
         "Design.h",
         "Editor.h",
+        "FanoutIndex.h",
         "Ids.h",
         "LibCellTable.h",
         "Module.h",
@@ -69,6 +69,7 @@ cc_library(
     strip_include_prefix = "//openroad/syn/src/lir",
     deps = [
         "//openroad/sta:opensta_lib",
+        "//openroad/syn/src/utils",
         "//openroad/utl",
         "@abseil-cpp//absl/base:core_headers",
         "@abseil-cpp//absl/container:flat_hash_map",

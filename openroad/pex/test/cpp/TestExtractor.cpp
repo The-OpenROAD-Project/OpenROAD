@@ -10,12 +10,15 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "Evaluator.h"
 #include "Extractor.h"
+#include "Index.h"
 #include "Model.h"
 #include "Network.h"
+#include "Surroundings.h"
 #include "fsv/Itf.h"
 #include "fsv/Stack.h"
 #include "gtest/gtest.h"
@@ -192,31 +195,24 @@ class ExtractorTest : public tst::DbFixture
   Model model_;
 };
 
-// The index gives each box every box that can change its lookups: a net's
-// contributions equal those with every box of the block as candidates.
+// The index gives each box every box that can change its lookups, however
+// it holds the layers: a net's contributions equal those with every box of
+// the block as candidates.
 TEST_F(ExtractorTest, IndexEqualsEveryBox)
 {
   const Evaluator evaluator(stack_, model_, block_->getDbUnitsPerMicron());
   const BlockBoxes boxes = readBlockBoxes(block_, stack_, evaluator);
-  const BlockIndex index(boxes, evaluator, 2);
+  const BlockIndex by_layer(boxes, evaluator, 2);
+  const BlockIndex trees(boxes, evaluator, 2, Index::Layout::kTrees);
+  const BlockIndex tracks(boxes, evaluator, 2, Index::Layout::kTracks);
   const int count = static_cast<int>(boxes.boxes.size());
-  std::vector<odb::Rect> rects;
-  std::vector<int> ids;
   int compared = 0;
   for (size_t n = 0; n < boxes.nets.size(); n++) {
     if (boxes.nets[n]->getSigType().isSupply()
         || boxes.net_first[n] == boxes.net_first[n + 1]) {
       continue;
     }
-    std::vector<Contribution> indexed;
     std::vector<Contribution> brute;
-    evaluator.evaluate(
-        boxes.boxes,
-        boxes.netBoxes(n),
-        [&](const int box, std::vector<int>& out) {
-          index.candidates(box, rects, ids, out);
-        },
-        indexed);
     evaluator.evaluate(
         boxes.boxes,
         boxes.netBoxes(n),
@@ -225,12 +221,23 @@ TEST_F(ExtractorTest, IndexEqualsEveryBox)
           std::iota(out.begin(), out.end(), 0);
         },
         brute);
-    ASSERT_EQ(indexed.size(), brute.size()) << boxes.nets[n]->getName();
-    for (size_t i = 0; i < brute.size(); i++) {
-      EXPECT_EQ(indexed[i].box, brute[i].box);
-      EXPECT_EQ(indexed[i].other, brute[i].other);
-      EXPECT_EQ(indexed[i].value, brute[i].value);
-      EXPECT_EQ(indexed[i].at, brute[i].at);
+    for (const BlockIndex* index : {&by_layer, &trees, &tracks}) {
+      BlockIndex::Reader reader(*index);
+      std::vector<Contribution> indexed;
+      evaluator.evaluate(
+          boxes.boxes,
+          boxes.netBoxes(n),
+          [&](const int box, std::vector<int>& out) {
+            index->candidates(box, reader, out);
+          },
+          indexed);
+      ASSERT_EQ(indexed.size(), brute.size()) << boxes.nets[n]->getName();
+      for (size_t i = 0; i < brute.size(); i++) {
+        EXPECT_EQ(indexed[i].box, brute[i].box);
+        EXPECT_EQ(indexed[i].other, brute[i].other);
+        EXPECT_EQ(indexed[i].value, brute[i].value);
+        EXPECT_EQ(indexed[i].at, brute[i].at);
+      }
     }
     compared++;
   }
@@ -376,8 +383,34 @@ TEST_F(ExtractorTest, ModelLacksLayer)
   }
 }
 
-// A box at the coordinate limits reaches up to them, not past them.
-TEST_F(ExtractorTest, ReachAtLimits)
+// The rectangles a box asks about, answered with no boxes.
+class Asked : public Surroundings
+{
+ public:
+  void overlapping(const int layer,
+                   const odb::Rect& rect,
+                   std::vector<int>& /* out */) override
+  {
+    rects.emplace_back(layer, rect);
+  }
+  void beside(const int layer,
+              const BesideQuery& query,
+              std::vector<int>& /* out */) override
+  {
+    rects.emplace_back(layer, query.within);
+  }
+  void past(const int layer,
+            const PastQuery& query,
+            std::vector<int>& /* out */) override
+  {
+    rects.emplace_back(layer, query.rect);
+  }
+
+  std::vector<std::pair<int, odb::Rect>> rects;
+};
+
+// A box at the coordinate limits asks up to them, not past them.
+TEST_F(ExtractorTest, GatherAtLimits)
 {
   const Evaluator evaluator(stack_, model_, 1000);
   constexpr int kMax = std::numeric_limits<int>::max();
@@ -386,20 +419,36 @@ TEST_F(ExtractorTest, ReachAtLimits)
   while (evaluator.layerName(met1) != "met1") {
     met1++;
   }
-  std::vector<odb::Rect> rects;
-  evaluator.reach(
-      {.net = 0, .layer = met1, .rect = {kMax - 1000, 0, kMax, 140}}, rects);
-  ASSERT_EQ(rects.size(), evaluator.layerCount());
-  for (const odb::Rect& r : rects) {
-    EXPECT_EQ(r.xMax(), kMax);
-    EXPECT_LT(r.xMin(), kMax - 1000);
-  }
-  evaluator.reach(
-      {.net = 0, .layer = met1, .rect = {kMin, 0, kMin + 1000, 140}}, rects);
-  for (const odb::Rect& r : rects) {
-    EXPECT_EQ(r.xMin(), kMin);
-    EXPECT_GT(r.xMax(), kMin + 1000);
-  }
+  // Every rectangle asked about holds the box and ends at the limits, each
+  // layer is asked about, and the box's own layer past the box along it.
+  auto check = [&](const odb::Rect& box, const bool at_max) {
+    const std::vector<EvalBox> boxes{{.net = 0, .layer = met1, .rect = box}};
+    Asked asked;
+    std::vector<int> out;
+    evaluator.gather(boxes, 0, asked, out);
+    EXPECT_TRUE(out.empty());
+    std::vector<bool> seen(evaluator.layerCount(), false);
+    bool past = false;
+    for (const auto& [layer, rect] : asked.rects) {
+      seen[layer] = true;
+      EXPECT_TRUE(rect.contains(box)) << evaluator.layerName(layer);
+      if (at_max) {
+        EXPECT_EQ(rect.xMax(), kMax);
+        EXPECT_EQ(rect.yMax(), kMax);
+        past = past || (layer == met1 && rect.xMin() < box.xMin());
+      } else {
+        EXPECT_EQ(rect.xMin(), kMin);
+        EXPECT_EQ(rect.yMin(), kMin);
+        past = past || (layer == met1 && rect.xMax() > box.xMax());
+      }
+    }
+    EXPECT_TRUE(past);
+    for (int l = 0; l < evaluator.layerCount(); l++) {
+      EXPECT_TRUE(seen[l]) << evaluator.layerName(l);
+    }
+  };
+  check({kMax - 1000, kMax - 140, kMax, kMax}, true);
+  check({kMin, kMin, kMin + 1000, kMin + 140}, false);
 }
 
 }  // namespace

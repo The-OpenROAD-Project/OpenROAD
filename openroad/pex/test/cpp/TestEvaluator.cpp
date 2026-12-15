@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <stdexcept>
 #include <utility>
@@ -12,10 +14,12 @@
 #include "Evaluator.h"
 #include "Model.h"
 #include "Patterns.h"
+#include "Surroundings.h"
 #include "fsv/Geometry.h"
 #include "fsv/Stack.h"
 #include "gtest/gtest.h"
 #include "odb/geom.h"
+#include "odb/isotropy.h"
 
 namespace pex {
 namespace {
@@ -854,6 +858,144 @@ TEST(Evaluator, RadiusAndAttribution)
   EXPECT_FALSE(by_box.contains(kC));
   EXPECT_FALSE(by_box.contains(kZ));
   EXPECT_FALSE(by_box.contains(kE));
+}
+
+// Answers each question from every box by the conditions of its
+// definition, giving every box that meets them, not the nearest alone.
+class EveryBox : public Surroundings
+{
+ public:
+  explicit EveryBox(const std::vector<EvalBox>& boxes) : boxes_(boxes) {}
+
+  void overlapping(const int layer,
+                   const odb::Rect& rect,
+                   std::vector<int>& out) override
+  {
+    give(layer, out, [&](const odb::Rect& r) { return rect.intersects(r); });
+  }
+
+  void beside(const int layer,
+              const BesideQuery& q,
+              std::vector<int>& out) override
+  {
+    const odb::Orientation2D a = q.axis;
+    const odb::Orientation2D p = a.turn_90();
+    give(layer, out, [&](const odb::Rect& r) {
+      const int64_t gap = q.high ? int64_t{r.low(p)} - q.rect.high(p)
+                                 : int64_t{q.rect.low(p)} - r.high(p);
+      return gap >= q.min_gap && gap <= q.reach
+             && std::min(q.rect.high(a), r.high(a))
+                    > std::max(q.rect.low(a), r.low(a))
+             && q.within.intersects(r);
+    });
+  }
+
+  void past(const int layer, const PastQuery& q, std::vector<int>& out) override
+  {
+    const odb::Orientation2D a = q.axis;
+    const odb::Orientation2D p = a.turn_90();
+    give(layer, out, [&](const odb::Rect& r) {
+      const int64_t gap = q.high ? int64_t{r.low(a)} - q.rect.high(a)
+                                 : int64_t{q.rect.low(a)} - r.high(a);
+      const int overlap = std::min(q.rect.high(p), r.high(p))
+                          - std::max(q.rect.low(p), r.low(p));
+      return gap >= 0 && gap <= q.reach && overlap >= q.overlap;
+    });
+  }
+
+ private:
+  // Appends the boxes of `layer` that `meets` holds for.
+  template <class F>
+  void give(const int layer, std::vector<int>& out, const F& meets) const
+  {
+    for (int i = 0; std::cmp_less(i, boxes_.size()); i++) {
+      if (boxes_[i].layer == layer && meets(boxes_[i].rect)) {
+        out.push_back(i);
+      }
+    }
+  }
+
+  const std::vector<EvalBox>& boxes_;
+};
+
+// A box gathers every box that counts for it: a wire's and a square's
+// results from the boxes gathered equal those from every box, bit for
+// bit. Past an end only boxes over the box's line are asked for, and the
+// nearest of them counts.
+TEST(Evaluator, GatherHoldsWhatCounts)
+{
+  const fsv::Stack stack = twoLayers();
+  const Model model = constantModel();
+  const Evaluator evaluator(stack, model, 1000);
+  enum
+  {
+    kWire,
+    kSquare,
+    kPastOnLine,
+    kPastOffLine,
+  };
+  const std::vector<EvalBox> boxes{
+      // A wire along x, with a crossing 2 past its end over its line and
+      // one as far past it beside the line.
+      {.net = 0, .layer = 0, .rect = odb::Rect(0, 0, 4000, 200)},
+      {.net = 1, .layer = 0, .rect = odb::Rect(20000, 0, 20200, 200)},
+      {.net = 2, .layer = 1, .rect = odb::Rect(6000, -5000, 7000, 5000)},
+      {.net = 3, .layer = 1, .rect = odb::Rect(6000, 400, 7000, 900)},
+      // Beside the wire on its layer and the next, and over it.
+      {.net = 4, .layer = 0, .rect = odb::Rect(0, 500, 4000, 700)},
+      {.net = 5, .layer = 1, .rect = odb::Rect(0, -700, 4000, -500)},
+      {.net = 6, .layer = 1, .rect = odb::Rect(2000, -5000, 3000, 5000)},
+      // Around the square: beside it along each axis on its layer, past
+      // it along each axis on the next, and a wire beside it there.
+      {.net = 7, .layer = 0, .rect = odb::Rect(20000, 500, 20200, 700)},
+      {.net = 8, .layer = 0, .rect = odb::Rect(20500, 0, 20700, 200)},
+      {.net = 9, .layer = 1, .rect = odb::Rect(22000, -100, 22300, 300)},
+      {.net = 10, .layer = 1, .rect = odb::Rect(19900, 2000, 20300, 2300)},
+      {.net = 11, .layer = 1, .rect = odb::Rect(19000, -700, 21000, -500)},
+  };
+  auto all = [&](int, std::vector<int>& out) {
+    for (int i = 0; std::cmp_less(i, boxes.size()); i++) {
+      out.push_back(i);
+    }
+  };
+  EveryBox around(boxes);
+  auto gathered = [&](const int box, std::vector<int>& out) {
+    evaluator.gather(boxes, box, around, out);
+  };
+  for (const int target : {kWire, kSquare}) {
+    std::vector<Contribution> from_all;
+    std::vector<Contribution> from_gathered;
+    evaluator.evaluate(boxes, {target}, all, from_all);
+    evaluator.evaluate(boxes, {target}, gathered, from_gathered);
+    ASSERT_EQ(from_all.size(), from_gathered.size());
+    for (size_t i = 0; i < from_all.size(); i++) {
+      EXPECT_EQ(from_all[i].other, from_gathered[i].other);
+      EXPECT_EQ(from_all[i].source, from_gathered[i].source);
+      EXPECT_EQ(from_all[i].ground, from_gathered[i].ground);
+      EXPECT_EQ(from_all[i].value, from_gathered[i].value);
+      EXPECT_EQ(from_all[i].at, from_gathered[i].at);
+    }
+    std::map<int, double> by_box;
+    for (const Contribution& c : from_all) {
+      if (c.other >= 0) {
+        by_box[c.other] += c.value;
+      }
+    }
+    if (target == kWire) {
+      EXPECT_GT(by_box[kPastOnLine], 0);
+      EXPECT_FALSE(by_box.contains(kPastOffLine));
+    } else {
+      // Every box around the square counts.
+      for (int i = 7; std::cmp_less(i, boxes.size()); i++) {
+        EXPECT_GT(by_box[i], 0) << i;
+      }
+    }
+  }
+  // The box beside the line past the wire's end is not gathered.
+  std::vector<int> near;
+  gathered(kWire, near);
+  EXPECT_TRUE(std::ranges::find(near, kPastOnLine) != near.end());
+  EXPECT_TRUE(std::ranges::find(near, kPastOffLine) == near.end());
 }
 
 // A via stack's overlapping pads become their bounding box; a wire, a pad

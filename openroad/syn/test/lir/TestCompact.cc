@@ -49,7 +49,6 @@ using ::syn::lir::RegClassId;
 using ::syn::lir::RegFlags;
 using ::syn::lir::regPinBit;
 using ::syn::lir::RegPinType;
-using ::syn::lir::Signedness;
 using ::syn::lir::topologicalOrder;
 
 // A fresh port name, interned in `design`: every call returns a new one.
@@ -326,7 +325,7 @@ TEST_F(CompactTest, WellFormedCheckFollowsTheDesignOptions)
   const auto rebuild = [&] {
     ModuleBuilder rb(design_.module(id));
     rb.addPo(NameId(),
-             rb.add(Op::kCast, 8, {rb.add(Op::kNot, 4, {rb.input(0)})}));
+             rb.add(Op::kZext, 8, {rb.add(Op::kNot, 4, {rb.input(0)})}));
     return rb;
   };
   ASSERT_TRUE(design_.options().check_well_formed);  // kCheckWellFormed
@@ -345,7 +344,7 @@ TEST_F(CompactTest, WellFormedCheckFollowsTheDesignOptions)
   EXPECT_TRUE(Editor(design_.module(id)).commit(design_).ok());
   // The interface checks still run without it.
   ModuleBuilder wide(design_.module(id));
-  wide.addPo(NameId(), wide.add(Op::kCast, 16, {wide.input(0)}));
+  wide.addPo(NameId(), wide.add(Op::kZext, 16, {wide.input(0)}));
   EXPECT_FALSE(std::move(wide).install(design_, id).ok());
 
   // And back on.
@@ -359,12 +358,13 @@ TEST_F(CompactTest, CopyingEveryObjectReproducesTheModule)
   const ConstView big = pool.get(pool.internUint(40, 0xabcdef0123ULL));
   ModuleBuilder b(name("regs"));
   const ObjId clk = b.addPi(pn(design_), 1);
-  const ObjId d = b.addPi(pn(design_), 8, Signedness::kSigned);
-  const ObjId q = b.addRegisterOut(8, flop(b), Signedness::kSigned);
-  const ObjId sum
-      = b.add(Op::kAdd, 8, {q, b.addConst(8, 3, 4)}, 0, Signedness::kSigned);
+  const ObjId d = b.addPi(pn(design_), 8);
+  const ObjId q = b.addRegisterOut(8, flop(b));
+  const ObjId sum = b.add(Op::kAdd, 8, {q, b.addConst(8, 3, 4)});
+  const ObjId lt = b.add(Op::kSlt, 1, {q, d});
   b.addRegisterIn(q, {b.add(Op::kXor, 8, {sum, d}), clk});
   b.addPo(pn(design_), sum);
+  b.addPo(pn(design_), lt);
   b.addPo(pn(design_), b.addConst(big, pool));
   b.setName(q, name("q"));
   b.setName(sum, name("sum"));

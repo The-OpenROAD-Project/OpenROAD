@@ -9,12 +9,12 @@
 #include <utility>
 #include <vector>
 
-#include "syn/lir/Checksum.h"
 #include "syn/lir/ConstPool.h"
 #include "syn/lir/ConstView.h"
 #include "syn/lir/Ids.h"
 #include "syn/lir/LibCellTable.h"
 #include "syn/lir/RegPinTypes.h"
+#include "syn/utils/Checksum.h"
 
 namespace syn::lir {
 
