@@ -59,8 +59,10 @@ Tracks::Tracks(const std::vector<std::pair<odb::Rect, int>>& boxes,
         .across_hi = rect.high(across),
         .id = id,
     };
-    for (int k = slot(item.across_lo); k <= slot(item.across_hi); k++) {
-      placed.emplace_back(k, item);
+    for (int slot_index = slot(item.across_lo);
+         slot_index <= slot(item.across_hi);
+         slot_index++) {
+      placed.emplace_back(slot_index, item);
     }
   }
   std::ranges::sort(placed, [](const auto& a, const auto& b) {
@@ -71,15 +73,16 @@ Tracks::Tracks(const std::vector<std::pair<odb::Rect, int>>& boxes,
   items_.reserve(placed.size());
   reach_.reserve(placed.size());
   int slot_of_last = -1;
-  for (const auto& [k, item] : placed) {
-    start_[k + 1]++;
-    reach_.push_back(k == slot_of_last ? std::max(reach_.back(), item.hi)
-                                       : item.hi);
-    slot_of_last = k;
+  for (const auto& [slot_index, item] : placed) {
+    start_[slot_index + 1]++;
+    reach_.push_back(slot_index == slot_of_last
+                         ? std::max(reach_.back(), item.hi)
+                         : item.hi);
+    slot_of_last = slot_index;
     items_.push_back(item);
   }
-  for (int k = 0; k < slots_; k++) {
-    start_[k + 1] += start_[k];
+  for (int slot_index = 0; slot_index < slots_; slot_index++) {
+    start_[slot_index + 1] += start_[slot_index];
   }
 }
 
