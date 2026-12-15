@@ -578,6 +578,15 @@ TEST_F(GlobalSizingStaTest, RegisterSnapshotSkipsIdealClockMaxCapBudget)
   }
   EXPECT_FALSE(has_ck);
   EXPECT_TRUE(has_d);
+
+  // Latches are excluded even when size_registers is true.
+  odb::dbMaster* latch_master = db_->findMaster("DLH_X1");
+  ASSERT_NE(latch_master, nullptr);
+  odb::dbInst* latch_db_inst
+      = odb::dbInst::create(block_, latch_master, "u_latch");
+  LrSubproblem::GateSnapshot latch_snap;
+  EXPECT_FALSE(
+      sub.snapshot(db_network_->dbToSta(latch_db_inst), in, latch_snap));
 }
 
 }  // namespace

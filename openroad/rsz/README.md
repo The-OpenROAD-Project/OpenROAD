@@ -647,7 +647,7 @@ set_global_sizing_config
 | `-max_iterations` | Maximum number of LR iterations. Default 20. |
 | `-timing_bias` | Dimensionless timing weight multiplier relative to power in the LR objective. Default 1.0. |
 | `-power_objective` | Power metric minimized by global sizing: `total` (default; leakage plus internal and input-pin switching power using OpenSTA switching activities) or `leakage` (static cell leakage). |
-| `-size_registers` | If true, allow global sizing to resize sequential cells (flip-flops, latches). Default false. |
+| `-size_registers` | If true, allow global sizing to resize flip-flops (latches are excluded). Default false. |
 | `-include_clock_network` | If true, allow global sizing to resize cells driving clock nets. Default false. |
 | `-max_wall_time` | Wall-clock time budget in seconds for the LR loop. Default 259200 (72 hours). |
 
