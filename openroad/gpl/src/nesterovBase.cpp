@@ -1061,61 +1061,10 @@ void BinGrid::updateBinsGCellDensityArea(const std::vector<GCellHandle>& cells,
     bin.setFillerArea(0);
   }
 
-  // A single scatter implementation for every CPU case, threaded or not, so
-  // that every existing test exercises the code that threaded runs use.
-#ifdef ENABLE_GPU
-  // The device build keeps its pre-existing flat-buffer scatter for threaded
-  // runs: that one is thread-order-dependent, and this change cannot
-  // re-verify the device path.
-  if (parallel_threads > 1) {
-    const int nbins = static_cast<int>(bins_.size());
-    std::vector<float> inst_area(nbins, 0.0f);
-    std::vector<float> filler_area(nbins, 0.0f);
-#pragma omp parallel for num_threads(parallel_threads) schedule(dynamic, 128)
-    for (const GCellHandle& cell : cells) {
-      const std::pair<int, int> pairX = getDensityMinMaxIdxX(cell);
-      const std::pair<int, int> pairY = getDensityMinMaxIdxY(cell);
-      if (cell->isInstance()) {
-        const bool macro = cell->isMacroInstance();
-        if (!macro && !cell->isStdInstance()) {
-          continue;
-        }
-        for (int y = pairY.first; y < pairY.second; y++) {
-          for (int x = pairX.first; x < pairX.second; x++) {
-            const int bi = y * binCntX_ + x;
-            Bin& bin = bins_[bi];
-            float v
-                = getOverlapDensityArea(bin, cell) * cell->getSmoothingScale();
-            if (macro) {
-              v *= bin.getTargetDensity();
-            }
-#pragma omp atomic
-            inst_area[bi] += v;
-          }
-        }
-      } else if (cell->isFiller()) {
-        for (int y = pairY.first; y < pairY.second; y++) {
-          for (int x = pairX.first; x < pairX.second; x++) {
-            const int bi = y * binCntX_ + x;
-            const float v = getOverlapDensityArea(bins_[bi], cell)
-                            * cell->getSmoothingScale();
-#pragma omp atomic
-            filler_area[bi] += v;
-          }
-        }
-      }
-    }
-#pragma omp parallel for num_threads(parallel_threads)
-    for (int b = 0; b < nbins; b++) {
-      bins_[b].setInstPlacedArea(inst_area[b]);
-      bins_[b].setFillerArea(filler_area[b]);
-    }
-  } else {
-    scatterDensityAreaInPlace(cells, 1);
-  }
-#else
+  // A single scatter implementation for every case, threaded or not and with
+  // or without the GPU build, so that every existing test exercises the code
+  // that threaded runs use.
   scatterDensityAreaInPlace(cells, parallel_threads);
-#endif
 
   odb::dbBlock* block = pb_->db()->getChip()->getBlock();
   sum_overflow_area_binormal_ = 0;
@@ -2773,24 +2722,17 @@ void NesterovBase::updateGCellDensityCenterLocation(
                                                   : IoPinBase::Iterate::kCur);
   }
 #ifdef ENABLE_GPU
-  int scatter_threads = 1;
   // Host coords changed — the device copy is no longer authoritative until
   // the next commitCoordsToDeviceState (sticky-freshness contract).
   if (nbc_->getDeviceState()) {
     nbc_->getDeviceState()->invalidateCoords();
   }
-  // Only the device build takes the flat-buffer scatter, which is
-  // thread-order-dependent; without a device it stays serial.
-  if (nb_device_ctx_ != nullptr) {
-    scatter_threads = static_cast<int>(nbc_->getNumThreads());
-  }
-#else
+#endif
   // Order-independent in place (integer accumulators, truncated addends), so
   // threading it does not change the result. nbc_ is the thread count every
   // other parallel loop in gpl uses; BinGrid::num_threads_ is not it --
   // BinGrid::setNumThreads() has no callers, so it is always 1.
   const int scatter_threads = static_cast<int>(nbc_->getNumThreads());
-#endif
   bg_.updateBinsGCellDensityArea(nb_gcells_, scatter_threads);
 }
 
