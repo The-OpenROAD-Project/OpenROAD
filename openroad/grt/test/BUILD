@@ -379,6 +379,22 @@ cc_test(
 )
 
 cc_test(
+    name = "TestGCellUsage",
+    size = "small",
+    srcs = ["cpp/TestGCellUsage.cpp"],
+    deps = [
+        "//openroad/grt",
+        "//openroad/grt:fastroute",
+        "//openroad/odb/src/db",
+        "//openroad/stt",
+        "//openroad/tst:db_fixture",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestGuideRestore",
     size = "small",
     srcs = ["cpp/TestGuideRestore.cpp"],
