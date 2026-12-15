@@ -2087,8 +2087,9 @@ NETS 188 ;
     - storage_0_0_0.bit0.storage ( storage_0_0_0.bit0.obuf1 A ) ( storage_0_0_0.bit0.obuf0 A ) ( storage_0_0_0.bit0.bit Q ) + USE SIGNAL
       + ROUTED metal2 ( 6650 1260 ) ( 8550 * )
       NEW metal2 ( 11210 980 ) ( * 1260 )
-      NEW metal2 ( 8550 980 ) ( 11210 * )
-      NEW metal2 ( 8550 980 ) ( * 1260 )
+      NEW metal2 ( 8930 980 ) ( 11210 * )
+      NEW metal2 ( 8930 980 ) ( * 1260 )
+      NEW metal2 ( 8550 1260 ) ( 8930 * )
       NEW metal2 ( 11210 1260 ) ( 11590 * )
       NEW metal1 ( 8550 1260 ) via1_4
       NEW metal1 ( 6650 1260 ) via1_4
