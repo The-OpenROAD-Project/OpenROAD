@@ -229,6 +229,7 @@ int BufferSiteFinder::tileSize()
 void BufferSiteFinder::resetGrids()
 {
   no_density_block_ = nullptr;
+  row_grid_block_ = nullptr;
 }
 
 std::vector<BufferSiteFinder::GCell> BufferSiteFinder::gcellsIn(

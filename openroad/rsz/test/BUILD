@@ -201,6 +201,7 @@ TESTS = [
     "repair_setup_pnr_aware_halo",
     "repair_setup_pnr_aware_off",
     "repair_setup_pnr_aware_parallel",
+    "repair_setup_pnr_aware_rows",
     "repair_setup_pnr_aware_sizeup",
     "repair_setup_pnr_aware_split",
     "repair_timing_pnr_aware_option",

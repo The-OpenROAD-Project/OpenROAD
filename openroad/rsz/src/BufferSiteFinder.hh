@@ -111,6 +111,7 @@ class BufferSiteFinder
 
   // Forget a missing density grid, so the next command looks for it again; the
   // routing layers its GCells are measured from can change between commands.
+  // Also forget the rows, which can be rebuilt on the same block.
   void resetGrids();
 
   // Whether every core instance is on a row origin and the site grid, as after
@@ -307,6 +308,7 @@ class BufferSiteFinder
   utl::Logger* logger_;
   Stats stats_;
   mutable std::mutex stats_mutex_;
+  // The rows of `row_grid_block_`, read again after resetGrids().
   RowGrid row_grid_;
   odb::dbBlock* row_grid_block_ = nullptr;
   // The block densityGrid() found no density grid for, until resetGrids().
