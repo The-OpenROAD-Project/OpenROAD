@@ -2684,6 +2684,31 @@ TEST_F(TestResizerUnplaced, RepairDesignBuffersUnconstrainedInputPort)
   EXPECT_LE(maxBufferFanout(), Resizer::kDefaultMaxFanout);
 }
 
+// Floorplanning places the IO pins before any logic cell is placed; the
+// buffers on a placed port's net stay unplaced all the same, so the netlist
+// is still unplaced for the next repair_design.
+TEST_F(TestResizerUnplaced, RepairDesignLeavesBuffersOfPlacedPortUnplaced)
+{
+  readUnplacedFanout(/*hierarchy=*/true,
+                     /*max_fanout=*/std::nullopt,
+                     "TestResizer_UnplacedPortFanout.v");
+  block_->setDieArea(odb::Rect(0, 0, 100000, 100000));
+  block_->setCoreArea(odb::Rect(10000, 10000, 90000, 90000));
+  odb::dbBPin* bpin = odb::dbBPin::create(block_->findBTerm("a"));
+  odb::dbBox::create(
+      bpin, block_->getTech()->findRoutingLayer(1), 0, 50000, 100, 50100);
+  bpin->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  ASSERT_TRUE(resizer_.isUnplacedNetlist());
+
+  repairDesign();
+
+  EXPECT_GT(resizer_.repairDesignBufferCount(), 0);
+  for (odb::dbInst* buffer : newInsts()) {
+    EXPECT_FALSE(buffer->isPlaced()) << buffer->getName();
+  }
+  EXPECT_TRUE(resizer_.isUnplacedNetlist());
+}
+
 TEST_F(TestResizerUnplaced, RepairDesignPlacesBuffersOnPlacedNetlist)
 {
   readUnplacedFanout(/*hierarchy=*/false);

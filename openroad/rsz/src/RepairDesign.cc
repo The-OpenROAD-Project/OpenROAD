@@ -997,6 +997,12 @@ bool RepairDesign::performGainBuffering(sta::Net* net,
     sta::Instance* inst = resizer_->insertBufferBeforeLoads(
         net, &group_set, *buf_cell, nullptr, "gain");
     if (inst) {
+      // Insertion places the buffer at its placed pins' centroid, such as a
+      // placed IO pin's; on an unplaced netlist the buffers stay unplaced.
+      if (fanout_violations_only_) {
+        db_network_->staToDb(inst)->setPlacementStatus(
+            odb::dbPlacementStatus::UNPLACED);
+      }
       repaired_net = true;
       inserted_buffer_count_++;
       sta::Pin* buffer_op_pin = nullptr;
