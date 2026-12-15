@@ -321,4 +321,69 @@ TEST_F(TestResizerMt, InputCapBudgetsMatchMaxCapCheck)
   EXPECT_EQ(expect_same_answers(), (std::vector<bool>{true, false, false}));
 }
 
+TEST_F(TestResizerMtSequential, CellSwapImpactSkipsIdealRegisterClockNet)
+{
+  prepareFlipFlop("DFF_X1");
+  ASSERT_FALSE(HasFatalFailure());
+
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta_->setOutputDelay(db_network_->findPin("out0"),
+                       sta::RiseFallBoth::riseFall(),
+                       sdc->findClock("clk"),
+                       sta::RiseFall::rise(),
+                       nullptr,
+                       false,
+                       false,
+                       sta::MinMaxAll::all(),
+                       false,
+                       1e-9,
+                       sdc);
+  ep_.estimateWireParasitics();
+  resizer_.runRepairSetupPreamble();
+  sta_->updateTiming(true);
+
+  sta::Network* network = sta_->network();
+  sta::Instance* seq_inst = network->findInstance("dq_seq");
+  sta::LibertyCell* dff_x2 = network->findLibertyCell("DFF_X2");
+  const sta::Net* clk_net = network->net(network->findPin("dq_seq/CK"));
+  const sta::Net* data_net = network->net(network->findPin("dq_seq/D"));
+  const sta::Net* q_net = network->net(network->findPin("dq_seq/Q"));
+  ASSERT_NE(seq_inst, nullptr);
+  ASSERT_NE(dff_x2, nullptr);
+  ASSERT_NE(clk_net, nullptr);
+  ASSERT_NE(data_net, nullptr);
+  ASSERT_NE(q_net, nullptr);
+
+  const auto contains_net = [](const MoveImpact& impact, const sta::Net* net) {
+    return std::find(impact.timing_effect_nets.begin(),
+                     impact.timing_effect_nets.end(),
+                     net)
+           != impact.timing_effect_nets.end();
+  };
+
+  // Ideal clock on CK is omitted from timing_effect_nets so independent
+  // register swaps sharing an ideal clock net can commit in the same batch.
+  Target ideal_target = makeTarget("out0", "dq_seq", "Q");
+  SizeUpMtCandidate ideal_candidate(
+      resizer_, ideal_target, seq_inst, dff_x2, 1.0f);
+  const MoveImpact ideal_impact = ideal_candidate.impact();
+  EXPECT_TRUE(ideal_impact.complete);
+  EXPECT_FALSE(contains_net(ideal_impact, clk_net));
+  EXPECT_TRUE(contains_net(ideal_impact, data_net));
+  EXPECT_TRUE(contains_net(ideal_impact, q_net));
+
+  // Propagated clock on CK changes real clock network capacitance and stays in
+  // timing_effect_nets.
+  sta_->setPropagatedClock(sdc->findClock("clk"), sta_->cmdMode());
+  sta_->updateTiming(true);
+  Target prop_target = makeTarget("out0", "dq_seq", "Q");
+  SizeUpMtCandidate prop_candidate(
+      resizer_, prop_target, seq_inst, dff_x2, 1.0f);
+  const MoveImpact prop_impact = prop_candidate.impact();
+  EXPECT_TRUE(prop_impact.complete);
+  EXPECT_TRUE(contains_net(prop_impact, clk_net));
+  EXPECT_TRUE(contains_net(prop_impact, data_net));
+  EXPECT_TRUE(contains_net(prop_impact, q_net));
+}
+
 }  // namespace rsz

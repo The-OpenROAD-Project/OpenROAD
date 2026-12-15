@@ -942,11 +942,10 @@ TEST_F(TestResizerMtSequential, CaptureCellTargetsComeOncePerConstrainedCell)
       db_network_->findPin(d_slack < si_slack ? "dq_seq/D" : "dq_seq/SI"));
 }
 
-TEST_F(TestResizerMtSequential, ParallelEvalPreparesCaptureCellsForOpenSlots)
+TEST_F(TestResizerMtSequential, ParallelEvalAlwaysPreparesCaptureCells)
 {
-  // One violating endpoint, the flip-flop's data input.  A path-driver move
-  // fills a one-move batch, so its cell is not even prepared; a larger batch
-  // has a slot for the cell's move.
+  // One violating endpoint, the flip-flop's data input.  Capture cells are
+  // prepared even when path-driver moves alone can fill the batch cap.
   prepareFlipFlop("DFF_X1");
   ASSERT_FALSE(HasFatalFailure());
   ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
@@ -963,8 +962,8 @@ TEST_F(TestResizerMtSequential, ParallelEvalPreparesCaptureCellsForOpenSlots)
   // Each result is {prepared capture cells, selected capture-cell moves}.
   const std::pair<int, int> full
       = ResizerTestPeer::evaluateCaptureCells(policy, 1);
-  EXPECT_EQ(full.first, 0);
-  EXPECT_EQ(full.second, 0);
+  EXPECT_EQ(full.first, 1);
+  EXPECT_LE(full.second, 1);
   const std::pair<int, int> roomy
       = ResizerTestPeer::evaluateCaptureCells(policy, 64);
   EXPECT_EQ(roomy.first, 1);

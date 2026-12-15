@@ -537,8 +537,8 @@ void SetupParallelEvalPolicy::onChunksEvaluated(BatchPool& pool,
                                                 const BatchScope& scope,
                                                 const size_t next_endpoint)
 {
-  // The cells of the scanned endpoints are prepared only when their moves can
-  // enter the batch: most batches fill with path-driver moves and skip them.
+  // Prepare capture-cell targets for the scanned endpoints so they compete by
+  // priority score alongside path-driver moves.
   if (shouldEvaluateCaptureCells(pool.selection, scope.batch_cap)) {
     evaluateChunk(pool, collectCaptureCellTargets(next_endpoint));
     selectBatch(pool, scope.batch_cap);
@@ -560,19 +560,14 @@ std::vector<Target> SetupParallelEvalPolicy::collectCaptureCellTargets(
 }
 
 bool SetupParallelEvalPolicy::shouldEvaluateCaptureCells(
-    const BatchSelection& selection,
-    const int batch_cap) const
+    const BatchSelection& /*selection*/,
+    const int /*batch_cap*/) const
 {
   // A capturing flip-flop sets its endpoint's required time, which only a
-  // move that takes capture-cell targets changes.
-  if (!hasGeneratorFor(kCaptureCellView)) {
-    return false;
-  }
-
-  // Its move takes a slot the path-driver moves leave, or one the stalled
-  // WNS reserves for the worst endpoints.
-  return std::cmp_less(selection.evaluation_indices.size(), batch_cap)
-         || stall_.wnsStalled();
+  // move that takes capture-cell targets changes.  Always prepare capture
+  // cells when a generator is available so they compete by priority score
+  // alongside path-driver moves rather than waiting for WNS stall.
+  return hasGeneratorFor(kCaptureCellView);
 }
 
 bool SetupParallelEvalPolicy::generatorAllowed(

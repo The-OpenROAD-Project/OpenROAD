@@ -56,7 +56,7 @@ using std::pair;
 using utl::RSZ;
 
 namespace {
-static constexpr size_t kMaxCritEndpoints = 100;
+static constexpr size_t kMaxCritEndpoints = 1000;
 static constexpr int kMaxCritInstancesPerEndpoint = 50;
 
 }  // namespace
@@ -109,7 +109,7 @@ bool SetupCritVtSwapPolicy::swapVTCritCells(int& num_viols)
   bool changed = false;
   ViolatingEnds violating_ends
       = collectViolatingEndpoints(config_.setup_slack_margin);
-  if (violating_ends.size() > kMaxCritEndpoints) {
+  if (!capture_only_ && violating_ends.size() > kMaxCritEndpoints) {
     RepairSetupProfiler::event("skip_endpoint_limit",
                                violating_ends.size() - kMaxCritEndpoints);
     violating_ends.resize(kMaxCritEndpoints);
@@ -119,40 +119,64 @@ bool SetupCritVtSwapPolicy::swapVTCritCells(int& num_viols)
   // The instances are kept in the order they are found: a swap can be
   // rejected for max capacitance depending on the swaps before it.
   const size_t max_crit_insts
-      = violating_ends.size() * kMaxCritInstancesPerEndpoint;
+      = capture_only_ ? violating_ends.size()
+                      : violating_ends.size() * kMaxCritInstancesPerEndpoint;
   std::vector<std::pair<sta::Instance*, float>> crit_insts;
   crit_insts.reserve(max_crit_insts);
   std::unordered_set<sta::Instance*> crit_inst_set;
   crit_inst_set.reserve(max_crit_insts);
   std::unordered_set<sta::Vertex*> visited;
   std::unordered_set<sta::Instance*> notSwappable;
-  // Capture-only registers and the VT that shortens their setup check.
+  // Capture registers and the VT that shortens their setup check.
   std::unordered_map<sta::Instance*, sta::LibertyCell*> capture_cells;
 
   {
     const ProfileScope profile("target_collection");
-    const PathGroupFilter path_group_filter(&resizer_);
-    if (path_group_filter.isSdcGroup()) {
-      // A group_path is defined by its paths, not by where they start: the
-      // fanin cone of its endpoints also feeds their paths outside it.
+    if (capture_only_) {
+      // CAPTURE_VT_SWAP inspects every violating endpoint's capture register
+      // directly (including multi-bit registers whose outputs also violate and
+      // endpoints filtered by -path_group) without traversing fanin cones.
       for (const auto& [endpoint, slack] : violating_ends) {
-        collectGroupPathInsts(endpoint,
-                              path_group_filter,
-                              crit_insts,
-                              crit_inst_set,
-                              notSwappable);
+        sta::Instance* inst = network_->instance(endpoint->pin());
+        if (inst == nullptr || crit_inst_set.contains(inst)
+            || drivesClock(inst)) {
+          continue;
+        }
+        sta::LibertyCell* best_lib_cell = nullptr;
+        if (!resizer_.checkAndMarkVTSwappable(
+                inst, notSwappable, best_lib_cell)) {
+          continue;
+        }
+        sta::LibertyCell* capture_cell = bestCaptureVtCell(inst);
+        if (capture_cell != nullptr && crit_inst_set.insert(inst).second) {
+          capture_cells[inst] = capture_cell;
+          crit_insts.emplace_back(inst, slack);
+        }
       }
     } else {
-      const std::optional<std::unordered_set<sta::Vertex*>> group_fanout
-          = findGroupFanout();
-      for (const auto& [endpoint, slack] : violating_ends) {
-        traverseFaninCone(endpoint,
-                          group_fanout.has_value() ? &*group_fanout : nullptr,
-                          crit_insts,
-                          crit_inst_set,
-                          visited,
-                          notSwappable,
-                          capture_cells);
+      const PathGroupFilter path_group_filter(&resizer_);
+      if (path_group_filter.isSdcGroup()) {
+        // A group_path is defined by its paths, not by where they start: the
+        // fanin cone of its endpoints also feeds their paths outside it.
+        for (const auto& [endpoint, slack] : violating_ends) {
+          collectGroupPathInsts(endpoint,
+                                path_group_filter,
+                                crit_insts,
+                                crit_inst_set,
+                                notSwappable);
+        }
+      } else {
+        const std::optional<std::unordered_set<sta::Vertex*>> group_fanout
+            = findGroupFanout();
+        for (const auto& [endpoint, slack] : violating_ends) {
+          traverseFaninCone(endpoint,
+                            group_fanout.has_value() ? &*group_fanout : nullptr,
+                            crit_insts,
+                            crit_inst_set,
+                            visited,
+                            notSwappable,
+                            capture_cells);
+        }
       }
     }
 
