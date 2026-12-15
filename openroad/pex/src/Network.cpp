@@ -45,7 +45,8 @@ NetPlace Network::place(const int shape_id, const odb::Point point) const
       .resistor = shape.resistor,
       .node = -1,
       .fraction = shape.start_fraction
-                  + (fraction * (shape.end_fraction - shape.start_fraction))};
+                  + (fraction * (shape.end_fraction - shape.start_fraction)),
+  };
 }
 
 namespace {

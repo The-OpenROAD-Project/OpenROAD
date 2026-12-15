@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "fsv/Geometry.h"
@@ -43,13 +44,12 @@ std::vector<Layer> layersBeside(const fsv::Stack& stack,
       others.push_back(other);
     }
   }
-  std::stable_sort(
-      others.begin(), others.end(), [&](const Layer a, const Layer b) {
-        const fsv::Stack::Conductor& conductor_a = stack.conductor(a);
-        const fsv::Stack::Conductor& conductor_b = stack.conductor(b);
-        return below ? conductor_a.top > conductor_b.top
-                     : conductor_a.bottom < conductor_b.bottom;
-      });
+  std::ranges::stable_sort(others, [&](const Layer a, const Layer b) {
+    const fsv::Stack::Conductor& conductor_a = stack.conductor(a);
+    const fsv::Stack::Conductor& conductor_b = stack.conductor(b);
+    return below ? conductor_a.top > conductor_b.top
+                 : conductor_a.bottom < conductor_b.bottom;
+  });
   return others;
 }
 
@@ -104,8 +104,9 @@ void PatternBuilder::add(const Layer layer,
                          const double y_hi)
 {
   const fsv::Stack::ZExtent z_extent = layerExtent(stack_, layer);
-  geometry_.addBox(net,
-                   {{x_lo, y_lo, z_extent.bottom}, {x_hi, y_hi, z_extent.top}});
+  geometry_.addBox(
+      net,
+      {.lo = {x_lo, y_lo, z_extent.bottom}, .hi = {x_hi, y_hi, z_extent.top}});
 }
 
 NetIndex SectionBuilder::net(const std::string_view name)
@@ -119,7 +120,8 @@ void SectionBuilder::add(const Layer layer,
                          const double x_hi)
 {
   const fsv::Stack::ZExtent z_extent = layerExtent(stack_, layer);
-  geometry_.addRect(net, {{x_lo, z_extent.bottom}, {x_hi, z_extent.top}});
+  geometry_.addRect(
+      net, {.lo = {x_lo, z_extent.bottom}, .hi = {x_hi, z_extent.top}});
 }
 
 LateralPattern::Section LateralPattern::build(const fsv::Stack& stack) const

@@ -4,10 +4,8 @@
 #include "Extractor.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstddef>
-#include <cstdint>
 #include <map>
 #include <ranges>
 #include <set>

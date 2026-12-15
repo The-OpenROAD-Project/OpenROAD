@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <set>
 #include <string>
 #include <vector>
@@ -42,14 +43,17 @@ CoverMap::CoverMap(const fsv::Stack& stack,
       if (!stack.isConductor(cover)) {
         continue;  // a context the stack cannot place
       }
-      side.push_back({name,
-                      distance(cover),
-                      model.crossing({wire.name, name, ""}) != nullptr});
+      side.push_back({
+          .name = name,
+          .distance = distance(cover),
+          .crossing
+          = model.crossing({.layer = wire.name, .cover = name, .opposite = ""})
+            != nullptr,
+      });
     }
-    std::sort(
-        side.begin(), side.end(), [](const Tabulated& a, const Tabulated& b) {
-          return a.distance < b.distance;
-        });
+    std::ranges::sort(side, [](const Tabulated& a, const Tabulated& b) {
+      return a.distance < b.distance;
+    });
   }
 }
 
@@ -73,24 +77,24 @@ const std::vector<CoverMap::Tabulated>* CoverMap::side(const Layer cover,
 std::vector<CoverMap::Part> CoverMap::resolve(const Layer cover) const
 {
   if (!cover.valid()) {
-    return {{"", 1}};
+    return {{.key = "", .weight = 1}};
   }
   double cover_distance = 0;
   const std::vector<Tabulated>* tabulated = side(cover, cover_distance);
   if (tabulated == nullptr || tabulated->empty()) {
-    return {{"", 1}};
+    return {{.key = "", .weight = 1}};
   }
   const std::string& name = stack_.name(cover);
   for (const Tabulated& entry : *tabulated) {
     if (entry.name == name) {
-      return {{name, 1}};
+      return {{.key = name, .weight = 1}};
     }
   }
   if (cover_distance <= tabulated->front().distance) {
-    return {{tabulated->front().name, 1}};
+    return {{.key = tabulated->front().name, .weight = 1}};
   }
   if (cover_distance >= tabulated->back().distance) {
-    return {{tabulated->back().name, 1}};
+    return {{.key = tabulated->back().name, .weight = 1}};
   }
   for (size_t i = 0; i + 1 < tabulated->size(); i++) {
     const Tabulated& nearer = (*tabulated)[i];
@@ -102,10 +106,13 @@ std::vector<CoverMap::Part> CoverMap::resolve(const Layer cover) const
                              ? (logCoverDistance(cover_distance) - log_nearer)
                                    / (log_farther - log_nearer)
                              : 0;
-      return {{nearer.name, 1 - mix}, {farther.name, mix}};
+      return {
+          {.key = nearer.name, .weight = 1 - mix},
+          {.key = farther.name, .weight = mix},
+      };
     }
   }
-  return {{tabulated->back().name, 1}};
+  return {{.key = tabulated->back().name, .weight = 1}};
 }
 
 std::string CoverMap::crossingCover(const Layer cover) const

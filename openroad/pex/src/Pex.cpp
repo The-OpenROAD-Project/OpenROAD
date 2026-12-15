@@ -3,9 +3,7 @@
 
 #include "pex/Pex.h"
 
-#include <algorithm>
 #include <chrono>
-#include <cmath>
 #include <exception>
 #include <filesystem>
 #include <fstream>
