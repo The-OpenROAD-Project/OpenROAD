@@ -70,7 +70,7 @@ enum class RaySide
 {
   lower,
   upper,
-  both
+  both,
 };
 
 // Returns where a ray from point toward edge, on side of it, leaves the union
