@@ -136,12 +136,13 @@ PixelPt LegalSiteFinder::diamondSearch(const Node* cell,
   struct RowFrontier
   {
     int dist;
-    int y_tie;
+    int y_tie_breaker;
     GridY ry;
     GridX dx;
     bool operator>(const RowFrontier& other) const
     {
-      return std::tie(dist, y_tie) > std::tie(other.dist, other.y_tie);
+      return std::tie(dist, y_tie_breaker)
+             > std::tie(other.dist, other.y_tie_breaker);
     }
   };
   std::priority_queue<RowFrontier,
@@ -150,11 +151,14 @@ PixelPt LegalSiteFinder::diamondSearch(const Node* cell,
       frontier;
 
   auto push_row = [&](const GridY ry) {
-    const int dy = (ry - y).v;
-    const int y_tie = (std::abs(dy) * 2) + (dy > 0 ? 1 : 0);
+    const int dy = (ry - y_start).v;
+    // Map dy to a total order (smaller |dy| first, -dy before +dy):
+    // dy:            0    -1    +1    -2    +2    -3    +3
+    // y_tie_breaker: 0  <  2  <  3  <  4  <  5  <  6  <  7
+    const int y_tie_breaker = (std::abs(dy) * 2) + (dy > 0 ? 1 : 0);
     frontier.push({
         .dist = calcDist(origin, {x_start, ry}),
-        .y_tie = y_tie,
+        .y_tie_breaker = y_tie_breaker,
         .ry = ry,
         .dx = GridX{0},
     });
