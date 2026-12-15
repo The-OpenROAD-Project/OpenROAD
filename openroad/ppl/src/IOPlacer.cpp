@@ -3199,7 +3199,11 @@ void IOPlacer::addPlacePinBoundaryBlocking(odb::dbTechLayer* layer,
 {
   blocking_observer_->observe(getBlock());
   const int layer_level = layer->getRoutingLevel();
-  const BoundaryBlockingKey key{layer_level, width, height};
+  const BoundaryBlockingKey key{
+      .layer = layer_level,
+      .pin_width = width,
+      .pin_height = height,
+  };
   const auto cached = place_pin_blocking_cache_.find(key);
   if (cached == place_pin_blocking_cache_.end()) {
     debugPrint(logger_,
