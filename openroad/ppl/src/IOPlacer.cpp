@@ -48,6 +48,15 @@ class IOPlacer::BoundaryBlockingObserver : public odb::dbBlockCallBackObj
  public:
   explicit BoundaryBlockingObserver(IOPlacer* placer) : placer_(placer) {}
 
+  void observe(odb::dbBlock* block)
+  {
+    if (!hasOwner() || block_ != block) {
+      invalidate();
+      addOwner(block);
+      block_ = block;
+    }
+  }
+
   void inDbSWireAddSBox(odb::dbSBox*) override { invalidate(); }
   void inDbSWireRemoveSBox(odb::dbSBox*) override { invalidate(); }
   void inDbSWireDestroy(odb::dbSWire*) override { invalidate(); }
@@ -60,6 +69,7 @@ class IOPlacer::BoundaryBlockingObserver : public odb::dbBlockCallBackObj
   void invalidate() { placer_->place_pin_blocking_cache_.clear(); }
 
   IOPlacer* placer_;
+  odb::dbBlock* block_ = nullptr;
 };
 
 IOPlacer::IOPlacer(odb::dbDatabase* db, utl::Logger* logger)
@@ -3187,6 +3197,7 @@ void IOPlacer::addPlacePinBoundaryBlocking(odb::dbTechLayer* layer,
                                            const int width,
                                            const int height)
 {
+  blocking_observer_->observe(getBlock());
   const int layer_level = layer->getRoutingLevel();
   const BoundaryBlockingKey key{layer_level, width, height};
   const auto cached = place_pin_blocking_cache_.find(key);
@@ -3200,9 +3211,6 @@ void IOPlacer::addPlacePinBoundaryBlocking(odb::dbTechLayer* layer,
                layer->getName(),
                getBlock()->dbuToMicrons(width),
                getBlock()->dbuToMicrons(height));
-    if (!blocking_observer_->hasOwner()) {
-      blocking_observer_->addOwner(getBlock());
-    }
     const size_t num_intervals = excluded_intervals_.size();
     getBlockedRegionsFromDbObstructions();
     getBlockedRegionsFromPDN();

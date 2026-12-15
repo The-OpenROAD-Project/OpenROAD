@@ -109,6 +109,7 @@ COMPULSORY_TESTS = [
     "pdn_boundary_place_pin",
     "pdn_boundary_place_pin_cache",
     "pdn_boundary_place_pin_invalidate",
+    "pdn_boundary_place_pin_new_block",
     "pdn_boundary_place_pin_rules",
     "pdn_boundary_stripes",
     "pdn_boundary_stripes_length",
