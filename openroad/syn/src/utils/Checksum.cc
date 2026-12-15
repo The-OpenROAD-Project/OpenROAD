@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-#include "syn/lir/Checksum.h"
+#include "syn/utils/Checksum.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
 
-namespace syn::lir {
+namespace syn {
 
 uint64_t checksumBytes(uint64_t seed, std::string_view bytes)
 {
@@ -33,4 +33,4 @@ uint64_t checksumBytes(uint64_t seed, std::string_view bytes)
   return h;
 }
 
-}  // namespace syn::lir
+}  // namespace syn

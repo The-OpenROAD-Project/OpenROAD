@@ -32,9 +32,9 @@ double interpolate(const std::vector<double>& x,
   if (at >= x.back()) {
     return y.back();
   }
-  const size_t i = std::ranges::upper_bound(x, at) - x.begin();
-  const double t = (at - x[i - 1]) / (x[i] - x[i - 1]);
-  return ((1 - t) * y[i - 1]) + (t * y[i]);
+  const size_t upper = std::ranges::upper_bound(x, at) - x.begin();
+  const double mix = (at - x[upper - 1]) / (x[upper] - x[upper - 1]);
+  return ((1 - mix) * y[upper - 1]) + (mix * y[upper]);
 }
 
 // The value at the point nearest in x.
@@ -55,37 +55,40 @@ double nearest(const std::vector<double>& x,
 double temperatureFactor(const fsv::Stack::Crt& crt,
                          const fsv::Stack::CrtCurve& curve,
                          const double x,
-                         const double t0,
+                         const double reference_temperature,
                          const double temperature)
 {
   double crt1 = crt.crt1;
   double crt2 = crt.crt2;
   if (!curve.empty()) {
-    std::vector<double> c1;
-    std::vector<double> c2;
-    for (const fsv::Stack::Crt& c : curve.crt) {
-      c1.push_back(c.crt1);
-      c2.push_back(c.crt2);
+    std::vector<double> crt1_values;
+    std::vector<double> crt2_values;
+    for (const fsv::Stack::Crt& point_crt : curve.crt) {
+      crt1_values.push_back(point_crt.crt1);
+      crt2_values.push_back(point_crt.crt2);
     }
-    crt1 = interpolate(curve.x, c1, x);
-    crt2 = interpolate(curve.x, c2, x);
+    crt1 = interpolate(curve.x, crt1_values, x);
+    crt2 = interpolate(curve.x, crt2_values, x);
   }
-  const double dt = temperature - t0;
-  return 1 + (crt1 * dt) + (crt2 * dt * dt);
+  const double temperature_delta = temperature - reference_temperature;
+  return 1 + (crt1 * temperature_delta)
+         + (crt2 * temperature_delta * temperature_delta);
 }
 
 // Why a conductor's resistance cannot be computed yet, or "".
-std::string_view unsupported(const fsv::Stack::Conductor& c)
+std::string_view unsupported(const fsv::Stack::Conductor& conductor)
 {
-  if (!c.rpsq_vs_width_spacing.empty() || !c.rho_vs_width_spacing.empty()) {
+  if (!conductor.rpsq_vs_width_spacing.empty()
+      || !conductor.rho_vs_width_spacing.empty()) {
     return "resistance against width and spacing";
   }
-  for (const fsv::Stack::EtchTable& e : c.etch_tables) {
-    if (e.affects != fsv::Stack::EtchTable::Affects::kCapacitance) {
+  for (const fsv::Stack::EtchTable& etch_table : conductor.etch_tables) {
+    if (etch_table.affects != fsv::Stack::EtchTable::Affects::kCapacitance) {
       return "an etch table for resistance";
     }
   }
-  if (c.rpsq <= 0 && c.rpsq_vs_width.empty() && c.rho <= 0) {
+  if (conductor.rpsq <= 0 && conductor.rpsq_vs_width.empty()
+      && conductor.rho <= 0) {
     return "no resistance";
   }
   return "";
@@ -100,17 +103,17 @@ Resistance::Resistance(const fsv::Stack& stack, odb::dbTech* tech)
 {
   for (odb::dbTechLayer* layer : tech->getLayers()) {
     if (layer->getType() == odb::dbTechLayerType::ROUTING) {
-      const fsv::Stack::Layer c = stack.layer(layer->getName());
-      if (!stack.isConductor(c)) {
+      const fsv::Stack::Layer stack_layer = stack.layer(layer->getName());
+      if (!stack.isConductor(stack_layer)) {
         unusable_[layer] = "the stack has no conductor for it";
         continue;
       }
-      const std::string_view why = unsupported(stack.conductor(c));
+      const std::string_view why = unsupported(stack.conductor(stack_layer));
       if (!why.empty()) {
         unusable_[layer] = "unsupported resistance data: " + std::string(why);
         continue;
       }
-      conductors_[layer] = c;
+      conductors_[layer] = stack_layer;
     } else if (layer->getType() == odb::dbTechLayerType::CUT) {
       odb::dbTechLayer* lower = layer->getLowerLayer();
       odb::dbTechLayer* upper = layer->getUpperLayer();
@@ -119,10 +122,10 @@ Resistance::Resistance(const fsv::Stack& stack, odb::dbTech* tech)
       }
       const fsv::Stack::Layer below = stack.layer(lower->getName());
       const fsv::Stack::Layer above = stack.layer(upper->getName());
-      for (const fsv::Stack::Layer v : stack.viaLayers()) {
-        const fsv::Stack::Via& via = stack.via(v);
+      for (const fsv::Stack::Layer via_layer : stack.viaLayers()) {
+        const fsv::Stack::Via& via = stack.via(via_layer);
         if (via.lower == below && via.upper == above) {
-          vias_[layer] = v;
+          vias_[layer] = via_layer;
           break;
         }
       }
@@ -148,21 +151,28 @@ double Resistance::wire(odb::dbTechLayer* layer,
                         const int width,
                         const int length) const
 {
-  const fsv::Stack::Conductor& c = conductor(layer);
-  const double silicon = (width / dbu_ * scale_) - (2 * c.resistive_etch);
+  const fsv::Stack::Conductor& stack_conductor = conductor(layer);
+  const double silicon
+      = (width / dbu_ * scale_) - (2 * stack_conductor.resistive_etch);
   if (silicon <= 0) {
     throw std::invalid_argument("a wire on " + layer->getName()
                                 + " has no width left after its etch");
   }
-  double sheet = c.rpsq;
-  if (!c.rpsq_vs_width.empty()) {
-    sheet = interpolate(c.rpsq_vs_width.x, c.rpsq_vs_width.y, silicon);
+  double sheet = stack_conductor.rpsq;
+  if (!stack_conductor.rpsq_vs_width.empty()) {
+    sheet = interpolate(stack_conductor.rpsq_vs_width.x,
+                        stack_conductor.rpsq_vs_width.y,
+                        silicon);
   } else if (sheet <= 0) {
-    sheet = c.rho / (c.top - c.bottom);
+    sheet
+        = stack_conductor.rho / (stack_conductor.top - stack_conductor.bottom);
   }
   return sheet * (length / dbu_ * scale_) / silicon
-         * temperatureFactor(
-             c.crt, c.crt_vs_width, silicon, c.t0, stack_.globalTemperature());
+         * temperatureFactor(stack_conductor.crt,
+                             stack_conductor.crt_vs_width,
+                             silicon,
+                             stack_conductor.t0,
+                             stack_.globalTemperature());
 }
 
 double Resistance::cut(odb::dbTechLayer* layer, const odb::Rect& cut) const
@@ -172,29 +182,35 @@ double Resistance::cut(odb::dbTechLayer* layer, const odb::Rect& cut) const
     throw std::invalid_argument("the stack has no via for cut layer "
                                 + layer->getName());
   }
-  const fsv::Stack::Via& v = stack_.via(it->second);
+  const fsv::Stack::Via& stack_via = stack_.via(it->second);
   const double area = (cut.dx() / dbu_ * scale_) * (cut.dy() / dbu_ * scale_);
   if (area <= 0) {
     throw std::invalid_argument("a cut on " + layer->getName()
                                 + " has no area");
   }
-  double r = 0;
-  if (!v.rpv_vs_area.empty()) {
-    r = v.interpolate_rpv_vs_area
-            ? interpolate(v.rpv_vs_area.x, v.rpv_vs_area.y, area)
-            : nearest(v.rpv_vs_area.x, v.rpv_vs_area.y, area);
-  } else if (v.rpv > 0) {
-    r = v.area > 0 ? v.rpv * v.area / area : v.rpv;
-  } else if (v.rho > 0) {
-    const fsv::Stack::ZExtent z = stack_.zExtent(it->second);
-    r = v.rho * (z.top - z.bottom) / area;
+  double resistance = 0;
+  if (!stack_via.rpv_vs_area.empty()) {
+    resistance
+        = stack_via.interpolate_rpv_vs_area
+              ? interpolate(
+                    stack_via.rpv_vs_area.x, stack_via.rpv_vs_area.y, area)
+              : nearest(stack_via.rpv_vs_area.x, stack_via.rpv_vs_area.y, area);
+  } else if (stack_via.rpv > 0) {
+    resistance = stack_via.area > 0 ? stack_via.rpv * stack_via.area / area
+                                    : stack_via.rpv;
+  } else if (stack_via.rho > 0) {
+    const fsv::Stack::ZExtent z_extent = stack_.zExtent(it->second);
+    resistance = stack_via.rho * (z_extent.top - z_extent.bottom) / area;
   } else {
     throw std::invalid_argument("the stack gives no resistance for via "
-                                + v.name);
+                                + stack_via.name);
   }
-  return r
-         * temperatureFactor(
-             v.crt, v.crt_vs_area, area, v.t0, stack_.globalTemperature());
+  return resistance
+         * temperatureFactor(stack_via.crt,
+                             stack_via.crt_vs_area,
+                             area,
+                             stack_via.t0,
+                             stack_.globalTemperature());
 }
 
 double Resistance::via(const odb::dbShape& via) const

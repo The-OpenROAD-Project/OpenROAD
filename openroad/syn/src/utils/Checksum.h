@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-// Deterministic 64-bit checksums for L-IR objects, modules and designs.
-// Unlike absl::Hash they use no random seed, so results are reproducible.
+// Deterministic 64-bit checksums for syn data structures. Unlike absl::Hash
+// they use no random seed, so results are reproducible.
 //
 // checksumCombine() is order-dependent. Do not fold the numeric value of an
 // unordered pool id (NameId, ConstId, ...); fold the checksum of the entry
@@ -13,7 +13,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace syn::lir {
+namespace syn {
 
 inline constexpr uint64_t kChecksumSeed = 0x9e3779b97f4a7c15ULL;
 
@@ -40,4 +40,4 @@ constexpr uint64_t checksumCombine(uint64_t seed, uint64_t value)
 // 8-byte chunks) into `seed`.
 uint64_t checksumBytes(uint64_t seed, std::string_view bytes);
 
-}  // namespace syn::lir
+}  // namespace syn

@@ -38,8 +38,7 @@ class ConstPool;
 // initializers (ObjRecord stays trivial): value-initialize with ObjFlags{}.
 struct ObjFlags
 {
-  bool is_signed : 1;  // the operation is signed (only if hasSignedFlag(op))
-  bool dead : 1;       // removed; reclaimed by compact()
+  bool dead : 1;  // removed; reclaimed by compact()
   // A kConst of at most kMaxInlineConstWidth bits, stored in the record:
   // `bits` in `data`, `x_mask` in `fanin_begin`. Small kConsts are always
   // inline.
@@ -51,7 +50,8 @@ struct ObjFlags
   // objects keep it until Editor::compact().
   bool has_loc : 1;
   // Reserved for persistent flags. False.
-  bool reserved : 1;
+  bool reserved0 : 1;
+  bool reserved1 : 1;
   // Scratch marks; prefer a pass-local vector. Only a pass that holds the
   // Editor exclusively may use them, and it must clear them before
   // returning. Not thread-safe.
@@ -205,7 +205,7 @@ class Module
   bool isValid(ObjId id) const { return id.value() < objs_.size(); }
   bool isDead(ObjId id) const { return record(id).flags.dead; }
 
-  // Op, width, flags and signedness.
+  // Op, width and flags.
   const ObjRecord& record(ObjId id) const;
   Op op(ObjId id) const { return record(id).op; }
   int width(ObjId id) const { return record(id).width; }
@@ -213,8 +213,6 @@ class Module
   // checks and copies. ObjIndex wide; only a state input's link to its
   // output (an ObjId) can exceed 32 bits.
   ObjIndex data(ObjId id) const { return record(id).data; }
-  bool isSigned(ObjId id) const { return record(id).flags.is_signed; }
-  Signedness signedness(ObjId id) const;
   bool isInlineConst(ObjId id) const { return record(id).flags.inline_const; }
 
   // Fanins.
@@ -343,9 +341,8 @@ class Module
 
   Module(const Module&) = default;
 
-  // Appends a record and its fanins. Clears flags.is_signed if `op` cannot
-  // carry it. A state output takes no fanins and starts unlinked. Returns
-  // an invalid id if the module or its fanin arena is full.
+  // Appends a record and its fanins. A state output takes no fanins and starts
+  // unlinked. Returns an invalid id if the module or its fanin arena is full.
   ObjId appendObject(Op op,
                      int width,
                      std::span<const ObjId> fanins,
@@ -415,11 +412,6 @@ inline const ObjRecord& Module::record(ObjId id) const
 {
   assert(isValid(id));
   return objs_[id.value()];
-}
-
-inline Signedness Module::signedness(ObjId id) const
-{
-  return isSigned(id) ? Signedness::kSigned : Signedness::kUnsigned;
 }
 
 inline int Module::faninCount(ObjId id) const
