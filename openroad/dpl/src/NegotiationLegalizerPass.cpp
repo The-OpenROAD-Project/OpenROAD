@@ -1154,10 +1154,12 @@ void NegotiationLegalizer::sortByNegotiationOrder(
     schedule(static)
   for (int i = 0; i < n; ++i) {
     const int idx = indices[i];
-    keys[i] = {.overuse = cellOveruse(idx),
-               .height = cells_[idx].height,
-               .width = cells_[idx].width,
-               .idx = idx};
+    keys[i] = {
+        .overuse = cellOveruse(idx),
+        .height = cells_[idx].height,
+        .width = cells_[idx].width,
+        .idx = idx,
+    };
   }
 
   std::ranges::sort(keys, [](const SortKey& a, const SortKey& b) {
