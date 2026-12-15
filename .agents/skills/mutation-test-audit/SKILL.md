@@ -51,11 +51,25 @@ Why these flags:
 
 If any test fails or times out, inspect the tail of its
 `bazel-testlogs/.../test.log`:
-- **Warmup timeout (~30s):** The `-O0` instrumented test binary took >30s for
-  a single run. Re-run just that target with `--test_env=MULL_TIMEOUT=60000`.
-- **Bazel 300s test timeout with moderate mutant count (e.g., <600 mutants):**
-  Re-run that target alone with `--test_timeout=900` (builds are already
-  cached, so it starts immediately).
+- **`Original test failed (warmup run)` or `(baseline run)` with
+  `status: Timedout`:** the `-O0` instrumented binary took longer than
+  `MULL_TIMEOUT` (30 s) to run all its cases once, so Mull reports no mutants
+  for it. Mull runs the whole binary per mutant, so rerun those targets with
+  `--config=mull-shard`, which puts each GoogleTest case in its own Bazel shard
+  with its own warmup, coverage, and mutants:
+  ```bash
+  bazelisk test --config=mull-report --config=mull-shard \
+    --test_output=errors --keep_going --nocache_test_results \
+    <the timed-out targets>
+  ```
+  A shard costs about (case time x mutants the case reaches / 4 workers), so a
+  multi-second integration case reaching thousands of mutants takes hours.
+  Before launching, run the binary once with
+  `bazelisk run --config=mull //openroad/MODULE/test:<target>` to read its
+  per-case times, and leave a case that alone exceeds 30 s out with
+  `--test_filter=-<pattern>` (or raise `--test_env=MULL_TIMEOUT=...` for it).
+- **Bazel test timeout:** rerun that target alone with a larger
+  `--test_timeout` (builds are already cached, so it starts immediately).
 - **Full-chip integration `cc_test` with thousands of mutants:** Do not burn
   hours running all mutants. Instead, read the test's `.cpp` source directly
   to note which high-level invariants it already checks so you avoid
@@ -76,15 +90,31 @@ from collections import defaultdict
 module = "MODULE"  # replace with target module name
 base = f"bazel-testlogs/openroad/{module}"
 
+# Reports live in <test>/test.outputs/ or, under --config=mull-shard, in
+# <test>/shard_K_of_N/test.outputs/. Bazel keeps directories from earlier runs
+# with another shard count, so use only each test's newest layout.
+runs = defaultdict(lambda: defaultdict(list))  # test dir -> layout -> reports
+for jpath in glob.glob(f"{base}/**/test.outputs/*.json", recursive=True):
+    test_dir = os.path.dirname(os.path.dirname(jpath))
+    layout = "unsharded"
+    if os.path.basename(test_dir).startswith("shard_"):
+        layout = os.path.basename(test_dir).split("_of_")[1]
+        test_dir = os.path.dirname(test_dir)
+    runs[test_dir][layout].append(jpath)
+reports = []
+for test_dir, layouts in runs.items():
+    newest = max(layouts.values(), key=lambda js: max(map(os.path.getmtime, js)))
+    reports += [(os.path.basename(test_dir), j) for j in newest]
+
 mutants = {}
-for jpath in sorted(glob.glob(f"{base}/**/test.outputs/*.json", recursive=True),
-                    key=os.path.getmtime):
-    test_name = os.path.basename(os.path.dirname(os.path.dirname(jpath)))
+sources = defaultdict(set)  # file -> source versions seen across reports
+for test_name, jpath in reports:
     with open(jpath) as f:
         data = json.load(f)
     for fpath, fdata in data.get("files", {}).items():
         rel = fpath.split("/openroad/", 1)[-1]
         rel = "openroad/" + rel if not rel.startswith("openroad/") else rel
+        sources[rel].add(fdata.get("source", ""))
         src = fdata.get("source", "").splitlines()
         for m in fdata.get("mutants", []):
             st = m["status"]
@@ -101,6 +131,10 @@ for jpath in sorted(glob.glob(f"{base}/**/test.outputs/*.json", recursive=True),
             })
             (entry["killed_by"] if st in ("Killed", "Timeout") else entry["survived_in"]).add(test_name)
 
+# Mutant ids include line numbers, so reports from different commits don't merge.
+for rel, versions in sorted(sources.items()):
+    if len(versions) > 1:
+        print(f"WARNING: {rel} differs across reports; rerun every test on one commit")
 by_file = defaultdict(lambda: [0, 0])
 survivors = defaultdict(list)
 for info in mutants.values():
