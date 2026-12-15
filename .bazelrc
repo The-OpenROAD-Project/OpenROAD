@@ -402,4 +402,16 @@ test:mull-diff --nocache_test_results
 build:mull-report --config=mull
 test:mull-report --test_env=MULL_ALLOW_SURVIVING=1
 
+# Run each GoogleTest case of a binary in its own Bazel shard (one case per
+# shard up to 64 cases), so Mull's warmup timeout, coverage and mutants apply to
+# that case rather than to the whole binary. Add to --config=mull or mull-report:
+#   bazelisk test --config=mull-report --config=mull-shard //openroad/gpl/test:place_result_test
+# Name cc_test targets only (bazelisk query 'kind(cc_test, ...)'); Mull can't
+# run Tcl or Python tests, and each one would be forced into 64 failing shards.
+# A quarter of the host CPUs as test jobs times Mull's 4 default workers keeps
+# the load near the core count; a shard can run for hours.
+test:mull-shard --test_sharding_strategy=forced=64
+test:mull-shard --local_test_jobs=HOST_CPUS*.25
+test:mull-shard --test_timeout=14400
+
 try-import %workspace%/user.bazelrc

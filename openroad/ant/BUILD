@@ -42,7 +42,7 @@ cc_library(
         "@boost.container_hash",
         "@boost.graph",
         "@boost.polygon",
-        "@openmp",
+        "@openmp",  # buildcleaner: keep as we use pragma omp and -fopenmp
     ],
 )
 

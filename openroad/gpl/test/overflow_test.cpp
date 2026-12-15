@@ -10,6 +10,7 @@
 // per-bin excesses divided by the movable cell area.
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -185,7 +186,10 @@ class OverflowTest : public ::testing::Test
 // each, under the 0.7 x 25e6 = 17.5e6 capacity.
 TEST_F(OverflowTest, SpreadCellsDoNotOverflow)
 {
-  const std::vector<Cell> cells{{1000, 1000}, {11000, 11000}};
+  const std::vector<Cell> cells{
+      {.lx = 1000, .ly = 1000},
+      {.lx = 11000, .ly = 11000},
+  };
   ASSERT_EQ(expectedOverflow(cells), 0.0);
 
   const NesterovBase& nb = place(cells);
@@ -197,7 +201,7 @@ TEST_F(OverflowTest, SpreadCellsDoNotOverflow)
 // capacity per bin, 186e6 in total, over 256e6 of cell area.
 TEST_F(OverflowTest, StackedCellsOverflow)
 {
-  const std::vector<Cell> cells(4, Cell{1000, 1000});
+  const std::vector<Cell> cells(4, Cell{.lx = 1000, .ly = 1000});
   ASSERT_NEAR(expectedOverflow(cells), 186.0 / 256.0, kTolerance);
 
   const NesterovBase& nb = place(cells);
@@ -211,7 +215,7 @@ TEST_F(OverflowTest, StackedCellsOverflow)
 // over 64e6 of cell area.
 TEST_F(OverflowTest, PartialOverlapOverflowsOnlyFullBins)
 {
-  const std::vector<Cell> cells{{0, 0}};
+  const std::vector<Cell> cells{{.lx = 0, .ly = 0}};
   ASSERT_NEAR(expectedOverflow(cells), 7.5 / 64.0, kTolerance);
 
   const NesterovBase& nb = place(cells);
@@ -227,7 +231,10 @@ TEST_F(OverflowTest, PartialOverlapOverflowsOnlyFullBins)
 // so this one starts on a row boundary to keep its size.
 TEST_F(OverflowTest, FixedInstanceUsesCapacity)
 {
-  const std::vector<Cell> cells{{1000, 2000, /* fixed = */ true}, {1000, 2000}};
+  const std::vector<Cell> cells{
+      {.lx = 1000, .ly = 2000, .fixed = true},
+      {.lx = 1000, .ly = 2000},
+  };
   ASSERT_NEAR(expectedOverflow(cells), 38.8 / 64.0, kTolerance);
 
   const NesterovBase& nb = place(cells);

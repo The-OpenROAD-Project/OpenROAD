@@ -24,6 +24,7 @@
 #include "fsv/Geometry.h"
 #include "fsv/Stack.h"
 #include "odb/geom.h"
+#include "odb/isotropy.h"
 #include "pex/ExtractOptions.h"
 
 namespace pex {
@@ -163,9 +164,18 @@ class LayerTables
   const CrossingTable& crossingTable(int cover) const;
 
  private:
-  int pair(const int a, const int b) const
+  // A layer's name by its index; empty for -1.
+  std::string nameOf(int layer) const;
+  // Resolves each cover onto the tabulated ones, and finds the crossing and
+  // diagonal tables by cover and by the plane opposite.
+  void findCoverTables(const fsv::Stack& stack,
+                       const Model& model,
+                       const std::vector<fsv::Stack::Layer>& layers);
+
+  // The place of a pair of layers (-1: none) in the tables held by pair.
+  int pair(const int first, const int second) const
   {
-    return ((a + 1) * (count_ + 1)) + b + 1;
+    return ((first + 1) * (count_ + 1)) + second + 1;
   }
 
   std::vector<std::string> names_;
@@ -237,7 +247,7 @@ class Evaluator
   // gather() on the box's own layer, for its estimate along `axis`.
   void gatherOwnLayer(const std::vector<EvalBox>& boxes,
                       const EvalBox& box,
-                      int axis,
+                      odb::Orientation2D axis,
                       Surroundings& around,
                       std::vector<int>& out) const;
   // What the estimate of `box` reads around the low or high end along
@@ -246,14 +256,14 @@ class Evaluator
   void gatherNeighborEnd(const odb::Rect& neighbor,
                          bool at_lo,
                          const EvalBox& box,
-                         int axis,
+                         odb::Orientation2D axis,
                          bool high,
                          const odb::Rect& bound,
                          Surroundings& around,
                          std::vector<int>& out) const;
   // gather() on the other layers, for the box's estimate along `axis`.
   void gatherOtherLayers(const EvalBox& box,
-                         int axis,
+                         odb::Orientation2D axis,
                          Surroundings& around,
                          std::vector<int>& out) const;
 

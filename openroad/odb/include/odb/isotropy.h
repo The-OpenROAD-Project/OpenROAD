@@ -90,7 +90,10 @@ class Orientation2D
   Value value() const { return static_cast<Value>(value_); }  // for swig
 
   // [Horizontal -> Vertical] [Vertical -> Horizontal]
-  Orientation2D turn_90() const { return Value(value_ ^ 1); }
+  Orientation2D turn_90() const
+  {
+    return value_ == Horizontal ? Vertical : Horizontal;
+  }
 
   // [Horizontal: Low->West, High->East] [Vertical: Low->South, High->North]
   constexpr Direction2D getDirection(const Direction1D& dir) const;

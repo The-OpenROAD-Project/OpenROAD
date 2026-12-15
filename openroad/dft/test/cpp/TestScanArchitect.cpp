@@ -310,7 +310,7 @@ TEST(TestScanReplace, SelectBestCandidateRankIndexIsOrderInvariant)
     }
     const size_t winner_idx = SelectBestCandidateRankIndex(permuted);
     EXPECT_EQ(permuted[winner_idx].name, "sky130_fd_sc_hd__sdfxtp_1");
-  } while (std::next_permutation(perm.begin(), perm.end()));
+  } while (std::ranges::next_permutation(perm).found);
 }
 
 class Sky130ScanReplaceTest : public tst::Fixture
@@ -388,7 +388,7 @@ TEST_F(Sky130ScanReplaceTest, SelectBestScanCellMatchesSky130Cells)
         = SelectBestScanCell(dfxtp_2, candidates_2);
     ASSERT_NE(best_for_2, nullptr);
     EXPECT_EQ(best_for_2->getScanCell(), sdfxtp_2);
-  } while (std::next_permutation(perm.begin(), perm.end()));
+  } while (std::ranges::next_permutation(perm).found);
 
   // Although `sdfrbp_1` has slightly closer raw |dR_Q| to `dfrtp_1`,
   // `sdfrtp_1` matches the `dfrtp` footprint and saves 10.7% area.
@@ -483,7 +483,7 @@ TEST_F(Asap7ScanReplaceTest, SelectBestScanCellMatchesAsap7QnOnlyCells)
         = SelectBestScanCell(dffhqn_x2_rvt, candidates_x2);
     ASSERT_NE(best_for_x2, nullptr);
     EXPECT_EQ(best_for_x2->getScanCell(), sdfh_x2_rvt);
-  } while (std::next_permutation(perm.begin(), perm.end()));
+  } while (std::ranges::next_permutation(perm).found);
 }
 
 }  // namespace

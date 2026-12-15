@@ -19,6 +19,7 @@
 #include "fsv/Stack.h"
 #include "gtest/gtest.h"
 #include "odb/geom.h"
+#include "odb/isotropy.h"
 
 namespace pex {
 namespace {
@@ -28,11 +29,11 @@ fsv::Stack::Conductor conductorAt(const char* name,
                                   const double bottom,
                                   const double top)
 {
-  fsv::Stack::Conductor c;
-  c.name = name;
-  c.bottom = bottom;
-  c.top = top;
-  return c;
+  fsv::Stack::Conductor conductor;
+  conductor.name = name;
+  conductor.bottom = bottom;
+  conductor.top = top;
+  return conductor;
 }
 
 // Two layers, m1 at [1, 2] and m2 at [3, 4], a via between them.
@@ -66,18 +67,19 @@ Model constantModel(const double one_sided = -1)
 {
   Model model;
   auto add = [&](const LateralKey& key, const double base) {
-    LateralTable& t = model.addLateral(key, LateralTable({0.1, 1}, {0.1, 1}));
-    const LateralCap c{
+    LateralTable& lateral_table
+        = model.addLateral(key, LateralTable({0.1, 1}, {0.1, 1}));
+    const LateralCap cap{
         .ground = base,
         .left = 1,
         .right = 2,
         .below = key.below.empty() ? 0.0 : 3.0,
         .above = key.above.empty() ? 0.0 : 4.0,
     };
-    for (int w = 0; w < 2; w++) {
-      for (int l = 0; l < 3; l++) {
-        for (int r = 0; r < 3; r++) {
-          t.set(w, l, r, c);
+    for (int width_index = 0; width_index < 2; width_index++) {
+      for (int left_index = 0; left_index < 3; left_index++) {
+        for (int right_index = 0; right_index < 3; right_index++) {
+          lateral_table.set(width_index, left_index, right_index, cap);
         }
       }
     }
@@ -87,34 +89,35 @@ Model constantModel(const double one_sided = -1)
     // adds 0.3 and takes all of it, at 0.6 0.1.
     const double below = key.below.empty() ? 0.0 : base / 50;
     const double above = key.above.empty() ? 0.0 : base / 40;
-    EndTable& e = model.addEnd(key, EndTable({0.1, 1}, {0.3}, {0.2, 0.6}));
-    for (int w = 0; w < 2; w++) {
-      for (int s = 0; s < 2; s++) {
-        for (int g = 0; g < 3; g++) {
-          const double lateral = s == 0 ? 0.6 : 0.0;
-          const double facing = std::array{0.3, 0.1, 0.0}[g];
-          e.set(w,
-                s,
-                g,
-                {
-                    .total = (base / 20) + (lateral * 2 / 3) + facing,
-                    .below = below,
-                    .above = above,
-                    .lateral = lateral,
-                    .facing = facing,
-                });
+    EndTable& end_table
+        = model.addEnd(key, EndTable({0.1, 1}, {0.3}, {0.2, 0.6}));
+    for (int width_index = 0; width_index < 2; width_index++) {
+      for (int spacing_index = 0; spacing_index < 2; spacing_index++) {
+        for (int gap_index = 0; gap_index < 3; gap_index++) {
+          const double lateral = spacing_index == 0 ? 0.6 : 0.0;
+          const double facing = std::array{0.3, 0.1, 0.0}[gap_index];
+          end_table.set(width_index,
+                        spacing_index,
+                        gap_index,
+                        {
+                            .total = (base / 20) + (lateral * 2 / 3) + facing,
+                            .below = below,
+                            .above = above,
+                            .lateral = lateral,
+                            .facing = facing,
+                        });
         }
       }
       if (one_sided >= 0) {
-        e.setSides(w,
-                   0,
-                   1,
-                   {
-                       .total = (base / 20) + (one_sided * 2 / 3),
-                       .below = below,
-                       .above = above,
-                       .left = one_sided,
-                   });
+        end_table.setSides(width_index,
+                           0,
+                           1,
+                           {
+                               .total = (base / 20) + (one_sided * 2 / 3),
+                               .below = below,
+                               .above = above,
+                               .left = one_sided,
+                           });
       }
     }
   };
@@ -122,18 +125,19 @@ Model constantModel(const double one_sided = -1)
   add({.layer = "m1", .below = "", .above = "m2"}, 20);
   add({.layer = "m2", .below = "", .above = ""}, 30);
   add({.layer = "m2", .below = "m1", .above = ""}, 40);
-  DiagonalTable& d
+  DiagonalTable& diagonal_table
       = model.addDiagonal({.layer = "m1", .other = "m2", .opposite = ""},
                           DiagonalTable({0.1, 1}, {0, 1}, {0.1, 1}, {0.1, 1}));
-  for (int w = 0; w < 2; w++) {
-    for (int g = 0; g < 2; g++) {
-      for (int s = 0; s < 3; s++) {
-        for (int f = 0; f < 3; f++) {
-          d.set(w,
-                g,
-                s,
-                f,
-                {.coupling = 7, .total_delta = 8, .lateral_delta = -1});
+  for (int width_index = 0; width_index < 2; width_index++) {
+    for (int gap_index = 0; gap_index < 2; gap_index++) {
+      for (int spacing_index = 0; spacing_index < 3; spacing_index++) {
+        for (int far_index = 0; far_index < 3; far_index++) {
+          diagonal_table.set(
+              width_index,
+              gap_index,
+              spacing_index,
+              far_index,
+              {.coupling = 7, .total_delta = 8, .lateral_delta = -1});
         }
       }
     }
@@ -151,37 +155,37 @@ TEST(Evaluator, PiecesEndsAndCovers)
 {
   const fsv::Stack stack = twoLayers();
   const Model model = constantModel();
-  fsv::Geometry g;
-  const int a = g.addNet("a");
-  const int b = g.addNet("b");
-  const int c = g.addNet("c");
-  // Wire a along x over [0, 10], width 0.2; b beside it over [2, 5] at a
-  // gap of 0.3; c crosses above over [7, 8].
-  g.addBox(a, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
-  g.addBox(b, {.lo = {2, 0.5, 1}, .hi = {5, 0.7, 2}});
-  g.addBox(c, {.lo = {7, -5, 3}, .hi = {8, 5, 4}});
-  const NetEstimate est = estimate(g, stack, model, a);
+  fsv::Geometry geometry;
+  const int target = geometry.addNet("a");
+  const int neighbor = geometry.addNet("b");
+  const int crossing = geometry.addNet("c");
+  // Wire `target` along x over [0, 10], width 0.2; `neighbor` beside it
+  // over [2, 5] at a gap of 0.3; `crossing` crosses above over [7, 8].
+  geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+  geometry.addBox(neighbor, {.lo = {2, 0.5, 1}, .hi = {5, 0.7, 2}});
+  geometry.addBox(crossing, {.lo = {7, -5, 3}, .hi = {8, 5, 4}});
+  const NetEstimate est = estimate(geometry, stack, model, target);
   EXPECT_EQ(est.wires, 1);
   EXPECT_EQ(est.ends, 2);
   EXPECT_EQ(est.vias, 0);
-  // Pieces: [0,1.85] [1.85,5.15] [5.15,7] [7,8] [8,10], b reaching 0.15
-  // past each of its ends.
+  // Pieces: [0,1.85] [1.85,5.15] [5.15,7] [7,8] [8,10], `neighbor`
+  // reaching 0.15 past each of its ends.
   EXPECT_EQ(est.pieces, 5);
-  // b is on a's right (larger y): coupling 2 per µm over 3 µm, and over
-  // the 0.15 µm past each end that make up the end's 0.3, less with a's
-  // own end near.
-  ASSERT_TRUE(est.couplings.contains(b));
-  EXPECT_NEAR(est.couplings.at(b),
+  // `neighbor` is on `target`'s right (larger y): coupling 2 per µm over
+  // 3 µm, and over the 0.15 µm past each end that make up the end's 0.3,
+  // less with `target`'s own end near.
+  ASSERT_TRUE(est.couplings.contains(neighbor));
+  EXPECT_NEAR(est.couplings.at(neighbor),
               2 * (3 + (0.15 * kept(0.15, 2)) + (0.15 * kept(0.15, 5))),
               1e-4);
-  // Under c, the covered piece couples 4 per µm to it; the pieces beside
-  // it take a share through the crossing table: over [5, 7] the distance
-  // to c runs 2 down to 0, so gap × share integrates 0.8 x 1 + the
-  // segment to 2: (0.8 + 1.2 x ...) — checked only for being positive and
-  // below the full coupling.
-  ASSERT_TRUE(est.couplings.contains(c));
-  EXPECT_GT(est.couplings.at(c), 4);
-  EXPECT_LT(est.couplings.at(c), 4 + 4 * 4);
+  // Under `crossing`, the covered piece couples 4 per µm to it; the
+  // pieces beside it take a share through the crossing table: over [5, 7]
+  // the distance to `crossing` runs 2 down to 0, so gap × share integrates
+  // 0.8 x 1 + the segment to 2: (0.8 + 1.2 x ...) — checked only for being
+  // positive and below the full coupling.
+  ASSERT_TRUE(est.couplings.contains(crossing));
+  EXPECT_GT(est.couplings.at(crossing), 4);
+  EXPECT_LT(est.couplings.at(crossing), 4 + 4 * 4);
   // The total counts every piece's table total plus the two ends.
   EXPECT_GT(est.total(), 10 * 10 + 1);
   EXPECT_GT(est.ground, 10 * 10 - 4 * 4);
@@ -193,19 +197,19 @@ TEST(Evaluator, CrossingPastTheEnd)
 {
   const fsv::Stack stack = twoLayers();
   const Model model = constantModel();
-  fsv::Geometry g;
-  const int a = g.addNet("a");
-  const int c = g.addNet("c");
-  const int d = g.addNet("d");
-  g.addBox(a, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
-  g.addBox(c, {.lo = {10.5, -5, 3}, .hi = {11, 5, 4}});
-  g.addBox(d, {.lo = {12, -5, 3}, .hi = {12.5, 5, 4}});
-  const NetEstimate est = estimate(g, stack, model, a);
+  fsv::Geometry geometry;
+  const int target = geometry.addNet("a");
+  const int near_crossing = geometry.addNet("c");
+  const int far_crossing = geometry.addNet("d");
+  geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+  geometry.addBox(near_crossing, {.lo = {10.5, -5, 3}, .hi = {11, 5, 4}});
+  geometry.addBox(far_crossing, {.lo = {12, -5, 3}, .hi = {12.5, 5, 4}});
+  const NetEstimate est = estimate(geometry, stack, model, target);
   EXPECT_EQ(est.pieces, 1);
-  ASSERT_TRUE(est.couplings.contains(c));
-  EXPECT_GT(est.couplings.at(c), 0);
-  EXPECT_LT(est.couplings.at(c), 4 * 3);
-  EXPECT_FALSE(est.couplings.contains(d));
+  ASSERT_TRUE(est.couplings.contains(near_crossing));
+  EXPECT_GT(est.couplings.at(near_crossing), 0);
+  EXPECT_LT(est.couplings.at(near_crossing), 4 * 3);
+  EXPECT_FALSE(est.couplings.contains(far_crossing));
 }
 
 // A cover starting within rounding of the wire's start leaves a zero-length
@@ -214,18 +218,18 @@ TEST(Evaluator, EndContextSurvivesAZeroLengthFirstPiece)
 {
   const fsv::Stack stack = twoLayers();
   const Model model = constantModel();
-  fsv::Geometry g;
-  const int a = g.addNet("a");
-  const int c = g.addNet("c");
-  g.addBox(a, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
-  g.addBox(c, {.lo = {1e-10, -5, 3}, .hi = {10, 5, 4}});
-  const NetEstimate est = estimate(g, stack, model, a);
+  fsv::Geometry geometry;
+  const int target = geometry.addNet("a");
+  const int cover = geometry.addNet("c");
+  geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+  geometry.addBox(cover, {.lo = {1e-10, -5, 3}, .hi = {10, 5, 4}});
+  const NetEstimate est = estimate(geometry, stack, model, target);
   EXPECT_EQ(est.pieces, 1);
   EXPECT_EQ(est.ends, 2);
   // Under m2 the base is 20 per µm, the plane takes 4, and each end adds
-  // 1 in that context; c reaches no further than the wire, so the ends'
-  // part to the plane stays ground.
-  EXPECT_NEAR(est.couplings.at(c), 40, 1e-6);
+  // 1 in that context; `cover` reaches no further than the wire, so the
+  // ends' part to the plane stays ground.
+  EXPECT_NEAR(est.couplings.at(cover), 40, 1e-6);
   EXPECT_NEAR(est.ground, 200 + 2 * 1.0, 1e-6);
 }
 
@@ -235,11 +239,12 @@ TEST(Evaluator, OwnCoverTakesNothing)
 {
   const fsv::Stack stack = twoLayers();
   const Model model = constantModel();
-  fsv::Geometry g;
-  const int a = g.addNet("a");
-  g.addBox(a, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
-  g.addBox(a, {.lo = {-1, -5, 3}, .hi = {11, 5, 4}});
-  const NetEstimate est = estimate(g, stack, model, a, {.diagonal_depth = 0});
+  fsv::Geometry geometry;
+  const int target = geometry.addNet("a");
+  geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+  geometry.addBox(target, {.lo = {-1, -5, 3}, .hi = {11, 5, 4}});
+  const NetEstimate est
+      = estimate(geometry, stack, model, target, {.diagonal_depth = 0});
   EXPECT_TRUE(est.couplings.empty());
   // m1 under m2: a ground of 20 per µm, its plane's 4 dropped, and per
   // end 1 less the plane's 0.5. m2, 10 wide, is not covered by the narrow
@@ -255,12 +260,13 @@ TEST(Evaluator, PinIsContext)
 {
   const fsv::Stack stack = twoLayers();
   const Model model = constantModel();
-  fsv::Geometry g;
-  const int a = g.addNet("a");
-  const int pins = g.addNet("a pins");
-  g.addBox(a, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
-  g.addBox(pins, {.lo = {9.5, -0.4, 1}, .hi = {10.5, 0.6, 2}});
-  const NetEstimate est = estimate(g, stack, model, a, {}, kEstimateDbu, pins);
+  fsv::Geometry geometry;
+  const int target = geometry.addNet("a");
+  const int pins = geometry.addNet("a pins");
+  geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+  geometry.addBox(pins, {.lo = {9.5, -0.4, 1}, .hi = {10.5, 0.6, 2}});
+  const NetEstimate est = estimate(
+      geometry, stack, model, target, EvaluatorOptions(), kEstimateDbu, pins);
   EXPECT_EQ(est.wires, 1);
   EXPECT_EQ(est.ends, 2);
   EXPECT_TRUE(est.couplings.empty());
@@ -274,11 +280,11 @@ TEST(Evaluator, BendCountsTheCornerOnce)
 {
   const fsv::Stack stack = twoLayers();
   const Model model = constantModel();
-  fsv::Geometry g;
-  const int a = g.addNet("a");
-  g.addBox(a, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
-  g.addBox(a, {.lo = {9.8, 0, 1}, .hi = {10, 5, 2}});
-  const NetEstimate est = estimate(g, stack, model, a);
+  fsv::Geometry geometry;
+  const int target = geometry.addNet("a");
+  geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+  geometry.addBox(target, {.lo = {9.8, 0, 1}, .hi = {10, 5, 2}});
+  const NetEstimate est = estimate(geometry, stack, model, target);
   EXPECT_EQ(est.pieces, 2);
   EXPECT_EQ(est.ends, 2);
   EXPECT_EQ(est.bends, 1);
@@ -293,24 +299,24 @@ TEST(Evaluator, JunctionCorners)
   const fsv::Stack stack = twoLayers();
   const Model plain = constantModel();
   Model model = plain;
-  EndTable& e = model.addEnd(
+  EndTable& end_table = model.addEnd(
       {.layer = "m1", .below = "", .above = ""},
       EndTable(*plain.end({.layer = "m1", .below = "", .above = ""})));
-  for (int w = 0; w < 2; w++) {
-    e.setCorners(w,
-                 {
-                     .inner = {.total = -0.3, .below = 0, .above = 0},
-                     .outer = {.total = 0.2, .below = 0, .above = 0},
-                 });
+  for (int width_index = 0; width_index < 2; width_index++) {
+    end_table.setCorners(width_index,
+                         {
+                             .inner = {.total = -0.3, .below = 0, .above = 0},
+                             .outer = {.total = 0.2, .below = 0, .above = 0},
+                         });
   }
   auto added = [&](const std::vector<fsv::Box>& boxes) {
-    fsv::Geometry g;
-    const int a = g.addNet("a");
-    for (const fsv::Box& b : boxes) {
-      g.addBox(a, b);
+    fsv::Geometry geometry;
+    const int target = geometry.addNet("a");
+    for (const fsv::Box& box : boxes) {
+      geometry.addBox(target, box);
     }
-    return estimate(g, stack, model, a).total()
-           - estimate(g, stack, plain, a).total();
+    return estimate(geometry, stack, model, target).total()
+           - estimate(geometry, stack, plain, target).total();
   };
   const fsv::Box wire{.lo = {0, 0, 1}, .hi = {10, 0.2, 2}};
   EXPECT_NEAR(added({wire, {{9.8, 0, 1}, {10, 5, 2}}}), -0.1, 1e-9);
@@ -327,29 +333,30 @@ TEST(Evaluator, FacingEnd)
   const fsv::Stack stack = twoLayers();
   const Model model = constantModel();
   for (const double overlap : {1.0, 0.5}) {
-    fsv::Geometry g;
-    const int a = g.addNet("a");
-    const int f = g.addNet("f");
-    g.addBox(a, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
-    g.addBox(f, {.lo = {10.2, 0.2 - (0.2 * overlap), 1}, .hi = {12, 0.2, 2}});
-    const NetEstimate est = estimate(g, stack, model, a);
+    fsv::Geometry geometry;
+    const int target = geometry.addNet("a");
+    const int facing = geometry.addNet("f");
+    geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+    geometry.addBox(
+        facing, {.lo = {10.2, 0.2 - (0.2 * overlap), 1}, .hi = {12, 0.2, 2}});
+    const NetEstimate est = estimate(geometry, stack, model, target);
     EXPECT_EQ(est.ends, 2);
     EXPECT_EQ(est.facing_ends, 1);
     // The free end adds 0.5 (m1 alone); the facing one blends 0.8 with
-    // the free 0.5 by the overlap, 0.3 of it to f.
+    // the free 0.5 by the overlap, 0.3 of it to `facing`.
     const double faced = (overlap * 0.8) + ((1 - overlap) * 0.5);
-    EXPECT_NEAR(est.couplings.at(f), overlap * 0.3, 1e-9);
+    EXPECT_NEAR(est.couplings.at(facing), overlap * 0.3, 1e-9);
     EXPECT_NEAR(est.ground, 100 + 0.5 + faced - (overlap * 0.3), 1e-9);
   }
   // Past the widest gap the end is free.
-  fsv::Geometry g;
-  const int a = g.addNet("a");
-  const int f = g.addNet("f");
-  g.addBox(a, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
-  g.addBox(f, {.lo = {10.7, 0, 1}, .hi = {12, 0.2, 2}});
-  const NetEstimate est = estimate(g, stack, model, a);
+  fsv::Geometry geometry;
+  const int target = geometry.addNet("a");
+  const int facing = geometry.addNet("f");
+  geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+  geometry.addBox(facing, {.lo = {10.7, 0, 1}, .hi = {12, 0.2, 2}});
+  const NetEstimate est = estimate(geometry, stack, model, target);
   EXPECT_EQ(est.facing_ends, 0);
-  EXPECT_FALSE(est.couplings.contains(f));
+  EXPECT_FALSE(est.couplings.contains(facing));
   EXPECT_NEAR(est.ground, 100 + 1, 1e-9);
 }
 
@@ -361,18 +368,20 @@ TEST(Evaluator, NeighborAtTheEnd)
   const fsv::Stack stack = twoLayers();
   const Model model = constantModel();
   for (const double past : {1.0, 0.15, 0.0}) {
-    fsv::Geometry g;
-    const int a = g.addNet("a");
-    const int b = g.addNet("b");
-    g.addBox(a, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
-    g.addBox(b, {.lo = {-past, 0.5, 1}, .hi = {10 + past, 0.7, 2}});
-    const NetEstimate est = estimate(g, stack, model, a, {.diagonal_depth = 0});
+    fsv::Geometry geometry;
+    const int target = geometry.addNet("a");
+    const int neighbor = geometry.addNet("b");
+    geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+    geometry.addBox(neighbor,
+                    {.lo = {-past, 0.5, 1}, .hi = {10 + past, 0.7, 2}});
+    const NetEstimate est
+        = estimate(geometry, stack, model, target, {.diagonal_depth = 0});
     // 2 per µm on the right, and per end half of the 0.6 the neighbors
     // take, of half of the 0.4 they add: all of it from a neighbor
     // running far past the end, none from one ending with the wire, and
     // the rest to ground.
     const double side = 0.3 * kept(0.15, past);
-    EXPECT_NEAR(est.couplings.at(b), 20 + (2 * side), 1e-9);
+    EXPECT_NEAR(est.couplings.at(neighbor), 20 + (2 * side), 1e-9);
     EXPECT_NEAR(est.ground, 100 + (2 * (0.5 + 0.2 - side)), 1e-9);
   }
 }
@@ -384,47 +393,52 @@ TEST(Evaluator, NeighborEndsBeside)
 {
   const fsv::Stack stack = twoLayers();
   const Model model = constantModel();
-  fsv::Geometry g;
-  const int a = g.addNet("a");
-  const int b = g.addNet("b");
-  g.addBox(a, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
-  g.addBox(b, {.lo = {4, 0.5, 1}, .hi = {6, 0.7, 2}});
+  fsv::Geometry geometry;
+  const int target = geometry.addNet("a");
+  const int neighbor = geometry.addNet("b");
+  geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+  geometry.addBox(neighbor, {.lo = {4, 0.5, 1}, .hi = {6, 0.7, 2}});
   const EvaluatorOptions options{.diagonal_depth = 0};
   // Per end, half of the 0.6 the neighbors at 0.3 take: 0.15 µm at 2 per
   // µm.
-  const NetEstimate from_a = estimate(g, stack, model, a, options);
-  EXPECT_EQ(from_a.ends, 2);
-  EXPECT_EQ(from_a.pieces, 3);
-  EXPECT_NEAR(from_a.couplings.at(b), (2 * 2) + (2 * 0.3), 1e-5);
+  const NetEstimate from_target
+      = estimate(geometry, stack, model, target, options);
+  EXPECT_EQ(from_target.ends, 2);
+  EXPECT_EQ(from_target.pieces, 3);
+  EXPECT_NEAR(from_target.couplings.at(neighbor), (2 * 2) + (2 * 0.3), 1e-5);
   // The pieces there take the table's ground with the neighbor, here the
   // same as without.
-  EXPECT_NEAR(from_a.ground, 100 + 1, 1e-9);
-  const NetEstimate from_b = estimate(g, stack, model, b, options);
-  EXPECT_NEAR(from_b.couplings.at(a), from_a.couplings.at(b), 1e-5);
-  // An end where the neighbor's net turns away is still an end.
-  fsv::Geometry bend = g;
-  bend.addBox(b, {.lo = {5.8, 0.5, 1}, .hi = {6, 3, 2}});
-  EXPECT_NEAR(estimate(bend, stack, model, a, options).couplings.at(b),
-              (2 * 2) + (2 * 0.3),
+  EXPECT_NEAR(from_target.ground, 100 + 1, 1e-9);
+  const NetEstimate from_neighbor
+      = estimate(geometry, stack, model, neighbor, options);
+  EXPECT_NEAR(from_neighbor.couplings.at(target),
+              from_target.couplings.at(neighbor),
               1e-5);
+  // An end where the neighbor's net turns away is still an end.
+  fsv::Geometry bend = geometry;
+  bend.addBox(neighbor, {.lo = {5.8, 0.5, 1}, .hi = {6, 3, 2}});
+  EXPECT_NEAR(
+      estimate(bend, stack, model, target, options).couplings.at(neighbor),
+      (2 * 2) + (2 * 0.3),
+      1e-5);
   // The net that turns couples the same from its side: its other wire is
-  // the longer and counts the corner, but not toward a.
-  const NetEstimate turned = estimate(bend, stack, model, b, options);
-  EXPECT_NEAR(turned.couplings.at(a), (2 * 2) + (2 * 0.3), 1e-5);
+  // the longer and counts the corner, but not toward `target`.
+  const NetEstimate turned = estimate(bend, stack, model, neighbor, options);
+  EXPECT_NEAR(turned.couplings.at(target), (2 * 2) + (2 * 0.3), 1e-5);
   // Past the corner the coupling comes out of the ground. The 0.2 µm of
-  // the corner beside a takes the table's ground with the neighbor, here
-  // the same as without, so its coupling adds to the total: 1.8 µm beside
-  // a at 10 and 2, the end at 4 with a on one side, the other wire's
-  // 2.5 µm and its end, and the corner's 0.2 µm at 2.
+  // the corner beside `target` takes the table's ground with the neighbor,
+  // here the same as without, so its coupling adds to the total: 1.8 µm
+  // beside `target` at 10 and 2, the end at 4 with `target` on one side,
+  // the other wire's 2.5 µm and its end, and the corner's 0.2 µm at 2.
   EXPECT_NEAR(turned.total(),
               (1.8 * 12) + (0.5 + 0.2) + (2.5 * 10) + 0.5 + (0.2 * 2),
               1e-5);
   // One where the net runs on is none: the end is where that stops.
-  fsv::Geometry longer = g;
-  longer.addBox(b, {.lo = {6, 0.5, 1}, .hi = {8, 0.7, 2}});
-  const NetEstimate joined = estimate(longer, stack, model, a, options);
+  fsv::Geometry longer = geometry;
+  longer.addBox(neighbor, {.lo = {6, 0.5, 1}, .hi = {8, 0.7, 2}});
+  const NetEstimate joined = estimate(longer, stack, model, target, options);
   EXPECT_EQ(joined.pieces, 4);
-  EXPECT_NEAR(joined.couplings.at(b), (2 * 4) + (2 * 0.3), 1e-3);
+  EXPECT_NEAR(joined.couplings.at(neighbor), (2 * 4) + (2 * 0.3), 1e-3);
 }
 
 // Ends near each other reach less far: two neighbors facing across a gap
@@ -434,26 +448,30 @@ TEST(Evaluator, NeighborEndsNearEachOther)
   const fsv::Stack stack = twoLayers();
   const Model model = constantModel();
   const EvaluatorOptions options{.diagonal_depth = 0};
-  fsv::Geometry g;
-  const int a = g.addNet("a");
-  const int b = g.addNet("b");
-  const int c = g.addNet("c");
-  g.addBox(a, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
-  g.addBox(b, {.lo = {1, 0.5, 1}, .hi = {4.9, 0.7, 2}});
-  g.addBox(c, {.lo = {5.1, 0.5, 1}, .hi = {9, 0.7, 2}});
-  const NetEstimate est = estimate(g, stack, model, a, options);
+  fsv::Geometry geometry;
+  const int target = geometry.addNet("a");
+  const int neighbor_lo = geometry.addNet("b");
+  const int neighbor_hi = geometry.addNet("c");
+  geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+  geometry.addBox(neighbor_lo, {.lo = {1, 0.5, 1}, .hi = {4.9, 0.7, 2}});
+  geometry.addBox(neighbor_hi, {.lo = {5.1, 0.5, 1}, .hi = {9, 0.7, 2}});
+  const NetEstimate est = estimate(geometry, stack, model, target, options);
   // Each over its 3.9 µm, past its outer end, and into the gap of 0.2.
   const double each
       = 2 * (3.9 + (0.15 * kept(0.15, 1)) + (0.15 * kept(0.15, 0.2)));
-  EXPECT_NEAR(est.couplings.at(b), each, 1e-4);
-  EXPECT_NEAR(est.couplings.at(c), each, 1e-4);
+  EXPECT_NEAR(est.couplings.at(neighbor_lo), each, 1e-4);
+  EXPECT_NEAR(est.couplings.at(neighbor_hi), each, 1e-4);
   EXPECT_LT(0.15 * kept(0.15, 0.2), 0.1);
   // Each sees the same from its side: the other, facing its end, leaves
   // the wire as much of the end's part.
-  EXPECT_NEAR(
-      estimate(g, stack, model, b, options).couplings.at(a), each, 1e-4);
-  EXPECT_NEAR(
-      estimate(g, stack, model, c, options).couplings.at(a), each, 1e-4);
+  EXPECT_NEAR(estimate(geometry, stack, model, neighbor_lo, options)
+                  .couplings.at(target),
+              each,
+              1e-4);
+  EXPECT_NEAR(estimate(geometry, stack, model, neighbor_hi, options)
+                  .couplings.at(target),
+              each,
+              1e-4);
   // The same when the two are boxes of one net that do not touch.
   fsv::Geometry one;
   const int wire = one.addNet("a");
@@ -466,19 +484,21 @@ TEST(Evaluator, NeighborEndsNearEachOther)
               1e-4);
   // A short wire between many short neighbors keeps its ground.
   fsv::Geometry pads;
-  const int w = pads.addNet("w");
-  const int n = pads.addNet("n");
-  pads.addBox(w, {.lo = {0, 0, 1}, .hi = {0.1, 0.05, 2}});
+  const int short_wire = pads.addNet("w");
+  const int short_neighbors = pads.addNet("n");
+  pads.addBox(short_wire, {.lo = {0, 0, 1}, .hi = {0.1, 0.05, 2}});
   for (const double x : {0.01, 0.04, 0.07}) {
-    pads.addBox(n, {.lo = {x, 0.35, 1}, .hi = {x + 0.02, 0.36, 2}});
-    pads.addBox(n, {.lo = {x, -0.31, 1}, .hi = {x + 0.02, -0.3, 2}});
+    pads.addBox(short_neighbors,
+                {.lo = {x, 0.35, 1}, .hi = {x + 0.02, 0.36, 2}});
+    pads.addBox(short_neighbors,
+                {.lo = {x, -0.31, 1}, .hi = {x + 0.02, -0.3, 2}});
   }
-  const NetEstimate small = estimate(pads, stack, model, w, options);
+  const NetEstimate small = estimate(pads, stack, model, short_wire, options);
   // 10 per µm over 0.1 µm and 0.5 per end.
   EXPECT_NEAR(small.ground, 2, 1e-9);
-  EXPECT_GT(small.couplings.at(n), 0);
+  EXPECT_GT(small.couplings.at(short_neighbors), 0);
   // No more than a neighbor on each side all along: 3 per µm.
-  EXPECT_LE(small.couplings.at(n), 0.3 + 1e-9);
+  EXPECT_LE(small.couplings.at(short_neighbors), 0.3 + 1e-9);
 }
 
 // A crossing between the wire and a farther plane keeps its coupling: the
@@ -493,15 +513,16 @@ TEST(Evaluator, NeighborEndsBesideAnother)
   const Model model = constantModel(0.5);
   const EvaluatorOptions options{.diagonal_depth = 0};
   auto pattern = [](const bool behind, const bool own) {
-    fsv::Geometry g;
-    const int a = g.addNet("a");
-    const int b = g.addNet("b");
-    g.addBox(a, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
-    g.addBox(b, {.lo = {2, 0.5, 1}, .hi = {6, 0.7, 2}});
+    fsv::Geometry geometry;
+    const int target = geometry.addNet("a");
+    const int neighbor = geometry.addNet("b");
+    geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+    geometry.addBox(neighbor, {.lo = {2, 0.5, 1}, .hi = {6, 0.7, 2}});
     if (behind) {
-      g.addBox(own ? a : g.addNet("c"), {.lo = {0, 1, 1}, .hi = {10, 1.2, 2}});
+      geometry.addBox(own ? target : geometry.addNet("c"),
+                      {.lo = {0, 1, 1}, .hi = {10, 1.2, 2}});
     }
-    return g;
+    return geometry;
   };
   // The one neighbor of a wire takes 2 per µm.
   auto beside = [](const double length) {
@@ -515,8 +536,8 @@ TEST(Evaluator, NeighborEndsBesideAnother)
       estimate(pattern(true, false), stack, model, 0, options).couplings.at(1),
       beside(0.15),
       1e-4);
-  // The net's other wire behind b does the same, and sees the first
-  // behind b in turn.
+  // The net's other wire behind `neighbor` does the same, and sees the
+  // first behind `neighbor` in turn.
   EXPECT_NEAR(
       estimate(pattern(true, true), stack, model, 0, options).couplings.at(1),
       2 * beside(0.15),
@@ -524,10 +545,11 @@ TEST(Evaluator, NeighborEndsBesideAnother)
 }
 
 // A piece's covers take the neighbors as extended. The wire's first
-// nanometer has b beside it and, once c's end is extended along the wire
-// that runs on past its own end, c on the other side; the crossing ahead
-// reaches it less between two neighbors. The order of the boxes, which is
-// the order the ends are extended in, changes nothing.
+// nanometer has `neighbor` beside it and, once `opposite_neighbor`'s end
+// is extended along the wire that runs on past its own end,
+// `opposite_neighbor` on the other side; the crossing ahead reaches it
+// less between two neighbors. The order of the boxes, which is the order
+// the ends are extended in, changes nothing.
 TEST(Evaluator, CoversFollowExtendedNeighbors)
 {
   const fsv::Stack stack = twoLayers();
@@ -542,27 +564,28 @@ TEST(Evaluator, CoversFollowExtendedNeighbors)
                                       {.total = 0.4, .cross = 0.3},
                                   },
                                   {0.3}));
-  auto pattern = [](const bool b_first) {
-    fsv::Geometry g;
-    const int a = g.addNet("a");
-    const int b = g.addNet("b");
-    const int c = g.addNet("c");
-    const int d = g.addNet("d");
-    const int over = g.addNet("over");
-    g.addBox(a, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
-    g.addBox(a, {.lo = {-1, 0, 1}, .hi = {0, 0.2, 2}});
-    g.addBox(c, {.lo = {0.002, -0.5, 1}, .hi = {3, -0.3, 2}});
+  auto pattern = [](const bool neighbor_first) {
+    fsv::Geometry geometry;
+    const int target = geometry.addNet("a");
+    const int neighbor = geometry.addNet("b");
+    const int opposite_neighbor = geometry.addNet("c");
+    const int farther_neighbor = geometry.addNet("d");
+    const int over = geometry.addNet("over");
+    geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+    geometry.addBox(target, {.lo = {-1, 0, 1}, .hi = {0, 0.2, 2}});
+    geometry.addBox(opposite_neighbor,
+                    {.lo = {0.002, -0.5, 1}, .hi = {3, -0.3, 2}});
     const fsv::Box beside{.lo = {-0.5, 0.5, 1}, .hi = {0.001, 0.7, 2}};
     const fsv::Box farther{.lo = {6, 0.5, 1}, .hi = {8, 0.7, 2}};
-    if (b_first) {
-      g.addBox(b, beside);
-      g.addBox(d, farther);
+    if (neighbor_first) {
+      geometry.addBox(neighbor, beside);
+      geometry.addBox(farther_neighbor, farther);
     } else {
-      g.addBox(d, farther);
-      g.addBox(b, beside);
+      geometry.addBox(farther_neighbor, farther);
+      geometry.addBox(neighbor, beside);
     }
-    g.addBox(over, {.lo = {0.001, -5, 3}, .hi = {2, 5, 4}});
-    return g;
+    geometry.addBox(over, {.lo = {0.001, -5, 3}, .hi = {2, 5, 4}});
+    return geometry;
   };
   const EvaluatorOptions options{.diagonal_depth = 0};
   const NetEstimate first = estimate(pattern(true), stack, model, 0, options);
@@ -581,36 +604,38 @@ TEST(Evaluator, CrossingInFrontOfAPlane)
   stack.addConductor(conductorAt("m3", 5, 6));
   Model model = constantModel();
   const Model& base = model;
-  LateralTable& t
+  LateralTable& lateral_table
       = model.addLateral({.layer = "m1", .below = "", .above = "m3"},
                          LateralTable({0.1, 1}, {0.1, 1}));
-  for (int w = 0; w < 2; w++) {
-    for (int l = 0; l < 3; l++) {
-      for (int r = 0; r < 3; r++) {
-        t.set(w,
-              l,
-              r,
-              {.ground = 15, .left = 1, .right = 2, .below = 0, .above = 2});
+  for (int width_index = 0; width_index < 2; width_index++) {
+    for (int left_index = 0; left_index < 3; left_index++) {
+      for (int right_index = 0; right_index < 3; right_index++) {
+        lateral_table.set(
+            width_index,
+            left_index,
+            right_index,
+            {.ground = 15, .left = 1, .right = 2, .below = 0, .above = 2});
       }
     }
   }
   model.addEnd({.layer = "m1", .below = "", .above = "m3"},
                EndTable(*base.end({.layer = "m1", .below = "", .above = ""})));
   auto couplings = [&](const bool plane) {
-    fsv::Geometry g;
-    const int a = g.addNet("a");
-    const int c = g.addNet("c");
-    const int p = g.addNet("p");
-    g.addBox(a, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
-    g.addBox(c, {.lo = {4, -5, 3}, .hi = {5, 5, 4}});
+    fsv::Geometry geometry;
+    const int target = geometry.addNet("a");
+    const int crossing_net = geometry.addNet("c");
+    const int plane_net = geometry.addNet("p");
+    geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+    geometry.addBox(crossing_net, {.lo = {4, -5, 3}, .hi = {5, 5, 4}});
     if (plane) {
-      g.addBox(p, {.lo = {-20, -20, 5}, .hi = {30, 20, 6}});
+      geometry.addBox(plane_net, {.lo = {-20, -20, 5}, .hi = {30, 20, 6}});
     }
-    const NetEstimate est = estimate(g, stack, model, a, {.diagonal_depth = 0});
-    const auto at = [&](const int n) {
-      return est.couplings.contains(n) ? est.couplings.at(n) : 0.0;
+    const NetEstimate est
+        = estimate(geometry, stack, model, target, {.diagonal_depth = 0});
+    const auto at = [&](const int net) {
+      return est.couplings.contains(net) ? est.couplings.at(net) : 0.0;
     };
-    return std::pair{at(c), at(p)};
+    return std::pair{at(crossing_net), at(plane_net)};
   };
   const auto [alone, none] = couplings(false);
   const auto [crossing, plane] = couplings(true);
@@ -636,36 +661,37 @@ TEST(Evaluator, ParallelWireUnderACover)
   stack.addConductor(conductorAt("m3", 5, 6));
   auto ground = [&](const double covered_ground) {
     Model model = constantModel();
-    LateralTable& t
+    LateralTable& lateral_table
         = model.addLateral({.layer = "m1", .below = "", .above = "m3"},
                            LateralTable({0.1, 1}, {0.1, 1}));
-    for (int w = 0; w < 2; w++) {
-      for (int l = 0; l < 3; l++) {
-        for (int r = 0; r < 3; r++) {
-          t.set(w,
-                l,
-                r,
-                {
-                    .ground = covered_ground,
-                    .left = 0,
-                    .right = 0,
-                    .below = 0,
-                    .above = 1,
-                });
+    for (int width_index = 0; width_index < 2; width_index++) {
+      for (int left_index = 0; left_index < 3; left_index++) {
+        for (int right_index = 0; right_index < 3; right_index++) {
+          lateral_table.set(width_index,
+                            left_index,
+                            right_index,
+                            {
+                                .ground = covered_ground,
+                                .left = 0,
+                                .right = 0,
+                                .below = 0,
+                                .above = 1,
+                            });
         }
       }
     }
     model.addEnd(
         {.layer = "m1", .below = "", .above = "m3"},
         EndTable(*model.end({.layer = "m1", .below = "", .above = ""})));
-    fsv::Geometry g;
-    const int a = g.addNet("a");
-    const int d = g.addNet("d");
-    const int p = g.addNet("p");
-    g.addBox(a, {.lo = {0, 0, 1}, .hi = {4, 0.2, 2}});
-    g.addBox(d, {.lo = {-1, 0.4, 3}, .hi = {5, 0.6, 4}});
-    g.addBox(p, {.lo = {-20, -20, 5}, .hi = {30, 20, 6}});
-    return estimate(g, stack, model, a, {.diagonal_depth = 1}).ground;
+    fsv::Geometry geometry;
+    const int target = geometry.addNet("a");
+    const int parallel = geometry.addNet("d");
+    const int plane = geometry.addNet("p");
+    geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {4, 0.2, 2}});
+    geometry.addBox(parallel, {.lo = {-1, 0.4, 3}, .hi = {5, 0.6, 4}});
+    geometry.addBox(plane, {.lo = {-20, -20, 5}, .hi = {30, 20, 6}});
+    return estimate(geometry, stack, model, target, {.diagonal_depth = 1})
+        .ground;
   };
   // The diagonal takes 8 - 7 + 1 = 2 per µm from ground in the open; with
   // the covered ground 5 against the open 10 it takes 1. The pieces' own
@@ -679,30 +705,34 @@ TEST(Evaluator, CrossingCouplingSplitsByNet)
 {
   const fsv::Stack stack = twoLayers();
   const Model model = constantModel();
-  fsv::Geometry g;
-  const int a = g.addNet("a");
-  const int b = g.addNet("b");
-  const int x = g.addNet("x");
-  const int y = g.addNet("y");
-  g.addBox(a, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
-  g.addBox(x, {.lo = {2, -5, 3}, .hi = {3, 5, 4}});
-  g.addBox(y, {.lo = {8, -5, 3}, .hi = {9, 5, 4}});
+  fsv::Geometry geometry;
+  const int target = geometry.addNet("a");
+  const int neighbor = geometry.addNet("b");
+  const int crossing_lo = geometry.addNet("x");
+  const int crossing_hi = geometry.addNet("y");
+  geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
+  geometry.addBox(crossing_lo, {.lo = {2, -5, 3}, .hi = {3, 5, 4}});
+  geometry.addBox(crossing_hi, {.lo = {8, -5, 3}, .hi = {9, 5, 4}});
   // A neighbor over [3, 4] cuts the gap between the crossings unevenly.
-  g.addBox(b, {.lo = {3, 0.5, 1}, .hi = {4, 0.7, 2}});
-  const NetEstimate est = estimate(g, stack, model, a);
+  geometry.addBox(neighbor, {.lo = {3, 0.5, 1}, .hi = {4, 0.7, 2}});
+  const NetEstimate est = estimate(geometry, stack, model, target);
   // The crossing table's kept coupling, d × share, is 0.7 at 1, 0.9 at 3
   // and beyond, and linear between: 0.8 at 2. The plane couples 4 per µm.
-  // Over [0, 2], x keeps 0.8 one-sided, so 1.6; over [4, 8], x (1 to 4
-  // away) keeps 0.2 and y (0 to 4 away) 0.9, of the 2.2 the piece couples
-  // to the crossings. The ends take the plane's 0.5 at the share kept at
-  // the end itself: the kept coupling grows 0.1 per µm at 2 from x and
-  // 0.7 per µm at 1 from y, half of it on one side.
-  EXPECT_NEAR(
-      est.couplings.at(x), 1.6 + 4 + 1.4 + 2.2 * 0.2 / 1.1 + 0.05 * 0.5, 1e-9);
-  EXPECT_NEAR(
-      est.couplings.at(y), 2.2 * 0.9 / 1.1 + 4 + 1.4 + 0.35 * 0.5, 1e-9);
-  // On the right: 2 per µm over b and the 0.15 µm past each of its ends.
-  EXPECT_NEAR(est.couplings.at(b),
+  // Over [0, 2], `crossing_lo` keeps 0.8 one-sided, so 1.6; over [4, 8],
+  // `crossing_lo` (1 to 4 away) keeps 0.2 and `crossing_hi` (0 to 4 away)
+  // 0.9, of the 2.2 the piece couples to the crossings. The ends take the
+  // plane's 0.5 at the share kept at the end itself: the kept coupling
+  // grows 0.1 per µm at 2 from `crossing_lo` and 0.7 per µm at 1 from
+  // `crossing_hi`, half of it on one side.
+  EXPECT_NEAR(est.couplings.at(crossing_lo),
+              1.6 + 4 + 1.4 + 2.2 * 0.2 / 1.1 + 0.05 * 0.5,
+              1e-9);
+  EXPECT_NEAR(est.couplings.at(crossing_hi),
+              2.2 * 0.9 / 1.1 + 4 + 1.4 + 0.35 * 0.5,
+              1e-9);
+  // On the right: 2 per µm over `neighbor` and the 0.15 µm past each of
+  // its ends.
+  EXPECT_NEAR(est.couplings.at(neighbor),
               2 * (1 + (0.15 * kept(0.15, 3)) + (0.15 * kept(0.15, 6))),
               1e-4);
 }
@@ -711,34 +741,37 @@ TEST(Evaluator, DiagonalWires)
 {
   const fsv::Stack stack = twoLayers();
   const Model model = constantModel();
-  fsv::Geometry g;
-  const int a = g.addNet("a");
-  const int b = g.addNet("b");
-  const int d = g.addNet("d");
-  // Wire a along x over [0, 4]; b beside it on its layer over [0, 4];
-  // d on m2 beside it (not over it) over [1, 3], beyond b.
-  g.addBox(a, {.lo = {0, 0, 1}, .hi = {4, 0.2, 2}});
-  g.addBox(b, {.lo = {0, 0.5, 1}, .hi = {4, 0.7, 2}});
-  g.addBox(d, {.lo = {1, 0.9, 3}, .hi = {3, 1.1, 4}});
-  const NetEstimate est = estimate(g, stack, model, a);
+  fsv::Geometry geometry;
+  const int target = geometry.addNet("a");
+  const int neighbor = geometry.addNet("b");
+  const int diagonal = geometry.addNet("d");
+  // Wire `target` along x over [0, 4]; `neighbor` beside it on its layer
+  // over [0, 4]; `diagonal` on m2 beside it (not over it) over [1, 3],
+  // beyond `neighbor`.
+  geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {4, 0.2, 2}});
+  geometry.addBox(neighbor, {.lo = {0, 0.5, 1}, .hi = {4, 0.7, 2}});
+  geometry.addBox(diagonal, {.lo = {1, 0.9, 3}, .hi = {3, 1.1, 4}});
+  const NetEstimate est = estimate(geometry, stack, model, target);
   EXPECT_EQ(est.pieces, 3);
-  // d couples 7 per µm over its 2 µm, and takes 1 per µm from b there.
-  ASSERT_TRUE(est.couplings.contains(d));
-  EXPECT_DOUBLE_EQ(est.couplings.at(d), 14);
-  // b at both ends: each adds 0.2, and gives b none of it, since b ends
-  // there too.
-  EXPECT_NEAR(est.couplings.at(b), 2 * 4 - 2, 1e-12);
-  // The rest of d's total delta (8 - 7 + 1 = 2 per µm) lands on the ground.
+  // `diagonal` couples 7 per µm over its 2 µm, and takes 1 per µm from
+  // `neighbor` there.
+  ASSERT_TRUE(est.couplings.contains(diagonal));
+  EXPECT_DOUBLE_EQ(est.couplings.at(diagonal), 14);
+  // `neighbor` at both ends: each adds 0.2, and gives `neighbor` none of
+  // it, since `neighbor` ends there too.
+  EXPECT_NEAR(est.couplings.at(neighbor), 2 * 4 - 2, 1e-12);
+  // The rest of `diagonal`'s total delta (8 - 7 + 1 = 2 per µm) lands on
+  // the ground.
   EXPECT_NEAR(est.ground, 10 * 4 + 2 * 2 + 2 * (0.5 + 0.2), 1e-12);
 
   // The same wire of the net's own on m2 shields like any other but adds
   // no coupling: the m1 wire's 40 + 4 of shielding + 1 of ends, plus the
   // m2 wire's own 60 + 3 of ends.
   fsv::Geometry own;
-  const int n = own.addNet("n");
-  own.addBox(n, {.lo = {0, 0, 1}, .hi = {4, 0.2, 2}});
-  own.addBox(n, {.lo = {1, 0.9, 3}, .hi = {3, 1.1, 4}});
-  const NetEstimate self = estimate(own, stack, model, n);
+  const int own_net = own.addNet("n");
+  own.addBox(own_net, {.lo = {0, 0, 1}, .hi = {4, 0.2, 2}});
+  own.addBox(own_net, {.lo = {1, 0.9, 3}, .hi = {3, 1.1, 4}});
+  const NetEstimate self = estimate(own, stack, model, own_net);
   EXPECT_TRUE(self.couplings.empty());
   EXPECT_DOUBLE_EQ(self.ground, 40 + 4 + 1 + 60 + 3);
 }
@@ -747,14 +780,14 @@ TEST(Evaluator, ContinuationsAndVias)
 {
   const fsv::Stack stack = twoLayers();
   const Model model = constantModel();
-  fsv::Geometry g;
-  const int a = g.addNet("a");
+  fsv::Geometry geometry;
+  const int target = geometry.addNet("a");
   // An L: a wire along x then along y, with a via to m2 at the far end.
-  g.addBox(a, {.lo = {0, 0, 1}, .hi = {5, 0.2, 2}});
-  g.addBox(a, {.lo = {4.8, 0, 1}, .hi = {5, 6, 2}});
-  g.addBox(a, {.lo = {4.8, 5.8, 2}, .hi = {5, 6, 3}});
-  g.addBox(a, {.lo = {4.8, 5.8, 3}, .hi = {5, 6, 4}});
-  const NetEstimate est = estimate(g, stack, model, a);
+  geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {5, 0.2, 2}});
+  geometry.addBox(target, {.lo = {4.8, 0, 1}, .hi = {5, 6, 2}});
+  geometry.addBox(target, {.lo = {4.8, 5.8, 2}, .hi = {5, 6, 3}});
+  geometry.addBox(target, {.lo = {4.8, 5.8, 3}, .hi = {5, 6, 4}});
+  const NetEstimate est = estimate(geometry, stack, model, target);
   EXPECT_EQ(est.wires, 3);
   EXPECT_EQ(est.vias, 1);
   // The corner joins the two wires: one line end each at the free ends,
@@ -764,9 +797,9 @@ TEST(Evaluator, ContinuationsAndVias)
   EXPECT_GT(est.ground, 0);
 
   fsv::Geometry bad;
-  const int z = bad.addNet("z");
-  bad.addBox(z, {.lo = {0, 0, 2.5}, .hi = {1, 1, 2.7}});
-  EXPECT_THROW(estimate(bad, stack, model, z), std::invalid_argument);
+  const int bad_net = bad.addNet("z");
+  bad.addBox(bad_net, {.lo = {0, 0, 2.5}, .hi = {1, 1, 2.7}});
+  EXPECT_THROW(estimate(bad, stack, model, bad_net), std::invalid_argument);
 }
 
 }  // namespace
@@ -790,29 +823,41 @@ TEST(Evaluator, RadiusAndAttribution)
   EXPECT_EQ(evaluator.radius(0), 3000);
   enum : NetIndex
   {
-    kA,
-    kB,
-    kC,
-    kX,
-    kZ,
-    kD,
-    kE,
+    kTarget,
+    kNeighbor,
+    kFarNeighbor,
+    kCrossing,
+    kFarCrossing,
+    kDiagonal,
+    kFarDiagonal,
   };
   const std::vector<EvalBox> boxes{
       // The target, along x.
-      {.net = kA, .layer = 0, .rect = odb::Rect(0, 0, 4000, 200)},
+      {.net = kTarget, .layer = 0, .rect = odb::Rect(0, 0, 4000, 200)},
       // A neighbor 0.3 away.
-      {.net = kB, .layer = 0, .rect = odb::Rect(0, 500, 4000, 700)},
+      {.net = kNeighbor, .layer = 0, .rect = odb::Rect(0, 500, 4000, 700)},
       // Past the lateral reach.
-      {.net = kC, .layer = 0, .rect = odb::Rect(0, 2200, 4000, 2400)},
+      {.net = kFarNeighbor, .layer = 0, .rect = odb::Rect(0, 2200, 4000, 2400)},
       // A crossing over the wire.
-      {.net = kX, .layer = 1, .rect = odb::Rect(2000, -5000, 3000, 5000)},
+      {
+          .net = kCrossing,
+          .layer = 1,
+          .rect = odb::Rect(2000, -5000, 3000, 5000),
+      },
       // A crossing 5 past the end.
-      {.net = kZ, .layer = 1, .rect = odb::Rect(9000, -5000, 10000, 5000)},
+      {
+          .net = kFarCrossing,
+          .layer = 1,
+          .rect = odb::Rect(9000, -5000, 10000, 5000),
+      },
       // A parallel wire 0.5 beside.
-      {.net = kD, .layer = 1, .rect = odb::Rect(0, -700, 4000, -500)},
+      {.net = kDiagonal, .layer = 1, .rect = odb::Rect(0, -700, 4000, -500)},
       // One past the diagonal reach.
-      {.net = kE, .layer = 1, .rect = odb::Rect(0, -2700, 4000, -2500)},
+      {
+          .net = kFarDiagonal,
+          .layer = 1,
+          .rect = odb::Rect(0, -2700, 4000, -2500),
+      },
   };
   auto all = [&](int, std::vector<int>& out) {
     for (int i = 0; std::cmp_less(i, boxes.size()); i++) {
@@ -831,8 +876,8 @@ TEST(Evaluator, RadiusAndAttribution)
   };
   std::vector<Contribution> from_all;
   std::vector<Contribution> from_near;
-  evaluator.evaluate(boxes, {kA}, all, from_all);
-  evaluator.evaluate(boxes, {kA}, near, from_near);
+  evaluator.evaluate(boxes, {kTarget}, all, from_all);
+  evaluator.evaluate(boxes, {kTarget}, near, from_near);
   ASSERT_EQ(from_all.size(), from_near.size());
   for (size_t i = 0; i < from_all.size(); i++) {
     EXPECT_EQ(from_all[i].box, from_near[i].box);
@@ -843,20 +888,20 @@ TEST(Evaluator, RadiusAndAttribution)
     EXPECT_EQ(from_all[i].at, from_near[i].at);
   }
   std::map<int, double> by_box;
-  for (const Contribution& c : from_all) {
-    EXPECT_EQ(c.box, kA);
-    EXPECT_GE(c.at, 0);
-    EXPECT_LE(c.at, 4000);
-    if (c.other >= 0) {
-      by_box[c.other] += c.value;
+  for (const Contribution& contribution : from_all) {
+    EXPECT_EQ(contribution.box, kTarget);
+    EXPECT_GE(contribution.at, 0);
+    EXPECT_LE(contribution.at, 4000);
+    if (contribution.other >= 0) {
+      by_box[contribution.other] += contribution.value;
     }
   }
-  EXPECT_GT(by_box[kB], 0);
-  EXPECT_GT(by_box[kX], 0);
-  EXPECT_GT(by_box[kD], 0);
-  EXPECT_FALSE(by_box.contains(kC));
-  EXPECT_FALSE(by_box.contains(kZ));
-  EXPECT_FALSE(by_box.contains(kE));
+  EXPECT_GT(by_box[kNeighbor], 0);
+  EXPECT_GT(by_box[kCrossing], 0);
+  EXPECT_GT(by_box[kDiagonal], 0);
+  EXPECT_FALSE(by_box.contains(kFarNeighbor));
+  EXPECT_FALSE(by_box.contains(kFarCrossing));
+  EXPECT_FALSE(by_box.contains(kFarDiagonal));
 }
 
 // Answers each question from every box by the conditions of its
@@ -870,46 +915,47 @@ class EveryBox : public Surroundings
                    const odb::Rect& rect,
                    std::vector<int>& out) override
   {
-    give(layer, out, [&](const odb::Rect& r) { return rect.intersects(r); });
-  }
-
-  void beside(const int layer,
-              const BesideQuery& q,
-              std::vector<int>& out) override
-  {
-    const int a = q.axis;
-    give(layer, out, [&](const odb::Rect& r) {
-      const int64_t gap = q.high ? int64_t{lo(r, 1 - a)} - hi(q.rect, 1 - a)
-                                 : int64_t{lo(q.rect, 1 - a)} - hi(r, 1 - a);
-      return gap >= q.min_gap && gap <= q.reach
-             && std::min(hi(q.rect, a), hi(r, a))
-                    > std::max(lo(q.rect, a), lo(r, a))
-             && q.within.intersects(r);
+    give(layer, out, [&](const odb::Rect& candidate) {
+      return rect.intersects(candidate);
     });
   }
 
-  void past(const int layer, const PastQuery& q, std::vector<int>& out) override
+  void beside(const int layer,
+              const BesideQuery& query,
+              std::vector<int>& out) override
   {
-    const int a = q.axis;
-    give(layer, out, [&](const odb::Rect& r) {
-      const int64_t gap = q.high ? int64_t{lo(r, a)} - hi(q.rect, a)
-                                 : int64_t{lo(q.rect, a)} - hi(r, a);
-      const int overlap = std::min(hi(q.rect, 1 - a), hi(r, 1 - a))
-                          - std::max(lo(q.rect, 1 - a), lo(r, 1 - a));
-      return gap >= 0 && gap <= q.reach && overlap >= q.overlap;
+    const odb::Orientation2D axis = query.axis;
+    const odb::Orientation2D across = axis.turn_90();
+    give(layer, out, [&](const odb::Rect& candidate) {
+      const int64_t gap
+          = query.high
+                ? int64_t{candidate.low(across)} - query.rect.high(across)
+                : int64_t{query.rect.low(across)} - candidate.high(across);
+      return gap >= query.min_gap && gap <= query.reach
+             && std::min(query.rect.high(axis), candidate.high(axis))
+                    > std::max(query.rect.low(axis), candidate.low(axis))
+             && query.within.intersects(candidate);
+    });
+  }
+
+  void past(const int layer,
+            const PastQuery& query,
+            std::vector<int>& out) override
+  {
+    const odb::Orientation2D axis = query.axis;
+    const odb::Orientation2D across = axis.turn_90();
+    give(layer, out, [&](const odb::Rect& candidate) {
+      const int64_t gap
+          = query.high ? int64_t{candidate.low(axis)} - query.rect.high(axis)
+                       : int64_t{query.rect.low(axis)} - candidate.high(axis);
+      const int overlap
+          = std::min(query.rect.high(across), candidate.high(across))
+            - std::max(query.rect.low(across), candidate.low(across));
+      return gap >= 0 && gap <= query.reach && overlap >= query.overlap;
     });
   }
 
  private:
-  static int lo(const odb::Rect& r, const int axis)
-  {
-    return axis == 0 ? r.xMin() : r.yMin();
-  }
-  static int hi(const odb::Rect& r, const int axis)
-  {
-    return axis == 0 ? r.xMax() : r.yMax();
-  }
-
   // Appends the boxes of `layer` that `meets` holds for.
   template <class F>
   void give(const int layer, std::vector<int>& out, const F& meets) const
@@ -982,9 +1028,9 @@ TEST(Evaluator, GatherHoldsWhatCounts)
       EXPECT_EQ(from_all[i].at, from_gathered[i].at);
     }
     std::map<int, double> by_box;
-    for (const Contribution& c : from_all) {
-      if (c.other >= 0) {
-        by_box[c.other] += c.value;
+    for (const Contribution& contribution : from_all) {
+      if (contribution.other >= 0) {
+        by_box[contribution.other] += contribution.value;
       }
     }
     if (target == kWire) {
