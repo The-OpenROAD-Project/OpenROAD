@@ -1626,6 +1626,27 @@ double GridGraph::sumOverflow(
   return overflow;
 }
 
+bool GridGraph::treeUsesStampedEdge(const GRNet& net,
+                                    const std::vector<int>& edge_stamp,
+                                    const int stamp) const
+{
+  const auto& tree = net.getRoutingTree();
+  if (!tree) {
+    return false;
+  }
+  bool hit = false;
+  forEachTreeDemandImpl(
+      tree, net.isAdopted(), net.getNdrCosts(), [&](const TreeDemand& charge) {
+        if (!hit && charge.layer >= constants_.min_routing_layer
+            && edge_stamp[edgeFlatIndex(
+                   charge.layer, charge.edge.x(), charge.edge.y())]
+                   == stamp) {
+          hit = true;
+        }
+      });
+  return hit;
+}
+
 std::vector<std::pair<std::array<int, 3>, CapacityT>>
 GridGraph::overflowedEdges() const
 {

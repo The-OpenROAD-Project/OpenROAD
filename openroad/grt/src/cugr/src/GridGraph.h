@@ -259,6 +259,11 @@ class GridGraph
   CapacityT edgeOverflow(const std::array<int, 3>& edge) const;
   // Overflow on the given edges under the current demand.
   double sumOverflow(const std::vector<std::array<int, 3>>& edges) const;
+  // True if any edge charged by net's routing tree at or above
+  // min_routing_layer has stamp in edge_stamp, indexed by edgeFlatIndex.
+  bool treeUsesStampedEdge(const GRNet& net,
+                           const std::vector<int>& edge_stamp,
+                           int stamp) const;
   // Overflowed (layer, x, y) edges with their overflow, sorted by edge.
   std::vector<std::pair<std::array<int, 3>, CapacityT>> overflowedEdges() const;
 
