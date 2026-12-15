@@ -667,6 +667,7 @@ void FlexDRWorker::endAddMarkers(frDesign* design)
 void FlexDRWorker::cleanup()
 {
   apSVia_.clear();
+  boundaryPin_.clear();
   planarHistoryMarkers_.clear();
   viaHistoryMarkers_.clear();
   historyMarkers_.clear();

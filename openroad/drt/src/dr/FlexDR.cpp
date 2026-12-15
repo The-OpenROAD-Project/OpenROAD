@@ -607,6 +607,7 @@ std::unique_ptr<FlexDRWorker> FlexDR::createWorker(const int x_offset,
   }
   if (!iter_) {
     auto bp = initDR_mergeBoundaryPin(x_offset, y_offset, args.size, route_box);
+    worker->setWorkWeight(static_cast<int>(bp.size()));
     worker->setDRIter(0, bp);
   }
   worker->setRipupMode(args.ripupMode);
@@ -641,16 +642,29 @@ void printIteration(utl::Logger* logger,
 void printIterationProgress(utl::Logger* logger,
                             FlexDR::IterationProgress& iter_prog,
                             const int num_markers,
-                            const int max_perc = 90)
+                            const int max_perc = 90,
+                            const int delta = 1)
 {
-  int progress
-      = (++iter_prog.cnt_done_workers * 100) / iter_prog.total_num_workers;
+  const int done
+      = iter_prog.cnt_done_workers.fetch_add(delta, std::memory_order_relaxed)
+        + delta;
+  if (iter_prog.total_num_workers <= 0) {
+    return;
+  }
+  int progress = (done * 100) / iter_prog.total_num_workers;
   progress = (progress / 10) * 10;  // clip it to multiples of 10%
-  if (progress > iter_prog.last_reported_perc && progress <= max_perc) {
-    iter_prog.last_reported_perc = progress;
-    logger->report(
-        "    Completing {}% with {} violations.", progress, num_markers);
-    logger->report("    {}.", iter_prog.time);
+  if (progress > iter_prog.last_reported_perc.load(std::memory_order_relaxed)
+      && progress <= max_perc) {
+#pragma omp critical(drt_progress)
+    {
+      if (progress
+          > iter_prog.last_reported_perc.load(std::memory_order_relaxed)) {
+        iter_prog.last_reported_perc.store(progress, std::memory_order_relaxed);
+        logger->report(
+            "    Completing {}% with {} violations.", progress, num_markers);
+        logger->report("    {}.", iter_prog.time);
+      }
+    }
   }
 }
 }  // namespace
@@ -714,21 +728,74 @@ void FlexDR::reportIterationViolations() const
   }
 }
 
+std::vector<size_t> FlexDR::buildLptOrder(const std::vector<int>& weights)
+{
+  const size_t n = weights.size();
+  std::vector<size_t> order(n);
+  bool has_weights = false;
+  for (size_t i = 0; i < n; ++i) {
+    order[i] = i;
+    if (weights[i] > 0) {
+      has_weights = true;
+    }
+  }
+  if (has_weights && n > 1) {
+    std::ranges::stable_sort(
+        order, [&](size_t a, size_t b) { return weights[a] > weights[b]; });
+  }
+  return order;
+}
+
+std::pair<int, int> FlexDR::markerTileRange(const int g_min,
+                                            const int g_max,
+                                            const int offset,
+                                            const int size,
+                                            const int num_tiles)
+{
+  auto floor_div = [](int a, int b) -> int {
+    int q = a / b;
+    const int r = a % b;
+    if (r != 0 && ((r < 0) != (b < 0))) {
+      --q;
+    }
+    return q;
+  };
+  const int lo
+      = std::clamp(floor_div(g_min - 1 - offset, size), 0, num_tiles - 1);
+  const int hi
+      = std::clamp(floor_div(g_max + 1 - offset, size), 0, num_tiles - 1);
+  return {lo, hi};
+}
+
 void FlexDR::processWorkersBatch(
     std::vector<std::unique_ptr<FlexDRWorker>>& workers_batch,
     IterationProgress& iter_prog)
 {
+  if (workers_batch.empty()) {
+    return;
+  }
   const int num_markers = getDesign()->getTopBlock()->getNumMarkers();
+  const size_t n = workers_batch.size();
+  // Dispatch heaviest tiles first to cut tail latency at high thread counts.
+  // Leave workers_batch in its original order so commits stay deterministic.
+  std::vector<size_t> exec_order;
+  if (n > 1 && router_cfg_->MAX_THREADS > 1) {
+    std::vector<int> weights(n);
+    for (size_t i = 0; i < n; ++i) {
+      weights[i] = workers_batch[i]->getWorkWeight();
+    }
+    exec_order = buildLptOrder(weights);
+  } else {
+    exec_order.resize(n);
+    std::iota(exec_order.begin(), exec_order.end(), size_t{0});
+  }
   ThreadException exception;
-#pragma omp parallel for schedule(dynamic)
-  for (int i = 0; i < (int) workers_batch.size(); i++) {  // NOLINT
+#pragma omp parallel for schedule(dynamic, 1)
+  for (size_t k = 0; k < n; ++k) {
     try {
-      workers_batch[i]->main(getDesign());
-#pragma omp critical
-      {
-        if (router_cfg_->VERBOSE > 0) {
-          printIterationProgress(logger_, iter_prog, num_markers);
-        }
+      workers_batch[exec_order[k]]->main(getDesign());
+      if (router_cfg_->VERBOSE > 0) {
+        printIterationProgress(logger_, iter_prog, num_markers);
       }
     } catch (...) {
       exception.capture();
@@ -792,11 +859,8 @@ void FlexDR::processWorkersBatchDistributed(
       deserializeWorker(workers_batch.at(workers.at(i).first).get(),
                         design_,
                         workers.at(i).second);
-#pragma omp critical
-      {
-        if (router_cfg_->VERBOSE > 0) {
-          printIterationProgress(logger_, iter_prog, num_markers);
-        }
+      if (router_cfg_->VERBOSE > 0) {
+        printIterationProgress(logger_, iter_prog, num_markers);
       }
     }
   }
@@ -1457,59 +1521,140 @@ void FlexDR::optimizationFlow(const SearchRepairArgs& args,
   auto& ygp = gCellPatterns.at(1);
   const int size = args.size;
   const int offset = args.offset;
-  iter_prog.total_num_workers
-      = (((int) xgp.getCount() - 1 - offset) / size + 1)
-        * (((int) ygp.getCount() - 1 - offset) / size + 1);
+  const int x_count = static_cast<int>(xgp.getCount());
+  const int y_count = static_cast<int>(ygp.getCount());
+  const int num_tile_x
+      = offset < x_count ? (x_count - 1 - offset) / size + 1 : 0;
+  const int num_tile_y
+      = offset < y_count ? (y_count - 1 - offset) / size + 1 : 0;
+  iter_prog.total_num_workers = num_tile_x * num_tile_y;
 
-  std::vector<std::unique_ptr<FlexDRWorker>> uworkers;
   int batchStepX, batchStepY;
-
   getBatchInfo(batchStepX, batchStepY);
 
-  std::vector<std::vector<std::vector<std::unique_ptr<FlexDRWorker>>>> workers(
-      batchStepX * batchStepY);
-
-  int xIdx = 0, yIdx = 0;
-  for (int i = offset; i < (int) xgp.getCount(); i += size) {
-    for (int j = offset; j < (int) ygp.getCount(); j += size) {
-      auto worker = createWorker(i, j, args);
-      int batch_idx = (xIdx % batchStepX) * batchStepY + yIdx % batchStepY;
-      const bool create_new_batch
-          = workers[batch_idx].empty()
-            || (!dist_on_
-                && workers[batch_idx].back().size() >= router_cfg_->BATCHSIZE);
-      if (create_new_batch) {
-        workers[batch_idx].push_back(
-            std::vector<std::unique_ptr<FlexDRWorker>>());
-      }
-      workers[batch_idx].back().push_back(std::move(worker));
-
-      yIdx++;
-    }
-    yIdx = 0;
-    xIdx++;
-  }
+  const int64_t safe_dist
+      = std::max(router_cfg_->MTSAFEDIST, router_cfg_->DRCSAFEDIST);
+  const bool disjoint_within_color
+      = (static_cast<int64_t>(size) * xgp.getSpacing() > 2LL * safe_dist)
+        && (static_cast<int64_t>(size) * ygp.getSpacing() > 2LL * safe_dist);
+  const bool use_marker_scheduling
+      = !dist_on_ && iter_ >= 1 && num_tile_x > 0 && num_tile_y > 0
+        && !router_->getDebugSettings()->debugDumpDR;
+  const bool prefilter_empty_tiles
+      = use_marker_scheduling && iter_ >= 2 && disjoint_within_color;
 
   omp_set_num_threads(router_cfg_->MAX_THREADS);
   int version = 0;
   increaseClipsize_ = false;
   numWorkUnits_ = 0;
-  // parallel execution
-  for (auto& workerBatch : workers) {
-    ProfileTask profile("DR:checkerboard");
-    for (auto& workersInBatch : workerBatch) {
-      {
-        const std::string batch_name = std::string("DR:batch<")
-                                       + std::to_string(workersInBatch.size())
-                                       + ">";
-        ProfileTask profile(batch_name.c_str());
-        if (dist_on_) {
-          processWorkersBatchDistributed(workersInBatch, version, iter_prog);
-        } else {
-          processWorkersBatch(workersInBatch, iter_prog);
+
+  if (use_marker_scheduling) {
+    std::vector<int> tile_weights(static_cast<size_t>(num_tile_x) * num_tile_y,
+                                  0);
+    auto top_block = getDesign()->getTopBlock();
+    for (int color_x = 0; color_x < batchStepX; ++color_x) {
+      for (int color_y = 0; color_y < batchStepY; ++color_y) {
+        ProfileTask profile("DR:checkerboard");
+        std::ranges::fill(tile_weights, 0);
+        for (const auto& marker : top_block->getMarkers()) {
+          odb::Rect m_box = marker->getBBox();
+          m_box.bloat(router_cfg_->DRCSAFEDIST, m_box);
+          const odb::Point g_min = top_block->getGCellIdx(m_box.ll());
+          const odb::Point g_max = top_block->getGCellIdx(m_box.ur());
+          const auto [tx_lo, tx_hi]
+              = markerTileRange(g_min.x(), g_max.x(), offset, size, num_tile_x);
+          const auto [ty_lo, ty_hi]
+              = markerTileRange(g_min.y(), g_max.y(), offset, size, num_tile_y);
+          for (int tx = tx_lo; tx <= tx_hi; ++tx) {
+            for (int ty = ty_lo; ty <= ty_hi; ++ty) {
+              ++tile_weights[static_cast<size_t>(tx) * num_tile_y + ty];
+            }
+          }
+        }
+
+        std::vector<std::unique_ptr<FlexDRWorker>> workers_in_batch;
+        int skipped = 0;
+        auto flush_batch = [&] {
+          if (workers_in_batch.empty()) {
+            return;
+          }
+          {
+            const std::string batch_name
+                = std::string("DR:batch<")
+                  + std::to_string(workers_in_batch.size()) + ">";
+            ProfileTask batch_profile(batch_name.c_str());
+            processWorkersBatch(workers_in_batch, iter_prog);
+          }
+          endWorkersBatch(workers_in_batch);
+        };
+        for (int x_idx = color_x; x_idx < num_tile_x; x_idx += batchStepX) {
+          const int i = offset + x_idx * size;
+          for (int y_idx = color_y; y_idx < num_tile_y; y_idx += batchStepY) {
+            const int weight
+                = tile_weights[static_cast<size_t>(x_idx) * num_tile_y + y_idx];
+            if (prefilter_empty_tiles && weight == 0) {
+              ++skipped;
+              continue;
+            }
+            const int j = offset + y_idx * size;
+            auto worker = createWorker(i, j, args);
+            worker->setWorkWeight(weight);
+            workers_in_batch.push_back(std::move(worker));
+            if (workers_in_batch.size()
+                >= static_cast<size_t>(router_cfg_->BATCHSIZE)) {
+              flush_batch();
+            }
+          }
+        }
+        flush_batch();
+        if (skipped > 0 && router_cfg_->VERBOSE > 0) {
+          printIterationProgress(
+              logger_, iter_prog, top_block->getNumMarkers(), 90, skipped);
         }
       }
-      endWorkersBatch(workersInBatch);
+    }
+  } else {
+    std::vector<std::vector<std::vector<std::unique_ptr<FlexDRWorker>>>>
+        workers(static_cast<size_t>(batchStepX) * batchStepY);
+
+    int xIdx = 0, yIdx = 0;
+    for (int i = offset; i < x_count; i += size) {
+      for (int j = offset; j < y_count; j += size) {
+        auto worker = createWorker(i, j, args);
+        int batch_idx = (xIdx % batchStepX) * batchStepY + yIdx % batchStepY;
+        const bool create_new_batch
+            = workers[batch_idx].empty()
+              || (!dist_on_
+                  && workers[batch_idx].back().size()
+                         >= static_cast<size_t>(router_cfg_->BATCHSIZE));
+        if (create_new_batch) {
+          workers[batch_idx].emplace_back();
+        }
+        workers[batch_idx].back().push_back(std::move(worker));
+
+        yIdx++;
+      }
+      yIdx = 0;
+      xIdx++;
+    }
+
+    // parallel execution
+    for (auto& workerBatch : workers) {
+      ProfileTask profile("DR:checkerboard");
+      for (auto& workersInBatch : workerBatch) {
+        {
+          const std::string batch_name = std::string("DR:batch<")
+                                         + std::to_string(workersInBatch.size())
+                                         + ">";
+          ProfileTask profile(batch_name.c_str());
+          if (dist_on_) {
+            processWorkersBatchDistributed(workersInBatch, version, iter_prog);
+          } else {
+            processWorkersBatch(workersInBatch, iter_prog);
+          }
+        }
+        endWorkersBatch(workersInBatch);
+      }
     }
   }
 

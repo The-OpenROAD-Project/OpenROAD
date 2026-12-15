@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <list>
@@ -95,8 +96,8 @@ class FlexDR
   struct IterationProgress
   {
     int total_num_workers{0};
-    int cnt_done_workers{0};
-    int last_reported_perc{0};
+    std::atomic<int> cnt_done_workers{0};
+    std::atomic<int> last_reported_perc{0};
     frTime time;
   };
   // constructors
@@ -143,6 +144,17 @@ class FlexDR
   void incIter() { ++iter_; }
   // maxSpacing fix
   void fixMaxSpacing();
+
+  // Returns worker indices sorted by descending weight with stable tie order.
+  // This cuts tail latency across threads and keeps commit order deterministic.
+  static std::vector<size_t> buildLptOrder(const std::vector<int>& weights);
+  // Returns the inclusive [lo, hi] tile index range along one axis that a
+  // bloated marker on GCell indices [g_min, g_max] can touch.
+  static std::pair<int, int> markerTileRange(int g_min,
+                                             int g_max,
+                                             int offset,
+                                             int size,
+                                             int num_tiles);
 
  private:
   std::unique_ptr<FlexDRFlow> flow_state_machine_;
@@ -421,6 +433,7 @@ class FlexDRWorker
   }
   void setViaData(FlexDRViaData* viaData) { via_data_ = viaData; }
   void setWorkerId(const int id) { worker_id_ = id; }
+  void setWorkWeight(const int weight) { work_weight_ = weight; }
   // getters
   frTechObject* getTech() const { return design_->getTech(); }
   void getRouteBox(odb::Rect& boxIn) const { boxIn = routeBox_; }
@@ -480,6 +493,7 @@ class FlexDRWorker
   frUInt4 getWorkerMarkerCost() const { return workerMarkerCost_; }
   frUInt4 getWorkerDRCCost() const { return workerDRCCost_; }
   int getWorkerId() const { return worker_id_; }
+  int getWorkWeight() const { return work_weight_; }
   // others
   int main(frDesign* design);
   void distributedMain(frDesign* design);
@@ -608,6 +622,7 @@ class FlexDRWorker
   bool isCongested_{false};
   bool save_updates_{false};
   int worker_id_{0};
+  int work_weight_{0};
 
   // hellpers
   bool isRoutePatchWire(const frPatchWire* pwire) const;
