@@ -529,7 +529,7 @@ void Snapper::attemptSnapToExtraPatterns(
     candidates.reserve(kTrackSearchAttemptsLimit + 1);
     for (int i = 0; i <= kTrackSearchAttemptsLimit; i++) {
       const int index = start_index + alternatingOffset(i);
-      if (index < 0 || index >= static_cast<int>(positions.size())) {
+      if (index < 0 || std::cmp_greater_equal(index, positions.size())) {
         continue;
       }
       const int candidate_origin
