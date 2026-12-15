@@ -750,6 +750,8 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
   int recovered_nets = 0;
 
   const Maze3DViaCosts via_costs = computeMaze3DViaCosts();
+  // Nothing in the loop reads resistance_aware_, so set its post-loop value
+  // from the final net entry upfront rather than mutate it inside the loop.
   resistance_aware_
       = enable_resistance_aware_
         && nets_[tree_order_pv_[endIND - 1].treeIndex]->isResAware();
