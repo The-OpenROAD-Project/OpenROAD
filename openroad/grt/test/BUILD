@@ -271,6 +271,13 @@ regression_test(
 )
 
 regression_test(
+    name = "route_around_cutout",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
     name = "incremental_partial",
     check_log = False,
     check_passfail = True,
