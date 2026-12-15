@@ -3188,7 +3188,7 @@ void IOPlacer::addPlacePinBoundaryBlocking(odb::dbTechLayer* layer,
                                            const int height)
 {
   const int layer_level = layer->getRoutingLevel();
-  const std::tuple<int, int, int> key{layer_level, width, height};
+  const BoundaryBlockingKey key{layer_level, width, height};
   const auto cached = place_pin_blocking_cache_.find(key);
   if (cached == place_pin_blocking_cache_.end()) {
     debugPrint(logger_,
