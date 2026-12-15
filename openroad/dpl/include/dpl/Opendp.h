@@ -219,6 +219,8 @@ class Opendp
 
   friend class OpendpTest_IsPlaced_Test;
   friend class CheckPlacementTest_LegalCellPosRebuildsReleasedGridOnce_Test;
+  friend class CheckPlacementTest_DiamondSearchOutOfFenceRespectsMaxDisp_Test;
+  friend class CheckPlacementTest_DiamondSearchOrderingAndTieBreaking_Test;
   friend class Graphics;
   friend class CellPlaceOrderLess;
   void findDisplacementStats();
@@ -227,9 +229,15 @@ class Opendp
   void saveViolations(const std::vector<Node*>& failures,
                       odb::dbMarkerCategory* category,
                       const std::string& violation_type = "") const;
-  void importDb(bool fixed_only = false);
+  enum class ImportMode
+  {
+    kFixedOnly,
+    kAllCells,
+    kAllCellsWithConnectivity,
+  };
+  void importDb(ImportMode mode = ImportMode::kAllCells);
   void importClear();
-  void createNetwork(bool fixed_only);
+  void createNetwork(ImportMode mode);
   void createArchitecture();
   void setUpPlacementGroups();
   void adjustNodesOrient();
