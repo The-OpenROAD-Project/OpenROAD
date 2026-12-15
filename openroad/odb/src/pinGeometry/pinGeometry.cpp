@@ -65,6 +65,8 @@ std::vector<Rect> findDieOutline(dbBlock* block)
   return outline;
 }
 
+namespace {
+
 // Which side of a ray its rects must cover; both also takes zero-width rects.
 enum class RaySide
 {
@@ -72,6 +74,8 @@ enum class RaySide
   upper,
   both,
 };
+
+}  // namespace
 
 // Returns where a ray from point toward edge, on side of it, leaves the union
 // of outline, or nullopt if that side of point is outside outline.
