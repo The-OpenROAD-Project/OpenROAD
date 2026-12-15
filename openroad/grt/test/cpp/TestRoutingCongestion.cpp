@@ -616,5 +616,29 @@ TEST_F(RoutingCongestionCugrTest, CugrProducesAUsableCongestionMap)
                  gcells.back().congestion);
 }
 
+TEST_F(RoutingCongestionCugrTest, SaveCongestionEmitsMarkersWithSources)
+{
+  grt_.setAdjustment(0.95f);
+  runGlobalRoute();
+  odb::dbMarkerCategory* category = block_->findMarkerCategory("Global route");
+  ASSERT_NE(category, nullptr);
+
+  int marker_count = 0;
+  for (odb::dbMarkerCategory* subcat : category->getMarkerCategories()) {
+    const std::string name = subcat->getName();
+    EXPECT_TRUE(name == "Horizontal congestion"
+                || name == "Vertical congestion")
+        << name;
+    for (odb::dbMarker* marker : subcat->getMarkers()) {
+      marker_count++;
+      EXPECT_NE(marker->getTechLayer(), nullptr);
+      EXPECT_FALSE(marker->getShapes().empty());
+      EXPECT_FALSE(marker->getSources().empty());
+      EXPECT_NE(marker->getComment().find("congestion:"), std::string::npos);
+    }
+  }
+  EXPECT_GT(marker_count, 0);
+}
+
 }  // namespace
 }  // namespace grt
