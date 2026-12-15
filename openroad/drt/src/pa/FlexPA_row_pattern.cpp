@@ -295,35 +295,32 @@ void FlexPA::genInstRowPatternPerform(
     std::vector<std::vector<std::unique_ptr<FlexDPNode>>>& nodes,
     const std::vector<frInst*>& insts)
 {
-  const int source_node_idx = insts.size() + 1;
-  for (int curr_inst_idx = 0; curr_inst_idx <= (int) insts.size();
-       curr_inst_idx++) {
-    for (int curr_acc_pattern_idx = 0;
-         curr_acc_pattern_idx < nodes[curr_inst_idx].size();
+  const int num_insts = static_cast<int>(insts.size());
+  const int source_node_idx = num_insts + 1;
+  for (int curr_inst_idx = 0; curr_inst_idx <= num_insts; curr_inst_idx++) {
+    const int prev_inst_idx
+        = curr_inst_idx > 0 ? curr_inst_idx - 1 : source_node_idx;
+    const bool is_virtual = (curr_inst_idx == 0 || curr_inst_idx == num_insts);
+    const int num_curr_nodes = static_cast<int>(nodes[curr_inst_idx].size());
+    for (int curr_acc_pattern_idx = 0; curr_acc_pattern_idx < num_curr_nodes;
          curr_acc_pattern_idx++) {
       FlexDPNode* curr_node = nodes[curr_inst_idx][curr_acc_pattern_idx].get();
       if (curr_node->getNodeCost() == std::numeric_limits<int>::max()) {
         continue;
       }
-      const int prev_inst_idx
-          = curr_inst_idx > 0 ? curr_inst_idx - 1 : source_node_idx;
-      for (int prev_acc_pattern_idx = 0;
-           prev_acc_pattern_idx < nodes[prev_inst_idx].size();
-           prev_acc_pattern_idx++) {
-        FlexDPNode* prev_node
-            = nodes[prev_inst_idx][prev_acc_pattern_idx].get();
-        if (prev_node->getPathCost() == std::numeric_limits<int>::max()) {
-          continue;
-        }
-
-        const int edge_cost = getEdgeCost(prev_node, curr_node, insts);
-        if (curr_node->getPathCost() == std::numeric_limits<int>::max()
-            || curr_node->getPathCost()
-                   > prev_node->getPathCost() + edge_cost) {
-          curr_node->setPathCost(prev_node->getPathCost() + edge_cost);
-          curr_node->setPrevNode(prev_node);
-        }
-      }
+      const int curr_node_cost = curr_node->getNodeCost();
+      relaxDPNodeWithLowerBound(
+          nodes[prev_inst_idx],
+          curr_node,
+          [&](int /*prev_idx*/, const FlexDPNode* prev_node) {
+            return is_virtual
+                       ? 0
+                       : std::min(prev_node->getNodeCost() + curr_node_cost,
+                                  kViolationCost);
+          },
+          [&](FlexDPNode* prev_node) {
+            return getEdgeCost(prev_node, curr_node, insts);
+          });
     }
   }
 }

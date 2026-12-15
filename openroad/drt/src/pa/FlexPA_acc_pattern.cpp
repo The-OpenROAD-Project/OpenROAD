@@ -392,40 +392,59 @@ void FlexPA::genPatternsPerform(
     const std::set<std::pair<int, int>>& viol_access_points,
     const int max_access_point_size)
 {
-  const int source_node_idx = pins.size() + 1;
-  for (int curr_pin_idx = 0; curr_pin_idx <= (int) pins.size();
-       curr_pin_idx++) {
-    for (int curr_acc_point_idx = 0;
-         curr_acc_point_idx < (int) nodes[curr_pin_idx].size();
+  const int num_pins = static_cast<int>(pins.size());
+  const int source_node_idx = num_pins + 1;
+  for (int curr_pin_idx = 0; curr_pin_idx <= num_pins; curr_pin_idx++) {
+    const int prev_pin_idx
+        = curr_pin_idx > 0 ? curr_pin_idx - 1 : source_node_idx;
+    const bool is_virtual = (curr_pin_idx == 0 || curr_pin_idx == num_pins);
+    const int num_curr_nodes = static_cast<int>(nodes[curr_pin_idx].size());
+    for (int curr_acc_point_idx = 0; curr_acc_point_idx < num_curr_nodes;
          curr_acc_point_idx++) {
       FlexDPNode* curr_node = nodes[curr_pin_idx][curr_acc_point_idx].get();
       if (curr_node->getNodeCost() == std::numeric_limits<int>::max()) {
         continue;
       }
-      int prev_pin_idx = curr_pin_idx > 0 ? curr_pin_idx - 1 : source_node_idx;
-      for (int prev_acc_point_idx = 0;
-           prev_acc_point_idx < nodes[prev_pin_idx].size();
-           prev_acc_point_idx++) {
-        FlexDPNode* prev_node = nodes[prev_pin_idx][prev_acc_point_idx].get();
-        if (prev_node->getPathCost() == std::numeric_limits<int>::max()) {
-          continue;
-        }
-
-        const int edge_cost = getEdgeCost(unique_inst,
-                                          prev_node,
-                                          curr_node,
-                                          pins,
-                                          vio_edges,
-                                          used_access_points,
-                                          viol_access_points,
-                                          max_access_point_size);
-        if (curr_node->getPathCost() == std::numeric_limits<int>::max()
-            || curr_node->getPathCost()
-                   > prev_node->getPathCost() + edge_cost) {
-          curr_node->setPathCost(prev_node->getPathCost() + edge_cost);
-          curr_node->setPrevNode(prev_node);
-        }
-      }
+      const int curr_node_cost = curr_node->getNodeCost();
+      const bool curr_viol = viol_access_points.contains(curr_node->getIdx());
+      const bool curr_repeated
+          = (!is_virtual && curr_pin_idx == num_pins - 1
+             && used_access_points.contains(curr_node->getIdx()));
+      relaxDPNodeWithLowerBound(
+          nodes[prev_pin_idx],
+          curr_node,
+          [&](const int prev_idx, const FlexDPNode* prev_node) {
+            if (curr_viol || viol_access_points.contains(prev_node->getIdx())) {
+              return kViolationCost;
+            }
+            if (is_virtual) {
+              return 0;
+            }
+            const int edge_idx = getFlatEdgeIdx(prev_pin_idx,
+                                                prev_idx,
+                                                curr_acc_point_idx,
+                                                max_access_point_size);
+            if (vio_edges[edge_idx] == 1) {
+              return kViolationCost;
+            }
+            if (curr_repeated
+                || (prev_pin_idx == 0
+                    && used_access_points.contains(prev_node->getIdx()))) {
+              return std::min(kRepeatedApCost, kViolationCost);
+            }
+            return std::min(prev_node->getNodeCost() + curr_node_cost,
+                            kViolationCost);
+          },
+          [&](FlexDPNode* prev_node) {
+            return getEdgeCost(unique_inst,
+                               prev_node,
+                               curr_node,
+                               pins,
+                               vio_edges,
+                               used_access_points,
+                               viol_access_points,
+                               max_access_point_size);
+          });
     }
   }
 }

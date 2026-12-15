@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <algorithm>
+#include <limits>
 #include <map>
 #include <memory>
 #include <ostream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "AbstractGraphicsFactory.h"
@@ -19,6 +22,7 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "openroad/dst/Distributed.h"
+#include "pa/FlexPA.h"
 #include "tst/db_fixture.h"
 #include "utl/ServiceRegistry.h"
 
@@ -838,6 +842,95 @@ TEST_F(MasterSwapPinAccessTest, DestroyAfterSwapClearsSavedState)
   EXPECT_EQ(router->getDesign()->getTopBlock()->getInst("u1"), nullptr);
   EXPECT_NE(firstAccessPoint(router.get(), "u1_new", "A"), nullptr);
   EXPECT_GT(observer.count("u2"), 0);
+}
+
+TEST(RelaxDPNodeTest, MatchesBruteForcePreservesTieBreakAndPrunes)
+{
+  // prev 0: unreachable (INT_MAX)
+  // prev 1: low bound (path 10 + min 5 = 15), actual hits violation (10 + 1e6)
+  // prev 2: ties optimum at 30, with bound 28 (visited after prev 3)
+  // prev 3: ties optimum at 30, with tighter bound 25 (visited before prev 2)
+  // prev 4: dominated (bound 35 > best 30), must be pruned
+  const int path_costs[5] = {std::numeric_limits<int>::max(), 10, 20, 20, 30};
+  const int min_edges[5] = {0, 5, 8, 5, 5};
+  const int true_edges[5] = {0, kViolationCost, 10, 10, 5};
+
+  std::vector<std::unique_ptr<FlexDPNode>> prev_nodes;
+  for (int i = 0; i < 5; ++i) {
+    auto node = std::make_unique<FlexDPNode>();
+    node->setPathCost(path_costs[i]);
+    node->setIdx({0, i});
+    prev_nodes.push_back(std::move(node));
+  }
+
+  FlexDPNode curr_node;
+  curr_node.setNodeCost(0);
+  curr_node.setIdx({1, 0});
+
+  int eval_calls = 0;
+  bool evaluated_prev4 = false;
+  relaxDPNodeWithLowerBound(
+      prev_nodes,
+      &curr_node,
+      [&](const int prev_idx, const FlexDPNode*) {
+        return min_edges[prev_idx];
+      },
+      [&](FlexDPNode* prev_node) {
+        const int prev_idx = prev_node->getIdx().second;
+        ++eval_calls;
+        if (prev_idx == 4) {
+          evaluated_prev4 = true;
+        }
+        return true_edges[prev_idx];
+      });
+
+  EXPECT_EQ(curr_node.getPathCost(), 30);
+  EXPECT_EQ(curr_node.getPrevNode(), prev_nodes[2].get());
+  EXPECT_FALSE(evaluated_prev4);
+  EXPECT_EQ(eval_calls, 3);
+}
+
+TEST(RelaxDPNodeTest, DetectsOverPruningFromInadmissibleBound)
+{
+  // prev 0 has actual cost 100 + kRepeatedApCost (1100), lower than prev 1's
+  // 2000. An un-clamped bound of 5000 exceeds actual 1000 and over-prunes
+  // prev 0; clamping to kRepeatedApCost recovers the exact optimum.
+  std::vector<std::unique_ptr<FlexDPNode>> prev_nodes;
+  for (const int path_cost : {100, 1000}) {
+    auto node = std::make_unique<FlexDPNode>();
+    node->setPathCost(path_cost);
+    node->setIdx({0, static_cast<int>(prev_nodes.size())});
+    prev_nodes.push_back(std::move(node));
+  }
+  const int true_edges[2] = {kRepeatedApCost, 1000};
+
+  FlexDPNode curr_admissible;
+  curr_admissible.setNodeCost(0);
+  relaxDPNodeWithLowerBound(
+      prev_nodes,
+      &curr_admissible,
+      [&](const int prev_idx, const FlexDPNode*) {
+        return prev_idx == 0 ? std::min(kRepeatedApCost, kViolationCost) : 1000;
+      },
+      [&](FlexDPNode* prev_node) {
+        return true_edges[prev_node->getIdx().second];
+      });
+  EXPECT_EQ(curr_admissible.getPathCost(), 100 + kRepeatedApCost);
+  EXPECT_EQ(curr_admissible.getPrevNode(), prev_nodes[0].get());
+
+  FlexDPNode curr_overpruned;
+  curr_overpruned.setNodeCost(0);
+  relaxDPNodeWithLowerBound(
+      prev_nodes,
+      &curr_overpruned,
+      [&](const int prev_idx, const FlexDPNode*) {
+        return prev_idx == 0 ? 5000 : 1000;
+      },
+      [&](FlexDPNode* prev_node) {
+        return true_edges[prev_node->getIdx().second];
+      });
+  EXPECT_EQ(curr_overpruned.getPathCost(), 2000);
+  EXPECT_EQ(curr_overpruned.getPrevNode(), prev_nodes[1].get());
 }
 
 }  // namespace
