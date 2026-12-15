@@ -1219,7 +1219,7 @@ void RepairDesign::repairDriver(sta::Vertex* drvr,
 
 void RepairDesign::collectNetDrivers(
     const sta::Pin* pin,
-    const bool is_input,
+    const bool is_load,
     std::vector<const sta::Vertex*>& drvrs) const
 {
   drvrs.clear();
@@ -1240,7 +1240,7 @@ void RepairDesign::collectNetDrivers(
   // Collect every driver on `pin`'s net from graph wire edges rather than
   // `network_->drivers()`, because `dbNetwork::drivers()` caches only
   // `dbNet::getFirstDriverTerm()` and omits co-drivers on multi-driver nets.
-  if (is_input) {
+  if (is_load) {
     if (sta::Vertex* load_v = graph_->pinLoadVertex(pin)) {
       add_load_net_drvrs(load_v);
       if (network_->direction(pin)->isBidirect()) {
@@ -1273,7 +1273,7 @@ void RepairDesign::collectNetDrivers(
       }
     }
   }
-  if (!is_input && drvrs.empty()) {
+  if (!is_load && drvrs.empty()) {
     add_pin_drvr(pin);
   }
 }
@@ -1284,8 +1284,8 @@ void RepairDesign::markRepairDirtyDrivers(
     std::unordered_set<const sta::Vertex*>& dirty_drvrs) const
 {
   std::vector<const sta::Vertex*> net_drvrs;
-  auto add_net_drvrs = [&](const sta::Pin* pin, const bool is_input) {
-    collectNetDrivers(pin, is_input, net_drvrs);
+  auto add_net_drvrs = [&](const sta::Pin* pin, const bool is_load) {
+    collectNetDrivers(pin, is_load, net_drvrs);
     dirty_drvrs.insert(net_drvrs.begin(), net_drvrs.end());
   };
   const sta::Pin* drvr_pin = drvr->pin();
@@ -1297,15 +1297,15 @@ void RepairDesign::markRepairDirtyDrivers(
         const sta::Pin* pin = pin_iter->next();
         const sta::PortDirection* dir = network_->direction(pin);
         if (dir->isAnyInput()) {
-          add_net_drvrs(pin, /*is_input=*/true);
+          add_net_drvrs(pin, /*is_load=*/true);
         }
         if (dir->isAnyOutput()) {
-          add_net_drvrs(pin, /*is_input=*/false);
+          add_net_drvrs(pin, /*is_load=*/false);
         }
       }
     }
   }
-  add_net_drvrs(drvr_pin, /*is_input=*/false);
+  add_net_drvrs(drvr_pin, /*is_load=*/false);
 }
 
 void RepairDesign::repairNet(sta::Net* net,

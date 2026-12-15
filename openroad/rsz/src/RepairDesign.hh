@@ -137,7 +137,7 @@ class RepairDesign : sta::dbStaState
                  bool delays_valid = false,
                  bool* parasitics_updated = nullptr);
   void collectNetDrivers(const sta::Pin* pin,
-                         bool is_input,
+                         bool is_load,
                          std::vector<const sta::Vertex*>& drvrs) const;
   void markRepairDirtyDrivers(
       const sta::Vertex* drvr,
