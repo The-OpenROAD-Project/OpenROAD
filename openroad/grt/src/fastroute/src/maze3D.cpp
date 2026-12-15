@@ -823,7 +823,7 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
         }
 
         // ripup the routing for the edge
-        if (!newRipup3DType3(netID, edgeID)) {
+        if (!newRipup3DType3(netID, edgeID, scratch.pending_updates)) {
           continue;
         }
 
@@ -1023,7 +1023,7 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
                      "recovering original route.",
                      nets_[netID]->getName(),
                      edgeID);
-          recoverEdge(netID, edgeID);
+          recoverEdge(netID, edgeID, scratch.pending_updates);
           recovered_edge = true;
           continue;
         }
@@ -1041,7 +1041,7 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
         int16_t curL = crossL;
 
         if (d1_base[scratch.localIndex(curL, curY, curX)] == 0) {
-          recoverEdge(netID, edgeID);
+          recoverEdge(netID, edgeID, scratch.pending_updates);
           continue;
         }
 
@@ -1439,21 +1439,23 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
             if (grids[i].x == grids[i + 1].x)  // a vertical edge
             {
               const int min_y = std::min(grids[i].y, grids[i + 1].y);
-              graph2d_.updateUsageV(grids[i].x, min_y, net, net->getEdgeCost());
-              updateEdge3DUsage(grids[i].x,
-                                min_y,
-                                grids[i].layer,
-                                EdgeDirection::Vertical,
-                                net->getLayerEdgeCost(grids[i].layer));
+              applyUsageUpdate(grids[i].x,
+                               min_y,
+                               grids[i].layer,
+                               EdgeDirection::Vertical,
+                               net,
+                               1,
+                               scratch.pending_updates);
             } else  // a horizontal edge
             {
               const int min_x = std::min(grids[i].x, grids[i + 1].x);
-              graph2d_.updateUsageH(min_x, grids[i].y, net, net->getEdgeCost());
-              updateEdge3DUsage(min_x,
-                                grids[i].y,
-                                grids[i].layer,
-                                EdgeDirection::Horizontal,
-                                net->getLayerEdgeCost(grids[i].layer));
+              applyUsageUpdate(min_x,
+                               grids[i].y,
+                               grids[i].layer,
+                               EdgeDirection::Horizontal,
+                               net,
+                               1,
+                               scratch.pending_updates);
             }
           }
         }

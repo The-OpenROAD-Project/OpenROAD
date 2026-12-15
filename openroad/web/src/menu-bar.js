@@ -427,7 +427,6 @@ function showPathDialog(app, title, tclCmd) {
     const okBtn = overlay.querySelector('.ok');
     const cancelBtn = overlay.querySelector('.cancel');
     let currentPath = '';
-    let selectedEntry = null;
 
     function close() {
         overlay.remove();
@@ -467,7 +466,6 @@ function showPathDialog(app, title, tclCmd) {
 
     function renderEntries(entries) {
         fileList.innerHTML = '';
-        selectedEntry = null;
 
         if (!entries || entries.length === 0) {
             const empty = document.createElement('div');
@@ -509,7 +507,6 @@ function showPathDialog(app, title, tclCmd) {
                     const prev = fileList.querySelector('.fb-selected');
                     if (prev) prev.classList.remove('fb-selected');
                     row.classList.add('fb-selected');
-                    selectedEntry = entry;
                     pathInput.value = currentPath + '/' + entry.name;
                     updateOkState();
                 });
@@ -548,7 +545,6 @@ function showPathDialog(app, title, tclCmd) {
                 }
             } else {
                 pathInput.value = '';
-                selectedEntry = null;
             }
             updateOkState();
         } catch (err) {

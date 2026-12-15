@@ -12,9 +12,9 @@
 #include <type_traits>
 #include <utility>
 
-#include "syn/lir/Checksum.h"
 #include "syn/lir/Ids.h"
 #include "syn/lir/NameInterner.h"
+#include "syn/utils/Checksum.h"
 
 namespace syn::lir {
 

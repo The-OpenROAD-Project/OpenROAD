@@ -4,12 +4,17 @@
 # Bazel --run_under wrapper for mull-runner.
 # Optional test env vars (pass via --test_env=...):
 #   MULL_INCLUDE_PATH   Comma-separated path regexes to restrict mutants to
-#                       (e.g. --test_env=MULL_INCLUDE_PATH=openroad/syn/src/lir)
+#                       (e.g. --test_env=MULL_INCLUDE_PATH=openroad/syn/src/lir).
+#                       Unset: defaults to the test's module, openroad/<module>/,
+#                       for tests under //openroad/<module>/. Set but empty
+#                       (--test_env=MULL_INCLUDE_PATH=): mutate everything.
 #   MULL_GIT_DIFF_REF   Git ref to restrict mutants to changed lines
 #                       (e.g. --test_env=MULL_GIT_DIFF_REF=origin/master)
 #   MULL_ALLOW_SURVIVING=1  Report surviving mutants without failing the test
 #   MULL_MIN_SCORE=N    Fail only if mutation score is below N (0-100)
 #   MULL_TIMEOUT=MS     Per-run timeout in milliseconds (default: 30000)
+#   MULL_WORKERS=N      Mutants run in parallel (default: 4). Total load is N
+#                       times the number of test targets Bazel runs at once.
 set -euo pipefail
 
 # --- begin runfiles.bash initialization v3 ---
@@ -35,6 +40,13 @@ fi
 BASE_CONFIG="$(rlocation _main/bazel/mull/mull.yml || true)"
 TEST_BIN="$1"
 shift
+
+# Score a test only on its own module's code, not on shared code (utl, odb,
+# ...) that it happens to execute.
+if [[ -z "${MULL_INCLUDE_PATH+x}" \
+  && "${TEST_TARGET:-}" =~ ^@{0,2}//openroad/([^/:]+)[/:] ]]; then
+  MULL_INCLUDE_PATH="openroad/${BASH_REMATCH[1]}/"
+fi
 
 if [[ -n "${MULL_INCLUDE_PATH:-}" || -n "${MULL_GIT_DIFF_REF:-}" ]]; then
   TMP_CONFIG="${TEST_TMPDIR:-/tmp}/mull_effective.yml"
@@ -68,10 +80,16 @@ elif [[ -n "${BASE_CONFIG}" && -f "${BASE_CONFIG}" ]]; then
   export MULL_CONFIG="${BASE_CONFIG}"
 fi
 
+MULL_WORKERS="${MULL_WORKERS:-4}"
+if [[ ! "${MULL_WORKERS}" =~ ^[1-9][0-9]*$ ]]; then
+  echo "ERROR: MULL_WORKERS must be a positive integer, got '${MULL_WORKERS}'" >&2
+  exit 1
+fi
+
 ARGS=(
   --no-cache
   "--timeout=${MULL_TIMEOUT:-30000}"
-  --workers=4
+  "--workers=${MULL_WORKERS}"
   --reporters=IDE
   --ide-reporter-show-killed
 )
