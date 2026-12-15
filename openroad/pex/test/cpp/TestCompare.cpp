@@ -14,11 +14,11 @@ NetComparison net(const double fsv_total,
                   const double pex_total,
                   std::vector<NetComparison::Coupling> couplings = {})
 {
-  NetComparison c;
-  c.fsv_total = fsv_total;
-  c.pex_total = pex_total;
-  c.couplings = std::move(couplings);
-  return c;
+  NetComparison comparison;
+  comparison.fsv_total = fsv_total;
+  comparison.pex_total = pex_total;
+  comparison.couplings = std::move(couplings);
+  return comparison;
 }
 
 // A small net off by more than 5% but less than the floor is accurate; a
@@ -57,10 +57,10 @@ TEST(Compare, FloorCountsSmallCouplingErrors)
           }),
       net(20, 20, {{.net = "d", .fsv = 2, .pex = 2.5}}),  // +25%, 0.5 fF
   };
-  const CompareScore s = score(nets, 0.1);
-  EXPECT_EQ(s.couplings, 4);
-  EXPECT_EQ(s.couplings_relative, 1);
-  EXPECT_EQ(s.couplings_accurate, 2);
+  const CompareScore result = score(nets, 0.1);
+  EXPECT_EQ(result.couplings, 4);
+  EXPECT_EQ(result.couplings_relative, 1);
+  EXPECT_EQ(result.couplings_accurate, 2);
   EXPECT_EQ(score(nets, 0).couplings_accurate, 1);
 }
 

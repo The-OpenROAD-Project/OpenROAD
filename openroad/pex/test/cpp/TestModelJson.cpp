@@ -17,14 +17,22 @@ namespace {
 Model sample()
 {
   Model model;
-  LateralTable& t = model.addLateral({"m2", "m1", "m3"},
-                                     LateralTable({0.14, 0.21}, {0.14, 0.7}));
-  const int n = t.spacingCount();
-  for (int w = 0; w < t.widthCount(); w++) {
-    for (int l = 0; l < n; l++) {
-      for (int r = l; r < n; r++) {
-        const double v = 0.001 * ((w * n + l) * n + r);
-        t.set(w, l, r, {1 + v, 2 + v, 3 + v, 4 + v, 5 + v});
+  LateralTable& lateral = model.addLateral(
+      {"m2", "m1", "m3"}, LateralTable({0.14, 0.21}, {0.14, 0.7}));
+  const int lateral_spacing_count = lateral.spacingCount();
+  for (int width_index = 0; width_index < lateral.widthCount(); width_index++) {
+    for (int left_index = 0; left_index < lateral_spacing_count; left_index++) {
+      for (int right_index = left_index; right_index < lateral_spacing_count;
+           right_index++) {
+        const double value
+            = 0.001
+              * ((width_index * lateral_spacing_count + left_index)
+                     * lateral_spacing_count
+                 + right_index);
+        lateral.set(width_index,
+                    left_index,
+                    right_index,
+                    {1 + value, 2 + value, 3 + value, 4 + value, 5 + value});
       }
     }
   }
@@ -39,35 +47,37 @@ Model sample()
       CrossingTable({0.1, 0.9},
                     {{0.8, 0.85}, {0.5, 0.6}, {0.9, 0.95}, {0.7, 0.75}},
                     {0.14}));
-  DiagonalTable& d = model.addDiagonal(
+  DiagonalTable& diagonal = model.addDiagonal(
       {"m2", "m1", ""},
       DiagonalTable({0.14, 0.42}, {-0.07, 0, 0.5}, {0.14, 0.28}, {0.14}));
   model
       .addDiagonal({"m2", "m1", "m3"},
                    DiagonalTable({0.14}, {0}, {0.14}, {0.14}))
       .set(0, 0, 0, 0, {0.01, 0.005, -0.001, -0.004});
-  const int nf = d.farCount();
-  const int ns = d.spacingCount();
-  const int ng = d.gapCount();
-  for (int i = 0; i < static_cast<int>(d.values().size()); i++) {
-    const double v = 0.01 * i;
-    d.set(i / nf / ns / ng,
-          (i / nf / ns) % ng,
-          (i / nf) % ns,
-          i % nf,
-          {v, 1.1 * v, -0.1 * v});
+  const int diagonal_far_count = diagonal.farCount();
+  const int diagonal_spacing_count = diagonal.spacingCount();
+  const int diagonal_gap_count = diagonal.gapCount();
+  for (int i = 0; i < static_cast<int>(diagonal.values().size()); i++) {
+    const double value = 0.01 * i;
+    diagonal.set(
+        i / diagonal_far_count / diagonal_spacing_count / diagonal_gap_count,
+        (i / diagonal_far_count / diagonal_spacing_count) % diagonal_gap_count,
+        (i / diagonal_far_count) % diagonal_spacing_count,
+        i % diagonal_far_count,
+        {value, 1.1 * value, -0.1 * value});
   }
   EndTable& free = model.addEnd({"m2", "", ""}, EndTable({0.14, 0.7}));
   free.set(0, 0, 0, {0.031});
   free.set(1, 0, 0, {0.09});
-  EndTable& e = model.addEnd({"m2", "m1", "m3"},
-                             EndTable({0.14}, {0.14}, {0.14, 0.56}));
-  for (int i = 0; i < static_cast<int>(e.values().size()); i++) {
-    const double v = 0.01 * (i + 1);
-    e.set(0, i / 3, i % 3, {v, v / 2, v / 4, v / 8, v / 16});
+  EndTable& covered = model.addEnd({"m2", "m1", "m3"},
+                                   EndTable({0.14}, {0.14}, {0.14, 0.56}));
+  for (int i = 0; i < static_cast<int>(covered.values().size()); i++) {
+    const double value = 0.01 * (i + 1);
+    covered.set(
+        0, i / 3, i % 3, {value, value / 2, value / 4, value / 8, value / 16});
   }
-  e.setSides(0, 0, 1, {0.07, 0.01, 0.02, 0.03, 0.004});
-  e.setCorners(0, {{-0.03, -0.01, -0.005}, {0.02, 0.004, 0.003}});
+  covered.setSides(0, 0, 1, {0.07, 0.01, 0.02, 0.03, 0.004});
+  covered.setCorners(0, {{-0.03, -0.01, -0.005}, {0.02, 0.004, 0.003}});
   return model;
 }
 
@@ -89,35 +99,35 @@ TEST(ModelJson, RoundTrip)
   EXPECT_EQ(source.fingerprint, "abc123");
   EXPECT_EQ(source.stack, "def456");
   ASSERT_EQ(back.laterals().size(), 1u);
-  const LateralTable* t = back.lateral({"m2", "m1", "m3"});
-  ASSERT_NE(t, nullptr);
-  const LateralTable& e = *model.lateral({"m2", "m1", "m3"});
-  EXPECT_EQ(t->widths(), e.widths());
-  EXPECT_EQ(t->spacings(), e.spacings());
-  ASSERT_EQ(t->values().size(), e.values().size());
-  for (size_t i = 0; i < e.values().size(); i++) {
-    EXPECT_EQ(t->values()[i].ground, e.values()[i].ground);
-    EXPECT_EQ(t->values()[i].left, e.values()[i].left);
-    EXPECT_EQ(t->values()[i].right, e.values()[i].right);
-    EXPECT_EQ(t->values()[i].below, e.values()[i].below);
-    EXPECT_EQ(t->values()[i].above, e.values()[i].above);
+  const LateralTable* lateral = back.lateral({"m2", "m1", "m3"});
+  ASSERT_NE(lateral, nullptr);
+  const LateralTable& expected = *model.lateral({"m2", "m1", "m3"});
+  EXPECT_EQ(lateral->widths(), expected.widths());
+  EXPECT_EQ(lateral->spacings(), expected.spacings());
+  ASSERT_EQ(lateral->values().size(), expected.values().size());
+  for (size_t i = 0; i < expected.values().size(); i++) {
+    EXPECT_EQ(lateral->values()[i].ground, expected.values()[i].ground);
+    EXPECT_EQ(lateral->values()[i].left, expected.values()[i].left);
+    EXPECT_EQ(lateral->values()[i].right, expected.values()[i].right);
+    EXPECT_EQ(lateral->values()[i].below, expected.values()[i].below);
+    EXPECT_EQ(lateral->values()[i].above, expected.values()[i].above);
   }
-  const CrossingTable* c = back.crossing({"m2", "m3", ""});
-  ASSERT_NE(c, nullptr);
-  EXPECT_EQ(c->gaps(), model.crossing({"m2", "m3", ""})->gaps());
-  ASSERT_EQ(c->values().size(), 3u);
-  EXPECT_EQ(c->values()[1].total, 0.73);
-  EXPECT_EQ(c->values()[2].cross, 0.6);
-  EXPECT_TRUE(c->spacings().empty());
-  ASSERT_TRUE(c->hasReach());
+  const CrossingTable* crossing = back.crossing({"m2", "m3", ""});
+  ASSERT_NE(crossing, nullptr);
+  EXPECT_EQ(crossing->gaps(), model.crossing({"m2", "m3", ""})->gaps());
+  ASSERT_EQ(crossing->values().size(), 3u);
+  EXPECT_EQ(crossing->values()[1].total, 0.73);
+  EXPECT_EQ(crossing->values()[2].cross, 0.6);
+  EXPECT_TRUE(crossing->spacings().empty());
+  ASSERT_TRUE(crossing->hasReach());
   const CrossingTable* planed = back.crossing({"m2", "m3", "m1"});
   ASSERT_NE(planed, nullptr);
   EXPECT_EQ(planed->values()[0].cross, 0.4);
-  EXPECT_EQ(c->reach().width, 0.14);
-  EXPECT_EQ(c->reach().past, (std::vector<double>{0, 0.3}));
-  EXPECT_EQ(c->reach().extents, (std::vector<double>{0, 2}));
-  EXPECT_EQ(c->reach().at(1, 0).total, 0.3);
-  EXPECT_EQ(c->reach().at(1, 0).cross, 0.2);
+  EXPECT_EQ(crossing->reach().width, 0.14);
+  EXPECT_EQ(crossing->reach().past, (std::vector<double>{0, 0.3}));
+  EXPECT_EQ(crossing->reach().extents, (std::vector<double>{0, 2}));
+  EXPECT_EQ(crossing->reach().at(1, 0).total, 0.3);
+  EXPECT_EQ(crossing->reach().at(1, 0).cross, 0.2);
   const CrossingTable* beside = back.crossing({"m2", "m1", ""});
   ASSERT_NE(beside, nullptr);
   EXPECT_FALSE(beside->hasReach());
@@ -128,14 +138,15 @@ TEST(ModelJson, RoundTrip)
   const DiagonalTable* opposite = back.diagonal({"m2", "m1", "m3"});
   ASSERT_NE(opposite, nullptr);
   EXPECT_EQ(opposite->at(0, 0, 0, 0).plane_delta, -0.004);
-  const DiagonalTable* d = back.diagonal({"m2", "m1", ""});
-  ASSERT_NE(d, nullptr);
-  EXPECT_EQ(d->gaps(), model.diagonal({"m2", "m1", ""})->gaps());
-  EXPECT_EQ(d->farSpacings(), model.diagonal({"m2", "m1", ""})->farSpacings());
-  ASSERT_EQ(d->values().size(), 2u * 3 * 3 * 2);
-  EXPECT_EQ(d->values()[5].coupling, 0.05);
-  EXPECT_DOUBLE_EQ(d->values()[5].total_delta, 1.1 * 0.05);
-  EXPECT_DOUBLE_EQ(d->values()[5].lateral_delta, -0.1 * 0.05);
+  const DiagonalTable* diagonal = back.diagonal({"m2", "m1", ""});
+  ASSERT_NE(diagonal, nullptr);
+  EXPECT_EQ(diagonal->gaps(), model.diagonal({"m2", "m1", ""})->gaps());
+  EXPECT_EQ(diagonal->farSpacings(),
+            model.diagonal({"m2", "m1", ""})->farSpacings());
+  ASSERT_EQ(diagonal->values().size(), 2u * 3 * 3 * 2);
+  EXPECT_EQ(diagonal->values()[5].coupling, 0.05);
+  EXPECT_DOUBLE_EQ(diagonal->values()[5].total_delta, 1.1 * 0.05);
+  EXPECT_DOUBLE_EQ(diagonal->values()[5].lateral_delta, -0.1 * 0.05);
   const EndTable* end = back.end({"m2", "", ""});
   ASSERT_NE(end, nullptr);
   EXPECT_EQ(end->widths(), model.end({"m2", "", ""})->widths());
@@ -170,11 +181,12 @@ TEST(ModelJson, RoundTrip)
 TEST(ModelJson, WritesHalfTheLateralGrid)
 {
   Model model;
-  LateralTable& t = model.addLateral({"m1", "", ""}, LateralTable({1, 2}, {1}));
-  for (int w = 0; w < 2; w++) {
-    t.set(w, 0, 0, {1, 2, 2, 0, 0});
-    t.set(w, 0, 1, {3, 4, 0, 0, 0});
-    t.set(w, 1, 1, {5, 0, 0, 0, 0});
+  LateralTable& table
+      = model.addLateral({"m1", "", ""}, LateralTable({1, 2}, {1}));
+  for (int width_index = 0; width_index < 2; width_index++) {
+    table.set(width_index, 0, 0, {1, 2, 2, 0, 0});
+    table.set(width_index, 0, 1, {3, 4, 0, 0, 0});
+    table.set(width_index, 1, 1, {5, 0, 0, 0, 0});
   }
   std::stringstream text;
   writeModel(model, {}, text);
@@ -183,12 +195,12 @@ TEST(ModelJson, WritesHalfTheLateralGrid)
   const std::string written = text.str();
   EXPECT_EQ(std::count(written.begin(), written.end(), '['), 4 + 3 + 6);
   const Model back = readModel(text);
-  const LateralTable* b = back.lateral({"m1", "", ""});
-  ASSERT_NE(b, nullptr);
-  EXPECT_EQ(b->at(1, 0, 1).left, 4);
-  EXPECT_EQ(b->at(1, 1, 0).right, 4);
-  EXPECT_EQ(b->at(1, 1, 0).left, 0);
-  EXPECT_EQ(b->at(1, 1, 0).ground, 3);
+  const LateralTable* restored = back.lateral({"m1", "", ""});
+  ASSERT_NE(restored, nullptr);
+  EXPECT_EQ(restored->at(1, 0, 1).left, 4);
+  EXPECT_EQ(restored->at(1, 1, 0).right, 4);
+  EXPECT_EQ(restored->at(1, 1, 0).left, 0);
+  EXPECT_EQ(restored->at(1, 1, 0).ground, 3);
 }
 
 // Values carry seven significant digits, enough for solves good to a

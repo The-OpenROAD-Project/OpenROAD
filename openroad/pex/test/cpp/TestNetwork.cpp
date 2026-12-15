@@ -79,12 +79,14 @@ class NetworkTest : public tst::DbFixture
 
 TEST_F(NetworkTest, WireAndCut)
 {
-  const Resistance r(stack_, tech_);
-  EXPECT_NEAR(r.wire(met1_, 140, 10000), 10 * kMet1PerUm, 1e-9);
-  EXPECT_NEAR(r.cut(tech_->findLayer("via"), {0, 0, 150, 150}), kViaCut, 1e-9);
-  // A cut twice the area is half the resistance.
+  const Resistance resistance(stack_, tech_);
+  EXPECT_NEAR(resistance.wire(met1_, 140, 10000), 10 * kMet1PerUm, 1e-9);
   EXPECT_NEAR(
-      r.cut(tech_->findLayer("via"), {0, 0, 300, 150}), kViaCut / 2, 1e-9);
+      resistance.cut(tech_->findLayer("via"), {0, 0, 150, 150}), kViaCut, 1e-9);
+  // A cut twice the area is half the resistance.
+  EXPECT_NEAR(resistance.cut(tech_->findLayer("via"), {0, 0, 300, 150}),
+              kViaCut / 2,
+              1e-9);
 
   stack_.setGlobalTemperature(125);
   const Resistance hot(stack_, tech_);
@@ -102,13 +104,13 @@ TEST_F(NetworkTest, MissingConductor)
       std::regex_replace(text.str(), std::regex("met5"), "top"));
   const fsv::Stack stack = fsv::readItf(renamed);
   // Only a wire on the layer the stack lacks is an error.
-  const Resistance r(stack, tech_);
-  EXPECT_NEAR(r.wire(met1_, 140, 10000), 10 * kMet1PerUm, 1e-9);
+  const Resistance resistance(stack, tech_);
+  EXPECT_NEAR(resistance.wire(met1_, 140, 10000), 10 * kMet1PerUm, 1e-9);
   try {
-    r.wire(tech_->findLayer("met5"), 1600, 10000);
+    resistance.wire(tech_->findLayer("met5"), 1600, 10000);
     FAIL() << "no error";
-  } catch (const std::invalid_argument& e) {
-    EXPECT_NE(std::string(e.what()).find("met5"), std::string::npos);
+  } catch (const std::invalid_argument& error) {
+    EXPECT_NE(std::string(error.what()).find("met5"), std::string::npos);
   }
 }
 
@@ -116,9 +118,9 @@ TEST_F(NetworkTest, NoWire)
 {
   makeNet(1);
   odb::dbWire::destroy(wire_);
-  const Network n = buildNetwork(net_, Resistance(stack_, tech_), 50);
-  EXPECT_TRUE(n.nodes.empty());
-  EXPECT_TRUE(n.resistors.empty());
+  const Network network = buildNetwork(net_, Resistance(stack_, tech_), 50);
+  EXPECT_TRUE(network.nodes.empty());
+  EXPECT_TRUE(network.resistors.empty());
 }
 
 // A jog from the block pin to an inverter: a node at the corner only when
@@ -126,18 +128,18 @@ TEST_F(NetworkTest, NoWire)
 TEST_F(NetworkTest, Jog)
 {
   makeNet(1);
-  odb::dbWireEncoder e;
-  e.begin(wire_);
-  e.newPath(met1_, odb::dbWireType::ROUTED);
-  e.addPoint(0, 0);
-  e.addBTerm(bterm_);
-  const int across = e.addPoint(10000, 0);
-  const int up = e.addPoint(10000, 5000);
-  e.addITerm(iterms_[0]);
-  e.end();
-  const Resistance r(stack_, tech_);
+  odb::dbWireEncoder encoder;
+  encoder.begin(wire_);
+  encoder.newPath(met1_, odb::dbWireType::ROUTED);
+  encoder.addPoint(0, 0);
+  encoder.addBTerm(bterm_);
+  const int across = encoder.addPoint(10000, 0);
+  const int up = encoder.addPoint(10000, 5000);
+  encoder.addITerm(iterms_[0]);
+  encoder.end();
+  const Resistance resistance(stack_, tech_);
 
-  const Network each = buildNetwork(net_, r, 0);
+  const Network each = buildNetwork(net_, resistance, 0);
   ASSERT_EQ(each.nodes.size(), 3);
   EXPECT_EQ(each.nodes[0].kind, NetNode::Kind::kBTerm);
   EXPECT_EQ(each.nodes[1].kind, NetNode::Kind::kJunction);
@@ -150,7 +152,7 @@ TEST_F(NetworkTest, Jog)
   EXPECT_EQ(each.resistors[1].target, 2);
   EXPECT_NEAR(each.resistors[1].resistance, 5 * kMet1PerUm, 1e-9);
 
-  const Network merged = buildNetwork(net_, r, 50);
+  const Network merged = buildNetwork(net_, resistance, 50);
   ASSERT_EQ(merged.nodes.size(), 2);
   ASSERT_EQ(merged.resistors.size(), 1);
   EXPECT_NEAR(merged.resistors[0].resistance, 15 * kMet1PerUm, 1e-9);
@@ -164,7 +166,7 @@ TEST_F(NetworkTest, Jog)
   EXPECT_THROW(merged.place(12345, {0, 0}), std::out_of_range);
 
   // Below 15 µm of resistance a node comes at the corner.
-  const Network split = buildNetwork(net_, r, 12 * kMet1PerUm);
+  const Network split = buildNetwork(net_, resistance, 12 * kMet1PerUm);
   EXPECT_EQ(split.resistors.size(), 2);
 }
 
@@ -172,45 +174,46 @@ TEST_F(NetworkTest, Jog)
 TEST_F(NetworkTest, Branch)
 {
   makeNet(2);
-  odb::dbWireEncoder e;
-  e.begin(wire_);
-  e.newPath(met1_, odb::dbWireType::ROUTED);
-  e.addPoint(0, 0);
-  e.addBTerm(bterm_);
-  const int middle = e.addPoint(10000, 0);
-  e.addPoint(20000, 0);
-  e.addITerm(iterms_[0]);
-  e.newPath(middle, odb::dbWireType::ROUTED);
-  e.addPoint(10000, 5000);
-  e.addITerm(iterms_[1]);
-  e.end();
+  odb::dbWireEncoder encoder;
+  encoder.begin(wire_);
+  encoder.newPath(met1_, odb::dbWireType::ROUTED);
+  encoder.addPoint(0, 0);
+  encoder.addBTerm(bterm_);
+  const int middle = encoder.addPoint(10000, 0);
+  encoder.addPoint(20000, 0);
+  encoder.addITerm(iterms_[0]);
+  encoder.newPath(middle, odb::dbWireType::ROUTED);
+  encoder.addPoint(10000, 5000);
+  encoder.addITerm(iterms_[1]);
+  encoder.end();
 
-  const Network n = buildNetwork(net_, Resistance(stack_, tech_), 50);
-  ASSERT_EQ(n.nodes.size(), 4);
-  ASSERT_EQ(n.resistors.size(), 3);
-  const int junction = n.resistors[0].target;
-  EXPECT_EQ(n.nodes[junction].kind, NetNode::Kind::kJunction);
-  EXPECT_EQ(n.resistors[1].source, junction);
-  EXPECT_EQ(n.resistors[2].source, junction);
-  EXPECT_EQ(n.resistors[2].target, n.iterms.at(iterms_[1]->getId()));
-  EXPECT_NEAR(n.resistors[2].resistance, 5 * kMet1PerUm, 1e-9);
+  const Network network = buildNetwork(net_, Resistance(stack_, tech_), 50);
+  ASSERT_EQ(network.nodes.size(), 4);
+  ASSERT_EQ(network.resistors.size(), 3);
+  const int junction = network.resistors[0].target;
+  EXPECT_EQ(network.nodes[junction].kind, NetNode::Kind::kJunction);
+  EXPECT_EQ(network.resistors[1].source, junction);
+  EXPECT_EQ(network.resistors[2].source, junction);
+  EXPECT_EQ(network.resistors[2].target,
+            network.iterms.at(iterms_[1]->getId()));
+  EXPECT_NEAR(network.resistors[2].resistance, 5 * kMet1PerUm, 1e-9);
 }
 
 // Whether every node of a network is joined to node 0 through resistors.
-bool connected(const Network& n)
+bool connected(const Network& network)
 {
-  std::vector<int> group(n.nodes.size());
+  std::vector<int> group(network.nodes.size());
   std::iota(group.begin(), group.end(), 0);
-  auto find = [&](int i) {
-    while (group[i] != i) {
-      i = group[i] = group[group[i]];
+  auto find = [&](int node) {
+    while (group[node] != node) {
+      node = group[node] = group[group[node]];
     }
-    return i;
+    return node;
   };
-  for (const NetResistor& r : n.resistors) {
-    group[find(r.source)] = find(r.target);
+  for (const NetResistor& resistor : network.resistors) {
+    group[find(resistor.source)] = find(resistor.target);
   }
-  for (size_t i = 0; i < n.nodes.size(); i++) {
+  for (size_t i = 0; i < network.nodes.size(); i++) {
     if (find(static_cast<int>(i)) != find(0)) {
       return false;
     }
@@ -222,24 +225,24 @@ bool connected(const Network& n)
 TEST_F(NetworkTest, PinOnBranchStart)
 {
   makeNet(2);
-  odb::dbWireEncoder e;
-  e.begin(wire_);
-  e.newPath(met1_, odb::dbWireType::ROUTED);
-  e.addPoint(0, 0);
-  e.addBTerm(bterm_);
-  const int middle = e.addPoint(10000, 0);
-  e.addPoint(20000, 0);
-  e.addITerm(iterms_[0]);
-  e.newPath(middle, odb::dbWireType::ROUTED);
-  e.addPoint(10000, 0);
-  e.addITerm(iterms_[1]);
-  e.addPoint(10000, 5000);
-  e.end();
+  odb::dbWireEncoder encoder;
+  encoder.begin(wire_);
+  encoder.newPath(met1_, odb::dbWireType::ROUTED);
+  encoder.addPoint(0, 0);
+  encoder.addBTerm(bterm_);
+  const int middle = encoder.addPoint(10000, 0);
+  encoder.addPoint(20000, 0);
+  encoder.addITerm(iterms_[0]);
+  encoder.newPath(middle, odb::dbWireType::ROUTED);
+  encoder.addPoint(10000, 0);
+  encoder.addITerm(iterms_[1]);
+  encoder.addPoint(10000, 5000);
+  encoder.end();
 
-  const Network n = buildNetwork(net_, Resistance(stack_, tech_), 50);
-  EXPECT_TRUE(connected(n));
-  ASSERT_TRUE(n.iterms.contains(iterms_[1]->getId()));
-  const NetNode& pin = n.nodes[n.iterms.at(iterms_[1]->getId())];
+  const Network network = buildNetwork(net_, Resistance(stack_, tech_), 50);
+  EXPECT_TRUE(connected(network));
+  ASSERT_TRUE(network.iterms.contains(iterms_[1]->getId()));
+  const NetNode& pin = network.nodes[network.iterms.at(iterms_[1]->getId())];
   EXPECT_EQ(pin.kind, NetNode::Kind::kITerm);
   EXPECT_EQ(pin.point, odb::Point(10000, 0));
 }
@@ -248,75 +251,82 @@ TEST_F(NetworkTest, PinOnBranchStart)
 TEST_F(NetworkTest, TwoPinsOnePoint)
 {
   makeNet(2);
-  odb::dbWireEncoder e;
-  e.begin(wire_);
-  e.newPath(met1_, odb::dbWireType::ROUTED);
-  e.addPoint(0, 0);
-  e.addBTerm(bterm_);
-  e.addITerm(iterms_[0]);
-  e.addPoint(10000, 0);
-  e.addITerm(iterms_[1]);
-  e.end();
+  odb::dbWireEncoder encoder;
+  encoder.begin(wire_);
+  encoder.newPath(met1_, odb::dbWireType::ROUTED);
+  encoder.addPoint(0, 0);
+  encoder.addBTerm(bterm_);
+  encoder.addITerm(iterms_[0]);
+  encoder.addPoint(10000, 0);
+  encoder.addITerm(iterms_[1]);
+  encoder.end();
 
-  const Network n = buildNetwork(net_, Resistance(stack_, tech_), 50);
-  EXPECT_TRUE(connected(n));
-  ASSERT_TRUE(n.bterms.contains(bterm_->getId()));
-  ASSERT_TRUE(n.iterms.contains(iterms_[0]->getId()));
-  const int b = n.bterms.at(bterm_->getId());
-  const int i = n.iterms.at(iterms_[0]->getId());
-  EXPECT_NE(b, i);
-  EXPECT_TRUE(std::ranges::any_of(n.resistors, [&](const NetResistor& r) {
-    return r.resistance == 0
-           && ((r.source == b && r.target == i)
-               || (r.source == i && r.target == b));
-  }));
+  const Network network = buildNetwork(net_, Resistance(stack_, tech_), 50);
+  EXPECT_TRUE(connected(network));
+  ASSERT_TRUE(network.bterms.contains(bterm_->getId()));
+  ASSERT_TRUE(network.iterms.contains(iterms_[0]->getId()));
+  const int bterm_node = network.bterms.at(bterm_->getId());
+  const int iterm_node = network.iterms.at(iterms_[0]->getId());
+  EXPECT_NE(bterm_node, iterm_node);
+  EXPECT_TRUE(
+      std::ranges::any_of(network.resistors, [&](const NetResistor& resistor) {
+        return resistor.resistance == 0
+               && ((resistor.source == bterm_node
+                    && resistor.target == iterm_node)
+                   || (resistor.source == iterm_node
+                       && resistor.target == bterm_node));
+      }));
 }
 
 // A via joins the wires on each side in series.
 TEST_F(NetworkTest, Via)
 {
   makeNet(1);
-  odb::dbWireEncoder e;
-  e.begin(wire_);
-  e.newPath(met1_, odb::dbWireType::ROUTED);
-  e.addPoint(0, 0);
-  e.addBTerm(bterm_);
-  e.addPoint(5000, 0);
-  const int via = e.addTechVia(tech_->findVia("M1M2_PR"));
-  e.addPoint(5000, 5000);
-  e.addITerm(iterms_[0]);
-  e.end();
+  odb::dbWireEncoder encoder;
+  encoder.begin(wire_);
+  encoder.newPath(met1_, odb::dbWireType::ROUTED);
+  encoder.addPoint(0, 0);
+  encoder.addBTerm(bterm_);
+  encoder.addPoint(5000, 0);
+  const int via = encoder.addTechVia(tech_->findVia("M1M2_PR"));
+  encoder.addPoint(5000, 5000);
+  encoder.addITerm(iterms_[0]);
+  encoder.end();
 
-  const Network n = buildNetwork(net_, Resistance(stack_, tech_), 50);
-  ASSERT_EQ(n.resistors.size(), 1);
-  EXPECT_NEAR(n.resistors[0].resistance, (10 * kMet1PerUm) + kViaCut, 1e-9);
-  const double before = 5 * kMet1PerUm / n.resistors[0].resistance;
-  const double after = (5 * kMet1PerUm + kViaCut) / n.resistors[0].resistance;
-  EXPECT_NEAR(n.place(via, {5000, 0}).fraction, (before + after) / 2, 1e-12);
+  const Network network = buildNetwork(net_, Resistance(stack_, tech_), 50);
+  ASSERT_EQ(network.resistors.size(), 1);
+  EXPECT_NEAR(
+      network.resistors[0].resistance, (10 * kMet1PerUm) + kViaCut, 1e-9);
+  const double before = 5 * kMet1PerUm / network.resistors[0].resistance;
+  const double after
+      = (5 * kMet1PerUm + kViaCut) / network.resistors[0].resistance;
+  EXPECT_NEAR(
+      network.place(via, {5000, 0}).fraction, (before + after) / 2, 1e-12);
 }
 
 // A short starts a path at an earlier junction's node.
 TEST_F(NetworkTest, Short)
 {
   makeNet(2);
-  odb::dbWireEncoder e;
-  e.begin(wire_);
-  e.newPath(met1_, odb::dbWireType::ROUTED);
-  e.addPoint(0, 0);
-  e.addBTerm(bterm_);
-  const int middle = e.addPoint(10000, 0);
-  e.addPoint(20000, 0);
-  e.addITerm(iterms_[0]);
-  e.newPathShort(middle, met2_, odb::dbWireType::ROUTED);
-  e.addPoint(10000, 0);
-  e.addPoint(10000, 5000);
-  e.addITerm(iterms_[1]);
-  e.end();
+  odb::dbWireEncoder encoder;
+  encoder.begin(wire_);
+  encoder.newPath(met1_, odb::dbWireType::ROUTED);
+  encoder.addPoint(0, 0);
+  encoder.addBTerm(bterm_);
+  const int middle = encoder.addPoint(10000, 0);
+  encoder.addPoint(20000, 0);
+  encoder.addITerm(iterms_[0]);
+  encoder.newPathShort(middle, met2_, odb::dbWireType::ROUTED);
+  encoder.addPoint(10000, 0);
+  encoder.addPoint(10000, 5000);
+  encoder.addITerm(iterms_[1]);
+  encoder.end();
 
-  const Network n = buildNetwork(net_, Resistance(stack_, tech_), 50);
-  ASSERT_EQ(n.resistors.size(), 3);
-  EXPECT_EQ(n.resistors[2].source, n.resistors[0].target);
-  EXPECT_EQ(n.resistors[2].target, n.iterms.at(iterms_[1]->getId()));
+  const Network network = buildNetwork(net_, Resistance(stack_, tech_), 50);
+  ASSERT_EQ(network.resistors.size(), 3);
+  EXPECT_EQ(network.resistors[2].source, network.resistors[0].target);
+  EXPECT_EQ(network.resistors[2].target,
+            network.iterms.at(iterms_[1]->getId()));
 }
 
 }  // namespace
