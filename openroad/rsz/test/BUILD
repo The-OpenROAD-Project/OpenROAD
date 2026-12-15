@@ -198,6 +198,7 @@ TESTS = [
     "repair_setup_pnr_aware_buffer",
     "repair_setup_pnr_aware_clone",
     "repair_setup_pnr_aware_congestion",
+    "repair_setup_pnr_aware_halo",
     "repair_setup_pnr_aware_off",
     "repair_setup_pnr_aware_parallel",
     "repair_setup_pnr_aware_sizeup",

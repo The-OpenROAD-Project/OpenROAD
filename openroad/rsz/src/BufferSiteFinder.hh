@@ -105,7 +105,8 @@ class BufferSiteFinder
 
   // Build the state the siting queries otherwise build on first use (the
   // legalized and routed checks, the row grid, the congestion map, the density
-  // grid) so the worker planners do not race to build it.
+  // grid) so the worker planners do not race to build it. Main thread only,
+  // before every batch of worker plans: an edit can make a grid stale.
   void prepareForPlanning();
 
   // Forget a missing density grid, so the next command looks for it again; the

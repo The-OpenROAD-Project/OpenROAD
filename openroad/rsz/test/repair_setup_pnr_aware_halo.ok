@@ -1,0 +1,151 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0128] Design: gcd
+[INFO ODB-0130]     Created 54 pins.
+[INFO ODB-0131]     Created 571 components and 2554 component-terminals.
+[INFO ODB-0132]     Created 5 special nets and 1142 connections.
+[INFO ODB-0133]     Created 528 nets and 1412 connections.
+[WARNING DPL-0037] Use remove_fillers before detailed placement.
+[INFO DPL-0006] Core area: 6398.36 um^2
+[INFO DPL-0007] Movable instances area: 669.79 um^2
+[INFO DPL-0008] Fixed instances area within core: 30.32 um^2
+[INFO DPL-0009] Utilization: 10.9%
+[INFO DPL-0005] Diamond search max displacement: +/- 500 sites horizontally, +/- 100 rows vertically.
+[INFO DPL-1102] Legalizing using negotiation legalizer.
+[INFO DPL-1103] Negotiation base search window: +/-20 sites horizontally, +/-5 rows vertically 
+	Automatic search window extension enabled.
+	Search window extendable up to the max displacement cap of +/-500 sites, +/-100 rows near walls.
+[INFO DPL-1104] NegotiationLegalizer DRC penalty: 5.
+[INFO DPL-0392] Negotiation cell height distribution (1 unique row-count(s)):
+[INFO DPL-0393]   height 1 row(s): 571 cells
+          |      Total |  Illegal |  Illegal
+Iteration | Violations |    Cells |    Sites
+---------------------------------------------
+        0 |         10 |         4 |         6
+        1 |          0 |         0 |         0
+Negotiation phase 1 converged at iteration 1.
+Detailed Placement Analysis
+---------------------------------
+legalizer            negotiation
+total moves                 432
+total displacement        496.4 u
+average displacement        0.9 u
+max displacement            3.5 u
+original HPWL            6355.6 u
+legalized HPWL           6484.5 u
+delta HPWL                    2 %
+
+pack_core: added 18784 taps, core now 89% full
+starved 7 of 14 bands
+core congestion: mean 0.45 over 784 gcells
+worst slack max -0.27
+[WARNING RSZ-2024] Experimental repair setup policy 'SetupParallelEvalPolicy' selected. Do not use this for production.
+[DEBUG RSZ-pnr_aware] the design is legalized
+[DEBUG RSZ-pnr_aware] routing congestion considered: the design is globally routed
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.275 |       -7.3 |     32 | _869_/D
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt1 BUF_X1 rebuffering net _240_ at (44.27, 58.80), congestion 0.40, density 0.72
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt2 BUF_X1 rebuffering net _240_ at (43.70, 58.80), congestion 0.40, density 0.79
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt3 BUF_X1 rebuffering net _193_ at (35.15, 47.60), congestion 0.50, density 0.88
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt4 BUF_X1 rebuffering net _185_ at (38.76, 54.60), congestion 0.40, density 0.79
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt5 BUF_X1 rebuffering net _246_ at (61.37, 35.00), congestion 0.48, density 0.87
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt6 BUF_X1 rebuffering net _246_ at (62.70, 47.60), congestion 0.45, density 0.78
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt7 BUF_X2 rebuffering net _246_ at (49.97, 53.20), congestion 0.43, density 0.80
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt8 BUF_X1 rebuffering net _170_ at (56.24, 46.20), congestion 0.35, density 0.82
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt9 BUF_X1 rebuffering net dpath.a_lt_b$in1\[13\] at (33.63, 70.00), congestion 0.20, density 0.73
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt10 BUF_X1 rebuffering net _298_ at (58.52, 47.60), congestion 0.44, density 0.87
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt11 BUF_X2 rebuffering net _298_ at (57.00, 47.60), congestion 0.44, density 0.93
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt12 BUF_X1 rebuffering net _259_ at (29.45, 40.60), congestion 0.35, density 0.90
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt13 BUF_X1 rebuffering net _259_ at (30.78, 40.60), congestion 0.35, density 1.00
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt14 BUF_X1 rebuffering net _259_ at (29.07, 42.00), congestion 0.35, density 1.00
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt15 BUF_X1 rebuffering net dpath.a_lt_b$in1\[12\] at (46.17, 63.00), congestion 0.65, density 0.70
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt16 BUF_X1 rebuffering net dpath.a_lt_b$in1\[12\] at (46.74, 65.80), congestion 0.14, density 0.73
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt17 BUF_X1 rebuffering net dpath.a_lt_b$in1\[15\] at (28.50, 57.40), congestion 0.50, density 0.84
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt18 BUF_X1 rebuffering net dpath.a_lt_b$in0\[13\] at (39.90, 70.00), congestion 0.32, density 0.75
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt19 BUF_X1 rebuffering net _184_ at (39.90, 63.00), congestion 0.44, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt20 BUF_X1 rebuffering net dpath.a_lt_b$in0\[12\] at (47.69, 68.60), congestion 0.20, density 0.60
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt21 BUF_X1 rebuffering net _184_ at (39.90, 63.00), congestion 0.44, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt22 BUF_X1 rebuffering net dpath.a_lt_b$in0\[12\] at (47.69, 68.60), congestion 0.20, density 0.60
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt23 BUF_X1 rebuffering net _179_ at (27.17, 58.80), congestion 0.60, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt24 BUF_X2 rebuffering net _173_ at (39.90, 46.20), congestion 0.60, density 0.60
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt25 BUF_X1 rebuffering net _173_ at (41.04, 46.20), congestion 0.60, density 0.73
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt26 BUF_X1 rebuffering net _179_ at (27.17, 58.80), congestion 0.60, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt27 BUF_X2 rebuffering net _241_ at (50.73, 57.40), congestion 0.45, density 0.68
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt28 BUF_X4 rebuffering net _241_ at (30.02, 54.60), congestion 0.25, density 0.71
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt29 BUF_X1 rebuffering net _241_ at (38.57, 56.00), congestion 0.40, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt30 BUF_X1 rebuffering net _166_ at (55.86, 56.00), congestion 0.24, density 0.84
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt31 BUF_X1 rebuffering net _184_ at (39.90, 63.00), congestion 0.44, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt32 BUF_X1 rebuffering net _191_ at (27.17, 42.00), congestion 0.50, density 0.56
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt33 BUF_X2 rebuffering net _241_ at (50.73, 57.40), congestion 0.45, density 0.68
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt34 BUF_X4 rebuffering net _241_ at (30.02, 54.60), congestion 0.25, density 0.71
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt35 BUF_X1 rebuffering net _241_ at (38.57, 56.00), congestion 0.40, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt36 BUF_X1 rebuffering net _272_ at (40.85, 44.80), congestion 0.43, density 0.82
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt37 BUF_X2 rebuffering net _272_ at (40.28, 46.20), congestion 0.60, density 0.65
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt38 BUF_X1 rebuffering net dpath.a_lt_b$in0\[7\] at (54.15, 43.40), congestion 0.16, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt39 BUF_X1 rebuffering net _184_ at (39.90, 63.00), congestion 0.44, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt40 BUF_X1 rebuffering net _191_ at (27.17, 42.00), congestion 0.50, density 0.56
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt41 BUF_X1 rebuffering net _411_ at (22.23, 64.40), congestion 0.50, density 0.59
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt42 BUF_X1 rebuffering net _191_ at (27.17, 42.00), congestion 0.50, density 0.56
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt43 BUF_X1 rebuffering net _176_ at (39.90, 44.80), congestion 0.44, density 0.87
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt44 BUF_X1 rebuffering net _176_ at (39.90, 43.40), congestion 0.44, density 0.93
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt45 BUF_X2 rebuffering net _241_ at (50.73, 57.40), congestion 0.45, density 0.68
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt46 BUF_X4 rebuffering net _241_ at (30.02, 54.60), congestion 0.25, density 0.71
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt47 BUF_X1 rebuffering net _241_ at (38.57, 56.00), congestion 0.40, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt48 BUF_X2 rebuffering net _354_ at (48.45, 56.00), congestion 0.30, density 0.60
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt49 BUF_X2 rebuffering net _354_ at (45.60, 56.00), congestion 0.30, density 0.86
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt50 BUF_X2 rebuffering net _354_ at (48.45, 56.00), congestion 0.30, density 0.60
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt51 BUF_X2 rebuffering net _354_ at (45.60, 56.00), congestion 0.30, density 0.86
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt52 BUF_X1 rebuffering net _175_ at (42.18, 44.80), congestion 0.44, density 0.87
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt53 BUF_X1 rebuffering net dpath.a_lt_b$in1\[6\] at (42.75, 35.00), congestion 0.43, density 0.76
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt54 BUF_X2 rebuffering net dpath.a_lt_b$in1\[6\] at (43.89, 35.00), congestion 0.43, density 0.86
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt55 BUF_X1 rebuffering net dpath.a_lt_b$in0\[7\] at (54.15, 43.40), congestion 0.16, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt56 BUF_X1 rebuffering net _184_ at (39.90, 63.00), congestion 0.44, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt57 BUF_X1 rebuffering net dpath.a_lt_b$in0\[1\] at (27.17, 29.40), congestion 0.28, density 0.66
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt58 BUF_X1 rebuffering net dpath.a_lt_b$in0\[1\] at (26.60, 42.00), congestion 0.55, density 0.61
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt59 BUF_X2 rebuffering net _241_ at (50.73, 57.40), congestion 0.40, density 0.72
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt60 BUF_X4 rebuffering net _241_ at (30.02, 54.60), congestion 0.25, density 0.71
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt61 BUF_X1 rebuffering net _241_ at (38.57, 56.00), congestion 0.40, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt62 BUF_X1 rebuffering net _184_ at (39.90, 63.00), congestion 0.44, density 0.89
+    final |      56 |       0 |       29 |      0 |     0 |    -0.4% |   -0.165 |       -4.3 |     32 | _869_/D
+------------------------------------------------------------------------------------------------------------------------------
+[INFO RSZ-0059] Removed 56 buffers.
+[INFO RSZ-0040] Inserted 29 buffers.
+[WARNING RSZ-0062] Unable to repair all setup violations.
+worst slack max -0.16
+pnr_aware siting: 50049 sited, 11251 kept as costed, 38798 moved, 30787 declined; displacement mean 12559 max 36760 dbu
+pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.562 over 80836 new cells (31356 at the floor, 3840 at the cap, 0 with no loads), 0.000 over 0 upsizes (0 at the floor, 0 at the cap)
+pnr_aware stacked sites: 10388 moved within their GCell, 23107 left stacked with the GCell full
+pnr_aware upsizes: 0 accepted, 0 declined for congestion, 0 declined for room
+rebuffer_mt1 net _240_      at   44.27   58.80  congestion 0.40  clear
+rebuffer_mt2 net _240_      at   43.70   58.80  congestion 0.40  clear
+rebuffer_mt3 net _193_      at   35.15   47.60  congestion 0.50  starved
+rebuffer_mt4 net _185_      at   38.76   54.60  congestion 0.40  clear
+rebuffer_mt5 net _246_      at   61.37   35.00  congestion 0.52  clear
+rebuffer_mt6 net _246_      at   62.70   47.60  congestion 0.45  starved
+rebuffer_mt7 net _246_      at   49.97   53.20  congestion 0.43  clear
+rebuffer_mt8 net _170_      at   56.24   46.20  congestion 0.40  clear
+rebuffer_mt9 net dpath.a_lt_b$in1\[13\] at   33.63   70.00  congestion 0.30  clear
+rebuffer_mt10 net net11      at   58.52   47.60  congestion 0.45  starved
+rebuffer_mt11 net _298_      at   57.00   47.60  congestion 0.45  starved
+rebuffer_mt12 net net14      at   29.45   40.60  congestion 0.36  starved
+rebuffer_mt13 net net14      at   30.78   40.60  congestion 0.36  starved
+rebuffer_mt14 net _259_      at   29.07   42.00  congestion 0.36  clear
+rebuffer_mt15 net dpath.a_lt_b$in1\[12\] at   46.17   63.00  congestion 0.60  starved
+rebuffer_mt16 net dpath.a_lt_b$in1\[12\] at   46.74   65.80  congestion 0.15  clear
+rebuffer_mt17 net dpath.a_lt_b$in1\[15\] at   28.50   57.40  congestion 0.50  clear
+rebuffer_mt18 net dpath.a_lt_b$in0\[13\] at   39.90   70.00  congestion 0.32  clear
+rebuffer_mt22 net dpath.a_lt_b$in0\[12\] at   47.69   68.60  congestion 0.20  clear
+rebuffer_mt26 net _179_      at   27.17   58.80  congestion 0.60  clear
+rebuffer_mt30 net _166_      at   55.86   56.00  congestion 0.25  clear
+rebuffer_mt36 net net37      at   40.85   44.80  congestion 0.48  clear
+rebuffer_mt37 net _272_      at   40.28   46.20  congestion 0.60  clear
+rebuffer_mt42 net _191_      at   27.17   42.00  congestion 0.55  clear
+rebuffer_mt50 net _354_      at   48.45   56.00  congestion 0.35  clear
+rebuffer_mt51 net _354_      at   45.60   56.00  congestion 0.40  clear
+rebuffer_mt52 net _175_      at   42.18   44.80  congestion 0.48  clear
+rebuffer_mt53 net net54      at   42.75   35.00  congestion 0.48  clear
+rebuffer_mt54 net dpath.a_lt_b$in1\[6\] at   43.89   35.00  congestion 0.48  clear
+added 29 cells: mean congestion 0.42, 7 in a starved band, 7 at or above 0.50, 0 illegal
+  rebuffer_mt  29 cells, mean congestion 0.42
+worst slack max -0.17

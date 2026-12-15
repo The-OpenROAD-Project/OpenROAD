@@ -4350,6 +4350,8 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
           warm_input_drivers(job.drvr_pin);
         }
       }
+      // The previous batch's commits may have made the siting grids stale.
+      resizer_->bufferSiteFinder().prepareForPlanning();
       const std::vector<int> slots(std::min(pool_threads, jobs.size()));
       worker_pool.parallelFor(slots, [&](int) {
         const RebufferPlannerPool::Lease lease(planners);
