@@ -132,13 +132,6 @@ Metrics* ClusteringEngine::computeModuleMetrics(odb::dbModule* module)
     if (inst->isBlock()) {
       num_macro += 1;
       macro_area += computeArea(inst);
-    } else if (inst->isFixed() && !inst->getMaster()->isCover()
-               && inst->getBBox()->getBox().overlaps(tree_->floorplan_shape)) {
-      logger_->error(MPL,
-                     50,
-                     "Found fixed non-macro instance {} inside the macro "
-                     "placement area.",
-                     inst->getName());
     } else if (!isIgnoredInst(inst)) {
       num_std_cell += 1;
       std_cell_area += computeArea(inst);

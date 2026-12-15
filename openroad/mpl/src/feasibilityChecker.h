@@ -44,6 +44,7 @@ class FeasibilityChecker
   int64_t blockagesArea() const;
 
   void checkVirtualUtilization();
+  void checkNoFixedCellsInFloorplan() const;
   std::string areasTable(
       const std::vector<std::pair<std::string, int64_t>>& rows) const;
   int64_t stdCellArea() const;
