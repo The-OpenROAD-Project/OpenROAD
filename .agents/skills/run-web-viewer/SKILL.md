@@ -119,8 +119,8 @@ The jsdom tests import the viewer's modules from `out/`, which `tsc`
 through Bazel:
 
 ```bash
-bazelisk test //openroad/web/test:timing_widget_test   # one widget
-bazelisk test //openroad/web/test/...                   # all
+bazelisk test --test_output=errors //openroad/web/test:timing_widget_test   # one widget
+bazelisk test //openroad/web/test/...                                       # all
 ```
 
 ## Gotchas

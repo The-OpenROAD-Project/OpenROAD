@@ -449,8 +449,9 @@ npm_web.npm_exclude_package_contents(
 )
 use_repo(npm_web, "npm_web")
 
-# tsc for //openroad/web:app_ts, at the version openroad/web/package.json
-# pins.  Not a dev dependency: //:openroad's bundle is built from its output.
+# tsc for //openroad/web's ts_project targets, at the version
+# openroad/web/package.json pins.  Not a dev dependency: //:openroad's bundle
+# is built from //openroad/web:app_ts.
 typescript = use_extension("@aspect_rules_ts//ts:extensions.bzl", "typescript")
 typescript.deps(version_from = "//openroad/web:package.json")
 use_repo(typescript, "npm_typescript")
