@@ -122,7 +122,6 @@ struct LrState
   utl::Logger* logger = nullptr;
   const GlobalSizingConfig* config = nullptr;
   const sta::MinMax* max = sta::MinMax::max();
-  sta::DcalcAPIndex dcalc_ap = 0;
 
   float T = 0.0f;  // Largest SDC clock period in seconds (0 if none).
 

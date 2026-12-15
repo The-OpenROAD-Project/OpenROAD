@@ -286,7 +286,6 @@ TEST_F(GlobalSizingStaTest, ConsistentArcReadAndArcSlackMatchOpenSta)
   LrState state;
   state.sta = sta_.get();
   state.graph = sta_->graph();
-  state.dcalc_ap = sta_->cmdScene()->dcalcAnalysisPtIndex(max);
   constexpr float kTol = 1e-15f;
 
   for (const auto& [name, expected_edges] :

@@ -24,6 +24,7 @@
 #include "sta/Mode.hh"
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
+#include "sta/Scene.hh"
 #include "sta/Sdc.hh"
 #include "sta/Sta.hh"
 #include "sta/TimingArc.hh"
@@ -186,27 +187,37 @@ LrState::ConsistentArcRead LrState::consistentArcRead(sta::Edge* edge,
                                                       sta::Vertex* to_v) const
 {
   ConsistentArcRead out;
-  out.a_to = sta::delayAsFloat(
-      sta->arrival(to_v, sta::RiseFallBoth::riseFall(), sta->scenes(), max));
-
   sta::TimingArcSet* arc_set = edge->timingArcSet();
-  if (arc_set == nullptr) {
-    out.a_from = sta::delayAsFloat(sta->arrival(
-        from_v, sta::RiseFallBoth::riseFall(), sta->scenes(), max));
-    return out;
-  }
   bool any = false;
   float best_prop = 0.0f;
-  for (sta::TimingArc* arc : arc_set->arcs()) {
-    const float a_from = sta::delayAsFloat(sta->arrival(
-        from_v, toRiseFallBoth(arc->fromEdge()), sta->scenes(), max));
-    const float d = sta::delayAsFloat(graph->arcDelay(edge, arc, dcalc_ap));
-    const float prop = a_from + d;
-    if (!any || prop > best_prop) {
-      out.a_from = a_from;
-      out.d = d;
-      best_prop = prop;
-      any = true;
+  for (sta::Scene* scene : sta->scenes()) {
+    const sta::SceneSeq scenes = sta->makeSceneSeq(scene);
+    const sta::DcalcAPIndex dcalc_ap = scene->dcalcAnalysisPtIndex(max);
+    const float a_to = sta::delayAsFloat(
+        sta->arrival(to_v, sta::RiseFallBoth::riseFall(), scenes, max));
+    if (arc_set == nullptr) {
+      const float a_from = sta::delayAsFloat(
+          sta->arrival(from_v, sta::RiseFallBoth::riseFall(), scenes, max));
+      if (!any || a_from > best_prop) {
+        out = {.a_from = a_from, .d = 0.0f, .a_to = a_to};
+        best_prop = a_from;
+        any = true;
+      }
+      continue;
+    }
+    for (sta::TimingArc* arc : arc_set->arcs()) {
+      const float a_from = sta::delayAsFloat(
+          sta->arrival(from_v, toRiseFallBoth(arc->fromEdge()), scenes, max));
+      if (sta::fuzzyInf(a_from) || sta::fuzzyInf(a_to)) {
+        continue;
+      }
+      const float d = sta::delayAsFloat(graph->arcDelay(edge, arc, dcalc_ap));
+      const float prop = a_from + d;
+      if (!any || prop > best_prop) {
+        out = {.a_from = a_from, .d = d, .a_to = a_to};
+        best_prop = prop;
+        any = true;
+      }
     }
   }
   return out;
@@ -221,16 +232,20 @@ float LrState::arcSlack(sta::Edge* edge,
   if (arc_set == nullptr) {
     return worst;
   }
-  for (sta::TimingArc* arc : arc_set->arcs()) {
-    const float a_from = sta::delayAsFloat(sta->arrival(
-        from_v, toRiseFallBoth(arc->fromEdge()), sta->scenes(), max));
-    const float q_to = sta::delayAsFloat(
-        sta->required(to_v, toRiseFallBoth(arc->toEdge()), sta->scenes(), max));
-    if (sta::fuzzyInf(a_from) || sta::fuzzyInf(q_to)) {
-      continue;
+  for (sta::Scene* scene : sta->scenes()) {
+    const sta::SceneSeq scenes = sta->makeSceneSeq(scene);
+    const sta::DcalcAPIndex dcalc_ap = scene->dcalcAnalysisPtIndex(max);
+    for (sta::TimingArc* arc : arc_set->arcs()) {
+      const float a_from = sta::delayAsFloat(
+          sta->arrival(from_v, toRiseFallBoth(arc->fromEdge()), scenes, max));
+      const float q_to = sta::delayAsFloat(
+          sta->required(to_v, toRiseFallBoth(arc->toEdge()), scenes, max));
+      if (sta::fuzzyInf(a_from) || sta::fuzzyInf(q_to)) {
+        continue;
+      }
+      const float d = sta::delayAsFloat(graph->arcDelay(edge, arc, dcalc_ap));
+      worst = std::min(worst, q_to - a_from - d);
     }
-    const float d = sta::delayAsFloat(graph->arcDelay(edge, arc, dcalc_ap));
-    worst = std::min(worst, q_to - a_from - d);
   }
   return worst;
 }

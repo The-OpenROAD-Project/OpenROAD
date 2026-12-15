@@ -193,7 +193,6 @@ void GlobalSizingPolicy::iterate()
   sta_->findRequireds();
   sta_->checkCapacitancesPreamble(sta_->scenes());
   sta_->checkSlewsPreamble();
-  state.dcalc_ap = sta_->cmdScene()->dcalcAnalysisPtIndex(max_);
   state.allocate();
 
   FlowProjection projection;
