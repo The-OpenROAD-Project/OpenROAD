@@ -2504,7 +2504,9 @@ NetRouteMap FastRouteCore::run()
     newTH = std::max(newTH, 1);
   }
 
-  routeAroundBlockedEdges();
+  if (routeAroundBlockedEdges()) {
+    past_cong = getOverflow2Dmaze(&maxOverflow, &tUsage);
+  }
 
   graph2d_.InitEstUsage();
 
@@ -3606,8 +3608,8 @@ void FrNet::reset(odb::dbNet* db_net,
 // iterations would take it around, and there may be none. Each tree edge that
 // uses a 2D edge with no capacity takes the shortest path, then the fewest
 // bends, through edges that have capacity, whatever their usage; one with no
-// such path keeps its route.
-void FastRouteCore::routeAroundBlockedEdges()
+// such path keeps its route. Returns whether any tree edge was rerouted.
+bool FastRouteCore::routeAroundBlockedEdges()
 {
   auto blocked = [&](const GPoint3D& a, const GPoint3D& b) {
     if (a.x == b.x) {
@@ -3632,11 +3634,12 @@ void FastRouteCore::routeAroundBlockedEdges()
     }
   }
   if (jobs.empty()) {
-    return;
+    return false;
   }
   std::vector<std::vector<GPoint3D>> paths(jobs.size());
   const int num_jobs = static_cast<int>(jobs.size());
-#pragma omp parallel num_threads(std::clamp(num_threads_, 1, 4))
+#pragma omp parallel num_threads( \
+        std::clamp(num_threads_, 1, std::min(4, num_jobs)))
   {
     const size_t states = 2 * static_cast<size_t>(x_grid_) * y_grid_;
     std::vector<int32_t> cost(states);
@@ -3688,6 +3691,7 @@ void FastRouteCore::routeAroundBlockedEdges()
                   rerouted,
                   jobs.size());
   }
+  return rerouted > 0;
 }
 
 // A* over (gcell, direction of arrival) from (x1, y1) to (x2, y2), each step

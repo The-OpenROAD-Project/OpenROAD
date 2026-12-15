@@ -610,7 +610,7 @@ class FastRouteCore
                                    const CostParams& cost_params,
                                    float& slack_th);
   void convertToMazeroute();
-  void routeAroundBlockedEdges();
+  bool routeAroundBlockedEdges();
   bool blockedPath(int x1,
                    int y1,
                    int x2,
