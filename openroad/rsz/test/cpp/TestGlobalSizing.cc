@@ -402,5 +402,25 @@ TEST(GlobalSizing, TerminationPhaseHandoverAndReporting)
   EXPECT_EQ(cap_log.find("RSZ-0451", first + 1), std::string::npos);
 }
 
+TEST(GlobalSizing, ProjectFlowBalanceStaysFiniteUnderOverflowInputs)
+{
+  // Two-stage fanout cone: edge 0 -> v0 -> {edge 1, edge 2} -> v1 -> {edge 3,
+  // edge 4}. Extreme float values near FLT_MAX must not overflow to +inf/NaN.
+  ProjectionTopology topo;
+  topo.in_edges = {1, 2, 0};
+  topo.out_edges = {3, 4, 1, 2};
+  topo.vertices = {
+      {.in_begin = 0, .in_end = 2, .out_begin = 0, .out_end = 2},
+      {.in_begin = 2, .in_end = 3, .out_begin = 2, .out_end = 4},
+  };
+  const float huge = std::numeric_limits<float>::max() * 0.75f;
+  std::vector<float> lambda = {huge, huge, huge, huge, huge};
+  projectFlowBalance(topo, /*floor=*/1e-6f, lambda);
+  for (const float v : lambda) {
+    EXPECT_TRUE(std::isfinite(v));
+    EXPECT_GE(v, 1e-6f);
+  }
+}
+
 }  // namespace
 }  // namespace rsz

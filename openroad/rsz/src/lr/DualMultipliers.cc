@@ -30,6 +30,7 @@ namespace {
 
 constexpr float kSeedExponent = 2.0f;
 constexpr float kSharmaBaseFloor = 1e-3f;
+constexpr float kLambdaMax = 1e20f;
 
 using MinLeakCache
     = std::unordered_map<sta::LibertyCell*, std::optional<float>>;
@@ -59,12 +60,20 @@ std::optional<float> minLeakEquivalent(Resizer& resizer,
 void rescaleInArcsWithFloor(const std::vector<int>& in_edges,
                             const int begin,
                             const int end,
-                            const float in_sum,
-                            const float target,
+                            const double in_sum,
+                            const double target,
                             const float floor,
                             std::vector<float>& lambda)
 {
-  const float scale = target / in_sum;
+  if (!std::isfinite(in_sum) || !std::isfinite(target)) {
+    for (int i = begin; i < end; ++i) {
+      const float v = lambda[in_edges[i]];
+      lambda[in_edges[i]]
+          = std::isfinite(v) ? std::clamp(v, floor, kLambdaMax) : kLambdaMax;
+    }
+    return;
+  }
+  const double scale = target / in_sum;
   bool any_below = false;
   for (int i = begin; i < end; ++i) {
     if (lambda[in_edges[i]] * scale < floor) {
@@ -74,7 +83,8 @@ void rescaleInArcsWithFloor(const std::vector<int>& in_edges,
   }
   if (!any_below) {
     for (int i = begin; i < end; ++i) {
-      lambda[in_edges[i]] *= scale;
+      lambda[in_edges[i]] = std::clamp(
+          static_cast<float>(lambda[in_edges[i]] * scale), floor, kLambdaMax);
     }
     return;
   }
@@ -83,20 +93,20 @@ void rescaleInArcsWithFloor(const std::vector<int>& in_edges,
   std::vector<char> clamped(count, 0);
   int n_clamped = 0;
   for (;;) {
-    float unclamped_weight = 0.0f;
+    double unclamped_weight = 0.0;
     for (int j = 0; j < count; ++j) {
       if (!clamped[j]) {
         unclamped_weight += lambda[in_edges[begin + j]];
       }
     }
-    const float residual = target - floor * static_cast<float>(n_clamped);
-    if (unclamped_weight <= 0.0f || residual <= 0.0f) {
+    const double residual = target - static_cast<double>(floor) * n_clamped;
+    if (unclamped_weight <= 0.0 || residual <= 0.0) {
       for (int j = 0; j < count; ++j) {
         lambda[in_edges[begin + j]] = floor;
       }
       return;
     }
-    const float s = residual / unclamped_weight;
+    const double s = residual / unclamped_weight;
     bool new_clamp = false;
     for (int j = 0; j < count; ++j) {
       if (!clamped[j] && lambda[in_edges[begin + j]] * s < floor) {
@@ -108,7 +118,12 @@ void rescaleInArcsWithFloor(const std::vector<int>& in_edges,
     if (!new_clamp) {
       for (int j = 0; j < count; ++j) {
         lambda[in_edges[begin + j]]
-            = clamped[j] ? floor : lambda[in_edges[begin + j]] * s;
+            = clamped[j]
+                  ? floor
+                  : std::clamp(
+                        static_cast<float>(lambda[in_edges[begin + j]] * s),
+                        floor,
+                        kLambdaMax);
       }
       return;
     }
@@ -318,12 +333,13 @@ void updateLambdaSharmaArcSlack(LrState& state, const bool power_phase)
       if (sta::fuzzyInf(arc_slack)) {
         continue;
       }
-      const float nl = std::max(
-          LrState::kLambdaFloor,
-          state.lambda[id] * sharmaArcSlackFactor(arc_slack, T, power_phase));
-      if (std::isfinite(nl)) {
-        state.lambda[id] = nl;
-      }
+      const double raw = static_cast<double>(state.lambda[id])
+                         * sharmaArcSlackFactor(arc_slack, T, power_phase);
+      state.lambda[id] = std::isfinite(raw)
+                             ? std::clamp(static_cast<float>(raw),
+                                          LrState::kLambdaFloor,
+                                          kLambdaMax)
+                             : kLambdaMax;
     }
   }
 }
@@ -338,12 +354,12 @@ void projectFlowBalance(const ProjectionTopology& topo,
       continue;
     }
 
-    float in_sum = 0.0f;
+    double in_sum = 0.0;
     for (int i = v.in_begin; i < v.in_end; ++i) {
       in_sum += lambda[topo.in_edges[i]];
     }
 
-    float target = 0.0f;
+    double target = 0.0;
     if (v.is_endpoint) {
       target = in_sum;
     } else {
@@ -352,13 +368,17 @@ void projectFlowBalance(const ProjectionTopology& topo,
       }
     }
 
-    if (in_sum > 0.0f) {
+    if (in_sum > 0.0) {
       rescaleInArcsWithFloor(
           topo.in_edges, v.in_begin, v.in_end, in_sum, target, floor, lambda);
-    } else if (target > 0.0f) {
-      const float share = target / static_cast<float>(in_count);
+    } else if (target > 0.0) {
+      const double share = target / in_count;
+      const float clamped
+          = std::isfinite(share)
+                ? std::clamp(static_cast<float>(share), floor, kLambdaMax)
+                : kLambdaMax;
       for (int i = v.in_begin; i < v.in_end; ++i) {
-        lambda[topo.in_edges[i]] = std::max(share, floor);
+        lambda[topo.in_edges[i]] = clamped;
       }
     }
   }
