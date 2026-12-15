@@ -182,6 +182,22 @@ TEST_P(RoutabilityDrivenTest, InflatesCellsWhenCongestionIsAboveTarget)
   EXPECT_LE(result.overflow, options.overflow);
 }
 
+TEST_P(RoutabilityDrivenTest, EmptyScheduleInflatesNothing)
+{
+  // Settings that inflate with the default schedule.
+  PlaceOptions options = routabilityDriven();
+  options.routabilityTargetRcMetric = GetParam().target_rc;
+  options.routabilityMinCongestionForInflation
+      = GetParam().min_congestion_for_inflation;
+  options.routabilityInflationOverflows.clear();
+  PlaceResult result;
+  const std::string log = place(options, &result);
+
+  EXPECT_EQ(log.find("GPL-0041"), std::string::npos) << log;
+  EXPECT_EQ(log.find("GPL-0042"), std::string::npos) << log;
+  EXPECT_EQ(result.stop, PlaceStop::kConverged);
+}
+
 TEST_P(RoutabilityDrivenTest, InflationStaysWithinTheBudget)
 {
   // Uncapped, the first pass alone inflates about 5% of the movable area.

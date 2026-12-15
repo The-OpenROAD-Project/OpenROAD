@@ -75,6 +75,8 @@ NesterovPlace::NesterovPlace(const NesterovPlaceVars& npVars,
                                      npVars_.debug_pin);
   }
 
+  // An empty schedule has no step to take; readers index the thresholds.
+  is_routability_need_ = !npVars_.routabilityInflationOverflows.empty();
   init();
 }
 
