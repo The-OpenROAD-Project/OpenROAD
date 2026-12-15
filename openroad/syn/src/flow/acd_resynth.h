@@ -73,8 +73,6 @@ class Resynthesis : public sta::dbStaState
   void reportStats();
 
  private:
-  odb::dbNet* createRemapNet();
-
   // Number of pins loading the net driven by `pin`.
   int nusers(const sta::Pin* pin);
 
@@ -197,9 +195,6 @@ class Resynthesis : public sta::dbStaState
   float epsilon_ = 0.0f;
   // Worst slack in the design, which criticality is measured against
   float wns_ = 0.0f;
-
-  // Counts up to keep the names of what we build apart
-  int made_ = 0;
 
   // Where the work goes.  Reported at the end of a `resynthesize` call.
   struct Stats
