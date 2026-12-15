@@ -1404,9 +1404,14 @@ void TechChar::createStaInstance(odb::dbBlock* block)
   for (const sta::Scene* scene : openSta_->scenes()) {
     openStaChar_->makeScene(scene->name(), "default", {}, {}, "", "");
   }
-  // makeScene leaves the last scene as the command scene; characterize
-  // with the first one as before.
-  openStaChar_->setCmdScene(openStaChar_->scenes().front());
+  sta::Scene* char_scene = nullptr;
+  if (const sta::Scene* cmd_scene = openSta_->cmdScene()) {
+    char_scene = openStaChar_->findScene(cmd_scene->name());
+  }
+  if (char_scene == nullptr) {
+    char_scene = openStaChar_->scenes().front();
+  }
+  openStaChar_->setCmdScene(char_scene);
 
   // Gets the corner and other analysis attributes from the new instance.
   charCorner_ = openStaChar_->cmdScene();
