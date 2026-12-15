@@ -61,7 +61,6 @@ using ::syn::lir::RegInit;
 using ::syn::lir::RegOutput;
 using ::syn::lir::regPinBit;
 using ::syn::lir::RegPinType;
-using ::syn::lir::Signedness;
 using ::syn::lir::TableMode;
 
 // A fresh port name id: every call returns a new one. The builder only
@@ -111,9 +110,9 @@ TEST(ModuleBuilderTest, CombinationalModule)
 {
   ModuleBuilder builder;
   const ObjId a = builder.addPi(pn(), 8);
-  const ObjId b = builder.addPi(pn(), 8, Signedness::kSigned);
+  const ObjId b = builder.addPi(pn(), 8);
   const ObjId sum = builder.add(Op::kAdd, 8, {a, b});
-  const ObjId lt = builder.add(Op::kLt, 1, {a, b}, 0, Signedness::kSigned);
+  const ObjId lt = builder.add(Op::kSlt, 1, {a, b});
   const ObjId y = builder.addPo(pn(), sum);
   const ObjId z = builder.addPo(pn(), lt);
   builder.setModuleAttributes({.dont_touch = true});
@@ -125,10 +124,8 @@ TEST(ModuleBuilderTest, CombinationalModule)
   EXPECT_EQ(module.portIndex(a), 0);
   EXPECT_EQ(module.portIndex(b), 1);
   EXPECT_EQ(module.portIndex(z), 1);
-  EXPECT_TRUE(module.isSigned(b));
-  EXPECT_FALSE(module.isSigned(sum));
-  EXPECT_TRUE(module.isSigned(lt));
   EXPECT_EQ(module.op(sum), Op::kAdd);
+  EXPECT_EQ(module.op(lt), Op::kSlt);
   EXPECT_EQ(module.width(sum), 8);
   EXPECT_EQ(module.width(lt), 1);
   EXPECT_EQ(module.width(z), 1);
@@ -147,26 +144,25 @@ TEST(ModuleBuilderTest, CombinationalModule)
   EXPECT_GE(module.memoryBytes(), 6 * sizeof(ObjRecord));
 }
 
-TEST(ModuleBuilderTest, SignedFlagIsKeptOnlyWhereItHasMeaning)
+TEST(ModuleBuilderTest, SignedAndUnsignedOpsStayDistinct)
 {
   ModuleBuilder builder;
-  const ObjId a = builder.addPi(pn(), 8, Signedness::kSigned);
+  const ObjId a = builder.addPi(pn(), 8);
   const ObjId b = builder.addPi(pn(), 8);
-  const ObjId sum = builder.add(Op::kAdd, 8, {a, b}, 0, Signedness::kSigned);
-  const ObjId conj = builder.add(Op::kAnd, 8, {a, b}, 0, Signedness::kSigned);
-  const ObjId wide = builder.add(Op::kCast, 16, {a}, 0, Signedness::kSigned);
-  const ObjId shr = builder.add(Op::kShr, 8, {a, b}, 0, Signedness::kSigned);
+  const ObjId sum = builder.add(Op::kAdd, 8, {a, b});
+  const ObjId conj = builder.add(Op::kAnd, 8, {a, b});
+  const ObjId wide = builder.add(Op::kSext, 16, {a});
+  const ObjId shr = builder.add(Op::kAshr, 8, {a, b});
   builder.addPo(pn(), sum);
   builder.addPo(pn(), conj);
   builder.addPo(pn(), wide);
   builder.addPo(pn(), shr);
   const Module module = finishOrDie(std::move(builder));
 
-  EXPECT_TRUE(module.isSigned(a));      // declared signedness of the port
-  EXPECT_FALSE(module.isSigned(sum));   // Add is the same either way
-  EXPECT_FALSE(module.isSigned(conj));  // so is And
-  EXPECT_TRUE(module.isSigned(wide));   // sign extension
-  EXPECT_TRUE(module.isSigned(shr));    // arithmetic shift
+  EXPECT_EQ(module.op(sum), Op::kAdd);
+  EXPECT_EQ(module.op(conj), Op::kAnd);
+  EXPECT_EQ(module.op(wide), Op::kSext);
+  EXPECT_EQ(module.op(shr), Op::kAshr);
 }
 
 TEST(ModuleBuilderTest, PlaceholderForwardReference)
@@ -444,7 +440,7 @@ TEST(ModuleBuilderTest, LoopPairIsLinkedAndOrdered)
 {
   ModuleBuilder builder;
   const ObjId a = builder.addPi(pn(), 4);
-  const ObjId out = builder.addLoopOut(4, Signedness::kSigned);
+  const ObjId out = builder.addLoopOut(4);
   const ObjId x = builder.add(Op::kXor, 4, {a, out});
   const ObjId in = builder.addLoopIn(out, x);
   builder.addPo(pn(), x);
@@ -459,7 +455,6 @@ TEST(ModuleBuilderTest, LoopPairIsLinkedAndOrdered)
   EXPECT_EQ(module.data(out), 0u);
   EXPECT_THAT(module.fanins(in), ElementsAre(x));
   EXPECT_EQ(module.width(in), 4);
-  EXPECT_TRUE(module.isSigned(in));
   EXPECT_TRUE(module.isOrdered());
 }
 

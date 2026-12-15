@@ -90,8 +90,9 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   ~EstimateParasitics() override;
 
   void estimateAllGlobalRouteParasitics(int threads = 1) override;
-  void updateGlobalRouteParasitics(odb::dbNet* net,
-                                   grt::GRoute& route) override;
+  void updateGlobalRouteParasitics(
+      const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& routes,
+      int threads) override;
   void initSteinerRenderer(
       std::unique_ptr<est::AbstractSteinerRenderer> steiner_renderer);
   void setLayerRC(odb::dbTechLayer* layer,
@@ -217,9 +218,11 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
       const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& work,
       int threads,
       bool partial);
-  // Make the parasitic placeholders for every driver and net so threads
-  // only look up sta::Parasitics entries, which are not locked.
-  void ensureParasiticsForThreads();
+  // Make the parasitic placeholders for every driver pin and its net, and
+  // the parasitic network of every net in work, driverless ones included,
+  // so threads only look up sta::Parasitics entries, which are not locked.
+  void ensureParasiticsForThreads(
+      const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& work = {});
   void clearParasitics();
 
   ////////////////////////////////////////////////////////////////
