@@ -300,6 +300,70 @@ void Resizer::releasePlacementDensityGrid()
 {
   // Destroying the grid takes it off the block's callbacks.
   density_grid_.reset();
+  row_bin_grid_.reset();
+  has_obstructions_.reset();
+}
+
+const PlacementDensityGrid* Resizer::obstructionGrid()
+{
+  if (!has_obstructions_.has_value()) {
+    has_obstructions_ = PlacementDensityGrid::hasObstructions(block_);
+  }
+  if (!*has_obstructions_) {
+    return nullptr;
+  }
+  if (const PlacementDensityGrid* grid = placementDensityGrid()) {
+    return grid;
+  }
+  if (row_bin_grid_ == nullptr || !row_bin_grid_->hasOwner()
+      || row_bin_grid_->getBlock() != block_) {
+    row_bin_grid_.reset();
+    int row_height = 0;
+    for (odb::dbRow* row : block_->getRows()) {
+      if (row->getSite()->getClass() != odb::dbSiteClass::PAD) {
+        row_height = row->getSite()->getHeight();
+        break;
+      }
+    }
+    if (row_height == 0) {
+      return nullptr;
+    }
+    const int bin_size = kObstructionBinRows * row_height;
+    row_bin_grid_ = std::make_unique<PlacementDensityGrid>(
+        block_, logger_, core_.ll(), bin_size, bin_size);
+  }
+  row_bin_grid_->ensureBuilt();
+  return row_bin_grid_.get();
+}
+
+void Resizer::moveOffObstructions(dbInst* inst)
+{
+  const PlacementDensityGrid* grid = obstructionGrid();
+  if (grid == nullptr) {
+    return;
+  }
+  const odb::Rect box = inst->getBBox()->getBox();
+  if (!grid->overlapsObstruction(box)) {
+    return;
+  }
+  const std::optional<odb::Point> corner = grid->findFreeLocation(box);
+  if (!corner.has_value()) {
+    return;
+  }
+  const odb::Point loc = inst->getLocation();
+  const odb::Point new_loc(loc.x() + corner->x() - box.xMin(),
+                           loc.y() + corner->y() - box.yMin());
+  inst->setLocation(new_loc.x(), new_loc.y());
+  debugPrint(logger_,
+             RSZ,
+             "obstruction",
+             1,
+             "{} moved off an obstruction ({}, {}) -> ({}, {})",
+             inst->getName(),
+             loc.x(),
+             loc.y(),
+             new_loc.x(),
+             new_loc.y());
 }
 
 void Resizer::reportPlacementDensity(const odb::Rect& region)
@@ -1772,6 +1836,7 @@ void Resizer::resizeDrvrToTargetSlew(const sta::Pin* drvr_pin)
 void Resizer::resizePreamble()
 {
   init();
+  has_obstructions_.reset();
   for (auto mode : sta_->modes()) {
     sta_->ensureClkNetwork(mode);
   }
@@ -3684,6 +3749,8 @@ void Resizer::findResizeSlacks(
     // Re-estimate parasitics after repair_setup
     estimate_parasitics_->estimateParasitics(parasitics_src);
   }
+  // Global placement moves every cell between calls.
+  releasePlacementDensityGrid();
 
   findResizeSlacks1();
   if (run_journal_restore) {
@@ -5541,6 +5608,7 @@ void Resizer::repairDesign(double max_wire_length,
   utl::SetAndRestore set_reroute(repair_design_->reroute_, reroute);
   repair_design_->repairDesign(
       max_wire_length, slew_margin, cap_margin, buffer_gain, verbose);
+  releasePlacementDensityGrid();
   logger_->info(RSZ, 504, "Runtime: {:.2f}s", timer.elapsed());
 }
 
@@ -5654,6 +5722,7 @@ void Resizer::repairClkNets(double max_wire_length)
   utl::SetAndRestore set_buffers(buffer_cells_, clk_buffers_);
 
   repair_design_->repairClkNets(max_wire_length);
+  releasePlacementDensityGrid();
 }
 
 ////////////////////////////////////////////////////////////////
@@ -5886,6 +5955,7 @@ bool Resizer::repairSetup(double setup_margin,
   rsz::Optimizer optimizer(this);
   optimizer.configure(config);
   bool result = optimizer.run();
+  releasePlacementDensityGrid();
   logger_->info(RSZ, 505, "Runtime: {:.2f}s", timer.elapsed());
   return result;
 }
@@ -6038,6 +6108,7 @@ bool Resizer::repairHold(
                                          max_passes,
                                          max_iterations,
                                          verbose);
+  releasePlacementDensityGrid();
   logger_->info(RSZ, 506, "Runtime: {:.2f}s", timer.elapsed());
   return result;
 }
@@ -7531,6 +7602,8 @@ sta::Instance* Resizer::makeInstance(sta::LibertyCell* cell,
   // Legalize the position of the instance in case it leaves the die
   if (shouldLegalize()) {
     opendp_->legalCellPos(db_inst);
+  } else {
+    moveOffObstructions(db_inst);
   }
   designAreaIncr(area(db_inst->getMaster()));
   return inst;
@@ -7547,6 +7620,8 @@ void Resizer::insertBufferPostProcess(dbInst* buffer_inst)
     // Legalize the cell position for accurate parasitic estimation
     if (shouldLegalize()) {
       opendp_->legalCellPos(buffer_inst);
+    } else {
+      moveOffObstructions(buffer_inst);
     }
   }
 

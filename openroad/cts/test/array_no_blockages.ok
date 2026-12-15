@@ -146,8 +146,8 @@
 [INFO RSZ-0047] Found 58 long wires.
 [INFO RSZ-0048] Inserted 78 buffers in 58 nets.
 Clock clk
-   1.18 source latency inst_12_11/clk ^
-  -1.24 target latency inst_13_11/clk ^
+   1.19 source latency inst_12_11/clk ^
+  -1.25 target latency inst_13_11/clk ^
    0.00 CRPR
 --------------
   -0.06 setup skew

@@ -5,6 +5,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <optional>
 #include <vector>
 
 #include "odb/dbBlockCallBackObj.h"
@@ -21,6 +23,8 @@ class dbRow;
 
 namespace utl {
 class Logger;
+template <class GeometryT, class PayloadT>
+class SpatialIndex;
 }  // namespace utl
 
 namespace rsz {
@@ -76,6 +80,8 @@ struct PlacementDensity
 // for a change to a halo or to a blockage's settings, so the grid does not
 // see one until then.
 //
+// An R-tree holds the outline of the unusable area for findFreeLocation().
+//
 // The heat map throws its whole map away whenever an instance changes, and
 // rebuilds it on the next read.  This grid is built by ensureBuilt(), and
 // odb callbacks then keep the bins current through every instance create,
@@ -120,6 +126,10 @@ class PlacementDensityGrid : public odb::dbBlockCallBackObj
   PlacementDensityGrid& operator=(const PlacementDensityGrid&) = delete;
   PlacementDensityGrid(PlacementDensityGrid&&) = delete;
   PlacementDensityGrid& operator=(PlacementDensityGrid&&) = delete;
+  ~PlacementDensityGrid() override;
+
+  // Whether block holds an obstruction, from a walk over the db.
+  static bool hasObstructions(odb::dbBlock* block);
 
   odb::dbBlock* getBlock() const { return block_; }
 
@@ -136,6 +146,11 @@ class PlacementDensityGrid : public odb::dbBlockCallBackObj
   // A point off the die counts as in the nearest gcell.  With bins other
   // than gcells, the area covered inside the bin holding point.
   PlacementDensity getDensity(const odb::Point& point) const;
+
+  // Whether box overlaps a macro, a hard halo, or a hard blockage.
+  bool overlapsObstruction(const odb::Rect& box) const;
+  // Nearest corner for box on the rows off the outline; favors bins with room.
+  std::optional<odb::Point> findFreeLocation(const odb::Rect& box) const;
 
   // The bins as of the last build.
   int getBinWidth() const { return bin_width_; }
@@ -180,11 +195,32 @@ class PlacementDensityGrid : public odb::dbBlockCallBackObj
     int y_hi;
   };
 
+  // The target of findFreeLocation() and the best spot found so far.
+  struct FreeSpotSearch
+  {
+    odb::Point target;
+    int width;
+    int height;
+    // The lower left corners that keep the cell in the core.
+    odb::Rect corners;
+    // Extra cost of a spot in a bin without room for the cell.
+    int64_t full_bin_cost;
+    std::optional<odb::Point> best;
+    int64_t best_cost;
+  };
+
   void build();
-  // Fills blocked_area_, given the hard halos of the placed instances, and
-  // the area of the counted ones that is their own, not blocked.
+  // Fills blocked_area_ and the outline; own_areas are not blocked.
   void buildBlockedArea(const std::vector<odb::Rect>& halos,
-                        const std::vector<odb::Rect>& own_areas);
+                        const std::vector<odb::Rect>& own_areas,
+                        const std::vector<odb::Rect>& macros);
+  // Fills the outline from the obstructions and the off-row area.
+  void buildOutline(const std::vector<odb::Rect>& obstructions,
+                    const std::vector<odb::Rect>& off_rows);
+  // Errors when the grid is out of date, as a query must not build it.
+  void checkUpToDate() const;
+  // Updates search with the cheapest free spot in bin (x, y).
+  void searchBin(int x, int y, FreeSpotSearch& search) const;
 
   // Brings the grid up to date after an edit to inst, whose placement
   // status is or is about to be status.  An edit that moves the blocked area
@@ -246,6 +282,12 @@ class PlacementDensityGrid : public odb::dbBlockCallBackObj
   // By dbInst id, the box each instance added to the bins; empty for the
   // instances the grid does not count.
   std::vector<odb::Rect> inst_boxes_;
+  // Disjoint outline rects, flagged true for obstructions.
+  std::unique_ptr<utl::SpatialIndex<odb::Rect, bool>> outline_;
+  // Whether each bin lies wholly in the outline, row after row.
+  std::vector<bool> outlined_bins_;
+  // The area of the core off the outline.
+  int64_t usable_area_ = 0;
 };
 
 }  // namespace rsz
