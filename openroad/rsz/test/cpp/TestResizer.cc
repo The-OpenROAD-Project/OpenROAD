@@ -1531,6 +1531,63 @@ TEST_F(TestResizer, GetVtEquivCellsDeduplicatesNonAdjacentSameVtCells)
             resizer_.cellLeakage(vt_equiv[1]).value_or(0.0f));
 }
 
+TEST_F(TestResizer, GetVtEquivCellsCacheIsIndependentOfQueryOrder)
+{
+  // BUF_X1 and BUF_X4 share LVT while BUF_X2 is the sole RVT cell of equal
+  // area. Both lists include BUF_X2, so queries must not overwrite its cache
+  // entry.
+  odb::dbTechLayer* lvt_implant = odb::dbTechLayer::create(
+      db_->getTech(), "LVT_IMPLANT", odb::dbTechLayerType::IMPLANT);
+  ASSERT_NE(lvt_implant, nullptr);
+  odb::dbTechLayer* rvt_implant = odb::dbTechLayer::create(
+      db_->getTech(), "RVT_IMPLANT", odb::dbTechLayerType::IMPLANT);
+  ASSERT_NE(rvt_implant, nullptr);
+  odb::dbMaster* buf_x1_master = db_->findMaster("BUF_X1");
+  odb::dbMaster* buf_x2_master = db_->findMaster("BUF_X2");
+  odb::dbMaster* buf_x4_master = db_->findMaster("BUF_X4");
+  ASSERT_NE(buf_x1_master, nullptr);
+  ASSERT_NE(buf_x2_master, nullptr);
+  ASSERT_NE(buf_x4_master, nullptr);
+
+  buf_x2_master->setWidth(buf_x1_master->getWidth());
+  buf_x2_master->setHeight(buf_x1_master->getHeight());
+  buf_x4_master->setWidth(buf_x1_master->getWidth());
+  buf_x4_master->setHeight(buf_x1_master->getHeight());
+
+  odb::dbBox::create(buf_x1_master, lvt_implant, 0, 0, 10, 10);
+  odb::dbBox::create(buf_x2_master, rvt_implant, 0, 0, 10, 10);
+  odb::dbBox::create(buf_x4_master, lvt_implant, 0, 0, 10, 10);
+
+  readVerilogAndSetup("TestResizerMt_DelayEstimator.v");
+  resizer_.initBlock();
+  resizer_.runRepairSetupPreamble();
+
+  sta::LibertyCell* buf_x1_cell
+      = db_network_->libertyCell(db_network_->dbToSta(buf_x1_master));
+  sta::LibertyCell* buf_x2_cell
+      = db_network_->libertyCell(db_network_->dbToSta(buf_x2_master));
+  sta::LibertyCell* buf_x4_cell
+      = db_network_->libertyCell(db_network_->dbToSta(buf_x4_master));
+  ASSERT_NE(buf_x1_cell, nullptr);
+  ASSERT_NE(buf_x2_cell, nullptr);
+  ASSERT_NE(buf_x4_cell, nullptr);
+
+  const sta::LibertyCellSeq cold_x2 = resizer_.getVTEquivCells(buf_x2_cell);
+  const sta::LibertyCellSeq equiv_x1 = resizer_.getVTEquivCells(buf_x1_cell);
+  const sta::LibertyCellSeq after_x1 = resizer_.getVTEquivCells(buf_x2_cell);
+  const sta::LibertyCellSeq equiv_x4 = resizer_.getVTEquivCells(buf_x4_cell);
+  const sta::LibertyCellSeq after_x4 = resizer_.getVTEquivCells(buf_x2_cell);
+
+  EXPECT_EQ(after_x1, cold_x2);
+  EXPECT_EQ(after_x4, cold_x2);
+  ASSERT_EQ(equiv_x1.size(), 2u);
+  EXPECT_EQ(equiv_x1[0], buf_x1_cell);
+  EXPECT_EQ(equiv_x1[1], buf_x2_cell);
+  ASSERT_EQ(equiv_x4.size(), 2u);
+  EXPECT_EQ(equiv_x4[0], buf_x2_cell);
+  EXPECT_EQ(equiv_x4[1], buf_x4_cell);
+}
+
 TEST_F(TestResizer, LibraryWithoutImplantsHasNoVtCategory)
 {
   // Nangate45 has no IMPLANT layers: no cell has a VT, VT moves are off.
