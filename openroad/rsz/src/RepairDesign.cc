@@ -1131,9 +1131,13 @@ bool RepairDesign::repairDriverSlew(const sta::Scene* corner,
         });
       }
 
+      // Sizing limits (sizing_area_limit / sizing_leakage_limit < 1.0) can
+      // filter out the current footprint and leave only smaller-area
+      // candidates, all of which the no-downsize guard above skips.  With no
+      // size to pick, bail out so the caller falls back to repeater insertion
+      // instead of aborting.
       if (sizes.empty()) {
-        logger_->critical(
-            RSZ, 144, "sizes list empty for cell {}\n", cell->name());
+        return false;
       }
 
       // Prefer non-violating candidates; among those the sizing set before VT

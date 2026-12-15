@@ -383,6 +383,7 @@ PASSFAIL_TESTS = [
     "repair_slew_clk_data_path_vt",
     "repair_slew_clk_load_wire",
     "repair_slew_driver_no_downsize_vt",
+    "repair_slew_driver_sizing_limit_no_crash",
     "repair_timing_fixed",
     "repair_design_fixed_driver",
     "repair_design_polygon_core",
