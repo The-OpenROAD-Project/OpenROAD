@@ -42,6 +42,15 @@ namespace ppl {
 
 using utl::PPL;
 
+namespace {
+
+int effectiveLayerMinWidth(odb::dbTechLayer* layer)
+{
+  return std::max<int>(layer->getWidth(), layer->getMinWidth());
+}
+
+}  // namespace
+
 IOPlacer::IOPlacer(odb::dbDatabase* db, utl::Logger* logger)
     : logger_(logger), top_grid_(nullptr), ioplacer_renderer_(nullptr), db_(db)
 {
@@ -725,7 +734,7 @@ PinSize IOPlacer::computePinSize(const int layer)
   // fall back to the tech layer values for layers not used by place_pins
   const int min_width = min_widths.find(layer) != min_widths.end()
                             ? min_widths.at(layer)
-                            : tech_layer->getWidth();
+                            : effectiveLayerMinWidth(tech_layer);
   const int min_area = min_areas.find(layer) != min_areas.end()
                            ? min_areas.at(layer)
                            : tech_layer->getArea();
@@ -767,7 +776,7 @@ int IOPlacer::computeShapeSpacing(odb::dbTechLayer* tech_layer,
   // width-dependent rules require larger clearance to wide PDN shapes
   int spacing = tech_layer->getSpacing(shape_width, pin_length);
   if (spacing == 0) {
-    spacing = tech_layer->getWidth();
+    spacing = effectiveLayerMinWidth(tech_layer);
   }
   spacing_cache_[cache_key] = spacing;
   return spacing;
@@ -3170,14 +3179,15 @@ void IOPlacer::placePin(odb::dbBTerm* bterm,
                         bool force_to_die_bound,
                         bool placed_status)
 {
+  const int layer_min_width = effectiveLayerMinWidth(layer);
   if (width == 0 && height == 0) {
     const double min_area = layer->getArea();
     if (layer->getDirection() == odb::dbTechLayerDir::VERTICAL) {
-      width = layer->getMinWidth();
+      width = layer_min_width;
       height
           = int(std::max(static_cast<double>(width), ceil(min_area / width)));
     } else {
-      height = layer->getMinWidth();
+      height = layer_min_width;
       width
           = int(std::max(static_cast<double>(height), ceil(min_area / height)));
     }
@@ -3191,7 +3201,7 @@ void IOPlacer::placePin(odb::dbBTerm* bterm,
   odb::Point lb = die_boundary.ll();
 
   float pin_width = std::min(width, height);
-  if (pin_width < layer->getWidth()) {
+  if (pin_width < layer_min_width) {
     logger_->error(
         PPL,
         34,
@@ -3199,7 +3209,7 @@ void IOPlacer::placePin(odb::dbBTerm* bterm,
         "{:.2f}u of layer {}.",
         bterm->getName(),
         getBlock()->dbuToMicrons(pin_width),
-        getBlock()->dbuToMicrons(layer->getWidth()),
+        getBlock()->dbuToMicrons(layer_min_width),
         layer->getName());
   }
 
@@ -3291,7 +3301,7 @@ void IOPlacer::placePin(odb::dbBTerm* bterm,
         for (odb::dbBox* box : bpin->getBoxes()) {
           if (block_pin && placed_bterm != bterm && box->getTechLayer() == layer
               && die_edge_rect.intersects(box->getBox())) {
-            const int pad = layer->getWidth();
+            const int pad = layer_min_width;
             excludeInterval(Interval(edge,
                                      box->getBox().low(along) - pad,
                                      box->getBox().high(along) + pad,
@@ -3436,7 +3446,7 @@ Interval IOPlacer::getIntervalFromPin(IOPin& io_pin,
 
   odb::dbTechLayer* tech_layer = getTech()->findRoutingLayer(io_pin.getLayer());
   // sum the half width of the layer to avoid overlaps in adjacent tracks
-  int half_width = int(ceil(tech_layer->getWidth()));
+  int half_width = effectiveLayerMinWidth(tech_layer);
 
   if (tech_layer->getDirection() == odb::dbTechLayerDir::HORIZONTAL) {
     // pin is on the left or right edge
@@ -3494,7 +3504,7 @@ void IOPlacer::initCore(const std::set<int>& hor_layer_idxs,
     }
 
     min_area_y = hor_layer->getArea();
-    min_width_y = hor_layer->getWidth();
+    min_width_y = effectiveLayerMinWidth(hor_layer);
 
     min_spacings_y[hor_layer_idx] = std::move(min_spacing_y);
     init_tracks_y[hor_layer_idx] = std::move(init_track_y);
@@ -3520,7 +3530,7 @@ void IOPlacer::initCore(const std::set<int>& hor_layer_idxs,
     }
 
     min_area_x = ver_layer->getArea();
-    min_width_x = ver_layer->getWidth();
+    min_width_x = effectiveLayerMinWidth(ver_layer);
 
     min_spacings_x[ver_layer_idx] = std::move(min_spacing_x);
     init_tracks_x[ver_layer_idx] = std::move(init_track_x);

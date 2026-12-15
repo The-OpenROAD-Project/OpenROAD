@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <exception>
+
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
@@ -148,6 +150,51 @@ TEST_F(PlacePinTest, AvoidsPinPlacedBefore)
   // The fixed pin is an explicit user request, like this one, and is not
   // avoided.
   EXPECT_EQ(placePin("on_fixed", 5000)->getBBox().xCenter(), 5000);
+}
+
+TEST_F(PlacePinTest, EnforcesMinWidthExceedingWidth)
+{
+  layer_->setMinWidth(160);
+  track_grid_->addGridPatternX(200, 99, 200);
+
+  // placePin auto-sizing uses max(WIDTH, MINWIDTH) = 160.
+  odb::dbBTerm* auto_pin = placePin("auto_pin", 2000);
+  EXPECT_EQ(auto_pin->getBBox().dx(), 160);
+  EXPECT_EQ(auto_pin->getBBox().dy(), 314);
+
+  // Explicit width 120 (> WIDTH 100, < MINWIDTH 160) is rejected (PPL-0034).
+  odb::dbBTerm* narrow = makeBTerm(block_, "narrow");
+  IOPlacer io_placer(db_.get(), &logger_);
+  EXPECT_THROW(io_placer.placePin(narrow,
+                                  layer_,
+                                  4000,
+                                  0,
+                                  120,
+                                  500,
+                                  /*force_to_die_bound=*/true,
+                                  /*placed_status=*/true),
+               std::exception);
+
+  // place_pins (initCore / computePinSize) also sizes to max(WIDTH, MINWIDTH).
+  odb::dbTech* tech = layer_->getTech();
+  odb::dbTechLayer* m2
+      = odb::dbTechLayer::create(tech, "M2", odb::dbTechLayerType::ROUTING);
+  m2->setDirection(odb::dbTechLayerDir::HORIZONTAL);
+  m2->setWidth(100);
+  m2->setMinWidth(160);
+  m2->setSpacing(100);
+  m2->setPitch(200);
+  m2->setArea(50000);
+  odb::dbTrackGrid* m2_grid = odb::dbTrackGrid::create(block_, m2);
+  m2_grid->addGridPatternY(200, 99, 200);
+
+  odb::dbBTerm* p1 = makeBTerm(block_, "p1");
+  odb::dbBTerm* p2 = makeBTerm(block_, "p2");
+  io_placer.addVerLayer(layer_);
+  io_placer.addHorLayer(m2);
+  io_placer.runHungarianMatching(/*minimize_displacement=*/false);
+  EXPECT_EQ(p1->getBBox().minDXDY(), 160);
+  EXPECT_EQ(p2->getBBox().minDXDY(), 160);
 }
 
 }  // namespace
