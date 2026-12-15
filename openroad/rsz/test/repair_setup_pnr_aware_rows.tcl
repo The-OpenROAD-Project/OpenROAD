@@ -11,8 +11,8 @@ set block [ord::get_db_block]
 set rows {}
 foreach row [$block getRows] {
   lappend rows [list [$row getName] [$row getSite] [lindex [$row getOrigin] 0] \
-      [lindex [$row getOrigin] 1] [$row getOrient] [$row getDirection] \
-      [$row getSiteCount] [$row getSpacing]]
+    [lindex [$row getOrigin] 1] [$row getOrient] [$row getDirection] \
+    [$row getSiteCount] [$row getSpacing]]
 }
 foreach row [$block getRows] {
   odb::dbRow_destroy $row
