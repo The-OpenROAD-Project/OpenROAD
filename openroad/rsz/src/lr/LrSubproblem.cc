@@ -255,14 +255,16 @@ void LrSubproblem::captureInputPin(sta::Instance* inst,
   }
   const float c_in_cur = in_port->capacitance(max_);
 
-  // (a) Input-side max-cap DRC context.
-  if (sta::PinSet* drivers = network_->drivers(pin)) {
-    Resizer::InputCapBudget budget{.port = in_port, .current_cap = c_in_cur};
-    for (const sta::Pin* driver_pin : *drivers) {
-      budget.max_cap_increase = std::min(budget.max_cap_increase,
-                                         resizer_->maxCapIncrease(driver_pin));
+  // (a) Input-side max-cap DRC context (matching Resizer::inputCapBudgets).
+  if (!resizer_->skipsFaninMaxCap(pin, sta_->cmdMode())) {
+    if (sta::PinSet* drivers = network_->drivers(pin)) {
+      Resizer::InputCapBudget budget{.port = in_port, .current_cap = c_in_cur};
+      for (const sta::Pin* driver_pin : *drivers) {
+        budget.max_cap_increase = std::min(
+            budget.max_cap_increase, resizer_->maxCapIncrease(driver_pin));
+      }
+      snap.inputs.push_back(budget);
     }
-    snap.inputs.push_back(budget);
   }
 
   // (b) Upstream-Cin context for load cost and Flach's local-slack veto.

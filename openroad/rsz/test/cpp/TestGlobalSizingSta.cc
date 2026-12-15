@@ -540,5 +540,45 @@ TEST_F(GlobalSizingStaTest, SweepRespectsMaxUtilization)
   }
 }
 
+TEST_F(GlobalSizingStaTest, RegisterSnapshotSkipsIdealClockMaxCapBudget)
+{
+  resizer_.initBlock();
+  sta_->findRequireds();
+  sta_->checkCapacitancesPreamble(sta_->scenes());
+  sta_->checkSlewsPreamble();
+
+  LrState state;
+  state.sta = sta_.get();
+  state.network = db_network_;
+  state.graph = sta_->graph();
+  state.allocate();
+  std::ranges::fill(state.lambda, 1.0f);
+
+  LrSubproblem sub(&resizer_);
+  const std::vector<float> slacks(sta_->graph()->vertexCount(), 0.0f);
+  const LrSubproblem::SnapshotInputs in{
+      .lambda = state.lambda.data(),
+      .lambda_size = static_cast<int>(state.lambda.size()),
+      .size_registers = true,
+      .vertex_slack = slacks.data(),
+      .vertex_slack_size = static_cast<int>(slacks.size()),
+  };
+  LrSubproblem::GateSnapshot snap;
+  ASSERT_TRUE(sub.snapshot(inst("u_ff"), in, snap));
+  // clk is an ideal clock in TestObjectivePower.v: CK must be exempted from
+  // fanin max-cap budgets while D is still checked.
+  bool has_ck = false;
+  bool has_d = false;
+  for (const Resizer::InputCapBudget& budget : snap.inputs) {
+    if (budget.port->name() == "CK") {
+      has_ck = true;
+    } else if (budget.port->name() == "D") {
+      has_d = true;
+    }
+  }
+  EXPECT_FALSE(has_ck);
+  EXPECT_TRUE(has_d);
+}
+
 }  // namespace
 }  // namespace rsz

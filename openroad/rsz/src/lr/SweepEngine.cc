@@ -143,6 +143,9 @@ void collectMoverNets(LrState& state,
           cur_exists, cur_limit, prev_exists, prev_limit, live.limit);
       addContribution(nets, sta, pin, max_mm, mover_index, limit_delta, &live);
     } else if (dir->isInput()) {
+      if (state.resizer->skipsFaninMaxCap(pin, sta->cmdMode())) {
+        continue;
+      }
       const sta::LibertyPort* in_port = network->libertyPort(pin);
       if (in_port == nullptr) {
         continue;
