@@ -8,6 +8,7 @@
 #include <limits>
 #include <memory>
 #include <set>
+#include <span>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -85,6 +86,14 @@ class MinHeap3D
   {
     entries_.reserve(max_nodes);
     pos_.assign(max_nodes, -1);
+  }
+
+  // Ensures pos_ can index [0, max_nodes) without shrinking existing storage.
+  void ensureCapacity(size_t max_nodes)
+  {
+    if (pos_.size() < max_nodes) {
+      pos_.resize(max_nodes, -1);
+    }
   }
 
   // Clears active heap entries; pos_ entries are left as-is because pos_[idx]
@@ -190,11 +199,30 @@ class MinHeap3D
   std::vector<int> pos_;
 };
 
-// Reusable scratch buffers for 3D maze routing.
+// Deferred 2D congestion update (plus 3D layer/delta) for 3D maze replay.
+struct PendingGraphUpdate
+{
+  bool vertical = false;
+  int16_t layer = 0;
+  int16_t delta_3d = 0;
+  int16_t delta = 0;
+  int16_t x = 0;
+  int16_t y = 0;
+  FrNet* net = nullptr;
+};
+
+// Reusable scratch buffers for 3D maze routing, sized to the active edge's
+// local routing region [region_x1, region_x2] x [region_y1, region_y2].
 struct Maze3DScratch
 {
+  int region_x1 = 0;
+  int region_x2 = 0;
+  int region_y1 = 0;
+  int region_y2 = 0;
   int region_width = 0;
   int region_area = 0;
+  int num_layers = 0;
+  int big_int = 0;
   std::vector<int> d1;
   std::vector<int> path_len;
   std::vector<int> corr_edge;
@@ -205,11 +233,20 @@ struct Maze3DScratch
   std::vector<uint8_t> pop_heap2;
   std::vector<bool> visited;
   MinHeap3D src_heap;
+  // Optional buffer deferring 2D graph updates for deterministic replay.
+  std::vector<PendingGraphUpdate>* pending_updates = nullptr;
+
+  bool inRegion(int x, int y) const
+  {
+    return x >= region_x1 && x <= region_x2 && y >= region_y1 && y <= region_y2;
+  }
 
   int localIndex(int l, int y, int x) const
   {
-    return l * region_area + y * region_width + x;
+    return l * region_area + (y - region_y1) * region_width + (x - region_x1);
   }
+
+  void resetRegion(int x1, int x2, int y1, int y2);
 };
 
 struct CostParams
@@ -311,6 +348,9 @@ class FastRouteCore
   void initAuxVar();
   NetRouteMap run();
   int totalOverflow() const { return total_overflow_; }
+  // Recomputes totalOverflow() from the edge usage, also from demand added
+  // without a run.
+  void updateTotalOverflow();
   bool has2Doverflow() const { return has_2D_overflow_; }
   void setCongestionOnly(bool congestion_only)
   {
@@ -584,6 +624,17 @@ class FastRouteCore
                          int layer,
                          EdgeDirection direction,
                          int delta);
+  void applyUsageUpdate(int x,
+                        int y,
+                        int layer,
+                        EdgeDirection direction,
+                        FrNet* net,
+                        int sign,
+                        std::vector<PendingGraphUpdate>* pending_updates
+                        = nullptr);
+  // Replays deferred 2D usage, dirty tiles, and (when valid) 3D overflow.
+  // When overflow_3d_valid_, other unapplied buffers must be (x, y)-disjoint.
+  void applyPendingGraphUpdates(std::span<const PendingGraphUpdate> updates);
   void setEdge3DCapacity(int x,
                          int y,
                          int layer,
@@ -661,13 +712,7 @@ class FastRouteCore
                          int n2,
                          bool is_src,
                          Maze3DScratch& scratch);
-  void setupHeap3D(int netID,
-                   int edgeID,
-                   int regionX1,
-                   int regionX2,
-                   int regionY1,
-                   int regionY2,
-                   Maze3DScratch& scratch);
+  void setupHeap3D(int netID, int edgeID, Maze3DScratch& scratch);
   void newUpdateNodeLayers(std::vector<TreeNode>& treenodes,
                            int edgeID,
                            int n1,
@@ -776,7 +821,10 @@ class FastRouteCore
                           int y2,
                           int deg,
                           int netID);
-  bool newRipup3DType3(int netID, int edgeID);
+  bool newRipup3DType3(int netID,
+                       int edgeID,
+                       std::vector<PendingGraphUpdate>* pending_updates
+                       = nullptr);
   void newRipupNet(int netID);
   void releaseNetResources(int netID);
 
@@ -821,7 +869,9 @@ class FastRouteCore
                   int edgeID,
                   bool processDIR,
                   LayerAssignScratch* s = nullptr);
-  void recoverEdge(int netID, int edgeID);
+  void recoverEdge(int netID,
+                   int edgeID,
+                   std::vector<PendingGraphUpdate>* pending_updates = nullptr);
   void layerAssignmentV4();
   void netpinOrderInc();
   void checkRoute3D();

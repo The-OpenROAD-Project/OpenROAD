@@ -44,6 +44,16 @@ check_error "negative clock power weight" {
   cluster_flops -clock_power_weight -1
 } GPL-0115
 
+# The tray's site has no rows yet, so detailed placement could not place it.
+tee -quiet -variable log {
+  check_error "no tray has a site with rows" { cluster_flops } GPL-0338
+}
+check "tray on a site without rows is skipped" {
+  regexp -line {GPL-0337.* tray masters on site asap7sc7p5t_pg, which has no rows} $log
+} 1
+
+make_rows -core_area "1 1 9 9" -site asap7sc7p5t -additional_sites asap7sc7p5t_pg
+
 tee -quiet -variable log {
   cluster_flops -tray_weight 40 -timing_weight 1 -max_split_size 50 -num_paths 0
 }

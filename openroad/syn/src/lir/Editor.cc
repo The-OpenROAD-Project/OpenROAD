@@ -247,8 +247,7 @@ ObjId Editor::finishAdd(ObjId id)
 ObjId Editor::add(Op op,
                   int width,
                   std::span<const ObjId> fanins,
-                  uint32_t data,
-                  Signedness signedness)
+                  uint32_t data)
 {
   if (!ok()) {
     return ObjId();
@@ -261,9 +260,7 @@ ObjId Editor::add(Op op,
     assert(module_.isValid(fanin)
            && !module_.isDead(followRedirects(redirects_, fanin)));
   }
-  ObjFlags flags{};
-  flags.is_signed = signedness == Signedness::kSigned;
-  return finishAdd(module_.appendObject(op, width, fanins, data, flags));
+  return finishAdd(module_.appendObject(op, width, fanins, data, ObjFlags{}));
 }
 
 ObjId Editor::addConst(int width, uint32_t bits, uint32_t x_mask)
@@ -301,9 +298,7 @@ ObjId Editor::addConst(ConstView value, ConstPool& pool)
       Op::kConst, value.width(), {}, id.rawIndex(), ObjFlags{}));
 }
 
-ObjId Editor::addRegisterOut(int width,
-                             RegClassId reg_class,
-                             Signedness signedness)
+ObjId Editor::addRegisterOut(int width, RegClassId reg_class)
 {
   if (!ok()) {
     return ObjId();
@@ -312,10 +307,8 @@ ObjId Editor::addRegisterOut(int width,
     fail(invalidRegClassError("addRegisterOut()"));
     return ObjId();
   }
-  ObjFlags flags{};
-  flags.is_signed = signedness == Signedness::kSigned;
   return finishAdd(module_.appendObject(
-      Op::kRegOut, width, {}, reg_class.rawIndex(), flags));
+      Op::kRegOut, width, {}, reg_class.rawIndex(), ObjFlags{}));
 }
 
 ObjId Editor::addRegisterIn(ObjId reg_out, std::span<const ObjId> pins)
@@ -330,24 +323,21 @@ ObjId Editor::addRegisterIn(ObjId reg_out, std::span<const ObjId> pins)
     assert(module_.isValid(pin)
            && !module_.isDead(followRedirects(redirects_, pin)));
   }
-  ObjFlags flags{};
-  flags.is_signed = module_.isSigned(reg_out);
   const ObjId id = finishAdd(module_.appendObject(
-      Op::kRegIn, module_.width(reg_out), pins, reg_out.value(), flags));
+      Op::kRegIn, module_.width(reg_out), pins, reg_out.value(), ObjFlags{}));
   if (id.isValid()) {
     module_.linkStateIn(reg_out, id);
   }
   return id;
 }
 
-ObjId Editor::addLoopOut(int width, Signedness signedness)
+ObjId Editor::addLoopOut(int width)
 {
   if (!ok()) {
     return ObjId();
   }
-  ObjFlags flags{};
-  flags.is_signed = signedness == Signedness::kSigned;
-  return finishAdd(module_.appendObject(Op::kLoopOut, width, {}, 0, flags));
+  return finishAdd(
+      module_.appendObject(Op::kLoopOut, width, {}, 0, ObjFlags{}));
 }
 
 ObjId Editor::addLoopIn(ObjId loop_out, ObjId driver)
@@ -361,13 +351,11 @@ ObjId Editor::addLoopIn(ObjId loop_out, ObjId driver)
   assert(module_.isValid(driver)
          && !module_.isDead(followRedirects(redirects_, driver))
          && module_.width(driver) == module_.width(loop_out));
-  ObjFlags flags{};
-  flags.is_signed = module_.isSigned(loop_out);
   const ObjId id = finishAdd(module_.appendObject(Op::kLoopIn,
                                                   module_.width(loop_out),
                                                   std::span(&driver, 1),
                                                   loop_out.value(),
-                                                  flags));
+                                                  ObjFlags{}));
   if (id.isValid()) {
     module_.linkStateIn(loop_out, id);
   }

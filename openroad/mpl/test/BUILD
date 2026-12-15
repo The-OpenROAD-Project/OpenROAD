@@ -3,7 +3,8 @@
 
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -339,6 +340,23 @@ cc_test(
 )
 
 cc_test(
+    name = "mpl_global_fence_unittest",
+    srcs = [
+        "cpp/MplTest.h",
+        "cpp/TestGlobalFence.cpp",
+    ],
+    deps = [
+        "//openroad/mpl",
+        "//openroad/odb/src/db",
+        "//openroad/tst",
+        "//openroad/tst:db_fixture",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "mpl_pusher_unittest",
     srcs = [
         "cpp/MplTest.h",
@@ -377,7 +395,7 @@ man_tcl_check_test(
     module = "mpl",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "mpl_readme_msgs_check",
     data = [
         "//openroad/mpl:doc_files",
