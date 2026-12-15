@@ -48,10 +48,12 @@ GlobalSizingPolicy::DesignSnap GlobalSizingPolicy::computeDesignSnap(
     if (leak.has_value()) {
       s.total_leakage += *leak;
       ++s.with_leakage;
-      if (include_power) {
-        s.total_power += power.power(
-            cell, *leak, sizingPowerInputs(power, resizer_, inst, max_));
-      }
+    }
+    if (include_power) {
+      s.total_power
+          += power.power(cell,
+                         leak.value_or(0.0f),
+                         sizingPowerInputs(power, resizer_, inst, max_));
     }
     s.total_area += resizer_.area(network_->cell(inst));
   }
