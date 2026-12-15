@@ -14,6 +14,7 @@
 #include "odb/dbTypes.h"
 #include "odb/defin.h"
 #include "tst/IntegratedFixture.h"
+#include "utl/Logger.h"
 
 namespace grt {
 namespace {
@@ -369,6 +370,39 @@ TEST_F(GlobalRouterTest, RudyNetsOnTheDieRemainderAndEdgeKeepTheirWire)
     const float hpwl = net_box.dx() + net_box.dy();
     EXPECT_NEAR(wire_area, hpwl * kWireWidth, hpwl * kWireWidth * 1e-4);
   }
+}
+
+TEST_F(GlobalRouterTest, CugrImplicitMazeRouteAndCommitDeltaPreserveDemand)
+{
+  grt_.setUseCUGR(true);
+  grt_.setAllowCongestion(true);
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(4);
+  grt_.addLayerAdjustment(2, 0.85f);
+  grt_.addLayerAdjustment(3, 0.85f);
+  grt_.addLayerAdjustment(4, 0.85f);
+  logger_.setDebugLevel(utl::GRT, "verify_demand", 1);
+
+  ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/true));
+  const auto initial_routes = grt_.getRoutes();
+  ASSERT_FALSE(initial_routes.empty());
+
+  grt_.startIncremental();
+  int moved_insts = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (inst->getPlacementStatus() == odb::dbPlacementStatus::PLACED) {
+      int x = 0;
+      int y = 0;
+      inst->getLocation(x, y);
+      inst->setLocation(x + 8000, y + 6000);
+      if (++moved_insts == 12) {
+        break;
+      }
+    }
+  }
+  ASSERT_GT(moved_insts, 0);
+  ASSERT_NO_THROW(grt_.endIncremental(/*save_guides=*/true));
+  EXPECT_FALSE(grt_.getRoutes().empty());
 }
 
 }  // namespace
