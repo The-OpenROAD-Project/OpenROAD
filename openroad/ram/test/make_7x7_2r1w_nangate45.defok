@@ -39,11 +39,19 @@ VIAS 3 ;
     - via2_3_280_160_1_1_320_320 + VIARULE Via2Array-0 + CUTSIZE 140 140  + LAYERS metal2 via2 metal3  + CUTSPACING 180 180  + ENCLOSURE 70 70 70 70  ;
     - via3_4_280_160_1_1_320_320 + VIARULE Via3Array-0 + CUTSIZE 140 140  + LAYERS metal3 via3 metal4  + CUTSPACING 180 180  + ENCLOSURE 70 70 70 70  ;
 END VIAS
-COMPONENTS 374 ;
+COMPONENTS 373 ;
     - FILLER_1_296 FILLCELL_X2 + SOURCE DIST + PLACED ( 112480 2800 ) FS ;
+    - FILLER_2_267 FILLCELL_X4 + SOURCE DIST + PLACED ( 101460 5600 ) N ;
+    - FILLER_2_278 FILLCELL_X4 + SOURCE DIST + PLACED ( 105640 5600 ) N ;
+    - FILLER_2_290 FILLCELL_X4 + SOURCE DIST + PLACED ( 110200 5600 ) N ;
     - FILLER_3_296 FILLCELL_X2 + SOURCE DIST + PLACED ( 112480 8400 ) FS ;
+    - FILLER_4_267 FILLCELL_X4 + SOURCE DIST + PLACED ( 101460 11200 ) N ;
+    - FILLER_4_278 FILLCELL_X4 + SOURCE DIST + PLACED ( 105640 11200 ) N ;
+    - FILLER_4_290 FILLCELL_X4 + SOURCE DIST + PLACED ( 110200 11200 ) N ;
     - FILLER_5_296 FILLCELL_X2 + SOURCE DIST + PLACED ( 112480 14000 ) FS ;
-    - FILLER_6_294 FILLCELL_X4 + SOURCE DIST + PLACED ( 111720 16800 ) N ;
+    - FILLER_6_267 FILLCELL_X4 + SOURCE DIST + PLACED ( 101460 16800 ) N ;
+    - FILLER_6_278 FILLCELL_X4 + SOURCE DIST + PLACED ( 105640 16800 ) N ;
+    - FILLER_6_290 FILLCELL_X8 + SOURCE DIST + PLACED ( 110200 16800 ) N ;
     - FILLER_7_100 FILLCELL_X2 + SOURCE DIST + PLACED ( 38000 19600 ) FS ;
     - FILLER_7_106 FILLCELL_X8 + SOURCE DIST + PLACED ( 40280 19600 ) FS ;
     - FILLER_7_114 FILLCELL_X8 + SOURCE DIST + PLACED ( 43320 19600 ) FS ;
@@ -95,54 +103,45 @@ COMPONENTS 374 ;
     - buffer.in[4] BUF_X1 + PLACED ( 52060 19600 ) FS ;
     - buffer.in[5] BUF_X1 + PLACED ( 64980 19600 ) FS ;
     - buffer.in[6] BUF_X1 + PLACED ( 77900 19600 ) FS ;
-    - decoder_p0.and_layer0_word0 AND2_X1 + PLACED ( 99940 0 ) N ;
-    - decoder_p0.and_layer0_word1 AND2_X1 + PLACED ( 99940 2800 ) FS ;
-    - decoder_p0.and_layer0_word2 AND2_X1 + PLACED ( 99940 5600 ) N ;
-    - decoder_p0.and_layer0_word3 AND2_X1 + PLACED ( 99940 8400 ) FS ;
-    - decoder_p0.and_layer0_word4 AND2_X1 + PLACED ( 99940 11200 ) N ;
-    - decoder_p0.and_layer0_word5 AND2_X1 + PLACED ( 99940 14000 ) FS ;
-    - decoder_p0.and_layer0_word6 AND2_X1 + PLACED ( 99940 16800 ) N ;
-    - decoder_p0.and_layer1_word0 AND2_X1 + PLACED ( 101460 0 ) N ;
-    - decoder_p0.and_layer1_word1 AND2_X1 + PLACED ( 101460 2800 ) FS ;
-    - decoder_p0.and_layer1_word2 AND2_X1 + PLACED ( 101460 5600 ) N ;
-    - decoder_p0.and_layer1_word3 AND2_X1 + PLACED ( 101460 8400 ) FS ;
-    - decoder_p0.and_layer1_word4 AND2_X1 + PLACED ( 101460 11200 ) N ;
-    - decoder_p0.and_layer1_word5 AND2_X1 + PLACED ( 101460 14000 ) FS ;
-    - decoder_p0.and_layer1_word6 AND2_X1 + PLACED ( 101460 16800 ) N ;
+    - decoder_p0.and_pre_a1_0_0 AND2_X1 + PLACED ( 101460 0 ) N ;
+    - decoder_p0.and_pre_a1_0_1 AND2_X1 + PLACED ( 101460 2800 ) FS ;
+    - decoder_p0.and_pre_a1_0_2 AND2_X1 + PLACED ( 101460 8400 ) FS ;
+    - decoder_p0.and_pre_a1_0_3 AND2_X1 + PLACED ( 101460 14000 ) FS ;
+    - decoder_p0.and_word0 AND2_X1 + PLACED ( 99940 0 ) N ;
+    - decoder_p0.and_word1 AND2_X1 + PLACED ( 99940 2800 ) FS ;
+    - decoder_p0.and_word2 AND2_X1 + PLACED ( 99940 5600 ) N ;
+    - decoder_p0.and_word3 AND2_X1 + PLACED ( 99940 8400 ) FS ;
+    - decoder_p0.and_word4 AND2_X1 + PLACED ( 99940 11200 ) N ;
+    - decoder_p0.and_word5 AND2_X1 + PLACED ( 99940 14000 ) FS ;
+    - decoder_p0.and_word6 AND2_X1 + PLACED ( 99940 16800 ) N ;
     - decoder_p0.inv_p0_a0 INV_X1 + PLACED ( 111720 11200 ) N ;
     - decoder_p0.inv_p0_a1 INV_X1 + PLACED ( 111720 5600 ) N ;
     - decoder_p0.inv_p0_a2 INV_X1 + PLACED ( 111720 0 ) N ;
-    - decoder_p1.and_layer0_word0 AND2_X1 + PLACED ( 104120 0 ) N ;
-    - decoder_p1.and_layer0_word1 AND2_X1 + PLACED ( 104120 2800 ) FS ;
-    - decoder_p1.and_layer0_word2 AND2_X1 + PLACED ( 104120 5600 ) N ;
-    - decoder_p1.and_layer0_word3 AND2_X1 + PLACED ( 104120 8400 ) FS ;
-    - decoder_p1.and_layer0_word4 AND2_X1 + PLACED ( 104120 11200 ) N ;
-    - decoder_p1.and_layer0_word5 AND2_X1 + PLACED ( 104120 14000 ) FS ;
-    - decoder_p1.and_layer0_word6 AND2_X1 + PLACED ( 104120 16800 ) N ;
-    - decoder_p1.and_layer1_word0 AND2_X1 + PLACED ( 105640 0 ) N ;
-    - decoder_p1.and_layer1_word1 AND2_X1 + PLACED ( 105640 2800 ) FS ;
-    - decoder_p1.and_layer1_word2 AND2_X1 + PLACED ( 105640 5600 ) N ;
-    - decoder_p1.and_layer1_word3 AND2_X1 + PLACED ( 105640 8400 ) FS ;
-    - decoder_p1.and_layer1_word4 AND2_X1 + PLACED ( 105640 11200 ) N ;
-    - decoder_p1.and_layer1_word5 AND2_X1 + PLACED ( 105640 14000 ) FS ;
-    - decoder_p1.and_layer1_word6 AND2_X1 + PLACED ( 105640 16800 ) N ;
+    - decoder_p1.and_pre_a1_0_0 AND2_X1 + PLACED ( 105640 0 ) N ;
+    - decoder_p1.and_pre_a1_0_1 AND2_X1 + PLACED ( 105640 2800 ) FS ;
+    - decoder_p1.and_pre_a1_0_2 AND2_X1 + PLACED ( 105640 8400 ) FS ;
+    - decoder_p1.and_pre_a1_0_3 AND2_X1 + PLACED ( 105640 14000 ) FS ;
+    - decoder_p1.and_word0 AND2_X1 + PLACED ( 104120 0 ) N ;
+    - decoder_p1.and_word1 AND2_X1 + PLACED ( 104120 2800 ) FS ;
+    - decoder_p1.and_word2 AND2_X1 + PLACED ( 104120 5600 ) N ;
+    - decoder_p1.and_word3 AND2_X1 + PLACED ( 104120 8400 ) FS ;
+    - decoder_p1.and_word4 AND2_X1 + PLACED ( 104120 11200 ) N ;
+    - decoder_p1.and_word5 AND2_X1 + PLACED ( 104120 14000 ) FS ;
+    - decoder_p1.and_word6 AND2_X1 + PLACED ( 104120 16800 ) N ;
     - decoder_p1.inv_p1_a0 INV_X1 + PLACED ( 111720 14000 ) FS ;
     - decoder_p1.inv_p1_a1 INV_X1 + PLACED ( 111720 8400 ) FS ;
     - decoder_p1.inv_p1_a2 INV_X1 + PLACED ( 111720 2800 ) FS ;
-    - decoder_p2.and_layer0_word0 AND2_X1 + PLACED ( 108680 0 ) N ;
-    - decoder_p2.and_layer0_word1 AND2_X1 + PLACED ( 108680 2800 ) FS ;
-    - decoder_p2.and_layer0_word2 AND2_X1 + PLACED ( 108680 5600 ) N ;
-    - decoder_p2.and_layer0_word3 AND2_X1 + PLACED ( 108680 8400 ) FS ;
-    - decoder_p2.and_layer0_word4 AND2_X1 + PLACED ( 108680 11200 ) N ;
-    - decoder_p2.and_layer0_word5 AND2_X1 + PLACED ( 108680 14000 ) FS ;
-    - decoder_p2.and_layer0_word6 AND2_X1 + PLACED ( 108680 16800 ) N ;
-    - decoder_p2.and_layer1_word0 AND2_X1 + PLACED ( 110200 0 ) N ;
-    - decoder_p2.and_layer1_word1 AND2_X1 + PLACED ( 110200 2800 ) FS ;
-    - decoder_p2.and_layer1_word2 AND2_X1 + PLACED ( 110200 5600 ) N ;
-    - decoder_p2.and_layer1_word3 AND2_X1 + PLACED ( 110200 8400 ) FS ;
-    - decoder_p2.and_layer1_word4 AND2_X1 + PLACED ( 110200 11200 ) N ;
-    - decoder_p2.and_layer1_word5 AND2_X1 + PLACED ( 110200 14000 ) FS ;
-    - decoder_p2.and_layer1_word6 AND2_X1 + PLACED ( 110200 16800 ) N ;
+    - decoder_p2.and_pre_a1_0_0 AND2_X1 + PLACED ( 110200 0 ) N ;
+    - decoder_p2.and_pre_a1_0_1 AND2_X1 + PLACED ( 110200 2800 ) FS ;
+    - decoder_p2.and_pre_a1_0_2 AND2_X1 + PLACED ( 110200 8400 ) FS ;
+    - decoder_p2.and_pre_a1_0_3 AND2_X1 + PLACED ( 110200 14000 ) FS ;
+    - decoder_p2.and_word0 AND2_X1 + PLACED ( 108680 0 ) N ;
+    - decoder_p2.and_word1 AND2_X1 + PLACED ( 108680 2800 ) FS ;
+    - decoder_p2.and_word2 AND2_X1 + PLACED ( 108680 5600 ) N ;
+    - decoder_p2.and_word3 AND2_X1 + PLACED ( 108680 8400 ) FS ;
+    - decoder_p2.and_word4 AND2_X1 + PLACED ( 108680 11200 ) N ;
+    - decoder_p2.and_word5 AND2_X1 + PLACED ( 108680 14000 ) FS ;
+    - decoder_p2.and_word6 AND2_X1 + PLACED ( 108680 16800 ) N ;
     - decoder_p2.inv_p2_a0 INV_X1 + PLACED ( 112480 11200 ) N ;
     - decoder_p2.inv_p2_a1 INV_X1 + PLACED ( 112480 5600 ) N ;
     - decoder_p2.inv_p2_a2 INV_X1 + PLACED ( 112480 0 ) N ;
@@ -555,7 +554,7 @@ PINS 34 ;
     - addr_r0[1] + NET addr_r0[1] + DIRECTION INPUT + USE SIGNAL
       + PORT
         + LAYER metal3 ( -70 -70 ) ( 70 70 )
-        + PLACED ( 113170 7420 ) N ;
+        + PLACED ( 113170 10220 ) N ;
     - addr_r0[2] + NET addr_r0[2] + DIRECTION INPUT + USE SIGNAL
       + PORT
         + LAYER metal3 ( -70 -70 ) ( 70 70 )
@@ -567,7 +566,7 @@ PINS 34 ;
     - addr_r1[1] + NET addr_r1[1] + DIRECTION INPUT + USE SIGNAL
       + PORT
         + LAYER metal3 ( -70 -70 ) ( 70 70 )
-        + PLACED ( 113170 7980 ) N ;
+        + PLACED ( 113170 7420 ) N ;
     - addr_r1[2] + NET addr_r1[2] + DIRECTION INPUT + USE SIGNAL
       + PORT
         + LAYER metal3 ( -70 -70 ) ( 70 70 )
@@ -604,37 +603,36 @@ SPECIALNETS 2 ;
       ( tapcell.cell2_1 VDD ) ( tapcell.cell2_0 VDD ) ( tapcell.cell1_7 VDD ) ( tapcell.cell1_6 VDD ) ( tapcell.cell1_5 VDD ) ( tapcell.cell1_4 VDD ) ( tapcell.cell1_3 VDD ) ( tapcell.cell1_2 VDD )
       ( tapcell.cell1_1 VDD ) ( tapcell.cell1_0 VDD ) ( tapcell.cell0_7 VDD ) ( tapcell.cell0_6 VDD ) ( tapcell.cell0_5 VDD ) ( tapcell.cell0_4 VDD ) ( tapcell.cell0_3 VDD ) ( tapcell.cell0_2 VDD )
       ( tapcell.cell0_1 VDD ) ( tapcell.cell0_0 VDD ) ( decoder_p2.inv_p2_a0 VDD ) ( decoder_p2.inv_p2_a1 VDD ) ( decoder_p2.inv_p2_a2 VDD ) ( decoder_p1.inv_p1_a0 VDD ) ( decoder_p0.inv_p0_a0 VDD ) ( decoder_p1.inv_p1_a1 VDD )
-      ( decoder_p0.inv_p0_a1 VDD ) ( decoder_p1.inv_p1_a2 VDD ) ( decoder_p0.inv_p0_a2 VDD ) ( decoder_p2.and_layer1_word6 VDD ) ( decoder_p2.and_layer0_word6 VDD ) ( decoder_p2.and_layer1_word5 VDD ) ( decoder_p2.and_layer0_word5 VDD ) ( decoder_p2.and_layer1_word4 VDD )
-      ( decoder_p2.and_layer0_word4 VDD ) ( decoder_p2.and_layer1_word3 VDD ) ( decoder_p2.and_layer0_word3 VDD ) ( decoder_p2.and_layer1_word2 VDD ) ( decoder_p2.and_layer0_word2 VDD ) ( decoder_p2.and_layer1_word1 VDD ) ( decoder_p2.and_layer0_word1 VDD ) ( decoder_p2.and_layer1_word0 VDD )
-      ( decoder_p2.and_layer0_word0 VDD ) ( sel_buf_r_p2.sel_buf_6 VDD ) ( sel_buf_r_p2.sel_buf_5 VDD ) ( sel_buf_r_p2.sel_buf_4 VDD ) ( sel_buf_r_p2.sel_buf_3 VDD ) ( sel_buf_r_p2.sel_buf_2 VDD ) ( sel_buf_r_p2.sel_buf_1 VDD ) ( sel_buf_r_p2.sel_buf_0 VDD )
-      ( decoder_p1.and_layer1_word6 VDD ) ( decoder_p1.and_layer0_word6 VDD ) ( decoder_p1.and_layer1_word5 VDD ) ( decoder_p1.and_layer0_word5 VDD ) ( decoder_p1.and_layer1_word4 VDD ) ( decoder_p1.and_layer0_word4 VDD ) ( decoder_p1.and_layer1_word3 VDD ) ( decoder_p1.and_layer0_word3 VDD )
-      ( decoder_p1.and_layer1_word2 VDD ) ( decoder_p1.and_layer0_word2 VDD ) ( decoder_p1.and_layer1_word1 VDD ) ( decoder_p1.and_layer0_word1 VDD ) ( decoder_p1.and_layer1_word0 VDD ) ( decoder_p1.and_layer0_word0 VDD ) ( sel_buf_r_p1.sel_buf_6 VDD ) ( sel_buf_r_p1.sel_buf_5 VDD )
-      ( sel_buf_r_p1.sel_buf_4 VDD ) ( sel_buf_r_p1.sel_buf_3 VDD ) ( sel_buf_r_p1.sel_buf_2 VDD ) ( sel_buf_r_p1.sel_buf_1 VDD ) ( sel_buf_r_p1.sel_buf_0 VDD ) ( decoder_p0.and_layer1_word6 VDD ) ( decoder_p0.and_layer0_word6 VDD ) ( decoder_p0.and_layer1_word5 VDD )
-      ( decoder_p0.and_layer0_word5 VDD ) ( decoder_p0.and_layer1_word4 VDD ) ( decoder_p0.and_layer0_word4 VDD ) ( decoder_p0.and_layer1_word3 VDD ) ( decoder_p0.and_layer0_word3 VDD ) ( decoder_p0.and_layer1_word2 VDD ) ( decoder_p0.and_layer0_word2 VDD ) ( decoder_p0.and_layer1_word1 VDD )
-      ( decoder_p0.and_layer0_word1 VDD ) ( decoder_p0.and_layer1_word0 VDD ) ( decoder_p0.and_layer0_word0 VDD ) ( sel_buf_w_p0.sel_buf_6 VDD ) ( sel_buf_w_p0.sel_buf_5 VDD ) ( sel_buf_w_p0.sel_buf_4 VDD ) ( sel_buf_w_p0.sel_buf_3 VDD ) ( sel_buf_w_p0.sel_buf_2 VDD )
-      ( sel_buf_w_p0.sel_buf_1 VDD ) ( sel_buf_w_p0.sel_buf_0 VDD ) ( buffer.in[6] VDD ) ( buffer.in[5] VDD ) ( buffer.in[4] VDD ) ( buffer.in[3] VDD ) ( buffer.in[2] VDD ) ( buffer.in[1] VDD )
-      ( buffer.in[0] VDD ) ( storage_6_0_0.select_inv_1 VDD ) ( storage_6_0_0.select_inv_0 VDD ) ( storage_6_0_0.gcand VDD ) ( storage_6_0_0.cg VDD ) ( storage_6_0_0.bit6.obuf1 VDD ) ( storage_6_0_0.bit6.obuf0 VDD ) ( storage_6_0_0.bit6.bit VDD )
-      ( storage_6_0_0.bit5.obuf1 VDD ) ( storage_6_0_0.bit5.obuf0 VDD ) ( storage_6_0_0.bit5.bit VDD ) ( storage_6_0_0.bit4.obuf1 VDD ) ( storage_6_0_0.bit4.obuf0 VDD ) ( storage_6_0_0.bit4.bit VDD ) ( storage_6_0_0.bit3.obuf1 VDD ) ( storage_6_0_0.bit3.obuf0 VDD )
-      ( storage_6_0_0.bit3.bit VDD ) ( storage_6_0_0.bit2.obuf1 VDD ) ( storage_6_0_0.bit2.obuf0 VDD ) ( storage_6_0_0.bit2.bit VDD ) ( storage_6_0_0.bit1.obuf1 VDD ) ( storage_6_0_0.bit1.obuf0 VDD ) ( storage_6_0_0.bit1.bit VDD ) ( storage_6_0_0.bit0.obuf1 VDD )
-      ( storage_6_0_0.bit0.obuf0 VDD ) ( storage_6_0_0.bit0.bit VDD ) ( storage_5_0_0.select_inv_1 VDD ) ( storage_5_0_0.select_inv_0 VDD ) ( storage_5_0_0.gcand VDD ) ( storage_5_0_0.cg VDD ) ( storage_5_0_0.bit6.obuf1 VDD ) ( storage_5_0_0.bit6.obuf0 VDD )
-      ( storage_5_0_0.bit6.bit VDD ) ( storage_5_0_0.bit5.obuf1 VDD ) ( storage_5_0_0.bit5.obuf0 VDD ) ( storage_5_0_0.bit5.bit VDD ) ( storage_5_0_0.bit4.obuf1 VDD ) ( storage_5_0_0.bit4.obuf0 VDD ) ( storage_5_0_0.bit4.bit VDD ) ( storage_5_0_0.bit3.obuf1 VDD )
-      ( storage_5_0_0.bit3.obuf0 VDD ) ( storage_5_0_0.bit3.bit VDD ) ( storage_5_0_0.bit2.obuf1 VDD ) ( storage_5_0_0.bit2.obuf0 VDD ) ( storage_5_0_0.bit2.bit VDD ) ( storage_5_0_0.bit1.obuf1 VDD ) ( storage_5_0_0.bit1.obuf0 VDD ) ( storage_5_0_0.bit1.bit VDD )
-      ( storage_5_0_0.bit0.obuf1 VDD ) ( storage_5_0_0.bit0.obuf0 VDD ) ( storage_5_0_0.bit0.bit VDD ) ( storage_4_0_0.select_inv_1 VDD ) ( storage_4_0_0.select_inv_0 VDD ) ( storage_4_0_0.gcand VDD ) ( storage_4_0_0.cg VDD ) ( storage_4_0_0.bit6.obuf1 VDD )
-      ( storage_4_0_0.bit6.obuf0 VDD ) ( storage_4_0_0.bit6.bit VDD ) ( storage_4_0_0.bit5.obuf1 VDD ) ( storage_4_0_0.bit5.obuf0 VDD ) ( storage_4_0_0.bit5.bit VDD ) ( storage_4_0_0.bit4.obuf1 VDD ) ( storage_4_0_0.bit4.obuf0 VDD ) ( storage_4_0_0.bit4.bit VDD )
-      ( storage_4_0_0.bit3.obuf1 VDD ) ( storage_4_0_0.bit3.obuf0 VDD ) ( storage_4_0_0.bit3.bit VDD ) ( storage_4_0_0.bit2.obuf1 VDD ) ( storage_4_0_0.bit2.obuf0 VDD ) ( storage_4_0_0.bit2.bit VDD ) ( storage_4_0_0.bit1.obuf1 VDD ) ( storage_4_0_0.bit1.obuf0 VDD )
-      ( storage_4_0_0.bit1.bit VDD ) ( storage_4_0_0.bit0.obuf1 VDD ) ( storage_4_0_0.bit0.obuf0 VDD ) ( storage_4_0_0.bit0.bit VDD ) ( storage_3_0_0.select_inv_1 VDD ) ( storage_3_0_0.select_inv_0 VDD ) ( storage_3_0_0.gcand VDD ) ( storage_3_0_0.cg VDD )
-      ( storage_3_0_0.bit6.obuf1 VDD ) ( storage_3_0_0.bit6.obuf0 VDD ) ( storage_3_0_0.bit6.bit VDD ) ( storage_3_0_0.bit5.obuf1 VDD ) ( storage_3_0_0.bit5.obuf0 VDD ) ( storage_3_0_0.bit5.bit VDD ) ( storage_3_0_0.bit4.obuf1 VDD ) ( storage_3_0_0.bit4.obuf0 VDD )
-      ( storage_3_0_0.bit4.bit VDD ) ( storage_3_0_0.bit3.obuf1 VDD ) ( storage_3_0_0.bit3.obuf0 VDD ) ( storage_3_0_0.bit3.bit VDD ) ( storage_3_0_0.bit2.obuf1 VDD ) ( storage_3_0_0.bit2.obuf0 VDD ) ( storage_3_0_0.bit2.bit VDD ) ( storage_3_0_0.bit1.obuf1 VDD )
-      ( storage_3_0_0.bit1.obuf0 VDD ) ( storage_3_0_0.bit1.bit VDD ) ( storage_3_0_0.bit0.obuf1 VDD ) ( storage_3_0_0.bit0.obuf0 VDD ) ( storage_3_0_0.bit0.bit VDD ) ( storage_2_0_0.select_inv_1 VDD ) ( storage_2_0_0.select_inv_0 VDD ) ( storage_2_0_0.gcand VDD )
-      ( storage_2_0_0.cg VDD ) ( storage_2_0_0.bit6.obuf1 VDD ) ( storage_2_0_0.bit6.obuf0 VDD ) ( storage_2_0_0.bit6.bit VDD ) ( storage_2_0_0.bit5.obuf1 VDD ) ( storage_2_0_0.bit5.obuf0 VDD ) ( storage_2_0_0.bit5.bit VDD ) ( storage_2_0_0.bit4.obuf1 VDD )
-      ( storage_2_0_0.bit4.obuf0 VDD ) ( storage_2_0_0.bit4.bit VDD ) ( storage_2_0_0.bit3.obuf1 VDD ) ( storage_2_0_0.bit3.obuf0 VDD ) ( storage_2_0_0.bit3.bit VDD ) ( storage_2_0_0.bit2.obuf1 VDD ) ( storage_2_0_0.bit2.obuf0 VDD ) ( storage_2_0_0.bit2.bit VDD )
-      ( storage_2_0_0.bit1.obuf1 VDD ) ( storage_2_0_0.bit1.obuf0 VDD ) ( storage_2_0_0.bit1.bit VDD ) ( storage_2_0_0.bit0.obuf1 VDD ) ( storage_2_0_0.bit0.obuf0 VDD ) ( storage_2_0_0.bit0.bit VDD ) ( storage_1_0_0.select_inv_1 VDD ) ( storage_1_0_0.select_inv_0 VDD )
-      ( storage_1_0_0.gcand VDD ) ( storage_1_0_0.cg VDD ) ( storage_1_0_0.bit6.obuf1 VDD ) ( storage_1_0_0.bit6.obuf0 VDD ) ( storage_1_0_0.bit6.bit VDD ) ( storage_1_0_0.bit5.obuf1 VDD ) ( storage_1_0_0.bit5.obuf0 VDD ) ( storage_1_0_0.bit5.bit VDD )
-      ( storage_1_0_0.bit4.obuf1 VDD ) ( storage_1_0_0.bit4.obuf0 VDD ) ( storage_1_0_0.bit4.bit VDD ) ( storage_1_0_0.bit3.obuf1 VDD ) ( storage_1_0_0.bit3.obuf0 VDD ) ( storage_1_0_0.bit3.bit VDD ) ( storage_1_0_0.bit2.obuf1 VDD ) ( storage_1_0_0.bit2.obuf0 VDD )
-      ( storage_1_0_0.bit2.bit VDD ) ( storage_1_0_0.bit1.obuf1 VDD ) ( storage_1_0_0.bit1.obuf0 VDD ) ( storage_1_0_0.bit1.bit VDD ) ( storage_1_0_0.bit0.obuf1 VDD ) ( storage_1_0_0.bit0.obuf0 VDD ) ( storage_1_0_0.bit0.bit VDD ) ( storage_0_0_0.select_inv_1 VDD )
-      ( storage_0_0_0.select_inv_0 VDD ) ( storage_0_0_0.gcand VDD ) ( storage_0_0_0.cg VDD ) ( storage_0_0_0.bit6.obuf1 VDD ) ( storage_0_0_0.bit6.obuf0 VDD ) ( storage_0_0_0.bit6.bit VDD ) ( storage_0_0_0.bit5.obuf1 VDD ) ( storage_0_0_0.bit5.obuf0 VDD )
-      ( storage_0_0_0.bit5.bit VDD ) ( storage_0_0_0.bit4.obuf1 VDD ) ( storage_0_0_0.bit4.obuf0 VDD ) ( storage_0_0_0.bit4.bit VDD ) ( storage_0_0_0.bit3.obuf1 VDD ) ( storage_0_0_0.bit3.obuf0 VDD ) ( storage_0_0_0.bit3.bit VDD ) ( storage_0_0_0.bit2.obuf1 VDD )
-      ( storage_0_0_0.bit2.obuf0 VDD ) ( storage_0_0_0.bit2.bit VDD ) ( storage_0_0_0.bit1.obuf1 VDD ) ( storage_0_0_0.bit1.obuf0 VDD ) ( storage_0_0_0.bit1.bit VDD ) ( storage_0_0_0.bit0.obuf1 VDD ) ( storage_0_0_0.bit0.obuf0 VDD ) ( storage_0_0_0.bit0.bit VDD ) + USE POWER
+      ( decoder_p0.inv_p0_a1 VDD ) ( decoder_p1.inv_p1_a2 VDD ) ( decoder_p0.inv_p0_a2 VDD ) ( decoder_p2.and_pre_a1_0_3 VDD ) ( decoder_p2.and_pre_a1_0_2 VDD ) ( decoder_p2.and_pre_a1_0_1 VDD ) ( decoder_p2.and_pre_a1_0_0 VDD ) ( decoder_p2.and_word6 VDD )
+      ( decoder_p2.and_word5 VDD ) ( decoder_p2.and_word4 VDD ) ( decoder_p2.and_word3 VDD ) ( decoder_p2.and_word2 VDD ) ( decoder_p2.and_word1 VDD ) ( decoder_p2.and_word0 VDD ) ( sel_buf_r_p2.sel_buf_6 VDD ) ( sel_buf_r_p2.sel_buf_5 VDD )
+      ( sel_buf_r_p2.sel_buf_4 VDD ) ( sel_buf_r_p2.sel_buf_3 VDD ) ( sel_buf_r_p2.sel_buf_2 VDD ) ( sel_buf_r_p2.sel_buf_1 VDD ) ( sel_buf_r_p2.sel_buf_0 VDD ) ( decoder_p1.and_pre_a1_0_3 VDD ) ( decoder_p1.and_pre_a1_0_2 VDD ) ( decoder_p1.and_pre_a1_0_1 VDD )
+      ( decoder_p1.and_pre_a1_0_0 VDD ) ( decoder_p1.and_word6 VDD ) ( decoder_p1.and_word5 VDD ) ( decoder_p1.and_word4 VDD ) ( decoder_p1.and_word3 VDD ) ( decoder_p1.and_word2 VDD ) ( decoder_p1.and_word1 VDD ) ( decoder_p1.and_word0 VDD )
+      ( sel_buf_r_p1.sel_buf_6 VDD ) ( sel_buf_r_p1.sel_buf_5 VDD ) ( sel_buf_r_p1.sel_buf_4 VDD ) ( sel_buf_r_p1.sel_buf_3 VDD ) ( sel_buf_r_p1.sel_buf_2 VDD ) ( sel_buf_r_p1.sel_buf_1 VDD ) ( sel_buf_r_p1.sel_buf_0 VDD ) ( decoder_p0.and_pre_a1_0_3 VDD )
+      ( decoder_p0.and_pre_a1_0_2 VDD ) ( decoder_p0.and_pre_a1_0_1 VDD ) ( decoder_p0.and_pre_a1_0_0 VDD ) ( decoder_p0.and_word6 VDD ) ( decoder_p0.and_word5 VDD ) ( decoder_p0.and_word4 VDD ) ( decoder_p0.and_word3 VDD ) ( decoder_p0.and_word2 VDD )
+      ( decoder_p0.and_word1 VDD ) ( decoder_p0.and_word0 VDD ) ( sel_buf_w_p0.sel_buf_6 VDD ) ( sel_buf_w_p0.sel_buf_5 VDD ) ( sel_buf_w_p0.sel_buf_4 VDD ) ( sel_buf_w_p0.sel_buf_3 VDD ) ( sel_buf_w_p0.sel_buf_2 VDD ) ( sel_buf_w_p0.sel_buf_1 VDD )
+      ( sel_buf_w_p0.sel_buf_0 VDD ) ( buffer.in[6] VDD ) ( buffer.in[5] VDD ) ( buffer.in[4] VDD ) ( buffer.in[3] VDD ) ( buffer.in[2] VDD ) ( buffer.in[1] VDD ) ( buffer.in[0] VDD )
+      ( storage_6_0_0.select_inv_1 VDD ) ( storage_6_0_0.select_inv_0 VDD ) ( storage_6_0_0.gcand VDD ) ( storage_6_0_0.cg VDD ) ( storage_6_0_0.bit6.obuf1 VDD ) ( storage_6_0_0.bit6.obuf0 VDD ) ( storage_6_0_0.bit6.bit VDD ) ( storage_6_0_0.bit5.obuf1 VDD )
+      ( storage_6_0_0.bit5.obuf0 VDD ) ( storage_6_0_0.bit5.bit VDD ) ( storage_6_0_0.bit4.obuf1 VDD ) ( storage_6_0_0.bit4.obuf0 VDD ) ( storage_6_0_0.bit4.bit VDD ) ( storage_6_0_0.bit3.obuf1 VDD ) ( storage_6_0_0.bit3.obuf0 VDD ) ( storage_6_0_0.bit3.bit VDD )
+      ( storage_6_0_0.bit2.obuf1 VDD ) ( storage_6_0_0.bit2.obuf0 VDD ) ( storage_6_0_0.bit2.bit VDD ) ( storage_6_0_0.bit1.obuf1 VDD ) ( storage_6_0_0.bit1.obuf0 VDD ) ( storage_6_0_0.bit1.bit VDD ) ( storage_6_0_0.bit0.obuf1 VDD ) ( storage_6_0_0.bit0.obuf0 VDD )
+      ( storage_6_0_0.bit0.bit VDD ) ( storage_5_0_0.select_inv_1 VDD ) ( storage_5_0_0.select_inv_0 VDD ) ( storage_5_0_0.gcand VDD ) ( storage_5_0_0.cg VDD ) ( storage_5_0_0.bit6.obuf1 VDD ) ( storage_5_0_0.bit6.obuf0 VDD ) ( storage_5_0_0.bit6.bit VDD )
+      ( storage_5_0_0.bit5.obuf1 VDD ) ( storage_5_0_0.bit5.obuf0 VDD ) ( storage_5_0_0.bit5.bit VDD ) ( storage_5_0_0.bit4.obuf1 VDD ) ( storage_5_0_0.bit4.obuf0 VDD ) ( storage_5_0_0.bit4.bit VDD ) ( storage_5_0_0.bit3.obuf1 VDD ) ( storage_5_0_0.bit3.obuf0 VDD )
+      ( storage_5_0_0.bit3.bit VDD ) ( storage_5_0_0.bit2.obuf1 VDD ) ( storage_5_0_0.bit2.obuf0 VDD ) ( storage_5_0_0.bit2.bit VDD ) ( storage_5_0_0.bit1.obuf1 VDD ) ( storage_5_0_0.bit1.obuf0 VDD ) ( storage_5_0_0.bit1.bit VDD ) ( storage_5_0_0.bit0.obuf1 VDD )
+      ( storage_5_0_0.bit0.obuf0 VDD ) ( storage_5_0_0.bit0.bit VDD ) ( storage_4_0_0.select_inv_1 VDD ) ( storage_4_0_0.select_inv_0 VDD ) ( storage_4_0_0.gcand VDD ) ( storage_4_0_0.cg VDD ) ( storage_4_0_0.bit6.obuf1 VDD ) ( storage_4_0_0.bit6.obuf0 VDD )
+      ( storage_4_0_0.bit6.bit VDD ) ( storage_4_0_0.bit5.obuf1 VDD ) ( storage_4_0_0.bit5.obuf0 VDD ) ( storage_4_0_0.bit5.bit VDD ) ( storage_4_0_0.bit4.obuf1 VDD ) ( storage_4_0_0.bit4.obuf0 VDD ) ( storage_4_0_0.bit4.bit VDD ) ( storage_4_0_0.bit3.obuf1 VDD )
+      ( storage_4_0_0.bit3.obuf0 VDD ) ( storage_4_0_0.bit3.bit VDD ) ( storage_4_0_0.bit2.obuf1 VDD ) ( storage_4_0_0.bit2.obuf0 VDD ) ( storage_4_0_0.bit2.bit VDD ) ( storage_4_0_0.bit1.obuf1 VDD ) ( storage_4_0_0.bit1.obuf0 VDD ) ( storage_4_0_0.bit1.bit VDD )
+      ( storage_4_0_0.bit0.obuf1 VDD ) ( storage_4_0_0.bit0.obuf0 VDD ) ( storage_4_0_0.bit0.bit VDD ) ( storage_3_0_0.select_inv_1 VDD ) ( storage_3_0_0.select_inv_0 VDD ) ( storage_3_0_0.gcand VDD ) ( storage_3_0_0.cg VDD ) ( storage_3_0_0.bit6.obuf1 VDD )
+      ( storage_3_0_0.bit6.obuf0 VDD ) ( storage_3_0_0.bit6.bit VDD ) ( storage_3_0_0.bit5.obuf1 VDD ) ( storage_3_0_0.bit5.obuf0 VDD ) ( storage_3_0_0.bit5.bit VDD ) ( storage_3_0_0.bit4.obuf1 VDD ) ( storage_3_0_0.bit4.obuf0 VDD ) ( storage_3_0_0.bit4.bit VDD )
+      ( storage_3_0_0.bit3.obuf1 VDD ) ( storage_3_0_0.bit3.obuf0 VDD ) ( storage_3_0_0.bit3.bit VDD ) ( storage_3_0_0.bit2.obuf1 VDD ) ( storage_3_0_0.bit2.obuf0 VDD ) ( storage_3_0_0.bit2.bit VDD ) ( storage_3_0_0.bit1.obuf1 VDD ) ( storage_3_0_0.bit1.obuf0 VDD )
+      ( storage_3_0_0.bit1.bit VDD ) ( storage_3_0_0.bit0.obuf1 VDD ) ( storage_3_0_0.bit0.obuf0 VDD ) ( storage_3_0_0.bit0.bit VDD ) ( storage_2_0_0.select_inv_1 VDD ) ( storage_2_0_0.select_inv_0 VDD ) ( storage_2_0_0.gcand VDD ) ( storage_2_0_0.cg VDD )
+      ( storage_2_0_0.bit6.obuf1 VDD ) ( storage_2_0_0.bit6.obuf0 VDD ) ( storage_2_0_0.bit6.bit VDD ) ( storage_2_0_0.bit5.obuf1 VDD ) ( storage_2_0_0.bit5.obuf0 VDD ) ( storage_2_0_0.bit5.bit VDD ) ( storage_2_0_0.bit4.obuf1 VDD ) ( storage_2_0_0.bit4.obuf0 VDD )
+      ( storage_2_0_0.bit4.bit VDD ) ( storage_2_0_0.bit3.obuf1 VDD ) ( storage_2_0_0.bit3.obuf0 VDD ) ( storage_2_0_0.bit3.bit VDD ) ( storage_2_0_0.bit2.obuf1 VDD ) ( storage_2_0_0.bit2.obuf0 VDD ) ( storage_2_0_0.bit2.bit VDD ) ( storage_2_0_0.bit1.obuf1 VDD )
+      ( storage_2_0_0.bit1.obuf0 VDD ) ( storage_2_0_0.bit1.bit VDD ) ( storage_2_0_0.bit0.obuf1 VDD ) ( storage_2_0_0.bit0.obuf0 VDD ) ( storage_2_0_0.bit0.bit VDD ) ( storage_1_0_0.select_inv_1 VDD ) ( storage_1_0_0.select_inv_0 VDD ) ( storage_1_0_0.gcand VDD )
+      ( storage_1_0_0.cg VDD ) ( storage_1_0_0.bit6.obuf1 VDD ) ( storage_1_0_0.bit6.obuf0 VDD ) ( storage_1_0_0.bit6.bit VDD ) ( storage_1_0_0.bit5.obuf1 VDD ) ( storage_1_0_0.bit5.obuf0 VDD ) ( storage_1_0_0.bit5.bit VDD ) ( storage_1_0_0.bit4.obuf1 VDD )
+      ( storage_1_0_0.bit4.obuf0 VDD ) ( storage_1_0_0.bit4.bit VDD ) ( storage_1_0_0.bit3.obuf1 VDD ) ( storage_1_0_0.bit3.obuf0 VDD ) ( storage_1_0_0.bit3.bit VDD ) ( storage_1_0_0.bit2.obuf1 VDD ) ( storage_1_0_0.bit2.obuf0 VDD ) ( storage_1_0_0.bit2.bit VDD )
+      ( storage_1_0_0.bit1.obuf1 VDD ) ( storage_1_0_0.bit1.obuf0 VDD ) ( storage_1_0_0.bit1.bit VDD ) ( storage_1_0_0.bit0.obuf1 VDD ) ( storage_1_0_0.bit0.obuf0 VDD ) ( storage_1_0_0.bit0.bit VDD ) ( storage_0_0_0.select_inv_1 VDD ) ( storage_0_0_0.select_inv_0 VDD )
+      ( storage_0_0_0.gcand VDD ) ( storage_0_0_0.cg VDD ) ( storage_0_0_0.bit6.obuf1 VDD ) ( storage_0_0_0.bit6.obuf0 VDD ) ( storage_0_0_0.bit6.bit VDD ) ( storage_0_0_0.bit5.obuf1 VDD ) ( storage_0_0_0.bit5.obuf0 VDD ) ( storage_0_0_0.bit5.bit VDD )
+      ( storage_0_0_0.bit4.obuf1 VDD ) ( storage_0_0_0.bit4.obuf0 VDD ) ( storage_0_0_0.bit4.bit VDD ) ( storage_0_0_0.bit3.obuf1 VDD ) ( storage_0_0_0.bit3.obuf0 VDD ) ( storage_0_0_0.bit3.bit VDD ) ( storage_0_0_0.bit2.obuf1 VDD ) ( storage_0_0_0.bit2.obuf0 VDD )
+      ( storage_0_0_0.bit2.bit VDD ) ( storage_0_0_0.bit1.obuf1 VDD ) ( storage_0_0_0.bit1.obuf0 VDD ) ( storage_0_0_0.bit1.bit VDD ) ( storage_0_0_0.bit0.obuf1 VDD ) ( storage_0_0_0.bit0.obuf0 VDD ) ( storage_0_0_0.bit0.bit VDD ) + USE POWER
       + ROUTED metal4 280 + SHAPE STRIPE ( 99000 0 ) ( 99000 22400 )
       NEW metal4 280 + SHAPE STRIPE ( 81000 0 ) ( 81000 22400 )
       NEW metal4 280 + SHAPE STRIPE ( 63000 0 ) ( 63000 22400 )
@@ -727,37 +725,36 @@ SPECIALNETS 2 ;
       ( tapcell.cell2_1 VSS ) ( tapcell.cell2_0 VSS ) ( tapcell.cell1_7 VSS ) ( tapcell.cell1_6 VSS ) ( tapcell.cell1_5 VSS ) ( tapcell.cell1_4 VSS ) ( tapcell.cell1_3 VSS ) ( tapcell.cell1_2 VSS )
       ( tapcell.cell1_1 VSS ) ( tapcell.cell1_0 VSS ) ( tapcell.cell0_7 VSS ) ( tapcell.cell0_6 VSS ) ( tapcell.cell0_5 VSS ) ( tapcell.cell0_4 VSS ) ( tapcell.cell0_3 VSS ) ( tapcell.cell0_2 VSS )
       ( tapcell.cell0_1 VSS ) ( tapcell.cell0_0 VSS ) ( decoder_p2.inv_p2_a0 VSS ) ( decoder_p2.inv_p2_a1 VSS ) ( decoder_p2.inv_p2_a2 VSS ) ( decoder_p1.inv_p1_a0 VSS ) ( decoder_p0.inv_p0_a0 VSS ) ( decoder_p1.inv_p1_a1 VSS )
-      ( decoder_p0.inv_p0_a1 VSS ) ( decoder_p1.inv_p1_a2 VSS ) ( decoder_p0.inv_p0_a2 VSS ) ( decoder_p2.and_layer1_word6 VSS ) ( decoder_p2.and_layer0_word6 VSS ) ( decoder_p2.and_layer1_word5 VSS ) ( decoder_p2.and_layer0_word5 VSS ) ( decoder_p2.and_layer1_word4 VSS )
-      ( decoder_p2.and_layer0_word4 VSS ) ( decoder_p2.and_layer1_word3 VSS ) ( decoder_p2.and_layer0_word3 VSS ) ( decoder_p2.and_layer1_word2 VSS ) ( decoder_p2.and_layer0_word2 VSS ) ( decoder_p2.and_layer1_word1 VSS ) ( decoder_p2.and_layer0_word1 VSS ) ( decoder_p2.and_layer1_word0 VSS )
-      ( decoder_p2.and_layer0_word0 VSS ) ( sel_buf_r_p2.sel_buf_6 VSS ) ( sel_buf_r_p2.sel_buf_5 VSS ) ( sel_buf_r_p2.sel_buf_4 VSS ) ( sel_buf_r_p2.sel_buf_3 VSS ) ( sel_buf_r_p2.sel_buf_2 VSS ) ( sel_buf_r_p2.sel_buf_1 VSS ) ( sel_buf_r_p2.sel_buf_0 VSS )
-      ( decoder_p1.and_layer1_word6 VSS ) ( decoder_p1.and_layer0_word6 VSS ) ( decoder_p1.and_layer1_word5 VSS ) ( decoder_p1.and_layer0_word5 VSS ) ( decoder_p1.and_layer1_word4 VSS ) ( decoder_p1.and_layer0_word4 VSS ) ( decoder_p1.and_layer1_word3 VSS ) ( decoder_p1.and_layer0_word3 VSS )
-      ( decoder_p1.and_layer1_word2 VSS ) ( decoder_p1.and_layer0_word2 VSS ) ( decoder_p1.and_layer1_word1 VSS ) ( decoder_p1.and_layer0_word1 VSS ) ( decoder_p1.and_layer1_word0 VSS ) ( decoder_p1.and_layer0_word0 VSS ) ( sel_buf_r_p1.sel_buf_6 VSS ) ( sel_buf_r_p1.sel_buf_5 VSS )
-      ( sel_buf_r_p1.sel_buf_4 VSS ) ( sel_buf_r_p1.sel_buf_3 VSS ) ( sel_buf_r_p1.sel_buf_2 VSS ) ( sel_buf_r_p1.sel_buf_1 VSS ) ( sel_buf_r_p1.sel_buf_0 VSS ) ( decoder_p0.and_layer1_word6 VSS ) ( decoder_p0.and_layer0_word6 VSS ) ( decoder_p0.and_layer1_word5 VSS )
-      ( decoder_p0.and_layer0_word5 VSS ) ( decoder_p0.and_layer1_word4 VSS ) ( decoder_p0.and_layer0_word4 VSS ) ( decoder_p0.and_layer1_word3 VSS ) ( decoder_p0.and_layer0_word3 VSS ) ( decoder_p0.and_layer1_word2 VSS ) ( decoder_p0.and_layer0_word2 VSS ) ( decoder_p0.and_layer1_word1 VSS )
-      ( decoder_p0.and_layer0_word1 VSS ) ( decoder_p0.and_layer1_word0 VSS ) ( decoder_p0.and_layer0_word0 VSS ) ( sel_buf_w_p0.sel_buf_6 VSS ) ( sel_buf_w_p0.sel_buf_5 VSS ) ( sel_buf_w_p0.sel_buf_4 VSS ) ( sel_buf_w_p0.sel_buf_3 VSS ) ( sel_buf_w_p0.sel_buf_2 VSS )
-      ( sel_buf_w_p0.sel_buf_1 VSS ) ( sel_buf_w_p0.sel_buf_0 VSS ) ( buffer.in[6] VSS ) ( buffer.in[5] VSS ) ( buffer.in[4] VSS ) ( buffer.in[3] VSS ) ( buffer.in[2] VSS ) ( buffer.in[1] VSS )
-      ( buffer.in[0] VSS ) ( storage_6_0_0.select_inv_1 VSS ) ( storage_6_0_0.select_inv_0 VSS ) ( storage_6_0_0.gcand VSS ) ( storage_6_0_0.cg VSS ) ( storage_6_0_0.bit6.obuf1 VSS ) ( storage_6_0_0.bit6.obuf0 VSS ) ( storage_6_0_0.bit6.bit VSS )
-      ( storage_6_0_0.bit5.obuf1 VSS ) ( storage_6_0_0.bit5.obuf0 VSS ) ( storage_6_0_0.bit5.bit VSS ) ( storage_6_0_0.bit4.obuf1 VSS ) ( storage_6_0_0.bit4.obuf0 VSS ) ( storage_6_0_0.bit4.bit VSS ) ( storage_6_0_0.bit3.obuf1 VSS ) ( storage_6_0_0.bit3.obuf0 VSS )
-      ( storage_6_0_0.bit3.bit VSS ) ( storage_6_0_0.bit2.obuf1 VSS ) ( storage_6_0_0.bit2.obuf0 VSS ) ( storage_6_0_0.bit2.bit VSS ) ( storage_6_0_0.bit1.obuf1 VSS ) ( storage_6_0_0.bit1.obuf0 VSS ) ( storage_6_0_0.bit1.bit VSS ) ( storage_6_0_0.bit0.obuf1 VSS )
-      ( storage_6_0_0.bit0.obuf0 VSS ) ( storage_6_0_0.bit0.bit VSS ) ( storage_5_0_0.select_inv_1 VSS ) ( storage_5_0_0.select_inv_0 VSS ) ( storage_5_0_0.gcand VSS ) ( storage_5_0_0.cg VSS ) ( storage_5_0_0.bit6.obuf1 VSS ) ( storage_5_0_0.bit6.obuf0 VSS )
-      ( storage_5_0_0.bit6.bit VSS ) ( storage_5_0_0.bit5.obuf1 VSS ) ( storage_5_0_0.bit5.obuf0 VSS ) ( storage_5_0_0.bit5.bit VSS ) ( storage_5_0_0.bit4.obuf1 VSS ) ( storage_5_0_0.bit4.obuf0 VSS ) ( storage_5_0_0.bit4.bit VSS ) ( storage_5_0_0.bit3.obuf1 VSS )
-      ( storage_5_0_0.bit3.obuf0 VSS ) ( storage_5_0_0.bit3.bit VSS ) ( storage_5_0_0.bit2.obuf1 VSS ) ( storage_5_0_0.bit2.obuf0 VSS ) ( storage_5_0_0.bit2.bit VSS ) ( storage_5_0_0.bit1.obuf1 VSS ) ( storage_5_0_0.bit1.obuf0 VSS ) ( storage_5_0_0.bit1.bit VSS )
-      ( storage_5_0_0.bit0.obuf1 VSS ) ( storage_5_0_0.bit0.obuf0 VSS ) ( storage_5_0_0.bit0.bit VSS ) ( storage_4_0_0.select_inv_1 VSS ) ( storage_4_0_0.select_inv_0 VSS ) ( storage_4_0_0.gcand VSS ) ( storage_4_0_0.cg VSS ) ( storage_4_0_0.bit6.obuf1 VSS )
-      ( storage_4_0_0.bit6.obuf0 VSS ) ( storage_4_0_0.bit6.bit VSS ) ( storage_4_0_0.bit5.obuf1 VSS ) ( storage_4_0_0.bit5.obuf0 VSS ) ( storage_4_0_0.bit5.bit VSS ) ( storage_4_0_0.bit4.obuf1 VSS ) ( storage_4_0_0.bit4.obuf0 VSS ) ( storage_4_0_0.bit4.bit VSS )
-      ( storage_4_0_0.bit3.obuf1 VSS ) ( storage_4_0_0.bit3.obuf0 VSS ) ( storage_4_0_0.bit3.bit VSS ) ( storage_4_0_0.bit2.obuf1 VSS ) ( storage_4_0_0.bit2.obuf0 VSS ) ( storage_4_0_0.bit2.bit VSS ) ( storage_4_0_0.bit1.obuf1 VSS ) ( storage_4_0_0.bit1.obuf0 VSS )
-      ( storage_4_0_0.bit1.bit VSS ) ( storage_4_0_0.bit0.obuf1 VSS ) ( storage_4_0_0.bit0.obuf0 VSS ) ( storage_4_0_0.bit0.bit VSS ) ( storage_3_0_0.select_inv_1 VSS ) ( storage_3_0_0.select_inv_0 VSS ) ( storage_3_0_0.gcand VSS ) ( storage_3_0_0.cg VSS )
-      ( storage_3_0_0.bit6.obuf1 VSS ) ( storage_3_0_0.bit6.obuf0 VSS ) ( storage_3_0_0.bit6.bit VSS ) ( storage_3_0_0.bit5.obuf1 VSS ) ( storage_3_0_0.bit5.obuf0 VSS ) ( storage_3_0_0.bit5.bit VSS ) ( storage_3_0_0.bit4.obuf1 VSS ) ( storage_3_0_0.bit4.obuf0 VSS )
-      ( storage_3_0_0.bit4.bit VSS ) ( storage_3_0_0.bit3.obuf1 VSS ) ( storage_3_0_0.bit3.obuf0 VSS ) ( storage_3_0_0.bit3.bit VSS ) ( storage_3_0_0.bit2.obuf1 VSS ) ( storage_3_0_0.bit2.obuf0 VSS ) ( storage_3_0_0.bit2.bit VSS ) ( storage_3_0_0.bit1.obuf1 VSS )
-      ( storage_3_0_0.bit1.obuf0 VSS ) ( storage_3_0_0.bit1.bit VSS ) ( storage_3_0_0.bit0.obuf1 VSS ) ( storage_3_0_0.bit0.obuf0 VSS ) ( storage_3_0_0.bit0.bit VSS ) ( storage_2_0_0.select_inv_1 VSS ) ( storage_2_0_0.select_inv_0 VSS ) ( storage_2_0_0.gcand VSS )
-      ( storage_2_0_0.cg VSS ) ( storage_2_0_0.bit6.obuf1 VSS ) ( storage_2_0_0.bit6.obuf0 VSS ) ( storage_2_0_0.bit6.bit VSS ) ( storage_2_0_0.bit5.obuf1 VSS ) ( storage_2_0_0.bit5.obuf0 VSS ) ( storage_2_0_0.bit5.bit VSS ) ( storage_2_0_0.bit4.obuf1 VSS )
-      ( storage_2_0_0.bit4.obuf0 VSS ) ( storage_2_0_0.bit4.bit VSS ) ( storage_2_0_0.bit3.obuf1 VSS ) ( storage_2_0_0.bit3.obuf0 VSS ) ( storage_2_0_0.bit3.bit VSS ) ( storage_2_0_0.bit2.obuf1 VSS ) ( storage_2_0_0.bit2.obuf0 VSS ) ( storage_2_0_0.bit2.bit VSS )
-      ( storage_2_0_0.bit1.obuf1 VSS ) ( storage_2_0_0.bit1.obuf0 VSS ) ( storage_2_0_0.bit1.bit VSS ) ( storage_2_0_0.bit0.obuf1 VSS ) ( storage_2_0_0.bit0.obuf0 VSS ) ( storage_2_0_0.bit0.bit VSS ) ( storage_1_0_0.select_inv_1 VSS ) ( storage_1_0_0.select_inv_0 VSS )
-      ( storage_1_0_0.gcand VSS ) ( storage_1_0_0.cg VSS ) ( storage_1_0_0.bit6.obuf1 VSS ) ( storage_1_0_0.bit6.obuf0 VSS ) ( storage_1_0_0.bit6.bit VSS ) ( storage_1_0_0.bit5.obuf1 VSS ) ( storage_1_0_0.bit5.obuf0 VSS ) ( storage_1_0_0.bit5.bit VSS )
-      ( storage_1_0_0.bit4.obuf1 VSS ) ( storage_1_0_0.bit4.obuf0 VSS ) ( storage_1_0_0.bit4.bit VSS ) ( storage_1_0_0.bit3.obuf1 VSS ) ( storage_1_0_0.bit3.obuf0 VSS ) ( storage_1_0_0.bit3.bit VSS ) ( storage_1_0_0.bit2.obuf1 VSS ) ( storage_1_0_0.bit2.obuf0 VSS )
-      ( storage_1_0_0.bit2.bit VSS ) ( storage_1_0_0.bit1.obuf1 VSS ) ( storage_1_0_0.bit1.obuf0 VSS ) ( storage_1_0_0.bit1.bit VSS ) ( storage_1_0_0.bit0.obuf1 VSS ) ( storage_1_0_0.bit0.obuf0 VSS ) ( storage_1_0_0.bit0.bit VSS ) ( storage_0_0_0.select_inv_1 VSS )
-      ( storage_0_0_0.select_inv_0 VSS ) ( storage_0_0_0.gcand VSS ) ( storage_0_0_0.cg VSS ) ( storage_0_0_0.bit6.obuf1 VSS ) ( storage_0_0_0.bit6.obuf0 VSS ) ( storage_0_0_0.bit6.bit VSS ) ( storage_0_0_0.bit5.obuf1 VSS ) ( storage_0_0_0.bit5.obuf0 VSS )
-      ( storage_0_0_0.bit5.bit VSS ) ( storage_0_0_0.bit4.obuf1 VSS ) ( storage_0_0_0.bit4.obuf0 VSS ) ( storage_0_0_0.bit4.bit VSS ) ( storage_0_0_0.bit3.obuf1 VSS ) ( storage_0_0_0.bit3.obuf0 VSS ) ( storage_0_0_0.bit3.bit VSS ) ( storage_0_0_0.bit2.obuf1 VSS )
-      ( storage_0_0_0.bit2.obuf0 VSS ) ( storage_0_0_0.bit2.bit VSS ) ( storage_0_0_0.bit1.obuf1 VSS ) ( storage_0_0_0.bit1.obuf0 VSS ) ( storage_0_0_0.bit1.bit VSS ) ( storage_0_0_0.bit0.obuf1 VSS ) ( storage_0_0_0.bit0.obuf0 VSS ) ( storage_0_0_0.bit0.bit VSS ) + USE GROUND
+      ( decoder_p0.inv_p0_a1 VSS ) ( decoder_p1.inv_p1_a2 VSS ) ( decoder_p0.inv_p0_a2 VSS ) ( decoder_p2.and_pre_a1_0_3 VSS ) ( decoder_p2.and_pre_a1_0_2 VSS ) ( decoder_p2.and_pre_a1_0_1 VSS ) ( decoder_p2.and_pre_a1_0_0 VSS ) ( decoder_p2.and_word6 VSS )
+      ( decoder_p2.and_word5 VSS ) ( decoder_p2.and_word4 VSS ) ( decoder_p2.and_word3 VSS ) ( decoder_p2.and_word2 VSS ) ( decoder_p2.and_word1 VSS ) ( decoder_p2.and_word0 VSS ) ( sel_buf_r_p2.sel_buf_6 VSS ) ( sel_buf_r_p2.sel_buf_5 VSS )
+      ( sel_buf_r_p2.sel_buf_4 VSS ) ( sel_buf_r_p2.sel_buf_3 VSS ) ( sel_buf_r_p2.sel_buf_2 VSS ) ( sel_buf_r_p2.sel_buf_1 VSS ) ( sel_buf_r_p2.sel_buf_0 VSS ) ( decoder_p1.and_pre_a1_0_3 VSS ) ( decoder_p1.and_pre_a1_0_2 VSS ) ( decoder_p1.and_pre_a1_0_1 VSS )
+      ( decoder_p1.and_pre_a1_0_0 VSS ) ( decoder_p1.and_word6 VSS ) ( decoder_p1.and_word5 VSS ) ( decoder_p1.and_word4 VSS ) ( decoder_p1.and_word3 VSS ) ( decoder_p1.and_word2 VSS ) ( decoder_p1.and_word1 VSS ) ( decoder_p1.and_word0 VSS )
+      ( sel_buf_r_p1.sel_buf_6 VSS ) ( sel_buf_r_p1.sel_buf_5 VSS ) ( sel_buf_r_p1.sel_buf_4 VSS ) ( sel_buf_r_p1.sel_buf_3 VSS ) ( sel_buf_r_p1.sel_buf_2 VSS ) ( sel_buf_r_p1.sel_buf_1 VSS ) ( sel_buf_r_p1.sel_buf_0 VSS ) ( decoder_p0.and_pre_a1_0_3 VSS )
+      ( decoder_p0.and_pre_a1_0_2 VSS ) ( decoder_p0.and_pre_a1_0_1 VSS ) ( decoder_p0.and_pre_a1_0_0 VSS ) ( decoder_p0.and_word6 VSS ) ( decoder_p0.and_word5 VSS ) ( decoder_p0.and_word4 VSS ) ( decoder_p0.and_word3 VSS ) ( decoder_p0.and_word2 VSS )
+      ( decoder_p0.and_word1 VSS ) ( decoder_p0.and_word0 VSS ) ( sel_buf_w_p0.sel_buf_6 VSS ) ( sel_buf_w_p0.sel_buf_5 VSS ) ( sel_buf_w_p0.sel_buf_4 VSS ) ( sel_buf_w_p0.sel_buf_3 VSS ) ( sel_buf_w_p0.sel_buf_2 VSS ) ( sel_buf_w_p0.sel_buf_1 VSS )
+      ( sel_buf_w_p0.sel_buf_0 VSS ) ( buffer.in[6] VSS ) ( buffer.in[5] VSS ) ( buffer.in[4] VSS ) ( buffer.in[3] VSS ) ( buffer.in[2] VSS ) ( buffer.in[1] VSS ) ( buffer.in[0] VSS )
+      ( storage_6_0_0.select_inv_1 VSS ) ( storage_6_0_0.select_inv_0 VSS ) ( storage_6_0_0.gcand VSS ) ( storage_6_0_0.cg VSS ) ( storage_6_0_0.bit6.obuf1 VSS ) ( storage_6_0_0.bit6.obuf0 VSS ) ( storage_6_0_0.bit6.bit VSS ) ( storage_6_0_0.bit5.obuf1 VSS )
+      ( storage_6_0_0.bit5.obuf0 VSS ) ( storage_6_0_0.bit5.bit VSS ) ( storage_6_0_0.bit4.obuf1 VSS ) ( storage_6_0_0.bit4.obuf0 VSS ) ( storage_6_0_0.bit4.bit VSS ) ( storage_6_0_0.bit3.obuf1 VSS ) ( storage_6_0_0.bit3.obuf0 VSS ) ( storage_6_0_0.bit3.bit VSS )
+      ( storage_6_0_0.bit2.obuf1 VSS ) ( storage_6_0_0.bit2.obuf0 VSS ) ( storage_6_0_0.bit2.bit VSS ) ( storage_6_0_0.bit1.obuf1 VSS ) ( storage_6_0_0.bit1.obuf0 VSS ) ( storage_6_0_0.bit1.bit VSS ) ( storage_6_0_0.bit0.obuf1 VSS ) ( storage_6_0_0.bit0.obuf0 VSS )
+      ( storage_6_0_0.bit0.bit VSS ) ( storage_5_0_0.select_inv_1 VSS ) ( storage_5_0_0.select_inv_0 VSS ) ( storage_5_0_0.gcand VSS ) ( storage_5_0_0.cg VSS ) ( storage_5_0_0.bit6.obuf1 VSS ) ( storage_5_0_0.bit6.obuf0 VSS ) ( storage_5_0_0.bit6.bit VSS )
+      ( storage_5_0_0.bit5.obuf1 VSS ) ( storage_5_0_0.bit5.obuf0 VSS ) ( storage_5_0_0.bit5.bit VSS ) ( storage_5_0_0.bit4.obuf1 VSS ) ( storage_5_0_0.bit4.obuf0 VSS ) ( storage_5_0_0.bit4.bit VSS ) ( storage_5_0_0.bit3.obuf1 VSS ) ( storage_5_0_0.bit3.obuf0 VSS )
+      ( storage_5_0_0.bit3.bit VSS ) ( storage_5_0_0.bit2.obuf1 VSS ) ( storage_5_0_0.bit2.obuf0 VSS ) ( storage_5_0_0.bit2.bit VSS ) ( storage_5_0_0.bit1.obuf1 VSS ) ( storage_5_0_0.bit1.obuf0 VSS ) ( storage_5_0_0.bit1.bit VSS ) ( storage_5_0_0.bit0.obuf1 VSS )
+      ( storage_5_0_0.bit0.obuf0 VSS ) ( storage_5_0_0.bit0.bit VSS ) ( storage_4_0_0.select_inv_1 VSS ) ( storage_4_0_0.select_inv_0 VSS ) ( storage_4_0_0.gcand VSS ) ( storage_4_0_0.cg VSS ) ( storage_4_0_0.bit6.obuf1 VSS ) ( storage_4_0_0.bit6.obuf0 VSS )
+      ( storage_4_0_0.bit6.bit VSS ) ( storage_4_0_0.bit5.obuf1 VSS ) ( storage_4_0_0.bit5.obuf0 VSS ) ( storage_4_0_0.bit5.bit VSS ) ( storage_4_0_0.bit4.obuf1 VSS ) ( storage_4_0_0.bit4.obuf0 VSS ) ( storage_4_0_0.bit4.bit VSS ) ( storage_4_0_0.bit3.obuf1 VSS )
+      ( storage_4_0_0.bit3.obuf0 VSS ) ( storage_4_0_0.bit3.bit VSS ) ( storage_4_0_0.bit2.obuf1 VSS ) ( storage_4_0_0.bit2.obuf0 VSS ) ( storage_4_0_0.bit2.bit VSS ) ( storage_4_0_0.bit1.obuf1 VSS ) ( storage_4_0_0.bit1.obuf0 VSS ) ( storage_4_0_0.bit1.bit VSS )
+      ( storage_4_0_0.bit0.obuf1 VSS ) ( storage_4_0_0.bit0.obuf0 VSS ) ( storage_4_0_0.bit0.bit VSS ) ( storage_3_0_0.select_inv_1 VSS ) ( storage_3_0_0.select_inv_0 VSS ) ( storage_3_0_0.gcand VSS ) ( storage_3_0_0.cg VSS ) ( storage_3_0_0.bit6.obuf1 VSS )
+      ( storage_3_0_0.bit6.obuf0 VSS ) ( storage_3_0_0.bit6.bit VSS ) ( storage_3_0_0.bit5.obuf1 VSS ) ( storage_3_0_0.bit5.obuf0 VSS ) ( storage_3_0_0.bit5.bit VSS ) ( storage_3_0_0.bit4.obuf1 VSS ) ( storage_3_0_0.bit4.obuf0 VSS ) ( storage_3_0_0.bit4.bit VSS )
+      ( storage_3_0_0.bit3.obuf1 VSS ) ( storage_3_0_0.bit3.obuf0 VSS ) ( storage_3_0_0.bit3.bit VSS ) ( storage_3_0_0.bit2.obuf1 VSS ) ( storage_3_0_0.bit2.obuf0 VSS ) ( storage_3_0_0.bit2.bit VSS ) ( storage_3_0_0.bit1.obuf1 VSS ) ( storage_3_0_0.bit1.obuf0 VSS )
+      ( storage_3_0_0.bit1.bit VSS ) ( storage_3_0_0.bit0.obuf1 VSS ) ( storage_3_0_0.bit0.obuf0 VSS ) ( storage_3_0_0.bit0.bit VSS ) ( storage_2_0_0.select_inv_1 VSS ) ( storage_2_0_0.select_inv_0 VSS ) ( storage_2_0_0.gcand VSS ) ( storage_2_0_0.cg VSS )
+      ( storage_2_0_0.bit6.obuf1 VSS ) ( storage_2_0_0.bit6.obuf0 VSS ) ( storage_2_0_0.bit6.bit VSS ) ( storage_2_0_0.bit5.obuf1 VSS ) ( storage_2_0_0.bit5.obuf0 VSS ) ( storage_2_0_0.bit5.bit VSS ) ( storage_2_0_0.bit4.obuf1 VSS ) ( storage_2_0_0.bit4.obuf0 VSS )
+      ( storage_2_0_0.bit4.bit VSS ) ( storage_2_0_0.bit3.obuf1 VSS ) ( storage_2_0_0.bit3.obuf0 VSS ) ( storage_2_0_0.bit3.bit VSS ) ( storage_2_0_0.bit2.obuf1 VSS ) ( storage_2_0_0.bit2.obuf0 VSS ) ( storage_2_0_0.bit2.bit VSS ) ( storage_2_0_0.bit1.obuf1 VSS )
+      ( storage_2_0_0.bit1.obuf0 VSS ) ( storage_2_0_0.bit1.bit VSS ) ( storage_2_0_0.bit0.obuf1 VSS ) ( storage_2_0_0.bit0.obuf0 VSS ) ( storage_2_0_0.bit0.bit VSS ) ( storage_1_0_0.select_inv_1 VSS ) ( storage_1_0_0.select_inv_0 VSS ) ( storage_1_0_0.gcand VSS )
+      ( storage_1_0_0.cg VSS ) ( storage_1_0_0.bit6.obuf1 VSS ) ( storage_1_0_0.bit6.obuf0 VSS ) ( storage_1_0_0.bit6.bit VSS ) ( storage_1_0_0.bit5.obuf1 VSS ) ( storage_1_0_0.bit5.obuf0 VSS ) ( storage_1_0_0.bit5.bit VSS ) ( storage_1_0_0.bit4.obuf1 VSS )
+      ( storage_1_0_0.bit4.obuf0 VSS ) ( storage_1_0_0.bit4.bit VSS ) ( storage_1_0_0.bit3.obuf1 VSS ) ( storage_1_0_0.bit3.obuf0 VSS ) ( storage_1_0_0.bit3.bit VSS ) ( storage_1_0_0.bit2.obuf1 VSS ) ( storage_1_0_0.bit2.obuf0 VSS ) ( storage_1_0_0.bit2.bit VSS )
+      ( storage_1_0_0.bit1.obuf1 VSS ) ( storage_1_0_0.bit1.obuf0 VSS ) ( storage_1_0_0.bit1.bit VSS ) ( storage_1_0_0.bit0.obuf1 VSS ) ( storage_1_0_0.bit0.obuf0 VSS ) ( storage_1_0_0.bit0.bit VSS ) ( storage_0_0_0.select_inv_1 VSS ) ( storage_0_0_0.select_inv_0 VSS )
+      ( storage_0_0_0.gcand VSS ) ( storage_0_0_0.cg VSS ) ( storage_0_0_0.bit6.obuf1 VSS ) ( storage_0_0_0.bit6.obuf0 VSS ) ( storage_0_0_0.bit6.bit VSS ) ( storage_0_0_0.bit5.obuf1 VSS ) ( storage_0_0_0.bit5.obuf0 VSS ) ( storage_0_0_0.bit5.bit VSS )
+      ( storage_0_0_0.bit4.obuf1 VSS ) ( storage_0_0_0.bit4.obuf0 VSS ) ( storage_0_0_0.bit4.bit VSS ) ( storage_0_0_0.bit3.obuf1 VSS ) ( storage_0_0_0.bit3.obuf0 VSS ) ( storage_0_0_0.bit3.bit VSS ) ( storage_0_0_0.bit2.obuf1 VSS ) ( storage_0_0_0.bit2.obuf0 VSS )
+      ( storage_0_0_0.bit2.bit VSS ) ( storage_0_0_0.bit1.obuf1 VSS ) ( storage_0_0_0.bit1.obuf0 VSS ) ( storage_0_0_0.bit1.bit VSS ) ( storage_0_0_0.bit0.obuf1 VSS ) ( storage_0_0_0.bit0.obuf0 VSS ) ( storage_0_0_0.bit0.bit VSS ) + USE GROUND
       + ROUTED metal4 280 + SHAPE STRIPE ( 108000 -140 ) ( 108000 22540 )
       NEW metal4 280 + SHAPE STRIPE ( 90000 -140 ) ( 90000 22540 )
       NEW metal4 280 + SHAPE STRIPE ( 72000 -140 ) ( 72000 22540 )
@@ -860,7 +857,7 @@ SPECIALNETS 2 ;
       NEW metal2 0 + SHAPE STRIPE ( 18000 0 ) via2_3_280_160_1_1_320_320
       NEW metal1 0 + SHAPE STRIPE ( 18000 0 ) via1_2_280_160_1_1_300_300 ;
 END SPECIALNETS
-NETS 188 ;
+NETS 179 ;
     - D[0] ( PIN D[0] ) ( buffer.in[0] A ) + USE SIGNAL
       + ROUTED metal4 ( 1310 21140 ) ( * 22260 0 )
       NEW metal3 ( 570 21140 ) ( 1310 * )
@@ -1307,692 +1304,624 @@ NETS 188 ;
       NEW metal1 ( 87590 7700 ) via1_4
       NEW metal1 ( 87590 4900 ) via1_4
       NEW metal1 ( 87590 2100 ) via1_4 ;
-    - addr_r0.inv_addr[0] ( decoder_p1.inv_p1_a0 ZN ) ( decoder_p1.and_layer0_word6 A1 ) ( decoder_p1.and_layer0_word4 A1 ) ( decoder_p1.and_layer0_word2 A1 ) ( decoder_p1.and_layer0_word0 A1 ) + USE SIGNAL
-      + ROUTED metal3 ( 104310 18060 ) ( 112290 * )
-      NEW metal2 ( 112290 16380 ) ( * 18060 )
-      NEW metal2 ( 104310 12460 ) ( * 14980 )
-      NEW metal2 ( 103930 14980 ) ( 104310 * )
-      NEW metal2 ( 103930 14980 ) ( * 16100 )
-      NEW metal2 ( 103930 16100 ) ( 104310 * )
-      NEW metal2 ( 104310 16100 ) ( * 18060 )
-      NEW metal2 ( 104310 6860 ) ( * 9380 )
-      NEW metal2 ( 103930 9380 ) ( 104310 * )
-      NEW metal2 ( 103930 9380 ) ( * 10500 )
-      NEW metal2 ( 103930 10500 ) ( 104310 * )
-      NEW metal2 ( 104310 10500 ) ( * 12460 )
-      NEW metal2 ( 104310 1260 ) ( * 3780 )
-      NEW metal2 ( 103930 3780 ) ( 104310 * )
-      NEW metal2 ( 103930 3780 ) ( * 4900 )
-      NEW metal2 ( 103930 4900 ) ( 104310 * )
-      NEW metal2 ( 104310 4900 ) ( * 6860 )
-      NEW metal1 ( 104310 18060 ) via1_4
-      NEW metal2 ( 104310 18060 ) via2_5
-      NEW metal2 ( 112290 18060 ) via2_5
-      NEW metal1 ( 112290 16380 ) via1_7
-      NEW metal1 ( 104310 12460 ) via1_4
-      NEW metal1 ( 104310 6860 ) via1_4
-      NEW metal1 ( 104310 1260 ) via1_4 ;
-    - addr_r0.inv_addr[1] ( decoder_p1.inv_p1_a1 ZN ) ( decoder_p1.and_layer1_word5 A1 ) ( decoder_p1.and_layer1_word4 A1 ) ( decoder_p1.and_layer1_word1 A1 ) ( decoder_p1.and_layer1_word0 A1 ) + USE SIGNAL
-      + ROUTED metal2 ( 105830 1260 ) ( * 4340 )
-      NEW metal2 ( 105070 12460 ) ( 105830 * )
-      NEW metal2 ( 105070 4340 ) ( * 12460 )
-      NEW metal2 ( 105070 4340 ) ( 105830 * )
-      NEW metal2 ( 105830 12460 ) ( * 15540 )
-      NEW metal2 ( 112290 8260 ) ( * 8820 )
-      NEW metal3 ( 105070 8260 ) ( 112290 * )
-      NEW metal1 ( 105830 4340 ) via1_4
-      NEW metal1 ( 105830 1260 ) via1_4
-      NEW metal1 ( 105830 12460 ) via1_4
-      NEW metal1 ( 105830 15540 ) via1_4
-      NEW metal1 ( 112290 8820 ) via1_7
-      NEW metal2 ( 112290 8260 ) via2_5
-      NEW metal2 ( 105070 8260 ) via2_5 ;
-    - addr_r0.inv_addr[2] ( decoder_p1.inv_p1_a2 ZN ) ( decoder_p1.and_layer1_word3 A2 ) ( decoder_p1.and_layer1_word2 A2 ) ( decoder_p1.and_layer1_word1 A2 ) ( decoder_p1.and_layer1_word0 A2 ) + USE SIGNAL
-      + ROUTED metal3 ( 106210 4340 ) ( 112290 * )
-      NEW metal2 ( 106210 4340 ) ( * 6860 )
+    - addr_r0.inv_addr[0] ( decoder_p1.inv_p1_a0 ZN ) ( decoder_p1.and_pre_a1_0_2 A1 ) ( decoder_p1.and_pre_a1_0_0 A1 ) + USE SIGNAL
+      + ROUTED metal3 ( 105830 14420 ) ( 112290 * )
+      NEW metal2 ( 105830 5460 ) ( * 9940 )
+      NEW metal2 ( 105450 5460 ) ( 105830 * )
+      NEW metal2 ( 105450 3780 ) ( * 5460 )
+      NEW metal2 ( 105450 3780 ) ( 105830 * )
+      NEW metal2 ( 105830 1260 ) ( * 3780 )
+      NEW metal2 ( 105830 9940 ) ( * 14420 )
+      NEW metal2 ( 105830 14420 ) via2_5
+      NEW metal1 ( 112290 14420 ) via1_7
+      NEW metal2 ( 112290 14420 ) via2_5
+      NEW metal1 ( 105830 9940 ) via1_4
+      NEW metal1 ( 105830 1260 ) via1_4 ;
+    - addr_r0.inv_addr[1] ( decoder_p1.inv_p1_a1 ZN ) ( decoder_p1.and_pre_a1_0_1 A2 ) ( decoder_p1.and_pre_a1_0_0 A2 ) + USE SIGNAL
+      + ROUTED metal2 ( 106210 4340 ) ( * 8820 )
+      NEW metal3 ( 106210 8820 ) ( 112290 * )
       NEW metal2 ( 106210 1260 ) ( * 4340 )
-      NEW metal2 ( 106210 6860 ) ( * 9940 )
       NEW metal1 ( 106210 4340 ) via1_4
-      NEW metal2 ( 106210 4340 ) via2_5
+      NEW metal2 ( 106210 8820 ) via2_5
+      NEW metal1 ( 112290 8820 ) via1_7
+      NEW metal2 ( 112290 8820 ) via2_5
+      NEW metal1 ( 106210 1260 ) via1_4 ;
+    - addr_r0.inv_addr[2] ( decoder_p1.inv_p1_a2 ZN ) ( decoder_p1.and_word3 A2 ) ( decoder_p1.and_word2 A2 ) ( decoder_p1.and_word1 A2 ) ( decoder_p1.and_word0 A2 ) + USE SIGNAL
+      + ROUTED metal3 ( 104690 4340 ) ( 112290 * )
+      NEW metal2 ( 104690 4340 ) ( * 6860 )
+      NEW metal2 ( 104690 1260 ) ( * 4340 )
+      NEW metal2 ( 104690 6860 ) ( * 9940 )
+      NEW metal1 ( 104690 4340 ) via1_4
+      NEW metal2 ( 104690 4340 ) via2_5
       NEW metal1 ( 112290 4340 ) via1_4
       NEW metal2 ( 112290 4340 ) via2_5
-      NEW metal1 ( 106210 6860 ) via1_4
-      NEW metal1 ( 106210 1260 ) via1_4
-      NEW metal1 ( 106210 9940 ) via1_4 ;
-    - addr_r0[0] ( PIN addr_r0[0] ) ( decoder_p1.inv_p1_a0 A ) ( decoder_p1.and_layer0_word5 A1 ) ( decoder_p1.and_layer0_word3 A1 ) ( decoder_p1.and_layer0_word1 A1 ) + USE SIGNAL
-      + ROUTED metal3 ( 104310 4340 ) ( 104350 * )
-      NEW metal3 ( 104350 4340 ) ( * 5180 )
-      NEW metal3 ( 104350 5180 ) ( 113170 * 0 )
-      NEW metal3 ( 103550 9940 ) ( 104310 * )
-      NEW metal2 ( 103550 5180 ) ( * 9940 )
-      NEW metal3 ( 103550 5180 ) ( 104350 * )
-      NEW metal3 ( 103550 15540 ) ( 104310 * )
-      NEW metal2 ( 103550 9940 ) ( * 15540 )
-      NEW metal2 ( 111150 15540 ) ( 111910 * )
-      NEW metal2 ( 111150 5180 ) ( * 15540 )
-      NEW metal1 ( 104310 4340 ) via1_4
-      NEW metal2 ( 104310 4340 ) via2_5
-      NEW metal1 ( 104310 9940 ) via1_4
-      NEW metal2 ( 104310 9940 ) via2_5
-      NEW metal2 ( 103550 9940 ) via2_5
-      NEW metal2 ( 103550 5180 ) via2_5
-      NEW metal1 ( 104310 15540 ) via1_4
-      NEW metal2 ( 104310 15540 ) via2_5
-      NEW metal2 ( 103550 15540 ) via2_5
+      NEW metal1 ( 104690 6860 ) via1_4
+      NEW metal1 ( 104690 1260 ) via1_4
+      NEW metal1 ( 104690 9940 ) via1_4 ;
+    - addr_r0[0] ( PIN addr_r0[0] ) ( decoder_p1.inv_p1_a0 A ) ( decoder_p1.and_pre_a1_0_3 A1 ) ( decoder_p1.and_pre_a1_0_1 A1 ) + USE SIGNAL
+      + ROUTED metal2 ( 105830 15540 ) ( * 16100 )
+      NEW metal2 ( 105830 16100 ) ( 106590 * )
+      NEW metal2 ( 111910 14980 ) ( * 15540 )
+      NEW metal3 ( 106590 14980 ) ( 111910 * )
+      NEW metal2 ( 105830 4340 ) ( * 4900 )
+      NEW metal3 ( 105830 4900 ) ( * 5180 )
+      NEW metal3 ( 105830 5180 ) ( 113170 * 0 )
+      NEW metal2 ( 106590 5180 ) ( * 16100 )
+      NEW metal1 ( 105830 15540 ) via1_4
       NEW metal1 ( 111910 15540 ) via1_4
-      NEW metal2 ( 111150 5180 ) via2_5 ;
-    - addr_r0[1] ( PIN addr_r0[1] ) ( decoder_p1.inv_p1_a1 A ) ( decoder_p1.and_layer1_word6 A1 ) ( decoder_p1.and_layer1_word3 A1 ) ( decoder_p1.and_layer1_word2 A1 ) + USE SIGNAL
-      + ROUTED metal2 ( 105830 9940 ) ( * 10500 )
-      NEW metal2 ( 105830 10500 ) ( 106590 * )
-      NEW metal2 ( 106590 10500 ) ( * 16380 )
-      NEW metal3 ( 105830 16380 ) ( 106590 * )
-      NEW metal2 ( 105830 16380 ) ( * 18060 )
-      NEW metal2 ( 105830 6860 ) ( * 9940 )
-      NEW metal3 ( 106590 9940 ) ( 111910 * )
-      NEW metal2 ( 106590 9940 ) ( * 10500 )
-      NEW metal3 ( 111910 7420 ) ( 113170 * 0 )
-      NEW metal2 ( 111910 7420 ) ( * 9940 )
-      NEW metal1 ( 105830 9940 ) via1_4
-      NEW metal2 ( 106590 16380 ) via2_5
-      NEW metal2 ( 105830 16380 ) via2_5
-      NEW metal1 ( 105830 18060 ) via1_4
-      NEW metal1 ( 105830 6860 ) via1_4
-      NEW metal1 ( 111910 9940 ) via1_4
-      NEW metal2 ( 111910 9940 ) via2_5
-      NEW metal2 ( 106590 9940 ) via2_5
-      NEW metal2 ( 111910 7420 ) via2_5 ;
-    - addr_r0[2] ( PIN addr_r0[2] ) ( decoder_p1.inv_p1_a2 A ) ( decoder_p1.and_layer1_word6 A2 ) ( decoder_p1.and_layer1_word5 A2 ) ( decoder_p1.and_layer1_word4 A2 ) + USE SIGNAL
-      + ROUTED metal2 ( 111910 4340 ) ( * 5740 )
-      NEW metal3 ( 111910 5740 ) ( 113170 * 0 )
-      NEW metal2 ( 106210 11060 ) ( * 12460 )
-      NEW metal3 ( 106210 11060 ) ( 106590 * )
-      NEW metal3 ( 106590 10780 ) ( * 11060 )
-      NEW metal3 ( 106590 10780 ) ( 108490 * )
-      NEW metal2 ( 108490 5740 ) ( * 10780 )
-      NEW metal3 ( 108490 5740 ) ( 111910 * )
-      NEW metal2 ( 106210 12460 ) ( * 15540 )
-      NEW metal2 ( 106210 15540 ) ( * 18060 )
-      NEW metal1 ( 111910 4340 ) via1_4
-      NEW metal2 ( 111910 5740 ) via2_5
-      NEW metal1 ( 106210 12460 ) via1_4
-      NEW metal2 ( 106210 11060 ) via2_5
-      NEW metal2 ( 108490 10780 ) via2_5
-      NEW metal2 ( 108490 5740 ) via2_5
+      NEW metal2 ( 111910 14980 ) via2_5
+      NEW metal2 ( 106590 14980 ) via2_5
+      NEW metal1 ( 105830 4340 ) via1_4
+      NEW metal2 ( 105830 4900 ) via2_5
+      NEW metal2 ( 106590 5180 ) via2_5 ;
+    - addr_r0[1] ( PIN addr_r0[1] ) ( decoder_p1.inv_p1_a1 A ) ( decoder_p1.and_pre_a1_0_3 A2 ) ( decoder_p1.and_pre_a1_0_2 A2 ) + USE SIGNAL
+      + ROUTED metal2 ( 111910 9940 ) ( * 10220 )
+      NEW metal3 ( 111910 10220 ) ( 113170 * 0 )
+      NEW metal2 ( 106210 9940 ) ( * 10220 )
+      NEW metal3 ( 106210 10220 ) ( 111910 * )
+      NEW metal2 ( 106210 10220 ) ( * 15540 )
       NEW metal1 ( 106210 15540 ) via1_4
-      NEW metal1 ( 106210 18060 ) via1_4 ;
-    - addr_r1.inv_addr[0] ( decoder_p2.inv_p2_a0 ZN ) ( decoder_p2.and_layer0_word6 A1 ) ( decoder_p2.and_layer0_word4 A1 ) ( decoder_p2.and_layer0_word2 A1 ) ( decoder_p2.and_layer0_word0 A1 ) + USE SIGNAL
-      + ROUTED metal2 ( 108870 5180 ) ( * 6860 )
-      NEW metal2 ( 108490 5180 ) ( 108870 * )
-      NEW metal2 ( 108490 1260 ) ( * 5180 )
-      NEW metal2 ( 108490 1260 ) ( 108870 * )
-      NEW metal2 ( 108870 11900 ) ( * 12460 )
-      NEW metal2 ( 108870 11900 ) ( 109630 * )
-      NEW metal2 ( 109630 9380 ) ( * 11900 )
-      NEW metal2 ( 108870 9380 ) ( 109630 * )
-      NEW metal2 ( 108870 6860 ) ( * 9380 )
-      NEW metal3 ( 109630 11620 ) ( 113050 * )
-      NEW metal2 ( 108490 18060 ) ( 108870 * )
-      NEW metal2 ( 108490 12460 ) ( * 18060 )
-      NEW metal2 ( 108490 12460 ) ( 108870 * )
-      NEW metal1 ( 108870 6860 ) via1_4
-      NEW metal1 ( 108870 1260 ) via1_4
-      NEW metal1 ( 108870 12460 ) via1_4
+      NEW metal1 ( 111910 9940 ) via1_4
+      NEW metal2 ( 111910 10220 ) via2_5
+      NEW metal1 ( 106210 9940 ) via1_4
+      NEW metal2 ( 106210 10220 ) via2_5 ;
+    - addr_r0[2] ( PIN addr_r0[2] ) ( decoder_p1.inv_p1_a2 A ) ( decoder_p1.and_word6 A2 ) ( decoder_p1.and_word5 A2 ) ( decoder_p1.and_word4 A2 ) + USE SIGNAL
+      + ROUTED metal2 ( 104690 12460 ) ( 105070 * )
+      NEW metal2 ( 104690 12460 ) ( * 15540 )
+      NEW metal2 ( 104690 15540 ) ( * 18060 )
+      NEW metal3 ( 113050 5740 ) ( 113170 * 0 )
+      NEW metal3 ( 113050 5740 ) ( * 6020 )
+      NEW metal3 ( 105070 6020 ) ( 113050 * )
+      NEW metal2 ( 111910 4340 ) ( * 6020 )
+      NEW metal2 ( 105070 6020 ) ( * 12460 )
+      NEW metal1 ( 104690 12460 ) via1_4
+      NEW metal1 ( 104690 15540 ) via1_4
+      NEW metal1 ( 104690 18060 ) via1_4
+      NEW metal2 ( 105070 6020 ) via2_5
+      NEW metal1 ( 111910 4340 ) via1_4
+      NEW metal2 ( 111910 6020 ) via2_5 ;
+    - addr_r1.inv_addr[0] ( decoder_p2.inv_p2_a0 ZN ) ( decoder_p2.and_pre_a1_0_2 A1 ) ( decoder_p2.and_pre_a1_0_0 A1 ) + USE SIGNAL
+      + ROUTED metal3 ( 110390 11620 ) ( 113050 * )
+      NEW metal3 ( 110390 3780 ) ( 111150 * )
+      NEW metal2 ( 110390 1260 ) ( * 3780 )
+      NEW metal2 ( 110390 9940 ) ( * 11620 )
+      NEW metal2 ( 111150 3780 ) ( * 11620 )
+      NEW metal2 ( 110390 11620 ) via2_5
       NEW metal1 ( 113050 11620 ) via1_7
       NEW metal2 ( 113050 11620 ) via2_5
-      NEW metal2 ( 109630 11620 ) via2_5
-      NEW metal1 ( 108870 18060 ) via1_4 ;
-    - addr_r1.inv_addr[1] ( decoder_p2.inv_p2_a1 ZN ) ( decoder_p2.and_layer1_word5 A1 ) ( decoder_p2.and_layer1_word4 A1 ) ( decoder_p2.and_layer1_word1 A1 ) ( decoder_p2.and_layer1_word0 A1 ) + USE SIGNAL
-      + ROUTED metal2 ( 110390 12460 ) ( * 15540 )
-      NEW metal2 ( 113050 7980 ) ( * 11060 )
-      NEW metal3 ( 112750 11060 ) ( 113050 * )
-      NEW metal3 ( 112750 11060 ) ( * 11340 )
-      NEW metal3 ( 110390 11340 ) ( 112750 * )
-      NEW metal2 ( 110390 11340 ) ( * 12460 )
-      NEW metal2 ( 110390 4340 ) ( * 5180 )
-      NEW metal2 ( 110010 5180 ) ( 110390 * )
-      NEW metal2 ( 110010 5180 ) ( * 7420 )
-      NEW metal2 ( 110010 7420 ) ( 110390 * )
-      NEW metal2 ( 110390 7420 ) ( * 9380 )
-      NEW metal2 ( 110010 9380 ) ( 110390 * )
-      NEW metal2 ( 110010 9380 ) ( * 11340 )
-      NEW metal2 ( 110010 11340 ) ( 110390 * )
-      NEW metal2 ( 110390 1260 ) ( * 4340 )
-      NEW metal1 ( 110390 12460 ) via1_4
-      NEW metal1 ( 110390 15540 ) via1_4
-      NEW metal1 ( 113050 7980 ) via1_7
-      NEW metal2 ( 113050 11060 ) via2_5
-      NEW metal2 ( 110390 11340 ) via2_5
-      NEW metal1 ( 110390 4340 ) via1_4
-      NEW metal1 ( 110390 1260 ) via1_4 ;
-    - addr_r1.inv_addr[2] ( decoder_p2.inv_p2_a2 ZN ) ( decoder_p2.and_layer1_word3 A2 ) ( decoder_p2.and_layer1_word2 A2 ) ( decoder_p2.and_layer1_word1 A2 ) ( decoder_p2.and_layer1_word0 A2 ) + USE SIGNAL
-      + ROUTED metal2 ( 110770 1260 ) ( * 2100 )
-      NEW metal2 ( 110770 2100 ) ( 113050 * )
-      NEW metal2 ( 110770 2100 ) ( * 4340 )
-      NEW metal2 ( 110770 4340 ) ( * 6860 )
-      NEW metal2 ( 110770 6860 ) ( * 9800 )
-      NEW metal1 ( 110770 1260 ) via1_4
-      NEW metal1 ( 113050 2100 ) via1_4
+      NEW metal2 ( 111150 11620 ) via2_5
+      NEW metal2 ( 111150 3780 ) via2_5
+      NEW metal2 ( 110390 3780 ) via2_5
+      NEW metal1 ( 110390 1260 ) via1_4
+      NEW metal1 ( 110390 9940 ) via1_4 ;
+    - addr_r1.inv_addr[1] ( decoder_p2.inv_p2_a1 ZN ) ( decoder_p2.and_pre_a1_0_1 A2 ) ( decoder_p2.and_pre_a1_0_0 A2 ) + USE SIGNAL
+      + ROUTED metal2 ( 110770 4340 ) ( * 4900 )
+      NEW metal3 ( 110770 4900 ) ( 113050 * )
+      NEW metal2 ( 113050 4900 ) ( * 6020 )
+      NEW metal2 ( 110770 1260 ) ( * 4340 )
       NEW metal1 ( 110770 4340 ) via1_4
-      NEW metal1 ( 110770 6860 ) via1_4
-      NEW metal1 ( 110770 9800 ) via1_4 ;
-    - addr_r1[0] ( PIN addr_r1[0] ) ( decoder_p2.inv_p2_a0 A ) ( decoder_p2.and_layer0_word5 A1 ) ( decoder_p2.and_layer0_word3 A1 ) ( decoder_p2.and_layer0_word1 A1 ) + USE SIGNAL
-      + ROUTED metal2 ( 108870 4340 ) ( * 4900 )
-      NEW metal2 ( 108870 4900 ) ( 109250 * )
-      NEW metal2 ( 109250 4900 ) ( * 6300 )
-      NEW metal3 ( 109250 6300 ) ( 113170 * 0 )
-      NEW metal2 ( 108870 9940 ) ( * 10220 )
-      NEW metal3 ( 107730 10220 ) ( 108870 * )
-      NEW metal2 ( 107730 6300 ) ( * 10220 )
-      NEW metal3 ( 107730 6300 ) ( 109250 * )
-      NEW metal2 ( 112670 10220 ) ( * 12460 )
-      NEW metal3 ( 108870 10220 ) ( 112670 * )
-      NEW metal2 ( 108870 13860 ) ( * 15540 )
-      NEW metal3 ( 108110 13860 ) ( 108870 * )
-      NEW metal2 ( 108110 12180 ) ( * 13860 )
-      NEW metal2 ( 108110 12180 ) ( 108490 * )
-      NEW metal2 ( 108490 11620 ) ( * 12180 )
-      NEW metal2 ( 108490 11620 ) ( 108870 * )
-      NEW metal2 ( 108870 10220 ) ( * 11620 )
-      NEW metal1 ( 108870 4340 ) via1_4
-      NEW metal2 ( 109250 6300 ) via2_5
-      NEW metal1 ( 108870 9940 ) via1_4
-      NEW metal2 ( 108870 10220 ) via2_5
-      NEW metal2 ( 107730 10220 ) via2_5
-      NEW metal2 ( 107730 6300 ) via2_5
+      NEW metal2 ( 110770 4900 ) via2_5
+      NEW metal2 ( 113050 4900 ) via2_5
+      NEW metal1 ( 113050 6020 ) via1_7
+      NEW metal1 ( 110770 1260 ) via1_4 ;
+    - addr_r1.inv_addr[2] ( decoder_p2.inv_p2_a2 ZN ) ( decoder_p2.and_word3 A2 ) ( decoder_p2.and_word2 A2 ) ( decoder_p2.and_word1 A2 ) ( decoder_p2.and_word0 A2 ) + USE SIGNAL
+      + ROUTED metal2 ( 109250 1260 ) ( * 1540 )
+      NEW metal3 ( 109250 1540 ) ( 113050 * )
+      NEW metal2 ( 109250 1540 ) ( * 4340 )
+      NEW metal2 ( 109250 4340 ) ( * 6860 )
+      NEW metal2 ( 109250 6860 ) ( * 9940 )
+      NEW metal1 ( 109250 1260 ) via1_4
+      NEW metal2 ( 109250 1540 ) via2_5
+      NEW metal1 ( 113050 1540 ) via1_4
+      NEW metal2 ( 113050 1540 ) via2_5
+      NEW metal1 ( 109250 4340 ) via1_4
+      NEW metal1 ( 109250 6860 ) via1_4
+      NEW metal1 ( 109250 9940 ) via1_4 ;
+    - addr_r1[0] ( PIN addr_r1[0] ) ( decoder_p2.inv_p2_a0 A ) ( decoder_p2.and_pre_a1_0_3 A1 ) ( decoder_p2.and_pre_a1_0_1 A1 ) + USE SIGNAL
+      + ROUTED metal2 ( 110390 12180 ) ( 110770 * )
+      NEW metal2 ( 110390 12180 ) ( * 15540 )
+      NEW metal3 ( 110390 6300 ) ( 113170 * 0 )
+      NEW metal2 ( 110390 4340 ) ( * 6300 )
+      NEW metal3 ( 110010 10500 ) ( 110770 * )
+      NEW metal2 ( 110010 9380 ) ( * 10500 )
+      NEW metal2 ( 110010 9380 ) ( 110390 * )
+      NEW metal2 ( 110390 6300 ) ( * 9380 )
+      NEW metal3 ( 110770 10500 ) ( 112670 * )
+      NEW metal2 ( 110770 10500 ) ( * 12180 )
+      NEW metal2 ( 112670 10500 ) ( * 12460 )
       NEW metal1 ( 112670 12460 ) via1_4
-      NEW metal2 ( 112670 10220 ) via2_5
-      NEW metal1 ( 108870 15540 ) via1_4
-      NEW metal2 ( 108870 13860 ) via2_5
-      NEW metal2 ( 108110 13860 ) via2_5 ;
-    - addr_r1[1] ( PIN addr_r1[1] ) ( decoder_p2.inv_p2_a1 A ) ( decoder_p2.and_layer1_word6 A1 ) ( decoder_p2.and_layer1_word3 A1 ) ( decoder_p2.and_layer1_word2 A1 ) + USE SIGNAL
-      + ROUTED metal2 ( 110390 9940 ) ( * 10220 )
-      NEW metal2 ( 110390 10220 ) ( 110770 * )
-      NEW metal2 ( 110770 10220 ) ( * 11900 )
-      NEW metal3 ( 110010 11900 ) ( 110770 * )
-      NEW metal2 ( 110010 11900 ) ( * 12180 )
-      NEW metal2 ( 109630 12180 ) ( 110010 * )
-      NEW metal2 ( 109630 12180 ) ( * 18060 )
-      NEW metal2 ( 109630 18060 ) ( 110390 * )
-      NEW metal2 ( 112670 6860 ) ( * 9380 )
-      NEW metal2 ( 112290 9380 ) ( 112670 * )
-      NEW metal2 ( 112290 9380 ) ( * 10500 )
-      NEW metal3 ( 110770 10500 ) ( 112290 * )
-      NEW metal3 ( 110390 6860 ) ( 112190 * )
-      NEW metal3 ( 112190 6860 ) ( * 7140 )
-      NEW metal3 ( 112190 7140 ) ( 112670 * )
-      NEW metal3 ( 112670 7980 ) ( 113170 * 0 )
-      NEW metal1 ( 110390 9940 ) via1_4
-      NEW metal2 ( 110770 11900 ) via2_5
-      NEW metal2 ( 110010 11900 ) via2_5
-      NEW metal1 ( 110390 18060 ) via1_4
-      NEW metal1 ( 112670 6860 ) via1_4
-      NEW metal2 ( 112290 10500 ) via2_5
+      NEW metal1 ( 110390 15540 ) via1_4
+      NEW metal2 ( 110390 6300 ) via2_5
+      NEW metal1 ( 110390 4340 ) via1_4
       NEW metal2 ( 110770 10500 ) via2_5
-      NEW metal1 ( 110390 6860 ) via1_4
-      NEW metal2 ( 110390 6860 ) via2_5
-      NEW metal2 ( 112670 7140 ) via2_5
-      NEW metal2 ( 112670 7980 ) via2_5 ;
-    - addr_r1[2] ( PIN addr_r1[2] ) ( decoder_p2.inv_p2_a2 A ) ( decoder_p2.and_layer1_word6 A2 ) ( decoder_p2.and_layer1_word5 A2 ) ( decoder_p2.and_layer1_word4 A2 ) + USE SIGNAL
-      + ROUTED metal2 ( 112670 1260 ) ( * 1540 )
-      NEW metal3 ( 112670 1540 ) ( 112750 * )
-      NEW metal3 ( 112750 1540 ) ( * 1820 )
-      NEW metal3 ( 112750 1820 ) ( 113170 * 0 )
-      NEW metal3 ( 107730 12460 ) ( 110770 * )
-      NEW metal2 ( 107730 11900 ) ( * 12460 )
-      NEW metal2 ( 106970 11900 ) ( 107730 * )
-      NEW metal2 ( 106970 9380 ) ( * 11900 )
-      NEW metal2 ( 106590 9380 ) ( 106970 * )
-      NEW metal2 ( 106590 1820 ) ( * 9380 )
-      NEW metal3 ( 106590 1820 ) ( 112750 * )
+      NEW metal2 ( 110010 10500 ) via2_5
+      NEW metal2 ( 112670 10500 ) via2_5 ;
+    - addr_r1[1] ( PIN addr_r1[1] ) ( decoder_p2.inv_p2_a1 A ) ( decoder_p2.and_pre_a1_0_3 A2 ) ( decoder_p2.and_pre_a1_0_2 A2 ) + USE SIGNAL
+      + ROUTED metal2 ( 110770 12460 ) ( 111530 * )
       NEW metal2 ( 110770 12460 ) ( * 15540 )
-      NEW metal2 ( 110770 15540 ) ( * 18060 )
-      NEW metal1 ( 112670 1260 ) via1_4
-      NEW metal2 ( 112670 1540 ) via2_5
-      NEW metal1 ( 110770 12460 ) via1_4
-      NEW metal2 ( 110770 12460 ) via2_5
-      NEW metal2 ( 107730 12460 ) via2_5
-      NEW metal2 ( 106590 1820 ) via2_5
+      NEW metal2 ( 112670 6860 ) ( * 7420 )
+      NEW metal3 ( 112670 7420 ) ( 113170 * 0 )
+      NEW metal2 ( 110770 7420 ) ( * 9940 )
+      NEW metal3 ( 110770 7420 ) ( 112670 * )
+      NEW metal3 ( 110770 9940 ) ( 111530 * )
+      NEW metal2 ( 111530 9940 ) ( * 12460 )
       NEW metal1 ( 110770 15540 ) via1_4
-      NEW metal1 ( 110770 18060 ) via1_4 ;
-    - addr_w.inv_addr[0] ( decoder_p0.inv_p0_a0 ZN ) ( decoder_p0.and_layer0_word6 A1 ) ( decoder_p0.and_layer0_word4 A1 ) ( decoder_p0.and_layer0_word2 A1 ) ( decoder_p0.and_layer0_word0 A1 ) + USE SIGNAL
-      + ROUTED metal2 ( 100130 12460 ) ( * 12740 )
-      NEW metal3 ( 100130 12740 ) ( 112290 * )
-      NEW metal2 ( 100130 16660 ) ( * 18060 )
-      NEW metal2 ( 99750 16660 ) ( 100130 * )
-      NEW metal2 ( 99750 14980 ) ( * 16660 )
-      NEW metal2 ( 99750 14980 ) ( 100130 * )
-      NEW metal2 ( 100130 12740 ) ( * 14980 )
-      NEW metal2 ( 100130 6860 ) ( * 9380 )
-      NEW metal2 ( 99750 9380 ) ( 100130 * )
-      NEW metal2 ( 99750 9380 ) ( * 10500 )
-      NEW metal2 ( 99750 10500 ) ( 100130 * )
-      NEW metal2 ( 100130 10500 ) ( * 12460 )
-      NEW metal2 ( 100130 1260 ) ( * 3780 )
-      NEW metal2 ( 99750 3780 ) ( 100130 * )
-      NEW metal2 ( 99750 3780 ) ( * 4900 )
-      NEW metal2 ( 99750 4900 ) ( 100130 * )
-      NEW metal2 ( 100130 4900 ) ( * 6860 )
-      NEW metal1 ( 100130 12460 ) via1_4
-      NEW metal2 ( 100130 12740 ) via2_5
-      NEW metal1 ( 112290 12740 ) via1_4
-      NEW metal2 ( 112290 12740 ) via2_5
-      NEW metal1 ( 100130 18060 ) via1_4
-      NEW metal1 ( 100130 6860 ) via1_4
-      NEW metal1 ( 100130 1260 ) via1_4 ;
-    - addr_w.inv_addr[1] ( decoder_p0.inv_p0_a1 ZN ) ( decoder_p0.and_layer1_word5 A1 ) ( decoder_p0.and_layer1_word4 A1 ) ( decoder_p0.and_layer1_word1 A1 ) ( decoder_p0.and_layer1_word0 A1 ) + USE SIGNAL
-      + ROUTED metal2 ( 101650 4340 ) ( * 6020 )
-      NEW metal3 ( 101650 6020 ) ( 112290 * )
-      NEW metal2 ( 101650 1260 ) ( * 4340 )
-      NEW metal2 ( 101650 11900 ) ( * 12460 )
-      NEW metal2 ( 101650 11900 ) ( 102410 * )
-      NEW metal2 ( 102410 6020 ) ( * 11900 )
-      NEW metal2 ( 101650 12460 ) ( * 15540 )
-      NEW metal1 ( 101650 4340 ) via1_4
-      NEW metal2 ( 101650 6020 ) via2_5
-      NEW metal1 ( 112290 6020 ) via1_7
-      NEW metal2 ( 112290 6020 ) via2_5
-      NEW metal1 ( 101650 1260 ) via1_4
-      NEW metal1 ( 101650 12460 ) via1_4
-      NEW metal2 ( 102410 6020 ) via2_5
-      NEW metal1 ( 101650 15540 ) via1_4 ;
-    - addr_w.inv_addr[2] ( decoder_p0.inv_p0_a2 ZN ) ( decoder_p0.and_layer1_word3 A2 ) ( decoder_p0.and_layer1_word2 A2 ) ( decoder_p0.and_layer1_word1 A2 ) ( decoder_p0.and_layer1_word0 A2 ) + USE SIGNAL
-      + ROUTED metal2 ( 102030 980 ) ( * 1260 )
-      NEW metal3 ( 102030 980 ) ( 112290 * )
+      NEW metal1 ( 112670 6860 ) via1_4
+      NEW metal2 ( 112670 7420 ) via2_5
+      NEW metal1 ( 110770 9940 ) via1_4
+      NEW metal2 ( 110770 7420 ) via2_5
+      NEW metal2 ( 111530 9940 ) via2_5
+      NEW metal2 ( 110770 9940 ) via2_5 ;
+    - addr_r1[2] ( PIN addr_r1[2] ) ( decoder_p2.inv_p2_a2 A ) ( decoder_p2.and_word6 A2 ) ( decoder_p2.and_word5 A2 ) ( decoder_p2.and_word4 A2 ) + USE SIGNAL
+      + ROUTED metal2 ( 109250 11620 ) ( * 12460 )
+      NEW metal2 ( 108490 11620 ) ( 109250 * )
+      NEW metal2 ( 109250 12460 ) ( * 15540 )
+      NEW metal2 ( 109250 15540 ) ( * 18060 )
+      NEW metal3 ( 108490 1820 ) ( 113170 * 0 )
+      NEW metal2 ( 112670 1260 ) ( * 1820 )
+      NEW metal2 ( 108490 1820 ) ( * 11620 )
+      NEW metal1 ( 109250 12460 ) via1_4
+      NEW metal1 ( 109250 15540 ) via1_4
+      NEW metal1 ( 109250 18060 ) via1_4
+      NEW metal2 ( 108490 1820 ) via2_5
+      NEW metal1 ( 112670 1260 ) via1_4
+      NEW metal2 ( 112670 1820 ) via2_5 ;
+    - addr_w.inv_addr[0] ( decoder_p0.inv_p0_a0 ZN ) ( decoder_p0.and_pre_a1_0_2 A1 ) ( decoder_p0.and_pre_a1_0_0 A1 ) + USE SIGNAL
+      + ROUTED metal2 ( 101650 9940 ) ( * 10780 )
+      NEW metal3 ( 101650 10780 ) ( 112290 * )
+      NEW metal2 ( 101650 1260 ) ( * 3780 )
+      NEW metal2 ( 101270 3780 ) ( 101650 * )
+      NEW metal2 ( 101270 3780 ) ( * 4900 )
+      NEW metal2 ( 101270 4900 ) ( 101650 * )
+      NEW metal2 ( 101650 4900 ) ( * 9940 )
+      NEW metal2 ( 112290 10780 ) ( * 11620 )
+      NEW metal1 ( 112290 11620 ) via1_7
+      NEW metal1 ( 101650 9940 ) via1_4
+      NEW metal2 ( 101650 10780 ) via2_5
+      NEW metal2 ( 112290 10780 ) via2_5
+      NEW metal1 ( 101650 1260 ) via1_4 ;
+    - addr_w.inv_addr[1] ( decoder_p0.inv_p0_a1 ZN ) ( decoder_p0.and_pre_a1_0_1 A2 ) ( decoder_p0.and_pre_a1_0_0 A2 ) + USE SIGNAL
+      + ROUTED metal2 ( 102030 4340 ) ( * 4620 )
+      NEW metal3 ( 102030 4620 ) ( 112670 * )
+      NEW metal2 ( 112670 4620 ) ( * 6020 )
+      NEW metal2 ( 112290 6020 ) ( 112670 * )
       NEW metal2 ( 102030 1260 ) ( * 4340 )
-      NEW metal2 ( 102030 4340 ) ( * 6860 )
-      NEW metal2 ( 102030 6860 ) ( * 9940 )
-      NEW metal1 ( 102030 1260 ) via1_4
-      NEW metal2 ( 102030 980 ) via2_5
-      NEW metal1 ( 112290 980 ) via1_4
-      NEW metal2 ( 112290 980 ) via2_5
       NEW metal1 ( 102030 4340 ) via1_4
-      NEW metal1 ( 102030 6860 ) via1_4
-      NEW metal1 ( 102030 9940 ) via1_4 ;
-    - addr_w[0] ( PIN addr_w[0] ) ( decoder_p0.inv_p0_a0 A ) ( decoder_p0.and_layer0_word5 A1 ) ( decoder_p0.and_layer0_word3 A1 ) ( decoder_p0.and_layer0_word1 A1 ) + USE SIGNAL
+      NEW metal2 ( 102030 4620 ) via2_5
+      NEW metal2 ( 112670 4620 ) via2_5
+      NEW metal1 ( 112290 6020 ) via1_7
+      NEW metal1 ( 102030 1260 ) via1_4 ;
+    - addr_w.inv_addr[2] ( decoder_p0.inv_p0_a2 ZN ) ( decoder_p0.and_word3 A2 ) ( decoder_p0.and_word2 A2 ) ( decoder_p0.and_word1 A2 ) ( decoder_p0.and_word0 A2 ) + USE SIGNAL
+      + ROUTED metal3 ( 100510 1260 ) ( 112290 * )
+      NEW metal2 ( 100510 1260 ) ( * 4340 )
+      NEW metal2 ( 100510 4340 ) ( * 6860 )
+      NEW metal2 ( 100510 6860 ) ( * 9940 )
+      NEW metal1 ( 100510 1260 ) via1_4
+      NEW metal2 ( 100510 1260 ) via2_5
+      NEW metal1 ( 112290 1260 ) via1_4
+      NEW metal2 ( 112290 1260 ) via2_5
+      NEW metal1 ( 100510 4340 ) via1_4
+      NEW metal1 ( 100510 6860 ) via1_4
+      NEW metal1 ( 100510 9940 ) via1_4 ;
+    - addr_w[0] ( PIN addr_w[0] ) ( decoder_p0.inv_p0_a0 A ) ( decoder_p0.and_pre_a1_0_3 A1 ) ( decoder_p0.and_pre_a1_0_1 A1 ) + USE SIGNAL
       + ROUTED metal2 ( 111910 11900 ) ( * 12460 )
       NEW metal3 ( 111910 11900 ) ( 112190 * )
-      NEW metal4 ( 112190 4620 ) ( * 11900 )
-      NEW metal3 ( 112190 4620 ) ( 113170 * 0 )
-      NEW metal2 ( 100130 9940 ) ( * 10220 )
-      NEW metal2 ( 100130 10220 ) ( 100510 * )
-      NEW metal2 ( 100510 10220 ) ( * 10500 )
-      NEW metal2 ( 100510 10500 ) ( 100890 * )
-      NEW metal2 ( 100890 10500 ) ( * 13020 )
-      NEW metal3 ( 100890 13020 ) ( 111910 * )
-      NEW metal2 ( 111910 12460 ) ( * 13020 )
-      NEW metal3 ( 100130 4340 ) ( 100890 * )
-      NEW metal2 ( 100890 4340 ) ( * 10500 )
-      NEW metal3 ( 100130 15540 ) ( 100890 * )
-      NEW metal2 ( 100890 13020 ) ( * 15540 )
+      NEW metal2 ( 101650 14980 ) ( * 15540 )
+      NEW metal3 ( 101650 14980 ) ( 102410 * )
+      NEW metal3 ( 101650 4340 ) ( 102410 * )
+      NEW metal3 ( 113050 4620 ) ( 113170 * 0 )
+      NEW metal3 ( 113050 4060 ) ( * 4620 )
+      NEW metal3 ( 104310 4060 ) ( 113050 * )
+      NEW metal3 ( 104310 4060 ) ( * 4340 )
+      NEW metal3 ( 102410 4340 ) ( 104310 * )
+      NEW metal2 ( 102410 4340 ) ( * 14980 )
+      NEW metal4 ( 112190 4060 ) ( * 11900 )
       NEW metal1 ( 111910 12460 ) via1_4
       NEW metal2 ( 111910 11900 ) via2_5
       NEW metal3 ( 112190 11900 ) via3_2
-      NEW metal3 ( 112190 4620 ) via3_2
-      NEW metal1 ( 100130 9940 ) via1_4
-      NEW metal2 ( 100890 13020 ) via2_5
-      NEW metal2 ( 111910 13020 ) via2_5
-      NEW metal1 ( 100130 4340 ) via1_4
-      NEW metal2 ( 100130 4340 ) via2_5
-      NEW metal2 ( 100890 4340 ) via2_5
-      NEW metal1 ( 100130 15540 ) via1_4
-      NEW metal2 ( 100130 15540 ) via2_5
-      NEW metal2 ( 100890 15540 ) via2_5 ;
-    - addr_w[1] ( PIN addr_w[1] ) ( decoder_p0.inv_p0_a1 A ) ( decoder_p0.and_layer1_word6 A1 ) ( decoder_p0.and_layer1_word3 A1 ) ( decoder_p0.and_layer1_word2 A1 ) + USE SIGNAL
-      + ROUTED metal2 ( 101650 9940 ) ( * 10780 )
-      NEW metal3 ( 101650 10780 ) ( 102790 * )
-      NEW metal2 ( 102790 10780 ) ( * 12180 )
-      NEW metal2 ( 102410 12180 ) ( 102790 * )
-      NEW metal2 ( 102410 12180 ) ( * 18620 )
-      NEW metal2 ( 101650 18620 ) ( 102410 * )
-      NEW metal2 ( 101650 18060 ) ( * 18620 )
-      NEW metal2 ( 101650 6860 ) ( * 9940 )
-      NEW metal2 ( 111910 6580 ) ( * 6860 )
-      NEW metal3 ( 101650 6580 ) ( 111910 * )
-      NEW metal2 ( 101650 6580 ) ( * 6860 )
-      NEW metal3 ( 112750 6860 ) ( 113170 * 0 )
-      NEW metal3 ( 112750 6580 ) ( * 6860 )
-      NEW metal3 ( 111910 6580 ) ( 112750 * )
-      NEW metal1 ( 101650 9940 ) via1_4
-      NEW metal2 ( 101650 10780 ) via2_5
-      NEW metal2 ( 102790 10780 ) via2_5
-      NEW metal1 ( 101650 18060 ) via1_4
-      NEW metal1 ( 101650 6860 ) via1_4
-      NEW metal1 ( 111910 6860 ) via1_4
-      NEW metal2 ( 111910 6580 ) via2_5
-      NEW metal2 ( 101650 6580 ) via2_5 ;
-    - addr_w[2] ( PIN addr_w[2] ) ( decoder_p0.inv_p0_a2 A ) ( decoder_p0.and_layer1_word6 A2 ) ( decoder_p0.and_layer1_word5 A2 ) ( decoder_p0.and_layer1_word4 A2 ) + USE SIGNAL
-      + ROUTED metal3 ( 111910 1260 ) ( 113170 * 0 )
-      NEW metal3 ( 102030 12460 ) ( 102110 * )
-      NEW metal3 ( 102110 12180 ) ( * 12460 )
-      NEW metal3 ( 99370 12180 ) ( 102110 * )
-      NEW metal2 ( 99370 1260 ) ( * 12180 )
-      NEW metal3 ( 99370 1260 ) ( 111910 * )
-      NEW metal2 ( 102030 12460 ) ( * 15540 )
-      NEW metal2 ( 102030 15540 ) ( * 18060 )
-      NEW metal1 ( 111910 1260 ) via1_4
-      NEW metal2 ( 111910 1260 ) via2_5
-      NEW metal1 ( 102030 12460 ) via1_4
-      NEW metal2 ( 102030 12460 ) via2_5
-      NEW metal2 ( 99370 12180 ) via2_5
-      NEW metal2 ( 99370 1260 ) via2_5
+      NEW metal1 ( 101650 15540 ) via1_4
+      NEW metal2 ( 101650 14980 ) via2_5
+      NEW metal2 ( 102410 14980 ) via2_5
+      NEW metal2 ( 102410 4340 ) via2_5
+      NEW metal1 ( 101650 4340 ) via1_4
+      NEW metal2 ( 101650 4340 ) via2_5
+      NEW metal3 ( 112190 4060 ) via3_2 ;
+    - addr_w[1] ( PIN addr_w[1] ) ( decoder_p0.inv_p0_a1 A ) ( decoder_p0.and_pre_a1_0_3 A2 ) ( decoder_p0.and_pre_a1_0_2 A2 ) + USE SIGNAL
+      + ROUTED metal3 ( 111910 6860 ) ( 113170 * 0 )
+      NEW metal2 ( 102030 6860 ) ( * 9940 )
+      NEW metal3 ( 102030 6860 ) ( 111910 * )
+      NEW metal2 ( 102030 9940 ) ( * 15540 )
       NEW metal1 ( 102030 15540 ) via1_4
-      NEW metal1 ( 102030 18060 ) via1_4 ;
+      NEW metal1 ( 111910 6860 ) via1_4
+      NEW metal2 ( 111910 6860 ) via2_5
+      NEW metal1 ( 102030 9940 ) via1_4
+      NEW metal2 ( 102030 6860 ) via2_5 ;
+    - addr_w[2] ( PIN addr_w[2] ) ( decoder_p0.inv_p0_a2 A ) ( decoder_p0.and_word6 A2 ) ( decoder_p0.and_word5 A2 ) ( decoder_p0.and_word4 A2 ) + USE SIGNAL
+      + ROUTED metal2 ( 100510 12460 ) ( 100890 * )
+      NEW metal2 ( 100510 12460 ) ( * 15540 )
+      NEW metal2 ( 100510 15540 ) ( * 18060 )
+      NEW metal2 ( 111910 1260 ) ( * 2100 )
+      NEW metal3 ( 100890 2100 ) ( 111910 * )
+      NEW metal3 ( 113050 1260 ) ( 113170 * 0 )
+      NEW metal3 ( 113050 980 ) ( * 1260 )
+      NEW metal3 ( 111910 980 ) ( 113050 * )
+      NEW metal2 ( 111910 980 ) ( * 1260 )
+      NEW metal2 ( 100890 2100 ) ( * 12460 )
+      NEW metal1 ( 100510 12460 ) via1_4
+      NEW metal1 ( 100510 15540 ) via1_4
+      NEW metal1 ( 100510 18060 ) via1_4
+      NEW metal1 ( 111910 1260 ) via1_4
+      NEW metal2 ( 111910 2100 ) via2_5
+      NEW metal2 ( 100890 2100 ) via2_5
+      NEW metal2 ( 111910 980 ) via2_5 ;
     - clk ( PIN clk ) ( storage_6_0_0.cg CK ) ( storage_5_0_0.cg CK ) ( storage_4_0_0.cg CK ) ( storage_3_0_0.cg CK ) ( storage_2_0_0.cg CK ) ( storage_1_0_0.cg CK )
       ( storage_0_0_0.cg CK ) + USE SIGNAL
       + ROUTED metal3 ( 94270 17780 ) ( 94430 * )
       NEW metal4 ( 94270 17780 ) ( * 22260 0 )
       NEW metal2 ( 94430 15820 ) ( * 17780 )
       NEW metal2 ( 94430 12180 ) ( * 15820 )
-      NEW metal2 ( 94430 10220 ) ( * 12180 )
-      NEW metal2 ( 94430 6580 ) ( * 10220 )
-      NEW metal2 ( 94430 4620 ) ( * 6580 )
-      NEW metal2 ( 94430 980 ) ( * 4620 )
+      NEW metal2 ( 94430 11400 ) ( * 12180 )
+      NEW metal2 ( 94050 980 ) ( * 4620 )
+      NEW metal2 ( 94050 4620 ) ( * 6580 )
+      NEW metal2 ( 94050 6580 ) ( * 10220 )
+      NEW metal2 ( 94050 11400 ) ( 94430 * )
+      NEW metal2 ( 94050 10220 ) ( * 11400 )
       NEW metal1 ( 94430 17780 ) via1_7
       NEW metal2 ( 94430 17780 ) via2_5
       NEW metal3 ( 94270 17780 ) via3_2
       NEW metal1 ( 94430 15820 ) via1_7
       NEW metal1 ( 94430 12180 ) via1_7
-      NEW metal1 ( 94430 10220 ) via1_7
-      NEW metal1 ( 94430 6580 ) via1_7
-      NEW metal1 ( 94430 4620 ) via1_7
-      NEW metal1 ( 94430 980 ) via1_7 ;
-    - decoder_p0.layer_in0_word0 ( decoder_p0.and_layer1_word0 ZN ) ( decoder_p0.and_layer0_word0 A2 ) + USE SIGNAL
-      + ROUTED metal2 ( 100510 1260 ) ( * 1540 )
-      NEW metal3 ( 100510 1540 ) ( 102790 * )
-      NEW metal1 ( 100510 1260 ) via1_4
-      NEW metal2 ( 100510 1540 ) via2_5
+      NEW metal1 ( 94050 4620 ) via1_7
+      NEW metal1 ( 94050 980 ) via1_7
+      NEW metal1 ( 94050 6580 ) via1_7
+      NEW metal1 ( 94050 10220 ) via1_7 ;
+    - decoder_p0.pre_a1_0_0 ( decoder_p0.and_pre_a1_0_0 ZN ) ( decoder_p0.and_word4 A1 ) ( decoder_p0.and_word0 A1 ) + USE SIGNAL
+      + ROUTED metal2 ( 99370 12180 ) ( 100130 * )
+      NEW metal2 ( 100130 12180 ) ( * 12460 )
+      NEW metal2 ( 99370 1260 ) ( 100130 * )
+      NEW metal3 ( 100130 1540 ) ( 102790 * )
+      NEW metal2 ( 100130 1260 ) ( * 1540 )
+      NEW metal2 ( 99370 1260 ) ( * 12180 )
+      NEW metal1 ( 100130 12460 ) via1_4
+      NEW metal1 ( 100130 1260 ) via1_4
       NEW metal1 ( 102790 1540 ) via1_4
-      NEW metal2 ( 102790 1540 ) via2_5 ;
-    - decoder_p0.layer_in0_word1 ( decoder_p0.and_layer1_word1 ZN ) ( decoder_p0.and_layer0_word1 A2 ) + USE SIGNAL
-      + ROUTED metal2 ( 100510 4340 ) ( * 4620 )
-      NEW metal3 ( 100510 4620 ) ( 102790 * )
-      NEW metal1 ( 100510 4340 ) via1_4
-      NEW metal2 ( 100510 4620 ) via2_5
-      NEW metal1 ( 102790 4620 ) via1_4
-      NEW metal2 ( 102790 4620 ) via2_5 ;
-    - decoder_p0.layer_in0_word2 ( decoder_p0.and_layer1_word2 ZN ) ( decoder_p0.and_layer0_word2 A2 ) + USE SIGNAL
-      + ROUTED metal3 ( 100510 6860 ) ( 102790 * )
-      NEW metal1 ( 100510 6860 ) via1_4
-      NEW metal2 ( 100510 6860 ) via2_5
-      NEW metal1 ( 102790 6860 ) via1_4
-      NEW metal2 ( 102790 6860 ) via2_5 ;
-    - decoder_p0.layer_in0_word3 ( decoder_p0.and_layer1_word3 ZN ) ( decoder_p0.and_layer0_word3 A2 ) + USE SIGNAL
-      + ROUTED metal2 ( 100510 9660 ) ( * 9800 )
-      NEW metal3 ( 100510 9660 ) ( 102790 * )
-      NEW metal1 ( 100510 9800 ) via1_4
-      NEW metal2 ( 100510 9660 ) via2_5
-      NEW metal1 ( 102790 9660 ) via1_4
-      NEW metal2 ( 102790 9660 ) via2_5 ;
-    - decoder_p0.layer_in0_word4 ( decoder_p0.and_layer1_word4 ZN ) ( decoder_p0.and_layer0_word4 A2 ) + USE SIGNAL
-      + ROUTED metal2 ( 100510 12460 ) ( * 13580 )
-      NEW metal3 ( 100510 13580 ) ( 102790 * )
-      NEW metal1 ( 100510 12460 ) via1_4
-      NEW metal2 ( 100510 13580 ) via2_5
-      NEW metal1 ( 102790 13580 ) via1_7
-      NEW metal2 ( 102790 13580 ) via2_5 ;
-    - decoder_p0.layer_in0_word5 ( decoder_p0.and_layer1_word5 ZN ) ( decoder_p0.and_layer0_word5 A2 ) + USE SIGNAL
-      + ROUTED metal2 ( 100510 15540 ) ( * 15820 )
-      NEW metal3 ( 100510 15820 ) ( 102790 * )
-      NEW metal1 ( 100510 15540 ) via1_4
-      NEW metal2 ( 100510 15820 ) via2_5
-      NEW metal1 ( 102790 15820 ) via1_4
-      NEW metal2 ( 102790 15820 ) via2_5 ;
-    - decoder_p0.layer_in0_word6 ( decoder_p0.and_layer1_word6 ZN ) ( decoder_p0.and_layer0_word6 A2 ) + USE SIGNAL
-      + ROUTED metal3 ( 100510 18060 ) ( 102790 * )
-      NEW metal1 ( 100510 18060 ) via1_4
-      NEW metal2 ( 100510 18060 ) via2_5
-      NEW metal1 ( 102790 18060 ) via1_4
-      NEW metal2 ( 102790 18060 ) via2_5 ;
-    - decoder_p0.word0 ( decoder_p0.and_layer0_word0 ZN ) ( sel_buf_w_p0.sel_buf_0 A ) + USE SIGNAL
+      NEW metal2 ( 102790 1540 ) via2_5
+      NEW metal2 ( 100130 1540 ) via2_5 ;
+    - decoder_p0.pre_a1_0_1 ( decoder_p0.and_pre_a1_0_1 ZN ) ( decoder_p0.and_word5 A1 ) ( decoder_p0.and_word1 A1 ) + USE SIGNAL
+      + ROUTED metal3 ( 99870 4340 ) ( 100130 * )
+      NEW metal4 ( 99870 4340 ) ( * 13020 )
+      NEW metal3 ( 99870 13020 ) ( 100130 * )
+      NEW metal2 ( 100130 13020 ) ( * 15540 )
+      NEW metal2 ( 100130 4340 ) ( * 5180 )
+      NEW metal3 ( 100130 5180 ) ( 102790 * )
+      NEW metal1 ( 102790 5180 ) via1_7
+      NEW metal2 ( 102790 5180 ) via2_5
+      NEW metal1 ( 100130 4340 ) via1_4
+      NEW metal2 ( 100130 4340 ) via2_5
+      NEW metal3 ( 99870 4340 ) via3_2
+      NEW metal3 ( 99870 13020 ) via3_2
+      NEW metal2 ( 100130 13020 ) via2_5
+      NEW metal1 ( 100130 15540 ) via1_4
+      NEW metal2 ( 100130 5180 ) via2_5 ;
+    - decoder_p0.pre_a1_0_2 ( decoder_p0.and_pre_a1_0_2 ZN ) ( decoder_p0.and_word6 A1 ) ( decoder_p0.and_word2 A1 ) + USE SIGNAL
+      + ROUTED metal2 ( 100890 12740 ) ( 101650 * )
+      NEW metal2 ( 100890 12740 ) ( * 18620 )
+      NEW metal2 ( 100130 18620 ) ( 100890 * )
+      NEW metal2 ( 100130 18060 ) ( * 18620 )
+      NEW metal2 ( 102790 7140 ) ( * 8820 )
+      NEW metal3 ( 101550 7140 ) ( 102790 * )
+      NEW metal3 ( 101550 6860 ) ( * 7140 )
+      NEW metal3 ( 100130 6860 ) ( 101550 * )
+      NEW metal3 ( 101650 11340 ) ( 102790 * )
+      NEW metal2 ( 102790 10780 ) ( * 11340 )
+      NEW metal2 ( 101650 11340 ) ( * 12740 )
+      NEW metal1 ( 100130 18060 ) via1_4
+      NEW metal1 ( 102790 8820 ) via1_7
+      NEW metal2 ( 102790 7140 ) via2_5
+      NEW metal1 ( 100130 6860 ) via1_4
+      NEW metal2 ( 100130 6860 ) via2_5
+      NEW metal2 ( 101650 11340 ) via2_5
+      NEW metal2 ( 102790 11340 ) via2_5
+      NEW metal1 ( 102790 10780 ) via1_7 ;
+    - decoder_p0.pre_a1_0_3 ( decoder_p0.and_pre_a1_0_3 ZN ) ( decoder_p0.and_word3 A1 ) + USE SIGNAL
+      + ROUTED metal2 ( 102790 14420 ) ( 103550 * )
+      NEW metal3 ( 100130 9940 ) ( 103550 * )
+      NEW metal2 ( 103550 9940 ) ( * 14420 )
+      NEW metal1 ( 102790 14420 ) via1_7
+      NEW metal2 ( 103550 9940 ) via2_5
+      NEW metal1 ( 100130 9940 ) via1_4
+      NEW metal2 ( 100130 9940 ) via2_5 ;
+    - decoder_p0.word0 ( decoder_p0.and_word0 ZN ) ( sel_buf_w_p0.sel_buf_0 A ) + USE SIGNAL
       + ROUTED metal2 ( 98990 980 ) ( * 1260 )
       NEW metal3 ( 98990 980 ) ( 101270 * )
       NEW metal1 ( 98990 1260 ) via1_4
       NEW metal2 ( 98990 980 ) via2_5
       NEW metal1 ( 101270 980 ) via1_4
       NEW metal2 ( 101270 980 ) via2_5 ;
-    - decoder_p0.word1 ( decoder_p0.and_layer0_word1 ZN ) ( sel_buf_w_p0.sel_buf_1 A ) + USE SIGNAL
-      + ROUTED metal2 ( 98990 4060 ) ( * 4340 )
-      NEW metal3 ( 98990 4060 ) ( 101270 * )
+    - decoder_p0.word1 ( decoder_p0.and_word1 ZN ) ( sel_buf_w_p0.sel_buf_1 A ) + USE SIGNAL
+      + ROUTED metal2 ( 98990 3220 ) ( * 4340 )
+      NEW metal3 ( 98990 3220 ) ( 101270 * )
       NEW metal1 ( 98990 4340 ) via1_4
-      NEW metal2 ( 98990 4060 ) via2_5
-      NEW metal1 ( 101270 4060 ) via1_4
-      NEW metal2 ( 101270 4060 ) via2_5 ;
-    - decoder_p0.word2 ( decoder_p0.and_layer0_word2 ZN ) ( sel_buf_w_p0.sel_buf_2 A ) + USE SIGNAL
-      + ROUTED metal2 ( 98990 6860 ) ( * 7140 )
-      NEW metal3 ( 98990 7140 ) ( 101270 * )
+      NEW metal2 ( 98990 3220 ) via2_5
+      NEW metal1 ( 101270 3220 ) via1_7
+      NEW metal2 ( 101270 3220 ) via2_5 ;
+    - decoder_p0.word2 ( decoder_p0.and_word2 ZN ) ( sel_buf_w_p0.sel_buf_2 A ) + USE SIGNAL
+      + ROUTED metal2 ( 98990 6580 ) ( * 6860 )
+      NEW metal3 ( 98990 6580 ) ( 101270 * )
       NEW metal1 ( 98990 6860 ) via1_4
-      NEW metal2 ( 98990 7140 ) via2_5
-      NEW metal1 ( 101270 7140 ) via1_4
-      NEW metal2 ( 101270 7140 ) via2_5 ;
-    - decoder_p0.word3 ( decoder_p0.and_layer0_word3 ZN ) ( sel_buf_w_p0.sel_buf_3 A ) + USE SIGNAL
-      + ROUTED metal3 ( 98990 9940 ) ( 101270 * )
+      NEW metal2 ( 98990 6580 ) via2_5
+      NEW metal1 ( 101270 6580 ) via1_4
+      NEW metal2 ( 101270 6580 ) via2_5 ;
+    - decoder_p0.word3 ( decoder_p0.and_word3 ZN ) ( sel_buf_w_p0.sel_buf_3 A ) + USE SIGNAL
+      + ROUTED metal2 ( 98990 9940 ) ( * 10220 )
+      NEW metal3 ( 98990 10220 ) ( 101270 * )
       NEW metal1 ( 98990 9940 ) via1_4
-      NEW metal2 ( 98990 9940 ) via2_5
-      NEW metal1 ( 101270 9940 ) via1_4
-      NEW metal2 ( 101270 9940 ) via2_5 ;
-    - decoder_p0.word4 ( decoder_p0.and_layer0_word4 ZN ) ( sel_buf_w_p0.sel_buf_4 A ) + USE SIGNAL
-      + ROUTED metal3 ( 98990 12460 ) ( 101270 * )
+      NEW metal2 ( 98990 10220 ) via2_5
+      NEW metal1 ( 101270 10220 ) via1_4
+      NEW metal2 ( 101270 10220 ) via2_5 ;
+    - decoder_p0.word4 ( decoder_p0.and_word4 ZN ) ( sel_buf_w_p0.sel_buf_4 A ) + USE SIGNAL
+      + ROUTED metal2 ( 98990 12180 ) ( * 12460 )
+      NEW metal3 ( 98990 12180 ) ( 101270 * )
       NEW metal1 ( 98990 12460 ) via1_4
-      NEW metal2 ( 98990 12460 ) via2_5
-      NEW metal1 ( 101270 12460 ) via1_4
-      NEW metal2 ( 101270 12460 ) via2_5 ;
-    - decoder_p0.word5 ( decoder_p0.and_layer0_word5 ZN ) ( sel_buf_w_p0.sel_buf_5 A ) + USE SIGNAL
-      + ROUTED metal2 ( 98990 15260 ) ( * 15540 )
-      NEW metal3 ( 98990 15260 ) ( 101270 * )
+      NEW metal2 ( 98990 12180 ) via2_5
+      NEW metal1 ( 101270 12180 ) via1_4
+      NEW metal2 ( 101270 12180 ) via2_5 ;
+    - decoder_p0.word5 ( decoder_p0.and_word5 ZN ) ( sel_buf_w_p0.sel_buf_5 A ) + USE SIGNAL
+      + ROUTED metal3 ( 98990 15540 ) ( 101270 * )
       NEW metal1 ( 98990 15540 ) via1_4
-      NEW metal2 ( 98990 15260 ) via2_5
-      NEW metal1 ( 101270 15260 ) via1_4
-      NEW metal2 ( 101270 15260 ) via2_5 ;
-    - decoder_p0.word6 ( decoder_p0.and_layer0_word6 ZN ) ( sel_buf_w_p0.sel_buf_6 A ) + USE SIGNAL
-      + ROUTED metal2 ( 98990 18060 ) ( * 18620 )
-      NEW metal2 ( 98990 18620 ) ( 101270 * )
+      NEW metal2 ( 98990 15540 ) via2_5
+      NEW metal1 ( 101270 15540 ) via1_4
+      NEW metal2 ( 101270 15540 ) via2_5 ;
+    - decoder_p0.word6 ( decoder_p0.and_word6 ZN ) ( sel_buf_w_p0.sel_buf_6 A ) + USE SIGNAL
+      + ROUTED metal2 ( 98990 18060 ) ( * 18900 )
+      NEW metal2 ( 98990 18900 ) ( 101270 * )
       NEW metal1 ( 98990 18060 ) via1_4
-      NEW metal1 ( 101270 18620 ) via1_4 ;
-    - decoder_p1.layer_in0_word0 ( decoder_p1.and_layer1_word0 ZN ) ( decoder_p1.and_layer0_word0 A2 ) + USE SIGNAL
-      + ROUTED metal2 ( 104690 1260 ) ( * 1540 )
-      NEW metal3 ( 104690 1540 ) ( 106970 * )
-      NEW metal1 ( 104690 1260 ) via1_4
-      NEW metal2 ( 104690 1540 ) via2_5
+      NEW metal1 ( 101270 18900 ) via1_4 ;
+    - decoder_p1.pre_a1_0_0 ( decoder_p1.and_pre_a1_0_0 ZN ) ( decoder_p1.and_word4 A1 ) ( decoder_p1.and_word0 A1 ) + USE SIGNAL
+      + ROUTED metal2 ( 104310 11400 ) ( * 12460 )
+      NEW metal2 ( 103550 1260 ) ( 104310 * )
+      NEW metal2 ( 103550 1260 ) ( * 9380 )
+      NEW metal2 ( 103550 9380 ) ( 103930 * )
+      NEW metal2 ( 103930 9380 ) ( * 11400 )
+      NEW metal2 ( 103930 11400 ) ( 104310 * )
+      NEW metal3 ( 104310 1540 ) ( 106970 * )
+      NEW metal2 ( 104310 1260 ) ( * 1540 )
+      NEW metal1 ( 104310 12460 ) via1_4
+      NEW metal1 ( 104310 1260 ) via1_4
       NEW metal1 ( 106970 1540 ) via1_4
-      NEW metal2 ( 106970 1540 ) via2_5 ;
-    - decoder_p1.layer_in0_word1 ( decoder_p1.and_layer1_word1 ZN ) ( decoder_p1.and_layer0_word1 A2 ) + USE SIGNAL
-      + ROUTED metal2 ( 104690 4060 ) ( * 4340 )
-      NEW metal3 ( 104690 4060 ) ( 106970 * )
-      NEW metal1 ( 104690 4340 ) via1_4
-      NEW metal2 ( 104690 4060 ) via2_5
-      NEW metal1 ( 106970 4060 ) via1_4
-      NEW metal2 ( 106970 4060 ) via2_5 ;
-    - decoder_p1.layer_in0_word2 ( decoder_p1.and_layer1_word2 ZN ) ( decoder_p1.and_layer0_word2 A2 ) + USE SIGNAL
-      + ROUTED metal3 ( 104690 6860 ) ( 106970 * )
-      NEW metal1 ( 104690 6860 ) via1_4
-      NEW metal2 ( 104690 6860 ) via2_5
-      NEW metal1 ( 106970 6860 ) via1_4
-      NEW metal2 ( 106970 6860 ) via2_5 ;
-    - decoder_p1.layer_in0_word3 ( decoder_p1.and_layer1_word3 ZN ) ( decoder_p1.and_layer0_word3 A2 ) + USE SIGNAL
-      + ROUTED metal2 ( 104690 8540 ) ( * 9940 )
-      NEW metal3 ( 104690 8540 ) ( 106970 * )
+      NEW metal2 ( 106970 1540 ) via2_5
+      NEW metal2 ( 104310 1540 ) via2_5 ;
+    - decoder_p1.pre_a1_0_1 ( decoder_p1.and_pre_a1_0_1 ZN ) ( decoder_p1.and_word5 A1 ) ( decoder_p1.and_word1 A1 ) + USE SIGNAL
+      + ROUTED metal3 ( 104310 13020 ) ( 104350 * )
+      NEW metal2 ( 104310 13020 ) ( * 15540 )
+      NEW metal2 ( 104310 4340 ) ( * 6300 )
+      NEW metal3 ( 104310 6300 ) ( 104350 * )
+      NEW metal2 ( 106970 5180 ) ( * 6300 )
+      NEW metal3 ( 104350 6300 ) ( 106970 * )
+      NEW metal4 ( 104350 6300 ) ( * 13020 )
+      NEW metal3 ( 104350 13020 ) via3_2
+      NEW metal2 ( 104310 13020 ) via2_5
+      NEW metal1 ( 104310 15540 ) via1_4
+      NEW metal1 ( 104310 4340 ) via1_4
+      NEW metal2 ( 104310 6300 ) via2_5
+      NEW metal3 ( 104350 6300 ) via3_2
+      NEW metal1 ( 106970 5180 ) via1_7
+      NEW metal2 ( 106970 6300 ) via2_5 ;
+    - decoder_p1.pre_a1_0_2 ( decoder_p1.and_pre_a1_0_2 ZN ) ( decoder_p1.and_word6 A1 ) ( decoder_p1.and_word2 A1 ) + USE SIGNAL
+      + ROUTED metal2 ( 107350 11620 ) ( 107730 * )
+      NEW metal2 ( 107730 11620 ) ( * 16100 )
+      NEW metal3 ( 104310 16100 ) ( 107730 * )
+      NEW metal2 ( 104310 16100 ) ( * 18060 )
+      NEW metal2 ( 107350 11400 ) ( * 11620 )
       NEW metal2 ( 106970 8540 ) ( * 8820 )
-      NEW metal1 ( 104690 9940 ) via1_4
-      NEW metal2 ( 104690 8540 ) via2_5
+      NEW metal3 ( 104310 8540 ) ( 106970 * )
+      NEW metal2 ( 104310 6860 ) ( * 8540 )
+      NEW metal2 ( 106970 11400 ) ( 107350 * )
+      NEW metal2 ( 106970 10780 ) ( * 11400 )
+      NEW metal2 ( 107730 16100 ) via2_5
+      NEW metal2 ( 104310 16100 ) via2_5
+      NEW metal1 ( 104310 18060 ) via1_4
+      NEW metal1 ( 106970 8820 ) via1_7
       NEW metal2 ( 106970 8540 ) via2_5
-      NEW metal1 ( 106970 8820 ) via1_7 ;
-    - decoder_p1.layer_in0_word4 ( decoder_p1.and_layer1_word4 ZN ) ( decoder_p1.and_layer0_word4 A2 ) + USE SIGNAL
-      + ROUTED metal3 ( 104690 12460 ) ( 106970 * )
-      NEW metal1 ( 104690 12460 ) via1_4
-      NEW metal2 ( 104690 12460 ) via2_5
-      NEW metal1 ( 106970 12460 ) via1_4
-      NEW metal2 ( 106970 12460 ) via2_5 ;
-    - decoder_p1.layer_in0_word5 ( decoder_p1.and_layer1_word5 ZN ) ( decoder_p1.and_layer0_word5 A2 ) + USE SIGNAL
-      + ROUTED metal2 ( 104690 15540 ) ( * 15820 )
-      NEW metal3 ( 104690 15820 ) ( 106970 * )
-      NEW metal1 ( 104690 15540 ) via1_4
-      NEW metal2 ( 104690 15820 ) via2_5
-      NEW metal1 ( 106970 15820 ) via1_4
-      NEW metal2 ( 106970 15820 ) via2_5 ;
-    - decoder_p1.layer_in0_word6 ( decoder_p1.and_layer1_word6 ZN ) ( decoder_p1.and_layer0_word6 A2 ) + USE SIGNAL
-      + ROUTED metal2 ( 104690 18060 ) ( * 18620 )
-      NEW metal2 ( 104690 18620 ) ( 106970 * )
-      NEW metal1 ( 104690 18060 ) via1_4
-      NEW metal1 ( 106970 18620 ) via1_4 ;
-    - decoder_p1.word0 ( decoder_p1.and_layer0_word0 ZN ) ( sel_buf_r_p1.sel_buf_0 A ) + USE SIGNAL
-      + ROUTED metal2 ( 103170 1260 ) ( * 1820 )
-      NEW metal3 ( 103170 1820 ) ( 105450 * )
+      NEW metal2 ( 104310 8540 ) via2_5
+      NEW metal1 ( 104310 6860 ) via1_4
+      NEW metal1 ( 106970 10780 ) via1_7 ;
+    - decoder_p1.pre_a1_0_3 ( decoder_p1.and_pre_a1_0_3 ZN ) ( decoder_p1.and_word3 A1 ) + USE SIGNAL
+      + ROUTED metal3 ( 104690 11900 ) ( 104910 * )
+      NEW metal3 ( 104910 11900 ) ( * 12180 )
+      NEW metal3 ( 104910 12180 ) ( 105450 * )
+      NEW metal2 ( 105450 12180 ) ( * 13580 )
+      NEW metal3 ( 105450 13580 ) ( 106970 * )
+      NEW metal2 ( 106970 13580 ) ( * 14420 )
+      NEW metal2 ( 104310 11060 ) ( 104690 * )
+      NEW metal2 ( 104310 9940 ) ( * 11060 )
+      NEW metal2 ( 104690 11060 ) ( * 11900 )
+      NEW metal2 ( 104690 11900 ) via2_5
+      NEW metal2 ( 105450 12180 ) via2_5
+      NEW metal2 ( 105450 13580 ) via2_5
+      NEW metal2 ( 106970 13580 ) via2_5
+      NEW metal1 ( 106970 14420 ) via1_7
+      NEW metal1 ( 104310 9940 ) via1_4 ;
+    - decoder_p1.word0 ( decoder_p1.and_word0 ZN ) ( sel_buf_r_p1.sel_buf_0 A ) + USE SIGNAL
+      + ROUTED metal2 ( 103170 980 ) ( * 1260 )
+      NEW metal3 ( 103170 980 ) ( 105450 * )
       NEW metal1 ( 103170 1260 ) via1_4
-      NEW metal2 ( 103170 1820 ) via2_5
-      NEW metal1 ( 105450 1820 ) via1_4
-      NEW metal2 ( 105450 1820 ) via2_5 ;
-    - decoder_p1.word1 ( decoder_p1.and_layer0_word1 ZN ) ( sel_buf_r_p1.sel_buf_1 A ) + USE SIGNAL
-      + ROUTED metal2 ( 103170 3780 ) ( * 4340 )
-      NEW metal3 ( 103170 3780 ) ( 105450 * )
+      NEW metal2 ( 103170 980 ) via2_5
+      NEW metal1 ( 105450 980 ) via1_4
+      NEW metal2 ( 105450 980 ) via2_5 ;
+    - decoder_p1.word1 ( decoder_p1.and_word1 ZN ) ( sel_buf_r_p1.sel_buf_1 A ) + USE SIGNAL
+      + ROUTED metal2 ( 103170 3220 ) ( * 4340 )
+      NEW metal3 ( 103170 3220 ) ( 105450 * )
       NEW metal1 ( 103170 4340 ) via1_4
-      NEW metal2 ( 103170 3780 ) via2_5
-      NEW metal1 ( 105450 3780 ) via1_4
-      NEW metal2 ( 105450 3780 ) via2_5 ;
-    - decoder_p1.word2 ( decoder_p1.and_layer0_word2 ZN ) ( sel_buf_r_p1.sel_buf_2 A ) + USE SIGNAL
-      + ROUTED metal2 ( 103170 6860 ) ( * 7140 )
-      NEW metal3 ( 103170 7140 ) ( 105450 * )
+      NEW metal2 ( 103170 3220 ) via2_5
+      NEW metal1 ( 105450 3220 ) via1_7
+      NEW metal2 ( 105450 3220 ) via2_5 ;
+    - decoder_p1.word2 ( decoder_p1.and_word2 ZN ) ( sel_buf_r_p1.sel_buf_2 A ) + USE SIGNAL
+      + ROUTED metal2 ( 103170 6580 ) ( * 6860 )
+      NEW metal3 ( 103170 6580 ) ( 105450 * )
       NEW metal1 ( 103170 6860 ) via1_4
-      NEW metal2 ( 103170 7140 ) via2_5
-      NEW metal1 ( 105450 7140 ) via1_4
-      NEW metal2 ( 105450 7140 ) via2_5 ;
-    - decoder_p1.word3 ( decoder_p1.and_layer0_word3 ZN ) ( sel_buf_r_p1.sel_buf_3 A ) + USE SIGNAL
+      NEW metal2 ( 103170 6580 ) via2_5
+      NEW metal1 ( 105450 6580 ) via1_4
+      NEW metal2 ( 105450 6580 ) via2_5 ;
+    - decoder_p1.word3 ( decoder_p1.and_word3 ZN ) ( sel_buf_r_p1.sel_buf_3 A ) + USE SIGNAL
       + ROUTED metal2 ( 103170 9940 ) ( * 10220 )
       NEW metal3 ( 103170 10220 ) ( 105450 * )
       NEW metal1 ( 103170 9940 ) via1_4
       NEW metal2 ( 103170 10220 ) via2_5
       NEW metal1 ( 105450 10220 ) via1_4
       NEW metal2 ( 105450 10220 ) via2_5 ;
-    - decoder_p1.word4 ( decoder_p1.and_layer0_word4 ZN ) ( sel_buf_r_p1.sel_buf_4 A ) + USE SIGNAL
-      + ROUTED metal2 ( 103170 11900 ) ( * 12460 )
-      NEW metal3 ( 103170 11900 ) ( 105450 * )
+    - decoder_p1.word4 ( decoder_p1.and_word4 ZN ) ( sel_buf_r_p1.sel_buf_4 A ) + USE SIGNAL
+      + ROUTED metal2 ( 103170 11620 ) ( * 12460 )
+      NEW metal3 ( 103170 11620 ) ( 105450 * )
       NEW metal1 ( 103170 12460 ) via1_4
-      NEW metal2 ( 103170 11900 ) via2_5
-      NEW metal1 ( 105450 11900 ) via1_4
-      NEW metal2 ( 105450 11900 ) via2_5 ;
-    - decoder_p1.word5 ( decoder_p1.and_layer0_word5 ZN ) ( sel_buf_r_p1.sel_buf_5 A ) + USE SIGNAL
-      + ROUTED metal2 ( 103170 15260 ) ( * 15540 )
-      NEW metal3 ( 103170 15260 ) ( 105450 * )
+      NEW metal2 ( 103170 11620 ) via2_5
+      NEW metal1 ( 105450 11620 ) via1_7
+      NEW metal2 ( 105450 11620 ) via2_5 ;
+    - decoder_p1.word5 ( decoder_p1.and_word5 ZN ) ( sel_buf_r_p1.sel_buf_5 A ) + USE SIGNAL
+      + ROUTED metal3 ( 103170 15540 ) ( 105450 * )
       NEW metal1 ( 103170 15540 ) via1_4
-      NEW metal2 ( 103170 15260 ) via2_5
-      NEW metal1 ( 105450 15260 ) via1_4
-      NEW metal2 ( 105450 15260 ) via2_5 ;
-    - decoder_p1.word6 ( decoder_p1.and_layer0_word6 ZN ) ( sel_buf_r_p1.sel_buf_6 A ) + USE SIGNAL
-      + ROUTED metal2 ( 103170 18060 ) ( * 19180 )
-      NEW metal2 ( 103170 19180 ) ( 105450 * )
+      NEW metal2 ( 103170 15540 ) via2_5
+      NEW metal1 ( 105450 15540 ) via1_4
+      NEW metal2 ( 105450 15540 ) via2_5 ;
+    - decoder_p1.word6 ( decoder_p1.and_word6 ZN ) ( sel_buf_r_p1.sel_buf_6 A ) + USE SIGNAL
+      + ROUTED metal2 ( 103170 18060 ) ( * 18620 )
+      NEW metal2 ( 103170 18620 ) ( 105450 * )
       NEW metal1 ( 103170 18060 ) via1_4
-      NEW metal1 ( 105450 19180 ) via1_7 ;
-    - decoder_p2.layer_in0_word0 ( decoder_p2.and_layer1_word0 ZN ) ( decoder_p2.and_layer0_word0 A2 ) + USE SIGNAL
-      + ROUTED metal2 ( 109250 700 ) ( * 1260 )
-      NEW metal3 ( 109250 700 ) ( 111530 * )
-      NEW metal1 ( 109250 1260 ) via1_4
-      NEW metal2 ( 109250 700 ) via2_5
-      NEW metal1 ( 111530 700 ) via1_4
-      NEW metal2 ( 111530 700 ) via2_5 ;
-    - decoder_p2.layer_in0_word1 ( decoder_p2.and_layer1_word1 ZN ) ( decoder_p2.and_layer0_word1 A2 ) + USE SIGNAL
-      + ROUTED metal2 ( 109250 4060 ) ( * 4340 )
-      NEW metal3 ( 109250 4060 ) ( 111530 * )
-      NEW metal1 ( 109250 4340 ) via1_4
-      NEW metal2 ( 109250 4060 ) via2_5
-      NEW metal1 ( 111530 4060 ) via1_4
-      NEW metal2 ( 111530 4060 ) via2_5 ;
-    - decoder_p2.layer_in0_word2 ( decoder_p2.and_layer1_word2 ZN ) ( decoder_p2.and_layer0_word2 A2 ) + USE SIGNAL
-      + ROUTED metal2 ( 109250 6860 ) ( * 7140 )
-      NEW metal3 ( 109250 7140 ) ( 111530 * )
-      NEW metal1 ( 109250 6860 ) via1_4
-      NEW metal2 ( 109250 7140 ) via2_5
-      NEW metal1 ( 111530 7140 ) via1_4
-      NEW metal2 ( 111530 7140 ) via2_5 ;
-    - decoder_p2.layer_in0_word3 ( decoder_p2.and_layer1_word3 ZN ) ( decoder_p2.and_layer0_word3 A2 ) + USE SIGNAL
-      + ROUTED metal2 ( 109250 9940 ) ( * 11060 )
-      NEW metal3 ( 109250 11060 ) ( 111530 * )
-      NEW metal2 ( 111530 10780 ) ( * 11060 )
-      NEW metal1 ( 109250 9940 ) via1_4
-      NEW metal2 ( 109250 11060 ) via2_5
-      NEW metal2 ( 111530 11060 ) via2_5
-      NEW metal1 ( 111530 10780 ) via1_7 ;
-    - decoder_p2.layer_in0_word4 ( decoder_p2.and_layer1_word4 ZN ) ( decoder_p2.and_layer0_word4 A2 ) + USE SIGNAL
-      + ROUTED metal2 ( 109250 12460 ) ( * 13300 )
-      NEW metal3 ( 109250 13300 ) ( 111530 * )
-      NEW metal1 ( 109250 12460 ) via1_4
-      NEW metal2 ( 109250 13300 ) via2_5
-      NEW metal1 ( 111530 13300 ) via1_4
-      NEW metal2 ( 111530 13300 ) via2_5 ;
-    - decoder_p2.layer_in0_word5 ( decoder_p2.and_layer1_word5 ZN ) ( decoder_p2.and_layer0_word5 A2 ) + USE SIGNAL
-      + ROUTED metal2 ( 109250 15540 ) ( * 16100 )
-      NEW metal3 ( 109250 16100 ) ( 111530 * )
-      NEW metal1 ( 109250 15540 ) via1_4
-      NEW metal2 ( 109250 16100 ) via2_5
-      NEW metal1 ( 111530 16100 ) via1_4
-      NEW metal2 ( 111530 16100 ) via2_5 ;
-    - decoder_p2.layer_in0_word6 ( decoder_p2.and_layer1_word6 ZN ) ( decoder_p2.and_layer0_word6 A2 ) + USE SIGNAL
-      + ROUTED metal2 ( 109250 18060 ) ( * 18620 )
-      NEW metal2 ( 109250 18620 ) ( 111530 * )
-      NEW metal1 ( 109250 18060 ) via1_4
-      NEW metal1 ( 111530 18620 ) via1_4 ;
-    - decoder_p2.word0 ( decoder_p2.and_layer0_word0 ZN ) ( sel_buf_r_p2.sel_buf_0 A ) + USE SIGNAL
-      + ROUTED metal2 ( 107350 1260 ) ( * 1540 )
-      NEW metal2 ( 107350 1540 ) ( 107730 * )
-      NEW metal3 ( 107730 1540 ) ( 110010 * )
+      NEW metal1 ( 105450 18620 ) via1_4 ;
+    - decoder_p2.pre_a1_0_0 ( decoder_p2.and_pre_a1_0_0 ZN ) ( decoder_p2.and_word4 A1 ) ( decoder_p2.and_word0 A1 ) + USE SIGNAL
+      + ROUTED metal3 ( 108830 13020 ) ( 108870 * )
+      NEW metal2 ( 108870 12460 ) ( * 13020 )
+      NEW metal2 ( 108870 700 ) ( * 1260 )
+      NEW metal2 ( 108870 700 ) ( 109630 * )
+      NEW metal2 ( 109630 700 ) ( * 9660 )
+      NEW metal3 ( 108830 9660 ) ( 109630 * )
+      NEW metal2 ( 109630 700 ) ( 111530 * )
+      NEW metal4 ( 108830 9660 ) ( * 13020 )
+      NEW metal3 ( 108830 13020 ) via3_2
+      NEW metal2 ( 108870 13020 ) via2_5
+      NEW metal1 ( 108870 12460 ) via1_4
+      NEW metal1 ( 108870 1260 ) via1_4
+      NEW metal2 ( 109630 9660 ) via2_5
+      NEW metal3 ( 108830 9660 ) via3_2
+      NEW metal1 ( 111530 700 ) via1_4 ;
+    - decoder_p2.pre_a1_0_1 ( decoder_p2.and_pre_a1_0_1 ZN ) ( decoder_p2.and_word5 A1 ) ( decoder_p2.and_word1 A1 ) + USE SIGNAL
+      + ROUTED metal3 ( 108870 15540 ) ( 109630 * )
+      NEW metal2 ( 108870 4340 ) ( * 6300 )
+      NEW metal3 ( 107730 6300 ) ( 108870 * )
+      NEW metal2 ( 107730 6300 ) ( * 10500 )
+      NEW metal3 ( 107730 10500 ) ( 108870 * )
+      NEW metal2 ( 108870 10500 ) ( * 11340 )
+      NEW metal2 ( 108870 11340 ) ( 109630 * )
+      NEW metal2 ( 111530 5180 ) ( * 5460 )
+      NEW metal3 ( 108870 5460 ) ( 111530 * )
+      NEW metal2 ( 109630 11340 ) ( * 15540 )
+      NEW metal2 ( 109630 15540 ) via2_5
+      NEW metal1 ( 108870 15540 ) via1_4
+      NEW metal2 ( 108870 15540 ) via2_5
+      NEW metal1 ( 108870 4340 ) via1_4
+      NEW metal2 ( 108870 6300 ) via2_5
+      NEW metal2 ( 107730 6300 ) via2_5
+      NEW metal2 ( 107730 10500 ) via2_5
+      NEW metal2 ( 108870 10500 ) via2_5
+      NEW metal1 ( 111530 5180 ) via1_7
+      NEW metal2 ( 111530 5460 ) via2_5
+      NEW metal2 ( 108870 5460 ) via2_5 ;
+    - decoder_p2.pre_a1_0_2 ( decoder_p2.and_pre_a1_0_2 ZN ) ( decoder_p2.and_word6 A1 ) ( decoder_p2.and_word2 A1 ) + USE SIGNAL
+      + ROUTED metal3 ( 108490 12180 ) ( 110010 * )
+      NEW metal2 ( 108490 12180 ) ( * 18060 )
+      NEW metal2 ( 108490 18060 ) ( 108870 * )
+      NEW metal2 ( 111530 8540 ) ( * 8820 )
+      NEW metal3 ( 108870 8540 ) ( 111530 * )
+      NEW metal2 ( 108870 6860 ) ( * 8540 )
+      NEW metal3 ( 109950 11060 ) ( 110010 * )
+      NEW metal4 ( 109950 8540 ) ( * 11060 )
+      NEW metal2 ( 110010 11060 ) ( * 12180 )
+      NEW metal2 ( 110010 12180 ) via2_5
+      NEW metal2 ( 108490 12180 ) via2_5
+      NEW metal1 ( 108870 18060 ) via1_4
+      NEW metal1 ( 111530 8820 ) via1_7
+      NEW metal2 ( 111530 8540 ) via2_5
+      NEW metal2 ( 108870 8540 ) via2_5
+      NEW metal1 ( 108870 6860 ) via1_4
+      NEW metal2 ( 110010 11060 ) via2_5
+      NEW metal3 ( 109950 11060 ) via3_2
+      NEW metal3 ( 109950 8540 ) via3_2 ;
+    - decoder_p2.pre_a1_0_3 ( decoder_p2.and_pre_a1_0_3 ZN ) ( decoder_p2.and_word3 A1 ) + USE SIGNAL
+      + ROUTED metal3 ( 109390 11900 ) ( 110510 * )
+      NEW metal3 ( 110510 11900 ) ( * 13020 )
+      NEW metal3 ( 110510 13020 ) ( 111530 * )
+      NEW metal2 ( 111530 13020 ) ( * 14420 )
+      NEW metal4 ( 109390 9940 ) ( * 11340 )
+      NEW metal3 ( 108870 9940 ) ( 109390 * )
+      NEW metal3 ( 109390 11340 ) ( * 11900 )
+      NEW metal2 ( 111530 13020 ) via2_5
+      NEW metal1 ( 111530 14420 ) via1_7
+      NEW metal3 ( 109390 11340 ) via3_2
+      NEW metal3 ( 109390 9940 ) via3_2
+      NEW metal1 ( 108870 9940 ) via1_4
+      NEW metal2 ( 108870 9940 ) via2_5 ;
+    - decoder_p2.word0 ( decoder_p2.and_word0 ZN ) ( sel_buf_r_p2.sel_buf_0 A ) + USE SIGNAL
+      + ROUTED metal2 ( 107350 1260 ) ( * 2380 )
+      NEW metal3 ( 107350 2380 ) ( 110010 * )
       NEW metal1 ( 107350 1260 ) via1_4
-      NEW metal2 ( 107730 1540 ) via2_5
-      NEW metal1 ( 110010 1540 ) via1_4
-      NEW metal2 ( 110010 1540 ) via2_5 ;
-    - decoder_p2.word1 ( decoder_p2.and_layer0_word1 ZN ) ( sel_buf_r_p2.sel_buf_1 A ) + USE SIGNAL
-      + ROUTED metal2 ( 107350 4340 ) ( * 4620 )
-      NEW metal3 ( 107350 4620 ) ( 110010 * )
+      NEW metal2 ( 107350 2380 ) via2_5
+      NEW metal1 ( 110010 2380 ) via1_7
+      NEW metal2 ( 110010 2380 ) via2_5 ;
+    - decoder_p2.word1 ( decoder_p2.and_word1 ZN ) ( sel_buf_r_p2.sel_buf_1 A ) + USE SIGNAL
+      + ROUTED metal2 ( 107350 4340 ) ( * 4900 )
+      NEW metal3 ( 107350 4900 ) ( 110010 * )
       NEW metal1 ( 107350 4340 ) via1_4
-      NEW metal2 ( 107350 4620 ) via2_5
-      NEW metal1 ( 110010 4620 ) via1_4
-      NEW metal2 ( 110010 4620 ) via2_5 ;
-    - decoder_p2.word2 ( decoder_p2.and_layer0_word2 ZN ) ( sel_buf_r_p2.sel_buf_2 A ) + USE SIGNAL
-      + ROUTED metal2 ( 107350 6860 ) ( * 7980 )
-      NEW metal3 ( 107350 7980 ) ( 110010 * )
+      NEW metal2 ( 107350 4900 ) via2_5
+      NEW metal1 ( 110010 4900 ) via1_4
+      NEW metal2 ( 110010 4900 ) via2_5 ;
+    - decoder_p2.word2 ( decoder_p2.and_word2 ZN ) ( sel_buf_r_p2.sel_buf_2 A ) + USE SIGNAL
+      + ROUTED metal2 ( 107350 6860 ) ( * 7140 )
+      NEW metal3 ( 107350 7140 ) ( 110010 * )
       NEW metal1 ( 107350 6860 ) via1_4
-      NEW metal2 ( 107350 7980 ) via2_5
-      NEW metal1 ( 110010 7980 ) via1_7
-      NEW metal2 ( 110010 7980 ) via2_5 ;
-    - decoder_p2.word3 ( decoder_p2.and_layer0_word3 ZN ) ( sel_buf_r_p2.sel_buf_3 A ) + USE SIGNAL
-      + ROUTED metal2 ( 107350 9100 ) ( * 9940 )
-      NEW metal3 ( 107350 9100 ) ( 107710 * )
-      NEW metal3 ( 107710 8540 ) ( * 9100 )
-      NEW metal3 ( 107710 8540 ) ( 110010 * )
-      NEW metal2 ( 110010 8540 ) ( * 8820 )
+      NEW metal2 ( 107350 7140 ) via2_5
+      NEW metal1 ( 110010 7140 ) via1_4
+      NEW metal2 ( 110010 7140 ) via2_5 ;
+    - decoder_p2.word3 ( decoder_p2.and_word3 ZN ) ( sel_buf_r_p2.sel_buf_3 A ) + USE SIGNAL
+      + ROUTED metal2 ( 107350 8260 ) ( * 9940 )
+      NEW metal3 ( 107350 8260 ) ( 110010 * )
+      NEW metal2 ( 110010 8260 ) ( * 8820 )
       NEW metal1 ( 107350 9940 ) via1_4
-      NEW metal2 ( 107350 9100 ) via2_5
-      NEW metal2 ( 110010 8540 ) via2_5
+      NEW metal2 ( 107350 8260 ) via2_5
+      NEW metal2 ( 110010 8260 ) via2_5
       NEW metal1 ( 110010 8820 ) via1_7 ;
-    - decoder_p2.word4 ( decoder_p2.and_layer0_word4 ZN ) ( sel_buf_r_p2.sel_buf_4 A ) + USE SIGNAL
-      + ROUTED metal2 ( 107350 12460 ) ( * 13580 )
-      NEW metal3 ( 107350 13580 ) ( 110010 * )
+    - decoder_p2.word4 ( decoder_p2.and_word4 ZN ) ( sel_buf_r_p2.sel_buf_4 A ) + USE SIGNAL
+      + ROUTED metal2 ( 107350 12460 ) ( * 12740 )
+      NEW metal3 ( 107350 12740 ) ( 110010 * )
       NEW metal1 ( 107350 12460 ) via1_4
-      NEW metal2 ( 107350 13580 ) via2_5
-      NEW metal1 ( 110010 13580 ) via1_7
-      NEW metal2 ( 110010 13580 ) via2_5 ;
-    - decoder_p2.word5 ( decoder_p2.and_layer0_word5 ZN ) ( sel_buf_r_p2.sel_buf_5 A ) + USE SIGNAL
-      + ROUTED metal3 ( 107350 15540 ) ( 110010 * )
+      NEW metal2 ( 107350 12740 ) via2_5
+      NEW metal1 ( 110010 12740 ) via1_4
+      NEW metal2 ( 110010 12740 ) via2_5 ;
+    - decoder_p2.word5 ( decoder_p2.and_word5 ZN ) ( sel_buf_r_p2.sel_buf_5 A ) + USE SIGNAL
+      + ROUTED metal2 ( 107350 15540 ) ( * 15820 )
+      NEW metal3 ( 107350 15820 ) ( 110010 * )
       NEW metal1 ( 107350 15540 ) via1_4
-      NEW metal2 ( 107350 15540 ) via2_5
-      NEW metal1 ( 110010 15540 ) via1_4
-      NEW metal2 ( 110010 15540 ) via2_5 ;
-    - decoder_p2.word6 ( decoder_p2.and_layer0_word6 ZN ) ( sel_buf_r_p2.sel_buf_6 A ) + USE SIGNAL
-      + ROUTED metal2 ( 107350 18060 ) ( * 19180 )
-      NEW metal2 ( 107350 19180 ) ( 110010 * )
+      NEW metal2 ( 107350 15820 ) via2_5
+      NEW metal1 ( 110010 15820 ) via1_4
+      NEW metal2 ( 110010 15820 ) via2_5 ;
+    - decoder_p2.word6 ( decoder_p2.and_word6 ZN ) ( sel_buf_r_p2.sel_buf_6 A ) + USE SIGNAL
+      + ROUTED metal2 ( 107350 18060 ) ( * 18620 )
+      NEW metal2 ( 107350 18620 ) ( 110010 * )
       NEW metal1 ( 107350 18060 ) via1_4
-      NEW metal1 ( 110010 19180 ) via1_7 ;
+      NEW metal1 ( 110010 18620 ) via1_4 ;
     - r_sel_p1.select_r0 ( sel_buf_r_p1.sel_buf_0 Z ) ( storage_0_0_0.select_inv_0 A ) + USE SIGNAL
-      + ROUTED metal2 ( 97470 700 ) ( * 1260 )
-      NEW metal3 ( 97470 700 ) ( 103930 * )
+      + ROUTED metal2 ( 97470 1260 ) ( * 1820 )
+      NEW metal3 ( 97470 1820 ) ( 103930 * )
       NEW metal1 ( 97470 1260 ) via1_4
-      NEW metal2 ( 97470 700 ) via2_5
-      NEW metal1 ( 103930 700 ) via1_4
-      NEW metal2 ( 103930 700 ) via2_5 ;
+      NEW metal2 ( 97470 1820 ) via2_5
+      NEW metal1 ( 103930 1820 ) via1_4
+      NEW metal2 ( 103930 1820 ) via2_5 ;
     - r_sel_p1.select_r1 ( sel_buf_r_p1.sel_buf_1 Z ) ( storage_1_0_0.select_inv_0 A ) + USE SIGNAL
-      + ROUTED metal2 ( 97470 3220 ) ( * 4340 )
-      NEW metal3 ( 97470 3220 ) ( 103930 * )
+      + ROUTED metal2 ( 97470 4060 ) ( * 4340 )
+      NEW metal3 ( 97470 4060 ) ( 103930 * )
       NEW metal1 ( 97470 4340 ) via1_4
-      NEW metal2 ( 97470 3220 ) via2_5
-      NEW metal1 ( 103930 3220 ) via1_7
-      NEW metal2 ( 103930 3220 ) via2_5 ;
+      NEW metal2 ( 97470 4060 ) via2_5
+      NEW metal1 ( 103930 4060 ) via1_4
+      NEW metal2 ( 103930 4060 ) via2_5 ;
     - r_sel_p1.select_r2 ( sel_buf_r_p1.sel_buf_2 Z ) ( storage_2_0_0.select_inv_0 A ) + USE SIGNAL
       + ROUTED metal2 ( 97470 6860 ) ( * 7420 )
       NEW metal3 ( 97470 7420 ) ( 103930 * )
@@ -2002,49 +1931,49 @@ NETS 188 ;
       NEW metal2 ( 103930 7420 ) via2_5 ;
     - r_sel_p1.select_r3 ( sel_buf_r_p1.sel_buf_3 Z ) ( storage_3_0_0.select_inv_0 A ) + USE SIGNAL
       + ROUTED metal2 ( 97470 8820 ) ( * 9940 )
-      NEW metal3 ( 97470 8820 ) ( 103930 * )
+      NEW metal3 ( 97470 8820 ) ( 98610 * )
+      NEW metal2 ( 98610 8820 ) ( * 9380 )
+      NEW metal3 ( 98610 9380 ) ( 103930 * )
+      NEW metal3 ( 103930 8820 ) ( * 9380 )
       NEW metal1 ( 97470 9940 ) via1_4
       NEW metal2 ( 97470 8820 ) via2_5
+      NEW metal2 ( 98610 8820 ) via2_5
+      NEW metal2 ( 98610 9380 ) via2_5
       NEW metal1 ( 103930 8820 ) via1_7
       NEW metal2 ( 103930 8820 ) via2_5 ;
     - r_sel_p1.select_r4 ( sel_buf_r_p1.sel_buf_4 Z ) ( storage_4_0_0.select_inv_0 A ) + USE SIGNAL
-      + ROUTED metal2 ( 97470 12460 ) ( * 13580 )
-      NEW metal3 ( 97470 13580 ) ( 99870 * )
-      NEW metal3 ( 99870 13580 ) ( * 13860 )
-      NEW metal3 ( 99870 13860 ) ( 103930 * )
-      NEW metal2 ( 103930 13580 ) ( * 13860 )
+      + ROUTED metal3 ( 97470 12460 ) ( 103930 * )
       NEW metal1 ( 97470 12460 ) via1_4
-      NEW metal2 ( 97470 13580 ) via2_5
-      NEW metal2 ( 103930 13860 ) via2_5
-      NEW metal1 ( 103930 13580 ) via1_7 ;
+      NEW metal2 ( 97470 12460 ) via2_5
+      NEW metal1 ( 103930 12460 ) via1_4
+      NEW metal2 ( 103930 12460 ) via2_5 ;
     - r_sel_p1.select_r5 ( sel_buf_r_p1.sel_buf_5 Z ) ( storage_5_0_0.select_inv_0 A ) + USE SIGNAL
-      + ROUTED metal2 ( 97470 14420 ) ( * 15540 )
-      NEW metal3 ( 97470 14420 ) ( 103930 * )
+      + ROUTED metal2 ( 97470 15540 ) ( * 15820 )
+      NEW metal3 ( 97470 15820 ) ( 103930 * )
       NEW metal1 ( 97470 15540 ) via1_4
-      NEW metal2 ( 97470 14420 ) via2_5
-      NEW metal1 ( 103930 14420 ) via1_7
-      NEW metal2 ( 103930 14420 ) via2_5 ;
+      NEW metal2 ( 97470 15820 ) via2_5
+      NEW metal1 ( 103930 15820 ) via1_4
+      NEW metal2 ( 103930 15820 ) via2_5 ;
     - r_sel_p1.select_r6 ( sel_buf_r_p1.sel_buf_6 Z ) ( storage_6_0_0.select_inv_0 A ) + USE SIGNAL
-      + ROUTED metal2 ( 97470 18060 ) ( * 18340 )
-      NEW metal3 ( 97470 18340 ) ( 103930 * )
+      + ROUTED metal3 ( 97470 18060 ) ( 103930 * )
       NEW metal1 ( 97470 18060 ) via1_4
-      NEW metal2 ( 97470 18340 ) via2_5
-      NEW metal1 ( 103930 18340 ) via1_4
-      NEW metal2 ( 103930 18340 ) via2_5 ;
+      NEW metal2 ( 97470 18060 ) via2_5
+      NEW metal1 ( 103930 18060 ) via1_4
+      NEW metal2 ( 103930 18060 ) via2_5 ;
     - r_sel_p2.select_r0 ( sel_buf_r_p2.sel_buf_0 Z ) ( storage_0_0_0.select_inv_1 A ) + USE SIGNAL
-      + ROUTED metal2 ( 98230 1260 ) ( * 2100 )
-      NEW metal3 ( 98230 2100 ) ( 108110 * )
+      + ROUTED metal2 ( 98230 700 ) ( * 1260 )
+      NEW metal3 ( 98230 700 ) ( 108110 * )
       NEW metal1 ( 98230 1260 ) via1_4
-      NEW metal2 ( 98230 2100 ) via2_5
-      NEW metal1 ( 108110 2100 ) via1_4
-      NEW metal2 ( 108110 2100 ) via2_5 ;
+      NEW metal2 ( 98230 700 ) via2_5
+      NEW metal1 ( 108110 700 ) via1_4
+      NEW metal2 ( 108110 700 ) via2_5 ;
     - r_sel_p2.select_r1 ( sel_buf_r_p2.sel_buf_1 Z ) ( storage_1_0_0.select_inv_1 A ) + USE SIGNAL
-      + ROUTED metal2 ( 98230 3500 ) ( * 4340 )
-      NEW metal3 ( 98230 3500 ) ( 108110 * )
+      + ROUTED metal2 ( 98230 3780 ) ( * 4340 )
+      NEW metal3 ( 98230 3780 ) ( 108110 * )
       NEW metal1 ( 98230 4340 ) via1_4
-      NEW metal2 ( 98230 3500 ) via2_5
-      NEW metal1 ( 108110 3500 ) via1_4
-      NEW metal2 ( 108110 3500 ) via2_5 ;
+      NEW metal2 ( 98230 3780 ) via2_5
+      NEW metal1 ( 108110 3780 ) via1_4
+      NEW metal2 ( 108110 3780 ) via2_5 ;
     - r_sel_p2.select_r2 ( sel_buf_r_p2.sel_buf_2 Z ) ( storage_2_0_0.select_inv_1 A ) + USE SIGNAL
       + ROUTED metal2 ( 98230 6860 ) ( * 7700 )
       NEW metal3 ( 98230 7700 ) ( 108110 * )
@@ -2053,30 +1982,26 @@ NETS 188 ;
       NEW metal1 ( 108110 7700 ) via1_4
       NEW metal2 ( 108110 7700 ) via2_5 ;
     - r_sel_p2.select_r3 ( sel_buf_r_p2.sel_buf_3 Z ) ( storage_3_0_0.select_inv_1 A ) + USE SIGNAL
-      + ROUTED metal2 ( 98230 9940 ) ( * 10500 )
-      NEW metal3 ( 98230 10500 ) ( 108110 * )
+      + ROUTED metal2 ( 98230 9660 ) ( * 9940 )
+      NEW metal3 ( 98230 9660 ) ( 108110 * )
       NEW metal1 ( 98230 9940 ) via1_4
-      NEW metal2 ( 98230 10500 ) via2_5
-      NEW metal1 ( 108110 10500 ) via1_4
-      NEW metal2 ( 108110 10500 ) via2_5 ;
+      NEW metal2 ( 98230 9660 ) via2_5
+      NEW metal1 ( 108110 9660 ) via1_4
+      NEW metal2 ( 108110 9660 ) via2_5 ;
     - r_sel_p2.select_r4 ( sel_buf_r_p2.sel_buf_4 Z ) ( storage_4_0_0.select_inv_1 A ) + USE SIGNAL
-      + ROUTED metal2 ( 98230 11620 ) ( * 12460 )
-      NEW metal3 ( 98230 11620 ) ( 100430 * )
-      NEW metal3 ( 100430 11620 ) ( * 11900 )
-      NEW metal3 ( 100430 11900 ) ( 102670 * )
-      NEW metal3 ( 102670 11620 ) ( * 11900 )
-      NEW metal3 ( 102670 11620 ) ( 108110 * )
+      + ROUTED metal2 ( 98230 12460 ) ( * 13300 )
+      NEW metal3 ( 98230 13300 ) ( 108110 * )
       NEW metal1 ( 98230 12460 ) via1_4
-      NEW metal2 ( 98230 11620 ) via2_5
-      NEW metal1 ( 108110 11620 ) via1_7
-      NEW metal2 ( 108110 11620 ) via2_5 ;
+      NEW metal2 ( 98230 13300 ) via2_5
+      NEW metal1 ( 108110 13300 ) via1_4
+      NEW metal2 ( 108110 13300 ) via2_5 ;
     - r_sel_p2.select_r5 ( sel_buf_r_p2.sel_buf_5 Z ) ( storage_5_0_0.select_inv_1 A ) + USE SIGNAL
-      + ROUTED metal2 ( 98230 15540 ) ( * 16100 )
-      NEW metal3 ( 98230 16100 ) ( 108110 * )
+      + ROUTED metal2 ( 98230 15260 ) ( * 15540 )
+      NEW metal3 ( 98230 15260 ) ( 108110 * )
       NEW metal1 ( 98230 15540 ) via1_4
-      NEW metal2 ( 98230 16100 ) via2_5
-      NEW metal1 ( 108110 16100 ) via1_4
-      NEW metal2 ( 108110 16100 ) via2_5 ;
+      NEW metal2 ( 98230 15260 ) via2_5
+      NEW metal1 ( 108110 15260 ) via1_4
+      NEW metal2 ( 108110 15260 ) via2_5 ;
     - r_sel_p2.select_r6 ( sel_buf_r_p2.sel_buf_6 Z ) ( storage_6_0_0.select_inv_1 A ) + USE SIGNAL
       + ROUTED metal2 ( 98230 17780 ) ( * 18060 )
       NEW metal3 ( 98230 17780 ) ( 108110 * )
@@ -2152,7 +2077,6 @@ NETS 188 ;
       ( storage_0_0_0.bit0.bit CK ) + USE SIGNAL
       + ROUTED metal2 ( 3610 980 ) ( * 1260 )
       NEW metal2 ( 81130 980 ) ( * 1260 )
-      NEW metal3 ( 81130 980 ) ( 95570 * )
       NEW metal2 ( 55290 980 ) ( * 1260 )
       NEW metal2 ( 68210 980 ) ( * 1260 )
       NEW metal3 ( 55290 980 ) ( 68210 * )
@@ -2164,12 +2088,11 @@ NETS 188 ;
       NEW metal3 ( 16530 980 ) ( 29450 * )
       NEW metal3 ( 3610 980 ) ( 16530 * )
       NEW metal3 ( 42370 980 ) ( 55290 * )
+      NEW metal3 ( 81130 980 ) ( 95570 * )
       NEW metal1 ( 3610 1260 ) via1_4
       NEW metal2 ( 3610 980 ) via2_5
       NEW metal1 ( 81130 1260 ) via1_4
       NEW metal2 ( 81130 980 ) via2_5
-      NEW metal1 ( 95570 980 ) via1_4
-      NEW metal2 ( 95570 980 ) via2_5
       NEW metal1 ( 55290 1260 ) via1_4
       NEW metal2 ( 55290 980 ) via2_5
       NEW metal1 ( 68210 1260 ) via1_4
@@ -2179,22 +2102,22 @@ NETS 188 ;
       NEW metal1 ( 29450 1260 ) via1_4
       NEW metal2 ( 29450 980 ) via2_5
       NEW metal1 ( 16530 1260 ) via1_4
-      NEW metal2 ( 16530 980 ) via2_5 ;
+      NEW metal2 ( 16530 980 ) via2_5
+      NEW metal1 ( 95570 980 ) via1_4
+      NEW metal2 ( 95570 980 ) via2_5 ;
     - storage_0_0_0.select0_b ( storage_0_0_0.select_inv_0 ZN ) ( storage_0_0_0.bit6.obuf0 EN ) ( storage_0_0_0.bit5.obuf0 EN ) ( storage_0_0_0.bit4.obuf0 EN ) ( storage_0_0_0.bit3.obuf0 EN ) ( storage_0_0_0.bit2.obuf0 EN ) ( storage_0_0_0.bit1.obuf0 EN )
       ( storage_0_0_0.bit0.obuf0 EN ) + USE SIGNAL
-      + ROUTED metal3 ( 86830 1540 ) ( 97850 * )
-      NEW metal3 ( 73910 1540 ) ( 86830 * )
+      + ROUTED metal3 ( 73910 1540 ) ( 86830 * )
       NEW metal3 ( 60990 1540 ) ( 73910 * )
       NEW metal3 ( 22230 1540 ) ( 35150 * )
       NEW metal3 ( 35150 1540 ) ( 48070 * )
       NEW metal3 ( 9310 1540 ) ( 22230 * )
       NEW metal3 ( 48070 1540 ) ( 60990 * )
+      NEW metal3 ( 86830 1540 ) ( 97850 * )
       NEW metal1 ( 9310 1540 ) via1_4
       NEW metal2 ( 9310 1540 ) via2_5
       NEW metal1 ( 86830 1540 ) via1_4
       NEW metal2 ( 86830 1540 ) via2_5
-      NEW metal1 ( 97850 1540 ) via1_4
-      NEW metal2 ( 97850 1540 ) via2_5
       NEW metal1 ( 73910 1540 ) via1_4
       NEW metal2 ( 73910 1540 ) via2_5
       NEW metal1 ( 60990 1540 ) via1_4
@@ -2204,22 +2127,24 @@ NETS 188 ;
       NEW metal1 ( 35150 1540 ) via1_4
       NEW metal2 ( 35150 1540 ) via2_5
       NEW metal1 ( 48070 1540 ) via1_4
-      NEW metal2 ( 48070 1540 ) via2_5 ;
+      NEW metal2 ( 48070 1540 ) via2_5
+      NEW metal1 ( 97850 1540 ) via1_4
+      NEW metal2 ( 97850 1540 ) via2_5 ;
     - storage_0_0_0.select1_b ( storage_0_0_0.select_inv_1 ZN ) ( storage_0_0_0.bit6.obuf1 EN ) ( storage_0_0_0.bit5.obuf1 EN ) ( storage_0_0_0.bit4.obuf1 EN ) ( storage_0_0_0.bit3.obuf1 EN ) ( storage_0_0_0.bit2.obuf1 EN ) ( storage_0_0_0.bit1.obuf1 EN )
       ( storage_0_0_0.bit0.obuf1 EN ) + USE SIGNAL
       + ROUTED metal3 ( 76950 1820 ) ( 89870 * )
-      NEW metal3 ( 89870 1820 ) ( 98610 * )
+      NEW metal2 ( 89870 1260 ) ( * 1820 )
       NEW metal3 ( 64030 1820 ) ( 76950 * )
       NEW metal3 ( 12350 1820 ) ( 25270 * )
       NEW metal3 ( 25270 1820 ) ( 38190 * )
       NEW metal3 ( 38190 1820 ) ( 51110 * )
       NEW metal3 ( 51110 1820 ) ( 64030 * )
+      NEW metal3 ( 89870 1260 ) ( 98610 * )
       NEW metal1 ( 76950 1820 ) via1_4
       NEW metal2 ( 76950 1820 ) via2_5
       NEW metal1 ( 89870 1820 ) via1_4
       NEW metal2 ( 89870 1820 ) via2_5
-      NEW metal1 ( 98610 1820 ) via1_4
-      NEW metal2 ( 98610 1820 ) via2_5
+      NEW metal2 ( 89870 1260 ) via2_5
       NEW metal1 ( 64030 1820 ) via1_4
       NEW metal2 ( 64030 1820 ) via2_5
       NEW metal1 ( 25270 1820 ) via1_4
@@ -2229,13 +2154,16 @@ NETS 188 ;
       NEW metal1 ( 38190 1820 ) via1_4
       NEW metal2 ( 38190 1820 ) via2_5
       NEW metal1 ( 51110 1820 ) via1_4
-      NEW metal2 ( 51110 1820 ) via2_5 ;
+      NEW metal2 ( 51110 1820 ) via2_5
+      NEW metal1 ( 98610 1260 ) via1_4
+      NEW metal2 ( 98610 1260 ) via2_5 ;
     - storage_0_0_0.we ( storage_0_0_0.gcand ZN ) ( storage_0_0_0.cg E ) + USE SIGNAL
-      + ROUTED metal3 ( 92910 1260 ) ( 97090 * )
+      + ROUTED metal2 ( 92910 700 ) ( * 1260 )
+      NEW metal3 ( 92910 700 ) ( 97090 * )
       NEW metal1 ( 92910 1260 ) via1_4
-      NEW metal2 ( 92910 1260 ) via2_5
-      NEW metal1 ( 97090 1260 ) via1_4
-      NEW metal2 ( 97090 1260 ) via2_5 ;
+      NEW metal2 ( 92910 700 ) via2_5
+      NEW metal1 ( 97090 700 ) via1_4
+      NEW metal2 ( 97090 700 ) via2_5 ;
     - storage_1_0_0.bit0.storage ( storage_1_0_0.bit0.obuf1 A ) ( storage_1_0_0.bit0.obuf0 A ) ( storage_1_0_0.bit0.bit Q ) + USE SIGNAL
       + ROUTED metal3 ( 6650 4340 ) ( 8550 * )
       NEW metal3 ( 8550 4340 ) ( 11210 * )
@@ -2304,7 +2232,6 @@ NETS 188 ;
       ( storage_1_0_0.bit0.bit CK ) + USE SIGNAL
       + ROUTED metal2 ( 3610 4340 ) ( * 4620 )
       NEW metal2 ( 81130 4340 ) ( * 4620 )
-      NEW metal3 ( 81130 4620 ) ( 95570 * )
       NEW metal2 ( 55290 4340 ) ( * 4620 )
       NEW metal2 ( 68210 4340 ) ( * 4620 )
       NEW metal3 ( 55290 4620 ) ( 68210 * )
@@ -2316,12 +2243,11 @@ NETS 188 ;
       NEW metal3 ( 16530 4620 ) ( 29450 * )
       NEW metal3 ( 3610 4620 ) ( 16530 * )
       NEW metal3 ( 42370 4620 ) ( 55290 * )
+      NEW metal3 ( 81130 4620 ) ( 95570 * )
       NEW metal1 ( 3610 4340 ) via1_4
       NEW metal2 ( 3610 4620 ) via2_5
       NEW metal1 ( 81130 4340 ) via1_4
       NEW metal2 ( 81130 4620 ) via2_5
-      NEW metal1 ( 95570 4620 ) via1_4
-      NEW metal2 ( 95570 4620 ) via2_5
       NEW metal1 ( 55290 4340 ) via1_4
       NEW metal2 ( 55290 4620 ) via2_5
       NEW metal1 ( 68210 4340 ) via1_4
@@ -2331,11 +2257,12 @@ NETS 188 ;
       NEW metal1 ( 29450 4340 ) via1_4
       NEW metal2 ( 29450 4620 ) via2_5
       NEW metal1 ( 16530 4340 ) via1_4
-      NEW metal2 ( 16530 4620 ) via2_5 ;
+      NEW metal2 ( 16530 4620 ) via2_5
+      NEW metal1 ( 95570 4620 ) via1_4
+      NEW metal2 ( 95570 4620 ) via2_5 ;
     - storage_1_0_0.select0_b ( storage_1_0_0.select_inv_0 ZN ) ( storage_1_0_0.bit6.obuf0 EN ) ( storage_1_0_0.bit5.obuf0 EN ) ( storage_1_0_0.bit4.obuf0 EN ) ( storage_1_0_0.bit3.obuf0 EN ) ( storage_1_0_0.bit2.obuf0 EN ) ( storage_1_0_0.bit1.obuf0 EN )
       ( storage_1_0_0.bit0.obuf0 EN ) + USE SIGNAL
-      + ROUTED metal3 ( 86830 3780 ) ( 97850 * )
-      NEW metal3 ( 73910 3780 ) ( 86830 * )
+      + ROUTED metal3 ( 73910 3780 ) ( 86830 * )
       NEW metal3 ( 69070 3780 ) ( * 4060 )
       NEW metal3 ( 69070 3780 ) ( 73910 * )
       NEW metal3 ( 60990 4060 ) ( 69070 * )
@@ -2344,12 +2271,13 @@ NETS 188 ;
       NEW metal3 ( 48070 3780 ) ( * 4060 )
       NEW metal3 ( 9310 3780 ) ( 22230 * )
       NEW metal3 ( 48070 4060 ) ( 60990 * )
+      NEW metal3 ( 86830 3780 ) ( 91200 * )
+      NEW metal3 ( 91200 3500 ) ( * 3780 )
+      NEW metal3 ( 91200 3500 ) ( 97850 * )
       NEW metal1 ( 9310 3780 ) via1_4
       NEW metal2 ( 9310 3780 ) via2_5
       NEW metal1 ( 86830 3780 ) via1_4
       NEW metal2 ( 86830 3780 ) via2_5
-      NEW metal1 ( 97850 3780 ) via1_4
-      NEW metal2 ( 97850 3780 ) via2_5
       NEW metal1 ( 73910 3780 ) via1_4
       NEW metal2 ( 73910 3780 ) via2_5
       NEW metal1 ( 60990 4060 ) via1_4
@@ -2359,11 +2287,12 @@ NETS 188 ;
       NEW metal1 ( 35150 3780 ) via1_4
       NEW metal2 ( 35150 3780 ) via2_5
       NEW metal1 ( 48070 3780 ) via1_4
-      NEW metal2 ( 48070 3780 ) via2_5 ;
+      NEW metal2 ( 48070 3780 ) via2_5
+      NEW metal1 ( 97850 3500 ) via1_4
+      NEW metal2 ( 97850 3500 ) via2_5 ;
     - storage_1_0_0.select1_b ( storage_1_0_0.select_inv_1 ZN ) ( storage_1_0_0.bit6.obuf1 EN ) ( storage_1_0_0.bit5.obuf1 EN ) ( storage_1_0_0.bit4.obuf1 EN ) ( storage_1_0_0.bit3.obuf1 EN ) ( storage_1_0_0.bit2.obuf1 EN ) ( storage_1_0_0.bit1.obuf1 EN )
       ( storage_1_0_0.bit0.obuf1 EN ) + USE SIGNAL
       + ROUTED metal2 ( 89870 4060 ) ( * 4340 )
-      NEW metal3 ( 89870 4340 ) ( 98610 * )
       NEW metal3 ( 76950 4060 ) ( 89790 * )
       NEW metal3 ( 89790 4060 ) ( * 4340 )
       NEW metal3 ( 89790 4340 ) ( 89870 * )
@@ -2376,10 +2305,9 @@ NETS 188 ;
       NEW metal3 ( 38190 3500 ) ( 51110 * )
       NEW metal2 ( 38190 3500 ) ( * 4060 )
       NEW metal3 ( 51110 3500 ) ( 64030 * )
+      NEW metal3 ( 89870 4340 ) ( 98610 * )
       NEW metal1 ( 89870 4060 ) via1_4
       NEW metal2 ( 89870 4340 ) via2_5
-      NEW metal1 ( 98610 4340 ) via1_4
-      NEW metal2 ( 98610 4340 ) via2_5
       NEW metal1 ( 76950 4060 ) via1_4
       NEW metal2 ( 76950 4060 ) via2_5
       NEW metal2 ( 76950 3500 ) via2_5
@@ -2393,14 +2321,16 @@ NETS 188 ;
       NEW metal2 ( 38190 4060 ) via2_5
       NEW metal1 ( 51110 3780 ) via1_4
       NEW metal2 ( 51110 3500 ) via2_5
-      NEW metal2 ( 38190 3500 ) via2_5 ;
+      NEW metal2 ( 38190 3500 ) via2_5
+      NEW metal1 ( 98610 4340 ) via1_4
+      NEW metal2 ( 98610 4340 ) via2_5 ;
     - storage_1_0_0.we ( storage_1_0_0.gcand ZN ) ( storage_1_0_0.cg E ) + USE SIGNAL
-      + ROUTED metal2 ( 92910 4060 ) ( * 4340 )
-      NEW metal3 ( 92910 4060 ) ( 97090 * )
+      + ROUTED metal2 ( 92910 4340 ) ( * 4900 )
+      NEW metal3 ( 92910 4900 ) ( 97090 * )
       NEW metal1 ( 92910 4340 ) via1_4
-      NEW metal2 ( 92910 4060 ) via2_5
-      NEW metal1 ( 97090 4060 ) via1_4
-      NEW metal2 ( 97090 4060 ) via2_5 ;
+      NEW metal2 ( 92910 4900 ) via2_5
+      NEW metal1 ( 97090 4900 ) via1_4
+      NEW metal2 ( 97090 4900 ) via2_5 ;
     - storage_2_0_0.bit0.storage ( storage_2_0_0.bit0.obuf1 A ) ( storage_2_0_0.bit0.obuf0 A ) ( storage_2_0_0.bit0.bit Q ) + USE SIGNAL
       + ROUTED metal3 ( 6650 6860 ) ( 8550 * )
       NEW metal3 ( 8550 6860 ) ( 11210 * )
@@ -2469,7 +2399,6 @@ NETS 188 ;
       ( storage_2_0_0.bit0.bit CK ) + USE SIGNAL
       + ROUTED metal2 ( 3610 6580 ) ( * 6860 )
       NEW metal2 ( 81130 6580 ) ( * 6860 )
-      NEW metal3 ( 81130 6580 ) ( 95570 * )
       NEW metal2 ( 55290 6580 ) ( * 6860 )
       NEW metal2 ( 68210 6580 ) ( * 6860 )
       NEW metal3 ( 55290 6580 ) ( 68210 * )
@@ -2481,12 +2410,11 @@ NETS 188 ;
       NEW metal3 ( 16530 6580 ) ( 29450 * )
       NEW metal3 ( 3610 6580 ) ( 16530 * )
       NEW metal3 ( 42370 6580 ) ( 55290 * )
+      NEW metal3 ( 81130 6580 ) ( 95570 * )
       NEW metal1 ( 3610 6860 ) via1_4
       NEW metal2 ( 3610 6580 ) via2_5
       NEW metal1 ( 81130 6860 ) via1_4
       NEW metal2 ( 81130 6580 ) via2_5
-      NEW metal1 ( 95570 6580 ) via1_4
-      NEW metal2 ( 95570 6580 ) via2_5
       NEW metal1 ( 55290 6860 ) via1_4
       NEW metal2 ( 55290 6580 ) via2_5
       NEW metal1 ( 68210 6860 ) via1_4
@@ -2496,51 +2424,68 @@ NETS 188 ;
       NEW metal1 ( 29450 6860 ) via1_4
       NEW metal2 ( 29450 6580 ) via2_5
       NEW metal1 ( 16530 6860 ) via1_4
-      NEW metal2 ( 16530 6580 ) via2_5 ;
+      NEW metal2 ( 16530 6580 ) via2_5
+      NEW metal1 ( 95570 6580 ) via1_4
+      NEW metal2 ( 95570 6580 ) via2_5 ;
     - storage_2_0_0.select0_b ( storage_2_0_0.select_inv_0 ZN ) ( storage_2_0_0.bit6.obuf0 EN ) ( storage_2_0_0.bit5.obuf0 EN ) ( storage_2_0_0.bit4.obuf0 EN ) ( storage_2_0_0.bit3.obuf0 EN ) ( storage_2_0_0.bit2.obuf0 EN ) ( storage_2_0_0.bit1.obuf0 EN )
       ( storage_2_0_0.bit0.obuf0 EN ) + USE SIGNAL
-      + ROUTED metal3 ( 86830 7140 ) ( 97850 * )
-      NEW metal3 ( 73910 7140 ) ( 86830 * )
-      NEW metal3 ( 60990 7140 ) ( 73910 * )
+      + ROUTED metal3 ( 73910 7140 ) ( 86830 * )
+      NEW metal3 ( 69070 7140 ) ( * 7420 )
+      NEW metal3 ( 69070 7140 ) ( 73910 * )
+      NEW metal3 ( 60990 7420 ) ( 69070 * )
       NEW metal3 ( 22230 7140 ) ( 35150 * )
       NEW metal3 ( 35150 7140 ) ( 48070 * )
+      NEW metal3 ( 48070 7140 ) ( * 7420 )
       NEW metal3 ( 9310 7140 ) ( 22230 * )
-      NEW metal3 ( 48070 7140 ) ( 60990 * )
+      NEW metal3 ( 48070 7420 ) ( 60990 * )
+      NEW metal3 ( 86830 7140 ) ( 97850 * )
       NEW metal1 ( 9310 7140 ) via1_4
       NEW metal2 ( 9310 7140 ) via2_5
       NEW metal1 ( 86830 7140 ) via1_4
       NEW metal2 ( 86830 7140 ) via2_5
-      NEW metal1 ( 97850 7140 ) via1_4
-      NEW metal2 ( 97850 7140 ) via2_5
       NEW metal1 ( 73910 7140 ) via1_4
       NEW metal2 ( 73910 7140 ) via2_5
-      NEW metal1 ( 60990 7140 ) via1_4
-      NEW metal2 ( 60990 7140 ) via2_5
+      NEW metal1 ( 60990 7420 ) via1_4
+      NEW metal2 ( 60990 7420 ) via2_5
       NEW metal1 ( 22230 7140 ) via1_4
       NEW metal2 ( 22230 7140 ) via2_5
       NEW metal1 ( 35150 7140 ) via1_4
       NEW metal2 ( 35150 7140 ) via2_5
       NEW metal1 ( 48070 7140 ) via1_4
-      NEW metal2 ( 48070 7140 ) via2_5 ;
+      NEW metal2 ( 48070 7140 ) via2_5
+      NEW metal1 ( 97850 7140 ) via1_4
+      NEW metal2 ( 97850 7140 ) via2_5 ;
     - storage_2_0_0.select1_b ( storage_2_0_0.select_inv_1 ZN ) ( storage_2_0_0.bit6.obuf1 EN ) ( storage_2_0_0.bit5.obuf1 EN ) ( storage_2_0_0.bit4.obuf1 EN ) ( storage_2_0_0.bit3.obuf1 EN ) ( storage_2_0_0.bit2.obuf1 EN ) ( storage_2_0_0.bit1.obuf1 EN )
       ( storage_2_0_0.bit0.obuf1 EN ) + USE SIGNAL
-      + ROUTED metal3 ( 76950 7420 ) ( 89870 * )
-      NEW metal3 ( 89870 6860 ) ( 98610 * )
-      NEW metal2 ( 89870 6860 ) ( * 7420 )
-      NEW metal3 ( 64030 7420 ) ( 76950 * )
+      + ROUTED metal2 ( 76950 7420 ) ( * 7700 )
+      NEW metal3 ( 68590 7700 ) ( 76950 * )
+      NEW metal2 ( 68590 7140 ) ( * 7700 )
+      NEW metal2 ( 89870 7420 ) ( * 7700 )
+      NEW metal3 ( 76950 7700 ) ( 89870 * )
+      NEW metal2 ( 64030 7420 ) ( * 7700 )
+      NEW metal2 ( 64030 7140 ) ( * 7420 )
+      NEW metal3 ( 64030 7140 ) ( 68590 * )
       NEW metal3 ( 12350 7420 ) ( 25270 * )
       NEW metal3 ( 25270 7420 ) ( 38190 * )
-      NEW metal3 ( 38190 7420 ) ( 51110 * )
-      NEW metal3 ( 51110 7420 ) ( 64030 * )
+      NEW metal2 ( 51110 7420 ) ( * 7700 )
+      NEW metal3 ( 38190 7700 ) ( 51110 * )
+      NEW metal3 ( 38190 7420 ) ( * 7700 )
+      NEW metal3 ( 51110 7700 ) ( 64030 * )
+      NEW metal3 ( 89870 7700 ) ( 91200 * )
+      NEW metal3 ( 91200 7700 ) ( * 7980 )
+      NEW metal3 ( 91200 7980 ) ( 97850 * )
+      NEW metal2 ( 97850 7980 ) ( * 8260 )
+      NEW metal2 ( 97850 8260 ) ( 98610 * )
+      NEW metal2 ( 98610 7980 ) ( * 8260 )
       NEW metal1 ( 76950 7420 ) via1_4
-      NEW metal2 ( 76950 7420 ) via2_5
+      NEW metal2 ( 76950 7700 ) via2_5
+      NEW metal2 ( 68590 7700 ) via2_5
+      NEW metal2 ( 68590 7140 ) via2_5
       NEW metal1 ( 89870 7420 ) via1_4
-      NEW metal2 ( 89870 7420 ) via2_5
-      NEW metal1 ( 98610 6860 ) via1_4
-      NEW metal2 ( 98610 6860 ) via2_5
-      NEW metal2 ( 89870 6860 ) via2_5
+      NEW metal2 ( 89870 7700 ) via2_5
       NEW metal1 ( 64030 7420 ) via1_4
-      NEW metal2 ( 64030 7420 ) via2_5
+      NEW metal2 ( 64030 7700 ) via2_5
+      NEW metal2 ( 64030 7140 ) via2_5
       NEW metal1 ( 25270 7420 ) via1_4
       NEW metal2 ( 25270 7420 ) via2_5
       NEW metal1 ( 12350 7420 ) via1_4
@@ -2548,14 +2493,15 @@ NETS 188 ;
       NEW metal1 ( 38190 7420 ) via1_4
       NEW metal2 ( 38190 7420 ) via2_5
       NEW metal1 ( 51110 7420 ) via1_4
-      NEW metal2 ( 51110 7420 ) via2_5 ;
+      NEW metal2 ( 51110 7700 ) via2_5
+      NEW metal2 ( 97850 7980 ) via2_5
+      NEW metal1 ( 98610 7980 ) via1_7 ;
     - storage_2_0_0.we ( storage_2_0_0.gcand ZN ) ( storage_2_0_0.cg E ) + USE SIGNAL
-      + ROUTED metal2 ( 92910 6300 ) ( * 6860 )
-      NEW metal3 ( 92910 6300 ) ( 97090 * )
+      + ROUTED metal3 ( 92910 6860 ) ( 97090 * )
       NEW metal1 ( 92910 6860 ) via1_4
-      NEW metal2 ( 92910 6300 ) via2_5
-      NEW metal1 ( 97090 6300 ) via1_4
-      NEW metal2 ( 97090 6300 ) via2_5 ;
+      NEW metal2 ( 92910 6860 ) via2_5
+      NEW metal1 ( 97090 6860 ) via1_4
+      NEW metal2 ( 97090 6860 ) via2_5 ;
     - storage_3_0_0.bit0.storage ( storage_3_0_0.bit0.obuf1 A ) ( storage_3_0_0.bit0.obuf0 A ) ( storage_3_0_0.bit0.bit Q ) + USE SIGNAL
       + ROUTED metal3 ( 6650 9940 ) ( 8550 * )
       NEW metal3 ( 8550 9940 ) ( 11210 * )
@@ -2624,7 +2570,6 @@ NETS 188 ;
       ( storage_3_0_0.bit0.bit CK ) + USE SIGNAL
       + ROUTED metal2 ( 3610 9940 ) ( * 10220 )
       NEW metal2 ( 81130 9940 ) ( * 10220 )
-      NEW metal3 ( 81130 10220 ) ( 95570 * )
       NEW metal2 ( 55290 9940 ) ( * 10220 )
       NEW metal2 ( 68210 9940 ) ( * 10220 )
       NEW metal3 ( 55290 10220 ) ( 68210 * )
@@ -2636,12 +2581,11 @@ NETS 188 ;
       NEW metal3 ( 16530 10220 ) ( 29450 * )
       NEW metal3 ( 3610 10220 ) ( 16530 * )
       NEW metal3 ( 42370 10220 ) ( 55290 * )
+      NEW metal3 ( 81130 10220 ) ( 95570 * )
       NEW metal1 ( 3610 9940 ) via1_4
       NEW metal2 ( 3610 10220 ) via2_5
       NEW metal1 ( 81130 9940 ) via1_4
       NEW metal2 ( 81130 10220 ) via2_5
-      NEW metal1 ( 95570 10220 ) via1_4
-      NEW metal2 ( 95570 10220 ) via2_5
       NEW metal1 ( 55290 9940 ) via1_4
       NEW metal2 ( 55290 10220 ) via2_5
       NEW metal1 ( 68210 9940 ) via1_4
@@ -2651,63 +2595,77 @@ NETS 188 ;
       NEW metal1 ( 29450 9940 ) via1_4
       NEW metal2 ( 29450 10220 ) via2_5
       NEW metal1 ( 16530 9940 ) via1_4
-      NEW metal2 ( 16530 10220 ) via2_5 ;
+      NEW metal2 ( 16530 10220 ) via2_5
+      NEW metal1 ( 95570 10220 ) via1_4
+      NEW metal2 ( 95570 10220 ) via2_5 ;
     - storage_3_0_0.select0_b ( storage_3_0_0.select_inv_0 ZN ) ( storage_3_0_0.bit6.obuf0 EN ) ( storage_3_0_0.bit5.obuf0 EN ) ( storage_3_0_0.bit4.obuf0 EN ) ( storage_3_0_0.bit3.obuf0 EN ) ( storage_3_0_0.bit2.obuf0 EN ) ( storage_3_0_0.bit1.obuf0 EN )
       ( storage_3_0_0.bit0.obuf0 EN ) + USE SIGNAL
-      + ROUTED metal3 ( 86830 9380 ) ( 97850 * )
-      NEW metal3 ( 73910 9380 ) ( 86830 * )
-      NEW metal3 ( 60990 9380 ) ( 73910 * )
+      + ROUTED metal3 ( 73910 9380 ) ( 86830 * )
+      NEW metal3 ( 69070 9380 ) ( * 9660 )
+      NEW metal3 ( 69070 9380 ) ( 73910 * )
+      NEW metal3 ( 60990 9660 ) ( 69070 * )
       NEW metal3 ( 22230 9380 ) ( 35150 * )
       NEW metal3 ( 35150 9380 ) ( 48070 * )
+      NEW metal3 ( 48070 9380 ) ( * 9660 )
       NEW metal3 ( 9310 9380 ) ( 22230 * )
-      NEW metal3 ( 48070 9380 ) ( 60990 * )
+      NEW metal3 ( 48070 9660 ) ( 60990 * )
+      NEW metal3 ( 86830 9380 ) ( 97850 * )
       NEW metal1 ( 9310 9380 ) via1_4
       NEW metal2 ( 9310 9380 ) via2_5
       NEW metal1 ( 86830 9380 ) via1_4
       NEW metal2 ( 86830 9380 ) via2_5
-      NEW metal1 ( 97850 9380 ) via1_4
-      NEW metal2 ( 97850 9380 ) via2_5
       NEW metal1 ( 73910 9380 ) via1_4
       NEW metal2 ( 73910 9380 ) via2_5
-      NEW metal1 ( 60990 9380 ) via1_4
-      NEW metal2 ( 60990 9380 ) via2_5
+      NEW metal1 ( 60990 9660 ) via1_4
+      NEW metal2 ( 60990 9660 ) via2_5
       NEW metal1 ( 22230 9380 ) via1_4
       NEW metal2 ( 22230 9380 ) via2_5
       NEW metal1 ( 35150 9380 ) via1_4
       NEW metal2 ( 35150 9380 ) via2_5
       NEW metal1 ( 48070 9380 ) via1_4
-      NEW metal2 ( 48070 9380 ) via2_5 ;
+      NEW metal2 ( 48070 9380 ) via2_5
+      NEW metal1 ( 97850 9380 ) via1_4
+      NEW metal2 ( 97850 9380 ) via2_5 ;
     - storage_3_0_0.select1_b ( storage_3_0_0.select_inv_1 ZN ) ( storage_3_0_0.bit6.obuf1 EN ) ( storage_3_0_0.bit5.obuf1 EN ) ( storage_3_0_0.bit4.obuf1 EN ) ( storage_3_0_0.bit3.obuf1 EN ) ( storage_3_0_0.bit2.obuf1 EN ) ( storage_3_0_0.bit1.obuf1 EN )
       ( storage_3_0_0.bit0.obuf1 EN ) + USE SIGNAL
       + ROUTED metal3 ( 76950 9660 ) ( 89870 * )
-      NEW metal3 ( 89870 9660 ) ( 98610 * )
-      NEW metal3 ( 64030 9660 ) ( 76950 * )
+      NEW metal2 ( 76950 9100 ) ( * 9660 )
+      NEW metal2 ( 64030 9100 ) ( * 9380 )
+      NEW metal3 ( 64030 9100 ) ( 76950 * )
       NEW metal3 ( 12350 9660 ) ( 25270 * )
       NEW metal3 ( 25270 9660 ) ( 38190 * )
-      NEW metal3 ( 38190 9660 ) ( 51110 * )
-      NEW metal3 ( 51110 9660 ) ( 64030 * )
-      NEW metal1 ( 76950 9660 ) via1_4
-      NEW metal2 ( 76950 9660 ) via2_5
+      NEW metal2 ( 51110 9100 ) ( * 9380 )
+      NEW metal3 ( 38190 9100 ) ( 51110 * )
+      NEW metal2 ( 38190 9100 ) ( * 9660 )
+      NEW metal3 ( 51110 9100 ) ( 64030 * )
+      NEW metal3 ( 89870 9660 ) ( 91200 * )
+      NEW metal3 ( 91200 9660 ) ( * 9940 )
+      NEW metal3 ( 91200 9940 ) ( 98610 * )
       NEW metal1 ( 89870 9660 ) via1_4
       NEW metal2 ( 89870 9660 ) via2_5
-      NEW metal1 ( 98610 9660 ) via1_4
-      NEW metal2 ( 98610 9660 ) via2_5
-      NEW metal1 ( 64030 9660 ) via1_4
-      NEW metal2 ( 64030 9660 ) via2_5
+      NEW metal1 ( 76950 9660 ) via1_4
+      NEW metal2 ( 76950 9660 ) via2_5
+      NEW metal2 ( 76950 9100 ) via2_5
+      NEW metal1 ( 64030 9380 ) via1_4
+      NEW metal2 ( 64030 9100 ) via2_5
       NEW metal1 ( 25270 9660 ) via1_4
       NEW metal2 ( 25270 9660 ) via2_5
       NEW metal1 ( 12350 9660 ) via1_4
       NEW metal2 ( 12350 9660 ) via2_5
       NEW metal1 ( 38190 9660 ) via1_4
       NEW metal2 ( 38190 9660 ) via2_5
-      NEW metal1 ( 51110 9660 ) via1_4
-      NEW metal2 ( 51110 9660 ) via2_5 ;
+      NEW metal1 ( 51110 9380 ) via1_4
+      NEW metal2 ( 51110 9100 ) via2_5
+      NEW metal2 ( 38190 9100 ) via2_5
+      NEW metal1 ( 98610 9940 ) via1_4
+      NEW metal2 ( 98610 9940 ) via2_5 ;
     - storage_3_0_0.we ( storage_3_0_0.gcand ZN ) ( storage_3_0_0.cg E ) + USE SIGNAL
-      + ROUTED metal3 ( 92910 9940 ) ( 97090 * )
+      + ROUTED metal2 ( 92910 9660 ) ( * 9940 )
+      NEW metal3 ( 92910 9660 ) ( 97090 * )
       NEW metal1 ( 92910 9940 ) via1_4
-      NEW metal2 ( 92910 9940 ) via2_5
-      NEW metal1 ( 97090 9940 ) via1_4
-      NEW metal2 ( 97090 9940 ) via2_5 ;
+      NEW metal2 ( 92910 9660 ) via2_5
+      NEW metal1 ( 97090 9660 ) via1_4
+      NEW metal2 ( 97090 9660 ) via2_5 ;
     - storage_4_0_0.bit0.storage ( storage_4_0_0.bit0.obuf1 A ) ( storage_4_0_0.bit0.obuf0 A ) ( storage_4_0_0.bit0.bit Q ) + USE SIGNAL
       + ROUTED metal3 ( 6650 12460 ) ( 8550 * )
       NEW metal2 ( 11210 12460 ) ( 11590 * )
@@ -2855,11 +2813,12 @@ NETS 188 ;
       NEW metal1 ( 64030 13020 ) via1_4
       NEW metal2 ( 64030 13020 ) via2_5 ;
     - storage_4_0_0.we ( storage_4_0_0.gcand ZN ) ( storage_4_0_0.cg E ) + USE SIGNAL
-      + ROUTED metal3 ( 92910 12460 ) ( 97090 * )
+      + ROUTED metal2 ( 92910 11900 ) ( * 12460 )
+      NEW metal3 ( 92910 11900 ) ( 97090 * )
       NEW metal1 ( 92910 12460 ) via1_4
-      NEW metal2 ( 92910 12460 ) via2_5
-      NEW metal1 ( 97090 12460 ) via1_4
-      NEW metal2 ( 97090 12460 ) via2_5 ;
+      NEW metal2 ( 92910 11900 ) via2_5
+      NEW metal1 ( 97090 11900 ) via1_4
+      NEW metal2 ( 97090 11900 ) via2_5 ;
     - storage_5_0_0.bit0.storage ( storage_5_0_0.bit0.obuf1 A ) ( storage_5_0_0.bit0.obuf0 A ) ( storage_5_0_0.bit0.bit Q ) + USE SIGNAL
       + ROUTED metal3 ( 6650 15540 ) ( 8550 * )
       NEW metal2 ( 11210 15540 ) ( 11590 * )
@@ -2985,9 +2944,8 @@ NETS 188 ;
       ( storage_5_0_0.bit0.obuf1 EN ) + USE SIGNAL
       + ROUTED metal3 ( 12350 15260 ) ( 25270 * )
       NEW metal3 ( 76950 15260 ) ( 89870 * )
-      NEW metal3 ( 98190 15540 ) ( 98610 * )
-      NEW metal3 ( 98190 15260 ) ( * 15540 )
-      NEW metal3 ( 89870 15260 ) ( 98190 * )
+      NEW metal3 ( 89870 14700 ) ( 98610 * )
+      NEW metal2 ( 89870 14700 ) ( * 15260 )
       NEW metal3 ( 38190 15260 ) ( 51110 * )
       NEW metal3 ( 51110 15260 ) ( 64030 * )
       NEW metal3 ( 25270 15260 ) ( 38190 * )
@@ -3000,8 +2958,9 @@ NETS 188 ;
       NEW metal2 ( 76950 15260 ) via2_5
       NEW metal1 ( 89870 15260 ) via1_4
       NEW metal2 ( 89870 15260 ) via2_5
-      NEW metal1 ( 98610 15540 ) via1_4
-      NEW metal2 ( 98610 15540 ) via2_5
+      NEW metal1 ( 98610 14700 ) via1_4
+      NEW metal2 ( 98610 14700 ) via2_5
+      NEW metal2 ( 89870 14700 ) via2_5
       NEW metal1 ( 38190 15260 ) via1_4
       NEW metal2 ( 38190 15260 ) via2_5
       NEW metal1 ( 51110 15260 ) via1_4
@@ -3169,83 +3128,85 @@ NETS 188 ;
       NEW metal1 ( 64030 18620 ) via1_4
       NEW metal2 ( 64030 18620 ) via2_5 ;
     - storage_6_0_0.we ( storage_6_0_0.gcand ZN ) ( storage_6_0_0.cg E ) + USE SIGNAL
-      + ROUTED metal3 ( 92910 18060 ) ( 97090 * )
+      + ROUTED metal2 ( 92910 17500 ) ( * 18060 )
+      NEW metal3 ( 92910 17500 ) ( 97090 * )
       NEW metal1 ( 92910 18060 ) via1_4
-      NEW metal2 ( 92910 18060 ) via2_5
-      NEW metal1 ( 97090 18060 ) via1_4
-      NEW metal2 ( 97090 18060 ) via2_5 ;
+      NEW metal2 ( 92910 17500 ) via2_5
+      NEW metal1 ( 97090 17500 ) via1_4
+      NEW metal2 ( 97090 17500 ) via2_5 ;
     - w_sel_p0.select_w0 ( sel_buf_w_p0.sel_buf_0 Z ) ( storage_0_0_0.gcand A1 ) + USE SIGNAL
-      + ROUTED metal2 ( 95950 420 ) ( * 1260 )
-      NEW metal3 ( 95950 420 ) ( 99750 * )
+      + ROUTED metal2 ( 95950 1260 ) ( * 2100 )
+      NEW metal3 ( 95950 2100 ) ( 99750 * )
       NEW metal1 ( 95950 1260 ) via1_4
-      NEW metal2 ( 95950 420 ) via2_5
-      NEW metal1 ( 99750 420 ) via1_7
-      NEW metal2 ( 99750 420 ) via2_5 ;
+      NEW metal2 ( 95950 2100 ) via2_5
+      NEW metal1 ( 99750 2100 ) via1_4
+      NEW metal2 ( 99750 2100 ) via2_5 ;
     - w_sel_p0.select_w1 ( sel_buf_w_p0.sel_buf_1 Z ) ( storage_1_0_0.gcand A1 ) + USE SIGNAL
-      + ROUTED metal2 ( 95950 2380 ) ( * 4340 )
-      NEW metal3 ( 95950 2380 ) ( 99750 * )
-      NEW metal2 ( 99750 2380 ) ( * 3220 )
+      + ROUTED metal2 ( 95950 4340 ) ( * 5460 )
+      NEW metal3 ( 95950 5460 ) ( 99750 * )
+      NEW metal2 ( 99750 5180 ) ( * 5460 )
       NEW metal1 ( 95950 4340 ) via1_4
-      NEW metal2 ( 95950 2380 ) via2_5
-      NEW metal2 ( 99750 2380 ) via2_5
-      NEW metal1 ( 99750 3220 ) via1_7 ;
+      NEW metal2 ( 95950 5460 ) via2_5
+      NEW metal2 ( 99750 5460 ) via2_5
+      NEW metal1 ( 99750 5180 ) via1_7 ;
     - w_sel_p0.select_w2 ( sel_buf_w_p0.sel_buf_2 Z ) ( storage_2_0_0.gcand A1 ) + USE SIGNAL
-      + ROUTED metal2 ( 95950 6020 ) ( * 6860 )
-      NEW metal3 ( 95950 6020 ) ( 99750 * )
+      + ROUTED metal2 ( 95950 6860 ) ( * 8260 )
+      NEW metal3 ( 95950 8260 ) ( 98610 * )
+      NEW metal3 ( 98610 7980 ) ( * 8260 )
+      NEW metal3 ( 98610 7980 ) ( 99750 * )
       NEW metal1 ( 95950 6860 ) via1_4
-      NEW metal2 ( 95950 6020 ) via2_5
-      NEW metal1 ( 99750 6020 ) via1_7
-      NEW metal2 ( 99750 6020 ) via2_5 ;
+      NEW metal2 ( 95950 8260 ) via2_5
+      NEW metal1 ( 99750 7980 ) via1_7
+      NEW metal2 ( 99750 7980 ) via2_5 ;
     - w_sel_p0.select_w3 ( sel_buf_w_p0.sel_buf_3 Z ) ( storage_3_0_0.gcand A1 ) + USE SIGNAL
-      + ROUTED metal2 ( 95950 7980 ) ( * 9940 )
-      NEW metal3 ( 95950 7980 ) ( 99750 * )
-      NEW metal2 ( 99750 7980 ) ( * 8820 )
+      + ROUTED metal2 ( 95950 9100 ) ( * 9940 )
+      NEW metal3 ( 95950 9100 ) ( 99750 * )
+      NEW metal3 ( 99750 8540 ) ( * 9100 )
+      NEW metal2 ( 99750 8540 ) ( * 8820 )
       NEW metal1 ( 95950 9940 ) via1_4
-      NEW metal2 ( 95950 7980 ) via2_5
-      NEW metal2 ( 99750 7980 ) via2_5
+      NEW metal2 ( 95950 9100 ) via2_5
+      NEW metal2 ( 99750 8540 ) via2_5
       NEW metal1 ( 99750 8820 ) via1_7 ;
     - w_sel_p0.select_w4 ( sel_buf_w_p0.sel_buf_4 Z ) ( storage_4_0_0.gcand A1 ) + USE SIGNAL
-      + ROUTED metal2 ( 95950 11900 ) ( * 12460 )
-      NEW metal3 ( 95950 11900 ) ( 99750 * )
+      + ROUTED metal2 ( 95950 11620 ) ( * 12460 )
+      NEW metal3 ( 95950 11620 ) ( 99750 * )
       NEW metal1 ( 95950 12460 ) via1_4
-      NEW metal2 ( 95950 11900 ) via2_5
-      NEW metal1 ( 99750 11900 ) via1_4
-      NEW metal2 ( 99750 11900 ) via2_5 ;
+      NEW metal2 ( 95950 11620 ) via2_5
+      NEW metal1 ( 99750 11620 ) via1_7
+      NEW metal2 ( 99750 11620 ) via2_5 ;
     - w_sel_p0.select_w5 ( sel_buf_w_p0.sel_buf_5 Z ) ( storage_5_0_0.gcand A1 ) + USE SIGNAL
-      + ROUTED metal2 ( 95950 14700 ) ( * 15540 )
-      NEW metal3 ( 95950 14700 ) ( 99370 * )
-      NEW metal2 ( 99370 14420 ) ( * 14700 )
-      NEW metal2 ( 99370 14420 ) ( 99750 * )
+      + ROUTED metal2 ( 95950 15540 ) ( * 16100 )
+      NEW metal3 ( 95950 16100 ) ( 99750 * )
       NEW metal1 ( 95950 15540 ) via1_4
-      NEW metal2 ( 95950 14700 ) via2_5
-      NEW metal2 ( 99370 14700 ) via2_5
-      NEW metal1 ( 99750 14420 ) via1_7 ;
+      NEW metal2 ( 95950 16100 ) via2_5
+      NEW metal1 ( 99750 16100 ) via1_4
+      NEW metal2 ( 99750 16100 ) via2_5 ;
     - w_sel_p0.select_w6 ( sel_buf_w_p0.sel_buf_6 Z ) ( storage_6_0_0.gcand A1 ) + USE SIGNAL
-      + ROUTED metal2 ( 95950 17500 ) ( * 18060 )
-      NEW metal3 ( 95950 17500 ) ( 99750 * )
+      + ROUTED metal3 ( 95950 18060 ) ( * 18340 )
+      NEW metal3 ( 95950 18340 ) ( 99750 * )
       NEW metal1 ( 95950 18060 ) via1_4
-      NEW metal2 ( 95950 17500 ) via2_5
-      NEW metal1 ( 99750 17500 ) via1_4
-      NEW metal2 ( 99750 17500 ) via2_5 ;
+      NEW metal2 ( 95950 18060 ) via2_5
+      NEW metal1 ( 99750 18340 ) via1_4
+      NEW metal2 ( 99750 18340 ) via2_5 ;
     - we[0] ( PIN we[0] ) ( storage_6_0_0.gcand A2 ) ( storage_5_0_0.gcand A2 ) ( storage_4_0_0.gcand A2 ) ( storage_3_0_0.gcand A2 ) ( storage_2_0_0.gcand A2 ) ( storage_1_0_0.gcand A2 )
       ( storage_0_0_0.gcand A2 ) + USE SIGNAL
-      + ROUTED metal2 ( 96330 18060 ) ( * 18340 )
-      NEW metal3 ( 96330 18340 ) ( 96510 * )
-      NEW metal4 ( 96510 18340 ) ( * 22260 0 )
+      + ROUTED metal2 ( 96330 18060 ) ( * 18900 )
+      NEW metal3 ( 96330 18900 ) ( 96510 * )
+      NEW metal4 ( 96510 18900 ) ( * 22260 0 )
       NEW metal2 ( 96330 15540 ) ( * 18060 )
       NEW metal2 ( 96330 12460 ) ( * 15540 )
-      NEW metal2 ( 96330 9940 ) ( * 12460 )
-      NEW metal2 ( 96330 6860 ) ( * 9940 )
-      NEW metal2 ( 96330 4340 ) ( * 6860 )
       NEW metal2 ( 96330 1260 ) ( * 4340 )
+      NEW metal2 ( 96330 4340 ) ( * 6860 )
+      NEW metal2 ( 96330 6860 ) ( * 9940 )
+      NEW metal2 ( 96330 9940 ) ( * 12460 )
       NEW metal1 ( 96330 18060 ) via1_4
-      NEW metal2 ( 96330 18340 ) via2_5
-      NEW metal3 ( 96510 18340 ) via3_2
+      NEW metal2 ( 96330 18900 ) via2_5
+      NEW metal3 ( 96510 18900 ) via3_2
       NEW metal1 ( 96330 15540 ) via1_4
       NEW metal1 ( 96330 12460 ) via1_4
-      NEW metal1 ( 96330 9940 ) via1_4
-      NEW metal1 ( 96330 6860 ) via1_4
       NEW metal1 ( 96330 4340 ) via1_4
-      NEW metal1 ( 96330 1260 ) via1_4 ;
+      NEW metal1 ( 96330 1260 ) via1_4
+      NEW metal1 ( 96330 6860 ) via1_4
+      NEW metal1 ( 96330 9940 ) via1_4 ;
 END NETS
 END DESIGN

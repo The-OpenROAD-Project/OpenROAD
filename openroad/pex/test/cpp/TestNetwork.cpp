@@ -158,8 +158,8 @@ TEST_F(NetworkTest, Jog)
   EXPECT_EQ(merged.bterms.at(bterm_->getId()), 0);
   // Halfway up the second shape: 12.5 of 15 µm along the resistor; past
   // the shape's start, its start.
-  EXPECT_NEAR(merged.place(up, {10000, 2500}).t, 12.5 / 15, 1e-12);
-  EXPECT_NEAR(merged.place(across, {-500, 0}).t, 0, 1e-12);
+  EXPECT_NEAR(merged.place(up, {10000, 2500}).fraction, 12.5 / 15, 1e-12);
+  EXPECT_NEAR(merged.place(across, {-500, 0}).fraction, 0, 1e-12);
   EXPECT_EQ(merged.place(up, {10000, 2500}).resistor, 0);
   EXPECT_THROW(merged.place(12345, {0, 0}), std::out_of_range);
 
@@ -292,7 +292,7 @@ TEST_F(NetworkTest, Via)
   EXPECT_NEAR(n.resistors[0].resistance, (10 * kMet1PerUm) + kViaCut, 1e-9);
   const double before = 5 * kMet1PerUm / n.resistors[0].resistance;
   const double after = (5 * kMet1PerUm + kViaCut) / n.resistors[0].resistance;
-  EXPECT_NEAR(n.place(via, {5000, 0}).t, (before + after) / 2, 1e-12);
+  EXPECT_NEAR(n.place(via, {5000, 0}).fraction, (before + after) / 2, 1e-12);
 }
 
 // A short starts a path at an earlier junction's node.

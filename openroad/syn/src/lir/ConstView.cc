@@ -12,7 +12,7 @@
 #include <string>
 
 #include "absl/strings/str_cat.h"
-#include "syn/lir/Checksum.h"
+#include "syn/utils/Checksum.h"
 
 namespace syn::lir {
 

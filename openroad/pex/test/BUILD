@@ -82,6 +82,7 @@ cc_test(
     deps = [
         "//openroad/odb/src/db",
         "//openroad/pex:index",
+        "//openroad/pex:surroundings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -97,6 +98,17 @@ cc_test(
         "//openroad/pex:evaluator",
         "//openroad/pex:model",
         "//openroad/pex:patterns",
+        "//openroad/pex:surroundings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestCompare",
+    srcs = ["cpp/TestCompare.cpp"],
+    deps = [
+        "//openroad/pex:compare",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -135,8 +147,10 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/pex:evaluator",
         "//openroad/pex:extractor",
+        "//openroad/pex:index",
         "//openroad/pex:model",
         "//openroad/pex:network",
+        "//openroad/pex:surroundings",
         "//openroad/tst:db_fixture",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
