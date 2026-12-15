@@ -208,11 +208,11 @@ void BestTracker::consider(const LrState& state,
       if (!closed || metrics.power >= best_power_) {
         return;
       }
-    } else if (!closed) {
-      if (metrics.tns < best_tns_
-          || (metrics.tns == best_tns_ && metrics.power >= best_power_)) {
-        return;
-      }
+    } else if (!closed
+               && (metrics.tns < best_tns_
+                   || (metrics.tns == best_tns_
+                       && metrics.power >= best_power_))) {
+      return;
     }
   }
   best_closed_ = closed;

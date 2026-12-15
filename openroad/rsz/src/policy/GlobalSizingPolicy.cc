@@ -20,8 +20,6 @@
 #include "sta/Liberty.hh"
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
-#include "sta/Scene.hh"
-#include "sta/Sta.hh"
 #include "utl/Logger.h"
 #include "utl/ThreadPool.h"  // NOLINT(misc-include-cleaner)
 
