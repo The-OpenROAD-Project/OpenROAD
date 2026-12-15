@@ -188,9 +188,10 @@ void BatchSelector::fillByScore(std::vector<const BatchCandidate*> ranked,
   // moves.  Anchor the score floor on the best path-driver move when any are
   // present so a high-scoring capture-cell move does not filter out valid
   // path-driver moves.
-  const bool has_path_drivers = std::ranges::any_of(
-      ranked,
-      [](const BatchCandidate* candidate) { return !candidate->is_capture_cell; });
+  const bool has_path_drivers
+      = std::ranges::any_of(ranked, [](const BatchCandidate* candidate) {
+          return !candidate->is_capture_cell;
+        });
   float best_local_score = 0.0f;
   bool local_score_ordered = true;
   for (size_t index = 0; index < ranked.size(); ++index) {

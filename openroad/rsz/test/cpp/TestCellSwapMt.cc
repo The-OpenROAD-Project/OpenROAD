@@ -355,9 +355,7 @@ TEST_F(TestResizerMtSequential, CellSwapImpactSkipsIdealRegisterClockNet)
   ASSERT_NE(q_net, nullptr);
 
   const auto contains_net = [](const MoveImpact& impact, const sta::Net* net) {
-    return std::find(impact.timing_effect_nets.begin(),
-                     impact.timing_effect_nets.end(),
-                     net)
+    return std::ranges::find(impact.timing_effect_nets, net)
            != impact.timing_effect_nets.end();
   };
 
