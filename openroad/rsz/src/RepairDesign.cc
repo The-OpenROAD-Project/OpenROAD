@@ -108,6 +108,27 @@ bool RepairDesign::hasFanoutViolation(const sta::Pin* drvr_pin)
   return max_fanout > 0.0 && fanout_slack < 0.0;
 }
 
+bool RepairDesign::isEarlySizingCandidate(const sta::Pin* drvr_pin)
+{
+  // On an unplaced netlist only nets over their fanout limit are repaired:
+  // gain buffering and sizing on top of synthesis's own buffer trees and
+  // sizes lengthen their paths.
+  return resizer_->okToBufferNet(drvr_pin)
+         && !sta_->isClock(drvr_pin, sta_->cmdMode())
+         // Exclude tie hi/low cells and supply nets.
+         && !sta_->isConstant(drvr_pin, sta_->cmdMode())
+         && (!fanout_violations_only_ || hasFanoutViolation(drvr_pin));
+}
+
+bool RepairDesign::hasEarlySizingCandidate()
+{
+  sta_->checkFanoutPreamble();
+  return std::ranges::any_of(sta_->levelizedDrvrVertices(),
+                             [this](sta::Vertex* drvr) {
+                               return isEarlySizingCandidate(drvr->pin());
+                             });
+}
+
 // Repair long wires, max slew, max capacitance, max fanout violations
 // The whole enchilada.
 // max_wire_length zero for none (meters)
@@ -205,17 +226,7 @@ void RepairDesign::performEarlySizingRound(int& repaired_net_count)
     odb::dbNet* net_db = nullptr;
     odb::dbModNet* mod_net_db = nullptr;
     db_network_->staToDb(net, net_db, mod_net_db);
-    // On an unplaced netlist only nets over their fanout limit are repaired:
-    // gain buffering and sizing on top of synthesis's own buffer trees and
-    // sizes lengthen their paths.
-    const bool repair_net
-        = resizer_->okToBufferNet(drvr_pin)
-          && !sta_->isClock(drvr_pin, sta_->cmdMode())
-          // Exclude tie hi/low cells and supply nets.
-          && !sta_->isConstant(drvr_pin, sta_->cmdMode())
-          && (!fanout_violations_only_ || hasFanoutViolation(drvr_pin));
-
-    if (repair_net) {
+    if (isEarlySizingCandidate(drvr_pin)) {
       search_->findRequireds(drvr->level() + 1);
       debugPrint(logger_,
                  RSZ,
@@ -305,6 +316,12 @@ void RepairDesign::repairDesign(
   resize_count_ = 0;
   rerouted_nets_ = 0;
   resizer_->resized_multi_output_insts_.clear();
+
+  // On an unplaced netlist early sizing repairs only nets over their fanout
+  // limit; with none, skip it, its slew annotations, and its second search.
+  if (initial_sizing && fanout_violations_only_) {
+    initial_sizing = hasEarlySizingCandidate();
+  }
 
   // Skip dirty-driver tracking for initial_sizing (early sizing mutates the
   // netlist so VertexIds can be reused and dirties most loads anyway) and for
