@@ -43,6 +43,8 @@ class BufferSiteFinder
     // Lower-left corner to place the cell at, on a row origin and on the site
     // grid.
     odb::Point location;
+    // Whether `location` was already moved to a free site of `region`.
+    bool snapped = false;
     // The GCell-sized area `congestion` and `density` describe.
     odb::Rect region;
     // Distance from the requested location, in DBU.
@@ -283,6 +285,10 @@ class BufferSiteFinder
   odb::Point alignIn(const odb::Rect& bounds,
                      const odb::Point& desired,
                      odb::dbMaster* master);
+
+  // Whether `at` is a row origin on the site grid, with a `master`-sized cell
+  // inside the rows.
+  bool onSites(const odb::Point& at, odb::dbMaster* master);
 
   // Nearest aligned spot to `desired` inside `bounds` whose `master`-sized
   // footprint `accept` takes, a footprint at a time for `max_rings` rings.

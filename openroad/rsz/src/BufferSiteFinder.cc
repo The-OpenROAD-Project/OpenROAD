@@ -270,6 +270,18 @@ void BufferSiteFinder::record(const std::function<void(Stats&)>& update)
   update(stats_);
 }
 
+bool BufferSiteFinder::onSites(const odb::Point& at, odb::dbMaster* master)
+{
+  const RowGrid* grid = rowGrid();
+  if (grid == nullptr || master == nullptr) {
+    return false;
+  }
+  const int width = static_cast<int>(master->getWidth());
+  return at.x() >= grid->x_min && at.x() + width <= grid->x_max
+         && (at.x() - grid->x_min) % grid->site_width == 0
+         && std::ranges::binary_search(grid->row_y, at.y());
+}
+
 odb::Point BufferSiteFinder::alignIn(const odb::Rect& bounds,
                                      const odb::Point& desired,
                                      odb::dbMaster* master)
@@ -387,8 +399,13 @@ odb::Point BufferSiteFinder::freeSiteInRegion(const Site& site,
     return site.location;
   }
   // A point costed off the rows (a rebuffer kept in its home GCell) is snapped
-  // to a site first, so what is checked for room is where the cell will sit.
-  const odb::Point planned = alignIn(site.region, site.location, master);
+  // to a site first, so what is checked for room is where the cell will sit. A
+  // site already inside the region stays: its origin may lie within a
+  // footprint of the edge, which alignIn() would pull back onto its neighbor.
+  const odb::Point planned
+      = site.region.intersects(site.location) && onSites(site.location, master)
+            ? site.location
+            : alignIn(site.region, site.location, master);
   if (isFreeSpot(planned, master)) {
     return planned;
   }
@@ -539,8 +556,11 @@ std::optional<BufferSiteFinder::Site> BufferSiteFinder::siteNewCell(
   if (!site || site->region.dx() <= 0 || site->region.dy() <= 0) {
     return site;
   }
-  // Snapped into the judged GCell and off any cell already there.
-  site->location = freeSiteInRegion(*site, master);
+  // Snapped into the judged GCell and off any cell already there, unless
+  // siteEmptiest() did so for another GCell.
+  if (!site->snapped) {
+    site->location = freeSiteInRegion(*site, master);
+  }
   return site;
 }
 
@@ -717,6 +737,7 @@ std::optional<BufferSiteFinder::Site> BufferSiteFinder::siteEmptiest(
   site.density = best->density;
   site.location = desired;
   site.location = freeSiteInRegion(site, master);
+  site.snapped = true;
   site.displacement = odb::Point::manhattanDistance(desired, site.location);
   record([&site](Stats& s) {
     s.sited++;
