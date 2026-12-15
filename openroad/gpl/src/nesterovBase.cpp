@@ -5292,12 +5292,10 @@ void NesterovBase::writeGCellVectorsToCSV(const std::string& filename,
     add_header("nextCoordi");
     add_header("initCoordi");
 
-    if (snapshot_saved_) {
-      add_header("snapshotCoordi");
-      add_header("snapshotSLPCoordi");
-      add_header("snapshotSLPSumGrads");
-      add_header("snapshotPrevSLPSumGrads");
-    }
+    add_header("snapshotCoordi");
+    add_header("snapshotSLPCoordi");
+    add_header("snapshotSLPSumGrads");
+    add_header("snapshotPrevSLPSumGrads");
 
     file << "\n";
   }
@@ -5335,6 +5333,12 @@ void NesterovBase::writeGCellVectorsToCSV(const std::string& filename,
       add_value(snapshotSLPCoordi_);
       add_value(snapshotSLPSumGrads_);
       add_value(snapshotPrevSLPSumGrads_);
+    } else {
+      // Snapshot vectors are allocated on the first snapshot; write zeros
+      // until then so every row matches the header.
+      for (int k = 0; k < 4; ++k) {
+        file << ",0,0";
+      }
     }
 
     file << "\n";
