@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -2502,15 +2503,18 @@ class TestResizerUnplaced : public TestResizer
  protected:
   static constexpr int kMaxFanout = 10;
 
+  // No max_fanout leaves the netlist without a fanout constraint.
   void readUnplacedFanout(const bool hierarchy,
-                          const int max_fanout = kMaxFanout)
+                          const std::optional<int> max_fanout = kMaxFanout,
+                          const std::string& verilog_file
+                          = "TestResizer_UnplacedFanout.v")
   {
-    readVerilogAndSetup("TestResizer_UnplacedFanout.v",
-                        /*init_default_sdc=*/true,
-                        hierarchy);
-    sta::Cell* top_cell = db_network_->cell(db_network_->topInstance());
-    sta_->setFanoutLimit(
-        top_cell, sta::MinMax::max(), max_fanout, sta_->cmdMode()->sdc());
+    readVerilogAndSetup(verilog_file, /*init_default_sdc=*/true, hierarchy);
+    if (max_fanout) {
+      sta::Cell* top_cell = db_network_->cell(db_network_->topInstance());
+      sta_->setFanoutLimit(
+          top_cell, sta::MinMax::max(), *max_fanout, sta_->cmdMode()->sdc());
+    }
     for (odb::dbInst* inst : block_->getInsts()) {
       original_insts_.insert(inst->getName());
     }
@@ -2564,6 +2568,33 @@ class TestResizerUnplaced : public TestResizer
       return -1;
     }
     return findITerm(inv, "ZN")->getNet()->getITermCount() - 1;
+  }
+
+  // Loads on the flat net of the top-level input port a.
+  int portFanout() const
+  {
+    odb::dbBTerm* port = block_->findBTerm("a");
+    EXPECT_NE(port, nullptr);
+    if (port == nullptr) {
+      return -1;
+    }
+    return port->getNet()->getITermCount();
+  }
+
+  // Most loads on the output net of any instance repair_design inserted.
+  int maxBufferFanout() const
+  {
+    int max_fanout = 0;
+    for (odb::dbInst* inst : newInsts()) {
+      for (odb::dbITerm* iterm : inst->getITerms()) {
+        if (iterm->isOutputSignal() && iterm->getNet() != nullptr) {
+          max_fanout = std::max(
+              max_fanout,
+              static_cast<int>(iterm->getNet()->getITermCount()) - 1);
+        }
+      }
+    }
+    return max_fanout;
   }
 
   void checkUnplacedRepair(const bool hierarchy)
@@ -2621,6 +2652,36 @@ TEST_F(TestResizerUnplaced, RepairDesignLeavesUnplacedNetsWithinFanoutLimit)
     EXPECT_EQ(inst->getMaster()->getName(), masters[inst->getName()])
         << inst->getName();
   }
+}
+
+// With no liberty or SDC fanout limit, the default backstop bounds the
+// branching of the gain buffer tree on an unplaced netlist.
+TEST_F(TestResizerUnplaced, RepairDesignBuffersUnconstrainedStdCellDriver)
+{
+  readUnplacedFanout(/*hierarchy=*/true, /*max_fanout=*/std::nullopt);
+  ASSERT_FALSE(resizer_.hasPlacedStdCells());
+  ASSERT_GT(broadcastFanout(), Resizer::kDefaultMaxFanout);
+
+  repairDesign();
+
+  EXPECT_GT(resizer_.repairDesignBufferCount(), 0);
+  EXPECT_LE(broadcastFanout(), Resizer::kDefaultMaxFanout);
+  EXPECT_LE(maxBufferFanout(), Resizer::kDefaultMaxFanout);
+}
+
+TEST_F(TestResizerUnplaced, RepairDesignBuffersUnconstrainedInputPort)
+{
+  readUnplacedFanout(/*hierarchy=*/true,
+                     /*max_fanout=*/std::nullopt,
+                     "TestResizer_UnplacedPortFanout.v");
+  ASSERT_FALSE(resizer_.hasPlacedStdCells());
+  ASSERT_GT(portFanout(), Resizer::kDefaultMaxFanout);
+
+  repairDesign();
+
+  EXPECT_GT(resizer_.repairDesignBufferCount(), 0);
+  EXPECT_LE(portFanout(), Resizer::kDefaultMaxFanout);
+  EXPECT_LE(maxBufferFanout(), Resizer::kDefaultMaxFanout);
 }
 
 TEST_F(TestResizerUnplaced, RepairDesignPlacesBuffersOnPlacedNetlist)

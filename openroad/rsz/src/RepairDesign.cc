@@ -224,12 +224,20 @@ void RepairDesign::performEarlySizingRound(int& repaired_net_count)
                  "  Net {} is eligible for repair.",
                  network_->pathName(net));
       float fanout, max_fanout, fanout_slack;
-      // Gain buffering takes max_fanout as the branching bound of the tree it
-      // builds, not as a violation limit, and relies on an unconstrained net
-      // reporting no limit so the gain criterion alone picks the branching.
-      // Feeding it the backstop would cap every net at that value instead.
-      sta_->checkFanout(
-          drvr_pin, sta_->cmdMode(), max_, fanout, max_fanout, fanout_slack);
+      if (fanout_violations_only_) {
+        // Only nets over their fanout limit get here, so the limit, the
+        // default backstop on an unconstrained net, bounds the branching.
+        resizer_->checkFanout(
+            drvr_pin, sta_->cmdMode(), max_, fanout, max_fanout, fanout_slack);
+      } else {
+        // Gain buffering takes max_fanout as the branching bound of the tree
+        // it builds, not as a violation limit, and relies on an unconstrained
+        // net reporting no limit so the gain criterion alone picks the
+        // branching. Feeding it the backstop would cap every net at that
+        // value instead.
+        sta_->checkFanout(
+            drvr_pin, sta_->cmdMode(), max_, fanout, max_fanout, fanout_slack);
+      }
 
       bool repaired_net = false;
       if (max_fanout <= 0 || max_fanout > 1e9) {
