@@ -1119,6 +1119,123 @@ TEST_F(FixedSupplyViaTest, UnconnectedSupplyPinWarnsOnce)
   EXPECT_EQ(second->findITerm("P")->getNet(), nullptr);
 }
 
+TEST_F(FixedSupplyViaTest, NegotiationParallelPdnAwareDeterministicWarning)
+{
+  constexpr int kRows = 16;
+  constexpr int kSites = 256;
+  constexpr int kCells = 1280;
+
+  auto run_with_threads = [&](const int threads) {
+    odb::dbBlock::destroy(block_);
+    block_ = odb::dbBlock::create(chip_, "pdn_par_test");
+    block_->setDefUnits(lib_->getTech()->getLefUnits());
+    block_->setDieArea(
+        odb::Rect(0, 0, kSites * kSiteWidth, kRows * kRowHeight));
+    for (int r = 0; r < kRows; ++r) {
+      odb::dbRow::create(block_,
+                         ("PROW_" + std::to_string(r)).c_str(),
+                         site_,
+                         0,
+                         r * kRowHeight,
+                         odb::dbOrientType::R0,
+                         odb::dbRowDir::HORIZONTAL,
+                         kSites,
+                         kSiteWidth);
+    }
+    block_->setCoreArea(block_->computeCoreArea());
+
+    supply_ = odb::dbNet::create(block_, "VDD");
+    supply_->setSigType(odb::dbSigType::POWER);
+    supply_->setSpecial();
+
+    odb::dbMaster* master = lib_->findMaster("VIA_PAR_CELL");
+    if (master == nullptr) {
+      master = odb::dbMaster::create(lib_, "VIA_PAR_CELL");
+      master->setType(odb::dbMasterType::CORE);
+      master->setWidth(kSiteWidth);
+      master->setHeight(kRowHeight);
+      master->setSite(site_);
+      odb::dbMTerm* term = odb::dbMTerm::create(
+          master, "P", odb::dbIoType::INOUT, odb::dbSigType::POWER);
+      odb::dbMPin* pin = odb::dbMPin::create(term);
+      odb::dbBox::create(pin, routing_, 50, 100, 150, 200);
+      master->setFrozen();
+    }
+
+    odb::dbSWire* wire = odb::dbSWire::create(supply_, odb::dbWireType::ROUTED);
+    std::vector<odb::dbInst*> insts;
+    insts.reserve(kCells);
+    for (int i = 0; i < kCells; ++i) {
+      const int r = i % kRows;
+      const int sx = 2 + (i / kRows) * 3;
+      odb::dbInst* inst
+          = makeInst(block_,
+                     master,
+                     ("via_c_" + std::to_string(i)).c_str(),
+                     {
+                         .location = {sx * kSiteWidth, r * kRowHeight},
+                         .status = odb::dbPlacementStatus::PLACED,
+                         .iterms = {},
+                     });
+      insts.push_back(inst);
+      // Leave multiple cells' supply pins unconnected over fixed vias.
+      if (i >= 5 && i % 40 == 5) {
+        EXPECT_NE(odb::dbSBox::create(wire,
+                                      via_,
+                                      sx * kSiteWidth + 100,
+                                      r * kRowHeight + 150,
+                                      odb::dbWireShapeType::STRIPE),
+                  nullptr);
+      } else {
+        inst->findITerm("P")->connect(supply_);
+      }
+    }
+
+    Opendp dp(db_.get(), &logger_);
+    dp.setThreadCount(threads);
+    logger_.redirectStringBegin();
+    dp.detailedPlacement(0,
+                         0,
+                         "",
+                         /*incremental=*/false,
+                         /*use_diamond_legalizer=*/false,
+                         -1,
+                         -1,
+                         -1.0,
+                         /*disable_window_extension=*/false,
+                         /*quiet=*/false,
+                         /*pdn_aware=*/true);
+    const std::string log = logger_.redirectStringEnd();
+    EXPECT_NO_THROW(dp.checkPlacement(/*verbose=*/false));
+
+    std::vector<std::tuple<int, int, int>> placements;
+    placements.reserve(insts.size());
+    for (odb::dbInst* inst : insts) {
+      const odb::Point pt = inst->getLocation();
+      placements.emplace_back(pt.x(), pt.y(), inst->getOrient().getValue());
+    }
+    return std::pair{placements, log};
+  };
+
+  auto extract_dpl_0502 = [](const std::string& log) {
+    const size_t pos = log.find("DPL-0502");
+    EXPECT_NE(pos, std::string::npos);
+    EXPECT_EQ(log.find("DPL-0502", pos + 1), std::string::npos);
+    const size_t eol = log.find('\n', pos);
+    return log.substr(pos, eol == std::string::npos ? eol : eol - pos);
+  };
+
+  const auto [ref_placements, ref_log] = run_with_threads(1);
+  const std::string ref_warn = extract_dpl_0502(ref_log);
+  EXPECT_NE(ref_warn.find("via_c_5/P"), std::string::npos);
+
+  for (const int threads : {4, 8}) {
+    const auto [placements, log] = run_with_threads(threads);
+    EXPECT_EQ(placements, ref_placements);
+    EXPECT_EQ(extract_dpl_0502(log), ref_warn);
+  }
+}
+
 TEST_F(FixedSupplyViaTest, UnconnectedSignalPinDoesNotWarn)
 {
   makeCell(routing_, /*terminal=*/true, odb::dbSigType::SIGNAL);
@@ -1698,6 +1815,146 @@ TEST_F(CheckPlacementTest, NegotiationParallelBitExact)
     dp.detailedPlacement(0, 0);
     dp.checkPlacement(/*verbose=*/false);
 
+    placements.reserve(insts.size());
+    for (odb::dbInst* inst : insts) {
+      const odb::Point pt = inst->getLocation();
+      placements.emplace_back(pt.x(), pt.y(), inst->getOrient().getValue());
+    }
+    return placements;
+  };
+
+  const auto ref_1t = run_with_threads(1);
+  const auto res_4t = run_with_threads(4);
+  const auto res_8t = run_with_threads(8);
+  EXPECT_EQ(res_4t, ref_1t);
+  EXPECT_EQ(res_8t, ref_1t);
+}
+
+TEST_F(CheckPlacementTest, NegotiationParallelHybridMultiRowSync)
+{
+  // Build a hybrid-height row grid (short rows of 1400 DBU + tall rows of
+  // 4200 DBU without a ROWPATTERN) so a tall-site cell starting on a short row
+  // has neg_cell.height == 1 while its DBU footprint spans 3 short grid rows.
+  // Placing a 1x neighbor (with lower instance ID so it sorts ahead of the
+  // tall cell) on the tall cell's top row straddles a parallel
+  // syncAllCellsToDplGrid band boundary.
+  constexpr int kShortHeight = 1400;
+  constexpr int kTallHeight = 3 * kShortHeight + 200;
+  constexpr int kShortRows = 24;
+  constexpr int kTallRows = 4;
+  constexpr int kSites = 1500;
+  constexpr int kFillerCells = 4200;
+
+  odb::dbSite* short_site = odb::dbSite::create(lib_, "HYB_SHORT");
+  short_site->setClass(odb::dbSiteClass::CORE);
+  short_site->setWidth(kSiteWidth);
+  short_site->setHeight(kShortHeight);
+  short_site->setSymmetryY();
+
+  odb::dbSite* tall_site = odb::dbSite::create(lib_, "HYB_TALL");
+  tall_site->setClass(odb::dbSiteClass::CORE);
+  tall_site->setWidth(kSiteWidth);
+  tall_site->setHeight(kTallHeight);
+  tall_site->setSymmetryY();
+
+  odb::dbMaster* short_m = odb::dbMaster::create(lib_, "HYB_SHORT_CELL");
+  short_m->setType(odb::dbMasterType::CORE);
+  short_m->setWidth(2 * kSiteWidth);
+  short_m->setHeight(kShortHeight);
+  short_m->setSite(short_site);
+  short_m->setSymmetryX();
+  short_m->setSymmetryY();
+  short_m->setFrozen();
+
+  odb::dbMaster* tall_m = odb::dbMaster::create(lib_, "HYB_TALL_CELL");
+  tall_m->setType(odb::dbMasterType::CORE);
+  tall_m->setWidth(2 * kSiteWidth);
+  tall_m->setHeight(kTallHeight);
+  tall_m->setSite(tall_site);
+  tall_m->setSymmetryX();
+  tall_m->setSymmetryY();
+  tall_m->setFrozen();
+
+  auto run_with_threads = [&](const int threads) {
+    odb::dbBlock::destroy(block_);
+    block_ = odb::dbBlock::create(chip_, "hybrid_par_test");
+    block_->setDefUnits(lib_->getTech()->getLefUnits());
+    const int tall_y0 = kCoreY + kShortRows * kShortHeight;
+    block_->setDieArea(odb::Rect(0,
+                                 0,
+                                 (kSites + 40) * kSiteWidth,
+                                 tall_y0 + (kTallRows + 2) * kTallHeight));
+    for (int r = 0; r < kShortRows; ++r) {
+      odb::dbRow::create(block_,
+                         ("SROW_" + std::to_string(r)).c_str(),
+                         short_site,
+                         kCoreX,
+                         kCoreY + r * kShortHeight,
+                         odb::dbOrientType::R0,
+                         odb::dbRowDir::HORIZONTAL,
+                         kSites,
+                         kSiteWidth);
+    }
+    for (int r = 0; r < kTallRows; ++r) {
+      odb::dbRow::create(block_,
+                         ("TROW_" + std::to_string(r)).c_str(),
+                         tall_site,
+                         kCoreX,
+                         tall_y0 + r * kTallHeight,
+                         odb::dbOrientType::R0,
+                         odb::dbRowDir::HORIZONTAL,
+                         kSites,
+                         kSiteWidth);
+    }
+    block_->setCoreArea(block_->computeCoreArea());
+
+    std::vector<odb::dbInst*> insts;
+    insts.reserve(kFillerCells + 64);
+
+    // Create each top-row neighbor before its tall cell so the neighbor has a
+    // smaller cell index and sorts ahead of the tall cell at iteration 0.
+    // For grid_h_ = 28 and 4 threads, band 1 starts at y_lo = 7: r = 5 has
+    // neg_cell.y + 1 + 1 = 7 <= y_lo < padded.yhi = 8.
+    for (int r = 0; r <= kShortRows - 3; ++r) {
+      const int tx = kCoreX + (20 + r * 20) * kSiteWidth;
+      insts.push_back(
+          makeInst(block_,
+                   short_m,
+                   ("top_nbr_" + std::to_string(r)).c_str(),
+                   {
+                       .location
+                       = {tx + 2 * kSiteWidth, kCoreY + (r + 2) * kShortHeight},
+                       .status = odb::dbPlacementStatus::PLACED,
+                   }));
+      insts.push_back(makeInst(block_,
+                               tall_m,
+                               ("tall_" + std::to_string(r)).c_str(),
+                               {
+                                   .location = {tx, kCoreY + r * kShortHeight},
+                                   .status = odb::dbPlacementStatus::PLACED,
+                               }));
+    }
+
+    for (int i = 0; i < kFillerCells; ++i) {
+      const int r = i % kShortRows;
+      const int sx = 600 + (i / kShortRows) * 4;
+      insts.push_back(makeInst(
+          block_,
+          short_m,
+          ("f_" + std::to_string(i)).c_str(),
+          {
+              .location = {kCoreX + sx * kSiteWidth, kCoreY + r * kShortHeight},
+              .status = odb::dbPlacementStatus::PLACED,
+          }));
+    }
+
+    Opendp dp(db_.get(), &logger_);
+    dp.setThreadCount(threads);
+    dp.setPaddingGlobal(1, 0);
+    dp.detailedPlacement(0, 0);
+    EXPECT_NO_THROW(dp.checkPlacement(/*verbose=*/false));
+
+    std::vector<std::tuple<int, int, int>> placements;
     placements.reserve(insts.size());
     for (odb::dbInst* inst : insts) {
       const odb::Point pt = inst->getLocation();

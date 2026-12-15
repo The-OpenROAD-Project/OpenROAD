@@ -922,7 +922,9 @@ void NegotiationLegalizer::syncAllCellsToDplGrid()
       const NegCell& neg_cell = cells_[i];
       if (neg_cell.fixed || neg_cell.db_inst == nullptr
           || neg_cell.node == nullptr || neg_cell.y >= y_hi
-          || neg_cell.y + neg_cell.height + 1 <= y_lo) {
+          || static_cast<int64_t>(row_y_dbu_[neg_cell.y])
+                     + neg_cell.node->getHeight().v
+                 <= row_y_dbu_[y_lo]) {
         continue;
       }
       Node* node = neg_cell.node;
@@ -1243,13 +1245,19 @@ void NegotiationLegalizer::initDirtyLegality(std::vector<int>& illegal)
     }
   }
   const int threads = effectiveThreads();
-#pragma omp parallel for num_threads( \
-        threads) if (threads > 1 && num_cells >= 1024) schedule(guided, 64)
+  const bool parallel = threads > 1 && num_cells >= 1024;
+  if (parallel && drc_engine_ != nullptr) {
+    drc_engine_->setDeferSupplyWarnings(true);
+  }
+#pragma omp parallel for num_threads(threads) if (parallel) schedule(guided, 64)
   for (int i = 0; i < num_cells; ++i) {
     if (!cells_[i].fixed) {
       cells_[i].legal = isCellLegal(i);
       cells_[i].legal_gen = dirty_gen_;
     }
+  }
+  if (parallel && drc_engine_ != nullptr) {
+    drc_engine_->setDeferSupplyWarnings(false);
   }
   for (int i = 0; i < num_cells; ++i) {
     if (!cells_[i].fixed && !cells_[i].legal) {
@@ -1322,13 +1330,19 @@ void NegotiationLegalizer::refreshDirtyCellLegality()
   const uint32_t gen = ++dirty_gen_;
   const int num_cells = static_cast<int>(cells_.size());
   const int threads = effectiveThreads();
-#pragma omp parallel for num_threads( \
-        threads) if (threads > 1 && num_cells >= 1024) schedule(guided, 64)
+  const bool parallel = threads > 1 && num_cells >= 1024;
+  if (parallel && drc_engine_ != nullptr) {
+    drc_engine_->setDeferSupplyWarnings(true);
+  }
+#pragma omp parallel for num_threads(threads) if (parallel) schedule(guided, 64)
   for (int i = 0; i < num_cells; ++i) {
     if (!cells_[i].fixed && isCellDirty(i)) {
       cells_[i].legal = isCellLegal(i);
       cells_[i].legal_gen = gen;
     }
+  }
+  if (parallel && drc_engine_ != nullptr) {
+    drc_engine_->setDeferSupplyWarnings(false);
   }
   if (logger_->debugCheck(utl::DPL, "negotiation_check", 1)) {
     for (int i = 0; std::cmp_less(i, cells_.size()); ++i) {
@@ -1416,13 +1430,19 @@ std::vector<Node*> NegotiationLegalizer::getIllegalNodes() const
   }
   const int num_cells = static_cast<int>(cells_.size());
   const int threads = effectiveThreads();
+  const bool parallel = threads > 1 && num_cells >= 1024;
   std::vector<uint8_t> is_illegal(num_cells, 0);
-#pragma omp parallel for num_threads( \
-        threads) if (threads > 1 && num_cells >= 1024) schedule(guided, 64)
+  if (parallel && drc_engine_ != nullptr) {
+    drc_engine_->setDeferSupplyWarnings(true);
+  }
+#pragma omp parallel for num_threads(threads) if (parallel) schedule(guided, 64)
   for (int i = 0; i < num_cells; ++i) {
     if (!cells_[i].fixed && cells_[i].node != nullptr && !isCellLegal(i)) {
       is_illegal[i] = 1;
     }
+  }
+  if (parallel && drc_engine_ != nullptr) {
+    drc_engine_->setDeferSupplyWarnings(false);
   }
   for (int i = 0; i < num_cells; ++i) {
     if (is_illegal[i] != 0) {
