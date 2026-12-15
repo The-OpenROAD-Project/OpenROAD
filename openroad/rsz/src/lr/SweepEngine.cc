@@ -468,7 +468,15 @@ SweepEngine::Stats SweepEngine::sweep(LrState& state,
       continue;
     }
     sta::LibertyCell* prev = network->libertyCell(r.inst);
+    const bool grows_area = r.best_cell->area() > prev->area();
+    if (grows_area && resizer_->overMaxArea()) {
+      continue;
+    }
     if (resizer_->replaceCell(r.inst, r.best_cell)) {
+      if (grows_area && resizer_->overMaxArea()) {
+        resizer_->replaceCell(r.inst, prev);
+        continue;
+      }
       ++stats.moves;
       movers.push_back({.inst = r.inst, .prev_cell = prev});
       if (r.best_is_downsize) {

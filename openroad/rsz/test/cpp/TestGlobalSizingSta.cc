@@ -9,10 +9,12 @@
 
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "est/EstimateParasitics.h"
 #include "gtest/gtest.h"
 #include "lr/LrState.hh"
 #include "lr/LrSubproblem.hh"
 #include "lr/ObjectivePower.hh"
+#include "lr/SweepEngine.hh"
 #include "lr/Termination.hh"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
@@ -34,6 +36,7 @@
 #include "sta/Transition.hh"
 #include "tst/IntegratedFixture.h"
 #include "tst/fixture.h"
+#include "utl/ThreadPool.h"
 
 namespace rsz {
 namespace {
@@ -489,6 +492,53 @@ TEST_F(GlobalSizingStaTest, BestTrackerRestoresUnclosableFallback)
 
   EXPECT_TRUE(tracker.restore(state));
   EXPECT_EQ(db_network_->libertyCell(u), x2);
+}
+
+TEST_F(GlobalSizingStaTest, SweepRespectsMaxUtilization)
+{
+  // Give the verilog-only block a finite core area so setMaxUtilization sets a
+  // max_area_ tight enough that any area-increasing upsize would exceed it.
+  block_->setDieArea(odb::Rect(0, 0, 100000, 100000));
+  block_->setCoreArea(odb::Rect(0, 0, 100000, 100000));
+  resizer_.initBlock();
+  // Downsize BUF_X2 first so no downsize frees area during the sweep.
+  ASSERT_TRUE(resizer_.replaceCell(inst("u_buf"),
+                                   db_network_->findLibertyCell("BUF_X1")));
+  sta_->findRequireds();
+  sta_->checkCapacitancesPreamble(sta_->scenes());
+  sta_->checkSlewsPreamble();
+
+  const double area_before = resizer_.designArea();
+  resizer_.setMaxUtilization((area_before / resizer_.coreArea()) * 1.0001);
+  ASSERT_FALSE(resizer_.overMaxArea());
+
+  GlobalSizingConfig cfg;
+  LrState state;
+  state.resizer = &resizer_;
+  state.sta = sta_.get();
+  state.network = db_network_;
+  state.graph = sta_->graph();
+  state.logger = &logger_;
+  state.config = &cfg;
+  state.max = sta::MinMax::max();
+  state.T = 1e-9f;
+  state.allocate();
+  std::ranges::fill(state.lambda, 1e3f);
+  state.objective_power.cacheActivities(sta_.get(), sta_->cmdScene());
+
+  utl::ThreadPool pool(1);
+  SweepEngine engine(&resizer_, &pool);
+  {
+    est::IncrementalParasiticsGuard guard(&ep_);
+    engine.sweep(state, /*timing_weight=*/1e6f, /*power_phase=*/false);
+    EXPECT_FALSE(resizer_.overMaxArea());
+    EXPECT_DOUBLE_EQ(resizer_.designArea(), area_before);
+
+    // Without the utilization cap, the same sweep grows cell area.
+    resizer_.setMaxUtilization(0.0);
+    engine.sweep(state, /*timing_weight=*/1e6f, /*power_phase=*/false);
+    EXPECT_GT(resizer_.designArea(), area_before);
+  }
 }
 
 }  // namespace

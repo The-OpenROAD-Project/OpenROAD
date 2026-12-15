@@ -900,11 +900,13 @@ cc_test(
     deps = [
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
+        "//openroad/est",
         "//openroad/odb/src/db",
         "//openroad/rsz:rsz_impl",
         "//openroad/sta:opensta_lib",
         "//openroad/tst",
         "//openroad/tst:integrated_fixture",
+        "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
