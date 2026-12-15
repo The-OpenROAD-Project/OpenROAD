@@ -16,11 +16,13 @@
 #include "infrastructure/Grid.h"
 #include "infrastructure/Objects.h"
 #include "infrastructure/Padding.h"
+#include "infrastructure/architecture.h"
 #include "infrastructure/network.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "odb/lefin.h"
+#include "optimization/detailed_manager.h"
 #include "tst/fixture.h"
 #include "tst/nangate45_fixture.h"
 #include "utl/Logger.h"
@@ -916,6 +918,42 @@ TEST_F(CheckPlacementTest, ProtrudingViaMetalOutsideStripeBlocksSignalPin)
   EXPECT_EQ(runCheck(/*check_fixed=*/true, /*check_placeable=*/false),
             "DPL-0041");
   EXPECT_EQ(failureCount("Blocked_layers_failures"), 1);
+}
+
+TEST(DetailedMgrTest, RequiresConnectivity)
+{
+  utl::Logger logger;
+  Architecture arch;
+  arch.setMinX(DbuX{0});
+  arch.setMaxX(DbuX{1000});
+  arch.setMinY(DbuY{0});
+  arch.setMaxY(DbuY{1000});
+  Architecture::Row* row = arch.createAndAddRow();
+  row->setHeight(DbuY{1000});
+  Network network(&logger);
+  Grid grid(&logger);
+
+  EXPECT_FALSE(network.hasConnectivity());
+  try {
+    DetailedMgr mgr(&arch, &network, &grid, nullptr, &logger);
+    FAIL() << "Expected DetailedMgr to reject Network without connectivity";
+  } catch (const std::runtime_error& err) {
+    EXPECT_EQ(std::string(err.what()), "DPL-0403");
+  }
+
+  network.setHasConnectivity(true);
+  EXPECT_TRUE(network.hasConnectivity());
+  EXPECT_NO_THROW(
+      { DetailedMgr mgr(&arch, &network, &grid, nullptr, &logger); });
+
+  network.clear();
+  EXPECT_FALSE(network.hasConnectivity());
+  try {
+    DetailedMgr mgr(&arch, &network, &grid, nullptr, &logger);
+    FAIL() << "Expected DetailedMgr to reject Network after clear()";
+  } catch (const std::runtime_error& err) {
+    EXPECT_EQ(std::string(err.what()), "DPL-0403");
+  }
 }
 
 // Higher routing layers isolate supply-via checks from legacy pin blockages.
