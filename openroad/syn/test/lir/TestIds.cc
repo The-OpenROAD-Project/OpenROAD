@@ -5,6 +5,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <unordered_set>
 
@@ -30,77 +31,63 @@ concept HasValue = requires(T id) { id.value(); };
 template <typename T>
 concept HasRawIndex = requires(T id) { id.rawIndex(); };
 
-TEST(IdTest, DefaultIsInvalid)
+template <typename T, bool Ordered, size_t ExpectedSize>
+void checkHandleTraits()
 {
-  ObjId id;
+  EXPECT_TRUE(std::equality_comparable<T>);
+  EXPECT_EQ(std::three_way_comparable<T>, Ordered);
+  EXPECT_EQ(HasValue<T>, Ordered);
+  EXPECT_EQ(HasRawIndex<T>, !Ordered);
+  EXPECT_EQ(sizeof(T), ExpectedSize);
+}
+
+TEST(IdTest, DefaultTraitsSizesHashingAndBoundaries)
+{
+  const ObjId id;
   EXPECT_FALSE(id.isValid());
   EXPECT_EQ(id, ObjId::invalid());
   EXPECT_TRUE(ObjId(0).isValid());
-}
 
-TEST(IdTest, OrderingAndEquality)
-{
   EXPECT_LT(ObjId(1), ObjId(2));
   EXPECT_EQ(ObjId(7), ObjId(7));
   EXPECT_NE(ObjId(7), ObjId(8));
   EXPECT_LT(ObjId(0), ObjId::invalid());
   EXPECT_LT(ModId(1), ModId(2));
 
-  EXPECT_TRUE(std::equality_comparable<ObjId>);
-  EXPECT_TRUE(std::equality_comparable<ModId>);
-  EXPECT_TRUE(std::equality_comparable<NameId>);
-  EXPECT_TRUE(std::equality_comparable<ConstId>);
-  EXPECT_TRUE(std::equality_comparable<RegClassId>);
-  EXPECT_TRUE(std::equality_comparable<LibCellId>);
-  EXPECT_TRUE(std::equality_comparable<OpSpecId>);
-
-  // Pool handles have no relational ordering (<, <=, >, >=) so code cannot
-  // accidentally sort or order by pool insertion order.
-  EXPECT_TRUE(std::three_way_comparable<ObjId>);
-  EXPECT_TRUE(std::three_way_comparable<ModId>);
-  EXPECT_FALSE(std::three_way_comparable<NameId>);
-  EXPECT_FALSE(std::three_way_comparable<ConstId>);
-  EXPECT_FALSE(std::three_way_comparable<RegClassId>);
-  EXPECT_FALSE(std::three_way_comparable<LibCellId>);
-  EXPECT_FALSE(std::three_way_comparable<OpSpecId>);
-
-  // Nor a value(): only an explicit rawIndex() for bounds checks and
-  // payload fields, so the raw number cannot leak into results by accident.
-  EXPECT_TRUE(HasValue<ObjId>);
-  EXPECT_TRUE(HasValue<ModId>);
-  EXPECT_FALSE(HasValue<NameId>);
-  EXPECT_FALSE(HasValue<ConstId>);
-  EXPECT_FALSE(HasValue<RegClassId>);
-  EXPECT_FALSE(HasValue<LibCellId>);
-  EXPECT_FALSE(HasValue<OpSpecId>);
-  EXPECT_TRUE(HasRawIndex<NameId>);
-  EXPECT_FALSE(HasRawIndex<ObjId>);
-}
-
-TEST(IdTest, Hashable)
-{
-  absl::flat_hash_set<ModId> absl_set = {ModId(1), ModId(2), ModId(1)};
-  EXPECT_EQ(absl_set.size(), 2u);
-  std::unordered_set<NameId> std_set = {NameId(3), NameId(3)};
-  EXPECT_EQ(std_set.size(), 1u);
-}
-
-TEST(IdTest, ObjectIdWidth)
-{
-  // 32 by default; 64 with --define=lir_obj_id_bits=64.
+  // Ordered handles expose value() and <=>; pool handles expose only rawIndex()
+  // and remain 4 bytes regardless of kObjIdBits.
   EXPECT_EQ(sizeof(ObjIndex) * 8, static_cast<size_t>(kObjIdBits));
-  EXPECT_EQ(sizeof(ObjId), sizeof(ObjIndex));
   EXPECT_EQ(ObjId::kInvalidValue, std::numeric_limits<ObjIndex>::max());
-}
+  checkHandleTraits<ObjId, true, sizeof(ObjIndex)>();
+  checkHandleTraits<ModId, true, 4u>();
+  checkHandleTraits<NameId, false, 4u>();
+  checkHandleTraits<ConstId, false, 4u>();
+  checkHandleTraits<RegClassId, false, 4u>();
+  checkHandleTraits<LibCellId, false, 4u>();
+  checkHandleTraits<OpSpecId, false, 4u>();
 
-TEST(IdTest, OtherHandlesStayFourBytes)
-{
-  EXPECT_EQ(sizeof(ModId), 4u);
-  EXPECT_EQ(sizeof(NameId), 4u);
-  EXPECT_EQ(sizeof(ConstId), 4u);
-  EXPECT_EQ(sizeof(RegClassId), 4u);
-  EXPECT_EQ(sizeof(LibCellId), 4u);
-  EXPECT_EQ(sizeof(OpSpecId), 4u);
+  const absl::flat_hash_set<ModId> absl_set = {ModId(1), ModId(2), ModId(1)};
+  EXPECT_EQ(absl_set.size(), 2u);
+  const std::unordered_set<NameId> std_set = {NameId(3), NameId(3)};
+  EXPECT_EQ(std_set.size(), 1u);
+
+  const ObjId max_valid_obj(ObjId::kInvalidValue - 1);
+  EXPECT_TRUE(max_valid_obj.isValid());
+  EXPECT_FALSE(ObjId(ObjId::kInvalidValue).isValid());
+  EXPECT_LT(max_valid_obj, ObjId::invalid());
+  EXPECT_LE(max_valid_obj, max_valid_obj);
+  EXPECT_GT(ObjId::invalid(), max_valid_obj);
+  EXPECT_GE(ObjId::invalid(), ObjId::invalid());
+
+  const ModId max_valid_mod(ModId::kInvalidValue - 1);
+  EXPECT_TRUE(max_valid_mod.isValid());
+  EXPECT_FALSE(ModId(ModId::kInvalidValue).isValid());
+  EXPECT_LE(ModId(0), max_valid_mod);
+  EXPECT_GE(max_valid_mod, ModId(0));
+
+  EXPECT_EQ(NameId(0).rawIndex(), 0u);
+  EXPECT_EQ(NameId::invalid().rawIndex(), NameId::kInvalidValue);
+  EXPECT_NE(std::hash<ObjId>()(ObjId(0)), std::hash<ObjId>()(ObjId(1)));
 }
 
 TEST(IdTest, ObjIdsAboveFourBillion)
@@ -111,8 +98,8 @@ TEST(IdTest, ObjIdsAboveFourBillion)
     EXPECT_TRUE(id.isValid());
     EXPECT_EQ(id.value(), big + 1);
     EXPECT_LT(ObjId(big), id);
-    EXPECT_NE(ObjId(1), id);  // no truncation to 32 bits
-    absl::flat_hash_set<ObjId> set = {id, ObjId(1), ObjId(big + 1)};
+    EXPECT_NE(ObjId(1), id);
+    const absl::flat_hash_set<ObjId> set = {id, ObjId(1), ObjId(big + 1)};
     EXPECT_EQ(set.size(), 2u);
   } else {
     GTEST_SKIP() << "32-bit object ids";

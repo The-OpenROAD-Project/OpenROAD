@@ -31,9 +31,12 @@
 #include "power/Power.hh"
 #include "rsz/Resizer.hh"
 #include "sta/MinMax.hh"
+#include "sta/NetworkClass.hh"
 #include "sta/Parasitics.hh"
+#include "sta/ParasiticsClass.hh"
 #include "sta/PowerClass.hh"
 #include "sta/Scene.hh"
+#include "sta/SdcClass.hh"
 #include "sta/Transition.hh"
 #include "stt/SteinerTreeBuilder.h"
 #include "tst/fixture.h"
@@ -304,10 +307,10 @@ TEST_F(MBFFTestFixture,
   // = 2.4936e8), so KMeans++ samples past cum_sum = 2e8 and selects flop 3 at
   // (0, 10000).
   const std::vector<Flop> flops = {
-      Flop{Point{0.0f, 0.0f}, 0, 0.0f},
-      Flop{Point{10000.0f, 0.0f}, 1, 0.0f},
-      Flop{Point{10000.0f, 0.0f}, 2, 0.0f},
-      Flop{Point{0.0f, 10000.0f}, 3, 0.0f},
+      Flop{.pt = Point{.x = 0.0f, .y = 0.0f}, .idx = 0, .prob = 0.0f},
+      Flop{.pt = Point{.x = 10000.0f, .y = 0.0f}, .idx = 1, .prob = 0.0f},
+      Flop{.pt = Point{.x = 10000.0f, .y = 0.0f}, .idx = 2, .prob = 0.0f},
+      Flop{.pt = Point{.x = 0.0f, .y = 10000.0f}, .idx = 3, .prob = 0.0f},
   };
   const std::vector<int> rand_nums = {0, 25, 13456};
   std::vector<std::vector<Flop>> clusters;
@@ -324,10 +327,10 @@ TEST_F(MBFFTestFixture, KMeansHandlesNegativeRandNums)
   // (-2147483648) does not trigger std::abs(INT_MIN) UB and negative entries
   // preserve the lower 31 bits.
   const std::vector<Flop> flops = {
-      Flop{Point{0.0f, 0.0f}, 0, 0.0f},
-      Flop{Point{100.0f, 0.0f}, 1, 0.0f},
-      Flop{Point{100.0f, 0.0f}, 2, 0.0f},
-      Flop{Point{0.0f, 100.0f}, 3, 0.0f},
+      Flop{.pt = Point{.x = 0.0f, .y = 0.0f}, .idx = 0, .prob = 0.0f},
+      Flop{.pt = Point{.x = 100.0f, .y = 0.0f}, .idx = 1, .prob = 0.0f},
+      Flop{.pt = Point{.x = 100.0f, .y = 0.0f}, .idx = 2, .prob = 0.0f},
+      Flop{.pt = Point{.x = 0.0f, .y = 100.0f}, .idx = 3, .prob = 0.0f},
   };
   const std::vector<int> rand_nums
       = {std::numeric_limits<int>::min(), -2147483648 + 2500000};
@@ -351,9 +354,9 @@ TEST_F(MBFFTestFixture, KMeansHandlesKnnGreaterThanNumFlopsAndEmptyInput)
   // When knn > num_flops, KMeans must cap centers at actual_knn = num_flops
   // instead of spinning in while (chosen.size() < knn).
   const std::vector<Flop> small_flops = {
-      Flop{Point{0.0f, 0.0f}, 0, 0.0f},
-      Flop{Point{10.0f, 0.0f}, 1, 0.0f},
-      Flop{Point{20.0f, 0.0f}, 2, 0.0f},
+      Flop{.pt = Point{.x = 0.0f, .y = 0.0f}, .idx = 0, .prob = 0.0f},
+      Flop{.pt = Point{.x = 10.0f, .y = 0.0f}, .idx = 1, .prob = 0.0f},
+      Flop{.pt = Point{.x = 20.0f, .y = 0.0f}, .idx = 2, .prob = 0.0f},
   };
   MBFFTestPeer::KMeans(
       mbff_.get(), small_flops, /*knn=*/8, clusters, rand_nums);
@@ -361,11 +364,11 @@ TEST_F(MBFFTestFixture, KMeansHandlesKnnGreaterThanNumFlopsAndEmptyInput)
 
   // KMeansDecomp with num_flops < 8 and max_sz < num_flops must also succeed.
   const std::vector<Flop> five_flops = {
-      Flop{Point{0.0f, 0.0f}, 0, 0.0f},
-      Flop{Point{1.0f, 0.0f}, 1, 0.0f},
-      Flop{Point{100.0f, 0.0f}, 2, 0.0f},
-      Flop{Point{101.0f, 0.0f}, 3, 0.0f},
-      Flop{Point{200.0f, 0.0f}, 4, 0.0f},
+      Flop{.pt = Point{.x = 0.0f, .y = 0.0f}, .idx = 0, .prob = 0.0f},
+      Flop{.pt = Point{.x = 1.0f, .y = 0.0f}, .idx = 1, .prob = 0.0f},
+      Flop{.pt = Point{.x = 100.0f, .y = 0.0f}, .idx = 2, .prob = 0.0f},
+      Flop{.pt = Point{.x = 101.0f, .y = 0.0f}, .idx = 3, .prob = 0.0f},
+      Flop{.pt = Point{.x = 200.0f, .y = 0.0f}, .idx = 4, .prob = 0.0f},
   };
   std::vector<std::vector<Flop>> pointsets;
   MBFFTestPeer::KMeansDecomp(mbff_.get(), five_flops, /*max_sz=*/2, pointsets);
@@ -384,9 +387,9 @@ TEST_F(MBFFTestFixture,
   // Checking raw_scaled_sum in double before casting avoids float-to-integer
   // overflow UB even for extreme unnormalized coordinates.
   const std::vector<Flop> extreme_flops = {
-      Flop{Point{0.0f, 0.0f}, 0, 0.0f},
-      Flop{Point{1e10f, 0.0f}, 1, 0.0f},
-      Flop{Point{0.0f, 1e10f}, 2, 0.0f},
+      Flop{.pt = Point{.x = 0.0f, .y = 0.0f}, .idx = 0, .prob = 0.0f},
+      Flop{.pt = Point{.x = 1e10f, .y = 0.0f}, .idx = 1, .prob = 0.0f},
+      Flop{.pt = Point{.x = 0.0f, .y = 1e10f}, .idx = 2, .prob = 0.0f},
   };
   // Also test short and empty rand_nums vectors to verify wrap-around safety.
   std::vector<std::vector<Flop>> clusters;
@@ -409,12 +412,18 @@ TEST_F(MBFFTestFixture, GetKSilhHandlesColocatedFlopsWithoutNaN)
 {
   // Co-located flops across multiple clusters yield a_j == 0 and b_j == 0.
   const std::vector<std::vector<Flop>> clusters = {
-      {Flop{Point{10.0f, 10.0f}, 0, 0.0f}, Flop{Point{10.0f, 10.0f}, 1, 0.0f}},
-      {Flop{Point{10.0f, 10.0f}, 2, 0.0f}, Flop{Point{10.0f, 10.0f}, 3, 0.0f}},
+      {
+          Flop{.pt = Point{.x = 10.0f, .y = 10.0f}, .idx = 0, .prob = 0.0f},
+          Flop{.pt = Point{.x = 10.0f, .y = 10.0f}, .idx = 1, .prob = 0.0f},
+      },
+      {
+          Flop{.pt = Point{.x = 10.0f, .y = 10.0f}, .idx = 2, .prob = 0.0f},
+          Flop{.pt = Point{.x = 10.0f, .y = 10.0f}, .idx = 3, .prob = 0.0f},
+      },
   };
   const std::vector<Point> centers = {
-      Point{10.0f, 10.0f},
-      Point{10.0f, 10.0f},
+      Point{.x = 10.0f, .y = 10.0f},
+      Point{.x = 10.0f, .y = 10.0f},
   };
 
   const float silh = MBFFTestPeer::GetKSilh(mbff_.get(), clusters, centers);
@@ -426,11 +435,14 @@ TEST_F(MBFFTestFixture, GetKSilhHandlesColocatedFlopsWithoutNaN)
 TEST_F(MBFFTestFixture, GetSilhHandlesColocatedSlotsAndSingleTrayWithoutNaN)
 {
   const std::vector<Flop> flops = {
-      Flop{Point{5.0f, 5.0f}, 0, 0.0f},
-      Flop{Point{5.0f, 5.0f}, 1, 0.0f},
+      Flop{.pt = Point{.x = 5.0f, .y = 5.0f}, .idx = 0, .prob = 0.0f},
+      Flop{.pt = Point{.x = 5.0f, .y = 5.0f}, .idx = 1, .prob = 0.0f},
   };
   const Tray colocated_tray{
-      Point{5.0f, 5.0f}, {Point{5.0f, 5.0f}, Point{5.0f, 5.0f}}, {0, 1}};
+      .pt = Point{.x = 5.0f, .y = 5.0f},
+      .slots = {Point{.x = 5.0f, .y = 5.0f}, Point{.x = 5.0f, .y = 5.0f}},
+      .cand = {0, 1},
+  };
 
   // Case 1: Multiple trays with co-located slots (max_den == 0.0f).
   const std::vector<Tray> two_trays = {colocated_tray, colocated_tray};
@@ -443,7 +455,12 @@ TEST_F(MBFFTestFixture, GetSilhHandlesColocatedSlotsAndSingleTrayWithoutNaN)
 
   // Case 2: Single tray (num_trays == 1, min_num remains float::max()).
   const std::vector<Tray> single_tray = {
-      Tray{Point{0.0f, 0.0f}, {Point{0.0f, 0.0f}, Point{10.0f, 0.0f}}, {0, 1}}};
+      Tray{
+          .pt = Point{.x = 0.0f, .y = 0.0f},
+          .slots = {Point{.x = 0.0f, .y = 0.0f}, Point{.x = 10.0f, .y = 0.0f}},
+          .cand = {0, 1},
+      },
+  };
   const std::vector<std::pair<int, int>> single_tray_clusters
       = {{0, 1}, {0, 0}};
   const float silh_single_tray = MBFFTestPeer::GetSilh(
@@ -660,7 +677,7 @@ class ClusterFlopsTest : public MBFFToolsFixture
     clk->setSigType(odb::dbSigType::CLOCK);
     odb::dbBTerm::create(clk, "clk")->setIoType(odb::dbIoType::INPUT);
     odb::dbMaster* master = lib_->findMaster("DFFHQNx1_ASAP7_75t_L");
-    std::mt19937 rng(17);
+    std::mt19937 rng(17);  // NOLINT(bugprone-random-generator-seed)
     std::uniform_int_distribution<int> coord(0, um(100) - 1);
     for (int i = 0; i < count; ++i) {
       const std::string name = absl::StrCat("ff", i);
@@ -732,14 +749,16 @@ class ClusterFlopsTest : public MBFFToolsFixture
         odb::dbITerm* d = inst->findITerm("D");
         odb::dbITerm* qn = inst->findITerm("QN");
         odb::dbITerm* clk = inst->findITerm("CLK");
-        result.push_back({inst->getName(),
-                          d->getNet(),
-                          qn->getNet(),
-                          clk->getNet(),
-                          d->getModNet(),
-                          qn->getModNet(),
-                          clk->getModNet(),
-                          inst->getModule()});
+        result.push_back({
+            .name = inst->getName(),
+            .d = d->getNet(),
+            .qn = qn->getNet(),
+            .clk = clk->getNet(),
+            .d_mod = d->getModNet(),
+            .qn_mod = qn->getModNet(),
+            .clk_mod = clk->getModNet(),
+            .module = inst->getModule(),
+        });
       }
     }
     return result;
@@ -760,7 +779,7 @@ class ClusterFlopsTest : public MBFFToolsFixture
   {
     int count = 0;
     for (odb::dbITerm* iterm : tray->getITerms()) {
-      if (iterm->getMTerm()->getName().starts_with("D")) {
+      if (iterm->getMTerm()->getName().starts_with('D')) {
         ++count;
       }
     }
@@ -822,7 +841,7 @@ class ClusterFlopsTest : public MBFFToolsFixture
     int slots = 0;
     for (odb::dbInst* tray : trays()) {
       for (odb::dbITerm* iterm : tray->getITerms()) {
-        if (iterm->getMTerm()->getName().starts_with("D")) {
+        if (iterm->getMTerm()->getName().starts_with('D')) {
           EXPECT_NE(iterm->getNet(), nullptr)
               << tray->getName() << "/" << iterm->getMTerm()->getName();
         }

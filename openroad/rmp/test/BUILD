@@ -3,7 +3,8 @@
 
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -209,7 +210,7 @@ man_tcl_check_test(
     module = "rmp",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "rmp_readme_msgs_check",
     data = [
         "//openroad/rmp:doc_files",

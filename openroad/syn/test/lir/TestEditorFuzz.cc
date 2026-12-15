@@ -739,7 +739,7 @@ class Fuzzer
     } else {
       const std::span<const ObjId> old_fanins = m.fanins(old);
       const std::vector<ObjId> fanins(old_fanins.begin(), old_fanins.end());
-      copy = e.add(r.op, r.width, fanins, r.data, m.signedness(old));
+      copy = e.add(r.op, r.width, fanins, r.data);
     }
     e.replace(old, copy);
     return Effect::kPreserved;
@@ -1303,8 +1303,8 @@ TEST(EditorFuzzTest, BulkRedirectsPreserveBehavior)
           for (const ObjId f : m.fanins(old)) {
             fanins.push_back(e.resolve(f));
           }
-          const ObjId copy = e.add(
-              m.op(old), m.width(old), fanins, m.data(old), m.signedness(old));
+          const ObjId copy
+              = e.add(m.op(old), m.width(old), fanins, m.data(old));
           if (rng() % 2 == 0) {
             e.replace(old, copy);
           } else {
