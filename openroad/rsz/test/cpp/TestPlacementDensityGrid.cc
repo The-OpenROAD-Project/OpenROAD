@@ -939,6 +939,121 @@ TEST_F(PlacementDensityGridTest, FreeSpotsPreferBinsWithRoom)
             odb::Point(siteX(60), rowY(4)));
 }
 
+TEST_F(PlacementDensityGridTest, FreeSpotsSkipMultipleFullBins)
+{
+  // Block sites [40, 100) across all rows, and fill the three bin columns
+  // [10, 40) in front of it.  Only bin column [0, 10) has room.
+  dbMaster* wall = makeMaster("wall", dbMasterType::BLOCK, 60, kRows);
+  dbMaster* full_bin = makeMaster("full_bin", dbMasterType::CORE, 10, 1);
+  place(wall, siteX(40), rowY(0), dbPlacementStatus::FIRM);
+  for (int row = 0; row < kRows; row++) {
+    for (int site = 10; site < 40; site += 10) {
+      place(full_bin, siteX(site), rowY(row));
+    }
+  }
+  PlacementDensityGrid grid(
+      block_, getLogger(), core().ll(), kBinWidth, kBinHeight);
+  grid.ensureBuilt();
+
+  // Skips all three full bin columns and stops at site 8 so the 2-site cell
+  // stays inside [0, 10) instead of straddling full bin [10, 20).
+  EXPECT_EQ(grid.findFreeLocation(cellBox(41, 4)),
+            odb::Point(siteX(8), rowY(4)));
+}
+
+TEST_F(PlacementDensityGridTest, FreeSpotsDoNotSpillIntoFullNeighborBin)
+{
+  dbMaster* wall = makeMaster("wall", dbMasterType::BLOCK, 60, kRows);
+  place(wall, siteX(40), rowY(0), dbPlacementStatus::FIRM);
+  PlacementDensityGrid grid(
+      block_, getLogger(), core().ll(), kBinWidth, kBinHeight);
+  grid.ensureBuilt();
+
+  // 4-site cells do not evenly divide 10-site bins, so a burst of 20 cells
+  // exercises both partial-bin straddling and full-neighbor clamping.
+  const Rect query(siteX(41), rowY(4), siteX(45), rowY(5));
+  for (int i = 0; i < 20; i++) {
+    const auto spot = grid.findFreeLocation(query);
+    ASSERT_TRUE(spot.has_value()) << "cell " << i;
+    dbInst* inst = place(wide_cell_, spot->x(), spot->y());
+    EXPECT_FALSE(grid.overlapsObstruction(inst->getBBox()->getBox()))
+        << "cell " << i;
+  }
+  for (int y = 0; y < grid.getBinCountY(); y++) {
+    for (int x = 0; x < grid.getBinCountX(); x++) {
+      EXPECT_GE(grid.getDensity(grid.getBinRect(x, y)).getFreeArea(), 0.0)
+          << "bin " << x << ", " << y;
+    }
+  }
+}
+
+TEST_F(PlacementDensityGridTest, FreeSpotsFitCellWiderThanOneBin)
+{
+  // Block [30, 100), fill bin column [20, 30), leave [10, 20) empty, and leave
+  // 4 of 10 sites free in [0, 10).  A 14-site cell fits only at [6, 20).
+  dbMaster* wall = makeMaster("wall", dbMasterType::BLOCK, 70, kRows);
+  dbMaster* full_bin = makeMaster("full_bin", dbMasterType::CORE, 10, 1);
+  dbMaster* six_site = makeMaster("six_site", dbMasterType::CORE, 6, 1);
+  dbMaster* wider = makeMaster("wider", dbMasterType::CORE, 14, 1);
+  place(wall, siteX(30), rowY(0), dbPlacementStatus::FIRM);
+  for (int row = 0; row < kRows; row++) {
+    place(six_site, siteX(0), rowY(row));
+    place(full_bin, siteX(20), rowY(row));
+  }
+  PlacementDensityGrid grid(
+      block_, getLogger(), core().ll(), kBinWidth, kBinHeight);
+  grid.ensureBuilt();
+
+  const Rect query(siteX(31), rowY(4), siteX(45), rowY(5));
+  const auto spot = grid.findFreeLocation(query);
+  ASSERT_TRUE(spot.has_value());
+  EXPECT_EQ(*spot, odb::Point(siteX(6), rowY(4)));
+  place(wider, spot->x(), spot->y());
+  EXPECT_DOUBLE_EQ(grid.getDensity(grid.getBinRect(0, 4)).getFreeArea(), 0.0);
+  EXPECT_DOUBLE_EQ(grid.getDensity(grid.getBinRect(1, 4)).getFreeArea(), 0.0);
+  EXPECT_DOUBLE_EQ(grid.getDensity(grid.getBinRect(2, 4)).getFreeArea(), 0.0);
+}
+
+TEST_F(PlacementDensityGridTest, FreeSpotsIgnoreMovedInstanceArea)
+{
+  // Hard blockage over [18, 100) leaves 8 usable sites in each bin (1, row).
+  // Fill every row of column 1 except row 4, where 6 sites of other cells and
+  // the 2-site moved cell at [17, 19) leave 0 free area until moved is ignored.
+  odb::dbBlockage::create(
+      block_, siteX(18), rowY(0), siteX(kRowSites), rowY(kRows));
+  dbMaster* six_site = makeMaster("six_site", dbMasterType::CORE, 6, 1);
+  dbMaster* eight_site = makeMaster("eight_site", dbMasterType::CORE, 8, 1);
+  for (int row = 0; row < kRows; row++) {
+    place(row == 4 ? six_site : eight_site, siteX(10), rowY(row));
+  }
+  dbInst* moved = place(cell_, siteX(17), rowY(4));
+  PlacementDensityGrid grid(
+      block_, getLogger(), core().ll(), kBinWidth, kBinHeight);
+  grid.ensureBuilt();
+
+  const Rect box = moved->getBBox()->getBox();
+  EXPECT_EQ(grid.findFreeLocation(box), odb::Point(siteX(8), rowY(4)));
+  EXPECT_EQ(grid.findFreeLocation(box, moved), odb::Point(siteX(16), rowY(4)));
+}
+
+TEST_F(PlacementDensityGridTest, FreeSpotsFallBackToNearestWhenCoreIsFull)
+{
+  dbMaster* wall = makeMaster("wall", dbMasterType::BLOCK, 60, kRows);
+  dbMaster* full_bin = makeMaster("full_bin", dbMasterType::CORE, 10, 1);
+  place(wall, siteX(40), rowY(0), dbPlacementStatus::FIRM);
+  for (int row = 0; row < kRows; row++) {
+    for (int site = 0; site < 40; site += 10) {
+      place(full_bin, siteX(site), rowY(row));
+    }
+  }
+  PlacementDensityGrid grid(
+      block_, getLogger(), core().ll(), kBinWidth, kBinHeight);
+  grid.ensureBuilt();
+
+  EXPECT_EQ(grid.findFreeLocation(cellBox(45, 4)),
+            odb::Point(siteX(38), rowY(4)));
+}
+
 TEST_F(PlacementDensityGridTest, NoFreeSpotWithoutRows)
 {
   place(macro_, siteX(40), rowY(3), dbPlacementStatus::FIRM);

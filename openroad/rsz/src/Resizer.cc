@@ -346,7 +346,7 @@ void Resizer::moveOffObstructions(dbInst* inst)
   if (!grid->overlapsObstruction(box)) {
     return;
   }
-  const std::optional<odb::Point> corner = grid->findFreeLocation(box);
+  const std::optional<odb::Point> corner = grid->findFreeLocation(box, inst);
   if (!corner.has_value()) {
     return;
   }
@@ -3621,9 +3621,14 @@ bool Resizer::replaceCell(sta::Instance* inst,
     sta_->replaceCell(inst, replacement_cell1);
     designAreaIncr(area(replacement_master));
 
-    // Legalize the position of the instance in case it leaves the die
+    // Legalize the position of the instance in case it leaves the die, or move
+    // a growing PLACED cell off obstructions under placement parasitics.
     if (shouldLegalize()) {
       opendp_->legalCellPos(db_network_->staToDb(inst));
+    } else if (dinst->getPlacementStatus() == dbPlacementStatus::PLACED
+               && (replacement_master->getWidth() > master->getWidth()
+                   || replacement_master->getHeight() > master->getHeight())) {
+      moveOffObstructions(dinst);
     }
     return true;
   }
@@ -4578,6 +4583,7 @@ void Resizer::repairTieFanout(sta::LibertyPort* tie_port,
     }
   }  // For each tie_inst
 
+  releasePlacementDensityGrid();
   if (tie_count > 0) {
     logger_->info(
         RSZ, 42, "Inserted {} tie {} instances.", tie_count, tie_cell->name());
@@ -5708,6 +5714,7 @@ void Resizer::repairNet(sta::Net* net,
 {
   resizePreamble();
   repair_design_->repairNet(net, max_wire_length, slew_margin, cap_margin);
+  releasePlacementDensityGrid();
 }
 
 void Resizer::repairClkNets(double max_wire_length)
@@ -5739,6 +5746,7 @@ void Resizer::repairClkInverters()
       cloneClkInverter(const_cast<sta::Instance*>(inv));
     }
   }
+  releasePlacementDensityGrid();
 }
 
 class ClkArrivalSearchPred : public sta::EvalPred
@@ -6147,6 +6155,7 @@ bool Resizer::recoverPower(float recover_power_percent,
     opendp_->initMacrosAndGrid();
   }
   bool result = recover_power_->recoverPower(recover_power_percent, verbose);
+  releasePlacementDensityGrid();
   logger_->info(RSZ, 507, "Runtime: {:.2f}s", timer.elapsed());
   return result;
 }

@@ -183,7 +183,8 @@ bool PlacementDensityGrid::overlapsObstruction(const Rect& box) const
 }
 
 std::optional<Point> PlacementDensityGrid::findFreeLocation(
-    const Rect& box) const
+    const Rect& box,
+    const dbInst* ignore_inst) const
 {
   checkUpToDate();
   const int width = box.dx();
@@ -192,6 +193,10 @@ std::optional<Point> PlacementDensityGrid::findFreeLocation(
       || usable_area_ < box.area()) {
     return std::nullopt;
   }
+  Rect self_box;
+  if (ignore_inst != nullptr && ignore_inst->getId() < inst_boxes_.size()) {
+    self_box = inst_boxes_[ignore_inst->getId()];
+  }
   const Rect corners(
       core_.xMin(), core_.yMin(), core_.xMax() - width, core_.yMax() - height);
   FreeSpotSearch search{
@@ -199,9 +204,12 @@ std::optional<Point> PlacementDensityGrid::findFreeLocation(
       .width = width,
       .height = height,
       .corners = corners,
-      .full_bin_cost = std::max(bin_width_, bin_height_),
-      .best = std::nullopt,
-      .best_cost = std::numeric_limits<int64_t>::max(),
+      .self_box = self_box,
+      .has_self = self_box.area() > 0 && self_box.overlaps(core_),
+      .best_free = std::nullopt,
+      .best_free_cost = std::numeric_limits<int64_t>::max(),
+      .best_full = std::nullopt,
+      .best_full_cost = std::numeric_limits<int64_t>::max(),
   };
   // Start at the bin holding the cell's center.
   const int x0
@@ -213,7 +221,7 @@ std::optional<Point> PlacementDensityGrid::findFreeLocation(
   const int64_t ring_step = std::min(bin_width_, bin_height_);
   for (int ring = 0; ring <= last_ring; ring++) {
     // Every bin on a ring lies at least ring - 1 whole bins from the target.
-    if (ring > 0 && search.best_cost <= (ring - 1) * ring_step) {
+    if (ring > 0 && search.best_free_cost <= (ring - 1) * ring_step) {
       break;
     }
     for (int y = std::max(y0 - ring, 0);
@@ -235,7 +243,39 @@ std::optional<Point> PlacementDensityGrid::findFreeLocation(
       }
     }
   }
-  return search.best;
+  return search.best_free.has_value() ? search.best_free : search.best_full;
+}
+
+int64_t PlacementDensityGrid::binFreeArea(const int x,
+                                          const int y,
+                                          const Rect& bin,
+                                          const FreeSpotSearch& search) const
+{
+  const size_t index = binIndex(x, y);
+  int64_t free_area = bin.area() - occupied_area_[index]
+                      - (blocked_area_.empty() ? 0 : blocked_area_[index]);
+  if (search.has_self && search.self_box.overlaps(bin)) {
+    free_area += search.self_box.intersect(bin).area();
+  }
+  return free_area;
+}
+
+bool PlacementDensityGrid::hasRoomFor(const Rect& placed,
+                                      const FreeSpotSearch& search) const
+{
+  if (placed.area() == 0) {
+    return true;
+  }
+  const BinRange range = binsCovering(placed);
+  for (int y = range.y_lo; y <= range.y_hi; y++) {
+    for (int x = range.x_lo; x <= range.x_hi; x++) {
+      const Rect bin = getBinRect(x, y);
+      if (binFreeArea(x, y, bin, search) < placed.intersect(bin).area()) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 void PlacementDensityGrid::searchBin(const int x,
@@ -256,23 +296,65 @@ void PlacementDensityGrid::searchBin(const int x,
     return;
   }
   const Rect spots = centered.intersect(search.corners);
-  const int64_t free_area
-      = bin.area() - occupied_area_[index]
-        - (blocked_area_.empty() ? 0 : blocked_area_[index]);
-  const int64_t bin_cost = free_area >= int64_t{search.width} * search.height
-                               ? 0
-                               : search.full_bin_cost;
-  if (odb::manhattanDistance(spots, search.target) + bin_cost
-      >= search.best_cost) {
+  const int64_t min_dist = odb::manhattanDistance(spots, search.target);
+  const bool can_beat_full
+      = !search.best_free.has_value() && min_dist < search.best_full_cost;
+  bool can_beat_free = min_dist < search.best_free_cost;
+  if (can_beat_free) {
+    // Any cell centered in bin overlaps it by at least min(bin, cell / 2) on
+    // each axis, so skip full bins before querying the outline R-tree.
+    const int64_t min_overlap = int64_t{std::min(bin.dx(), search.width / 2)}
+                                * std::min(bin.dy(), search.height / 2);
+    can_beat_free = binFreeArea(x, y, bin, search) >= min_overlap;
+  }
+  if (!can_beat_free && !can_beat_full) {
     return;
   }
+  const auto try_free = [&](const Point& candidate) {
+    const int64_t dist = Point::manhattanDistance(candidate, search.target);
+    if (dist >= search.best_free_cost) {
+      return false;
+    }
+    const Rect placed(candidate.x(),
+                      candidate.y(),
+                      candidate.x() + search.width,
+                      candidate.y() + search.height);
+    if (!hasRoomFor(placed, search)) {
+      return false;
+    }
+    search.best_free = candidate;
+    search.best_free_cost = dist;
+    return true;
+  };
   const auto consider = [&](const Rect& free_spots) {
     const Point spot = free_spots.closestPtInside(search.target);
-    const int64_t cost
-        = Point::manhattanDistance(spot, search.target) + bin_cost;
-    if (cost < search.best_cost) {
-      search.best = spot;
-      search.best_cost = cost;
+    const int64_t dist = Point::manhattanDistance(spot, search.target);
+    if (!search.best_free.has_value() && dist < search.best_full_cost) {
+      search.best_full = spot;
+      search.best_full_cost = dist;
+    }
+    if (!can_beat_free || dist >= search.best_free_cost) {
+      return;
+    }
+    if (try_free(spot)) {
+      return;
+    }
+    // The closest corner in centered can straddle a full neighbor bin. Also try
+    // aligning a cell edge to bin's edge on each axis, which keeps a cell no
+    // larger than bin inside it and keeps a larger cell out of that neighbor.
+    const int xs[] = {spot.x(), bin.xMin(), bin.xMax() - search.width};
+    const int ys[] = {spot.y(), bin.yMin(), bin.yMax() - search.height};
+    for (const int cy : ys) {
+      if (cy < free_spots.yMin() || cy > free_spots.yMax()) {
+        continue;
+      }
+      for (const int cx : xs) {
+        if (cx < free_spots.xMin() || cx > free_spots.xMax()
+            || (cx == spot.x() && cy == spot.y())) {
+          continue;
+        }
+        try_free(Point(cx, cy));
+      }
     }
   };
 

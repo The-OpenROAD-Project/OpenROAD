@@ -2495,4 +2495,134 @@ TEST_F(TestResizer, RepairDesignRecomputesAllDriversOnMultiDriverNet)
   EXPECT_EQ(delay_after_rd, delay_fresh);
 }
 
+TEST_F(TestResizer, ReplaceCellMovesUpsizedCellOffHardBlockage)
+{
+  odb::dbSite* site = nullptr;
+  for (odb::dbSite* lib_site : lib_->getSites()) {
+    if (lib_site->getClass() == odb::dbSiteClass::CORE) {
+      site = lib_site;
+      break;
+    }
+  }
+  ASSERT_NE(site, nullptr);
+  const int site_width = site->getWidth();
+  const int row_height = site->getHeight();
+
+  odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
+  block_ = odb::dbBlock::create(chip, "top");
+  block_->setDefUnits(db_->getTech()->getLefUnits());
+  block_->setDieArea(odb::Rect(0, 0, 100 * site_width, 10 * row_height));
+  for (int row = 0; row < 10; row++) {
+    odb::dbRow::create(block_,
+                       ("row" + std::to_string(row)).c_str(),
+                       site,
+                       0,
+                       row * row_height,
+                       odb::dbOrientType::R0,
+                       odb::dbRowDir::HORIZONTAL,
+                       100,
+                       site_width);
+  }
+  block_->setCoreArea(block_->computeCoreArea());
+  for (const char* layer_name : {"metal2", "metal3", "metal4"}) {
+    odb::dbTechLayer* layer = db_->getTech()->findLayer(layer_name);
+    odb::dbTrackGrid* tracks = odb::dbTrackGrid::create(block_, layer);
+    tracks->addGridPatternX(0, 100, layer->getPitch());
+    tracks->addGridPatternY(0, 100, layer->getPitch());
+  }
+  block_->setMaxRoutingLayer(4);
+
+  const int blockage_x = 50 * site_width;
+  odb::dbBlockage::create(
+      block_, blockage_x, 0, 100 * site_width, 10 * row_height);
+
+  odb::dbMaster* buf_x1_master = db_->findMaster("BUF_X1");
+  odb::dbMaster* buf_x4_master = db_->findMaster("BUF_X4");
+  odb::dbMaster* buf_x8_master = db_->findMaster("BUF_X8");
+  ASSERT_NE(buf_x1_master, nullptr);
+  ASSERT_NE(buf_x4_master, nullptr);
+  ASSERT_NE(buf_x8_master, nullptr);
+  const int w1 = static_cast<int>(buf_x1_master->getWidth());
+  const int w4 = static_cast<int>(buf_x4_master->getWidth());
+  ASSERT_LT(w1, w4);
+  ASSERT_LT(w4, static_cast<int>(buf_x8_master->getWidth()));
+
+  const auto make_buf
+      = [&](const char* name, odb::dbMaster* master, const int x, const int y) {
+          const std::string in_name = std::string(name) + "_in";
+          const std::string out_name = std::string(name) + "_out";
+          odb::dbNet* in_net = odb::dbNet::create(block_, in_name.c_str());
+          odb::dbBTerm::create(in_net, in_name.c_str())
+              ->setIoType(odb::dbIoType::INPUT);
+          odb::dbNet* out_net = odb::dbNet::create(block_, out_name.c_str());
+          odb::dbBTerm::create(out_net, out_name.c_str())
+              ->setIoType(odb::dbIoType::OUTPUT);
+          odb::dbInst* inst = odb::dbInst::create(block_, master, name);
+          inst->setLocation(x, y);
+          inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+          inst->findITerm("A")->connect(in_net);
+          inst->findITerm("Z")->connect(out_net);
+          return inst;
+        };
+
+  // Separate rows keep the instances in distinct density bins.
+  odb::dbInst* firm
+      = make_buf("firm", buf_x1_master, blockage_x - w1, row_height);
+  firm->setPlacementStatus(odb::dbPlacementStatus::FIRM);
+  odb::dbInst* flush
+      = make_buf("flush", buf_x1_master, blockage_x - w1, 4 * row_height);
+  odb::dbInst* clear
+      = make_buf("clear", buf_x4_master, 10 * site_width, 4 * row_height);
+  odb::dbInst* shrinking = make_buf(
+      "shrinking", buf_x4_master, blockage_x - (w1 / 2), 7 * row_height);
+
+  sta_->postReadDb(db_.get());
+  sta_->postReadDef(block_);
+  sta_->ensureGraph();
+  sta_->ensureLevelized();
+  resizer_.initBlock();
+  ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 5.0e6, 1.6e-10);
+  ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 5.0e6, 1.6e-10);
+  ep_.estimateParasitics(est::ParasiticsSrc::kPlacement);
+
+  sta::LibertyCell* buf_x1 = db_network_->findLibertyCell("BUF_X1");
+  sta::LibertyCell* buf_x4 = db_network_->findLibertyCell("BUF_X4");
+  sta::LibertyCell* buf_x8 = db_network_->findLibertyCell("BUF_X8");
+  ASSERT_NE(buf_x1, nullptr);
+  ASSERT_NE(buf_x4, nullptr);
+  ASSERT_NE(buf_x8, nullptr);
+
+  // Upsizing a PLACED cell flush against the blockage shifts it left to clear
+  // the blockage, and journalRestore() reverts both master and location.
+  {
+    est::IncrementalParasiticsGuard guard(&ep_);
+    resizer_.journalBegin();
+    ASSERT_TRUE(resizer_.replaceCell(
+        db_network_->dbToSta(flush), buf_x4, /*journal=*/true));
+    EXPECT_EQ(flush->getLocation(),
+              odb::Point(blockage_x - w4, 4 * row_height));
+    const PlacementDensityGrid* grid = resizer_.placementDensityGrid();
+    ASSERT_NE(grid, nullptr);
+    EXPECT_FALSE(grid->overlapsObstruction(flush->getBBox()->getBox()));
+
+    resizer_.journalRestore();
+    EXPECT_EQ(flush->getMaster(), buf_x1_master);
+    EXPECT_EQ(flush->getLocation(),
+              odb::Point(blockage_x - w1, 4 * row_height));
+  }
+
+  // Upsizing away from blockages leaves the cell in place.
+  ASSERT_TRUE(resizer_.replaceCell(db_network_->dbToSta(clear), buf_x8));
+  EXPECT_EQ(clear->getLocation(), odb::Point(10 * site_width, 4 * row_height));
+
+  // Fixed (FIRM) instances are not moved on upsize.
+  ASSERT_TRUE(resizer_.replaceCell(db_network_->dbToSta(firm), buf_x4));
+  EXPECT_EQ(firm->getLocation(), odb::Point(blockage_x - w1, row_height));
+
+  // Downsizing does not move a cell that already overlaps a blockage.
+  ASSERT_TRUE(resizer_.replaceCell(db_network_->dbToSta(shrinking), buf_x1));
+  EXPECT_EQ(shrinking->getLocation(),
+            odb::Point(blockage_x - (w1 / 2), 7 * row_height));
+}
+
 }  // namespace rsz

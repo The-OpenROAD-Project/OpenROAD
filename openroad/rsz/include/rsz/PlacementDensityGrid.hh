@@ -149,8 +149,13 @@ class PlacementDensityGrid : public odb::dbBlockCallBackObj
 
   // Whether box overlaps a macro, a hard halo, or a hard blockage.
   bool overlapsObstruction(const odb::Rect& box) const;
-  // Nearest corner for box on the rows off the outline; favors bins with room.
-  std::optional<odb::Point> findFreeLocation(const odb::Rect& box) const;
+  // Nearest corner for box on the rows off the outline with room in every bin
+  // the placed box covers; falls back to the nearest unobstructed corner if
+  // none is found. When ignore_inst is set, its recorded area is excluded so a
+  // relocated cell does not block itself.
+  std::optional<odb::Point> findFreeLocation(const odb::Rect& box,
+                                             const odb::dbInst* ignore_inst
+                                             = nullptr) const;
 
   // The bins as of the last build.
   int getBinWidth() const { return bin_width_; }
@@ -195,7 +200,7 @@ class PlacementDensityGrid : public odb::dbBlockCallBackObj
     int y_hi;
   };
 
-  // The target of findFreeLocation() and the best spot found so far.
+  // The target of findFreeLocation() and the best spots found so far.
   struct FreeSpotSearch
   {
     odb::Point target;
@@ -203,10 +208,15 @@ class PlacementDensityGrid : public odb::dbBlockCallBackObj
     int height;
     // The lower left corners that keep the cell in the core.
     odb::Rect corners;
-    // Extra cost of a spot in a bin without room for the cell.
-    int64_t full_bin_cost;
-    std::optional<odb::Point> best;
-    int64_t best_cost;
+    // Recorded box of the instance being moved, excluded from occupancy.
+    odb::Rect self_box;
+    bool has_self;
+    // Nearest unobstructed spot whose covered bins all have room for the cell.
+    std::optional<odb::Point> best_free;
+    int64_t best_free_cost;
+    // Nearest unobstructed spot regardless of occupancy (fallback only).
+    std::optional<odb::Point> best_full;
+    int64_t best_full_cost;
   };
 
   void build();
@@ -219,7 +229,14 @@ class PlacementDensityGrid : public odb::dbBlockCallBackObj
                     const std::vector<odb::Rect>& off_rows);
   // Errors when the grid is out of date, as a query must not build it.
   void checkUpToDate() const;
-  // Updates search with the cheapest free spot in bin (x, y).
+  // Free area left in bin (x, y), excluding search.self_box when set.
+  int64_t binFreeArea(int x,
+                      int y,
+                      const odb::Rect& bin,
+                      const FreeSpotSearch& search) const;
+  // Whether every bin covered by placed has room for its overlap with placed.
+  bool hasRoomFor(const odb::Rect& placed, const FreeSpotSearch& search) const;
+  // Updates search with the closest unobstructed spot in bin (x, y).
   void searchBin(int x, int y, FreeSpotSearch& search) const;
 
   // Brings the grid up to date after an edit to inst, whose placement

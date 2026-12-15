@@ -1052,7 +1052,7 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                             const odb::Point& loc);
 
   void insertBufferPostProcess(odb::dbInst* buffer_inst);
-  // Moves new cell inst off macros, hard halos, and hard blockages.
+  // Moves inst off macros, hard halos, and hard blockages.
   void moveOffObstructions(odb::dbInst* inst);
   // Gcell grid, else kObstructionBinRows-row bins; null without obstructions.
   const PlacementDensityGrid* obstructionGrid();
