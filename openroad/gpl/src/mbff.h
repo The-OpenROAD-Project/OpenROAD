@@ -246,7 +246,7 @@ class MBFF
                             int mx_sz,
                             const Mask& array_mask,
                             ChunkWork& work,
-                            std::vector<PointsetTask*>& group_tasks);
+                            std::vector<PointsetTask*>& batch_tasks);
   void SolvePointsetTask(PointsetTask& task,
                          float alpha,
                          float beta,

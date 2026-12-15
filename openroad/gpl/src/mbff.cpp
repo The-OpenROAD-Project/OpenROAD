@@ -1832,7 +1832,7 @@ void MBFF::PreparePointsetTasks(const std::vector<Flop>& flops,
                                 const int mx_sz,
                                 const Mask& array_mask,
                                 ChunkWork& work,
-                                std::vector<PointsetTask*>& group_tasks)
+                                std::vector<PointsetTask*>& batch_tasks)
 {
   work.array_mask = array_mask;
   work.clock_period = clock_period_;
@@ -1864,7 +1864,7 @@ void MBFF::PreparePointsetTasks(const std::vector<Flop>& flops,
         }
       }
     }
-    group_tasks.push_back(&task);
+    batch_tasks.push_back(&task);
   }
 }
 
@@ -2281,12 +2281,12 @@ void MBFF::Run(const int mx_sz,
 
   // Split clustering into three phases so chunks with identical configuration
   // share one parallel loop instead of running small chunks sequentially.
-  // Per-group member state (clock_period_, best_master_, single_bit_*, norm_*)
+  // Per-batch member state (clock_period_, best_master_, single_bit_*, norm_*)
   // is set once before each parallel loop; clock_period_ and best_master_ are
   // restored per chunk when applying results in original chunk order.
   using ConfigKey = std::tuple<Mask, float, float, float, float>;
   std::map<ConfigKey, std::pair<dbMaster*, std::vector<PointsetTask*>>>
-      grouped_tasks;
+      config_batches;
   std::vector<ChunkWork> works;
   works.reserve(num_chunks);
   for (int i = 0; i < num_chunks; i++) {
@@ -2308,28 +2308,28 @@ void MBFF::Run(const int mx_sz,
     SelectBestTrays(array_mask, clockActivity());
     SetVars(FFs[i]);
 
-    auto& group = grouped_tasks[{array_mask,
-                                 clock_period_,
-                                 single_bit_height_,
-                                 single_bit_width_,
-                                 single_bit_power_}];
-    group.first = single_bit_master_;
+    auto& batch = config_batches[{array_mask,
+                                  clock_period_,
+                                  single_bit_height_,
+                                  single_bit_width_,
+                                  single_bit_power_}];
+    batch.first = single_bit_master_;
     PreparePointsetTasks(
-        FFs[i], mx_sz, array_mask, works.emplace_back(), group.second);
+        FFs[i], mx_sz, array_mask, works.emplace_back(), batch.second);
   }
 
-  for (const auto& [key, group] : grouped_tasks) {
+  for (const auto& [key, batch] : config_batches) {
     const Mask& array_mask = std::get<0>(key);
     clock_period_ = std::get<1>(key);
     SelectBestTrays(array_mask, clockActivity());
     single_bit_height_ = std::get<2>(key);
     single_bit_width_ = std::get<3>(key);
     single_bit_power_ = std::get<4>(key);
-    single_bit_master_ = group.first;
+    single_bit_master_ = batch.first;
     const auto& masters = best_master_.at(array_mask);
     SetRatios(array_mask);
 
-    const auto& tasks = group.second;
+    const auto& tasks = batch.second;
     const size_t num_tasks = tasks.size();
 #pragma omp parallel for num_threads(num_threads_) schedule(dynamic)
     for (size_t ti = 0; ti < num_tasks; ++ti) {
