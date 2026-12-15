@@ -93,6 +93,8 @@ Only flag:
 - C-style casts (should use C++ casts)
 - Missing braces on single-line statements
 - Functions exceeding 100 lines
+- Terse identifiers (`o1`, `a0`) or names that don't match what the
+  value holds
 
 ### Priority 6: Process
 

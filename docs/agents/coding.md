@@ -14,6 +14,10 @@
   move-assignable.
 - Don't return by `const` value; it prevents moves.
 - Use C++ casts, not C-style casts.
+- Name fields, locals, and parameters for what they hold
+  (`overlap_lo`, `spacing_left`), not with a letter and a digit (`o1`,
+  `a0`). Loop counters (`i`, `j`) and comparator arguments (`a`, `b`)
+  may stay short.
 - When a new cross-module dependency would otherwise add a dependency
   on another module's implementation library (or a cycle), depend on
   the interface and look up the provider in `utl::ServiceRegistry`
