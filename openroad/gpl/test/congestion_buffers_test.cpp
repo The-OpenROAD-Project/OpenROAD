@@ -80,11 +80,13 @@ TEST(TileGridTest, DefaultRudyRebuildHandlesGrowthClearAndShrink)
   TileGrid grid;
   grid.setLogger(&logger);
   const PlaceOptions options;
-  for (const auto count : {odb::Point(2, 3),
-                           odb::Point(40, 30),
-                           odb::Point(0, 0),
-                           odb::Point(1, 2),
-                           odb::Point(3, 1)}) {
+  for (const auto count : {
+           odb::Point(2, 3),
+           odb::Point(40, 30),
+           odb::Point(0, 0),
+           odb::Point(1, 2),
+           odb::Point(3, 1),
+       }) {
     grid.setLx(-70);
     grid.setLy(-90);
     grid.setTileSize(7, 11);
@@ -433,6 +435,7 @@ TEST_F(CongestionBuffersTest, BurstOfInsertionsCannotOverdrawBudget)
   makeRouteBase();
   constexpr int kBuffers = 64;
   std::vector<odb::dbInst*> buffers;
+  buffers.reserve(kBuffers);
   for (int i = 0; i < kBuffers; ++i) {
     buffers.push_back(insertBuffer(("burst_" + std::to_string(i)).c_str()));
   }
@@ -526,8 +529,9 @@ TEST_F(MovableMacroBuffersTest, InflationUsesDensityScaledMacroArea)
   const int64_t occupied_standard_area
       = nb_->getStdInstArea() + area + nb_->getTotalFillerArea();
   const int64_t available_area = nb_->getWhiteSpaceArea() - macro_area;
+  const int64_t headroom = area / 4;
   options_.routabilityMaxDensity
-      = static_cast<double>(occupied_standard_area + area / 4) / available_area;
+      = static_cast<double>(occupied_standard_area + headroom) / available_area;
   makeRouteBase();
   const int64_t added = rb_->inflateNewCells();
   ASSERT_GT(added, 0) << "full macro area must not consume density headroom";
@@ -607,6 +611,7 @@ TEST_F(DisjointRegionBuffersTest, DensityLimitsAndAccountingAreRegionLocal)
   options_.routabilityMaxDensity = 0.77f;
   makeRouteBase();
   std::vector<odb::dbInst*> dense_buffers;
+  dense_buffers.reserve(60);
   for (int i = 0; i < 60; ++i) {
     dense_buffers.push_back(insertBuffer(
         ("dense_" + std::to_string(i)).c_str(), 15000, groups_[0]));

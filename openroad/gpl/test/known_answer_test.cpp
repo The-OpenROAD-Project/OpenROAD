@@ -207,7 +207,7 @@ void expectEvenlySpread(const std::vector<odb::dbInst*>& cells,
   constexpr int kTiles = 4;
   const int width = core.dx() / kTiles;
   const int height = core.dy() / kTiles;
-  std::vector<double> used(kTiles * kTiles);
+  std::vector<double> used(static_cast<std::size_t>(kTiles) * kTiles);
   for (odb::dbInst* inst : cells) {
     const odb::Rect box = inst->getBBox()->getBox();
     for (int tx = 0; tx < kTiles; ++tx) {
@@ -361,6 +361,7 @@ TEST_F(KnownAnswerTest, UnanchoredClusterUnderPlaceIos)
   DesignBuilder builder(db_.get());
   const std::vector<odb::dbInst*> chain = makeChain(builder, 11);
   std::vector<odb::dbInst*> loose;
+  loose.reserve(5);
   for (int i = 0; i < 5; ++i) {
     loose.push_back(builder.addCell("loose" + std::to_string(i)));
   }
@@ -405,6 +406,7 @@ TEST_F(KnownAnswerTest, InitialPlaceKeepsCellsOnNoNets)
   const std::vector<odb::dbInst*> chain = makeChain(builder, 11);
   // makeUnconnected's names would collide with the chain's.
   std::vector<odb::dbInst*> unconnected;
+  unconnected.reserve(3);
   for (int i = 0; i < 3; ++i) {
     unconnected.push_back(builder.addCell("spare" + std::to_string(i)));
   }

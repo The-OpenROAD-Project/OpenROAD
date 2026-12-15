@@ -182,6 +182,7 @@ void FastRouteCore::clear()
   corr_edge_.resize(boost::extents[0][0]);
 
   in_region_.resize(boost::extents[0][0]);
+  pop_heap2_2D_.clear();
 
   v_capacity_3D_.clear();
   h_capacity_3D_.clear();
@@ -2094,10 +2095,9 @@ void FastRouteCore::updateDbCongestion(int min_routing_layer,
       int last_cell_cap_h = 0;
       for (int y = 0; y < y_grid_; y++) {
         for (int x = 0; x < x_grid_; x++) {
-          const uint8_t capH
-              = x == x_grid_ - 1
-                    ? last_cell_cap_h
-                    : h_edges_3D_[k][y][x].cap + h_edges_3D_[k][y][x].red;
+          const int capH = x == x_grid_ - 1 ? last_cell_cap_h
+                                            : h_edges_3D_[k][y][x].cap
+                                                  + h_edges_3D_[k][y][x].red;
           db_gcell->setCapacity(layer, x, y, capH);
           last_cell_cap_h = capH;
         }
@@ -2106,10 +2106,9 @@ void FastRouteCore::updateDbCongestion(int min_routing_layer,
       int last_cell_cap_v = 0;
       for (int x = 0; x < x_grid_; x++) {
         for (int y = 0; y < y_grid_; y++) {
-          const uint8_t capV
-              = y == y_grid_ - 1
-                    ? last_cell_cap_v
-                    : v_edges_3D_[k][y][x].cap + v_edges_3D_[k][y][x].red;
+          const int capV = y == y_grid_ - 1 ? last_cell_cap_v
+                                            : v_edges_3D_[k][y][x].cap
+                                                  + v_edges_3D_[k][y][x].red;
           db_gcell->setCapacity(layer, x, y, capV);
           last_cell_cap_v = capV;
         }
@@ -2220,16 +2219,16 @@ int FastRouteCore::gcellUsage(const int k, const int x, const int y) const
   // The top-right cell has no edge of its own and mirrors its diagonal
   // neighbour.
   if (x == x_grid_ - 1 && y == y_grid_ - 1 && x_grid_ > 1 && y_grid_ > 1) {
-    const uint8_t blockageH = h_edges_3D_[k][y][x - 1].red;
-    const uint8_t blockageV = v_edges_3D_[k][y - 1][x].red;
-    const uint8_t usageH = h_edges_3D_[k][y - 1][x - 1].usage + blockageH;
-    const uint8_t usageV = v_edges_3D_[k][y - 1][x - 1].usage + blockageV;
+    const int blockageH = h_edges_3D_[k][y][x - 1].red;
+    const int blockageV = v_edges_3D_[k][y - 1][x].red;
+    const int usageH = h_edges_3D_[k][y - 1][x - 1].usage + blockageH;
+    const int usageV = v_edges_3D_[k][y - 1][x - 1].usage + blockageV;
     return usageH + usageV;
   }
-  const uint8_t blockageH = h_edges_3D_[k][y][x].red;
-  const uint8_t blockageV = v_edges_3D_[k][y][x].red;
-  const uint8_t usageH = h_edges_3D_[k][y][x].usage + blockageH;
-  const uint8_t usageV = v_edges_3D_[k][y][x].usage + blockageV;
+  const int blockageH = h_edges_3D_[k][y][x].red;
+  const int blockageV = v_edges_3D_[k][y][x].red;
+  const int usageH = h_edges_3D_[k][y][x].usage + blockageH;
+  const int usageV = v_edges_3D_[k][y][x].usage + blockageV;
   return usageH + usageV;
 }
 

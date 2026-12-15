@@ -110,12 +110,15 @@ TEST_F(PinGeometryDbTest, IsPadOrMacro)
 
 TEST_F(PinGeometryDbTest, FindITermEdgeFollowsTheOrientation)
 {
-  dbInst* inst = makeInst(block_,
-                          makePad(),
-                          "pad",
-                          {.location = Point(1000, 1000),
-                           .status = dbPlacementStatus::PLACED,
-                           .iterms = {{"io", "PAD"}}});
+  dbInst* inst
+      = makeInst(block_,
+                 makePad(),
+                 "pad",
+                 {
+                     .location = Point(1000, 1000),
+                     .status = dbPlacementStatus::PLACED,
+                     .iterms = {{.net_name = "io", .term_name = "PAD"}},
+                 });
   dbITerm* iterm = inst->findITerm("PAD");
   EXPECT_EQ(findITermEdge(iterm), PinEdge::north);
   inst->setOrient(dbOrientType::R180);
@@ -124,12 +127,15 @@ TEST_F(PinGeometryDbTest, FindITermEdgeFollowsTheOrientation)
 
 TEST_F(PinGeometryDbTest, FindCoveringITermNeedsSameNetMetalOnTheLayer)
 {
-  dbInst* inst = makeInst(block_,
-                          makePad(),
-                          "pad",
-                          {.location = Point(0, 0),
-                           .status = dbPlacementStatus::PLACED,
-                           .iterms = {{"io", "PAD"}}});
+  dbInst* inst
+      = makeInst(block_,
+                 makePad(),
+                 "pad",
+                 {
+                     .location = Point(0, 0),
+                     .status = dbPlacementStatus::PLACED,
+                     .iterms = {{.net_name = "io", .term_name = "PAD"}},
+                 });
   dbITerm* iterm = inst->findITerm("PAD");
   dbNet* io = iterm->getNet();
 
