@@ -13,8 +13,10 @@
 #include "lr/LrState.hh"
 #include "lr/LrSubproblem.hh"
 #include "lr/ObjectivePower.hh"
+#include "lr/Termination.hh"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
+#include "rsz/Resizer.hh"
 #include "sta/ClkNetwork.hh"
 #include "sta/Delay.hh"
 #include "sta/FuncExpr.hh"
@@ -449,6 +451,44 @@ TEST_F(CarryAcrossSwapOnSta, NewEdgesShareTheirPinPairMultipliers)
     }
     EXPECT_EQ(state.lambda[state.graph->id(wire)], 0.125f);
   }
+}
+
+TEST_F(GlobalSizingStaTest, BestTrackerRestoresUnclosableFallback)
+{
+  resizer_.initBlock();
+  LrState state;
+  state.resizer = &resizer_;
+  state.network = db_network_;
+  state.logger = &logger_;
+  state.T = 1.0f;
+
+  sta::Instance* u = inst("u_nand");
+  sta::LibertyCell* x1 = db_network_->findLibertyCell("NAND2_X1");
+  sta::LibertyCell* x2 = db_network_->findLibertyCell("NAND2_X2");
+  sta::LibertyCell* x4 = db_network_->findLibertyCell("NAND2_X4");
+
+  BestTracker tracker;
+  // Unclosable iterates (|tns| >= 0.1 * T): tracker keeps the best-TNS state.
+  ASSERT_TRUE(resizer_.replaceCell(u, x2));
+  tracker.consider(state, 0, {.tns = -0.50f, .power = 2.0f});
+  ASSERT_TRUE(resizer_.replaceCell(u, x4));
+  tracker.consider(state, 1, {.tns = -0.30f, .power = 3.0f});
+  // Degraded TNS with lower power must not overwrite the best-TNS fallback.
+  ASSERT_TRUE(resizer_.replaceCell(u, x1));
+  tracker.consider(state, 2, {.tns = -0.45f, .power = 1.0f});
+
+  EXPECT_TRUE(tracker.restore(state));
+  EXPECT_EQ(db_network_->libertyCell(u), x4);
+
+  // Any timing-closed iterate (|tns| < 0.1 * T) beats the unclosable fallback,
+  // and a subsequent unclosed iterate cannot overwrite it.
+  ASSERT_TRUE(resizer_.replaceCell(u, x2));
+  tracker.consider(state, 3, {.tns = 0.0f, .power = 2.5f});
+  ASSERT_TRUE(resizer_.replaceCell(u, x1));
+  tracker.consider(state, 4, {.tns = -0.20f, .power = 1.0f});
+
+  EXPECT_TRUE(tracker.restore(state));
+  EXPECT_EQ(db_network_->libertyCell(u), x2);
 }
 
 }  // namespace

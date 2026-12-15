@@ -15,11 +15,11 @@ src/Q                                  60.73   58.85    1.88 (MET)
 [INFO RSZ-0451] GLOBAL_SIZING: stopped after 6 iteration(s) (4 timing + 2 power) in power phase (TNS degraded past the end of the timing phase) [tns=-1.17577e-09 wns=-1.95962e-10 leakage=6.82416e-07 total_power=6.82416e-07 T=2e-10].
 [INFO RSZ-0400] GLOBAL_SIZING: 4 cells replaced in 6 iterations (8 replacements attempted: 6 upsize, 2 downsize).
 [INFO RSZ-0443] GLOBAL_SIZING: reverted 4 move(s) to preserve max-capacitance limits.
-[INFO RSZ-0409] GLOBAL_SIZING QoR: WNS -0.196 -> -0.196 (0.000); TNS -1.2 -> -1.2 (0.0); leakage 6.82e-07 -> 6.82e-07W (+0.00%); area 3.64e-11 -> 3.64e-11m^2 (+0.00%).
+[INFO RSZ-0409] GLOBAL_SIZING QoR: WNS -0.196 -> -0.200 (-0.004); TNS -1.2 -> -1.1 (0.1); leakage 6.82e-07 -> 7.26e-07W (+6.34%); area 3.64e-11 -> 3.7e-11m^2 (+1.46%).
    Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
-    final |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.196 |       -1.2 |      6 | e0/D
+    final |       0 |       0 |        0 |      0 |     0 |    +1.5% |   -0.200 |       -1.1 |      6 | e0/D
 ------------------------------------------------------------------------------------------------------------------------------
 [WARNING RSZ-0062] Unable to repair all setup violations.
 === after: the kept moves fit under the limit ===
@@ -27,6 +27,6 @@ max capacitance
 
 Pin                                    Limit     Cap   Slack
 ------------------------------------------------------------
-src/Q                                  60.73   58.85    1.88 (MET)
+src/Q                                  60.73   60.46    0.27 (MET)
 
-worst slack max -0.196
+worst slack max -0.200

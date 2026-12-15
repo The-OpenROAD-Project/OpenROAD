@@ -8,11 +8,11 @@
 [INFO RSZ-0450] GLOBAL_SIZING: timing phase ended after 6 iteration(s) (TNS improvement stalled); switching to power recovery [tns=-2.51321e-10 wns=-1.574e-10 leakage=2.43383e-07 total_power=2.84609e-05 T=1e-10].
 [INFO RSZ-0451] GLOBAL_SIZING: stopped after 10 iteration(s) (6 timing + 4 power) in power phase (power improvement stalled) [tns=-2.51321e-10 wns=-1.574e-10 leakage=2.43383e-07 total_power=2.84609e-05 T=1e-10].
 [INFO RSZ-0400] GLOBAL_SIZING: 5 cells replaced in 10 iterations (5 replacements attempted: 5 upsize, 0 downsize).
-[INFO RSZ-0409] GLOBAL_SIZING QoR: WNS -0.278 -> -0.157 (0.121); TNS -0.5 -> -0.3 (0.2); leakage 7.89e-08 -> 2.43e-07W (+208.47%); area 3.46e-12 -> 7.45e-12m^2 (+115.38%).
+[INFO RSZ-0409] GLOBAL_SIZING QoR: WNS -0.278 -> -0.157 (0.121); TNS -0.5 -> -0.3 (0.2); leakage 7.89e-08 -> 2.07e-07W (+162.00%); area 3.46e-12 -> 6.38e-12m^2 (+84.62%).
    Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
-    final |       0 |       0 |        0 |      0 |     0 |  +115.4% |   -0.157 |       -0.3 |      2 | y2
+    final |       0 |       0 |        0 |      0 |     0 |   +84.6% |   -0.157 |       -0.3 |      2 | y2
 ------------------------------------------------------------------------------------------------------------------------------
 [WARNING RSZ-0062] Unable to repair all setup violations.
 worst slack max -0.157

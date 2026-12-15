@@ -247,8 +247,6 @@ void GlobalSizingPolicy::iterate()
         .power = static_cast<float>(last_iter_snap.total_power),
         .area = static_cast<float>(last_iter_snap.total_area),
     };
-    best_tracker.consider(state, iter, metrics);
-
     debugPrint(logger_,
                RSZ,
                "global_sizing",
@@ -265,6 +263,9 @@ void GlobalSizingPolicy::iterate()
                sweep.downsizes);
 
     const bool stop = termination.stopAfterSweep(state, iter, metrics);
+    if (termination.lastStopReason() != StopReason::kTnsDegraded) {
+      best_tracker.consider(state, iter, metrics);
+    }
     prev_sweep_power_phase = power_phase;
     power_phase = termination.inPowerPhase();
     if (stop) {

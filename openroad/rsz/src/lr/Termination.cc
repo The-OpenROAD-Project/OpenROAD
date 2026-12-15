@@ -133,6 +133,7 @@ bool Termination::stopAfterSweep(const LrState& state,
       .elapsed_s = elapsed_s,
       .max_wall_time_s = state.config->max_wall_time_s,
   });
+  last_reason_ = reason;
   if (reason == StopReason::kNone) {
     return false;
   }
@@ -192,16 +193,30 @@ void Termination::reportRunEnd(const LrState& state)
   reportStop(state, StopReason::kIterationCap, last_metrics_);
 }
 
-// Flach et al. (TCAD 2014, Alg. 1): accept an iterate when
-// |TNS| < kTnsTargetFrac * T and its power is strictly lower.
+// Flach et al. (TCAD 2014, Alg. 1): prefer any timing-closed iterate
+// (|TNS| < kTnsTargetFrac * T) with lowest power; before timing closes (or on
+// unclosable designs), keep the best-TNS iterate as a fallback so a degrading
+// power-phase sweep can be rolled back.
 void BestTracker::consider(const LrState& state,
                            const int iter,
                            const IterMetrics& metrics)
 {
-  if (state.T <= 0.0f || std::abs(metrics.tns) >= kTnsTargetFrac * state.T
-      || (has_best_ && metrics.power >= best_power_)) {
-    return;
+  const bool closed
+      = state.T > 0.0f && std::abs(metrics.tns) < kTnsTargetFrac * state.T;
+  if (has_best_) {
+    if (best_closed_) {
+      if (!closed || metrics.power >= best_power_) {
+        return;
+      }
+    } else if (!closed) {
+      if (metrics.tns < best_tns_
+          || (metrics.tns == best_tns_ && metrics.power >= best_power_)) {
+        return;
+      }
+    }
   }
+  best_closed_ = closed;
+  best_tns_ = metrics.tns;
   best_power_ = metrics.power;
   best_cells_.clear();
   sta::Network* network = state.network;
