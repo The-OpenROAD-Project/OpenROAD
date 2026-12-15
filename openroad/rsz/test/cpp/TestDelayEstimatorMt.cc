@@ -18,7 +18,6 @@
 #include "TestResizerMtFixture.hh"
 #include "gtest/gtest.h"
 #include "rsz/Resizer.hh"
-// The fixture header must come first; see its comment.
 #include "sta/PocvMode.hh"
 
 namespace rsz {

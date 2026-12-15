@@ -10,7 +10,6 @@
 #include "OptimizerTypes.hh"
 #include "TestResizerMtFixture.hh"
 #include "gtest/gtest.h"
-// The fixture header must come first; see its comment.
 #include "sta/Sequential.hh"
 
 namespace rsz {
