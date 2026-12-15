@@ -132,6 +132,22 @@ void place_macros(const StringToStringMap& keys,
   macro_placer->run(threads, options);
 }
 
+void check_macro_placement(const StringToStringMap& keys,
+                           const StringToStringMap& flags)
+{
+  auto* macro_placer = getMacroPlacer();
+  auto* db = ord::OpenRoad::openRoad()->getDb();
+  auto* chip = db ? db->getChip() : nullptr;
+  auto* block = chip ? chip->getBlock() : nullptr;
+  if (block == nullptr) {
+    macro_placer->checkMacroPlacement();
+    return;
+  }
+
+  const mpl::MacroPlacerOptions options = getOptions(block, keys, flags);
+  macro_placer->checkMacroPlacement(options);
+}
+
 void set_debug(const StringToStringMap& keys,
                const StringToStringMap& flags)
 {

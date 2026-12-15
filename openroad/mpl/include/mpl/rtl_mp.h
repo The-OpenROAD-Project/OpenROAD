@@ -5,7 +5,9 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "odb/PtrSetMap.h"
@@ -99,6 +101,7 @@ class MacroPlacer
   ~MacroPlacer();
 
   void run(int threads, const MacroPlacerOptions& options = {});
+  void checkMacroPlacement(const MacroPlacerOptions& options = {});
 
   void blockMacroChannels(const Channel& min_channel = {});
 
@@ -116,6 +119,8 @@ class MacroPlacer
   void configureDebug(MacroPlacerDebugOptions options);
 
  private:
+  odb::dbBlock* getDbBlock() const;
+
   std::unique_ptr<MplObserver> graphics_;
   bool is_debug_only_final_result_{false};
 
