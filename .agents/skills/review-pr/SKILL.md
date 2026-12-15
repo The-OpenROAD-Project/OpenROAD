@@ -93,8 +93,9 @@ Only flag:
 - C-style casts (should use C++ casts)
 - Missing braces on single-line statements
 - Functions exceeding 100 lines
-- Terse identifiers (`o1`, `a0`) or names that don't match what the
-  value holds
+- Names the PR introduces that are terse (`o1`, `a0`, or `x0`/`x1`
+  where `xlo`/`xhi` would say which end) or that don't match what the
+  value holds. Don't flag names that were already there.
 
 ### Priority 6: Process
 
