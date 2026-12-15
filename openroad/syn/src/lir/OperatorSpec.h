@@ -32,7 +32,8 @@ enum class OpSpecKind : uint8_t
 struct OpOperand
 {
   int width = 0;
-  // Sign extension in a datapath spec. A single op uses OpSpec::is_signed.
+  // Sign extension in a datapath spec (unused for kSingleOp, where signedness
+  // is encoded in OpSpec::op).
   bool is_signed = false;
   // Valid: the operand is this constant (same width) and is not a port.
   ConstId constant = ConstId::invalid();
@@ -75,9 +76,8 @@ struct OpSpec
   // kSingleOp: the L-IR op, with its conventions (Op.h).
   // kDatapath: what is done with the sum S of the terms, an exact integer
   // (each operand extended by its is_signed, no overflow): kAdd = S
-  // truncated to result_width, kLt = (S < 0), kEq = (S == 0).
+  // truncated to result_width, kSlt = (S < 0), kEq = (S == 0).
   Op op = Op::kAdd;
-  bool is_signed = false;  // kSingleOp: the op's signed flag
   int result_width = 0;
   std::vector<OpOperand> operands;  // kSingleOp: in fanin order
   std::vector<DatapathTerm> terms;  // kDatapath only
@@ -86,13 +86,8 @@ struct OpSpec
   template <typename H>
   friend H AbslHashValue(H h, const OpSpec& s)
   {
-    return H::combine(std::move(h),
-                      s.kind,
-                      s.op,
-                      s.is_signed,
-                      s.result_width,
-                      s.operands,
-                      s.terms);
+    return H::combine(
+        std::move(h), s.kind, s.op, s.result_width, s.operands, s.terms);
   }
 };
 

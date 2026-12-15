@@ -12,9 +12,9 @@
 Movements Summary
 ---------------------------------------
 Total cells:                   18883
-Diamond Move Success:          18866 ( 99.91%)
-Diamond Move Failure:             17
-Rip-up and replace Success:       13 ( 76.47% of diamond failures)
+Diamond Move Success:          18865 ( 99.90%)
+Diamond Move Failure:             18
+Rip-up and replace Success:       14 ( 77.78% of diamond failures)
 Rip-up and replace Failure:        4
 Total Placement Failures:          8
 ---------------------------------------
@@ -37,9 +37,9 @@ Total Placement Failures:          8
 Movements Summary
 ---------------------------------------
 Total cells:                   18883
-Diamond Move Success:          18866 ( 99.91%)
-Diamond Move Failure:             17
-Rip-up and replace Success:       13 ( 76.47% of diamond failures)
+Diamond Move Success:          18865 ( 99.90%)
+Diamond Move Failure:             18
+Rip-up and replace Success:       14 ( 77.78% of diamond failures)
 Rip-up and replace Failure:        4
 Total Placement Failures:          8
 ---------------------------------------
