@@ -154,6 +154,15 @@ uint32_t extSpef::getITermId(const uint32_t id, const char* name)
   }
   inst->setUserFlag1();
   dbITerm* iterm = inst->findITerm(computeDbName(name).c_str());
+
+  if (!iterm) {
+    logger_->error(RCX,
+                   453,
+                   "Pin {} not found on instance {} in db.",
+                   name,
+                   inst->getConstName());
+  }
+
   return iterm->getId();
 }
 

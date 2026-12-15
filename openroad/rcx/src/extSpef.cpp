@@ -1687,6 +1687,11 @@ uint32_t extSpef::getMappedBTermId(const uint32_t spefId)
   }
   const char* name = _nameMapTable->geti(spefId);
   odb::dbBTerm* bterm = _block->findBTerm(computeDbName(name).c_str());
+
+  if (!bterm) {
+    logger_->error(RCX, 454, "Can't find bterm {} in db.", name);
+  }
+
   return bterm->getId();
 }
 
