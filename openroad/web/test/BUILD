@@ -1,11 +1,13 @@
-load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("@npm//:defs.bzl", "npm_link_all_packages")
+load("@npm_web//openroad/web:eslint/package_json.bzl", eslint_bin = "bin")
 
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2022-2026, The OpenROAD Authors
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_python//python:defs.bzl", "py_test")
 load("//test:regression.bzl", "regression_test")
+load("//tools/lint:linters.bzl", "eslint_test")
 
 package(features = ["layering_check"])
 
@@ -70,6 +72,29 @@ py_test(
         "//openroad/web:bundle/app.min.js",
         "//openroad/web:bundle/index.html",
         "//openroad/web:bundle/report.min.js",
+    ],
+)
+
+# The ESLint run by //tools/lint:linters.bzl%eslint.  Declared here, not in
+# //openroad/web, so the dev-only lint repos stay out of //:openroad's packages.
+eslint_bin.eslint_binary(
+    name = "eslint",
+    # The aspect runs eslint from the bin root; find each file's config from
+    # the file instead, as ESLint 10 does.
+    env = {"ESLINT_FLAGS": "v10_config_lookup_from_file"},
+    visibility = ["//visibility:public"],
+)
+
+js_library(
+    name = "js_tests",
+    srcs = glob(["js/*.js"]),
+)
+
+eslint_test(
+    name = "eslint_test",
+    srcs = [
+        ":js_tests",
+        "//openroad/web:app_js",
     ],
 )
 

@@ -13,6 +13,8 @@
 #   MULL_ALLOW_SURVIVING=1  Report surviving mutants without failing the test
 #   MULL_MIN_SCORE=N    Fail only if mutation score is below N (0-100)
 #   MULL_TIMEOUT=MS     Per-run timeout in milliseconds (default: 30000)
+#   MULL_WORKERS=N      Mutants run in parallel (default: 4). Total load is N
+#                       times the number of test targets Bazel runs at once.
 set -euo pipefail
 
 # --- begin runfiles.bash initialization v3 ---
@@ -78,10 +80,16 @@ elif [[ -n "${BASE_CONFIG}" && -f "${BASE_CONFIG}" ]]; then
   export MULL_CONFIG="${BASE_CONFIG}"
 fi
 
+MULL_WORKERS="${MULL_WORKERS:-4}"
+if [[ ! "${MULL_WORKERS}" =~ ^[1-9][0-9]*$ ]]; then
+  echo "ERROR: MULL_WORKERS must be a positive integer, got '${MULL_WORKERS}'" >&2
+  exit 1
+fi
+
 ARGS=(
   --no-cache
   "--timeout=${MULL_TIMEOUT:-30000}"
-  --workers=4
+  "--workers=${MULL_WORKERS}"
   --reporters=IDE
   --ide-reporter-show-killed
 )

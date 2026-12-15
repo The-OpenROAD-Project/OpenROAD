@@ -24,8 +24,8 @@
 #include "sta/LibertyClass.hh"
 #include "sta/PortDirection.hh"
 #include "sta/Sequential.hh"
-#include "syn/lir/Checksum.h"
 #include "syn/lir/Ids.h"
+#include "syn/utils/Checksum.h"
 
 namespace syn::lir {
 namespace {
