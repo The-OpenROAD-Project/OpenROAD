@@ -33,6 +33,7 @@
 #include "sta/Fuzzy.hh"
 #include "sta/Graph.hh"
 #include "sta/GraphClass.hh"
+#include "sta/GraphDelayCalc.hh"
 #include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
 #include "sta/Mode.hh"
@@ -515,9 +516,101 @@ float SetupCritVtSwapPolicy::captureSetupGain(sta::Instance* inst,
   };
   using RfDelta = std::array<float, sta::RiseFall::index_count>;
   std::unordered_map<CheckKey, RfDelta, CheckKeyHash> deltas;
+  std::vector<std::pair<sta::Vertex*, RfDelta>> out_deltas;
+  std::unordered_map<sta::Vertex*, size_t> out_delta_index;
 
   for (sta::TimingArcSet* arc_set : current->timingArcSets()) {
     const sta::TimingRole* role = arc_set->role()->genericRole();
+    if (!arc_set->role()->isTimingCheck()) {
+      if (arc_set->from() == nullptr || arc_set->to() == nullptr
+          || !arc_set->to()->direction()->isAnyOutput()) {
+        continue;
+      }
+      sta::Pin* from_pin = network_->findPin(inst, arc_set->from());
+      sta::Pin* to_pin = network_->findPin(inst, arc_set->to());
+      if (from_pin == nullptr || to_pin == nullptr) {
+        continue;
+      }
+      sta::Vertex* from_vertex = graph_->pinLoadVertex(from_pin);
+      sta::Vertex* to_vertex = graph_->pinDrvrVertex(to_pin);
+      if (from_vertex == nullptr || to_vertex == nullptr) {
+        continue;
+      }
+      if (!std::isfinite(sta::delayAsFloat(sta_->slack(to_vertex, max_)))) {
+        continue;
+      }
+      sta::LibertyPort* cand_from
+          = cell->findLibertyPort(arc_set->from()->name());
+      sta::LibertyPort* cand_to = cell->findLibertyPort(arc_set->to()->name());
+      if (cand_from == nullptr || cand_to == nullptr) {
+        return 0.0f;
+      }
+      auto [idx_it, inserted]
+          = out_delta_index.try_emplace(to_vertex, out_deltas.size());
+      if (inserted) {
+        out_deltas.emplace_back(to_vertex,
+                                RfDelta{
+                                    -std::numeric_limits<float>::infinity(),
+                                    -std::numeric_limits<float>::infinity(),
+                                });
+      }
+      RfDelta& out_rf_delta = out_deltas[idx_it->second].second;
+      for (const sta::Scene* scene : sta_->scenes()) {
+        const sta::Pvt* pvt = sta_->pvt(inst, max_, scene->sdc());
+        const sta::DcalcAPIndex ap_index = scene->dcalcAnalysisPtIndex(max_);
+        const sta::ClkNetwork* clk_network = scene->mode()->clkNetwork();
+        for (sta::TimingArc* arc : arc_set->arcs()) {
+          const sta::RiseFall* from_rf = arc->fromEdge()->asRiseFall();
+          const sta::RiseFall* to_rf = arc->toEdge()->asRiseFall();
+          if (from_rf == nullptr || to_rf == nullptr) {
+            continue;
+          }
+          sta::TimingArc* cand_arc = nullptr;
+          for (sta::TimingArcSet* cand_set :
+               cell->timingArcSets(cand_from, cand_to)) {
+            if (cand_set->role()->genericRole() != role) {
+              continue;
+            }
+            for (sta::TimingArc* candidate : cand_set->arcs()) {
+              if (candidate->fromEdge() == arc->fromEdge()
+                  && candidate->toEdge() == arc->toEdge()) {
+                cand_arc = candidate;
+              }
+            }
+          }
+          const sta::GateTimingModel* model = arc->gateModel(scene, max_);
+          const sta::GateTimingModel* cand_model
+              = cand_arc ? cand_arc->gateModel(scene, max_) : nullptr;
+          if (model == nullptr || cand_model == nullptr) {
+            return 0.0f;
+          }
+          const float from_slew
+              = clk_network->isIdealClock(from_pin)
+                    ? clk_network->idealClkSlew(from_pin, from_rf, max_)
+                    : sta::delayAsFloat(
+                          graph_->slew(from_vertex, from_rf, ap_index));
+          if (!std::isfinite(from_slew)) {
+            continue;
+          }
+          const float load_cap
+              = sta_->graphDelayCalc()->loadCap(to_pin, to_rf, scene, max_);
+          float cur_delay = 0.0f;
+          float cur_slew = 0.0f;
+          float cand_delay = 0.0f;
+          float cand_slew = 0.0f;
+          model->gateDelay(pvt, from_slew, load_cap, cur_delay, cur_slew);
+          cand_model->gateDelay(
+              pvt, from_slew, load_cap, cand_delay, cand_slew);
+          if (!std::isfinite(cur_delay) || !std::isfinite(cand_delay)) {
+            return 0.0f;
+          }
+          float& delta = out_rf_delta[to_rf->index()];
+          delta = std::max(delta, cand_delay - cur_delay);
+        }
+      }
+      continue;
+    }
+
     const bool setup = role == sta::TimingRole::setup();
     if (!setup && role != sta::TimingRole::hold()) {
       continue;
@@ -620,6 +713,33 @@ float SetupCritVtSwapPolicy::captureSetupGain(sta::Instance* inst,
     }
     if (key.setup) {
       gain += std::min(after, 0.0f) - std::min(before, 0.0f);
+    }
+  }
+
+  // Legal only when no constrained output is pushed into, or deeper into,
+  // setup violation by a slower clk->Q or data-to-output delay.
+  for (const auto& [vertex, rf_delta] : out_deltas) {
+    float before = std::numeric_limits<float>::infinity();
+    float after = std::numeric_limits<float>::infinity();
+    for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+      const float delta = rf_delta[rf->index()];
+      if (!std::isfinite(delta)) {
+        continue;
+      }
+      const float slack = sta::delayAsFloat(sta_->slack(vertex, rf, max_));
+      if (!std::isfinite(slack)) {
+        continue;
+      }
+      before = std::min(before, slack);
+      after = std::min(after, slack - delta);
+    }
+    if (!std::isfinite(before)) {
+      continue;
+    }
+    if (sta::fuzzyLess(
+            after,
+            std::min(before, static_cast<float>(config_.setup_slack_margin)))) {
+      return 0.0f;
     }
   }
   return gain;

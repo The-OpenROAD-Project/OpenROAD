@@ -540,8 +540,12 @@ void SetupParallelEvalPolicy::onChunksEvaluated(BatchPool& pool,
   // Prepare capture-cell targets for the scanned endpoints so they compete by
   // priority score alongside path-driver moves.
   if (shouldEvaluateCaptureCells(pool.selection, scope.batch_cap)) {
-    evaluateChunk(pool, collectCaptureCellTargets(next_endpoint));
-    selectBatch(pool, scope.batch_cap);
+    std::vector<Target> capture_targets
+        = collectCaptureCellTargets(next_endpoint);
+    if (!capture_targets.empty()) {
+      evaluateChunk(pool, std::move(capture_targets));
+      selectBatch(pool, scope.batch_cap);
+    }
   }
 }
 

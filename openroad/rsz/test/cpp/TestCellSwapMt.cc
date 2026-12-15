@@ -20,6 +20,7 @@
 #include "gtest/gtest.h"
 #include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
+#include "sta/Mode.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Scene.hh"
 #include "sta/Sdc.hh"
@@ -359,8 +360,9 @@ TEST_F(TestResizerMtSequential, CellSwapImpactSkipsIdealRegisterClockNet)
            != impact.timing_effect_nets.end();
   };
 
-  // Ideal clock on CK is omitted from timing_effect_nets so independent
-  // register swaps sharing an ideal clock net can commit in the same batch.
+  // Ideal clock on CK in every mode is omitted from timing_effect_nets so
+  // independent register swaps sharing an ideal clock net can commit in the
+  // same batch.
   Target ideal_target = makeTarget("out0", "dq_seq", "Q");
   SizeUpMtCandidate ideal_candidate(
       resizer_, ideal_target, seq_inst, dff_x2, 1.0f);
@@ -369,6 +371,29 @@ TEST_F(TestResizerMtSequential, CellSwapImpactSkipsIdealRegisterClockNet)
   EXPECT_FALSE(contains_net(ideal_impact, clk_net));
   EXPECT_TRUE(contains_net(ideal_impact, data_net));
   EXPECT_TRUE(contains_net(ideal_impact, q_net));
+
+  // If another mode marks CK propagated while target_.mode() keeps it ideal,
+  // the clock net must remain in timing_effect_nets because a cell swap
+  // changes clock-pin capacitance globally across all modes.
+  sta::Mode* alt_mode = sta_->makeMode("alt_prop");
+  ASSERT_NE(alt_mode, nullptr);
+  sta::PinSet alt_clk_pins(network);
+  alt_clk_pins.insert(network->findPin("clk"));
+  sta_->makeClock("clk",
+                  alt_clk_pins,
+                  /*add_to_pins=*/false,
+                  1e-9f,
+                  {0.0f, 0.5e-9f},
+                  "",
+                  alt_mode);
+  sta_->setPropagatedClock(alt_mode->sdc()->findClock("clk"), alt_mode);
+  SizeUpMtCandidate mixed_candidate(
+      resizer_, ideal_target, seq_inst, dff_x2, 1.0f);
+  const MoveImpact mixed_impact = mixed_candidate.impact();
+  EXPECT_TRUE(mixed_impact.complete);
+  EXPECT_TRUE(contains_net(mixed_impact, clk_net));
+  EXPECT_TRUE(contains_net(mixed_impact, data_net));
+  EXPECT_TRUE(contains_net(mixed_impact, q_net));
 
   // Propagated clock on CK changes real clock network capacitance and stays in
   // timing_effect_nets.
