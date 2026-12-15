@@ -4,7 +4,6 @@
 #pragma once
 
 #include <string>
-#include <vector>
 
 #include "odb/db.h"
 #include "odb/lefin.h"
@@ -14,10 +13,8 @@ namespace odb {
 class TapDistanceRuleParser
 {
  public:
-  TapDistanceRuleParser(dbTech* tech,
-                        lefinReader* lefin,
-                        std::vector<lefinReader::PendingLayerRef>& pending_refs)
-      : tech_(tech), lefin_(lefin), pending_refs_(pending_refs)
+  TapDistanceRuleParser(dbTech* tech, lefinReader* lefin)
+      : tech_(tech), lefin_(lefin)
   {
   }
 
@@ -28,7 +25,6 @@ class TapDistanceRuleParser
 
   dbTech* tech_;
   lefinReader* lefin_;
-  std::vector<lefinReader::PendingLayerRef>& pending_refs_;
 };
 
 }  // namespace odb
