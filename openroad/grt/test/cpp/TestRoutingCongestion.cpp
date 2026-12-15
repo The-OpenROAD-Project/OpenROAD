@@ -265,6 +265,32 @@ TEST_F(RoutingCongestionTest, RudyKeepsItsCapacitiesAfterACongestionOnlyPass)
   EXPECT_EQ(blockages(), before);
 }
 
+// gpl asks for one net's demand in one tile rather than walking the net's
+// whole box; summed over the nets, that has to give back the grid.
+TEST_F(RoutingCongestionTest, RudyPerTileDemandSumsToTheGrid)
+{
+  Rudy* rudy = grt_.getRudy();
+  ASSERT_NE(rudy, nullptr);
+  rudy->calculateRudy();
+  std::vector<odb::Rect> net_rects;
+  for (odb::dbNet* net : block_->getNets()) {
+    if (!net->getSigType().isSupply()) {
+      net_rects.push_back(net->getTermBBox());
+    }
+  }
+  const auto [nx, ny] = rudy->getGridSize();
+  for (int x = 0; x < nx; x++) {
+    for (int y = 0; y < ny; y++) {
+      float demand = 0;
+      for (const odb::Rect& net_rect : net_rects) {
+        demand += rudy->getNetDemandInTile(net_rect, x, y);
+      }
+      EXPECT_FLOAT_EQ(demand, rudy->getTile(x, y).getDemand())
+          << "tile " << x << ", " << y;
+    }
+  }
+}
+
 TEST_F(RoutingCongestionTest, RankingIsOrderedAndStaysInsideTheRegion)
 {
   // Contract that has to hold whichever source answered.

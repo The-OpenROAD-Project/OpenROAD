@@ -74,7 +74,6 @@ class Rudy
    * function will not applied, but it will apply that information.
    * */
   void setWireWidth(int wire_width) { wire_width_ = wire_width; }
-  int getWireWidth() const { return wire_width_; }
 
   const Tile& getTile(int x, int y) const { return grid_.at(x).at(y); }
   std::pair<int, int> getGridSize() const;
@@ -93,7 +92,27 @@ class Rudy
   std::vector<std::pair<odb::dbNet*, float>> getNetDemandInTiles(
       const std::vector<bool>& selected) const;
 
+  /**
+   * The demand a net with terminal bounding box `net_rect` deposits in tile
+   * (x, y), as calculateRudy() adds it; 0 if the net does not reach the
+   * tile. O(1), unlike walking every tile the box covers.
+   * */
+  float getNetDemandInTile(odb::Rect net_rect, int x, int y) const;
+
  private:
+  // A net's terminal bounding box as it deposits wire, and the demand it
+  // puts in each unit of that box's area.
+  struct Deposit
+  {
+    odb::Rect rect;
+    float congestion;
+  };
+
+  // The single definition of the deposit model, split per net and per tile.
+  // nullopt when the net has no wire to route.
+  std::optional<Deposit> makeDeposit(odb::Rect net_rect) const;
+  static float depositDemand(const Deposit& deposit, const odb::Rect& tile_box);
+
   /**
    * \pre This function should be called after `setGridConfig`
    * */
@@ -104,29 +123,16 @@ class Rudy
   void processIntersectionSignalNet(odb::Rect net_rect);
 
   // Call `visit(x, y, demand)` for each tile the net's terminal bounding box
-  // covers, with the demand the net deposits there. The single definition of
-  // the deposit model; both the accumulated grid and the per-net query go
-  // through it.
+  // covers, with the demand the net deposits there. Both the accumulated grid
+  // and the per-net query go through it.
   template <typename Visitor>
-  void visitNetTiles(odb::Rect net_rect, Visitor&& visit) const
+  void visitNetTiles(const odb::Rect net_bbox, Visitor&& visit) const
   {
-    if (net_rect.isInverted()) {
+    const std::optional<Deposit> deposit = makeDeposit(net_bbox);
+    if (!deposit) {
       return;
     }
-    const auto hpwl = static_cast<float>(net_rect.dx() + net_rect.dy());
-    if (hpwl == 0) {
-      // All terminals on one point: no wire to route.
-      return;
-    }
-    // A line net is one wire_width_ wide wire. Grow it up/right so a line on
-    // a tile boundary goes to the tile above or to the right. hpwl must be
-    // taken before this, or the line's demand is inflated.
-    net_rect.set_xhi(std::max(net_rect.xMax(), net_rect.xMin() + wire_width_));
-    net_rect.set_yhi(std::max(net_rect.yMax(), net_rect.yMin() + wire_width_));
-    // A line on the top/right die edge grows outside the grid; keep it inside.
-    net_rect.moveDelta(std::min(0, grid_block_.xMax() - net_rect.xMax()),
-                       std::min(0, grid_block_.yMax() - net_rect.yMax()));
-    const auto net_congestion = (hpwl * wire_width_) / net_rect.area();
+    const odb::Rect& net_rect = deposit->rect;
 
     // The last column/row also covers the die remainder, so an index past it
     // belongs to it, as in Grid::getPositionOnGrid.
@@ -145,15 +151,7 @@ class Rudy
 
     for (int x = min_x_index; x <= max_x_index; ++x) {
       for (int y = min_y_index; y <= max_y_index; ++y) {
-        const auto tile_box = grid_[x][y].getRect();
-        if (!net_rect.intersects(tile_box)) {
-          continue;
-        }
-        const odb::Rect intersect = net_rect.intersect(tile_box);
-        const auto tile_area = static_cast<float>(tile_box.area());
-        const auto tile_net_box_ratio
-            = static_cast<float>(intersect.area()) / tile_area;
-        visit(x, y, net_congestion * tile_net_box_ratio * 100);
+        visit(x, y, depositDemand(*deposit, grid_[x][y].getRect()));
       }
     }
   }

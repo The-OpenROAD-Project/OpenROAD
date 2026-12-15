@@ -1298,7 +1298,6 @@ std::vector<double> RouteBase::pinDemand(const std::vector<int>& cell_tile,
 {
   const auto& tiles = tg_->tiles();
   std::vector<double> carried(cell_tile.size(), 0.0);
-  const float wire_width = static_cast<float>(rudy.getWireWidth());
   // (hot tile, cell) of each of a net's pins in a hot tile, by tile.
   std::vector<std::pair<int, size_t>> pins;
   for (const GNet* gNet : nbc_->getGNets()) {
@@ -1323,39 +1322,18 @@ std::vector<double> RouteBase::pinDemand(const std::vector<int>& cell_tile,
         continue;
       }
       const odb::Rect net_rect = db_net->getTermBBox();
-      if (net_rect.isInverted()) {
-        continue;
-      }
-      const int64_t net_area = net_rect.area();
-      if (net_area == 0) {
-        continue;
-      }
-      const float hpwl = static_cast<float>(static_cast<int64_t>(net_rect.dx())
-                                            + net_rect.dy());
-      const float net_congestion
-          = (hpwl * wire_width) / static_cast<float>(net_area);
       for (size_t first = 0; first < pins.size();) {
         const int t = pins[first].first;
         size_t last = first + 1;
         while (last < pins.size() && pins[last].first == t) {
           ++last;
         }
-        const odb::Rect tile_box
-            = rudy.getTile(tiles[t]->x(), tiles[t]->y()).getRect();
-        const int64_t tile_box_area = tile_box.area();
-        if (tile_box_area > 0 && net_rect.overlaps(tile_box)) {
-          const int64_t intersect_area = net_rect.intersect(tile_box).area();
-          if (intersect_area > 0) {
-            const float tile_net_box_ratio
-                = static_cast<float>(intersect_area)
-                  / static_cast<float>(tile_box_area);
-            const float demand = net_congestion * tile_net_box_ratio * 100.0f;
-            const double per_pin = static_cast<double>(demand)
-                                   / static_cast<double>(last - first);
-            for (size_t i = first; i < last; ++i) {
-              carried[pins[i].second] += per_pin;
-            }
-          }
+        const float demand
+            = rudy.getNetDemandInTile(net_rect, tiles[t]->x(), tiles[t]->y());
+        const double per_pin
+            = static_cast<double>(demand) / static_cast<double>(last - first);
+        for (size_t i = first; i < last; ++i) {
+          carried[pins[i].second] += per_pin;
         }
         first = last;
       }

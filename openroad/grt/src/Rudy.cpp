@@ -175,6 +175,51 @@ std::vector<std::pair<odb::dbNet*, float>> Rudy::getNetDemandInTiles(
   return net_demand;
 }
 
+float Rudy::getNetDemandInTile(const odb::Rect net_rect,
+                               const int x,
+                               const int y) const
+{
+  const std::optional<Deposit> deposit = makeDeposit(net_rect);
+  if (!deposit) {
+    return 0;
+  }
+  return depositDemand(*deposit, grid_[x][y].getRect());
+}
+
+std::optional<Rudy::Deposit> Rudy::makeDeposit(odb::Rect net_rect) const
+{
+  if (net_rect.isInverted()) {
+    return std::nullopt;
+  }
+  const auto hpwl = static_cast<float>(net_rect.dx() + net_rect.dy());
+  if (hpwl == 0) {
+    // All terminals on one point: no wire to route.
+    return std::nullopt;
+  }
+  // A line net is one wire_width_ wide wire. Grow it up/right so a line on
+  // a tile boundary goes to the tile above or to the right. hpwl must be
+  // taken before this, or the line's demand is inflated.
+  net_rect.set_xhi(std::max(net_rect.xMax(), net_rect.xMin() + wire_width_));
+  net_rect.set_yhi(std::max(net_rect.yMax(), net_rect.yMin() + wire_width_));
+  // A line on the top/right die edge grows outside the grid; keep it inside.
+  net_rect.moveDelta(std::min(0, grid_block_.xMax() - net_rect.xMax()),
+                     std::min(0, grid_block_.yMax() - net_rect.yMax()));
+  return Deposit{.rect = net_rect,
+                 .congestion = (hpwl * wire_width_) / net_rect.area()};
+}
+
+float Rudy::depositDemand(const Deposit& deposit, const odb::Rect& tile_box)
+{
+  if (!deposit.rect.intersects(tile_box)) {
+    return 0;
+  }
+  const odb::Rect intersect = deposit.rect.intersect(tile_box);
+  const auto tile_area = static_cast<float>(tile_box.area());
+  const auto tile_net_box_ratio
+      = static_cast<float>(intersect.area()) / tile_area;
+  return deposit.congestion * tile_net_box_ratio * 100;
+}
+
 std::pair<int, int> Rudy::getGridSize() const
 {
   if (grid_.empty()) {
