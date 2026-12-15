@@ -210,6 +210,9 @@ class BufferedNet
   // This is distinct from fanout because fanout is seeded from
   // `resizer->portFanoutLoad(load_port)`
   int loadCount() const;
+  int sinkCount() const { return sink_count_; }
+  int failingSinkCount() const { return failing_sink_count_; }
+  void setFailingSinkCount(int count) { failing_sink_count_ = count; }
 
   float area() const { return area_; }
 
@@ -268,6 +271,8 @@ class BufferedNet
   float cap_{0.0};
   float fanout_{1};
   float max_load_slew_{sta::INF};
+  int sink_count_{1};
+  int failing_sink_count_{0};
 
   // Rebuffer annotations
 

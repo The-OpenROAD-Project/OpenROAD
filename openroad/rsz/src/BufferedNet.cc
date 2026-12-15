@@ -152,6 +152,8 @@ BufferedNet::BufferedNet(const BufferedNetType type,
   cap_ = ref->cap() + ref2->cap();
   fanout_ = ref->fanout() + ref2->fanout();
   max_load_slew_ = min(ref->maxLoadSlew(), ref2->maxLoadSlew());
+  sink_count_ = ref->sinkCount() + ref2->sinkCount();
+  failing_sink_count_ = ref->failingSinkCount() + ref2->failingSinkCount();
 
   area_ = ref->area() + ref2->area();
 }
@@ -180,6 +182,8 @@ BufferedNet::BufferedNet(const BufferedNetType type,
   cap_ = ref->cap() + resizer->dbuToMeters(length()) * wire_cap;
   fanout_ = ref->fanout();
   max_load_slew_ = ref->maxLoadSlew();
+  sink_count_ = ref->sinkCount();
+  failing_sink_count_ = ref->failingSinkCount();
 
   area_ = ref->area();
 }
@@ -207,6 +211,8 @@ BufferedNet::BufferedNet(const BufferedNetType type,
   cap_ = ref->cap();
   fanout_ = ref->fanout();
   max_load_slew_ = ref->maxLoadSlew();
+  sink_count_ = ref->sinkCount();
+  failing_sink_count_ = ref->failingSinkCount();
 
   area_ = ref->area();
 }
@@ -236,6 +242,8 @@ BufferedNet::BufferedNet(const BufferedNetType type,
   cap_ = resizer->portCapacitance(input, corner);
   fanout_ = resizer->portFanoutLoad(input);
   max_load_slew_ = resizer->maxInputSlew(input, corner);
+  sink_count_ = ref->sinkCount();
+  failing_sink_count_ = ref->failingSinkCount();
 
   area_ = ref->area() + buffer_cell_->area();
 }
@@ -347,6 +355,9 @@ void BufferedNet::setSlackTransition(const sta::RiseFallBoth* transitions)
 void BufferedNet::setSlack(FixedDelay slack)
 {
   slack_ = slack;
+  if (type_ == BufferedNetType::load) {
+    failing_sink_count_ = (slack < FixedDelay::ZERO) ? 1 : 0;
+  }
 }
 
 void BufferedNet::setDelay(FixedDelay delay)
