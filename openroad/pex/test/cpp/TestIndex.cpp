@@ -24,7 +24,7 @@ std::vector<IndexBox> randomBlock(std::mt19937& rng)
 {
   std::uniform_int_distribution<int> track(0, 60);
   std::uniform_int_distribution<int> pos(0, 6000);
-  std::uniform_int_distribution<int> len(10, 400);
+  std::uniform_int_distribution<int> short_length(10, 400);
   std::uniform_int_distribution<int> longer(400, 6000);
   std::uniform_int_distribution<int> kind(0, 9);
   std::uniform_int_distribution<int> offset(-60, 60);
@@ -33,18 +33,18 @@ std::vector<IndexBox> randomBlock(std::mt19937& rng)
     const int layer = i % 3;
     const odb::Orientation2D along
         = layer == 1 ? odb::vertical : odb::horizontal;
-    const int k = kind(rng);
+    const int box_kind = kind(rng);
     int center = track(rng) * 100;
     int half = 20;
-    int length = len(rng);
-    if (k == 0) {
+    int length = short_length(rng);
+    if (box_kind == 0) {
       center += offset(rng);  // off its track
-    } else if (k == 1) {
+    } else if (box_kind == 1) {
       length = longer(rng);  // a long route or a rail
-    } else if (k == 2) {
+    } else if (box_kind == 2) {
       half = 25;  // a via pad
       length = 50;
-    } else if (k == 3) {
+    } else if (box_kind == 3) {
       half = 300 + offset(rng);  // an obstruction across many lanes
     }
     const int start = pos(rng);
@@ -66,21 +66,21 @@ TEST(Index, QueriesEqualABruteForceScan)
   const Index four(boxes, 3, 4, Index::Layout::kTrees);
   std::uniform_int_distribution<int> pos(-200, 6200);
   std::uniform_int_distribution<int> size(0, 800);
-  for (int q = 0; q < 2000; q++) {
+  for (int trial = 0; trial < 2000; trial++) {
     const int x = pos(rng);
     const int y = pos(rng);
-    const odb::Rect r(x, y, x + size(rng), y + size(rng));
+    const odb::Rect rect(x, y, x + size(rng), y + size(rng));
     std::vector<int> expected;
     for (int i = 0; std::cmp_less(i, boxes.size()); i++) {
-      if (boxes[i].rect.intersects(r)) {
+      if (boxes[i].rect.intersects(rect)) {
         expected.push_back(i);
       }
     }
-    ASSERT_EQ(one.query(r), expected) << "query " << q;
-    ASSERT_EQ(four.query(r), expected) << "query " << q;
+    ASSERT_EQ(one.query(rect), expected) << "query " << trial;
+    ASSERT_EQ(four.query(rect), expected) << "query " << trial;
     // One layer's query.
     std::vector<int> layer;
-    one.query(1, r, layer);
+    one.query(1, rect, layer);
     std::ranges::sort(layer);
     std::vector<int> expected_layer;
     for (const int i : expected) {
@@ -88,44 +88,52 @@ TEST(Index, QueriesEqualABruteForceScan)
         expected_layer.push_back(i);
       }
     }
-    ASSERT_EQ(layer, expected_layer) << "query " << q;
+    ASSERT_EQ(layer, expected_layer) << "query " << trial;
   }
 }
 
 // BesideQuery's answer by its definition, ascending.
 std::vector<int> besideByScan(const std::vector<IndexBox>& boxes,
                               const int layer,
-                              const BesideQuery& q)
+                              const BesideQuery& query)
 {
   struct Found
   {
     int64_t gap;
     int id;
-    int lo;
-    int hi;
+    int overlap_lo;
+    int overlap_hi;
   };
-  const odb::Orientation2D a = q.axis;
-  const odb::Orientation2D p = a.turn_90();
+  const odb::Orientation2D axis = query.axis;
+  const odb::Orientation2D across = axis.turn_90();
   std::vector<Found> found;
   for (int i = 0; std::cmp_less(i, boxes.size()); i++) {
-    const odb::Rect& r = boxes[i].rect;
-    const int64_t gap = q.high ? int64_t{r.low(p)} - q.rect.high(p)
-                               : int64_t{q.rect.low(p)} - r.high(p);
-    const int o0 = std::max(q.rect.low(a), r.low(a));
-    const int o1 = std::min(q.rect.high(a), r.high(a));
-    if (boxes[i].layer == layer && gap >= q.min_gap && gap <= q.reach && o1 > o0
-        && q.within.intersects(r)) {
-      found.push_back({.gap = gap, .id = i, .lo = o0, .hi = o1});
+    const odb::Rect& candidate = boxes[i].rect;
+    const int64_t gap
+        = query.high ? int64_t{candidate.low(across)} - query.rect.high(across)
+                     : int64_t{query.rect.low(across)} - candidate.high(across);
+    const int overlap_lo = std::max(query.rect.low(axis), candidate.low(axis));
+    const int overlap_hi
+        = std::min(query.rect.high(axis), candidate.high(axis));
+    if (boxes[i].layer == layer && gap >= query.min_gap && gap <= query.reach
+        && overlap_hi > overlap_lo && query.within.intersects(candidate)) {
+      found.push_back({
+          .gap = gap,
+          .id = i,
+          .overlap_lo = overlap_lo,
+          .overlap_hi = overlap_hi,
+      });
     }
   }
   std::vector<int> out;
-  for (const Found& n : found) {
-    const bool covered = std::ranges::any_of(found, [&](const Found& m) {
-      return std::pair{m.gap, m.id} < std::pair{n.gap, n.id} && m.lo <= n.lo
-             && m.hi >= n.hi;
+  for (const Found& entry : found) {
+    const bool covered = std::ranges::any_of(found, [&](const Found& nearer) {
+      return std::pair{nearer.gap, nearer.id} < std::pair{entry.gap, entry.id}
+             && nearer.overlap_lo <= entry.overlap_lo
+             && nearer.overlap_hi >= entry.overlap_hi;
     });
     if (!covered) {
-      out.push_back(n.id);
+      out.push_back(entry.id);
     }
   }
   return out;
@@ -134,19 +142,21 @@ std::vector<int> besideByScan(const std::vector<IndexBox>& boxes,
 // PastQuery's answer by its definition, ascending.
 std::vector<int> pastByScan(const std::vector<IndexBox>& boxes,
                             const int layer,
-                            const PastQuery& q)
+                            const PastQuery& query)
 {
-  const odb::Orientation2D a = q.axis;
-  const odb::Orientation2D p = a.turn_90();
+  const odb::Orientation2D axis = query.axis;
+  const odb::Orientation2D across = axis.turn_90();
   std::vector<std::pair<int64_t, int>> found;  // gap, id
   for (int i = 0; std::cmp_less(i, boxes.size()); i++) {
-    const odb::Rect& r = boxes[i].rect;
-    const int64_t gap = q.high ? int64_t{r.low(a)} - q.rect.high(a)
-                               : int64_t{q.rect.low(a)} - r.high(a);
-    const int overlap = std::min(q.rect.high(p), r.high(p))
-                        - std::max(q.rect.low(p), r.low(p));
-    if (boxes[i].layer == layer && gap >= 0 && gap <= q.reach
-        && overlap >= q.overlap) {
+    const odb::Rect& candidate = boxes[i].rect;
+    const int64_t gap
+        = query.high ? int64_t{candidate.low(axis)} - query.rect.high(axis)
+                     : int64_t{query.rect.low(axis)} - candidate.high(axis);
+    const int overlap
+        = std::min(query.rect.high(across), candidate.high(across))
+          - std::max(query.rect.low(across), candidate.low(across));
+    if (boxes[i].layer == layer && gap >= 0 && gap <= query.reach
+        && overlap >= query.overlap) {
       found.emplace_back(gap, i);
     }
   }
@@ -180,10 +190,10 @@ TEST(Index, BesideAndPastEqualABruteForceScan)
        {Index::Layout::kTracks, Index::Layout::kTrees}) {
     const Index index(boxes, 3, 2, layout);
     Index::Scratch scratch;
-    for (int q = 0; q < 6000; q++) {
-      const int layer = q % 3;
+    for (int trial = 0; trial < 6000; trial++) {
+      const int layer = trial % 3;
       odb::Rect rect = boxes[pick(rng)].rect;
-      if (q % 4 == 0) {
+      if (trial % 4 == 0) {
         const int x = pos(rng);
         const int y = pos(rng);
         rect = odb::Rect(x, y, x + size(rng), y + size(rng));
@@ -204,7 +214,7 @@ TEST(Index, BesideAndPastEqualABruteForceScan)
       std::vector<int> out;
       index.beside(layer, beside, scratch, out);
       std::ranges::sort(out);
-      ASSERT_EQ(out, besideByScan(boxes, layer, beside)) << "query " << q;
+      ASSERT_EQ(out, besideByScan(boxes, layer, beside)) << "query " << trial;
       const PastQuery past{
           .rect = rect,
           .axis = axis,
@@ -218,7 +228,7 @@ TEST(Index, BesideAndPastEqualABruteForceScan)
       std::ranges::sort(out);
       const auto [first, last] = std::ranges::unique(out);
       out.erase(first, last);
-      ASSERT_EQ(out, pastByScan(boxes, layer, past)) << "query " << q;
+      ASSERT_EQ(out, pastByScan(boxes, layer, past)) << "query " << trial;
     }
   }
 }
