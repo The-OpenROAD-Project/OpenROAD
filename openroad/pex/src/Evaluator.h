@@ -24,6 +24,7 @@
 #include "fsv/Geometry.h"
 #include "fsv/Stack.h"
 #include "odb/geom.h"
+#include "odb/isotropy.h"
 #include "pex/ExtractOptions.h"
 
 namespace pex {
@@ -237,7 +238,7 @@ class Evaluator
   // gather() on the box's own layer, for its estimate along `axis`.
   void gatherOwnLayer(const std::vector<EvalBox>& boxes,
                       const EvalBox& box,
-                      int axis,
+                      odb::Orientation2D axis,
                       Surroundings& around,
                       std::vector<int>& out) const;
   // What the estimate of `box` reads around the low or high end along
@@ -246,14 +247,14 @@ class Evaluator
   void gatherNeighborEnd(const odb::Rect& neighbor,
                          bool at_lo,
                          const EvalBox& box,
-                         int axis,
+                         odb::Orientation2D axis,
                          bool high,
                          const odb::Rect& bound,
                          Surroundings& around,
                          std::vector<int>& out) const;
   // gather() on the other layers, for the box's estimate along `axis`.
   void gatherOtherLayers(const EvalBox& box,
-                         int axis,
+                         odb::Orientation2D axis,
                          Surroundings& around,
                          std::vector<int>& out) const;
 

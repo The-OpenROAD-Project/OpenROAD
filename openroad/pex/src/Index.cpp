@@ -20,6 +20,7 @@
 #include "boost/geometry/index/predicates.hpp"
 #include "boost/iterator/function_output_iterator.hpp"
 #include "odb/geom.h"
+#include "odb/isotropy.h"
 #include "utl/ThreadPool.h"
 
 namespace pex {
@@ -29,16 +30,6 @@ namespace {
 using Span = std::pair<int, int>;
 using Hit = Index::Scratch::Hit;
 
-int lo(const odb::Rect& r, const int axis)
-{
-  return axis == 0 ? r.xMin() : r.yMin();
-}
-
-int hi(const odb::Rect& r, const int axis)
-{
-  return axis == 0 ? r.xMax() : r.yMax();
-}
-
 int clamped(const int64_t v)
 {
   return static_cast<int>(std::clamp<int64_t>(
@@ -46,13 +37,14 @@ int clamped(const int64_t v)
 }
 
 // The rectangle over [a0, a1] along `axis` and [c0, c1] across it.
-odb::Rect along(const int axis,
+odb::Rect along(const odb::Orientation2D axis,
                 const int a0,
                 const int a1,
                 const int c0,
                 const int c1)
 {
-  return axis == 0 ? odb::Rect(a0, c0, a1, c1) : odb::Rect(c0, a0, c1, a1);
+  return axis == odb::horizontal ? odb::Rect(a0, c0, a1, c1)
+                                 : odb::Rect(c0, a0, c1, a1);
 }
 
 // Whether a span of `front`, whose spans ascend with none within another,
@@ -113,7 +105,7 @@ void takeFirst(const std::vector<Hit>& hits, std::vector<int>& out)
 
 struct Lanes
 {
-  int axis;
+  odb::Orientation2D axis;
   int pitch;
 };
 
@@ -132,17 +124,19 @@ std::optional<Lanes> lanes(const std::vector<std::pair<odb::Rect, int>>& boxes,
   first.fill(std::numeric_limits<int64_t>::max());
   last.fill(std::numeric_limits<int64_t>::min());
   for (const auto& [rect, id] : boxes) {
-    for (const int a : {0, 1}) {
-      first[a] = std::min<int64_t>(first[a], lo(rect, a));
-      last[a] = std::max<int64_t>(last[a], hi(rect, a));
+    for (const odb::Orientation2D a : {odb::horizontal, odb::vertical}) {
+      first[a] = std::min<int64_t>(first[a], rect.low(a));
+      last[a] = std::max<int64_t>(last[a], rect.high(a));
     }
     if (rect.maxDXDY() >= 2 * int64_t{rect.minDXDY()}) {
-      const int a = rect.dx() >= rect.dy() ? 0 : 1;
+      const odb::Orientation2D a = rect.getDir();
       length[a] += rect.maxDXDY();
       widths[a].push_back(rect.minDXDY());
     }
   }
-  const int axis = length[0] >= length[1] ? 0 : 1;
+  const odb::Orientation2D axis
+      = length[odb::horizontal] >= length[odb::vertical] ? odb::horizontal
+                                                         : odb::vertical;
   if (!always && widths[axis].empty()) {
     return std::nullopt;
   }
@@ -154,7 +148,8 @@ std::optional<Lanes> lanes(const std::vector<std::pair<odb::Rect, int>>& boxes,
   }
   const int64_t many = (4 * static_cast<int64_t>(boxes.size())) + 1024;
   if (!boxes.empty()) {
-    pitch = std::max(pitch, ((last[1 - axis] - first[1 - axis]) / many) + 1);
+    pitch = std::max(
+        pitch, ((last[axis.turn_90()] - first[axis.turn_90()]) / many) + 1);
   }
   const Lanes result{.axis = axis, .pitch = clamped(pitch)};
   if (!always && Tracks::slotItems(boxes, axis, result.pitch) > many) {
@@ -220,11 +215,12 @@ template <class F>
 void Index::visit(const int layer, const odb::Rect& rect, F&& f) const
 {
   if (const std::optional<Tracks>& tracks = tracks_[layer]) {
-    const int a = tracks->axis();
-    tracks->visit(lo(rect, a),
-                  hi(rect, a),
-                  lo(rect, 1 - a),
-                  hi(rect, 1 - a),
+    const odb::Orientation2D a = tracks->axis();
+    const odb::Orientation2D p = a.turn_90();
+    tracks->visit(rect.low(a),
+                  rect.high(a),
+                  rect.low(p),
+                  rect.high(p),
                   [&](const Tracks::Item& i) { f(tracks->rect(i), i.id); });
     return;
   }
@@ -264,11 +260,11 @@ void Index::beside(const int layer,
     besideOnTracks(*tracks, query, scratch, out);
     return;
   }
-  const int a = query.axis;
-  const int a0 = lo(query.rect, a);
-  const int a1 = hi(query.rect, a);
-  const int64_t edge
-      = query.high ? hi(query.rect, 1 - a) : lo(query.rect, 1 - a);
+  const odb::Orientation2D a = query.axis;
+  const odb::Orientation2D p = a.turn_90();
+  const int a0 = query.rect.low(a);
+  const int a1 = query.rect.high(a);
+  const int64_t edge = query.high ? query.rect.high(p) : query.rect.low(p);
   const int near
       = clamped(query.high ? edge + query.min_gap : edge - query.min_gap);
   const int far = clamped(query.high ? edge + query.reach : edge - query.reach);
@@ -277,10 +273,9 @@ void Index::beside(const int layer,
   visit(layer,
         along(a, a0, a1, std::min(near, far), std::max(near, far)),
         [&](const odb::Rect& r, const int id) {
-          const int64_t gap
-              = query.high ? lo(r, 1 - a) - edge : edge - hi(r, 1 - a);
-          const int o0 = std::max(a0, lo(r, a));
-          const int o1 = std::min(a1, hi(r, a));
+          const int64_t gap = query.high ? r.low(p) - edge : edge - r.high(p);
+          const int o0 = std::max(a0, r.low(a));
+          const int o1 = std::min(a1, r.high(a));
           if (gap >= query.min_gap && gap <= query.reach && o1 > o0
               && query.within.intersects(r)) {
             scratch.hits.push_back({.gap = gap, .id = id, .lo = o0, .hi = o1});
@@ -294,11 +289,11 @@ void Index::besideOnTracks(const Tracks& tracks,
                            Scratch& scratch,
                            std::vector<int>& out) const
 {
-  const int a = query.axis;
-  const int a0 = lo(query.rect, a);
-  const int a1 = hi(query.rect, a);
-  const int64_t edge
-      = query.high ? hi(query.rect, 1 - a) : lo(query.rect, 1 - a);
+  const odb::Orientation2D a = query.axis;
+  const odb::Orientation2D p = a.turn_90();
+  const int a0 = query.rect.low(a);
+  const int a1 = query.rect.high(a);
+  const int64_t edge = query.high ? query.rect.high(p) : query.rect.low(p);
   const odb::Rect& within = query.within;
   const int step = query.high ? 1 : -1;
   const int last = tracks.slot(edge + (step * int64_t{query.reach}));
@@ -341,19 +336,20 @@ void Index::past(const int layer,
     }
     return;
   }
-  const int a = query.axis;
-  const int p0 = lo(query.rect, 1 - a);
-  const int p1 = hi(query.rect, 1 - a);
-  const int64_t end = query.high ? hi(query.rect, a) : lo(query.rect, a);
+  const odb::Orientation2D a = query.axis;
+  const odb::Orientation2D p = a.turn_90();
+  const int p0 = query.rect.low(p);
+  const int p1 = query.rect.high(p);
+  const int64_t end = query.high ? query.rect.high(a) : query.rect.low(a);
   const int far = clamped(query.high ? end + query.reach : end - query.reach);
   const int near = static_cast<int>(end);
   scratch.hits.clear();
   visit(layer,
         along(a, std::min(near, far), std::max(near, far), p0, p1),
         [&](const odb::Rect& r, const int id) {
-          const int64_t gap = query.high ? lo(r, a) - end : end - hi(r, a);
-          const int64_t overlap = int64_t{std::min(p1, hi(r, 1 - a))}
-                                  - std::max(p0, lo(r, 1 - a));
+          const int64_t gap = query.high ? r.low(a) - end : end - r.high(a);
+          const int64_t overlap
+              = int64_t{std::min(p1, r.high(p))} - std::max(p0, r.low(p));
           if (gap >= 0 && gap <= query.reach && !(overlap < query.overlap)) {
             scratch.hits.push_back({.gap = gap, .id = id, .lo = 0, .hi = 0});
           }
@@ -366,10 +362,11 @@ void Index::pastAcrossTracks(const Tracks& tracks,
                              Scratch& scratch,
                              std::vector<int>& out) const
 {
-  const int a = query.axis;
-  const int p0 = lo(query.rect, 1 - a);
-  const int p1 = hi(query.rect, 1 - a);
-  const int64_t end = query.high ? hi(query.rect, a) : lo(query.rect, a);
+  const odb::Orientation2D a = query.axis;
+  const odb::Orientation2D p = a.turn_90();
+  const int p0 = query.rect.low(p);
+  const int p1 = query.rect.high(p);
+  const int64_t end = query.high ? query.rect.high(a) : query.rect.low(a);
   const int step = query.high ? 1 : -1;
   const int last = tracks.slot(end + (step * int64_t{query.reach}));
   // Outward from the end slot by slot; the first slot with a box that
@@ -394,10 +391,11 @@ void Index::pastAlongTracks(const Tracks& tracks,
                             Scratch& scratch,
                             std::vector<int>& out) const
 {
-  const int a = query.axis;
-  const int p0 = lo(query.rect, 1 - a);
-  const int p1 = hi(query.rect, 1 - a);
-  const int64_t end = query.high ? hi(query.rect, a) : lo(query.rect, a);
+  const odb::Orientation2D a = query.axis;
+  const odb::Orientation2D p = a.turn_90();
+  const int p0 = query.rect.low(p);
+  const int p1 = query.rect.high(p);
+  const int64_t end = query.high ? query.rect.high(a) : query.rect.low(a);
   const int far = clamped(query.high ? end + query.reach : end - query.reach);
   const int near = static_cast<int>(end);
   scratch.hits.clear();

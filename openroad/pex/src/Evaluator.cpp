@@ -25,6 +25,7 @@
 #include "fsv/Geometry.h"
 #include "fsv/Stack.h"
 #include "odb/geom.h"
+#include "odb/isotropy.h"
 
 namespace pex {
 
@@ -168,15 +169,15 @@ namespace {
 
 constexpr double kEps = 1e-9;  // for z extents in µm
 
-// A box's extent along axis k (0: x, 1: y), in database units.
-int lo(const EvalBox& b, const int k)
+// A box's extent along an axis, in database units.
+int lo(const EvalBox& b, const odb::Orientation2D axis)
 {
-  return k == 0 ? b.rect.xMin() : b.rect.yMin();
+  return b.rect.low(axis);
 }
 
-int hi(const EvalBox& b, const int k)
+int hi(const EvalBox& b, const odb::Orientation2D axis)
 {
-  return k == 0 ? b.rect.xMax() : b.rect.yMax();
+  return b.rect.high(axis);
 }
 
 // What a wire looks up besides its boxes: the evaluator's tables and
@@ -420,7 +421,7 @@ class Wire
        const Context& context,
        std::vector<Contribution>& out,
        EvalCounts& counts,
-       const int axis)
+       const odb::Orientation2D axis)
       : self_(self),
         shape_(boxes[self]),
         net_(shape_.net),
@@ -438,7 +439,7 @@ class Wire
         out_(out),
         counts_(counts),
         a_(axis),
-        p_(1 - a_),
+        p_(a_.turn_90()),
         a0_(lo(shape_, a_)),
         a1_(hi(shape_, a_)),
         p0_(lo(shape_, p_)),
@@ -827,8 +828,8 @@ class Wire
   // Where along the wire the part being added lies.
   mutable double at_ = 0;
   // The axes along and across the wire, and its extent, in database units.
-  const int a_;
-  const int p_;
+  const odb::Orientation2D a_;
+  const odb::Orientation2D p_;
   const int a0_;
   const int a1_;
   const int p0_;
@@ -2428,8 +2429,7 @@ std::map<int, std::vector<Junction>> findJunctions(
     EvalCounts& count)
 {
   std::map<int, std::vector<Junction>> junctions;
-  auto axis
-      = [](const EvalBox& s) { return s.rect.dx() >= s.rect.dy() ? 0 : 1; };
+  auto axis = [](const EvalBox& s) { return s.rect.getDir(); };
   auto wire = [&](const EvalBox& s) {
     return s.rect.maxDXDY() >= 2 * int64_t{s.rect.minDXDY()};
   };
@@ -2449,7 +2449,7 @@ std::map<int, std::vector<Junction>> findJunctions(
       std::array<int, 2> o1{};
       bool touch = true;
       bool overlap = false;
-      for (int d = 0; d < 2; d++) {
+      for (const odb::Orientation2D d : {odb::horizontal, odb::vertical}) {
         o0[d] = std::max(lo(x, d), lo(y, d));
         o1[d] = std::min(hi(x, d), hi(y, d));
         touch = touch && o1[d] >= o0[d];
@@ -2459,7 +2459,7 @@ std::map<int, std::vector<Junction>> findJunctions(
         continue;
       }
       auto atEnd = [&](const EvalBox& s) {
-        const int a = axis(s);
+        const odb::Orientation2D a = axis(s);
         return o0[a] <= lo(s, a) || o1[a] >= hi(s, a);
       };
       const int ends = atEnd(x) + atEnd(y);
@@ -2472,9 +2472,9 @@ std::map<int, std::vector<Junction>> findJunctions(
       } else {
         count.crosses++;
       }
-      const int ax = axis(x);
+      const odb::Orientation2D ax = axis(x);
       const bool along_x = o1[ax] > o0[ax];
-      const int a = along_x ? ax : axis(y);
+      const odb::Orientation2D a = along_x ? ax : axis(y);
       junctions[along_x ? i : j].push_back({
           .x0 = o0[a],
           .x1 = o1[a],
@@ -2497,10 +2497,11 @@ void estimateSquare(const int i,
                     std::vector<Contribution>& out,
                     EvalCounts& count)
 {
-  for (const int a : {0, 1}) {
+  for (const odb::Orientation2D a : {odb::horizontal, odb::vertical}) {
     const size_t start = out.size();
     EvalCounts once;
-    Wire wire(i, boxes, near, context, out, a == 0 ? count : once, a);
+    Wire wire(
+        i, boxes, near, context, out, a == odb::horizontal ? count : once, a);
     wire.estimate();
     for (size_t k = start; k < out.size(); k++) {
       out[k].value /= 2;
@@ -2585,38 +2586,28 @@ int clamped(const int64_t v)
 }
 
 // The rectangle over [a0, a1] along `axis` and [c0, c1] across it.
-odb::Rect along(const int axis,
+odb::Rect along(const odb::Orientation2D axis,
                 const int64_t a0,
                 const int64_t a1,
                 const int64_t c0,
                 const int64_t c1)
 {
-  return axis == 0
+  return axis == odb::horizontal
              ? odb::Rect(clamped(a0), clamped(c0), clamped(a1), clamped(c1))
              : odb::Rect(clamped(c0), clamped(a0), clamped(c1), clamped(a1));
 }
 
-int lo(const odb::Rect& r, const int axis)
-{
-  return axis == 0 ? r.xMin() : r.yMin();
-}
-
-int hi(const odb::Rect& r, const int axis)
-{
-  return axis == 0 ? r.xMax() : r.yMax();
-}
-
 // `rect` grown by `by` along `axis` and by `across` across it.
 odb::Rect grown(const odb::Rect& rect,
-                const int axis,
+                const odb::Orientation2D axis,
                 const int64_t by,
                 const int64_t across)
 {
   return along(axis,
-               lo(rect, axis) - by,
-               hi(rect, axis) + by,
-               lo(rect, 1 - axis) - across,
-               hi(rect, 1 - axis) + across);
+               rect.low(axis) - by,
+               rect.high(axis) + by,
+               rect.low(axis.turn_90()) - across,
+               rect.high(axis.turn_90()) + across);
 }
 
 }  // namespace
@@ -2628,9 +2619,10 @@ void Evaluator::gather(const std::vector<EvalBox>& boxes,
 {
   const EvalBox& b = boxes[box];
   const auto base = static_cast<std::ptrdiff_t>(out.size());
-  for (const int axis : {0, 1}) {
+  for (const odb::Orientation2D axis : {odb::horizontal, odb::vertical}) {
     // A square is estimated along both axes.
-    if (axis == 0 ? b.rect.dx() >= b.rect.dy() : b.rect.dy() >= b.rect.dx()) {
+    if (axis == odb::horizontal ? b.rect.dx() >= b.rect.dy()
+                                : b.rect.dy() >= b.rect.dx()) {
       gatherOwnLayer(boxes, b, axis, around, out);
       gatherOtherLayers(b, axis, around, out);
     }
@@ -2641,16 +2633,16 @@ void Evaluator::gather(const std::vector<EvalBox>& boxes,
 
 void Evaluator::gatherOwnLayer(const std::vector<EvalBox>& boxes,
                                const EvalBox& box,
-                               const int axis,
+                               const odb::Orientation2D axis,
                                Surroundings& around,
                                std::vector<int>& out) const
 {
   const int l = box.layer;
-  const int p = 1 - axis;
+  const odb::Orientation2D p = axis.turn_90();
   const int facing = facing_reach_[l];
   const odb::Rect bound = grown(box.rect, axis, facing, lateral_reach_[l]);
-  const int a0 = lo(box.rect, axis);
-  const int a1 = hi(box.rect, axis);
+  const int a0 = box.rect.low(axis);
+  const int a1 = box.rect.high(axis);
   const int d = spanAtEnd(dbu_, a0, a1);
   // Touching the box, where the net joins or overlaps it, and facing each
   // end across a gap.
@@ -2669,7 +2661,7 @@ void Evaluator::gatherOwnLayer(const std::vector<EvalBox>& boxes,
                   out);
     const size_t last = out.size();
     auto gap = [&](const odb::Rect& r) {
-      return high ? lo(r, p) - hi(box.rect, p) : lo(box.rect, p) - hi(r, p);
+      return high ? r.low(p) - box.rect.high(p) : box.rect.low(p) - r.high(p);
     };
     // The least gap of the neighbors over the start of each end of the box
     // (0: its low end) and of those over the end's whole span.
@@ -2678,15 +2670,15 @@ void Evaluator::gatherOwnLayer(const std::vector<EvalBox>& boxes,
     std::array<int, 2> whole{kNone, kNone};
     for (size_t i = first; i < last; i++) {
       const odb::Rect& r = boxes[out[i]].rect;
-      if (lo(r, axis) <= a0) {
+      if (r.low(axis) <= a0) {
         over[0] = std::min(over[0], gap(r));
         whole[0]
-            = hi(r, axis) >= a0 + d ? std::min(whole[0], gap(r)) : whole[0];
+            = r.high(axis) >= a0 + d ? std::min(whole[0], gap(r)) : whole[0];
       }
-      if (hi(r, axis) >= a1) {
+      if (r.high(axis) >= a1) {
         over[1] = std::min(over[1], gap(r));
         whole[1]
-            = lo(r, axis) <= a1 - d ? std::min(whole[1], gap(r)) : whole[1];
+            = r.low(axis) <= a1 - d ? std::min(whole[1], gap(r)) : whole[1];
       }
     }
     // The estimate reads an end of a neighbor that lies inside the box's
@@ -2694,7 +2686,7 @@ void Evaluator::gatherOwnLayer(const std::vector<EvalBox>& boxes,
     for (size_t i = first; i < last; i++) {
       const odb::Rect r = boxes[out[i]].rect;
       for (const bool at_lo : {true, false}) {
-        const int x = at_lo ? lo(r, axis) : hi(r, axis);
+        const int x = at_lo ? r.low(axis) : r.high(axis);
         const int e = at_lo ? 0 : 1;
         const bool inside = int64_t{x} - d >= a0 && int64_t{x} + d <= a1;
         const bool runs_past = at_lo ? x <= a0 : x >= a1;
@@ -2710,44 +2702,45 @@ void Evaluator::gatherOwnLayer(const std::vector<EvalBox>& boxes,
 void Evaluator::gatherNeighborEnd(const odb::Rect& neighbor,
                                   const bool at_lo,
                                   const EvalBox& box,
-                                  const int axis,
+                                  const odb::Orientation2D axis,
                                   const bool high,
                                   const odb::Rect& bound,
                                   Surroundings& around,
                                   std::vector<int>& out) const
 {
   const int l = box.layer;
-  const int p = 1 - axis;
-  const int width = std::min(hi(neighbor, p) - lo(neighbor, p),
-                             hi(neighbor, axis) - lo(neighbor, axis));
-  const int64_t end = at_lo ? lo(neighbor, axis) : hi(neighbor, axis);
+  const odb::Orientation2D p = axis.turn_90();
+  const int width = std::min(neighbor.high(p) - neighbor.low(p),
+                             neighbor.high(axis) - neighbor.low(axis));
+  const int64_t end = at_lo ? neighbor.low(axis) : neighbor.high(axis);
   // The end's last width along the axis.
   const int64_t e0 = at_lo ? end : end - width;
   const int64_t e1 = at_lo ? end + width : end;
   // Touching the neighbor there, or facing the end across a gap. A box
   // that also touches `bound` touches this much of it, a slice of its edge
   // where the end lies outside.
-  auto within = [&](const int64_t v, const int a) {
-    return static_cast<int>(std::clamp<int64_t>(v, lo(bound, a), hi(bound, a)));
+  auto within = [&](const int64_t v, const odb::Orientation2D a) {
+    return static_cast<int>(
+        std::clamp<int64_t>(v, bound.low(a), bound.high(a)));
   };
   around.overlapping(l,
                      along(axis,
                            within(at_lo ? e0 - facing_reach_[l] : e0, axis),
                            within(at_lo ? e1 : e1 + facing_reach_[l], axis),
-                           within(lo(neighbor, p), p),
-                           within(hi(neighbor, p), p)),
+                           within(neighbor.low(p), p),
+                           within(neighbor.high(p), p)),
                      out);
   // Beyond the neighbor beside the end, as far as the box's own reach goes.
   const int64_t room
-      = high ? int64_t{hi(box.rect, p)} + lateral_reach_[l] - hi(neighbor, p)
-             : int64_t{lo(neighbor, p)} + lateral_reach_[l] - lo(box.rect, p);
+      = high ? int64_t{box.rect.high(p)} + lateral_reach_[l] - neighbor.high(p)
+             : int64_t{neighbor.low(p)} + lateral_reach_[l] - box.rect.low(p);
   if (room < 1) {
     return;
   }
   around.beside(
       l,
       {
-          .rect = along(axis, e0, e1, lo(neighbor, p), hi(neighbor, p)),
+          .rect = along(axis, e0, e1, neighbor.low(p), neighbor.high(p)),
           .axis = axis,
           .high = high,
           .min_gap = 1,
@@ -2758,14 +2751,14 @@ void Evaluator::gatherNeighborEnd(const odb::Rect& neighbor,
 }
 
 void Evaluator::gatherOtherLayers(const EvalBox& box,
-                                  const int axis,
+                                  const odb::Orientation2D axis,
                                   Surroundings& around,
                                   std::vector<int>& out) const
 {
   const int l = box.layer;
-  const int p = 1 - axis;
+  const odb::Orientation2D p = axis.turn_90();
   const double overlap
-      = options_.cover_overlap * (hi(box.rect, p) - lo(box.rect, p));
+      = options_.cover_overlap * (box.rect.high(p) - box.rect.low(p));
   for (int k = 0; k < layerCount(); k++) {
     if (k == l) {
       continue;
@@ -2839,7 +2832,7 @@ void Evaluator::evaluate(const std::vector<EvalBox>& boxes,
       estimateSquare(i, boxes, near, context, out, count);
       continue;
     }
-    Wire wire(i, boxes, near, context, out, count, r.dx() >= r.dy() ? 0 : 1);
+    Wire wire(i, boxes, near, context, out, count, r.getDir());
     wire.estimate();
     const auto found = junctions.find(i);
     if (found != junctions.end()) {
