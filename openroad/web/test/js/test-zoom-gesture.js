@@ -333,6 +333,36 @@ describe('installZoomGesture', () => {
         assert.equal(label(), null);
     });
 
+    it('measures the label only when its text changes', (t) => {
+        // The map container keeps its own stub; this one sizes the label.
+        const measured = [];
+        t.mock.method(dom.window.Element.prototype, 'getBoundingClientRect',
+            function () {
+                measured.push(this.textContent);
+                return { width: 10 * this.textContent.length, height: 20 };
+            });
+        const { container, fits } = install(t);
+
+        mouse(container, 'mousedown', 400, 300);
+        mouse(document.body, 'mousemove', 450, 250);
+        assert.deepEqual(measured, ['Fit']);
+        assert.equal(label().style.left, '408px');
+        mouse(document.body, 'mousemove', 460, 240);
+        assert.deepEqual(measured, ['Fit']);
+        assert.equal(label().style.left, '418px');
+        mouse(document.body, 'mousemove', 350, 250);
+        mouse(document.body, 'mousemove', 450, 250);
+        assert.deepEqual(measured, ['Fit', 'Zoom out ×2', 'Fit']);
+        mouse(document.body, 'mouseup', 450, 250);
+        assert.equal(fits.length, 1);
+
+        // A new gesture's label starts empty, so the same text is set again.
+        drag(container, [400, 300], [450, 250], { release: false });
+        assert.equal(label().textContent, 'Fit');
+        assert.equal(label().style.left, '408px');
+        assert.equal(measured.length, 4);
+    });
+
     it('treats a right press without a drag as a click on the map', (t) => {
         const { container, calls, clicks } = install(t);
         mouse(container, 'mousedown', 200, 150);

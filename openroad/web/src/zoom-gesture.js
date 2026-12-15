@@ -65,6 +65,7 @@ export function installZoomGesture(map, { onFit, onClick }) {
     let menuOwed = false;      // released, with the menu event still to come
     let band = null;
     let label = null;
+    let labelSize = null;      // measured only when the label's text changes
 
     const markReady = () => {
         ready = true;
@@ -112,8 +113,11 @@ export function installZoomGesture(map, { onFit, onClick }) {
             if (!label) {
                 label = overlay('zoom-gesture-label');
             }
-            label.textContent = text;
-            const { width, height } = label.getBoundingClientRect();
+            if (label.textContent !== text) {
+                label.textContent = text;
+                labelSize = label.getBoundingClientRect();
+            }
+            const { width, height } = labelSize;
             const { left, top } = placeZoomGestureLabel({
                 x: e.clientX, y: e.clientY, mode: g.mode, width, height,
                 viewW: window.innerWidth, viewH: window.innerHeight,
