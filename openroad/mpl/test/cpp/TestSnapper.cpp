@@ -908,6 +908,13 @@ TEST_F(TestSnapper, ManufacturingGridKeepsMacroInCore)
 
   EXPECT_TRUE(block->getCoreArea().contains(macro->getBBox()->getBox()));
   EXPECT_EQ(macro->getOrigin().y(), 10000);
+
+  // Starting outside the legal range clamps into it before snapping to grid.
+  macro->setOrigin(1000, 10050);
+  snapper_->snapMacro();
+
+  EXPECT_TRUE(block->getCoreArea().contains(macro->getBBox()->getBox()));
+  EXPECT_EQ(macro->getOrigin().y(), 10000);
 }
 
 TEST_F(TestSnapper, SiteGridWithoutCoreRows)

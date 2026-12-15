@@ -209,11 +209,15 @@ void Snapper::snapToTracks(const odb::dbTechLayerDir& target_direction)
 
 void Snapper::snapToManufacturingGrid(const odb::dbTechLayerDir& direction)
 {
-  const int origin = getOrigin(direction);
+  const auto [min_origin, max_origin] = computeLegalOriginRange(direction);
+  if (min_origin > max_origin) {
+    return;
+  }
+
+  const int origin = std::clamp(getOrigin(direction), min_origin, max_origin);
   const int manufacturing_grid
       = inst_->getDb()->getTech()->getManufacturingGrid();
   const int snapped_origin = nearestManufacturingGridPosition(origin);
-  const auto [min_origin, max_origin] = computeLegalOriginRange(direction);
 
   if (snapped_origin >= min_origin && snapped_origin <= max_origin) {
     setOrigin(snapped_origin, direction);
