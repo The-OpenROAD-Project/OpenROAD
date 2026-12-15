@@ -4321,9 +4321,9 @@ void Rebuffer::planDriver(DriverPlan& job,
   sta::Slack sta_slack
       = req_path ? (req_path->required() - req_path->arrival()) : sta::INF;
 
-  // The slack estimation error as observed on the original tree: we have both
-  // the full STA figure and our timing model estimate and we can compare
-  sta::Delay original_tree_slack_error = slack - sta_slack;
+  // Optimistic slack estimation error on the original tree: positive when our
+  // timing model is optimistic relative to full STA.
+  const float optimistic_slack_error = std::max(slack - sta_slack, 0.0f);
 
   BnetPtr timing_tree = job.unbuffered_tree;
 
@@ -4408,13 +4408,8 @@ void Rebuffer::planDriver(DriverPlan& job,
                       && job.start_critical);
     sta::Delay relaxation = 0.0;
     if (!critical) {
-      // original_tree_slack_error = slack - sta_slack; positive means the
-      // model was optimistic relative to STA, so subtract positive error to
-      // reduce relaxation rather than adding to it.
-      const float optimistic_error
-          = std::max(static_cast<float>(original_tree_slack_error), 0.0f);
       relaxation
-          = std::max<float>(0.0f, timing_slack.toSeconds() - optimistic_error)
+          = std::max(0.0f, timing_slack.toSeconds() - optimistic_slack_error)
                 / 4.0f
             + (clamped_gate_delay
                + criticalPathDelay(logger_, timing_tree).toSeconds())
