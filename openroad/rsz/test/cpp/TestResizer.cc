@@ -2536,7 +2536,7 @@ class TestResizerUnplaced : public TestResizer
     resizer_.repairDesign(/*max_wire_length=*/0.0,
                           /*slew_margin=*/0.0,
                           /*cap_margin=*/0.0,
-                          /*pre_placement=*/false,
+                          /*buffer_gain=*/0.0,
                           /*match_cell_footprint=*/false,
                           /*reroute=*/false,
                           /*verbose=*/false);
