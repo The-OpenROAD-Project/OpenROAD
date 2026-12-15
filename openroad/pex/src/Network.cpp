@@ -25,21 +25,27 @@ NetPlace Network::place(const int shape_id, const odb::Point point) const
   if (it == shapes.end()) {
     throw std::out_of_range("no wire shape " + std::to_string(shape_id));
   }
-  const ShapePlace& s = it->second;
-  if (s.resistor < 0) {
-    return {.resistor = -1, .node = s.node, .t = 0};
+  const ShapePlace& shape = it->second;
+  if (shape.resistor < 0) {
+    return {.resistor = -1, .node = shape.node, .fraction = 0};
   }
-  const int length
-      = std::abs(s.end.x() - s.start.x()) + std::abs(s.end.y() - s.start.y());
-  double f = 0.5;
+  const int length = std::abs(shape.end.x() - shape.start.x())
+                     + std::abs(shape.end.y() - shape.start.y());
+  double fraction = 0.5;
   if (length > 0) {
-    const int along = s.end.x() != s.start.x() ? point.x() - s.start.x()
-                                               : point.y() - s.start.y();
-    const int toward = s.end.x() != s.start.x() ? s.end.x() - s.start.x()
-                                                : s.end.y() - s.start.y();
-    f = std::clamp(static_cast<double>(along) / toward, 0.0, 1.0);
+    const int along = shape.end.x() != shape.start.x()
+                          ? point.x() - shape.start.x()
+                          : point.y() - shape.start.y();
+    const int toward = shape.end.x() != shape.start.x()
+                           ? shape.end.x() - shape.start.x()
+                           : shape.end.y() - shape.start.y();
+    fraction = std::clamp(static_cast<double>(along) / toward, 0.0, 1.0);
   }
-  return {.resistor = s.resistor, .node = -1, .t = s.t0 + (f * (s.t1 - s.t0))};
+  return {
+      .resistor = shape.resistor,
+      .node = -1,
+      .fraction = shape.start_fraction
+                  + (fraction * (shape.end_fraction - shape.start_fraction))};
 }
 
 namespace {
@@ -146,17 +152,18 @@ void Builder::walk(odb::dbWire* wire)
     int last = -1;
     odb::dbWirePathShape shape;
     while (paths.getNextShape(shape)) {
-      const double r = shapeResistance(shape, previous);
-      if (max_res_ > 0 && !pending_.empty() && sum_ + r > max_res_) {
+      const double shape_resistance = shapeResistance(shape, previous);
+      if (max_res_ > 0 && !pending_.empty()
+          && sum_ + shape_resistance > max_res_) {
         close(node(nullptr, nullptr, last, previous));
       }
       pending_.push_back({
           .shape = shape.junction_id,
-          .resistance = r,
+          .resistance = shape_resistance,
           .start = previous,
           .end = shape.point,
       });
-      sum_ += r;
+      sum_ += shape_resistance;
       if (shape.iterm != nullptr || shape.bterm != nullptr
           || required_.contains(shape.junction_id) || max_res_ <= 0) {
         close(node(shape.iterm, shape.bterm, shape.junction_id, shape.point));
@@ -247,22 +254,22 @@ void Builder::close(const int target)
   }
   double before = 0;
   for (size_t i = 0; i < pending_.size(); i++) {
-    const Pending& p = pending_[i];
+    const Pending& pending_shape = pending_[i];
     ShapePlace place{
         .resistor = resistor,
         .node = resistor < 0 ? source_ : -1,
-        .start = p.start,
-        .end = p.end,
+        .start = pending_shape.start,
+        .end = pending_shape.end,
     };
     if (sum_ > 0) {
-      place.t0 = before / sum_;
-      place.t1 = (before + p.resistance) / sum_;
+      place.start_fraction = before / sum_;
+      place.end_fraction = (before + pending_shape.resistance) / sum_;
     } else {
-      place.t0 = static_cast<double>(i) / pending_.size();
-      place.t1 = static_cast<double>(i + 1) / pending_.size();
+      place.start_fraction = static_cast<double>(i) / pending_.size();
+      place.end_fraction = static_cast<double>(i + 1) / pending_.size();
     }
-    before += p.resistance;
-    network_.shapes[p.shape] = place;
+    before += pending_shape.resistance;
+    network_.shapes[pending_shape.shape] = place;
   }
   pending_.clear();
   sum_ = 0;

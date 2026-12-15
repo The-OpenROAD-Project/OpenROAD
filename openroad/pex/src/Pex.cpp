@@ -63,8 +63,8 @@ void Pex::buildModel(const std::string& itf,
   fsv::Stack stack;
   try {
     stack = fsv::readItfFile(itf);
-  } catch (const std::exception& e) {
-    logger_->error(utl::PEX, 2, "Cannot read {}: {}", itf, e.what());
+  } catch (const std::exception& exception) {
+    logger_->error(utl::PEX, 2, "Cannot read {}: {}", itf, exception.what());
   }
   BuildOptions options;
   options.layers = layers;
@@ -106,8 +106,8 @@ void Pex::buildModel(const std::string& itf,
     ModelSource held;
     try {
       model = readModelFile(out, &held);
-    } catch (const std::exception& e) {
-      logger_->error(utl::PEX, 5, "Cannot read {}: {}", out, e.what());
+    } catch (const std::exception& exception) {
+      logger_->error(utl::PEX, 5, "Cannot read {}: {}", out, exception.what());
     }
     if (held.fingerprint != source.fingerprint) {
       logger_->error(utl::PEX,
@@ -139,8 +139,9 @@ void Pex::buildModel(const std::string& itf,
                     solves,
                     secondsSince(layer_start));
     }
-  } catch (const std::exception& e) {
-    logger_->error(utl::PEX, 9, "Building the model failed: {}", e.what());
+  } catch (const std::exception& exception) {
+    logger_->error(
+        utl::PEX, 9, "Building the model failed: {}", exception.what());
   }
   logger_->info(utl::PEX,
                 10,
@@ -161,13 +162,13 @@ void Pex::readModel(const std::string& itf, const std::string& path)
   ModelSource source;
   try {
     *stack = fsv::readItfFile(itf);
-  } catch (const std::exception& e) {
-    logger_->error(utl::PEX, 11, "Cannot read {}: {}", itf, e.what());
+  } catch (const std::exception& exception) {
+    logger_->error(utl::PEX, 11, "Cannot read {}: {}", itf, exception.what());
   }
   try {
     *model = readModelFile(path, &source);
-  } catch (const std::exception& e) {
-    logger_->error(utl::PEX, 12, "Cannot read {}: {}", path, e.what());
+  } catch (const std::exception& exception) {
+    logger_->error(utl::PEX, 12, "Cannot read {}: {}", path, exception.what());
   }
   if (source.stack.empty()) {
     logger_->warn(utl::PEX,
@@ -208,8 +209,8 @@ void Pex::extract(const ExtractOptions& options)
   try {
     Extractor extractor(design, *stack_, *model_, logger_, options);
     stats = extractor.extract();
-  } catch (const std::exception& e) {
-    logger_->error(utl::PEX, 17, "Extraction failed: {}", e.what());
+  } catch (const std::exception& exception) {
+    logger_->error(utl::PEX, 17, "Extraction failed: {}", exception.what());
   }
   logger_->info(utl::PEX,
                 18,
@@ -308,40 +309,43 @@ void Pex::compare(const std::vector<std::string>& names,
   try {
     result = compareWithFsv(
         design, *stack_, nets, {.halo = halo, .tol = tol, .threads = threads});
-  } catch (const std::exception& e) {
-    logger_->error(
-        utl::PEX, 27, "Comparing with the field solver failed: {}", e.what());
+  } catch (const std::exception& exception) {
+    logger_->error(utl::PEX,
+                   27,
+                   "Comparing with the field solver failed: {}",
+                   exception.what());
   }
-  for (const NetComparison& c : result) {
+  for (const NetComparison& comparison : result) {
     logger_->info(utl::PEX,
                   28,
                   "Net {}: {:.4g} fF against the field solver's {:.4g} +- "
                   "{:.2g} fF ({:+.1f}%), {} couplings above 5%.",
-                  c.net,
-                  c.pex_total,
-                  c.fsv_total,
-                  c.fsv_sigma,
-                  100 * (c.pex_total - c.fsv_total) / c.fsv_total,
-                  c.couplings.size());
+                  comparison.net,
+                  comparison.pex_total,
+                  comparison.fsv_total,
+                  comparison.fsv_sigma,
+                  100 * (comparison.pex_total - comparison.fsv_total)
+                      / comparison.fsv_total,
+                  comparison.couplings.size());
   }
-  const CompareScore s = score(result, floor);
+  const CompareScore summary = score(result, floor);
   logger_->info(utl::PEX,
                 29,
                 "Totals within 5% or {:g} fF of the field solver: {} of {} "
                 "nets ({} within 5%); 90th percentile error {:.1f}%.",
                 floor,
-                s.totals_accurate,
-                s.totals,
-                s.totals_relative,
-                100 * s.p90);
+                summary.totals_accurate,
+                summary.totals,
+                summary.totals_relative,
+                100 * summary.p90);
   logger_->info(utl::PEX,
                 33,
                 "Couplings to signal nets above 5% of a net's total within "
                 "20% or {:g} fF: {} of {} ({} within 20%).",
                 floor,
-                s.couplings_accurate,
-                s.couplings,
-                s.couplings_relative);
+                summary.couplings_accurate,
+                summary.couplings,
+                summary.couplings_relative);
 }
 
 }  // namespace pex

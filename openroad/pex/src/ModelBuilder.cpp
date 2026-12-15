@@ -44,10 +44,11 @@ void extendGrid(std::vector<double>& grid,
     return;
   }
   const double last = grid.back();
-  const int n = static_cast<int>(
+  const int step_count = static_cast<int>(
       std::ceil(std::log(reach / last) / std::log(step) - 1e-9));
-  for (int i = 1; i <= n; i++) {
-    grid.push_back(last * std::pow(reach / last, static_cast<double>(i) / n));
+  for (int i = 1; i <= step_count; i++) {
+    grid.push_back(
+        last * std::pow(reach / last, static_cast<double>(i) / step_count));
   }
 }
 
@@ -289,22 +290,24 @@ namespace {
 // The stack's dielectrics, conductors and vias as fingerprint text.
 void stackLayers(const fsv::Stack& stack, std::ostringstream& text)
 {
-  for (const fsv::Stack::Dielectric& d : stack.dielectrics()) {
-    text << 'd' << d.name << ' ' << d.bottom << ' ' << d.top << ' ' << d.eps
-         << '|';
+  for (const fsv::Stack::Dielectric& dielectric : stack.dielectrics()) {
+    text << 'd' << dielectric.name << ' ' << dielectric.bottom << ' '
+         << dielectric.top << ' ' << dielectric.eps << '|';
   }
-  for (const fsv::Stack::Conductor& c : stack.conductors()) {
-    text << 'c' << c.name << ' ' << c.bottom << ' ' << c.top << ' '
-         << c.min_width << ' ' << c.min_spacing;
-    for (const fsv::Stack::ConformalDielectric& f : c.conformals) {
-      text << " [" << f.name << ' ' << f.side_thickness << ' '
-           << f.top_thickness << ' ' << f.eps << ']';
+  for (const fsv::Stack::Conductor& conductor : stack.conductors()) {
+    text << 'c' << conductor.name << ' ' << conductor.bottom << ' '
+         << conductor.top << ' ' << conductor.min_width << ' '
+         << conductor.min_spacing;
+    for (const fsv::Stack::ConformalDielectric& conformal :
+         conductor.conformals) {
+      text << " [" << conformal.name << ' ' << conformal.side_thickness << ' '
+           << conformal.top_thickness << ' ' << conformal.eps << ']';
     }
     text << '|';
   }
-  for (const fsv::Stack::Via& v : stack.vias()) {
-    text << 'v' << v.name << ' ' << stack.name(v.upper) << ' '
-         << (v.lower.valid() ? stack.name(v.lower) : "SUBSTRATE") << '|';
+  for (const fsv::Stack::Via& via : stack.vias()) {
+    text << 'v' << via.name << ' ' << stack.name(via.upper) << ' '
+         << (via.lower.valid() ? stack.name(via.lower) : "SUBSTRATE") << '|';
   }
 }
 
@@ -313,8 +316,8 @@ void stackLayers(const fsv::Stack& stack, std::ostringstream& text)
 std::string hashText(const std::string& text)
 {
   uint64_t hash = 0xcbf29ce484222325ull;
-  for (const unsigned char c : text) {
-    hash = (hash ^ c) * 0x100000001b3ull;
+  for (const unsigned char byte : text) {
+    hash = (hash ^ byte) * 0x100000001b3ull;
   }
   std::ostringstream hex;
   hex << std::hex << hash;
@@ -345,8 +348,8 @@ std::string buildFingerprint(const fsv::Stack& stack,
   stackLayers(stack, text);
   auto list = [&](const char* name, const std::vector<double>& values) {
     text << name;
-    for (const double v : values) {
-      text << ' ' << v;
+    for (const double value : values) {
+      text << ' ' << value;
     }
     text << '|';
   };
@@ -383,26 +386,30 @@ std::vector<int> pickCovers(const std::vector<double>& distances,
                             const std::vector<ProbeCurve>& curves,
                             const double tol)
 {
-  const int n = static_cast<int>(distances.size());
-  if (n <= 2) {
-    std::vector<int> all(n);
-    for (int i = 0; i < n; i++) {
+  const int candidate_count = static_cast<int>(distances.size());
+  if (candidate_count <= 2) {
+    std::vector<int> all(candidate_count);
+    for (int i = 0; i < candidate_count; i++) {
       all[i] = i;
     }
     return all;
   }
-  std::vector<double> logs(n);
-  for (int i = 0; i < n; i++) {
+  std::vector<double> logs(candidate_count);
+  for (int i = 0; i < candidate_count; i++) {
     logs[i] = logCoverDistance(distances[i]);
   }
-  // Whether consecutive picks i and j predict every candidate between.
-  auto spans = [&](const int i, const int j) {
-    for (int k = i + 1; k < j; k++) {
-      const double t
-          = logs[j] > logs[i] ? (logs[k] - logs[i]) / (logs[j] - logs[i]) : 0;
-      for (const ProbeCurve& c : curves) {
-        const double predicted = (1 - t) * c.value[i] + t * c.value[j];
-        if (std::abs(predicted - c.value[k]) > tol * c.scale[k]) {
+  // Whether consecutive picks `from` and `to` predict every candidate
+  // between.
+  auto spans = [&](const int from, const int to) {
+    for (int between = from + 1; between < to; between++) {
+      const double mix = logs[to] > logs[from] ? (logs[between] - logs[from])
+                                                     / (logs[to] - logs[from])
+                                               : 0;
+      for (const ProbeCurve& curve : curves) {
+        const double predicted
+            = (1 - mix) * curve.value[from] + mix * curve.value[to];
+        if (std::abs(predicted - curve.value[between])
+            > tol * curve.scale[between]) {
           return false;
         }
       }
@@ -410,10 +417,10 @@ std::vector<int> pickCovers(const std::vector<double>& distances,
     return true;
   };
   // The fewest picks reaching each candidate from the first.
-  std::vector<int> count(n, n + 1);
-  std::vector<int> before(n, -1);
+  std::vector<int> count(candidate_count, candidate_count + 1);
+  std::vector<int> before(candidate_count, -1);
   count[0] = 1;
-  for (int j = 1; j < n; j++) {
+  for (int j = 1; j < candidate_count; j++) {
     for (int i = 0; i < j; i++) {
       if (count[i] + 1 < count[j] && spans(i, j)) {
         count[j] = count[i] + 1;
@@ -422,8 +429,8 @@ std::vector<int> pickCovers(const std::vector<double>& distances,
     }
   }
   std::vector<int> picks;
-  for (int j = n - 1; j >= 0; j = before[j]) {
-    picks.push_back(j);
+  for (int pick = candidate_count - 1; pick >= 0; pick = before[pick]) {
+    picks.push_back(pick);
   }
   std::reverse(picks.begin(), picks.end());
   return picks;
@@ -489,11 +496,11 @@ CoverPlan planCovers(const fsv::Stack& stack,
     if (*widest != *narrowest) {
       factors.push_back(*widest);
     }
-    for (const double f : factors) {
+    for (const double factor : factors) {
       for (const double spacing : {-1.0, conductor.min_spacing}) {
         for (const bool other : {false, true}) {
           if (!other || !sides[1 - side].empty()) {
-            out.push_back({f * conductor.min_width, spacing, other});
+            out.push_back({factor * conductor.min_width, spacing, other});
           }
         }
       }
@@ -514,9 +521,13 @@ CoverPlan planCovers(const fsv::Stack& stack,
       continue;  // all of them are picked
     }
     const std::vector<Variant> list = variants(side);
-    for (int c = 0; c < static_cast<int>(sides[side].size()); c++) {
-      for (int v = 0; v < static_cast<int>(list.size()); v++) {
-        jobs.push_back({side, c, list[v], v, {}});
+    for (int cover_index = 0;
+         cover_index < static_cast<int>(sides[side].size());
+         cover_index++) {
+      for (int variant_index = 0; variant_index < static_cast<int>(list.size());
+           variant_index++) {
+        jobs.push_back(
+            {side, cover_index, list[variant_index], variant_index, {}});
       }
     }
   }
@@ -561,9 +572,9 @@ CoverPlan planCovers(const fsv::Stack& stack,
       const size_t first = kParts * job.index;
       if (curves.size() < first + kParts) {
         curves.resize(first + kParts);
-        for (ProbeCurve& c : curves) {
-          c.value.resize(candidates.size(), 0);
-          c.scale.resize(candidates.size(), 0);
+        for (ProbeCurve& curve : curves) {
+          curve.value.resize(candidates.size(), 0);
+          curve.scale.resize(candidates.size(), 0);
         }
       }
       const LateralCap& cap = job.cap;
@@ -576,8 +587,9 @@ CoverPlan planCovers(const fsv::Stack& stack,
         curves[first + q].scale[job.cover] = cap.total();
       }
     }
-    for (const int k : pickCovers(distances, curves, options.cover_tolerance)) {
-      picked.push_back(candidates[k]);
+    for (const int pick :
+         pickCovers(distances, curves, options.cover_tolerance)) {
+      picked.push_back(candidates[pick]);
     }
   }
   return plan;
@@ -628,21 +640,23 @@ void buildLateral(const fsv::Stack& stack,
       const LateralKey key{
           conductor.name, keyName(stack, below), keyName(stack, above)};
       std::vector<double> widths;
-      for (const double f : options.width_factors) {
-        widths.push_back(f * conductor.min_width);
+      for (const double factor : options.width_factors) {
+        widths.push_back(factor * conductor.min_width);
       }
       std::vector<double> spacings;
-      for (const double f : options.spacing_factors) {
-        spacings.push_back(f * conductor.min_spacing);
+      for (const double factor : options.spacing_factors) {
+        spacings.push_back(factor * conductor.min_spacing);
       }
       {
         // The distance to the nearest plane: the substrate or a cover.
-        double h = below.valid()
-                       ? conductor.bottom - requireConductor(stack, below).top
-                       : conductor.bottom;
+        double plane_distance
+            = below.valid()
+                  ? conductor.bottom - requireConductor(stack, below).top
+                  : conductor.bottom;
         if (above.valid()) {
-          h = std::min(h,
-                       requireConductor(stack, above).bottom - conductor.top);
+          plane_distance
+              = std::min(plane_distance,
+                         requireConductor(stack, above).bottom - conductor.top);
         }
         requireReach("lateral_reach", options.lateral_reach);
         requireReach("lateral_reach_one_sided",
@@ -650,8 +664,9 @@ void buildLateral(const fsv::Stack& stack,
         const double reach = below.valid() != above.valid()
                                  ? options.lateral_reach_one_sided
                                  : options.lateral_reach;
-        if (reach > 0 && h > 0) {
-          extendGrid(spacings, reach * h, options.lateral_reach_step);
+        if (reach > 0 && plane_distance > 0) {
+          extendGrid(
+              spacings, reach * plane_distance, options.lateral_reach_step);
         }
       }
       if (const LateralTable* built = model.lateral(key)) {
@@ -662,11 +677,14 @@ void buildLateral(const fsv::Stack& stack,
       }
       LateralTable& table
           = model.addLateral(key, LateralTable(widths, spacings));
-      const int n = table.spacingCount();
-      for (int w = 0; w < table.widthCount(); w++) {
-        for (int l = 0; l < n; l++) {
-          for (int r = l; r < n; r++) {
-            jobs.push_back({below, above, &table, w, l, r});
+      const int spacing_count = table.spacingCount();
+      for (int width_index = 0; width_index < table.widthCount();
+           width_index++) {
+        for (int left_index = 0; left_index < spacing_count; left_index++) {
+          for (int right_index = left_index; right_index < spacing_count;
+               right_index++) {
+            jobs.push_back(
+                {below, above, &table, width_index, left_index, right_index});
           }
         }
       }
@@ -714,38 +732,41 @@ KeptFit fitKept(const std::vector<double>& gaps,
   auto residual = [&](const double length) {
     double sum = 0;
     for (size_t i = 0; i < gaps.size(); i++) {
-      const double r = gaps[i] * (shares[i] - keptShare(length, gaps[i]));
-      sum += r * r;
+      const double misfit = gaps[i] * (shares[i] - keptShare(length, gaps[i]));
+      sum += misfit * misfit;
     }
     return sum;
   };
   // A scan in the logarithm from a thousandth of the narrowest gap to a
   // thousand times the widest, then golden sections around the best.
-  const double lo = std::log(1e-3 * gaps.front());
-  const double hi = std::log(1e3 * gaps.back());
+  const double log_lo = std::log(1e-3 * gaps.front());
+  const double log_hi = std::log(1e3 * gaps.back());
   constexpr int kScan = 200;
   int best = 0;
-  double best_r = residual(std::exp(lo));
+  double best_residual = residual(std::exp(log_lo));
   for (int i = 1; i <= kScan; i++) {
-    const double r = residual(std::exp(lo + (hi - lo) * i / kScan));
-    if (r < best_r) {
+    const double step_residual
+        = residual(std::exp(log_lo + (log_hi - log_lo) * i / kScan));
+    if (step_residual < best_residual) {
       best = i;
-      best_r = r;
+      best_residual = step_residual;
     }
   }
-  double a = lo + (hi - lo) * std::max(0, best - 1) / kScan;
-  double b = lo + (hi - lo) * std::min(kScan, best + 1) / kScan;
+  double bracket_lo
+      = log_lo + (log_hi - log_lo) * std::max(0, best - 1) / kScan;
+  double bracket_hi
+      = log_lo + (log_hi - log_lo) * std::min(kScan, best + 1) / kScan;
   const double phi = (std::sqrt(5.0) - 1) / 2;
   for (int i = 0; i < 60; i++) {
-    const double c = b - phi * (b - a);
-    const double d = a + phi * (b - a);
-    if (residual(std::exp(c)) < residual(std::exp(d))) {
-      b = d;
+    const double probe_lo = bracket_hi - phi * (bracket_hi - bracket_lo);
+    const double probe_hi = bracket_lo + phi * (bracket_hi - bracket_lo);
+    if (residual(std::exp(probe_lo)) < residual(std::exp(probe_hi))) {
+      bracket_hi = probe_hi;
     } else {
-      a = c;
+      bracket_lo = probe_lo;
     }
   }
-  const double length = std::exp((a + b) / 2);
+  const double length = std::exp((bracket_lo + bracket_hi) / 2);
   return {length, std::sqrt(residual(length) / gaps.size())};
 }
 
@@ -789,8 +810,8 @@ void buildReach(const fsv::Stack& stack,
     const double unit
         = std::max(conductor.min_width, cover_conductor.min_width);
     Table table{cover, key, cover_conductor.min_width, {}, 0, {}};
-    for (const double f : factors) {
-      table.grid.push_back(f * unit);
+    for (const double factor : factors) {
+      table.grid.push_back(factor * unit);
     }
     if (held->hasReach()) {
       requireGrid("crossing reach of " + key.layer + " and " + key.cover,
@@ -803,50 +824,53 @@ void buildReach(const fsv::Stack& stack,
     tables.push_back(std::move(table));
   }
   std::vector<std::pair<int, int>> tasks;
-  for (int t = 0; t < static_cast<int>(tables.size()); t++) {
-    for (int j = 0; j < static_cast<int>(tables[t].jobs.size()); j++) {
-      tasks.emplace_back(t, j);
+  for (int table_index = 0; table_index < static_cast<int>(tables.size());
+       table_index++) {
+    for (int job_index = 0;
+         job_index < static_cast<int>(tables[table_index].jobs.size());
+         job_index++) {
+      tasks.emplace_back(table_index, job_index);
     }
   }
   runJobs(options, tasks.size(), [&](const int i, fsv::Solver& solver) {
     Table& table = tables[tasks[i].first];
-    const int j = tasks[i].second;
+    const int job_index = tasks[i].second;
     const int per_past = static_cast<int>(table.grid.size()) + 2;
-    const int e = j % per_past;
+    const int extent_index = job_index % per_past;
     ReachPattern pattern;
     pattern.layer = layer;
     pattern.cover = table.cover;
     pattern.width = conductor.min_width;
     pattern.crossing_width = table.width;
-    pattern.past = table.grid[j / per_past];
-    pattern.extent = e < per_past - 2    ? table.grid[e]
-                     : e == per_past - 2 ? table.running_on
-                                         : -1;
+    pattern.past = table.grid[job_index / per_past];
+    pattern.extent = extent_index < per_past - 2    ? table.grid[extent_index]
+                     : extent_index == per_past - 2 ? table.running_on
+                                                    : -1;
     const ReachPattern::Pair pair = pattern.build(stack);
     const fsv::Scene scene(pair.geometry, stack);
     const fsv::CapRow row
         = solver.solve(scene, pair.wire, solveOptions(options.tol / 3));
-    table.jobs[j].total = row.total();
-    table.jobs[j].cross
+    table.jobs[job_index].total = row.total();
+    table.jobs[job_index].cross
         = pair.cross == kNullNetIndex ? 0 : row.coupling(pair.cross);
   });
   for (const Table& table : tables) {
-    const int n = static_cast<int>(table.grid.size());
+    const int grid_size = static_cast<int>(table.grid.size());
     CrossingReach reach;
     reach.width = table.width;
     reach.past = table.grid;
     reach.extents = table.grid;
     reach.extents.push_back(table.running_on);
-    for (int p = 0; p < n; p++) {
-      const Job* row = &table.jobs[p * (n + 2)];
-      const Job& on = row[n];
-      const Job& none = row[n + 1];
+    for (int past_index = 0; past_index < grid_size; past_index++) {
+      const Job* row = &table.jobs[past_index * (grid_size + 2)];
+      const Job& on = row[grid_size];
+      const Job& none = row[grid_size + 1];
       // A total the crossing changes too little against the solver's
       // error takes the coupling's ratio.
       const double effect = on.total - none.total;
       const bool total_usable = std::abs(effect) > 0.05 * none.total;
-      for (int e = 0; e <= n; e++) {
-        const Job& job = e < n ? row[e] : on;
+      for (int extent_index = 0; extent_index <= grid_size; extent_index++) {
+        const Job& job = extent_index < grid_size ? row[extent_index] : on;
         const double cross = on.cross > 0 ? job.cross / on.cross : 1;
         const double total
             = total_usable ? (job.total - none.total) / effect : cross;
@@ -878,25 +902,28 @@ void buildCrossings(const fsv::Stack& stack,
                     const Layer plane_below,
                     const Layer plane_above)
 {
-  // Each coverage sets a pitch (width / f) and a gap (width (1 / f - 1)),
-  // and the share divides by 1 - f: the fraction has to be strictly inside
-  // (0, 1), checked before any solve runs, as are the reach factors.
+  // Each coverage sets a pitch (width / `coverage`) and a gap (width (1 /
+  // `coverage` - 1)), and the share divides by 1 - `coverage`: the fraction
+  // has to be strictly inside (0, 1), checked before any solve runs, as are
+  // the reach factors.
   requireReachFactors(options);
-  for (const double f : options.coverages) {
-    if (!(f > 0 && f < 1)) {
-      throw std::invalid_argument("the crossing coverage " + std::to_string(f)
+  for (const double coverage : options.coverages) {
+    if (!(coverage > 0 && coverage < 1)) {
+      throw std::invalid_argument("the crossing coverage "
+                                  + std::to_string(coverage)
                                   + " is not between 0 and 1");
     }
   }
   const fsv::Stack::Conductor& conductor = requireConductor(stack, layer);
-  const double w = conductor.min_width;
+  const double wire_width = conductor.min_width;
   std::vector<double> spacings;
-  for (const double f : options.crossing_spacing_factors) {
-    spacings.push_back(f * conductor.min_spacing);
+  for (const double factor : options.crossing_spacing_factors) {
+    spacings.push_back(factor * conductor.min_spacing);
   }
-  const int ns = static_cast<int>(spacings.size()) + 1;
-  auto spacingOf
-      = [&](const int si) { return si < ns - 1 ? spacings[si] : -1.0; };
+  const int spacing_count = static_cast<int>(spacings.size()) + 1;
+  auto spacingOf = [&](const int spacing_index) {
+    return spacing_index < spacing_count - 1 ? spacings[spacing_index] : -1.0;
+  };
   // For each cover and spacing column (no neighbor last): one 3D solve per
   // (crossing width, coverage, length), then the two per-length
   // references. The two lengths are whole pitches and differ by at least
@@ -904,7 +931,7 @@ void buildCrossings(const fsv::Stack& stack,
   struct Job
   {
     int spacing;
-    double wc;
+    double crossing_width;
     double coverage;
     double length;
     double total = 0;
@@ -949,13 +976,15 @@ void buildCrossings(const fsv::Stack& stack,
                   key,
                   over,
                   {},
-                  std::vector<LateralCap>(ns),
-                  std::vector<LateralCap>(ns)};
-      for (int si = 0; si < ns; si++) {
-        for (const double wf : options.crossing_width_factors) {
-          for (const double f : options.coverages) {
-            const double wc = wf * cover_conductor.min_width;
-            const double pitch = wc / f;
+                  std::vector<LateralCap>(spacing_count),
+                  std::vector<LateralCap>(spacing_count)};
+      for (int spacing_index = 0; spacing_index < spacing_count;
+           spacing_index++) {
+        for (const double width_factor : options.crossing_width_factors) {
+          for (const double coverage : options.coverages) {
+            const double crossing_width
+                = width_factor * cover_conductor.min_width;
+            const double pitch = crossing_width / coverage;
             const int n_short = std::max(
                 1,
                 static_cast<int>(std::lround(options.crossing_length / pitch)));
@@ -963,8 +992,10 @@ void buildCrossings(const fsv::Stack& stack,
                 n_short + 1,
                 static_cast<int>(
                     std::lround(options.crossing_length_long / pitch)));
-            table.jobs.push_back({si, wc, f, n_short * pitch});
-            table.jobs.push_back({si, wc, f, n_long * pitch});
+            table.jobs.push_back(
+                {spacing_index, crossing_width, coverage, n_short * pitch});
+            table.jobs.push_back(
+                {spacing_index, crossing_width, coverage, n_long * pitch});
           }
         }
       }
@@ -972,12 +1003,15 @@ void buildCrossings(const fsv::Stack& stack,
     }
   }
   // All the layer's solves in one pool, the long arrays first so the last
-  // to finish are short: (table, job) for an array, (table, -1 - k) for
-  // reference k (open and plane per spacing).
+  // to finish are short: (table, job) for an array, (table, -1 -
+  // `reference`) for a reference (open and plane per spacing).
   std::vector<std::pair<int, int>> tasks;
-  for (int t = 0; t < static_cast<int>(tables.size()); t++) {
-    for (int j = 0; j < static_cast<int>(tables[t].jobs.size()); j++) {
-      tasks.emplace_back(t, j);
+  for (int table_index = 0; table_index < static_cast<int>(tables.size());
+       table_index++) {
+    for (int job_index = 0;
+         job_index < static_cast<int>(tables[table_index].jobs.size());
+         job_index++) {
+      tasks.emplace_back(table_index, job_index);
     }
   }
   std::stable_sort(
@@ -985,30 +1019,32 @@ void buildCrossings(const fsv::Stack& stack,
         return tables[x.first].jobs[x.second].length
                > tables[y.first].jobs[y.second].length;
       });
-  for (int t = 0; t < static_cast<int>(tables.size()); t++) {
-    for (int k = 0; k < 2 * ns; k++) {
-      tasks.emplace_back(t, -1 - k);
+  for (int table_index = 0; table_index < static_cast<int>(tables.size());
+       table_index++) {
+    for (int reference = 0; reference < 2 * spacing_count; reference++) {
+      tasks.emplace_back(table_index, -1 - reference);
     }
   }
   runJobs(options, tasks.size(), [&](const int i, fsv::Solver& solver) {
     Table& table = tables[tasks[i].first];
-    const int j = tasks[i].second;
-    if (j < 0) {
-      const int k = -1 - j;
-      const int si = k / 2;
-      const bool is_open = k % 2 == 0;
-      LateralCap& cap = is_open ? table.open_cap[si] : table.plane_cap[si];
+    const int job_index = tasks[i].second;
+    if (job_index < 0) {
+      const int reference = -1 - job_index;
+      const int spacing_index = reference / 2;
+      const bool is_open = reference % 2 == 0;
+      LateralCap& cap = is_open ? table.open_cap[spacing_index]
+                                : table.plane_cap[spacing_index];
       // The plane sits where the cover is; the open wire has none. The
       // plane on the other side is in both.
       const Layer covered = is_open ? Layer() : table.cover;
       const Layer below = table.over ? table.opposite : covered;
       const Layer above = table.over ? covered : table.opposite;
-      const double s = spacingOf(si);
+      const double spacing = spacingOf(spacing_index);
       cap = solveSection(stack,
                          layer,
-                         w,
-                         s,
-                         s,
+                         wire_width,
+                         spacing,
+                         spacing,
                          below,
                          above,
                          options,
@@ -1016,13 +1052,13 @@ void buildCrossings(const fsv::Stack& stack,
                          options.tol / 3);
       return;
     }
-    Job& job = table.jobs[j];
+    Job& job = table.jobs[job_index];
     CrossingPattern pattern;
     pattern.layer = layer;
     pattern.cover = table.cover;
-    pattern.width = w;
-    pattern.crossing_width = job.wc;
-    pattern.pitch = job.wc / job.coverage;
+    pattern.width = wire_width;
+    pattern.crossing_width = job.crossing_width;
+    pattern.pitch = job.crossing_width / job.coverage;
     pattern.length = job.length;
     pattern.spacing = spacingOf(job.spacing);
     pattern.other = table.opposite;
@@ -1045,32 +1081,36 @@ void buildCrossings(const fsv::Stack& stack,
     // nothing to add to, or whose fit fails, takes its length from a wider
     // spacing (the coupling) or from its coupling's, scaled as without
     // neighbors (the total).
-    std::vector<std::vector<CrossingShare>> raw(ns);
-    std::vector<bool> usable(ns, false);
-    const int per_column = static_cast<int>(table.jobs.size()) / ns;
-    for (int si = 0; si < ns; si++) {
-      const LateralCap& open = table.open_cap[si];
-      const LateralCap& plane = table.plane_cap[si];
+    std::vector<std::vector<CrossingShare>> raw(spacing_count);
+    std::vector<bool> usable(spacing_count, false);
+    const int per_column = static_cast<int>(table.jobs.size()) / spacing_count;
+    for (int spacing_index = 0; spacing_index < spacing_count;
+         spacing_index++) {
+      const LateralCap& open = table.open_cap[spacing_index];
+      const LateralCap& plane = table.plane_cap[spacing_index];
       const double plane_total = plane.total();
       const double plane_cross = table.over ? plane.above : plane.below;
-      usable[si] = plane_total > open.total() && plane_cross > 0;
-      if (!usable[si]) {
+      usable[spacing_index] = plane_total > open.total() && plane_cross > 0;
+      if (!usable[spacing_index]) {
         continue;
       }
       std::vector<std::pair<double, CrossingShare>> points;
-      for (int i = si * per_column; i + 1 < (si + 1) * per_column; i += 2) {
-        const Job& a = table.jobs[i];
-        const Job& b = table.jobs[i + 1];
-        const double dl = b.length - a.length;
-        const double total = (b.total - a.total) / dl;
-        const double cross = (b.cross - a.cross) / dl;
-        const double f = a.coverage;
-        const double g_total
+      for (int i = spacing_index * per_column;
+           i + 1 < (spacing_index + 1) * per_column;
+           i += 2) {
+        const Job& short_job = table.jobs[i];
+        const Job& long_job = table.jobs[i + 1];
+        const double length_delta = long_job.length - short_job.length;
+        const double total = (long_job.total - short_job.total) / length_delta;
+        const double cross = (long_job.cross - short_job.cross) / length_delta;
+        const double coverage = short_job.coverage;
+        const double kept_total
             = (total - open.total()) / (plane_total - open.total());
-        const double g_cross = cross / plane_cross;
-        const double gap = a.wc * (1 / f - 1);
-        points.push_back(
-            {gap, {(g_total - f) / (1 - f), (g_cross - f) / (1 - f)}});
+        const double kept_cross = cross / plane_cross;
+        const double gap = short_job.crossing_width * (1 / coverage - 1);
+        points.push_back({gap,
+                          {(kept_total - coverage) / (1 - coverage),
+                           (kept_cross - coverage) / (1 - coverage)}});
       }
       std::sort(points.begin(), points.end(), [](const auto& x, const auto& y) {
         return x.first < y.first;
@@ -1084,9 +1124,9 @@ void buildCrossings(const fsv::Stack& stack,
         if (!column_gaps.empty()
             && gap - column_gaps.back() <= 1e-9 * std::max(gap, 1.0)) {
           CrossingShare& last = column.back();
-          const int n = ++counts.back();
-          last.total += (share.total - last.total) / n;
-          last.cross += (share.cross - last.cross) / n;
+          const int count = ++counts.back();
+          last.total += (share.total - last.total) / count;
+          last.cross += (share.cross - last.cross) / count;
           continue;
         }
         column_gaps.push_back(gap);
@@ -1094,21 +1134,21 @@ void buildCrossings(const fsv::Stack& stack,
         counts.push_back(1);
       }
       gaps = column_gaps;
-      raw[si] = std::move(column);
+      raw[spacing_index] = std::move(column);
     }
-    auto fitted = [&](const int si, const bool cross) {
+    auto fitted = [&](const int spacing_index, const bool cross) {
       std::vector<double> shares;
-      for (const CrossingShare& v : raw[si]) {
-        shares.push_back(cross ? v.cross : v.total);
+      for (const CrossingShare& share : raw[spacing_index]) {
+        shares.push_back(cross ? share.cross : share.total);
       }
       const KeptFit fit = fitKept(gaps, shares);
-      const bool good = fit.length > 0.01 * w
+      const bool good = fit.length > 0.01 * wire_width
                         && fit.residual <= kKeptFitTolerance * fit.length;
       return good ? fit.length : -1.0;
     };
-    std::vector<double> length_total(ns, -1);
-    std::vector<double> length_cross(ns, -1);
-    const int none = ns - 1;
+    std::vector<double> length_total(spacing_count, -1);
+    std::vector<double> length_cross(spacing_count, -1);
+    const int none = spacing_count - 1;
     if (usable[none]) {
       length_total[none] = fitted(none, false);
       length_cross[none] = fitted(none, true);
@@ -1135,23 +1175,24 @@ void buildCrossings(const fsv::Stack& stack,
       length_total[none] = length_cross[none];
     }
     const double ratio = length_total[none] / length_cross[none];
-    for (int si = none - 1; si >= 0; si--) {
-      if (usable[si]) {
-        length_cross[si] = fitted(si, true);
-        length_total[si] = fitted(si, false);
+    for (int spacing_index = none - 1; spacing_index >= 0; spacing_index--) {
+      if (usable[spacing_index]) {
+        length_cross[spacing_index] = fitted(spacing_index, true);
+        length_total[spacing_index] = fitted(spacing_index, false);
       }
-      if (length_cross[si] <= 0) {
-        length_cross[si] = length_cross[si + 1];
+      if (length_cross[spacing_index] <= 0) {
+        length_cross[spacing_index] = length_cross[spacing_index + 1];
       }
-      if (length_total[si] <= 0) {
-        length_total[si] = length_cross[si] * ratio;
+      if (length_total[spacing_index] <= 0) {
+        length_total[spacing_index] = length_cross[spacing_index] * ratio;
       }
     }
     std::vector<CrossingShare> values;
-    for (int si = 0; si < ns; si++) {
+    for (int spacing_index = 0; spacing_index < spacing_count;
+         spacing_index++) {
       for (const double gap : gaps) {
-        values.push_back({keptShare(length_total[si], gap),
-                          keptShare(length_cross[si], gap)});
+        values.push_back({keptShare(length_total[spacing_index], gap),
+                          keptShare(length_cross[spacing_index], gap)});
       }
     }
     model.addCrossing(table.key, CrossingTable(gaps, values, spacings));
@@ -1215,13 +1256,18 @@ Corners solveCorners(const fsv::Stack& stack,
   const CornerValue cross = solve(CornerPattern::Shape::kCross);
   const CornerValue bend = solve(CornerPattern::Shape::kBend);
   const double length = pattern.length;
-  auto part
-      = [&](const double s, const double c, const double b, const double u) {
-          const double end = (s - (u * length)) / 2;
-          const double inner = (c - (2 * s) + (width * u)) / 4;
-          const double outer = b - ((2 * s) - (2 * end) - (width * u)) - inner;
-          return std::pair{inner, outer};
-        };
+  auto part = [&](const double straight_cap,
+                  const double cross_cap,
+                  const double bend_cap,
+                  const double per_length) {
+    const double end = (straight_cap - (per_length * length)) / 2;
+    const double inner
+        = (cross_cap - (2 * straight_cap) + (width * per_length)) / 4;
+    const double outer
+        = bend_cap - ((2 * straight_cap) - (2 * end) - (width * per_length))
+          - inner;
+    return std::pair{inner, outer};
+  };
   const auto [inner_total, outer_total]
       = part(straight.total, cross.total, bend.total, unit.total());
   const auto [inner_below, outer_below]
@@ -1242,19 +1288,19 @@ void buildEnds(const fsv::Stack& stack,
 {
   const fsv::Stack::Conductor& conductor = requireConductor(stack, layer);
   std::vector<double> widths;
-  for (const double f : options.width_factors) {
-    widths.push_back(f * conductor.min_width);
+  for (const double factor : options.width_factors) {
+    widths.push_back(factor * conductor.min_width);
   }
   std::vector<double> spacings;
-  for (const double f : options.end_spacing_factors) {
-    spacings.push_back(f * conductor.min_spacing);
+  for (const double factor : options.end_spacing_factors) {
+    spacings.push_back(factor * conductor.min_spacing);
   }
   std::vector<double> gaps;
-  for (const double f : options.facing_factors) {
-    gaps.push_back(f * conductor.min_spacing);
+  for (const double factor : options.facing_factors) {
+    gaps.push_back(factor * conductor.min_spacing);
   }
-  const int ns = static_cast<int>(spacings.size()) + 1;
-  const int ng = static_cast<int>(gaps.size()) + 1;
+  const int spacing_count = static_cast<int>(spacings.size()) + 1;
+  const int gap_count = static_cast<int>(gaps.size()) + 1;
   // One job per context, width and pair of spacing indices (the last is
   // none): the per-length reference, then the end. A like-sided pair
   // solves the end at each gap (and none), a different-sided one, left
@@ -1288,35 +1334,49 @@ void buildEnds(const fsv::Stack& stack,
       }
       const bool need_sides = built == nullptr || !built->hasSides();
       const bool need_corners = built == nullptr || !built->hasCorners();
-      for (int w = 0; w < static_cast<int>(widths.size()); w++) {
-        for (int l = 0; l < ns; l++) {
-          for (int r = l; r < ns; r++) {
-            if (r == l ? built == nullptr : need_sides) {
-              jobs.push_back({key, below, above, w, l, r, false, {}, {}, {}});
+      for (int width_index = 0; width_index < static_cast<int>(widths.size());
+           width_index++) {
+        for (int left_index = 0; left_index < spacing_count; left_index++) {
+          for (int right_index = left_index; right_index < spacing_count;
+               right_index++) {
+            if (right_index == left_index ? built == nullptr : need_sides) {
+              jobs.push_back({key,
+                              below,
+                              above,
+                              width_index,
+                              left_index,
+                              right_index,
+                              false,
+                              {},
+                              {},
+                              {}});
             }
           }
         }
         if (need_corners) {
-          jobs.push_back({key, below, above, w, 0, 0, true, {}, {}, {}});
+          jobs.push_back(
+              {key, below, above, width_index, 0, 0, true, {}, {}, {}});
         }
       }
     }
   }
   runJobs(options, jobs.size(), [&](const int i, fsv::Solver& solver) {
     Job& job = jobs[i];
-    const double w = widths[job.width];
+    const double width = widths[job.width];
     if (job.corner) {
       job.corners = solveCorners(
-          stack, layer, w, job.below, job.above, options, solver);
+          stack, layer, width, job.below, job.above, options, solver);
       return;
     }
-    const double sl = job.left < ns - 1 ? spacings[job.left] : -1;
-    const double sr = job.right < ns - 1 ? spacings[job.right] : -1;
+    const double spacing_left
+        = job.left < spacing_count - 1 ? spacings[job.left] : -1;
+    const double spacing_right
+        = job.right < spacing_count - 1 ? spacings[job.right] : -1;
     const LateralCap unit = solveSection(stack,
                                          layer,
-                                         w,
-                                         sl,
-                                         sr,
+                                         width,
+                                         spacing_left,
+                                         spacing_right,
                                          job.below,
                                          job.above,
                                          options,
@@ -1324,19 +1384,19 @@ void buildEnds(const fsv::Stack& stack,
                                          options.tol / 3);
     EndPattern pattern;
     pattern.layer = layer;
-    pattern.width = w;
-    pattern.length = std::max(options.end_length, 5 * w);
+    pattern.width = width;
+    pattern.length = std::max(options.end_length, 5 * width);
     pattern.below = job.below;
     pattern.above = job.above;
     pattern.extent = options.extent;
     pattern.margin = options.extent;
-    pattern.left_spacing = sl;
-    pattern.right_spacing = sr;
-    const int solved_gaps = job.left == job.right ? ng : 1;
+    pattern.left_spacing = spacing_left;
+    pattern.right_spacing = spacing_right;
+    const int solved_gaps = job.left == job.right ? gap_count : 1;
     for (int k = 0; k < solved_gaps; k++) {
       // The like-sided ends' gaps, ending at none; else none alone.
-      const int gi = job.left == job.right ? k : ng - 1;
-      pattern.facing_gap = gi < ng - 1 ? gaps[gi] : -1;
+      const int gap_index = job.left == job.right ? k : gap_count - 1;
+      pattern.facing_gap = gap_index < gap_count - 1 ? gaps[gap_index] : -1;
       const EndPattern::Wire wire = pattern.build(stack);
       const fsv::Scene scene(wire.geometry, stack);
       const fsv::CapRow row
@@ -1379,8 +1439,8 @@ void buildEnds(const fsv::Stack& stack,
     if (job.corner) {
       it->second.setCorners(job.width, job.corners);
     } else if (job.left == job.right) {
-      for (int gi = 0; gi < ng; gi++) {
-        it->second.set(job.width, job.left, gi, job.values[gi]);
+      for (int gap_index = 0; gap_index < gap_count; gap_index++) {
+        it->second.set(job.width, job.left, gap_index, job.values[gap_index]);
       }
     } else {
       it->second.setSides(job.width, job.left, job.right, job.sides);
@@ -1425,40 +1485,42 @@ void buildDiagonal(const fsv::Stack& stack,
   const fsv::Stack::Conductor& other_conductor = requireConductor(stack, other);
   DiagonalKey key{conductor.name, other_conductor.name, ""};
   if (opposite.valid()) {
-    const fsv::Stack::Conductor& o = requireConductor(stack, opposite);
+    const fsv::Stack::Conductor& opposite_conductor
+        = requireConductor(stack, opposite);
     const bool other_above = other_conductor.bottom >= conductor.top;
-    const bool opposite_above = o.bottom >= conductor.top;
+    const bool opposite_above = opposite_conductor.bottom >= conductor.top;
     if (other_above == opposite_above
-        || (!opposite_above && o.top > conductor.bottom)) {
-      throw std::invalid_argument(o.name + " is not on the other side of "
-                                  + conductor.name + " from "
-                                  + other_conductor.name);
+        || (!opposite_above && opposite_conductor.top > conductor.bottom)) {
+      throw std::invalid_argument(
+          opposite_conductor.name + " is not on the other side of "
+          + conductor.name + " from " + other_conductor.name);
     }
-    key.opposite = o.name;
+    key.opposite = opposite_conductor.name;
   }
-  const double w = conductor.min_width;
+  const double wire_width = conductor.min_width;
   std::vector<double> widths;
-  for (const double f : options.diagonal_width_factors) {
-    widths.push_back(f * other_conductor.min_width);
+  for (const double factor : options.diagonal_width_factors) {
+    widths.push_back(factor * other_conductor.min_width);
   }
   std::vector<double> gaps;
-  for (const double f : options.diagonal_gap_factors) {
-    gaps.push_back(f * w);
+  for (const double factor : options.diagonal_gap_factors) {
+    gaps.push_back(factor * wire_width);
   }
   requireReach("diagonal_reach", options.diagonal_reach);
   if (options.diagonal_reach > 0) {
-    const double dz = other_conductor.bottom >= conductor.top
-                          ? other_conductor.bottom - conductor.top
-                          : conductor.bottom - other_conductor.top;
-    extendGrid(gaps, options.diagonal_reach * dz, 2);
+    const double vertical_distance
+        = other_conductor.bottom >= conductor.top
+              ? other_conductor.bottom - conductor.top
+              : conductor.bottom - other_conductor.top;
+    extendGrid(gaps, options.diagonal_reach * vertical_distance, 2);
   }
   std::vector<double> spacings;
-  for (const double f : options.diagonal_spacing_factors) {
-    spacings.push_back(f * conductor.min_spacing);
+  for (const double factor : options.diagonal_spacing_factors) {
+    spacings.push_back(factor * conductor.min_spacing);
   }
   std::vector<double> far_spacings;
-  for (const double f : options.diagonal_far_spacing_factors) {
-    far_spacings.push_back(f * conductor.min_spacing);
+  for (const double factor : options.diagonal_far_spacing_factors) {
+    far_spacings.push_back(factor * conductor.min_spacing);
   }
   if (const DiagonalTable* built = model.diagonal(key)) {
     const std::string what = "diagonal table of " + key.layer;
@@ -1470,9 +1532,9 @@ void buildDiagonal(const fsv::Stack& stack,
   }
   DiagonalTable& table = model.addDiagonal(
       key, DiagonalTable(widths, gaps, spacings, far_spacings));
-  const int ns = table.spacingCount();
-  const int nf = table.farCount();
-  const int ng = table.gapCount();
+  const int spacing_count = table.spacingCount();
+  const int far_count = table.farCount();
+  const int gap_count = table.gapCount();
   // The wire with its neighbors, with and without the parallel wire: one
   // base solve per pair of spacings, then one per point.
   struct Base
@@ -1481,62 +1543,80 @@ void buildDiagonal(const fsv::Stack& stack,
     double right = 0;
     double plane = 0;  // the coupling to the opposite plane, if any
   };
-  std::vector<Base> bases(ns * nf);
-  const int points = table.widthCount() * ng * ns * nf;
+  std::vector<Base> bases(spacing_count * far_count);
+  const int points = table.widthCount() * gap_count * spacing_count * far_count;
   std::vector<DiagonalCap> raw(points);
-  auto section
-      = [&](const int s, const int f, const double wd, const double gap) {
-          DiagonalPattern pattern;
-          pattern.layer = layer;
-          pattern.other = other;
-          pattern.width = w;
-          pattern.other_width = wd;
-          pattern.gap = gap;
-          pattern.spacing = s == ns - 1 ? -1 : table.spacings()[s];
-          pattern.far_spacing = f == nf - 1 ? -1 : table.farSpacings()[f];
-          pattern.opposite = opposite;
-          pattern.extent = options.extent;
-          return pattern.build(stack);
-        };
-  runJobs(options, points + ns * nf, [&](const int i, fsv::Solver& solver) {
-    if (i >= points) {
-      const int b = i - points;
-      const DiagonalPattern::Section d = section(b / nf, b % nf, 0, 0);
-      const fsv::Scene2D scene(d.geometry, stack);
-      const fsv::CapRow row
-          = solver.solve(scene, d.wire, solveOptions(options.tol / 3));
-      bases[b] = {row.total(),
-                  d.right != kNullNetIndex ? row.coupling(d.right) : 0,
-                  d.opposite != kNullNetIndex ? row.coupling(d.opposite) : 0};
-      return;
-    }
-    const int f = i % nf;
-    const int s = (i / nf) % ns;
-    const int gi = (i / nf / ns) % ng;
-    const int wi = i / nf / ns / ng;
-    const DiagonalPattern::Section d
-        = section(s, f, table.widths()[wi], table.gaps()[gi]);
-    const fsv::Scene2D scene(d.geometry, stack);
-    const fsv::CapRow row
-        = solver.solve(scene, d.wire, solveOptions(options.tol));
-    DiagonalCap& cap = raw[i];
-    cap.coupling = row.coupling(d.diagonal);
-    cap.total_delta = row.total();
-    cap.lateral_delta = d.right != kNullNetIndex ? row.coupling(d.right) : 0;
-    cap.plane_delta
-        = d.opposite != kNullNetIndex ? row.coupling(d.opposite) : 0;
-  });
+  auto section = [&](const int spacing_index,
+                     const int far_index,
+                     const double other_width,
+                     const double gap) {
+    DiagonalPattern pattern;
+    pattern.layer = layer;
+    pattern.other = other;
+    pattern.width = wire_width;
+    pattern.other_width = other_width;
+    pattern.gap = gap;
+    pattern.spacing = spacing_index == spacing_count - 1
+                          ? -1
+                          : table.spacings()[spacing_index];
+    pattern.far_spacing
+        = far_index == far_count - 1 ? -1 : table.farSpacings()[far_index];
+    pattern.opposite = opposite;
+    pattern.extent = options.extent;
+    return pattern.build(stack);
+  };
+  runJobs(options,
+          points + spacing_count * far_count,
+          [&](const int i, fsv::Solver& solver) {
+            if (i >= points) {
+              const int base = i - points;
+              const DiagonalPattern::Section cross_section
+                  = section(base / far_count, base % far_count, 0, 0);
+              const fsv::Scene2D scene(cross_section.geometry, stack);
+              const fsv::CapRow row = solver.solve(
+                  scene, cross_section.wire, solveOptions(options.tol / 3));
+              bases[base] = {row.total(),
+                             cross_section.right != kNullNetIndex
+                                 ? row.coupling(cross_section.right)
+                                 : 0,
+                             cross_section.opposite != kNullNetIndex
+                                 ? row.coupling(cross_section.opposite)
+                                 : 0};
+              return;
+            }
+            const int far_index = i % far_count;
+            const int spacing_index = (i / far_count) % spacing_count;
+            const int gap_index = (i / far_count / spacing_count) % gap_count;
+            const int width_index = i / far_count / spacing_count / gap_count;
+            const DiagonalPattern::Section cross_section
+                = section(spacing_index,
+                          far_index,
+                          table.widths()[width_index],
+                          table.gaps()[gap_index]);
+            const fsv::Scene2D scene(cross_section.geometry, stack);
+            const fsv::CapRow row = solver.solve(
+                scene, cross_section.wire, solveOptions(options.tol));
+            DiagonalCap& cap = raw[i];
+            cap.coupling = row.coupling(cross_section.diagonal);
+            cap.total_delta = row.total();
+            cap.lateral_delta = cross_section.right != kNullNetIndex
+                                    ? row.coupling(cross_section.right)
+                                    : 0;
+            cap.plane_delta = cross_section.opposite != kNullNetIndex
+                                  ? row.coupling(cross_section.opposite)
+                                  : 0;
+          });
   // Deltas are against the wire without the parallel one.
   for (int i = 0; i < points; i++) {
-    const int f = i % nf;
-    const int s = (i / nf) % ns;
-    const int gi = (i / nf / ns) % ng;
-    const int wi = i / nf / ns / ng;
+    const int far_index = i % far_count;
+    const int spacing_index = (i / far_count) % spacing_count;
+    const int gap_index = (i / far_count / spacing_count) % gap_count;
+    const int width_index = i / far_count / spacing_count / gap_count;
     DiagonalCap cap = raw[i];
-    cap.total_delta -= bases[s * nf + f].total;
-    cap.lateral_delta -= bases[s * nf + f].right;
-    cap.plane_delta -= bases[s * nf + f].plane;
-    table.set(wi, gi, s, f, cap);
+    cap.total_delta -= bases[spacing_index * far_count + far_index].total;
+    cap.lateral_delta -= bases[spacing_index * far_count + far_index].right;
+    cap.plane_delta -= bases[spacing_index * far_count + far_index].plane;
+    table.set(width_index, gap_index, spacing_index, far_index, cap);
   }
 }
 

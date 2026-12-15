@@ -75,31 +75,34 @@ std::vector<CoverMap::Part> CoverMap::resolve(const Layer cover) const
   if (!cover.valid()) {
     return {{"", 1}};
   }
-  double d = 0;
-  const std::vector<Tabulated>* tabulated = side(cover, d);
+  double cover_distance = 0;
+  const std::vector<Tabulated>* tabulated = side(cover, cover_distance);
   if (tabulated == nullptr || tabulated->empty()) {
     return {{"", 1}};
   }
   const std::string& name = stack_.name(cover);
-  for (const Tabulated& t : *tabulated) {
-    if (t.name == name) {
+  for (const Tabulated& entry : *tabulated) {
+    if (entry.name == name) {
       return {{name, 1}};
     }
   }
-  if (d <= tabulated->front().distance) {
+  if (cover_distance <= tabulated->front().distance) {
     return {{tabulated->front().name, 1}};
   }
-  if (d >= tabulated->back().distance) {
+  if (cover_distance >= tabulated->back().distance) {
     return {{tabulated->back().name, 1}};
   }
   for (size_t i = 0; i + 1 < tabulated->size(); i++) {
-    const Tabulated& a = (*tabulated)[i];
-    const Tabulated& b = (*tabulated)[i + 1];
-    if (d <= b.distance) {
-      const double la = logCoverDistance(a.distance);
-      const double lb = logCoverDistance(b.distance);
-      const double t = lb > la ? (logCoverDistance(d) - la) / (lb - la) : 0;
-      return {{a.name, 1 - t}, {b.name, t}};
+    const Tabulated& nearer = (*tabulated)[i];
+    const Tabulated& farther = (*tabulated)[i + 1];
+    if (cover_distance <= farther.distance) {
+      const double log_nearer = logCoverDistance(nearer.distance);
+      const double log_farther = logCoverDistance(farther.distance);
+      const double mix = log_farther > log_nearer
+                             ? (logCoverDistance(cover_distance) - log_nearer)
+                                   / (log_farther - log_nearer)
+                             : 0;
+      return {{nearer.name, 1 - mix}, {farther.name, mix}};
     }
   }
   return {{tabulated->back().name, 1}};
@@ -110,25 +113,25 @@ std::string CoverMap::crossingCover(const Layer cover) const
   if (!cover.valid()) {
     return "";
   }
-  double d = 0;
-  const std::vector<Tabulated>* tabulated = side(cover, d);
+  double cover_distance = 0;
+  const std::vector<Tabulated>* tabulated = side(cover, cover_distance);
   if (tabulated == nullptr) {
     return "";
   }
   const std::string& name = stack_.name(cover);
   const Tabulated* best = nullptr;
   double best_error = 0;
-  for (const Tabulated& t : *tabulated) {
-    if (!t.crossing) {
+  for (const Tabulated& entry : *tabulated) {
+    if (!entry.crossing) {
       continue;
     }
-    if (t.name == name) {
+    if (entry.name == name) {
       return name;
     }
-    const double error
-        = std::abs(logCoverDistance(d) - logCoverDistance(t.distance));
+    const double error = std::abs(logCoverDistance(cover_distance)
+                                  - logCoverDistance(entry.distance));
     if (best == nullptr || error < best_error) {
-      best = &t;
+      best = &entry;
       best_error = error;
     }
   }
