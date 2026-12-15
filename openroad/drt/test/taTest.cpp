@@ -22,6 +22,7 @@
 #include "ta/FlexTA.h"
 
 namespace drt {
+namespace {
 
 // Fixture for FlexTAWorker tests. Adds TA-specific scaffolding (die area,
 // gcell patterns, track patterns, guides) on top of the shared Fixture.
@@ -45,15 +46,16 @@ struct TAFixture : public Fixture
     if (die.dy() % gcell_height != 0) {
       logger->error(DRT, 188, "die height is not divisible by gcell height");
     }
-    design->getTopBlock()->setGCellPatterns(
-        {frGCellPattern(/*horizontal=*/true,
-                        die.xMin(),
-                        gcell_width,
-                        die.dx() / gcell_width),
-         frGCellPattern(/*horizontal=*/false,
-                        die.yMin(),
-                        gcell_height,
-                        die.dy() / gcell_height)});
+    design->getTopBlock()->setGCellPatterns({
+        frGCellPattern(/*horizontal=*/true,
+                       die.xMin(),
+                       gcell_width,
+                       die.dx() / gcell_width),
+        frGCellPattern(/*horizontal=*/false,
+                       die.yMin(),
+                       gcell_height,
+                       die.dy() / gcell_height),
+    });
   }
   // is_horizontal_pattern follows the frTrackPattern convention: a pattern
   // marked horizontal=true generates vertical tracks (varying x) and
@@ -180,4 +182,5 @@ TEST_F(TAFixture, two_parallel_no_coupling)
   EXPECT_EQ(path_seg2->getPoints().first.y(), 700);
 }
 
+}  // namespace
 }  // namespace drt

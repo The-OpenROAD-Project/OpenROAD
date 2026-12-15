@@ -26,7 +26,6 @@
 #include "openroad/gpl/src/timingBase.h"
 #include "sta/MinMax.hh"
 #include "sta/Mode.hh"
-#include "sta/Network.hh"
 #include "tst/IntegratedFixture.h"
 
 namespace gpl {
@@ -312,8 +311,7 @@ class TimingRepairIntegrationTest : public tst::IntegratedFixture
 
     float max_grad = 0.0f;
     for (const FloatPoint& grad : nb.curSLPSumGrads_) {
-      max_grad
-          = std::max(max_grad, std::max(std::fabs(grad.x), std::fabs(grad.y)));
+      max_grad = std::max({max_grad, std::fabs(grad.x), std::fabs(grad.y)});
     }
     ASSERT_GT(max_grad, 0.0f);
 
@@ -393,6 +391,8 @@ class TimingRepairIntegrationTest : public tst::IntegratedFixture
   int ordinary_step_iter_ = 0;
   int64_t delta_area_ = 0;
 };
+
+namespace {
 
 TEST_F(TimingRepairIntegrationTest,
        RetainedRepairInflatesConnectedNewBuffersBeforeStateInitialization)
@@ -532,10 +532,12 @@ TEST_F(TimingRepairIntegrationTest,
                std::round(1000 * std::sqrt(static_cast<double>(threshold))))
            / 2);
   ASSERT_NE(legacy_width, double_width);
-  for (const float ratio : {std::nextafter(threshold, 1.0f),
-                            threshold,
-                            std::nextafter(threshold, 2.0f),
-                            1.33f}) {
+  for (const float ratio : {
+           std::nextafter(threshold, 1.0f),
+           threshold,
+           std::nextafter(threshold, 2.0f),
+           1.33f,
+       }) {
     for (const auto& [width, height] :
          {std::pair{1000, 800}, std::pair{10, 10}, std::pair{101, 79}}) {
       cell->setAllLocations(0, 0, width, height);
@@ -1290,4 +1292,5 @@ TEST_F(TimingRepairIntegrationTest,
   }
 }
 
+}  // namespace
 }  // namespace gpl

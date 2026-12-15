@@ -65,7 +65,7 @@ Solution solve(const Grid& grid, const std::vector<float>& density)
 
 TEST(FftTest, UniformDensityHasNoField)
 {
-  const Grid grid{16, 16, 1.0f, 1.0f};
+  const Grid grid{.nx = 16, .ny = 16, .bin_size_x = 1.0f, .bin_size_y = 1.0f};
   const Solution s = solve(
       grid,
       std::vector<float>(static_cast<std::size_t>(grid.nx) * grid.ny, 0.7f));
@@ -153,7 +153,7 @@ INSTANTIATE_TEST_SUITE_P(
 // A charge in the middle of the grid pushes outward, symmetrically.
 TEST(FftTest, FieldPointsAwayFromCharge)
 {
-  const Grid grid{16, 16, 1.0f, 1.0f};
+  const Grid grid{.nx = 16, .ny = 16, .bin_size_x = 1.0f, .bin_size_y = 1.0f};
   const int n = grid.nx;
   std::vector<float> density(static_cast<std::size_t>(n) * n, 0.0f);
   for (int x = 7; x <= 8; x++) {
@@ -193,9 +193,9 @@ TEST(FftTest, FieldPointsAwayFromCharge)
 
 TEST(FftTest, SolveIsLinear)
 {
-  const Grid grid{16, 8, 1.0f, 1.5f};
+  const Grid grid{.nx = 16, .ny = 8, .bin_size_x = 1.0f, .bin_size_y = 1.5f};
   const std::size_t size = static_cast<std::size_t>(grid.nx) * grid.ny;
-  std::mt19937 rng(1);
+  std::mt19937 rng(1);  // NOLINT(bugprone-random-generator-seed)
   std::uniform_real_distribution<float> dist(0.0f, 1.0f);
   std::vector<float> rho1(size);
   std::vector<float> rho2(size);

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <cstddef>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "grt/GlobalRouter.h"
@@ -126,7 +128,7 @@ class RoutingCongestionTest : public tst::IntegratedFixture
     const std::vector<RoutingCongestion::GCell> gcells
         = congestion_->gcellsByCongestion(region, region.center());
     logger_.report("{}: {} gcells, source {}", label, gcells.size(), source());
-    for (int i = 0; i < count && i < static_cast<int>(gcells.size()); i++) {
+    for (int i = 0; i < count && std::cmp_less(i, gcells.size()); i++) {
       const RoutingCongestion::GCell& gcell = gcells[i];
       logger_.report("  ({:6d}, {:6d}) .. ({:6d}, {:6d})  congestion {:.3f}",
                      gcell.rect.xMin(),

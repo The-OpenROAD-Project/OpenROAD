@@ -14,6 +14,7 @@
 #include "tst/fixture.h"
 
 namespace odb {
+namespace {
 
 class TestSwapMasterFixture : public tst::Fixture
 {
@@ -370,4 +371,5 @@ TEST_F(TestSwapMasterFixture, ComplexSwap)
             nullptr);  // Was not connected internally
 }
 
+}  // namespace
 }  // namespace odb

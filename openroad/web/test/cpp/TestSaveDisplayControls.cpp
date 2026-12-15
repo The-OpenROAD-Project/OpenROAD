@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -223,7 +224,7 @@ namespace {
 class ControlsOnlyRenderer : public web::Renderer
 {
  public:
-  ControlsOnlyRenderer(const char* group) : group_(group) {}
+  explicit ControlsOnlyRenderer(const char* group) : group_(group) {}
   const char* getDisplayControlGroupName() override { return group_; }
 
   // Exposed so the tests can build the control set they need.
