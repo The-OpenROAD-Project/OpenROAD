@@ -99,9 +99,9 @@ static int findExitCoordinate(const std::vector<Rect>& outline,
 static int64_t overlapArea(const Rect& a, const Rect& b)
 {
   const int64_t dx
-      = std::min(a.xMax(), b.xMax()) - std::max(a.xMin(), b.xMin());
+      = int64_t{std::min(a.xMax(), b.xMax())} - std::max(a.xMin(), b.xMin());
   const int64_t dy
-      = std::min(a.yMax(), b.yMax()) - std::max(a.yMin(), b.yMin());
+      = int64_t{std::min(a.yMax(), b.yMax())} - std::max(a.yMin(), b.yMin());
   return (dx > 0 && dy > 0) ? dx * dy : 0;
 }
 
@@ -113,7 +113,9 @@ static Rect findBoundsAround(const std::vector<Rect>& outline, const Rect& box)
   // outline does not matter.
   const Rect nearest = std::ranges::min(outline, {}, [&](const Rect& rect) {
     return std::tuple(
-        manhattanDistance(rect, center), -overlapArea(rect, box), rect);
+        Point::manhattanDistance(rect.closestPtInside(center), center),
+        -overlapArea(rect, box),
+        rect);
   });
   const Point start = nearest.closestPtInside(center);
   return Rect(findExitCoordinate(outline, start, PinEdge::west),

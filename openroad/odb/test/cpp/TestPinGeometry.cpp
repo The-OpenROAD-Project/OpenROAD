@@ -258,6 +258,17 @@ TEST(PinGeometry, RectOrderDoesNotMatter)
   EXPECT_EQ(findPinEdge(reversed, {pin}), PinEdge::east);
 }
 
+TEST(PinGeometry, LargeCoordinatesDoNotOverflow)
+{
+  // An L whose upper bar is over 2^31 DBU (Manhattan) from the pin center.
+  const std::vector<Rect> outline
+      = {{0, 0, 1500000000, 900000000},
+         {1490000000, 900000000, 1500000000, 1000000000},
+         {1490000000, 1000000000, 1500000000, 1500000000}};
+  const Rect pin(1499000, 499000, 1501000, 501000);
+  EXPECT_EQ(findPinEdge(outline, {pin}), PinEdge::south);
+}
+
 TEST(PinGeometry, PinCenteredOutsideOutline)
 {
   const LShape l;
