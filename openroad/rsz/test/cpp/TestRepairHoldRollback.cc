@@ -30,21 +30,16 @@
 #include "est/EstimateParasitics.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
-#include "odb/dbSet.h"
 #include "odb/defin.h"
 #include "rsz/Resizer.hh"
-#include "sta/Clock.hh"
-#include "sta/Graph.hh"
 #include "sta/Liberty.hh"
-#include "sta/MinMax.hh"
-#include "sta/Mode.hh"
 #include "sta/NetworkClass.hh"
-#include "sta/Sdc.hh"
-#include "sta/Transition.hh"
+#include "sta/SdcClass.hh"
 #include "sta/Units.hh"
 #include "tst/IntegratedFixture.h"
 
 namespace rsz {
+namespace {
 
 class RepairHoldRollbackTest : public tst::IntegratedFixture
 {
@@ -120,6 +115,8 @@ class RepairHoldRollbackTest : public tst::IntegratedFixture
     return count;
   }
 };
+
+}  // namespace
 
 TEST_F(RepairHoldRollbackTest, HoldBufferCountSurvivesRollback)
 {

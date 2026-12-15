@@ -339,6 +339,7 @@ cc_test(
     srcs = ["cpp/TestOverflow.cpp"],
     deps = [
         "//openroad/grt",
+        "//openroad/grt:abstract-fastroute",
         "//openroad/grt:fastroute",
         "//openroad/odb/src/db",
         "//openroad/stt",
@@ -355,6 +356,7 @@ cc_test(
     srcs = ["cpp/TestGraph2D.cpp"],
     deps = [
         "//openroad/grt",
+        "//openroad/grt:abstract-fastroute",
         "//openroad/grt:fastroute",
         "//openroad/utl",
         "@googletest//:gtest",
@@ -366,6 +368,22 @@ cc_test(
     name = "TestCongestionNets",
     size = "small",
     srcs = ["cpp/TestCongestionNets.cpp"],
+    deps = [
+        "//openroad/grt",
+        "//openroad/grt:fastroute",
+        "//openroad/odb/src/db",
+        "//openroad/stt",
+        "//openroad/tst:db_fixture",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestGCellUsage",
+    size = "small",
+    srcs = ["cpp/TestGCellUsage.cpp"],
     deps = [
         "//openroad/grt",
         "//openroad/grt:fastroute",
@@ -409,6 +427,7 @@ cc_test(
     srcs = ["cpp/TestMaze3D.cpp"],
     deps = [
         "//openroad/grt",
+        "//openroad/grt:abstract-fastroute",
         "//openroad/grt:fastroute",
         "//openroad/grt:groute",
         "//openroad/odb/src/db",
@@ -427,6 +446,7 @@ cc_test(
     srcs = ["cpp/TestResistanceMode.cpp"],
     deps = [
         "//openroad/grt",
+        "//openroad/grt:abstract-fastroute",
         "//openroad/grt:fastroute",
         "//openroad/odb/src/db",
         "//openroad/stt",

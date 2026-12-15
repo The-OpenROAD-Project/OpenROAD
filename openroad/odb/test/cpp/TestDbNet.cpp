@@ -1,4 +1,3 @@
-#include <set>
 #include <stdexcept>
 #include <string>
 
@@ -9,6 +8,7 @@
 #include "tst/fixture.h"
 
 namespace odb {
+namespace {
 
 class TestDbNet : public tst::Fixture
 {
@@ -315,4 +315,5 @@ TEST_F(TestDbNet, FlatNetNameCollisionWithBareModBTermThrows)
                std::runtime_error);
 }
 
+}  // namespace
 }  // namespace odb
