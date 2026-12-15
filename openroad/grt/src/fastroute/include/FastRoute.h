@@ -249,6 +249,17 @@ struct Maze3DScratch
   void resetRegion(int x1, int x2, int y1, int y2);
 };
 
+// Reusable scratch buffers for FastRouteCore::findOpenPath, indexed by
+// (gcell, direction of arrival). An entry is valid only while its seen
+// value equals stamp, so a new search only increments stamp.
+struct OpenPathScratch
+{
+  std::vector<int32_t> cost;
+  std::vector<uint32_t> seen;
+  std::vector<uint8_t> from;
+  uint32_t stamp = 0;
+};
+
 struct CostParams
 {
   const float logistic_coef;
@@ -610,16 +621,27 @@ class FastRouteCore
                                    const CostParams& cost_params,
                                    float& slack_th);
   void convertToMazeroute();
+  // The pattern routes stay inside a tree edge's bounding box, so one between
+  // two points on either side of a region that every layer blocks (a cut-out
+  // of a polygon die, a fully blocked macro) crosses it; only the overflow
+  // iterations would take it around, and there may be none. Each tree edge
+  // that uses a 2D edge with no capacity takes the shortest path, then the
+  // fewest bends, through edges that have capacity, whatever their usage; one
+  // with no such path keeps its route. Returns whether any tree edge was
+  // rerouted.
   bool routeAroundBlockedEdges();
-  bool blockedPath(int x1,
-                   int y1,
-                   int x2,
-                   int y2,
-                   std::vector<GPoint3D>& path,
-                   std::vector<int32_t>& cost,
-                   std::vector<uint32_t>& seen,
-                   std::vector<uint8_t>& from,
-                   uint32_t stamp) const;
+  // The (net id, tree edge id) of each maze-routed tree edge that uses a 2D
+  // edge with no capacity.
+  std::vector<std::pair<int, int>> treeEdgesCrossingBlockedEdges() const;
+  // Labels each gcell, at y * x_grid_ + x, with its connected component
+  // through 2D edges that have capacity.
+  std::vector<int> labelOpenComponents() const;
+  // A* over (gcell, direction of arrival) from source to target, each step
+  // costing kStep and each bend 1, through 2D edges with capacity. Returns
+  // the gcells of the path, empty when there is none.
+  std::vector<GPoint3D> findOpenPath(const GPoint3D& source,
+                                     const GPoint3D& target,
+                                     OpenPathScratch& scratch) const;
   int getOverflow2D(int* maxOverflow);
   int getOverflow2Dmaze(int* maxOverflow, int* tUsage);
   int scanOverflow2D(int* maxOverflow);
