@@ -48,9 +48,10 @@ Snapper::Snapper(utl::Logger* logger, odb::dbInst* inst)
 
 void Snapper::snapMacro()
 {
-  // Fetch layer data beforehand so we only have to do it once.
+  // Fetch layer data and obstacles beforehand so we only have to do it once.
   vertical_layers_ = computeLayerDataList(odb::dbTechLayerDir::VERTICAL);
   horizontal_layers_ = computeLayerDataList(odb::dbTechLayerDir::HORIZONTAL);
+  obstacles_ = findObstacles();
 
   if (snap_to_site_grid_ && hasMultiHeightRows()) {
     logger_->warn(utl::MPL,
@@ -61,7 +62,6 @@ void Snapper::snapMacro()
     snapToTracks();
   } else if (snap_to_site_grid_) {
     site_grid_ = findSiteGrid();
-    obstacles_ = findObstacles();
     snapToSites();
   } else {
     snapToTracks();
@@ -92,34 +92,27 @@ void Snapper::snapToSites()
 void Snapper::snapToSites(const odb::dbTechLayerDir& target_direction)
 {
   const LayerDataList& layers_data_list = layerDataList(target_direction);
-
   const int total_pins = totalPins(layers_data_list);
   const int pitch = sitePitch(target_direction);
   const int origin = getOrigin(target_direction);
   const int start = nearestSitePosition(target_direction);
   const int window = computeSiteSearchWindow(target_direction);
+  const auto [min_origin, max_origin]
+      = computeLegalOriginRange(target_direction);
 
-  std::optional<int> best_position;
-  int best_aligned_pins = 0;
-  for (int attempt = 0; attempt < window; attempt++) {
-    const int position = start + alternatingOffset(attempt) * pitch;
-    setOrigin(position, target_direction);
-
-    if (!isLegalPosition()) {
-      continue;
-    }
-
-    // A macro without pins takes the first legal site.
-    const int aligned_pins
-        = totalAlignedPins(layers_data_list, target_direction);
-    if (aligned_pins > best_aligned_pins || aligned_pins == total_pins) {
-      best_aligned_pins = aligned_pins;
-      best_position = position;
-      if (best_aligned_pins == total_pins) {
-        break;
+  std::vector<int> candidates;
+  if (min_origin <= max_origin) {
+    candidates.reserve(std::min(window, (max_origin - min_origin) / pitch + 1));
+    for (int attempt = 0; attempt < window; attempt++) {
+      const int position = start + alternatingOffset(attempt) * pitch;
+      if (position >= min_origin && position <= max_origin) {
+        candidates.push_back(position);
       }
     }
   }
+
+  const auto [best_position, best_aligned_pins]
+      = findBestOrigin(candidates, layers_data_list, target_direction, true);
 
   if (best_position) {
     setOrigin(*best_position, target_direction);
@@ -140,7 +133,7 @@ void Snapper::snapToSites(const odb::dbTechLayerDir& target_direction)
   }
 }
 
-int Snapper::nearestSitePosition(const odb::dbTechLayerDir& direction)
+int Snapper::nearestSitePosition(const odb::dbTechLayerDir& direction) const
 {
   const int grid_origin = direction == odb::dbTechLayerDir::VERTICAL
                               ? site_grid_.origin.x()
@@ -210,10 +203,6 @@ void Snapper::snapToTracks(const odb::dbTechLayerDir& target_direction)
     starting_position_index -= 1;
   }
 
-  snapPinToPosition(lowest_grid_pin,
-                    lowest_grid_positions[starting_position_index],
-                    target_direction);
-
   attemptSnapToExtraPatterns(
       starting_position_index, layers_data_list, target_direction);
 }
@@ -221,9 +210,22 @@ void Snapper::snapToTracks(const odb::dbTechLayerDir& target_direction)
 void Snapper::snapToManufacturingGrid(const odb::dbTechLayerDir& direction)
 {
   const int origin = getOrigin(direction);
+  const int manufacturing_grid
+      = inst_->getDb()->getTech()->getManufacturingGrid();
   const int snapped_origin = nearestManufacturingGridPosition(origin);
+  const auto [min_origin, max_origin] = computeLegalOriginRange(direction);
 
-  setOrigin(snapped_origin, direction);
+  if (snapped_origin >= min_origin && snapped_origin <= max_origin) {
+    setOrigin(snapped_origin, direction);
+    return;
+  }
+
+  const int neighbor = snapped_origin >= origin
+                           ? snapped_origin - manufacturing_grid
+                           : snapped_origin + manufacturing_grid;
+  if (neighbor >= min_origin && neighbor <= max_origin) {
+    setOrigin(neighbor, direction);
+  }
 }
 
 int Snapper::nearestManufacturingGridPosition(const int position) const
@@ -294,20 +296,77 @@ std::vector<odb::Rect> Snapper::findObstacles() const
   return obstacles;
 }
 
-bool Snapper::isLegalPosition() const
+std::pair<int, int> Snapper::computeLegalOriginRange(
+    const odb::dbTechLayerDir& direction) const
 {
+  const bool vertical = direction == odb::dbTechLayerDir::VERTICAL;
+  const odb::Rect core = inst_->getBlock()->getCoreArea();
   const odb::Rect bbox = inst_->getBBox()->getBox();
-  if (!inst_->getBlock()->getCoreArea().contains(bbox)) {
-    return false;
-  }
+
+  const int macro_min = vertical ? bbox.xMin() : bbox.yMin();
+  const int macro_max = vertical ? bbox.xMax() : bbox.yMax();
+  const int macro_size = macro_max - macro_min;
+  const int perp_min = vertical ? bbox.yMin() : bbox.xMin();
+  const int perp_max = vertical ? bbox.yMax() : bbox.xMax();
+
+  int min_ll = vertical ? core.xMin() : core.yMin();
+  int max_ll = (vertical ? core.xMax() : core.yMax()) - macro_size;
 
   for (const odb::Rect& obstacle : obstacles_) {
-    if (bbox.overlaps(obstacle)) {
-      return false;
+    const int obs_perp_min = vertical ? obstacle.yMin() : obstacle.xMin();
+    const int obs_perp_max = vertical ? obstacle.yMax() : obstacle.xMax();
+    if (obs_perp_max <= perp_min || obs_perp_min >= perp_max) {
+      continue;
+    }
+
+    const int obs_min = vertical ? obstacle.xMin() : obstacle.yMin();
+    const int obs_max = vertical ? obstacle.xMax() : obstacle.yMax();
+
+    // Clamp whichever side avoids the obstacle (or needs the smaller push if
+    // already overlapping).
+    if (obs_max - macro_min <= macro_max - obs_min) {
+      min_ll = std::max(min_ll, obs_max);
+    } else {
+      max_ll = std::min(max_ll, obs_min - macro_size);
     }
   }
 
-  return true;
+  // Shift bbox lower-left bounds to origin coordinates for the macro's
+  // orientation (MY, MX, R180 place the origin on the far edge).
+  const int origin_offset = getOrigin(direction) - macro_min;
+  return {min_ll + origin_offset, max_ll + origin_offset};
+}
+
+std::pair<std::optional<int>, int> Snapper::findBestOrigin(
+    const std::vector<int>& candidates,
+    const LayerDataList& layers_data_list,
+    const odb::dbTechLayerDir& direction,
+    const bool require_pin_alignment)
+{
+  const int total_pins = totalPins(layers_data_list);
+  std::optional<int> best_origin;
+  int best_aligned_pins = 0;
+
+  for (const int position : candidates) {
+    setOrigin(position, direction);
+
+    // When pin alignment is required, a pinless macro still takes the first
+    // legal position (aligned_pins == total_pins == 0).
+    const int aligned_pins = totalAlignedPins(layers_data_list, direction);
+    const bool is_better
+        = aligned_pins > best_aligned_pins
+          || (!require_pin_alignment && !best_origin)
+          || (require_pin_alignment && aligned_pins == total_pins);
+    if (is_better) {
+      best_aligned_pins = aligned_pins;
+      best_origin = position;
+      if (best_aligned_pins == total_pins) {
+        break;
+      }
+    }
+  }
+
+  return {best_origin, best_aligned_pins};
 }
 
 const Snapper::LayerDataList& Snapper::layerDataList(
@@ -317,7 +376,7 @@ const Snapper::LayerDataList& Snapper::layerDataList(
                                                     : horizontal_layers_;
 }
 
-int Snapper::getOrigin(const odb::dbTechLayerDir& direction)
+int Snapper::getOrigin(const odb::dbTechLayerDir& direction) const
 {
   return direction == odb::dbTechLayerDir::VERTICAL ? inst_->getOrigin().x()
                                                     : inst_->getOrigin().y();
@@ -401,7 +460,7 @@ odb::dbTechLayer* Snapper::getPinLayer(odb::dbMPin* pin)
 }
 
 int Snapper::getPinOffset(odb::dbITerm* pin,
-                          const odb::dbTechLayerDir& direction)
+                          const odb::dbTechLayerDir& direction) const
 {
   int pin_width = 0;
   if (direction == odb::dbTechLayerDir::VERTICAL) {
@@ -436,15 +495,6 @@ int Snapper::getPinOffset(odb::dbITerm* pin,
   return pin_offset;
 }
 
-void Snapper::snapPinToPosition(odb::dbITerm* pin,
-                                int position,
-                                const odb::dbTechLayerDir& direction)
-{
-  setOrigin(
-      nearestManufacturingGridPosition(position - getPinOffset(pin, direction)),
-      direction);
-}
-
 Snapper::GridPattern Snapper::getTrackGridPattern(
     odb::dbTrackGrid* track_grid,
     const int pattern_idx,
@@ -466,35 +516,42 @@ void Snapper::attemptSnapToExtraPatterns(
     const LayerDataList& layers_data_list,
     const odb::dbTechLayerDir& target_direction)
 {
+  const int origin = getOrigin(target_direction);
   const int total_pins = totalPins(layers_data_list);
-
-  odb::dbITerm* snap_pin = layers_data_list[0].pins[0];
+  const int pin_offset
+      = getPinOffset(layers_data_list[0].pins[0], target_direction);
   const std::vector<int>& positions = layers_data_list[0].available_positions;
+  const auto [min_origin, max_origin]
+      = computeLegalOriginRange(target_direction);
 
-  int best_index = start_index;
-  int best_snapped_pins = 0;
-
-  for (int i = 0; i <= kTrackSearchAttemptsLimit; i++) {
-    const int current_index = start_index + alternatingOffset(i);
-    if (current_index < 0 || current_index >= positions.size()) {
-      continue;
-    }
-    snapPinToPosition(snap_pin, positions[current_index], target_direction);
-
-    const int snapped_pins
-        = totalAlignedPins(layers_data_list, target_direction);
-    if (snapped_pins > best_snapped_pins) {
-      best_snapped_pins = snapped_pins;
-      best_index = current_index;
-      if (best_snapped_pins == total_pins) {
-        break;
+  std::vector<int> candidates;
+  if (min_origin <= max_origin) {
+    candidates.reserve(kTrackSearchAttemptsLimit + 1);
+    for (int i = 0; i <= kTrackSearchAttemptsLimit; i++) {
+      const int index = start_index + alternatingOffset(i);
+      if (index < 0 || index >= static_cast<int>(positions.size())) {
+        continue;
+      }
+      const int candidate_origin
+          = nearestManufacturingGridPosition(positions[index] - pin_offset);
+      if (candidate_origin >= min_origin && candidate_origin <= max_origin) {
+        candidates.push_back(candidate_origin);
       }
     }
   }
 
-  snapPinToPosition(snap_pin, positions[best_index], target_direction);
+  auto [best_origin, best_aligned_pins]
+      = findBestOrigin(candidates, layers_data_list, target_direction, false);
+
+  if (best_origin) {
+    setOrigin(*best_origin, target_direction);
+  } else {
+    setOrigin(origin, target_direction);
+    snapToManufacturingGrid(target_direction);
+    best_aligned_pins = totalAlignedPins(layers_data_list, target_direction);
+  }
   reportUnalignedPins(
-      layers_data_list, target_direction, best_snapped_pins, total_pins);
+      layers_data_list, target_direction, best_aligned_pins, total_pins);
 }
 
 int Snapper::totalPins(const LayerDataList& layers_data_list)

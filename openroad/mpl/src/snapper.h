@@ -4,6 +4,8 @@
 #pragma once
 
 #include <map>
+#include <optional>
+#include <utility>
 #include <vector>
 
 #include "odb/PtrSetMap.h"
@@ -65,7 +67,7 @@ class Snapper
 
   void snapToSites();
   void snapToSites(const odb::dbTechLayerDir& target_direction);
-  int nearestSitePosition(const odb::dbTechLayerDir& direction);
+  int nearestSitePosition(const odb::dbTechLayerDir& direction) const;
   int computeSiteSearchWindow(const odb::dbTechLayerDir& direction) const;
 
   void snapToTracks();
@@ -76,10 +78,16 @@ class Snapper
   SiteGrid findSiteGrid();
   int sitePitch(const odb::dbTechLayerDir& direction) const;
   std::vector<odb::Rect> findObstacles() const;
-  bool isLegalPosition() const;
+  std::pair<int, int> computeLegalOriginRange(
+      const odb::dbTechLayerDir& direction) const;
+  std::pair<std::optional<int>, int> findBestOrigin(
+      const std::vector<int>& candidates,
+      const LayerDataList& layers_data_list,
+      const odb::dbTechLayerDir& direction,
+      bool require_pin_alignment);
   const LayerDataList& layerDataList(
       const odb::dbTechLayerDir& direction) const;
-  int getOrigin(const odb::dbTechLayerDir& direction);
+  int getOrigin(const odb::dbTechLayerDir& direction) const;
   void setOrigin(int origin, const odb::dbTechLayerDir& direction);
   static int totalPins(const LayerDataList& layers_data_list);
   int totalAlignedPins(const LayerDataList& layers_data_list,
@@ -97,10 +105,8 @@ class Snapper
       odb::dbTrackGrid* track_grid,
       int pattern_idx,
       const odb::dbTechLayerDir& target_direction);
-  int getPinOffset(odb::dbITerm* pin, const odb::dbTechLayerDir& direction);
-  void snapPinToPosition(odb::dbITerm* pin,
-                         int position,
-                         const odb::dbTechLayerDir& direction);
+  int getPinOffset(odb::dbITerm* pin,
+                   const odb::dbTechLayerDir& direction) const;
   void attemptSnapToExtraPatterns(int start_index,
                                   const LayerDataList& layers_data_list,
                                   const odb::dbTechLayerDir& target_direction);
