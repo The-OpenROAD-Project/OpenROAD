@@ -8,6 +8,7 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "ppl/IOPlacer.h"
+#include "ppl/Parameters.h"
 #include "tst/db_fixture.h"
 
 namespace ppl {
@@ -195,6 +196,116 @@ TEST_F(PlacePinTest, EnforcesMinWidthExceedingWidth)
   io_placer.runHungarianMatching(/*minimize_displacement=*/false);
   EXPECT_EQ(p1->getBBox().minDXDY(), 160);
   EXPECT_EQ(p2->getBBox().minDXDY(), 160);
+}
+
+TEST_F(PlacePinTest, SizesPinForLef58AreaWithoutStandardArea)
+{
+  layer_->setArea(0);
+  odb::dbTechLayerAreaRule* area_rule
+      = odb::dbTechLayerAreaRule::create(layer_);
+  area_rule->setArea(60000);
+  track_grid_->addGridPatternX(200, 99, 200);
+
+  odb::dbBTerm* pin = placePin("p_lef58", 2000);
+  const odb::Rect box = pin->getBBox();
+  EXPECT_EQ(box.dx(), 100);
+  EXPECT_EQ(box.dy(), 600);
+  EXPECT_GE(box.area(), 60000);
+}
+
+TEST_F(PlacePinTest, HonorsLef58AreaExemptionsAndRejectsShortUserLength)
+{
+  // Base AREA = 50000 gives length 500 at width 100, which satisfies
+  // EXCEPTEDGELENGTH 300 without bloating to ceil(150000 / 100) = 1500.
+  odb::dbTechLayerAreaRule* v_rule = odb::dbTechLayerAreaRule::create(layer_);
+  v_rule->setArea(150000);
+  v_rule->setExceptEdgeLength(300);
+  v_rule->setExceptMinSize({120, 350});
+  track_grid_->addGridPatternX(200, 99, 200);
+
+  odb::dbTech* tech = layer_->getTech();
+  odb::dbTechLayer* m2
+      = odb::dbTechLayer::create(tech, "M2", odb::dbTechLayerType::ROUTING);
+  m2->setDirection(odb::dbTechLayerDir::HORIZONTAL);
+  m2->setWidth(100);
+  m2->setMinWidth(100);
+  m2->setSpacing(100);
+  m2->setPitch(200);
+  m2->setArea(50000);
+  odb::dbTechLayerAreaRule* h_rule = odb::dbTechLayerAreaRule::create(m2);
+  h_rule->setArea(150000);
+  h_rule->setExceptEdgeLength(300);
+  h_rule->setExceptMinSize({120, 350});
+  odb::dbTrackGrid* m2_grid = odb::dbTrackGrid::create(block_, m2);
+  m2_grid->addGridPatternY(200, 99, 200);
+
+  IOPlacer io_placer(db_.get(), &logger_);
+  odb::dbBTerm* p1 = makeBTerm(block_, "p1");
+  odb::dbBTerm* p2 = makeBTerm(block_, "p2");
+  io_placer.addVerLayer(layer_);
+  io_placer.addHorLayer(m2);
+  io_placer.runHungarianMatching(/*minimize_displacement=*/false);
+  EXPECT_EQ(p1->getBBox().minDXDY(), 100);
+  EXPECT_EQ(p1->getBBox().maxDXDY(), 500);
+  EXPECT_EQ(p2->getBBox().minDXDY(), 100);
+  EXPECT_EQ(p2->getBBox().maxDXDY(), 500);
+
+  // User length 200 < EXCEPTEDGELENGTH 300 and area 20000 < 150000 -> PPL-0079.
+  IOPlacer short_placer(db_.get(), &logger_);
+  makeBTerm(block_, "p_short");
+  short_placer.addVerLayer(layer_);
+  short_placer.addHorLayer(m2);
+  short_placer.getParameters()->setHorizontalLength(200);
+  short_placer.getParameters()->setVerticalLength(200);
+  EXPECT_THROW(
+      short_placer.runHungarianMatching(/*minimize_displacement=*/false),
+      std::exception);
+}
+
+TEST_F(PlacePinTest, ReevaluatesLef58AreaAfterExitingBoundedEdgeWindow)
+{
+  // Base AREA = 50000 gives length 500 at width 100, which exits the bounded
+  // EXCEPTEDGELENGTH [300, 400] window and re-activates AREA 150000 -> 1500.
+  odb::dbTechLayerAreaRule* bounded_rule
+      = odb::dbTechLayerAreaRule::create(layer_);
+  bounded_rule->setArea(150000);
+  bounded_rule->setExceptEdgeLengths({300, 400});
+  track_grid_->addGridPatternX(200, 99, 200);
+
+  odb::dbBTerm* pin = placePin("p_bounded", 2000);
+  EXPECT_EQ(pin->getBBox().dx(), 100);
+  EXPECT_EQ(pin->getBBox().dy(), 1500);
+
+  // Even manufacturing-grid rounding (step 10 for mfg_grid 5) pushes 302 to
+  // 310, exiting [302, 305] and re-activating AREA 150000 -> 1500.
+  odb::dbTech* tech = layer_->getTech();
+  tech->setManufacturingGrid(5);
+  odb::dbTechLayer* m2
+      = odb::dbTechLayer::create(tech, "M2", odb::dbTechLayerType::ROUTING);
+  m2->setDirection(odb::dbTechLayerDir::HORIZONTAL);
+  m2->setWidth(100);
+  m2->setMinWidth(100);
+  m2->setSpacing(100);
+  m2->setPitch(200);
+  m2->setArea(0);
+  odb::dbTechLayerAreaRule* grid_rule = odb::dbTechLayerAreaRule::create(m2);
+  grid_rule->setArea(150000);
+  grid_rule->setExceptEdgeLengths({302, 305});
+  odb::dbTrackGrid* m2_grid = odb::dbTrackGrid::create(block_, m2);
+  m2_grid->addGridPatternY(200, 99, 200);
+
+  odb::dbBTerm* grid_pin = makeBTerm(block_, "p_grid_bounded");
+  IOPlacer io_placer(db_.get(), &logger_);
+  io_placer.placePin(grid_pin,
+                     m2,
+                     0,
+                     2000,
+                     /*width=*/0,
+                     /*height=*/0,
+                     /*force_to_die_bound=*/true,
+                     /*placed_status=*/true);
+  EXPECT_EQ(grid_pin->getBBox().dy(), 100);
+  EXPECT_EQ(grid_pin->getBBox().dx(), 1500);
 }
 
 }  // namespace

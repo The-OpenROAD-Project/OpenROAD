@@ -49,6 +49,136 @@ int effectiveLayerMinWidth(odb::dbTechLayer* layer)
   return std::max<int>(layer->getWidth(), layer->getMinWidth());
 }
 
+int ceilDivArea(const int64_t area, const int width)
+{
+  if (area <= 0 || width <= 0) {
+    return 0;
+  }
+  return static_cast<int>((area + width - 1) / width);
+}
+
+int roundUpToStep(const int dim, const int step)
+{
+  if (step <= 1 || dim <= 0) {
+    return dim;
+  }
+  const int rem = dim % step;
+  return rem == 0 ? dim : dim + (step - rem);
+}
+
+// Returns true if the LEF58_AREA rule applies to a width x length rectangle.
+bool areaRuleAppliesToRect(odb::dbTechLayerAreaRule* rule,
+                           const int width,
+                           const int length)
+{
+  // Skip rules inapplicable to rectangular IO pins (EXCEPTRECTANGLE, LAYER).
+  if (rule == nullptr || rule->getArea() <= 0 || rule->isExceptRectangle()
+      || rule->getTrimLayer() != nullptr) {
+    return false;
+  }
+  const int min_dim = std::min(width, length);
+  const int max_dim = std::max(width, length);
+  // RECTWIDTH: rule only applies to rectangles with min_dim <= rect_width.
+  if (rule->getRectWidth() > 0 && min_dim > rule->getRectWidth()) {
+    return false;
+  }
+  // EXCEPTMINWIDTH: exempt when min_dim reaches the threshold.
+  if (rule->getExceptMinWidth() > 0 && min_dim >= rule->getExceptMinWidth()) {
+    return false;
+  }
+  // EXCEPTEDGELENGTH L: exempt when the longer edge reaches L.
+  if (rule->getExceptEdgeLength() > 0
+      && max_dim >= rule->getExceptEdgeLength()) {
+    return false;
+  }
+  // EXCEPTEDGELENGTH min max: exempt when either edge falls in [min, max].
+  const auto [min_edge, max_edge] = rule->getExceptEdgeLengths();
+  if ((min_edge > 0 || max_edge > 0) && max_edge >= min_edge
+      && ((width >= min_edge && width <= max_edge)
+          || (length >= min_edge && length <= max_edge))) {
+    return false;
+  }
+  // EXCEPTMINSIZE a b: exempt if both dimensions reach {min(a,b), max(a,b)}.
+  const auto [sz_a, sz_b] = rule->getExceptMinSize();
+  return sz_a <= 0 || sz_b <= 0 || min_dim < std::min(sz_a, sz_b)
+         || max_dim < std::max(sz_a, sz_b);
+}
+
+// Returns the strictest minimum area across classic AREA and LEF58_AREA rules.
+int64_t effectiveRequiredArea(odb::dbTechLayer* layer,
+                              const int width,
+                              const int length)
+{
+  if (layer == nullptr) {
+    return 0;
+  }
+  int64_t req_area = layer->getArea();
+  for (odb::dbTechLayerAreaRule* rule : layer->getTechLayerAreaRules()) {
+    if (areaRuleAppliesToRect(rule, width, length)) {
+      req_area = std::max(req_area, rule->getArea());
+    }
+  }
+  return req_area;
+}
+
+// Returns the shortest legal length (>= width) satisfying one LEF58_AREA rule.
+int minLengthForAreaRule(odb::dbTechLayerAreaRule* rule, const int width)
+{
+  if (width <= 0 || !areaRuleAppliesToRect(rule, width, width)) {
+    return width;
+  }
+
+  // Start from the full AREA length, then cap by any shorter length exemption.
+  int req_len = std::max(width, ceilDivArea(rule->getArea(), width));
+  // EXCEPTEDGELENGTH L: exempt once length reaches L.
+  if (rule->getExceptEdgeLength() > 0) {
+    req_len = std::min(req_len, std::max(width, rule->getExceptEdgeLength()));
+  }
+  // EXCEPTEDGELENGTH min max: exempt once length enters [min, max].
+  const auto [min_edge, max_edge] = rule->getExceptEdgeLengths();
+  if (max_edge >= min_edge && width < min_edge) {
+    req_len = std::min(req_len, min_edge);
+  }
+  // EXCEPTMINSIZE a b: exempt once width >= min(a, b) and length >= max(a, b).
+  const auto [sz_a, sz_b] = rule->getExceptMinSize();
+  if (sz_a > 0 && sz_b > 0 && width >= std::min(sz_a, sz_b)) {
+    req_len = std::min(req_len, std::max({width, sz_a, sz_b}));
+  }
+  return req_len;
+}
+
+// Returns the shortest grid-aligned legal pin length (>= width) across AREA
+// and LEF58_AREA.
+int computeRequiredPinLength(odb::dbTechLayer* layer,
+                             const int width,
+                             const int grid_step = 1)
+{
+  if (layer == nullptr || width <= 0) {
+    return 0;
+  }
+  int length = roundUpToStep(
+      std::max(width, ceilDivArea(layer->getArea(), width)), grid_step);
+  const auto area_rules = layer->getTechLayerAreaRules();
+  if (area_rules.empty()) {
+    return length;
+  }
+  for (odb::dbTechLayerAreaRule* rule : area_rules) {
+    length = std::max(length, minLengthForAreaRule(rule, width));
+  }
+  length = roundUpToStep(length, grid_step);
+  // Re-verify in case another rule or grid rounding pushed length past a
+  // bounded EXCEPTEDGELENGTH [min, max] window.
+  while (true) {
+    const int next_len = roundUpToStep(
+        ceilDivArea(effectiveRequiredArea(layer, width, length), width),
+        grid_step);
+    if (next_len <= length) {
+      return length;
+    }
+    length = next_len;
+  }
+}
+
 }  // namespace
 
 IOPlacer::IOPlacer(odb::dbDatabase* db, utl::Logger* logger)
@@ -726,8 +856,6 @@ PinSize IOPlacer::computePinSize(const int layer)
       = tech_layer->getDirection() == odb::dbTechLayerDir::VERTICAL;
   const std::map<int, int>& min_widths
       = vertical_pin ? core_->getMinWidthX() : core_->getMinWidthY();
-  const std::map<int, int>& min_areas
-      = vertical_pin ? core_->getMinAreaX() : core_->getMinAreaY();
   const float thickness_multiplier
       = vertical_pin ? parms_->getVerticalThicknessMultiplier()
                      : parms_->getHorizontalThicknessMultiplier();
@@ -735,12 +863,9 @@ PinSize IOPlacer::computePinSize(const int layer)
   const int min_width = min_widths.find(layer) != min_widths.end()
                             ? min_widths.at(layer)
                             : effectiveLayerMinWidth(tech_layer);
-  const int min_area = min_areas.find(layer) != min_areas.end()
-                           ? min_areas.at(layer)
-                           : tech_layer->getArea();
   const int half_width = int(ceil(min_width / 2.0)) * thickness_multiplier;
-  int height
-      = int(std::max(2.0 * half_width, ceil(min_area / (2.0 * half_width))));
+  int height = computeRequiredPinLength(
+      tech_layer, 2 * half_width, getTech()->getManufacturingGrid());
   const int user_length = vertical_pin ? parms_->getVerticalLength()
                                        : parms_->getHorizontalLength();
   if (user_length != -1) {
@@ -2176,8 +2301,6 @@ void IOPlacer::updatePinArea(IOPin& pin)
 
   if (top_grid_ == nullptr
       || pin.getLayer() != top_grid_->layer->getRoutingLevel()) {
-    int required_min_area = 0;
-
     if (hor_layers_.find(pin.getLayer()) == hor_layers_.end()
         && ver_layers_.find(pin.getLayer()) == ver_layers_.end()) {
       logger_->error(PPL,
@@ -2192,7 +2315,6 @@ void IOPlacer::updatePinArea(IOPin& pin)
       const PinSize pin_size = computePinSize(pin.getLayer());
       const int half_width = pin_size.half_width;
       const int height = pin_size.height;
-      required_min_area = core_->getMinAreaX().at(pin.getLayer());
 
       int ext = 0;
       if (parms_->getVerticalLengthExtend() != -1) {
@@ -2213,7 +2335,6 @@ void IOPlacer::updatePinArea(IOPin& pin)
       const PinSize pin_size = computePinSize(pin.getLayer());
       const int half_width = pin_size.half_width;
       const int height = pin_size.height;
-      required_min_area = core_->getMinAreaY().at(pin.getLayer());
 
       int ext = 0;
       if (parms_->getHorizontalLengthExtend() != -1) {
@@ -2229,14 +2350,24 @@ void IOPlacer::updatePinArea(IOPin& pin)
       }
     }
 
-    if (pin.getArea() < required_min_area) {
+    odb::dbTechLayer* tech_layer = getTech()->findRoutingLayer(pin.getLayer());
+    const int pin_dx
+        = std::abs(pin.getUpperBound().x() - pin.getLowerBound().x());
+    const int pin_dy
+        = std::abs(pin.getUpperBound().y() - pin.getLowerBound().y());
+    const int pin_width = std::min(pin_dx, pin_dy);
+    const int pin_length = std::max(pin_dx, pin_dy);
+    const int64_t effective_min_area
+        = effectiveRequiredArea(tech_layer, pin_width, pin_length);
+
+    if (pin.getArea() < effective_min_area) {
       logger_->error(PPL,
                      79,
                      "Pin {} area {:2.4f}um^2 is lesser than the minimum "
                      "required area {:2.4f}um^2.",
                      pin.getName(),
                      getBlock()->dbuAreaToMicrons(pin.getArea()),
-                     getBlock()->dbuAreaToMicrons(required_min_area));
+                     getBlock()->dbuAreaToMicrons(effective_min_area));
     }
   } else {
     const int pin_width = top_grid_->pin_width;
@@ -3181,15 +3312,15 @@ void IOPlacer::placePin(odb::dbBTerm* bterm,
 {
   const int layer_min_width = effectiveLayerMinWidth(layer);
   if (width == 0 && height == 0) {
-    const double min_area = layer->getArea();
+    const int mfg_grid = getTech()->getManufacturingGrid();
+    const int even_step = (mfg_grid % 2 != 0) ? 2 * mfg_grid : mfg_grid;
+    const int pin_min_width = roundUpToEvenMfgGrid(layer_min_width);
     if (layer->getDirection() == odb::dbTechLayerDir::VERTICAL) {
-      width = layer_min_width;
-      height
-          = int(std::max(static_cast<double>(width), ceil(min_area / width)));
+      width = pin_min_width;
+      height = computeRequiredPinLength(layer, width, even_step);
     } else {
-      height = layer_min_width;
-      width
-          = int(std::max(static_cast<double>(height), ceil(min_area / height)));
+      height = pin_min_width;
+      width = computeRequiredPinLength(layer, height, even_step);
     }
   }
   width = roundUpToEvenMfgGrid(width);
