@@ -165,7 +165,8 @@ bool isSupportedCellRole(const sta::TimingRole* role)
          || role == sta::TimingRole::tristateEnable()
          || role == sta::TimingRole::tristateDisable()
          || role == sta::TimingRole::regClkToQ()
-         || role == sta::TimingRole::regSetClr();
+         || role == sta::TimingRole::regSetClr()
+         || role == sta::TimingRole::latchEnToQ();
 }
 
 const sta::TimingArc* findCandidateTimingArc(const sta::LibertyCell* cand_cell,
@@ -1015,6 +1016,7 @@ PrimalDualBuildResult buildPrimalDualGraph(Resizer& resizer,
                                            const sta::Scene* scene)
 {
   PrimalDualBuildResult result;
+  resizer.initBlock();
   sta::dbSta* sta = resizer.sta();
   sta::dbNetwork* db_network = resizer.dbNetwork();
   sta->updateTiming(false);
