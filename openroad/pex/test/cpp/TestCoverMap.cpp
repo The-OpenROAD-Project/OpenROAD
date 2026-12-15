@@ -31,10 +31,12 @@ Model sampleModel()
   Model model;
   for (const char* below : {"", "met1"}) {
     for (const char* above : {"", "met3", "met5"}) {
-      model.addLateral({"met2", below, above}, LateralTable({0.14}, {0.14}));
+      model.addLateral({.layer = "met2", .below = below, .above = above},
+                       LateralTable({0.14}, {0.14}));
     }
   }
-  model.addCrossing({"met2", "met3", ""}, CrossingTable({1}, {{0.5, 0.5}}));
+  model.addCrossing({.layer = "met2", .cover = "met3", .opposite = ""},
+                    CrossingTable({1}, {{.total = 0.5, .cross = 0.5}}));
   return model;
 }
 
@@ -110,7 +112,7 @@ TEST(CoverMap, CrossingTableOfTheNearestTabulatedCover)
 TEST(CoverMap, TouchingCoverStaysFinite)
 {
   fsv::Stack stack;
-  stack.addDielectric({"d", 0, 10, 4});
+  stack.addDielectric({.name = "d", .bottom = 0, .top = 10, .eps = 4});
   for (const auto& [name, bottom] :
        {std::pair{"m1", 1.0}, {"m2", 1.2}, {"m3", 1.5}, {"m4", 2.5}}) {
     fsv::Stack::Conductor conductor;
@@ -121,7 +123,8 @@ TEST(CoverMap, TouchingCoverStaysFinite)
   }
   Model model;
   for (const char* above : {"", "m2", "m4"}) {
-    model.addLateral({"m1", "", above}, LateralTable({0.1}, {0.1}));
+    model.addLateral({.layer = "m1", .below = "", .above = above},
+                     LateralTable({0.1}, {0.1}));
   }
   const CoverMap map(stack, model, stack.layer("m1"));
   EXPECT_EQ(map.distance(stack.layer("m2")), 0);

@@ -2,6 +2,7 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <algorithm>
+#include <cstddef>
 #include <fstream>
 #include <numeric>
 #include <regex>

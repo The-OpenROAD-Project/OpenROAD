@@ -117,10 +117,12 @@ std::vector<int> besideByScan(const std::vector<IndexBox>& boxes,
         = std::min(query.rect.high(axis), candidate.high(axis));
     if (boxes[i].layer == layer && gap >= query.min_gap && gap <= query.reach
         && overlap_hi > overlap_lo && query.within.intersects(candidate)) {
-      found.push_back({.gap = gap,
-                       .id = i,
-                       .overlap_lo = overlap_lo,
-                       .overlap_hi = overlap_hi});
+      found.push_back({
+          .gap = gap,
+          .id = i,
+          .overlap_lo = overlap_lo,
+          .overlap_hi = overlap_hi,
+      });
     }
   }
   std::vector<int> out;

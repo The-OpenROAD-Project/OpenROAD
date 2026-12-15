@@ -6,6 +6,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Model.h"
@@ -94,7 +95,8 @@ TEST(ModelBuilder, TablesAreSymmetricAndThreadIndependent)
   EXPECT_EQ(calls, 24);
   ASSERT_EQ(one.laterals().size(), 2u);
   EXPECT_NE(one.lateral({"met2", "", ""}), nullptr);
-  const LateralTable* table = one.lateral({"met2", "met1", ""});
+  const LateralTable* table
+      = one.lateral({.layer = "met2", .below = "met1", .above = ""});
   ASSERT_NE(table, nullptr);
   ASSERT_EQ(table->widths().size(), 2u);
   EXPECT_DOUBLE_EQ(table->widths()[1], 0.42);
@@ -104,8 +106,11 @@ TEST(ModelBuilder, TablesAreSymmetricAndThreadIndependent)
     for (int left_index = 0; left_index < 3; left_index++) {
       for (int right_index = 0; right_index < 3; right_index++) {
         const LateralCap& cap = table->at(width_index, left_index, right_index);
+        // The mirror swaps the sides.
+        // NOLINTBEGIN(readability-suspicious-call-argument)
         const LateralCap& mirror
             = table->at(width_index, right_index, left_index);
+        // NOLINTEND(readability-suspicious-call-argument)
         // The plane below shields nearly all of the ground, so what is
         // left of it is within the noise.
         EXPECT_GT(cap.ground, -0.01 * cap.total());
@@ -134,7 +139,8 @@ TEST(ModelBuilder, TablesAreSymmetricAndThreadIndependent)
   };
   buildLateral(sky130(), sky130Layer("met2"), threaded, three);
   EXPECT_EQ(last, 24);
-  const LateralTable* again = three.lateral({"met2", "met1", ""});
+  const LateralTable* again
+      = three.lateral({.layer = "met2", .below = "met1", .above = ""});
   ASSERT_NE(again, nullptr);
   for (size_t i = 0; i < table->values().size(); i++) {
     EXPECT_EQ(table->values()[i].ground, again->values()[i].ground);
@@ -185,7 +191,8 @@ TEST(ModelBuilder, CrossingAndEndTables)
   options.crossing_spacing_factors = {1};
   buildCrossing(
       sky130(), sky130Layer("met2"), sky130Layer("met3"), options, model);
-  const CrossingTable* crossing_table = model.crossing({"met2", "met3", ""});
+  const CrossingTable* crossing_table
+      = model.crossing({.layer = "met2", .cover = "met3", .opposite = ""});
   ASSERT_NE(crossing_table, nullptr);
   ASSERT_EQ(crossing_table->spacings().size(), 1u);
   // A table built on another spacing grid is refused.
@@ -231,20 +238,22 @@ TEST(ModelBuilder, CrossingAndEndTables)
                  model,
                  sky130Layer("met1"),
                  Layer());
-  const CrossingTable* planed = model.crossing({"met2", "met3", "met1"});
+  const CrossingTable* planed
+      = model.crossing({.layer = "met2", .cover = "met3", .opposite = "met1"});
   ASSERT_NE(planed, nullptr);
   EXPECT_EQ(planed->gaps(), crossing_table->gaps());
   EXPECT_FALSE(planed->hasReach());
   // A table held without a reach gains one and keeps its shares.
   const double share = crossing_table->at(1, 0).total;
-  model.addCrossing({"met2", "met3", ""},
+  model.addCrossing({.layer = "met2", .cover = "met3", .opposite = ""},
                     CrossingTable(crossing_table->gaps(),
                                   crossing_table->values(),
                                   crossing_table->spacings()));
   ASSERT_FALSE(model.crossing({"met2", "met3", ""})->hasReach());
   buildCrossing(
       sky130(), sky130Layer("met2"), sky130Layer("met3"), options, model);
-  crossing_table = model.crossing({"met2", "met3", ""});
+  crossing_table
+      = model.crossing({.layer = "met2", .cover = "met3", .opposite = ""});
   EXPECT_TRUE(crossing_table->hasReach());
   EXPECT_EQ(crossing_table->at(1, 0).total, share);
   // A reach held on another grid is refused, and reach factors that do
@@ -272,7 +281,8 @@ TEST(ModelBuilder, CrossingAndEndTables)
   options.facing_factors = {1, 4};
   buildEnds(sky130(), sky130Layer("met2"), options, model);
   EXPECT_EQ(model.ends().size(), 2u);
-  const EndTable* end_table = model.end({"met2", "met1", ""});
+  const EndTable* end_table
+      = model.end({.layer = "met2", .below = "met1", .above = ""});
   ASSERT_NE(end_table, nullptr);
   ASSERT_EQ(end_table->values().size(), 1u * 2 * 3);
   EXPECT_DOUBLE_EQ(end_table->spacings()[0], 0.14);
@@ -323,10 +333,11 @@ TEST(ModelBuilder, CrossingAndEndTables)
     }
   }
   const EndValue kept = end_table->at(0, 0, 2);
-  model.addEnd({"met2", "met1", ""}, std::move(bare));
+  model.addEnd({.layer = "met2", .below = "met1", .above = ""},
+               std::move(bare));
   ASSERT_FALSE(model.end({"met2", "met1", ""})->hasSides());
   buildEnds(sky130(), sky130Layer("met2"), options, model);
-  end_table = model.end({"met2", "met1", ""});
+  end_table = model.end({.layer = "met2", .below = "met1", .above = ""});
   EXPECT_TRUE(end_table->hasSides());
   EXPECT_TRUE(end_table->hasCorners());
   EXPECT_EQ(end_table->at(0, 0, 2).total, kept.total);
@@ -362,8 +373,9 @@ TEST(ModelBuilder, GridsReachByHeight)
       EXPECT_LE(spacings[i] / spacings[i - 1], 1.6 + 1e-9);
     }
   };
-  check({"met2", "", ""}, 6 * met2.bottom);
-  check({"met2", "met1", ""}, 10 * (met2.bottom - met1.top));
+  check({.layer = "met2", .below = "", .above = ""}, 6 * met2.bottom);
+  check({.layer = "met2", .below = "met1", .above = ""},
+        10 * (met2.bottom - met1.top));
   // A step of 1 or less could not reach; refused.
   for (const double step : {1.0, 0.5}) {
     BuildOptions flat = options;
@@ -380,7 +392,8 @@ TEST(ModelBuilder, GridsReachByHeight)
   options.diagonal_reach = 4;
   buildDiagonal(
       sky130(), sky130Layer("met2"), sky130Layer("met1"), options, model);
-  const DiagonalTable* diagonal = model.diagonal({"met2", "met1", ""});
+  const DiagonalTable* diagonal
+      = model.diagonal({.layer = "met2", .other = "met1", .opposite = ""});
   ASSERT_NE(diagonal, nullptr);
   ASSERT_GT(diagonal->gaps().size(), 2u);
   EXPECT_NEAR(diagonal->gaps().back(), 4 * (met2.bottom - met1.top), 1e-9);
@@ -400,7 +413,8 @@ TEST(ModelBuilder, DiagonalTable)
   Model model;
   buildDiagonal(
       sky130(), sky130Layer("met2"), sky130Layer("met1"), options, model);
-  const DiagonalTable* table = model.diagonal({"met2", "met1", ""});
+  const DiagonalTable* table
+      = model.diagonal({.layer = "met2", .other = "met1", .opposite = ""});
   ASSERT_NE(table, nullptr);
   ASSERT_EQ(table->values().size(), 1u * 2 * 2 * 2);
   // Alone, a met1 wire beside the met2 wire couples more at the near gap
@@ -427,7 +441,8 @@ TEST(ModelBuilder, DiagonalTable)
                 options,
                 model,
                 sky130Layer("met3"));
-  const DiagonalTable* planed = model.diagonal({"met2", "met1", "met3"});
+  const DiagonalTable* planed
+      = model.diagonal({.layer = "met2", .other = "met1", .opposite = "met3"});
   ASSERT_NE(planed, nullptr);
   EXPECT_LT(planed->at(0, 0, 1, 1).coupling, 0.95 * near_open.coupling);
   EXPECT_GT(planed->at(0, 0, 1, 1).coupling, 0);
@@ -526,7 +541,7 @@ TEST(ModelBuilder, ResumesAndBuildsFarLayers)
   buildLateral(sky130(), sky130Layer("met2"), grid, fresh);
   buildEnds(sky130(), sky130Layer("met2"), grid, fresh);
   std::stringstream file;
-  writeModel(fresh, {}, file);
+  writeModel(fresh, ModelSource(), file);
   Model saved = readModel(file);
   solves = 0;
   EXPECT_NO_THROW(buildLateral(sky130(), sky130Layer("met2"), grid, saved));
@@ -547,7 +562,7 @@ TEST(ModelBuilder, ResumesAndBuildsFarLayers)
 // against 1.
 ProbeCurve curveOf(const std::vector<double>& values)
 {
-  return {values, std::vector<double>(values.size(), 1)};
+  return {.value = values, .scale = std::vector<double>(values.size(), 1)};
 }
 
 TEST(ModelBuilder, PickCoversKeepsOnlyWhatInterpolationNeeds)
@@ -676,7 +691,7 @@ TEST(ModelBuilder, ResumeWithProbedCoversRunsNothing)
   int solves = 0;
   options.progress = [&](int, int) { solves++; };
   std::stringstream file;
-  writeModel(model, {}, file);
+  writeModel(model, ModelSource(), file);
   Model saved = readModel(file);
   const std::optional<CoverPlan> held
       = heldCovers(sky130(), saved, sky130Layer("met4"));
@@ -737,9 +752,11 @@ TEST(ModelBuilder, RefusesBadLayersBeforeSolving)
                std::invalid_argument);
   EXPECT_TRUE(model.laterals().empty());
   // A reach that is not finite, or negative, is refused.
-  for (const double bad : {std::numeric_limits<double>::quiet_NaN(),
-                           std::numeric_limits<double>::infinity(),
-                           -1.0}) {
+  for (const double bad : {
+           std::numeric_limits<double>::quiet_NaN(),
+           std::numeric_limits<double>::infinity(),
+           -1.0,
+       }) {
     BuildOptions reach_options = smallBuild(2);
     reach_options.lateral_reach = bad;
     EXPECT_THROW(
@@ -833,9 +850,9 @@ TEST(ModelBuilder, RejectsUnknownLayer)
 TEST(ModelBuilder, SectionMatchesTheGolden)
 {
   fsv::Stack stack;
-  stack.addDielectric({"a", 0, 0.3, 3.9});
-  stack.addDielectric({"b", 0.3, 1.0, 4.2});
-  stack.addDielectric({"c", 1.0, 1.05, 7.5});
+  stack.addDielectric({.name = "a", .bottom = 0, .top = 0.3, .eps = 3.9});
+  stack.addDielectric({.name = "b", .bottom = 0.3, .top = 1.0, .eps = 4.2});
+  stack.addDielectric({.name = "c", .bottom = 1.0, .top = 1.05, .eps = 7.5});
   stack.addConductor(conductorAt("m", 0.5, 0.8));
   SectionBuilder builder(stack);
   const int left = builder.net("left");

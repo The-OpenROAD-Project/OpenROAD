@@ -2,6 +2,7 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -12,7 +13,11 @@
 namespace pex {
 namespace {
 
-const LateralKey kKey{"m2", "m1", ""};
+// The key every table of these tests is stored under.
+LateralKey tableKey()
+{
+  return {.layer = "m2", .below = "m1", .above = ""};
+}
 
 // A table whose ground is linear in the width and in the logarithms of the
 // spacings, and whose couplings are exponential in the logarithm of their
@@ -22,7 +27,7 @@ Model logLinearModel()
 {
   Model model;
   LateralTable& table = model.addLateral(
-      kKey, LateralTable({0.1, 0.2, 0.4, 0.8}, {0.1, 0.3, 0.9}));
+      tableKey(), LateralTable({0.1, 0.2, 0.4, 0.8}, {0.1, 0.3, 0.9}));
   const int open = static_cast<int>(table.spacings().size());
   for (int width_index = 0; width_index < 4; width_index++) {
     for (int left_index = 0; left_index <= open; left_index++) {
@@ -52,7 +57,8 @@ TEST(Model, TableIndexingAndValidation)
   LateralTable table({1, 2}, {1, 2, 3});
   EXPECT_EQ(table.spacingCount(), 4);
   EXPECT_EQ(table.values().size(), 2u * 4 * 4);
-  table.set(1, 3, 2, {0, 5, 6, 0, 0});
+  table.set(
+      1, 3, 2, {.ground = 0, .left = 5, .right = 6, .below = 0, .above = 0});
   EXPECT_EQ(table.values()[16 + 12 + 2].left, 5);
   EXPECT_EQ(table.at(1, 3, 2).left, 5);
   // The mirror point holds the same value with the sides swapped.
@@ -83,11 +89,11 @@ TEST(Model, TableIndexingAndValidation)
 TEST(Model, ExactAtGridPoints)
 {
   const Model model = logLinearModel();
-  const LateralTable& table = *model.lateral(kKey);
+  const LateralTable& table = *model.lateral(tableKey());
   for (int width_index = 0; width_index < 4; width_index++) {
     for (int left_index = 0; left_index < 3; left_index++) {
       for (int right_index = 0; right_index < 3; right_index++) {
-        const LateralCap actual = model.lateral(kKey,
+        const LateralCap actual = model.lateral(tableKey(),
                                                 table.widths()[width_index],
                                                 table.spacings()[left_index],
                                                 table.spacings()[right_index]);
@@ -110,7 +116,7 @@ TEST(Model, InterpolatesWidthLinearlyAndSpacingsInTheLogarithms)
   const double spacing_left = std::sqrt(0.1 * 0.3);
   const double spacing_right = std::sqrt(0.3 * 0.9);
   const LateralCap between_spacings
-      = model.lateral(kKey, width, spacing_left, spacing_right);
+      = model.lateral(tableKey(), width, spacing_left, spacing_right);
   EXPECT_NEAR(between_spacings.ground,
               1 + 0.5 * width
                   + 0.1 * (std::log(spacing_left) + std::log(spacing_right)),
@@ -122,7 +128,7 @@ TEST(Model, InterpolatesWidthLinearlyAndSpacingsInTheLogarithms)
   const double right_hi = std::exp(0.2 - 0.3 * std::log(0.9)) + 0.05 * width;
   EXPECT_NEAR(between_spacings.right, std::sqrt(right_lo * right_hi), 1e-12);
   // At grid spacings, the width interpolates linearly.
-  const LateralCap between_widths = model.lateral(kKey, 0.3, 0.3, 0.9);
+  const LateralCap between_widths = model.lateral(tableKey(), 0.3, 0.3, 0.9);
   EXPECT_NEAR(between_widths.ground,
               1 + 0.5 * 0.3 + 0.1 * (std::log(0.3) + std::log(0.9)),
               1e-12);
@@ -134,21 +140,22 @@ TEST(Model, InterpolatesWidthLinearlyAndSpacingsInTheLogarithms)
 TEST(Model, OpenSidesAndClampedWidth)
 {
   const Model model = logLinearModel();
-  const LateralTable& table = *model.lateral(kKey);
-  const LateralCap open = model.lateral(kKey, 0.2, -1, 5);
+  const LateralTable& table = *model.lateral(tableKey());
+  const LateralCap open = model.lateral(tableKey(), 0.2, -1, 5);
   const LateralCap& expected = table.at(1, 3, 3);
   EXPECT_DOUBLE_EQ(open.ground, expected.ground);
   EXPECT_EQ(open.left, 0);
   EXPECT_EQ(open.right, 0);
   // Beyond the last spacing is open; the last spacing itself is not.
-  EXPECT_EQ(model.lateral(kKey, 0.2, 0.9, 0.9).left, table.at(1, 2, 2).left);
-  EXPECT_EQ(model.lateral(kKey, 0.2, 0.91, 0.9).left, 0);
+  EXPECT_EQ(model.lateral(tableKey(), 0.2, 0.9, 0.9).left,
+            table.at(1, 2, 2).left);
+  EXPECT_EQ(model.lateral(tableKey(), 0.2, 0.91, 0.9).left, 0);
 
-  const LateralCap narrow = model.lateral(kKey, 0.01, 0.1, 0.1);
+  const LateralCap narrow = model.lateral(tableKey(), 0.01, 0.1, 0.1);
   EXPECT_DOUBLE_EQ(narrow.ground, table.at(0, 0, 0).ground);
   // Wider than the grid: the ground keeps growing with the width (here by
   // 0.5 per µm), the couplings stay at the widest wire's.
-  const LateralCap wide = model.lateral(kKey, 10, 0.1, 0.1);
+  const LateralCap wide = model.lateral(tableKey(), 10, 0.1, 0.1);
   EXPECT_NEAR(wide.ground, table.at(3, 0, 0).ground + 0.5 * (10 - 0.8), 1e-12);
   EXPECT_DOUBLE_EQ(wide.left, table.at(3, 0, 0).left);
 }
@@ -156,9 +163,13 @@ TEST(Model, OpenSidesAndClampedWidth)
 TEST(Model, CrossingShareOverGaps)
 {
   Model model;
-  model.addCrossing({"m2", "m3", ""},
-                    CrossingTable({1, 3}, {{0.8, 0.7}, {0.4, 0.3}}));
-  const CrossingKey key{"m2", "m3", ""};
+  model.addCrossing({.layer = "m2", .cover = "m3", .opposite = ""},
+                    CrossingTable({1, 3},
+                                  {
+                                      {.total = 0.8, .cross = 0.7},
+                                      {.total = 0.4, .cross = 0.3},
+                                  }));
+  const CrossingKey key{.layer = "m2", .cover = "m3", .opposite = ""};
   EXPECT_EQ(model.crossing(key, 0).total, 1);
   EXPECT_EQ(model.crossing(key, 0).cross, 1);
   EXPECT_DOUBLE_EQ(model.crossing(key, 1).total, 0.8);
@@ -200,12 +211,17 @@ TEST(Model, CrossingShareWithNeighbors)
 {
   EXPECT_THROW(CrossingTable({1}, {{0.5, 0.5}}, {0.1}), std::invalid_argument);
   Model model;
-  const CrossingKey key{"m2", "m3", ""};
+  const CrossingKey key{.layer = "m2", .cover = "m3", .opposite = ""};
   // At 0.1 the share over a gap of 1 is 0.4, at 0.4 0.6, with no neighbor
   // 0.8.
-  model.addCrossing(
-      key,
-      CrossingTable({1}, {{0.4, 0.3}, {0.6, 0.5}, {0.8, 0.7}}, {0.1, 0.4}));
+  model.addCrossing(key,
+                    CrossingTable({1},
+                                  {
+                                      {.total = 0.4, .cross = 0.3},
+                                      {.total = 0.6, .cross = 0.5},
+                                      {.total = 0.8, .cross = 0.7},
+                                  },
+                                  {0.1, 0.4}));
   EXPECT_DOUBLE_EQ(model.crossing(key, 1).total, 0.8);
   EXPECT_DOUBLE_EQ(model.crossing(key, 1, 0.1, 0.1).total, 0.4);
   EXPECT_DOUBLE_EQ(model.crossing(key, 1, 0.1, -1).total, 0.6);
@@ -244,14 +260,19 @@ TEST(Model, CrossingShareWithNeighbors)
 TEST(Model, CrossingShareNeverNegative)
 {
   Model model;
-  model.addCrossing({"m2", "m3", ""},
-                    CrossingTable({1, 2}, {{0.8, 0.7}, {0.3, 0.3}}));
-  const CrossingKey key{"m2", "m3", ""};
+  model.addCrossing({.layer = "m2", .cover = "m3", .opposite = ""},
+                    CrossingTable({1, 2},
+                                  {
+                                      {.total = 0.8, .cross = 0.7},
+                                      {.total = 0.3, .cross = 0.3},
+                                  }));
+  const CrossingKey key{.layer = "m2", .cover = "m3", .opposite = ""};
   // Kept 0.8 at 1 but 0.6 at 2: the slope would be -0.2.
   EXPECT_EQ(model.crossingOneSided(key, 1.5).total, 0);
   EXPECT_DOUBLE_EQ(model.crossingKept(key, 2).total, 0.8);
   EXPECT_DOUBLE_EQ(model.crossing(key, 2).total, 0.4);
-  for (double distance = 0; distance < 3; distance += 0.01) {
+  for (int step = 0; step < 300; step++) {
+    const double distance = step * 0.01;
     EXPECT_GE(model.crossingOneSided(key, distance).total, 0);
     EXPECT_LE(model.crossingOneSided(key, distance).cross, 1);
     EXPECT_GE(model.crossingKept(key, distance).cross, 0);
@@ -263,16 +284,23 @@ TEST(Model, CrossingShareNeverNegative)
 TEST(Model, CrossingReach)
 {
   Model model;
-  const CrossingKey key{"m2", "m3", ""};
-  CrossingTable table({1, 3}, {{0.8, 0.7}, {0.4, 0.3}});
+  const CrossingKey key{.layer = "m2", .cover = "m3", .opposite = ""};
+  CrossingTable table(
+      {1, 3}, {{.total = 0.8, .cross = 0.7}, {.total = 0.4, .cross = 0.3}});
   model.addCrossing(key, table);
   EXPECT_EQ(model.crossingReach(key, 0, 1, 0, 0).total, 1);
   CrossingReach reach;
   reach.width = 0.2;
   reach.past = {0, 1};
   reach.extents = {0, 1, 4};
-  reach.values
-      = {{0.5, 0.4}, {0.8, 0.7}, {1, 1}, {0.3, 0.2}, {0.6, 0.5}, {1, 1}};
+  reach.values = {
+      {.total = 0.5, .cross = 0.4},
+      {.total = 0.8, .cross = 0.7},
+      {.total = 1, .cross = 1},
+      {.total = 0.3, .cross = 0.2},
+      {.total = 0.6, .cross = 0.5},
+      {.total = 1, .cross = 1},
+  };
   table.setReach(reach);
   model.addCrossing(key, table);
   // Under the crossing: the ratio at no past, each side of the crossing
@@ -292,8 +320,13 @@ TEST(Model, CrossingReach)
   EXPECT_DOUBLE_EQ(model.crossingReach(key, 3, 5, 0, 0).total, 0.3);
   // A table with a plane opposite and no reach takes the reach of the
   // table without the plane.
-  const CrossingKey planed{"m2", "m3", "m1"};
-  model.addCrossing(planed, CrossingTable({1, 3}, {{0.8, 0.7}, {0.4, 0.3}}));
+  const CrossingKey planed{.layer = "m2", .cover = "m3", .opposite = "m1"};
+  model.addCrossing(planed,
+                    CrossingTable({1, 3},
+                                  {
+                                      {.total = 0.8, .cross = 0.7},
+                                      {.total = 0.4, .cross = 0.3},
+                                  }));
   EXPECT_DOUBLE_EQ(model.crossingReach(planed, 0, 0, 0, 0).total, 0.5);
   CrossingReach bad = reach;
   bad.past = {0.1, 1};
@@ -312,7 +345,7 @@ TEST(Model, DiagonalLookup)
 {
   Model model;
   DiagonalTable& table = model.addDiagonal(
-      {"m2", "m1", ""},
+      {.layer = "m2", .other = "m1", .opposite = ""},
       DiagonalTable({0.1, 1}, {-0.05, 0, 1}, {0.1, 0.4}, {0.2}));
   const int open = 2;
   for (int width_index = 0; width_index < 2; width_index++) {
@@ -329,12 +362,16 @@ TEST(Model, DiagonalLookup)
                     gap_index,
                     spacing_index,
                     far_index,
-                    {coupling, 1.2 * coupling, -0.1 * coupling});
+                    {
+                        .coupling = coupling,
+                        .total_delta = 1.2 * coupling,
+                        .lateral_delta = -0.1 * coupling,
+                    });
         }
       }
     }
   }
-  const DiagonalKey key{"m2", "m1", ""};
+  const DiagonalKey key{.layer = "m2", .other = "m1", .opposite = ""};
   EXPECT_DOUBLE_EQ(model.diagonal(key, 0.1, 0, 0.1, -1).coupling, 2 * 0.5);
   EXPECT_DOUBLE_EQ(model.diagonal(key, 0.1, 0, 0.1, 0.2).coupling,
                    2 * 0.5 * 0.8);
@@ -364,9 +401,11 @@ EndTable freeEnds(const std::vector<double>& widths,
     table.set(width_index,
               0,
               0,
-              {totals[width_index],
-               below.empty() ? 0 : below[width_index],
-               above.empty() ? 0 : above[width_index]});
+              {
+                  .total = totals[width_index],
+                  .below = below.empty() ? 0 : below[width_index],
+                  .above = above.empty() ? 0 : above[width_index],
+              });
   }
   return table;
 }
@@ -374,16 +413,18 @@ EndTable freeEnds(const std::vector<double>& widths,
 TEST(Model, EndExcessLinearInWidth)
 {
   Model model;
-  model.addEnd({"m2", "m1", ""}, freeEnds({0.1, 0.3}, {0.02, 0.06}));
-  const LateralKey key{"m2", "m1", ""};
+  model.addEnd({.layer = "m2", .below = "m1", .above = ""},
+               freeEnds({0.1, 0.3}, {0.02, 0.06}));
+  const LateralKey key{.layer = "m2", .below = "m1", .above = ""};
   EXPECT_DOUBLE_EQ(model.endExcess(key, 0.1), 0.02);
   EXPECT_DOUBLE_EQ(model.endExcess(key, 0.2), 0.04);
   EXPECT_DOUBLE_EQ(model.endExcess(key, 0.05), 0.02);
   EXPECT_DOUBLE_EQ(model.endExcess(key, 1), 0.06);
   EXPECT_THROW(model.endExcess({"m2", "", ""}, 0.1), std::out_of_range);
-  model.addEnd({"m2", "m1", "m3"},
+  model.addEnd({.layer = "m2", .below = "m1", .above = "m3"},
                freeEnds({0.1, 0.3}, {0.02, 0.06}, {0.01, 0.03}, {0, 0.02}));
-  const EndCap cap = model.end({"m2", "m1", "m3"}, 0.2);
+  const EndCap cap
+      = model.end({.layer = "m2", .below = "m1", .above = "m3"}, 0.2);
   EXPECT_DOUBLE_EQ(cap.total, 0.04);
   EXPECT_DOUBLE_EQ(cap.below, 0.02);
   EXPECT_DOUBLE_EQ(cap.above, 0.01);
@@ -392,15 +433,38 @@ TEST(Model, EndExcessLinearInWidth)
 TEST(Model, EndNeighborsAndFacing)
 {
   Model model;
-  const LateralKey key{"m2", "", ""};
+  const LateralKey key{.layer = "m2", .below = "", .above = ""};
   EndTable& table = model.addEnd(key, EndTable({0.1}, {0.1, 0.4}, {0.2}));
   // [spacing][gap], the open spacing and no facing wire last.
-  table.set(0, 0, 0, {0.06, 0, 0, 0.04, 0.02});
-  table.set(0, 0, 1, {0.05, 0, 0, 0.04, 0});
-  table.set(0, 1, 0, {0.05, 0, 0, 0.01, 0.03});
-  table.set(0, 1, 1, {0.04, 0, 0, 0.01, 0});
-  table.set(0, 2, 0, {0.045, 0, 0, 0, 0.035});
-  table.set(0, 2, 1, {0.03, 0, 0, 0, 0});
+  table.set(
+      0,
+      0,
+      0,
+      {.total = 0.06, .below = 0, .above = 0, .lateral = 0.04, .facing = 0.02});
+  table.set(
+      0,
+      0,
+      1,
+      {.total = 0.05, .below = 0, .above = 0, .lateral = 0.04, .facing = 0});
+  table.set(
+      0,
+      1,
+      0,
+      {.total = 0.05, .below = 0, .above = 0, .lateral = 0.01, .facing = 0.03});
+  table.set(
+      0,
+      1,
+      1,
+      {.total = 0.04, .below = 0, .above = 0, .lateral = 0.01, .facing = 0});
+  table.set(
+      0,
+      2,
+      0,
+      {.total = 0.045, .below = 0, .above = 0, .lateral = 0, .facing = 0.035});
+  table.set(0,
+            2,
+            1,
+            {.total = 0.03, .below = 0, .above = 0, .lateral = 0, .facing = 0});
   EXPECT_DOUBLE_EQ(model.end(key, 0.1).total, 0.03);
   // Each side takes half of the end with its spacing on both.
   const EndCap both = model.end(key, 0.1, 0.1, 0.1);
@@ -426,18 +490,58 @@ TEST(Model, EndNeighborsAndFacing)
 TEST(Model, EndDifferentSides)
 {
   Model model;
-  const LateralKey key{"m2", "", ""};
+  const LateralKey key{.layer = "m2", .below = "", .above = ""};
   EndTable& table = model.addEnd(key, EndTable({0.1}, {0.1, 0.4}, {0.2}));
-  table.set(0, 0, 0, {0.06, 0, 0, 0.04, 0.02});
-  table.set(0, 0, 1, {0.05, 0, 0, 0.04, 0});
-  table.set(0, 1, 0, {0.05, 0, 0, 0.01, 0.03});
-  table.set(0, 1, 1, {0.04, 0, 0, 0.01, 0});
-  table.set(0, 2, 0, {0.045, 0, 0, 0, 0.035});
-  table.set(0, 2, 1, {0.03, 0, 0, 0, 0});
+  table.set(
+      0,
+      0,
+      0,
+      {.total = 0.06, .below = 0, .above = 0, .lateral = 0.04, .facing = 0.02});
+  table.set(
+      0,
+      0,
+      1,
+      {.total = 0.05, .below = 0, .above = 0, .lateral = 0.04, .facing = 0});
+  table.set(
+      0,
+      1,
+      0,
+      {.total = 0.05, .below = 0, .above = 0, .lateral = 0.01, .facing = 0.03});
+  table.set(
+      0,
+      1,
+      1,
+      {.total = 0.04, .below = 0, .above = 0, .lateral = 0.01, .facing = 0});
+  table.set(
+      0,
+      2,
+      0,
+      {.total = 0.045, .below = 0, .above = 0, .lateral = 0, .facing = 0.035});
+  table.set(0,
+            2,
+            1,
+            {.total = 0.03, .below = 0, .above = 0, .lateral = 0, .facing = 0});
   EXPECT_FALSE(table.hasSides());
-  table.setSides(0, 0, 1, {0.047, 0, 0, 0.03, 0.008});
-  table.setSides(0, 0, 2, {0.045, 0.001, 0.002, 0.035, 0});
-  table.setSides(0, 1, 2, {0.036, 0, 0, 0.009, 0});
+  table.setSides(
+      0,
+      0,
+      1,
+      {.total = 0.047, .below = 0, .above = 0, .left = 0.03, .right = 0.008});
+  table.setSides(0,
+                 0,
+                 2,
+                 {
+                     .total = 0.045,
+                     .below = 0.001,
+                     .above = 0.002,
+                     .left = 0.035,
+                     .right = 0,
+                 });
+  table.setSides(
+      0,
+      1,
+      2,
+      {.total = 0.036, .below = 0, .above = 0, .left = 0.009, .right = 0});
   EXPECT_TRUE(table.hasSides());
   EXPECT_THROW(table.setSides(0, 1, 1, {}), std::invalid_argument);
   // A lone neighbor takes the held end, mirrored on the other side.
@@ -466,12 +570,20 @@ TEST(Model, EndDifferentSides)
 TEST(Model, Corners)
 {
   Model model;
-  const LateralKey key{"m2", "", ""};
+  const LateralKey key{.layer = "m2", .below = "", .above = ""};
   EndTable& table = model.addEnd(key, EndTable({0.1, 0.3}));
   EXPECT_FALSE(table.hasCorners());
   EXPECT_EQ(model.corners(key, 0.1).inner.total, 0);
-  table.setCorners(0, {{-0.02, -0.004, 0}, {0.01, 0.002, 0}});
-  table.setCorners(1, {{-0.04, -0.008, 0}, {0.03, 0.006, 0}});
+  table.setCorners(0,
+                   {
+                       .inner = {.total = -0.02, .below = -0.004, .above = 0},
+                       .outer = {.total = 0.01, .below = 0.002, .above = 0},
+                   });
+  table.setCorners(1,
+                   {
+                       .inner = {.total = -0.04, .below = -0.008, .above = 0},
+                       .outer = {.total = 0.03, .below = 0.006, .above = 0},
+                   });
   EXPECT_TRUE(table.hasCorners());
   const Corners mid = model.corners(key, 0.2);
   EXPECT_DOUBLE_EQ(mid.inner.total, -0.03);

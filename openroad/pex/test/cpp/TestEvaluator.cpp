@@ -265,8 +265,8 @@ TEST(Evaluator, PinIsContext)
   const int pins = geometry.addNet("a pins");
   geometry.addBox(target, {.lo = {0, 0, 1}, .hi = {10, 0.2, 2}});
   geometry.addBox(pins, {.lo = {9.5, -0.4, 1}, .hi = {10.5, 0.6, 2}});
-  const NetEstimate est
-      = estimate(geometry, stack, model, target, {}, kEstimateDbu, pins);
+  const NetEstimate est = estimate(
+      geometry, stack, model, target, EvaluatorOptions(), kEstimateDbu, pins);
   EXPECT_EQ(est.wires, 1);
   EXPECT_EQ(est.ends, 2);
   EXPECT_TRUE(est.couplings.empty());
@@ -839,19 +839,25 @@ TEST(Evaluator, RadiusAndAttribution)
       // Past the lateral reach.
       {.net = kFarNeighbor, .layer = 0, .rect = odb::Rect(0, 2200, 4000, 2400)},
       // A crossing over the wire.
-      {.net = kCrossing,
-       .layer = 1,
-       .rect = odb::Rect(2000, -5000, 3000, 5000)},
+      {
+          .net = kCrossing,
+          .layer = 1,
+          .rect = odb::Rect(2000, -5000, 3000, 5000),
+      },
       // A crossing 5 past the end.
-      {.net = kFarCrossing,
-       .layer = 1,
-       .rect = odb::Rect(9000, -5000, 10000, 5000)},
+      {
+          .net = kFarCrossing,
+          .layer = 1,
+          .rect = odb::Rect(9000, -5000, 10000, 5000),
+      },
       // A parallel wire 0.5 beside.
       {.net = kDiagonal, .layer = 1, .rect = odb::Rect(0, -700, 4000, -500)},
       // One past the diagonal reach.
-      {.net = kFarDiagonal,
-       .layer = 1,
-       .rect = odb::Rect(0, -2700, 4000, -2500)},
+      {
+          .net = kFarDiagonal,
+          .layer = 1,
+          .rect = odb::Rect(0, -2700, 4000, -2500),
+      },
   };
   auto all = [&](int, std::vector<int>& out) {
     for (int i = 0; std::cmp_less(i, boxes.size()); i++) {

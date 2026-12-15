@@ -62,7 +62,7 @@ TEST(Patterns, LayerExtentOfConductorsAndVias)
   // no extent a pattern can use.
   EXPECT_THROW(layerExtent(stack, stack.layer("met9")), std::invalid_argument);
   fsv::Stack bare;
-  bare.addDielectric({"d", 0, 10, 1});
+  bare.addDielectric({.name = "d", .bottom = 0, .top = 10, .eps = 1});
   bare.addConductor(conductorAt("m1", 1, 2));
   fsv::Stack::Via tie;
   tie.name = "tie";
@@ -125,9 +125,9 @@ TEST(Patterns, BuildsTheGoldenThreeWires)
 {
   fsv::Stack stack;
   stack.setBackgroundEps(1.0);
-  stack.addDielectric({"a", 0, 0.3, 3.9});
-  stack.addDielectric({"b", 0.3, 1.0, 4.2});
-  stack.addDielectric({"c", 1.0, 1.05, 7.5});
+  stack.addDielectric({.name = "a", .bottom = 0, .top = 0.3, .eps = 3.9});
+  stack.addDielectric({.name = "b", .bottom = 0.3, .top = 1.0, .eps = 4.2});
+  stack.addDielectric({.name = "c", .bottom = 1.0, .top = 1.05, .eps = 7.5});
   stack.addConductor(conductorAt("m", 0.5, 0.8));
   SectionBuilder builder(stack);
   builder.add(stack.layer("m"), builder.net("left"), 0, 0.2);
@@ -263,7 +263,7 @@ TEST(Patterns, EndWirePlacesThePlanes)
   EXPECT_EQ(with_neighbor.right, kNullNetIndex);
   const double neighbor_width = stack.conductor(stack.layer("met2")).min_width;
   int found = 0;
-  for (int i = 0; i < static_cast<int>(with_neighbor.geometry.boxes().size());
+  for (int i = 0; std::cmp_less(i, with_neighbor.geometry.boxes().size());
        i++) {
     if (with_neighbor.geometry.boxNet(i) == with_neighbor.left) {
       const fsv::Box& box = with_neighbor.geometry.boxes()[i];
@@ -366,7 +366,7 @@ TEST(Patterns, CrossingArrayRoundsToWholePitches)
   ASSERT_GE(array.other, 0);
   const fsv::Geometry& geometry = array.geometry;
   int crossings = 0;
-  for (int box_index = 0; box_index < static_cast<int>(geometry.boxes().size());
+  for (int box_index = 0; std::cmp_less(box_index, geometry.boxes().size());
        box_index++) {
     const fsv::Box& box = geometry.boxes()[box_index];
     const int net = geometry.boxNet(box_index);

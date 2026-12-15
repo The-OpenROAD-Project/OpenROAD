@@ -2,10 +2,13 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <algorithm>
+#include <cstddef>
 #include <filesystem>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "Model.h"
 #include "ModelJson.h"
@@ -17,8 +20,9 @@ namespace {
 Model sample()
 {
   Model model;
-  LateralTable& lateral = model.addLateral(
-      {"m2", "m1", "m3"}, LateralTable({0.14, 0.21}, {0.14, 0.7}));
+  LateralTable& lateral
+      = model.addLateral({.layer = "m2", .below = "m1", .above = "m3"},
+                         LateralTable({0.14, 0.21}, {0.14, 0.7}));
   const int lateral_spacing_count = lateral.spacingCount();
   for (int width_index = 0; width_index < lateral.widthCount(); width_index++) {
     for (int left_index = 0; left_index < lateral_spacing_count; left_index++) {
@@ -32,52 +36,110 @@ Model sample()
         lateral.set(width_index,
                     left_index,
                     right_index,
-                    {1 + value, 2 + value, 3 + value, 4 + value, 5 + value});
+                    {
+                        .ground = 1 + value,
+                        .left = 2 + value,
+                        .right = 3 + value,
+                        .below = 4 + value,
+                        .above = 5 + value,
+                    });
       }
     }
   }
-  CrossingTable& crossing = model.addCrossing(
-      {"m2", "m3", ""},
-      CrossingTable({0.1, 0.9, 2.7}, {{0.88, 0.9}, {0.73, 0.8}, {0.48, 0.6}}));
-  model.addCrossing({"m2", "m3", "m1"}, CrossingTable({0.1}, {{0.5, 0.4}}));
-  crossing.setReach(
-      {0.14, {0, 0.3}, {0, 2}, {{0.5, 0.4}, {1, 1}, {0.3, 0.2}, {1, 1}}});
-  model.addCrossing(
-      {"m2", "m1", ""},
-      CrossingTable({0.1, 0.9},
-                    {{0.8, 0.85}, {0.5, 0.6}, {0.9, 0.95}, {0.7, 0.75}},
-                    {0.14}));
+  CrossingTable& crossing
+      = model.addCrossing({.layer = "m2", .cover = "m3", .opposite = ""},
+                          CrossingTable({0.1, 0.9, 2.7},
+                                        {
+                                            {.total = 0.88, .cross = 0.9},
+                                            {.total = 0.73, .cross = 0.8},
+                                            {.total = 0.48, .cross = 0.6},
+                                        }));
+  model.addCrossing({.layer = "m2", .cover = "m3", .opposite = "m1"},
+                    CrossingTable({0.1}, {{.total = 0.5, .cross = 0.4}}));
+  crossing.setReach({.width = 0.14,
+                     .past = {0, 0.3},
+                     .extents = {0, 2},
+                     .values = {{.total = 0.5, .cross = 0.4},
+                                {.total = 1, .cross = 1},
+                                {.total = 0.3, .cross = 0.2},
+                                {.total = 1, .cross = 1},},});
+  model.addCrossing({.layer = "m2", .cover = "m1", .opposite = ""},
+                    CrossingTable({0.1, 0.9},
+                                  {
+                                      {.total = 0.8, .cross = 0.85},
+                                      {.total = 0.5, .cross = 0.6},
+                                      {.total = 0.9, .cross = 0.95},
+                                      {.total = 0.7, .cross = 0.75},
+                                  },
+                                  {0.14}));
   DiagonalTable& diagonal = model.addDiagonal(
-      {"m2", "m1", ""},
+      {.layer = "m2", .other = "m1", .opposite = ""},
       DiagonalTable({0.14, 0.42}, {-0.07, 0, 0.5}, {0.14, 0.28}, {0.14}));
   model
-      .addDiagonal({"m2", "m1", "m3"},
+      .addDiagonal({.layer = "m2", .other = "m1", .opposite = "m3"},
                    DiagonalTable({0.14}, {0}, {0.14}, {0.14}))
-      .set(0, 0, 0, 0, {0.01, 0.005, -0.001, -0.004});
+      .set(0,
+           0,
+           0,
+           0,
+           {
+               .coupling = 0.01,
+               .total_delta = 0.005,
+               .lateral_delta = -0.001,
+               .plane_delta = -0.004,
+           });
   const int diagonal_far_count = diagonal.farCount();
   const int diagonal_spacing_count = diagonal.spacingCount();
   const int diagonal_gap_count = diagonal.gapCount();
-  for (int i = 0; i < static_cast<int>(diagonal.values().size()); i++) {
+  for (int i = 0; std::cmp_less(i, diagonal.values().size()); i++) {
     const double value = 0.01 * i;
     diagonal.set(
         i / diagonal_far_count / diagonal_spacing_count / diagonal_gap_count,
         (i / diagonal_far_count / diagonal_spacing_count) % diagonal_gap_count,
         (i / diagonal_far_count) % diagonal_spacing_count,
         i % diagonal_far_count,
-        {value, 1.1 * value, -0.1 * value});
+        {
+            .coupling = value,
+            .total_delta = 1.1 * value,
+            .lateral_delta = -0.1 * value,
+        });
   }
-  EndTable& free = model.addEnd({"m2", "", ""}, EndTable({0.14, 0.7}));
-  free.set(0, 0, 0, {0.031});
-  free.set(1, 0, 0, {0.09});
-  EndTable& covered = model.addEnd({"m2", "m1", "m3"},
-                                   EndTable({0.14}, {0.14}, {0.14, 0.56}));
-  for (int i = 0; i < static_cast<int>(covered.values().size()); i++) {
+  EndTable& free = model.addEnd({.layer = "m2", .below = "", .above = ""},
+                                EndTable({0.14, 0.7}));
+  free.set(0, 0, 0, {.total = 0.031});
+  free.set(1, 0, 0, {.total = 0.09});
+  EndTable& covered
+      = model.addEnd({.layer = "m2", .below = "m1", .above = "m3"},
+                     EndTable({0.14}, {0.14}, {0.14, 0.56}));
+  for (int i = 0; std::cmp_less(i, covered.values().size()); i++) {
     const double value = 0.01 * (i + 1);
-    covered.set(
-        0, i / 3, i % 3, {value, value / 2, value / 4, value / 8, value / 16});
+    covered.set(0,
+                i / 3,
+                i % 3,
+                {
+                    .total = value,
+                    .below = value / 2,
+                    .above = value / 4,
+                    .lateral = value / 8,
+                    .facing = value / 16,
+                });
   }
-  covered.setSides(0, 0, 1, {0.07, 0.01, 0.02, 0.03, 0.004});
-  covered.setCorners(0, {{-0.03, -0.01, -0.005}, {0.02, 0.004, 0.003}});
+  covered.setSides(0,
+                   0,
+                   1,
+                   {
+                       .total = 0.07,
+                       .below = 0.01,
+                       .above = 0.02,
+                       .left = 0.03,
+                       .right = 0.004,
+                   });
+  covered.setCorners(
+      0,
+      {
+          .inner = {.total = -0.03, .below = -0.01, .above = -0.005},
+          .outer = {.total = 0.02, .below = 0.004, .above = 0.003},
+      });
   return model;
 }
 
@@ -86,10 +148,12 @@ TEST(ModelJson, RoundTrip)
   const Model model = sample();
   std::stringstream text;
   writeModel(model,
-             {.technology = "sky130",
-              .file = "sky130.itf",
-              .fingerprint = "abc123",
-              .stack = "def456"},
+             {
+                 .technology = "sky130",
+                 .file = "sky130.itf",
+                 .fingerprint = "abc123",
+                 .stack = "def456",
+             },
              text);
   EXPECT_NE(text.str().find("\"source\":\"sky130.itf\""), std::string::npos);
   ModelSource source;
@@ -99,9 +163,11 @@ TEST(ModelJson, RoundTrip)
   EXPECT_EQ(source.fingerprint, "abc123");
   EXPECT_EQ(source.stack, "def456");
   ASSERT_EQ(back.laterals().size(), 1u);
-  const LateralTable* lateral = back.lateral({"m2", "m1", "m3"});
+  const LateralTable* lateral
+      = back.lateral({.layer = "m2", .below = "m1", .above = "m3"});
   ASSERT_NE(lateral, nullptr);
-  const LateralTable& expected = *model.lateral({"m2", "m1", "m3"});
+  const LateralTable& expected
+      = *model.lateral({.layer = "m2", .below = "m1", .above = "m3"});
   EXPECT_EQ(lateral->widths(), expected.widths());
   EXPECT_EQ(lateral->spacings(), expected.spacings());
   ASSERT_EQ(lateral->values().size(), expected.values().size());
@@ -112,7 +178,8 @@ TEST(ModelJson, RoundTrip)
     EXPECT_EQ(lateral->values()[i].below, expected.values()[i].below);
     EXPECT_EQ(lateral->values()[i].above, expected.values()[i].above);
   }
-  const CrossingTable* crossing = back.crossing({"m2", "m3", ""});
+  const CrossingTable* crossing
+      = back.crossing({.layer = "m2", .cover = "m3", .opposite = ""});
   ASSERT_NE(crossing, nullptr);
   EXPECT_EQ(crossing->gaps(), model.crossing({"m2", "m3", ""})->gaps());
   ASSERT_EQ(crossing->values().size(), 3u);
@@ -120,7 +187,8 @@ TEST(ModelJson, RoundTrip)
   EXPECT_EQ(crossing->values()[2].cross, 0.6);
   EXPECT_TRUE(crossing->spacings().empty());
   ASSERT_TRUE(crossing->hasReach());
-  const CrossingTable* planed = back.crossing({"m2", "m3", "m1"});
+  const CrossingTable* planed
+      = back.crossing({.layer = "m2", .cover = "m3", .opposite = "m1"});
   ASSERT_NE(planed, nullptr);
   EXPECT_EQ(planed->values()[0].cross, 0.4);
   EXPECT_EQ(crossing->reach().width, 0.14);
@@ -128,17 +196,20 @@ TEST(ModelJson, RoundTrip)
   EXPECT_EQ(crossing->reach().extents, (std::vector<double>{0, 2}));
   EXPECT_EQ(crossing->reach().at(1, 0).total, 0.3);
   EXPECT_EQ(crossing->reach().at(1, 0).cross, 0.2);
-  const CrossingTable* beside = back.crossing({"m2", "m1", ""});
+  const CrossingTable* beside
+      = back.crossing({.layer = "m2", .cover = "m1", .opposite = ""});
   ASSERT_NE(beside, nullptr);
   EXPECT_FALSE(beside->hasReach());
   EXPECT_EQ(beside->spacings(), (std::vector<double>{0.14}));
   EXPECT_EQ(beside->at(0, 1).total, 0.5);
   EXPECT_EQ(beside->at(1, 1).cross, 0.75);
   ASSERT_EQ(back.diagonals().size(), 2u);
-  const DiagonalTable* opposite = back.diagonal({"m2", "m1", "m3"});
+  const DiagonalTable* opposite
+      = back.diagonal({.layer = "m2", .other = "m1", .opposite = "m3"});
   ASSERT_NE(opposite, nullptr);
   EXPECT_EQ(opposite->at(0, 0, 0, 0).plane_delta, -0.004);
-  const DiagonalTable* diagonal = back.diagonal({"m2", "m1", ""});
+  const DiagonalTable* diagonal
+      = back.diagonal({.layer = "m2", .other = "m1", .opposite = ""});
   ASSERT_NE(diagonal, nullptr);
   EXPECT_EQ(diagonal->gaps(), model.diagonal({"m2", "m1", ""})->gaps());
   EXPECT_EQ(diagonal->farSpacings(),
@@ -147,12 +218,13 @@ TEST(ModelJson, RoundTrip)
   EXPECT_EQ(diagonal->values()[5].coupling, 0.05);
   EXPECT_DOUBLE_EQ(diagonal->values()[5].total_delta, 1.1 * 0.05);
   EXPECT_DOUBLE_EQ(diagonal->values()[5].lateral_delta, -0.1 * 0.05);
-  const EndTable* end = back.end({"m2", "", ""});
+  const EndTable* end = back.end({.layer = "m2", .below = "", .above = ""});
   ASSERT_NE(end, nullptr);
   EXPECT_EQ(end->widths(), model.end({"m2", "", ""})->widths());
   EXPECT_TRUE(end->spacings().empty());
   EXPECT_EQ(end->at(1, 0, 0).total, 0.09);
-  const EndTable* covered = back.end({"m2", "m1", "m3"});
+  const EndTable* covered
+      = back.end({.layer = "m2", .below = "m1", .above = "m3"});
   ASSERT_NE(covered, nullptr);
   EXPECT_EQ(covered->gaps(), (std::vector<double>{0.14, 0.56}));
   ASSERT_EQ(covered->values().size(), 2u * 3);
@@ -181,21 +253,31 @@ TEST(ModelJson, RoundTrip)
 TEST(ModelJson, WritesHalfTheLateralGrid)
 {
   Model model;
-  LateralTable& table
-      = model.addLateral({"m1", "", ""}, LateralTable({1, 2}, {1}));
+  LateralTable& table = model.addLateral(
+      {.layer = "m1", .below = "", .above = ""}, LateralTable({1, 2}, {1}));
   for (int width_index = 0; width_index < 2; width_index++) {
-    table.set(width_index, 0, 0, {1, 2, 2, 0, 0});
-    table.set(width_index, 0, 1, {3, 4, 0, 0, 0});
-    table.set(width_index, 1, 1, {5, 0, 0, 0, 0});
+    table.set(width_index,
+              0,
+              0,
+              {.ground = 1, .left = 2, .right = 2, .below = 0, .above = 0});
+    table.set(width_index,
+              0,
+              1,
+              {.ground = 3, .left = 4, .right = 0, .below = 0, .above = 0});
+    table.set(width_index,
+              1,
+              1,
+              {.ground = 5, .left = 0, .right = 0, .below = 0, .above = 0});
   }
   std::stringstream text;
-  writeModel(model, {}, text);
+  writeModel(model, ModelSource(), text);
   // The four table kinds, the widths, the spacings, the values and 2 × 3
   // points.
   const std::string written = text.str();
   EXPECT_EQ(std::count(written.begin(), written.end(), '['), 4 + 3 + 6);
   const Model back = readModel(text);
-  const LateralTable* restored = back.lateral({"m1", "", ""});
+  const LateralTable* restored
+      = back.lateral({.layer = "m1", .below = "", .above = ""});
   ASSERT_NE(restored, nullptr);
   EXPECT_EQ(restored->at(1, 0, 1).left, 4);
   EXPECT_EQ(restored->at(1, 1, 0).right, 4);
@@ -208,9 +290,10 @@ TEST(ModelJson, WritesHalfTheLateralGrid)
 TEST(ModelJson, RoundsToSevenDigits)
 {
   Model model;
-  model.addEnd({"m2", "", ""}, EndTable({1.0 / 3})).set(0, 0, 0, {2.0 / 3});
+  model.addEnd({.layer = "m2", .below = "", .above = ""}, EndTable({1.0 / 3}))
+      .set(0, 0, 0, {.total = 2.0 / 3});
   std::stringstream text;
-  writeModel(model, {}, text);
+  writeModel(model, ModelSource(), text);
   EXPECT_NE(text.str().find("\"widths\":[3.333333E-1]"), std::string::npos);
   EXPECT_NE(text.str().find("\"values\":[[6.666667E-1,"), std::string::npos);
   const Model back = readModel(text);
