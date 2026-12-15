@@ -182,7 +182,8 @@ std::vector<TimingPathSummary> TimingReport::getReport(
     const float slack_max,
     const bool include_unconstrained,
     const std::vector<std::string>& path_groups,
-    const std::string& clock_name) const
+    const std::string& clock_name,
+    const ClockMode clock_mode) const
 {
   // findPathEnds needs at least one path per group.
   if (!sta_ || max_paths <= 0) {
@@ -191,8 +192,13 @@ std::vector<TimingPathSummary> TimingReport::getReport(
   // A slack histogram bar's drill-down.
   if (slack_min > -sta::INF || slack_max < sta::INF || !path_groups.empty()
       || !clock_name.empty()) {
-    return endpointReport(
-        is_setup, max_paths, slack_min, slack_max, path_groups, clock_name);
+    return endpointReport(is_setup,
+                          max_paths,
+                          slack_min,
+                          slack_max,
+                          path_groups,
+                          clock_name,
+                          clock_mode);
   }
 
   sta_->ensureGraph();
@@ -306,16 +312,19 @@ static float snapBinInterval(float exact_interval)
 }
 
 // Worst path end per endpoint in the path group named `group` (any group when
-// empty), optionally captured by `clk`.  Mirrors staGuiInterface's visitor.
+// empty), optionally launched or captured by `clk` as `clock_mode` says.
+// Mirrors staGuiInterface's visitor.
 class PathGroupSlackVisitor : public sta::PathEndVisitor
 {
  public:
   PathGroupSlackVisitor(std::string group,
                         const sta::Clock* clk,
+                        const ClockMode clock_mode,
                         const bool keep_path_end,
                         sta::Sta* sta)
       : group_(std::move(group)),
         clk_(clk),
+        clock_mode_(clock_mode),
         keep_path_end_(keep_path_end),
         sta_(sta)
   {
@@ -323,13 +332,24 @@ class PathGroupSlackVisitor : public sta::PathEndVisitor
 
   sta::PathEndVisitor* copy() const override
   {
-    return new PathGroupSlackVisitor(group_, clk_, keep_path_end_, sta_);
+    return new PathGroupSlackVisitor(
+        group_, clk_, clock_mode_, keep_path_end_, sta_);
   }
 
   void visit(sta::PathEnd* path_end) override
   {
-    if (clk_ && path_end->targetClk(sta_) != clk_) {
-      return;
+    if (clk_) {
+      // An unconstrained end has no capture clock; its launch clock alone
+      // does not put it under the filter either.
+      if (path_end->isUnconstrained()) {
+        return;
+      }
+      const sta::Clock* path_clk = clock_mode_ == ClockMode::kLaunch
+                                       ? path_end->path()->clock(sta_)
+                                       : path_end->targetClk(sta_);
+      if (path_clk != clk_) {
+        return;
+      }
     }
     if (!group_.empty()
         && !sta::PathGroups::inPathGroupNamed(path_end, group_, sta_)) {
@@ -361,6 +381,7 @@ class PathGroupSlackVisitor : public sta::PathEndVisitor
  private:
   const std::string group_;
   const sta::Clock* clk_;
+  const ClockMode clock_mode_;
   const bool keep_path_end_;
   sta::Sta* sta_;
   bool has_slack_ = false;
@@ -395,12 +416,13 @@ struct HistogramSlacks
 }  // namespace
 
 // The worst slack (STA units) of each endpoint in the path group named `group`,
-// optionally captured by `clk`; `vertices` gets their vertices.
+// optionally launched or captured by `clk`; `vertices` gets their vertices.
 static EndpointSlacks collectFilteredSlacks(
     sta::dbSta* sta,
     const bool is_setup,
     const std::string& group,
     const sta::Clock* clk,
+    const ClockMode clock_mode,
     std::map<const sta::Pin*, sta::Vertex*>& vertices)
 {
   EndpointSlacks slacks;
@@ -408,12 +430,13 @@ static EndpointSlacks collectFilteredSlacks(
       = is_setup ? sta::MinMax::max() : sta::MinMax::min();
   sta::VisitPathEnds visit_ends(sta);
   const sta::SceneSet scenes = sta::Scene::sceneSet(sta->scenes());
-  PathGroupSlackVisitor visitor(group, clk, /*keep_path_end=*/false, sta);
+  PathGroupSlackVisitor visitor(
+      group, clk, clock_mode, /*keep_path_end=*/false, sta);
 
   for (sta::Vertex* vertex : sta->endpoints()) {
     visit_ends.visitPathEnds(
         vertex, scenes, min_max->asMinMaxAll(), /*filtered=*/false, &visitor);
-    // hasSlack() is false for endpoints outside this path group.
+    // hasSlack() is false when no path end of the endpoint matched.
     if (visitor.hasSlack()) {
       slacks[vertex->pin()] = visitor.worstSlack();
       vertices[vertex->pin()] = vertex;
@@ -521,8 +544,11 @@ static void collectUnfilteredSlacks(sta::dbSta* sta,
   const sta::SceneSet scene_set = sta::Scene::sceneSet(scenes);
   const float time_scale = sta->units()->timeUnit()->scale();
   sta::VisitPathEnds visit_ends(sta);
-  PathGroupSlackVisitor visitor(
-      /*group=*/"", /*clk=*/nullptr, /*keep_path_end=*/false, sta);
+  PathGroupSlackVisitor visitor(/*group=*/"",
+                                /*clk=*/nullptr,
+                                ClockMode::kCapture,
+                                /*keep_path_end=*/false,
+                                sta);
   for (sta::Vertex* vertex : sta->endpoints()) {
     result.total_endpoints++;
     float slack = sta::INF;
@@ -568,7 +594,8 @@ static HistogramSlacks collectHistogramSlacks(
     sta::dbSta* sta,
     const bool is_setup,
     const std::string& clock_name,
-    const std::vector<std::string>& path_groups)
+    const std::vector<std::string>& path_groups,
+    const ClockMode clock_mode)
 {
   HistogramSlacks result;
   const sta::Clock* clk = findChartClock(sta, clock_name);
@@ -581,7 +608,7 @@ static HistogramSlacks collectHistogramSlacks(
     collectUnfilteredSlacks(sta, is_setup, result);
     return result;
   }
-  // One series per group in `path_groups`, else one for clk's default group.
+  // One series per group in `path_groups`, else one for every path of clk.
   const std::vector<std::string> names
       = path_groups.empty() ? std::vector<std::string>{""} : path_groups;
   std::vector<EndpointSlacks> per_group;
@@ -589,14 +616,15 @@ static HistogramSlacks collectHistogramSlacks(
   per_group.reserve(names.size());
   result.groups.reserve(names.size());
   for (const std::string& name : names) {
-    const std::string& group = name.empty() && clk ? clk->name() : name;
-    // A name that is no path group counts no endpoints.
+    // A requested name that is no path group, "" included, counts nothing.
     per_group.push_back(
-        sta->isPathGroupName(group, sta->cmdScene()->sdc())
-            ? collectFilteredSlacks(sta, is_setup, group, clk, vertices)
+        path_groups.empty()
+                || sta->isPathGroupName(name, sta->cmdScene()->sdc())
+            ? collectFilteredSlacks(
+                  sta, is_setup, name, clk, clock_mode, vertices)
             : EndpointSlacks{});
     result.series.emplace_back(name, std::vector<EndpointSlack>{});
-    result.groups.push_back(group);
+    result.groups.push_back(name);
   }
   std::vector<const EndpointSlacks*> group_slacks;
   group_slacks.reserve(per_group.size());
@@ -633,12 +661,13 @@ std::vector<TimingPathSummary> TimingReport::endpointReport(
     const float slack_min,
     const float slack_max,
     const std::vector<std::string>& path_groups,
-    const std::string& clock_name) const
+    const std::string& clock_name,
+    const ClockMode clock_mode) const
 {
   sta_->ensureGraph();
 
-  const HistogramSlacks slacks
-      = collectHistogramSlacks(sta_, is_setup, clock_name, path_groups);
+  const HistogramSlacks slacks = collectHistogramSlacks(
+      sta_, is_setup, clock_name, path_groups, clock_mode);
   std::vector<EndpointSlack> bar;
   for (const auto& [name, series] : slacks.series) {
     for (const EndpointSlack& s : series) {
@@ -660,8 +689,11 @@ std::vector<TimingPathSummary> TimingReport::endpointReport(
   std::vector<TimingPathSummary> result;
   result.reserve(bar.size());
   for (const EndpointSlack& s : bar) {
-    PathGroupSlackVisitor visitor(
-        slacks.groups[s.series], clk, /*keep_path_end=*/true, sta_);
+    PathGroupSlackVisitor visitor(slacks.groups[s.series],
+                                  clk,
+                                  clock_mode,
+                                  /*keep_path_end=*/true,
+                                  sta_);
     visit_ends.visitPathEnds(
         s.vertex, scenes, side, /*filtered=*/false, &visitor);
     if (const std::unique_ptr<sta::PathEnd> path_end
@@ -675,7 +707,8 @@ std::vector<TimingPathSummary> TimingReport::endpointReport(
 SlackHistogramResult TimingReport::getSlackHistogram(
     const bool is_setup,
     const std::string& clock_name,
-    const std::vector<std::string>& path_groups) const
+    const std::vector<std::string>& path_groups,
+    const ClockMode clock_mode) const
 {
   SlackHistogramResult result;
   if (!sta_) {
@@ -694,8 +727,8 @@ SlackHistogramResult TimingReport::getSlackHistogram(
     }
   }
 
-  const HistogramSlacks slacks
-      = collectHistogramSlacks(sta_, is_setup, clock_name, path_groups);
+  const HistogramSlacks slacks = collectHistogramSlacks(
+      sta_, is_setup, clock_name, path_groups, clock_mode);
   result.total_endpoints = slacks.total_endpoints;
   result.unconstrained_count = slacks.unconstrained_count;
   if (std::ranges::all_of(slacks.series,
