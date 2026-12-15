@@ -147,20 +147,10 @@ void FlexGridGraph::initGrids(const frLayerCoordTrackPatternMap& xMap,
 
   nodes_.clear();
   nodes_.resize(capacity, Node());
-  // new
-  prevDirs_.clear();
-  srcs_.clear();
-  dsts_.clear();
-
-  prevDirs_.resize(static_cast<std::size_t>(capacity) * 3, false);
-  srcs_.resize(capacity, false);
-  dsts_.resize(capacity, false);
-  guides_.clear();
-  if (followGuide) {
-    guides_.resize(capacity, false);
-  } else {
-    guides_.resize(capacity, true);
-  }
+  dirtyPrevDirs_.clear();
+  dirtySrcs_.clear();
+  dirtyDsts_.clear();
+  defaultGuide_ = !followGuide;
 }
 
 bool FlexGridGraph::outOfDieVia(frMIdx x,
@@ -588,17 +578,26 @@ void FlexGridGraph::resetStatus()
 
 void FlexGridGraph::resetSrc()
 {
-  srcs_.assign(srcs_.size(), false);
+  for (const frMIdx idx : dirtySrcs_) {
+    nodes_[idx].isSrc = 0;
+  }
+  dirtySrcs_.clear();
 }
 
 void FlexGridGraph::resetDst()
 {
-  dsts_.assign(dsts_.size(), false);
+  for (const frMIdx idx : dirtyDsts_) {
+    nodes_[idx].isDst = 0;
+  }
+  dirtyDsts_.clear();
 }
 
 void FlexGridGraph::resetPrevNodeDir()
 {
-  prevDirs_.assign(prevDirs_.size(), false);
+  for (const frMIdx idx : dirtyPrevDirs_) {
+    nodes_[idx].prevDir = 0;
+  }
+  dirtyPrevDirs_.clear();
 }
 
 // print the grid graph with edge and vertex for debug purpose

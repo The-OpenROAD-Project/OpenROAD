@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <map>
 #include <memory>
 #include <utility>
 #include <vector>
 
+#include "db/drObj/drAccessPattern.h"
+#include "db/drObj/drPin.h"
+#include "db/infra/frBox.h"
 #include "db/obj/frBlock.h"
 #include "db/obj/frBoundary.h"
 #include "db/obj/frTrackPattern.h"
@@ -207,6 +211,82 @@ TEST_F(InterLayerCutSpacingTest, LowerCutBelowBottomGridLayerDoesNotUnderflow)
   worker.getGridGraph().getMazeIdx(far_idx, {800, 800}, 4);
   EXPECT_FALSE(worker.getGridGraph().hasFixedShapeCostAdj(
       far_idx.x(), far_idx.y(), far_idx.z(), frDirEnum::U));
+}
+
+TEST_F(Fixture, NodeStateBitpackAndDirtyReset)
+{
+  router_cfg->BOTTOM_ROUTING_LAYER = 2;
+  router_cfg->TOP_ROUTING_LAYER = 2;
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(false, 100, 3, 100, 2));
+  FlexDRViaData via_data;
+  FlexDRWorker worker(&via_data, design.get(), logger.get(), router_cfg.get());
+  const odb::Rect box(0, 0, 500, 500);
+  worker.setRouteBox(box);
+  worker.setExtBox(box);
+
+  for (const bool follow_guide : {true, false}) {
+    FlexGridGraph graph(
+        design->getTech(), logger.get(), &worker, router_cfg.get());
+    frLayerCoordTrackPatternMap x, y;
+    x[2][100] = nullptr;
+    x[2][200] = nullptr;
+    x[2][300] = nullptr;
+    y[2][100] = nullptr;
+    y[2][200] = nullptr;
+    graph.init(design.get(), box, box, x, y, true, follow_guide);
+
+    FlexMazeIdx a, b;
+    graph.getMazeIdx(a, {100, 100}, 2);
+    graph.getMazeIdx(b, {200, 100}, 2);
+    EXPECT_TRUE(graph.hasEdge(a.x(), a.y(), a.z(), frDirEnum::E));
+    EXPECT_TRUE(graph.hasEdge(b.x(), b.y(), b.z(), frDirEnum::W));
+    EXPECT_EQ(graph.hasGuide(a.x(), a.y(), a.z(), frDirEnum::E), !follow_guide);
+    if (follow_guide) {
+      graph.setGuide(a.x(), a.y(), b.x(), b.y(), a.z());
+      EXPECT_TRUE(graph.hasGuide(a.x(), a.y(), a.z(), frDirEnum::E));
+      graph.resetGuide(a.x(), a.y(), b.x(), b.y(), a.z());
+      EXPECT_FALSE(graph.hasGuide(a.x(), a.y(), a.z(), frDirEnum::E));
+    }
+
+    // Run a real maze search, then resetStatus() and verify a second search
+    // in the opposite direction succeeds cleanly with no stale prevDir/src/dst.
+    auto make_pin = [](const FlexMazeIdx& dst) {
+      drPin pin;
+      auto ap = std::make_unique<drAccessPattern>();
+      ap->setMazeIdx(dst);
+      pin.addAccessPattern(std::move(ap));
+      return pin;
+    };
+    drPin dst_b = make_pin(b);
+    std::vector<FlexMazeIdx> conn_comps = {a};
+    std::vector<FlexMazeIdx> path;
+    FlexMazeIdx cc1 = a;
+    FlexMazeIdx cc2 = a;
+    std::map<FlexMazeIdx, frBox3D*> taper_boxes;
+    graph.setSrc(a);
+    graph.setDst(b);
+    EXPECT_TRUE(graph.search(
+        conn_comps, &dst_b, path, cc1, cc2, {150, 100}, taper_boxes, false));
+    ASSERT_FALSE(path.empty());
+
+    graph.resetStatus();
+    drPin dst_a = make_pin(a);
+    path.clear();
+    conn_comps = {b};
+    cc1 = b;
+    cc2 = b;
+    graph.setSrc(b);
+    graph.setDst(a);
+    EXPECT_TRUE(graph.search(
+        conn_comps, &dst_a, path, cc1, cc2, {150, 100}, taper_boxes, false));
+    ASSERT_FALSE(path.empty());
+
+    // Removing an edge must clear both endpoints in adjEdgeMask.
+    EXPECT_TRUE(graph.removeEdge(a.x(), a.y(), a.z(), frDirEnum::E));
+    EXPECT_FALSE(graph.hasEdge(a.x(), a.y(), a.z(), frDirEnum::E));
+    EXPECT_FALSE(graph.hasEdge(b.x(), b.y(), b.z(), frDirEnum::W));
+  }
 }
 
 }  // namespace drt
