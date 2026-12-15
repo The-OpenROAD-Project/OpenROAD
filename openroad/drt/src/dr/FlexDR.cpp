@@ -166,7 +166,7 @@ void FlexDRWorker::writeUpdates(const std::string& file_name)
         update.setPathSeg(*pathSeg);
         update.setIndexInOwner(guide->getIndexInOwner());
         update.setNet(net.get());
-        updates.back().push_back(update);
+        updates.back().push_back(std::move(update));
       }
     }
     for (const auto& shape : net->getShapes()) {
@@ -175,7 +175,7 @@ void FlexDRWorker::writeUpdates(const std::string& file_name)
       update.setPathSeg(*pathSeg);
       update.setNet(net.get());
       update.setUpdateType(drUpdate::ADD_SHAPE);
-      updates.back().push_back(update);
+      updates.back().push_back(std::move(update));
     }
     for (const auto& shape : net->getVias()) {
       drUpdate update;
@@ -183,7 +183,7 @@ void FlexDRWorker::writeUpdates(const std::string& file_name)
       update.setVia(*via);
       update.setNet(net.get());
       update.setUpdateType(drUpdate::ADD_SHAPE);
-      updates.back().push_back(update);
+      updates.back().push_back(std::move(update));
     }
     for (const auto& shape : net->getPatchWires()) {
       drUpdate update;
@@ -191,14 +191,14 @@ void FlexDRWorker::writeUpdates(const std::string& file_name)
       update.setPatchWire(*patch);
       update.setNet(net.get());
       update.setUpdateType(drUpdate::ADD_SHAPE);
-      updates.back().push_back(update);
+      updates.back().push_back(std::move(update));
     }
   }
   for (const auto& marker : getDesign()->getTopBlock()->getMarkers()) {
     drUpdate update;
     update.setMarker(*marker);
     update.setUpdateType(drUpdate::ADD_SHAPE);
-    updates.back().push_back(update);
+    updates.back().push_back(std::move(update));
   }
   std::ofstream file(file_name.c_str());
   frOArchive ar(file);
