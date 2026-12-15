@@ -2600,7 +2600,7 @@ class TestResizerUnplaced : public TestResizer
   void checkUnplacedRepair(const bool hierarchy)
   {
     readUnplacedFanout(hierarchy);
-    ASSERT_FALSE(resizer_.hasPlacedStdCells());
+    ASSERT_TRUE(resizer_.isUnplacedNetlist());
     ASSERT_GT(broadcastFanout(), kMaxFanout);
     const float slack_before = worstSlack();
 
@@ -2638,7 +2638,7 @@ TEST_F(TestResizerUnplaced, RepairDesignBuffersUnplacedFlatNetlist)
 TEST_F(TestResizerUnplaced, RepairDesignLeavesUnplacedNetsWithinFanoutLimit)
 {
   readUnplacedFanout(/*hierarchy=*/true, /*max_fanout=*/100);
-  ASSERT_FALSE(resizer_.hasPlacedStdCells());
+  ASSERT_TRUE(resizer_.isUnplacedNetlist());
   std::map<std::string, std::string> masters;
   for (odb::dbInst* inst : block_->getInsts()) {
     masters[inst->getName()] = inst->getMaster()->getName();
@@ -2659,7 +2659,7 @@ TEST_F(TestResizerUnplaced, RepairDesignLeavesUnplacedNetsWithinFanoutLimit)
 TEST_F(TestResizerUnplaced, RepairDesignBuffersUnconstrainedStdCellDriver)
 {
   readUnplacedFanout(/*hierarchy=*/true, /*max_fanout=*/std::nullopt);
-  ASSERT_FALSE(resizer_.hasPlacedStdCells());
+  ASSERT_TRUE(resizer_.isUnplacedNetlist());
   ASSERT_GT(broadcastFanout(), Resizer::kDefaultMaxFanout);
 
   repairDesign();
@@ -2674,7 +2674,7 @@ TEST_F(TestResizerUnplaced, RepairDesignBuffersUnconstrainedInputPort)
   readUnplacedFanout(/*hierarchy=*/true,
                      /*max_fanout=*/std::nullopt,
                      "TestResizer_UnplacedPortFanout.v");
-  ASSERT_FALSE(resizer_.hasPlacedStdCells());
+  ASSERT_TRUE(resizer_.isUnplacedNetlist());
   ASSERT_GT(portFanout(), Resizer::kDefaultMaxFanout);
 
   repairDesign();
@@ -2688,7 +2688,7 @@ TEST_F(TestResizerUnplaced, RepairDesignPlacesBuffersOnPlacedNetlist)
 {
   readUnplacedFanout(/*hierarchy=*/false);
   placeAll();
-  ASSERT_TRUE(resizer_.hasPlacedStdCells());
+  ASSERT_FALSE(resizer_.isUnplacedNetlist());
 
   repairDesign();
 
@@ -2701,11 +2701,30 @@ TEST_F(TestResizerUnplaced, RepairDesignPlacesBuffersOnPlacedNetlist)
 TEST_F(TestResizerUnplaced, OnePlacedStdCellCountsAsPlaced)
 {
   readUnplacedFanout(/*hierarchy=*/true);
-  ASSERT_FALSE(resizer_.hasPlacedStdCells());
+  ASSERT_TRUE(resizer_.isUnplacedNetlist());
   odb::dbInst* inv = block_->findInst("d/inv");
   ASSERT_NE(inv, nullptr);
   inv->setPlacementStatus(odb::dbPlacementStatus::PLACED);
-  EXPECT_TRUE(resizer_.hasPlacedStdCells());
+  EXPECT_FALSE(resizer_.isUnplacedNetlist());
+}
+
+// Floorplanning places well taps before any logic cell is placed.
+TEST_F(TestResizerUnplaced, PlacedWellTapLeavesNetlistUnplaced)
+{
+  readUnplacedFanout(/*hierarchy=*/true);
+  odb::dbMaster* tap_master = db_->findMaster("TAPCELL_X1");
+  ASSERT_NE(tap_master, nullptr);
+  odb::dbInst* tap = odb::dbInst::create(block_, tap_master, "tap");
+  tap->setPlacementStatus(odb::dbPlacementStatus::LOCKED);
+  ASSERT_TRUE(tap->isPlaced());
+  EXPECT_TRUE(resizer_.isUnplacedNetlist());
+}
+
+// A block with no logic standard cell has nothing to buffer by gain.
+TEST_F(TestResizerUnplaced, NetlistWithoutStdCellsIsNotUnplaced)
+{
+  readVerilogAndSetup("TestResizer_NoStdCells.v");
+  EXPECT_FALSE(resizer_.isUnplacedNetlist());
 }
 
 }  // namespace rsz

@@ -144,12 +144,13 @@ When neither the liberty libraries nor the SDC constrain fanout,
 `repair_design` uses a default limit of 50 load pins to build a buffer tree
 for high-fanout nets. Use `set_max_fanout` to constrain fanout explicitly.
 
-When no standard cell in the design is placed, as in a netlist straight from
-synthesis, fanout repair by location cannot split the loads of a net, whose
-pins are all at one point. `repair_design` then runs its `-pre_placement`
+When the design has logic standard cells and none of them is placed, as in a
+netlist straight from synthesis, fanout repair by location cannot split the
+loads of a net, whose pins are all at one point. Placed well taps and other
+non-logic cells do not count. `repair_design` then runs its `-pre_placement`
 round on the nets over their fanout limit only: it buffers them by gain and
 sizes their drivers, and leaves the buffers it inserts unplaced. A design with
-any placed standard cell is repaired as before.
+any placed logic standard cell is repaired as before.
 
 ```tcl
 repair_design 
