@@ -767,6 +767,7 @@ TEST_F(Maze3DTest, DeferredUsageUpdatesMatchImmediate)
                                              {2, 3, 0}};
   auto build = [&](const char* sub) {
     initGrid(kXGrid, kYGrid, sub);
+    router_->initEdgesCapacityPerLayer();
     const int weighted = addTreeNet("weighted",
                                     {{0, 3, 0}, {2, 3, 0}},
                                     {},
