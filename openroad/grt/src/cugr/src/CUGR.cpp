@@ -719,24 +719,42 @@ void CUGR::updateCongestedNets(std::vector<int>& net_indices,
                                const double threshold)
 {
   net_indices.clear();
-  auto add_if_congested = [&](int index) {
-    const auto& net = gr_nets_[index];
-    if (net == nullptr || !net->getRoutingTree()) {
-      return;
-    }
-    if (grid_graph_->reliefScore(*net, threshold) > 0.0) {
-      net_indices.push_back(index);
-    }
-  };
   // Incremental scopes to the dirty nets; a global scan would pull in the rest.
-  if (incremental_routing_) {
-    for (const int index : incremental_candidates_) {
-      add_if_congested(index);
+  const size_t count
+      = incremental_routing_ ? incremental_candidates_.size() : gr_nets_.size();
+  auto is_congested
+      = [&](const size_t i, std::vector<const GRTreeNode*>& stack) {
+          const int index = incremental_routing_ ? incremental_candidates_[i]
+                                                 : static_cast<int>(i);
+          const GRNet* net = gr_nets_[index].get();
+          return net != nullptr && net->getRoutingTree()
+                 && grid_graph_->hasRelief(*net, threshold, stack);
+        };
+  constexpr size_t kMinParallelNets = 512;
+  if (num_threads_ <= 1 || count < kMinParallelNets) {
+    std::vector<const GRTreeNode*> stack;
+    for (size_t i = 0; i < count; i++) {
+      if (is_congested(i, stack)) {
+        net_indices.push_back(incremental_routing_ ? incremental_candidates_[i]
+                                                   : gr_nets_[i]->getIndex());
+      }
     }
   } else {
-    for (const auto& net : gr_nets_) {
-      if (net != nullptr) {
-        add_if_congested(net->getIndex());
+    std::vector<uint8_t> congested(count, 0);
+#pragma omp parallel num_threads(num_threads_)
+    {
+      std::vector<const GRTreeNode*> stack;
+#pragma omp for schedule(guided, 64)
+      for (size_t i = 0; i < count; i++) {
+        if (is_congested(i, stack)) {
+          congested[i] = 1;
+        }
+      }
+    }
+    for (size_t i = 0; i < count; i++) {
+      if (congested[i]) {
+        net_indices.push_back(incremental_routing_ ? incremental_candidates_[i]
+                                                   : gr_nets_[i]->getIndex());
       }
     }
   }

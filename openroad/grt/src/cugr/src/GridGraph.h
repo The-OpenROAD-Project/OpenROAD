@@ -246,8 +246,12 @@ class GridGraph
                        const std::vector<double>& net_costs = {},
                        bool adopted = false);
 
-  // Overflow the net's removal alone would relieve, pin-access pads excluded.
-  double reliefScore(const GRNet& net, double threshold) const;
+  // Returns true if and only if removing the net relieves an edge above
+  // threshold outside pin access. Callers reuse stack as scratch to avoid
+  // allocations.
+  bool hasRelief(const GRNet& net,
+                 double threshold,
+                 std::vector<const GRTreeNode*>& stack) const;
   // The (layer, x, y) edges the net's tree occupies, each once and sorted.
   void collectTreeEdges(const GRNet& net,
                         std::vector<std::array<int, 3>>& edges) const;
@@ -481,16 +485,6 @@ class GridGraph
                              bool adopted,
                              const std::vector<double>& net_costs,
                              F&& fn) const;
-  // A pin gcell and its top pin-access layer; vias above it are climbs.
-  struct PinAccessTop
-  {
-    std::pair<int, int> gcell;
-    int top;
-  };
-  // The net's pin-access tops, one per pin gcell, sorted by gcell.
-  std::vector<PinAccessTop> pinAccessTops(const GRNet& net) const;
-  // The top at gcell `loc` in pinAccessTops' result, or -1 off the pins.
-  static int pinAccessTop(const std::vector<PinAccessTop>& tops, PointT loc);
 
   utl::Logger* logger_;
   const std::vector<std::vector<int>> gridlines_;
