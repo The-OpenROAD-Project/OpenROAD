@@ -1187,6 +1187,24 @@ PlaceResult NesterovPlace::doNesterovPlace(int start_iter)
     log_->error(GPL, divergeCode_, divergeMsg_);
   }
 
+  // Placement converges at the target overflow, before any lower threshold.
+  if (npVars_.routability_driven_mode && start_iter == 0) {
+    const auto& thresholds = npVars_.routabilityInflationOverflows;
+    const auto unreachable
+        = std::ranges::count_if(thresholds, [this](const float threshold) {
+            return threshold < npVars_.targetOverflow;
+          });
+    if (unreachable > 0) {
+      log_->warn(GPL,
+                 437,
+                 "{} of {} routability thresholds are below the target "
+                 "overflow {:.3f} and will not run.",
+                 unreachable,
+                 thresholds.size(),
+                 npVars_.targetOverflow);
+    }
+  }
+
   // divergence snapshot info
   is_diverge_snapshot_saved_ = false;
   diverge_snapshot_wl_coef_x_ = 0;
