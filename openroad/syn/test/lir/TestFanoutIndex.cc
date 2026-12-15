@@ -2,6 +2,7 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <span>
@@ -57,12 +58,18 @@ class FanoutIndexTest : public ::testing::Test
     return design_.names().intern(absl::StrCat("port", next_port_++));
   }
 
-  // A plain flip-flop class, interned in the module being built.
+  Module* addMod(ModuleBuilder&& b)
+  {
+    const ModId id = addModuleOrFail(design_, std::move(b));
+    return id.isValid() ? &design_.module(id) : nullptr;
+  }
+
   static RegClassId flop(ModuleBuilder& b)
   {
-    return b.regClasses().intern(RegClass::generic(
-        RegFlags(),
-        regPinBit(RegPinType::kData) | regPinBit(RegPinType::kClock)));
+    return b.regClasses().intern(
+        RegClass::generic(RegFlags(),
+                          uint32_t{regPinBit(RegPinType::kData)}
+                              | uint32_t{regPinBit(RegPinType::kClock)}));
   }
 
   TestLiberty lib_;  // outlives design_, which points to its cells
@@ -75,12 +82,10 @@ TEST_F(FanoutIndexTest, HandlesEmptyAndZeroFaninModules)
 {
   // Empty module (n == 0).
   {
-    ModuleBuilder b;
-    const ModId mod_id = addModuleOrFail(design_, std::move(b));
-    ASSERT_TRUE(mod_id.isValid());
-    const Module& m = design_.module(mod_id);
-    ASSERT_EQ(m.size(), 0);
-    const FanoutIndex index(m);
+    Module* m = addMod(ModuleBuilder());
+    ASSERT_NE(m, nullptr);
+    ASSERT_EQ(m->size(), 0u);
+    const FanoutIndex index(*m);
     EXPECT_TRUE(index.isCurrent());
     EXPECT_EQ(index.numEntries(), 0);
   }
@@ -90,16 +95,15 @@ TEST_F(FanoutIndexTest, HandlesEmptyAndZeroFaninModules)
     ModuleBuilder b;
     const ObjId a = b.addPi(port(), 8);
     const ObjId k = b.addConst(8, 5);
-    const ModId mod_id = addModuleOrFail(design_, std::move(b));
-    ASSERT_TRUE(mod_id.isValid());
-    const Module& m = design_.module(mod_id);
-    const FanoutIndex index(m);
+    Module* m = addMod(std::move(b));
+    ASSERT_NE(m, nullptr);
+    const FanoutIndex index(*m);
     EXPECT_TRUE(index.isCurrent());
     EXPECT_EQ(index.numEntries(), 0);
-    EXPECT_THAT(index.fanouts(a), IsEmpty());
-    EXPECT_THAT(index.fanouts(k), IsEmpty());
-    EXPECT_EQ(index.numFanouts(a), 0);
-    EXPECT_EQ(index.numFanouts(k), 0);
+    for (const ObjId id : {a, k}) {
+      EXPECT_THAT(index.fanouts(id), IsEmpty());
+      EXPECT_EQ(index.numFanouts(id), 0);
+    }
   }
 }
 
@@ -113,21 +117,20 @@ TEST_F(FanoutIndexTest, ListsReadersInIdOrderOncePerFanin)
   const ObjId q_in = b.addRegisterIn(q, {x, clk});
   const ObjId po = b.addPo(port(), x);
   const ObjId k = b.addConst(8, 3);
-  const ModId mod_id = addModuleOrFail(design_, std::move(b));
-  ASSERT_TRUE(mod_id.isValid());
-  Module& m = design_.module(mod_id);
+  Module* m = addMod(std::move(b));
+  ASSERT_NE(m, nullptr);
 
-  const FanoutIndex index(m);
+  const FanoutIndex index(*m);
   EXPECT_TRUE(index.isCurrent());
   EXPECT_THAT(index.fanouts(a), ElementsAre(x, x));
   EXPECT_THAT(index.fanouts(x), ElementsAre(q_in, po));
-  // The pair links (q <-> q_in) are not fanins, so they are not fanouts.
+  // Pair links (q <-> q_in) are not fanins, so they are not fanouts.
   EXPECT_THAT(index.fanouts(q), ElementsAre(x));
   EXPECT_THAT(index.fanouts(q_in), IsEmpty());
   EXPECT_THAT(index.fanouts(clk), ElementsAre(q_in));
   EXPECT_THAT(index.fanouts(k), IsEmpty());
   EXPECT_EQ(index.numFanouts(a), 2);
-  EXPECT_EQ(index.numEntries(), 6);  // read by x: 3, q_in: 2, po: 1
+  EXPECT_EQ(index.numEntries(), 6);  // x: 3, q_in: 2, po: 1
 }
 
 TEST_F(FanoutIndexTest, SkipsDeadObjectsAndGoesStaleAfterAnEdit)
@@ -135,24 +138,21 @@ TEST_F(FanoutIndexTest, SkipsDeadObjectsAndGoesStaleAfterAnEdit)
   ModuleBuilder b;
   const ObjId a = b.addPi(port(), 8);
   const ObjId n = b.add(Op::kNot, 8, {a});
-  const ObjId y = b.add(Op::kBuf, 8, {a});
+  const ObjId y = b.add(Op::kNeg, 8, {a});
   b.addPo(port(), y);
-  const ModId mod_id = addModuleOrFail(design_, std::move(b));
-  ASSERT_TRUE(mod_id.isValid());
-  Module& m = design_.module(mod_id);
+  Module* m = addMod(std::move(b));
+  ASSERT_NE(m, nullptr);
 
-  Editor e(m);
+  Editor e(*m);
   e.remove(n);
-  const FanoutIndex index(m);
+  const FanoutIndex index(*m);
   EXPECT_THAT(index.fanouts(a), ElementsAre(y));
   EXPECT_THAT(index.fanouts(n), IsEmpty());
   e.add(Op::kNot, 8, {a});
   EXPECT_FALSE(index.isCurrent());
 }
 
-// Fanins and fanouts are exact inverses: for every live object x and every
-// object f, x reads f (as fanins) as many times as x appears among f's
-// fanouts, both in a FanoutIndex and in the Editor's FanoutLists.
+// Fanins and fanouts are exact inverses in both FanoutIndex and Editor.
 void expectFanoutsInvertFanins(Editor& e)
 {
   const Module& m = e.module();
@@ -165,16 +165,14 @@ void expectFanoutsInvertFanins(Editor& e)
     const std::span<const ObjId> fanins = m.fanins(x);
     fanin_entries += std::ssize(fanins);
     for (const ObjId f : fanins) {
-      const auto reads = std::count(fanins.begin(), fanins.end(), f);
-      const std::span<const ObjId> readers = index.fanouts(f);
-      EXPECT_EQ(std::count(readers.begin(), readers.end(), x), reads)
+      const std::ptrdiff_t reads = std::ranges::count(fanins, f);
+      EXPECT_EQ(std::ranges::count(index.fanouts(f), x), reads)
           << "object " << x.value() << " reads " << f.value();
     }
     const std::span<const ObjId> readers = index.fanouts(x);
     for (const ObjId y : readers) {
-      const std::span<const ObjId> y_fanins = m.fanins(y);
-      EXPECT_EQ(std::count(y_fanins.begin(), y_fanins.end(), x),
-                std::count(readers.begin(), readers.end(), y))
+      EXPECT_EQ(std::ranges::count(m.fanins(y), x),
+                std::ranges::count(readers, y))
           << "object " << y.value() << " is a fanout of " << x.value();
     }
     std::vector<ObjId> listed;
@@ -190,8 +188,6 @@ void expectFanoutsInvertFanins(Editor& e)
   EXPECT_EQ(index.numEntries(), fanin_entries);
 }
 
-// Every live state output and its input link to each other, and the output
-// has no fanins.
 void expectPairsLinked(const Module& m)
 {
   for (const ObjId id : m.objects()) {
@@ -208,8 +204,6 @@ void expectPairsLinked(const Module& m)
   }
 }
 
-// Registers (generic, with a QN kFan, and mapped, with its QN pin), a loop
-// pair, an instance with kFans and a Liberty cell with a kFan.
 class FanoutInverseTest : public FanoutIndexTest
 {
  protected:
@@ -249,19 +243,26 @@ class FanoutInverseTest : public FanoutIndexTest
     b.addPo(port(), cell_);
     b.addPo(port(), r_qn_);
     b.addPo(port(), b.add(Op::kXor, 8, {qn, qn}));
-    const ModId top = addModuleOrFail(design_, std::move(b));
-    ASSERT_TRUE(top.isValid());
-    top_ = &design_.module(top);
+    top_ = addMod(std::move(b));
+    ASSERT_NE(top_, nullptr);
   }
 
   LibCellId ha_;
   LibCellId dff_;
   ModId child_;
-  ObjId clk_, a_, q_, q_in_, loop_, loop_in_, cell_, r_, r_qn_;
+  ObjId clk_;
+  ObjId a_;
+  ObjId q_;
+  ObjId q_in_;
+  ObjId loop_;
+  ObjId loop_in_;
+  ObjId cell_;
+  ObjId r_;
+  ObjId r_qn_;
   Module* top_ = nullptr;
 };
 
-TEST_F(FanoutInverseTest, FaninsAndFanoutsAreInverses)
+TEST_F(FanoutInverseTest, FaninsAndFanoutsAreInversesAndSurviveEdits)
 {
   Module& m = *top_;
   EXPECT_EQ(m.cellId(cell_), ha_);
@@ -269,16 +270,9 @@ TEST_F(FanoutInverseTest, FaninsAndFanoutsAreInverses)
   expectPairsLinked(m);
   Editor e(m);
   expectFanoutsInvertFanins(e);
-  EXPECT_TRUE(e.fanouts(q_in_).empty());  // the pair link is no fanout
+  EXPECT_TRUE(e.fanouts(q_in_).empty());
   EXPECT_TRUE(e.fanouts(loop_in_).empty());
-}
 
-TEST_F(FanoutInverseTest, PairLinksAndInversesSurviveEdits)
-{
-  Module& m = *top_;
-  Editor e(m);
-  // A new register pair replaces q (its QN reader moves to a new kFan),
-  // and a new loop pair that nothing reads is swept with its input.
   const ObjId q2 = e.addRegisterOut(8, m.regClassId(q_));
   EXPECT_FALSE(m.stateIn(q2).isValid());
   EXPECT_EQ(m.faninCount(q2), 0);
@@ -296,7 +290,6 @@ TEST_F(FanoutInverseTest, PairLinksAndInversesSurviveEdits)
   expectPairsLinked(m);
   expectFanoutsInvertFanins(e);
 
-  // The spare pair, and the old register's data cone.
   EXPECT_GT(e.sweep(), 2);
   EXPECT_TRUE(m.isDead(spare));
   EXPECT_TRUE(m.isDead(spare_in));
@@ -311,6 +304,57 @@ TEST_F(FanoutInverseTest, PairLinksAndInversesSurviveEdits)
   EXPECT_TRUE(m.isOrdered());
   expectFanoutsInvertFanins(e);
   EXPECT_TRUE(e.commit(design_).ok()) << e.commit(design_);
+}
+
+TEST_F(FanoutIndexTest, HandlesUnorderedLastObjectDeadDupAndInvalid)
+{
+  ModuleBuilder b(design_.names().intern("fanout_edges"));
+  const ObjId p_last = b.addPlaceholder(4);
+  const ObjId dup_reader = b.add(Op::kAnd, 4, {p_last, p_last});
+  const ObjId en = b.addPi(port(), 4);
+  const ObjId comb = b.add(Op::kOr, 4, {en, dup_reader});
+  const ObjId dead_dup = b.add(Op::kXor, 4, {en, en});
+  const ObjId po0 = b.addPo(port(), dup_reader);
+  const ObjId po1 = b.addPo(port(), comb);
+  const ObjId last_pi = b.addPi(port(), 4);  // highest ObjId in module
+  b.drivePlaceholder(p_last, last_pi);
+  Module* m = addMod(std::move(b));
+  ASSERT_NE(m, nullptr);
+  ASSERT_EQ(last_pi.value(), m->size() - 1);
+
+  {
+    Editor e(*m);
+    e.remove(dead_dup);
+    ASSERT_TRUE(e.commit(design_).ok());
+  }
+
+  const FanoutIndex index(*m);
+  EXPECT_TRUE(index.isCurrent());
+  EXPECT_THAT(index.fanouts(last_pi), ElementsAre(dup_reader, dup_reader));
+  EXPECT_EQ(index.numFanouts(last_pi), 2);
+  EXPECT_THAT(index.fanouts(en), ElementsAre(comb));
+  EXPECT_THAT(index.fanouts(dup_reader), ElementsAre(comb, po0));
+  EXPECT_THAT(index.fanouts(comb), ElementsAre(po1));
+  EXPECT_THAT(index.fanouts(dead_dup), IsEmpty());
+  EXPECT_EQ(index.numEntries(), 6);  // dup_reader(2) + comb(2) + po0 + po1
+
+  // Metadata-only edit bumps revision and marks the index stale.
+  {
+    Editor e(*m);
+    e.setName(dup_reader, design_.names().intern("renamed_dup"));
+    ASSERT_TRUE(e.commit(design_).ok());
+  }
+  EXPECT_FALSE(index.isCurrent());
+  const FanoutIndex refreshed(*m);
+  EXPECT_TRUE(refreshed.isCurrent());
+  EXPECT_EQ(refreshed.numEntries(), 6);
+
+  // Invalid fanin slot in a malformed module is skipped safely.
+  Module malformed = m->clone();
+  const_cast<ObjId&>(malformed.fanins(dup_reader)[0]) = ObjId();
+  const FanoutIndex safe_idx(malformed);
+  EXPECT_THAT(safe_idx.fanouts(last_pi), ElementsAre(dup_reader));
+  EXPECT_EQ(safe_idx.numEntries(), 5);
 }
 
 }  // namespace

@@ -32,7 +32,7 @@ void Opendp::checkPlacement(const bool verbose,
                             const bool check_placeable)
 {
   const bool fixed_only = check_fixed && !check_placeable;
-  importDb(fixed_only);
+  importDb(fixed_only ? ImportMode::kFixedOnly : ImportMode::kAllCells);
   adjustNodesOrient();
 
   std::vector<Node*> placed_failures;
