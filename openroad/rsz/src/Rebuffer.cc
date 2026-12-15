@@ -4408,12 +4408,13 @@ void Rebuffer::planDriver(DriverPlan& job,
                       && job.start_critical);
     sta::Delay relaxation = 0.0;
     if (!critical) {
+      // original_tree_slack_error = slack - sta_slack; positive means the
+      // model was optimistic relative to STA, so subtract positive error to
+      // reduce relaxation rather than adding to it.
+      const float optimistic_error
+          = std::max(static_cast<float>(original_tree_slack_error), 0.0f);
       relaxation
-          = std::max<float>(
-                0.0f,
-                (timing_slack.toSeconds()
-                 - std::min(static_cast<float>(original_tree_slack_error),
-                            0.0f)))
+          = std::max<float>(0.0f, timing_slack.toSeconds() - optimistic_error)
                 / 4.0f
             + (clamped_gate_delay
                + criticalPathDelay(logger_, timing_tree).toSeconds())
