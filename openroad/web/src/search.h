@@ -164,6 +164,10 @@ class Search : public odb::dbBlockCallBackObj
   // Qt's Search emits `modified()` on.  TileGenerator uses it to drop its PNG
   // tile cache and push a redraw to connected clients.  Pass `{}` to clear.
   void setOnModified(std::function<void()> cb);
+  // Moves revision() and fires on_modified_ unconditionally (no per-index
+  // debounce), for edits that change rendering but not a spatial index
+  // (die/core area, region boxes) or that ODB does not report (chiplet moves).
+  void notifyModified();
 
   // Counter bumped on every design edit this object hears about, whether or
   // not setOnModified's callback fires for it.  That callback is deliberately
@@ -440,10 +444,6 @@ class Search : public odb::dbBlockCallBackObj
   // Shared by every owner-colour callback; see its definition for why it does
   // not always notify.
   void ownerColorsModified();
-  // Fire on_modified_ unconditionally (no per-index debounce).  Used for design
-  // edits that change rendering but not a spatial index (die/core area, region
-  // boxes), which invalidate()'s flag-based path would otherwise miss.
-  void notifyModified();
   // Shared, so a query keeps a child entry alive while setTopChip() clears the
   // map.  The top entry's is non-owning.
   std::shared_ptr<BlockData> getData(odb::dbBlock* block);

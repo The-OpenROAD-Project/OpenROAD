@@ -43,8 +43,10 @@ class SearchTest : public tst::Nangate45Fixture
       insts.insert(makeInst(block,
                             buffer,
                             ("u" + std::to_string(i)).c_str(),
-                            {.location = {i * 2000, 0},
-                             .status = odb::dbPlacementStatus::PLACED}));
+                            {
+                                .location = {i * 2000, 0},
+                                .status = odb::dbPlacementStatus::PLACED,
+                            }));
     }
     return insts;
   }
@@ -358,6 +360,27 @@ TEST_F(SearchTest, SetThreadCountAppliesToLaterBuilds)
 
   const std::set<size_t> caller{spdlog::details::os::thread_id()};
   EXPECT_EQ(buildThreads([&] { search.eagerInit(block_); }), caller);
+}
+
+// A chip set as the top before it has a block, as a failed read_def leaves
+// one, is indexed once a block is made on it, and that block's edits reach it.
+TEST_F(SearchTest, ABlockMadeOnTheTopChipLaterIsIndexed)
+{
+  odb::dbChip* const chip
+      = odb::dbChip::create(getDb(), getDb()->getTech(), "late");
+  Search search(getLogger(), kThreads);
+  search.setTopChip(chip);
+
+  odb::dbBlock* const block = odb::dbBlock::create(chip, "late");
+  block->setDieArea(odb::Rect(0, 0, kDieSize, kDieSize));
+  odb::dbInst* const moved = *placeBuffers(block, 3).begin();
+  search.setTopChip(chip);  // as TileGenerator::eagerInit() does
+  EXPECT_EQ(search.searchInsts(block, 0, 0, kDieSize, kDieSize).size(), 3U);
+
+  constexpr int kMid = kDieSize / 2;
+  moved->setLocation(kMid, kMid);
+  EXPECT_EQ(search.searchInsts(block, kMid, kMid, kDieSize, kDieSize).size(),
+            1U);
 }
 
 }  // namespace

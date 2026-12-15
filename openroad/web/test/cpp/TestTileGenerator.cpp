@@ -3190,6 +3190,21 @@ TEST_F(SideBySideDiesTest, ChipletEditsCountAsDesignEdits)
   tile_gen_->setDesignChangedCallback(nullptr);
 }
 
+// A tile drawn before a die moved is not cached once the move is noticed.
+TEST_F(SideBySideDiesTest, ATileRenderedBeforeAChipletMoveIsNotCached)
+{
+  makeDies();
+  const uint64_t rendered_at = tile_gen_->searchRevision();
+  getDb()->getChip()->findChipInst("die1")->setLoc(
+      odb::Point3D(kDie1X + 50000, 0, 0));
+  tile_gen_->noticeChipletEdits();
+
+  tile_gen_->tileCachePut("before", {1}, rendered_at);
+  EXPECT_EQ(tile_gen_->tileCacheSize(), 0u);
+  tile_gen_->tileCachePut("after", {1}, tile_gen_->searchRevision());
+  EXPECT_EQ(tile_gen_->tileCacheSize(), 1u);
+}
+
 // Records the tech layer of each Renderer::drawLayer pass while it lives.
 struct LayerPassRecorder
 {
@@ -7226,8 +7241,10 @@ TEST_F(TileGeneratorTest, TileCacheStoresEvictsAndPromotes)
   constexpr size_t kCap = 512;  // mirrors TileGenerator::kTileCacheCap
   for (size_t i = 0; i < kCap + 10; ++i) {
     tile_gen_->tileCachePut("k" + std::to_string(i),
-                            {static_cast<unsigned char>(i & 0xff),
-                             static_cast<unsigned char>((i >> 8) & 0xff)},
+                            {
+                                static_cast<unsigned char>(i & 0xff),
+                                static_cast<unsigned char>((i >> 8) & 0xff),
+                            },
                             tile_gen_->searchRevision());
   }
   EXPECT_EQ(tile_gen_->tileCacheSize(), kCap);

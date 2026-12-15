@@ -2031,7 +2031,8 @@ void TileGenerator::noticeChipletEdits()
 {
   const uint64_t generation = chipletsGeneration();
   if (announced_chiplets_generation_.exchange(generation) != generation) {
-    onDesignChanged();
+    // Through Search, so the revision moves before the tile cache is cleared.
+    search_->notifyModified();
   }
 }
 

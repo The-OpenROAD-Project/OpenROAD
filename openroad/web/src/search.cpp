@@ -228,8 +228,9 @@ void Search::setTopChip(odb::dbChip* chip)
   // that shapesReady()/getData() callers from other threads see
   // either the old or the new state, never a partial view.
   std::unique_lock lock(child_block_data_mutex_);
-  // Compared under the lock, so two calls never both swap.
-  if (top_chip_ == chip) {
+  // Compared under the lock, so two calls never both swap.  The same chip with
+  // another block, made or replaced since, is swapped too.
+  if (top_chip_ == chip && top_block_data_.block == block) {
     return;
   }
   // Set before clear() counts its edits: a build still seeing the old block

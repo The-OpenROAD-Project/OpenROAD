@@ -6245,6 +6245,8 @@ WebSocketResponse TileHandler::handleTile(const WebSocketRequest& req,
     }
   }
 
+  // Read before anything here reads the design; see tileCachePut().
+  const uint64_t rendered_at = gen_->searchRevision();
   TileVisibility vis;
   vis.parseFromJson(req.json);
 
@@ -6395,8 +6397,6 @@ WebSocketResponse TileHandler::handleTile(const WebSocketRequest& req,
     }
   }
 
-  // Read before drawing; see tileCachePut().
-  const uint64_t rendered_at = gen_->searchRevision();
   WebSocketResponse resp = renderTile(req.id,
                                       layer,
                                       z,
