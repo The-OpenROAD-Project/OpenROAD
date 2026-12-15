@@ -202,7 +202,11 @@ renderer's `drawLayer` for every visible layer, then its `drawObjects`), the
 DRC markers of `gui::select_marker_category`, then the selection and highlight
 groups from `select`, as the Qt GUI does. That is how one script, such as
 ORFS's `save_images.tcl`, can save the same views with either renderer.
-With a Qt window open, Qt draws the renderers, and `-web` draws none of them.
+Unlike the Qt GUI, which draws a renderer's `drawLayer` with its layer, `-web`
+draws every `drawLayer` over all the layers' shapes, and it calls `drawLayer`
+only for the layers of the top block and its child blocks, not for those of
+3DBlox chiplets. With a Qt window open, Qt draws the renderers, and `-web`
+draws none of them.
 
 The image is opaque: it is painted on the `Misc/Background` color a script has
 set, else on the Background color of the browser that last synced its display

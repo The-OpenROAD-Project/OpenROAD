@@ -57,44 +57,38 @@ ImageOverlays buildImageOverlays(ScriptView::Frame frame)
 
   // RenderThread::draw: the renderers' drawLayer for each visible layer, then
   // their drawObjects, under the selection, each judging its own controls by
-  // the image's options.  With a Qt window open, Qt draws them instead.
+  // the image's options.  Unlike Qt, every drawLayer lands above all the
+  // layers' shapes.  With a Qt window open, Qt draws them instead.
   if (frame.draw_renderers) {
-    // With debug_renderers on and the web server's hook installed, the
-    // tiles already drew every renderer but the heat maps, in both passes and
-    // by the image's controls (TileVisibility::renderer_controls).
-    const bool tiles_drew_renderers
-        = frame.vis.debug_renderers && TileGenerator::rendererHooksInstalled();
-    overlays.passes.emplace_back([controls = std::move(frame.renderer_controls),
-                                  layers = std::move(frame.renderer_layers),
-                                  tiles_drew_renderers](Painter& painter) {
-      const ScriptView::ImageRendererControls scope(controls.get());
-      Gui* gui = Gui::get();
-      // A console session gets no MainWindow::setBlock: bring the heat maps
-      // onto the design loaded since.
-      gui->getHeatMaps();
-      const std::set<Renderer*>& renderers = gui->renderers();
-      if (!tiles_drew_renderers) {
-        for (odb::dbTechLayer* layer : layers) {
-          for (Renderer* renderer : renderers) {
-            if (gui->isHeatMapRenderer(renderer)) {
-              continue;
+    overlays.passes.emplace_back(
+        [controls = std::move(frame.renderer_controls),
+         layers = std::move(frame.renderer_layers)](Painter& painter) {
+          const ScriptView::ImageRendererControls scope(controls.get());
+          Gui* gui = Gui::get();
+          // A console session gets no MainWindow::setBlock: bring the heat maps
+          // onto the design loaded since.
+          gui->getHeatMaps();
+          const std::set<Renderer*>& renderers = gui->renderers();
+          for (odb::dbTechLayer* layer : layers) {
+            for (Renderer* renderer : renderers) {
+              if (gui->isHeatMapRenderer(renderer)) {
+                continue;
+              }
+              painter.saveState();
+              renderer->drawLayer(layer, painter);
+              painter.restoreState();
             }
+          }
+          for (Renderer* renderer : renderers) {
             painter.saveState();
-            renderer->drawLayer(layer, painter);
+            if (HeatMapDataSource* heat_map = gui->getHeatMapOf(renderer)) {
+              drawHeatMap(*renderer, *heat_map, *controls, painter);
+            } else {
+              renderer->drawObjects(painter);
+            }
             painter.restoreState();
           }
-        }
-      }
-      for (Renderer* renderer : renderers) {
-        painter.saveState();
-        if (HeatMapDataSource* heat_map = gui->getHeatMapOf(renderer)) {
-          drawHeatMap(*renderer, *heat_map, *controls, painter);
-        } else if (!tiles_drew_renderers) {
-          renderer->drawObjects(painter);
-        }
-        painter.restoreState();
-      }
-    });
+        });
   }
 
   // DRCRenderer::drawObjects, which Qt draws among the renderers, before the

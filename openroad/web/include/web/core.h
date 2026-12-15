@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "odb/db.h"
+#include "odb/dbBlockCallBackObj.h"
 #include "odb/dbObject.h"
 #include "odb/geom.h"
 
@@ -1563,6 +1564,12 @@ class Gui
   std::set<HeatMapDataSource*> heat_maps_;
   std::map<HeatMapDataSource*, std::unique_ptr<Renderer>> heat_map_renderers_;
   std::vector<std::shared_ptr<HeatMapDataSource>> owned_heat_maps_;
+  // The block syncHeatMapChips last moved the heat maps to; the watcher loses
+  // its owner when the block is destroyed, since a new one can take its
+  // address.
+  bool heat_maps_synced_ = false;
+  odb::dbBlock* synced_block_ = nullptr;
+  odb::dbBlockCallBackObj synced_block_watcher_;
 
   // tcl commands needed to restore state
   std::vector<std::string> tcl_state_commands_;

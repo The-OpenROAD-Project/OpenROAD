@@ -6582,11 +6582,8 @@ std::vector<unsigned char> TileGenerator::renderTileBuffer(
       // layer-independent drawObjects pass runs once per tile, in
       // generateOverlayTile (and in renderImageBuffer for save_image),
       // rather than once per visible layer.
-      // A saved image's own controls, on whichever pool thread draws it.
-      TileFrame layer_frame = out_frame;
-      layer_frame.renderer_controls = vis.renderer_controls.get();
       drawRendererOverlay(
-          world_image_buffer, layer_frame, vis.debug_live, world_layer);
+          world_image_buffer, out_frame, vis.debug_live, world_layer);
     }
   }
 
@@ -7070,11 +7067,7 @@ std::vector<unsigned char> TileGenerator::renderImageBuffer(
       const int tx = tx_min + (tile_idx % total_tiles_x);
       const int ty = ty_min + (tile_idx / total_tiles_x);
       const auto debug_buf
-          = renderDebugRendererTile(z,
-                                    tx,
-                                    num_tiles - 1 - ty,
-                                    vis.debug_live,
-                                    vis.renderer_controls.get());
+          = renderDebugRendererTile(z, tx, num_tiles - 1 - ty, vis.debug_live);
       if (!debug_buf.empty()) {
         compositeTile(debug_buf,
                       kTileSizeInPixel,
@@ -7471,13 +7464,6 @@ Color toTileColor(const web::Painter::Color& c)
       .b = static_cast<unsigned char>(c.b),
       .a = static_cast<unsigned char>(c.a),
   };
-}
-
-/* static */
-bool TileGenerator::rendererHooksInstalled()
-{
-  const std::scoped_lock lock(rendererHooksMutex());
-  return static_cast<bool>(rendererHooks().draw);
 }
 
 /* static */
@@ -8425,8 +8411,7 @@ std::vector<unsigned char> TileGenerator::renderDebugRendererTile(
     const int z,
     const int x,
     int y,
-    const bool debug_live,
-    const RendererControls* renderer_controls) const
+    const bool debug_live) const
 {
   // Composited into save_image, which works at the unscaled tile size.
   constexpr double effective_dpr = 1.0;
@@ -8441,9 +8426,8 @@ std::vector<unsigned char> TileGenerator::renderDebugRendererTile(
     return {};
   }
   const double tile_dbu_size = full_bounds.maxDXDY() / num_tiles_at_zoom;
-  TileFrame frame = tileFrame(
+  const TileFrame frame = tileFrame(
       full_bounds, x, y, tile_dbu_size, dim / tile_dbu_size, effective_dpr);
-  frame.renderer_controls = renderer_controls;
 
   drawRendererOverlay(image, frame, debug_live, /*layer=*/nullptr);
   return image;

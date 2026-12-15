@@ -29,6 +29,7 @@
 #include "heatMapRenderer.h"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
+#include "odb/dbBlockCallBackObj.h"
 #include "odb/dbTransform.h"
 #include "odb/geom.h"
 #include "odb/geom_boost.h"
@@ -1479,7 +1480,6 @@ void HeatMapDataSource::drawMapForImage(Painter& painter)
 {
   setIssueRedraw(false);
   destroyMap();
-  ensureMap();
   drawMap(painter);
   destroyMap();
   setIssueRedraw(true);
@@ -1512,11 +1512,24 @@ class HeatMapRenderer : public Renderer
       return;
     }
 
-    // A design read since it was shown is another block: show it again, so
-    // the map's callbacks move to the new block.
-    if (first_paint_ || shown_chip_ != datasource_.getChip()) {
+    // A design read since it was last shown is shown again, so the map's
+    // callbacks move to the new block.  The new chip or block can sit at the
+    // old one's address, so a destroyed block is told by its watcher.
+    odb::dbChip* chip = datasource_.getChip();
+    odb::dbBlock* block = datasource_.getBlock();
+    const bool new_design
+        = shown_chip_ != nullptr
+          && (shown_chip_ != chip || shown_block_ != block
+              || (shown_block_ != nullptr && !shown_block_watcher_.hasOwner()));
+    if (first_paint_ || new_design) {
+      if (!first_paint_) {
+        datasource_.onHide();
+      }
       first_paint_ = false;
-      shown_chip_ = datasource_.getChip();
+      watchShown(chip, block);
+      if (new_design) {
+        datasource_.markMapStale();
+      }
       datasource_.ensureMap();
       datasource_.onShow();
     }
@@ -1551,10 +1564,23 @@ class HeatMapRenderer : public Renderer
   }
 
  private:
+  void watchShown(odb::dbChip* chip, odb::dbBlock* block)
+  {
+    shown_chip_ = chip;
+    shown_block_ = block;
+    shown_block_watcher_.removeOwner();
+    if (block != nullptr) {
+      shown_block_watcher_.addOwner(block);
+    }
+  }
+
   HeatMapDataSource& datasource_;
   bool first_paint_;
-  // The chip the map was last shown on.
+  // The chip and block the map was last shown on; the watcher loses its
+  // owner when the block is destroyed.
   odb::dbChip* shown_chip_ = nullptr;
+  odb::dbBlock* shown_block_ = nullptr;
+  odb::dbBlockCallBackObj shown_block_watcher_;
 
   static constexpr char kDatasourcePrefix[] = "data#";
   static constexpr char kGroupnamePrefix[] = "HeatMap#";

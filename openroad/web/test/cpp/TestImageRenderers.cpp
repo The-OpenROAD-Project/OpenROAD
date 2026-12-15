@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-// What save_image -web draws of the registered renderers and heat maps, with
-// and without the web server's debug_renderers pass.
+// What save_image -web draws of the registered renderers and heat maps.
 
 #include <unistd.h>
 
@@ -100,11 +99,16 @@ class CountingHeatMap : public HeatMapDataSource
   int populates = 0;
   int shows = 0;
   int hides = 0;
+  // False: populating fails, as RUDY's does with an unplaced instance.
+  bool populate_ok = true;
 
  protected:
   bool populateMap() override
   {
     ++populates;
+    if (!populate_ok) {
+      return false;
+    }
     addToMap(getBounds(), 50.0);
     return true;
   }
@@ -136,6 +140,11 @@ class ImageRenderersTest : public tst::Nangate45Fixture
 
   void TearDown() override
   {
+    // ~WebServer leaves the renderer hooks and the headless viewer installed;
+    // stop() removes them, so no later test sees this server's.
+    if (server_->isRunning()) {
+      server_->stop();
+    }
     server_.reset();
     Tcl_DeleteInterp(interp_);
     for (const std::string& path : files_) {
@@ -143,7 +152,7 @@ class ImageRenderersTest : public tst::Nangate45Fixture
     }
   }
 
-  // The debug_renderers pass draws only with the server's hook installed.
+  // Installs the renderer hooks that draw debug renderers into tiles.
   void serve()
   {
     server_->serve(0, "127.0.0.1", BrowserLaunch::kNever, std::string(32, 'a'));
@@ -198,8 +207,9 @@ TEST_F(ImageRenderersTest, DrawLayerIsDrawnForTheVisibleLayers)
   EXPECT_EQ(pixel(hidden, layerRect()), pixel(plain, layerRect()));
 }
 
-// With debug_renderers on, the tiles draw the renderers; the image's own pass
-// must not draw them again, or a semi-transparent fill comes out darker.
+// With debug_renderers on and the hooks installed, the image's own pass still
+// draws each renderer once: a second draw comes out darker in a
+// semi-transparent fill.
 TEST_F(ImageRenderersTest, DebugRenderersDrawEachRendererOnce)
 {
   serve();
@@ -212,9 +222,9 @@ TEST_F(ImageRenderersTest, DebugRenderersDrawEachRendererOnce)
   EXPECT_EQ(pixel(debug, layerRect()), pixel(once, layerRect()));
 }
 
-// An image's renderer option holds in the debug_renderers pass too: the tiles'
-// threads read the image's controls, not the shared ones.
-TEST_F(ImageRenderersTest, AnOptionHoldsInTheDebugRenderersPass)
+// An image's renderer option holds with debug_renderers on too, and the shared
+// control is left as it was.
+TEST_F(ImageRenderersTest, AnOptionHoldsWithDebugRenderersOn)
 {
   serve();
   const std::vector<unsigned char> plain = image({{"debug_renderers", true}});
@@ -303,7 +313,40 @@ TEST_F(ImageRenderersTest, ASharedHeatMapIsShownAgainOnANewChip)
   Gui::get()->setRendererControl("Heat Maps/Moving", false);
   Gui::get()->unregisterHeatMap(&heat_map);
   EXPECT_EQ(heat_map.shows, 2);
-  EXPECT_EQ(heat_map.hides, 0);
+  EXPECT_EQ(heat_map.hides, 1) << "hidden from the old chip first";
+}
+
+// A block destroyed and created again on the same chip, as a new design read
+// can do at the old addresses, is shown again and its map built anew.
+TEST_F(ImageRenderersTest, ASharedHeatMapIsShownAgainOnANewBlock)
+{
+  CountingHeatMap heat_map(getLogger(), "Reborn");
+  heat_map.setChip(chip_);
+  Gui::get()->registerHeatMap(&heat_map);
+  Gui::get()->setRendererControl("Heat Maps/Reborn", true);
+  image();
+  odb::dbBlock::destroy(block_);
+  block_ = odb::dbBlock::create(chip_, "reborn");
+  block_->setDieArea(odb::Rect(0, 0, kSide, kSide));
+  image();
+  Gui::get()->setRendererControl("Heat Maps/Reborn", false);
+  Gui::get()->unregisterHeatMap(&heat_map);
+  EXPECT_EQ(heat_map.shows, 2);
+  EXPECT_EQ(heat_map.hides, 1);
+  EXPECT_EQ(heat_map.populates, 2) << "the old block's map is not reused";
+}
+
+// A map that fails to populate is tried once per image, so its warning (such
+// as RUDY's GRT-0120) is printed once.
+TEST_F(ImageRenderersTest, AFailingMapIsPopulatedOncePerImage)
+{
+  CountingHeatMap heat_map(getLogger(), "Failing");
+  heat_map.setChip(chip_);
+  heat_map.populate_ok = false;
+  Gui::get()->registerHeatMap(&heat_map);
+  image({{"Heat Maps/Failing", true}});
+  Gui::get()->unregisterHeatMap(&heat_map);
+  EXPECT_EQ(heat_map.populates, 1);
 }
 
 }  // namespace

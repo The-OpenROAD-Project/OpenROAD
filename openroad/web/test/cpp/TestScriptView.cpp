@@ -254,6 +254,15 @@ TEST_F(ScriptViewTest, ARendererControlInAnImagesOptionsHoldsForTheImage)
   Gui::get()->unregisterRenderer(&renderer);
 }
 
+// An image's own pass draws the renderers, so its tiles draw none: they are
+// drawn by whichever command or pool thread runs, and only where a tile is.
+TEST_F(ScriptViewTest, AnImagesTilesDrawNoRenderers)
+{
+  const ScriptView::Frame frame = view_.frame({{"debug_renderers", true}});
+  EXPECT_TRUE(frame.draw_renderers);
+  EXPECT_FALSE(frame.vis.debug_renderers);
+}
+
 // A backend with a window, as Qt's MainWindow is.
 class WindowBackend : public GuiBackend
 {
@@ -274,15 +283,17 @@ TEST_F(ScriptViewTest, WithAQtWindowAnImageDrawsNoRenderers)
   Gui::get()->registerRenderer(&renderer);
   WindowBackend window;
   Gui::get()->setBackend(&window);
-  ASSERT_TRUE(Gui::hasUI());
+  EXPECT_TRUE(Gui::hasUI());
   getLogger()->redirectStringBegin();
-  const ScriptView::Frame frame = view_.frame({{"Test Group/A", false}});
+  const ScriptView::Frame frame
+      = view_.frame({{"Test Group/A", false}, {"debug_renderers", true}});
   const std::string log = getLogger()->redirectStringEnd();
   Gui::get()->setBackend(nullptr);
   EXPECT_NE(log.find("WEB-0135"), std::string::npos);
   EXPECT_FALSE(frame.draw_renderers);
   EXPECT_TRUE(frame.renderer_layers.empty());
-  EXPECT_EQ(frame.vis.renderer_controls, nullptr);
+  EXPECT_FALSE(frame.vis.debug_renderers)
+      << "the tiles would draw the renderers that Qt draws";
 
   const ScriptView::Frame without = view_.frame({{"Test Group/A", false}});
   EXPECT_TRUE(without.draw_renderers);

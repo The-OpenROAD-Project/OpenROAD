@@ -862,8 +862,21 @@ void Gui::syncHeatMapChips()
 
   // Console and headless sessions do not receive MainWindow::setBlock().
   auto* chip = db_->getChip();
+  odb::dbBlock* block = chip != nullptr ? chip->getBlock() : nullptr;
+  const bool block_changed
+      = block != synced_block_
+        || (synced_block_ != nullptr && !synced_block_watcher_.hasOwner());
+  const bool new_block = heat_maps_synced_ && block_changed;
+  if (block_changed || !heat_maps_synced_) {
+    heat_maps_synced_ = true;
+    synced_block_ = block;
+    synced_block_watcher_.removeOwner();
+    if (block != nullptr) {
+      synced_block_watcher_.addOwner(block);
+    }
+  }
   for (auto* heat_map : heat_maps_) {
-    if (heat_map->getChip() != chip) {
+    if (new_block || heat_map->getChip() != chip) {
       heat_map->setChip(chip);
       heat_map->destroyMap();
     }

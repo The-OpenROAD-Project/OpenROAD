@@ -359,10 +359,9 @@ ScriptView::Frame ScriptView::frame(
     frame.selection = selection_;
   }
   frame.highlights = highlights_;
-  if (draw_renderers) {
-    // The debug renderers drawn into the tiles read them too.
-    frame.vis.renderer_controls = renderer_controls;
-  }
+  // The image's own pass draws the renderers (buildImageOverlays), whatever
+  // thread or command draws the tiles, and draws none with a Qt window open.
+  frame.vis.debug_renderers = false;
   frame.renderer_controls = std::move(renderer_controls);
   frame.draw_renderers = draw_renderers;
   if (draw_renderers) {
