@@ -239,12 +239,12 @@ class lefinReader
     std::string layer_name;
     std::function<void(dbTechLayer*)> attach;
     std::function<void()> drop;
-    // Names the rule in the diagnostics when it has no owner layer.
-    std::string rule_name{};
   };
 
  private:
   std::vector<PendingLayerRef> pending_layer_refs_;
+  std::vector<std::string> pending_tap_distance_rules_;
+  std::vector<std::string> pending_tap_distances_;
 };
 
 class lefin

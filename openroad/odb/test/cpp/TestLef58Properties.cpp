@@ -1580,4 +1580,55 @@ END LIBRARY
   EXPECT_EQ(tech->findTapDistance("TAPTYPE_BAD"), nullptr);
 }
 
+TEST_F(Fixture, TestLef58TapRulesBeforeUnits)
+{
+  const std::string lef_path = "results/TestLef58TapRulesBeforeUnits.lef";
+  std::ofstream(lef_path) << R"(VERSION 5.8 ;
+PROPERTYDEFINITIONS
+  LAYER LEF58_TYPE STRING ;
+  LIBRARY LEF58_TAPDISTANCERULE STRING "
+    TAPDISTANCERULE TAP_RULE DEFAULT 50 LAYER WELLDIST_A 5 ;
+  " ;
+  LIBRARY LEF58_TAPDISTANCE STRING "
+    TAPDISTANCE
+      HALFROW 1 LEFT TAPDISTANCERULE TAP_RULE
+      HALFROW 1 RIGHT 12.5
+      TAPTYPE TAPTYPE_NW ;
+  " ;
+END PROPERTYDEFINITIONS
+UNITS
+  DATABASE MICRONS 2000 ;
+END UNITS
+LAYER WELLDIST_A
+  TYPE MASTERSLICE ;
+  PROPERTY LEF58_TYPE "TYPE WELLDISTANCE ;" ;
+END WELLDIST_A
+END LIBRARY
+)";
+
+  dbDatabase* db = dbDatabase::create();
+  db->setLogger(&logger_);
+  const int warns_before = logger_.getWarningCount();
+  lefin reader(db, &logger_, false);
+  dbTech* tech = reader.createTech("tech_2000", lef_path.c_str());
+  ASSERT_NE(tech, nullptr);
+  EXPECT_EQ(logger_.getWarningCount(), warns_before);
+  EXPECT_EQ(tech->getDbUnitsPerMicron(), 2000);
+
+  dbTechTapDistanceRule* rule = tech->findTapDistanceRule("TAP_RULE");
+  ASSERT_NE(rule, nullptr);
+  EXPECT_EQ(rule->getDefaultDistance(), 100000);
+  int dist = 0;
+  EXPECT_TRUE(rule->findLayerDistance(tech->findLayer("WELLDIST_A"), dist));
+  EXPECT_EQ(dist, 10000);
+
+  dbTechTapDistance* td = tech->findTapDistance("TAPTYPE_NW");
+  ASSERT_NE(td, nullptr);
+  const int idx = td->findEntryIndex(1, dbTechTapDistance::RIGHT);
+  ASSERT_GE(idx, 0);
+  EXPECT_FALSE(td->isRule(idx));
+  EXPECT_EQ(td->getDistance(idx), 25000);
+  dbDatabase::destroy(db);
+}
+
 }  // namespace odb

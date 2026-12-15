@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "boost/polygon/polygon.hpp"
+#include "fmt/ostream.h"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbObject.h"
@@ -2067,7 +2068,7 @@ void lefout::writePropertyDefinition(std::ostream& out, dbProperty* prop)
 inline void lefout::writeObjectPropertyDefinitions(
     std::ostream& out,
     dbObject* obj,
-    std::unordered_map<std::string, int16_t>& propertiesMap)
+    std::unordered_map<std::string, uint16_t>& propertiesMap)
 {
   int bitNumber;
   switch (obj->getObjectType()) {
@@ -2109,7 +2110,7 @@ inline void lefout::writeObjectPropertyDefinitions(
 
 void lefout::writePropertyDefinitions(std::ostream& out, dbLib* lib)
 {
-  std::unordered_map<std::string, int16_t> propertiesMap;
+  std::unordered_map<std::string, uint16_t> propertiesMap;
   dbTech* tech = lib->getTech();
 
   fmt::print(out, "{}", "\nPROPERTYDEFINITIONS\n");
@@ -2126,13 +2127,13 @@ void lefout::writePropertyDefinitions(std::ostream& out, dbLib* lib)
   for (dbMaster* master : lib->getMasters()) {
     if ((isLef58EndCapType(master->getType()) || master->isTapWall()
          || !master->getTapType().empty())
-        && !(propertiesMap["LEF58_CLASS"] & (0x1 << 2))) {
-      propertiesMap["LEF58_CLASS"] |= (0x1 << 2);
+        && !(propertiesMap["LEF58_CLASS"] & (1U << 2))) {
+      propertiesMap["LEF58_CLASS"] |= (1U << 2);
       fmt::print(out, "    MACRO LEF58_CLASS STRING ;\n");
     }
     if (!master->getTapCenterOffsets().empty()
-        && !(propertiesMap["LEF58_TAPCENTEROFFSET"] & (0x1 << 2))) {
-      propertiesMap["LEF58_TAPCENTEROFFSET"] |= (0x1 << 2);
+        && !(propertiesMap["LEF58_TAPCENTEROFFSET"] & (1U << 2))) {
+      propertiesMap["LEF58_TAPCENTEROFFSET"] |= (1U << 2);
       fmt::print(out, "    MACRO LEF58_TAPCENTEROFFSET STRING ;\n");
     }
     writeObjectPropertyDefinitions(out, master, propertiesMap);

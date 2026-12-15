@@ -99,6 +99,8 @@ void lefinReader::init()
   rounding_dbu_candidates_.clear();
   incomplete_props_.clear();
   pending_layer_refs_.clear();
+  pending_tap_distance_rules_.clear();
+  pending_tap_distances_.clear();
 
   if (!override_lef_dbu_) {
     lef_units_ = 0;
@@ -1886,12 +1888,10 @@ void lefinReader::propDef(LefParser::lefiProp* prop)
     parser.parse(prop->string());
   } else if (std::string(prop->propName()) == "LEF58_TAPDISTANCERULE"
              && tech_ != nullptr && prop->hasString()) {
-    TapDistanceRuleParser parser(tech_, this, pending_layer_refs_);
-    parser.parse(prop->string());
+    pending_tap_distance_rules_.emplace_back(prop->string());
   } else if (std::string(prop->propName()) == "LEF58_TAPDISTANCE"
              && tech_ != nullptr && prop->hasString()) {
-    TapDistanceParser parser(tech_, this);
-    parser.parse(prop->string());
+    pending_tap_distances_.emplace_back(prop->string());
   }
 }
 
@@ -2560,27 +2560,31 @@ bool lefinReader::readLefInner(const char* lef_file)
     if (auto* ref_layer = tech_->findLayer(ref.layer_name.c_str())) {
       ref.attach(ref_layer);
     } else {
-      if (ref.owner != nullptr) {
-        logger_->warn(
-            utl::ODB,
-            568,
-            "dropping {} for layer {} for referencing undefined layer {}",
-            ref.prop_name,
-            ref.owner->getName(),
-            ref.layer_name);
-      } else {
-        logger_->warn(utl::ODB,
-                      571,
-                      "dropping {} {} for referencing undefined layer {}",
-                      ref.prop_name,
-                      ref.rule_name,
-                      ref.layer_name);
-      }
+      logger_->warn(
+          utl::ODB,
+          568,
+          "dropping {} for layer {} for referencing undefined layer {}",
+          ref.prop_name,
+          ref.owner->getName(),
+          ref.layer_name);
       dropped_rules.insert(ref.rule_key);
       ref.drop();
     }
   }
   pending_layer_refs_.clear();
+
+  if (tech_ != nullptr) {
+    TapDistanceRuleParser tap_rule_parser(tech_, this);
+    for (const std::string& prop_str : pending_tap_distance_rules_) {
+      tap_rule_parser.parse(prop_str);
+    }
+    TapDistanceParser tap_dist_parser(tech_, this);
+    for (const std::string& prop_str : pending_tap_distances_) {
+      tap_dist_parser.parse(prop_str);
+    }
+  }
+  pending_tap_distance_rules_.clear();
+  pending_tap_distances_.clear();
 
   std::string p = lef_file;
   std::vector<std::string> parts;

@@ -153,7 +153,7 @@ class lefout
   inline void writeObjectPropertyDefinitions(
       std::ostream& out,
       dbObject* obj,
-      std::unordered_map<std::string, int16_t>& propertiesMap);
+      std::unordered_map<std::string, uint16_t>& propertiesMap);
 
   int determineBloat(dbTechLayer* layer) const;
   void insertObstruction(dbTechLayer* layer,

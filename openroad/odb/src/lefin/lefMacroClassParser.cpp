@@ -21,7 +21,7 @@ namespace odb::lefMacroClassType {
  * @return qi::rule<std::string_view::iterator, space_type>
  */
 template <class T, class TapOpts>
-auto endcap(const T& make_lit, const TapOpts& tap_opts)
+static auto endcap(const T& make_lit, const TapOpts& tap_opts)
 {
   return qi::copy(
       lit("ENDCAP")
@@ -75,7 +75,7 @@ auto block(const T& make_lit)
 }
 
 template <class T, class TapOpts>
-auto core(const T& make_lit, const TapOpts& tap_opts)
+static auto core(const T& make_lit, const TapOpts& tap_opts)
 {
   return qi::copy(
       make_lit("CORE", odb::dbMasterType::CORE)

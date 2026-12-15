@@ -78,6 +78,21 @@ bool TapDistanceRuleParser::parseSubRule(const std::string& s)
     return true;
   }
 
+  std::vector<std::pair<dbTechLayer*, double>> resolved_layers;
+  resolved_layers.reserve(layer_clauses.size());
+  for (const auto& [lname, dist_um] : layer_clauses) {
+    dbTechLayer* ref_layer = tech_->findLayer(lname.c_str());
+    if (ref_layer == nullptr) {
+      lefin_->warning(571,
+                      "dropping LEF58_TAPDISTANCERULE {} for referencing "
+                      "undefined layer {}",
+                      rule_name,
+                      lname);
+      return true;
+    }
+    resolved_layers.emplace_back(ref_layer, dist_um);
+  }
+
   dbTechTapDistanceRule* rule = dbTechTapDistanceRule::create(tech_);
   rule->setName(rule_name);
   if (has_default) {
@@ -85,18 +100,8 @@ bool TapDistanceRuleParser::parseSubRule(const std::string& s)
     rule->setDefaultDistance(lefin_->dbdist(default_val));
   }
 
-  for (const auto& [lname, dist_um] : layer_clauses) {
-    const int dist_dbu = lefin_->dbdist(dist_um);
-    pending_refs_.push_back(lefinReader::PendingLayerRef{
-        .rule_key = rule,
-        .owner = nullptr,
-        .prop_name = "LEF58_TAPDISTANCERULE",
-        .layer_name = lname,
-        .attach = [rule, dist_dbu](
-                      dbTechLayer* l) { rule->addLayerDistance(l, dist_dbu); },
-        .drop = [rule] { dbTechTapDistanceRule::destroy(rule); },
-        .rule_name = rule_name,
-    });
+  for (const auto& [ref_layer, dist_um] : resolved_layers) {
+    rule->addLayerDistance(ref_layer, lefin_->dbdist(dist_um));
   }
 
   return true;
