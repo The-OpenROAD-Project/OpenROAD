@@ -81,6 +81,7 @@ void IOPlacer::clear()
   layer_blocked_shapes_.clear();
   pin_size_cache_.clear();
   spacing_cache_.clear();
+  place_pin_blocking_cache_.clear();
   *parms_ = Parameters();
 }
 
@@ -3161,6 +3162,50 @@ struct IOPlacer::ManualPinBlocking
   size_t num_intervals_;
 };
 
+void IOPlacer::addPlacePinBoundaryBlocking(odb::dbTechLayer* layer,
+                                           const int width,
+                                           const int height)
+{
+  const int layer_level = layer->getRoutingLevel();
+  const std::tuple<int, int, int> key{layer_level, width, height};
+  const auto cached = place_pin_blocking_cache_.find(key);
+  if (cached == place_pin_blocking_cache_.end()) {
+    debugPrint(logger_,
+               utl::PPL,
+               "place_pin",
+               1,
+               "Scanning the PDN and obstructions for layer {} and pin size "
+               "({:.3f}um, {:.3f}um).",
+               layer->getName(),
+               getBlock()->dbuToMicrons(width),
+               getBlock()->dbuToMicrons(height));
+    const size_t num_intervals = excluded_intervals_.size();
+    getBlockedRegionsFromDbObstructions();
+    getBlockedRegionsFromPDN();
+    // checkBlocked only reads the pin layer
+    BoundaryBlocking blocking;
+    std::copy_if(excluded_intervals_.begin() + num_intervals,
+                 excluded_intervals_.end(),
+                 std::back_inserter(blocking.intervals),
+                 [layer_level](const Interval& interval) {
+                   return interval.getLayer() == layer_level;
+                 });
+    const auto shapes = layer_blocked_shapes_.find(layer_level);
+    if (shapes != layer_blocked_shapes_.end()) {
+      blocking.polygon_shapes = shapes->second;
+    }
+    place_pin_blocking_cache_.emplace(key, std::move(blocking));
+    return;
+  }
+  const BoundaryBlocking& blocking = cached->second;
+  excluded_intervals_.insert(excluded_intervals_.end(),
+                             blocking.intervals.begin(),
+                             blocking.intervals.end());
+  if (!blocking.polygon_shapes.empty()) {
+    layer_blocked_shapes_[layer_level] = blocking.polygon_shapes;
+  }
+}
+
 void IOPlacer::placePin(odb::dbBTerm* bterm,
                         odb::dbTechLayer* layer,
                         int x,
@@ -3217,8 +3262,7 @@ void IOPlacer::placePin(odb::dbBTerm* bterm,
     // block boundary PDN shapes for the checks below. Macros are not
     // included, since their intervals block all layers and the pin position
     // is an explicit request
-    getBlockedRegionsFromDbObstructions();
-    getBlockedRegionsFromPDN();
+    addPlacePinBoundaryBlocking(layer, width, height);
     movePinToTrack(pos, layer_level);
     Edge edge;
     odb::dbTrackGrid* track_grid = getBlock()->findTrackGrid(layer);

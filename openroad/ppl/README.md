@@ -255,6 +255,13 @@ place_pin
 | `-force_to_die_boundary` | When this flag is enabled, the pin will be snapped to the nearest routing track, next to the die boundary. |
 | `-placed_status` | When this flag is enabled, the pin will have PLACED as its placement status, instead of the FIXED status. |
 
+With `-force_to_die_boundary`, the die boundary blocking of PDN shapes and obstructions
+is computed by the first `place_pin` call for each layer and pin size, and reused by the
+calls that follow it until the next `place_pins` run.
+Create the PDN and obstructions before the first `place_pin` call, since later changes to them
+are not seen by these calls.
+Fixed power and ground pins, including those placed by `place_pin`, are checked on every call.
+
 ### Place all Pins
 
 The `place_pins` command places all pins together. Use the following command to perform pin placement:
