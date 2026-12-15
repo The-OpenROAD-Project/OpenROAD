@@ -204,8 +204,10 @@ std::optional<Rudy::Deposit> Rudy::makeDeposit(odb::Rect net_rect) const
   // A line on the top/right die edge grows outside the grid; keep it inside.
   net_rect.moveDelta(std::min(0, grid_block_.xMax() - net_rect.xMax()),
                      std::min(0, grid_block_.yMax() - net_rect.yMax()));
-  return Deposit{.rect = net_rect,
-                 .congestion = (hpwl * wire_width_) / net_rect.area()};
+  return Deposit{
+      .rect = net_rect,
+      .congestion = (hpwl * wire_width_) / net_rect.area(),
+  };
 }
 
 float Rudy::depositDemand(const Deposit& deposit, const odb::Rect& tile_box)
