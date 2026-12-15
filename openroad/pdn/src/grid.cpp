@@ -1510,7 +1510,7 @@ void Grid::makeInitialObstructions(odb::dbBlock* block,
         = !is_padframe && (master->isCore() || master->isEndCap());
     const ShapeVectorMap inst_obs
         = (is_padframe || is_row_cell)
-              ? InstanceGrid::getPadObstructions(inst, is_padframe)
+              ? InstanceGrid::getDetailedInstanceObstructions(inst, is_padframe)
               : InstanceGrid::getInstanceObstructions(inst);
     for (const auto& [layer, shapes] : inst_obs) {
       obs[layer].insert(obs[layer].end(), shapes.begin(), shapes.end());
@@ -1939,8 +1939,8 @@ odb::Rect InstanceGrid::getGridBoundary() const
   return getDomainBoundary();
 }
 
-ShapeVectorMap InstanceGrid::getPadObstructions(odb::dbInst* inst,
-                                                bool include_pins)
+ShapeVectorMap InstanceGrid::getDetailedInstanceObstructions(odb::dbInst* inst,
+                                                             bool include_pins)
 {
   using boost::polygon::operators::operator&=;
   using boost::polygon::operators::operator-=;
@@ -1950,9 +1950,9 @@ ShapeVectorMap InstanceGrid::getPadObstructions(odb::dbInst* inst,
   const odb::dbTransform transform = inst->getTransform();
   auto* master = inst->getMaster();
 
-  // Pin metal of the pad, in master coordinates, kept per net and as a union.
-  // Only routing geometry is considered: an obstruction on a cut layer is never
-  // coincident with a pin in any useful sense.
+  // Pin metal of the instance, in master coordinates, kept per net and as a
+  // union. Only routing geometry is considered: an obstruction on a cut layer
+  // is never coincident with a pin in any useful sense.
   odb::PtrMap<odb::dbTechLayer,
               odb::PtrMap<odb::dbNet, odb::geom::BoostPolygon90Set>>
       pin_metal;
