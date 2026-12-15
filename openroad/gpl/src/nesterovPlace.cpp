@@ -928,6 +928,7 @@ bool NesterovPlace::runRoutability(const int iter, float& curA)
   min_hpwl_ = std::numeric_limits<int64_t>::max();
   // The old divergence snapshot predates the inflation; never revert to it.
   is_diverge_snapshot_saved_ = false;
+  diverge_revert_count_ = 0;
   is_min_hpwl_ = false;
   overflow_update_is_stale_ = true;
   return true;
