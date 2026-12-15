@@ -51,6 +51,14 @@ constexpr float kMaxDensity = 1.0f;
 constexpr float kMinCeiling = 0.50f;
 constexpr float kMaxCeiling = 0.95f;
 
+// Whether `at` is in `area`, whose upper edges belong to the next GCell as in
+// the congestion map's lookup.
+bool holds(const odb::Rect& area, const odb::Point& at)
+{
+  return at.x() >= area.xMin() && at.x() < area.xMax() && at.y() >= area.yMin()
+         && at.y() < area.yMax();
+}
+
 }  // namespace
 
 BufferSiteFinder::BufferSiteFinder(Resizer* resizer)
@@ -375,8 +383,7 @@ std::optional<odb::Point> BufferSiteFinder::searchSpot(
             x, grid->row_y[row], x + width, grid->row_y[row] + height);
         // The origin, not the whole footprint: a cell wider than the bounds
         // belongs to the area holding its lower-left corner.
-        if (!bounds.intersects(
-                odb::Point(footprint.xMin(), footprint.yMin()))) {
+        if (!holds(bounds, odb::Point(footprint.xMin(), footprint.yMin()))) {
           continue;
         }
         if (accept(footprint)) {
@@ -403,7 +410,7 @@ odb::Point BufferSiteFinder::freeSiteInRegion(const Site& site,
   // site already inside the region stays: its origin may lie within a
   // footprint of the edge, which alignIn() would pull back onto its neighbor.
   const odb::Point planned
-      = site.region.intersects(site.location) && onSites(site.location, master)
+      = holds(site.region, site.location) && onSites(site.location, master)
             ? site.location
             : alignIn(site.region, site.location, master);
   if (isFreeSpot(planned, master)) {
