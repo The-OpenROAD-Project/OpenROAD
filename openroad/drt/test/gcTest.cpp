@@ -2142,4 +2142,163 @@ INSTANTIATE_TEST_SUITE_P(ShortObsMinSpacingSuite,
                          ShortObsMinSpacingFixture,
                          testing::Bool());
 
+// Params: enclosure layer (2 = m1 below the cut, 4 = m2 above), overhangs
+// left, bottom, right, and top of that layer's enclosure, and legality.
+using EnclosureTableFixture
+    = FixtureWithParam<std::tuple<frLayerNum, int, int, int, int, bool>>;
+TEST_P(EnclosureTableFixture, lef58_enclosure_table)
+{
+  const auto [enc_layer, left, bottom, right, top, legal] = GetParam();
+  addLayer(design->getTech(), "v2", dbTechLayerType::CUT);
+  addLayer(design->getTech(), "m2", dbTechLayerType::ROUTING);
+  auto* db_rule = odb::dbTechLayerCutEnclosureTableDefRule::create(
+      db_tech->findLayer("v2"));
+  // DEFAULT: 20/60 on one pair of opposite sides, 40/40 on the other.
+  db_rule->addDefaultRow({.above_below = odb::dbCutEnclosureAboveBelow::kBoth,
+                          .overhang1 = 20,
+                          .overhang2 = 60,
+                          .overhang3 = 40,
+                          .overhang4 = 40});
+  // WIDTH 300 BELOW: 30 on all sides for m1 wires wider than 300.
+  db_rule->addWidthRow({.width = 300,
+                        .above_below = odb::dbCutEnclosureAboveBelow::kBelow,
+                        .overhang1 = 30,
+                        .overhang2 = 30,
+                        .overhang3 = 30,
+                        .overhang4 = 30});
+  auto con = std::make_unique<frLef58EnclosureTableConstraint>(db_rule);
+  design->getTech()->getLayer(3)->addEnclosureTableConstraint(con.get());
+  design->getTech()->addUConstraint(std::move(con));
+
+  // The via's own metal patches equal the 100x100 cut. Overhangs are
+  // multiples of 10 to stay on the manufacturing grid.
+  frViaDef* vd = makeViaDef("v", 3, {0, 0}, {100, 100});
+  frNet* n1 = makeNet("n1");
+  makeVia(vd, n1, {0, 0});
+  // Enclosure around the cut with the given overhangs.
+  const auto add_enclosure = [&](frLayerNum layer, int l, int b, int r, int t) {
+    makePathseg(n1,
+                layer,
+                {-l, (100 + t - b) / 2},
+                {100 + r, (100 + t - b) / 2},
+                b + 100 + t);
+  };
+  add_enclosure(enc_layer, left, bottom, right, top);
+  // The other layer gets a legal DEFAULT enclosure.
+  add_enclosure(enc_layer == 2 ? 4 : 2, 60, 40, 20, 40);
+
+  runGC();
+
+  auto& markers = worker.getMarkers();
+  EXPECT_EQ(markers.size(), legal ? 0 : 1);
+  if (!legal && !markers.empty()) {
+    testMarker(markers[0].get(),
+               enc_layer,
+               frConstraintTypeEnum::frcLef58EnclosureTableConstraint,
+               odb::Rect(0, 0, 100, 100));
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(EnclosureTableSuite,
+                         EnclosureTableFixture,
+                         testing::Values(
+                             // DEFAULT, either order within a pair
+                             std::make_tuple(4, 60, 40, 20, 40, true),
+                             // DEFAULT, either orientation
+                             std::make_tuple(4, 40, 20, 40, 60, true),
+                             // no side reaches 60
+                             std::make_tuple(4, 40, 40, 40, 40, false),
+                             // left below the smaller overhang
+                             std::make_tuple(4, 10, 40, 60, 40, false),
+                             // the BELOW WIDTH row does not apply above
+                             std::make_tuple(4, 30, 30, 250, 250, false),
+                             // m1 width 380 > 300: WIDTH row met, DEFAULT not
+                             std::make_tuple(2, 30, 30, 250, 250, true),
+                             // WIDTH row and DEFAULT both fail
+                             std::make_tuple(2, 20, 30, 250, 250, false),
+                             // WIDTH row fails, DEFAULT still met
+                             std::make_tuple(2, 20, 50, 250, 250, true),
+                             // m1 width 300 is not > 300: only DEFAULT applies
+                             std::make_tuple(2, 30, 30, 170, 170, false),
+                             // m1 width 320 > 300: WIDTH row met, DEFAULT not
+                             std::make_tuple(2, 30, 30, 190, 190, true)));
+
+// Two cut classes on the same layer, each with its own ENCLOSURETABLE rule.
+// Both cuts get the same 50 overhang on all sides of both adjacent layers;
+// the small-cut-class rule requires 80 (so its cut must violate) and the
+// large-cut-class rule requires 20 (so its cut must be clean). Swapping
+// which rule applies to which cut (a cut-class-matching bug) would flip
+// both results, so the single marker count below only holds if CUTCLASS
+// matching routes each cut to its own rule.
+TEST_F(GCFixture, lef58_enclosuretable_cutclass)
+{
+  addLayer(design->getTech(), "v2", dbTechLayerType::CUT);
+  addLayer(design->getTech(), "m2", dbTechLayerType::ROUTING);
+  makeCutClass(3, "Vsmall", 50, 50);
+  makeCutClass(3, "Vlarge", 100, 100);
+
+  auto* small_rule = odb::dbTechLayerCutEnclosureTableDefRule::create(
+      db_tech->findLayer("v2"));
+  small_rule->addDefaultRow(
+      {.above_below = odb::dbCutEnclosureAboveBelow::kBoth,
+       .overhang1 = 80,
+       .overhang2 = 80,
+       .overhang3 = 80,
+       .overhang4 = 80});
+  auto small_con
+      = std::make_unique<frLef58EnclosureTableConstraint>(small_rule);
+  small_con->setCutClassIdx(0);
+  design->getTech()->getLayer(3)->addEnclosureTableConstraint(small_con.get());
+  design->getTech()->addUConstraint(std::move(small_con));
+
+  auto* large_rule = odb::dbTechLayerCutEnclosureTableDefRule::create(
+      db_tech->findLayer("v2"));
+  large_rule->addDefaultRow(
+      {.above_below = odb::dbCutEnclosureAboveBelow::kBoth,
+       .overhang1 = 20,
+       .overhang2 = 20,
+       .overhang3 = 20,
+       .overhang4 = 20});
+  auto large_con
+      = std::make_unique<frLef58EnclosureTableConstraint>(large_rule);
+  large_con->setCutClassIdx(1);
+  design->getTech()->getLayer(3)->addEnclosureTableConstraint(large_con.get());
+  design->getTech()->addUConstraint(std::move(large_con));
+
+  const auto add_enclosure
+      = [&](frNet* net, frLayerNum layer, int xOffset, int cutDim) {
+          makePathseg(net,
+                      layer,
+                      {xOffset - 50, cutDim / 2},
+                      {xOffset + cutDim + 50, cutDim / 2},
+                      cutDim + 100);
+        };
+
+  frViaDef* vd_small = makeViaDef("vs", 3, {0, 0}, {50, 50});
+  frNet* n_small = makeNet("n_small");
+  makeVia(vd_small, n_small, {0, 0});
+  add_enclosure(n_small, 2, 0, 50);
+  add_enclosure(n_small, 4, 0, 50);
+
+  frViaDef* vd_large = makeViaDef("vl", 3, {0, 0}, {100, 100});
+  frNet* n_large = makeNet("n_large");
+  makeVia(vd_large, n_large, {2000, 0});
+  add_enclosure(n_large, 2, 2000, 100);
+  add_enclosure(n_large, 4, 2000, 100);
+
+  runGC();
+
+  auto& markers = worker.getMarkers();
+  EXPECT_EQ(markers.size(), 2);
+  int on_small_cut = 0;
+  for (auto& marker : markers) {
+    EXPECT_EQ(marker->getConstraint()->typeId(),
+              frConstraintTypeEnum::frcLef58EnclosureTableConstraint);
+    if (marker->getBBox() == odb::Rect(0, 0, 50, 50)) {
+      on_small_cut++;
+    }
+  }
+  EXPECT_EQ(on_small_cut, 2);
+}
+
 }  // namespace drt

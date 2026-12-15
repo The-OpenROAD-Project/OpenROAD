@@ -47,6 +47,7 @@ COMPULSORY_TESTS = [
 
 PASSFAIL_TESTS = [
     "eol_two_sides",
+    "lef58_enclosuretable",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS

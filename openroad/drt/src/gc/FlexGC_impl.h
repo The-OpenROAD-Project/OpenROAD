@@ -537,6 +537,11 @@ class FlexGCWorker::Impl
   void checkLef58Enclosure_main(gcRect* via,
                                 gcRect* enc,
                                 const std::vector<gcRect*>& candidates);
+  // LEF58_ENCLOSURETABLE
+  void checkLef58EnclosureTable_main(gcRect* rect);
+  void checkLef58EnclosureTable_main(gcRect* cut,
+                                     frLef58EnclosureTableConstraint* con,
+                                     bool above);
   // LEF58_KEEPOUTZONE
   void checKeepOutZone_main(gcRect* rect, frLef58KeepOutZoneConstraint* con);
 

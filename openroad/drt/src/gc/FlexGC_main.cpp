@@ -3808,6 +3808,7 @@ void FlexGCWorker::Impl::checkCutSpacing()
         for (auto& maxrect : pin->getMaxRectangles()) {
           checkCutSpacing_main(maxrect.get());
           checkLef58Enclosure_main(maxrect.get());
+          checkLef58EnclosureTable_main(maxrect.get());
         }
       }
     }
@@ -3825,6 +3826,7 @@ void FlexGCWorker::Impl::checkCutSpacing()
           for (auto& maxrect : pin->getMaxRectangles()) {
             checkCutSpacing_main(maxrect.get());
             checkLef58Enclosure_main(maxrect.get());
+            checkLef58EnclosureTable_main(maxrect.get());
           }
         }
       }

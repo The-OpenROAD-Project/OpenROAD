@@ -2227,18 +2227,13 @@ class frLef58KeepOutZoneConstraint : public frConstraint
   odb::dbTechLayerKeepOutZoneRule* db_rule_;
 };
 
-// LEF58_ENCLOSURETABLE rule. Storage only for now — no via-selection or DRC
-// consumer exists yet, so this deliberately stays as thin a wrapper as
-// frLef58KeepOutZoneConstraint rather than building out the width-indexed
-// lookup frLef58EnclosureConstraint uses for its (already consumed) rule.
+// LEF58_ENCLOSURETABLE rule. MINSUM and the trim-metal LAYER clause are not
+// stored in odb, so they are not checked.
 class frLef58EnclosureTableConstraint : public frConstraint
 {
  public:
   frLef58EnclosureTableConstraint(
-      odb::dbTechLayerCutEnclosureTableDefRule* rule)
-      : db_rule_(rule)
-  {
-  }
+      odb::dbTechLayerCutEnclosureTableDefRule* rule);
   // getter
   odb::dbTechLayerCutEnclosureTableDefRule* getODBRule() const
   {
@@ -2246,6 +2241,19 @@ class frLef58EnclosureTableConstraint : public frConstraint
   }
   void setCutClassIdx(int in) { cut_class_idx_ = in; }
   int getCutClassIdx() const { return cut_class_idx_; }
+  // Whether any DEFAULT or WIDTH group applies to the routing layer above
+  // (or below) the cut.
+  bool hasRows(bool above) const;
+  // Whether a cut with the given overhangs in an enclosing wire of width
+  // wireWidth on the layer above (or below) satisfies the rule: any
+  // applicable DEFAULT group or any group of the last applicable WIDTH row
+  // with width < wireWidth must be met. True when no group applies.
+  bool isEnclosureMet(frCoord wireWidth,
+                      bool above,
+                      frCoord left,
+                      frCoord right,
+                      frCoord bottom,
+                      frCoord top) const;
   // others
   frConstraintTypeEnum typeId() const override
   {
@@ -2258,6 +2266,9 @@ class frLef58EnclosureTableConstraint : public frConstraint
 
  private:
   odb::dbTechLayerCutEnclosureTableDefRule* db_rule_;
+  std::vector<odb::dbTechLayerCutEnclosureTableDefRule::DefaultRow>
+      default_rows_;
+  std::vector<odb::dbTechLayerCutEnclosureTableDefRule::WidthRow> width_rows_;
   int cut_class_idx_{-1};
 };
 
