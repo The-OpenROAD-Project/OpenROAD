@@ -270,6 +270,16 @@ TEST(PinGeometry, LargeCoordinatesDoNotOverflow)
   EXPECT_EQ(findPinEdge(outline, {pin}), PinEdge::south);
 }
 
+TEST(PinGeometry, PinCenteredOnInnerCornerLine)
+{
+  const LShape l;
+  // Rays along a notch wall must not run on into the other bar.
+  EXPECT_EQ(findPinEdge(l.outline, {{19000, 19000, 21000, 20000}}),
+            PinEdge::north);
+  EXPECT_EQ(findPinEdge(l.outline, {{19000, 19000, 20000, 21000}}),
+            PinEdge::east);
+}
+
 TEST(PinGeometry, PinCenteredOutsideOutline)
 {
   const LShape l;

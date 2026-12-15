@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -64,10 +65,20 @@ std::vector<Rect> findDieOutline(dbBlock* block)
   return outline;
 }
 
-// Returns where a ray from point toward edge leaves the union of outline.
-static int findExitCoordinate(const std::vector<Rect>& outline,
-                              const Point& point,
-                              const PinEdge edge)
+// Which side of a ray its rects must cover; both also takes zero-width rects.
+enum class RaySide
+{
+  lower,
+  upper,
+  both
+};
+
+// Returns where a ray from point toward edge, on side of it, leaves the union
+// of outline, or nullopt if that side of point is outside outline.
+static std::optional<int> findExitOnSide(const std::vector<Rect>& outline,
+                                         const Point& point,
+                                         const PinEdge edge,
+                                         const RaySide side)
 {
   const Orientation2D along = (edge == PinEdge::north || edge == PinEdge::south)
                                   ? vertical
@@ -75,12 +86,32 @@ static int findExitCoordinate(const std::vector<Rect>& outline,
   const Orientation2D across = along.turn_90();
   const bool forward = edge == PinEdge::north || edge == PinEdge::east;
   const int offset = point.get(across);
+  const auto covers_side = [&](const Rect& rect) {
+    const int low = rect.low(across);
+    const int high = rect.high(across);
+    switch (side) {
+      case RaySide::lower:
+        return low < offset && offset <= high;
+      case RaySide::upper:
+        return low <= offset && offset < high;
+      case RaySide::both:
+        break;
+    }
+    return low <= offset && offset <= high;
+  };
   int pos = point.get(along);
+  const bool inside = std::ranges::any_of(outline, [&](const Rect& rect) {
+    return covers_side(rect) && rect.low(along) <= pos
+           && pos <= rect.high(along);
+  });
+  if (!inside) {
+    return std::nullopt;
+  }
   bool moved = true;
   while (moved) {
     moved = false;
     for (const Rect& rect : outline) {
-      if (offset < rect.low(across) || offset > rect.high(across)) {
+      if (!covers_side(rect)) {
         continue;
       }
       if (forward && rect.low(along) <= pos && pos < rect.high(along)) {
@@ -93,6 +124,30 @@ static int findExitCoordinate(const std::vector<Rect>& outline,
     }
   }
   return pos;
+}
+
+// Returns where a ray from point toward edge leaves the union of outline.
+// A ray along a wall stops at the nearer exit of its two sides.
+static int findExitCoordinate(const std::vector<Rect>& outline,
+                              const Point& point,
+                              const PinEdge edge)
+{
+  const std::optional<int> lower
+      = findExitOnSide(outline, point, edge, RaySide::lower);
+  const std::optional<int> upper
+      = findExitOnSide(outline, point, edge, RaySide::upper);
+  if (lower && upper) {
+    const bool forward = edge == PinEdge::north || edge == PinEdge::east;
+    return forward ? std::min(*lower, *upper) : std::max(*lower, *upper);
+  }
+  if (lower || upper) {
+    return lower ? *lower : *upper;
+  }
+  // Only a zero-width rect holds point.
+  return findExitOnSide(outline, point, edge, RaySide::both)
+      .value_or(point.get(edge == PinEdge::north || edge == PinEdge::south
+                              ? vertical
+                              : horizontal));
 }
 
 // Returns the area where a and b overlap, or 0.
