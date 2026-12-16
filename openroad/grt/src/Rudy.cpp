@@ -147,34 +147,6 @@ void Rudy::processIntersectionSignalNet(const odb::Rect net_rect)
   });
 }
 
-std::vector<std::pair<odb::dbNet*, float>> Rudy::getNetDemandInTiles(
-    const std::vector<bool>& selected) const
-{
-  std::vector<std::pair<odb::dbNet*, float>> net_demand;
-  if (tile_cnt_y_ == 0) {
-    return net_demand;
-  }
-
-  for (odb::dbNet* net : block_->getNets()) {
-    if (net->getSigType().isSupply()) {
-      continue;
-    }
-    float demand = 0;
-    visitNetTiles(net->getTermBBox(),
-                  [&selected, &demand, this](int x, int y, float tile_demand) {
-                    const size_t index
-                        = static_cast<size_t>(x) * tile_cnt_y_ + y;
-                    if (index < selected.size() && selected[index]) {
-                      demand += tile_demand;
-                    }
-                  });
-    if (demand > 0) {
-      net_demand.emplace_back(net, demand);
-    }
-  }
-  return net_demand;
-}
-
 float Rudy::getNetDemandInTile(const odb::Rect net_rect,
                                const int x,
                                const int y) const

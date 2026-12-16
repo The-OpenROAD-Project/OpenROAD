@@ -80,19 +80,6 @@ class Rudy
   int getTileSize() const { return tile_size_; }
 
   /**
-   * How much demand each signal net deposits into the selected tiles, using
-   * the same deposit model as calculateRudy(). `selected` is indexed
-   * x * tile_cnt_y + y; nets that deposit nothing are left out.
-   *
-   * A tile's demand comes from every net whose terminal bounding box covers
-   * it, which is mostly nets with terminals somewhere else entirely. This is
-   * the inverse relation: given the tiles that are congested, which nets put
-   * the wire there.
-   * */
-  std::vector<std::pair<odb::dbNet*, float>> getNetDemandInTiles(
-      const std::vector<bool>& selected) const;
-
-  /**
    * The demand a net with terminal bounding box `net_rect` deposits in tile
    * (x, y), as calculateRudy() adds it; 0 if the net does not reach the
    * tile. O(1), unlike walking every tile the box covers.
