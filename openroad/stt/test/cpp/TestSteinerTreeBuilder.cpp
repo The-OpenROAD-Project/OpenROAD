@@ -24,15 +24,17 @@ struct Net
 // checkTree rejects.
 Net rejectedByCheckTree()
 {
-  return {{0, 9, 1, 12, 14, 15, 2, 4, 19, 0, 15},
-          {10, 2, 17, 14, 6, 12, 14, 14, 3, 9, 0}};
+  return {
+      .x = {0, 9, 1, 12, 14, 15, 2, 4, 19, 0, 15},
+      .y = {10, 2, 17, 14, 6, 12, 14, 14, 3, 9, 0},
+  };
 }
 
 // Prim-Dijkstra at alpha 0.3 returns a valid tree that is longer than the
 // Steiner tree for these pins.
 Net primDijkstraLongerThanFlute()
 {
-  return {{10, 50, 10, 90, 40}, {30, 10, 10, 50, 90}};
+  return {.x = {10, 50, 10, 90, 40}, .y = {30, 10, 10, 50, 90}};
 }
 
 int treeLength(const Tree& tree)
@@ -143,7 +145,12 @@ TEST_F(SteinerTreeBuilderTest, CheckTreeRejectsCrossingBranches)
   Tree tree;
   tree.deg = 4;
   tree.length = 20;
-  tree.branch = {{0, 5, 1}, {10, 5, 1}, {5, 0, 3}, {5, 10, 3}};
+  tree.branch = {
+      {.x = 0, .y = 5, .n = 1},
+      {.x = 10, .y = 5, .n = 1},
+      {.x = 5, .y = 0, .n = 3},
+      {.x = 5, .y = 10, .n = 3},
+  };
   EXPECT_FALSE(builder_.checkTree(tree));
 }
 
@@ -152,7 +159,11 @@ TEST_F(SteinerTreeBuilderTest, CheckTreeAcceptsBranchesSharingCorner)
   Tree tree;
   tree.deg = 3;
   tree.length = 20;
-  tree.branch = {{0, 0, 1}, {10, 0, 1}, {10, 10, 1}};
+  tree.branch = {
+      {.x = 0, .y = 0, .n = 1},
+      {.x = 10, .y = 0, .n = 1},
+      {.x = 10, .y = 10, .n = 1},
+  };
   EXPECT_TRUE(builder_.checkTree(tree));
 }
 
@@ -161,7 +172,12 @@ TEST_F(SteinerTreeBuilderTest, CheckTreeSkipsHighFanout)
   Tree tree;
   tree.deg = 101;
   tree.length = 20;
-  tree.branch = {{0, 5, 1}, {10, 5, 1}, {5, 0, 3}, {5, 10, 3}};
+  tree.branch = {
+      {.x = 0, .y = 5, .n = 1},
+      {.x = 10, .y = 5, .n = 1},
+      {.x = 5, .y = 0, .n = 3},
+      {.x = 5, .y = 10, .n = 3},
+  };
   EXPECT_TRUE(builder_.checkTree(tree));
 }
 

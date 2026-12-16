@@ -26,201 +26,293 @@ namespace ant::test {
 namespace {
 
 // Expected ratios, to the two decimals the report prints.
-const std::vector<ExpectedPin> kAntCheckPins = {
-    {"output50/A",
-     {
-         {"li1",
-          Ratio{1.25, 0.0, false},
-          Ratio{1.25, 0.0, false},
-          Ratio{1.07, 5.0, false},
-          Ratio{1.07, 0.0, false}},
-         {"mcon",
-          Ratio{0.14, 3.0, false},
-          Ratio{0.14, 0.0, false},
-          std::nullopt,
-          std::nullopt},
-         {"met1",
-          Ratio{55.12, 0.0, false},
-          Ratio{56.36, 0.0, false},
-          Ratio{275.2, 10.0, true},
-          Ratio{276.28, 0.0, false}},
-         {"via",
-          Ratio{0.11, 6.0, false},
-          Ratio{0.25, 0.0, false},
-          std::nullopt,
-          std::nullopt},
-         {"met2",
-          Ratio{42.07, 0.0, false},
-          Ratio{98.43, 0.0, false},
-          Ratio{209.46, 10.0, true},
-          Ratio{485.74, 0.0, false}},
-         {"via2",
-          Ratio{0.09, 6.0, false},
-          Ratio{0.34, 0.0, false},
-          std::nullopt,
-          std::nullopt},
-         {"met3",
-          Ratio{11.7, 0.0, false},
-          Ratio{110.13, 0.0, false},
-          Ratio{43.22, 15.15, true},
-          Ratio{528.96, 0.0, false}},
-     }},
-    {"_264_/B2",
-     {
-         {"li1",
-          Ratio{0.9, 0.0, false},
-          Ratio{0.9, 0.0, false},
-          Ratio{0.81, 5.0, false},
-          Ratio{0.81, 0.0, false}},
-         {"mcon",
-          Ratio{0.12, 3.0, false},
-          Ratio{0.12, 0.0, false},
-          std::nullopt,
-          std::nullopt},
-         {"met1",
-          Ratio{0.45, 0.0, false},
-          Ratio{1.35, 0.0, false},
-          Ratio{2.21, 10.0, false},
-          Ratio{3.02, 0.0, false}},
-         {"via",
-          Ratio{0.09, 6.0, false},
-          Ratio{0.21, 0.0, false},
-          std::nullopt,
-          std::nullopt},
-         {"met2",
-          Ratio{42.07, 0.0, false},
-          Ratio{43.41, 0.0, false},
-          Ratio{209.46, 10.0, true},
-          Ratio{212.48, 0.0, false}},
-         {"via2",
-          Ratio{0.09, 6.0, false},
-          Ratio{0.3, 0.0, false},
-          std::nullopt,
-          std::nullopt},
-         {"met3",
-          Ratio{11.7, 0.0, false},
-          Ratio{55.11, 0.0, false},
-          Ratio{43.22, 15.15, true},
-          Ratio{255.7, 0.0, false}},
-     }},
-};
+std::vector<ExpectedPin> antCheckPins()
+{
+  return {
+      {
+          .pin = "output50/A",
+          .layers = {
+              {
+                  .layer = "li1",
+                  .par = Ratio{.actual = 1.25, .required = 0.0, .violated = false},
+                  .car = Ratio{.actual = 1.25, .required = 0.0, .violated = false},
+                  .psr = Ratio{.actual = 1.07, .required = 5.0, .violated = false},
+                  .csr = Ratio{.actual = 1.07, .required = 0.0, .violated = false},
+              },
+              {
+                  .layer = "mcon",
+                  .par = Ratio{.actual = 0.14, .required = 3.0, .violated = false},
+                  .car = Ratio{.actual = 0.14, .required = 0.0, .violated = false},
+                  .psr = std::nullopt,
+                  .csr = std::nullopt,
+              },
+              {
+                  .layer = "met1",
+                  .par = Ratio{.actual = 55.12, .required = 0.0, .violated = false},
+                  .car = Ratio{.actual = 56.36, .required = 0.0, .violated = false},
+                  .psr = Ratio{.actual = 275.2, .required = 10.0, .violated = true},
+                  .csr = Ratio{.actual = 276.28, .required = 0.0, .violated = false},
+              },
+              {
+                  .layer = "via",
+                  .par = Ratio{.actual = 0.11, .required = 6.0, .violated = false},
+                  .car = Ratio{.actual = 0.25, .required = 0.0, .violated = false},
+                  .psr = std::nullopt,
+                  .csr = std::nullopt,
+              },
+              {
+                  .layer = "met2",
+                  .par = Ratio{.actual = 42.07, .required = 0.0, .violated = false},
+                  .car = Ratio{.actual = 98.43, .required = 0.0, .violated = false},
+                  .psr = Ratio{.actual = 209.46, .required = 10.0, .violated = true},
+                  .csr = Ratio{.actual = 485.74, .required = 0.0, .violated = false},
+              },
+              {
+                  .layer = "via2",
+                  .par = Ratio{.actual = 0.09, .required = 6.0, .violated = false},
+                  .car = Ratio{.actual = 0.34, .required = 0.0, .violated = false},
+                  .psr = std::nullopt,
+                  .csr = std::nullopt,
+              },
+              {
+                  .layer = "met3",
+                  .par = Ratio{.actual = 11.7, .required = 0.0, .violated = false},
+                  .car = Ratio{.actual = 110.13, .required = 0.0, .violated = false},
+                  .psr = Ratio{.actual = 43.22, .required = 15.15, .violated = true},
+                  .csr = Ratio{.actual = 528.96, .required = 0.0, .violated = false},
+              },
+          },
+      },
+      {
+          .pin = "_264_/B2",
+          .layers = {
+              {
+                  .layer = "li1",
+                  .par = Ratio{.actual = 0.9, .required = 0.0, .violated = false},
+                  .car = Ratio{.actual = 0.9, .required = 0.0, .violated = false},
+                  .psr = Ratio{.actual = 0.81, .required = 5.0, .violated = false},
+                  .csr = Ratio{.actual = 0.81, .required = 0.0, .violated = false},
+              },
+              {
+                  .layer = "mcon",
+                  .par = Ratio{.actual = 0.12, .required = 3.0, .violated = false},
+                  .car = Ratio{.actual = 0.12, .required = 0.0, .violated = false},
+                  .psr = std::nullopt,
+                  .csr = std::nullopt,
+              },
+              {
+                  .layer = "met1",
+                  .par = Ratio{.actual = 0.45, .required = 0.0, .violated = false},
+                  .car = Ratio{.actual = 1.35, .required = 0.0, .violated = false},
+                  .psr = Ratio{.actual = 2.21, .required = 10.0, .violated = false},
+                  .csr = Ratio{.actual = 3.02, .required = 0.0, .violated = false},
+              },
+              {
+                  .layer = "via",
+                  .par = Ratio{.actual = 0.09, .required = 6.0, .violated = false},
+                  .car = Ratio{.actual = 0.21, .required = 0.0, .violated = false},
+                  .psr = std::nullopt,
+                  .csr = std::nullopt,
+              },
+              {
+                  .layer = "met2",
+                  .par = Ratio{.actual = 42.07, .required = 0.0, .violated = false},
+                  .car = Ratio{.actual = 43.41, .required = 0.0, .violated = false},
+                  .psr = Ratio{.actual = 209.46, .required = 10.0, .violated = true},
+                  .csr = Ratio{.actual = 212.48, .required = 0.0, .violated = false},
+              },
+              {
+                  .layer = "via2",
+                  .par = Ratio{.actual = 0.09, .required = 6.0, .violated = false},
+                  .car = Ratio{.actual = 0.3, .required = 0.0, .violated = false},
+                  .psr = std::nullopt,
+                  .csr = std::nullopt,
+              },
+              {
+                  .layer = "met3",
+                  .par = Ratio{.actual = 11.7, .required = 0.0, .violated = false},
+                  .car = Ratio{.actual = 55.11, .required = 0.0, .violated = false},
+                  .psr = Ratio{.actual = 43.22, .required = 15.15, .violated = true},
+                  .csr = Ratio{.actual = 255.7, .required = 0.0, .violated = false},
+              },
+          },
+      },
+  };
+}
 
-const std::vector<ExpectedPin> kApi1Pins = {
-    {"output50/A",
-     {
-         {"li1",
-          Ratio{1.25, 0.0, false},
-          Ratio{1.25, 0.0, false},
-          Ratio{1.07, 75.0, false},
-          Ratio{1.07, 0.0, false}},
-         {"mcon",
-          Ratio{0.14, 3.0, false},
-          Ratio{0.14, 0.0, false},
-          std::nullopt,
-          std::nullopt},
-         {"met1",
-          Ratio{55.56, 0.0, false},
-          Ratio{56.81, 0.0, false},
-          Ratio{277.26, 400.0, false},
-          Ratio{278.33, 0.0, false}},
-         {"via",
-          Ratio{0.11, 6.0, false},
-          Ratio{0.25, 0.0, false},
-          std::nullopt,
-          std::nullopt},
-         {"met2",
-          Ratio{84.8, 0.0, false},
-          Ratio{141.61, 0.0, false},
-          Ratio{421.83, 400.0, true},
-          Ratio{700.16, 0.0, false}},
-         {"via2",
-          Ratio{0.38, 6.0, false},
-          Ratio{0.63, 0.0, false},
-          std::nullopt,
-          std::nullopt},
-         {"met3",
-          Ratio{40.49, 0.0, false},
-          Ratio{182.09, 0.0, false},
-          Ratio{218.01, 2878.88, false},
-          Ratio{918.17, 0.0, false}},
-     }},
-    {"_264_/B2",
-     {
-         {"li1",
-          Ratio{0.9, 0.0, false},
-          Ratio{0.9, 0.0, false},
-          Ratio{0.81, 75.0, false},
-          Ratio{0.81, 0.0, false}},
-         {"mcon",
-          Ratio{0.12, 3.0, false},
-          Ratio{0.12, 0.0, false},
-          std::nullopt,
-          std::nullopt},
-         {"met1",
-          Ratio{0.45, 0.0, false},
-          Ratio{1.35, 0.0, false},
-          Ratio{2.21, 400.0, false},
-          Ratio{3.02, 0.0, false}},
-         {"via",
-          Ratio{0.09, 6.0, false},
-          Ratio{0.21, 0.0, false},
-          std::nullopt,
-          std::nullopt},
-         {"met2",
-          Ratio{14.43, 0.0, false},
-          Ratio{15.77, 0.0, false},
-          Ratio{70.95, 400.0, false},
-          Ratio{73.97, 0.0, false}},
-         {"via2",
-          Ratio{0.16, 6.0, false},
-          Ratio{0.37, 0.0, false},
-          std::nullopt,
-          std::nullopt},
-         {"met3",
-          Ratio{40.49, 0.0, false},
-          Ratio{56.26, 0.0, false},
-          Ratio{218.01, 2878.88, false},
-          Ratio{291.98, 0.0, false}},
-     }},
-};
+std::vector<ExpectedPin> api1Pins()
+{
+  return {
+      {
+          .pin = "output50/A",
+          .layers = {
+              {
+                  .layer = "li1",
+                  .par = Ratio{.actual = 1.25, .required = 0.0, .violated = false},
+                  .car = Ratio{.actual = 1.25, .required = 0.0, .violated = false},
+                  .psr = Ratio{.actual = 1.07, .required = 75.0, .violated = false},
+                  .csr = Ratio{.actual = 1.07, .required = 0.0, .violated = false},
+              },
+              {
+                  .layer = "mcon",
+                  .par = Ratio{.actual = 0.14, .required = 3.0, .violated = false},
+                  .car = Ratio{.actual = 0.14, .required = 0.0, .violated = false},
+                  .psr = std::nullopt,
+                  .csr = std::nullopt,
+              },
+              {
+                  .layer = "met1",
+                  .par = Ratio{.actual = 55.56, .required = 0.0, .violated = false},
+                  .car = Ratio{.actual = 56.81, .required = 0.0, .violated = false},
+                  .psr = Ratio{.actual = 277.26, .required = 400.0, .violated = false},
+                  .csr = Ratio{.actual = 278.33, .required = 0.0, .violated = false},
+              },
+              {
+                  .layer = "via",
+                  .par = Ratio{.actual = 0.11, .required = 6.0, .violated = false},
+                  .car = Ratio{.actual = 0.25, .required = 0.0, .violated = false},
+                  .psr = std::nullopt,
+                  .csr = std::nullopt,
+              },
+              {
+                  .layer = "met2",
+                  .par = Ratio{.actual = 84.8, .required = 0.0, .violated = false},
+                  .car = Ratio{.actual = 141.61, .required = 0.0, .violated = false},
+                  .psr = Ratio{.actual = 421.83, .required = 400.0, .violated = true},
+                  .csr = Ratio{.actual = 700.16, .required = 0.0, .violated = false},
+              },
+              {
+                  .layer = "via2",
+                  .par = Ratio{.actual = 0.38, .required = 6.0, .violated = false},
+                  .car = Ratio{.actual = 0.63, .required = 0.0, .violated = false},
+                  .psr = std::nullopt,
+                  .csr = std::nullopt,
+              },
+              {
+                  .layer = "met3",
+                  .par = Ratio{.actual = 40.49, .required = 0.0, .violated = false},
+                  .car = Ratio{.actual = 182.09, .required = 0.0, .violated = false},
+                  .psr = Ratio{.actual = 218.01, .required = 2878.88, .violated = false},
+                  .csr = Ratio{.actual = 918.17, .required = 0.0, .violated = false},
+              },
+          },
+      },
+      {
+          .pin = "_264_/B2",
+          .layers = {
+              {
+                  .layer = "li1",
+                  .par = Ratio{.actual = 0.9, .required = 0.0, .violated = false},
+                  .car = Ratio{.actual = 0.9, .required = 0.0, .violated = false},
+                  .psr = Ratio{.actual = 0.81, .required = 75.0, .violated = false},
+                  .csr = Ratio{.actual = 0.81, .required = 0.0, .violated = false},
+              },
+              {
+                  .layer = "mcon",
+                  .par = Ratio{.actual = 0.12, .required = 3.0, .violated = false},
+                  .car = Ratio{.actual = 0.12, .required = 0.0, .violated = false},
+                  .psr = std::nullopt,
+                  .csr = std::nullopt,
+              },
+              {
+                  .layer = "met1",
+                  .par = Ratio{.actual = 0.45, .required = 0.0, .violated = false},
+                  .car = Ratio{.actual = 1.35, .required = 0.0, .violated = false},
+                  .psr = Ratio{.actual = 2.21, .required = 400.0, .violated = false},
+                  .csr = Ratio{.actual = 3.02, .required = 0.0, .violated = false},
+              },
+              {
+                  .layer = "via",
+                  .par = Ratio{.actual = 0.09, .required = 6.0, .violated = false},
+                  .car = Ratio{.actual = 0.21, .required = 0.0, .violated = false},
+                  .psr = std::nullopt,
+                  .csr = std::nullopt,
+              },
+              {
+                  .layer = "met2",
+                  .par = Ratio{.actual = 14.43, .required = 0.0, .violated = false},
+                  .car = Ratio{.actual = 15.77, .required = 0.0, .violated = false},
+                  .psr = Ratio{.actual = 70.95, .required = 400.0, .violated = false},
+                  .csr = Ratio{.actual = 73.97, .required = 0.0, .violated = false},
+              },
+              {
+                  .layer = "via2",
+                  .par = Ratio{.actual = 0.16, .required = 6.0, .violated = false},
+                  .car = Ratio{.actual = 0.37, .required = 0.0, .violated = false},
+                  .psr = std::nullopt,
+                  .csr = std::nullopt,
+              },
+              {
+                  .layer = "met3",
+                  .par = Ratio{.actual = 40.49, .required = 0.0, .violated = false},
+                  .car = Ratio{.actual = 56.26, .required = 0.0, .violated = false},
+                  .psr = Ratio{.actual = 218.01, .required = 2878.88, .violated = false},
+                  .csr = Ratio{.actual = 291.98, .required = 0.0, .violated = false},
+              },
+          },
+      },
+  };
+}
 
-const std::vector<ExpectedPin> kDisjointStubsPins = {
-    {"u1/A",
-     {
-         {"li1",
-          Ratio{18.17, 0.0, false},
-          Ratio{18.17, 0.0, false},
-          Ratio{20.91, 5.0, true},
-          Ratio{20.91, 0.0, false}},
-     }},
-    {"u2/A",
-     {
-         {"li1",
-          Ratio{18.17, 0.0, false},
-          Ratio{18.17, 0.0, false},
-          Ratio{20.91, 5.0, true},
-          Ratio{20.91, 0.0, false}},
-     }},
-};
+std::vector<ExpectedPin> disjointStubsPins()
+{
+  return {
+      {
+          .pin = "u1/A",
+          .layers = {
+              {
+                  .layer = "li1",
+                  .par = Ratio{.actual = 18.17, .required = 0.0, .violated = false},
+                  .car = Ratio{.actual = 18.17, .required = 0.0, .violated = false},
+                  .psr = Ratio{.actual = 20.91, .required = 5.0, .violated = true},
+                  .csr = Ratio{.actual = 20.91, .required = 0.0, .violated = false},
+              },
+          },
+      },
+      {
+          .pin = "u2/A",
+          .layers = {
+              {
+                  .layer = "li1",
+                  .par = Ratio{.actual = 18.17, .required = 0.0, .violated = false},
+                  .car = Ratio{.actual = 18.17, .required = 0.0, .violated = false},
+                  .psr = Ratio{.actual = 20.91, .required = 5.0, .violated = true},
+                  .csr = Ratio{.actual = 20.91, .required = 0.0, .violated = false},
+              },
+          },
+      },
+  };
+}
 
-const std::vector<ExpectedPin> kOutputPinBridgePins = {
-    {"u2/A",
-     {
-         {"li1",
-          Ratio{35.66, 0.0, false},
-          Ratio{35.66, 0.0, false},
-          Ratio{27.49, 10.24, true},
-          Ratio{27.49, 0.0, false}},
-     }},
-    {"u3/A",
-     {
-         {"li1",
-          Ratio{35.66, 0.0, false},
-          Ratio{35.66, 0.0, false},
-          Ratio{27.49, 10.24, true},
-          Ratio{27.49, 0.0, false}},
-     }},
-};
+std::vector<ExpectedPin> outputPinBridgePins()
+{
+  return {
+      {
+          .pin = "u2/A",
+          .layers = {
+              {
+                  .layer = "li1",
+                  .par = Ratio{.actual = 35.66, .required = 0.0, .violated = false},
+                  .car = Ratio{.actual = 35.66, .required = 0.0, .violated = false},
+                  .psr = Ratio{.actual = 27.49, .required = 10.24, .violated = true},
+                  .csr = Ratio{.actual = 27.49, .required = 0.0, .violated = false},
+              },
+          },
+      },
+      {
+          .pin = "u3/A",
+          .layers = {
+              {
+                  .layer = "li1",
+                  .par = Ratio{.actual = 35.66, .required = 0.0, .violated = false},
+                  .car = Ratio{.actual = 35.66, .required = 0.0, .violated = false},
+                  .psr = Ratio{.actual = 27.49, .required = 10.24, .violated = true},
+                  .csr = Ratio{.actual = 27.49, .required = 0.0, .violated = false},
+              },
+          },
+      },
+  };
+}
 
 constexpr const char* kTestDir = "_main/openroad/ant/test/";
 
@@ -252,7 +344,7 @@ TEST_F(AntennaDesignTest, AntCheck)
 
   const DesignCheck design = checker_.check();
   EXPECT_EQ(design.violatingNets(), 1);
-  expectNetCheck(netCheck(design, "net50"), kAntCheckPins);
+  expectNetCheck(netCheck(design, "net50"), antCheckPins());
 }
 
 // The report file holds the violating nets' detail.
@@ -276,7 +368,7 @@ TEST_F(AntennaDesignTest, Api1)
 
   const DesignCheck design = checker_.check();
   EXPECT_EQ(design.violatingNets(), 1);
-  expectNetCheck(netCheck(design, "net50"), kApi1Pins);
+  expectNetCheck(netCheck(design, "net50"), api1Pins());
   EXPECT_FALSE(netCheck(design, "net51").violated);
 }
 
@@ -297,7 +389,7 @@ TEST_F(AntennaDesignTest, Drt1)
   const DesignCheck net50 = checker_.check(net("net50"));
   ASSERT_EQ(net50.nets.size(), 1);
   EXPECT_EQ(net50.violatingNets(), 1);
-  expectNetCheck(net50.nets[0], kApi1Pins);
+  expectNetCheck(net50.nets[0], api1Pins());
 }
 
 // These designs place sky130 buf_1 cells from ant_check.lef and route net n1
@@ -319,9 +411,11 @@ class AntennaStubTest : public AntennaDesignTest
     makeInst(block_,
              buf_,
              name,
-             {.location = {x, 10000},
-              .status = odb::dbPlacementStatus::PLACED,
-              .iterms = {{"n1", term}}});
+             {
+                 .location = {x, 10000},
+                 .status = odb::dbPlacementStatus::PLACED,
+                 .iterms = {{.net_name = "n1", .term_name = term}},
+             });
   }
 
   odb::dbLib* lib_{nullptr};
@@ -343,7 +437,7 @@ TEST_F(AntennaStubTest, DisjointStubs)
 
   const DesignCheck design = checker_.check();
   EXPECT_EQ(design.violatingNets(), 1);
-  expectNetCheck(netCheck(design, "n1"), kDisjointStubsPins);
+  expectNetCheck(netCheck(design, "n1"), disjointStubsPins());
 }
 
 TEST_F(AntennaStubTest, DisjointStubsReversed)
@@ -356,7 +450,7 @@ TEST_F(AntennaStubTest, DisjointStubsReversed)
       .on(li1_, {8000, 11615})
       .to({10200, 11615});
 
-  expectNetCheck(checker_.checkNet(net("n1")), kDisjointStubsPins);
+  expectNetCheck(checker_.checkNet(net("n1")), disjointStubsPins());
 }
 
 // Stubs joined only by the driver's output pin u1/X are one node, so both gates
@@ -374,7 +468,7 @@ TEST_F(AntennaStubTest, OutputPinBridge)
 
   const DesignCheck design = checker_.check();
   EXPECT_EQ(design.violatingNets(), 1);
-  expectNetCheck(netCheck(design, "n1"), kOutputPinBridgePins);
+  expectNetCheck(netCheck(design, "n1"), outputPinBridgePins());
 }
 
 }  // namespace

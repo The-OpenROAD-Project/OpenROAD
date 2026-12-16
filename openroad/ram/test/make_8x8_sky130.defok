@@ -31,17 +31,13 @@ VIAS 2 ;
     - via2_3_480_480_1_1_320_320 + VIARULE M1M2_PR + CUTSIZE 150 150  + LAYERS met1 via met2  + CUTSPACING 170 170  + ENCLOSURE 85 165 165 85  ;
     - via3_4_480_480_1_1_400_400 + VIARULE M2M3_PR + CUTSIZE 200 200  + LAYERS met2 via2 met3  + CUTSPACING 200 200  + ENCLOSURE 140 85 65 140  ;
 END VIAS
-COMPONENTS 326 ;
-    - FILLER_1_237 sky130_fd_sc_hd__fill_2 + SOURCE DIST + PLACED ( 109020 2720 ) FS ;
-    - FILLER_1_239 sky130_fd_sc_hd__fill_1 + SOURCE DIST + PLACED ( 109940 2720 ) FS ;
-    - FILLER_3_237 sky130_fd_sc_hd__fill_2 + SOURCE DIST + PLACED ( 109020 8160 ) FS ;
-    - FILLER_3_239 sky130_fd_sc_hd__fill_1 + SOURCE DIST + PLACED ( 109940 8160 ) FS ;
-    - FILLER_5_237 sky130_fd_sc_hd__fill_2 + SOURCE DIST + PLACED ( 109020 13600 ) FS ;
-    - FILLER_5_239 sky130_fd_sc_hd__fill_1 + SOURCE DIST + PLACED ( 109940 13600 ) FS ;
+COMPONENTS 318 ;
+    - FILLER_1_232 sky130_fd_sc_hd__fill_8 + SOURCE DIST + PLACED ( 106720 2720 ) FS ;
+    - FILLER_3_232 sky130_fd_sc_hd__fill_8 + SOURCE DIST + PLACED ( 106720 8160 ) FS ;
+    - FILLER_5_232 sky130_fd_sc_hd__fill_8 + SOURCE DIST + PLACED ( 106720 13600 ) FS ;
     - FILLER_6_237 sky130_fd_sc_hd__fill_2 + SOURCE DIST + PLACED ( 109020 16320 ) N ;
     - FILLER_6_239 sky130_fd_sc_hd__fill_1 + SOURCE DIST + PLACED ( 109940 16320 ) N ;
-    - FILLER_7_237 sky130_fd_sc_hd__fill_2 + SOURCE DIST + PLACED ( 109020 19040 ) FS ;
-    - FILLER_7_239 sky130_fd_sc_hd__fill_1 + SOURCE DIST + PLACED ( 109940 19040 ) FS ;
+    - FILLER_7_232 sky130_fd_sc_hd__fill_8 + SOURCE DIST + PLACED ( 106720 19040 ) FS ;
     - FILLER_8_104 sky130_fd_sc_hd__fill_8 + SOURCE DIST + PLACED ( 47840 21760 ) N ;
     - FILLER_8_112 sky130_fd_sc_hd__fill_8 + SOURCE DIST + PLACED ( 51520 21760 ) N ;
     - FILLER_8_12 sky130_fd_sc_hd__fill_8 + SOURCE DIST + PLACED ( 5520 21760 ) N ;
@@ -89,22 +85,18 @@ COMPONENTS 326 ;
     - buffer.in[5] sky130_fd_sc_hd__buf_1 + PLACED ( 57960 21760 ) N ;
     - buffer.in[6] sky130_fd_sc_hd__buf_1 + PLACED ( 69460 21760 ) N ;
     - buffer.in[7] sky130_fd_sc_hd__buf_1 + PLACED ( 80960 21760 ) N ;
-    - decoder_p0.and_layer0_word0 sky130_fd_sc_hd__and2_0 + PLACED ( 104420 0 ) N ;
-    - decoder_p0.and_layer0_word1 sky130_fd_sc_hd__and2_0 + PLACED ( 104420 2720 ) FS ;
-    - decoder_p0.and_layer0_word2 sky130_fd_sc_hd__and2_0 + PLACED ( 104420 5440 ) N ;
-    - decoder_p0.and_layer0_word3 sky130_fd_sc_hd__and2_0 + PLACED ( 104420 8160 ) FS ;
-    - decoder_p0.and_layer0_word4 sky130_fd_sc_hd__and2_0 + PLACED ( 104420 10880 ) N ;
-    - decoder_p0.and_layer0_word5 sky130_fd_sc_hd__and2_0 + PLACED ( 104420 13600 ) FS ;
-    - decoder_p0.and_layer0_word6 sky130_fd_sc_hd__and2_0 + PLACED ( 104420 16320 ) N ;
-    - decoder_p0.and_layer0_word7 sky130_fd_sc_hd__and2_0 + PLACED ( 104420 19040 ) FS ;
-    - decoder_p0.and_layer1_word0 sky130_fd_sc_hd__and2_0 + PLACED ( 106720 0 ) N ;
-    - decoder_p0.and_layer1_word1 sky130_fd_sc_hd__and2_0 + PLACED ( 106720 2720 ) FS ;
-    - decoder_p0.and_layer1_word2 sky130_fd_sc_hd__and2_0 + PLACED ( 106720 5440 ) N ;
-    - decoder_p0.and_layer1_word3 sky130_fd_sc_hd__and2_0 + PLACED ( 106720 8160 ) FS ;
-    - decoder_p0.and_layer1_word4 sky130_fd_sc_hd__and2_0 + PLACED ( 106720 10880 ) N ;
-    - decoder_p0.and_layer1_word5 sky130_fd_sc_hd__and2_0 + PLACED ( 106720 13600 ) FS ;
-    - decoder_p0.and_layer1_word6 sky130_fd_sc_hd__and2_0 + PLACED ( 106720 16320 ) N ;
-    - decoder_p0.and_layer1_word7 sky130_fd_sc_hd__and2_0 + PLACED ( 106720 19040 ) FS ;
+    - decoder_p0.and_pre_a1_0_0 sky130_fd_sc_hd__and2_0 + PLACED ( 106720 0 ) N ;
+    - decoder_p0.and_pre_a1_0_1 sky130_fd_sc_hd__and2_0 + PLACED ( 106720 5440 ) N ;
+    - decoder_p0.and_pre_a1_0_2 sky130_fd_sc_hd__and2_0 + PLACED ( 106720 10880 ) N ;
+    - decoder_p0.and_pre_a1_0_3 sky130_fd_sc_hd__and2_0 + PLACED ( 106720 16320 ) N ;
+    - decoder_p0.and_word0 sky130_fd_sc_hd__and2_0 + PLACED ( 104420 0 ) N ;
+    - decoder_p0.and_word1 sky130_fd_sc_hd__and2_0 + PLACED ( 104420 2720 ) FS ;
+    - decoder_p0.and_word2 sky130_fd_sc_hd__and2_0 + PLACED ( 104420 5440 ) N ;
+    - decoder_p0.and_word3 sky130_fd_sc_hd__and2_0 + PLACED ( 104420 8160 ) FS ;
+    - decoder_p0.and_word4 sky130_fd_sc_hd__and2_0 + PLACED ( 104420 10880 ) N ;
+    - decoder_p0.and_word5 sky130_fd_sc_hd__and2_0 + PLACED ( 104420 13600 ) FS ;
+    - decoder_p0.and_word6 sky130_fd_sc_hd__and2_0 + PLACED ( 104420 16320 ) N ;
+    - decoder_p0.and_word7 sky130_fd_sc_hd__and2_0 + PLACED ( 104420 19040 ) FS ;
     - decoder_p0.inv_p0_a0 sky130_fd_sc_hd__clkinv_1 + PLACED ( 109020 10880 ) N ;
     - decoder_p0.inv_p0_a1 sky130_fd_sc_hd__clkinv_1 + PLACED ( 109020 5440 ) N ;
     - decoder_p0.inv_p0_a2 sky130_fd_sc_hd__clkinv_1 + PLACED ( 109020 0 ) N ;
@@ -467,11 +459,11 @@ PINS 23 ;
     - addr_rw[0] + NET addr_rw[0] + DIRECTION INPUT + USE SIGNAL
       + PORT
         + LAYER met3 ( -400 -150 ) ( 400 150 )
-        + PLACED ( 110000 4420 ) N ;
+        + PLACED ( 110000 7140 ) N ;
     - addr_rw[1] + NET addr_rw[1] + DIRECTION INPUT + USE SIGNAL
       + PORT
         + LAYER met3 ( -400 -150 ) ( 400 150 )
-        + PLACED ( 110000 7140 ) N ;
+        + PLACED ( 110000 8500 ) N ;
     - addr_rw[2] + NET addr_rw[2] + DIRECTION INPUT + USE SIGNAL
       + PORT
         + LAYER met3 ( -400 -150 ) ( 400 150 )
@@ -497,30 +489,30 @@ SPECIALNETS 2 ;
       ( tapcell.cell3_0 VPWR ) ( tapcell.cell2_8 VPWR ) ( tapcell.cell2_7 VPWR ) ( tapcell.cell2_6 VPWR ) ( tapcell.cell2_5 VPWR ) ( tapcell.cell2_4 VPWR ) ( tapcell.cell2_3 VPWR ) ( tapcell.cell2_2 VPWR )
       ( tapcell.cell2_1 VPWR ) ( tapcell.cell2_0 VPWR ) ( tapcell.cell1_8 VPWR ) ( tapcell.cell1_7 VPWR ) ( tapcell.cell1_6 VPWR ) ( tapcell.cell1_5 VPWR ) ( tapcell.cell1_4 VPWR ) ( tapcell.cell1_3 VPWR )
       ( tapcell.cell1_2 VPWR ) ( tapcell.cell1_1 VPWR ) ( tapcell.cell1_0 VPWR ) ( tapcell.cell0_8 VPWR ) ( tapcell.cell0_7 VPWR ) ( tapcell.cell0_6 VPWR ) ( tapcell.cell0_5 VPWR ) ( tapcell.cell0_4 VPWR )
-      ( tapcell.cell0_3 VPWR ) ( tapcell.cell0_2 VPWR ) ( tapcell.cell0_1 VPWR ) ( tapcell.cell0_0 VPWR ) ( decoder_p0.inv_p0_a0 VPWR ) ( decoder_p0.inv_p0_a1 VPWR ) ( decoder_p0.inv_p0_a2 VPWR ) ( decoder_p0.and_layer1_word7 VPWR )
-      ( decoder_p0.and_layer0_word7 VPWR ) ( decoder_p0.and_layer1_word6 VPWR ) ( decoder_p0.and_layer0_word6 VPWR ) ( decoder_p0.and_layer1_word5 VPWR ) ( decoder_p0.and_layer0_word5 VPWR ) ( decoder_p0.and_layer1_word4 VPWR ) ( decoder_p0.and_layer0_word4 VPWR ) ( decoder_p0.and_layer1_word3 VPWR )
-      ( decoder_p0.and_layer0_word3 VPWR ) ( decoder_p0.and_layer1_word2 VPWR ) ( decoder_p0.and_layer0_word2 VPWR ) ( decoder_p0.and_layer1_word1 VPWR ) ( decoder_p0.and_layer0_word1 VPWR ) ( decoder_p0.and_layer1_word0 VPWR ) ( decoder_p0.and_layer0_word0 VPWR ) ( sel_buf_rw_p0.sel_buf_7 VPWR )
-      ( sel_buf_rw_p0.sel_buf_6 VPWR ) ( sel_buf_rw_p0.sel_buf_5 VPWR ) ( sel_buf_rw_p0.sel_buf_4 VPWR ) ( sel_buf_rw_p0.sel_buf_3 VPWR ) ( sel_buf_rw_p0.sel_buf_2 VPWR ) ( sel_buf_rw_p0.sel_buf_1 VPWR ) ( sel_buf_rw_p0.sel_buf_0 VPWR ) ( buffer.in[7] VPWR )
-      ( buffer.in[6] VPWR ) ( buffer.in[5] VPWR ) ( buffer.in[4] VPWR ) ( buffer.in[3] VPWR ) ( buffer.in[2] VPWR ) ( buffer.in[1] VPWR ) ( buffer.in[0] VPWR ) ( storage_7_0_0.select_inv_0 VPWR )
-      ( storage_7_0_0.gcand VPWR ) ( storage_7_0_0.cg VPWR ) ( storage_7_0_0.bit7.obuf0 VPWR ) ( storage_7_0_0.bit7.bit VPWR ) ( storage_7_0_0.bit6.obuf0 VPWR ) ( storage_7_0_0.bit6.bit VPWR ) ( storage_7_0_0.bit5.obuf0 VPWR ) ( storage_7_0_0.bit5.bit VPWR )
-      ( storage_7_0_0.bit4.obuf0 VPWR ) ( storage_7_0_0.bit4.bit VPWR ) ( storage_7_0_0.bit3.obuf0 VPWR ) ( storage_7_0_0.bit3.bit VPWR ) ( storage_7_0_0.bit2.obuf0 VPWR ) ( storage_7_0_0.bit2.bit VPWR ) ( storage_7_0_0.bit1.obuf0 VPWR ) ( storage_7_0_0.bit1.bit VPWR )
-      ( storage_7_0_0.bit0.obuf0 VPWR ) ( storage_7_0_0.bit0.bit VPWR ) ( storage_6_0_0.select_inv_0 VPWR ) ( storage_6_0_0.gcand VPWR ) ( storage_6_0_0.cg VPWR ) ( storage_6_0_0.bit7.obuf0 VPWR ) ( storage_6_0_0.bit7.bit VPWR ) ( storage_6_0_0.bit6.obuf0 VPWR )
-      ( storage_6_0_0.bit6.bit VPWR ) ( storage_6_0_0.bit5.obuf0 VPWR ) ( storage_6_0_0.bit5.bit VPWR ) ( storage_6_0_0.bit4.obuf0 VPWR ) ( storage_6_0_0.bit4.bit VPWR ) ( storage_6_0_0.bit3.obuf0 VPWR ) ( storage_6_0_0.bit3.bit VPWR ) ( storage_6_0_0.bit2.obuf0 VPWR )
-      ( storage_6_0_0.bit2.bit VPWR ) ( storage_6_0_0.bit1.obuf0 VPWR ) ( storage_6_0_0.bit1.bit VPWR ) ( storage_6_0_0.bit0.obuf0 VPWR ) ( storage_6_0_0.bit0.bit VPWR ) ( storage_5_0_0.select_inv_0 VPWR ) ( storage_5_0_0.gcand VPWR ) ( storage_5_0_0.cg VPWR )
-      ( storage_5_0_0.bit7.obuf0 VPWR ) ( storage_5_0_0.bit7.bit VPWR ) ( storage_5_0_0.bit6.obuf0 VPWR ) ( storage_5_0_0.bit6.bit VPWR ) ( storage_5_0_0.bit5.obuf0 VPWR ) ( storage_5_0_0.bit5.bit VPWR ) ( storage_5_0_0.bit4.obuf0 VPWR ) ( storage_5_0_0.bit4.bit VPWR )
-      ( storage_5_0_0.bit3.obuf0 VPWR ) ( storage_5_0_0.bit3.bit VPWR ) ( storage_5_0_0.bit2.obuf0 VPWR ) ( storage_5_0_0.bit2.bit VPWR ) ( storage_5_0_0.bit1.obuf0 VPWR ) ( storage_5_0_0.bit1.bit VPWR ) ( storage_5_0_0.bit0.obuf0 VPWR ) ( storage_5_0_0.bit0.bit VPWR )
-      ( storage_4_0_0.select_inv_0 VPWR ) ( storage_4_0_0.gcand VPWR ) ( storage_4_0_0.cg VPWR ) ( storage_4_0_0.bit7.obuf0 VPWR ) ( storage_4_0_0.bit7.bit VPWR ) ( storage_4_0_0.bit6.obuf0 VPWR ) ( storage_4_0_0.bit6.bit VPWR ) ( storage_4_0_0.bit5.obuf0 VPWR )
-      ( storage_4_0_0.bit5.bit VPWR ) ( storage_4_0_0.bit4.obuf0 VPWR ) ( storage_4_0_0.bit4.bit VPWR ) ( storage_4_0_0.bit3.obuf0 VPWR ) ( storage_4_0_0.bit3.bit VPWR ) ( storage_4_0_0.bit2.obuf0 VPWR ) ( storage_4_0_0.bit2.bit VPWR ) ( storage_4_0_0.bit1.obuf0 VPWR )
-      ( storage_4_0_0.bit1.bit VPWR ) ( storage_4_0_0.bit0.obuf0 VPWR ) ( storage_4_0_0.bit0.bit VPWR ) ( storage_3_0_0.select_inv_0 VPWR ) ( storage_3_0_0.gcand VPWR ) ( storage_3_0_0.cg VPWR ) ( storage_3_0_0.bit7.obuf0 VPWR ) ( storage_3_0_0.bit7.bit VPWR )
-      ( storage_3_0_0.bit6.obuf0 VPWR ) ( storage_3_0_0.bit6.bit VPWR ) ( storage_3_0_0.bit5.obuf0 VPWR ) ( storage_3_0_0.bit5.bit VPWR ) ( storage_3_0_0.bit4.obuf0 VPWR ) ( storage_3_0_0.bit4.bit VPWR ) ( storage_3_0_0.bit3.obuf0 VPWR ) ( storage_3_0_0.bit3.bit VPWR )
-      ( storage_3_0_0.bit2.obuf0 VPWR ) ( storage_3_0_0.bit2.bit VPWR ) ( storage_3_0_0.bit1.obuf0 VPWR ) ( storage_3_0_0.bit1.bit VPWR ) ( storage_3_0_0.bit0.obuf0 VPWR ) ( storage_3_0_0.bit0.bit VPWR ) ( storage_2_0_0.select_inv_0 VPWR ) ( storage_2_0_0.gcand VPWR )
-      ( storage_2_0_0.cg VPWR ) ( storage_2_0_0.bit7.obuf0 VPWR ) ( storage_2_0_0.bit7.bit VPWR ) ( storage_2_0_0.bit6.obuf0 VPWR ) ( storage_2_0_0.bit6.bit VPWR ) ( storage_2_0_0.bit5.obuf0 VPWR ) ( storage_2_0_0.bit5.bit VPWR ) ( storage_2_0_0.bit4.obuf0 VPWR )
-      ( storage_2_0_0.bit4.bit VPWR ) ( storage_2_0_0.bit3.obuf0 VPWR ) ( storage_2_0_0.bit3.bit VPWR ) ( storage_2_0_0.bit2.obuf0 VPWR ) ( storage_2_0_0.bit2.bit VPWR ) ( storage_2_0_0.bit1.obuf0 VPWR ) ( storage_2_0_0.bit1.bit VPWR ) ( storage_2_0_0.bit0.obuf0 VPWR )
-      ( storage_2_0_0.bit0.bit VPWR ) ( storage_1_0_0.select_inv_0 VPWR ) ( storage_1_0_0.gcand VPWR ) ( storage_1_0_0.cg VPWR ) ( storage_1_0_0.bit7.obuf0 VPWR ) ( storage_1_0_0.bit7.bit VPWR ) ( storage_1_0_0.bit6.obuf0 VPWR ) ( storage_1_0_0.bit6.bit VPWR )
-      ( storage_1_0_0.bit5.obuf0 VPWR ) ( storage_1_0_0.bit5.bit VPWR ) ( storage_1_0_0.bit4.obuf0 VPWR ) ( storage_1_0_0.bit4.bit VPWR ) ( storage_1_0_0.bit3.obuf0 VPWR ) ( storage_1_0_0.bit3.bit VPWR ) ( storage_1_0_0.bit2.obuf0 VPWR ) ( storage_1_0_0.bit2.bit VPWR )
-      ( storage_1_0_0.bit1.obuf0 VPWR ) ( storage_1_0_0.bit1.bit VPWR ) ( storage_1_0_0.bit0.obuf0 VPWR ) ( storage_1_0_0.bit0.bit VPWR ) ( storage_0_0_0.select_inv_0 VPWR ) ( storage_0_0_0.gcand VPWR ) ( storage_0_0_0.cg VPWR ) ( storage_0_0_0.bit7.obuf0 VPWR )
-      ( storage_0_0_0.bit7.bit VPWR ) ( storage_0_0_0.bit6.obuf0 VPWR ) ( storage_0_0_0.bit6.bit VPWR ) ( storage_0_0_0.bit5.obuf0 VPWR ) ( storage_0_0_0.bit5.bit VPWR ) ( storage_0_0_0.bit4.obuf0 VPWR ) ( storage_0_0_0.bit4.bit VPWR ) ( storage_0_0_0.bit3.obuf0 VPWR )
-      ( storage_0_0_0.bit3.bit VPWR ) ( storage_0_0_0.bit2.obuf0 VPWR ) ( storage_0_0_0.bit2.bit VPWR ) ( storage_0_0_0.bit1.obuf0 VPWR ) ( storage_0_0_0.bit1.bit VPWR ) ( storage_0_0_0.bit0.obuf0 VPWR ) ( storage_0_0_0.bit0.bit VPWR ) + USE POWER
+      ( tapcell.cell0_3 VPWR ) ( tapcell.cell0_2 VPWR ) ( tapcell.cell0_1 VPWR ) ( tapcell.cell0_0 VPWR ) ( decoder_p0.inv_p0_a0 VPWR ) ( decoder_p0.inv_p0_a1 VPWR ) ( decoder_p0.inv_p0_a2 VPWR ) ( decoder_p0.and_pre_a1_0_3 VPWR )
+      ( decoder_p0.and_pre_a1_0_2 VPWR ) ( decoder_p0.and_pre_a1_0_1 VPWR ) ( decoder_p0.and_pre_a1_0_0 VPWR ) ( decoder_p0.and_word7 VPWR ) ( decoder_p0.and_word6 VPWR ) ( decoder_p0.and_word5 VPWR ) ( decoder_p0.and_word4 VPWR ) ( decoder_p0.and_word3 VPWR )
+      ( decoder_p0.and_word2 VPWR ) ( decoder_p0.and_word1 VPWR ) ( decoder_p0.and_word0 VPWR ) ( sel_buf_rw_p0.sel_buf_7 VPWR ) ( sel_buf_rw_p0.sel_buf_6 VPWR ) ( sel_buf_rw_p0.sel_buf_5 VPWR ) ( sel_buf_rw_p0.sel_buf_4 VPWR ) ( sel_buf_rw_p0.sel_buf_3 VPWR )
+      ( sel_buf_rw_p0.sel_buf_2 VPWR ) ( sel_buf_rw_p0.sel_buf_1 VPWR ) ( sel_buf_rw_p0.sel_buf_0 VPWR ) ( buffer.in[7] VPWR ) ( buffer.in[6] VPWR ) ( buffer.in[5] VPWR ) ( buffer.in[4] VPWR ) ( buffer.in[3] VPWR )
+      ( buffer.in[2] VPWR ) ( buffer.in[1] VPWR ) ( buffer.in[0] VPWR ) ( storage_7_0_0.select_inv_0 VPWR ) ( storage_7_0_0.gcand VPWR ) ( storage_7_0_0.cg VPWR ) ( storage_7_0_0.bit7.obuf0 VPWR ) ( storage_7_0_0.bit7.bit VPWR )
+      ( storage_7_0_0.bit6.obuf0 VPWR ) ( storage_7_0_0.bit6.bit VPWR ) ( storage_7_0_0.bit5.obuf0 VPWR ) ( storage_7_0_0.bit5.bit VPWR ) ( storage_7_0_0.bit4.obuf0 VPWR ) ( storage_7_0_0.bit4.bit VPWR ) ( storage_7_0_0.bit3.obuf0 VPWR ) ( storage_7_0_0.bit3.bit VPWR )
+      ( storage_7_0_0.bit2.obuf0 VPWR ) ( storage_7_0_0.bit2.bit VPWR ) ( storage_7_0_0.bit1.obuf0 VPWR ) ( storage_7_0_0.bit1.bit VPWR ) ( storage_7_0_0.bit0.obuf0 VPWR ) ( storage_7_0_0.bit0.bit VPWR ) ( storage_6_0_0.select_inv_0 VPWR ) ( storage_6_0_0.gcand VPWR )
+      ( storage_6_0_0.cg VPWR ) ( storage_6_0_0.bit7.obuf0 VPWR ) ( storage_6_0_0.bit7.bit VPWR ) ( storage_6_0_0.bit6.obuf0 VPWR ) ( storage_6_0_0.bit6.bit VPWR ) ( storage_6_0_0.bit5.obuf0 VPWR ) ( storage_6_0_0.bit5.bit VPWR ) ( storage_6_0_0.bit4.obuf0 VPWR )
+      ( storage_6_0_0.bit4.bit VPWR ) ( storage_6_0_0.bit3.obuf0 VPWR ) ( storage_6_0_0.bit3.bit VPWR ) ( storage_6_0_0.bit2.obuf0 VPWR ) ( storage_6_0_0.bit2.bit VPWR ) ( storage_6_0_0.bit1.obuf0 VPWR ) ( storage_6_0_0.bit1.bit VPWR ) ( storage_6_0_0.bit0.obuf0 VPWR )
+      ( storage_6_0_0.bit0.bit VPWR ) ( storage_5_0_0.select_inv_0 VPWR ) ( storage_5_0_0.gcand VPWR ) ( storage_5_0_0.cg VPWR ) ( storage_5_0_0.bit7.obuf0 VPWR ) ( storage_5_0_0.bit7.bit VPWR ) ( storage_5_0_0.bit6.obuf0 VPWR ) ( storage_5_0_0.bit6.bit VPWR )
+      ( storage_5_0_0.bit5.obuf0 VPWR ) ( storage_5_0_0.bit5.bit VPWR ) ( storage_5_0_0.bit4.obuf0 VPWR ) ( storage_5_0_0.bit4.bit VPWR ) ( storage_5_0_0.bit3.obuf0 VPWR ) ( storage_5_0_0.bit3.bit VPWR ) ( storage_5_0_0.bit2.obuf0 VPWR ) ( storage_5_0_0.bit2.bit VPWR )
+      ( storage_5_0_0.bit1.obuf0 VPWR ) ( storage_5_0_0.bit1.bit VPWR ) ( storage_5_0_0.bit0.obuf0 VPWR ) ( storage_5_0_0.bit0.bit VPWR ) ( storage_4_0_0.select_inv_0 VPWR ) ( storage_4_0_0.gcand VPWR ) ( storage_4_0_0.cg VPWR ) ( storage_4_0_0.bit7.obuf0 VPWR )
+      ( storage_4_0_0.bit7.bit VPWR ) ( storage_4_0_0.bit6.obuf0 VPWR ) ( storage_4_0_0.bit6.bit VPWR ) ( storage_4_0_0.bit5.obuf0 VPWR ) ( storage_4_0_0.bit5.bit VPWR ) ( storage_4_0_0.bit4.obuf0 VPWR ) ( storage_4_0_0.bit4.bit VPWR ) ( storage_4_0_0.bit3.obuf0 VPWR )
+      ( storage_4_0_0.bit3.bit VPWR ) ( storage_4_0_0.bit2.obuf0 VPWR ) ( storage_4_0_0.bit2.bit VPWR ) ( storage_4_0_0.bit1.obuf0 VPWR ) ( storage_4_0_0.bit1.bit VPWR ) ( storage_4_0_0.bit0.obuf0 VPWR ) ( storage_4_0_0.bit0.bit VPWR ) ( storage_3_0_0.select_inv_0 VPWR )
+      ( storage_3_0_0.gcand VPWR ) ( storage_3_0_0.cg VPWR ) ( storage_3_0_0.bit7.obuf0 VPWR ) ( storage_3_0_0.bit7.bit VPWR ) ( storage_3_0_0.bit6.obuf0 VPWR ) ( storage_3_0_0.bit6.bit VPWR ) ( storage_3_0_0.bit5.obuf0 VPWR ) ( storage_3_0_0.bit5.bit VPWR )
+      ( storage_3_0_0.bit4.obuf0 VPWR ) ( storage_3_0_0.bit4.bit VPWR ) ( storage_3_0_0.bit3.obuf0 VPWR ) ( storage_3_0_0.bit3.bit VPWR ) ( storage_3_0_0.bit2.obuf0 VPWR ) ( storage_3_0_0.bit2.bit VPWR ) ( storage_3_0_0.bit1.obuf0 VPWR ) ( storage_3_0_0.bit1.bit VPWR )
+      ( storage_3_0_0.bit0.obuf0 VPWR ) ( storage_3_0_0.bit0.bit VPWR ) ( storage_2_0_0.select_inv_0 VPWR ) ( storage_2_0_0.gcand VPWR ) ( storage_2_0_0.cg VPWR ) ( storage_2_0_0.bit7.obuf0 VPWR ) ( storage_2_0_0.bit7.bit VPWR ) ( storage_2_0_0.bit6.obuf0 VPWR )
+      ( storage_2_0_0.bit6.bit VPWR ) ( storage_2_0_0.bit5.obuf0 VPWR ) ( storage_2_0_0.bit5.bit VPWR ) ( storage_2_0_0.bit4.obuf0 VPWR ) ( storage_2_0_0.bit4.bit VPWR ) ( storage_2_0_0.bit3.obuf0 VPWR ) ( storage_2_0_0.bit3.bit VPWR ) ( storage_2_0_0.bit2.obuf0 VPWR )
+      ( storage_2_0_0.bit2.bit VPWR ) ( storage_2_0_0.bit1.obuf0 VPWR ) ( storage_2_0_0.bit1.bit VPWR ) ( storage_2_0_0.bit0.obuf0 VPWR ) ( storage_2_0_0.bit0.bit VPWR ) ( storage_1_0_0.select_inv_0 VPWR ) ( storage_1_0_0.gcand VPWR ) ( storage_1_0_0.cg VPWR )
+      ( storage_1_0_0.bit7.obuf0 VPWR ) ( storage_1_0_0.bit7.bit VPWR ) ( storage_1_0_0.bit6.obuf0 VPWR ) ( storage_1_0_0.bit6.bit VPWR ) ( storage_1_0_0.bit5.obuf0 VPWR ) ( storage_1_0_0.bit5.bit VPWR ) ( storage_1_0_0.bit4.obuf0 VPWR ) ( storage_1_0_0.bit4.bit VPWR )
+      ( storage_1_0_0.bit3.obuf0 VPWR ) ( storage_1_0_0.bit3.bit VPWR ) ( storage_1_0_0.bit2.obuf0 VPWR ) ( storage_1_0_0.bit2.bit VPWR ) ( storage_1_0_0.bit1.obuf0 VPWR ) ( storage_1_0_0.bit1.bit VPWR ) ( storage_1_0_0.bit0.obuf0 VPWR ) ( storage_1_0_0.bit0.bit VPWR )
+      ( storage_0_0_0.select_inv_0 VPWR ) ( storage_0_0_0.gcand VPWR ) ( storage_0_0_0.cg VPWR ) ( storage_0_0_0.bit7.obuf0 VPWR ) ( storage_0_0_0.bit7.bit VPWR ) ( storage_0_0_0.bit6.obuf0 VPWR ) ( storage_0_0_0.bit6.bit VPWR ) ( storage_0_0_0.bit5.obuf0 VPWR )
+      ( storage_0_0_0.bit5.bit VPWR ) ( storage_0_0_0.bit4.obuf0 VPWR ) ( storage_0_0_0.bit4.bit VPWR ) ( storage_0_0_0.bit3.obuf0 VPWR ) ( storage_0_0_0.bit3.bit VPWR ) ( storage_0_0_0.bit2.obuf0 VPWR ) ( storage_0_0_0.bit2.bit VPWR ) ( storage_0_0_0.bit1.obuf0 VPWR )
+      ( storage_0_0_0.bit1.bit VPWR ) ( storage_0_0_0.bit0.obuf0 VPWR ) ( storage_0_0_0.bit0.bit VPWR ) + USE POWER
       + ROUTED met3 480 + SHAPE STRIPE ( 0 10000 ) ( 110400 10000 )
       NEW met2 480 + SHAPE STRIPE ( 100000 0 ) ( 100000 24720 )
       NEW met2 480 + SHAPE STRIPE ( 60000 0 ) ( 60000 24720 )
@@ -559,30 +551,30 @@ SPECIALNETS 2 ;
       ( tapcell.cell3_0 VGND ) ( tapcell.cell2_8 VGND ) ( tapcell.cell2_7 VGND ) ( tapcell.cell2_6 VGND ) ( tapcell.cell2_5 VGND ) ( tapcell.cell2_4 VGND ) ( tapcell.cell2_3 VGND ) ( tapcell.cell2_2 VGND )
       ( tapcell.cell2_1 VGND ) ( tapcell.cell2_0 VGND ) ( tapcell.cell1_8 VGND ) ( tapcell.cell1_7 VGND ) ( tapcell.cell1_6 VGND ) ( tapcell.cell1_5 VGND ) ( tapcell.cell1_4 VGND ) ( tapcell.cell1_3 VGND )
       ( tapcell.cell1_2 VGND ) ( tapcell.cell1_1 VGND ) ( tapcell.cell1_0 VGND ) ( tapcell.cell0_8 VGND ) ( tapcell.cell0_7 VGND ) ( tapcell.cell0_6 VGND ) ( tapcell.cell0_5 VGND ) ( tapcell.cell0_4 VGND )
-      ( tapcell.cell0_3 VGND ) ( tapcell.cell0_2 VGND ) ( tapcell.cell0_1 VGND ) ( tapcell.cell0_0 VGND ) ( decoder_p0.inv_p0_a0 VGND ) ( decoder_p0.inv_p0_a1 VGND ) ( decoder_p0.inv_p0_a2 VGND ) ( decoder_p0.and_layer1_word7 VGND )
-      ( decoder_p0.and_layer0_word7 VGND ) ( decoder_p0.and_layer1_word6 VGND ) ( decoder_p0.and_layer0_word6 VGND ) ( decoder_p0.and_layer1_word5 VGND ) ( decoder_p0.and_layer0_word5 VGND ) ( decoder_p0.and_layer1_word4 VGND ) ( decoder_p0.and_layer0_word4 VGND ) ( decoder_p0.and_layer1_word3 VGND )
-      ( decoder_p0.and_layer0_word3 VGND ) ( decoder_p0.and_layer1_word2 VGND ) ( decoder_p0.and_layer0_word2 VGND ) ( decoder_p0.and_layer1_word1 VGND ) ( decoder_p0.and_layer0_word1 VGND ) ( decoder_p0.and_layer1_word0 VGND ) ( decoder_p0.and_layer0_word0 VGND ) ( sel_buf_rw_p0.sel_buf_7 VGND )
-      ( sel_buf_rw_p0.sel_buf_6 VGND ) ( sel_buf_rw_p0.sel_buf_5 VGND ) ( sel_buf_rw_p0.sel_buf_4 VGND ) ( sel_buf_rw_p0.sel_buf_3 VGND ) ( sel_buf_rw_p0.sel_buf_2 VGND ) ( sel_buf_rw_p0.sel_buf_1 VGND ) ( sel_buf_rw_p0.sel_buf_0 VGND ) ( buffer.in[7] VGND )
-      ( buffer.in[6] VGND ) ( buffer.in[5] VGND ) ( buffer.in[4] VGND ) ( buffer.in[3] VGND ) ( buffer.in[2] VGND ) ( buffer.in[1] VGND ) ( buffer.in[0] VGND ) ( storage_7_0_0.select_inv_0 VGND )
-      ( storage_7_0_0.gcand VGND ) ( storage_7_0_0.cg VGND ) ( storage_7_0_0.bit7.obuf0 VGND ) ( storage_7_0_0.bit7.bit VGND ) ( storage_7_0_0.bit6.obuf0 VGND ) ( storage_7_0_0.bit6.bit VGND ) ( storage_7_0_0.bit5.obuf0 VGND ) ( storage_7_0_0.bit5.bit VGND )
-      ( storage_7_0_0.bit4.obuf0 VGND ) ( storage_7_0_0.bit4.bit VGND ) ( storage_7_0_0.bit3.obuf0 VGND ) ( storage_7_0_0.bit3.bit VGND ) ( storage_7_0_0.bit2.obuf0 VGND ) ( storage_7_0_0.bit2.bit VGND ) ( storage_7_0_0.bit1.obuf0 VGND ) ( storage_7_0_0.bit1.bit VGND )
-      ( storage_7_0_0.bit0.obuf0 VGND ) ( storage_7_0_0.bit0.bit VGND ) ( storage_6_0_0.select_inv_0 VGND ) ( storage_6_0_0.gcand VGND ) ( storage_6_0_0.cg VGND ) ( storage_6_0_0.bit7.obuf0 VGND ) ( storage_6_0_0.bit7.bit VGND ) ( storage_6_0_0.bit6.obuf0 VGND )
-      ( storage_6_0_0.bit6.bit VGND ) ( storage_6_0_0.bit5.obuf0 VGND ) ( storage_6_0_0.bit5.bit VGND ) ( storage_6_0_0.bit4.obuf0 VGND ) ( storage_6_0_0.bit4.bit VGND ) ( storage_6_0_0.bit3.obuf0 VGND ) ( storage_6_0_0.bit3.bit VGND ) ( storage_6_0_0.bit2.obuf0 VGND )
-      ( storage_6_0_0.bit2.bit VGND ) ( storage_6_0_0.bit1.obuf0 VGND ) ( storage_6_0_0.bit1.bit VGND ) ( storage_6_0_0.bit0.obuf0 VGND ) ( storage_6_0_0.bit0.bit VGND ) ( storage_5_0_0.select_inv_0 VGND ) ( storage_5_0_0.gcand VGND ) ( storage_5_0_0.cg VGND )
-      ( storage_5_0_0.bit7.obuf0 VGND ) ( storage_5_0_0.bit7.bit VGND ) ( storage_5_0_0.bit6.obuf0 VGND ) ( storage_5_0_0.bit6.bit VGND ) ( storage_5_0_0.bit5.obuf0 VGND ) ( storage_5_0_0.bit5.bit VGND ) ( storage_5_0_0.bit4.obuf0 VGND ) ( storage_5_0_0.bit4.bit VGND )
-      ( storage_5_0_0.bit3.obuf0 VGND ) ( storage_5_0_0.bit3.bit VGND ) ( storage_5_0_0.bit2.obuf0 VGND ) ( storage_5_0_0.bit2.bit VGND ) ( storage_5_0_0.bit1.obuf0 VGND ) ( storage_5_0_0.bit1.bit VGND ) ( storage_5_0_0.bit0.obuf0 VGND ) ( storage_5_0_0.bit0.bit VGND )
-      ( storage_4_0_0.select_inv_0 VGND ) ( storage_4_0_0.gcand VGND ) ( storage_4_0_0.cg VGND ) ( storage_4_0_0.bit7.obuf0 VGND ) ( storage_4_0_0.bit7.bit VGND ) ( storage_4_0_0.bit6.obuf0 VGND ) ( storage_4_0_0.bit6.bit VGND ) ( storage_4_0_0.bit5.obuf0 VGND )
-      ( storage_4_0_0.bit5.bit VGND ) ( storage_4_0_0.bit4.obuf0 VGND ) ( storage_4_0_0.bit4.bit VGND ) ( storage_4_0_0.bit3.obuf0 VGND ) ( storage_4_0_0.bit3.bit VGND ) ( storage_4_0_0.bit2.obuf0 VGND ) ( storage_4_0_0.bit2.bit VGND ) ( storage_4_0_0.bit1.obuf0 VGND )
-      ( storage_4_0_0.bit1.bit VGND ) ( storage_4_0_0.bit0.obuf0 VGND ) ( storage_4_0_0.bit0.bit VGND ) ( storage_3_0_0.select_inv_0 VGND ) ( storage_3_0_0.gcand VGND ) ( storage_3_0_0.cg VGND ) ( storage_3_0_0.bit7.obuf0 VGND ) ( storage_3_0_0.bit7.bit VGND )
-      ( storage_3_0_0.bit6.obuf0 VGND ) ( storage_3_0_0.bit6.bit VGND ) ( storage_3_0_0.bit5.obuf0 VGND ) ( storage_3_0_0.bit5.bit VGND ) ( storage_3_0_0.bit4.obuf0 VGND ) ( storage_3_0_0.bit4.bit VGND ) ( storage_3_0_0.bit3.obuf0 VGND ) ( storage_3_0_0.bit3.bit VGND )
-      ( storage_3_0_0.bit2.obuf0 VGND ) ( storage_3_0_0.bit2.bit VGND ) ( storage_3_0_0.bit1.obuf0 VGND ) ( storage_3_0_0.bit1.bit VGND ) ( storage_3_0_0.bit0.obuf0 VGND ) ( storage_3_0_0.bit0.bit VGND ) ( storage_2_0_0.select_inv_0 VGND ) ( storage_2_0_0.gcand VGND )
-      ( storage_2_0_0.cg VGND ) ( storage_2_0_0.bit7.obuf0 VGND ) ( storage_2_0_0.bit7.bit VGND ) ( storage_2_0_0.bit6.obuf0 VGND ) ( storage_2_0_0.bit6.bit VGND ) ( storage_2_0_0.bit5.obuf0 VGND ) ( storage_2_0_0.bit5.bit VGND ) ( storage_2_0_0.bit4.obuf0 VGND )
-      ( storage_2_0_0.bit4.bit VGND ) ( storage_2_0_0.bit3.obuf0 VGND ) ( storage_2_0_0.bit3.bit VGND ) ( storage_2_0_0.bit2.obuf0 VGND ) ( storage_2_0_0.bit2.bit VGND ) ( storage_2_0_0.bit1.obuf0 VGND ) ( storage_2_0_0.bit1.bit VGND ) ( storage_2_0_0.bit0.obuf0 VGND )
-      ( storage_2_0_0.bit0.bit VGND ) ( storage_1_0_0.select_inv_0 VGND ) ( storage_1_0_0.gcand VGND ) ( storage_1_0_0.cg VGND ) ( storage_1_0_0.bit7.obuf0 VGND ) ( storage_1_0_0.bit7.bit VGND ) ( storage_1_0_0.bit6.obuf0 VGND ) ( storage_1_0_0.bit6.bit VGND )
-      ( storage_1_0_0.bit5.obuf0 VGND ) ( storage_1_0_0.bit5.bit VGND ) ( storage_1_0_0.bit4.obuf0 VGND ) ( storage_1_0_0.bit4.bit VGND ) ( storage_1_0_0.bit3.obuf0 VGND ) ( storage_1_0_0.bit3.bit VGND ) ( storage_1_0_0.bit2.obuf0 VGND ) ( storage_1_0_0.bit2.bit VGND )
-      ( storage_1_0_0.bit1.obuf0 VGND ) ( storage_1_0_0.bit1.bit VGND ) ( storage_1_0_0.bit0.obuf0 VGND ) ( storage_1_0_0.bit0.bit VGND ) ( storage_0_0_0.select_inv_0 VGND ) ( storage_0_0_0.gcand VGND ) ( storage_0_0_0.cg VGND ) ( storage_0_0_0.bit7.obuf0 VGND )
-      ( storage_0_0_0.bit7.bit VGND ) ( storage_0_0_0.bit6.obuf0 VGND ) ( storage_0_0_0.bit6.bit VGND ) ( storage_0_0_0.bit5.obuf0 VGND ) ( storage_0_0_0.bit5.bit VGND ) ( storage_0_0_0.bit4.obuf0 VGND ) ( storage_0_0_0.bit4.bit VGND ) ( storage_0_0_0.bit3.obuf0 VGND )
-      ( storage_0_0_0.bit3.bit VGND ) ( storage_0_0_0.bit2.obuf0 VGND ) ( storage_0_0_0.bit2.bit VGND ) ( storage_0_0_0.bit1.obuf0 VGND ) ( storage_0_0_0.bit1.bit VGND ) ( storage_0_0_0.bit0.obuf0 VGND ) ( storage_0_0_0.bit0.bit VGND ) + USE GROUND
+      ( tapcell.cell0_3 VGND ) ( tapcell.cell0_2 VGND ) ( tapcell.cell0_1 VGND ) ( tapcell.cell0_0 VGND ) ( decoder_p0.inv_p0_a0 VGND ) ( decoder_p0.inv_p0_a1 VGND ) ( decoder_p0.inv_p0_a2 VGND ) ( decoder_p0.and_pre_a1_0_3 VGND )
+      ( decoder_p0.and_pre_a1_0_2 VGND ) ( decoder_p0.and_pre_a1_0_1 VGND ) ( decoder_p0.and_pre_a1_0_0 VGND ) ( decoder_p0.and_word7 VGND ) ( decoder_p0.and_word6 VGND ) ( decoder_p0.and_word5 VGND ) ( decoder_p0.and_word4 VGND ) ( decoder_p0.and_word3 VGND )
+      ( decoder_p0.and_word2 VGND ) ( decoder_p0.and_word1 VGND ) ( decoder_p0.and_word0 VGND ) ( sel_buf_rw_p0.sel_buf_7 VGND ) ( sel_buf_rw_p0.sel_buf_6 VGND ) ( sel_buf_rw_p0.sel_buf_5 VGND ) ( sel_buf_rw_p0.sel_buf_4 VGND ) ( sel_buf_rw_p0.sel_buf_3 VGND )
+      ( sel_buf_rw_p0.sel_buf_2 VGND ) ( sel_buf_rw_p0.sel_buf_1 VGND ) ( sel_buf_rw_p0.sel_buf_0 VGND ) ( buffer.in[7] VGND ) ( buffer.in[6] VGND ) ( buffer.in[5] VGND ) ( buffer.in[4] VGND ) ( buffer.in[3] VGND )
+      ( buffer.in[2] VGND ) ( buffer.in[1] VGND ) ( buffer.in[0] VGND ) ( storage_7_0_0.select_inv_0 VGND ) ( storage_7_0_0.gcand VGND ) ( storage_7_0_0.cg VGND ) ( storage_7_0_0.bit7.obuf0 VGND ) ( storage_7_0_0.bit7.bit VGND )
+      ( storage_7_0_0.bit6.obuf0 VGND ) ( storage_7_0_0.bit6.bit VGND ) ( storage_7_0_0.bit5.obuf0 VGND ) ( storage_7_0_0.bit5.bit VGND ) ( storage_7_0_0.bit4.obuf0 VGND ) ( storage_7_0_0.bit4.bit VGND ) ( storage_7_0_0.bit3.obuf0 VGND ) ( storage_7_0_0.bit3.bit VGND )
+      ( storage_7_0_0.bit2.obuf0 VGND ) ( storage_7_0_0.bit2.bit VGND ) ( storage_7_0_0.bit1.obuf0 VGND ) ( storage_7_0_0.bit1.bit VGND ) ( storage_7_0_0.bit0.obuf0 VGND ) ( storage_7_0_0.bit0.bit VGND ) ( storage_6_0_0.select_inv_0 VGND ) ( storage_6_0_0.gcand VGND )
+      ( storage_6_0_0.cg VGND ) ( storage_6_0_0.bit7.obuf0 VGND ) ( storage_6_0_0.bit7.bit VGND ) ( storage_6_0_0.bit6.obuf0 VGND ) ( storage_6_0_0.bit6.bit VGND ) ( storage_6_0_0.bit5.obuf0 VGND ) ( storage_6_0_0.bit5.bit VGND ) ( storage_6_0_0.bit4.obuf0 VGND )
+      ( storage_6_0_0.bit4.bit VGND ) ( storage_6_0_0.bit3.obuf0 VGND ) ( storage_6_0_0.bit3.bit VGND ) ( storage_6_0_0.bit2.obuf0 VGND ) ( storage_6_0_0.bit2.bit VGND ) ( storage_6_0_0.bit1.obuf0 VGND ) ( storage_6_0_0.bit1.bit VGND ) ( storage_6_0_0.bit0.obuf0 VGND )
+      ( storage_6_0_0.bit0.bit VGND ) ( storage_5_0_0.select_inv_0 VGND ) ( storage_5_0_0.gcand VGND ) ( storage_5_0_0.cg VGND ) ( storage_5_0_0.bit7.obuf0 VGND ) ( storage_5_0_0.bit7.bit VGND ) ( storage_5_0_0.bit6.obuf0 VGND ) ( storage_5_0_0.bit6.bit VGND )
+      ( storage_5_0_0.bit5.obuf0 VGND ) ( storage_5_0_0.bit5.bit VGND ) ( storage_5_0_0.bit4.obuf0 VGND ) ( storage_5_0_0.bit4.bit VGND ) ( storage_5_0_0.bit3.obuf0 VGND ) ( storage_5_0_0.bit3.bit VGND ) ( storage_5_0_0.bit2.obuf0 VGND ) ( storage_5_0_0.bit2.bit VGND )
+      ( storage_5_0_0.bit1.obuf0 VGND ) ( storage_5_0_0.bit1.bit VGND ) ( storage_5_0_0.bit0.obuf0 VGND ) ( storage_5_0_0.bit0.bit VGND ) ( storage_4_0_0.select_inv_0 VGND ) ( storage_4_0_0.gcand VGND ) ( storage_4_0_0.cg VGND ) ( storage_4_0_0.bit7.obuf0 VGND )
+      ( storage_4_0_0.bit7.bit VGND ) ( storage_4_0_0.bit6.obuf0 VGND ) ( storage_4_0_0.bit6.bit VGND ) ( storage_4_0_0.bit5.obuf0 VGND ) ( storage_4_0_0.bit5.bit VGND ) ( storage_4_0_0.bit4.obuf0 VGND ) ( storage_4_0_0.bit4.bit VGND ) ( storage_4_0_0.bit3.obuf0 VGND )
+      ( storage_4_0_0.bit3.bit VGND ) ( storage_4_0_0.bit2.obuf0 VGND ) ( storage_4_0_0.bit2.bit VGND ) ( storage_4_0_0.bit1.obuf0 VGND ) ( storage_4_0_0.bit1.bit VGND ) ( storage_4_0_0.bit0.obuf0 VGND ) ( storage_4_0_0.bit0.bit VGND ) ( storage_3_0_0.select_inv_0 VGND )
+      ( storage_3_0_0.gcand VGND ) ( storage_3_0_0.cg VGND ) ( storage_3_0_0.bit7.obuf0 VGND ) ( storage_3_0_0.bit7.bit VGND ) ( storage_3_0_0.bit6.obuf0 VGND ) ( storage_3_0_0.bit6.bit VGND ) ( storage_3_0_0.bit5.obuf0 VGND ) ( storage_3_0_0.bit5.bit VGND )
+      ( storage_3_0_0.bit4.obuf0 VGND ) ( storage_3_0_0.bit4.bit VGND ) ( storage_3_0_0.bit3.obuf0 VGND ) ( storage_3_0_0.bit3.bit VGND ) ( storage_3_0_0.bit2.obuf0 VGND ) ( storage_3_0_0.bit2.bit VGND ) ( storage_3_0_0.bit1.obuf0 VGND ) ( storage_3_0_0.bit1.bit VGND )
+      ( storage_3_0_0.bit0.obuf0 VGND ) ( storage_3_0_0.bit0.bit VGND ) ( storage_2_0_0.select_inv_0 VGND ) ( storage_2_0_0.gcand VGND ) ( storage_2_0_0.cg VGND ) ( storage_2_0_0.bit7.obuf0 VGND ) ( storage_2_0_0.bit7.bit VGND ) ( storage_2_0_0.bit6.obuf0 VGND )
+      ( storage_2_0_0.bit6.bit VGND ) ( storage_2_0_0.bit5.obuf0 VGND ) ( storage_2_0_0.bit5.bit VGND ) ( storage_2_0_0.bit4.obuf0 VGND ) ( storage_2_0_0.bit4.bit VGND ) ( storage_2_0_0.bit3.obuf0 VGND ) ( storage_2_0_0.bit3.bit VGND ) ( storage_2_0_0.bit2.obuf0 VGND )
+      ( storage_2_0_0.bit2.bit VGND ) ( storage_2_0_0.bit1.obuf0 VGND ) ( storage_2_0_0.bit1.bit VGND ) ( storage_2_0_0.bit0.obuf0 VGND ) ( storage_2_0_0.bit0.bit VGND ) ( storage_1_0_0.select_inv_0 VGND ) ( storage_1_0_0.gcand VGND ) ( storage_1_0_0.cg VGND )
+      ( storage_1_0_0.bit7.obuf0 VGND ) ( storage_1_0_0.bit7.bit VGND ) ( storage_1_0_0.bit6.obuf0 VGND ) ( storage_1_0_0.bit6.bit VGND ) ( storage_1_0_0.bit5.obuf0 VGND ) ( storage_1_0_0.bit5.bit VGND ) ( storage_1_0_0.bit4.obuf0 VGND ) ( storage_1_0_0.bit4.bit VGND )
+      ( storage_1_0_0.bit3.obuf0 VGND ) ( storage_1_0_0.bit3.bit VGND ) ( storage_1_0_0.bit2.obuf0 VGND ) ( storage_1_0_0.bit2.bit VGND ) ( storage_1_0_0.bit1.obuf0 VGND ) ( storage_1_0_0.bit1.bit VGND ) ( storage_1_0_0.bit0.obuf0 VGND ) ( storage_1_0_0.bit0.bit VGND )
+      ( storage_0_0_0.select_inv_0 VGND ) ( storage_0_0_0.gcand VGND ) ( storage_0_0_0.cg VGND ) ( storage_0_0_0.bit7.obuf0 VGND ) ( storage_0_0_0.bit7.bit VGND ) ( storage_0_0_0.bit6.obuf0 VGND ) ( storage_0_0_0.bit6.bit VGND ) ( storage_0_0_0.bit5.obuf0 VGND )
+      ( storage_0_0_0.bit5.bit VGND ) ( storage_0_0_0.bit4.obuf0 VGND ) ( storage_0_0_0.bit4.bit VGND ) ( storage_0_0_0.bit3.obuf0 VGND ) ( storage_0_0_0.bit3.bit VGND ) ( storage_0_0_0.bit2.obuf0 VGND ) ( storage_0_0_0.bit2.bit VGND ) ( storage_0_0_0.bit1.obuf0 VGND )
+      ( storage_0_0_0.bit1.bit VGND ) ( storage_0_0_0.bit0.obuf0 VGND ) ( storage_0_0_0.bit0.bit VGND ) + USE GROUND
       + ROUTED met3 480 + SHAPE STRIPE ( 0 20000 ) ( 110400 20000 )
       NEW met2 480 + SHAPE STRIPE ( 80000 -240 ) ( 80000 24480 )
       NEW met2 480 + SHAPE STRIPE ( 40000 -240 ) ( 40000 24480 )
@@ -604,7 +596,7 @@ SPECIALNETS 2 ;
       NEW met1 0 + SHAPE STRIPE ( 40000 5440 ) via2_3_480_480_1_1_320_320
       NEW met1 0 + SHAPE STRIPE ( 40000 0 ) via2_3_480_480_1_1_320_320 ;
 END SPECIALNETS
-NETS 144 ;
+NETS 140 ;
     - D[0] ( PIN D[0] ) ( buffer.in[0] A ) + USE SIGNAL
       + ROUTED met2 ( 1150 22950 ) ( * 24140 0 )
       NEW met1 ( 690 22950 ) ( 1150 * )
@@ -1220,119 +1212,91 @@ NETS 144 ;
       NEW met1 ( 91310 4930 ) M1M2_PR
       NEW li1 ( 91310 2210 ) L1M1_PR_MR
       NEW met1 ( 91310 2210 ) M1M2_PR ;
-    - addr_rw.inv_addr[0] ( decoder_p0.inv_p0_a0 Y ) ( decoder_p0.and_layer0_word6 A ) ( decoder_p0.and_layer0_word4 A ) ( decoder_p0.and_layer0_word2 A ) ( decoder_p0.and_layer0_word0 A ) + USE SIGNAL
-      + ROUTED met2 ( 104650 1870 ) ( * 6970 )
-      NEW met2 ( 104650 6970 ) ( * 12410 )
-      NEW met1 ( 104650 12750 ) ( 109710 * )
-      NEW met1 ( 104650 12410 ) ( * 12750 )
-      NEW met2 ( 104650 12410 ) ( * 17850 )
-      NEW li1 ( 104650 17850 ) L1M1_PR_MR
-      NEW met1 ( 104650 17850 ) M1M2_PR
-      NEW li1 ( 104650 6970 ) L1M1_PR_MR
-      NEW met1 ( 104650 6970 ) M1M2_PR
-      NEW li1 ( 104650 1870 ) L1M1_PR_MR
-      NEW met1 ( 104650 1870 ) M1M2_PR
-      NEW li1 ( 104650 12410 ) L1M1_PR_MR
-      NEW met1 ( 104650 12410 ) M1M2_PR
-      NEW li1 ( 109710 12750 ) L1M1_PR_MR ;
-    - addr_rw.inv_addr[1] ( decoder_p0.inv_p0_a1 Y ) ( decoder_p0.and_layer1_word5 A ) ( decoder_p0.and_layer1_word4 A ) ( decoder_p0.and_layer1_word1 A ) ( decoder_p0.and_layer1_word0 A ) + USE SIGNAL
-      + ROUTED met1 ( 106950 7650 ) ( 109710 * )
-      NEW met2 ( 106950 7650 ) ( * 12410 )
-      NEW met2 ( 106950 3910 ) ( * 7650 )
-      NEW met2 ( 106950 1870 ) ( * 3910 )
-      NEW met2 ( 106950 12410 ) ( * 14450 )
-      NEW li1 ( 106950 14450 ) L1M1_PR_MR
-      NEW met1 ( 106950 14450 ) M1M2_PR
+    - addr_rw.inv_addr[0] ( decoder_p0.inv_p0_a0 Y ) ( decoder_p0.and_pre_a1_0_2 A ) ( decoder_p0.and_pre_a1_0_0 A ) + USE SIGNAL
+      + ROUTED met2 ( 106950 1870 ) ( * 12410 )
+      NEW met1 ( 106950 12410 ) ( 109710 * )
       NEW li1 ( 106950 12410 ) L1M1_PR_MR
       NEW met1 ( 106950 12410 ) M1M2_PR
-      NEW li1 ( 109710 7650 ) L1M1_PR_MR
-      NEW met1 ( 106950 7650 ) M1M2_PR
-      NEW li1 ( 106950 3910 ) L1M1_PR_MR
-      NEW met1 ( 106950 3910 ) M1M2_PR
       NEW li1 ( 106950 1870 ) L1M1_PR_MR
-      NEW met1 ( 106950 1870 ) M1M2_PR ;
-    - addr_rw.inv_addr[2] ( decoder_p0.inv_p0_a2 Y ) ( decoder_p0.and_layer1_word3 B ) ( decoder_p0.and_layer1_word2 B ) ( decoder_p0.and_layer1_word1 B ) ( decoder_p0.and_layer1_word0 B ) + USE SIGNAL
-      + ROUTED met2 ( 107870 6970 ) ( * 9350 )
-      NEW met2 ( 107870 4250 ) ( * 6970 )
-      NEW met2 ( 107870 1530 ) ( * 4250 )
-      NEW met1 ( 107870 1530 ) ( 109710 * )
-      NEW li1 ( 107870 6970 ) L1M1_PR_MR
-      NEW met1 ( 107870 6970 ) M1M2_PR
-      NEW li1 ( 107870 9350 ) L1M1_PR_MR
-      NEW met1 ( 107870 9350 ) M1M2_PR
-      NEW li1 ( 107870 4250 ) L1M1_PR_MR
-      NEW met1 ( 107870 4250 ) M1M2_PR
+      NEW met1 ( 106950 1870 ) M1M2_PR
+      NEW li1 ( 109710 12410 ) L1M1_PR_MR ;
+    - addr_rw.inv_addr[1] ( decoder_p0.inv_p0_a1 Y ) ( decoder_p0.and_pre_a1_0_1 B ) ( decoder_p0.and_pre_a1_0_0 B ) + USE SIGNAL
+      + ROUTED met1 ( 107870 6630 ) ( 109710 * )
+      NEW met2 ( 107870 1530 ) ( * 6630 )
+      NEW li1 ( 107870 6630 ) L1M1_PR_MR
+      NEW li1 ( 109710 6630 ) L1M1_PR_MR
       NEW li1 ( 107870 1530 ) L1M1_PR_MR
       NEW met1 ( 107870 1530 ) M1M2_PR
-      NEW li1 ( 109710 1530 ) L1M1_PR_MR ;
-    - addr_rw[0] ( PIN addr_rw[0] ) ( decoder_p0.inv_p0_a0 A ) ( decoder_p0.and_layer0_word7 A ) ( decoder_p0.and_layer0_word5 A ) ( decoder_p0.and_layer0_word3 A ) ( decoder_p0.and_layer0_word1 A ) + USE SIGNAL
-      + ROUTED met1 ( 104650 14450 ) ( 105110 * )
-      NEW met1 ( 104650 19890 ) ( 105110 * )
-      NEW met2 ( 105110 14450 ) ( * 19890 )
-      NEW met1 ( 104650 3910 ) ( 105110 * )
-      NEW met2 ( 105110 3910 ) ( * 4420 )
-      NEW met3 ( 105110 4420 ) ( 109940 * 0 )
-      NEW met1 ( 104650 9010 ) ( 105110 * )
-      NEW met2 ( 105110 4420 ) ( * 9010 )
-      NEW met1 ( 105110 11730 ) ( 109250 * )
-      NEW met2 ( 105110 9010 ) ( * 11730 )
-      NEW met2 ( 105110 11730 ) ( * 14450 )
-      NEW li1 ( 104650 14450 ) L1M1_PR_MR
-      NEW met1 ( 105110 14450 ) M1M2_PR
-      NEW li1 ( 104650 19890 ) L1M1_PR_MR
-      NEW met1 ( 105110 19890 ) M1M2_PR
-      NEW li1 ( 104650 3910 ) L1M1_PR_MR
-      NEW met1 ( 105110 3910 ) M1M2_PR
-      NEW met2 ( 105110 4420 ) M2M3_PR
-      NEW li1 ( 104650 9010 ) L1M1_PR_MR
-      NEW met1 ( 105110 9010 ) M1M2_PR
-      NEW li1 ( 109250 11730 ) L1M1_PR_MR
-      NEW met1 ( 105110 11730 ) M1M2_PR ;
-    - addr_rw[1] ( PIN addr_rw[1] ) ( decoder_p0.inv_p0_a1 A ) ( decoder_p0.and_layer1_word7 A ) ( decoder_p0.and_layer1_word6 A ) ( decoder_p0.and_layer1_word3 A ) ( decoder_p0.and_layer1_word2 A ) + USE SIGNAL
+      NEW met1 ( 107870 6630 ) M1M2_PR ;
+    - addr_rw.inv_addr[2] ( decoder_p0.inv_p0_a2 Y ) ( decoder_p0.and_word3 B ) ( decoder_p0.and_word2 B ) ( decoder_p0.and_word1 B ) ( decoder_p0.and_word0 B ) + USE SIGNAL
+      + ROUTED met1 ( 105570 1190 ) ( 109710 * )
+      NEW met2 ( 105570 1190 ) ( * 3910 )
+      NEW met2 ( 105570 3910 ) ( * 6630 )
+      NEW met2 ( 105570 6630 ) ( * 9350 )
+      NEW li1 ( 105570 1190 ) L1M1_PR_MR
+      NEW li1 ( 109710 1190 ) L1M1_PR_MR
+      NEW li1 ( 105570 3910 ) L1M1_PR_MR
+      NEW met1 ( 105570 3910 ) M1M2_PR
+      NEW met1 ( 105570 1190 ) M1M2_PR
+      NEW li1 ( 105570 6630 ) L1M1_PR_MR
+      NEW met1 ( 105570 6630 ) M1M2_PR
+      NEW li1 ( 105570 9350 ) L1M1_PR_MR
+      NEW met1 ( 105570 9350 ) M1M2_PR ;
+    - addr_rw[0] ( PIN addr_rw[0] ) ( decoder_p0.inv_p0_a0 A ) ( decoder_p0.and_pre_a1_0_3 A ) ( decoder_p0.and_pre_a1_0_1 A ) + USE SIGNAL
       + ROUTED met1 ( 106950 17850 ) ( 109250 * )
-      NEW met2 ( 106950 17850 ) ( * 19890 )
-      NEW met1 ( 106950 9010 ) ( 109250 * )
-      NEW met1 ( 106950 6970 ) ( 107410 * )
-      NEW met2 ( 107410 6970 ) ( * 9010 )
-      NEW met1 ( 107410 6630 ) ( 109250 * )
-      NEW met1 ( 107410 6630 ) ( * 6970 )
+      NEW met1 ( 106950 7310 ) ( 107410 * )
+      NEW met2 ( 107410 7140 ) ( * 7310 )
       NEW met3 ( 107410 7140 ) ( 109940 * 0 )
-      NEW met2 ( 109250 9010 ) ( * 17850 )
-      NEW li1 ( 106950 17850 ) L1M1_PR_MR
+      NEW met1 ( 107410 11730 ) ( 109250 * )
+      NEW met2 ( 107410 7310 ) ( * 11730 )
+      NEW met2 ( 109250 11730 ) ( * 17850 )
       NEW met1 ( 109250 17850 ) M1M2_PR
-      NEW li1 ( 106950 19890 ) L1M1_PR_MR
-      NEW met1 ( 106950 19890 ) M1M2_PR
-      NEW met1 ( 106950 17850 ) M1M2_PR
-      NEW li1 ( 106950 9010 ) L1M1_PR_MR
-      NEW met1 ( 109250 9010 ) M1M2_PR
-      NEW li1 ( 106950 6970 ) L1M1_PR_MR
-      NEW met1 ( 107410 6970 ) M1M2_PR
-      NEW met1 ( 107410 9010 ) M1M2_PR
-      NEW li1 ( 109250 6630 ) L1M1_PR_MR
-      NEW met2 ( 107410 7140 ) M2M3_PR ;
-    - addr_rw[2] ( PIN addr_rw[2] ) ( decoder_p0.inv_p0_a2 A ) ( decoder_p0.and_layer1_word7 B ) ( decoder_p0.and_layer1_word6 B ) ( decoder_p0.and_layer1_word5 B ) ( decoder_p0.and_layer1_word4 B ) + USE SIGNAL
-      + ROUTED met1 ( 107870 14790 ) ( 108790 * )
-      NEW met1 ( 107870 17510 ) ( 108790 * )
-      NEW met2 ( 108790 14790 ) ( * 17510 )
-      NEW met1 ( 107870 20230 ) ( 108790 * )
-      NEW met2 ( 108790 17510 ) ( * 20230 )
-      NEW met2 ( 109250 1190 ) ( * 1700 )
-      NEW met3 ( 109250 1700 ) ( 109940 * 0 )
-      NEW met1 ( 107870 12070 ) ( 108790 * )
-      NEW met2 ( 108790 1700 ) ( * 12070 )
-      NEW met2 ( 108790 1700 ) ( 109250 * )
-      NEW met2 ( 108790 12070 ) ( * 14790 )
-      NEW li1 ( 107870 14790 ) L1M1_PR_MR
-      NEW met1 ( 108790 14790 ) M1M2_PR
+      NEW li1 ( 106950 17850 ) L1M1_PR_MR
+      NEW li1 ( 106950 7310 ) L1M1_PR_MR
+      NEW met1 ( 107410 7310 ) M1M2_PR
+      NEW met2 ( 107410 7140 ) M2M3_PR
+      NEW li1 ( 109250 11730 ) L1M1_PR_MR
+      NEW met1 ( 107410 11730 ) M1M2_PR
+      NEW met1 ( 109250 11730 ) M1M2_PR ;
+    - addr_rw[1] ( PIN addr_rw[1] ) ( decoder_p0.inv_p0_a1 A ) ( decoder_p0.and_pre_a1_0_3 B ) ( decoder_p0.and_pre_a1_0_2 B ) + USE SIGNAL
+      + ROUTED met2 ( 107870 13800 ) ( * 17510 )
+      NEW met1 ( 107870 12070 ) ( 108330 * )
+      NEW met2 ( 108330 6290 ) ( * 12070 )
+      NEW met1 ( 108330 6290 ) ( 109250 * )
+      NEW met2 ( 107870 13800 ) ( 108330 * )
+      NEW met2 ( 108330 12070 ) ( * 13800 )
+      NEW met3 ( 108330 8500 ) ( 109940 * 0 )
       NEW li1 ( 107870 17510 ) L1M1_PR_MR
-      NEW met1 ( 108790 17510 ) M1M2_PR
-      NEW li1 ( 107870 20230 ) L1M1_PR_MR
-      NEW met1 ( 108790 20230 ) M1M2_PR
-      NEW li1 ( 109250 1190 ) L1M1_PR_MR
-      NEW met1 ( 109250 1190 ) M1M2_PR
-      NEW met2 ( 109250 1700 ) M2M3_PR
+      NEW met1 ( 107870 17510 ) M1M2_PR
       NEW li1 ( 107870 12070 ) L1M1_PR_MR
-      NEW met1 ( 108790 12070 ) M1M2_PR ;
+      NEW met1 ( 108330 12070 ) M1M2_PR
+      NEW met1 ( 108330 6290 ) M1M2_PR
+      NEW li1 ( 109250 6290 ) L1M1_PR_MR
+      NEW met2 ( 108330 8500 ) M2M3_PR ;
+    - addr_rw[2] ( PIN addr_rw[2] ) ( decoder_p0.inv_p0_a2 A ) ( decoder_p0.and_word7 B ) ( decoder_p0.and_word6 B ) ( decoder_p0.and_word5 B ) ( decoder_p0.and_word4 B ) + USE SIGNAL
+      + ROUTED met2 ( 105570 14790 ) ( * 17510 )
+      NEW met2 ( 105570 17510 ) ( * 20230 )
+      NEW met2 ( 109250 850 ) ( * 1700 )
+      NEW met3 ( 109250 1700 ) ( 109940 * 0 )
+      NEW met1 ( 105605 12410 ) ( 106030 * )
+      NEW met1 ( 106030 12410 ) ( * 12750 )
+      NEW met1 ( 106030 12750 ) ( 108790 * )
+      NEW met2 ( 108790 1700 ) ( * 12750 )
+      NEW met2 ( 108790 1700 ) ( 109250 * )
+      NEW met1 ( 105570 12410 ) ( 105605 * )
+      NEW met2 ( 105570 12410 ) ( * 14790 )
+      NEW li1 ( 105570 14790 ) L1M1_PR_MR
+      NEW met1 ( 105570 14790 ) M1M2_PR
+      NEW li1 ( 105570 17510 ) L1M1_PR_MR
+      NEW met1 ( 105570 17510 ) M1M2_PR
+      NEW li1 ( 105570 20230 ) L1M1_PR_MR
+      NEW met1 ( 105570 20230 ) M1M2_PR
+      NEW li1 ( 109250 850 ) L1M1_PR_MR
+      NEW met1 ( 109250 850 ) M1M2_PR
+      NEW met2 ( 109250 1700 ) M2M3_PR
+      NEW li1 ( 105605 12410 ) L1M1_PR_MR
+      NEW met1 ( 108790 12750 ) M1M2_PR
+      NEW met1 ( 105570 12410 ) M1M2_PR ;
     - clk ( PIN clk ) ( storage_7_0_0.cg CLK ) ( storage_6_0_0.cg CLK ) ( storage_5_0_0.cg CLK ) ( storage_4_0_0.cg CLK ) ( storage_3_0_0.cg CLK ) ( storage_2_0_0.cg CLK )
       ( storage_1_0_0.cg CLK ) ( storage_0_0_0.cg CLK ) + USE SIGNAL
       + ROUTED met2 ( 93150 15130 ) ( * 17510 )
@@ -1352,86 +1316,91 @@ NETS 144 ;
       NEW met1 ( 93150 6630 ) M1M2_PR
       NEW met1 ( 93150 9690 ) M1M2_PR
       NEW met1 ( 93150 12070 ) M1M2_PR ;
-    - decoder_p0.layer_in0_word0 ( decoder_p0.and_layer1_word0 X ) ( decoder_p0.and_layer0_word0 B ) + USE SIGNAL
-      + ROUTED met1 ( 105570 1190 ) ( 108790 * )
-      NEW li1 ( 105570 1190 ) L1M1_PR_MR
-      NEW li1 ( 108790 1190 ) L1M1_PR_MR ;
-    - decoder_p0.layer_in0_word1 ( decoder_p0.and_layer1_word1 X ) ( decoder_p0.and_layer0_word1 B ) + USE SIGNAL
-      + ROUTED met1 ( 105570 3570 ) ( * 3910 )
-      NEW met1 ( 105570 3570 ) ( 108790 * )
-      NEW li1 ( 105570 3910 ) L1M1_PR_MR
-      NEW li1 ( 108790 3570 ) L1M1_PR_MR ;
-    - decoder_p0.layer_in0_word2 ( decoder_p0.and_layer1_word2 X ) ( decoder_p0.and_layer0_word2 B ) + USE SIGNAL
-      + ROUTED met1 ( 105570 6290 ) ( * 6630 )
-      NEW met1 ( 105570 6290 ) ( 108790 * )
-      NEW li1 ( 105570 6630 ) L1M1_PR_MR
-      NEW li1 ( 108790 6290 ) L1M1_PR_MR ;
-    - decoder_p0.layer_in0_word3 ( decoder_p0.and_layer1_word3 X ) ( decoder_p0.and_layer0_word3 B ) + USE SIGNAL
-      + ROUTED met1 ( 105570 9690 ) ( 108790 * )
-      NEW li1 ( 105570 9690 ) L1M1_PR_MR
-      NEW li1 ( 108790 9690 ) L1M1_PR_MR ;
-    - decoder_p0.layer_in0_word4 ( decoder_p0.and_layer1_word4 X ) ( decoder_p0.and_layer0_word4 B ) + USE SIGNAL
-      + ROUTED met1 ( 104190 12070 ) ( 105570 * )
-      NEW met1 ( 104190 12070 ) ( * 13090 )
-      NEW met1 ( 104190 13090 ) ( 108790 * )
-      NEW li1 ( 105570 12070 ) L1M1_PR_MR
-      NEW li1 ( 108790 13090 ) L1M1_PR_MR ;
-    - decoder_p0.layer_in0_word5 ( decoder_p0.and_layer1_word5 X ) ( decoder_p0.and_layer0_word5 B ) + USE SIGNAL
-      + ROUTED met1 ( 105570 15130 ) ( * 15470 )
-      NEW met1 ( 105570 15470 ) ( 108790 * )
-      NEW li1 ( 105570 15130 ) L1M1_PR_MR
-      NEW li1 ( 108790 15470 ) L1M1_PR_MR ;
-    - decoder_p0.layer_in0_word6 ( decoder_p0.and_layer1_word6 X ) ( decoder_p0.and_layer0_word6 B ) + USE SIGNAL
-      + ROUTED met1 ( 105570 17850 ) ( * 18190 )
-      NEW met1 ( 105570 18190 ) ( 108790 * )
-      NEW li1 ( 105570 17850 ) L1M1_PR_MR
-      NEW li1 ( 108790 18190 ) L1M1_PR_MR ;
-    - decoder_p0.layer_in0_word7 ( decoder_p0.and_layer1_word7 X ) ( decoder_p0.and_layer0_word7 B ) + USE SIGNAL
-      + ROUTED met1 ( 105570 20570 ) ( * 20910 )
-      NEW met1 ( 105570 20910 ) ( 108790 * )
-      NEW li1 ( 105570 20570 ) L1M1_PR_MR
-      NEW li1 ( 108790 20910 ) L1M1_PR_MR ;
-    - decoder_p0.word0 ( decoder_p0.and_layer0_word0 X ) ( sel_buf_rw_p0.sel_buf_0 A ) + USE SIGNAL
+    - decoder_p0.pre_a1_0_0 ( decoder_p0.and_pre_a1_0_0 X ) ( decoder_p0.and_word4 A ) ( decoder_p0.and_word0 A ) + USE SIGNAL
+      + ROUTED met2 ( 104650 1870 ) ( * 12410 )
+      NEW met1 ( 104650 2210 ) ( 108790 * )
+      NEW met1 ( 104650 1870 ) ( * 2210 )
+      NEW li1 ( 104650 1870 ) L1M1_PR_MR
+      NEW met1 ( 104650 1870 ) M1M2_PR
+      NEW li1 ( 104650 12410 ) L1M1_PR_MR
+      NEW met1 ( 104650 12410 ) M1M2_PR
+      NEW li1 ( 108790 2210 ) L1M1_PR_MR ;
+    - decoder_p0.pre_a1_0_1 ( decoder_p0.and_pre_a1_0_1 X ) ( decoder_p0.and_word5 A ) ( decoder_p0.and_word1 A ) + USE SIGNAL
+      + ROUTED met1 ( 104650 14450 ) ( 105110 * )
+      NEW met1 ( 107870 5950 ) ( 108790 * )
+      NEW met1 ( 107870 5950 ) ( * 6290 )
+      NEW met1 ( 105110 6290 ) ( 107870 * )
+      NEW met1 ( 104650 3910 ) ( 105110 * )
+      NEW met2 ( 105110 3910 ) ( * 6290 )
+      NEW met2 ( 105110 6290 ) ( * 14450 )
+      NEW met1 ( 105110 14450 ) M1M2_PR
+      NEW li1 ( 104650 14450 ) L1M1_PR_MR
+      NEW li1 ( 108790 5950 ) L1M1_PR_MR
+      NEW met1 ( 105110 6290 ) M1M2_PR
+      NEW li1 ( 104650 3910 ) L1M1_PR_MR
+      NEW met1 ( 105110 3910 ) M1M2_PR ;
+    - decoder_p0.pre_a1_0_2 ( decoder_p0.and_pre_a1_0_2 X ) ( decoder_p0.and_word6 A ) ( decoder_p0.and_word2 A ) + USE SIGNAL
+      + ROUTED met2 ( 104650 13800 ) ( * 17850 )
+      NEW met1 ( 106950 11390 ) ( 108790 * )
+      NEW met1 ( 106950 11390 ) ( * 11730 )
+      NEW met1 ( 104190 11730 ) ( 106950 * )
+      NEW met2 ( 104190 11730 ) ( * 13800 )
+      NEW met2 ( 104190 13800 ) ( 104650 * )
+      NEW met1 ( 104190 7310 ) ( 104650 * )
+      NEW met2 ( 104190 7310 ) ( * 11730 )
+      NEW li1 ( 104650 17850 ) L1M1_PR_MR
+      NEW met1 ( 104650 17850 ) M1M2_PR
+      NEW li1 ( 108790 11390 ) L1M1_PR_MR
+      NEW met1 ( 104190 11730 ) M1M2_PR
+      NEW li1 ( 104650 7310 ) L1M1_PR_MR
+      NEW met1 ( 104190 7310 ) M1M2_PR ;
+    - decoder_p0.pre_a1_0_3 ( decoder_p0.and_pre_a1_0_3 X ) ( decoder_p0.and_word7 A ) ( decoder_p0.and_word3 A ) + USE SIGNAL
+      + ROUTED met1 ( 103730 20230 ) ( 104650 * )
+      NEW met1 ( 103730 18190 ) ( 108790 * )
+      NEW met1 ( 103730 9350 ) ( 104650 * )
+      NEW met2 ( 103730 9350 ) ( * 20230 )
+      NEW li1 ( 104650 20230 ) L1M1_PR_MR
+      NEW met1 ( 103730 20230 ) M1M2_PR
+      NEW li1 ( 108790 18190 ) L1M1_PR_MR
+      NEW met1 ( 103730 18190 ) M1M2_PR
+      NEW met1 ( 103730 9350 ) M1M2_PR
+      NEW li1 ( 104650 9350 ) L1M1_PR_MR ;
+    - decoder_p0.word0 ( decoder_p0.and_word0 X ) ( sel_buf_rw_p0.sel_buf_0 A ) + USE SIGNAL
       + ROUTED met1 ( 102810 1190 ) ( * 1530 )
       NEW met1 ( 102810 1530 ) ( 106490 * )
       NEW li1 ( 102810 1190 ) L1M1_PR_MR
       NEW li1 ( 106490 1530 ) L1M1_PR_MR ;
-    - decoder_p0.word1 ( decoder_p0.and_layer0_word1 X ) ( sel_buf_rw_p0.sel_buf_1 A ) + USE SIGNAL
+    - decoder_p0.word1 ( decoder_p0.and_word1 X ) ( sel_buf_rw_p0.sel_buf_1 A ) + USE SIGNAL
       + ROUTED met1 ( 102810 4250 ) ( 106490 * )
       NEW li1 ( 102810 4250 ) L1M1_PR_MR
       NEW li1 ( 106490 4250 ) L1M1_PR_MR ;
-    - decoder_p0.word2 ( decoder_p0.and_layer0_word2 X ) ( sel_buf_rw_p0.sel_buf_2 A ) + USE SIGNAL
+    - decoder_p0.word2 ( decoder_p0.and_word2 X ) ( sel_buf_rw_p0.sel_buf_2 A ) + USE SIGNAL
       + ROUTED met1 ( 102810 6630 ) ( 104190 * )
       NEW met1 ( 104190 5950 ) ( * 6630 )
       NEW met1 ( 104190 5950 ) ( 106490 * )
       NEW li1 ( 102810 6630 ) L1M1_PR_MR
       NEW li1 ( 106490 5950 ) L1M1_PR_MR ;
-    - decoder_p0.word3 ( decoder_p0.and_layer0_word3 X ) ( sel_buf_rw_p0.sel_buf_3 A ) + USE SIGNAL
-      + ROUTED met1 ( 102810 9690 ) ( * 10030 )
-      NEW met1 ( 102810 10030 ) ( 106490 * )
+    - decoder_p0.word3 ( decoder_p0.and_word3 X ) ( sel_buf_rw_p0.sel_buf_3 A ) + USE SIGNAL
+      + ROUTED met1 ( 102810 9690 ) ( 106490 * )
       NEW li1 ( 102810 9690 ) L1M1_PR_MR
-      NEW li1 ( 106490 10030 ) L1M1_PR_MR ;
-    - decoder_p0.word4 ( decoder_p0.and_layer0_word4 X ) ( sel_buf_rw_p0.sel_buf_4 A ) + USE SIGNAL
-      + ROUTED met1 ( 102810 11730 ) ( * 12070 )
-      NEW met1 ( 102810 11730 ) ( 104190 * )
-      NEW met1 ( 104190 11390 ) ( * 11730 )
-      NEW met1 ( 104190 11390 ) ( 106490 * )
+      NEW li1 ( 106490 9690 ) L1M1_PR_MR ;
+    - decoder_p0.word4 ( decoder_p0.and_word4 X ) ( sel_buf_rw_p0.sel_buf_4 A ) + USE SIGNAL
+      + ROUTED met1 ( 102810 12070 ) ( 106490 * )
       NEW li1 ( 102810 12070 ) L1M1_PR_MR
-      NEW li1 ( 106490 11390 ) L1M1_PR_MR ;
-    - decoder_p0.word5 ( decoder_p0.and_layer0_word5 X ) ( sel_buf_rw_p0.sel_buf_5 A ) + USE SIGNAL
-      + ROUTED met1 ( 102810 14790 ) ( * 15130 )
-      NEW met1 ( 102810 14790 ) ( 106490 * )
+      NEW li1 ( 106490 12070 ) L1M1_PR_MR ;
+    - decoder_p0.word5 ( decoder_p0.and_word5 X ) ( sel_buf_rw_p0.sel_buf_5 A ) + USE SIGNAL
+      + ROUTED met1 ( 102810 15130 ) ( 106490 * )
       NEW li1 ( 102810 15130 ) L1M1_PR_MR
-      NEW li1 ( 106490 14790 ) L1M1_PR_MR ;
-    - decoder_p0.word6 ( decoder_p0.and_layer0_word6 X ) ( sel_buf_rw_p0.sel_buf_6 A ) + USE SIGNAL
-      + ROUTED met1 ( 102810 17510 ) ( 106490 * )
+      NEW li1 ( 106490 15130 ) L1M1_PR_MR ;
+    - decoder_p0.word6 ( decoder_p0.and_word6 X ) ( sel_buf_rw_p0.sel_buf_6 A ) + USE SIGNAL
+      + ROUTED met1 ( 102810 17170 ) ( * 17510 )
+      NEW met1 ( 102810 17170 ) ( 106490 * )
       NEW li1 ( 102810 17510 ) L1M1_PR_MR
-      NEW li1 ( 106490 17510 ) L1M1_PR_MR ;
-    - decoder_p0.word7 ( decoder_p0.and_layer0_word7 X ) ( sel_buf_rw_p0.sel_buf_7 A ) + USE SIGNAL
-      + ROUTED met1 ( 102810 20230 ) ( * 20570 )
-      NEW met1 ( 102810 20230 ) ( 106490 * )
+      NEW li1 ( 106490 17170 ) L1M1_PR_MR ;
+    - decoder_p0.word7 ( decoder_p0.and_word7 X ) ( sel_buf_rw_p0.sel_buf_7 A ) + USE SIGNAL
+      + ROUTED met1 ( 102810 20570 ) ( 106490 * )
       NEW li1 ( 102810 20570 ) L1M1_PR_MR
-      NEW li1 ( 106490 20230 ) L1M1_PR_MR ;
+      NEW li1 ( 106490 20570 ) L1M1_PR_MR ;
     - rw_sel_p0.select_wr0 ( sel_buf_rw_p0.sel_buf_0 X ) ( storage_0_0_0.select_inv_0 A ) ( storage_0_0_0.gcand A ) + USE SIGNAL
       + ROUTED met1 ( 101430 850 ) ( 103730 * )
       NEW met1 ( 103730 510 ) ( * 850 )
@@ -1465,9 +1434,8 @@ NETS 144 ;
       NEW li1 ( 99130 9350 ) L1M1_PR_MR
       NEW li1 ( 101430 9690 ) L1M1_PR_MR ;
     - rw_sel_p0.select_wr4 ( sel_buf_rw_p0.sel_buf_4 X ) ( storage_4_0_0.select_inv_0 A ) ( storage_4_0_0.gcand A ) + USE SIGNAL
-      + ROUTED met1 ( 101430 11730 ) ( 102350 * )
-      NEW met1 ( 102350 11390 ) ( * 11730 )
-      NEW met1 ( 102350 11390 ) ( 103730 * )
+      + ROUTED met1 ( 101430 11730 ) ( 103730 * )
+      NEW met1 ( 103730 11390 ) ( * 11730 )
       NEW met1 ( 99130 12410 ) ( 101430 * )
       NEW met1 ( 101430 11730 ) ( * 12410 )
       NEW li1 ( 101430 11730 ) L1M1_PR_MR
@@ -1482,8 +1450,9 @@ NETS 144 ;
       NEW li1 ( 99130 14790 ) L1M1_PR_MR
       NEW li1 ( 101430 15130 ) L1M1_PR_MR ;
     - rw_sel_p0.select_wr6 ( sel_buf_rw_p0.sel_buf_6 X ) ( storage_6_0_0.select_inv_0 A ) ( storage_6_0_0.gcand A ) + USE SIGNAL
-      + ROUTED met1 ( 101430 17170 ) ( 103730 * )
-      NEW met1 ( 103730 16830 ) ( * 17170 )
+      + ROUTED met1 ( 101430 17170 ) ( 102350 * )
+      NEW met1 ( 102350 16830 ) ( * 17170 )
+      NEW met1 ( 102350 16830 ) ( 103730 * )
       NEW met1 ( 99130 17850 ) ( 101430 * )
       NEW met1 ( 101430 17170 ) ( * 17850 )
       NEW li1 ( 101430 17170 ) L1M1_PR_MR
@@ -1782,10 +1751,12 @@ NETS 144 ;
       NEW met1 ( 23690 6290 ) ( * 6630 )
       NEW met1 ( 58190 6290 ) ( * 6630 )
       NEW met1 ( 46690 6290 ) ( * 6630 )
-      NEW met1 ( 46690 6290 ) ( 52670 * )
-      NEW met1 ( 52670 6290 ) ( * 7310 )
-      NEW met1 ( 52670 7310 ) ( 55430 * )
-      NEW met1 ( 55430 6630 ) ( * 7310 )
+      NEW met1 ( 46690 6290 ) ( 48530 * )
+      NEW met1 ( 48530 6290 ) ( * 6630 )
+      NEW met1 ( 48530 6630 ) ( 53130 * )
+      NEW met1 ( 53130 6630 ) ( * 6970 )
+      NEW met1 ( 53130 6970 ) ( 55430 * )
+      NEW met1 ( 55430 6630 ) ( * 6970 )
       NEW met1 ( 55430 6630 ) ( 58190 * )
       NEW met1 ( 35190 6290 ) ( * 6630 )
       NEW met1 ( 35190 6290 ) ( 43010 * )
@@ -1828,9 +1799,11 @@ NETS 144 ;
       NEW met1 ( 31970 5950 ) ( * 6630 )
       NEW met1 ( 20470 5950 ) ( 31970 * )
       NEW met1 ( 43470 5950 ) ( * 6630 )
-      NEW met1 ( 54510 6630 ) ( 54970 * )
-      NEW met1 ( 54510 5950 ) ( * 6630 )
-      NEW met1 ( 43470 5950 ) ( 54510 * )
+      NEW met1 ( 54970 6290 ) ( * 6630 )
+      NEW met1 ( 53130 6290 ) ( 54970 * )
+      NEW met1 ( 53130 5950 ) ( * 6290 )
+      NEW met1 ( 43470 5950 ) ( 53130 * )
+      NEW met1 ( 54970 5950 ) ( * 6290 )
       NEW met1 ( 31970 5950 ) ( 43470 * )
       NEW met1 ( 89470 6290 ) ( * 6630 )
       NEW met1 ( 89470 6290 ) ( 98670 * )
@@ -1854,7 +1827,7 @@ NETS 144 ;
       NEW met1 ( 64630 6970 ) ( 66010 * )
       NEW met1 ( 66010 6630 ) ( * 6970 )
       NEW met1 ( 66010 6630 ) ( 66470 * )
-      NEW met1 ( 54510 5950 ) ( 64630 * )
+      NEW met1 ( 54970 5950 ) ( 64630 * )
       NEW li1 ( 20470 6630 ) L1M1_PR_MR
       NEW li1 ( 8970 6630 ) L1M1_PR_MR
       NEW li1 ( 31970 6630 ) L1M1_PR_MR
