@@ -12,7 +12,7 @@
 #include <cstdint>
 #include <type_traits>
 
-#include "syn/lir/Checksum.h"
+#include "syn/utils/Checksum.h"
 
 namespace syn::lir {
 

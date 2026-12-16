@@ -719,6 +719,9 @@ void OpenRoad::setThreadCount(int threads, bool print_info)
   if (global_router_ != nullptr) {
     global_router_->setNumThreads(threads_);
   }
+  if (opendp_ != nullptr) {
+    opendp_->setThreadCount(threads_);
+  }
   if (partitionMgr_ != nullptr) {
     partitionMgr_->setThreadCount(threads_);
   }
