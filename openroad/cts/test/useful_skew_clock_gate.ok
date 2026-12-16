@@ -42,6 +42,7 @@
 [INFO CTS-0101]  Average sink wire length 224.06 um
 [INFO CTS-0102]  Path depth 2 - 2
 [INFO CTS-0207]  Dummy loads inserted 1
+[INFO CTS-0234] Repairing 1 clock gate enable net(s).
 compute_skew_budget cutting-plane:
  iter | new edges | total edges |   LP WNS |   LP TNS |  STA WNS |  STA TNS
 ------+-----------+-------------+----------+----------+----------+----------
@@ -51,26 +52,26 @@ compute_skew_budget cutting-plane:
 [INFO RSZ-0606] compute_skew_budget: 36 edges in final LP, 442 path ends seen, 0 pruned by slack gate, across all iterations.
 [INFO RSZ-0607] compute_skew_budget: augmentation pass enumerated 26 path ends over 26 critical endpoints (cap 200 paths/endpoint).
 Skew target distribution (annotated registers only):
-[0.041, 0.049): ************************************************** (8)
-[0.049, 0.056):  (0)
-[0.056, 0.064):  (0)
-[0.064, 0.071):  (0)
-[0.071, 0.079):  (0)
-[0.079, 0.086):  (0)
-[0.086, 0.094):  (0)
-[0.094, 0.101):  (0)
-[0.101, 0.109):  (0)
-[0.109, 0.116):  (0)
-[0.116, 0.124):  (0)
-[0.124, 0.131):  (0)
-[0.131, 0.139):  (0)
-[0.139, 0.146):  (0)
-[0.146, 0.153):  (0)
-[0.153, 0.161):  (0)
-[0.161, 0.168):  (0)
-[0.168, 0.176):  (0)
-[0.176, 0.183):  (0)
-[0.183, 0.191]: ************************************************** (8)
+[0.050, 0.057): ************************************************** (8)
+[0.057, 0.065):  (0)
+[0.065, 0.072):  (0)
+[0.072, 0.080):  (0)
+[0.080, 0.087):  (0)
+[0.087, 0.095):  (0)
+[0.095, 0.102):  (0)
+[0.102, 0.110):  (0)
+[0.110, 0.117):  (0)
+[0.117, 0.125):  (0)
+[0.125, 0.132):  (0)
+[0.132, 0.140):  (0)
+[0.140, 0.147):  (0)
+[0.147, 0.155):  (0)
+[0.155, 0.162):  (0)
+[0.162, 0.170):  (0)
+[0.170, 0.177):  (0)
+[0.177, 0.185):  (0)
+[0.185, 0.192):  (0)
+[0.192, 0.200]: ************************************************** (8)
 [INFO CTS-0544] Applying useful skew for clock clk
 [INFO CTS-0545] inserted 7 delay buffers for applying useful skew
 [INFO CTS-0037] Total number of delay buffers: 7

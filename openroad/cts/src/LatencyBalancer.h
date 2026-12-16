@@ -116,7 +116,7 @@ class LatencyBalancer
                    const std::vector<odb::dbITerm*>& sinks,
                    const std::vector<std::string>& dlyBuffers,
                    double loadPinsHwpl);
-  std::vector<std::string> computeNumberOfDelayBuffers(
+  DPResult computeNumberOfDelayBuffers(
       int64_t delayNeeded,
       int srcX,
       int srcY,
@@ -132,6 +132,7 @@ class LatencyBalancer
       const std::vector<std::string>& buffersMaster,
       const std::vector<odb::dbITerm*>& sinksInput);
   bool propagateClock(odb::dbITerm* input);
+  bool isClockSource(odb::dbITerm* pin) const;
   bool isSink(odb::dbITerm* iterm);
 
   void showGraph();

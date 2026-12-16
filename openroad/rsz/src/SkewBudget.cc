@@ -7,6 +7,7 @@
 #include <cassert>
 #include <cstddef>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "ortools/linear_solver/linear_solver.h"
@@ -115,9 +116,11 @@ LpHandles buildScaledLp(MPSolver& solver,
     const SkewSetupEdge& e = setup_edges[k];
     const double slack_scaled = e.slack * kTimeScale;
     if (e.frozen) {
-      // Unhelpable edge (see SkewSetupEdge::frozen): don't worsen it,
-      // don't let it drive ε or the TNS objective.
-      MPConstraint* c = solver.MakeRowConstraint(-inf, 0.0);
+      // Frozen edge (see SkewSetupEdge::frozen): don't drive ε or the TNS
+      // objective, don't worsen negative slack, and don't drive positive
+      // slack negative.
+      const double rhs = std::max(0.0, slack_scaled);
+      MPConstraint* c = solver.MakeRowConstraint(-inf, rhs);
       c->SetCoefficient(h.t[e.i], 1.0);
       c->SetCoefficient(h.t[e.j], -1.0);
       continue;
@@ -177,15 +180,32 @@ SkewLPSolver::Result SkewLPSolver::solve()
   // solver per phase: re-using a solved model with a new objective
   // causes ABNORMAL returns.
 
-  // Phase 1: max ε. Reports the worst achievable per-edge slack.
-  double eps_scaled = 0.0;
-  {
+  // In one-sided mode (t >= 0), a negative-slack setup edge ending at a
+  // pinned capture (e.g. kGround: output port or clock-gate enable) can
+  // never improve past its initial slack (slack_new = slack - t_i <= slack).
+  // Freezing only those edges whose slack lies below the achievable WNS ε*
+  // prevents deep unimprovable endpoints from pinning phase-1 ε without
+  // over-constraining mildly negative boundary paths that lie above ε*.
+  std::vector<SkewSetupEdge> edges = setup_edges_;
+  std::vector<size_t> one_sided_pinned_candidates;
+  if (opts_.one_sided) {
+    for (size_t k = 0; k < edges.size(); ++k) {
+      const SkewSetupEdge& e = edges[k];
+      if (!e.frozen && pinned_[e.j] && e.slack < 0.0f) {
+        one_sided_pinned_candidates.push_back(k);
+        edges[k].frozen = true;
+      }
+    }
+  }
+
+  auto solve_phase1 = [&](const std::vector<SkewSetupEdge>& phase1_edges,
+                          double& eps_out) -> Status {
     MPSolver solver("skew_budget_p1", MPSolver::GLOP_LINEAR_PROGRAMMING);
     LpHandles h = buildScaledLp(solver,
                                 n_,
                                 pinned_,
                                 opts_,
-                                setup_edges_,
+                                phase1_edges,
                                 hold_edges_,
                                 /*include_eps=*/true,
                                 /*eps_fixed_scaled=*/0.0,
@@ -197,16 +217,70 @@ SkewLPSolver::Result SkewLPSolver::solve()
     MPSolver::ResultStatus status = solver.Solve();
 
     if (status == MPSolver::INFEASIBLE) {
-      result.status = Status::kHoldInfeasible;
-      return result;
+      return Status::kHoldInfeasible;
     }
     if (status != MPSolver::OPTIMAL && status != MPSolver::FEASIBLE) {
-      result.status = Status::kSolverFailure;
-      return result;
+      return Status::kSolverFailure;
     }
-    eps_scaled = h.eps->solution_value();
-    result.wns = static_cast<float>(eps_scaled / kTimeScale);
+    eps_out = h.eps->solution_value();
+    return Status::kOptimal;
+  };
+
+  // Phase 1: max ε. Reports the worst achievable per-edge slack.
+  double eps_scaled = 0.0;
+  const Status p1_status = solve_phase1(edges, eps_scaled);
+  if (p1_status != Status::kOptimal) {
+    result.status = p1_status;
+    return result;
   }
+
+  if (!one_sided_pinned_candidates.empty()) {
+    const double tol_scaled = opts_.wns_tolerance * kTimeScale;
+    // Unfreeze negative pinned-capture candidates strictly above the
+    // pinned-boundary floor ε_0 so mildly negative boundary paths can share
+    // slack smoothly with reg2reg paths instead of hard-pinning t_i = 0.
+    std::vector<size_t> active_candidates;
+    for (size_t k : one_sided_pinned_candidates) {
+      if (edges[k].slack * kTimeScale > eps_scaled + tol_scaled) {
+        edges[k].frozen = false;
+        active_candidates.push_back(k);
+      }
+    }
+    // If an unfrozen candidate ends up pinning ε (slack <= ε + tol), its
+    // launch register is already at t_i = 0 in that optimum, so re-freezing
+    // it preserves feasibility and can only increase ε.
+    if (!active_candidates.empty()) {
+      constexpr int kMaxRefreezeRounds = 8;
+      for (int round = 0; round < kMaxRefreezeRounds; ++round) {
+        double next_eps_scaled = 0.0;
+        const Status next_status = solve_phase1(edges, next_eps_scaled);
+        if (next_status != Status::kOptimal) {
+          result.status = next_status;
+          return result;
+        }
+        eps_scaled = next_eps_scaled;
+        if (round + 1 == kMaxRefreezeRounds) {
+          break;
+        }
+        std::vector<size_t> remaining;
+        bool refroze = false;
+        for (size_t k : active_candidates) {
+          if (edges[k].slack * kTimeScale <= eps_scaled + tol_scaled) {
+            edges[k].frozen = true;
+            refroze = true;
+          } else {
+            remaining.push_back(k);
+          }
+        }
+        if (!refroze) {
+          break;
+        }
+        active_candidates = std::move(remaining);
+      }
+    }
+  }
+
+  result.wns = static_cast<float>(eps_scaled / kTimeScale);
 
   result.status = (result.wns >= opts_.target_wns - opts_.wns_tolerance)
                       ? Status::kOptimal
@@ -236,7 +310,7 @@ SkewLPSolver::Result SkewLPSolver::solve()
                                 n_,
                                 pinned_,
                                 opts_,
-                                setup_edges_,
+                                edges,
                                 hold_edges_,
                                 /*include_eps=*/false,
                                 eps_fixed_scaled,

@@ -241,15 +241,16 @@ class TritonCTS
   void printClockNetwork(const Clock& clockNet) const;
   void setAllClocksPropagated();
   void repairClockNets();
+  void repairClockGateEnableNets();
   void balanceMacroRegisterLatencies();
   // Runs a LatencyBalancer over every top-level builder tree and returns the
   // total number of delay buffers inserted. useful_skew selects classic vs.
   // useful-skew balancing.
   int runLatencyBalancers(double capPerDBU, double resPerDBU, bool useful_skew);
-  // Largest usable delay across the delay-buffer list, used to size the
-  // useful-skew max_skew before computeSkewBudget. Returns 0 when no buffer
-  // has a usable delay.
-  double getMaxDelayBufferDelay(double extra_out_cap);
+  // Returns {min, max} usable delay across the delay-buffer list, used to size
+  // useful-skew quantum and max_skew before computeSkewBudget. Both are 0 when
+  // no buffer has a usable delay.
+  std::pair<double, double> getDelayBufferDelayRange(double extra_out_cap);
 
   // ---- clock gate sinks ----
   using ClockPins = std::vector<std::pair<odb::Point, odb::dbITerm*>>;
@@ -273,6 +274,7 @@ class TritonCTS
   bool isClockGateSink(odb::dbITerm* gateClockPin);
   bool isFrozenClockNet(odb::dbNet* net);
   bool isClockSource(odb::dbITerm* pin);
+  void recordClockGateEnableNets(odb::dbInst* gate);
   void splitClockGatesToClusters(odb::dbNet* clkNet,
                                  std::set<odb::Point>& occupiedPositions,
                                  std::unordered_set<odb::dbNet*>& visitedNets);
@@ -297,6 +299,7 @@ class TritonCTS
   // ---- clock gate sinks ----
   odb::PtrSet<odb::dbInst> clockGateSinks_;
   odb::PtrSet<odb::dbNet> clockRootNets_;
+  odb::PtrSet<odb::dbNet> clockGateEnableNets_;
   int splitGateCount_ = 0;
   int splitGateCloneCount_ = 0;
 
