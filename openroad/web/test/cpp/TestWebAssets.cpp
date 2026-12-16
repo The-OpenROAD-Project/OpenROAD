@@ -37,7 +37,13 @@ TEST(WebAssets, InflatesToTheRecordedSize)
 // The generator keeps a file as it is when gzip would not make it smaller.
 TEST(WebAssets, KeepsAnUncompressedAssetAsItIs)
 {
-  const EmbeddedAsset stored{"abc", 3, "text/plain", false, 3};
+  const EmbeddedAsset stored{
+      .data = "abc",
+      .size = 3,
+      .content_type = "text/plain",
+      .gzipped = false,
+      .original_size = 3,
+  };
   EXPECT_EQ(assetText(stored), "abc");
 }
 

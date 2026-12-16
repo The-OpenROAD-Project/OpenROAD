@@ -106,7 +106,11 @@ class RoutabilityDrivenTest
   {
     std::vector<CellState> result;
     for (odb::dbInst* inst : block_->getInsts()) {
-      result.push_back({inst, inst->getLocation(), inst->getPlacementStatus()});
+      result.push_back({
+          .inst = inst,
+          .location = inst->getLocation(),
+          .status = inst->getPlacementStatus(),
+      });
     }
     return result;
   }

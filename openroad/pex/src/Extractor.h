@@ -74,23 +74,49 @@ BlockBoxes readBlockBoxes(odb::dbBlock* block,
                           const Evaluator& evaluator);
 
 // The candidates of each box from an index of the block's boxes on
-// conductor layers, through Evaluator::reach.
+// conductor layers, through Evaluator::gather.
 class BlockIndex
 {
  public:
-  // Builds the index on `threads` threads.
-  BlockIndex(const BlockBoxes& boxes, const Evaluator& evaluator, int threads);
+  // Reads the index for one thread, with the working space of its queries.
+  class Reader : public Surroundings
+  {
+   public:
+    explicit Reader(const BlockIndex& index) : index_(index) {}
 
-  // Evaluator::Candidates for `box`; `rects` and `ids` are scratch.
-  void candidates(int box,
-                  std::vector<ReachRect>& rects,
-                  std::vector<int>& ids,
-                  std::vector<int>& out) const;
+    void overlapping(int layer,
+                     const odb::Rect& rect,
+                     std::vector<int>& out) override;
+    void beside(int layer,
+                const BesideQuery& query,
+                std::vector<int>& out) override;
+    void past(int layer,
+              const PastQuery& query,
+              std::vector<int>& out) override;
+
+   private:
+    // Appends the boxes of the index ids found to `out`.
+    void give(std::vector<int>& out) const;
+
+    const BlockIndex& index_;
+    Index::Scratch scratch_;
+    std::vector<int> ids_;
+  };
+
+  // Builds the index on `threads` threads, its layers held as `layout`
+  // says.
+  BlockIndex(const BlockBoxes& boxes,
+             const Evaluator& evaluator,
+             int threads,
+             Index::Layout layout = Index::Layout::kByLayer);
+
+  // Evaluator::Candidates for `box`.
+  void candidates(int box, Reader& reader, std::vector<int>& out) const;
 
  private:
   const BlockBoxes& boxes_;
   const Evaluator& evaluator_;
-  std::vector<int> indexed_;  // box by index id
+  std::vector<int> indexed_;  // box by index id, ascending
   Index index_;
 };
 

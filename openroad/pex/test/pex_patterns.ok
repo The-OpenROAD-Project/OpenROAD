@@ -11,7 +11,7 @@
 [INFO PEX-0028] Net e6_v: 2.191 fF against the field solver's 2.241 +- 0.04 fF (-2.2%), 2 couplings above 5%.
 [INFO PEX-0028] Net e8_v: 1.738 fF against the field solver's 1.582 +- 0.03 fF (+9.9%), 1 couplings above 5%.
 [INFO PEX-0028] Net jog_v: 1.105 fF against the field solver's 1.154 +- 0.022 fF (-4.3%), 1 couplings above 5%.
-[INFO PEX-0029] Totals within 5% of the field solver: 3 of 7 nets; 90th percentile error 16.4%.
-[INFO PEX-0033] Couplings to signal nets above 5% of a net's total within 20%: 7 of 14.
+[INFO PEX-0029] Totals within 5% or 0.1 fF of the field solver: 4 of 7 nets (3 within 5%); 90th percentile error 16.4%.
+[INFO PEX-0033] Couplings to signal nets above 5% of a net's total within 20% or 0.1 fF: 14 of 14 (7 within 20%).
 Summary 2 / 2 (100% pass)
 pass
