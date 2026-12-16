@@ -1535,10 +1535,10 @@ TEST_F(TestShape, CutAgainstSameNetPadObsOnlyCutsInsideItsSpacing)
   Shape s(metal1_, power_, odb::Rect(0, 0, 300, 50));
   s.setObstruction(odb::Rect(-20, -20, 320, 70));
 
-  auto cut_by_pad = [&](const odb::Rect& pad_rect) {
+  auto cut_by_pad = [&](const odb::Rect& pad_rect, int pad_spacing = 20) {
     auto pad = std::make_shared<Shape>(metal1_, pad_rect, Shape::kPadObs);
     pad->setNet(power_);
-    pad->setObstruction(pad_rect.bloat(20, odb::vertical));
+    pad->setObstruction(pad_rect.bloat(pad_spacing, odb::vertical));
     Shape::ObstructionTree obstructions;
     obstructions.insert(pad);
     std::vector<std::unique_ptr<Shape>> replacements;
@@ -1551,6 +1551,10 @@ TEST_F(TestShape, CutAgainstSameNetPadObsOnlyCutsInsideItsSpacing)
   EXPECT_FALSE(cut_by_pad(odb::Rect(100, 80, 200, 130)));
   // The shape reaches into the pad's spacing: a violation.
   EXPECT_TRUE(cut_by_pad(odb::Rect(100, 60, 200, 110)));
+  // When S1 (20) > S2 (10), a gap of 15 (S2 < g < S1) still violates
+  // max(S1, S2) and must cut, while a gap of 20 is legal.
+  EXPECT_TRUE(cut_by_pad(odb::Rect(100, 65, 200, 115), 10));
+  EXPECT_FALSE(cut_by_pad(odb::Rect(100, 70, 200, 120), 10));
 }
 
 // The obstruction R-tree query compares both shapes' bloated obstruction boxes
