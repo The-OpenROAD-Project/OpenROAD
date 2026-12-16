@@ -17,7 +17,6 @@ cc_library(
     srcs = [
         "src/CheckPlacement.cpp",
         "src/DecapPlacement.cpp",
-        "src/DiamondSearch.cpp",
         "src/FillerPlacement.cpp",
         "src/LegalSiteFinder.cpp",
         "src/NegotiationLegalizer.cpp",
@@ -72,7 +71,6 @@ cc_library(
     hdrs = [
         "include/dpl/Opendp.h",
         "include/dpl/OptMirror.h",
-        "src/DiamondSearch.h",
         "src/LegalSiteFinder.h",
         "src/PlacementDRC.h",
         "src/graphics/DplObserver.h",
