@@ -33,6 +33,7 @@
 #include "openroad/gpl/src/nesterovPlace.h"
 #include "openroad/gpl/src/placerBase.h"
 #include "openroad/gpl/src/point.h"
+#include "openroad/gpl/src/routeBase.h"
 #include "tst/fixture.h"
 #include "utl/deleter.h"
 
@@ -52,6 +53,10 @@ class EndOfDescentTest : public tst::Fixture
     std::shared_ptr<NesterovBaseCommon> nbc;
     std::vector<std::shared_ptr<PlacerBase>> pb_vec;
     std::vector<std::shared_ptr<NesterovBase>> nb_vec;
+    // NesterovPlace reads the routability step count every iteration, so it
+    // needs a RouteBase even with routability-driven mode off, as Replace
+    // always gives it one. Without that mode nothing calls the router.
+    std::shared_ptr<RouteBase> rb;
     std::unique_ptr<NesterovPlace> np;
 
     NesterovBase& nb() const { return *nb_vec.front(); }
@@ -101,6 +106,12 @@ class EndOfDescentTest : public tst::Fixture
         nb_vars, placer->pbc, &logger_, /* num_threads = */ 1, Clusters{});
     placer->nb_vec.push_back(std::make_shared<NesterovBase>(
         nb_vars, placer->pb_vec[0], placer->nbc, &logger_));
+    placer->rb = std::make_shared<RouteBase>(RouteBaseVars(options),
+                                             placer->db.get(),
+                                             /* grouter = */ nullptr,
+                                             placer->nbc,
+                                             placer->nb_vec,
+                                             &logger_);
     const NesterovPlaceVars np_vars(options, placer->nbc->getHpwl());
     placer->np
         = std::make_unique<NesterovPlace>(np_vars,
@@ -108,7 +119,7 @@ class EndOfDescentTest : public tst::Fixture
                                           placer->nbc,
                                           placer->pb_vec,
                                           placer->nb_vec,
-                                          /* rb = */ nullptr,
+                                          placer->rb,
                                           /* tb = */ nullptr,
                                           /* cb = */ nullptr,
                                           /* pwb = */ nullptr,
