@@ -10,15 +10,15 @@
 #include <string>
 #include <vector>
 
-#include "DelayEstimator.hh"
-#include "MoveCandidate.hh"
-#include "MoveCommitter.hh"
-#include "OptimizationPolicyConfig.hh"
-#include "OptimizerTypes.hh"
-#include "SplitLoadMtCandidate.hh"
-#include "SplitLoadMtGenerator.hh"
 #include "TestResizerMtFixture.hh"
+#include "engine/MoveCommitter.hh"
+#include "engine/OptimizationPolicyConfig.hh"
+#include "engine/OptimizerTypes.hh"
+#include "estimator/TimingEstimator.hh"
 #include "gtest/gtest.h"
+#include "move/MoveCandidate.hh"
+#include "move/SplitLoadCandidate.hh"
+#include "move/SplitLoadGenerator.hh"
 #include "odb/db.h"
 #include "sta/MinMax.hh"
 #include "sta/Network.hh"

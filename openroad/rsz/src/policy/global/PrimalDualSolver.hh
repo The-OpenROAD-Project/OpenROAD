@@ -10,7 +10,7 @@
 #include <memory>
 #include <vector>
 
-#include "PrimalDualGraph.hh"
+#include "policy/global/PrimalDualGraph.hh"
 
 namespace rsz {
 

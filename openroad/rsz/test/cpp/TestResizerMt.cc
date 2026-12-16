@@ -18,15 +18,17 @@
 #include <thread>
 #include <vector>
 
-#include "DelayEstimator.hh"
-#include "OptimizerTypes.hh"
-#include "RepairSetupProfiler.hh"
 #include "TestResizerMtFixture.hh"
-#include "VtSwapMtCandidate.hh"
 #include "db_sta/dbSta.hh"
+#include "engine/OptimizationPolicyConfig.hh"
+#include "engine/OptimizerTypes.hh"
+#include "engine/profile/RepairSetupProfiler.hh"
+#include "estimator/TimingEstimator.hh"
 #include "gtest/gtest.h"
+#include "move/CellSwap.hh"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
+#include "policy/setup/SetupScorer.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
 #include "sta/Graph.hh"

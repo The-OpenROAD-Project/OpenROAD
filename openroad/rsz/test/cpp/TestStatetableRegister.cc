@@ -10,10 +10,10 @@
 #include <optional>
 #include <stdexcept>
 
-#include "DelayEstimator.hh"
-#include "OptimizerTypes.hh"
-#include "SequentialTimingEstimator.hh"
 #include "TestResizerMtFixture.hh"
+#include "engine/OptimizerTypes.hh"
+#include "estimator/SequentialTimingEstimator.hh"
+#include "estimator/TimingEstimator.hh"
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "sta/Graph.hh"

@@ -7,7 +7,7 @@
 
 #include <vector>
 
-#include "PrimalDualGraph.hh"
+#include "policy/global/PrimalDualGraph.hh"
 #include "sta/LibertyClass.hh"
 #include "sta/NetworkClass.hh"
 

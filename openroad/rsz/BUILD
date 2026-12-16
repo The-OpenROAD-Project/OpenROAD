@@ -17,10 +17,10 @@ package(
 cc_library(
     name = "primal_dual_graph",
     hdrs = [
-        "src/policy/PrimalDualGraph.hh",
+        "src/policy/global/PrimalDualGraph.hh",
     ],
     includes = [
-        "src/policy",
+        "src",
     ],
     visibility = ["//openroad/rsz:__subpackages__"],
 )
@@ -28,13 +28,13 @@ cc_library(
 cc_library(
     name = "primal_dual_graph_builder",
     srcs = [
-        "src/policy/PrimalDualGraphBuilder.cc",
+        "src/policy/global/PrimalDualGraphBuilder.cc",
     ],
     hdrs = [
-        "src/policy/PrimalDualGraphBuilder.hh",
+        "src/policy/global/PrimalDualGraphBuilder.hh",
     ],
     includes = [
-        "src/policy",
+        "src",
     ],
     visibility = ["//openroad/rsz:__subpackages__"],
     deps = [
@@ -51,11 +51,11 @@ cc_library(
 cc_library(
     name = "primal_dual_solver_cpu",
     srcs = [
-        "src/policy/KokkosPrimalDualKernels.hh",
-        "src/policy/PrimalDualSolver.cc",
+        "src/policy/global/KokkosPrimalDualKernels.hh",
+        "src/policy/global/PrimalDualSolver.cc",
     ],
     hdrs = [
-        "src/policy/PrimalDualSolver.hh",
+        "src/policy/global/PrimalDualSolver.hh",
     ],
     copts = [
         "-fopenmp",
@@ -66,7 +66,7 @@ cc_library(
         "-parse_headers",
     ],
     includes = [
-        "src/policy",
+        "src",
     ],
     tags = ["manual"],
     target_compatible_with = select({
@@ -84,11 +84,11 @@ cc_library(
 cc_library(
     name = "primal_dual_solver_gpu",
     srcs = [
-        "src/policy/KokkosPrimalDualKernels.hh",
-        "src/policy/PrimalDualSolver.cc",
+        "src/policy/global/KokkosPrimalDualKernels.hh",
+        "src/policy/global/PrimalDualSolver.cc",
     ],
     hdrs = [
-        "src/policy/PrimalDualSolver.hh",
+        "src/policy/global/PrimalDualSolver.hh",
     ],
     additional_compiler_inputs = [
         "//bazel/gpu:cuda_placement_new.h",
@@ -102,7 +102,7 @@ cc_library(
         "-parse_headers",
     ],
     includes = [
-        "src/policy",
+        "src",
     ],
     local_defines = ["ENABLE_GPU"],
     tags = ["manual"],

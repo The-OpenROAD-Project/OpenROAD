@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-#include "PrimalDualSolver.hh"
+#include "policy/global/PrimalDualSolver.hh"
 
 #include <Kokkos_Core.hpp>  // NOLINT(misc-include-cleaner): umbrella header
 #include <algorithm>
@@ -18,8 +18,8 @@
 #include <utility>
 #include <vector>
 
-#include "KokkosPrimalDualKernels.hh"
-#include "PrimalDualGraph.hh"
+#include "policy/global/KokkosPrimalDualKernels.hh"
+#include "policy/global/PrimalDualGraph.hh"
 
 namespace rsz {
 

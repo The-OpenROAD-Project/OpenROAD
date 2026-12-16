@@ -835,7 +835,7 @@ The default member initializers are the base values. `OptimizationPolicyConfig::
 | Moves & scorer interface | `move/MoveGenerator.*`, `move/MoveCandidate.*`, `move/MoveScorer.hh`, `move/CellSwap.*`, `move/Rebuffer{Candidate,Generator,PlannerPool}.*`, `move/SplitLoad*`, `move/SwapPins*`, `move/Unbuffer*`, `move/SizeDownFanout*` |
 | Batch policy foundation | `policy/batch/BatchPolicy.*`, `policy/batch/BatchState.*`, `policy/batch/BatchSelector.*`, `policy/batch/BottleneckAnalysis.*` |
 | Setup & Power policies | `policy/setup/Setup{Policy,Scorer}.*`, `policy/power/Power{Policy,Scorer}.*`, `policy/power/VtBudget.*` |
-| Global sizing policy | `policy/global/GlobalSizingPolicy.*`, `policy/global/LRSubproblem.*` |
+| Global sizing policy | `policy/global/GlobalSizingPolicy.*`, `policy/global/LRSubproblem.*`, `policy/global/PrimalDual*`, `policy/global/KokkosPrimalDualKernels.hh` |
 | Legacy quarantine | `legacy/move/Legacy*`, `legacy/policy/Setup*`, `legacy/policy/RepairDesign.*`, `legacy/policy/RepairHold.*`, `legacy/policy/RecoverPower.*` |
 | Buffer-tree core | `Rebuffer.*`, `BufferedNet.*` |
 | Profiler & estimator reports | `engine/profile/TimingEstimatorReporter.*`, `engine/profile/RepairSetupProfiler.*`, `engine/profile/RepairSetupMoveSampler.*`, `engine/profile/RepairSetupMoveSnapshot.*`, `engine/profile/RepairSetupAnalysisReport.*`, `engine/profile/RepairSetupAnalysisTarget.*` |

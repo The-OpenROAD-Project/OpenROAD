@@ -15,7 +15,7 @@
 #include <cstdint>
 #include <vector>
 
-#include "PrimalDualGraph.hh"
+#include "policy/global/PrimalDualGraph.hh"
 
 namespace rsz::primal_dual {
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
-#include "PrimalDualGraphBuilder.hh"
+#include "policy/global/PrimalDualGraphBuilder.hh"
 
 #include <algorithm>
 #include <cmath>
@@ -14,11 +14,11 @@
 #include <utility>
 #include <vector>
 
-#include "PrimalDualGraph.hh"
 #include "db_sta/NldmTableUtils.hh"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
 #include "odb/db.h"
+#include "policy/global/PrimalDualGraph.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Clock.hh"
 #include "sta/Delay.hh"
