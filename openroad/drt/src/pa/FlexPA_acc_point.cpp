@@ -23,6 +23,7 @@
 #include "frBaseTypes.h"
 #include "frProfileTask.h"
 #include "gc/FlexGC.h"
+#include "makeGCOptions.h"
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -716,7 +717,8 @@ bool FlexPA::isPlanarViolationFree(frAccessPoint* ap,
                                    frLayer* layer)
 {
   // Runs the DRC Engine to check for any violations
-  FlexGCWorker design_rule_checker(getTech(), logger_, router_cfg_);
+  FlexGCWorker design_rule_checker(
+      getTech(), logger_, makeGCOptions(*router_cfg_));
   design_rule_checker.setIgnoreMinArea();
   design_rule_checker.setIgnoreCornerSpacing();
   const auto pitch = layer->getPitch();
@@ -1072,7 +1074,8 @@ bool FlexPA::isViaViolationFree(frAccessPoint* ap,
                                 const odb::Point point)
 {
   // Runs the DRC Engine to check for any violations
-  FlexGCWorker design_rule_checker(getTech(), logger_, router_cfg_);
+  FlexGCWorker design_rule_checker(
+      getTech(), logger_, makeGCOptions(*router_cfg_));
   design_rule_checker.setIgnoreMinArea();
   design_rule_checker.setIgnoreLongSideEOL();
   design_rule_checker.setIgnoreCornerSpacing();

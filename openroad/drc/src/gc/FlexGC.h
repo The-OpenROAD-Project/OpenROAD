@@ -14,6 +14,7 @@
 #include "drt-global.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
+#include "gc/GCOptions.h"
 #include "utl/Logger.h"
 
 namespace drt {
@@ -29,7 +30,7 @@ class FlexGCWorker
   // constructors
   FlexGCWorker(frTechObject* techIn,
                utl::Logger* logger,
-               RouterConfiguration* router_cfg,
+               GCOptions options,
                const GCRouteContext* route_ctx = nullptr);
   ~FlexGCWorker();
   // setters

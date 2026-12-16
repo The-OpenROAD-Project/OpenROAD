@@ -312,7 +312,7 @@ frCoord FlexGCWorker::Impl::checkMetalSpacing_prl_getReqSpcVal(gcRect* rect1,
   // override width and spacing
   if (rect1->getNet()->isBlockage()) {
     isObs = true;
-    if (router_cfg_->USEMINSPACING_OBS) {
+    if (options_.use_min_spacing_obs) {
       width1 = currLayer->getWidth();
     }
     if (rect1->getNet()->getDesignRuleWidth() != -1) {
@@ -324,7 +324,7 @@ frCoord FlexGCWorker::Impl::checkMetalSpacing_prl_getReqSpcVal(gcRect* rect1,
   }
   if (rect2->getNet()->isBlockage()) {
     isObs = true;
-    if (router_cfg_->USEMINSPACING_OBS) {
+    if (options_.use_min_spacing_obs) {
       width2 = currLayer->getWidth();
     }
     if (rect2->getNet()->getDesignRuleWidth() != -1) {
@@ -972,7 +972,7 @@ void FlexGCWorker::Impl::checkMetalSpacing()
         for (auto& maxrect : pin->getMaxRectangles()) {
           checkMetalSpacing_main(
               maxrect.get(),
-              getRouteContext() || !router_cfg_->AUTO_TAPER_NDR_NETS);
+              getRouteContext() || !options_.auto_taper_ndr_nets);
           if (currLayer->hasTwoWiresForbiddenSpacingConstraints()) {
             for (auto con :
                  currLayer->getTwoWiresForbiddenSpacingConstraints()) {
@@ -988,9 +988,7 @@ void FlexGCWorker::Impl::checkMetalSpacing()
       }
       for (auto& sr : targetNet_->getSpecialSpcRects()) {
         checkMetalSpacing_main(
-            sr.get(),
-            getRouteContext() || !router_cfg_->AUTO_TAPER_NDR_NETS,
-            true);
+            sr.get(), getRouteContext() || !options_.auto_taper_ndr_nets, true);
       }
     }
   } else {
@@ -1011,7 +1009,7 @@ void FlexGCWorker::Impl::checkMetalSpacing()
             // Short, NSMetal, metSpc
             checkMetalSpacing_main(
                 maxrect.get(),
-                getRouteContext() || !router_cfg_->AUTO_TAPER_NDR_NETS);
+                getRouteContext() || !options_.auto_taper_ndr_nets);
             if (currLayer->hasTwoWiresForbiddenSpacingConstraints()) {
               for (auto con :
                    currLayer->getTwoWiresForbiddenSpacingConstraints()) {
@@ -1028,7 +1026,7 @@ void FlexGCWorker::Impl::checkMetalSpacing()
         for (auto& sr : net->getSpecialSpcRects()) {
           checkMetalSpacing_main(
               sr.get(),
-              getRouteContext() || !router_cfg_->AUTO_TAPER_NDR_NETS,
+              getRouteContext() || !options_.auto_taper_ndr_nets,
               true);
         }
       }
@@ -3596,7 +3594,7 @@ void FlexGCWorker::Impl::checkCutSpacing_main(gcRect* rect)
     checkLef58CutSpacingTbl(rect,
                             layer->getLef58DefaultInterCutSpcTblConstraint());
   }
-  if (layer->getLayerNum() + 2 < router_cfg_->TOP_ROUTING_LAYER
+  if (layer->getLayerNum() + 2 < options_.top_routing_layer
       && layer->getLayerNum() + 2 < getTech()->getLayers().size()) {
     auto aboveLayer = getTech()->getLayer(layer->getLayerNum() + 2);
     if (aboveLayer->hasLef58SameNetInterCutSpcTblConstraint()) {

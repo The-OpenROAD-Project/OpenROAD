@@ -23,6 +23,7 @@
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "gc/FlexGC_impl.h"
+#include "gc/GCOptions.h"
 #include "utl/Logger.h"
 
 namespace drt {
@@ -70,26 +71,31 @@ std::vector<std::string> getMarkerSourceKey(const frMarker* marker)
 
 FlexGCWorker::FlexGCWorker(frTechObject* techIn,
                            utl::Logger* logger,
-                           RouterConfiguration* router_cfg,
+                           GCOptions options,
                            const GCRouteContext* route_ctx)
-    : impl_(std::make_unique<Impl>(techIn, logger, router_cfg, route_ctx, this))
+    : impl_(std::make_unique<Impl>(techIn,
+                                   logger,
+                                   std::move(options),
+                                   route_ctx,
+                                   this))
 {
 }
 
 FlexGCWorker::~FlexGCWorker() = default;
 
-FlexGCWorker::Impl::Impl() : Impl(nullptr, nullptr, nullptr, nullptr, nullptr)
+FlexGCWorker::Impl::Impl()
+    : Impl(nullptr, nullptr, GCOptions(), nullptr, nullptr)
 {
 }
 
 FlexGCWorker::Impl::Impl(frTechObject* techIn,
                          utl::Logger* logger,
-                         RouterConfiguration* router_cfg,
+                         GCOptions options,
                          const GCRouteContext* route_ctx,
                          FlexGCWorker* gcWorkerIn)
     : tech_(techIn),
       logger_(logger),
-      router_cfg_(router_cfg),
+      options_(std::move(options)),
       route_ctx_(route_ctx),
       rq_(gcWorkerIn),
       printMarker_(false),
@@ -103,6 +109,16 @@ FlexGCWorker::Impl::Impl(frTechObject* techIn,
       ignoreCornerSpacing_(false),
       surgicalFixEnabled_(false)
 {
+}
+
+int GCOptions::getExtDist(const int layer_num) const
+{
+  return layer_ext_dists.empty() ? ext_dist : layer_ext_dists.at(layer_num);
+}
+
+int GCOptions::getDrcDist(const int layer_num) const
+{
+  return layer_drc_dists.empty() ? drc_dist : layer_drc_dists.at(layer_num);
 }
 
 void FlexGCWorker::Impl::addMarker(std::unique_ptr<frMarker> in)
@@ -208,8 +224,8 @@ void FlexGCWorker::setDrcBox(const odb::Rect& in)
 void FlexGCWorker::setRouteBox(const odb::Rect& in)
 {
   impl_->route_box_ = in;
-  in.bloat(impl_->router_cfg_->MTSAFEDIST, impl_->extBox_);
-  in.bloat(impl_->router_cfg_->DRCSAFEDIST, impl_->drcBox_);
+  in.bloat(impl_->options_.ext_dist, impl_->extBox_);
+  in.bloat(impl_->options_.drc_dist, impl_->drcBox_);
 }
 
 odb::Rect FlexGCWorker::getDrcBox(const frLayerNum layer_num) const
@@ -223,7 +239,7 @@ odb::Rect FlexGCWorker::Impl::getExtBox(const frLayerNum layer_num) const
     return extBox_;
   }
   odb::Rect box;
-  route_box_->bloat(router_cfg_->getExtDist(layer_num), box);
+  route_box_->bloat(options_.getExtDist(layer_num), box);
   return box;
 }
 
@@ -233,7 +249,7 @@ odb::Rect FlexGCWorker::Impl::getDrcBox(const frLayerNum layer_num) const
     return drcBox_;
   }
   odb::Rect box;
-  route_box_->bloat(router_cfg_->getDrcDist(layer_num), box);
+  route_box_->bloat(options_.getDrcDist(layer_num), box);
   return box;
 }
 
@@ -243,9 +259,9 @@ odb::Rect FlexGCWorker::Impl::getExtBox(const frViaDef* via_def) const
     return extBox_;
   }
   const int dist = std::max({
-      router_cfg_->getExtDist(via_def->getLayer1Num()),
-      router_cfg_->getExtDist(via_def->getCutLayerNum()),
-      router_cfg_->getExtDist(via_def->getLayer2Num()),
+      options_.getExtDist(via_def->getLayer1Num()),
+      options_.getExtDist(via_def->getCutLayerNum()),
+      options_.getExtDist(via_def->getLayer2Num()),
   });
   odb::Rect box;
   route_box_->bloat(dist, box);
