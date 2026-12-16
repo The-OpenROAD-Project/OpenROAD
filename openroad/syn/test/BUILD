@@ -27,6 +27,18 @@ regression_test(
 )
 
 regression_test(
+    name = "acd_resynth_power_pin",
+    data = [
+        "Nangate45/Nangate45.lef",
+        "Nangate45/Nangate45_typ.lib",
+        "acd_resynth_power_pin.lef",
+        "acd_resynth_power_pin.lib",
+        "acd_resynth_power_pin.ok",
+        "acd_resynth_power_pin.v",
+    ],
+)
+
+regression_test(
     name = "comb_loop",
     data = [
         "Nangate45/Nangate45.lef",
@@ -137,8 +149,12 @@ cc_test(
         "cm_test.cc",
         "equivalence_check.h",
     ],
-    data = ["cm_test_cells.lib"],
+    data = [
+        "cm_test_cells.lib",
+        "power_pin_cells.lib",
+    ],
     deps = [
+        "//openroad/sta:opensta_lib",
         "//openroad/syn",
         "//openroad/syn/src/ir",
         "//openroad/tst",
@@ -149,7 +165,7 @@ cc_test(
 cc_test(
     name = "gatefusion_test",
     srcs = ["gatefusion_test.cc"],
-    data = ["gatefusion_test_cells.lib"],
+    data = ["power_pin_cells.lib"],
     # No gtest_main: ABC ships its own main() that wins over gtest_main;
     # the TU defines its own.
     deps = [

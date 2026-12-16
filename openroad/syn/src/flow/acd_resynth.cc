@@ -17,6 +17,7 @@
 
 #include "db_sta/dbSta.hh"
 #include "flow/acd.h"
+#include "flow/target_index.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "rsz/Resizer.hh"
@@ -583,8 +584,9 @@ bool Resynthesis::expandableDriver(odb::dbITerm* driver)
 
         sta::LibertyPort* port
             = db_network_->libertyPort(db_network_->dbToSta(driver));
-        if (!port || !port->function() || port->tristateEnable()) {
-          // Port is not two-state with known function
+        if (!port || !port->function() || port->tristateEnable()
+            || !cm::readsOnlySignalInputs(port)) {
+          // Port is not two-state with known function of the inputs
           return false;
         }
       }

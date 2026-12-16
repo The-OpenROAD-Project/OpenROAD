@@ -24,7 +24,31 @@
 
 namespace syn::cm {
 
-// Recursively converts a Liberty FuncExpr AST into a truth table (Truth6)
+static bool readsOnly(const sta::FuncExpr* fexpr,
+                      const std::vector<const sta::LibertyPort*>& ports)
+{
+  if (fexpr->op() == sta::FuncExpr::Op::port) {
+    return std::ranges::find(ports, fexpr->port()) != ports.end();
+  }
+  return (!fexpr->left() || readsOnly(fexpr->left(), ports))
+         && (!fexpr->right() || readsOnly(fexpr->right(), ports));
+}
+
+bool readsOnlySignalInputs(const sta::LibertyPort* output)
+{
+  std::vector<const sta::LibertyPort*> inputs;
+  sta::LibertyCellPortIterator port_iter(output->libertyCell());
+  while (port_iter.hasNext()) {
+    const sta::LibertyPort* port = port_iter.next();
+    if (port->direction()->isInput() && !port->isPwrGnd()) {
+      inputs.push_back(port);
+    }
+  }
+  return readsOnly(output->function(), inputs);
+}
+
+// Recursively converts a Liberty FuncExpr AST into a truth table (Truth6).
+// The expression must read only `inputs`.
 static Truth6 fexprEval(sta::FuncExpr* fexpr,
                         const std::vector<sta::LibertyPort*>& inputs)
 {
@@ -131,6 +155,18 @@ void buildIndex(sta::Network* network,
             cell->name(),
             inputs.size(),
             kCutMaximum);
+        continue;
+      }
+
+      if (std::ranges::any_of(outputs, [](const sta::LibertyPort* output) {
+            return output->function() && !readsOnlySignalInputs(output);
+          })) {
+        debugPrint(logger,
+                   utl::SYN,
+                   "cm",
+                   3,
+                   "ignoring {} because a function reads a non-input pin",
+                   cell->name());
         continue;
       }
 

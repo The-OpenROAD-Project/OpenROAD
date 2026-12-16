@@ -33,8 +33,7 @@ class GateFusionTest : public tst::Fixture
   void SetUp() override
   {
     Fixture::SetUp();
-    readLiberty(
-        getFilePath("_main/openroad/syn/test/gatefusion_test_cells.lib"));
+    readLiberty(getFilePath("_main/openroad/syn/test/power_pin_cells.lib"));
     synthesis_ = std::make_unique<Synthesis>(getDb(),
                                              getSta(),
                                              /*resizer=*/nullptr,

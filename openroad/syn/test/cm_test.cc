@@ -7,7 +7,9 @@
 #include <string_view>
 
 #include "equivalence_check.h"
+#include "flow/target_index.h"
 #include "gtest/gtest.h"
+#include "sta/Liberty.hh"
 #include "syn/ir/Graph.h"
 #include "syn/ir/Instance.h"
 #include "syn/synthesis.h"
@@ -217,6 +219,10 @@ class CmTest : public tst::Fixture,
   std::unique_ptr<Synthesis> synthesis_;
 };
 
+class CmIndexTest : public tst::Fixture
+{
+};
+
 TEST_P(CmTest, MapsBelowAreaAndIsEquivalent)
 {
   const CmTestCase& tc = GetParam();
@@ -271,6 +277,27 @@ INSTANTIATE_TEST_SUITE_P(Cm,
                          [](const ::testing::TestParamInfo<CmTestCase>& info) {
                            return std::string(info.param.name);
                          });
+
+// GROUND_ORNOT, with function "VSS | !A", is cheaper than INV and has one
+// input. Its function can't be evaluated over that input, so it must not be
+// indexed.
+TEST_F(CmIndexTest, IgnoresCellWhoseFunctionReadsGroundPin)
+{
+  readLiberty(getFilePath("_main/openroad/syn/test/power_pin_cells.lib"));
+  const Synthesis synthesis(
+      getDb(), getSta(), /*resizer=*/nullptr, getLogger());
+
+  cm::TargetIndex index;
+  cm::buildIndex(getSta()->network(), index, getLogger(), synthesis);
+
+  ASSERT_NE(index.inverter, nullptr);
+  EXPECT_EQ(index.inverter->name(), "INV");
+  for (const auto& [key, targets] : index.classes) {
+    for (const cm::MapTarget& target : targets) {
+      EXPECT_NE(target.cell->name(), "GROUND_ORNOT");
+    }
+  }
+}
 
 }  // namespace
 
