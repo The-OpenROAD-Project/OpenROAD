@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <algorithm>
+#include <cstddef>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "db_sta/dbSta.hh"
@@ -13,6 +17,7 @@
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/defin.h"
+#include "odb/geom.h"
 #include "tst/IntegratedFixture.h"
 
 namespace grt {
@@ -180,9 +185,9 @@ TEST_F(GlobalRouterTest, RudyDepositsWireAreaPerTile)
     odb::Point a;
     odb::Point b;
   } cases[] = {
-      {"horizontal_line", center(1, 2), center(6, 2)},
-      {"vertical_line", center(3, 1), center(3, 6)},
-      {"rectangle", center(1, 1), center(5, 4)},
+      {.name = "horizontal_line", .a = center(1, 2), .b = center(6, 2)},
+      {.name = "vertical_line", .a = center(3, 1), .b = center(3, 6)},
+      {.name = "rectangle", .a = center(1, 1), .b = center(5, 4)},
   };
   const float tile_area = rudy->getTile(0, 0).getRect().area();
   for (const auto& [name, a, b] : cases) {
@@ -220,7 +225,8 @@ TEST_F(GlobalRouterTest, RudyLineNetIsTheLimitOfAThinRectangle)
   // (180000, 50000 + dy).
   auto total_demand = [&](const std::string& name, int dy) {
     odb::PtrSet<odb::dbNet> selection{
-        makeTwoPinNet(name, {20000, 50000}, {180000, 50000 + dy})};
+        makeTwoPinNet(name, {20000, 50000}, {180000, 50000 + dy}),
+    };
     rudy->calculateRudy(&selection);
     const auto [grid_x, grid_y] = rudy->getGridSize();
     float demand = 0;
@@ -273,16 +279,20 @@ TEST_F(GlobalRouterTest, RudyLineNetOnTileBoundaryGoesToOneTile)
     int dx;  // Shift into the tile that owns the boundary.
     int dy;
   } cases[] = {
-      {"row_boundary",
-       {lo.xCenter(), lo.yMax()},
-       {hi.xCenter(), lo.yMax()},
-       0,
-       1},
-      {"column_boundary",
-       {lo.xMax(), lo.yCenter()},
-       {lo.xMax(), hi.yCenter()},
-       1,
-       0},
+      {
+          .name = "row_boundary",
+          .a = {lo.xCenter(), lo.yMax()},
+          .b = {hi.xCenter(), lo.yMax()},
+          .dx = 0,
+          .dy = 1,
+      },
+      {
+          .name = "column_boundary",
+          .a = {lo.xMax(), lo.yCenter()},
+          .b = {lo.xMax(), hi.yCenter()},
+          .dx = 1,
+          .dy = 0,
+      },
   };
   for (const auto& [name, a, b, dx, dy] : cases) {
     SCOPED_TRACE(name);
@@ -340,15 +350,37 @@ TEST_F(GlobalRouterTest, RudyNetsOnTheDieRemainderAndEdgeKeepTheirWire)
     odb::Point b;
   } cases[] = {
       // The net box starts in the remainder strip, past the last whole tile.
-      {"line_in_right_strip", {mid_x, lo_y}, {mid_x, mid_y}},
-      {"line_in_top_strip", {lo_x, mid_y}, {mid_x, mid_y}},
-      {"rect_in_right_strip", {strip_x + 10, lo_y}, {mid_x, mid_y}},
+      {
+          .name = "line_in_right_strip",
+          .a = {mid_x, lo_y},
+          .b = {mid_x, mid_y},
+      },
+      {
+          .name = "line_in_top_strip",
+          .a = {lo_x, mid_y},
+          .b = {mid_x, mid_y},
+      },
+      {
+          .name = "rect_in_right_strip",
+          .a = {strip_x + 10, lo_y},
+          .b = {mid_x, mid_y},
+      },
       // The line, grown wire_width up/right, sticks out of the die.
-      {"line_on_right_edge", {die.xMax(), lo_y}, {die.xMax(), mid_y}},
-      {"line_on_top_edge", {lo_x, die.yMax()}, {mid_x, die.yMax()}},
-      {"line_near_right_edge",
-       {die.xMax() - kWireWidth / 2, lo_y},
-       {die.xMax() - kWireWidth / 2, mid_y}},
+      {
+          .name = "line_on_right_edge",
+          .a = {die.xMax(), lo_y},
+          .b = {die.xMax(), mid_y},
+      },
+      {
+          .name = "line_on_top_edge",
+          .a = {lo_x, die.yMax()},
+          .b = {mid_x, die.yMax()},
+      },
+      {
+          .name = "line_near_right_edge",
+          .a = {die.xMax() - kWireWidth / 2, lo_y},
+          .b = {die.xMax() - kWireWidth / 2, mid_y},
+      },
   };
   for (const auto& [name, a, b] : cases) {
     SCOPED_TRACE(name);
@@ -369,6 +401,86 @@ TEST_F(GlobalRouterTest, RudyNetsOnTheDieRemainderAndEdgeKeepTheirWire)
     const float hpwl = net_box.dx() + net_box.dy();
     EXPECT_NEAR(wire_area, hpwl * kWireWidth, hpwl * kWireWidth * 1e-4);
   }
+}
+
+TEST_F(GlobalRouterTest, RudyParallelMatchesExactDepositModel)
+{
+  grt::Rudy* rudy = grt_.getRudy();
+  const auto [nx, ny] = rudy->getGridSize();
+  const auto num_tiles
+      = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny);
+  const odb::Rect die = block_->getDieArea();
+  rudy->setWireWidth(100);
+  odb::PtrSet<odb::dbNet> sub{
+      makeTwoPinNet("par_hline", {20000, 50000}, {180000, 50000}),
+      makeTwoPinNet("par_edge", {die.xMax(), 20000}, {die.xMax(), 80000}),
+  };
+  bool has_partial_ends = false;
+  std::vector<std::pair<odb::dbNet*, float>> ref_net;
+  auto verify = [&](std::optional<odb::PtrSet<odb::dbNet>*> sel, auto&& nets) {
+    std::vector<float> ref(num_tiles, 0.0f);
+    for (odb::dbNet* net : nets) {
+      auto nr = net->getSigType().isSupply() ? odb::Rect() : net->getTermBBox();
+      const float hpwl = nr.dx() + nr.dy();
+      if (nr.isInverted() || hpwl == 0) {
+        continue;
+      }
+      nr.set_xhi(std::max(nr.xMax(), nr.xMin() + 100));
+      nr.set_yhi(std::max(nr.yMax(), nr.yMin() + 100));
+      nr.moveDelta(std::min(0, die.xMax() - nr.xMax()),
+                   std::min(0, die.yMax() - nr.yMax()));
+      const float nc = (hpwl * 100) / nr.area();
+      float sum = 0;
+      for (int x = 0; x < nx; ++x) {
+        unsigned mask = 0;
+        for (int y = 0; y < ny; ++y) {
+          if (const auto tb = rudy->getTile(x, y).getRect(); nr.overlaps(tb)) {
+            const auto ia = nr.intersect(tb).area();
+            const float d = nc * (static_cast<float>(ia) / tb.area()) * 100;
+            ref[x * ny + y] += d;
+            sum += d;
+            if (nr.xMin() <= tb.xMin() && nr.xMax() >= tb.xMax()) {
+              if (ia == tb.area()) {
+                mask |= 1U;
+              } else {
+                mask |= (mask & 1U) != 0U ? 4U : 2U;
+              }
+            }
+          }
+        }
+        has_partial_ends = has_partial_ends || (mask == 7U);
+      }
+      if (!sel && sum > 0) {
+        ref_net.emplace_back(net, sum);
+      }
+    }
+    for (int threads : {1, 8}) {
+      grt_.setNumThreads(threads);
+      rudy->calculateRudy(sel);
+      for (int i = 0; i < nx * ny; ++i) {
+        EXPECT_EQ(rudy->getTile(i / ny, i % ny).getDemand(), ref[i]);
+      }
+    }
+  };
+  verify(std::nullopt, block_->getNets());
+  EXPECT_TRUE(has_partial_ends);
+  std::vector<std::pair<odb::dbNet*, float>> net_demand;
+  for (odb::dbNet* net : block_->getNets()) {
+    if (net->getSigType().isSupply()) {
+      continue;
+    }
+    float sum = 0;
+    for (int x = 0; x < nx; ++x) {
+      for (int y = 0; y < ny; ++y) {
+        sum += rudy->getNetDemandInTile(net->getTermBBox(), x, y);
+      }
+    }
+    if (sum > 0) {
+      net_demand.emplace_back(net, sum);
+    }
+  }
+  EXPECT_EQ(net_demand, ref_net);
+  verify(&sub, sub);
 }
 
 }  // namespace

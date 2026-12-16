@@ -19,13 +19,13 @@ area before: 669.8
       195 |     -4.1% |      39 |       18 |       198
       234 |     -3.1% |      39 |       27 |       159
       273 |     -1.9% |      41 |       43 |       120
-      312 |     -3.2% |      67 |       60 |        81
-      351 |     -3.9% |      90 |       77 |        42
-      390 |     -4.6% |      99 |       81 |         3
-    final |     -4.6% |      99 |       81 |         0
+      312 |     -3.1% |      67 |       61 |        81
+      351 |     -3.7% |      90 |       78 |        42
+      390 |     -4.4% |      99 |       82 |         3
+    final |     -4.4% |      99 |       82 |         0
 -------------------------------------------------------
 [INFO RSZ-2023] Resized 28 drivers while rebuffering.
 worst slack max -0.07
 tns max -1.60
-area after: 639.2
+area after: 640.0
 [INFO RSZ-0175] Driver sizing during rebuffering has been disabled.
