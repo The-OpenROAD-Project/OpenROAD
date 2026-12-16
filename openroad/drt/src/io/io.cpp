@@ -1740,6 +1740,7 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
     tmpLayer->addLef58EolExtConstraint(con.get());
     getTech()->addUConstraint(std::move(con));
   }
+  odb::dbTechLayerAreaRule* masked_area_fallback = nullptr;
   for (auto rule : layer->getTechLayerAreaRules()) {
     if (rule->getExceptMinWidth() != 0) {
       logger_->warn(
@@ -1777,18 +1778,23 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
                     layer->getName());
       continue;
     }
-    if (rule->getMask() != 0) {
-      logger_->warn(DRT,
-                    315,
-                    "Unsupported branch MASK in PROPERTY LEF58_AREA for "
-                    "layer {}, skipping rule.",
-                    layer->getName());
-      continue;
-    }
     if (rule->getTrimLayer() != nullptr) {
       logger_->warn(DRT,
                     316,
                     "Unsupported branch LAYER in PROPERTY LEF58_AREA for "
+                    "layer {}, skipping rule.",
+                    layer->getName());
+      continue;
+    }
+    if (rule->getMask() != 0) {
+      if (frLef58AreaConstraint::isUnconditional(rule)
+          && (!masked_area_fallback
+              || rule->getArea() > masked_area_fallback->getArea())) {
+        masked_area_fallback = rule;
+      }
+      logger_->warn(DRT,
+                    315,
+                    "Unsupported branch MASK in PROPERTY LEF58_AREA for "
                     "layer {}, skipping rule.",
                     layer->getName());
       continue;
@@ -1799,6 +1805,12 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
     } else {
       tmpLayer->addLef58AreaConstraint(con.get());
     }
+    getTech()->addUConstraint(std::move(con));
+  }
+  if (masked_area_fallback != nullptr && !layer->hasArea()
+      && !tmpLayer->hasLef58AreaConstraint()) {
+    auto con = std::make_unique<frLef58AreaConstraint>(masked_area_fallback);
+    tmpLayer->addLef58AreaConstraint(con.get());
     getTech()->addUConstraint(std::move(con));
   }
   for (auto rule : layer->getTechLayerTwoWiresForbiddenSpcRules()) {

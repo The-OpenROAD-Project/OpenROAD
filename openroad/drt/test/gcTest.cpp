@@ -919,6 +919,44 @@ INSTANTIATE_TEST_SUITE_P(Lef58AreaExceptRectRectSuite,
                          Lef58AreaExceptRectRectFixture,
                          testing::Bool());
 
+TEST_F(GCFixture, layer_min_area_includes_unconditional_lef58)
+{
+  frLayer* layer = design->getTech()->getLayer(2);
+  odb::dbTechLayer* trim
+      = odb::dbTechLayer::create(db_tech, "m2_trim", odb::dbTechLayerType::CUT);
+  EXPECT_EQ(layer->getMinArea(), 0);
+  makeLef58AreaConstraint(2, 100000, -1, true);
+  EXPECT_EQ(layer->getMinArea(), 0);
+  makeLef58AreaConstraint(2, 110000)->setRectWidth(200);
+  EXPECT_EQ(layer->getMinArea(), 0);
+  makeLef58AreaConstraint(2, 120000)->setExceptMinWidth(100);
+  EXPECT_EQ(layer->getMinArea(), 0);
+  makeLef58AreaConstraint(2, 130000)->setExceptEdgeLength(234);
+  EXPECT_EQ(layer->getMinArea(), 0);
+  makeLef58AreaConstraint(2, 140000)->setExceptEdgeLengths({100, 200});
+  EXPECT_EQ(layer->getMinArea(), 0);
+  makeLef58AreaConstraint(2, 150000)->setExceptMinSize({100, 260});
+  EXPECT_EQ(layer->getMinArea(), 0);
+  makeLef58AreaConstraint(2, 160000)->setExceptStep({50, 100});
+  EXPECT_EQ(layer->getMinArea(), 0);
+  makeLef58AreaConstraint(2, 170000)->setOverlap(1);
+  EXPECT_EQ(layer->getMinArea(), 0);
+  makeLef58AreaConstraint(2, 180000)->setTrimLayer(trim);
+  EXPECT_EQ(layer->getMinArea(), 0);
+
+  makeLef58AreaConstraint(2, 30000);
+  EXPECT_EQ(layer->getMinArea(), 30000);
+  makeLef58AreaConstraint(2, 50000);
+  EXPECT_EQ(layer->getMinArea(), 50000);
+  auto legacy_small = std::make_unique<frAreaConstraint>(40000);
+  layer->setAreaConstraint(legacy_small.get());
+  EXPECT_EQ(layer->getMinArea(), 50000);
+  auto legacy_large = std::make_unique<frAreaConstraint>(60000);
+  layer->setAreaConstraint(legacy_large.get());
+  EXPECT_EQ(layer->getMinArea(), 60000);
+  layer->setAreaConstraint(nullptr);
+}
+
 // Check for a spacing table influence violation.
 TEST_F(GCFixture, spacing_table_infl_vertical)
 {

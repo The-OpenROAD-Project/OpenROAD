@@ -4,11 +4,16 @@
 #include <memory>
 #include <utility>
 
+#include "db/obj/frBlock.h"
 #include "db/obj/frShape.h"
 #include "db/obj/frVia.h"
+#include "db/tech/frConstraint.h"
+#include "db/tech/frLayer.h"
+#include "db/tech/frTechObject.h"
 #include "drt-global.h"
 #include "fixture.h"
 #include "frBaseTypes.h"
+#include "frDesign.h"
 #include "gtest/gtest.h"
 #include "io/io.h"
 #include "odb/db.h"
@@ -244,6 +249,115 @@ TEST_F(NdrSafeDistTest, ViaOnANetSetsTheOverhang)
   EXPECT_GE(router_cfg->getDrcDist(kM2), 300);
   EXPECT_GE(router_cfg->getDrcDist(kV2), 300);
   EXPECT_GE(router_cfg->getDrcDist(kM3), 300);
+}
+
+class MaskedAreaFallbackTest : public Fixture
+{
+ protected:
+  void SetUp() override
+  {
+    odb::dbDatabase* db = db_tech->getDb();
+    odb::dbBlock* block
+        = odb::dbBlock::create(odb::dbChip::create(db, db_tech), "top");
+    block->setMinRoutingLayer(1);
+    block->setMaxRoutingLayer(1);
+    db_tech->setManufacturingGrid(10);
+    m1_ = db_tech->findLayer("m1");
+    ASSERT_NE(m1_, nullptr);
+    m1_->setWidth(100);
+    m1_->setMinWidth(100);
+  }
+
+  frLayer* parseM1()
+  {
+    parsed_design_ = std::make_unique<frDesign>(logger.get(), router_cfg.get());
+    parsed_design_->setTopBlock(std::make_unique<frBlock>("top"));
+    io::Parser parser(
+        db_tech->getDb(), parsed_design_.get(), logger.get(), router_cfg.get());
+    parser.readTechAndLibs(db_tech->getDb());
+    return parsed_design_->getTech()->getLayer("m1");
+  }
+
+  odb::dbTechLayer* m1_{nullptr};
+  std::unique_ptr<frDesign> parsed_design_;
+};
+
+TEST_F(MaskedAreaFallbackTest, PicksLargestUnconditionalMaskedRule)
+{
+  auto* rule1 = odb::dbTechLayerAreaRule::create(m1_);
+  rule1->setArea(4896);
+  rule1->setMask(1);
+  auto* rule2 = odb::dbTechLayerAreaRule::create(m1_);
+  rule2->setArea(5712);
+  rule2->setMask(2);
+  auto* rule3 = odb::dbTechLayerAreaRule::create(m1_);
+  rule3->setArea(5000);
+  rule3->setMask(3);
+
+  frLayer* fr_m1 = parseM1();
+  ASSERT_NE(fr_m1, nullptr);
+  ASSERT_EQ(fr_m1->getLef58AreaConstraints().size(), 1);
+  EXPECT_EQ(fr_m1->getLef58AreaConstraints()[0]->getODBRule()->getArea(), 5712);
+  EXPECT_EQ(fr_m1->getMinArea(), 5712);
+}
+
+TEST_F(MaskedAreaFallbackTest, UnmaskedRulePreferredOverMasked)
+{
+  auto* masked = odb::dbTechLayerAreaRule::create(m1_);
+  masked->setArea(9000);
+  masked->setMask(1);
+  auto* unmasked = odb::dbTechLayerAreaRule::create(m1_);
+  unmasked->setArea(5000);
+
+  frLayer* fr_m1 = parseM1();
+  ASSERT_NE(fr_m1, nullptr);
+  ASSERT_EQ(fr_m1->getLef58AreaConstraints().size(), 1);
+  EXPECT_EQ(fr_m1->getLef58AreaConstraints()[0]->getODBRule()->getArea(), 5000);
+}
+
+TEST_F(MaskedAreaFallbackTest, SkipsConditionalMaskedRules)
+{
+  auto* uncond = odb::dbTechLayerAreaRule::create(m1_);
+  uncond->setArea(5712);
+  uncond->setMask(1);
+  auto* exc_rect = odb::dbTechLayerAreaRule::create(m1_);
+  exc_rect->setArea(9000);
+  exc_rect->setMask(2);
+  exc_rect->setExceptRectangle(true);
+  auto* rect_w = odb::dbTechLayerAreaRule::create(m1_);
+  rect_w->setArea(9100);
+  rect_w->setMask(2);
+  rect_w->setRectWidth(200);
+  auto* overlap = odb::dbTechLayerAreaRule::create(m1_);
+  overlap->setArea(9200);
+  overlap->setMask(2);
+  overlap->setOverlap(1);
+  odb::dbTechLayer* trim
+      = odb::dbTechLayer::create(db_tech, "m1_trim", odb::dbTechLayerType::CUT);
+  auto* trimmed = odb::dbTechLayerAreaRule::create(m1_);
+  trimmed->setArea(9300);
+  trimmed->setMask(2);
+  trimmed->setTrimLayer(trim);
+
+  frLayer* fr_m1 = parseM1();
+  ASSERT_NE(fr_m1, nullptr);
+  ASSERT_EQ(fr_m1->getLef58AreaConstraints().size(), 1);
+  EXPECT_EQ(fr_m1->getLef58AreaConstraints()[0]->getODBRule()->getArea(), 5712);
+  EXPECT_FALSE(
+      fr_m1->getLef58AreaConstraints()[0]->getODBRule()->isExceptRectangle());
+}
+
+TEST_F(MaskedAreaFallbackTest, LegacyAreaSuppressesMaskedFallback)
+{
+  m1_->setArea(4000);
+  auto* masked = odb::dbTechLayerAreaRule::create(m1_);
+  masked->setArea(9000);
+  masked->setMask(1);
+
+  frLayer* fr_m1 = parseM1();
+  ASSERT_NE(fr_m1, nullptr);
+  EXPECT_TRUE(fr_m1->getLef58AreaConstraints().empty());
+  ASSERT_NE(fr_m1->getAreaConstraint(), nullptr);
 }
 
 }  // namespace
