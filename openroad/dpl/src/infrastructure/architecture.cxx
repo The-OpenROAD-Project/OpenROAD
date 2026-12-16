@@ -254,7 +254,7 @@ bool Architecture::powerCompatible(const Node* ndi,
   flip = false;
 
   const int lo = row->getId();
-  if (lo < 0 || lo >= static_cast<int>(rows_.size())) {
+  if (lo < 0 || std::cmp_greater_equal(lo, rows_.size())) {
     return false;
   }
 
@@ -286,30 +286,31 @@ bool Architecture::powerCompatible(const Node* ndi,
     return true;
   }
 
-  // Multi-height cell.
+  // Multi-height cell.  When top power rails are modeled on both the cell and
+  // rows, the cell's top edge must align with rows_[hi]'s top rail rather than
+  // landing mid-row or in a rowless gap.
   const int rowBot = rows_[lo]->getBottomPower();
   const int rowTop = rows_[hi]->getTopPower();
+  const bool top_aligned = rows_[hi]->getTop() == target_top;
 
-  int ndBot = ndi->getBottomPower();
-  int ndTop = ndi->getTopPower();
+  const int ndBot = ndi->getBottomPower();
+  const int ndTop = ndi->getTopPower();
 
-  if ((ndBot == rowBot || ndBot == Architecture::Row::Power_UNK
-       || rowBot == Architecture::Row::Power_UNK)
-      && (ndTop == rowTop || ndTop == Architecture::Row::Power_UNK
-          || rowTop == Architecture::Row::Power_UNK)) {
-    // The power at the top and bottom of the node match either because they
-    // are the same or because something is not specified.  No need to flip
-    // the node.
+  const auto matches = [&](const int bot_pwr, const int top_pwr) {
+    const bool bot_ok = bot_pwr == rowBot
+                        || bot_pwr == Architecture::Row::Power_UNK
+                        || rowBot == Architecture::Row::Power_UNK;
+    const bool top_ok = top_pwr == Architecture::Row::Power_UNK
+                        || rowTop == Architecture::Row::Power_UNK
+                        || (top_aligned && top_pwr == rowTop);
+    return bot_ok && top_ok;
+  };
+
+  if (matches(ndBot, ndTop)) {
     flip = false;
     return true;
   }
-  // Swap the node power rails and do the same check.  If we now get a match,
-  // things are fine as long as the cell is flipped.
-  std::swap(ndBot, ndTop);
-  if ((ndBot == rowBot || ndBot == Architecture::Row::Power_UNK
-       || rowBot == Architecture::Row::Power_UNK)
-      && (ndTop == rowTop || ndTop == Architecture::Row::Power_UNK
-          || rowTop == Architecture::Row::Power_UNK)) {
+  if (matches(ndTop, ndBot)) {
     flip = true;
     return true;
   }

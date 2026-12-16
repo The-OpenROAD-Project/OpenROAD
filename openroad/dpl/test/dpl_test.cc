@@ -2253,8 +2253,8 @@ class HybridMultiRowTest : public tst::Nangate45Fixture
     hybrid_pair_site_->setSymmetryX();
     hybrid_pair_site_->setSymmetryY();
     hybrid_pair_site_->setRowPattern({
-        {tall_site_, odb::dbOrientType::MX},
-        {short_site_, odb::dbOrientType::R0},
+        {.site = tall_site_, .orientation = odb::dbOrientType::MX},
+        {.site = short_site_, .orientation = odb::dbOrientType::R0},
     });
 
     short_m_ = makePowerMaster("HYB_SHORT",
@@ -2503,18 +2503,45 @@ TEST_F(HybridMultiRowTest, PowerCompatibleHandlesHybridRowSpans)
   }
 
   // Odd 3-row hybrid cell (tall+short+tall) starting on row 1 ends at
-  // row 3 top (VSS), matching (VDD, VSS) without flipping.
+  // row 3 top (VSS), matching (VDD, VSS) without flipping; starting on row 0
+  // leaves its top edge mid-row inside row 3 and must be rejected.
   EXPECT_TRUE(arch.powerCompatible(&odd3_tall_first, arch.getRow(1), flip));
   EXPECT_FALSE(flip);
+  EXPECT_FALSE(arch.powerCompatible(&odd3_tall_first, arch.getRow(0), flip));
   // Odd 3-row hybrid cell (short+tall+short) starting on row 0 ends at
-  // row 2 top (VDD), matching (VDD, VSS) when flipped.
+  // row 2 top (VDD), matching (VDD, VSS) when flipped; starting on row 1
+  // leaves its top edge mid-row inside row 3 and must be rejected.
   EXPECT_TRUE(arch.powerCompatible(&odd3_short_first, arch.getRow(0), flip));
   EXPECT_TRUE(flip);
+  EXPECT_FALSE(arch.powerCompatible(&odd3_short_first, arch.getRow(1), flip));
 
   // Off the top of the chip: row 17 only leaves 7 rows (< 8 for an 8-row cell).
   EXPECT_FALSE(arch.powerCompatible(&cell_8row, arch.getRow(17), flip));
   // Row 15 leaves 9 rows (rows 15..22 = 4 pairs) -> legal for an 8-row cell.
   EXPECT_TRUE(arch.powerCompatible(&cell_8row, arch.getRow(15), flip));
+
+  // Spanning into a vertical rowless gap: powered top rail fails alignment,
+  // while unpowered (Power_UNK) cells remain unconstrained.
+  Architecture gapped;
+  auto* gap_bot = gapped.createAndAddRow();
+  gap_bot->setId(0);
+  gap_bot->setBottom(DbuY{0});
+  gap_bot->setHeight(DbuY{kShortHeight});
+  gap_bot->setBottomPower(kVss);
+  gap_bot->setTopPower(kVdd);
+  auto* gap_top = gapped.createAndAddRow();
+  gap_top->setId(1);
+  gap_top->setBottom(DbuY{kPairHeight});
+  gap_top->setHeight(DbuY{kTallHeight});
+  gap_top->setBottomPower(kVdd);
+  gap_top->setTopPower(kVss);
+  const Node powered_gap_cell = make_node(kPairHeight, kVss, kVss);
+  EXPECT_FALSE(
+      gapped.powerCompatible(&powered_gap_cell, gapped.getRow(0), flip));
+  constexpr int kUnk = Architecture::Row::Power_UNK;
+  const Node unpowered_gap_cell = make_node(kPairHeight, kUnk, kUnk);
+  EXPECT_TRUE(
+      gapped.powerCompatible(&unpowered_gap_cell, gapped.getRow(0), flip));
 }
 
 TEST_F(HybridMultiRowTest, DetailedPlacementLegalizesFourAndEightRowHybridCells)
@@ -2530,38 +2557,50 @@ TEST_F(HybridMultiRowTest, DetailedPlacementLegalizesFourAndEightRowHybridCells)
         makeInst(block_,
                  row8_m_,
                  "row8_a",
-                 {.location = {4 * kSiteWidth, kShortHeight},
-                  .status = odb::dbPlacementStatus::PLACED}));
+                 {
+                     .location = {4 * kSiteWidth, kShortHeight},
+                     .status = odb::dbPlacementStatus::PLACED,
+                 }));
     multi_row_insts.push_back(
         makeInst(block_,
                  row8_m_,
                  "row8_b",
-                 {.location = {4 * kSiteWidth, kShortHeight + kPairHeight},
-                  .status = odb::dbPlacementStatus::PLACED}));
-    multi_row_insts.push_back(
-        makeInst(block_,
-                 row4_m_,
-                 "row4_a",
-                 {.location = {4 * kSiteWidth, kShortHeight + 2 * kPairHeight},
-                  .status = odb::dbPlacementStatus::PLACED}));
+                 {
+                     .location = {4 * kSiteWidth, kShortHeight + kPairHeight},
+                     .status = odb::dbPlacementStatus::PLACED,
+                 }));
+    multi_row_insts.push_back(makeInst(
+        block_,
+        row4_m_,
+        "row4_a",
+        {
+            .location = {4 * kSiteWidth, kShortHeight + 2 * kPairHeight},
+            .status = odb::dbPlacementStatus::PLACED,
+        }));
     multi_row_insts.push_back(
         makeInst(block_,
                  row2_m_,
                  "row2_a",
-                 {.location = {4 * kSiteWidth, kShortHeight},
-                  .status = odb::dbPlacementStatus::PLACED}));
+                 {
+                     .location = {4 * kSiteWidth, kShortHeight},
+                     .status = odb::dbPlacementStatus::PLACED,
+                 }));
 
     for (int p = 0; p < 6; ++p) {
       makeInst(block_,
                short_m_,
                ("s_" + std::to_string(p)).c_str(),
-               {.location = {4 * kSiteWidth, p * kPairHeight},
-                .status = odb::dbPlacementStatus::PLACED});
+               {
+                   .location = {4 * kSiteWidth, p * kPairHeight},
+                   .status = odb::dbPlacementStatus::PLACED,
+               });
       makeInst(block_,
                tall_m_,
                ("t_" + std::to_string(p)).c_str(),
-               {.location = {4 * kSiteWidth, p * kPairHeight + kShortHeight},
-                .status = odb::dbPlacementStatus::PLACED});
+               {
+                   .location = {4 * kSiteWidth, p * kPairHeight + kShortHeight},
+                   .status = odb::dbPlacementStatus::PLACED,
+               });
     }
 
     Opendp dp(db_.get(), &logger_);
@@ -2584,6 +2623,107 @@ TEST_F(HybridMultiRowTest, DetailedPlacementLegalizesFourAndEightRowHybridCells)
 
   run_legalizer(/*use_diamond=*/false);
   run_legalizer(/*use_diamond=*/true);
+}
+
+TEST_F(HybridMultiRowTest, NonPatternMultiRowCellOnBandedHybridFloorplan)
+{
+  // Banded floorplan with non-divisible non-pattern site heights (2000 and
+  // 3000) so uniform_row_height_ is unset, plus a 2-row short_site cell whose
+  // VSS-bottom/VSS-top rails require landing on an even (R0) short row.
+  odb::dbMaster* dbl_short_m = makePowerMaster("HYB_SHORT_2ROW",
+                                               short_site_,
+                                               4 * kSiteWidth,
+                                               2 * kShortHeight,
+                                               /*bot_vdd=*/false,
+                                               /*top_vdd=*/false);
+  constexpr int kShortBandRows = 6;
+  constexpr int kTallBandRows = 2;
+
+  auto build_banded = [&] {
+    odb::dbBlock::destroy(block_);
+    block_ = odb::dbBlock::create(chip_, "banded_non_pattern");
+    block_->setDefUnits(lib_->getTech()->getLefUnits());
+    const int tall_band_ylo = kShortBandRows * kShortHeight;
+    block_->setDieArea(odb::Rect(0,
+                                 0,
+                                 kSites * kSiteWidth,
+                                 tall_band_ylo + kTallBandRows * kTallHeight));
+    for (int r = 0; r < kShortBandRows; ++r) {
+      odb::dbRow::create(
+          block_,
+          ("BS_" + std::to_string(r)).c_str(),
+          short_site_,
+          0,
+          r * kShortHeight,
+          r % 2 == 0 ? odb::dbOrientType::R0 : odb::dbOrientType::MX,
+          odb::dbRowDir::HORIZONTAL,
+          kSites,
+          kSiteWidth);
+    }
+    for (int r = 0; r < kTallBandRows; ++r) {
+      odb::dbRow::create(
+          block_,
+          ("BT_" + std::to_string(r)).c_str(),
+          tall_site_,
+          0,
+          tall_band_ylo + r * kTallHeight,
+          r % 2 == 0 ? odb::dbOrientType::R0 : odb::dbOrientType::MX,
+          odb::dbRowDir::HORIZONTAL,
+          kSites,
+          kSiteWidth);
+    }
+    block_->setCoreArea(block_->computeCoreArea());
+  };
+
+  build_banded();
+  {
+    auto padding = std::make_shared<Padding>();
+    Grid grid(&logger_);
+    grid.setCore(block_->getCoreArea());
+    grid.examineRows(block_);
+    grid.initGrid(db_.get(), block_, padding, 0, 0);
+    EXPECT_FALSE(grid.getUniformRowHeight().has_value());
+    EXPECT_FALSE(grid.isMultiHeight(short_m_));
+    EXPECT_FALSE(grid.isMultiHeight(tall_m_));
+    EXPECT_TRUE(grid.isMultiHeight(dbl_short_m));
+    EXPECT_EQ(grid.gridHeight(dbl_short_m), GridY{2});
+  }
+
+  // Wrong-parity MX placement must be caught by checkPlacement and moved onto
+  // an R0 (even) short row by both negotiation and diamond legalizers.
+  for (const bool use_diamond : {false, true}) {
+    build_banded();
+    makeInst(block_,
+             short_m_,
+             "anchor",
+             {
+                 .location = {0, 0},
+                 .status = odb::dbPlacementStatus::PLACED,
+             });
+    odb::dbInst* dbl = makeInst(block_,
+                                dbl_short_m,
+                                "dbl",
+                                {
+                                    .location = {8 * kSiteWidth, kShortHeight},
+                                    .status = odb::dbPlacementStatus::PLACED,
+                                });
+    dbl->setOrient(odb::dbOrientType::MX);
+
+    Opendp check_dp(db_.get(), &logger_);
+    EXPECT_THROW(check_dp.checkPlacement(/*verbose=*/false),
+                 std::runtime_error);
+
+    Opendp dp(db_.get(), &logger_);
+    dp.detailedPlacement(0,
+                         0,
+                         /*report_file_name=*/"",
+                         /*incremental=*/false,
+                         /*use_diamond_legalizer=*/use_diamond);
+    EXPECT_NO_THROW(dp.checkPlacement(/*verbose=*/false));
+    const odb::Point pt = dbl->getLocation();
+    EXPECT_EQ((pt.y() / kShortHeight) % 2, 0)
+        << "dbl landed on wrong-parity row y=" << pt.y();
+  }
 }
 
 }  // namespace

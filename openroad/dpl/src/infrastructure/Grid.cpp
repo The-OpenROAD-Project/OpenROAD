@@ -1415,7 +1415,16 @@ bool Grid::isMultiHeight(odb::dbMaster* master) const
     return master->getHeight() > uniform_row_height_.value();
   }
 
-  return master->getSite() && master->getSite()->hasRowPattern();
+  const odb::dbSite* site = master->getSite();
+  if (!site) {
+    return false;
+  }
+  if (site->hasRowPattern()) {
+    return true;
+  }
+  odb::Rect bbox;
+  master->getPlacementBoundary(bbox);
+  return site->getHeight() > 0 && bbox.dy() > site->getHeight();
 }
 
 DbuY Grid::rowHeight(GridY index)
