@@ -9,6 +9,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <regex>
 #include <set>
 #include <string>
 #include <vector>
@@ -26,11 +27,13 @@
 #include "odb/defin.h"
 #include "openroad/gpl/src/nesterovBase.h"
 #include "openroad/gpl/src/placerBase.h"
+#include "openroad/gpl/src/point.h"
 #include "openroad/gpl/src/powerBase.h"
 #include "power/Power.hh"
 #include "power/SaifReader.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Liberty.hh"
+#include "sta/Mode.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/PowerClass.hh"
 #include "stt/SteinerTreeBuilder.h"
@@ -372,7 +375,7 @@ TEST_F(PowerDriven, VirtualClockLeafNetGradientMatchesRealNet)
   const std::vector<FloatPoint> real = gradients();
   const float weight = net->getTotalWeight();
   net->setCustomWeight(0);
-  nbc->setVirtualClockLeafNets({{net->getGPins(), weight}});
+  nbc->setVirtualClockLeafNets({{.pins = net->getGPins(), .weight = weight}});
   const std::vector<FloatPoint> virt = gradients();
 
   ASSERT_EQ(real.size(), virt.size());
@@ -466,19 +469,14 @@ TEST_F(PowerDrivenPlacement, WorksWithTimingAndRoutabilityDriven)
 
   EXPECT_NE(log.find("Timing-driven iteration"), std::string::npos) << log;
   EXPECT_NE(log.find("Routability pass"), std::string::npos) << log;
+  const std::regex re(R"(net:(\S+)\s+toggles:(\S+)\s+power weight:(\S+))");
   int weighted_new_nets = 0;
-  for (size_t at = log.find("net:"); at != std::string::npos;
-       at = log.find("net:", at + 1)) {
-    char name[256];
-    float toggles = 0;
-    float weight = 0;
-    if (std::sscanf(log.c_str() + at,
-                    "net:%255s toggles:%f power weight:%f",
-                    name,
-                    &toggles,
-                    &weight)
-            == 3
-        && weight > 0 && !original_nets.contains(name)) {
+  for (auto it = std::sregex_iterator(log.begin(), log.end(), re);
+       it != std::sregex_iterator();
+       ++it) {
+    const std::string name = (*it)[1];
+    const float weight = std::stof((*it)[3]);
+    if (weight > 0 && !original_nets.contains(name)) {
       weighted_new_nets++;
     }
   }

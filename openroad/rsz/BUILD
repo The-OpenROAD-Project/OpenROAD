@@ -5,11 +5,123 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("//bazel:python_wrap_cc.bzl", "python_wrap_cc", "python_wrap_library")
 load("//bazel:tcl_encode_or.bzl", "tcl_encode")
 load("//bazel:tcl_wrap_cc.bzl", "tcl_wrap_cc")
+load("//bazel/gpu:copts.bzl", "CUDA_COPTS")
+load("//bazel/gpu:defs.bzl", "GPU_ONLY")
 load("//test:regression.bzl", "messages_txt")
 
 package(
     default_visibility = ["//:__subpackages__"],
     features = ["layering_check"],
+)
+
+cc_library(
+    name = "primal_dual_graph",
+    hdrs = [
+        "src/policy/PrimalDualGraph.hh",
+    ],
+    includes = [
+        "src/policy",
+    ],
+    visibility = ["//openroad/rsz:__subpackages__"],
+)
+
+cc_library(
+    name = "primal_dual_graph_builder",
+    srcs = [
+        "src/policy/PrimalDualGraphBuilder.cc",
+    ],
+    hdrs = [
+        "src/policy/PrimalDualGraphBuilder.hh",
+    ],
+    includes = [
+        "src/policy",
+    ],
+    visibility = ["//openroad/rsz:__subpackages__"],
+    deps = [
+        ":primal_dual_graph",
+        ":rsz",
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/dbSta:nldm_table_utils",
+        "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+    ],
+)
+
+cc_library(
+    name = "primal_dual_solver_cpu",
+    srcs = [
+        "src/policy/KokkosPrimalDualKernels.hh",
+        "src/policy/PrimalDualSolver.cc",
+    ],
+    hdrs = [
+        "src/policy/PrimalDualSolver.hh",
+    ],
+    copts = [
+        "-fopenmp",
+    ],
+    # Kokkos headers have no Bazel module maps.
+    features = [
+        "-layering_check",
+        "-parse_headers",
+    ],
+    includes = [
+        "src/policy",
+    ],
+    tags = ["manual"],
+    target_compatible_with = select({
+        "//:gpu_cuda": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    visibility = ["//openroad/rsz:__subpackages__"],
+    deps = [
+        ":primal_dual_graph",
+        "@kokkos",
+        "@openmp",
+    ],
+)
+
+cc_library(
+    name = "primal_dual_solver_gpu",
+    srcs = [
+        "src/policy/KokkosPrimalDualKernels.hh",
+        "src/policy/PrimalDualSolver.cc",
+    ],
+    hdrs = [
+        "src/policy/PrimalDualSolver.hh",
+    ],
+    additional_compiler_inputs = [
+        "//bazel/gpu:cuda_placement_new.h",
+        "@cuda_local//:compiler_inputs",
+    ],
+    copts = CUDA_COPTS,
+    # Kokkos/CUDA headers have no module maps, and clang's CUDA mode does
+    # not support header parsing/modules.
+    features = [
+        "-layering_check",
+        "-parse_headers",
+    ],
+    includes = [
+        "src/policy",
+    ],
+    local_defines = ["ENABLE_GPU"],
+    tags = ["manual"],
+    target_compatible_with = GPU_ONLY,
+    visibility = ["//openroad/rsz:__subpackages__"],
+    deps = [
+        ":primal_dual_graph",
+        "@kokkos",
+        "@openmp",
+    ],
+)
+
+alias(
+    name = "primal_dual_solver",
+    actual = select({
+        "//:gpu_cuda": ":primal_dual_solver_gpu",
+        "//conditions:default": ":primal_dual_solver_cpu",
+    }),
+    visibility = ["//openroad/rsz:__subpackages__"],
 )
 
 cc_library(
@@ -29,7 +141,6 @@ cc_library(
         "src/MoveTracker.cc",
         "src/OdbCallBack.cc",
         "src/OptimizationPolicyConfig.cc",
-        "src/OptimizationPolicyConfig.hh",
         "src/Optimizer.cc",
         "src/Optimizer.hh",
         "src/OptimizerTypes.cc",
@@ -41,7 +152,6 @@ cc_library(
         "src/RecoverPower.cc",
         "src/RecoverPower.hh",
         "src/RepairDesign.cc",
-        "src/RepairDesign.hh",
         "src/RepairHold.cc",
         "src/RepairHold.hh",
         "src/RepairSetupAnalysisReport.cc",
@@ -49,7 +159,6 @@ cc_library(
         "src/RepairSetupAnalysisTarget.cc",
         "src/RepairSetupMoveSampler.cc",
         "src/RepairSetupMoveSnapshot.cc",
-        "src/RepairSetupMoveSnapshot.hh",
         "src/RepairSetupProfiler.cc",
         "src/RepairTargetCollector.cc",
         "src/Resizer.cc",
@@ -72,6 +181,11 @@ cc_library(
         "src/move/CloneGenerator.hh",
         "src/move/MoveCandidate.cc",
         "src/move/MoveGenerator.cc",
+        "src/move/PowerModel.cc",
+        "src/move/PowerSwapCandidate.cc",
+        "src/move/PowerSwapCandidate.hh",
+        "src/move/PowerVtSwapGenerator.cc",
+        "src/move/PowerVtSwapGenerator.hh",
         "src/move/RebufferMtCandidate.cc",
         "src/move/RebufferMtGenerator.cc",
         "src/move/RebufferPlannerPool.cc",
@@ -115,6 +229,8 @@ cc_library(
         "src/move/UnbufferGenerator.hh",
         "src/move/UnbufferMtCandidate.cc",
         "src/move/UnbufferMtGenerator.cc",
+        "src/move/VtBudget.cc",
+        "src/move/VtBudget.hh",
         "src/move/VtSwapCandidate.cc",
         "src/move/VtSwapCandidate.hh",
         "src/move/VtSwapGenerator.cc",
@@ -127,7 +243,10 @@ cc_library(
         "src/policy/GlobalSizingPolicy.hh",
         "src/policy/OptimizationPolicy.cc",
         "src/policy/OptimizationPolicy.hh",
+        "src/policy/ParallelEvalPolicy.cc",
         "src/policy/ParallelEvalState.cc",
+        "src/policy/PowerParallelEvalPolicy.cc",
+        "src/policy/PowerParallelEvalPolicy.hh",
         "src/policy/ProgressReporter.cc",
         "src/policy/ProgressReporter.hh",
         "src/policy/SetupCritVtSwapPolicy.cc",
@@ -155,12 +274,15 @@ cc_library(
         "src/DelayEstimator.hh",
         "src/MoveCommitter.hh",
         "src/MoveTracker.hh",
+        "src/OptimizationPolicyConfig.hh",
         "src/OptimizerTypes.hh",
         "src/PreChecks.hh",
         "src/Rebuffer.hh",
+        "src/RepairDesign.hh",
         "src/RepairSetupAnalysisTarget.hh",
         "src/RepairSetupContext.hh",
         "src/RepairSetupMoveSampler.hh",
+        "src/RepairSetupMoveSnapshot.hh",
         "src/RepairSetupProfiler.hh",
         "src/RepairTargetCollector.hh",
         "src/ResizerObserver.hh",
@@ -169,6 +291,7 @@ cc_library(
         "src/move/BufferGenerator.hh",
         "src/move/MoveCandidate.hh",
         "src/move/MoveGenerator.hh",
+        "src/move/PowerModel.hh",
         "src/move/RebufferMtCandidate.hh",
         "src/move/RebufferMtGenerator.hh",
         "src/move/SizeUpCandidate.hh",
@@ -184,6 +307,7 @@ cc_library(
         "src/move/VtSwapMtCandidate.hh",
         "src/policy/BatchSelector.hh",
         "src/policy/BottleneckAnalysis.hh",
+        "src/policy/ParallelEvalPolicy.hh",
         "src/policy/ParallelEvalState.hh",
         "src/policy/SetupLegacyBase.hh",
         "src/policy/SetupLegacyPolicy.hh",

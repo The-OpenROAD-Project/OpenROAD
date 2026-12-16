@@ -32,10 +32,12 @@ TEST(Cluster, BranchingPointIsDisabledIfNoBranchesAreProvided)
 {
   utl::Logger logger;
   CKMeans::Clustering clustering_engine(/*sinks=*/
-                                        {{10, 20},
-                                         {10, 10},
-                                         {40, 40},
-                                         {50, 50}},
+                                        {
+                                            {10, 20},
+                                            {10, 10},
+                                            {40, 40},
+                                            {50, 50},
+                                        },
                                         &logger);
   std::vector<std::pair<float, float>> means_without_branching
       = {{16, 41}, {33, 18}};
@@ -54,10 +56,12 @@ TEST(Cluster, BranchingPointIsDisabledIfNoBranchesAreProvided)
                                means_without_branching);
 
   CKMeans::Clustering clustering_engine_with_branching(/*sinks=*/
-                                                       {{10, 20},
-                                                        {10, 10},
-                                                        {40, 40},
-                                                        {50, 50}},
+                                                       {
+                                                           {10, 20},
+                                                           {10, 10},
+                                                           {40, 40},
+                                                           {50, 50},
+                                                       },
                                                        0,
                                                        0,
                                                        &logger);

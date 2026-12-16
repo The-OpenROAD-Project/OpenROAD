@@ -33,7 +33,7 @@ class _dbPowerSwitch : public _dbObject
   bool operator==(const _dbPowerSwitch& rhs) const;
   bool operator!=(const _dbPowerSwitch& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbPowerSwitch& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   char* name_;
   dbId<_dbPowerSwitch> next_entry_;
@@ -49,5 +49,20 @@ class _dbPowerSwitch : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbPowerSwitch& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbPowerSwitch& obj);
+
+class dbPowerSwitch;
+
+template <>
+struct dbImplType<dbPowerSwitch>
+{
+  using type = _dbPowerSwitch;
+};
+
+template <>
+struct dbPublicType<_dbPowerSwitch>
+{
+  using type = dbPowerSwitch;
+};
+
 }  // namespace odb
    // Generator Code End Header

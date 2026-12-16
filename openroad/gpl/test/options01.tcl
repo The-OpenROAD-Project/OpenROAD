@@ -71,6 +71,21 @@ check "low reference HPWL slows convergence" {
   expr { [iterations $log] > $default_iterations }
 } 1
 
+set log [place -skip_initial_place -max_phi_coef 1.2]
+check "steeper penalty ramp converges sooner" {
+  expr { [iterations $log] < $default_iterations }
+} 1
+
+set log [place -skip_initial_place -init_density_penalty 0.01]
+check "higher initial penalty converges sooner" {
+  expr { [iterations $log] < $default_iterations }
+} 1
+
+set log [place -incremental]
+check "incremental placement runs" {
+  expr { [regexp {GPL-0083} $log] && [regexp {Global placement finished} $log] }
+} 1
+
 # With -skip_io the IO pins are not placer pins.
 set log [place]
 regexp {Number of pins:\s+(\d+)} $log -> pins
@@ -82,5 +97,50 @@ check "skip_io drops the IO pins" {
 check "skip_io skips initial place" {
   regexp {\[InitialPlace\]  Iter:} $log
 } 0
+
+# The first routability pass logs its congestion and target (GPL-0040).
+proc first_pass { log } {
+  set pattern {GPL-0040\] Routability pass 1: weighted congestion ([0-9.]+)}
+  append pattern { \(target ([0-9.]+)\)}
+  if { ![regexp $pattern $log -> congestion target] } {
+    return { -1 -1 }
+  }
+  return [list $congestion $target]
+}
+
+# Weighted congestion on gcd is about 0.3 from RUDY and 0.7 from the router.
+lassign [first_pass [place -routability_driven -routability_target_rc_metric 0.5]] \
+  congestion target
+check "routability measures with RUDY" {
+  expr { $congestion > 0 && $congestion < 0.5 }
+} 1
+check "routability target" { near $target 0.5 } 1
+lassign [first_pass [place -routability_driven -routability_use_grt]] congestion
+check "routability measures with the router" { expr { $congestion > 0.5 } } 1
+
+# Cells inflate only in tiles above the minimum congestion for inflation.
+set log [place -routability_driven -routability_target_rc_metric 0.1 \
+  -routability_min_congestion_for_inflation 0.2 \
+  -routability_max_inflation_total 0.02]
+set inflation 0
+regexp {GPL-0086\] Inflation \+([0-9.]+)} $log -> inflation
+check "routability inflates cells" { expr { $inflation > 0 } } 1
+check "inflation budget" { regexp {of the 2.00% budget} $log } 1
+
+# A placement cluster stays with the placer, so this runs last. The cells on
+# net _110_ are placed as one, sharing a center.
+set cluster {}
+foreach iterm [[$block findNet _110_] getITerms] {
+  lappend cluster [[$iterm getInst] getName]
+}
+placement_cluster $cluster
+place -skip_initial_place
+set centers {}
+foreach name $cluster {
+  set box [[$block findInst $name] getBBox]
+  lappend centers [list [expr { [$box xMin] + [$box xMax] }] \
+    [expr { [$box yMin] + [$box yMax] }]]
+}
+check "placement cluster shares a center" { llength [lsort -unique $centers] } 1
 
 exit_summary

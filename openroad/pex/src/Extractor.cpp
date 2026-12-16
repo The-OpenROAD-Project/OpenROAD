@@ -7,7 +7,6 @@
 #include <cmath>
 #include <cstddef>
 #include <map>
-#include <numeric>
 #include <ranges>
 #include <set>
 #include <stdexcept>
@@ -22,6 +21,7 @@
 #include "Network.h"
 #include "Patterns.h"
 #include "Resistance.h"
+#include "Surroundings.h"
 #include "fsv/BlockShapes.h"
 #include "fsv/Geometry.h"
 #include "fsv/Stack.h"
@@ -52,8 +52,8 @@ int nearer(const NetPlace& place, const Network& network)
   if (place.resistor < 0) {
     return place.node;
   }
-  const NetResistor& r = network.resistors[place.resistor];
-  return place.t < 0.5 ? r.source : r.target;
+  const NetResistor& resistor = network.resistors[place.resistor];
+  return place.fraction < 0.5 ? resistor.source : resistor.target;
 }
 
 // Splits a ground capacitance between a resistor's ends by where it lies.
@@ -66,9 +66,9 @@ void addGround(const NetPlace& place,
     ground[place.node] += value;
     return;
   }
-  const NetResistor& r = network.resistors[place.resistor];
-  ground[r.source] += (1 - place.t) * value;
-  ground[r.target] += place.t * value;
+  const NetResistor& resistor = network.resistors[place.resistor];
+  ground[resistor.source] += (1 - place.fraction) * value;
+  ground[resistor.target] += place.fraction * value;
 }
 
 // The id a BoxOrigin keeps for a net shape: see BoxOrigin.
@@ -86,13 +86,39 @@ int originId(const fsv::BlockShape& shape)
   }
 }
 
+// Merges the pads among the boxes from `first` on as mergePads does, each
+// box left keeping the origin of the first box it came from.
+void mergeNetPads(BlockBoxes& result, const size_t first)
+{
+  const std::vector<int> from = mergePads(result.boxes, first);
+  if (from.size() == result.origins.size() - first) {
+    return;
+  }
+  std::vector<BoxOrigin> origins;
+  origins.reserve(from.size());
+  for (const int source_box : from) {
+    origins.push_back(result.origins[source_box]);
+  }
+  result.origins.resize(first);
+  result.origins.insert(result.origins.end(), origins.begin(), origins.end());
+}
+
 }  // namespace
 
 std::vector<int> BlockBoxes::netBoxes(const NetIndex net) const
 {
-  std::vector<int> ids(net_first[net + 1] - net_first[net]);
-  std::iota(ids.begin(), ids.end(), net_first[net]);
+  std::vector<int> ids;
+  for (int box = net_first[net]; box < net_first[net + 1]; box++) {
+    if (!pin(box)) {
+      ids.push_back(box);
+    }
+  }
   return ids;
+}
+
+bool BlockBoxes::pin(const int box) const
+{
+  return boxes[box].pin;
 }
 
 BlockBoxes readBlockBoxes(odb::dbBlock* block,
@@ -102,10 +128,10 @@ BlockBoxes readBlockBoxes(odb::dbBlock* block,
   BlockBoxes result;
   const double dbu = block->getDbUnitsPerMicron();
   std::map<std::string, int> layers;
-  std::vector<fsv::Stack::ZExtent> z;
-  for (int l = 0; l < evaluator.layerCount(); l++) {
-    layers[evaluator.layerName(l)] = l;
-    z.push_back(stack.zExtent(stack.layer(evaluator.layerName(l))));
+  std::vector<fsv::Stack::ZExtent> z_extents;
+  for (int layer = 0; layer < evaluator.layerCount(); layer++) {
+    layers[evaluator.layerName(layer)] = layer;
+    z_extents.push_back(stack.zExtent(stack.layer(evaluator.layerName(layer))));
   }
   // The layer of a shape; -1 for a cut, -2 for neither.
   std::set<std::string> unknown;
@@ -119,10 +145,10 @@ BlockBoxes readBlockBoxes(odb::dbBlock* block,
     }
     return layer->getType() == odb::dbTechLayerType::CUT ? -1 : -2;
   };
-  auto toBox = [&](const odb::Rect& r, const int layer) {
+  auto toBox = [&](const odb::Rect& rect, const int layer) {
     return fsv::Box{
-        .lo = {r.xMin() / dbu, r.yMin() / dbu, z[layer].bottom},
-        .hi = {r.xMax() / dbu, r.yMax() / dbu, z[layer].top},
+        .lo = {rect.xMin() / dbu, rect.yMin() / dbu, z_extents[layer].bottom},
+        .hi = {rect.xMax() / dbu, rect.yMax() / dbu, z_extents[layer].top},
     };
   };
   // The net boxes on conductor layers, which trim the obstructions.
@@ -131,7 +157,22 @@ BlockBoxes readBlockBoxes(odb::dbBlock* block,
     const NetIndex index = static_cast<NetIndex>(result.nets.size());
     result.nets.push_back(net);
     result.net_first.push_back(static_cast<int>(result.boxes.size()));
-    for (const fsv::BlockShape& shape : fsv::netShapes(net)) {
+    // The instance pins follow the net's other boxes, unmerged with them.
+    std::vector<const fsv::BlockShape*> pins;
+    const std::vector<fsv::BlockShape> shapes = fsv::netShapes(net);
+    auto add = [&](const fsv::BlockShape& shape, const int layer) {
+      result.boxes.push_back({
+          .net = index,
+          .layer = layer,
+          .rect = shape.rect,
+          .pin = shape.source == fsv::BlockShape::Source::kITermPin,
+      });
+      result.origins.push_back({.source = shape.source, .id = originId(shape)});
+      if (layer >= 0) {
+        net_boxes.push_back(toBox(shape.rect, layer));
+      }
+    };
+    for (const fsv::BlockShape& shape : shapes) {
       const int layer = layerOf(shape.layer);
       if (layer < -1) {
         result.skipped++;
@@ -140,12 +181,15 @@ BlockBoxes readBlockBoxes(odb::dbBlock* block,
       if (shape.rect.area() == 0) {
         continue;
       }
-      result.boxes.push_back(
-          {.net = index, .layer = layer, .rect = shape.rect});
-      result.origins.push_back({.source = shape.source, .id = originId(shape)});
-      if (layer >= 0) {
-        net_boxes.push_back(toBox(shape.rect, layer));
+      if (shape.source == fsv::BlockShape::Source::kITermPin) {
+        pins.push_back(&shape);
+        continue;
       }
+      add(shape, layer);
+    }
+    mergeNetPads(result, result.net_first.back());
+    for (const fsv::BlockShape* pin : pins) {
+      add(*pin, layerOf(pin->layer));
     }
   }
   result.net_first.push_back(static_cast<int>(result.boxes.size()));
@@ -185,9 +229,9 @@ std::vector<IndexBox> conductorBoxes(const BlockBoxes& boxes,
 {
   std::vector<IndexBox> result;
   for (int i = 0; std::cmp_less(i, boxes.boxes.size()); i++) {
-    const EvalBox& b = boxes.boxes[i];
-    if (b.layer >= 0) {
-      result.push_back({.layer = b.layer, .rect = b.rect});
+    const EvalBox& box = boxes.boxes[i];
+    if (box.layer >= 0) {
+      result.push_back({.layer = box.layer, .rect = box.rect});
       indexed.push_back(i);
     }
   }
@@ -199,26 +243,55 @@ std::vector<IndexBox> conductorBoxes(const BlockBoxes& boxes,
 // Vias add nothing to other nets and stay out of the index.
 BlockIndex::BlockIndex(const BlockBoxes& boxes,
                        const Evaluator& evaluator,
-                       const int threads)
+                       const int threads,
+                       const Index::Layout layout)
     : boxes_(boxes),
       evaluator_(evaluator),
-      index_(conductorBoxes(boxes, indexed_), evaluator.layerCount(), threads)
+      index_(conductorBoxes(boxes, indexed_),
+             evaluator.layerCount(),
+             threads,
+             layout)
 {
 }
 
 void BlockIndex::candidates(const int box,
-                            std::vector<odb::Rect>& rects,
-                            std::vector<int>& ids,
+                            Reader& reader,
                             std::vector<int>& out) const
 {
-  evaluator_.reach(boxes_.boxes[box], rects);
-  ids.clear();
-  for (int l = 0; std::cmp_less(l, rects.size()); l++) {
-    index_.query(l, rects[l], ids);
-  }
-  std::ranges::sort(ids);
-  for (const int i : ids) {
-    out.push_back(indexed_[i]);
+  evaluator_.gather(boxes_.boxes, box, reader, out);
+}
+
+void BlockIndex::Reader::overlapping(const int layer,
+                                     const odb::Rect& rect,
+                                     std::vector<int>& out)
+{
+  ids_.clear();
+  index_.index_.query(layer, rect, ids_);
+  give(out);
+}
+
+void BlockIndex::Reader::beside(const int layer,
+                                const BesideQuery& query,
+                                std::vector<int>& out)
+{
+  ids_.clear();
+  index_.index_.beside(layer, query, scratch_, ids_);
+  give(out);
+}
+
+void BlockIndex::Reader::past(const int layer,
+                              const PastQuery& query,
+                              std::vector<int>& out)
+{
+  ids_.clear();
+  index_.index_.past(layer, query, scratch_, ids_);
+  give(out);
+}
+
+void BlockIndex::Reader::give(std::vector<int>& out) const
+{
+  for (const int id : ids_) {
+    out.push_back(index_.indexed_[id]);
   }
 }
 
@@ -254,11 +327,11 @@ ExtractStats Extractor::extract()
   const size_t net_count = boxes_.nets.size();
   extracted_.assign(net_count + 1, false);
   std::vector<NetIndex> work;
-  for (size_t n = 0; n < net_count; n++) {
-    odb::dbNet* net = boxes_.nets[n];
+  for (size_t net_index = 0; net_index < net_count; net_index++) {
+    odb::dbNet* net = boxes_.nets[net_index];
     if (!net->getSigType().isSupply() && net->getWire() != nullptr) {
-      extracted_[n] = true;
-      work.push_back(static_cast<NetIndex>(n));
+      extracted_[net_index] = true;
+      work.push_back(static_cast<NetIndex>(net_index));
     }
   }
   stats.nets = static_cast<int>(work.size());
@@ -266,30 +339,33 @@ ExtractStats Extractor::extract()
 
   utl::ThreadPool pool(options_.threads);
   std::vector<Network> networks(net_count);
-  pool.parallelFor(work, [&](const NetIndex n) {
-    networks[n] = buildNetwork(boxes_.nets[n], resistance, options_.max_res);
+  pool.parallelFor(work, [&](const NetIndex net_index) {
+    networks[net_index]
+        = buildNetwork(boxes_.nets[net_index], resistance, options_.max_res);
   });
   // A wire with no path makes no network; the net is a neighbor only.
-  std::erase_if(work, [&](const NetIndex n) {
-    if (networks[n].nodes.empty()) {
-      extracted_[n] = false;
+  std::erase_if(work, [&](const NetIndex net_index) {
+    if (networks[net_index].nodes.empty()) {
+      extracted_[net_index] = false;
       return true;
     }
     return false;
   });
   stats.nets = static_cast<int>(work.size());
-  for (const NetIndex n : work) {
-    stats.unreached += unreachedPins(boxes_.nets[n], networks[n]);
+  for (const NetIndex net_index : work) {
+    stats.unreached
+        += unreachedPins(boxes_.nets[net_index], networks[net_index]);
   }
   parasitics_.assign(net_count, {});
   std::vector<int> unplaced(net_count, 0);
-  pool.parallelFor(work, [&](const NetIndex n) {
-    parasitics_[n] = evaluateNet(n, networks, index, unplaced[n]);
+  pool.parallelFor(work, [&](const NetIndex net_index) {
+    parasitics_[net_index]
+        = evaluateNet(net_index, networks, index, unplaced[net_index]);
   });
-  for (const NetIndex n : work) {
-    stats.loops += networks[n].loops;
-    stats.unplaced += unplaced[n];
-    parasitics_[n].network = std::move(networks[n]);
+  for (const NetIndex net_index : work) {
+    stats.loops += networks[net_index].loops;
+    stats.unplaced += unplaced[net_index];
+    parasitics_[net_index].network = std::move(networks[net_index]);
   }
 
   const Pairs pairs = combine(stats);
@@ -300,20 +376,24 @@ ExtractStats Extractor::extract()
 void Extractor::checkModel(const std::vector<NetIndex>& work) const
 {
   std::set<int> used;
-  for (const NetIndex n : work) {
-    for (int b = boxes_.net_first[n]; b < boxes_.net_first[n + 1]; b++) {
-      used.insert(boxes_.boxes[b].layer);
+  for (const NetIndex net_index : work) {
+    for (int box = boxes_.net_first[net_index];
+         box < boxes_.net_first[net_index + 1];
+         box++) {
+      if (!boxes_.pin(box)) {
+        used.insert(boxes_.boxes[box].layer);
+      }
     }
   }
   std::string missing;
-  for (const int l : used) {
-    if (l >= 0
+  for (const int layer : used) {
+    if (layer >= 0
         && model_.lateral(LateralKey{
-               .layer = evaluator_.layerName(l),
+               .layer = evaluator_.layerName(layer),
                .below = "",
                .above = "",
            }) == nullptr) {
-      missing += (missing.empty() ? "" : ", ") + evaluator_.layerName(l);
+      missing += (missing.empty() ? "" : ", ") + evaluator_.layerName(layer);
     }
   }
   if (!missing.empty()) {
@@ -338,6 +418,29 @@ int Extractor::unreachedPins(odb::dbNet* net, const Network& network)
   return count;
 }
 
+namespace {
+
+// The entries of `items` with equal keys summed into one, in ascending key
+// order; each sum adds its entries in their order in `items`, from 0, as a
+// map accumulating them would.
+template <class T, class Key>
+std::vector<T> sumByKey(std::vector<T> items, Key key)
+{
+  std::ranges::stable_sort(
+      items, [&](const T& a, const T& b) { return key(a) < key(b); });
+  std::vector<T> out;
+  for (const T& item : items) {
+    if (out.empty() || key(out.back()) != key(item)) {
+      out.push_back(item);
+      out.back().value = 0;
+    }
+    out.back().value += item.value;
+  }
+  return out;
+}
+
+}  // namespace
+
 NetParasitics Extractor::evaluateNet(const NetIndex net,
                                      const std::vector<Network>& networks,
                                      const BlockIndex& index,
@@ -355,21 +458,21 @@ NetParasitics Extractor::evaluateNet(const NetIndex net,
                      const odb::Point point,
                      const Network& on,
                      int* missed) {
-    const BoxOrigin& o = boxes_.origins[box];
-    switch (o.source) {
+    const BoxOrigin& origin = boxes_.origins[box];
+    switch (origin.source) {
       case fsv::BlockShape::Source::kWire:
-        if (on.shapes.contains(o.id)) {
-          return on.place(o.id, point);
+        if (on.shapes.contains(origin.id)) {
+          return on.place(origin.id, point);
         }
         break;
       case fsv::BlockShape::Source::kITermPin:
       case fsv::BlockShape::Source::kBTermPin: {
-        const auto& terms = o.source == fsv::BlockShape::Source::kITermPin
+        const auto& terms = origin.source == fsv::BlockShape::Source::kITermPin
                                 ? on.iterms
                                 : on.bterms;
-        const auto it = terms.find(o.id);
+        const auto it = terms.find(origin.id);
         if (it != terms.end()) {
-          return NetPlace{.resistor = -1, .node = it->second, .t = 0};
+          return NetPlace{.resistor = -1, .node = it->second, .fraction = 0};
         }
         break;
       }
@@ -379,94 +482,188 @@ NetParasitics Extractor::evaluateNet(const NetIndex net,
     if (missed != nullptr) {
       (*missed)++;
     }
-    return NetPlace{.resistor = -1, .node = 0, .t = 0};
+    return NetPlace{.resistor = -1, .node = 0, .fraction = 0};
   };
 
   std::vector<Contribution> parts;
-  std::vector<odb::Rect> rects;
-  std::vector<int> ids;
+  BlockIndex::Reader reader(index);
   evaluator_.evaluate(
       boxes_.boxes,
       boxes_.netBoxes(net),
       [&](const int box, std::vector<int>& out) {
-        index.candidates(box, rects, ids, out);
+        index.candidates(box, reader, out);
       },
       parts);
 
   // Pins and special wires are placed once per box, not per part.
   std::map<int, bool> missed_boxes;
-  for (const Contribution& c : parts) {
-    const odb::Point point = pointAt(boxes_.boxes[c.box], c.at);
+  for (const Contribution& part : parts) {
+    const odb::Point point = pointAt(boxes_.boxes[part.box], part.at);
     int missed = 0;
-    const NetPlace own = placeOf(c.box, point, network, &missed);
+    const NetPlace own = placeOf(part.box, point, network, &missed);
     if (missed > 0) {
-      missed_boxes[c.box] = true;
+      missed_boxes[part.box] = true;
     }
     const NetIndex other
-        = c.other < 0 ? kNullNetIndex : boxes_.boxes[c.other].net;
-    if (other == kNullNetIndex || !extracted_[other]) {
-      addGround(own, c.value, network, result.ground);
+        = part.other < 0 ? kNullNetIndex : boxes_.boxes[part.other].net;
+    if (other == kNullNetIndex || !extracted_[other]
+        || boxes_.pin(part.other)) {
+      addGround(own, part.value, network, result.ground);
       continue;
     }
     const Network& theirs = networks[other];
     const NetPlace far
-        = placeOf(c.other,
-                  boxes_.boxes[c.other].rect.closestPtInside(point),
+        = placeOf(part.other,
+                  boxes_.boxes[part.other].rect.closestPtInside(point),
                   theirs,
                   nullptr);
-    result.couplings[{nearer(own, network), other, nearer(far, theirs)}]
-        += c.value;
+    result.couplings.push_back({
+        .node = nearer(own, network),
+        .other = other,
+        .other_node = nearer(far, theirs),
+        .value = part.value,
+    });
   }
   unplaced = static_cast<int>(missed_boxes.size());
+  result.couplings
+      = sumByKey(std::move(result.couplings), [](const auto& coupling) {
+          return std::tuple{coupling.node, coupling.other, coupling.other_node};
+        });
   return result;
+}
+
+std::vector<Extractor::Pairs> Extractor::couplingsFromHigher() const
+{
+  std::vector<Pairs> from_high(parasitics_.size());
+  for (size_t net_index = 0; net_index < parasitics_.size(); net_index++) {
+    const NetIndex own = static_cast<NetIndex>(net_index);
+    for (const NetCoupling& coupling : parasitics_[net_index].couplings) {
+      if (coupling.other < own) {
+        from_high[coupling.other].push_back({
+            .low = coupling.other,
+            .high = own,
+            .low_node = coupling.other_node,
+            .high_node = coupling.node,
+            .value = coupling.value / 2,
+        });
+      }
+    }
+  }
+  return from_high;
+}
+
+template <class F>
+void Extractor::forPairs(const NetIndex own,
+                         Pairs& high,
+                         Pairs& from_low,
+                         F&& f) const
+{
+  // Each node pair has at most one coupling from each net. Its sum takes
+  // the lower net's first, as each net's are taken in ascending order.
+  auto key = [](const PairCoupling& coupling) {
+    return std::tuple{coupling.high, coupling.low_node, coupling.high_node};
+  };
+  auto byKey = [&](const PairCoupling& a, const PairCoupling& b) {
+    return key(a) < key(b);
+  };
+  from_low.clear();
+  for (const NetCoupling& coupling : parasitics_[own].couplings) {
+    if (own < coupling.other) {
+      from_low.push_back({
+          .low = own,
+          .high = coupling.other,
+          .low_node = coupling.node,
+          .high_node = coupling.other_node,
+          .value = coupling.value / 2,
+      });
+    }
+  }
+  std::ranges::sort(from_low, byKey);
+  std::ranges::sort(high, byKey);
+  size_t next_low = 0;
+  size_t next_high = 0;
+  while (next_low < from_low.size() || next_high < high.size()) {
+    const bool take_low = next_high == high.size()
+                          || (next_low < from_low.size()
+                              && !byKey(high[next_high], from_low[next_low]));
+    PairCoupling combined = take_low ? from_low[next_low] : high[next_high];
+    combined.value = 0;
+    if (take_low) {
+      combined.value += from_low[next_low++].value;
+    }
+    if (next_high < high.size()
+        && (!take_low || key(high[next_high]) == key(combined))) {
+      combined.value += high[next_high++].value;
+    }
+    f(combined);
+  }
+}
+
+void Extractor::keepOrGround(Pairs& group,
+                             const std::vector<double>& totals,
+                             Pairs& kept,
+                             ExtractStats& stats)
+{
+  if (group.empty()) {
+    return;
+  }
+  const NetIndex low = group.front().low;
+  const NetIndex high = group.front().high;
+  double sum = 0;
+  for (const PairCoupling& coupling : group) {
+    sum += coupling.value;
+  }
+  if (!options_.coupling_to_ground
+      && (sum >= options_.coupling_threshold
+          || sum >= options_.coupling_ratio * totals[low]
+          || sum >= options_.coupling_ratio * totals[high])) {
+    stats.coupled_pairs++;
+    kept.insert(kept.end(), group.begin(), group.end());
+  } else {
+    stats.grounded_pairs++;
+    for (const PairCoupling& coupling : group) {
+      parasitics_[low].ground[coupling.low_node] += coupling.value;
+      parasitics_[high].ground[coupling.high_node] += coupling.value;
+    }
+  }
+  group.clear();
 }
 
 Extractor::Pairs Extractor::combine(ExtractStats& stats)
 {
-  Pairs pairs;
-  for (size_t n = 0; n < parasitics_.size(); n++) {
-    const NetIndex own = static_cast<NetIndex>(n);
-    for (const auto& [key, value] : parasitics_[n].couplings) {
-      const auto [own_node, other, other_node] = key;
-      if (own < other) {
-        pairs[{own, other}][{own_node, other_node}] += value / 2;
-      } else {
-        pairs[{other, own}][{other_node, own_node}] += value / 2;
-      }
+  const size_t net_count = parasitics_.size();
+  std::vector<Pairs> from_high = couplingsFromHigher();
+  Pairs from_low;
+  std::vector<double> totals(net_count, 0);
+  for (size_t net_index = 0; net_index < net_count; net_index++) {
+    for (const double node_ground : parasitics_[net_index].ground) {
+      totals[net_index] += node_ground;
     }
   }
-  std::vector<double> totals(parasitics_.size(), 0);
-  for (size_t n = 0; n < parasitics_.size(); n++) {
-    for (const double g : parasitics_[n].ground) {
-      totals[n] += g;
-    }
+  for (size_t net_index = 0; net_index < net_count; net_index++) {
+    forPairs(static_cast<NetIndex>(net_index),
+             from_high[net_index],
+             from_low,
+             [&](const PairCoupling& coupling) {
+               totals[coupling.low] += coupling.value;
+               totals[coupling.high] += coupling.value;
+             });
   }
-  for (const auto& [nets, nodes] : pairs) {
-    for (const auto& [ends, value] : nodes) {
-      totals[nets.first] += value;
-      totals[nets.second] += value;
-    }
-  }
+  // Each net pair's node pairs are kept, or grounded.
   Pairs kept;
-  for (auto& [nets, nodes] : pairs) {
-    double sum = 0;
-    for (const auto& [ends, value] : nodes) {
-      sum += value;
-    }
-    const auto [low, high] = nets;
-    if (!options_.coupling_to_ground
-        && (sum >= options_.coupling_threshold
-            || sum >= options_.coupling_ratio * totals[low]
-            || sum >= options_.coupling_ratio * totals[high])) {
-      stats.coupled_pairs++;
-      kept.emplace(nets, std::move(nodes));
-      continue;
-    }
-    stats.grounded_pairs++;
-    for (const auto& [ends, value] : nodes) {
-      parasitics_[low].ground[ends.first] += value;
-      parasitics_[high].ground[ends.second] += value;
-    }
+  Pairs group;
+  for (size_t net_index = 0; net_index < net_count; net_index++) {
+    forPairs(static_cast<NetIndex>(net_index),
+             from_high[net_index],
+             from_low,
+             [&](const PairCoupling& coupling) {
+               if (!group.empty() && group.back().high != coupling.high) {
+                 keepOrGround(group, totals, kept, stats);
+               }
+               group.push_back(coupling);
+             });
+    keepOrGround(group, totals, kept, stats);
+    Pairs().swap(from_high[net_index]);
   }
   return kept;
 }
@@ -484,14 +681,14 @@ void Extractor::commit(const Pairs& pairs) const
     net->setRCgraph(false);
   }
   std::vector<std::vector<odb::dbCapNode*>> caps(parasitics_.size());
-  for (size_t n = 0; n < parasitics_.size(); n++) {
-    if (!extracted_[n]) {
+  for (size_t net_index = 0; net_index < parasitics_.size(); net_index++) {
+    if (!extracted_[net_index]) {
       continue;
     }
-    odb::dbNet* net = boxes_.nets[n];
-    const NetParasitics& p = parasitics_[n];
-    for (size_t i = 0; i < p.network.nodes.size(); i++) {
-      const NetNode& node = p.network.nodes[i];
+    odb::dbNet* net = boxes_.nets[net_index];
+    const NetParasitics& net_parasitics = parasitics_[net_index];
+    for (size_t i = 0; i < net_parasitics.network.nodes.size(); i++) {
+      const NetNode& node = net_parasitics.network.nodes[i];
       odb::dbCapNode* cap = odb::dbCapNode::create(net, 0, /*foreign=*/true);
       switch (node.kind) {
         case NetNode::Kind::kJunction:
@@ -505,37 +702,37 @@ void Extractor::commit(const Pairs& pairs) const
           break;
       }
       cap->setNode(node.id);
-      cap->setCapacitance(p.ground[i]);
-      caps[n].push_back(cap);
+      cap->setCapacitance(net_parasitics.ground[i]);
+      caps[net_index].push_back(cap);
     }
     // dbRSeg::create puts each segment at the head of the net's list, and
     // iteration skips the head: the segments go in reverse path order and a
     // placeholder last, so they iterate from the path's start.
-    const std::vector<NetResistor>& resistors = p.network.resistors;
-    for (const NetResistor& r : std::views::reverse(resistors)) {
-      const odb::Point at = p.network.nodes[r.target].point;
+    const std::vector<NetResistor>& resistors
+        = net_parasitics.network.resistors;
+    for (const NetResistor& resistor : std::views::reverse(resistors)) {
+      const odb::Point at = net_parasitics.network.nodes[resistor.target].point;
       odb::dbRSeg* seg
           = odb::dbRSeg::create(net, at.x(), at.y(), 0, /*allocate_cap=*/false);
-      seg->setSourceNode(caps[n][r.source]->getId());
-      seg->setTargetNode(caps[n][r.target]->getId());
-      seg->setResistance(r.resistance);
+      seg->setSourceNode(caps[net_index][resistor.source]->getId());
+      seg->setTargetNode(caps[net_index][resistor.target]->getId());
+      seg->setResistance(resistor.resistance);
     }
-    if (!caps[n].empty()) {
+    if (!caps[net_index].empty()) {
       const int first = resistors.empty() ? 0 : resistors.front().source;
-      const odb::Point at = p.network.nodes[first].point;
+      const odb::Point at = net_parasitics.network.nodes[first].point;
       odb::dbRSeg* head
           = odb::dbRSeg::create(net, at.x(), at.y(), 0, /*allocate_cap=*/false);
-      head->setTargetNode(caps[n][first]->getId());
+      head->setTargetNode(caps[net_index][first]->getId());
     }
     net->setRCgraph(true);
   }
-  for (const auto& [nets, nodes] : pairs) {
-    for (const auto& [ends, value] : nodes) {
-      odb::dbCCSeg* cc = odb::dbCCSeg::create(caps[nets.first][ends.first],
-                                              caps[nets.second][ends.second],
-                                              /*mergeParallel=*/false);
-      cc->setCapacitance(value);
-    }
+  for (const PairCoupling& coupling : pairs) {
+    odb::dbCCSeg* coupling_seg
+        = odb::dbCCSeg::create(caps[coupling.low][coupling.low_node],
+                               caps[coupling.high][coupling.high_node],
+                               /*mergeParallel=*/false);
+    coupling_seg->setCapacitance(coupling.value);
   }
 }
 

@@ -3,8 +3,11 @@
 
 #pragma once
 
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <string_view>
@@ -225,8 +228,11 @@ class dbNetwork : public ConcreteNetwork
   // iterms, not these ports.
   void makeTopCellForChip(odb::dbChip* chip);
 
-  // dbStaCbk::inDbBTermCreate
+  // makeTopCell
   Port* makeTopPort(odb::dbBTerm* bterm);
+  // Port for a bterm created after linking, placed ahead of the bus ports as
+  // groupBusPorts places scalar ports. dbStaCbk::inDbBTermCreate
+  Port* makeTopPortBeforeBusPorts(odb::dbBTerm* bterm);
   odb::dbBTerm* isTopPort(const Port*) const;
   void setTopPortDirection(odb::dbBTerm* bterm, const odb::dbIoType& io_type);
   ObjectId id(const Port* port) const override;
@@ -446,6 +452,7 @@ class dbNetwork : public ConcreteNetwork
   void disconnectPin(Pin* pin) override;
   void disconnectPin(Pin* pin, Net*);
   void disconnectPinBefore(const Pin* pin);
+  void disconnectModNetPinBefore(const Pin* pin);
   void deletePin(Pin* pin) override;
   Net* makeNet(Instance* parent = nullptr);
   Net* makeNet(std::string_view name, Instance* parent) override;
@@ -549,6 +556,8 @@ class dbNetwork : public ConcreteNetwork
   void makeAccessHashes();
   bool portMsbFirst(std::string_view port_name, std::string_view cell_name);
   ObjectId getDbNwkObjectId(const odb::dbObject* object) const;
+  // The flat net of net for connect(); errors if net is not a flat net.
+  odb::dbNet* flatNetForConnect(const Net* net) const;
 
   ////////////////////////////////////////////////////////////////
   // Debug functions
@@ -609,6 +618,9 @@ class dbNetwork : public ConcreteNetwork
   std::set<const Cell*> hier_modules_;
   std::set<const Port*> concrete_ports_;
   std::unique_ptr<dbEditHierarchy> hierarchy_editor_;
+  // Returned by drivers() for a dbModNet with no flat dbNet. It is not
+  // cached, so a load that links such a net to a dbNet needs no eviction.
+  std::unique_ptr<PinSet> no_drivers_;
 
   // ---- 3DIC (3DBlox) state ----
   // Top dbChip of a 3Dbx design (hierarchical chip, no own dbBlock).
@@ -642,11 +654,13 @@ class dbNetwork : public ConcreteNetwork
       chip_inst_to_unfolded_;
   mutable odb::PtrMap<odb::dbChipNet, odb::dbUnfoldedChipNet*>
       chip_net_to_unfolded_;
-  mutable size_t unfolded_cache_net_count_ = 0;
+  mutable std::atomic<size_t> unfolded_cache_net_count_{0};
   // Whether the maps above have been built at least once. Distinct from
   // (count == 0): a design legitimately with zero chip-nets is "built" with
   // empty maps and must not rebuild on every accessor call.
-  mutable bool unfolded_built_ = false;
+  mutable std::atomic<bool> unfolded_built_{false};
+  // Serializes rebuilds in ensureUnfoldedMapsFresh.
+  mutable std::mutex unfolded_mutex_;
   // (Re)build the unfolded model if the chip-net count changed, then rebuild
   // the lookup maps above. const so the chip-aware accessors can call it.
   void ensureUnfoldedMapsFresh() const;

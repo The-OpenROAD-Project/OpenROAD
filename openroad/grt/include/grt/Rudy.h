@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2024-2025, The OpenROAD Authors
 
+#include <algorithm>
 #include <cassert>
 #include <optional>
 #include <set>
@@ -92,55 +93,34 @@ class Rudy
       const std::vector<bool>& selected) const;
 
  private:
+  struct NetDeposit
+  {
+    odb::Rect rect;
+    int min_x = 0;
+    int max_x = -1;
+    int min_y = 0;
+    int max_y = -1;
+    float net_congestion = 0.0f;
+  };
+
   /**
    * \pre This function should be called after `setGridConfig`
    * */
   void makeGrid();
   void getResourceReductions();
   Tile& getEditableTile(int x, int y) { return grid_.at(x).at(y); }
-  void processNet(odb::dbNet* net);
-  void processIntersectionSignalNet(odb::Rect net_rect);
 
-  // Call `visit(x, y, demand)` for each tile the net's terminal bounding box
-  // covers, with the demand the net deposits there. The single definition of
-  // the deposit model; both the accumulated grid and the per-net query go
+  NetDeposit makeNetDeposit(odb::Rect net_rect) const;
+
+  // Call `visit(x, y, demand)` for each tile in x-range [x_lo, x_hi] covered
+  // by `dep`, with the demand the net deposits there. The single definition of
+  // the deposit model; both calculateRudy() and getNetDemandInTiles() go
   // through it.
   template <typename Visitor>
-  void visitNetTiles(const odb::Rect& net_rect, Visitor&& visit) const
-  {
-    if (net_rect.isInverted()) {
-      return;
-    }
-    const auto net_area = net_rect.area();
-    if (net_area == 0) {
-      // TODO: handle nets with 0 area from getTermBBox()
-      return;
-    }
-    const auto hpwl = static_cast<float>(net_rect.dx() + net_rect.dy());
-    const auto net_congestion = (hpwl * wire_width_) / net_area;
-
-    const int min_x_index
-        = std::max(0, (net_rect.xMin() - grid_block_.xMin()) / tile_size_);
-    const int max_x_index = std::min(
-        tile_cnt_x_ - 1, (net_rect.xMax() - grid_block_.xMin()) / tile_size_);
-    const int min_y_index
-        = std::max(0, (net_rect.yMin() - grid_block_.yMin()) / tile_size_);
-    const int max_y_index = std::min(
-        tile_cnt_y_ - 1, (net_rect.yMax() - grid_block_.yMin()) / tile_size_);
-
-    for (int x = min_x_index; x <= max_x_index; ++x) {
-      for (int y = min_y_index; y <= max_y_index; ++y) {
-        const auto tile_box = grid_[x][y].getRect();
-        if (!net_rect.overlaps(tile_box)) {
-          continue;
-        }
-        const auto intersect_area = net_rect.intersect(tile_box).area();
-        const auto tile_net_box_ratio = static_cast<float>(intersect_area)
-                                        / static_cast<float>(tile_box.area());
-        visit(x, y, net_congestion * tile_net_box_ratio * 100);
-      }
-    }
-  }
+  void visitNetTiles(const NetDeposit& dep,
+                     int x_lo,
+                     int x_hi,
+                     Visitor&& visit) const;
 
   odb::dbBlock* block_;
   odb::Rect grid_block_;

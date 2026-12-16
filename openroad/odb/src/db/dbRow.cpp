@@ -148,62 +148,62 @@ bool _dbRow::operator<(const _dbRow& rhs) const
 //
 ////////////////////////////////////////////////////////////////////
 
-std::string dbRow::getName()
+std::string dbRow::getName() const
 {
-  _dbRow* row = (_dbRow*) this;
+  const _dbRow* row = impl(this);
   return row->name_;
 }
 
-const char* dbRow::getConstName()
+const char* dbRow::getConstName() const
 {
-  _dbRow* row = (_dbRow*) this;
+  const _dbRow* row = impl(this);
   return row->name_;
 }
 
-dbSite* dbRow::getSite()
+dbSite* dbRow::getSite() const
 {
-  _dbRow* row = (_dbRow*) this;
+  const _dbRow* row = impl(this);
   _dbDatabase* db = row->getDatabase();
   _dbLib* lib = db->lib_tbl_->getPtr(row->lib_);
   _dbSite* site = lib->site_tbl_->getPtr(row->site_);
-  return (dbSite*) site;
+  return pub(site);
 }
 
-Point dbRow::getOrigin()
+Point dbRow::getOrigin() const
 {
-  _dbRow* row = (_dbRow*) this;
+  const _dbRow* row = impl(this);
   return {row->x_, row->y_};
 }
 
-dbOrientType dbRow::getOrient()
+dbOrientType dbRow::getOrient() const
 {
-  _dbRow* row = (_dbRow*) this;
+  const _dbRow* row = impl(this);
   dbOrientType t(row->flags_.orient);
   return t;
 }
 
-dbRowDir dbRow::getDirection()
+dbRowDir dbRow::getDirection() const
 {
-  _dbRow* row = (_dbRow*) this;
+  const _dbRow* row = impl(this);
   dbRowDir d(row->flags_.dir);
   return d;
 }
 
-int dbRow::getSiteCount()
+int dbRow::getSiteCount() const
 {
-  _dbRow* row = (_dbRow*) this;
+  const _dbRow* row = impl(this);
   return row->site_cnt_;
 }
 
-int dbRow::getSpacing()
+int dbRow::getSpacing() const
 {
-  _dbRow* row = (_dbRow*) this;
+  const _dbRow* row = impl(this);
   return row->spacing_;
 }
 
-Rect dbRow::getBBox()
+Rect dbRow::getBBox() const
 {
-  _dbRow* row = (_dbRow*) this;
+  const _dbRow* row = impl(this);
 
   if (row->site_cnt_ == 0) {
     return Rect(0, 0, 0, 0);
@@ -229,14 +229,14 @@ Rect dbRow::getBBox()
   return Rect(origin.x(), origin.y(), xMax, yMax);
 }
 
-dbBlock* dbRow::getBlock()
+dbBlock* dbRow::getBlock() const
 {
-  return (dbBlock*) getImpl()->getOwner();
+  return static_cast<dbBlock*>(getImpl()->getOwner());
 }
 
-dbRow* dbRow::create(dbBlock* block_,
+dbRow* dbRow::create(dbBlock* block,
                      const char* name,
-                     dbSite* site_,
+                     dbSite* site,
                      int origin_x,
                      int origin_y,
                      dbOrientType orient,
@@ -244,18 +244,18 @@ dbRow* dbRow::create(dbBlock* block_,
                      int num_sites,
                      int spacing)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  _dbSite* site = (_dbSite*) site_;
+  _dbBlock* block_impl = impl(block);
+  _dbSite* site_impl = impl(site);
 
   // A spacing smaller than the site extent along the row would make the
   // row's sites overlap.
   if (num_sites > 1) {
-    Rect site_box(0, 0, site_->getWidth(), site_->getHeight());
+    Rect site_box(0, 0, site->getWidth(), site->getHeight());
     dbTransform(orient).apply(site_box);
     const int site_extent
         = direction == dbRowDir::VERTICAL ? site_box.dy() : site_box.dx();
     if (spacing < site_extent) {
-      block->getLogger()->error(
+      block_impl->getLogger()->error(
           utl::ODB,
           1221,
           "Row {} has site spacing ({}) smaller than the site extent along "
@@ -266,32 +266,32 @@ dbRow* dbRow::create(dbBlock* block_,
     }
   }
 
-  _dbLib* lib = (_dbLib*) site->getOwner();
-  _dbRow* row = block->row_tbl_->create();
+  _dbLib* lib = static_cast<_dbLib*>(site_impl->getOwner());
+  _dbRow* row = block_impl->row_tbl_->create();
   row->name_ = safe_strdup(name);
   row->lib_ = lib->getOID();
-  row->site_ = site->getOID();
+  row->site_ = site_impl->getOID();
   row->flags_.orient = orient;
   row->flags_.dir = direction;
   row->x_ = origin_x;
   row->y_ = origin_y;
   row->site_cnt_ = num_sites;
   row->spacing_ = spacing;
-  for (auto callback : block->callbacks_) {
-    callback->inDbRowCreate((dbRow*) row);
+  for (auto callback : block_impl->callbacks_) {
+    callback->inDbRowCreate(pub(row));
   }
-  return (dbRow*) row;
+  return pub(row);
 }
 
-void dbRow::destroy(dbRow* row_)
+void dbRow::destroy(dbRow* row)
 {
-  _dbRow* row = (_dbRow*) row_;
-  _dbBlock* block = (_dbBlock*) row->getOwner();
+  _dbRow* row_impl = impl(row);
+  _dbBlock* block = static_cast<_dbBlock*>(row_impl->getOwner());
   for (auto callback : block->callbacks_) {
-    callback->inDbRowDestroy((dbRow*) row);
+    callback->inDbRowDestroy(pub(row_impl));
   }
-  dbProperty::destroyProperties(row);
-  block->row_tbl_->destroy(row);
+  dbProperty::destroyProperties(row_impl);
+  block->row_tbl_->destroy(row_impl);
 }
 
 dbSet<dbRow>::iterator dbRow::destroy(dbSet<dbRow>::iterator& itr)
@@ -302,13 +302,13 @@ dbSet<dbRow>::iterator dbRow::destroy(dbSet<dbRow>::iterator& itr)
   return next;
 }
 
-dbRow* dbRow::getRow(dbBlock* block_, uint32_t dbid_)
+dbRow* dbRow::getRow(dbBlock* block, uint32_t oid)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbRow*) block->row_tbl_->getPtr(dbid_);
+  _dbBlock* block_impl = impl(block);
+  return pub(block_impl->row_tbl_->getPtr(oid));
 }
 
-void _dbRow::collectMemInfo(MemInfo& info)
+void _dbRow::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);

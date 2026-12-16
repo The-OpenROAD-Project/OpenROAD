@@ -2,7 +2,7 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 import { showFindDialog, showGotoDialog } from './search-nav.js';
-import { runTclScript } from './ui-utils.js';
+import { runTclScript, tclQuote, titleOnHost } from './ui-utils.js';
 
 // The menu bar in #menu-bar: static menus merged with the custom items
 // registered from Tcl (`create_menu_item`, delivered in app.customMenu).
@@ -142,6 +142,7 @@ export function createMenuBar(app) {
             { label: 'Layout Viewer', action: show('LayoutViewer') },
             { label: 'Schematic', action: show('SchematicWidget') },
             { label: '3D Viewer', action: show('3DViewer') },
+            { label: 'Field Solver', action: show('FieldSolver2D') },
             { label: 'Display Controls', action: show('DisplayControls') },
             { label: 'Inspector', action: show('Inspector') },
             { label: 'Selection Browser', action: show('SelectHighlight') },
@@ -418,6 +419,7 @@ function showPathDialog(app, title, tclCmd) {
 
     document.body.appendChild(overlay);
 
+    const heading = overlay.querySelector('h3');
     const breadcrumb = overlay.querySelector('.fb-breadcrumb');
     const fileList = overlay.querySelector('.fb-file-list');
     const pathInput = overlay.querySelector('.fb-path-input');
@@ -425,7 +427,6 @@ function showPathDialog(app, title, tclCmd) {
     const okBtn = overlay.querySelector('.ok');
     const cancelBtn = overlay.querySelector('.cancel');
     let currentPath = '';
-    let selectedEntry = null;
 
     function close() {
         overlay.remove();
@@ -465,7 +466,6 @@ function showPathDialog(app, title, tclCmd) {
 
     function renderEntries(entries) {
         fileList.innerHTML = '';
-        selectedEntry = null;
 
         if (!entries || entries.length === 0) {
             const empty = document.createElement('div');
@@ -507,7 +507,6 @@ function showPathDialog(app, title, tclCmd) {
                     const prev = fileList.querySelector('.fb-selected');
                     if (prev) prev.classList.remove('fb-selected');
                     row.classList.add('fb-selected');
-                    selectedEntry = entry;
                     pathInput.value = currentPath + '/' + entry.name;
                     updateOkState();
                 });
@@ -532,6 +531,7 @@ function showPathDialog(app, title, tclCmd) {
                 path: dirPath || '',
             });
             currentPath = resp.path;
+            heading.textContent = titleOnHost(title, resp.host);
             renderBreadcrumb(resp.path);
             renderEntries(resp.entries);
             // For save mode, keep the filename if user typed one
@@ -545,7 +545,6 @@ function showPathDialog(app, title, tclCmd) {
                 }
             } else {
                 pathInput.value = '';
-                selectedEntry = null;
             }
             updateOkState();
         } catch (err) {
@@ -558,6 +557,8 @@ function showPathDialog(app, title, tclCmd) {
     async function submit() {
         const path = pathInput.value.trim();
         if (!path) return;
+        // Without "./", a relative path starting with "-" reads as an option.
+        const arg = path.startsWith('/') ? path : `./${path}`;
 
         okBtn.disabled = true;
         okBtn.textContent = 'Working...';
@@ -566,7 +567,7 @@ function showPathDialog(app, title, tclCmd) {
         try {
             const resp = await app.websocketManager.request({
                 type: 'tcl_eval',
-                cmd: `${tclCmd} ${path}`,
+                cmd: `${tclCmd} ${tclQuote(arg)}`,
             });
 
             if (resp.is_error) {

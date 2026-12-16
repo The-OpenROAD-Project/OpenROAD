@@ -209,7 +209,8 @@ class MBFF
                 std::vector<std::pair<int, int>>& final_flop_to_slot,
                 float alpha,
                 float beta,
-                const Mask& array_mask);
+                const Mask& array_mask,
+                std::map<int, int>& tray_sizes_used);
   // calculate beta (1.00) * sum(relative displacements)
   float GetPairDisplacements();
   // place trays and modify nets
@@ -217,16 +218,41 @@ class MBFF
                             const std::vector<Tray>& trays,
                             const std::vector<std::pair<int, int>>& mapping,
                             const Mask& array_mask);
+  // Warn about the SDC constraints left on flops about to be destroyed.
+  // Only the D/Q/QN pin constraints move to the tray.
+  void WarnDroppedConstraints(const std::vector<odb::dbInst*>& flops);
 
   // seperate flops by clock net and ArrayMask
   void SeparateFlops(std::vector<std::vector<Flop>>& ffs);
   void SetVars(const std::vector<Flop>& flops);
   void SetRatios(const Mask& array_mask);
-  float RunClustering(const std::vector<Flop>& flops,
-                      int mx_sz,
-                      float alpha,
-                      float beta,
-                      const Mask& array_mask);
+
+  struct PointsetTask
+  {
+    std::vector<Flop> flops;
+    std::vector<std::vector<std::vector<Tray>>> start_trays;
+    std::vector<Tray> final_trays;
+    std::vector<std::pair<int, int>> mapping;
+    std::map<int, int> tray_sizes;
+    float ilp_cost = 0.0f;
+  };
+  struct ChunkWork
+  {
+    Mask array_mask;
+    float clock_period;
+    std::vector<PointsetTask> tasks;
+  };
+  void PreparePointsetTasks(const std::vector<Flop>& flops,
+                            int mx_sz,
+                            const Mask& array_mask,
+                            ChunkWork& work,
+                            std::vector<PointsetTask*>& batch_tasks);
+  void SolvePointsetTask(PointsetTask& task,
+                         float alpha,
+                         float beta,
+                         const Mask& array_mask,
+                         const std::vector<odb::dbMaster*>& masters);
+  void ApplyChunkResults(const ChunkWork& work, float& tot_ilp);
 
   void ReadFFs();
   void ReadPaths();

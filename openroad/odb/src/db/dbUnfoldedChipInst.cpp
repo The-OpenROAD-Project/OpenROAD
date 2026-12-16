@@ -23,7 +23,6 @@ template class dbTable<_dbUnfoldedChipInst>;
 
 bool _dbUnfoldedChipInst::operator==(const _dbUnfoldedChipInst& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (name_ != rhs.name_) {
     return false;
   }
@@ -32,7 +31,6 @@ bool _dbUnfoldedChipInst::operator==(const _dbUnfoldedChipInst& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbUnfoldedChipInst::operator<(const _dbUnfoldedChipInst& rhs) const
@@ -62,7 +60,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbUnfoldedChipInst& obj)
   return stream;
 }
 
-void _dbUnfoldedChipInst::collectMemInfo(MemInfo& info)
+void _dbUnfoldedChipInst::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -94,10 +92,10 @@ dbTransform dbUnfoldedChipInst::getTransform() const
 // User Code Begin dbUnfoldedChipInstPublicMethods
 Cuboid dbUnfoldedChipInst::getCuboid() const
 {
-  _dbUnfoldedChipInst* obj = (_dbUnfoldedChipInst*) this;
-  _dbDatabase* db = (_dbDatabase*) obj->getOwner();
+  const _dbUnfoldedChipInst* obj = impl(this);
+  _dbDatabase* db = static_cast<_dbDatabase*>(obj->getOwner());
   dbChipInst* leaf
-      = (dbChipInst*) db->chip_inst_tbl_->getPtr(obj->chip_inst_path_.back());
+      = pub(db->chip_inst_tbl_->getPtr(obj->chip_inst_path_.back()));
   Cuboid c = leaf->getMasterChip()->getCuboid();
   obj->transform_.apply(c);
   return c;
@@ -105,8 +103,8 @@ Cuboid dbUnfoldedChipInst::getCuboid() const
 
 dbSet<dbUnfoldedChipRegionInst> dbUnfoldedChipInst::getRegions() const
 {
-  _dbUnfoldedChipInst* obj = (_dbUnfoldedChipInst*) this;
-  _dbDatabase* db = (_dbDatabase*) obj->getOwner();
+  const _dbUnfoldedChipInst* obj = impl(this);
+  _dbDatabase* db = static_cast<_dbDatabase*>(obj->getOwner());
   return dbSet<dbUnfoldedChipRegionInst>(obj, db->unfolded_region_itr_);
 }
 
@@ -123,12 +121,12 @@ dbUnfoldedChipRegionInst* dbUnfoldedChipInst::findRegion(
 
 std::vector<dbChipInst*> dbUnfoldedChipInst::getChipInstPath() const
 {
-  _dbUnfoldedChipInst* obj = (_dbUnfoldedChipInst*) this;
-  _dbDatabase* db = (_dbDatabase*) obj->getOwner();
+  const _dbUnfoldedChipInst* obj = impl(this);
+  _dbDatabase* db = static_cast<_dbDatabase*>(obj->getOwner());
   std::vector<dbChipInst*> path;
   path.reserve(obj->chip_inst_path_.size());
   for (const auto& id : obj->chip_inst_path_) {
-    path.push_back((dbChipInst*) db->chip_inst_tbl_->getPtr(id));
+    path.push_back(pub(db->chip_inst_tbl_->getPtr(id)));
   }
   return path;
 }

@@ -13,6 +13,15 @@
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
        0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -8.055 |       -8.1 |      1 | cap/D
+    final |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -8.055 |       -8.1 |      1 | cap/D
+------------------------------------------------------------------------------------------------------------------------------
+[WARNING RSZ-0062] Unable to repair all setup violations.
+cap after PARALLEL_EVAL without VT swaps: DFFHQNx1_ASAP7_75t_R
+[WARNING RSZ-2024] Experimental repair setup policy 'SetupParallelEvalPolicy' selected. Do not use this for production.
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -8.055 |       -8.1 |      1 | cap/D
     final |       0 |       1 |        0 |      0 |     0 |    +0.0% |   -1.540 |       -1.5 |      1 | cap/D
 ------------------------------------------------------------------------------------------------------------------------------
 [INFO RSZ-0051] Resized 1 instances: 0 up, 0 up match, 0 down, 1 VT

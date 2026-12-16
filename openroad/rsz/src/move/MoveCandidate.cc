@@ -4,10 +4,14 @@
 #include "MoveCandidate.hh"
 
 #include <memory>
+#include <optional>
+#include <vector>
 
 #include "OptimizerTypes.hh"
 #include "SequentialTimingEstimator.hh"
+#include "db_sta/dbNetwork.hh"
 #include "rsz/Resizer.hh"
+#include "sta/Liberty.hh"
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
 
@@ -16,6 +20,76 @@ namespace rsz {
 MoveCandidate::MoveCandidate(Resizer& resizer, const Target& target)
     : resizer_(resizer), target_(target)
 {
+}
+
+bool MoveCandidate::isBankSwap() const
+{
+  return (type() == MoveType::kSizeUp || type() == MoveType::kVtSwap)
+         && target_.sequential_timing_estimator != nullptr
+         && target_.sequential_timing_estimator->kind() == FlipFlopKind::kBank;
+}
+
+std::vector<const sta::Pin*> MoveCandidate::cellSwapSidePins() const
+{
+  std::vector<const sta::Pin*> pins;
+  if (target_.estimator_context) {
+    pins = faninSidePins(*target_.estimator_context);
+  }
+  // A flip-flop swap's estimate reads the slacks of the cell's own pins.
+  if (const SequentialTimingEstimator* estimator
+      = target_.sequential_timing_estimator.get()) {
+    for (const sta::Pin* pin : estimator->sidePins()) {
+      appendUnique(pins, pin);
+    }
+  }
+  return pins;
+}
+
+bool MoveCandidate::replacementKeepsLimits(sta::Instance* inst,
+                                           sta::LibertyCell* replacement) const
+{
+  // A swap earlier in the batch drops the parasitics of a shared input net;
+  // a flip-flop swap estimates them again before it reads the driver's load.
+  const bool flip_flop = target_.sequential_timing_estimator != nullptr;
+  if (!resizer_.replacementPreservesMaxCap(
+          inst, replacement, target_.mode(resizer_), flip_flop)) {
+    return false;
+  }
+
+  // The flip-flop estimate checked the output limits at the pre-batch loads;
+  // a swap of a load earlier in the batch can raise them.
+  return !flip_flop
+         || SequentialTimingEstimator::replacementKeepsOutputLimits(
+             resizer_, inst, replacement);
+}
+
+std::optional<Estimate> MoveCandidate::sequentialSwapEstimate(
+    const sta::LibertyCell* replacement) const
+{
+  const SequentialTimingEstimator* estimator
+      = target_.sequential_timing_estimator.get();
+  if (estimator == nullptr) {
+    return std::nullopt;
+  }
+
+  // The score is the rise of the cell's worst setup slack or, when larger, the
+  // target's own gain bounded by the summed slack below margin over its
+  // timing points; the target's own gain less the score is what the cell's
+  // other timing points cost it, or, when negative, what they add.
+  const SequentialTimingEstimator::Result swap
+      = estimator->estimate(replacement);
+  Estimate estimate{
+      .legal = swap.legal,
+      .score = swap.gain,
+      .raw_gain = swap.target_gain,
+      .reason = swap.reason,
+      .sequential_penalty = swap.target_gain - swap.gain,
+  };
+  if (swap.legal && estimate.score <= 0.0f) {
+    estimate.legal = false;
+    estimate.reason = "sequential_non_improving";
+  }
+  return estimate;
 }
 
 MoveResult MoveCandidate::rejectedMove() const
@@ -45,11 +119,25 @@ std::vector<const sta::Pin*> MoveCandidate::faninSidePins(
 MoveImpact MoveCandidate::impact() const
 {
   MoveImpact impact;
+  sta::Network* network = resizer_.network();
+  // A capture-cell estimate reads the endpoint's data net and its driver, as
+  // a path move reads its fanin stage, so the selector defers it behind a
+  // batch member that changes them.
+  if (target_.canBeCaptureCell()) {
+    appendPinNets(target_.endpoint_pin, impact.timing_dependency_nets);
+    sta::Net* data_net = network->net(target_.endpoint_pin);
+    for (const sta::Pin* driver_pin : *network->drivers(data_net)) {
+      if (!network->isTopLevelPort(driver_pin)) {
+        appendUnique(impact.timing_dependency_instances,
+                     network->instance(driver_pin));
+      }
+    }
+  }
+
   if (!target_.estimator_context.has_value()) {
     return impact;
   }
 
-  sta::Network* network = resizer_.network();
   for (const DelayStageState& stage : target_.estimator_context->path_stages) {
     sta::Pin* driver_pin = stage.driver_pin;
     if (driver_pin == nullptr) {
@@ -62,6 +150,19 @@ MoveImpact MoveCandidate::impact() const
   }
 
   return impact;
+}
+
+void MoveCandidate::appendPinNets(const sta::Pin* pin,
+                                  std::vector<sta::Net*>& nets) const
+{
+  sta::Net* net = resizer_.network()->net(pin);
+  appendUnique(nets, net);
+  // A hierarchical netlist gives a pin inside a module a net of its own; the
+  // flat net orders two swaps on loads of one driver across modules.
+  sta::Net* flat_net = resizer_.dbNetwork()->findFlatNet(pin);
+  if (flat_net != nullptr && flat_net != net) {
+    appendUnique(nets, flat_net);
+  }
 }
 
 MoveImpact MoveCandidate::cellSwapImpact(sta::Instance* inst) const
@@ -77,32 +178,16 @@ MoveImpact MoveCandidate::cellSwapImpact(sta::Instance* inst) const
   std::unique_ptr<sta::InstancePinIterator> pin_iter(
       network->pinIterator(inst));
   while (pin_iter->hasNext()) {
-    appendUnique(impact.timing_effect_nets, network->net(pin_iter->next()));
+    appendPinNets(pin_iter->next(), impact.timing_effect_nets);
   }
 
   return impact;
 }
 
 void MoveCandidate::chargeCellSwapSideCosts(const DelayEstimate& delay_est,
-                                            const sta::LibertyCell* replacement,
                                             Estimate& estimate) const
 {
   float adjusted_gain = delay_est.arrival_impr;
-  if (target().sequential_timing_estimator != nullptr) {
-    const SequentialTimingEstimator::Result side
-        = target().sequential_timing_estimator->estimate(replacement);
-    estimate.sequential_penalty = side.weighted_side_slack_loss;
-    estimate.sequential_side_loss = side.max_side_slack_loss;
-    adjusted_gain -= *estimate.sequential_penalty;
-    estimate.score = adjusted_gain;
-    if (!side.legal || adjusted_gain <= 0.0f) {
-      estimate.legal = false;
-      estimate.reason = side.legal ? "sequential_non_improving" : side.reason;
-      estimate.tail_admissible = side.legal && delay_est.arrival_impr > 0.0f;
-      return;
-    }
-  }
-
   // Sibling paths on the fanin net pay for the larger input capacitance.
   if (delay_est.side_paths_evaluated > 0) {
     estimate.side_loss = delay_est.side_loss;

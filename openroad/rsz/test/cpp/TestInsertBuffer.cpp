@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2023-2025, The OpenROAD Authors
 
-#include <set>
 #include <string>
 #include <vector>
 
@@ -11,11 +10,13 @@
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbObject.h"
+#include "odb/dbSet.h"
 #include "odb/dbTypes.h"
 #include "tst/IntegratedFixture.h"
 #include "utl/Logger.h"
 
 namespace odb {
+namespace {
 
 class TestInsertBuffer : public tst::IntegratedFixture
 {
@@ -41,6 +42,8 @@ class TestInsertBuffer : public tst::IntegratedFixture
 
   bool debug_ = false;  // Set to true to generate debug output
 };
+
+}  // namespace
 
 TEST_F(TestInsertBuffer, AfterDriver_Case1)
 {
@@ -2926,7 +2929,7 @@ TEST_F(TestInsertBuffer, BeforeLoads_Case28)
   dbModBTerm* punched_port = nullptr;
   for (dbModBTerm* bterm : mod_h1->getModBTerms()) {
     std::string bname = bterm->getName();
-    if (bname.substr(0, 5) == "_019_" && bname != "_019_") {
+    if (bname.starts_with("_019_") && bname != "_019_") {
       punched_port = bterm;
       break;
     }
@@ -3046,15 +3049,17 @@ TEST_F(TestInsertBuffer, BeforeLoads_Case30)
   std::vector<dbObject*> load_pins;
 
   // Top loads
-  std::vector<std::string> top_loads = {"u_2884",
-                                        "u_2885",
-                                        "u_2924",
-                                        "u_2961",
-                                        "u_2999",
-                                        "u_3034",
-                                        "u_3041",
-                                        "u_3048",
-                                        "u_3055"};
+  std::vector<std::string> top_loads = {
+      "u_2884",
+      "u_2885",
+      "u_2924",
+      "u_2961",
+      "u_2999",
+      "u_3034",
+      "u_3041",
+      "u_3048",
+      "u_3055",
+  };
   for (const auto& name : top_loads) {
     dbInst* inst = block_->findInst(name.c_str());
     ASSERT_TRUE(inst);

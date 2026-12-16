@@ -4,7 +4,9 @@
 #pragma once
 
 #include <cstdint>
+#include <iterator>
 #include <map>
+#include <utility>
 
 #include "boost/container/flat_map.hpp"
 #include "dbCore.h"
@@ -45,17 +47,24 @@ class _dbITerm : public _dbObject
     kFlags
   };
 
+  using ApsMap
+      = boost::container::flat_map<dbId<_dbMPin>, dbId<_dbAccessPoint>>;
+
   _dbITerm(_dbDatabase*);
   _dbITerm(_dbDatabase*, const _dbITerm& i);
 
   bool operator==(const _dbITerm& rhs) const;
   bool operator!=(const _dbITerm& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbITerm& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   _dbMTerm* getMTerm() const;
   _dbInst* getInst() const;
   void resolveMTerm();
+  const ApsMap* aps() const;
+  ApsMap* aps();
+  ApsMap& makeAps();
+  void clearAps();
 
   dbITermFlags flags_;
   uint32_t ext_id_;
@@ -68,7 +77,7 @@ class _dbITerm : public _dbObject
   dbId<_dbITerm> prev_modnet_iterm_;
   _dbMTerm* mterm_ = nullptr;  // not saved - cached pointer
   uint32_t sta_vertex_id_;     // not saved
-  boost::container::flat_map<dbId<_dbMPin>, dbId<_dbAccessPoint>> aps_;
+  uint32_t aps_idx_ = 0;       // not saved - 1 + slot in _dbBlock::iterm_aps_
 };
 
 inline _dbITerm::_dbITerm(_dbDatabase*)
@@ -101,7 +110,7 @@ inline _dbITerm::_dbITerm(_dbDatabase*, const _dbITerm& i)
 
 inline dbOStream& operator<<(dbOStream& stream, const _dbITerm& iterm)
 {
-  uint32_t* bit_field = (uint32_t*) &iterm.flags_;
+  const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&iterm.flags_);
   stream << *bit_field;
   stream << iterm.ext_id_;
   stream << iterm.net_;
@@ -111,15 +120,19 @@ inline dbOStream& operator<<(dbOStream& stream, const _dbITerm& iterm)
   stream << iterm.mnet_;
   stream << iterm.next_modnet_iterm_;
   stream << iterm.prev_modnet_iterm_;
-  stream << iterm.aps_;
+  if (const _dbITerm::ApsMap* aps = iterm.aps()) {
+    stream << *aps;
+  } else {
+    stream << _dbITerm::ApsMap();
+  }
   return stream;
 }
 
 inline dbIStream& operator>>(dbIStream& stream, _dbITerm& iterm)
 {
-  dbBlock* block = (dbBlock*) (iterm.getOwner());
-  _dbDatabase* db = (_dbDatabase*) (block->getDataBase());
-  uint32_t* bit_field = (uint32_t*) &iterm.flags_;
+  dbBlock* block = static_cast<dbBlock*>(iterm.getOwner());
+  _dbDatabase* db = impl(block->getDataBase());
+  uint32_t* bit_field = reinterpret_cast<uint32_t*>(&iterm.flags_);
   stream >> *bit_field;
   stream >> iterm.ext_id_;
   stream >> iterm.net_;
@@ -131,8 +144,31 @@ inline dbIStream& operator>>(dbIStream& stream, _dbITerm& iterm)
     stream >> iterm.next_modnet_iterm_;
     stream >> iterm.prev_modnet_iterm_;
   }
-  stream >> iterm.aps_;
+  _dbITerm::ApsMap aps;
+  stream >> aps;
+  // Older databases stored a cleared access point as an invalid id; drop
+  // those so that a map holds only access points and empties when cleared.
+  for (auto it = aps.begin(); it != aps.end();) {
+    it = it->second.isValid() ? std::next(it) : aps.erase(it);
+  }
+  if (!aps.empty()) {
+    iterm.makeAps() = std::move(aps);
+  }
   return stream;
 }
+
+class dbITerm;
+
+template <>
+struct dbImplType<dbITerm>
+{
+  using type = _dbITerm;
+};
+
+template <>
+struct dbPublicType<_dbITerm>
+{
+  using type = dbITerm;
+};
 
 }  // namespace odb

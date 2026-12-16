@@ -23,38 +23,6 @@ constexpr int kBins = 16;
 constexpr double kMax = std::numeric_limits<double>::max();
 constexpr double kLowest = std::numeric_limits<double>::lowest();
 
-template <int D>
-AlignedBox<D> emptyBox()
-{
-  AlignedBox<D> b;
-  b.lo.fill(kMax);
-  b.hi.fill(kLowest);
-  return b;
-}
-
-// Grows a box to cover another.
-template <int D>
-void grow(AlignedBox<D>& bounds, const AlignedBox<D>& b)
-{
-  for (int k = 0; k < D; k++) {
-    bounds.lo[k] = std::min(bounds.lo[k], b.lo[k]);
-    bounds.hi[k] = std::max(bounds.hi[k], b.hi[k]);
-  }
-}
-
-// A node's volume (area, in 2D), the split cost's measure of how often a
-// nearest-distance query has to open it. (Ray tracers use surface area; on
-// thin routed wires volume measured 5-15% faster.)
-template <int D>
-double volume(const AlignedBox<D>& b)
-{
-  double v = 1;
-  for (int k = 0; k < D; k++) {
-    v *= b.hi[k] - b.lo[k];
-  }
-  return v;
-}
-
 }  // namespace
 
 template <int D>
@@ -73,9 +41,9 @@ int SpatialIndex<D>::build(const int first, const int last, const int depth)
 {
   const int id = static_cast<int>(nodes_.size());
   nodes_.emplace_back();
-  AlignedBox<D> bounds = emptyBox<D>();
+  AlignedBox<D> bounds = AlignedBox<D>::empty();
   for (int i = first; i < last; i++) {
-    grow(bounds, boxes_[order_[i]]);
+    bounds.include(boxes_[order_[i]]);
   }
   nodes_[id].bounds = bounds;
   if (last - first <= kLeafSize) {
@@ -118,10 +86,12 @@ int SpatialIndex<D>::partition(const int first,
 
   // Binned split cost: on every axis, score each boundary between center
   // bins by volume(left) * count(left) + volume(right) * count(right) and
-  // keep the cheapest. On routed layers this separates the
-  // layers first (their z ranges are disjoint), then the wires across their
-  // routing direction, and it finds a layer boundary even when the layers
-  // hold different numbers of boxes.
+  // keep the cheapest. A node's volume (area, in 2D) measures how often a
+  // nearest-distance query has to open it; ray tracers use surface area,
+  // but on thin routed wires volume measured 5-15% faster. On routed layers
+  // this separates the layers first (their z ranges are disjoint), then the
+  // wires across their routing direction, and it finds a layer boundary even
+  // when the layers hold different numbers of boxes.
   double best_cost = kMax;
   int best_axis = -1;
   int best_bin = 0;
@@ -130,35 +100,35 @@ int SpatialIndex<D>::partition(const int first,
       continue;
     }
     std::array<AlignedBox<D>, kBins> bin_bounds;
-    bin_bounds.fill(emptyBox<D>());
+    bin_bounds.fill(AlignedBox<D>::empty());
     std::array<int, kBins> bin_count{};
     for (int i = first; i < last; i++) {
       const int b = binOf(order_[i], k);
-      grow(bin_bounds[b], boxes_[order_[i]]);
+      bin_bounds[b].include(boxes_[order_[i]]);
       bin_count[b]++;
     }
     // Sweep from the right for each suffix's volume and count.
     std::array<double, kBins> right_volume{};
     std::array<int, kBins> right_count{};
-    AlignedBox<D> acc = emptyBox<D>();
+    AlignedBox<D> acc = AlignedBox<D>::empty();
     int count = 0;
     for (int b = kBins - 1; b > 0; b--) {
-      grow(acc, bin_bounds[b]);
+      acc.include(bin_bounds[b]);
       count += bin_count[b];
-      right_volume[b] = count > 0 ? volume(acc) : 0.0;
+      right_volume[b] = count > 0 ? acc.volume() : 0.0;
       right_count[b] = count;
     }
     // Sweep from the left; splitting before bin b puts bins < b on the left.
-    acc = emptyBox<D>();
+    acc = AlignedBox<D>::empty();
     count = 0;
     for (int b = 1; b < kBins; b++) {
-      grow(acc, bin_bounds[b - 1]);
+      acc.include(bin_bounds[b - 1]);
       count += bin_count[b - 1];
       if (count == 0 || right_count[b] == 0) {
         continue;
       }
       const double cost
-          = volume(acc) * count + right_volume[b] * right_count[b];
+          = acc.volume() * count + right_volume[b] * right_count[b];
       if (cost < best_cost) {
         best_cost = cost;
         best_axis = k;
@@ -212,7 +182,7 @@ typename SpatialIndex<D>::Nearest SpatialIndex<D>::nearest(
   };
   std::array<Entry, kStackSize> stack;
   int top = 0;
-  stack[top++] = {0, linfDistance(p, nodes_[0].bounds)};
+  stack[top++] = {0, nodes_[0].bounds.linfDistance(p)};
   while (top > 0) {
     const Entry entry = stack[--top];
     if (entry.dist >= best.dist) {
@@ -221,15 +191,15 @@ typename SpatialIndex<D>::Nearest SpatialIndex<D>::nearest(
     const Node& node = nodes_[entry.node];
     if (node.count > 0) {
       for (int i = node.first; i < node.first + node.count; i++) {
-        const double d = linfDistance(p, boxes_[order_[i]]);
+        const double d = boxes_[order_[i]].linfDistance(p);
         if (d < best.dist) {
           best = {d, order_[i]};
         }
       }
       continue;
     }
-    const double dl = linfDistance(p, nodes_[node.left].bounds);
-    const double dr = linfDistance(p, nodes_[node.right].bounds);
+    const double dl = nodes_[node.left].bounds.linfDistance(p);
+    const double dr = nodes_[node.right].bounds.linfDistance(p);
     if (dl < dr) {
       stack[top++] = {node.right, dr};
       stack[top++] = {node.left, dl};
