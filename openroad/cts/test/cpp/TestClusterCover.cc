@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <limits>
 #include <random>
 #include <vector>
 
@@ -78,6 +79,8 @@ bool someOrderFitsCap(const Points& sinks,
                       const std::vector<unsigned>& cluster,
                       const ClusterLimits& limits)
 {
+  const double maxCap
+      = limits.maxCap.value_or(std::numeric_limits<double>::max());
   // Whether some order works for the subset of the cluster given by the bits.
   std::vector<bool> fits(size_t{1} << cluster.size(), false);
   fits[0] = true;
@@ -95,7 +98,7 @@ bool someOrderFitsCap(const Points& sinks,
                        * sinks[cluster[last]].computeDist(sinks[cluster[i]]);
         }
       }
-      if (others == 0 || cap <= *limits.maxCap) {
+      if (others == 0 || cap <= maxCap) {
         fits[subset] = true;
       }
     }
