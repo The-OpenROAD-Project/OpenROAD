@@ -2993,13 +2993,14 @@ bool Rebuffer::insertBufferOptions(
         if (!area_oriented && in_fully_rebuffer_
             && opt->sinkCount() < plan_net_sinks_
             && canSkipBufferSafely(opt, in, next_segment_wl)) {
-          const float drvr_r
-              = (plan_port_ != nullptr)
-                    ? plan_port_->driveResistance()
-                    : (pin_ != nullptr ? resizer_->driveResistance(pin_)
-                                       : (drvr_port_ != nullptr
-                                              ? drvr_port_->driveResistance()
-                                              : 0.0f));
+          float drvr_r = 0.0f;
+          if (plan_port_ != nullptr) {
+            drvr_r = plan_port_->driveResistance();
+          } else if (pin_ != nullptr) {
+            drvr_r = resizer_->driveResistance(pin_);
+          } else if (drvr_port_ != nullptr) {
+            drvr_r = drvr_port_->driveResistance();
+          }
           double r_up = drvr_r;
           double upstream_wire_d = 0.0;
           if (wire_sig_res_ > 0.0) {
