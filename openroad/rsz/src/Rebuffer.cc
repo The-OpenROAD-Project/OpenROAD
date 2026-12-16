@@ -1522,10 +1522,10 @@ bool Rebuffer::canSkipBufferSafely(const BnetPtr& opt,
   // Ensure strong_driver can drive opt across any upstream wire segment all
   // the way to the root driver so ancestor wire nodes keep a DRC-valid option.
   const BufferSize& strong_driver = buffer_sizes_.back();
-  const int to_drvr_wl = std::max(
-      next_segment_wl,
-      static_cast<int>(
-          odb::Point::manhattanDistance(opt->location(), drvr_loc_)));
+  const int to_drvr_wl
+      = std::max(next_segment_wl,
+                 static_cast<int>(odb::Point::manhattanDistance(opt->location(),
+                                                                drvr_loc_)));
   if (!bufferSizeCanDriveLoad(strong_driver, opt, to_drvr_wl)) {
     return false;
   }
@@ -2986,10 +2986,10 @@ bool Rebuffer::insertBufferOptions(
         // load-reduction gain max_gain = r_up * (C_load - C_in) on both the
         // n_sib_fail failing sibling sinks and the n_sub_fail buffered sinks
         // (so the buffered branch only loses net_neg_loss after subtracting
-        // max_gain), skip when n_sib_fail * max_gain < n_sub_fail * net_neg_loss.
-        // Trunk repeaters (n_sub == plan_net_sinks_) and net-speedup buffers
-        // (max_gain >= buffer_delay, so net_neg_loss == 0) are automatically
-        // preserved with zero tunable constants.
+        // max_gain), skip when n_sib_fail * max_gain < n_sub_fail *
+        // net_neg_loss. Trunk repeaters (n_sub == plan_net_sinks_) and
+        // net-speedup buffers (max_gain >= buffer_delay, so net_neg_loss == 0)
+        // are automatically preserved with zero tunable constants.
         if (!area_oriented && in_fully_rebuffer_
             && opt->sinkCount() < plan_net_sinks_
             && canSkipBufferSafely(opt, in, next_segment_wl)) {
