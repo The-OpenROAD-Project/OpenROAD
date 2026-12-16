@@ -15,6 +15,7 @@
 
 #include "LrState.hh"
 #include "ObjectivePower.hh"
+#include "SequentialTimingEstimator.hh"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
 #include "odb/db.h"
@@ -29,7 +30,6 @@
 #include "sta/NetworkClass.hh"
 #include "sta/PortDirection.hh"
 #include "sta/Scene.hh"
-#include "sta/Sequential.hh"
 #include "sta/Sta.hh"
 #include "sta/Transition.hh"
 
@@ -62,13 +62,6 @@ float snapshotPower(const LrSubproblem::GateSnapshot& snap,
   return snap.objective_power == nullptr
              ? leakage
              : snap.objective_power->power(cell, leakage, snap.power_inputs);
-}
-
-bool isLatchCell(const sta::LibertyCell* cell)
-{
-  return std::ranges::any_of(
-      cell->sequentials(),
-      [](const sta::Sequential& seq) { return seq.isLatch(); });
 }
 
 }  // namespace
@@ -333,11 +326,12 @@ bool LrSubproblem::snapshot(sta::Instance* inst,
     return false;
   }
   sta::LibertyCell* cur_cell = network_->libertyCell(inst);
-  // Latches are excluded even with -size_registers because isDataArc() omits
-  // latch D->Q / EN->Q arcs, leaving latch outputs with zero timing weight.
+  // Latches (including statetable latches) are excluded even with
+  // -size_registers because isDataArc() omits latch D->Q / EN->Q arcs.
   if (cur_cell == nullptr
       || (cur_cell->isSequential()
-          && (!in.size_registers || isLatchCell(cur_cell)))) {
+          && (!in.size_registers
+              || !SequentialTimingEstimator::isFlipFlop(cur_cell)))) {
     return false;
   }
 
