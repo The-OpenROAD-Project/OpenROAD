@@ -7,7 +7,7 @@
 // names themselves, and -- just as important -- that a design with real
 // modules or with no recoverable names is left exactly as it was.
 
-#include <algorithm>
+#include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
@@ -15,7 +15,6 @@
 #include "boost/json/object.hpp"
 #include "boost/json/serialize.hpp"
 #include "color.h"
-#include "db_sta/dbSta.hh"
 #include "gtest/gtest.h"
 #include "hierarchy_report.h"
 #include "odb/db.h"
@@ -255,11 +254,11 @@ TEST_F(HierarchyReportTest, RealModulesAreNeverReplacedByNameGroups)
 // so it paints its whole subtree, and structural rows get no entry.
 TEST(DefaultModuleColors, FoldEachSubtreeBelowTheTopIntoItsModule)
 {
-  constexpr Color kTop{10, 20, 30, 255};
-  constexpr Color kA{40, 50, 60, 255};
-  constexpr Color kB{70, 80, 90, 255};
-  constexpr Color kC{100, 110, 120, 255};
-  constexpr Color kD{130, 140, 150, 255};
+  constexpr Color kTop{.r = 10, .g = 20, .b = 30, .a = 255};
+  constexpr Color kA{.r = 40, .g = 50, .b = 60, .a = 255};
+  constexpr Color kB{.r = 70, .g = 80, .b = 90, .a = 255};
+  constexpr Color kC{.r = 100, .g = 110, .b = 120, .a = 255};
+  constexpr Color kD{.r = 130, .g = 140, .b = 150, .a = 255};
 
   HierarchyResult result;
   auto add = [&result](const int parent,

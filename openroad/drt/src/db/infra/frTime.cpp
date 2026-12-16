@@ -7,7 +7,6 @@
 #include <ctime>
 #include <iomanip>
 #include <ios>
-#include <iostream>
 #include <ostream>
 
 #include "boost/io/ios_state.hpp"
@@ -45,7 +44,7 @@ void frTime::print(utl::Logger* logger)
 
 std::ostream& operator<<(std::ostream& os, const frTime& t)
 {
-  boost::io::ios_all_saver guard(std::cout);
+  boost::io::ios_all_saver guard(os);
   auto t1 = std::chrono::high_resolution_clock::now();
   auto time_span
       = std::chrono::duration_cast<std::chrono::seconds>(t1 - t.getT0());

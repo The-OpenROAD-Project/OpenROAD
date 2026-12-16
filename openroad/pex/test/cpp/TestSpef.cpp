@@ -17,6 +17,7 @@
 #include "fsv/Stack.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "pex/ExtractOptions.h"
 #include "tst/db_fixture.h"
 
 namespace pex {

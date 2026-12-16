@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "DataType.h"
 #include "FastRoute.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
@@ -48,7 +49,7 @@ class ResistanceModeTestPeer
   static void checkViaSweepAndLut(FastRouteCore& r)
   {
     constexpr int kBig = FastRouteCore::BIG_INT;
-    std::mt19937 rng(20261207);
+    std::mt19937 rng(20261207);  // NOLINT(bugprone-random-generator-seed)
     auto check = [&](int w, std::vector<int64_t> gd) {
       const int n = static_cast<int>(gd.size());
       auto rd = gd;
@@ -78,7 +79,13 @@ class ResistanceModeTestPeer
         for (int k = 0; k < 400; ++k) {
           for (int64_t& x : d) {
             const int v = rng() % 50;
-            x = v < 15 ? kBig : (v < 20 ? 2LL * kBig : v - 20);
+            if (v < 15) {
+              x = kBig;
+            } else if (v < 20) {
+              x = 2LL * kBig;
+            } else {
+              x = v - 20;
+            }
           }
           check(w, d);
         }
@@ -251,7 +258,8 @@ class ResistanceModeTest : public tst::Fixture
     edge.len = edge.route.routelen = length;
     edge.route.type = RouteType::MazeRoute;
     for (int x = min_x; x <= min_x + length; x++) {
-      edge.route.grids.push_back({static_cast<int16_t>(x), 0, 0});
+      edge.route.grids.push_back(
+          {.x = static_cast<int16_t>(x), .y = 0, .layer = 0});
     }
     tree.edges.push_back(std::move(edge));
     ResistanceModeTestPeer::setTree(*router_, netId(net), std::move(tree));
