@@ -475,6 +475,9 @@ class Rebuffer : public sta::dbStaState
   bool canSkipBufferSafely(const BufferedNetPtr& opt,
                            sta::LibertyPort* buf_in,
                            int next_segment_wl);
+  int annotateFailingSinks(const BufferedNetPtr& node,
+                           FixedDelay drvr_corr,
+                           FixedDelay upstream_delay = FixedDelay::ZERO);
 
   FixedDelay bufferDelay(sta::LibertyCell* cell,
                          const sta::RiseFallBoth* rf,
@@ -802,9 +805,12 @@ class Rebuffer : public sta::dbStaState
   // Bulk fullyRebuffer() state used to guard TNS-degrading branch shields.
   bool in_fully_rebuffer_ = false;
   double wire_sig_res_ = 0.0;
+  double wire_sig_cap_ = 0.0;
   odb::Point drvr_loc_;
   int plan_net_sinks_ = 0;
   int plan_net_failing_sinks_ = 0;
+  float plan_net_fanout_ = 0.0f;
+  FixedDelay plan_drvr_corr_ = FixedDelay::ZERO;
 
   const sta::MinMax* min_ = sta::MinMax::min();
   const sta::MinMax* max_ = sta::MinMax::max();
