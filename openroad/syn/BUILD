@@ -30,6 +30,7 @@ cc_library(
         "src/flow/liveness.cc",
         "src/flow/loop_check.cc",
         "src/flow/opt_gatefusion.cc",
+        "src/flow/opt_gatefusion.h",
         "src/flow/sequential_mapper.cc",
         "src/flow/target_index.cc",
         "src/synthesis.cpp",
@@ -40,7 +41,6 @@ cc_library(
         "src/flow/combinational_mapper_npn.h",
         "src/flow/constant_fold.h",
         "src/flow/import.h",
-        "src/flow/opt_gatefusion.h",
         "src/flow/target_index.h",
     ],
     includes = [

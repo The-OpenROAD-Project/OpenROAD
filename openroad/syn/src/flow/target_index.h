@@ -49,11 +49,6 @@ struct TargetIndex
   std::pair<sta::LibertyCell*, int> tie_high;
 };
 
-// True if the function of `output` reads only signal inputs of its cell, as
-// opposed to, e.g., power pins, which have no value in a truth table over the
-// inputs.  `output` must have a function.
-bool readsOnlySignalInputs(const sta::LibertyPort* output);
-
 // Build TargetIndex
 void buildIndex(sta::Network* network,
                 TargetIndex& index,

@@ -1,6 +1,0 @@
-[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
-[INFO ODB-0227] LEF file: acd_resynth_power_pin.lef, created 1 library cells
-[INFO SYN-0064] acd_resynth: applied 1 of 2 substitutions, 2 gates out
-ra drives ry: 1
-rb drives ry: 1
-rc drives ry: 1
