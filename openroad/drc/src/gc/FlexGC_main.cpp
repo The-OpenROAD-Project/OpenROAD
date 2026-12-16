@@ -3085,7 +3085,7 @@ bool FlexGCWorker::Impl::checkLef58CutSpacing_spc_hasTwoCuts_helper(
   return cnt >= reqNumCut;
 }
 
-// only works for GF14 syntax (i.e., TWOCUTS), not full rule support
+// only supports the TWOCUTS syntax, not full rule support
 void FlexGCWorker::Impl::checkLef58CutSpacing_spc_adjCut(
     gcRect* rect1,
     gcRect* rect2,
@@ -3156,7 +3156,7 @@ void FlexGCWorker::Impl::checkLef58CutSpacing_spc_adjCut(
   addMarker(std::move(marker));
 }
 
-// only works for GF14 syntax, not full rule support
+// only supports a subset of the rule syntax, not full rule support
 void FlexGCWorker::Impl::checkLef58CutSpacing_spc_layer(
     gcRect* rect1,
     gcRect* rect2,
@@ -4186,7 +4186,7 @@ int FlexGCWorker::Impl::main()
   }
   if (surgicalFixEnabled_ && getRouteContext()) {
     checkMetalShape(true);
-    //  minStep patching for GF14
+    // minStep patching
     if (tech_->hasVia2ViaMinStep() || tech_->hasMinStepConstraint()) {
       patchMetalShape();
     }
