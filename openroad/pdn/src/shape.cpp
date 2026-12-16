@@ -301,6 +301,12 @@ bool Shape::cut(const ObstructionTree& obstructions,
 
     odb::Rect vio_rect
         = other_shape->getRectWithLargestObstructionHalo(obs_halo);
+    // The R-tree query intersects both shapes' bloated obstruction boxes, so
+    // it can match pairs separated by up to S1 + S2 even when they satisfy the
+    // actual max(S1, S2) spacing requirement.
+    if (!rect_.overlaps(vio_rect)) {
+      continue;
+    }
     // ensure the violation overlap fully with the shape to make cut correctly
     if (is_horizontal) {
       vio_rect.set_ylo(std::min(obs_.yMin(), vio_rect.yMin()));
