@@ -12,15 +12,15 @@
 #include <string>
 #include <vector>
 
-#include "PrimalDualGraph.hh"
-#include "PrimalDualGraphBuilder.hh"
-#include "PrimalDualSolver.hh"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
 #include "est/EstimateParasitics.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/defin.h"
+#include "policy/global/PrimalDualGraph.hh"
+#include "policy/global/PrimalDualGraphBuilder.hh"
+#include "policy/global/PrimalDualSolver.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Clock.hh"
 #include "sta/Delay.hh"

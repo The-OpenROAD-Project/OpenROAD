@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026-2026, The OpenROAD Authors
 
-#include "MoveGenerator.hh"
+#include "move/MoveGenerator.hh"
 
 #include <optional>
 #include <string>

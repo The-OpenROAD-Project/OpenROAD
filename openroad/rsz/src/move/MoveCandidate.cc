@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026-2026, The OpenROAD Authors
 
-#include "MoveCandidate.hh"
+#include "move/MoveCandidate.hh"
 
 #include <memory>
-#include <optional>
 #include <vector>
 
-#include "OptimizerTypes.hh"
-#include "SequentialTimingEstimator.hh"
 #include "db_sta/dbNetwork.hh"
+#include "engine/OptimizerTypes.hh"
+#include "estimator/SequentialTimingEstimator.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Liberty.hh"
 #include "sta/Network.hh"
@@ -61,35 +60,6 @@ bool MoveCandidate::replacementKeepsLimits(sta::Instance* inst,
   return !flip_flop
          || SequentialTimingEstimator::replacementKeepsOutputLimits(
              resizer_, inst, replacement);
-}
-
-std::optional<Estimate> MoveCandidate::sequentialSwapEstimate(
-    const sta::LibertyCell* replacement) const
-{
-  const SequentialTimingEstimator* estimator
-      = target_.sequential_timing_estimator.get();
-  if (estimator == nullptr) {
-    return std::nullopt;
-  }
-
-  // The score is the rise of the cell's worst setup slack or, when larger, the
-  // target's own gain bounded by the summed slack below margin over its
-  // timing points; the target's own gain less the score is what the cell's
-  // other timing points cost it, or, when negative, what they add.
-  const SequentialTimingEstimator::Result swap
-      = estimator->estimate(replacement);
-  Estimate estimate{
-      .legal = swap.legal,
-      .score = swap.gain,
-      .raw_gain = swap.target_gain,
-      .reason = swap.reason,
-      .sequential_penalty = swap.target_gain - swap.gain,
-  };
-  if (swap.legal && estimate.score <= 0.0f) {
-    estimate.legal = false;
-    estimate.reason = "sequential_non_improving";
-  }
-  return estimate;
 }
 
 MoveResult MoveCandidate::rejectedMove() const
@@ -182,23 +152,6 @@ MoveImpact MoveCandidate::cellSwapImpact(sta::Instance* inst) const
   }
 
   return impact;
-}
-
-void MoveCandidate::chargeCellSwapSideCosts(const DelayEstimate& delay_est,
-                                            Estimate& estimate) const
-{
-  float adjusted_gain = delay_est.arrival_impr;
-  // Sibling paths on the fanin net pay for the larger input capacitance.
-  if (delay_est.side_paths_evaluated > 0) {
-    estimate.side_loss = delay_est.side_loss;
-    adjusted_gain -= delay_est.side_loss;
-    estimate.score = adjusted_gain;
-    if (adjusted_gain <= 0.0f) {
-      estimate.legal = false;
-      estimate.reason = "side_loss_non_improving";
-      estimate.tail_admissible = delay_est.arrival_impr > 0.0f;
-    }
-  }
 }
 
 }  // namespace rsz

@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026-2026, The OpenROAD Authors
 
-#include "SizeDownFanoutCandidate.hh"
+#include "move/SizeDownFanoutCandidate.hh"
 
-#include "MoveCandidate.hh"
-#include "OptimizerTypes.hh"
+#include <memory>
+#include <utility>
+
+#include "engine/OptimizerTypes.hh"
+#include "move/MoveCandidate.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
+#include "sta/Liberty.hh"
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
 #include "utl/Logger.h"
@@ -15,57 +19,49 @@ namespace rsz {
 
 using utl::RSZ;
 
-SizeDownFanoutCandidate::SizeDownFanoutCandidate(Resizer& resizer,
-                                                 const Target& target,
-                                                 sta::Pin* drvr_pin,
-                                                 sta::Instance* inst,
-                                                 sta::Pin* load_pin,
-                                                 sta::LibertyCell* current_cell,
-                                                 sta::LibertyCell* replacement,
-                                                 sta::Slack slack)
-    : MoveCandidate(resizer, target),
-      drvr_pin_(drvr_pin),
-      inst_(inst),
-      load_pin_(load_pin),
-      current_cell_(current_cell),
-      replacement_(replacement),
-      slack_(slack)
+SizeDownFanoutCandidate::SizeDownFanoutCandidate(
+    Resizer& resizer,
+    const Target& target,
+    std::shared_ptr<const SizeDownFanoutLoad> load)
+    : MoveCandidate(resizer, target), load_(std::move(load))
 {
 }
 
 MoveResult SizeDownFanoutCandidate::apply()
 {
-  if (!resizer_.replaceCell(inst_, replacement_)) {
-    debugPrint(resizer_.logger(),
-               RSZ,
-               "size_down_fanout_move",
-               3,
-               "REJECT SizeDownFanoutMove {} -> {}: ({} -> {}) slack={}",
-               resizer_.network()->pathName(drvr_pin_),
-               resizer_.network()->pathName(load_pin_),
-               current_cell_->name(),
-               replacement_->name(),
-               delayAsString(slack_, 3, resizer_.staState()));
-    return rejectedMove();
-  }
-
+  const bool accepted
+      = resizer_.replaceCell(load_->load_inst, load_->step_down.cell);
   debugPrint(resizer_.logger(),
              RSZ,
              "size_down_fanout_move",
              3,
-             "ACCEPT SizeDownFanoutMove {} -> {}: ({} -> {}) slack={}",
-             resizer_.network()->pathName(drvr_pin_),
-             resizer_.network()->pathName(load_pin_),
-             current_cell_->name(),
-             replacement_->name(),
-             delayAsString(slack_, 3, resizer_.staState()));
+             "{} SizeDownFanoutMove {} -> {}: ({} -> {}) slack={}",
+             accepted ? "ACCEPT" : "REJECT",
+             resizer_.network()->pathName(target().driver_pin),
+             resizer_.network()->pathName(load_->load_pin),
+             load_->current_cell->name(),
+             load_->step_down.cell->name(),
+             delayAsString(load_->load_slack, 3, resizer_.staState()));
+  if (!accepted) {
+    return rejectedMove();
+  }
 
   return {
       .accepted = true,
       .type = MoveType::kSizeDownFanout,
       .move_count = 1,
-      .touched_instances = {inst_},
+      .touched_instances = {load_->load_inst},
   };
+}
+
+MoveImpact SizeDownFanoutCandidate::impact() const
+{
+  // The load instance changes its cell, and the target driver sees the smaller
+  // pin.
+  MoveImpact impact = cellSwapImpact(load_->load_inst);
+  appendUnique(impact.timing_effect_instances,
+               resizer_.network()->instance(target().driver_pin));
+  return impact;
 }
 
 }  // namespace rsz

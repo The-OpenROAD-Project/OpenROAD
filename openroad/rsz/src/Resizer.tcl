@@ -1269,7 +1269,7 @@ proc report_delay_estimator_accuracy { args } {
   set lib_cell [lindex $lib_cells 0]
 
   # Estimator name validation is delegated to C++ so that the canonical list
-  # lives in DelayEstimatorReporter::knownEstimatorNames only.
+  # lives in TimingEstimatorReporter::knownEstimatorNames only.
   set estimator $keys(-estimator)
   if { ![rsz::is_valid_accuracy_estimator_cmd $estimator] } {
     utl::error RSZ 3205 \

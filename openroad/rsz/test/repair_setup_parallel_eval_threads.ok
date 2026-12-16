@@ -3,7 +3,7 @@
 [INFO ODB-0130]     Created 167 pins.
 [INFO ODB-0131]     Created 281 components and 1577 component-terminals.
 [INFO ODB-0133]     Created 400 nets and 850 connections.
-[WARNING RSZ-2024] Experimental repair setup policy 'SetupParallelEvalPolicy' selected. Do not use this for production.
+[WARNING RSZ-2024] Experimental repair setup policy 'SetupPolicy' selected. Do not use this for production.
    Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------

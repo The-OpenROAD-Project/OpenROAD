@@ -14,9 +14,9 @@
 #include <string>
 #include <vector>
 
-#include "PowerModel.hh"
-#include "SequentialTimingEstimator.hh"
 #include "TestResizerMtFixture.hh"
+#include "estimator/PowerEstimator.hh"
+#include "estimator/SequentialTimingEstimator.hh"
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "rsz/Resizer.hh"
@@ -279,13 +279,13 @@ TEST_F(TestRepairPower, SwapsEveryCellWithRoom)
   expectKept(start, contract(), 0.0f, 0.0f);
 }
 
-// The gain PowerModel predicts for a swap is the drop in the instance's STA
+// The gain PowerEstimator predicts for a swap is the drop in the instance's STA
 // internal and leakage power.  The test libraries differ in supply voltage,
 // which STA also applies to the driven net's switching power; the model
 // takes the VTs of one cell to share a supply.
 TEST_F(TestRepairPower, PowerModelGainIsTheInstancePowerDrop)
 {
-  PowerModel model(resizer_);
+  PowerEstimator model(resizer_);
   model.init();
   sta::Instance* r0 = db_network_->findInstance("r0");
   model.prepare(r0);
@@ -656,11 +656,11 @@ TEST_F(TestRepairPower, RespectsPositiveSetupMargin)
   EXPECT_GT(lvtCount(), 0);
 }
 
-// PowerModel must return a finite gain even when an input pin has no valid
+// PowerEstimator must return a finite gain even when an input pin has no valid
 // propagated slew (e.g., unconstrained or ideal-clock pin).
 TEST_F(TestRepairPower, PowerModelReturnsFiniteGain)
 {
-  PowerModel model(resizer_);
+  PowerEstimator model(resizer_);
   model.init();
   sta::Instance* inst = db_network_->findInstance("f0");
   ASSERT_NE(inst, nullptr);
