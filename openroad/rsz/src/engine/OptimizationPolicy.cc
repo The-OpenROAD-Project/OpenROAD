@@ -19,8 +19,8 @@
 #include "engine/OptimizerTypes.hh"
 #include "engine/TargetCollector.hh"
 #include "engine/profile/RepairSetupProfiler.hh"
-#include "model/DelayModel.hh"
-#include "model/SequentialModel.hh"
+#include "estimator/DelayEstimator.hh"
+#include "estimator/SequentialTimingEstimator.hh"
 #include "move/MoveGenerator.hh"
 #include "odb/db.h"
 #include "rsz/Resizer.hh"
@@ -221,13 +221,13 @@ std::optional<EstimatorContext> OptimizationPolicy::buildPolicyContext(
     const OptimizationPolicyConfig& policy_config,
     const std::unordered_set<const sta::Pin*>* critical_load_pins,
     const bool include_latch_fanin,
-    DelayModelCache* cache,
+    DelayEstimatorCache* cache,
     FailReason* fail_reason)
 {
   const FaninSideLoadOptions fanin_side_loads{
       .critical_load_pins = critical_load_pins,
       .off_path_weight = policy_config.fanin_side_offpath_weight};
-  std::optional<EstimatorContext> context = DelayModel::buildContext(
+  std::optional<EstimatorContext> context = DelayEstimator::buildContext(
       resizer,
       target,
       policy_config.delay_estimation_levels,
@@ -308,12 +308,12 @@ void OptimizationPolicy::prepareSequentialEstimator(Target& target) const
   SideSlackRules rules
       = capture_cell ? targetSideSlackRules() : *target.estimator_context;
   rules.slack_margin = config_.setup_slack_margin;
-  target.sequential_timing_estimator
-      = SequentialModel::prepare(resizer_,
-                                 target,
-                                 rules,
-                                 input_net_loads,
-                                 &target_collector_->clockSourceInstances());
+  target.sequential_timing_estimator = SequentialTimingEstimator::prepare(
+      resizer_,
+      target,
+      rules,
+      input_net_loads,
+      &target_collector_->clockSourceInstances());
   if (target.sequential_timing_estimator == nullptr) {
     return;
   }

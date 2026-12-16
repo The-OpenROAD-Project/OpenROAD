@@ -9,8 +9,8 @@
 
 #include "engine/OptimizationPolicyConfig.hh"
 #include "engine/OptimizerTypes.hh"
-#include "model/DelayModel.hh"
-#include "model/SequentialModel.hh"
+#include "estimator/DelayEstimator.hh"
+#include "estimator/SequentialTimingEstimator.hh"
 #include "move/CellSwap.hh"
 #include "move/RebufferCandidate.hh"
 #include "move/SizeDownFanoutCandidate.hh"
@@ -49,7 +49,8 @@ std::optional<Estimate> sequentialSwapEstimate(
     const Target& target,
     const sta::LibertyCell* replacement)
 {
-  const SequentialModel* estimator = target.sequential_timing_estimator.get();
+  const SequentialTimingEstimator* estimator
+      = target.sequential_timing_estimator.get();
   if (estimator == nullptr) {
     return std::nullopt;
   }
@@ -58,7 +59,8 @@ std::optional<Estimate> sequentialSwapEstimate(
   // target's own gain bounded by the summed slack below margin over its timing
   // points; the target's own gain less the score is what the cell's other
   // timing points cost it, or, when negative, what they add.
-  const SequentialModel::Result swap = estimator->estimate(replacement);
+  const SequentialTimingEstimator::Result swap
+      = estimator->estimate(replacement);
   Estimate estimate{
       .legal = swap.legal,
       .score = swap.gain,
@@ -108,7 +110,8 @@ Estimate SetupScorer::score(const CellSwapCandidate& candidate) const
   if (!context.has_value()) {
     return makeRejectedEstimate("missing_estimator_context");
   }
-  const DelayEstimate delay_est = DelayModel::estimate(*context, replacement);
+  const DelayEstimate delay_est
+      = DelayEstimator::estimate(*context, replacement);
   if (!delay_est.legal) {
     if (candidate.type() == MoveType::kSizeUp) {
       // The opposite-transition reject carries the target gain in its score.
@@ -154,8 +157,9 @@ Estimate SetupScorer::score(const RebufferCandidate& candidate) const
   }
   const EstimatorContext& estimator_context
       = *candidate.target().estimator_context;
-  const DelayEstimate delay_est = DelayModel::estimateBufferTreeWithSidePaths(
-      estimator_context, candidate.plan(), candidate.sideContexts());
+  const DelayEstimate delay_est
+      = DelayEstimator::estimateBufferTreeWithSidePaths(
+          estimator_context, candidate.plan(), candidate.sideContexts());
   const float raw_score = delay_est.arrival_impr - delay_est.side_loss;
   Estimate estimate{.reason = failReasonName(delay_est.reason)};
   estimate.score = raw_score;
@@ -197,7 +201,7 @@ Estimate SetupScorer::score(const SplitLoadCandidate& candidate) const
 
   // The path gain: the target driver sheds the moved loads.
   DelayEstimate delay_est
-      = DelayModel::estimateLoadChange(context, input.target_load_delta);
+      = DelayEstimator::estimateLoadChange(context, input.target_load_delta);
   if (!delay_est.legal) {
     return {
         .legal = false,
@@ -212,13 +216,13 @@ Estimate SetupScorer::score(const SplitLoadCandidate& candidate) const
   // The moved loads arrive through the faster driver and the new buffer.
   float driver_delay = 0.0f;
   float buffer_delay = 0.0f;
-  if (!DelayModel::findArcDelay(
+  if (!DelayEstimator::findArcDelay(
           stage.arc,
           stage.input_slew,
           std::max(stage.load_cap + input.target_load_delta, 0.0f),
           stage.arc.currentCell(),
           driver_delay)
-      || !DelayModel::findBufferDelay(
+      || !DelayEstimator::findBufferDelay(
           context,
           input.resized_cell,
           stage.current_slew,
@@ -232,7 +236,7 @@ Estimate SetupScorer::score(const SplitLoadCandidate& candidate) const
 
   const float moved_delta
       = driver_delay - stage.current_model_delay + buffer_delay;
-  DelayModel::chargeMovedLoads(
+  DelayEstimator::chargeMovedLoads(
       context, input.moved_loads, moved_delta, delay_est);
 
   const float gain = delay_est.arrival_impr - delay_est.side_loss;
@@ -320,7 +324,7 @@ Estimate SetupScorer::score(const SizeDownFanoutCandidate& candidate) const
       || !load.step_down.target_load_delta.has_value()) {
     return {.legal = false, .reason = "missing_estimator_context"};
   }
-  const DelayEstimate delay_est = DelayModel::estimateLoadChange(
+  const DelayEstimate delay_est = DelayEstimator::estimateLoadChange(
       *candidate.target().estimator_context, *load.step_down.target_load_delta);
   Estimate estimate{
       .legal = delay_est.legal,

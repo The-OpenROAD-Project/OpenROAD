@@ -24,15 +24,15 @@
 #include "engine/OptimizationPolicyConfig.hh"
 #include "engine/OptimizerTypes.hh"
 #include "engine/TargetCollector.hh"
+#include "estimator/DelayEstimator.hh"
+#include "estimator/PowerEstimator.hh"
 #include "fmt/format.h"
-#include "model/DelayModel.hh"
-#include "model/PowerModel.hh"
-#include "model/TimingContract.hh"
-#include "model/VtBudget.hh"
 #include "move/CellSwap.hh"
 #include "move/MoveCandidate.hh"
 #include "move/MoveGenerator.hh"
+#include "policy/batch/TimingContract.hh"
 #include "policy/power/PowerScorer.hh"
+#include "policy/power/VtBudget.hh"
 #include "policy/setup/SetupPolicy.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
@@ -75,11 +75,11 @@ bool isRejected(const RejectedSwaps& rejected,
 class PowerVtSwapStrategy : public CellSwapStrategy
 {
  public:
-  PowerVtSwapStrategy(PowerModel& power_model,
+  PowerVtSwapStrategy(PowerEstimator& power_estimator,
                       const RejectedSwaps& rejected,
                       const VtBudgetCounts& vt_budget,
                       SlewHeadroomMap& slew_headroom)
-      : power_model_(power_model),
+      : power_estimator_(power_estimator),
         rejected_(rejected),
         vt_budget_(vt_budget),
         slew_headroom_(slew_headroom)
@@ -110,7 +110,7 @@ class PowerVtSwapStrategy : public CellSwapStrategy
                         const sta::Pin* driver_pin,
                         float& margin) const;
 
-  PowerModel& power_model_;
+  PowerEstimator& power_estimator_;
   const RejectedSwaps& rejected_;
   const VtBudgetCounts& vt_budget_;
   SlewHeadroomMap& slew_headroom_;
@@ -143,7 +143,7 @@ void PowerVtSwapStrategy::prepareInputs(const CellSwapGenerator& generator,
   Resizer& resizer = generator.resizer();
   slew_headroom_[target.driver_pin] = slewHeadroom(resizer, target);
   if (!vt_budget_.lowering()) {
-    power_model_.prepare(target.inst(resizer));
+    power_estimator_.prepare(target.inst(resizer));
   }
 }
 
@@ -174,7 +174,7 @@ std::unique_ptr<MoveCandidate> PowerVtSwapStrategy::makeCandidate(
     const float cost_divisor) const
 {
   const bool lowering = vt_budget_.lowering();
-  if (!lowering && power_model_.gain(inst, replacement) <= 0.0f) {
+  if (!lowering && power_estimator_.gain(inst, replacement) <= 0.0f) {
     return nullptr;
   }
   return CellSwapStrategy::makeCandidate(
@@ -341,7 +341,7 @@ bool PowerPolicy::start()
   }
   vt_budget_.count(resizer_);
   if (!vt_budget_.lowering()) {
-    power_model_.init();
+    power_estimator_.init();
   }
   return true;
 }
@@ -420,7 +420,7 @@ void PowerPolicy::iterate()
 
 size_t PowerPolicy::collectBatchEndpoints(size_t& failing_endpoint_count)
 {
-  power_model_.clear();
+  power_estimator_.clear();
   slew_headroom_.clear();
   batch_metrics_.clear();
 
@@ -673,7 +673,7 @@ void PowerPolicy::buildMoveGenerators(const std::vector<MoveType>& move_types,
   for (const MoveType type : move_types) {
     if (type == MoveType::kVtSwap) {
       auto strategy = std::make_unique<PowerVtSwapStrategy>(
-          power_model_, rejected_, vt_budget_, slew_headroom_);
+          power_estimator_, rejected_, vt_budget_, slew_headroom_);
       move_generators_.push_back(
           std::make_unique<CellSwapGenerator>(context, std::move(strategy)));
     }
@@ -1180,7 +1180,7 @@ float PowerPolicy::candidatePowerGain(const MoveCandidate& candidate) const
     return 0.0f;
   }
   const auto& swap = static_cast<const CellSwapCandidate&>(candidate);
-  return power_model_.gain(swap.inst(), swap.candidateCell());
+  return power_estimator_.gain(swap.inst(), swap.candidateCell());
 }
 
 void PowerPolicy::noteBudgetReject(const MoveCandidate& candidate)

@@ -867,7 +867,7 @@ class Rebuffer : public sta::dbStaState
   // kCapGrowthLimit guard; a refresh times those resizes and clears it.
   NetCapGrowth net_cap_growth_;
 
-  friend class rsz::legacy::BufferCandidate;
+  friend class LegacyBufferCandidate;
   friend class RebufferTestPeer;
   friend class rsz::SetupLegacyBase;
   friend class Resizer;

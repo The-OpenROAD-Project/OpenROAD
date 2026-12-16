@@ -255,7 +255,7 @@ struct Target
 
   // Prepared data for MT generation and estimation.
   std::optional<EstimatorContext> estimator_context;
-  std::shared_ptr<const SequentialModel> sequential_timing_estimator;
+  std::shared_ptr<const SequentialTimingEstimator> sequential_timing_estimator;
 
   // Generation inputs (MoveGenerator::prepareInputs()).
   std::optional<std::vector<Resizer::InputCapBudget>> input_cap_budgets;
@@ -428,7 +428,7 @@ Current prepare masks:
 | Mask | Cached data | Main reason |
 |---|---|---|
 | `kNoPrepareCache` | none | Default for generators that do not read prepared target fields. |
-| `kEstimatorContextCache` | `Target::estimator_context` | Snapshot of the timing arcs, input slews, load caps and current delays of the path window. `DelayModel` requires it. |
+| `kEstimatorContextCache` | `Target::estimator_context` | Snapshot of the timing arcs, input slews, load caps and current delays of the path window. `DelayEstimator` requires it. |
 | `kSequentialEstimatorCache` | `Target::sequential_timing_estimator` | Flip-flop checks, outputs and input nets that a cell swap of the target may disturb (see `FlipFlopKind`). |
 
 The generation inputs are the live STA reads of one Mt generator, so that its `generate()` runs on a worker thread. The policy calls `MoveGenerator::prepareInputs()` on the main thread right before `generate()`, after its skip rules, so only the targets a generator runs on pay for them:
@@ -463,7 +463,7 @@ OptimizationPolicy::prepareTargets()
   or OptimizationPolicy::prepareTarget(const Target&)
   -> OptimizationPolicy::prepareTarget(target, mask)
      -> OptimizationPolicy::prepareEstimatorContext()
-        -> DelayModel::buildContext()
+        -> DelayEstimator::buildContext()
            -> GraphDelayCalc::loadCap(driver_pin, scene, min_max)   // STA API
               -> for RiseFall::range():
                  -> GraphDelayCalc::loadCap(driver_pin, rf, scene, min_max)
@@ -496,7 +496,7 @@ Future direction:
 
 ## Delay Estimator And Reporter
 
-`DelayModel` is a stateless helper split into main-thread context construction and worker-safe candidate scoring.
+`DelayEstimator` is a stateless helper split into main-thread context construction and worker-safe candidate scoring.
 
 | API | Threading | Purpose |
 |---|---|---|
@@ -525,11 +525,11 @@ Current estimator approximations:
 | Arc matching | Exact match is preferred; the target candidate can use relaxed port/RF matching when needed. |
 | STA slew bias | Samples three load points on the main thread and interpolates in workers. |
 
-`SequentialModel` scores every flip-flop replacement: the input driver load and slew changes, the Liberty check-table deltas, and each candidate's clock-to-output arc replayed at its own launch clock. Wire RC, reconvergence and clock paths keep their prepared values, and latches are excluded. A cell with an `ff` or `ff_bank` group or a `statetable` counts as a flip-flop by its timing arcs, so a statetable register does too and a clocked macro does not. A bank is a flip-flop with several OpenSTA `Sequential`s, one per `ff` group or `ff_bank` bit; a statetable register has none, so it is never a bank.
+`SequentialTimingEstimator` scores every flip-flop replacement: the input driver load and slew changes, the Liberty check-table deltas, and each candidate's clock-to-output arc replayed at its own launch clock. Wire RC, reconvergence and clock paths keep their prepared values, and latches are excluded. A cell with an `ff` or `ff_bank` group or a `statetable` counts as a flip-flop by its timing arcs, so a statetable register does too and a clocked macro does not. A bank is a flip-flop with several OpenSTA `Sequential`s, one per `ff` group or `ff_bank` bit; a statetable register has none, so it is never a bank.
 
 Every kind (`FlipFlopKind`: the launch flip-flop of a path-driver target, the capture flip-flop of a capture-cell target, or a bank nominated by either) is judged the same way over the cell's timing points, which are the setup checks of its data inputs, including a `set_max_delay` end on them (also with `-ignore_clock_latency`), and every setup path its outputs launch, each at its own edge, corner and launch clock (`estimate()`). A swap may not lower the worst setup slack of those points. Before the candidate's cost scaling, it scores the rise of that worst slack or, when larger, the gain at its target bounded by the change of their summed negative slack below the setup margin, so a swap that improves its own path while the worst point stays put counts as much as that path gains, as a path move does, unless the other failing points lose more. The target needs a point of its own, its endpoint's check or a path its output launches. No other load of the cell's input nets may fall below the side slack floor, and those loads are side pins that the batch re-checks. No connected output may come to break its max capacitance or max slew, which a larger bank with a weaker output could; the batch checks both again when it applies the swap, after it estimates the wire parasitics an earlier swap dropped from the cell's input and output nets. A register that drives a clock in any mode, or lies on a generated clock's source path from its master clock through its `-source` pin to its definition pins, is never swapped (`ClockSourceInstances`, found once per batch); a leg where case analysis or a disabled pin blocks the path, or where the master clock stops, is not on it. Hold is left to hold repair.
 
-`DelayModelReporter` is a diagnostic layer, not part of the MT contract. It compares an estimator prediction against a measured STA result:
+`DelayEstimatorReporter` is a diagnostic layer, not part of the MT contract. It compares an estimator prediction against a measured STA result:
 
 ```tcl
 report_delay_estimator_accuracy \
@@ -565,7 +565,7 @@ protected:
   virtual TargetViewMask requiredViews() const { return kPathDriverView; }
 ```
 
-Most generators use the default `kPathDriverView`. `legacy::VtSwapGenerator` overrides `requiredViews()` to accept both `kPathDriverView` and `kInstanceView`, and `SetupVtSwapStrategy` (injected into `CellSwapGenerator`) accepts `kPathDriverView` and `kCaptureCellView`.
+Most generators use the default `kPathDriverView`. `LegacyVtSwapGenerator` overrides `requiredViews()` to accept both `kPathDriverView` and `kInstanceView`, and `SetupVtSwapStrategy` (injected into `CellSwapGenerator`) accepts `kPathDriverView` and `kCaptureCellView`.
 
 Minimal flow:
 
@@ -595,7 +595,7 @@ Candidate lifecycle:
 
 ```text
 generate()
-  -> candidate.accept(policy.moveScorer()) // Worker-safe double-dispatch scoring in policy/ using model/
+  -> candidate.accept(policy.moveScorer()) // Worker-safe double-dispatch scoring in policy/ using estimator/
   -> candidate.apply()                     // OpenDB/STA mutation under MoveCommitter ECO journal
 ```
 
@@ -605,17 +605,17 @@ Current generator/candidate families:
 
 | Move type | Serial generator | Mt generator | Mt generation inputs |
 |---|---|---|---|
-| Buffer | `legacy::BufferGenerator` | `RebufferGenerator` | Buffered-net tree and load timing |
-| Clone | `legacy::CloneGenerator` | - | - |
-| SizeUp | `legacy::SizeUpGenerator` | `CellSwapGenerator` (`SetupSizeUpStrategy`) | Fanin max-cap headroom |
-| SizeUpMatch | `legacy::SizeUpMatchGenerator` | - | - |
-| SizeDownFanout | `legacy::SizeDownFanoutGenerator` | `SizeDownFanoutGenerator` | One drive step down per fanout load |
-| SwapPins | `legacy::SwapPinsGenerator` | `SwapPinsGenerator` | Equivalent input pins and their measured arc delays |
-| VtSwap | `legacy::VtSwapGenerator` | `CellSwapGenerator` (`SetupVtSwapStrategy` / `PowerVtSwapStrategy`) | Fanin max-cap headroom (plus slew headroom for power) |
-| Unbuffer | `legacy::UnbufferGenerator` | `UnbufferGenerator` | Eligible buffer and its estimated saving |
-| SplitLoad | `legacy::SplitLoadGenerator` | `SplitLoadGenerator` | Less critical half of the loads and the buffer |
-| Reroute | `legacy::RerouteGenerator` | - | - |
-| BufferToInverters | `legacy::BufferToInvertersGenerator` | - | - |
+| Buffer | `LegacyBufferGenerator` | `RebufferGenerator` | Buffered-net tree and load timing |
+| Clone | `LegacyCloneGenerator` | - | - |
+| SizeUp | `LegacySizeUpGenerator` | `CellSwapGenerator` (`SetupSizeUpStrategy`) | Fanin max-cap headroom |
+| SizeUpMatch | `LegacySizeUpMatchGenerator` | - | - |
+| SizeDownFanout | `LegacySizeDownFanoutGenerator` | `SizeDownFanoutGenerator` | One drive step down per fanout load |
+| SwapPins | `LegacySwapPinsGenerator` | `SwapPinsGenerator` | Equivalent input pins and their measured arc delays |
+| VtSwap | `LegacyVtSwapGenerator` | `CellSwapGenerator` (`SetupVtSwapStrategy` / `PowerVtSwapStrategy`) | Fanin max-cap headroom (plus slew headroom for power) |
+| Unbuffer | `LegacyUnbufferGenerator` | `UnbufferGenerator` | Eligible buffer and its estimated saving |
+| SplitLoad | `LegacySplitLoadGenerator` | `SplitLoadGenerator` | Less critical half of the loads and the buffer |
+| Reroute | `LegacyRerouteGenerator` | - | - |
+| BufferToInverters | `LegacyBufferToInvertersGenerator` | - | - |
 
 Each generator `XGenerator` has a matching candidate `XCandidate`. The Mt generators read only prepared data in `generate()`, and their candidates score themselves from the prepared `EstimatorContext`, so both run on worker threads.
 
@@ -693,7 +693,7 @@ flowchart TD
     N --> O
 ```
 
-The policy owns the journal, the STA queries, the generators and the batch outcome flow in `iterate()`. Its run state lives in small classes in `engine/BatchState.hh`:
+The policy owns the journal, the STA queries, the generators and the batch outcome flow in `iterate()`. Its run state lives in small classes in `policy/batch/BatchState.hh`:
 
 | Class | Holds |
 |---|---|
@@ -817,7 +817,7 @@ Workers never write files or touch the profiler. They count into task-local reco
 
 | Group | Read by |
 |---|---|
-| `delay_estimation_levels`, `sta_slew_bias`, the side models (`fanin_side_loss*`, `side_floor_margin`, `dual_rf_eval`) | `DelayModel` and the Mt candidates |
+| `delay_estimation_levels`, `sta_slew_bias`, the side models (`fanin_side_loss*`, `side_floor_margin`, `dual_rf_eval`) | `DelayEstimator` and the Mt candidates |
 | `dual_rf_drive_guard`, `size_up_mt_*` | `VtSwap` and `SizeUp` |
 | `rebuffer_mt_*`, `allow_rebuffer_mt_single_buffer` | `Rebuffer` |
 | `parallel_eval` (`ParallelEvalPolicyConfig`) | `SetupPolicy` only |
@@ -830,16 +830,15 @@ The default member initializers are the base values. `OptimizationPolicyConfig::
 | Area | Files (`openroad/rsz/src/`) |
 |---|---|
 | Engine & driver | `engine/Optimizer.*`, `engine/OptimizationContext.hh`, `engine/OptimizerTypes.*`, `engine/OptimizationPolicy.*`, `engine/OptimizationPolicyConfig.*`, `engine/ProgressReporter.*` |
-| Batch engine | `engine/BatchEngine.*`, `engine/BatchState.*`, `engine/BatchSelector.*`, `engine/BottleneckAnalysis.*` |
 | Commit, tracking, targets | `engine/MoveCommitter.*`, `engine/MoveTracker.*`, `engine/TargetCollector.*`, `engine/PathGroupFilter.*` |
-| Global sizing | `policy/global/GlobalSizingPolicy.*`, `engine/global/LRSubproblem.*` |
-| Policies & scorers | `policy/setup/Setup{Policy,Scorer}.*`, `policy/power/Power{Policy,Scorer}.*` |
-| Legacy policies | `policy/legacy/SetupLegacyBase.*`, `policy/legacy/SetupLegacyPolicy.*`, `policy/legacy/SetupWnsPolicy.*`, `policy/legacy/SetupTnsPolicy.*`, `policy/legacy/SetupDirectionalPolicy.*`, `policy/legacy/SetupLastGaspPolicy.*`, `policy/legacy/SetupCritVtSwapPolicy.*`, `policy/legacy/SetupReroutePolicy.*`, `policy/legacy/RepairDesign.*`, `policy/legacy/RepairHold.*`, `policy/legacy/RecoverPower.*` |
-| Models & guards | `model/DelayModel.*`, `model/DelayModelBufferTree.cc`, `model/DelayModelInternal.hh`, `model/SequentialModel.*`, `model/PowerModel.*`, `model/VtBudget.*`, `model/TimingContract.*` |
-| Parallel-eval moves | `move/MoveGenerator.*`, `move/MoveCandidate.*`, `move/MoveScorer.hh`, `move/CellSwap.*`, `move/Rebuffer{Candidate,Generator,PlannerPool}.*`, `move/SplitLoad*`, `move/SwapPins*`, `move/Unbuffer*`, `move/SizeDownFanout*` |
-| Legacy moves (`rsz::legacy`) | `move/legacy/*` |
+| Estimators | `estimator/DelayEstimator.*`, `estimator/DelayEstimatorBufferTree.cc`, `estimator/DelayEstimatorInternal.hh`, `estimator/SequentialTimingEstimator.*`, `estimator/PowerEstimator.*` |
+| Moves & scorer interface | `move/MoveGenerator.*`, `move/MoveCandidate.*`, `move/MoveScorer.hh`, `move/CellSwap.*`, `move/Rebuffer{Candidate,Generator,PlannerPool}.*`, `move/SplitLoad*`, `move/SwapPins*`, `move/Unbuffer*`, `move/SizeDownFanout*` |
+| Batch policy foundation | `policy/batch/BatchPolicy.*`, `policy/batch/BatchState.*`, `policy/batch/BatchSelector.*`, `policy/batch/BottleneckAnalysis.*`, `policy/batch/TimingContract.*` |
+| Setup & Power policies | `policy/setup/Setup{Policy,Scorer}.*`, `policy/power/Power{Policy,Scorer}.*`, `policy/power/VtBudget.*` |
+| Global sizing policy | `policy/global/GlobalSizingPolicy.*`, `policy/global/LRSubproblem.*` |
+| Legacy quarantine | `legacy/move/Legacy*`, `legacy/policy/Setup*`, `legacy/policy/RepairDesign.*`, `legacy/policy/RepairHold.*`, `legacy/policy/RecoverPower.*` |
 | Buffer-tree core | `Rebuffer.*`, `BufferedNet.*` |
-| Profiler & estimator reports | `engine/profile/DelayModelReporter.*`, `engine/profile/RepairSetupProfiler.*`, `engine/profile/RepairSetupMoveSampler.*`, `engine/profile/RepairSetupMoveSnapshot.*`, `engine/profile/RepairSetupAnalysisReport.*`, `engine/profile/RepairSetupAnalysisTarget.*` |
+| Profiler & estimator reports | `engine/profile/DelayEstimatorReporter.*`, `engine/profile/RepairSetupProfiler.*`, `engine/profile/RepairSetupMoveSampler.*`, `engine/profile/RepairSetupMoveSnapshot.*`, `engine/profile/RepairSetupAnalysisReport.*`, `engine/profile/RepairSetupAnalysisTarget.*` |
 | Thread pool | `openroad/utl/include/utl/ThreadPool.h`, `openroad/utl/src/ThreadPool.cpp` |
 
 ## Future Work

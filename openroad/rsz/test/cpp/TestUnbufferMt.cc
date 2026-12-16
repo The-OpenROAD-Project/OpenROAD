@@ -142,7 +142,7 @@ TEST_F(TestUnbufferMt, RebufferMtCandidateReportsInsertedBuffersAsTouched)
   target.fanout = 3;
   FailReason fail_reason = FailReason::kNone;
   target.estimator_context
-      = DelayModel::buildContext(resizer_, target, 0, &fail_reason);
+      = DelayEstimator::buildContext(resizer_, target, 0, &fail_reason);
   ASSERT_TRUE(target.estimator_context.has_value())
       << failReasonName(fail_reason);
   ASSERT_TRUE(generator.isApplicable(target));

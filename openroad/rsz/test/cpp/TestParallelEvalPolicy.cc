@@ -286,7 +286,7 @@ TEST_F(TestResizerMtBank, WnsTailExemptsOnlyBankSwapBatchesFromTnsLimit)
   Target bank;
   bank.driver_pin = db_network_->findPin("bank/Q0");
   bank.sequential_timing_estimator
-      = SequentialModel::prepare(resizer_, bank, SideSlackRules{});
+      = SequentialTimingEstimator::prepare(resizer_, bank, SideSlackRules{});
   ASSERT_NE(bank.sequential_timing_estimator, nullptr);
   CellSwapCandidate bank_swap(resizer_,
                               bank,
@@ -710,7 +710,7 @@ TEST_F(TestResizerMtSequential,
         policy, target, kEstimatorContextCache | kSequentialEstimatorCache);
     ASSERT_TRUE(target.estimator_context.has_value());
     ASSERT_NE(target.sequential_timing_estimator, nullptr);
-    const std::shared_ptr<const SequentialModel> prepared
+    const std::shared_ptr<const SequentialTimingEstimator> prepared
         = target.sequential_timing_estimator;
     ResizerTestPeer::prepareTarget(
         policy, target, kEstimatorContextCache | kSequentialEstimatorCache);
@@ -720,7 +720,7 @@ TEST_F(TestResizerMtSequential,
       target.sequential_timing_estimator = nullptr;
     }
     const std::optional<EstimatorContext> baseline
-        = DelayModel::buildContext(resizer_, target, 0);
+        = DelayEstimator::buildContext(resizer_, target, 0);
     ASSERT_TRUE(baseline.has_value());
     expectSameDelayContext(*target.estimator_context, *baseline);
 
@@ -728,7 +728,7 @@ TEST_F(TestResizerMtSequential,
       SCOPED_TRACE(size_up ? "size_up" : "vt_swap");
       sta::LibertyCell* replacement = size_up ? larger : low_vt;
       const DelayEstimate raw
-          = DelayModel::estimate(*target.estimator_context, replacement);
+          = DelayEstimator::estimate(*target.estimator_context, replacement);
       ASSERT_TRUE(raw.legal) << failReasonName(raw.reason);
       CellSwapCandidate size(resizer_,
                              target,
@@ -757,7 +757,8 @@ TEST_F(TestResizerMtSequential,
       // The policy scores a flip-flop swap by the sequential estimate alone:
       // the change of the cell's worst setup slack.  The target's own gain
       // less that score is what the D check costs it.
-      const SequentialModel::Result swap = prepared->estimate(replacement);
+      const SequentialTimingEstimator::Result swap
+          = prepared->estimate(replacement);
       ASSERT_TRUE(swap.legal) << swap.reason;
       ASSERT_TRUE(estimate.sequential_penalty.has_value());
       EXPECT_FLOAT_EQ(estimate.score, swap.gain);
@@ -1175,7 +1176,7 @@ TEST_F(TestResizerMt, RebufferMtDropsTreeWithDontTouchLoadBehindBuffer)
   generator.startPhase(0);
   Target target = makeTarget("out0", "target", "Z");
   target.fanout = 3;
-  target.estimator_context = DelayModel::buildContext(resizer_, target, 0);
+  target.estimator_context = DelayEstimator::buildContext(resizer_, target, 0);
   ASSERT_TRUE(generator.isApplicable(target));
   generator.prepareInputs(target);
 

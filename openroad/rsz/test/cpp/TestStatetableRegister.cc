@@ -2,7 +2,7 @@
 // Copyright (c) 2026-2026, The OpenROAD Authors
 
 // Statetable-modelled registers (e.g. MBFF libraries without ff/ff_bank
-// groups) and the SequentialModel.
+// groups) and the SequentialTimingEstimator.
 
 #include "TestResizerMtFixture.hh"
 // The fixture header must come first; see its comment.
@@ -46,7 +46,7 @@ class TestResizerMtStatetable : public TestResizerMtSequential
   // non-register (latch/clock-gate) output.
   static bool isRegisterCell(const sta::LibertyCell* cell)
   {
-    return SequentialModel::isFlipFlop(cell);
+    return SequentialTimingEstimator::isFlipFlop(cell);
   }
 };
 
@@ -136,16 +136,17 @@ TEST_F(TestResizerMtStatetable, StatetableFlipFlopGetsSequentialEstimator)
 
   // A statetable flip-flop gets an estimator, so a Q-path swap is scored
   // with its D-side setup effects.
-  const std::shared_ptr<const SequentialModel> estimator
-      = SequentialModel::prepare(resizer_, target, SideSlackRules{});
+  const std::shared_ptr<const SequentialTimingEstimator> estimator
+      = SequentialTimingEstimator::prepare(resizer_, target, SideSlackRules{});
   ASSERT_NE(estimator, nullptr);
-  const SequentialModel::Result identity = estimator->estimate(current);
+  const SequentialTimingEstimator::Result identity
+      = estimator->estimate(current);
   ASSERT_TRUE(identity.legal) << identity.reason;
   EXPECT_FLOAT_EQ(identity.gain, 0.0f);
 
   // Same timing as DFF_X1 -> DFF_X2 in FlipFlopSwapScoresItsWorstSetupSlack:
   // the larger setup time costs the D check, the cell's worst point.
-  const SequentialModel::Result swap = estimator->estimate(candidate);
+  const SequentialTimingEstimator::Result swap = estimator->estimate(candidate);
   ASSERT_TRUE(swap.legal) << swap.reason;
   EXPECT_LT(swap.gain, 0.0f);
 }
@@ -198,10 +199,11 @@ TEST_F(TestResizerMtStatetable, ShorthandFlipFlopGetsSequentialEstimator)
   ASSERT_FALSE(HasFatalFailure());
   const Target target = makeTarget("out0", "dq_seq", "Q");
 
-  const std::shared_ptr<const SequentialModel> estimator
-      = SequentialModel::prepare(resizer_, target, SideSlackRules{});
+  const std::shared_ptr<const SequentialTimingEstimator> estimator
+      = SequentialTimingEstimator::prepare(resizer_, target, SideSlackRules{});
   ASSERT_NE(estimator, nullptr);
-  const SequentialModel::Result identity = estimator->estimate(current);
+  const SequentialTimingEstimator::Result identity
+      = estimator->estimate(current);
   ASSERT_TRUE(identity.legal) << identity.reason;
   EXPECT_FLOAT_EQ(identity.gain, 0.0f);
 }
@@ -211,8 +213,9 @@ TEST_F(TestResizerMtStatetable, StatetableLatchGetsNoSequentialEstimator)
   prepareSequential("STDLH_X1", "G");
   ASSERT_FALSE(HasFatalFailure());
   const Target latch = makeTarget("out0", "dq_seq", "Q");
-  EXPECT_EQ(SequentialModel::prepare(resizer_, latch, SideSlackRules{}),
-            nullptr);
+  EXPECT_EQ(
+      SequentialTimingEstimator::prepare(resizer_, latch, SideSlackRules{}),
+      nullptr);
 }
 
 TEST_F(TestResizerMtSequential, FaninSideLossSkipsOwnInputsScoredSequentially)
@@ -231,7 +234,7 @@ TEST_F(TestResizerMtSequential, FaninSideLossSkipsOwnInputsScoredSequentially)
 
   const FaninSideLoadOptions all_critical{};
   FailReason fail_reason = FailReason::kNone;
-  std::optional<EstimatorContext> context = DelayModel::buildContext(
+  std::optional<EstimatorContext> context = DelayEstimator::buildContext(
       resizer_, target, 0, &fail_reason, false, false, nullptr, &all_critical);
   ASSERT_TRUE(context.has_value()) << failReasonName(fail_reason);
   EXPECT_FALSE(context->skip_target_side_loads);
@@ -254,16 +257,17 @@ TEST_F(TestResizerMtSequential, FaninSideLossSkipsOwnInputsScoredSequentially)
   ASSERT_TRUE(found_own_d);
 
   // Without a sequential estimator the delay estimator still charges it.
-  const DelayEstimate charged = DelayModel::estimate(*context, larger_d);
+  const DelayEstimate charged = DelayEstimator::estimate(*context, larger_d);
   EXPECT_GT(charged.side_paths_evaluated, 0);
   EXPECT_GT(charged.side_loss, 0.0f);
 
   // The sequential estimator scores dq_seq/D (data delay from the larger cap
   // and the setup margin), so the fanin side loss must not charge it again.
-  ASSERT_NE(SequentialModel::prepare(resizer_, target, SideSlackRules{}),
-            nullptr);
+  ASSERT_NE(
+      SequentialTimingEstimator::prepare(resizer_, target, SideSlackRules{}),
+      nullptr);
   context->skip_target_side_loads = true;
-  const DelayEstimate skipped = DelayModel::estimate(*context, larger_d);
+  const DelayEstimate skipped = DelayEstimator::estimate(*context, larger_d);
   EXPECT_EQ(skipped.side_paths_evaluated, 0);
   EXPECT_FLOAT_EQ(skipped.side_loss, 0.0f);
   EXPECT_FLOAT_EQ(skipped.arrival_impr, charged.arrival_impr);
@@ -314,12 +318,12 @@ TEST_F(TestResizerMtSequential, PortDrivenDataInputWithoutDrivingCellIsModeled)
   ASSERT_LT(d_slack, 0.0f);
 
   const Target target = makeTarget("out0", "dq_seq", "Q");
-  const std::shared_ptr<const SequentialModel> estimator
-      = SequentialModel::prepare(resizer_, target, SideSlackRules{});
+  const std::shared_ptr<const SequentialTimingEstimator> estimator
+      = SequentialTimingEstimator::prepare(resizer_, target, SideSlackRules{});
   // Definitive: missing set_driving_cell does not make prepareSetupHoldCheck
   // fail -- the register is prepared and scores its own cell.
   ASSERT_NE(estimator, nullptr);
-  const SequentialModel::Result own
+  const SequentialTimingEstimator::Result own
       = estimator->estimate(db_network_->findLibertyCell("DFF_X2"));
   EXPECT_TRUE(own.legal) << own.reason;
 }
@@ -384,10 +388,12 @@ TEST_F(TestResizerMtSequential, PortDrivenDataInputMovesByDriveResistance)
                              resistance,
                              sdc);
     sta_->updateTiming(true);
-    const std::shared_ptr<const SequentialModel> estimator
-        = SequentialModel::prepare(resizer_, target, SideSlackRules{});
+    const std::shared_ptr<const SequentialTimingEstimator> estimator
+        = SequentialTimingEstimator::prepare(
+            resizer_, target, SideSlackRules{});
     ASSERT_NE(estimator, nullptr);
-    const SequentialModel::Result result = estimator->estimate(larger_d);
+    const SequentialTimingEstimator::Result result
+        = estimator->estimate(larger_d);
     // An unmodeled driver would leave the candidate unscorable instead.
     EXPECT_EQ(result.reason, "sequential_estimate_legal");
     EXPECT_GE(-result.gain, 0.999f * resistance * min_delta_cap - 1e-18f);

@@ -202,7 +202,7 @@ TEST_F(TestResizerMt, BuildEstimatorContextAndEstimateLvtCandidate)
   const Target target = makeTarget("out0", "target", "Z");
 
   FailReason fail_reason = FailReason::kNone;
-  auto context = DelayModel::buildContext(resizer, target, 0, &fail_reason);
+  auto context = DelayEstimator::buildContext(resizer, target, 0, &fail_reason);
   ASSERT_TRUE(context.has_value()) << failReasonName(fail_reason);
   if (!context.has_value()) {
     return;
@@ -225,7 +225,7 @@ TEST_F(TestResizerMt, BuildEstimatorContextAndEstimateLvtCandidate)
   ASSERT_NE(candidate_cell, nullptr);
 
   const DelayEstimate estimate
-      = DelayModel::estimate(estimator_context, candidate_cell);
+      = DelayEstimator::estimate(estimator_context, candidate_cell);
   EXPECT_TRUE(estimate.legal);
   EXPECT_GT(estimate.arrival_impr, 0.0f);
   EXPECT_EQ(estimate.reason, FailReason::kEstimateLegal);
@@ -239,7 +239,7 @@ TEST_F(TestResizerMt, BuildEstimatorContextWithOneLevelPathWindow)
 
   FailReason fail_reason = FailReason::kNone;
   const std::optional<EstimatorContext> context
-      = DelayModel::buildContext(resizer, target, 1, &fail_reason);
+      = DelayEstimator::buildContext(resizer, target, 1, &fail_reason);
   ASSERT_TRUE(context.has_value()) << failReasonName(fail_reason);
   if (!context.has_value()) {
     return;
@@ -262,7 +262,7 @@ TEST_F(TestResizerMt, BuildEstimatorContextWithOneLevelPathWindow)
   ASSERT_NE(candidate_cell, nullptr);
 
   const DelayEstimate estimate
-      = DelayModel::estimate(estimator_context, candidate_cell);
+      = DelayEstimator::estimate(estimator_context, candidate_cell);
   EXPECT_TRUE(estimate.legal);
   EXPECT_EQ(estimate.reason, FailReason::kEstimateLegal);
 }
@@ -275,7 +275,7 @@ TEST_F(TestResizerMt, SlewBiasContextBuildLeavesTimingUpdateUsable)
 
   FailReason fail_reason = FailReason::kNone;
   const std::optional<EstimatorContext> context
-      = DelayModel::buildContext(resizer, target, 1, &fail_reason, true);
+      = DelayEstimator::buildContext(resizer, target, 1, &fail_reason, true);
   ASSERT_TRUE(context.has_value()) << failReasonName(fail_reason);
 
   // STA slew-bias sampling mutates and restores a live reduced Pi model during
@@ -286,7 +286,8 @@ TEST_F(TestResizerMt, SlewBiasContextBuildLeavesTimingUpdateUsable)
       = sta_->network()->findLibertyCell("NAND2_X1_L");
   ASSERT_NE(candidate_cell, nullptr);
 
-  const DelayEstimate estimate = DelayModel::estimate(*context, candidate_cell);
+  const DelayEstimate estimate
+      = DelayEstimator::estimate(*context, candidate_cell);
   EXPECT_TRUE(estimate.legal);
   EXPECT_EQ(estimate.reason, FailReason::kEstimateLegal);
 }
@@ -318,11 +319,11 @@ TEST_F(TestResizerMt, SlewBiasCacheReusesSamplingUntilClear)
   sta_->updateTiming(true);
   const Target target = makeTarget("path_out", "path_target", "ZN");
   const std::optional<EstimatorContext> context
-      = DelayModel::buildContext(resizer_, target, 1);
+      = DelayEstimator::buildContext(resizer_, target, 1);
   ASSERT_TRUE(context.has_value());
   ASSERT_GT(context->target_stage_index, 0);
 
-  DelayModelCache cache;
+  DelayEstimatorCache cache;
   const float max_load_delta
       = cache.maxEquivalentInputCapIncrease(resizer_, context->target());
   ASSERT_GT(max_load_delta, 0.0f);
@@ -365,7 +366,7 @@ TEST_F(TestResizerMt, RejectCandidateWithMismatchedOutputPort)
   const Target target = makeTarget("out0", "target", "Z");
 
   FailReason fail_reason = FailReason::kNone;
-  auto context = DelayModel::buildContext(resizer, target, 0, &fail_reason);
+  auto context = DelayEstimator::buildContext(resizer, target, 0, &fail_reason);
   ASSERT_TRUE(context.has_value()) << failReasonName(fail_reason);
   if (!context.has_value()) {
     return;
@@ -378,7 +379,7 @@ TEST_F(TestResizerMt, RejectCandidateWithMismatchedOutputPort)
   ASSERT_NE(candidate_cell, nullptr);
 
   const DelayEstimate estimate
-      = DelayModel::estimate(estimator_context, candidate_cell);
+      = DelayEstimator::estimate(estimator_context, candidate_cell);
   EXPECT_FALSE(estimate.legal);
   EXPECT_EQ(estimate.reason, FailReason::kMissingCandidatePort);
 }
@@ -390,7 +391,7 @@ TEST_F(TestResizerMt, BuildEstimatorContextCapturesOutputSlewMergeArcs)
   const Target target = makeTarget("path_out", "path_target", "ZN");
 
   FailReason fail_reason = FailReason::kNone;
-  auto context = DelayModel::buildContext(resizer, target, 0, &fail_reason);
+  auto context = DelayEstimator::buildContext(resizer, target, 0, &fail_reason);
   ASSERT_TRUE(context.has_value()) << failReasonName(fail_reason);
   if (!context.has_value()) {
     return;
@@ -418,7 +419,7 @@ TEST_F(TestResizerMt, BuildEstimatorContextCapturesOutputSlewMergeArcs)
   ASSERT_NE(candidate_cell, nullptr);
 
   const DelayEstimate estimate
-      = DelayModel::estimate(estimator_context, candidate_cell);
+      = DelayEstimator::estimate(estimator_context, candidate_cell);
   EXPECT_TRUE(estimate.legal);
   EXPECT_EQ(estimate.reason, FailReason::kEstimateLegal);
 }
@@ -431,7 +432,7 @@ TEST_F(TestResizerMt, MtCandidateEstimateUsesSelectedArcAndCachedState)
 
   FailReason fail_reason = FailReason::kNone;
   const std::optional<EstimatorContext> estimator_context
-      = DelayModel::buildContext(resizer, target, 0, &fail_reason);
+      = DelayEstimator::buildContext(resizer, target, 0, &fail_reason);
   ASSERT_TRUE(estimator_context.has_value()) << failReasonName(fail_reason);
   if (!estimator_context.has_value()) {
     return;

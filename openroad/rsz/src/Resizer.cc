@@ -42,13 +42,14 @@
 #include "engine/OptimizerTypes.hh"
 #include "engine/PathGroupFilter.hh"
 #include "engine/TargetCollector.hh"
-#include "engine/profile/DelayModelReporter.hh"
+#include "engine/profile/DelayEstimatorReporter.hh"
 #include "engine/profile/RepairSetupProfiler.hh"
 #include "est/EstimateParasitics.h"
 #include "grt/GRoute.h"
 #include "grt/GlobalRouter.h"
-#include "model/TimingContract.hh"
-#include "model/VtBudget.hh"
+#include "legacy/policy/RecoverPower.hh"
+#include "legacy/policy/RepairDesign.hh"
+#include "legacy/policy/RepairHold.hh"
 #include "move/SwapPinsEquivalence.hh"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
@@ -57,9 +58,8 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "odb/geom_boost.h"
-#include "policy/legacy/RecoverPower.hh"
-#include "policy/legacy/RepairDesign.hh"
-#include "policy/legacy/RepairHold.hh"
+#include "policy/batch/TimingContract.hh"
+#include "policy/power/VtBudget.hh"
 #include "rsz/PlacementDensityGrid.hh"
 #include "sta/ArcDelayCalc.hh"
 #include "sta/ClkNetwork.hh"
@@ -2303,7 +2303,7 @@ void Resizer::reportDelayEstimatorAccuracy(sta::Instance* inst,
                                            const std::string& estimator,
                                            const int delay_levels)
 {
-  DelayModelReporter reporter(*this);
+  DelayEstimatorReporter reporter(*this);
   reporter.reportAccuracyForSizing(inst, replacement, estimator, delay_levels);
 }
 
@@ -2312,20 +2312,20 @@ void Resizer::reportDelayEstimatorAccuracyForRebufferTree(
     sta::Pin* driver_pin,
     const int delay_levels)
 {
-  DelayModelReporter reporter(*this);
+  DelayEstimatorReporter reporter(*this);
   reporter.reportAccuracyForRebufferTree(inst, driver_pin, delay_levels);
 }
 
 bool Resizer::isValidDelayEstimatorName(const std::string& name)
 {
-  return DelayModelReporter::parseEstimatorKind(name).has_value();
+  return DelayEstimatorReporter::parseEstimatorKind(name).has_value();
 }
 
 std::string Resizer::delayEstimatorNames()
 {
   std::string joined;
   for (const std::string_view& name :
-       DelayModelReporter::knownEstimatorNames()) {
+       DelayEstimatorReporter::knownEstimatorNames()) {
     if (!joined.empty()) {
       joined += ", ";
     }

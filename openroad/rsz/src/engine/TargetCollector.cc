@@ -23,7 +23,7 @@
 #include "engine/OptimizerTypes.hh"
 #include "engine/PathGroupFilter.hh"
 #include "engine/profile/RepairSetupProfiler.hh"
-#include "model/SequentialModel.hh"
+#include "estimator/SequentialTimingEstimator.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
 #include "sta/ExceptionPath.hh"
@@ -1294,7 +1294,7 @@ bool TargetCollector::isCaptureCellPin(const sta::Pin* endpoint_pin) const
 
   // Only a flip-flop or a register bank is scored as a capture cell; a latch
   // target would be prepared for nothing.
-  if (!SequentialModel::isFlipFlop(port->libertyCell())) {
+  if (!SequentialTimingEstimator::isFlipFlop(port->libertyCell())) {
     return false;
   }
 

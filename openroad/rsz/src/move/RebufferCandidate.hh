@@ -8,7 +8,7 @@
 
 #include "Rebuffer.hh"
 #include "engine/OptimizerTypes.hh"
-#include "model/DelayModel.hh"
+#include "estimator/DelayEstimator.hh"
 #include "move/MoveCandidate.hh"
 #include "move/MoveScorer.hh"
 #include "odb/geom.h"

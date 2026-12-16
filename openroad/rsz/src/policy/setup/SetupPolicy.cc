@@ -17,10 +17,6 @@
 #include <vector>
 
 #include "db_sta/dbNetwork.hh"
-#include "engine/BatchEngine.hh"
-#include "engine/BatchSelector.hh"
-#include "engine/BatchState.hh"
-#include "engine/BottleneckAnalysis.hh"
 #include "engine/MoveCommitter.hh"
 #include "engine/OptimizationContext.hh"
 #include "engine/OptimizationPolicy.hh"
@@ -29,9 +25,9 @@
 #include "engine/PathGroupFilter.hh"
 #include "engine/TargetCollector.hh"
 #include "engine/profile/RepairSetupProfiler.hh"
+#include "estimator/DelayEstimator.hh"
+#include "estimator/SequentialTimingEstimator.hh"
 #include "fmt/format.h"
-#include "model/DelayModel.hh"
-#include "model/SequentialModel.hh"
 #include "move/CellSwap.hh"
 #include "move/MoveCandidate.hh"
 #include "move/MoveGenerator.hh"
@@ -41,6 +37,10 @@
 #include "move/SwapPinsGenerator.hh"
 #include "move/UnbufferGenerator.hh"
 #include "odb/db.h"
+#include "policy/batch/BatchPolicy.hh"
+#include "policy/batch/BatchSelector.hh"
+#include "policy/batch/BatchState.hh"
+#include "policy/batch/BottleneckAnalysis.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Clock.hh"
 #include "sta/Delay.hh"
@@ -235,7 +235,7 @@ SetupSizeUpStrategy::SizeUpOptions SetupSizeUpStrategy::buildSizeUpOptions(
     return options;
   }
 
-  const bool bank = SequentialModel::isRegisterBank(cell);
+  const bool bank = SequentialTimingEstimator::isRegisterBank(cell);
   const float drive_r = scene_drvr_port->driveResistance();
   const float max_ratio = generator.policyConfig().size_up_mt_max_drive_ratio;
   const bool limit_ratio = max_ratio > 0.0f && drive_r > 0.0f;
@@ -337,7 +337,7 @@ SetupPolicy::SetupPolicy(Resizer& resizer,
                          MoveCommitter& committer,
                          OptimizationContext& setup_context,
                          const OptimizerRunConfig& config)
-    : BatchEngine(resizer,
+    : BatchPolicy(resizer,
                   committer,
                   setup_context,
                   config,
@@ -690,7 +690,7 @@ void SetupPolicy::analyzeBottlenecks(const BatchScope& scope)
                              bottleneck_->coneSize());
 }
 
-BatchEngine::BatchScope SetupPolicy::collectTargetEndpoints()
+BatchPolicy::BatchScope SetupPolicy::collectTargetEndpoints()
 {
   rebuffer_targets_in_batch_ = 0;
 
@@ -1109,7 +1109,7 @@ void SetupPolicy::saveBatchCheckpoint(const sta::Slack wns,
   checkpoint_misses_ = 0;
 }
 
-BatchEngine::SalvagePlan SetupPolicy::planSalvage(
+BatchPolicy::SalvagePlan SetupPolicy::planSalvage(
     const sta::Slack pre_batch_wns,
     const sta::Slack wns_after)
 {

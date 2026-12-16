@@ -11,7 +11,7 @@
 #include "engine/OptimizationContext.hh"
 #include "engine/OptimizationPolicy.hh"
 #include "engine/OptimizerTypes.hh"
-#include "engine/global/LRSubproblem.hh"
+#include "policy/global/LRSubproblem.hh"
 #include "rsz/GlobalSizingConfig.hh"
 #include "rsz/Resizer.hh"
 #include "sta/GraphClass.hh"

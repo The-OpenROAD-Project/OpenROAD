@@ -19,7 +19,7 @@ class UnbufferCandidate;
 //
 // Each concrete policy (Setup, Power, Hold, DRV, MegaOpt) implements a
 // MoveScorer subclass that scores the move types it supports using read-only
-// model/ estimators.  All methods must be worker-safe (const, no OpenDB/STA
+// estimator/ estimators.  All methods must be worker-safe (const, no OpenDB/STA
 // mutation).  Unsupported move types return an illegal "unsupported_move"
 // estimate by default so policies only override the moves they use.
 class MoveScorer

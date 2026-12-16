@@ -12,11 +12,11 @@
 
 #include "engine/OptimizationContext.hh"
 #include "engine/OptimizerTypes.hh"
-#include "model/PowerModel.hh"
-#include "model/TimingContract.hh"
-#include "model/VtBudget.hh"
+#include "estimator/PowerEstimator.hh"
 #include "move/MoveScorer.hh"
+#include "policy/batch/TimingContract.hh"
 #include "policy/power/PowerScorer.hh"
+#include "policy/power/VtBudget.hh"
 #include "policy/setup/SetupPolicy.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
@@ -79,8 +79,8 @@ class PowerPolicy : public SetupPolicy
   void selectMoveSequence() override;
   void buildMoveGenerators(const std::vector<MoveType>& move_types,
                            const GeneratorContext& context) override;
-  // Clamp side_slack_floor to the active setup floor so both DelayModel
-  // and SequentialModel see the same floor at prepare time.
+  // Clamp side_slack_floor to the active setup floor so both DelayEstimator
+  // and SequentialTimingEstimator see the same floor at prepare time.
   SideSlackRules targetSideSlackRules() const override;
 
   // === Selection ============================================================
@@ -180,7 +180,7 @@ class PowerPolicy : public SetupPolicy
   // The swap slowed its own and fanin stages by more than its estimated
   // cost, or they cannot be measured.
   bool misestimated(const MoveCandidate& candidate) const;
-  // Watts saved by candidate under the current batch's prepared PowerModel
+  // Watts saved by candidate under the current batch's prepared PowerEstimator
   // (zero during VT-budget lowering).
   float candidatePowerGain(const MoveCandidate& candidate) const;
   void rejectSwap(const MoveCandidate& candidate);
@@ -194,7 +194,7 @@ class PowerPolicy : public SetupPolicy
   };
 
   // === State ================================================================
-  PowerModel power_model_{resizer_};
+  PowerEstimator power_estimator_{resizer_};
   // Counted at the start and after every batch.
   VtBudgetCounts vt_budget_;
   // Percent of the clock period the budget floor is below the start WS.
@@ -206,7 +206,7 @@ class PowerPolicy : public SetupPolicy
   PowerSwapLimits swap_limits_;
   SlewHeadroomMap slew_headroom_;
   PowerScorer scorer_{resizer_,
-                      power_model_,
+                      power_estimator_,
                       vt_budget_,
                       swap_limits_,
                       slew_headroom_};

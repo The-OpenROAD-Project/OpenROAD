@@ -11,11 +11,11 @@
 
 #include "db_sta/dbSta.hh"
 #include "engine/OptimizerTypes.hh"
-#include "model/DelayModel.hh"
-#include "model/PowerModel.hh"
-#include "model/SequentialModel.hh"
-#include "model/VtBudget.hh"
+#include "estimator/DelayEstimator.hh"
+#include "estimator/PowerEstimator.hh"
+#include "estimator/SequentialTimingEstimator.hh"
 #include "move/CellSwap.hh"
+#include "policy/power/VtBudget.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
 #include "sta/Liberty.hh"
@@ -103,12 +103,12 @@ bool breaksSideOutputSlew(const SlewHeadroom::Output& out,
 }  // namespace
 
 PowerScorer::PowerScorer(Resizer& resizer,
-                         const PowerModel& power_model,
+                         const PowerEstimator& power_estimator,
                          const VtBudgetCounts& vt_budget,
                          const PowerSwapLimits& limits,
                          const SlewHeadroomMap& slew_headroom)
     : resizer_(resizer),
-      power_model_(power_model),
+      power_estimator_(power_estimator),
       vt_budget_(vt_budget),
       limits_(limits),
       slew_headroom_(slew_headroom)
@@ -127,7 +127,7 @@ Estimate PowerScorer::score(const CellSwapCandidate& candidate) const
   const EstimatorContext& context = *target.estimator_context;
   std::vector<StageEvaluation> trace;
   const DelayEstimate delay_est
-      = DelayModel::estimate(context, replacement, &trace);
+      = DelayEstimator::estimate(context, replacement, &trace);
   if (delay_est.reason != FailReason::kEstimateLegal
       && delay_est.reason != FailReason::kEstimateNonImproving) {
     return rejectedPowerSwap(failReasonName(delay_est.reason));
@@ -167,7 +167,7 @@ Estimate PowerScorer::score(const CellSwapCandidate& candidate) const
     // Every timing point of the cell (data-input setup checks and launched
     // paths) must stay at or above the setup floor, and its worst setup drop
     // is the slack the swap spends when larger than the target's own.
-    const SequentialModel::Result side
+    const SequentialTimingEstimator::Result side
         = target.sequential_timing_estimator->estimateWithSetupFloor(
             replacement, limits_.setup_floor);
     if (!side.legal) {
@@ -188,7 +188,7 @@ Estimate PowerScorer::score(const CellSwapCandidate& candidate) const
   const float power_gain
       = vt_budget_.lowering()
             ? 0.0f
-            : power_model_.gain(candidate.inst(), replacement);
+            : power_estimator_.gain(candidate.inst(), replacement);
   estimate.slack_cost = cost;
   estimate.score = (limits_.cheapest_first ? 1.0f : power_gain)
                    / std::max(cost, kMinPowerSwapCost);

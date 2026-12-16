@@ -14,7 +14,7 @@
 #include "db_sta/dbSta.hh"
 #include "engine/OptimizerTypes.hh"
 #include "est/EstimateParasitics.h"
-#include "model/DelayModel.hh"
+#include "estimator/DelayEstimator.hh"
 #include "move/MoveCandidate.hh"
 #include "move/MoveGenerator.hh"
 #include "move/SplitLoadCandidate.hh"

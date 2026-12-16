@@ -17,17 +17,17 @@
 #include "engine/TargetCollector.hh"
 #include "est/EstimateParasitics.h"
 #include "gtest/gtest.h"
+#include "legacy/move/LegacyBufferCandidate.hh"
+#include "legacy/move/LegacySizeUpGenerator.hh"
+#include "legacy/move/LegacyVtSwapGenerator.hh"
+#include "legacy/policy/RepairDesign.hh"
+#include "legacy/policy/SetupLegacyPolicy.hh"
 #include "move/MoveCandidate.hh"
 #include "move/MoveGenerator.hh"
-#include "move/legacy/BufferCandidate.hh"
-#include "move/legacy/SizeUpGenerator.hh"
-#include "move/legacy/VtSwapGenerator.hh"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/defin.h"
 #include "odb/geom.h"
-#include "policy/legacy/RepairDesign.hh"
-#include "policy/legacy/SetupLegacyPolicy.hh"
 #include "rsz/PlacementDensityGrid.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Clock.hh"
@@ -124,11 +124,11 @@ class TestSetupLegacyPolicy : public SetupLegacyPolicy
   std::vector<bool> recorded_force_single_repair_;
 };
 
-class TestSizeUpGenerator : public legacy::SizeUpGenerator
+class TestSizeUpGenerator : public LegacySizeUpGenerator
 {
  public:
-  using legacy::SizeUpGenerator::SizeUpGenerator;
-  using legacy::SizeUpGenerator::upsizeCell;
+  using LegacySizeUpGenerator::LegacySizeUpGenerator;
+  using LegacySizeUpGenerator::upsizeCell;
   using MoveGenerator::weakerCellFirst;
 };
 class TestResizer : public tst::IntegratedFixture
@@ -770,7 +770,7 @@ TEST_F(TestResizer, BufferMoveMarksInsertedBuffers)
   MoveResult result;
   sta::Pin* buffered_pin = nullptr;
   for (sta::Pin* driver_pin : driver_pins) {
-    legacy::BufferCandidate candidate(resizer_, target, driver_pin);
+    LegacyBufferCandidate candidate(resizer_, target, driver_pin);
     result = committer.commit(candidate);
     if (result.accepted) {
       buffered_pin = driver_pin;
@@ -1323,7 +1323,7 @@ TEST_F(TestResizer, SizeUpSelectsActiveTransitionSkewedCell)
   }
   ASSERT_NE(buf0_target, nullptr);
 
-  legacy::SizeUpGenerator live_generator(context);
+  LegacySizeUpGenerator live_generator(context);
   std::vector<std::unique_ptr<MoveCandidate>> candidates
       = live_generator.generate(*buf0_target);
   ASSERT_EQ(candidates.size(), 1u);
@@ -1450,7 +1450,7 @@ TEST_F(TestResizer, VtSwapAdvancesOnlyToNonWeakeningEquivCells)
                                  .committer = committer,
                                  .run_config = run_config,
                                  .policy_config = policy_config};
-  legacy::VtSwapGenerator vt_generator(context, &not_swappable);
+  LegacyVtSwapGenerator vt_generator(context, &not_swappable);
 
   sta::Pin* drvr_pin = db_network_->findPin("enable_buf0/Z");
   ASSERT_NE(drvr_pin, nullptr);

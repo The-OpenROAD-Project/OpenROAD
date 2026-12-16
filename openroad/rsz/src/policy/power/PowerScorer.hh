@@ -9,10 +9,10 @@
 #include <vector>
 
 #include "engine/OptimizerTypes.hh"
-#include "model/DelayModel.hh"
-#include "model/PowerModel.hh"
-#include "model/VtBudget.hh"
+#include "estimator/DelayEstimator.hh"
+#include "estimator/PowerEstimator.hh"
 #include "move/MoveScorer.hh"
+#include "policy/power/VtBudget.hh"
 
 namespace sta {
 class LibertyCell;
@@ -68,7 +68,7 @@ class PowerScorer : public MoveScorer
 {
  public:
   PowerScorer(Resizer& resizer,
-              const PowerModel& power_model,
+              const PowerEstimator& power_estimator,
               const VtBudgetCounts& vt_budget,
               const PowerSwapLimits& limits,
               const SlewHeadroomMap& slew_headroom);
@@ -96,7 +96,7 @@ class PowerScorer : public MoveScorer
                              const SlewHeadroom& slew_headroom) const;
 
   Resizer& resizer_;
-  const PowerModel& power_model_;
+  const PowerEstimator& power_estimator_;
   const VtBudgetCounts& vt_budget_;
   const PowerSwapLimits& limits_;
   const SlewHeadroomMap& slew_headroom_;

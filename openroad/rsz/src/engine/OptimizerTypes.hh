@@ -44,7 +44,7 @@ namespace rsz {
 class BufferedNet;
 class MoveCandidate;
 class Resizer;
-class SequentialModel;
+class SequentialTimingEstimator;
 struct SizeDownFanoutLoad;
 struct SplitLoadInput;
 struct SwapPinsInput;
@@ -152,7 +152,7 @@ using PrepareCacheMask = uint32_t;
 inline constexpr PrepareCacheMask kNoPrepareCache = 0;
 inline constexpr PrepareCacheMask kEstimatorContextCache = 1u << 0;
 // The flip-flop input-side checks a cell swap of the target may disturb
-// (SequentialModel); needs kEstimatorContextCache.
+// (SequentialTimingEstimator); needs kEstimatorContextCache.
 inline constexpr PrepareCacheMask kSequentialEstimatorCache = 1u << 2;
 
 // The functionally equivalent input ports of a cell by input port.  The
@@ -276,7 +276,7 @@ struct SideLoad
   float slack{0.0f};
   float weight{1.0f};
   // The pin is an input of the target instance itself.  For a register
-  // target its setup/hold checks are scored by SequentialModel.
+  // target its setup/hold checks are scored by SequentialTimingEstimator.
   bool on_target{false};
 };
 
@@ -329,7 +329,7 @@ struct EstimatorContext : SideSlackRules
   // The target's fanin nets and their other loads, empty when fanin_side_loss
   // is off.
   std::vector<FaninSideNet> fanin_side_nets;
-  // A SequentialModel scores the target's own register inputs
+  // A SequentialTimingEstimator scores the target's own register inputs
   // (cap-driven data delay and Liberty check margins), so the fanin side
   // loss must skip them or charge them twice.
   bool skip_target_side_loads{false};
@@ -457,7 +457,7 @@ struct Target
   // Prepared timing of the flip-flop a cell swap of the target replaces: the
   // launch flip-flop of a path-driver target or the capture flip-flop of a
   // capture-cell target, single- or multi-bit.
-  std::shared_ptr<const SequentialModel> sequential_timing_estimator;
+  std::shared_ptr<const SequentialTimingEstimator> sequential_timing_estimator;
 
   // === Generation inputs (MoveGenerator::prepareInputs()) ===================
   // Fanin max-cap headroom of the target instance (the cell-swap

@@ -8,7 +8,7 @@
 
 #include "db_sta/dbNetwork.hh"
 #include "engine/OptimizerTypes.hh"
-#include "model/SequentialModel.hh"
+#include "estimator/SequentialTimingEstimator.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Liberty.hh"
 #include "sta/Network.hh"
@@ -35,7 +35,7 @@ std::vector<const sta::Pin*> MoveCandidate::cellSwapSidePins() const
     pins = faninSidePins(*target_.estimator_context);
   }
   // A flip-flop swap's estimate reads the slacks of the cell's own pins.
-  if (const SequentialModel* estimator
+  if (const SequentialTimingEstimator* estimator
       = target_.sequential_timing_estimator.get()) {
     for (const sta::Pin* pin : estimator->sidePins()) {
       appendUnique(pins, pin);
@@ -58,7 +58,7 @@ bool MoveCandidate::replacementKeepsLimits(sta::Instance* inst,
   // The flip-flop estimate checked the output limits at the pre-batch loads;
   // a swap of a load earlier in the batch can raise them.
   return !flip_flop
-         || SequentialModel::replacementKeepsOutputLimits(
+         || SequentialTimingEstimator::replacementKeepsOutputLimits(
              resizer_, inst, replacement);
 }
 

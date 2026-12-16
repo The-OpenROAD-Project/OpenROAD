@@ -35,8 +35,6 @@
 #include "Rebuffer.hh"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
-#include "engine/BatchSelector.hh"
-#include "engine/BottleneckAnalysis.hh"
 #include "engine/MoveCommitter.hh"
 #include "engine/OptimizationContext.hh"
 #include "engine/OptimizerTypes.hh"
@@ -44,9 +42,11 @@
 #include "engine/profile/RepairSetupMoveSampler.hh"
 #include "engine/profile/RepairSetupProfiler.hh"
 #include "est/EstimateParasitics.h"
+#include "estimator/DelayEstimator.hh"
+#include "estimator/SequentialTimingEstimator.hh"
 #include "gtest/gtest.h"
-#include "model/DelayModel.hh"
-#include "model/SequentialModel.hh"
+#include "legacy/move/LegacyBufferGenerator.hh"
+#include "legacy/move/LegacySizeUpCandidate.hh"
 #include "move/CellSwap.hh"
 #include "move/MoveCandidate.hh"
 #include "move/MoveGenerator.hh"
@@ -57,9 +57,9 @@
 #include "move/SwapPinsCandidate.hh"
 #include "move/UnbufferCandidate.hh"
 #include "move/UnbufferGenerator.hh"
-#include "move/legacy/BufferGenerator.hh"
-#include "move/legacy/SizeUpCandidate.hh"
 #include "odb/db.h"
+#include "policy/batch/BatchSelector.hh"
+#include "policy/batch/BottleneckAnalysis.hh"
 #include "policy/setup/SetupPolicy.hh"
 #include "policy/setup/SetupScorer.hh"
 #include "rsz/Resizer.hh"
@@ -679,12 +679,14 @@ class TestResizerMtSequential : public TestResizerMt
                             const char* target_pin_name,
                             const float target_tolerance = 0.1e-12f)
   {
-    const std::shared_ptr<const SequentialModel> estimator
-        = SequentialModel::prepare(resizer_, target, SideSlackRules{}, nullptr);
+    const std::shared_ptr<const SequentialTimingEstimator> estimator
+        = SequentialTimingEstimator::prepare(
+            resizer_, target, SideSlackRules{}, nullptr);
     ASSERT_NE(estimator, nullptr);
     sta::LibertyCell* candidate = db_network_->findLibertyCell(candidate_name);
     ASSERT_NE(candidate, nullptr);
-    const SequentialModel::Result swap = estimator->estimate(candidate);
+    const SequentialTimingEstimator::Result swap
+        = estimator->estimate(candidate);
     ASSERT_TRUE(swap.legal) << swap.reason;
 
     const sta::Pin* target_pin = db_network_->findPin(target_pin_name);

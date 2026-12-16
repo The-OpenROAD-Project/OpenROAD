@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "engine/OptimizerTypes.hh"
-#include "model/DelayModel.hh"
+#include "estimator/DelayEstimator.hh"
 #include "move/MoveCandidate.hh"
 #include "move/MoveGenerator.hh"
 #include "move/RebufferPlannerPool.hh"

@@ -14,8 +14,8 @@
 #include <vector>
 
 #include "TestResizerMtFixture.hh"
-#include "model/PowerModel.hh"
-#include "model/SequentialModel.hh"
+#include "estimator/PowerEstimator.hh"
+#include "estimator/SequentialTimingEstimator.hh"
 #include "rsz/Resizer.hh"
 #include "sta/PowerClass.hh"
 
@@ -265,13 +265,13 @@ TEST_F(TestRepairPower, SwapsEveryCellWithRoom)
   expectKept(start, contract(), 0.0f, 0.0f);
 }
 
-// The gain PowerModel predicts for a swap is the drop in the instance's STA
+// The gain PowerEstimator predicts for a swap is the drop in the instance's STA
 // internal and leakage power.  The test libraries differ in supply voltage,
 // which STA also applies to the driven net's switching power; the model
 // takes the VTs of one cell to share a supply.
 TEST_F(TestRepairPower, PowerModelGainIsTheInstancePowerDrop)
 {
-  PowerModel model(resizer_);
+  PowerEstimator model(resizer_);
   model.init();
   sta::Instance* r0 = db_network_->findInstance("r0");
   model.prepare(r0);
@@ -638,11 +638,11 @@ TEST_F(TestRepairPower, RespectsPositiveSetupMargin)
   EXPECT_GT(lvtCount(), 0);
 }
 
-// PowerModel must return a finite gain even when an input pin has no valid
+// PowerEstimator must return a finite gain even when an input pin has no valid
 // propagated slew (e.g., unconstrained or ideal-clock pin).
 TEST_F(TestRepairPower, PowerModelReturnsFiniteGain)
 {
-  PowerModel model(resizer_);
+  PowerEstimator model(resizer_);
   model.init();
   sta::Instance* inst = db_network_->findInstance("f0");
   ASSERT_NE(inst, nullptr);
@@ -691,7 +691,7 @@ TEST_F(TestRepairPower, TieredTwoGroupVtBudgetEnforcesBothLimits)
   EXPECT_LE(lvtCount(), 4);
 }
 
-// Sequential fixture exercising SequentialModel floor threading on
+// Sequential fixture exercising SequentialTimingEstimator floor threading on
 // LVT flip-flops under -vt_budget floor drops and positive -setup_margin.
 class TestRepairPowerSeq : public TestResizerMt
 {
@@ -859,11 +859,11 @@ TEST_F(TestRepairPowerSeq, MultiPinFlopChecksEachPointAgainstSetupFloor)
   Target target;
   target.driver_pin = db_network_->findPin("ff2/Q");
   SideSlackRules rules{.side_slack_floor = 0.0f};
-  auto estimator = SequentialModel::prepare(resizer_, target, rules);
+  auto estimator = SequentialTimingEstimator::prepare(resizer_, target, rules);
   ASSERT_NE(estimator, nullptr);
   const sta::LibertyCell* rvt = db_network_->findLibertyCell("SDFF_X1");
   ASSERT_NE(rvt, nullptr);
-  const SequentialModel::Result res
+  const SequentialTimingEstimator::Result res
       = estimator->estimateWithSetupFloor(rvt, 0.0f);
   EXPECT_FALSE(res.legal);
   EXPECT_EQ(res.reason, "sequential_setup_violation");

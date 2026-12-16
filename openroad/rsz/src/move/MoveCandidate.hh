@@ -39,7 +39,7 @@ void appendUnique(std::vector<T>& values, const std::type_identity_t<T> value)
 //   Active move/ candidates represent domain-neutral physical ECO proposals
 //   (apply, impact, guardedSidePins, and physical parameters).  All objective
 //   scoring lives in policy/.  The virtual estimate() hook remains only for
-//   move/legacy/ candidates and test stubs.
+//   legacy/move/ candidates and test stubs.
 //
 class MoveCandidate
 {
@@ -54,7 +54,7 @@ class MoveCandidate
   {
     return {.legal = false, .reason = "unsupported_move"};
   }
-  // Legacy-only and test-stub fallback; active BatchEngine policies score
+  // Legacy-only and test-stub fallback; active BatchPolicy policies score
   // candidates through moveScorer() -> accept().
   virtual Estimate estimate() { return {.legal = true, .score = 1.0f}; }
   virtual MoveResult apply() = 0;
@@ -83,7 +83,7 @@ class MoveCandidate
   // limits at the loads after the earlier moves of the batch: the drivers of
   // its inputs keep their max capacitance and, for a flip-flop target, its
   // outputs keep their max capacitance and max slew
-  // (SequentialModel::replacementKeepsOutputLimits()).
+  // (SequentialTimingEstimator::replacementKeepsOutputLimits()).
   bool replacementKeepsLimits(sta::Instance* inst,
                               sta::LibertyCell* replacement) const;
 

@@ -12,14 +12,14 @@
 #include <unordered_set>
 #include <vector>
 
-#include "engine/BatchEngine.hh"
-#include "engine/BatchSelector.hh"
-#include "engine/BatchState.hh"
-#include "engine/BottleneckAnalysis.hh"
 #include "engine/OptimizationContext.hh"
 #include "engine/OptimizerTypes.hh"
 #include "move/CellSwap.hh"
 #include "move/MoveScorer.hh"
+#include "policy/batch/BatchPolicy.hh"
+#include "policy/batch/BatchSelector.hh"
+#include "policy/batch/BatchState.hh"
+#include "policy/batch/BottleneckAnalysis.hh"
 #include "policy/setup/SetupScorer.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
@@ -102,10 +102,10 @@ class SetupSizeUpStrategy : public CellSwapStrategy
 };
 
 // Batch setup repair.  Inherits the domain-neutral MT batch execution engine
-// from BatchEngine and adds setup WNS/TNS checkpointing,
+// from BatchPolicy and adds setup WNS/TNS checkpointing,
 // bottleneck cone weighting, capture-cell evaluation, small-batch retry, and
 // the WNS tail.
-class SetupPolicy : public BatchEngine
+class SetupPolicy : public BatchPolicy
 {
  public:
   SetupPolicy(Resizer& resizer,
@@ -221,7 +221,7 @@ class SetupPolicy : public BatchEngine
   // Restart a run whose batches kept no move with a smaller batch cap once.
   void startSmallBatchRetry();
 
-  // === BatchEngine hooks =============================================
+  // === BatchPolicy hooks =============================================
   void onChunksEvaluated(BatchPool& pool,
                          const BatchScope& scope,
                          size_t next_endpoint) override;
