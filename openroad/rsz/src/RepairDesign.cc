@@ -1217,14 +1217,15 @@ void RepairDesign::repairDriver(sta::Vertex* drvr,
   }
 }
 
-void RepairDesign::markRepairDirtyDrivers(
-    const sta::Vertex* drvr,
-    const bool resized,
-    std::unordered_set<const sta::Vertex*>& dirty_drvrs) const
+void RepairDesign::collectNetDrivers(
+    const sta::Pin* pin,
+    const bool is_load,
+    std::vector<const sta::Vertex*>& drvrs) const
 {
-  auto add_pin_drvr = [&](const sta::Pin* pin) {
-    if (const sta::Vertex* v = graph_->pinDrvrVertex(pin)) {
-      dirty_drvrs.insert(v);
+  drvrs.clear();
+  auto add_pin_drvr = [&](const sta::Pin* p) {
+    if (const sta::Vertex* v = graph_->pinDrvrVertex(p)) {
+      drvrs.push_back(v);
     }
   };
   auto add_load_net_drvrs = [&](sta::Vertex* load_v) {
@@ -1232,48 +1233,60 @@ void RepairDesign::markRepairDirtyDrivers(
     while (in_iter.hasNext()) {
       const sta::Edge* edge = in_iter.next();
       if (edge->isWire()) {
-        dirty_drvrs.insert(edge->from(graph_));
+        drvrs.push_back(edge->from(graph_));
       }
     }
   };
   // Collect every driver on `pin`'s net from graph wire edges rather than
   // `network_->drivers()`, because `dbNetwork::drivers()` caches only
   // `dbNet::getFirstDriverTerm()` and omits co-drivers on multi-driver nets.
-  auto add_net_drvrs = [&](const sta::Pin* pin, const bool is_input) {
-    if (is_input) {
-      if (sta::Vertex* load_v = graph_->pinLoadVertex(pin)) {
-        add_load_net_drvrs(load_v);
-        if (network_->direction(pin)->isBidirect()) {
-          add_pin_drvr(pin);
-        }
+  if (is_load) {
+    if (sta::Vertex* load_v = graph_->pinLoadVertex(pin)) {
+      add_load_net_drvrs(load_v);
+      if (network_->direction(pin)->isBidirect()) {
+        add_pin_drvr(pin);
+      }
+      return;
+    }
+  } else if (sta::Vertex* drvr_v = graph_->pinDrvrVertex(pin)) {
+    sta::VertexOutEdgeIterator out_iter(drvr_v, graph_);
+    while (out_iter.hasNext()) {
+      const sta::Edge* edge = out_iter.next();
+      sta::Vertex* to = edge->to(graph_);
+      if (edge->isWire() && !network_->direction(to->pin())->isBidirect()) {
+        add_load_net_drvrs(to);
         return;
       }
-    } else if (sta::Vertex* drvr_v = graph_->pinDrvrVertex(pin)) {
-      dirty_drvrs.insert(drvr_v);
-      sta::VertexOutEdgeIterator out_iter(drvr_v, graph_);
-      while (out_iter.hasNext()) {
-        const sta::Edge* edge = out_iter.next();
-        sta::Vertex* to = edge->to(graph_);
-        if (edge->isWire() && !network_->direction(to->pin())->isBidirect()) {
-          add_load_net_drvrs(to);
-          return;
-        }
+    }
+  }
+  // Fallback for nets with no non-bidir wire load (e.g. bidir-only or
+  // isolated multi-driver nets).
+  const sta::Term* term = network_->term(pin);
+  if (network_->net(pin) != nullptr
+      || (term != nullptr && network_->net(term) != nullptr)) {
+    std::unique_ptr<sta::PinConnectedPinIterator> pin_iter(
+        network_->connectedPinIterator(pin));
+    while (pin_iter->hasNext()) {
+      const sta::Pin* conn_pin = pin_iter->next();
+      if (network_->isDriver(conn_pin)) {
+        add_pin_drvr(conn_pin);
       }
     }
-    // Fallback for nets with no non-bidir wire load (e.g. bidir-only or
-    // isolated multi-driver nets).
-    const sta::Term* term = network_->term(pin);
-    if (network_->net(pin) != nullptr
-        || (term != nullptr && network_->net(term) != nullptr)) {
-      std::unique_ptr<sta::PinConnectedPinIterator> pin_iter(
-          network_->connectedPinIterator(pin));
-      while (pin_iter->hasNext()) {
-        const sta::Pin* conn_pin = pin_iter->next();
-        if (network_->isDriver(conn_pin)) {
-          add_pin_drvr(conn_pin);
-        }
-      }
-    }
+  }
+  if (!is_load && drvrs.empty()) {
+    add_pin_drvr(pin);
+  }
+}
+
+void RepairDesign::markRepairDirtyDrivers(
+    const sta::Vertex* drvr,
+    const bool resized,
+    std::unordered_set<const sta::Vertex*>& dirty_drvrs) const
+{
+  std::vector<const sta::Vertex*> net_drvrs;
+  auto add_net_drvrs = [&](const sta::Pin* pin, const bool is_load) {
+    collectNetDrivers(pin, is_load, net_drvrs);
+    dirty_drvrs.insert(net_drvrs.begin(), net_drvrs.end());
   };
   const sta::Pin* drvr_pin = drvr->pin();
   if (resized) {
@@ -1284,15 +1297,15 @@ void RepairDesign::markRepairDirtyDrivers(
         const sta::Pin* pin = pin_iter->next();
         const sta::PortDirection* dir = network_->direction(pin);
         if (dir->isAnyInput()) {
-          add_net_drvrs(pin, /*is_input=*/true);
+          add_net_drvrs(pin, /*is_load=*/true);
         }
         if (dir->isAnyOutput()) {
-          add_net_drvrs(pin, /*is_input=*/false);
+          add_net_drvrs(pin, /*is_load=*/false);
         }
       }
     }
   }
-  add_net_drvrs(drvr_pin, /*is_input=*/false);
+  add_net_drvrs(drvr_pin, /*is_load=*/false);
 }
 
 void RepairDesign::repairNet(sta::Net* net,
