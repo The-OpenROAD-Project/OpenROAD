@@ -4423,7 +4423,7 @@ void Rebuffer::planDriver(DriverPlan& job,
   }
 
   BnetPtr area_opt_tree = timing_tree;
-  {
+  if (timing_tree->bufferCount() > 0) {
     utl::DebugScopedTimer timer(ra_runtime_);
     for (int i = 0; i < 5 && area_opt_tree; i++) {
       area_opt_tree = recoverArea(
