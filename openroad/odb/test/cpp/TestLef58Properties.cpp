@@ -802,9 +802,11 @@ TEST_F(Fixture, TestLef58RectOnlyExceptVia)
   auto m1 = tech->findLayer("M1");
   auto m2 = tech->findLayer("M2");
   auto m3 = tech->findLayer("M3");
+  auto m4 = tech->findLayer("M4");
   ASSERT_NE(m1, nullptr);
   ASSERT_NE(m2, nullptr);
   ASSERT_NE(m3, nullptr);
+  ASSERT_NE(m4, nullptr);
 
   EXPECT_TRUE(m1->isRectOnly());
   EXPECT_FALSE(m1->isRectOnlyExceptNonCorePins());
@@ -818,7 +820,13 @@ TEST_F(Fixture, TestLef58RectOnlyExceptVia)
   EXPECT_TRUE(m3->isRectOnlyExceptNonCorePins());
   EXPECT_TRUE(m3->isRectOnlyExceptVia());
 
-  EXPECT_EQ(logger_.getWarningCount(), 0);
+  // The keywords may come in any order.
+  EXPECT_TRUE(m4->isRectOnly());
+  EXPECT_TRUE(m4->isRectOnlyExceptNonCorePins());
+  EXPECT_TRUE(m4->isRectOnlyExceptVia());
+
+  // A repeated keyword (M5) fails to parse.
+  EXPECT_EQ(logger_.getWarningCount(), 1);
 }
 
 TEST_F(Fixture, TestLef58SpacingTablePrlMultipleStatements)

@@ -20,9 +20,10 @@ bool parse(Iterator first,
   qi::rule<std::string::const_iterator, space_type> rectOnlyRule
       = (lit("RECTONLY")[boost::bind(
              &odb::dbTechLayer::setRectOnly, layer, true)]
-         >> *(lit("EXCEPTNONCOREPINS")[boost::bind(
+         // Each keyword may appear at most once, in any order.
+         >> -(lit("EXCEPTNONCOREPINS")[boost::bind(
                   &odb::dbTechLayer::setRectOnlyExceptNonCorePins, layer, true)]
-              | lit("EXCEPTVIA")[boost::bind(
+              ^ lit("EXCEPTVIA")[boost::bind(
                   &odb::dbTechLayer::setRectOnlyExceptVia, layer, true)])
          >> lit(";"));
 
