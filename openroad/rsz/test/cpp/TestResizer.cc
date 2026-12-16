@@ -2602,10 +2602,25 @@ TEST_F(TestResizer, FullyRebufferSkipsTnsDegradingBranchShield)
   drvr->findITerm("D")->connect(in_net);
   drvr->findITerm("Q")->connect(drvr_net);
 
+  auto make_buf = [&](const char* name,
+                      const char* master_name,
+                      const int x,
+                      const int y,
+                      odb::dbNet* in_net,
+                      odb::dbNet* out_net) {
+    odb::dbMaster* master = db_->findMaster(master_name);
+    ASSERT_NE(master, nullptr);
+    odb::dbInst* inst = odb::dbInst::create(block_, master, name);
+    inst->setLocation(x, y);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    inst->findITerm("A")->connect(in_net);
+    inst->findITerm("Z")->connect(out_net);
+  };
+
   // One tight critical sink near the driver.
   odb::dbNet* crit_out = odb::dbNet::create(block_, "crit_out");
   odb::dbBTerm::create(crit_out, "crit_out")->setIoType(odb::dbIoType::OUTPUT);
-  makePlacedBuf("crit_load", "BUF_X1", 2000, 0, drvr_net, crit_out);
+  make_buf("crit_load", "BUF_X1", 2000, 0, drvr_net, crit_out);
 
   // Four clustered failing sinks on a nearby off-branch (within max_cap).
   constexpr int kOffLoads = 4;
@@ -2615,12 +2630,12 @@ TEST_F(TestResizer, FullyRebufferSkipsTnsDegradingBranchShield)
     odb::dbNet* off_out = odb::dbNet::create(block_, out_name.c_str());
     odb::dbBTerm::create(off_out, out_name.c_str())
         ->setIoType(odb::dbIoType::OUTPUT);
-    makePlacedBuf(("off_load_" + std::to_string(i)).c_str(),
-                  "BUF_X4",
-                  6000,
-                  6000,
-                  drvr_net,
-                  off_out);
+    make_buf(("off_load_" + std::to_string(i)).c_str(),
+             "BUF_X4",
+             6000,
+             6000,
+             drvr_net,
+             off_out);
     off_outs.push_back(off_out);
   }
 
@@ -2708,9 +2723,24 @@ TEST_F(TestResizer, FullyRebufferPreservesDrcRequiredBranchShield)
   drvr->findITerm("D")->connect(in_net);
   drvr->findITerm("Q")->connect(drvr_net);
 
+  auto make_buf = [&](const char* name,
+                      const char* master_name,
+                      const int x,
+                      const int y,
+                      odb::dbNet* in_net,
+                      odb::dbNet* out_net) {
+    odb::dbMaster* master = db_->findMaster(master_name);
+    ASSERT_NE(master, nullptr);
+    odb::dbInst* inst = odb::dbInst::create(block_, master, name);
+    inst->setLocation(x, y);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    inst->findITerm("A")->connect(in_net);
+    inst->findITerm("Z")->connect(out_net);
+  };
+
   odb::dbNet* crit_out = odb::dbNet::create(block_, "crit_out");
   odb::dbBTerm::create(crit_out, "crit_out")->setIoType(odb::dbIoType::OUTPUT);
-  makePlacedBuf("crit_load", "BUF_X1", 2000, 0, drvr_net, crit_out);
+  make_buf("crit_load", "BUF_X1", 2000, 0, drvr_net, crit_out);
 
   // Large off-branch capacitance exceeding DFF_X1 max_cap (~60 fF on NG45).
   constexpr int kHeavyLoads = 16;
@@ -2719,12 +2749,12 @@ TEST_F(TestResizer, FullyRebufferPreservesDrcRequiredBranchShield)
     odb::dbNet* heavy_out = odb::dbNet::create(block_, out_name.c_str());
     odb::dbBTerm::create(heavy_out, out_name.c_str())
         ->setIoType(odb::dbIoType::OUTPUT);
-    makePlacedBuf(("heavy_load_" + std::to_string(i)).c_str(),
-                  "BUF_X8",
-                  6000,
-                  6000,
-                  drvr_net,
-                  heavy_out);
+    make_buf(("heavy_load_" + std::to_string(i)).c_str(),
+             "BUF_X8",
+             6000,
+             6000,
+             drvr_net,
+             heavy_out);
   }
 
   sta_->postReadDb(db_.get());
