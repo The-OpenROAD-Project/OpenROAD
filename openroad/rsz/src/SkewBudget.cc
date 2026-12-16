@@ -7,7 +7,6 @@
 #include <cassert>
 #include <cstddef>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "ortools/linear_solver/linear_solver.h"
