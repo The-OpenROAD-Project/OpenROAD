@@ -219,6 +219,11 @@ write_def $routed_def
 ################################################################
 # Repair antennas post-DRT
 
+# A diode protects a gate only if it connects at or below the violating layer,
+# so it has to be close to the gate. All other cells are fixed here, and the
+# placement padding would block the gaps next to them.
+set_placement_padding -global -left 0 -right 0
+
 set repair_antennas_iters 0
 utl::set_metrics_stage "drt__repair_antennas__pre_repair__{}"
 while { [check_antennas] && $repair_antennas_iters < 5 } {
