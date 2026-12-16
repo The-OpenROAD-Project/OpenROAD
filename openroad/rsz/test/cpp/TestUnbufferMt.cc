@@ -181,4 +181,107 @@ TEST_F(TestUnbufferMt, PrepareInputsCountsSetupSlackMarginOnce)
   EXPECT_GT(*target.unbuffer_gain, 0.0f);
 }
 
+TEST_F(TestUnbufferMt, PrepareInputsSideLoadCombCountsMarginOnce)
+{
+  // Attach a combinational side load onto path_n0 with raw slack strictly in
+  // (margin, 2 * margin). estimateInputSlewImpact(..., false) must not
+  // subtract setup_slack_margin twice and falsely reject the removal.
+  odb::dbNet* path_n0 = block_->findNet("path_n0");
+  ASSERT_NE(path_n0, nullptr);
+  odb::dbInst* load2 = block_->findInst("load2");
+  ASSERT_NE(load2, nullptr);
+  load2->findITerm("A")->disconnect();
+  load2->findITerm("A")->connect(path_n0);
+
+  ep_.estimateWireParasitics();
+  resizer_.updateParasiticsAndTiming();
+
+  const sta::Pin* side_out = db_network_->findPin("load2/Z");
+  ASSERT_NE(side_out, nullptr);
+  const float raw_slack = sta::delayAsFloat(sta_->slack(
+      sta_->graph()->pinDrvrVertex(side_out), resizer_.maxAnalysisMode()));
+  ASSERT_GT(raw_slack, 0.0f);
+
+  OptimizerRunConfig margin_config = run_config_;
+  margin_config.setup_slack_margin = 0.75 * raw_slack;
+  ASSERT_GT(raw_slack, margin_config.setup_slack_margin);
+  ASSERT_LT(raw_slack, 2.0 * margin_config.setup_slack_margin);
+
+  MoveCommitter committer(resizer_);
+  UnbufferMtGenerator generator(
+      makeGeneratorContext(resizer_, committer, margin_config, policy_config_));
+  Target target = makeTarget("path_out", "path_pre1", "Z");
+  ASSERT_TRUE(generator.isApplicable(target));
+  generator.prepareInputs(target);
+  ASSERT_TRUE(target.unbuffer_gain.has_value());
+  EXPECT_GT(*target.unbuffer_gain, 0.0f);
+}
+
+TEST_F(TestUnbufferMt, PrepareInputsSideLoadSeqCountsMarginOnce)
+{
+  // Attach a sequential side load onto path_n0 whose D pin already violates
+  // setup while Q stays above setup_slack_margin. estimatedUnbufferSlackOK()
+  // must subtract setup_slack_margin from old_slack before computing
+  // slack_degrad so the margin is not miscounted as delay degradation.
+  odb::dbNet* path_n0 = block_->findNet("path_n0");
+  odb::dbNet* clk_net = block_->findNet("clk");
+  odb::dbInst* load2 = block_->findInst("load2");
+  odb::dbMaster* dff_master = db_->findMaster("DFF_X1");
+  ASSERT_NE(path_n0, nullptr);
+  ASSERT_NE(clk_net, nullptr);
+  ASSERT_NE(load2, nullptr);
+  ASSERT_NE(dff_master, nullptr);
+
+  odb::dbInst* side_ff = odb::dbInst::create(block_, dff_master, "side_ff");
+  ASSERT_NE(side_ff, nullptr);
+  side_ff->setLocation(3000, 3000);
+  side_ff->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+
+  odb::dbNet* ff_q_net = odb::dbNet::create(block_, "side_ff_q");
+  load2->findITerm("A")->disconnect();
+  load2->findITerm("A")->connect(ff_q_net);
+  side_ff->findITerm("CK")->connect(clk_net);
+  side_ff->findITerm("D")->connect(path_n0);
+  side_ff->findITerm("Q")->connect(ff_q_net);
+
+  ep_.estimateWireParasitics();
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta_->setInputDelay(db_network_->findPin("path_in"),
+                      sta::RiseFallBoth::riseFall(),
+                      sdc->findClock("clk"),
+                      sta::RiseFall::rise(),
+                      nullptr,
+                      false,
+                      false,
+                      sta::MinMaxAll::all(),
+                      false,
+                      1.0e-9,
+                      sdc);
+  resizer_.updateParasiticsAndTiming();
+
+  const sta::Pin* side_d = db_network_->findPin("side_ff/D");
+  const sta::Pin* side_q = db_network_->findPin("side_ff/Q");
+  ASSERT_NE(side_d, nullptr);
+  ASSERT_NE(side_q, nullptr);
+  const float raw_d_slack = sta::delayAsFloat(sta_->slack(
+      sta_->graph()->pinLoadVertex(side_d), resizer_.maxAnalysisMode()));
+  const float raw_q_slack = sta::delayAsFloat(sta_->slack(
+      sta_->graph()->pinDrvrVertex(side_q), resizer_.maxAnalysisMode()));
+  ASSERT_LT(raw_d_slack, 0.0f);
+  ASSERT_GT(raw_q_slack, 0.0f);
+
+  OptimizerRunConfig margin_config = run_config_;
+  margin_config.setup_slack_margin = 0.5 * raw_q_slack;
+  ASSERT_GT(margin_config.setup_slack_margin, 0.1 * std::abs(raw_d_slack));
+
+  MoveCommitter committer(resizer_);
+  UnbufferMtGenerator generator(
+      makeGeneratorContext(resizer_, committer, margin_config, policy_config_));
+  Target target = makeTarget("path_out", "path_pre1", "Z");
+  ASSERT_TRUE(generator.isApplicable(target));
+  generator.prepareInputs(target);
+  ASSERT_TRUE(target.unbuffer_gain.has_value());
+  EXPECT_GT(*target.unbuffer_gain, 0.0f);
+}
+
 }  // namespace rsz

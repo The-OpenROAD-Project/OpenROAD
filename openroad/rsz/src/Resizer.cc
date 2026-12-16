@@ -9399,9 +9399,9 @@ bool Resizer::estimatedUnbufferSlackOK(const rsz::UnbufferSlackParams& params,
       continue;
     }
 
-    const float old_slack
-        = sta_->slack(graph_->pinLoadVertex(side_input_pin), max_)
-          - params.setup_slack_margin;
+    const float raw_old_slack
+        = sta_->slack(graph_->pinLoadVertex(side_input_pin), max_);
+    const float old_slack = raw_old_slack - params.setup_slack_margin;
     const float new_slack = old_slack - upstream_delay_delta;
     if (new_slack < 0) {
       const float slack_degrad = old_slack - new_slack;
@@ -9420,7 +9420,7 @@ bool Resizer::estimatedUnbufferSlackOK(const rsz::UnbufferSlackParams& params,
             db_network_->name(params.buffer_instance),
             db_network_->name(side_input_pin),
             new_slack,
-            old_slack,
+            raw_old_slack,
             params.setup_slack_margin,
             upstream_delay_delta);
         return false;
