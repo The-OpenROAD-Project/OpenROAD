@@ -87,18 +87,15 @@ class Rudy
   float getNetDemandInTile(odb::Rect net_rect, int x, int y) const;
 
  private:
-  // A net's terminal bounding box as it deposits wire, and the demand it
-  // puts in each unit of that box's area.
-  struct Deposit
+  struct NetDeposit
   {
     odb::Rect rect;
-    float congestion;
+    int min_x = 0;
+    int max_x = -1;
+    int min_y = 0;
+    int max_y = -1;
+    float net_congestion = 0.0f;
   };
-
-  // The single definition of the deposit model, split per net and per tile.
-  // nullopt when the net has no wire to route.
-  std::optional<Deposit> makeDeposit(odb::Rect net_rect) const;
-  static float depositDemand(const Deposit& deposit, const odb::Rect& tile_box);
 
   /**
    * \pre This function should be called after `setGridConfig`
@@ -106,42 +103,18 @@ class Rudy
   void makeGrid();
   void getResourceReductions();
   Tile& getEditableTile(int x, int y) { return grid_.at(x).at(y); }
-  void processNet(odb::dbNet* net);
-  void processIntersectionSignalNet(odb::Rect net_rect);
 
-  // Call `visit(x, y, demand)` for each tile the net's terminal bounding box
-  // covers, with the demand the net deposits there. Both the accumulated grid
-  // and the per-net query go through it.
+  NetDeposit makeNetDeposit(odb::Rect net_rect) const;
+
+  // Call `visit(x, y, demand)` for each tile in x-range [x_lo, x_hi] covered
+  // by `dep`, with the demand the net deposits there. The single definition of
+  // the deposit model; both calculateRudy() and getNetDemandInTile() go
+  // through it.
   template <typename Visitor>
-  void visitNetTiles(const odb::Rect net_bbox, Visitor&& visit) const
-  {
-    const std::optional<Deposit> deposit = makeDeposit(net_bbox);
-    if (!deposit) {
-      return;
-    }
-    const odb::Rect& net_rect = deposit->rect;
-
-    // The last column/row also covers the die remainder, so an index past it
-    // belongs to it, as in Grid::getPositionOnGrid.
-    const int min_x_index
-        = std::clamp((net_rect.xMin() - grid_block_.xMin()) / tile_size_,
-                     0,
-                     tile_cnt_x_ - 1);
-    const int max_x_index = std::min(
-        tile_cnt_x_ - 1, (net_rect.xMax() - grid_block_.xMin()) / tile_size_);
-    const int min_y_index
-        = std::clamp((net_rect.yMin() - grid_block_.yMin()) / tile_size_,
-                     0,
-                     tile_cnt_y_ - 1);
-    const int max_y_index = std::min(
-        tile_cnt_y_ - 1, (net_rect.yMax() - grid_block_.yMin()) / tile_size_);
-
-    for (int x = min_x_index; x <= max_x_index; ++x) {
-      for (int y = min_y_index; y <= max_y_index; ++y) {
-        visit(x, y, depositDemand(*deposit, grid_[x][y].getRect()));
-      }
-    }
-  }
+  void visitNetTiles(const NetDeposit& dep,
+                     int x_lo,
+                     int x_hi,
+                     Visitor&& visit) const;
 
   odb::dbBlock* block_;
   odb::Rect grid_block_;
