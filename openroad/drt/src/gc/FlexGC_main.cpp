@@ -691,7 +691,7 @@ void FlexGCWorker::Impl::checkMetalSpacing_short_obs(
   polygon_t markerPoly = rect2polygon(markerRect);
   std::vector<polygon_t> result;
   if (pins.empty()) {
-    result.push_back(markerPoly);
+    result.push_back(std::move(markerPoly));
   } else {
     bg::difference(markerPoly, pins, result);
   }

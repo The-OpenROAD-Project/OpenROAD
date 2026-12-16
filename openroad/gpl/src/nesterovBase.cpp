@@ -1166,15 +1166,15 @@ NesterovPlaceVars::NesterovPlaceVars(const PlaceOptions& options,
                         : std::max(kReferenceHpwlFloor,
                                    kReferenceHpwlFraction
                                        * static_cast<float>(design_hpwl))),
-      routability_end_overflow(options.routabilityCheckOverflow),
-      routability_snapshot_overflow(options.routabilitySnapshotOverflow),
       keepResizeBelowOverflow(options.keepResizeBelowOverflow),
       timingDrivenMode(options.timingDrivenMode),
       timingDrivenRepairTiming(options.timingDrivenRepairTiming),
       timingDrivenRepairTnsEndPercent(options.timingDrivenRepairTnsEndPercent),
       powerDrivenClockLeafOverflows(options.powerDrivenClockLeafOverflows),
       routability_driven_mode(options.routabilityDrivenMode),
-      disableRevertIfDiverge(options.disableRevertIfDiverge)
+      disableRevertIfDiverge(options.disableRevertIfDiverge),
+      routabilityInflationOverflows(options.routabilityInflationOverflows),
+      routabilityMaxInflationStep(options.routabilityMaxInflationStep)
 {
 }
 
@@ -1847,49 +1847,6 @@ void NesterovBaseCommon::updateDbGCells()
 // NesterovBaseCommon::getHpwl() is defined out-of-line in src/hpwl.cpp, where
 // it delegates to the HpwlBackend (CPU or GPU) chosen at construction.
 
-void NesterovBaseCommon::resetMinRcCellSize()
-{
-  minRcCellSize_.clear();
-  minRcCellSize_.shrink_to_fit();
-}
-
-void NesterovBaseCommon::resizeMinRcCellSize()
-{
-  minRcCellSize_.resize(nbc_gcells_.size(), odb::Rect(0, 0, 0, 0));
-}
-
-void NesterovBaseCommon::updateMinRcCellSize()
-{
-  for (auto& gCell : nbc_gcells_) {
-    if (!gCell->isStdInstance()) {
-      continue;
-    }
-
-    int idx = &gCell - nbc_gcells_.data();
-    minRcCellSize_[idx] = odb::Rect(0, 0, gCell->dx(), gCell->dy());
-  }
-}
-
-void NesterovBaseCommon::revertGCellSizeToMinRc()
-{
-  for (auto& gCell : nbc_gcells_) {
-    if (!gCell->isStdInstance()) {
-      continue;
-    }
-
-    int idx = &gCell - nbc_gcells_.data();
-    const odb::Rect& rect = minRcCellSize_[idx];
-    int dx = rect.dx();
-    int dy = rect.dy();
-
-    if (rect.area() > gCell->insts()[0]->getArea()) {
-      gCell->setSize(dx, dy, GCell::GCellChange::kRoutability);
-    } else {
-      gCell->setSize(dx, dy, GCell::GCellChange::kNone);
-    }
-  }
-}
-
 GCell* NesterovBaseCommon::getGCellByIndex(size_t idx)
 {
   if (idx >= gCellStor_.size()) {
@@ -2361,6 +2318,7 @@ NesterovBase::NesterovBase(
   initFillerGCells();
 
   nb_gcells_.reserve(pb_->getInsts().size() + fillerStor_.size());
+  db_inst_to_nb_index_.reserve(pb_->placeInsts().size());
 
   // add place instances
   for (auto& pb_inst : pb_->placeInsts()) {
@@ -2384,10 +2342,10 @@ NesterovBase::NesterovBase(
     db_inst_to_nb_index_[pb_inst->dbInst()] = gcells_index;
   }
 
-  // add filler cells to gCells_
+  // add filler cells to nb_gcells_ (filler_stor_index_to_nb_index_ is
+  // populated lazily only if routability cuts fillers).
   for (size_t i = 0; i < fillerStor_.size(); ++i) {
     nb_gcells_.emplace_back(this, i);
-    filler_stor_index_to_nb_index_[i] = nb_gcells_.size() - 1;
   }
 
   debugPrint(log_,
@@ -3347,29 +3305,27 @@ void NesterovBase::initDensity1()
   assert(omp_get_thread_num() == 0);
   const int gCellSize = nb_gcells_.size();
   curSLPCoordi_.resize(gCellSize, FloatPoint());
-  curSLPWireLengthGrads_.resize(gCellSize, FloatPoint());
-  curSLPDensityGrads_.resize(gCellSize, FloatPoint());
   curSLPSumGrads_.resize(gCellSize, FloatPoint());
 
   nextSLPCoordi_.resize(gCellSize, FloatPoint());
-  nextSLPWireLengthGrads_.resize(gCellSize, FloatPoint());
-  nextSLPDensityGrads_.resize(gCellSize, FloatPoint());
   nextSLPSumGrads_.resize(gCellSize, FloatPoint());
 
   prevSLPCoordi_.resize(gCellSize, FloatPoint());
-  prevSLPWireLengthGrads_.resize(gCellSize, FloatPoint());
-  prevSLPDensityGrads_.resize(gCellSize, FloatPoint());
   prevSLPSumGrads_.resize(gCellSize, FloatPoint());
+
+  wireLengthGrads_.resize(gCellSize, FloatPoint());
+  densityGrads_.resize(gCellSize, FloatPoint());
 
   curCoordi_.resize(gCellSize, FloatPoint());
   nextCoordi_.resize(gCellSize, FloatPoint());
 
   initCoordi_.resize(gCellSize, FloatPoint());
 
-  snapshotCoordi_.resize(gCellSize, FloatPoint());
-  snapshotSLPCoordi_.resize(gCellSize, FloatPoint());
-  snapshotSLPSumGrads_.resize(gCellSize, FloatPoint());
-  snapshotPrevSLPSumGrads_.resize(gCellSize, FloatPoint());
+  snapshot_saved_ = false;
+  snapshotCoordi_.clear();
+  snapshotSLPCoordi_.clear();
+  snapshotSLPSumGrads_.clear();
+  snapshotPrevSLPSumGrads_.clear();
 
 #pragma omp parallel for num_threads(nbc_->getNumThreads())
   for (auto& gCell : nb_gcells_) {
@@ -3432,9 +3388,9 @@ void NesterovBase::rebuildNbDeviceCtx()
     return;
   }
   // Always reconstruct: sized to nb_gcells_.size(). Cheap relative to the
-  // host-side resize work the callers already do, and cutFillerCells /
-  // restoreRemovedFillers depend on the rebuild to keep the GPU path live
-  // (otherwise the next nb_device_ctx_ guard falls through to CPU silently).
+  // host-side resize work the callers already do, and cutFillerCells depends on
+  // the rebuild to keep the GPU path live (otherwise the next nb_device_ctx_
+  // guard falls through to CPU silently).
   nb_device_ctx_ = std::make_unique<NesterovDeviceContext>(nb_gcells_, bg_);
   nb_device_ctx_->syncCoordsToDevice(curSLPCoordi_,
                                      prevSLPCoordi_,
@@ -3713,29 +3669,20 @@ void NesterovBase::updateGradients(std::vector<FloatPoint>& sumGrads,
 
 void NesterovBase::nbUpdatePrevGradient(float wlCoeffX, float wlCoeffY)
 {
-  updateGradients(prevSLPSumGrads_,
-                  prevSLPWireLengthGrads_,
-                  prevSLPDensityGrads_,
-                  wlCoeffX,
-                  wlCoeffY);
+  updateGradients(
+      prevSLPSumGrads_, wireLengthGrads_, densityGrads_, wlCoeffX, wlCoeffY);
 }
 
 void NesterovBase::nbUpdateCurGradient(float wlCoeffX, float wlCoeffY)
 {
-  updateGradients(curSLPSumGrads_,
-                  curSLPWireLengthGrads_,
-                  curSLPDensityGrads_,
-                  wlCoeffX,
-                  wlCoeffY);
+  updateGradients(
+      curSLPSumGrads_, wireLengthGrads_, densityGrads_, wlCoeffX, wlCoeffY);
 }
 
 void NesterovBase::nbUpdateNextGradient(float wlCoeffX, float wlCoeffY)
 {
-  updateGradients(nextSLPSumGrads_,
-                  nextSLPWireLengthGrads_,
-                  nextSLPDensityGrads_,
-                  wlCoeffX,
-                  wlCoeffY);
+  updateGradients(
+      nextSLPSumGrads_, wireLengthGrads_, densityGrads_, wlCoeffX, wlCoeffY);
 }
 
 void NesterovBase::updateInitialPrevSLPCoordi()
@@ -3842,8 +3789,6 @@ void NesterovBase::updateNextIter(const int iter)
 
   // swap vector pointers
   std::swap(prevSLPCoordi_, curSLPCoordi_);
-  std::swap(prevSLPWireLengthGrads_, curSLPWireLengthGrads_);
-  std::swap(prevSLPDensityGrads_, curSLPDensityGrads_);
   std::swap(prevSLPSumGrads_, curSLPSumGrads_);
 
   // Prevent locked instances from moving
@@ -3851,16 +3796,12 @@ void NesterovBase::updateNextIter(const int iter)
   for (size_t k = 0; k < nb_gcells_.size(); ++k) {
     if (nb_gcells_[k]->isInstance() && nb_gcells_[k]->isLocked()) {
       nextSLPCoordi_[k] = curSLPCoordi_[k];
-      nextSLPWireLengthGrads_[k] = curSLPWireLengthGrads_[k];
-      nextSLPDensityGrads_[k] = curSLPDensityGrads_[k];
       nextSLPSumGrads_[k] = curSLPSumGrads_[k];
       nextCoordi_[k] = curCoordi_[k];
     }
   }
 
   std::swap(curSLPCoordi_, nextSLPCoordi_);
-  std::swap(curSLPWireLengthGrads_, nextSLPWireLengthGrads_);
-  std::swap(curSLPDensityGrads_, nextSLPDensityGrads_);
   std::swap(curSLPSumGrads_, nextSLPSumGrads_);
 
   std::swap(curCoordi_, nextCoordi_);
@@ -3949,8 +3890,6 @@ void NesterovBase::updateNextIter(const int iter)
 
   densityPenalty_ *= phiCoef;
   prev_hpwl_ = hpwl;
-
-  peak_coordi_distance_ = std::max(peak_coordi_distance_, coordiDistance_);
 
   if (iter > 50 && minSumOverflow_ > sum_overflow_) {
     minSumOverflow_ = sum_overflow_;
@@ -4094,21 +4033,20 @@ void NesterovBase::saveSnapshot()
   // values, not zeros.
   pullSlpFromDevice();
 
-  // save snapshots for routability-driven
+  // Save snapshot for divergence recovery.
   snapshotCoordi_ = curCoordi_;
   snapshotSLPCoordi_ = curSLPCoordi_;
   snapshotSLPSumGrads_ = curSLPSumGrads_;
   snapshotPrevSLPSumGrads_ = prevSLPSumGrads_;
   snapshotDensityPenalty_ = densityPenalty_;
   snapshotStepLength_ = stepLength_;
+  snapshot_saved_ = true;
   if (io_) {
     io_->saveSnapshot();
   }
 }
 
-bool NesterovBase::checkConvergence(int gpl_iter_count,
-                                    int routability_gpl_iter_count,
-                                    RouteBase* rb)
+bool NesterovBase::checkConvergence(int gpl_iter_count, RouteBase* rb)
 {
   assert(omp_get_thread_num() == 0);
   if (isConverged_) {
@@ -4140,13 +4078,6 @@ bool NesterovBase::checkConvergence(int gpl_iter_count,
       log_->info(
           GPL, 1001, "Global placement finished at iteration {}", final_iter);
       log_->metric("gpl__convergence__iteration", final_iter);
-      if (npVars_->routability_driven_mode) {
-        log_->info(GPL,
-                   1017,
-                   "Routability mode iteration count: {}",
-                   routability_gpl_iter_count);
-        log_->metric("gpl__routability__iteration", routability_gpl_iter_count);
-      }
     }
 
     if (npVars_->routability_driven_mode) {
@@ -4227,28 +4158,6 @@ bool NesterovBase::checkConvergence(int gpl_iter_count,
   return false;
 }
 
-// Displacement is not monotone over a run: it is small while the penalty is
-// still weak, peaks as the cells spread, and falls again as the placement
-// settles. So "settled" cannot mean "small" - it has to mean "down from the
-// peak". The quiet opening stretch also reads as settled by that test, which
-// is harmless because every caller conjoins this with an overflow gate that
-// the opening stretch cannot pass.
-bool NesterovBase::isSettled() const
-{
-  if (peak_coordi_distance_ <= 0) {
-    return false;
-  }
-  return coordiDistance_ <= kSettleFraction * peak_coordi_distance_;
-}
-
-float NesterovBase::getSettleRatio() const
-{
-  if (peak_coordi_distance_ <= 0) {
-    return 1.0f;
-  }
-  return coordiDistance_ / peak_coordi_distance_;
-}
-
 bool NesterovBase::checkDivergence()
 {
   if (sum_overflow_ < 0.2f && sum_overflow_ - minSumOverflow_ >= 0.02f
@@ -4290,7 +4199,7 @@ bool NesterovBase::checkDivergence()
 
 bool NesterovBase::revertToSnapshot()
 {
-  if (isConverged_) {
+  if (isConverged_ || !snapshot_saved_) {
     return true;
   }
   // CPU semantics keep the pre-revert prevSLP coords (they are NOT part of
@@ -4468,10 +4377,12 @@ void NesterovBase::updateGCellState()
 
       // analogous to NesterovBase::initDensity1()
       updateDensityCoordiLayoutInside(gcell);
+      const FloatPoint pt(gcell->dCx(), gcell->dCy());
       curSLPCoordi_[gcells_index] = prevSLPCoordi_[gcells_index]
-          = curCoordi_[gcells_index] = initCoordi_[gcells_index]
-          = snapshotCoordi_[gcells_index] = snapshotSLPCoordi_[gcells_index]
-          = FloatPoint(gcell->dCx(), gcell->dCy());
+          = curCoordi_[gcells_index] = initCoordi_[gcells_index] = pt;
+      if (snapshot_saved_) {
+        snapshotCoordi_[gcells_index] = snapshotSLPCoordi_[gcells_index] = pt;
+      }
 
       // Gradients are left to NesterovPlace::refreshCurGradients(), which
       // evaluates every GCell once the whole repair has landed. The prev slot
@@ -4534,7 +4445,6 @@ size_t NesterovBaseCommon::createCbkGCell(odb::dbInst* db_inst)
   pb_insts_stor_.push_back(pb_inst);
   GCell gcell(&pb_insts_stor_.back());
   gCellStor_.push_back(gcell);
-  minRcCellSize_.emplace_back(gcell.lx(), gcell.ly(), gcell.ux(), gcell.uy());
   GCell* gcell_ptr = &gCellStor_.back();
   gCellMap_[gcell_ptr->insts()[0]] = gcell_ptr;
   db_inst_to_nbc_index_map_[db_inst] = gCellStor_.size() - 1;
@@ -4675,7 +4585,6 @@ NesterovBaseCommon::destroyCbkGCell(odb::dbInst* db_inst)
   std::optional<std::pair<odb::dbInst*, size_t>> replacement = std::nullopt;
   if (index_remove != last_index) {
     std::swap(gCellStor_[index_remove], gCellStor_[last_index]);
-    std::swap(minRcCellSize_[index_remove], minRcCellSize_[last_index]);
 
     odb::dbInst* swapped_inst = gCellStor_[index_remove].insts()[0]->dbInst();
     db_inst_to_nbc_index_map_[swapped_inst] = index_remove;
@@ -4690,7 +4599,6 @@ NesterovBaseCommon::destroyCbkGCell(odb::dbInst* db_inst)
   deleted_gcells_count_++;
 
   gCellStor_.pop_back();
-  minRcCellSize_.pop_back();
   return replacement;
 }
 
@@ -4723,33 +4631,6 @@ void NesterovBase::cutFillerCells(int64_t inflation_area)
        i >= 0 && removed_count < max_fllers_to_remove;
        --i) {
     if (nb_gcells_[i]->isFiller()) {
-      const GCell& removed = fillerStor_[nb_gcells_[i].getStorageIndex()];
-      removed_fillers_.push_back(RemovedFillerState{
-          .gcell = removed,
-          .curSLPCoordi = curSLPCoordi_[i],
-          .curSLPWireLengthGrads = curSLPWireLengthGrads_[i],
-          .curSLPDensityGrads = curSLPDensityGrads_[i],
-          .curSLPSumGrads = curSLPSumGrads_[i],
-
-          .nextSLPCoordi = nextSLPCoordi_[i],
-          .nextSLPWireLengthGrads = nextSLPWireLengthGrads_[i],
-          .nextSLPDensityGrads = nextSLPDensityGrads_[i],
-          .nextSLPSumGrads = nextSLPSumGrads_[i],
-
-          .prevSLPCoordi = prevSLPCoordi_[i],
-          .prevSLPWireLengthGrads = prevSLPWireLengthGrads_[i],
-          .prevSLPDensityGrads = prevSLPDensityGrads_[i],
-          .prevSLPSumGrads = prevSLPSumGrads_[i],
-
-          .curCoordi = curCoordi_[i],
-          .nextCoordi = nextCoordi_[i],
-          .initCoordi = initCoordi_[i],
-
-          .snapshotCoordi = snapshotCoordi_[i],
-          .snapshotSLPCoordi = snapshotSLPCoordi_[i],
-          .snapshotSLPSumGrads = snapshotSLPSumGrads_[i],
-          .snapshotPrevSLPSumGrads = snapshotPrevSLPSumGrads_[i]});
-
       destroyFillerGCell(i);
       availableFillerArea -= single_filler_area;
       inflation_area -= single_filler_area;
@@ -4825,8 +4706,22 @@ void NesterovBase::cutFillerCells(int64_t inflation_area)
   rebuildNbDeviceCtx();
 }
 
+void NesterovBase::ensureFillerIndexMap()
+{
+  if (filler_stor_index_to_nb_index_.size() == fillerStor_.size()) {
+    return;
+  }
+  filler_stor_index_to_nb_index_.assign(fillerStor_.size(), 0);
+  for (size_t idx = 0; idx < nb_gcells_.size(); ++idx) {
+    if (!nb_gcells_[idx].isNesterovBaseCommon()) {
+      filler_stor_index_to_nb_index_[nb_gcells_[idx].getStorageIndex()] = idx;
+    }
+  }
+}
+
 void NesterovBase::destroyFillerGCell(size_t nb_index_remove)
 {
+  ensureFillerIndexMap();
   debugPrint(log_,
              GPL,
              "callbacks",
@@ -4864,120 +4759,18 @@ void NesterovBase::destroyFillerGCell(size_t nb_index_remove)
   }
   swapAndPopParallelVectors(nb_index_remove, nb_last_index);
   nb_gcells_.pop_back();
-  filler_stor_index_to_nb_index_.erase(stor_index_remove);
   if (nb_index_remove != nb_last_index) {
     rebindHandleIndex(nb_index_remove);
   }
 
   if (stor_index_remove != stor_last_index) {
-    size_t replacer_index
-        = filler_stor_index_to_nb_index_.find(stor_last_index)->second;
+    size_t replacer_index = filler_stor_index_to_nb_index_[stor_last_index];
     std::swap(fillerStor_[stor_index_remove], fillerStor_[stor_last_index]);
     nb_gcells_[replacer_index].updateHandle(this, stor_index_remove);
     filler_stor_index_to_nb_index_[stor_index_remove] = replacer_index;
   }
+  filler_stor_index_to_nb_index_.pop_back();
   fillerStor_.pop_back();
-}
-
-void NesterovBase::restoreRemovedFillers()
-{
-  pullCoordsFromDevice();
-  debugPrint(log_,
-             GPL,
-             "routability",
-             1,
-             "Restoring {} previously removed fillers.",
-             removed_fillers_.size());
-
-  if (removed_fillers_.empty()) {
-    return;
-  }
-
-  size_t num_fill_before = fillerStor_.size();
-  int64_t area_before = totalFillerArea_;
-
-  for (const auto& filler : removed_fillers_) {
-    fillerStor_.push_back(filler.gcell);
-    size_t new_index = fillerStor_.size() - 1;
-    nb_gcells_.emplace_back(this, new_index);
-    filler_stor_index_to_nb_index_[new_index] = nb_gcells_.size() - 1;
-
-    appendParallelVectors();
-    size_t idx = nb_gcells_.size() - 1;
-    debugPrint(log_, GPL, "callbacks", 2, "restore filler nb index:  {}", idx);
-    // Restore parallel vector data
-    curSLPCoordi_[idx] = filler.curSLPCoordi;
-    curSLPWireLengthGrads_[idx] = filler.curSLPWireLengthGrads;
-    curSLPDensityGrads_[idx] = filler.curSLPDensityGrads;
-    curSLPSumGrads_[idx] = filler.curSLPSumGrads;
-
-    nextSLPCoordi_[idx] = filler.nextSLPCoordi;
-    nextSLPWireLengthGrads_[idx] = filler.nextSLPWireLengthGrads;
-    nextSLPDensityGrads_[idx] = filler.nextSLPDensityGrads;
-    nextSLPSumGrads_[idx] = filler.nextSLPSumGrads;
-
-    prevSLPCoordi_[idx] = filler.prevSLPCoordi;
-    prevSLPWireLengthGrads_[idx] = filler.prevSLPWireLengthGrads;
-    prevSLPDensityGrads_[idx] = filler.prevSLPDensityGrads;
-    prevSLPSumGrads_[idx] = filler.prevSLPSumGrads;
-
-    curCoordi_[idx] = filler.curCoordi;
-    nextCoordi_[idx] = filler.nextCoordi;
-    initCoordi_[idx] = filler.initCoordi;
-
-    snapshotCoordi_[idx] = filler.snapshotCoordi;
-    snapshotSLPCoordi_[idx] = filler.snapshotSLPCoordi;
-    snapshotSLPSumGrads_[idx] = filler.snapshotSLPSumGrads;
-    snapshotPrevSLPSumGrads_[idx] = filler.snapshotPrevSLPSumGrads;
-
-    totalFillerArea_ += getFillerCellArea();
-  }
-
-  size_t num_fill_after = fillerStor_.size();
-  int64_t area_after = totalFillerArea_;
-
-  double rel_count_change
-      = (num_fill_before > 0)
-            ? (static_cast<double>(num_fill_after - num_fill_before)
-               / num_fill_before)
-                  * 100.0
-            : 0.0;
-
-  double rel_area_change = (area_before > 0)
-                               ? (static_cast<double>(area_after - area_before)
-                                  / static_cast<double>(area_before))
-                                     * 100.0
-                               : 0.0;
-
-  dbBlock* block = pb_->db()->getChip()->getBlock();
-  double area_before_um = block->dbuAreaToMicrons(area_before);
-  double area_after_um = block->dbuAreaToMicrons(area_after);
-
-  debugPrint(log_,
-             GPL,
-             "routability",
-             1,
-             "Number of fillers before restoration {} and after {} . Relative "
-             "change: {:+.2f}%%",
-             num_fill_before,
-             num_fill_after,
-             rel_count_change);
-
-  debugPrint(log_,
-             GPL,
-             "routability",
-             1,
-             "Total filler area before restoration {:.2f} and after {:.2f} "
-             "(um^2). Relative change: {:+.2f}%%",
-             area_before_um,
-             area_after_um,
-             rel_area_change);
-
-  removed_fillers_.clear();
-
-  // Symmetric with cutFillerCells: nb_gcells_ has grown back; rebuild the
-  // GPU device context against the new size.
-  rebuildNbDeviceCtx();
 }
 
 void NesterovBase::redistributeFillerCells()
@@ -5103,12 +4896,14 @@ void NesterovBase::redistributeFillerCells()
     nextCoordi_[i] = pos;
     nextSLPCoordi_[i] = pos;
     initCoordi_[i] = pos;
-    snapshotCoordi_[i] = pos;
-    snapshotSLPCoordi_[i] = pos;
+    if (snapshot_saved_) {
+      snapshotCoordi_[i] = pos;
+      snapshotSLPCoordi_[i] = pos;
+    }
 
     // Reset the gradients
-    curSLPWireLengthGrads_[i] = FloatPoint();
-    curSLPDensityGrads_[i] = FloatPoint();
+    wireLengthGrads_[i] = FloatPoint();
+    densityGrads_[i] = FloatPoint();
     curSLPSumGrads_[i] = FloatPoint();
 
     --remaining_in_bin;
@@ -5250,24 +5045,20 @@ void NesterovBase::swapAndPopParallelVectors(size_t remove_index,
              last_index);
 
   // Avoid modifying this if snapshot has not been saved yet.
-  if (curSLPCoordi_.size() == snapshotCoordi_.size()) {
+  if (snapshot_saved_) {
     swapAndPop(snapshotCoordi_, remove_index, last_index);
     swapAndPop(snapshotSLPCoordi_, remove_index, last_index);
     swapAndPop(snapshotSLPSumGrads_, remove_index, last_index);
     swapAndPop(snapshotPrevSLPSumGrads_, remove_index, last_index);
   }
   swapAndPop(curSLPCoordi_, remove_index, last_index);
-  swapAndPop(curSLPWireLengthGrads_, remove_index, last_index);
-  swapAndPop(curSLPDensityGrads_, remove_index, last_index);
   swapAndPop(curSLPSumGrads_, remove_index, last_index);
   swapAndPop(nextSLPCoordi_, remove_index, last_index);
-  swapAndPop(nextSLPWireLengthGrads_, remove_index, last_index);
-  swapAndPop(nextSLPDensityGrads_, remove_index, last_index);
   swapAndPop(nextSLPSumGrads_, remove_index, last_index);
   swapAndPop(prevSLPCoordi_, remove_index, last_index);
-  swapAndPop(prevSLPWireLengthGrads_, remove_index, last_index);
-  swapAndPop(prevSLPDensityGrads_, remove_index, last_index);
   swapAndPop(prevSLPSumGrads_, remove_index, last_index);
+  swapAndPop(wireLengthGrads_, remove_index, last_index);
+  swapAndPop(densityGrads_, remove_index, last_index);
   swapAndPop(curCoordi_, remove_index, last_index);
   swapAndPop(nextCoordi_, remove_index, last_index);
   swapAndPop(initCoordi_, remove_index, last_index);
@@ -5299,8 +5090,10 @@ void NesterovBase::rebindHandleIndex(size_t nb_index)
     return;
   }
 
-  auto it = filler_stor_index_to_nb_index_.find(stor_index);
-  if (it == filler_stor_index_to_nb_index_.end()) {
+  if (filler_stor_index_to_nb_index_.empty()) {
+    return;
+  }
+  if (stor_index >= filler_stor_index_to_nb_index_.size()) {
     debugPrint(log_,
                GPL,
                "callbacks",
@@ -5310,29 +5103,25 @@ void NesterovBase::rebindHandleIndex(size_t nb_index)
                stor_index);
     return;
   }
-  it->second = nb_index;
+  filler_stor_index_to_nb_index_[stor_index] = nb_index;
 }
 
 void NesterovBase::appendParallelVectors()
 {
-  if (curSLPCoordi_.size() == snapshotCoordi_.size()) {
+  if (snapshot_saved_) {
     snapshotCoordi_.emplace_back();
     snapshotSLPCoordi_.emplace_back();
     snapshotSLPSumGrads_.emplace_back();
     snapshotPrevSLPSumGrads_.emplace_back();
   }
   curSLPCoordi_.emplace_back();
-  curSLPWireLengthGrads_.emplace_back();
-  curSLPDensityGrads_.emplace_back();
   curSLPSumGrads_.emplace_back();
   nextSLPCoordi_.emplace_back();
-  nextSLPWireLengthGrads_.emplace_back();
-  nextSLPDensityGrads_.emplace_back();
   nextSLPSumGrads_.emplace_back();
   prevSLPCoordi_.emplace_back();
-  prevSLPWireLengthGrads_.emplace_back();
-  prevSLPDensityGrads_.emplace_back();
   prevSLPSumGrads_.emplace_back();
+  wireLengthGrads_.emplace_back();
+  densityGrads_.emplace_back();
   curCoordi_.emplace_back();
   nextCoordi_.emplace_back();
   initCoordi_.emplace_back();
@@ -5402,18 +5191,14 @@ void NesterovBase::writeGCellVectorsToCSV(const std::string& filename,
     };
 
     add_header("curSLPCoordi");
-    add_header("curSLPWireLengthGrads");
-    add_header("curSLPDensityGrads");
+    add_header("wireLengthGrads");
+    add_header("densityGrads");
     add_header("curSLPSumGrads");
 
     add_header("nextSLPCoordi");
-    add_header("nextSLPWireLengthGrads");
-    add_header("nextSLPDensityGrads");
     add_header("nextSLPSumGrads");
 
     add_header("prevSLPCoordi");
-    add_header("prevSLPWireLengthGrads");
-    add_header("prevSLPDensityGrads");
     add_header("prevSLPSumGrads");
 
     add_header("curCoordi");
@@ -5442,29 +5227,31 @@ void NesterovBase::writeGCellVectorsToCSV(const std::string& filename,
     };
 
     add_value(curSLPCoordi_);
-    add_value(curSLPWireLengthGrads_);
-    add_value(curSLPDensityGrads_);
+    add_value(wireLengthGrads_);
+    add_value(densityGrads_);
     add_value(curSLPSumGrads_);
 
     add_value(nextSLPCoordi_);
-    add_value(nextSLPWireLengthGrads_);
-    add_value(nextSLPDensityGrads_);
     add_value(nextSLPSumGrads_);
 
     add_value(prevSLPCoordi_);
-    add_value(prevSLPWireLengthGrads_);
-    add_value(prevSLPDensityGrads_);
     add_value(prevSLPSumGrads_);
 
     add_value(curCoordi_);
     add_value(nextCoordi_);
     add_value(initCoordi_);
 
-    if (snapshotCoordi_.size() == curSLPCoordi_.size()) {
+    if (snapshot_saved_) {
       add_value(snapshotCoordi_);
       add_value(snapshotSLPCoordi_);
       add_value(snapshotSLPSumGrads_);
       add_value(snapshotPrevSLPSumGrads_);
+    } else {
+      // Snapshot vectors are allocated on the first snapshot; write zeros
+      // until then so every row matches the header.
+      for (int k = 0; k < 4; ++k) {
+        file << ",0,0";
+      }
     }
 
     file << "\n";

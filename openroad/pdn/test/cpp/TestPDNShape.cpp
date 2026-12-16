@@ -1,18 +1,21 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2025, The OpenROAD Authors
 
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include "PdnTest.h"
 #include "connect.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
+#include "odb/isotropy.h"
 #include "odb/lefin.h"
 #include "shape.h"
-#include "techlayer.h"
 #include "tst/db_fixture.h"
 #include "tst/physical_builder.h"
 #include "via.h"
@@ -464,10 +467,12 @@ TEST_F(TestShape, RectWithLargestHalo)
 {
   Shape s(metal1_, power_, odb::Rect(0, 0, 100, 50));
   s.setObstruction(odb::Rect(-3, -2, 105, 52));  // l=3, b=2, r=5, t=2
-  Shape::ObstructionHalo halo{/*left=*/10,
-                              /*top=*/4,
-                              /*right=*/1,
-                              /*bottom=*/0};
+  Shape::ObstructionHalo halo{
+      .left = 10,
+      .top = 4,
+      .right = 1,
+      .bottom = 0,
+  };
   const odb::Rect r = s.getRectWithLargestObstructionHalo(halo);
   EXPECT_EQ(r.xMin(), -10);  // max(3, 10) on left
   EXPECT_EQ(r.yMin(), -2);   // max(2, 0) on bottom
@@ -481,7 +486,12 @@ TEST_F(TestShape, RectWithLargestHaloIgnoresDieAbsence)
   Shape s(metal1_, odb::Rect(0, 0, 100, 50), Shape::kObs);
   s.setObstruction(odb::Rect(-3, -2, 105, 52));
   s.setIsDieAbsence();
-  const Shape::ObstructionHalo halo{10, 4, 1, 0};
+  const Shape::ObstructionHalo halo{
+      .left = 10,
+      .top = 4,
+      .right = 1,
+      .bottom = 0,
+  };
   EXPECT_EQ(s.getRectWithLargestObstructionHalo(halo), s.getRect());
 }
 

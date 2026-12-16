@@ -198,6 +198,12 @@ class Grid
     }
     padding_reserved_by_[idx] = cell;
   }
+  void ensurePaddingReservations()
+  {
+    if (padding_reserved_by_.empty()) {
+      padding_reserved_by_.assign(pixels_.size(), nullptr);
+    }
+  }
   void clearPaddingReservations()
   {
     std::vector<Node*>().swap(padding_reserved_by_);
