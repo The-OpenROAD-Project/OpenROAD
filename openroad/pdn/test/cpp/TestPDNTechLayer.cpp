@@ -2,11 +2,14 @@
 // Copyright (c) 2025, The OpenROAD Authors
 
 #include <optional>
+#include <stdexcept>
 #include <vector>
 
 #include "PdnTest.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
+#include "odb/geom.h"
 #include "techlayer.h"
 #include "tst/physical_builder.h"
 
@@ -178,7 +181,7 @@ TEST_F(TestTechLayer, SnapToGridSelectsClosestGridLine)
       = makeMetal(tech(), "m1", odb::dbTechLayerDir::HORIZONTAL);
   odb::dbTrackGrid* tracks = odb::dbTrackGrid::create(block(), layer);
   // y tracks at 0, 100, 200, 300, 400.
-  tracks->addGridPatternY(/*origin=*/0, /*line_count=*/5, /*step=*/100);
+  tracks->addGridPatternY(/*origin_y=*/0, /*line_count=*/5, /*step=*/100);
   TechLayer tl(layer);
   tl.populateGrid(block());
   ASSERT_TRUE(tl.hasGrid());

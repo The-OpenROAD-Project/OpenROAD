@@ -12,7 +12,6 @@
 #include <utility>
 #include <vector>
 
-#include "syn/lir/Checksum.h"
 #include "syn/lir/ConstPool.h"
 #include "syn/lir/ConstView.h"
 #include "syn/lir/Design.h"
@@ -23,6 +22,7 @@
 #include "syn/lir/Op.h"
 #include "syn/lir/RegClassPool.h"
 #include "syn/lir/SourceLoc.h"
+#include "syn/utils/Checksum.h"
 
 namespace syn::lir {
 
@@ -106,9 +106,6 @@ ObjId Module::appendObject(Op op,
       || fanins.size() > static_cast<size_t>(std::numeric_limits<int>::max())
       || !faninArenaFits(fanins.size() + 1)) {
     return ObjId();
-  }
-  if (!hasSignedFlag(op)) {
-    flags.is_signed = false;  // canonical: the flag means nothing on `op`
   }
   // `fanins` may be a span into `fanins_` (e.g. `module.fanins(other)`).
   // Capture its index offset before growing `fanins_` can reallocate it.
@@ -224,7 +221,6 @@ uint64_t Module::objChecksum(const Design& design, ObjId id) const
   const ObjRecord& rec = record(id);
   hash = checksumCombine(hash, static_cast<uint64_t>(rec.op));
   hash = checksumCombine(hash, static_cast<uint32_t>(rec.width));
-  hash = checksumCombine(hash, rec.flags.is_signed ? 1 : 0);
 
   const std::span<const ObjId> fanin_ids = fanins(id);
   hash = checksumCombine(hash, fanin_ids.size());

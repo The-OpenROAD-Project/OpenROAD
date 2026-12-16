@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <exception>
+
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "openroad/odb/test/cpp/helper/helper.h"

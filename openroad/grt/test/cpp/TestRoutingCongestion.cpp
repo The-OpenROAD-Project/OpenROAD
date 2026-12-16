@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <cstddef>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "grt/GlobalRouter.h"
@@ -126,7 +128,7 @@ class RoutingCongestionTest : public tst::IntegratedFixture
     const std::vector<RoutingCongestion::GCell> gcells
         = congestion_->gcellsByCongestion(region, region.center());
     logger_.report("{}: {} gcells, source {}", label, gcells.size(), source());
-    for (int i = 0; i < count && i < static_cast<int>(gcells.size()); i++) {
+    for (int i = 0; i < count && std::cmp_less(i, gcells.size()); i++) {
       const RoutingCongestion::GCell& gcell = gcells[i];
       logger_.report("  ({:6d}, {:6d}) .. ({:6d}, {:6d})  congestion {:.3f}",
                      gcell.rect.xMin(),
@@ -614,6 +616,30 @@ TEST_F(RoutingCongestionCugrTest, CugrProducesAUsableCongestionMap)
   logger_.report("cugr congestion range over the core: {:.3f} .. {:.3f}",
                  gcells.front().congestion,
                  gcells.back().congestion);
+}
+
+TEST_F(RoutingCongestionCugrTest, SaveCongestionEmitsMarkersWithSources)
+{
+  grt_.setAdjustment(0.95f);
+  runGlobalRoute();
+  odb::dbMarkerCategory* category = block_->findMarkerCategory("Global route");
+  ASSERT_NE(category, nullptr);
+
+  int marker_count = 0;
+  for (odb::dbMarkerCategory* subcat : category->getMarkerCategories()) {
+    const std::string name = subcat->getName();
+    EXPECT_TRUE(name == "Horizontal congestion"
+                || name == "Vertical congestion")
+        << name;
+    for (odb::dbMarker* marker : subcat->getMarkers()) {
+      marker_count++;
+      EXPECT_NE(marker->getTechLayer(), nullptr);
+      EXPECT_FALSE(marker->getShapes().empty());
+      EXPECT_FALSE(marker->getSources().empty());
+      EXPECT_NE(marker->getComment().find("congestion:"), std::string::npos);
+    }
+  }
+  EXPECT_GT(marker_count, 0);
 }
 
 }  // namespace

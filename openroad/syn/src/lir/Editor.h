@@ -113,28 +113,21 @@ class Editor
   // Adds an object. Fanins must already exist. add() takes the same ops as
   // ModuleBuilder::add(), except kFan (use getOrAddFan()). After adding a
   // kCell, call getOrAddFan() for each output >= 1.
-  ObjId add(Op op,
-            int width,
-            std::span<const ObjId> fanins,
-            uint32_t data = 0,
-            Signedness signedness = Signedness::kUnsigned);
+  ObjId add(Op op, int width, std::span<const ObjId> fanins, uint32_t data = 0);
   ObjId add(Op op,
             int width,
             std::initializer_list<ObjId> fanins,
-            uint32_t data = 0,
-            Signedness signedness = Signedness::kUnsigned);
+            uint32_t data = 0);
   ObjId addConst(int width, uint32_t bits, uint32_t x_mask = 0);
   ObjId addConst(ConstView value, ConstPool& pool);
   // As in ModuleBuilder: the output first (its pair link unset), then the
   // input once its pins exist.
-  ObjId addRegisterOut(int width,
-                       RegClassId reg_class,
-                       Signedness signedness = Signedness::kUnsigned);
+  ObjId addRegisterOut(int width, RegClassId reg_class);
   ObjId addRegisterIn(ObjId reg_out, std::span<const ObjId> pins);
   ObjId addRegisterIn(ObjId reg_out, std::initializer_list<ObjId> pins);
   // A loop pair (a wire cut in two): add the output first, then the input
   // with the wire's driver (same width). The driver may read the output.
-  ObjId addLoopOut(int width, Signedness signedness = Signedness::kUnsigned);
+  ObjId addLoopOut(int width);
   ObjId addLoopIn(ObjId loop_out, ObjId driver);
   // Returns the kFan of output `output` of `owner` (kInst, kCell or RegOut),
   // creating it if missing; an existing one must have `width` bits. For a
@@ -312,11 +305,9 @@ class Editor
 inline ObjId Editor::add(Op op,
                          int width,
                          std::initializer_list<ObjId> fanins,
-                         uint32_t data,
-                         Signedness signedness)
+                         uint32_t data)
 {
-  return add(
-      op, width, std::span(fanins.begin(), fanins.size()), data, signedness);
+  return add(op, width, std::span(fanins.begin(), fanins.size()), data);
 }
 
 inline ObjId Editor::addRegisterIn(ObjId reg_out,

@@ -9,6 +9,7 @@
 #include "drt-global.h"
 #include "fixture.h"
 #include "frBaseTypes.h"
+#include "gtest/gtest.h"
 #include "io/io.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"

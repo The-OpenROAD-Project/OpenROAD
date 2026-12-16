@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "fsv/Geometry.h"
 #include "fsv/Stack.h"
@@ -91,10 +92,11 @@ Geometry2D crossSection(const Geometry& geometry)
   for (int net = 0; net < geometry.netCount(); net++) {
     section.addNet(geometry.netName(net));
   }
-  for (int b = 0; b < static_cast<int>(geometry.boxes().size()); b++) {
+  for (int b = 0; std::cmp_less(b, geometry.boxes().size()); b++) {
     const Box& box = geometry.boxes()[b];
-    section.addRect(geometry.boxNet(b),
-                    {{box.lo[0], box.lo[2]}, {box.hi[0], box.hi[2]}});
+    section.addRect(
+        geometry.boxNet(b),
+        {.lo = {box.lo[0], box.lo[2]}, .hi = {box.hi[0], box.hi[2]}});
   }
   return section;
 }
