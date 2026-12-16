@@ -239,13 +239,18 @@ void LatencyBalancer::buildGraph(odb::dbNet* clkInputNet)
         if (!sink && !propagateClock(sinkIterm)) {
           continue;
         }
+        bool nestedClockSource = false;
         if (!sink) {
           // Only propagating instances are traversed through their output net.
           // Stop at a nested SDC clock source (e.g. create_clock or
           // create_generated_clock on a buffer/mux/ICG output), which has its
           // own top-level builder and LatencyBalancer.
           odb::dbITerm* outTerm = sinkInst->getFirstOutput();
-          if (!outTerm || !outTerm->getNet() || isClockSource(outTerm)) {
+          if (!outTerm || !outTerm->getNet()) {
+            continue;
+          }
+          nestedClockSource = isClockSource(outTerm);
+          if (nestedClockSource && !useful_skew_) {
             continue;
           }
         }
@@ -254,6 +259,14 @@ void LatencyBalancer::buildGraph(odb::dbNet* clkInputNet)
         GraphNode sinkNode = GraphNode(sinkId, sinkName, sinkIterm);
         graph_.push_back(std::move(sinkNode));
         graph_[driverId].childrenIds.push_back(sinkId);
+
+        if (nestedClockSource) {
+          // Anchor nested SDC clock sources at 0 ps in useful-skew mode so
+          // sibling useful-skew delays are not hoisted upstream onto the
+          // generated clock domain.
+          graph_[sinkId].arrival = 0.0f;
+          continue;
+        }
 
         if (!useful_skew_
             && inst2builder_.find(sinkName) != inst2builder_.end()) {

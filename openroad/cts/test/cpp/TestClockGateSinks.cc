@@ -818,4 +818,148 @@ TEST_F(ClockGateSinkVariantTest,
   EXPECT_NE(icg2->findITerm("E")->getNet(), en2);
 }
 
+// When a nested generated-clock source shares an intermediate clock buffer
+// with a sibling flop needing positive useful skew, LatencyBalancer must
+// anchor the nested clock source at 0 ps so the sibling's delay buffers are
+// placed on the sibling branch rather than hoisted upstream onto the generated
+// clock domain.
+TEST_F(ClockGateSinkVariantTest,
+       NestedClockSourceAnchorsUsefulSkewAgainstSiblingHoisting)
+{
+  odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
+  block_ = odb::dbBlock::create(chip, "nested_clock_anchor");
+  block_->setDefUnits(2000);
+  block_->setDieArea(odb::Rect(0, 0, um(200), um(200)));
+  block_->setCoreArea(odb::Rect(um(5), um(5), um(195), um(195)));
+
+  odb::dbMaster* clkbuf = db_->findMaster("CLKBUF_X3");
+  odb::dbMaster* dff = db_->findMaster("DFF_X1");
+  ASSERT_NE(clkbuf, nullptr);
+  ASSERT_NE(dff, nullptr);
+
+  odb::dbNet* clk_in = odb::dbNet::create(block_, "clk");
+  clk_in->setSigType(odb::dbSigType::CLOCK);
+  odb::dbBTerm* clk_bt = odb::dbBTerm::create(clk_in, "clk");
+  clk_bt->setSigType(odb::dbSigType::CLOCK);
+  clk_bt->setIoType(odb::dbIoType::INPUT);
+  odb::dbBPin* clk_bp = odb::dbBPin::create(clk_bt);
+  clk_bp->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  odb::dbBox::create(
+      clk_bp, db_->getTech()->findLayer("metal5"), 0, 0, 2000, 2000);
+
+  odb::dbInst* root_buf = odb::dbInst::create(block_, clkbuf, "root_buf");
+  place("root_buf", 50, 50);
+  root_buf->findITerm("A")->connect(clk_in);
+  odb::dbNet* top_net = odb::dbNet::create(block_, "top_net");
+  top_net->setSigType(odb::dbSigType::CLOCK);
+  root_buf->findITerm("Z")->connect(top_net);
+
+  odb::dbInst* anchor_ff = odb::dbInst::create(block_, dff, "anchor_ff");
+  place("anchor_ff", 50, 60);
+  anchor_ff->findITerm("CK")->connect(top_net);
+
+  odb::dbInst* shared_buf = odb::dbInst::create(block_, clkbuf, "shared_buf");
+  place("shared_buf", 60, 50);
+  shared_buf->findITerm("A")->connect(top_net);
+  odb::dbNet* sub_net = odb::dbNet::create(block_, "sub_net");
+  sub_net->setSigType(odb::dbSigType::CLOCK);
+  shared_buf->findITerm("Z")->connect(sub_net);
+
+  odb::dbInst* skewed_ff = odb::dbInst::create(block_, dff, "skewed_ff");
+  place("skewed_ff", 70, 50);
+  skewed_ff->findITerm("CK")->connect(sub_net);
+
+  odb::dbInst* gen_clk_buf = odb::dbInst::create(block_, clkbuf, "gen_clk_buf");
+  place("gen_clk_buf", 70, 60);
+  gen_clk_buf->findITerm("A")->connect(sub_net);
+  odb::dbNet* gen_net = odb::dbNet::create(block_, "gen_net");
+  gen_net->setSigType(odb::dbSigType::CLOCK);
+  gen_clk_buf->findITerm("Z")->connect(gen_net);
+
+  odb::dbInst* gen_ff = odb::dbInst::create(block_, dff, "gen_ff");
+  place("gen_ff", 80, 60);
+  gen_ff->findITerm("CK")->connect(gen_net);
+
+  sta_->postReadDef(block_);
+  sta::PinSet clk_pins(db_network_);
+  clk_pins.insert(db_network_->findPin("clk"));
+  const float period = sta_->units()->timeUnit()->userToSta(1.0);
+  sta_->makeClock("clk",
+                  clk_pins,
+                  /*add_to_pins=*/false,
+                  period,
+                  {0.0f, period / 2.0f},
+                  /*comment=*/"",
+                  sta_->cmdMode());
+  sta::PinSet gen_pins(db_network_);
+  gen_pins.insert(db_network_->dbToSta(gen_clk_buf->findITerm("Z")));
+  sta_->makeGeneratedClock("gen_clk",
+                           gen_pins,
+                           /*add_to_pins=*/false,
+                           db_network_->dbToSta(gen_clk_buf->findITerm("A")),
+                           sta_->cmdSdc()->findClock("clk"),
+                           /*divide_by=*/1,
+                           /*multiply_by=*/0,
+                           /*duty_cycle=*/0.0f,
+                           /*invert=*/false,
+                           /*combinational=*/false,
+                           sta::IntSeq{},
+                           sta::FloatSeq{},
+                           /*comment=*/"",
+                           sta_->cmdMode());
+  for (sta::Clock* c : sta_->cmdSdc()->clocks()) {
+    sta_->setPropagatedClock(c, sta_->cmdMode());
+  }
+  ep_.setHWireClkRC(nullptr, sta_->cmdScene(), 3.574e6, 8.081e-11);
+  ep_.setVWireClkRC(nullptr, sta_->cmdScene(), 3.574e6, 8.081e-11);
+  sta_->ensureGraph();
+  sta_->ensureLevelized();
+  ep_.estimateWireParasitics();
+
+  CtsOptions options(&logger_, &stt_);
+  options.setBufferList({"CLKBUF_X3"});
+  options.setDlyBufferList({"CLKBUF_X3"});
+  options.setRootBuffer("CLKBUF_X3");
+  options.setSinkBuffer("CLKBUF_X3");
+  options.setWireSegmentUnit(20);
+  TechChar tech_char(
+      &options, db_.get(), sta_.get(), &resizer_, &ep_, db_network_, &logger_);
+  tech_char.initCharBuffer({"CLKBUF_X3"});
+  const double buf_delay
+      = tech_char.computeBufferDelay("CLKBUF_X3", "CLKBUF_X3", 0.0);
+  ASSERT_GT(buf_delay, 0.0);
+
+  odb::dbDoubleProperty::create(
+      skewed_ff, "useful_skew_target", 2.0 * buf_delay);
+
+  Clock clock("clk", "clk", "clk", um(50), um(50));
+  HTreeBuilder root(&options, clock, nullptr, &logger_, db_.get());
+  root.setTechChar(tech_char);
+  root.setTopInputNet(clk_in);
+
+  sta::Scene* corner = sta_->cmdScene();
+  const double cap_per_dbu
+      = ep_.wireClkCapacitance(corner) * 1e-6 / block_->getDbUnitsPerMicron();
+  const double res_per_dbu
+      = ep_.wireClkResistance(corner) * 1e-6 / block_->getDbUnitsPerMicron();
+
+  LatencyBalancer balancer(&root,
+                           &options,
+                           &logger_,
+                           db_.get(),
+                           db_network_,
+                           sta_.get(),
+                           &tech_char,
+                           cap_per_dbu,
+                           res_per_dbu,
+                           /*useful_skew=*/true);
+  const int inserted = balancer.run();
+  EXPECT_GE(inserted, 2);
+  // Delay must stay on skewed_ff's branch and NOT be hoisted upstream of
+  // shared_buf or placed onto the nested generated-clock source.
+  EXPECT_EQ(shared_buf->findITerm("A")->getNet(), top_net);
+  EXPECT_EQ(gen_clk_buf->findITerm("A")->getNet(), sub_net);
+  EXPECT_NE(skewed_ff->findITerm("CK")->getNet(), sub_net);
+}
+
 }  // namespace cts

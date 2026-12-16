@@ -3435,15 +3435,18 @@ void TritonCTS::repairClockGateEnableNets()
     }
     sta::Net* sta_net = network_->dbToSta(db_net);
     sta::PinSet* drivers = network_->drivers(sta_net);
-    const bool is_sta_clock
-        = drivers != nullptr
-          && std::ranges::any_of(*drivers, [this](const sta::Pin* drvr_pin) {
-               return std::ranges::any_of(
-                   openSta_->modes(), [this, drvr_pin](const sta::Mode* mode) {
-                     return openSta_->isClock(drvr_pin, mode);
-                   });
-             });
-    if (is_sta_clock) {
+    if (drivers == nullptr || drivers->empty()) {
+      continue;
+    }
+    const bool skip_net
+        = std::ranges::all_of(*drivers, [this](const sta::Pin* drvr_pin) {
+            return std::ranges::any_of(
+                openSta_->modes(), [this, drvr_pin](const sta::Mode* mode) {
+                  return openSta_->isClock(drvr_pin, mode)
+                         || openSta_->isConstant(drvr_pin, mode);
+                });
+          });
+    if (skip_net) {
       continue;
     }
     nets.push_back(sta_net);
