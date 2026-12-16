@@ -1166,15 +1166,15 @@ NesterovPlaceVars::NesterovPlaceVars(const PlaceOptions& options,
                         : std::max(kReferenceHpwlFloor,
                                    kReferenceHpwlFraction
                                        * static_cast<float>(design_hpwl))),
-      routability_end_overflow(options.routabilityCheckOverflow),
-      routability_snapshot_overflow(options.routabilitySnapshotOverflow),
       keepResizeBelowOverflow(options.keepResizeBelowOverflow),
       timingDrivenMode(options.timingDrivenMode),
       timingDrivenRepairTiming(options.timingDrivenRepairTiming),
       timingDrivenRepairTnsEndPercent(options.timingDrivenRepairTnsEndPercent),
       powerDrivenClockLeafOverflows(options.powerDrivenClockLeafOverflows),
       routability_driven_mode(options.routabilityDrivenMode),
-      disableRevertIfDiverge(options.disableRevertIfDiverge)
+      disableRevertIfDiverge(options.disableRevertIfDiverge),
+      routabilityInflationOverflows(options.routabilityInflationOverflows),
+      routabilityMaxInflationStep(options.routabilityMaxInflationStep)
 {
 }
 
@@ -1846,49 +1846,6 @@ void NesterovBaseCommon::updateDbGCells()
 
 // NesterovBaseCommon::getHpwl() is defined out-of-line in src/hpwl.cpp, where
 // it delegates to the HpwlBackend (CPU or GPU) chosen at construction.
-
-void NesterovBaseCommon::resetMinRcCellSize()
-{
-  minRcCellSize_.clear();
-  minRcCellSize_.shrink_to_fit();
-}
-
-void NesterovBaseCommon::resizeMinRcCellSize()
-{
-  minRcCellSize_.resize(nbc_gcells_.size(), odb::Rect(0, 0, 0, 0));
-}
-
-void NesterovBaseCommon::updateMinRcCellSize()
-{
-  for (auto& gCell : nbc_gcells_) {
-    if (!gCell->isStdInstance()) {
-      continue;
-    }
-
-    int idx = &gCell - nbc_gcells_.data();
-    minRcCellSize_[idx] = odb::Rect(0, 0, gCell->dx(), gCell->dy());
-  }
-}
-
-void NesterovBaseCommon::revertGCellSizeToMinRc()
-{
-  for (auto& gCell : nbc_gcells_) {
-    if (!gCell->isStdInstance()) {
-      continue;
-    }
-
-    int idx = &gCell - nbc_gcells_.data();
-    const odb::Rect& rect = minRcCellSize_[idx];
-    int dx = rect.dx();
-    int dy = rect.dy();
-
-    if (rect.area() > gCell->insts()[0]->getArea()) {
-      gCell->setSize(dx, dy, GCell::GCellChange::kRoutability);
-    } else {
-      gCell->setSize(dx, dy, GCell::GCellChange::kNone);
-    }
-  }
-}
 
 GCell* NesterovBaseCommon::getGCellByIndex(size_t idx)
 {
@@ -3431,9 +3388,9 @@ void NesterovBase::rebuildNbDeviceCtx()
     return;
   }
   // Always reconstruct: sized to nb_gcells_.size(). Cheap relative to the
-  // host-side resize work the callers already do, and cutFillerCells /
-  // restoreRemovedFillers depend on the rebuild to keep the GPU path live
-  // (otherwise the next nb_device_ctx_ guard falls through to CPU silently).
+  // host-side resize work the callers already do, and cutFillerCells depends on
+  // the rebuild to keep the GPU path live (otherwise the next nb_device_ctx_
+  // guard falls through to CPU silently).
   nb_device_ctx_ = std::make_unique<NesterovDeviceContext>(nb_gcells_, bg_);
   nb_device_ctx_->syncCoordsToDevice(curSLPCoordi_,
                                      prevSLPCoordi_,
@@ -3934,8 +3891,6 @@ void NesterovBase::updateNextIter(const int iter)
   densityPenalty_ *= phiCoef;
   prev_hpwl_ = hpwl;
 
-  peak_coordi_distance_ = std::max(peak_coordi_distance_, coordiDistance_);
-
   if (iter > 50 && minSumOverflow_ > sum_overflow_) {
     minSumOverflow_ = sum_overflow_;
     hpwlWithMinSumOverflow_ = prev_hpwl_;
@@ -4078,7 +4033,7 @@ void NesterovBase::saveSnapshot()
   // values, not zeros.
   pullSlpFromDevice();
 
-  // save snapshots for routability-driven
+  // Save snapshot for divergence recovery.
   snapshotCoordi_ = curCoordi_;
   snapshotSLPCoordi_ = curSLPCoordi_;
   snapshotSLPSumGrads_ = curSLPSumGrads_;
@@ -4091,9 +4046,7 @@ void NesterovBase::saveSnapshot()
   }
 }
 
-bool NesterovBase::checkConvergence(int gpl_iter_count,
-                                    int routability_gpl_iter_count,
-                                    RouteBase* rb)
+bool NesterovBase::checkConvergence(int gpl_iter_count, RouteBase* rb)
 {
   assert(omp_get_thread_num() == 0);
   if (isConverged_) {
@@ -4125,13 +4078,6 @@ bool NesterovBase::checkConvergence(int gpl_iter_count,
       log_->info(
           GPL, 1001, "Global placement finished at iteration {}", final_iter);
       log_->metric("gpl__convergence__iteration", final_iter);
-      if (npVars_->routability_driven_mode) {
-        log_->info(GPL,
-                   1017,
-                   "Routability mode iteration count: {}",
-                   routability_gpl_iter_count);
-        log_->metric("gpl__routability__iteration", routability_gpl_iter_count);
-      }
     }
 
     if (npVars_->routability_driven_mode) {
@@ -4210,28 +4156,6 @@ bool NesterovBase::checkConvergence(int gpl_iter_count,
   }
 
   return false;
-}
-
-// Displacement is not monotone over a run: it is small while the penalty is
-// still weak, peaks as the cells spread, and falls again as the placement
-// settles. So "settled" cannot mean "small" - it has to mean "down from the
-// peak". The quiet opening stretch also reads as settled by that test, which
-// is harmless because every caller conjoins this with an overflow gate that
-// the opening stretch cannot pass.
-bool NesterovBase::isSettled() const
-{
-  if (peak_coordi_distance_ <= 0) {
-    return false;
-  }
-  return coordiDistance_ <= kSettleFraction * peak_coordi_distance_;
-}
-
-float NesterovBase::getSettleRatio() const
-{
-  if (peak_coordi_distance_ <= 0) {
-    return 1.0f;
-  }
-  return coordiDistance_ / peak_coordi_distance_;
 }
 
 bool NesterovBase::checkDivergence()
@@ -4521,7 +4445,6 @@ size_t NesterovBaseCommon::createCbkGCell(odb::dbInst* db_inst)
   pb_insts_stor_.push_back(pb_inst);
   GCell gcell(&pb_insts_stor_.back());
   gCellStor_.push_back(gcell);
-  minRcCellSize_.emplace_back(gcell.lx(), gcell.ly(), gcell.ux(), gcell.uy());
   GCell* gcell_ptr = &gCellStor_.back();
   gCellMap_[gcell_ptr->insts()[0]] = gcell_ptr;
   db_inst_to_nbc_index_map_[db_inst] = gCellStor_.size() - 1;
@@ -4662,7 +4585,6 @@ NesterovBaseCommon::destroyCbkGCell(odb::dbInst* db_inst)
   std::optional<std::pair<odb::dbInst*, size_t>> replacement = std::nullopt;
   if (index_remove != last_index) {
     std::swap(gCellStor_[index_remove], gCellStor_[last_index]);
-    std::swap(minRcCellSize_[index_remove], minRcCellSize_[last_index]);
 
     odb::dbInst* swapped_inst = gCellStor_[index_remove].insts()[0]->dbInst();
     db_inst_to_nbc_index_map_[swapped_inst] = index_remove;
@@ -4677,7 +4599,6 @@ NesterovBaseCommon::destroyCbkGCell(odb::dbInst* db_inst)
   deleted_gcells_count_++;
 
   gCellStor_.pop_back();
-  minRcCellSize_.pop_back();
   return replacement;
 }
 
@@ -4710,31 +4631,6 @@ void NesterovBase::cutFillerCells(int64_t inflation_area)
        i >= 0 && removed_count < max_fllers_to_remove;
        --i) {
     if (nb_gcells_[i]->isFiller()) {
-      const GCell& removed = fillerStor_[nb_gcells_[i].getStorageIndex()];
-      const auto snap = [&](const std::vector<FloatPoint>& slot) {
-        return snapshot_saved_ ? slot[i] : FloatPoint();
-      };
-      removed_fillers_.push_back(RemovedFillerState{
-          .gcell = removed,
-          .curSLPCoordi = curSLPCoordi_[i],
-          .curSLPSumGrads = curSLPSumGrads_[i],
-
-          .nextSLPCoordi = nextSLPCoordi_[i],
-          .nextSLPSumGrads = nextSLPSumGrads_[i],
-
-          .prevSLPCoordi = prevSLPCoordi_[i],
-          .prevSLPSumGrads = prevSLPSumGrads_[i],
-
-          .curCoordi = curCoordi_[i],
-          .nextCoordi = nextCoordi_[i],
-          .initCoordi = initCoordi_[i],
-
-          .snapshotCoordi = snap(snapshotCoordi_),
-          .snapshotSLPCoordi = snap(snapshotSLPCoordi_),
-          .snapshotSLPSumGrads = snap(snapshotSLPSumGrads_),
-          .snapshotPrevSLPSumGrads = snap(snapshotPrevSLPSumGrads_),
-      });
-
       destroyFillerGCell(i);
       availableFillerArea -= single_filler_area;
       inflation_area -= single_filler_area;
@@ -4875,104 +4771,6 @@ void NesterovBase::destroyFillerGCell(size_t nb_index_remove)
   }
   filler_stor_index_to_nb_index_.pop_back();
   fillerStor_.pop_back();
-}
-
-void NesterovBase::restoreRemovedFillers()
-{
-  pullCoordsFromDevice();
-  debugPrint(log_,
-             GPL,
-             "routability",
-             1,
-             "Restoring {} previously removed fillers.",
-             removed_fillers_.size());
-
-  if (removed_fillers_.empty()) {
-    return;
-  }
-
-  size_t num_fill_before = fillerStor_.size();
-  int64_t area_before = totalFillerArea_;
-
-  ensureFillerIndexMap();
-  for (const auto& filler : removed_fillers_) {
-    fillerStor_.push_back(filler.gcell);
-    size_t new_index = fillerStor_.size() - 1;
-    nb_gcells_.emplace_back(this, new_index);
-    filler_stor_index_to_nb_index_.push_back(nb_gcells_.size() - 1);
-
-    appendParallelVectors();
-    size_t idx = nb_gcells_.size() - 1;
-    debugPrint(log_, GPL, "callbacks", 2, "restore filler nb index:  {}", idx);
-    // Restore parallel vector data
-    curSLPCoordi_[idx] = filler.curSLPCoordi;
-    curSLPSumGrads_[idx] = filler.curSLPSumGrads;
-
-    nextSLPCoordi_[idx] = filler.nextSLPCoordi;
-    nextSLPSumGrads_[idx] = filler.nextSLPSumGrads;
-
-    prevSLPCoordi_[idx] = filler.prevSLPCoordi;
-    prevSLPSumGrads_[idx] = filler.prevSLPSumGrads;
-
-    curCoordi_[idx] = filler.curCoordi;
-    nextCoordi_[idx] = filler.nextCoordi;
-    initCoordi_[idx] = filler.initCoordi;
-
-    if (snapshot_saved_) {
-      snapshotCoordi_[idx] = filler.snapshotCoordi;
-      snapshotSLPCoordi_[idx] = filler.snapshotSLPCoordi;
-      snapshotSLPSumGrads_[idx] = filler.snapshotSLPSumGrads;
-      snapshotPrevSLPSumGrads_[idx] = filler.snapshotPrevSLPSumGrads;
-    }
-
-    totalFillerArea_ += getFillerCellArea();
-  }
-
-  size_t num_fill_after = fillerStor_.size();
-  int64_t area_after = totalFillerArea_;
-
-  double rel_count_change
-      = (num_fill_before > 0)
-            ? (static_cast<double>(num_fill_after - num_fill_before)
-               / num_fill_before)
-                  * 100.0
-            : 0.0;
-
-  double rel_area_change = (area_before > 0)
-                               ? (static_cast<double>(area_after - area_before)
-                                  / static_cast<double>(area_before))
-                                     * 100.0
-                               : 0.0;
-
-  dbBlock* block = pb_->db()->getChip()->getBlock();
-  double area_before_um = block->dbuAreaToMicrons(area_before);
-  double area_after_um = block->dbuAreaToMicrons(area_after);
-
-  debugPrint(log_,
-             GPL,
-             "routability",
-             1,
-             "Number of fillers before restoration {} and after {} . Relative "
-             "change: {:+.2f}%%",
-             num_fill_before,
-             num_fill_after,
-             rel_count_change);
-
-  debugPrint(log_,
-             GPL,
-             "routability",
-             1,
-             "Total filler area before restoration {:.2f} and after {:.2f} "
-             "(um^2). Relative change: {:+.2f}%%",
-             area_before_um,
-             area_after_um,
-             rel_area_change);
-
-  removed_fillers_.clear();
-
-  // Symmetric with cutFillerCells: nb_gcells_ has grown back; rebuild the
-  // GPU device context against the new size.
-  rebuildNbDeviceCtx();
 }
 
 void NesterovBase::redistributeFillerCells()

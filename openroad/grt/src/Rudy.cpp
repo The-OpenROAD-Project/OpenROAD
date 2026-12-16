@@ -253,36 +253,23 @@ void Rudy::calculateRudy(std::optional<odb::PtrSet<odb::dbNet>*> selection)
   }
 }
 
-std::vector<std::pair<odb::dbNet*, float>> Rudy::getNetDemandInTiles(
-    const std::vector<bool>& selected) const
+float Rudy::getNetDemandInTile(const odb::Rect net_rect,
+                               const int x,
+                               const int y) const
 {
-  std::vector<std::pair<odb::dbNet*, float>> net_demand;
-  if (tile_cnt_y_ == 0 || grid_.empty()) {
-    return net_demand;
+  NetDeposit dep = makeNetDeposit(net_rect);
+  if (y < dep.min_y || y > dep.max_y) {
+    return 0;
   }
-
-  const int max_x = static_cast<int>(grid_.size()) - 1;
-  for (odb::dbNet* net : block_->getNets()) {
-    if (net->getSigType().isSupply()) {
-      continue;
-    }
-    float demand = 0;
-    const NetDeposit dep = makeNetDeposit(net->getTermBBox());
-    visitNetTiles(dep,
-                  0,
-                  max_x,
-                  [&selected, &demand, this](int x, int y, float tile_demand) {
-                    const size_t index
-                        = static_cast<size_t>(x) * tile_cnt_y_ + y;
-                    if (index < selected.size() && selected[index]) {
-                      demand += tile_demand;
-                    }
-                  });
-    if (demand > 0) {
-      net_demand.emplace_back(net, demand);
-    }
-  }
-  return net_demand;
+  // Narrow the deposit to row y so the visit touches only tile (x, y).
+  dep.min_y = y;
+  dep.max_y = y;
+  float demand = 0;
+  visitNetTiles(
+      dep, x, x, [&demand](int /*x*/, int /*y*/, const float tile_demand) {
+        demand = tile_demand;
+      });
+  return demand;
 }
 
 std::pair<int, int> Rudy::getGridSize() const

@@ -6,6 +6,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "db_sta/dbSta.hh"
@@ -415,7 +416,7 @@ TEST_F(GlobalRouterTest, RudyParallelMatchesExactDepositModel)
       makeTwoPinNet("par_edge", {die.xMax(), 20000}, {die.xMax(), 80000}),
   };
   bool has_partial_ends = false;
-  decltype(rudy->getNetDemandInTiles({})) ref_net;
+  std::vector<std::pair<odb::dbNet*, float>> ref_net;
   auto verify = [&](std::optional<odb::PtrSet<odb::dbNet>*> sel, auto&& nets) {
     std::vector<float> ref(num_tiles, 0.0f);
     for (odb::dbNet* net : nets) {
@@ -463,7 +464,22 @@ TEST_F(GlobalRouterTest, RudyParallelMatchesExactDepositModel)
   };
   verify(std::nullopt, block_->getNets());
   EXPECT_TRUE(has_partial_ends);
-  EXPECT_EQ(rudy->getNetDemandInTiles(std::vector(num_tiles, true)), ref_net);
+  std::vector<std::pair<odb::dbNet*, float>> net_demand;
+  for (odb::dbNet* net : block_->getNets()) {
+    if (net->getSigType().isSupply()) {
+      continue;
+    }
+    float sum = 0;
+    for (int x = 0; x < nx; ++x) {
+      for (int y = 0; y < ny; ++y) {
+        sum += rudy->getNetDemandInTile(net->getTermBBox(), x, y);
+      }
+    }
+    if (sum > 0) {
+      net_demand.emplace_back(net, sum);
+    }
+  }
+  EXPECT_EQ(net_demand, ref_net);
   verify(&sub, sub);
 }
 
