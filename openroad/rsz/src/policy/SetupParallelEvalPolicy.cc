@@ -539,7 +539,7 @@ void SetupParallelEvalPolicy::onChunksEvaluated(BatchPool& pool,
 {
   // Prepare capture-cell targets for the scanned endpoints so they compete by
   // priority score alongside path-driver moves.
-  if (shouldEvaluateCaptureCells(pool.selection, scope.batch_cap)) {
+  if (shouldEvaluateCaptureCells()) {
     std::vector<Target> capture_targets
         = collectCaptureCellTargets(next_endpoint);
     if (!capture_targets.empty()) {
@@ -563,9 +563,7 @@ std::vector<Target> SetupParallelEvalPolicy::collectCaptureCellTargets(
   return targets;
 }
 
-bool SetupParallelEvalPolicy::shouldEvaluateCaptureCells(
-    const BatchSelection& /*selection*/,
-    const int /*batch_cap*/) const
+bool SetupParallelEvalPolicy::shouldEvaluateCaptureCells() const
 {
   // A capturing flip-flop sets its endpoint's required time, which only a
   // move that takes capture-cell targets changes.  Always prepare capture
@@ -639,7 +637,7 @@ std::vector<BatchCandidate> SetupParallelEvalPolicy::makeBatchCandidates(
          .local_score = local_score,
          .priority_score = weighted ? bottleneck_->bottleneckPriorityScore(
                                           local_score,
-                                          best.target().vertex(resizer_),
+                                          best.target().repairVertex(resizer_),
                                           policy_config_.parallel_eval.priority)
                                     : local_score,
          .endpoint_slack = sta::delayAsFloat(best.target().slack),

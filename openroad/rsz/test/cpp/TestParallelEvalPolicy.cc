@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <functional>
 #include <limits>
@@ -36,6 +37,7 @@
 #include "odb/db.h"
 #include "odb/geom.h"
 #include "rsz/Resizer.hh"
+#include "sta/Delay.hh"
 #include "sta/ExceptionPath.hh"
 #include "sta/Graph.hh"
 #include "sta/Liberty.hh"
@@ -1354,6 +1356,54 @@ TEST_F(TestResizerMtSequential, BottleneckAnalysisSkipsPresetClearArcs)
   EXPECT_GT(q_deficits->endpoint_deficit_sum, 0.0f);
   EXPECT_FLOAT_EQ(reset_deficits->endpoint_deficit_sum,
                   reset_deficits->slack_deficit);
+}
+
+// A capture-cell target repairs the setup check at its D pin, not the launch
+// cone behind Q: repairVertex() resolves D so BottleneckAnalysis boosts it
+// even when Q is outside the violating cone.
+TEST_F(TestResizerMtSequential,
+       BottleneckPriorityWeightsCaptureTargetByEndpointPin)
+{
+  prepareFlipFlop("DFF_X1");
+  ASSERT_FALSE(HasFatalFailure());
+
+  sta::Pin* d_pin = db_network_->findPin("dq_seq/D");
+  sta::Pin* q_pin = db_network_->findPin("dq_seq/Q");
+  ASSERT_NE(d_pin, nullptr);
+  ASSERT_NE(q_pin, nullptr);
+
+  sta::Graph* graph = sta_->graph();
+  sta::Vertex* d_vertex = graph->pinLoadVertex(d_pin);
+  sta::Vertex* q_vertex = graph->pinDrvrVertex(q_pin);
+  ASSERT_NE(d_vertex, nullptr);
+  ASSERT_NE(q_vertex, nullptr);
+
+  const float d_slack
+      = sta::delayAsFloat(sta_->slack(d_vertex, sta::MinMax::max()));
+  ASSERT_TRUE(std::isfinite(d_slack));
+  const std::vector<BottleneckAnalysis::EndpointSlack> endpoints{
+      {d_pin, d_slack},
+  };
+  BottleneckAnalysis analysis(sta_.get(), sta::MinMax::max());
+  analysis.analyze(endpoints, d_slack + 10e-12f, 1024, 1024);
+
+  Target capture_target;
+  capture_target.views = kCaptureCellView;
+  capture_target.endpoint_pin = d_pin;
+  capture_target.driver_pin = q_pin;
+  EXPECT_EQ(capture_target.vertex(resizer_), q_vertex);
+  EXPECT_EQ(capture_target.repairVertex(resizer_), d_vertex);
+
+  const BatchPriorityConfig priority{
+      .bottleneck_scale = 2.0f,
+      .bottleneck_exponent = 2.0f,
+  };
+  EXPECT_FLOAT_EQ(analysis.bottleneckPriorityScore(
+                      1.0f, capture_target.vertex(resizer_), priority),
+                  1.0f);
+  EXPECT_GT(analysis.bottleneckPriorityScore(
+                1.0f, capture_target.repairVertex(resizer_), priority),
+            1.0f);
 }
 
 // -max_iterations ends the run in the WNS tail as well.

@@ -372,9 +372,8 @@ TEST_F(TestResizerMtSequential, CellSwapImpactSkipsIdealRegisterClockNet)
   EXPECT_TRUE(contains_net(ideal_impact, data_net));
   EXPECT_TRUE(contains_net(ideal_impact, q_net));
 
-  // If another mode marks CK propagated while target_.mode() keeps it ideal,
-  // the clock net must remain in timing_effect_nets because a cell swap
-  // changes clock-pin capacitance globally across all modes.
+  // While alt_mode also keeps CK ideal (with its clock network built),
+  // clk_net is still omitted from timing_effect_nets.
   sta::Mode* alt_mode = sta_->makeMode("alt_prop");
   ASSERT_NE(alt_mode, nullptr);
   sta::PinSet alt_clk_pins(network);
@@ -386,7 +385,20 @@ TEST_F(TestResizerMtSequential, CellSwapImpactSkipsIdealRegisterClockNet)
                   {0.0f, 0.5e-9f},
                   "",
                   alt_mode);
+  sta_->ensureClkNetwork(alt_mode);
+  SizeUpMtCandidate both_ideal_candidate(
+      resizer_, ideal_target, seq_inst, dff_x2, 1.0f);
+  const MoveImpact both_ideal_impact = both_ideal_candidate.impact();
+  EXPECT_TRUE(both_ideal_impact.complete);
+  EXPECT_FALSE(contains_net(both_ideal_impact, clk_net));
+  EXPECT_TRUE(contains_net(both_ideal_impact, data_net));
+  EXPECT_TRUE(contains_net(both_ideal_impact, q_net));
+
+  // If alt_mode marks CK propagated while target_.mode() keeps it ideal,
+  // the clock net must remain in timing_effect_nets because a cell swap
+  // changes clock-pin capacitance globally across all modes.
   sta_->setPropagatedClock(alt_mode->sdc()->findClock("clk"), alt_mode);
+  sta_->ensureClkNetwork(alt_mode);
   SizeUpMtCandidate mixed_candidate(
       resizer_, ideal_target, seq_inst, dff_x2, 1.0f);
   const MoveImpact mixed_impact = mixed_candidate.impact();

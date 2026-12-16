@@ -25,6 +25,7 @@
 #include "RepairSetupContext.hh"
 #include "RepairSetupProfiler.hh"
 #include "RepairTargetCollector.hh"
+#include "SequentialTimingEstimator.hh"
 #include "VtSwapCandidate.hh"
 #include "est/EstimateParasitics.h"
 #include "rsz/Resizer.hh"
@@ -137,9 +138,11 @@ bool SetupCritVtSwapPolicy::swapVTCritCells(int& num_viols)
       // CAPTURE_VT_SWAP inspects every violating endpoint's capture register
       // directly (including multi-bit registers whose outputs also violate and
       // endpoints filtered by -path_group) without traversing fanin cones.
+      std::unordered_set<sta::Instance*> inspected_insts;
+      inspected_insts.reserve(violating_ends.size());
       for (const auto& [endpoint, slack] : violating_ends) {
         sta::Instance* inst = network_->instance(endpoint->pin());
-        if (inst == nullptr || crit_inst_set.contains(inst)
+        if (inst == nullptr || !inspected_insts.insert(inst).second
             || drivesClock(inst)) {
           continue;
         }
@@ -149,7 +152,8 @@ bool SetupCritVtSwapPolicy::swapVTCritCells(int& num_viols)
           continue;
         }
         sta::LibertyCell* capture_cell = bestCaptureVtCell(inst);
-        if (capture_cell != nullptr && crit_inst_set.insert(inst).second) {
+        if (capture_cell != nullptr) {
+          crit_inst_set.insert(inst);
           capture_cells[inst] = capture_cell;
           crit_insts.emplace_back(inst, slack);
         }
@@ -200,6 +204,10 @@ bool SetupCritVtSwapPolicy::swapVTCritCells(int& num_viols)
     const auto capture_cell = capture_cells.find(inst);
     if (capture_cell != capture_cells.end()) {
       best_cell = capture_cell->second;
+      if (!SequentialTimingEstimator::replacementKeepsOutputLimits(
+              resizer_, inst, best_cell)) {
+        continue;
+      }
     } else if (capture_only_) {
       continue;
     }
@@ -522,7 +530,9 @@ float SetupCritVtSwapPolicy::captureSetupGain(sta::Instance* inst,
   for (sta::TimingArcSet* arc_set : current->timingArcSets()) {
     const sta::TimingRole* role = arc_set->role()->genericRole();
     if (!arc_set->role()->isTimingCheck()) {
-      if (arc_set->from() == nullptr || arc_set->to() == nullptr
+      if ((arc_set->role() == sta::TimingRole::regSetClr()
+           && !sta_->presetClrArcsEnabled())
+          || arc_set->from() == nullptr || arc_set->to() == nullptr
           || !arc_set->to()->direction()->isAnyOutput()) {
         continue;
       }
@@ -565,16 +575,22 @@ float SetupCritVtSwapPolicy::captureSetupGain(sta::Instance* inst,
           if (from_rf == nullptr || to_rf == nullptr) {
             continue;
           }
-          sta::TimingArc* cand_arc = nullptr;
-          for (sta::TimingArcSet* cand_set :
-               cell->timingArcSets(cand_from, cand_to)) {
-            if (cand_set->role()->genericRole() != role) {
-              continue;
+          const sta::TimingArcSetSeq& cand_sets
+              = cell->timingArcSets(cand_from, cand_to);
+          const sta::TimingArc* cand_arc = nullptr;
+          for (const sta::TimingArcSet* cand_set : cand_sets) {
+            cand_arc = findMatchingTimingArc(
+                arc, cand_set, ArcMatchMode::kExact, nullptr);
+            if (cand_arc != nullptr) {
+              break;
             }
-            for (sta::TimingArc* candidate : cand_set->arcs()) {
-              if (candidate->fromEdge() == arc->fromEdge()
-                  && candidate->toEdge() == arc->toEdge()) {
-                cand_arc = candidate;
+          }
+          if (cand_arc == nullptr) {
+            for (const sta::TimingArcSet* cand_set : cand_sets) {
+              cand_arc = findMatchingTimingArc(
+                  arc, cand_set, ArcMatchMode::kRelaxedCandidate, nullptr);
+              if (cand_arc != nullptr) {
+                break;
               }
             }
           }
@@ -755,7 +771,9 @@ sta::LibertyCell* SetupCritVtSwapPolicy::bestCaptureVtCell(sta::Instance* inst)
   float best_gain = 0.0f;
   for (sta::LibertyCell* candidate : resizer_.getVTEquivCells(current)) {
     const float gain = captureSetupGain(inst, candidate);
-    if (gain > best_gain) {
+    if (gain > best_gain
+        && SequentialTimingEstimator::replacementKeepsOutputLimits(
+            resizer_, inst, candidate)) {
       best_gain = gain;
       best = candidate;
     }
