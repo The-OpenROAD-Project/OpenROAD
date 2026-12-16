@@ -1,0 +1,40 @@
+library(gatefusion_test) {
+  delay_model : table_lookup;
+  time_unit : "1ns";
+  voltage_unit : "1V";
+  current_unit : "1mA";
+  capacitive_load_unit(1, pf);
+
+  voltage_map(VDD, 1.0);
+  voltage_map(VSS, 0.0);
+
+  cell(INV) {
+    area : 1;
+    pin(A) { direction : input; capacitance : 0.001; }
+    pin(Y) { direction : output; function : "!A"; }
+  }
+
+  cell(OR2) {
+    area : 2.5;
+    pin(A) { direction : input; capacitance : 0.001; }
+    pin(B) { direction : input; capacitance : 0.001; }
+    pin(Y) { direction : output; function : "A | B"; }
+  }
+
+  cell(ORNOT2) {
+    area : 3;
+    pin(A) { direction : input; capacitance : 0.001; }
+    pin(B) { direction : input; capacitance : 0.001; }
+    pin(Y) { direction : output; function : "A | !B"; }
+  }
+
+  /* Cheaper than ORNOT2, and its function has the same shape, but the
+     positive literal is a ground pin. */
+  cell(GROUND_ORNOT) {
+    area : 0.5;
+    pg_pin(VDD) { pg_type : primary_power; voltage_name : VDD; }
+    pg_pin(VSS) { pg_type : primary_ground; voltage_name : VSS; }
+    pin(A) { direction : input; capacitance : 0.001; }
+    pin(Y) { direction : output; function : "VSS | !A"; }
+  }
+}

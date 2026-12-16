@@ -147,6 +147,21 @@ cc_test(
 )
 
 cc_test(
+    name = "gatefusion_test",
+    srcs = ["gatefusion_test.cc"],
+    data = ["gatefusion_test_cells.lib"],
+    # No gtest_main: ABC ships its own main() that wins over gtest_main;
+    # the TU defines its own.
+    deps = [
+        "//openroad/sta:opensta_lib",
+        "//openroad/syn",
+        "//openroad/syn/src/ir",
+        "//openroad/tst",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
     name = "abc_test",
     srcs = ["abc_test.cc"],
     deps = [
