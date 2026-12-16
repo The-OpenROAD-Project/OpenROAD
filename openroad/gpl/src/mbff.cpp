@@ -2333,16 +2333,16 @@ void MBFF::Run(const int mx_sz,
     const auto& tasks = batch.second;
     // Dynamic with chunk size 1: per-task cost is dominated by an ILP solve
     // whose size varies widely between pointsets.
-    Kokkos::parallel_for(
-        "gpl::solvePointsetTasks",
-        Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace,
-                            Kokkos::IndexType<std::size_t>,
-                            Kokkos::Schedule<Kokkos::Dynamic>>(
-            kokkos_context_->space, 0, tasks.size())
-            .set_chunk_size(1),
-        [&](const std::size_t ti) {
-          SolvePointsetTask(*tasks[ti], alpha, beta, array_mask, masters);
-        });
+    Kokkos::parallel_for("gpl::solvePointsetTasks",
+                         Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace,
+                                             Kokkos::IndexType<std::size_t>,
+                                             Kokkos::Schedule<Kokkos::Dynamic>>(
+                             kokkos_context_->space, 0, tasks.size())
+                             .set_chunk_size(1),
+                         [&](const std::size_t ti) {
+                           SolvePointsetTask(
+                               *tasks[ti], alpha, beta, array_mask, masters);
+                         });
   }
 
   for (const ChunkWork& work : works) {
