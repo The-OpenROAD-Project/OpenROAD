@@ -28,7 +28,6 @@ template class dbTable<_dbChipInst>;
 
 bool _dbChipInst::operator==(const _dbChipInst& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (name_ != rhs.name_) {
     return false;
   }
@@ -49,7 +48,6 @@ bool _dbChipInst::operator==(const _dbChipInst& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbChipInst::operator<(const _dbChipInst& rhs) const
@@ -94,7 +92,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbChipInst& obj)
   return stream;
 }
 
-void _dbChipInst::collectMemInfo(MemInfo& info)
+void _dbChipInst::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -111,54 +109,54 @@ void _dbChipInst::collectMemInfo(MemInfo& info)
 
 const std::string& dbChipInst::getName() const
 {
-  _dbChipInst* obj = (_dbChipInst*) this;
+  const _dbChipInst* obj = reinterpret_cast<const _dbChipInst*>(this);
   return obj->name_;
 }
 
 void dbChipInst::setOrient(dbOrientType3D orient)
 {
-  _dbChipInst* obj = (_dbChipInst*) this;
+  _dbChipInst* obj = reinterpret_cast<_dbChipInst*>(this);
 
   obj->orient_ = orient;
 }
 
 dbOrientType3D dbChipInst::getOrient() const
 {
-  _dbChipInst* obj = (_dbChipInst*) this;
+  const _dbChipInst* obj = reinterpret_cast<const _dbChipInst*>(this);
   return obj->orient_;
 }
 
 dbChip* dbChipInst::getMasterChip() const
 {
-  _dbChipInst* obj = (_dbChipInst*) this;
+  const _dbChipInst* obj = reinterpret_cast<const _dbChipInst*>(this);
   if (obj->master_chip_ == 0) {
     return nullptr;
   }
-  _dbDatabase* par = (_dbDatabase*) obj->getOwner();
-  return (dbChip*) par->chip_tbl_->getPtr(obj->master_chip_);
+  _dbDatabase* par = static_cast<_dbDatabase*>(obj->getOwner());
+  return reinterpret_cast<dbChip*>(par->chip_tbl_->getPtr(obj->master_chip_));
 }
 
 dbChip* dbChipInst::getParentChip() const
 {
-  _dbChipInst* obj = (_dbChipInst*) this;
+  const _dbChipInst* obj = reinterpret_cast<const _dbChipInst*>(this);
   if (obj->parent_chip_ == 0) {
     return nullptr;
   }
-  _dbDatabase* par = (_dbDatabase*) obj->getOwner();
-  return (dbChip*) par->chip_tbl_->getPtr(obj->parent_chip_);
+  _dbDatabase* par = static_cast<_dbDatabase*>(obj->getOwner());
+  return reinterpret_cast<dbChip*>(par->chip_tbl_->getPtr(obj->parent_chip_));
 }
 
 // User Code Begin dbChipInstPublicMethods
 
 dbTransform dbChipInst::getTransform() const
 {
-  _dbChipInst* obj = (_dbChipInst*) this;
+  const _dbChipInst* obj = impl(this);
   return dbTransform(obj->orient_, obj->origin_);
 }
 
 void dbChipInst::setLoc(const Point3D& loc)
 {
-  _dbChipInst* obj = (_dbChipInst*) this;
+  _dbChipInst* obj = impl(this);
   dbChip* chip = getMasterChip();
   Cuboid cuboid = chip->getCuboid();
   dbTransform t(getOrient());
@@ -191,8 +189,8 @@ Cuboid dbChipInst::getCuboid() const
 
 dbSet<dbChipRegionInst> dbChipInst::getRegions() const
 {
-  _dbChipInst* _chipinst = (_dbChipInst*) this;
-  _dbDatabase* _db = (_dbDatabase*) _chipinst->getOwner();
+  const _dbChipInst* _chipinst = impl(this);
+  _dbDatabase* _db = static_cast<_dbDatabase*>(_chipinst->getOwner());
   return dbSet<dbChipRegionInst>(_chipinst, _db->chip_region_inst_itr_);
 }
 
@@ -202,11 +200,11 @@ dbChipRegionInst* dbChipInst::findChipRegionInst(
   if (chip_region == nullptr) {
     return nullptr;
   }
-  _dbChipInst* obj = (_dbChipInst*) this;
+  const _dbChipInst* obj = impl(this);
   auto it = obj->region_insts_map_.find(chip_region->getId());
   if (it != obj->region_insts_map_.end()) {
-    auto db = (_dbDatabase*) obj->getOwner();
-    return (dbChipRegionInst*) db->chip_region_inst_tbl_->getPtr((*it).second);
+    auto db = static_cast<_dbDatabase*>(obj->getOwner());
+    return pub(db->chip_region_inst_tbl_->getPtr((*it).second));
   }
   return nullptr;
 }
@@ -223,9 +221,9 @@ dbChipInst* dbChipInst::create(dbChip* parent_chip,
   if (parent_chip == nullptr || master_chip == nullptr) {
     return nullptr;
   }
-  _dbChip* _parent = (_dbChip*) parent_chip;
-  _dbChip* _master = (_dbChip*) master_chip;
-  _dbDatabase* db = (_dbDatabase*) _parent->getOwner();
+  _dbChip* _parent = impl(parent_chip);
+  _dbChip* _master = impl(master_chip);
+  _dbDatabase* db = static_cast<_dbDatabase*>(_parent->getOwner());
   if (parent_chip->getChipType() != dbChip::ChipType::HIER) {
     db->getLogger()->error(
         utl::ODB,
@@ -277,11 +275,11 @@ dbChipInst* dbChipInst::create(dbChip* parent_chip,
       regioninst->chip_bump_insts_ = bumpinst->getOID();
     }
     // reverse the chip_bump_insts_ list
-    ((dbChipRegionInst*) regioninst)->getChipBumpInsts().reverse();
+    pub(regioninst)->getChipBumpInsts().reverse();
   }
   // reverse the chip_region_insts_ list
-  ((dbChipInst*) chipinst)->getRegions().reverse();
-  return (dbChipInst*) chipinst;
+  pub(chipinst)->getRegions().reverse();
+  return pub(chipinst);
 }
 
 void dbChipInst::destroy(dbChipInst* chipInst)
@@ -290,8 +288,8 @@ void dbChipInst::destroy(dbChipInst* chipInst)
     return;
   }
 
-  _dbChipInst* inst = (_dbChipInst*) chipInst;
-  _dbDatabase* db = (_dbDatabase*) inst->getOwner();
+  _dbChipInst* inst = impl(chipInst);
+  _dbDatabase* db = static_cast<_dbDatabase*>(inst->getOwner());
 
   // remove regions
   uint32_t region_inst_id = inst->chip_region_insts_;

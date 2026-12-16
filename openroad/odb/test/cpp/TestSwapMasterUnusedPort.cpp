@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2023-2025, The OpenROAD Authors
 
-#include <cstdio>
 #include <string>
 
 #include "db_sta/dbNetwork.hh"
@@ -12,6 +11,7 @@
 #include "utl/Logger.h"
 
 namespace odb {
+namespace {
 
 class TestSwapMasterUnusedPort : public tst::Fixture
 {
@@ -172,4 +172,5 @@ TEST_F(TestSwapMasterUnusedPort, SwapMasterUnusedPortInternalConn)
          "'in1' was likely not created.";
 }
 
+}  // namespace
 }  // namespace odb

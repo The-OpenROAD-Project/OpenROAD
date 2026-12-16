@@ -1226,12 +1226,6 @@ void FastRouteCore::mazeRouteMSMDSequential(const int iter,
     v_cost_table_.push_back(getCost(i, false, cost_params));
   }
 
-  for (int i = 0; i < y_grid_; i++) {
-    for (int j = 0; j < x_grid_; j++) {
-      in_region_[i][j] = false;
-    }
-  }
-
   if (ordering) {
     if (critical_nets_percentage_) {
       slack_th = CalculatePartialSlack();
@@ -1247,7 +1241,8 @@ void FastRouteCore::mazeRouteMSMDSequential(const int iter,
 
   src_heap.clear();
   dest_heap.clear();
-  std::fill(pop_heap2.begin(), pop_heap2.end(), false);
+  // in_region_ and pop_heap2 are all false here: each edge clears the cells it
+  // sets, so a call costs what its nets need rather than a scan of the grid.
 
   /**
    * @brief Updates the cost of an adjacent grid if the new cost is lower,
@@ -1966,14 +1961,17 @@ void FastRouteCore::getCongestionGrid(
       }
     }
   }
-  findCongestedEdgesNets(nets_in_congested_edges, false);
+  if (!congestion_only_ && !nets_in_congested_edges.empty()) {
+    findCongestedEdgesNets(nets_in_congested_edges, false);
+  }
   for (const auto& [edge, tile_info] : nets_in_congested_edges) {
-    TileCongestion congestion = tile_info.congestion;
-    const auto& segment
+    const auto segment
         = GSegment(edge.first, edge.second, 1, edge.first, edge.second, 1);
-    const auto& horizontal_srcs
-        = nets_in_congested_edges[{segment.init_x, segment.init_y}].nets;
-    congestionGridH.push_back({segment, congestion, horizontal_srcs});
+    congestionGridH.push_back({
+        .segment = segment,
+        .congestion = tile_info.congestion,
+        .sources = tile_info.nets,
+    });
   }
   nets_in_congested_edges.clear();
 
@@ -1989,14 +1987,17 @@ void FastRouteCore::getCongestionGrid(
       }
     }
   }
-  findCongestedEdgesNets(nets_in_congested_edges, true);
+  if (!congestion_only_ && !nets_in_congested_edges.empty()) {
+    findCongestedEdgesNets(nets_in_congested_edges, true);
+  }
   for (const auto& [edge, tile_info] : nets_in_congested_edges) {
-    TileCongestion congestion = tile_info.congestion;
-    const auto& segment
+    const auto segment
         = GSegment(edge.first, edge.second, 1, edge.first, edge.second, 1);
-    const auto& vertical_srcs
-        = nets_in_congested_edges[{segment.init_x, segment.init_y}].nets;
-    congestionGridV.push_back({segment, congestion, vertical_srcs});
+    congestionGridV.push_back({
+        .segment = segment,
+        .congestion = tile_info.congestion,
+        .sources = tile_info.nets,
+    });
   }
 }
 

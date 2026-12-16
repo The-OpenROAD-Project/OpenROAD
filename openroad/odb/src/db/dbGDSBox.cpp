@@ -13,7 +13,6 @@
 #include "dbDatabase.h"
 #include "dbTable.h"
 #include "odb/db.h"
-#include "odb/dbTypes.h"
 // User Code Begin Includes
 #include "dbGDSStructure.h"
 #include "odb/geom.h"
@@ -23,7 +22,6 @@ template class dbTable<_dbGDSBox>;
 
 bool _dbGDSBox::operator==(const _dbGDSBox& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (layer_ != rhs.layer_) {
     return false;
   }
@@ -35,7 +33,6 @@ bool _dbGDSBox::operator==(const _dbGDSBox& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbGDSBox::operator<(const _dbGDSBox& rhs) const
@@ -67,7 +64,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbGDSBox& obj)
   return stream;
 }
 
-void _dbGDSBox::collectMemInfo(MemInfo& info)
+void _dbGDSBox::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -88,40 +85,40 @@ void _dbGDSBox::collectMemInfo(MemInfo& info)
 
 void dbGDSBox::setLayer(int16_t layer)
 {
-  _dbGDSBox* obj = (_dbGDSBox*) this;
+  _dbGDSBox* obj = reinterpret_cast<_dbGDSBox*>(this);
 
   obj->layer_ = layer;
 }
 
 int16_t dbGDSBox::getLayer() const
 {
-  _dbGDSBox* obj = (_dbGDSBox*) this;
+  const _dbGDSBox* obj = reinterpret_cast<const _dbGDSBox*>(this);
   return obj->layer_;
 }
 
 void dbGDSBox::setDatatype(int16_t datatype)
 {
-  _dbGDSBox* obj = (_dbGDSBox*) this;
+  _dbGDSBox* obj = reinterpret_cast<_dbGDSBox*>(this);
 
   obj->datatype_ = datatype;
 }
 
 int16_t dbGDSBox::getDatatype() const
 {
-  _dbGDSBox* obj = (_dbGDSBox*) this;
+  const _dbGDSBox* obj = reinterpret_cast<const _dbGDSBox*>(this);
   return obj->datatype_;
 }
 
 void dbGDSBox::setBounds(const Rect& bounds)
 {
-  _dbGDSBox* obj = (_dbGDSBox*) this;
+  _dbGDSBox* obj = reinterpret_cast<_dbGDSBox*>(this);
 
   obj->bounds_ = bounds;
 }
 
 Rect dbGDSBox::getBounds() const
 {
-  _dbGDSBox* obj = (_dbGDSBox*) this;
+  const _dbGDSBox* obj = reinterpret_cast<const _dbGDSBox*>(this);
   return obj->bounds_;
 }
 
@@ -129,26 +126,26 @@ Rect dbGDSBox::getBounds() const
 const std::vector<std::pair<std::int16_t, std::string>>& dbGDSBox::getPropattr()
     const
 {
-  auto* obj = (_dbGDSBox*) this;
+  auto* obj = impl(this);
   return obj->propattr_;
 }
 
 void dbGDSBox::addPropattr(std::int16_t type, const std::string& value)
 {
-  auto* obj = (_dbGDSBox*) this;
+  auto* obj = impl(this);
   obj->propattr_.emplace_back(type, value);
 }
 
 dbGDSBox* dbGDSBox::create(dbGDSStructure* structure)
 {
-  auto* obj = (_dbGDSStructure*) structure;
-  return (dbGDSBox*) obj->boxes_->create();
+  auto* obj = impl(structure);
+  return pub(obj->boxes_->create());
 }
 
 void dbGDSBox::destroy(dbGDSBox* box)
 {
-  auto* obj = (_dbGDSBox*) box;
-  auto* structure = (_dbGDSStructure*) obj->getOwner();
+  auto* obj = impl(box);
+  auto* structure = static_cast<_dbGDSStructure*>(obj->getOwner());
   structure->boxes_->destroy(obj);
 }
 // User Code End dbGDSBoxPublicMethods

@@ -3,9 +3,9 @@
 
 #pragma once
 
-#include <string>
+#include <fmt/format.h>
 
-#include "spdlog/fmt/fmt.h"  // NOLINT(misc-include-cleaner)
+#include <string>
 
 namespace utl {
 class Logger;

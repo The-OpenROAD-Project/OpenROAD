@@ -28,7 +28,7 @@ class _dbGDSPath : public _dbObject
   bool operator==(const _dbGDSPath& rhs) const;
   bool operator!=(const _dbGDSPath& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbGDSPath& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   int16_t layer_;
   int16_t datatype_;
@@ -39,5 +39,20 @@ class _dbGDSPath : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbGDSPath& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbGDSPath& obj);
+
+class dbGDSPath;
+
+template <>
+struct dbImplType<dbGDSPath>
+{
+  using type = _dbGDSPath;
+};
+
+template <>
+struct dbPublicType<_dbGDSPath>
+{
+  using type = dbGDSPath;
+};
+
 }  // namespace odb
    // Generator Code End Header

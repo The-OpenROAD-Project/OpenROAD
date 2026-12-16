@@ -8,6 +8,9 @@ COMPULSORY_TESTS = [
     "make_7x7_2r1w_nangate45",
     "make_7x7_nangate45",
     "make_8x8_2r1w_sky130",
+    "make_8x8_latch_sky130",
+    "make_8x8_mux2_sky130",
+    "make_8x8_mux4_sky130",
     "make_8x8_sky130",
 ]
 
@@ -41,6 +44,8 @@ PASSFAIL_TESTS = [
     "fold_ten_groups_asap7",
     "fold_odd_groups_asap7",
     "read_drive_asap7",
+    "decoder_predecode_sky130",
+    "decoder_and3_sky130",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
@@ -130,6 +135,9 @@ filegroup(
                 "Nangate45/Nangate45_typ.lib",
             ],
             "make_8x8_2r1w_sky130": ["make_8x8_2r1w_sky130_behavioral.vok"],
+            "make_8x8_latch_sky130": ["make_8x8_behavioral.vok"],
+            "make_8x8_mux2_sky130": ["make_8x8_behavioral.vok"],
+            "make_8x8_mux4_sky130": ["make_8x8_behavioral.vok"],
             "make_8x8_sky130": ["make_8x8_sky130_behavioral.vok"],
             "option_errors_asap7": [
                 "//test:asap7_data",

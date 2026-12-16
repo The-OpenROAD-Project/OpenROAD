@@ -162,6 +162,10 @@ class GlobalRouter
   void setSnapshotBatchedWidth(int snapshot_batched_width);
   int getSnapshotBatchedWidth() const;
   int getSnapshotBatchCount() const;
+  void setCongestionOnly(bool congestion_only)
+  {
+    congestion_only_ = congestion_only;
+  }
   bool isResistanceAware() { return resistance_aware_; };
   void setNetIsResAware(odb::dbNet* db_net, bool res_aware);
   bool isNetResAware(odb::dbNet* db_net);
@@ -177,6 +181,7 @@ class GlobalRouter
     skip_large_fanout_ = skip_large_fanout;
   };
   void setNumThreads(int num_threads);
+  int getNumThreads() const { return num_threads_; }
 
   void setInfiniteCapacity(bool infinite_capacity);
 
@@ -272,6 +277,9 @@ class GlobalRouter
   // (-allow_congestion), so haveRoutes() is false.
   bool haveCongestedRoutes();
   bool haveDbGuides();
+  // The routes were rebuilt from detailed_route guides. With no routes
+  // loaded yet, loads the database guides first, so callers need not.
+  bool routesFromDetailedRouteGuides();
   bool designIsPlaced();
   bool haveDetailedRoutes();
   bool haveDetailedRoutes(const std::vector<odb::dbNet*>& db_nets);
@@ -391,6 +399,8 @@ class GlobalRouter
   // True if the current routing has overflow.
   bool hasCongestion();
   void setDbBlock(odb::dbBlock* block) { block_ = block; }
+  // Set up the router for the block to be read without routing (RUDY).
+  void initForEstimate(odb::dbBlock* block);
 
   void setRenderer(std::unique_ptr<AbstractGrouteRenderer> groute_renderer);
   AbstractGrouteRenderer* getRenderer();
@@ -442,6 +452,14 @@ class GlobalRouter
   void initRoutingGrid(int min_routing_layer, int max_routing_layer);
   std::vector<Net*> initCUGR(int min_routing_layer, int max_routing_layer);
   void initEngineWithExistingRouting();
+  // Some nets have guides and others have none: the nets haveDbGuides()
+  // checks are neither all guided nor all unguided.
+  bool isPartiallyGuided() const;
+  // -start_incremental on a partially guided design: the guided nets keep
+  // their guides and the resources they use, the others are routed around
+  // them in endIncremental().
+  void startIncrementalPartial();
+  void resetIncrementalPartial();
   void makeFastrouteNet(Net* net);
   bool pinPositionsChanged(Net* net);
   bool newPinOnGrid(Net* net, std::multiset<RoutePt>& last_pos);
@@ -449,8 +467,6 @@ class GlobalRouter
   void adjustTransitionLayers(
       const std::vector<LayerId>& transition_layers,
       std::map<int, std::vector<odb::Rect>>& layer_obs_map);
-  void adjustTileSet(const TileSet& tiles_to_reduce,
-                     odb::dbTechLayer* tech_layer);
   void computeUserGlobalAdjustments(int min_routing_layer,
                                     int max_routing_layer);
   void computeUserLayerAdjustments(int min_routing_layer,
@@ -541,6 +557,7 @@ class GlobalRouter
   void reportLayerSettings(int min_routing_layer, int max_routing_layer);
   void reportResources();
   void reportFastRouteCongestion();
+  void reportFastRoute2DCongestion();
   void updateEdgesUsage();
   void updateDbCongestionFromGuides();
   void computeGCellGridPatternFromGuides(
@@ -619,6 +636,7 @@ class GlobalRouter
   void initClockNets();
   bool isClkTerm(odb::dbITerm* iterm, sta::dbNetwork* network);
   void initGridAndNets();
+  void discardCongestionOnlyState();
   void configFastRoute();
 
   utl::Logger* logger_;
@@ -650,13 +668,18 @@ class GlobalRouter
   bool allow_congestion_;
   bool resistance_aware_{false};
   int snapshot_batched_width_{0};
+  bool congestion_only_ = false;
   int num_threads_;
   std::vector<int> vertical_capacities_;
   std::vector<int> horizontal_capacities_;
   int macro_extension_;
   bool initialized_;
+  // A -congestion_only pass released the 3D edges.
+  bool edges_3d_released_ = false;
   int total_diodes_count_;
   bool is_congested_{false};
+  // Set by loadGuidesFromDB(); cleared when the routes are.
+  bool routes_from_droute_guides_{false};
   // Whether the congestion of the current routes was accepted, decided
   // when they were routed; later changes to allow_congestion_ do not
   // withdraw it.
@@ -707,6 +730,11 @@ class GlobalRouter
   // incremental grt
   GRouteDbCbk* grouter_cbk_;
   bool is_incremental_;
+  // The bracket was opened on a design where only some nets had guides.
+  bool incremental_partial_{false};
+  // Nets without guides (or with guides that miss a pin) that the partial
+  // bracket routes in endIncremental().
+  odb::PtrSet<odb::dbNet> partial_unrouted_nets_;
 
   friend class IncrementalGRoute;
   friend class GRouteDbCbk;

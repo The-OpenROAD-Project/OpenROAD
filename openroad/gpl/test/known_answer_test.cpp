@@ -21,6 +21,7 @@
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "ppl/IOPlacer.h"
 #include "tst/fixture.h"
 
 namespace gpl {
@@ -75,7 +76,8 @@ class KnownAnswerTest : public tst::Fixture
  protected:
   PlaceResult place(const PlaceOptions& options)
   {
-    Replace replace{db_.get(), sta_.get(), nullptr, nullptr, nullptr, &logger_};
+    Replace replace{
+        db_.get(), sta_.get(), nullptr, nullptr, nullptr, nullptr, &logger_};
     return replace.doPlace(1, options);
   }
 };
@@ -205,7 +207,7 @@ void expectEvenlySpread(const std::vector<odb::dbInst*>& cells,
   constexpr int kTiles = 4;
   const int width = core.dx() / kTiles;
   const int height = core.dy() / kTiles;
-  std::vector<double> used(kTiles * kTiles);
+  std::vector<double> used(static_cast<std::size_t>(kTiles) * kTiles);
   for (odb::dbInst* inst : cells) {
     const odb::Rect box = inst->getBBox()->getBox();
     for (int tx = 0; tx < kTiles; ++tx) {
@@ -347,6 +349,142 @@ TEST_F(KnownAnswerTest, StackedInterchangeableCellsSeparate)
   const PlaceResult result = place(options);
   EXPECT_EQ(result.stop, PlaceStop::kConverged);
   EXPECT_LE(result.overflow, options.overflow);
+}
+
+// Under -place_ios, a chain whose only IOs are unplaced reaches no fixed pin,
+// so its block of the initial placement matrix is singular. Initial
+// placement still lines up the anchored chain and leaves the loose one in
+// the core.
+TEST_F(KnownAnswerTest, UnanchoredClusterUnderPlaceIos)
+{
+  using Edge = DesignBuilder::Edge;
+  DesignBuilder builder(db_.get());
+  const std::vector<odb::dbInst*> chain = makeChain(builder, 11);
+  std::vector<odb::dbInst*> loose;
+  loose.reserve(5);
+  for (int i = 0; i < 5; ++i) {
+    loose.push_back(builder.addCell("loose" + std::to_string(i)));
+  }
+  for (std::size_t i = 1; i < loose.size(); ++i) {
+    builder.connect(loose[i - 1], "E", "l" + std::to_string(i));
+    builder.connect(loose[i], "W", "l" + std::to_string(i));
+  }
+  builder.connect(loose.front(), "W", builder.addIo("lin", Edge::kBottom, 0.5));
+  builder.connect(loose.back(), "E", builder.addIo("lout", Edge::kTop, 0.5));
+  odb::dbBlock* block = builder.block();
+  // Unplaced ports are movable under -place_ios.
+  for (const char* name : {"lin", "lout"}) {
+    const auto bpins = block->findBTerm(name)->getBPins();
+    for (odb::dbBPin* bpin :
+         std::vector<odb::dbBPin*>(bpins.begin(), bpins.end())) {
+      odb::dbBPin::destroy(bpin);
+    }
+  }
+  odb::dbStringProperty::create(block, "placer_config_io_pin_hor_layers", "M1");
+  odb::dbStringProperty::create(block, "placer_config_io_pin_ver_layers", "M1");
+
+  PlaceOptions options;
+  options.placeIosMode = true;
+  ppl::IOPlacer pin_placer{db_.get(), &logger_};
+  Replace replace{
+      db_.get(), sta_.get(), nullptr, nullptr, &pin_placer, nullptr, &logger_};
+  replace.doInitialPlace(1, options);
+
+  for (std::size_t i = 1; i < chain.size(); ++i) {
+    EXPECT_LT(center(chain[i - 1]).x(), center(chain[i]).x());
+  }
+  for (odb::dbInst* inst : loose) {
+    EXPECT_TRUE(builder.core().intersects(center(inst))) << inst->getName();
+  }
+}
+
+// Cells on no nets have empty rows in the initial placement matrix. They
+// stay at the core center and do not disturb the solve for the chain.
+TEST_F(KnownAnswerTest, InitialPlaceKeepsCellsOnNoNets)
+{
+  DesignBuilder builder(db_.get());
+  const std::vector<odb::dbInst*> chain = makeChain(builder, 11);
+  // makeUnconnected's names would collide with the chain's.
+  std::vector<odb::dbInst*> unconnected;
+  unconnected.reserve(3);
+  for (int i = 0; i < 3; ++i) {
+    unconnected.push_back(builder.addCell("spare" + std::to_string(i)));
+  }
+
+  PlaceOptions options;
+  Replace replace{
+      db_.get(), sta_.get(), nullptr, nullptr, nullptr, nullptr, &logger_};
+  replace.doInitialPlace(1, options);
+
+  for (std::size_t i = 1; i < chain.size(); ++i) {
+    EXPECT_LT(center(chain[i - 1]).x(), center(chain[i]).x());
+  }
+  for (odb::dbInst* inst : unconnected) {
+    EXPECT_NEAR(center(inst).x(), builder.core().xCenter(), 1)
+        << inst->getName();
+    EXPECT_NEAR(center(inst).y(), builder.core().yCenter(), 1)
+        << inst->getName();
+  }
+}
+
+TEST_F(KnownAnswerTest, InitialPlaceLargeParallelDeterministic)
+{
+  constexpr int kGrid = 36;
+  constexpr int kDieSize = 44000;
+  DesignBuilder builder(db_.get(), /*cell_sites=*/1);
+  odb::dbSite* site = (*builder.block()->getRows().begin())->getSite();
+  while (!builder.block()->getRows().empty()) {
+    odb::dbRow::destroy(*builder.block()->getRows().begin());
+  }
+  builder.block()->setDieArea({0, 0, kDieSize, kDieSize});
+  for (int r = 0; r < 20; ++r) {
+    odb::dbRow::create(builder.block(),
+                       ("r" + std::to_string(r)).c_str(),
+                       site,
+                       2000,
+                       2000 + r * DesignBuilder::kRowHeight,
+                       odb::dbOrientType::R0,
+                       odb::dbRowDir::HORIZONTAL,
+                       200,
+                       DesignBuilder::kSiteWidth);
+  }
+  builder.block()->setCoreArea(builder.block()->computeCoreArea());
+  const auto lattice = makeLattice(builder, kGrid, kGrid);
+  auto run_initial = [&](const int threads, const int max_fanout = 200) {
+    for (const auto& col : lattice) {
+      for (odb::dbInst* inst : col) {
+        inst->setPlacementStatus(odb::dbPlacementStatus::UNPLACED);
+      }
+    }
+    Replace{db_.get(), sta_.get(), nullptr, nullptr, nullptr, nullptr, &logger_}
+        .doInitialPlace(threads,
+                        PlaceOptions{.initialPlaceMaxFanout = max_fanout});
+    std::vector<odb::Point> centers;
+    for (const auto& col : lattice) {
+      for (odb::dbInst* inst : col) {
+        centers.push_back(center(inst));
+      }
+    }
+    return centers;
+  };
+  const std::vector<odb::Point> p1 = run_initial(1);
+  ASSERT_EQ(run_initial(16), p1);
+  ASSERT_EQ(run_initial(64), p1);
+  ASSERT_EQ(run_initial(1, /*max_fanout=*/-1), p1);
+  std::vector<double> col_idx;
+  std::vector<double> row_idx;
+  std::vector<double> xs;
+  std::vector<double> ys;
+  for (std::size_t i = 0; i < kGrid; ++i) {
+    for (std::size_t j = 0; j < kGrid; ++j) {
+      col_idx.push_back(i);
+      row_idx.push_back(j);
+      xs.push_back(p1[i * kGrid + j].x());
+      ys.push_back(p1[i * kGrid + j].y());
+    }
+  }
+  EXPECT_GT(spearman(col_idx, xs), 0.95);
+  EXPECT_GT(spearman(row_idx, ys), 0.95);
 }
 
 }  // namespace

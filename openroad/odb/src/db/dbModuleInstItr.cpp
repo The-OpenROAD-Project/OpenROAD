@@ -9,9 +9,7 @@
 #include "dbInst.h"
 #include "dbModule.h"
 #include "dbTable.h"
-// User Code Begin Includes
 #include "odb/dbObject.h"
-// User Code End Includes
 
 namespace odb {
 
@@ -34,7 +32,7 @@ bool dbModuleInstItr::orderReversed() const
 void dbModuleInstItr::reverse(dbObject* parent)
 {
   // User Code Begin reverse
-  _dbModule* module = (_dbModule*) parent;
+  _dbModule* module = static_cast<_dbModule*>(parent);
   uint32_t id = module->insts_;
   uint32_t list = 0;
 
@@ -61,7 +59,7 @@ uint32_t dbModuleInstItr::size(dbObject* parent) const
   uint32_t cnt = 0;
 
   for (id = dbModuleInstItr::begin(parent); id != dbModuleInstItr::end(parent);
-       id = dbModuleInstItr::next(id)) {
+       id = dbModuleInstItr::next(id, parent)) {
     ++cnt;
   }
 
@@ -71,7 +69,7 @@ uint32_t dbModuleInstItr::size(dbObject* parent) const
 uint32_t dbModuleInstItr::begin(dbObject* parent) const
 {
   // User Code Begin begin
-  _dbModule* module = (_dbModule*) parent;
+  _dbModule* module = static_cast<_dbModule*>(parent);
   return module->insts_;
   // User Code End begin
 }
@@ -81,7 +79,7 @@ uint32_t dbModuleInstItr::end(dbObject* /* unused: parent */) const
   return 0;
 }
 
-uint32_t dbModuleInstItr::next(uint32_t id, ...) const
+uint32_t dbModuleInstItr::next(uint32_t id, dbObject* /* parent */) const
 {
   // User Code Begin next
   _dbInst* inst = inst_tbl_->getPtr(id);
@@ -89,7 +87,7 @@ uint32_t dbModuleInstItr::next(uint32_t id, ...) const
   // User Code End next
 }
 
-dbObject* dbModuleInstItr::getObject(uint32_t id, ...)
+dbObject* dbModuleInstItr::getObject(uint32_t id, dbObject* /* parent */)
 {
   return inst_tbl_->getPtr(id);
 }

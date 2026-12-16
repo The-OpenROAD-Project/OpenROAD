@@ -29,7 +29,6 @@ template class dbTable<_dbChipRegion>;
 
 bool _dbChipRegion::operator==(const _dbChipRegion& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (name_ != rhs.name_) {
     return false;
   }
@@ -53,7 +52,6 @@ bool _dbChipRegion::operator==(const _dbChipRegion& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbChipRegion::operator<(const _dbChipRegion& rhs) const
@@ -67,7 +65,7 @@ _dbChipRegion::_dbChipRegion(_dbDatabase* db)
   z_min_ = 0;
   z_max_ = 0;
   chip_bump_tbl_ = new dbTable<_dbChipBump>(
-      db, this, (GetObjTbl_t) &_dbChipRegion::getObjectTable, dbChipBumpObj);
+      db, this, &_dbChipRegion::getObjectTable, dbChipBumpObj);
 }
 
 dbIStream& operator>>(dbIStream& stream, _dbChipRegion& obj)
@@ -98,6 +96,8 @@ dbOStream& operator<<(dbOStream& stream, const _dbChipRegion& obj)
 
 dbObjectTable* _dbChipRegion::getObjectTable(dbObjectType type)
 {
+  // A switch leaves room for user cases.
+  // NOLINTNEXTLINE(readability-trivial-switch)
   switch (type) {
     case dbChipBumpObj:
       return chip_bump_tbl_;
@@ -106,7 +106,7 @@ dbObjectTable* _dbChipRegion::getObjectTable(dbObjectType type)
   }
   return getTable()->getObjectTable(type);
 }
-void _dbChipRegion::collectMemInfo(MemInfo& info)
+void _dbChipRegion::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -128,26 +128,27 @@ _dbChipRegion::~_dbChipRegion()
 
 const std::string& dbChipRegion::getName() const
 {
-  _dbChipRegion* obj = (_dbChipRegion*) this;
+  const _dbChipRegion* obj = reinterpret_cast<const _dbChipRegion*>(this);
   return obj->name_;
 }
 
 void dbChipRegion::setBox(const Rect& box)
 {
-  _dbChipRegion* obj = (_dbChipRegion*) this;
+  _dbChipRegion* obj = reinterpret_cast<_dbChipRegion*>(this);
 
   obj->box_ = box;
 }
 
 Rect dbChipRegion::getBox() const
 {
-  _dbChipRegion* obj = (_dbChipRegion*) this;
+  const _dbChipRegion* obj = reinterpret_cast<const _dbChipRegion*>(this);
   return obj->box_;
 }
 
 dbSet<dbChipBump> dbChipRegion::getChipBumps() const
 {
-  _dbChipRegion* obj = (_dbChipRegion*) this;
+  _dbChipRegion* obj
+      = reinterpret_cast<_dbChipRegion*>(const_cast<dbChipRegion*>(this));
   return dbSet<dbChipBump>(obj, obj->chip_bump_tbl_);
 }
 
@@ -158,7 +159,7 @@ dbSet<dbChipBump> dbChipRegion::getChipBumps() const
 // the transformed cuboid in the parent's coordinate system.
 Cuboid dbChipRegion::getCuboid() const
 {
-  _dbChipRegion* obj = (_dbChipRegion*) this;
+  const _dbChipRegion* obj = impl(this);
   const Rect& box = obj->box_;
   return Cuboid(
       box.xMin(), box.yMin(), obj->z_min_, box.xMax(), box.yMax(), obj->z_max_);
@@ -166,20 +167,20 @@ Cuboid dbChipRegion::getCuboid() const
 
 dbChip* dbChipRegion::getChip() const
 {
-  _dbChipRegion* obj = (_dbChipRegion*) this;
-  return (dbChip*) obj->getOwner();
+  const _dbChipRegion* obj = impl(this);
+  return static_cast<dbChip*>(obj->getOwner());
 }
 
 dbChipRegion::Side dbChipRegion::getSide() const
 {
-  _dbChipRegion* obj = (_dbChipRegion*) this;
+  const _dbChipRegion* obj = impl(this);
   return static_cast<dbChipRegion::Side>(obj->side_);
 }
 
 dbTechLayer* dbChipRegion::getLayer() const
 {
-  _dbChipRegion* obj = (_dbChipRegion*) this;
-  dbChip* chip = (dbChip*) obj->getOwner();
+  const _dbChipRegion* obj = impl(this);
+  dbChip* chip = static_cast<dbChip*>(obj->getOwner());
 
   dbTech* tech = chip->getTech();
   if (tech == nullptr) {
@@ -202,17 +203,15 @@ dbChipRegion* dbChipRegion::create(dbChip* chip,
     return nullptr;
   }
 
-  _dbChip* _chip = (_dbChip*) chip;
+  _dbChip* _chip = impl(chip);
   utl::Logger* logger = _chip->getImpl()->getLogger();
-  if (layer != nullptr) {
-    if (chip->getTech() != layer->getTech()) {
-      logger->error(utl::ODB,
-                    509,
-                    "Cannot create chip region {} layer {} is not in the same "
-                    "tech as the chip",
-                    name,
-                    layer->getName());
-    }
+  if ((layer != nullptr) && (chip->getTech() != layer->getTech())) {
+    logger->error(utl::ODB,
+                  509,
+                  "Cannot create chip region {} layer {} is not in the same "
+                  "tech as the chip",
+                  name,
+                  layer->getName());
   }
   if (chip->findChipRegion(name) != nullptr) {
     logger->error(
@@ -245,7 +244,7 @@ dbChipRegion* dbChipRegion::create(dbChip* chip,
     chip_region->z_max_ = chip_thickness;
   }
 
-  return (dbChipRegion*) chip_region;
+  return pub(chip_region);
 }
 // User Code End dbChipRegionPublicMethods
 }  // namespace odb

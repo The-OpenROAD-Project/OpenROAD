@@ -670,13 +670,11 @@ bool Verilog2db::staToDb(dbModule* module,
   // 4. A port on a module (modbterm).
   //
 
-  if (module) {
-    if (cur_inst) {
-      const std::string local_name = network_->name(cur_inst);
-      dbModInst* mod_inst = module->findModInst(local_name.c_str());
-      if (mod_inst) {
-        mod_iterm = mod_inst->findModITerm(pin_name.c_str());
-      }
+  if (cur_inst) {
+    const std::string local_name = network_->name(cur_inst);
+    dbModInst* mod_inst = module->findModInst(local_name.c_str());
+    if (mod_inst) {
+      mod_iterm = mod_inst->findModITerm(pin_name.c_str());
     }
   }
 

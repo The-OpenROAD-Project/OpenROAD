@@ -3,6 +3,7 @@ read_lef Nangate45/Nangate45.lef
 read_lef Nangate45/fake_macros.lef
 read_lef edge_spacing.lef
 read_def multi_height_rows.def
+set_debug_level DPL negotiation_check 1
 detailed_placement
 filler_placement FILL*
 check_placement

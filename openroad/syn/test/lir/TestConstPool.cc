@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -20,6 +21,7 @@ using ::syn::lir::ConstId;
 using ::syn::lir::ConstPool;
 using ::syn::lir::ConstView;
 using ::syn::lir::LogicValue;
+using ::syn::lir::packConstWords;
 using ::syn::lir::TableMode;
 
 TEST(ConstPoolTest, DefaultsToReadOnly)
@@ -31,7 +33,7 @@ TEST(ConstPoolTest, DefaultsToReadOnly)
 TEST(ConstPoolTest, EqualValuesShareAnId)
 {
   ConstPool pool;
-  pool.setMode(TableMode::kSingleWrite);
+  pool.setMode(TableMode::kExclusiveWrite);
   const ConstId five = pool.internUint(8, 5);
   EXPECT_EQ(pool.internUint(8, 5), five);
   EXPECT_NE(pool.internUint(9, 5), five);  // width is part of the value
@@ -43,7 +45,7 @@ TEST(ConstPoolTest, EqualValuesShareAnId)
 TEST(ConstPoolTest, ThreeStateBits)
 {
   ConstPool pool;
-  pool.setMode(TableMode::kSingleWrite);
+  pool.setMode(TableMode::kExclusiveWrite);
   const ConstView value = pool.get(*pool.internBitString("10x1"));
   EXPECT_EQ(value.width(), 4);
   EXPECT_EQ(value.bit(0), LogicValue::kOne);
@@ -72,7 +74,7 @@ TEST(ConstPoolTest, ThreeStateBits)
 TEST(ConstPoolTest, ReadOnlyModeCannotAddConstants)
 {
   ConstPool pool;
-  pool.setMode(TableMode::kSingleWrite);
+  pool.setMode(TableMode::kExclusiveWrite);
   const ConstId five = pool.internUint(8, 5);
   pool.setMode(TableMode::kReadOnly);
   EXPECT_EQ(pool.internUint(8, 5), five);
@@ -87,7 +89,7 @@ TEST(ConstPoolTest, ReadOnlyModeCannotAddConstants)
 TEST(ConstPoolTest, BitsAboveTheWidthAreIgnored)
 {
   ConstPool pool;
-  pool.setMode(TableMode::kSingleWrite);
+  pool.setMode(TableMode::kExclusiveWrite);
   const std::array<uint64_t, 1> bits = {0xF5};
   const std::array<uint64_t, 1> x_mask = {0xF0};
   EXPECT_EQ(pool.intern(4, bits, x_mask), pool.internUint(4, 5));
@@ -97,7 +99,7 @@ TEST(ConstPoolTest, BitsAboveTheWidthAreIgnored)
 TEST(ConstPoolTest, WideAndFilledConstants)
 {
   ConstPool pool;
-  pool.setMode(TableMode::kSingleWrite);
+  pool.setMode(TableMode::kExclusiveWrite);
   const ConstView wide = pool.get(pool.internUint(100, 5));
   EXPECT_EQ(wide.numWords(), 2);
   EXPECT_EQ(wide.toUint64(), 5);
@@ -122,7 +124,7 @@ TEST(ConstPoolTest, WideAndFilledConstants)
 TEST(ConstPoolTest, ViewsStayValidAsThePoolGrows)
 {
   ConstPool pool;
-  pool.setMode(TableMode::kSingleWrite);
+  pool.setMode(TableMode::kExclusiveWrite);
   const ConstView small = pool.get(pool.internUint(16, 0xBEEF));
   // A constant larger than a chunk gets its own storage.
   const ConstView huge = pool.get(pool.internFill(40000, LogicValue::kX));
@@ -157,6 +159,32 @@ TEST(ConstViewTest, SmallViewsHoldTheirValue)
             uint64_t{0xFFFFFFFF});
   EXPECT_TRUE(ConstView::fromInline(0, 1, 1).isTwoState());
   EXPECT_EQ(ConstView::fromInline(0, 1, 1).toString(), "0'b");
+}
+
+TEST(ConstViewTest, PackConstWordsRoundTripsEmptyInlineAndMultiWord)
+{
+  EXPECT_TRUE(packConstWords({}).empty());
+  const std::vector<uint64_t> small_words
+      = packConstWords(std::array<LogicValue, 4>{
+          LogicValue::kOne,
+          LogicValue::kX,
+          LogicValue::kZero,
+          LogicValue::kOne,
+      });
+  ASSERT_EQ(small_words.size(), 2u);
+  EXPECT_EQ(ConstView(4, small_words.data()).toString(), "4'b10x1");
+
+  std::vector<LogicValue> wide_bits(130, LogicValue::kZero);
+  wide_bits[0] = LogicValue::kOne;
+  wide_bits[63] = LogicValue::kX;
+  wide_bits[64] = LogicValue::kOne;
+  wide_bits[129] = LogicValue::kX;
+  const std::vector<uint64_t> wide_words = packConstWords(wide_bits);
+  ASSERT_EQ(wide_words.size(), 6u);
+  const ConstView wide_view(130, wide_words.data());
+  for (int i = 0; i < 130; ++i) {
+    EXPECT_EQ(wide_view.bit(i), wide_bits[i]);
+  }
 }
 
 }  // namespace

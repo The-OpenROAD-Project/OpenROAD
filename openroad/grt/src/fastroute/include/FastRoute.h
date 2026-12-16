@@ -8,6 +8,7 @@
 #include <limits>
 #include <memory>
 #include <set>
+#include <span>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -85,6 +86,14 @@ class MinHeap3D
   {
     entries_.reserve(max_nodes);
     pos_.assign(max_nodes, -1);
+  }
+
+  // Ensures pos_ can index [0, max_nodes) without shrinking existing storage.
+  void ensureCapacity(size_t max_nodes)
+  {
+    if (pos_.size() < max_nodes) {
+      pos_.resize(max_nodes, -1);
+    }
   }
 
   // Clears active heap entries; pos_ entries are left as-is because pos_[idx]
@@ -190,6 +199,67 @@ class MinHeap3D
   std::vector<int> pos_;
 };
 
+// Deferred 2D congestion update (plus 3D layer/delta) for 3D maze replay.
+struct PendingGraphUpdate
+{
+  bool vertical = false;
+  int16_t layer = 0;
+  int16_t delta_3d = 0;
+  int16_t delta = 0;
+  int16_t x = 0;
+  int16_t y = 0;
+  FrNet* net = nullptr;
+};
+
+// Reusable scratch buffers for 3D maze routing, sized to the active edge's
+// local routing region [region_x1, region_x2] x [region_y1, region_y2].
+struct Maze3DScratch
+{
+  int region_x1 = 0;
+  int region_x2 = 0;
+  int region_y1 = 0;
+  int region_y2 = 0;
+  int region_width = 0;
+  int region_area = 0;
+  int num_layers = 0;
+  int big_int = 0;
+  std::vector<int> d1;
+  std::vector<int> path_len;
+  std::vector<int> corr_edge;
+  std::vector<int> dest_heap;
+  std::vector<int> queue;
+  std::vector<Direction> directions;
+  std::vector<parent3D> pr;
+  std::vector<uint8_t> pop_heap2;
+  std::vector<bool> visited;
+  MinHeap3D src_heap;
+  // Optional buffer deferring 2D graph updates for deterministic replay.
+  std::vector<PendingGraphUpdate>* pending_updates = nullptr;
+
+  bool inRegion(int x, int y) const
+  {
+    return x >= region_x1 && x <= region_x2 && y >= region_y1 && y <= region_y2;
+  }
+
+  int localIndex(int l, int y, int x) const
+  {
+    return l * region_area + (y - region_y1) * region_width + (x - region_x1);
+  }
+
+  void resetRegion(int x1, int x2, int y1, int y2);
+};
+
+// Reusable scratch buffers for FastRouteCore::findOpenPath, indexed by
+// (gcell, direction of arrival). An entry is valid only while its seen
+// value equals stamp, so a new search only increments stamp.
+struct OpenPathScratch
+{
+  std::vector<int32_t> cost;
+  std::vector<uint32_t> seen;
+  std::vector<uint8_t> from;
+  uint32_t stamp = 0;
+};
+
 struct CostParams
 {
   const float logistic_coef;
@@ -238,10 +308,16 @@ class FastRouteCore
   void clearNetsToRoute() { net_ids_.clear(); }
   void initEdges();
   void init3DEdges();
+  void release3DEdges();
+  void initLayerCapacities(int layer,
+                           bool horizontal,
+                           const std::vector<int>& line_caps);
   void initLowerBoundCapacities();
   void setEdgeCapacity(int x1, int y1, int x2, int y2, int layer, int capacity);
   int getDbNetLayerEdgeCost(odb::dbNet* db_net, int layer);
   void initEdgesCapacityPerLayer();
+  void clearEdgesCapacityPerLayer();
+  bool hasEdgesCapacityPerLayer() const { return graph2d_.hasCap3D(); }
   void setNumAdjustments(int nAdjustments);
   void addAdjustment(int x1,
                      int y1,
@@ -283,7 +359,18 @@ class FastRouteCore
   void initAuxVar();
   NetRouteMap run();
   int totalOverflow() const { return total_overflow_; }
+  // Recomputes totalOverflow() from the edge usage, also from demand added
+  // without a run.
+  void updateTotalOverflow();
   bool has2Doverflow() const { return has_2D_overflow_; }
+  void setCongestionOnly(bool congestion_only)
+  {
+    congestion_only_ = congestion_only;
+  }
+  std::array<OverflowStatistics, 2> overflowStatistics2D()
+  {
+    return graph2d_.overflowStatistics(false);
+  }
   int getSnapshotBatchCount() const { return snapshot_batch_count_; }
   void getBlockage(odb::dbTechLayer* layer,
                    int x,
@@ -480,7 +567,18 @@ class FastRouteCore
                           int x,
                           int y,
                           EdgeDirection direction,
-                          double usage) const;
+                          double usage) const
+  {
+    if (net->getEdgeCost() == 1) {
+      return usage;
+    }
+    return getUsageForNDRNet(net, x, y, direction, usage);
+  }
+  double getUsageForNDRNet(FrNet* net,
+                           int x,
+                           int y,
+                           EdgeDirection direction,
+                           double usage) const;
   double getEstUsageRedH(FrNet* net, int x, int y) const
   {
     return getUsageNDRAware(
@@ -523,6 +621,27 @@ class FastRouteCore
                                    const CostParams& cost_params,
                                    float& slack_th);
   void convertToMazeroute();
+  // The pattern routes stay inside a tree edge's bounding box, so one between
+  // two points on either side of a region that every layer blocks (a cut-out
+  // of a polygon die, a fully blocked macro) crosses it; only the overflow
+  // iterations would take it around, and there may be none. Each tree edge
+  // that uses a 2D edge with no capacity takes the shortest path, then the
+  // fewest bends, through edges that have capacity, whatever their usage; one
+  // with no such path keeps its route. Returns whether any tree edge was
+  // rerouted.
+  bool routeAroundBlockedEdges();
+  // The (net id, tree edge id) of each maze-routed tree edge that uses a 2D
+  // edge with no capacity.
+  std::vector<std::pair<int, int>> treeEdgesCrossingBlockedEdges() const;
+  // Labels each gcell, at y * x_grid_ + x, with its connected component
+  // through 2D edges that have capacity.
+  std::vector<int> labelOpenComponents() const;
+  // A* over (gcell, direction of arrival) from source to target, each step
+  // costing kStep and each bend 1, through 2D edges with capacity. Returns
+  // the gcells of the path, empty when there is none.
+  std::vector<GPoint3D> findOpenPath(const GPoint3D& source,
+                                     const GPoint3D& target,
+                                     OpenPathScratch& scratch) const;
   int getOverflow2D(int* maxOverflow);
   int getOverflow2Dmaze(int* maxOverflow, int* tUsage);
   int scanOverflow2D(int* maxOverflow);
@@ -537,6 +656,17 @@ class FastRouteCore
                          int layer,
                          EdgeDirection direction,
                          int delta);
+  void applyUsageUpdate(int x,
+                        int y,
+                        int layer,
+                        EdgeDirection direction,
+                        FrNet* net,
+                        int sign,
+                        std::vector<PendingGraphUpdate>* pending_updates
+                        = nullptr);
+  // Replays deferred 2D usage, dirty tiles, and (when valid) 3D overflow.
+  // When overflow_3d_valid_, other unapplied buffers must be (x, y)-disjoint.
+  void applyPendingGraphUpdates(std::span<const PendingGraphUpdate> updates);
   void setEdge3DCapacity(int x,
                          int y,
                          int layer,
@@ -609,13 +739,12 @@ class FastRouteCore
                            bool is_via);
   void mazeRouteMSMDOrder3D(int expand, int ripupTHlb, int ripupTHub);
   bool canRunMaze3D(int overflow_2d) const;
-  void addNeighborPoints(int netID, int n1, int n2, bool is_src);
-  void setupHeap3D(int netID,
-                   int edgeID,
-                   int regionX1,
-                   int regionX2,
-                   int regionY1,
-                   int regionY2);
+  void addNeighborPoints(int netID,
+                         int n1,
+                         int n2,
+                         bool is_src,
+                         Maze3DScratch& scratch);
+  void setupHeap3D(int netID, int edgeID, Maze3DScratch& scratch);
   void newUpdateNodeLayers(std::vector<TreeNode>& treenodes,
                            int edgeID,
                            int n1,
@@ -652,11 +781,11 @@ class FastRouteCore
 
   // rsmt functions
   void copyStTree(int ind, const stt::Tree& rsmt);
-  void gen_brk_RSMT(bool congestionDriven,
-                    bool reRoute,
-                    bool genTree,
-                    bool newType,
-                    bool noADJ);
+  void gen_brk_RSMT(bool congestionDriven, bool reRoute, bool noADJ);
+  void buildFluteTree(int netID,
+                      bool congestionDriven,
+                      bool noADJ,
+                      stt::Tree& tree);
   void fluteNormal(int netID,
                    const std::vector<int>& x,
                    const std::vector<int>& y,
@@ -675,10 +804,13 @@ class FastRouteCore
   bool netCongestion(int netID);
 
   // route functions
-  // old functions for segment list data structure
-  void routeSegL(Segment* seg);
-  void routeLAll(bool firstTime);
-  // new functions for tree data structure
+  // Initial L routing estimates all nets before choosing any paths.
+  // These helpers and netCongestion() run before topology changes, on edges
+  // ordered by copyStTree() so that nodes[n1].x <= nodes[n2].x.
+  void initialRouteLAll();
+  void estimateOneEdge(int netID, const TreeEdge& treeedge);
+  void routeEdgeLFirstTime(int netID, TreeEdge& treeedge);
+
   void newrouteL(int netID, RouteType ripuptype, bool viaGuided);
   void newrouteZ(int netID, int threshold);
   void newrouteZ_edge(int netID, int edgeID);
@@ -687,10 +819,6 @@ class FastRouteCore
   void routeMonotonicAll(int threshold, int expand, float logis_cof);
   void spiralRouteAll();
   void newrouteLInMaze(int netID);
-  void estimateOneSeg(const Segment* seg);
-  void routeSegV(const Segment* seg);
-  void routeSegH(const Segment* seg);
-  void routeSegLFirstTime(Segment* seg);
   void spiralRoute(int netID, int edgeID);
   void routeMonotonic(int netID,
                       int edgeID,
@@ -700,7 +828,6 @@ class FastRouteCore
                       int enlarge);
 
   // ripup functions
-  void ripupSegL(const Segment* seg);
   void newRipup(const TreeEdge* treeedge,
                 int x1,
                 int y1,
@@ -726,7 +853,10 @@ class FastRouteCore
                           int y2,
                           int deg,
                           int netID);
-  bool newRipup3DType3(int netID, int edgeID);
+  bool newRipup3DType3(int netID,
+                       int edgeID,
+                       std::vector<PendingGraphUpdate>* pending_updates
+                       = nullptr);
   void newRipupNet(int netID);
   void releaseNetResources(int netID);
 
@@ -746,6 +876,17 @@ class FastRouteCore
                         int16_t& bot_pin_l,
                         int16_t& top_pin_l);
   int threeDVIA();
+  struct LayerAssignScratch
+  {
+    std::vector<int64_t> grid_d;
+    std::vector<int> via_link;
+    std::vector<int> layer_grid;
+    std::vector<int> wire_cost;
+    std::array<std::vector<int>, 3> res_via_cost;
+    int res_via_layers = 0;
+  };
+  static void propagateViaLinear(int n_layers, int step, int64_t* d, int* vl);
+  void initResViaTables(LayerAssignScratch& scratch);
   void fixEdgeAssignment(int& net_layer,
                          const multi_array<Edge3D, 3>& edges_3D,
                          int x,
@@ -754,10 +895,15 @@ class FastRouteCore
                          int l,
                          bool horizontal,
                          int& best_cost,
-                         multi_array<int, 2>& layer_grid,
+                         std::vector<int>& layer_grid,
                          int net_cost);
-  void assignEdge(int netID, int edgeID, bool processDIR);
-  void recoverEdge(int netID, int edgeID);
+  void assignEdge(int netID,
+                  int edgeID,
+                  bool processDIR,
+                  LayerAssignScratch* s = nullptr);
+  void recoverEdge(int netID,
+                   int edgeID,
+                   std::vector<PendingGraphUpdate>* pending_updates = nullptr);
   void layerAssignmentV4();
   void netpinOrderInc();
   void checkRoute3D();
@@ -947,6 +1093,7 @@ class FastRouteCore
   int grid_hv_;
   bool verbose_;
   bool allow_congestion_ = false;
+  bool congestion_only_ = false;
   float critical_nets_percentage_;
   float res_aware_nets_percentage_ = 15;
   bool is_fixed_nets_percentage_ = false;
@@ -992,7 +1139,6 @@ class FastRouteCore
   std::vector<std::vector<int>> gys_;
   // the copy of vertical sequence for nets, used for second FLUTE
   std::vector<std::vector<int>> gs_;
-  std::vector<std::vector<Segment>> seglist_;  // indexed by netID, segID
   std::vector<OrderNetPin> tree_order_pv_;
   std::vector<OrderTree> tree_order_cong_;
 
@@ -1038,20 +1184,9 @@ class FastRouteCore
   std::vector<bool> visited_2D_;
   std::vector<int> queue_2D_;
 
-  // Maze 3D variables
-  multi_array<Direction, 3> directions_3D_;
-  multi_array<int, 3> corr_edge_3D_;
-  multi_array<parent3D, 3> pr_3D_;
-  std::vector<uint8_t> pop_heap2_3D_;
-  MinHeap3D src_heap_3D_;
-  std::vector<int> dest_heap_3D_;
-  multi_array<int, 3> d1_3D_;
-  multi_array<int, 3> path_len_3D_;
-  // Reusable BFS scratch for addNeighborPoints (3D). Mirrors the maze2D
-  // visited_2D_/queue_2D_ reuse pattern: allocate once, reset the used region
-  // each call instead of reallocating per call.
-  std::vector<bool> visited_3D_;
-  std::vector<int> queue_3D_;
+  // Maze 3D scratch buffers (bundled so worker-local instances can be created
+  // for parallel 3D maze routing).
+  Maze3DScratch maze_3d_scratch_;
   double snapshot_batch_sync_time_ = 0.0;
   double snapshot_batch_route_time_ = 0.0;
   double snapshot_batch_apply_time_ = 0.0;

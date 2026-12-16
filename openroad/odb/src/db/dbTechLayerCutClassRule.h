@@ -34,7 +34,7 @@ class _dbTechLayerCutClassRule : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbTechLayerCutClassRule& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   dbTechLayerCutClassRuleFlags flags_;
   char* name_;
@@ -45,5 +45,20 @@ class _dbTechLayerCutClassRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerCutClassRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerCutClassRule& obj);
+
+class dbTechLayerCutClassRule;
+
+template <>
+struct dbImplType<dbTechLayerCutClassRule>
+{
+  using type = _dbTechLayerCutClassRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerCutClassRule>
+{
+  using type = dbTechLayerCutClassRule;
+};
+
 }  // namespace odb
    // Generator Code End Header
