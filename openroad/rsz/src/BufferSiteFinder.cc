@@ -310,14 +310,15 @@ odb::Point BufferSiteFinder::alignIn(const odb::Rect& bounds,
   const int y = std::clamp(desired.y(), bounds.yMin(), bounds.yMax());
 
   // Snap to the placement grid, stepping back when rounding to the nearest site
-  // leaves the bounds.
+  // leaves the bounds. A cell wider than the bounds belongs to the area holding
+  // its lower-left corner (see searchSpot()), so only its origin must stay in.
   x = grid->x_min
       + ((std::max(0, x - grid->x_min) + (grid->site_width / 2))
          / grid->site_width)
             * grid->site_width;
   if (x > x_hi && x - grid->site_width >= x_lo) {
     x -= grid->site_width;
-  } else if (x < x_lo && x + grid->site_width <= x_hi) {
+  } else if (x < x_lo && x + grid->site_width < bounds.xMax()) {
     x += grid->site_width;
   }
   x = std::clamp(x, grid->x_min, std::max(grid->x_min, grid->x_max - width));
@@ -719,6 +720,14 @@ std::optional<BufferSiteFinder::Candidate> BufferSiteFinder::emptiestGCell(
       if (candidate.region.dx() <= 0 || candidate.region.dy() <= 0) {
         continue;
       }
+    }
+    // A cell snaps to a row origin and a site, so a sliver of the GCell
+    // between two rows or two sites holds none and would put it in the
+    // neighbor.
+    if (!is_home
+        && !holds(candidate.region,
+                  alignIn(candidate.region, desired, master))) {
+      continue;
     }
     if (!best || better(candidate, *best)) {
       best = candidate;

@@ -295,7 +295,8 @@ class BufferSiteFinder
   odb::Point plannedSite(const Site& site, odb::dbMaster* master);
 
   // `desired` snapped to a row origin and the site grid, kept inside `bounds`
-  // where a `master`-sized cell fits in it.
+  // where a `master`-sized cell fits in it, and its origin in them otherwise.
+  // Outside them only when they hold no row origin or site.
   odb::Point alignIn(const odb::Rect& bounds,
                      const odb::Point& desired,
                      odb::dbMaster* master);

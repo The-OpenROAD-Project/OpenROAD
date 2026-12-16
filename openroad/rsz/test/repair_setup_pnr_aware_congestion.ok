@@ -50,93 +50,88 @@ worst slack max -0.27
 [DEBUG RSZ-pnr_aware] insert rebuffer1 BUF_X1 rebuffering net _179_ at (28.31, 57.40), congestion 0.50, density 0.89
 [DEBUG RSZ-pnr_aware] insert rebuffer2 BUF_X1 rebuffering net dpath.a_lt_b$in1\[12\] at (46.74, 65.80), congestion 0.14, density 0.73
 [DEBUG RSZ-pnr_aware] insert rebuffer3 BUF_X1 rebuffering net dpath.a_lt_b$in1\[13\] at (31.35, 70.00), congestion 0.15, density 0.78
-[DEBUG RSZ-pnr_aware] insert rebuffer4 BUF_X1 rebuffering net dpath.a_lt_b$in1\[15\] at (28.50, 57.40), congestion 0.45, density 0.91
-[DEBUG RSZ-pnr_aware] insert rebuffer5 BUF_X1 rebuffering net _246_ at (61.37, 35.00), congestion 0.48, density 0.87
-[DEBUG RSZ-pnr_aware] insert rebuffer6 BUF_X2 rebuffering net _246_ at (49.97, 53.20), congestion 0.43, density 0.78
+[DEBUG RSZ-pnr_aware] insert rebuffer4 BUF_X1 rebuffering net _246_ at (61.37, 35.00), congestion 0.48, density 0.87
+[DEBUG RSZ-pnr_aware] insert rebuffer5 BUF_X2 rebuffering net _246_ at (49.97, 53.20), congestion 0.43, density 0.78
 [DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _248_ at (58.14, 33.60), congestion 0.25, density 0.78
-[DEBUG RSZ-pnr_aware] insert rebuffer7 BUF_X1 rebuffering net _240_ at (44.27, 58.80), congestion 0.45, density 0.84
-[DEBUG RSZ-pnr_aware] insert clone8 BUF_X4 cloning _544_ at (48.45, 56.00), congestion 0.30, density 0.63
-[DEBUG RSZ-pnr_aware] insert rebuffer9 BUF_X2 rebuffering net _354_ at (50.73, 67.20), congestion 0.19, density 0.76
-[DEBUG RSZ-pnr_aware] insert rebuffer10 BUF_X1 rebuffering net _354_ at (47.69, 56.00), congestion 0.35, density 0.86
-[DEBUG RSZ-pnr_aware] insert rebuffer11 BUF_X1 rebuffering net _354_ at (49.59, 54.60), congestion 0.35, density 0.79
-[DEBUG RSZ-pnr_aware] insert split12 BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.50, density 0.79
-[DEBUG RSZ-pnr_aware] insert rebuffer13 BUF_X1 rebuffering net _185_ at (37.05, 54.60), congestion 0.50, density 0.89
-[DEBUG RSZ-pnr_aware] insert rebuffer14 BUF_X1 rebuffering net _354_ at (48.45, 56.00), congestion 0.45, density 0.89
-[DEBUG RSZ-pnr_aware] insert rebuffer15 BUF_X1 rebuffering net _355_ at (16.34, 47.60), congestion 0.30, density 0.90
-[DEBUG RSZ-pnr_aware] insert rebuffer16 BUF_X1 rebuffering net _355_ at (16.91, 47.60), congestion 0.30, density 0.96
-[DEBUG RSZ-pnr_aware] insert split17 BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.50, density 0.79
-[DEBUG RSZ-pnr_aware] insert rebuffer18 BUF_X1 rebuffering net _185_ at (37.05, 54.60), congestion 0.50, density 0.89
-[DEBUG RSZ-pnr_aware] insert rebuffer19 BUF_X1 rebuffering net _354_ at (48.45, 56.00), congestion 0.45, density 0.89
-[DEBUG RSZ-pnr_aware] insert rebuffer20 BUF_X1 rebuffering net _355_ at (16.34, 47.60), congestion 0.30, density 0.90
-[DEBUG RSZ-pnr_aware] insert rebuffer21 BUF_X1 rebuffering net _355_ at (16.91, 47.60), congestion 0.30, density 0.96
-[DEBUG RSZ-pnr_aware] insert split22 BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.50, density 0.79
-[DEBUG RSZ-pnr_aware] insert rebuffer23 BUF_X1 rebuffering net _185_ at (37.05, 54.60), congestion 0.50, density 0.89
-[DEBUG RSZ-pnr_aware] insert rebuffer24 BUF_X1 rebuffering net _354_ at (48.45, 56.00), congestion 0.45, density 0.89
-[DEBUG RSZ-pnr_aware] insert rebuffer25 BUF_X1 rebuffering net _355_ at (16.34, 47.60), congestion 0.30, density 0.90
-[DEBUG RSZ-pnr_aware] insert rebuffer26 BUF_X1 rebuffering net _355_ at (16.91, 47.60), congestion 0.30, density 0.96
-[DEBUG RSZ-pnr_aware] insert split27 BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.50, density 0.79
-[DEBUG RSZ-pnr_aware] insert rebuffer28 BUF_X1 rebuffering net _185_ at (37.05, 54.60), congestion 0.50, density 0.89
-[DEBUG RSZ-pnr_aware] insert rebuffer29 BUF_X1 rebuffering net _354_ at (48.45, 56.00), congestion 0.45, density 0.89
-[DEBUG RSZ-pnr_aware] insert rebuffer30 BUF_X1 rebuffering net _355_ at (16.34, 47.60), congestion 0.30, density 0.90
-[DEBUG RSZ-pnr_aware] insert rebuffer31 BUF_X1 rebuffering net _355_ at (16.91, 47.60), congestion 0.30, density 0.96
-[DEBUG RSZ-pnr_aware] insert split32 BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.50, density 0.79
-[DEBUG RSZ-pnr_aware] insert rebuffer33 BUF_X1 rebuffering net _185_ at (37.05, 54.60), congestion 0.50, density 0.89
-[DEBUG RSZ-pnr_aware] insert rebuffer34 BUF_X1 rebuffering net _354_ at (48.45, 56.00), congestion 0.45, density 0.89
-[DEBUG RSZ-pnr_aware] insert rebuffer35 BUF_X1 rebuffering net _355_ at (16.34, 47.60), congestion 0.30, density 0.90
-[DEBUG RSZ-pnr_aware] insert rebuffer36 BUF_X1 rebuffering net _355_ at (16.91, 47.60), congestion 0.30, density 0.96
-[DEBUG RSZ-pnr_aware] insert split37 BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.50, density 0.79
-[DEBUG RSZ-pnr_aware] insert rebuffer38 BUF_X1 rebuffering net _185_ at (37.05, 54.60), congestion 0.50, density 0.89
-[DEBUG RSZ-pnr_aware] insert rebuffer39 BUF_X1 rebuffering net _354_ at (48.45, 56.00), congestion 0.45, density 0.89
-[DEBUG RSZ-pnr_aware] insert rebuffer40 BUF_X1 rebuffering net _355_ at (16.34, 47.60), congestion 0.30, density 0.90
-[DEBUG RSZ-pnr_aware] insert rebuffer41 BUF_X1 rebuffering net _355_ at (16.91, 47.60), congestion 0.30, density 0.96
-[DEBUG RSZ-pnr_aware] insert split42 BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.50, density 0.79
-[DEBUG RSZ-pnr_aware] insert rebuffer43 BUF_X1 rebuffering net _185_ at (37.05, 54.60), congestion 0.50, density 0.89
-[DEBUG RSZ-pnr_aware] insert rebuffer44 BUF_X1 rebuffering net _354_ at (48.45, 56.00), congestion 0.45, density 0.89
-[DEBUG RSZ-pnr_aware] insert rebuffer45 BUF_X1 rebuffering net _355_ at (16.34, 47.60), congestion 0.30, density 0.90
-[DEBUG RSZ-pnr_aware] insert rebuffer46 BUF_X1 rebuffering net _355_ at (16.91, 47.60), congestion 0.30, density 0.96
-[DEBUG RSZ-pnr_aware] insert split47 BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.50, density 0.79
-[DEBUG RSZ-pnr_aware] insert rebuffer48 BUF_X1 rebuffering net _185_ at (37.05, 54.60), congestion 0.50, density 0.89
-[DEBUG RSZ-pnr_aware] insert rebuffer49 BUF_X1 rebuffering net _354_ at (48.45, 56.00), congestion 0.45, density 0.89
-[DEBUG RSZ-pnr_aware] insert rebuffer50 BUF_X1 rebuffering net _355_ at (16.34, 47.60), congestion 0.30, density 0.90
-[DEBUG RSZ-pnr_aware] insert rebuffer51 BUF_X1 rebuffering net _355_ at (16.91, 47.60), congestion 0.30, density 0.96
-[DEBUG RSZ-pnr_aware] insert split52 BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.50, density 0.79
-[DEBUG RSZ-pnr_aware] insert rebuffer53 BUF_X1 rebuffering net _185_ at (37.05, 54.60), congestion 0.50, density 0.89
-[DEBUG RSZ-pnr_aware] insert rebuffer54 BUF_X1 rebuffering net _354_ at (48.45, 56.00), congestion 0.45, density 0.89
-[DEBUG RSZ-pnr_aware] insert rebuffer55 BUF_X1 rebuffering net _355_ at (16.34, 47.60), congestion 0.30, density 0.90
-[DEBUG RSZ-pnr_aware] insert rebuffer56 BUF_X1 rebuffering net _355_ at (16.91, 47.60), congestion 0.30, density 0.96
-[DEBUG RSZ-pnr_aware] insert split57 BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.50, density 0.79
-[DEBUG RSZ-pnr_aware] insert rebuffer58 BUF_X1 rebuffering net _185_ at (37.05, 54.60), congestion 0.50, density 0.89
-[DEBUG RSZ-pnr_aware] insert rebuffer59 BUF_X1 rebuffering net _354_ at (48.45, 56.00), congestion 0.45, density 0.89
-[DEBUG RSZ-pnr_aware] insert rebuffer60 BUF_X1 rebuffering net _355_ at (16.34, 47.60), congestion 0.30, density 0.90
-[DEBUG RSZ-pnr_aware] insert rebuffer61 BUF_X1 rebuffering net _355_ at (16.91, 47.60), congestion 0.30, density 0.96
-     203* |      38 |      37 |       11 |      1 |     5 |    +0.3% |   -0.185 |       -5.4 |     32 | _872_/D
-    final |      38 |      45 |       11 |      1 |     5 |    +0.3% |   -0.185 |       -5.4 |     32 | _872_/D
+[DEBUG RSZ-pnr_aware] insert rebuffer6 BUF_X1 rebuffering net _240_ at (44.27, 58.80), congestion 0.45, density 0.84
+[DEBUG RSZ-pnr_aware] insert rebuffer7 BUF_X2 rebuffering net _354_ at (48.45, 56.00), congestion 0.30, density 0.63
+[DEBUG RSZ-pnr_aware] insert rebuffer8 BUF_X1 rebuffering net _354_ at (47.69, 56.00), congestion 0.30, density 0.86
+[DEBUG RSZ-pnr_aware] insert rebuffer9 BUF_X1 rebuffering net _354_ at (49.59, 54.60), congestion 0.30, density 0.72
+[DEBUG RSZ-pnr_aware] insert split10 BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.40, density 0.79
+[DEBUG RSZ-pnr_aware] insert rebuffer11 BUF_X1 rebuffering net _185_ at (37.05, 54.60), congestion 0.40, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer12 BUF_X1 rebuffering net _355_ at (16.34, 47.60), congestion 0.25, density 0.90
+[DEBUG RSZ-pnr_aware] insert rebuffer13 BUF_X1 rebuffering net _355_ at (16.91, 47.60), congestion 0.25, density 0.96
+[DEBUG RSZ-pnr_aware] insert rebuffer14 BUF_X1 rebuffering net _354_ at (48.45, 56.00), congestion 0.35, density 0.82
+[DEBUG RSZ-pnr_aware] insert split15 BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.40, density 0.79
+[DEBUG RSZ-pnr_aware] insert rebuffer16 BUF_X1 rebuffering net _185_ at (37.05, 54.60), congestion 0.40, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer17 BUF_X1 rebuffering net _355_ at (16.34, 47.60), congestion 0.25, density 0.90
+[DEBUG RSZ-pnr_aware] insert rebuffer18 BUF_X1 rebuffering net _355_ at (16.91, 47.60), congestion 0.25, density 0.96
+[DEBUG RSZ-pnr_aware] insert rebuffer19 BUF_X1 rebuffering net _354_ at (48.45, 56.00), congestion 0.35, density 0.82
+[DEBUG RSZ-pnr_aware] insert split20 BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.40, density 0.79
+[DEBUG RSZ-pnr_aware] insert rebuffer21 BUF_X1 rebuffering net _185_ at (37.05, 54.60), congestion 0.40, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer22 BUF_X1 rebuffering net _355_ at (16.34, 47.60), congestion 0.25, density 0.90
+[DEBUG RSZ-pnr_aware] insert rebuffer23 BUF_X1 rebuffering net _355_ at (16.91, 47.60), congestion 0.25, density 0.96
+[DEBUG RSZ-pnr_aware] insert rebuffer24 BUF_X1 rebuffering net _354_ at (48.45, 56.00), congestion 0.35, density 0.82
+[DEBUG RSZ-pnr_aware] insert split25 BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.40, density 0.79
+[DEBUG RSZ-pnr_aware] insert rebuffer26 BUF_X1 rebuffering net _185_ at (37.05, 54.60), congestion 0.40, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer27 BUF_X1 rebuffering net _355_ at (16.34, 47.60), congestion 0.25, density 0.90
+[DEBUG RSZ-pnr_aware] insert rebuffer28 BUF_X1 rebuffering net _355_ at (16.91, 47.60), congestion 0.25, density 0.96
+[DEBUG RSZ-pnr_aware] insert rebuffer29 BUF_X1 rebuffering net _354_ at (48.45, 56.00), congestion 0.35, density 0.82
+[DEBUG RSZ-pnr_aware] insert split30 BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.40, density 0.79
+[DEBUG RSZ-pnr_aware] insert rebuffer31 BUF_X1 rebuffering net _185_ at (37.05, 54.60), congestion 0.40, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer32 BUF_X1 rebuffering net _355_ at (16.34, 47.60), congestion 0.25, density 0.90
+[DEBUG RSZ-pnr_aware] insert rebuffer33 BUF_X1 rebuffering net _355_ at (16.91, 47.60), congestion 0.25, density 0.96
+[DEBUG RSZ-pnr_aware] insert rebuffer34 BUF_X1 rebuffering net _354_ at (48.45, 56.00), congestion 0.35, density 0.82
+[DEBUG RSZ-pnr_aware] insert split35 BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.40, density 0.79
+[DEBUG RSZ-pnr_aware] insert rebuffer36 BUF_X1 rebuffering net _185_ at (37.05, 54.60), congestion 0.40, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer37 BUF_X1 rebuffering net _355_ at (16.34, 47.60), congestion 0.25, density 0.90
+[DEBUG RSZ-pnr_aware] insert rebuffer38 BUF_X1 rebuffering net _355_ at (16.91, 47.60), congestion 0.25, density 0.96
+[DEBUG RSZ-pnr_aware] insert rebuffer39 BUF_X1 rebuffering net _354_ at (48.45, 56.00), congestion 0.35, density 0.82
+[DEBUG RSZ-pnr_aware] insert split40 BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.40, density 0.79
+[DEBUG RSZ-pnr_aware] insert rebuffer41 BUF_X1 rebuffering net _185_ at (37.05, 54.60), congestion 0.40, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer42 BUF_X1 rebuffering net _355_ at (16.34, 47.60), congestion 0.25, density 0.90
+[DEBUG RSZ-pnr_aware] insert rebuffer43 BUF_X1 rebuffering net _355_ at (16.91, 47.60), congestion 0.25, density 0.96
+[DEBUG RSZ-pnr_aware] insert rebuffer44 BUF_X1 rebuffering net _354_ at (48.45, 56.00), congestion 0.35, density 0.82
+[DEBUG RSZ-pnr_aware] insert split45 BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.40, density 0.79
+[DEBUG RSZ-pnr_aware] insert rebuffer46 BUF_X1 rebuffering net _185_ at (37.05, 54.60), congestion 0.40, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer47 BUF_X1 rebuffering net _355_ at (16.34, 47.60), congestion 0.25, density 0.90
+[DEBUG RSZ-pnr_aware] insert rebuffer48 BUF_X1 rebuffering net _355_ at (16.91, 47.60), congestion 0.25, density 0.96
+[DEBUG RSZ-pnr_aware] insert rebuffer49 BUF_X1 rebuffering net _354_ at (48.45, 56.00), congestion 0.35, density 0.82
+[DEBUG RSZ-pnr_aware] insert split50 BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.40, density 0.79
+[DEBUG RSZ-pnr_aware] insert rebuffer51 BUF_X1 rebuffering net _185_ at (37.05, 54.60), congestion 0.40, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer52 BUF_X1 rebuffering net _355_ at (16.34, 47.60), congestion 0.25, density 0.90
+[DEBUG RSZ-pnr_aware] insert rebuffer53 BUF_X1 rebuffering net _355_ at (16.91, 47.60), congestion 0.25, density 0.96
+[DEBUG RSZ-pnr_aware] insert rebuffer54 BUF_X1 rebuffering net _354_ at (48.45, 56.00), congestion 0.35, density 0.82
+[DEBUG RSZ-pnr_aware] insert split55 BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.40, density 0.79
+[DEBUG RSZ-pnr_aware] insert rebuffer56 BUF_X1 rebuffering net _185_ at (37.05, 54.60), congestion 0.40, density 0.89
+[DEBUG RSZ-pnr_aware] insert rebuffer57 BUF_X1 rebuffering net _355_ at (16.34, 47.60), congestion 0.25, density 0.90
+[DEBUG RSZ-pnr_aware] insert rebuffer58 BUF_X1 rebuffering net _355_ at (16.91, 47.60), congestion 0.25, density 0.96
+[DEBUG RSZ-pnr_aware] insert rebuffer59 BUF_X1 rebuffering net _354_ at (48.45, 56.00), congestion 0.35, density 0.82
+     200* |      37 |      37 |       10 |      0 |     5 |    +0.2% |   -0.187 |       -5.3 |     32 | _872_/D
+     200+ |      37 |      37 |       10 |      0 |     5 |    +0.2% |   -0.187 |       -5.3 |     32 | _872_/D
+    final |      37 |      45 |       10 |      0 |     5 |    +0.3% |   -0.187 |       -5.3 |     32 | _872_/D
 ------------------------------------------------------------------------------------------------------------------------------
-[INFO RSZ-0059] Removed 38 buffers.
-[INFO RSZ-0045] Inserted 11 buffers, 1 to split loads.
+[INFO RSZ-0059] Removed 37 buffers.
+[INFO RSZ-0045] Inserted 10 buffers, 1 to split loads.
 [INFO RSZ-0051] Resized 45 instances: 45 up, 0 up match, 0 down, 0 VT
 [INFO RSZ-0043] Swapped pins on 5 instances.
-[INFO RSZ-0049] Cloned 1 instances.
 [WARNING RSZ-0062] Unable to repair all setup violations.
 worst slack max -0.19
-pnr_aware siting: 24052 sited, 2614 kept as costed, 21438 moved, 20995 declined; displacement mean 14701 max 36760 dbu
-pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.631 over 45047 new cells (14894 at the floor, 7563 at the cap, 0 with no loads), 0.597 over 803 upsizes (168 at the floor, 4 at the cap)
-pnr_aware stacked sites: 3670 moved within their GCell, 15802 left stacked with the GCell full
-pnr_aware upsizes: 86 accepted, 413 declined for congestion, 304 declined for room
-clone8     net _240_      at   48.45   56.00  congestion 0.45  clear
-rebuffer1  net _179_      at   28.31   57.40  congestion 0.65  clear
+pnr_aware siting: 18218 sited, 2857 kept as costed, 15361 moved, 32280 declined; displacement mean 12513 max 36760 dbu
+pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.601 over 50498 new cells (17012 at the floor, 2706 at the cap, 0 with no loads), 0.608 over 825 upsizes (197 at the floor, 4 at the cap)
+pnr_aware stacked sites: 3881 moved within their GCell, 9534 left stacked with the GCell full
+pnr_aware upsizes: 85 accepted, 429 declined for congestion, 311 declined for room
+rebuffer1  net _179_      at   28.31   57.40  congestion 0.60  clear
 rebuffer2  net dpath.a_lt_b$in1\[12\] at   46.74   65.80  congestion 0.14  clear
 rebuffer3  net dpath.a_lt_b$in1\[13\] at   31.35   70.00  congestion 0.30  clear
-rebuffer4  net dpath.a_lt_b$in1\[15\] at   28.50   57.40  congestion 0.50  clear
-rebuffer5  net _246_      at   61.37   35.00  congestion 0.57  clear
-rebuffer6  net _246_      at   49.97   53.20  congestion 0.43  clear
-rebuffer7  net _240_      at   44.27   58.80  congestion 0.35  clear
-rebuffer9  net _354_      at   50.73   67.20  congestion 0.24  clear
-rebuffer10 net _354_      at   47.69   56.00  congestion 0.45  clear
-rebuffer11 net _354_      at   49.59   54.60  congestion 0.45  clear
+rebuffer4  net _246_      at   61.37   35.00  congestion 0.52  clear
+rebuffer5  net _246_      at   49.97   53.20  congestion 0.43  clear
+rebuffer6  net _240_      at   44.27   58.80  congestion 0.45  clear
+rebuffer7  net _354_      at   48.45   56.00  congestion 0.35  clear
+rebuffer8  net _354_      at   47.69   56.00  congestion 0.40  clear
+rebuffer9  net _354_      at   49.59   54.60  congestion 0.35  clear
 split      net _248_      at   58.14   33.60  congestion 0.20  clear
-added 12 cells: mean congestion 0.39, 0 in a starved band, 3 at or above 0.50, 0 illegal
-  clone         1 cells, mean congestion 0.45
-  rebuffer     10 cells, mean congestion 0.41
+added 10 cells: mean congestion 0.37, 0 in a starved band, 2 at or above 0.50, 0 illegal
+  rebuffer      9 cells, mean congestion 0.39
   split         1 cells, mean congestion 0.20
 worst slack max -0.20

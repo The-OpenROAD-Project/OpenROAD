@@ -59,13 +59,13 @@ worst slack max -0.27
 [DEBUG RSZ-pnr_aware] insert rebuffer_mt12 BUF_X1 rebuffering net _335_ at (23.37, 57.40), congestion 0.50, density 0.72
 [DEBUG RSZ-pnr_aware] insert rebuffer_mt13 BUF_X1 rebuffering net _129_ at (46.17, 63.00), congestion 0.55, density 0.83
 [DEBUG RSZ-pnr_aware] insert rebuffer_mt14 BUF_X1 rebuffering net _129_ at (42.18, 65.80), congestion 0.32, density 0.88
-[DEBUG RSZ-pnr_aware] insert rebuffer_mt15 BUF_X1 rebuffering net _132_ at (30.59, 58.80), congestion 0.60, density 1.00
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt15 BUF_X1 rebuffering net _132_ at (31.35, 58.80), congestion 0.50, density 0.90
 [DEBUG RSZ-pnr_aware] insert rebuffer_mt16 BUF_X1 rebuffering net _132_ at (23.37, 57.40), congestion 0.55, density 0.72
 [DEBUG RSZ-pnr_aware] insert rebuffer_mt17 BUF_X1 rebuffering net _179_ at (28.50, 63.00), congestion 0.55, density 0.88
-[DEBUG RSZ-pnr_aware] insert rebuffer_mt18 BUF_X1 rebuffering net _132_ at (30.59, 58.80), congestion 0.60, density 1.00
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt18 BUF_X1 rebuffering net _132_ at (31.35, 58.80), congestion 0.50, density 0.90
 [DEBUG RSZ-pnr_aware] insert rebuffer_mt19 BUF_X1 rebuffering net _132_ at (23.37, 57.40), congestion 0.55, density 0.72
 [DEBUG RSZ-pnr_aware] insert rebuffer_mt20 BUF_X1 rebuffering net _179_ at (28.50, 63.00), congestion 0.55, density 0.88
-[DEBUG RSZ-pnr_aware] insert rebuffer_mt21 BUF_X1 rebuffering net _132_ at (30.59, 58.80), congestion 0.60, density 1.00
+[DEBUG RSZ-pnr_aware] insert rebuffer_mt21 BUF_X1 rebuffering net _132_ at (31.35, 58.80), congestion 0.50, density 0.90
 [DEBUG RSZ-pnr_aware] insert rebuffer_mt22 BUF_X1 rebuffering net _132_ at (23.37, 57.40), congestion 0.55, density 0.72
 [DEBUG RSZ-pnr_aware] insert rebuffer_mt23 BUF_X1 rebuffering net _179_ at (28.50, 63.00), congestion 0.55, density 0.88
 [DEBUG RSZ-pnr_aware] insert rebuffer_mt24 BUF_X1 rebuffering net _335_ at (22.80, 57.40), congestion 0.55, density 0.82
@@ -85,9 +85,9 @@ worst slack max -0.27
 [INFO RSZ-0051] Resized 76 instances: 76 up, 0 up match, 0 down, 0 VT
 [WARNING RSZ-0062] Unable to repair all setup violations.
 worst slack max -0.20
-pnr_aware siting: 116139 sited, 23486 kept as costed, 92653 moved, 144597 declined; displacement mean 11642 max 34480 dbu
-pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.552 over 260736 new cells (95022 at the floor, 9315 at the cap, 0 with no loads), 0.569 over 230 upsizes (123 at the floor, 1 at the cap)
-pnr_aware stacked sites: 26712 moved within their GCell, 55507 left stacked with the GCell full
+pnr_aware siting: 106552 sited, 23440 kept as costed, 83112 moved, 154420 declined; displacement mean 12581 max 34480 dbu
+pnr_aware congestion ceiling: the mean between driver and loads, held between the floor and the cap, 0.552 over 260972 new cells (94202 at the floor, 9239 at the cap, 0 with no loads), 0.569 over 230 upsizes (123 at the floor, 1 at the cap)
+pnr_aware stacked sites: 32235 moved within their GCell, 40391 left stacked with the GCell full
 pnr_aware upsizes: 230 accepted, 0 declined for congestion, 0 declined for room
 rebuffer_mt1 net _240_      at   44.27   58.80  congestion 0.45  clear
 rebuffer_mt2 net _240_      at   43.70   58.80  congestion 0.45  clear
@@ -102,10 +102,10 @@ rebuffer_mt10 net _241_      at   27.17   51.80  congestion 0.62  starved
 rebuffer_mt11 net _137_      at   33.63   53.20  congestion 0.71  clear
 rebuffer_mt13 net _129_      at   46.17   63.00  congestion 0.55  starved
 rebuffer_mt14 net _129_      at   42.18   65.80  congestion 0.32  clear
-rebuffer_mt21 net _132_      at   30.59   58.80  congestion 0.60  clear
+rebuffer_mt21 net _132_      at   31.35   58.80  congestion 0.50  clear
 rebuffer_mt22 net _132_      at   23.37   57.40  congestion 0.55  clear
-added 15 cells: mean congestion 0.47, 3 in a starved band, 7 at or above 0.50, 0 illegal
-  rebuffer_mt  15 cells, mean congestion 0.47
+added 15 cells: mean congestion 0.46, 3 in a starved band, 7 at or above 0.50, 0 illegal
+  rebuffer_mt  15 cells, mean congestion 0.46
 worst slack max -0.21
 _470_                    AND2_X1    -> AND2_X2    at   58.33   54.60  congestion 0.25
 _479_                    AND2_X2    -> AND2_X4    at   42.56   42.00  congestion 0.44
