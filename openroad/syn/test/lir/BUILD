@@ -12,6 +12,16 @@ package(
 )
 
 cc_test(
+    name = "hierarchical_names_test",
+    srcs = ["TestHierarchicalNames.cc"],
+    deps = [
+        "//openroad/syn/src/lir",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "ids_test",
     srcs = ["TestIds.cc"],
     deps = [
