@@ -658,6 +658,23 @@ cc_test(
 )
 
 cc_test(
+    name = "heat_map_first_sync_test",
+    srcs = ["cpp/TestHeatMapFirstSync.cpp"],
+    data = [
+        "//test:nangate45_data",
+    ],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/tst:nangate45_fixture",
+        "//openroad/utl",
+        "//openroad/web",
+        "//openroad/web:core",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "script_view_test",
     srcs = ["cpp/TestScriptView.cpp"],
     data = [

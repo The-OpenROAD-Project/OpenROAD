@@ -866,8 +866,10 @@ void Gui::syncHeatMapChips()
   const bool block_changed
       = block != synced_block_
         || (synced_block_ != nullptr && !synced_block_watcher_.hasOwner());
-  const bool new_block = heat_maps_synced_ && block_changed;
-  if (block_changed || !heat_maps_synced_) {
+  // The first sync cannot tell the maps' chip from a new one at its address
+  // (a Qt window sets their chip without syncing), so it rebuilds them all.
+  const bool new_block = block_changed || !heat_maps_synced_;
+  if (new_block) {
     heat_maps_synced_ = true;
     synced_block_ = block;
     synced_block_watcher_.removeOwner();
