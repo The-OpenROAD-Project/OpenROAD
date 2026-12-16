@@ -628,10 +628,6 @@ void RepairSetupProfiler::beginApply(MoveCandidate& candidate)
       values["sequential_penalty_s"] = *estimate.sequential_penalty;
     }
 
-    if (estimate.sequential_side_loss.has_value()) {
-      values["sequential_side_loss_s"] = *estimate.sequential_side_loss;
-    }
-
     if (estimate.side_loss.has_value()) {
       values["side_loss_s"] = *estimate.side_loss;
     }

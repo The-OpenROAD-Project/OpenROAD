@@ -478,9 +478,9 @@ void FastRouteCore::newrouteZ(const int netID, const int threshold)
             cost_tb_test_[0] -= tmp2;
           }
         }
-        // cost for H-segs
-        for (int i = ymin; i < ymax; i++) {
-          for (int j = x1; j < x2; j++) {
+        // cost for H-segs (walk (x, y) to read Graph2D::h_edges_ contiguously)
+        for (int j = x1; j < x2; j++) {
+          for (int i = ymin; i < ymax; i++) {
             const auto usageH = getEstUsageRedH(net, j, i);
             cost_h_[i - ymin] += std::max(0.0, usageH - h_capacity_lb_);
           }
@@ -870,6 +870,11 @@ void FastRouteCore::routeMonotonic(const int netID,
     return;
   }
 
+  if (d1.num_elements() == 0) {
+    d1.resize(boost::extents[y_range_][x_range_]);
+    d2.resize(boost::extents[y_range_][x_range_]);
+  }
+
   int xmin = std::max(x1 - enlarge, 0);
   int xmax = std::min(x_grid_ - 1, x2 + enlarge);
 
@@ -917,8 +922,8 @@ void FastRouteCore::routeMonotonic(const int netID,
   }
 
   // d2[j][i]: cumulative V-edge cost along column i from ymin to j
-  for (int j = ymin; j < ymax; j++) {
-    for (int i = xmin; i <= xmax; i++) {
+  for (int i = xmin; i <= xmax; i++) {
+    for (int j = ymin; j < ymax; j++) {
       const size_t idx = std::min(
           static_cast<size_t>(getUsageNDRAware(
               net, i, j, EdgeDirection::Vertical, graph2d_.getUsageRedV(i, j))),
@@ -1064,8 +1069,10 @@ void FastRouteCore::routeMonotonicAll(const int threshold,
         = costheight_ / (exp((double) (h_capacity_ - i) * logis_cof) + 1) + 1;
   }
 
-  multi_array<double, 2> d1(boost::extents[y_range_][x_range_]);
-  multi_array<double, 2> d2(boost::extents[y_range_][x_range_]);
+  // Allocated by the first edge that is rerouted: an incremental run often
+  // reroutes none, and the arrays span the whole grid.
+  multi_array<double, 2> d1;
+  multi_array<double, 2> d2;
 
   for (const int netID : net_ids_) {
     const int numEdges = sttrees_[netID].num_edges();

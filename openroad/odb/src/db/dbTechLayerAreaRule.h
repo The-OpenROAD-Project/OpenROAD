@@ -34,7 +34,7 @@ class _dbTechLayerAreaRule : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbTechLayerAreaRule& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   dbTechLayerAreaRuleFlags flags_;
   int64_t area_;
@@ -49,5 +49,20 @@ class _dbTechLayerAreaRule : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbTechLayerAreaRule& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbTechLayerAreaRule& obj);
+
+class dbTechLayerAreaRule;
+
+template <>
+struct dbImplType<dbTechLayerAreaRule>
+{
+  using type = _dbTechLayerAreaRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerAreaRule>
+{
+  using type = dbTechLayerAreaRule;
+};
+
 }  // namespace odb
    // Generator Code End Header

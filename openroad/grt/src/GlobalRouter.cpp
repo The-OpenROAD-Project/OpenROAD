@@ -36,7 +36,6 @@
 #include "Grid.h"
 #include "Net.h"
 #include "Pin.h"
-#include "PinGeometry.h"
 #include "RepairAntennas.h"
 #include "RoutingTracks.h"
 #include "boost/icl/interval.hpp"
@@ -56,6 +55,7 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "odb/geom_boost.h"
+#include "odb/pinGeometry.h"
 #include "sta/Clock.hh"
 #include "sta/Delay.hh"
 #include "sta/Liberty.hh"
@@ -121,6 +121,7 @@ void GlobalRouter::setNumThreads(int num_threads)
 {
   num_threads_ = num_threads;
   fastroute_->setNumThreads(num_threads_);
+  cugr_->setNumThreads(num_threads_);
 }
 
 void GlobalRouter::setSnapshotBatchedWidth(int snapshot_batched_width)
@@ -151,6 +152,7 @@ void GlobalRouter::initGui(std::unique_ptr<AbstractRoutingCongestionDataSource>
 void GlobalRouter::clear()
 {
   routes_.clear();
+  routes_from_droute_guides_ = false;
   initial_steiner_wl_.clear();
   for (auto [ignored, net] : db_net_map_) {
     delete net;
@@ -169,6 +171,15 @@ void GlobalRouter::clear()
   initialized_ = false;
   edges_3d_released_ = false;
   congestion_accepted_ = false;
+  resetIncrementalPartial();
+}
+
+// The partial mode belongs to one bracket: a bracket left open by a full
+// global_route, and every incremental update after it, is not partial.
+void GlobalRouter::resetIncrementalPartial()
+{
+  incremental_partial_ = false;
+  partial_unrouted_nets_.clear();
 }
 
 // A -congestion_only pass releases the 3D edges once it has its estimate,
@@ -257,8 +268,14 @@ std::vector<Net*> GlobalRouter::initFastRoute(int min_routing_layer,
 
   // Init the data structures to monitor 3D capacity during 2D phases. The
   // 2D routing of -congestion_only reads them too: a net whose non-default
-  // rule takes more than one track reserves its capacity per layer.
-  fastroute_->initEdgesCapacityPerLayer();
+  // rule takes more than one track reserves its capacity per layer. Without
+  // non-default rules no net reads them, so they are not built.
+  if (!block_->getNonDefaultRules().empty()
+      || !db_->getTech()->getNonDefaultRules().empty()) {
+    fastroute_->initEdgesCapacityPerLayer();
+  } else {
+    fastroute_->clearEdgesCapacityPerLayer();
+  }
 
   std::vector<Net*> nets = initNets(check_pin_placement);
   initNetlist(nets);
@@ -415,6 +432,15 @@ bool GlobalRouter::haveCongestedRoutes()
   return !routes_.empty() && congested_routes;
 }
 
+bool GlobalRouter::routesFromDetailedRouteGuides()
+{
+  // Loaded routes already carry the flag; skip the placement scan.
+  if (routes_.empty() && designIsPlaced()) {
+    loadGuidesFromDB();
+  }
+  return routes_from_droute_guides_;
+}
+
 bool GlobalRouter::haveDetailedRoutes()
 {
   if (block_ == nullptr) {
@@ -428,12 +454,18 @@ bool GlobalRouter::haveDetailedRoutes()
   return false;
 }
 
+// The nets a global route gives guides to.
+static bool needsGuides(odb::dbNet* net)
+{
+  // check term count due to 1-pin nets in multiple designs.
+  return !net->isSpecial() && net->getTermCount() > 1
+         && !net->isConnectedByAbutment();
+}
+
 bool GlobalRouter::haveDbGuides()
 {
   for (odb::dbNet* net : block_->getNets()) {
-    // check term count due to 1-pin nets in multiple designs.
-    if (!net->isSpecial() && net->getGuides().empty() && net->getTermCount() > 1
-        && !net->isConnectedByAbutment()) {
+    if (needsGuides(net) && net->getGuides().empty()) {
       return false;
     }
   }
@@ -487,13 +519,17 @@ void GlobalRouter::startIncremental()
 {
   ensureEngineSelected();
   discardCongestionOnlyState();
+  resetIncrementalPartial();
   is_incremental_ = true;
   // A design read from odb has its global routing only as guides; load them
   // so the update starts from the existing routing, not an empty grid.
-  if (designIsPlaced()) {
+  const bool placed = designIsPlaced();
+  if (placed) {
     loadGuidesFromDB();
   }
-  if (!initialized_ || haveDetailedRoutes()) {
+  if (placed && routes_.empty() && isPartiallyGuided()) {
+    startIncrementalPartial();
+  } else if (!initialized_ || haveDetailedRoutes()) {
     initEngineWithExistingRouting();
   }
   grouter_cbk_ = new GRouteDbCbk(this);
@@ -509,12 +545,147 @@ void GlobalRouter::endIncremental(bool save_guides)
                    "global_route -start_incremental.");
   }
   is_incremental_ = true;
+  // The partial mode holds for this bracket only, also when routing fails.
+  struct PartialReset
+  {
+    GlobalRouter* router;
+    ~PartialReset() { router->resetIncrementalPartial(); }
+  } partial_reset{this};
+  const bool partial = incremental_partial_;
+  if (partial) {
+    // Their pins did not move, so they are routed only because they are in
+    // partial_unrouted_nets_ (updateDirtyNets).
+    for (odb::dbNet* db_net : partial_unrouted_nets_) {
+      addDirtyNet(db_net);
+    }
+  }
   updateDirtyRoutes(save_guides);
+  if (partial) {
+    // With nothing to route there is no run to count the overflow of the
+    // fixed routes.
+    fastroute_->updateTotalOverflow();
+  }
   reportIncrementalCongestion();
   grouter_cbk_->removeOwner();
   delete grouter_cbk_;
   grouter_cbk_ = nullptr;
-  finishGlobalRouting(save_guides);
+  // A partial bracket saved the guides of the nets it routed; the fixed
+  // nets keep theirs as they were read.
+  finishGlobalRouting(save_guides && !partial);
+}
+
+bool GlobalRouter::isPartiallyGuided() const
+{
+  bool guided = false;
+  bool unguided = false;
+  for (odb::dbNet* net : block_->getNets()) {
+    if (!needsGuides(net)) {
+      continue;
+    }
+    if (net->getGuides().empty()) {
+      unguided = true;
+    } else {
+      guided = true;
+    }
+    if (guided && unguided) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void GlobalRouter::startIncrementalPartial()
+{
+  if (use_cugr_) {
+    logger_->error(GRT,
+                   338,
+                   "Incremental global routing of a design where only some "
+                   "nets have guides routes with FastRoute, not CUGR.");
+  }
+  clear();
+  incremental_partial_ = true;
+  int min_layer, max_layer;
+  getMinMaxLayer(min_layer, max_layer);
+  // Every guided or wired net holds its routing resources, also one that
+  // set_nets_to_route or -skip_large_fanout_nets leaves out: those select
+  // only which nets without guides are routed.
+  const odb::PtrSet<odb::dbNet> selected(nets_to_route_.begin(),
+                                         nets_to_route_.end());
+  const int skip_large_fanout = skip_large_fanout_;
+  std::vector<Net*> nets;
+  {
+    struct SelectionRestore
+    {
+      GlobalRouter* router;
+      std::vector<odb::dbNet*> nets_to_route;
+      int skip_large_fanout;
+      ~SelectionRestore()
+      {
+        router->nets_to_route_ = std::move(nets_to_route);
+        router->skip_large_fanout_ = skip_large_fanout;
+      }
+    } selection_restore{
+        .router = this,
+        .nets_to_route = std::exchange(nets_to_route_, {}),
+        .skip_large_fanout = skip_large_fanout,
+    };
+    skip_large_fanout_ = std::numeric_limits<int>::max();
+    // The capacities are computed for the design as it is placed now.
+    nets = initFastRoute(min_layer, max_layer);
+  }
+  fastroute_->clearNetsToRoute();
+  int kept = 0;
+  int wired = 0;
+  int unselected = 0;
+  int uncovered = 0;
+  for (Net* net : nets) {
+    odb::dbNet* db_net = net->getDbNet();
+    // initFastRoute already took a detailed-routed net's edges for its
+    // wires (findNetsObstructions); its guides must not take them again.
+    if (isDetailedRouted(db_net)) {
+      wired++;
+      continue;
+    }
+    if (!needsGuides(db_net)) {
+      continue;
+    }
+    if (!db_net->getGuides().empty()) {
+      net->setRestoreRouteFromGuides(true);
+      if (loadRoutingFromDBGuides(db_net)) {
+        kept++;
+        continue;
+      }
+      // The guides do not cover the pins (GRT-0304). The net is guided, so
+      // it holds resources whatever the selection: route it.
+      net->setRestoreRouteFromGuides(false);
+      routes_.erase(db_net);
+      partial_unrouted_nets_.insert(db_net);
+      uncovered++;
+      continue;
+    }
+    if ((!selected.empty() && !selected.contains(db_net))
+        || db_net->getTermCount() > skip_large_fanout) {
+      unselected++;
+      continue;
+    }
+    partial_unrouted_nets_.insert(db_net);
+  }
+  fastroute_->initAuxVar();
+  // Congested as the fixed routes are on this grid, not as their guides
+  // were flagged when they were saved.
+  fastroute_->updateTotalOverflow();
+  is_congested_ = fastroute_->totalOverflow() > 0;
+  logger_->info(GRT,
+                339,
+                "Incremental global routing keeps the guides of {} nets and "
+                "the wires of {} nets, and routes {} nets without guides and "
+                "{} nets whose guides miss a pin; {} nets without guides are "
+                "not selected for routing.",
+                kept,
+                wired,
+                partial_unrouted_nets_.size() - uncovered,
+                uncovered,
+                unselected);
 }
 
 void GlobalRouter::reportIncrementalCongestion()
@@ -995,8 +1166,7 @@ std::vector<int> GlobalRouter::routeLayerLengths(odb::dbNet* db_net)
   // dbu wirelength for wires, via count for vias
   std::vector<int> layer_lengths(tech->getLayerCount());
 
-  if (!db_net->getSigType().isSupply() && !db_net->isSpecial()
-      && db_net->getSWires().empty() && !db_net->isConnectedByAbutment()) {
+  if (db_net->needsSignalRouting()) {
     GRoute& route = routes[db_net];
     std::set<RoutePt> route_pts;
     // Compute wirelengths from route segments
@@ -1151,35 +1321,39 @@ void GlobalRouter::setCapacities(int min_routing_layer, int max_routing_layer)
 
     if (tech_layer->getDirection() == odb::dbTechLayerDir::HORIZONTAL) {
       int min_cap = kBigInt;
-      for (int y = 1; y <= y_grids; y++) {
-        for (int x = 1; x < x_grids; x++) {
+      std::vector<int> row_caps(y_grids, 0);
+      if (x_grids > 1) {
+        for (int y = 0; y < y_grids; y++) {
           int cap = 0;
           if (infinite_capacity_) {
             cap = kBigCap;
           } else if (inside_layer_range) {
             cap = computeGCellCapacity(
-                x - 1, y - 1, track_init, track_pitch, track_count, horizontal);
+                0, y, track_init, track_pitch, track_count, horizontal);
           }
+          row_caps[y] = cap;
           min_cap = std::min(min_cap, cap);
-          fastroute_->setEdgeCapacity(x - 1, y - 1, x, y - 1, layer, cap);
         }
+        fastroute_->initLayerCapacities(layer, true, row_caps);
       }
       min_cap = min_cap == kBigInt ? 0 : min_cap;
       fastroute_->addHCapacity(min_cap, layer);
     } else {
       int min_cap = kBigInt;
-      for (int x = 1; x <= x_grids; x++) {
-        for (int y = 1; y < y_grids; y++) {
+      std::vector<int> col_caps(x_grids, 0);
+      if (y_grids > 1) {
+        for (int x = 0; x < x_grids; x++) {
           int cap = 0;
           if (infinite_capacity_) {
             cap = kBigCap;
           } else if (inside_layer_range) {
             cap = computeGCellCapacity(
-                x - 1, y - 1, track_init, track_pitch, track_count, horizontal);
+                x, 0, track_init, track_pitch, track_count, horizontal);
           }
+          col_caps[x] = cap;
           min_cap = std::min(min_cap, cap);
-          fastroute_->setEdgeCapacity(x - 1, y - 1, x - 1, y, layer, cap);
         }
+        fastroute_->initLayerCapacities(layer, false, col_caps);
       }
       min_cap = min_cap == kBigInt ? 0 : min_cap;
       fastroute_->addVCapacity(min_cap, layer);
@@ -1291,11 +1465,14 @@ void GlobalRouter::updateDirtyNets(std::vector<Net*>& dirty_nets)
     updateNetPins(net);
     destroyNetWire(net);
     std::string pins_not_covered;
+    const bool unrouted = partial_unrouted_nets_.erase(db_net) > 0;
     // compare new positions with last positions & add on vector
     if (net->isResAware()
-        || (!loadRoutingFromDBGuides(db_net) && pinPositionsChanged(net)
-            && (!net->isMergedNet()
-                || !netIsCovered(db_net, pins_not_covered)))) {
+        || (!loadRoutingFromDBGuides(db_net)
+            && (unrouted
+                || (pinPositionsChanged(net)
+                    && (!net->isMergedNet()
+                        || !netIsCovered(db_net, pins_not_covered)))))) {
       dirty_nets.push_back(db_net_map_[db_net]);
       if (net->areSegmentsRestored()) {
         updateNetResources(net, true);
@@ -1553,6 +1730,15 @@ bool GlobalRouter::loadRoutingFromDBGuides(odb::dbNet* db_net)
   }
 
   net->setRestoreRouteFromGuides(false);
+  if (use_cugr_) {
+    // Take the pin positions at the access points restoreNetRoute chose.
+    updatePinAccessPoints(net, db_net);
+  }
+
+  // Merge the per-GCell segments as every other route is merged, now that
+  // the pin positions are final: a pin's grid point must not be merged
+  // through. The parasitics estimate depends on how the route is split.
+  mergeSegments(net->getPins(), routes_[db_net]);
   if (use_cugr_) {
     return true;
   }
@@ -1898,13 +2084,16 @@ bool GlobalRouter::findPinAccessPointPositions(
       access_points.insert(
           access_points.begin(), bpin_pas.begin(), bpin_pas.end());
     }
-  } else if (pin.isCorePin() && !all_access_points) {
-    access_points = pin.getITerm()->getPrefAccessPoints();
   } else {
-    // For non-core cells, DRT does not assign preferred APs.
-    // Use all APs to ensure the guides covering at least one AP.
-    for (const auto& [pin, aps] : pin.getITerm()->getAccessPoints()) {
-      access_points.insert(access_points.end(), aps.begin(), aps.end());
+    if (!all_access_points) {
+      access_points = pin.getITerm()->getPrefAccessPoints();
+    }
+    // DRT assigns preferred APs only to core, pad, and macro pins. Other
+    // pins use all APs to ensure the guides cover at least one AP.
+    if (access_points.empty() && (all_access_points || !pin.isCorePin())) {
+      for (const auto& [mpin, aps] : pin.getITerm()->getAccessPoints()) {
+        access_points.insert(access_points.end(), aps.begin(), aps.end());
+      }
     }
   }
 
@@ -1933,18 +2122,19 @@ bool GlobalRouter::findPinAccessPointPositions(
 
 // Keeps the access points whose grid positions are closest to edge.
 static void keepAccessPointsClosestToEdge(
-    const PinEdge edge,
+    const odb::PinEdge edge,
     std::map<int, std::vector<PointPair>>& ap_positions)
 {
   int closest = std::numeric_limits<int>::min();
   for (const auto& [layer, positions] : ap_positions) {
     for (const PointPair& position : positions) {
-      closest = std::max(closest, coordinateTowardEdge(edge, position.second));
+      closest
+          = std::max(closest, odb::coordinateTowardEdge(edge, position.second));
     }
   }
   for (auto& [layer, positions] : ap_positions) {
     std::erase_if(positions, [&](const PointPair& position) {
-      return coordinateTowardEdge(edge, position.second) != closest;
+      return odb::coordinateTowardEdge(edge, position.second) != closest;
     });
   }
   std::erase_if(ap_positions,
@@ -1988,7 +2178,7 @@ std::vector<RoutePt> GlobalRouter::findOnGridPositions(
 
       // if a macro/pad pin crosses multiple gcells, ensure the position closest
       // to the macro/pad boundary will be selected as its on grid position.
-      if (pin.getEdge() != PinEdge::none
+      if (pin.getEdge() != odb::PinEdge::none
           && pin_box_length >= grid_->getTileSize()) {
         pos_on_grid = grid_->getPositionOnGrid(
             pin.getPositionNearInstEdge(pin_box, rect_middle));
@@ -2516,7 +2706,7 @@ void GlobalRouter::computeTrackConsumption(
 std::vector<LayerId> GlobalRouter::findTransitionLayers()
 {
   odb::PtrMap<odb::dbTechLayer, odb::dbTechVia*> default_vias
-      = block_->getDefaultVias();
+      = block_->getTech()->getDefaultVias();
   std::vector<LayerId> transition_layers;
   for (const auto [tech_layer, via] : default_vias) {
     if (tech_layer->getRoutingLevel() > getMaxRoutingLayer()) {
@@ -2554,11 +2744,23 @@ void GlobalRouter::adjustTransitionLayers(
     const std::vector<LayerId>& transition_layers,
     std::map<int, std::vector<odb::Rect>>& layer_obs_map)
 {
+  if (transition_layers.empty()) {
+    return;
+  }
   odb::dbTech* tech = db_->getTech();
+  const int x_grids = grid_->getXGrids();
+  const int y_grids = grid_->getYGrids();
+  const size_t grid_cells = static_cast<size_t>(x_grids) * y_grids;
+  std::vector<uint8_t> reduced(grid_cells, 0);
+
   for (LayerId layer : transition_layers) {
-    odb::dbTechLayer* tech_layer = tech->findRoutingLayer(layer);
-    TileSet tiles_to_reduce;
-    for (const auto& obs : layer_obs_map[layer - 1]) {
+    const auto& obs_list = layer_obs_map[layer - 1];
+    if (obs_list.empty()) {
+      continue;
+    }
+    std::ranges::fill(reduced, 0);
+    bool any_marked = false;
+    for (const auto& obs : obs_list) {
       odb::Rect first_tile_bds, last_tile_bds;
       odb::Point first_tile, last_tile;
       grid_->getBlockedTiles(
@@ -2566,33 +2768,52 @@ void GlobalRouter::adjustTransitionLayers(
       if (first_tile.x() == last_tile.x() && first_tile.y() == last_tile.y()) {
         continue;
       }
-      for (int y = first_tile.y(); y < last_tile.y(); y++) {
-        for (int x = first_tile.x(); x < last_tile.x(); x++) {
-          tiles_to_reduce.emplace(std::make_pair(x, y));
+      const int x0 = std::max(0, first_tile.x());
+      const int x1 = std::min(x_grids, last_tile.x());
+      const int y0 = std::max(0, first_tile.y());
+      const int y1 = std::min(y_grids, last_tile.y());
+      if (x0 >= x1 || y0 >= y1) {
+        continue;
+      }
+      any_marked = true;
+      const size_t span = static_cast<size_t>(x1 - x0);
+      for (int y = y0; y < y1; y++) {
+        std::fill_n(
+            &reduced[static_cast<size_t>(y) * x_grids + x0], span, uint8_t{1});
+      }
+    }
+    if (!any_marked) {
+      continue;
+    }
+    odb::dbTechLayer* tech_layer = tech->findRoutingLayer(layer);
+    const int rlayer = tech_layer->getRoutingLevel();
+    const bool horizontal
+        = tech_layer->getDirection() == odb::dbTechLayerDir::HORIZONTAL;
+    const int x_lim = horizontal ? x_grids - 1 : x_grids;
+    const int y_lim = horizontal ? y_grids : y_grids - 1;
+    constexpr int kTile = 64;
+    for (int bx = 0; bx < x_lim; bx += kTile) {
+      for (int by = 0; by < y_lim; by += kTile) {
+        const int x_end = std::min(bx + kTile, x_lim);
+        const int y_end = std::min(by + kTile, y_lim);
+        for (int y = by; y < y_end; y++) {
+          const uint8_t* row = &reduced[static_cast<size_t>(y) * x_grids];
+          for (int x = bx; x < x_end; x++) {
+            if (row[x] == 0) {
+              continue;
+            }
+            const int end_x = horizontal ? x + 1 : x;
+            const int end_y = horizontal ? y : y + 1;
+            const float edge_cap
+                = fastroute_->getEdgeCapacity(x, y, end_x, end_y, rlayer);
+            int new_cap = std::floor(edge_cap * 0.5);
+            new_cap = edge_cap > 0 ? std::max(new_cap, 1) : new_cap;
+            fastroute_->addAdjustment(
+                x, y, end_x, end_y, rlayer, new_cap, true);
+          }
         }
       }
     }
-    adjustTileSet(tiles_to_reduce, tech_layer);
-  }
-}
-
-void GlobalRouter::adjustTileSet(const TileSet& tiles_to_reduce,
-                                 odb::dbTechLayer* tech_layer)
-{
-  const int layer = tech_layer->getRoutingLevel();
-  for (const auto& [x, y] : tiles_to_reduce) {
-    int end_x = x;
-    int end_y = y;
-    if (tech_layer->getDirection() == odb::dbTechLayerDir::HORIZONTAL) {
-      end_x = x + 1;
-    } else {
-      end_y = y + 1;
-    }
-    const float edge_cap
-        = fastroute_->getEdgeCapacity(x, y, end_x, end_y, layer);
-    int new_cap = std::floor(edge_cap * 0.5);
-    new_cap = edge_cap > 0 ? std::max(new_cap, 1) : new_cap;
-    fastroute_->addAdjustment(x, y, end_x, end_y, layer, new_cap, true);
   }
 }
 
@@ -2625,36 +2846,49 @@ void GlobalRouter::computeUserLayerAdjustments(const int min_routing_layer,
     const bool is_reduce = adjustment > 0;
 
     if (adjustment != 0) {
+      constexpr int kTile = 64;
       if (tech_layer->getDirection() == odb::dbTechLayerDir::HORIZONTAL
           && inside_layer_range) {
-        for (int y = 1; y <= y_grids; y++) {
-          for (int x = 1; x < x_grids; x++) {
-            int edge_cap
-                = fastroute_->getEdgeCapacity(x - 1, y - 1, x, y - 1, layer);
-            int new_h_capacity
-                = std::floor((float) edge_cap * (1 - adjustment));
-            new_h_capacity = edge_cap > 0 && adjustment != 1
-                                 ? std::max(new_h_capacity, 1)
-                                 : new_h_capacity;
-            fastroute_->addAdjustment(
-                x - 1, y - 1, x, y - 1, layer, new_h_capacity, is_reduce);
+        for (int bx = 0; bx < x_grids - 1; bx += kTile) {
+          for (int by = 0; by < y_grids; by += kTile) {
+            const int x_end = std::min(bx + kTile, x_grids - 1);
+            const int y_end = std::min(by + kTile, y_grids);
+            for (int y = by; y < y_end; y++) {
+              for (int x = bx; x < x_end; x++) {
+                int edge_cap
+                    = fastroute_->getEdgeCapacity(x, y, x + 1, y, layer);
+                int new_h_capacity = std::floor(static_cast<float>(edge_cap)
+                                                * (1 - adjustment));
+                new_h_capacity = edge_cap > 0 && adjustment != 1
+                                     ? std::max(new_h_capacity, 1)
+                                     : new_h_capacity;
+                fastroute_->addAdjustment(
+                    x, y, x + 1, y, layer, new_h_capacity, is_reduce);
+              }
+            }
           }
         }
       }
 
       if (tech_layer->getDirection() == odb::dbTechLayerDir::VERTICAL
           && inside_layer_range) {
-        for (int x = 1; x <= x_grids; x++) {
-          for (int y = 1; y < y_grids; y++) {
-            int edge_cap
-                = fastroute_->getEdgeCapacity(x - 1, y - 1, x - 1, y, layer);
-            int new_v_capacity
-                = std::floor((float) edge_cap * (1 - adjustment));
-            new_v_capacity = edge_cap > 0 && adjustment != 1
-                                 ? std::max(new_v_capacity, 1)
-                                 : new_v_capacity;
-            fastroute_->addAdjustment(
-                x - 1, y - 1, x - 1, y, layer, new_v_capacity, is_reduce);
+        for (int bx = 0; bx < x_grids; bx += kTile) {
+          for (int by = 0; by < y_grids - 1; by += kTile) {
+            const int x_end = std::min(bx + kTile, x_grids);
+            const int y_end = std::min(by + kTile, y_grids - 1);
+            for (int y = by; y < y_end; y++) {
+              for (int x = bx; x < x_end; x++) {
+                int edge_cap
+                    = fastroute_->getEdgeCapacity(x, y, x, y + 1, layer);
+                int new_v_capacity = std::floor(static_cast<float>(edge_cap)
+                                                * (1 - adjustment));
+                new_v_capacity = edge_cap > 0 && adjustment != 1
+                                     ? std::max(new_v_capacity, 1)
+                                     : new_v_capacity;
+                fastroute_->addAdjustment(
+                    x, y, x, y + 1, layer, new_v_capacity, is_reduce);
+              }
+            }
           }
         }
       }
@@ -2968,14 +3202,15 @@ void GlobalRouter::addResourcesForPinAccess(const std::vector<Net*>& nets)
   for (const auto& net : nets) {
     if (net->isConnectedToPadOrMacro()) {
       for (const Pin& pin : net->getPins()) {
-        if (pin.isConnectedToPadOrMacro() && (pin.getEdge() != PinEdge::none)) {
+        if (pin.isConnectedToPadOrMacro()
+            && (pin.getEdge() != odb::PinEdge::none)) {
           const odb::Point& pos = pin.getOnGridPosition();
           int pin_x = ((pos.x() - grid_->getXMin()) / grid_->getTileSize());
           int pin_y = ((pos.y() - grid_->getYMin()) / grid_->getTileSize());
           const int layer = pin.getConnectionLayer();
           odb::dbTechLayer* tech_layer = tech->findRoutingLayer(layer);
           if (tech_layer->getDirection() == odb::dbTechLayerDir::VERTICAL) {
-            const bool north_pin = pin.getEdge() == PinEdge::north;
+            const bool north_pin = pin.getEdge() == odb::PinEdge::north;
             const int pin_y1 = north_pin ? pin_y : pin_y - 1;
             const int pin_y2 = north_pin ? pin_y + 1 : pin_y;
 
@@ -2991,7 +3226,7 @@ void GlobalRouter::addResourcesForPinAccess(const std::vector<Net*>& nets)
             fastroute_->addAdjustment(
                 pin_x, pin_y1, pin_x, pin_y2, layer, edge_cap + 1, false);
           } else {
-            const bool east_pin = pin.getEdge() == PinEdge::east;
+            const bool east_pin = pin.getEdge() == odb::PinEdge::east;
             const int pin_x1 = east_pin ? pin_x : pin_x - 1;
             const int pin_x2 = east_pin ? pin_x + 1 : pin_x;
 
@@ -3023,7 +3258,8 @@ bool GlobalRouter::isPinReachable(const Pin& pin, const odb::Point& pos_on_grid)
 
   // pins on the east and north edges of macros will always have enough
   // resources due to the function addResourcesForPinAccess.
-  if (pin.getEdge() == PinEdge::east || pin.getEdge() == PinEdge::north) {
+  if (pin.getEdge() == odb::PinEdge::east
+      || pin.getEdge() == odb::PinEdge::north) {
     return true;
   }
 
@@ -3274,6 +3510,7 @@ void GlobalRouter::initGridAndNets()
   }
   block_ = db_->getChip()->getBlock();
   routes_.clear();
+  routes_from_droute_guides_ = false;
   initial_steiner_wl_.clear();
   nets_to_route_.clear();
   for (auto [ignored, net] : db_net_map_) {
@@ -3452,15 +3689,23 @@ void GlobalRouter::loadGuidesFromDB()
       boxToGlobalRouting(
           guide->getBox(), layer_idx, via_layer_idx, routes_[net]);
       is_congested_ = is_congested_ || guide->isCongested();
+      routes_from_droute_guides_
+          = routes_from_droute_guides_ || guide->isFromDetailedRoute();
     }
   }
 
+  std::vector<std::pair<const std::vector<Pin>*, GRoute*>> net_routes;
+  net_routes.reserve(routes_.size());
   for (auto& net_route : routes_) {
-    std::vector<Pin>& pins = db_net_map_[net_route.first]->getPins();
-    GRoute& route = net_route.second;
-    dedupViaSegments(route);
-    addImplicitVias(route);
-    mergeSegments(pins, route);
+    net_routes.emplace_back(&db_net_map_[net_route.first]->getPins(),
+                            &net_route.second);
+  }
+#pragma omp parallel for num_threads(num_threads_) schedule(dynamic, 256)
+  for (const auto& net_route : net_routes) {
+    const auto [pins, route] = net_route;
+    dedupViaSegments(*route);
+    addImplicitVias(*route);
+    mergeSegments(*pins, *route);
   }
 
   for (auto& [db_net, groute] : routes_) {
@@ -5564,7 +5809,7 @@ static void getViaDims(
 std::vector<std::pair<int, int>> GlobalRouter::calcLayerPitches(int max_layer)
 {
   odb::PtrMap<odb::dbTechLayer, odb::dbTechVia*> default_vias
-      = block_->getDefaultVias();
+      = block_->getTech()->getDefaultVias();
   odb::dbTech* tech = db_->getTech();
   std::vector<std::pair<int, int>> pitches(tech->getRoutingLayerCount() + 1);
   for (auto const& [level, layer] : routing_layers_) {
@@ -5824,8 +6069,7 @@ void GlobalRouter::findClockNets(const std::vector<Net*>& nets,
 
 Net* GlobalRouter::addNet(odb::dbNet* db_net)
 {
-  if (!db_net->getSigType().isSupply() && !db_net->isSpecial()
-      && db_net->getSWires().empty() && !db_net->isConnectedByAbutment()) {
+  if (db_net->needsSignalRouting()) {
     Net* net = new Net(db_net, db_net->getWire() != nullptr);
     if (db_net_map_.contains(db_net)) {
       delete db_net_map_[db_net];
@@ -5847,6 +6091,7 @@ void GlobalRouter::removeNet(odb::dbNet* db_net)
   // updateDirtyRoutes never dereferences a dangling dbNet.
   dirty_nets_.erase(db_net);
   initial_steiner_wl_.erase(db_net);
+  partial_unrouted_nets_.erase(db_net);
 
   if (use_cugr_) {
     cugr_->removeNet(db_net);
@@ -6003,10 +6248,9 @@ void GlobalRouter::makeItermPins(Net* net,
           "Net connected to instance of class COVER added for routing.");
     }
 
-    const bool connected_to_pad = type.isPad();
-    const bool connected_to_macro = master->isBlock();
+    const bool connected_to_pad_or_macro = odb::isPadOrMacro(master);
 
-    if (connected_to_pad || connected_to_macro) {
+    if (connected_to_pad_or_macro) {
       net->setIsConnectedToPadOrMacro(true);
     }
 
@@ -6058,11 +6302,7 @@ void GlobalRouter::makeItermPins(Net* net,
                      getLayerName(max_routing_layer, db_));
     }
 
-    Pin pin(iterm,
-            pin_pos,
-            pin_layers,
-            pin_boxes,
-            (connected_to_pad || connected_to_macro));
+    Pin pin(iterm, pin_pos, pin_layers, pin_boxes, connected_to_pad_or_macro);
 
     net->addPin(pin);
   }
@@ -7236,9 +7476,7 @@ void GlobalRouter::reportLayerWireLengths(bool global_route,
     odb::dbSet<odb::dbNet> nets = block_->getNets();
     for (odb::dbNet* db_net : nets) {
       odb::dbWire* wire = db_net->getWire();
-      if (wire == nullptr || db_net->getSigType().isSupply()
-          || db_net->isSpecial() || !db_net->getSWires().empty()
-          || db_net->isConnectedByAbutment()) {
+      if (wire == nullptr || !db_net->needsSignalRouting()) {
         continue;
       }
 
@@ -7737,7 +7975,10 @@ std::vector<Net*> GlobalRouter::updateDirtyRoutesFastRoute(bool save_guides)
       for (auto& it : dirty_nets) {
         congestion_nets.insert(it->getDbNet());
       }
-      while (fastroute_->totalOverflow() && reroutingOverflow && add_max >= 0) {
+      // A partial bracket runs no congestion recovery: the routes it started
+      // with and the cells are fixed, so its overflow is an error.
+      while (!incremental_partial_ && fastroute_->totalOverflow()
+             && reroutingOverflow && add_max >= 0) {
         // The nets that cross the congestion area are obtained and added to
         // the set
         // if the nets have wires
@@ -7846,6 +8087,11 @@ void GlobalRouter::getCongestionNets(odb::PtrSet<odb::dbNet>& congestion_nets)
 
 void GlobalRouter::initFastRouteIncr(std::vector<Net*>& nets)
 {
+  if ((!block_->getNonDefaultRules().empty()
+       || !db_->getTech()->getNonDefaultRules().empty())
+      && !fastroute_->hasEdgesCapacityPerLayer()) {
+    fastroute_->initEdgesCapacityPerLayer();
+  }
   initNetlist(nets, true);
   fastroute_->initAuxVar();
   fastroute_->setIncrementalGrt(true);

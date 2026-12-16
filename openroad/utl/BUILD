@@ -42,6 +42,7 @@ cc_library(
     hdrs = [
         "include/utl/CFileUtils.h",
         "include/utl/CsvParser.h",
+        "include/utl/ExceptionMaskGuard.h",
         "include/utl/Logger.h",
         "include/utl/Metrics.h",
         "include/utl/Progress.h",

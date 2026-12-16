@@ -11,7 +11,7 @@
 #include "dbBlock.h"
 #include "dbCore.h"
 #include "dbDatabase.h"
-#include "dbHashTable.hpp"
+#include "dbHashTable.hpp"  // IWYU pragma: keep
 #include "dbMTerm.h"
 #include "dbMaster.h"
 #include "dbNet.h"
@@ -30,7 +30,6 @@ template class dbTable<_dbPowerSwitch>;
 
 bool _dbPowerSwitch::operator==(const _dbPowerSwitch& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (name_ != rhs.name_) {
     return false;
   }
@@ -48,7 +47,6 @@ bool _dbPowerSwitch::operator==(const _dbPowerSwitch& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbPowerSwitch::operator<(const _dbPowerSwitch& rhs) const
@@ -106,7 +104,9 @@ dbIStream& operator>>(dbIStream& stream, _dbPowerSwitch& obj)
     stream >> in_supply_port;
     for (const auto& port : in_supply_port) {
       obj.in_supply_port_.emplace_back(dbPowerSwitch::UPFIOSupplyPort{
-          .port_name = port, .supply_net_name = ""});
+          .port_name = port,
+          .supply_net_name = "",
+      });
     }
     dbVector<std::string> out_supply_port;
     stream >> out_supply_port;
@@ -123,10 +123,11 @@ dbIStream& operator>>(dbIStream& stream, _dbPowerSwitch& obj)
     dbVector<std::string> on_state;
     stream >> on_state;
     for (const auto& state : on_state) {
-      obj.on_state_.emplace_back(
-          dbPowerSwitch::UPFOnState{.state_name = state,
-                                    .input_supply_port = "",
-                                    .boolean_expression = ""});
+      obj.on_state_.emplace_back(dbPowerSwitch::UPFOnState{
+          .state_name = state,
+          .input_supply_port = "",
+          .boolean_expression = "",
+      });
     }
     dbId<_dbNet> net;
     stream >> net;  // unused
@@ -189,7 +190,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbPowerSwitch& obj)
   return stream;
 }
 
-void _dbPowerSwitch::collectMemInfo(MemInfo& info)
+void _dbPowerSwitch::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -245,7 +246,7 @@ dbPowerDomain* dbPowerSwitch::getPowerDomain() const
 // User Code Begin dbPowerSwitchPublicMethods
 dbPowerSwitch* dbPowerSwitch::create(dbBlock* block, const char* name)
 {
-  _dbBlock* _block = (_dbBlock*) block;
+  _dbBlock* _block = impl(block);
   if (_block->powerswitch_hash_.hasMember(name)) {
     return nullptr;
   }
@@ -253,7 +254,7 @@ dbPowerSwitch* dbPowerSwitch::create(dbBlock* block, const char* name)
   ps->name_ = safe_strdup(name);
 
   _block->powerswitch_hash_.insert(ps);
-  return (dbPowerSwitch*) ps;
+  return pub(ps);
 }
 
 void dbPowerSwitch::destroy(dbPowerSwitch* ps)
@@ -264,7 +265,7 @@ void dbPowerSwitch::destroy(dbPowerSwitch* ps)
 void dbPowerSwitch::addInSupplyPort(const std::string& in_port,
                                     const std::string& net)
 {
-  _dbPowerSwitch* obj = (_dbPowerSwitch*) this;
+  _dbPowerSwitch* obj = impl(this);
   obj->in_supply_port_.emplace_back(
       UPFIOSupplyPort{.port_name = in_port, .supply_net_name = net});
 }
@@ -272,7 +273,7 @@ void dbPowerSwitch::addInSupplyPort(const std::string& in_port,
 void dbPowerSwitch::setOutSupplyPort(const std::string& out_port,
                                      const std::string& net)
 {
-  _dbPowerSwitch* obj = (_dbPowerSwitch*) this;
+  _dbPowerSwitch* obj = impl(this);
   obj->out_supply_port_.port_name = out_port;
   obj->out_supply_port_.supply_net_name = net;
 }
@@ -280,7 +281,7 @@ void dbPowerSwitch::setOutSupplyPort(const std::string& out_port,
 void dbPowerSwitch::addControlPort(const std::string& control_port,
                                    const std::string& control_net)
 {
-  _dbPowerSwitch* obj = (_dbPowerSwitch*) this;
+  _dbPowerSwitch* obj = impl(this);
   obj->control_port_.emplace_back(
       UPFControlPort{.port_name = control_port, .net_name = control_net});
 }
@@ -289,27 +290,29 @@ void dbPowerSwitch::addAcknowledgePort(const std::string& port_name,
                                        const std::string& net_name,
                                        const std::string& boolean_expression)
 {
-  _dbPowerSwitch* obj = (_dbPowerSwitch*) this;
-  obj->acknowledge_port_.emplace_back(
-      UPFAcknowledgePort{.port_name = port_name,
-                         .net_name = net_name,
-                         .boolean_expression = boolean_expression});
+  _dbPowerSwitch* obj = impl(this);
+  obj->acknowledge_port_.emplace_back(UPFAcknowledgePort{
+      .port_name = port_name,
+      .net_name = net_name,
+      .boolean_expression = boolean_expression,
+  });
 }
 
 void dbPowerSwitch::addOnState(const std::string& on_state,
                                const std::string& port_name,
                                const std::string& boolean_expression)
 {
-  _dbPowerSwitch* obj = (_dbPowerSwitch*) this;
-  obj->on_state_.emplace_back(
-      UPFOnState{.state_name = on_state,
-                 .input_supply_port = port_name,
-                 .boolean_expression = boolean_expression});
+  _dbPowerSwitch* obj = impl(this);
+  obj->on_state_.emplace_back(UPFOnState{
+      .state_name = on_state,
+      .input_supply_port = port_name,
+      .boolean_expression = boolean_expression,
+  });
 }
 
 void dbPowerSwitch::setLibCell(dbMaster* master)
 {
-  _dbPowerSwitch* obj = (_dbPowerSwitch*) this;
+  _dbPowerSwitch* obj = impl(this);
   obj->lib_cell_ = master->getImpl()->getOID();
   obj->lib_ = master->getLib()->getImpl()->getOID();
 }
@@ -317,7 +320,7 @@ void dbPowerSwitch::setLibCell(dbMaster* master)
 void dbPowerSwitch::addPortMap(const std::string& model_port,
                                const std::string& switch_port)
 {
-  _dbPowerSwitch* obj = (_dbPowerSwitch*) this;
+  _dbPowerSwitch* obj = impl(this);
   dbMaster* master = getLibCell();
 
   auto logger = obj->getImpl()->getLogger();
@@ -344,7 +347,7 @@ void dbPowerSwitch::addPortMap(const std::string& model_port,
 
 void dbPowerSwitch::addPortMap(const std::string& model_port, dbMTerm* mterm)
 {
-  _dbPowerSwitch* obj = (_dbPowerSwitch*) this;
+  _dbPowerSwitch* obj = impl(this);
 
   dbMaster* master = getLibCell();
 
@@ -372,50 +375,52 @@ void dbPowerSwitch::addPortMap(const std::string& model_port, dbMTerm* mterm)
 }
 
 std::vector<dbPowerSwitch::UPFControlPort> dbPowerSwitch::getControlPorts()
+    const
 {
-  _dbPowerSwitch* obj = (_dbPowerSwitch*) this;
+  const _dbPowerSwitch* obj = impl(this);
   return obj->control_port_;
 }
 
 std::vector<dbPowerSwitch::UPFIOSupplyPort> dbPowerSwitch::getInputSupplyPorts()
+    const
 {
-  _dbPowerSwitch* obj = (_dbPowerSwitch*) this;
+  const _dbPowerSwitch* obj = impl(this);
   return obj->in_supply_port_;
 }
 
-dbPowerSwitch::UPFIOSupplyPort dbPowerSwitch::getOutputSupplyPort()
+dbPowerSwitch::UPFIOSupplyPort dbPowerSwitch::getOutputSupplyPort() const
 {
-  _dbPowerSwitch* obj = (_dbPowerSwitch*) this;
+  const _dbPowerSwitch* obj = impl(this);
   return UPFIOSupplyPort{obj->out_supply_port_};
 }
 
 std::vector<dbPowerSwitch::UPFAcknowledgePort>
-dbPowerSwitch::getAcknowledgePorts()
+dbPowerSwitch::getAcknowledgePorts() const
 {
-  _dbPowerSwitch* obj = (_dbPowerSwitch*) this;
+  const _dbPowerSwitch* obj = impl(this);
   return obj->acknowledge_port_;
 }
 
-std::vector<dbPowerSwitch::UPFOnState> dbPowerSwitch::getOnStates()
+std::vector<dbPowerSwitch::UPFOnState> dbPowerSwitch::getOnStates() const
 {
-  _dbPowerSwitch* obj = (_dbPowerSwitch*) this;
+  const _dbPowerSwitch* obj = impl(this);
   return obj->on_state_;
 }
 
-dbMaster* dbPowerSwitch::getLibCell()
+dbMaster* dbPowerSwitch::getLibCell() const
 {
-  _dbPowerSwitch* obj = (_dbPowerSwitch*) this;
+  const _dbPowerSwitch* obj = impl(this);
   if (!obj->lib_.isValid()) {
     return nullptr;
   }
   return dbMaster::getMaster(
-      dbLib::getLib((dbDatabase*) obj->getImpl()->getDatabase(), obj->lib_),
+      dbLib::getLib(pub(obj->getImpl()->getDatabase()), obj->lib_),
       obj->lib_cell_);
 }
 
-std::map<std::string, dbMTerm*> dbPowerSwitch::getPortMap()
+std::map<std::string, dbMTerm*> dbPowerSwitch::getPortMap() const
 {
-  _dbPowerSwitch* obj = (_dbPowerSwitch*) this;
+  const _dbPowerSwitch* obj = impl(this);
   std::map<std::string, dbMTerm*> port_mapping;
 
   dbMaster* cell = getLibCell();

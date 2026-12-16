@@ -47,7 +47,7 @@ class _dbCCSeg : public _dbObject
 
   bool operator==(const _dbCCSeg& rhs) const;
   bool operator!=(const _dbCCSeg& rhs) const { return !operator==(rhs); }
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   bool operator<(const _dbCCSeg& rhs) const
   {
@@ -99,5 +99,19 @@ inline dbIStream& operator>>(dbIStream& stream, _dbCCSeg& seg)
   stream >> seg.next_[1];
   return stream;
 }
+
+class dbCCSeg;
+
+template <>
+struct dbImplType<dbCCSeg>
+{
+  using type = _dbCCSeg;
+};
+
+template <>
+struct dbPublicType<_dbCCSeg>
+{
+  using type = dbCCSeg;
+};
 
 }  // namespace odb

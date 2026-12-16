@@ -56,7 +56,7 @@ bool dbHierInstShapeItr::iterate_leaf(dbInst* inst, unsigned filter, int level)
     for (dbBox* box : master->getObstructions()) {
       if (box->isVia()) {
         if (!filter_via) {
-          getShape(box, s);
+          s.setFromBox(box, transforms_.back());
 
           if (!callback_->nextBoxShape(box, s)) {
             transforms_.pop_back();
@@ -68,7 +68,7 @@ bool dbHierInstShapeItr::iterate_leaf(dbInst* inst, unsigned filter, int level)
 
       } else {
         if (!filter_obs) {
-          getShape(box, s);
+          s.setFromBox(box, transforms_.back());
 
           if (!callback_->nextBoxShape(box, s)) {
             transforms_.pop_back();
@@ -91,7 +91,7 @@ bool dbHierInstShapeItr::iterate_leaf(dbInst* inst, unsigned filter, int level)
       for (dbMPin* pin : mterm->getMPins()) {
         callback_->beginMPin(pin);
         for (dbBox* box : pin->getGeometry()) {
-          getShape(box, s);
+          s.setFromBox(box, transforms_.back());
 
           if (!callback_->nextBoxShape(box, s)) {
             transforms_.pop_back();
@@ -130,7 +130,7 @@ bool dbHierInstShapeItr::iterate_inst(dbInst* inst, unsigned filter, int level)
         callback_->beginBPin(pin);
 
         for (dbBox* box : pin->getBoxes()) {
-          getShape(box, shape);
+          shape.setFromBox(box, transforms_.back());
           if (!callback_->nextBoxShape(box, shape)) {
             transforms_.pop_back();
             callback_->endBPin();
@@ -147,7 +147,7 @@ bool dbHierInstShapeItr::iterate_inst(dbInst* inst, unsigned filter, int level)
   if (!isFiltered(filter, BLOCK_OBS)) {
     for (dbObstruction* obs : child->getObstructions()) {
       dbBox* box = obs->getBBox();
-      getShape(box, shape);
+      shape.setFromBox(box, transforms_.back());
       callback_->beginObstruction(obs);
 
       if (!callback_->nextBoxShape(box, shape)) {
@@ -178,22 +178,20 @@ bool dbHierInstShapeItr::iterate_inst(dbInst* inst, unsigned filter, int level)
       continue;
     }
 
-    if (!isFiltered(filter, NET_SWIRE)) {
-      if (!iterate_swires(filter, net, draw_vias, draw_segments)) {
-        transforms_.pop_back();
-        callback_->endNet();
-        callback_->endInst();
-        return false;
-      }
+    if (!isFiltered(filter, NET_SWIRE)
+        && !iterate_swires(filter, net, draw_vias, draw_segments)) {
+      transforms_.pop_back();
+      callback_->endNet();
+      callback_->endInst();
+      return false;
     }
 
-    if (!isFiltered(filter, NET_WIRE)) {
-      if (!iterate_wire(filter, net, draw_vias, draw_segments)) {
-        transforms_.pop_back();
-        callback_->endNet();
-        callback_->endInst();
-        return false;
-      }
+    if (!isFiltered(filter, NET_WIRE)
+        && !iterate_wire(filter, net, draw_vias, draw_segments)) {
+      transforms_.pop_back();
+      callback_->endNet();
+      callback_->endInst();
+      return false;
     }
 
     callback_->endNet();
@@ -319,7 +317,7 @@ bool dbHierInstShapeItr::iterate_swire(unsigned filter,
   for (dbBox* box : swire->getWires()) {
     if (box->isVia()) {
       if (draw_vias) {
-        getShape(box, shape);
+        shape.setFromBox(box, transforms_.back());
 
         if (!callback_->nextBoxShape(box, shape)) {
           callback_->endSWire();
@@ -328,7 +326,7 @@ bool dbHierInstShapeItr::iterate_swire(unsigned filter,
       }
     } else {
       if (draw_segments) {
-        getShape(box, shape);
+        shape.setFromBox(box, transforms_.back());
 
         if (!callback_->nextBoxShape(box, shape)) {
           callback_->endSWire();
@@ -393,27 +391,6 @@ void dbHierInstShapeItr::transform(dbShape& shape)
 {
   dbTransform& t = transforms_.back();
   t.apply(shape.rect_);
-}
-
-void dbHierInstShapeItr::getShape(dbBox* box, dbShape& shape)
-{
-  Rect r = box->getBox();
-  dbTransform& t = transforms_.back();
-  t.apply(r);
-
-  if (!box->isVia()) {
-    shape.setSegment(box->getTechLayer(), r);
-  } else {
-    dbTechVia* tech_via = box->getTechVia();
-
-    if (tech_via) {
-      shape.setVia(tech_via, r);
-    } else {
-      dbVia* via = box->getBlockVia();
-      assert(via);
-      shape.setVia(via, r);
-    }
-  }
 }
 
 }  // namespace odb

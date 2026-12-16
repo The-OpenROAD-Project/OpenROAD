@@ -28,12 +28,27 @@ class _dbUnfoldedChipNet : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbUnfoldedChipNet& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   dbId<_dbChipNet> chip_net_;
   dbVector<dbId<_dbUnfoldedChipBumpInst>> connected_bumps_;
 };
 dbIStream& operator>>(dbIStream& stream, _dbUnfoldedChipNet& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbUnfoldedChipNet& obj);
+
+class dbUnfoldedChipNet;
+
+template <>
+struct dbImplType<dbUnfoldedChipNet>
+{
+  using type = _dbUnfoldedChipNet;
+};
+
+template <>
+struct dbPublicType<_dbUnfoldedChipNet>
+{
+  using type = dbUnfoldedChipNet;
+};
+
 }  // namespace odb
 // Generator Code End Header

@@ -31,7 +31,7 @@ bool dbRSegItr::orderReversed() const
 
 void dbRSegItr::reverse(dbObject* parent)
 {
-  _dbNet* net = (_dbNet*) parent;
+  _dbNet* net = static_cast<_dbNet*>(parent);
   uint32_t id = net->r_segs_;
   uint32_t list = 0;
 
@@ -57,7 +57,7 @@ uint32_t dbRSegItr::size(dbObject* parent) const
   uint32_t cnt = 0;
 
   for (id = dbRSegItr::begin(parent); id != dbRSegItr::end(parent);
-       id = dbRSegItr::next(id)) {
+       id = dbRSegItr::next(id, parent)) {
     ++cnt;
   }
 
@@ -66,7 +66,7 @@ uint32_t dbRSegItr::size(dbObject* parent) const
 
 uint32_t dbRSegItr::begin(dbObject* parent) const
 {
-  _dbNet* net = (_dbNet*) parent;
+  _dbNet* net = static_cast<_dbNet*>(parent);
   if (net->r_segs_ == 0) {
     return 0;
   }
@@ -79,13 +79,13 @@ uint32_t dbRSegItr::end(dbObject* /* unused: parent */) const
   return 0;
 }
 
-uint32_t dbRSegItr::next(uint32_t id, ...) const
+uint32_t dbRSegItr::next(uint32_t id, dbObject* /* parent */) const
 {
   _dbRSeg* seg = _seg_tbl->getPtr(id);
   return seg->next_;
 }
 
-dbObject* dbRSegItr::getObject(uint32_t id, ...)
+dbObject* dbRSegItr::getObject(uint32_t id, dbObject* /* parent */)
 {
   return _seg_tbl->getPtr(id);
 }

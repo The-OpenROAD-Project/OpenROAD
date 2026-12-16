@@ -339,6 +339,11 @@ void Resynthesis::reportStats()
 
 void Resynthesis::resynthesizePin(const sta::Pin* head)
 {
+  // An earlier pass can leave a two-output gate with this output
+  // disconnected: it drives no net, so there is no cone to resynthesize.
+  if (!db_network_->flatNet(head)) {
+    return;
+  }
   head_ = head;
   pin_best_.reset();
 
@@ -404,21 +409,23 @@ bool Resynthesis::applySubstitution(const Substitution& s, ConePins& obsoleted)
         = db_network_->flatNet(s.original.nodes[orig_node].driver_pin);
   }
 
+  const odb::dbNameUniquifyType unique(odb::dbNameUniquifyType::ALWAYS);
   std::vector<odb::dbNet*> node_net(s.replacement.nodes.size(), nullptr);
   for (size_t ni = 0; ni < s.replacement.nodes.size(); ni++) {
     const GateNode& node = s.replacement.nodes[ni];
     sta::LibertyCell* cell = node.driver_port->libertyCell();
-    odb::dbInst* inst
-        = odb::dbInst::create(block,
-                              db_network_->staToDb(cell),
-                              ("remap" + std::to_string(made_++)).c_str());
+    // An earlier session may have left remap names behind, and a name must
+    // not clash with any net, port or instance in the Verilog scope: ODB
+    // picks the next free one.  The uniquify type is spelled out as an
+    // object: a bare enum value converts to the `physical_only` bool of the
+    // plain create() and picks that overload instead.
+    odb::dbInst* inst = odb::dbInst::create(
+        block, db_network_->staToDb(cell), "remap", unique);
 
     auto it = taken_over.find((int) ni);
-    node_net[ni]
-        = it != taken_over.end()
-              ? it->second
-              : odb::dbNet::create(
-                    block, ("remap_net" + std::to_string(made_++)).c_str());
+    node_net[ni] = it != taken_over.end()
+                       ? it->second
+                       : odb::dbNet::create(block, "remap_net", unique);
     inst->getITerm(db_network_->staToDb(node.driver_port))
         ->connect(node_net[ni]);
 

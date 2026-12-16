@@ -28,7 +28,7 @@ class _dbTechLayerCutSpacingTableOrthRule : public _dbObject
     return !operator==(rhs);
   }
   bool operator<(const _dbTechLayerCutSpacingTableOrthRule& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   //{cutWithin, orthoSpacing}
   dbVector<std::pair<int, int>> spacing_tbl_;
@@ -37,5 +37,20 @@ dbIStream& operator>>(dbIStream& stream,
                       _dbTechLayerCutSpacingTableOrthRule& obj);
 dbOStream& operator<<(dbOStream& stream,
                       const _dbTechLayerCutSpacingTableOrthRule& obj);
+
+class dbTechLayerCutSpacingTableOrthRule;
+
+template <>
+struct dbImplType<dbTechLayerCutSpacingTableOrthRule>
+{
+  using type = _dbTechLayerCutSpacingTableOrthRule;
+};
+
+template <>
+struct dbPublicType<_dbTechLayerCutSpacingTableOrthRule>
+{
+  using type = dbTechLayerCutSpacingTableOrthRule;
+};
+
 }  // namespace odb
    // Generator Code End Header

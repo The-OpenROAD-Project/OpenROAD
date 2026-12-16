@@ -1,5 +1,7 @@
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <vector>
 
 #include "boost/polygon/polygon.hpp"
@@ -33,6 +35,15 @@ TEST(geom, test_oct)
   EXPECT_EQ(oct.getDir(), Oct::OCT_DIR::RIGHT);
   oct.init(Point(0, 0), Point(400, -400), 40);
   EXPECT_EQ(oct.getDir(), Oct::OCT_DIR::LEFT);
+}
+TEST(geom, test_point_manhattan_distance)
+{
+  EXPECT_EQ(Point::manhattanDistance(Point(1, 2), Point(4, -2)), 7);
+  // The coordinate differences exceed the int range.
+  constexpr int kMax = std::numeric_limits<int>::max();
+  constexpr int kMin = std::numeric_limits<int>::min();
+  EXPECT_EQ(Point::manhattanDistance(Point(kMin, kMin), Point(kMax, kMax)),
+            2 * (int64_t{kMax} - kMin));
 }
 TEST(geom, test_sbox_shapes)
 {
@@ -104,12 +115,14 @@ TEST(geom, test_polygon_is_rect)
   EXPECT_TRUE(Polygon(Rect(0, 0, 100, 50)).isRect());
 
   // shapes that fill their bounding box, but are not rects
-  const Polygon l_shape({Point(0, 0),
-                         Point(100, 0),
-                         Point(100, 50),
-                         Point(50, 50),
-                         Point(50, 100),
-                         Point(0, 100)});
+  const Polygon l_shape({
+      Point(0, 0),
+      Point(100, 0),
+      Point(100, 50),
+      Point(50, 50),
+      Point(50, 100),
+      Point(0, 100),
+  });
   EXPECT_FALSE(l_shape.isRect());
 
   // same point count as a rect, but not a rect
@@ -124,12 +137,14 @@ TEST(geom, test_polygon_is_rect)
   EXPECT_FALSE(Polygon().isRect());
 
   // extra points along an edge still describe a rect
-  const Polygon split_edges({Point(0, 0),
-                             Point(50, 0),
-                             Point(100, 0),
-                             Point(100, 50),
-                             Point(50, 50),
-                             Point(0, 50)});
+  const Polygon split_edges({
+      Point(0, 0),
+      Point(50, 0),
+      Point(100, 0),
+      Point(100, 50),
+      Point(50, 50),
+      Point(0, 50),
+  });
   EXPECT_TRUE(split_edges.isRect());
   EXPECT_EQ(split_edges.getEnclosingRect(), Rect(0, 0, 100, 50));
 
@@ -206,8 +221,9 @@ TEST(geom, test_isotropy)
 std::vector<Point> corners(const Polygon& polygon)
 {
   std::vector<Point> points = polygon.getPoints();
-  std::sort(points.begin(), points.end());
-  points.erase(std::unique(points.begin(), points.end()), points.end());
+  std::ranges::sort(points);
+  const auto [first, last] = std::ranges::unique(points);
+  points.erase(first, last);
   return points;
 }
 
@@ -220,7 +236,7 @@ std::vector<Rect> enclosingRects(const std::vector<Polygon>& polygons)
   for (const Polygon& polygon : polygons) {
     rects.push_back(polygon.getEnclosingRect());
   }
-  std::sort(rects.begin(), rects.end());
+  std::ranges::sort(rects);
 
   return rects;
 }
@@ -332,15 +348,17 @@ TEST(geom, test_boost_to_polygon_90)
                   .empty());
 
   // a Manhattan Polygon is accepted and decomposed back to rectangles
-  const Polygon l_shape({Point(0, 0),
-                         Point(100, 0),
-                         Point(100, 50),
-                         Point(50, 50),
-                         Point(50, 100),
-                         Point(0, 100)});
+  const Polygon l_shape({
+      Point(0, 0),
+      Point(100, 0),
+      Point(100, 50),
+      Point(50, 50),
+      Point(50, 100),
+      Point(0, 100),
+  });
   std::vector<Rect> l_rects
       = geom::extractRectangles(geom::toPolygonSet90(l_shape));
-  std::sort(l_rects.begin(), l_rects.end());
+  std::ranges::sort(l_rects);
   EXPECT_EQ(l_rects,
             (std::vector<Rect>{Rect(0, 0, 100, 50), Rect(0, 50, 50, 100)}));
 
@@ -363,7 +381,7 @@ TEST(geom, test_boost_extract_rectangles)
   std::vector<Rect> cut
       = geom::extractRectangles(geom::toPolygonSet90(Rect(0, 0, 300, 100))
                                 - geom::toPolygonSet90(Rect(100, 0, 200, 100)));
-  std::sort(cut.begin(), cut.end());
+  std::ranges::sort(cut);
   EXPECT_EQ(cut,
             (std::vector<Rect>{Rect(0, 0, 100, 100), Rect(200, 0, 300, 100)}));
 
@@ -373,7 +391,7 @@ TEST(geom, test_boost_extract_rectangles)
 
   std::vector<Rect> horizontal_slices
       = geom::extractRectangles(plus, boost::polygon::HORIZONTAL);
-  std::sort(horizontal_slices.begin(), horizontal_slices.end());
+  std::ranges::sort(horizontal_slices);
   EXPECT_EQ(
       horizontal_slices,
       (std::vector<Rect>{
@@ -381,7 +399,7 @@ TEST(geom, test_boost_extract_rectangles)
 
   std::vector<Rect> vertical_slices
       = geom::extractRectangles(plus, boost::polygon::VERTICAL);
-  std::sort(vertical_slices.begin(), vertical_slices.end());
+  std::ranges::sort(vertical_slices);
   EXPECT_EQ(
       vertical_slices,
       (std::vector<Rect>{
@@ -517,12 +535,14 @@ TEST(geom, test_boost_merge_polygons_octs)
 
 TEST(geom, test_boost_merge_polygons_polygons)
 {
-  const Polygon l_shape({Point(0, 0),
-                         Point(100, 0),
-                         Point(100, 50),
-                         Point(50, 50),
-                         Point(50, 100),
-                         Point(0, 100)});
+  const Polygon l_shape({
+      Point(0, 0),
+      Point(100, 0),
+      Point(100, 50),
+      Point(50, 50),
+      Point(50, 100),
+      Point(0, 100),
+  });
 
   // an L and the rect that fills its notch merge back into a full square
   const std::vector<Polygon> filled = geom::mergePolygons(
@@ -535,11 +555,15 @@ TEST(geom, test_boost_merge_polygons_polygons)
   const Polygon diamond(
       {Point(0, 50), Point(50, 0), Point(100, 50), Point(50, 100)});
   const std::vector<Polygon> diamonds
-      = geom::mergePolygons(std::vector<Polygon>{diamond,
-                                                 Polygon({Point(50, 50),
-                                                          Point(100, 0),
-                                                          Point(150, 50),
-                                                          Point(100, 100)})});
+      = geom::mergePolygons(std::vector<Polygon>{
+          diamond,
+          Polygon({
+              Point(50, 50),
+              Point(100, 0),
+              Point(150, 50),
+              Point(100, 100),
+          }),
+      });
   ASSERT_EQ(diamonds.size(), 1);
   EXPECT_FALSE(diamonds[0].isRect());
   EXPECT_EQ(diamonds[0].getEnclosingRect(), Rect(0, 0, 150, 100));

@@ -12,7 +12,6 @@
 #include "ant/AntennaChecker.hh"
 #include "gtest/gtest.h"
 #include "odb/db.h"
-#include "odb/dbTypes.h"
 #include "tst/db_fixture.h"
 #include "tst/physical_builder.h"
 
@@ -30,7 +29,8 @@ class AntennaReportTest : public tst::DbFixture
     block_ = tst::makeBlock(getDb(), tech);
     odb::dbMaster* gate = tst::makeMaster(
         lib, "GATE", 100, 100, {{.name = "A", .gate_area = 0.5}});
-    makeInst(block_, gate, "u1", {.iterms = {{"n1", "A"}}});
+    makeInst(
+        block_, gate, "u1", {.iterms = {{.net_name = "n1", .term_name = "A"}}});
   }
 
   tst::LayerStack stack_;

@@ -38,7 +38,7 @@ void Opendp::improvePlacement(const int seed,
   }
 
   // Get needed information from DB.
-  importDb();
+  importDb(ImportMode::kAllCellsWithConnectivity);
 
   // importDb() rebuilds the network from scratch; fresh Node objects have
   // orientation hard coded as R0. The legalizer writes row-correct orientations
@@ -60,13 +60,13 @@ void Opendp::improvePlacement(const int seed,
   // (endcaps, tapcells, macros) are invisible to canBePlaced() and DRC
   // edge-spacing checks, so the DetailedMgr places movable cells into
   // positions that create violations against fixed neighbours.
-  setFixedGridCells();
+  grid_->setFixedGridCells(*network_);
 
   const bool disallow_one_site_gaps = !odb::hasOneSiteMaster(db_);
 
   // A manager to track cells.
-  DetailedMgr mgr(arch_.get(), network_.get(), grid_.get(), drc_engine_.get());
-  mgr.setLogger(logger_);
+  DetailedMgr mgr(
+      arch_.get(), network_.get(), grid_.get(), drc_engine_.get(), logger_);
   mgr.setGlobalSwapParams(global_swap_params_);
   mgr.setExtraDplEnabled(extra_dpl_enabled_);
   // Various settings.

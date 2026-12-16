@@ -37,7 +37,7 @@ class _dbTechVia : public _dbObject
 
   bool operator==(const _dbTechVia& rhs) const;
   bool operator!=(const _dbTechVia& rhs) const { return !operator==(rhs); }
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   // PERSISTANT-MEMBERS
   _dbTechViaFlags flags_;
@@ -57,5 +57,19 @@ class _dbTechVia : public _dbObject
 
 dbOStream& operator<<(dbOStream& stream, const _dbTechVia& via);
 dbIStream& operator>>(dbIStream& stream, _dbTechVia& via);
+
+class dbTechVia;
+
+template <>
+struct dbImplType<dbTechVia>
+{
+  using type = _dbTechVia;
+};
+
+template <>
+struct dbPublicType<_dbTechVia>
+{
+  using type = dbTechVia;
+};
 
 }  // namespace odb

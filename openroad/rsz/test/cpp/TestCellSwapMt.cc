@@ -3,7 +3,27 @@
 
 // VtSwapMt, SizeUpMt and SwapPinsMt moves.
 
+#include <algorithm>
+#include <memory>
+#include <optional>
+#include <vector>
+
+#include "DelayEstimator.hh"
+#include "MoveCommitter.hh"
+#include "OptimizationPolicyConfig.hh"
+#include "OptimizerTypes.hh"
+#include "SizeUpMtCandidate.hh"
+#include "SizeUpMtGenerator.hh"
+#include "SwapPinsMtCandidate.hh"
 #include "TestResizerMtFixture.hh"
+#include "VtSwapMtCandidate.hh"
+#include "gtest/gtest.h"
+#include "sta/Liberty.hh"
+#include "sta/MinMax.hh"
+#include "sta/NetworkClass.hh"
+#include "sta/Scene.hh"
+#include "sta/Sdc.hh"
+#include "sta/Transition.hh"
 
 namespace rsz {
 
@@ -20,7 +40,10 @@ TEST_F(TestResizerMt, SwapPinsMtCandidateChargesDisplacedSignal)
   ASSERT_TRUE(a1 != nullptr && a2 != nullptr && zn != nullptr);
   const std::shared_ptr<const SwapPinsMtInput> input
       = std::make_shared<const SwapPinsMtInput>(SwapPinsMtInput{
-          .input_port = a1, .input_delay = 50e-12f, .equivalents = {}});
+          .input_port = a1,
+          .input_delay = 50e-12f,
+          .equivalents = {},
+      });
 
   // Without a displaced signal the score is the plain arc delay difference.
   SwapPinsMtCandidate plain(
@@ -47,6 +70,7 @@ TEST_F(TestResizerMt, SwapPinsMtCandidateChargesDisplacedSignal)
   const Estimate safe_estimate = safe.estimate();
   EXPECT_TRUE(safe_estimate.legal);
   EXPECT_FLOAT_EQ(safe_estimate.score, 10e-12f);
+  ASSERT_TRUE(safe_estimate.side_loss.has_value());
   EXPECT_FLOAT_EQ(*safe_estimate.side_loss, 0.0f);
 
   // A negative-slack victim pays the full gain back, so the swap is rejected.
@@ -57,6 +81,7 @@ TEST_F(TestResizerMt, SwapPinsMtCandidateChargesDisplacedSignal)
       {.port = a2, .delay = 40e-12f, .pin = victim, .slack = -5e-12f});
   const Estimate wash_estimate = wash.estimate();
   EXPECT_FALSE(wash_estimate.legal);
+  ASSERT_TRUE(wash_estimate.side_loss.has_value());
   EXPECT_FLOAT_EQ(*wash_estimate.side_loss, 10e-12f);
   EXPECT_EQ(wash_estimate.reason, std::string("side_loss_non_improving"));
 
@@ -253,7 +278,7 @@ TEST_F(TestResizerMt, InputCapBudgetsMatchMaxCapCheck)
     return cap;
   };
   // Every replacement gets the same answer from both checks.
-  const auto expect_same_answers = [&]() {
+  const auto expect_same_answers = [&] {
     const std::vector<Resizer::InputCapBudget> budgets
         = resizer_.inputCapBudgets(inst);
     std::vector<bool> fits;

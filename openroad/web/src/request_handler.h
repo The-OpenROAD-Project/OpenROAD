@@ -362,6 +362,10 @@ struct WebSocketRequest
     kPolyDecomp,
     kRendererControls,
     kSetRendererControl,
+    kFsvSolve2D,
+    kFsvGetItf,
+    kFsvLoadItf,
+    kFsvClearItf,
     kUnknown
   };
 
@@ -644,11 +648,6 @@ bool consumeStaleSelection(SessionState& state);
 // type/string/assign dance is easy to get subtly wrong (the payload is bytes,
 // not a string), so it lives in one place.
 WebSocketResponse errorResponse(uint32_t id, std::string_view message);
-
-// Deepest tile zoom the server will address.  2^kMaxTileZoom must stay inside
-// an int, since the grid size is computed as an int in several renderers.
-// The client mirrors this ceiling in maxUsefulZoom() (ui-utils.js).
-constexpr int kMaxTileZoom = 30;
 
 // Read the z/x/y grid coordinates of a tile request into `z`/`x`/`y`.
 // Returns false, with `error` describing the offending field, when a
