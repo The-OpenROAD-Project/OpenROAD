@@ -271,6 +271,13 @@ regression_test(
 )
 
 regression_test(
+    name = "route_around_cutout",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
     name = "incremental_partial",
     check_log = False,
     check_passfail = True,
@@ -339,6 +346,7 @@ cc_test(
     srcs = ["cpp/TestOverflow.cpp"],
     deps = [
         "//openroad/grt",
+        "//openroad/grt:abstract-fastroute",
         "//openroad/grt:fastroute",
         "//openroad/odb/src/db",
         "//openroad/stt",
@@ -355,6 +363,7 @@ cc_test(
     srcs = ["cpp/TestGraph2D.cpp"],
     deps = [
         "//openroad/grt",
+        "//openroad/grt:abstract-fastroute",
         "//openroad/grt:fastroute",
         "//openroad/utl",
         "@googletest//:gtest",
@@ -425,6 +434,7 @@ cc_test(
     srcs = ["cpp/TestMaze3D.cpp"],
     deps = [
         "//openroad/grt",
+        "//openroad/grt:abstract-fastroute",
         "//openroad/grt:fastroute",
         "//openroad/grt:groute",
         "//openroad/odb/src/db",
@@ -443,6 +453,7 @@ cc_test(
     srcs = ["cpp/TestResistanceMode.cpp"],
     deps = [
         "//openroad/grt",
+        "//openroad/grt:abstract-fastroute",
         "//openroad/grt:fastroute",
         "//openroad/odb/src/db",
         "//openroad/stt",

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -8,9 +10,11 @@
 #include <optional>
 #include <string>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "MoveCommitter.hh"
+#include "OptimizationPolicyConfig.hh"
 #include "OptimizerTypes.hh"
 #include "Rebuffer.hh"
 #include "RepairDesign.hh"
@@ -27,6 +31,7 @@
 #include "odb/dbTypes.h"
 #include "odb/defin.h"
 #include "odb/geom.h"
+#include "policy/SetupLegacyBase.hh"
 #include "policy/SetupLegacyPolicy.hh"
 #include "rsz/PlacementDensityGrid.hh"
 #include "rsz/Resizer.hh"
@@ -34,6 +39,7 @@
 #include "sta/Delay.hh"
 #include "sta/Fuzzy.hh"
 #include "sta/Graph.hh"
+#include "sta/GraphClass.hh"
 #include "sta/GraphDelayCalc.hh"
 #include "sta/Liberty.hh"
 #include "sta/LibertyClass.hh"
@@ -41,15 +47,16 @@
 #include "sta/Mode.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Path.hh"
-#include "sta/PathExpanded.hh"
 #include "sta/Scene.hh"
 #include "sta/Sdc.hh"
+#include "sta/SdcClass.hh"
 #include "sta/Sta.hh"
 #include "sta/Transition.hh"
 #include "sta/Units.hh"
 #include "tst/IntegratedFixture.h"
 
 namespace rsz {
+namespace {
 
 class TestMoveGenerator : public MoveGenerator
 {
@@ -68,6 +75,8 @@ class TestMoveGenerator : public MoveGenerator
 
   using MoveGenerator::weakerCellFirst;
 };
+
+}  // namespace
 
 class RebufferTestPeer
 {
@@ -88,6 +97,8 @@ class RepairDesignTestPeer
     return resizer.repair_design_->skippedDelayCalcCount();
   }
 };
+
+namespace {
 
 class TestSetupLegacyPolicy : public SetupLegacyPolicy
 {
@@ -375,6 +386,8 @@ class TestResizer : public tst::IntegratedFixture
   }
 };
 
+}  // namespace
+
 // Exclude non-timing drivers from GPL's slack ranking.
 TEST_F(TestResizer, ResizeSlacksExcludeNonTimingDrivers)
 {
@@ -569,10 +582,12 @@ TEST_F(TestResizer, WeakerCellFirstOrdersHigherDriveResistanceFirst)
   MoveCommitter committer(resizer_);
   const OptimizerRunConfig run_config;
   const OptimizationPolicyConfig policy_config;
-  const GeneratorContext context{.resizer = resizer_,
-                                 .committer = committer,
-                                 .run_config = run_config,
-                                 .policy_config = policy_config};
+  const GeneratorContext context{
+      .resizer = resizer_,
+      .committer = committer,
+      .run_config = run_config,
+      .policy_config = policy_config,
+  };
   const TestMoveGenerator generator(context);
 
   EXPECT_TRUE(
@@ -616,10 +631,12 @@ TEST_F(TestResizer, WeakerCellFirstOrdersHigherIntrinsicDelayFirst)
   MoveCommitter committer(resizer_);
   const OptimizerRunConfig run_config;
   const OptimizationPolicyConfig policy_config;
-  const GeneratorContext context{.resizer = resizer_,
-                                 .committer = committer,
-                                 .run_config = run_config,
-                                 .policy_config = policy_config};
+  const GeneratorContext context{
+      .resizer = resizer_,
+      .committer = committer,
+      .run_config = run_config,
+      .policy_config = policy_config,
+  };
   const TestMoveGenerator generator(context);
 
   EXPECT_TRUE(
@@ -958,7 +975,7 @@ TEST_F(TestResizer, SetupLegacyPolicyResetsForceSingleRepairAfterImprovingPass)
   main_state.num_viols = 2;
 
   int call_count = 0;
-  policy.setRepairPathStep([&]() {
+  policy.setRepairPathStep([&] {
     ++call_count;
     if (call_count == 1) {
       // Pass 1 improves slack by upsizing target from OR2_X1 to OR2_X4.
@@ -1118,7 +1135,7 @@ TEST_F(TestResizer, GainBufferingBuffersOnlyNegativeSlackOutputPorts)
   resizer_.repairDesign(/*max_wire_length=*/0.0,
                         /*slew_margin=*/0.0,
                         /*cap_margin=*/0.0,
-                        /*pre_placement=*/true,
+                        /*buffer_gain=*/true,
                         /*match_cell_footprint=*/false,
                         /*reroute=*/false,
                         /*verbose=*/false);
@@ -1220,7 +1237,7 @@ TEST_F(TestResizer,
   resizer_.repairDesign(/*max_wire_length=*/0.0,
                         /*slew_margin=*/0.0,
                         /*cap_margin=*/0.0,
-                        /*pre_placement=*/true,
+                        /*buffer_gain=*/true,
                         /*match_cell_footprint=*/false,
                         /*reroute=*/false,
                         /*verbose=*/false);
@@ -1256,10 +1273,12 @@ TEST_F(TestResizer, SizeUpSelectsActiveTransitionSkewedCell)
   MoveCommitter committer(resizer_);
   const OptimizerRunConfig run_config;
   const OptimizationPolicyConfig policy_config;
-  const GeneratorContext context{.resizer = resizer_,
-                                 .committer = committer,
-                                 .run_config = run_config,
-                                 .policy_config = policy_config};
+  const GeneratorContext context{
+      .resizer = resizer_,
+      .committer = committer,
+      .run_config = run_config,
+      .policy_config = policy_config,
+  };
   const TestSizeUpGenerator generator(context);
 
   const sta::Scene* scene = sta_->cmdScene();
@@ -1356,10 +1375,12 @@ TEST_F(TestResizer, SizeUpRejectsCandidateThatWeakensNonCriticalEdge)
   MoveCommitter committer(resizer_);
   const OptimizerRunConfig run_config;
   const OptimizationPolicyConfig policy_config;
-  const GeneratorContext context{.resizer = resizer_,
-                                 .committer = committer,
-                                 .run_config = run_config,
-                                 .policy_config = policy_config};
+  const GeneratorContext context{
+      .resizer = resizer_,
+      .committer = committer,
+      .run_config = run_config,
+      .policy_config = policy_config,
+  };
   const TestSizeUpGenerator generator(context);
 
   const sta::Scene* scene = sta_->cmdScene();
@@ -1446,10 +1467,12 @@ TEST_F(TestResizer, VtSwapAdvancesOnlyToNonWeakeningEquivCells)
   MoveCommitter committer(resizer_);
   const OptimizerRunConfig run_config;
   const OptimizationPolicyConfig policy_config;
-  const GeneratorContext context{.resizer = resizer_,
-                                 .committer = committer,
-                                 .run_config = run_config,
-                                 .policy_config = policy_config};
+  const GeneratorContext context{
+      .resizer = resizer_,
+      .committer = committer,
+      .run_config = run_config,
+      .policy_config = policy_config,
+  };
   VtSwapGenerator vt_generator(context, &not_swappable);
 
   sta::Pin* drvr_pin = db_network_->findPin("enable_buf0/Z");
@@ -2148,7 +2171,7 @@ TEST_F(TestResizer, RecoverPowerRollsBackMoveAtFailedMoveThresholdLimit)
     const std::string s = std::to_string(i);
     setInputDelay(("in_" + s).c_str(), "vclk", 0.0f);
     const std::string out = "out_" + s;
-    sta_->setPortExtPinCap(db_network_->findPort(top_cell, out.c_str()),
+    sta_->setPortExtPinCap(db_network_->findPort(top_cell, out),
                            sta::RiseFallBoth::riseFall(),
                            sta::MinMaxAll::all(),
                            50e-15f,

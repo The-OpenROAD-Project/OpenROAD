@@ -467,7 +467,7 @@ void FlexPA::updateDirtyInsts()
     }
     std::vector<frInst*> inst_row = getAdjacentInstancesCluster(inst);
     processed_insts.insert(inst_row.begin(), inst_row.end());
-    inst_rows.push_back(inst_row);
+    inst_rows.push_back(std::move(inst_row));
   }
   ThreadException exception;
 #pragma omp parallel for schedule(dynamic)
@@ -635,7 +635,7 @@ void FlexPA::prepPattern()
   }
 
   std::vector<std::vector<frInst*>> inst_rows = computeInstRows();
-  prepPatternInstRows(inst_rows);
+  prepPatternInstRows(std::move(inst_rows));
 }
 
 void FlexPA::prepEdgePrefAccessPoints()

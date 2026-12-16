@@ -13,7 +13,6 @@
 #include "PlacementDRC.h"
 #include "dpl/Opendp.h"
 #include "gtest/gtest.h"
-#include "infrastructure/Coordinates.h"
 #include "infrastructure/Grid.h"
 #include "infrastructure/Objects.h"
 #include "infrastructure/Padding.h"
@@ -29,6 +28,7 @@
 #include "utl/Logger.h"
 
 namespace dpl {
+namespace {
 
 class OpendpTest : public tst::Fixture
 {
@@ -48,8 +48,6 @@ class OpendpTest : public tst::Fixture
   odb::dbChip* chip_;
   odb::dbBlock* block_;
 };
-
-namespace {
 
 class FixedMacroFootprintTest
     : public tst::Nangate45Fixture,
@@ -222,8 +220,6 @@ TEST_F(GcdPlacementTest, RotatedMacroKeepsPlacementLegal)
   EXPECT_EQ(macro->getLocation(), location);
   EXPECT_EQ(macro->getOrient(), odb::dbOrientType::R90);
 }
-
-}  // namespace
 
 // Four Nangate45 rows of 32 sites starting at (kCoreX, kCoreY), plus the
 // BLOCK1 macro from extra.lef.  Row 2 is fragmented around a hole spanning
@@ -659,7 +655,7 @@ TEST_F(IncrementalWindowSupplyTest, LegalCellsCountAsMovable)
                           kWindowRows,
                           /*report_file_name=*/"",
                           /*incremental=*/true,
-                          /*use_diamond=*/true);
+                          /*use_diamond_legalizer=*/true);
   } catch (const std::runtime_error& e) {
     error = e.what();
   }
@@ -727,6 +723,8 @@ TEST_F(CheckPlacementTest, LegalCellPosAfterFixedOnlyCheckLeavesMacro)
 
   EXPECT_FALSE(buf->getBBox()->getBox().overlaps(macro_box));
 }
+
+}  // namespace
 
 TEST_F(CheckPlacementTest, DiamondSearchOutOfFenceRespectsMaxDisp)
 {
@@ -1143,6 +1141,8 @@ TEST(DetailedMgrTest, RequiresConnectivity)
   }
 }
 
+namespace {
+
 // Higher routing layers isolate supply-via checks from legacy pin blockages.
 class FixedSupplyViaTest : public tst::Nangate45Fixture
 {
@@ -1225,9 +1225,11 @@ class FixedSupplyViaTest : public tst::Nangate45Fixture
     inst_ = makeInst(block_,
                      master,
                      "cell",
-                     {.location = {kCellX, 0},
-                      .status = odb::dbPlacementStatus::PLACED,
-                      .iterms = {}});
+                     {
+                         .location = {kCellX, 0},
+                         .status = odb::dbPlacementStatus::PLACED,
+                         .iterms = {},
+                     });
     inst_->setLocationOrient(orient);
   }
 
@@ -1323,9 +1325,11 @@ TEST_F(FixedSupplyViaTest, UnconnectedSupplyPinWarnsOnce)
   odb::dbInst* second = makeInst(block_,
                                  inst_->getMaster(),
                                  "second_cell",
-                                 {.location = {second_x, 0},
-                                  .status = odb::dbPlacementStatus::PLACED,
-                                  .iterms = {}});
+                                 {
+                                     .location = {second_x, 0},
+                                     .status = odb::dbPlacementStatus::PLACED,
+                                     .iterms = {},
+                                 });
   addVia();
   addVia(/*offset_x=*/3 * kSiteWidth + 100);
   logger_.redirectStringBegin();
@@ -1456,9 +1460,11 @@ TEST_F(FixedSupplyViaTest, RecreatedBlockStartsWithPdnDisabled)
   inst_ = makeInst(block_,
                    master,
                    "cell",
-                   {.location = {kCellX, 0},
-                    .status = odb::dbPlacementStatus::PLACED,
-                    .iterms = {}});
+                   {
+                       .location = {kCellX, 0},
+                       .status = odb::dbPlacementStatus::PLACED,
+                       .iterms = {},
+                   });
   addVia();
   EXPECT_NO_THROW(dp_.checkPlacement(false));
 }
@@ -1529,7 +1535,8 @@ TEST_F(CheckPlacementTest, CountDRCViolationsEarlyExit)
   const Node* node = net.getNode(probe);
   const odb::dbOrientType r0 = odb::dbOrientType::R0;
   const std::array<std::pair<int, int>, 4> cases{
-      {{4, 0}, {6, 1}, {8, 2}, {7, 3}}};
+      {{4, 0}, {6, 1}, {8, 2}, {7, 3}},
+  };
   for (const auto& [x, expected] : cases) {
     EXPECT_EQ(drc.countDRCViolations(node, GridX{x}, GridY{1}, r0, false),
               expected);
@@ -1656,18 +1663,24 @@ TEST_F(SmallDisplacementHopelessTest, DiamondLegalizerHandlesSmallDisplacement)
   auto* c0 = makeInst(block_,
                       inv,
                       "c0",
-                      {.location = {4 * kSiteWidth, 2 * kRowHeight},
-                       .status = odb::dbPlacementStatus::PLACED});
+                      {
+                          .location = {4 * kSiteWidth, 2 * kRowHeight},
+                          .status = odb::dbPlacementStatus::PLACED,
+                      });
   auto* c1 = makeInst(block_,
                       inv,
                       "c1",
-                      {.location = {4 * kSiteWidth, 2 * kRowHeight},
-                       .status = odb::dbPlacementStatus::PLACED});
+                      {
+                          .location = {4 * kSiteWidth, 2 * kRowHeight},
+                          .status = odb::dbPlacementStatus::PLACED,
+                      });
   auto* c_gap = makeInst(block_,
                          inv,
                          "c_gap",
-                         {.location = {60 * kSiteWidth, 30 * kRowHeight},
-                          .status = odb::dbPlacementStatus::PLACED});
+                         {
+                             .location = {60 * kSiteWidth, 30 * kRowHeight},
+                             .status = odb::dbPlacementStatus::PLACED,
+                         });
   ASSERT_NE(c0, nullptr);
   ASSERT_NE(c1, nullptr);
   ASSERT_NE(c_gap, nullptr);
@@ -1723,13 +1736,18 @@ TEST_F(CheckPlacementTest, CellRowUnitUniformPartialHalfRowAndFallback)
     auto* a = makeInst(block_,
                        lhs,
                        "a",
-                       {.location = {kCoreX, kCoreY},
-                        .status = odb::dbPlacementStatus::PLACED});
-    auto* b = makeInst(block_,
-                       rhs,
-                       "b",
-                       {.location = {kCoreX + 3 * kSiteWidth, kCoreY + y_rhs},
-                        .status = odb::dbPlacementStatus::PLACED});
+                       {
+                           .location = {kCoreX, kCoreY},
+                           .status = odb::dbPlacementStatus::PLACED,
+                       });
+    auto* b
+        = makeInst(block_,
+                   rhs,
+                   "b",
+                   {
+                       .location = {kCoreX + 3 * kSiteWidth, kCoreY + y_rhs},
+                       .status = odb::dbPlacementStatus::PLACED,
+                   });
     Opendp dp(db_.get(), &logger_);
     bool failed = false;
     try {
@@ -1829,18 +1847,24 @@ TEST_F(SmallDisplacementHopelessTest,
   auto* inst_y = makeInst(block_,
                           master_y,
                           "y_inst",
-                          {.location = {5 * kSiteWidth, 0},
-                           .status = odb::dbPlacementStatus::PLACED});
+                          {
+                              .location = {5 * kSiteWidth, 0},
+                              .status = odb::dbPlacementStatus::PLACED,
+                          });
   auto* inst_x = makeInst(block_,
                           master_x,
                           "x_inst",
-                          {.location = {13 * kSiteWidth, 0},
-                           .status = odb::dbPlacementStatus::PLACED});
+                          {
+                              .location = {13 * kSiteWidth, 0},
+                              .status = odb::dbPlacementStatus::PLACED,
+                          });
   auto* inst_z = makeInst(block_,
                           master_z,
                           "z_inst",
-                          {.location = {13 * kSiteWidth, 0},
-                           .status = odb::dbPlacementStatus::PLACED});
+                          {
+                              .location = {13 * kSiteWidth, 0},
+                              .status = odb::dbPlacementStatus::PLACED,
+                          });
   ASSERT_NE(inst_y, nullptr);
   ASSERT_NE(inst_x, nullptr);
   ASSERT_NE(inst_z, nullptr);
@@ -1860,4 +1884,5 @@ TEST_F(SmallDisplacementHopelessTest,
   EXPECT_NO_THROW(dp.checkPlacement(false));
 }
 
+}  // namespace
 }  // namespace dpl
