@@ -9,10 +9,10 @@
 //
 // Edit modes:
 //   - kIncremental (default): replace() rewrites readers immediately; fanout
-//     queries work (the lists are built on first use).
+//     queries build and maintain per-object lists on first use.
 //   - kBulk: replace() records a redirect and marks non-Pi `from` dead.
 //     Recorded redirects are later applied by applyRedirects(), sweep(),
-//     compact(), commit(), or the destructor. Use resolve() to look through
+//     compact(), commit(), or ~Editor(). Use resolve() to look through
 //     pending redirects. Fanout queries, getOrAddFan(), transferFanouts(), and
 //     remove() are disallowed in kBulk. kBulk replace() supports plain
 //     value-producing ops, non-pin kFans, and Op::kPi (use kIncremental to
@@ -41,22 +41,8 @@
 // object-creating calls return an invalid id, sweep() returns 0, compact()
 // returns an identity IdRemap, and commit() returns the error. (reserve() and
 // setInstModule() return errors directly without entering this error state.)
-//
-// Object attributes (ObjAttributes) required by each edit:
-//   - remove(), replace(), transferFanouts(), kBulk redirects: a removable
-//     `from`;
-//   - setFanin(), setFanins(): a restructurable reader, and a removable old
-//     driver;
-//   - setData(): resizable for a kCell or RegOut master, else
-//     restructurable;
-//   - setInstModule(): a restructurable instance, and the same port names
-//     if it has a boundary restriction;
-//   - setName(): a renamable object, unless it has no name yet.
-// sweep() keeps every object that has attributes. To remove a constrained
-// object, clear its attributes first with setObjAttributes(id, {}).
-//
-// Attributes are never dropped silently. Names and source locations are
-// best effort: replace() passes them on through inheritMetadata().
+// Per-method ObjAttributes preconditions are documented on each mutator;
+// attributes are never dropped silently (clear with setObjAttributes(id, {})).
 
 #pragma once
 
@@ -110,7 +96,8 @@ class Editor
   // slots. Returns ResourceExhausted if they do not fit in the module; this
   // is not a refusal and edits nothing.
   absl::Status reserve(int64_t objects, int64_t fanin_slots);
-  // Adds an object. Fanins must already exist. add() takes the same ops as
+  // Adds an object. Fanins must already exist and satisfy canAddReader()
+  // (refuses adding a reader to a frozen_locked net). Takes the same ops as
   // ModuleBuilder::add(), except kFan (use getOrAddFan()). After adding a
   // kCell, call getOrAddFan() for each output >= 1.
   ObjId add(Op op, int width, std::span<const ObjId> fanins, uint32_t data = 0);
@@ -121,12 +108,13 @@ class Editor
   ObjId addConst(int width, uint32_t bits, uint32_t x_mask = 0);
   ObjId addConst(ConstView value, ConstPool& pool);
   // As in ModuleBuilder: the output first (its pair link unset), then the
-  // input once its pins exist.
+  // input once its pins exist. Every pin must satisfy canAddReader().
   ObjId addRegisterOut(int width, RegClassId reg_class);
   ObjId addRegisterIn(ObjId reg_out, std::span<const ObjId> pins);
   ObjId addRegisterIn(ObjId reg_out, std::initializer_list<ObjId> pins);
   // A loop pair (a wire cut in two): add the output first, then the input
-  // with the wire's driver (same width). The driver may read the output.
+  // with the wire's driver (same width, must satisfy canAddReader()). The
+  // driver may read the output.
   ObjId addLoopOut(int width);
   ObjId addLoopIn(ObjId loop_out, ObjId driver);
   // Returns the kFan of output `output` of `owner` (kInst, kCell or RegOut),
@@ -147,12 +135,18 @@ class Editor
   // Moves every reader of `from` to `to` (same width) and returns how many
   // moved. For a kCell or kRegOut, only readers of output 0 move; not for a
   // kInst. `from` stays alive; no metadata moves. `to` must not depend on
-  // `from`.
+  // `from`. Requires canMoveReadersOff() on `from` and (if `from` has readers)
+  // canAddReader() on `to`.
   int64_t transferFanouts(ObjId from, ObjId to);
-  // Replaces `from` by `to` (same width, not depending on `from`) for every
-  // reader, then removes `from` unless it is a Pi; readers of an owner's kFan
-  // k move to getOrAddFan(to, k). kBulk records a redirect instead. Name and
-  // location follow through inheritMetadata() (else use transferFanouts()).
+  // Moves every reader of `from` to `to` (same width, `to` independent of
+  // `from`), passes net name and source location through inheritMetadata(),
+  // and removes non-Pi `from`. For a kFan owner, each kFan k moves to
+  // getOrAddFan(to, k). In kBulk, records a deferred redirect instead and
+  // conservatively requires canAddReader() on `to` even when `from` is unread
+  // (use kIncremental for fanout-aware replacement, or sweep() to remove
+  // unread objects). Preconditions: `from` must be removable (or
+  // canMoveReadersOff() if Pi), and `to` (plus each target kFan) needs
+  // canAddReader() whenever readers move (unconditionally on `to` in kBulk).
   void replace(ObjId from, ObjId to);
   // Gives `from`'s net name and source location to `to` if `to` has none
   // and can take a net name (takesNetName()); else they are dropped. Never
@@ -164,32 +158,42 @@ class Editor
   void applyRedirects();
   // Replaces loop pair `loop_out` (with its kLoopIn) by a wire: its readers
   // read the kLoopIn's driver, which must not depend on `loop_out`, and both
-  // objects die. Both must be removable. Name and location follow through
-  // inheritMetadata(). kBulk records a redirect, as replace() does.
+  // objects die. Name and location follow through inheritMetadata(). kBulk
+  // records a redirect, as replace() does. Requires canRemove() on both
+  // `loop_out` and `loop_in`, and no frozen_locked fanin on `loop_in`.
   void dissolveLoopPair(ObjId loop_out);
 
   // Changing fanins, data and instance modules.
-  // Sets one fanin. Not for a state output or fanin 0 of a kFan.
+  // Sets one fanin. Not for a state output or fanin 0 of a kFan. Requires
+  // canRestructure() on `id` (and paired kRegOut for kRegIn), plus — when the
+  // driver changes — canMoveReadersOff() on the old driver and canAddReader()
+  // on the new driver.
   void setFanin(ObjId id, int index, ObjId driver);
-  // Replaces all fanins of `id` (not a kConst, a state output or a kFan).
+  // Replaces all fanins of `id` (not a kConst, a state output, or a kFan).
+  // Requires canRestructure() on `id` (and paired kRegOut for kRegIn),
+  // preserves use counts of drivers that forbid losing readers
+  // (canMoveReadersOff()), and forbids increasing use counts of drivers that
+  // forbid new readers (canAddReader()).
   void setFanins(ObjId id, std::span<const ObjId> fanins);
   void setFanins(ObjId id, std::initializer_list<ObjId> fanins);
   // Low-level setter for the data field (slice lsb, LibCellId, RegClassId,
   // ...). Not for kConst, ports, state inputs, loop outputs, kFan, or kInst
-  // (use setInstModule()). Does not validate master/pin compatibility on kCell
-  // or kRegOut so multi-step edits (e.g. mapping or adding pins alongside
-  // setFanins()/getOrAddFan()) can update them in place; checkWellFormed()
-  // validates the final state at commit().
+  // (use setInstModule()). Requires canResize() for a kCell or kRegOut
+  // master, else canRestructure(). Intentionally does not validate master/pin
+  // compatibility on kCell or kRegOut so multi-step edits (e.g. mapping or
+  // adding pins alongside setFanins()/getOrAddFan()) can update them in place;
+  // checkWellFormed() validates the final state at commit().
   void setData(ObjId id, uint32_t data);
   // Retargets kInst `inst` to module `child`, which must exist and match its
-  // port widths (and names, if boundary-restricted); else returns an error
-  // without editing and without the sticky error state. The caller keeps the
-  // hierarchy acyclic.
+  // port widths (and port names if `inst` has a boundary restriction), and
+  // requires canRestructure() on `inst`. Fails without editing and without
+  // setting the sticky error state. The caller keeps the hierarchy acyclic.
   absl::Status setInstModule(const Design& design, ObjId inst, ModId child);
 
   // Names, attributes and source locations.
   // Names an object. On a Pi or Po this renames the port, and the name must
-  // be valid.
+  // be valid. Changing or clearing an existing name requires canRenameInst()
+  // on `id`, plus canRenameNet() when Module::nameIsNetName(id) is true.
   void setName(ObjId id, NameId name);
   // Replaces the attributes of live object `id`; ObjAttributes{} clears them.
   void setObjAttributes(ObjId id, ObjAttributes attrs);
@@ -200,11 +204,14 @@ class Editor
 
   // Removal and compaction.
   // Marks an unread object dead, with its state input or its kFans (which
-  // must be unread). Not for Pi, Po, state inputs or Liberty pins.
+  // must be unread). Not for Pi, Po, state inputs, or Liberty pins. Requires
+  // canRemove() on `id`, its kFans, and its paired state input, and no
+  // frozen_locked fanins on non-kFan removed objects.
   void remove(ObjId id);
   // Removes every object that no Po or Inst depends on, including dead
-  // register loops. Keeps Pis, objects with attributes and the Liberty pins
-  // of live cells. Returns the number of objects removed.
+  // register loops. Keeps Pis, objects with attributes, non-kFan readers of
+  // frozen_locked nets, and the pins of live cells. Returns the number of
+  // objects removed.
   int64_t sweep();
   // Reclaims dead objects and arena holes and renumbers live objects in
   // topological order (topologicalOrder(): ports and state keep their
@@ -253,6 +260,19 @@ class Editor
   // Refuses (FailedPrecondition) unless `allowed`: `id`'s attributes forbid
   // `what`. Returns `allowed`.
   bool checkAttrs(bool allowed, ObjId id, const char* what);
+  // Checks Module::canRestructure(id) (bridging kRegIn to its paired kRegOut).
+  bool checkCanRestructure(ObjId id, const char* what);
+  // Checks canMoveReadersOff() on resolved `driver`.
+  bool checkCanRemoveReader(ObjId driver, const char* what);
+  // Checks canAddReader() on resolved `driver`.
+  bool checkCanAddReader(ObjId driver, const char* what);
+  // Checks canAddReader() on every resolved fanin.
+  bool checkCanAddReaders(std::span<const ObjId> fanins, const char* what);
+  // First frozen_locked fanin of non-kFan `id`, or invalid if none.
+  ObjId frozenFaninOf(ObjId id);
+  // kIncremental: true if `id` has a live non-kFan reader other than
+  // `dying_reader`.
+  bool hasNonFanFanouts(ObjId id, ObjId dying_reader = ObjId());
   // Attribute checks for replacing the fanins of `id` by `fanins`.
   bool checkRewire(ObjId id, std::span<const ObjId> fanins);
   // Attribute checks for removing `id` with its kFans `fans` and its state
