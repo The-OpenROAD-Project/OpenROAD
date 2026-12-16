@@ -263,7 +263,18 @@ OPENROAD_MAIN_DEPS = [
     "//openroad/web",
     "@abseil-cpp//absl/base:no_destructor",
     "@tcl_lang//:tcl",
-]
+] + select({
+    ":profile_linux": [":profile_init"],
+    "//conditions:default": [],
+})
+
+# Gives the executable the _init() that VTune needs; see the source file.
+cc_library(
+    name = "profile_init",
+    srcs = ["openroad/ProfileInit.cc"],
+    target_compatible_with = ["@platforms//os:linux"],
+    alwayslink = True,
+)
 
 cc_library(
     name = "libcxx_abort",
