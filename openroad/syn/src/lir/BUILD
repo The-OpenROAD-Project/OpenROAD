@@ -41,6 +41,7 @@ cc_library(
         "WellFormed.cc",
     ],
     hdrs = [
+        "BitRange.h",
         "ConstPool.h",
         "ConstView.h",
         "Design.h",
@@ -60,6 +61,7 @@ cc_library(
         "RegPinTypes.h",
         "SourceLoc.h",
         "Traversal.h",
+        "TriTypes.h",
         "WellFormed.h",
     ],
     # In `defines` so that every dependent sees the same ObjIndex.
