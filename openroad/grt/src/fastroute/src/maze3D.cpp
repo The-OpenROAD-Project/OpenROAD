@@ -760,28 +760,17 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
   scratch.num_layers = num_layers_;
   scratch.big_int = BIG_INT;
   scratch.wire_step_cost.resize(num_layers_);
-  const Edge3D* h_edges_base = h_edges_3D_.data();
-  const Edge3D* v_edges_base = v_edges_3D_.data();
-  const int x_grid = x_grid_;
-  const int layer_stride = grid_hv_;
-  std::vector<float>& wire_step_cost = scratch.wire_step_cost;
 
   for (int orderIndex = 0; orderIndex < endIND; orderIndex++) {
     const int netID = tree_order_pv_[orderIndex].treeIndex;
-
     FrNet* net = nets_[netID];
-    int8_t edge_cost = 0;
 
     // Debug mode Tree 3D during maze
-    if (debug_->isOn() && debug_->tree3D) {
-      if (net->getDbNet() == debug_->net) {
-        logger_->report("Tree 3D during maze route 3D");
-        StTreeVisualization(sttrees_[netID], net, true);
-      }
+    if (debug_->isOn() && debug_->tree3D && net->getDbNet() == debug_->net) {
+      logger_->report("Tree 3D during maze route 3D");
+      StTreeVisualization(sttrees_[netID], net, true);
     }
 
-    // Enable resistance aware routing only if the net needs it
-    const bool net_res_aware = enable_resistance_aware_ && net->isResAware();
     if (enable_resistance_aware_) {
       // Skip unconstrained non-clock nets (also excluded from res-aware in
       // updateSlacks) and, in initial GRT, nets with non-negative slack.
@@ -793,733 +782,13 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
       }
     }
 
-    const std::vector<float>& down_via_cost
-        = net_res_aware ? via_costs.down_res_aware : via_costs.down_default;
-    const std::vector<float>& up_via_cost
-        = net_res_aware ? via_costs.up_res_aware : via_costs.up_default;
-    for (int l = 0; l < num_layers_; l++) {
-      int wcost = 0;
-      if (net_res_aware && via_costs.default_wire_res > 0.0) {
-        const double cost = std::ceil(getWireResistance(l, tile_size_, net)
-                                      / via_costs.default_wire_res);
-        wcost = static_cast<int>(std::min<double>(cost, BIG_INT));
-      }
-      wire_step_cost[l] = 1.0f + wcost;
-    }
-
-    int enlarge = expand;
-    const int num_terminals = sttrees_[netID].num_terminals;
-    auto& treeedges = sttrees_[netID].edges;
-    auto& treenodes = sttrees_[netID].nodes;
-    const int origEng = enlarge;
-    const int min_layer = net->getMinLayer();
-    const int max_layer = net->getMaxLayer();
-
-    // First pass processes all edges; subsequent passes retry only the edges
-    // whose content was overwritten by a node shift (updateRouteType1/2).
-    std::vector<int> edges_to_process(sttrees_[netID].num_edges());
-    std::iota(edges_to_process.begin(), edges_to_process.end(), 0);
-    int reroute_iter = 0;
-    bool recovered_edge = false;
-
-    if (net->getDbNet() == debug_->net) {
-      logger_->report("Edges: {}", edges_to_process.size());
-    }
-
-    while (!edges_to_process.empty()) {
-      std::vector<int> next_retry;
-
-      for (int edgeID : edges_to_process) {
-        TreeEdge* treeedge = &(treeedges[edgeID]);
-
-        if (treeedge->len >= ripupTHub || treeedge->len <= ripupTHlb) {
-          continue;
-        }
-
-        int n1 = treeedge->n1;
-        int n2 = treeedge->n2;
-        const int n1x = treenodes[n1].x;
-        const int n1y = treenodes[n1].y;
-        const int n2x = treenodes[n2].x;
-        const int n2y = treenodes[n2].y;
-
-        const auto [ymin, ymax] = std::minmax(n1y, n2y);
-        const auto [xmin, xmax] = std::minmax(n1x, n2x);
-
-        int original_len = treeedge->len;
-
-        // Debug mode edges 3D
-        if (debug_->isOn() && debug_->edges3D) {
-          if (net->getDbNet() == debug_->net) {
-            logger_->report(
-                "Edge {} 3D during maze route 3D ({},{}) -> ({},{}) - M{}",
-                edgeID,
-                n1x * tile_size_,
-                n1y * tile_size_,
-                n2x * tile_size_,
-                n2y * tile_size_,
-                treeedge->route.grids.back().layer);
-            StTreeVisualization(sttrees_[netID], net, true);
-          }
-        }
-
-        // ripup the routing for the edge
-        if (!newRipup3DType3(netID, edgeID, scratch.pending_updates)) {
-          continue;
-        }
-
-        enlarge = std::min(origEng, treeedge->route.routelen);
-
-        const int regionX1 = std::max(0, xmin - enlarge);
-        const int regionX2 = std::min(x_grid - 1, xmax + enlarge);
-        const int regionY1 = std::max(0, ymin - enlarge);
-        const int regionY2 = std::min(y_grid_ - 1, ymax + enlarge);
-
-        bool n1Shift = false;
-        bool n2Shift = false;
-        int n1a = treeedge->n1a;
-        int n2a = treeedge->n2a;
-
-        // Reinitialize local-region scratch buffers for this edge.
-        scratch.resetRegion(regionX1, regionX2, regionY1, regionY2);
-        const int reg_w = scratch.region_width;
-        const int reg_hv = scratch.region_area;
-        int* d1_base = scratch.d1.data();
-        int* path_len_base = scratch.path_len.data();
-        Direction* directions_base = scratch.directions.data();
-        parent3D* pr_base = scratch.pr.data();
-        uint8_t* pop_heap2_base = scratch.pop_heap2.data();
-
-        // setup src_heap, dest_heap and initialize d1 for all the
-        // grids on the two subtrees
-        setupHeap3D(netID, edgeID, scratch);
-
-        // while loop to find shortest path
-        int ind1 = scratch.src_heap.topIdx();
-
-        for (const int i : scratch.dest_heap) {
-          pop_heap2_base[i] = 1;
-        }
-
-        // Track searches that cannot reach the destination subtree.
-        bool heap_underflow = false;
-
-        while (!pop_heap2_base[ind1])  // stop until the grid position been
-                                       // popped out from both src_heap and
-                                       // dest_heap
-        {
-          // relax all the adjacent grids within the enlarged region for
-          // source subtree
-          const int curL = ind1 / reg_hv;
-          const int remd = ind1 % reg_hv;
-          const int curX = regionX1 + remd % reg_w;
-          const int curY = regionY1 + remd / reg_w;
-          const int g_idx = curL * layer_stride + curY * x_grid + curX;
-          scratch.src_heap.removeMin();
-
-          const int cur_d1 = d1_base[ind1];
-          const int cur_path_len = path_len_base[ind1];
-          const Direction cur_dir = directions_base[ind1];
-
-          // If the net has more than 1 cost, use its cost as extra cost when
-          // trying to find a new route
-          edge_cost = net->getLayerEdgeCost(curL);
-          const parent3D parent_pt{
-              .layer = static_cast<int16_t>(curL),
-              .x = static_cast<int16_t>(curX),
-              .y = static_cast<int16_t>(curY),
-          };
-
-          if (min_layer <= curL && curL <= max_layer) {
-            const int new_len = cur_path_len + 1;
-            const float penalty = (new_len > original_len && net_res_aware)
-                                      ? detour_penalty_
-                                      : 0;
-            const float tmp = cur_d1 + wire_step_cost[curL] + penalty;
-            const int tmp_int = static_cast<int>(tmp);
-
-            const bool Horizontal
-                = layer_directions_[curL] == odb::dbTechLayerDir::HORIZONTAL;
-
-            if (Horizontal) {
-              if (curX > regionX1 && cur_dir != Direction::East
-                  && h_edges_base[g_idx - 1].usage + edge_cost
-                         <= h_edges_base[g_idx - 1].cap) {
-                relaxNeighbor3D(ind1 - 1,
-                                parent_pt,
-                                tmp,
-                                tmp_int,
-                                new_len,
-                                Direction::West,
-                                BIG_INT,
-                                d1_base,
-                                path_len_base,
-                                pr_base,
-                                directions_base,
-                                scratch.src_heap);
-              }
-              if (curX < regionX2 && cur_dir != Direction::West
-                  && h_edges_base[g_idx].usage + edge_cost
-                         <= h_edges_base[g_idx].cap) {
-                relaxNeighbor3D(ind1 + 1,
-                                parent_pt,
-                                tmp,
-                                tmp_int,
-                                new_len,
-                                Direction::East,
-                                BIG_INT,
-                                d1_base,
-                                path_len_base,
-                                pr_base,
-                                directions_base,
-                                scratch.src_heap);
-              }
-            } else {
-              if (curY > regionY1 && cur_dir != Direction::South
-                  && v_edges_base[g_idx - x_grid].usage + edge_cost
-                         <= v_edges_base[g_idx - x_grid].cap) {
-                relaxNeighbor3D(ind1 - reg_w,
-                                parent_pt,
-                                tmp,
-                                tmp_int,
-                                new_len,
-                                Direction::North,
-                                BIG_INT,
-                                d1_base,
-                                path_len_base,
-                                pr_base,
-                                directions_base,
-                                scratch.src_heap);
-              }
-              if (curY < regionY2 && cur_dir != Direction::North
-                  && v_edges_base[g_idx].usage + edge_cost
-                         <= v_edges_base[g_idx].cap) {
-                relaxNeighbor3D(ind1 + reg_w,
-                                parent_pt,
-                                tmp,
-                                tmp_int,
-                                new_len,
-                                Direction::South,
-                                BIG_INT,
-                                d1_base,
-                                path_len_base,
-                                pr_base,
-                                directions_base,
-                                scratch.src_heap);
-              }
-            }
-          }
-
-          if (curL > 0 && cur_dir != Direction::Up) {
-            const float tmp = cur_d1 + down_via_cost[curL];
-            relaxNeighbor3D(ind1 - reg_hv,
-                            parent_pt,
-                            tmp,
-                            static_cast<int>(tmp),
-                            cur_path_len,
-                            Direction::Down,
-                            BIG_INT,
-                            d1_base,
-                            path_len_base,
-                            pr_base,
-                            directions_base,
-                            scratch.src_heap);
-          }
-
-          if (curL < num_layers_ - 1 && cur_dir != Direction::Down) {
-            const float tmp = cur_d1 + up_via_cost[curL];
-            relaxNeighbor3D(ind1 + reg_hv,
-                            parent_pt,
-                            tmp,
-                            static_cast<int>(tmp),
-                            cur_path_len,
-                            Direction::Up,
-                            BIG_INT,
-                            d1_base,
-                            path_len_base,
-                            pr_base,
-                            directions_base,
-                            scratch.src_heap);
-          }
-
-          if (scratch.src_heap.empty()) {
-            // Recover the original route below instead of aborting.
-            heap_underflow = true;
-            break;
-          }
-          // update ind1 for next loop
-          ind1 = scratch.src_heap.topIdx();
-        }  // while loop
-
-        for (const int i : scratch.dest_heap) {
-          pop_heap2_base[i] = 0;
-        }
-
-        if (heap_underflow) {
-          debugPrint(logger_,
-                     GRT,
-                     "maze_3d",
-                     1,
-                     "Net {}: no 3D maze path found for edge {}; "
-                     "recovering original route.",
-                     nets_[netID]->getName(),
-                     edgeID);
-          recoverEdge(netID, edgeID, scratch.pending_updates);
-          recovered_edge = true;
-          continue;
-        }
-        // get the new route for the edge and store it in gridsX[] and
-        // gridsY[] temporarily
-
-        const int16_t crossL = ind1 / reg_hv;
-        const int remd_cross = ind1 % reg_hv;
-        const int16_t crossX = regionX1 + remd_cross % reg_w;
-        const int16_t crossY = regionY1 + remd_cross / reg_w;
-
-        int cnt = 0;
-        int16_t curX = crossX;
-        int16_t curY = crossY;
-        int16_t curL = crossL;
-
-        if (d1_base[scratch.localIndex(curL, curY, curX)] == 0) {
-          recoverEdge(netID, edgeID, scratch.pending_updates);
-          continue;
-        }
-
-        std::vector<GPoint3D> tmp_grids;
-
-        while (d1_base[scratch.localIndex(curL, curY, curX)]
-               != 0)  // loop until reach subtree1
-        {
-          const parent3D& parent
-              = pr_base[scratch.localIndex(curL, curY, curX)];
-          curX = parent.x;
-          curY = parent.y;
-          curL = parent.layer;
-          tmp_grids.push_back({curX, curY, curL});
-          cnt++;
-        }
-
-        std::vector<GPoint3D> grids(tmp_grids.rbegin(), tmp_grids.rend());
-
-        // add the connection point (crossX, crossY)
-        grids.push_back({crossX, crossY, crossL});
-        cnt++;
-
-        const int cnt_n1n2 = cnt;
-
-        const int E1x = grids[0].x;
-        const int E1y = grids[0].y;
-        const int E2x = grids.back().x;
-        const int E2y = grids.back().y;
-
-        int headRoom = 0;
-        int origL = grids[0].layer;
-
-        while (headRoom < grids.size() && grids[headRoom].x == E1x
-               && grids[headRoom].y == E1y) {
-          headRoom++;
-        }
-        if (headRoom > 0) {
-          headRoom--;
-        }
-
-        int lastL = grids[headRoom].layer;
-
-        // change the tree structure according to the new routing for the tree
-        // edge find E1 and E2, and the endpoints of the edges they are on
-
-        const int edge_n1n2 = edgeID;
-        // (1) consider subtree1
-        if (n1 < num_terminals && (E1x != n1x || E1y != n1y)) {
-          // split neighbor edge and return id new node
-          n1 = splitEdge(treeedges, treenodes, n2, n1, edgeID);
-          // calculate TreeNode variables for new node
-          setTreeNodesVariables(netID, scratch.coord_dedup_map);
-        }
-        if (n1 >= num_terminals && (E1x != n1x || E1y != n1y))
-        // n1 is not a pin and E1!=n1, then make change to subtree1,
-        // otherwise, no change to subtree1
-        {
-          n1Shift = true;
-          const int corE1
-              = scratch.corr_edge[scratch.localIndex(origL, E1y, E1x)];
-
-          const int endpt1 = treeedges[corE1].n1;
-          const int endpt2 = treeedges[corE1].n2;
-
-          // find A1, A2 and edge_n1A1, edge_n1A2
-          int edge_n1A1, edge_n1A2;
-          int A1, A2;
-          if (treenodes[n1].nbr[0] == n2) {
-            A1 = treenodes[n1].nbr[1];
-            A2 = treenodes[n1].nbr[2];
-            edge_n1A1 = treenodes[n1].edge[1];
-            edge_n1A2 = treenodes[n1].edge[2];
-          } else if (treenodes[n1].nbr[1] == n2) {
-            A1 = treenodes[n1].nbr[0];
-            A2 = treenodes[n1].nbr[2];
-            edge_n1A1 = treenodes[n1].edge[0];
-            edge_n1A2 = treenodes[n1].edge[2];
-          } else {
-            A1 = treenodes[n1].nbr[0];
-            A2 = treenodes[n1].nbr[1];
-            edge_n1A1 = treenodes[n1].edge[0];
-            edge_n1A2 = treenodes[n1].edge[1];
-          }
-
-          if (endpt1 == n1 || endpt2 == n1)  // E1 is on (n1, A1) or (n1, A2)
-          {
-            // if E1 is on (n1, A2), switch A1 and A2 so that E1 is always on
-            // (n1, A1)
-            if (endpt1 == A2 || endpt2 == A2) {
-              std::swap(A1, A2);
-              std::swap(edge_n1A1, edge_n1A2);
-            }
-
-            // update route for edge (n1, A1), (n1, A2)
-            updateRouteType13D(netID,
-                               treenodes,
-                               n1,
-                               A1,
-                               A2,
-                               E1x,
-                               E1y,
-                               treeedges,
-                               edge_n1A1,
-                               edge_n1A2);
-
-            // Both edges had their grids overwritten; schedule for retry.
-            next_retry.push_back(edge_n1A1);
-            next_retry.push_back(edge_n1A2);
-
-            // update position for n1
-
-            // treenodes[n1].l = E1l;
-            treenodes[n1].assigned = true;
-          }  // if E1 is on (n1, A1) or (n1, A2)
-          else  // E1 is not on (n1, A1) or (n1, A2), but on (C1, C2)
-          {
-            const int C1 = endpt1;
-            const int C2 = endpt2;
-            const int edge_C1C2
-                = scratch.corr_edge[scratch.localIndex(origL, E1y, E1x)];
-
-            // update route for edge (n1, C1), (n1, C2) and (A1, A2)
-            updateRouteType23D(netID,
-                               treenodes,
-                               n1,
-                               A1,
-                               A2,
-                               C1,
-                               C2,
-                               E1x,
-                               E1y,
-                               treeedges,
-                               edge_n1A1,
-                               edge_n1A2,
-                               edge_C1C2);
-            // All three edges had their grids overwritten; schedule for retry.
-            next_retry.push_back(edge_n1A1);
-            next_retry.push_back(edge_n1A2);
-            next_retry.push_back(edge_C1C2);
-            // update position for n1
-            treenodes[n1].x = E1x;
-            treenodes[n1].y = E1y;
-            treenodes[n1].assigned = true;
-            // update 3 edges (n1, A1)->(C1, n1), (n1, A2)->(n1, C2), (C1,
-            // C2)->(A1, A2)
-            const int edge_n1C1 = edge_n1A1;
-            treeedges[edge_n1C1].n1 = C1;
-            treeedges[edge_n1C1].n2 = n1;
-            const int edge_n1C2 = edge_n1A2;
-            treeedges[edge_n1C2].n1 = n1;
-            treeedges[edge_n1C2].n2 = C2;
-            const int edge_A1A2 = edge_C1C2;
-            treeedges[edge_A1A2].n1 = A1;
-            treeedges[edge_A1A2].n2 = A2;
-            // update nbr and edge for 5 nodes n1, A1, A2, C1, C2
-            // n1's nbr (n2, A1, A2)->(n2, C1, C2)
-            treenodes[n1].nbr[0] = n2;
-            treenodes[n1].edge[0] = edge_n1n2;
-            treenodes[n1].nbr[1] = C1;
-            treenodes[n1].edge[1] = edge_n1C1;
-            treenodes[n1].nbr[2] = C2;
-            treenodes[n1].edge[2] = edge_n1C2;
-            // A1's nbr n1->A2
-            for (int i = 0; i < 3; i++) {
-              if (treenodes[A1].nbr[i] == n1) {
-                treenodes[A1].nbr[i] = A2;
-                treenodes[A1].edge[i] = edge_A1A2;
-                break;
-              }
-            }
-            // A2's nbr n1->A1
-            for (int i = 0; i < 3; i++) {
-              if (treenodes[A2].nbr[i] == n1) {
-                treenodes[A2].nbr[i] = A1;
-                treenodes[A2].edge[i] = edge_A1A2;
-                break;
-              }
-            }
-            // C1's nbr C2->n1
-            for (int i = 0; i < 3; i++) {
-              if (treenodes[C1].nbr[i] == C2) {
-                treenodes[C1].nbr[i] = n1;
-                treenodes[C1].edge[i] = edge_n1C1;
-                break;
-              }
-            }
-            // C2's nbr C1->n1
-            for (int i = 0; i < 3; i++) {
-              if (treenodes[C2].nbr[i] == C1) {
-                treenodes[C2].nbr[i] = n1;
-                treenodes[C2].edge[i] = edge_n1C2;
-                break;
-              }
-            }
-          }  // else E1 is not on (n1, A1) or (n1, A2), but on (C1, C2)
-        }  // n1 is not a pin and E1!=n1
-        else {
-          newUpdateNodeLayers(treenodes, edge_n1n2, n1a, lastL);
-        }
-
-        origL = grids[cnt_n1n2 - 1].layer;
-        int tailRoom = cnt_n1n2 - 1;
-
-        while (tailRoom > 0 && grids[tailRoom].x == E2x
-               && grids[tailRoom].y == E2y) {
-          tailRoom--;
-        }
-        if (tailRoom < cnt_n1n2 - 1) {
-          tailRoom++;
-        }
-
-        lastL = grids[tailRoom].layer;
-
-        // (2) consider subtree2
-        if (n2 < num_terminals && (E2x != n2x || E2y != n2y)) {
-          // split neighbor edge and return id new node
-          n2 = splitEdge(treeedges, treenodes, n1, n2, edgeID);
-          // calculate TreeNode variables for new node
-          setTreeNodesVariables(netID, scratch.coord_dedup_map);
-        }
-        if (n2 >= num_terminals && (E2x != n2x || E2y != n2y))
-        // n2 is not a pin and E2!=n2, then make change to subtree2,
-        // otherwise, no change to subtree2
-        {
-          // find the endpoints of the edge E1 is on
-
-          n2Shift = true;
-          const int corE2
-              = scratch.corr_edge[scratch.localIndex(origL, E2y, E2x)];
-          const int endpt1 = treeedges[corE2].n1;
-          const int endpt2 = treeedges[corE2].n2;
-
-          // find B1, B2
-          int edge_n2B1, edge_n2B2;
-          int B1, B2;
-          if (treenodes[n2].nbr[0] == n1) {
-            B1 = treenodes[n2].nbr[1];
-            B2 = treenodes[n2].nbr[2];
-            edge_n2B1 = treenodes[n2].edge[1];
-            edge_n2B2 = treenodes[n2].edge[2];
-          } else if (treenodes[n2].nbr[1] == n1) {
-            B1 = treenodes[n2].nbr[0];
-            B2 = treenodes[n2].nbr[2];
-            edge_n2B1 = treenodes[n2].edge[0];
-            edge_n2B2 = treenodes[n2].edge[2];
-          } else {
-            B1 = treenodes[n2].nbr[0];
-            B2 = treenodes[n2].nbr[1];
-            edge_n2B1 = treenodes[n2].edge[0];
-            edge_n2B2 = treenodes[n2].edge[1];
-          }
-
-          if (endpt1 == n2 || endpt2 == n2)  // E2 is on (n2, B1) or (n2, B2)
-          {
-            // if E2 is on (n2, B2), switch B1 and B2 so that E2 is always on
-            // (n2, B1)
-            if (endpt1 == B2 || endpt2 == B2) {
-              std::swap(B1, B2);
-              std::swap(edge_n2B1, edge_n2B2);
-            }
-
-            // update route for edge (n2, B1), (n2, B2)
-            updateRouteType13D(netID,
-                               treenodes,
-                               n2,
-                               B1,
-                               B2,
-                               E2x,
-                               E2y,
-                               treeedges,
-                               edge_n2B1,
-                               edge_n2B2);
-
-            // Both edges had their grids overwritten; schedule for retry.
-            next_retry.push_back(edge_n2B1);
-            next_retry.push_back(edge_n2B2);
-
-            // update position for n2
-            treenodes[n2].assigned = true;
-          }  // if E2 is on (n2, B1) or (n2, B2)
-          else  // E2 is not on (n2, B1) or (n2, B2), but on (d1_3D, d2_3D)
-          {
-            const int D1 = endpt1;
-            const int D2 = endpt2;
-            const int edge_D1D2
-                = scratch.corr_edge[scratch.localIndex(origL, E2y, E2x)];
-
-            // update route for edge (n2, d1_3D), (n2, d2_3D) and (B1, B2)
-            updateRouteType23D(netID,
-                               treenodes,
-                               n2,
-                               B1,
-                               B2,
-                               D1,
-                               D2,
-                               E2x,
-                               E2y,
-                               treeedges,
-                               edge_n2B1,
-                               edge_n2B2,
-                               edge_D1D2);
-            // All three edges had their grids overwritten; schedule for retry.
-            next_retry.push_back(edge_n2B1);
-            next_retry.push_back(edge_n2B2);
-            next_retry.push_back(edge_D1D2);
-            // update position for n2
-            treenodes[n2].x = E2x;
-            treenodes[n2].y = E2y;
-            treenodes[n2].assigned = true;
-            // update 3 edges (n2, B1)->(d1_3D, n2), (n2, B2)->(n2, d2_3D),
-            // (d1_3D, d2_3D)->(B1, B2)
-            const int edge_n2D1 = edge_n2B1;
-            treeedges[edge_n2D1].n1 = D1;
-            treeedges[edge_n2D1].n2 = n2;
-            const int edge_n2D2 = edge_n2B2;
-            treeedges[edge_n2D2].n1 = n2;
-            treeedges[edge_n2D2].n2 = D2;
-            const int edge_B1B2 = edge_D1D2;
-            treeedges[edge_B1B2].n1 = B1;
-            treeedges[edge_B1B2].n2 = B2;
-            // update nbr and edge for 5 nodes n2, B1, B2, d1_3D, d2_3D
-            // n1's nbr (n1, B1, B2)->(n1, d1_3D, d2_3D)
-            treenodes[n2].nbr[0] = n1;
-            treenodes[n2].edge[0] = edge_n1n2;
-            treenodes[n2].nbr[1] = D1;
-            treenodes[n2].edge[1] = edge_n2D1;
-            treenodes[n2].nbr[2] = D2;
-            treenodes[n2].edge[2] = edge_n2D2;
-            // B1's nbr n2->B2
-            for (int i = 0; i < 3; i++) {
-              if (treenodes[B1].nbr[i] == n2) {
-                treenodes[B1].nbr[i] = B2;
-                treenodes[B1].edge[i] = edge_B1B2;
-                break;
-              }
-            }
-            // B2's nbr n2->B1
-            for (int i = 0; i < 3; i++) {
-              if (treenodes[B2].nbr[i] == n2) {
-                treenodes[B2].nbr[i] = B1;
-                treenodes[B2].edge[i] = edge_B1B2;
-                break;
-              }
-            }
-            // D1's nbr D2->n2
-            for (int i = 0; i < 3; i++) {
-              if (treenodes[D1].nbr[i] == D2) {
-                treenodes[D1].nbr[i] = n2;
-                treenodes[D1].edge[i] = edge_n2D1;
-                break;
-              }
-            }
-            // D2's nbr D1->n2
-            for (int i = 0; i < 3; i++) {
-              if (treenodes[D2].nbr[i] == D1) {
-                treenodes[D2].nbr[i] = n2;
-                treenodes[D2].edge[i] = edge_n2D2;
-                break;
-              }
-            }
-          }  // else E2 is not on (n2, B1) or (n2, B2), but on (d1_3D,
-             // d2_3D)
-        } else  // n2 is not a pin and E2!=n2
-        {
-          newUpdateNodeLayers(treenodes, edge_n1n2, n2a, lastL);
-        }
-
-        const int newcnt_n1n2 = tailRoom - headRoom + 1;
-
-        // update route for edge (n1, n2) and edge usage
-        if (treeedges[edge_n1n2].route.type == RouteType::MazeRoute) {
-          treeedges[edge_n1n2].route.grids.clear();
-        }
-
-        // avoid resizing vector with negative value.
-        // this may happen when all elements of gridsX and gridsY are the
-        // same.
-        if (newcnt_n1n2 > 0) {
-          treeedges[edge_n1n2].route.grids.resize(newcnt_n1n2);
-        }
-        treeedges[edge_n1n2].route.type = RouteType::MazeRoute;
-        treeedges[edge_n1n2].route.routelen = newcnt_n1n2 - 1;
-        treeedges[edge_n1n2].len = abs(E1x - E2x) + abs(E1y - E2y);
-
-        int j = headRoom;
-        for (int i = 0; i < newcnt_n1n2; i++) {
-          treeedges[edge_n1n2].route.grids[i] = grids[j];
-          j++;
-        }
-
-        // update edge usage
-        for (int i = headRoom; i < tailRoom; i++) {
-          if (grids[i].layer == grids[i + 1].layer) {
-            if (grids[i].x == grids[i + 1].x)  // a vertical edge
-            {
-              const int min_y = std::min(grids[i].y, grids[i + 1].y);
-              applyUsageUpdate(grids[i].x,
-                               min_y,
-                               grids[i].layer,
-                               EdgeDirection::Vertical,
-                               net,
-                               1,
-                               scratch.pending_updates);
-            } else  // a horizontal edge
-            {
-              const int min_x = std::min(grids[i].x, grids[i + 1].x);
-              applyUsageUpdate(min_x,
-                               grids[i].y,
-                               grids[i].layer,
-                               EdgeDirection::Horizontal,
-                               net,
-                               1,
-                               scratch.pending_updates);
-            }
-          }
-        }
-
-        if (!n1Shift && !n2Shift) {
-          continue;
-        }
-        setTreeNodesVariables(netID, scratch.coord_dedup_map);
-      }  // edges loop
-
-      // Deduplicate the retry set.
-      std::ranges::sort(next_retry);
-      next_retry.erase(std::ranges::unique(next_retry).begin(),
-                       next_retry.end());
-
-      // Stop if nothing shifted, or the iteration cap is reached.
-      if (next_retry.empty() || reroute_iter >= max_reroute_iter) {
-        break;
-      }
-      edges_to_process = std::move(next_retry);
-      reroute_iter++;
-    }  // while edges_to_process
-    if (recovered_edge) {
+    if (mazeRouteNet3D(netID,
+                       expand,
+                       ripupTHlb,
+                       ripupTHub,
+                       max_reroute_iter,
+                       via_costs,
+                       scratch)) {
       recovered_nets++;
     }
   }  // nets loop
@@ -1531,6 +800,725 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
                   "maze router found no legal path.",
                   recovered_nets);
   }
+}
+
+bool FastRouteCore::mazeRouteNet3D(const int netID,
+                                   const int expand,
+                                   const int ripupTHlb,
+                                   const int ripupTHub,
+                                   const int max_reroute_iter,
+                                   const Maze3DViaCosts& via_costs,
+                                   Maze3DScratch& scratch)
+{
+  const Edge3D* h_edges_base = h_edges_3D_.data();
+  const Edge3D* v_edges_base = v_edges_3D_.data();
+  const int x_grid = x_grid_;
+  const int layer_stride = grid_hv_;
+  std::vector<float>& wire_step_cost = scratch.wire_step_cost;
+
+  FrNet* net = nets_[netID];
+  int8_t edge_cost = 0;
+
+  // Enable resistance aware routing only if the net needs it
+  const bool net_res_aware = enable_resistance_aware_ && net->isResAware();
+
+  const std::vector<float>& down_via_cost
+      = net_res_aware ? via_costs.down_res_aware : via_costs.down_default;
+  const std::vector<float>& up_via_cost
+      = net_res_aware ? via_costs.up_res_aware : via_costs.up_default;
+  for (int l = 0; l < num_layers_; l++) {
+    int wcost = 0;
+    if (net_res_aware && via_costs.default_wire_res > 0.0) {
+      const double cost = std::ceil(getWireResistance(l, tile_size_, net)
+                                    / via_costs.default_wire_res);
+      wcost = static_cast<int>(std::min<double>(cost, BIG_INT));
+    }
+    wire_step_cost[l] = 1.0f + wcost;
+  }
+
+  int enlarge = expand;
+  const int num_terminals = sttrees_[netID].num_terminals;
+  auto& treeedges = sttrees_[netID].edges;
+  auto& treenodes = sttrees_[netID].nodes;
+  const int origEng = enlarge;
+  const int min_layer = net->getMinLayer();
+  const int max_layer = net->getMaxLayer();
+
+  // First pass processes all edges; subsequent passes retry only the edges
+  // whose content was overwritten by a node shift (updateRouteType1/2).
+  std::vector<int> edges_to_process(sttrees_[netID].num_edges());
+  std::iota(edges_to_process.begin(), edges_to_process.end(), 0);
+  int reroute_iter = 0;
+  bool recovered_edge = false;
+
+  if (net->getDbNet() == debug_->net) {
+    logger_->report("Edges: {}", edges_to_process.size());
+  }
+
+  while (!edges_to_process.empty()) {
+    std::vector<int> next_retry;
+
+    for (int edgeID : edges_to_process) {
+      TreeEdge* treeedge = &treeedges[edgeID];
+
+      if (treeedge->len >= ripupTHub || treeedge->len <= ripupTHlb) {
+        continue;
+      }
+
+      int n1 = treeedge->n1;
+      int n2 = treeedge->n2;
+      const int n1x = treenodes[n1].x;
+      const int n1y = treenodes[n1].y;
+      const int n2x = treenodes[n2].x;
+      const int n2y = treenodes[n2].y;
+
+      const auto [ymin, ymax] = std::minmax(n1y, n2y);
+      const auto [xmin, xmax] = std::minmax(n1x, n2x);
+
+      int original_len = treeedge->len;
+
+      // Debug mode edges 3D
+      if (debug_->isOn() && debug_->edges3D && net->getDbNet() == debug_->net) {
+        logger_->report(
+            "Edge {} 3D during maze route 3D ({},{}) -> ({},{}) - M{}",
+            edgeID,
+            n1x * tile_size_,
+            n1y * tile_size_,
+            n2x * tile_size_,
+            n2y * tile_size_,
+            treeedge->route.grids.back().layer);
+        StTreeVisualization(sttrees_[netID], net, true);
+      }
+
+      // ripup the routing for the edge
+      if (!newRipup3DType3(netID, edgeID, scratch.pending_updates)) {
+        continue;
+      }
+
+      enlarge = std::min(origEng, treeedge->route.routelen);
+
+      const int regionX1 = std::max(0, xmin - enlarge);
+      const int regionX2 = std::min(x_grid - 1, xmax + enlarge);
+      const int regionY1 = std::max(0, ymin - enlarge);
+      const int regionY2 = std::min(y_grid_ - 1, ymax + enlarge);
+
+      bool n1Shift = false;
+      bool n2Shift = false;
+      int n1a = treeedge->n1a;
+      int n2a = treeedge->n2a;
+
+      // Reinitialize local-region scratch buffers for this edge.
+      scratch.resetRegion(regionX1, regionX2, regionY1, regionY2);
+      const int reg_w = scratch.region_width;
+      const int reg_hv = scratch.region_area;
+      int* d1_base = scratch.d1.data();
+      int* path_len_base = scratch.path_len.data();
+      Direction* directions_base = scratch.directions.data();
+      parent3D* pr_base = scratch.pr.data();
+      uint8_t* pop_heap2_base = scratch.pop_heap2.data();
+
+      // setup src_heap, dest_heap and initialize d1 for all the
+      // grids on the two subtrees
+      setupHeap3D(netID, edgeID, scratch);
+
+      // while loop to find shortest path
+      int ind1 = scratch.src_heap.topIdx();
+
+      for (const int i : scratch.dest_heap) {
+        pop_heap2_base[i] = 1;
+      }
+
+      // Track searches that cannot reach the destination subtree.
+      bool heap_underflow = false;
+
+      while (!pop_heap2_base[ind1])  // stop until the grid position been
+                                     // popped out from both src_heap and
+                                     // dest_heap
+      {
+        // relax all the adjacent grids within the enlarged region for
+        // source subtree
+        const int curL = ind1 / reg_hv;
+        const int remd = ind1 % reg_hv;
+        const int curX = regionX1 + remd % reg_w;
+        const int curY = regionY1 + remd / reg_w;
+        const int g_idx = curL * layer_stride + curY * x_grid + curX;
+        scratch.src_heap.removeMin();
+
+        const int cur_d1 = d1_base[ind1];
+        const int cur_path_len = path_len_base[ind1];
+        const Direction cur_dir = directions_base[ind1];
+
+        // If the net has more than 1 cost, use its cost as extra cost when
+        // trying to find a new route
+        edge_cost = net->getLayerEdgeCost(curL);
+        const parent3D parent_pt{
+            .layer = static_cast<int16_t>(curL),
+            .x = static_cast<int16_t>(curX),
+            .y = static_cast<int16_t>(curY),
+        };
+
+        if (min_layer <= curL && curL <= max_layer) {
+          const int new_len = cur_path_len + 1;
+          const float penalty
+              = (new_len > original_len && net_res_aware) ? detour_penalty_ : 0;
+          const float tmp = cur_d1 + wire_step_cost[curL] + penalty;
+          const int tmp_int = static_cast<int>(tmp);
+
+          const bool horizontal
+              = layer_directions_[curL] == odb::dbTechLayerDir::HORIZONTAL;
+          const int coord = horizontal ? curX : curY;
+          const int min_coord = horizontal ? regionX1 : regionY1;
+          const int max_coord = horizontal ? regionX2 : regionY2;
+          const int idx_step = horizontal ? 1 : reg_w;
+          const int edge_step = horizontal ? 1 : x_grid;
+          const Edge3D* const edges_base
+              = horizontal ? h_edges_base : v_edges_base;
+          const Direction neg_dir
+              = horizontal ? Direction::West : Direction::North;
+          const Direction pos_dir
+              = horizontal ? Direction::East : Direction::South;
+
+          if (coord > min_coord && cur_dir != pos_dir
+              && edges_base[g_idx - edge_step].usage + edge_cost
+                     <= edges_base[g_idx - edge_step].cap) {
+            relaxNeighbor3D(ind1 - idx_step,
+                            parent_pt,
+                            tmp,
+                            tmp_int,
+                            new_len,
+                            neg_dir,
+                            BIG_INT,
+                            d1_base,
+                            path_len_base,
+                            pr_base,
+                            directions_base,
+                            scratch.src_heap);
+          }
+          if (coord < max_coord && cur_dir != neg_dir
+              && edges_base[g_idx].usage + edge_cost <= edges_base[g_idx].cap) {
+            relaxNeighbor3D(ind1 + idx_step,
+                            parent_pt,
+                            tmp,
+                            tmp_int,
+                            new_len,
+                            pos_dir,
+                            BIG_INT,
+                            d1_base,
+                            path_len_base,
+                            pr_base,
+                            directions_base,
+                            scratch.src_heap);
+          }
+        }
+
+        if (curL > 0 && cur_dir != Direction::Up) {
+          const float tmp = cur_d1 + down_via_cost[curL];
+          relaxNeighbor3D(ind1 - reg_hv,
+                          parent_pt,
+                          tmp,
+                          static_cast<int>(tmp),
+                          cur_path_len,
+                          Direction::Down,
+                          BIG_INT,
+                          d1_base,
+                          path_len_base,
+                          pr_base,
+                          directions_base,
+                          scratch.src_heap);
+        }
+
+        if (curL < num_layers_ - 1 && cur_dir != Direction::Down) {
+          const float tmp = cur_d1 + up_via_cost[curL];
+          relaxNeighbor3D(ind1 + reg_hv,
+                          parent_pt,
+                          tmp,
+                          static_cast<int>(tmp),
+                          cur_path_len,
+                          Direction::Up,
+                          BIG_INT,
+                          d1_base,
+                          path_len_base,
+                          pr_base,
+                          directions_base,
+                          scratch.src_heap);
+        }
+
+        if (scratch.src_heap.empty()) {
+          // Recover the original route below instead of aborting.
+          heap_underflow = true;
+          break;
+        }
+        // update ind1 for next loop
+        ind1 = scratch.src_heap.topIdx();
+      }  // while loop
+
+      for (const int i : scratch.dest_heap) {
+        pop_heap2_base[i] = 0;
+      }
+
+      if (heap_underflow) {
+        debugPrint(logger_,
+                   GRT,
+                   "maze_3d",
+                   1,
+                   "Net {}: no 3D maze path found for edge {}; "
+                   "recovering original route.",
+                   nets_[netID]->getName(),
+                   edgeID);
+        recoverEdge(netID, edgeID, scratch.pending_updates);
+        recovered_edge = true;
+        continue;
+      }
+      // get the new route for the edge and store it in gridsX[] and
+      // gridsY[] temporarily
+
+      const int16_t crossL = ind1 / reg_hv;
+      const int remd_cross = ind1 % reg_hv;
+      const int16_t crossX = regionX1 + remd_cross % reg_w;
+      const int16_t crossY = regionY1 + remd_cross / reg_w;
+
+      int cnt = 0;
+      int16_t curX = crossX;
+      int16_t curY = crossY;
+      int16_t curL = crossL;
+
+      if (d1_base[scratch.localIndex(curL, curY, curX)] == 0) {
+        recoverEdge(netID, edgeID, scratch.pending_updates);
+        continue;
+      }
+
+      std::vector<GPoint3D> tmp_grids;
+
+      while (d1_base[scratch.localIndex(curL, curY, curX)]
+             != 0)  // loop until reach subtree1
+      {
+        const parent3D& parent = pr_base[scratch.localIndex(curL, curY, curX)];
+        curX = parent.x;
+        curY = parent.y;
+        curL = parent.layer;
+        tmp_grids.push_back(GPoint3D{.x = curX, .y = curY, .layer = curL});
+        cnt++;
+      }
+
+      std::vector<GPoint3D> grids(tmp_grids.rbegin(), tmp_grids.rend());
+
+      // add the connection point (crossX, crossY)
+      grids.push_back(GPoint3D{.x = crossX, .y = crossY, .layer = crossL});
+      cnt++;
+
+      const int cnt_n1n2 = cnt;
+
+      const int E1x = grids[0].x;
+      const int E1y = grids[0].y;
+      const int E2x = grids.back().x;
+      const int E2y = grids.back().y;
+
+      int headRoom = 0;
+      int origL = grids[0].layer;
+
+      while (headRoom < grids.size() && grids[headRoom].x == E1x
+             && grids[headRoom].y == E1y) {
+        headRoom++;
+      }
+      if (headRoom > 0) {
+        headRoom--;
+      }
+
+      int lastL = grids[headRoom].layer;
+
+      // change the tree structure according to the new routing for the tree
+      // edge find E1 and E2, and the endpoints of the edges they are on
+
+      const int edge_n1n2 = edgeID;
+      // (1) consider subtree1
+      if (n1 < num_terminals && (E1x != n1x || E1y != n1y)) {
+        // split neighbor edge and return id new node
+        n1 = splitEdge(treeedges, treenodes, n2, n1, edgeID);
+        // calculate TreeNode variables for new node
+        setTreeNodesVariables(netID, scratch.coord_dedup_map);
+      }
+      if (n1 >= num_terminals && (E1x != n1x || E1y != n1y))
+      // n1 is not a pin and E1!=n1, then make change to subtree1,
+      // otherwise, no change to subtree1
+      {
+        n1Shift = true;
+        const int corE1
+            = scratch.corr_edge[scratch.localIndex(origL, E1y, E1x)];
+
+        const int endpt1 = treeedges[corE1].n1;
+        const int endpt2 = treeedges[corE1].n2;
+
+        // find A1, A2 and edge_n1A1, edge_n1A2
+        int edge_n1A1, edge_n1A2;
+        int A1, A2;
+        if (treenodes[n1].nbr[0] == n2) {
+          A1 = treenodes[n1].nbr[1];
+          A2 = treenodes[n1].nbr[2];
+          edge_n1A1 = treenodes[n1].edge[1];
+          edge_n1A2 = treenodes[n1].edge[2];
+        } else if (treenodes[n1].nbr[1] == n2) {
+          A1 = treenodes[n1].nbr[0];
+          A2 = treenodes[n1].nbr[2];
+          edge_n1A1 = treenodes[n1].edge[0];
+          edge_n1A2 = treenodes[n1].edge[2];
+        } else {
+          A1 = treenodes[n1].nbr[0];
+          A2 = treenodes[n1].nbr[1];
+          edge_n1A1 = treenodes[n1].edge[0];
+          edge_n1A2 = treenodes[n1].edge[1];
+        }
+
+        if (endpt1 == n1 || endpt2 == n1)  // E1 is on (n1, A1) or (n1, A2)
+        {
+          // if E1 is on (n1, A2), switch A1 and A2 so that E1 is always on
+          // (n1, A1)
+          if (endpt1 == A2 || endpt2 == A2) {
+            std::swap(A1, A2);
+            std::swap(edge_n1A1, edge_n1A2);
+          }
+
+          // update route for edge (n1, A1), (n1, A2)
+          updateRouteType13D(netID,
+                             treenodes,
+                             n1,
+                             A1,
+                             A2,
+                             E1x,
+                             E1y,
+                             treeedges,
+                             edge_n1A1,
+                             edge_n1A2);
+
+          // Both edges had their grids overwritten; schedule for retry.
+          next_retry.push_back(edge_n1A1);
+          next_retry.push_back(edge_n1A2);
+
+          // update position for n1
+
+          // treenodes[n1].l = E1l;
+          treenodes[n1].assigned = true;
+        }  // if E1 is on (n1, A1) or (n1, A2)
+        else  // E1 is not on (n1, A1) or (n1, A2), but on (C1, C2)
+        {
+          const int C1 = endpt1;
+          const int C2 = endpt2;
+          const int edge_C1C2
+              = scratch.corr_edge[scratch.localIndex(origL, E1y, E1x)];
+
+          // update route for edge (n1, C1), (n1, C2) and (A1, A2)
+          updateRouteType23D(netID,
+                             treenodes,
+                             n1,
+                             A1,
+                             A2,
+                             C1,
+                             C2,
+                             E1x,
+                             E1y,
+                             treeedges,
+                             edge_n1A1,
+                             edge_n1A2,
+                             edge_C1C2);
+          // All three edges had their grids overwritten; schedule for retry.
+          next_retry.push_back(edge_n1A1);
+          next_retry.push_back(edge_n1A2);
+          next_retry.push_back(edge_C1C2);
+          // update position for n1
+          treenodes[n1].x = E1x;
+          treenodes[n1].y = E1y;
+          treenodes[n1].assigned = true;
+          // update 3 edges (n1, A1)->(C1, n1), (n1, A2)->(n1, C2), (C1,
+          // C2)->(A1, A2)
+          const int edge_n1C1 = edge_n1A1;
+          treeedges[edge_n1C1].n1 = C1;
+          treeedges[edge_n1C1].n2 = n1;
+          const int edge_n1C2 = edge_n1A2;
+          treeedges[edge_n1C2].n1 = n1;
+          treeedges[edge_n1C2].n2 = C2;
+          const int edge_A1A2 = edge_C1C2;
+          treeedges[edge_A1A2].n1 = A1;
+          treeedges[edge_A1A2].n2 = A2;
+          // update nbr and edge for 5 nodes n1, A1, A2, C1, C2
+          // n1's nbr (n2, A1, A2)->(n2, C1, C2)
+          treenodes[n1].nbr[0] = n2;
+          treenodes[n1].edge[0] = edge_n1n2;
+          treenodes[n1].nbr[1] = C1;
+          treenodes[n1].edge[1] = edge_n1C1;
+          treenodes[n1].nbr[2] = C2;
+          treenodes[n1].edge[2] = edge_n1C2;
+          // A1's nbr n1->A2
+          for (int i = 0; i < 3; i++) {
+            if (treenodes[A1].nbr[i] == n1) {
+              treenodes[A1].nbr[i] = A2;
+              treenodes[A1].edge[i] = edge_A1A2;
+              break;
+            }
+          }
+          // A2's nbr n1->A1
+          for (int i = 0; i < 3; i++) {
+            if (treenodes[A2].nbr[i] == n1) {
+              treenodes[A2].nbr[i] = A1;
+              treenodes[A2].edge[i] = edge_A1A2;
+              break;
+            }
+          }
+          // C1's nbr C2->n1
+          for (int i = 0; i < 3; i++) {
+            if (treenodes[C1].nbr[i] == C2) {
+              treenodes[C1].nbr[i] = n1;
+              treenodes[C1].edge[i] = edge_n1C1;
+              break;
+            }
+          }
+          // C2's nbr C1->n1
+          for (int i = 0; i < 3; i++) {
+            if (treenodes[C2].nbr[i] == C1) {
+              treenodes[C2].nbr[i] = n1;
+              treenodes[C2].edge[i] = edge_n1C2;
+              break;
+            }
+          }
+        }  // else E1 is not on (n1, A1) or (n1, A2), but on (C1, C2)
+      }  // n1 is not a pin and E1!=n1
+      else {
+        newUpdateNodeLayers(treenodes, edge_n1n2, n1a, lastL);
+      }
+
+      origL = grids[cnt_n1n2 - 1].layer;
+      int tailRoom = cnt_n1n2 - 1;
+
+      while (tailRoom > 0 && grids[tailRoom].x == E2x
+             && grids[tailRoom].y == E2y) {
+        tailRoom--;
+      }
+      if (tailRoom < cnt_n1n2 - 1) {
+        tailRoom++;
+      }
+
+      lastL = grids[tailRoom].layer;
+
+      // (2) consider subtree2
+      if (n2 < num_terminals && (E2x != n2x || E2y != n2y)) {
+        // split neighbor edge and return id new node
+        n2 = splitEdge(treeedges, treenodes, n1, n2, edgeID);
+        // calculate TreeNode variables for new node
+        setTreeNodesVariables(netID, scratch.coord_dedup_map);
+      }
+      if (n2 >= num_terminals && (E2x != n2x || E2y != n2y))
+      // n2 is not a pin and E2!=n2, then make change to subtree2,
+      // otherwise, no change to subtree2
+      {
+        // find the endpoints of the edge E1 is on
+
+        n2Shift = true;
+        const int corE2
+            = scratch.corr_edge[scratch.localIndex(origL, E2y, E2x)];
+        const int endpt1 = treeedges[corE2].n1;
+        const int endpt2 = treeedges[corE2].n2;
+
+        // find B1, B2
+        int edge_n2B1, edge_n2B2;
+        int B1, B2;
+        if (treenodes[n2].nbr[0] == n1) {
+          B1 = treenodes[n2].nbr[1];
+          B2 = treenodes[n2].nbr[2];
+          edge_n2B1 = treenodes[n2].edge[1];
+          edge_n2B2 = treenodes[n2].edge[2];
+        } else if (treenodes[n2].nbr[1] == n1) {
+          B1 = treenodes[n2].nbr[0];
+          B2 = treenodes[n2].nbr[2];
+          edge_n2B1 = treenodes[n2].edge[0];
+          edge_n2B2 = treenodes[n2].edge[2];
+        } else {
+          B1 = treenodes[n2].nbr[0];
+          B2 = treenodes[n2].nbr[1];
+          edge_n2B1 = treenodes[n2].edge[0];
+          edge_n2B2 = treenodes[n2].edge[1];
+        }
+
+        if (endpt1 == n2 || endpt2 == n2)  // E2 is on (n2, B1) or (n2, B2)
+        {
+          // if E2 is on (n2, B2), switch B1 and B2 so that E2 is always on
+          // (n2, B1)
+          if (endpt1 == B2 || endpt2 == B2) {
+            std::swap(B1, B2);
+            std::swap(edge_n2B1, edge_n2B2);
+          }
+
+          // update route for edge (n2, B1), (n2, B2)
+          updateRouteType13D(netID,
+                             treenodes,
+                             n2,
+                             B1,
+                             B2,
+                             E2x,
+                             E2y,
+                             treeedges,
+                             edge_n2B1,
+                             edge_n2B2);
+
+          // Both edges had their grids overwritten; schedule for retry.
+          next_retry.push_back(edge_n2B1);
+          next_retry.push_back(edge_n2B2);
+
+          // update position for n2
+          treenodes[n2].assigned = true;
+        }  // if E2 is on (n2, B1) or (n2, B2)
+        else  // E2 is not on (n2, B1) or (n2, B2), but on (d1_3D, d2_3D)
+        {
+          const int D1 = endpt1;
+          const int D2 = endpt2;
+          const int edge_D1D2
+              = scratch.corr_edge[scratch.localIndex(origL, E2y, E2x)];
+
+          // update route for edge (n2, d1_3D), (n2, d2_3D) and (B1, B2)
+          updateRouteType23D(netID,
+                             treenodes,
+                             n2,
+                             B1,
+                             B2,
+                             D1,
+                             D2,
+                             E2x,
+                             E2y,
+                             treeedges,
+                             edge_n2B1,
+                             edge_n2B2,
+                             edge_D1D2);
+          // All three edges had their grids overwritten; schedule for retry.
+          next_retry.push_back(edge_n2B1);
+          next_retry.push_back(edge_n2B2);
+          next_retry.push_back(edge_D1D2);
+          // update position for n2
+          treenodes[n2].x = E2x;
+          treenodes[n2].y = E2y;
+          treenodes[n2].assigned = true;
+          // update 3 edges (n2, B1)->(d1_3D, n2), (n2, B2)->(n2, d2_3D),
+          // (d1_3D, d2_3D)->(B1, B2)
+          const int edge_n2D1 = edge_n2B1;
+          treeedges[edge_n2D1].n1 = D1;
+          treeedges[edge_n2D1].n2 = n2;
+          const int edge_n2D2 = edge_n2B2;
+          treeedges[edge_n2D2].n1 = n2;
+          treeedges[edge_n2D2].n2 = D2;
+          const int edge_B1B2 = edge_D1D2;
+          treeedges[edge_B1B2].n1 = B1;
+          treeedges[edge_B1B2].n2 = B2;
+          // update nbr and edge for 5 nodes n2, B1, B2, d1_3D, d2_3D
+          // n1's nbr (n1, B1, B2)->(n1, d1_3D, d2_3D)
+          treenodes[n2].nbr[0] = n1;
+          treenodes[n2].edge[0] = edge_n1n2;
+          treenodes[n2].nbr[1] = D1;
+          treenodes[n2].edge[1] = edge_n2D1;
+          treenodes[n2].nbr[2] = D2;
+          treenodes[n2].edge[2] = edge_n2D2;
+          // B1's nbr n2->B2
+          for (int i = 0; i < 3; i++) {
+            if (treenodes[B1].nbr[i] == n2) {
+              treenodes[B1].nbr[i] = B2;
+              treenodes[B1].edge[i] = edge_B1B2;
+              break;
+            }
+          }
+          // B2's nbr n2->B1
+          for (int i = 0; i < 3; i++) {
+            if (treenodes[B2].nbr[i] == n2) {
+              treenodes[B2].nbr[i] = B1;
+              treenodes[B2].edge[i] = edge_B1B2;
+              break;
+            }
+          }
+          // D1's nbr D2->n2
+          for (int i = 0; i < 3; i++) {
+            if (treenodes[D1].nbr[i] == D2) {
+              treenodes[D1].nbr[i] = n2;
+              treenodes[D1].edge[i] = edge_n2D1;
+              break;
+            }
+          }
+          // D2's nbr D1->n2
+          for (int i = 0; i < 3; i++) {
+            if (treenodes[D2].nbr[i] == D1) {
+              treenodes[D2].nbr[i] = n2;
+              treenodes[D2].edge[i] = edge_n2D2;
+              break;
+            }
+          }
+        }  // else E2 is not on (n2, B1) or (n2, B2), but on (d1_3D,
+           // d2_3D)
+      } else  // n2 is not a pin and E2!=n2
+      {
+        newUpdateNodeLayers(treenodes, edge_n1n2, n2a, lastL);
+      }
+
+      const int newcnt_n1n2 = tailRoom - headRoom + 1;
+
+      // update route for edge (n1, n2) and edge usage
+      if (treeedges[edge_n1n2].route.type == RouteType::MazeRoute) {
+        treeedges[edge_n1n2].route.grids.clear();
+      }
+
+      // avoid resizing vector with negative value.
+      // this may happen when all elements of gridsX and gridsY are the
+      // same.
+      if (newcnt_n1n2 > 0) {
+        treeedges[edge_n1n2].route.grids.resize(newcnt_n1n2);
+      }
+      treeedges[edge_n1n2].route.type = RouteType::MazeRoute;
+      treeedges[edge_n1n2].route.routelen = newcnt_n1n2 - 1;
+      treeedges[edge_n1n2].len = abs(E1x - E2x) + abs(E1y - E2y);
+
+      int j = headRoom;
+      for (int i = 0; i < newcnt_n1n2; i++) {
+        treeedges[edge_n1n2].route.grids[i] = grids[j];
+        j++;
+      }
+
+      // update edge usage
+      for (int i = headRoom; i < tailRoom; i++) {
+        if (grids[i].layer == grids[i + 1].layer) {
+          if (grids[i].x == grids[i + 1].x)  // a vertical edge
+          {
+            const int min_y = std::min(grids[i].y, grids[i + 1].y);
+            applyUsageUpdate(grids[i].x,
+                             min_y,
+                             grids[i].layer,
+                             EdgeDirection::Vertical,
+                             net,
+                             1,
+                             scratch.pending_updates);
+          } else  // a horizontal edge
+          {
+            const int min_x = std::min(grids[i].x, grids[i + 1].x);
+            applyUsageUpdate(min_x,
+                             grids[i].y,
+                             grids[i].layer,
+                             EdgeDirection::Horizontal,
+                             net,
+                             1,
+                             scratch.pending_updates);
+          }
+        }
+      }
+
+      if (!n1Shift && !n2Shift) {
+        continue;
+      }
+      setTreeNodesVariables(netID, scratch.coord_dedup_map);
+    }  // edges loop
+
+    // Deduplicate the retry set.
+    std::ranges::sort(next_retry);
+    next_retry.erase(std::ranges::unique(next_retry).begin(), next_retry.end());
+
+    // Stop if nothing shifted, or the iteration cap is reached.
+    if (next_retry.empty() || reroute_iter >= max_reroute_iter) {
+      break;
+    }
+    edges_to_process = std::move(next_retry);
+    reroute_iter++;
+  }  // while edges_to_process
+  return recovered_edge;
 }
 
 }  // namespace grt
