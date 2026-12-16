@@ -918,13 +918,16 @@ void NegotiationLegalizer::syncAllCellsToDplGrid()
         }
       }
     }
+    const int64_t band_y_lo_dbu = row_y_dbu_[y_lo];
     for (int i = 0; i < num_cells; ++i) {
       const NegCell& neg_cell = cells_[i];
       if (neg_cell.fixed || neg_cell.db_inst == nullptr
-          || neg_cell.node == nullptr || neg_cell.y >= y_hi
-          || static_cast<int64_t>(row_y_dbu_[neg_cell.y])
-                     + neg_cell.node->getHeight().v
-                 <= row_y_dbu_[y_lo]) {
+          || neg_cell.node == nullptr || neg_cell.y >= y_hi) {
+        continue;
+      }
+      const int64_t cell_top_dbu = static_cast<int64_t>(row_y_dbu_[neg_cell.y])
+                                   + neg_cell.node->getHeight().v;
+      if (cell_top_dbu <= band_y_lo_dbu) {
         continue;
       }
       Node* node = neg_cell.node;
