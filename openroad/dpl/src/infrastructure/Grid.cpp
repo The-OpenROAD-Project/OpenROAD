@@ -74,6 +74,35 @@ using RowSitesMap = boost::icl::interval_map<int,
                                              std::less,
                                              SitesCombiner>;
 
+// Count the base grid rows spanned by a cell of height `cell_height` using a
+// hybrid site whose ROWPATTERN repeats vertically across the cell height.
+GridY rowPatternGridHeight(const odb::dbSite* site, const int cell_height)
+{
+  const auto row_pattern = site->getRowPattern();
+  const int pattern_size = static_cast<int>(row_pattern.size());
+  if (pattern_size == 0 || cell_height <= 0) {
+    return GridY{max(1, pattern_size)};
+  }
+  int pattern_height = 0;
+  for (const auto& entry : row_pattern) {
+    pattern_height += entry.site->getHeight();
+  }
+  if (pattern_height <= 0) {
+    return GridY{pattern_size};
+  }
+  const int full_cycles = cell_height / pattern_height;
+  int rem = cell_height % pattern_height;
+  int rows = full_cycles * pattern_size;
+  for (const auto& entry : row_pattern) {
+    if (rem <= 0) {
+      break;
+    }
+    rem -= entry.site->getHeight();
+    ++rows;
+  }
+  return GridY{max(1, rows)};
+}
+
 }  // namespace
 
 PixelPt::PixelPt(Pixel* pixel1, GridX grid_x, GridY grid_y)
@@ -1072,36 +1101,44 @@ GridY Grid::gridHeight(odb::dbMaster* master) const
   odb::Rect bbox;
   master->getPlacementBoundary(bbox);
   if (uniform_row_height_) {
-    DbuY row_height = uniform_row_height_.value();
+    const DbuY row_height = uniform_row_height_.value();
     return GridY{max(1, divCeil(bbox.dy(), row_height.v))};
   }
-  auto site = master->getSite();
-  if (!site || !site->hasRowPattern()) {
+  const odb::dbSite* site = master->getSite();
+  if (!site) {
     return GridY{1};
   }
+  if (!site->hasRowPattern()) {
+    const int site_height = site->getHeight();
+    return site_height > 0 ? GridY{max(1, divCeil(bbox.dy(), site_height))}
+                           : GridY{1};
+  }
 
-  return GridY{static_cast<int>(site->getRowPattern().size())};
+  return rowPatternGridHeight(site, bbox.dy());
 }
 
 GridY Grid::gridHeight(const Node* cell) const
 {
   if (uniform_row_height_) {
-    DbuY row_height = uniform_row_height_.value();
+    const DbuY row_height = uniform_row_height_.value();
     return GridY{max(1, divCeil(cell->getHeight().v, row_height.v))};
   }
   if (!cell->getDbInst()) {
     return GridY{1};
   }
-  auto site = cell->getSite();
+  const odb::dbSite* site = cell->getSite();
   if (!site) {
     const int spanned_rows = (gridEndY(cell) - gridSnapDownY(cell)).v;
     return GridY{max(1, spanned_rows)};
   }
   if (!site->hasRowPattern()) {
-    return GridY{1};
+    const int site_height = site->getHeight();
+    return site_height > 0
+               ? GridY{max(1, divCeil(cell->getHeight().v, site_height))}
+               : GridY{1};
   }
 
-  return GridY{static_cast<int>(site->getRowPattern().size())};
+  return rowPatternGridHeight(site, cell->getHeight().v);
 }
 
 GridX Grid::gridEndX(DbuX x) const

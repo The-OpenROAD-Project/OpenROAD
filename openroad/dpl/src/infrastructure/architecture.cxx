@@ -253,14 +253,20 @@ bool Architecture::powerCompatible(const Node* ndi,
 
   flip = false;
 
-  // Number of spanned rows.
-  const int spanned
-      = std::lround(ndi->getHeight().v / (double) row->getHeight().v);
   const int lo = row->getId();
-  const int hi = lo + spanned - 1;
-  if (hi >= rows_.size()) {
+  if (lo < 0 || lo >= static_cast<int>(rows_.size())) {
+    return false;
+  }
+
+  // Find the top row spanned by the cell when placed at row->getBottom().
+  // Matching in DBU handles hybrid floorplans whose row heights alternate.
+  const DbuY target_top = row->getBottom() + ndi->getHeight();
+  const auto it = std::ranges::lower_bound(
+      rows_.begin() + lo, rows_.end(), target_top, std::less{}, &Row::getTop);
+  if (it == rows_.end()) {
     return false;  // off the top of the chip.
   }
+  const int hi = static_cast<int>(it - rows_.begin());
   if (hi == lo) {
     // Single height cell.  Actually, is the check for a single height cell any
     // different than a multi height cell?  We could have power/ground at both
