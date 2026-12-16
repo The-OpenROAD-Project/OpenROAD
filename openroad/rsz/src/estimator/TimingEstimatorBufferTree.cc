@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026-2026, The OpenROAD Authors
 
-// The buffer-tree part of DelayEstimator: the timing of a RebufferMt tree
+// The buffer-tree part of TimingEstimator: the timing of a RebufferMt tree
 // plan along the target path and its side paths.
 
 #include <algorithm>
@@ -13,8 +13,8 @@
 
 #include "Rebuffer.hh"
 #include "engine/OptimizerTypes.hh"
-#include "estimator/DelayEstimator.hh"
-#include "estimator/DelayEstimatorInternal.hh"
+#include "estimator/TimingEstimator.hh"
+#include "estimator/TimingEstimatorInternal.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
 #include "sta/Graph.hh"
@@ -474,7 +474,7 @@ DelayEstimate estimateSidePathWindow(const EstimatorContext& target_context,
 
 }  // namespace
 
-DelayEstimate DelayEstimator::estimateBufferTreeWithSidePaths(
+DelayEstimate TimingEstimator::estimateBufferTreeWithSidePaths(
     const EstimatorContext& context,
     const RebufferTreePlan& plan,
     const std::vector<BufferTreeSidePathContext>& side_contexts,

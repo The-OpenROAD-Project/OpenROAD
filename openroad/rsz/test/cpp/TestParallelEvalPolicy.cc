@@ -720,7 +720,7 @@ TEST_F(TestResizerMtSequential,
       target.sequential_timing_estimator = nullptr;
     }
     const std::optional<EstimatorContext> baseline
-        = DelayEstimator::buildContext(resizer_, target, 0);
+        = TimingEstimator::buildContext(resizer_, target, 0);
     ASSERT_TRUE(baseline.has_value());
     expectSameDelayContext(*target.estimator_context, *baseline);
 
@@ -728,7 +728,7 @@ TEST_F(TestResizerMtSequential,
       SCOPED_TRACE(size_up ? "size_up" : "vt_swap");
       sta::LibertyCell* replacement = size_up ? larger : low_vt;
       const DelayEstimate raw
-          = DelayEstimator::estimate(*target.estimator_context, replacement);
+          = TimingEstimator::estimate(*target.estimator_context, replacement);
       ASSERT_TRUE(raw.legal) << failReasonName(raw.reason);
       CellSwapCandidate size(resizer_,
                              target,
@@ -1176,7 +1176,7 @@ TEST_F(TestResizerMt, RebufferMtDropsTreeWithDontTouchLoadBehindBuffer)
   generator.startPhase(0);
   Target target = makeTarget("out0", "target", "Z");
   target.fanout = 3;
-  target.estimator_context = DelayEstimator::buildContext(resizer_, target, 0);
+  target.estimator_context = TimingEstimator::buildContext(resizer_, target, 0);
   ASSERT_TRUE(generator.isApplicable(target));
   generator.prepareInputs(target);
 

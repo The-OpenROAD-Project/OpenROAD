@@ -234,7 +234,7 @@ TEST_F(TestResizerMtSequential, FaninSideLossSkipsOwnInputsScoredSequentially)
 
   const FaninSideLoadOptions all_critical{};
   FailReason fail_reason = FailReason::kNone;
-  std::optional<EstimatorContext> context = DelayEstimator::buildContext(
+  std::optional<EstimatorContext> context = TimingEstimator::buildContext(
       resizer_, target, 0, &fail_reason, false, false, nullptr, &all_critical);
   ASSERT_TRUE(context.has_value()) << failReasonName(fail_reason);
   EXPECT_FALSE(context->skip_target_side_loads);
@@ -257,7 +257,7 @@ TEST_F(TestResizerMtSequential, FaninSideLossSkipsOwnInputsScoredSequentially)
   ASSERT_TRUE(found_own_d);
 
   // Without a sequential estimator the delay estimator still charges it.
-  const DelayEstimate charged = DelayEstimator::estimate(*context, larger_d);
+  const DelayEstimate charged = TimingEstimator::estimate(*context, larger_d);
   EXPECT_GT(charged.side_paths_evaluated, 0);
   EXPECT_GT(charged.side_loss, 0.0f);
 
@@ -267,7 +267,7 @@ TEST_F(TestResizerMtSequential, FaninSideLossSkipsOwnInputsScoredSequentially)
       SequentialTimingEstimator::prepare(resizer_, target, SideSlackRules{}),
       nullptr);
   context->skip_target_side_loads = true;
-  const DelayEstimate skipped = DelayEstimator::estimate(*context, larger_d);
+  const DelayEstimate skipped = TimingEstimator::estimate(*context, larger_d);
   EXPECT_EQ(skipped.side_paths_evaluated, 0);
   EXPECT_FLOAT_EQ(skipped.side_loss, 0.0f);
   EXPECT_FLOAT_EQ(skipped.arrival_impr, charged.arrival_impr);

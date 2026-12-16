@@ -13,7 +13,7 @@
 #include "engine/MoveCommitter.hh"
 #include "engine/OptimizerTypes.hh"
 #include "engine/profile/RepairSetupProfiler.hh"
-#include "estimator/DelayEstimator.hh"
+#include "estimator/TimingEstimator.hh"
 #include "move/MoveCandidate.hh"
 #include "move/MoveGenerator.hh"
 #include "move/RebufferCandidate.hh"

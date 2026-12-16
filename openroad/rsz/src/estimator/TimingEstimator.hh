@@ -116,7 +116,7 @@ struct BufferTreeSidePathEvaluation
 // === Delay estimator API ====================================================
 
 // Reuses delay-estimator preparation results across targets in one policy run.
-class DelayEstimatorCache
+class TimingEstimatorCache
 {
  public:
   // Discards results from the previous policy run.
@@ -203,7 +203,7 @@ class DelayEstimatorCache
 //
 // With use_sta_slew_bias, buildContext() samples by changing STA's reduced Pi
 // model and restores it afterwards.
-class DelayEstimator
+class TimingEstimator
 {
  public:
   // === Arc delay lookup =====================================================
@@ -224,7 +224,7 @@ class DelayEstimator
       FailReason* fail_reason = nullptr,
       bool use_sta_slew_bias = false,
       bool include_latch_fanin = false,
-      DelayEstimatorCache* cache = nullptr,
+      TimingEstimatorCache* cache = nullptr,
       const FaninSideLoadOptions* fanin_side_loads = nullptr,
       bool dual_rf_eval = false);
 
@@ -241,7 +241,7 @@ class DelayEstimator
       FailReason* fail_reason = nullptr,
       bool use_sta_slew_bias = false,
       bool include_latch_fanin = false,
-      DelayEstimatorCache* cache = nullptr,
+      TimingEstimatorCache* cache = nullptr,
       const FaninSideLoadOptions* fanin_side_loads = nullptr,
       bool dual_rf_eval = false);
 
@@ -302,7 +302,7 @@ class DelayEstimator
       float selected_fanin_slew_delta,
       bool skip_target_loads);
 
-  // === Buffer-tree estimation (DelayEstimatorBufferTree.cc) =================
+  // === Buffer-tree estimation (TimingEstimatorBufferTree.cc) =================
   // The target path through the tree, less the summed negative-region slack
   // loss of the side paths.  A side path pushed below the side_slack_floor
   // guard makes the estimate illegal, as a fanin side load does.

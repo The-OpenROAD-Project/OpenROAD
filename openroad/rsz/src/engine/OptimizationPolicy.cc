@@ -19,8 +19,8 @@
 #include "engine/OptimizerTypes.hh"
 #include "engine/TargetCollector.hh"
 #include "engine/profile/RepairSetupProfiler.hh"
-#include "estimator/DelayEstimator.hh"
 #include "estimator/SequentialTimingEstimator.hh"
+#include "estimator/TimingEstimator.hh"
 #include "move/MoveGenerator.hh"
 #include "odb/db.h"
 #include "rsz/Resizer.hh"
@@ -221,13 +221,13 @@ std::optional<EstimatorContext> OptimizationPolicy::buildPolicyContext(
     const OptimizationPolicyConfig& policy_config,
     const std::unordered_set<const sta::Pin*>* critical_load_pins,
     const bool include_latch_fanin,
-    DelayEstimatorCache* cache,
+    TimingEstimatorCache* cache,
     FailReason* fail_reason)
 {
   const FaninSideLoadOptions fanin_side_loads{
       .critical_load_pins = critical_load_pins,
       .off_path_weight = policy_config.fanin_side_offpath_weight};
-  std::optional<EstimatorContext> context = DelayEstimator::buildContext(
+  std::optional<EstimatorContext> context = TimingEstimator::buildContext(
       resizer,
       target,
       policy_config.delay_estimation_levels,

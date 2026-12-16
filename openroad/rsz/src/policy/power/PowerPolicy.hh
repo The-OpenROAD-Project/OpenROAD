@@ -78,7 +78,7 @@ class PowerPolicy : public SetupPolicy
   void selectMoveSequence() override;
   void buildMoveGenerators(const std::vector<MoveType>& move_types,
                            const GeneratorContext& context) override;
-  // Clamp side_slack_floor to the active setup floor so both DelayEstimator
+  // Clamp side_slack_floor to the active setup floor so both TimingEstimator
   // and SequentialTimingEstimator see the same floor at prepare time.
   SideSlackRules targetSideSlackRules() const override;
 

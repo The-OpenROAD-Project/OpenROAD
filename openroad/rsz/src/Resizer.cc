@@ -42,8 +42,8 @@
 #include "engine/OptimizerTypes.hh"
 #include "engine/PathGroupFilter.hh"
 #include "engine/TargetCollector.hh"
-#include "engine/profile/DelayEstimatorReporter.hh"
 #include "engine/profile/RepairSetupProfiler.hh"
+#include "engine/profile/TimingEstimatorReporter.hh"
 #include "est/EstimateParasitics.h"
 #include "grt/GRoute.h"
 #include "grt/GlobalRouter.h"
@@ -2302,7 +2302,7 @@ void Resizer::reportDelayEstimatorAccuracy(sta::Instance* inst,
                                            const std::string& estimator,
                                            const int delay_levels)
 {
-  DelayEstimatorReporter reporter(*this);
+  TimingEstimatorReporter reporter(*this);
   reporter.reportAccuracyForSizing(inst, replacement, estimator, delay_levels);
 }
 
@@ -2311,20 +2311,20 @@ void Resizer::reportDelayEstimatorAccuracyForRebufferTree(
     sta::Pin* driver_pin,
     const int delay_levels)
 {
-  DelayEstimatorReporter reporter(*this);
+  TimingEstimatorReporter reporter(*this);
   reporter.reportAccuracyForRebufferTree(inst, driver_pin, delay_levels);
 }
 
 bool Resizer::isValidDelayEstimatorName(const std::string& name)
 {
-  return DelayEstimatorReporter::parseEstimatorKind(name).has_value();
+  return TimingEstimatorReporter::parseEstimatorKind(name).has_value();
 }
 
 std::string Resizer::delayEstimatorNames()
 {
   std::string joined;
   for (const std::string_view& name :
-       DelayEstimatorReporter::knownEstimatorNames()) {
+       TimingEstimatorReporter::knownEstimatorNames()) {
     if (!joined.empty()) {
       joined += ", ";
     }

@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "engine/OptimizerTypes.hh"
-#include "estimator/DelayEstimator.hh"
+#include "estimator/TimingEstimator.hh"
 #include "move/MoveCandidate.hh"
 #include "move/MoveScorer.hh"
 #include "odb/geom.h"

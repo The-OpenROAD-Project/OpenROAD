@@ -11,9 +11,9 @@
 
 #include "db_sta/dbSta.hh"
 #include "engine/OptimizerTypes.hh"
-#include "estimator/DelayEstimator.hh"
 #include "estimator/PowerEstimator.hh"
 #include "estimator/SequentialTimingEstimator.hh"
+#include "estimator/TimingEstimator.hh"
 #include "move/CellSwap.hh"
 #include "policy/power/VtBudget.hh"
 #include "rsz/Resizer.hh"
@@ -127,7 +127,7 @@ Estimate PowerScorer::score(const CellSwapCandidate& candidate) const
   const EstimatorContext& context = *target.estimator_context;
   std::vector<StageEvaluation> trace;
   const DelayEstimate delay_est
-      = DelayEstimator::estimate(context, replacement, &trace);
+      = TimingEstimator::estimate(context, replacement, &trace);
   if (delay_est.reason != FailReason::kEstimateLegal
       && delay_est.reason != FailReason::kEstimateNonImproving) {
     return rejectedPowerSwap(failReasonName(delay_est.reason));

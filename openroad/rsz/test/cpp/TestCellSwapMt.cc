@@ -91,7 +91,7 @@ TEST_F(TestResizerMt, SizeUpMtCandidateAppliesCellCost)
 
   FailReason fail_reason = FailReason::kNone;
   const std::optional<EstimatorContext> estimator_context
-      = DelayEstimator::buildContext(resizer, target, 0, &fail_reason);
+      = TimingEstimator::buildContext(resizer, target, 0, &fail_reason);
   ASSERT_TRUE(estimator_context.has_value()) << failReasonName(fail_reason);
   if (!estimator_context.has_value()) {
     return;
@@ -106,7 +106,7 @@ TEST_F(TestResizerMt, SizeUpMtCandidateAppliesCellCost)
   ASSERT_NE(replacement_cell, nullptr);
 
   const DelayEstimate raw_estimate
-      = DelayEstimator::estimate(estimator_context.value(), replacement_cell);
+      = TimingEstimator::estimate(estimator_context.value(), replacement_cell);
   ASSERT_TRUE(raw_estimate.legal);
 
   const OptimizationPolicyConfig policy_config;
@@ -195,7 +195,7 @@ TEST_F(TestResizerMt, SizeUpMtGeneratorCachesLibraryOptionsPerDriverPort)
       = static_cast<const SetupSizeUpStrategy&>(generator.strategy());
 
   Target target = makeTarget("out0", "target", "Z");
-  target.estimator_context = DelayEstimator::buildContext(resizer_, target, 0);
+  target.estimator_context = TimingEstimator::buildContext(resizer_, target, 0);
   ASSERT_TRUE(target.estimator_context.has_value());
   const SelectedArc& arc = target.estimator_context->target().arc;
 

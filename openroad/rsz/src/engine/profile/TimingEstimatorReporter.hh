@@ -54,7 +54,7 @@ struct StageEvaluation;
 // The report_delay_estimator_accuracy and
 // report_delay_estimator_accuracy_for_rebuffering commands run this on the
 // main thread.
-class DelayEstimatorReporter
+class TimingEstimatorReporter
 {
  public:
   enum class EstimatorKind
@@ -74,7 +74,7 @@ class DelayEstimatorReporter
   static std::optional<EstimatorKind> parseEstimatorKind(
       const std::string& estimator);
 
-  explicit DelayEstimatorReporter(Resizer& resizer);
+  explicit TimingEstimatorReporter(Resizer& resizer);
 
   // Compare a temporary cell swap's predicted and STA-measured path gain.
   void reportAccuracyForSizing(sta::Instance* inst,
@@ -92,13 +92,13 @@ class DelayEstimatorReporter
   class EcoJournalScope
   {
    public:
-    explicit EcoJournalScope(DelayEstimatorReporter& reporter);
+    explicit EcoJournalScope(TimingEstimatorReporter& reporter);
     ~EcoJournalScope();
     EcoJournalScope(const EcoJournalScope&) = delete;
     EcoJournalScope& operator=(const EcoJournalScope&) = delete;
 
    private:
-    DelayEstimatorReporter& reporter_;
+    TimingEstimatorReporter& reporter_;
   };
 
   // === Per-stage roles in a path window ====================================
@@ -348,9 +348,9 @@ class DelayEstimatorReporter
   EstimatorProfile buildLegacyProfile(const Target& target,
                                       sta::LibertyCell* replacement) const;
   // Build the path-window estimator's stage prediction.
-  EstimatorProfile buildDelayEstimatorProfile(const Target& target,
-                                              sta::LibertyCell* replacement,
-                                              int delay_levels) const;
+  EstimatorProfile buildTimingEstimatorProfile(const Target& target,
+                                               sta::LibertyCell* replacement,
+                                               int delay_levels) const;
   // Preserve path stage identities before the ECO invalidates path handles.
   std::vector<FixedStage> captureFixedStages(const Target& target,
                                              int delay_levels) const;

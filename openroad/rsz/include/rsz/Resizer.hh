@@ -1376,7 +1376,7 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   friend class SetupLegacyBase;
   friend class TargetCollector;
   friend class LRSubproblem;
-  friend class DelayEstimatorReporter;
+  friend class TimingEstimatorReporter;
 };
 
 }  // namespace rsz

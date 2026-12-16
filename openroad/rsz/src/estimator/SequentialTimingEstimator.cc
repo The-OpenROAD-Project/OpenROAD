@@ -22,7 +22,7 @@
 #include "engine/OptimizerTypes.hh"
 #include "engine/profile/RepairSetupProfiler.hh"
 #include "est/EstimateParasitics.h"
-#include "estimator/DelayEstimator.hh"
+#include "estimator/TimingEstimator.hh"
 #include "rsz/Resizer.hh"
 #include "sta/ArcDelayCalc.hh"
 #include "sta/ClkNetwork.hh"
@@ -585,14 +585,14 @@ bool prepareInputDriver(Resizer& resizer,
   sta::Instance* driver_inst = resizer.network()->instance(driver_pin);
   sta::PathExpanded expanded(driver_path, sta);
   const std::optional<EstimatorContext> prepared
-      = DelayEstimator::buildContext(resizer,
-                                     driver_inst,
-                                     driver_pin,
-                                     expanded,
-                                     expanded.size() - 1,
-                                     scene,
-                                     context.min_max,
-                                     0);
+      = TimingEstimator::buildContext(resizer,
+                                      driver_inst,
+                                      driver_pin,
+                                      expanded,
+                                      expanded.size() - 1,
+                                      scene,
+                                      context.min_max,
+                                      0);
   if (!prepared) {
     return false;
   }
@@ -1495,7 +1495,7 @@ bool checkInputNetLoads(const InputNetLoads& input_nets,
   if (candidate_scene_cell == nullptr) {
     return false;
   }
-  const DelayEstimator::FaninSideLoss side = DelayEstimator::faninSideLoss(
+  const TimingEstimator::FaninSideLoss side = TimingEstimator::faninSideLoss(
       input_nets.side_nets, candidate_scene_cell, 0.0f, 0.0f, true);
   if (side.worst_slack_after < rules.sideSlackFloor(result.gain)) {
     result.legal = false;
@@ -1512,7 +1512,7 @@ InputNetLoads prepareInputNetLoads(const FlipFlopSwap& swap,
 {
   const sta::MinMax* max = swap.resizer.maxAnalysisMode();
   InputNetLoads input_nets;
-  input_nets.side_nets = DelayEstimator::collectFaninSideNets(
+  input_nets.side_nets = TimingEstimator::collectFaninSideNets(
       swap.resizer, swap.inst, max, fanin_side_loads);
   for (sta::LibertyCell* candidate : swap.candidates) {
     input_nets.candidate_scene_cells.push_back(

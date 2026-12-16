@@ -24,7 +24,7 @@ TEST_F(TestResizerMt, FaninSideLoadsChargeSiblingSlackLoss)
 
   FailReason fail_reason = FailReason::kNone;
   const std::optional<EstimatorContext> plain
-      = DelayEstimator::buildContext(resizer_, target, 1, &fail_reason);
+      = TimingEstimator::buildContext(resizer_, target, 1, &fail_reason);
   ASSERT_TRUE(plain.has_value()) << failReasonName(fail_reason);
   EXPECT_TRUE(plain->fanin_side_nets.empty());
 
@@ -36,7 +36,7 @@ TEST_F(TestResizerMt, FaninSideLoadsChargeSiblingSlackLoss)
   const std::unordered_set<const sta::Pin*> critical_pins{load2_pin};
   const FaninSideLoadOptions options{.critical_load_pins = &critical_pins,
                                      .off_path_weight = 0.25f};
-  std::optional<EstimatorContext> context = DelayEstimator::buildContext(
+  std::optional<EstimatorContext> context = TimingEstimator::buildContext(
       resizer_, target, 1, &fail_reason, false, false, nullptr, &options);
   ASSERT_TRUE(context.has_value()) << failReasonName(fail_reason);
   ASSERT_EQ(context->target_stage_index, 1);
@@ -71,13 +71,13 @@ TEST_F(TestResizerMt, FaninSideLoadsChargeSiblingSlackLoss)
 
   sta::LibertyCell* bigger = sta_->network()->findLibertyCell("BUF_X32");
   ASSERT_NE(bigger, nullptr);
-  const DelayEstimate baseline = DelayEstimator::estimate(*plain, bigger);
+  const DelayEstimate baseline = TimingEstimator::estimate(*plain, bigger);
   EXPECT_EQ(baseline.side_paths_evaluated, 0);
   EXPECT_FLOAT_EQ(baseline.side_loss, 0.0f);
 
   // The window gain is unchanged.  The side loss, reported apart, is the fanin
   // delay growth charged to the negative sibling only.
-  const DelayEstimate charged = DelayEstimator::estimate(*context, bigger);
+  const DelayEstimate charged = TimingEstimator::estimate(*context, bigger);
   EXPECT_EQ(charged.side_paths_evaluated, 2);
   EXPECT_FLOAT_EQ(charged.arrival_impr, baseline.arrival_impr);
   EXPECT_GT(charged.side_loss, 0.0f);
@@ -85,41 +85,41 @@ TEST_F(TestResizerMt, FaninSideLoadsChargeSiblingSlackLoss)
 
   // The weight scales the charged loss linearly.
   context->fanin_side_loss_weight = 2.0f;
-  EXPECT_FLOAT_EQ(DelayEstimator::estimate(*context, bigger).side_loss,
+  EXPECT_FLOAT_EQ(TimingEstimator::estimate(*context, bigger).side_loss,
                   2.0f * charged.side_loss);
 
   // A sibling at the worst slack may lose at most the margin.  With no margin,
   // the candidate is rejected.
   context->side_slack_floor = sibling_slack;
   context->side_floor_margin = 0.0f;
-  const DelayEstimate rejected = DelayEstimator::estimate(*context, bigger);
+  const DelayEstimate rejected = TimingEstimator::estimate(*context, bigger);
   EXPECT_FALSE(rejected.legal);
   EXPECT_EQ(rejected.reason, FailReason::kSideSlackFloorViolation);
 
   // A margin covering the whole drop keeps the candidate legal.
   context->side_floor_margin
       = charged.side_loss / std::max(charged.arrival_impr, 1e-15f) + 1.0f;
-  EXPECT_EQ(DelayEstimator::estimate(*context, bigger).legal, baseline.legal);
+  EXPECT_EQ(TimingEstimator::estimate(*context, bigger).legal, baseline.legal);
   context->side_floor_margin = 1.0f;
 
   // A smaller replacement lowers the fanin load and charges nothing.
   sta::LibertyCell* smaller = sta_->network()->findLibertyCell("BUF_X4");
   ASSERT_NE(smaller, nullptr);
-  const DelayEstimate relieved = DelayEstimator::estimate(*context, smaller);
+  const DelayEstimate relieved = TimingEstimator::estimate(*context, smaller);
   EXPECT_EQ(relieved.side_paths_evaluated, 0);
   EXPECT_FLOAT_EQ(relieved.side_loss, 0.0f);
 
   // Without a critical pin set every sibling keeps full weight.
   const FaninSideLoadOptions all_critical{};
   const std::optional<EstimatorContext> unweighted
-      = DelayEstimator::buildContext(resizer_,
-                                     target,
-                                     1,
-                                     &fail_reason,
-                                     false,
-                                     false,
-                                     nullptr,
-                                     &all_critical);
+      = TimingEstimator::buildContext(resizer_,
+                                      target,
+                                      1,
+                                      &fail_reason,
+                                      false,
+                                      false,
+                                      nullptr,
+                                      &all_critical);
   ASSERT_TRUE(unweighted.has_value()) << failReasonName(fail_reason);
   ASSERT_EQ(unweighted->fanin_side_nets.size(), 1u);
   for (const SideLoad& side : unweighted->fanin_side_nets.front().loads) {
@@ -135,7 +135,7 @@ TEST_F(TestResizerMt, FaninSideLoadsCoverEveryTargetInput)
   const Target target = makeTarget("path_out", "path_target", "ZN");
   FailReason fail_reason = FailReason::kNone;
   const FaninSideLoadOptions options{};
-  const std::optional<EstimatorContext> context = DelayEstimator::buildContext(
+  const std::optional<EstimatorContext> context = TimingEstimator::buildContext(
       resizer_, target, 1, &fail_reason, false, false, nullptr, &options);
   ASSERT_TRUE(context.has_value()) << failReasonName(fail_reason);
   ASSERT_EQ(context->target_stage_index, 1);
@@ -155,7 +155,7 @@ TEST_F(TestResizerMt, FaninSideLoadsCoverEveryTargetInput)
   EstimatorContext floored = *context;
   floored.side_slack_floor = side_net.loads.front().slack;
   floored.side_floor_margin = 0.0f;
-  const DelayEstimate charged = DelayEstimator::estimate(floored, bigger);
+  const DelayEstimate charged = TimingEstimator::estimate(floored, bigger);
   EXPECT_EQ(charged.side_paths_evaluated, 1);
   EXPECT_FALSE(charged.legal);
   EXPECT_EQ(charged.reason, FailReason::kSideSlackFloorViolation);
@@ -169,34 +169,34 @@ TEST_F(TestResizerMt, SequentialTimingOffPreservesCombinationalWindow)
   for (const int levels : {0, 1, 2}) {
     SCOPED_TRACE(levels);
     const std::optional<EstimatorContext> baseline
-        = DelayEstimator::buildContext(resizer_, target, levels);
+        = TimingEstimator::buildContext(resizer_, target, levels);
     const std::optional<EstimatorContext> disabled
-        = DelayEstimator::buildContext(
+        = TimingEstimator::buildContext(
             resizer_, target, levels, nullptr, false, false);
     const std::optional<EstimatorContext> enabled
-        = DelayEstimator::buildContext(
+        = TimingEstimator::buildContext(
             resizer_, target, levels, nullptr, false, true);
     const std::optional<EstimatorContext> lower_default
-        = DelayEstimator::buildContext(resizer_,
-                                       target.inst(resizer_),
-                                       target.driver_pin,
-                                       expanded,
-                                       target.path_index,
-                                       target.scene,
-                                       target.minMax(resizer_),
-                                       levels);
+        = TimingEstimator::buildContext(resizer_,
+                                        target.inst(resizer_),
+                                        target.driver_pin,
+                                        expanded,
+                                        target.path_index,
+                                        target.scene,
+                                        target.minMax(resizer_),
+                                        levels);
     const std::optional<EstimatorContext> lower_disabled
-        = DelayEstimator::buildContext(resizer_,
-                                       target.inst(resizer_),
-                                       target.driver_pin,
-                                       expanded,
-                                       target.path_index,
-                                       target.scene,
-                                       target.minMax(resizer_),
-                                       levels,
-                                       nullptr,
-                                       false,
-                                       false);
+        = TimingEstimator::buildContext(resizer_,
+                                        target.inst(resizer_),
+                                        target.driver_pin,
+                                        expanded,
+                                        target.path_index,
+                                        target.scene,
+                                        target.minMax(resizer_),
+                                        levels,
+                                        nullptr,
+                                        false,
+                                        false);
 
     ASSERT_TRUE(baseline.has_value());
     ASSERT_TRUE(disabled.has_value());
@@ -208,8 +208,9 @@ TEST_F(TestResizerMt, SequentialTimingOffPreservesCombinationalWindow)
     expectSameDelayContext(*baseline, *lower_default);
     expectSameDelayContext(*baseline, *lower_disabled);
     sta::LibertyCell* candidate = db_network_->findLibertyCell("NAND2_X1_L");
-    const DelayEstimate before = DelayEstimator::estimate(*baseline, candidate);
-    const DelayEstimate after = DelayEstimator::estimate(*disabled, candidate);
+    const DelayEstimate before
+        = TimingEstimator::estimate(*baseline, candidate);
+    const DelayEstimate after = TimingEstimator::estimate(*disabled, candidate);
     EXPECT_EQ(before.legal, after.legal);
     EXPECT_EQ(before.reason, after.reason);
     EXPECT_FLOAT_EQ(before.candidate_delay, after.candidate_delay);
@@ -254,27 +255,27 @@ TEST_F(TestResizerMtSequential, LatchWindowIncludesPhysicalDataFanin)
     for (const int levels : {0, 1, 2}) {
       SCOPED_TRACE(levels);
       const std::optional<EstimatorContext> baseline
-          = DelayEstimator::buildContext(resizer_, target, levels);
+          = TimingEstimator::buildContext(resizer_, target, levels);
       const std::optional<EstimatorContext> disabled
-          = DelayEstimator::buildContext(
+          = TimingEstimator::buildContext(
               resizer_, target, levels, nullptr, false, false);
 
       FailReason reason = FailReason::kNone;
       const std::optional<EstimatorContext> enabled
-          = DelayEstimator::buildContext(
+          = TimingEstimator::buildContext(
               resizer_, target, levels, &reason, false, true);
       const std::optional<EstimatorContext> lower_enabled
-          = DelayEstimator::buildContext(resizer_,
-                                         target.inst(resizer_),
-                                         target.driver_pin,
-                                         expanded,
-                                         target.path_index,
-                                         target.scene,
-                                         sta::MinMax::max(),
-                                         levels,
-                                         nullptr,
-                                         false,
-                                         true);
+          = TimingEstimator::buildContext(resizer_,
+                                          target.inst(resizer_),
+                                          target.driver_pin,
+                                          expanded,
+                                          target.path_index,
+                                          target.scene,
+                                          sta::MinMax::max(),
+                                          levels,
+                                          nullptr,
+                                          false,
+                                          true);
 
       ASSERT_TRUE(baseline.has_value());
       ASSERT_TRUE(disabled.has_value());
@@ -312,9 +313,9 @@ TEST_F(TestResizerMtSequential, LatchWindowIncludesPhysicalDataFanin)
       ASSERT_GT(input_cap_delta, 0.0f);
       std::vector<StageEvaluation> trace;
       const DelayEstimate charged
-          = DelayEstimator::estimate(*enabled, candidate, &trace);
+          = TimingEstimator::estimate(*enabled, candidate, &trace);
       const DelayEstimate uncharged
-          = DelayEstimator::estimate(*disabled, candidate);
+          = TimingEstimator::estimate(*disabled, candidate);
 
       ASSERT_EQ(trace.size(), enabled->path_stages.size());
       EXPECT_FLOAT_EQ(trace.front().load_cap, fanin.load_cap + input_cap_delta);
@@ -337,15 +338,15 @@ TEST_F(TestResizerMtSequential, LatchContextBuildAndEstimatePreserveLiveTiming)
   const sta::Arrival arrival = target.endpoint_path->arrival();
   const float load_cap = sta_->graphDelayCalc()->loadCap(
       target.driver_pin, target.scene, sta::MinMax::max());
-  const std::optional<EstimatorContext> context
-      = DelayEstimator::buildContext(resizer_, target, 1, nullptr, false, true);
+  const std::optional<EstimatorContext> context = TimingEstimator::buildContext(
+      resizer_, target, 1, nullptr, false, true);
   ASSERT_TRUE(context.has_value());
   const EstimatorContext captured = *context;
   sta::LibertyCell* candidate = db_network_->findLibertyCell("DLH_X2");
-  const DelayEstimate first = DelayEstimator::estimate(*context, candidate);
+  const DelayEstimate first = TimingEstimator::estimate(*context, candidate);
   for (int repeat = 0; repeat < 3; ++repeat) {
     const DelayEstimate repeated
-        = DelayEstimator::estimate(*context, candidate);
+        = TimingEstimator::estimate(*context, candidate);
     EXPECT_EQ(repeated.legal, first.legal);
     EXPECT_FLOAT_EQ(repeated.arrival_impr, first.arrival_impr);
   }
@@ -364,7 +365,7 @@ TEST_F(TestResizerMtSequential, LatchContextBuildAndEstimatePreserveLiveTiming)
   const Target refreshed = makeTarget("out0", "dq_seq", "Q");
   EXPECT_NEAR(refreshed.endpoint_path->slack(sta_.get()), slack, 1e-15);
   EXPECT_NEAR(refreshed.endpoint_path->arrival(), arrival, 1e-15);
-  EXPECT_FLOAT_EQ(DelayEstimator::estimate(*context, candidate).arrival_impr,
+  EXPECT_FLOAT_EQ(TimingEstimator::estimate(*context, candidate).arrival_impr,
                   first.arrival_impr);
 }
 

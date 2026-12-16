@@ -9,8 +9,8 @@ namespace sta {
 class LibertyCell;
 }  // namespace sta
 
-// Helpers DelayEstimator.cc shares with the buffer-tree estimator in
-// DelayEstimatorBufferTree.cc.  Not an API for other files.
+// Helpers TimingEstimator.cc shares with the buffer-tree estimator in
+// TimingEstimatorBufferTree.cc.  Not an API for other files.
 namespace rsz::estimator_detail {
 
 inline constexpr float kMinSlewRatioDenominator = 1.0e-15f;

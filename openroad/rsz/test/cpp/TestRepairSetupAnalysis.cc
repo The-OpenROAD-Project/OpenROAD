@@ -124,7 +124,7 @@ TEST_F(TestResizerMt, AnalysisMeasuresTheWindowOfADriverPrefix)
   RepairSetupAnalysisTarget live(resizer_, target);
   ASSERT_TRUE(live.refresh());
   Target prefix = live.target();
-  prefix.estimator_context = DelayEstimator::buildContext(resizer_, prefix, 0);
+  prefix.estimator_context = TimingEstimator::buildContext(resizer_, prefix, 0);
   ASSERT_TRUE(prefix.estimator_context.has_value());
   const RepairSetupMoveSampler observer(
       resizer_, prefix, live.originalEndpoint());

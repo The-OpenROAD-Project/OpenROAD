@@ -33,7 +33,7 @@ class MoveGenerator;
 class MoveScorer;
 
 // Domain-neutral base for parallel-evaluation batch optimization policies
-// (e.g., Setup, Hold, DRV, Power) operating on dbInst-backed targets.
+// (e.g., Setup, Hold, ERC, Power) operating on dbInst-backed targets.
 //
 // Owns the shared, QoR-agnostic batch execution engine:
 //   1. Collect target scope (subclass)
@@ -215,7 +215,7 @@ class BatchPolicy : public OptimizationPolicy
       std::unordered_set<sta::Pin*>& visited_pins) const = 0;
   virtual void selectBatch(BatchPool& pool, int batch_cap) = 0;
   // Worker-safe domain scorer for active move/ candidates.  Concrete policies
-  // (Setup, Power, Hold, DRV, MegaOpt) own and return their MoveScorer.
+  // (Setup, Power, Hold, ERC, MegaOpt) own and return their MoveScorer.
   virtual const MoveScorer& moveScorer() const = 0;
 
   // Optional customization hooks with domain-neutral defaults.

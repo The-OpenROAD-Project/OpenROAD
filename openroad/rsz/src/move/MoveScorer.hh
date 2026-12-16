@@ -17,7 +17,7 @@ class UnbufferCandidate;
 // Double-dispatch visitor interface separating domain-neutral physical moves
 // (move/) from domain-specific objective scoring (policy/).
 //
-// Each concrete policy (Setup, Power, Hold, DRV, MegaOpt) implements a
+// Each concrete policy (Setup, Power, Hold, ERC, MegaOpt) implements a
 // MoveScorer subclass that scores the move types it supports using read-only
 // estimator/ estimators.  All methods must be worker-safe (const, no OpenDB/STA
 // mutation).  Unsupported move types return an illegal "unsupported_move"

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026-2026, The OpenROAD Authors
 
-#include "engine/profile/DelayEstimatorReporter.hh"
+#include "engine/profile/TimingEstimatorReporter.hh"
 
 #include <algorithm>
 #include <array>
@@ -22,7 +22,7 @@
 #include "engine/OptimizationPolicy.hh"
 #include "engine/OptimizationPolicyConfig.hh"
 #include "engine/OptimizerTypes.hh"
-#include "estimator/DelayEstimator.hh"
+#include "estimator/TimingEstimator.hh"
 #include "move/MoveGenerator.hh"
 #include "move/RebufferCandidate.hh"
 #include "move/RebufferGenerator.hh"
@@ -205,15 +205,15 @@ sta::PathEndSeq findPathEndsThrough(sta::dbSta* sta,
 // === Public name parsing (single source of truth for Tcl + C++) ===========
 
 const std::vector<std::string_view>&
-DelayEstimatorReporter::knownEstimatorNames()
+TimingEstimatorReporter::knownEstimatorNames()
 {
   static const std::vector<std::string_view> kNames
       = {"legacy", "stage_window"};
   return kNames;
 }
 
-std::optional<DelayEstimatorReporter::EstimatorKind>
-DelayEstimatorReporter::parseEstimatorKind(const std::string& estimator)
+std::optional<TimingEstimatorReporter::EstimatorKind>
+TimingEstimatorReporter::parseEstimatorKind(const std::string& estimator)
 {
   if (estimator == "legacy") {
     return EstimatorKind::kLegacy;
@@ -227,7 +227,7 @@ DelayEstimatorReporter::parseEstimatorKind(const std::string& estimator)
 
 // === Stage-row scalar helpers =============================================
 
-float DelayEstimatorReporter::estimatedStageScoreDelay(
+float TimingEstimatorReporter::estimatedStageScoreDelay(
     const StageProfileRow& row)
 {
   const float extra_delay = finiteOrZero(row.extra_delay);
@@ -236,12 +236,12 @@ float DelayEstimatorReporter::estimatedStageScoreDelay(
   return finiteOrZero(row.cell_delay) + wire_delay;
 }
 
-float DelayEstimatorReporter::goldenStagePathDelay(const StageProfileRow& row)
+float TimingEstimatorReporter::goldenStagePathDelay(const StageProfileRow& row)
 {
   return finiteOrZero(row.cell_delay) + finiteOrZero(row.wire_delay);
 }
 
-float DelayEstimatorReporter::sumEstimatedStageScoreDelays(
+float TimingEstimatorReporter::sumEstimatedStageScoreDelays(
     const std::vector<StageProfileRow>& rows)
 {
   float total = 0.0f;
@@ -254,7 +254,7 @@ float DelayEstimatorReporter::sumEstimatedStageScoreDelays(
   return total;
 }
 
-float DelayEstimatorReporter::sumGoldenStagePathDelays(
+float TimingEstimatorReporter::sumGoldenStagePathDelays(
     const std::vector<StageProfileRow>& rows)
 {
   float total = 0.0f;
@@ -269,7 +269,7 @@ float DelayEstimatorReporter::sumGoldenStagePathDelays(
 
 // === Construction =========================================================
 
-DelayEstimatorReporter::DelayEstimatorReporter(Resizer& resizer)
+TimingEstimatorReporter::TimingEstimatorReporter(Resizer& resizer)
     : resizer_(resizer),
       sta_(resizer.sta()),
       network_(resizer.network()),
@@ -280,14 +280,14 @@ DelayEstimatorReporter::DelayEstimatorReporter(Resizer& resizer)
 {
 }
 
-DelayEstimatorReporter::EcoJournalScope::EcoJournalScope(
-    DelayEstimatorReporter& reporter)
+TimingEstimatorReporter::EcoJournalScope::EcoJournalScope(
+    TimingEstimatorReporter& reporter)
     : reporter_(reporter)
 {
   odb::dbDatabase::beginEco(reporter_.block_);
 }
 
-DelayEstimatorReporter::EcoJournalScope::~EcoJournalScope()
+TimingEstimatorReporter::EcoJournalScope::~EcoJournalScope()
 {
   try {
     reporter_.resizer_.initForJournalRestore();
@@ -305,7 +305,7 @@ DelayEstimatorReporter::EcoJournalScope::~EcoJournalScope()
 
 // === Top-level orchestration ==============================================
 
-void DelayEstimatorReporter::reportAccuracyForSizing(
+void TimingEstimatorReporter::reportAccuracyForSizing(
     sta::Instance* inst,
     sta::LibertyCell* replacement,
     const std::string& estimator,
@@ -325,7 +325,7 @@ void DelayEstimatorReporter::reportAccuracyForSizing(
 
   resizer_.init();
   // Standalone reporter runs outside repair_timing, so initialize equivalence
-  // data before DelayEstimator prepares candidate load ranges.
+  // data before TimingEstimator prepares candidate load ranges.
   resizer_.resizePreamble();
   // init() populates the active OpenDB block; refresh the cached pointer before
   // opening the ECO journal.
@@ -365,7 +365,7 @@ void DelayEstimatorReporter::reportAccuracyForSizing(
   const EstimatorProfile estimator_profile
       = kind == EstimatorKind::kLegacy
             ? buildLegacyProfile(before_target, replacement)
-            : buildDelayEstimatorProfile(
+            : buildTimingEstimatorProfile(
                   before_target, replacement, normalized_levels);
 
   // Phase 3: golden-before snapshot (still no DB mutation).  Capture fixed
@@ -418,7 +418,7 @@ void DelayEstimatorReporter::reportAccuracyForSizing(
                golden_profile);
 }
 
-void DelayEstimatorReporter::reportAccuracyForRebufferTree(
+void TimingEstimatorReporter::reportAccuracyForRebufferTree(
     sta::Instance* inst,
     sta::Pin* driver_pin,
     const int delay_levels)
@@ -486,7 +486,7 @@ void DelayEstimatorReporter::reportAccuracyForRebufferTree(
   std::vector<StageEvaluation> trace;
   std::vector<BufferTreeSidePathEvaluation> side_evaluations;
   const DelayEstimate estimate
-      = DelayEstimator::estimateBufferTreeWithSidePaths(
+      = TimingEstimator::estimateBufferTreeWithSidePaths(
           context, plan, side_contexts, &trace, &side_evaluations);
 
   const int target_index = context.target_stage_index;
@@ -534,7 +534,7 @@ void DelayEstimatorReporter::reportAccuracyForRebufferTree(
   printRebufferSidePaths(run.driver_pin_name, context, plan, side_paths);
 }
 
-EstimatorContext DelayEstimatorReporter::rebufferReportContext(
+EstimatorContext TimingEstimatorReporter::rebufferReportContext(
     const Target& target,
     const OptimizationPolicyConfig& policy_config) const
 {
@@ -563,7 +563,7 @@ EstimatorContext DelayEstimatorReporter::rebufferReportContext(
   return *context;
 }
 
-void DelayEstimatorReporter::planRebufferReport(
+void TimingEstimatorReporter::planRebufferReport(
     const Target& report_target,
     const EstimatorContext& context,
     const OptimizationPolicyConfig& policy_config,
@@ -601,7 +601,7 @@ void DelayEstimatorReporter::planRebufferReport(
       first_tree = &tree;
     }
     const DelayEstimate delay_est
-        = DelayEstimator::estimateBufferTreeWithSidePaths(
+        = TimingEstimator::estimateBufferTreeWithSidePaths(
             estimator_context, tree.plan(), tree.sideContexts());
     const float raw_score = delay_est.arrival_impr - delay_est.side_loss;
     const bool legal = delay_est.legal && raw_score > 0.0f
@@ -623,7 +623,7 @@ void DelayEstimatorReporter::planRebufferReport(
   }
 }
 
-void DelayEstimatorReporter::buildRebufferProfiles(
+void TimingEstimatorReporter::buildRebufferProfiles(
     const RebufferRun& run,
     const EstimatorContext& context,
     const DelayEstimate& estimate,
@@ -662,8 +662,8 @@ void DelayEstimatorReporter::buildRebufferProfiles(
       golden_profile.before_stages, run.target_index + 1, *run.plan);
 }
 
-std::vector<DelayEstimatorReporter::StageProfileRow>
-DelayEstimatorReporter::buildRebufferCurrentStages(
+std::vector<TimingEstimatorReporter::StageProfileRow>
+TimingEstimatorReporter::buildRebufferCurrentStages(
     const EstimatorContext& context,
     const RebufferTreePlan& plan,
     const std::string& target_load_pin_name,
@@ -692,7 +692,7 @@ DelayEstimatorReporter::buildRebufferCurrentStages(
   return rows;
 }
 
-DelayEstimatorReporter::WorstSidePath DelayEstimatorReporter::worstSidePath(
+TimingEstimatorReporter::WorstSidePath TimingEstimatorReporter::worstSidePath(
     const std::vector<SidePathReport>& side_paths)
 {
   WorstSidePath worst{.golden_delta = kMissingValue,
@@ -722,8 +722,8 @@ DelayEstimatorReporter::WorstSidePath DelayEstimatorReporter::worstSidePath(
   return worst;
 }
 
-std::vector<DelayEstimatorReporter::SidePathReport>
-DelayEstimatorReporter::sidePathReports(
+std::vector<TimingEstimatorReporter::SidePathReport>
+TimingEstimatorReporter::sidePathReports(
     const std::vector<BufferTreeSidePathContext>& side_contexts,
     const std::vector<BufferTreeSidePathEvaluation>& side_evaluations,
     const std::vector<SideGoldenRow>& side_golden_rows)
@@ -740,7 +740,7 @@ DelayEstimatorReporter::sidePathReports(
   return side_paths;
 }
 
-void DelayEstimatorReporter::printRebufferSummary(
+void TimingEstimatorReporter::printRebufferSummary(
     const RebufferRun& run,
     const DelayEstimate& estimate,
     const float golden_delta,
@@ -816,8 +816,8 @@ void DelayEstimatorReporter::printRebufferSummary(
                          golden_profile.after_stages);
 }
 
-std::vector<DelayEstimatorReporter::SideGoldenRow>
-DelayEstimatorReporter::captureSideGoldenRows(
+std::vector<TimingEstimatorReporter::SideGoldenRow>
+TimingEstimatorReporter::captureSideGoldenRows(
     sta::Pin* driver_pin,
     const std::vector<BufferTreeSidePathContext>& side_contexts,
     const int report_levels,
@@ -845,8 +845,8 @@ DelayEstimatorReporter::captureSideGoldenRows(
   return side_golden_rows;
 }
 
-std::vector<DelayEstimatorReporter::StageProfileRow>
-DelayEstimatorReporter::buildRebufferCandidateStages(
+std::vector<TimingEstimatorReporter::StageProfileRow>
+TimingEstimatorReporter::buildRebufferCandidateStages(
     const EstimatorContext& context,
     const RebufferTreePlan& plan,
     const std::vector<StageEvaluation>& trace,
@@ -943,7 +943,7 @@ DelayEstimatorReporter::buildRebufferCandidateStages(
   return rows;
 }
 
-int DelayEstimatorReporter::applyRebufferTreeForGolden(
+int TimingEstimatorReporter::applyRebufferTreeForGolden(
     const RebufferRun& run,
     std::vector<StageProfileRow>& candidate_stages,
     GoldenProfile& golden_profile,
@@ -1011,7 +1011,7 @@ int DelayEstimatorReporter::applyRebufferTreeForGolden(
   return inserted_count;
 }
 
-void DelayEstimatorReporter::printSidePathImpactTable(
+void TimingEstimatorReporter::printSidePathImpactTable(
     const std::vector<SidePathReport>& side_paths) const
 {
   logger_->report("  {:>12} {:>12} {:>12} {:>12} {:>12} {:>12} {:>10}  {}",
@@ -1048,7 +1048,7 @@ void DelayEstimatorReporter::printSidePathImpactTable(
   }
 }
 
-void DelayEstimatorReporter::printRebufferSidePaths(
+void TimingEstimatorReporter::printRebufferSidePaths(
     const std::string& rebuffer_driver_pin_name,
     const EstimatorContext& context,
     const RebufferTreePlan& plan,
@@ -1137,7 +1137,7 @@ void DelayEstimatorReporter::printRebufferSidePaths(
 
 // === Phase implementations ================================================
 
-void DelayEstimatorReporter::measureGoldenAfterSwap(
+void TimingEstimatorReporter::measureGoldenAfterSwap(
     const TargetMatch& before_match,
     const std::vector<FixedStage>& fixed_stages,
     GoldenProfile& golden_profile) const
@@ -1162,7 +1162,7 @@ void DelayEstimatorReporter::measureGoldenAfterSwap(
   golden_profile.arrival_impr = golden_profile.before_arrival - after_arrival;
 }
 
-void DelayEstimatorReporter::printSummary(
+void TimingEstimatorReporter::printSummary(
     sta::Instance* inst,
     sta::LibertyCell* replacement,
     const TargetMatch& before_match,
@@ -1291,7 +1291,7 @@ void DelayEstimatorReporter::printSummary(
 
 // === Role helpers =========================================================
 
-const char* DelayEstimatorReporter::roleName(const Role role)
+const char* TimingEstimatorReporter::roleName(const Role role)
 {
   switch (role) {
     case Role::kFanin:
@@ -1305,7 +1305,7 @@ const char* DelayEstimatorReporter::roleName(const Role role)
   return "?";
 }
 
-DelayEstimatorReporter::Role DelayEstimatorReporter::roleFor(
+TimingEstimatorReporter::Role TimingEstimatorReporter::roleFor(
     const int stage_index,
     const int target_index)
 {
@@ -1322,7 +1322,7 @@ DelayEstimatorReporter::Role DelayEstimatorReporter::roleFor(
 
 // === Target selection =====================================================
 
-std::vector<sta::Pin*> DelayEstimatorReporter::outputPins(
+std::vector<sta::Pin*> TimingEstimatorReporter::outputPins(
     sta::Instance* inst) const
 {
   std::vector<sta::Pin*> pins;
@@ -1339,7 +1339,7 @@ std::vector<sta::Pin*> DelayEstimatorReporter::outputPins(
   return pins;
 }
 
-void DelayEstimatorReporter::errorNoSetupPathStage(sta::Instance* inst) const
+void TimingEstimatorReporter::errorNoSetupPathStage(sta::Instance* inst) const
 {
   logger_->error(RSZ,
                  3201,
@@ -1348,8 +1348,8 @@ void DelayEstimatorReporter::errorNoSetupPathStage(sta::Instance* inst) const
                  network_->pathName(inst));
 }
 
-std::optional<DelayEstimatorReporter::TargetMatch>
-DelayEstimatorReporter::findWorstTargetForInstance(
+std::optional<TimingEstimatorReporter::TargetMatch>
+TimingEstimatorReporter::findWorstTargetForInstance(
     sta::Instance* inst,
     const int delay_levels,
     sta::Pin* target_driver_pin) const
@@ -1432,9 +1432,9 @@ DelayEstimatorReporter::findWorstTargetForInstance(
 
 // === Profile construction =================================================
 
-DelayEstimatorReporter::EstimatorProfile
-DelayEstimatorReporter::buildLegacyProfile(const Target& target,
-                                           sta::LibertyCell* replacement) const
+TimingEstimatorReporter::EstimatorProfile
+TimingEstimatorReporter::buildLegacyProfile(const Target& target,
+                                            sta::LibertyCell* replacement) const
 {
   EstimatorProfile profile;
 
@@ -1544,8 +1544,8 @@ DelayEstimatorReporter::buildLegacyProfile(const Target& target,
   return profile;
 }
 
-DelayEstimatorReporter::StageProfileRow
-DelayEstimatorReporter::buildEstimatedCurrentStageRow(
+TimingEstimatorReporter::StageProfileRow
+TimingEstimatorReporter::buildEstimatedCurrentStageRow(
     const DelayStageState& stage,
     const int stage_index,
     const int target_index) const
@@ -1562,10 +1562,10 @@ DelayEstimatorReporter::buildEstimatedCurrentStageRow(
           .extra_delay = 0.0f};
 }
 
-DelayEstimatorReporter::StageProfileRow
-DelayEstimatorReporter::makeMissingStageRow(const Role role,
-                                            const std::string& pin_name,
-                                            const int path_index) const
+TimingEstimatorReporter::StageProfileRow
+TimingEstimatorReporter::makeMissingStageRow(const Role role,
+                                             const std::string& pin_name,
+                                             const int path_index) const
 {
   StageProfileRow row;
   row.valid = false;
@@ -1583,20 +1583,20 @@ DelayEstimatorReporter::makeMissingStageRow(const Role role,
   return row;
 }
 
-std::string DelayEstimatorReporter::stageDriverPinName(
+std::string TimingEstimatorReporter::stageDriverPinName(
     const DelayStageState& stage) const
 {
   return network_->pathName(stage.driver_pin);
 }
 
-std::string DelayEstimatorReporter::rebufferTreeStageName(
+std::string TimingEstimatorReporter::rebufferTreeStageName(
     const RebufferTreePlan& plan,
     const int buffer_stage_index) const
 {
   return rebufferTreeStageName(plan, plan.target_load_pin, buffer_stage_index);
 }
 
-std::string DelayEstimatorReporter::rebufferTreeStageName(
+std::string TimingEstimatorReporter::rebufferTreeStageName(
     const RebufferTreePlan& plan,
     const sta::Pin* load_pin,
     const int buffer_stage_index) const
@@ -1610,15 +1610,15 @@ std::string DelayEstimatorReporter::rebufferTreeStageName(
                      buffer_stage_index + 1);
 }
 
-bool DelayEstimatorReporter::isRebufferTreeWireStage(
+bool TimingEstimatorReporter::isRebufferTreeWireStage(
     const BufferTreePathStage& tree_stage) const
 {
   return tree_stage.type == BufferTreeStageType::kWire
          || tree_stage.type == BufferTreeStageType::kVia;
 }
 
-std::vector<DelayEstimatorReporter::StageProfileRow>
-DelayEstimatorReporter::buildRebufferTreePlaceholderRows(
+std::vector<TimingEstimatorReporter::StageProfileRow>
+TimingEstimatorReporter::buildRebufferTreePlaceholderRows(
     const RebufferTreePlan& plan) const
 {
   std::vector<StageProfileRow> placeholders;
@@ -1634,7 +1634,7 @@ DelayEstimatorReporter::buildRebufferTreePlaceholderRows(
   return placeholders;
 }
 
-void DelayEstimatorReporter::insertRebufferTreePlaceholders(
+void TimingEstimatorReporter::insertRebufferTreePlaceholders(
     std::vector<StageProfileRow>& rows,
     const int insert_index,
     const RebufferTreePlan& plan) const
@@ -1653,8 +1653,8 @@ void DelayEstimatorReporter::insertRebufferTreePlaceholders(
               placeholders.end());
 }
 
-std::vector<DelayEstimatorReporter::FixedStage>
-DelayEstimatorReporter::captureSidePathFixedStages(
+std::vector<TimingEstimatorReporter::FixedStage>
+TimingEstimatorReporter::captureSidePathFixedStages(
     sta::Pin* driver_pin,
     const sta::Pin* load_pin,
     const int delay_levels,
@@ -1725,12 +1725,13 @@ DelayEstimatorReporter::captureSidePathFixedStages(
                                            : connectivity_fixed_stages;
 }
 
-std::vector<DelayEstimatorReporter::FixedStage>
-DelayEstimatorReporter::collectSidePathStages(const sta::PathExpanded& expanded,
-                                              const sta::Path* path,
-                                              const int driver_path_index,
-                                              const int load_path_index,
-                                              const int delay_levels) const
+std::vector<TimingEstimatorReporter::FixedStage>
+TimingEstimatorReporter::collectSidePathStages(
+    const sta::PathExpanded& expanded,
+    const sta::Path* path,
+    const int driver_path_index,
+    const int load_path_index,
+    const int delay_levels) const
 {
   std::vector<FixedStage> fixed_stages;
   int fanout_stage_count = 0;
@@ -1763,16 +1764,16 @@ DelayEstimatorReporter::collectSidePathStages(const sta::PathExpanded& expanded,
 
     FailReason ignored_reason = FailReason::kNone;
     const std::optional<EstimatorContext> stage_context
-        = DelayEstimator::buildContext(resizer_,
-                                       stage_inst,
-                                       stage_pin,
-                                       expanded,
-                                       path_index,
-                                       scene,
-                                       min_max,
-                                       0,
-                                       &ignored_reason,
-                                       kStaSlewBias);
+        = TimingEstimator::buildContext(resizer_,
+                                        stage_inst,
+                                        stage_pin,
+                                        expanded,
+                                        path_index,
+                                        scene,
+                                        min_max,
+                                        0,
+                                        &ignored_reason,
+                                        kStaSlewBias);
     if (!stage_context.has_value()) {
       continue;
     }
@@ -1803,7 +1804,7 @@ DelayEstimatorReporter::collectSidePathStages(const sta::PathExpanded& expanded,
   return fixed_stages;
 }
 
-void DelayEstimatorReporter::assignNextPins(
+void TimingEstimatorReporter::assignNextPins(
     std::vector<FixedStage>& fixed_stages,
     const sta::PathExpanded& expanded,
     const sta::Pin* load_pin,
@@ -1861,8 +1862,8 @@ void DelayEstimatorReporter::assignNextPins(
   }
 }
 
-std::vector<DelayEstimatorReporter::FixedStage>
-DelayEstimatorReporter::captureSidePathConnectivityFixedStages(
+std::vector<TimingEstimatorReporter::FixedStage>
+TimingEstimatorReporter::captureSidePathConnectivityFixedStages(
     sta::Pin* driver_pin,
     const sta::Pin* load_pin,
     const std::vector<FixedStage>& path_fixed_stages,
@@ -1990,7 +1991,7 @@ DelayEstimatorReporter::captureSidePathConnectivityFixedStages(
   return fixed_stages;
 }
 
-sta::Pin* DelayEstimatorReporter::netDriver(sta::Net* net) const
+sta::Pin* TimingEstimatorReporter::netDriver(sta::Net* net) const
 {
   if (net == nullptr) {
     return nullptr;
@@ -2007,7 +2008,7 @@ sta::Pin* DelayEstimatorReporter::netDriver(sta::Net* net) const
   return nullptr;
 }
 
-sta::Pin* DelayEstimatorReporter::dbNetDriver(sta::Pin* load_pin) const
+sta::Pin* TimingEstimatorReporter::dbNetDriver(sta::Pin* load_pin) const
 {
   if (load_pin == nullptr) {
     return nullptr;
@@ -2059,7 +2060,7 @@ sta::Pin* DelayEstimatorReporter::dbNetDriver(sta::Pin* load_pin) const
   return nullptr;
 }
 
-const sta::TimingArc* DelayEstimatorReporter::firstGraphArc(
+const sta::TimingArc* TimingEstimatorReporter::firstGraphArc(
     sta::Pin* input_pin,
     sta::Pin* driver_pin,
     const sta::RiseFall* input_rf,
@@ -2089,8 +2090,8 @@ const sta::TimingArc* DelayEstimatorReporter::firstGraphArc(
   return nullptr;
 }
 
-std::vector<DelayEstimatorReporter::StageProfileRow>
-DelayEstimatorReporter::buildSidePathCurrentRows(
+std::vector<TimingEstimatorReporter::StageProfileRow>
+TimingEstimatorReporter::buildSidePathCurrentRows(
     const EstimatorContext& target_context,
     const BufferTreeSidePathContext& side_context,
     const RebufferTreePlan& plan) const
@@ -2115,8 +2116,8 @@ DelayEstimatorReporter::buildSidePathCurrentRows(
   return rows;
 }
 
-std::vector<DelayEstimatorReporter::StageProfileRow>
-DelayEstimatorReporter::buildSidePathCandidateRows(
+std::vector<TimingEstimatorReporter::StageProfileRow>
+TimingEstimatorReporter::buildSidePathCandidateRows(
     const BufferTreeSidePathContext& side_context,
     const BufferTreeSidePathEvaluation& side_eval,
     const RebufferTreePlan& plan) const
@@ -2206,7 +2207,7 @@ DelayEstimatorReporter::buildSidePathCandidateRows(
   return rows;
 }
 
-DelayEstimatorReporter::StageProfileRow DelayEstimatorReporter::loadWireRow(
+TimingEstimatorReporter::StageProfileRow TimingEstimatorReporter::loadWireRow(
     const std::string& pin_name,
     const int path_index,
     const float input_slew,
@@ -2227,15 +2228,15 @@ DelayEstimatorReporter::StageProfileRow DelayEstimatorReporter::loadWireRow(
           .arc_match_relaxed = arc_match_relaxed};
 }
 
-void DelayEstimatorReporter::foldWire(StageProfileRow& row,
-                                      const StageEvaluation& eval)
+void TimingEstimatorReporter::foldWire(StageProfileRow& row,
+                                       const StageEvaluation& eval)
 {
   row.wire_delay += eval.wire_delay;
   row.extra_delay += eval.wire_delay;
   row.arc_match_relaxed = row.arc_match_relaxed || eval.arc_match_relaxed;
 }
 
-void DelayEstimatorReporter::splitFinalLoadWire(
+void TimingEstimatorReporter::splitFinalLoadWire(
     std::vector<StageProfileRow>& rows,
     const std::string& load_pin_name,
     const char* row_label) const
@@ -2275,7 +2276,7 @@ void DelayEstimatorReporter::splitFinalLoadWire(
   rows.insert(rows.begin() + insert_index, load_wire_row);
 }
 
-void DelayEstimatorReporter::insertSidePathPlaceholders(
+void TimingEstimatorReporter::insertSidePathPlaceholders(
     std::vector<StageProfileRow>& rows,
     const int branch_row_count) const
 {
@@ -2295,7 +2296,7 @@ void DelayEstimatorReporter::insertSidePathPlaceholders(
   rows.insert(rows.begin() + 1, placeholders.begin(), placeholders.end());
 }
 
-void DelayEstimatorReporter::alignSidePathCandidateNames(
+void TimingEstimatorReporter::alignSidePathCandidateNames(
     std::vector<StageProfileRow>& candidate_rows,
     const std::vector<StageProfileRow>& golden_after_rows) const
 {
@@ -2313,8 +2314,8 @@ void DelayEstimatorReporter::alignSidePathCandidateNames(
   }
 }
 
-DelayEstimatorReporter::EstimatorProfile
-DelayEstimatorReporter::buildDelayEstimatorProfile(
+TimingEstimatorReporter::EstimatorProfile
+TimingEstimatorReporter::buildTimingEstimatorProfile(
     const Target& target,
     sta::LibertyCell* replacement,
     const int delay_levels) const
@@ -2333,7 +2334,7 @@ DelayEstimatorReporter::buildDelayEstimatorProfile(
   // would compute.
   std::vector<StageEvaluation> trace;
   const DelayEstimate estimate
-      = DelayEstimator::estimate(*context, replacement, &trace);
+      = TimingEstimator::estimate(*context, replacement, &trace);
   profile.legal = estimate.legal;
   profile.fail_reason = estimate.reason;
 
@@ -2386,9 +2387,9 @@ DelayEstimatorReporter::buildDelayEstimatorProfile(
   return profile;
 }
 
-std::vector<DelayEstimatorReporter::FixedStage>
-DelayEstimatorReporter::captureFixedStages(const Target& target,
-                                           const int delay_levels) const
+std::vector<TimingEstimatorReporter::FixedStage>
+TimingEstimatorReporter::captureFixedStages(const Target& target,
+                                            const int delay_levels) const
 {
   std::vector<FixedStage> fixed_stages;
   FailReason fail_reason = FailReason::kNone;
@@ -2432,8 +2433,8 @@ DelayEstimatorReporter::captureFixedStages(const Target& target,
   return fixed_stages;
 }
 
-std::vector<DelayEstimatorReporter::StageProfileRow>
-DelayEstimatorReporter::buildGoldenStageRows(
+std::vector<TimingEstimatorReporter::StageProfileRow>
+TimingEstimatorReporter::buildGoldenStageRows(
     const std::vector<FixedStage>& fixed_stages) const
 {
   std::vector<StageProfileRow> rows;
@@ -2444,8 +2445,9 @@ DelayEstimatorReporter::buildGoldenStageRows(
   return rows;
 }
 
-DelayEstimatorReporter::StageProfileRow
-DelayEstimatorReporter::buildGoldenStageRow(const FixedStage& fixed_stage) const
+TimingEstimatorReporter::StageProfileRow
+TimingEstimatorReporter::buildGoldenStageRow(
+    const FixedStage& fixed_stage) const
 {
   StageProfileRow row{.path_index = fixed_stage.state.path_index,
                       .role = fixed_stage.role,
@@ -2503,7 +2505,7 @@ DelayEstimatorReporter::buildGoldenStageRow(const FixedStage& fixed_stage) const
     }
   }
 
-  // For the target replacement only, mirror DelayEstimator's relaxed fallback
+  // For the target replacement only, mirror TimingEstimator's relaxed fallback
   // so default current arcs can be compared against conditional replacement
   // arcs in the golden post-ECO table.
   // Try a relaxed match first, then any arc.
@@ -2565,14 +2567,14 @@ DelayEstimatorReporter::buildGoldenStageRow(const FixedStage& fixed_stage) const
 
 // === Path / context utilities =============================================
 
-bool DelayEstimatorReporter::pickWorstArc(const DelayStageState& stage,
-                                          sta::Vertex* input_vertex,
-                                          sta::Vertex* driver_vertex,
-                                          const int dcalc_ap,
-                                          const bool relaxed_only,
-                                          sta::Edge*& gate_edge,
-                                          const sta::TimingArc*& gate_arc,
-                                          float& delay) const
+bool TimingEstimatorReporter::pickWorstArc(const DelayStageState& stage,
+                                           sta::Vertex* input_vertex,
+                                           sta::Vertex* driver_vertex,
+                                           const int dcalc_ap,
+                                           const bool relaxed_only,
+                                           sta::Edge*& gate_edge,
+                                           const sta::TimingArc*& gate_arc,
+                                           float& delay) const
 {
   bool found = false;
   sta::VertexInEdgeIterator edge_iter(driver_vertex, graph_);
@@ -2604,7 +2606,7 @@ bool DelayEstimatorReporter::pickWorstArc(const DelayStageState& stage,
   return found;
 }
 
-std::optional<EstimatorContext> DelayEstimatorReporter::contextForTarget(
+std::optional<EstimatorContext> TimingEstimatorReporter::contextForTarget(
     const Target& target,
     const int delay_levels,
     FailReason* fail_reason) const
@@ -2613,11 +2615,11 @@ std::optional<EstimatorContext> DelayEstimatorReporter::contextForTarget(
       && target.estimator_context->delay_estimation_levels == delay_levels) {
     return target.estimator_context;
   }
-  return DelayEstimator::buildContext(
+  return TimingEstimator::buildContext(
       resizer_, target, delay_levels, fail_reason, kStaSlewBias);
 }
 
-void DelayEstimatorReporter::prepareTargetContext(
+void TimingEstimatorReporter::prepareTargetContext(
     Target& target,
     sta::Instance* inst,
     sta::Pin* driver_pin,
@@ -2639,20 +2641,20 @@ void DelayEstimatorReporter::prepareTargetContext(
   }
 
   FailReason ignored_reason = FailReason::kNone;
-  target.estimator_context = DelayEstimator::buildContext(resizer_,
-                                                          inst,
-                                                          driver_pin,
-                                                          expanded,
-                                                          path_index,
-                                                          scene,
-                                                          min_max,
-                                                          delay_levels,
-                                                          &ignored_reason,
-                                                          kStaSlewBias);
+  target.estimator_context = TimingEstimator::buildContext(resizer_,
+                                                           inst,
+                                                           driver_pin,
+                                                           expanded,
+                                                           path_index,
+                                                           scene,
+                                                           min_max,
+                                                           delay_levels,
+                                                           &ignored_reason,
+                                                           kStaSlewBias);
 }
 
-float DelayEstimatorReporter::pathWireDelay(const sta::PathExpanded& expanded,
-                                            const int path_index) const
+float TimingEstimatorReporter::pathWireDelay(const sta::PathExpanded& expanded,
+                                             const int path_index) const
 {
   if (path_index + 1 >= expanded.size()) {
     return 0.0f;
@@ -2667,7 +2669,7 @@ float DelayEstimatorReporter::pathWireDelay(const sta::PathExpanded& expanded,
       next_path->arrival(), driver_path->arrival(), resizer_.staState()));
 }
 
-float DelayEstimatorReporter::fixedStageWireDelay(
+float TimingEstimatorReporter::fixedStageWireDelay(
     const FixedStage& fixed_stage) const
 {
   if (fixed_stage.next_pin_name.empty()) {
@@ -2707,7 +2709,7 @@ float DelayEstimatorReporter::fixedStageWireDelay(
          - arrivalAtDriver(driver_pin, fixed_stage.state.arc.scene);
 }
 
-std::string DelayEstimatorReporter::stagePinName(
+std::string TimingEstimatorReporter::stagePinName(
     const sta::PathExpanded& expanded,
     const int path_index) const
 {
@@ -2719,8 +2721,8 @@ std::string DelayEstimatorReporter::stagePinName(
   return network_->pathName(pin);
 }
 
-float DelayEstimatorReporter::arrivalAtPinName(const std::string& pin_name,
-                                               const sta::Scene* scene) const
+float TimingEstimatorReporter::arrivalAtPinName(const std::string& pin_name,
+                                                const sta::Scene* scene) const
 {
   sta::Pin* pin = network_->findPin(pin_name);
   if (pin == nullptr) {
@@ -2730,8 +2732,8 @@ float DelayEstimatorReporter::arrivalAtPinName(const std::string& pin_name,
   return arrivalAtDriver(pin, scene);
 }
 
-float DelayEstimatorReporter::arrivalAtDriver(sta::Pin* driver_pin,
-                                              const sta::Scene* scene) const
+float TimingEstimatorReporter::arrivalAtDriver(sta::Pin* driver_pin,
+                                               const sta::Scene* scene) const
 {
   sta::Vertex* driver_vertex = graph_->pinDrvrVertex(driver_pin);
   if (driver_vertex == nullptr) {
@@ -2752,22 +2754,22 @@ float DelayEstimatorReporter::arrivalAtDriver(sta::Pin* driver_pin,
 
 // === Print helpers ========================================================
 
-const DelayEstimatorReporter::StageProfileRow&
-DelayEstimatorReporter::rowOrEmpty(const std::vector<StageProfileRow>& rows,
-                                   const size_t index)
+const TimingEstimatorReporter::StageProfileRow&
+TimingEstimatorReporter::rowOrEmpty(const std::vector<StageProfileRow>& rows,
+                                    const size_t index)
 {
   static const StageProfileRow kEmpty;
   return index < rows.size() ? rows[index] : kEmpty;
 }
 
-const DelayEstimatorReporter::StageProfileRow* DelayEstimatorReporter::validRow(
-    const std::vector<StageProfileRow>& rows,
-    const size_t index)
+const TimingEstimatorReporter::StageProfileRow*
+TimingEstimatorReporter::validRow(const std::vector<StageProfileRow>& rows,
+                                  const size_t index)
 {
   return index < rows.size() && rows[index].valid ? &rows[index] : nullptr;
 }
 
-void DelayEstimatorReporter::printStageWindowDetail(
+void TimingEstimatorReporter::printStageWindowDetail(
     const std::vector<StageProfileRow>& estimated_current,
     const std::vector<StageProfileRow>& estimated_candidate,
     const std::vector<StageProfileRow>& golden_before,

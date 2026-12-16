@@ -9,8 +9,8 @@
 
 #include "engine/OptimizationPolicyConfig.hh"
 #include "engine/OptimizerTypes.hh"
-#include "estimator/DelayEstimator.hh"
 #include "estimator/SequentialTimingEstimator.hh"
+#include "estimator/TimingEstimator.hh"
 #include "move/CellSwap.hh"
 #include "move/RebufferCandidate.hh"
 #include "move/SizeDownFanoutCandidate.hh"
@@ -111,7 +111,7 @@ Estimate SetupScorer::score(const CellSwapCandidate& candidate) const
     return makeRejectedEstimate("missing_estimator_context");
   }
   const DelayEstimate delay_est
-      = DelayEstimator::estimate(*context, replacement);
+      = TimingEstimator::estimate(*context, replacement);
   if (!delay_est.legal) {
     if (candidate.type() == MoveType::kSizeUp) {
       // The opposite-transition reject carries the target gain in its score.
@@ -158,7 +158,7 @@ Estimate SetupScorer::score(const RebufferCandidate& candidate) const
   const EstimatorContext& estimator_context
       = *candidate.target().estimator_context;
   const DelayEstimate delay_est
-      = DelayEstimator::estimateBufferTreeWithSidePaths(
+      = TimingEstimator::estimateBufferTreeWithSidePaths(
           estimator_context, candidate.plan(), candidate.sideContexts());
   const float raw_score = delay_est.arrival_impr - delay_est.side_loss;
   Estimate estimate{.reason = failReasonName(delay_est.reason)};
@@ -201,7 +201,7 @@ Estimate SetupScorer::score(const SplitLoadCandidate& candidate) const
 
   // The path gain: the target driver sheds the moved loads.
   DelayEstimate delay_est
-      = DelayEstimator::estimateLoadChange(context, input.target_load_delta);
+      = TimingEstimator::estimateLoadChange(context, input.target_load_delta);
   if (!delay_est.legal) {
     return {
         .legal = false,
@@ -216,13 +216,13 @@ Estimate SetupScorer::score(const SplitLoadCandidate& candidate) const
   // The moved loads arrive through the faster driver and the new buffer.
   float driver_delay = 0.0f;
   float buffer_delay = 0.0f;
-  if (!DelayEstimator::findArcDelay(
+  if (!TimingEstimator::findArcDelay(
           stage.arc,
           stage.input_slew,
           std::max(stage.load_cap + input.target_load_delta, 0.0f),
           stage.arc.currentCell(),
           driver_delay)
-      || !DelayEstimator::findBufferDelay(
+      || !TimingEstimator::findBufferDelay(
           context,
           input.resized_cell,
           stage.current_slew,
@@ -236,7 +236,7 @@ Estimate SetupScorer::score(const SplitLoadCandidate& candidate) const
 
   const float moved_delta
       = driver_delay - stage.current_model_delay + buffer_delay;
-  DelayEstimator::chargeMovedLoads(
+  TimingEstimator::chargeMovedLoads(
       context, input.moved_loads, moved_delta, delay_est);
 
   const float gain = delay_est.arrival_impr - delay_est.side_loss;
@@ -324,7 +324,7 @@ Estimate SetupScorer::score(const SizeDownFanoutCandidate& candidate) const
       || !load.step_down.target_load_delta.has_value()) {
     return {.legal = false, .reason = "missing_estimator_context"};
   }
-  const DelayEstimate delay_est = DelayEstimator::estimateLoadChange(
+  const DelayEstimate delay_est = TimingEstimator::estimateLoadChange(
       *candidate.target().estimator_context, *load.step_down.target_load_delta);
   Estimate estimate{
       .legal = delay_est.legal,

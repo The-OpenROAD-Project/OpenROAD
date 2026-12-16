@@ -9,8 +9,8 @@
 #include <vector>
 
 #include "engine/OptimizerTypes.hh"
-#include "estimator/DelayEstimator.hh"
 #include "estimator/PowerEstimator.hh"
+#include "estimator/TimingEstimator.hh"
 #include "move/MoveScorer.hh"
 #include "policy/power/VtBudget.hh"
 

@@ -56,7 +56,7 @@ class TestSplitLoadMt : public TestResizerMt
     target.fanout = kFanoutCount;
     FailReason fail_reason = FailReason::kNone;
     target.estimator_context
-        = DelayEstimator::buildContext(resizer_, target, 0, &fail_reason);
+        = TimingEstimator::buildContext(resizer_, target, 0, &fail_reason);
     EXPECT_TRUE(target.estimator_context.has_value())
         << failReasonName(fail_reason);
     return target;

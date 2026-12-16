@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026-2026, The OpenROAD Authors
 
-#include "estimator/DelayEstimator.hh"
+#include "estimator/TimingEstimator.hh"
 
 #include <algorithm>
 #include <array>
@@ -19,7 +19,7 @@
 #include "db_sta/dbSta.hh"
 #include "engine/OptimizerTypes.hh"
 #include "engine/profile/RepairSetupProfiler.hh"
-#include "estimator/DelayEstimatorInternal.hh"
+#include "estimator/TimingEstimatorInternal.hh"
 #include "rsz/Resizer.hh"
 #include "sta/ArcDelayCalc.hh"
 #include "sta/Delay.hh"
@@ -370,7 +370,7 @@ bool lookupArcDelayAndSlewForArc(const sta::Scene* scene,
 
 }  // namespace
 
-// Shared with DelayEstimatorBufferTree.cc.
+// Shared with TimingEstimatorBufferTree.cc.
 namespace estimator_detail {
 
 bool lookupArcDelayAndSlew(const SelectedArc& arc,
@@ -989,7 +989,7 @@ float maxTargetInputCapDelta(Resizer& resizer,
 
 void prepareFaninNeighborSlewBias(Resizer& resizer,
                                   EstimatorContext& context,
-                                  DelayEstimatorCache* cache)
+                                  TimingEstimatorCache* cache)
 {
   // STA slew bias is applied only to the immediate fanin driver stage.
   if (context.target_stage_index <= 0) {
@@ -1019,13 +1019,13 @@ void prepareFaninNeighborSlewBias(Resizer& resizer,
 
 }  // namespace
 
-void DelayEstimatorCache::clear()
+void TimingEstimatorCache::clear()
 {
-  *this = DelayEstimatorCache{};
+  *this = TimingEstimatorCache{};
 }
 
 // The equivalent-cell envelope does not change within a policy run.
-float DelayEstimatorCache::maxEquivalentInputCapIncrease(
+float TimingEstimatorCache::maxEquivalentInputCapIncrease(
     Resizer& resizer,
     const DelayStageState& target_stage)
 {
@@ -1042,7 +1042,7 @@ float DelayEstimatorCache::maxEquivalentInputCapIncrease(
   return cached->second;
 }
 
-size_t DelayEstimatorCache::SlewBiasModelKey::Hash::operator()(
+size_t TimingEstimatorCache::SlewBiasModelKey::Hash::operator()(
     const SlewBiasModelKey& key) const
 {
   size_t seed = 0;
@@ -1068,10 +1068,10 @@ size_t DelayEstimatorCache::SlewBiasModelKey::Hash::operator()(
 // Every input read by buildSlewBiasModel(): the stage identity and slews, the
 // sampled load range, and the live reduced Pi model of the driver net. A
 // missing Pi model disables memoization because sampling would fail anyway.
-std::optional<DelayEstimatorCache::SlewBiasModelKey>
-DelayEstimatorCache::makeSlewBiasModelKey(Resizer& resizer,
-                                          const DelayStageState& stage,
-                                          const float max_load_delta)
+std::optional<TimingEstimatorCache::SlewBiasModelKey>
+TimingEstimatorCache::makeSlewBiasModelKey(Resizer& resizer,
+                                           const DelayStageState& stage,
+                                           const float max_load_delta)
 {
   sta::Parasitics* parasitics = stage.arc.scene->parasitics(stage.arc.min_max);
   sta::ArcDelayCalc* arc_delay_calc = resizer.staState()->arcDelayCalc();
@@ -1116,7 +1116,7 @@ DelayEstimatorCache::makeSlewBiasModelKey(Resizer& resizer,
   return key;
 }
 
-SlewBiasModel DelayEstimatorCache::getOrSampleSlewBias(
+SlewBiasModel TimingEstimatorCache::getOrSampleSlewBias(
     Resizer& resizer,
     const DelayStageState& stage,
     const float max_load_delta)
@@ -1139,7 +1139,7 @@ SlewBiasModel DelayEstimatorCache::getOrSampleSlewBias(
   return model;
 }
 
-// Shared with DelayEstimatorBufferTree.cc.
+// Shared with TimingEstimatorBufferTree.cc.
 namespace estimator_detail {
 
 // Estimate the post-ECO driver output slew for the selected transition.  When
@@ -1570,7 +1570,7 @@ bool includeLatchFaninStages(const Resizer& resizer,
 
 }  // namespace
 
-// Shared with DelayEstimatorBufferTree.cc.
+// Shared with TimingEstimatorBufferTree.cc.
 namespace estimator_detail {
 
 DelayEstimate makeEstimate(const float current_delay,
@@ -1851,12 +1851,12 @@ void applyFaninSideLoss(const EstimatorContext& context,
     return;
   }
 
-  const DelayEstimator::FaninSideLoss side
-      = DelayEstimator::faninSideLoss(context.fanin_side_nets,
-                                      candidate_scene_cell,
-                                      selected_fanin_delay_delta,
-                                      selected_fanin_slew_delta,
-                                      context.skip_target_side_loads);
+  const TimingEstimator::FaninSideLoss side
+      = TimingEstimator::faninSideLoss(context.fanin_side_nets,
+                                       candidate_scene_cell,
+                                       selected_fanin_delay_delta,
+                                       selected_fanin_slew_delta,
+                                       context.skip_target_side_loads);
   if (side.side_paths == 0) {
     return;
   }
@@ -2023,25 +2023,25 @@ DelayEstimate estimateWindow(const EstimatorContext& context,
 
 }  // namespace
 
-bool DelayEstimator::findArcDelay(const SelectedArc& arc,
-                                  const float input_slew,
-                                  const float load_cap,
-                                  const sta::LibertyCell* cell,
-                                  float& delay)
+bool TimingEstimator::findArcDelay(const SelectedArc& arc,
+                                   const float input_slew,
+                                   const float load_cap,
+                                   const sta::LibertyCell* cell,
+                                   float& delay)
 {
   float output_slew = 0.0f;
   return lookupArcDelayAndSlew(
       arc, input_slew, load_cap, cell, delay, output_slew);
 }
 
-std::optional<EstimatorContext> DelayEstimator::buildContext(
+std::optional<EstimatorContext> TimingEstimator::buildContext(
     Resizer& resizer,
     const Target& target,
     const int delay_levels,
     FailReason* fail_reason,
     const bool use_sta_slew_bias,
     const bool include_latch_fanin,
-    DelayEstimatorCache* cache,
+    TimingEstimatorCache* cache,
     const FaninSideLoadOptions* fanin_side_loads,
     const bool dual_rf_eval)
 {
@@ -2079,7 +2079,7 @@ std::optional<EstimatorContext> DelayEstimator::buildContext(
                       dual_rf_eval);
 }
 
-std::optional<EstimatorContext> DelayEstimator::buildContext(
+std::optional<EstimatorContext> TimingEstimator::buildContext(
     Resizer& resizer,
     sta::Instance* inst,
     sta::Pin* driver_pin,
@@ -2091,7 +2091,7 @@ std::optional<EstimatorContext> DelayEstimator::buildContext(
     FailReason* fail_reason,
     const bool use_sta_slew_bias,
     const bool include_latch_fanin,
-    DelayEstimatorCache* cache,
+    TimingEstimatorCache* cache,
     const FaninSideLoadOptions* fanin_side_loads,
     const bool dual_rf_eval)
 {
@@ -2182,9 +2182,9 @@ float oppositeRfSideLoss(const float opposite_slack, const float delay_delta)
          - std::min(opposite_slack - delay_delta, 0.0f);
 }
 
-DelayEstimate DelayEstimator::estimate(const EstimatorContext& context,
-                                       const sta::LibertyCell* candidate_cell,
-                                       std::vector<StageEvaluation>* trace)
+DelayEstimate TimingEstimator::estimate(const EstimatorContext& context,
+                                        const sta::LibertyCell* candidate_cell,
+                                        std::vector<StageEvaluation>* trace)
 {
   // path_stages always contains at least the target stage by construction,
   // so estimateWindow handles delay_levels=0 (size 1) and >0 uniformly.
@@ -2194,7 +2194,7 @@ DelayEstimate DelayEstimator::estimate(const EstimatorContext& context,
   return estimateWindow(context, candidate_cell, trace);
 }
 
-DelayEstimate DelayEstimator::estimateLoadChange(
+DelayEstimate TimingEstimator::estimateLoadChange(
     const EstimatorContext& context,
     const float target_load_delta)
 {
@@ -2202,21 +2202,21 @@ DelayEstimate DelayEstimator::estimateLoadChange(
       context, context.target().arc.currentCell(), nullptr, target_load_delta);
 }
 
-bool DelayEstimator::findBufferDelay(const EstimatorContext& context,
-                                     const sta::LibertyCell* buffer_cell,
-                                     const float input_slew,
-                                     const float load_cap,
-                                     float& delay)
+bool TimingEstimator::findBufferDelay(const EstimatorContext& context,
+                                      const sta::LibertyCell* buffer_cell,
+                                      const float input_slew,
+                                      const float load_cap,
+                                      float& delay)
 {
   float output_slew = 0.0f;
   return lookupBufferDelayAndSlew(
       context.target(), buffer_cell, input_slew, load_cap, delay, output_slew);
 }
 
-void DelayEstimator::chargeMovedLoads(const EstimatorContext& context,
-                                      const std::vector<SideLoad>& loads,
-                                      const float delay_delta,
-                                      DelayEstimate& estimate)
+void TimingEstimator::chargeMovedLoads(const EstimatorContext& context,
+                                       const std::vector<SideLoad>& loads,
+                                       const float delay_delta,
+                                       DelayEstimate& estimate)
 {
   if (loads.empty()) {
     return;
@@ -2239,7 +2239,7 @@ void DelayEstimator::chargeMovedLoads(const EstimatorContext& context,
                  estimate);
 }
 
-std::vector<FaninSideNet> DelayEstimator::collectFaninSideNets(
+std::vector<FaninSideNet> TimingEstimator::collectFaninSideNets(
     Resizer& resizer,
     sta::Instance* inst,
     const sta::MinMax* min_max,
@@ -2248,7 +2248,7 @@ std::vector<FaninSideNet> DelayEstimator::collectFaninSideNets(
   return collectSideNets(resizer, inst, min_max, options, nullptr, nullptr);
 }
 
-DelayEstimator::FaninSideLoss DelayEstimator::faninSideLoss(
+TimingEstimator::FaninSideLoss TimingEstimator::faninSideLoss(
     const std::vector<FaninSideNet>& side_nets,
     const sta::LibertyCell* candidate_scene_cell,
     const float selected_fanin_delay_delta,

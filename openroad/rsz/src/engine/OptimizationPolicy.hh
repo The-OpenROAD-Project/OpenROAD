@@ -10,7 +10,7 @@
 
 #include "engine/OptimizerTypes.hh"
 #include "engine/ProgressReporter.hh"
-#include "estimator/DelayEstimator.hh"
+#include "estimator/TimingEstimator.hh"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
 
@@ -110,7 +110,7 @@ class OptimizationPolicy
       const OptimizationPolicyConfig& policy_config,
       const std::unordered_set<const sta::Pin*>* critical_load_pins,
       bool include_latch_fanin,
-      DelayEstimatorCache* cache,
+      TimingEstimatorCache* cache,
       FailReason* fail_reason);
 
  protected:
@@ -191,7 +191,7 @@ class OptimizationPolicy
   std::unique_ptr<utl::ThreadPool> thread_pool_;
   // Main-thread caches; library configuration stays fixed until the next
   // start().
-  mutable DelayEstimatorCache estimator_cache_;
+  mutable TimingEstimatorCache estimator_cache_;
   mutable EquivPinCache equiv_pin_cache_;
   bool converged_{false};
   bool result_{false};
