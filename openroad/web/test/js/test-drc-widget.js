@@ -615,6 +615,33 @@ describe('DrcWidget', () => {
             assert.deepEqual(markerRequests(requests), [['DRC', false], ['', false]]);
             assert.equal(widget.element.querySelector('.drc-loading'), null);
         });
+
+        it('sends (none) when a command removes the category waiting to load', async () => {
+            const categories = [{ name: 'DRC', count: 2 }];
+            const { app, requests, pending } = createDeferredApp(categories);
+            const widget = new DrcWidget(app, () => {});
+            await waitForMicrotasks();
+            pending.shift().resolve(sameIdTree());
+            await waitForMicrotasks();
+            // Leaves a (none) in flight after the server has confirmed one.
+            choose(widget, '');
+            choose(widget, 'DRC');
+            choose(widget, '');
+            await waitForMicrotasks();
+            pending.shift().resolve({ subcategories: [] });
+            await waitForMicrotasks();
+
+            choose(widget, 'DRC');
+            categories.length = 0;
+            widget.refresh();
+            await waitForMicrotasks();
+            pending.shift().resolve({ subcategories: [] });
+            await waitForMicrotasks();
+
+            assert.deepEqual(markerRequests(requests),
+                             [['DRC', false], ['', false], ['', false], ['', false]]);
+            assert.equal(widget.element.querySelector('.drc-loading'), null);
+        });
     });
 
     // The server runs a session's requests in parallel, so a later request

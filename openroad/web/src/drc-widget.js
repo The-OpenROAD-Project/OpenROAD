@@ -86,10 +86,10 @@ export class DrcWidget {
                 this._activeCategory = this._categories[0].name;
                 this._categorySelect.value = this._activeCategory;
             }
-            // A category that is gone, even while it loads, or a "(none)" the
-            // server refused, must still reach the server.
+            // A category that is gone, even while it loads or waits to be sent,
+            // or a "(none)" the server refused, must still reach the server.
             if (this._activeCategory || this._serverCategory
-                || this._inFlightCategory) {
+                || this._inFlightCategory || this._queuedLoad?.category) {
                 this._loadMarkers();
             }
         });
