@@ -169,6 +169,12 @@ set_sink_clustering_size(unsigned size)
 }
 
 void
+set_sink_clustering_method(const char* method)
+{
+  getTritonCts()->getParms()->setSinkClusteringMethod(method);
+}
+
+void
 set_clustering_diameter(double distance)
 {
   getTritonCts()->getParms()->setMaxDiameter(distance);
@@ -370,6 +376,12 @@ get_sink_clustering_levels()
   return getTritonCts()->getParms()->getSinkClusteringLevels();
 }
 
+std::string
+get_sink_clustering_method()
+{
+  return getTritonCts()->getParms()->getSinkClusteringMethodName();
+}
+
 double
 get_sink_clustering_max_diameter()
 {
@@ -483,6 +495,11 @@ void
 reset_clustering_diameter()
 {
   getTritonCts()->getParms()->resetMaxDiameter();
+}
+void
+reset_sink_clustering_method()
+{
+  getTritonCts()->getParms()->resetSinkClusteringMethod();
 }
 void
 reset_sink_clustering_size()

@@ -70,6 +70,7 @@ PASSFAIL_TESTS = [
     "dont_touch_skipped_net",
     "dont_touch_timing_buffer",
     "hier_dummy_load",
+    "sink_clustering_method",
 ]
 
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
@@ -255,6 +256,9 @@ filegroup(
             "simple_test_hier": [
                 "simple_test_hier_out.vok",
             ],
+            "sink_clustering_method": [
+                "cts-helpers.tcl",
+            ],
             "skip_nets": [
                 "gated_clock2.def",
             ],
@@ -312,6 +316,16 @@ cc_test(
 )
 
 cc_test(
+    name = "TestClusterCover",
+    srcs = ["cpp/TestClusterCover.cc"],
+    deps = [
+        "//openroad/cts:cts_impl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestDelayBufList",
     srcs = ["cpp/TestDelayBufList.cc"],
     data = [
@@ -342,6 +356,7 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/odb/src/defin",
         "//openroad/sta:opensta_lib",
+        "//openroad/tst:db_fixture",
         "//openroad/tst:integrated_fixture",
         "//openroad/tst:loaded_design",
         "@googletest//:gtest",

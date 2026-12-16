@@ -12,6 +12,7 @@
 #include <sstream>
 #include <vector>
 
+#include "ClusterCover.h"
 #include "CtsObserver.h"
 #include "CtsOptions.h"
 #include "HTreeBuilder.h"
@@ -32,6 +33,9 @@ SinkClustering::SinkClustering(const CtsOptions* options,
     : options_(options),
       logger_(options->getLogger()),
       techChar_(techChar),
+      method_(HTree->getTreeType() == TreeType::MacroTree
+                  ? CtsOptions::SinkClusteringMethod::CURVE
+                  : options->getSinkClusteringMethod()),
       maxInternalDiameter_(10),
       capPerUnit_(0.0),
       use_max_diameter_((HTree->getTreeType() == TreeType::MacroTree)
@@ -186,22 +190,28 @@ void SinkClustering::run(const unsigned groupSize,
       observer->initializeWithPoints(this, original_points);
     }
   }
-  normalizePoints(maxDiameter);
-  if (firstRun_) {
-    // Precompute the per-point sink insertion delay once, AFTER normalizePoints
-    // has rewritten points_ into the normalized coordinate space. This matches
-    // exactly what HTree_->getSinkInsertionDelay(points_[idx]) returns in the
-    // matching inner loops (the lookup is keyed by point coordinates, so it
-    // must use the same post-normalization coordinates). Caching them lets the
-    // inner loops avoid a hash-map lookup per distance evaluation.
-    pointsInsDelay_.resize(points_.size());
-    for (unsigned idx = 0; idx < points_.size(); ++idx) {
-      pointsInsDelay_[idx] = HTree_->getSinkInsertionDelay(points_[idx]);
+  bool bestSolutionFound = false;
+  if (method_ == CtsOptions::SinkClusteringMethod::CURVE) {
+    normalizePoints(maxDiameter);
+    if (firstRun_) {
+      // Precompute the per-point sink insertion delay once, AFTER
+      // normalizePoints has rewritten points_ into the normalized coordinate
+      // space. This matches exactly what
+      // HTree_->getSinkInsertionDelay(points_[idx]) returns in the matching
+      // inner loops (the lookup is keyed by point coordinates, so it must use
+      // the same post-normalization coordinates). Caching them lets the inner
+      // loops avoid a hash-map lookup per distance evaluation.
+      pointsInsDelay_.resize(points_.size());
+      for (unsigned idx = 0; idx < points_.size(); ++idx) {
+        pointsInsDelay_[idx] = HTree_->getSinkInsertionDelay(points_[idx]);
+      }
     }
+    computeAllThetas();
+    sortPoints();
+    bestSolutionFound = findBestMatching(groupSize);
+  } else {
+    bestSolutionFound = findCover(groupSize, maxDiameter);
   }
-  computeAllThetas();
-  sortPoints();
-  bool bestSolutionFound = findBestMatching(groupSize);
   if (logger_->debugCheck(CTS, "Stree", 1)) {
     writePlotFile(groupSize);
   }
@@ -498,6 +508,69 @@ bool SinkClustering::findBestMatching(const unsigned groupSize)
   }
 
   return bestSolutionFound;
+}
+
+bool SinkClustering::findCover(const unsigned groupSize,
+                               const float maxDiameter)
+{
+  if (points_.empty()) {
+    return false;
+  }
+  maxInternalDiameter_ = maxDiameter;
+  capPerUnit_ = techChar_->getCapPerDBU() * scaleFactor_;
+  // The cover goes by location only. Sinks with an insertion delay are in the
+  // macro tree, unless it would be the only tree.
+  pointsInsDelay_.assign(points_.size(), 0.0);
+
+  ClusterLimits limits;
+  limits.capPerUnit = capPerUnit_;
+  if (useMaxCapLimit_) {
+    limits.maxCap = options_->getSinkBufferInputCap() * kMaxCapFactor;
+  }
+  if (use_max_size_) {
+    limits.maxSize = groupSize;
+  }
+  if (use_max_diameter_) {
+    limits.maxDiameter = maxDiameter;
+  }
+  bestSolution_ = ClusterCover(points_, pointsCap_, limits).run();
+
+  vector<vector<Point<double>>> clusterPoints;
+  clusterPoints.reserve(bestSolution_.size());
+  for (const vector<unsigned>& cluster : bestSolution_) {
+    vector<Point<double>>& locations = clusterPoints.emplace_back();
+    locations.reserve(cluster.size());
+    for (const unsigned idx : cluster) {
+      locations.push_back(points_[idx]);
+    }
+  }
+  vector<vector<unsigned>> clusterPointsIdx = bestSolution_;
+  int singleClusterCount = 0;
+  int solvedClusterCount = 0;
+  repairClusteringSolution(groupSize,
+                           clusterPoints,
+                           clusterPointsIdx,
+                           bestSolution_,
+                           singleClusterCount,
+                           solvedClusterCount);
+
+  for (const vector<Point<double>>& locations : clusterPoints) {
+    max_size_ = std::max(max_size_, static_cast<double>(locations.size()));
+    for (const Point<double>& from : locations) {
+      for (const Point<double>& to : locations) {
+        max_diameter_ = std::max(max_diameter_, from.computeDist(to));
+      }
+    }
+  }
+  debugPrint(logger_,
+             CTS,
+             "clustering",
+             1,
+             "Cover has {} clusters, {} of {} single sinks were regrouped",
+             bestSolution_.size(),
+             solvedClusterCount,
+             singleClusterCount);
+  return true;
 }
 
 bool SinkClustering::isLimitExceeded(const unsigned size,
