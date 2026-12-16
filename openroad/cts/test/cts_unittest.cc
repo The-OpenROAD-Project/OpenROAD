@@ -94,7 +94,10 @@ TEST(Cluster, CostsNearIntMaxDoNotWrap)
                                             {198.3, 4.3},
                                             {202.4, 2.2}},
                                  &logger);
-  std::vector<std::pair<float, float>> means = {{0, 0}, {188.4, 0}};
+  std::vector<std::pair<float, float>> means = {
+      {0, 0},
+      {188.4, 0},
+  };
   // One assignment to these means, no further iterations.
   clustering.iterKmeans(/*iter=*/1,
                         /*n=*/2,
@@ -107,7 +110,7 @@ TEST(Cluster, CostsNearIntMaxDoNotWrap)
   clustering.getClusters(clusters);
   ASSERT_EQ(clusters.size(), 2);
   for (auto& cluster : clusters) {
-    std::sort(cluster.begin(), cluster.end());
+    std::ranges::sort(cluster);
   }
   EXPECT_EQ(clusters[0], (std::vector<unsigned>{0, 2, 3}));
   EXPECT_EQ(clusters[1], (std::vector<unsigned>{1, 4, 5}));
