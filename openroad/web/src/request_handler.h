@@ -958,11 +958,6 @@ class DRCHandler
   // Returns block and chip, throwing if either is null.
   std::pair<odb::dbBlock*, odb::dbChip*> getBlockAndChip();
 
-  // Find a marker by ID in the active category. Returns nullptr if not found.
-  odb::dbMarker* findMarkerById(SessionState& state,
-                                odb::dbChip* chip,
-                                int marker_id);
-
   // Recompute DRC overlay rects from the active category's visible markers.
   void refreshDRCOverlay(SessionState& state);
 };

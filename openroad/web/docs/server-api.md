@@ -1065,9 +1065,10 @@ them.
 
 Drill into one DRC category and return its subcategories + markers.
 
-| Field      | Type     | Required | Description                                                                       |
-| ---------- | -------- | :------: | --------------------------------------------------------------------------------- |
-| `category` | `string` |    ✓     | Top-level category name. Empty string clears the active category and returns `{"subcategories":[]}`. |
+| Field              | Type     | Required | Description                                                                       |
+| ------------------ | -------- | :------: | --------------------------------------------------------------------------------- |
+| `category`         | `string` |    ✓     | Top-level category name. Empty string clears the active category and returns `{"subcategories":[]}`. |
+| `reset_visibility` | `bool`   |          | Hide every marker of the category first. The viewer sets it when the user picks a category, and leaves it out when it reloads the active one. Default `false`. |
 
 **Response (JSON):**
 ```json
@@ -1110,30 +1111,42 @@ Load DRC markers from a `.rpt`, `.drc`, or `.json` file on disk.
 | `path` | `string` |    ✓     | Server-side filesystem path. Format inferred from extension. |
 
 **Response (JSON):** `{"ok": 1, "category": "DRC", "count": 42}` on
-success or `{"ok": 0, "error": "..."}` on no-violations / failure.
+success or `{"ok": 0, "error": "..."}` when the report has no violations.
+
+A file that cannot be read, and a top chip with no block or tech (the
+`HIER` top of a 3DBlox design), give an error response,
+`drc_load_report error: <message id>`; the message itself goes to the log,
+which the viewer shows in its Tcl console.
 
 ### `drc_update_marker`
 
 Toggle one marker's `visited` or `visible` flag.
 
-| Field       | Type     | Required | Description                                          |
-| ----------- | -------- | :------: | ---------------------------------------------------- |
-| `marker_id` | `int`    |    ✓     | Marker id from `drc_markers` `markers[].id`.         |
-| `field`     | `string` |    ✓     | `"visited"` or `"visible"`.                          |
-| `value`     | `bool`   |    ✓     | New value.                                           |
+| Field       | Type       | Required | Description                                          |
+| ----------- | ---------- | :------: | ---------------------------------------------------- |
+| `path`      | `string[]` |          | Names of the categories from the top-level one down to the one that holds the marker directly. |
+| `category`  | `string`   |          | Top-level name, for a marker directly on it. Used only when `path` is absent or empty. |
+| `marker_id` | `int`      |    ✓     | Marker id from `drc_markers` `markers[].id`.         |
+| `field`     | `string`   |    ✓     | `"visited"` or `"visible"`.                          |
+| `value`     | `bool`     |    ✓     | New value.                                           |
+
+Marker ids restart in every category, so `path` or `category` must name
+the category that holds the marker; without either, the response is an
+error.
 
 **Response (JSON):** `{"ok": 1, "id": <id>, "field": <field>, "value": <bool>}`.
 
 ### `drc_update_category_visibility`
 
-Bulk-set every marker in a category — and in its subcategories — to a
-single `visible` value.
+Bulk-set every marker in a category — and, unless `direct_only`, in its
+subcategories — to a single `visible` value.
 
-| Field      | Type       | Required | Description                                                                                     |
-| ---------- | ---------- | :------: | ----------------------------------------------------------------------------------------------- |
-| `path`     | `string[]` |          | Category names from the top-level category down to the target, e.g. `["PSM","VDD","Unconnected shape"]`. |
-| `category` | `string`   |          | Top-level name. Used only when `path` is absent or empty.                                       |
-| `visible`  | `bool`     |    ✓     | New visibility.                                                                                 |
+| Field         | Type       | Required | Description                                                                                     |
+| ------------- | ---------- | :------: | ----------------------------------------------------------------------------------------------- |
+| `path`        | `string[]` |          | Category names from the top-level category down to the target, e.g. `["PSM","VDD","Unconnected shape"]`. |
+| `category`    | `string`   |          | Top-level name. Used only when `path` is absent or empty.                                       |
+| `visible`     | `bool`     |    ✓     | New visibility.                                                                                 |
+| `direct_only` | `bool`     |          | Set only the markers directly in the category, not those of its subcategories. Default `false`. |
 
 One of `path` or `category` must name a category. Subcategory names are
 unique only among siblings — `check_power_grid` builds both
@@ -1149,9 +1162,14 @@ When no category matches, the response is an error with
 
 Center the layout viewport on a marker and set the highlight rect.
 
-| Field       | Type  | Required | Description                                            |
-| ----------- | ----- | :------: | ------------------------------------------------------ |
-| `marker_id` | `int` |    ✓     | Marker id; pass `-1` to clear the highlight.           |
+| Field       | Type       | Required | Description                                            |
+| ----------- | ---------- | :------: | ------------------------------------------------------ |
+| `path`      | `string[]` |          | Category of the marker, as in `drc_update_marker`.     |
+| `category`  | `string`   |          | Top-level name. Used only when `path` is absent or empty. |
+| `marker_id` | `int`      |    ✓     | Marker id; pass `-1` to clear the highlight.           |
+
+`path` or `category` is needed for every id but `-1`; without either,
+no marker matches.
 
 **Response (JSON):** on hit:
 ```json

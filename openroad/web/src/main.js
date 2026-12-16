@@ -1265,6 +1265,8 @@ if (staticCache) {
         // replaced: without this the overlay falls back to the default palette
         // and the rows the user unchecked come back.
         if (app.hierarchyPanel) app.hierarchyPanel.resendColors();
+        // So does the DRC category the overlay draws.
+        if (app.drcWidget) app.drcWidget.refresh();
     };
 }
 
