@@ -38,6 +38,7 @@ struct ThresholdBatteryInputs
   float tns = 0.0f;
   float wns = 0.0f;
   float T = 0.0f;
+  float setup_slack_margin = 0.0f;
   float power = 0.0f;
   bool have_window = false;
   float tns_window_ago = 0.0f;

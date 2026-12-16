@@ -125,7 +125,8 @@ struct LrState
   const GlobalSizingConfig* config = nullptr;
   const sta::MinMax* max = sta::MinMax::max();
 
-  float T = 0.0f;  // Largest SDC clock period in seconds (0 if none).
+  float T = 0.0f;  // Smallest positive SDC clock period in seconds (0 if none).
+  float setup_slack_margin = 0.0f;
 
   // Per-edge multipliers indexed sparsely by sta::Edge::id.
   std::vector<float> lambda;

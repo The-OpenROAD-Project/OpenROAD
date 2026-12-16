@@ -298,8 +298,19 @@ TEST(GlobalSizing, ThresholdBatteryCriteria)
 
   // Timing phase criteria.
   EXPECT_EQ(thresholdBatteryStop(base), StopReason::kNone);
-  EXPECT_EQ(with([](auto& x) { x.tns = -0.5f; }), StopReason::kTnsTarget);
-  EXPECT_EQ(with([](auto& x) { x.wns = -0.05f; }), StopReason::kWnsTarget);
+  // Target exits require WNS >= setup_slack_margin.
+  EXPECT_EQ(with([](auto& x) { x.tns = -0.5f; }), StopReason::kNone);
+  EXPECT_EQ(with([](auto& x) { x.wns = -0.05f; }), StopReason::kNone);
+  EXPECT_EQ(with([](auto& x) {
+              x.wns = 0.0f;
+              x.tns = 0.0f;
+            }),
+            StopReason::kTnsTarget);
+  EXPECT_EQ(with([](auto& x) {
+              x.setup_slack_margin = -0.1f;
+              x.wns = -0.05f;
+            }),
+            StopReason::kWnsTarget);
   EXPECT_EQ(with([](auto& x) {
               x.tns = -9.5f;
               x.have_window = true;

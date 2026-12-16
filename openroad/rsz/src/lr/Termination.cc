@@ -66,7 +66,7 @@ StopReason thresholdBatteryStop(const ThresholdBatteryInputs& in)
   }
   switch (in.phase) {
     case BatteryPhase::kTiming:
-      if (in.T > 0.0f) {
+      if (in.T > 0.0f && in.wns >= in.setup_slack_margin) {
         if (std::abs(in.tns) < kTnsTargetFrac * in.T) {
           return StopReason::kTnsTarget;
         }
@@ -123,6 +123,7 @@ bool Termination::stopAfterSweep(const LrState& state,
       .tns = metrics.tns,
       .wns = metrics.wns,
       .T = state.T,
+      .setup_slack_margin = state.setup_slack_margin,
       .power = metrics.power,
       .have_window = have_window,
       .tns_window_ago
@@ -203,8 +204,8 @@ void BestTracker::consider(const LrState& state,
   if (state.resizer != nullptr && state.resizer->overMaxArea()) {
     return;
   }
-  const bool closed
-      = state.T > 0.0f && std::abs(metrics.tns) < kTnsTargetFrac * state.T;
+  const bool closed = state.T > 0.0f && metrics.wns >= state.setup_slack_margin
+                      && std::abs(metrics.tns) < kTnsTargetFrac * state.T;
   if (has_best_) {
     if (best_closed_) {
       if (!closed || metrics.power >= best_power_) {

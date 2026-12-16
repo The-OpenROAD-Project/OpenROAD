@@ -164,6 +164,7 @@ void GlobalSizingPolicy::iterate()
   state.logger = logger_;
   state.config = &gs_config_;
   state.max = max_;
+  state.setup_slack_margin = config_.setup_slack_margin;
   state.objective_power.setTotalPower(
       gs_config_.power_objective == GlobalSizingConfig::PowerObjective::kTotal);
 

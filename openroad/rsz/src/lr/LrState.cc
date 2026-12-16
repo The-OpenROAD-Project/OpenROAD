@@ -363,7 +363,10 @@ void LrState::allocate()
 
   T = 0.0f;
   for (const sta::Clock* clk : sta->cmdMode()->sdc()->clocks()) {
-    T = std::max(T, clk->period());
+    const float period = clk->period();
+    if (period > 0.0f && (T == 0.0f || period < T)) {
+      T = period;
+    }
   }
 }
 
