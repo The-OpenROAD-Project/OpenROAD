@@ -211,6 +211,17 @@ struct PendingGraphUpdate
   FrNet* net = nullptr;
 };
 
+// Via costs depend only on layer and resistance awareness, so one pass
+// reuses these tables and the reference wire resistance for every net.
+struct Maze3DViaCosts
+{
+  std::vector<float> down_default;
+  std::vector<float> up_default;
+  std::vector<float> down_res_aware;
+  std::vector<float> up_res_aware;
+  double default_wire_res = 0.0;
+};
+
 // Reusable scratch buffers for 3D maze routing, sized to the active edge's
 // local routing region [region_x1, region_x2] x [region_y1, region_y2].
 struct Maze3DScratch
@@ -232,6 +243,8 @@ struct Maze3DScratch
   std::vector<parent3D> pr;
   std::vector<uint8_t> pop_heap2;
   std::vector<bool> visited;
+  std::vector<float> wire_step_cost;
+  std::unordered_map<uint32_t, int> coord_dedup_map;
   MinHeap3D src_heap;
   // Optional buffer deferring 2D graph updates for deterministic replay.
   std::vector<PendingGraphUpdate>* pending_updates = nullptr;
@@ -738,6 +751,7 @@ class FastRouteCore
                            int to_y,
                            bool is_via);
   void mazeRouteMSMDOrder3D(int expand, int ripupTHlb, int ripupTHub);
+  Maze3DViaCosts computeMaze3DViaCosts();
   bool canRunMaze3D(int overflow_2d) const;
   void addNeighborPoints(int netID,
                          int n1,
@@ -861,7 +875,8 @@ class FastRouteCore
   void releaseNetResources(int netID);
 
   // utility functions
-  void setTreeNodesVariables(int netID);
+  void setTreeNodesVariables(int netID,
+                             std::unordered_map<uint32_t, int>& coord_map);
   int splitEdge(std::vector<TreeEdge>& treeedges,
                 std::vector<TreeNode>& treenodes,
                 int n1,
@@ -1125,11 +1140,6 @@ class FastRouteCore
   std::vector<int> xcor_;
   std::vector<int> ycor_;
   std::vector<int> dcor_;
-  // Scratch map for setTreeNodesVariables() coordinate deduplication.
-  // Maps a packed (x,y) grid position to the dcor index of the first node
-  // inserted at that position, replacing an O(numpoints^2) linear scan with
-  // O(1) average lookups. Reused across calls to avoid per-call allocation.
-  std::unordered_map<uint32_t, int> tree_node_coord_dedup_;
 
   std::vector<FrNet*> nets_;
   std::unordered_map<odb::dbNet*, int> db_net_id_map_;  // db net -> net id
