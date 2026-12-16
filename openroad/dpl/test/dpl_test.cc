@@ -2219,5 +2219,199 @@ TEST_F(CheckPlacementTest, NegotiationParallelHybridMultiRowSync)
   EXPECT_EQ(res_8t, ref_1t);
 }
 
+TEST_F(CheckPlacementTest, NegotiationPhase2ContinuesAcrossPackedChannel)
+{
+  // Open space is 130 rows away, outside the default 100 row max_displacement
+  // of diamondSearch, so phase 2 must continue when diamond recovery recovers
+  // 0.
+  constexpr int kChannelSites = 36;
+  constexpr int kCellWidthSites = 13;
+  constexpr int kCellHeightRows = 2;
+  constexpr int kPackedBands = 65;
+  constexpr int kEmptyBands = 4;
+  constexpr int kTotalRows = (kPackedBands + kEmptyBands) * kCellHeightRows;
+
+  odb::dbMaster* tall_buf = odb::dbMaster::create(lib_, "CHAN_BUF_2H");
+  tall_buf->setType(odb::dbMasterType::CORE);
+  tall_buf->setWidth(kCellWidthSites * kSiteWidth);
+  tall_buf->setHeight(kCellHeightRows * kRowHeight);
+  tall_buf->setSite(site_);
+  tall_buf->setSymmetryX();
+  tall_buf->setSymmetryY();
+  tall_buf->setFrozen();
+
+  auto run_with_threads = [&](const int threads) {
+    odb::dbBlock::destroy(block_);
+    block_ = odb::dbBlock::create(chip_, "packed_channel_test");
+    block_->setDefUnits(lib_->getTech()->getLefUnits());
+    block_->setDieArea(
+        odb::Rect(0, 0, kChannelSites * kSiteWidth, kTotalRows * kRowHeight));
+    for (int r = 0; r < kTotalRows; ++r) {
+      const odb::dbOrientType orient
+          = (r % 2 == 0) ? odb::dbOrientType::R0 : odb::dbOrientType::MX;
+      odb::dbRow::create(block_,
+                         ("CROW_" + std::to_string(r)).c_str(),
+                         site_,
+                         0,
+                         r * kRowHeight,
+                         orient,
+                         odb::dbRowDir::HORIZONTAL,
+                         kChannelSites,
+                         kSiteWidth);
+    }
+    block_->setCoreArea(block_->computeCoreArea());
+
+    std::vector<odb::dbInst*> insts;
+    insts.reserve(kPackedBands * 2 + 1);
+    for (int b = 0; b < kPackedBands; ++b) {
+      const int y = b * kCellHeightRows * kRowHeight;
+      for (int slot = 0; slot < 2; ++slot) {
+        insts.push_back(makeInst(
+            block_,
+            tall_buf,
+            ("c_" + std::to_string(b) + "_" + std::to_string(slot)).c_str(),
+            {
+                .location = {slot * kCellWidthSites * kSiteWidth, y},
+                .status = odb::dbPlacementStatus::PLACED,
+            }));
+      }
+    }
+    insts.push_back(makeInst(block_,
+                             tall_buf,
+                             "extra_bottom",
+                             {
+                                 .location = {0, 0},
+                                 .status = odb::dbPlacementStatus::PLACED,
+                             }));
+
+    Opendp dp(db_.get(), &logger_);
+    dp.setThreadCount(threads);
+    EXPECT_NO_THROW(dp.detailedPlacement(0, 0));
+    EXPECT_NO_THROW(dp.checkPlacement(/*verbose=*/false));
+
+    std::vector<std::tuple<int, int, int>> placements;
+    placements.reserve(insts.size());
+    for (odb::dbInst* inst : insts) {
+      const odb::Point pt = inst->getLocation();
+      placements.emplace_back(pt.x(), pt.y(), inst->getOrient().getValue());
+    }
+    return placements;
+  };
+
+  const auto ref_1t = run_with_threads(1);
+  const auto res_4t = run_with_threads(4);
+  EXPECT_EQ(res_4t, ref_1t);
+}
+
+TEST_F(CheckPlacementTest, NegotiationPhase2StopsEarlyWhenUnplaceable)
+{
+  auto count_substr = [](const std::string& text, const std::string& needle) {
+    int count = 0;
+    size_t pos = 0;
+    while ((pos = text.find(needle, pos)) != std::string::npos) {
+      ++count;
+      pos += needle.size();
+    }
+    return count;
+  };
+
+  // A cell wider than every row has no valid candidate sites, so phase 2 stops
+  // on the first stall.
+  {
+    odb::dbBlock::destroy(block_);
+    block_ = odb::dbBlock::create(chip_, "unp_no_cand");
+    block_->setDefUnits(lib_->getTech()->getLefUnits());
+    block_->setDieArea(odb::Rect(0, 0, 20 * kSiteWidth, 6 * kRowHeight));
+    for (int r = 0; r < 6; ++r) {
+      odb::dbRow::create(
+          block_,
+          ("R" + std::to_string(r)).c_str(),
+          site_,
+          0,
+          r * kRowHeight,
+          (r % 2 == 0) ? odb::dbOrientType::R0 : odb::dbOrientType::MX,
+          odb::dbRowDir::HORIZONTAL,
+          2,
+          kSiteWidth);
+    }
+    block_->setCoreArea(block_->computeCoreArea());
+
+    odb::dbMaster* wide = lib_->findMaster("BUF_X4");
+    ASSERT_NE(wide, nullptr);
+    makeInst(block_,
+             wide,
+             "too_wide",
+             {
+                 .location = {0, 0},
+                 .status = odb::dbPlacementStatus::PLACED,
+             });
+
+    Opendp dp(db_.get(), &logger_);
+    logger_.redirectStringBegin();
+    EXPECT_THROW(dp.detailedPlacement(0, 0), std::runtime_error);
+    const std::string log = logger_.redirectStringEnd();
+    EXPECT_EQ(count_substr(log, "Negotiation phase 2: violations stuck"), 1);
+    EXPECT_EQ(log.find("DPL-0703"), std::string::npos);
+  }
+
+  // Two 2-site cells in a 2-site exclusive fence have only (0, 0) as a valid
+  // candidate and never move, so phase 2 stops after consecutive stalls.
+  {
+    odb::dbBlock::destroy(block_);
+    block_ = odb::dbBlock::create(chip_, "unp_zero_progress");
+    block_->setDefUnits(lib_->getTech()->getLefUnits());
+    block_->setDieArea(odb::Rect(0, 0, 20 * kSiteWidth, 4 * kRowHeight));
+    for (int r = 0; r < 4; ++r) {
+      odb::dbRow::create(
+          block_,
+          ("R" + std::to_string(r)).c_str(),
+          site_,
+          0,
+          r * kRowHeight,
+          (r % 2 == 0) ? odb::dbOrientType::R0 : odb::dbOrientType::MX,
+          odb::dbRowDir::HORIZONTAL,
+          20,
+          kSiteWidth);
+    }
+    block_->setCoreArea(block_->computeCoreArea());
+
+    odb::dbRegion* region = odb::dbRegion::create(block_, "tiny_fence");
+    region->setRegionType(odb::dbRegionType::EXCLUSIVE);
+    odb::dbBox::create(region, 0, 0, 2 * kSiteWidth, kRowHeight);
+    odb::dbGroup* group = odb::dbGroup::create(region, "tiny_group");
+
+    odb::dbMaster* inv = lib_->findMaster("INV_X1");
+    ASSERT_NE(inv, nullptr);
+    group->addInst(makeInst(block_,
+                            inv,
+                            "f0",
+                            {
+                                .location = {0, 0},
+                                .status = odb::dbPlacementStatus::PLACED,
+                            }));
+    group->addInst(makeInst(block_,
+                            inv,
+                            "f1",
+                            {
+                                .location = {0, 0},
+                                .status = odb::dbPlacementStatus::PLACED,
+                            }));
+    makeInst(block_,
+             inv,
+             "bg0",
+             {
+                 .location = {10 * kSiteWidth, 2 * kRowHeight},
+                 .status = odb::dbPlacementStatus::PLACED,
+             });
+
+    Opendp dp(db_.get(), &logger_);
+    logger_.redirectStringBegin();
+    EXPECT_THROW(dp.detailedPlacement(0, 0), std::runtime_error);
+    const std::string log = logger_.redirectStringEnd();
+    EXPECT_EQ(count_substr(log, "Negotiation phase 2: violations stuck"), 4);
+    EXPECT_EQ(log.find("DPL-0703"), std::string::npos);
+  }
+}
+
 }  // namespace
 }  // namespace dpl

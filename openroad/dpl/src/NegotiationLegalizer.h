@@ -285,7 +285,7 @@ class NegotiationLegalizer
   // Stall recovery
   [[nodiscard]] std::vector<int> collectIllegalCells(
       const std::vector<int>& cells) const;
-  void diamondRecovery(const std::vector<int>& activeCells);
+  int diamondRecovery(const std::vector<int>& activeCells);
   // Why a cell was left to the diamond search, for DPL-0706.  Kept per cell
   // across diamond recoveries, so a cell handed over twice counts once.
   struct RecoveryNote
@@ -467,6 +467,9 @@ class NegotiationLegalizer
   int last_violations_{0};
   int last_illegal_cells_{0};
   int last_illegal_sites_{0};
+  int last_moves_count_{0};
+  int last_position_changes_{0};
+  mutable int last_no_candidate_count_{0};
 
   int total_moves_{0};
 

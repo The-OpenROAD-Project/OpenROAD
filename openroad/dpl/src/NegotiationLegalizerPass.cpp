@@ -171,13 +171,18 @@ void NegotiationLegalizer::runNegotiation(const std::vector<int>& illegalCells)
     }
   };
 
+  constexpr int kBaseStallIters = 3;
+  constexpr int kMaxStallIters = 64;
+  constexpr int kMaxZeroProgressStalls = 4;
+
   int prev_violations = -1;
   int stall_count = 0;
-  // True once the violation count has repeated for 3 consecutive iterations.
+  int stall_limit = kBaseStallIters;
+  // True once violations stay unchanged for stall_limit consecutive iterations.
   auto is_stalled = [&](const int violations) {
     stall_count = (violations == prev_violations) ? stall_count + 1 : 0;
     prev_violations = violations;
-    return stall_count == 3;
+    return stall_count == stall_limit;
   };
   auto recover_stall = [&](const int phase, const int violations) {
     print_last_if_needed();
@@ -185,13 +190,15 @@ void NegotiationLegalizer::runNegotiation(const std::vector<int>& illegalCells)
     const std::vector<int> illegal_cells = collectIllegalCells(active);
     logger_->warn(utl::DPL,
                   700,
-                  "Negotiation phase {}: violations stuck at {} for 3 "
+                  "Negotiation phase {}: violations stuck at {} for {} "
                   "consecutive iterations. Using diamond search for {} "
                   "remaining illegal cells.",
                   phase,
                   violations,
+                  stall_limit,
                   illegal_cells.size());
-    diamondRecovery(illegal_cells);
+    const int recovered = diamondRecovery(illegal_cells);
+    return std::pair{recovered, static_cast<int>(illegal_cells.size())};
   };
 
   for (int iter = 0; iter < options_.max_iter_neg; ++iter) {
@@ -238,6 +245,10 @@ void NegotiationLegalizer::runNegotiation(const std::vector<int>& illegalCells)
 
   prev_violations = -1;
   stall_count = 0;
+  stall_limit = kBaseStallIters;
+  int best_violations = std::numeric_limits<int>::max();
+  bool moved_since_stall = false;
+  int zero_progress_stalls = 0;
   for (int iter = 0; iter < kMaxIterNeg2; ++iter) {
     const int actual_iter = iter + options_.max_iter_neg;
     const bool print_row = shouldPrintIteration(actual_iter);
@@ -261,10 +272,46 @@ void NegotiationLegalizer::runNegotiation(const std::vector<int>& illegalCells)
       debugPause("Pause after convergence at phase 2.");
       return;
     }
+    if (phase_2_violations < best_violations) {
+      best_violations = phase_2_violations;
+      stall_limit = kBaseStallIters;
+      zero_progress_stalls = 0;
+    }
+    const bool same_violations = (phase_2_violations == prev_violations);
+    if (!same_violations) {
+      moved_since_stall = false;
+    } else if (last_position_changes_ > 0) {
+      moved_since_stall = true;
+    }
     if (is_stalled(phase_2_violations)) {
-      finish_ = Finish::kPhase2Recovery;
-      recover_stall(2, phase_2_violations);
-      break;
+      const auto [recovered, total_illegal]
+          = recover_stall(2, phase_2_violations);
+      const bool all_no_candidate
+          = last_moves_count_ > 0
+            && last_no_candidate_count_ == last_moves_count_;
+      if (recovered == total_illegal || (recovered == 0 && all_no_candidate)) {
+        finish_ = Finish::kPhase2Recovery;
+        break;
+      }
+      // Keep iterating when diamond recovery leaves illegal cells so history
+      // buildup can ripple cells past diamondSearch's max_displacement window.
+      if (recovered > 0) {
+        stall_limit = kBaseStallIters;
+        zero_progress_stalls = 0;
+      } else {
+        if (!moved_since_stall) {
+          ++zero_progress_stalls;
+          if (zero_progress_stalls >= kMaxZeroProgressStalls) {
+            finish_ = Finish::kPhase2Recovery;
+            break;
+          }
+        } else {
+          zero_progress_stalls = 0;
+        }
+        stall_limit = std::min(stall_limit * 2, kMaxStallIters);
+      }
+      stall_count = 0;
+      moved_since_stall = false;
     }
   }
   print_last_if_needed();
@@ -321,6 +368,9 @@ int NegotiationLegalizer::negotiationIter(std::vector<int>& activeCells,
   stuck_same_pos_by_height_iter_.clear();
 
   int moves_count = 0;
+  last_moves_count_ = 0;
+  last_position_changes_ = 0;
+  last_no_candidate_count_ = 0;
   sortByNegotiationOrder(activeCells);
 
   for (int idx : activeCells) {
@@ -334,6 +384,9 @@ int NegotiationLegalizer::negotiationIter(std::vector<int>& activeCells,
     }
     ripUp(idx);
     const auto [bx, by] = findBestLocation(idx, iter);
+    if (bx != cells_[idx].x || by != cells_[idx].y) {
+      ++last_position_changes_;
+    }
     place(idx, bx, by);
     moves_count++;
     debugPrint(logger_,
@@ -347,6 +400,7 @@ int NegotiationLegalizer::negotiationIter(std::vector<int>& activeCells,
                bx,
                by);
   }
+  last_moves_count_ = moves_count;
 
   // Re-sync the DPL pixel grid before checking violations.  During the
   // rip-up/place loop above, overlapping cells can lose their pixel->cell
@@ -902,6 +956,9 @@ std::pair<int, int> NegotiationLegalizer::findBestLocation(int cell_idx,
     }
   }
 
+  if (best_cost == static_cast<double>(kInfCost)) {
+    ++last_no_candidate_count_;
+  }
   if (logger_->debugCheck(utl::DPL, "negotiation", 2)) {
     if (best_cost == static_cast<double>(kInfCost)) {
       // Every candidate in the search window was filtered out (out-of-die,
@@ -1201,10 +1258,10 @@ std::vector<int> NegotiationLegalizer::collectIllegalCells(
 // pockets that the rectangular window cannot resolve.
 // ===========================================================================
 
-void NegotiationLegalizer::diamondRecovery(const std::vector<int>& activeCells)
+int NegotiationLegalizer::diamondRecovery(const std::vector<int>& activeCells)
 {
   if (!network_) {
-    return;
+    return 0;
   }
   ++diamond_recoveries_;
   noteOverFixed(activeCells);
@@ -1267,6 +1324,13 @@ void NegotiationLegalizer::diamondRecovery(const std::vector<int>& activeCells)
     }
   }
   resyncAndRefreshLegality();
+  int recovered = 0;
+  for (const int idx : activeCells) {
+    if (!cells_[idx].fixed && cells_[idx].legal) {
+      ++recovered;
+    }
+  }
+  return recovered;
 }
 
 // ===========================================================================
