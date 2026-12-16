@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <memory>
+#include <ranges>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -13,11 +14,14 @@
 #include "LrState.hh"
 #include "LrSubproblem.hh"
 #include "ObjectivePower.hh"
+#include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
 #include "est/EstimateParasitics.h"
+#include "odb/db.h"
 #include "rsz/Resizer.hh"
 #include "sta/ArcDelayCalc.hh"
 #include "sta/Delay.hh"
+#include "sta/Fuzzy.hh"
 #include "sta/Graph.hh"
 #include "sta/GraphClass.hh"
 #include "sta/GraphDelayCalc.hh"
@@ -166,7 +170,7 @@ void collectMoverNets(LrState& state,
 }
 
 void recheckMaxCapAfterSweep(LrState& state,
-                             std::vector<MovedGate> movers,
+                             std::vector<MovedGate>& movers,
                              SweepEngine::Stats& stats)
 {
   if (movers.empty()) {
@@ -466,20 +470,26 @@ SweepEngine::Stats SweepEngine::sweep(LrState& state,
   SweepEngine::Stats stats;
   std::vector<MovedGate> movers;
   sta::Network* network = state.network;
+  const sta::dbNetwork* db_net = state.sta->getDbNetwork();
+  const auto cellArea = [&](const sta::LibertyCell* cell) {
+    odb::dbMaster* master = cell != nullptr ? db_net->staToDb(cell) : nullptr;
+    return master != nullptr ? resizer_->area(master) : 0.0;
+  };
+  const double max_area = resizer_->maxArea();
+  double cur_area = max_area > 0.0 ? resizer_->designArea() : 0.0;
   for (const LrSubproblem::GateDecision& r : decisions) {
     if (r.best_cell == nullptr || !acceptGateMove(r, kUpsizeHysteresis)) {
       continue;
     }
     sta::LibertyCell* prev = network->libertyCell(r.inst);
-    const bool grows_area = r.best_cell->area() > prev->area();
-    if (grows_area && resizer_->overMaxArea()) {
+    const double area_delta
+        = max_area > 0.0 ? cellArea(r.best_cell) - cellArea(prev) : 0.0;
+    if (max_area > 0.0 && area_delta > 0.0
+        && sta::fuzzyGreaterEqual(cur_area + area_delta, max_area)) {
       continue;
     }
     if (resizer_->replaceCell(r.inst, r.best_cell)) {
-      if (grows_area && resizer_->overMaxArea()) {
-        resizer_->replaceCell(r.inst, prev);
-        continue;
-      }
+      cur_area += area_delta;
       ++stats.moves;
       movers.push_back({.inst = r.inst, .prev_cell = prev});
       if (r.best_is_downsize) {
@@ -490,7 +500,26 @@ SweepEngine::Stats SweepEngine::sweep(LrState& state,
     }
   }
 
-  recheckMaxCapAfterSweep(state, std::move(movers), stats);
+  recheckMaxCapAfterSweep(state, movers, stats);
+  // If reverting a driver downsize during max-cap re-check pushed design area
+  // over max_area_, undo surviving area-growing moves until back under budget.
+  if (max_area > 0.0 && resizer_->overMaxArea()) {
+    bool reverted_any = false;
+    std::vector<MovedGate> surviving;
+    for (const MovedGate& mover : std::views::reverse(movers)) {
+      const sta::LibertyCell* cur = network->libertyCell(mover.inst);
+      if (resizer_->overMaxArea() && cellArea(cur) > cellArea(mover.prev_cell)
+          && resizer_->replaceCell(mover.inst, mover.prev_cell)) {
+        ++stats.cap_reverts;
+        reverted_any = true;
+      } else {
+        surviving.push_back(mover);
+      }
+    }
+    if (reverted_any) {
+      recheckMaxCapAfterSweep(state, surviving, stats);
+    }
+  }
   return stats;
 }
 

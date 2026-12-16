@@ -201,6 +201,9 @@ void BestTracker::consider(const LrState& state,
                            const int iter,
                            const IterMetrics& metrics)
 {
+  if (state.resizer != nullptr && state.resizer->overMaxArea()) {
+    return;
+  }
   const bool closed
       = state.T > 0.0f && std::abs(metrics.tns) < kTnsTargetFrac * state.T;
   if (has_best_) {

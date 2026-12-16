@@ -1367,6 +1367,7 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   friend class RepairTargetCollector;
   friend class GlobalSizingPolicy;
   friend class LrSubproblem;
+  friend class SweepEngine;
   friend class DelayEstimatorReporter;
 };
 
