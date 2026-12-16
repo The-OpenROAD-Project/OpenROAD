@@ -116,11 +116,10 @@ class LatencyBalancer
                    const std::vector<odb::dbITerm*>& sinks,
                    const std::vector<std::string>& dlyBuffers,
                    double loadPinsHwpl);
-  DPResult computeNumberOfDelayBuffers(
-      int64_t delayNeeded,
-      int srcX,
-      int srcY,
-      const std::vector<odb::dbITerm*>& sinks);
+  DPResult computeNumberOfDelayBuffers(int64_t delayNeeded,
+                                       int srcX,
+                                       int srcY,
+                                       const std::vector<odb::dbITerm*>& sinks);
   // DFS search throw the tree graph to insert delay buffers. At each node,
   // evaluate the delay of the its children, if the children need delay buffers
   // and need different ammount of delay buffers, isert this difference, to the

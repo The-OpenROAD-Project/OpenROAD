@@ -2770,9 +2770,8 @@ void TritonCTS::recordClockGateEnableNets(odb::dbInst* gate)
   for (odb::dbITerm* iterm : gate->getITerms()) {
     odb::dbNet* net = iterm->getNet();
     if (!iterm->isInputSignal() || !net
-        || net->getSigType() != odb::dbSigType::SIGNAL
-        || net->isDoNotTouch() || staClockNets_.contains(net)
-        || clockRootNets_.contains(net)) {
+        || net->getSigType() != odb::dbSigType::SIGNAL || net->isDoNotTouch()
+        || staClockNets_.contains(net) || clockRootNets_.contains(net)) {
       continue;
     }
     // Defer STA clock-driver filtering to RepairDesign::repairNets() so

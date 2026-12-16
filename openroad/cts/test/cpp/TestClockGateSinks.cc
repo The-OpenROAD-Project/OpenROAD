@@ -658,8 +658,8 @@ TEST_F(ClockGateSinkVariantTest, LatencyBalancerCarriesOvershootAcrossSiblings)
   // total buffers <= 4.
   std::vector<odb::dbInst*> ffs;
   for (int i = 0; i <= 5; ++i) {
-    odb::dbInst* ff = odb::dbInst::create(
-        block_, dff, ("ff_" + std::to_string(i)).c_str());
+    odb::dbInst* ff
+        = odb::dbInst::create(block_, dff, ("ff_" + std::to_string(i)).c_str());
     place(ff->getName(), 50, 50);
     ff->findITerm("CK")->connect(leaf_net);
     ffs.push_back(ff);
@@ -689,13 +689,8 @@ TEST_F(ClockGateSinkVariantTest, LatencyBalancerCarriesOvershootAcrossSiblings)
   options.setRootBuffer("CLKBUF_X3");
   options.setSinkBuffer("CLKBUF_X3");
   options.setWireSegmentUnit(20);
-  TechChar tech_char(&options,
-                     db_.get(),
-                     sta_.get(),
-                     &resizer_,
-                     &ep_,
-                     db_network_,
-                     &logger_);
+  TechChar tech_char(
+      &options, db_.get(), sta_.get(), &resizer_, &ep_, db_network_, &logger_);
   tech_char.initCharBuffer({"CLKBUF_X3"});
   const double buf_delay
       = tech_char.computeBufferDelay("CLKBUF_X3", "CLKBUF_X3", 0.0);
