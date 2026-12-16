@@ -44,12 +44,13 @@ MoveResult SplitLoadCandidate::apply()
   return applySplitBuffer();
 }
 
-int SplitLoadCandidate::resizeInsertedBuffer(sta::Instance* buffer) const
+void SplitLoadCandidate::resizeInsertedBuffer(
+    sta::Instance* buffer,
+    sta::LibertyCell* sited_cell) const
 {
   sta::LibertyPort *input, *output;
   buffer_cell_->bufferPorts(input, output);
-  sta::Pin* buffer_out_pin = resizer_.network()->findPin(buffer, output);
-  return resizer_.resizeToTargetSlew(buffer_out_pin);
+  resizeNewBuffer(resizer_.network()->findPin(buffer, output), sited_cell);
 }
 
 void SplitLoadCandidate::invalidateAffectedParasitics(
@@ -66,12 +67,15 @@ MoveResult SplitLoadCandidate::applySplitBuffer()
 {
   // Splitting a load is discretionary, like rebuffering: with -pnr_aware the
   // buffer is sited the same way, and the move is declined when no GCell
-  // qualifies.
-  const std::optional<BufferSiteFinder::Site> site
-      = siteNewCell(target_.driver_pin,
-                    drvr_loc_,
-                    buffer_cell_,
-                    sta::PinSeq(load_pins_->begin(), load_pins_->end()));
+  // qualifies. The buffer is resized to its load afterwards, so it is sited
+  // for the cell it should end with.
+  const sta::PinSeq loads(load_pins_->begin(), load_pins_->end());
+  sta::LibertyCell* resized
+      = resizer_.pnrAware() ? resizedBufferCell(buffer_cell_, drvr_loc_, loads)
+                            : buffer_cell_;
+  sta::LibertyCell* sited_cell = buffer_cell_;
+  const std::optional<BufferSiteFinder::Site> site = siteResizedBuffer(
+      target_.driver_pin, drvr_loc_, buffer_cell_, resized, loads, sited_cell);
   if (!site) {
     debugPrint(resizer_.logger(),
                RSZ,
@@ -113,7 +117,7 @@ MoveResult SplitLoadCandidate::applySplitBuffer()
       "splitting net " + std::string(resizer_.network()->pathName(drvr_net_)),
       *site);
   // The buffer is not moved after it is resized, as with an upsize.
-  static_cast<void>(resizeInsertedBuffer(buffer));
+  resizeInsertedBuffer(buffer, sited_cell);
   invalidateAffectedParasitics(buffer);
 
   return {

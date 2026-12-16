@@ -60,8 +60,8 @@ worst slack max -0.27
 [DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _248_ at (58.14, 33.60), congestion 0.25, density 0.78
 [DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _248_ at (58.14, 33.60), congestion 0.25, density 0.78
 [DEBUG RSZ-pnr_aware] insert split BUF_X1 splitting net _355_ at (38.76, 54.60), congestion 0.40, density 0.79
-      45* |       0 |       0 |        1 |      0 |     0 |    +0.0% |   -0.275 |       -7.4 |     32 | _869_/D
-    final |       0 |       0 |        1 |      0 |     0 |    +0.0% |   -0.275 |       -7.4 |     32 | _869_/D
+      45* |       0 |       0 |        1 |      0 |     0 |    +0.0% |   -0.275 |       -7.5 |     32 | _869_/D
+    final |       0 |       0 |        1 |      0 |     0 |    +0.0% |   -0.275 |       -7.5 |     32 | _869_/D
 ------------------------------------------------------------------------------------------------------------------------------
 [INFO RSZ-0045] Inserted 1 buffers, 1 to split loads.
 [WARNING RSZ-0062] Unable to repair all setup violations.
@@ -73,4 +73,6 @@ pnr_aware upsizes: 0 accepted, 0 declined for congestion, 0 declined for room
 split      net _355_      at   38.76   54.60  congestion 0.40  clear
 added 1 cells: mean congestion 0.40, 0 in a starved band, 0 at or above 0.50, 0 illegal
   split         1 cells, mean congestion 0.40
-worst slack max -0.27
+worst slack max -0.30
+split    BUF_X1   clear
+split buffers: 1, 0 overlapping a cell

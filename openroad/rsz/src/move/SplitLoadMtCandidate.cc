@@ -99,12 +99,16 @@ sta::Pin* SplitLoadMtCandidate::bufferOutputPin(sta::Instance* buffer) const
 
 MoveResult SplitLoadMtCandidate::apply()
 {
-  // Sited like the serial move: declined when -pnr_aware finds no GCell.
+  // Sited like the serial move, for the cell the buffer is resized to:
+  // declined when -pnr_aware finds no GCell.
+  sta::LibertyCell* sited_cell = input_->buffer_cell;
   const std::optional<BufferSiteFinder::Site> site
-      = siteNewCell(target().driver_pin,
-                    input_->drvr_loc,
-                    input_->buffer_cell,
-                    input_->load_pins);
+      = siteResizedBuffer(target().driver_pin,
+                          input_->drvr_loc,
+                          input_->buffer_cell,
+                          input_->resized_cell,
+                          input_->load_pins,
+                          sited_cell);
   if (!site) {
     debugPrint(resizer_.logger(),
                RSZ,
@@ -151,7 +155,7 @@ MoveResult SplitLoadMtCandidate::apply()
   // The new buffer takes the target slew of its load, and both nets drop
   // their stale parasitics.  The resize keeps the instance pins.
   sta::Pin* buffer_output = bufferOutputPin(buffer);
-  static_cast<void>(resizer_.resizeToTargetSlew(buffer_output));
+  resizeNewBuffer(buffer_output, sited_cell);
   resizer_.invalidateParasitics(input_->drvr_net);
   resizer_.invalidateParasitics(resizer_.network()->net(buffer_output));
 

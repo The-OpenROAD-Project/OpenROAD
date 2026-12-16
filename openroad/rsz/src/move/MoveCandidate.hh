@@ -106,6 +106,29 @@ class MoveCandidate
   // BufferSiteFinder::upsizeFits().
   bool upsizeFits(sta::Instance* inst, sta::LibertyCell* cell) const;
 
+  // siteNewCell() for a `buffer_cell` buffer that is resized afterwards, as
+  // resizeNewBuffer() does: with -pnr_aware it is sited for the cell it is
+  // expected to end as, found from `loads` and `drvr_loc`, unless its GCell has
+  // no free site for that cell and has one for `buffer_cell`. `sited` is the
+  // cell the site was made for.
+  std::optional<BufferSiteFinder::Site> siteResizedBuffer(
+      const sta::Pin* drvr_pin,
+      const odb::Point& drvr_loc,
+      sta::LibertyCell* buffer_cell,
+      sta::LibertyCell* resized,
+      const sta::PinSeq& loads,
+      sta::LibertyCell*& sited) const;
+  // The cell resizeToTargetSlew() should give a `buffer_cell` buffer that
+  // drives `loads` from `drvr_loc`, estimated before it exists from their pin
+  // capacitance and the wire to them.
+  sta::LibertyCell* resizedBufferCell(sta::LibertyCell* buffer_cell,
+                                      const odb::Point& drvr_loc,
+                                      const sta::PinSeq& loads) const;
+  // Resizes the new buffer that drives `buffer_output` to the target slew of
+  // its load. With -pnr_aware it takes no cell wider than `sited`, which
+  // siteResizedBuffer() made room for.
+  void resizeNewBuffer(sta::Pin* buffer_output, sta::LibertyCell* sited) const;
+
   // === Candidate identity ===================================================
   Resizer& resizer_;
   const Target& target_;  // From the active policy target vector.

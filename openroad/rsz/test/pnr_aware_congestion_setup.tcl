@@ -1,6 +1,6 @@
-# Setup shared by the repair_setup_pnr_aware tests: gcd packed to 90%, with
-# every other 6um band of the core starved of routing resources. Sets `before`
-# for report_after.
+# Setup shared by the repair_setup_pnr_aware tests: gcd packed to 90% (or to
+# `pack_percent`, when set), with every other 6um band of the core starved of
+# routing resources. Sets `before` for report_after.
 source "pnr_aware_helpers.tcl"
 read_liberty Nangate45/Nangate45_typ.lib
 read_lef Nangate45/Nangate45.lef
@@ -15,7 +15,7 @@ set_propagated_clock clk
 
 detailed_placement
 
-pack_core 90
+pack_core [expr { [info exists pack_percent] ? $pack_percent : 90 }]
 
 set_wire_rc -layer metal3
 # Three layers: enough demand per layer for starving to read as congestion.

@@ -430,6 +430,43 @@ proc report_insertion_legality { before } {
   }
 }
 
+# Each split buffer added since `before`, with its final master and the cell
+# it overlaps, if any. A split buffer is resized after it is sited, so its
+# final cell must still fit where it stands.
+proc report_split_buffers { before } {
+  set block [ord::get_db_block]
+  set names {}
+  foreach inst [$block getInsts] {
+    set name [$inst getName]
+    if { ![dict exists $before $name] && [string match "split*" $name] } {
+      lappend names $name
+    }
+  }
+  set overlapping 0
+  foreach name [lsort $names] {
+    set inst [$block findInst $name]
+    set bbox [$inst getBBox]
+    set hit ""
+    foreach other [$block getInsts] {
+      if { $other == $inst || ![$other isPlaced] } {
+        continue
+      }
+      set obox [$other getBBox]
+      if {
+        [$bbox xMin] < [$obox xMax] && [$obox xMin] < [$bbox xMax] &&
+        [$bbox yMin] < [$obox yMax] && [$obox yMin] < [$bbox yMax]
+      } {
+        set hit [$other getName]
+        incr overlapping
+        break
+      }
+    }
+    puts [format "%-8s %-8s %s" $name [[$inst getMaster] getName] \
+      [expr { $hit eq "" ? "clear" : "overlaps $hit" }]]
+  }
+  puts "split buffers: [llength $names], $overlapping overlapping a cell"
+}
+
 # Slack, siting statistics and insertions, then slack again after re-routing
 # with fresh parasitics.
 proc report_after { before } {

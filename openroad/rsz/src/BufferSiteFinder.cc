@@ -396,30 +396,32 @@ std::optional<odb::Point> BufferSiteFinder::searchSpot(
   return std::nullopt;
 }
 
-odb::Point BufferSiteFinder::freeSiteInRegion(const Site& site,
-                                              odb::dbMaster* master)
+odb::Point BufferSiteFinder::plannedSite(const Site& site,
+                                         odb::dbMaster* master)
 {
-  if (master == nullptr || densityGrid() == nullptr) {
-    return site.location;
-  }
-  // No judged GCell to stay inside: -pnr_aware off, or no grid.
-  if (site.region.dx() <= 0 || site.region.dy() <= 0) {
-    return site.location;
-  }
   // A point costed off the rows (a rebuffer kept in its home GCell) is snapped
   // to a site first, so what is checked for room is where the cell will sit. A
   // site already inside the region stays: its origin may lie within a
   // footprint of the edge, which alignIn() would pull back onto its neighbor.
-  const odb::Point planned
-      = holds(site.region, site.location) && onSites(site.location, master)
-            ? site.location
-            : alignIn(site.region, site.location, master);
+  return holds(site.region, site.location) && onSites(site.location, master)
+             ? site.location
+             : alignIn(site.region, site.location, master);
+}
+
+std::optional<odb::Point> BufferSiteFinder::findFreeSite(const Site& site,
+                                                         odb::dbMaster* master)
+{
+  if (master == nullptr || densityGrid() == nullptr || site.region.dx() <= 0
+      || site.region.dy() <= 0) {
+    return std::nullopt;
+  }
+  const odb::Point planned = plannedSite(site, master);
   if (isFreeSpot(planned, master)) {
     return planned;
   }
   const RowGrid* grid = rowGrid();
   if (grid == nullptr) {
-    return planned;
+    return std::nullopt;
   }
 
   // Just enough rings to cover the GCell: searchSpot() steps a footprint in x
@@ -430,11 +432,28 @@ odb::Point BufferSiteFinder::freeSiteInRegion(const Site& site,
       = grid->row_pitch > 0 ? site.region.dy() / grid->row_pitch + 1 : 1;
   const int rings = std::clamp(std::max(rings_x, rings_y), 1, kFreeSpotRings);
 
-  const std::optional<odb::Point> spot = searchSpot(
+  return searchSpot(
       site.region, planned, master, rings, [&](const odb::Rect& footprint) {
         return isFreeSpot(odb::Point(footprint.xMin(), footprint.yMin()),
                           master);
       });
+}
+
+odb::Point BufferSiteFinder::freeSiteInRegion(const Site& site,
+                                              odb::dbMaster* master)
+{
+  if (master == nullptr || densityGrid() == nullptr) {
+    return site.location;
+  }
+  // No judged GCell to stay inside: -pnr_aware off, or no grid.
+  if (site.region.dx() <= 0 || site.region.dy() <= 0) {
+    return site.location;
+  }
+  const odb::Point planned = plannedSite(site, master);
+  const std::optional<odb::Point> spot = findFreeSite(site, master);
+  if (spot == planned || rowGrid() == nullptr) {
+    return planned;
+  }
   if (!spot) {
     // Every site of the GCell is taken. Keep the planned point in the accepted
     // GCell; insertBufferPostProcess() legalizes the overlap.

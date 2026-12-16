@@ -44,7 +44,8 @@ class SplitLoadCandidate : public MoveCandidate
 
  private:
   // === Split-buffer application helpers ====================================
-  int resizeInsertedBuffer(sta::Instance* buffer) const;
+  void resizeInsertedBuffer(sta::Instance* buffer,
+                            sta::LibertyCell* sited_cell) const;
   void invalidateAffectedParasitics(sta::Instance* buffer) const;
   MoveResult applySplitBuffer();
 

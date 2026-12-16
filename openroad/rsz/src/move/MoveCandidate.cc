@@ -12,12 +12,15 @@
 #include "OptimizerTypes.hh"
 #include "SequentialTimingEstimator.hh"
 #include "db_sta/dbNetwork.hh"
+#include "db_sta/dbSta.hh"
+#include "est/EstimateParasitics.h"
 #include "odb/db.h"
 #include "odb/geom.h"
 #include "rsz/Resizer.hh"
 #include "sta/Liberty.hh"
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
+#include "sta/Scene.hh"
 #include "utl/Logger.h"
 
 namespace rsz {
@@ -169,6 +172,81 @@ bool MoveCandidate::upsizeFits(sta::Instance* inst,
   sta::dbNetwork* network = resizer_.dbNetwork();
   return resizer_.bufferSiteFinder().upsizeFits(network->staToDb(inst),
                                                 network->staToDb(cell));
+}
+
+std::optional<BufferSiteFinder::Site> MoveCandidate::siteResizedBuffer(
+    const sta::Pin* drvr_pin,
+    const odb::Point& drvr_loc,
+    sta::LibertyCell* buffer_cell,
+    sta::LibertyCell* resized,
+    const sta::PinSeq& loads,
+    sta::LibertyCell*& sited) const
+{
+  sited = buffer_cell;
+  std::optional<BufferSiteFinder::Site> site
+      = siteNewCell(drvr_pin, drvr_loc, buffer_cell, loads);
+  if (!site || !resizer_.pnrAware() || resized == nullptr) {
+    return site;
+  }
+  // The buffer is resized afterwards: it moves to a free site of the judged
+  // GCell that holds the wider cell, and stays the inserted cell without one.
+  sta::dbNetwork* network = resizer_.dbNetwork();
+  odb::dbMaster* wide = network->staToDb(resized);
+  if (wide->getWidth() <= network->staToDb(buffer_cell)->getWidth()) {
+    return site;
+  }
+  if (const std::optional<odb::Point> spot
+      = resizer_.bufferSiteFinder().findFreeSite(*site, wide)) {
+    site->location = *spot;
+    sited = resized;
+  }
+  return site;
+}
+
+sta::LibertyCell* MoveCandidate::resizedBufferCell(
+    sta::LibertyCell* buffer_cell,
+    const odb::Point& drvr_loc,
+    const sta::PinSeq& loads) const
+{
+  sta::dbNetwork* network = resizer_.dbNetwork();
+  const sta::Scene* scene = resizer_.sta()->cmdScene();
+  const int lib_ap = scene->libertyIndex(resizer_.maxAnalysisMode());
+  double wire_res_per_meter = 0.0;
+  double wire_cap_per_meter = 0.0;
+  resizer_.estimateParasitics()->wireSignalRC(
+      scene, wire_res_per_meter, wire_cap_per_meter);
+
+  float pin_cap = 0.0f;
+  odb::Rect box(drvr_loc.x(), drvr_loc.y(), drvr_loc.x(), drvr_loc.y());
+  for (const sta::Pin* load : loads) {
+    const odb::Point at = network->location(load);
+    box.merge(odb::Rect(at.x(), at.y(), at.x(), at.y()));
+    const sta::LibertyPort* port = network->libertyPort(load);
+    const sta::LibertyPort* scene_port
+        = port != nullptr ? port->scenePort(lib_ap) : nullptr;
+    if (scene_port != nullptr) {
+      pin_cap += scene_port->capacitance();
+    }
+  }
+  const float wire_cap = static_cast<float>(
+      wire_cap_per_meter * resizer_.dbuToMeters(box.dx() + box.dy()));
+  return resizer_.findTargetCell(buffer_cell, pin_cap + wire_cap, false);
+}
+
+void MoveCandidate::resizeNewBuffer(sta::Pin* buffer_output,
+                                    sta::LibertyCell* sited) const
+{
+  static_cast<void>(resizer_.resizeToTargetSlew(buffer_output));
+  if (!resizer_.pnrAware()) {
+    return;
+  }
+  // The estimate sited for may fall short of the load the buffer really sees.
+  sta::dbNetwork* network = resizer_.dbNetwork();
+  sta::Instance* buffer = network->instance(buffer_output);
+  if (network->staToDb(buffer)->getMaster()->getWidth()
+      > network->staToDb(sited)->getWidth()) {
+    resizer_.replaceCell(buffer, sited);
+  }
 }
 
 std::vector<const sta::Pin*> MoveCandidate::faninSidePins(

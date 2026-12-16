@@ -45,12 +45,12 @@ worst slack max -0.27
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
        0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.275 |       -7.3 |     32 | _869_/D
-     184* |      38 |      36 |       11 |      1 |     5 |    +0.3% |   -0.185 |       -5.4 |     32 | _872_/D
-    final |      38 |      44 |       11 |      1 |     5 |    +0.3% |   -0.185 |       -5.4 |     32 | _872_/D
+     203* |      38 |      37 |       11 |      1 |     5 |    +0.3% |   -0.185 |       -5.4 |     32 | _872_/D
+    final |      38 |      45 |       11 |      1 |     5 |    +0.3% |   -0.185 |       -5.4 |     32 | _872_/D
 ------------------------------------------------------------------------------------------------------------------------------
 [INFO RSZ-0059] Removed 38 buffers.
 [INFO RSZ-0045] Inserted 11 buffers, 1 to split loads.
-[INFO RSZ-0051] Resized 44 instances: 44 up, 0 up match, 0 down, 0 VT
+[INFO RSZ-0051] Resized 45 instances: 45 up, 0 up match, 0 down, 0 VT
 [INFO RSZ-0043] Swapped pins on 5 instances.
 [INFO RSZ-0049] Cloned 1 instances.
 [WARNING RSZ-0062] Unable to repair all setup violations.

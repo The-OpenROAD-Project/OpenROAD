@@ -129,6 +129,14 @@ class BufferSiteFinder
   // tree planned onto the same site without leaving the judged GCell.
   odb::Point freeSiteInRegion(const Site& site, odb::dbMaster* master);
 
+  // Where a `master`-sized cell would stand on free sites of `site.region`:
+  // `site.location` snapped there if its footprint is free, else the nearest
+  // free spot. Nothing when every site is taken, or without a judged GCell.
+  // Leaves the stats and the debug log alone, for a caller choosing between
+  // cells; freeSiteInRegion() is the one that places.
+  std::optional<odb::Point> findFreeSite(const Site& site,
+                                         odb::dbMaster* master);
+
   // What the siting did, for -pnr_aware debugging.
   struct Stats
   {
@@ -281,6 +289,10 @@ class BufferSiteFinder
   // Whether a `master`-sized cell at `at` would stand on placeable rows that
   // nothing else is using.
   bool isFreeSpot(const odb::Point& at, odb::dbMaster* master);
+
+  // Where freeSiteInRegion() starts from: `site.location`, or its snap into
+  // `site.region` when it is off the sites.
+  odb::Point plannedSite(const Site& site, odb::dbMaster* master);
 
   // `desired` snapped to a row origin and the site grid, kept inside `bounds`
   // where a `master`-sized cell fits in it.
