@@ -1048,8 +1048,7 @@ void BinGrid::scatterDensityAreaInPlace(const std::vector<GCellHandle>& cells,
 
 // Core Part
 void BinGrid::updateBinsGCellDensityArea(const std::vector<GCellHandle>& cells,
-                                         const KokkosContext& kokkos_ctx,
-                                         const bool use_device_mirror_scatter)
+                                         const KokkosContext& kokkos_ctx)
 {
   // clear the Bin-area info
   Kokkos::parallel_for("gpl::clearBinDensityArea",
@@ -1059,68 +1058,10 @@ void BinGrid::updateBinsGCellDensityArea(const std::vector<GCellHandle>& cells,
                          bins_[index].setFillerArea(0);
                        });
 
-  // A single scatter implementation for every CPU case, threaded or not, so
-  // that every existing test exercises the code that threaded runs use.
-#ifdef ENABLE_GPU
-  // The device build keeps its pre-existing flat-buffer scatter for threaded
-  // runs: that one is thread-order-dependent, and this change cannot
-  // re-verify the device path.
-  if (use_device_mirror_scatter && kokkos_ctx.space.concurrency() > 1) {
-    const int nbins = static_cast<int>(bins_.size());
-    std::vector<float> inst_area(nbins, 0.0f);
-    std::vector<float> filler_area(nbins, 0.0f);
-    Kokkos::parallel_for(
-        "gpl::scatterDeviceMirrorDensity",
-        Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace,
-                            Kokkos::IndexType<std::size_t>,
-                            Kokkos::Schedule<Kokkos::Dynamic>>(
-            kokkos_ctx.space, 0, cells.size())
-            .set_chunk_size(128),
-        [&](std::size_t index) {
-          const GCellHandle& cell = cells[index];
-          const std::pair<int, int> pairX = getDensityMinMaxIdxX(cell);
-          const std::pair<int, int> pairY = getDensityMinMaxIdxY(cell);
-          if (cell->isInstance()) {
-            const bool macro = cell->isMacroInstance();
-            if (!macro && !cell->isStdInstance()) {
-              return;
-            }
-            for (int y = pairY.first; y < pairY.second; y++) {
-              for (int x = pairX.first; x < pairX.second; x++) {
-                const int bi = y * binCntX_ + x;
-                Bin& bin = bins_[bi];
-                float v = getOverlapDensityArea(bin, cell)
-                          * cell->getSmoothingScale();
-                if (macro) {
-                  v *= bin.getTargetDensity();
-                }
-                Kokkos::atomic_add(&inst_area[bi], v);
-              }
-            }
-          } else if (cell->isFiller()) {
-            for (int y = pairY.first; y < pairY.second; y++) {
-              for (int x = pairX.first; x < pairX.second; x++) {
-                const int bi = y * binCntX_ + x;
-                const float v = getOverlapDensityArea(bins_[bi], cell)
-                                * cell->getSmoothingScale();
-                Kokkos::atomic_add(&filler_area[bi], v);
-              }
-            }
-          }
-        });
-    Kokkos::parallel_for("gpl::applyDeviceMirrorDensity",
-                         HostRange(kokkos_ctx.space, 0, nbins),
-                         [&](int b) {
-                           bins_[b].setInstPlacedArea(inst_area[b]);
-                           bins_[b].setFillerArea(filler_area[b]);
-                         });
-  } else {
-    scatterDensityAreaInPlace(cells, kokkos_ctx);
-  }
-#else
-  (void) use_device_mirror_scatter;
+  // A single scatter implementation for every case, threaded or not and with
+  // or without the GPU build, so that every existing test exercises the code
+  // that threaded runs use.
   scatterDensityAreaInPlace(cells, kokkos_ctx);
-#endif
 
   odb::dbBlock* block = pb_->db()->getChip()->getBlock();
   sum_overflow_area_binormal_ = 0;
@@ -2851,7 +2792,6 @@ void NesterovBase::updateGCellCenterLocation(
 void NesterovBase::updateGCellDensityCenterLocation(
     const std::vector<FloatPoint>& coordis)
 {
-  bool use_device_mirror_scatter = false;
   const auto& kokkos_ctx = nbc_->getKokkosContext();
   Kokkos::parallel_for("gpl::updateGCellDensityCenterLocation",
                        HostRange(kokkos_ctx.space, 0, coordis.size()),
@@ -2870,12 +2810,10 @@ void NesterovBase::updateGCellDensityCenterLocation(
   if (nbc_->getDeviceState()) {
     nbc_->getDeviceState()->invalidateCoords();
   }
-  // Only the device path takes the thread-order-dependent flat-buffer
-  // scatter; CPU mode keeps the order-independent in-place scatter.
-  use_device_mirror_scatter = (nb_device_ctx_ != nullptr);
 #endif
-  bg_.updateBinsGCellDensityArea(
-      nb_gcells_, nbc_->getKokkosContext(), use_device_mirror_scatter);
+  // Order-independent in place (integer accumulators, truncated addends), so
+  // threading it does not change the result.
+  bg_.updateBinsGCellDensityArea(nb_gcells_, kokkos_ctx);
 }
 
 void NesterovBase::setTargetDensity(float density)

@@ -29,6 +29,7 @@
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
+#include "odb/geom.h"
 #include "odb/util.h"
 #include "sta/Clock.hh"
 #include "sta/MinMax.hh"
@@ -157,7 +158,11 @@ class TimingDrivenTest : public tst::IntegratedFixture
   {
     std::vector<CellState> result;
     for (odb::dbInst* inst : block_->getInsts()) {
-      result.push_back({inst, inst->getLocation(), inst->getPlacementStatus()});
+      result.push_back({
+          .inst = inst,
+          .location = inst->getLocation(),
+          .status = inst->getPlacementStatus(),
+      });
     }
     return result;
   }
@@ -190,7 +195,10 @@ class TimingDrivenTest : public tst::IntegratedFixture
     for (auto it = std::sregex_iterator(log.begin(), log.end(), re);
          it != std::sregex_iterator();
          ++it) {
-      result.push_back({std::stoi((*it)[1]), std::stof((*it)[2])});
+      result.push_back({
+          .iteration = std::stoi((*it)[1]),
+          .overflow = std::stof((*it)[2]),
+      });
     }
     return result;
   }
@@ -302,7 +310,10 @@ std::vector<NetWeight> firstReweight(const std::string& log)
   for (auto it = std::sregex_iterator(first.begin(), first.end(), re);
        it != std::sregex_iterator();
        ++it) {
-    result.push_back({std::stof((*it)[1]), std::stof((*it)[2])});
+    result.push_back({
+        .slack = std::stof((*it)[1]),
+        .weight = std::stof((*it)[2]),
+    });
   }
   return result;
 }
