@@ -464,19 +464,16 @@ class FlexGridGraph
         Node& node = nodes_[getIdx(x, y, z)];
         switch (dir) {
           case frDirEnum::E:
-            node.hasEastEdge = 1;
             node.adjEdgeMask |= kEdgeE;
             nodes_[getIdx(x + 1, y, z)].adjEdgeMask |= kEdgeW;
             sol = true;
             break;
           case frDirEnum::N:
-            node.hasNorthEdge = 1;
             node.adjEdgeMask |= kEdgeN;
             nodes_[getIdx(x, y + 1, z)].adjEdgeMask |= kEdgeS;
             sol = true;
             break;
           case frDirEnum::U:
-            node.hasUpEdge = 1;
             node.adjEdgeMask |= kEdgeU;
             nodes_[getIdx(x, y, z + 1)].adjEdgeMask |= kEdgeD;
             sol = true;
@@ -497,19 +494,16 @@ class FlexGridGraph
       Node& node = nodes_[getIdx(x, y, z)];
       switch (dir) {
         case frDirEnum::E:
-          node.hasEastEdge = 0;
           node.adjEdgeMask &= ~kEdgeE;
           nodes_[getIdx(x + 1, y, z)].adjEdgeMask &= ~kEdgeW;
           sol = true;
           break;
         case frDirEnum::N:
-          node.hasNorthEdge = 0;
           node.adjEdgeMask &= ~kEdgeN;
           nodes_[getIdx(x, y + 1, z)].adjEdgeMask &= ~kEdgeS;
           sol = true;
           break;
         case frDirEnum::U:
-          node.hasUpEdge = 0;
           node.adjEdgeMask &= ~kEdgeU;
           nodes_[getIdx(x, y, z + 1)].adjEdgeMask &= ~kEdgeD;
           sol = true;
@@ -937,7 +931,7 @@ class FlexGridGraph
   bool hasGuide(frMIdx x, frMIdx y, frMIdx z, frDirEnum dir) const
   {
     reverse(x, y, z, dir);
-    return static_cast<bool>(nodes_[getIdx(x, y, z)].hasGuide) ^ defaultGuide_;
+    return nodeHasGuide(nodes_[getIdx(x, y, z)]);
   }
   // must be safe access because idx1 and idx2 may be invalid
   void setGuide(frMIdx x1, frMIdx y1, frMIdx x2, frMIdx y2, frMIdx z)
@@ -952,7 +946,7 @@ class FlexGridGraph
           const frMIdx idx1 = getIdx(x1, i, z);
           const frMIdx idx2 = getIdx(x2, i, z);
           for (frMIdx idx = idx1; idx <= idx2; ++idx) {
-            nodes_[idx].hasGuide = val;
+            nodes_[idx].guideDiffersFromDefault = val;
           }
         }
         break;
@@ -961,7 +955,7 @@ class FlexGridGraph
           const frMIdx idx1 = getIdx(i, y1, z);
           const frMIdx idx2 = getIdx(i, y2, z);
           for (frMIdx idx = idx1; idx <= idx2; ++idx) {
-            nodes_[idx].hasGuide = val;
+            nodes_[idx].guideDiffersFromDefault = val;
           }
         }
         break;
@@ -982,7 +976,7 @@ class FlexGridGraph
           const frMIdx idx1 = getIdx(x1, i, z);
           const frMIdx idx2 = getIdx(x2, i, z);
           for (frMIdx idx = idx1; idx <= idx2; ++idx) {
-            nodes_[idx].hasGuide = val;
+            nodes_[idx].guideDiffersFromDefault = val;
           }
         }
         break;
@@ -991,7 +985,7 @@ class FlexGridGraph
           const frMIdx idx1 = getIdx(i, y1, z);
           const frMIdx idx2 = getIdx(i, y2, z);
           for (frMIdx idx = idx1; idx <= idx2; ++idx) {
-            nodes_[idx].hasGuide = val;
+            nodes_[idx].guideDiffersFromDefault = val;
           }
         }
         break;
@@ -1123,9 +1117,9 @@ class FlexGridGraph
     Node& n = nodes_[getIdx(x, y, z)];
     std::cout << "\nNode ( " << x << " " << y << " " << z << " ) (idx) / "
               << " ( " << xCoords_[x] << " " << yCoords_[y] << " ) (coords)\n";
-    std::cout << "hasEastEdge " << +n.hasEastEdge << "\n";
-    std::cout << "hasNorthEdge " << +n.hasNorthEdge << "\n";
-    std::cout << "hasUpEdge " << +n.hasUpEdge << "\n";
+    std::cout << "hasEastEdge " << ((n.adjEdgeMask & kEdgeE) != 0) << "\n";
+    std::cout << "hasNorthEdge " << ((n.adjEdgeMask & kEdgeN) != 0) << "\n";
+    std::cout << "hasUpEdge " << ((n.adjEdgeMask & kEdgeU) != 0) << "\n";
     std::cout << "isBlockedEast " << +n.isBlockedEast << "\n";
     std::cout << "isBlockedNorth " << +n.isBlockedNorth << "\n";
     std::cout << "isBlockedUp " << +n.isBlockedUp << "\n";
@@ -1177,16 +1171,12 @@ class FlexGridGraph
   struct Node
   {
     Node() { std::memset(this, 0, sizeof(Node)); }
-    // Byte 0
-    uint8_t hasEastEdge : 1;
-    uint8_t hasNorthEdge : 1;
-    uint8_t hasUpEdge : 1;
+    // Bytes 0..2: flags, A* prevDir, and guide bit (7 bits unused)
     uint8_t isBlockedEast : 1;
     uint8_t isBlockedNorth : 1;
     uint8_t isBlockedUp : 1;
     uint8_t isSrc : 1;
     uint8_t isDst : 1;
-    // Byte 1
     uint8_t hasSpecialVia : 1;
     uint8_t overrideShapeCostVia : 1;
     uint8_t hasGridCostEast : 1;
@@ -1195,10 +1185,12 @@ class FlexGridGraph
     uint8_t hasApCostEast : 1;
     uint8_t hasApCostNorth : 1;
     uint8_t hasApCostUp : 1;
-    // Byte 2: A* search state + guide bit (stored XOR defaultGuide_)
     uint8_t prevDir : 3;
-    uint8_t hasGuide : 1;
-    uint8_t unused : 4;
+    // XORed with defaultGuide_ so zero-initialized nodes match the default
+    // without a pass over nodes_. 0 means no guide when followGuide is
+    // true, or in guide when false. Read via nodeHasGuide().
+    uint8_t guideDiffersFromDefault : 1;
+    uint8_t unused : 7;
     // Byte 3: 6-bit mask of incident edges (D, S, W, E, N, U)
     uint8_t adjEdgeMask;
     // Bytes 4..15
@@ -1218,6 +1210,10 @@ class FlexGridGraph
 #ifndef DEBUG_DRT_UNDERFLOW
   static_assert(sizeof(Node) == 16);
 #endif
+  bool nodeHasGuide(const Node& node) const
+  {
+    return static_cast<bool>(node.guideDiffersFromDefault) ^ defaultGuide_;
+  }
   // The per-node arrays hold the nodes of the route box and one more on each
   // side in x and y, which is as far as a read from a route-box node reaches.
   // The coordinate vectors span the ext box, so maze indices outside this range

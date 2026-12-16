@@ -717,7 +717,7 @@ frCost FlexGridGraph::getNodeEdgeCost(const Node& currNode,
       shapeCost = edgeNode.fixedShapeCostVia != 0;
     }
   }
-  const bool guideCost = static_cast<bool>(nextNode.hasGuide) ^ defaultGuide_;
+  const bool guideCost = nodeHasGuide(nextNode);
   const frUInt4 jumper_cost = route_with_jumpers ? 10 : 1;
 
   if constexpr (!kWatermark) {
