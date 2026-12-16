@@ -59,13 +59,13 @@ class PatternBuilder
 
   // The index of a net, added on first use.
   NetIndex net(std::string_view name);
-  // Adds a box of `layer` over [x0, x1] x [y0, y1] to a net.
+  // Adds a box of `layer` over [x_lo, x_hi] x [y_lo, y_hi] to a net.
   void add(Layer layer,
            NetIndex net,
-           double x0,
-           double y0,
-           double x1,
-           double y1);
+           double x_lo,
+           double y_lo,
+           double x_hi,
+           double y_hi);
 
   const fsv::Stack& stack() const { return stack_; }
   fsv::Geometry& geometry() { return geometry_; }
@@ -84,8 +84,8 @@ class SectionBuilder
   explicit SectionBuilder(const fsv::Stack& stack) : stack_(stack) {}
 
   NetIndex net(std::string_view name);
-  // Adds a rectangle of `layer` over [x0, x1] to a net.
-  void add(Layer layer, NetIndex net, double x0, double x1);
+  // Adds a rectangle of `layer` over [x_lo, x_hi] to a net.
+  void add(Layer layer, NetIndex net, double x_lo, double x_hi);
 
   const fsv::Stack& stack() const { return stack_; }
   fsv::Geometry2D& geometry() { return geometry_; }

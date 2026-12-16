@@ -60,7 +60,7 @@ std::vector<std::vector<frInst*>> FlexPA::computeInstRows()
     odb::Point origin = inst->getBoundaryBBox().ll();
     if (origin.y() != prev_y_coord || origin.x() > prev_x_end_coord) {
       if (!row_insts.empty()) {
-        inst_rows.push_back(row_insts);
+        inst_rows.push_back(std::move(row_insts));
         row_insts.clear();
       }
     }
@@ -70,7 +70,7 @@ std::vector<std::vector<frInst*>> FlexPA::computeInstRows()
     prev_x_end_coord = inst_boundary_box.xMax();
   }
   if (!row_insts.empty()) {
-    inst_rows.push_back(row_insts);
+    inst_rows.push_back(std::move(row_insts));
   }
   return inst_rows;
 }

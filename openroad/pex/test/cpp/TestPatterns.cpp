@@ -27,11 +27,11 @@ fsv::Stack::Conductor conductorAt(const char* name,
                                   const double bottom,
                                   const double top)
 {
-  fsv::Stack::Conductor c;
-  c.name = name;
-  c.bottom = bottom;
-  c.top = top;
-  return c;
+  fsv::Stack::Conductor conductor;
+  conductor.name = name;
+  conductor.bottom = bottom;
+  conductor.top = top;
+  return conductor;
 }
 
 // The names of layers, for comparisons.
@@ -39,6 +39,7 @@ std::vector<std::string> names(const fsv::Stack& stack,
                                const std::vector<Layer>& layers)
 {
   std::vector<std::string> out;
+  out.reserve(layers.size());
   for (const Layer layer : layers) {
     out.push_back(stack.name(layer));
   }
@@ -50,9 +51,9 @@ TEST(Patterns, LayerExtentOfConductorsAndVias)
   const fsv::Stack& stack = sky130();
   const Layer met2 = stack.layer("met2");
   ASSERT_TRUE(stack.isConductor(met2));
-  const fsv::Stack::ZExtent z = layerExtent(stack, met2);
-  EXPECT_EQ(z.bottom, stack.conductor(met2).bottom);
-  EXPECT_EQ(z.top, stack.conductor(met2).top);
+  const fsv::Stack::ZExtent z_extent = layerExtent(stack, met2);
+  EXPECT_EQ(z_extent.bottom, stack.conductor(met2).bottom);
+  EXPECT_EQ(z_extent.top, stack.conductor(met2).top);
 
   const fsv::Stack::ZExtent via = layerExtent(stack, stack.layer("via"));
   EXPECT_EQ(via.bottom, stack.conductor(stack.layer("met1")).top);
@@ -62,7 +63,7 @@ TEST(Patterns, LayerExtentOfConductorsAndVias)
   // no extent a pattern can use.
   EXPECT_THROW(layerExtent(stack, stack.layer("met9")), std::invalid_argument);
   fsv::Stack bare;
-  bare.addDielectric({"d", 0, 10, 1});
+  bare.addDielectric({.name = "d", .bottom = 0, .top = 10, .eps = 1});
   bare.addConductor(conductorAt("m1", 1, 2));
   fsv::Stack::Via tie;
   tie.name = "tie";
@@ -87,35 +88,37 @@ TEST(Patterns, BuilderAddsBoxesWithTheLayerExtent)
 {
   const fsv::Stack& stack = sky130();
   PatternBuilder builder(stack);
-  const int a = builder.net("a");
-  EXPECT_EQ(builder.net("a"), a);
-  const int b = builder.net("b");
-  EXPECT_NE(a, b);
-  builder.add(stack.layer("met1"), a, 0, 1, 2, 3);
-  builder.add(stack.layer("via"), b, 0.5, 1.5, 0.7, 1.7);
-  const fsv::Geometry& g = builder.geometry();
-  ASSERT_EQ(g.boxes().size(), 2u);
+  const int net_a = builder.net("a");
+  EXPECT_EQ(builder.net("a"), net_a);
+  const int net_b = builder.net("b");
+  EXPECT_NE(net_a, net_b);
+  builder.add(stack.layer("met1"), net_a, 0, 1, 2, 3);
+  builder.add(stack.layer("via"), net_b, 0.5, 1.5, 0.7, 1.7);
+  const fsv::Geometry& geometry = builder.geometry();
+  ASSERT_EQ(geometry.boxes().size(), 2u);
   const fsv::Stack::ZExtent m1 = layerExtent(stack, stack.layer("met1"));
-  const fsv::Box& box = g.boxes()[0];
+  const fsv::Box& box = geometry.boxes()[0];
   EXPECT_EQ(box.lo[0], 0);
   EXPECT_EQ(box.lo[1], 1);
   EXPECT_EQ(box.lo[2], m1.bottom);
   EXPECT_EQ(box.hi[0], 2);
   EXPECT_EQ(box.hi[1], 3);
   EXPECT_EQ(box.hi[2], m1.top);
-  EXPECT_EQ(g.boxNet(0), a);
-  EXPECT_EQ(g.boxNet(1), b);
-  EXPECT_EQ(g.boxes()[1].lo[2], m1.top);
+  EXPECT_EQ(geometry.boxNet(0), net_a);
+  EXPECT_EQ(geometry.boxNet(1), net_b);
+  EXPECT_EQ(geometry.boxes()[1].lo[2], m1.top);
 
   SectionBuilder section(stack);
-  const int c = section.net("c");
-  section.add(stack.layer("met3"), c, -1, 1);
-  const fsv::Geometry2D& s = section.geometry();
-  ASSERT_EQ(s.rects().size(), 1u);
-  EXPECT_EQ(s.rects()[0].lo[0], -1);
-  EXPECT_EQ(s.rects()[0].hi[0], 1);
-  EXPECT_EQ(s.rects()[0].lo[1], layerExtent(stack, stack.layer("met3")).bottom);
-  EXPECT_EQ(s.rects()[0].hi[1], layerExtent(stack, stack.layer("met3")).top);
+  const int net_c = section.net("c");
+  section.add(stack.layer("met3"), net_c, -1, 1);
+  const fsv::Geometry2D& section_geometry = section.geometry();
+  ASSERT_EQ(section_geometry.rects().size(), 1u);
+  EXPECT_EQ(section_geometry.rects()[0].lo[0], -1);
+  EXPECT_EQ(section_geometry.rects()[0].hi[0], 1);
+  EXPECT_EQ(section_geometry.rects()[0].lo[1],
+            layerExtent(stack, stack.layer("met3")).bottom);
+  EXPECT_EQ(section_geometry.rects()[0].hi[1],
+            layerExtent(stack, stack.layer("met3")).top);
 }
 
 // The golden structure three_wires of openroad/fsv/test/golden, built by layer.
@@ -123,22 +126,22 @@ TEST(Patterns, BuildsTheGoldenThreeWires)
 {
   fsv::Stack stack;
   stack.setBackgroundEps(1.0);
-  stack.addDielectric({"a", 0, 0.3, 3.9});
-  stack.addDielectric({"b", 0.3, 1.0, 4.2});
-  stack.addDielectric({"c", 1.0, 1.05, 7.5});
+  stack.addDielectric({.name = "a", .bottom = 0, .top = 0.3, .eps = 3.9});
+  stack.addDielectric({.name = "b", .bottom = 0.3, .top = 1.0, .eps = 4.2});
+  stack.addDielectric({.name = "c", .bottom = 1.0, .top = 1.05, .eps = 7.5});
   stack.addConductor(conductorAt("m", 0.5, 0.8));
   SectionBuilder builder(stack);
   builder.add(stack.layer("m"), builder.net("left"), 0, 0.2);
   builder.add(stack.layer("m"), builder.net("middle"), 0.4, 0.6);
   builder.add(stack.layer("m"), builder.net("right"), 0.8, 1.0);
-  const fsv::Geometry2D& g = builder.geometry();
-  ASSERT_EQ(g.rects().size(), 3u);
-  for (const fsv::Rect& r : g.rects()) {
-    EXPECT_EQ(r.lo[1], 0.5);
-    EXPECT_EQ(r.hi[1], 0.8);
+  const fsv::Geometry2D& geometry = builder.geometry();
+  ASSERT_EQ(geometry.rects().size(), 3u);
+  for (const fsv::Rect& rect : geometry.rects()) {
+    EXPECT_EQ(rect.lo[1], 0.5);
+    EXPECT_EQ(rect.hi[1], 0.8);
   }
-  EXPECT_EQ(g.rects()[1].lo[0], 0.4);
-  EXPECT_EQ(g.netName(g.rectNet(2)), "right");
+  EXPECT_EQ(geometry.rects()[1].lo[0], 0.4);
+  EXPECT_EQ(geometry.netName(geometry.rectNet(2)), "right");
 }
 
 TEST(Patterns, LateralSectionPlacesTheParts)
@@ -150,30 +153,30 @@ TEST(Patterns, LateralSectionPlacesTheParts)
   pattern.left = 0.3;
   pattern.below = stack.layer("met1");
   pattern.extent = 4;
-  const LateralPattern::Section s = pattern.build(stack);
-  EXPECT_EQ(s.right, kNullNetIndex);
-  EXPECT_EQ(s.above, kNullNetIndex);
-  ASSERT_GE(s.wire, 0);
-  ASSERT_GE(s.left, 0);
-  ASSERT_GE(s.below, 0);
-  const auto& rects = s.geometry.rects();
+  const LateralPattern::Section left_section = pattern.build(stack);
+  EXPECT_EQ(left_section.right, kNullNetIndex);
+  EXPECT_EQ(left_section.above, kNullNetIndex);
+  ASSERT_GE(left_section.wire, 0);
+  ASSERT_GE(left_section.left, 0);
+  ASSERT_GE(left_section.below, 0);
+  const auto& rects = left_section.geometry.rects();
   ASSERT_EQ(rects.size(), 3u);
-  const double wmin = stack.conductor(stack.layer("met2")).min_width;
+  const double min_width = stack.conductor(stack.layer("met2")).min_width;
   for (int i = 0; i < 3; i++) {
-    const fsv::Rect& r = rects[i];
-    const int net = s.geometry.rectNet(i);
-    if (net == s.wire) {
-      EXPECT_DOUBLE_EQ(r.lo[0], -0.1);
-      EXPECT_DOUBLE_EQ(r.hi[0], 0.1);
-    } else if (net == s.left) {
-      EXPECT_DOUBLE_EQ(r.hi[0], -0.4);
-      EXPECT_DOUBLE_EQ(r.lo[0], -0.4 - wmin);
+    const fsv::Rect& rect = rects[i];
+    const int net = left_section.geometry.rectNet(i);
+    if (net == left_section.wire) {
+      EXPECT_DOUBLE_EQ(rect.lo[0], -0.1);
+      EXPECT_DOUBLE_EQ(rect.hi[0], 0.1);
+    } else if (net == left_section.left) {
+      EXPECT_DOUBLE_EQ(rect.hi[0], -0.4);
+      EXPECT_DOUBLE_EQ(rect.lo[0], -0.4 - min_width);
     } else {
       // The plane reaches the extent past the outermost wire on each side.
-      EXPECT_EQ(net, s.below);
-      EXPECT_DOUBLE_EQ(r.lo[0], -0.4 - wmin - 4);
-      EXPECT_DOUBLE_EQ(r.hi[0], 0.1 + 4);
-      EXPECT_EQ(r.hi[1], layerExtent(stack, stack.layer("met1")).top);
+      EXPECT_EQ(net, left_section.below);
+      EXPECT_DOUBLE_EQ(rect.lo[0], -0.4 - min_width - 4);
+      EXPECT_DOUBLE_EQ(rect.hi[0], 0.1 + 4);
+      EXPECT_EQ(rect.hi[1], layerExtent(stack, stack.layer("met1")).top);
     }
   }
 
@@ -182,12 +185,12 @@ TEST(Patterns, LateralSectionPlacesTheParts)
   pattern.neighbor_width = 1;
   pattern.below = Layer();
   pattern.above = stack.layer("met3");
-  const LateralPattern::Section t = pattern.build(stack);
-  EXPECT_EQ(t.left, kNullNetIndex);
-  EXPECT_EQ(t.below, kNullNetIndex);
-  ASSERT_EQ(t.geometry.rects().size(), 3u);
-  const fsv::Rect& right = t.geometry.rects()[1];
-  EXPECT_EQ(t.geometry.rectNet(1), t.right);
+  const LateralPattern::Section right_section = pattern.build(stack);
+  EXPECT_EQ(right_section.left, kNullNetIndex);
+  EXPECT_EQ(right_section.below, kNullNetIndex);
+  ASSERT_EQ(right_section.geometry.rects().size(), 3u);
+  const fsv::Rect& right = right_section.geometry.rects()[1];
+  EXPECT_EQ(right_section.geometry.rectNet(1), right_section.right);
   EXPECT_DOUBLE_EQ(right.lo[0], 0.6);
   EXPECT_DOUBLE_EQ(right.hi[0], 1.6);
 
@@ -205,47 +208,47 @@ TEST(Patterns, EndWirePlacesThePlanes)
   pattern.below = stack.layer("met1");
   pattern.extent = 4;
   pattern.margin = 1;
-  const EndPattern::Wire w = pattern.build(stack);
-  EXPECT_EQ(w.above, kNullNetIndex);
-  ASSERT_GE(w.wire, 0);
-  ASSERT_GE(w.below, 0);
-  const auto& boxes = w.geometry.boxes();
+  const EndPattern::Wire end_wire = pattern.build(stack);
+  EXPECT_EQ(end_wire.above, kNullNetIndex);
+  ASSERT_GE(end_wire.wire, 0);
+  ASSERT_GE(end_wire.below, 0);
+  const auto& boxes = end_wire.geometry.boxes();
   ASSERT_EQ(boxes.size(), 2u);
   for (int i = 0; i < 2; i++) {
-    const fsv::Box& b = boxes[i];
-    if (w.geometry.boxNet(i) == w.wire) {
-      EXPECT_DOUBLE_EQ(b.lo[0], -0.1);
-      EXPECT_DOUBLE_EQ(b.hi[0], 0.1);
-      EXPECT_DOUBLE_EQ(b.lo[1], 0);
-      EXPECT_DOUBLE_EQ(b.hi[1], 3);
-      EXPECT_EQ(b.lo[2], layerExtent(stack, stack.layer("met2")).bottom);
+    const fsv::Box& box = boxes[i];
+    if (end_wire.geometry.boxNet(i) == end_wire.wire) {
+      EXPECT_DOUBLE_EQ(box.lo[0], -0.1);
+      EXPECT_DOUBLE_EQ(box.hi[0], 0.1);
+      EXPECT_DOUBLE_EQ(box.lo[1], 0);
+      EXPECT_DOUBLE_EQ(box.hi[1], 3);
+      EXPECT_EQ(box.lo[2], layerExtent(stack, stack.layer("met2")).bottom);
     } else {
       // The plane reaches the extent sideways and the margin past the ends.
-      EXPECT_EQ(w.geometry.boxNet(i), w.below);
-      EXPECT_DOUBLE_EQ(b.lo[0], -4);
-      EXPECT_DOUBLE_EQ(b.hi[0], 4);
-      EXPECT_DOUBLE_EQ(b.lo[1], -1);
-      EXPECT_DOUBLE_EQ(b.hi[1], 4);
-      EXPECT_EQ(b.hi[2], layerExtent(stack, stack.layer("met1")).top);
+      EXPECT_EQ(end_wire.geometry.boxNet(i), end_wire.below);
+      EXPECT_DOUBLE_EQ(box.lo[0], -4);
+      EXPECT_DOUBLE_EQ(box.hi[0], 4);
+      EXPECT_DOUBLE_EQ(box.lo[1], -1);
+      EXPECT_DOUBLE_EQ(box.hi[1], 4);
+      EXPECT_EQ(box.hi[2], layerExtent(stack, stack.layer("met1")).top);
     }
   }
   // Facing wires beyond both ends at the gap, as wide and as long; the
   // plane reaches past them.
   pattern.facing_gap = 0.5;
-  const EndPattern::Wire f = pattern.build(stack);
-  ASSERT_GE(f.facing, 0);
-  const auto& faced = f.geometry.boxes();
+  const EndPattern::Wire with_facing = pattern.build(stack);
+  ASSERT_GE(with_facing.facing, 0);
+  const auto& faced = with_facing.geometry.boxes();
   ASSERT_EQ(faced.size(), 4u);
   std::vector<std::pair<double, double>> spans;
   for (int i = 0; i < 4; i++) {
-    const fsv::Box& b = faced[i];
-    if (f.geometry.boxNet(i) == f.facing) {
-      EXPECT_DOUBLE_EQ(b.lo[0], -0.1);
-      EXPECT_DOUBLE_EQ(b.hi[0], 0.1);
-      spans.emplace_back(b.lo[1], b.hi[1]);
-    } else if (f.geometry.boxNet(i) == f.below) {
-      EXPECT_DOUBLE_EQ(b.lo[1], -3.5 - 1);
-      EXPECT_DOUBLE_EQ(b.hi[1], 6.5 + 1);
+    const fsv::Box& box = faced[i];
+    if (with_facing.geometry.boxNet(i) == with_facing.facing) {
+      EXPECT_DOUBLE_EQ(box.lo[0], -0.1);
+      EXPECT_DOUBLE_EQ(box.hi[0], 0.1);
+      spans.emplace_back(box.lo[1], box.hi[1]);
+    } else if (with_facing.geometry.boxNet(i) == with_facing.below) {
+      EXPECT_DOUBLE_EQ(box.lo[1], -3.5 - 1);
+      EXPECT_DOUBLE_EQ(box.hi[1], 6.5 + 1);
     }
   }
   ASSERT_EQ(spans.size(), 2u);
@@ -256,18 +259,19 @@ TEST(Patterns, EndWirePlacesThePlanes)
   // A neighbor on the left alone, of minimum width, as far as the plane.
   pattern.facing_gap = -1;
   pattern.left_spacing = 0.2;
-  const EndPattern::Wire n = pattern.build(stack);
-  ASSERT_GE(n.left, 0);
-  EXPECT_EQ(n.right, kNullNetIndex);
-  const double nw = stack.conductor(stack.layer("met2")).min_width;
+  const EndPattern::Wire with_neighbor = pattern.build(stack);
+  ASSERT_GE(with_neighbor.left, 0);
+  EXPECT_EQ(with_neighbor.right, kNullNetIndex);
+  const double neighbor_width = stack.conductor(stack.layer("met2")).min_width;
   int found = 0;
-  for (int i = 0; i < static_cast<int>(n.geometry.boxes().size()); i++) {
-    if (n.geometry.boxNet(i) == n.left) {
-      const fsv::Box& b = n.geometry.boxes()[i];
-      EXPECT_DOUBLE_EQ(b.hi[0], -0.3);
-      EXPECT_DOUBLE_EQ(b.lo[0], -0.3 - nw);
-      EXPECT_DOUBLE_EQ(b.lo[1], -1);
-      EXPECT_DOUBLE_EQ(b.hi[1], 4);
+  for (int i = 0; std::cmp_less(i, with_neighbor.geometry.boxes().size());
+       i++) {
+    if (with_neighbor.geometry.boxNet(i) == with_neighbor.left) {
+      const fsv::Box& box = with_neighbor.geometry.boxes()[i];
+      EXPECT_DOUBLE_EQ(box.hi[0], -0.3);
+      EXPECT_DOUBLE_EQ(box.lo[0], -0.3 - neighbor_width);
+      EXPECT_DOUBLE_EQ(box.lo[1], -1);
+      EXPECT_DOUBLE_EQ(box.hi[1], 4);
       found++;
     }
   }
@@ -315,14 +319,14 @@ TEST(Patterns, CornerShapes)
 TEST(Patterns, ReachPattern)
 {
   const fsv::Stack& stack = sky130();
-  ReachPattern p;
-  p.layer = stack.layer("met2");
-  p.cover = stack.layer("met1");
-  p.width = 0.14;
-  p.crossing_width = 0.2;
-  p.past = 1;
-  p.extent = 0.5;
-  const ReachPattern::Pair pair = p.build(stack);
+  ReachPattern pattern;
+  pattern.layer = stack.layer("met2");
+  pattern.cover = stack.layer("met1");
+  pattern.width = 0.14;
+  pattern.crossing_width = 0.2;
+  pattern.past = 1;
+  pattern.extent = 0.5;
+  const ReachPattern::Pair pair = pattern.build(stack);
   ASSERT_EQ(pair.geometry.boxes().size(), 2u);
   const fsv::Box& wire = pair.geometry.boxes()[0];
   EXPECT_EQ(pair.geometry.boxNet(0), pair.wire);
@@ -333,97 +337,99 @@ TEST(Patterns, ReachPattern)
   EXPECT_DOUBLE_EQ(cross.lo[0], -0.57);
   EXPECT_DOUBLE_EQ(cross.hi[0], 0.57);
   EXPECT_DOUBLE_EQ(cross.hi[1] - cross.lo[1], 0.2);
-  p.extent = -1;
-  const ReachPattern::Pair alone = p.build(stack);
+  pattern.extent = -1;
+  const ReachPattern::Pair alone = pattern.build(stack);
   EXPECT_EQ(alone.geometry.boxes().size(), 1u);
   EXPECT_EQ(alone.cross, kNullNetIndex);
-  p.past = -1;
-  EXPECT_THROW(p.build(stack), std::invalid_argument);
+  pattern.past = -1;
+  EXPECT_THROW(pattern.build(stack), std::invalid_argument);
 }
 
 TEST(Patterns, CrossingArrayRoundsToWholePitches)
 {
   const fsv::Stack& stack = sky130();
-  CrossingPattern p;
-  p.layer = stack.layer("met2");
-  p.cover = stack.layer("met3");
-  p.width = 0.14;
-  p.crossing_width = 0.3;
-  p.pitch = 1.2;
-  p.length = 10;
-  p.spacing = 0.14;
-  p.other = stack.layer("met1");
-  p.extent = 5;
-  p.margin = 2;
-  const CrossingPattern::Array a = p.build(stack);
-  EXPECT_NEAR(a.length, 8 * 1.2, 1e-9);
-  ASSERT_GE(a.wire, 0);
-  ASSERT_GE(a.cross, 0);
-  ASSERT_GE(a.left, 0);
-  ASSERT_GE(a.other, 0);
-  const fsv::Geometry& g = a.geometry;
+  CrossingPattern pattern;
+  pattern.layer = stack.layer("met2");
+  pattern.cover = stack.layer("met3");
+  pattern.width = 0.14;
+  pattern.crossing_width = 0.3;
+  pattern.pitch = 1.2;
+  pattern.length = 10;
+  pattern.spacing = 0.14;
+  pattern.other = stack.layer("met1");
+  pattern.extent = 5;
+  pattern.margin = 2;
+  const CrossingPattern::Array array = pattern.build(stack);
+  EXPECT_NEAR(array.length, 8 * 1.2, 1e-9);
+  ASSERT_GE(array.wire, 0);
+  ASSERT_GE(array.cross, 0);
+  ASSERT_GE(array.left, 0);
+  ASSERT_GE(array.other, 0);
+  const fsv::Geometry& geometry = array.geometry;
   int crossings = 0;
-  for (int b = 0; b < static_cast<int>(g.boxes().size()); b++) {
-    const fsv::Box& box = g.boxes()[b];
-    const int net = g.boxNet(b);
-    if (net == a.cross) {
+  for (int box_index = 0; std::cmp_less(box_index, geometry.boxes().size());
+       box_index++) {
+    const fsv::Box& box = geometry.boxes()[box_index];
+    const int net = geometry.boxNet(box_index);
+    if (net == array.cross) {
       crossings++;
       EXPECT_NEAR(box.hi[1] - box.lo[1], 0.3, 1e-9);
       EXPECT_EQ(box.lo[0], -5);
       EXPECT_EQ(box.lo[2], layerExtent(stack, stack.layer("met3")).bottom);
-    } else if (net == a.wire) {
+    } else if (net == array.wire) {
       EXPECT_EQ(box.lo[1], 0);
-      EXPECT_NEAR(box.hi[1], a.length, 1e-9);
-    } else if (net == a.other) {
+      EXPECT_NEAR(box.hi[1], array.length, 1e-9);
+    } else if (net == array.other) {
       EXPECT_EQ(box.lo[1], -2);
-      EXPECT_NEAR(box.hi[1], a.length + 2, 1e-9);
+      EXPECT_NEAR(box.hi[1], array.length + 2, 1e-9);
     }
   }
   // 8 pitches plus 2 µm of margin each way: two more each side.
   EXPECT_EQ(crossings, 8 + 2 * 2);
   // A length under one pitch still gives one.
-  p.length = 0.1;
-  EXPECT_NEAR(p.build(stack).length, 1.2, 1e-9);
-  p.crossing_width = 2;
-  EXPECT_THROW(p.build(stack), std::invalid_argument);
+  pattern.length = 0.1;
+  EXPECT_NEAR(pattern.build(stack).length, 1.2, 1e-9);
+  pattern.crossing_width = 2;
+  EXPECT_THROW(pattern.build(stack), std::invalid_argument);
 }
 
 TEST(Patterns, DiagonalSectionPlacesTheParallelWire)
 {
   const fsv::Stack& stack = sky130();
-  DiagonalPattern p;
-  p.layer = stack.layer("met2");
-  p.other = stack.layer("met1");
-  p.width = 0.2;
-  p.other_width = 0.5;
-  p.gap = -0.05;
-  p.spacing = 0.3;
-  p.far_spacing = 0.3;
-  const DiagonalPattern::Section d = p.build(stack);
-  ASSERT_GE(d.diagonal, 0);
-  ASSERT_GE(d.left, 0);
-  const auto& rects = d.geometry.rects();
+  DiagonalPattern pattern;
+  pattern.layer = stack.layer("met2");
+  pattern.other = stack.layer("met1");
+  pattern.width = 0.2;
+  pattern.other_width = 0.5;
+  pattern.gap = -0.05;
+  pattern.spacing = 0.3;
+  pattern.far_spacing = 0.3;
+  const DiagonalPattern::Section section = pattern.build(stack);
+  ASSERT_GE(section.diagonal, 0);
+  ASSERT_GE(section.left, 0);
+  const auto& rects = section.geometry.rects();
   ASSERT_EQ(rects.size(), 4u);
-  const fsv::Rect& diag = rects[3];
-  EXPECT_EQ(d.geometry.rectNet(3), d.diagonal);
-  EXPECT_DOUBLE_EQ(diag.lo[0], 0.1 - 0.05);
-  EXPECT_DOUBLE_EQ(diag.hi[0], 0.1 - 0.05 + 0.5);
-  EXPECT_EQ(diag.lo[1], layerExtent(stack, stack.layer("met1")).bottom);
+  const fsv::Rect& diagonal_rect = rects[3];
+  EXPECT_EQ(section.geometry.rectNet(3), section.diagonal);
+  EXPECT_DOUBLE_EQ(diagonal_rect.lo[0], 0.1 - 0.05);
+  EXPECT_DOUBLE_EQ(diagonal_rect.hi[0], 0.1 - 0.05 + 0.5);
+  EXPECT_EQ(diagonal_rect.lo[1],
+            layerExtent(stack, stack.layer("met1")).bottom);
   EXPECT_DOUBLE_EQ(rects[2].lo[0], 0.1 + 0.3);
   // A plane on the other side reaches the extent past both wires.
-  p.opposite = stack.layer("met3");
-  p.extent = 2;
-  const DiagonalPattern::Section planed = p.build(stack);
+  pattern.opposite = stack.layer("met3");
+  pattern.extent = 2;
+  const DiagonalPattern::Section planed = pattern.build(stack);
   ASSERT_GE(planed.opposite, 0);
   const fsv::Rect& plane = planed.geometry.rects()[4];
   EXPECT_EQ(planed.geometry.rectNet(4), planed.opposite);
   EXPECT_DOUBLE_EQ(plane.lo[0], -2.1);
   EXPECT_DOUBLE_EQ(plane.hi[0], 0.1 + 0.5 + 2);
-  p.opposite = Layer();
-  p.other_width = 0;
-  p.spacing = -1;
-  p.far_spacing = -1;
-  const DiagonalPattern::Section alone = p.build(stack);
+  pattern.opposite = Layer();
+  pattern.other_width = 0;
+  pattern.spacing = -1;
+  pattern.far_spacing = -1;
+  const DiagonalPattern::Section alone = pattern.build(stack);
   EXPECT_EQ(alone.diagonal, kNullNetIndex);
   EXPECT_EQ(alone.left, kNullNetIndex);
   EXPECT_EQ(alone.geometry.rects().size(), 1u);
