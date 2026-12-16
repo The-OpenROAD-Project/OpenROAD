@@ -1294,7 +1294,6 @@ class NesterovBase
   void initDensity1();
   float initDensity2(float wlCoeffX, float wlCoeffY);
   void setNpVars(const NesterovPlaceVars* npVars) { npVars_ = npVars; }
-  void setIter(int iter) { iter_ = iter; }
   void setMaxPhiCoefChanged(bool maxPhiCoefChanged)
   {
     nbVars_.isMaxPhiCoefChanged = maxPhiCoefChanged;
@@ -1331,7 +1330,7 @@ class NesterovBase
 
   bool checkDivergence();
   void saveSnapshot();
-  bool revertToSnapshot();
+  void revertToSnapshot();
 
   // GPU device-resident density path: the hot loop no longer syncs coords
   // (or host GCell density centers) every iteration. Cold-path consumers
@@ -1344,10 +1343,8 @@ class NesterovBase
   // path keeps only on device. No-op on the CPU path.
   void pullSlpFromDevice();
 
-  void updateDensityCenterCur();
   void updateDensityCenterCurSLP();
   void updateDensityCenterPrevSLP();
-  void updateDensityCenterNextSLP();
 
   void nesterovUpdateCoordinates(float coeff);
   bool nesterovUpdateStepLength();
@@ -1472,7 +1469,6 @@ class NesterovBase
   int64_t whiteSpaceArea_ = 0;
   int64_t movableArea_ = 0;
   int64_t totalFillerArea_ = 0;
-  int64_t initial_filler_area_ = 0;
 
   int64_t std_insts_area_ = 0;
   int64_t macro_insts_area_ = 0;
@@ -1521,16 +1517,12 @@ class NesterovBase
   std::vector<FloatPoint> curCoordi_;
   std::vector<FloatPoint> nextCoordi_;
 
-  // save initial coordinates -- needed for RD
-  std::vector<FloatPoint> initCoordi_;
-
   // Snapshot data for divergence recovery, parallel vectors (allocated
   // lazily on saveSnapshot()).
   bool snapshot_saved_ = false;
   std::vector<FloatPoint> snapshotCoordi_;
   std::vector<FloatPoint> snapshotSLPCoordi_;
   std::vector<FloatPoint> snapshotSLPSumGrads_;
-  std::vector<FloatPoint> snapshotPrevSLPSumGrads_;
   float snapshotDensityPenalty_ = 0;
   float snapshotStepLength_ = 0;
 
@@ -1567,7 +1559,6 @@ class NesterovBase
 
   float minSumOverflow_ = 1e30;
   float hpwlWithMinSumOverflow_ = 1e30;
-  int iter_ = 0;
   bool isConverged_ = false;
   bool reprint_iter_header_ = false;
 
