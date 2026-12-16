@@ -172,7 +172,7 @@ void GlobalSizingPolicy::iterate()
     state.objective_power.cacheActivities(sta_, sta_->cmdScene());
   }
 
-  const DesignSnap pre = computeDesignSnap(state, /*include_power=*/false);
+  const DesignSnap pre = computeDesignSnap(state, /*include_power=*/true);
   const float wns_pre = sta::delayAsFloat(sta_->worstSlack(max_));
   const float tns_pre = sta::delayAsFloat(sta_->totalNegativeSlack(max_));
   debugPrint(logger_,
@@ -196,6 +196,15 @@ void GlobalSizingPolicy::iterate()
   FlowProjection projection;
   SweepEngine sweep_engine(&resizer_, thread_pool_.get());
   BestTracker best_tracker;
+  best_tracker.consider(state,
+                        /*iter=*/-1,
+                        {
+                            .wns = wns_pre,
+                            .tns = tns_pre,
+                            .leakage = static_cast<float>(pre.total_leakage),
+                            .power = static_cast<float>(pre.total_power),
+                            .area = static_cast<float>(pre.total_area),
+                        });
 
   seedStateAdaptive(state);
   projection.project(state);
@@ -261,8 +270,10 @@ void GlobalSizingPolicy::iterate()
                sweep.upsizes,
                sweep.downsizes);
 
+    const bool degraded_power_sweep
+        = power_phase && metrics.tns < termination.tnsAtHandover();
     const bool stop = termination.stopAfterSweep(state, iter, metrics);
-    if (termination.lastStopReason() != StopReason::kTnsDegraded) {
+    if (!degraded_power_sweep) {
       best_tracker.consider(state, iter, metrics);
     }
     prev_sweep_power_phase = power_phase;

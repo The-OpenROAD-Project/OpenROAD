@@ -133,7 +133,6 @@ bool Termination::stopAfterSweep(const LrState& state,
       .elapsed_s = elapsed_s,
       .max_wall_time_s = state.config->max_wall_time_s,
   });
-  last_reason_ = reason;
   if (reason == StopReason::kNone) {
     return false;
   }

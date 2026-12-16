@@ -61,7 +61,7 @@ class Termination
                       int iter,
                       const IterMetrics& metrics);
   bool inPowerPhase() const { return phase_ == BatteryPhase::kPower; }
-  StopReason lastStopReason() const { return last_reason_; }
+  float tnsAtHandover() const { return tns_at_handover_; }
   void reportRunEnd(const LrState& state);
 
  private:
@@ -72,7 +72,6 @@ class Termination
   std::vector<float> tns_history_;
   std::vector<float> power_history_;
   BatteryPhase phase_ = BatteryPhase::kTiming;
-  StopReason last_reason_ = StopReason::kNone;
   float tns_at_handover_ = 0.0f;
   int iters_run_ = 0;
   int handover_iter_ = -1;
