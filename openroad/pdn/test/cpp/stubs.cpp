@@ -21,7 +21,8 @@ OpenRoad* OpenRoad::openRoad()
   return nullptr;
 }
 
-pdn::PdnGen* getPdnGen()
+// External linkage required to satisfy SWIG-generated Tcl glue references.
+pdn::PdnGen* getPdnGen()  // NOLINT(misc-use-internal-linkage)
 {
   return nullptr;
 }

@@ -166,7 +166,7 @@ void FlexDRWorker::writeUpdates(const std::string& file_name)
         update.setPathSeg(*pathSeg);
         update.setIndexInOwner(guide->getIndexInOwner());
         update.setNet(net.get());
-        updates.back().push_back(update);
+        updates.back().push_back(std::move(update));
       }
     }
     for (const auto& shape : net->getShapes()) {
@@ -175,7 +175,7 @@ void FlexDRWorker::writeUpdates(const std::string& file_name)
       update.setPathSeg(*pathSeg);
       update.setNet(net.get());
       update.setUpdateType(drUpdate::ADD_SHAPE);
-      updates.back().push_back(update);
+      updates.back().push_back(std::move(update));
     }
     for (const auto& shape : net->getVias()) {
       drUpdate update;
@@ -183,7 +183,7 @@ void FlexDRWorker::writeUpdates(const std::string& file_name)
       update.setVia(*via);
       update.setNet(net.get());
       update.setUpdateType(drUpdate::ADD_SHAPE);
-      updates.back().push_back(update);
+      updates.back().push_back(std::move(update));
     }
     for (const auto& shape : net->getPatchWires()) {
       drUpdate update;
@@ -191,14 +191,14 @@ void FlexDRWorker::writeUpdates(const std::string& file_name)
       update.setPatchWire(*patch);
       update.setNet(net.get());
       update.setUpdateType(drUpdate::ADD_SHAPE);
-      updates.back().push_back(update);
+      updates.back().push_back(std::move(update));
     }
   }
   for (const auto& marker : getDesign()->getTopBlock()->getMarkers()) {
     drUpdate update;
     update.setMarker(*marker);
     update.setUpdateType(drUpdate::ADD_SHAPE);
-    updates.back().push_back(update);
+    updates.back().push_back(std::move(update));
   }
   std::ofstream file(file_name.c_str());
   frOArchive ar(file);
@@ -648,10 +648,11 @@ void printIterationProgress(utl::Logger* logger,
   const int done
       = iter_prog.cnt_done_workers.fetch_add(delta, std::memory_order_relaxed)
         + delta;
-  if (iter_prog.total_num_workers <= 0) {
-    return;
+  // An iteration that created no workers is complete.
+  int progress = 100;
+  if (iter_prog.total_num_workers > 0) {
+    progress = (done * 100) / iter_prog.total_num_workers;
   }
-  int progress = (done * 100) / iter_prog.total_num_workers;
   progress = (progress / 10) * 10;  // clip it to multiples of 10%
   if (progress > iter_prog.last_reported_perc.load(std::memory_order_relaxed)
       && progress <= max_perc) {
@@ -2215,7 +2216,9 @@ void FlexDR::fixMaxSpacing()
     worker->main(getDesign());
 #pragma omp critical
     {
-      worker->end(getDesign());
+      // The next iteration runs the optimization flow whether or not this
+      // worker wrote back a result.
+      std::ignore = worker->end(getDesign());
     }
   }
   flow_state_machine_->setFixingMaxSpacing(true);

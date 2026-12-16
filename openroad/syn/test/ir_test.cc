@@ -101,7 +101,10 @@ TEST(ValueTest, Slice)
 TEST(ValueTest, FromVecConsecutive)
 {
   std::vector<Net> nets = {
-      NetTestAccess::make(3), NetTestAccess::make(4), NetTestAccess::make(5)};
+      NetTestAccess::make(3),
+      NetTestAccess::make(4),
+      NetTestAccess::make(5),
+  };
   Bundle v = Bundle::fromVec(std::move(nets));
   EXPECT_EQ(v.width(), 3u);
   EXPECT_EQ(NetTestAccess::id(v[0]), 3u);

@@ -54,6 +54,7 @@ Recommended conclusion: use map for concrete cells. They are invariant.
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <string_view>
@@ -1297,6 +1298,14 @@ void dbNetwork::ensureUnfoldedMapsFresh() const
   // map emptiness: a design with zero chip-nets is validly "built" with empty
   // maps and must not rebuild on every accessor call.
   const size_t net_count = top_chip_->getChipNets().size();
+  if (unfolded_built_ && net_count == unfolded_cache_net_count_) {
+    return;
+  }
+  // Callers include delay calculation and threaded read_spef workers. The
+  // first thread to see stale maps rebuilds them; the others wait on the lock
+  // and then find the maps fresh. The count is stored after the maps, so a
+  // thread that passes the check above sees the rebuilt maps.
+  std::scoped_lock lock(unfolded_mutex_);
   if (unfolded_built_ && net_count == unfolded_cache_net_count_) {
     return;
   }
