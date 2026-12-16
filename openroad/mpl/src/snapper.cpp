@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "mpl-util.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
@@ -393,25 +394,6 @@ Snapper::LayerDataList Snapper::computeLayerDataList(
   std::ranges::sort(layers_data, compare_layer_number);
 
   return layers_data;
-}
-
-odb::dbTechLayer* Snapper::getPinLayer(odb::dbMPin* pin)
-{
-  odb::dbTechLayer* via_layer = nullptr;
-  for (odb::dbBox* box : pin->getGeometry()) {
-    if (odb::dbTechLayer* layer = box->getTechLayer()) {
-      return layer;
-    }
-    if (via_layer != nullptr) {
-      continue;
-    }
-    if (odb::dbTechVia* tech_via = box->getTechVia()) {
-      via_layer = tech_via->getTopLayer();
-    } else if (odb::dbVia* block_via = box->getBlockVia()) {
-      via_layer = block_via->getTopLayer();
-    }
-  }
-  return via_layer;
 }
 
 int Snapper::getPinOffset(odb::dbITerm* pin,

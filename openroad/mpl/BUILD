@@ -23,6 +23,7 @@ cc_library(
         "src",
     ],
     deps = [
+        ":model",
         "//openroad/odb/src/db",
         "//openroad/utl",
     ],
