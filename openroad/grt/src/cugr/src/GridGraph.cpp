@@ -1306,14 +1306,31 @@ bool GridGraph::hasRelief(const GRNet& net,
     }
     return higher_len > 0 && edge_overflows(layer, loc.x(), loc.y());
   };
+  constexpr std::size_t kPinAccessMapThreshold = 32;
+  robin_hood::unordered_map<PointT, int, PointTHash> pin_access_map;
   auto pin_access_top = [&](const PointT loc) {
-    int top = -1;
-    for (const auto& [index, ap] : net.getPreferredAccessPoints()) {
-      if (ap.point == loc) {
-        top = std::max({top, ap.layers.high(), net_min_layer});
+    const auto& aps = net.getPreferredAccessPoints();
+    if (aps.size() <= kPinAccessMapThreshold) {
+      int top = -1;
+      for (const auto& [index, ap] : aps) {
+        if (ap.point == loc) {
+          top = std::max({top, ap.layers.high(), net_min_layer});
+        }
+      }
+      return top;
+    }
+    if (pin_access_map.empty()) {
+      pin_access_map.reserve(aps.size());
+      for (const auto& [index, ap] : aps) {
+        const int ap_top = std::max({-1, ap.layers.high(), net_min_layer});
+        auto [it, inserted] = pin_access_map.emplace(ap.point, ap_top);
+        if (!inserted) {
+          it->second = std::max(it->second, ap_top);
+        }
       }
     }
-    return top;
+    const auto it = pin_access_map.find(loc);
+    return it != pin_access_map.end() ? it->second : -1;
   };
 
   stack.clear();
