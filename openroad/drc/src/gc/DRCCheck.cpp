@@ -25,7 +25,7 @@
 #include "drt-global.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
-#include "frRTree.h"
+#include "frRTree.h"  // IWYU pragma: keep (boost.geometry traits for odb::Rect)
 #include "gc/FlexGC.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
@@ -49,12 +49,14 @@ void getDRCMarkers(frDesign* design,
   auto gCellPatterns = design->getTopBlock()->getGCellPatterns();
   auto& xgp = gCellPatterns.at(0);
   auto& ygp = gCellPatterns.at(1);
-  for (int i = offset; i < (int) xgp.getCount(); i += size) {
-    for (int j = offset; j < (int) ygp.getCount(); j += size) {
+  for (int i = offset; std::cmp_less(i, xgp.getCount()); i += size) {
+    for (int j = offset; std::cmp_less(j, ygp.getCount()); j += size) {
       odb::Rect routeBox1
           = design->getTopBlock()->getGCellBox(odb::Point(i, j));
-      const int max_i = std::min((int) xgp.getCount() - 1, i + size - 1);
-      const int max_j = std::min((int) ygp.getCount(), j + size - 1);
+      const int max_i
+          = std::min(static_cast<int>(xgp.getCount()) - 1, i + size - 1);
+      const int max_j
+          = std::min(static_cast<int>(ygp.getCount()), j + size - 1);
       odb::Rect routeBox2
           = design->getTopBlock()->getGCellBox(odb::Point(max_i, max_j));
       odb::Rect routeBox(routeBox1.xMin(),
@@ -97,13 +99,17 @@ void getDRCMarkers(frDesign* design,
         }
         auto layerNum = marker->getLayerNum();
         auto con = marker->getConstraint();
-        if (mapMarkers.find({bbox, layerNum, con, marker->getSrcs()})
-            != mapMarkers.end()) {
+        const MarkerId marker_id{
+            .box = bbox,
+            .lNum = layerNum,
+            .con = con,
+            .srcs = marker->getSrcs(),
+        };
+        if (mapMarkers.contains(marker_id)) {
           continue;
         }
         markers.push_back(std::make_unique<frMarker>(*marker));
-        mapMarkers[{bbox, layerNum, con, marker->getSrcs()}]
-            = markers.back().get();
+        mapMarkers[marker_id] = markers.back().get();
       }
     }
     workers.clear();
@@ -233,7 +239,7 @@ void reportDRC(const frDesign* design,
             frInstTerm* instTerm = (static_cast<frInstTerm*>(src));
             std::string iterm_name;
             iterm_name += instTerm->getInst()->getName();
-            iterm_name += "/";
+            iterm_name += '/';
             iterm_name += instTerm->getTerm()->getName();
             db_marker->addSource(block->findITerm(iterm_name.c_str()));
             break;
