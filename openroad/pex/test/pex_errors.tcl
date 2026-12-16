@@ -8,6 +8,9 @@ check_error "not both -nets and -sample" {
   compare_pex_fsv -nets a -sample 2
 } PEX-0034
 check_error "-sample is a count" { compare_pex_fsv -sample 0 } PEX-0035
+check_error "-floor is not negative" {
+  compare_pex_fsv -sample 2 -floor -1
+} PEX-0032
 check_error "-itf is required" { read_pex_model sky130_coarse.json } PEX-0030
 check_error "a model of another stack" {
   read_pex_model -itf ../../fsv/test/sky130.itf other_stack.json

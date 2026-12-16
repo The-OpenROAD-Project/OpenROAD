@@ -245,11 +245,13 @@ TEST_F(SaveReportTest, IsSelfContained)
   generateReport(path);
   const std::string html = readFile(path);
 
-  for (const char* cdn : {"unpkg.com",
-                          "cdn.jsdelivr.net",
-                          "esm.sh",
-                          "nturley.github.io",
-                          "neilturley.dev"}) {
+  for (const char* cdn : {
+           "unpkg.com",
+           "cdn.jsdelivr.net",
+           "esm.sh",
+           "nturley.github.io",
+           "neilturley.dev",
+       }) {
     EXPECT_FALSE(contains(html, cdn)) << cdn;
   }
   EXPECT_FALSE(contains(html, "<script src="));
@@ -490,12 +492,14 @@ TEST_F(SaveReportTest, SerializeTimingPathsRoundTrip)
 TEST_F(SaveReportTest, SerializeSlackHistogramRoundTrip)
 {
   SlackHistogramResult h;
-  h.bins.push_back({-1.0f, 0.0f, 10, true});
-  h.bins.push_back({0.0f, 1.0f, 20, false});
+  h.bins.push_back(
+      {.lower = -1.0f, .upper = 0.0f, .count = 10, .is_negative = true});
+  h.bins.push_back(
+      {.lower = 0.0f, .upper = 1.0f, .count = 20, .is_negative = false});
   h.unconstrained_count = 5;
   h.total_endpoints = 35;
   h.time_unit = "ns";
-  h.clocks.push_back({"core_clock", 0.473f});
+  h.clocks.push_back({.name = "core_clock", .period = 0.473f});
 
   const std::string json = boost::json::serialize(serializeSlackHistogram(h));
 
@@ -603,9 +607,9 @@ TEST_F(SaveReportTest, FanoutHistogramPoolsEveryBlock)
 // paints its whole subtree, and where collapsed nodes nest the highest one
 // wins.  The viewer's copy lives in color-tree.js.
 
-constexpr Color kRed{255, 0, 0, 255};
-constexpr Color kGreen{0, 255, 0, 255};
-constexpr Color kBlue{0, 0, 255, 255};
+constexpr Color kRed{.r = 255, .g = 0, .b = 0, .a = 255};
+constexpr Color kGreen{.r = 0, .g = 255, .b = 0, .a = 255};
+constexpr Color kBlue{.r = 0, .g = 0, .b = 255, .a = 255};
 
 bool sameColor(const Color& a, const Color& b)
 {
@@ -616,21 +620,27 @@ TEST(OwnerColors, NothingCollapsedKeepsOwnColors)
 {
   // A ── B ── C, all expanded.
   const std::vector<OwnerColorNode> nodes = {
-      {.parent = -1,
-       .odb_id = 10,
-       .color = kRed,
-       .collapsed = false,
-       .has_color = true},
-      {.parent = 0,
-       .odb_id = 11,
-       .color = kGreen,
-       .collapsed = false,
-       .has_color = true},
-      {.parent = 1,
-       .odb_id = 12,
-       .color = kBlue,
-       .collapsed = false,
-       .has_color = true},
+      {
+          .parent = -1,
+          .odb_id = 10,
+          .color = kRed,
+          .collapsed = false,
+          .has_color = true,
+      },
+      {
+          .parent = 0,
+          .odb_id = 11,
+          .color = kGreen,
+          .collapsed = false,
+          .has_color = true,
+      },
+      {
+          .parent = 1,
+          .odb_id = 12,
+          .color = kBlue,
+          .collapsed = false,
+          .has_color = true,
+      },
   };
   const auto colors = computeEffectiveOwnerColors(nodes);
   EXPECT_TRUE(sameColor(colors.at(10), kRed));
@@ -644,21 +654,27 @@ TEST(OwnerColors, HighestCollapsedAncestorWinsThroughExpandedNode)
   // refactor of this helper actually shipped: B is expanded but sits inside a
   // collapsed A, so C must paint A's color, not B's.
   const std::vector<OwnerColorNode> nodes = {
-      {.parent = -1,
-       .odb_id = 10,
-       .color = kRed,
-       .collapsed = true,
-       .has_color = true},
-      {.parent = 0,
-       .odb_id = 11,
-       .color = kGreen,
-       .collapsed = false,
-       .has_color = true},
-      {.parent = 1,
-       .odb_id = 12,
-       .color = kBlue,
-       .collapsed = false,
-       .has_color = true},
+      {
+          .parent = -1,
+          .odb_id = 10,
+          .color = kRed,
+          .collapsed = true,
+          .has_color = true,
+      },
+      {
+          .parent = 0,
+          .odb_id = 11,
+          .color = kGreen,
+          .collapsed = false,
+          .has_color = true,
+      },
+      {
+          .parent = 1,
+          .odb_id = 12,
+          .color = kBlue,
+          .collapsed = false,
+          .has_color = true,
+      },
   };
   const auto colors = computeEffectiveOwnerColors(nodes);
   EXPECT_TRUE(sameColor(colors.at(11), kRed));
@@ -670,16 +686,20 @@ TEST(OwnerColors, CollapsedNodeWithoutColorDoesNotPaintItsSubtree)
   // The Hierarchy panel's structural rows ("Leaf instances", per-type folders)
   // have no color, and must not hand a default-constructed one down.
   const std::vector<OwnerColorNode> nodes = {
-      {.parent = -1,
-       .odb_id = 0,
-       .color = Color(),
-       .collapsed = true,
-       .has_color = false},
-      {.parent = 0,
-       .odb_id = 11,
-       .color = kGreen,
-       .collapsed = false,
-       .has_color = true},
+      {
+          .parent = -1,
+          .odb_id = 0,
+          .color = Color(),
+          .collapsed = true,
+          .has_color = false,
+      },
+      {
+          .parent = 0,
+          .odb_id = 11,
+          .color = kGreen,
+          .collapsed = false,
+          .has_color = true,
+      },
   };
   const auto colors = computeEffectiveOwnerColors(nodes);
   EXPECT_EQ(colors.count(0), 0u);  // no entry for the colorless folder

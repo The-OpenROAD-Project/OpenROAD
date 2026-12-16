@@ -94,9 +94,12 @@ struct NPN
     NPN ret;
     ret.output_complement = output_complement ^ other.output_complement;
     for (int i = 0; i < 6 && permutation[i] != -1; i++) {
-      ret.permutation[i] = permutation[other.permutation[i]];
-      ret.input_complement[i]
-          = input_complement[other.permutation[i]] ^ other.input_complement[i];
+      const int p = other.permutation[i];
+      if (p < 0 || p >= 6) {
+        break;
+      }
+      ret.permutation[i] = permutation[p];
+      ret.input_complement[i] = input_complement[p] ^ other.input_complement[i];
     }
     return ret;
   }

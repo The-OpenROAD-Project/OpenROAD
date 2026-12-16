@@ -5,11 +5,123 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("//bazel:python_wrap_cc.bzl", "python_wrap_cc", "python_wrap_library")
 load("//bazel:tcl_encode_or.bzl", "tcl_encode")
 load("//bazel:tcl_wrap_cc.bzl", "tcl_wrap_cc")
+load("//bazel/gpu:copts.bzl", "CUDA_COPTS")
+load("//bazel/gpu:defs.bzl", "GPU_ONLY")
 load("//test:regression.bzl", "messages_txt")
 
 package(
     default_visibility = ["//:__subpackages__"],
     features = ["layering_check"],
+)
+
+cc_library(
+    name = "primal_dual_graph",
+    hdrs = [
+        "src/policy/PrimalDualGraph.hh",
+    ],
+    includes = [
+        "src/policy",
+    ],
+    visibility = ["//openroad/rsz:__subpackages__"],
+)
+
+cc_library(
+    name = "primal_dual_graph_builder",
+    srcs = [
+        "src/policy/PrimalDualGraphBuilder.cc",
+    ],
+    hdrs = [
+        "src/policy/PrimalDualGraphBuilder.hh",
+    ],
+    includes = [
+        "src/policy",
+    ],
+    visibility = ["//openroad/rsz:__subpackages__"],
+    deps = [
+        ":primal_dual_graph",
+        ":rsz",
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/dbSta:nldm_table_utils",
+        "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+    ],
+)
+
+cc_library(
+    name = "primal_dual_solver_cpu",
+    srcs = [
+        "src/policy/KokkosPrimalDualKernels.hh",
+        "src/policy/PrimalDualSolver.cc",
+    ],
+    hdrs = [
+        "src/policy/PrimalDualSolver.hh",
+    ],
+    copts = [
+        "-fopenmp",
+    ],
+    # Kokkos headers have no Bazel module maps.
+    features = [
+        "-layering_check",
+        "-parse_headers",
+    ],
+    includes = [
+        "src/policy",
+    ],
+    tags = ["manual"],
+    target_compatible_with = select({
+        "//:gpu_cuda": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    visibility = ["//openroad/rsz:__subpackages__"],
+    deps = [
+        ":primal_dual_graph",
+        "@kokkos",
+        "@openmp",
+    ],
+)
+
+cc_library(
+    name = "primal_dual_solver_gpu",
+    srcs = [
+        "src/policy/KokkosPrimalDualKernels.hh",
+        "src/policy/PrimalDualSolver.cc",
+    ],
+    hdrs = [
+        "src/policy/PrimalDualSolver.hh",
+    ],
+    additional_compiler_inputs = [
+        "//bazel/gpu:cuda_placement_new.h",
+        "@cuda_local//:compiler_inputs",
+    ],
+    copts = CUDA_COPTS,
+    # Kokkos/CUDA headers have no module maps, and clang's CUDA mode does
+    # not support header parsing/modules.
+    features = [
+        "-layering_check",
+        "-parse_headers",
+    ],
+    includes = [
+        "src/policy",
+    ],
+    local_defines = ["ENABLE_GPU"],
+    tags = ["manual"],
+    target_compatible_with = GPU_ONLY,
+    visibility = ["//openroad/rsz:__subpackages__"],
+    deps = [
+        ":primal_dual_graph",
+        "@kokkos",
+        "@openmp",
+    ],
+)
+
+alias(
+    name = "primal_dual_solver",
+    actual = select({
+        "//:gpu_cuda": ":primal_dual_solver_gpu",
+        "//conditions:default": ":primal_dual_solver_cpu",
+    }),
+    visibility = ["//openroad/rsz:__subpackages__"],
 )
 
 cc_library(

@@ -1342,10 +1342,16 @@ void FlexDRWorker::modInterLayerCutSpacingCost(const odb::Rect& box,
                                                bool isUpperVia,
                                                bool isBlockage)
 {
-  auto cutLayerNum1 = gridGraph_.getLayerNum(z) + 1;
-  auto cutLayerNum2 = isUpperVia ? cutLayerNum1 + 2 : cutLayerNum1 - 2;
-  auto z2 = isUpperVia ? z + 1 : z - 1;
-  if (cutLayerNum2 > getTech()->getTopLayerNum()
+  const auto cutLayerNum1 = gridGraph_.getLayerNum(z) + 1;
+  const auto cutLayerNum2 = isUpperVia ? cutLayerNum1 + 2 : cutLayerNum1 - 2;
+  const frMIdx z2 = isUpperVia ? z + 1 : z - 1;
+  frMIdx xDim = 0;
+  frMIdx yDim = 0;
+  frMIdx zDim = 0;
+  gridGraph_.getDim(xDim, yDim, zDim);
+  // Grid may span fewer layers than the tech stack (e.g., TOP_ROUTING_LAYER
+  // trim), so guard the maze z-index as well as the tech layer number.
+  if (z2 < 0 || z2 >= zDim || cutLayerNum2 > getTech()->getTopLayerNum()
       || cutLayerNum2 < getTech()->getBottomLayerNum()) {
     return;
   }

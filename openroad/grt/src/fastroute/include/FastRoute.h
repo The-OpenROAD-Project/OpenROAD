@@ -8,6 +8,7 @@
 #include <limits>
 #include <memory>
 #include <set>
+#include <span>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -198,6 +199,18 @@ class MinHeap3D
   std::vector<int> pos_;
 };
 
+// Deferred 2D congestion update (plus 3D layer/delta) for 3D maze replay.
+struct PendingGraphUpdate
+{
+  bool vertical = false;
+  int16_t layer = 0;
+  int16_t delta_3d = 0;
+  int16_t delta = 0;
+  int16_t x = 0;
+  int16_t y = 0;
+  FrNet* net = nullptr;
+};
+
 // Reusable scratch buffers for 3D maze routing, sized to the active edge's
 // local routing region [region_x1, region_x2] x [region_y1, region_y2].
 struct Maze3DScratch
@@ -220,6 +233,8 @@ struct Maze3DScratch
   std::vector<uint8_t> pop_heap2;
   std::vector<bool> visited;
   MinHeap3D src_heap;
+  // Optional buffer deferring 2D graph updates for deterministic replay.
+  std::vector<PendingGraphUpdate>* pending_updates = nullptr;
 
   bool inRegion(int x, int y) const
   {
@@ -232,6 +247,17 @@ struct Maze3DScratch
   }
 
   void resetRegion(int x1, int x2, int y1, int y2);
+};
+
+// Reusable scratch buffers for FastRouteCore::findOpenPath, indexed by
+// (gcell, direction of arrival). An entry is valid only while its seen
+// value equals stamp, so a new search only increments stamp.
+struct OpenPathScratch
+{
+  std::vector<int32_t> cost;
+  std::vector<uint32_t> seen;
+  std::vector<uint8_t> from;
+  uint32_t stamp = 0;
 };
 
 struct CostParams
@@ -333,6 +359,9 @@ class FastRouteCore
   void initAuxVar();
   NetRouteMap run();
   int totalOverflow() const { return total_overflow_; }
+  // Recomputes totalOverflow() from the edge usage, also from demand added
+  // without a run.
+  void updateTotalOverflow();
   bool has2Doverflow() const { return has_2D_overflow_; }
   void setCongestionOnly(bool congestion_only)
   {
@@ -592,6 +621,27 @@ class FastRouteCore
                                    const CostParams& cost_params,
                                    float& slack_th);
   void convertToMazeroute();
+  // The pattern routes stay inside a tree edge's bounding box, so one between
+  // two points on either side of a region that every layer blocks (a cut-out
+  // of a polygon die, a fully blocked macro) crosses it; only the overflow
+  // iterations would take it around, and there may be none. Each tree edge
+  // that uses a 2D edge with no capacity takes the shortest path, then the
+  // fewest bends, through edges that have capacity, whatever their usage; one
+  // with no such path keeps its route. Returns whether any tree edge was
+  // rerouted.
+  bool routeAroundBlockedEdges();
+  // The (net id, tree edge id) of each maze-routed tree edge that uses a 2D
+  // edge with no capacity.
+  std::vector<std::pair<int, int>> treeEdgesCrossingBlockedEdges() const;
+  // Labels each gcell, at y * x_grid_ + x, with its connected component
+  // through 2D edges that have capacity.
+  std::vector<int> labelOpenComponents() const;
+  // A* over (gcell, direction of arrival) from source to target, each step
+  // costing kStep and each bend 1, through 2D edges with capacity. Returns
+  // the gcells of the path, empty when there is none.
+  std::vector<GPoint3D> findOpenPath(const GPoint3D& source,
+                                     const GPoint3D& target,
+                                     OpenPathScratch& scratch) const;
   int getOverflow2D(int* maxOverflow);
   int getOverflow2Dmaze(int* maxOverflow, int* tUsage);
   int scanOverflow2D(int* maxOverflow);
@@ -606,6 +656,17 @@ class FastRouteCore
                          int layer,
                          EdgeDirection direction,
                          int delta);
+  void applyUsageUpdate(int x,
+                        int y,
+                        int layer,
+                        EdgeDirection direction,
+                        FrNet* net,
+                        int sign,
+                        std::vector<PendingGraphUpdate>* pending_updates
+                        = nullptr);
+  // Replays deferred 2D usage, dirty tiles, and (when valid) 3D overflow.
+  // When overflow_3d_valid_, other unapplied buffers must be (x, y)-disjoint.
+  void applyPendingGraphUpdates(std::span<const PendingGraphUpdate> updates);
   void setEdge3DCapacity(int x,
                          int y,
                          int layer,
@@ -792,7 +853,10 @@ class FastRouteCore
                           int y2,
                           int deg,
                           int netID);
-  bool newRipup3DType3(int netID, int edgeID);
+  bool newRipup3DType3(int netID,
+                       int edgeID,
+                       std::vector<PendingGraphUpdate>* pending_updates
+                       = nullptr);
   void newRipupNet(int netID);
   void releaseNetResources(int netID);
 
@@ -837,7 +901,9 @@ class FastRouteCore
                   int edgeID,
                   bool processDIR,
                   LayerAssignScratch* s = nullptr);
-  void recoverEdge(int netID, int edgeID);
+  void recoverEdge(int netID,
+                   int edgeID,
+                   std::vector<PendingGraphUpdate>* pending_updates = nullptr);
   void layerAssignmentV4();
   void netpinOrderInc();
   void checkRoute3D();
