@@ -192,6 +192,7 @@ test_suite(
 cc_test(
     name = "gc_unittest",
     srcs = [
+        "drMazeSpacingTest.cpp",
         "fixture.cpp",
         "fixture.h",
         "gcTest.cpp",
