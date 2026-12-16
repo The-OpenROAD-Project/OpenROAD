@@ -48,7 +48,6 @@ class SequentialTimingEstimator;
 struct SizeDownFanoutLoad;
 struct SplitLoadInput;
 struct SwapPinsInput;
-struct TimingContract;
 using BufferedNetPtr = std::shared_ptr<BufferedNet>;
 }  // namespace rsz
 
@@ -624,6 +623,15 @@ struct TargetEvaluation
 
   bool hasBestCandidate() const { return best_candidate != nullptr; }
   MoveCandidate& bestCandidate() const { return *best_candidate; }
+};
+
+// The setup and hold WS and TNS a repair_power batch keeps.
+struct TimingContract
+{
+  sta::Slack setup_ws{0.0f};
+  sta::Slack setup_tns{0.0f};
+  sta::Slack hold_ws{0.0f};
+  sta::Slack hold_tns{0.0f};
 };
 
 // === Run configuration ======================================================

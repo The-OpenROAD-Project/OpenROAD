@@ -30,7 +30,6 @@
 #include "move/CellSwap.hh"
 #include "move/MoveCandidate.hh"
 #include "move/MoveGenerator.hh"
-#include "policy/batch/TimingContract.hh"
 #include "policy/power/PowerScorer.hh"
 #include "policy/power/VtBudget.hh"
 #include "policy/setup/SetupPolicy.hh"
@@ -690,7 +689,13 @@ SideSlackRules PowerPolicy::targetSideSlackRules() const
 
 TimingContract PowerPolicy::measureContract() const
 {
-  return TimingContract::measure(sta_);
+  const sta::MinMax* min = sta::MinMax::min();
+  return {
+      .setup_ws = sta_->worstSlack(max_),
+      .setup_tns = sta_->totalNegativeSlack(max_),
+      .hold_ws = sta_->worstSlack(min),
+      .hold_tns = sta_->totalNegativeSlack(min),
+  };
 }
 
 namespace {
@@ -704,7 +709,23 @@ bool staysRejected(const std::string_view reason)
          && reason != "sequential_setup_violation";
 }
 
-constexpr float kSlackNoise = TimingContract::kSlackNoise;
+// Float arrivals near 1 ns round at ~0.1 fs, and a re-estimated net moves
+// an untouched path by a few of those.
+constexpr float kSlackNoise = 1e-15f;
+
+bool wsKept(const sta::Slack ws, const sta::Slack start, const float margin)
+{
+  return std::min(sta::delayAsFloat(ws) - margin, 0.0f)
+         >= std::min(sta::delayAsFloat(start) - margin, 0.0f) - kSlackNoise;
+}
+
+bool tnsKept(const sta::Slack tns,
+             const sta::Slack start,
+             const float tolerance)
+{
+  return !sta::fuzzyLess(sta::delayAsFloat(tns),
+                         sta::delayAsFloat(start) * (1.0f + tolerance));
+}
 
 }  // namespace
 
@@ -713,14 +734,15 @@ bool PowerPolicy::setupKept(const TimingContract& now) const
   if (uniform_setup_floor_) {
     return brokenEndpoints(now, max_).empty();
   }
-  return start_contract_.setupKept(
-      now, config_.setup_slack_margin, kTnsTolerance);
+  return wsKept(
+             now.setup_ws, start_contract_.setup_ws, config_.setup_slack_margin)
+         && tnsKept(now.setup_tns, start_contract_.setup_tns, kTnsTolerance);
 }
 
 bool PowerPolicy::holdKept(const TimingContract& now) const
 {
-  return start_contract_.holdKept(
-      now, config_.hold_slack_margin, kTnsTolerance);
+  return wsKept(now.hold_ws, start_contract_.hold_ws, config_.hold_slack_margin)
+         && tnsKept(now.hold_tns, start_contract_.hold_tns, kTnsTolerance);
 }
 
 bool PowerPolicy::acceptsBatch(sta::Slack, sta::Slack) const
@@ -735,18 +757,57 @@ std::vector<sta::Vertex*> PowerPolicy::brokenEndpoints(
 {
   const bool hold = min_max == sta::MinMax::min();
   if (!hold && uniform_setup_floor_) {
-    return TimingContract::endpointsBelowFloor(
-        sta_, max_, swap_limits_.setup_floor, pre_batch_endpoints_);
+    std::vector<sta::Vertex*> broken;
+    for (const auto& [pin, before] : pre_batch_endpoints_) {
+      sta::Vertex* vertex = graph_->pinLoadVertex(pin);
+      if (vertex != nullptr
+          && sta::delayAsFloat(sta_->slack(vertex, max_))
+                 < swap_limits_.setup_floor - kSlackNoise) {
+        broken.push_back(vertex);
+      }
+    }
+    return broken;
   }
   const float margin
       = hold ? config_.hold_slack_margin : config_.setup_slack_margin;
-  return start_contract_.brokenEndpoints(
-      sta_,
-      now,
-      min_max,
-      margin,
-      hold ? pre_batch_hold_endpoints_ : pre_batch_endpoints_,
-      kTnsTolerance);
+  const float ws_bound
+      = std::min(sta::delayAsFloat(hold ? start_contract_.hold_ws
+                                        : start_contract_.setup_ws)
+                     - margin,
+                 0.0f);
+  float excess = sta::delayAsFloat(hold ? start_contract_.hold_tns
+                                        : start_contract_.setup_tns)
+                     * (1.0f + kTnsTolerance)
+                 - sta::delayAsFloat(hold ? now.hold_tns : now.setup_tns);
+  std::vector<sta::Vertex*> broken;
+  std::vector<std::pair<float, sta::Vertex*>> drops;
+  for (const auto& [pin, before] :
+       hold ? pre_batch_hold_endpoints_ : pre_batch_endpoints_) {
+    sta::Vertex* vertex = graph_->pinLoadVertex(pin);
+    if (vertex == nullptr) {
+      continue;
+    }
+    const float after = sta::delayAsFloat(sta_->slack(vertex, min_max));
+    const float drop
+        = std::min(sta::delayAsFloat(before), 0.0f) - std::min(after, 0.0f);
+    if (std::min(after - margin, 0.0f) < ws_bound - kSlackNoise) {
+      broken.push_back(vertex);
+      excess -= std::max(drop, 0.0f);
+    } else if (drop > 0.0f) {
+      drops.emplace_back(drop, vertex);
+    }
+  }
+
+  std::ranges::stable_sort(
+      drops, std::greater{}, [](const auto& drop) { return drop.first; });
+  for (const auto& [drop, vertex] : drops) {
+    if (excess <= 0.0f) {
+      break;
+    }
+    broken.push_back(vertex);
+    excess -= drop;
+  }
+  return broken;
 }
 
 namespace {

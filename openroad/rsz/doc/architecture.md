@@ -833,7 +833,7 @@ The default member initializers are the base values. `OptimizationPolicyConfig::
 | Commit, tracking, targets | `engine/MoveCommitter.*`, `engine/MoveTracker.*`, `engine/TargetCollector.*`, `engine/PathGroupFilter.*` |
 | Estimators | `estimator/DelayEstimator.*`, `estimator/DelayEstimatorBufferTree.cc`, `estimator/DelayEstimatorInternal.hh`, `estimator/SequentialTimingEstimator.*`, `estimator/PowerEstimator.*` |
 | Moves & scorer interface | `move/MoveGenerator.*`, `move/MoveCandidate.*`, `move/MoveScorer.hh`, `move/CellSwap.*`, `move/Rebuffer{Candidate,Generator,PlannerPool}.*`, `move/SplitLoad*`, `move/SwapPins*`, `move/Unbuffer*`, `move/SizeDownFanout*` |
-| Batch policy foundation | `policy/batch/BatchPolicy.*`, `policy/batch/BatchState.*`, `policy/batch/BatchSelector.*`, `policy/batch/BottleneckAnalysis.*`, `policy/batch/TimingContract.*` |
+| Batch policy foundation | `policy/batch/BatchPolicy.*`, `policy/batch/BatchState.*`, `policy/batch/BatchSelector.*`, `policy/batch/BottleneckAnalysis.*` |
 | Setup & Power policies | `policy/setup/Setup{Policy,Scorer}.*`, `policy/power/Power{Policy,Scorer}.*`, `policy/power/VtBudget.*` |
 | Global sizing policy | `policy/global/GlobalSizingPolicy.*`, `policy/global/LRSubproblem.*` |
 | Legacy quarantine | `legacy/move/Legacy*`, `legacy/policy/Setup*`, `legacy/policy/RepairDesign.*`, `legacy/policy/RepairHold.*`, `legacy/policy/RecoverPower.*` |

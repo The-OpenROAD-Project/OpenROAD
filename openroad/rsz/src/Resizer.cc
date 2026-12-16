@@ -58,7 +58,6 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "odb/geom_boost.h"
-#include "policy/batch/TimingContract.hh"
 #include "policy/power/VtBudget.hh"
 #include "rsz/PlacementDensityGrid.hh"
 #include "sta/ArcDelayCalc.hh"
@@ -5966,8 +5965,12 @@ void Resizer::repairPower(const double setup_margin,
   // marks missing-corner cells dont_use before VT equivalence tables are built.
   runRepairSetupPreamble();
 
-  auto entry_contract
-      = std::make_shared<TimingContract>(TimingContract::measure(sta_));
+  auto entry_contract = std::make_shared<TimingContract>(TimingContract{
+      .setup_ws = sta_->worstSlack(max_),
+      .setup_tns = sta_->totalNegativeSlack(max_),
+      .hold_ws = sta_->worstSlack(min_),
+      .hold_tns = sta_->totalNegativeSlack(min_),
+  });
 
   OptimizerRunConfig config;
   config.setup_slack_margin = setup_margin;

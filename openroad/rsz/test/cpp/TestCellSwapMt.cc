@@ -4,7 +4,6 @@
 // VtSwapMt, SizeUpMt and SwapPinsMt moves.
 
 #include "TestResizerMtFixture.hh"
-#include "policy/batch/TimingContract.hh"
 
 namespace rsz {
 
@@ -305,108 +304,6 @@ TEST_F(TestResizerMt, InputCapBudgetsMatchMaxCapCheck)
                             driver_load(a2_driver) / 2.0f,
                             sdc);
   EXPECT_EQ(expect_same_answers(), (std::vector<bool>{true, false, false}));
-}
-
-TEST_F(TestResizerMt, TimingContractGuardsSetupAndHoldBounds)
-{
-  const TimingContract baseline{
-      .setup_ws = -0.10f,
-      .setup_tns = -1.00f,
-      .hold_ws = 0.05f,
-      .hold_tns = 0.0f,
-  };
-
-  // Within tolerance on both setup and hold.
-  EXPECT_TRUE(baseline.satisfied({.setup_ws = -0.10f,
-                                  .setup_tns = -1.005f,
-                                  .hold_ws = 0.02f,
-                                  .hold_tns = 0.0f},
-                                 /*setup_margin=*/0.0f,
-                                 /*hold_margin=*/0.02f));
-
-  // Setup WS drops below baseline -> rejected.
-  EXPECT_FALSE(baseline.setupKept({.setup_ws = -0.12f,
-                                   .setup_tns = -1.00f,
-                                   .hold_ws = 0.05f,
-                                   .hold_tns = 0.0f},
-                                  /*setup_margin=*/0.0f));
-
-  // Setup TNS degrades beyond 1% tolerance -> rejected.
-  EXPECT_FALSE(baseline.setupKept({.setup_ws = -0.10f,
-                                   .setup_tns = -1.02f,
-                                   .hold_ws = 0.05f,
-                                   .hold_tns = 0.0f},
-                                  /*setup_margin=*/0.0f));
-
-  // Hold WS drops below hold margin -> rejected.
-  EXPECT_FALSE(baseline.holdKept({.setup_ws = -0.10f,
-                                  .setup_tns = -1.00f,
-                                  .hold_ws = 0.01f,
-                                  .hold_tns = 0.0f},
-                                 /*hold_margin=*/0.02f));
-
-  // Negative TNS against a zero baseline fails TNS check.
-  EXPECT_FALSE(TimingContract::tnsKept(-1e-12f, 0.0f, 0.01f));
-  EXPECT_TRUE(TimingContract::tnsKept(0.0f, 0.0f, 0.01f));
-}
-
-TEST_F(TestResizerMt, TimingContractEndpointHelpersFindFloorAndTnsViolations)
-{
-  prepareUniqueViolatingEndpoint();
-  ASSERT_FALSE(HasFatalFailure());
-  sta_->updateTiming(false);
-  const sta::MinMax* max = sta::MinMax::max();
-  sta::Graph* graph = sta_->graph();
-  std::vector<std::pair<const sta::Pin*, sta::Slack>> pre_batch;
-  for (sta::Vertex* endpoint : sta_->endpoints()) {
-    const sta::Slack slack = sta_->slack(endpoint, max);
-    if (sta::fuzzyLess(sta::delayAsFloat(slack), sta::INF)) {
-      pre_batch.emplace_back(endpoint->pin(), slack);
-    }
-  }
-  ASSERT_FALSE(pre_batch.empty());
-
-  const TimingContract baseline = TimingContract::measure(sta_.get());
-  const float ws = sta::delayAsFloat(baseline.setup_ws);
-  ASSERT_LT(ws, 0.0f);
-
-  // Uniform floor strictly below WS flags nothing; strictly above WS flags at
-  // least the worst endpoint.
-  EXPECT_TRUE(
-      TimingContract::endpointsBelowFloor(sta_.get(), max, ws - 1.0f, pre_batch)
-          .empty());
-  const std::vector<sta::Vertex*> below = TimingContract::endpointsBelowFloor(
-      sta_.get(), max, ws + 1.0f, pre_batch);
-  EXPECT_FALSE(below.empty());
-
-  // With unchanged timing, brokenEndpoints returns empty; raising the margin
-  // above WS catches the violating endpoints.
-  EXPECT_TRUE(
-      baseline
-          .brokenEndpoints(
-              sta_.get(), baseline, max, /*margin=*/ws - 1.0f, pre_batch)
-          .empty());
-  TimingContract stricter_baseline = baseline;
-  stricter_baseline.setup_ws = ws + 1.0f;
-  const std::vector<sta::Vertex*> ws_broken = stricter_baseline.brokenEndpoints(
-      sta_.get(), baseline, max, /*margin=*/ws + 1.0f, pre_batch);
-  EXPECT_FALSE(ws_broken.empty());
-
-  // TNS excess with higher pre-batch slacks selects the endpoints that lost
-  // negative slack, ordered by drop magnitude.
-  std::vector<std::pair<const sta::Pin*, sta::Slack>> synthetic_before;
-  synthetic_before.reserve(pre_batch.size());
-  for (const auto& [pin, slack] : pre_batch) {
-    synthetic_before.emplace_back(pin, sta::delayAsFloat(slack) + 1.0f);
-  }
-  TimingContract now_tns_worse = baseline;
-  now_tns_worse.setup_tns = sta::delayAsFloat(baseline.setup_tns) - 0.5f;
-  const std::vector<sta::Vertex*> tns_broken = baseline.brokenEndpoints(
-      sta_.get(), now_tns_worse, max, /*margin=*/ws - 1.0f, synthetic_before);
-  EXPECT_FALSE(tns_broken.empty());
-  for (sta::Vertex* v : tns_broken) {
-    EXPECT_EQ(graph->pinLoadVertex(v->pin()), v);
-  }
 }
 
 }  // namespace rsz

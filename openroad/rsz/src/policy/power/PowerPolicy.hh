@@ -14,7 +14,6 @@
 #include "engine/OptimizerTypes.hh"
 #include "estimator/PowerEstimator.hh"
 #include "move/MoveScorer.hh"
-#include "policy/batch/TimingContract.hh"
 #include "policy/power/PowerScorer.hh"
 #include "policy/power/VtBudget.hh"
 #include "policy/setup/SetupPolicy.hh"
@@ -241,7 +240,7 @@ class PowerPolicy : public SetupPolicy
   float total_saved_{0.0f};
   std::deque<float> saved_window_;
 
-  static constexpr float kTnsTolerance = TimingContract::kDefaultTnsTolerance;
+  static constexpr float kTnsTolerance = 0.01f;
   // The run stops once the last kStallBatches saved batches together saved at
   // most kStallRatio of what the run saved.
   static constexpr size_t kStallBatches = 4;
