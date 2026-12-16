@@ -2575,6 +2575,8 @@ TEST_F(TestResizer, RepairDesignRecomputesAllDriversOnMultiDriverNet)
   EXPECT_EQ(delay_after_rd, delay_fresh);
 }
 
+namespace {
+
 // repair_design on a synthesized netlist before placement: the broadcast net
 // from d/inv fans out to every leaf instance of m.
 class TestResizerUnplaced : public TestResizer
@@ -2701,6 +2703,8 @@ class TestResizerUnplaced : public TestResizer
 
   std::unordered_set<std::string> original_insts_;
 };
+
+}  // namespace
 
 TEST_F(TestResizerUnplaced, RepairDesignBuffersUnplacedHierarchicalNetlist)
 {
