@@ -10,17 +10,21 @@
 #include <span>
 #include <string>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
+#include "DataType.h"
 #include "FastRoute.h"
 #include "grt/GRoute.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
+#include "odb/geom.h"
 #include "sta/MinMax.hh"
 #include "stt/SteinerTreeBuilder.h"
 #include "tst/fixture.h"
+#include "utl/Logger.h"
 #include "utl/ServiceRegistry.h"
 
 namespace grt {
@@ -146,14 +150,40 @@ class Maze3DTestPeer
   static SearchState getSearchState(const FastRouteCore& router)
   {
     const auto marked = [](bool value) { return value; };
-    return {router.maze_3d_scratch_.src_heap.empty(),
-            !std::any_of(router.maze_3d_scratch_.pop_heap2.begin(),
-                         router.maze_3d_scratch_.pop_heap2.end(),
-                         marked),
-            !std::any_of(
-                router.in_region_.data(),
-                router.in_region_.data() + router.in_region_.num_elements(),
-                marked)};
+    return {
+        .source_empty = router.maze_3d_scratch_.src_heap.empty(),
+        .destination_marks_clear
+        = !std::ranges::any_of(router.maze_3d_scratch_.pop_heap2, marked),
+        .region_clear = !std::any_of(
+            router.in_region_.data(),
+            router.in_region_.data() + router.in_region_.num_elements(),
+            marked),
+    };
+  }
+
+  static void fillCorArrays(FastRouteCore& router,
+                            int value,
+                            std::size_t size = 8)
+  {
+    router.xcor_.assign(size, value);
+    router.ycor_.assign(size, value);
+    router.dcor_.assign(size, value);
+  }
+
+  static bool allCorEqual(const FastRouteCore& router, int value)
+  {
+    auto eq = [value](int v) { return v == value; };
+    return !router.xcor_.empty() && !router.ycor_.empty()
+           && !router.dcor_.empty() && std::ranges::all_of(router.xcor_, eq)
+           && std::ranges::all_of(router.ycor_, eq)
+           && std::ranges::all_of(router.dcor_, eq);
+  }
+
+  static void setTreeNodesVariables(FastRouteCore& router,
+                                    int net_id,
+                                    std::unordered_map<uint32_t, int>& map)
+  {
+    router.setTreeNodesVariables(net_id, map);
   }
 };
 
@@ -218,8 +248,11 @@ class Maze3DTest : public tst::Fixture
     if (grids.empty()) {
       return addTreeNet(name, {}, {}, {}, is_clock);
     }
-    return addTreeNet(
-        name, {grids.front(), grids.back()}, {}, {{0, 1, grids}}, is_clock);
+    return addTreeNet(name,
+                      {grids.front(), grids.back()},
+                      {},
+                      {{.n1 = 0, .n2 = 1, .grids = grids}},
+                      is_clock);
   }
 
   int addTreeNet(const char* name,
@@ -317,13 +350,15 @@ class Maze3DTest : public tst::Fixture
   int addBlockedNet(const char* name = "blocked")
   {
     const int net_id = addNet(name,
-                              {{0, 0, 0},
-                               {1, 0, 0},
-                               {1, 0, 1},
-                               {1, 1, 1},
-                               {1, 2, 1},
-                               {1, 2, 0},
-                               {2, 2, 0}});
+                              {
+                                  {.x = 0, .y = 0, .layer = 0},
+                                  {.x = 1, .y = 0, .layer = 0},
+                                  {.x = 1, .y = 0, .layer = 1},
+                                  {.x = 1, .y = 1, .layer = 1},
+                                  {.x = 1, .y = 2, .layer = 1},
+                                  {.x = 1, .y = 2, .layer = 0},
+                                  {.x = 2, .y = 2, .layer = 0},
+                              });
     // Block both planar exits while allowing layer changes at the source.
     router_->addAdjustment(0, 0, 1, 0, 1, 0, true);
     router_->addAdjustment(0, 0, 0, 1, 2, 0, true);
@@ -383,7 +418,9 @@ class Maze3DTest : public tst::Fixture
         EXPECT_EQ(node.edge[j], original.edge[j]);
       }
       std::vector<std::pair<int, int>> connections;
+      connections.reserve(node.conCNT);
       std::vector<std::pair<int, int>> original_connections;
+      original_connections.reserve(original.conCNT);
       for (int j = 0; j < node.conCNT; j++) {
         connections.emplace_back(node.eID[j], node.heights[j]);
       }
@@ -425,15 +462,17 @@ class Maze3DTest : public tst::Fixture
   int addDetourNet(const char* name, float slack, bool is_clock = false)
   {
     const int net_id = addNet(name,
-                              {{0, 2, 0},
-                               {0, 2, 1},
-                               {0, 1, 1},
-                               {0, 1, 0},
-                               {1, 1, 0},
-                               {2, 1, 0},
-                               {2, 1, 1},
-                               {2, 2, 1},
-                               {2, 2, 0}},
+                              {
+                                  {.x = 0, .y = 2, .layer = 0},
+                                  {.x = 0, .y = 2, .layer = 1},
+                                  {.x = 0, .y = 1, .layer = 1},
+                                  {.x = 0, .y = 1, .layer = 0},
+                                  {.x = 1, .y = 1, .layer = 0},
+                                  {.x = 2, .y = 1, .layer = 0},
+                                  {.x = 2, .y = 1, .layer = 1},
+                                  {.x = 2, .y = 2, .layer = 1},
+                                  {.x = 2, .y = 2, .layer = 0},
+                              },
                               is_clock);
     FrNet* net = Maze3DTestPeer::getNet(*router_, net_id);
     net->setSlack(slack);
@@ -471,22 +510,29 @@ TEST_F(Maze3DTest, ContinuesRoutingAfterHeapUnderflow)
   const int blocked_net = addBlockedNet();
   const auto blocked_tree = tree(blocked_net);
   const int next_net = addNet("next",
-                              {{0, 2, 0},
-                               {0, 2, 1},
-                               {0, 1, 1},
-                               {0, 1, 0},
-                               {1, 1, 0},
-                               {2, 1, 0},
-                               {2, 1, 1},
-                               {2, 2, 1},
-                               {2, 2, 0}});
+                              {
+                                  {.x = 0, .y = 2, .layer = 0},
+                                  {.x = 0, .y = 2, .layer = 1},
+                                  {.x = 0, .y = 1, .layer = 1},
+                                  {.x = 0, .y = 1, .layer = 0},
+                                  {.x = 1, .y = 1, .layer = 0},
+                                  {.x = 2, .y = 1, .layer = 0},
+                                  {.x = 2, .y = 1, .layer = 1},
+                                  {.x = 2, .y = 2, .layer = 1},
+                                  {.x = 2, .y = 2, .layer = 0},
+                              });
   const auto next_tree = tree(next_net);
 
   ASSERT_NO_THROW(route({blocked_net, next_net}));
 
   expectRoute(blocked_net, blocked_tree.edges[0].route.grids);
   expectNodeConnections(blocked_net, blocked_tree);
-  expectRoute(next_net, {{0, 2, 0}, {1, 2, 0}, {2, 2, 0}});
+  expectRoute(next_net,
+              {
+                  {.x = 0, .y = 2, .layer = 0},
+                  {.x = 1, .y = 2, .layer = 0},
+                  {.x = 2, .y = 2, .layer = 0},
+              });
   expectNodeConnections(next_net, next_tree);
 }
 
@@ -506,7 +552,11 @@ TEST_F(Maze3DTest, WarnsOnceWithRecoveredNetCount)
 
 TEST_F(Maze3DTest, DoesNotWarnWhenNoRecoveryIsNeeded)
 {
-  const std::vector<GPoint3D> grids{{0, 0, 0}, {1, 0, 0}, {2, 0, 0}};
+  const std::vector<GPoint3D> grids{
+      {.x = 0, .y = 0, .layer = 0},
+      {.x = 1, .y = 0, .layer = 0},
+      {.x = 2, .y = 0, .layer = 0},
+  };
   const int net = addNet("routable", grids);
   const auto original_tree = tree(net);
 
@@ -519,7 +569,11 @@ TEST_F(Maze3DTest, DoesNotWarnWhenNoRecoveryIsNeeded)
 
 TEST_F(Maze3DTest, RestoresUpperLayerPinConnectionsAfterHeapUnderflow)
 {
-  const std::vector<GPoint3D> grids{{0, 0, 1}, {0, 1, 1}, {0, 2, 1}};
+  const std::vector<GPoint3D> grids{
+      {.x = 0, .y = 0, .layer = 1},
+      {.x = 0, .y = 1, .layer = 1},
+      {.x = 0, .y = 2, .layer = 1},
+  };
   const int net = addNet("upper_layer", grids);
   const auto original_tree = tree(net);
   const auto original_usage = usage();
@@ -539,13 +593,47 @@ TEST_F(Maze3DTest, RecoversMultipleEdgesOfOneMultiPinNet)
 {
   const int net = addTreeNet(
       "three_pin",
-      {{0, 1, 1}, {2, 0, 1}, {2, 3, 1}},
-      {{1, 2, 0}},
-      {{0, 3, {{0, 1, 1}, {0, 2, 1}, {0, 2, 0}, {1, 2, 0}}},
-       {3, 1, {{1, 2, 0}, {2, 2, 0}, {2, 2, 1}, {2, 1, 1}, {2, 0, 1}}},
-       {3,
-        2,
-        {{1, 2, 0}, {1, 2, 1}, {1, 3, 1}, {1, 3, 0}, {2, 3, 0}, {2, 3, 1}}}});
+      {
+          {.x = 0, .y = 1, .layer = 1},
+          {.x = 2, .y = 0, .layer = 1},
+          {.x = 2, .y = 3, .layer = 1},
+      },
+      {{.x = 1, .y = 2, .layer = 0}},
+      {
+          {
+              .n1 = 0,
+              .n2 = 3,
+              .grids = {
+                  {.x = 0, .y = 1, .layer = 1},
+                  {.x = 0, .y = 2, .layer = 1},
+                  {.x = 0, .y = 2, .layer = 0},
+                  {.x = 1, .y = 2, .layer = 0},
+              },
+          },
+          {
+              .n1 = 3,
+              .n2 = 1,
+              .grids = {
+                  {.x = 1, .y = 2, .layer = 0},
+                  {.x = 2, .y = 2, .layer = 0},
+                  {.x = 2, .y = 2, .layer = 1},
+                  {.x = 2, .y = 1, .layer = 1},
+                  {.x = 2, .y = 0, .layer = 1},
+              },
+          },
+          {
+              .n1 = 3,
+              .n2 = 2,
+              .grids = {
+                  {.x = 1, .y = 2, .layer = 0},
+                  {.x = 1, .y = 2, .layer = 1},
+                  {.x = 1, .y = 3, .layer = 1},
+                  {.x = 1, .y = 3, .layer = 0},
+                  {.x = 2, .y = 3, .layer = 0},
+                  {.x = 2, .y = 3, .layer = 1},
+              },
+          },
+      });
   const auto original_tree = tree(net);
   const auto original_usage = usage();
   for (int y = 0; y < kYGrid; y++) {
@@ -603,9 +691,22 @@ TEST_F(Maze3DTest, Get3DRouteAddsSinkPinViaOnce)
   // The sink pin is below the edge, so its via stack is walked down to the
   // pin and back up.
   addTreeNet("sink_below_edge",
-             {{1, 0, 0}, {1, 2, 0}},
+             {
+                 {.x = 1, .y = 0, .layer = 0},
+                 {.x = 1, .y = 2, .layer = 0},
+             },
              {},
-             {{0, 1, {{1, 0, 1}, {1, 1, 1}, {1, 2, 1}}}});
+             {
+                 {
+                     .n1 = 0,
+                     .n2 = 1,
+                     .grids = {
+                         {.x = 1, .y = 0, .layer = 1},
+                         {.x = 1, .y = 1, .layer = 1},
+                         {.x = 1, .y = 2, .layer = 1},
+                     },
+                 },
+             });
 
   GRoute route;
   router_->get3DRoute(block_->findNet("sink_below_edge"), route);
@@ -621,10 +722,31 @@ TEST_F(Maze3DTest, Get3DRouteAddsColocatedPinViaOnce)
   // to the upper pin, and the zero-length edge between the pins walks the
   // same via back down.
   addTreeNet("colocated_sinks",
-             {{0, 1, 0}, {2, 1, 1}, {2, 1, 0}},
+             {
+                 {.x = 0, .y = 1, .layer = 0},
+                 {.x = 2, .y = 1, .layer = 1},
+                 {.x = 2, .y = 1, .layer = 0},
+             },
              {},
-             {{0, 1, {{0, 1, 0}, {1, 1, 0}, {2, 1, 0}}},
-              {1, 2, {{2, 1, 1}, {2, 1, 0}}}});
+             {
+                 {
+                     .n1 = 0,
+                     .n2 = 1,
+                     .grids = {
+                         {.x = 0, .y = 1, .layer = 0},
+                         {.x = 1, .y = 1, .layer = 0},
+                         {.x = 2, .y = 1, .layer = 0},
+                     },
+                 },
+                 {
+                     .n1 = 1,
+                     .n2 = 2,
+                     .grids = {
+                         {.x = 2, .y = 1, .layer = 1},
+                         {.x = 2, .y = 1, .layer = 0},
+                     },
+                 },
+             });
 
   GRoute route;
   router_->get3DRoute(block_->findNet("colocated_sinks"), route);
@@ -640,10 +762,33 @@ TEST_F(Maze3DTest, PlanarRouteAddsCrossingViaOnce)
   // vertical to the horizontal layer, the second arrives horizontally and is
   // bridged up before it turns.
   addTreeNet("crossing_edges",
-             {{1, 0, 1}, {2, 1, 0}, {0, 1, 0}, {1, 2, 1}},
+             {
+                 {.x = 1, .y = 0, .layer = 1},
+                 {.x = 2, .y = 1, .layer = 0},
+                 {.x = 0, .y = 1, .layer = 0},
+                 {.x = 1, .y = 2, .layer = 1},
+             },
              {},
-             {{0, 1, {{1, 0, 1}, {1, 1, 1}, {2, 1, 0}}},
-              {2, 3, {{0, 1, 0}, {1, 1, 0}, {1, 2, 1}}}});
+             {
+                 {
+                     .n1 = 0,
+                     .n2 = 1,
+                     .grids = {
+                         {.x = 1, .y = 0, .layer = 1},
+                         {.x = 1, .y = 1, .layer = 1},
+                         {.x = 2, .y = 1, .layer = 0},
+                     },
+                 },
+                 {
+                     .n1 = 2,
+                     .n2 = 3,
+                     .grids = {
+                         {.x = 0, .y = 1, .layer = 0},
+                         {.x = 1, .y = 1, .layer = 0},
+                         {.x = 1, .y = 2, .layer = 1},
+                     },
+                 },
+             });
 
   GRoute route;
   router_->getPlanarRoute(block_->findNet("crossing_edges"), route);
@@ -666,7 +811,11 @@ TEST_F(Maze3DTest, IncrementalResistanceAwareSkipsOnlyUnconstrainedNonClockNets)
 
   ASSERT_NO_THROW(Maze3DTestPeer::routeResistanceAware(*router_));
 
-  const std::vector<GPoint3D> direct{{0, 2, 0}, {1, 2, 0}, {2, 2, 0}};
+  const std::vector<GPoint3D> direct{
+      {.x = 0, .y = 2, .layer = 0},
+      {.x = 1, .y = 2, .layer = 0},
+      {.x = 2, .y = 2, .layer = 0},
+  };
   expectRoute(uncon_net, uncon_tree.edges[0].route.grids);
   expectRoute(clock_net, direct);
   expectRoute(pos_net, direct);
@@ -689,7 +838,11 @@ TEST_F(Maze3DTest, InitialResistanceAwareSkipsNonNegativeSlackAndUnconstrained)
 
   ASSERT_NO_THROW(Maze3DTestPeer::routeResistanceAware(*router_));
 
-  const std::vector<GPoint3D> direct{{0, 2, 0}, {1, 2, 0}, {2, 2, 0}};
+  const std::vector<GPoint3D> direct{
+      {.x = 0, .y = 2, .layer = 0},
+      {.x = 1, .y = 2, .layer = 0},
+      {.x = 2, .y = 2, .layer = 0},
+  };
   expectRoute(uncon_net, uncon_tree.edges[0].route.grids);
   expectRoute(pos_net, pos_tree.edges[0].route.grids);
   expectRoute(zero_net, zero_tree.edges[0].route.grids);
@@ -703,7 +856,11 @@ TEST_F(Maze3DTest, NonResistanceAwareRoutesUnconstrainedNets)
 
   ASSERT_NO_THROW(route({uncon_net}));
 
-  const std::vector<GPoint3D> direct{{0, 2, 0}, {1, 2, 0}, {2, 2, 0}};
+  const std::vector<GPoint3D> direct{
+      {.x = 0, .y = 2, .layer = 0},
+      {.x = 1, .y = 2, .layer = 0},
+      {.x = 2, .y = 2, .layer = 0},
+  };
   expectRoute(uncon_net, direct);
   EXPECT_EQ(router_->totalOverflow(), 0);
 }
@@ -716,21 +873,44 @@ TEST_F(Maze3DTest, LargeRegionDecodeExceedsInt16)
   auto make_l_path = [](int x2, int y2) {
     std::vector<GPoint3D> pts;
     for (int x = 0; x <= x2; x++) {
-      pts.push_back({static_cast<int16_t>(x), 0, 0});
+      pts.push_back({.x = static_cast<int16_t>(x), .y = 0, .layer = 0});
     }
     for (int y = 0; y <= y2; y++) {
-      pts.push_back({static_cast<int16_t>(x2), static_cast<int16_t>(y), 1});
+      pts.push_back({
+          .x = static_cast<int16_t>(x2),
+          .y = static_cast<int16_t>(y),
+          .layer = 1,
+      });
     }
-    pts.push_back({static_cast<int16_t>(x2), static_cast<int16_t>(y2), 0});
+    pts.push_back({
+        .x = static_cast<int16_t>(x2),
+        .y = static_cast<int16_t>(y2),
+        .layer = 0,
+    });
     return pts;
   };
   const int net2 = addNet("big_two_pin", make_l_path(199, 199));
   const int net3 = addTreeNet(
       "big_three_pin",
-      {{0, 0, 0}, {199, 198, 0}, {199, 199, 0}},
+      {
+          {.x = 0, .y = 0, .layer = 0},
+          {.x = 199, .y = 198, .layer = 0},
+          {.x = 199, .y = 199, .layer = 0},
+      },
       {},
-      {{0, 1, make_l_path(199, 198)},
-       {1, 2, {{199, 198, 0}, {199, 198, 1}, {199, 199, 1}, {199, 199, 0}}}});
+      {
+          {.n1 = 0, .n2 = 1, .grids = make_l_path(199, 198)},
+          {
+              .n1 = 1,
+              .n2 = 2,
+              .grids = {
+                  {.x = 199, .y = 198, .layer = 0},
+                  {.x = 199, .y = 198, .layer = 1},
+                  {.x = 199, .y = 199, .layer = 1},
+                  {.x = 199, .y = 199, .layer = 0},
+              },
+          },
+      });
 
   // Block a shared initial edge so both nets must rip up and reroute.
   router_->addAdjustment(100, 0, 101, 0, 1, 0, true);
@@ -756,28 +936,34 @@ TEST_F(Maze3DTest, LargeRegionDecodeExceedsInt16)
 
 TEST_F(Maze3DTest, DeferredUsageUpdatesMatchImmediate)
 {
-  const std::vector<GPoint3D> weighted_grids{{0, 3, 0},
-                                             {0, 3, 1},
-                                             {0, 2, 1},
-                                             {0, 2, 0},
-                                             {1, 2, 0},
-                                             {2, 2, 0},
-                                             {2, 2, 1},
-                                             {2, 3, 1},
-                                             {2, 3, 0}};
+  const std::vector<GPoint3D> weighted_grids{
+      {.x = 0, .y = 3, .layer = 0},
+      {.x = 0, .y = 3, .layer = 1},
+      {.x = 0, .y = 2, .layer = 1},
+      {.x = 0, .y = 2, .layer = 0},
+      {.x = 1, .y = 2, .layer = 0},
+      {.x = 2, .y = 2, .layer = 0},
+      {.x = 2, .y = 2, .layer = 1},
+      {.x = 2, .y = 3, .layer = 1},
+      {.x = 2, .y = 3, .layer = 0},
+  };
   auto build = [&](const char* sub) {
     initGrid(kXGrid, kYGrid, sub);
-    const int weighted = addTreeNet("weighted",
-                                    {{0, 3, 0}, {2, 3, 0}},
-                                    {},
-                                    {{0, 1, weighted_grids}},
-                                    false,
-                                    /*cost=*/2,
-                                    /*layer_costs=*/{3, 4});
-    return std::vector<int>{addBlockedNet("blocked"),
-                            addDetourNet("detour", -1.0f),
-                            weighted,
-                            skipped_net_};
+    router_->initEdgesCapacityPerLayer();
+    const int weighted = addTreeNet(
+        "weighted",
+        {{.x = 0, .y = 3, .layer = 0}, {.x = 2, .y = 3, .layer = 0}},
+        {},
+        {{.n1 = 0, .n2 = 1, .grids = weighted_grids}},
+        false,
+        /*cost=*/2,
+        /*layer_costs=*/{3, 4});
+    return std::vector<int>{
+        addBlockedNet("blocked"),
+        addDetourNet("detour", -1.0f),
+        weighted,
+        skipped_net_,
+    };
   };
   const auto imm_nets = build("imm");
   ASSERT_NO_THROW(Maze3DTestPeer::route(*router_, imm_nets));
@@ -802,6 +988,34 @@ TEST_F(Maze3DTest, DeferredUsageUpdatesMatchImmediate)
     EXPECT_EQ(Maze3DTestPeer::dirtyTiles(*router_), imm_dirty);
     EXPECT_EQ(router_->totalOverflow(), imm_overflow);
   }
+}
+
+TEST_F(Maze3DTest, SetTreeNodesVariablesUsesCallerCoordMap)
+{
+  const GPoint3D p0{.x = 0, .y = 0, .layer = 0};
+  const GPoint3D p1{.x = 1, .y = 0, .layer = 0};
+  const GPoint3D p2{.x = 2, .y = 0, .layer = 0};
+  const int net_id
+      = addTreeNet("dup_steiner",
+                   {p0, p2},
+                   {p1, p0, p1},
+                   {
+                       RoutedEdge{.n1 = 0, .n2 = 2, .grids = {p0, p1}},
+                       RoutedEdge{.n1 = 2, .n2 = 1, .grids = {p1, p2}},
+                   });
+  Maze3DTestPeer::fillCorArrays(*router_, -1);
+  std::unordered_map<uint32_t, int> coord_map;
+  Maze3DTestPeer::setTreeNodesVariables(*router_, net_id, coord_map);
+
+  const StTree updated = tree(net_id);
+  ASSERT_EQ(updated.nodes.size(), 5);
+  EXPECT_EQ(updated.nodes[0].stackAlias, 0);
+  EXPECT_EQ(updated.nodes[1].stackAlias, 1);
+  EXPECT_EQ(updated.nodes[2].stackAlias, 2);
+  EXPECT_EQ(updated.nodes[3].stackAlias, 0);
+  EXPECT_EQ(updated.nodes[4].stackAlias, 2);
+  EXPECT_EQ(coord_map.size(), 3);
+  EXPECT_TRUE(Maze3DTestPeer::allCorEqual(*router_, -1));
 }
 
 }  // namespace

@@ -11,44 +11,33 @@
 #include <vector>
 
 #include "odb/geom.h"
+#include "odb/isotropy.h"
 
 namespace pex {
 
-namespace {
-
-int acrossLo(const odb::Rect& r, const int axis)
-{
-  return axis == 0 ? r.yMin() : r.xMin();
-}
-
-int acrossHi(const odb::Rect& r, const int axis)
-{
-  return axis == 0 ? r.yMax() : r.xMax();
-}
-
-}  // namespace
-
 int64_t Tracks::slotItems(const std::vector<std::pair<odb::Rect, int>>& boxes,
-                          const int axis,
+                          const odb::Orientation2D axis,
                           const int pitch)
 {
+  const odb::Orientation2D across = axis.turn_90();
   int64_t origin = std::numeric_limits<int64_t>::max();
   for (const auto& [rect, id] : boxes) {
-    origin = std::min<int64_t>(origin, acrossLo(rect, axis));
+    origin = std::min<int64_t>(origin, rect.low(across));
   }
   int64_t items = 0;
   for (const auto& [rect, id] : boxes) {
-    items += ((acrossHi(rect, axis) - origin) / pitch)
-             - ((acrossLo(rect, axis) - origin) / pitch) + 1;
+    items += ((rect.high(across) - origin) / pitch)
+             - ((rect.low(across) - origin) / pitch) + 1;
   }
   return items;
 }
 
 Tracks::Tracks(const std::vector<std::pair<odb::Rect, int>>& boxes,
-               const int axis,
+               const odb::Orientation2D axis,
                const int pitch)
     : axis_(axis), pitch_(pitch)
 {
+  const odb::Orientation2D across = axis.turn_90();
   if (boxes.empty()) {
     start_.assign(2, 0);
     return;
@@ -56,22 +45,24 @@ Tracks::Tracks(const std::vector<std::pair<odb::Rect, int>>& boxes,
   int64_t last = std::numeric_limits<int64_t>::min();
   origin_ = std::numeric_limits<int64_t>::max();
   for (const auto& [rect, id] : boxes) {
-    origin_ = std::min<int64_t>(origin_, acrossLo(rect, axis));
-    last = std::max<int64_t>(last, acrossHi(rect, axis));
+    origin_ = std::min<int64_t>(origin_, rect.low(across));
+    last = std::max<int64_t>(last, rect.high(across));
   }
   slots_ = static_cast<int>(((last - origin_) / pitch_) + 1);
   // (slot, item), sorted by slot, then along the tracks, then by id.
   std::vector<std::pair<int, Item>> placed;
   for (const auto& [rect, id] : boxes) {
     const Item item{
-        .lo = axis == 0 ? rect.xMin() : rect.yMin(),
-        .hi = axis == 0 ? rect.xMax() : rect.yMax(),
-        .across_lo = acrossLo(rect, axis),
-        .across_hi = acrossHi(rect, axis),
+        .lo = rect.low(axis),
+        .hi = rect.high(axis),
+        .across_lo = rect.low(across),
+        .across_hi = rect.high(across),
         .id = id,
     };
-    for (int k = slot(item.across_lo); k <= slot(item.across_hi); k++) {
-      placed.emplace_back(k, item);
+    for (int slot_index = slot(item.across_lo);
+         slot_index <= slot(item.across_hi);
+         slot_index++) {
+      placed.emplace_back(slot_index, item);
     }
   }
   std::ranges::sort(placed, [](const auto& a, const auto& b) {
@@ -82,15 +73,16 @@ Tracks::Tracks(const std::vector<std::pair<odb::Rect, int>>& boxes,
   items_.reserve(placed.size());
   reach_.reserve(placed.size());
   int slot_of_last = -1;
-  for (const auto& [k, item] : placed) {
-    start_[k + 1]++;
-    reach_.push_back(k == slot_of_last ? std::max(reach_.back(), item.hi)
-                                       : item.hi);
-    slot_of_last = k;
+  for (const auto& [slot_index, item] : placed) {
+    start_[slot_index + 1]++;
+    reach_.push_back(slot_index == slot_of_last
+                         ? std::max(reach_.back(), item.hi)
+                         : item.hi);
+    slot_of_last = slot_index;
     items_.push_back(item);
   }
-  for (int k = 0; k < slots_; k++) {
-    start_[k + 1] += start_[k];
+  for (int slot_index = 0; slot_index < slots_; slot_index++) {
+    start_[slot_index + 1] += start_[slot_index];
   }
 }
 

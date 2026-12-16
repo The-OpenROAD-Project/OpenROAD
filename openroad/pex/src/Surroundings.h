@@ -9,19 +9,20 @@
 #include <vector>
 
 #include "odb/geom.h"
+#include "odb/isotropy.h"
 
 namespace pex {
 
 // The boxes of a layer beside a box: wholly on one side of `rect` across
-// `axis` (0 runs along x), `min_gap` to `reach` from it, overlapping it
-// along the axis over a length, and touching `within`. Of these, the ones
-// that no nearer one, or one as near with a lower id, covers along all of
-// their own overlap with `rect`: over any span of `rect` one such box
-// covers, the nearest that does is among them.
+// `axis`, `min_gap` to `reach` from it, overlapping it along the axis over
+// a length, and touching `within`. Of these, the ones that no nearer one,
+// or one as near with a lower id, covers along all of their own overlap
+// with `rect`: over any span of `rect` one such box covers, the nearest
+// that does is among them.
 struct BesideQuery
 {
   odb::Rect rect;
-  int axis;
+  odb::Orientation2D axis;
   bool high;    // on the side of greater coordinates
   int min_gap;  // at least 0
   int reach;
@@ -35,7 +36,7 @@ struct BesideQuery
 struct PastQuery
 {
   odb::Rect rect;
-  int axis;
+  odb::Orientation2D axis;
   bool high;  // past the end of greater coordinates
   int reach;
   double overlap;  // at least 0

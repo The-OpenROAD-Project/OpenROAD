@@ -742,6 +742,10 @@ void TritonRoute::repairPDNVias()
   auto dbBlock = db_->getChip()->getBlock();
   auto pdnLayer
       = design_->getTech()->getLayer(router_cfg_->REPAIR_PDN_LAYER_NAME);
+  if (pdnLayer == nullptr) {
+    // init() has already warned about the unknown layer (DRT-0617).
+    return;
+  }
   frLayerNum pdnLayerNum = pdnLayer->getLayerNum();
   frList<std::unique_ptr<frMarker>> markers;
   auto blockBox = design_->getTopBlock()->getBBox();
