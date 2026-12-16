@@ -235,47 +235,87 @@ SkewLPSolver::Result SkewLPSolver::solve()
   }
 
   if (!one_sided_pinned_candidates.empty()) {
-    const double tol_scaled = opts_.wns_tolerance * kTimeScale;
-    // Unfreeze negative pinned-capture candidates strictly above the
-    // pinned-boundary floor ε_0 so mildly negative boundary paths can share
-    // slack smoothly with reg2reg paths instead of hard-pinning t_i = 0.
-    std::vector<size_t> active_candidates;
+    // Sort candidates into ascending distinct slack tiers s_0 < s_1 < ... <
+    // s_{K-1}. For prefix count m (freezing tiers [0, m) and leaving [m, K)
+    // unfrozen), let eps(m) be the Phase-1 optimum. The predicate P(m) =
+    // [eps(m) >= s_m - tol] is monotonically non-increasing in m: if m_1 < m_2
+    // and eps(m_2) >= s_{m_2} - tol, any optimal schedule for m_2 has t_i = 0
+    // on tiers [m_1, m_2), so keeping the same t with eps' = min(eps(m_2),
+    // s_{m_1}) is feasible for m_1 and proves eps(m_1) >= s_{m_1} - tol. Binary
+    // search finds the exact smallest m* with P(m*) false in O(log K) solves
+    // regardless of tier count.
+    std::ranges::sort(one_sided_pinned_candidates, [&](size_t a, size_t b) {
+      return edges[a].slack < edges[b].slack;
+    });
+    struct SlackTier
+    {
+      double slack_scaled;
+      std::vector<size_t> edge_indices;
+    };
+    std::vector<SlackTier> tiers;
     for (size_t k : one_sided_pinned_candidates) {
-      if (edges[k].slack * kTimeScale > eps_scaled + tol_scaled) {
-        edges[k].frozen = false;
-        active_candidates.push_back(k);
+      const double slack_scaled = edges[k].slack * kTimeScale;
+      if (tiers.empty() || slack_scaled != tiers.back().slack_scaled) {
+        tiers.push_back({.slack_scaled = slack_scaled, .edge_indices = {k}});
+      } else {
+        tiers.back().edge_indices.push_back(k);
       }
     }
-    // If an unfrozen candidate ends up pinning ε (slack <= ε + tol), its
-    // launch register is already at t_i = 0 in that optimum, so re-freezing
-    // it preserves feasibility and can only increase ε.
-    if (!active_candidates.empty()) {
-      constexpr int kMaxRefreezeRounds = 8;
-      for (int round = 0; round < kMaxRefreezeRounds; ++round) {
-        double next_eps_scaled = 0.0;
-        const Status next_status = solve_phase1(edges, next_eps_scaled);
-        if (next_status != Status::kOptimal) {
-          result.status = next_status;
-          return result;
+
+    auto apply_freeze_count = [&](size_t frozen_tiers) {
+      for (size_t t = 0; t < tiers.size(); ++t) {
+        const bool freeze = t < frozen_tiers;
+        for (size_t k : tiers[t].edge_indices) {
+          edges[k].frozen = freeze;
         }
-        eps_scaled = next_eps_scaled;
-        if (round + 1 == kMaxRefreezeRounds) {
-          break;
-        }
-        std::vector<size_t> remaining;
-        bool refroze = false;
-        for (size_t k : active_candidates) {
-          if (edges[k].slack * kTimeScale <= eps_scaled + tol_scaled) {
-            edges[k].frozen = true;
-            refroze = true;
+      }
+    };
+
+    // Numerical tolerance (1e-4 ps in scaled units): well above GLOP simplex
+    // noise and far below typical 1 ps WNS tolerance.
+    constexpr double kPinTolScaled = 1e-4;
+    const double eps_all_frozen = eps_scaled;
+    size_t lo = 0;
+    while (lo < tiers.size()
+           && tiers[lo].slack_scaled <= eps_all_frozen + kPinTolScaled) {
+      ++lo;
+    }
+
+    if (lo < tiers.size()) {
+      // Fast path: probe `lo` first; if no remaining candidate pins WNS,
+      // finish in a single extra Phase-1 solve.
+      apply_freeze_count(lo);
+      double probe_eps = 0.0;
+      const Status probe_status = solve_phase1(edges, probe_eps);
+      if (probe_status != Status::kOptimal) {
+        result.status = probe_status;
+        return result;
+      }
+      if (probe_eps < tiers[lo].slack_scaled - kPinTolScaled) {
+        eps_scaled = probe_eps;
+      } else {
+        size_t search_lo = lo + 1;
+        size_t search_hi = tiers.size();
+        // Loop invariant: best_eps == eps(search_hi).
+        double best_eps = eps_all_frozen;
+        while (search_lo < search_hi) {
+          const size_t mid = search_lo + (search_hi - search_lo) / 2;
+          apply_freeze_count(mid);
+          double mid_eps = 0.0;
+          const Status mid_status = solve_phase1(edges, mid_eps);
+          if (mid_status != Status::kOptimal) {
+            result.status = mid_status;
+            return result;
+          }
+          if (mid_eps >= tiers[mid].slack_scaled - kPinTolScaled) {
+            search_lo = mid + 1;
           } else {
-            remaining.push_back(k);
+            search_hi = mid;
+            best_eps = mid_eps;
           }
         }
-        if (!refroze) {
-          break;
-        }
-        active_candidates = std::move(remaining);
+        apply_freeze_count(search_lo);
+        eps_scaled = best_eps;
       }
     }
   }

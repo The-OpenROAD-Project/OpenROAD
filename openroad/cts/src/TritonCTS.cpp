@@ -2767,6 +2767,8 @@ void TritonCTS::splitClockGatesToClusters(
 
 void TritonCTS::recordClockGateEnableNets(odb::dbInst* gate)
 {
+  sta::LibertyCell* cell
+      = network_->libertyCell(network_->dbToSta(gate->getMaster()));
   for (odb::dbITerm* iterm : gate->getITerms()) {
     odb::dbNet* net = iterm->getNet();
     if (!iterm->isInputSignal() || !net
@@ -2774,8 +2776,16 @@ void TritonCTS::recordClockGateEnableNets(odb::dbInst* gate)
         || staClockNets_.contains(net) || clockRootNets_.contains(net)) {
       continue;
     }
-    // Defer STA clock-driver filtering to RepairDesign::repairNets() so
-    // cloning loops do not trigger repeated ClkNetwork rebuilds.
+    if (cell != nullptr) {
+      sta::LibertyPort* port
+          = cell->findLibertyPort(iterm->getMTerm()->getConstName());
+      if (port != nullptr && port->isClockGateClock()) {
+        continue;
+      }
+    }
+    // Defer STA clock-driver filtering to repairClockGateEnableNets() /
+    // RepairDesign::repairNets() so cloning loops do not trigger repeated
+    // ClkNetwork rebuilds.
     clockGateEnableNets_.insert(net);
   }
 }
@@ -3418,7 +3428,28 @@ void TritonCTS::repairClockGateEnableNets()
   sta::NetSeq nets;
   nets.reserve(clockGateEnableNets_.size());
   for (odb::dbNet* db_net : clockGateEnableNets_) {
-    nets.push_back(network_->dbToSta(db_net));
+    if (db_net->getSigType() != odb::dbSigType::SIGNAL || db_net->isDoNotTouch()
+        || visitedClockNets_.contains(db_net) || staClockNets_.contains(db_net)
+        || clockRootNets_.contains(db_net)) {
+      continue;
+    }
+    sta::Net* sta_net = network_->dbToSta(db_net);
+    sta::PinSet* drivers = network_->drivers(sta_net);
+    const bool is_sta_clock
+        = drivers != nullptr
+          && std::ranges::any_of(*drivers, [this](const sta::Pin* drvr_pin) {
+               return std::ranges::any_of(
+                   openSta_->modes(), [this, drvr_pin](const sta::Mode* mode) {
+                     return openSta_->isClock(drvr_pin, mode);
+                   });
+             });
+    if (is_sta_clock) {
+      continue;
+    }
+    nets.push_back(sta_net);
+  }
+  if (nets.empty()) {
+    return;
   }
   logger_->info(
       CTS, 234, "Repairing {} clock gate enable net(s).", nets.size());

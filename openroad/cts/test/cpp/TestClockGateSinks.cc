@@ -729,4 +729,93 @@ TEST_F(ClockGateSinkVariantTest, LatencyBalancerCarriesOvershootAcrossSiblings)
   EXPECT_EQ(ffs[0]->findITerm("CK")->getNet(), leaf_net);
 }
 
+// Under -clk_nets without an SDC clock, an internal clock net between two
+// cascaded clock gates starts with dbSigType::SIGNAL. Relocating the second
+// gate must repair its real enable net without buffering the internal clock
+// net as a signal net.
+TEST_F(ClockGateSinkVariantTest,
+       TwoLevelClockGateUnderClkNetsSkipsInternalClockNet)
+{
+  odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
+  block_ = odb::dbBlock::create(chip, "two_level_clk_nets");
+  block_->setDefUnits(2000);
+  block_->setDieArea(odb::Rect(0, 0, um(1400), um(200)));
+  block_->setCoreArea(odb::Rect(um(10), um(10), um(1390), um(190)));
+
+  odb::dbMaster* clkgate = db_->findMaster("CLKGATE_X1");
+  odb::dbMaster* buf = db_->findMaster("BUF_X1");
+  odb::dbMaster* dff = db_->findMaster("DFF_X1");
+  ASSERT_NE(clkgate, nullptr);
+  ASSERT_NE(buf, nullptr);
+  ASSERT_NE(dff, nullptr);
+
+  auto make_input_port = [&](const char* name, odb::dbSigType sig_type) {
+    odb::dbNet* net = odb::dbNet::create(block_, name);
+    net->setSigType(sig_type);
+    odb::dbBTerm* bt = odb::dbBTerm::create(net, name);
+    bt->setSigType(sig_type);
+    bt->setIoType(odb::dbIoType::INPUT);
+    odb::dbBPin* bp = odb::dbBPin::create(bt);
+    bp->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    odb::dbBox::create(
+        bp, db_->getTech()->findLayer("metal5"), 0, 0, 2000, 2000);
+    return net;
+  };
+
+  odb::dbNet* clk = make_input_port("clk", odb::dbSigType::CLOCK);
+  odb::dbNet* en_in = make_input_port("en_in", odb::dbSigType::SIGNAL);
+
+  odb::dbInst* en_drv = odb::dbInst::create(block_, buf, "en_drv");
+  place("en_drv", 20, 100);
+  en_drv->findITerm("A")->connect(en_in);
+  odb::dbNet* en2 = odb::dbNet::create(block_, "en2");
+  en_drv->findITerm("Z")->connect(en2);
+
+  // First-level gate drives internal clock net gck1 (default SIGNAL sigType).
+  odb::dbInst* icg1 = odb::dbInst::create(block_, clkgate, "icg1");
+  place("icg1", 20, 50);
+  icg1->findITerm("CK")->connect(clk);
+  icg1->findITerm("E")->connect(en_in);
+  odb::dbNet* gck1 = odb::dbNet::create(block_, "gck1");
+  icg1->findITerm("GCK")->connect(gck1);
+
+  // Second-level gate starts far from its sinks so cloneClockGaters relocates
+  // it across a >1000 um span, stretching both gck1 and en2.
+  odb::dbInst* icg2 = odb::dbInst::create(block_, clkgate, "icg2");
+  place("icg2", 1000, 50);
+  icg2->findITerm("CK")->connect(gck1);
+  icg2->findITerm("E")->connect(en2);
+  odb::dbNet* gck2 = odb::dbNet::create(block_, "gck2");
+  icg2->findITerm("GCK")->connect(gck2);
+
+  for (int i = 0; i < 4; ++i) {
+    odb::dbInst* ff
+        = odb::dbInst::create(block_, dff, ("ff_" + std::to_string(i)).c_str());
+    place(ff->getName(), 1200 + i * 10, 50);
+    ff->findITerm("CK")->connect(gck2);
+  }
+
+  sta_->postReadDef(block_);
+  // Intentionally no create_clock: CTS is driven solely via -clk_nets.
+  ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 3.574e6, 8.081e-11);
+  ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 3.574e6, 8.081e-11);
+  ep_.setHWireClkRC(nullptr, sta_->cmdScene(), 3.574e6, 8.081e-11);
+  ep_.setVWireClkRC(nullptr, sta_->cmdScene(), 3.574e6, 8.081e-11);
+  sta_->ensureGraph();
+  sta_->ensureLevelized();
+  resizer_.initBlock();
+  ep_.estimateWireParasitics();
+
+  runCts([](TritonCTS& cts) {
+    cts.setClockNets("gck2");
+    cts.getParms()->setSinkClustering(false);
+  });
+
+  // gck1 is an internal clock net and must NOT be buffered by repairNets.
+  EXPECT_EQ(icg2->findITerm("CK")->getNet(), gck1);
+  // en2 is a real enable net stretched by icg2's relocation and MUST be
+  // repaired.
+  EXPECT_NE(icg2->findITerm("E")->getNet(), en2);
+}
+
 }  // namespace cts
