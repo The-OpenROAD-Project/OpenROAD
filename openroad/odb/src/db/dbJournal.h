@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -25,6 +26,7 @@ class dbMaster;
 class dbNet;
 class dbInst;
 class dbITerm;
+class _dbCapNode;
 
 class dbJournal
 {
@@ -45,8 +47,24 @@ class dbJournal
   void clear();
   int size() const { return log_.size(); }
 
+  // An instance's pin access index and the (mpin, access point) ids of each
+  // iterm's preferred access points, by iterm position.
+  struct InstAccessPoints
+  {
+    uint32_t pin_access_idx{0};
+    std::vector<std::vector<std::pair<uint32_t, uint32_t>>> iterm_aps;
+  };
+  static InstAccessPoints getAccessPoints(dbInst* inst);
+
+  // One value per parasitic corner, recorded after their count.
+  struct CornerValues
+  {
+    std::span<const double> values;
+  };
+
   //
-  // Methods to push entries into the transaction log.
+  // Records one entry in the transaction log: the action, then each param in
+  // order through the matching pushParam overload.
   //
   // The entries in the log take the form:
   //
@@ -56,28 +74,8 @@ class dbJournal
   //    <PARAM-N>
   //    <ACTION-OFFSET>
   //
-  void beginAction(Action type);
-  void pushParam(bool value);
-  void pushParam(char value);
-  void pushParam(unsigned char value);
-  void pushParam(int value);
-  void pushParam(unsigned int value);
-  void pushParam(float value);
-  void pushParam(double value);
-  void pushParam(const char* value);
-  void pushParam(const std::string& value);
-  // An instance's pin access index and the (mpin, access point) ids of each
-  // iterm's preferred access points, by iterm position.
-  struct InstAccessPoints
-  {
-    uint32_t pin_access_idx{0};
-    std::vector<std::vector<std::pair<uint32_t, uint32_t>>> iterm_aps;
-  };
-  static InstAccessPoints getAccessPoints(dbInst* inst);
-  // Records access points that swapMaster or destroy clears, so undo can
-  // restore them.
-  void pushAccessPoints(const InstAccessPoints& aps);
-  void endAction();
+  template <typename... Params>
+  void record(Action type, const Params&... params);
 
   //
   // updateField : helper methods to update fields in objects.
@@ -135,6 +133,29 @@ class dbJournal
  private:
   friend class dbDatabase;
 
+  void beginAction(Action action);
+  void pushParam(bool value);
+  void pushParam(char value);
+  void pushParam(unsigned char value);
+  void pushParam(int value);
+  void pushParam(unsigned int value);
+  void pushParam(float value);
+  void pushParam(double value);
+  void pushParam(const char* value);
+  void pushParam(const std::string& value);
+  void pushParam(CornerValues values);
+  // Records access points that swapMaster or destroy clears, so undo can
+  // restore them.
+  void pushParam(const InstAccessPoints& aps);
+  void endAction();
+
+  // Pops values written as CornerValues; their count must be count.
+  std::vector<double> popDoubles(uint32_t count);
+  // The number of values stored per parasitic object.
+  uint32_t parasiticCornerCount() const;
+  // Undo of a cc seg link or swap needs the seg first in node's list.
+  void checkCcSegFirst(const _dbCapNode* node, uint32_t seg_id) const;
+
   void redo_createObject();
   void redo_deleteObject();
   void redo_connectObject();
@@ -156,10 +177,11 @@ class dbJournal
   void undo_connectObject();
   void undo_disconnectObject();
   void undo_swapObject();
-  // Pops the access points recorded by pushAccessPoints.  When restore is
-  // true they are put back on inst's iterms.
+  // Pops the access points recorded by pushParam(InstAccessPoints).  When
+  // restore is true they are put back on inst's iterms.
   void popAccessPoints(dbInst* inst, bool restore);
   void undo_updateField();
+  void undo_updateBlockField();
   void undo_updateNetField();
   void undo_updateModNetField();
   void undo_updateInstField();
@@ -170,8 +192,8 @@ class dbJournal
 
   dbObjectType popObjectType();
 
-  friend dbIStream& operator>>(dbIStream& stream, dbJournal& jrnl);
-  friend dbOStream& operator<<(dbOStream& stream, const dbJournal& jrnl);
+  friend dbIStream& operator>>(dbIStream& stream, dbJournal& journal);
+  friend dbOStream& operator<<(dbOStream& stream, const dbJournal& journal);
 
   dbBlock* block_;
   utl::Logger* logger_;
@@ -181,7 +203,15 @@ class dbJournal
   Action cur_action_{kCreateObject};
 };
 
-dbIStream& operator>>(dbIStream& stream, dbJournal& jrnl);
-dbOStream& operator<<(dbOStream& stream, const dbJournal& jrnl);
+dbIStream& operator>>(dbIStream& stream, dbJournal& journal);
+dbOStream& operator<<(dbOStream& stream, const dbJournal& journal);
+
+template <typename... Params>
+void dbJournal::record(const Action type, const Params&... params)
+{
+  beginAction(type);
+  (pushParam(params), ...);
+  endAction();
+}
 
 }  // namespace odb

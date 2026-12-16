@@ -24,22 +24,22 @@ class dbOStream;
 class _dbHier : public _dbObject
 {
  public:
-  _dbHier(_dbDatabase* db);
-  _dbHier(_dbDatabase* db, const _dbHier& h);
+  _dbHier(_dbDatabase*);
+  _dbHier(_dbDatabase*, const _dbHier& hier);
 
   bool operator==(const _dbHier& rhs) const;
   bool operator!=(const _dbHier& rhs) const { return !operator==(rhs); }
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   static _dbHier* create(dbInst* inst, dbBlock* child);
-  static void destroy(_dbHier* hdr);
+  static void destroy(_dbHier* hier);
 
   dbId<_dbInst> inst_;
   dbId<_dbBlock> child_block_;
   dbVector<dbId<_dbBTerm>> child_bterms_;
 };
 
-dbOStream& operator<<(dbOStream& stream, const _dbHier& inst_hdr);
-dbIStream& operator>>(dbIStream& stream, _dbHier& inst_hdr);
+dbOStream& operator<<(dbOStream& stream, const _dbHier& hier);
+dbIStream& operator>>(dbIStream& stream, _dbHier& hier);
 
 }  // namespace odb

@@ -1,12 +1,13 @@
-load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("@npm//:defs.bzl", "npm_link_all_packages")
-load("@openroad-pip//:requirements.bzl", "requirement")
+load("@npm_web//openroad/web:eslint/package_json.bzl", eslint_bin = "bin")
 
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2022-2026, The OpenROAD Authors
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_python//python:defs.bzl", "py_test")
 load("//test:regression.bzl", "regression_test")
+load("//tools/lint:linters.bzl", "eslint_test")
 
 package(features = ["layering_check"])
 
@@ -15,6 +16,7 @@ npm_link_all_packages(name = "node_modules")
 TESTS = [
     "display_option_keys",
     "save_image_cluster_view",
+    "save_images_web",
 ]
 
 filegroup(
@@ -59,7 +61,7 @@ py_test(
         "//openroad/web:package.json",
         "//openroad/web:pnpm-lock.yaml",
     ],
-    deps = [requirement("pyyaml")],
+    deps = ["@openroad-pip//pyyaml"],
 )
 
 py_test(
@@ -73,14 +75,40 @@ py_test(
     ],
 )
 
+# The ESLint run by //tools/lint:linters.bzl%eslint.  Declared here, not in
+# //openroad/web, so the dev-only lint repos stay out of //:openroad's packages.
+eslint_bin.eslint_binary(
+    name = "eslint",
+    # The aspect runs eslint from the bin root; find each file's config from
+    # the file instead, as ESLint 10 does.
+    env = {"ESLINT_FLAGS": "v10_config_lookup_from_file"},
+    visibility = ["//visibility:public"],
+)
+
+js_library(
+    name = "js_tests",
+    srcs = glob(["js/*.js"]),
+)
+
+eslint_test(
+    name = "eslint_test",
+    srcs = [
+        ":js_tests",
+        "//openroad/web:app_js",
+    ],
+)
+
 test_suite(
     name = "cpp_tests",
     tests = [
+        ":browser_launcher_test",
+        ":field_solver_handler_test",
         ":gif_test",
         ":heat_map_test",
         ":interconnect3d_test",
         ":request_handler_test",
         ":save_display_controls_test",
+        ":script_view_test",
         ":session_lifetime_test",
         ":tile_generator_test",
         ":web_assets_test",
@@ -113,6 +141,16 @@ js_test(
     data = DOM_TEST_DATA,
     entry_point = "js/test-schematic-widget.js",
     no_copy_to_bin = JS_FILES,
+)
+
+js_test(
+    name = "schematic_names_test",
+    data = DOM_TEST_DATA + [
+        "//openroad/web:node_modules/netlistsvg",
+        "//openroad/web:src/openroad_skin.svg",
+    ],
+    entry_point = "js/test-schematic-names.js",
+    no_copy_to_bin = JS_FILES + ["//openroad/web:src/openroad_skin.svg"],
 )
 
 js_test(
@@ -395,6 +433,13 @@ js_test(
     no_copy_to_bin = JS_FILES,
 )
 
+js_test(
+    name = "field_solver_widget_test",
+    data = DOM_TEST_DATA,
+    entry_point = "js/test-field-solver-widget.js",
+    no_copy_to_bin = JS_FILES,
+)
+
 cc_test(
     name = "clock_tree_report_test",
     srcs = ["cpp/TestClockTreeReport.cpp"],
@@ -489,6 +534,24 @@ cc_test(
 )
 
 cc_test(
+    name = "field_solver_handler_test",
+    srcs = ["cpp/TestFieldSolverHandler.cpp"],
+    data = [
+        "//openroad/fsv/test:GT2.itf",
+        "//openroad/fsv/test:sky130.itf",
+    ],
+    deps = [
+        "//openroad/fsv:field_solver",
+        "//openroad/odb/src/db",
+        "//openroad/utl",
+        "//openroad/web",
+        "@boost.json",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "web_assets_test",
     srcs = ["cpp/TestWebAssets.cpp"],
     deps = [
@@ -509,9 +572,11 @@ cc_test(
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
         "//openroad/sta:opensta_lib",
+        "//openroad/tst:db_fixture",
         "//openroad/tst:nangate45_fixture",
         "//openroad/utl",
         "//openroad/web",
+        "//openroad/web:color",
         "//openroad/web:core",
         "@boost.asio",
         "@boost.beast",
@@ -574,6 +639,22 @@ cc_test(
 )
 
 cc_test(
+    name = "script_view_test",
+    srcs = ["cpp/TestScriptView.cpp"],
+    data = [
+        "//test:nangate45_data",
+    ],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/tst:nangate45_fixture",
+        "//openroad/web",
+        "//openroad/web:core",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "snap_test",
     srcs = ["cpp/TestSnap.cpp"],
     data = [
@@ -601,11 +682,32 @@ cc_test(
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
         "//openroad/sta:opensta_lib",
+        "//openroad/tst:db_fixture",
         "//openroad/tst:nangate45_fixture",
         "//openroad/web",
         "//openroad/web:color",
         "//openroad/web:core",
         "@boost.json",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "timing_report_test",
+    srcs = ["cpp/TestTimingReport.cpp"],
+    data = [
+        "//test:nangate45_data",
+    ],
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:db_fixture",
+        "//openroad/tst:nangate45_fixture",
+        "//openroad/web",
+        "//openroad/web:core",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -618,7 +720,11 @@ cc_test(
         "//test:nangate45_data",
     ],
     deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:db_fixture",
         "//openroad/tst:nangate45_fixture",
         "//openroad/web",
         "//openroad/web:core",
@@ -640,6 +746,16 @@ cc_test(
         "//openroad/web:color",
         "//openroad/web:core",
         "@boost.json",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "browser_launcher_test",
+    srcs = ["cpp/TestBrowserLauncher.cpp"],
+    deps = [
+        "//openroad/web:browser_launcher",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

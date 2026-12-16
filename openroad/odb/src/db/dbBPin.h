@@ -35,7 +35,7 @@ class _dbBPin : public _dbObject
 
   bool operator==(const _dbBPin& rhs) const;
   bool operator!=(const _dbBPin& rhs) const { return !operator==(rhs); }
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
   void removeBox(_dbBox* box);
 
   // PERSISTANT-MEMBERS
@@ -50,5 +50,19 @@ class _dbBPin : public _dbObject
 
 dbIStream& operator>>(dbIStream& stream, _dbBPin& bpin);
 dbOStream& operator<<(dbOStream& stream, const _dbBPin& bpin);
+
+class dbBPin;
+
+template <>
+struct dbImplType<dbBPin>
+{
+  using type = _dbBPin;
+};
+
+template <>
+struct dbPublicType<_dbBPin>
+{
+  using type = dbBPin;
+};
 
 }  // namespace odb

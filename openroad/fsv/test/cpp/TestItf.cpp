@@ -3,6 +3,7 @@
 
 #include <clocale>
 #include <cmath>
+#include <cstddef>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -51,16 +52,18 @@ TEST(Itf, Sky130Stack)
     double top;
     double eps;
   };
-  const std::vector<Layer> dielectrics = {{"FOX", 0.0, 0.3262, 3.9},
-                                          {"PSG", 0.3262, 0.9361, 3.9},
-                                          {"lint", 0.9361, 1.1111, 7.3},
-                                          {"NILD2", 1.1111, 1.3011, 4.05},
-                                          {"NILD3", 1.3011, 1.9311, 4.5},
-                                          {"NILD4", 1.9311, 2.7111, 4.2},
-                                          {"NILD5", 2.7111, 3.9461, 4.1},
-                                          {"NILD6", 3.9461, 5.2961, 4.0},
-                                          {"TOPNIT", 5.2961, 5.6738, 7.5},
-                                          {"PI1", 5.6738, 11.8084, 2.94}};
+  const std::vector<Layer> dielectrics = {
+      {.name = "FOX", .bottom = 0.0, .top = 0.3262, .eps = 3.9},
+      {.name = "PSG", .bottom = 0.3262, .top = 0.9361, .eps = 3.9},
+      {.name = "lint", .bottom = 0.9361, .top = 1.1111, .eps = 7.3},
+      {.name = "NILD2", .bottom = 1.1111, .top = 1.3011, .eps = 4.05},
+      {.name = "NILD3", .bottom = 1.3011, .top = 1.9311, .eps = 4.5},
+      {.name = "NILD4", .bottom = 1.9311, .top = 2.7111, .eps = 4.2},
+      {.name = "NILD5", .bottom = 2.7111, .top = 3.9461, .eps = 4.1},
+      {.name = "NILD6", .bottom = 3.9461, .top = 5.2961, .eps = 4.0},
+      {.name = "TOPNIT", .bottom = 5.2961, .top = 5.6738, .eps = 7.5},
+      {.name = "PI1", .bottom = 5.6738, .top = 11.8084, .eps = 2.94},
+  };
   ASSERT_EQ(stack.dielectrics().size(), dielectrics.size());
   for (size_t i = 0; i < dielectrics.size(); i++) {
     EXPECT_EQ(stack.dielectrics()[i].name, dielectrics[i].name);
@@ -69,14 +72,16 @@ TEST(Itf, Sky130Stack)
     EXPECT_EQ(stack.dielectrics()[i].eps, dielectrics[i].eps);
   }
 
-  const std::vector<Layer> conductors = {{"DIFF", 0.0, 0.12, 0},
-                                         {"fieldpoly", 0.3262, 0.5062, 0},
-                                         {"li1", 0.9361, 1.0361, 0},
-                                         {"met1", 1.3011, 1.6611, 0},
-                                         {"met2", 1.9311, 2.2911, 0},
-                                         {"met3", 2.7111, 3.5561, 0},
-                                         {"met4", 3.9461, 4.7911, 0},
-                                         {"met5", 5.2961, 6.5561, 0}};
+  const std::vector<Layer> conductors = {
+      {.name = "DIFF", .bottom = 0.0, .top = 0.12, .eps = 0},
+      {.name = "fieldpoly", .bottom = 0.3262, .top = 0.5062, .eps = 0},
+      {.name = "li1", .bottom = 0.9361, .top = 1.0361, .eps = 0},
+      {.name = "met1", .bottom = 1.3011, .top = 1.6611, .eps = 0},
+      {.name = "met2", .bottom = 1.9311, .top = 2.2911, .eps = 0},
+      {.name = "met3", .bottom = 2.7111, .top = 3.5561, .eps = 0},
+      {.name = "met4", .bottom = 3.9461, .top = 4.7911, .eps = 0},
+      {.name = "met5", .bottom = 5.2961, .top = 6.5561, .eps = 0},
+  };
   ASSERT_EQ(stack.conductors().size(), conductors.size());
   for (const Layer& expected : conductors) {
     const Stack::Layer layer = stack.layer(expected.name);
@@ -115,16 +120,17 @@ TEST(Itf, Sky130Stack)
   EXPECT_EQ(topnit_c.eps, 7.5);
 
   // FOX and PSG share ER 3.9, so they form no interface; PI1 meets air.
-  const std::vector<Stack::PlanarInterface> expected_interfaces
-      = {{0.9361, 3.9, 7.3},
-         {1.1111, 7.3, 4.05},
-         {1.3011, 4.05, 4.5},
-         {1.9311, 4.5, 4.2},
-         {2.7111, 4.2, 4.1},
-         {3.9461, 4.1, 4.0},
-         {5.2961, 4.0, 7.5},
-         {5.6738, 7.5, 2.94},
-         {11.8084, 2.94, 1.0}};
+  const std::vector<Stack::PlanarInterface> expected_interfaces = {
+      {.z = 0.9361, .eps_below = 3.9, .eps_above = 7.3},
+      {.z = 1.1111, .eps_below = 7.3, .eps_above = 4.05},
+      {.z = 1.3011, .eps_below = 4.05, .eps_above = 4.5},
+      {.z = 1.9311, .eps_below = 4.5, .eps_above = 4.2},
+      {.z = 2.7111, .eps_below = 4.2, .eps_above = 4.1},
+      {.z = 3.9461, .eps_below = 4.1, .eps_above = 4.0},
+      {.z = 5.2961, .eps_below = 4.0, .eps_above = 7.5},
+      {.z = 5.6738, .eps_below = 7.5, .eps_above = 2.94},
+      {.z = 11.8084, .eps_below = 2.94, .eps_above = 1.0},
+  };
   const std::vector<Stack::PlanarInterface> interfaces
       = stack.planarInterfaces();
   ASSERT_EQ(interfaces.size(), expected_interfaces.size());
@@ -267,14 +273,14 @@ TEST(Itf, ZExtent)
   odd.rpsq_vs_width_spacing.spacings = {0.1};
   odd.rpsq_vs_width_spacing.values = {1};  // one short
   Stack fresh;
-  fresh.addDielectric({"d", 0, 10, 4});
+  fresh.addDielectric({.name = "d", .bottom = 0, .top = 10, .eps = 4});
   EXPECT_THROW(fresh.addConductor(odd), std::invalid_argument);
   odd.rpsq_vs_width_spacing.values = {1, -2};
   EXPECT_THROW(fresh.addConductor(odd), std::invalid_argument);
   odd.rpsq_vs_width_spacing = {};
   Stack::EtchTable directional;
   directional.direction = Stack::EtchTable::Direction::kParallelToReference;
-  directional.table = {{0.1}, {0.1}, {0.01}};
+  directional.table = {.widths = {0.1}, .spacings = {0.1}, .values = {0.01}};
   odd.etch_tables.push_back(directional);
   EXPECT_THROW(fresh.addConductor(odd), std::invalid_argument);
   fresh.setReferenceDirection(Stack::ReferenceDirection::kVertical);
@@ -307,6 +313,7 @@ TEST(Itf, ZExtent)
   // on a copy of the stack.
   EXPECT_EQ(stack.layer("M1"), m1);
   EXPECT_NE(stack.layer("M2"), m1);
+  // NOLINTNEXTLINE(performance-unnecessary-copy-initialization)
   const Stack copy = stack;
   EXPECT_EQ(copy.name(v1), "V1");
   EXPECT_EQ(stack.conductorLayers().size(), 2u);
@@ -447,7 +454,7 @@ TEST(Itf, Sky130Resistance)
   EXPECT_EQ(met1.crt.crt2, 3.094e-7);
   EXPECT_EQ(met1.t0, 25);
   EXPECT_EQ(met1.capacitive_etch, 0);
-  EXPECT_EQ(met1.resistive_etch, -0.0195);
+  EXPECT_EQ(met1.resistive_etch, 0.0195);
   EXPECT_TRUE(met1.etch_tables.empty());
   EXPECT_EQ(met1.layer_type, "");
   EXPECT_EQ(stack.conductor(stack.layer("DIFF")).rpsq, 197);

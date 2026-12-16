@@ -1,6 +1,7 @@
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
-load("@rules_python//python:defs.bzl", "py_test")
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -104,6 +105,8 @@ COMPULSORY_TESTS = [
     "macro_edge_connect_no_via",
     "macros",
     "macros_add_twice",
+    "macros_backside_pin_blocked",
+    "macros_backside_pin_front_obs",
     "macro_channel_with_secondary_repair",
     "macros_channel_recursive_repair",
     "macros_cells",
@@ -397,6 +400,14 @@ filegroup(
                 "generated_via_enclosure/edge_macro.lef",
                 "generated_via_enclosure/floorplan.def",
             ],
+            "macros_backside_pin_blocked": [
+                "backside_data/backside_macro.def",
+                "backside_data/backside_macro.lef",
+            ],
+            "macros_backside_pin_front_obs": [
+                "backside_data/backside_macro.def",
+                "backside_data/backside_macro.lef",
+            ],
             "macros_channel_recursive_repair": [
                 "ihp_ethmac/tech.lef",
                 "ihp_ethmac/sg13g2.lef",
@@ -445,18 +456,12 @@ filegroup(
     for test_name in ALL_TESTS
 ]
 
-py_test(
+man_tcl_check_test(
     name = "pdn_man_tcl_check",
-    srcs = ["pdn_man_tcl_check.py"],
-    data = ["//openroad/pdn:doc_files"],
-    tags = [
-        "doc_check",
-        "py",
-    ],
-    deps = ["//docs/src/scripts:extract_utils"],
+    module = "pdn",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "pdn_readme_msgs_check",
     data = [
         "//openroad/pdn:doc_files",

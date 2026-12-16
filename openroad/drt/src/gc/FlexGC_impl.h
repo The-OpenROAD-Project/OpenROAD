@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <unordered_set>
@@ -114,6 +115,13 @@ class FlexGCWorker::Impl
   frTechObject* getTech() const { return tech_; }
   FlexDRWorker* getDRWorker() const { return drWorker_; }
   const odb::Rect& getExtBox() const { return extBox_; }
+  // The ext box and the DRC box of one layer. A worker that was given a route
+  // box sizes them by the layer's margins; otherwise they are the boxes that
+  // were set.
+  odb::Rect getExtBox(frLayerNum layer_num) const;
+  odb::Rect getDrcBox(frLayerNum layer_num) const;
+  // The ext box for a via, which is context for all three of its layers.
+  odb::Rect getExtBox(const frViaDef* via_def) const;
   std::vector<std::unique_ptr<gcNet>>& getNets() { return nets_; }
   // others
   void init(const frDesign* design);
@@ -134,6 +142,7 @@ class FlexGCWorker::Impl
 
   odb::Rect extBox_;
   odb::Rect drcBox_;
+  std::optional<odb::Rect> route_box_;
 
   std::map<frBlockObject*, gcNet*> owner2nets_;  // no order is assumed
   std::vector<std::unique_ptr<gcNet>> nets_;
@@ -561,6 +570,20 @@ class FlexGCWorker::Impl
   bool checkMetalShape_lef58Area_rectWidth(gcPolygon* poly,
                                            odb::dbTechLayerAreaRule* db_rule);
   void checkMetalShape_addPatch(gcPin* pin, int min_area);
+  // Edge of pin to extend by a patch adding gap_area: convex first, then one
+  // whose patch the route box keeps, then one whose patch stays clear of other
+  // shapes, then the longest.
+  gcSegment* checkMetalShape_addPatch_chooseEdge(gcPin* pin, frCoord gap_area);
+  // Whether a patch of length beyond edge comes within spacing of a shape
+  // outside pin.
+  bool checkMetalShape_addPatch_isBlocked(gcPin* pin,
+                                          gcSegment* edge,
+                                          frCoord length);
+  // Origin (the middle of edge) and offset box of a patch of length beyond
+  // edge.
+  std::pair<odb::Point, odb::Rect> checkMetalShape_addPatch_getBox(
+      gcSegment* edge,
+      frCoord length);
   void checkMetalShape_addMarker(gcPin* pin,
                                  frConstraint* con,
                                  const odb::Rect& bbox);

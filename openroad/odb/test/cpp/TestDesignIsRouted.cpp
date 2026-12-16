@@ -9,6 +9,7 @@
 #include "tst/fixture.h"
 
 namespace odb {
+namespace {
 
 // Unit tests for dbBlock::designIsRouted(): a design is "routed" when every
 // signal (non-special) net with more than one pin either has routing
@@ -143,4 +144,5 @@ TEST_F(TestDesignIsRouted, VerboseWarnsForEachUnroutedNet)
   EXPECT_EQ(logger_.getWarningCount(), warnings_before + 2);
 }
 
+}  // namespace
 }  // namespace odb

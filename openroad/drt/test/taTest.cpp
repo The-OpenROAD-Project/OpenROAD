@@ -28,6 +28,7 @@ using odb::dbTechLayerDir;
 using odb::dbTechLayerType;
 
 namespace drt {
+namespace {
 
 // Fixture for FlexTAWorker tests. Adds TA-specific scaffolding (die area,
 // gcell patterns, track patterns, guides) on top of the shared Fixture.
@@ -51,15 +52,16 @@ struct TAFixture : public Fixture
     if (die.dy() % gcell_height != 0) {
       logger->error(DRT, 188, "die height is not divisible by gcell height");
     }
-    design->getTopBlock()->setGCellPatterns(
-        {frGCellPattern(/*horizontal=*/true,
-                        die.xMin(),
-                        gcell_width,
-                        die.dx() / gcell_width),
-         frGCellPattern(/*horizontal=*/false,
-                        die.yMin(),
-                        gcell_height,
-                        die.dy() / gcell_height)});
+    design->getTopBlock()->setGCellPatterns({
+        frGCellPattern(/*horizontal=*/true,
+                       die.xMin(),
+                       gcell_width,
+                       die.dx() / gcell_width),
+        frGCellPattern(/*horizontal=*/false,
+                       die.yMin(),
+                       gcell_height,
+                       die.dy() / gcell_height),
+    });
   }
   // is_horizontal_pattern follows the frTrackPattern convention: a pattern
   // marked horizontal=true generates vertical tracks (varying x) and
@@ -350,4 +352,5 @@ TEST_F(TAFixture, pa_pattern_errors_when_conflicting_vias_have_no_planar_access)
   EXPECT_THROW(pa.main(), std::runtime_error);
 }
 
+}  // namespace
 }  // namespace drt

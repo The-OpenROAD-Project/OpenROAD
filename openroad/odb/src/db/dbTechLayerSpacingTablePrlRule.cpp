@@ -18,7 +18,6 @@
 #include <algorithm>
 #include <iterator>
 #include <map>
-#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -30,7 +29,6 @@ template class dbTable<_dbTechLayerSpacingTablePrlRule>;
 bool _dbTechLayerSpacingTablePrlRule::operator==(
     const _dbTechLayerSpacingTablePrlRule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.wrong_direction != rhs.flags_.wrong_direction) {
     return false;
   }
@@ -45,7 +43,6 @@ bool _dbTechLayerSpacingTablePrlRule::operator==(
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbTechLayerSpacingTablePrlRule::operator<(
@@ -96,7 +93,7 @@ dbOStream& operator<<(dbOStream& stream,
   return stream;
 }
 
-void _dbTechLayerSpacingTablePrlRule::collectMemInfo(MemInfo& info)
+void _dbTechLayerSpacingTablePrlRule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -123,30 +120,30 @@ void _dbTechLayerSpacingTablePrlRule::collectMemInfo(MemInfo& info)
 void dbTechLayerSpacingTablePrlRule::setEolWidth(int eol_width)
 {
   _dbTechLayerSpacingTablePrlRule* obj
-      = (_dbTechLayerSpacingTablePrlRule*) this;
+      = reinterpret_cast<_dbTechLayerSpacingTablePrlRule*>(this);
 
   obj->eol_width_ = eol_width;
 }
 
 int dbTechLayerSpacingTablePrlRule::getEolWidth() const
 {
-  _dbTechLayerSpacingTablePrlRule* obj
-      = (_dbTechLayerSpacingTablePrlRule*) this;
+  const _dbTechLayerSpacingTablePrlRule* obj
+      = reinterpret_cast<const _dbTechLayerSpacingTablePrlRule*>(this);
   return obj->eol_width_;
 }
 
 void dbTechLayerSpacingTablePrlRule::setWrongDirection(bool wrong_direction)
 {
   _dbTechLayerSpacingTablePrlRule* obj
-      = (_dbTechLayerSpacingTablePrlRule*) this;
+      = reinterpret_cast<_dbTechLayerSpacingTablePrlRule*>(this);
 
   obj->flags_.wrong_direction = wrong_direction;
 }
 
 bool dbTechLayerSpacingTablePrlRule::isWrongDirection() const
 {
-  _dbTechLayerSpacingTablePrlRule* obj
-      = (_dbTechLayerSpacingTablePrlRule*) this;
+  const _dbTechLayerSpacingTablePrlRule* obj
+      = reinterpret_cast<const _dbTechLayerSpacingTablePrlRule*>(this);
 
   return obj->flags_.wrong_direction;
 }
@@ -154,15 +151,15 @@ bool dbTechLayerSpacingTablePrlRule::isWrongDirection() const
 void dbTechLayerSpacingTablePrlRule::setSameMask(bool same_mask)
 {
   _dbTechLayerSpacingTablePrlRule* obj
-      = (_dbTechLayerSpacingTablePrlRule*) this;
+      = reinterpret_cast<_dbTechLayerSpacingTablePrlRule*>(this);
 
   obj->flags_.same_mask = same_mask;
 }
 
 bool dbTechLayerSpacingTablePrlRule::isSameMask() const
 {
-  _dbTechLayerSpacingTablePrlRule* obj
-      = (_dbTechLayerSpacingTablePrlRule*) this;
+  const _dbTechLayerSpacingTablePrlRule* obj
+      = reinterpret_cast<const _dbTechLayerSpacingTablePrlRule*>(this);
 
   return obj->flags_.same_mask;
 }
@@ -170,15 +167,15 @@ bool dbTechLayerSpacingTablePrlRule::isSameMask() const
 void dbTechLayerSpacingTablePrlRule::setExceeptEol(bool exceept_eol)
 {
   _dbTechLayerSpacingTablePrlRule* obj
-      = (_dbTechLayerSpacingTablePrlRule*) this;
+      = reinterpret_cast<_dbTechLayerSpacingTablePrlRule*>(this);
 
   obj->flags_.exceept_eol = exceept_eol;
 }
 
 bool dbTechLayerSpacingTablePrlRule::isExceeptEol() const
 {
-  _dbTechLayerSpacingTablePrlRule* obj
-      = (_dbTechLayerSpacingTablePrlRule*) this;
+  const _dbTechLayerSpacingTablePrlRule* obj
+      = reinterpret_cast<const _dbTechLayerSpacingTablePrlRule*>(this);
 
   return obj->flags_.exceept_eol;
 }
@@ -186,17 +183,18 @@ bool dbTechLayerSpacingTablePrlRule::isExceeptEol() const
 dbTechLayerSpacingTablePrlRule* dbTechLayerSpacingTablePrlRule::create(
     dbTechLayer* parent)
 {
-  _dbTechLayer* _parent = (_dbTechLayer*) parent;
-  return (dbTechLayerSpacingTablePrlRule*)
-      _parent->spacing_table_prl_rules_tbl_->create();
+  _dbTechLayer* _parent = reinterpret_cast<_dbTechLayer*>(parent);
+  return reinterpret_cast<dbTechLayerSpacingTablePrlRule*>(
+      _parent->spacing_table_prl_rules_tbl_->create());
 }
 void dbTechLayerSpacingTablePrlRule::destroy(
     dbTechLayerSpacingTablePrlRule* obj)
 {
-  _dbTechLayer* _parent = (_dbTechLayer*) obj->getImpl()->getOwner();
+  _dbTechLayer* _parent
+      = static_cast<_dbTechLayer*>(obj->getImpl()->getOwner());
   dbProperty::destroyProperties(obj);
   _parent->spacing_table_prl_rules_tbl_->destroy(
-      (_dbTechLayerSpacingTablePrlRule*) obj);
+      reinterpret_cast<_dbTechLayerSpacingTablePrlRule*>(obj));
 }
 // User Code Begin dbTechLayerSpacingTablePrlRulePublicMethods
 
@@ -224,8 +222,7 @@ void dbTechLayerSpacingTablePrlRule::setTable(
     const std::vector<std::vector<int>>& spacing_tbl,
     const std::map<uint32_t, std::pair<int, int>>& excluded_map)
 {
-  _dbTechLayerSpacingTablePrlRule* obj
-      = (_dbTechLayerSpacingTablePrlRule*) this;
+  _dbTechLayerSpacingTablePrlRule* obj = impl(this);
   obj->width_tbl_ = width_tbl;
   obj->length_tbl_ = length_tbl;
   for (const auto& spacing : spacing_tbl) {
@@ -240,10 +237,9 @@ void dbTechLayerSpacingTablePrlRule::getTable(
     std::vector<int>& width_tbl,
     std::vector<int>& length_tbl,
     std::vector<std::vector<int>>& spacing_tbl,
-    std::map<uint32_t, std::pair<int, int>>& excluded_map)
+    std::map<uint32_t, std::pair<int, int>>& excluded_map) const
 {
-  _dbTechLayerSpacingTablePrlRule* obj
-      = (_dbTechLayerSpacingTablePrlRule*) this;
+  const _dbTechLayerSpacingTablePrlRule* obj = impl(this);
   width_tbl = obj->width_tbl_;
   length_tbl = obj->length_tbl_;
   excluded_map = obj->_within_tbl_;
@@ -255,8 +251,7 @@ void dbTechLayerSpacingTablePrlRule::getTable(
 void dbTechLayerSpacingTablePrlRule::setSpacingTableInfluence(
     const std::vector<std::tuple<int, int, int>>& influence_tbl)
 {
-  _dbTechLayerSpacingTablePrlRule* obj
-      = (_dbTechLayerSpacingTablePrlRule*) this;
+  _dbTechLayerSpacingTablePrlRule* obj = impl(this);
   obj->influence_tbl_ = influence_tbl;
 }
 dbTechLayerSpacingTablePrlRule*
@@ -264,15 +259,13 @@ dbTechLayerSpacingTablePrlRule::getTechLayerSpacingTablePrlRule(
     dbTechLayer* inly,
     uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return (dbTechLayerSpacingTablePrlRule*)
-      layer->spacing_table_prl_rules_tbl_->getPtr(dbid);
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->spacing_table_prl_rules_tbl_->getPtr(dbid));
 }
 int dbTechLayerSpacingTablePrlRule::getSpacing(const int width,
                                                const int length) const
 {
-  _dbTechLayerSpacingTablePrlRule* obj
-      = (_dbTechLayerSpacingTablePrlRule*) this;
+  const _dbTechLayerSpacingTablePrlRule* obj = impl(this);
   uint32_t rowIdx = obj->getWidthIdx(width);
   uint32_t colIdx = obj->getLengthIdx(length);
   return obj->spacing_tbl_[rowIdx][colIdx];
@@ -280,17 +273,15 @@ int dbTechLayerSpacingTablePrlRule::getSpacing(const int width,
 
 bool dbTechLayerSpacingTablePrlRule::hasExceptWithin(int width) const
 {
-  _dbTechLayerSpacingTablePrlRule* obj
-      = (_dbTechLayerSpacingTablePrlRule*) this;
+  const _dbTechLayerSpacingTablePrlRule* obj = impl(this);
   uint32_t rowIdx = obj->getWidthIdx(width);
-  return (obj->_within_tbl_.find(rowIdx) != obj->_within_tbl_.end());
+  return obj->_within_tbl_.contains(rowIdx);
 }
 
 std::pair<int, int> dbTechLayerSpacingTablePrlRule::getExceptWithin(
     int width) const
 {
-  _dbTechLayerSpacingTablePrlRule* obj
-      = (_dbTechLayerSpacingTablePrlRule*) this;
+  const _dbTechLayerSpacingTablePrlRule* obj = impl(this);
   uint32_t rowIdx = obj->getWidthIdx(width);
   return obj->_within_tbl_.at(rowIdx);
 }

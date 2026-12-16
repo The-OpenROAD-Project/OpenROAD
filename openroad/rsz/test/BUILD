@@ -1,6 +1,9 @@
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_python//python:defs.bzl", "py_library", "py_test")
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//bazel/gpu:defs.bzl", "GPU_ENV_OFF", "GPU_ONLY")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -24,6 +27,8 @@ TESTS = [
     "buffer_ports8",
     "buffer_ports9",
     "buffer_varying_lengths",
+    "buffer_varying_lengths_asap7",
+    "buffer_varying_lengths_asap7_size_driver",
     "buffer_varying_lengths_size_driver",
     "clone_flat",
     "clone_hier",
@@ -39,18 +44,37 @@ TESTS = [
     "gain_buffering3",
     "gcd_resize",
     "insert_buffer",
+    "insert_buffer_grt",
     "insert_buffer_hier",
     "liberty_dont_use",
     "pinswap_flat",
     "pinswap_hier",
     "remove_buffers_duplicate",
+    "repair_timing_deprecated_libraries",
     "swap_pins_constant_output",
     "swap_pins_dont_touch",
     "pin_swap1",
     "rebuffer1",
     "rebuffer1_hier",
     "rebuffer_size_driver",
+    "rebuffer_size_driver_cap_guard_downsize",
+    "rebuffer_size_driver_cap_guard_multidriver",
+    "rebuffer_size_driver_cap_guard_scope",
+    "rebuffer_size_driver_cap_guard_setup",
+    "rebuffer_size_driver_cap_guard_wire",
+    "rebuffer_size_driver_fanout_limit",
+    "rebuffer_size_driver_flat_guard",
+    "rebuffer_size_driver_flat_guard_logic",
     "rebuffer_size_driver_guards",
+    "rebuffer_size_driver_hurdle_critical",
+    "rebuffer_size_driver_mcmm_max_cap",
+    "rebuffer_size_driver_passing_leakage",
+    "rebuffer_size_driver_plan_max_cap",
+    "rebuffer_size_driver_plan_side_load",
+    "rebuffer_size_driver_same_level",
+    "rebuffer_size_driver_scene_max_cap",
+    "rebuffer_size_driver_shared_input",
+    "rebuffer_size_driver_side_load_retime",
     "recover_power_verbose",
     "remove_buffers_hier1",
     "remove_buffers1",
@@ -58,6 +82,7 @@ TESTS = [
     "remove_buffers3",
     "remove_buffers_dont_touch_rejected",
     "remove_buffers_disconnected_input_rejected",
+    "remove_buffers_sdc_instance",
     "remove_buffers4",
     "remove_buffers4_hier",
     "remove_buffers5",
@@ -69,6 +94,17 @@ TESTS = [
     "repair_cap2",
     "repair_cap3",
     "repair_clk_inverters1",
+    "repair_clk_inverters10_floating",
+    "repair_clk_inverters11_hier_sdc",
+    "repair_clk_inverters12_inv_pin_sdc",
+    "repair_clk_inverters2_hier",
+    "repair_clk_inverters3_hier",
+    "repair_clk_inverters4_hier",
+    "repair_clk_inverters5_hier",
+    "repair_clk_inverters6_hier",
+    "repair_clk_inverters7",
+    "repair_clk_inverters8_hier",
+    "repair_clk_inverters9_flat_link",
     "repair_clk_nets1",
     "repair_design1",
     "repair_design2",
@@ -203,6 +239,9 @@ TESTS = [
     "repair_timing_path_group4",
     "repair_timing_path_group5",
     "repair_timing_path_group6",
+    "repair_timing_path_group7",
+    "repair_timing_routed_db",
+    "repair_timing_sequence_error",
     "repair_slew1",
     "repair_slew10",
     "repair_slew11",
@@ -213,6 +252,9 @@ TESTS = [
     "repair_slew16",
     "repair_slew17",
     "repair_slew_no_progress",
+    "repair_slew_port_big_load",
+    "repair_slew_port_clk_limit",
+    "repair_slew_port_limit",
     "repair_slew2",
     "repair_slew3",
     "repair_slew4",
@@ -264,6 +306,7 @@ TESTS = [
     "report_delay_estimator_rebuffer_steiner",
     "report_delay_estimator_sizing_accuracy",
     "report_design_area",
+    "report_placement_density",
     "report_dont_touch",
     "report_dont_use",
     "report_dont_use_corners",
@@ -294,7 +337,19 @@ TESTS = [
     "repair_setup_vtswap_legacy_asap7",
     "repair_setup_parallel_eval",
     "repair_setup_parallel_eval_vt_swap",
+    "repair_setup_parallel_eval_mbff",
+    "repair_setup_capture_vt_multi_mode",
+    "repair_setup_capture_vt_max_delay",
+    "repair_setup_parallel_eval_bank_output_limit",
+    "repair_setup_parallel_eval_clock_source",
+    "repair_setup_parallel_eval_ff_output_max_cap",
+    "repair_setup_parallel_eval_ff_output_max_cap_hier",
+    "repair_setup_parallel_eval_ff_output_max_cap_wire",
+    "repair_setup_parallel_eval_ff_target_gain",
+    "repair_setup_parallel_eval_vt_max_cap",
+    "repair_setup_parallel_eval_vt_max_cap_hier",
     "repair_setup_parallel_eval_vt_swap_corners",
+    "repair_setup_parallel_eval_vt_swap_dont_use",
     "repair_setup_parallel_eval_default_sequence",
     "repair_setup_parallel_eval_all_moves",
     "repair_setup_parallel_eval_effort",
@@ -305,6 +360,9 @@ TESTS = [
     "repair_setup_parallel_eval_reference_period_modes",
     "repair_setup_parallel_eval_fanin_max_cap",
     "repair_setup_vt_swap2",
+    "repair_setup_vt_swap_dont_use",
+    "repair_setup_vt_swap_unset_dont_use",
+    "repair_setup_vt_swap_unset_dont_use_no_pruning",
     "global_sizing",
     "global_sizing_threads",
     "global_sizing_presize",
@@ -314,12 +372,21 @@ TESTS = [
     "inferred_clock_gator_time_borrow_repair_pin",
     "inferred_clock_gator_time_borrow_tns",
     "latch_borrow_chain",
+    "repair_power_smoke",
 ]
 
 PASSFAIL_TESTS = [
     "remove_buffers_nomatch",
+    "repair_setup_capture_vt_parallel_eval",
+    "repair_setup_crit_vt_capture",
+    "repair_slew_clk_data_path_vt",
+    "repair_slew_clk_load_wire",
     "repair_timing_fixed",
     "repair_design_fixed_driver",
+    "repair_design_polygon_core",
+    "repair_design_polygon_core_narrow",
+    "repair_design_progress_area",
+    "repair_slew_clk_data_path",
     "repair_slew_corner",
     "gain_buffering_top_port_hier",
     "repair_setup_crit_vt_clock_gate",
@@ -331,6 +398,9 @@ ALL_TESTS = TESTS + PASSFAIL_TESTS
 # PASSFAIL tests that assert their own results and have no .ok to diff.
 SELF_CHECKING_TESTS = [
     "repair_design_fixed_driver",
+    "repair_design_polygon_core",
+    "repair_design_polygon_core_narrow",
+    "repair_design_progress_area",
     "repair_slew_corner",
     "gain_buffering_top_port_hier",
     "repair_setup_crit_vt_clock_gate",
@@ -366,6 +436,8 @@ filegroup(
 
 # Tests that reference other tests
 extra_deps = {
+    "buffer_varying_lengths_asap7": ["buffer_varying_lengths.tcl"],
+    "buffer_varying_lengths_asap7_size_driver": ["buffer_varying_lengths.tcl"],
     "buffer_varying_lengths_size_driver": ["buffer_varying_lengths.tcl"],
     "global_sizing_threads": ["global_sizing.tcl"],
     "repair_fanout6_multi": ["repair_fanout6.tcl"],
@@ -407,6 +479,7 @@ test_suite(
     name = "cpp_tests",
     tests = [
         ":TestBufRem1",
+        ":TestPlacementDensityGrid",
         ":TestResizer",
         ":TestSkewBudget",
     ],
@@ -559,6 +632,18 @@ cc_test(
 )
 
 cc_test(
+    name = "TestPlacementDensityGrid",
+    srcs = ["cpp/TestPlacementDensityGrid.cc"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/rsz",
+        "//openroad/tst:db_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestPreChecks",
     srcs = ["cpp/TestPreChecks.cc"],
     copts = ["-Iopenroad/rsz/src"],
@@ -677,12 +762,15 @@ cc_test(
         "cpp/TestCellSwapMt.cc",
         "cpp/TestDelayEstimatorMt.cc",
         "cpp/TestParallelEvalPolicy.cc",
+        "cpp/TestRebufferMt.cc",
+        "cpp/TestRepairPower.cc",
         "cpp/TestRepairSetupAnalysis.cc",
         "cpp/TestRepairSetupProfiler.cc",
         "cpp/TestRepairTargetCollector.cc",
         "cpp/TestResizerMt.cc",
         "cpp/TestResizerMtFixture.hh",
         "cpp/TestSplitLoadMt.cc",
+        "cpp/TestStatetableRegister.cc",
         "cpp/TestUnbufferMt.cc",
     ],
     data = [
@@ -690,8 +778,14 @@ cc_test(
         "Nangate45/Nangate45_lvt.lef",
         "Nangate45/Nangate45_lvt.lib",
         "Nangate45/Nangate45_typ.lib",
+        "cpp/TestRepairPower.v",
+        "cpp/TestRepairPowerSeq.v",
         "cpp/TestResizerMt_DelayEstimator.v",
         "cpp/TestSplitLoadMt.v",
+        "repair_setup_parallel_eval_mbff.lef",
+        "repair_setup_parallel_eval_mbff.lib",
+        "statetable_dff.lef",
+        "statetable_dff.lib",
     ],
     deps = [
         "//openroad/dbSta",
@@ -777,6 +871,67 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "primal_dual_solver_test",
+    size = "small",
+    srcs = ["cpp/TestPrimalDualSolver.cc"],
+    data = [
+        "Nangate45/Nangate45.lef",
+        "Nangate45/Nangate45_typ.lib",
+        "buffer_ports1.def",
+        "repair_setup2.def",
+    ],
+    env = GPU_ENV_OFF,
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/est",
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/defin",
+        "//openroad/rsz",
+        "//openroad/rsz:primal_dual_graph",
+        "//openroad/rsz:primal_dual_graph_builder",
+        "//openroad/rsz:primal_dual_solver",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:integrated_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "primal_dual_solver_gpu_test",
+    size = "small",
+    srcs = ["cpp/TestPrimalDualSolver.cc"],
+    data = [
+        "Nangate45/Nangate45.lef",
+        "Nangate45/Nangate45_typ.lib",
+        "buffer_ports1.def",
+        "repair_setup2.def",
+    ],
+    env = {
+        "ENABLE_GPU": "1",
+        "PRIMAL_DUAL_REQUIRE_GPU": "1",
+    },
+    tags = ["gpu"],
+    target_compatible_with = GPU_ONLY,
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/est",
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/defin",
+        "//openroad/rsz",
+        "//openroad/rsz:primal_dual_graph",
+        "//openroad/rsz:primal_dual_graph_builder",
+        "//openroad/rsz:primal_dual_solver",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:integrated_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 py_library(
     name = "helpers",
     srcs = ["helpers.py"],
@@ -808,18 +963,12 @@ py_test(
     ],
 )
 
-py_test(
+man_tcl_check_test(
     name = "rsz_man_tcl_check",
-    srcs = ["rsz_man_tcl_check.py"],
-    data = ["//openroad/rsz:doc_files"],
-    tags = [
-        "doc_check",
-        "py",
-    ],
-    deps = ["//docs/src/scripts:extract_utils"],
+    module = "rsz",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "rsz_readme_msgs_check",
     data = [
         "//openroad/rsz:doc_files",

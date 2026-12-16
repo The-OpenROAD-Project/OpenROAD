@@ -259,8 +259,9 @@ proc repair_tie_fanout { args } {
 
 # -max_passes is for developer debugging so intentionally not documented
 # in define_cmd_args
-sta::define_cmd_args "repair_timing" {[-setup] [-hold]\
+sta::define_cmd_args "repair_timing" {[-setup] [-hold] [-repair_power]\
                                         [-recover_power percent_of_paths_with_slack]\
+                                        [-vt_budget {lib_cells percent ...}]\
                                         [-setup_margin setup_margin]\
                                         [-hold_margin hold_margin]\
                                         [-slack_margin slack_margin]\
@@ -296,19 +297,24 @@ proc repair_timing { args } {
   # `-policy` and `-policies` are accepted-but-undocumented aliases for the
   # same phase sequence; only one of the three may be supplied per call.
   sta::parse_key_args "repair_timing" args \
-    keys {-setup_margin -hold_margin -slack_margin \
+    keys {-setup_margin -hold_margin -slack_margin -vt_budget \
             -libraries -max_utilization -max_buffer_percent -sequence \
             -phases -policy -policies -path_group -effort -profile_mode -profile_dir \
             -recover_power -repair_tns -max_passes -max_iterations -max_repairs_per_pass} \
-    flags {-setup -hold -allow_setup_violations -skip_pin_swap -skip_gate_cloning \
+    flags {-setup -hold -repair_power -allow_setup_violations -skip_pin_swap -skip_gate_cloning \
              -skip_size_down -skip_buffering -skip_buffer_removal -skip_buffer_to_inverters \
              -skip_last_gasp -skip_vt_swap -skip_crit_vt_swap -skip_crpr \
              -match_cell_footprint -verbose}
 
+  if { [info exists keys(-libraries)] } {
+    utl::warn RSZ 63 "-libraries is deprecated and its value is ignored."
+  }
+
   set setup [info exists flags(-setup)]
   set hold [info exists flags(-hold)]
+  set repair_power [info exists flags(-repair_power)]
 
-  if { !$setup && !$hold } {
+  if { !$setup && !$hold && !$repair_power } {
     set setup 1
     set hold 1
   }
@@ -407,6 +413,19 @@ proc repair_timing { args } {
     sta::check_percent "-recover_power" $recover_power_percent
     set recover_power_percent [expr $recover_power_percent / 100.0]
   }
+  if { $recover_power_percent >= 0 && $repair_power } {
+    utl::error RSZ 3273 "-recover_power and -repair_power cannot be used together."
+  }
+  set vt_budget_cells {}
+  set vt_budget_groups {}
+  set vt_budget_percents {}
+  if { [info exists keys(-vt_budget)] } {
+    if { !$repair_power } {
+      utl::warn RSZ 3274 "-vt_budget has no effect without -repair_power."
+    } else {
+      rsz::parse_vt_budget keys vt_budget_cells vt_budget_groups vt_budget_percents
+    }
+  }
 
   set verbose 0
   if { [info exists flags(-verbose)] } {
@@ -424,9 +443,6 @@ proc repair_timing { args } {
   }
 
   set match_cell_footprint [info exists flags(-match_cell_footprint)]
-  if { [design_is_routed] } {
-    est::set_parasitics_src "detailed_routing"
-  }
 
   set max_repairs_per_pass 1
   if { [info exists keys(-max_repairs_per_pass)] } {
@@ -479,6 +495,10 @@ proc repair_timing { args } {
           $allow_setup_violations $max_buffer_percent $max_passes \
           $max_iterations $match_cell_footprint $verbose $path_group]
       }
+      if { $repair_power } {
+        rsz::repair_power_cmd $setup_margin $hold_margin \
+          $vt_budget_cells $vt_budget_groups $vt_budget_percents $verbose
+      }
     } finally {
       if { [sta::crpr_enabled] != $entry_crpr_enabled } {
         sta::set_crpr_enabled $entry_crpr_enabled
@@ -498,6 +518,42 @@ proc report_design_area { args } {
   set util [format %.0f [expr [rsz::utilization] * 100]]
   set area [format %.0f [expr [rsz::design_area] * 1e6 * 1e6]]
   utl::report "Design area ${area} um^2 ${util}% utilization."
+}
+
+sta::define_cmd_args "report_placement_density" {[-region {x1 y1 x2 y2}]}
+
+proc report_placement_density { args } {
+  sta::parse_key_args "report_placement_density" args keys {-region} flags {}
+  sta::check_argc_eq0 "report_placement_density" $args
+
+  set block [ord::get_db_block]
+  if { $block == "NULL" } {
+    utl::error RSZ 3214 "No design block found."
+  }
+
+  if { [info exists keys(-region)] } {
+    set region $keys(-region)
+    if { [llength $region] != 4 } {
+      utl::error RSZ 3215 "-region requires 4 values: x1 y1 x2 y2."
+    }
+    lassign $region x1 y1 x2 y2
+    foreach { name value } [list x1 $x1 y1 $y1 x2 $x2 y2 $y2] {
+      sta::check_float $name $value
+    }
+    set x1 [ord::microns_to_dbu $x1]
+    set y1 [ord::microns_to_dbu $y1]
+    set x2 [ord::microns_to_dbu $x2]
+    set y2 [ord::microns_to_dbu $y2]
+  } else {
+    # The core, since that is the only place a cell can go.
+    set core [$block getCoreArea]
+    set x1 [$core xMin]
+    set y1 [$core yMin]
+    set x2 [$core xMax]
+    set y2 [$core yMax]
+  }
+
+  rsz::report_placement_density_cmd $x1 $y1 $x2 $y2
 }
 
 sta::define_cmd_args "report_floating_nets" {[-verbose] [> filename] [>> filename]}
@@ -1164,6 +1220,33 @@ proc report_vt_usage { args } {
     [info exists flags(-activity_weighted)] [info exists flags(-verbose)]
 }
 
+sta::define_cmd_args "repair_power" {[-setup_margin setup_margin]\
+                                     [-hold_margin hold_margin]\
+                                     [-vt_budget {lib_cells percent ...}]\
+                                     [-verbose]}
+
+proc repair_power { args } {
+  sta::parse_key_args "repair_power" args \
+    keys {-setup_margin -hold_margin -vt_budget} \
+    flags {-verbose}
+  sta::check_argc_eq0 "repair_power" $args
+  set setup_margin [rsz::parse_time_margin_arg "-setup_margin" keys]
+  set hold_margin [rsz::parse_time_margin_arg "-hold_margin" keys]
+  set vt_budget_cells {}
+  set vt_budget_groups {}
+  set vt_budget_percents {}
+  if { [info exists keys(-vt_budget)] } {
+    rsz::parse_vt_budget keys vt_budget_cells vt_budget_groups vt_budget_percents
+  }
+  if { [design_is_routed] } {
+    est::set_parasitics_src "detailed_routing"
+  }
+  est::check_parasitics
+  rsz::repair_power_cmd $setup_margin $hold_margin \
+    $vt_budget_cells $vt_budget_groups $vt_budget_percents \
+    [info exists flags(-verbose)]
+}
+
 sta::define_cmd_args "report_delay_estimator_accuracy" {\
   -inst instance \
   -lib_cell lib_cell \
@@ -1347,6 +1430,31 @@ proc report_swappable_pins { } {
 
 proc parse_time_margin_arg { key keys_var } {
   return [sta::time_ui_sta [parse_margin_arg $key $keys_var]]
+}
+
+proc parse_vt_budget { keys_var cells_var groups_var percents_var } {
+  upvar 1 $keys_var keys
+  upvar 1 $cells_var vt_budget_cells
+  upvar 1 $groups_var vt_budget_groups
+  upvar 1 $percents_var vt_budget_percents
+
+  set vt_budget $keys(-vt_budget)
+  if { [llength $vt_budget] == 0 || [llength $vt_budget] % 2 != 0 } {
+    utl::error RSZ 3271 \
+      "-vt_budget must be pairs of library cells and a percent."
+  }
+  foreach {cells percent} $vt_budget {
+    sta::check_percent "-vt_budget" $percent
+    set lib_cells [sta::get_lib_cells_arg "-vt_budget" $cells sta::sta_warn]
+    if { [llength $lib_cells] == 0 } {
+      utl::error RSZ 3272 "-vt_budget $cells matches no library cell."
+    }
+    foreach lib_cell $lib_cells {
+      lappend vt_budget_cells $lib_cell
+      lappend vt_budget_groups [llength $vt_budget_percents]
+    }
+    lappend vt_budget_percents $percent
+  }
 }
 
 proc parse_percent_margin_arg { key keys_var } {

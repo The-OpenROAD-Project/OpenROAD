@@ -633,6 +633,9 @@ void FlexDRWorker::endRemoveMarkers(frDesign* design)
   std::vector<frMarker*> result;
   regionQuery->queryMarker(getDrcBox(), result);
   for (auto mptr : result) {
+    if (!isInDrcBox(*mptr)) {
+      continue;
+    }
     if (save_updates_) {
       drUpdate update(drUpdate::REMOVE_FROM_BLOCK);
       update.setIndexInOwner(mptr->getIndexInOwner());
@@ -649,7 +652,7 @@ void FlexDRWorker::endAddMarkers(frDesign* design)
   auto topBlock = design->getTopBlock();
   // for (auto &m: getMarkers()) {
   for (auto& m : getBestMarkers()) {
-    if (getDrcBox().intersects(m.getBBox())) {
+    if (isInDrcBox(m)) {
       auto uptr = std::make_unique<frMarker>(m);
       auto ptr = uptr.get();
       regionQuery->addMarker(ptr);

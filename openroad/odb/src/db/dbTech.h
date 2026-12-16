@@ -65,7 +65,7 @@ class _dbTech : public _dbObject
   bool operator==(const _dbTech& rhs) const;
   bool operator!=(const _dbTech& rhs) const { return !operator==(rhs); }
   dbObjectTable* getObjectTable(dbObjectType type);
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
  private:
   double version_;
@@ -111,5 +111,19 @@ class _dbTech : public _dbObject
 
 dbOStream& operator<<(dbOStream& stream, const _dbTech& tech);
 dbIStream& operator>>(dbIStream& stream, _dbTech& tech);
+
+class dbTech;
+
+template <>
+struct dbImplType<dbTech>
+{
+  using type = _dbTech;
+};
+
+template <>
+struct dbPublicType<_dbTech>
+{
+  using type = dbTech;
+};
 
 }  // namespace odb

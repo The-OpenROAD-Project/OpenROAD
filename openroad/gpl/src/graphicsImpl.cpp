@@ -960,11 +960,10 @@ bool GraphicsImpl::populateMap()
       const float scaledBinArea
           = static_cast<float>(binArea * bin.getTargetDensity());
 
-      double value
-          = std::max(0.0f,
-                     static_cast<float>(bin.getInstPlacedAreaUnscaled())
-                         + static_cast<float>(bin.getNonPlaceAreaUnscaled())
-                         - scaledBinArea);
+      double value = std::max(0.0f,
+                              static_cast<float>(bin.getInstPlacedArea())
+                                  + static_cast<float>(bin.getNonPlaceArea())
+                                  - scaledBinArea);
       value = block->dbuAreaToMicrons(value);
 
       min_value = std::min(min_value, value);
@@ -983,11 +982,10 @@ bool GraphicsImpl::populateMap()
       const float scaledBinArea
           = static_cast<float>(binArea * bin.getTargetDensity());
 
-      double raw_value
-          = std::max(0.0f,
-                     static_cast<float>(bin.getInstPlacedAreaUnscaled())
-                         + static_cast<float>(bin.getNonPlaceAreaUnscaled())
-                         - scaledBinArea);
+      double raw_value = std::max(
+          0.0f,
+          static_cast<float>(bin.getInstPlacedArea())
+              + static_cast<float>(bin.getNonPlaceArea()) - scaledBinArea);
       raw_value = block->dbuAreaToMicrons(raw_value);
 
       if (heatmap_type_ == OverflowMinMax && max_value > min_value) {
@@ -1079,7 +1077,7 @@ void GraphicsImpl::saveLabeledImageImpl(std::string_view path,
   odb::Rect bbox = pbc_->db()->getChip()->getBlock()->getBBox()->getBox();
 
   if (!heatmap_control.empty()) {
-    gui->setDisplayControlsVisible(std::string(heatmap_control), true);
+    gui->setRendererControl(std::string(heatmap_control), true);
   }
 
   static int label_id = 0;
@@ -1090,7 +1088,7 @@ void GraphicsImpl::saveLabeledImageImpl(std::string_view path,
   gui->deleteLabel(label_name);
 
   if (!heatmap_control.empty()) {
-    gui->setDisplayControlsVisible(std::string(heatmap_control), false);
+    gui->setRendererControl(std::string(heatmap_control), false);
   }
 
   gui->clearSelections();
@@ -1122,7 +1120,7 @@ void GraphicsImpl::gifEnd(int key)
 
 void GraphicsImpl::setDisplayControl(std::string_view name, bool value)
 {
-  web::Gui::get()->setDisplayControlsVisible(std::string(name), value);
+  web::Gui::get()->setRendererControl(std::string(name), value);
 }
 
 }  // namespace gpl

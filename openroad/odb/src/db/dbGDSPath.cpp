@@ -13,7 +13,6 @@
 #include "dbDatabase.h"
 #include "dbTable.h"
 #include "odb/db.h"
-#include "odb/dbTypes.h"
 #include "odb/geom.h"
 // User Code Begin Includes
 #include "dbGDSStructure.h"
@@ -23,7 +22,6 @@ template class dbTable<_dbGDSPath>;
 
 bool _dbGDSPath::operator==(const _dbGDSPath& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (layer_ != rhs.layer_) {
     return false;
   }
@@ -38,7 +36,6 @@ bool _dbGDSPath::operator==(const _dbGDSPath& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbGDSPath::operator<(const _dbGDSPath& rhs) const
@@ -76,7 +73,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbGDSPath& obj)
   return stream;
 }
 
-void _dbGDSPath::collectMemInfo(MemInfo& info)
+void _dbGDSPath::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -99,66 +96,66 @@ void _dbGDSPath::collectMemInfo(MemInfo& info)
 
 void dbGDSPath::setLayer(int16_t layer)
 {
-  _dbGDSPath* obj = (_dbGDSPath*) this;
+  _dbGDSPath* obj = reinterpret_cast<_dbGDSPath*>(this);
 
   obj->layer_ = layer;
 }
 
 int16_t dbGDSPath::getLayer() const
 {
-  _dbGDSPath* obj = (_dbGDSPath*) this;
+  const _dbGDSPath* obj = reinterpret_cast<const _dbGDSPath*>(this);
   return obj->layer_;
 }
 
 void dbGDSPath::setDatatype(int16_t datatype)
 {
-  _dbGDSPath* obj = (_dbGDSPath*) this;
+  _dbGDSPath* obj = reinterpret_cast<_dbGDSPath*>(this);
 
   obj->datatype_ = datatype;
 }
 
 int16_t dbGDSPath::getDatatype() const
 {
-  _dbGDSPath* obj = (_dbGDSPath*) this;
+  const _dbGDSPath* obj = reinterpret_cast<const _dbGDSPath*>(this);
   return obj->datatype_;
 }
 
 void dbGDSPath::setXy(const std::vector<Point>& xy)
 {
-  _dbGDSPath* obj = (_dbGDSPath*) this;
+  _dbGDSPath* obj = reinterpret_cast<_dbGDSPath*>(this);
 
   obj->xy_ = xy;
 }
 
 void dbGDSPath::getXy(std::vector<Point>& tbl) const
 {
-  _dbGDSPath* obj = (_dbGDSPath*) this;
+  const _dbGDSPath* obj = reinterpret_cast<const _dbGDSPath*>(this);
   tbl = obj->xy_;
 }
 
 void dbGDSPath::setWidth(int width)
 {
-  _dbGDSPath* obj = (_dbGDSPath*) this;
+  _dbGDSPath* obj = reinterpret_cast<_dbGDSPath*>(this);
 
   obj->width_ = width;
 }
 
 int dbGDSPath::getWidth() const
 {
-  _dbGDSPath* obj = (_dbGDSPath*) this;
+  const _dbGDSPath* obj = reinterpret_cast<const _dbGDSPath*>(this);
   return obj->width_;
 }
 
 void dbGDSPath::setPathType(int16_t path_type)
 {
-  _dbGDSPath* obj = (_dbGDSPath*) this;
+  _dbGDSPath* obj = reinterpret_cast<_dbGDSPath*>(this);
 
   obj->path_type_ = path_type;
 }
 
 int16_t dbGDSPath::getPathType() const
 {
-  _dbGDSPath* obj = (_dbGDSPath*) this;
+  const _dbGDSPath* obj = reinterpret_cast<const _dbGDSPath*>(this);
   return obj->path_type_;
 }
 
@@ -166,32 +163,32 @@ int16_t dbGDSPath::getPathType() const
 const std::vector<std::pair<std::int16_t, std::string>>&
 dbGDSPath::getPropattr() const
 {
-  auto* obj = (_dbGDSPath*) this;
+  auto* obj = impl(this);
   return obj->propattr_;
 }
 
 void dbGDSPath::addPropattr(std::int16_t type, const std::string& value)
 {
-  auto* obj = (_dbGDSPath*) this;
+  auto* obj = impl(this);
   obj->propattr_.emplace_back(type, value);
 }
 
-const std::vector<Point>& dbGDSPath::getXY()
+const std::vector<Point>& dbGDSPath::getXY() const
 {
-  auto obj = (_dbGDSPath*) this;
+  const auto* obj = impl(this);
   return obj->xy_;
 }
 
 dbGDSPath* dbGDSPath::create(dbGDSStructure* structure)
 {
-  auto* obj = (_dbGDSStructure*) structure;
-  return (dbGDSPath*) obj->paths_->create();
+  auto* obj = impl(structure);
+  return pub(obj->paths_->create());
 }
 
 void dbGDSPath::destroy(dbGDSPath* path)
 {
-  auto* obj = (_dbGDSPath*) path;
-  auto* structure = (_dbGDSStructure*) obj->getOwner();
+  auto* obj = impl(path);
+  auto* structure = static_cast<_dbGDSStructure*>(obj->getOwner());
   structure->paths_->destroy(obj);
 }
 // User Code End dbGDSPathPublicMethods

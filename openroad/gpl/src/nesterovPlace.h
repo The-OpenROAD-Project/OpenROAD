@@ -65,7 +65,6 @@ class NesterovPlace
   float getWireLengthCoefX() const { return wireLengthCoefX_; }
   float getWireLengthCoefY() const { return wireLengthCoefY_; }
   NesterovPlaceVars& getNpVars() { return npVars_; }
-  float getAverageOverflow() const { return average_overflow_unscaled_; }
   // The top-level (unfenced/full-die) region is always nbVec_[0].
   NesterovBase* getTopLevelNB() const;
 
@@ -122,6 +121,7 @@ class NesterovPlace
                        int64_t& td_accumulated_delta_area,
                        bool is_routability_gpl_iter,
                        int& virtual_cts_count);
+  void runPowerDriven();
   // Re-evaluate every GCell's current gradient at curSLP, so that the next
   // step length estimate compares gradients of the same objective.
   void refreshCurGradients();
@@ -133,7 +133,7 @@ class NesterovPlace
   };
   DivergeAction isDiverged(float& curA);
   void revertToDivergeSnapshot();
-  // Unscaled overflow of the current placement, averaged over the regions.
+  // Overflow of the current placement, averaged over the regions.
   float getFinalOverflow() const;
   void routabilitySnapshot(int iter,
                            float curA,
@@ -193,12 +193,12 @@ class NesterovPlace
   NesterovPlaceVars npVars_;
   std::unique_ptr<AbstractGraphics> graphics_;
 
+  float total_sum_overflow_binormal_ = 0;
   float total_sum_overflow_ = 0;
-  float total_sum_overflow_unscaled_ = 0;
   // The average here is between regions (NB objects)
+  float average_overflow_binormal_ = 0;
   float average_overflow_ = 0;
-  float average_overflow_unscaled_ = 0;
-  // Set when average_overflow_unscaled_ does not describe the current
+  // Set when average_overflow_ does not describe the current
   // placement: no update has run in this doNesterovPlace() call yet, or the
   // placement was reverted to the snapshot since the last one.
   bool overflow_update_is_stale_ = true;
@@ -209,16 +209,20 @@ class NesterovPlace
   std::vector<PlaceIteration> trace_;
 
   // Snapshot saving for revert if diverge
-  float diverge_snapshot_average_overflow_unscaled_ = 0;
   int64_t min_hpwl_ = INT64_MAX;
-  int diverge_snapshot_iter_ = 0;
+  // The overflow and iteration of the placement min_hpwl_ was measured on.
+  float min_hpwl_overflow_ = 0;
+  int min_hpwl_iter_ = 0;
   bool is_min_hpwl_ = false;
   bool is_diverge_snapshot_saved_ = false;
   float diverge_snapshot_wl_coef_x_ = 0;
   float diverge_snapshot_wl_coef_y_ = 0;
-  // min_hpwl_ at save time; a routability pass clears min_hpwl_ but keeps
-  // the snapshot.
+  // min_hpwl_ and its overflow and iteration at save time; a routability
+  // pass clears min_hpwl_ but keeps the snapshot, and a later min hpwl may go
+  // unsaved.
   int64_t diverge_snapshot_hpwl_ = 0;
+  float diverge_snapshot_average_overflow_ = 0;
+  int diverge_snapshot_iter_ = 0;
 
   // Repeats only help while the resumed descent keeps finding a better
   // snapshot. Bounded so a diverging run stops on its min hpwl snapshot, not

@@ -28,7 +28,7 @@ class _dbChipPath : public _dbObject
   bool operator==(const _dbChipPath& rhs) const;
   bool operator!=(const _dbChipPath& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbChipPath& rhs) const;
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   char* name_;
   std::vector<
@@ -38,5 +38,20 @@ class _dbChipPath : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbChipPath& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbChipPath& obj);
+
+class dbChipPath;
+
+template <>
+struct dbImplType<dbChipPath>
+{
+  using type = _dbChipPath;
+};
+
+template <>
+struct dbPublicType<_dbChipPath>
+{
+  using type = dbChipPath;
+};
+
 }  // namespace odb
 // Generator Code End Header

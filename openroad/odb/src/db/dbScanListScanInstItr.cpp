@@ -9,9 +9,7 @@
 #include "dbScanInst.h"
 #include "dbScanList.h"
 #include "dbTable.h"
-// User Code Begin Includes
 #include "odb/dbObject.h"
-// User Code End Includes
 
 namespace odb {
 
@@ -34,7 +32,7 @@ bool dbScanListScanInstItr::orderReversed() const
 void dbScanListScanInstItr::reverse(dbObject* parent)
 {
   // User Code Begin reverse
-  _dbScanList* scan_list = (_dbScanList*) parent;
+  _dbScanList* scan_list = static_cast<_dbScanList*>(parent);
   uint32_t current_id = scan_list->first_scan_inst_;
   uint32_t new_head = 0;
 
@@ -63,7 +61,7 @@ uint32_t dbScanListScanInstItr::size(dbObject* parent) const
 
   for (id = dbScanListScanInstItr::begin(parent);
        id != dbScanListScanInstItr::end(parent);
-       id = dbScanListScanInstItr::next(id)) {
+       id = dbScanListScanInstItr::next(id, parent)) {
     ++cnt;
   }
 
@@ -73,8 +71,8 @@ uint32_t dbScanListScanInstItr::size(dbObject* parent) const
 uint32_t dbScanListScanInstItr::begin(dbObject* parent) const
 {
   // User Code Begin begin
-  _dbScanList* scan_list = (_dbScanList*) parent;
-  return (uint32_t) scan_list->first_scan_inst_;
+  _dbScanList* scan_list = static_cast<_dbScanList*>(parent);
+  return static_cast<uint32_t>(scan_list->first_scan_inst_);
   // User Code End begin
 }
 
@@ -83,15 +81,15 @@ uint32_t dbScanListScanInstItr::end(dbObject* /* unused: parent */) const
   return 0;
 }
 
-uint32_t dbScanListScanInstItr::next(uint32_t id, ...) const
+uint32_t dbScanListScanInstItr::next(uint32_t id, dbObject* /* parent */) const
 {
   // User Code Begin next
   _dbScanInst* scan_inst = scan_inst_tbl_->getPtr(id);
-  return (uint32_t) scan_inst->next_list_scan_inst_;
+  return static_cast<uint32_t>(scan_inst->next_list_scan_inst_);
   // User Code End next
 }
 
-dbObject* dbScanListScanInstItr::getObject(uint32_t id, ...)
+dbObject* dbScanListScanInstItr::getObject(uint32_t id, dbObject* /* parent */)
 {
   return scan_inst_tbl_->getPtr(id);
 }

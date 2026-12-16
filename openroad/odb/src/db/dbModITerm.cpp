@@ -4,12 +4,14 @@
 // Generator Code Begin Cpp
 #include "dbModITerm.h"
 
+#include <fmt/format.h>
+
 #include <cstdlib>
 
 #include "dbBlock.h"
 #include "dbCore.h"
 #include "dbDatabase.h"
-#include "dbHashTable.hpp"
+#include "dbHashTable.hpp"  // IWYU pragma: keep
 #include "dbJournal.h"
 #include "dbModBTerm.h"
 #include "dbModInst.h"
@@ -32,7 +34,6 @@ template class dbTable<_dbModITerm>;
 
 bool _dbModITerm::operator==(const _dbModITerm& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (name_ != rhs.name_) {
     return false;
   }
@@ -59,7 +60,6 @@ bool _dbModITerm::operator==(const _dbModITerm& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbModITerm::operator<(const _dbModITerm& rhs) const
@@ -126,7 +126,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbModITerm& obj)
   return stream;
 }
 
-void _dbModITerm::collectMemInfo(MemInfo& info)
+void _dbModITerm::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -139,7 +139,7 @@ void _dbModITerm::collectMemInfo(MemInfo& info)
 _dbModITerm::~_dbModITerm()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 }
 
@@ -151,18 +151,18 @@ _dbModITerm::~_dbModITerm()
 
 const char* dbModITerm::getName() const
 {
-  _dbModITerm* obj = (_dbModITerm*) this;
+  const _dbModITerm* obj = reinterpret_cast<const _dbModITerm*>(this);
   return obj->name_;
 }
 
 dbModInst* dbModITerm::getParent() const
 {
-  _dbModITerm* obj = (_dbModITerm*) this;
+  const _dbModITerm* obj = reinterpret_cast<const _dbModITerm*>(this);
   if (obj->parent_ == 0) {
     return nullptr;
   }
-  _dbBlock* par = (_dbBlock*) obj->getOwner();
-  return (dbModInst*) par->modinst_tbl_->getPtr(obj->parent_);
+  _dbBlock* par = static_cast<_dbBlock*>(obj->getOwner());
+  return reinterpret_cast<dbModInst*>(par->modinst_tbl_->getPtr(obj->parent_));
 }
 
 // User Code Begin dbModITermPublicMethods
@@ -183,7 +183,7 @@ std::string dbModITerm::getHierarchicalName() const
     return getName();
   }
 
-  return fmt::format("{}{}{}",  // NOLINT(misc-include-cleaner)
+  return fmt::format("{}{}{}",
                      modinst->getHierarchicalName(),
                      block->getHierarchyDelimiter(),
                      getName());
@@ -257,17 +257,12 @@ dbModITerm* dbModITerm::create(dbModInst* parentInstance,
              moditerm->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kCreateObject);
-    block->journal_->pushParam(dbModITermObj);
-    block->journal_->pushParam(name);
-    block->journal_->pushParam(moditerm->getId());
-    if (modbterm) {
-      block->journal_->pushParam(modbterm->getId());
-    } else {
-      block->journal_->pushParam(0U);
-    }
-    block->journal_->pushParam(parent->getId());
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kCreateObject,
+                            dbModITermObj,
+                            name,
+                            moditerm->getId(),
+                            modbterm ? modbterm->getId() : 0U,
+                            parent->getId());
   }
 
   if (modbterm) {
@@ -282,10 +277,10 @@ dbModITerm* dbModITerm::create(dbModInst* parentInstance,
   return reinterpret_cast<dbModITerm*>(moditerm);
 }
 
-void dbModITerm::connect(dbModNet* net)
+void dbModITerm::connect(dbModNet* modnet)
 {
   _dbModITerm* _moditerm = reinterpret_cast<_dbModITerm*>(this);
-  _dbModNet* _modnet = reinterpret_cast<_dbModNet*>(net);
+  _dbModNet* _modnet = reinterpret_cast<_dbModNet*>(modnet);
   _dbBlock* _block = static_cast<_dbBlock*>(_moditerm->getOwner());
   // already connected.
   if (_moditerm->mod_net_ == _modnet->getId()) {
@@ -299,7 +294,7 @@ void dbModITerm::connect(dbModNet* net)
   }
 
   for (auto callback : _block->callbacks_) {
-    callback->inDbModITermPreConnect(this, net);
+    callback->inDbModITermPreConnect(this, modnet);
   }
   _moditerm->mod_net_ = _modnet->getId();
   // append to net moditerms
@@ -324,11 +319,8 @@ void dbModITerm::connect(dbModNet* net)
              _modnet->getDebugName());
 
   if (_block->journal_) {
-    _block->journal_->beginAction(dbJournal::kConnectObject);
-    _block->journal_->pushParam(dbModITermObj);
-    _block->journal_->pushParam(getId());
-    _block->journal_->pushParam(_modnet->getId());
-    _block->journal_->endAction();
+    _block->journal_->record(
+        dbJournal::kConnectObject, dbModITermObj, getId(), _modnet->getId());
   }
   for (auto callback : _block->callbacks_) {
     callback->inDbModITermPostConnect(this);
@@ -356,11 +348,10 @@ void dbModITerm::disconnect()
              _modnet->getDebugName());
 
   if (_block->journal_) {
-    _block->journal_->beginAction(dbJournal::kDisconnectObject);
-    _block->journal_->pushParam(dbModITermObj);
-    _block->journal_->pushParam(_moditerm->getId());
-    _block->journal_->pushParam(_moditerm->mod_net_);
-    _block->journal_->endAction();
+    _block->journal_->record(dbJournal::kDisconnectObject,
+                             dbModITermObj,
+                             _moditerm->getId(),
+                             _moditerm->mod_net_);
   }
 
   _dbModITerm* next_moditerm
@@ -410,13 +401,12 @@ void dbModITerm::destroy(dbModITerm* val)
              _moditerm->getDebugName());
 
   if (block->journal_) {
-    block->journal_->beginAction(dbJournal::kDeleteObject);
-    block->journal_->pushParam(dbModITermObj);
-    block->journal_->pushParam(val->getName());
-    block->journal_->pushParam(val->getId());
-    block->journal_->pushParam(_moditerm->child_modbterm_);
-    block->journal_->pushParam(_moditerm->parent_);
-    block->journal_->endAction();
+    block->journal_->record(dbJournal::kDeleteObject,
+                            dbModITermObj,
+                            val->getName(),
+                            val->getId(),
+                            _moditerm->child_modbterm_,
+                            _moditerm->parent_);
   }
 
   for (auto callback : block->callbacks_) {

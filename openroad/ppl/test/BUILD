@@ -1,9 +1,10 @@
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
-load("@rules_python//python:defs.bzl", "py_test")
+load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2022-2025, The OpenROAD Authors
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -229,6 +230,19 @@ cc_test(
 )
 
 cc_test(
+    name = "TestPlacePin",
+    size = "small",
+    srcs = ["cpp/TestPlacePin.cpp"],
+    deps = [
+        "//openroad/odb/src/db",
+        "//openroad/ppl",
+        "//openroad/tst:db_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestSlotGrid",
     size = "small",
     srcs = ["cpp/TestSlotGrid.cpp"],
@@ -245,18 +259,12 @@ cc_test(
     ],
 )
 
-py_test(
+man_tcl_check_test(
     name = "ppl_man_tcl_check",
-    srcs = ["ppl_man_tcl_check.py"],
-    data = ["//openroad/ppl:doc_files"],
-    tags = [
-        "doc_check",
-        "py",
-    ],
-    deps = ["//docs/src/scripts:extract_utils"],
+    module = "ppl",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "ppl_readme_msgs_check",
     data = [
         "//openroad/ppl:doc_files",

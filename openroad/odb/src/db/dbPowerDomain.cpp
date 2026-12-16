@@ -9,7 +9,7 @@
 #include "dbBlock.h"
 #include "dbCore.h"
 #include "dbDatabase.h"
-#include "dbHashTable.hpp"
+#include "dbHashTable.hpp"  // IWYU pragma: keep
 #include "dbIsolation.h"
 #include "dbModInst.h"
 #include "dbPowerSwitch.h"
@@ -17,7 +17,6 @@
 #include "dbVector.h"
 #include "odb/db.h"
 // User Code Begin Includes
-#include <cmath>
 #include <string>
 #include <vector>
 
@@ -30,7 +29,6 @@ template class dbTable<_dbPowerDomain>;
 
 bool _dbPowerDomain::operator==(const _dbPowerDomain& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (name_ != rhs.name_) {
     return false;
   }
@@ -54,7 +52,6 @@ bool _dbPowerDomain::operator==(const _dbPowerDomain& rhs) const
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbPowerDomain::operator<(const _dbPowerDomain& rhs) const
@@ -113,7 +110,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbPowerDomain& obj)
   return stream;
 }
 
-void _dbPowerDomain::collectMemInfo(MemInfo& info)
+void _dbPowerDomain::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -131,7 +128,7 @@ void _dbPowerDomain::collectMemInfo(MemInfo& info)
 _dbPowerDomain::~_dbPowerDomain()
 {
   if (name_) {
-    free((void*) name_);
+    free(name_);
   }
 }
 
@@ -143,67 +140,68 @@ _dbPowerDomain::~_dbPowerDomain()
 
 const char* dbPowerDomain::getName() const
 {
-  _dbPowerDomain* obj = (_dbPowerDomain*) this;
+  const _dbPowerDomain* obj = reinterpret_cast<const _dbPowerDomain*>(this);
   return obj->name_;
 }
 
 dbGroup* dbPowerDomain::getGroup() const
 {
-  _dbPowerDomain* obj = (_dbPowerDomain*) this;
+  const _dbPowerDomain* obj = reinterpret_cast<const _dbPowerDomain*>(this);
   if (obj->group_ == 0) {
     return nullptr;
   }
-  _dbBlock* par = (_dbBlock*) obj->getOwner();
-  return (dbGroup*) par->group_tbl_->getPtr(obj->group_);
+  _dbBlock* par = static_cast<_dbBlock*>(obj->getOwner());
+  return reinterpret_cast<dbGroup*>(par->group_tbl_->getPtr(obj->group_));
 }
 
 void dbPowerDomain::setTop(bool top)
 {
-  _dbPowerDomain* obj = (_dbPowerDomain*) this;
+  _dbPowerDomain* obj = reinterpret_cast<_dbPowerDomain*>(this);
 
   obj->top_ = top;
 }
 
 bool dbPowerDomain::isTop() const
 {
-  _dbPowerDomain* obj = (_dbPowerDomain*) this;
+  const _dbPowerDomain* obj = reinterpret_cast<const _dbPowerDomain*>(this);
   return obj->top_;
 }
 
 void dbPowerDomain::setParent(dbPowerDomain* parent)
 {
-  _dbPowerDomain* obj = (_dbPowerDomain*) this;
+  _dbPowerDomain* obj = reinterpret_cast<_dbPowerDomain*>(this);
 
   obj->parent_ = parent->getImpl()->getOID();
 }
 
 dbPowerDomain* dbPowerDomain::getParent() const
 {
-  _dbPowerDomain* obj = (_dbPowerDomain*) this;
+  const _dbPowerDomain* obj = reinterpret_cast<const _dbPowerDomain*>(this);
   if (obj->parent_ == 0) {
     return nullptr;
   }
-  _dbBlock* par = (_dbBlock*) obj->getOwner();
-  return (dbPowerDomain*) par->powerdomain_tbl_->getPtr(obj->parent_);
+  _dbBlock* par = static_cast<_dbBlock*>(obj->getOwner());
+  return reinterpret_cast<dbPowerDomain*>(
+      par->powerdomain_tbl_->getPtr(obj->parent_));
 }
 
 void dbPowerDomain::setVoltage(float voltage)
 {
-  _dbPowerDomain* obj = (_dbPowerDomain*) this;
+  _dbPowerDomain* obj = reinterpret_cast<_dbPowerDomain*>(this);
 
   obj->voltage_ = voltage;
 }
 
 float dbPowerDomain::getVoltage() const
 {
-  _dbPowerDomain* obj = (_dbPowerDomain*) this;
+  const _dbPowerDomain* obj = reinterpret_cast<const _dbPowerDomain*>(this);
   return obj->voltage_;
 }
 
 // User Code Begin dbPowerDomainPublicMethods
 dbPowerDomain* dbPowerDomain::create(dbBlock* block, const char* name)
 {
-  _dbBlock* _block = (_dbBlock*) block;
+  _dbBlock* _block = impl(block);
   if (_block->powerdomain_hash_.hasMember(name)) {
     return nullptr;
   }
@@ -211,7 +209,7 @@ dbPowerDomain* dbPowerDomain::create(dbBlock* block, const char* name)
   pd->name_ = safe_strdup(name);
 
   _block->powerdomain_hash_.insert(pd);
-  return (dbPowerDomain*) pd;
+  return pub(pd);
 }
 
 void dbPowerDomain::destroy(dbPowerDomain* pd)
@@ -221,78 +219,77 @@ void dbPowerDomain::destroy(dbPowerDomain* pd)
 
 void dbPowerDomain::addElement(const std::string& element)
 {
-  _dbPowerDomain* obj = (_dbPowerDomain*) this;
+  _dbPowerDomain* obj = impl(this);
   obj->elements_.push_back(element);
 }
 
 void dbPowerDomain::setGroup(dbGroup* group)
 {
-  _dbPowerDomain* obj = (_dbPowerDomain*) this;
-  _dbGroup* _group = (_dbGroup*) group;
+  _dbPowerDomain* obj = impl(this);
+  _dbGroup* _group = impl(group);
   obj->group_ = _group->getOID();
 }
 
-std::vector<std::string> dbPowerDomain::getElements()
+std::vector<std::string> dbPowerDomain::getElements() const
 {
-  _dbPowerDomain* obj = (_dbPowerDomain*) this;
+  const _dbPowerDomain* obj = impl(this);
   return obj->elements_;
 }
 
 void dbPowerDomain::addPowerSwitch(dbPowerSwitch* ps)
 {
-  _dbPowerDomain* obj = (_dbPowerDomain*) this;
+  _dbPowerDomain* obj = impl(this);
   obj->power_switch_.push_back(ps->getImpl()->getOID());
 }
 void dbPowerDomain::addIsolation(dbIsolation* iso)
 {
-  _dbPowerDomain* obj = (_dbPowerDomain*) this;
+  _dbPowerDomain* obj = impl(this);
   obj->isolation_.push_back(iso->getImpl()->getOID());
 }
 
 void dbPowerDomain::addLevelShifter(dbLevelShifter* shifter)
 {
-  _dbPowerDomain* obj = (_dbPowerDomain*) this;
+  _dbPowerDomain* obj = impl(this);
   obj->levelshifters_.push_back(shifter->getImpl()->getOID());
 }
 
-std::vector<dbPowerSwitch*> dbPowerDomain::getPowerSwitches()
+std::vector<dbPowerSwitch*> dbPowerDomain::getPowerSwitches() const
 {
-  _dbPowerDomain* obj = (_dbPowerDomain*) this;
-  _dbBlock* par = (_dbBlock*) obj->getOwner();
+  const _dbPowerDomain* obj = impl(this);
+  _dbBlock* par = static_cast<_dbBlock*>(obj->getOwner());
 
   std::vector<dbPowerSwitch*> switches;
 
   for (const auto& ps : obj->power_switch_) {
-    switches.push_back((dbPowerSwitch*) par->powerswitch_tbl_->getPtr(ps));
+    switches.push_back(pub(par->powerswitch_tbl_->getPtr(ps)));
   }
 
   return switches;
 }
 
-std::vector<dbIsolation*> dbPowerDomain::getIsolations()
+std::vector<dbIsolation*> dbPowerDomain::getIsolations() const
 {
-  _dbPowerDomain* obj = (_dbPowerDomain*) this;
-  _dbBlock* par = (_dbBlock*) obj->getOwner();
+  const _dbPowerDomain* obj = impl(this);
+  _dbBlock* par = static_cast<_dbBlock*>(obj->getOwner());
 
   std::vector<dbIsolation*> isolations;
 
   for (const auto& iso : obj->isolation_) {
-    isolations.push_back((dbIsolation*) par->isolation_tbl_->getPtr(iso));
+    isolations.push_back(pub(par->isolation_tbl_->getPtr(iso)));
   }
 
   return isolations;
 }
 
-std::vector<dbLevelShifter*> dbPowerDomain::getLevelShifters()
+std::vector<dbLevelShifter*> dbPowerDomain::getLevelShifters() const
 {
-  _dbPowerDomain* obj = (_dbPowerDomain*) this;
-  _dbBlock* par = (_dbBlock*) obj->getOwner();
+  const _dbPowerDomain* obj = impl(this);
+  _dbBlock* par = static_cast<_dbBlock*>(obj->getOwner());
 
   std::vector<dbLevelShifter*> levelshifters;
 
   for (const auto& shifter : obj->levelshifters_) {
-    levelshifters.push_back(
-        (dbLevelShifter*) par->levelshifter_tbl_->getPtr(shifter));
+    levelshifters.push_back(pub(par->levelshifter_tbl_->getPtr(shifter)));
   }
 
   return levelshifters;
@@ -300,13 +297,13 @@ std::vector<dbLevelShifter*> dbPowerDomain::getLevelShifters()
 
 void dbPowerDomain::setArea(const Rect& area)
 {
-  _dbPowerDomain* obj = (_dbPowerDomain*) this;
+  _dbPowerDomain* obj = impl(this);
   obj->area_ = area;
 }
 
-bool dbPowerDomain::getArea(Rect& area)
+bool dbPowerDomain::getArea(Rect& area) const
 {
-  _dbPowerDomain* obj = (_dbPowerDomain*) this;
+  const _dbPowerDomain* obj = impl(this);
   if (obj->area_.isInverted()) {  // area unset
     return false;
   }

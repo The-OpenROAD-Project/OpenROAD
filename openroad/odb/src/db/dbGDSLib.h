@@ -28,7 +28,7 @@ class _dbGDSLib : public _dbObject
   bool operator==(const _dbGDSLib& rhs) const;
   bool operator!=(const _dbGDSLib& rhs) const { return !operator==(rhs); }
   dbObjectTable* getObjectTable(dbObjectType type);
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   _dbGDSStructure* findStructure(const char* name);
 
@@ -44,4 +44,18 @@ dbOStream& operator<<(dbOStream& stream, const std::tm& tm);
 
 dbIStream& operator>>(dbIStream& stream, _dbGDSLib& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbGDSLib& obj);
+class dbGDSLib;
+
+template <>
+struct dbImplType<dbGDSLib>
+{
+  using type = _dbGDSLib;
+};
+
+template <>
+struct dbPublicType<_dbGDSLib>
+{
+  using type = dbGDSLib;
+};
+
 }  // namespace odb
