@@ -791,15 +791,24 @@ void FlexDR::processWorkersBatch(
     std::iota(exec_order.begin(), exec_order.end(), size_t{0});
   }
   ThreadException exception;
-#pragma omp parallel for schedule(dynamic, 1)
-  for (size_t k = 0; k < n; ++k) {
-    try {
-      workers_batch[exec_order[k]]->main(getDesign());
-      if (router_cfg_->VERBOSE > 0) {
-        printIterationProgress(logger_, iter_prog, num_markers);
+  // libomp compiles schedule(dynamic, 1) as nonmonotonic static_steal, which
+  // hands each thread a contiguous chunk and defeats the heavy-first order.
+  std::atomic<size_t> next_k{0};
+#pragma omp parallel
+  {
+    while (true) {
+      const size_t k = next_k.fetch_add(1, std::memory_order_relaxed);
+      if (k >= n) {
+        break;
       }
-    } catch (...) {
-      exception.capture();
+      try {
+        workers_batch[exec_order[k]]->main(getDesign());
+        if (router_cfg_->VERBOSE > 0) {
+          printIterationProgress(logger_, iter_prog, num_markers);
+        }
+      } catch (...) {
+        exception.capture();
+      }
     }
   }
   exception.rethrow();
