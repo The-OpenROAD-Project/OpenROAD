@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -401,7 +402,22 @@ TEST_F(GlobalRouterTest, CugrImplicitMazeRouteAndCommitDeltaPreserveDemand)
     }
   }
   ASSERT_GT(moved_insts, 0);
-  ASSERT_NO_THROW(grt_.endIncremental(/*save_guides=*/true));
+  logger_.redirectStringBegin();
+  EXPECT_NO_THROW(grt_.endIncremental(/*save_guides=*/true));
+  const std::string demand_log = logger_.redirectStringEnd();
+  constexpr const char* kExpectedDemandLine
+      = "[DEBUG GRT-verify_demand] demand round-trip [incremental]: "
+        "max_diff=0 mismatched_edges=0 max_residual_base=0 leaked_edges=0";
+  int verified_lines = 0;
+  std::istringstream stream(demand_log);
+  std::string line;
+  while (std::getline(stream, line)) {
+    if (line.find("[DEBUG GRT-verify_demand]") != std::string::npos) {
+      EXPECT_EQ(line, kExpectedDemandLine);
+      ++verified_lines;
+    }
+  }
+  EXPECT_GT(verified_lines, 0) << demand_log;
   EXPECT_FALSE(grt_.getRoutes().empty());
 }
 
