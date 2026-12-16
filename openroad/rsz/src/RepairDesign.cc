@@ -404,7 +404,7 @@ void RepairDesign::repairDesign(
                 auto [worst, added] = drvr_with_load_slew_viol.try_emplace(
                     graph_->pinDrvrVertex(drvr_pin), corner, slack);
                 if (!added && slack < worst->second.slack) {
-                  worst->second = {corner, slack};
+                  worst->second = {.scene = corner, .slack = slack};
                 }
                 debugPrint(logger_,
                            RSZ,
