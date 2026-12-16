@@ -14,6 +14,7 @@
 #include "dft/Dft.hh"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbSet.h"
 #include "sta/NetworkClass.hh"
 #include "sta/SdcClass.hh"
 #include "sta/Units.hh"
@@ -33,15 +34,16 @@ class TestDftExecutePlan : public tst::Fixture
  protected:
   TestDftExecutePlan()
   {
-    readLiberty(kTestRoot + "sky130hd/sky130_fd_sc_hd__tt_025C_1v80.lib");
+    using namespace std::string_literals;
+    readLiberty(kTestRoot + "sky130hd/sky130_fd_sc_hd__tt_025C_1v80.lib"s);
     lib_ = loadTechAndLib(
-        "sky130", "sky130hd", kTestRoot + "sky130hd/sky130hd.tlef");
-    updateLib(lib_, kTestRoot + "sky130hd/sky130_fd_sc_hd_merged.lef");
+        "sky130", "sky130hd", kTestRoot + "sky130hd/sky130hd.tlef"s);
+    updateLib(lib_, kTestRoot + "sky130hd/sky130_fd_sc_hd_merged.lef"s);
     sta_->postReadLef(/*tech=*/nullptr, lib_);
     db_network_ = sta_->getDbNetwork();
   }
 
-  static inline const std::string kTestRoot = "_main/openroad/dft/test/";
+  static constexpr const char* kTestRoot = "_main/openroad/dft/test/";
 
   // Reads the design and defines a clock on its "clock" port
   void readDesign(const std::string& verilog_file, const char* top)

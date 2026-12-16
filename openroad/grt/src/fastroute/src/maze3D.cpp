@@ -687,6 +687,38 @@ float FastRouteCore::getMazeRouteCost3D(const int net_id,
   return base_cost + wire_resistance_cost;
 }
 
+Maze3DViaCosts FastRouteCore::computeMaze3DViaCosts()
+{
+  Maze3DViaCosts costs;
+  costs.down_default.assign(num_layers_, static_cast<float>(via_cost_));
+  costs.up_default.assign(num_layers_, static_cast<float>(via_cost_));
+  if (num_layers_ > 0) {
+    costs.down_default.front() = 0.0f;
+    costs.up_default.back() = 0.0f;
+  }
+  costs.down_res_aware = costs.down_default;
+  costs.up_res_aware = costs.up_default;
+  if (enable_resistance_aware_ && !db_layers_.empty()) {
+    const bool saved_res_aware = resistance_aware_;
+    resistance_aware_ = true;
+    for (int l = 0; l < num_layers_; l++) {
+      if (l > 0) {
+        costs.down_res_aware[l]
+            = static_cast<float>(via_cost_) + getViaCost(l, l - 1);
+      }
+      if (l < num_layers_ - 1) {
+        costs.up_res_aware[l]
+            = static_cast<float>(via_cost_) + getViaCost(l, l + 1);
+      }
+    }
+    resistance_aware_ = saved_res_aware;
+    if (num_layers_ > 0) {
+      costs.default_wire_res = getTechLayer(0, false)->getResistance();
+    }
+  }
+  return costs;
+}
+
 void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
                                          int ripupTHlb,
                                          int ripupTHub)
@@ -710,21 +742,29 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
   // incremental optimizations
   const int endIND = enable_resistance_aware_ ? tree_order_pv_.size()
                                               : tree_order_pv_.size() * 0.9;
+  if (endIND <= 0) {
+    return;
+  }
   const int max_reroute_iter
       = (is_incremental_grt_ && enable_resistance_aware_) ? 5 : 0;
   int recovered_nets = 0;
 
+  const Maze3DViaCosts via_costs = computeMaze3DViaCosts();
+  // Nothing in the loop reads resistance_aware_, so set its post-loop value
+  // from the final net entry upfront rather than mutate it inside the loop.
+  resistance_aware_
+      = enable_resistance_aware_
+        && nets_[tree_order_pv_[endIND - 1].treeIndex]->isResAware();
+
   Maze3DScratch& scratch = maze_3d_scratch_;
   scratch.num_layers = num_layers_;
   scratch.big_int = BIG_INT;
+  scratch.wire_step_cost.resize(num_layers_);
   const Edge3D* h_edges_base = h_edges_3D_.data();
   const Edge3D* v_edges_base = v_edges_3D_.data();
   const int x_grid = x_grid_;
   const int layer_stride = grid_hv_;
-
-  std::vector<float> wire_step_cost(num_layers_);
-  std::vector<float> down_via_cost(num_layers_, 0.0f);
-  std::vector<float> up_via_cost(num_layers_, 0.0f);
+  std::vector<float>& wire_step_cost = scratch.wire_step_cost;
 
   for (int orderIndex = 0; orderIndex < endIND; orderIndex++) {
     const int netID = tree_order_pv_[orderIndex].treeIndex;
@@ -741,7 +781,7 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
     }
 
     // Enable resistance aware routing only if the net needs it
-    resistance_aware_ = enable_resistance_aware_ && net->isResAware();
+    const bool net_res_aware = enable_resistance_aware_ && net->isResAware();
     if (enable_resistance_aware_) {
       // Skip unconstrained non-clock nets (also excluded from res-aware in
       // updateSlacks) and, in initial GRT, nets with non-negative slack.
@@ -753,17 +793,18 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
       }
     }
 
-    // Precompute per-layer step costs for this net. (0,0)-(1,0) represents a
-    // unit-length wire step (|Δx|+|Δy| = 1); via costs ignore coordinates.
+    const std::vector<float>& down_via_cost
+        = net_res_aware ? via_costs.down_res_aware : via_costs.down_default;
+    const std::vector<float>& up_via_cost
+        = net_res_aware ? via_costs.up_res_aware : via_costs.up_default;
     for (int l = 0; l < num_layers_; l++) {
-      wire_step_cost[l] = getMazeRouteCost3D(netID, l, l, 0, 0, 1, 0, false);
-      if (l > 0) {
-        down_via_cost[l]
-            = getMazeRouteCost3D(netID, l, l - 1, 0, 0, 0, 0, true);
+      int wcost = 0;
+      if (net_res_aware && via_costs.default_wire_res > 0.0) {
+        const double cost = std::ceil(getWireResistance(l, tile_size_, net)
+                                      / via_costs.default_wire_res);
+        wcost = static_cast<int>(std::min<double>(cost, BIG_INT));
       }
-      if (l < num_layers_ - 1) {
-        up_via_cost[l] = getMazeRouteCost3D(netID, l, l + 1, 0, 0, 0, 0, true);
-      }
+      wire_step_cost[l] = 1.0f + wcost;
     }
 
     int enlarge = expand;
@@ -891,7 +932,7 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
 
           if (min_layer <= curL && curL <= max_layer) {
             const int new_len = cur_path_len + 1;
-            const float penalty = (new_len > original_len && resistance_aware_)
+            const float penalty = (new_len > original_len && net_res_aware)
                                       ? detour_penalty_
                                       : 0;
             const float tmp = cur_d1 + wire_step_cost[curL] + penalty;
@@ -1094,7 +1135,7 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
           // split neighbor edge and return id new node
           n1 = splitEdge(treeedges, treenodes, n2, n1, edgeID);
           // calculate TreeNode variables for new node
-          setTreeNodesVariables(netID);
+          setTreeNodesVariables(netID, scratch.coord_dedup_map);
         }
         if (n1 >= num_terminals && (E1x != n1x || E1y != n1y))
         // n1 is not a pin and E1!=n1, then make change to subtree1,
@@ -1261,7 +1302,7 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
           // split neighbor edge and return id new node
           n2 = splitEdge(treeedges, treenodes, n1, n2, edgeID);
           // calculate TreeNode variables for new node
-          setTreeNodesVariables(netID);
+          setTreeNodesVariables(netID, scratch.coord_dedup_map);
         }
         if (n2 >= num_terminals && (E2x != n2x || E2y != n2y))
         // n2 is not a pin and E2!=n2, then make change to subtree2,
@@ -1463,7 +1504,7 @@ void FastRouteCore::mazeRouteMSMDOrder3D(int expand,
         if (!n1Shift && !n2Shift) {
           continue;
         }
-        setTreeNodesVariables(netID);
+        setTreeNodesVariables(netID, scratch.coord_dedup_map);
       }  // edges loop
 
       // Deduplicate the retry set.

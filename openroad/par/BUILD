@@ -62,7 +62,7 @@ cc_library(
         "//openroad/sta:opensta_lib",
         "//openroad/utl",
         "@boost.range",
-        "@openmp",
+        "@openmp",  # buildcleaner: keep as we use pragma omp and -fopenmp
         "@or-tools//ortools/linear_solver",
         "@or-tools//ortools/linear_solver:linear_solver_base",
     ],

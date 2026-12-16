@@ -3,12 +3,13 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <initializer_list>
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -192,9 +193,10 @@ class PlaceIos : public tst::Fixture
   void setPinLayers(std::initializer_list<const char*> hor,
                     std::initializer_list<const char*> ver)
   {
-    for (const auto& [name, layers] :
-         {std::pair{"placer_config_io_pin_hor_layers", hor},
-          std::pair{"placer_config_io_pin_ver_layers", ver}}) {
+    for (const auto& [name, layers] : {
+             std::pair{"placer_config_io_pin_hor_layers", hor},
+             std::pair{"placer_config_io_pin_ver_layers", ver},
+         }) {
       std::string names;
       for (const char* layer_name : layers) {
         names += std::string(names.empty() ? "" : " ") + layer_name;
@@ -236,11 +238,16 @@ class PlaceIos : public tst::Fixture
     logger_.redirectStringBegin();
     place();
     const std::string log = logger_.redirectStringEnd();
-    const size_t at = log.find("Moved ");
+    constexpr std::string_view kPrefix = "Moved ";
+    const size_t at = log.find(kPrefix);
     EXPECT_NE(at, std::string::npos) << log;
-    int moved = -1;
-    std::sscanf(log.c_str() + at, "Moved %d", &moved);
-    return moved;
+    if (at == std::string::npos) {
+      return -1;
+    }
+    const char* start = log.c_str() + at + kPrefix.size();
+    char* end = nullptr;
+    const auto moved = std::strtol(start, &end, 10);
+    return end != start ? static_cast<int>(moved) : -1;
   }
 
   odb::dbBox* pinBox(odb::dbBTerm* bterm) const
@@ -461,10 +468,12 @@ TEST_F(PlaceIos, PinsKeepTheMinDistanceOfTheirLayer)
   EXPECT_EQ(placeAndCountMoved(), 0);
 
   // The track steps are 280 on metal3 and 560 on the others.
-  const std::map<std::string, int> pitch{{"metal3", 3 * 280},
-                                         {"metal4", 3 * 560},
-                                         {"metal5", 560},
-                                         {"metal6", 560}};
+  const std::map<std::string, int> pitch{
+      {"metal3", 3 * 280},
+      {"metal4", 3 * 560},
+      {"metal5", 560},
+      {"metal6", 560},
+  };
   std::map<std::pair<std::string, char>, std::vector<int>> along;
   for (odb::dbBTerm* bterm : block_->getBTerms()) {
     expectOnTrack(bterm);
@@ -668,13 +677,15 @@ TEST_F(PlaceIos, TopLayerPinsStayInTheirRegion)
   odb::dbTechLayer* metal10 = layer("metal10");
   // define_pin_shape_pattern -x_step 1.6 -y_step 1.6 -region {5 5 25 25}
   // -size {1.6 2.5} in a 2000 DBU/um design.
-  block_->setBTermTopLayerGrid({.layer = metal10,
-                                .x_step = 3200,
-                                .y_step = 3200,
-                                .region = odb::Rect(10000, 10000, 50000, 50000),
-                                .pin_width = 3200,
-                                .pin_height = 5000,
-                                .keepout = metal10->getSpacing(5000)});
+  block_->setBTermTopLayerGrid({
+      .layer = metal10,
+      .x_step = 3200,
+      .y_step = 3200,
+      .region = odb::Rect(10000, 10000, 50000, 50000),
+      .pin_width = 3200,
+      .pin_height = 5000,
+      .keepout = metal10->getSpacing(5000),
+  });
   const odb::Rect region(20000, 20000, 40000, 40000);
   std::vector<odb::dbBTerm*> constrained;
   for (const char* name : {"clk", "reset", "req_val", "resp_rdy"}) {

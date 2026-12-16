@@ -211,6 +211,17 @@ struct PendingGraphUpdate
   FrNet* net = nullptr;
 };
 
+// Via costs depend only on layer and resistance awareness, so one pass
+// reuses these tables and the reference wire resistance for every net.
+struct Maze3DViaCosts
+{
+  std::vector<float> down_default;
+  std::vector<float> up_default;
+  std::vector<float> down_res_aware;
+  std::vector<float> up_res_aware;
+  double default_wire_res = 0.0;
+};
+
 // Reusable scratch buffers for 3D maze routing, sized to the active edge's
 // local routing region [region_x1, region_x2] x [region_y1, region_y2].
 struct Maze3DScratch
@@ -232,6 +243,8 @@ struct Maze3DScratch
   std::vector<parent3D> pr;
   std::vector<uint8_t> pop_heap2;
   std::vector<bool> visited;
+  std::vector<float> wire_step_cost;
+  std::unordered_map<uint32_t, int> coord_dedup_map;
   MinHeap3D src_heap;
   // Optional buffer deferring 2D graph updates for deterministic replay.
   std::vector<PendingGraphUpdate>* pending_updates = nullptr;
@@ -247,6 +260,17 @@ struct Maze3DScratch
   }
 
   void resetRegion(int x1, int x2, int y1, int y2);
+};
+
+// Reusable scratch buffers for FastRouteCore::findOpenPath, indexed by
+// (gcell, direction of arrival). An entry is valid only while its seen
+// value equals stamp, so a new search only increments stamp.
+struct OpenPathScratch
+{
+  std::vector<int32_t> cost;
+  std::vector<uint32_t> seen;
+  std::vector<uint8_t> from;
+  uint32_t stamp = 0;
 };
 
 struct CostParams
@@ -610,6 +634,27 @@ class FastRouteCore
                                    const CostParams& cost_params,
                                    float& slack_th);
   void convertToMazeroute();
+  // The pattern routes stay inside a tree edge's bounding box, so one between
+  // two points on either side of a region that every layer blocks (a cut-out
+  // of a polygon die, a fully blocked macro) crosses it; only the overflow
+  // iterations would take it around, and there may be none. Each tree edge
+  // that uses a 2D edge with no capacity takes the shortest path, then the
+  // fewest bends, through edges that have capacity, whatever their usage; one
+  // with no such path keeps its route. Returns whether any tree edge was
+  // rerouted.
+  bool routeAroundBlockedEdges();
+  // The (net id, tree edge id) of each maze-routed tree edge that uses a 2D
+  // edge with no capacity.
+  std::vector<std::pair<int, int>> treeEdgesCrossingBlockedEdges() const;
+  // Labels each gcell, at y * x_grid_ + x, with its connected component
+  // through 2D edges that have capacity.
+  std::vector<int> labelOpenComponents() const;
+  // A* over (gcell, direction of arrival) from source to target, each step
+  // costing kStep and each bend 1, through 2D edges with capacity. Returns
+  // the gcells of the path, empty when there is none.
+  std::vector<GPoint3D> findOpenPath(const GPoint3D& source,
+                                     const GPoint3D& target,
+                                     OpenPathScratch& scratch) const;
   int getOverflow2D(int* maxOverflow);
   int getOverflow2Dmaze(int* maxOverflow, int* tUsage);
   int scanOverflow2D(int* maxOverflow);
@@ -706,6 +751,7 @@ class FastRouteCore
                            int to_y,
                            bool is_via);
   void mazeRouteMSMDOrder3D(int expand, int ripupTHlb, int ripupTHub);
+  Maze3DViaCosts computeMaze3DViaCosts();
   bool canRunMaze3D(int overflow_2d) const;
   void addNeighborPoints(int netID,
                          int n1,
@@ -829,7 +875,8 @@ class FastRouteCore
   void releaseNetResources(int netID);
 
   // utility functions
-  void setTreeNodesVariables(int netID);
+  void setTreeNodesVariables(int netID,
+                             std::unordered_map<uint32_t, int>& coord_map);
   int splitEdge(std::vector<TreeEdge>& treeedges,
                 std::vector<TreeNode>& treenodes,
                 int n1,
@@ -1093,11 +1140,6 @@ class FastRouteCore
   std::vector<int> xcor_;
   std::vector<int> ycor_;
   std::vector<int> dcor_;
-  // Scratch map for setTreeNodesVariables() coordinate deduplication.
-  // Maps a packed (x,y) grid position to the dcor index of the first node
-  // inserted at that position, replacing an O(numpoints^2) linear scan with
-  // O(1) average lookups. Reused across calls to avoid per-call allocation.
-  std::unordered_map<uint32_t, int> tree_node_coord_dedup_;
 
   std::vector<FrNet*> nets_;
   std::unordered_map<odb::dbNet*, int> db_net_id_map_;  // db net -> net id

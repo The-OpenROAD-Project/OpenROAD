@@ -422,6 +422,7 @@ cc_test(
         "//openroad/sta:opensta_lib",
         "//openroad/tst",
         "//openroad/utl",
+        "@fmt",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
