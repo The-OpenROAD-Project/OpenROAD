@@ -370,7 +370,7 @@ class ClangTidyRunner
           static const std::regex check_finding(
               R"(\[[a-zA-Z0-9.]+-[a-zA-Z0-9.-]+\])");
           if (!std::regex_search(out, check_finding)) {
-            std::cerr << "\ncignoring lang-tidy failure on "
+            std::cerr << "\nignoring clang-tidy failure on "
                       << work.first.string() << "; ignoring:\n"
                       << out << "\n";
             std::error_code ignored_error;
