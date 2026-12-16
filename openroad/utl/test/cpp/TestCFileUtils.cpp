@@ -168,7 +168,7 @@ TEST(Utl, stream_handler_gzip_compression_levels)
   const char* filename_l9 = "test_l9.txt.gz";
 
   std::string kTestData;
-  kTestData.reserve(100000 * 27);
+  kTestData.reserve(size_t{100000} * 27);
   for (int i = 0; i < 100000; ++i) {
     kTestData.append("abcdefghijklmnopqrstuvwxyz\n");
   }
@@ -490,8 +490,6 @@ TEST(Utl, file_handler_exception_handling)
 
 TEST(Utl, metrics_server_responds_with_basic_metric)
 {
-  using namespace std::chrono_literals;
-
   Logger logger;
   logger.startPrometheusEndpoint(0);
   std::shared_ptr<PrometheusRegistry> registry = logger.getRegistry();
@@ -502,7 +500,8 @@ TEST(Utl, metrics_server_responds_with_basic_metric)
   auto& test_gauge = test_gauge_family.Add({});
   test_gauge.Set(10101);
 
-  const auto deadline = std::chrono::steady_clock::now() + 10s;
+  const auto deadline
+      = std::chrono::steady_clock::now() + std::chrono::seconds(10);
   while (!logger.isPrometheusServerReadyToServe()) {
     if (logger.hasPrometheusServerStartupFailed()) {
       GTEST_SKIP() << "Prometheus endpoint could not start in this runtime.";
@@ -513,12 +512,12 @@ TEST(Utl, metrics_server_responds_with_basic_metric)
           << "Prometheus endpoint did not become ready before timeout.";
     }
 
-    std::this_thread::sleep_for(10ms);
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
 
   uint16_t port = logger.getPrometheusPort();
   std::string response
-      = MakeHttpRequest("localhost", fmt::format("{}", port), "/metrics");
+      = MakeHttpRequest("localhost", std::to_string(port), "/metrics");
   EXPECT_THAT(response, HasSubstr("10101"));
 }
 

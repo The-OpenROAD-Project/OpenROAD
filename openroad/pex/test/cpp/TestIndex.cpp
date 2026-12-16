@@ -60,7 +60,7 @@ std::vector<IndexBox> randomBlock(std::mt19937& rng)
 
 TEST(Index, QueriesEqualABruteForceScan)
 {
-  std::mt19937 rng(7);
+  std::mt19937 rng(7);  // NOLINT(bugprone-random-generator-seed)
   const std::vector<IndexBox> boxes = randomBlock(rng);
   const Index one(boxes, 3, 1, Index::Layout::kTracks);
   const Index four(boxes, 3, 4, Index::Layout::kTrees);
