@@ -5,11 +5,15 @@
 
 #include <memory>
 #include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "OptimizationPolicy.hh"
 #include "OptimizerTypes.hh"
 #include "db_sta/dbSta.hh"
 #include "est/EstimateParasitics.h"
+#include "fmt/format.h"
 #include "lr/DualMultipliers.hh"
 #include "lr/LrState.hh"
 #include "lr/ObjectivePower.hh"
@@ -103,12 +107,21 @@ void GlobalSizingPolicy::reportSummary(const LrState& state,
                   total_cap_reverts,
                   cap_recheck_bound_hit ? " (pass limit reached)" : "");
   }
+  const std::string total_power_str
+      = state.config->power_objective
+                == GlobalSizingConfig::PowerObjective::kTotal
+            ? fmt::format("total_power {:.3g} -> {:.3g}W ({:+.2f}%); ",
+                          pre.total_power,
+                          post.total_power,
+                          rel(post.total_power, pre.total_power))
+            : "";
   logger_->info(RSZ,
                 409,
                 "GLOBAL_SIZING QoR: "
                 "WNS {} -> {} ({}); "
                 "TNS {} -> {} ({}); "
                 "leakage {:.3g} -> {:.3g}W ({:+.2f}%); "
+                "{}"
                 "area {:.3g} -> {:.3g}m^2 ({:+.2f}%).",
                 sta::delayAsString(wns_pre, 3, sta_),
                 sta::delayAsString(wns_post, 3, sta_),
@@ -119,6 +132,7 @@ void GlobalSizingPolicy::reportSummary(const LrState& state,
                 pre.total_leakage,
                 post.total_leakage,
                 rel(post.total_leakage, pre.total_leakage),
+                total_power_str,
                 pre.total_area,
                 post.total_area,
                 rel(post.total_area, pre.total_area));
@@ -212,7 +226,18 @@ void GlobalSizingPolicy::iterate()
 
   const float timing_weight = sweep_engine.computeTimingWeightBase(state);
 
-  int total_committed = 0;
+  std::vector<std::pair<sta::Instance*, sta::LibertyCell*>> initial_cells;
+  {
+    std::unique_ptr<sta::LeafInstanceIterator> iit(
+        network_->leafInstanceIterator());
+    while (iit->hasNext()) {
+      sta::Instance* inst = iit->next();
+      if (sta::LibertyCell* cell = network_->libertyCell(inst)) {
+        initial_cells.emplace_back(inst, cell);
+      }
+    }
+  }
+
   int total_attempted = 0;
   int total_upsizes = 0;
   int total_downsizes = 0;
@@ -240,7 +265,6 @@ void GlobalSizingPolicy::iterate()
     sta_->findRequireds();
 
     ++iters_run;
-    total_committed += sweep.moves - sweep.cap_reverts;
     total_attempted += sweep.moves;
     total_upsizes += sweep.upsizes;
     total_downsizes += sweep.downsizes;
@@ -295,15 +319,21 @@ void GlobalSizingPolicy::iterate()
 
   const DesignSnap post
       = restored
-            ? computeDesignSnap(state, sweep_engine, /*include_power=*/false)
+            ? computeDesignSnap(state, sweep_engine, /*include_power=*/true)
             : last_iter_snap;
+  int net_replaced = 0;
+  for (const auto& [inst, orig_cell] : initial_cells) {
+    if (network_->libertyCell(inst) != orig_cell) {
+      ++net_replaced;
+    }
+  }
   reportSummary(state,
                 pre,
                 post,
                 wns_pre,
                 tns_pre,
                 iters_run,
-                total_committed,
+                net_replaced,
                 total_attempted,
                 total_upsizes,
                 total_downsizes,

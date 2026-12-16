@@ -8,7 +8,7 @@
 [INFO RSZ-0450] GLOBAL_SIZING: timing phase ended after 2 iteration(s) (TNS target met); switching to power recovery [tns=0 wns=1.83526e-11 leakage=9.62937e-08 total_power=3.69313e-06 T=3.4e-10].
 [INFO RSZ-0451] GLOBAL_SIZING: stopped after 6 iteration(s) (2 timing + 4 power) in power phase (power improvement stalled) [tns=0 wns=1.83526e-11 leakage=9.62937e-08 total_power=3.69313e-06 T=3.4e-10].
 [INFO RSZ-0400] GLOBAL_SIZING: 1 cells replaced in 6 iterations (1 replacements attempted: 1 upsize, 0 downsize).
-[INFO RSZ-0409] GLOBAL_SIZING QoR: WNS -0.038 -> 0.018 (0.056); TNS -0.0 -> 0.0 (0.0); leakage 7.89e-08 -> 9.63e-08W (+22.04%); area 3.46e-12 -> 3.99e-12m^2 (+15.38%).
+[INFO RSZ-0409] GLOBAL_SIZING QoR: WNS -0.038 -> 0.018 (0.056); TNS -0.0 -> 0.0 (0.0); leakage 7.89e-08 -> 9.63e-08W (+22.04%); total_power 3.28e-06 -> 3.69e-06W (+12.67%); area 3.46e-12 -> 3.99e-12m^2 (+15.38%).
    Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
