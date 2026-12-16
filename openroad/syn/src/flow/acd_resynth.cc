@@ -349,8 +349,14 @@ void Resynthesis::resynthesizePin(const sta::Pin* head)
 
   ConePins cone(PinIdLess{db_network_});
   cone.insert(head);
-  expandCut(
-      0, {head}, 0, 0, 1, cone, {{head, nusers(head)}}, {{head, nusers(head)}});
+  expandCut(0,
+            {head},
+            0,
+            0,
+            1,
+            std::move(cone),
+            {{head, nusers(head)}},
+            {{head, nusers(head)}});
 
   if (logger_->debugCheck(utl::SYN, "acd_resynth", 1)) {
     if (pin_best_) {
@@ -1220,7 +1226,7 @@ void Resynthesis::evaluateCut(const std::vector<const sta::Pin*>& roots,
   if (!pin_best_ || gain > pin_best_->gain) {
     pin_best_ = Substitution{.leaves = leaves,
                              .original = orig_net,
-                             .replacement = cand,
+                             .replacement = std::move(cand),
                              .gain = gain};
   }
 }
