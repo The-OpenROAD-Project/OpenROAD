@@ -6,10 +6,12 @@
 #include <vector>
 
 #include "ObjectivePower.hh"
+#include "sta/Fuzzy.hh"
 #include "sta/GraphClass.hh"
 #include "sta/MinMax.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/ObjectId.hh"
+#include "sta/Scene.hh"
 
 namespace odb {
 class dbBlock;
@@ -132,16 +134,26 @@ struct LrState
 
   ObjectivePower objective_power;
 
+  struct SceneQuery
+  {
+    sta::SceneSeq scenes;
+    sta::DcalcAPIndex dcalc_ap = 0;
+  };
+  // Cached per-scene (SceneSeq, dcalc_ap) pairs populated in allocate() to
+  // avoid per-edge vector allocations in consistentArcRead / arcSlack / seed.
+  std::vector<SceneQuery> scene_queries;
+
   void allocate();
   void refreshLiveEdges();
 
   // Self-consistent (a_from, d, a_to) read of a data edge realizing its worst
   // propagated arrival so a_from + d <= a_to holds by construction.
+  // a_from/a_to remain sta::INF when no scene has a finite arrival on the edge.
   struct ConsistentArcRead
   {
-    float a_from = 0.0f;
+    float a_from = sta::INF;
     float d = 0.0f;
-    float a_to = 0.0f;
+    float a_to = sta::INF;
   };
   ConsistentArcRead consistentArcRead(sta::Edge* edge,
                                       sta::Vertex* from_v,

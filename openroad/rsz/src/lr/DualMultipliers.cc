@@ -19,6 +19,7 @@
 #include "sta/Graph.hh"
 #include "sta/GraphClass.hh"
 #include "sta/Liberty.hh"
+#include "sta/MinMax.hh"
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Sta.hh"
@@ -251,23 +252,31 @@ void seedStateAdaptive(LrState& state)
       sta::Vertex* to_v = e->to(graph);
 
       if (endpoints.contains(to_v)) {
-        const float a_k = sta::delayAsFloat(
-            state.sta->arrival(to_v,
-                               sta::RiseFallBoth::riseFall(),
-                               state.sta->scenes(),
-                               state.max));
-        const float r_k = sta::delayAsFloat(
-            state.sta->required(to_v,
-                                sta::RiseFallBoth::riseFall(),
-                                state.sta->scenes(),
-                                state.max));
-        if (sta::fuzzyInf(a_k) || sta::fuzzyInf(r_k)) {
+        float worst_a = sta::INF;
+        float worst_r = sta::INF;
+        float worst_slack = sta::INF;
+        for (const LrState::SceneQuery& q : state.scene_queries) {
+          const float a_k = sta::delayAsFloat(state.sta->arrival(
+              to_v, sta::RiseFallBoth::riseFall(), q.scenes, state.max));
+          const float r_k = sta::delayAsFloat(state.sta->required(
+              to_v, sta::RiseFallBoth::riseFall(), q.scenes, state.max));
+          if (sta::fuzzyInf(a_k) || sta::fuzzyInf(r_k)) {
+            continue;
+          }
+          const float s = r_k - a_k;
+          if (s < worst_slack) {
+            worst_slack = s;
+            worst_a = a_k;
+            worst_r = r_k;
+          }
+        }
+        if (sta::fuzzyInf(worst_slack)) {
           state.lambda[id] = floor;
           continue;
         }
         state.lambda[id]
-            = finiteSeed(mangirasArcLambda(a_k,
-                                           r_k,
+            = finiteSeed(mangirasArcLambda(worst_a,
+                                           worst_r,
                                            static_cast<float>(total_leak),
                                            static_cast<float>(total_min_leak),
                                            kSeedExponent));

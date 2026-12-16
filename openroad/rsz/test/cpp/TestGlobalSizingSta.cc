@@ -346,6 +346,22 @@ TEST_F(GlobalSizingStaTest, ConsistentArcReadAndArcSlackMatchOpenSta)
     }
   }
   EXPECT_GT(pins, 20);
+
+  // Unconstrained cell (no timing path reaching it) must yield INF, not 0.
+  odb::dbMaster* inv_master = db_->findMaster("INV_X1");
+  ASSERT_NE(inv_master, nullptr);
+  odb::dbInst* free_db = odb::dbInst::create(block_, inv_master, "u_free");
+  sta_->updateTiming(false);
+  sta::Instance* free_inst = db_network_->dbToSta(free_db);
+  sta::Vertex* free_out
+      = state.graph->pinDrvrVertex(db_network_->findPin(free_inst, "ZN"));
+  sta::VertexInEdgeIterator free_it(free_out, state.graph);
+  ASSERT_TRUE(free_it.hasNext());
+  sta::Edge* free_edge = free_it.next();
+  const LrState::ConsistentArcRead free_r = state.consistentArcRead(
+      free_edge, free_edge->from(state.graph), free_out);
+  EXPECT_TRUE(sta::fuzzyInf(free_r.a_from));
+  EXPECT_TRUE(sta::fuzzyInf(free_r.a_to));
 }
 
 class CarryAcrossSwapOnSta : public tst::Fixture
