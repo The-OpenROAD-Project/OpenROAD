@@ -1,0 +1,16 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO RET-0014] Retiming graph: 25 gates, 22 edges, 6 registers, 11 pinned gates, 3 fenced registers.
+ Round | Proposed | Trials | Kept | Class | Unmap | Added |     Area |         WNS |           TNS |  Viol | Worst
+       |          |        |      | Moves | Moves |       |          |             |               |       | Endpoint
+---------------------------------------------------------------------------------------------------------------------
+ start |        - |      - |    - |     - |     - |     - |        - |     -0.0453 |       -0.1236 |     3 | r4/D
+     1 |        5 |      1 |    5 |     5 |     0 |     1 |   +0.00% |     -0.0453 |       -0.0859 |     2 | r4/D
+ final |        5 |      1 |    5 |     5 |     0 |     1 |   +0.00% |     -0.0453 |       -0.0859 |     2 | r4/D
+---------------------------------------------------------------------------------------------------------------------
+[INFO RET-0053] Retime: slides 5, rounds 1, WNS -0.0453, TNS -0.0859, registers 8, placed 0, resized 0.
+r1: stays
+r3: stays
+r5: removed
+rx/D reads r1 (DFF_X1)
+ry/D reads g4 (INV_X1)
+g4/A reads r3 (DFF_X1)

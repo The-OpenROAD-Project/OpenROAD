@@ -1,0 +1,31 @@
+[WARNING STA-1212] asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 13178, timing group from output port.
+[WARNING STA-1212] asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 13211, timing group from output port.
+[WARNING STA-1212] asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 13244, timing group from output port.
+[WARNING STA-1212] asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 13277, timing group from output port.
+[WARNING STA-1212] asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 13310, timing group from output port.
+[WARNING STA-1212] asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 13343, timing group from output port.
+[WARNING STA-1212] asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 13376, timing group from output port.
+[WARNING STA-1212] asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 14772, timing group from output port.
+[WARNING STA-1212] asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 14805, timing group from output port.
+[WARNING STA-1212] asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 14838, timing group from output port.
+[INFO ODB-0227] LEF file: asap7/asap7_tech_1x_201209.lef, created 30 layers, 9 vias
+[INFO ODB-0227] LEF file: asap7/asap7sc7p5t_28_R_1x_220121a.lef, created 212 library cells
+worst slack max -44.87
+[INFO RET-0014] Retiming graph: 19 gates, 17 edges, 6 registers, 8 pinned gates, 0 fenced registers.
+ Round | Proposed | Trials | Kept | Class | Unmap | Added |     Area |         WNS |           TNS |  Viol | Worst
+       |          |        |      | Moves | Moves |       |          |             |               |       | Endpoint
+---------------------------------------------------------------------------------------------------------------------
+ start |        - |      - |    - |     - |     - |     - |        - |    -44.8740 |      -79.8499 |     2 | r7/D
+     1 |        2 |      1 |    2 |     2 |     0 |     2 |  -19.32% |    -29.2005 |      -47.1891 |     2 | r3/D
+     2 |        2 |      1 |    2 |     2 |     0 |     2 |   +0.00% |    -24.7444 |      -38.3311 |     2 | r3/D
+     3 |        2 |      1 |    2 |     2 |     0 |     2 |   +0.00% |    -13.5868 |      -21.2534 |     2 | r3/D
+     4 |        1 |      1 |    1 |     1 |     0 |     1 |   +0.00% |     -7.6667 |      -15.3333 |     2 | r3/D
+     5 |        1 |      1 |    1 |     1 |     0 |     1 |   +0.00% |     -7.6667 |      -10.4728 |     2 | r7/D
+ final |        8 |      5 |    8 |     8 |     0 |     8 |  -19.32% |     -7.6667 |      -10.4728 |     2 | r7/D
+---------------------------------------------------------------------------------------------------------------------
+[INFO RET-0053] Retime: slides 8, rounds 5, WNS -7.6667, TNS -10.4728, registers 4, placed 0, resized 0.
+worst slack max -7.67
+Retime output passed/skipped sequential equivalence test
+ret_ff_5 DFFHQNx1_ASAP7_75t_R top: CLK=clk D=j3 QN=ret_net_5 (g16/A)
+ret_ff_8 DFFHQNx1_ASAP7_75t_R top: CLK=clk D=n5 QN=ret_net_8 (g6/A)
+instances 23, nets 29

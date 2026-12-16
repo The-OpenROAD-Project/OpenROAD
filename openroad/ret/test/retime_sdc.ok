@@ -1,0 +1,69 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+disabled arc of g2
+[INFO RET-0014] Retiming graph: 6 gates, 5 edges, 2 registers, 3 pinned gates, 0 fenced registers.
+[INFO RET-0053] Retime: slides 0, rounds 0, WNS INF, TNS 0.0000, registers 2, placed 0, resized 0.
+case analysis on g2/A
+[INFO RET-0014] Retiming graph: 6 gates, 5 edges, 2 registers, 3 pinned gates, 0 fenced registers.
+[INFO RET-0053] Retime: slides 0, rounds 0, WNS INF, TNS 0.0000, registers 2, placed 0, resized 0.
+disabled arc of INV_X1
+[INFO RET-0014] Retiming graph: 6 gates, 5 edges, 2 registers, 6 pinned gates, 0 fenced registers.
+[INFO RET-0053] Retime: slides 0, rounds 0, WNS INF, TNS 0.0000, registers 2, placed 0, resized 0.
+disabled wire edge into r1
+[INFO RET-0014] Retiming graph: 6 gates, 5 edges, 2 registers, 3 pinned gates, 0 fenced registers.
+[INFO RET-0053] Retime: slides 0, rounds 0, WNS -0.0503, TNS -0.0503, registers 2, placed 0, resized 0.
+g0/ZN r1/D constraint
+false path to r1/D
+[INFO RET-0014] Retiming graph: 6 gates, 5 edges, 2 registers, 3 pinned gates, 0 fenced registers.
+[INFO RET-0053] Retime: slides 0, rounds 0, WNS -0.0503, TNS -0.0503, registers 2, placed 0, resized 0.
+disabled pin r1/D
+[INFO RET-0014] Retiming graph: 6 gates, 5 edges, 2 registers, 3 pinned gates, 0 fenced registers.
+[INFO RET-0053] Retime: slides 0, rounds 0, WNS -0.0503, TNS -0.0503, registers 2, placed 0, resized 0.
+derate on r1
+[INFO RET-0014] Retiming graph: 6 gates, 5 edges, 2 registers, 3 pinned gates, 0 fenced registers.
+[INFO RET-0053] Retime: slides 0, rounds 0, WNS -0.0542, TNS -0.0542, registers 2, placed 0, resized 0.
+input delay from r1/CK
+[INFO RET-0014] Retiming graph: 6 gates, 5 edges, 2 registers, 3 pinned gates, 0 fenced registers.
+[INFO RET-0053] Retime: slides 0, rounds 0, WNS -0.0503, TNS -0.0503, registers 2, placed 0, resized 0.
+path margin from r1 to r2
+[INFO RET-0014] Retiming graph: 6 gates, 5 edges, 2 registers, 3 pinned gates, 0 fenced registers.
+[INFO RET-0053] Retime: slides 0, rounds 0, WNS -0.0703, TNS -0.0703, registers 2, placed 0, resized 0.
+path margin through g2
+[INFO RET-0014] Retiming graph: 6 gates, 5 edges, 2 registers, 3 pinned gates, 0 fenced registers.
+ Round | Proposed | Trials | Kept | Class | Unmap | Added |     Area |         WNS |           TNS |  Viol | Worst
+       |          |        |      | Moves | Moves |       |          |             |               |       | Endpoint
+---------------------------------------------------------------------------------------------------------------------
+ start |        - |      - |    - |     - |     - |     - |        - |     -0.0703 |       -0.0703 |     4 | r2/D
+     1 |        1 |      1 |    1 |     1 |     0 |     1 |   +0.00% |     -0.0663 |       -0.0663 |     3 | r2/D
+ final |        1 |      1 |    1 |     1 |     0 |     1 |   +0.00% |     -0.0663 |       -0.0663 |     3 | r2/D
+---------------------------------------------------------------------------------------------------------------------
+[INFO RET-0053] Retime: slides 1, rounds 1, WNS -0.0663, TNS -0.0663, registers 2, placed 0, resized 0.
+max_delay/setup group clk
+
+                                      Required    Actual
+Endpoint                                 Delay     Delay     Slack
+------------------------------------------------------------------
+r2/D (DFF_X1)                           0.0421    0.1084   -0.0663 (VIOLATED)
+
+hold multicycle through g2
+[INFO RET-0014] Retiming graph: 6 gates, 5 edges, 2 registers, 3 pinned gates, 0 fenced registers.
+[INFO RET-0053] Retime: slides 0, rounds 0, WNS -0.0463, TNS -0.0463, registers 2, placed 0, resized 0.
+path delay through g2
+[INFO RET-0014] Retiming graph: 6 gates, 5 edges, 2 registers, 3 pinned gates, 0 fenced registers.
+[INFO RET-0053] Retime: slides 0, rounds 0, WNS -0.0963, TNS -0.0963, registers 2, placed 0, resized 0.
+max_delay/setup group clk
+
+                                      Required    Actual
+Endpoint                                 Delay     Delay     Slack
+------------------------------------------------------------------
+r2/D (DFF_X1)                           0.0121    0.1084   -0.0963 (VIOLATED)
+
+path delay and path group
+[INFO RET-0014] Retiming graph: 6 gates, 5 edges, 2 registers, 2 pinned gates, 0 fenced registers.
+ Round | Proposed | Trials | Kept | Class | Unmap | Added |     Area |         WNS |           TNS |  Viol | Worst
+       |          |        |      | Moves | Moves |       |          |             |               |       | Endpoint
+---------------------------------------------------------------------------------------------------------------------
+ start |        - |      - |    - |     - |     - |     - |        - |     -0.0463 |       -0.0463 |     1 | r2/D
+     1 |        2 |      1 |    2 |     2 |     0 |     1 |   +0.00% |     -0.0297 |       -0.0297 |     1 | r2/D
+ final |        2 |      1 |    2 |     2 |     0 |     1 |   +0.00% |     -0.0297 |       -0.0297 |     1 | r2/D
+---------------------------------------------------------------------------------------------------------------------
+[INFO RET-0053] Retime: slides 2, rounds 1, WNS -0.0297, TNS -0.0297, registers 2, placed 0, resized 0.
