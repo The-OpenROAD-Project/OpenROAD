@@ -137,16 +137,14 @@ bool GlobalSizingPolicy::start()
       RSZ,
       418,
       "GLOBAL_SIZING config: max_iter={} timing_bias={:.3g} "
-      "power_objective={} size_registers={} "
-      "clock_net={} max_wall_time={:.3g}s.",
+      "power_objective={} size_registers={} clock_net={}.",
       gs_config_.max_iterations,
       gs_config_.timing_bias,
       gs_config_.power_objective == GlobalSizingConfig::PowerObjective::kLeakage
           ? "leakage"
           : "total",
       gs_config_.size_registers,
-      gs_config_.include_clock_network,
-      gs_config_.max_wall_time_s);
+      gs_config_.include_clock_network);
   return true;
 }
 

@@ -10,7 +10,7 @@ Pin                                    Limit     Cap   Slack
 ------------------------------------------------------------
 src/Q                                  60.73   58.85    1.88 (MET)
 
-[INFO RSZ-0418] GLOBAL_SIZING config: max_iter=20 timing_bias=1 power_objective=total size_registers=false clock_net=false max_wall_time=2.59e+05s.
+[INFO RSZ-0418] GLOBAL_SIZING config: max_iter=20 timing_bias=1 power_objective=total size_registers=false clock_net=false.
 [INFO RSZ-0450] GLOBAL_SIZING: timing phase ended after 4 iteration(s) (TNS improvement stalled); switching to power recovery [tns=-1.08822e-09 wns=-1.9985e-10 leakage=7.25661e-07 total_power=7.25661e-07 T=2e-10].
 [INFO RSZ-0451] GLOBAL_SIZING: stopped after 6 iteration(s) (4 timing + 2 power) in power phase (TNS degraded past the end of the timing phase) [tns=-1.17577e-09 wns=-1.95962e-10 leakage=6.82416e-07 total_power=6.82416e-07 T=2e-10].
 [INFO RSZ-0400] GLOBAL_SIZING: 4 cells replaced in 6 iterations (8 replacements attempted: 6 upsize, 2 downsize).

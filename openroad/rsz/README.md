@@ -637,7 +637,6 @@ set_global_sizing_config
     [-power_objective objective]
     [-size_registers boolean_value]
     [-include_clock_network boolean_value]
-    [-max_wall_time float_value]
 ```
 
 #### Options
@@ -649,7 +648,6 @@ set_global_sizing_config
 | `-power_objective` | Power metric minimized by global sizing: `total` (default; leakage plus internal and input-pin switching power using OpenSTA switching activities) or `leakage` (static cell leakage). |
 | `-size_registers` | If true, allow global sizing to resize flip-flops (latches are excluded). Default false. |
 | `-include_clock_network` | If true, allow global sizing to resize cells driving clock nets. Default false. |
-| `-max_wall_time` | Wall-clock time budget in seconds for the LR loop. Default 259200 (72 hours). |
 
 ### Reporting Global Sizing Configuration
 
@@ -675,7 +673,6 @@ reset_global_sizing_config
     [-power_objective]
     [-size_registers]
     [-include_clock_network]
-    [-max_wall_time]
 ```
 
 ### Finding Equivalent Cells

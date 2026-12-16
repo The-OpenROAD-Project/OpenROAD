@@ -4,7 +4,6 @@
 #include "Termination.hh"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <memory>
 #include <string>
@@ -49,8 +48,6 @@ const char* toString(const StopReason reason)
       return "power improvement stalled";
     case StopReason::kTnsDegraded:
       return "TNS degraded past the end of the timing phase";
-    case StopReason::kWallClock:
-      return "wall-clock limit";
     case StopReason::kIterationCap:
       return "iteration cap reached, no battery criterion met";
   }
@@ -61,9 +58,6 @@ const char* toString(const StopReason reason)
 
 StopReason thresholdBatteryStop(const ThresholdBatteryInputs& in)
 {
-  if (in.elapsed_s > in.max_wall_time_s) {
-    return StopReason::kWallClock;
-  }
   switch (in.phase) {
     case BatteryPhase::kTiming:
       if (in.T > 0.0f && in.wns >= in.setup_slack_margin) {
@@ -114,9 +108,6 @@ bool Termination::stopAfterSweep(const LrState& state,
 
   const int n = static_cast<int>(tns_history_.size());
   const bool have_window = (n > kImproveWindow);
-  const float elapsed_s
-      = std::chrono::duration<float>(std::chrono::steady_clock::now() - start_)
-            .count();
 
   const StopReason reason = thresholdBatteryStop({
       .phase = phase_,
@@ -131,13 +122,11 @@ bool Termination::stopAfterSweep(const LrState& state,
       .power_window_ago
       = have_window ? power_history_[n - 1 - kImproveWindow] : 0.0f,
       .tns_at_handover = tns_at_handover_,
-      .elapsed_s = elapsed_s,
-      .max_wall_time_s = state.config->max_wall_time_s,
   });
   if (reason == StopReason::kNone) {
     return false;
   }
-  if (phase_ == BatteryPhase::kTiming && reason != StopReason::kWallClock) {
+  if (phase_ == BatteryPhase::kTiming) {
     phase_ = BatteryPhase::kPower;
     tns_at_handover_ = metrics.tns;
     handover_iter_ = iter;

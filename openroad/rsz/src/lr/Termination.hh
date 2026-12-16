@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include <chrono>
 #include <string>
 #include <utility>
 #include <vector>
@@ -28,7 +27,6 @@ enum class StopReason
   kTnsStall,
   kPowerStall,
   kTnsDegraded,
-  kWallClock,
   kIterationCap,
 };
 
@@ -44,8 +42,6 @@ struct ThresholdBatteryInputs
   float tns_window_ago = 0.0f;
   float power_window_ago = 0.0f;
   float tns_at_handover = 0.0f;
-  float elapsed_s = 0.0f;
-  float max_wall_time_s = 3600.0f;
 };
 
 StopReason thresholdBatteryStop(const ThresholdBatteryInputs& in);
@@ -78,8 +74,6 @@ class Termination
   int handover_iter_ = -1;
   bool reported_ = false;
   IterMetrics last_metrics_;
-  std::chrono::steady_clock::time_point start_
-      = std::chrono::steady_clock::now();
 };
 
 class BestTracker

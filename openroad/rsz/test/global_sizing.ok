@@ -4,7 +4,7 @@
 [INFO ODB-0131]     Created 3 components and 15 component-terminals.
 [INFO ODB-0132]     Created 2 special nets and 0 connections.
 [INFO ODB-0133]     Created 7 nets and 9 connections.
-[INFO RSZ-0418] GLOBAL_SIZING config: max_iter=20 timing_bias=1 power_objective=total size_registers=false clock_net=false max_wall_time=2.59e+05s.
+[INFO RSZ-0418] GLOBAL_SIZING config: max_iter=20 timing_bias=1 power_objective=total size_registers=false clock_net=false.
 [INFO RSZ-0450] GLOBAL_SIZING: timing phase ended after 6 iteration(s) (TNS improvement stalled); switching to power recovery [tns=-2.51321e-10 wns=-1.574e-10 leakage=2.43383e-07 total_power=2.84609e-05 T=1e-10].
 [INFO RSZ-0451] GLOBAL_SIZING: stopped after 10 iteration(s) (6 timing + 4 power) in power phase (power improvement stalled) [tns=-2.51321e-10 wns=-1.574e-10 leakage=2.43383e-07 total_power=2.84609e-05 T=1e-10].
 [INFO RSZ-0400] GLOBAL_SIZING: 5 cells replaced in 10 iterations (5 replacements attempted: 5 upsize, 0 downsize).

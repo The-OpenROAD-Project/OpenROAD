@@ -13,9 +13,8 @@ Global sizing config:
 -power_objective:       undefined
 -size_registers:        undefined
 -include_clock_network: undefined
--max_wall_time:         undefined
 *******************************************
-[INFO RSZ-0418] GLOBAL_SIZING config: max_iter=20 timing_bias=1 power_objective=total size_registers=false clock_net=false max_wall_time=2.59e+05s.
+[INFO RSZ-0418] GLOBAL_SIZING config: max_iter=20 timing_bias=1 power_objective=total size_registers=false clock_net=false.
 [INFO RSZ-0450] GLOBAL_SIZING: timing phase ended after 6 iteration(s) (TNS improvement stalled); switching to power recovery [tns=-5.04137e-11 wns=-5.04137e-11 leakage=1.42253e-06 total_power=1.42253e-06 T=3.5e-10].
 [INFO RSZ-0451] GLOBAL_SIZING: stopped after 10 iteration(s) (6 timing + 4 power) in power phase (power improvement stalled) [tns=-5.04137e-11 wns=-5.04137e-11 leakage=1.42253e-06 total_power=1.42253e-06 T=3.5e-10].
 [INFO RSZ-0400] GLOBAL_SIZING: 18 cells replaced in 10 iterations (18 replacements attempted: 10 upsize, 8 downsize).
@@ -35,9 +34,8 @@ Global sizing config:
 -power_objective:       undefined
 -size_registers:        true
 -include_clock_network: undefined
--max_wall_time:         undefined
 *******************************************
-[INFO RSZ-0418] GLOBAL_SIZING config: max_iter=20 timing_bias=1 power_objective=total size_registers=true clock_net=false max_wall_time=2.59e+05s.
+[INFO RSZ-0418] GLOBAL_SIZING config: max_iter=20 timing_bias=1 power_objective=total size_registers=true clock_net=false.
 [INFO RSZ-0450] GLOBAL_SIZING: timing phase ended after 10 iteration(s) (TNS improvement stalled); switching to power recovery [tns=-2.15968e-11 wns=-2.15968e-11 leakage=1.14939e-06 total_power=1.14939e-06 T=3.5e-10].
 [INFO RSZ-0451] GLOBAL_SIZING: stopped after 14 iteration(s) (10 timing + 4 power) in power phase (power improvement stalled) [tns=-2.15968e-11 wns=-2.15968e-11 leakage=1.14939e-06 total_power=1.14939e-06 T=3.5e-10].
 [INFO RSZ-0400] GLOBAL_SIZING: 16 cells replaced in 14 iterations (16 replacements attempted: 6 upsize, 10 downsize).
@@ -57,5 +55,4 @@ Global sizing config:
 -power_objective:       undefined
 -size_registers:        undefined
 -include_clock_network: undefined
--max_wall_time:         undefined
 *******************************************

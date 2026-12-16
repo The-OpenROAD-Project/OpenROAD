@@ -66,9 +66,6 @@ GlobalSizingConfig GlobalSizingConfig::loadFromBlock(odb::dbBlock* block,
   if (auto* p = odb::dbBoolProperty::find(block, "gs_include_clock_network")) {
     cfg.include_clock_network = p->getValue();
   }
-  if (auto* p = odb::dbDoubleProperty::find(block, "gs_max_wall_time")) {
-    cfg.max_wall_time_s = static_cast<float>(p->getValue());
-  }
   return cfg;
 }
 
@@ -85,12 +82,6 @@ void GlobalSizingConfig::validate(utl::Logger* logger) const
                   427,
                   "GLOBAL_SIZING: timing_bias must be positive (got {}).",
                   timing_bias);
-  }
-  if (!std::isfinite(max_wall_time_s) || max_wall_time_s <= 0.0f) {
-    logger->error(RSZ,
-                  428,
-                  "GLOBAL_SIZING: max_wall_time_s must be positive (got {}).",
-                  max_wall_time_s);
   }
 }
 

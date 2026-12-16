@@ -144,7 +144,6 @@ TEST(GlobalSizing, MangirasSeederAndConfigValidate)
   for (GlobalSizingConfig bad : {
            GlobalSizingConfig{.max_iterations = 0},
            GlobalSizingConfig{.timing_bias = -1.0f},
-           GlobalSizingConfig{.max_wall_time_s = 0.0f},
        }) {
     EXPECT_THROW(bad.validate(&logger), std::runtime_error);
   }
@@ -288,7 +287,6 @@ TEST(GlobalSizing, ThresholdBatteryCriteria)
       .tns_window_ago = -10.0f,
       .power_window_ago = 120.0f,
       .tns_at_handover = -1.0f,
-      .elapsed_s = 1.0f,
   };
   auto with = [&](auto fn) {
     ThresholdBatteryInputs in = base;
@@ -355,19 +353,6 @@ TEST(GlobalSizing, ThresholdBatteryCriteria)
               x.power_window_ago = 100.0f;
             }),
             StopReason::kNone);
-
-  // Wall clock overrides both phases.
-  EXPECT_EQ(with([](auto& x) {
-              x.elapsed_s = 10.0f;
-              x.max_wall_time_s = 5.0f;
-            }),
-            StopReason::kWallClock);
-  EXPECT_EQ(with([](auto& x) {
-              x.phase = BatteryPhase::kPower;
-              x.elapsed_s = 10.0f;
-              x.max_wall_time_s = 5.0f;
-            }),
-            StopReason::kWallClock);
 }
 
 TEST(GlobalSizing, TerminationPhaseHandoverAndReporting)

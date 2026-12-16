@@ -972,7 +972,6 @@ variable global_sizing_props {
     {-power_objective       gs_power_objective       string {leakage total}}
     {-size_registers        gs_size_registers        bool   {}}
     {-include_clock_network gs_include_clock_network bool   {}}
-    {-max_wall_time         gs_max_wall_time         double {}}
   }
 }
 
@@ -981,13 +980,12 @@ sta::define_cmd_args "set_global_sizing_config" { \
     [-timing_bias value] \
     [-power_objective objective] \
     [-size_registers bool] \
-    [-include_clock_network bool] \
-    [-max_wall_time seconds] }
+    [-include_clock_network bool] }
 
 proc set_global_sizing_config { args } {
   sta::parse_key_args "set_global_sizing_config" args \
     keys {-max_iterations -timing_bias -power_objective \
-          -size_registers -include_clock_network -max_wall_time} \
+          -size_registers -include_clock_network} \
     flags {}
   sta::check_argc_eq0 "set_global_sizing_config" $args
 
@@ -1010,14 +1008,13 @@ sta::define_cmd_args "reset_global_sizing_config" { \
     [-timing_bias] \
     [-power_objective] \
     [-size_registers] \
-    [-include_clock_network] \
-    [-max_wall_time] }
+    [-include_clock_network] }
 
 proc reset_global_sizing_config { args } {
   sta::parse_key_args "reset_global_sizing_config" args \
     keys {} \
     flags {-max_iterations -timing_bias -power_objective \
-           -size_registers -include_clock_network -max_wall_time}
+           -size_registers -include_clock_network}
   sta::check_argc_eq0 "reset_global_sizing_config" $args
   set reset_all [expr { [array size flags] == 0 }]
 

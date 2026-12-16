@@ -5,7 +5,7 @@
 [INFO ODB-0132]     Created 2 special nets and 28 connections.
 [INFO ODB-0133]     Created 9 nets and 28 connections.
 Part 1: pinned 14 instances (all).
-[INFO RSZ-0418] GLOBAL_SIZING config: max_iter=20 timing_bias=1 power_objective=total size_registers=false clock_net=false max_wall_time=2.59e+05s.
+[INFO RSZ-0418] GLOBAL_SIZING config: max_iter=20 timing_bias=1 power_objective=total size_registers=false clock_net=false.
 [INFO RSZ-0450] GLOBAL_SIZING: timing phase ended after 4 iteration(s) (TNS improvement stalled); switching to power recovery [tns=-2.29802e-10 wns=-2.29802e-10 leakage=1.33623e-06 total_power=1.33623e-06 T=3.5e-10].
 [INFO RSZ-0451] GLOBAL_SIZING: stopped after 8 iteration(s) (4 timing + 4 power) in power phase (power improvement stalled) [tns=-2.29802e-10 wns=-2.29802e-10 leakage=1.33623e-06 total_power=1.33623e-06 T=3.5e-10].
 [INFO RSZ-0400] GLOBAL_SIZING: 0 cells replaced in 8 iterations (0 replacements attempted: 0 upsize, 0 downsize).
@@ -19,7 +19,7 @@ Part 1: pinned 14 instances (all).
 all pinned: all 14 don't-touch instances held.
 Part 1 PASSED: netlist unchanged.
 Part 2: pinned 3 of 14 instances (u2 u3 u4).
-[INFO RSZ-0418] GLOBAL_SIZING config: max_iter=20 timing_bias=1 power_objective=total size_registers=false clock_net=false max_wall_time=2.59e+05s.
+[INFO RSZ-0418] GLOBAL_SIZING config: max_iter=20 timing_bias=1 power_objective=total size_registers=false clock_net=false.
 [INFO RSZ-0450] GLOBAL_SIZING: timing phase ended after 5 iteration(s) (TNS improvement stalled); switching to power recovery [tns=-1.1552e-10 wns=-1.1552e-10 leakage=1.05624e-06 total_power=1.05624e-06 T=3.5e-10].
 [INFO RSZ-0451] GLOBAL_SIZING: stopped after 9 iteration(s) (5 timing + 4 power) in power phase (power improvement stalled) [tns=-1.1552e-10 wns=-1.1552e-10 leakage=1.05624e-06 total_power=1.05624e-06 T=3.5e-10].
 [INFO RSZ-0400] GLOBAL_SIZING: 11 cells replaced in 9 iterations (11 replacements attempted: 3 upsize, 8 downsize).

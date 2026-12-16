@@ -51,7 +51,6 @@ struct GlobalSizingConfig
   PowerObjective power_objective = PowerObjective::kTotal;
   bool size_registers = false;
   bool include_clock_network = false;
-  float max_wall_time_s = 3.0f * 24.0f * 3600.0f;
 
   static GlobalSizingConfig loadFromBlock(odb::dbBlock* block,
                                           utl::Logger* logger);
