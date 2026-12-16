@@ -29,6 +29,7 @@ using utl::RSZ;
 
 GlobalSizingPolicy::DesignSnap GlobalSizingPolicy::computeDesignSnap(
     const LrState& state,
+    const SweepEngine& sweep_engine,
     const bool include_power)
 {
   DesignSnap s;
@@ -50,7 +51,7 @@ GlobalSizingPolicy::DesignSnap GlobalSizingPolicy::computeDesignSnap(
     if (include_power) {
       s.total_power
           += power.power(cell,
-                         leak.value_or(0.0f),
+                         sweep_engine.leakageOrArea(cell),
                          sizingPowerInputs(power, resizer_, inst, max_));
     }
     s.total_area += resizer_.area(network_->cell(inst));
@@ -172,7 +173,9 @@ void GlobalSizingPolicy::iterate()
     state.objective_power.cacheActivities(sta_, sta_->cmdScene());
   }
 
-  const DesignSnap pre = computeDesignSnap(state, /*include_power=*/true);
+  SweepEngine sweep_engine(&resizer_, thread_pool_.get());
+  const DesignSnap pre
+      = computeDesignSnap(state, sweep_engine, /*include_power=*/true);
   const float wns_pre = sta::delayAsFloat(sta_->worstSlack(max_));
   const float tns_pre = sta::delayAsFloat(sta_->totalNegativeSlack(max_));
   debugPrint(logger_,
@@ -194,7 +197,6 @@ void GlobalSizingPolicy::iterate()
   state.allocate();
 
   FlowProjection projection;
-  SweepEngine sweep_engine(&resizer_, thread_pool_.get());
   BestTracker best_tracker;
   best_tracker.consider(state,
                         /*iter=*/-1,
@@ -247,7 +249,8 @@ void GlobalSizingPolicy::iterate()
     cap_recheck_bound_hit |= sweep.cap_recheck_bound_hit;
 
     const float wns1 = sta::delayAsFloat(sta_->worstSlack(max_));
-    last_iter_snap = computeDesignSnap(state, /*include_power=*/true);
+    last_iter_snap
+        = computeDesignSnap(state, sweep_engine, /*include_power=*/true);
     const IterMetrics metrics{
         .wns = wns1,
         .tns = sta::delayAsFloat(sta_->totalNegativeSlack(max_)),
@@ -292,8 +295,9 @@ void GlobalSizingPolicy::iterate()
   }
 
   const DesignSnap post
-      = restored ? computeDesignSnap(state, /*include_power=*/false)
-                 : last_iter_snap;
+      = restored
+            ? computeDesignSnap(state, sweep_engine, /*include_power=*/false)
+            : last_iter_snap;
   reportSummary(state,
                 pre,
                 post,

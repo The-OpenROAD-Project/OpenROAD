@@ -87,6 +87,10 @@ class SweepEngine
   SweepEngine(Resizer* resizer, utl::ThreadPool* thread_pool);
 
   float computeTimingWeightBase(const LrState& state);
+  float leakageOrArea(sta::LibertyCell* cell) const
+  {
+    return subproblem_.leakageOrArea(cell);
+  }
   Stats sweep(LrState& state, float timing_weight, bool power_phase);
 
  private:

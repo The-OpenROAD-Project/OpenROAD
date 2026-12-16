@@ -9,6 +9,8 @@
 
 namespace rsz {
 
+class SweepEngine;
+
 // GlobalSizingPolicy: Lagrangian-Relaxation-driven global gate sizing and Vth
 // assignment, packaged as an OptimizationPolicy phase.
 //
@@ -39,7 +41,9 @@ class GlobalSizingPolicy : public OptimizationPolicy
     int with_leakage = 0;
   };
 
-  DesignSnap computeDesignSnap(const LrState& state, bool include_power);
+  DesignSnap computeDesignSnap(const LrState& state,
+                               const SweepEngine& sweep_engine,
+                               bool include_power);
   void reportSummary(const LrState& state,
                      const DesignSnap& pre,
                      const DesignSnap& post,
