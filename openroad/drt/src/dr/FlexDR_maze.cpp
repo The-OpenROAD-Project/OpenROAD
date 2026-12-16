@@ -258,6 +258,9 @@ void FlexDRWorker::modCornerToCornerSpacing(const odb::Rect& box,
   auto& cons = getTech()->getLayer(lNum)->getLef58CornerSpacingConstraints();
   odb::Rect bx;
   for (auto& c : cons) {
+    if (box.minDXDY() < c->getMinWidth()) {
+      continue;
+    }
     bloatDist = c->findMax() + halfwidth2 - 1;
     bx.init(box.xMin() - bloatDist,
             box.yMin() - bloatDist,

@@ -476,6 +476,78 @@ TEST_F(GCFixture, corner_basic)
              odb::Rect(500, 50, 500, 150));
 }
 
+// A corner spacing table with a non-zero minimum width skips narrower shapes.
+TEST_F(GCFixture, corner_below_min_width)
+{
+  auto con = makeCornerConstraint(2);
+  con->setLookupTbl(fr1DLookupTbl<frCoord, std::pair<frCoord, frCoord>>(
+      "WIDTH", {200}, {{200, 200}}));
+
+  frNet* n1 = makeNet("n1");
+  // Width 180 is below the minimum table width of 200, so it is skipped.
+  makePathseg(n1, 2, {0, 0}, {500, 0}, 180);
+  makePathseg(n1, 2, {500, 280}, {1000, 280}, 180);
+
+  runGC();
+
+  EXPECT_TRUE(worker.getMarkers().empty());
+}
+
+TEST_F(GCFixture, corner_at_min_width_flags)
+{
+  auto con = makeCornerConstraint(2);
+  con->setLookupTbl(fr1DLookupTbl<frCoord, std::pair<frCoord, frCoord>>(
+      "WIDTH", {200}, {{200, 200}}));
+
+  frNet* n1 = makeNet("n1");
+  // Width 200 meets the minimum table width, so a corner gap of 100 < 200
+  // flags.
+  makePathseg(n1, 2, {0, 0}, {500, 0}, 200);
+  makePathseg(n1, 2, {500, 300}, {1000, 300}, 200);
+
+  runGC();
+
+  ASSERT_EQ(worker.getMarkers().size(), 1);
+  testMarker(worker.getMarkers()[0].get(),
+             2,
+             frConstraintTypeEnum::frcLef58CornerSpacingConstraint,
+             odb::Rect(500, 100, 500, 200));
+}
+
+// Only the corner on the wide wire triggers when the neighbor is below the
+// minimum table width.
+TEST_F(GCFixture, corner_narrow_next_to_wide_uses_corner_wire_width)
+{
+  auto con = makeCornerConstraint(2);
+  con->setLookupTbl(fr1DLookupTbl<frCoord, std::pair<frCoord, frCoord>>(
+      "WIDTH", {200}, {{200, 200}}));
+
+  frNet* n1 = makeNet("n1");
+  frNet* n2 = makeNet("n2");
+  // Wide wire (width 240) corner (500, 120) faces narrow wire (width 100)
+  // corner (600, 220).
+  makePathseg(n1, 2, {0, 0}, {500, 0}, 240);
+  makePathseg(n2, 2, {600, 270}, {1100, 270}, 100);
+
+  initRegionQuery();
+  const odb::Rect work(0, 0, 2000, 2000);
+  worker.setExtBox(work);
+  worker.setDrcBox(work);
+  worker.init(design.get());
+
+  ASSERT_TRUE(worker.setTargetNet(n2));
+  worker.main();
+  EXPECT_TRUE(worker.getMarkers().empty());
+
+  ASSERT_TRUE(worker.setTargetNet(n1));
+  worker.main();
+  ASSERT_EQ(worker.getMarkers().size(), 1);
+  testMarker(worker.getMarkers()[0].get(),
+             2,
+             frConstraintTypeEnum::frcLef58CornerSpacingConstraint,
+             odb::Rect(500, 120, 600, 220));
+}
+
 // Check no violation for corner spacing with EOL spacing
 // (same as corner_basic but for eol)
 TEST_F(GCFixture, corner_eol_no_violation)
