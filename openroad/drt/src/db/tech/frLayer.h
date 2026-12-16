@@ -632,14 +632,13 @@ class frLayer
   void addLef58AreaConstraint(frLef58AreaConstraint* in)
   {
     // This vector should be sorted by area in a descending order
-    auto area = in->getODBRule()->getArea();
-    auto it = std::ranges::lower_bound(lef58AreaConstraints_.begin(),
-                                       lef58AreaConstraints_.end(),
-                                       area,
-                                       std::ranges::greater{},
-                                       [](const frLef58AreaConstraint* a) {
-                                         return a->getODBRule()->getArea();
-                                       });
+    auto area = in->getArea();
+    auto it = std::ranges::lower_bound(
+        lef58AreaConstraints_.begin(),
+        lef58AreaConstraints_.end(),
+        area,
+        std::ranges::greater{},
+        [](const frLef58AreaConstraint* a) { return a->getArea(); });
     lef58AreaConstraints_.insert(it, in);
   }
 
@@ -659,16 +658,14 @@ class frLayer
     // This vector should be sorted by rectwidth in an ascending order,
     // tie-broken by area in an ascending order so that for equal rectwidth the
     // smallest area constraint takes preference
-    auto rule = in->getODBRule();
-    auto key = std::make_pair(rule->getRectWidth(), rule->getArea());
+    auto key = std::make_pair(in->getRectWidth(), in->getArea());
     auto it = std::ranges::lower_bound(lef58AreaConstraintsRectWidth_.begin(),
                                        lef58AreaConstraintsRectWidth_.end(),
                                        key,
                                        std::ranges::less{},
                                        [](const frLef58AreaConstraint* a) {
                                          return std::make_pair(
-                                             a->getODBRule()->getRectWidth(),
-                                             a->getODBRule()->getArea());
+                                             a->getRectWidth(), a->getArea());
                                        });
     lef58AreaConstraintsRectWidth_.insert(it, in);
   }

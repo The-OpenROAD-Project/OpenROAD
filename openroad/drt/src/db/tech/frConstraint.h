@@ -5,9 +5,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <iterator>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -17,6 +19,7 @@
 #include "db/tech/frViaRuleGenerate.h"
 #include "frBaseTypes.h"
 #include "odb/db.h"
+#include "odb/geom.h"
 #include "utl/Logger.h"
 
 namespace drt {
@@ -338,11 +341,25 @@ class frMinimumcutConstraint : public frConstraint
 class frLef58MinimumcutConstraint : public frConstraint
 {
  public:
-  frLef58MinimumcutConstraint(odb::dbTechLayerMinCutRule* rule) : db_rule_(rule)
+  struct Values
+  {
+    int num_cuts{0};
+    // Cut count by cut class name. The names can refer to the cut layer below
+    // or above the metal layer, so they are not indexes into one layer.
+    std::map<std::string, int> cut_class_num_cuts;
+    bool per_cut_class{false};
+    frCoord width{0};
+    std::optional<frCoord> within = std::nullopt;
+    bool from_above{false};
+    bool from_below{false};
+    std::optional<frCoord> length = std::nullopt;
+    frCoord length_within{0};
+  };
+  explicit frLef58MinimumcutConstraint(const Values& values) : values_(values)
   {
   }
   // getter
-  odb::dbTechLayerMinCutRule* getODBRule() const { return db_rule_; }
+  const Values& getValues() const { return values_; }
   // others
   frConstraintTypeEnum typeId() const override
   {
@@ -354,7 +371,7 @@ class frLef58MinimumcutConstraint : public frConstraint
   }
 
  private:
-  odb::dbTechLayerMinCutRule* db_rule_;
+  Values values_;
 };
 
 // minArea
@@ -885,12 +902,21 @@ class frLef58SpacingEndOfLineConstraint : public frConstraint
 class frLef58SpacingWrongDirConstraint : public frConstraint
 {
  public:
-  frLef58SpacingWrongDirConstraint(odb::dbTechLayerWrongDirSpacingRule* rule)
-      : db_rule_(rule)
+  struct Values
+  {
+    frCoord spacing{0};
+    // Edges shorter than this are exempt.
+    std::optional<frCoord> noneol_width = std::nullopt;
+    frCoord prl_length{0};
+  };
+  explicit frLef58SpacingWrongDirConstraint(const Values& values)
+      : values_(values)
   {
   }
-  // getter
-  odb::dbTechLayerWrongDirSpacingRule* getODBRule() const { return db_rule_; }
+  // getters
+  frCoord getSpacing() const { return values_.spacing; }
+  std::optional<frCoord> getNoneolWidth() const { return values_.noneol_width; }
+  frCoord getPrlLength() const { return values_.prl_length; }
   // others
   frConstraintTypeEnum typeId() const override
   {
@@ -902,7 +928,7 @@ class frLef58SpacingWrongDirConstraint : public frConstraint
   }
 
  private:
-  odb::dbTechLayerWrongDirSpacingRule* db_rule_;
+  Values values_;
 };
 
 class frLef58EolKeepOutConstraint : public frConstraint
@@ -1415,72 +1441,73 @@ class frLef58SpacingTableConstraint : public frSpacingTableConstraint
 class frLef58TwoWiresForbiddenSpcConstraint : public frConstraint
 {
  public:
-  frLef58TwoWiresForbiddenSpcConstraint(
-      odb::dbTechLayerTwoWiresForbiddenSpcRule* db_rule)
-      : db_rule_(db_rule)
+  struct Values
+  {
+    frCoord min_spacing{0};
+    frCoord max_spacing{0};
+    frCoord min_span_length{0};
+    frCoord max_span_length{0};
+    bool min_exact_span_length{false};
+    bool max_exact_span_length{false};
+    frCoord prl{0};
+  };
+  explicit frLef58TwoWiresForbiddenSpcConstraint(const Values& values)
+      : values_(values)
   {
   }
   // getters
-  odb::dbTechLayerTwoWiresForbiddenSpcRule* getODBRule() const
-  {
-    return db_rule_;
-  }
-  // setters
-  void setODBRule(odb::dbTechLayerTwoWiresForbiddenSpcRule* in)
-  {
-    db_rule_ = in;
-  }
+  frCoord getMaxSpacing() const { return values_.max_spacing; }
   // others
   frConstraintTypeEnum typeId() const override
   {
     return frConstraintTypeEnum::frcLef58TwoWiresForbiddenSpcConstraint;
   }
-  bool isValidForMinSpanLength(frCoord width)
+  bool isValidForMinSpanLength(frCoord width) const
   {
-    return db_rule_->isMinExactSpanLength()
-               ? (width == db_rule_->getMinSpanLength())
-               : (width >= db_rule_->getMinSpanLength());
+    return values_.min_exact_span_length ? (width == values_.min_span_length)
+                                         : (width >= values_.min_span_length);
   }
-  bool isValidForMaxSpanLength(frCoord width)
+  bool isValidForMaxSpanLength(frCoord width) const
   {
-    return db_rule_->isMaxExactSpanLength()
-               ? (width == db_rule_->getMaxSpanLength())
-               : (width <= db_rule_->getMaxSpanLength());
+    return values_.max_exact_span_length ? (width == values_.max_span_length)
+                                         : (width <= values_.max_span_length);
   }
-  bool isForbiddenSpacing(frCoord spc)
+  bool isForbiddenSpacing(frCoord spc) const
   {
-    return spc >= db_rule_->getMinSpacing() && spc <= db_rule_->getMaxSpacing();
+    return spc >= values_.min_spacing && spc <= values_.max_spacing;
   }
-  bool isValidPrl(frCoord prl) { return prl > db_rule_->getPrl(); }
+  bool isValidPrl(frCoord prl) const { return prl > values_.prl; }
   void report(utl::Logger* logger) const override
   {
     logger->report("LEF58_TWOWIRESFORBIDDENSPACING");
   }
 
  private:
-  odb::dbTechLayerTwoWiresForbiddenSpcRule* db_rule_;
+  Values values_;
 };
 // LEF58_FORBIDDENSPACING
 class frLef58ForbiddenSpcConstraint : public frConstraint
 {
  public:
-  frLef58ForbiddenSpcConstraint(odb::dbTechLayerForbiddenSpacingRule* db_rule)
-      : db_rule_(db_rule)
+  struct Values
+  {
+    frCoord min_spacing{0};
+    frCoord max_spacing{0};
+    frCoord width{0};
+    frCoord prl{0};
+    frCoord two_edges_within{0};
+  };
+  explicit frLef58ForbiddenSpcConstraint(const Values& values) : values_(values)
   {
   }
   // getters
-  odb::dbTechLayerForbiddenSpacingRule* getODBRule() const { return db_rule_; }
-  frCoord getMinSpc() const { return db_rule_->getForbiddenSpacing().first; }
-  frCoord getMaxSpc() const { return db_rule_->getForbiddenSpacing().second; }
-  frCoord getTwoEdgesWithin() const { return db_rule_->getTwoEdges(); }
-  // setters
-  void setODBRule(odb::dbTechLayerForbiddenSpacingRule* in) { db_rule_ = in; }
+  frCoord getMinSpc() const { return values_.min_spacing; }
+  frCoord getMaxSpc() const { return values_.max_spacing; }
+  frCoord getWidth() const { return values_.width; }
+  frCoord getTwoEdgesWithin() const { return values_.two_edges_within; }
   // others
-  bool isPrlValid(frCoord prl) const { return prl > db_rule_->getPrl(); }
-  bool isWidthValid(frCoord width) const
-  {
-    return width < db_rule_->getWidth();
-  }
+  bool isPrlValid(frCoord prl) const { return prl > values_.prl; }
+  bool isWidthValid(frCoord width) const { return width < values_.width; }
   bool isForbiddenSpc(frCoord spc) const
   {
     return spc >= getMinSpc() && spc <= getMaxSpc();
@@ -1489,14 +1516,13 @@ class frLef58ForbiddenSpcConstraint : public frConstraint
   {
     return frConstraintTypeEnum::frcLef58ForbiddenSpcConstraint;
   }
-
   void report(utl::Logger* logger) const override
   {
     logger->report("LEF58_FORBIDDENSPACING");
   }
 
  private:
-  odb::dbTechLayerForbiddenSpacingRule* db_rule_;
+  Values values_;
 };
 // ADJACENTCUTS
 class frCutSpacingConstraint : public frConstraint
@@ -2145,8 +2171,36 @@ class frLef58RightWayOnGridOnlyConstraint : public frConstraint
 class frMetalWidthViaConstraint : public frConstraint
 {
  public:
-  frMetalWidthViaConstraint(odb::dbMetalWidthViaMap* rule) : dbRule_(rule) {}
-  odb::dbMetalWidthViaMap* getDbRule() const { return dbRule_; }
+  struct Values
+  {
+    std::string via_name;
+    frCoord above_width_low{0};
+    frCoord above_width_high{0};
+    frCoord below_width_low{0};
+    frCoord below_width_high{0};
+  };
+  explicit frMetalWidthViaConstraint(const Values& values) : values_(values) {}
+  // setter
+  void setRequiredCutBox(const odb::Rect& box) { required_cut_box_ = box; }
+  // getters
+  const std::string& getViaName() const { return values_.via_name; }
+  // The bounding box of the cuts of the required via. It is unset when the
+  // tech has no via of that name, and reading it then throws.
+  const odb::Rect& getRequiredCutBox() const
+  {
+    return required_cut_box_.value();
+  }
+  // others
+  bool isAboveWidth(frCoord width) const
+  {
+    return width >= values_.above_width_low
+           && width <= values_.above_width_high;
+  }
+  bool isBelowWidth(frCoord width) const
+  {
+    return width >= values_.below_width_low
+           && width <= values_.below_width_high;
+  }
   frConstraintTypeEnum typeId() const override
   {
     return frConstraintTypeEnum::frcMetalWidthViaConstraint;
@@ -2157,16 +2211,26 @@ class frMetalWidthViaConstraint : public frConstraint
   }
 
  private:
-  odb::dbMetalWidthViaMap* dbRule_;
+  Values values_;
+  std::optional<odb::Rect> required_cut_box_;
 };
 
 class frLef58AreaConstraint : public frConstraint
 {
  public:
+  struct Values
+  {
+    int64_t area{0};
+    frCoord rect_width{0};
+    bool except_rectangle{false};
+    int overlap{0};
+  };
   // constructor
-  frLef58AreaConstraint(odb::dbTechLayerAreaRule* dbRule) : db_rule_(dbRule) {}
-  // getter
-  odb::dbTechLayerAreaRule* getODBRule() const { return db_rule_; }
+  explicit frLef58AreaConstraint(const Values& values) : values_(values) {}
+  // getters
+  int64_t getArea() const { return values_.area; }
+  frCoord getRectWidth() const { return values_.rect_width; }
+  bool isExceptRectangle() const { return values_.except_rectangle; }
 
   // others
   frConstraintTypeEnum typeId() const override
@@ -2176,44 +2240,62 @@ class frLef58AreaConstraint : public frConstraint
 
   void report(utl::Logger* logger) const override
   {
-    auto trim_layer = db_rule_->getTrimLayer();
-    std::string trim_layer_name
-        = trim_layer != nullptr ? db_rule_->getTrimLayer()->getName() : "";
+    // Rules that use the branches reported as 0 here are not loaded.
     logger->report(
-        "LEF58 AREA rule: area {}, exceptMinWidth {}, exceptEdgeLength {}, "
-        "exceptEdgeLengths ({} {}), exceptMinSize ({} {}), exceptStep ({} {}), "
-        "mask {}, rectWidth {}, exceptRectangle {}, overlap {}, trimLayer {}",
-        db_rule_->getArea(),
-        db_rule_->getExceptMinWidth(),
-        db_rule_->getExceptEdgeLength(),
-        db_rule_->getExceptEdgeLengths().first,
-        db_rule_->getExceptEdgeLengths().second,
-        db_rule_->getExceptMinSize().first,
-        db_rule_->getExceptMinSize().second,
-        db_rule_->getExceptStep().first,
-        db_rule_->getExceptStep().second,
-        db_rule_->getMask(),
-        db_rule_->getRectWidth(),
-        db_rule_->isExceptRectangle(),
-        db_rule_->getOverlap(),
-        trim_layer_name);
+        "LEF58 AREA rule: area {}, exceptMinWidth 0, exceptEdgeLength 0, "
+        "exceptEdgeLengths (0 0), exceptMinSize (0 0), exceptStep (0 0), "
+        "mask 0, rectWidth {}, exceptRectangle {}, overlap {}, trimLayer ",
+        values_.area,
+        values_.rect_width,
+        values_.except_rectangle,
+        values_.overlap);
   }
 
  private:
-  odb::dbTechLayerAreaRule* db_rule_;
+  Values values_;
 };
 
 // LEF58_KEEPOUTZONE rule
 class frLef58KeepOutZoneConstraint : public frConstraint
 {
  public:
-  frLef58KeepOutZoneConstraint(odb::dbTechLayerKeepOutZoneRule* rule)
-      : db_rule_(rule)
+  struct Values
+  {
+    // Indexes into the cut classes of the rule's layer, or -1 for a class the
+    // layer does not have. Such a class matches no cut.
+    int first_cut_class_idx{-1};
+    // Unset when the rule applies to a second cut of any class.
+    std::optional<int> second_cut_class_idx = std::nullopt;
+    frCoord end_side_extension{-1};
+    frCoord end_forward_extension{-1};
+    frCoord side_side_extension{-1};
+    frCoord side_forward_extension{-1};
+  };
+  explicit frLef58KeepOutZoneConstraint(const Values& values) : values_(values)
   {
   }
-  // getter
-  odb::dbTechLayerKeepOutZoneRule* getODBRule() const { return db_rule_; }
-  // others
+  // getters
+  frCoord getEndSideExtension() const { return values_.end_side_extension; }
+  frCoord getEndForwardExtension() const
+  {
+    return values_.end_forward_extension;
+  }
+  frCoord getSideSideExtension() const { return values_.side_side_extension; }
+  frCoord getSideForwardExtension() const
+  {
+    return values_.side_forward_extension;
+  }
+  // others. A cut that has no cut class has index -1.
+  bool isFirstCutClass(int cut_class_idx) const
+  {
+    return cut_class_idx != -1 && cut_class_idx == values_.first_cut_class_idx;
+  }
+  bool isSecondCutClass(int cut_class_idx) const
+  {
+    return !values_.second_cut_class_idx.has_value()
+           || (cut_class_idx != -1
+               && cut_class_idx == *values_.second_cut_class_idx);
+  }
   frConstraintTypeEnum typeId() const override
   {
     return frConstraintTypeEnum::frcLef58KeepOutZoneConstraint;
@@ -2224,7 +2306,7 @@ class frLef58KeepOutZoneConstraint : public frConstraint
   }
 
  private:
-  odb::dbTechLayerKeepOutZoneRule* db_rule_;
+  Values values_;
 };
 
 // LEF58_ENCLOSURETABLE rule. Storage only for now — no via-selection or DRC
@@ -2264,34 +2346,42 @@ class frLef58EnclosureTableConstraint : public frConstraint
 class frLef58EnclosureConstraint : public frConstraint
 {
  public:
-  frLef58EnclosureConstraint(odb::dbTechLayerCutEnclosureRule* ruleIn)
-      : db_rule_(ruleIn)
+  struct Values
   {
-  }
-  void setCutClassIdx(int in) { cut_class_idx_ = in; }
-  int getCutClassIdx() const { return cut_class_idx_; }
-  bool isAboveOnly() const { return db_rule_->isAbove(); }
-  bool isBelowOnly() const { return db_rule_->isBelow(); }
+    int cut_class_idx{-1};
+    bool above_only{false};
+    bool below_only{false};
+    bool eol{false};
+    // The first overhang is for the cut's ends and the second for its sides.
+    // Otherwise the two can be swapped.
+    bool end_side{false};
+    frCoord min_width{0};
+    frCoord first_overhang{0};
+    frCoord second_overhang{0};
+    bool eol_only{false};
+    frCoord eol_width{0};
+  };
+  explicit frLef58EnclosureConstraint(const Values& values) : values_(values) {}
+  int getCutClassIdx() const { return values_.cut_class_idx; }
+  bool isAboveOnly() const { return values_.above_only; }
+  bool isBelowOnly() const { return values_.below_only; }
   bool isValidOverhang(frCoord endOverhang, frCoord sideOverhang) const
   {
-    if (db_rule_->getType() == odb::dbTechLayerCutEnclosureRule::ENDSIDE) {
-      return endOverhang >= db_rule_->getFirstOverhang()
-             && sideOverhang >= db_rule_->getSecondOverhang();
+    const bool valid = endOverhang >= values_.first_overhang
+                       && sideOverhang >= values_.second_overhang;
+    if (values_.end_side) {
+      return valid;
     }
-    return (endOverhang >= db_rule_->getFirstOverhang()
-            && sideOverhang >= db_rule_->getSecondOverhang())
-           || (endOverhang >= db_rule_->getSecondOverhang()
-               && sideOverhang >= db_rule_->getFirstOverhang());
+    return valid
+           || (endOverhang >= values_.second_overhang
+               && sideOverhang >= values_.first_overhang);
   }
-  frCoord getWidth() const { return db_rule_->getMinWidth(); }
-  bool isEol() const
-  {
-    return db_rule_->getType() == odb::dbTechLayerCutEnclosureRule::EOL;
-  }
-  bool isEolOnly() const { return db_rule_->isEolOnly(); }
-  frCoord getFirstOverhang() const { return db_rule_->getFirstOverhang(); }
-  frCoord getSecondOverhang() const { return db_rule_->getSecondOverhang(); }
-  frCoord getEolLength() const { return db_rule_->getEolWidth(); }
+  frCoord getWidth() const { return values_.min_width; }
+  bool isEol() const { return values_.eol; }
+  bool isEolOnly() const { return values_.eol_only; }
+  frCoord getFirstOverhang() const { return values_.first_overhang; }
+  frCoord getSecondOverhang() const { return values_.second_overhang; }
+  frCoord getEolLength() const { return values_.eol_width; }
   void report(utl::Logger* logger) const override
   {
     logger->report("LEF58_ENCLOSURE");
@@ -2302,23 +2392,23 @@ class frLef58EnclosureConstraint : public frConstraint
   }
 
  private:
-  odb::dbTechLayerCutEnclosureRule* db_rule_;
-  int cut_class_idx_{-1};
+  Values values_;
 };
 
 // LEF58_MAXSPACING rule
 class frLef58MaxSpacingConstraint : public frConstraint
 {
  public:
-  frLef58MaxSpacingConstraint(odb::dbTechLayerMaxSpacingRule* ruleIn)
-      : db_rule_(ruleIn)
+  struct Values
+  {
+    frCoord max_spacing{0};
+    int cut_class_idx{-1};
+  };
+  explicit frLef58MaxSpacingConstraint(const Values& values) : values_(values)
   {
   }
-  void setCutClassIdx(int in) { cut_class_idx_ = in; }
-  int getCutClassIdx() const { return cut_class_idx_; }
-  frCoord getMaxSpacing() const { return db_rule_->getMaxSpacing(); }
-  std::string getCutClass() const { return db_rule_->getCutClass(); }
-  bool hasCutClass() const { return db_rule_->hasCutClass(); }
+  int getCutClassIdx() const { return values_.cut_class_idx; }
+  frCoord getMaxSpacing() const { return values_.max_spacing; }
 
   void report(utl::Logger* logger) const override
   {
@@ -2331,8 +2421,7 @@ class frLef58MaxSpacingConstraint : public frConstraint
   }
 
  private:
-  odb::dbTechLayerMaxSpacingRule* db_rule_{nullptr};
-  int cut_class_idx_{-1};
+  Values values_;
 };
 
 class frLef58WidthTableOrthConstraint : public frConstraint

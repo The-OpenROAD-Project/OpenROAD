@@ -1391,13 +1391,9 @@ void FlexRP::prep_via2viaForbiddenLen_widthViaMap(
   const auto tech = tech_;
   const auto cutLayer = tech->getLayer(lowerViaDef->getCutLayerNum());
   bool allow_stacking = true;
-  for (const auto rule : cutLayer->getMetalWidthViaConstraints()) {
-    const auto con = rule->getDbRule();
+  for (const auto con : cutLayer->getMetalWidthViaConstraints()) {
     if (con->getViaName() != lowerViaDef->getName()) {
-      if (con->getAboveLayerWidthLow() <= upper_width
-          && upper_width <= con->getAboveLayerWidthHigh()
-          && con->getBelowLayerWidthLow() <= lower_width
-          && lower_width <= con->getBelowLayerWidthHigh()) {
+      if (con->isAboveWidth(upper_width) && con->isBelowWidth(lower_width)) {
         allow_stacking = false;
         break;
       }

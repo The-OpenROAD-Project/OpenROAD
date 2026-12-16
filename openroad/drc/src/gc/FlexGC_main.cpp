@@ -1109,21 +1109,16 @@ void FlexGCWorker::Impl::checkMetalSpacing_wrongDir(gcPin* pin, frLayer* layer)
   auto lef58WrongDirCons = layer->getLef58SpacingWrongDirConstraints();
   auto layerNum = layer->getLayerNum();
   for (auto con : lef58WrongDirCons) {
-    auto rule = con->getODBRule();
-    auto spcVal = rule->getWrongdirSpace();
+    const frCoord spcVal = con->getSpacing();
+    const auto noneol_width = con->getNoneolWidth();
     // Loop over all edges of pin
     for (auto& edges : pin->getPolygonEdges()) {
       for (auto& edge : edges) {
         // Check wrongDir edge
         if (edge->isVertical() != layer->isVertical()) {
           // Check noneol flag
-          if (rule->isNoneolValid()) {
-            // Get edge length and compare
-            auto edgeLength = gtl::length(*edge);
-            auto noneolLength = rule->getNoneolWidth();
-            if (edgeLength < noneolLength) {
-              continue;
-            }
+          if (noneol_width && gtl::length(*edge) < *noneol_width) {
+            continue;
           }
           gtl::rectangle_data<frCoord> rect1(edge->getLowCorner()->x(),
                                              edge->getLowCorner()->y(),
@@ -1150,19 +1145,14 @@ void FlexGCWorker::Impl::checkMetalSpacing_wrongDir(gcPin* pin, frLayer* layer)
               const gtl::orientation_2d orient = edge->getOrientation();
               const frCoord prl = getPrl(edge.get(), ptr, orient);
               // Check PRL branch
-              auto prlLength = rule->getPrlLength();
+              auto prlLength = con->getPrlLength();
               if (prl <= prlLength) {
                 continue;
               }
 
               // Check other edge noneol
-              if (rule->isNoneolValid()) {
-                // Get edge length and compare
-                auto ptrLength = gtl::length(*ptr);
-                auto noneolLength = rule->getNoneolWidth();
-                if (ptrLength < noneolLength) {
-                  continue;
-                }
+              if (noneol_width && gtl::length(*ptr) < *noneol_width) {
+                continue;
               }
 
               // Check wrongDir spacing
@@ -2208,10 +2198,9 @@ void FlexGCWorker::Impl::checkMetalShape_lef58Area(gcPin* pin,
   const auto curr_area = gtl::area(*poly);
   if (is_rect) {  // iterate through rectwidth constraints first
     for (auto con : layer->getLef58AreaConstraintsRectWidth()) {
-      odb::dbTechLayerAreaRule* db_rule = con->getODBRule();
-      if (checkMetalShape_lef58Area_rectWidth(poly, db_rule)) {
+      if (checkMetalShape_lef58Area_rectWidth(poly, con)) {
         // we found a rectwidth constraint that is satisfied
-        const auto min_area = db_rule->getArea();
+        const auto min_area = con->getArea();
         if (curr_area < min_area) {
           if (allow_patching) {
             checkMetalShape_addPatch(pin, min_area);
@@ -2226,14 +2215,13 @@ void FlexGCWorker::Impl::checkMetalShape_lef58Area(gcPin* pin,
   // Iterate through area constraints which are sorted by area in a descending
   // order
   for (auto con : layer->getLef58AreaConstraints()) {
-    odb::dbTechLayerAreaRule* db_rule = con->getODBRule();
-    const auto min_area = db_rule->getArea();
+    const auto min_area = con->getArea();
 
     if (curr_area >= min_area) {
       break;
     }
-    if (!db_rule->isExceptRectangle()
-        || checkMetalShape_lef58Area_exceptRectangle(poly, db_rule)) {
+    if (!con->isExceptRectangle()
+        || checkMetalShape_lef58Area_exceptRectangle(poly, con)) {
       if (allow_patching) {
         checkMetalShape_addPatch(pin, min_area);
       } else {
@@ -2246,9 +2234,9 @@ void FlexGCWorker::Impl::checkMetalShape_lef58Area(gcPin* pin,
 
 bool FlexGCWorker::Impl::checkMetalShape_lef58Area_exceptRectangle(
     gcPolygon* poly,
-    odb::dbTechLayerAreaRule* db_rule)
+    const frLef58AreaConstraint* con)
 {
-  if (db_rule->isExceptRectangle()) {
+  if (con->isExceptRectangle()) {
     std::vector<gtl::rectangle_data<frCoord>> rects;
     gtl::polygon_90_set_data<frCoord> polySet;
     {
@@ -2265,9 +2253,9 @@ bool FlexGCWorker::Impl::checkMetalShape_lef58Area_exceptRectangle(
 
 bool FlexGCWorker::Impl::checkMetalShape_lef58Area_rectWidth(
     gcPolygon* poly,
-    odb::dbTechLayerAreaRule* db_rule)
+    const frLef58AreaConstraint* con)
 {
-  if (db_rule->getRectWidth() > 0) {
+  if (con->getRectWidth() > 0) {
     std::vector<gtl::rectangle_data<frCoord>> rects;
     gtl::polygon_90_set_data<frCoord> polySet;
     {
@@ -2276,7 +2264,7 @@ bool FlexGCWorker::Impl::checkMetalShape_lef58Area_rectWidth(
     }
     gtl::get_max_rectangles(rects, polySet);
     if (rects.size() == 1) {
-      int min_width = db_rule->getRectWidth();
+      int min_width = con->getRectWidth();
       const auto& rect = rects.back();
       auto xLen = gtl::delta(rect, gtl::HORIZONTAL);
       auto yLen = gtl::delta(rect, gtl::VERTICAL);
@@ -4235,7 +4223,7 @@ void FlexGCWorker::Impl::checkTwoWiresForbiddenSpc_main(
     return;
   }
   box_t queryBox;
-  myBloat(*rect, con->getODBRule()->getMaxSpacing(), queryBox);
+  myBloat(*rect, con->getMaxSpacing(), queryBox);
   auto& workerRegionQuery = getWorkerRegionQuery();
   std::vector<rq_box_value_t<gcRect*>> result;
   workerRegionQuery.queryMaxRectangle(queryBox, rect->getLayerNum(), result);
