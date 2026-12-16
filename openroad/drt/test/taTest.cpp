@@ -1,18 +1,27 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <random>
 #include <stdexcept>
+#include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "db/obj/frBlock.h"
+#include "db/obj/frBlockObject.h"
 #include "db/obj/frBoundary.h"
 #include "db/obj/frGCellPattern.h"
 #include "db/obj/frGuide.h"
 #include "db/obj/frNet.h"
 #include "db/obj/frShape.h"
 #include "db/obj/frTrackPattern.h"
+#include "db/taObj/taPin.h"
+#include "db/taObj/taShape.h"
 #include "db/tech/frConstraint.h"
 #include "fixture.h"
 #include "frBaseTypes.h"
@@ -350,6 +359,267 @@ TEST_F(TAFixture, pa_pattern_errors_when_conflicting_vias_have_no_planar_access)
   initRegionQuery();
   FlexPA pa(design.get(), logger.get(), nullptr, router_cfg.get());
   EXPECT_THROW(pa.main(), std::runtime_error);
+}
+
+// The track index must match a full 2D scan as an exact multiset, even
+// when queries span multiple tracks or hit overflow entries.
+TEST_F(TAFixture, worker_region_query_matches_exact_2d_intersections)
+{
+  setDieArea(0, 0, 100000, 4000);
+  createGCellPattern(1000, 1000);
+  // Layer 2 (m1, HORIZONTAL): non-uniform tracks (two interleaved patterns).
+  addTrackPattern(2, false, 100, 18, 200);
+  addTrackPattern(2, false, 250, 10, 300);
+  initTAQueries();
+
+  FlexTAWorker worker(
+      design.get(), logger.get(), router_cfg.get(), /*save_updates=*/false);
+  worker.setRouteBox({0, 0, 100000, 4000});
+  worker.setExtBox({-500, -500, 100500, 4500});
+  worker.setDir(odb::dbTechLayerDir::HORIZONTAL);
+  worker.setTAIter(0);
+  // main_mt() runs initTracks() + rq_.init() even with zero guides.
+  worker.main_mt();
+
+  const auto& tracks = worker.getTrackLocs(2);
+  ASSERT_GT(tracks.size(), 15u);
+
+  auto& rq = worker.getWorkerRegionQuery();
+  struct RefCost
+  {
+    odb::Rect box;
+    frBlockObject* obj;
+    frConstraint* con;
+  };
+  std::vector<RefCost> ref_costs;
+  std::vector<RefCost> ref_via_costs;
+  std::vector<frNet*> dummy_nets;
+  dummy_nets.reserve(6);
+  for (int i = 0; i < 6; ++i) {
+    dummy_nets.push_back(makeNet(("ref_n" + std::to_string(i)).c_str()));
+  }
+
+  std::mt19937 rng(42);  // NOLINT(bugprone-random-generator-seed)
+  std::uniform_int_distribution<int> x_dist(-2000, 102000);
+  std::uniform_int_distribution<int> len_dist(0, 45000);
+  std::uniform_int_distribution<size_t> t_dist(0, tracks.size() - 1);
+  std::uniform_int_distribution<int> net_dist(0, 5);
+  std::uniform_int_distribution<int> mode_dist(0, 9);
+
+  // Force duplicates and spans > 8 bins alongside off-track coordinates and
+  // non-degenerate 2D rectangles (y1 != y2) so the loop covers edge cases.
+  const std::vector<frCoord> off_tracks = {-250, 4150, 4350};
+  for (int op = 0; op < 600; ++op) {
+    const int m = mode_dist(rng);
+    if (m < 7 || ref_costs.empty()) {
+      frCoord y
+          = (m == 0) ? off_tracks[op % off_tracks.size()] : tracks[t_dist(rng)];
+      frCoord x1 = x_dist(rng);
+      // Force some long-span entries covering many bins.
+      frCoord x2 = x1 + ((m == 1) ? 75000 : (len_dist(rng) % 9000));
+      frCoord y2 = (m == 4) ? y + 250 : y;
+      odb::Rect box(x1, y, x2, y2);
+      frBlockObject* obj = (m == 2) ? nullptr : dummy_nets[net_dist(rng)];
+      rq.addCost(box, 2, obj, nullptr);
+      ref_costs.push_back({.box = box, .obj = obj, .con = nullptr});
+      if (m == 3) {
+        // Exact duplicate insertion, removing once must leave one copy.
+        rq.addCost(box, 2, obj, nullptr);
+        ref_costs.push_back({.box = box, .obj = obj, .con = nullptr});
+      }
+      if (m % 2 == 0) {
+        rq.addViaCost(box, 2, obj, nullptr);
+        ref_via_costs.push_back({.box = box, .obj = obj, .con = nullptr});
+      }
+    } else {
+      const size_t idx = rng() % ref_costs.size();
+      const RefCost rc = ref_costs[idx];
+      rq.removeCost(rc.box, 2, rc.obj, rc.con);
+      ref_costs.erase(ref_costs.begin() + static_cast<ptrdiff_t>(idx));
+      if (!ref_via_costs.empty()) {
+        const size_t vidx = rng() % ref_via_costs.size();
+        const RefCost vc = ref_via_costs[vidx];
+        rq.removeViaCost(vc.box, 2, vc.obj, vc.con);
+        ref_via_costs.erase(ref_via_costs.begin()
+                            + static_cast<ptrdiff_t>(vidx));
+      }
+    }
+  }
+
+  using Key = std::tuple<frCoord, frCoord, frCoord, frCoord, uintptr_t>;
+  auto to_sorted_keys = [](const auto& vec) {
+    std::vector<Key> out;
+    out.reserve(vec.size());
+    for (const auto& [b, pr] : vec) {
+      out.emplace_back(b.xMin(),
+                       b.yMin(),
+                       b.xMax(),
+                       b.yMax(),
+                       reinterpret_cast<uintptr_t>(pr.first));
+    }
+    std::ranges::sort(out);
+    return out;
+  };
+  auto ref_query = [](const std::vector<RefCost>& ref, const odb::Rect& q) {
+    std::vector<Key> out;
+    for (const auto& e : ref) {
+      if (q.intersects(e.box)) {
+        out.emplace_back(e.box.xMin(),
+                         e.box.yMin(),
+                         e.box.xMax(),
+                         e.box.yMax(),
+                         reinterpret_cast<uintptr_t>(e.obj));
+      }
+    }
+    std::ranges::sort(out);
+    return out;
+  };
+
+  for (int q = 0; q < 250; ++q) {
+    frCoord x1 = x_dist(rng);
+    frCoord x2 = x1 + (len_dist(rng) % 30000);
+    frCoord y1 = 0;
+    frCoord y2 = 0;
+    if (q % 3 == 0) {
+      // Single-track query.
+      y1 = y2 = tracks[t_dist(rng)];
+    } else if (q % 3 == 1) {
+      // Multi-track (NDR bloated) query.
+      y1 = tracks[t_dist(rng)] - 350;
+      y2 = y1 + 900;
+    } else {
+      // Off-track / boundary-spanning query.
+      y1 = -500;
+      y2 = 4500;
+    }
+    odb::Rect qbox(x1, y1, x2, y2);
+    std::vector<rq_box_value_t<std::pair<frBlockObject*, frConstraint*>>> got;
+    rq.queryCost(qbox, 2, got);
+    EXPECT_EQ(to_sorted_keys(got), ref_query(ref_costs, qbox));
+
+    got.clear();
+    rq.queryViaCost(qbox, 2, got);
+    EXPECT_EQ(to_sorted_keys(got), ref_query(ref_via_costs, qbox));
+  }
+}
+
+TEST_F(TAFixture, worker_region_query_uniform_tracks_and_shapes_parity)
+{
+  setDieArea(0, 0, 80000, 3000);
+  createGCellPattern(1000, 1000);
+  // Single uniform horizontal pattern on layer 2 (uniform_ fast path).
+  addTrackPattern(2, false, 100, 14, 200);
+  initTAQueries();
+
+  FlexTAWorker worker(
+      design.get(), logger.get(), router_cfg.get(), /*save_updates=*/false);
+  worker.setRouteBox({0, 0, 80000, 3000});
+  worker.setExtBox({-500, -500, 80500, 3500});
+  worker.setDir(odb::dbTechLayerDir::HORIZONTAL);
+  worker.setTAIter(0);
+  worker.main_mt();
+
+  const auto& tracks = worker.getTrackLocs(2);
+  ASSERT_EQ(tracks.size(), 14u);
+  auto& rq = worker.getWorkerRegionQuery();
+
+  // Build several taPins with on-track and off-track taPathSegs.
+  std::vector<std::unique_ptr<taPin>> pins;
+  std::vector<std::pair<odb::Rect, taPin*>> active_shapes;
+  auto add_seg = [&](int id, frCoord x1, frCoord x2, frCoord y) {
+    auto pin = std::make_unique<taPin>();
+    pin->setId(id);
+    auto seg = std::make_unique<taPathSeg>();
+    seg->setPoints({x1, y}, {x2, y});
+    seg->setLayerNum(2);
+    auto* seg_ptr = seg.get();
+    pin->addPinFig(std::move(seg));
+    rq.add(seg_ptr);
+    active_shapes.emplace_back(odb::Rect(x1, y, x2, y), pin.get());
+    pins.push_back(std::move(pin));
+  };
+
+  add_seg(1, 500, 1500, tracks[0]);
+  add_seg(2, 1000, 75000, tracks[5]);   // long span (> 8 bins)
+  add_seg(3, 12000, 26000, tracks[5]);  // multi-bin
+  add_seg(4, 2000, 5000, -200);         // off-track external iroute
+  add_seg(5, 10000, 14000, tracks[13]);
+
+  // Remove pin 3 and verify it disappears while pin 2 remains.
+  rq.remove(pins[2]->getFigs().front().get());
+  active_shapes.erase(active_shapes.begin() + 2);
+
+  const std::vector<odb::Rect> queries = {
+      {0, tracks[0], 600, tracks[0]},
+      {10000, tracks[5], 30000, tracks[5]},
+      {0, tracks[4], 80000, tracks[6]},  // multi-track uniform range
+      {1500, -200, 2500, -200},          // off-track hit
+      {0, -500, 80000, 3500},            // full panel
+      {15000, tracks[13], 20000, tracks[13]},
+  };
+  for (const odb::Rect& q : queries) {
+    frOrderedIdSet<taPin*> got;
+    rq.query(q, 2, got);
+    frOrderedIdSet<taPin*> expected;
+    for (const auto& [b, p] : active_shapes) {
+      if (q.intersects(b)) {
+        expected.insert(p);
+      }
+    }
+    EXPECT_EQ(got, expected);
+  }
+}
+
+TEST_F(TAFixture, worker_region_query_vertical_and_cut_layer_parity)
+{
+  addLayer(design->getTech(), "v1", odb::dbTechLayerType::CUT);
+  addLayer(design->getTech(),
+           "m2",
+           odb::dbTechLayerType::ROUTING,
+           odb::dbTechLayerDir::VERTICAL);
+  setDieArea(0, 0, 3000, 20000);
+  createGCellPattern(1000, 1000);
+  // Layer 4 (m2, VERTICAL): uniform vertical tracks (varying in x).
+  addTrackPattern(4, true, 150, 10, 250);
+  initTAQueries();
+
+  FlexTAWorker worker(
+      design.get(), logger.get(), router_cfg.get(), /*save_updates=*/false);
+  worker.setRouteBox({0, 0, 3000, 20000});
+  worker.setExtBox({-500, -500, 3500, 20500});
+  worker.setDir(odb::dbTechLayerDir::VERTICAL);
+  worker.setTAIter(0);
+  worker.main_mt();
+
+  const auto& tracks = worker.getTrackLocs(4);
+  ASSERT_EQ(tracks.size(), 10u);
+  auto& rq = worker.getWorkerRegionQuery();
+  frNet* n1 = makeNet("vn1");
+
+  // On-track, off-track, and 2D overflow boxes on m2 (4) and cut v1 (3).
+  const odb::Rect on_t(tracks[2], 1000, tracks[2], 9000);
+  const odb::Rect off_t(-100, 2000, -100, 5000);
+  const odb::Rect ov_2d(tracks[5], 3000, tracks[7], 6000);
+  rq.addCost(on_t, 4, n1, nullptr);
+  rq.addCost(off_t, 4, n1, nullptr);
+  rq.addCost(ov_2d, 4, nullptr, nullptr);
+  rq.addViaCost(on_t, 3, n1, nullptr);
+
+  std::vector<rq_box_value_t<std::pair<frBlockObject*, frConstraint*>>> got;
+  rq.queryCost({tracks[1], 4000, tracks[6], 4500}, 4, got);
+  EXPECT_EQ(got.size(), 2u);
+  got.clear();
+  rq.queryCost({-100, 2500, -100, 2500}, 4, got);
+  EXPECT_EQ(got.size(), 1u);
+  got.clear();
+  rq.queryViaCost({tracks[2], 8000, tracks[2], 10000}, 3, got);
+  EXPECT_EQ(got.size(), 1u);
+
+  rq.removeCost(ov_2d, 4, nullptr, nullptr);
+  got.clear();
+  rq.queryCost({tracks[1], 4000, tracks[6], 4500}, 4, got);
+  EXPECT_EQ(got.size(), 1u);
+  EXPECT_EQ(got[0].first, on_t);
 }
 
 }  // namespace
