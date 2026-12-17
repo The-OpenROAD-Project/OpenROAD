@@ -1413,19 +1413,9 @@ void PlacerBase::initInstsForUnusableSites()
       continue;
     }
 
-    odb::dbGroup* db_inst_group = db_inst->getGroup();
-    if (group_ == nullptr) {
-      if (db_inst_group
-          && db_inst_group->getType() != odb::dbGroupType::VISUAL_DEBUG) {
-        continue;
-      }
-    } else {
-      if (!db_inst_group || db_inst_group != group_
-          || db_inst_group->getType() == odb::dbGroupType::VISUAL_DEBUG) {
-        continue;
-      }
-    }
-
+    // init() keeps a rectilinear fixed instance out of nonPlaceInsts_ in every
+    // placer it overlaps, whatever its group, so paint it before the group
+    // filter below or no placer accounts for it.
     const std::vector<Rect> overlap_rects = getRectilinearOverlapRects(db_inst);
     if (!overlap_rects.empty()) {
       const Rect halo = inst->isMacro() && db_inst->getHalo() != nullptr
@@ -1451,6 +1441,19 @@ void PlacerBase::initInstsForUnusableSites()
         }
       }
       continue;
+    }
+
+    odb::dbGroup* db_inst_group = db_inst->getGroup();
+    if (group_ == nullptr) {
+      if (db_inst_group
+          && db_inst_group->getType() != odb::dbGroupType::VISUAL_DEBUG) {
+        continue;
+      }
+    } else {
+      if (!db_inst_group || db_inst_group != group_
+          || db_inst_group->getType() == odb::dbGroupType::VISUAL_DEBUG) {
+        continue;
+      }
     }
 
     if (inst->isMacro() && inst->dbInst()->getHalo() != nullptr) {
