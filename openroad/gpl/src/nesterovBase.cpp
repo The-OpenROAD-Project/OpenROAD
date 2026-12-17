@@ -4106,6 +4106,10 @@ void NesterovBase::settleOnIterate(const int iter)
   if (*iterate_overflow_ > npVars_->targetOverflow) {
     // Not converged: the next step starts from the look-ahead.
     updateGCellDensityCenterLocation(curSLPCoordi_);
+    // The device copy of this region's coordinates is the look-ahead
+    // already; mark it fresh again, so that no host sync overwrites the
+    // other regions' device-resident coordinates with stale host ones.
+    commitCoordsToDeviceState(SlpSlot::Cur);
     return;
   }
 
@@ -4115,9 +4119,10 @@ void NesterovBase::settleOnIterate(const int iter)
   // The look-ahead is now the iterate.
   sum_overflow_binormal_ = getOverflowAreaBinormal() / denominator;
   sum_overflow_ = *iterate_overflow_;
-  prev_hpwl_ = nbc_->getHpwl();
 
 #ifdef ENABLE_GPU
+  // Before the HPWL is measured: a host sync of the device coordinates would
+  // overwrite the other regions' device-resident coordinates.
   if (nb_device_ctx_) {
     nb_device_ctx_->syncCoordsToDevice(curSLPCoordi_,
                                        prevSLPCoordi_,
@@ -4128,6 +4133,7 @@ void NesterovBase::settleOnIterate(const int iter)
     host_coords_fresh_ = true;
   }
 #endif
+  prev_hpwl_ = nbc_->getHpwl();
 }
 
 bool NesterovBase::checkConvergence(int gpl_iter_count, RouteBase* rb)
