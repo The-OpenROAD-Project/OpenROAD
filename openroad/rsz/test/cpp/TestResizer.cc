@@ -2864,4 +2864,69 @@ TEST_F(TestResizerUnplaced, NetlistWithoutStdCellsIsNotUnplaced)
   EXPECT_FALSE(resizer_.isUnplacedNetlist());
 }
 
+TEST_F(TestResizer, OrderedLoadPinVerticesParallelMatchesSerial)
+{
+  odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
+  block_ = odb::dbBlock::create(chip, "top");
+  block_->setDefUnits(db_->getTech()->getLefUnits());
+  odb::dbMaster* buf_x1 = db_->findMaster("BUF_X1");
+  ASSERT_NE(buf_x1, nullptr);
+
+  odb::dbNet* in_net = odb::dbNet::create(block_, "in");
+  odb::dbBTerm::create(in_net, "in")->setIoType(odb::dbIoType::INPUT);
+
+  // 11000 loads trigger the parallel merge path with 6 chunks across 3 rounds
+  // (6 to 3 to 2 to 1) so odd chunk forwarding and the final copy back both
+  // run.
+  constexpr int kNumBufs = 11000;
+  odb::dbNet* stage2_in = nullptr;
+  for (int i = 0; i < kNumBufs; ++i) {
+    const std::string tag = std::to_string((i * 7919) % kNumBufs);
+    odb::dbNet* out_net = odb::dbNet::create(block_, ("n_" + tag).c_str());
+    odb::dbInst* buf
+        = odb::dbInst::create(block_, buf_x1, ("u_buf_" + tag).c_str());
+    buf->findITerm("A")->connect(in_net);
+    buf->findITerm("Z")->connect(out_net);
+    if (i == 0) {
+      stage2_in = out_net;
+    }
+  }
+  // 32 stage-2 loads populate a separate small bucket at a deeper level.
+  constexpr int kNumStage2 = 32;
+  for (int i = 0; i < kNumStage2; ++i) {
+    const std::string tag = std::to_string((i * 19) % kNumStage2);
+    odb::dbNet* out_net = odb::dbNet::create(block_, ("s2_" + tag).c_str());
+    odb::dbInst* buf
+        = odb::dbInst::create(block_, buf_x1, ("u_s2_" + tag).c_str());
+    buf->findITerm("A")->connect(stage2_in);
+    buf->findITerm("Z")->connect(out_net);
+  }
+  sta_->postReadDb(db_.get());
+  sta_->postReadDef(block_);
+  sta_->ensureGraph();
+  sta_->ensureLevelized();
+  resizer_.initBlock();
+
+  sta_->setThreadCount(1);
+  const sta::VertexSeq loads_1t = resizer_.orderedLoadPinVertices();
+  ASSERT_EQ(loads_1t.size(), static_cast<size_t>(kNumBufs + kNumStage2));
+  for (size_t i = 1; i < loads_1t.size(); ++i) {
+    const sta::Level prev_lvl = loads_1t[i - 1]->level();
+    const sta::Level cur_lvl = loads_1t[i]->level();
+    ASSERT_LE(prev_lvl, cur_lvl);
+    if (prev_lvl == cur_lvl) {
+      ASSERT_LT(db_network_->pathName(loads_1t[i - 1]->pin()),
+                db_network_->pathName(loads_1t[i]->pin()));
+    }
+  }
+
+  for (const int threads : {1, 3, 5, 7, 8, 16}) {
+    sta_->setThreadCount(threads);
+    for (int rep = 0; rep < 2; ++rep) {
+      EXPECT_EQ(resizer_.orderedLoadPinVertices(), loads_1t)
+          << "threads=" << threads << " rep=" << rep;
+    }
+  }
+}
+
 }  // namespace rsz
