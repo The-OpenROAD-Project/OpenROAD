@@ -266,7 +266,7 @@ void LatencyBalancer::buildGraph(odb::dbNet* clkInputNet)
         if (!useful_skew_
             && inst2builder_.find(sinkName) != inst2builder_.end()) {
           auto builder = inst2builder_[sinkName];
-          float builerAvgArrival = computeAveSinkArrivals(builder);
+          float builerAvgArrival = computeAveSinkArrivals(builder, activeNets);
           worseDelay_ = std::max(worseDelay_, builerAvgArrival);
           graph_[sinkId].arrival = builerAvgArrival;
           continue;
@@ -388,14 +388,16 @@ float LatencyBalancer::getVertexClkArrival(sta::Vertex* sinkVertex,
   return clkPathArrival;
 }
 
-float LatencyBalancer::computeAveSinkArrivals(TreeBuilder* builder)
+float LatencyBalancer::computeAveSinkArrivals(
+    TreeBuilder* builder,
+    const std::unordered_set<odb::dbNet*>& ancestorNets)
 {
   Clock clock = builder->getClock();
   odb::dbNet* topInputClockNet = builder->getTopInputNet();
   // compute average input arrival at all sinks
   float sumArrivals = 0.0;
   unsigned numSinks = 0;
-  std::unordered_set<odb::dbNet*> activeNets;
+  std::unordered_set<odb::dbNet*> activeNets = ancestorNets;
   if (topInputClockNet) {
     activeNets.insert(topInputClockNet);
   }
