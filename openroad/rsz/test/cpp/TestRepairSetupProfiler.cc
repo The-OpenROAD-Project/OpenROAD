@@ -3,7 +3,19 @@
 
 // Setup repair profiler, modes 1 and 2.
 
+#include <cstddef>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "MoveCandidate.hh"
+#include "MoveCommitter.hh"
+#include "OptimizerTypes.hh"
+#include "RepairSetupProfiler.hh"
 #include "TestResizerMtFixture.hh"
+#include "gtest/gtest.h"
+#include "rsz/Resizer.hh"
 
 namespace rsz {
 
@@ -37,7 +49,10 @@ TEST_F(TestResizerMt, RepairSetupProfilerConsecutiveCallsKeepFreshFiles)
 {
   ProfileTestDirectory directory;
   const std::vector<std::string> filenames{
-      "stats.csv", "timing.csv", "metadata.csv"};
+      "stats.csv",
+      "timing.csv",
+      "metadata.csv",
+  };
   std::vector<std::string> first_outputs;
   for (int run = 1; run <= 2; ++run) {
     {
@@ -89,9 +104,10 @@ TEST_F(TestResizerMt, RepairSetupProfilerEventSummaryAndTrace)
 {
   ProfileTestDirectory directory;
 
-  for (const RepairSetupProfiler::Mode mode :
-       {RepairSetupProfiler::Mode::kTiming,
-        RepairSetupProfiler::Mode::kEvents}) {
+  for (const RepairSetupProfiler::Mode mode : {
+           RepairSetupProfiler::Mode::kTiming,
+           RepairSetupProfiler::Mode::kEvents,
+       }) {
     {
       RepairSetupProfiler profiler(resizer_, mode, directory.root().string());
       profiler.beginPhase("LEGACY", 1);
@@ -172,11 +188,13 @@ TEST_F(TestResizerMt, RepairSetupProfilerNestedCommitThenOuterUndo)
       = std::string("\"") + moveName(MoveType::kBuffer) + "\"";
 
   const std::string stats = readProfileFile(run_dir / "stats.csv");
-  for (const char* metric : {"generated",
-                             "estimated",
-                             "estimate_legal",
-                             "selected",
-                             "apply_attempted"}) {
+  for (const char* metric : {
+           "generated",
+           "estimated",
+           "estimate_legal",
+           "selected",
+           "apply_attempted",
+       }) {
     EXPECT_NE(stats.find(std::string(",\"count\",\"") + metric + "\","
                          + move_field + ",3,3,3\n"),
               std::string::npos)

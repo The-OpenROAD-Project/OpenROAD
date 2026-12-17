@@ -5,6 +5,7 @@ load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
 load("//bazel/gpu:copts.bzl", "CUDA_COPTS")
 load("//bazel/gpu:defs.bzl", "GPU_ENV_OFF", "GPU_ONLY")
+load("//bazel/kokkos:defs.bzl", "kokkos_backend_tests")
 load("//test:regression.bzl", "doc_check_test", "regression_test")
 
 package(features = ["layering_check"])
@@ -23,6 +24,7 @@ PASSFAIL_TESTS = [
     "timing_options01",
     "place_ios_rd",
     "place_ios_td",
+    "thread_count01",
 ]
 
 # GPU-only PASSFAIL regressions, pinned to the GPU code path (ENABLE_GPU=1).
@@ -30,6 +32,15 @@ GPU_TESTS = [
     "region01_gpu",
     "region01_gpu_asym",
 ]
+
+# ENABLE_GPU=0 on a --config=gpu build with CUDA hidden. Each <name>-gpu-off.tcl
+# must stop with GPL-0339 (a GPU build needs a CUDA device even with
+# ENABLE_GPU=0) rather than a raw Kokkos/CUDA error. Maps each test to the
+# Tcl scripts it sources, which :test_resources excludes.
+GPU_OFF_TESTS = {
+    "gcd": [],
+    "mbff_clock_power_on": [],
+}
 
 ALL_TESTS = TESTS + PASSFAIL_TESTS
 
@@ -61,7 +72,10 @@ filegroup(
         ["**/*"],
         exclude = [
             test + "." + ext
-            for test in ALL_TESTS + GPU_TESTS
+            for test in ALL_TESTS + GPU_TESTS + [
+                t + "-gpu-off"
+                for t in GPU_OFF_TESTS
+            ] + ["omp_thread_limit01"]
             for ext in [
                 "tcl",
                 "py",
@@ -76,6 +90,52 @@ filegroup(
     check_passfail = True if test_name in PASSFAIL_TESTS else False,
     data = [":test_resources"],
 ) for test_name in ALL_TESTS]
+
+[regression_test(
+    name = test_name + "-gpu-off",
+    data = [":test_resources"] + sourced_scripts,
+    env = {
+        "CUDA_VISIBLE_DEVICES": "",
+        "ENABLE_GPU": "0",
+    },
+    expected_exit_code = 1,
+    target_compatible_with = GPU_ONLY,
+) for test_name, sourced_scripts in GPU_OFF_TESTS.items()]
+
+# OpenMP capped below the requested placement thread count: the script asks
+# for two threads, OMP_THREAD_LIMIT allows one. Keeps the GPU_ENV_OFF pin.
+regression_test(
+    name = "omp_thread_limit01",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+    env = GPU_ENV_OFF | {"OMP_THREAD_LIMIT": "1"},
+)
+
+# Re-run Kokkos-heavy regressions with the non-default host backends
+# (--//bazel/kokkos:backend=serial|threads). The default build only covers
+# openmp. Results must be bit-identical across backends, so the same golden
+# files are used. Covers Nesterov placement and its determinism across thread
+# counts (nesterov_place_test, place_result_test, timing_driven_test, and
+# thread_count01) and MBFF clustering (mbff_test and cluster_flops01). The
+# Threads pool size is fixed by the first placement in a process, so
+# nesterov_place_test's thread-count check runs single-threaded there;
+# thread_count01 starts a fresh process with eight.
+kokkos_backend_tests(
+    tags = ["kokkos_backend"],
+    tests = [
+        ":mbff_test",
+        ":nesterov_place_test",
+        ":place_result_test",
+        ":timing_driven_test",
+    ] + [
+        ":" + test_name + "-tcl_test"
+        for test_name in [
+            "cluster_flops01",
+            "thread_count01",
+        ]
+    ],
+)
 
 # ENABLE_GPU=1 overrides the GPU_ENV_OFF default that regression_test()
 # applies to every other test here.

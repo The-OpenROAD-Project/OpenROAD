@@ -20,6 +20,7 @@
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Parasitics.hh"
+#include "sta/ParasiticsClass.hh"
 #include "sta/Scene.hh"
 #include "sta/SdcClass.hh"
 #include "sta/Search.hh"
@@ -28,6 +29,7 @@
 #include "tst/IntegratedFixture.h"
 
 namespace est {
+namespace {
 
 class TestEstimateParasitics : public tst::IntegratedFixture
 {
@@ -775,4 +777,5 @@ TEST_F(TestEstimateParasitics, DriverOnlyNetSerialMatchesParallelPrima)
   ep_.setIncrementalParasiticsEnabled(false);
 }
 
+}  // namespace
 }  // namespace est
