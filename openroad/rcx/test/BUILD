@@ -107,7 +107,10 @@ filegroup(
                 "ext_pattern.rules",
                 "gcd.def",
             ],
-            "rc_estimate": ["rcx_v2/data/3corners.rcx.model"],
+            "rc_estimate": [
+                "rc_estimate_40corners.rcx.model",
+                "rcx_v2/data/3corners.rcx.model",
+            ],
             "rules_without_layer_data": ["gcd.def"],
             "rules_without_layer_resistance": ["gcd.def"],
             "rules_without_layer_resistance_lef_res": [

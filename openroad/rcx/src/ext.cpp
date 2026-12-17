@@ -7,8 +7,10 @@
 #include <cstdio>
 #include <list>
 #include <memory>
+#include <numeric>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "odb/db.h"
 #include "odb/dbObject.h"
@@ -550,6 +552,11 @@ bool Ext::define_rcx_corners(const std::string& corner_list)
 bool Ext::rc_estimate(const std::string& ext_model_file,
                       const std::string& out_file_prefix)
 {
+  odb::dbTech* tech = _db->getTech();
+  if (tech == nullptr) {
+    logger_->error(RCX, 542, "rc_estimate needs a technology; read a LEF.");
+  }
+
   auto m = std::make_unique<extRCModel>("MINTYPMAX", logger_);
 
   double version = 0.0;
@@ -563,33 +570,29 @@ bool Ext::rc_estimate(const std::string& ext_model_file,
   }
   const auto extDbCnt = corner_list.size();
 
-  uint32_t cornerTable[10];
-  for (uint32_t ii = 0; ii < extDbCnt; ii++) {
-    cornerTable[ii] = ii;
-  }
+  std::vector<uint32_t> cornerTable(extDbCnt);
+  std::iota(cornerTable.begin(), cornerTable.end(), 0);
 
-  odb::dbTech* tech = _db->getTech();
-
-  int dbunit = tech->getDbUnitsPerMicron();
+  const int dbunit = tech->getDbUnitsPerMicron();
   double dbFactor = 1;
   if (dbunit > 1000) {
     dbFactor = dbunit * 0.001;
   }
 
-  if (!(m->readRules((char*) ext_model_file.c_str(),
-                     false,
-                     true,
-                     true,
-                     true,
-                     true,
-                     extDbCnt,
-                     cornerTable,
-                     dbFactor))) {
-    fprintf(stderr, "Failed to parse %s\n", ext_model_file.c_str());
+  if (!m->readRules(const_cast<char*>(ext_model_file.c_str()),
+                    false,
+                    true,
+                    true,
+                    true,
+                    true,
+                    extDbCnt,
+                    cornerTable.data(),
+                    dbFactor)) {
+    logger_->error(
+        RCX, 543, "Failed to read extraction model file {}.", ext_model_file);
   }
-  char buff[1000];
-  sprintf(buff, "%s.estimate.wire.rc", out_file_prefix.c_str());
-  m->calcMinMaxRC(tech, buff);
+  const std::string out_file = out_file_prefix + ".estimate.wire.rc";
+  m->calcMinMaxRC(tech, out_file.c_str());
 
   return true;
 }
