@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -19,6 +20,7 @@
 #include "odb/defin.h"
 #include "odb/geom.h"
 #include "tst/IntegratedFixture.h"
+#include "utl/Logger.h"
 
 namespace grt {
 namespace {
@@ -481,6 +483,54 @@ TEST_F(GlobalRouterTest, RudyParallelMatchesExactDepositModel)
   }
   EXPECT_EQ(net_demand, ref_net);
   verify(&sub, sub);
+}
+
+TEST_F(GlobalRouterTest, CugrImplicitMazeRouteAndCommitDeltaPreserveDemand)
+{
+  grt_.setUseCUGR(true);
+  grt_.setAllowCongestion(true);
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(4);
+  grt_.addLayerAdjustment(2, 0.85f);
+  grt_.addLayerAdjustment(3, 0.85f);
+  grt_.addLayerAdjustment(4, 0.85f);
+  logger_.setDebugLevel(utl::GRT, "verify_demand", 1);
+
+  ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/true));
+  const auto initial_routes = grt_.getRoutes();
+  ASSERT_FALSE(initial_routes.empty());
+
+  grt_.startIncremental();
+  int moved_insts = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (inst->getPlacementStatus() == odb::dbPlacementStatus::PLACED) {
+      int x = 0;
+      int y = 0;
+      inst->getLocation(x, y);
+      inst->setLocation(x + 8000, y + 6000);
+      if (++moved_insts == 12) {
+        break;
+      }
+    }
+  }
+  ASSERT_GT(moved_insts, 0);
+  logger_.redirectStringBegin();
+  EXPECT_NO_THROW(grt_.endIncremental(/*save_guides=*/true));
+  const std::string demand_log = logger_.redirectStringEnd();
+  constexpr const char* kExpectedDemandLine
+      = "[DEBUG GRT-verify_demand] demand round-trip [incremental]: "
+        "max_diff=0 mismatched_edges=0 max_residual_base=0 leaked_edges=0";
+  int verified_lines = 0;
+  std::istringstream stream(demand_log);
+  std::string line;
+  while (std::getline(stream, line)) {
+    if (line.find("[DEBUG GRT-verify_demand]") != std::string::npos) {
+      EXPECT_EQ(line, kExpectedDemandLine);
+      ++verified_lines;
+    }
+  }
+  EXPECT_GT(verified_lines, 0) << demand_log;
+  EXPECT_FALSE(grt_.getRoutes().empty());
 }
 
 }  // namespace

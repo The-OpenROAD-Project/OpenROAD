@@ -50,6 +50,7 @@ class GRNet;
 class GRTreeNode;
 class BoxT;
 class PointT;
+struct MazeRouteScratch;
 
 struct Constants
 {
@@ -433,6 +434,8 @@ class CUGR
   std::vector<std::pair<EdgeId, double>> overflow_baseline_;
 
   std::vector<int> nets_to_route_;
+  // Reusable sparse-graph and Dijkstra scratch buffers across mazeRoute calls.
+  std::unique_ptr<MazeRouteScratch> maze_scratch_;
 };
 
 }  // namespace grt

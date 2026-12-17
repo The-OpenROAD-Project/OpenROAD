@@ -12,7 +12,6 @@
 #include <utility>
 #include <vector>
 
-#include "../gc/FlexGC.h"
 #include "db/drObj/drFig.h"
 #include "db/obj/frShape.h"
 #include "db/obj/frVia.h"
@@ -20,6 +19,7 @@
 #include "dr/FlexMazeTypes.h"
 #include "frBaseTypes.h"
 #include "frRegionQuery.h"
+#include "gc/FlexGC.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
