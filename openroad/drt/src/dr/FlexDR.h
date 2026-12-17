@@ -211,6 +211,7 @@ class FlexDR
                       IterationProgress& iter_prog);
   void optimizationFlow(const SearchRepairArgs& args,
                         IterationProgress& iter_prog);
+  friend class EndBatchTest;
 };
 
 class FlexDRFlow
@@ -488,6 +489,36 @@ class FlexDRWorker
   void writeUpdates(const std::string& file_name);
   void updateDesign(frDesign* design);
   std::string reloadedMain();
+  struct StagedAdd
+  {
+    frNet* fr_net{nullptr};
+    std::unique_ptr<frShape> shape;
+    std::unique_ptr<frVia> via;
+    bool is_pwire{false};
+  };
+
+  struct EndPrepData
+  {
+    bool active{false};
+    bool has_ext_fig_updates{false};
+    frOrderedIdSet<frNet*> mod_nets;
+    frRegionQuery::FlatNetPtrSet net_filter;
+    std::vector<StagedAdd> staged_adds;
+  };
+
+  struct EndBatchState
+  {
+    std::vector<frBlockObject*> hits;
+    frOrderedIdMap<frNet*, std::set<std::pair<odb::Point, frLayerNum>>>
+        bound_pts;
+  };
+
+  bool shouldEnd() const;
+  odb::Rect getEndQueryBox(const frDesign* design) const;
+  void prepareEnd(EndPrepData& prep);
+  void endCommitSerial(frDesign* design,
+                       EndPrepData& prep,
+                       EndBatchState& state);
   bool end(frDesign* design);
 
   utl::Logger* getLogger() { return logger_; }
@@ -1118,12 +1149,13 @@ class FlexDRWorker
   // end
   void cleanup();
   void identifyCongestionLevel();
-  void endGetModNets(frOrderedIdSet<frNet*>& modNets);
+  void endGetModNets(frOrderedIdSet<frNet*>& modNets, bool mark_fr_nets = true);
   void endRemoveNets(
       frDesign* design,
       frOrderedIdSet<frNet*>& modNets,
       frOrderedIdMap<frNet*, std::set<std::pair<odb::Point, frLayerNum>>>&
-          boundPts);
+          boundPts,
+      const std::vector<frBlockObject*>* prequeried = nullptr);
   void endRemoveNets_pathSeg(
       frDesign* design,
       frPathSeg* pathSeg,
@@ -1190,6 +1222,7 @@ class FlexDRWorker
   template <class Archive>
   void serialize(Archive& ar, unsigned int version);
   friend class boost::serialization::access;
+  friend class EndBatchTest;
   friend class InterLayerCutSpacingTest;
 };
 }  // namespace drt

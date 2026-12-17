@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -33,6 +34,60 @@ class frRegionQuery
  public:
   template <typename T>
   using Objects = std::vector<rq_box_value_t<T*>>;
+
+  class FlatNetPtrSet
+  {
+   public:
+    void init(size_t expected_count)
+    {
+      size_t cap = 64;
+      while (cap / 2 < expected_count) {
+        cap <<= 1;
+      }
+      table_.assign(cap, nullptr);
+      mask_ = cap - 1;
+    }
+
+    void insert(const frNet* net)
+    {
+      if (!net || table_.empty()) {
+        return;
+      }
+      size_t idx = hashPtr(net) & mask_;
+      while (table_[idx] != nullptr && table_[idx] != net) {
+        idx = (idx + 1) & mask_;
+      }
+      table_[idx] = net;
+    }
+
+    bool contains(const frNet* net) const
+    {
+      if (!net || table_.empty()) {
+        return false;
+      }
+      size_t idx = hashPtr(net) & mask_;
+      while (table_[idx] != nullptr) {
+        if (table_[idx] == net) {
+          return true;
+        }
+        idx = (idx + 1) & mask_;
+      }
+      return false;
+    }
+
+   private:
+    static size_t hashPtr(const frNet* p)
+    {
+      auto x = reinterpret_cast<uintptr_t>(p);
+      x ^= x >> 33;
+      x *= 0xff51afd7ed558ccdULL;
+      x ^= x >> 33;
+      return static_cast<size_t>(x);
+    }
+
+    std::vector<const frNet*> table_;
+    size_t mask_{0};
+  };
 
   frRegionQuery(frDesign* design,
                 utl::Logger* logger,
@@ -77,6 +132,10 @@ class frRegionQuery
                   std::vector<frBlockObject*>& result) const;
   void queryDRObj(const odb::Rect& box,
                   std::vector<frBlockObject*>& result) const;
+  void queryDRObjFiltered(const odb::Rect& box,
+                          const FlatNetPtrSet& nets,
+                          std::vector<frBlockObject*>& result) const;
+  frCoord getEndRemovePad() const;
   void queryMarker(const odb::Rect& box,
                    frLayerNum layerNum,
                    std::vector<frMarker*>& result) const;
