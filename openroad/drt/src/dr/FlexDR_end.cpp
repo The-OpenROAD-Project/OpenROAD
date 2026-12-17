@@ -19,6 +19,7 @@
 #include "dr/FlexDR.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
+#include "gc/FlexGC.h"
 #include "odb/geom.h"
 
 namespace drt {
@@ -666,6 +667,7 @@ void FlexDRWorker::endAddMarkers(frDesign* design)
 
 void FlexDRWorker::cleanup()
 {
+  gcWorker_.reset();
   apSVia_.clear();
   planarHistoryMarkers_.clear();
   viaHistoryMarkers_.clear();
@@ -680,6 +682,7 @@ void FlexDRWorker::cleanup()
   markers_.shrink_to_fit();
   rq_.cleanup();
   specialAccessAPs_.clear();
+  specialAccessAPs_.shrink_to_fit();
 }
 
 bool FlexDRWorker::end(frDesign* design)
