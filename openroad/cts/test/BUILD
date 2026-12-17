@@ -65,6 +65,7 @@ COMPULSORY_TESTS = [
 
 PASSFAIL_TESTS = [
     "colocated_registers",
+    "combinational_clock_loop",
     "dangling_clock_inverter",
     "dont_touch_sink",
     "dont_touch_skipped_net",

@@ -14,6 +14,7 @@
 #include <set>
 #include <stack>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -213,12 +214,18 @@ void LatencyBalancer::buildGraph(odb::dbNet* clkInputNet)
       = GraphNode(builderSrcId, std::move(rootSrcName), rootOutputITerm);
   graph_.push_back(std::move(builderSrcNode));
 
-  std::stack<int> visitNode;
-  visitNode.push(builderSrcId);
+  std::unordered_set<odb::dbNet*> activeNets;
+  // A non-null net marks the post-order exit of that active ancestor net.
+  std::stack<std::pair<int, odb::dbNet*>> visitNode;
+  visitNode.emplace(builderSrcId, nullptr);
 
   while (!visitNode.empty()) {
-    int driverId = visitNode.top();
+    auto [driverId, exitNet] = visitNode.top();
     visitNode.pop();
+    if (exitNet != nullptr) {
+      activeNets.erase(exitNet);
+      continue;
+    }
 
     odb::dbNet* driverNet;
     if (graph_[driverId].inputTerm != nullptr) {
@@ -232,6 +239,9 @@ void LatencyBalancer::buildGraph(odb::dbNet* clkInputNet)
       driverNet = clkInputNet;
     }
 
+    activeNets.insert(driverNet);
+    visitNode.emplace(-1, driverNet);
+
     for (odb::dbITerm* sinkIterm : driverNet->getITerms()) {
       if (sinkIterm->getIoType() == odb::dbIoType::INPUT) {
         odb::dbInst* sinkInst = sinkIterm->getInst();
@@ -242,7 +252,8 @@ void LatencyBalancer::buildGraph(odb::dbNet* clkInputNet)
         if (!sink) {
           // Only propagating instances are traversed through their output net
           odb::dbITerm* outTerm = sinkInst->getFirstOutput();
-          if (!outTerm || !outTerm->getNet()) {
+          if (!outTerm || !outTerm->getNet()
+              || activeNets.contains(outTerm->getNet())) {
             continue;
           }
         }
@@ -309,7 +320,7 @@ void LatencyBalancer::buildGraph(odb::dbNet* clkInputNet)
           }
           continue;
         }
-        visitNode.push(sinkId);
+        visitNode.emplace(sinkId, nullptr);
       }
     }
   }
@@ -384,9 +395,14 @@ float LatencyBalancer::computeAveSinkArrivals(TreeBuilder* builder)
   // compute average input arrival at all sinks
   float sumArrivals = 0.0;
   unsigned numSinks = 0;
+  std::unordered_set<odb::dbNet*> activeNets;
+  if (topInputClockNet) {
+    activeNets.insert(topInputClockNet);
+  }
   clock.forEachSink([&](const ClockInst& sink) {
     odb::dbITerm* iterm = sink.getDbInputPin();
-    computeSinkArrivalRecur(topInputClockNet, iterm, sumArrivals, numSinks);
+    computeSinkArrivalRecur(
+        topInputClockNet, iterm, sumArrivals, numSinks, activeNets);
   });
   float aveArrival = 0.0;
   if (numSinks) {
@@ -406,10 +422,12 @@ float LatencyBalancer::computeAveSinkArrivals(TreeBuilder* builder)
   return aveArrival;
 }
 
-void LatencyBalancer::computeSinkArrivalRecur(odb::dbNet* topClokcNet,
-                                              odb::dbITerm* iterm,
-                                              float& sumArrivals,
-                                              unsigned& numSinks)
+void LatencyBalancer::computeSinkArrivalRecur(
+    odb::dbNet* topClokcNet,
+    odb::dbITerm* iterm,
+    float& sumArrivals,
+    unsigned& numSinks,
+    std::unordered_set<odb::dbNet*>& activeNets)
 {
   if (iterm) {
     odb::dbInst* inst = iterm->getInst();
@@ -451,16 +469,17 @@ void LatencyBalancer::computeSinkArrivalRecur(odb::dbNet* topClokcNet,
         if (outTerm) {
           odb::dbNet* outNet = outTerm->getNet();
           bool propagate = propagateClock(iterm);
-          if (outNet && propagate) {
+          if (outNet && propagate && activeNets.insert(outNet).second) {
             odb::dbSet<odb::dbITerm> iterms = outNet->getITerms();
             odb::dbSet<odb::dbITerm>::iterator iter;
             for (iter = iterms.begin(); iter != iterms.end(); ++iter) {
               odb::dbITerm* inTerm = *iter;
               if (inTerm->getIoType() == odb::dbIoType::INPUT) {
                 computeSinkArrivalRecur(
-                    topClokcNet, inTerm, sumArrivals, numSinks);
+                    topClokcNet, inTerm, sumArrivals, numSinks, activeNets);
               }
             }
+            activeNets.erase(outNet);
           }
         }
       }
