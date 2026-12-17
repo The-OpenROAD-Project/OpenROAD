@@ -1510,8 +1510,8 @@ float Resizer::driveResistance(const sta::Pin* drvr_pin,
     return port;
   };
   if (network_->isTopLevelPort(drvr_pin)) {
-    sta::InputDrive* drive
-        = sta_->cmdMode()->sdc()->findInputDrive(network_->port(drvr_pin));
+    const sta::Sdc* sdc = scene ? scene->sdc() : sta_->cmdMode()->sdc();
+    sta::InputDrive* drive = sdc->findInputDrive(network_->port(drvr_pin));
     if (drive) {
       float max_res = 0;
       for (auto min_max : sta::MinMax::range()) {
