@@ -347,6 +347,30 @@ void rerootAt(const std::shared_ptr<GRTreeNode>& tree,
 
 }  // namespace
 
+struct CUGR::ReliefIndex
+{
+  bool built = false;
+  int tiles_x = 0;
+  int tiles_y = 0;
+  // Entry counts used to trigger periodic full rebuilds after appends.
+  int initial_entries = 0;
+  int indexed_entries = 0;
+  // Per coarse-tile list of net indices whose tree touches that tile.
+  std::vector<std::vector<int>> tile_nets;
+  // Nets whose tree changed since the last refreshReliefIndex().
+  std::vector<int> dirty_nets;
+  std::vector<char> dirty_flag;
+  // Generation-stamped scratch arrays avoiding per-query full clears.
+  std::vector<int> edge_stamp;
+  int edge_stamp_gen = 0;
+  std::vector<int> tile_seen;
+  int tile_seen_gen = 0;
+  std::vector<int> net_seen;
+  int net_seen_gen = 0;
+  // Reusable DFS stack for indexing routing trees into coarse tiles.
+  std::vector<const GRTreeNode*> node_stack;
+};
+
 CUGR::CUGR(odb::dbDatabase* db,
            utl::Logger* log,
            utl::ServiceRegistry* service_registry,
@@ -1624,30 +1648,6 @@ double CUGR::sumAddedOverflow(const std::vector<EdgeId>& edges) const
   return sum;
 }
 
-struct CUGR::ReliefIndex
-{
-  bool built = false;
-  int tiles_x = 0;
-  int tiles_y = 0;
-  // Entry counts used to trigger periodic full rebuilds after appends.
-  int initial_entries = 0;
-  int indexed_entries = 0;
-  // Per coarse-tile list of net indices whose tree touches that tile.
-  std::vector<std::vector<int>> tile_nets;
-  // Nets whose tree changed since the last refreshReliefIndex().
-  std::vector<int> dirty_nets;
-  std::vector<char> dirty_flag;
-  // Generation-stamped scratch arrays avoiding per-query full clears.
-  std::vector<int> edge_stamp;
-  int edge_stamp_gen = 0;
-  std::vector<int> tile_seen;
-  int tile_seen_gen = 0;
-  std::vector<int> net_seen;
-  int net_seen_gen = 0;
-  // Reusable DFS stack for indexing routing trees into coarse tiles.
-  std::vector<const GRTreeNode*> node_stack;
-};
-
 void CUGR::markReliefIndexDirty(const int net_index)
 {
   if (!relief_index_ || !relief_index_->built) {
@@ -1874,6 +1874,13 @@ std::vector<int> CUGR::findNetsOnCongestedEdges(
           nets.size(),
           expected.size());
     }
+    debugPrint(logger_,
+               GRT,
+               "verify_relief_index",
+               1,
+               "verified {} congested edges -> {} neighbor nets.",
+               edges.size(),
+               nets.size());
   }
   return nets;
 }

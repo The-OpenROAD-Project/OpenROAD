@@ -544,6 +544,22 @@ TEST_F(GlobalRouterTest, CugrReliefIndexMatchesBruteForce)
   grt_.addLayerAdjustment(4, 0.85f);
   logger_.setDebugLevel(utl::GRT, "verify_relief_index", 1);
 
+  auto finish_and_count_checks = [&](const char* pass_name) {
+    logger_.redirectStringBegin();
+    EXPECT_NO_THROW(grt_.endIncremental(/*save_guides=*/true)) << pass_name;
+    const std::string log = logger_.redirectStringEnd();
+    int checks = 0;
+    std::istringstream stream(log);
+    std::string line;
+    while (std::getline(stream, line)) {
+      if (line.find("[DEBUG GRT-verify_relief_index] verified ")
+          != std::string::npos) {
+        ++checks;
+      }
+    }
+    return checks;
+  };
+
   ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/true));
   grt_.startIncremental();
 
@@ -561,7 +577,7 @@ TEST_F(GlobalRouterTest, CugrReliefIndexMatchesBruteForce)
     }
   }
   ASSERT_GT(moved_insts, 0);
-  ASSERT_NO_THROW(grt_.endIncremental(/*save_guides=*/true));
+  EXPECT_GT(finish_and_count_checks("initial relief"), 0);
 
   // Add nets across the congested core so dirty refresh inserts them into tiles
   // before a later pass queries them as non-candidate relief neighbors.
@@ -577,7 +593,7 @@ TEST_F(GlobalRouterTest, CugrReliefIndexMatchesBruteForce)
     ASSERT_NE(net, nullptr);
     extra_nets.push_back(net);
   }
-  ASSERT_NO_THROW(grt_.endIncremental(/*save_guides=*/true));
+  EXPECT_GT(finish_and_count_checks("add extra nets"), 0);
 
   // Move other cells while leaving extra_nets untouched so they must be found
   // via incremental dirty refresh, not the initial index build.
@@ -594,7 +610,7 @@ TEST_F(GlobalRouterTest, CugrReliefIndexMatchesBruteForce)
       }
     }
   }
-  ASSERT_NO_THROW(grt_.endIncremental(/*save_guides=*/true));
+  EXPECT_GT(finish_and_count_checks("dirty refresh"), 0);
 
   // Destroy the newly indexed nets and move cells again to exercise stale
   // entries left in tile buckets for deleted nets.
@@ -614,7 +630,7 @@ TEST_F(GlobalRouterTest, CugrReliefIndexMatchesBruteForce)
       }
     }
   }
-  ASSERT_NO_THROW(grt_.endIncremental(/*save_guides=*/true));
+  EXPECT_GT(finish_and_count_checks("deleted nets"), 0);
   EXPECT_FALSE(grt_.getRoutes().empty());
 }
 
