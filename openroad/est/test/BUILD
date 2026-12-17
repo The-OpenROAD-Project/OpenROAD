@@ -55,6 +55,13 @@ regression_test(
     data = [":test_resources"],
 )
 
+regression_test(
+    name = "set_wire_rc_replace",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
 cc_test(
     name = "TestEstimateParasitics",
     srcs = ["cpp/TestEstimateParasitics.cc"],

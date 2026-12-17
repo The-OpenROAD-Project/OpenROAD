@@ -1557,6 +1557,31 @@ TEST_F(TestShape, CutAgainstSameNetPadObsOnlyCutsInsideItsSpacing)
   EXPECT_FALSE(cut_by_pad(odb::Rect(100, 70, 200, 120), 10));
 }
 
+// Pad metal that belongs to no net (e.g. the OBS of a fixed endcap) cuts the
+// shape only when it comes strictly within the spacing.  The two obstruction
+// boxes meet for any gap up to twice the spacing, which is legal.
+TEST_F(TestShape, CutAgainstNetlessPadObsAllowsExactSpacing)
+{
+  Shape s(metal1_, power_, odb::Rect(0, 0, 300, 50));
+  s.setObstruction(odb::Rect(-20, -20, 320, 70));
+
+  auto cut_by_pad = [&](const odb::Rect& pad_rect) {
+    auto pad = std::make_shared<Shape>(metal1_, pad_rect, Shape::kPadObs);
+    pad->setObstruction(pad_rect.bloat(20, odb::vertical));
+    Shape::ObstructionTree obstructions;
+    obstructions.insert(pad);
+    std::vector<std::unique_ptr<Shape>> replacements;
+    return s.cut(obstructions, nullptr, replacements);
+  };
+
+  // Exactly one spacing away.
+  EXPECT_FALSE(cut_by_pad(odb::Rect(100, 70, 200, 120)));
+  // Between one and two spacings away: the obstruction boxes overlap.
+  EXPECT_FALSE(cut_by_pad(odb::Rect(100, 80, 200, 130)));
+  // One unit inside the spacing.
+  EXPECT_TRUE(cut_by_pad(odb::Rect(100, 69, 200, 119)));
+}
+
 // The obstruction R-tree query compares both shapes' bloated obstruction boxes
 // (up to S1 + S2 apart), but the spacing requirement is only max(S1, S2).
 // An obstruction whose own obstruction box intersects the shape's obstruction
@@ -1569,7 +1594,7 @@ TEST_F(TestShape, CutSkipsObstructionWhenGapMeetsMaxSpacing)
   auto cut_by_obs = [&](const odb::Rect& obs_rect,
                         int obs_spacing,
                         std::vector<std::unique_ptr<Shape>>& replacements) {
-    auto obs = std::make_shared<Shape>(metal1_, obs_rect, Shape::kPadObs);
+    auto obs = std::make_shared<Shape>(metal1_, obs_rect, Shape::kObs);
     odb::Rect bloated;
     obs_rect.bloat(obs_spacing, bloated);
     obs->setObstruction(bloated);

@@ -148,7 +148,6 @@ std::string FlexDRWorker::reloadedMain()
   if (!skipRouting_) {
     route_queue();
   }
-  setGCWorker(nullptr);
   cleanup();
   std::string workerStr;
   serializeWorker(this, workerStr);
