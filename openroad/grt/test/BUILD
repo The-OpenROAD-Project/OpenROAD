@@ -271,6 +271,13 @@ regression_test(
 )
 
 regression_test(
+    name = "route_around_cutout",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
     name = "incremental_partial",
     check_log = False,
     check_passfail = True,
@@ -487,6 +494,7 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/odb/src/defin",
         "//openroad/tst:integrated_fixture",
+        "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <functional>
 #include <limits>
@@ -36,6 +37,7 @@
 #include "odb/db.h"
 #include "odb/geom.h"
 #include "rsz/Resizer.hh"
+#include "sta/Delay.hh"
 #include "sta/ExceptionPath.hh"
 #include "sta/Graph.hh"
 #include "sta/Liberty.hh"
@@ -1356,6 +1358,54 @@ TEST_F(TestResizerMtSequential, BottleneckAnalysisSkipsPresetClearArcs)
                   reset_deficits->slack_deficit);
 }
 
+// A capture-cell target repairs the setup check at its D pin, not the launch
+// cone behind Q: repairVertex() resolves D so BottleneckAnalysis boosts it
+// even when Q is outside the violating cone.
+TEST_F(TestResizerMtSequential,
+       BottleneckPriorityWeightsCaptureTargetByEndpointPin)
+{
+  prepareFlipFlop("DFF_X1");
+  ASSERT_FALSE(HasFatalFailure());
+
+  sta::Pin* d_pin = db_network_->findPin("dq_seq/D");
+  sta::Pin* q_pin = db_network_->findPin("dq_seq/Q");
+  ASSERT_NE(d_pin, nullptr);
+  ASSERT_NE(q_pin, nullptr);
+
+  sta::Graph* graph = sta_->graph();
+  sta::Vertex* d_vertex = graph->pinLoadVertex(d_pin);
+  sta::Vertex* q_vertex = graph->pinDrvrVertex(q_pin);
+  ASSERT_NE(d_vertex, nullptr);
+  ASSERT_NE(q_vertex, nullptr);
+
+  const float d_slack
+      = sta::delayAsFloat(sta_->slack(d_vertex, sta::MinMax::max()));
+  ASSERT_TRUE(std::isfinite(d_slack));
+  const std::vector<BottleneckAnalysis::EndpointSlack> endpoints{
+      {d_pin, d_slack},
+  };
+  BottleneckAnalysis analysis(sta_.get(), sta::MinMax::max());
+  analysis.analyze(endpoints, d_slack + 10e-12f, 1024, 1024);
+
+  Target capture_target;
+  capture_target.views = kCaptureCellView;
+  capture_target.endpoint_pin = d_pin;
+  capture_target.driver_pin = q_pin;
+  EXPECT_EQ(capture_target.vertex(resizer_), q_vertex);
+  EXPECT_EQ(capture_target.repairVertex(resizer_), d_vertex);
+
+  const BatchPriorityConfig priority{
+      .bottleneck_scale = 2.0f,
+      .bottleneck_exponent = 2.0f,
+  };
+  EXPECT_FLOAT_EQ(analysis.bottleneckPriorityScore(
+                      1.0f, capture_target.vertex(resizer_), priority),
+                  1.0f);
+  EXPECT_GT(analysis.bottleneckPriorityScore(
+                1.0f, capture_target.repairVertex(resizer_), priority),
+            1.0f);
+}
+
 // -max_iterations ends the run in the WNS tail as well.
 TEST_F(TestResizerMt, ParallelEvalMaxIterationsEndsTheTail)
 {
@@ -1601,11 +1651,10 @@ TEST(TestBatchSelector, BatchSelectorSupportsBatchCap)
             (std::vector<size_t>{0, 1, 2}));
 }
 
-TEST(TestBatchSelector, BatchSelectorFillsCaptureCellsAfterPathDrivers)
+TEST(TestBatchSelector, BatchSelectorScoresCaptureCellsWithPathDrivers)
 {
-  // Four capture-cell moves outscore four path-driver moves, but each gains
-  // its own endpoint alone, so the score order takes them last.  The worst
-  // endpoint is a capture cell's.
+  // Four capture-cell moves outscore four path-driver moves and compete
+  // directly by priority score.  The worst endpoint is a capture cell's.
   std::vector<BatchCandidate> candidates;
   candidates.reserve(8);
   for (size_t index = 0; index < 8; ++index) {
@@ -1625,23 +1674,23 @@ TEST(TestBatchSelector, BatchSelectorFillsCaptureCellsAfterPathDrivers)
   }
 
   BatchSelector selector({.wns_reserve_pct = 25});
-  const BatchSelection drivers = selector.select(candidates, 4, false);
-  EXPECT_EQ(drivers.evaluation_indices, (std::vector<size_t>{4, 5, 6, 7}));
-  EXPECT_EQ(drivers.stats.capture_cells, 0);
+  const BatchSelection top_four = selector.select(candidates, 4, false);
+  EXPECT_EQ(top_four.evaluation_indices, (std::vector<size_t>{0, 1, 2, 3}));
+  EXPECT_EQ(top_four.stats.capture_cells, 4);
 
-  // Slots the path-driver moves leave go to the capture cells by score.
+  // Remaining slots go to path-driver moves by score.
   const BatchSelection roomy = selector.select(candidates, 6, false);
-  EXPECT_EQ(roomy.evaluation_indices, (std::vector<size_t>{4, 5, 6, 7, 0, 1}));
-  EXPECT_EQ(roomy.stats.capture_cells, 2);
+  EXPECT_EQ(roomy.evaluation_indices, (std::vector<size_t>{0, 1, 2, 3, 4, 5}));
+  EXPECT_EQ(roomy.stats.capture_cells, 4);
 
-  // The worst-endpoint reserve takes any move.
+  // The worst-endpoint reserve still takes the worst endpoint first.
   const BatchSelection reserved = selector.select(candidates, 4, true);
   EXPECT_EQ(reserved.stats.wns_reserved, 1);
-  EXPECT_EQ(reserved.stats.capture_cells, 1);
-  EXPECT_EQ(reserved.evaluation_indices, (std::vector<size_t>{3, 4, 5, 6}));
+  EXPECT_EQ(reserved.stats.capture_cells, 4);
+  EXPECT_EQ(reserved.evaluation_indices, (std::vector<size_t>{0, 1, 2, 3}));
 
-  // The score floor comes from the best path-driver move: a floor at 60% of
-  // the best capture-cell score would cut every path-driver move after the
+  // The score floor still comes from the best path-driver move: a floor at 60%
+  // of the best capture-cell score would cut every path-driver move after the
   // first.
   BatchSelector floored({.score_floor_start = 1, .min_score_ratio = 0.6f});
   const BatchSelection all = floored.select(candidates, 8, false);
