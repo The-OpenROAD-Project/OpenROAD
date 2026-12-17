@@ -155,12 +155,22 @@ TEST_F(MazeSpacingCostTest, PlanarHelperMatchesCornerDistanceAndSkipsColumns)
   const odb::Rect grid_box(0, 0, 1000, 1000);
   initTwoLayerGrid(worker, x_tracks, y_tracks, grid_box);
 
-  // box=[250,250..350,350], width2=100 (half=50), minSpacing=150 ->
-  // bloatDist=200 (bloatDistSquare=40000).
-  const odb::Rect box(250, 250, 350, 350);
-  callPlanarHelper(worker, box, 0, FlexDRWorker::addFixedShape, 100, 150);
+  // box_left is left of x=100 (bx.xMax()=99), so getNodeIdxBox clamps to i=0
+  // where dx=150 (dxSquare==bloatDistSquare==22500) and skips the column.
+  const odb::Rect box_left(-200, 250, -100, 350);
+  callPlanarHelper(worker, box_left, 0, FlexDRWorker::addFixedShape, 100, 150);
 
   const auto& gg = gridGraph(worker);
+  for (int j = 0; j < 5; ++j) {
+    EXPECT_FALSE(hasPlanarFixedCost(gg, 0, j, 0)) << "at j=" << j;
+  }
+
+  // box=[280,280..350,350], width2=100 (half=50), minSpacing=150 ->
+  // bloatDist=150 (bloatDistSquare=22500). Corner distances at (100,100),
+  // (100,500), and (500,100) are 33800, 26900, and 26900 (in [22500, 40000)).
+  const odb::Rect box(280, 280, 350, 350);
+  callPlanarHelper(worker, box, 0, FlexDRWorker::addFixedShape, 100, 150);
+
   for (int i = 0; i < 5; ++i) {
     const frCoord x = gg.xCoord(i);
     for (int j = 0; j < 5; ++j) {
@@ -183,7 +193,7 @@ TEST_F(MazeSpacingCostTest, PlanarHelperMatchesCornerDistanceAndSkipsColumns)
                                    + static_cast<frSquaredDistance>(dy) * dy);
       }
       const bool expected
-          = min_dist_sq < static_cast<frSquaredDistance>(200) * 200;
+          = min_dist_sq < static_cast<frSquaredDistance>(150) * 150;
       EXPECT_EQ(hasPlanarFixedCost(gg, i, j, 0), expected)
           << "at (" << x << ", " << y << ")";
     }
