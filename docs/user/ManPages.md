@@ -29,7 +29,7 @@ man
 | Switch Name | Description |
 | ----- | ----- |
 | `name` | Name of the command or message ID to query. The type is `string`. Required. |
-| `-manpath` | Path to the directory that contains the `cat1`, `cat2`, and `cat3` folders (for example, `/path/to/OpenROAD/bazel-bin/docs/cat` for Bazel builds or `/path/to/OpenROAD/docs/cat` for Make builds). Use an absolute path or `$env(HOME)`; Tcl 9 does not expand `~`. The type is `string`. The default is `<prefix>/share/openroad/man/cat` for an installed binary, or `bazel-bin/docs/cat` under `bazelisk run`. If the given path does not contain `cat1`, `man` falls back to the default path. |
+| `-manpath` | Path to the directory that contains the `cat1`, `cat2`, and `cat3` folders (for example, `/path/to/OpenROAD/bazel-bin/docs/cat` for Bazel builds or `/path/to/OpenROAD/docs/cat` for Make builds). Use an absolute path or `$env(HOME)`; Tcl 9 does not expand `~`. The type is `string`. The default is `PREFIX/share/openroad/man/cat` for an installed binary, or `bazel-bin/docs/cat` under `bazelisk run`. If the given path does not contain `cat1`, `man` falls back to the default path. |
 | `-no_pager` | Print the entire manual page at once without interactive paging. By default, CLI sessions display 40 lines at a time and GUI sessions disable paging automatically. |
 
 ## Examples
