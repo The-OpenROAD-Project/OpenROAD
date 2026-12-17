@@ -221,7 +221,7 @@ void LatencyBalancer::buildGraph(odb::dbNet* clkInputNet)
     visitNode.pop();
 
     odb::dbNet* driverNet;
-    if (graph_[driverId].inputTerm != nullptr) {
+    if (driverId != builderSrcId && graph_[driverId].inputTerm != nullptr) {
       odb::dbInst* driverInst = graph_[driverId].inputTerm->getInst();
       odb::dbITerm* firstOutput = driverInst->getFirstOutput();
       driverNet = firstOutput->getNet();
