@@ -803,10 +803,14 @@ TEST_F(Fixture, TestLef58RectOnlyExceptVia)
   auto m2 = tech->findLayer("M2");
   auto m3 = tech->findLayer("M3");
   auto m4 = tech->findLayer("M4");
+  auto m5 = tech->findLayer("M5");
+  auto m6 = tech->findLayer("M6");
   ASSERT_NE(m1, nullptr);
   ASSERT_NE(m2, nullptr);
   ASSERT_NE(m3, nullptr);
   ASSERT_NE(m4, nullptr);
+  ASSERT_NE(m5, nullptr);
+  ASSERT_NE(m6, nullptr);
 
   EXPECT_TRUE(m1->isRectOnly());
   EXPECT_FALSE(m1->isRectOnlyExceptNonCorePins());
@@ -825,8 +829,14 @@ TEST_F(Fixture, TestLef58RectOnlyExceptVia)
   EXPECT_TRUE(m4->isRectOnlyExceptNonCorePins());
   EXPECT_TRUE(m4->isRectOnlyExceptVia());
 
-  // A repeated keyword (M5) fails to parse.
-  EXPECT_EQ(logger_.getWarningCount(), 1);
+  // A statement that fails to parse (M5: repeated keyword, M6: trailing
+  // tokens) leaves the layer unchanged.
+  for (const dbTechLayer* layer : {m5, m6}) {
+    EXPECT_FALSE(layer->isRectOnly());
+    EXPECT_FALSE(layer->isRectOnlyExceptNonCorePins());
+    EXPECT_FALSE(layer->isRectOnlyExceptVia());
+  }
+  EXPECT_EQ(logger_.getWarningCount(), 2);
 }
 
 TEST_F(Fixture, TestLef58SpacingTablePrlMultipleStatements)

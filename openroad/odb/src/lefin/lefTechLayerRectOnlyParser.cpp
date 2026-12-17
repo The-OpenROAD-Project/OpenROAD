@@ -3,7 +3,6 @@
 
 #include <string>
 
-#include "boost/bind/bind.hpp"
 #include "boostParser.h"
 #include "lefLayerPropParser.h"
 #include "odb/db.h"
@@ -17,19 +16,24 @@ bool parse(Iterator first,
            odb::dbTechLayer* layer,
            odb::lefinReader* lefinReader)
 {
+  bool except_non_core_pins = false;
+  bool except_via = false;
   qi::rule<std::string::const_iterator, space_type> rectOnlyRule
-      = (lit("RECTONLY")[boost::bind(
-             &odb::dbTechLayer::setRectOnly, layer, true)]
+      = (lit("RECTONLY")
          // Each keyword may appear at most once, in any order.
-         >> -(lit("EXCEPTNONCOREPINS")[boost::bind(
-                  &odb::dbTechLayer::setRectOnlyExceptNonCorePins, layer, true)]
-              ^ lit("EXCEPTVIA")[boost::bind(
-                  &odb::dbTechLayer::setRectOnlyExceptVia, layer, true)])
+         >> -(lit("EXCEPTNONCOREPINS")[([&] { except_non_core_pins = true; })]
+              ^ lit("EXCEPTVIA")[([&] { except_via = true; })])
          >> lit(";"));
 
-  bool valid = qi::phrase_parse(first, last, rectOnlyRule, space);
-
-  return valid && first == last;
+  const bool valid
+      = qi::phrase_parse(first, last, rectOnlyRule, space) && first == last;
+  // Change the layer only once the whole statement has parsed.
+  if (valid) {
+    layer->setRectOnly(true);
+    layer->setRectOnlyExceptNonCorePins(except_non_core_pins);
+    layer->setRectOnlyExceptVia(except_via);
+  }
+  return valid;
 }
 }  // namespace odb::lefTechLayerRectOnly
 
