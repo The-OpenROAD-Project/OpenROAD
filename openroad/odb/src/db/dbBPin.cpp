@@ -87,7 +87,7 @@ bool _dbBPin::operator==(const _dbBPin& rhs) const
 
 dbOStream& operator<<(dbOStream& stream, const _dbBPin& bpin)
 {
-  uint32_t* bit_field = (uint32_t*) &bpin.flags_;
+  const uint32_t* bit_field = reinterpret_cast<const uint32_t*>(&bpin.flags_);
   stream << *bit_field;
   stream << bpin.bterm_;
   stream << bpin.boxes_;
@@ -101,7 +101,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbBPin& bpin)
 
 dbIStream& operator>>(dbIStream& stream, _dbBPin& bpin)
 {
-  uint32_t* bit_field = (uint32_t*) &bpin.flags_;
+  uint32_t* bit_field = reinterpret_cast<uint32_t*>(&bpin.flags_);
   stream >> *bit_field;
   stream >> bpin.bterm_;
   stream >> bpin.boxes_;
@@ -121,19 +121,19 @@ dbIStream& operator>>(dbIStream& stream, _dbBPin& bpin)
 
 dbBTerm* dbBPin::getBTerm() const
 {
-  const _dbBPin* pin = (const _dbBPin*) this;
-  _dbBlock* block = (_dbBlock*) pin->getOwner();
-  return (dbBTerm*) block->bterm_tbl_->getPtr(pin->bterm_);
+  const _dbBPin* pin = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(pin->getOwner());
+  return pub(block->bterm_tbl_->getPtr(pin->bterm_));
 }
 
-dbSet<dbBox> dbBPin::getBoxes()
+dbSet<dbBox> dbBPin::getBoxes() const
 {
-  _dbBPin* pin = (_dbBPin*) this;
-  _dbBlock* block = (_dbBlock*) pin->getOwner();
+  const _dbBPin* pin = impl(this);
+  _dbBlock* block = static_cast<_dbBlock*>(pin->getOwner());
   return dbSet<dbBox>(pin, block->box_itr_);
 }
 
-Rect dbBPin::getBBox()
+Rect dbBPin::getBBox() const
 {
   Rect bbox;
   bbox.mergeInit();
@@ -146,110 +146,110 @@ Rect dbBPin::getBBox()
 
 dbPlacementStatus dbBPin::getPlacementStatus() const
 {
-  const _dbBPin* bpin = (const _dbBPin*) this;
+  const _dbBPin* bpin = impl(this);
   return dbPlacementStatus(bpin->flags_.status);
 }
 
 void dbBPin::setPlacementStatus(dbPlacementStatus status)
 {
-  _dbBPin* bpin = (_dbBPin*) this;
+  _dbBPin* bpin = impl(this);
 
   if (bpin->flags_.status == status) {
     return;
   }
 
-  _dbBlock* block = (_dbBlock*) bpin->getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(bpin->getOwner());
 
   for (auto callback : block->callbacks_) {
     callback->inDbBPinPlacementStatusBefore(this, status);
   }
 
   bpin->flags_.status = status.getValue();
-  block->flags_.valid_bbox = 0;
+  block->invalidate_bbox();
 }
 
 bool dbBPin::hasEffectiveWidth() const
 {
-  const _dbBPin* bpin = (const _dbBPin*) this;
+  const _dbBPin* bpin = impl(this);
   return bpin->flags_.has_effective_width == 1U;
 }
 
 void dbBPin::setEffectiveWidth(int w)
 {
-  _dbBPin* bpin = (_dbBPin*) this;
+  _dbBPin* bpin = impl(this);
   bpin->flags_.has_effective_width = 1U;
   bpin->effective_width_ = w;
 }
 
 int dbBPin::getEffectiveWidth() const
 {
-  const _dbBPin* bpin = (const _dbBPin*) this;
+  const _dbBPin* bpin = impl(this);
   return bpin->effective_width_;
 }
 
 bool dbBPin::hasMinSpacing() const
 {
-  const _dbBPin* bpin = (const _dbBPin*) this;
+  const _dbBPin* bpin = impl(this);
   return bpin->flags_.has_min_spacing == 1U;
 }
 
 void dbBPin::setMinSpacing(int w)
 {
-  _dbBPin* bpin = (_dbBPin*) this;
+  _dbBPin* bpin = impl(this);
   bpin->flags_.has_min_spacing = 1U;
   bpin->min_spacing_ = w;
 }
 
 int dbBPin::getMinSpacing() const
 {
-  const _dbBPin* bpin = (const _dbBPin*) this;
+  const _dbBPin* bpin = impl(this);
   return bpin->min_spacing_;
 }
 
 std::vector<dbAccessPoint*> dbBPin::getAccessPoints() const
 {
-  const _dbBPin* bpin = (const _dbBPin*) this;
-  _dbBlock* block = (_dbBlock*) getBTerm()->getBlock();
+  const _dbBPin* bpin = impl(this);
+  _dbBlock* block = impl(getBTerm()->getBlock());
   std::vector<dbAccessPoint*> aps;
   for (const auto& ap : bpin->aps_) {
-    aps.push_back((dbAccessPoint*) block->ap_tbl_->getPtr(ap));
+    aps.push_back(pub(block->ap_tbl_->getPtr(ap)));
   }
   return aps;
 }
 
-dbBPin* dbBPin::create(dbBTerm* bterm_)
+dbBPin* dbBPin::create(dbBTerm* bterm)
 {
-  _dbBTerm* bterm = (_dbBTerm*) bterm_;
-  _dbBlock* block = (_dbBlock*) bterm->getOwner();
+  _dbBTerm* bterm_impl = impl(bterm);
+  _dbBlock* block = static_cast<_dbBlock*>(bterm_impl->getOwner());
   _dbBPin* bpin = block->bpin_tbl_->create();
-  bpin->bterm_ = bterm->getOID();
-  bpin->next_bpin_ = bterm->bpins_;
-  bterm->bpins_ = bpin->getOID();
+  bpin->bterm_ = bterm_impl->getOID();
+  bpin->next_bpin_ = bterm_impl->bpins_;
+  bterm_impl->bpins_ = bpin->getOID();
   for (auto callback : block->callbacks_) {
-    callback->inDbBPinCreate((dbBPin*) bpin);
+    callback->inDbBPinCreate(pub(bpin));
   }
-  return (dbBPin*) bpin;
+  return pub(bpin);
 }
 
-void dbBPin::destroy(dbBPin* bpin_)
+void dbBPin::destroy(dbBPin* bpin)
 {
-  _dbBPin* bpin = (_dbBPin*) bpin_;
-  _dbBlock* block = (_dbBlock*) bpin->getOwner();
-  _dbBTerm* bterm = (_dbBTerm*) bpin_->getBTerm();
+  _dbBPin* bpin_impl = impl(bpin);
+  _dbBlock* block = static_cast<_dbBlock*>(bpin_impl->getOwner());
+  _dbBTerm* bterm = impl(bpin->getBTerm());
   for (auto callback : block->callbacks_) {
-    callback->inDbBPinDestroy(bpin_);
+    callback->inDbBPinDestroy(bpin);
   }
   // unlink bpin from bterm
-  uint32_t id = bpin->getOID();
+  uint32_t id = bpin_impl->getOID();
   _dbBPin* prev = nullptr;
   uint32_t cur = bterm->bpins_;
   while (cur) {
     _dbBPin* c = block->bpin_tbl_->getPtr(cur);
     if (cur == id) {
       if (prev == nullptr) {
-        bterm->bpins_ = bpin->next_bpin_;
+        bterm->bpins_ = bpin_impl->next_bpin_;
       } else {
-        prev->next_bpin_ = bpin->next_bpin_;
+        prev->next_bpin_ = bpin_impl->next_bpin_;
       }
       break;
     }
@@ -257,7 +257,7 @@ void dbBPin::destroy(dbBPin* bpin_)
     cur = c->next_bpin_;
   }
 
-  dbId<_dbBox> nextBox = bpin->boxes_;
+  dbId<_dbBox> nextBox = bpin_impl->boxes_;
   while (nextBox) {
     _dbBox* b = block->box_tbl_->getPtr(nextBox);
     nextBox = b->next_box_;
@@ -266,12 +266,12 @@ void dbBPin::destroy(dbBPin* bpin_)
     block->box_tbl_->destroy(b);
   }
 
-  for (auto ap : bpin_->getAccessPoints()) {
+  for (auto ap : bpin->getAccessPoints()) {
     odb::dbAccessPoint::destroy(ap);
   }
 
-  dbProperty::destroyProperties(bpin);
-  block->bpin_tbl_->destroy(bpin);
+  dbProperty::destroyProperties(bpin_impl);
+  block->bpin_tbl_->destroy(bpin_impl);
 }
 
 dbSet<dbBPin>::iterator dbBPin::destroy(dbSet<dbBPin>::iterator& itr)
@@ -282,13 +282,13 @@ dbSet<dbBPin>::iterator dbBPin::destroy(dbSet<dbBPin>::iterator& itr)
   return next;
 }
 
-dbBPin* dbBPin::getBPin(dbBlock* block_, uint32_t dbid_)
+dbBPin* dbBPin::getBPin(dbBlock* block, uint32_t oid)
 {
-  _dbBlock* block = (_dbBlock*) block_;
-  return (dbBPin*) block->bpin_tbl_->getPtr(dbid_);
+  _dbBlock* block_impl = impl(block);
+  return pub(block_impl->bpin_tbl_->getPtr(oid));
 }
 
-void _dbBPin::collectMemInfo(MemInfo& info)
+void _dbBPin::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -298,10 +298,10 @@ void _dbBPin::collectMemInfo(MemInfo& info)
 
 void _dbBPin::removeBox(_dbBox* box)
 {
-  _dbBlock* block = (_dbBlock*) getOwner();
+  _dbBlock* block = static_cast<_dbBlock*>(getOwner());
 
   for (auto callback : block->callbacks_) {
-    callback->inDbBPinRemoveBox((dbBox*) box);
+    callback->inDbBPinRemoveBox(pub(box));
   }
 
   dbId<_dbBox> boxid = box->getOID();

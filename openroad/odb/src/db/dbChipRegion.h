@@ -33,7 +33,7 @@ class _dbChipRegion : public _dbObject
   bool operator!=(const _dbChipRegion& rhs) const { return !operator==(rhs); }
   bool operator<(const _dbChipRegion& rhs) const;
   dbObjectTable* getObjectTable(dbObjectType type);
-  void collectMemInfo(MemInfo& info);
+  void collectMemInfo(MemInfo& info) const;
 
   std::string name_;
   uint8_t side_;
@@ -45,5 +45,20 @@ class _dbChipRegion : public _dbObject
 };
 dbIStream& operator>>(dbIStream& stream, _dbChipRegion& obj);
 dbOStream& operator<<(dbOStream& stream, const _dbChipRegion& obj);
+
+class dbChipRegion;
+
+template <>
+struct dbImplType<dbChipRegion>
+{
+  using type = _dbChipRegion;
+};
+
+template <>
+struct dbPublicType<_dbChipRegion>
+{
+  using type = dbChipRegion;
+};
+
 }  // namespace odb
 // Generator Code End Header

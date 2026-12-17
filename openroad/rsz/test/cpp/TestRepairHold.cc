@@ -35,6 +35,7 @@
 #include "tst/IntegratedFixture.h"
 
 namespace rsz {
+namespace {
 
 class RepairHoldSharedDriverTest : public tst::IntegratedFixture
 {
@@ -133,6 +134,8 @@ class RepairHoldSharedDriverTest : public tst::IntegratedFixture
     return block_->findITerm(iterm_name)->getNet();
   }
 };
+
+}  // namespace
 
 //   u1 --+-- rA/D    hold violated, setup slack large
 //        +-- rB/D    hold violated, setup slack below a buffer delay

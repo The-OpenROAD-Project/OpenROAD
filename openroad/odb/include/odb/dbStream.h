@@ -88,8 +88,11 @@ class dbOStream
         flush();
       }
       char* p = buffer_.data() + buffer_pos_;
-      ((std::memcpy(p, std::addressof(vals), sizeof(Ts)), p += sizeof(Ts)),
-       ...);
+      const auto write_one = [&p](const auto& val) {
+        std::memcpy(p, std::addressof(val), sizeof(val));
+        p += sizeof(val);
+      };
+      (write_one(vals), ...);
       buffer_pos_ += kTotal;
     }
   }
@@ -391,8 +394,11 @@ class dbIStream
       char temp[kTotal];
       read_bytes(std::span<char>(temp, kTotal));
       const char* p = temp;
-      ((std::memcpy(std::addressof(vals), p, sizeof(Ts)), p += sizeof(Ts)),
-       ...);
+      const auto read_one = [&p](auto& val) {
+        std::memcpy(std::addressof(val), p, sizeof(val));
+        p += sizeof(val);
+      };
+      (read_one(vals), ...);
     }
   }
 

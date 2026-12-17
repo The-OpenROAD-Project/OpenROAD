@@ -23,7 +23,6 @@ template class dbTable<_dbTechLayerEolExtensionRule>;
 bool _dbTechLayerEolExtensionRule::operator==(
     const _dbTechLayerEolExtensionRule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.parallel_only != rhs.flags_.parallel_only) {
     return false;
   }
@@ -32,18 +31,12 @@ bool _dbTechLayerEolExtensionRule::operator==(
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbTechLayerEolExtensionRule::operator<(
     const _dbTechLayerEolExtensionRule& rhs) const
 {
-  // User Code Begin <
-  if (spacing_ >= rhs.spacing_) {
-    return false;
-  }
-  // User Code End <
-  return true;
+  return spacing_ < rhs.spacing_;
 }
 
 _dbTechLayerEolExtensionRule::_dbTechLayerEolExtensionRule(_dbDatabase* db)
@@ -75,7 +68,7 @@ dbOStream& operator<<(dbOStream& stream,
   return stream;
 }
 
-void _dbTechLayerEolExtensionRule::collectMemInfo(MemInfo& info)
+void _dbTechLayerEolExtensionRule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -147,15 +140,15 @@ void dbTechLayerEolExtensionRule::destroy(dbTechLayerEolExtensionRule* obj)
 
 void dbTechLayerEolExtensionRule::addEntry(int eol, int ext)
 {
-  _dbTechLayerEolExtensionRule* obj = (_dbTechLayerEolExtensionRule*) this;
+  _dbTechLayerEolExtensionRule* obj = impl(this);
   obj->extension_tbl_.push_back({eol, ext});
 }
 dbTechLayerEolExtensionRule*
 dbTechLayerEolExtensionRule::getTechLayerEolExtensionRule(dbTechLayer* inly,
                                                           uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return (dbTechLayerEolExtensionRule*) layer->eol_ext_rules_tbl_->getPtr(dbid);
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->eol_ext_rules_tbl_->getPtr(dbid));
 }
 // User Code End dbTechLayerEolExtensionRulePublicMethods
 }  // namespace odb

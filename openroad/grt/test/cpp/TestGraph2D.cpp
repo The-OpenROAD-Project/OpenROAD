@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <algorithm>
 #include <cstddef>
 #include <random>
 #include <stdexcept>
 
+#include "DataType.h"
 #include "Graph2D.h"
 #include "gtest/gtest.h"
 #include "utl/Logger.h"
@@ -23,6 +25,16 @@ class Graph2DTestPeer
   {
     graph.h_used_ggrid_.erase({x, y});
   }
+  static void setInUsedGridFlag(Graph2D& graph,
+                                int x,
+                                int y,
+                                EdgeDirection direction,
+                                bool value)
+  {
+    auto& edge = direction == EdgeDirection::Horizontal ? graph.h_edges_[x][y]
+                                                        : graph.v_edges_[x][y];
+    edge.in_used_grid = value;
+  }
   static void corruptStatistics(Graph2D& graph)
   {
     graph.h_overflow_.usage.add(1, 0);
@@ -39,13 +51,24 @@ class Graph2DTestPeer
            + graph.v_dirty_history_edges_.size();
   }
 
+  static size_t overflowCount(const Graph2D& graph)
+  {
+    return graph.h_overflow_edges_.size() + graph.v_overflow_edges_.size();
+  }
+
+  static void forgetOverflow(Graph2D& graph)
+  {
+    graph.h_overflow_edges_.clear();
+    graph.v_overflow_edges_.clear();
+  }
+
   enum class DirtyListFault
   {
     MissingEntry,
     MissingFlag,
     UntrackedValue,
     DuplicateEntry,
-    OutOfBounds
+    OutOfBounds,
   };
 
   static void corruptDirtyList(Graph2D& graph,
@@ -123,6 +146,42 @@ class Graph2DTestPeer
         }
       }
     }
+  }
+
+  // The original history update, which visits every used edge.
+  static void updateHistory(Graph2D& graph,
+                            const int up_type,
+                            const int ahth,
+                            bool stop_decreasing,
+                            int& max_adj)
+  {
+    if (up_type == 2) {
+      stop_decreasing = max_adj < ahth;
+    }
+    int maxlimit = 0;
+    const auto update = [&](const auto& grid, auto& edges) {
+      for (const auto& [x, y] : grid) {
+        auto& edge = edges[x][y];
+        const int overflow = edge.usage - edge.cap;
+        if (overflow > 0) {
+          edge.congCNT++;
+          edge.last_usage += overflow;
+        } else if (!stop_decreasing) {
+          if (up_type != 1) {
+            edge.congCNT = std::max<int>(0, edge.congCNT - 1);
+          }
+          if (up_type != 3) {
+            edge.last_usage *= 0.9;
+          } else {
+            edge.last_usage = std::max<int>(edge.last_usage + overflow, 0);
+          }
+        }
+        maxlimit = std::max<int>(maxlimit, edge.last_usage);
+      }
+    };
+    update(graph.h_used_ggrid_, graph.h_edges_);
+    update(graph.v_used_ggrid_, graph.v_edges_);
+    max_adj = maxlimit;
   }
 
   static void accumulateStress(Graph2D& graph, const int rnd)
@@ -221,10 +280,10 @@ class Graph2DTest : public testing::Test
 
 TEST_F(Graph2DTest, ReconcilesAddUpdateAndIntervalMutations)
 {
-  graph_.addUsageH({0, 4}, 2, 2);
-  graph_.addUsageV(3, {0, 4}, 2);
-  graph_.updateUsageH({1, 3}, 2, &net_, -2);
-  graph_.updateUsageV(3, {1, 3}, &net_, -2);
+  graph_.addUsageH({.lo = 0, .hi = 4}, 2, 2);
+  graph_.addUsageV(3, {.lo = 0, .hi = 4}, 2);
+  graph_.updateUsageH({.lo = 1, .hi = 3}, 2, &net_, -2);
+  graph_.updateUsageV(3, {.lo = 1, .hi = 3}, &net_, -2);
   graph_.updateUsageH(4, 4, &net_, 1);
   graph_.updateUsageV(5, 3, &net_, 1);
   graph_.addUsageH(4, 4, -1);
@@ -266,8 +325,8 @@ TEST_F(Graph2DTest, PreservesWithinRunCongestionHistory)
 
 TEST_F(Graph2DTest, ReconcilesCanceledAndConvertedEstimates)
 {
-  graph_.updateEstUsageH({0, 3}, 1, &net_, 0.5);
-  graph_.updateEstUsageV(2, {0, 3}, &net_, 0.5);
+  graph_.updateEstUsageH({.lo = 0, .hi = 3}, 1, &net_, 0.5);
+  graph_.updateEstUsageV(2, {.lo = 0, .hi = 3}, &net_, 0.5);
   graph_.updateEstUsageH(1, 1, &net_, -0.5);
   graph_.updateEstUsageV(2, 1, &net_, -0.5);
   graph_.updateEstUsageH(2, 1, &net_, 0.5);
@@ -462,7 +521,7 @@ TEST_F(Graph2DTest, DeduplicatesAndReusesPendingListsAcrossManyRuns)
 
 TEST_F(Graph2DTest, RandomMutationsMatchLegacyRebuild)
 {
-  std::mt19937 random(1234);
+  std::mt19937 random(1234);  // NOLINT(bugprone-random-generator-seed)
   for (int run = 0; run < 200; run++) {
     for (int update = 0; update < 50; update++) {
       const int x = random() % (kXGrid - 1);
@@ -637,7 +696,7 @@ TEST_F(Graph2DTest, SparseResetsMatchFullGridAcrossRepeatedRuns)
 {
   Graph2D reference;
   reference.copyRoutingStateFrom(graph_, false);
-  std::mt19937 random(4567);
+  std::mt19937 random(4567);  // NOLINT(bugprone-random-generator-seed)
   for (int run = 0; run < 200; ++run) {
     SCOPED_TRACE(run);
     for (int update = 0; update < 20; ++update) {
@@ -679,6 +738,102 @@ TEST_F(Graph2DTest, SparseResetsMatchFullGridAcrossRepeatedRuns)
   }
 }
 
+TEST_F(Graph2DTest, HistoryUpdateMatchesFullGridScan)
+{
+  Graph2D reference;
+  reference.copyRoutingStateFrom(graph_, false);
+  std::mt19937 random(7890);  // NOLINT(bugprone-random-generator-seed)
+  int actual_adj = 0;
+  int reference_adj = 0;
+  for (int run = 0; run < 100; ++run) {
+    SCOPED_TRACE(run);
+    if (run % 5 == 0) {
+      graph_.prepareForIncrementalRun();
+      reference.prepareForIncrementalRun();
+    }
+    if (run % 11 == 0) {
+      graph_.clearUsed();
+      reference.clearUsed();
+    }
+    graph_.InitLastUsage(1);
+    Graph2DTestPeer::resetHistory(reference, 1);
+    for (int iteration = 1; iteration <= 20; ++iteration) {
+      for (int update = 0; update < 5; ++update) {
+        const int x = random() % (kXGrid - 1);
+        const int y = random() % (kYGrid - 1);
+        const int usage = random() % 2 ? 1 : -1;
+        int cap = 0;
+        if (random() % 4 == 0) {
+          cap = random() % 2 ? 1 : -1;
+        }
+        for (auto* graph : {&graph_, &reference}) {
+          if (usage > 0 || graph->getUsageH(x, y) > 0) {
+            graph->addUsageH(x, y, usage);
+          }
+          if (usage > 0 || graph->getUsageV(x, y) > 0) {
+            graph->addUsageV(x, y, usage);
+          }
+          if (cap > 0 || graph->getCapH(x, y) > 0) {
+            graph->addCapH(x, y, cap);
+          }
+          if (cap > 0 || graph->getCapV(x, y) > 0) {
+            graph->addCapV(x, y, cap);
+          }
+        }
+      }
+      int up_type = 1;
+      if (iteration >= 8) {
+        up_type = iteration % 3 ? 2 : 3;
+      }
+      if (iteration == 8) {
+        graph_.InitLastUsage(2);
+        Graph2DTestPeer::resetHistory(reference, 2);
+      }
+      const bool stop_decreasing = iteration > 15;
+      graph_.updateCongestionHistory(up_type, 3, stop_decreasing, actual_adj);
+      Graph2DTestPeer::updateHistory(
+          reference, up_type, 3, stop_decreasing, reference_adj);
+      ASSERT_EQ(actual_adj, reference_adj);
+      if (iteration == 12) {
+        graph_.str_accu(2);
+        Graph2DTestPeer::accumulateStress(reference, 2);
+      }
+      Graph2DTestPeer::expectSameState(graph_, reference);
+    }
+  }
+}
+
+TEST_F(Graph2DTest, HistoryUpdatePrunesEdgesThatLeaveOverflow)
+{
+  graph_.addUsageH(1, 1, 2);
+  graph_.addUsageV(2, 2, 2);
+  graph_.addCapV(2, 2, 2);
+  EXPECT_EQ(Graph2DTestPeer::overflowCount(graph_), 2u);
+  int max_adj = 0;
+  graph_.updateCongestionHistory(1, 20, false, max_adj);
+  EXPECT_EQ(Graph2DTestPeer::overflowCount(graph_), 1u);
+  EXPECT_EQ(graph_.getLastUsageH(1, 1), 2);
+
+  graph_.addCapH(1, 1, 2);
+  graph_.updateCongestionHistory(1, 20, false, max_adj);
+  EXPECT_EQ(Graph2DTestPeer::overflowCount(graph_), 0u);
+  EXPECT_EQ(graph_.getLastUsageH(1, 1), 1);
+
+  // An edge that overflows again is queued again.
+  graph_.addUsageH(1, 1, 1);
+  EXPECT_EQ(Graph2DTestPeer::overflowCount(graph_), 1u);
+  graph_.updateCongestionHistory(1, 20, false, max_adj);
+  EXPECT_EQ(graph_.getLastUsageH(1, 1), 2);
+  EXPECT_NO_THROW(graph_.InitLastUsage(1));
+}
+
+TEST_F(Graph2DTest, DirtyListCheckDetectsUnqueuedOverflow)
+{
+  graph_.addUsageH(1, 1, 1);
+  Graph2DTestPeer::forgetOverflow(graph_);
+  EXPECT_THROW(graph_.InitLastUsage(1), std::runtime_error);
+}
+
 TEST_F(Graph2DTest, ResetListsRemainBoundedAcrossManyRuns)
 {
   for (int run = 0; run < 2000; ++run) {
@@ -715,11 +870,13 @@ TEST_F(Graph2DTest, DirtyListCheckDetectsCorruptionBeforeReset)
   int max_adj = 0;
   graph_.updateCongestionHistory(1, 20, false, max_adj);
   using Fault = Graph2DTestPeer::DirtyListFault;
-  for (const auto fault : {Fault::MissingEntry,
-                           Fault::MissingFlag,
-                           Fault::UntrackedValue,
-                           Fault::DuplicateEntry,
-                           Fault::OutOfBounds}) {
+  for (const auto fault : {
+           Fault::MissingEntry,
+           Fault::MissingFlag,
+           Fault::UntrackedValue,
+           Fault::DuplicateEntry,
+           Fault::OutOfBounds,
+       }) {
     SCOPED_TRACE(static_cast<int>(fault));
     for (const auto direction :
          {EdgeDirection::Horizontal, EdgeDirection::Vertical}) {
@@ -758,6 +915,74 @@ TEST_F(Graph2DTest, DirtyListCheckAllowsQueuedZeroValues)
   EXPECT_NO_THROW(graph_.InitLastUsage(1));
   EXPECT_EQ(Graph2DTestPeer::estimateCount(graph_), 0u);
   EXPECT_EQ(Graph2DTestPeer::historyCount(graph_), 0u);
+}
+
+TEST_F(Graph2DTest, InUsedGridBitMirrorsSetAcrossInsertEraseClearAndRebuild)
+{
+  EXPECT_FALSE(graph_.isUsedGrid(1, 2, EdgeDirection::Horizontal));
+  EXPECT_FALSE(graph_.isUsedGrid(2, 1, EdgeDirection::Vertical));
+
+  // Duplicate positive mutations keep membership true without duplicating set
+  // entries or statistics.
+  graph_.addUsageH(1, 2, 2);
+  graph_.addUsageH(1, 2, 3);
+  graph_.updateUsageV(2, 1, &net_, 1);
+  graph_.updateEstUsageV(2, 1, &net_, 0.5);
+  EXPECT_TRUE(graph_.isUsedGrid(1, 2, EdgeDirection::Horizontal));
+  EXPECT_TRUE(graph_.isUsedGrid(2, 1, EdgeDirection::Vertical));
+  EXPECT_EQ(graph_.getUsedGridsH().size(), 1u);
+  EXPECT_EQ(graph_.getUsedGridsV().size(), 1u);
+
+  // Returning usage to zero keeps membership during the run until
+  // prepareForIncrementalRun() reconciles it.
+  graph_.addUsageH(1, 2, -5);
+  EXPECT_TRUE(graph_.isUsedGrid(1, 2, EdgeDirection::Horizontal));
+  graph_.prepareForIncrementalRun();
+  EXPECT_FALSE(graph_.isUsedGrid(1, 2, EdgeDirection::Horizontal));
+  EXPECT_TRUE(graph_.isUsedGrid(2, 1, EdgeDirection::Vertical));
+  EXPECT_TRUE(graph_.usedGridsMatchUsage());
+
+  // clearUsed() resets in_used_grid immediately; rebuildUsedGrids() restores
+  // it.
+  graph_.clearUsed();
+  EXPECT_FALSE(graph_.isUsedGrid(2, 1, EdgeDirection::Vertical));
+  graph_.rebuildUsedGrids();
+  EXPECT_TRUE(graph_.isUsedGrid(2, 1, EdgeDirection::Vertical));
+  EXPECT_TRUE(graph_.usedGridsMatchUsage());
+
+  // Reference check detects flag/set desynchronization in either direction.
+  Graph2DTestPeer::setInUsedGridFlag(
+      graph_, 2, 1, EdgeDirection::Vertical, false);
+  EXPECT_FALSE(graph_.usedGridsMatchUsage());
+  Graph2DTestPeer::setInUsedGridFlag(
+      graph_, 2, 1, EdgeDirection::Vertical, true);
+  Graph2DTestPeer::setInUsedGridFlag(
+      graph_, 0, 0, EdgeDirection::Horizontal, true);
+  EXPECT_FALSE(graph_.usedGridsMatchUsage());
+  Graph2DTestPeer::setInUsedGridFlag(
+      graph_, 0, 0, EdgeDirection::Horizontal, false);
+  EXPECT_TRUE(graph_.usedGridsMatchUsage());
+}
+
+TEST_F(Graph2DTest, UninitializedCap3DIsSafeAcrossCopyAndAdd)
+{
+  Graph2D uninit_cap;
+  uninit_cap.init(kXGrid, kYGrid, 2, &logger_);
+  EXPECT_FALSE(uninit_cap.hasCap3D());
+  uninit_cap.addCap3D(1, 1, 0, EdgeDirection::Horizontal, 4);
+  uninit_cap.addUsageH(1, 1, 2);
+
+  // Copy from uninitialized-cap3d into initialized-cap3d and back.
+  graph_.copyRoutingStateFrom(uninit_cap, false);
+  EXPECT_FALSE(graph_.hasCap3D());
+  EXPECT_EQ(graph_.getUsageH(1, 1), 2);
+
+  uninit_cap.initCap3D();
+  EXPECT_TRUE(uninit_cap.hasCap3D());
+  graph_.copyRoutingStateFrom(uninit_cap, false);
+  EXPECT_TRUE(graph_.hasCap3D());
+  graph_.clearCap3D();
+  EXPECT_FALSE(graph_.hasCap3D());
 }
 
 }  // namespace

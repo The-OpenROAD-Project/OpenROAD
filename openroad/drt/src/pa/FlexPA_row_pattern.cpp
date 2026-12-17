@@ -19,14 +19,14 @@
 #include "distributed/PinAccessJobDescription.h"
 #include "distributed/frArchive.h"
 #include "distributed/paUpdate.h"
-#include "dst/Distributed.h"
-#include "dst/JobMessage.h"
 #include "frBaseTypes.h"
 #include "frProfileTask.h"
 #include "gc/FlexGC.h"
 #include "odb/dbTransform.h"
 #include "odb/geom.h"
 #include "omp.h"
+#include "openroad/dst/Distributed.h"
+#include "openroad/dst/JobMessage.h"
 #include "pa/FlexPA.h"
 #include "serialization.h"
 #include "utl/Logger.h"
@@ -60,7 +60,7 @@ std::vector<std::vector<frInst*>> FlexPA::computeInstRows()
     odb::Point origin = inst->getBoundaryBBox().ll();
     if (origin.y() != prev_y_coord || origin.x() > prev_x_end_coord) {
       if (!row_insts.empty()) {
-        inst_rows.push_back(row_insts);
+        inst_rows.push_back(std::move(row_insts));
         row_insts.clear();
       }
     }
@@ -70,7 +70,7 @@ std::vector<std::vector<frInst*>> FlexPA::computeInstRows()
     prev_x_end_coord = inst_boundary_box.xMax();
   }
   if (!row_insts.empty()) {
-    inst_rows.push_back(row_insts);
+    inst_rows.push_back(std::move(row_insts));
   }
   return inst_rows;
 }

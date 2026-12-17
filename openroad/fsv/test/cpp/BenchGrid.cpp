@@ -11,7 +11,6 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <string>
 
 #include "fsv/Geometry.h"
@@ -20,17 +19,20 @@
 
 int main(int argc, char** argv)
 {
-  const int threads = argc > 1 ? std::atoi(argv[1]) : 1;
-  const int log2_walks = argc > 2 ? std::atoi(argv[2]) : 21;
-  const int m1_wires = argc > 4 ? std::atoi(argv[3]) : 40;
-  const int m2_wires = argc > 4 ? std::atoi(argv[4]) : 40;
+  const int threads = argc > 1 ? std::stoi(argv[1]) : 1;
+  const int log2_walks = argc > 2 ? std::stoi(argv[2]) : 21;
+  const int m1_wires = argc > 4 ? std::stoi(argv[3]) : 40;
+  const int m2_wires = argc > 4 ? std::stoi(argv[4]) : 40;
+  if (m1_wires <= 0 || m2_wires <= 0) {
+    return 1;
+  }
 
   fsv::Geometry geometry;
   int master = -1;
   for (int i = 0; i < m1_wires; i++) {
     const double y = 8.0 * i / m1_wires;
     const int m1 = geometry.addNet("m1_" + std::to_string(i));
-    geometry.addBox(m1, {{0, y, 0.5}, {8, y + 0.1, 0.6}});
+    geometry.addBox(m1, {.lo = {0, y, 0.5}, .hi = {8, y + 0.1, 0.6}});
     if (i == m1_wires / 2) {
       master = m1;
     }
@@ -38,12 +40,13 @@ int main(int argc, char** argv)
   for (int i = 0; i < m2_wires; i++) {
     const double x = 8.0 * i / m2_wires;
     const int m2 = geometry.addNet("m2_" + std::to_string(i));
-    geometry.addBox(m2, {{x, 0, 0.8}, {x + 0.1, 8, 0.9}});
+    geometry.addBox(m2, {.lo = {x, 0, 0.8}, .hi = {x + 0.1, 8, 0.9}});
   }
   const fsv::Scene scene(geometry);
 
   fsv::SolveOptions options;
-  options.min_walks = options.max_walks = int64_t{1} << log2_walks;
+  options.min_walks = options.max_walks
+      = static_cast<int64_t>(uint64_t{1} << static_cast<unsigned>(log2_walks));
   fsv::Solver solver({.threads = threads});
   const auto start = std::chrono::steady_clock::now();
   const fsv::CapRow row = solver.solve(scene, master, options);

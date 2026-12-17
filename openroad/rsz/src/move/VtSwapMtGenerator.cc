@@ -13,6 +13,7 @@
 #include "MoveGenerator.hh"
 #include "OptimizerTypes.hh"
 #include "RepairSetupProfiler.hh"
+#include "SequentialTimingEstimator.hh"
 #include "VtSwapMtCandidate.hh"
 #include "db_sta/dbNetwork.hh"
 #include "rsz/Resizer.hh"
@@ -31,8 +32,13 @@ std::vector<std::unique_ptr<MoveCandidate>> VtSwapMtGenerator::generate(
     const Target& target)
 {
   std::vector<std::unique_ptr<MoveCandidate>> candidates;
-  const EstimatorContext& estimator_context = target.estimator_context.value();
-  const SelectedArc& target_arc = estimator_context.target().arc;
+  // A flip-flop swap, which the sequential estimator scores, has no path arc
+  // to guard.
+  const bool whole_swap = target.sequential_timing_estimator != nullptr;
+  const SelectedArc* target_arc
+      = !whole_swap && target.estimator_context.has_value()
+            ? &target.estimator_context->target().arc
+            : nullptr;
   // Reuse the VT alternatives cached for this target's link cell.
   // The timing arc holds a scene cell, while the cache key uses the link cell
   // captured before workers start.
@@ -46,15 +52,15 @@ std::vector<std::unique_ptr<MoveCandidate>> VtSwapMtGenerator::generate(
   std::vector<float> cost_ratios;
   for (size_t i = 0; i < options.cells.size(); ++i) {
     sta::LibertyCell* candidate_cell = options.cells[i];
-    if (policy_config_.dual_rf_drive_guard) {
+    if (policy_config_.dual_rf_drive_guard && target_arc != nullptr) {
       sta::LibertyCell* candidate_scene
-          = candidate_cell->sceneCell(target_arc.scene, target_arc.min_max);
+          = candidate_cell->sceneCell(target_arc->scene, target_arc->min_max);
       sta::LibertyPort* candidate_output
           = candidate_scene != nullptr ? candidate_scene->findLibertyPort(
-                                             target_arc.outputPort()->name())
+                                             target_arc->outputPort()->name())
                                        : nullptr;
       if (candidate_output != nullptr
-          && !driveResNoHigherOnBothRf(target_arc.outputPort(),
+          && !driveResNoHigherOnBothRf(target_arc->outputPort(),
                                        candidate_output)) {
         RepairSetupProfiler::event(
             "dual_rf_drive_guard_rejects", 1, moveName(MoveType::kVtSwap));
@@ -88,9 +94,11 @@ std::vector<std::unique_ptr<MoveCandidate>> VtSwapMtGenerator::generate(
 bool VtSwapMtGenerator::isApplicable(const Target& target) const
 {
   // Screen out targets that cannot legally change VT in the current library
-  // set.
+  // set.  A path driver needs its estimator context; a capture-cell target
+  // needs its sequential estimator.
+  const bool whole_swap = target.sequential_timing_estimator != nullptr;
   if (!MoveGenerator::isApplicable(target)
-      || !target.estimator_context.has_value()) {
+      || !(target.estimator_context.has_value() || whole_swap)) {
     return false;
   }
 

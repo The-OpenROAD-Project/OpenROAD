@@ -20,7 +20,6 @@ template class dbTable<_dbTechLayerVoltageSpacing>;
 bool _dbTechLayerVoltageSpacing::operator==(
     const _dbTechLayerVoltageSpacing& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.tocut_above != rhs.flags_.tocut_above) {
     return false;
   }
@@ -35,7 +34,6 @@ bool _dbTechLayerVoltageSpacing::operator==(
 
   // User Code End ==
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbTechLayerVoltageSpacing::operator<(
@@ -81,7 +79,7 @@ dbOStream& operator<<(dbOStream& stream, const _dbTechLayerVoltageSpacing& obj)
   return stream;
 }
 
-void _dbTechLayerVoltageSpacing::collectMemInfo(MemInfo& info)
+void _dbTechLayerVoltageSpacing::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -145,13 +143,13 @@ void dbTechLayerVoltageSpacing::destroy(dbTechLayerVoltageSpacing* obj)
 // User Code Begin dbTechLayerVoltageSpacingPublicMethods
 void dbTechLayerVoltageSpacing::addEntry(float voltage, int spacing)
 {
-  _dbTechLayerVoltageSpacing* obj = (_dbTechLayerVoltageSpacing*) this;
+  _dbTechLayerVoltageSpacing* obj = impl(this);
   obj->table_[voltage] = spacing;
 }
 
 const std::map<float, int>& dbTechLayerVoltageSpacing::getTable() const
 {
-  _dbTechLayerVoltageSpacing* obj = (_dbTechLayerVoltageSpacing*) this;
+  const _dbTechLayerVoltageSpacing* obj = impl(this);
   return obj->table_;
 }
 // User Code End dbTechLayerVoltageSpacingPublicMethods

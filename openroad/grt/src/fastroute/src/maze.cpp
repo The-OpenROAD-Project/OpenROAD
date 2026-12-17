@@ -1226,12 +1226,6 @@ void FastRouteCore::mazeRouteMSMDSequential(const int iter,
     v_cost_table_.push_back(getCost(i, false, cost_params));
   }
 
-  for (int i = 0; i < y_grid_; i++) {
-    for (int j = 0; j < x_grid_; j++) {
-      in_region_[i][j] = false;
-    }
-  }
-
   if (ordering) {
     if (critical_nets_percentage_) {
       slack_th = CalculatePartialSlack();
@@ -1247,7 +1241,8 @@ void FastRouteCore::mazeRouteMSMDSequential(const int iter,
 
   src_heap.clear();
   dest_heap.clear();
-  std::fill(pop_heap2.begin(), pop_heap2.end(), false);
+  // in_region_ and pop_heap2 are all false here: each edge clears the cells it
+  // sets, so a call costs what its nets need rather than a scan of the grid.
 
   /**
    * @brief Updates the cost of an adjacent grid if the new cost is lower,

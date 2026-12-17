@@ -25,9 +25,6 @@
 #include "db/drObj/drMarker.h"
 #include "db/drObj/drNet.h"
 #include "db/drObj/drPin.h"
-#include "db/gcObj/gcNet.h"
-#include "db/gcObj/gcPin.h"
-#include "db/gcObj/gcShape.h"
 #include "db/infra/frBox.h"
 #include "db/obj/frAccess.h"
 #include "db/obj/frMarker.h"
@@ -789,6 +786,8 @@ void RouterConfiguration::serialize(Archive& ar, const unsigned int /*version*/)
   (ar) & BATCHSIZETA;
   (ar) & MTSAFEDIST;
   (ar) & DRCSAFEDIST;
+  (ar) & LAYER_MTSAFEDIST;
+  (ar) & LAYER_DRCSAFEDIST;
   (ar) & VERBOSE;
   (ar) & BOTTOM_ROUTING_LAYER;
   (ar) & TOP_ROUTING_LAYER;

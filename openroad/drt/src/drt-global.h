@@ -10,6 +10,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <vector>
 
 #include "db/obj/frMarker.h"
 #include "frBaseTypes.h"
@@ -36,8 +37,24 @@ struct RouterConfiguration
   int MAX_THREADS = 1;
   int BATCHSIZE = 1024;
   int BATCHSIZETA = 8;
+  // The margins around a worker's route box: the context it loads (ext box)
+  // and the markers it owns (DRC box). These are the largest over the layers.
   int MTSAFEDIST = 2000;
   int DRCSAFEDIST = 500;
+  // The same margins for each layer, by layer number. Empty until the tech is
+  // read; every layer then uses the two values above.
+  std::vector<int> LAYER_MTSAFEDIST;
+  std::vector<int> LAYER_DRCSAFEDIST;
+  int getExtDist(const int layer_num) const
+  {
+    return LAYER_MTSAFEDIST.empty() ? MTSAFEDIST
+                                    : LAYER_MTSAFEDIST.at(layer_num);
+  }
+  int getDrcDist(const int layer_num) const
+  {
+    return LAYER_DRCSAFEDIST.empty() ? DRCSAFEDIST
+                                     : LAYER_DRCSAFEDIST.at(layer_num);
+  }
   int VERBOSE = 1;
   int BOTTOM_ROUTING_LAYER = 2;
   int TOP_ROUTING_LAYER = std::numeric_limits<int>::max();

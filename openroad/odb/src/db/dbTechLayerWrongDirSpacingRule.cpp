@@ -19,7 +19,6 @@ template class dbTable<_dbTechLayerWrongDirSpacingRule>;
 bool _dbTechLayerWrongDirSpacingRule::operator==(
     const _dbTechLayerWrongDirSpacingRule& rhs) const
 {
-  // NOLINTBEGIN(readability-simplify-boolean-expr)
   if (flags_.noneol_valid != rhs.flags_.noneol_valid) {
     return false;
   }
@@ -40,7 +39,6 @@ bool _dbTechLayerWrongDirSpacingRule::operator==(
   }
 
   return true;
-  // NOLINTEND(readability-simplify-boolean-expr)
 }
 
 bool _dbTechLayerWrongDirSpacingRule::operator<(
@@ -86,7 +84,7 @@ dbOStream& operator<<(dbOStream& stream,
   return stream;
 }
 
-void _dbTechLayerWrongDirSpacingRule::collectMemInfo(MemInfo& info)
+void _dbTechLayerWrongDirSpacingRule::collectMemInfo(MemInfo& info) const
 {
   info.cnt++;
   info.size += sizeof(*this);
@@ -212,9 +210,8 @@ dbTechLayerWrongDirSpacingRule::getTechLayerWrongDirSpacingRule(
     dbTechLayer* inly,
     uint32_t dbid)
 {
-  _dbTechLayer* layer = (_dbTechLayer*) inly;
-  return (dbTechLayerWrongDirSpacingRule*)
-      layer->wrongdir_spacing_rules_tbl_->getPtr(dbid);
+  _dbTechLayer* layer = impl(inly);
+  return pub(layer->wrongdir_spacing_rules_tbl_->getPtr(dbid));
 }
 // User Code End dbTechLayerWrongDirSpacingRulePublicMethods
 }  // namespace odb

@@ -45,6 +45,7 @@
 #include "ResizerObserver.hh"
 #include "SkewBudget.hh"
 #include "SwapPinsEquivalence.hh"
+#include "VtBudget.hh"
 #include "boost/functional/hash.hpp"
 #include "boost/multi_array.hpp"
 #include "db_sta/dbSta.hh"
@@ -57,6 +58,7 @@
 #include "odb/dbSet.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
+#include "odb/geom_boost.h"
 #include "rsz/PlacementDensityGrid.hh"
 #include "sta/ArcDelayCalc.hh"
 #include "sta/ClkNetwork.hh"
@@ -430,6 +432,14 @@ void Resizer::initBlock()
   core_ = block_->getCoreArea();
   core_exists_ = core_.xMin() != 0 || core_.xMax() != 0 || core_.yMin() != 0
                  || core_.yMax() != 0;
+  core_rects_.clear();
+  if (core_exists_) {
+    const odb::Polygon core_polygon = block_->getCoreAreaPolygon();
+    if (!core_polygon.isRect()) {
+      core_rects_ = odb::geom::extractRectangles(
+          odb::geom::toPolygonSet90(core_polygon));
+    }
+  }
   dbu_ = db_->getTech()->getDbUnitsPerMicron();
 
   // Apply sizing restrictions
@@ -1482,9 +1492,26 @@ void Resizer::bufferOutput(const sta::Pin* top_pin,
 
 float Resizer::driveResistance(const sta::Pin* drvr_pin) const
 {
+  return driveResistance(drvr_pin, nullptr);
+}
+
+float Resizer::driveResistance(const sta::Pin* drvr_pin,
+                               const sta::Scene* scene) const
+{
+  // Map a linked liberty port to the scene's port; the linked port stands in
+  // when there is no scene or no scene port.
+  auto scene_port
+      = [&](const sta::LibertyPort* port) -> const sta::LibertyPort* {
+    if (scene) {
+      if (const sta::LibertyPort* port1 = port->scenePort(scene, max_)) {
+        return port1;
+      }
+    }
+    return port;
+  };
   if (network_->isTopLevelPort(drvr_pin)) {
-    sta::InputDrive* drive
-        = sta_->cmdMode()->sdc()->findInputDrive(network_->port(drvr_pin));
+    const sta::Sdc* sdc = scene ? scene->sdc() : sta_->cmdMode()->sdc();
+    sta::InputDrive* drive = sdc->findInputDrive(network_->port(drvr_pin));
     if (drive) {
       float max_res = 0;
       for (auto min_max : sta::MinMax::range()) {
@@ -1495,7 +1522,7 @@ float Resizer::driveResistance(const sta::Pin* drvr_pin) const
           const sta::LibertyPort* to_port;
           drive->driveCell(rf, min_max, cell, from_port, from_slews, to_port);
           if (to_port) {
-            max_res = max(max_res, to_port->driveResistance());
+            max_res = max(max_res, scene_port(to_port)->driveResistance());
           } else {
             float res;
             bool exists;
@@ -1518,7 +1545,9 @@ float Resizer::driveResistance(const sta::Pin* drvr_pin) const
             [&](sta::Edge* edge, sta::Vertex*) {
               if (!edge->role()->isWire()) {
                 for (sta::TimingArc* arc : edge->timingArcSet()->arcs()) {
-                  max_res = std::max(max_res, arc->driveResistance());
+                  const sta::TimingArc* scene_arc
+                      = scene ? arc->sceneArc(scene->libertyIndex(max_)) : arc;
+                  max_res = std::max(max_res, scene_arc->driveResistance());
                 }
               }
             });
@@ -1528,7 +1557,7 @@ float Resizer::driveResistance(const sta::Pin* drvr_pin) const
       }
     }
     if (sta::LibertyPort* drvr_port = network_->libertyPort(drvr_pin)) {
-      return drvr_port->driveResistance();
+      return scene_port(drvr_port)->driveResistance();
     }
   }
   return 0.0;
@@ -1536,8 +1565,19 @@ float Resizer::driveResistance(const sta::Pin* drvr_pin) const
 
 float Resizer::bufferDriveResistance(const sta::LibertyCell* buffer) const
 {
+  return bufferDriveResistance(buffer, nullptr);
+}
+
+float Resizer::bufferDriveResistance(const sta::LibertyCell* buffer,
+                                     const sta::Scene* scene) const
+{
   sta::LibertyPort *input, *output;
   buffer->bufferPorts(input, output);
+  if (scene) {
+    if (const sta::LibertyPort* scene_output = output->scenePort(scene, max_)) {
+      return scene_output->driveResistance();
+    }
+  }
   return output->driveResistance();
 }
 
@@ -1771,15 +1811,21 @@ void Resizer::resizePreamble()
   findTargetLoads();
   findFastBuffers();
   computeSlewShapeFactor();
+  have_detailed_routes_ = global_router_->haveDetailedRoutes();
+}
+
+bool Resizer::shouldLegalize() const
+{
+  const est::ParasiticsSrc src = estimate_parasitics_->getParasiticsSrc();
+  return src == est::ParasiticsSrc::kGlobalRouting
+         || src == est::ParasiticsSrc::kDetailedRouting
+         || have_detailed_routes_;
 }
 
 void Resizer::runRepairSetupPreamble()
 {
   resizePreamble();
-  if (estimate_parasitics_->getParasiticsSrc()
-          == est::ParasiticsSrc::kGlobalRouting
-      || estimate_parasitics_->getParasiticsSrc()
-             == est::ParasiticsSrc::kDetailedRouting) {
+  if (shouldLegalize()) {
     opendp_->initMacrosAndGrid();
   }
 
@@ -2433,25 +2479,39 @@ sta::LibertyCellSeq Resizer::getFastBufferSizes(
 
 sta::LibertyCellSeq Resizer::getSwappableCells(sta::LibertyCell* source_cell)
 {
-  if (swappable_cells_cache_.contains(source_cell)) {
-    return swappable_cells_cache_[source_cell];
+  return findSwappableCells(source_cell).cells;
+}
+
+sta::LibertyCellSeq Resizer::getSwappableCellsAnyLeakage(
+    sta::LibertyCell* source_cell)
+{
+  return findSwappableCells(source_cell).any_leakage;
+}
+
+const Resizer::SwappableCells& Resizer::findSwappableCells(
+    sta::LibertyCell* source_cell)
+{
+  auto cached = swappable_cells_cache_.find(source_cell);
+  if (cached != swappable_cells_cache_.end()) {
+    return cached->second;
   }
+  SwappableCells& result = swappable_cells_cache_[source_cell];
 
   dbMaster* master = db_network_->staToDb(source_cell);
   if (master == nullptr || !master->isCore()) {
-    swappable_cells_cache_[source_cell] = {};
-    return {};
+    return result;
   }
 
   // An instance of a dont_use cell is left alone rather than sized.  Its
   // target load is not in target_load_map_, which findTargetLoads builds
   // without dont_use cells, so it has no usable baseline to size against.
   if (dontUse(source_cell)) {
-    swappable_cells_cache_[source_cell] = {source_cell};
-    return {source_cell};
+    result.cells = {source_cell};
+    result.any_leakage = {source_cell};
+    return result;
   }
 
-  sta::LibertyCellSeq swappable_cells;
+  sta::LibertyCellSeq& swappable_cells = result.cells;
   sta::LibertyCellSeq* equiv_cells = equivCells(source_cell);
 
   if (equiv_cells) {
@@ -2528,6 +2588,7 @@ sta::LibertyCellSeq Resizer::getSwappableCells(sta::LibertyCell* source_cell)
         }
       }
 
+      result.any_leakage.push_back(equiv_cell);
       const int64_t equiv_cell_area = equiv_cell_master->getArea();
       if (exceeds_leakage_limit) {
         if (equiv_cell_area > source_cell_area
@@ -2553,10 +2614,9 @@ sta::LibertyCellSeq Resizer::getSwappableCells(sta::LibertyCell* source_cell)
     }
   } else {
     swappable_cells.push_back(source_cell);
+    result.any_leakage.push_back(source_cell);
   }
-
-  swappable_cells_cache_[source_cell] = swappable_cells;
-  return swappable_cells;
+  return result;
 }
 
 static size_t getCommonLength(const std::string& string1,
@@ -2573,10 +2633,6 @@ static size_t getCommonLength(const std::string& string1,
 }
 
 // Get VT swappable cells including the source cell itself
-// Use cache to store equivalent cell list as follows:
-// BUF_X1_RVT  : { BUF_X1_RVT, BUF_X1_LVT, BUF_X1_SLVT }
-// BUF_X1_LVT  : { BUF_X1_RVT, BUF_X1_LVT, BUF_X1_SLVT }
-// BUF_X1_SLVT : { BUF_X1_RVT, BUF_X1_LVT, BUF_X1_SLVT }
 // If there are multiple cells in a VT category,
 // keep only one cell that most closely matches the source cell name
 sta::LibertyCellSeq Resizer::getVTEquivCells(sta::LibertyCell* source_cell)
@@ -2719,21 +2775,11 @@ sta::LibertyCellSeq Resizer::getVTEquivCells(sta::LibertyCell* source_cell)
         return leak1.value_or(0.0) < leak2.value_or(0.0);
       });
 
-  // Map all equivalent cells to the same list
-  // BUF_X1_RVT  : { BUF_X1_RVT, BUF_X1_LVT, BUF_X1_SLVT }
-  // BUF_X1_LVT  : { BUF_X1_RVT, BUF_X1_LVT, BUF_X1_SLVT }
-  // BUF_X1_SLVT : { BUF_X1_RVT, BUF_X1_LVT, BUF_X1_SLVT }
-  vt_equiv_cells_cache_[source_cell] = std::move(vt_equiv_cells);
-  const sta::LibertyCellSeq& vt_equiv_cells_new
-      = vt_equiv_cells_cache_[source_cell];
-  // The list of a dont_use source cell holds that cell, so it is not shared:
-  // the other cells must not move to a dont_use cell.
-  if (!dontUse(source_cell)) {
-    for (sta::LibertyCell* equiv_cell : vt_equiv_cells_new) {
-      vt_equiv_cells_cache_[equiv_cell] = vt_equiv_cells_new;
-    }
-  }
-  return vt_equiv_cells_cache_[source_cell];
+  // Ties break by source_cell's name prefix, and only source_cell is kept in
+  // its own VT. Do not share this cache entry with other cells.
+  auto [it, _]
+      = vt_equiv_cells_cache_.emplace(source_cell, std::move(vt_equiv_cells));
+  return it->second;
 }
 
 void Resizer::checkLibertyForAllCorners()
@@ -3527,10 +3573,7 @@ bool Resizer::replaceCell(sta::Instance* inst,
     designAreaIncr(area(replacement_master));
 
     // Legalize the position of the instance in case it leaves the die
-    if (estimate_parasitics_->getParasiticsSrc()
-            == est::ParasiticsSrc::kGlobalRouting
-        || estimate_parasitics_->getParasiticsSrc()
-               == est::ParasiticsSrc::kDetailedRouting) {
+    if (shouldLegalize()) {
       opendp_->legalCellPos(db_network_->staToDb(inst));
     }
     return true;
@@ -3584,9 +3627,10 @@ void Resizer::findResizeSlacks(
     ~PlacedNetGuard() { resizer->placed_net_ = std::move(previous); }
   } placed_net_guard{this, std::exchange(placed_net_, placed_net)};
 
-  est::ParasiticsSrc parasitics_src = global_router_->haveRoutes()
-                                          ? est::ParasiticsSrc::kGlobalRouting
-                                          : est::ParasiticsSrc::kPlacement;
+  est::ParasiticsSrc parasitics_src
+      = estimate_parasitics_->canEstimateFromGlobalRoutes()
+            ? est::ParasiticsSrc::kGlobalRouting
+            : est::ParasiticsSrc::kPlacement;
   estimate_parasitics_->setParasiticsSrc(parasitics_src);
   est::IncrementalParasiticsGuard guard(estimate_parasitics_);
   if (run_journal_restore) {
@@ -5507,16 +5551,40 @@ void Resizer::repairDesign(double max_wire_length,
   utl::SetAndRestore set_match_footprint(match_cell_footprint_,
                                          match_cell_footprint);
   resizePreamble();
-  if (estimate_parasitics_->getParasiticsSrc()
-          == est::ParasiticsSrc::kGlobalRouting
-      || estimate_parasitics_->getParasiticsSrc()
-             == est::ParasiticsSrc::kDetailedRouting) {
+  if (shouldLegalize()) {
     opendp_->initMacrosAndGrid();
   }
   utl::SetAndRestore set_reroute(repair_design_->reroute_, reroute);
+  // Fanout repair splits loads by location, and an unplaced netlist has
+  // every pin at one point, so its nets over their fanout limit are
+  // repaired by gain buffering and sizing instead, without locations.
+  const bool unplaced = buffer_gain == 0.0 && isUnplacedNetlist();
+  if (unplaced) {
+    logger_->info(RSZ,
+                  171,
+                  "No logic standard cell is placed; repairing nets over "
+                  "their fanout limit by gain.");
+  }
+  utl::SetAndRestore set_fanout_only(repair_design_->fanout_violations_only_,
+                                     unplaced);
+  const bool pre_placement = buffer_gain != 0.0 || unplaced;
   repair_design_->repairDesign(
-      max_wire_length, slew_margin, cap_margin, buffer_gain, verbose);
+      max_wire_length, slew_margin, cap_margin, pre_placement, verbose);
   logger_->info(RSZ, 504, "Runtime: {:.2f}s", timer.elapsed());
+}
+
+bool Resizer::isUnplacedNetlist() const
+{
+  bool has_logic_std_cell = false;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (inst->getMaster()->getType() == odb::dbMasterType::CORE) {
+      if (inst->isPlaced()) {
+        return false;
+      }
+      has_logic_std_cell = true;
+    }
+  }
+  return has_logic_std_cell;
 }
 
 int Resizer::repairDesignBufferCount() const
@@ -5865,6 +5933,81 @@ bool Resizer::repairSetup(double setup_margin,
   return result;
 }
 
+void Resizer::repairPower(const double setup_margin,
+                          const double hold_margin,
+                          const bool verbose,
+                          const std::vector<VtBudget>& vt_budgets)
+{
+  utl::Timer timer;
+  const auto design_power = [this] {
+    sta::PowerResult total, sequential, combinational, clock, macro, pad;
+    sta_->power(
+        sta_->cmdScene(), total, sequential, combinational, clock, macro, pad);
+    return total;
+  };
+  const sta::PowerResult before = design_power();
+  logger_->info(RSZ,
+                3260,
+                "Power before: internal {:.4g} W, switching {:.4g} W, leakage "
+                "{:.4g} W, total {:.4g} W.",
+                before.internal(),
+                before.switching(),
+                before.leakage(),
+                before.total());
+
+  // Cell swaps preserve area; temporarily clear any max_area_ limit left by
+  // earlier commands for both Tcl and C++/Python callers.
+  utl::SetAndRestore<double> max_area_guard(max_area_, 0.0);
+
+  // Run preamble before initial VT budget counting so checkLibertyForAllCorners
+  // marks missing-corner cells dont_use before VT equivalence tables are built.
+  runRepairSetupPreamble();
+
+  const sta::MinMax* max = sta::MinMax::max();
+  const sta::MinMax* min = sta::MinMax::min();
+  auto entry_contract = std::make_shared<TimingContract>(TimingContract{
+      .setup_ws = sta_->worstSlack(max),
+      .setup_tns = sta_->totalNegativeSlack(max),
+      .hold_ws = sta_->worstSlack(min),
+      .hold_tns = sta_->totalNegativeSlack(min),
+  });
+
+  OptimizerRunConfig config;
+  config.setup_slack_margin = setup_margin;
+  config.hold_slack_margin = hold_margin;
+  config.repair_power = true;
+  config.power_entry_contract = entry_contract;
+  config.verbose = verbose;
+  config.phases = "POWER";
+  config.vt_budgets = vt_budgets;
+  VtBudgetCounts budget_counts(vt_budgets, false);
+  budget_counts.count(*this);
+  reportVtBudgets(*this, budget_counts, false);
+  if (!budget_counts.met()) {
+    config.vt_budget_relaxed_setup = lowerVtBudgets(*this, config);
+  }
+  rsz::Optimizer optimizer(this);
+  optimizer.configure(config);
+  optimizer.run();
+  budget_counts.count(*this);
+  reportVtBudgets(*this, budget_counts, true);
+
+  logger_->info(RSZ, 508, "Runtime: {:.2f}s", timer.elapsed());
+  // The swaps invalidate the activities, and propagating them again is slow
+  // on large designs.
+  if (verbose) {
+    const sta::PowerResult after = design_power();
+    logger_->info(RSZ,
+                  3261,
+                  "Power after: internal {:.4g} W, switching {:.4g} W, leakage "
+                  "{:.4g} W, total {:.4g} W.",
+                  after.internal(),
+                  after.switching(),
+                  after.leakage(),
+                  after.total());
+  }
+}
+
 void Resizer::reportSwappablePins()
 {
   resizePreamble();
@@ -5928,10 +6071,7 @@ bool Resizer::repairHold(
   utl::SetAndRestore<std::string> path_group_override(
       path_group_, path_group != nullptr ? path_group : "");
   resizePreamble();
-  if (estimate_parasitics_->getParasiticsSrc()
-          == est::ParasiticsSrc::kGlobalRouting
-      || estimate_parasitics_->getParasiticsSrc()
-             == est::ParasiticsSrc::kDetailedRouting) {
+  if (shouldLegalize()) {
     opendp_->initMacrosAndGrid();
   }
   bool result = repair_hold_->repairHold(setup_margin,
@@ -5975,10 +6115,7 @@ bool Resizer::recoverPower(float recover_power_percent,
   utl::SetAndRestore set_match_footprint(match_cell_footprint_,
                                          match_cell_footprint);
   resizePreamble();
-  if (estimate_parasitics_->getParasiticsSrc()
-          == est::ParasiticsSrc::kGlobalRouting
-      || estimate_parasitics_->getParasiticsSrc()
-             == est::ParasiticsSrc::kDetailedRouting) {
+  if (shouldLegalize()) {
     opendp_->initMacrosAndGrid();
   }
   bool result = recover_power_->recoverPower(recover_power_percent, verbose);
@@ -5991,10 +6128,7 @@ void Resizer::swapArithModules(int path_count,
                                float slack_margin)
 {
   resizePreamble();
-  if (estimate_parasitics_->getParasiticsSrc()
-          == est::ParasiticsSrc::kGlobalRouting
-      || estimate_parasitics_->getParasiticsSrc()
-             == est::ParasiticsSrc::kDetailedRouting) {
+  if (shouldLegalize()) {
     opendp_->initMacrosAndGrid();
   }
   est::IncrementalParasiticsGuard guard(estimate_parasitics_);
@@ -6165,6 +6299,8 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
   // strip it. Capture it here (before the cutting-plane loop) so
   // restore_pin_latency can re-apply it afterwards.
   std::vector<bool> orig_pin_propagated(ck_pins.size(), false);
+  std::vector<bool> pin_at_applied(ck_pins.size(), false);
+  std::vector<bool> pin_modified(ck_pins.size(), false);
   for (int i = 0; i < static_cast<int>(ck_pins.size()); ++i) {
     // Read the raw SDC annotation (the source of truth setClockLatency
     // strips), not Sta::isPropagatedClock, which queries the derived clock
@@ -6205,6 +6341,7 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
       sdc->clockLatency(ck_clocks[i], rf_rise, mm_max, val, exists);
     }
     initial_latency[i] = val;
+    bool already_at_initial = !orig_pin_propagated[i];
     for (const sta::RiseFall* rf : sta::RiseFall::range()) {
       for (const sta::MinMax* mm : sta::MinMax::range()) {
         float lat = 0.0f;
@@ -6212,8 +6349,25 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
         sdc->clockLatency(ck_clocks[i], ck_pins[i], rf, mm, lat, lat_exists);
         orig_pin_latency_set[i][rf->index()][mm->index()] = lat_exists;
         orig_pin_latency[i][rf->index()][mm->index()] = lat;
+        if (already_at_initial) {
+          float any_lat = 0.0f;
+          bool any_exists = false;
+          sdc->clockLatency(nullptr, ck_pins[i], rf, mm, any_lat, any_exists);
+          if (any_exists) {
+            already_at_initial = false;
+          } else if (lat_exists) {
+            already_at_initial = (lat == initial_latency[i]);
+          } else {
+            float clk_lat = 0.0f;
+            bool clk_exists = false;
+            sdc->clockLatency(ck_clocks[i], rf, mm, clk_lat, clk_exists);
+            already_at_initial
+                = ((clk_exists ? clk_lat : 0.0f) == initial_latency[i]);
+          }
+        }
       }
     }
+    pin_at_applied[i] = already_at_initial;
   }
 
   // 4. Cutting-plane iteration.
@@ -6312,16 +6466,26 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
       "----");
 
   int total_skipped_slack = 0;
-  for (int iter = 0; iter < max_iters; ++iter) {
-    // a/b: apply current_t and refresh STA.
+  std::vector<float> applied_t(ck_pins.size(), 0.0f);
+  auto apply_latencies = [&](const std::vector<float>& ts) {
     for (int i = 0; i < static_cast<int>(ck_pins.size()); ++i) {
-      sta_->setClockLatency(ck_clocks[i],
-                            const_cast<sta::Pin*>(ck_pins[i]),
-                            sta::RiseFallBoth::riseFall(),
-                            sta::MinMaxAll::all(),
-                            initial_latency[i] + current_t[i],
-                            sdc);
+      const float ti = ts.empty() ? 0.0f : ts[i];
+      if (!pin_at_applied[i] || ti != applied_t[i]) {
+        sta_->setClockLatency(ck_clocks[i],
+                              const_cast<sta::Pin*>(ck_pins[i]),
+                              sta::RiseFallBoth::riseFall(),
+                              sta::MinMaxAll::all(),
+                              initial_latency[i] + ti,
+                              sdc);
+        applied_t[i] = ti;
+        pin_at_applied[i] = true;
+        pin_modified[i] = true;
+      }
     }
+  };
+  for (int iter = 0; iter < max_iters; ++iter) {
+    // a/b: apply changed latencies and refresh STA.
+    apply_latencies(current_t);
     sta_->findRequireds();
 
     // Pre-iter STA state. Used both for the slack filter in this
@@ -6523,12 +6687,26 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
     const sta::MinMax* hold_mm = sta::MinMax::min();
     sta::VertexSet& endpoints = sta_->search()->endpoints();
     for (sta::Vertex* end : endpoints) {
-      // Sta::slack runs findRequired(vertex) first — call it before
-      // creating any VertexPathIterator on this vertex (mid-iteration it
-      // invalidates the path table) and cache the worst slacks for the
-      // genuineness filter in record_path.
-      const sta::Slack worst_setup = sta_->slack(end, setup_mm);
-      const sta::Slack worst_hold = sta_->slack(end, hold_mm);
+      // Required times are already current from sta_->findRequireds() above.
+      // Scan stored paths directly to cache worst setup/hold slack for the
+      // genuineness filter without redundant Sta::slack() / SceneSet overhead.
+      sta::Slack worst_setup = sta::MinMax::min()->initValue();
+      sta::Slack worst_hold = sta::MinMax::min()->initValue();
+      {
+        sta::VertexPathIterator pit(end, this);
+        while (pit.hasNext()) {
+          const sta::Path* path = pit.next();
+          const sta::Slack s = path->slack(this);
+          if (path->minMax(this) == setup_mm) {
+            if (sta::delayLess(s, worst_setup, this)) {
+              worst_setup = s;
+            }
+          } else if (path->minMax(this) == hold_mm
+                     && sta::delayLess(s, worst_hold, this)) {
+            worst_hold = s;
+          }
+        }
+      }
       endpoint_worst_slack[end] = {worst_setup, worst_hold};
       for (const sta::RiseFall* rf : sta::RiseFall::range()) {
         sta::VertexPathIterator pit_setup(end, rf, setup_mm, this);
@@ -6635,6 +6813,9 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
   // clock-agnostic pin latency survives removeClockLatency, so re-applying it
   // would duplicate the original as a clock-specific annotation.
   auto restore_pin_latency = [&](int i) {
+    if (!pin_modified[i]) {
+      return;
+    }
     sta_->removeClockLatency(ck_clocks[i], ck_pins[i], sdc);
     // Restore the per-clock annotated latencies first. A pin can be propagated
     // and still carry a clock-specific set_clock_latency: setPropagatedClock
@@ -6710,15 +6891,7 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
   // target). Keep whichever measures better, hold first, then WNS, then
   // TNS.
   auto apply_schedule = [&](const std::vector<float>& ts) {
-    for (int i = 0; i < static_cast<int>(ck_pins.size()); ++i) {
-      const float ti = ts.empty() ? 0.0f : ts[i];
-      sta_->setClockLatency(ck_clocks[i],
-                            const_cast<sta::Pin*>(ck_pins[i]),
-                            sta::RiseFallBoth::riseFall(),
-                            sta::MinMaxAll::all(),
-                            initial_latency[i] + ti,
-                            sdc);
-    }
+    apply_latencies(ts);
     sta_->findRequireds();
   };
   struct StaMetrics
@@ -6777,16 +6950,7 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
   // left the latencies at current_t from the last iteration's apply
   // step; we want the final_t values now, which equal current_t since
   // we copy final_t = result.t at end of each non-failing iter).
-  for (int i = 0; i < static_cast<int>(ck_pins.size()); ++i) {
-    const float ti = final_t.empty() ? 0.0f : final_t[i];
-    sta_->setClockLatency(ck_clocks[i],
-                          const_cast<sta::Pin*>(ck_pins[i]),
-                          sta::RiseFallBoth::riseFall(),
-                          sta::MinMaxAll::all(),
-                          initial_latency[i] + ti,
-                          sdc);
-  }
-  sta_->findRequireds();
+  apply_schedule(final_t);
   const float final_sta_wns
       = static_cast<float>(sta_->worstSlack(sta::MinMax::max()));
   const float final_sta_tns
@@ -6872,10 +7036,8 @@ void Resizer::computeSkewBudget(const SkewBudgetOptions& opts)
       n_emitted++;
     }
   }
-  // Refresh STA so downstream commands (and any subsequent
-  // report_wns / report_tns the user runs) see the emitted state, not
-  // the cutting-plane's last intermediate.
-  sta_->findRequireds();
+  // Restoring latencies above already invalidated affected STA vertices, so
+  // downstream STA queries update lazily without an eager full required BFS.
 
   logger_->info(
       utl::RSZ,
@@ -7410,10 +7572,7 @@ sta::Instance* Resizer::makeInstance(sta::LibertyCell* cell,
   db_inst->setSourceType(odb::dbSourceType::TIMING);
   setLocation(db_inst, loc);
   // Legalize the position of the instance in case it leaves the die
-  if (estimate_parasitics_->getParasiticsSrc()
-          == est::ParasiticsSrc::kGlobalRouting
-      || estimate_parasitics_->getParasiticsSrc()
-             == est::ParasiticsSrc::kDetailedRouting) {
+  if (shouldLegalize()) {
     opendp_->legalCellPos(db_inst);
   }
   designAreaIncr(area(db_inst->getMaster()));
@@ -7429,10 +7588,7 @@ void Resizer::insertBufferPostProcess(dbInst* buffer_inst)
     setLocation(buffer_inst, buffer_inst->getLocation());
 
     // Legalize the cell position for accurate parasitic estimation
-    if (estimate_parasitics_->getParasiticsSrc()
-            == est::ParasiticsSrc::kGlobalRouting
-        || estimate_parasitics_->getParasiticsSrc()
-               == est::ParasiticsSrc::kDetailedRouting) {
+    if (shouldLegalize()) {
       opendp_->legalCellPos(buffer_inst);
     }
   }
@@ -7474,12 +7630,51 @@ odb::Point Resizer::clampLocToCore(const odb::Point& loc,
   if (!core_exists_) {
     return loc;
   }
-  const int x_max = std::max(
-      core_.xMin(), core_.xMax() - static_cast<int>(master->getWidth()));
-  const int y_max = std::max(
-      core_.yMin(), core_.yMax() - static_cast<int>(master->getHeight()));
-  return {std::clamp(loc.x(), core_.xMin(), x_max),
-          std::clamp(loc.y(), core_.yMin(), y_max)};
+  const int width = master->getWidth();
+  const int height = master->getHeight();
+  auto clamp_to = [&](const odb::Rect& rect) -> odb::Point {
+    const int x_max = std::max(rect.xMin(), rect.xMax() - width);
+    const int y_max = std::max(rect.yMin(), rect.yMax() - height);
+    return {std::clamp(loc.x(), rect.xMin(), x_max),
+            std::clamp(loc.y(), rect.yMin(), y_max)};
+  };
+  if (core_rects_.empty()) {
+    return clamp_to(core_);
+  }
+  // A rectilinear core leaves parts of its bounding box outside the core.
+  // A cell that already lies inside the core stays where it is; any other
+  // goes to the nearest location inside one of the core's rectangles.
+  const odb::Rect cell(loc.x(), loc.y(), loc.x() + width, loc.y() + height);
+  int64_t covered = 0;
+  for (const odb::Rect& rect : core_rects_) {
+    if (rect.overlaps(cell)) {
+      covered += rect.intersect(cell).area();
+    }
+  }
+  if (covered == cell.area()) {
+    return loc;
+  }
+  odb::Point best;
+  int64_t best_dist = std::numeric_limits<int64_t>::max();
+  for (const odb::Rect& rect : core_rects_) {
+    // A rectangle narrower or lower than the cell cannot hold it: clamped
+    // into it, the cell would stick out past its far edge, possibly out of
+    // the core.
+    if (rect.dx() < width || rect.dy() < height) {
+      continue;
+    }
+    const odb::Point pt = clamp_to(rect);
+    const int64_t dist = odb::Point::manhattanDistance(pt, loc);
+    if (dist < best_dist) {
+      best = pt;
+      best_dist = dist;
+    }
+  }
+  if (best_dist == std::numeric_limits<int64_t>::max()) {
+    // No rectangle holds the cell on its own: keep it in the bounding box.
+    return clamp_to(core_);
+  }
+  return best;
 }
 
 float Resizer::portCapacitance(sta::LibertyPort* input,
@@ -7533,12 +7728,40 @@ float Resizer::maxInputSlew(const sta::Pin* pin, const sta::Scene* scene) const
   const sta::LibertyPort* port = network_->libertyPort(pin);
   if (port) {
     limit = maxInputSlew(port, scene);
+  } else if (network_->isTopLevelPort(pin)) {
+    // The design's set_max_transition, then the port's own, as CheckSlews
+    // finds them.
+    const sta::Sdc* sdc = scene->sdc();
+    float port_limit;
+    bool exists;
+    sdc->slewLimit(network_->cell(network_->topInstance()),
+                   sta::MinMax::max(),
+                   port_limit,
+                   exists);
+    if (exists && port_limit > 0.0) {
+      limit = std::min(limit, port_limit);
+    }
+    sdc->slewLimit(network_->port(pin), sta::MinMax::max(), port_limit, exists);
+    if (exists && port_limit > 0.0) {
+      limit = std::min(limit, port_limit);
+    }
   }
   return std::min(limit, clockSlewLimit(pin, scene));
 }
 
 float Resizer::clockSlewLimit(const sta::Pin* pin,
                               const sta::Scene* scene) const
+{
+  float limit = sta::INF;
+  for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+    limit = std::min(limit, clockSlewLimit(pin, scene, rf));
+  }
+  return limit;
+}
+
+float Resizer::clockSlewLimit(const sta::Pin* pin,
+                              const sta::Scene* scene,
+                              const sta::RiseFall* rf) const
 {
   float limit = sta::INF;
   const sta::Sdc* sdc = scene->sdc();
@@ -7552,13 +7775,11 @@ float Resizer::clockSlewLimit(const sta::Pin* pin,
                                           ? sta::PathClkOrData::clk
                                           : sta::PathClkOrData::data;
   for (const sta::Clock* clk : search_->clockDomains(pin, mode)) {
-    for (const sta::RiseFall* rf : sta::RiseFall::range()) {
-      float clk_limit;
-      bool exists;
-      sdc->slewLimit(clk, rf, clk_data, sta::MinMax::max(), clk_limit, exists);
-      if (exists) {
-        limit = std::min(limit, clk_limit);
-      }
+    float clk_limit;
+    bool exists;
+    sdc->slewLimit(clk, rf, clk_data, sta::MinMax::max(), clk_limit, exists);
+    if (exists) {
+      limit = std::min(limit, clk_limit);
     }
   }
   return limit;
@@ -8894,7 +9115,8 @@ bool Resizer::checkMaxCapOK(const sta::Pin* drvr_pin, const float cap_delta)
 
 bool Resizer::replacementPreservesMaxCap(sta::Instance* inst,
                                          const sta::LibertyCell* replacement,
-                                         const sta::Mode* mode)
+                                         const sta::Mode* mode,
+                                         const bool estimate_wires)
 {
   if (replacement == nullptr) {
     return false;
@@ -8932,6 +9154,9 @@ bool Resizer::replacementPreservesMaxCap(sta::Instance* inst,
     }
 
     for (const sta::Pin* driver_pin : *drivers) {
+      if (estimate_wires) {
+        estimate_parasitics_->ensureWireParasitic(driver_pin);
+      }
       if (!checkMaxCapOK(driver_pin, cap_delta)) {
         return false;
       }

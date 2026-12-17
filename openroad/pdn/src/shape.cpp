@@ -301,6 +301,15 @@ bool Shape::cut(const ObstructionTree& obstructions,
 
     odb::Rect vio_rect
         = other_shape->getRectWithLargestObstructionHalo(obs_halo);
+    if (other_shape->shapeType() == ShapeType::kPadObs
+        && !rect_.overlaps(vio_rect)) {
+      // A pad obstruction's rect is its real metal, so this shape is clear of
+      // it unless the two come strictly closer than the larger spacing.  The
+      // query above compares both obstruction boxes, so it also reaches pairs
+      // up to the sum of both spacings apart, and the stretch below would turn
+      // any of them into a full cut.
+      continue;
+    }
     // ensure the violation overlap fully with the shape to make cut correctly
     if (is_horizontal) {
       vio_rect.set_ylo(std::min(obs_.yMin(), vio_rect.yMin()));
@@ -416,13 +425,7 @@ std::vector<odb::dbBox*> Shape::writeToDb(odb::dbSWire* swire,
 
   std::vector<odb::dbBox*> objs;
 
-  objs.push_back(odb::dbSBox::create(swire,
-                                     layer_,
-                                     rect_.xMin(),
-                                     rect_.yMin(),
-                                     rect_.xMax(),
-                                     rect_.yMax(),
-                                     type_));
+  objs.push_back(odb::dbSBox::create(swire, layer_, rect_, type_));
 
   if (bterm != nullptr) {
     if (make_rect_as_pin) {
@@ -478,8 +481,7 @@ odb::dbBox* Shape::addBPinToDb(odb::dbBTerm* bterm, const odb::Rect& rect) const
     } else {
       pin = *pins.begin();
     }
-    box = odb::dbBox::create(
-        pin, layer_, rect.xMin(), rect.yMin(), rect.xMax(), rect.yMax());
+    box = odb::dbBox::create(pin, layer_, rect);
   }
 
   pin->setPlacementStatus(odb::dbPlacementStatus::FIRM);

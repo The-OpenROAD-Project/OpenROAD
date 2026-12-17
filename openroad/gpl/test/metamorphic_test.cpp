@@ -123,8 +123,7 @@ class MetamorphicTest : public tst::Fixture
         }
         for (const auto& [layer, shape] : shapes) {
           const odb::Rect r = move(shape);
-          odb::dbBox::create(
-              pin, layer, r.xMin(), r.yMin(), r.xMax(), r.yMax());
+          odb::dbBox::create(pin, layer, r);
         }
       }
     }
@@ -177,7 +176,7 @@ TEST_F(MetamorphicTest, InstanceOrderDoesNotChangeHpwl)
     entries.push_back(text.substr(start, next - start));
     start = next;
   }
-  std::mt19937 rng(1);
+  std::mt19937 rng(1);  // NOLINT(bugprone-random-generator-seed)
   std::ranges::shuffle(entries, rng);
   std::string shuffled = text.substr(0, first);
   for (const std::string& entry : entries) {
