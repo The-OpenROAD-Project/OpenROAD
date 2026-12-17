@@ -1434,9 +1434,13 @@ void PlacerBase::initInstsForUnusableSites()
                                                  siteSizeY_,
                                                  0,
                                                  siteCountY);
+        // Sites of another fixed instance are already in nonPlaceInstsArea_;
+        // a dummy over them would count them twice.
         for (int i = pairX.first; i < pairX.second; i++) {
           for (int j = pairY.first; j < pairY.second; j++) {
-            siteGrid[(j * siteCountX) + i] = Blocked;
+            if (siteGrid[(j * siteCountX) + i] != FixedInst) {
+              siteGrid[(j * siteCountX) + i] = Blocked;
+            }
           }
         }
       }

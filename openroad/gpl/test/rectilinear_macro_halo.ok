@@ -1,0 +1,38 @@
+[INFO ODB-0227] LEF file: ./nangate45.lef, created 22 layers, 27 vias, 134 library cells
+[INFO ODB-0227] LEF file: ./rectilinear_macro.lef, created 1 library cells
+[INFO ODB-0128] Design: rectilinear_macro
+[INFO ODB-0130]     Created 1 pins.
+[INFO ODB-0131]     Created 301 components and 1440 component-terminals.
+[INFO ODB-0133]     Created 218 nets and 697 connections.
+[INFO GPL-0001] ---- Initialize GPL Main Data Structures
+[INFO GPL-0002] DBU: 2000
+[INFO GPL-0003] SiteSize: (  0.190  1.400 ) um
+[INFO GPL-0004] CoreBBox: ( 10.000 10.000 ) ( 40.020 39.400 ) um
+[INFO GPL-0016] Core area:                     882.588 um^2
+[INFO GPL-0036] Movable instances area:        462.308 um^2
+[INFO GPL-0037] Total instances area:         1099.644 um^2
+[INFO GPL-0035] Pin density area adjust:        15.641 um^2
+[INFO GPL-0032] ---- Initialize Region: Top-level
+[INFO GPL-0006] Number of instances:               305
+[INFO GPL-0007] Movable instances:                 299
+[INFO GPL-0008] Fixed instances:                     2
+[INFO GPL-0009] Dummy instances:                     4
+[INFO GPL-0010] Number of nets:                    218
+[INFO GPL-0011] Number of pins:                    698
+[INFO GPL-0012] Die BBox:       (  0.000  0.000 ) ( 50.000 50.000 ) um
+[INFO GPL-0013] Placement BBox: ( 10.000 10.000 ) ( 40.020 39.400 ) um
+[INFO GPL-0014] Region name: top-level.
+[INFO GPL-0015] Region area:                   882.588 um^2
+[INFO GPL-0017] Fixed instances area:          313.880 um^2
+[INFO GPL-0018] Movable instances area:        477.949 um^2
+[INFO GPL-0019] Utilization:                    84.041 %
+[INFO GPL-0020] Standard cells area:           477.949 um^2
+[INFO GPL-0021] Large instances area:            0.000 um^2
+[INFO GPL-0005] ---- Execute Conjugate Gradient Initial Placement.
+[INFO GPL-0051] Source of initial instance position counters:
+	Odb location = 0	Core center = 299	Region center = 0
+[InitialPlace]  Iter: 1 conjugate gradient residual: 0.00000007 HPWL: 1512510
+[InitialPlace]  Iter: 2 conjugate gradient residual: 0.00000001 HPWL: 1485399
+[InitialPlace]  Iter: 3 conjugate gradient residual: 0.00000001 HPWL: 1487664
+[InitialPlace]  Iter: 4 conjugate gradient residual: 0.00000001 HPWL: 1495055
+[InitialPlace]  Iter: 5 conjugate gradient residual: 0.00000001 HPWL: 1493723
