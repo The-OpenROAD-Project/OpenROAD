@@ -937,6 +937,14 @@ void RepairTargetCollector::clearGroupWorstPaths()
   group_worst_paths_.clear();
 }
 
+void RepairTargetCollector::setCacheGroupWorstPaths(const bool cache)
+{
+  cache_group_worst_paths_ = cache;
+  if (!cache) {
+    group_worst_paths_.clear();
+  }
+}
+
 void RepairTargetCollector::refreshGroupSlacks()
 {
   group_slacks_.clear();
@@ -948,13 +956,15 @@ void RepairTargetCollector::refreshGroupSlacks()
   const std::vector<PathGroupFilter::GroupEndpointEnd> ends
       = path_group_filter.groupEndpointEnds(max_, slack_margin_);
   group_slacks_.reserve(ends.size());
-  group_worst_paths_.reserve(ends.size());
+  if (cache_group_worst_paths_) {
+    group_worst_paths_.reserve(ends.size());
+  }
   // findPathEnds' slack_max is inclusive; repair counts an endpoint only
   // when it is strictly below the margin, so drop the ones sitting on it.
   for (const PathGroupFilter::GroupEndpointEnd& end : ends) {
     if (sta::fuzzyLess(end.slack, slack_margin_)) {
       group_slacks_.emplace_back(end.pin, end.slack);
-      if (end.path != nullptr) {
+      if (cache_group_worst_paths_ && end.path != nullptr) {
         group_worst_paths_.emplace(end.vertex, end.path);
       }
     }
@@ -1258,7 +1268,7 @@ sta::Path* RepairTargetCollector::cachedWorstSlackPath(
   if (endpoint == nullptr) {
     return nullptr;
   }
-  if (restrictedToPathGroup()) {
+  if (cache_group_worst_paths_ && restrictedToPathGroup()) {
     const std::unordered_map<const sta::Vertex*, sta::Path*>::const_iterator it
         = group_worst_paths_.find(endpoint);
     if (it != group_worst_paths_.end()) {

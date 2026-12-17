@@ -12,6 +12,7 @@
 
 #include "OptimizerTypes.hh"
 #include "RepairTargetCollector.hh"
+#include "SetupLegacyPolicy.hh"
 #include "SetupParallelEvalPolicy.hh"
 #include "TestResizerMtFixture.hh"
 #include "db_sta/dbNetwork.hh"
@@ -247,6 +248,7 @@ TEST_F(TestResizerMt, CollectorPathGroupParallelCritPathMatchesSerial)
   constexpr float kMargin = 1.0f;
   RepairTargetCollector serial(&resizer_);
   serial.setRecordCritPathLoadPins(true);
+  serial.setCacheGroupWorstPaths(true);
   serial.init(kMargin);
 
   ASSERT_EQ(serial.getViolatingEndpoints().size(),
@@ -276,6 +278,7 @@ TEST_F(TestResizerMt, CollectorPathGroupParallelCritPathMatchesSerial)
     for (int repeat = 0; repeat < 2; ++repeat) {
       RepairTargetCollector parallel(&resizer_);
       parallel.setRecordCritPathLoadPins(true);
+      parallel.setCacheGroupWorstPaths(true);
       parallel.setScanThreadPool(&scan_pool, 0);
       parallel.init(kMargin);
       EXPECT_EQ(parallel.critPathLoadPins(), serial.critPathLoadPins())
@@ -288,6 +291,7 @@ TEST_F(TestResizerMt, CollectorPathGroupParallelCritPathMatchesSerial)
   utl::ThreadPool scan_pool(3);
   RepairTargetCollector empty(&resizer_);
   empty.setRecordCritPathLoadPins(true);
+  empty.setCacheGroupWorstPaths(true);
   empty.setScanThreadPool(&scan_pool, 0);
   empty.init(-1e9f);
   EXPECT_TRUE(empty.getViolatingEndpoints().empty());
@@ -307,6 +311,7 @@ TEST_F(TestResizerMt, CollectorPathGroupTargetCacheClearAndFallback)
 
   constexpr float kMargin = 1.0f;
   RepairTargetCollector collector(&resizer_);
+  collector.setCacheGroupWorstPaths(true);
   {
     const utl::SetAndRestore<std::string> group_guard(
         ResizerTestPeer::pathGroup(resizer_), "reg2reg");
@@ -409,6 +414,58 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyClearsGroupWorstPaths)
   EXPECT_EQ(ResizerTestPeer::groupWorstPathCount(
                 ResizerTestPeer::targetCollector(policy)),
             0u);
+  ResizerTestPeer::targetCollector(policy).init(1.0f);
+  EXPECT_EQ(ResizerTestPeer::groupWorstPathCount(
+                ResizerTestPeer::targetCollector(policy)),
+            0u);
+}
+
+TEST_F(TestResizerMt, SetupLegacyPolicyLeavesGroupWorstPathsEmpty)
+{
+  ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
+  int cap_count = 0;
+  buildReg2RegShadowedByIn2Reg(
+      block_, lib_, sta_.get(), db_network_, &cap_count);
+  ASSERT_FALSE(HasFatalFailure());
+  resizer_.runRepairSetupPreamble();
+  ASSERT_EQ(resizer_.resolvePathGroup("reg2reg"), "reg2reg");
+  sta_->updateTiming(true);
+  const utl::SetAndRestore<std::string> group_guard(
+      ResizerTestPeer::pathGroup(resizer_), "reg2reg");
+
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  OptimizerRunConfig config;
+  config.setup_slack_margin = 1.0f;
+
+  // Default collectors and standalone legacy phases must leave the cache empty,
+  // even after SetupParallelEvalPolicy finishes on the same RepairSetupContext.
+  setup_context.target_collector.init(config.setup_slack_margin);
+  ASSERT_EQ(setup_context.target_collector.getViolatingEndpoints().size(),
+            static_cast<size_t>(cap_count));
+  EXPECT_EQ(
+      ResizerTestPeer::groupWorstPathCount(setup_context.target_collector), 0u);
+
+  SetupParallelEvalPolicy parallel(resizer_, committer, setup_context, config);
+  ASSERT_TRUE(parallel.start());
+  EXPECT_EQ(
+      ResizerTestPeer::groupWorstPathCount(setup_context.target_collector),
+      static_cast<size_t>(cap_count));
+  parallel.finish();
+  EXPECT_EQ(
+      ResizerTestPeer::groupWorstPathCount(setup_context.target_collector), 0u);
+
+  SetupLegacyPolicy legacy(resizer_, committer, setup_context, config);
+  ASSERT_TRUE(legacy.start());
+  EXPECT_EQ(
+      ResizerTestPeer::groupWorstPathCount(setup_context.target_collector), 0u);
+  legacy.iterate();
+  EXPECT_EQ(
+      ResizerTestPeer::groupWorstPathCount(setup_context.target_collector), 0u);
+  setup_context.target_collector.refreshGroupSlacks();
+  EXPECT_EQ(
+      ResizerTestPeer::groupWorstPathCount(setup_context.target_collector), 0u);
 }
 
 }  // namespace rsz

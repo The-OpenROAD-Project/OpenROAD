@@ -122,6 +122,7 @@ bool SetupParallelEvalPolicy::start()
 {
   OptimizationPolicy::start();
   target_collector_->setRecordCritPathLoadPins(policy_config_.fanin_side_loss);
+  target_collector_->setCacheGroupWorstPaths(true);
 
   selectMoveSequence();
   buildMoveGenerators(move_sequence_, makeGeneratorContext());
@@ -1281,7 +1282,7 @@ void SetupParallelEvalPolicy::printTrackerBatchSummary() const
 
 void SetupParallelEvalPolicy::finish()
 {
-  target_collector_->clearGroupWorstPaths();
+  target_collector_->setCacheGroupWorstPaths(false);
   // Only this policy reads the crit-path load pins of every endpoint.
   target_collector_->setRecordCritPathLoadPins(false);
   // The worker threads and the generators' state for them end with the phase.
