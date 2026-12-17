@@ -152,7 +152,7 @@ BufferedNet::BufferedNet(const BufferedNetType type,
   cap_ = ref->cap() + ref2->cap();
   fanout_ = ref->fanout() + ref2->fanout();
   max_load_slew_ = min(ref->maxLoadSlew(), ref2->maxLoadSlew());
-  sink_count_ = ref->sinkCount() + ref2->sinkCount();
+  sink_count_ = ref->loadCount() + ref2->loadCount();
   failing_sink_count_ = ref->failingSinkCount() + ref2->failingSinkCount();
 
   area_ = ref->area() + ref2->area();
@@ -182,7 +182,7 @@ BufferedNet::BufferedNet(const BufferedNetType type,
   cap_ = ref->cap() + resizer->dbuToMeters(length()) * wire_cap;
   fanout_ = ref->fanout();
   max_load_slew_ = ref->maxLoadSlew();
-  sink_count_ = ref->sinkCount();
+  sink_count_ = ref->loadCount();
   failing_sink_count_ = ref->failingSinkCount();
 
   area_ = ref->area();
@@ -211,7 +211,7 @@ BufferedNet::BufferedNet(const BufferedNetType type,
   cap_ = ref->cap();
   fanout_ = ref->fanout();
   max_load_slew_ = ref->maxLoadSlew();
-  sink_count_ = ref->sinkCount();
+  sink_count_ = ref->loadCount();
   failing_sink_count_ = ref->failingSinkCount();
 
   area_ = ref->area();
@@ -242,7 +242,7 @@ BufferedNet::BufferedNet(const BufferedNetType type,
   cap_ = resizer->portCapacitance(input, corner);
   fanout_ = resizer->portFanoutLoad(input);
   max_load_slew_ = resizer->maxInputSlew(input, corner);
-  sink_count_ = ref->sinkCount();
+  sink_count_ = ref->loadCount();
   failing_sink_count_ = ref->failingSinkCount();
 
   area_ = ref->area() + buffer_cell_->area();
@@ -382,22 +382,6 @@ int BufferedNet::bufferCount() const
       return ref_->bufferCount() + ref2_->bufferCount();
     case BufferedNetType::load:
       return 0;
-  }
-  return 0;
-}
-
-int BufferedNet::loadCount() const
-{
-  switch (type_) {
-    case BufferedNetType::buffer:
-      return ref_->loadCount();
-    case BufferedNetType::wire:
-    case BufferedNetType::via:
-      return ref_->loadCount();
-    case BufferedNetType::junction:
-      return ref_->loadCount() + ref2_->loadCount();
-    case BufferedNetType::load:
-      return 1;
   }
   return 0;
 }

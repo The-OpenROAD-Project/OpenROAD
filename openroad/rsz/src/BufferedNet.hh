@@ -209,8 +209,7 @@ class BufferedNet
   // Downstream number of loads.
   // This is distinct from fanout because fanout is seeded from
   // `resizer->portFanoutLoad(load_port)`
-  int loadCount() const;
-  int sinkCount() const { return sink_count_; }
+  int loadCount() const { return sink_count_; }
   int failingSinkCount() const { return failing_sink_count_; }
   void setFailingSinkCount(int count) { failing_sink_count_ = count; }
 
