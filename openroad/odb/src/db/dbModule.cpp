@@ -981,8 +981,10 @@ void _dbModule::copyModuleInsts(const ModuleMap& module_map,
     return module_mod_net;
   };
 
-  // Map an old flat net to its new local net.
+  // Map an old flat net to its new local net, and a mod net of old_module
+  // to the new local net of the net leaving the old hierarchy through it.
   odb::PtrMap<dbNet, dbNet*> new_net_map;
+  odb::PtrMap<dbModNet, dbNet*> new_port_net_map;
 
   for (const auto& [old_mod, new_mod] : module_map) {
     // Decide the instance name prefix.
@@ -1082,10 +1084,15 @@ void _dbModule::copyModuleInsts(const ModuleMap& module_map,
           continue;
         }
 
-        auto it = new_net_map.find(old_net);
-        if (it != new_net_map.end()) {
+        // A net that leaves the old hierarchy gets a local net per port it
+        // crosses, as distinct ports tied together outside, e.g.,
+        // .A(w), .B(w), are not tied on another instance.
+        dbNet*& mapped_net = (!is_internal && old_mod_net)
+                                 ? new_port_net_map[old_mod_net]
+                                 : new_net_map[old_net];
+        if (mapped_net) {
           // Connect to an existing local net
-          dbNet* new_net = (*it).second;
+          dbNet* new_net = mapped_net;
           new_iterm->connect(new_net);
           debugPrint(logger,
                      utl::ODB,
@@ -1129,7 +1136,7 @@ void _dbModule::copyModuleInsts(const ModuleMap& module_map,
                    new_net->getName());
 
         // Insert it to the map
-        new_net_map[old_net] = new_net;
+        mapped_net = new_net;
       }
     }
 

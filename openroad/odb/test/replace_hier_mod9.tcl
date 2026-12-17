@@ -1,6 +1,7 @@
 # replace_hier_module where the hierarchical netlist ties pins together
 # that a port-by-port copy would leave apart: a port reaching a pin through
-# a feedthrough of a child module.
+# a feedthrough of a child module, and two ports sharing a net on the
+# instance a module is saved from.
 
 source "helpers.tcl"
 read_liberty Nangate45/Nangate45_typ.lib
@@ -56,6 +57,20 @@ check "t becomes a copy of NewT, copied from the child block" {
 } 0
 check "t/b reads r1's output through t/ft again" { pin_net t/b A } r1q
 check "the path to r2 starts at r1 again" { startpoint r2 } r1
+
+# Two ports that share a net on p stay apart in the child block OldP is
+# saved to, and on q, copied from it, where one of them is unconnected.
+check "p becomes a copy of OldQ, saving OldP to a child block" {
+  catch { replace_hier_module p OldQ }
+} 0
+check "q becomes a copy of OldP, copied from the child block" {
+  catch { replace_hier_module q OldP }
+} 0
+check "q/g/A1 reads r1's output" { pin_net q/g A1 } r1q
+check "q/g/A2 has a flat net of its own" { pin_net q/g A2 } q/B
+check "q/B connects q/g/A2 alone" {
+  llength [[$block findNet q/B] getITerms]
+} 1
 
 check "net names are unique" { net_names_unique } 1
 
