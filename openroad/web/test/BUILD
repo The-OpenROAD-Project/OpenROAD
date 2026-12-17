@@ -79,9 +79,6 @@ py_test(
 # //openroad/web, so the dev-only lint repos stay out of //:openroad's packages.
 eslint_bin.eslint_binary(
     name = "eslint",
-    # The aspect runs eslint from the bin root; find each file's config from
-    # the file instead, as ESLint 10 does.
-    env = {"ESLINT_FLAGS": "v10_config_lookup_from_file"},
     visibility = ["//visibility:public"],
 )
 
