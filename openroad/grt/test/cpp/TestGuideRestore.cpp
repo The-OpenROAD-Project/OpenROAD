@@ -135,6 +135,20 @@ class GuideRestoreTest : public GuideRestoreFixture,
     router_.setMaxRoutingLayer(8);
     router_.globalRoute(/*save_guides=*/true);
   }
+
+  void removeBuffer(const char* inst_name,
+                    odb::dbNet* survivor,
+                    const char* removed_net_name)
+  {
+    odb::dbInst* buf = block_->findInst(inst_name);
+    ASSERT_NE(buf, nullptr);
+    odb::dbNet* removed = block_->findNet(removed_net_name);
+    ASSERT_NE(removed, nullptr);
+    buf->findITerm("A")->disconnect();
+    buf->findITerm("Z")->disconnect();
+    survivor->mergeNet(removed);
+    odb::dbInst::destroy(buf);
+  }
 };
 
 TEST_P(GuideRestoreTest, EcoUndoPreservesVias)
@@ -221,6 +235,83 @@ TEST_P(GuideRestoreTest, EcoUndoMatchesFreshLoad)
     ASSERT_NE(loaded, loaded_routes.end());
     EXPECT_EQ(segments, getSegments(loaded->second));
   }
+}
+
+TEST_P(GuideRestoreTest, NestedIncrementalMergePreservesEdgeUsage)
+{
+  ASSERT_FALSE(router_.hasCongestion());
+
+  auto expect_no_edge_underflow = [&] {
+    EXPECT_FALSE(router_.hasCongestion());
+    odb::dbGCellGrid* gcell_grid = block_->getGCellGrid();
+    ASSERT_NE(gcell_grid, nullptr);
+    std::vector<int> grid_x;
+    std::vector<int> grid_y;
+    gcell_grid->getGridX(grid_x);
+    gcell_grid->getGridY(grid_y);
+    for (int l = 2; l <= 8; ++l) {
+      odb::dbTechLayer* layer = db_->getTech()->findRoutingLayer(l);
+      ASSERT_NE(layer, nullptr);
+      for (int x = 0; x < static_cast<int>(grid_x.size()) - 1; ++x) {
+        for (int y = 0; y < static_cast<int>(grid_y.size()) - 1; ++y) {
+          const float cap = gcell_grid->getCapacity(layer, x, y);
+          const float usage = gcell_grid->getUsage(layer, x, y);
+          EXPECT_LE(usage, cap)
+              << "layer=" << layer->getName() << " x=" << x << " y=" << y;
+        }
+      }
+    }
+  };
+
+  odb::dbNet* in1 = block_->findNet("in1");
+  ASSERT_NE(in1, nullptr);
+
+  // Outer startIncremental() with a nested IncrementalGRoute (as created by
+  // est::IncrementalParasiticsGuard during repair_design / repair_timing).
+  router_.startIncremental();
+  {
+    IncrementalGRoute incremental(&router_, block_);
+
+    // Two sequential buffer removals on the same survivor net: the first
+    // restores in1's pruned route; the second would previously duplicate n2's
+    // segments via duplicate GRouteDbCbk callbacks and double-decrement 3D
+    // edge usage into uint16_t underflow.
+    removeBuffer("b3", in1, "n1");
+    incremental.updateRoutes();
+    expect_no_edge_underflow();
+
+    removeBuffer("b2", in1, "n2");
+    incremental.updateRoutes();
+    expect_no_edge_underflow();
+  }
+
+  // Outer startIncremental() callback must remain attached after the inner
+  // IncrementalGRoute is destroyed.
+  removeBuffer("b1", in1, "n3");
+  EXPECT_TRUE(router_.getDirtyNets().contains(in1));
+  router_.endIncremental(/*save_guides=*/true);
+  expect_no_edge_underflow();
+}
+
+TEST_P(GuideRestoreTest, InnerStartEndIncrementalPreservesOuterCallback)
+{
+  ASSERT_FALSE(router_.hasCongestion());
+
+  odb::dbNet* in1 = block_->findNet("in1");
+  ASSERT_NE(in1, nullptr);
+
+  IncrementalGRoute outer(&router_, block_);
+  router_.startIncremental();
+  removeBuffer("b3", in1, "n1");
+  router_.endIncremental(/*save_guides=*/true);
+  EXPECT_FALSE(router_.hasCongestion());
+
+  // Outer IncrementalGRoute callback must remain attached after inner
+  // endIncremental().
+  removeBuffer("b2", in1, "n2");
+  EXPECT_TRUE(router_.getDirtyNets().contains(in1));
+  outer.updateRoutes();
+  EXPECT_FALSE(router_.hasCongestion());
 }
 
 INSTANTIATE_TEST_SUITE_P(RoutingEngines,
