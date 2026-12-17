@@ -5525,9 +5525,36 @@ void Resizer::repairDesign(double max_wire_length,
     opendp_->initMacrosAndGrid();
   }
   utl::SetAndRestore set_reroute(repair_design_->reroute_, reroute);
+  // Fanout repair splits loads by location, and an unplaced netlist has
+  // every pin at one point, so its nets over their fanout limit are
+  // repaired by gain buffering and sizing instead, without locations.
+  const bool unplaced = buffer_gain == 0.0 && isUnplacedNetlist();
+  if (unplaced) {
+    logger_->info(RSZ,
+                  171,
+                  "No logic standard cell is placed; repairing nets over "
+                  "their fanout limit by gain.");
+  }
+  utl::SetAndRestore set_fanout_only(repair_design_->fanout_violations_only_,
+                                     unplaced);
+  const bool pre_placement = buffer_gain != 0.0 || unplaced;
   repair_design_->repairDesign(
-      max_wire_length, slew_margin, cap_margin, buffer_gain, verbose);
+      max_wire_length, slew_margin, cap_margin, pre_placement, verbose);
   logger_->info(RSZ, 504, "Runtime: {:.2f}s", timer.elapsed());
+}
+
+bool Resizer::isUnplacedNetlist() const
+{
+  bool has_logic_std_cell = false;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (inst->getMaster()->getType() == odb::dbMasterType::CORE) {
+      if (inst->isPlaced()) {
+        return false;
+      }
+      has_logic_std_cell = true;
+    }
+  }
+  return has_logic_std_cell;
 }
 
 int Resizer::repairDesignBufferCount() const

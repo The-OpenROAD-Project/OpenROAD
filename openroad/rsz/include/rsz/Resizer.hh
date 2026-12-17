@@ -1165,6 +1165,10 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   bool okToBufferNet(const sta::Pin* driver_pin) const;
   // False for a net outside the placer's nets during findResizeSlacks.
   bool isPlacedNet(const odb::dbNet* net) const;
+  // True when the block has logic standard cells and none of them is placed,
+  // as in a netlist straight from synthesis. Placed well taps, tie cells,
+  // and other non-logic cells do not count.
+  bool isUnplacedNetlist() const;
   sta::LibertyCell* lowestDriveBufferCell() const;
   sta::LibertyCell* selectBetterRfDriveVtCell(sta::LibertyCell* curr_cell);
   bool checkAndMarkVTSwappable(sta::Instance* inst,

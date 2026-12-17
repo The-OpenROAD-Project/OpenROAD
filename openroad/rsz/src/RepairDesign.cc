@@ -100,6 +100,35 @@ bool RepairDesign::rerouteEnabled() const
   return reroute_;
 }
 
+bool RepairDesign::hasFanoutViolation(const sta::Pin* drvr_pin)
+{
+  float fanout, max_fanout, fanout_slack;
+  resizer_->checkFanout(
+      drvr_pin, sta_->cmdMode(), max_, fanout, max_fanout, fanout_slack);
+  return max_fanout > 0.0 && fanout_slack < 0.0;
+}
+
+bool RepairDesign::isEarlySizingCandidate(const sta::Pin* drvr_pin)
+{
+  // On an unplaced netlist only nets over their fanout limit are repaired:
+  // gain buffering and sizing on top of synthesis's own buffer trees and
+  // sizes lengthen their paths.
+  return resizer_->okToBufferNet(drvr_pin)
+         && !sta_->isClock(drvr_pin, sta_->cmdMode())
+         // Exclude tie hi/low cells and supply nets.
+         && !sta_->isConstant(drvr_pin, sta_->cmdMode())
+         && (!fanout_violations_only_ || hasFanoutViolation(drvr_pin));
+}
+
+bool RepairDesign::hasEarlySizingCandidate()
+{
+  sta_->checkFanoutPreamble();
+  return std::ranges::any_of(sta_->levelizedDrvrVertices(),
+                             [this](sta::Vertex* drvr) {
+                               return isEarlySizingCandidate(drvr->pin());
+                             });
+}
+
 // Repair long wires, max slew, max capacitance, max fanout violations
 // The whole enchilada.
 // max_wire_length zero for none (meters)
@@ -197,12 +226,8 @@ void RepairDesign::performEarlySizingRound(int& repaired_net_count)
     odb::dbNet* net_db = nullptr;
     odb::dbModNet* mod_net_db = nullptr;
     db_network_->staToDb(net, net_db, mod_net_db);
-    search_->findRequireds(drvr->level() + 1);
-
-    if (resizer_->okToBufferNet(drvr_pin)
-        && !sta_->isClock(drvr_pin, sta_->cmdMode())
-        // Exclude tie hi/low cells and supply nets.
-        && !sta_->isConstant(drvr_pin, sta_->cmdMode())) {
+    if (isEarlySizingCandidate(drvr_pin)) {
+      search_->findRequireds(drvr->level() + 1);
       debugPrint(logger_,
                  RSZ,
                  "early_sizing",
@@ -210,12 +235,20 @@ void RepairDesign::performEarlySizingRound(int& repaired_net_count)
                  "  Net {} is eligible for repair.",
                  network_->pathName(net));
       float fanout, max_fanout, fanout_slack;
-      // Gain buffering takes max_fanout as the branching bound of the tree it
-      // builds, not as a violation limit, and relies on an unconstrained net
-      // reporting no limit so the gain criterion alone picks the branching.
-      // Feeding it the backstop would cap every net at that value instead.
-      sta_->checkFanout(
-          drvr_pin, sta_->cmdMode(), max_, fanout, max_fanout, fanout_slack);
+      if (fanout_violations_only_) {
+        // Only nets over their fanout limit get here, so the limit, the
+        // default backstop on an unconstrained net, bounds the branching.
+        resizer_->checkFanout(
+            drvr_pin, sta_->cmdMode(), max_, fanout, max_fanout, fanout_slack);
+      } else {
+        // Gain buffering takes max_fanout as the branching bound of the tree
+        // it builds, not as a violation limit, and relies on an unconstrained
+        // net reporting no limit so the gain criterion alone picks the
+        // branching. Feeding it the backstop would cap every net at that
+        // value instead.
+        sta_->checkFanout(
+            drvr_pin, sta_->cmdMode(), max_, fanout, max_fanout, fanout_slack);
+      }
 
       bool repaired_net = false;
       if (max_fanout <= 0 || max_fanout > 1e9) {
@@ -283,6 +316,12 @@ void RepairDesign::repairDesign(
   resize_count_ = 0;
   rerouted_nets_ = 0;
   resizer_->resized_multi_output_insts_.clear();
+
+  // On an unplaced netlist early sizing repairs only nets over their fanout
+  // limit; with none, skip it, its slew annotations, and its second search.
+  if (initial_sizing && fanout_violations_only_) {
+    initial_sizing = hasEarlySizingCandidate();
+  }
 
   // Skip dirty-driver tracking for initial_sizing (early sizing mutates the
   // netlist so VertexIds can be reused and dirties most loads anyway) and for
@@ -958,6 +997,12 @@ bool RepairDesign::performGainBuffering(sta::Net* net,
     sta::Instance* inst = resizer_->insertBufferBeforeLoads(
         net, &group_set, *buf_cell, nullptr, "gain");
     if (inst) {
+      // Insertion places the buffer at its placed pins' centroid, such as a
+      // placed IO pin's; on an unplaced netlist the buffers stay unplaced.
+      if (fanout_violations_only_) {
+        db_network_->staToDb(inst)->setPlacementStatus(
+            odb::dbPlacementStatus::UNPLACED);
+      }
       repaired_net = true;
       inserted_buffer_count_++;
       sta::Pin* buffer_op_pin = nullptr;
