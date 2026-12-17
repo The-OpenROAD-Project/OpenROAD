@@ -1,7 +1,9 @@
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_python//python:defs.bzl", "py_library", "py_test")
 load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//bazel/gpu:defs.bzl", "GPU_ENV_OFF", "GPU_ONLY")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -54,6 +56,7 @@ TESTS = [
     "pin_swap1",
     "rebuffer1",
     "rebuffer1_hier",
+    "rebuffer_clk_data_path_slew",
     "rebuffer_size_driver",
     "rebuffer_size_driver_cap_guard_downsize",
     "rebuffer_size_driver_cap_guard_multidriver",
@@ -250,6 +253,10 @@ TESTS = [
     "repair_slew16",
     "repair_slew17",
     "repair_slew_no_progress",
+    "repair_slew_post_repeater_driver_resize",
+    "repair_slew_port_big_load",
+    "repair_slew_port_clk_limit",
+    "repair_slew_port_limit",
     "repair_slew2",
     "repair_slew3",
     "repair_slew4",
@@ -367,6 +374,7 @@ TESTS = [
     "inferred_clock_gator_time_borrow_repair_pin",
     "inferred_clock_gator_time_borrow_tns",
     "latch_borrow_chain",
+    "repair_power_smoke",
 ]
 
 PASSFAIL_TESTS = [
@@ -375,8 +383,12 @@ PASSFAIL_TESTS = [
     "repair_setup_crit_vt_capture",
     "repair_slew_clk_data_path_vt",
     "repair_slew_clk_load_wire",
+    "repair_slew_driver_no_downsize_vt",
+    "repair_slew_driver_sizing_limit_no_crash",
     "repair_timing_fixed",
     "repair_design_fixed_driver",
+    "repair_design_polygon_core",
+    "repair_design_polygon_core_narrow",
     "repair_design_progress_area",
     "repair_slew_clk_data_path",
     "repair_slew_corner",
@@ -390,6 +402,8 @@ ALL_TESTS = TESTS + PASSFAIL_TESTS
 # PASSFAIL tests that assert their own results and have no .ok to diff.
 SELF_CHECKING_TESTS = [
     "repair_design_fixed_driver",
+    "repair_design_polygon_core",
+    "repair_design_polygon_core_narrow",
     "repair_design_progress_area",
     "repair_slew_corner",
     "gain_buffering_top_port_hier",
@@ -753,6 +767,7 @@ cc_test(
         "cpp/TestDelayEstimatorMt.cc",
         "cpp/TestParallelEvalPolicy.cc",
         "cpp/TestRebufferMt.cc",
+        "cpp/TestRepairPower.cc",
         "cpp/TestRepairSetupAnalysis.cc",
         "cpp/TestRepairSetupProfiler.cc",
         "cpp/TestRepairTargetCollector.cc",
@@ -767,6 +782,8 @@ cc_test(
         "Nangate45/Nangate45_lvt.lef",
         "Nangate45/Nangate45_lvt.lib",
         "Nangate45/Nangate45_typ.lib",
+        "cpp/TestRepairPower.v",
+        "cpp/TestRepairPowerSeq.v",
         "cpp/TestResizerMt_DelayEstimator.v",
         "cpp/TestSplitLoadMt.v",
         "repair_setup_parallel_eval_mbff.lef",
@@ -806,6 +823,17 @@ cc_test(
         "//openroad/rsz",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestRepairHoldPrintInterval",
+    size = "small",
+    srcs = ["cpp/TestRepairHoldPrintInterval.cc"],
+    deps = [
+        "//openroad/rsz:rsz_impl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -858,6 +886,67 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "primal_dual_solver_test",
+    size = "small",
+    srcs = ["cpp/TestPrimalDualSolver.cc"],
+    data = [
+        "Nangate45/Nangate45.lef",
+        "Nangate45/Nangate45_typ.lib",
+        "buffer_ports1.def",
+        "repair_setup2.def",
+    ],
+    env = GPU_ENV_OFF,
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/est",
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/defin",
+        "//openroad/rsz",
+        "//openroad/rsz:primal_dual_graph",
+        "//openroad/rsz:primal_dual_graph_builder",
+        "//openroad/rsz:primal_dual_solver",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:integrated_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "primal_dual_solver_gpu_test",
+    size = "small",
+    srcs = ["cpp/TestPrimalDualSolver.cc"],
+    data = [
+        "Nangate45/Nangate45.lef",
+        "Nangate45/Nangate45_typ.lib",
+        "buffer_ports1.def",
+        "repair_setup2.def",
+    ],
+    env = {
+        "ENABLE_GPU": "1",
+        "PRIMAL_DUAL_REQUIRE_GPU": "1",
+    },
+    tags = ["gpu"],
+    target_compatible_with = GPU_ONLY,
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/est",
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/defin",
+        "//openroad/rsz",
+        "//openroad/rsz:primal_dual_graph",
+        "//openroad/rsz:primal_dual_graph_builder",
+        "//openroad/rsz:primal_dual_solver",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:integrated_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 py_library(
     name = "helpers",
     srcs = ["helpers.py"],
@@ -894,7 +983,7 @@ man_tcl_check_test(
     module = "rsz",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "rsz_readme_msgs_check",
     data = [
         "//openroad/rsz:doc_files",

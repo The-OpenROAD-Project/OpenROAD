@@ -18,12 +18,13 @@
 #include <string>
 #include <vector>
 
-#include "CoverMap.h"
 #include "Model.h"
 #include "Patterns.h"
+#include "Surroundings.h"
 #include "fsv/Geometry.h"
 #include "fsv/Stack.h"
 #include "odb/geom.h"
+#include "odb/isotropy.h"
 #include "pex/ExtractOptions.h"
 
 namespace pex {
@@ -57,12 +58,14 @@ enum class Ground
 
 // A conductor box: its net, its layer (an index into Evaluator's layers,
 // which ascend by height; -1 for a via) and its x-y extent in database
-// units.
+// units. A pin is an instance pin: of its net, but not measured, so it
+// never takes the overlap of a wire of the net.
 struct EvalBox
 {
   NetIndex net;
   int layer;
   odb::Rect rect;
+  bool pin = false;
 };
 
 // One part of a target box's capacitance, in fF: to ground when `other` is
@@ -97,6 +100,96 @@ struct EvalCounts
 
 // Positions are compared exactly in database units, `dbu` per µm, and
 // converted to µm for the model's lookups.
+// A wire layer's model tables, found once by the index of each layer they
+// name (-1: none), so that a lookup needs no string keys. A lateral context
+// the model lacks falls back to its cover below alone, then above alone,
+// then none; an end context to the same, then to the open end.
+class LayerTables
+{
+ public:
+  struct Lateral
+  {
+    const LateralTable* table;  // null if even the open context is missing
+    int below;                  // the context after falling back
+    int above;
+    int grid = -1;  // the same for tables on the same grids
+  };
+  struct End
+  {
+    const EndTable* table;  // null if even the open end is missing
+    int below;
+    int above;
+  };
+  // A cover resolved onto the tabulated ones (CoverMap::Part).
+  struct Part
+  {
+    int layer;
+    double weight;
+  };
+
+  LayerTables(const fsv::Stack& stack,
+              const Model& model,
+              const std::vector<fsv::Stack::Layer>& layers,
+              const std::vector<std::string>& names,
+              int layer);
+
+  const Lateral& lateral(const int below, const int above) const
+  {
+    return lateral_[pair(below, above)];
+  }
+  int gridCount() const { return grid_count_; }
+  const End& end(const int below, const int above) const
+  {
+    return end_[pair(below, above)];
+  }
+  const std::vector<Part>& parts(const int cover) const
+  {
+    return parts_[cover + 1];
+  }
+  // The crossing table for crossings on layer `cover`, by the tabulated
+  // cover nearest it, with a plane on layer `opposite` (-1: none); null
+  // if the model has none.
+  const CrossingTable* crossing(const int cover, const int opposite = -1) const
+  {
+    return crossing_[pair(cover, opposite)];
+  }
+  const DiagonalTable* diagonal(const int other, const int opposite = -1) const
+  {
+    return diagonal_[pair(other, opposite)];
+  }
+
+  // The tables of a context, or std::out_of_range naming it.
+  const LateralTable& lateralTable(const Lateral& lateral) const;
+  const EndTable& endTable(const End& end) const;
+  const CrossingTable& crossingTable(int cover) const;
+
+ private:
+  // A layer's name by its index; empty for -1.
+  std::string nameOf(int layer) const;
+  // Resolves each cover onto the tabulated ones, and finds the crossing and
+  // diagonal tables by cover and by the plane opposite.
+  void findCoverTables(const fsv::Stack& stack,
+                       const Model& model,
+                       const std::vector<fsv::Stack::Layer>& layers);
+
+  // The place of a pair of layers (-1: none) in the tables held by pair.
+  int pair(const int first, const int second) const
+  {
+    return ((first + 1) * (count_ + 1)) + second + 1;
+  }
+
+  std::vector<std::string> names_;
+  int layer_;
+  int count_;
+  std::vector<Lateral> lateral_;
+  int grid_count_ = 0;
+  std::vector<End> end_;
+  std::vector<std::vector<Part>> parts_;
+  std::vector<std::string> crossing_covers_;  // by layer: the tabulated name
+  std::vector<const CrossingTable*> crossing_;
+  std::vector<const DiagonalTable*> diagonal_;
+};
+
 class Evaluator
 {
  public:
@@ -119,16 +212,25 @@ class Evaluator
   // ignored.
   int radius(int layer) const { return radius_[layer]; }
 
-  // The rectangle on each layer (by index) within which a box can change
-  // the lookups of `box`, a box on a conductor layer, edges touching
-  // included: on its own layer, its lateral reach across it and its facing
-  // reach along it; on any other, the crossing reach along it and, within
-  // the diagonal depth, the diagonal reach across it. All lie within
-  // radius() of it.
-  void reach(const EvalBox& box, std::vector<odb::Rect>& rects) const;
+  // Appends to `out` the boxes that can change the estimate of box `box`,
+  // a box of `boxes` on a conductor layer, from the answers of `around`
+  // about them; ascending, each once, all within radius() of it.
+  // On its own layer: those touching it; those facing its ends; on each
+  // side the nearest neighbors (BesideQuery); and at each end of those
+  // that the estimate reads (one within the box's span, or the end on the
+  // side of a box's end of the nearest neighbor running past that), within
+  // the box's reach, those touching the neighbor there, facing the end,
+  // and nearest beyond it beside the end. On any other layer: those over
+  // the box, those beside it within the diagonal reach, and the nearest
+  // over its line past each end (PastQuery). A square has these along both
+  // axes.
+  void gather(const std::vector<EvalBox>& boxes,
+              int box,
+              Surroundings& around,
+              std::vector<int>& out) const;
 
-  // Gives, for box `box`, ascending indices of the boxes that overlap its
-  // reach() on their layer; it may give more.
+  // Gives, for box `box`, ascending indices of at least the boxes that
+  // gather() gives, each once.
   using Candidates = std::function<void(int box, std::vector<int>& out)>;
 
   // Adds the contributions of the net whose boxes are `target` (indices
@@ -142,13 +244,36 @@ class Evaluator
                 EvalCounts* counts = nullptr) const;
 
  private:
+  // gather() on the box's own layer, for its estimate along `axis`.
+  void gatherOwnLayer(const std::vector<EvalBox>& boxes,
+                      const EvalBox& box,
+                      odb::Orientation2D axis,
+                      Surroundings& around,
+                      std::vector<int>& out) const;
+  // What the estimate of `box` reads around the low or high end along
+  // `axis` of `neighbor`, a box beside it on its `high` or low side across
+  // the axis: within `bound`, the box's reach on the layer.
+  void gatherNeighborEnd(const odb::Rect& neighbor,
+                         bool at_lo,
+                         const EvalBox& box,
+                         odb::Orientation2D axis,
+                         bool high,
+                         const odb::Rect& bound,
+                         Surroundings& around,
+                         std::vector<int>& out) const;
+  // gather() on the other layers, for the box's estimate along `axis`.
+  void gatherOtherLayers(const EvalBox& box,
+                         odb::Orientation2D axis,
+                         Surroundings& around,
+                         std::vector<int>& out) const;
+
   const fsv::Stack& stack_;
   const Model& model_;
   const EvaluatorOptions options_;
   const int dbu_;
   std::vector<fsv::Stack::Layer> layers_;
   std::vector<std::string> names_;
-  std::vector<CoverMap> maps_;  // per layer
+  std::vector<LayerTables> tables_;  // per layer
   // In database units.
   std::vector<int> radius_;
   // Per layer, the farthest lateral spacing, crossing gap and facing gap.
@@ -180,16 +305,29 @@ struct NetEstimate : EvalCounts
 // of range.
 constexpr int kEstimateDbu = 100000;
 
+// Merges overlapping pads of [first, end) of `boxes`: two boxes of one net
+// on one conductor layer, neither a pin nor at least twice as long as wide,
+// whose union fills at least kPadFill of their bounding box become that
+// bounding box, so that a via stack's pads count as one shape with two ends.
+// Returns, for each box left in [first, end), the index of the first box it
+// came from.
+constexpr double kPadFill = 0.9;
+std::vector<int> mergePads(std::vector<EvalBox>& boxes, size_t first = 0);
+
 // Estimates a target net of a geometry whose boxes lie on the stack's
 // layers, with every box of the geometry as candidates, its x-y rounded to
-// `dbu` units per µm. Boxes between layers are vias. Throws
+// `dbu` units per µm. Boxes between layers are vias; pads merge as
+// mergePads does. Throws
 // std::invalid_argument for a box on no layer or out of range, and
-// std::out_of_range as Evaluator::evaluate does.
+// std::out_of_range as Evaluator::evaluate does. The boxes of net `pins`,
+// when given, are the target's instance pins: of its net, but context, as
+// extraction treats them.
 NetEstimate estimate(const fsv::Geometry& geometry,
                      const fsv::Stack& stack,
                      const Model& model,
                      NetIndex target,
                      const EvaluatorOptions& options = {},
-                     int dbu = kEstimateDbu);
+                     int dbu = kEstimateDbu,
+                     NetIndex pins = kNullNetIndex);
 
 }  // namespace pex

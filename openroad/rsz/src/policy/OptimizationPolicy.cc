@@ -270,6 +270,11 @@ SideSlackRules OptimizationPolicy::sideSlackRules(
   };
 }
 
+SideSlackRules OptimizationPolicy::targetSideSlackRules() const
+{
+  return sideSlackRules(resizer_, policy_config_);
+}
+
 std::optional<EstimatorContext> OptimizationPolicy::buildPolicyContext(
     Resizer& resizer,
     const Target& target,
@@ -319,6 +324,12 @@ void OptimizationPolicy::prepareEstimatorContext(Target& target) const
                              /* include_latch_fanin */ true,
                              &estimator_cache_,
                              &fail_reason);
+    if ((policy_config_.fanin_side_loss || policy_config_.dual_rf_eval
+         || policy_config_.rebuffer_mt_side_loads)
+        && target.estimator_context.has_value()) {
+      SideSlackRules& rules = *target.estimator_context;
+      rules = targetSideSlackRules();
+    }
   }
 
   if (!target.estimator_context.has_value() && RepairSetupProfiler::enabled()) {
@@ -354,8 +365,8 @@ void OptimizationPolicy::prepareSequentialEstimator(Target& target) const
   // side slack rules of the path-driver moves.  The input nets of a launch
   // flip-flop get the target's side slack rules.  Either kind counts a point
   // below the setup margin as failing.
-  SideSlackRules rules = capture_cell ? sideSlackRules(resizer_, policy_config_)
-                                      : *target.estimator_context;
+  SideSlackRules rules
+      = capture_cell ? targetSideSlackRules() : *target.estimator_context;
   rules.slack_margin = config_.setup_slack_margin;
   target.sequential_timing_estimator = SequentialTimingEstimator::prepare(
       resizer_,
@@ -383,15 +394,16 @@ void OptimizationPolicy::prewarmTargetLibertyCaches(
     return;
   }
 
-  std::unordered_set<sta::LibertyCell*> cells_to_prewarm;
+  std::unordered_set<sta::LibertyCell*> seen_cells;
+  std::vector<sta::LibertyCell*> cells_to_prewarm;
   for (const Target& target : targets) {
     sta::Instance* inst = target.inst(resizer_);
     if (inst == nullptr) {
       continue;
     }
     sta::LibertyCell* current_cell = resizer_.network()->libertyCell(inst);
-    if (current_cell != nullptr) {
-      cells_to_prewarm.insert(current_cell);
+    if (current_cell != nullptr && seen_cells.insert(current_cell).second) {
+      cells_to_prewarm.push_back(current_cell);
     }
   }
 

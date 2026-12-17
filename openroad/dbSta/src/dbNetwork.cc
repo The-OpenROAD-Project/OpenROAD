@@ -54,6 +54,7 @@ Recommended conclusion: use map for concrete cells. They are invariant.
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <string_view>
@@ -1297,6 +1298,14 @@ void dbNetwork::ensureUnfoldedMapsFresh() const
   // map emptiness: a design with zero chip-nets is validly "built" with empty
   // maps and must not rebuild on every accessor call.
   const size_t net_count = top_chip_->getChipNets().size();
+  if (unfolded_built_ && net_count == unfolded_cache_net_count_) {
+    return;
+  }
+  // Callers include delay calculation and threaded read_spef workers. The
+  // first thread to see stale maps rebuilds them; the others wait on the lock
+  // and then find the maps fresh. The count is stored after the maps, so a
+  // thread that passes the check above sees the rebuilt maps.
+  std::scoped_lock lock(unfolded_mutex_);
   if (unfolded_built_ && net_count == unfolded_cache_net_count_) {
     return;
   }
@@ -3527,7 +3536,7 @@ void dbNetwork::connectPin(Pin* pin, Net* net)
 Pin* dbNetwork::connect(Instance* inst, Port* port, Net* net)
 {
   Pin* pin = nullptr;
-  dbNet* dnet = staToDb(net);
+  dbNet* dnet = flatNetForConnect(net);
   if (inst == top_instance_) {
     const std::string port_name = name(port);
     dbBTerm* bterm = block_->findBTerm(port_name.c_str());
@@ -3555,6 +3564,18 @@ Pin* dbNetwork::connect(Instance* inst, Port* port, Net* net)
     }
   }
   return pin;
+}
+
+dbNet* dbNetwork::flatNetForConnect(const Net* net) const
+{
+  dbNet* dnet = staToDb(net);
+  if (!dnet) {
+    logger_->error(ORD,
+                   2064,
+                   "connect: net {} is not a flat net.",
+                   net ? pathName(net) : "(null)");
+  }
+  return dnet;
 }
 
 // Used by dbStaCbk
@@ -3624,7 +3645,7 @@ void dbNetwork::connectPinAfter(Pin* pin)
 
 Pin* dbNetwork::connect(Instance* inst, LibertyPort* port, Net* net)
 {
-  dbNet* dnet = staToDb(net);
+  dbNet* dnet = flatNetForConnect(net);
   const char* port_name = port->name().c_str();
   Pin* pin = nullptr;
   if (inst == top_instance_) {
@@ -3648,6 +3669,13 @@ Pin* dbNetwork::connect(Instance* inst, LibertyPort* port, Net* net)
     if (db_inst) {
       dbMaster* master = db_inst->getMaster();
       dbMTerm* dterm = master->findMTerm(port_name);
+      if (!dterm) {
+        logger_->error(ORD,
+                       2065,
+                       "connect: master {} has no pin {}.",
+                       master->getName(),
+                       port_name);
+      }
       dbITerm* iterm = db_inst->getITerm(dterm);
       iterm->connect(dnet);
       pin = dbToSta(iterm);

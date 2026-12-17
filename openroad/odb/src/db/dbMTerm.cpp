@@ -345,8 +345,7 @@ dbTechAntennaPinModel* dbMTerm::createDefaultAntennaModel()
 
   // Reinitialize the object to its default state...
   if (m != nullptr) {
-    m->~_dbTechAntennaPinModel();
-    new (m) _dbTechAntennaPinModel(mterm->getDatabase());
+    _dbObject::reconstruct(m, mterm->getDatabase());
     m->mterm_ = getImpl()->getOID();
   } else {
     _dbMaster* master = static_cast<_dbMaster*>(mterm->getOwner());
@@ -365,8 +364,7 @@ dbTechAntennaPinModel* dbMTerm::createOxide2AntennaModel()
 
   // Reinitialize the object to its default state...
   if (m != nullptr) {
-    m->~_dbTechAntennaPinModel();
-    new (m) _dbTechAntennaPinModel(mterm->getDatabase());
+    _dbObject::reconstruct(m, mterm->getDatabase());
     m->mterm_ = getImpl()->getOID();
   } else {
     _dbMaster* master = static_cast<_dbMaster*>(mterm->getOwner());

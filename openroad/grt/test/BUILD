@@ -1,6 +1,7 @@
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -73,6 +74,7 @@ TESTS = [
     "overlapping_edges",
     "pad_pin_edge",
     "pad_pin_edge_cugr",
+    "pad_pin_edge_drt",
     "pad_pin_edge_odb_roundtrip",
     "pad_pin_edge_restore_cugr",
     "pd1",
@@ -241,6 +243,20 @@ regression_test(
 )
 
 regression_test(
+    name = "load_guides_threads",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
+    name = "critical_nets_percentage_cugr_threads",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
     name = "thread_count_reports",
     check_log = False,
     check_passfail = True,
@@ -249,6 +265,20 @@ regression_test(
 
 regression_test(
     name = "congestion_acceptance_is_recorded",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
+    name = "route_around_cutout",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
+    name = "incremental_partial",
     check_log = False,
     check_passfail = True,
     data = [":test_resources"],
@@ -316,6 +346,7 @@ cc_test(
     srcs = ["cpp/TestOverflow.cpp"],
     deps = [
         "//openroad/grt",
+        "//openroad/grt:abstract-fastroute",
         "//openroad/grt:fastroute",
         "//openroad/odb/src/db",
         "//openroad/stt",
@@ -332,6 +363,7 @@ cc_test(
     srcs = ["cpp/TestGraph2D.cpp"],
     deps = [
         "//openroad/grt",
+        "//openroad/grt:abstract-fastroute",
         "//openroad/grt:fastroute",
         "//openroad/utl",
         "@googletest//:gtest",
@@ -343,6 +375,22 @@ cc_test(
     name = "TestCongestionNets",
     size = "small",
     srcs = ["cpp/TestCongestionNets.cpp"],
+    deps = [
+        "//openroad/grt",
+        "//openroad/grt:fastroute",
+        "//openroad/odb/src/db",
+        "//openroad/stt",
+        "//openroad/tst:db_fixture",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestGCellUsage",
+    size = "small",
+    srcs = ["cpp/TestGCellUsage.cpp"],
     deps = [
         "//openroad/grt",
         "//openroad/grt:fastroute",
@@ -386,6 +434,7 @@ cc_test(
     srcs = ["cpp/TestMaze3D.cpp"],
     deps = [
         "//openroad/grt",
+        "//openroad/grt:abstract-fastroute",
         "//openroad/grt:fastroute",
         "//openroad/grt:groute",
         "//openroad/odb/src/db",
@@ -404,6 +453,7 @@ cc_test(
     srcs = ["cpp/TestResistanceMode.cpp"],
     deps = [
         "//openroad/grt",
+        "//openroad/grt:abstract-fastroute",
         "//openroad/grt:fastroute",
         "//openroad/odb/src/db",
         "//openroad/stt",
@@ -454,7 +504,7 @@ man_tcl_check_test(
     module = "grt",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "grt_readme_msgs_check",
     data = [
         "//openroad/grt:doc_files",

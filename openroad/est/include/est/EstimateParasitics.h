@@ -91,8 +91,9 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   ~EstimateParasitics() override;
 
   void estimateAllGlobalRouteParasitics(int threads = 1) override;
-  void updateGlobalRouteParasitics(odb::dbNet* net,
-                                   grt::GRoute& route) override;
+  void updateGlobalRouteParasitics(
+      const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& routes,
+      int threads) override;
   void initSteinerRenderer(
       std::unique_ptr<est::AbstractSteinerRenderer> steiner_renderer);
   void setLayerRC(odb::dbTechLayer* layer,
@@ -218,9 +219,11 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
       const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& work,
       int threads,
       bool partial);
-  // Make the parasitic placeholders for every driver and net so threads
-  // only look up sta::Parasitics entries, which are not locked.
-  void ensureParasiticsForThreads();
+  // Make the parasitic placeholders for every driver pin and its net, and
+  // the parasitic network of every net in work, driverless ones included,
+  // so threads only look up sta::Parasitics entries, which are not locked.
+  void ensureParasiticsForThreads(
+      const std::vector<std::pair<odb::dbNet*, grt::GRoute*>>& work = {});
   void clearParasitics();
 
   ////////////////////////////////////////////////////////////////
@@ -228,12 +231,15 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   SteinerTree* makeSteinerTree(odb::Point drvr_location,
                                const std::vector<odb::Point>& sink_locations);
   SteinerTree* makeSteinerTree(const sta::Pin* drvr_pin);
+  // Pre-build shared Steiner LUTs so worker threads can call makeSteinerTree().
+  void prepareForThreads();
   void updateParasitics();
   // Updates pin access deferred by incremental global routing, reroutes the
   // nets whose access points changed and invalidates their parasitics.
   void finishIncrementalRoutes();
-  void ensureWireParasitic(const sta::Pin* drvr_pin);
-  void ensureWireParasitic(const sta::Pin* drvr_pin, const sta::Net* net);
+  // Returns true if the net's wire parasitics were estimated or updated.
+  bool ensureWireParasitic(const sta::Pin* drvr_pin);
+  bool ensureWireParasitic(const sta::Pin* drvr_pin, const sta::Net* net);
   void highlightSteiner(const sta::Pin* drvr);
 
   sta::dbNetwork* getDbNetwork() { return db_network_; }
@@ -310,6 +316,8 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   bool isPad(const sta::Instance* inst) const;
   odb::dbTechLayer* getPinLayer(const sta::Pin* pin);
   double computeAverageCutResistance(sta::Scene* scene);
+  // Connect the pins at a Steiner point to `node`, collapsing any multi-layer
+  // via stack into a single equivalent series resistor.
   void parasiticNodeConnectPins(sta::Parasitics* parasitics,
                                 sta::Parasitic* parasitic,
                                 sta::ParasiticNode* node,
@@ -318,9 +326,9 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
                                 size_t& resistor_id,
                                 sta::Scene* scene,
                                 std::set<const sta::Pin*>& connected_pins,
-                                const sta::Net* net,
-                                int& max_node_index,
                                 bool is_clk);
+  // Insert equivalent via resistance between `pin_layer` and `tree_layer`,
+  // summing all intermediate cut resistances into one series resistor.
   void insertViaResistances(odb::dbTechLayer* pin_layer,
                             odb::dbTechLayer* tree_layer,
                             sta::Parasitics* parasitics,
@@ -328,9 +336,7 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
                             sta::ParasiticNode* pin_node,
                             sta::ParasiticNode* node,
                             size_t& resistor_id,
-                            sta::Scene* corner,
-                            const sta::Net* net,
-                            int& max_node_index);
+                            sta::Scene* corner);
   void net2Pins(const sta::Net* net,
                 const sta::Pin*& pin1,
                 const sta::Pin*& pin2) const;

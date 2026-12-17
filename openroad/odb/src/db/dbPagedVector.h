@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cassert>
 #include <cstdint>
 
@@ -141,17 +142,22 @@ dbPagedVector<T, P, S>::dbPagedVector()
 
 template <class T, const uint32_t P, const uint32_t S>
 dbPagedVector<T, P, S>::dbPagedVector(const dbPagedVector<T, P, S>& V)
+    : page_cnt_(V.page_cnt_),
+      page_tbl_size_(V.page_cnt_),
+      next_idx_(V.next_idx_),
+      freed_idx_head_(V.freed_idx_head_),
+      freed_idx_tail_(V.freed_idx_tail_)
 {
-  pages_ = nullptr;
-  page_cnt_ = 0;
-  page_tbl_size_ = 0;
-  next_idx_ = 0;
-  freed_idx_head_ = -1;
-  uint32_t sz = V.size();
-
-  uint32_t i;
-  for (i = 0; i < sz; ++i) {
-    push_back(V[i]);
+  if (page_cnt_ == 0) {
+    return;
+  }
+  pages_ = new T*[page_tbl_size_];
+  for (unsigned int i = 0; i < page_cnt_; ++i) {
+    pages_[i] = new T[P];
+    // Copy every slot below next_idx_, live or freed (freed slots hold the
+    // free-list links); the rest of the last page was never written.
+    const unsigned int used = std::min(P, next_idx_ - i * P);
+    std::copy(V.pages_[i], V.pages_[i] + used, pages_[i]);
   }
 }
 

@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2023-2025, The OpenROAD Authors
 
-#include <unistd.h>
-
 #include <cstdlib>
 #include <cstring>
-#include <filesystem>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -20,10 +17,7 @@
 #include "db_sta/dbSta.hh"
 #include "delay_optimization_strategy.h"
 #include "gtest/gtest.h"
-#include "map/mio/mio.h"
-#include "map/scl/sclLib.h"
 #include "odb/db.h"
-#include "odb/dbSet.h"
 #include "odb/lefin.h"
 #include "sta/Graph.hh"
 #include "sta/Liberty.hh"
@@ -32,7 +26,6 @@
 #include "sta/Sta.hh"
 #include "sta/VerilogReader.hh"
 #include "tst/fixture.h"
-#include "utl/Logger.h"
 #include "utl/deleter.h"
 #include "utl/unique_name.h"
 #include "zero_slack_strategy.h"
@@ -51,7 +44,9 @@ using cut::AbcLibraryFactory;
 using cut::LogicCut;
 using cut::LogicExtractorFactory;
 
-static const std::string kPrefix("_main/openroad/rmp/test/");
+namespace {
+
+constexpr const char* kPrefix = "_main/openroad/rmp/test/";
 
 std::once_flag init_abc_flag;
 
@@ -60,14 +55,15 @@ class AbcTest : public tst::Fixture
  protected:
   void SetUp() override
   {
-    std::call_once(init_abc_flag, []() { abc::Abc_Start(); });
+    using namespace std::string_literals;
+    std::call_once(init_abc_flag, [] { abc::Abc_Start(); });
 
-    library_ = readLiberty(kPrefix + "Nangate45/Nangate45_typ.lib");
+    library_ = readLiberty(kPrefix + "Nangate45/Nangate45_typ.lib"s);
 
     odb::dbTech* tech
-        = loadTechLef("nangate45", kPrefix + "Nangate45/Nangate45_tech.lef");
+        = loadTechLef("nangate45", kPrefix + "Nangate45/Nangate45_tech.lef"s);
     loadLibaryLef(
-        tech, "nangate45", kPrefix + "Nangate45/Nangate45_stdcell.lef");
+        tech, "nangate45", kPrefix + "Nangate45/Nangate45_stdcell.lef"s);
   }
 
   void LoadVerilog(const std::string& file_name, const std::string& top = "top")
@@ -77,7 +73,7 @@ class AbcTest : public tst::Fixture
     ord::dbVerilogNetwork verilog_network(sta_.get());
 
     sta::VerilogReader verilog_reader(&verilog_network);
-    verilog_reader.read(getFilePath(file_name).c_str());
+    verilog_reader.read(getFilePath(file_name));
 
     ord::dbLinkDesign(top.c_str(),
                       &verilog_network,
@@ -127,13 +123,17 @@ class AbcTest : public tst::Fixture
   sta::LibertyLibrary* library_;
 };
 
+}  // namespace
+
 TEST_F(AbcTest, InsertingMappedLogicAfterOptimizationCutDoesNotThrow)
 {
   AbcLibraryFactory factory(&logger_);
   factory.AddDbSta(sta_.get());
   AbcLibrary abc_library = factory.Build();
 
-  LoadVerilog(kPrefix + "aes_nangate45.v", /*top=*/"aes_cipher_top");
+  using namespace std::string_literals;
+  LoadVerilog(kPrefix + "aes_nangate45.v"s,
+              /*top=*/"aes_cipher_top");
 
   sta::dbNetwork* network = sta_->getDbNetwork();
   sta::Vertex* flop_input_vertex = nullptr;
@@ -162,7 +162,9 @@ TEST_F(AbcTest, InsertingMappedLogicAfterOptimizationCutDoesNotThrow)
 
 TEST_F(AbcTest, ResynthesisStrategyDoesNotThrow)
 {
-  LoadVerilog(kPrefix + "aes_nangate45.v", /*top=*/"aes_cipher_top");
+  using namespace std::string_literals;
+  LoadVerilog(kPrefix + "aes_nangate45.v"s,
+              /*top=*/"aes_cipher_top");
 
   utl::UniqueName name_generator;
   ZeroSlackStrategy zero_slack;

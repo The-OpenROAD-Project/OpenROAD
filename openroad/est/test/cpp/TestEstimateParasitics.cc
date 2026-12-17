@@ -20,6 +20,7 @@
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Parasitics.hh"
+#include "sta/ParasiticsClass.hh"
 #include "sta/Scene.hh"
 #include "sta/SdcClass.hh"
 #include "sta/Search.hh"
@@ -28,6 +29,7 @@
 #include "tst/IntegratedFixture.h"
 
 namespace est {
+namespace {
 
 class TestEstimateParasitics : public tst::IntegratedFixture
 {
@@ -651,13 +653,14 @@ TEST_F(TestEstimateParasitics, GuideRestoreUndoEcoUpdatesParasitics)
     EXPECT_TRUE(ep_.hasParasiticsInvalid());
 
     // Re-extract parasitics from the restored guides and verify STA Elmore
-    // delay matches the pre-ECO route rather than staying at elmore_rerouted.
+    // delay is the pre-ECO route's: the restored route is the same route,
+    // split into the same segments, so the estimate must not move.
     ep_.updateParasitics();
     EXPECT_FALSE(ep_.hasParasiticsInvalid());
 
     const float elmore_restored = getElmore();
     EXPECT_GT(elmore_restored, elmore_rerouted * 2.0f);
-    EXPECT_NEAR(elmore_restored, elmore_orig, elmore_orig * 0.10f);
+    EXPECT_FLOAT_EQ(elmore_restored, elmore_orig);
   }
 }
 
@@ -942,4 +945,5 @@ TEST_F(TestEstimateParasitics, IdealClocksSkipHighFanout)
   EXPECT_TRUE(hasPi(d_net));
 }
 
+}  // namespace
 }  // namespace est

@@ -1358,7 +1358,8 @@ bool Rebuffer::loadSlewSatisfactory(sta::LibertyPort* driver,
   const float r_drvr = (driver == drvr_port_ && pin_ != nullptr)
                            ? resizer_->driveResistance(pin_)
                            : driver->driveResistance();
-  return r_drvr * bnet->cap() <= maxSlewMargined(bnet->maxLoadSlew());
+  return r_drvr * bnet->cap()
+         <= maxSlewMargined(std::min(bnet->maxLoadSlew(), net_clk_slew_limit_));
 }
 
 FixedDelay Rebuffer::slackAtDriverPin(const BufferedNetPtr& bnet)
@@ -1498,7 +1499,8 @@ bool Rebuffer::bufferSizeCanDriveLoad(const BufferSize& size,
       = size.driver_resistance * (bnet->cap() + segment_cap)
         + segment_cap * segment_res * resizer_->slew_shape_factor_ / 2;
 
-  bool load_slew_satisfied = load_slew <= maxSlewMargined(bnet->maxLoadSlew());
+  bool load_slew_satisfied = load_slew <= maxSlewMargined(std::min(
+                                 bnet->maxLoadSlew(), net_clk_slew_limit_));
   bool max_cap_satisfied = (bnet->cap() + segment_cap) <= size.margined_max_cap;
   return load_slew_satisfied && max_cap_satisfied;
 }
@@ -3242,8 +3244,20 @@ static bool isPortBuffer(sta::dbNetwork* network, sta::Instance* inst)
   return false;
 }
 
-BnetPtr Rebuffer::importBufferTree(const sta::Pin* drvr_pin,
-                                   const sta::Scene* corner)
+void Rebuffer::reportBnetFailure(const sta::Pin* pin, const bool inner)
+{
+  if (inner) {
+    logger_->error(
+        RSZ, 2002, "failed bnet construction for {}", network_->name(pin));
+  }
+  logger_->error(
+      RSZ, 2001, "failed bnet construction for {}", network_->name(pin));
+}
+
+BnetPtr Rebuffer::importBufferTree(
+    const sta::Pin* drvr_pin,
+    const sta::Scene* corner,
+    std::vector<const sta::Pin*>* failed_inner_pins)
 {
   BufferedNetPtr tree = resizer_->makeBufferedNet(drvr_pin, corner);
   if (!tree) {
@@ -3315,15 +3329,17 @@ BnetPtr Rebuffer::importBufferTree(const sta::Pin* drvr_pin,
               return node;
             }
 
-            auto inner_bnet = importBufferTree(buffer_drvr_pin, corner);
+            auto inner_bnet
+                = importBufferTree(buffer_drvr_pin, corner, failed_inner_pins);
             sta::Vertex* buffer_drvr = graph_->pinDrvrVertex(buffer_drvr_pin);
 
             if (!inner_bnet) {
               if (fanout(buffer_drvr) != 0) {
-                logger_->error(RSZ,
-                               2002,
-                               "failed bnet construction for {}",
-                               network_->name(pin));
+                if (failed_inner_pins != nullptr) {
+                  failed_inner_pins->push_back(pin);
+                } else {
+                  reportBnetFailure(pin, /*inner=*/true);
+                }
               }
               return node;
             }
@@ -3892,11 +3908,16 @@ void Rebuffer::setPin(sta::Pin* drvr_pin)
     bool max_slew_exists = false;
     sta_->findSlewLimit(
         drvr_port_, corner_, sta::MinMax::max(), max_slew, max_slew_exists);
-    if (max_slew_exists) {
-      drvr_pin_max_slew_ = maxSlewMargined(max_slew);
-    } else {
-      drvr_pin_max_slew_ = sta::INF;
-    }
+    // Clamp the root driver pin's max slew (used by the driver-slew feasibility
+    // checks in slackWithDriverCell/evaluateOption) by the clock
+    // -data_path/-clock_path slew limit, as repair_design does.  Keep the raw
+    // clock limit too, applied to every buffering load-slew check so inserted
+    // buffers and intermediate nodes honor it (their pins are not yet in the
+    // timing graph, so findSlewLimit cannot see the clock limit for them).
+    net_clk_slew_limit_ = resizer_->clockSlewLimit(drvr_pin, corner_);
+    const float slew_limit
+        = std::min(max_slew_exists ? max_slew : sta::INF, net_clk_slew_limit_);
+    drvr_pin_max_slew_ = maxSlewMargined(slew_limit);
   }
 }
 
@@ -4137,6 +4158,12 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
   utl::ThreadPool worker_pool(pool_threads);
   RebufferPlannerPool planners(*resizer_);
   planners.reset(sta_->cmdScene(), pool_threads);
+  const bool parallel_import = pool_threads > 0
+                               && estimate_parasitics_->getParasiticsSrc()
+                                      == est::ParasiticsSrc::kPlacement;
+  if (parallel_import) {
+    estimate_parasitics_->prepareForThreads();
+  }
   std::vector<DriverPlan> jobs;
   std::unordered_set<odb::dbNet*> seen_nets;
   int next_progress_iter = 0;
@@ -4212,13 +4239,23 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
                fanout_limit_,
                delayAsString(drvr_pin_max_slew_, 3, this));
 
+    const bool start_critical
+        = size_driver_
+          && inCriticalBand(critical_limit, start_slacks[iter], resizer_);
+    if (parallel_import) {
+      // planDriver() imports the tree on the worker.
+      jobs.push_back(DriverPlan{
+          .iter = iter,
+          .drvr_pin = drvr_pin,
+          .db_net = db_net,
+          .start_critical = start_critical,
+      });
+      continue;
+    }
     BnetPtr original_tree = importBufferTree(drvr_pin, corner_);
     if (!original_tree) {
       if (fanout(drvr) != 0) {
-        logger_->error(RSZ,
-                       2001,
-                       "failed bnet construction for {}",
-                       network_->name(drvr_pin));
+        reportBnetFailure(drvr_pin, /*inner=*/false);
       }
       continue;
     }
@@ -4227,9 +4264,7 @@ void Rebuffer::fullyRebuffer(sta::Pin* user_pin)
         .iter = iter,
         .drvr_pin = drvr_pin,
         .db_net = db_net,
-        .start_critical
-        = size_driver_
-          && inCriticalBand(critical_limit, start_slacks[iter], resizer_),
+        .start_critical = start_critical,
         .original_tree = original_tree,
         .unbuffered_tree = resteiner(stripTreeBuffers(original_tree)),
     });
@@ -4269,6 +4304,15 @@ void Rebuffer::planDriver(DriverPlan& job,
   sta::Pin* drvr_pin = job.drvr_pin;
   sta::Vertex* drvr = graph_->pinDrvrVertex(drvr_pin);
   BnetPtr& original_tree = job.original_tree;
+  if (!original_tree) {
+    original_tree
+        = importBufferTree(drvr_pin, corner_, &job.inner_import_failed_pins);
+    if (!original_tree) {
+      job.import_failed = fanout(drvr) != 0;
+      return;
+    }
+    job.unbuffered_tree = resteiner(stripTreeBuffers(original_tree));
+  }
   setPin(drvr_pin);
 
   bool debug = (drvr_pin == resizer_->debug_pin_);
@@ -4284,9 +4328,9 @@ void Rebuffer::planDriver(DriverPlan& job,
   sta::Slack sta_slack
       = req_path ? (req_path->required() - req_path->arrival()) : sta::INF;
 
-  // The slack estimation error as observed on the original tree: we have both
-  // the full STA figure and our timing model estimate and we can compare
-  sta::Delay original_tree_slack_error = slack - sta_slack;
+  // Optimistic slack estimation error on the original tree: positive when our
+  // timing model is optimistic relative to full STA.
+  const float optimistic_slack_error = std::max(slack - sta_slack, 0.0f);
 
   BnetPtr timing_tree = job.unbuffered_tree;
 
@@ -4372,11 +4416,7 @@ void Rebuffer::planDriver(DriverPlan& job,
     sta::Delay relaxation = 0.0;
     if (!critical) {
       relaxation
-          = std::max<float>(
-                0.0f,
-                (timing_slack.toSeconds()
-                 - std::min(static_cast<float>(original_tree_slack_error),
-                            0.0f)))
+          = std::max(0.0f, timing_slack.toSeconds() - optimistic_slack_error)
                 / 4.0f
             + (clamped_gate_delay
                + criticalPathDelay(logger_, timing_tree).toSeconds())
@@ -4424,6 +4464,15 @@ void Rebuffer::commitDrivers(
     const std::function<void(int)>& print_progress_through)
 {
   for (DriverPlan& job : jobs) {
+    if (job.import_failed) {
+      reportBnetFailure(job.drvr_pin, /*inner=*/false);
+    }
+    for (const sta::Pin* failed_pin : job.inner_import_failed_pins) {
+      reportBnetFailure(failed_pin, /*inner=*/true);
+    }
+    if (!job.original_tree) {
+      continue;  // No tree and no fanout: nothing to rebuffer.
+    }
     print_progress_through(job.iter);
     sta::Pin* drvr_pin = job.drvr_pin;
     sta::Instance* drvr_inst = network_->instance(drvr_pin);

@@ -3,8 +3,11 @@
 
 #pragma once
 
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <string_view>
@@ -553,6 +556,8 @@ class dbNetwork : public ConcreteNetwork
   void makeAccessHashes();
   bool portMsbFirst(std::string_view port_name, std::string_view cell_name);
   ObjectId getDbNwkObjectId(const odb::dbObject* object) const;
+  // The flat net of net for connect(); errors if net is not a flat net.
+  odb::dbNet* flatNetForConnect(const Net* net) const;
 
   ////////////////////////////////////////////////////////////////
   // Debug functions
@@ -649,11 +654,13 @@ class dbNetwork : public ConcreteNetwork
       chip_inst_to_unfolded_;
   mutable odb::PtrMap<odb::dbChipNet, odb::dbUnfoldedChipNet*>
       chip_net_to_unfolded_;
-  mutable size_t unfolded_cache_net_count_ = 0;
+  mutable std::atomic<size_t> unfolded_cache_net_count_{0};
   // Whether the maps above have been built at least once. Distinct from
   // (count == 0): a design legitimately with zero chip-nets is "built" with
   // empty maps and must not rebuild on every accessor call.
-  mutable bool unfolded_built_ = false;
+  mutable std::atomic<bool> unfolded_built_{false};
+  // Serializes rebuilds in ensureUnfoldedMapsFresh.
+  mutable std::mutex unfolded_mutex_;
   // (Re)build the unfolded model if the chip-net count changed, then rebuild
   // the lookup maps above. const so the chip-aware accessors can call it.
   void ensureUnfoldedMapsFresh() const;

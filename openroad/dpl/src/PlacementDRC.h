@@ -1,4 +1,5 @@
 #pragma once
+#include <limits>
 #include <memory>
 #include <set>
 #include <string>
@@ -46,6 +47,7 @@ class PlacementDRC
   ~PlacementDRC();
   void initFixedSupplyVias(odb::dbBlock* block);
   void clearFixedSupplyVias();
+  void setDeferSupplyWarnings(bool defer);
   bool checkEdgeSpacing(const Node* cell) const;
   // Check edge spacing for a cell at a given location and orientation
   bool checkEdgeSpacing(const Node* cell,
@@ -82,13 +84,19 @@ class PlacementDRC
                 GridY y,
                 const odb::dbOrientType& orient) const;
 
+  // Number of core DRC checks counted by countDRCViolations when
+  // include_fixed_supply_vias is false.
+  static const int kNumCoreDrcChecks;
+
   // Count the number of DRC check categories that fail (0-5)
   int countDRCViolations(const Node* cell) const;
   int countDRCViolations(const Node* cell,
                          GridX x,
                          GridY y,
                          const odb::dbOrientType& orient,
-                         bool include_fixed_supply_vias = true) const;
+                         bool include_fixed_supply_vias = true,
+                         int max_violations
+                         = std::numeric_limits<int>::max()) const;
 
   int getEdgeTypeIdx(const std::string& edge_type) const;
   bool hasCellEdgeSpacingTable() const;

@@ -85,7 +85,7 @@ int extMeasureRC::FindCouplingNeighbors(uint32_t dir,
   }
   FindCouplingNeighbors_down(dir, couplingDist, diag_met_limit);
   if (_extMain->_dbgOption > 1) {
-    PrintAllGrids(dir, OpenPrintFile(dir, "couple"), 1);
+    PrintAllGridsToFile(dir, "couple", 1);
   }
 
   uint32_t cnt1 = FindDiagonalNeighbors_vertical_up(
@@ -95,7 +95,7 @@ int extMeasureRC::FindCouplingNeighbors(uint32_t dir,
             "%d 1st Pass: FindDiagonalNeighbors_vertical_up met_limit=2 "
             "trackLimit=0",
             cnt1);
-    PrintAllGrids(dir, OpenPrintFile(dir, "vertical_up.pass1"), 2);
+    PrintAllGridsToFile(dir, "vertical_up.pass1", 2);
   }
   uint32_t cnt2 = FindDiagonalNeighbors_vertical_down(
       dir, couplingDist, diag_met_limit, 2, 0, false);
@@ -104,7 +104,7 @@ int extMeasureRC::FindCouplingNeighbors(uint32_t dir,
             "%d 1st Pass: FindDiagonalNeighbors_vertical_down met_limit=2 "
             "trackLimit=0",
             cnt2);
-    PrintAllGrids(dir, OpenPrintFile(dir, "vertical_down.pass1"), 2);
+    PrintAllGridsToFile(dir, "vertical_down.pass1", 2);
   }
   return 0;
 }
@@ -593,6 +593,14 @@ FILE* extMeasureRC::OpenPrintFile(uint32_t dir, const char* name)
   sprintf(buf, "%s.%d", name, dir);
   return OpenFile(buf, "w");
 }
+void extMeasureRC::PrintAllGridsToFile(uint32_t dir,
+                                       const char* name,
+                                       uint32_t mode)
+{
+  FILE* fp = OpenPrintFile(dir, name);
+  PrintAllGrids(dir, fp, mode);
+  fclose(fp);
+}
 int extMeasureRC::PrintAllGrids(uint32_t dir, FILE* fp, uint32_t mode)
 {
   uint32_t colCnt = _search->getColCnt();
@@ -765,9 +773,8 @@ int extMeasureRC::FindDiagonalNeighbors(uint32_t dir,
         {
           Grid* upGrid = _search->getGrid(dir, level);
           int up_track_num = upGrid->getTrackNum1(w->getBase());
-          int start_track = up_track_num - limitTrackNum >= 0
-                                ? up_track_num - limitTrackNum
-                                : 0;
+          int start_track
+              = std::max(up_track_num - static_cast<int>(limitTrackNum), 0);
           int end_track = up_track_num + limitTrackNum + 1;
 
           bool found = false;
@@ -817,7 +824,7 @@ int extMeasureRC::FindDiagonalNeighbors_vertical_power(
     Grid* grid = _search->getGrid(dir, level);
     int up_track_num = grid->getTrackNum1(w->getBase());
     int start_track
-        = up_track_num - limitTrackNum >= 0 ? up_track_num - limitTrackNum : 0;
+        = std::max(up_track_num - static_cast<int>(limitTrackNum), 0);
     int end_track = up_track_num + limitTrackNum + 1;
 
     for (uint32_t next_tr = start_track;
@@ -862,8 +869,7 @@ Wire* extMeasureRC::FindDiagonalNeighbors_vertical_up_down(
 {
   Grid* upGrid = _search->getGrid(dir, level);
   int up_track_num = upGrid->getTrackNum1(w->getBase());
-  int start_track
-      = up_track_num - limitTrackNum >= 0 ? up_track_num - limitTrackNum : 0;
+  int start_track = std::max(up_track_num - static_cast<int>(limitTrackNum), 0);
   int end_track = up_track_num + limitTrackNum + 1;
   //  if (up_track_num==3329 && level==4 && dir==1 && w->getXY()==1093580 &&
   //  w->getBase()==1331980)
@@ -1069,9 +1075,8 @@ int extMeasureRC::FindDiagonalNeighbors_down(uint32_t dir,
         {
           Grid* upGrid = _search->getGrid(dir, level);
           int up_track_num = upGrid->getTrackNum1(w->getBase());
-          int start_track = up_track_num - limitTrackNum >= 0
-                                ? up_track_num - limitTrackNum
-                                : 0;
+          int start_track
+              = std::max(up_track_num - static_cast<int>(limitTrackNum), 0);
           int end_track = up_track_num + limitTrackNum + 1;
 
           bool found = false;

@@ -108,8 +108,18 @@ TEST(ParseTest, RoundTrip)
 
   // other cell
   std::vector<Other::Port> ports;
-  ports.push_back({"A", Other::Port::kInput, 4, Bundle(a)});
-  ports.push_back({"Y", Other::Port::kOutput, 2, Bundle()});
+  ports.push_back({
+      .name = "A",
+      .direction = Other::Port::kInput,
+      .width = 4,
+      .value = Bundle(a),
+  });
+  ports.push_back({
+      .name = "Y",
+      .direction = Other::Port::kOutput,
+      .width = 2,
+      .value = Bundle(),
+  });
   g.add<Other>("CUSTOM_CELL", std::move(ports));
 
   // output

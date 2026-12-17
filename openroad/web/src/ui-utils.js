@@ -6,6 +6,13 @@
 import { dbuRectToBounds } from './coordinates.js';
 import { TILE_SIZE_CSS, TILE_SIZE_QUANTUM } from './tile-request.js';
 
+// `value` as text that is safe in markup, either as element content or inside
+// a quoted attribute value.
+export function escapeMarkup(value) {
+    return String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 // True when the app was bootstrapped from a saved/static report
 // (i.e. there is no live WebSocket backend).
 export function isStaticMode(app) {
@@ -386,7 +393,7 @@ export function attachGroupCollapse(header, arrow, children, collapsed) {
 // the smallest distance the database can express, so magnifying it further
 // shows nothing that was not already visible.  Returned as an integer because
 // the map rests on integer zoom levels (see buildMapOptions).
-// Must match kMaxTileZoom in request_handler.h: the server refuses a deeper
+// Must match kMaxTileZoom in tile_generator.h: the server refuses a deeper
 // tile, so asking for one would only trade blank tiles for error responses.
 export const MAX_TILE_ZOOM = 30;
 

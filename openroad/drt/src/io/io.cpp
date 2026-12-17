@@ -10,13 +10,11 @@
 #include <cstdint>
 #include <iterator>
 #include <limits>
-#include <list>
 #include <map>
 #include <memory>
 #include <set>
 #include <sstream>
 #include <string>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -79,7 +77,7 @@ void io::Parser::setDieArea(odb::dbBlock* block)
   points.emplace_back(box.xMax(), box.yMin());
   points.emplace_back(box.xMin(), box.yMax());
   bound.setPoints(points);
-  bounds.push_back(bound);
+  bounds.push_back(std::move(bound));
   getBlock()->setDBUPerUU(block->getDbUnitsPerMicron());
   getBlock()->setBoundaries(bounds);
 }
@@ -505,14 +503,6 @@ void io::Parser::setNDRs(odb::dbDatabase* db)
   }
   for (auto ndr : db->getChip()->getBlock()->getNonDefaultRules()) {
     createNDR(ndr);
-  }
-  for (auto& layer : getTech()->getLayers()) {
-    if (layer->getType() != dbTechLayerType::ROUTING) {
-      continue;
-    }
-    router_cfg_->MTSAFEDIST = std::max(
-        router_cfg_->MTSAFEDIST,
-        getTech()->getMaxNondefaultSpacing(getZIdx(layer->getLayerNum())));
   }
 }
 
@@ -1967,7 +1957,12 @@ void io::Parser::setCutLayerProperties(odb::dbTechLayer* layer,
           con->setTwoCuts(rule->getTwoCuts());
         }
         con->setSameCut(rule->isSameCut());
-        con->setCutWithin(rule->getWithin());
+        if (rule->getSecondWithin() > 0) {
+          con->setCutWithin1(rule->getWithin());
+          con->setCutWithin2(rule->getSecondWithin());
+        } else {
+          con->setCutWithin(rule->getWithin());
+        }
         if (rule->getCutClass() != nullptr) {
           std::string className = rule->getCutClass()->getName();
           con->setCutClassName(className);
@@ -3496,336 +3491,36 @@ frDesign* io::Writer::getDesign() const
   return design_;
 }
 
-void io::Writer::fillConnFigs_net(frNet* net, bool isTA)
+void io::Writer::fillConnFigs_net(frNet* net)
 {
   const auto& netName = net->getName();
-  if (isTA) {
-    for (auto& uGuide : net->getGuides()) {
-      // std::cout <<"find guide" <<std::endl;
-      for (auto& uConnFig : uGuide->getRoutes()) {
-        auto connFig = uConnFig.get();
-        if (connFig->typeId() == frcPathSeg) {
-          connFigs_[netName].push_back(
-              std::make_shared<frPathSeg>(*static_cast<frPathSeg*>(connFig)));
-        } else if (connFig->typeId() == frcVia) {
-          connFigs_[netName].push_back(
-              std::make_shared<frVia>(*static_cast<frVia*>(connFig)));
-        } else {
-          logger_->warn(
-              DRT,
-              247,
-              "io::Writer::fillConnFigs_net does not support this type.");
-        }
-      }
+  for (auto& shape : net->getShapes()) {
+    if (shape->typeId() == frcPathSeg) {
+      auto pathSeg = *static_cast<frPathSeg*>(shape.get());
+      connFigs_[netName].push_back(std::make_shared<frPathSeg>(pathSeg));
     }
-  } else {
-    for (auto& shape : net->getShapes()) {
-      if (shape->typeId() == frcPathSeg) {
-        auto pathSeg = *static_cast<frPathSeg*>(shape.get());
-        connFigs_[netName].push_back(std::make_shared<frPathSeg>(pathSeg));
-      }
-    }
-    for (auto& via : net->getVias()) {
-      connFigs_[netName].push_back(std::make_shared<frVia>(*via));
-    }
-    for (auto& shape : net->getPatchWires()) {
-      auto pwire = static_cast<frPatchWire*>(shape.get());
-      connFigs_[netName].push_back(std::make_shared<frPatchWire>(*pwire));
-    }
+  }
+  for (auto& via : net->getVias()) {
+    connFigs_[netName].push_back(std::make_shared<frVia>(*via));
+  }
+  for (auto& shape : net->getPatchWires()) {
+    auto pwire = static_cast<frPatchWire*>(shape.get());
+    connFigs_[netName].push_back(std::make_shared<frPatchWire>(*pwire));
   }
 }
 
-void io::Writer::splitVia_helper(
-    frLayerNum layerNum,
-    int isH,
-    frCoord trackLoc,
-    frCoord x,
-    frCoord y,
-    std::vector<std::vector<
-        std::map<frCoord, std::vector<std::shared_ptr<frPathSeg>>>>>&
-        mergedPathSegs)
-{
-  if (layerNum >= 0 && layerNum < (int) (getTech()->getLayers().size())
-      && mergedPathSegs.at(layerNum).at(isH).find(trackLoc)
-             != mergedPathSegs.at(layerNum).at(isH).end()) {
-    for (auto& pathSeg : mergedPathSegs.at(layerNum).at(isH).at(trackLoc)) {
-      auto [begin, end] = pathSeg->getPoints();
-      if ((isH == 0 && (begin.x() < x) && (end.x() > x))
-          || (isH == 1 && (begin.y() < y) && (end.y() > y))) {
-        frSegStyle style1 = pathSeg->getStyle();
-        frSegStyle style2 = pathSeg->getStyle();
-        frSegStyle style_default
-            = getTech()->getLayer(layerNum)->getDefaultSegStyle();
-        std::shared_ptr<frPathSeg> newPathSeg
-            = std::make_shared<frPathSeg>(*pathSeg);
-        pathSeg->setPoints(begin, odb::Point(x, y));
-        style1.setEndStyle(style_default.getEndStyle(),
-                           style_default.getEndExt());
-        pathSeg->setStyle(style1);
-        newPathSeg->setPoints(odb::Point(x, y), end);
-        style2.setBeginStyle(style_default.getBeginStyle(),
-                             style_default.getBeginExt());
-        newPathSeg->setStyle(style2);
-        mergedPathSegs.at(layerNum).at(isH).at(trackLoc).push_back(newPathSeg);
-        // via can only intersect at most one merged pathseg on one track
-        break;
-      }
-    }
-  }
-}
-
-// merge pathseg, delete redundant via
-void io::Writer::mergeSplitConnFigs(
-    std::list<std::shared_ptr<frConnFig>>& connFigs)
-{
-  // if (router_cfg_->VERBOSE > 0) {
-  //   std::cout <<std::endl << "merge and split." <<std::endl;
-  // }
-  //  initialize pathseg and via map
-  std::map<std::tuple<frLayerNum, bool, frCoord>,
-           std::map<frCoord,
-                    std::vector<std::tuple<std::shared_ptr<frPathSeg>, bool>>>>
-      pathSegMergeMap;
-  std::map<std::tuple<frCoord, frCoord, frLayerNum>, std::shared_ptr<frVia>>
-      viaMergeMap;
-  for (auto& connFig : connFigs) {
-    if (connFig->typeId() == frcPathSeg) {
-      auto pathSeg = std::dynamic_pointer_cast<frPathSeg>(connFig);
-      auto [begin, end] = pathSeg->getPoints();
-      frLayerNum layerNum = pathSeg->getLayerNum();
-      if (begin == end) {
-        // std::cout << "Warning: 0 length connFig\n";
-        continue;  // if segment length = 0, ignore
-      }
-      // std::cout << "xxx\n";
-      bool isH = begin.x() != end.x();
-      frCoord trackLoc = isH ? begin.y() : begin.x();
-      frCoord beginCoord = isH ? begin.x() : begin.y();
-      frCoord endCoord = isH ? end.x() : end.y();
-      pathSegMergeMap[std::make_tuple(layerNum, isH, trackLoc)][beginCoord]
-          .emplace_back(pathSeg, true);
-      pathSegMergeMap[std::make_tuple(layerNum, isH, trackLoc)][endCoord]
-          .emplace_back(pathSeg, false);
-
-    } else if (connFig->typeId() == frcVia) {
-      auto via = std::dynamic_pointer_cast<frVia>(connFig);
-      auto cutLayerNum = via->getViaDef()->getCutLayerNum();
-      odb::Point viaPoint = via->getOrigin();
-      viaMergeMap[std::make_tuple(viaPoint.x(), viaPoint.y(), cutLayerNum)]
-          = std::move(via);
-      // std::cout <<"found via" <<std::endl;
-    }
-  }
-
-  // merge pathSeg
-  std::map<frCoord, std::vector<std::shared_ptr<frPathSeg>>> tmp1;
-  std::vector<std::map<frCoord, std::vector<std::shared_ptr<frPathSeg>>>> tmp2(
-      2, tmp1);
-  std::vector<
-      std::vector<std::map<frCoord, std::vector<std::shared_ptr<frPathSeg>>>>>
-      mergedPathSegs(getTech()->getLayers().size(), tmp2);
-
-  for (auto& it1 : pathSegMergeMap) {
-    auto layerNum = std::get<0>(it1.first);
-    int isH = std::get<1>(it1.first);
-    auto trackLoc = std::get<2>(it1.first);
-    bool hasSeg = false;
-    int cnt = 0;
-    std::shared_ptr<frPathSeg> newPathSeg;
-    frSegStyle style;
-    for (auto& it2 : it1.second) {
-      // std::cout <<"coord " <<coord <<std::endl;
-      for (auto& pathSegTuple : it2.second) {
-        cnt += std::get<1>(pathSegTuple) ? 1 : -1;
-      }
-      // newPathSeg begin
-      if (!hasSeg && cnt > 0) {
-        style.setBeginStyle(frcTruncateEndStyle, 0);
-        style.setEndStyle(frcTruncateEndStyle, 0);
-        newPathSeg = std::make_shared<frPathSeg>(
-            *(std::get<0>(*(it2.second.begin()))));
-        for (auto& pathSegTuple : it2.second) {
-          auto pathSeg = std::get<0>(pathSegTuple);
-          auto isBegin = std::get<1>(pathSegTuple);
-          if (isBegin) {
-            frSegStyle tmpStyle = pathSeg->getStyle();
-            if (tmpStyle.getBeginExt() > style.getBeginExt()) {
-              style.setBeginStyle(tmpStyle.getBeginStyle(),
-                                  tmpStyle.getBeginExt());
-            }
-          }
-        }
-        newPathSeg->setStyle(style);
-        hasSeg = true;
-        // newPathSeg end
-      } else if (hasSeg && cnt == 0) {
-        auto [begin, end] = newPathSeg->getPoints();
-        for (auto& pathSegTuple : it2.second) {
-          auto pathSeg = std::get<0>(pathSegTuple);
-          auto isBegin = std::get<1>(pathSegTuple);
-          if (!isBegin) {
-            odb::Point tmp;
-            std::tie(tmp, end) = pathSeg->getPoints();
-            frSegStyle tmpStyle = pathSeg->getStyle();
-            if (tmpStyle.getEndExt() > style.getEndExt()) {
-              style.setEndStyle(tmpStyle.getEndStyle(), tmpStyle.getEndExt());
-            }
-          }
-        }
-        newPathSeg->setPoints(begin, end);
-        newPathSeg->setStyle(style);
-        hasSeg = false;
-        (mergedPathSegs.at(layerNum).at(isH))[trackLoc].push_back(newPathSeg);
-      }
-    }
-  }
-
-  // split pathseg from via
-  // mergedPathSegs[layerNum][isHorizontal] is a std::map<frCoord,
-  // std::vector<std::shared_ptr<frPathSeg> > >
-  // map < std::tuple<frCoord, frCoord, frLayerNum>, std::shared_ptr<frVia> >
-  // viaMergeMap;
-  for (auto& it1 : viaMergeMap) {
-    auto x = std::get<0>(it1.first);
-    auto y = std::get<1>(it1.first);
-    auto cutLayerNum = std::get<2>(it1.first);
-    frCoord trackLoc;
-
-    auto layerNum = cutLayerNum - 1;
-    int isH = 1;
-    trackLoc = y;
-    splitVia_helper(layerNum, isH, trackLoc, x, y, mergedPathSegs);
-
-    layerNum = cutLayerNum - 1;
-    isH = 0;
-    trackLoc = x;
-    splitVia_helper(layerNum, isH, trackLoc, x, y, mergedPathSegs);
-
-    layerNum = cutLayerNum + 1;
-    trackLoc = x;
-    splitVia_helper(layerNum, isH, trackLoc, x, y, mergedPathSegs);
-
-    layerNum = cutLayerNum + 1;
-    isH = 0;
-    trackLoc = x;
-    splitVia_helper(layerNum, isH, trackLoc, x, y, mergedPathSegs);
-  }
-
-  // split intersecting pathSegs
-  for (auto& it1 : mergedPathSegs) {
-    // vertical for mapIt1
-    for (auto& mapIt1 : it1.at(0)) {
-      // horizontal for mapIt2
-      for (auto& mapIt2 : it1.at(1)) {
-        // at most split once
-        // seg1 is vertical
-        for (auto& seg1 : mapIt1.second) {
-          bool skip = false;
-          // seg2 is horizontal
-          auto [seg1Begin, seg1End] = seg1->getPoints();
-          for (auto& seg2 : mapIt2.second) {
-            auto [seg2Begin, seg2End] = seg2->getPoints();
-            bool pushNewSeg1 = false;
-            bool pushNewSeg2 = false;
-            std::shared_ptr<frPathSeg> newSeg1;
-            std::shared_ptr<frPathSeg> newSeg2;
-            // check whether seg1 needs to be split, break seg1
-            if (seg2Begin.y() > seg1Begin.y() && seg2Begin.y() < seg1End.y()) {
-              pushNewSeg1 = true;
-              newSeg1 = std::make_shared<frPathSeg>(*seg1);
-              // modify seg1
-              seg1->setPoints(seg1Begin, odb::Point(seg1End.x(), seg2End.y()));
-              // modify newSeg1
-              newSeg1->setPoints(odb::Point(seg1End.x(), seg2Begin.y()),
-                                 seg1End);
-              // modify endstyle
-              auto layerNum = seg1->getLayerNum();
-              frSegStyle tmpStyle1 = seg1->getStyle();
-              frSegStyle tmpStyle2 = seg1->getStyle();
-              frSegStyle style_default
-                  = getTech()->getLayer(layerNum)->getDefaultSegStyle();
-              tmpStyle1.setEndStyle(frcExtendEndStyle,
-                                    style_default.getEndExt());
-              seg1->setStyle(tmpStyle1);
-              tmpStyle2.setBeginStyle(frcExtendEndStyle,
-                                      style_default.getBeginExt());
-              newSeg1->setStyle(tmpStyle2);
-            }
-            // check whether seg2 needs to be split, break seg2
-            if (seg1Begin.x() > seg2Begin.x() && seg1Begin.x() < seg2End.x()) {
-              pushNewSeg2 = true;
-              newSeg2 = std::make_shared<frPathSeg>(*seg1);
-              // modify seg2
-              seg2->setPoints(seg2Begin, odb::Point(seg1End.x(), seg2End.y()));
-              // modify newSeg2
-              newSeg2->setPoints(odb::Point(seg1End.x(), seg2Begin.y()),
-                                 seg2End);
-              // modify endstyle
-              auto layerNum = seg2->getLayerNum();
-              frSegStyle tmpStyle1 = seg2->getStyle();
-              frSegStyle tmpStyle2 = seg2->getStyle();
-              frSegStyle style_default
-                  = getTech()->getLayer(layerNum)->getDefaultSegStyle();
-              tmpStyle1.setEndStyle(frcExtendEndStyle,
-                                    style_default.getEndExt());
-              seg2->setStyle(tmpStyle1);
-              tmpStyle2.setBeginStyle(frcExtendEndStyle,
-                                      style_default.getBeginExt());
-              newSeg2->setStyle(tmpStyle2);
-            }
-            if (pushNewSeg1) {
-              mapIt1.second.push_back(newSeg1);
-            }
-            if (pushNewSeg2) {
-              mapIt2.second.push_back(newSeg2);
-            }
-            if (pushNewSeg1 || pushNewSeg2) {
-              skip = true;
-              break;
-            }
-            // std::cout <<"found" <<std::endl;
-          }
-          if (skip) {
-            break;
-          }
-        }
-      }
-    }
-  }
-
-  // write back pathseg
-  connFigs.clear();
-  for (auto& it1 : mergedPathSegs) {
-    for (auto& it2 : it1) {
-      for (auto& it3 : it2) {
-        for (auto& it4 : it3.second) {
-          connFigs.push_back(it4);
-        }
-      }
-    }
-  }
-
-  // write back via
-  // map < std::tuple<frCoord, frCoord, frLayerNum>, std::shared_ptr<frVia> >
-  // viaMergeMap;
-  for (auto& it : viaMergeMap) {
-    connFigs.push_back(it.second);
-  }
-}
-
-void io::Writer::fillConnFigs(bool isTA, int verbose)
+void io::Writer::fillConnFigs(const int verbose)
 {
   connFigs_.clear();
   if (verbose > 0) {
     logger_->info(DRT, 180, "Post processing.");
   }
   for (auto& net : getDesign()->getTopBlock()->getNets()) {
-    fillConnFigs_net(net.get(), isTA);
-  }
-  if (isTA) {
-    for (auto& it : connFigs_) {
-      mergeSplitConnFigs(it.second);
+    // The wires of a fixed net stay as they are in the db.
+    if (net->isFixed()) {
+      continue;
     }
+    fillConnFigs_net(net.get());
   }
 }
 
@@ -3875,9 +3570,6 @@ void io::Writer::updateDbConn(odb::dbBlock* block,
   odb::dbWireEncoder _wire_encoder;
   for (auto net : block->getNets()) {
     if (connFigs_.find(net->getName()) != connFigs_.end()) {
-      if (getDesign()->getTopBlock()->findNet(net->getName())->isFixed()) {
-        continue;
-      }
       odb::dbWire* wire = net->getWire();
       if (wire == nullptr) {
         wire = odb::dbWire::create(net);
@@ -3891,10 +3583,9 @@ void io::Writer::updateDbConn(odb::dbBlock* block,
       for (auto& connFig : connFigs_.at(net->getName())) {
         switch (connFig->typeId()) {
           case frcPathSeg: {
-            auto pathSeg = std::dynamic_pointer_cast<frPathSeg>(connFig);
-            auto layerName
-                = getTech()->getLayer(pathSeg->getLayerNum())->getName();
-            auto layer = db_tech->findLayer(layerName.c_str());
+            const auto* pathSeg = static_cast<const frPathSeg*>(connFig.get());
+            odb::dbTechLayer* layer
+                = getTech()->getLayer(pathSeg->getLayerNum())->getDbLayer();
             if (pathSeg->isTapered() || !net->getNonDefaultRule()) {
               _wire_encoder.newPath(layer, odb::dbWireType("ROUTED"));
             } else {
@@ -3937,12 +3628,12 @@ void io::Writer::updateDbConn(odb::dbBlock* block,
             break;
           }
           case frcVia: {
-            auto via = std::dynamic_pointer_cast<frVia>(connFig);
-            auto layerName = getTech()
-                                 ->getLayer(via->getViaDef()->getLayer1Num())
-                                 ->getName();
+            const auto* via = static_cast<const frVia*>(connFig.get());
+            odb::dbTechLayer* layer
+                = getTech()
+                      ->getLayer(via->getViaDef()->getLayer1Num())
+                      ->getDbLayer();
             auto viaName = via->getViaDef()->getName();
-            auto layer = db_tech->findLayer(layerName.c_str());
             if (!net->getNonDefaultRule() || via->isTapered()) {
               _wire_encoder.newPath(layer, odb::dbWireType("ROUTED"));
             } else {
@@ -3964,10 +3655,9 @@ void io::Writer::updateDbConn(odb::dbBlock* block,
             break;
           }
           case frcPatchWire: {
-            auto pwire = std::dynamic_pointer_cast<frPatchWire>(connFig);
-            auto layerName
-                = getTech()->getLayer(pwire->getLayerNum())->getName();
-            auto layer = db_tech->findLayer(layerName.c_str());
+            const auto* pwire = static_cast<const frPatchWire*>(connFig.get());
+            odb::dbTechLayer* layer
+                = getTech()->getLayer(pwire->getLayerNum())->getDbLayer();
             _wire_encoder.newPath(layer, odb::dbWireType("ROUTED"));
             odb::Point origin = pwire->getOrigin();
             odb::Rect offsetBox = pwire->getOffsetBox();
@@ -4114,10 +3804,10 @@ void io::Writer::updateDbAccessPoints(odb::dbBlock* block, odb::dbTech* db_tech)
     for (auto& term : inst->getInstTerms()) {
       auto aps = term->getAccessPoints();
       auto db_iterm = db_inst->findITerm(term->getTerm()->getName().c_str());
-      db_iterm->clearPrefAccessPoints();
       if (db_iterm == nullptr) {
         logger_->error(DRT, 298, "iterm {} not found in db", term->getName());
       }
+      db_iterm->clearPrefAccessPoints();
 
       if (db_iterm->getNet() == nullptr) {
         continue;
@@ -4212,7 +3902,7 @@ void io::Writer::updateDb(odb::dbDatabase* db,
         odb::dbWire::destroy(net->getWire());
       }
     }
-    fillConnFigs(false, router_cfg->VERBOSE);
+    fillConnFigs(router_cfg->VERBOSE);
     updateDbConn(block, db_tech, snapshot);
     TopLayerBTermHandler(getDesign(), db, logger_, router_cfg)
         .processBTermsAboveTopLayer(true);
@@ -4353,6 +4043,9 @@ void io::TopLayerBTermHandler::stackVias(odb::dbBTerm* bterm,
     if (layer->getType() == odb::dbTechLayerType::CUT
         && layer->getLef58Type() != odb::dbTechLayer::LEF58_TYPE::MIMCAP) {
       frLayer* fr_layer = fr_tech->getLayer(layer->getName());
+      if (fr_layer == nullptr) {
+        continue;  // e.g. a backside layer, which the router doesn't model
+      }
       const frViaDef* via_def = fr_layer->getDefaultViaDef();
       if (via_def == nullptr) {
         logger_->warn(utl::DRT,
@@ -4362,8 +4055,23 @@ void io::TopLayerBTermHandler::stackVias(odb::dbBTerm* bterm,
         continue;
       }
       odb::dbTechVia* tech_via = tech->findVia(via_def->getName().c_str());
+      if (tech_via == nullptr) {
+        continue;  // a via generated by the router isn't in the db tech
+      }
       int via_bottom_layer_idx = tech_via->getBottomLayer()->getRoutingLevel();
       default_vias[via_bottom_layer_idx] = tech_via;
+    }
+  }
+
+  for (int layer_idx = top_layer_idx; layer_idx < bterm_bottom_layer_idx;
+       layer_idx++) {
+    if (!default_vias.contains(layer_idx)) {
+      logger_->error(utl::DRT,
+                     351,
+                     "Pin {} can't be connected: no tech via to stack above "
+                     "routing level {}.",
+                     bterm->getName(),
+                     layer_idx);
     }
   }
 
@@ -4397,7 +4105,7 @@ void io::TopLayerBTermHandler::stackVias(odb::dbBTerm* bterm,
   wire_encoder.addPoint(via_position.getX(), via_position.getY());
   for (int layer_idx = top_layer_idx; layer_idx < bterm_bottom_layer_idx;
        layer_idx++) {
-    wire_encoder.addTechVia(default_vias[layer_idx]);
+    wire_encoder.addTechVia(default_vias.at(layer_idx));
   }
   wire_encoder.end();
 }
