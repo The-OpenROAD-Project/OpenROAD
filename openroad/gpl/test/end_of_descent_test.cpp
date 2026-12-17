@@ -196,8 +196,77 @@ class EndOfDescentTest : public tst::Fixture
     return apart;
   }
 
+  // A target overflow and the iteration where the look-ahead first reaches
+  // it while the iterate, one momentum step behind, is still above it: the
+  // descent goes on from the look-ahead there.
+  struct Window
+  {
+    float target = 0;
+    int iteration = -1;
+  };
+
+  // Looks for a window among the last iterations of the run with the
+  // default target, on twins stopped at each.
+  Window findWindow()
+  {
+    const std::unique_ptr<Placer> run = makePlacer(options_);
+    if (run == nullptr) {
+      return {};
+    }
+    const PlaceResult result = run->np->doNesterovPlace();
+    const int last = result.final_iteration;
+    for (int k = last; k > std::max(0, last - 20); --k) {
+      const std::unique_ptr<Placer> twin = runTwin(k);
+      if (twin == nullptr) {
+        return {};
+      }
+      const std::vector<PlaceIteration>& trace = twin_result_.trace;
+      const float look_ahead = trace.back().overflow;
+      twin->nb().updateGCellDensityCenterLocation(iterate(*twin));
+      const float at_iterate = twin->nb().getCurrentSumOverflow(k);
+      float earlier = at_iterate;
+      for (size_t i = 0; i + 1 < trace.size(); ++i) {
+        earlier = std::min(earlier, trace[i].overflow);
+      }
+      if (look_ahead < earlier) {
+        return {.target = (look_ahead + earlier) / 2, .iteration = k};
+      }
+    }
+    return {};
+  }
+
+  // A run with the window's target, stopped by the iteration limit at the
+  // window's iteration.
+  std::unique_ptr<Placer> runStoppedInWindow(const Window& window)
+  {
+    PlaceOptions options = options_;
+    options.overflow = window.target;
+    options.nesterovPlaceMaxIter = window.iteration + 1;
+    options.disableRevertIfDiverge = true;
+    std::unique_ptr<Placer> stopped = makePlacer(options);
+    if (stopped != nullptr) {
+      stopped_result_ = stopped->np->doNesterovPlace();
+    }
+    return stopped;
+  }
+
+  // Sets up a region for checkDivergence() as if its look-ahead were at its
+  // lowest overflow, with the HPWL grown past the one recorded there, and its
+  // iterate `rise` above the look-ahead. Returns whether it diverged.
+  static bool divergesWithIterateAbove(NesterovBase& nb, const float rise)
+  {
+    EXPECT_TRUE(nb.iterate_overflow_.has_value())
+        << "the iterate's overflow must have been measured";
+    nb.minSumOverflow_ = nb.sum_overflow_;
+    nb.hpwlWithMinSumOverflow_ = 0;
+    nb.prev_reported_overflow_ = 0;
+    nb.iterate_overflow_ = nb.sum_overflow_ + rise;
+    return nb.checkDivergence();
+  }
+
   PlaceOptions options_;
   PlaceResult twin_result_;
+  PlaceResult stopped_result_;
 };
 
 // The placement gpl hands back, the one it measured the overflow and the
@@ -258,6 +327,47 @@ TEST_F(EndOfDescentTest, TraceEndsOnTheIterate)
   EXPECT_EQ(result.trace.back().hpwl, iterate_hpwl)
       << "the last row must measure the iterate, not the look-ahead ("
       << look_ahead_hpwl << ")";
+}
+
+// A run that stops on the look-ahead, out of iterations while its iterate is
+// still above the target, reports the overflow of the placement it wrote:
+// the look-ahead's, the one the last row of its trace records.
+TEST_F(EndOfDescentTest, StopBeforeSettlingReportsTheWrittenOverflow)
+{
+  const Window window = findWindow();
+  ASSERT_GE(window.iteration, 0) << "gcd must reach an iteration whose "
+                                    "look-ahead is at a target its iterate "
+                                    "is not";
+  const std::unique_ptr<Placer> stopped = runStoppedInWindow(window);
+  ASSERT_NE(stopped, nullptr);
+  ASSERT_EQ(stopped_result_.stop, PlaceStop::kIterationLimit);
+  const NesterovBase& nb = stopped->nb();
+  ASSERT_LE(nb.getLookAheadOverflow(), window.target);
+  ASSERT_GT(nb.getSumOverflow(), window.target)
+      << "the run must stop with its iterate above the target";
+  ASSERT_LE(worstInstanceOffset(*stopped, lookAhead(*stopped)), 1.0f)
+      << "the run writes the look-ahead";
+
+  EXPECT_EQ(stopped_result_.overflow, stopped_result_.trace.back().overflow);
+  EXPECT_FLOAT_EQ(stopped_result_.overflow,
+                  nb.getCurrentSumOverflow(window.iteration))
+      << "the overflow reported must be that of the placement written, not "
+         "that of the iterate ("
+      << nb.getSumOverflow() << ")";
+}
+
+// Divergence is a rise in the look-ahead's overflow, the series its
+// baselines record. The iterate's overflow, measured from the iteration
+// where the look-ahead reaches the target, is not compared against them.
+TEST_F(EndOfDescentTest, DivergenceReadsTheLookAheadsOverflow)
+{
+  const Window window = findWindow();
+  ASSERT_GE(window.iteration, 0);
+  const std::unique_ptr<Placer> stopped = runStoppedInWindow(window);
+  ASSERT_NE(stopped, nullptr);
+  // The iterate trails the look-ahead by more than a divergence's rise.
+  EXPECT_FALSE(divergesWithIterateAbove(stopped->nb(), 0.02f))
+      << "the look-ahead's overflow has not risen from its minimum";
 }
 
 }  // namespace gpl

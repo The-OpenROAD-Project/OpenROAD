@@ -1170,14 +1170,16 @@ class NesterovBase
   }
 
   float getSumOverflowBinormal() const { return sum_overflow_binormal_; }
-  // The region's overflow: its iterate's once settleOnIterate() measured
-  // it, else its look-ahead's.
+  // The overflow convergence is judged on: the iterate's once
+  // settleOnIterate() measured it, else the look-ahead's.
   float getSumOverflow() const
   {
     return iterate_overflow_.value_or(sum_overflow_);
   }
-  // The look-ahead's overflow, the series the iteration trace records. Once
-  // the region settles on its iterate, the look-ahead is the iterate.
+  // The look-ahead's overflow, measured every iteration: the overflow of the
+  // placement the bins hold, and the series the iteration trace, the
+  // divergence checks and everything but convergence read. Once the region
+  // settles on its iterate, the look-ahead is the iterate.
   float getLookAheadOverflow() const { return sum_overflow_; }
   // Overflow of the placement the bins hold now, normalized as
   // updateNextIter(iter) normalizes it.  Unlike getSumOverflow(),

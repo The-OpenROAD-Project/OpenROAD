@@ -1466,10 +1466,10 @@ void NesterovPlace::updateNextIter(int iter)
   // update and move nothing, so the last region that does update measures
   // the HPWL of the whole placement after this iteration.
   std::optional<int64_t> updated_hpwl;
-  // The trace follows one series, the look-ahead's overflow, where the
-  // descent measures every iteration. Convergence reads getSumOverflow(),
-  // which is the iterate's once settleOnIterate() has measured it.
-  float total_look_ahead_overflow = 0;
+  // The average follows one series, the look-ahead's overflow, where the
+  // descent measures every iteration: the overflow of the placement the bins
+  // hold. Only convergence reads getSumOverflow(), which is the iterate's
+  // once settleOnIterate() has measured it.
   for (auto& nb : nbVec_) {
     const bool updates = !nb->isConverged();
     nb->updateNextIter(iter);
@@ -1478,8 +1478,7 @@ void NesterovPlace::updateNextIter(int iter)
       updated_hpwl = nb->getIterHpwl();
     }
     total_sum_overflow_binormal_ += nb->getSumOverflowBinormal();
-    total_sum_overflow_ += nb->getSumOverflow();
-    total_look_ahead_overflow += nb->getLookAheadOverflow();
+    total_sum_overflow_ += nb->getLookAheadOverflow();
   }
 
   average_overflow_binormal_ = total_sum_overflow_binormal_ / nbVec_.size();
@@ -1493,7 +1492,7 @@ void NesterovPlace::updateNextIter(int iter)
 
   const int64_t hpwl = updated_hpwl ? *updated_hpwl : nbc_->getHpwl();
   trace_.push_back({.iteration = iter,
-                    .overflow = total_look_ahead_overflow / nbVec_.size(),
+                    .overflow = average_overflow_,
                     .hpwl = hpwl,
                     .density_penalty = density_penalty});
 

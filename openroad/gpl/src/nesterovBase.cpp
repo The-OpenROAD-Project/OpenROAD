@@ -4060,7 +4060,7 @@ void NesterovBase::nesterovAdjustPhi()
   // dynamic adjustment for
   // better convergence with
   // large designs
-  if (!nbVars_.isMaxPhiCoefChanged && getSumOverflow() < 0.35f) {
+  if (!nbVars_.isMaxPhiCoefChanged && sum_overflow_ < 0.35f) {
     nbVars_.isMaxPhiCoefChanged = true;
     nbVars_.maxPhiCoef *= 0.99;
   }
@@ -4254,8 +4254,9 @@ bool NesterovBase::checkConvergence(int gpl_iter_count, RouteBase* rb)
 
 bool NesterovBase::checkDivergence()
 {
-  const float overflow = getSumOverflow();
-  if (overflow < 0.2f && overflow - minSumOverflow_ >= 0.02f
+  // Divergence is judged on the look-ahead's overflow, the series
+  // minSumOverflow_ and prev_reported_overflow_ record.
+  if (sum_overflow_ < 0.2f && sum_overflow_ - minSumOverflow_ >= 0.02f
       && hpwlWithMinSumOverflow_ * 1.2f < prev_hpwl_) {
     isDiverged_ = true;
     log_->warn(GPL, 323, "Divergence detected between consecutive iterations");
@@ -4271,7 +4272,7 @@ bool NesterovBase::checkDivergence()
   // stalls above 0.2 is no longer left with divergence detection switched off
   // for the rest of the run.
   if (prev_reported_overflow_ > 0 && prev_reported_hpwl_ > 0) {
-    const float overflow_change = overflow - prev_reported_overflow_;
+    const float overflow_change = sum_overflow_ - prev_reported_overflow_;
     float hpwl_increase = (static_cast<float>(prev_hpwl_ - prev_reported_hpwl_))
                           / static_cast<float>(prev_reported_hpwl_);
 
