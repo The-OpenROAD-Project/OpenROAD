@@ -321,6 +321,11 @@ class TrackLayerIndex
       }
       const int64_t i1 = d1 <= 0 ? 0 : (d1 + track_step_ - 1) / track_step_;
       const int64_t i2 = std::min(n - 1, d2 / track_step_);
+      if (i1 > i2) {
+        t1 = 0;
+        t2 = -1;
+        return;
+      }
       t1 = static_cast<int>(i1);
       t2 = static_cast<int>(i2);
       return;

@@ -622,5 +622,38 @@ TEST_F(TAFixture, worker_region_query_vertical_and_cut_layer_parity)
   EXPECT_EQ(got[0].first, on_t);
 }
 
+TEST_F(TAFixture, worker_region_query_uniform_range_overflow_is_empty)
+{
+  setDieArea(0, -1000001000, 10000, -999999000);
+  createGCellPattern(1000, 1000);
+  addTrackPattern(2, false, -1000000000, 2, 1);
+  initTAQueries();
+
+  FlexTAWorker worker(
+      design.get(), logger.get(), router_cfg.get(), /*save_updates=*/false);
+  worker.setRouteBox({0, -1000001000, 10000, -999999000});
+  worker.setExtBox({-500, -1000001500, 10500, -999998500});
+  worker.setDir(odb::dbTechLayerDir::HORIZONTAL);
+  worker.setTAIter(0);
+  worker.main_mt();
+
+  const auto& tracks = worker.getTrackLocs(2);
+  ASSERT_EQ(tracks.size(), 2u);
+  auto& rq = worker.getWorkerRegionQuery();
+  const odb::Rect box(100, tracks[0], 500, tracks[0]);
+  rq.addCost(box, 2, nullptr, nullptr);
+
+  std::vector<rq_box_value_t<std::pair<frBlockObject*, frConstraint*>>> got;
+  rq.queryCost({0, 1500000000, 1000, 1500000010}, 2, got);
+  EXPECT_TRUE(got.empty());
+  got.clear();
+  rq.queryCost({0, 1500000000, 1000, 1500000000}, 2, got);
+  EXPECT_TRUE(got.empty());
+  got.clear();
+  rq.queryCost({0, -1000000010, 1000, 1500000010}, 2, got);
+  EXPECT_EQ(got.size(), 1u);
+  EXPECT_EQ(got[0].first, box);
+}
+
 }  // namespace
 }  // namespace drt
