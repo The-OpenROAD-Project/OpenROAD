@@ -4,6 +4,7 @@
 // Gui's own image paths, save_image and save_animated_gif without -web,
 // against a backend and a launcher that only record what they are asked.
 
+#include <cstddef>
 #include <filesystem>
 #include <memory>
 #include <optional>

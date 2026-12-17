@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <stdlib.h>  // NOLINT(modernize-deprecated-headers): for setenv/unsetenv
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -35,6 +37,7 @@
 #include "tile_generator.h"
 #include "timing_report.h"
 #include "tst/nangate45_fixture.h"
+#include "utl/Logger.h"
 #include "web/heatMap.h"
 
 namespace web {
@@ -8404,9 +8407,10 @@ TEST_F(TileGeneratorTest, DebugTileDumpStaysInAPrivateDirectory)
     }
   };
   const char* const old_tmpdir = std::getenv("TMPDIR");
-  const RestoreTmpdir restore{old_tmpdir != nullptr
-                                  ? std::optional<std::string>(old_tmpdir)
-                                  : std::nullopt};
+  const RestoreTmpdir restore{
+      old_tmpdir != nullptr ? std::optional<std::string>(old_tmpdir)
+                            : std::nullopt,
+  };
   setenv("TMPDIR", tmp.c_str(), /*overwrite=*/1);
   getLogger()->setDebugLevel(utl::WEB, "tile_generator", 1);
 

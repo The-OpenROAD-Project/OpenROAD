@@ -945,7 +945,7 @@ TEST_F(SaveImageTest, ZeroAreaFramesTheDieOfAnEmptyBlock)
   int w = 0;
   int h = 0;
   tile_gen_->renderImageBuffer(
-      odb::Rect(), 0, /*dbu_per_pixel=*/100, {}, kBg, &w, &h);
+      odb::Rect(), 0, /*dbu_per_pixel=*/100, TileVisibility(), kBg, &w, &h);
   // The die plus 5% of its side on each edge, as Gui::saveImage frames it.
   EXPECT_EQ(w, 110);
   EXPECT_EQ(h, 110);

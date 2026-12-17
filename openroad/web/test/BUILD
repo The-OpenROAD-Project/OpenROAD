@@ -608,6 +608,7 @@ cc_test(
     deps = [
         "//openroad/odb/src/db",
         "//openroad/tst:nangate45_fixture",
+        "//openroad/utl",
         "//openroad/web",
         "//openroad/web:color",
         "//openroad/web:core",
