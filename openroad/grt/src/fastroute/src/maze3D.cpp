@@ -2,6 +2,7 @@
 // Copyright (c) 2018-2025, The OpenROAD Authors
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -47,6 +48,7 @@ void Maze3DScratch::resetRegion(const int x1,
 
 namespace {
 
+[[gnu::always_inline]]
 inline void relaxNeighbor3D(const int nbr_idx,
                             const parent3D& parent,
                             const float tmp,
@@ -687,6 +689,135 @@ float FastRouteCore::getMazeRouteCost3D(const int net_id,
   return base_cost + wire_resistance_cost;
 }
 
+Maze3DNetEnvelope FastRouteCore::computeMaze3DNetEnvelope(
+    const StTree& tree,
+    const int expand,
+    const int ripupTHlb,
+    const int ripupTHub) const
+{
+  Maze3DNetEnvelope envelope;
+  if (x_grid_ <= 0 || y_grid_ <= 0) {
+    return envelope;
+  }
+  int max_expand = 0;
+  for (const TreeEdge& edge : tree.edges) {
+    if (edge.len > ripupTHlb && edge.len < ripupTHub) {
+      envelope.active = true;
+      max_expand = std::max(max_expand, std::min(expand, edge.route.routelen));
+    }
+  }
+  if (!envelope.active) {
+    return envelope;
+  }
+  int min_x = x_grid_;
+  int max_x = -1;
+  int min_y = y_grid_;
+  int max_y = -1;
+  for (const auto& node : tree.nodes) {
+    min_x = std::min<int>(min_x, node.x);
+    max_x = std::max<int>(max_x, node.x);
+    min_y = std::min<int>(min_y, node.y);
+    max_y = std::max<int>(max_y, node.y);
+  }
+  for (const auto& edge : tree.edges) {
+    for (const auto& pt : edge.route.grids) {
+      min_x = std::min<int>(min_x, pt.x);
+      max_x = std::max<int>(max_x, pt.x);
+      min_y = std::min<int>(min_y, pt.y);
+      max_y = std::max<int>(max_y, pt.y);
+    }
+  }
+  if (min_x > max_x) {
+    envelope.active = false;
+    return envelope;
+  }
+  // Two-pin nets on one edge use max_expand + 1. Other nets stay at expand + 1
+  // because multi-pin nets roll back for serial replay if they exceed the box.
+  const int64_t max_dim = std::max(x_grid_, y_grid_);
+  const int pad = static_cast<int>(std::min<int64_t>(
+      max_dim,
+      static_cast<int64_t>((tree.num_terminals == 2 && tree.edges.size() == 1)
+                               ? max_expand
+                               : expand)
+          + 1));
+  envelope.x1 = std::max(0, min_x - pad);
+  envelope.x2 = std::min(x_grid_ - 1, max_x + pad);
+  envelope.y1 = std::max(0, min_y - pad);
+  envelope.y2 = std::min(y_grid_ - 1, max_y + pad);
+  return envelope;
+}
+
+Maze3DDag FastRouteCore::buildMaze3DDag(const std::vector<int>& active,
+                                        const int w_start,
+                                        const int w_len,
+                                        const int expand,
+                                        const int ripupTHlb,
+                                        const int ripupTHub) const
+{
+  constexpr int kMaze3DCoarseGrid = 64;
+  constexpr int kEstimatedDagEdgesPerNet = 4;
+
+  Maze3DDag dag;
+  dag.in_degree = std::vector<std::atomic<int>>(w_len);
+  dag.adj_head.assign(w_len + 1, 0);
+  dag.envelopes.resize(w_len);
+  if (w_len == 0) {
+    return dag;
+  }
+
+  const int gx = std::clamp(x_grid_, 0, kMaze3DCoarseGrid);
+  const int gy = std::clamp(y_grid_, 0, kMaze3DCoarseGrid);
+  std::vector<int> last_owner(static_cast<size_t>(gx) * gy, -1);
+  std::vector<int> seen_stamp(w_len, -1);
+  std::vector<int> out_count(w_len, 0);
+  std::vector<std::pair<int, int>> raw_edges;
+  raw_edges.reserve(static_cast<size_t>(w_len) * kEstimatedDagEdgesPerNet);
+
+  for (int i = 0; i < w_len; i++) {
+    const Maze3DNetEnvelope env = computeMaze3DNetEnvelope(
+        sttrees_[active[w_start + i]], expand, ripupTHlb, ripupTHub);
+    dag.envelopes[i] = env;
+    int in_degree = 0;
+    if (env.active) {
+      const int cx1
+          = static_cast<int>(static_cast<int64_t>(env.x1) * gx / x_grid_);
+      const int cx2
+          = static_cast<int>(static_cast<int64_t>(env.x2) * gx / x_grid_);
+      const int cy1
+          = static_cast<int>(static_cast<int64_t>(env.y1) * gy / y_grid_);
+      const int cy2
+          = static_cast<int>(static_cast<int64_t>(env.y2) * gy / y_grid_);
+      for (int cy = cy1; cy <= cy2; cy++) {
+        const int row_base = cy * gx;
+        for (int cx = cx1; cx <= cx2; cx++) {
+          const int parent = last_owner[row_base + cx];
+          if (parent >= 0 && seen_stamp[parent] != i) {
+            seen_stamp[parent] = i;
+            raw_edges.emplace_back(parent, i);
+            in_degree++;
+            out_count[parent]++;
+          }
+          last_owner[row_base + cx] = i;
+        }
+      }
+    }
+    dag.in_degree[i].store(in_degree, std::memory_order_relaxed);
+    if (in_degree == 0) {
+      dag.ready.push(i);
+    }
+  }
+  for (int i = 0; i < w_len; i++) {
+    dag.adj_head[i + 1] = dag.adj_head[i] + out_count[i];
+  }
+  std::vector<int> adj_cursor(dag.adj_head.begin(),
+                              dag.adj_head.begin() + w_len);
+  dag.adj_targets.resize(raw_edges.size());
+  for (const auto& [parent, child] : raw_edges) {
+    dag.adj_targets[adj_cursor[parent]++] = child;
+  }
+  return dag;
+}
+
 Maze3DViaCosts FastRouteCore::computeMaze3DViaCosts()
 {
   Maze3DViaCosts costs;
@@ -841,6 +972,7 @@ bool FastRouteCore::mazeRouteNet3D(const int netID,
   auto& treeedges = sttrees_[netID].edges;
   auto& treenodes = sttrees_[netID].nodes;
   const int origEng = enlarge;
+  scratch.envelope_escaped = false;
   const int min_layer = net->getMinLayer();
   const int max_layer = net->getMaxLayer();
 
@@ -901,6 +1033,12 @@ bool FastRouteCore::mazeRouteNet3D(const int netID,
       const int regionX2 = std::min(x_grid - 1, xmax + enlarge);
       const int regionY1 = std::max(0, ymin - enlarge);
       const int regionY2 = std::min(y_grid_ - 1, ymax + enlarge);
+      if (scratch.check_guard_env
+          && (regionX1 < scratch.guard_x1 || regionX2 > scratch.guard_x2
+              || regionY1 < scratch.guard_y1 || regionY2 > scratch.guard_y2)) {
+        scratch.envelope_escaped = true;
+        return false;
+      }
 
       bool n1Shift = false;
       bool n2Shift = false;
