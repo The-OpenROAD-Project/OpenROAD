@@ -11,6 +11,7 @@
 #include "OptimizerTypes.hh"
 #include "Rebuffer.hh"
 #include "odb/geom.h"
+#include "rsz/Resizer.hh"
 
 namespace rsz {
 
