@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -14,6 +15,8 @@
 #include <random>
 #include <set>
 #include <string>
+#include <tuple>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -32,6 +35,7 @@
 #include "infrastructure/network.h"
 #include "odb/db.h"
 #include "odb/dbTransform.h"
+#include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "util/journal.h"
 #include "utl/Logger.h"
@@ -178,34 +182,130 @@ void Opendp::checkWindowSupply(const bool fatal)
     return (static_cast<int64_t>(by) * stride) + bx;
   };
 
+  // Discover distinct single-row base sites on valid rows so hybrid-row
+  // designs also catch per-site shortfalls masked by aggregate area.
+  std::vector<odb::dbSite*> base_sites;
+  std::unordered_map<const odb::dbSite*, int> base_site_idx;
+  for (GridY y{0}; y < row_count; y++) {
+    for (const Grid::RowSiteSpan& span : grid_->getRowSiteSpans(y)) {
+      odb::dbSite* s = span.site;
+      if (s == nullptr || s->hasRowPattern()
+          || s->getClass() == odb::dbSiteClass::PAD) {
+        continue;
+      }
+      if (!base_site_idx.contains(s)) {
+        base_site_idx[s] = static_cast<int>(base_sites.size());
+        base_sites.push_back(s);
+      }
+    }
+  }
+  const bool track_per_site = base_sites.size() >= 2;
+  if (track_per_site) {
+    std::ranges::sort(base_sites, [](odb::dbSite* a, odb::dbSite* b) {
+      return std::make_tuple(a->getHeight(), a->getWidth(), a->getName())
+             < std::make_tuple(b->getHeight(), b->getWidth(), b->getName());
+    });
+    base_site_idx.clear();
+    for (size_t i = 0; i < base_sites.size(); ++i) {
+      base_site_idx[base_sites[i]] = static_cast<int>(i);
+    }
+  }
+
+  const size_t num_sites = track_per_site ? base_sites.size() : 0;
+  std::vector<std::vector<int64_t>> site_demand(num_sites);
+  std::vector<std::vector<int64_t>> site_supply_sum(num_sites);
+  for (size_t s = 0; s < num_sites; ++s) {
+    site_demand[s].assign(total_boxes, 0);
+    site_supply_sum[s].assign(static_cast<int64_t>(stride) * (boxes_y + 1), 0);
+  }
+
+  auto is_free_pixel = [&](const Pixel* pixel) {
+    return pixel && pixel->is_valid && !grid_->pixelGroup(pixel)
+           && (!pixel->cell
+               || (!pixel->cell->isFixed() && !pixel->cell->inGroup()));
+  };
+
   // Sites a movable cell outside any group can end up on.
   int min_row_height = std::numeric_limits<int>::max();
   for (GridY y{0}; y < row_count; y++) {
     const int row_height = (grid_->gridYToDbu(y + 1) - grid_->gridYToDbu(y)).v;
     min_row_height = std::min(min_row_height, row_height);
+    const int by_sum = (y.v / box_h) + 1;
     for (GridX x{0}; x < site_count; x++) {
-      const Pixel* pixel = grid_->gridPixel(x, y);
-      if (pixel && pixel->is_valid && !grid_->pixelGroup(pixel)
-          && (!pixel->cell
-              || (!pixel->cell->isFixed() && !pixel->cell->inGroup()))) {
-        supply_sum[sum_index((x.v / box_w) + 1, (y.v / box_h) + 1)]
-            += row_height;
+      if (is_free_pixel(grid_->gridPixel(x, y))) {
+        supply_sum[sum_index((x.v / box_w) + 1, by_sum)] += row_height;
+      }
+    }
+    if (track_per_site) {
+      for (const Grid::RowSiteSpan& span : grid_->getRowSiteSpans(y)) {
+        const auto it = base_site_idx.find(span.site);
+        if (it == base_site_idx.end()) {
+          continue;
+        }
+        const int s_idx = it->second;
+        const int s_height = span.site->getHeight();
+        const int x_lo = std::max(0, span.x_lo);
+        const int x_hi = std::min(site_count.v, span.x_hi);
+        for (int x = x_lo; x < x_hi; ++x) {
+          if (is_free_pixel(grid_->gridPixel(GridX{x}, y))) {
+            site_supply_sum[s_idx][sum_index((x / box_w) + 1, by_sum)]
+                += s_height;
+          }
+        }
       }
     }
   }
-  for (int by = 1; by <= boxes_y; by++) {
-    for (int bx = 1; bx <= boxes_x; bx++) {
-      supply_sum[sum_index(bx, by)] += supply_sum[sum_index(bx - 1, by)]
-                                       + supply_sum[sum_index(bx, by - 1)]
-                                       - supply_sum[sum_index(bx - 1, by - 1)];
+  auto build_prefix_sum = [&](std::vector<int64_t>& table) {
+    for (int by = 1; by <= boxes_y; by++) {
+      for (int bx = 1; bx <= boxes_x; bx++) {
+        table[sum_index(bx, by)] += table[sum_index(bx - 1, by)]
+                                    + table[sum_index(bx, by - 1)]
+                                    - table[sum_index(bx - 1, by - 1)];
+      }
     }
+  };
+  build_prefix_sum(supply_sum);
+  for (size_t s = 0; s < num_sites; ++s) {
+    build_prefix_sum(site_supply_sum[s]);
   }
   // Free area in boxes x0..x1 by y0..y1, inclusive.
-  auto supply_in = [&](const int x0, const int y0, const int x1, const int y1) {
-    return supply_sum[sum_index(x1 + 1, y1 + 1)]
-           - supply_sum[sum_index(x0, y1 + 1)]
-           - supply_sum[sum_index(x1 + 1, y0)] + supply_sum[sum_index(x0, y0)];
+  auto supply_in = [&](const std::vector<int64_t>& table,
+                       const int x0,
+                       const int y0,
+                       const int x1,
+                       const int y1) {
+    return table[sum_index(x1 + 1, y1 + 1)] - table[sum_index(x0, y1 + 1)]
+           - table[sum_index(x1 + 1, y0)] + table[sum_index(x0, y0)];
   };
+
+  // Precompute per-base-site row counts for ROWPATTERN sites.
+  std::unordered_map<const odb::dbSite*, std::vector<std::pair<int, int>>>
+      pattern_counts;
+  if (track_per_site) {
+    for (odb::dbLib* lib : db_->getLibs()) {
+      for (odb::dbSite* s : lib->getSites()) {
+        if (!s->hasRowPattern() || s->getHeight() <= 0) {
+          continue;
+        }
+        std::vector<int> counts(num_sites, 0);
+        for (const odb::dbSite::OrientedSite& entry : s->getRowPattern()) {
+          const auto it = base_site_idx.find(entry.site);
+          if (it != base_site_idx.end()) {
+            counts[it->second] += 1;
+          }
+        }
+        std::vector<std::pair<int, int>> non_zero;
+        for (size_t i = 0; i < num_sites; ++i) {
+          if (counts[i] > 0) {
+            non_zero.emplace_back(static_cast<int>(i), counts[i]);
+          }
+        }
+        if (!non_zero.empty()) {
+          pattern_counts[s] = std::move(non_zero);
+        }
+      }
+    }
+  }
 
   // Area the cells cover, counted at the box the search starts each cell
   // from.
@@ -235,7 +335,31 @@ void Opendp::checkWindowSupply(const bool fatal)
     const int by = std::clamp(start.y.v, 0, row_count.v - 1) / box_h;
     const int width = grid_->gridWidth(cell).v;
     const int height = cell->getHeight().v;
-    demand[box_index(bx, by)] += static_cast<int64_t>(width) * height;
+    const int64_t b_idx = box_index(bx, by);
+    demand[b_idx] += static_cast<int64_t>(width) * height;
+    if (track_per_site) {
+      const odb::dbSite* cell_site = cell->getSite();
+      if (cell_site != nullptr) {
+        const auto s_it = base_site_idx.find(cell_site);
+        if (s_it != base_site_idx.end()) {
+          site_demand[s_it->second][b_idx]
+              += static_cast<int64_t>(width) * height;
+        } else if (cell_site->hasRowPattern() && cell_site->getHeight() > 0) {
+          const auto p_it = pattern_counts.find(cell_site);
+          if (p_it != pattern_counts.end()) {
+            // Floor division gives a guaranteed lower bound on full cycles.
+            const int cycles = height / cell_site->getHeight();
+            if (cycles > 0) {
+              for (const auto& [s_idx, count] : p_it->second) {
+                site_demand[s_idx][b_idx] += static_cast<int64_t>(width) * count
+                                             * cycles
+                                             * base_sites[s_idx]->getHeight();
+              }
+            }
+          }
+        }
+      }
+    }
     max_width = std::max(max_width, width);
     max_height = std::max(max_height, height);
     cells++;
@@ -253,25 +377,43 @@ void Opendp::checkWindowSupply(const bool fatal)
   // as the lowest.
   const int max_rows = (max_height + min_row_height - 1) / min_row_height;
   const int reach_y = 1 + (max_rows - 1 + box_h - 1) / box_h;
-  std::vector<WindowShortfall> shortfalls;
-  for (int by = 0; by < boxes_y; by++) {
-    for (int bx = 0; bx < boxes_x; bx++) {
-      const int64_t need = demand[box_index(bx, by)];
-      if (need == 0) {
-        continue;
-      }
-      const int64_t have = supply_in(std::max(0, bx - 1),
-                                     std::max(0, by - 1),
-                                     std::min(boxes_x - 1, bx + reach_x),
-                                     std::min(boxes_y - 1, by + reach_y));
-      if (need > have) {
-        shortfalls.push_back(
-            {.bx = bx, .by = by, .demand = need, .supply = have});
+  auto collect_shortfalls
+      = [&](const std::vector<int64_t>& dem,
+            const std::vector<int64_t>& sup) -> std::vector<WindowShortfall> {
+    std::vector<WindowShortfall> out;
+    for (int by = 0; by < boxes_y; by++) {
+      for (int bx = 0; bx < boxes_x; bx++) {
+        const int64_t need = dem[box_index(bx, by)];
+        if (need == 0) {
+          continue;
+        }
+        const int64_t have = supply_in(sup,
+                                       std::max(0, bx - 1),
+                                       std::max(0, by - 1),
+                                       std::min(boxes_x - 1, bx + reach_x),
+                                       std::min(boxes_y - 1, by + reach_y));
+        if (need > have) {
+          out.push_back({.bx = bx, .by = by, .demand = need, .supply = have});
+        }
       }
     }
-  }
+    return out;
+  };
+
+  std::vector<WindowShortfall> shortfalls
+      = collect_shortfalls(demand, supply_sum);
   if (!shortfalls.empty()) {
     reportWindowShortfalls(shortfalls, total_boxes, fatal);
+    return;
+  }
+
+  for (size_t s = 0; s < num_sites; ++s) {
+    std::vector<WindowShortfall> site_shortfalls
+        = collect_shortfalls(site_demand[s], site_supply_sum[s]);
+    if (!site_shortfalls.empty()) {
+      reportWindowShortfalls(
+          site_shortfalls, total_boxes, fatal, base_sites[s]);
+    }
   }
 }
 
@@ -279,7 +421,8 @@ void Opendp::checkWindowSupply(const bool fatal)
 // search, DPL-1108 warns before the negotiation.
 void Opendp::reportWindowShortfalls(std::vector<WindowShortfall>& shortfalls,
                                     const int64_t total_boxes,
-                                    const bool fatal)
+                                    const bool fatal,
+                                    const odb::dbSite* site)
 {
   const int box_w = max_displacement_x_;
   const int box_h = max_displacement_y_;
@@ -300,6 +443,8 @@ void Opendp::reportWindowShortfalls(std::vector<WindowShortfall>& shortfalls,
   auto area_um2 = [&](const int64_t area) {
     return block_->dbuAreaToMicrons(area * site_width.v);
   };
+  const std::string site_label
+      = site != nullptr ? (" for site " + site->getName()) : "";
   if (!quiet_) {
     // A window is no larger than the core it tiles.
     const double box_w_um = block_->dbuToMicrons(
@@ -308,7 +453,7 @@ void Opendp::reportWindowShortfalls(std::vector<WindowShortfall>& shortfalls,
         grid_->gridYToDbu(GridY{std::min(box_h, grid_->getRowCount().v)}).v);
     logger_->info(DPL,
                   1106,
-                  "{} of {} windows of {:.1f} x {:.1f} um hold more cells "
+                  "{} of {} windows of {:.1f} x {:.1f} um hold more cells{} "
                   "than the free sites within +/- {} sites and +/- {} rows "
                   "of them can take (area of cells / free area reachable, "
                   "um^2):",
@@ -316,6 +461,7 @@ void Opendp::reportWindowShortfalls(std::vector<WindowShortfall>& shortfalls,
                   total_boxes,
                   box_w_um,
                   box_h_um,
+                  site_label,
                   max_displacement_x_,
                   max_displacement_y_);
     const size_t shown = std::min<size_t>(shortfalls.size(), 10);
@@ -335,20 +481,29 @@ void Opendp::reportWindowShortfalls(std::vector<WindowShortfall>& shortfalls,
       shortfalls, [](const WindowShortfall& s) { return s.supply == 0; });
   const double worst_x_um = box_x_um(shortfalls[0].bx);
   const double worst_y_um = box_y_um(shortfalls[0].by);
-  const char* why = nowhere
-                        ? "No free site is within reach of them at all: the "
-                          "rows around them are full or absent."
-                        : "The cells there outnumber the sites they can "
-                          "reach: density, or a channel too narrow for what "
-                          "was put in it.";
+  const char* why = nullptr;
+  if (nowhere) {
+    why
+        = "No free site is within reach of them at all: the rows around them "
+          "are full or absent.";
+  } else if (site != nullptr) {
+    why
+        = "Hybrid row usage is imbalanced (consider running "
+          "balance_row_usage).";
+  } else {
+    why
+        = "The cells there outnumber the sites they can reach: density, or a "
+          "channel too narrow for what was put in it.";
+  }
   if (!fatal) {
     logger_->warn(DPL,
                   1108,
-                  "{} window(s) need more sites than are within the "
+                  "{} window(s){} need more sites than are within the "
                   "displacement window (worst at ({:.1f}, {:.1f}) um). {} "
                   "The negotiation legalizer may still legalize them by "
                   "moving cells further.",
                   shortfalls.size(),
+                  site_label,
                   worst_x_um,
                   worst_y_um,
                   why);
@@ -357,11 +512,12 @@ void Opendp::reportWindowShortfalls(std::vector<WindowShortfall>& shortfalls,
   logger_->error(DPL,
                  1107,
                  "The placement cannot be legalized within the displacement "
-                 "window: {} window(s) need more sites than any search order "
+                 "window: {} window(s){} need more sites than any search order "
                  "can reach (worst at ({:.1f}, {:.1f}) um). {} "
                  "-max_displacement widens the window; the fix belongs to "
                  "the placement before this stage.",
                  shortfalls.size(),
+                 site_label,
                  worst_x_um,
                  worst_y_um,
                  why);
