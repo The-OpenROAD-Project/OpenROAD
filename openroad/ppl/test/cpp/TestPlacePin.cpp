@@ -215,12 +215,13 @@ TEST_F(PlacePinTest, SizesPinForLef58AreaWithoutStandardArea)
 
 TEST_F(PlacePinTest, HonorsLef58AreaExemptionsAndRejectsShortUserLength)
 {
-  // Base AREA = 50000 gives length 500 at width 100, which satisfies
-  // EXCEPTEDGELENGTH 300 without bloating to ceil(150000 / 100) = 1500.
+  // Base AREA = 10000 is below the short-pin test area (100 * 200 = 20000),
+  // so rejection below comes strictly from LEF58_AREA, while auto-sizing
+  // exercises EXCEPTEDGELENGTH (300) on M1 and EXCEPTMINSIZE (100 x 350) on M2.
+  layer_->setArea(10000);
   odb::dbTechLayerAreaRule* v_rule = odb::dbTechLayerAreaRule::create(layer_);
   v_rule->setArea(150000);
   v_rule->setExceptEdgeLength(300);
-  v_rule->setExceptMinSize({120, 350});
   track_grid_->addGridPatternX(200, 99, 200);
 
   odb::dbTech* tech = layer_->getTech();
@@ -231,26 +232,32 @@ TEST_F(PlacePinTest, HonorsLef58AreaExemptionsAndRejectsShortUserLength)
   m2->setMinWidth(100);
   m2->setSpacing(100);
   m2->setPitch(200);
-  m2->setArea(50000);
+  m2->setArea(10000);
   odb::dbTechLayerAreaRule* h_rule = odb::dbTechLayerAreaRule::create(m2);
   h_rule->setArea(150000);
-  h_rule->setExceptEdgeLength(300);
-  h_rule->setExceptMinSize({120, 350});
+  h_rule->setExceptMinSize({100, 350});
   odb::dbTrackGrid* m2_grid = odb::dbTrackGrid::create(block_, m2);
   m2_grid->addGridPatternY(200, 99, 200);
 
-  IOPlacer io_placer(db_.get(), &logger_);
-  odb::dbBTerm* p1 = makeBTerm(block_, "p1");
-  odb::dbBTerm* p2 = makeBTerm(block_, "p2");
-  io_placer.addVerLayer(layer_);
-  io_placer.addHorLayer(m2);
-  io_placer.runHungarianMatching(/*minimize_displacement=*/false);
-  EXPECT_EQ(p1->getBBox().minDXDY(), 100);
-  EXPECT_EQ(p1->getBBox().maxDXDY(), 500);
-  EXPECT_EQ(p2->getBBox().minDXDY(), 100);
-  EXPECT_EQ(p2->getBBox().maxDXDY(), 500);
+  odb::dbBTerm* p_edge = placePin("p_edge", 2000);
+  EXPECT_EQ(p_edge->getBBox().dx(), 100);
+  EXPECT_EQ(p_edge->getBBox().dy(), 300);
 
-  // User length 200 < EXCEPTEDGELENGTH 300 and area 20000 < 150000 -> PPL-0079.
+  odb::dbBTerm* p_minsize = makeBTerm(block_, "p_minsize");
+  IOPlacer m2_placer(db_.get(), &logger_);
+  m2_placer.placePin(p_minsize,
+                     m2,
+                     0,
+                     2000,
+                     /*width=*/0,
+                     /*height=*/0,
+                     /*force_to_die_bound=*/true,
+                     /*placed_status=*/true);
+  EXPECT_EQ(p_minsize->getBBox().dy(), 100);
+  EXPECT_EQ(p_minsize->getBBox().dx(), 350);
+
+  // User length 200 satisfies base AREA (20000 >= 10000) but violates
+  // LEF58_AREA (150000) on both layers -> PPL-0079.
   IOPlacer short_placer(db_.get(), &logger_);
   makeBTerm(block_, "p_short");
   short_placer.addVerLayer(layer_);
@@ -306,6 +313,80 @@ TEST_F(PlacePinTest, ReevaluatesLef58AreaAfterExitingBoundedEdgeWindow)
                      /*placed_status=*/true);
   EXPECT_EQ(grid_pin->getBBox().dy(), 100);
   EXPECT_EQ(grid_pin->getBBox().dx(), 1500);
+}
+
+TEST_F(PlacePinTest, ReevaluatesLef58AreaWithPinLengthExtension)
+{
+  // Outward extension (+200) pushes auto-sized length 300 to 500, exiting
+  // EXCEPTEDGELENGTH [300, 400]; inward height must grow to 1300 so total
+  // length 1500 meets AREA 150000 instead of failing PPL-0079.
+  layer_->setArea(0);
+  odb::dbTechLayerAreaRule* v_rule = odb::dbTechLayerAreaRule::create(layer_);
+  v_rule->setArea(150000);
+  v_rule->setExceptEdgeLengths({300, 400});
+  track_grid_->addGridPatternX(200, 99, 200);
+
+  odb::dbTech* tech = layer_->getTech();
+  odb::dbTechLayer* m2
+      = odb::dbTechLayer::create(tech, "M2", odb::dbTechLayerType::ROUTING);
+  m2->setDirection(odb::dbTechLayerDir::HORIZONTAL);
+  m2->setWidth(100);
+  m2->setMinWidth(100);
+  m2->setSpacing(100);
+  m2->setPitch(200);
+  m2->setArea(0);
+  odb::dbTechLayerAreaRule* h_rule = odb::dbTechLayerAreaRule::create(m2);
+  h_rule->setArea(150000);
+  h_rule->setExceptEdgeLengths({300, 400});
+  odb::dbTrackGrid* m2_grid = odb::dbTrackGrid::create(block_, m2);
+  m2_grid->addGridPatternY(200, 99, 200);
+
+  IOPlacer io_placer(db_.get(), &logger_);
+  odb::dbBTerm* p1 = makeBTerm(block_, "p_ext1");
+  io_placer.addVerLayer(layer_);
+  io_placer.addHorLayer(m2);
+  io_placer.getParameters()->setVerticalLengthExtend(200);
+  io_placer.getParameters()->setHorizontalLengthExtend(200);
+  io_placer.runHungarianMatching(/*minimize_displacement=*/false);
+  EXPECT_EQ(p1->getBBox().minDXDY(), 100);
+  EXPECT_EQ(p1->getBBox().maxDXDY(), 1500);
+}
+
+TEST_F(PlacePinTest, HandlesPinAreaExceedingInt32)
+{
+  // 50000 x 50000 = 2.5e9 dbu^2 exceeds INT_MAX; updatePinArea() must not
+  // overflow IOPin::getArea() into a spurious PPL-0079 error.
+  block_->setDieArea(odb::Rect(0, 0, 2000000, 2000000));
+  layer_->setWidth(50000);
+  layer_->setMinWidth(50000);
+  layer_->setSpacing(10000);
+  layer_->setPitch(100000);
+  layer_->setArea(0);
+  odb::dbTechLayerAreaRule* v_rule = odb::dbTechLayerAreaRule::create(layer_);
+  v_rule->setArea(2500000000LL);
+  track_grid_->addGridPatternX(100000, 19, 100000);
+
+  odb::dbTech* tech = layer_->getTech();
+  odb::dbTechLayer* m2
+      = odb::dbTechLayer::create(tech, "M2", odb::dbTechLayerType::ROUTING);
+  m2->setDirection(odb::dbTechLayerDir::HORIZONTAL);
+  m2->setWidth(50000);
+  m2->setMinWidth(50000);
+  m2->setSpacing(10000);
+  m2->setPitch(100000);
+  m2->setArea(0);
+  odb::dbTechLayerAreaRule* h_rule = odb::dbTechLayerAreaRule::create(m2);
+  h_rule->setArea(2500000000LL);
+  odb::dbTrackGrid* m2_grid = odb::dbTrackGrid::create(block_, m2);
+  m2_grid->addGridPatternY(100000, 19, 100000);
+
+  IOPlacer io_placer(db_.get(), &logger_);
+  odb::dbBTerm* p1 = makeBTerm(block_, "p_large");
+  io_placer.addVerLayer(layer_);
+  io_placer.addHorLayer(m2);
+  io_placer.runHungarianMatching(/*minimize_displacement=*/false);
+  EXPECT_EQ(p1->getBBox().minDXDY(), 50000);
+  EXPECT_EQ(p1->getBBox().maxDXDY(), 50000);
 }
 
 }  // namespace

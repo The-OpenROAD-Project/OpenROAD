@@ -148,14 +148,16 @@ int minLengthForAreaRule(odb::dbTechLayerAreaRule* rule, const int width)
 }
 
 // Returns the shortest grid-aligned legal pin length (>= width) across AREA
-// and LEF58_AREA.
+// and LEF58_AREA, accounting for any outward length extension.
 int computeRequiredPinLength(odb::dbTechLayer* layer,
                              const int width,
-                             const int grid_step = 1)
+                             const int grid_step = 1,
+                             const int length_extend = 0)
 {
   if (layer == nullptr || width <= 0) {
     return 0;
   }
+  const int ext = std::max(0, length_extend);
   int length = roundUpToStep(
       std::max(width, ceilDivArea(layer->getArea(), width)), grid_step);
   const auto area_rules = layer->getTechLayerAreaRules();
@@ -166,16 +168,16 @@ int computeRequiredPinLength(odb::dbTechLayer* layer,
     length = std::max(length, minLengthForAreaRule(rule, width));
   }
   length = roundUpToStep(length, grid_step);
-  // Re-verify in case another rule or grid rounding pushed length past a
-  // bounded EXCEPTEDGELENGTH [min, max] window.
+  // Re-verify in case another rule, grid rounding, or outward length extension
+  // pushed total length past a bounded EXCEPTEDGELENGTH [min, max] window.
   while (true) {
-    const int next_len = roundUpToStep(
-        ceilDivArea(effectiveRequiredArea(layer, width, length), width),
-        grid_step);
-    if (next_len <= length) {
+    const int total_len = length + ext;
+    const int req_total
+        = ceilDivArea(effectiveRequiredArea(layer, width, total_len), width);
+    if (req_total <= total_len) {
       return length;
     }
-    length = next_len;
+    length = roundUpToStep(req_total - ext, grid_step);
   }
 }
 
@@ -864,12 +866,16 @@ PinSize IOPlacer::computePinSize(const int layer)
                             ? min_widths.at(layer)
                             : effectiveLayerMinWidth(tech_layer);
   const int half_width = int(ceil(min_width / 2.0)) * thickness_multiplier;
-  int height = computeRequiredPinLength(
-      tech_layer, 2 * half_width, getTech()->getManufacturingGrid());
   const int user_length = vertical_pin ? parms_->getVerticalLength()
                                        : parms_->getHorizontalLength();
-  if (user_length != -1) {
-    height = user_length;
+  int height = user_length;
+  if (height == -1) {
+    const int ext = vertical_pin ? parms_->getVerticalLengthExtend()
+                                 : parms_->getHorizontalLengthExtend();
+    height = computeRequiredPinLength(tech_layer,
+                                      2 * half_width,
+                                      getTech()->getManufacturingGrid(),
+                                      std::max(0, ext));
   }
   height = roundUpToMfgGrid(height);
   const PinSize pin_size{half_width, height};
