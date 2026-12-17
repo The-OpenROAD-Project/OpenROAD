@@ -2,6 +2,7 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <cstddef>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -14,6 +15,7 @@
 #include "odb/defin.h"
 #include "odb/geom.h"
 #include "tst/IntegratedFixture.h"
+#include "utl/Logger.h"
 
 namespace grt {
 namespace {
@@ -666,6 +668,77 @@ TEST_F(RoutingCongestionCugrTest, SaveCongestionEmitsMarkersWithSources)
     }
   }
   EXPECT_GT(marker_count, 0);
+}
+
+TEST_F(RoutingCongestionCugrTest,
+       FlatGridCongestedRrrAndIncrementalMatchRebuild)
+{
+  logger_.setDebugLevel(utl::GRT, "rrr", 1);
+  logger_.setDebugLevel(utl::GRT, "verify_view", 1);
+  logger_.setDebugLevel(utl::GRT, "verify_demand", 1);
+
+  grt_.setAdjustment(0.95f);
+  logger_.redirectStringBegin();
+  runGlobalRoute();
+  const std::string route_log = logger_.redirectStringEnd();
+
+  int rrr_lines = 0;
+  int verify_view_lines = 0;
+  std::istringstream route_stream(route_log);
+  std::string line;
+  while (std::getline(route_stream, line)) {
+    if (line.find("[DEBUG GRT-rrr]") != std::string::npos) {
+      rrr_lines++;
+    } else if (line.find("[DEBUG GRT-verify_view]") != std::string::npos) {
+      verify_view_lines++;
+      EXPECT_NE(line.find("0 view cells differ from a full extraction "
+                          "(max drift 0)."),
+                std::string::npos)
+          << line;
+    }
+  }
+  EXPECT_GT(rrr_lines, 0) << route_log;
+  EXPECT_GT(verify_view_lines, 0) << route_log;
+  ASSERT_NE(block_->findMarkerCategory("Global route"), nullptr);
+  EXPECT_FALSE(grt_.getRoutes().empty());
+
+  const float before = meanCongestion(core());
+  odb::dbInst* inst = mostConnectedInst();
+  ASSERT_NE(inst, nullptr);
+  const odb::Point dest = controlRegion().center();
+  logger_.redirectStringBegin();
+  {
+    IncrementalGRoute incr(&grt_, block_);
+    inst->setLocation(dest.x(), dest.y());
+    incr.updateRoutes(/*save_guides=*/false);
+  }
+  const std::string incr_log = logger_.redirectStringEnd();
+
+  int verify_demand_lines = 0;
+  std::istringstream incr_stream(incr_log);
+  while (std::getline(incr_stream, line)) {
+    if (line.find("[DEBUG GRT-verify_demand]") != std::string::npos) {
+      verify_demand_lines++;
+      EXPECT_EQ(line,
+                "[DEBUG GRT-verify_demand] demand round-trip [incremental]: "
+                "max_diff=0 mismatched_edges=0 max_residual_base=0 "
+                "leaked_edges=0");
+    }
+  }
+  EXPECT_GT(verify_demand_lines, 0) << incr_log;
+
+  const std::vector<RoutingCongestion::GCell> patched = coreMap();
+  EXPECT_NE(meanCongestion(core()), before);
+
+  congestion_->invalidate();
+  const std::vector<RoutingCongestion::GCell> rebuilt = coreMap();
+
+  ASSERT_EQ(patched.size(), rebuilt.size());
+  for (size_t i = 0; i < patched.size(); i++) {
+    EXPECT_FLOAT_EQ(patched[i].congestion, rebuilt[i].congestion)
+        << "gcell " << i;
+    EXPECT_EQ(patched[i].rect, rebuilt[i].rect) << "gcell " << i;
+  }
 }
 
 }  // namespace
