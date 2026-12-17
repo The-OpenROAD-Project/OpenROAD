@@ -383,9 +383,6 @@ void IOPlacer::assignMirroredPins(IOPin& io_pin, std::vector<IOPin>& assignment)
   odb::Point mirrored_pos = core_->getMirroredPosition(io_pin.getPosition());
   mirrored_pin.setPosition(mirrored_pos);
   mirrored_pin.setLayer(io_pin.getLayer());
-  mirrored_pin.setPlaced();
-  mirrored_pin.setEdge(getMirroredEdge(io_pin.getEdge()));
-  assignment.push_back(mirrored_pin);
   int slot_index
       = getSlotIdxByPosition(mirrored_pos, mirrored_pin.getLayer(), slots_);
   if (slot_index < 0 || !slots_[slot_index].isAvailable()) {
@@ -401,6 +398,14 @@ void IOPlacer::assignMirroredPins(IOPin& io_pin, std::vector<IOPin>& assignment)
         layer ? layer->getName() : "NA",
         mirrored_pin.getName());
   }
+  const Edge mirrored_edge = getMirroredEdge(io_pin.getEdge());
+  mirrored_pin.setEdge(
+      mirrored_edge != Edge::invalid ? mirrored_edge : slots_[slot_index].edge);
+  if (slots_[slot_index].edge == Edge::polygonEdge) {
+    mirrored_pin.setLine(slots_[slot_index].containing_line);
+  }
+  mirrored_pin.setPlaced();
+  assignment.push_back(mirrored_pin);
   slots_[slot_index].used = true;
 }
 
