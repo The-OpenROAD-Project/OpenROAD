@@ -29,6 +29,7 @@
 #include <utility>
 #include <vector>
 
+#include "BalanceRowUsage.hh"
 #include "BufferedNet.hh"
 #include "ConcreteSwapArithModules.hh"
 #include "DelayEstimatorReporter.hh"
@@ -47,7 +48,6 @@
 #include "SwapPinsEquivalence.hh"
 #include "VtBudget.hh"
 #include "boost/functional/hash.hpp"
-#include "boost/multi_array.hpp"
 #include "db_sta/dbSta.hh"
 #include "est/EstimateParasitics.h"
 #include "grt/GRoute.h"
@@ -627,116 +627,15 @@ void Resizer::unbufferNet(sta::Net* net)
   removeBuffers(insts);
 }
 
-void Resizer::balanceBin(const vector<odb::dbInst*>& bin,
-                         const odb::PtrSet<odb::dbSite>& base_sites)
-{
-  // Maps sites to the total width of all instances using that site
-  odb::PtrMap<odb::dbSite, uint64_t> sites;
-  uint64_t total_width = 0;
-  for (auto inst : bin) {
-    auto master = inst->getMaster();
-    sites[master->getSite()] += master->getWidth();
-    total_width += master->getWidth();
-  }
-
-  // Add empty base_sites
-  for (odb::dbSite* site : base_sites) {
-    if (!sites.contains(site)) {
-      sites[site] = 0;
-    }
-  }
-
-  const double imbalance_factor = 0.8;
-  const double target_lower_width
-      = imbalance_factor * total_width / sites.size();
-  for (auto [site, width] : sites) {
-    for (auto inst : bin) {
-      if (width >= target_lower_width) {
-        break;
-      }
-      if (inst->getMaster()->getSite() == site) {
-        continue;
-      }
-      if (inst->getPlacementStatus().isFixed() || inst->isDoNotTouch()) {
-        continue;
-      }
-      sta::Instance* sta_inst = db_network_->dbToSta(inst);
-      sta::LibertyCell* cell = network_->libertyCell(sta_inst);
-      dbMaster* master = db_network_->staToDb(cell);
-      if (master == nullptr) {
-        continue;
-      }
-      sta::LibertyCellSeq swappable_cells = getSwappableCells(cell);
-      for (sta::LibertyCell* target_cell : swappable_cells) {
-        dbMaster* target_master = db_network_->staToDb(target_cell);
-        if (target_master == nullptr) {
-          continue;
-        }
-        // Pick a cell that has the matching site, the same VT type
-        // and equal or less drive resistance.  swappable_cells are
-        // sorted in decreasing order of drive resistance.
-        if (target_master->getSite() == site
-            && cellVTType(target_master).vt_index == cellVTType(master).vt_index
-            && sta::fuzzyLessEqual(cellDriveResistance(target_cell),
-                                   cellDriveResistance(cell))) {
-          inst->swapMaster(target_master);
-          width += target_master->getWidth();
-          break;
-        }
-      }
-    }
-  }
-}
-
 void Resizer::balanceRowUsage()
 {
-  initBlock();
-  makeEquivCells();
+  balanceRowUsage(BalanceRowUsageOptions{});
+}
 
-  // Disable incremental timing.
-  graph_delay_calc_->delaysInvalid();
-  search_->arrivalsInvalid();
-
-  const int num_bins = 10;
-  using Insts = vector<odb::dbInst*>;
-  using InstGrid = boost::multi_array<Insts, 2>;
-  InstGrid grid(boost::extents[num_bins][num_bins]);
-
-  const int core_width = core_.dx();
-  const int core_height = core_.dy();
-  const int x_step = core_width / num_bins + 1;
-  const int y_step = core_height / num_bins + 1;
-
-  odb::PtrSet<odb::dbSite> base_sites;
-  for (odb::dbRow* row : block_->getRows()) {
-    odb::dbSite* site = row->getSite();
-    if (site->hasRowPattern()) {
-      continue;
-    }
-    base_sites.insert(site);
-  }
-
-  for (auto inst : block_->getInsts()) {
-    auto master = inst->getMaster();
-    auto site = master->getSite();
-    // Ignore multi-height cells for now
-    if (site && site->hasRowPattern()) {
-      continue;
-    }
-
-    const odb::Point origin = inst->getOrigin();
-    const int x_bin  // Clamp macros or edge cells placed outside core_ bounds.
-        = std::clamp((origin.x() - core_.xMin()) / x_step, 0, num_bins - 1);
-    const int y_bin
-        = std::clamp((origin.y() - core_.yMin()) / y_step, 0, num_bins - 1);
-    grid[x_bin][y_bin].push_back(inst);
-  }
-
-  for (int x = 0; x < num_bins; ++x) {
-    for (int y = 0; y < num_bins; ++y) {
-      balanceBin(grid[x][y], base_sites);
-    }
-  }
+void Resizer::balanceRowUsage(const BalanceRowUsageOptions& options)
+{
+  BalanceRowUsage balancer(*this, options);
+  balancer.run();
 }
 
 ////////////////////////////////////////////////////////////////

@@ -1,0 +1,275 @@
+library (TestBalanceRowUsage) {
+  delay_model : table_lookup;
+  time_unit : "1ns";
+  voltage_unit : "1V";
+  current_unit : "1mA";
+  pulling_resistance_unit : "1kohm";
+  leakage_power_unit : "1nW";
+  capacitive_load_unit (1, pf);
+
+  default_max_transition : 0.25;
+  default_max_capacitance : 1.0;
+
+  input_threshold_pct_rise : 50.0;
+  input_threshold_pct_fall : 50.0;
+  output_threshold_pct_rise : 50.0;
+  output_threshold_pct_fall : 50.0;
+  slew_lower_threshold_pct_rise : 20.0;
+  slew_lower_threshold_pct_fall : 20.0;
+  slew_upper_threshold_pct_rise : 80.0;
+  slew_upper_threshold_pct_fall : 80.0;
+
+  nom_process : 1.0;
+  nom_temperature : 25.0;
+  nom_voltage : 1.0;
+
+  lu_table_template (delay_template_2x2) {
+    variable_1 : input_net_transition;
+    variable_2 : total_output_net_capacitance;
+    index_1 ("0.01, 0.20");
+    index_2 ("0.01, 0.20");
+  }
+
+  lu_table_template (constraint_template_2x2) {
+    variable_1 : related_pin_transition;
+    variable_2 : constrained_pin_transition;
+    index_1 ("0.01, 0.20");
+    index_2 ("0.01, 0.20");
+  }
+
+  cell (HYB_INV_S1_LVT) {
+    area : 0.8;
+    cell_leakage_power : 10.0;
+    pin (A) { direction : input; capacitance : 0.01; }
+    pin (ZN) {
+      direction : output;
+      function : "!A";
+      max_capacitance : 0.50;
+      timing () {
+        related_pin : "A";
+        timing_sense : negative_unate;
+        cell_rise (delay_template_2x2) { values ("0.055, 0.150", "0.065, 0.160"); }
+        cell_fall (delay_template_2x2) { values ("0.055, 0.150", "0.065, 0.160"); }
+        rise_transition (delay_template_2x2) { values ("0.036, 0.150", "0.042, 0.156"); }
+        fall_transition (delay_template_2x2) { values ("0.036, 0.150", "0.042, 0.156"); }
+      }
+    }
+  }
+
+  cell (HYB_INV_T1_LVT) {
+    area : 1.2;
+    cell_leakage_power : 15.0;
+    pin (A) { direction : input; capacitance : 0.02; }
+    pin (ZN) {
+      direction : output;
+      function : "!A";
+      max_capacitance : 0.80;
+      timing () {
+        related_pin : "A";
+        timing_sense : negative_unate;
+        cell_rise (delay_template_2x2) { values ("0.022, 0.060", "0.026, 0.064"); }
+        cell_fall (delay_template_2x2) { values ("0.022, 0.060", "0.026, 0.064"); }
+        rise_transition (delay_template_2x2) { values ("0.018, 0.065", "0.021, 0.068"); }
+        fall_transition (delay_template_2x2) { values ("0.018, 0.065", "0.021, 0.068"); }
+      }
+    }
+  }
+
+  cell (HYB_INV_T1_HVT) {
+    area : 1.2;
+    cell_leakage_power : 2.0;
+    pin (A) { direction : input; capacitance : 0.015; }
+    pin (ZN) {
+      direction : output;
+      function : "!A";
+      max_capacitance : 0.70;
+      timing () {
+        related_pin : "A";
+        timing_sense : negative_unate;
+        cell_rise (delay_template_2x2) { values ("0.052, 0.125", "0.060, 0.133"); }
+        cell_fall (delay_template_2x2) { values ("0.052, 0.125", "0.060, 0.133"); }
+        rise_transition (delay_template_2x2) { values ("0.030, 0.110", "0.035, 0.115"); }
+        fall_transition (delay_template_2x2) { values ("0.030, 0.110", "0.035, 0.115"); }
+      }
+    }
+  }
+
+  cell (HYB_WIDE_S_LVT) {
+    area : 4.0;
+    cell_leakage_power : 20.0;
+    pin (A) { direction : input; capacitance : 0.015; }
+    pin (B) { direction : input; capacitance : 0.015; }
+    pin (Z) {
+      direction : output;
+      function : "(A & B)";
+      max_capacitance : 0.50;
+      timing () {
+        related_pin : "A";
+        timing_sense : positive_unate;
+        cell_rise (delay_template_2x2) { values ("0.064, 0.140", "0.072, 0.148"); }
+        cell_fall (delay_template_2x2) { values ("0.064, 0.140", "0.072, 0.148"); }
+        rise_transition (delay_template_2x2) { values ("0.035, 0.130", "0.040, 0.135"); }
+        fall_transition (delay_template_2x2) { values ("0.035, 0.130", "0.040, 0.135"); }
+      }
+      timing () {
+        related_pin : "B";
+        timing_sense : positive_unate;
+        cell_rise (delay_template_2x2) { values ("0.064, 0.140", "0.072, 0.148"); }
+        cell_fall (delay_template_2x2) { values ("0.064, 0.140", "0.072, 0.148"); }
+        rise_transition (delay_template_2x2) { values ("0.035, 0.130", "0.040, 0.135"); }
+        fall_transition (delay_template_2x2) { values ("0.035, 0.130", "0.040, 0.135"); }
+      }
+    }
+  }
+
+  cell (HYB_WIDE_T_LVT) {
+    area : 3.6;
+    cell_leakage_power : 18.0;
+    pin (A) { direction : input; capacitance : 0.015; }
+    pin (B) { direction : input; capacitance : 0.015; }
+    pin (Z) {
+      direction : output;
+      function : "(A & B)";
+      max_capacitance : 0.80;
+      timing () {
+        related_pin : "A";
+        timing_sense : positive_unate;
+        cell_rise (delay_template_2x2) { values ("0.042, 0.090", "0.048, 0.096"); }
+        cell_fall (delay_template_2x2) { values ("0.042, 0.090", "0.048, 0.096"); }
+        rise_transition (delay_template_2x2) { values ("0.023, 0.080", "0.027, 0.084"); }
+        fall_transition (delay_template_2x2) { values ("0.023, 0.080", "0.027, 0.084"); }
+      }
+      timing () {
+        related_pin : "B";
+        timing_sense : positive_unate;
+        cell_rise (delay_template_2x2) { values ("0.042, 0.090", "0.048, 0.096"); }
+        cell_fall (delay_template_2x2) { values ("0.042, 0.090", "0.048, 0.096"); }
+        rise_transition (delay_template_2x2) { values ("0.023, 0.080", "0.027, 0.084"); }
+        fall_transition (delay_template_2x2) { values ("0.023, 0.080", "0.027, 0.084"); }
+      }
+    }
+  }
+
+  cell (HYB_BUF_S_LVT) {
+    area : 1.6;
+    cell_leakage_power : 12.0;
+    pin (A) { direction : input; capacitance : 0.01; }
+    pin (Z) {
+      direction : output;
+      function : "A";
+      max_capacitance : 0.10;
+      max_transition : 0.12;
+      timing () {
+        related_pin : "A";
+        timing_sense : positive_unate;
+        cell_rise (delay_template_2x2) { values ("0.065, 0.160", "0.075, 0.170"); }
+        cell_fall (delay_template_2x2) { values ("0.065, 0.160", "0.075, 0.170"); }
+        rise_transition (delay_template_2x2) { values ("0.046, 0.160", "0.052, 0.166"); }
+        fall_transition (delay_template_2x2) { values ("0.046, 0.160", "0.052, 0.166"); }
+      }
+    }
+  }
+
+  cell (HYB_BUF_T_LVT) {
+    area : 1.8;
+    cell_leakage_power : 16.0;
+    pin (A) { direction : input; capacitance : 0.02; }
+    pin (Z) {
+      direction : output;
+      function : "A";
+      max_capacitance : 0.80;
+      max_transition : 0.12;
+      timing () {
+        related_pin : "A";
+        timing_sense : positive_unate;
+        cell_rise (delay_template_2x2) { values ("0.032, 0.070", "0.036, 0.074"); }
+        cell_fall (delay_template_2x2) { values ("0.032, 0.070", "0.036, 0.074"); }
+        rise_transition (delay_template_2x2) { values ("0.022, 0.070", "0.025, 0.073"); }
+        fall_transition (delay_template_2x2) { values ("0.022, 0.070", "0.025, 0.073"); }
+      }
+    }
+  }
+
+  cell (HYB_BUF_T_HVT) {
+    area : 1.8;
+    cell_leakage_power : 2.5;
+    pin (A) { direction : input; capacitance : 0.015; }
+    pin (Z) {
+      direction : output;
+      function : "A";
+      max_capacitance : 0.70;
+      max_transition : 0.12;
+      timing () {
+        related_pin : "A";
+        timing_sense : positive_unate;
+        cell_rise (delay_template_2x2) { values ("0.058, 0.130", "0.066, 0.138"); }
+        cell_fall (delay_template_2x2) { values ("0.058, 0.130", "0.066, 0.138"); }
+        rise_transition (delay_template_2x2) { values ("0.036, 0.115", "0.041, 0.120"); }
+        fall_transition (delay_template_2x2) { values ("0.036, 0.115", "0.041, 0.120"); }
+      }
+    }
+  }
+
+  cell (HYB_WEAK_S_LVT) {
+    area : 0.8;
+    cell_leakage_power : 5.0;
+    pin (A) { direction : input; capacitance : 0.005; }
+    pin (Z) {
+      direction : output;
+      function : "A";
+      max_capacitance : 0.08;
+      max_transition : 0.20;
+      timing () {
+        related_pin : "A";
+        timing_sense : positive_unate;
+        cell_rise (delay_template_2x2) { values ("0.130, 1.080", "0.140, 1.090"); }
+        cell_fall (delay_template_2x2) { values ("0.130, 1.080", "0.140, 1.090"); }
+        rise_transition (delay_template_2x2) { values ("0.070, 0.830", "0.080, 0.840"); }
+        fall_transition (delay_template_2x2) { values ("0.070, 0.830", "0.080, 0.840"); }
+      }
+    }
+  }
+
+  cell (HYB_DFF_PAIR_LVT) {
+    area : 8.0;
+    cell_leakage_power : 25.0;
+    ff (IQ, IQN) {
+      next_state : "D";
+      clocked_on : "CP";
+    }
+    pin (CP) {
+      direction : input;
+      clock : true;
+      capacitance : 0.02;
+    }
+    pin (D) {
+      direction : input;
+      capacitance : 0.01;
+      timing () {
+        related_pin : "CP";
+        timing_type : setup_rising;
+        rise_constraint (constraint_template_2x2) { values ("0.02, 0.02", "0.02, 0.02"); }
+        fall_constraint (constraint_template_2x2) { values ("0.02, 0.02", "0.02, 0.02"); }
+      }
+      timing () {
+        related_pin : "CP";
+        timing_type : hold_rising;
+        rise_constraint (constraint_template_2x2) { values ("0.04, 0.04", "0.04, 0.04"); }
+        fall_constraint (constraint_template_2x2) { values ("0.04, 0.04", "0.04, 0.04"); }
+      }
+    }
+    pin (Q) {
+      direction : output;
+      function : "IQ";
+      max_capacitance : 0.80;
+      timing () {
+        related_pin : "CP";
+        timing_type : rising_edge;
+        cell_rise (delay_template_2x2) { values ("0.05, 0.09", "0.06, 0.10"); }
+        cell_fall (delay_template_2x2) { values ("0.05, 0.09", "0.06, 0.10"); }
+        rise_transition (delay_template_2x2) { values ("0.02, 0.06", "0.03, 0.07"); }
+        fall_transition (delay_template_2x2) { values ("0.02, 0.06", "0.03, 0.07"); }
+      }
+    }
+  }
+}
