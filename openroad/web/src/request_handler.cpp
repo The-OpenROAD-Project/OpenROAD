@@ -6245,6 +6245,8 @@ WebSocketResponse TileHandler::handleTile(const WebSocketRequest& req,
     }
   }
 
+  // Read before anything here reads the design; see tileCachePut().
+  const uint64_t rendered_at = gen_->searchRevision();
   TileVisibility vis;
   vis.parseFromJson(req.json);
 
@@ -6419,7 +6421,7 @@ WebSocketResponse TileHandler::handleTile(const WebSocketRequest& req,
       = resp.type == WebSocketResponse::kEmpty
         || (resp.type == WebSocketResponse::kPng && !resp.payload.empty());
   if (cacheable && worth_caching) {
-    gen_->tileCachePut(std::move(cache_key), resp.payload);
+    gen_->tileCachePut(std::move(cache_key), resp.payload, rendered_at);
   }
 
   debugPrint(gen_->getLogger(),

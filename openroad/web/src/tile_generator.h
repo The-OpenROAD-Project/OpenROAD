@@ -582,7 +582,8 @@ class TileGenerator
   OwnerColorMap defaultGroupColors() const;
 
   int getThreadCount() const { return num_threads_; }
-  void setThreadCount(const int num_threads) { num_threads_ = num_threads; }
+  // Also sizes the pool that builds the spatial index.
+  void setThreadCount(int num_threads);
 
   // The tile grid's georeference: getFitBounds() grown by the pin-label
   // margin, so the labels hanging outward from the die edge fall inside tiles
@@ -1053,7 +1054,11 @@ class TileGenerator
   // reload via eagerInit().  Thread-safe (mirrors chiplets_mutex_).
   bool tileCacheGet(const std::string& key,
                     std::vector<unsigned char>& out) const;
-  void tileCachePut(std::string key, std::vector<unsigned char> png) const;
+  // Stores nothing once searchRevision() has moved from `rendered_at`, read
+  // before the tile was drawn: an edit may have landed in the drawing.
+  void tileCachePut(std::string key,
+                    std::vector<unsigned char> png,
+                    uint64_t rendered_at) const;
 
   // Install (or clear with `{}`) a callback invoked after a design edit has
   // invalidated the tile cache — WebServer wires this to broadcast a
@@ -1262,6 +1267,8 @@ class TileGenerator
                         double scale,
                         double tile_scale) const;
   void computePinLabelMargin();
+  // num_threads_ if set, else the timer's thread count.
+  int effectiveThreadCount() const;
 
   odb::dbDatabase* db_;
   sta::dbSta* sta_;
