@@ -301,6 +301,14 @@ bool Shape::cut(const ObstructionTree& obstructions,
 
     odb::Rect vio_rect
         = other_shape->getRectWithLargestObstructionHalo(obs_halo);
+    if (other_shape->shapeType() == ShapeType::kPadObs
+        && !rect_.overlaps(vio_rect)) {
+      // A pad obstruction's rect is its real metal, so this shape is clear of
+      // it unless the two come strictly closer than the spacing.  The query
+      // above also matches boxes that merely touch, i.e. shapes exactly one
+      // spacing apart, which is legal.
+      continue;
+    }
     // ensure the violation overlap fully with the shape to make cut correctly
     if (is_horizontal) {
       vio_rect.set_ylo(std::min(obs_.yMin(), vio_rect.yMin()));
