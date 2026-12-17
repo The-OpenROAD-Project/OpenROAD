@@ -33,6 +33,7 @@
 #include "TestResizerMtFixture.hh"
 #include "UnbufferMtCandidate.hh"
 #include "VtSwapMtCandidate.hh"
+#include "est/EstimateParasitics.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
 #include "odb/geom.h"
@@ -1861,6 +1862,270 @@ TEST_F(TestResizerMt, SetupParallelEvalPolicyEvaluationEndpointLimit)
   EXPECT_EQ(SetupParallelEvalPolicy::evaluationEndpointLimit(8, 4, 0), 32u);
   EXPECT_EQ(SetupParallelEvalPolicy::evaluationEndpointLimit(512, 2, 256),
             1024u);
+}
+
+namespace {
+
+class PendingNetProbeCandidate : public MoveCandidate
+{
+ public:
+  PendingNetProbeCandidate(Resizer& resizer,
+                           const Target& target,
+                           size_t* out,
+                           const odb::dbInst* watch_inst = nullptr,
+                           odb::dbMaster** master_out = nullptr)
+      : MoveCandidate(resizer, target),
+        out_(out),
+        watch_inst_(watch_inst),
+        master_out_(master_out)
+  {
+  }
+
+  MoveResult apply() override
+  {
+    *out_ = resizer_.estimateParasitics()->pendingNetCount();
+    if (watch_inst_ != nullptr && master_out_ != nullptr) {
+      *master_out_ = watch_inst_->getMaster();
+    }
+    return rejectedMove();
+  }
+
+  MoveType type() const override { return MoveType::kBuffer; }
+
+ private:
+  size_t* out_;
+  const odb::dbInst* watch_inst_;
+  odb::dbMaster** master_out_;
+};
+
+}  // namespace
+
+TEST_F(TestResizerMtSequential,
+       CommitBatchDefersFlipFlopLimitsAndRevertsLaterSharedFaninViolator)
+{
+  prepareSequential("DFF_X1", "CK");
+  ASSERT_FALSE(HasFatalFailure());
+
+  odb::dbInst* ff2
+      = odb::dbInst::create(block_, db_->findMaster("DFF_X1"), "dq_seq2");
+  odb::dbNet* q2_net = odb::dbNet::create(block_, "dq_q2");
+  ff2->findITerm("D")->connect(block_->findNet("n1"));
+  ff2->findITerm("CK")->connect(block_->findNet("dq_clock"));
+  ff2->findITerm("Q")->connect(q2_net);
+  ff2->setLocation(20000, 1000);
+  ff2->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  // Use a distinct cell from BUF_X1 for the clock driver because the timer
+  // reads pin capacitance limits from the cell rather than the instance pin.
+  sta::LibertyCell* buf_x2 = db_network_->findLibertyCell("BUF_X2");
+  ASSERT_NE(buf_x2, nullptr);
+  ASSERT_TRUE(resizer_.replaceCell(
+      db_network_->findInstance("dq_clock_driver"), buf_x2, false));
+  ep_.estimateParasitics(est::ParasiticsSrc::kPlacement);
+  ASSERT_TRUE(ep_.haveEstimatedParasitics());
+  sta_->updateTiming(true);
+
+  sta::LibertyCell* base_cell = db_network_->findLibertyCell("DFF_X1");
+  sta::LibertyCell* low_vt = db_network_->findLibertyCell("DFF_X1_L");
+  ASSERT_NE(base_cell, nullptr);
+  ASSERT_NE(low_vt, nullptr);
+  copyFlipFlopChecks(base_cell, low_vt);
+  ASSERT_FALSE(HasFatalFailure());
+
+  // Raise CK pin capacitance by 5 fF so one swap fits and two overload
+  // dq_clock_driver.
+  // Keep D pin capacitance unchanged so an existing violation on n1 is ignored.
+  constexpr float kClkDelta = 5.0e-15f;
+  for (const sta::RiseFall* rf : sta::RiseFall::range()) {
+    for (const sta::MinMax* mm : sta::MinMax::range()) {
+      const float base_ck
+          = base_cell->findLibertyPort("CK")->capacitance(rf, mm);
+      low_vt->findLibertyPort("CK")->setCapacitance(
+          rf, mm, base_ck + kClkDelta);
+      const float base_d = base_cell->findLibertyPort("D")->capacitance(rf, mm);
+      low_vt->findLibertyPort("D")->setCapacitance(rf, mm, base_d);
+    }
+  }
+
+  sta::Pin* clk_drvr = db_network_->findPin("dq_clock_driver/Z");
+  sta::Pin* n1_drvr
+      = db_network_->dbToSta(block_->findNet("n1")->getFirstOutput());
+  ASSERT_NE(clk_drvr, nullptr);
+  ASSERT_NE(n1_drvr, nullptr);
+  sta::Cell* clk_cell = db_network_->cell(db_network_->instance(clk_drvr));
+  sta::Cell* n1_cell = db_network_->cell(db_network_->instance(n1_drvr));
+  ASSERT_NE(clk_cell, n1_cell);
+  const sta::Scene* scene = sta_->scenes().front();
+  const float base_clk_cap
+      = sta_->graphDelayCalc()->loadCap(clk_drvr, scene, sta::MinMax::max());
+  const float base_n1_cap
+      = sta_->graphDelayCalc()->loadCap(n1_drvr, scene, sta::MinMax::max());
+  sta_->setCapacitanceLimit(clk_cell,
+                            sta::MinMax::max(),
+                            base_clk_cap + 1.5f * kClkDelta,
+                            sta_->cmdMode()->sdc());
+  sta_->setCapacitanceLimit(
+      n1_cell, sta::MinMax::max(), base_n1_cap * 0.5f, sta_->cmdMode()->sdc());
+  sta_->updateTiming(true);
+  ASSERT_FALSE(resizer_.skipsFaninMaxCap(db_network_->findPin("dq_seq/CK"),
+                                         sta_->cmdMode()));
+  ASSERT_NEAR(resizer_.maxCapIncrease(clk_drvr), 1.5f * kClkDelta, 1.0e-17f);
+  ASSERT_EQ(resizer_.maxCapIncrease(n1_drvr), 0.0f);
+
+  std::optional<Target> t1 = makeCaptureCellTarget("dq_seq/D");
+  std::optional<Target> t2 = makeCaptureCellTarget("dq_seq2/D");
+  ASSERT_TRUE(t1.has_value());
+  ASSERT_TRUE(t2.has_value());
+  t1->sequential_timing_estimator
+      = SequentialTimingEstimator::prepare(resizer_, *t1, SideSlackRules{});
+  t2->sequential_timing_estimator
+      = SequentialTimingEstimator::prepare(resizer_, *t2, SideSlackRules{});
+  ASSERT_NE(t1->sequential_timing_estimator, nullptr);
+  ASSERT_NE(t2->sequential_timing_estimator, nullptr);
+
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  OptimizerRunConfig config;
+  config.sequence = {MoveType::kVtSwap};
+  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  ASSERT_TRUE(policy.start());
+
+  // Non-incremental mode checks limits eagerly because deferral requires
+  // incremental parasitics.
+  size_t probe_mid = 0;
+  size_t probe_end = 0;
+  odb::dbMaster* ff2_mid_master = nullptr;
+  auto build_batch = [&] {
+    std::vector<TargetEvaluation> evals(4);
+    evals[0].candidates.push_back(std::make_unique<VtSwapMtCandidate>(
+        resizer_, *t1, db_network_->findInstance("dq_seq"), low_vt, 1.0f));
+    evals[1].candidates.push_back(
+        std::make_unique<PendingNetProbeCandidate>(resizer_, *t1, &probe_mid));
+    evals[2].candidates.push_back(std::make_unique<VtSwapMtCandidate>(
+        resizer_, *t2, db_network_->findInstance("dq_seq2"), low_vt, 1.0f));
+    evals[3].candidates.push_back(std::make_unique<PendingNetProbeCandidate>(
+        resizer_, *t2, &probe_end, ff2, &ff2_mid_master));
+    BatchSelection sel;
+    for (size_t i = 0; i < evals.size(); ++i) {
+      evals[i].best_candidate = evals[i].candidates.front().get();
+      sel.evaluation_indices.push_back(i);
+    }
+    return std::pair{std::move(evals), std::move(sel)};
+  };
+
+  {
+    ff2_mid_master = nullptr;
+    auto [evals, sel] = build_batch();
+    ResizerTestPeer::openBatchJournal(policy);
+    ASSERT_EQ(ResizerTestPeer::commitBatch(policy, evals, sel), 1);
+    EXPECT_EQ(ff2_mid_master, db_->findMaster("DFF_X1"));
+    EXPECT_EQ(block_->findInst("dq_seq")->getMaster(),
+              db_->findMaster("DFF_X1_L"));
+    EXPECT_EQ(block_->findInst("dq_seq2")->getMaster(),
+              db_->findMaster("DFF_X1"));
+    ResizerTestPeer::undoBatch(policy);
+    ASSERT_EQ(block_->findInst("dq_seq")->getMaster(),
+              db_->findMaster("DFF_X1"));
+  }
+
+  // Incremental mode defers ff2 so dq_clock stays pending until the batch
+  // flush, which then reverts only the later swap (dq_seq2).
+  ep_.setIncrementalParasiticsEnabled(true);
+  ep_.updateParasitics();
+  {
+    probe_mid = 0;
+    probe_end = 0;
+    ff2_mid_master = nullptr;
+    auto [evals, sel] = build_batch();
+    ResizerTestPeer::openBatchJournal(policy);
+    ASSERT_EQ(ResizerTestPeer::commitBatch(policy, evals, sel), 1);
+    EXPECT_EQ(ff2_mid_master, db_->findMaster("DFF_X1_L"));
+    EXPECT_GT(probe_mid, 0u);
+    EXPECT_GT(probe_end, probe_mid);
+    EXPECT_EQ(ep_.pendingNetCount(), 0u);
+    EXPECT_EQ(block_->findInst("dq_seq")->getMaster(),
+              db_->findMaster("DFF_X1_L"));
+    EXPECT_EQ(block_->findInst("dq_seq2")->getMaster(),
+              db_->findMaster("DFF_X1"));
+    EXPECT_EQ(ResizerTestPeer::batchInstances(policy),
+              std::vector<sta::Instance*>{db_network_->findInstance("dq_seq")});
+    ResizerTestPeer::undoBatch(policy);
+    ASSERT_EQ(block_->findInst("dq_seq")->getMaster(),
+              db_->findMaster("DFF_X1"));
+  }
+
+  // Without an open journal, incremental mode checks eagerly because deferral
+  // needs a journal for reverts.
+  ep_.updateParasitics();
+  {
+    probe_mid = 0;
+    probe_end = 0;
+    ff2_mid_master = nullptr;
+    auto [evals, sel] = build_batch();
+    ASSERT_EQ(ResizerTestPeer::commitBatch(policy, evals, sel), 1);
+    EXPECT_EQ(ff2_mid_master, db_->findMaster("DFF_X1"));
+    EXPECT_GT(probe_mid, 0u);
+    EXPECT_LE(probe_end, probe_mid);
+    EXPECT_EQ(block_->findInst("dq_seq")->getMaster(),
+              db_->findMaster("DFF_X1_L"));
+    EXPECT_EQ(block_->findInst("dq_seq2")->getMaster(),
+              db_->findMaster("DFF_X1"));
+    ep_.updateParasitics();
+  }
+  ep_.setIncrementalParasiticsEnabled(false);
+}
+
+TEST_F(TestResizerMtSequential,
+       CommitBatchRevertsSingleDeferredOutputLimitViolator)
+{
+  prepareSequential("DFF_X1", "CK");
+  ASSERT_FALSE(HasFatalFailure());
+
+  sta::LibertyCell* base_cell = db_network_->findLibertyCell("DFF_X1");
+  sta::LibertyCell* low_vt = db_network_->findLibertyCell("DFF_X1_L");
+  ASSERT_NE(base_cell, nullptr);
+  ASSERT_NE(low_vt, nullptr);
+  copyFlipFlopChecks(base_cell, low_vt);
+  ASSERT_FALSE(HasFatalFailure());
+
+  sta::Pin* q_pin = db_network_->findPin("dq_seq/Q");
+  const sta::Scene* scene = sta_->scenes().front();
+  const float q_load
+      = sta_->graphDelayCalc()->loadCap(q_pin, scene, sta::MinMax::max());
+  base_cell->findLibertyPort("Q")->setCapacitanceLimit(q_load * 2.0f,
+                                                       sta::MinMax::max());
+  low_vt->findLibertyPort("Q")->setCapacitanceLimit(q_load * 0.5f,
+                                                    sta::MinMax::max());
+  ep_.estimateParasitics(est::ParasiticsSrc::kPlacement);
+  ASSERT_TRUE(ep_.haveEstimatedParasitics());
+  sta_->updateTiming(true);
+
+  std::optional<Target> t1 = makeCaptureCellTarget("dq_seq/D");
+  ASSERT_TRUE(t1.has_value());
+  t1->sequential_timing_estimator
+      = SequentialTimingEstimator::prepare(resizer_, *t1, SideSlackRules{});
+  ASSERT_NE(t1->sequential_timing_estimator, nullptr);
+
+  MoveCommitter committer(resizer_);
+  RepairSetupContext setup_context(resizer_);
+  OptimizerRunConfig config;
+  config.sequence = {MoveType::kVtSwap};
+  SetupParallelEvalPolicy policy(resizer_, committer, setup_context, config);
+  ASSERT_TRUE(policy.start());
+
+  ep_.setIncrementalParasiticsEnabled(true);
+  std::vector<TargetEvaluation> evals(1);
+  evals[0].candidates.push_back(std::make_unique<VtSwapMtCandidate>(
+      resizer_, *t1, db_network_->findInstance("dq_seq"), low_vt, 1.0f));
+  evals[0].best_candidate = evals[0].candidates.front().get();
+  BatchSelection sel;
+  sel.evaluation_indices = {0};
+
+  ResizerTestPeer::openBatchJournal(policy);
+  EXPECT_EQ(ResizerTestPeer::commitBatch(policy, evals, sel), 0);
+  EXPECT_EQ(ep_.pendingNetCount(), 0u);
+  EXPECT_EQ(block_->findInst("dq_seq")->getMaster(), db_->findMaster("DFF_X1"));
+  EXPECT_TRUE(ResizerTestPeer::batchInstances(policy).empty());
+  ep_.setIncrementalParasiticsEnabled(false);
 }
 
 }  // namespace rsz
