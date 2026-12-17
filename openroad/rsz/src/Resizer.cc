@@ -1492,9 +1492,26 @@ void Resizer::bufferOutput(const sta::Pin* top_pin,
 
 float Resizer::driveResistance(const sta::Pin* drvr_pin) const
 {
+  return driveResistance(drvr_pin, nullptr);
+}
+
+float Resizer::driveResistance(const sta::Pin* drvr_pin,
+                               const sta::Scene* scene) const
+{
+  // Map a linked liberty port to the scene's port; the linked port stands in
+  // when there is no scene or no scene port.
+  auto scene_port
+      = [&](const sta::LibertyPort* port) -> const sta::LibertyPort* {
+    if (scene) {
+      if (const sta::LibertyPort* port1 = port->scenePort(scene, max_)) {
+        return port1;
+      }
+    }
+    return port;
+  };
   if (network_->isTopLevelPort(drvr_pin)) {
-    sta::InputDrive* drive
-        = sta_->cmdMode()->sdc()->findInputDrive(network_->port(drvr_pin));
+    const sta::Sdc* sdc = scene ? scene->sdc() : sta_->cmdMode()->sdc();
+    sta::InputDrive* drive = sdc->findInputDrive(network_->port(drvr_pin));
     if (drive) {
       float max_res = 0;
       for (auto min_max : sta::MinMax::range()) {
@@ -1505,7 +1522,7 @@ float Resizer::driveResistance(const sta::Pin* drvr_pin) const
           const sta::LibertyPort* to_port;
           drive->driveCell(rf, min_max, cell, from_port, from_slews, to_port);
           if (to_port) {
-            max_res = max(max_res, to_port->driveResistance());
+            max_res = max(max_res, scene_port(to_port)->driveResistance());
           } else {
             float res;
             bool exists;
@@ -1528,7 +1545,9 @@ float Resizer::driveResistance(const sta::Pin* drvr_pin) const
             [&](sta::Edge* edge, sta::Vertex*) {
               if (!edge->role()->isWire()) {
                 for (sta::TimingArc* arc : edge->timingArcSet()->arcs()) {
-                  max_res = std::max(max_res, arc->driveResistance());
+                  const sta::TimingArc* scene_arc
+                      = scene ? arc->sceneArc(scene->libertyIndex(max_)) : arc;
+                  max_res = std::max(max_res, scene_arc->driveResistance());
                 }
               }
             });
@@ -1538,7 +1557,7 @@ float Resizer::driveResistance(const sta::Pin* drvr_pin) const
       }
     }
     if (sta::LibertyPort* drvr_port = network_->libertyPort(drvr_pin)) {
-      return drvr_port->driveResistance();
+      return scene_port(drvr_port)->driveResistance();
     }
   }
   return 0.0;
@@ -1546,8 +1565,19 @@ float Resizer::driveResistance(const sta::Pin* drvr_pin) const
 
 float Resizer::bufferDriveResistance(const sta::LibertyCell* buffer) const
 {
+  return bufferDriveResistance(buffer, nullptr);
+}
+
+float Resizer::bufferDriveResistance(const sta::LibertyCell* buffer,
+                                     const sta::Scene* scene) const
+{
   sta::LibertyPort *input, *output;
   buffer->bufferPorts(input, output);
+  if (scene) {
+    if (const sta::LibertyPort* scene_output = output->scenePort(scene, max_)) {
+      return scene_output->driveResistance();
+    }
+  }
   return output->driveResistance();
 }
 
