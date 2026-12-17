@@ -466,7 +466,6 @@ cc_test(
     deps = [
         "//openroad/dbSta",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:nangate45_fixture",
         "//openroad/web",
         "//openroad/web:color",
@@ -474,6 +473,7 @@ cc_test(
         "@boost.json",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -524,12 +524,12 @@ cc_test(
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:nangate45_fixture",
         "//openroad/utl",
         "//openroad/web:core",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -571,7 +571,6 @@ cc_test(
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:db_fixture",
         "//openroad/tst:nangate45_fixture",
         "//openroad/utl",
@@ -583,6 +582,7 @@ cc_test(
         "@boost.json",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -681,7 +681,6 @@ cc_test(
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:db_fixture",
         "//openroad/tst:nangate45_fixture",
         "//openroad/web",
@@ -690,6 +689,7 @@ cc_test(
         "@boost.json",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -703,13 +703,13 @@ cc_test(
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:db_fixture",
         "//openroad/tst:nangate45_fixture",
         "//openroad/web",
         "//openroad/web:core",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -723,13 +723,13 @@ cc_test(
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:db_fixture",
         "//openroad/tst:nangate45_fixture",
         "//openroad/web",
         "//openroad/web:core",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 

@@ -169,12 +169,12 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/odb/src/lefin",
         "//openroad/rmp:optimization_strategies",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst",
         "//openroad/utl",
         "@abc",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -196,12 +196,12 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/odb/src/lefin",
         "//openroad/rmp:optimization_strategies",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst",
         "//openroad/utl",
         "@abc",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 

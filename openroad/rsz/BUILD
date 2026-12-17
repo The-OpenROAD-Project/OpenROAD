@@ -44,7 +44,7 @@ cc_library(
         "//openroad/dbSta:dbNetwork",
         "//openroad/dbSta:nldm_table_utils",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -333,7 +333,6 @@ cc_library(
         "//openroad/grt:groute",
         "//openroad/grt:route_pt",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/utl",
         "@abseil-cpp//absl/container:flat_hash_map",
@@ -341,6 +340,7 @@ cc_library(
         "@boost.multi_array",
         "@boost.polygon",
         "@fmt",
+        "@opensta//:opensta_lib",
         "@or-tools//ortools/linear_solver",
         "@or-tools//ortools/linear_solver:linear_solver_base",
         "@spdlog",
@@ -367,9 +367,9 @@ cc_library(
         "//openroad/est",
         "//openroad/grt",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/utl",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -394,9 +394,9 @@ cc_library(
         "//:ord",
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
         "//openroad/web:core",
+        "@opensta//:opensta_lib",
         "@spdlog",
         "@tcl_lang//:tcl",
     ],
@@ -416,13 +416,12 @@ tcl_wrap_cc(
     srcs = [
         "src/Resizer.i",
         "//:error_swig",
-        "//openroad/sta:sta_swig_files",
+        "@opensta//:sta_swig_files",
     ],
     module = "rsz",
     namespace_prefix = "rsz",
     root_swig_src = "src/Resizer.i",
     swig_includes = [
-        "../sta",
         "src",
     ],
 )

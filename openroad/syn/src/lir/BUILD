@@ -72,7 +72,6 @@ cc_library(
     include_prefix = "syn/lir",
     strip_include_prefix = "//openroad/syn/src/lir",
     deps = [
-        "//openroad/sta:opensta_lib",
         "//openroad/syn/src/utils",
         "//openroad/utl",
         "@abseil-cpp//absl/base:core_headers",
@@ -85,6 +84,7 @@ cc_library(
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/synchronization",
+        "@opensta//:opensta_lib",
     ],
 )
 

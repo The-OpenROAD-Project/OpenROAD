@@ -316,13 +316,13 @@ cc_test(
         "//openroad/odb/src/lefin",
         "//openroad/odb/src/lefout",
         "//openroad/odb/src/wireNormalizer",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst",
         "//openroad/tst:nangate45_fixture",
         "//openroad/tst:sky130_fixture",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 

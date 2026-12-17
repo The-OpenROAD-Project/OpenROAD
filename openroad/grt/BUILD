@@ -87,13 +87,13 @@ cc_library(
         "//openroad/dbSta:dbNetwork",
         "//openroad/est:parasitics_service",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/utl",
         "@boost.container_hash",
         "@boost.icl",
         "@boost.multi_array",
         "@openmp",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -142,10 +142,10 @@ cc_library(
         "//openroad/est:parasitics_service",
         "//openroad/odb/src/db",
         "//openroad/odb/src/pinGeometry",
-        "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/utl",
         "@openmp",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -196,7 +196,6 @@ cc_library(
         "//openroad/drt:pin_access_service",
         "//openroad/odb/src/db",
         "//openroad/odb/src/pinGeometry",
-        "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/utl",
         "@boost.geometry",
@@ -205,6 +204,7 @@ cc_library(
         "@boost.iterator",
         "@boost.polygon",
         "@openmp",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -267,10 +267,10 @@ cc_library(
         ":grt_impl",
         "//:ord",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/utl",
         "//openroad/web:core",
+        "@opensta//:opensta_lib",
         "@tcl_lang//:tcl",
     ],
 )

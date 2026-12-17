@@ -41,10 +41,10 @@ cc_library(
     ],
     deps = [
         "//openroad/dbSta",
-        "//openroad/sta:opensta_lib",
         "//openroad/syn/src/ir",
         "//openroad/utl",
         "@fmt",
+        "@opensta//:opensta_lib",
         "@sv-elab//:frontend_hdrs",
         "@sv-elab//:hashlib",
         "@sv-elab//:slang",

@@ -26,9 +26,9 @@ cc_library(
     deps = [
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/upf",
         "//openroad/utl",
+        "@opensta//:opensta_lib",
     ],
 )
 

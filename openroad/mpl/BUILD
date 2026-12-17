@@ -107,11 +107,11 @@ cc_library(
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
         "//openroad/par",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
         "@boost.polygon",
         "@boost.random",
         "@fmt",
+        "@opensta//:opensta_lib",
     ],
 )
 

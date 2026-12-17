@@ -49,7 +49,6 @@ cc_library(
         "//openroad/est",
         "//openroad/odb/src/db",
         "//openroad/rsz",
-        "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/utl",
         "@boost.container_hash",
@@ -57,6 +56,7 @@ cc_library(
         "@boost.unordered",
         "@coin-or-lemon//:lemon",
         "@fmt",
+        "@opensta//:opensta_lib",
     ],
 )
 

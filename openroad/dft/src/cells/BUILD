@@ -30,8 +30,8 @@ cc_library(
         "//openroad/dft/src/clock_domain",
         "//openroad/dft/src/utils",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
+        "@opensta//:opensta_lib",
     ],
 )
 

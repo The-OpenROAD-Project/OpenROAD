@@ -24,9 +24,9 @@ cc_library(
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/rsz",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
         "@abc",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -51,11 +51,11 @@ cc_library(
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/rsz",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
         "@abc",
         "@abseil-cpp//absl/base:core_headers",
         "@abseil-cpp//absl/synchronization",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -88,11 +88,11 @@ cc_library(
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
         "//openroad/rsz",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
         "@abc",
         "@abseil-cpp//absl/hash",
         "@abseil-cpp//absl/random:distributions",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -115,8 +115,8 @@ cc_library(
         "//:ord",
         "//openroad/cut",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
+        "@opensta//:opensta_lib",
         "@tcl_lang//:tcl",
     ],
 )
@@ -142,13 +142,12 @@ tcl_wrap_cc(
     srcs = [
         "src/rmp.i",
         "//:error_swig",
-        "//openroad/sta:sta_swig_files",
+        "@opensta//:sta_swig_files",
     ],
     module = "rmp",
     namespace_prefix = "rmp",
     root_swig_src = "src/rmp.i",
     swig_includes = [
-        "../sta",
         "src",
     ],
     deps = [
@@ -200,6 +199,6 @@ python_wrap_library(
         ":rmp",
         "//openroad/cut",
         "//openroad/dbSta",
-        "//openroad/sta:opensta_lib",
+        "@opensta//:opensta_lib",
     ],
 )

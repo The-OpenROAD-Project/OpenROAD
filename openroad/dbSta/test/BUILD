@@ -400,10 +400,10 @@ cc_test(
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -419,12 +419,12 @@ cc_test(
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
         "//openroad/odb/src/lefin",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst",
         "//openroad/utl",
         "@fmt",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -653,11 +653,11 @@ cc_test(
         "//openroad/dbSta:dbNetwork",
         "//openroad/dbSta:dbSdcNetwork",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "//openroad/tst:loaded_design",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -678,10 +678,10 @@ cc_test(
     srcs = ["cpp/TestWriteVerilog.cpp"],
     data = glob(["cpp/TestWriteVerilog*.v"]),
     deps = [
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -698,10 +698,10 @@ cc_test(
         "//openroad/dbSta:dbNetwork",
         "//openroad/dbSta:lambertw_delay_calc",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -719,10 +719,10 @@ cc_test(
         "//openroad/dbSta:dbNetwork",
         "//openroad/dbSta:levelized_nldm_timer",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -745,9 +745,9 @@ cc_test(
         "//openroad/dbSta:dbNetwork",
         "//openroad/dbSta:levelized_nldm_timer",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )

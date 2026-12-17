@@ -52,11 +52,11 @@ cc_library(
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
         "//openroad/rsz",
-        "//openroad/sta:opensta_lib",
         "//openroad/syn/src/elab",
         "//openroad/syn/src/ir",
         "//openroad/utl",
         "@abc",
+        "@opensta//:opensta_lib",
     ],
 )
 

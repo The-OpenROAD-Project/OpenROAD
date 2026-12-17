@@ -51,12 +51,12 @@ cc_library(
         "//openroad/dpl",
         "//openroad/est",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
         "//openroad/web:core",
         "@boost.geometry",
         "@boost.polygon",
         "@eigen",
+        "@opensta//:opensta_lib",
         "@tcl_lang//:tcl",
     ],
 )
@@ -75,13 +75,12 @@ tcl_wrap_cc(
     srcs = [
         "src/pdnsim.i",
         "//:error_swig",
-        "//openroad/sta:sta_swig_files",
+        "@opensta//:sta_swig_files",
     ],
     module = "psm",
     namespace_prefix = "psm",
     root_swig_src = "src/pdnsim.i",
     swig_includes = [
-        "../sta",
         "src",
     ],
     deps = [

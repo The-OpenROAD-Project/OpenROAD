@@ -55,10 +55,10 @@ cc_library(
         "//openroad/grt:groute",
         "//openroad/grt:route_pt",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/utl",
         "@openmp",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -80,9 +80,9 @@ cc_library(
         "//openroad/grt",
         "//openroad/grt:groute",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/utl",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -111,9 +111,9 @@ cc_library(
         "//:ord",
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
         "//openroad/web:core",
+        "@opensta//:opensta_lib",
         "@tcl_lang//:tcl",
     ],
 )
@@ -132,13 +132,12 @@ tcl_wrap_cc(
     srcs = [
         "src/EstimateParasitics.i",
         "//:error_swig",
-        "//openroad/sta:sta_swig_files",
+        "@opensta//:sta_swig_files",
     ],
     module = "est",
     namespace_prefix = "est",
     root_swig_src = "src/EstimateParasitics.i",
     swig_includes = [
-        "../sta",
         "src",
     ],
 )

@@ -135,10 +135,10 @@ cc_test(
     name = "TestTiming",
     srcs = ["cpp/TestTiming.cpp"],
     deps = [
-        "//openroad/sta:opensta_lib",
         "//openroad/wmk:timing",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -149,11 +149,11 @@ cc_test(
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:nangate45_fixture",
         "//openroad/wmk:timing",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -164,11 +164,11 @@ cc_test(
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:nangate45_fixture",
         "//openroad/wmk:clock_tree",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 

@@ -26,8 +26,8 @@ cc_library(
         "//openroad/dft/src/utils",
         "//openroad/odb/src/db",
         "//openroad/rsz",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
+        "@opensta//:opensta_lib",
     ],
 )
 

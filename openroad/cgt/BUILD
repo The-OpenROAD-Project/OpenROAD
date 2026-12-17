@@ -42,9 +42,9 @@ cc_library(
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
         "@abc",
+        "@opensta//:opensta_lib",
         "@tcl_lang//:tcl",
     ],
 )
@@ -63,14 +63,11 @@ tcl_wrap_cc(
     srcs = [
         "src/cgt.i",
         "//:error_swig",
-        "//openroad/sta:sta_swig_files",
+        "@opensta//:sta_swig_files",
     ],
     module = "cgt",
     namespace_prefix = "cgt",
     root_swig_src = "src/cgt.i",
-    swig_includes = [
-        "../sta",
-    ],
 )
 
 python_wrap_cc(

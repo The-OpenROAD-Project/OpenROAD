@@ -36,12 +36,12 @@ cc_test(
         "//openroad/dbSta:dbReadVerilog",
         "//openroad/odb/src/db",
         "//openroad/odb/src/lefin",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst",
         "//openroad/utl",
         "@abc",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -76,11 +76,11 @@ cc_test(
         "//openroad/dbSta:dbReadVerilog",
         "//openroad/odb/src/db",
         "//openroad/odb/src/lefin",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst",
         "//openroad/utl",
         "@abc",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
