@@ -19,11 +19,12 @@ Bazel is the only supported build system.
 The first step is to download the repository:
 
 ``` shell
-git clone --recursive https://github.com/The-OpenROAD-Project/OpenROAD.git
+git clone https://github.com/The-OpenROAD-Project/OpenROAD.git
 cd OpenROAD
 ```
 
-OpenROAD git submodules (cloned by the `--recursive` flag) are located in `openroad/`.
+Bazel fetches OpenROAD's dependencies, OpenSTA among them, at the versions
+`MODULE.bazel` pins.
 
 ```{note}
 There are several methods for obtaining OpenROAD (in order of recommendation):

@@ -61,9 +61,9 @@ Check for:
   for objects that cannot be null
 - **Unreachable code** -- code after `error()` or `throw` should be removed
 - **Suppressed tests** -- if a test is disabled, ask whether it hides a bug
-- **`openroad/sta/` changes** -- OpenSTA is a separate submodule, updated by
-  a PR in the OpenSTA repo and then a submodule bump; ask whether the
-  change is needed or could be made in OpenROAD code instead
+- **`bazel/opensta-patches/` changes** -- a patch carried on the pinned
+  OpenSTA until a bump absorbs it; ask whether the change is needed or
+  could be made in OpenROAD code instead
 
 ### Priority 2: QoR Impact
 

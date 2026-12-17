@@ -342,7 +342,7 @@ That leaves 18 tests on a genuine finding, to be fixed separately:
 | --- | --- | --- |
 | eigen `Core/arch/SSE/PacketMath.h`, `Core/functors/AssignmentFunctors.h` | `heap-buffer-overflow` | 10, via `psm` |
 | `openroad/dft/src/stitch/ScanStitch.cpp:102` | `container-overflow` | 5 |
-| `openroad/sta/search/Path.cc:383` | `heap-use-after-free` | 1, via `dbSta` |
+| OpenSTA `search/Path.cc:383` | `heap-use-after-free` | 1, via `dbSta` |
 | `openroad/odb/include/odb/dbCommon.h:26` | `stack-use-after-scope` | 1, in `web` |
 | `spdlog::logger::should_log` reached through `utl::Logger` | `SEGV` | 1, in `web` |
 
@@ -392,7 +392,7 @@ tests failing, and the OpenMP artifacts above are almost all of it:
 | Origin | Tests |
 | --- | --- |
 | `@openmp` `runtime/src/kmp_runtime.cpp`, `kmp_wait_release.h` | 33, across `drt`, `grt`, `ram`, `rcx`, `gpl` |
-| `openroad/sta/graph/Graph.cc:1288` | 1, via `rmp` |
+| OpenSTA `graph/Graph.cc:1288` | 1, via `rmp` |
 | `boost::asio` `scheduler.ipp:187` | 1, in `dst` |
 
 Silencing the OpenMP group means building `@openmp` with
@@ -744,37 +744,24 @@ reach out to Tom Spyrou, Precision Innovations (https://www.linkedin.com/in/toms
 
 Bisecting OpenROAD or OpenSTA requires finding a good and a bad commit. Normally in bisection, origin/master is bad, but finding a good commit is trickier because most commits are there solely to preserve review history and have not run through any extensive testing.
 
-Fortunately, OpenSTA is a submodule in OpenROAD that is tested before it is updated, so all the submodule commits in OpenROAD of OpenSTA are known to be of good quality. Similarly for OpenROAD and ORFS.
+Fortunately, every OpenSTA commit that OpenROAD pins in `MODULE.bazel` was tested in OpenROAD CI before it was pinned, so those commits are known to be of good quality. Similarly for OpenROAD and ORFS.
 
-A git/bash incantation will list the commit hashes of the openroad/sta submodule:
+A git/bash incantation will list the OpenSTA commits that `MODULE.bazel` has pinned:
 
-    $ git log --pretty=format:'%h' -- openroad/sta | while read commit; do  git show $commit openroad/sta| grep "Subproject commit" | awk '{print $3}'; done | head -n 10
-    5ee1a315141d1c799a0b2532e90ddccf52ddee95
-    3bff2d218c20adb867fcb3d8ae236f5da9928bed
-    3bff2d218c20adb867fcb3d8ae236f5da9928bed
-    5ee1a315141d1c799a0b2532e90ddccf52ddee95
-    f21d4a3878e2531e3af4930818d9b5968aad9416
-    3bff2d218c20adb867fcb3d8ae236f5da9928bed
-    522fc9563f25728f456bf86c2eb665c60d823e74
-    f21d4a3878e2531e3af4930818d9b5968aad9416
-    fa0cdd65290843e4e5cbe39d0bb9f2a63d580d1f
-    522fc9563f25728f456bf86c2eb665c60d823e74
+    $ git log --format=%h -G'strip_prefix = "OpenSTA-' -- MODULE.bazel | while read commit; do git show $commit:MODULE.bazel | sed -n 's/^ *strip_prefix = "OpenSTA-\([0-9a-f]*\)",$/\1/p'; done | head -n 10
 
-To build OpenSTA, use master of the https://github.com/The-OpenROAD-Project/OpenSTA fork, because it contains Bazel build files:
+Older pins are the commits of the former `openroad/sta` submodule: `git log -p -- openroad/sta` lists them.
 
-    bazelisk build openroad/sta:opensta -c opt
+Bisect in an OpenSTA checkout next to OpenROAD, built through OpenROAD with `local_path_override` as the comment at the `opensta` override in `MODULE.bazel` describes. Start the bisection as usual with a bad and a good commit from the list above:
 
-Now start the bisection as usual with a bad and good commit from the above list:
-
-    $ cd openroad/sta
+    $ cd ../OpenSTA
     $ git bisect start origin/master 6e95d93a44f7c46bb572933f5e2f8a624135820b
-    HEAD is now at 6e95d93a Merge remote-tracking branch 'parallax/master'
-    Bisecting: 55 revisions left to test after this (roughly 6 steps)
-    [03d2a48f462105a39b5850b8f45d6c5db16fd5f0] misc
 
-Use `git bisect --skip` if the version does not build or otherwise should not be tested.
+and build and test each step from OpenROAD:
 
-OpenSTA has an additional challenge in that only the https://github.com/The-OpenROAD-Project/OpenSTA fork has the Bazel BUILD file. To bisect the https://github.com/parallaxsw/OpenSTA branch, check out the branch you want, then check out BUILD from the fork and do a `git reset HEAD`. This will leave BUILD as a local file, because it is not in the upstream repository and bisection can be done on the upstream master branch.
+    $ bazelisk build //:openroad //test/opensta:opensta -c opt
+
+Use `git bisect --skip` if the version does not build or otherwise should not be tested. A commit that predates a patch in `bazel/opensta-patches/` may need that patch applied first, and one that already contains it must not get it twice.
 
 ## Testing the GUI with gcd on a pull request by number
 

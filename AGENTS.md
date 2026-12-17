@@ -11,10 +11,10 @@ Detailed guides are in `docs/agents/` subdirectory:
 
 ## Critical Rules
 
-1. **Ask before modifying `openroad/sta/` files** -- OpenSTA (`Sdc.cc`, `Power.cc`, `Sdc.tcl`, etc.) is a separate submodule: a change there takes a PR in the OpenSTA repo and then a submodule update here. Prefer fixes in OpenROAD code (e.g., `openroad/dbSta/`, `openroad/rsz/`) unless there is a good reason to change OpenSTA.
-2. Format C++ before commit with `bazelisk run //:tidy_cc`, which uses CI's pinned clang-format and skips `openroad/sta`, `*.i`, generated ODB code, and `third-party/`. Don't use a system `clang-format`; its version can format differently from CI's.
+1. **Ask before changing OpenSTA** -- OpenSTA (`Sdc.cc`, `Power.cc`, `Sdc.tcl`, etc.) is the `opensta` Bazel module, pinned in `MODULE.bazel`. A change to it is carried as a patch in `bazel/opensta-patches/` and tested in OpenROAD CI first, then offered to the OpenSTA repo; a bump that absorbs it deletes the patch. Prefer fixes in OpenROAD code (e.g., `openroad/dbSta/`, `openroad/rsz/`) unless there is a good reason to change OpenSTA.
+2. Format C++ before commit with `bazelisk run //:tidy_cc`, which uses CI's pinned clang-format and skips `*.i`, generated ODB code, and `third-party/`. Don't use a system `clang-format`; its version can format differently from CI's.
 3. **Always use `git commit -s`** for DCO compliance. Do not review DCO compliance; CI handles it.
-4. After a merge or pull, run `git submodule update --init --recursive`. After committing or amending inside the `openroad/sta` submodule, `git add openroad/sta` in the parent and commit.
+4. To edit OpenSTA, check it out next to OpenROAD and point Bazel at it with `local_path_override`, as the comment at the `opensta` override in `MODULE.bazel` describes. Turn the change into a patch in `bazel/opensta-patches/` before committing; never commit the `local_path_override`.
 
 ## Build and Test
 
