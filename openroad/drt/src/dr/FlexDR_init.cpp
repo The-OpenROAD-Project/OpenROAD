@@ -82,6 +82,81 @@ std::tuple<int, std::string, int> getBlockObjectSortKey(frBlockObject* obj)
 
 }  // namespace
 
+odb::Rect FlexDRWorker::getExtBox(const frLayerNum layer_num) const
+{
+  odb::Rect box;
+  getRouteBox().bloat(router_cfg_->getExtDist(layer_num), box);
+  return box;
+}
+
+odb::Rect FlexDRWorker::getDrcBox(const frLayerNum layer_num) const
+{
+  odb::Rect box;
+  getRouteBox().bloat(router_cfg_->getDrcDist(layer_num), box);
+  return box;
+}
+
+bool FlexDRWorker::isInExtBox(const frBlockObject* obj) const
+{
+  switch (obj->typeId()) {
+    case frcPathSeg: {
+      const auto seg = static_cast<const frPathSeg*>(obj);
+      return seg->getBBox().intersects(getExtBox(seg->getLayerNum()));
+    }
+    case frcPatchWire: {
+      const auto patch = static_cast<const frPatchWire*>(obj);
+      return patch->getBBox().intersects(getExtBox(patch->getLayerNum()));
+    }
+    case frcVia: {
+      // A via is context for the rules of all three of its layers.
+      const auto via = static_cast<const frVia*>(obj);
+      const frViaDef* via_def = via->getViaDef();
+      const int dist = std::max({
+          router_cfg_->getExtDist(via_def->getLayer1Num()),
+          router_cfg_->getExtDist(via_def->getCutLayerNum()),
+          router_cfg_->getExtDist(via_def->getLayer2Num()),
+      });
+      odb::Rect box;
+      getRouteBox().bloat(dist, box);
+      return via->getBBox().intersects(box);
+    }
+    default:
+      return true;
+  }
+}
+
+bool FlexDRWorker::isInDrcBox(const frMarker& marker) const
+{
+  return getDrcBox(marker.getLayerNum()).intersects(marker.getBBox());
+}
+
+bool FlexDRWorker::isFixableMarker(const frMarker& marker) const
+{
+  const odb::Rect& route_box = getRouteBox();
+  if (route_box.intersects(marker.getBBox())) {
+    return true;
+  }
+  const auto touches = [&route_box](const auto& sources) {
+    return std::ranges::any_of(sources, [&route_box](const auto& source) {
+      return std::get<1>(source.second).intersects(route_box);
+    });
+  };
+  return touches(marker.getAggressors()) || touches(marker.getVictims());
+}
+
+int FlexDRWorker::countFixableMarkers(
+    const std::vector<frMarker>& markers) const
+{
+  return static_cast<int>(std::ranges::count_if(
+      markers,
+      [this](const frMarker& marker) { return isFixableMarker(marker); }));
+}
+
+int FlexDRWorker::getBestNumMarkers() const
+{
+  return countFixableMarkers(bestMarkers_);
+}
+
 bool FlexDRWorker::isRoutePatchWire(const frPatchWire* pwire) const
 {
   const auto& gridBBox = getRouteBox();
@@ -124,7 +199,10 @@ void FlexDRWorker::initNetObjs_pathSeg(
   const auto gridBBox = getRouteBox();
 
   if (pathSeg->isApPathSeg()) {
-    if (gridBBox.intersects(pathSeg->getApLoc())) {
+    const odb::Rect seg_box(begin, end);
+    if (isRouteApPathSeg(pathSeg)
+        || (isInitDR() ? gridBBox.overlaps(seg_box)
+                       : gridBBox.intersects(seg_box))) {
       netRouteObjs[net].push_back(std::make_unique<drPathSeg>(*pathSeg));
     } else {
       netExtObjs[net].push_back(std::make_unique<drPathSeg>(*pathSeg));
@@ -270,6 +348,9 @@ void FlexDRWorker::initNetObjs(
   std::vector<frBlockObject*> result;
   design->getRegionQuery()->queryDRObj(getExtBox(), result);
   for (auto rptr : result) {
+    if (!isInExtBox(rptr)) {
+      continue;
+    }
     if (rptr->typeId() == frcPathSeg) {
       auto cptr = static_cast<frPathSeg*>(rptr);
       if (cptr->hasNet()) {
@@ -742,6 +823,11 @@ void FlexDRWorker::initNets_initDR(
         const auto [bp, ep] = ps->getPoints();
         const auto& box = getRouteBox();
         const bool onBorder = segOnBorder(box, bp, ep);
+        if (ps->isApPathSeg()) {
+          auto& objs = isRouteApPathSeg(ps) ? vRouteObjs : vExtObjs;
+          objs.push_back(std::move(netRouteObjs[net][i]));
+          continue;
+        }
         if (box.intersects(bp) && box.intersects(ep)
             && (!onBorder
                 || (style.getBeginStyle() == frcTruncateEndStyle
@@ -819,12 +905,16 @@ void FlexDRWorker::initNets_searchRepair_pin2epMap(
       const auto [bp, ep] = obj->getPoints();
       const auto lNum = obj->getLayerNum();
       const frSegStyle style = obj->getStyle();
-      if (getRouteBox().intersects(bp)
+      const bool is_ap = obj->isApPathSeg();
+      if (is_ap && !isRouteApPathSeg(obj)) {
+        continue;
+      }
+      if ((is_ap || getRouteBox().intersects(bp))
           && style.getBeginStyle() == frEndStyle(frcTruncateEndStyle)) {
         initNets_searchRepair_pin2epMap_helper(
             design, net, bp, lNum, pin2epMap);
       }
-      if (getRouteBox().intersects(ep)
+      if ((is_ap || getRouteBox().intersects(ep))
           && style.getEndStyle() == frEndStyle(frcTruncateEndStyle)) {
         initNets_searchRepair_pin2epMap_helper(
             design, net, ep, lNum, pin2epMap);
@@ -1122,7 +1212,8 @@ void FlexDRWorker::initNets_searchRepair(
           auto ps = static_cast<drPathSeg*>(obj.get());
           auto [bp, ep] = ps->getPoints();
           auto& box = getRouteBox();
-          if (box.intersects(bp) && box.intersects(ep)) {
+          if (ps->isApPathSeg() ? isRouteApPathSeg(ps)
+                                : (box.intersects(bp) && box.intersects(ep))) {
             vRouteObjs[subNetIdx].push_back(std::move(netRouteObjs[net][i]));
           } else {
             vExtObjs[subNetIdx].push_back(std::move(netRouteObjs[net][i]));
@@ -1344,6 +1435,20 @@ void FlexDRWorker::initNet_boundary(
         auto ps = static_cast<drPathSeg*>(obj.get());
         const auto [begin, end] = ps->getPoints();
         const frLayerNum lNum = ps->getLayerNum();
+        if (ps->isApPathSeg()) {
+          // boundary pin wherever an external AP stub crosses the route box
+          const odb::Rect seg(begin, end);
+          if (gridBBox.intersects(seg)) {
+            const odb::Rect clip = gridBBox.intersect(seg);
+            if (clip.ll() != begin) {
+              extBounds[{clip.ll(), lNum}] = currArea;
+            }
+            if (clip.ur() != end) {
+              extBounds[{clip.ur(), lNum}] = currArea;
+            }
+          }
+          continue;
+        }
         // vert pathseg
         if (begin.x() == end.x() && begin.x() >= gridBBox.xMin()
             && end.x() <= gridBBox.xMax()) {
@@ -2456,26 +2561,8 @@ void FlexDRWorker::route_queue_update_from_marker(
     std::vector<RouteQueueEntry>& routes,
     frBlockObject* checkingObj)
 {
-  // if shapes don't overlap routeBox, ignore violation
-  if (!getRouteBox().intersects(marker->getBBox())) {
-    bool overlaps = false;
-    for (auto& s : marker->getAggressors()) {
-      if (std::get<1>(s.second).intersects(getRouteBox())) {
-        overlaps = true;
-        break;
-      }
-    }
-    if (!overlaps) {
-      for (auto& s : marker->getVictims()) {
-        if (std::get<1>(s.second).intersects(getRouteBox())) {
-          overlaps = true;
-          break;
-        }
-      }
-      if (!overlaps) {
-        return;
-      }
-    }
+  if (!isFixableMarker(*marker)) {
+    return;
   }
   std::vector<frBlockObject*> uniqueVictimOwners;     // to maintain order
   std::vector<frBlockObject*> uniqueAggressorOwners;  // to maintain order
@@ -2639,26 +2726,8 @@ void FlexDRWorker::getRipUpNetsFromMarker(frMarker* marker,
                                           frOrderedIdSet<drNet*>& nets,
                                           const frCoord bloatDist)
 {
-  // if shapes don't overlap routeBox, ignore violation
-  if (!getRouteBox().intersects(marker->getBBox())) {
-    bool overlaps = false;
-    for (auto& s : marker->getAggressors()) {
-      if (std::get<1>(s.second).intersects(getRouteBox())) {
-        overlaps = true;
-        break;
-      }
-    }
-    if (!overlaps) {
-      for (auto& s : marker->getVictims()) {
-        if (std::get<1>(s.second).intersects(getRouteBox())) {
-          overlaps = true;
-          break;
-        }
-      }
-      if (!overlaps) {
-        return;
-      }
-    }
+  if (!isFixableMarker(*marker)) {
+    return;
   }
   auto bbox = marker->getBBox();
   bbox.bloat(bloatDist, bbox);
@@ -2766,7 +2835,7 @@ void FlexDRWorker::initMazeCost_fixedObj(const frDesign* design)
     } else {
       continue;
     }
-    design->getRegionQuery()->query(getExtBox(), layerNum, result);
+    design->getRegionQuery()->query(getExtBox(layerNum), layerNum, result);
     // process blockage first, then unblock based on pin shape
     for (auto& [box, obj] : result) {
       if ((obj->typeId() == frcBlockage)
@@ -3099,7 +3168,7 @@ void FlexDRWorker::initMazeCost_planarTerm(const frDesign* design)
       continue;
     }
     const frMIdx zIdx = gridGraph_.getMazeZIdx(layerNum);
-    design->getRegionQuery()->query(getExtBox(), layerNum, result);
+    design->getRegionQuery()->query(getExtBox(layerNum), layerNum, result);
     for (auto& [box, obj] : result) {
       // term no bloat
       switch (obj->typeId()) {
@@ -3274,18 +3343,22 @@ void FlexDRWorker::initMarkers(const frDesign* design)
   // get all markers within drc box
   design->getRegionQuery()->queryMarker(getDrcBox(), result);
   for (auto mptr : result) {
+    if (!isInDrcBox(*mptr)) {
+      continue;
+    }
     // check recheck  if true  then markers.clear(), set drWorker bit to check
     // drc at start
-    if (mptr->getConstraint()->typeId()
-        != frConstraintTypeEnum::frcRecheckConstraint) {
+    if (!mptr->getConstraint()
+        || mptr->getConstraint()->typeId()
+               != frConstraintTypeEnum::frcRecheckConstraint) {
       markers_.push_back(*mptr);
     } else {
       needRecheck_ = true;
     }
   }
-  setInitNumMarkers(getNumMarkers());
+  setInitNumMarkers(countFixableMarkers(markers_));
   if (getDRIter() <= 1) {
-    if (getNumMarkers() == 0) {
+    if (getInitNumMarkers() == 0) {
       setInitNumMarkers(1);
     }
   }
@@ -3303,9 +3376,8 @@ void FlexDRWorker::init(const frDesign* design)
   initGridGraph(design);
   initMazeIdx();
   std::unique_ptr<FlexGCWorker> gcWorker = std::make_unique<FlexGCWorker>(
-      design->getTech(), logger_, router_cfg_, this);
-  gcWorker->setExtBox(getExtBox());
-  gcWorker->setDrcBox(getDrcBox());
+      design->getTech(), logger_, router_cfg_, &gc_ctx_);
+  gcWorker->setRouteBox(getRouteBox());
   gcWorker->init(design);
   gcWorker->setEnableSurgicalFix(true);
   setGCWorker(std::move(gcWorker));

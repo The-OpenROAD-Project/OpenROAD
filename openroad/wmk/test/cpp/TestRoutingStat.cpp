@@ -243,11 +243,12 @@ TEST(RoutingStat, ZeroTailExcludesPositiveFractions)
 
 TEST(RoutingStat, DegeneratePopulationsHaveNoEvidence)
 {
-  for (const auto& groups :
-       {std::pair<std::vector<double>, std::vector<double>>{},
-        {{0.5}, {}},
-        {{}, {0.5}},
-        {{0.0}, {0.0}}}) {
+  for (const auto& groups : {
+           std::pair<std::vector<double>, std::vector<double>>{},
+           {{0.5}, {}},
+           {{}, {0.5}},
+           {{0.0}, {0.0}},
+       }) {
     const auto stat = routingStatistics(groups.first, groups.second, 42, 100);
     EXPECT_DOUBLE_EQ(stat.p_r, 1.0);
     EXPECT_DOUBLE_EQ(stat.log10_tail, 0.0);

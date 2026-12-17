@@ -13,6 +13,7 @@
 #include <set>
 #include <string>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -24,7 +25,11 @@
 #include "grt/GRoute.h"
 #include "odb/db.h"
 #include "odb/geom.h"
+#include "sta/Delay.hh"
+#include "sta/Graph.hh"
 #include "sta/MinMax.hh"
+#include "sta/Path.hh"
+#include "sta/Scene.hh"
 #include "stt/SteinerTreeBuilder.h"
 #include "utl/Logger.h"
 #include "utl/ServiceRegistry.h"
@@ -703,12 +708,61 @@ void FastRouteCore::setIncrementalGrt(bool is_incremental)
   is_incremental_grt_ = is_incremental;
 }
 
+void FastRouteCore::updateTotalOverflow()
+{
+  getOverflow3D();
+}
+
+namespace {
+
+float readNetMaxSlack(odb::dbNet* db_net,
+                      const sta::dbNetwork* db_network,
+                      const sta::Graph* graph,
+                      const sta::SceneSet& scenes_set,
+                      const sta::StaState* sta)
+{
+  sta::Slack min_slack = sta::MinMax::min()->initValue();
+  if (db_net == nullptr) {
+    return sta::delayAsFloat(min_slack);
+  }
+  const auto scan_pin = [&](const sta::Pin* pin) {
+    if (!db_network->isLoad(pin)) {
+      return;
+    }
+    sta::Vertex* vertex = graph->pinLoadVertex(pin);
+    if (vertex == nullptr) {
+      return;
+    }
+    sta::VertexPathIterator path_iter(vertex, nullptr, sta::MinMax::max(), sta);
+    while (path_iter.hasNext()) {
+      const sta::Path* path = path_iter.next();
+      if (!scenes_set.contains(path->scene(sta))) {
+        continue;
+      }
+      const sta::Slack path_slack = path->slack(sta);
+      if (sta::delayLess(path_slack, min_slack, sta)) {
+        min_slack = path_slack;
+      }
+    }
+  };
+  for (odb::dbITerm* iterm : db_net->getITerms()) {
+    scan_pin(db_network->dbToSta(iterm));
+  }
+  for (odb::dbBTerm* bterm : db_net->getBTerms()) {
+    scan_pin(db_network->dbToSta(bterm));
+  }
+  return sta::delayAsFloat(min_slack);
+}
+
+}  // namespace
+
 // Update and sort the critical nets. Finally pick a percentage of the
 // nets to use the resistance-aware strategy
 void FastRouteCore::updateSlacks()
 {
   // Check if liberty file was loaded before calculating slack
-  if (sta_->getDbNetwork()->defaultLibertyLibrary() == nullptr
+  sta::dbNetwork* db_network = sta_->getDbNetwork();
+  if (db_network->defaultLibertyLibrary() == nullptr
       || !enable_resistance_aware_) {
     return;
   }
@@ -723,12 +777,33 @@ void FastRouteCore::updateSlacks()
 
   resetWorstMetrics();
 
+  // Compute all required times once before scanning every net in full-chip
+  // GRT so each net query avoids repeated searchPreamble()/seedRequired()
+  // calls and per-pin SceneSet allocations.
+  bool bulk_slack
+      = !is_incremental_grt_ && !db_network->has3DicChip() && !net_ids_.empty();
+  const sta::Graph* graph = nullptr;
+  sta::SceneSet scenes_set;
+  if (bulk_slack) {
+    sta_->ensureGraph();
+    sta_->findRequireds();
+    graph = sta_->graph();
+    if (graph != nullptr) {
+      scenes_set = sta::Scene::sceneSet(sta_->scenes());
+    } else {
+      bulk_slack = false;
+    }
+  }
+
   std::vector<std::pair<int, float>> res_aware_list;
   const int kShortNetThreshold = 3;
 
   for (const int net_id : net_ids_) {
     FrNet* net = nets_[net_id];
-    float slack = getNetSlack(net->getDbNet());
+    const float slack
+        = bulk_slack ? readNetMaxSlack(
+                           net->getDbNet(), db_network, graph, scenes_set, sta_)
+                     : getNetSlack(net->getDbNet());
     net->setSlack(slack);
 
     // Calculate net size (steiner size) and route length
@@ -1747,7 +1822,10 @@ float FastRouteCore::getNetSlack(odb::dbNet* net)
   return sta_->slack(net, sta::MinMax::max());
 }
 
-void FastRouteCore::recoverEdge(const int netID, const int edgeID)
+void FastRouteCore::recoverEdge(
+    const int netID,
+    const int edgeID,
+    std::vector<PendingGraphUpdate>* pending_updates)
 {
   const auto& treeedges = sttrees_[netID].edges;
   const TreeEdge& treeedge = treeedges[edgeID];
@@ -1801,21 +1879,23 @@ void FastRouteCore::recoverEdge(const int netID, const int edgeID)
       if (grids[i].x == grids[i + 1].x)  // a vertical edge
       {
         const int ymin = std::min(grids[i].y, grids[i + 1].y);
-        graph2d_.updateUsageV(grids[i].x, ymin, net, net->getEdgeCost());
-        updateEdge3DUsage(grids[i].x,
-                          ymin,
-                          grids[i].layer,
-                          EdgeDirection::Vertical,
-                          net->getLayerEdgeCost(grids[i].layer));
+        applyUsageUpdate(grids[i].x,
+                         ymin,
+                         grids[i].layer,
+                         EdgeDirection::Vertical,
+                         net,
+                         1,
+                         pending_updates);
       } else if (grids[i].y == grids[i + 1].y)  // a horizontal edge
       {
         const int xmin = std::min(grids[i].x, grids[i + 1].x);
-        graph2d_.updateUsageH(xmin, grids[i].y, net, net->getEdgeCost());
-        updateEdge3DUsage(xmin,
-                          grids[i].y,
-                          grids[i].layer,
-                          EdgeDirection::Horizontal,
-                          net->getLayerEdgeCost(grids[i].layer));
+        applyUsageUpdate(xmin,
+                         grids[i].y,
+                         grids[i].layer,
+                         EdgeDirection::Horizontal,
+                         net,
+                         1,
+                         pending_updates);
       }
     }
   }
@@ -3089,11 +3169,10 @@ int FastRouteCore::splitEdge(std::vector<TreeEdge>& treeedges,
   return new_node_id;
 }
 
-void FastRouteCore::setTreeNodesVariables(const int netID)
+void FastRouteCore::setTreeNodesVariables(
+    const int netID,
+    std::unordered_map<uint32_t, int>& coord_map)
 {
-  // Number of nodes without redundancy in their x and y positions
-  int numpoints = 0;
-
   const int num_terminals = sttrees_[netID].num_terminals;
   auto& treeedges = sttrees_[netID].edges;
   auto& treenodes = sttrees_[netID].nodes;
@@ -3107,9 +3186,7 @@ void FastRouteCore::setTreeNodesVariables(const int netID)
   // multi-pin nets this dominates global routing runtime. We replace the scan
   // with a hash-map keyed by the packed (x,y) position, mapping to the dcor
   // index of the FIRST node inserted at that position. This yields identical
-  // results (same first-match semantics, same xcor_/ycor_/dcor_ contents)
-  // with O(1) average lookups.
-  auto& coord_map = tree_node_coord_dedup_;
+  // results (same first-match semantics) with O(1) average lookups.
   coord_map.clear();
   for (int d = 0; d < sttrees_[netID].num_nodes(); d++) {
     treenodes[d].topL = -1;
@@ -3139,20 +3216,12 @@ void FastRouteCore::setTreeNodesVariables(const int netID)
       // later lookups resolve to the earliest insertion, as the linear scan
       // did.
       coord_map.try_emplace(key, d);
-      xcor_[numpoints] = treenodes[d].x;
-      ycor_[numpoints] = treenodes[d].y;
-      dcor_[numpoints] = d;
-      numpoints++;
     } else {
       const auto it = coord_map.find(key);
       if (it != coord_map.end()) {
         treenodes[d].stackAlias = it->second;
       } else {
         coord_map.emplace(key, d);
-        xcor_[numpoints] = treenodes[d].x;
-        ycor_[numpoints] = treenodes[d].y;
-        dcor_[numpoints] = d;
-        numpoints++;
       }
     }
   }  // loop nodes

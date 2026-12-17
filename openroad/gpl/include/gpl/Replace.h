@@ -6,12 +6,14 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace odb {
 class dbBTerm;
 class dbDatabase;
 class dbInst;
+class dbNet;
 
 }  // namespace odb
 namespace sta {
@@ -135,6 +137,8 @@ struct PlaceOptions
   bool powerDrivenMode = false;
   float powerDrivenNetWeight = 1;
   std::vector<int> powerDrivenClockLeafOverflows{64, 20};
+  // User-given wirelength weight multipliers; nets not listed stay at 1.
+  std::vector<std::pair<odb::dbNet*, float>> customNetWeights{};
   float timingDrivenNetsPercentage = 10;
   float overflow = 0.1;
   int nesterovPlaceMaxIter = 5000;
@@ -164,8 +168,6 @@ struct PlaceOptions
   int initialPlacePerturbationSeed = 1;
   float initialPlacePerturbationDist = -1.0f;
 
-  float routabilityCheckOverflow = 0.3;
-  float routabilitySnapshotOverflow = 0.6;
   float routabilityMaxDensity = 0.99;
   float routabilityTargetRcMetric = 1.01;
   float routabilityInflationRatioCoef = 2;
@@ -177,19 +179,15 @@ struct PlaceOptions
   // grows the design, and past some point the density penalty is handed more
   // area than the floorplan can absorb.
   float routabilityMaxInflationTotal = 0.30;
-  // Wirelength weight applied to the nets that put the most wire into the
-  // congested tiles, and the share of those nets that gets weighted. A net
-  // deposits demand in proportion to its own length, so pulling the worst
-  // offenders shorter takes demand out of the region they cross - unlike
-  // inflating cells, which adds wirelength everywhere.
-  //
-  // Off by default at 1.0. The weight multiplies onto the timing weight, so a
-  // net can be pulled for congestion and criticality at once, and shortening a
-  // net packs its cells tighter into the region that was already congested.
-  // Measured on the flow tests it costs setup slack and clock skew without
-  // buying congestion back, so it stays opt-in until it earns its default.
-  float routabilityNetWeightMax = 1.0;
-  float routabilityCongestedNetsPercentage = 1.0;
+  // Descending overflow thresholds: inflation step i fires once the overflow
+  // falls to threshold i, adding up to routabilityMaxInflationStep of the
+  // original movable area.
+  std::vector<float> routabilityInflationOverflows{0.18f,
+                                                   0.15f,
+                                                   0.13f,
+                                                   0.115f,
+                                                   0.105f};
+  float routabilityMaxInflationStep = 0.06f;
 
   // routability RC metric coefficients
   float routabilityRcK1 = 1.0;
@@ -263,6 +261,14 @@ class Replace
                 const std::string& images_path);
 
  private:
+  // Builds pbc_ and pbVec_ (top level first, then one per group) if they do
+  // not exist yet. Returns whether any instance is placeable.
+  bool initPlacerBase(const PlaceOptions& options,
+                      bool check_density,
+                      bool skip_nets_and_pins);
+  // Errors if pbc_ was built without nets and pins (by
+  // getUniformTargetDensity) and not reset before placement.
+  void checkPlacerBaseHasNets() const;
   bool initNesterovPlace(const PlaceOptions& options,
                          int threads,
                          bool check_density);
@@ -272,6 +278,9 @@ class Replace
   // The top-level (unfenced/full-die) region is always nbVec_[0].
   NesterovBase* getTopLevelNB() const;
   void initIoPinPlace();
+  // Set the custom weight of the GNets holding the listed nets.
+  void applyCustomNetWeights(
+      const std::vector<std::pair<odb::dbNet*, float>>& weights);
 
   odb::dbDatabase* db_ = nullptr;
   sta::dbSta* sta_ = nullptr;

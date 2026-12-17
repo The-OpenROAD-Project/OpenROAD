@@ -293,12 +293,10 @@ void NesterovDeviceContext::initDensityDeviceState(const BinGrid& bg)
                     HostLLUM(h_np_binormal.data(), nbins));
   Kokkos::deep_copy(s.d_bin_nonplace, HostLLUM(h_np.data(), nbins));
 
-  // The Poisson solver's binCntX axis is gpl's fast (y) axis — same swap as
-  // GpuFftBackend's solver member.
-  s.solver = std::make_unique<PoissonSolver>(s.bin_cnt_y,
-                                             s.bin_cnt_x,
-                                             static_cast<float>(s.bin_size_y),
-                                             static_cast<float>(s.bin_size_x));
+  s.solver = std::make_unique<PoissonSolver>(s.bin_cnt_x,
+                                             s.bin_cnt_y,
+                                             static_cast<float>(s.bin_size_x),
+                                             static_cast<float>(s.bin_size_y));
 }
 
 NesterovDeviceContext::DensityIterResult
@@ -354,8 +352,8 @@ void NesterovDeviceContext::syncCoordsToDevice(
 {
   // Inputs must match the device-side allocation; size drift would silently
   // shred the gradient state via Kokkos::deep_copy on mismatched extents.
-  // The cutFillerCells/restoreRemovedFillers path now rebuilds *this so the
-  // assertion stays satisfied, but catch any future caller that forgets.
+  // The cutFillerCells path rebuilds *this so the assertion stays satisfied,
+  // but catch any future caller that forgets.
   assert(static_cast<int>(curSLP.size()) == num_cells_);
   assert(static_cast<int>(prevSLP.size()) == num_cells_);
   assert(static_cast<int>(cur.size()) == num_cells_);

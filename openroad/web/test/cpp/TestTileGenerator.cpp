@@ -28,6 +28,7 @@
 #include "color.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbSet.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "third-party/lodepng/lodepng.h"
@@ -69,16 +70,24 @@ struct DprCase
 };
 
 constexpr DprCase kDprCases[] = {
-    {240, 1.0, "no scaling"},
-    {240, 1.25, "125% display"},
-    {240, 1.3333333333333333, "133%, or 166% at 80% zoom"},
-    {240, 1.5, "150% display"},
-    {240, 1.6666666269302368, "166% display -- the reported case"},
-    {240, 1.75, "175% display"},
-    {240, 2.0, "200%"},
-    {240, 3.0, "300%"},
+    {.css_tile_size = 240, .dpr = 1.0, .what = "no scaling"},
+    {.css_tile_size = 240, .dpr = 1.25, .what = "125% display"},
+    {
+        .css_tile_size = 240,
+        .dpr = 1.3333333333333333,
+        .what = "133%, or 166% at 80% zoom",
+    },
+    {.css_tile_size = 240, .dpr = 1.5, .what = "150% display"},
+    {
+        .css_tile_size = 240,
+        .dpr = 1.6666666269302368,
+        .what = "166% display -- the reported case",
+    },
+    {.css_tile_size = 240, .dpr = 1.75, .what = "175% display"},
+    {.css_tile_size = 240, .dpr = 2.0, .what = "200%"},
+    {.css_tile_size = 240, .dpr = 3.0, .what = "300%"},
     // The size a static report bakes its tiles at, which the viewer keeps.
-    {256, 1.0, "static report"},
+    {.css_tile_size = 256, .dpr = 1.0, .what = "static report"},
 };
 
 // What the client asks the server to render for a case: the exact device-pixel
@@ -91,7 +100,7 @@ int tilePxFor(const DprCase& c)
 enum class Axis
 {
   kColumn,
-  kRow
+  kRow,
 };
 
 // Minimal concrete heat map with a single populated bin, used to exercise
@@ -434,7 +443,7 @@ class TileGeneratorTest : public tst::Nangate45Fixture
     const odb::Rect bounds = tile_gen_->getBounds();
     int iw = 0, ih = 0;
     auto px = tile_gen_->renderImageBuffer(
-        bounds, 0, bounds.maxDXDY() / 256.0, vis, {}, &iw, &ih);
+        bounds, 0, bounds.maxDXDY() / 256.0, vis, Color(), &iw, &ih);
     w = iw;
     h = ih;
     return px;
@@ -512,10 +521,14 @@ class TileGeneratorTest : public tst::Nangate45Fixture
   {
     placeMacro("macro",
                {},
-               {{.name = "A",
-                 .layer = "metal1",
-                 .boxes = {odb::Rect(2000, 2000, 38000, 20000)},
-                 .polygon = {}}});
+               {
+                   {
+                       .name = "A",
+                       .layer = "metal1",
+                       .boxes = {odb::Rect(2000, 2000, 38000, 20000)},
+                       .polygon = {},
+                   },
+               });
   }
 
   // Lit pixels of `rgba` outside `rect` (DBU) grown by one pixel.
@@ -649,10 +662,12 @@ class TileGeneratorTest : public tst::Nangate45Fixture
       const int width = 40000 + 61 * i;
       std::vector<TestPin> pins;
       if (pin_name) {
-        pins.push_back({.name = "a_long_pin_name_to_label",
-                        .layer = "metal1",
-                        .boxes = {odb::Rect(0, 5000, width, 15000)},
-                        .polygon = {}});
+        pins.push_back({
+            .name = "a_long_pin_name_to_label",
+            .layer = "metal1",
+            .boxes = {odb::Rect(0, 5000, width, 15000)},
+            .polygon = {},
+        });
       }
       makeBlockMaster(
           master.c_str(), width, 20000, {}, odb::dbMasterType::BLOCK, pins);
@@ -1265,9 +1280,10 @@ TEST_F(TileGeneratorTest, BlockageHatchRunsUpToTheRightLikeQt)
   // other diagonal it is only as long as the band is wide -- a separation that
   // holds whatever the lattice period is, unlike counting neighbours, where a
   // band a quarter of the period wide already answers to both directions.
+  const int iw = static_cast<int>(w);
+  const int ih = static_cast<int>(h);
   const auto is_hatch = [&](int x, int y) {
-    if (x < 0 || y < 0 || x >= static_cast<int>(w)
-        || y >= static_cast<int>(h)) {
+    if (x < 0 || y < 0 || x >= iw || y >= ih) {
       return false;
     }
     const size_t i = 4UL * (static_cast<unsigned>(y) * w + x);
@@ -1279,8 +1295,8 @@ TEST_F(TileGeneratorTest, BlockageHatchRunsUpToTheRightLikeQt)
   };
   const auto longest_run = [&](int dy) {
     int best = 0;
-    for (int y = 0; y < static_cast<int>(h); ++y) {
-      for (int x = 0; x < static_cast<int>(w); ++x) {
+    for (int y = 0; y < ih; ++y) {
+      for (int x = 0; x < iw; ++x) {
         if (!is_hatch(x, y) || is_hatch(x - 1, y - dy)) {
           continue;  // not the start of a run
         }
@@ -1468,7 +1484,7 @@ TEST_F(TileGeneratorTest, SaveImageStacksCategoriesUnderMetals)
   vis.placement_blockages = false;
   int w = 0, h = 0;
   const auto px = tile_gen_->renderImageBuffer(
-      tile_gen_->getBounds(), 64, 0, vis, {}, &w, &h);
+      tile_gen_->getBounds(), 64, 0, vis, Color(), &w, &h);
   ASSERT_GT(w, 0);
   const size_t centre = 4UL * ((h / 2) * w + w / 2);
   // metal1's obstruction is blue (126,126,255); on top it keeps red near 155,
@@ -1509,128 +1525,188 @@ TEST(ColorTest, LighterAndDarkerMatchQColor)
   };
   // NOLINTBEGIN(modernize-use-designated-initializers)
   const Case cases[] = {
-      {{0, 0, 254, 180},
-       {126, 126, 255, 180},
-       {0, 0, 127, 180},
-       {255, 255, 255, 180}},
-      {{254, 0, 0, 180},
-       {255, 126, 126, 180},
-       {127, 0, 0, 180},
-       {255, 255, 255, 180}},
-      {{9, 221, 0, 180},
-       {84, 255, 76, 180},
-       {4, 110, 0, 180},
-       {255, 255, 255, 180}},
-      {{190, 244, 81, 180},
-       {235, 255, 196, 180},
-       {95, 122, 40, 180},
-       {255, 255, 255, 180}},
-      {{222, 33, 96, 180},
-       {255, 116, 162, 180},
-       {111, 17, 48, 180},
-       {255, 255, 255, 180}},
-      {{32, 216, 253, 180},
-       {157, 239, 255, 180},
-       {16, 108, 126, 180},
-       {255, 255, 255, 180}},
-      {{253, 108, 160, 180},
-       {255, 233, 241, 180},
-       {126, 54, 80, 180},
-       {255, 255, 255, 180}},
-      {{117, 63, 194, 180},
-       {175, 119, 255, 180},
-       {58, 32, 97, 180},
-       {255, 255, 255, 180}},
-      {{128, 155, 49, 180},
-       {192, 232, 74, 180},
-       {64, 77, 24, 180},
-       {255, 255, 255, 180}},
-      {{234, 63, 252, 180},
-       {249, 187, 255, 180},
-       {117, 32, 126, 180},
-       {255, 255, 255, 180}},
-      {{9, 96, 19, 180},
-       {14, 144, 29, 180},
-       {5, 48, 10, 180},
-       {57, 255, 80, 180}},
-      {{214, 120, 239, 180},
-       {250, 232, 255, 180},
-       {107, 60, 119, 180},
-       {255, 255, 255, 180}},
-      {{192, 222, 164, 180},
-       {255, 255, 255, 180},
-       {96, 111, 82, 180},
-       {255, 255, 255, 180}},
-      {{110, 68, 107, 180},
-       {165, 102, 160, 180},
-       {55, 34, 53, 180},
-       {255, 233, 253, 180}},
-      {{126, 126, 255, 180},
-       {253, 253, 255, 180},
-       {63, 63, 127, 180},
-       {255, 255, 255, 180}},
-      {{255, 126, 126, 180},
-       {255, 253, 253, 180},
-       {127, 63, 63, 180},
-       {255, 255, 255, 180}},
+      {
+          {0, 0, 254, 180},
+          {126, 126, 255, 180},
+          {0, 0, 127, 180},
+          {255, 255, 255, 180},
+      },
+      {
+          {254, 0, 0, 180},
+          {255, 126, 126, 180},
+          {127, 0, 0, 180},
+          {255, 255, 255, 180},
+      },
+      {
+          {9, 221, 0, 180},
+          {84, 255, 76, 180},
+          {4, 110, 0, 180},
+          {255, 255, 255, 180},
+      },
+      {
+          {190, 244, 81, 180},
+          {235, 255, 196, 180},
+          {95, 122, 40, 180},
+          {255, 255, 255, 180},
+      },
+      {
+          {222, 33, 96, 180},
+          {255, 116, 162, 180},
+          {111, 17, 48, 180},
+          {255, 255, 255, 180},
+      },
+      {
+          {32, 216, 253, 180},
+          {157, 239, 255, 180},
+          {16, 108, 126, 180},
+          {255, 255, 255, 180},
+      },
+      {
+          {253, 108, 160, 180},
+          {255, 233, 241, 180},
+          {126, 54, 80, 180},
+          {255, 255, 255, 180},
+      },
+      {
+          {117, 63, 194, 180},
+          {175, 119, 255, 180},
+          {58, 32, 97, 180},
+          {255, 255, 255, 180},
+      },
+      {
+          {128, 155, 49, 180},
+          {192, 232, 74, 180},
+          {64, 77, 24, 180},
+          {255, 255, 255, 180},
+      },
+      {
+          {234, 63, 252, 180},
+          {249, 187, 255, 180},
+          {117, 32, 126, 180},
+          {255, 255, 255, 180},
+      },
+      {
+          {9, 96, 19, 180},
+          {14, 144, 29, 180},
+          {5, 48, 10, 180},
+          {57, 255, 80, 180},
+      },
+      {
+          {214, 120, 239, 180},
+          {250, 232, 255, 180},
+          {107, 60, 119, 180},
+          {255, 255, 255, 180},
+      },
+      {
+          {192, 222, 164, 180},
+          {255, 255, 255, 180},
+          {96, 111, 82, 180},
+          {255, 255, 255, 180},
+      },
+      {
+          {110, 68, 107, 180},
+          {165, 102, 160, 180},
+          {55, 34, 53, 180},
+          {255, 233, 253, 180},
+      },
+      {
+          {126, 126, 255, 180},
+          {253, 253, 255, 180},
+          {63, 63, 127, 180},
+          {255, 255, 255, 180},
+      },
+      {
+          {255, 126, 126, 180},
+          {255, 253, 253, 180},
+          {127, 63, 63, 180},
+          {255, 255, 255, 180},
+      },
       {{4, 110, 0, 180}, {6, 165, 0, 180}, {2, 55, 0, 180}, {82, 255, 75, 180}},
-      {{95, 122, 40, 180},
-       {142, 183, 60, 180},
-       {47, 61, 20, 180},
-       {235, 255, 195, 180}},
-      {{111, 17, 48, 180},
-       {166, 25, 72, 180},
-       {55, 8, 24, 180},
-       {255, 117, 163, 180}},
-      {{16, 108, 126, 180},
-       {24, 162, 189, 180},
-       {8, 54, 63, 180},
-       {155, 239, 255, 180}},
-      {{126, 54, 80, 180},
-       {189, 81, 120, 180},
-       {63, 27, 40, 180},
-       {255, 232, 240, 180}},
-      {{58, 32, 97, 180},
-       {87, 48, 145, 180},
-       {29, 16, 48, 180},
-       {174, 120, 255, 180}},
-      {{225, 255, 136, 180},
-       {255, 255, 255, 180},
-       {112, 127, 68, 180},
-       {255, 255, 255, 180}},
-      {{117, 32, 126, 180},
-       {176, 48, 189, 180},
-       {59, 16, 63, 180},
-       {249, 188, 255, 180}},
-      {{18, 192, 38, 180},
-       {57, 255, 80, 180},
-       {9, 96, 19, 180},
-       {255, 255, 255, 180}},
-      {{107, 60, 119, 180},
-       {161, 90, 178, 180},
-       {53, 30, 59, 180},
-       {250, 231, 255, 180}},
-      {{96, 111, 82, 180},
-       {144, 166, 123, 180},
-       {48, 55, 41, 180},
-       {255, 255, 255, 180}},
-      {{220, 136, 214, 180},
-       {255, 233, 253, 180},
-       {110, 68, 107, 180},
-       {255, 255, 255, 180}},
+      {
+          {95, 122, 40, 180},
+          {142, 183, 60, 180},
+          {47, 61, 20, 180},
+          {235, 255, 195, 180},
+      },
+      {
+          {111, 17, 48, 180},
+          {166, 25, 72, 180},
+          {55, 8, 24, 180},
+          {255, 117, 163, 180},
+      },
+      {
+          {16, 108, 126, 180},
+          {24, 162, 189, 180},
+          {8, 54, 63, 180},
+          {155, 239, 255, 180},
+      },
+      {
+          {126, 54, 80, 180},
+          {189, 81, 120, 180},
+          {63, 27, 40, 180},
+          {255, 232, 240, 180},
+      },
+      {
+          {58, 32, 97, 180},
+          {87, 48, 145, 180},
+          {29, 16, 48, 180},
+          {174, 120, 255, 180},
+      },
+      {
+          {225, 255, 136, 180},
+          {255, 255, 255, 180},
+          {112, 127, 68, 180},
+          {255, 255, 255, 180},
+      },
+      {
+          {117, 32, 126, 180},
+          {176, 48, 189, 180},
+          {59, 16, 63, 180},
+          {249, 188, 255, 180},
+      },
+      {
+          {18, 192, 38, 180},
+          {57, 255, 80, 180},
+          {9, 96, 19, 180},
+          {255, 255, 255, 180},
+      },
+      {
+          {107, 60, 119, 180},
+          {161, 90, 178, 180},
+          {53, 30, 59, 180},
+          {250, 231, 255, 180},
+      },
+      {
+          {96, 111, 82, 180},
+          {144, 166, 123, 180},
+          {48, 55, 41, 180},
+          {255, 255, 255, 180},
+      },
+      {
+          {220, 136, 214, 180},
+          {255, 233, 253, 180},
+          {110, 68, 107, 180},
+          {255, 255, 255, 180},
+      },
       {{0, 0, 0, 255}, {0, 0, 0, 255}, {0, 0, 0, 255}, {0, 0, 0, 255}},
-      {{255, 255, 255, 255},
-       {255, 255, 255, 255},
-       {127, 127, 127, 255},
-       {255, 255, 255, 255}},
-      {{128, 128, 128, 100},
-       {192, 192, 192, 100},
-       {64, 64, 64, 100},
-       {255, 255, 255, 100}},
-      {{209, 191, 141, 180},
-       {255, 249, 231, 180},
-       {104, 95, 70, 180},
-       {255, 255, 255, 180}},
+      {
+          {255, 255, 255, 255},
+          {255, 255, 255, 255},
+          {127, 127, 127, 255},
+          {255, 255, 255, 255},
+      },
+      {
+          {128, 128, 128, 100},
+          {192, 192, 192, 100},
+          {64, 64, 64, 100},
+          {255, 255, 255, 100},
+      },
+      {
+          {209, 191, 141, 180},
+          {255, 249, 231, 180},
+          {104, 95, 70, 180},
+          {255, 255, 255, 180},
+      },
   };
   // NOLINTEND(modernize-use-designated-initializers)
   for (const Case& c : cases) {
@@ -1772,52 +1848,52 @@ TEST_F(TileGeneratorTest, GetLayerColorMapMatchesGuiPalette)
   // All 20 routing layers: metal1..metal14 are the seeded kMetalColors palette
   // (#00F, #F00, #0D0, ...), metal15..metal20 are the mt19937(1) overflow.
   const LayerColor kRouting[] = {
-      {"metal1", 0, 0, 254},
-      {"metal2", 254, 0, 0},
-      {"metal3", 9, 221, 0},
-      {"metal4", 190, 244, 81},
-      {"metal5", 222, 33, 96},
-      {"metal6", 32, 216, 253},
-      {"metal7", 253, 108, 160},
-      {"metal8", 117, 63, 194},
-      {"metal9", 128, 155, 49},
-      {"metal10", 234, 63, 252},
-      {"metal11", 9, 96, 19},
-      {"metal12", 214, 120, 239},
-      {"metal13", 192, 222, 164},
-      {"metal14", 110, 68, 107},
+      {.name = "metal1", .r = 0, .g = 0, .b = 254},
+      {.name = "metal2", .r = 254, .g = 0, .b = 0},
+      {.name = "metal3", .r = 9, .g = 221, .b = 0},
+      {.name = "metal4", .r = 190, .g = 244, .b = 81},
+      {.name = "metal5", .r = 222, .g = 33, .b = 96},
+      {.name = "metal6", .r = 32, .g = 216, .b = 253},
+      {.name = "metal7", .r = 253, .g = 108, .b = 160},
+      {.name = "metal8", .r = 117, .g = 63, .b = 194},
+      {.name = "metal9", .r = 128, .g = 155, .b = 49},
+      {.name = "metal10", .r = 234, .g = 63, .b = 252},
+      {.name = "metal11", .r = 9, .g = 96, .b = 19},
+      {.name = "metal12", .r = 214, .g = 120, .b = 239},
+      {.name = "metal13", .r = 192, .g = 222, .b = 164},
+      {.name = "metal14", .r = 110, .g = 68, .b = 107},
       // Overflow (random_color past the 14-entry palette).
-      {"metal15", 99, 98, 82},
-      {"metal16", 63, 193, 166},
-      {"metal17", 200, 166, 92},
-      {"metal18", 124, 126, 173},
-      {"metal19", 137, 246, 68},
-      {"metal20", 242, 216, 153},
+      {.name = "metal15", .r = 99, .g = 98, .b = 82},
+      {.name = "metal16", .r = 63, .g = 193, .b = 166},
+      {.name = "metal17", .r = 200, .g = 166, .b = 92},
+      {.name = "metal18", .r = 124, .g = 126, .b = 173},
+      {.name = "metal19", .r = 137, .g = 246, .b = 68},
+      {.name = "metal20", .r = 242, .g = 216, .b = 153},
   };
 
   // All 19 cut layers: via1..via14 are the seeded kCutColors palette,
   // via15..via19 are the mt19937(1) overflow.
   const LayerColor kCut[] = {
-      {"via1", 126, 126, 255},
-      {"via2", 255, 126, 126},
-      {"via3", 4, 110, 0},
-      {"via4", 95, 122, 40},
-      {"via5", 111, 17, 48},
-      {"via6", 16, 108, 126},
-      {"via7", 126, 54, 80},
-      {"via8", 58, 32, 97},
-      {"via9", 225, 255, 136},
-      {"via10", 117, 32, 126},
-      {"via11", 18, 192, 38},
-      {"via12", 107, 60, 119},
-      {"via13", 96, 111, 82},
-      {"via14", 220, 136, 214},
+      {.name = "via1", .r = 126, .g = 126, .b = 255},
+      {.name = "via2", .r = 255, .g = 126, .b = 126},
+      {.name = "via3", .r = 4, .g = 110, .b = 0},
+      {.name = "via4", .r = 95, .g = 122, .b = 40},
+      {.name = "via5", .r = 111, .g = 17, .b = 48},
+      {.name = "via6", .r = 16, .g = 108, .b = 126},
+      {.name = "via7", .r = 126, .g = 54, .b = 80},
+      {.name = "via8", .r = 58, .g = 32, .b = 97},
+      {.name = "via9", .r = 225, .g = 255, .b = 136},
+      {.name = "via10", .r = 117, .g = 32, .b = 126},
+      {.name = "via11", .r = 18, .g = 192, .b = 38},
+      {.name = "via12", .r = 107, .g = 60, .b = 119},
+      {.name = "via13", .r = 96, .g = 111, .b = 82},
+      {.name = "via14", .r = 220, .g = 136, .b = 214},
       // Overflow (random_color past the 14-entry palette).
-      {"via15", 171, 152, 190},
-      {"via16", 54, 196, 143},
-      {"via17", 104, 79, 102},
-      {"via18", 123, 187, 153},
-      {"via19", 179, 175, 160},
+      {.name = "via15", .r = 171, .g = 152, .b = 190},
+      {.name = "via16", .r = 54, .g = 196, .b = 143},
+      {.name = "via17", .r = 104, .g = 79, .b = 102},
+      {.name = "via18", .r = 123, .g = 187, .b = 153},
+      {.name = "via19", .r = 179, .g = 175, .b = 160},
   };
 
   for (const LayerColor& lc : kRouting) {
@@ -1867,31 +1943,35 @@ TEST_F(TileGeneratorTest, GetLayerColorMapWithBacksideMetals)
 
   // All 20 routing layers: metal1..metal14 are the seeded kMetalColors palette
   // (#00F, #F00, #0D0, ...), metal15..metal20 are the mt19937(1) overflow.
-  const LayerColor kRouting[] = {// Backside
-                                 {"metal1", 209, 191, 141},
-                                 {"metal2", 63, 193, 166},
-                                 {"metal3", 200, 166, 92},
-                                 // Frontside
-                                 {"metal4", 0, 0, 254},
-                                 {"metal5", 254, 0, 0},
-                                 {"metal6", 9, 221, 0},
-                                 {"metal7", 190, 244, 81},
-                                 {"metal8", 222, 33, 96},
-                                 {"metal9", 32, 216, 253}};
+  const LayerColor kRouting[] = {
+      // Backside
+      {.name = "metal1", .r = 209, .g = 191, .b = 141},
+      {.name = "metal2", .r = 63, .g = 193, .b = 166},
+      {.name = "metal3", .r = 200, .g = 166, .b = 92},
+      // Frontside
+      {.name = "metal4", .r = 0, .g = 0, .b = 254},
+      {.name = "metal5", .r = 254, .g = 0, .b = 0},
+      {.name = "metal6", .r = 9, .g = 221, .b = 0},
+      {.name = "metal7", .r = 190, .g = 244, .b = 81},
+      {.name = "metal8", .r = 222, .g = 33, .b = 96},
+      {.name = "metal9", .r = 32, .g = 216, .b = 253},
+  };
 
   // All 19 cut layers: via1..via14 are the seeded kCutColors palette,
   // via15..via19 are the mt19937(1) overflow.
-  const LayerColor kCut[] = {// Backside
-                             {"via1", 99, 98, 82},
-                             {"via2", 171, 152, 190},
-                             {"via3", 54, 196, 143},
-                             // Frontside
-                             {"via4", 126, 126, 255},
-                             {"via5", 255, 126, 126},
-                             {"via6", 4, 110, 0},
-                             {"via7", 95, 122, 40},
-                             {"via8", 111, 17, 48},
-                             {"via9", 16, 108, 126}};
+  const LayerColor kCut[] = {
+      // Backside
+      {.name = "via1", .r = 99, .g = 98, .b = 82},
+      {.name = "via2", .r = 171, .g = 152, .b = 190},
+      {.name = "via3", .r = 54, .g = 196, .b = 143},
+      // Frontside
+      {.name = "via4", .r = 126, .g = 126, .b = 255},
+      {.name = "via5", .r = 255, .g = 126, .b = 126},
+      {.name = "via6", .r = 4, .g = 110, .b = 0},
+      {.name = "via7", .r = 95, .g = 122, .b = 40},
+      {.name = "via8", .r = 111, .g = 17, .b = 48},
+      {.name = "via9", .r = 16, .g = 108, .b = 126},
+  };
 
   for (const LayerColor& lc : kRouting) {
     expectColor(lc.name, lc.r, lc.g, lc.b);
@@ -2011,11 +2091,12 @@ static size_t countPixelsOfColor(const std::vector<unsigned char>& rgba,
 
 // The display option that turns the overlay on; without it the pseudo-layer
 // draws nothing, whatever colors it is handed.
-const TileVisibility kModuleView = [] {
+TileVisibility moduleViewVis()
+{
   TileVisibility vis;
   vis.module_view = true;
   return vis;
-}();
+}
 
 TEST_F(TileGeneratorTest, ModuleOverlayColorsByNameGroupMapping)
 {
@@ -2042,7 +2123,7 @@ TEST_F(TileGeneratorTest, ModuleOverlayColorsByNameGroupMapping)
   unsigned w = 0, h = 0;
   const auto pixels = decodePng(
       tile_gen_->generateTile(
-          "_modules", 0, 0, 0, kModuleView, {}, {}, {}, {}, &colors),
+          "_modules", 0, 0, 0, moduleViewVis(), {}, {}, {}, {}, &colors),
       w,
       h);
 
@@ -2069,7 +2150,7 @@ TEST_F(TileGeneratorTest, DefaultModuleColorsColorAFlatDesignByNameGroup)
   unsigned w = 0, h = 0;
   const auto pixels = decodePng(
       gen.generateTile(
-          "_modules", 0, 0, 0, kModuleView, {}, {}, {}, {}, colors.get()),
+          "_modules", 0, 0, 0, moduleViewVis(), {}, {}, {}, {}, colors.get()),
       w,
       h);
 
@@ -2101,7 +2182,7 @@ TEST_F(TileGeneratorTest, TranslucentModuleColourIsNotQuantized)
   unsigned w = 0, h = 0;
   const auto pixels = decodePng(
       tile_gen_->generateTile(
-          "_modules", 0, 0, 0, kModuleView, {}, {}, {}, {}, &colors),
+          "_modules", 0, 0, 0, moduleViewVis(), {}, {}, {}, {}, &colors),
       w,
       h);
   size_t exact = 0;
@@ -2133,7 +2214,7 @@ TEST_F(TileGeneratorTest, NameGroupMappingIsDroppedAfterAnEdit)
     return countPixelsOfColor(
         decodePng(
             tile_gen_->generateTile(
-                "_modules", 0, 0, 0, kModuleView, {}, {}, {}, {}, &colors),
+                "_modules", 0, 0, 0, moduleViewVis(), {}, {}, {}, {}, &colors),
             w,
             h),
         red);
@@ -2261,14 +2342,17 @@ TEST_F(TileGeneratorTest, RenderOverlayPngFramesChipletsWithNoTopBlock)
   ASSERT_GT(bounds.dx(), 0);
   // A filled rect over the middle half of the design, so it survives the
   // crop-and-resample down to the final image whatever the exact framing is.
-  const std::vector<ColoredRect> rects
-      = {ColoredRect{.rect = odb::Rect(bounds.xMin() + bounds.dx() / 4,
-                                       bounds.yMin() + bounds.dy() / 4,
-                                       bounds.xMin() + 3 * bounds.dx() / 4,
-                                       bounds.yMin() + 3 * bounds.dy() / 4),
-                     .color = Color{.r = 255, .g = 255, .b = 0, .a = 255},
-                     .layer = "",
-                     .filled = true}};
+  const std::vector<ColoredRect> rects = {
+      ColoredRect{
+          .rect = odb::Rect(bounds.xMin() + bounds.dx() / 4,
+                            bounds.yMin() + bounds.dy() / 4,
+                            bounds.xMin() + 3 * bounds.dx() / 4,
+                            bounds.yMin() + 3 * bounds.dy() / 4),
+          .color = Color{.r = 255, .g = 255, .b = 0, .a = 255},
+          .layer = "",
+          .filled = true,
+      },
+  };
 
   auto png = tile_gen_->renderOverlayPng(/*width_px=*/512, rects, {});
   ASSERT_FALSE(png.empty()) << "overlay dropped for a block-less top chip";
@@ -2354,11 +2438,14 @@ TEST_F(TileGeneratorTest, RenderOverlayPngCropsToBoundsWithNoMargin)
   // image over, the color has to reach all four edges of the image.
   const odb::Rect bounds = tile_gen_->getBounds();
   ASSERT_GT(bounds.dx(), 0);
-  const std::vector<ColoredRect> rects
-      = {ColoredRect{.rect = bounds,
-                     .color = Color{.r = 255, .g = 255, .b = 0, .a = 255},
-                     .layer = "",
-                     .filled = true}};
+  const std::vector<ColoredRect> rects = {
+      ColoredRect{
+          .rect = bounds,
+          .color = Color{.r = 255, .g = 255, .b = 0, .a = 255},
+          .layer = "",
+          .filled = true,
+      },
+  };
 
   constexpr int kWidthPx = 512;
   auto png = tile_gen_->renderOverlayPng(kWidthPx, rects, {});
@@ -2406,14 +2493,17 @@ TEST_F(TileGeneratorTest, RenderOverlayPngOfATallDesignIsCapped)
   // A rect over the bottom tenth only: cutting the image would drop it.
   const odb::Rect bounds = tile_gen_->getBounds();
   ASSERT_GT(bounds.dx(), 0);
-  const std::vector<ColoredRect> rects
-      = {ColoredRect{.rect = odb::Rect(bounds.xMin(),
-                                       bounds.yMin(),
-                                       bounds.xMax(),
-                                       bounds.yMin() + bounds.dy() / 10),
-                     .color = Color{.r = 255, .g = 255, .b = 0, .a = 255},
-                     .layer = "",
-                     .filled = true}};
+  const std::vector<ColoredRect> rects = {
+      ColoredRect{
+          .rect = odb::Rect(bounds.xMin(),
+                            bounds.yMin(),
+                            bounds.xMax(),
+                            bounds.yMin() + bounds.dy() / 10),
+          .color = Color{.r = 255, .g = 255, .b = 0, .a = 255},
+          .layer = "",
+          .filled = true,
+      },
+  };
   // Wide enough that the height comes out 1.5 times the ceiling.
   const int width_px
       = static_cast<int>(1.5 * 16384 * bounds.dx() / bounds.dy());
@@ -3163,14 +3253,17 @@ struct LayerPassRecorder
 
   LayerPassRecorder()
   {
-    TileGenerator::setRendererHooks({.draw = [this](std::vector<unsigned char>&,
-                                                    const TileFrame&,
-                                                    bool,
-                                                    odb::dbTechLayer* layer) {
-      if (layer != nullptr) {
-        layers.push_back(layer);
-      }
-    }});
+    TileGenerator::setRendererHooks({
+        .draw =
+            [this](std::vector<unsigned char>&,
+                   const TileFrame&,
+                   bool,
+                   odb::dbTechLayer* layer) {
+              if (layer != nullptr) {
+                layers.push_back(layer);
+              }
+            },
+    });
   }
   LayerPassRecorder(const LayerPassRecorder&) = delete;
   LayerPassRecorder& operator=(const LayerPassRecorder&) = delete;
@@ -3294,8 +3387,10 @@ TEST_F(TileGeneratorTest,
       << "fixture no longer reproduces the block-less top chip";
 
   TimingPathSummary path;
-  path.data_nodes = {TimingNode{.pin_name = "die0/buf1/Z"},
-                     TimingNode{.pin_name = "die1/buf2/A"}};
+  path.data_nodes = {
+      TimingNode{.pin_name = "die0/buf1/Z"},
+      TimingNode{.pin_name = "die1/buf2/A"},
+  };
 
   std::vector<ColoredRect> rects;
   std::vector<FlightLine> lines;
@@ -3332,9 +3427,10 @@ TEST_F(TileGeneratorTest, CollectTimingPathShapesDrawsACommonClockHopOnce)
   ASSERT_NE(root->findChipInst("die1"), nullptr);
   makeTileGen();
 
-  const std::vector<TimingNode> hop
-      = {TimingNode{.pin_name = "die0/buf1/Z", .is_clock = true},
-         TimingNode{.pin_name = "die1/buf2/A", .is_clock = true}};
+  const std::vector<TimingNode> hop = {
+      TimingNode{.pin_name = "die0/buf1/Z", .is_clock = true},
+      TimingNode{.pin_name = "die1/buf2/A", .is_clock = true},
+  };
   TimingPathSummary path;
   path.data_nodes = hop;
   path.capture_nodes = hop;
@@ -3361,10 +3457,12 @@ TEST_F(TileGeneratorTest, CollectTimingStageShapesDrawsUnroutedHop)
   makeTileGen();
 
   TimingPathSummary path;
-  path.data_nodes = {TimingNode{.pin_name = "buf1/A"},
-                     TimingNode{.pin_name = "buf1/Z"},
-                     TimingNode{.pin_name = "buf2/A"},
-                     TimingNode{.pin_name = "buf2/Z"}};
+  path.data_nodes = {
+      TimingNode{.pin_name = "buf1/A"},
+      TimingNode{.pin_name = "buf1/Z"},
+      TimingNode{.pin_name = "buf2/A"},
+      TimingNode{.pin_name = "buf2/Z"},
+  };
 
   int x = 0;
   int y = 0;
@@ -3425,7 +3523,7 @@ TEST_F(TileGeneratorTest, GenerateTileReturnsValidPng)
 TEST_F(TileGeneratorTest, TileContentRegistersWithIdealGrid)
 {
   constexpr int kZoom = 10;
-  const int num_tiles = 1 << kZoom;
+  const int num_tiles = static_cast<int>(1u << static_cast<unsigned>(kZoom));
 
   // Pin the block bbox to the same known square as the die, so getBounds()
   // (their union, plus the label margin) is that square, and with it the
@@ -3555,7 +3653,7 @@ TEST_F(TileGeneratorTest, TileContentRegistersWithIdealGrid)
 TEST_F(TileGeneratorTest, ExplicitTilePixelCountIsHonoured)
 {
   constexpr int kZoom = 10;
-  const int num_tiles = 1 << kZoom;
+  const int num_tiles = static_cast<int>(1u << static_cast<unsigned>(kZoom));
   // What a 255 CSS px tile is worth on a 1.6667 display: whole, unlike 256.
   constexpr int kDeviceExactPx = 425;
   const double dpr = 425.0 / 255.0;
@@ -3639,7 +3737,7 @@ TEST_F(TileGeneratorTest, ExplicitTilePixelCountIsHonoured)
 TEST_F(TileGeneratorTest, ShapeCrossingTileSeamStaysWhole)
 {
   constexpr int kZoom = 10;
-  const int num_tiles = 1 << kZoom;
+  const int num_tiles = static_cast<int>(1u << static_cast<unsigned>(kZoom));
 
   odb::dbMaster* master = lib_->findMaster("BUF_X16");
   ASSERT_NE(master, nullptr);
@@ -3748,7 +3846,7 @@ TEST_F(TileGeneratorTest, TilePixelCountIsExactAcrossDprMatrix)
                                             0,
                                             0,
                                             0,
-                                            TileVisibility{},
+                                            TileVisibility(),
                                             {},
                                             {},
                                             {},
@@ -3782,7 +3880,7 @@ TEST_F(TileGeneratorTest, TilePixelCountFallsBackToDprWhenUnspecified)
                                       0,
                                       0,
                                       0,
-                                      TileVisibility{},
+                                      TileVisibility(),
                                       {},
                                       {},
                                       {},
@@ -3818,7 +3916,7 @@ TEST_F(TileGeneratorTest, TilePixelCountAndDprAreIndependent)
                                       0,
                                       0,
                                       0,
-                                      TileVisibility{},
+                                      TileVisibility(),
                                       {},
                                       {},
                                       {},
@@ -3877,7 +3975,7 @@ TEST_F(TileGeneratorTest, OverlayTileHonoursTheRequestedPixelCount)
 TEST_F(TileGeneratorTest, OverlayTileRegistersWithTheLayerTileGrid)
 {
   constexpr int kZoom = 4;
-  const int num_tiles = 1 << kZoom;
+  const int num_tiles = static_cast<int>(1u << static_cast<unsigned>(kZoom));
   placeInst("BUF_X16", "buf1", 0, 0);
   makeTileGen();
   const odb::Rect bounds = tile_gen_->getBounds();
@@ -3890,11 +3988,12 @@ TEST_F(TileGeneratorTest, OverlayTileRegistersWithTheLayerTileGrid)
   const double org_x = bounds.xMin() + column * tile_dbu;
   const double org_y = bounds.yMin() + row * tile_dbu;
   const int edge_dbu = static_cast<int>(std::llround(org_x + tile_dbu / 2));
-  const std::vector<odb::Rect> highlight
-      = {odb::Rect(static_cast<int>(std::llround(org_x - tile_dbu)),
-                   static_cast<int>(std::llround(org_y - tile_dbu)),
-                   edge_dbu,
-                   static_cast<int>(std::llround(org_y + 2 * tile_dbu)))};
+  const std::vector<odb::Rect> highlight = {
+      odb::Rect(static_cast<int>(std::llround(org_x - tile_dbu)),
+                static_cast<int>(std::llround(org_y - tile_dbu)),
+                edge_dbu,
+                static_cast<int>(std::llround(org_y + 2 * tile_dbu))),
+  };
 
   for (const DprCase& dpr_case : kDprCases) {
     const int dim = tilePxFor(dpr_case);
@@ -4390,10 +4489,14 @@ TEST_F(TileGeneratorTest, PinNamesStayInsideTheirPin)
   const odb::Rect pin(14000, 17000, 26000, 23000);
   placeMacro("macro",
              {},
-             {{.name = "a_pin_name_much_too_long_for_its_box_to_hold",
-               .layer = "metal1",
-               .boxes = {pin},
-               .polygon = {}}});
+             {
+                 {
+                     .name = "a_pin_name_much_too_long_for_its_box_to_hold",
+                     .layer = "metal1",
+                     .boxes = {pin},
+                     .polygon = {},
+                 },
+             });
 
   unsigned w = 0, h = 0;
   const auto px = decodePng(labelsTile(pinNamesOnlyVis()), w, h);
@@ -4425,11 +4528,15 @@ TEST_F(TileGeneratorTest, PinNamesIncludePolygonPins)
   placeMacro(
       "macro",
       {},
-      {{.name = "P",
-        .layer = "metal1",
-        .boxes = {},
-        .polygon
-        = {{2000, 2000}, {38000, 2000}, {38000, 20000}, {2000, 20000}}}});
+      {
+          {
+              .name = "P",
+              .layer = "metal1",
+              .boxes = {},
+              .polygon
+              = {{2000, 2000}, {38000, 2000}, {38000, 20000}, {2000, 20000}},
+          },
+      });
 
   EXPECT_FALSE(TileGenerator::isBlankTilePng(labelsTile(pinNamesOnlyVis())));
 }
@@ -4548,10 +4655,11 @@ TEST_F(TileGeneratorTest, NameCullDoesNotDependOnPinNames)
                     static_cast<int>(36 * kDbuPerPx),
                     static_cast<int>((25 + 0.25 * i) * kDbuPerPx),
                     {});
+    const int row = i / 7;
     placeInst(master.c_str(),
               ("i" + std::to_string(i)).c_str(),
               static_cast<int>(((i % 7) * 36 + 0.5) * kDbuPerPx),
-              static_cast<int>(((i / 7) * 36 + 0.5) * kDbuPerPx));
+              static_cast<int>((row * 36 + 0.5) * kDbuPerPx));
   }
   makeTileGen();
   tile_gen_->eagerInit();
@@ -4577,10 +4685,26 @@ TEST_F(TileGeneratorTest, OverlayFlagsParsedFromJson)
     bool default_val;
   };
   const FlagCase cases[] = {
-      {"access_points", &TileVisibility::access_points, false},
-      {"regions", &TileVisibility::regions, true},
-      {"mfg_grid", &TileVisibility::mfg_grid, false},
-      {"gcell_grid", &TileVisibility::gcell_grid, false},
+      {
+          .key = "access_points",
+          .field = &TileVisibility::access_points,
+          .default_val = false,
+      },
+      {
+          .key = "regions",
+          .field = &TileVisibility::regions,
+          .default_val = true,
+      },
+      {
+          .key = "mfg_grid",
+          .field = &TileVisibility::mfg_grid,
+          .default_val = false,
+      },
+      {
+          .key = "gcell_grid",
+          .field = &TileVisibility::gcell_grid,
+          .default_val = false,
+      },
   };
   for (const auto& c : cases) {
     TileVisibility vis_default;
@@ -4858,8 +4982,9 @@ TEST_F(TileGeneratorTest, MfgGridDecimatesBelowLodInsteadOfHiding)
   // And it must be a readable lattice, not a smear: consecutive dot columns
   // have to sit at least ~kMinViewablePx apart.
   const int iw = static_cast<int>(w);
+  const int ih = static_cast<int>(h);
   std::set<int> cols;
-  for (int y = 0; y < static_cast<int>(h); ++y) {
+  for (int y = 0; y < ih; ++y) {
     for (int x = 0; x < iw; ++x) {
       if (pixels[(static_cast<size_t>(y) * iw + x) * 4 + 3] > 0) {
         cols.insert(x);
@@ -4947,8 +5072,9 @@ TEST_F(TileGeneratorTest, MfgGridLatticeIsSeamlessAcrossTiles)
       = decodePng(tile_gen_->generateTile("_mfg_grid", 1, 1, 0, vis), w, h);
   const int iw = static_cast<int>(w);
   auto rows = [&](const std::vector<unsigned char>& px) {
+    const int ih = static_cast<int>(h);
     std::set<int> r;
-    for (int y = 0; y < static_cast<int>(h); ++y) {
+    for (int y = 0; y < ih; ++y) {
       for (int x = 0; x < iw; ++x) {
         if (px[(static_cast<size_t>(y) * iw + x) * 4 + 3] > 0) {
           r.insert(y);
@@ -5011,11 +5137,13 @@ TEST_F(TileGeneratorTest, DieAndCoreOutlinesOnInstancesLayer)
 
 TEST_F(TileGeneratorTest, PolygonFloorplanOutlineFollowsDiagonalEdge)
 {
-  const odb::Polygon die({odb::Point(0, 0),
-                          odb::Point(4000, 0),
-                          odb::Point(4000, 3000),
-                          odb::Point(2500, 4000),
-                          odb::Point(0, 4000)});
+  const odb::Polygon die({
+      odb::Point(0, 0),
+      odb::Point(4000, 0),
+      odb::Point(4000, 3000),
+      odb::Point(2500, 4000),
+      odb::Point(0, 4000),
+  });
   block_->setDieArea(die);
   placeInst("BUF_X16", "buf1", 0, 0);
   makeTileGen();
@@ -5457,7 +5585,7 @@ TEST_F(TileGeneratorTest, FlywireSlopePreservedAtExtremeZoom)
   constexpr int kZoom = 15;
   constexpr int kSlopeDivisor = 8;
   const odb::Rect bounds = tile_gen_->getBounds();
-  const int num_tiles = 1 << kZoom;
+  const int num_tiles = static_cast<int>(1u << static_cast<unsigned>(kZoom));
   const double tile_dbu = bounds.maxDXDY() / static_cast<double>(num_tiles);
   // Offsets are relative to the bounds, not to the die area.
   const int diag_offset = bounds.maxDXDY() / 4;
@@ -5467,12 +5595,15 @@ TEST_F(TileGeneratorTest, FlywireSlopePreservedAtExtremeZoom)
   // Same index on both axes, so the tile origin is on the bounds' diagonal too.
   const int tile_idx = static_cast<int>(diag_offset / tile_dbu);
   ASSERT_LT(tile_idx, num_tiles);
-  const std::vector<FlightLine> lines
-      = {FlightLine{.p1 = odb::Point(on_diagonal.x() - far,
-                                     on_diagonal.y() - far / kSlopeDivisor),
-                    .p2 = odb::Point(on_diagonal.x() + far,
-                                     on_diagonal.y() + far / kSlopeDivisor),
-                    .color = Color{.r = 255, .g = 255, .b = 0, .a = 255}}};
+  const std::vector<FlightLine> lines = {
+      FlightLine{
+          .p1 = odb::Point(on_diagonal.x() - far,
+                           on_diagonal.y() - far / kSlopeDivisor),
+          .p2 = odb::Point(on_diagonal.x() + far,
+                           on_diagonal.y() + far / kSlopeDivisor),
+          .color = Color{.r = 255, .g = 255, .b = 0, .a = 255},
+      },
+  };
 
   // Leaflet y counts from the top, hence the flip on the y index only.
   auto png = tile_gen_->generateOverlayTile(kZoom,
@@ -5668,8 +5799,18 @@ TEST_F(TileGeneratorTest, FocusNetEmptySetSameAsNull)
 
   // Empty focus_net_ids should behave the same as nullptr (all nets visible).
   std::set<uint32_t> empty_set;
-  auto png = tile_gen_->generateTile(
-      "metal1", 0, 0, 0, {}, {}, {}, {}, {}, nullptr, nullptr, &empty_set);
+  auto png = tile_gen_->generateTile("metal1",
+                                     0,
+                                     0,
+                                     0,
+                                     TileVisibility(),
+                                     {},
+                                     {},
+                                     {},
+                                     {},
+                                     nullptr,
+                                     nullptr,
+                                     &empty_set);
   ASSERT_FALSE(png.empty());
 
   unsigned w = 0, h = 0;
@@ -5687,8 +5828,18 @@ TEST_F(TileGeneratorTest, FocusNetNonMatchingIdProducesValidTile)
   // Should produce a valid tile (instances still drawn, just net shapes
   // filtered).
   std::set<uint32_t> focus_ids{99999};
-  auto png = tile_gen_->generateTile(
-      "metal1", 0, 0, 0, {}, {}, {}, {}, {}, nullptr, nullptr, &focus_ids);
+  auto png = tile_gen_->generateTile("metal1",
+                                     0,
+                                     0,
+                                     0,
+                                     TileVisibility(),
+                                     {},
+                                     {},
+                                     {},
+                                     {},
+                                     nullptr,
+                                     nullptr,
+                                     &focus_ids);
   ASSERT_FALSE(png.empty());
 
   unsigned w = 0, h = 0;
@@ -5706,8 +5857,18 @@ TEST_F(TileGeneratorTest, FocusNetWithRealNetId)
   // Focus on the created net's ID.  Even without routing shapes,
   // the tile should be generated without errors.
   std::set<uint32_t> focus_ids{net->getId()};
-  auto png = tile_gen_->generateTile(
-      "metal1", 0, 0, 0, {}, {}, {}, {}, {}, nullptr, nullptr, &focus_ids);
+  auto png = tile_gen_->generateTile("metal1",
+                                     0,
+                                     0,
+                                     0,
+                                     TileVisibility(),
+                                     {},
+                                     {},
+                                     {},
+                                     {},
+                                     nullptr,
+                                     nullptr,
+                                     &focus_ids);
   ASSERT_FALSE(png.empty());
 
   unsigned w = 0, h = 0;
@@ -5724,7 +5885,7 @@ TEST_F(TileGeneratorTest, FocusNetNullPtrAllowsAllNets)
   // nullptr means no focus filtering — should match default behavior.
   auto png_default = tile_gen_->generateTile("metal1", 0, 0, 0);
   auto png_null = tile_gen_->generateTile(
-      "metal1", 0, 0, 0, {}, {}, {}, {}, {}, nullptr, nullptr);
+      "metal1", 0, 0, 0, TileVisibility(), {}, {}, {}, {}, nullptr, nullptr);
   EXPECT_EQ(png_default, png_null);
 }
 
@@ -5735,8 +5896,8 @@ TEST_F(TileGeneratorTest, SemiTransparentOverlayUsesStraightAlpha)
   makeTileGen();
 
   const odb::Rect rect(0, 0, 100000, 100000);
-  auto png
-      = tile_gen_->generateTile("nonexistent_layer", 0, 0, 0, {}, {rect}, {});
+  auto png = tile_gen_->generateTile(
+      "nonexistent_layer", 0, 0, 0, TileVisibility(), {rect}, {});
 
   unsigned w = 0;
   unsigned h = 0;
@@ -5900,7 +6061,7 @@ TEST_F(RowRenderingTest, IndividualSitesDrawnWhenZoomedIn)
   // 256 tiles → ~400 DBU per tile, so the 380 DBU site clears the 5 px gate
   // and a whole tile still fits inside the row's 2800 DBU height.
   const int zoom = 8;
-  const int num_tiles = 1 << zoom;
+  const int num_tiles = static_cast<int>(1u << static_cast<unsigned>(zoom));
   const odb::Rect bounds = tile_gen_->getBounds();
   const double tile_dbu = static_cast<double>(bounds.maxDXDY()) / num_tiles;
   const odb::Rect row_box = row_->getBBox();
@@ -6075,20 +6236,24 @@ struct RendererSelectRecorder
 
   void install()
   {
-    TileGenerator::setRendererHooks(
-        {.select = [this](odb::dbTechLayer* layer,
-                          const odb::Rect& region,
-                          std::vector<SelectionResult>& out) {
-          asked.emplace_back(layer != nullptr ? layer->getName() : "");
-          if (layer == nullptr && claim_on_null_pass) {
-            out.push_back({std::any{},
-                           "renderer-object",
-                           "GCell",
-                           region,
-                           odb::dbTransform(),
-                           /*is_inst=*/false});
-          }
-        }});
+    TileGenerator::setRendererHooks({
+        .select =
+            [this](odb::dbTechLayer* layer,
+                   const odb::Rect& region,
+                   std::vector<SelectionResult>& out) {
+              asked.emplace_back(layer != nullptr ? layer->getName() : "");
+              if (layer == nullptr && claim_on_null_pass) {
+                out.push_back({
+                    .object = std::any{},
+                    .name = "renderer-object",
+                    .type_name = "GCell",
+                    .bbox = region,
+                    .world_xfm = odb::dbTransform(),
+                    .is_inst = false,
+                });
+              }
+            },
+    });
   }
 
   static void clear() { TileGenerator::setRendererHooks({}); }
@@ -6498,7 +6663,7 @@ TEST_F(MoireArrayTest, DotFootprintsCrossTileEdgesWithoutASeam)
       = decodePng(tile_gen_->generateTile("_instances", 1, 1, 0, vis), w, h);
   ASSERT_EQ(w, 256u);
   // Column ink across the two tiles side by side.
-  std::vector<double> ink(2 * w, 0.0);
+  std::vector<double> ink(static_cast<size_t>(w) * 2, 0.0);
   for (unsigned y = 0; y < h; ++y) {
     for (unsigned x = 0; x < w; ++x) {
       ink[x] += left[(static_cast<size_t>(y) * w + x) * 4 + 3];
@@ -6794,7 +6959,7 @@ TEST_F(TileGeneratorTest, HiDpiTileRendersAtDeviceResolution)
                                      0,
                                      0,
                                      0,
-                                     /*vis=*/{},
+                                     /*vis=*/TileVisibility(),
                                      /*highlight_rects=*/{},
                                      /*highlight_polys=*/{},
                                      /*colored_rects=*/{},
@@ -7192,8 +7357,10 @@ TEST_F(TileGeneratorTest, TileCacheStoresEvictsAndPromotes)
   constexpr size_t kCap = 512;  // mirrors TileGenerator::kTileCacheCap
   for (size_t i = 0; i < kCap + 10; ++i) {
     tile_gen_->tileCachePut("k" + std::to_string(i),
-                            {static_cast<unsigned char>(i & 0xff),
-                             static_cast<unsigned char>((i >> 8) & 0xff)});
+                            {
+                                static_cast<unsigned char>(i & 0xff),
+                                static_cast<unsigned char>((i >> 8) & 0xff),
+                            });
   }
   EXPECT_EQ(tile_gen_->tileCacheSize(), kCap);
 
@@ -7372,15 +7539,18 @@ struct DbuScaleCase
 // 100000 are the exact powers of ten, where a log10 that lands a hair high
 // would ceil() to one digit too many.
 constexpr DbuScaleCase kDbuScales[] = {
-    {1.0, 0, "1"},
-    {100.0, 2, "0.01"},
-    {200.0, 3, "0.005"},
-    {1000.0, 3, "0.001"},   // sky130, asap7, ihp-sg13g2
-    {2000.0, 4, "0.0005"},  // Nangate45
-    {4000.0, 4, "0.0003"},  // not a divisor of 10^4 — nearest grid point
-    {10000.0, 4, "0.0001"},
-    {20000.0, 5, "0.00005"},
-    {100000.0, 5, "0.00001"},
+    {.dbu_per_micron = 1.0, .precision = 0, .one_dbu = "1"},
+    {.dbu_per_micron = 100.0, .precision = 2, .one_dbu = "0.01"},
+    {.dbu_per_micron = 200.0, .precision = 3, .one_dbu = "0.005"},
+    // sky130, asap7, ihp-sg13g2
+    {.dbu_per_micron = 1000.0, .precision = 3, .one_dbu = "0.001"},
+    // Nangate45
+    {.dbu_per_micron = 2000.0, .precision = 4, .one_dbu = "0.0005"},
+    // not a divisor of 10^4 — nearest grid point
+    {.dbu_per_micron = 4000.0, .precision = 4, .one_dbu = "0.0003"},
+    {.dbu_per_micron = 10000.0, .precision = 4, .one_dbu = "0.0001"},
+    {.dbu_per_micron = 20000.0, .precision = 5, .one_dbu = "0.00005"},
+    {.dbu_per_micron = 100000.0, .precision = 5, .one_dbu = "0.00001"},
 };
 
 TEST(DbuFormatTest, PrecisionMatchesTheDatabaseScale)
@@ -7526,7 +7696,11 @@ TEST_F(TileGeneratorTest, IndexedEncodingPreservesTheLayerColour)
   // only require that the layer's own colour survives the round trip intact:
   // a palette that shifted or quantized it would leave this exact tuple absent.
   const std::array<unsigned char, 4> layer_color{
-      expected.r, expected.g, expected.b, expected.a};
+      expected.r,
+      expected.g,
+      expected.b,
+      expected.a,
+  };
   EXPECT_TRUE(colors_seen.contains(layer_color))
       << "the layer colour must reach the client unchanged";
 }
@@ -7544,7 +7718,11 @@ TEST_F(TileGeneratorTest, OffGridHeatMapTileIsStillADecodablePng)
   {
     int z, x, y;
   };
-  for (const Coord& c : {Coord{0, -1, 0}, Coord{0, 3, 7}, Coord{2, 9999, 0}}) {
+  for (const Coord& c : {
+           Coord{.z = 0, .x = -1, .y = 0},
+           Coord{.z = 0, .x = 3, .y = 7},
+           Coord{.z = 2, .x = 9999, .y = 0},
+       }) {
     const std::vector<unsigned char> png
         = tile_gen_->generateHeatMapTile(*heatmap_, c.z, c.x, c.y);
     ASSERT_FALSE(png.empty()) << "z/x/y=" << c.z << "/" << c.x << "/" << c.y;
@@ -7574,20 +7752,21 @@ TEST_F(TileGeneratorTest, BlankIsRecognizedAtEveryRenderedSize)
   // the overlay size it filters at, whose blank encodings are 102 and 125
   // bytes.  A single threshold cannot separate content from blank across both.
   for (const double dpr : {1.0, 2.0}) {
-    const std::vector<unsigned char> blank = tile_gen_->generateTile("metal1",
-                                                                     0,
-                                                                     0,
-                                                                     0,
-                                                                     {},
-                                                                     {},
-                                                                     {},
-                                                                     {},
-                                                                     {},
-                                                                     nullptr,
-                                                                     nullptr,
-                                                                     nullptr,
-                                                                     nullptr,
-                                                                     dpr);
+    const std::vector<unsigned char> blank
+        = tile_gen_->generateTile("metal1",
+                                  0,
+                                  0,
+                                  0,
+                                  TileVisibility(),
+                                  {},
+                                  {},
+                                  {},
+                                  {},
+                                  nullptr,
+                                  nullptr,
+                                  nullptr,
+                                  nullptr,
+                                  dpr);
     ASSERT_FALSE(blank.empty()) << "dpr=" << dpr;
     unsigned width = 0;
     unsigned height = 0;
@@ -7601,7 +7780,7 @@ TEST_F(TileGeneratorTest, BlankIsRecognizedAtEveryRenderedSize)
                                   0,
                                   0,
                                   0,
-                                  {},
+                                  TileVisibility(),
                                   {},
                                   {},
                                   {},
@@ -7689,16 +7868,19 @@ struct DebugOverlayRecorder
 
   void install()
   {
-    TileGenerator::setRendererHooks({.draw = [this](std::vector<unsigned char>&,
-                                                    const TileFrame&,
-                                                    bool,
-                                                    odb::dbTechLayer* layer) {
-      if (layer != nullptr) {
-        layer_calls.emplace_back(layer->getName());
-      } else {
-        ++object_calls;
-      }
-    }});
+    TileGenerator::setRendererHooks({
+        .draw =
+            [this](std::vector<unsigned char>&,
+                   const TileFrame&,
+                   bool,
+                   odb::dbTechLayer* layer) {
+              if (layer != nullptr) {
+                layer_calls.emplace_back(layer->getName());
+              } else {
+                ++object_calls;
+              }
+            },
+    });
   }
 
   static void clear() { TileGenerator::setRendererHooks({}); }
@@ -7856,11 +8038,12 @@ TEST_F(TileGeneratorTest, RendererHooksSurviveConcurrentInstallAndCall)
 
   std::thread installer([&] {
     for (int i = 0; i < kIterations && !stop.load(); ++i) {
-      TileGenerator::setRendererHooks(
-          {.draw = [&draws](std::vector<unsigned char>&,
-                            const TileFrame&,
-                            bool,
-                            odb::dbTechLayer*) { ++draws; }});
+      TileGenerator::setRendererHooks({
+          .draw = [&draws](std::vector<unsigned char>&,
+                           const TileFrame&,
+                           bool,
+                           odb::dbTechLayer*) { ++draws; },
+      });
       TileGenerator::setRendererHooks({});
     }
   });
@@ -7960,7 +8143,7 @@ class LayerExtentsTest : public TileGeneratorTest
   {
     const boost::json::object resp = serializeLayerExtentsResponse(*tile_gen_);
     ASSERT_TRUE(resp.at("supported").as_bool());
-    const int n = 1 << z;
+    const int n = static_cast<int>(1u << static_cast<unsigned>(z));
     for (const std::string& name : layers) {
       ASSERT_TRUE(resp.at("layers").as_object().contains(name)) << name;
       int drawn = 0;
@@ -8000,9 +8183,9 @@ TEST_F(LayerExtentsTest, EmptyLayerHasNoExtent)
       = extents->layers.at("metal10");
   EXPECT_FALSE(m10.shapes || m10.inst_pins || m10.blockages
                || m10.routing_obstructions || m10.fills);
-  ASSERT_TRUE(extents->layers.at("metal3").shapes.has_value());
-  EXPECT_EQ(*extents->layers.at("metal3").shapes,
-            odb::Rect(10000, 20000, 60000, 22000));
+  const auto& m3_shapes = extents->layers.at("metal3").shapes;
+  ASSERT_TRUE(m3_shapes.has_value());
+  EXPECT_EQ(*m3_shapes, odb::Rect(10000, 20000, 60000, 22000));
   // Pseudo layers are not tech layers and are never listed.
   EXPECT_FALSE(extents->layers.contains("_instances"));
 }
@@ -8094,9 +8277,9 @@ TEST_F(LayerExtentsTest, ShapesAddedLaterAreCovered)
                       62000,
                       odb::dbWireShapeType::STRIPE);
   const auto after_first = tile_gen_->layerExtents();
-  ASSERT_TRUE(after_first->layers.at("metal7").shapes.has_value());
-  EXPECT_EQ(*after_first->layers.at("metal7").shapes,
-            odb::Rect(60000, 60000, 90000, 62000));
+  const auto& m7_shapes = after_first->layers.at("metal7").shapes;
+  ASSERT_TRUE(m7_shapes.has_value());
+  EXPECT_EQ(*m7_shapes, odb::Rect(60000, 60000, 90000, 62000));
 
   // Two more edits with no read between them: the second finds the index
   // already invalid and fires no refresh of its own, but the next fetch must

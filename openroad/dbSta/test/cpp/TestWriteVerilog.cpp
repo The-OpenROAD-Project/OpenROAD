@@ -28,6 +28,8 @@
 
 namespace sta {
 
+namespace {
+
 class TestWriteVerilog : public tst::IntegratedFixture
 {
  public:
@@ -37,6 +39,8 @@ class TestWriteVerilog : public tst::IntegratedFixture
   {
   }
 };
+
+}  // namespace
 
 // Verifies that write_verilog -remove_cells does not drop hierarchical
 // instances when a liberty cell is removed.

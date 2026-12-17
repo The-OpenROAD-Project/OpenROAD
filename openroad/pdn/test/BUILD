@@ -1,6 +1,7 @@
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
-load("//test:regression.bzl", "doc_check_test", "regression_test")
+load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
 
@@ -133,6 +134,7 @@ COMPULSORY_TESTS = [
     "macros_grid_through",
     "macros_grid_through_without_middle",
     "macros_narrow_channel",
+    "macros_narrow_channel_capped",
     "macros_narrow_channel_jog",
     "macros_narrow_channel_large_spacing",
     "macros_narrow_channel_overlap",
@@ -460,7 +462,7 @@ man_tcl_check_test(
     module = "pdn",
 )
 
-doc_check_test(
+readme_msgs_check_test(
     name = "pdn_readme_msgs_check",
     data = [
         "//openroad/pdn:doc_files",

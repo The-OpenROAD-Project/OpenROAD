@@ -5,9 +5,9 @@
 //
 // K_density_gather: per-inst, find overlapping bins via density half-sizes,
 // compute clipped rectangle overlap area, accumulate overlap × E_field ×
-// smoothing_scale. The solver→gpl axis swap + 0.5× field scale come from the
-// shared adapter in poissonSolver.h (same constant used by the host unpack
-// in GpuFftBackend::solve).
+// smoothing_scale. The 0.5× field scale comes from the shared adapter in
+// poissonSolver.h (same constant used by the host unpack in
+// GpuFftBackend::solve).
 
 #include "densityOp.h"
 
@@ -143,7 +143,7 @@ void launchDensityGather(KokkosDeviceState& ds,
             // the PoissonSolver's flat layout). NOT the bin grid's
             // [y * binCntX + x] layout.
             const int fft_idx = bxi * bcy + byi;
-            // Axis swap + 0.5× scale via shared adapter.
+            // 0.5× scale via shared adapter.
             const GplField f = solverToGplField(d_bin_elec_x(fft_idx),
                                                 d_bin_elec_y(fft_idx));
 

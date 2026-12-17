@@ -537,11 +537,15 @@ void SetupParallelEvalPolicy::onChunksEvaluated(BatchPool& pool,
                                                 const BatchScope& scope,
                                                 const size_t next_endpoint)
 {
-  // The cells of the scanned endpoints are prepared only when their moves can
-  // enter the batch: most batches fill with path-driver moves and skip them.
-  if (shouldEvaluateCaptureCells(pool.selection, scope.batch_cap)) {
-    evaluateChunk(pool, collectCaptureCellTargets(next_endpoint));
-    selectBatch(pool, scope.batch_cap);
+  // Prepare capture-cell targets for the scanned endpoints so they compete by
+  // priority score alongside path-driver moves.
+  if (shouldEvaluateCaptureCells()) {
+    std::vector<Target> capture_targets
+        = collectCaptureCellTargets(next_endpoint);
+    if (!capture_targets.empty()) {
+      evaluateChunk(pool, std::move(capture_targets));
+      selectBatch(pool, scope.batch_cap);
+    }
   }
 }
 
@@ -559,20 +563,13 @@ std::vector<Target> SetupParallelEvalPolicy::collectCaptureCellTargets(
   return targets;
 }
 
-bool SetupParallelEvalPolicy::shouldEvaluateCaptureCells(
-    const BatchSelection& selection,
-    const int batch_cap) const
+bool SetupParallelEvalPolicy::shouldEvaluateCaptureCells() const
 {
   // A capturing flip-flop sets its endpoint's required time, which only a
-  // move that takes capture-cell targets changes.
-  if (!hasGeneratorFor(kCaptureCellView)) {
-    return false;
-  }
-
-  // Its move takes a slot the path-driver moves leave, or one the stalled
-  // WNS reserves for the worst endpoints.
-  return std::cmp_less(selection.evaluation_indices.size(), batch_cap)
-         || stall_.wnsStalled();
+  // move that takes capture-cell targets changes.  Always prepare capture
+  // cells when a generator is available so they compete by priority score
+  // alongside path-driver moves rather than waiting for WNS stall.
+  return hasGeneratorFor(kCaptureCellView);
 }
 
 bool SetupParallelEvalPolicy::generatorAllowed(
@@ -640,7 +637,7 @@ std::vector<BatchCandidate> SetupParallelEvalPolicy::makeBatchCandidates(
          .local_score = local_score,
          .priority_score = weighted ? bottleneck_->bottleneckPriorityScore(
                                           local_score,
-                                          best.target().vertex(resizer_),
+                                          best.target().repairVertex(resizer_),
                                           policy_config_.parallel_eval.priority)
                                     : local_score,
          .endpoint_slack = sta::delayAsFloat(best.target().slack),
