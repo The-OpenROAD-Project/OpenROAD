@@ -229,6 +229,20 @@ class FlexGridGraph
       }
     }
   }
+  std::pair<frMIdx, frMIdx> getIdxRangeX(frCoord x_min, frCoord x_max) const
+  {
+    const frMIdx lo
+        = std::ranges::lower_bound(xCoords_, x_min) - xCoords_.begin();
+    const int hi = std::ranges::upper_bound(xCoords_, x_max) - xCoords_.begin();
+    return {lo, static_cast<frMIdx>(std::max(0, hi - 1))};
+  }
+  std::pair<frMIdx, frMIdx> getIdxRangeY(frCoord y_min, frCoord y_max) const
+  {
+    const frMIdx lo
+        = std::ranges::lower_bound(yCoords_, y_min) - yCoords_.begin();
+    const int hi = std::ranges::upper_bound(yCoords_, y_max) - yCoords_.begin();
+    return {lo, static_cast<frMIdx>(std::max(0, hi - 1))};
+  }
   // Like getIdxBox, but narrowed to the nodes that have state. The result is
   // empty (mIdx2 below mIdx1) when the box covers none of them.
   void getNodeIdxBox(FlexMazeIdx& mIdx1,
@@ -597,6 +611,63 @@ class FlexGridGraph
       node.routeShapeCostVia = 0;
     }
   }
+  void addMarkerCostPlanarTrack(frMIdx x,
+                                frMIdx y,
+                                frMIdx z,
+                                std::vector<frMIdx>& newly_marked)
+  {
+    if (!isValid(x, y, z)) {
+      return;
+    }
+    const frMIdx idx = getIdx(x, y, z);
+    Node& node = nodes_[idx];
+    if (node.markerCostPlanar == 0) {
+      newly_marked.push_back(idx);
+    }
+    node.markerCostPlanar = addToByte(node.markerCostPlanar, 10);
+  }
+  void addMarkerCostPlanarRangeX(frMIdx x_lo,
+                                 frMIdx x_hi,
+                                 frMIdx y,
+                                 frMIdx z,
+                                 std::vector<frMIdx>& newly_marked)
+  {
+    if (y < node_y_lo_ || y > node_y_hi_ || z < 0
+        || z >= static_cast<frMIdx>(zCoords_.size())) {
+      return;
+    }
+    const frMIdx lo = std::max(x_lo, node_x_lo_);
+    const frMIdx hi = std::min(x_hi, node_x_hi_);
+    if (lo > hi) {
+      return;
+    }
+    const frMIdx step = (getZDir(z) == odb::dbTechLayerDir::HORIZONTAL)
+                            ? 1
+                            : (node_y_hi_ - node_y_lo_ + 1);
+    addMarkerCostPlanarStrided(
+        getIdx(lo, y, z), step, hi - lo + 1, newly_marked);
+  }
+  void addMarkerCostPlanarRangeY(frMIdx x,
+                                 frMIdx y_lo,
+                                 frMIdx y_hi,
+                                 frMIdx z,
+                                 std::vector<frMIdx>& newly_marked)
+  {
+    if (x < node_x_lo_ || x > node_x_hi_ || z < 0
+        || z >= static_cast<frMIdx>(zCoords_.size())) {
+      return;
+    }
+    const frMIdx lo = std::max(y_lo, node_y_lo_);
+    const frMIdx hi = std::min(y_hi, node_y_hi_);
+    if (lo > hi) {
+      return;
+    }
+    const frMIdx step = (getZDir(z) == odb::dbTechLayerDir::VERTICAL)
+                            ? 1
+                            : (node_x_hi_ - node_x_lo_ + 1);
+    addMarkerCostPlanarStrided(
+        getIdx(x, lo, z), step, hi - lo + 1, newly_marked);
+  }
   void addMarkerCostPlanar(frMIdx x, frMIdx y, frMIdx z)
   {
     if (!isValid(x, y, z)) {
@@ -604,6 +675,37 @@ class FlexGridGraph
     }
     auto& node = nodes_[getIdx(x, y, z)];
     node.markerCostPlanar = addToByte(node.markerCostPlanar, 10);
+  }
+  bool getValidIdx(frMIdx x, frMIdx y, frMIdx z, frMIdx& idx) const
+  {
+    if (!isValid(x, y, z)) {
+      return false;
+    }
+    idx = getIdx(x, y, z);
+    return true;
+  }
+  void addMarkerCostViaByIdx(frMIdx idx)
+  {
+    auto& node = nodes_[idx];
+    node.markerCostVia = addToByte(node.markerCostVia, 10);
+  }
+  bool decayMarkerCostPlanarByIdx(frMIdx idx, float d)
+  {
+    Node& node = nodes_[idx];
+    int currCost = node.markerCostPlanar;
+    currCost *= d;
+    currCost = std::max(0, currCost);
+    node.markerCostPlanar = currCost;
+    return (node.markerCostPlanar == 0);
+  }
+  bool decayMarkerCostViaByIdx(frMIdx idx, float d)
+  {
+    Node& node = nodes_[idx];
+    int currCost = node.markerCostVia;
+    currCost *= d;
+    currCost = std::max(0, currCost);
+    node.markerCostVia = currCost;
+    return (node.markerCostVia == 0);
   }
   void addMarkerCostVia(frMIdx x, frMIdx y, frMIdx z)
   {
@@ -1475,6 +1577,19 @@ class FlexGridGraph
       const std::map<frLayerNum, frTrackPattern*>& ySubMap) const;
 
  private:
+  void addMarkerCostPlanarStrided(frMIdx idx,
+                                  frMIdx step,
+                                  int count,
+                                  std::vector<frMIdx>& newly_marked)
+  {
+    for (int k = 0; k < count; ++k, idx += step) {
+      Node& node = nodes_[idx];
+      if (node.markerCostPlanar == 0) {
+        newly_marked.push_back(idx);
+      }
+      node.markerCostPlanar = addToByte(node.markerCostPlanar, 10);
+    }
+  }
   bool outOfDieVia(frMIdx x, frMIdx y, frMIdx z, const odb::Rect& dieBox);
   bool hasOutOfDieViol(frMIdx x, frMIdx y, frMIdx z);
   bool isWorkerBorder(frMIdx v, bool isVert);

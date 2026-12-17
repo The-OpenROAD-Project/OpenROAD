@@ -671,8 +671,11 @@ void FlexDRWorker::cleanup()
 {
   gcWorker_.reset();
   apSVia_.clear();
-  planarHistoryMarkers_.clear();
-  viaHistoryMarkers_.clear();
+  planarHistoryIdxs_.clear();
+  planarHistoryIdxs_.shrink_to_fit();
+  viaHistory_.cleanup();
+  invalidViaHistoryMarkers_.clear();
+  invalidViaHistoryMarkers_.shrink_to_fit();
   historyMarkers_.clear();
   historyMarkers_.shrink_to_fit();
   for (auto& net : getNets()) {

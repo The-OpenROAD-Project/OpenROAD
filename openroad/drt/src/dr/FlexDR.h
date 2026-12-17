@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <list>
@@ -316,6 +317,22 @@ class FlexGCWorker;
 class FlexDRWorker
 {
  public:
+  struct ViaHistoryIndexSet
+  {
+    bool insert(frMIdx idx);
+    void erase(frMIdx idx);
+    void clearTombstonesIfEmpty();
+    void cleanup();
+    std::vector<frMIdx>& idxs() { return idxs_; }
+    const std::vector<frMIdx>& idxs() const { return idxs_; }
+    size_t tombstoneCount() const { return tombstones_; }
+
+   private:
+    std::vector<frMIdx> idxs_;
+    std::vector<int32_t> table_;
+    size_t tombstones_{0};
+  };
+
   // constructors
   FlexDRWorker(FlexDRViaData* via_data,
                frDesign* design,
@@ -582,8 +599,9 @@ class FlexDRWorker
   int pinCnt_{0};
   int initNumMarkers_{0};
   std::map<FlexMazeIdx, drAccessPattern*> apSVia_;
-  std::set<FlexMazeIdx> planarHistoryMarkers_;
-  std::set<FlexMazeIdx> viaHistoryMarkers_;
+  std::vector<frMIdx> planarHistoryIdxs_;
+  ViaHistoryIndexSet viaHistory_;
+  std::vector<FlexMazeIdx> invalidViaHistoryMarkers_;
   std::vector<std::set<FlexMazeIdx>> historyMarkers_;
 
   // local storage
