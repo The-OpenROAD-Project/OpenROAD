@@ -786,15 +786,10 @@ void LatencyBalancer::balanceLatencies(int nodeId)
       odb::Rect clkInputBBox = clkInput->getBBox();
       srcX = clkInputBBox.xCenter();
       srcY = clkInputBBox.yCenter();
-    } else if (odb::dbNet* clkNet = root_->getClock().getNetObj();
-               clkNet && clkNet->getFirstOutput()) {
-      clkNet->getFirstOutput()->getAvgXY(&srcX, &srcY);
     } else {
-      logger_->warn(CTS,
-                    181,
-                    "Clock net {} has no driver or port; skipping latency "
-                    "balancing.",
-                    rootNet->getName());
+      for (int child : node->childrenIds) {
+        balanceLatencies(child);
+      }
       return;
     }
   } else {
