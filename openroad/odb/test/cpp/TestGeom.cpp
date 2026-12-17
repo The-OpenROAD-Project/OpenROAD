@@ -614,9 +614,13 @@ TEST(geom, test_boost_merge_polygons_polygons)
 TEST(geom, test_decompose_three_vertex_polygon_is_empty)
 {
   const std::vector<Point> vertices{
-      Point(2000, 8000), Point(8000, 2000), Point(2000, 2000)};
+      Point(2000, 8000),
+      Point(8000, 2000),
+      Point(2000, 2000),
+  };
   for (std::size_t offset = 0; offset < vertices.size(); ++offset) {
     std::vector<Point> open_ring;
+    open_ring.reserve(vertices.size());
     for (std::size_t i = 0; i < vertices.size(); ++i) {
       open_ring.push_back(vertices[(i + offset) % vertices.size()]);
     }
