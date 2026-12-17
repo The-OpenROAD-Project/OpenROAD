@@ -2603,10 +2603,6 @@ static size_t getCommonLength(const std::string& string1,
 }
 
 // Get VT swappable cells including the source cell itself
-// Use cache to store equivalent cell list as follows:
-// BUF_X1_RVT  : { BUF_X1_RVT, BUF_X1_LVT, BUF_X1_SLVT }
-// BUF_X1_LVT  : { BUF_X1_RVT, BUF_X1_LVT, BUF_X1_SLVT }
-// BUF_X1_SLVT : { BUF_X1_RVT, BUF_X1_LVT, BUF_X1_SLVT }
 // If there are multiple cells in a VT category,
 // keep only one cell that most closely matches the source cell name
 sta::LibertyCellSeq Resizer::getVTEquivCells(sta::LibertyCell* source_cell)
@@ -2749,21 +2745,11 @@ sta::LibertyCellSeq Resizer::getVTEquivCells(sta::LibertyCell* source_cell)
         return leak1.value_or(0.0) < leak2.value_or(0.0);
       });
 
-  // Map all equivalent cells to the same list
-  // BUF_X1_RVT  : { BUF_X1_RVT, BUF_X1_LVT, BUF_X1_SLVT }
-  // BUF_X1_LVT  : { BUF_X1_RVT, BUF_X1_LVT, BUF_X1_SLVT }
-  // BUF_X1_SLVT : { BUF_X1_RVT, BUF_X1_LVT, BUF_X1_SLVT }
-  vt_equiv_cells_cache_[source_cell] = std::move(vt_equiv_cells);
-  const sta::LibertyCellSeq& vt_equiv_cells_new
-      = vt_equiv_cells_cache_[source_cell];
-  // The list of a dont_use source cell holds that cell, so it is not shared:
-  // the other cells must not move to a dont_use cell.
-  if (!dontUse(source_cell)) {
-    for (sta::LibertyCell* equiv_cell : vt_equiv_cells_new) {
-      vt_equiv_cells_cache_[equiv_cell] = vt_equiv_cells_new;
-    }
-  }
-  return vt_equiv_cells_cache_[source_cell];
+  // Ties break by source_cell's name prefix, and only source_cell is kept in
+  // its own VT. Do not share this cache entry with other cells.
+  auto [it, _]
+      = vt_equiv_cells_cache_.emplace(source_cell, std::move(vt_equiv_cells));
+  return it->second;
 }
 
 void Resizer::checkLibertyForAllCorners()

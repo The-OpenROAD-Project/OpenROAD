@@ -232,6 +232,10 @@ class GridGraph
   // travel with the net, so adopt/release sites cannot disagree.
   void addTreeUsage(const GRNet& net);
   void removeTreeUsage(const GRNet& net);
+  // Adds or removes the net in one pass and returns the net overflow change on
+  // its touched edges at or above min_routing_layer.
+  double addTreeUsageWithDelta(const GRNet& net);
+  double removeTreeUsageWithDelta(const GRNet& net);
 
   /**
    * @brief Removes the demand previously added for a routing tree.
@@ -414,6 +418,7 @@ class GridGraph
                   bool rip_up = false,
                   const std::vector<double>& net_costs = {},
                   bool adopted = false);
+  double commitTreeWithDelta(const GRNet& net, bool rip_up);
   // Track length of the pad a via stack spanning [low, high] puts on
   // `layer`: the end pads on `low` and `high`, and on intermediate layers
   // the larger of the overlapping pads of the vias below and above.
@@ -474,6 +479,7 @@ class GridGraph
     DemandKind kind;
     PointT source;  // the gcell of the wire or the via stack
   };
+  void checkWireMinLayer(const TreeDemand& charge) const;
   // Visits each edge charge commitTree deposits for a tree, in its order:
   // the wires, the wrong-way pads, then the via pads.
   template <typename F>
@@ -536,6 +542,9 @@ class GridGraph
   std::vector<int> max_h_overflow_;
   std::vector<int> max_v_overflow_;
   bool congestion_info_dirty_ = true;
+  // Reusable scratch buffers for single-pass commitTreeWithDelta().
+  std::vector<TreeDemand> commit_charges_;
+  std::vector<std::array<int, 3>> commit_touched_edges_;
   const Constants constants_;
   // RRR slope multiplier. 1.0 leaves the cost surface unchanged.
   double cost_multiplier_ = 1.0;

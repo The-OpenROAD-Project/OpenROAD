@@ -25,15 +25,13 @@ sta::define_cmd_args "global_placement" {\
     [-initial_place_max_fanout initial_place_max_fanout]\
     [-routability_use_grt]\
     [-routability_target_rc_metric routability_target_rc_metric]\
-    [-routability_check_overflow routability_check_overflow]\
-    [-routability_snapshot_overflow routability_snapshot_overflow]\
     [-routability_max_density routability_max_density]\
     [-routability_inflation_ratio_coef routability_inflation_ratio_coef]\
     [-routability_max_inflation_ratio routability_max_inflation_ratio]\
     [-routability_min_congestion_for_inflation routability_min_congestion_for_inflation]\
     [-routability_max_inflation_total routability_max_inflation_total]\
-    [-routability_net_weight_max routability_net_weight_max]\
-    [-routability_congested_nets_percentage routability_congested_nets_percentage]\
+    [-routability_inflation_overflow routability_inflation_overflow]\
+    [-routability_max_inflation_step routability_max_inflation_step]\
     [-routability_rc_coefficients routability_rc_coefficients]\
     [-keep_resize_below_overflow keep_resize_below_overflow]\
     [-timing_driven_net_reweight_overflow timing_driven_net_reweight_overflow]\
@@ -59,15 +57,14 @@ proc global_placement { args } {
       -min_phi_coef -max_phi_coef -overflow \
       -reference_hpwl \
       -initial_place_max_iter -initial_place_max_fanout \
-      -routability_check_overflow -routability_snapshot_overflow \
       -routability_max_density \
       -routability_target_rc_metric \
       -routability_inflation_ratio_coef \
       -routability_max_inflation_ratio \
       -routability_min_congestion_for_inflation \
       -routability_max_inflation_total \
-      -routability_net_weight_max \
-      -routability_congested_nets_percentage \
+      -routability_inflation_overflow \
+      -routability_max_inflation_step \
       -routability_rc_coefficients \
       -timing_driven_net_reweight_overflow \
       -timing_driven_net_weight_max \
@@ -108,6 +105,27 @@ proc global_placement { args } {
     if { [info exists flags(-skip_nesterov_place)] } {
       utl::error GPL 182 "-place_ios cannot be used with -skip_nesterov_place placement."
     }
+  }
+
+  if { [info exists keys(-routability_inflation_overflow)] } {
+    set thresholds $keys(-routability_inflation_overflow)
+    set prev 1.0
+    set valid [expr { [llength $thresholds] > 0 }]
+    foreach threshold $thresholds {
+      if { ![string is double -strict $threshold] || $threshold < 0 || $threshold > $prev } {
+        set valid 0
+        break
+      }
+      set prev $threshold
+    }
+    if { !$valid } {
+      utl::error GPL 436 "-routability_inflation_overflow must be a non-empty\
+        list of overflow thresholds in \[0, 1\] in descending order."
+    }
+  }
+  if { [info exists keys(-routability_max_inflation_step)] } {
+    sta::check_positive_float "-routability_max_inflation_step" \
+      $keys(-routability_max_inflation_step)
   }
 
   if { [info exists flags(-incremental)] } {

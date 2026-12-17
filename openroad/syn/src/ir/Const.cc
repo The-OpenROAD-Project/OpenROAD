@@ -322,12 +322,12 @@ Const Const::udiv(const Const& other) const
     remainder.bits_[0] = bits_[k];
 
     // Trial subtraction: remainder - other.
-    Const trial = remainder.adc(other.not_(), Trit::One).slice(0, n);
+    const Const trial = remainder.adc(other.not_(), Trit::One);
     // Borrow = NOT carry out of the n-bit subtraction.
-    Trit carry_out = remainder.adc(other.not_(), Trit::One)[n];
+    const Trit carry_out = trial[n];
     // carry_out=1 means no borrow (R >= b), carry_out=0 means borrow (R < b).
     if (carry_out == Trit::One) {
-      remainder = trial;
+      remainder = trial.slice(0, n);
       quotient.bits_[k] = Trit::One;
     }
   }
@@ -353,10 +353,10 @@ Const Const::umod(const Const& other) const
     }
     remainder.bits_[0] = bits_[k];
 
-    Const trial = remainder.adc(other.not_(), Trit::One).slice(0, n);
-    Trit carry_out = remainder.adc(other.not_(), Trit::One)[n];
+    const Const trial = remainder.adc(other.not_(), Trit::One);
+    const Trit carry_out = trial[n];
     if (carry_out == Trit::One) {
-      remainder = trial;
+      remainder = trial.slice(0, n);
     }
   }
   return remainder;

@@ -534,9 +534,10 @@ void FlexGridGraph::initTracks(
     }
     dbTechLayerDir currPrefRouteDir = layer->getDir();
     for (auto& tp : design->getTopBlock()->getTrackPatterns(currLayerNum)) {
-      // allow wrongway if global variable and design rule allow
+      // Load only preferred-direction tracks when wrong-way routing uses
+      // adjacent layers (USENONPREFTRACKS) or is forbidden (unidirectional).
       bool flag
-          = (router_cfg_->USENONPREFTRACKS && !layer->isUnidirectional())
+          = (router_cfg_->USENONPREFTRACKS || layer->isUnidirectional())
                 ? (tp->isHorizontal()
                    && currPrefRouteDir == dbTechLayerDir::VERTICAL)
                       || (!tp->isHorizontal()

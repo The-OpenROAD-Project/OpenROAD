@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2025, The OpenROAD Authors
 
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include "PdnTest.h"
 #include "connect.h"
+#include "grid.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
+#include "odb/isotropy.h"
 #include "odb/lefin.h"
 #include "shape.h"
-#include "techlayer.h"
 #include "tst/db_fixture.h"
 #include "tst/physical_builder.h"
 #include "via.h"
@@ -464,10 +468,12 @@ TEST_F(TestShape, RectWithLargestHalo)
 {
   Shape s(metal1_, power_, odb::Rect(0, 0, 100, 50));
   s.setObstruction(odb::Rect(-3, -2, 105, 52));  // l=3, b=2, r=5, t=2
-  Shape::ObstructionHalo halo{/*left=*/10,
-                              /*top=*/4,
-                              /*right=*/1,
-                              /*bottom=*/0};
+  Shape::ObstructionHalo halo{
+      .left = 10,
+      .top = 4,
+      .right = 1,
+      .bottom = 0,
+  };
   const odb::Rect r = s.getRectWithLargestObstructionHalo(halo);
   EXPECT_EQ(r.xMin(), -10);  // max(3, 10) on left
   EXPECT_EQ(r.yMin(), -2);   // max(2, 0) on bottom
@@ -481,7 +487,12 @@ TEST_F(TestShape, RectWithLargestHaloIgnoresDieAbsence)
   Shape s(metal1_, odb::Rect(0, 0, 100, 50), Shape::kObs);
   s.setObstruction(odb::Rect(-3, -2, 105, 52));
   s.setIsDieAbsence();
-  const Shape::ObstructionHalo halo{10, 4, 1, 0};
+  const Shape::ObstructionHalo halo{
+      .left = 10,
+      .top = 4,
+      .right = 1,
+      .bottom = 0,
+  };
   EXPECT_EQ(s.getRectWithLargestObstructionHalo(halo), s.getRect());
 }
 
@@ -1276,6 +1287,43 @@ TEST_F(TestShape, PopulateMapFromDbSkipsUnfixedBPins)
   ShapeVectorMap map;
   Shape::populateMapFromDb(net, map);
   EXPECT_TRUE(map.empty());
+}
+
+// A FIXED supply-only CLASS CORE cell contributes only its non-pin routing/cut
+// OBS as blocking keepouts; pin-coincident OBS, cell pins, and non-routing/cut
+// OBS layers are omitted.
+TEST_F(TestShape, MakeInitialObstructionsReadsFixedSupplyOnlyCoreCell)
+{
+  odb::dbTechLayer* feol = odb::dbTechLayer::create(
+      tech(), "masterslice", odb::dbTechLayerType::MASTERSLICE);
+  odb::dbLib* lib
+      = odb::dbLib::create(block()->getDb(), "phys_lib", tech(), '/');
+  odb::dbMaster* cap = odb::dbMaster::create(lib, "ENDCAP_CORE");
+  cap->setType(odb::dbMasterType::CORE);
+  cap->setWidth(100);
+  cap->setHeight(200);
+  odb::dbMTerm* vss_pin = odb::dbMTerm::create(
+      cap, "VSS", odb::dbIoType::INOUT, odb::dbSigType::GROUND);
+  odb::dbMPin* mpin = odb::dbMPin::create(vss_pin);
+  odb::dbBox::create(mpin, metal1_, 0, 0, 100, 40);
+  // OBS covers both the VSS pin [0, 40] and a top keepout [160, 200].
+  odb::dbBox::create(cap, metal1_, 0, 0, 100, 40);
+  odb::dbBox::create(cap, metal1_, 0, 160, 100, 200);
+  odb::dbBox::create(cap, feol, 0, 0, 100, 200);
+  cap->setFrozen();
+
+  odb::dbInst* inst = odb::dbInst::create(block(), cap, "cap0");
+  inst->setOrigin(0, 0);
+  inst->setPlacementStatus(odb::dbPlacementStatus::LOCKED);
+  inst->findITerm("VSS")->connect(ground_);
+
+  ShapeVectorMap obs;
+  Grid::makeInitialObstructions(block(), obs, {}, {}, getLogger());
+  EXPECT_EQ(obs.count(feol), 0u);
+  ASSERT_EQ(obs.count(metal1_), 1u);
+  ASSERT_EQ(obs[metal1_].size(), 1u);
+  EXPECT_EQ(obs[metal1_][0]->getRect(), odb::Rect(0, 160, 100, 200));
+  EXPECT_EQ(obs[metal1_][0]->getNet(), nullptr);
 }
 
 // -------- generateObstruction with spacing rules --------

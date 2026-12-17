@@ -11,11 +11,11 @@
 #include "db/infra/frBox.h"
 #include "db/obj/frBlock.h"
 #include "db/obj/frBoundary.h"
+#include "db/obj/frMarker.h"
 #include "db/obj/frTrackPattern.h"
 #include "db/tech/frConstraint.h"
 #include "db/tech/frLayer.h"
 #include "db/tech/frTechObject.h"
-#include "db/tech/frViaDef.h"
 #include "dr/FlexDR.h"
 #include "dr/FlexGridGraph.h"
 #include "dr/FlexMazeTypes.h"
@@ -60,6 +60,51 @@ TEST_F(Fixture, SparseTrackMapsPreserveNativeEdges)
   EXPECT_FALSE(graph.hasEdge(start.x(), start.y(), start.z(), frDirEnum::U));
 }
 
+TEST_F(Fixture, UnidirectionalLayerSkipsWrongWayTracks)
+{
+  auto* tech = design->getTech();
+  addLayer(tech, "v1", odb::dbTechLayerType::CUT);
+  addLayer(
+      tech, "m2", odb::dbTechLayerType::ROUTING, odb::dbTechLayerDir::VERTICAL);
+  router_cfg->BOTTOM_ROUTING_LAYER = 2;
+  router_cfg->TOP_ROUTING_LAYER = 4;
+
+  tech->getLayer(2)->setUnidirectional(true);
+
+  // m1 (HORIZONTAL): preferred Y tracks at 200..800, wrong-way X at 150..750.
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(false, 200, 4, 200, 2));
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(true, 150, 4, 200, 2));
+  // m2 (VERTICAL): preferred X tracks at 200..800.
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(true, 200, 4, 200, 4));
+
+  const odb::Rect box(0, 0, 1000, 1000);
+  for (const bool use_non_pref : {true, false}) {
+    router_cfg->USENONPREFTRACKS = use_non_pref;
+    FlexDRViaData via_data;
+    FlexDRWorker worker(
+        &via_data, design.get(), logger.get(), router_cfg.get());
+    worker.setRouteBox(box);
+    worker.setExtBox(box);
+    FlexGridGraph graph(tech, logger.get(), &worker, router_cfg.get());
+    frLayerCoordTrackPatternMap x_map;
+    frLayerCoordTrackPatternMap y_map;
+    graph.init(design.get(), box, box, x_map, y_map, true, false);
+
+    frMIdx x_dim = 0;
+    frMIdx y_dim = 0;
+    frMIdx z_dim = 0;
+    graph.getDim(x_dim, y_dim, z_dim);
+    EXPECT_EQ(x_dim, 4);
+    EXPECT_EQ(y_dim, 4);
+    EXPECT_EQ(z_dim, 2);
+    EXPECT_FALSE(graph.hasMazeIdx({150, 200}, 2));
+    EXPECT_TRUE(graph.hasMazeIdx({200, 200}, 2));
+  }
+}
+
 class InterLayerCutSpacingTest : public Fixture
 {
  protected:
@@ -84,7 +129,10 @@ class InterLayerCutSpacingTest : public Fixture
 
     for (const auto& [cut_layer, name] :
          std::vector<std::pair<frLayerNum, const char*>>{
-             {3, "via1"}, {5, "via2"}, {7, "via3"}}) {
+             {3, "via1"},
+             {5, "via2"},
+             {7, "via3"},
+         }) {
       const auto* via_def = makeViaDef(name, cut_layer, {-50, -50}, {50, 50});
       tech->getLayer(cut_layer)->setDefaultViaDef(via_def);
     }
@@ -211,6 +259,77 @@ TEST_F(InterLayerCutSpacingTest, LowerCutBelowBottomGridLayerDoesNotUnderflow)
   worker.getGridGraph().getMazeIdx(far_idx, {800, 800}, 4);
   EXPECT_FALSE(worker.getGridGraph().hasFixedShapeCostAdj(
       far_idx.x(), far_idx.y(), far_idx.z(), frDirEnum::U));
+}
+
+TEST_F(Fixture, CleanupClearsGridStorageAndAccessPointLocations)
+{
+  router_cfg->BOTTOM_ROUTING_LAYER = 2;
+  router_cfg->TOP_ROUTING_LAYER = 2;
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(false, 900, 1, 100, 2));
+  FlexDRViaData via_data;
+  FlexDRWorker worker(&via_data, design.get(), logger.get(), router_cfg.get());
+  const odb::Rect box(0, 0, 1000, 1000);
+  worker.setRouteBox(box);
+  worker.setExtBox(box);
+  FlexGridGraph graph(
+      design->getTech(), logger.get(), &worker, router_cfg.get());
+  frLayerCoordTrackPatternMap x, y;
+  x[2][100] = nullptr;
+  x[2][200] = nullptr;
+  y[2][100] = nullptr;
+  graph.init(design.get(), box, box, x, y, true, false);
+  frMIdx x_dim = -1;
+  frMIdx y_dim = -1;
+  frMIdx z_dim = -1;
+  graph.getDim(x_dim, y_dim, z_dim);
+  ASSERT_GT(x_dim, 0);
+  ASSERT_GT(y_dim, 0);
+  ASSERT_GT(z_dim, 0);
+
+  graph.cleanup();
+  graph.getDim(x_dim, y_dim, z_dim);
+  EXPECT_EQ(x_dim, 0);
+  EXPECT_EQ(y_dim, 0);
+  EXPECT_EQ(z_dim, 0);
+
+  // Verify cleanup() also clears access-point locations if init() did not run.
+  FlexGridGraph ap_graph(
+      design->getTech(), logger.get(), &worker, router_cfg.get());
+  ap_graph.addAccessPointLocation(2, 100, 100);
+  ASSERT_TRUE(ap_graph.isAccessPointLocation(2, 100, 100));
+  ap_graph.cleanup();
+  EXPECT_FALSE(ap_graph.isAccessPointLocation(2, 100, 100));
+}
+
+TEST_F(Fixture, MainCleanupReleasesGCWorker)
+{
+  router_cfg->BOTTOM_ROUTING_LAYER = 2;
+  router_cfg->TOP_ROUTING_LAYER = 2;
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(false, 200, 4, 200, 2));
+  initRegionQuery();
+  auto marker = std::make_unique<frMarker>();
+  marker->setBBox(odb::Rect(0, 0, 100, 100));
+  marker->setLayerNum(2);
+  marker->setConstraint(design->getTech()->getLayer(2)->getShortConstraint());
+  design->getRegionQuery()->addMarker(marker.get());
+  design->getTopBlock()->addMarker(std::move(marker));
+  frDebugSettings debug;
+  FlexDRViaData via_data;
+  FlexDRWorker worker(&via_data, design.get(), logger.get(), router_cfg.get());
+  const odb::Rect box(0, 0, 1000, 1000);
+  worker.setDebugSettings(&debug);
+  worker.setDRIter(2);
+  worker.setRipupMode(RipUpMode::DRC);
+  worker.setRouteBox(box);
+  worker.setExtBox(box);
+  worker.setDrcBox(box);
+  worker.main(design.get());
+  EXPECT_EQ(worker.getInitNumMarkers(), 1);
+  EXPECT_EQ(worker.getGCWorker(), nullptr);
+  EXPECT_TRUE(worker.end(design.get()));
+  EXPECT_TRUE(design->getTopBlock()->getMarkers().empty());
 }
 
 TEST_F(Fixture, NodeStateBitpackAndDirtyReset)

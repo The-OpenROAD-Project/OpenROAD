@@ -32,6 +32,7 @@
 #include "db/tech/frTechObject.h"
 #include "db/tech/frViaDef.h"
 #include "dr/AbstractDRGraphics.h"
+#include "dr/DRWorkerGCContext.h"
 #include "dr/FlexGridGraph.h"
 #include "dr/FlexMazeTypes.h"
 #include "dr/FlexWavefront.h"
@@ -330,7 +331,8 @@ class FlexDRWorker
         workerMarkerCost_(router_cfg->MARKERCOST),
         historyMarkers_(std::vector<std::set<FlexMazeIdx>>(3)),
         gridGraph_(design->getTech(), logger, this, router_cfg),
-        rq_(this)
+        rq_(this),
+        gc_ctx_(this)
   {
   }
   // setters
@@ -593,6 +595,9 @@ class FlexDRWorker
   FlexDRWorkerRegionQuery rq_;
   std::vector<frNonDefaultRule*> ndrs_;
 
+  // The checker's view of this worker; not serialized. Declared before
+  // gcWorker_ so it outlives it.
+  DRWorkerGCContext gc_ctx_;
   // persistent gc worker
   std::unique_ptr<FlexGCWorker> gcWorker_;
 
