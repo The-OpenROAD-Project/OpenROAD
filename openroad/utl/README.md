@@ -22,9 +22,8 @@ cd etc/monitoring
 docker compose up -d
 ```
 
-This starts a Grafana endpoint configured to scrape an HTTP server on `localhost:8080`.
-The configuration is controlled by the Docker Compose file.
-Open `http://localhost:3000` (username `admin`, password `grafana`), go to the Dashboards tab, and select `service` and then `OpenROAD` to view the pre-made dashboard.
+This starts Prometheus configured in `etc/monitoring/prometheus/prometheus.yml` to scrape `host.docker.internal:8080`, with Grafana using Prometheus as its data source.
+Open Grafana at `http://localhost:3000` (username `admin`, password `grafana`), go to the Dashboards tab, and select `service` and then `OpenROAD` to view the pre-made dashboard.
 
 To start the metrics endpoint in OpenROAD, run:
 
@@ -36,7 +35,7 @@ utl::startPrometheusEndpoint port
 
 | Switch Name | Description |
 | ----- | ----- |
-| `port` | TCP port for the Prometheus HTTP metrics endpoint (for example, `8080`). The type is `int`. Required. |
+| `port` | TCP port for the Prometheus HTTP metrics endpoint (for example, `8080`). The type is `int` in the range `[0-65535]`; `0` lets the OS choose an ephemeral port. Required. |
 
 ### Man
 
@@ -61,7 +60,7 @@ man
 | Switch Name | Description |
 | ----- | ----- |
 | `name` | Name of the command or message ID to query. The type is `string`. Required. |
-| `-manpath` | Path to the directory that contains the `cat1`, `cat2`, and `cat3` folders (for example, `~/OpenROAD/docs/cat`). The type is `string`. The default is the installed OpenROAD docs `cat` directory. |
+| `-manpath` | Path to the directory that contains the `cat1`, `cat2`, and `cat3` folders (for example, `/path/to/OpenROAD/bazel-bin/docs/cat` for Bazel builds or `/path/to/OpenROAD/docs/cat` for Make builds). Use an absolute path or `$env(HOME)`; Tcl 9 does not expand `~`. The type is `string`. The default is `<prefix>/share/openroad/man/cat` for an installed binary, or `bazel-bin/docs/cat` under `bazelisk run`. If the given path does not contain `cat1`, `man` falls back to the default path. |
 | `-no_pager` | Print the entire manual page at once without interactive paging. By default, CLI sessions display 40 lines at a time and GUI sessions disable paging automatically. |
 
 ### tee
@@ -79,39 +78,40 @@ tee (-file filename | -variable name)
 
 | Switch Name | Description |
 | ----- | ----- |
-| `-file filename` | File path to write command output to. The type is `string`. One of `-file` or `-variable` is required. |
-| `-variable name` | Tcl variable name to store command output in. The type is `string`. One of `-file` or `-variable` is required. |
+| `-file` | File path to write command output to. The type is `string`. One of `-file` or `-variable` is required. |
+| `-variable` | Tcl variable name to store command output in. The type is `string`. One of `-file` or `-variable` is required. |
 | `-append` | Append output to the target file or variable instead of overwriting it. |
 | `-quiet` | Do not send output to standard output. |
-| `command` | Tcl command block to execute. Required. |
+| `command` | Tcl command block to execute. The type is `string`. Required. |
 
 ## Example scripts
 
 Start the Prometheus metrics endpoint:
 
-```
+```tcl
 utl::startPrometheusEndpoint 8080
 ```
 
 Query CLI, command, and message manual pages:
 
-```
+```tcl
 man openroad
 man clock_tree_synthesis
-man CTS-0005
+man CTS-0001
 ```
 
 Redirect command output with `tee`:
 
-```
+```tcl
 tee -file output.rpt { report_design_area }
-tee -quiet -file output.rpt { report_floating_nets }
+tee -append -quiet -file output.rpt { report_floating_nets }
+tee -variable area_rpt { report_design_area }
 ```
 
 ## Man installation
 
-Man pages are built and installed separately from the OpenROAD binary with `bazelisk build //docs:man_pages` and `//:install`.
-For full build instructions, see [docs/README.md](https://github.com/The-OpenROAD-Project/OpenROAD/blob/master/docs/README.md) or [manREADME.md](manREADME.md).
+Build man pages standalone with `bazelisk build //docs:man_pages`, or build and install them with OpenROAD using `bazelisk run //:install`.
+See the [Man pages guide](https://openroad.readthedocs.io/en/latest/user/ManPages.html) for usage examples and [docs/README.md](https://github.com/The-OpenROAD-Project/OpenROAD/blob/master/docs/README.md) for the full Bazel and Make documentation build instructions.
 
 ## Regression tests
 
