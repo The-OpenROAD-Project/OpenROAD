@@ -89,9 +89,6 @@ ir::Value BackendGraphBuilder::Unop(ast::UnaryOperator op,
       return a;
 
     case ast::UnaryOperator::Minus: {
-      if (y_width == 0) {
-        return ir::Value();
-      }
       // Two's complement negate: ~a + 1
       // Extend first, then negate
       syn::Bundle ext
@@ -103,9 +100,6 @@ ir::Value BackendGraphBuilder::Unop(ast::UnaryOperator op,
     }
 
     case ast::UnaryOperator::BitwiseNot: {
-      if (y_width == 0) {
-        return ir::Value();
-      }
       syn::Bundle ext
           = a_signed ? ab.signExtend(y_width) : ab.zeroExtend(y_width);
       return fromBundle(g.add<syn::Not>(ext));
@@ -495,7 +489,7 @@ void BackendGraphBuilder::add_input(std::string_view name, ir::Value signal)
 {
   auto& g = graph();
   syn::Bundle input = g.add<syn::Input>(std::string(name), signal.size());
-  connect(signal, fromBundle(input));
+  connect(std::move(signal), fromBundle(input));
 }
 
 void BackendGraphBuilder::add_output(std::string_view name, ir::Value signal)
@@ -739,7 +733,7 @@ void BackendGraphBuilder::instantiate_blackbox(std::string_view cell_type,
     if (port.direction == PortConnection::kOutput) {
       uint32_t w = port.value.size();
       ir::Value out_slice = fromBundle(instance_outputs.slice(out_offset, w));
-      connect(port.value, out_slice);
+      connect(port.value, std::move(out_slice));
       out_offset += w;
     }
   }

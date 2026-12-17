@@ -59,6 +59,7 @@ COMPULSORY_TESTS = [
     "skip_nets",
     "twice",
     "useful_skew",
+    "useful_skew_clock_gate",
     "virtual_clock_latency",
 ]
 
