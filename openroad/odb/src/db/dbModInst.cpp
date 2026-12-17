@@ -774,25 +774,18 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
   }
 
   // 12. Connect nets crossing the hierarchical boundary
-  // - Through the mod nets of child modules, down to every iterm the port
-  //   reaches.
+  // - Through the mod nets of child modules, to every iterm the port
+  //   reaches, also back up out of a child, e.g., through a feedthrough.
   debugRDPrint1("Connecting nets that span module boundary");
   // The iterms a port of new_module_copy reaches, each with the mod net it
   // connects through.  Copied to a vector because disconnect/connect can
   // change the dbSet while iterating.
-  auto portITerms = [](dbModNet* port_mod_net) {
+  auto portITerms = [new_module_copy](dbModNet* port_mod_net) {
     std::vector<std::pair<dbITerm*, dbModNet*>> iterms;
-    std::vector<dbModNet*> mod_nets{port_mod_net};
-    for (size_t i = 0; i < mod_nets.size(); ++i) {
-      dbModNet* mod_net = mod_nets[i];
+    for (dbModNet* mod_net :
+         _dbModule::connectedModNets(port_mod_net, new_module_copy)) {
       for (dbITerm* iterm : mod_net->getITerms()) {
         iterms.emplace_back(iterm, mod_net);
-      }
-      for (dbModITerm* mod_iterm : mod_net->getModITerms()) {
-        dbModBTerm* child_bterm = mod_iterm->getChildModBTerm();
-        if (child_bterm && child_bterm->getModNet()) {
-          mod_nets.push_back(child_bterm->getModNet());
-        }
       }
     }
     return iterms;

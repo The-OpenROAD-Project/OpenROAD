@@ -759,6 +759,35 @@ void _dbModule::copyModuleChildren(dbModule* old_module,
   }
 }
 
+std::vector<dbModNet*> _dbModule::connectedModNets(dbModNet* mod_net,
+                                                   dbModule* root)
+{
+  std::vector<dbModNet*> mod_nets{mod_net};
+  odb::PtrSet<dbModNet> visited{mod_net};
+  auto visit = [&](dbModNet* next) {
+    if (next && visited.insert(next).second) {
+      mod_nets.push_back(next);
+    }
+  };
+  for (size_t i = 0; i < mod_nets.size(); ++i) {
+    dbModNet* current = mod_nets[i];
+    for (dbModITerm* mod_iterm : current->getModITerms()) {
+      if (dbModBTerm* child_bterm = mod_iterm->getChildModBTerm()) {
+        visit(child_bterm->getModNet());
+      }
+    }
+    if (current->getParent() == root) {
+      continue;
+    }
+    for (dbModBTerm* mod_bterm : current->getModBTerms()) {
+      if (dbModITerm* parent_iterm = mod_bterm->getParentModITerm()) {
+        visit(parent_iterm->getModNet());
+      }
+    }
+  }
+  return mod_nets;
+}
+
 // A bus with N members have N+1 modbterms.  The first one is the "bus port"
 // sentinel.   The sentinel has reference to the member size, direction and
 // list of member modbterms.
@@ -923,6 +952,35 @@ void _dbModule::copyModuleInsts(const ModuleMap& module_map,
     return is_internal;
   };
 
+  // The mod net of old_module an old mod net connects to, by way of child
+  // modules, preferring one that crosses a port into the parent, once per
+  // mod net: a mod net's pins all ask.
+  odb::PtrMap<dbModNet, dbModNet*> module_mod_nets;
+  auto moduleModNet = [&](dbModNet* mod_net) -> dbModNet* {
+    if (mod_net == nullptr) {
+      return nullptr;
+    }
+    auto it = module_mod_nets.find(mod_net);
+    if (it != module_mod_nets.end()) {
+      return it->second;
+    }
+    dbModNet* module_mod_net = nullptr;
+    for (dbModNet* connected : connectedModNets(mod_net, old_module)) {
+      if (connected->getParent() != old_module) {
+        continue;
+      }
+      if (connected->getFirstParentModNet()) {
+        module_mod_net = connected;
+        break;
+      }
+      if (module_mod_net == nullptr) {
+        module_mod_net = connected;
+      }
+    }
+    module_mod_nets[mod_net] = module_mod_net;
+    return module_mod_net;
+  };
+
   // Map an old flat net to its new local net.
   odb::PtrMap<dbNet, dbNet*> new_net_map;
 
@@ -1008,11 +1066,7 @@ void _dbModule::copyModuleInsts(const ModuleMap& module_map,
         //                                        boundary.
         std::string old_net_name = old_net->getName();
         const bool is_internal = isInternal(old_net);
-        // Walk up to the mod net of old_module the iterm connects through
-        dbModNet* old_mod_net = old_iterm->getModNet();
-        while (old_mod_net && old_mod_net->getParent() != old_module) {
-          old_mod_net = old_mod_net->getFirstParentModNet();
-        }
+        dbModNet* old_mod_net = moduleModNet(old_iterm->getModNet());
         bool has_parent_modnet
             = (old_mod_net && old_mod_net->getFirstParentModNet());
         if (new_mod_inst && !is_internal && has_parent_modnet) {

@@ -35,6 +35,7 @@ class dbInst;
 class dbModBTerm;
 class dbModInst;
 class dbModITerm;
+class dbModNet;
 class dbModule;
 // User Code End Classes
 
@@ -84,6 +85,13 @@ class _dbModule : public _dbObject
   static void copyModuleBoundaryIO(dbModule* old_module,
                                    dbModule* new_module,
                                    dbModInst* new_mod_inst);
+
+  // The mod nets connected to mod_net through mod iterms and mod bterms,
+  // mod_net first, inside root: mod_net's module or one above it.  Both
+  // down into child module instances and back up out of them, e.g.,
+  // through a feedthrough, but not up out of root.
+  static std::vector<dbModNet*> connectedModNets(dbModNet* mod_net,
+                                                 dbModule* root);
 
   // Copy module to child block for future use
   static bool copyToChildBlock(dbModule* module);

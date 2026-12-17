@@ -239,6 +239,7 @@ PASSFAIL_TESTS = [
     "read_def_virtual_invalid",
     "replace_hier_mod7",
     "replace_hier_mod8",
+    "replace_hier_mod9",
     "test_block",
     "test_bterm",
     "test_destroy",
