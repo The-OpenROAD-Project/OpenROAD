@@ -26,6 +26,13 @@
       "netlistsvg>fs-extra": "-",
       "netlistsvg>json5": "-",
       "netlistsvg>yargs": "-"
+    },
+    "packageExtensions": {
+      "eslint@10": {
+        "dependencies": {
+          "chalk": "4.1.2"
+        }
+      }
     }
   }
 }
