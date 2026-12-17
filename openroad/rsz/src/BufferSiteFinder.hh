@@ -298,6 +298,9 @@ class BufferSiteFinder
   // than 1 when the cell does not fit.
   static float footprintShare(odb::dbMaster* master, double usable);
 
+  // The area of a `master`-sized cell, 0 for no master.
+  static double footprintArea(odb::dbMaster* master);
+
   // Whether a `master`-sized cell at `at` would stand on placeable rows that
   // nothing else is using.
   bool isFreeSpot(const odb::Point& at, odb::dbMaster* master);

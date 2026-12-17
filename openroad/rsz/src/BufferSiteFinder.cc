@@ -544,18 +544,25 @@ BufferSiteFinder::RectFill BufferSiteFinder::rectFill(const odb::Rect& rect)
   return {.density = fill, .usable = usable};
 }
 
+double BufferSiteFinder::footprintArea(odb::dbMaster* master)
+{
+  if (master == nullptr) {
+    return 0.0;
+  }
+  return static_cast<double>(master->getWidth())
+         * static_cast<double>(master->getHeight());
+}
+
 float BufferSiteFinder::footprintShare(odb::dbMaster* master,
                                        const double usable)
 {
   if (master == nullptr) {
     return 0.0f;
   }
-  const double cell = static_cast<double>(master->getWidth())
-                      * static_cast<double>(master->getHeight());
   if (usable <= 0.0) {
     return 1.0f;
   }
-  return static_cast<float>(cell / usable);
+  return static_cast<float>(footprintArea(master) / usable);
 }
 
 std::optional<BufferSiteFinder::HomeCell> BufferSiteFinder::gcellAt(
@@ -861,8 +868,13 @@ bool BufferSiteFinder::judgeUpsize(odb::dbInst* inst,
   }
   const RectFill fill = rectFill(window);
   const float density = fill.density;
-  const float growth = footprintShare(master, fill.usable)
-                       - footprintShare(inst->getMaster(), fill.usable);
+  // With no usable area both shares read 1 and cancel, so a cell that grows
+  // takes a whole window's worth and one that does not takes nothing.
+  const bool grows = footprintArea(master) > footprintArea(inst->getMaster());
+  const float growth
+      = fill.usable > 0.0 ? footprintShare(master, fill.usable)
+                                - footprintShare(inst->getMaster(), fill.usable)
+                          : (grows ? 1.0f : 0.0f);
   // Refused in a GCell more congested than the mean between the instance and
   // its loads, clamped to kMinCeiling and kMaxCeiling, or than kMinCeiling
   // without loads.
