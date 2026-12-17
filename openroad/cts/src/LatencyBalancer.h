@@ -133,6 +133,8 @@ class LatencyBalancer
       const std::vector<odb::dbITerm*>& sinksInput);
   bool propagateClock(odb::dbITerm* input);
   bool isSink(odb::dbITerm* iterm);
+  // An SDC clock is defined on pin; TritonCTS builds its tree on its own.
+  bool isClockSource(odb::dbITerm* pin) const;
   // The arrival of a propagating cell whose output net CTS must not change
   // (CtsOptions::isFrozenClockNet): no delay buffers go on that net, so the
   // cell is balanced as one sink at the average arrival of the sinks below

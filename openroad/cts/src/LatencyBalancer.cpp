@@ -249,6 +249,10 @@ void LatencyBalancer::buildGraph(odb::dbNet* clkInputNet)
           if (!outTerm || !outTerm->getNet()) {
             continue;
           }
+          // Another SDC clock is balanced as a tree of its own.
+          if (isClockSource(outTerm)) {
+            continue;
+          }
         }
         int sinkId = graph_.size();
         std::string sinkName = sinkInst->getName();
@@ -1002,6 +1006,14 @@ bool LatencyBalancer::propagateClock(odb::dbITerm* input)
   }
 
   return false;
+}
+
+bool LatencyBalancer::isClockSource(odb::dbITerm* pin) const
+{
+  const sta::Pin* staPin = network_->dbToSta(pin);
+  return std::ranges::any_of(openSta_->modes(), [staPin](sta::Mode* mode) {
+    return mode->sdc()->isLeafPinClock(staPin);
+  });
 }
 
 std::optional<float> LatencyBalancer::frozenNetArrival(odb::dbNet* topNet,
