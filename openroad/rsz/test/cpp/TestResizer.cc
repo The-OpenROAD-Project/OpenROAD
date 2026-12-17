@@ -2864,4 +2864,231 @@ TEST_F(TestResizerUnplaced, NetlistWithoutStdCellsIsNotUnplaced)
   EXPECT_FALSE(resizer_.isUnplacedNetlist());
 }
 
+// Bulk fullyRebuffer() must skip a non-DRC branch shield whose downstream
+// failing sinks lose more total negative slack than the failing sibling sinks
+// gain, while leaving single-net BufferMove unaffected.
+TEST_F(TestResizer, FullyRebufferSkipsTnsDegradingBranchShield)
+{
+  odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
+  block_ = odb::dbBlock::create(chip, "top");
+  block_->setDefUnits(db_->getTech()->getLefUnits());
+  block_->setDieArea(odb::Rect(0, 0, 100000, 100000));
+
+  odb::dbNet* clk_net = odb::dbNet::create(block_, "clk");
+  odb::dbBTerm::create(clk_net, "clk")->setIoType(odb::dbIoType::INPUT);
+  odb::dbNet* in_net = odb::dbNet::create(block_, "in");
+  odb::dbBTerm::create(in_net, "in")->setIoType(odb::dbIoType::INPUT);
+  odb::dbNet* drvr_net = odb::dbNet::create(block_, "drvr_net");
+
+  // Launch flop Q drives the high-fanout net (strong DFF_X2 so a trunk buffer
+  // at Q hurts crit_load, isolating branch-shielding on the off-branch).
+  odb::dbMaster* dff_x2 = db_->findMaster("DFF_X2");
+  ASSERT_NE(dff_x2, nullptr);
+  odb::dbInst* drvr = odb::dbInst::create(block_, dff_x2, "launch_ff");
+  drvr->setLocation(0, 0);
+  drvr->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  drvr->findITerm("CK")->connect(clk_net);
+  drvr->findITerm("D")->connect(in_net);
+  drvr->findITerm("Q")->connect(drvr_net);
+
+  auto make_buf = [&](const char* name,
+                      const char* master_name,
+                      const int x,
+                      const int y,
+                      odb::dbNet* in_net,
+                      odb::dbNet* out_net) {
+    odb::dbMaster* master = db_->findMaster(master_name);
+    ASSERT_NE(master, nullptr);
+    odb::dbInst* inst = odb::dbInst::create(block_, master, name);
+    inst->setLocation(x, y);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    inst->findITerm("A")->connect(in_net);
+    inst->findITerm("Z")->connect(out_net);
+  };
+
+  // One tight critical sink near the driver.
+  odb::dbNet* crit_out = odb::dbNet::create(block_, "crit_out");
+  odb::dbBTerm::create(crit_out, "crit_out")->setIoType(odb::dbIoType::OUTPUT);
+  make_buf("crit_load", "BUF_X1", 2000, 0, drvr_net, crit_out);
+
+  // Four clustered failing sinks on a nearby off-branch (within max_cap).
+  constexpr int kOffLoads = 4;
+  std::vector<odb::dbNet*> off_outs;
+  for (int i = 0; i < kOffLoads; ++i) {
+    const std::string out_name = "off_out_" + std::to_string(i);
+    odb::dbNet* off_out = odb::dbNet::create(block_, out_name.c_str());
+    odb::dbBTerm::create(off_out, out_name.c_str())
+        ->setIoType(odb::dbIoType::OUTPUT);
+    make_buf(("off_load_" + std::to_string(i)).c_str(),
+             "BUF_X4",
+             6000,
+             6000,
+             drvr_net,
+             off_out);
+    off_outs.push_back(off_out);
+  }
+
+  sta_->postReadDb(db_.get());
+  sta_->postReadDef(block_);
+  makeClock("clk", db_network_->dbToSta(block_->findBTerm("clk")));
+  setInputDelay("in", "clk", 0.0f);
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta::Clock* clock = sdc->findClock("clk");
+  auto set_out_delay = [&](const char* port, const float delay_ns) {
+    sta_->setOutputDelay(findTopPin(port),
+                         sta::RiseFallBoth::riseFall(),
+                         clock,
+                         sta::RiseFall::rise(),
+                         nullptr,
+                         false,
+                         false,
+                         sta::MinMaxAll::all(),
+                         true,
+                         staTime(delay_ns),
+                         sdc);
+  };
+  // Both branches fail setup; crit_out is 80 ps tighter than off_out_* (> 1
+  // buffer delay) so single-net WNS buffering wants to shield off_out_*, while
+  // the 4 failing off-branch sinks lose more total negative slack than the
+  // single critical sibling gains.
+  set_out_delay("crit_out", 1.20f);
+  for (int i = 0; i < kOffLoads; ++i) {
+    const std::string out_name = "off_out_" + std::to_string(i);
+    set_out_delay(out_name.c_str(), 1.12f);
+  }
+  resizer_.initBlock();
+  odb::dbTech* tech = db_->getTech();
+  odb::dbTechLayer* m3 = tech->findLayer("metal3");
+  ASSERT_NE(m3, nullptr);
+  const double width_um
+      = static_cast<double>(m3->getWidth()) / tech->getDbUnitsPerMicron();
+  const double res_per_m = m3->getResistance() / width_um * 1e6;
+  const double cap_per_m
+      = (width_um * m3->getCapacitance() + 2 * m3->getEdgeCapacitance()) * 1e-12
+        * 1e6;
+  ep_.setHWireSignalRC(tech, sta_->cmdScene(), res_per_m, cap_per_m);
+  ep_.setVWireSignalRC(tech, sta_->cmdScene(), res_per_m, cap_per_m);
+  ep_.estimateParasitics(est::ParasiticsSrc::kPlacement);
+  sta_->updateTiming(true);
+
+  sta::Pin* drvr_pin = db_network_->dbToSta(drvr->findITerm("Q"));
+  ASSERT_LT(sta_->slack(crit_out, sta::MinMax::max()), 0.0f);
+  for (odb::dbNet* off_out : off_outs) {
+    ASSERT_LT(sta_->slack(off_out, sta::MinMax::max()), 0.0f);
+  }
+  const size_t init_insts = block_->getInsts().size();
+
+  // Bulk fullyRebuffer() must skip the TNS-degrading branch shield.
+  resizer_.fullyRebuffer(drvr_pin);
+  EXPECT_EQ(block_->getInsts().size(), init_insts);
+
+  // Single-net rebufferNet() (outside fullyRebuffer) is not blocked by the
+  // bulk guard and still shields the off-branch to improve critical-pin WNS.
+  resizer_.rebuffer().rebufferNet(drvr_pin);
+  EXPECT_GT(block_->getInsts().size(), init_insts);
+}
+
+// Bulk fullyRebuffer() must still insert buffers when skipping a branch shield
+// would leave a max-capacitance DRC violation on the driver.
+TEST_F(TestResizer, FullyRebufferPreservesDrcRequiredBranchShield)
+{
+  odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
+  block_ = odb::dbBlock::create(chip, "top");
+  block_->setDefUnits(db_->getTech()->getLefUnits());
+  block_->setDieArea(odb::Rect(0, 0, 100000, 100000));
+
+  odb::dbNet* clk_net = odb::dbNet::create(block_, "clk");
+  odb::dbBTerm::create(clk_net, "clk")->setIoType(odb::dbIoType::INPUT);
+  odb::dbNet* in_net = odb::dbNet::create(block_, "in");
+  odb::dbBTerm::create(in_net, "in")->setIoType(odb::dbIoType::INPUT);
+  odb::dbNet* drvr_net = odb::dbNet::create(block_, "drvr_net");
+
+  odb::dbMaster* dff_x1 = db_->findMaster("DFF_X1");
+  ASSERT_NE(dff_x1, nullptr);
+  odb::dbInst* drvr = odb::dbInst::create(block_, dff_x1, "launch_ff");
+  drvr->setLocation(0, 0);
+  drvr->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+  drvr->findITerm("CK")->connect(clk_net);
+  drvr->findITerm("D")->connect(in_net);
+  drvr->findITerm("Q")->connect(drvr_net);
+
+  auto make_buf = [&](const char* name,
+                      const char* master_name,
+                      const int x,
+                      const int y,
+                      odb::dbNet* in_net,
+                      odb::dbNet* out_net) {
+    odb::dbMaster* master = db_->findMaster(master_name);
+    ASSERT_NE(master, nullptr);
+    odb::dbInst* inst = odb::dbInst::create(block_, master, name);
+    inst->setLocation(x, y);
+    inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    inst->findITerm("A")->connect(in_net);
+    inst->findITerm("Z")->connect(out_net);
+  };
+
+  odb::dbNet* crit_out = odb::dbNet::create(block_, "crit_out");
+  odb::dbBTerm::create(crit_out, "crit_out")->setIoType(odb::dbIoType::OUTPUT);
+  make_buf("crit_load", "BUF_X1", 2000, 0, drvr_net, crit_out);
+
+  // Large off-branch capacitance exceeding DFF_X1 max_cap (~60 fF on NG45).
+  constexpr int kHeavyLoads = 16;
+  for (int i = 0; i < kHeavyLoads; ++i) {
+    const std::string out_name = "heavy_out_" + std::to_string(i);
+    odb::dbNet* heavy_out = odb::dbNet::create(block_, out_name.c_str());
+    odb::dbBTerm::create(heavy_out, out_name.c_str())
+        ->setIoType(odb::dbIoType::OUTPUT);
+    make_buf(("heavy_load_" + std::to_string(i)).c_str(),
+             "BUF_X8",
+             6000,
+             6000,
+             drvr_net,
+             heavy_out);
+  }
+
+  sta_->postReadDb(db_.get());
+  sta_->postReadDef(block_);
+  makeClock("clk", db_network_->dbToSta(block_->findBTerm("clk")));
+  setInputDelay("in", "clk", 0.0f);
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  sta::Clock* clock = sdc->findClock("clk");
+  auto set_out_delay = [&](const char* port, const float delay_ns) {
+    sta_->setOutputDelay(findTopPin(port),
+                         sta::RiseFallBoth::riseFall(),
+                         clock,
+                         sta::RiseFall::rise(),
+                         nullptr,
+                         false,
+                         false,
+                         sta::MinMaxAll::all(),
+                         true,
+                         staTime(delay_ns),
+                         sdc);
+  };
+  set_out_delay("crit_out", 0.90f);
+  for (int i = 0; i < kHeavyLoads; ++i) {
+    const std::string out_name = "heavy_out_" + std::to_string(i);
+    set_out_delay(out_name.c_str(), 0.885f);
+  }
+  resizer_.initBlock();
+  odb::dbTech* tech = db_->getTech();
+  odb::dbTechLayer* m3 = tech->findLayer("metal3");
+  ASSERT_NE(m3, nullptr);
+  const double width_um
+      = static_cast<double>(m3->getWidth()) / tech->getDbUnitsPerMicron();
+  const double res_per_m = m3->getResistance() / width_um * 1e6;
+  const double cap_per_m
+      = (width_um * m3->getCapacitance() + 2 * m3->getEdgeCapacitance()) * 1e-12
+        * 1e6;
+  ep_.setHWireSignalRC(tech, sta_->cmdScene(), res_per_m, cap_per_m);
+  ep_.setVWireSignalRC(tech, sta_->cmdScene(), res_per_m, cap_per_m);
+  ep_.estimateParasitics(est::ParasiticsSrc::kPlacement);
+  sta_->updateTiming(true);
+
+  sta::Pin* drvr_pin = db_network_->dbToSta(drvr->findITerm("Q"));
+  const size_t init_insts = block_->getInsts().size();
+  resizer_.fullyRebuffer(drvr_pin);
+  EXPECT_GT(block_->getInsts().size(), init_insts);
+}
+
 }  // namespace rsz

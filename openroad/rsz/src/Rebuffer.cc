@@ -158,6 +158,19 @@ bool inCriticalBand(const std::optional<FixedDelay>& critical_limit,
          && FixedDelay(slack, resizer) <= *critical_limit;
 }
 
+// Clamps a raw STA delay (including finite sta::INF) into FixedDelay's valid
+// range so constructing FixedDelay never trips RSZ-1008.
+FixedDelay clampToFixedDelay(const sta::Delay delay, Resizer* resizer)
+{
+  if (!std::isfinite(delay)) {
+    return FixedDelay::ZERO;
+  }
+  const double limit = FixedDelay::INF.toSeconds();
+  return FixedDelay(
+      static_cast<float>(std::clamp(static_cast<double>(delay), -limit, limit)),
+      resizer);
+}
+
 }  // namespace
 
 static bool isPortBuffer(sta::dbNetwork* network, sta::Instance* inst);
@@ -998,11 +1011,12 @@ std::pair<BnetPtr, BnetPtr> Rebuffer::planTreesForBestDriver(
     return {};
   }
   // Re-buffer the net from scratch for best_cell.
-  return planForDriverCell(unbuffered_tree, best_cell, relaxation);
+  return planForDriverCell(unbuffered_tree, timing_tree, best_cell, relaxation);
 }
 
 std::pair<BnetPtr, BnetPtr> Rebuffer::planForDriverCell(
     const BnetPtr& unbuffered_tree,
+    const BnetPtr& baseline_tree,
     sta::LibertyCell* cell,
     const FixedDelay relaxation)
 {
@@ -1016,6 +1030,23 @@ std::pair<BnetPtr, BnetPtr> Rebuffer::planForDriverCell(
   const utl::SetAndRestore<float> high_water_mark(drvr_load_high_water_mark_,
                                                   0.0f);
 
+  // Keep driver resistance, slack correction, and failing-sink classification
+  // aligned with candidate `cell` anchored to the buffered `baseline_tree`
+  // during bulk fullyRebuffer().
+  const BnetPtr& ref_tree = baseline_tree ? baseline_tree : unbuffered_tree;
+  const FixedDelay saved_drvr_corr = plan_drvr_corr_;
+  std::optional<utl::SetAndRestore<float>> drvr_r_guard;
+  std::optional<utl::SetAndRestore<FixedDelay>> drvr_corr_guard;
+  std::optional<utl::SetAndRestore<int>> net_fail_guard;
+  if (in_fully_rebuffer_) {
+    drvr_r_guard.emplace(plan_drvr_r_, computePlanDriverResistance());
+    const FixedDelay cand_corr
+        = clampToFixedDelay(std::get<1>(drvrPinTiming(ref_tree)), resizer_);
+    drvr_corr_guard.emplace(plan_drvr_corr_, cand_corr);
+    net_fail_guard.emplace(plan_net_failing_sinks_,
+                           annotateFailingSinks(ref_tree, cand_corr));
+  }
+
   BnetPtr timing_tree = unbuffered_tree;
   for (int i = 0; i < 3 && timing_tree; i++) {
     timing_tree = bufferForTiming(timing_tree);
@@ -1026,6 +1057,9 @@ std::pair<BnetPtr, BnetPtr> Rebuffer::planForDriverCell(
     for (int i = 0; i < 5 && area_tree; i++) {
       area_tree = recoverArea(area_tree, target, static_cast<float>(1 + i) / 5);
     }
+  }
+  if (in_fully_rebuffer_) {
+    annotateFailingSinks(ref_tree, saved_drvr_corr);
   }
   return {timing_tree, area_tree};
 }
@@ -1486,6 +1520,86 @@ bool Rebuffer::exceedsMaxCap(const sta::LibertyPort* port, const float cap)
   return false;
 }
 
+float Rebuffer::computePlanDriverResistance() const
+{
+  if (plan_port_ != nullptr) {
+    return plan_port_->driveResistance();
+  }
+  if (pin_ != nullptr) {
+    return resizer_->driveResistance(pin_);
+  }
+  if (drvr_port_ != nullptr) {
+    return drvr_port_->driveResistance();
+  }
+  return 0.0f;
+}
+
+bool Rebuffer::canSkipBufferDrcSafe(const BnetPtr& opt, int next_segment_wl)
+{
+  // Ensure strong_driver can drive opt across any upstream wire segment all
+  // the way to the root driver so ancestor wire nodes keep a DRC-valid option.
+  const BufferSize& strong_driver = buffer_sizes_.back();
+  const int to_drvr_wl
+      = std::max(next_segment_wl,
+                 static_cast<int>(odb::Point::manhattanDistance(opt->location(),
+                                                                drvr_loc_)));
+  if (!bufferSizeCanDriveLoad(strong_driver, opt, to_drvr_wl)) {
+    return false;
+  }
+  // Ensure the actual net driver (or candidate plan_port_) can drive opt
+  // without violating max_cap, load slew, or driver pin max slew.
+  sta::LibertyPort* active_drvr
+      = plan_port_ != nullptr ? plan_port_ : drvr_port_;
+  if (active_drvr != nullptr) {
+    if (exceedsMaxCap(active_drvr, opt->cap())
+        || !loadSlewSatisfactory(active_drvr, opt)) {
+      return false;
+    }
+    const sta::Slew drvr_slew = std::get<2>(drvrPinTiming(opt));
+    if (drvr_slew > drvr_pin_max_slew_
+        && opt->cap() > drvr_load_high_water_mark_) {
+      return false;
+    }
+  }
+  return true;
+}
+
+int Rebuffer::annotateFailingSinks(const BnetPtr& node,
+                                   const FixedDelay drvr_corr,
+                                   const FixedDelay upstream_delay)
+{
+  switch (node->type()) {
+    case BnetType::load: {
+      if (node->slackTransition() == nullptr
+          || node->slack() >= FixedDelay::INF) {
+        node->setFailingSinkCount(0);
+        return 0;
+      }
+      const FixedDelay post_wire_slack
+          = node->slack() + drvr_corr - upstream_delay;
+      const int failing = post_wire_slack < FixedDelay::ZERO ? 1 : 0;
+      node->setFailingSinkCount(failing);
+      return failing;
+    }
+    case BnetType::wire:
+    case BnetType::via:
+    case BnetType::buffer: {
+      const int failing = annotateFailingSinks(
+          node->ref(), drvr_corr, upstream_delay + node->delay());
+      node->setFailingSinkCount(failing);
+      return failing;
+    }
+    case BnetType::junction: {
+      const int failing
+          = annotateFailingSinks(node->ref(), drvr_corr, upstream_delay)
+            + annotateFailingSinks(node->ref2(), drvr_corr, upstream_delay);
+      node->setFailingSinkCount(failing);
+      return failing;
+    }
+  }
+  return 0;
+}
+
 bool Rebuffer::bufferSizeCanDriveLoad(const BufferSize& size,
                                       const BnetPtr& bnet,
                                       int extra_wire_length)
@@ -1786,6 +1900,7 @@ std::vector<Rebuffer::RankedOption> Rebuffer::bufferForTimingTopK(
     bool allow_topology_rewrite,
     int max_plans)
 {
+  const utl::SetAndRestore<bool> reset_skipped(guard_skipped_in_bft_, false);
   sta::LibertyPort* strong_driver;
   {
     sta::LibertyPort* dummy;
@@ -2006,12 +2121,26 @@ std::vector<Rebuffer::RankedOption> Rebuffer::bufferForTimingTopK(
       },
       tree);
 
+  std::vector<RankedOption> selected
+      = top_opts.empty() ? std::vector<RankedOption>{}
+                         : selectTimingOptions(top_opts, max_plans);
+  const bool drvr_cap_violated
+      = !selected.empty() && plan_port_ == nullptr && drvr_port_ != nullptr
+        && exceedsMaxCap(drvr_port_, selected.front().option->cap());
+  if (in_fully_rebuffer_ && guard_skipped_in_bft_
+      && (selected.empty() || drvr_cap_violated)) {
+    // Retry once without the branch-shield guard if skipping a child branch
+    // shield caused merged root/interior branches to exceed driver or upstream
+    // DRC limits.
+    const utl::SetAndRestore<bool> no_guard(in_fully_rebuffer_, false);
+    return bufferForTimingTopK(tree, allow_topology_rewrite, max_plans);
+  }
   if (top_opts.empty()) {
     warnNoDesignRuleSolution();
     return {};
   }
 
-  return selectTimingOptions(top_opts, max_plans);
+  return selected;
 }
 
 void Rebuffer::warnTopPortDriver(const sta::Pin* drvr_pin)
@@ -2851,6 +2980,25 @@ bool Rebuffer::insertBufferOptions(
     }
   };
 
+  // Lazily cached per-`opt` DRC safety across buffer_sizes_ when the bulk
+  // TNS guard considers skipping a branch shield (-1 unknown, 0 unsafe, 1 ok).
+  std::vector<int8_t> opt_drc_safe;
+  auto can_skip_option
+      = [&](const BnetPtr& opt, const size_t opt_idx, sta::LibertyPort* in) {
+          if (fanout_limit_ < sta::INF && plan_net_fanout_ > fanout_limit_
+              && opt->fanout() > resizer_->portFanoutLoad(in)) {
+            return false;
+          }
+          if (opt_drc_safe.empty()) {
+            opt_drc_safe.assign(opts.size(), -1);
+          }
+          int8_t& cached = opt_drc_safe[opt_idx];
+          if (cached < 0) {
+            cached = canSkipBufferDrcSafe(opt, next_segment_wl) ? 1 : 0;
+          }
+          return cached != 0;
+        };
+
   for (const BufferSize& buffer_size : buffer_sizes_) {
     sta::LibertyCell* buffer_cell = buffer_size.cell;
     sta::LibertyPort *in, *out;
@@ -2877,12 +3025,58 @@ bool Rebuffer::insertBufferOptions(
             = bufferDelay(buffer_cell, opt->slackTransition(), opt->cap());
         const FixedDelay slack = opt->slack() - buffer_delay;
 
-        if (area_oriented ? slack >= slack_threshold : slack > best_slack) {
-          load_opt = opt;
-          load_opt_buffer_delay = buffer_delay;
-          best_slack = slack;
-          best_area = load_opt->area() + buffer_cell->area();
+        if (!(area_oriented ? slack >= slack_threshold : slack > best_slack)) {
+          continue;
         }
+
+        // In bulk fullyRebuffer(), avoid inserting a non-DRC branch shield
+        // that degrades net TNS. Accounting for the upper-bound upstream
+        // load-reduction gain max_gain = r_up * (C_load - C_in) on both the
+        // n_sib_fail failing sibling sinks and the n_sub_fail buffered sinks
+        // (so the buffered branch only loses net_neg_loss after subtracting
+        // max_gain), skip when n_sib_fail * max_gain < n_sub_fail *
+        // net_neg_loss. Trunk repeaters (n_sub == plan_net_sinks_) and
+        // net-speedup buffers (max_gain >= buffer_delay, so net_neg_loss == 0)
+        // are automatically preserved with zero tunable constants.
+        if (!area_oriented && in_fully_rebuffer_
+            && opt->loadCount() < plan_net_sinks_) {
+          double r_up = plan_drvr_r_;
+          double upstream_wire_d = 0.0;
+          if (wire_sig_res_ > 0.0) {
+            const double dist_m = resizer_->dbuToMeters(
+                odb::Point::manhattanDistance(opt->location(), drvr_loc_));
+            const double r_wire = dist_m * wire_sig_res_;
+            r_up += r_wire;
+            upstream_wire_d
+                = r_wire * (opt->cap() + 0.5 * dist_m * wire_sig_cap_);
+          }
+          const double opt_s = opt->slack().toSeconds()
+                               + plan_drvr_corr_.toSeconds() - upstream_wire_d;
+          const double buf_d = buffer_delay.toSeconds();
+          if (opt_s - buf_d < 0.0) {
+            const double max_gain
+                = r_up * std::max(0.0f, opt->cap() - in->capacitance());
+            const double new_s = opt_s + max_gain - buf_d;
+            const double net_neg_loss
+                = std::max(0.0, std::min(0.0, opt_s) - std::min(0.0, new_s));
+            if (r_up > 0.0 && net_neg_loss > 0.0) {
+              const int n_sub_fail = std::max(1, opt->failingSinkCount());
+              const int n_sib_fail = std::max(
+                  0, plan_net_failing_sinks_ - opt->failingSinkCount());
+              const size_t opt_idx = static_cast<size_t>(it - opts.begin());
+              if (n_sib_fail * max_gain < n_sub_fail * net_neg_loss
+                  && can_skip_option(opt, opt_idx, in)) {
+                guard_skipped_in_bft_ = true;
+                continue;
+              }
+            }
+          }
+        }
+
+        load_opt = opt;
+        load_opt_buffer_delay = buffer_delay;
+        best_slack = slack;
+        best_area = load_opt->area() + buffer_cell->area();
       }
     }
 
@@ -3040,6 +3234,11 @@ void Rebuffer::init(const bool find_max_wire_length)
 void Rebuffer::initOnCorner(sta::Scene* corner)
 {
   corner_ = corner;
+  wire_sig_res_ = 0.0;
+  wire_sig_cap_ = 0.0;
+  if (estimate_parasitics_ != nullptr) {
+    estimate_parasitics_->wireSignalRC(corner, wire_sig_res_, wire_sig_cap_);
+  }
   characterizeBuffers();
 }
 
@@ -4321,8 +4520,25 @@ void Rebuffer::planDriver(DriverPlan& job,
     logger_->setDebugLevel(RSZ, "rebuffer", 4);
   }
 
+  const utl::SetAndRestore<bool> in_bulk(in_fully_rebuffer_, true);
+  drvr_loc_ = db_network_->location(drvr_pin);
+
   annotateLoadSlacks(original_tree, drvr);
   annotateTiming(original_tree);
+  plan_net_sinks_ = original_tree->loadCount();
+  plan_net_fanout_ = job.unbuffered_tree->fanout();
+  plan_drvr_r_ = computePlanDriverResistance();
+
+  // Classify each sink as failing using original_tree (already timing-annotated
+  // above) rather than job.unbuffered_tree so already-buffered multi-branch
+  // nets do not distort plan_drvr_corr_ or misclassify positive-slack branches
+  // when all buffers are stripped simultaneously.
+  const FixedDelay baseline_drvr_corr
+      = clampToFixedDelay(std::get<1>(drvrPinTiming(original_tree)), resizer_);
+  const utl::SetAndRestore<FixedDelay> drvr_corr_guard(plan_drvr_corr_,
+                                                       baseline_drvr_corr);
+  plan_net_failing_sinks_
+      = annotateFailingSinks(original_tree, baseline_drvr_corr);
 
   sta::Slack slack = slackAtDriverPin(original_tree).toSeconds();
   sta::Path* req_path = sta_->vertexWorstSlackPath(drvr, sta::MinMax::max());

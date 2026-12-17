@@ -287,6 +287,7 @@ class Rebuffer : public sta::dbStaState
   // both null when `cell` cannot be planned for.
   std::pair<BufferedNetPtr, BufferedNetPtr> planForDriverCell(
       const BufferedNetPtr& unbuffered_tree,
+      const BufferedNetPtr& baseline_tree,
       sta::LibertyCell* cell,
       FixedDelay relaxation);
   // The cells driver sizing may choose for one driver, the leakage the
@@ -472,6 +473,12 @@ class Rebuffer : public sta::dbStaState
 
   bool loadSlewSatisfactory(sta::LibertyPort* driver,
                             const BufferedNetPtr& bnet);
+
+  bool canSkipBufferDrcSafe(const BufferedNetPtr& opt, int next_segment_wl);
+  float computePlanDriverResistance() const;
+  int annotateFailingSinks(const BufferedNetPtr& node,
+                           FixedDelay drvr_corr,
+                           FixedDelay upstream_delay = FixedDelay::ZERO);
 
   FixedDelay bufferDelay(sta::LibertyCell* cell,
                          const sta::RiseFallBoth* rf,
@@ -799,6 +806,17 @@ class Rebuffer : public sta::dbStaState
   // margins in percent
   float slew_margin_ = 20.0f;
   float cap_margin_ = 20.0f;
+  // Bulk fullyRebuffer() state used to guard TNS-degrading branch shields.
+  bool in_fully_rebuffer_ = false;
+  bool guard_skipped_in_bft_ = false;
+  double wire_sig_res_ = 0.0;
+  double wire_sig_cap_ = 0.0;
+  odb::Point drvr_loc_;
+  int plan_net_sinks_ = 0;
+  int plan_net_failing_sinks_ = 0;
+  float plan_net_fanout_ = 0.0f;
+  float plan_drvr_r_ = 0.0f;
+  FixedDelay plan_drvr_corr_ = FixedDelay::ZERO;
 
   const sta::MinMax* min_ = sta::MinMax::min();
   const sta::MinMax* max_ = sta::MinMax::max();
