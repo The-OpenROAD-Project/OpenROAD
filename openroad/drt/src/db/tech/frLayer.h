@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstdint>
 #include <functional>
 #include <iostream>
 #include <map>
@@ -501,9 +502,9 @@ class frLayer
   }
   void setAreaConstraint(frAreaConstraint* in) { areaConstraint_ = in; }
   frAreaConstraint* getAreaConstraint() { return areaConstraint_; }
-  frCoord getMinArea() const
+  int64_t getMinArea() const
   {
-    frCoord min_area = areaConstraint_ ? areaConstraint_->getMinArea() : 0;
+    int64_t min_area = areaConstraint_ ? areaConstraint_->getMinArea() : 0;
     for (const auto* con : lef58AreaConstraints_) {
       if (con->isUnconditional()) {
         min_area = std::max(min_area, con->getMinArea());

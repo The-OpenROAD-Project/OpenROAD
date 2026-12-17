@@ -1808,7 +1808,7 @@ void io::Parser::setRoutingLayerProperties(odb::dbTechLayer* layer,
     getTech()->addUConstraint(std::move(con));
   }
   if (masked_area_fallback != nullptr && !layer->hasArea()
-      && !tmpLayer->hasLef58AreaConstraint()) {
+      && tmpLayer->getLef58AreaConstraints().empty()) {
     auto con = std::make_unique<frLef58AreaConstraint>(masked_area_fallback);
     tmpLayer->addLef58AreaConstraint(con.get());
     getTech()->addUConstraint(std::move(con));

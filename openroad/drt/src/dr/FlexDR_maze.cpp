@@ -2241,7 +2241,7 @@ void FlexDRWorker::cleanUnneededPatches_poly(gcNet* drcNet, drNet* net)
     drPatchWire* patch = static_cast<drPatchWire*>(shape.get());
     gtl::point_data<frCoord> pt(patch->getOrigin().x(), patch->getOrigin().y());
     frLayerNum lNum = patch->getLayerNum();
-    frCoord minArea = getTech()->getLayer(lNum)->getMinArea();
+    const int64_t minArea = getTech()->getLayer(lNum)->getMinArea();
     if (areaMap[lNum].empty()) {
       areaMap[lNum].assign(drcNet->getPins(lNum).size(), -1);
     }

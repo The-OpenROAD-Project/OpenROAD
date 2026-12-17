@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -2167,10 +2168,7 @@ class frLef58AreaConstraint : public frConstraint
   frLef58AreaConstraint(odb::dbTechLayerAreaRule* dbRule) : db_rule_(dbRule) {}
   // getter
   odb::dbTechLayerAreaRule* getODBRule() const { return db_rule_; }
-  frCoord getMinArea() const
-  {
-    return static_cast<frCoord>(db_rule_->getArea());
-  }
+  int64_t getMinArea() const { return db_rule_->getArea(); }
   bool isUnconditional() const { return isUnconditional(db_rule_); }
   static bool isUnconditional(const odb::dbTechLayerAreaRule* rule)
   {

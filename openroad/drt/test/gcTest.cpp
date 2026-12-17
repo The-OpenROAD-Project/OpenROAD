@@ -954,6 +954,9 @@ TEST_F(GCFixture, layer_min_area_includes_unconditional_lef58)
   auto legacy_large = std::make_unique<frAreaConstraint>(60000);
   layer->setAreaConstraint(legacy_large.get());
   EXPECT_EQ(layer->getMinArea(), 60000);
+  constexpr int64_t kLargeArea = 3000000000;
+  makeLef58AreaConstraint(2, kLargeArea);
+  EXPECT_EQ(layer->getMinArea(), kLargeArea);
   layer->setAreaConstraint(nullptr);
 }
 
