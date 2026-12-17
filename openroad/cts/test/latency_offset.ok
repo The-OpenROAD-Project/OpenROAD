@@ -81,3 +81,5 @@ Macro clocked the offset after the registers within 0.015 ns: 1
 CTS-0609
 [ERROR CTS-0607] set_cts_latency_offset requires -offset.
 CTS-0607
+[ERROR CTS-0612] set_cts_latency_offset: ff0 is not a block (hard macro).
+CTS-0612

@@ -620,6 +620,10 @@ proc set_cts_latency_offset { args } {
   if { $inst == "NULL" } {
     utl::error CTS 609 "set_cts_latency_offset: no instance $inst_name."
   }
+  if { ![$inst isBlock] } {
+    utl::error CTS 612 "set_cts_latency_offset: $inst_name is not a block\
+      (hard macro)."
+  }
   set offset $keys(-offset)
   sta::check_float "-offset" $offset
   set seconds [sta::time_ui_sta $offset]

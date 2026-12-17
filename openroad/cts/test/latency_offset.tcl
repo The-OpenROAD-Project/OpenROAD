@@ -48,7 +48,8 @@ set skew [expr { $macro - $sum / $n }]
 puts "Macro clocked the offset after the registers within 0.015 ns:\
   [expr { abs($skew - $offset) < 0.015 }]"
 
-foreach bad {{-offset 0.01 no_such_inst} {inst_0}} {
+foreach bad {{-offset 0.01 no_such_inst} {inst_0} {-offset 0.01 ff0}} {
   catch { set_cts_latency_offset {*}$bad } err
   puts $err
 }
+

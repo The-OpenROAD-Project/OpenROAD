@@ -49,6 +49,14 @@ using utl::CTS;
 
 int LatencyBalancer::run()
 {
+  // Classic balancing only matters between stacked trees, or for a sink
+  // with its own latency offset. Useful skew also runs on a root tree
+  // without children (a flat tree, or one whose clock gates are sinks),
+  // since each register has its own delay target.
+  if (!useful_skew_ && root_->getChildren().empty()
+      && !hasLatencyOffsetSink(root_)) {
+    return 0;
+  }
   if (useful_skew_) {
     logger_->info(CTS,
                   544,
@@ -187,8 +195,8 @@ int64_t LatencyBalancer::computeWireLumpedDelay(
 void LatencyBalancer::findLeafBuilders(TreeBuilder* builder)
 {
   // A leaf tree is balanced as one sink, its sinks' average arrival. A
-  // macro tree with a cts_latency_offset sink is not: the offset is a
-  // sink's own, so the graph descends to each macro.
+  // tree with a cts_latency_offset sink is not: the offset is a sink's
+  // own, so the graph descends to each sink.
   if (builder->isLeafTree() && !hasLatencyOffsetSink(builder)) {
     std::string topBufferName = builder->getTopBufferName();
     inst2builder_[topBufferName] = builder;
@@ -279,7 +287,8 @@ void LatencyBalancer::buildGraph(odb::dbNet* clkInputNet)
             sta::Vertex* sinkVertex = timingGraph_->pinDrvrVertex(pin);
             float arrival
                 = getVertexClkArrival(sinkVertex, clkInputNet, sinkIterm);
-            const float insDelay = sinkInsertionDelay(sinkIterm);
+            const float insDelay
+                = sinkInsertionDelay(sinkIterm) - sinkLatencyOffset(sinkIterm);
             worseDelay_ = std::max(worseDelay_, (arrival + insDelay));
             graph_[sinkId].arrival = arrival + insDelay;
             debugPrint(logger_,
@@ -927,21 +936,37 @@ odb::dbITerm* LatencyBalancer::insertDelayBuffers(
   return getFirstInput(returnBuffer);
 }
 
-bool LatencyBalancer::hasLatencyOffsetSink(TreeBuilder* builder) const
+bool LatencyBalancer::hasLatencyOffsetSink(TreeBuilder* builder)
 {
-  if (builder->getTreeType() != TreeType::MacroTree) {
-    return false;
-  }
   bool found = false;
   builder->getClock().forEachSink([&](const ClockInst& sink) {
-    odb::dbITerm* iterm = sink.getDbInputPin();
-    if (iterm
-        && odb::dbDoubleProperty::find(iterm->getInst(),
-                                       "cts_latency_offset")) {
-      found = true;
-    }
+    found = found || reachesLatencyOffsetSink(sink.getDbInputPin());
   });
   return found;
+}
+
+// Walks the clock as computeSinkArrivalRecur does: through clock gaters,
+// inverters and buffers to the sinks behind them.
+bool LatencyBalancer::reachesLatencyOffsetSink(odb::dbITerm* iterm)
+{
+  if (!iterm) {
+    return false;
+  }
+  odb::dbInst* inst = iterm->getInst();
+  if (isSink(iterm)) {
+    return odb::dbDoubleProperty::find(inst, "cts_latency_offset") != nullptr;
+  }
+  odb::dbITerm* outTerm = inst->getFirstOutput();
+  if (!outTerm || !outTerm->getNet() || !propagateClock(iterm)) {
+    return false;
+  }
+  for (odb::dbITerm* inTerm : outTerm->getNet()->getITerms()) {
+    if (inTerm->getIoType() == odb::dbIoType::INPUT
+        && reachesLatencyOffsetSink(inTerm)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 float LatencyBalancer::sinkInsertionDelay(odb::dbITerm* iterm)
@@ -966,17 +991,24 @@ float LatencyBalancer::sinkInsertionDelay(odb::dbITerm* iterm)
       }
     }
   }
+  return insDelay;
+}
+
+float LatencyBalancer::sinkLatencyOffset(odb::dbITerm* iterm)
+{
+  odb::dbInst* inst = iterm->getInst();
   odb::dbDoubleProperty* offset
       = odb::dbDoubleProperty::find(inst, "cts_latency_offset");
-  if (offset) {
-    insDelay -= offset->getValue();
-    logger_->info(CTS,
-                  610,
-                  "Sink {} is balanced {:.1f} ps later (cts_latency_offset).",
-                  iterm->getName(),
-                  offset->getValue() * 1e12);
+  if (!offset) {
+    return 0.0;
   }
-  return insDelay;
+  latency_offsets_applied_.insert(inst);
+  logger_->info(CTS,
+                610,
+                "Sink {} is balanced {:.1f} ps later (cts_latency_offset).",
+                iterm->getName(),
+                offset->getValue() * 1e12);
+  return offset->getValue();
 }
 
 bool LatencyBalancer::propagateClock(odb::dbITerm* input)

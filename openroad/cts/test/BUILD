@@ -44,6 +44,8 @@ COMPULSORY_TESTS = [
     "inverter_sinks",
     "inverters",
     "latency_offset",
+    "latency_offset_macros",
+    "latency_offset_unapplied",
     "lvt_lib",
     "max_cap",
     "max_wl_two_sinks",
@@ -226,6 +228,16 @@ filegroup(
                 "array_tile_ins_delay.lib",
             ],
             "latency_offset": [
+                "array_tile_ins_delay.lef",
+                "array_tile_ins_delay.lib",
+                "insertion_delay.def",
+            ],
+            "latency_offset_macros": [
+                "array_tile_ins_delay.lef",
+                "array_tile_ins_delay.lib",
+                "insertion_delay.def",
+            ],
+            "latency_offset_unapplied": [
                 "array_tile_ins_delay.lef",
                 "array_tile_ins_delay.lib",
                 "insertion_delay.def",

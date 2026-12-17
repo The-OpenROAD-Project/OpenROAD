@@ -114,14 +114,19 @@ clock_tree_synthesis
 
 ### Set CTS Latency Offset
 
-This command clocks a sink instance, typically a hard macro, the given
-offset later than the latency balancer would (a negative offset clocks it
-earlier). The balancer subtracts the offset from the insertion delay it
-balances the sink with, the `max_clock_tree_path` of its clock pin. The
-offset is stored on the instance as the `cts_latency_offset` double
-property, in seconds, and must be set before `clock_tree_synthesis`. Only
-the latency balancer reads it: STA, the H-tree and `-useful_skew` targets
-are unchanged, and a design without the property is balanced as before.
+This command clocks a hard macro (block) instance the given offset later
+than the latency balancer would (a negative offset clocks it earlier). The
+balancer subtracts the offset from the insertion delay it balances the
+macro with, the `max_clock_tree_path` of its clock pin, also when the
+macro sits behind a clock gate, inverter, or buffer, or its clock drives
+only macros. The offset is stored on the instance as the
+`cts_latency_offset` double property, in seconds, and must be set before
+`clock_tree_synthesis`. If CTS does
+not apply an offset, because the instance is not a sink of a clock CTS
+builds or `-no_insertion_delay` is set, `clock_tree_synthesis` stops with
+an error. Only the latency balancer reads the property: STA, the H-tree,
+and `-useful_skew` targets are unchanged, and a design without it is
+balanced as before.
 Use it for intentional per-block skew in a parent over hardened blocks,
 without editing the blocks' abstracts, which ideal-clock timing also reads.
 
@@ -136,7 +141,7 @@ set_cts_latency_offset
 | Switch Name | Description |
 | ----- | ----- |
 | `-offset` | Offset in the user time unit. Positive clocks the instance later than balanced, negative earlier. |
-| `inst_name` | Name of the sink instance. |
+| `inst_name` | Name of the hard macro instance. |
 
 ### Report CTS
 
