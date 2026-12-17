@@ -741,5 +741,28 @@ TEST_F(RoutingCongestionCugrTest,
   }
 }
 
+TEST_F(RoutingCongestionCugrTest, ParallelCongestedNetScanMatchesSerial)
+{
+  grt_.setAdjustment(0.95f);
+
+  grt_.setNumThreads(1);
+  runGlobalRoute();
+  const auto serial_routes = grt_.getRoutes();
+  const std::vector<RoutingCongestion::GCell> serial_map = coreMap();
+  ASSERT_NE(block_->findMarkerCategory("Global route"), nullptr);
+
+  grt_.setNumThreads(4);
+  runGlobalRoute();
+  const auto parallel_routes = grt_.getRoutes();
+  const std::vector<RoutingCongestion::GCell> parallel_map = coreMap();
+
+  EXPECT_EQ(serial_routes, parallel_routes);
+  ASSERT_EQ(serial_map.size(), parallel_map.size());
+  for (size_t i = 0; i < serial_map.size(); i++) {
+    EXPECT_FLOAT_EQ(serial_map[i].congestion, parallel_map[i].congestion)
+        << "gcell " << i;
+  }
+}
+
 }  // namespace
 }  // namespace grt

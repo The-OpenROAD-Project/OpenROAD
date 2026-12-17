@@ -720,25 +720,31 @@ void CUGR::updateCongestedNets(std::vector<int>& net_indices,
                                const double threshold)
 {
   net_indices.clear();
-  auto add_if_congested = [&](int index) {
-    const auto& net = gr_nets_[index];
-    if (net == nullptr || !net->getRoutingTree()) {
-      return;
-    }
-    if (grid_graph_->reliefScore(*net, threshold) > 0.0) {
-      net_indices.push_back(index);
-    }
-  };
   // Incremental scopes to the dirty nets; a global scan would pull in the rest.
-  if (incremental_routing_) {
-    for (const int index : incremental_candidates_) {
-      add_if_congested(index);
-    }
-  } else {
-    for (const auto& net : gr_nets_) {
-      if (net != nullptr) {
-        add_if_congested(net->getIndex());
+  const size_t count
+      = incremental_routing_ ? incremental_candidates_.size() : gr_nets_.size();
+  auto net_index = [&](const size_t i) {
+    return incremental_routing_ ? incremental_candidates_[i]
+                                : static_cast<int>(i);
+  };
+  constexpr size_t kMinParallelNets = 512;
+  std::vector<uint8_t> congested(count, 0);
+#pragma omp parallel num_threads( \
+        num_threads_) if (num_threads_ > 1 && count >= kMinParallelNets)
+  {
+    std::vector<const GRTreeNode*> stack;
+#pragma omp for schedule(guided, 64)
+    for (size_t i = 0; i < count; i++) {
+      const GRNet* net = gr_nets_[net_index(i)].get();
+      if (net != nullptr && net->getRoutingTree()
+          && grid_graph_->hasRelief(*net, threshold, stack)) {
+        congested[i] = 1;
       }
+    }
+  }
+  for (size_t i = 0; i < count; i++) {
+    if (congested[i]) {
+      net_indices.push_back(net_index(i));
     }
   }
   debugPrint(
@@ -1972,7 +1978,7 @@ void CUGR::printStatistics() const
   }
 
   // Overflow is computed from edge.demand (which includes via-stub
-  // demand). This is the same metric used by GridGraph::reliefScore,
+  // demand). This is the same metric used by GridGraph::hasRelief,
   // updateCongestedNets, and extractCongestionView.
   CapacityT total_overflow = 0;
   CapacityT min_resource = std::numeric_limits<CapacityT>::max();

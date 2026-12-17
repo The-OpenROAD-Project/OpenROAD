@@ -9,6 +9,7 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <tuple>
@@ -1367,59 +1368,117 @@ double GridGraph::commitTreeWithDelta(const GRNet& net, const bool rip_up)
   return delta;
 }
 
-std::vector<GridGraph::PinAccessTop> GridGraph::pinAccessTops(
-    const GRNet& net) const
-{
-  const int net_min_layer
-      = std::max(constants_.min_routing_layer, net.getLayerRange().min_layer);
-  std::vector<PinAccessTop> tops;
-  tops.reserve(net.getPreferredAccessPoints().size());
-  for (const auto& [index, ap] : net.getPreferredAccessPoints()) {
-    tops.push_back({.gcell = {ap.point.x(), ap.point.y()},
-                    .top = std::max(ap.layers.high(), net_min_layer)});
-  }
-  // One entry per gcell, at its highest top: sort it first, keep the first.
-  std::ranges::sort(tops, [](const PinAccessTop& a, const PinAccessTop& b) {
-    return std::tie(a.gcell, b.top) < std::tie(b.gcell, a.top);
-  });
-  const auto duplicates = std::ranges::unique(tops, {}, &PinAccessTop::gcell);
-  tops.erase(duplicates.begin(), duplicates.end());
-  return tops;
-}
-
-int GridGraph::pinAccessTop(const std::vector<PinAccessTop>& tops,
-                            const PointT loc)
-{
-  const std::pair<int, int> gcell(loc.x(), loc.y());
-  const auto it
-      = std::ranges::lower_bound(tops, gcell, {}, &PinAccessTop::gcell);
-  return (it != tops.end() && it->gcell == gcell) ? it->top : -1;
-}
-
-double GridGraph::reliefScore(const GRNet& net, const double threshold) const
+bool GridGraph::hasRelief(const GRNet& net,
+                          const double threshold,
+                          std::vector<const GRTreeNode*>& stack) const
 {
   const auto& tree = net.getRoutingTree();
   if (!tree) {
-    return 0.0;
+    return false;
   }
-  const auto pin_tops = pinAccessTops(net);
-  double score = 0.0;
-  forEachTreeDemandImpl(
-      tree, net.isAdopted(), net.getNdrCosts(), [&](const TreeDemand& charge) {
-        // No reroute moves pin-access pads; lower layers hold no capacity.
-        if (charge.layer < constants_.min_routing_layer
-            || (charge.kind == DemandKind::kViaPad
-                && charge.layer <= pinAccessTop(pin_tops, charge.source))) {
-          return;
+  const bool adopted = net.isAdopted();
+  const int net_min_layer
+      = std::max(constants_.min_routing_layer, net.getLayerRange().min_layer);
+  auto edge_overflows = [&](const int layer, const int x, const int y) {
+    const GraphEdge& edge = getEdge(layer, x, y);
+    return edge.demand - edge.capacity * threshold > 0.0;
+  };
+  auto flank_overflows = [&](const int layer, const PointT loc) {
+    bool hit = false;
+    forEachFlankEdge(layer, loc, [&](const PointT edge_loc, const int) {
+      hit = hit || edge_overflows(layer, edge_loc.x(), edge_loc.y());
+    });
+    return hit;
+  };
+  constexpr std::size_t kPinAccessMapThreshold = 32;
+  robin_hood::unordered_map<PointT, int, PointTHash> pin_access_map;
+  auto pin_access_top = [&](const PointT loc) {
+    const auto& aps = net.getPreferredAccessPoints();
+    if (aps.size() <= kPinAccessMapThreshold) {
+      int top = -1;
+      for (const auto& [index, ap] : aps) {
+        if (ap.point == loc) {
+          top = std::max({top, ap.layers.high(), net_min_layer});
         }
-        const GraphEdge& edge
-            = getEdge(charge.layer, charge.edge.x(), charge.edge.y());
-        const double overflow = edge.demand - edge.capacity * threshold;
-        if (overflow > 0.0) {
-          score += std::min(charge.demand * charge.factor, overflow);
+      }
+      return top;
+    }
+    if (pin_access_map.empty()) {
+      pin_access_map.reserve(aps.size());
+      for (const auto& [index, ap] : aps) {
+        const int ap_top = std::max({-1, ap.layers.high(), net_min_layer});
+        auto [it, inserted] = pin_access_map.emplace(ap.point, ap_top);
+        if (!inserted) {
+          it->second = std::max(it->second, ap_top);
         }
-      });
-  return score;
+      }
+    }
+    const auto it = pin_access_map.find(loc);
+    return it != pin_access_map.end() ? it->second : -1;
+  };
+
+  stack.clear();
+  stack.push_back(tree.get());
+  while (!stack.empty()) {
+    const GRTreeNode* node = stack.back();
+    stack.pop_back();
+    for (const auto& child : node->getChildren()) {
+      stack.push_back(child.get());
+      const int node_layer = node->getLayerIdx();
+      const int child_layer = child->getLayerIdx();
+      if (node_layer == child_layer) {
+        if (node_layer < constants_.min_routing_layer) {
+          continue;
+        }
+        const int dir = layer_directions_[node_layer];
+        const int perp = 1 - dir;
+        if ((*node)[perp] != (*child)[perp]) {
+          if (adopted && design_->getWrongWayDemandLength(node_layer) > 0.0) {
+            const auto [lo, hi] = std::minmax((*node)[perp], (*child)[perp]);
+            for (int c = lo; c < hi; c++) {
+              PointT cell;
+              cell[dir] = (*node)[dir];
+              cell[perp] = c;
+              if (flank_overflows(node_layer, cell)) {
+                return true;
+              }
+            }
+          }
+        } else {
+          const auto [lo, hi] = std::minmax((*node)[dir], (*child)[dir]);
+          PointT cell;
+          cell[perp] = (*node)[perp];
+          for (int c = lo; c < hi; c++) {
+            cell[dir] = c;
+            if (edge_overflows(node_layer, cell.x(), cell.y())) {
+              return true;
+            }
+          }
+        }
+      } else if (constants_.via_demand_enabled) {
+        const auto [low, high] = std::minmax(node_layer, child_layer);
+        const int l_end = std::min(high, num_layers_ - 1);
+        const int l_start = std::max(low, constants_.min_routing_layer);
+        if (l_start > l_end) {
+          continue;
+        }
+        const PointT loc(node->x(), node->y());
+        std::optional<int> pin_top;
+        for (int l = l_start; l <= l_end; l++) {
+          if (stackPadLength(l, low, high) <= 0.0 || !flank_overflows(l, loc)) {
+            continue;
+          }
+          if (!pin_top.has_value()) {
+            pin_top = pin_access_top(loc);
+          }
+          if (l > *pin_top) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
 }
 
 void GridGraph::accumulateViaDemand(const std::shared_ptr<GRTreeNode>& tree,
