@@ -253,6 +253,9 @@ class NegotiationLegalizer
   };
   // When ignore_self is true, cell_idx must remain on the grid because its
   // current footprint is omitted from the usage increment.
+  // Passing read_bounds or ignore_self skips debug logs along with
+  // debug_observer_ and stuck_* state so speculative or parallel calls stay
+  // read-only.
   [[nodiscard]] std::pair<int, int> findBestLocation(int cell_idx,
                                                      int iter = 0,
                                                      ReadBounds* read_bounds

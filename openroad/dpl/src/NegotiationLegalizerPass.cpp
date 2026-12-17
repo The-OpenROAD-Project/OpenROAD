@@ -628,6 +628,7 @@ std::pair<int, int> NegotiationLegalizer::findBestLocation(
     const bool ignore_self) const
 {
   const NegCell& cell = cells_[cell_idx];
+  const bool read_only = (read_bounds != nullptr || ignore_self);
 
   auto best_cost = static_cast<double>(kInfCost);
   int best_x = cell.x;
@@ -807,13 +808,15 @@ std::pair<int, int> NegotiationLegalizer::findBestLocation(
   SearchWindow curr_window;
   if (displaced) {
     curr_window = buildSearchWindow(cell, cell.x, cell.y);
-    debugPrint(logger_,
-               utl::DPL,
-               "negotiation",
-               2,
-               "Searching at current position for {} (searching from inital "
-               "position found no better solution).",
-               cell.db_inst->getName());
+    if (!read_only) {
+      debugPrint(logger_,
+                 utl::DPL,
+                 "negotiation",
+                 2,
+                 "Searching at current position for {} (searching from inital "
+                 "position found no better solution).",
+                 cell.db_inst->getName());
+    }
     for (int row_pos = 0; std::cmp_less(row_pos, curr_window.rows.size());
          ++row_pos) {
       const int target_y = curr_window.rows[row_pos];
@@ -823,7 +826,7 @@ std::pair<int, int> NegotiationLegalizer::findBestLocation(
     }
   }
 
-  if (debug_observer_) {
+  if (!read_only && debug_observer_) {
     const odb::Rect core = dpl_grid_->getCore();
     const DbuX sw = dpl_grid_->getSiteWidth();
     const auto toX = [&](int gx) {
@@ -914,7 +917,7 @@ std::pair<int, int> NegotiationLegalizer::findBestLocation(
     }
   }
 
-  if (logger_->debugCheck(utl::DPL, "negotiation", 2)) {
+  if (!read_only && logger_->debugCheck(utl::DPL, "negotiation", 2)) {
     if (best_cost == static_cast<double>(kInfCost)) {
       // Every candidate in the search window was filtered out (out-of-die,
       // invalid row, or fence violation).  The cell falls back to its current

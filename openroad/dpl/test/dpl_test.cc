@@ -16,6 +16,7 @@
 #include "NegotiationLegalizer.h"
 #include "PlacementDRC.h"
 #include "dpl/Opendp.h"
+#include "graphics/DplObserver.h"
 #include "gtest/gtest.h"
 #include "infrastructure/Grid.h"
 #include "infrastructure/Objects.h"
@@ -776,7 +777,8 @@ TEST_F(CheckPlacementTest, FindBestLocationIgnoreSelfAndReadBounds)
   };
   auto build = [&](const NegotiationOptions& opts,
                    const std::vector<odb::dbMaster*>& masters,
-                   const std::vector<odb::dbInst*>& insts) {
+                   const std::vector<odb::dbInst*>& insts,
+                   DplObserver* observer = nullptr) {
     Harness h;
     h.grid = std::make_unique<Grid>(&logger_);
     h.grid->setCore(block_->getCoreArea());
@@ -805,7 +807,8 @@ TEST_F(CheckPlacementTest, FindBestLocationIgnoreSelfAndReadBounds)
                                                   h.grid.get(),
                                                   h.drc.get(),
                                                   *h.finder,
-                                                  h.net.get());
+                                                  h.net.get(),
+                                                  observer);
     EXPECT_TRUE(h.nl->initFromDb());
     h.nl->buildGrid();
     h.nl->initFenceRegions();
@@ -948,6 +951,60 @@ TEST_F(CheckPlacementTest, FindBestLocationIgnoreSelfAndReadBounds)
   EXPECT_EQ(dbl_rb.x_max, 23);
   EXPECT_EQ(dbl_rb.y_min, 0);
   EXPECT_EQ(dbl_rb.y_max, 1);
+
+  // Verify read-only calls (either read_bounds or ignore_self) do not invoke
+  // debug_observer_ or mutate stuck_* debug counters and maps.
+  struct CountingObserver final : DplObserver
+  {
+    int window_calls{0};
+    void startPlacement(odb::dbBlock*) override {}
+    void drawSelected(odb::dbInst*, bool) override {}
+    void binSearch(const Node*, GridX, GridY, GridX, GridY) override {}
+    void redrawAndPause() override {}
+    void setNegotiationSearchWindow(odb::dbInst*,
+                                    const odb::Rect&,
+                                    const odb::Rect&) override
+    {
+      ++window_calls;
+    }
+  };
+  CountingObserver observer;
+  Harness ho = build(options,
+                     {inv, dbl_m},
+                     {probe, other, blocker_l, blocker_m, dbl_probe},
+                     &observer);
+  NegotiationLegalizer& nl_obs = *ho.nl;
+  const int obs_idx = find_idx(nl_obs, probe);
+  ASSERT_GE(obs_idx, 0);
+  nl_obs.ripUp(obs_idx);
+  nl_obs.cells_[obs_idx].init_x = 0;
+  nl_obs.cells_[obs_idx].init_y = 0;
+  nl_obs.place(obs_idx, 0, 0);
+  logger_.setDebugLevel(utl::DPL, "negotiation", 2);
+
+  EXPECT_EQ(nl_obs.findBestLocation(obs_idx, 0, nullptr, true),
+            std::pair(0, 0));
+  nl_obs.ripUp(obs_idx);
+  NegotiationLegalizer::ReadBounds obs_rb;
+  EXPECT_EQ(nl_obs.findBestLocation(obs_idx, 0, &obs_rb, false),
+            std::pair(0, 0));
+  EXPECT_EQ(observer.window_calls, 0);
+  EXPECT_EQ(nl_obs.stuck_same_pos_count_, 0);
+  EXPECT_EQ(nl_obs.stuck_same_pos_count_iter_, 0);
+  EXPECT_TRUE(nl_obs.stuck_same_pos_by_height_.empty());
+  EXPECT_TRUE(nl_obs.stuck_same_pos_by_height_iter_.empty());
+  EXPECT_EQ(nl_obs.stuck_no_candidate_count_, 0);
+  EXPECT_EQ(nl_obs.stuck_no_candidate_count_iter_, 0);
+  EXPECT_TRUE(nl_obs.stuck_no_candidate_by_height_.empty());
+  EXPECT_TRUE(nl_obs.stuck_no_candidate_by_height_iter_.empty());
+
+  EXPECT_EQ(nl_obs.findBestLocation(obs_idx, 0), std::pair(0, 0));
+  EXPECT_EQ(observer.window_calls, 1);
+  EXPECT_EQ(nl_obs.stuck_same_pos_count_, 1);
+  EXPECT_EQ(nl_obs.stuck_same_pos_count_iter_, 1);
+  EXPECT_EQ(nl_obs.stuck_same_pos_by_height_.at(1), 1);
+  EXPECT_EQ(nl_obs.stuck_same_pos_by_height_iter_.at(1), 1);
+  logger_.setDebugLevel(utl::DPL, "negotiation", 0);
 }
 
 TEST_F(CheckPlacementTest, DiamondSearchOutOfFenceRespectsMaxDisp)
