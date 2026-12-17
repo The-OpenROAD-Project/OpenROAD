@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2025-2026, The OpenROAD Authors
+
+# The OpenSTA shell, its C++ unit test and its Tcl regressions. They link
+# OpenROAD's readline setup and run in OpenROAD's regression harness,
+# which the opensta module cannot see, so they are defined here from the
+# files @opensta exports.
+
+load("@opensta_tests//:tests.bzl", "OPENSTA_TESTS")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("//test:regression.bzl", "regression_rule_test")
+
+STA_COPTS = [
+    "-Wno-error",
+    "-Wall",
+    "-Wextra",
+    "-pedantic",
+    "-Wno-cast-qual",  # typically from TCL swigging
+    "-Wno-missing-braces",  # typically from TCL swigging
+    "-Wredundant-decls",
+    "-Wformat-security",
+    "-Wno-unused-parameter",
+    "-Wno-sign-compare",
+]
+
+cc_binary(
+    name = "opensta",
+    srcs = [
+        "@opensta//:StaApp",
+        "@opensta//:StaTclInitVar",
+        "@opensta//:app/Main.cc",
+    ],
+    copts = STA_COPTS,
+    defines = ["BAZEL_BUILD"],
+    features = ["-use_header_modules"],
+    malloc = "@tcmalloc//tcmalloc",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//:tcl_readline_setup",
+        "//bazel:tcl_library_init",
+        "@opensta//:config",
+        "@opensta//:opensta_lib",
+        "@tcl_lang//:tcl",
+    ],
+)
+
+cc_test(
+    name = "TestDmpAccuracy",
+    size = "small",
+    srcs = ["@opensta//:dcalc/test/cpp/TestDmpAccuracy.cc"],
+    features = ["-use_header_modules"],
+    deps = [
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@opensta//:config",
+        "@opensta//:opensta_lib",
+        "@tcl_lang//:tcl",
+    ],
+)
+
+# test/ tests that check their own result and pass by exit code alone,
+# with no .ok.
+EXIT_CODE_TESTS = [
+    "test/check_setup_launch_edge",
+    "test/check_setup_launch_edge_modes",
+    "test/timing_model_clktree_macro",
+    "test/timing_model_mixed_output",
+    "test/write_timing_model_clk_edge_order",
+    "test/write_timing_model_template_order",
+]
+
+[
+    regression_rule_test(
+        name = test,
+        size = "small",
+        bazel_test_sh = "//test:bazel_test.sh",
+        check_log = check_log,
+        data = ["@opensta//:regression_data"],
+        openroad = ":opensta",
+        regression_test = "//test:regression_test.sh",
+        tags = ["tcl"],
+        test_file = "@opensta//:" + test + ".tcl",
+        test_name = test.rpartition("/")[2],
+    )
+    for test, check_log in OPENSTA_TESTS + [
+        (test, False)
+        for test in EXIT_CODE_TESTS
+    ]
+]

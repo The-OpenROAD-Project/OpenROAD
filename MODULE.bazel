@@ -188,6 +188,11 @@ archive_override(
     urls = ["https://github.com/The-OpenROAD-Project/OpenSTA/archive/480a5f4e7f0c015f8930bbd5c3d1d7dada48d3ad.tar.gz"],
 )
 
+# OpenSTA's Tcl regressions, for //test/opensta.
+opensta_tests = use_repo_rule("//test/opensta:opensta_tests.bzl", "opensta_tests")
+
+opensta_tests(name = "opensta_tests")
+
 bazel_dep(name = "or-tools", version = "9.15")
 
 # spdlog < 1.16.0.bcr.2's BUILD.bazel calls the native cc_test rule, which
