@@ -29,7 +29,7 @@ constexpr double kUnitCube = 0.6606785;
 Box cube(const double x, const double y, const double z, const double edge)
 {
   const double h = edge / 2;
-  return {{x - h, y - h, z - h}, {x + h, y + h, z + h}};
+  return {.lo = {x - h, y - h, z - h}, .hi = {x + h, y + h, z + h}};
 }
 
 // A cube high above the ground plane: its capacitance is the free-space value
@@ -190,8 +190,8 @@ TEST(Solver, DeterministicAcrossThreads)
   Geometry geometry;
   geometry.addNet("a");
   geometry.addNet("b");
-  geometry.addBox(0, {{0, 0, 0.5}, {4, 0.2, 0.7}});
-  geometry.addBox(1, {{0, 0.4, 0.5}, {4, 0.6, 0.7}});
+  geometry.addBox(0, {.lo = {0, 0, 0.5}, .hi = {4, 0.2, 0.7}});
+  geometry.addBox(1, {.lo = {0, 0.4, 0.5}, .hi = {4, 0.6, 0.7}});
 
   SolveOptions options;
   options.min_walks = 65536;
@@ -258,10 +258,12 @@ TEST(Solver, HopGuardFailsSolve)
                  std::invalid_argument);
   }
   // The stopping test divides by the tolerances.
-  for (const double tol : {0.0,
-                           -0.01,
-                           std::numeric_limits<double>::quiet_NaN(),
-                           std::numeric_limits<double>::infinity()}) {
+  for (const double tol : {
+           0.0,
+           -0.01,
+           std::numeric_limits<double>::quiet_NaN(),
+           std::numeric_limits<double>::infinity(),
+       }) {
     EXPECT_THROW(solver.solve(scene, net, {.tol_total = tol}),
                  std::invalid_argument);
     EXPECT_THROW(solver.solve(scene, net, {.tol_coupling = tol}),
@@ -315,8 +317,8 @@ Geometry wiresAcrossEtchStop()
   Geometry geometry;
   geometry.addNet("lower");
   geometry.addNet("upper");
-  geometry.addBox(0, {{0, 0, 0.5}, {2, 0.2, 0.7}});
-  geometry.addBox(1, {{0, 0.3, 1.1}, {2, 0.5, 1.3}});
+  geometry.addBox(0, {.lo = {0, 0, 0.5}, .hi = {2, 0.2, 0.7}});
+  geometry.addBox(1, {.lo = {0, 0.3, 1.1}, .hi = {2, 0.5, 1.3}});
   return geometry;
 }
 
@@ -453,7 +455,17 @@ Stack conformalStack(
 {
   Stack stack = etchStopStack();
   stack.addConductor(conductorWith("M1", 0.5, 0.7, m1_conformals));
-  stack.addConductor(conductorWith("M2", 1.1, 1.3, {{"C2", 0.03, 0.02, 4.5}}));
+  stack.addConductor(conductorWith("M2",
+                                   1.1,
+                                   1.3,
+                                   {
+                                       {
+                                           .name = "C2",
+                                           .side_thickness = 0.03,
+                                           .top_thickness = 0.02,
+                                           .eps = 4.5,
+                                       },
+                                   }));
   return stack;
 }
 
@@ -463,7 +475,17 @@ TEST(Solver, EqualPermittivityConformalMatchesPlanar)
 {
   const Geometry geometry = wiresAcrossEtchStop();
   Stack stack = etchStopStack();
-  stack.addConductor(conductorWith("M1", 0.5, 0.7, {{"C", 0.05, 0.05, 2.7}}));
+  stack.addConductor(conductorWith("M1",
+                                   0.5,
+                                   0.7,
+                                   {
+                                       {
+                                           .name = "C",
+                                           .side_thickness = 0.05,
+                                           .top_thickness = 0.05,
+                                           .eps = 2.7,
+                                       },
+                                   }));
   SolveOptions options;
   options.tol_total = 0.002;
   Solver solver({.threads = 8});
@@ -482,7 +504,11 @@ TEST(Solver, ConformalFillingLayerMatchesPlanar)
 {
   const Geometry geometry = wiresAcrossEtchStop();
   Stack stack = etchStopStack();
-  stack.addConductor(conductorWith("M1", 0.5, 0.7, {{"C", 30, 0.1, 5.0}}));
+  stack.addConductor(conductorWith(
+      "M1",
+      0.5,
+      0.7,
+      {{.name = "C", .side_thickness = 30, .top_thickness = 0.1, .eps = 5.0}}));
   const Stack split = planarStack({{0.5, 2.7}, {0.8, 5.0}, {1.0, 7.0}}, 3.9);
   SolveOptions options;
   options.tol_total = 0.002;
@@ -500,9 +526,21 @@ TEST(Solver, ConformalFillingLayerMatchesPlanar)
 TEST(Solver, ConformalReciprocityAndDeterminism)
 {
   const Geometry geometry = wiresAcrossEtchStop();
-  const Scene scene(
-      geometry,
-      conformalStack({{"C1a", 0.02, 0.0, 7.0}, {"C1b", 0.03, 0.03, 3.0}}));
+  const Scene scene(geometry,
+                    conformalStack({
+                        {
+                            .name = "C1a",
+                            .side_thickness = 0.02,
+                            .top_thickness = 0.0,
+                            .eps = 7.0,
+                        },
+                        {
+                            .name = "C1b",
+                            .side_thickness = 0.03,
+                            .top_thickness = 0.03,
+                            .eps = 3.0,
+                        },
+                    }));
   SolveOptions options;
   options.tol_total = 0.004;
   options.tol_coupling = 0.004;
@@ -518,8 +556,24 @@ TEST(Solver, ConformalReciprocityAndDeterminism)
   EXPECT_EQ(one.cap, many.cap);
   EXPECT_EQ(one.hops, many.hops);
 
-  const Scene high_k(geometry, conformalStack({{"C", 0.05, 0.05, 7.0}}));
-  const Scene low_k(geometry, conformalStack({{"C", 0.05, 0.05, 1.5}}));
+  const Scene high_k(geometry,
+                     conformalStack({
+                         {
+                             .name = "C",
+                             .side_thickness = 0.05,
+                             .top_thickness = 0.05,
+                             .eps = 7.0,
+                         },
+                     }));
+  const Scene low_k(geometry,
+                    conformalStack({
+                        {
+                            .name = "C",
+                            .side_thickness = 0.05,
+                            .top_thickness = 0.05,
+                            .eps = 1.5,
+                        },
+                    }));
   const CapRow high = solver.solve(high_k, 0, options);
   const CapRow low = solver.solve(low_k, 0, options);
   EXPECT_GT(high.total(),
@@ -531,18 +585,25 @@ TEST(Solver, ConformalReciprocityAndDeterminism)
 TEST(Solver, SplitWireMatchesSingleBox)
 {
   const std::vector<Stack::ConformalDielectric> nested{
-      {"C1a", 0.02, 0.0, 7.0}, {"C1b", 0.03, 0.03, 3.0}};
+      {.name = "C1a", .side_thickness = 0.02, .top_thickness = 0.0, .eps = 7.0},
+      {
+          .name = "C1b",
+          .side_thickness = 0.03,
+          .top_thickness = 0.03,
+          .eps = 3.0,
+      },
+  };
   Geometry whole;
   whole.addNet("lower");
   whole.addNet("upper");
-  whole.addBox(0, {{0, 0, 0.5}, {2, 0.2, 0.7}});
-  whole.addBox(1, {{0, 0.3, 1.1}, {2, 0.5, 1.3}});
+  whole.addBox(0, {.lo = {0, 0, 0.5}, .hi = {2, 0.2, 0.7}});
+  whole.addBox(1, {.lo = {0, 0.3, 1.1}, .hi = {2, 0.5, 1.3}});
   Geometry split;
   split.addNet("lower");
   split.addNet("upper");
-  split.addBox(0, {{0, 0, 0.5}, {0.8, 0.2, 0.7}});
-  split.addBox(0, {{0.8, 0, 0.5}, {2, 0.2, 0.7}});
-  split.addBox(1, {{0, 0.3, 1.1}, {2, 0.5, 1.3}});
+  split.addBox(0, {.lo = {0, 0, 0.5}, .hi = {0.8, 0.2, 0.7}});
+  split.addBox(0, {.lo = {0.8, 0, 0.5}, .hi = {2, 0.2, 0.7}});
+  split.addBox(1, {.lo = {0, 0.3, 1.1}, .hi = {2, 0.5, 1.3}});
   const Stack stack = conformalStack(nested);
   const Scene whole_scene(whole, stack);
   const Scene split_scene(split, stack);
@@ -575,14 +636,14 @@ Geometry wrappedWire(const bool redundant)
   Geometry geometry;
   geometry.addNet("l");
   geometry.addNet("wire");
-  geometry.addBox(0, {{0, 0, 0.5}, {2, 0.2, 0.7}});
-  geometry.addBox(0, {{1.8, 0.2, 0.5}, {2, 1.5, 0.7}});
+  geometry.addBox(0, {.lo = {0, 0, 0.5}, .hi = {2, 0.2, 0.7}});
+  geometry.addBox(0, {.lo = {1.8, 0.2, 0.5}, .hi = {2, 1.5, 0.7}});
   if (redundant) {
     // The corner again, and a box inside the first: no new conductor.
-    geometry.addBox(0, {{1.7, 0, 0.5}, {2, 0.4, 0.7}});
-    geometry.addBox(0, {{0.5, 0.05, 0.55}, {1, 0.15, 0.65}});
+    geometry.addBox(0, {.lo = {1.7, 0, 0.5}, .hi = {2, 0.4, 0.7}});
+    geometry.addBox(0, {.lo = {0.5, 0.05, 0.55}, .hi = {1, 0.15, 0.65}});
   }
-  geometry.addBox(1, {{0.5, 0.5, 0.5}, {1.5, 0.7, 0.7}});
+  geometry.addBox(1, {.lo = {0.5, 0.5, 0.5}, .hi = {1.5, 0.7, 0.7}});
   return geometry;
 }
 
@@ -623,16 +684,16 @@ TEST(Solver, FragmentedWireMatchesSingleBox)
   Geometry whole;
   whole.addNet("a");
   whole.addNet("b");
-  whole.addBox(0, {{0, 0, 0.5}, {2, 0.25, 0.75}});
-  whole.addBox(1, {{0, 0.5, 0.5}, {2, 0.75, 0.75}});
+  whole.addBox(0, {.lo = {0, 0, 0.5}, .hi = {2, 0.25, 0.75}});
+  whole.addBox(1, {.lo = {0, 0.5, 0.5}, .hi = {2, 0.75, 0.75}});
   Geometry pieces;
   pieces.addNet("a");
   pieces.addNet("b");
-  pieces.addBox(0, {{0, 0, 0.5}, {0.5, 0.25, 0.75}});
-  pieces.addBox(0, {{1.25, 0, 0.5}, {2, 0.25, 0.75}});
-  pieces.addBox(0, {{0.5, 0, 0.5}, {1.25, 0.25, 0.75}});
-  pieces.addBox(0, {{0.375, 0, 0.5}, {0.875, 0.25, 0.75}});
-  pieces.addBox(1, {{0, 0.5, 0.5}, {2, 0.75, 0.75}});
+  pieces.addBox(0, {.lo = {0, 0, 0.5}, .hi = {0.5, 0.25, 0.75}});
+  pieces.addBox(0, {.lo = {1.25, 0, 0.5}, .hi = {2, 0.25, 0.75}});
+  pieces.addBox(0, {.lo = {0.5, 0, 0.5}, .hi = {1.25, 0.25, 0.75}});
+  pieces.addBox(0, {.lo = {0.375, 0, 0.5}, .hi = {0.875, 0.25, 0.75}});
+  pieces.addBox(1, {.lo = {0, 0.5, 0.5}, .hi = {2, 0.75, 0.75}});
   SolveOptions options;
   options.min_walks = options.max_walks = 65536;
   Solver solver({.threads = 4});
@@ -651,12 +712,20 @@ TEST(Solver, ViaStackReciprocity)
   geometry.addNet("stack");
   geometry.addNet("m1");
   geometry.addNet("m2");
-  geometry.addBox(0, {{0, 0, 0.5}, {1.5, 0.2, 0.7}});
-  geometry.addBox(0, {{1.3, 0, 0.7}, {1.5, 0.2, 1.1}});
-  geometry.addBox(0, {{1.3, 0, 1.1}, {3, 0.2, 1.3}});
-  geometry.addBox(1, {{0, 0.4, 0.5}, {3, 0.6, 0.7}});
-  geometry.addBox(2, {{0, -0.6, 1.1}, {3, -0.4, 1.3}});
-  const Scene scene(geometry, conformalStack({{"C", 0.03, 0.02, 7.0}}));
+  geometry.addBox(0, {.lo = {0, 0, 0.5}, .hi = {1.5, 0.2, 0.7}});
+  geometry.addBox(0, {.lo = {1.3, 0, 0.7}, .hi = {1.5, 0.2, 1.1}});
+  geometry.addBox(0, {.lo = {1.3, 0, 1.1}, .hi = {3, 0.2, 1.3}});
+  geometry.addBox(1, {.lo = {0, 0.4, 0.5}, .hi = {3, 0.6, 0.7}});
+  geometry.addBox(2, {.lo = {0, -0.6, 1.1}, .hi = {3, -0.4, 1.3}});
+  const Scene scene(geometry,
+                    conformalStack({
+                        {
+                            .name = "C",
+                            .side_thickness = 0.03,
+                            .top_thickness = 0.02,
+                            .eps = 7.0,
+                        },
+                    }));
   SolveOptions options;
   options.tol_total = 0.005;
   options.tol_coupling = 0.005;
@@ -673,11 +742,11 @@ TEST(Solver, RingAroundNet)
   Geometry2D section;
   section.addNet("ring");
   section.addNet("inner");
-  section.addRect(0, {{0, 0.5}, {2, 0.7}});
-  section.addRect(0, {{0, 2.3}, {2, 2.5}});
-  section.addRect(0, {{0, 0.7}, {0.2, 2.3}});
-  section.addRect(0, {{1.8, 0.7}, {2, 2.3}});
-  section.addRect(1, {{0.8, 1.4}, {1.2, 1.6}});
+  section.addRect(0, {.lo = {0, 0.5}, .hi = {2, 0.7}});
+  section.addRect(0, {.lo = {0, 2.3}, .hi = {2, 2.5}});
+  section.addRect(0, {.lo = {0, 0.7}, .hi = {0.2, 2.3}});
+  section.addRect(0, {.lo = {1.8, 0.7}, .hi = {2, 2.3}});
+  section.addRect(1, {.lo = {0.8, 1.4}, .hi = {1.2, 1.6}});
   const Scene2D scene(section, 3.9);
   SolveOptions options;
   options.tol_total = 0.002;
@@ -694,9 +763,9 @@ TEST(Solver, RejectsConductorTouchingMaster)
   Geometry geometry;
   geometry.addNet("a");
   geometry.addNet("b");
-  geometry.addBox(0, {{0, 0, 0.5}, {1, 0.2, 0.7}});
-  geometry.addBox(0, {{0.8, 0.2, 0.5}, {1, 1, 0.7}});
-  geometry.addBox(1, {{0, 0.2, 0.5}, {0.5, 0.4, 0.7}});
+  geometry.addBox(0, {.lo = {0, 0, 0.5}, .hi = {1, 0.2, 0.7}});
+  geometry.addBox(0, {.lo = {0.8, 0.2, 0.5}, .hi = {1, 1, 0.7}});
+  geometry.addBox(1, {.lo = {0, 0.2, 0.5}, .hi = {0.5, 0.4, 0.7}});
   Solver solver({.threads = 2});
   EXPECT_THROW(solver.solve(Scene(geometry, 3.9), 0), std::invalid_argument);
 }
@@ -707,7 +776,7 @@ TEST(Solver, RejectsNonPositiveGaussOffset)
 {
   Geometry geometry;
   geometry.addNet("a");
-  geometry.addBox(0, {{0, 0, 0.5}, {1, 1, 1.5}});
+  geometry.addBox(0, {.lo = {0, 0, 0.5}, .hi = {1, 1, 1.5}});
   const Scene scene(geometry);
   Solver solver({.threads = 2});
   for (const double offset : {0.0, -0.5, std::nan("")}) {
@@ -726,12 +795,12 @@ Geometry threeWires(const bool with_far)
   geometry.addNet("a");
   geometry.addNet("b");
   geometry.addNet("c");
-  geometry.addBox(0, {{0, 0, 0.5}, {2, 0.2, 0.7}});
-  geometry.addBox(1, {{0, 0.4, 0.5}, {2, 0.6, 0.7}});
-  geometry.addBox(2, {{0, -0.4, 0.5}, {2, -0.2, 0.7}});
+  geometry.addBox(0, {.lo = {0, 0, 0.5}, .hi = {2, 0.2, 0.7}});
+  geometry.addBox(1, {.lo = {0, 0.4, 0.5}, .hi = {2, 0.6, 0.7}});
+  geometry.addBox(2, {.lo = {0, -0.4, 0.5}, .hi = {2, -0.2, 0.7}});
   if (with_far) {
     geometry.addNet("far");
-    geometry.addBox(3, {{0, 1.65, 0.5}, {2, 1.85, 0.7}});
+    geometry.addBox(3, {.lo = {0, 1.65, 0.5}, .hi = {2, 1.85, 0.7}});
   }
   return geometry;
 }
@@ -761,7 +830,7 @@ TEST(Solver, WindowLeakageBoundsOutsideConductors)
 {
   Geometry inside = threeWires(false);
   Geometry all = threeWires(true);
-  const AlignedBox<2> window{{-1, -1}, {3, 1.6}};
+  const AlignedBox<2> window{.lo = {-1, -1}, .hi = {3, 1.6}};
   inside.setWindow(window);
   all.setWindow(window);
   SolveOptions options;
@@ -788,7 +857,17 @@ TEST(Solver, ConformalWithoutPlanarInterfaces)
 {
   const Geometry geometry = wiresAcrossEtchStop();
   Stack bare = planarStack({{1.0, 3.9}}, 3.9);
-  bare.addConductor(conductorWith("M1", 0.5, 0.7, {{"C", 0.05, 0.05, 7.0}}));
+  bare.addConductor(conductorWith("M1",
+                                  0.5,
+                                  0.7,
+                                  {
+                                      {
+                                          .name = "C",
+                                          .side_thickness = 0.05,
+                                          .top_thickness = 0.05,
+                                          .eps = 7.0,
+                                      },
+                                  }));
   Stack layered = planarStack({{20, 3.9}}, 3.9 * (1 + 1e-9));
   layered.addConductor(bare.conductors().front());
   const Scene bare_scene(geometry, bare);
@@ -810,8 +889,8 @@ Geometry2D etchStopSection()
   Geometry2D section;
   section.addNet("lower");
   section.addNet("upper");
-  section.addRect(0, {{0, 0.5}, {0.2, 0.7}});
-  section.addRect(1, {{0.3, 1.1}, {0.5, 1.3}});
+  section.addRect(0, {.lo = {0, 0.5}, .hi = {0.2, 0.7}});
+  section.addRect(1, {.lo = {0.3, 1.1}, .hi = {0.5, 1.3}});
   return section;
 }
 
@@ -821,8 +900,8 @@ Geometry wiresAlongY(const double length)
   Geometry geometry;
   geometry.addNet("lower");
   geometry.addNet("upper");
-  geometry.addBox(0, {{0, 0, 0.5}, {0.2, length, 0.7}});
-  geometry.addBox(1, {{0.3, 0, 1.1}, {0.5, length, 1.3}});
+  geometry.addBox(0, {.lo = {0, 0, 0.5}, .hi = {0.2, length, 0.7}});
+  geometry.addBox(1, {.lo = {0.3, 0, 1.1}, .hi = {0.5, length, 1.3}});
   return geometry;
 }
 
@@ -841,10 +920,10 @@ TEST(Solver, CrossSectionRejectsOverlap)
   Geometry2D section;
   section.addNet("a");
   section.addNet("b");
-  section.addRect(0, {{0, 0.5}, {0.2, 0.7}});
-  section.addRect(0, {{0.1, 0.5}, {0.3, 0.7}});
+  section.addRect(0, {.lo = {0, 0.5}, .hi = {0.2, 0.7}});
+  section.addRect(0, {.lo = {0.1, 0.5}, .hi = {0.3, 0.7}});
   EXPECT_NO_THROW(Scene2D(section, 3.9));
-  section.addRect(1, {{0.25, 0.6}, {0.5, 0.8}});
+  section.addRect(1, {.lo = {0.25, 0.6}, .hi = {0.5, 0.8}});
   EXPECT_THROW(Scene2D(section, 3.9), std::invalid_argument);
 }
 
@@ -853,9 +932,21 @@ TEST(Solver, CrossSectionRejectsOverlap)
 TEST(Solver, CrossSectionReciprocityAndDeterminism)
 {
   const Geometry2D section = etchStopSection();
-  const Scene2D scene(
-      section,
-      conformalStack({{"C1a", 0.02, 0.0, 7.0}, {"C1b", 0.03, 0.03, 3.0}}));
+  const Scene2D scene(section,
+                      conformalStack({
+                          {
+                              .name = "C1a",
+                              .side_thickness = 0.02,
+                              .top_thickness = 0.0,
+                              .eps = 7.0,
+                          },
+                          {
+                              .name = "C1b",
+                              .side_thickness = 0.03,
+                              .top_thickness = 0.03,
+                              .eps = 3.0,
+                          },
+                      }));
   SolveOptions options;
   options.tol_total = 0.002;
   options.tol_coupling = 0.002;
@@ -877,7 +968,14 @@ TEST(Solver, CrossSectionReciprocityAndDeterminism)
 // plus three standard errors.
 TEST(Solver, CrossSectionMatchesLongLine3D)
 {
-  const Stack stack = conformalStack({{"C", 0.05, 0.05, 7.0}});
+  const Stack stack = conformalStack({
+      {
+          .name = "C",
+          .side_thickness = 0.05,
+          .top_thickness = 0.05,
+          .eps = 7.0,
+      },
+  });
   const Geometry2D section = etchStopSection();
   const Geometry ten = wiresAlongY(10.0);
   const Geometry thirty = wiresAlongY(30.0);
@@ -915,15 +1013,40 @@ TEST(Solver, RejectsOverlappingConformals)
   Geometry geometry;
   geometry.addNet("a");
   geometry.addNet("b");
-  geometry.addBox(0, {{0, 0, 0.5}, {2, 0.2, 0.7}});
-  geometry.addBox(1, {{0, 0.3, 0.5}, {2, 0.5, 0.7}});
+  geometry.addBox(0, {.lo = {0, 0, 0.5}, .hi = {2, 0.2, 0.7}});
+  geometry.addBox(1, {.lo = {0, 0.3, 0.5}, .hi = {2, 0.5, 0.7}});
   Stack stack = etchStopStack();
-  stack.addConductor(conductorWith("M1", 0.5, 0.7, {{"C", 0.06, 0.02, 4.5}}));
+  stack.addConductor(conductorWith("M1",
+                                   0.5,
+                                   0.7,
+                                   {
+                                       {
+                                           .name = "C",
+                                           .side_thickness = 0.06,
+                                           .top_thickness = 0.02,
+                                           .eps = 4.5,
+                                       },
+                                   }));
   EXPECT_NO_THROW(Scene(geometry, stack));
   // Each wire's outer shell D reaches into the other's inner shell C.
   Stack nested = etchStopStack();
-  nested.addConductor(conductorWith(
-      "M1", 0.5, 0.7, {{"C", 0.04, 0.02, 4.5}, {"D", 0.03, 0.02, 3.5}}));
+  nested.addConductor(conductorWith("M1",
+                                    0.5,
+                                    0.7,
+                                    {
+                                        {
+                                            .name = "C",
+                                            .side_thickness = 0.04,
+                                            .top_thickness = 0.02,
+                                            .eps = 4.5,
+                                        },
+                                        {
+                                            .name = "D",
+                                            .side_thickness = 0.03,
+                                            .top_thickness = 0.02,
+                                            .eps = 3.5,
+                                        },
+                                    }));
   EXPECT_THROW(Scene(geometry, nested), std::invalid_argument);
 }
 
@@ -936,8 +1059,8 @@ TEST(Solver, SurfaceChargeDistribution2D)
   Geometry2D section;
   const int target = section.addNet("target");
   const int right_wire = section.addNet("right");
-  section.addRect(target, {{-0.1, 0.3}, {0.1, 0.5}});
-  section.addRect(right_wire, {{0.25, 0.3}, {0.45, 0.5}});
+  section.addRect(target, {.lo = {-0.1, 0.3}, .hi = {0.1, 0.5}});
+  section.addRect(right_wire, {.lo = {0.25, 0.3}, .hi = {0.45, 0.5}});
 
   const Scene2D scene(section, 3.9);
   SolveOptions options;

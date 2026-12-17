@@ -19,7 +19,7 @@ cc_library(
         "src/fastroute/include/DataType.h",
     ],
     includes = ["src/fastroute/include"],
-    visibility = ["//visibility:private"],
+    visibility = ["//openroad/grt:__subpackages__"],
     deps = [
         "//openroad/stt",
         "//openroad/utl",

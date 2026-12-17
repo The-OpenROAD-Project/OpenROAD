@@ -14,6 +14,9 @@
 #include <vector>
 
 #include "boost/polygon/polygon.hpp"
+#include "db/drObj/drFig.h"
+#include "db/drObj/drNet.h"
+#include "db/drObj/drShape.h"
 #include "db/gcObj/gcNet.h"
 #include "db/gcObj/gcShape.h"
 #include "db/obj/frBlockObject.h"
@@ -21,11 +24,11 @@
 #include "db/tech/frConstraint.h"
 #include "db/tech/frLayer.h"
 #include "db/tech/frTechObject.h"
-#include "dr/FlexDR.h"
 #include "drt-global.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
 #include "gc/FlexGC.h"
+#include "gc/GCRouteContext.h"
 #include "odb/db.h"
 
 namespace odb {
@@ -84,7 +87,7 @@ class FlexGCWorker::Impl
   Impl(frTechObject* techIn,
        utl::Logger* logger,
        RouterConfiguration* router_cfg,
-       FlexDRWorker* drWorkerIn,
+       const GCRouteContext* route_ctx,
        FlexGCWorker* gcWorkerIn);
   frLayerNum getMinLayerNum()  // inclusive
   {
@@ -113,7 +116,7 @@ class FlexGCWorker::Impl
   void addPAObj(frConnFig* obj, frBlockObject* owner);
   // getters
   frTechObject* getTech() const { return tech_; }
-  FlexDRWorker* getDRWorker() const { return drWorker_; }
+  const GCRouteContext* getRouteContext() const { return route_ctx_; }
   const odb::Rect& getExtBox() const { return extBox_; }
   // The ext box and the DRC box of one layer. A worker that was given a route
   // box sizes them by the layer's margins; otherwise they are the boxes that
@@ -138,7 +141,7 @@ class FlexGCWorker::Impl
   frTechObject* tech_;
   utl::Logger* logger_;
   RouterConfiguration* router_cfg_;
-  FlexDRWorker* drWorker_;
+  const GCRouteContext* route_ctx_;
 
   odb::Rect extBox_;
   odb::Rect drcBox_;
@@ -569,6 +572,20 @@ class FlexGCWorker::Impl
   bool checkMetalShape_lef58Area_rectWidth(gcPolygon* poly,
                                            odb::dbTechLayerAreaRule* db_rule);
   void checkMetalShape_addPatch(gcPin* pin, int min_area);
+  // Edge of pin to extend by a patch adding gap_area: convex first, then one
+  // whose patch the route box keeps, then one whose patch stays clear of other
+  // shapes, then the longest.
+  gcSegment* checkMetalShape_addPatch_chooseEdge(gcPin* pin, frCoord gap_area);
+  // Whether a patch of length beyond edge comes within spacing of a shape
+  // outside pin.
+  bool checkMetalShape_addPatch_isBlocked(gcPin* pin,
+                                          gcSegment* edge,
+                                          frCoord length);
+  // Origin (the middle of edge) and offset box of a patch of length beyond
+  // edge.
+  std::pair<odb::Point, odb::Rect> checkMetalShape_addPatch_getBox(
+      gcSegment* edge,
+      frCoord length);
   void checkMetalShape_addMarker(gcPin* pin,
                                  frConstraint* con,
                                  const odb::Rect& bbox);
