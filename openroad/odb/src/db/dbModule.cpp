@@ -769,8 +769,10 @@ std::vector<dbModNet*> _dbModule::connectedModNets(dbModNet* mod_net,
       mod_nets.push_back(next);
     }
   };
-  for (size_t i = 0; i < mod_nets.size(); ++i) {
-    dbModNet* current = mod_nets[i];
+  // visit() appends to mod_nets while it is walked: a worklist.
+  size_t next = 0;
+  while (next < mod_nets.size()) {
+    dbModNet* current = mod_nets[next++];
     for (dbModITerm* mod_iterm : current->getModITerms()) {
       if (dbModBTerm* child_bterm = mod_iterm->getChildModBTerm()) {
         visit(child_bterm->getModNet());
