@@ -908,9 +908,26 @@ bool EstimateParasitics::ensureWireParasitic(const sta::Pin* drvr_pin)
   return false;
 }
 
+bool EstimateParasitics::hasValidWireParasitic(const sta::Pin* drvr_pin,
+                                               const sta::Net* net) const
+{
+  if (observer_estimated_nets_.contains(net) || sta_->scenes().empty()) {
+    return false;
+  }
+  const Scene* corner = sta_->scenes().front();
+  const Parasitics* parasitics = corner->parasitics(max_);
+  return !parasitics_invalid_.contains(net) && parasitics != nullptr
+         && parasitics->findPiElmore(drvr_pin, sta::RiseFall::rise(), max_)
+                != nullptr;
+}
+
 bool EstimateParasitics::ensureWireParasitic(const sta::Pin* drvr_pin,
                                              const sta::Net* net)
 {
+  if (hasValidWireParasitic(drvr_pin, net)) {
+    return false;
+  }
+
   // An incremental update would have estimated a net that an observer
   // estimated early here, as the switch below does for an invalid net.
   if (parasitics_src_ == ParasiticsSrc::kPlacement
