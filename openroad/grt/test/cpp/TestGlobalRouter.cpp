@@ -2,8 +2,13 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <ctime>
+#include <memory>
 #include <optional>
+#include <regex>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -531,6 +536,329 @@ TEST_F(GlobalRouterTest, CugrImplicitMazeRouteAndCommitDeltaPreserveDemand)
   }
   EXPECT_GT(verified_lines, 0) << demand_log;
   EXPECT_FALSE(grt_.getRoutes().empty());
+}
+
+TEST_F(GlobalRouterTest, CugrReliefIndexMatchesBruteForce)
+{
+  grt_.setUseCUGR(true);
+  grt_.setAllowCongestion(true);
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(4);
+  grt_.addLayerAdjustment(2, 0.85f);
+  grt_.addLayerAdjustment(3, 0.85f);
+  grt_.addLayerAdjustment(4, 0.85f);
+  logger_.setDebugLevel(utl::GRT, "verify_relief_index", 1);
+
+  auto finish_and_count_checks = [&](const char* pass_name) {
+    logger_.redirectStringBegin();
+    EXPECT_NO_THROW(grt_.endIncremental(/*save_guides=*/true)) << pass_name;
+    const std::string log = logger_.redirectStringEnd();
+    int checks = 0;
+    std::istringstream stream(log);
+    std::string line;
+    while (std::getline(stream, line)) {
+      if (line.find("[DEBUG GRT-verify_relief_index] verified ")
+          != std::string::npos) {
+        ++checks;
+      }
+    }
+    return checks;
+  };
+
+  ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/true));
+  grt_.startIncremental();
+
+  // Move cells to force incremental overflow relief on existing routed nets.
+  int moved_insts = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (inst->getPlacementStatus() == odb::dbPlacementStatus::PLACED) {
+      int x = 0;
+      int y = 0;
+      inst->getLocation(x, y);
+      inst->setLocation(x + 8000, y + 6000);
+      if (++moved_insts == 12) {
+        break;
+      }
+    }
+  }
+  ASSERT_GT(moved_insts, 0);
+  EXPECT_GT(finish_and_count_checks("initial relief"), 0);
+
+  // Add nets across the congested core so dirty refresh inserts them into tiles
+  // before a later pass queries them as non-candidate relief neighbors.
+  grt_.startIncremental();
+  const odb::Rect die = block_->getDieArea();
+  std::vector<odb::dbNet*> extra_nets;
+  for (int i = 0; i < 6; ++i) {
+    const int offset = (i - 2) * 4000;
+    odb::dbNet* net = makeTwoPinNet(
+        "cugr_relief_extra_" + std::to_string(i),
+        {die.xMin() + die.dx() / 4, die.yMin() + die.dy() / 2 + offset},
+        {die.xMin() + 3 * die.dx() / 4, die.yMin() + die.dy() / 2 + offset});
+    ASSERT_NE(net, nullptr);
+    extra_nets.push_back(net);
+  }
+  EXPECT_GT(finish_and_count_checks("add extra nets"), 0);
+
+  // Move other cells while leaving extra_nets untouched so they must be found
+  // via incremental dirty refresh, not the initial index build.
+  grt_.startIncremental();
+  moved_insts = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (inst->getPlacementStatus() == odb::dbPlacementStatus::PLACED) {
+      int x = 0;
+      int y = 0;
+      inst->getLocation(x, y);
+      inst->setLocation(x - 4000, y - 3000);
+      if (++moved_insts == 20) {
+        break;
+      }
+    }
+  }
+  EXPECT_GT(finish_and_count_checks("dirty refresh"), 0);
+
+  // Destroy the newly indexed nets and move cells again to exercise stale
+  // entries left in tile buckets for deleted nets.
+  grt_.startIncremental();
+  for (odb::dbNet* net : extra_nets) {
+    odb::dbNet::destroy(net);
+  }
+  moved_insts = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (inst->getPlacementStatus() == odb::dbPlacementStatus::PLACED) {
+      int x = 0;
+      int y = 0;
+      inst->getLocation(x, y);
+      inst->setLocation(x + 6000, y - 4000);
+      if (++moved_insts == 20) {
+        break;
+      }
+    }
+  }
+  EXPECT_GT(finish_and_count_checks("deleted nets"), 0);
+  EXPECT_FALSE(grt_.getRoutes().empty());
+}
+
+TEST_F(GlobalRouterTest, GlobalRouteVerboseLogsCpuTime)
+{
+  grt_.setVerbose(false);
+  logger_.redirectStringBegin();
+  ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/false));
+  const std::string quiet_log = logger_.redirectStringEnd();
+  EXPECT_EQ(quiet_log.find("GRT-0303"), std::string::npos);
+
+  grt_.setVerbose(true);
+  const std::clock_t before = std::clock();
+  logger_.redirectStringBegin();
+  ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/false));
+  const std::string verbose_log = logger_.redirectStringEnd();
+  const std::clock_t after = std::clock();
+
+  const std::regex pattern(
+      R"(\[INFO GRT-0303\] Global routing runtime = \d{2,}:\d{2}:\d{2}, )"
+      R"(cpu time = (\d{2,}):(\d{2}):(\d{2}))");
+  std::smatch match;
+  ASSERT_TRUE(std::regex_search(verbose_log, match, pattern)) << verbose_log;
+  const int64_t logged_cpu = (std::stoll(match[1]) * 3600)
+                             + (std::stoll(match[2]) * 60)
+                             + std::stoll(match[3]);
+  EXPECT_GE(logged_cpu, 0);
+  if (before != static_cast<std::clock_t>(-1)
+      && after != static_cast<std::clock_t>(-1) && after >= before) {
+    const int64_t max_cpu
+        = static_cast<int64_t>((after - before) / CLOCKS_PER_SEC) + 1;
+    EXPECT_LE(logged_cpu, max_cpu);
+  }
+}
+
+class RegionAdjustmentCase : public tst::IntegratedFixture
+{
+ public:
+  using tst::IntegratedFixture::grt_;
+
+  RegionAdjustmentCase()
+      : tst::IntegratedFixture(tst::IntegratedFixture::Technology::kNangate45,
+                               "_main/openroad/grt/test/")
+  {
+    odb::dbChip* chip = odb::dbChip::create(db_.get(), db_->getTech());
+    odb::defin def_reader(db_.get(), &logger_, odb::defin::DEFAULT);
+    std::vector<odb::dbLib*> search_libs;
+    for (odb::dbLib* lib : db_->getLibs()) {
+      search_libs.push_back(lib);
+    }
+    const std::string def
+        = getFilePath("_main/openroad/grt/test/region_adjustment.def");
+    def_reader.readChip(search_libs, def.c_str(), chip);
+    block_ = db_->getChip()->getBlock();
+    for (auto it = block_->getNets().begin(); it != block_->getNets().end();) {
+      it = odb::dbNet::destroy(it);
+    }
+    for (auto it = block_->getInsts().begin();
+         it != block_->getInsts().end();) {
+      it = odb::dbInst::destroy(it);
+    }
+    odb::dbTechLayer* metal2 = db_->getTech()->findLayer("metal2");
+    odb::dbNet* net = odb::dbNet::create(block_, "n0");
+    for (int i = 0; i < 2; ++i) {
+      const std::string name = "p" + std::to_string(i);
+      odb::dbBTerm* bterm = odb::dbBTerm::create(net, name.c_str());
+      odb::dbBPin* bpin = odb::dbBPin::create(bterm);
+      odb::dbBox::create(bpin, metal2, 400 + i * 400, 400, 600 + i * 400, 600);
+      bpin->setPlacementStatus(odb::dbPlacementStatus::PLACED);
+    }
+    sta_->postReadDef(block_);
+    grt_.setMinRoutingLayer(2);
+    grt_.setMaxRoutingLayer(10);
+  }
+
+  std::string route(bool verbose = false)
+  {
+    grt_.setVerbose(verbose);
+    logger_.redirectStringBegin();
+    grt_.globalRoute(/*save_guides=*/false);
+    return logger_.redirectStringEnd();
+  }
+
+  odb::dbBlock* block() const { return block_; }
+
+  odb::dbTechLayer* layer(const char* name) const
+  {
+    return db_->getTech()->findLayer(name);
+  }
+
+  int totalCap(const char* name, int x, int y) const
+  {
+    return static_cast<int>(
+        block_->getGCellGrid()->getCapacity(layer(name), x, y));
+  }
+
+  int freeCap(const char* name, int x, int y) const
+  {
+    odb::dbGCellGrid* gcell = block_->getGCellGrid();
+    odb::dbTechLayer* tech_layer = layer(name);
+    return static_cast<int>(gcell->getCapacity(tech_layer, x, y))
+           - static_cast<int>(gcell->getUsage(tech_layer, x, y));
+  }
+
+ private:
+  void TestBody() override {}
+};
+
+TEST(RegionAdjustmentTest, BlockedEdgeDoesNotWrap)
+{
+  auto blocked = std::make_unique<RegionAdjustmentCase>();
+  odb::dbObstruction::create(
+      blocked->block(), blocked->layer("metal2"), 16000, 16000, 44000, 44000);
+  blocked->route();
+
+  auto adjusted = std::make_unique<RegionAdjustmentCase>();
+  odb::dbObstruction::create(
+      adjusted->block(), adjusted->layer("metal2"), 16000, 16000, 44000, 44000);
+  adjusted->grt_.addRegionAdjustment(16000, 16000, 44000, 44000, 2, 0.5f);
+  const std::string log = adjusted->route(/*verbose=*/true);
+
+  EXPECT_EQ(log.find("GRT-0114"), std::string::npos) << log;
+  int x_grids = 0;
+  int y_grids = 0;
+  adjusted->grt_.getGridSize(x_grids, y_grids);
+  bool saw_zero = false;
+  for (int x = 0; x < x_grids; ++x) {
+    for (int y = 0; y < y_grids - 1; ++y) {
+      const int base_free = blocked->freeCap("metal2", x, y);
+      const int adj_free = adjusted->freeCap("metal2", x, y);
+      EXPECT_LE(adjusted->totalCap("metal2", x, y),
+                blocked->totalCap("metal2", x, y));
+      EXPECT_GE(adj_free, 0);
+      EXPECT_LE(adj_free, base_free);
+      if (base_free == 0 && x >= 3 && x <= 6 && y >= 3 && y <= 6) {
+        EXPECT_EQ(adj_free, 0);
+        saw_zero = true;
+      }
+    }
+  }
+  EXPECT_TRUE(saw_zero);
+}
+
+TEST(RegionAdjustmentTest, StripScalesMonotonicallyAndClamps)
+{
+  auto base = std::make_unique<RegionAdjustmentCase>();
+  base->route();
+  const int ts = base->grt_.getGridTileSize();
+  const int base_cap = base->freeCap("metal2", 3, 4);
+  base.reset();
+  ASSERT_GT(base_cap, 11);
+
+  auto strip_cap = [](float r) {
+    auto c = std::make_unique<RegionAdjustmentCase>();
+    c->grt_.addRegionAdjustment(18000, 16000, 22000, 44000, 2, r);
+    c->route();
+    return c->freeCap("metal2", 3, 4);
+  };
+  EXPECT_EQ(strip_cap(-0.5f), base_cap);
+  EXPECT_EQ(strip_cap(0.0f), base_cap);
+  EXPECT_EQ(strip_cap(0.1f), base_cap - 2);
+  EXPECT_EQ(strip_cap(0.9f), base_cap - 10);
+  EXPECT_EQ(strip_cap(1.0f), base_cap - 11);
+  EXPECT_EQ(strip_cap(1.5f), base_cap - 11);
+
+  auto interior_cap = [ts](float r) {
+    auto c = std::make_unique<RegionAdjustmentCase>();
+    c->grt_.addRegionAdjustment(2 * ts, 2 * ts, 5 * ts, 5 * ts, 2, r);
+    c->route();
+    return c->freeCap("metal2", 3, 3);
+  };
+  EXPECT_EQ(interior_cap(0.99f), 1);
+  EXPECT_EQ(interior_cap(1.0f), 0);
+  EXPECT_EQ(interior_cap(1.5f), 0);
+}
+
+TEST(RegionAdjustmentTest, EdgeTilesFollowLayerDirectionAndRespectCap)
+{
+  auto base = std::make_unique<RegionAdjustmentCase>();
+  base->route();
+  const int ts = base->grt_.getGridTileSize();
+  const int px = 380;
+  const int py = 280;
+  const int v_base_2 = base->freeCap("metal2", 2, 4);
+  const int v_base_3 = base->freeCap("metal2", 3, 4);
+  const int v_base_5 = base->freeCap("metal2", 5, 4);
+  const int h_base_3 = base->freeCap("metal3", 3, 3);
+  const int h_base_4 = base->freeCap("metal3", 3, 4);
+  const int h_base_6 = base->freeCap("metal3", 3, 6);
+  base.reset();
+
+  auto dir = std::make_unique<RegionAdjustmentCase>();
+  const int x0 = 3 * ts - 2 * px;
+  const int x1 = 5 * ts + 6 * px;
+  const int y0 = 4 * ts - 2 * py;
+  const int y1 = 6 * ts + 6 * py;
+  dir->grt_.addRegionAdjustment(x0, y0, x1, y1, 2, 0.5f);
+  dir->grt_.addRegionAdjustment(x0, y0, x1, y1, 3, 0.5f);
+  dir->route();
+
+  const int v_mid = static_cast<int>(std::floor(v_base_3 * 0.5f));
+  EXPECT_EQ(dir->freeCap("metal2", 2, 4), v_base_2 - 1);
+  EXPECT_EQ(dir->freeCap("metal2", 5, 4), v_base_5 - 3);
+  EXPECT_EQ(dir->freeCap("metal2", 3, 3), v_mid);
+  EXPECT_EQ(dir->freeCap("metal2", 3, 4), v_mid);
+  EXPECT_EQ(dir->freeCap("metal2", 3, 6), v_mid);
+
+  const int h_mid = static_cast<int>(std::floor(h_base_4 * 0.5f));
+  EXPECT_EQ(dir->freeCap("metal3", 3, 3), h_base_3 - 1);
+  EXPECT_EQ(dir->freeCap("metal3", 3, 6), h_base_6 - 3);
+  EXPECT_EQ(dir->freeCap("metal3", 2, 4), h_mid);
+  EXPECT_EQ(dir->freeCap("metal3", 3, 4), h_mid);
+  EXPECT_EQ(dir->freeCap("metal3", 5, 4), h_mid);
+  dir.reset();
+
+  auto layered = std::make_unique<RegionAdjustmentCase>();
+  layered->grt_.addLayerAdjustment(2, 0.5f);
+  layered->grt_.addRegionAdjustment(
+      2 * ts + px, 2 * ts, 5 * ts - px, 4 * ts, 2, 0.2f);
+  layered->route();
+  const int mid_cap = layered->freeCap("metal2", 3, 3);
+  EXPECT_EQ(layered->freeCap("metal2", 2, 3), mid_cap);
+  EXPECT_EQ(layered->freeCap("metal2", 4, 3), mid_cap);
 }
 
 }  // namespace
