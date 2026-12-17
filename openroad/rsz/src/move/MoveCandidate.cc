@@ -3,6 +3,7 @@
 
 #include "MoveCandidate.hh"
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <string>
@@ -17,7 +18,9 @@
 #include "odb/db.h"
 #include "odb/geom.h"
 #include "rsz/Resizer.hh"
+#include "sta/ClkNetwork.hh"
 #include "sta/Liberty.hh"
+#include "sta/Mode.hh"
 #include "sta/Network.hh"
 #include "sta/NetworkClass.hh"
 #include "sta/Scene.hh"
@@ -321,12 +324,21 @@ MoveImpact MoveCandidate::cellSwapImpact(sta::Instance* inst) const
   appendUnique(impact.timing_effect_instances, inst);
 
   // A new cell changes its input capacitances and output timing, so every
-  // net on its pins is in the effect cone.
+  // net on its pins is in the effect cone except a register clock net that is
+  // ideal in every mode.
   sta::Network* network = resizer_.network();
+  const auto& modes = resizer_.sta()->modes();
   std::unique_ptr<sta::InstancePinIterator> pin_iter(
       network->pinIterator(inst));
   while (pin_iter->hasNext()) {
-    appendPinNets(pin_iter->next(), impact.timing_effect_nets);
+    const sta::Pin* pin = pin_iter->next();
+    if (network->isRegClkPin(pin) && !modes.empty()
+        && std::ranges::all_of(modes, [pin](const sta::Mode* mode) {
+             return mode->clkNetwork()->isIdealClock(pin);
+           })) {
+      continue;
+    }
+    appendPinNets(pin, impact.timing_effect_nets);
   }
 
   return impact;

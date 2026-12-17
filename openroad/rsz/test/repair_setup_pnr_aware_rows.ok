@@ -60,7 +60,7 @@ worst slack max -0.27
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
        0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.188 |       -5.4 |     32 | _872_/D
-[WARNING RSZ-0171] -pnr_aware ignored: the design is not placed, legalized and globally routed. Placement- and routing-aware optimization applies after global routing.
+[WARNING RSZ-0172] -pnr_aware ignored: the design is not placed, legalized and globally routed. Placement- and routing-aware optimization applies after global routing.
      155* |      14 |      41 |        7 |      0 |     2 |    +0.9% |   -0.144 |       -4.0 |     32 | _867_/D
     final |      14 |      44 |        7 |      0 |     2 |    +0.9% |   -0.144 |       -4.0 |     32 | _867_/D
 ------------------------------------------------------------------------------------------------------------------------------

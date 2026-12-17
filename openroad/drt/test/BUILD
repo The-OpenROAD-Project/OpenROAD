@@ -203,7 +203,9 @@ cc_test(
         "../src",
     ],
     deps = [
+        "//openroad/drc:engine",
         "//openroad/drt:base_types",
+        "//openroad/drt:db",
         "//openroad/drt:drt_impl",
         "//openroad/odb/src/db",
         "//openroad/utl",
@@ -229,6 +231,7 @@ cc_test(
     ],
     deps = [
         "//openroad/drt:base_types",
+        "//openroad/drt:db",
         "//openroad/drt:drt_impl",
         "//openroad/odb/src/db",
         "//openroad/utl",
@@ -269,7 +272,7 @@ cc_test(
     srcs = ["FrTimeTest.cpp"],
     deps = [
         "//openroad/drt:base_types",
-        "//openroad/drt:drt_impl",
+        "//openroad/drt:db",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -280,7 +283,7 @@ cc_test(
     srcs = ["LookupTblTest.cpp"],
     deps = [
         "//openroad/drt:base_types",
-        "//openroad/drt:drt_impl",
+        "//openroad/drt:db",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -301,7 +304,7 @@ cc_test(
     srcs = ["TermPrintTest.cpp"],
     deps = [
         "//openroad/drt:base_types",
-        "//openroad/drt:drt_impl",
+        "//openroad/drt:db",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -314,6 +317,7 @@ cc_test(
     includes = ["../src"],
     deps = [
         "//openroad/drt",
+        "//openroad/drt:db",
         "//openroad/drt:drt_impl",
         "//openroad/dst",
         "//openroad/odb/src/db",
@@ -334,6 +338,7 @@ cc_test(
     includes = ["../src"],
     deps = [
         "//openroad/drt:base_types",
+        "//openroad/drt:db",
         "//openroad/drt:drt_impl",
         "//openroad/odb/src/db",
         "//openroad/utl",

@@ -13,7 +13,7 @@ value: STA-0564
           | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
 ------------------------------------------------------------------------------------------------------------------------------
        0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.333 |       -0.4 |      4 | r2/D
-[WARNING RSZ-0171] -pnr_aware ignored: the design is not placed, legalized and globally routed. Placement- and routing-aware optimization applies after global routing.
+[WARNING RSZ-0172] -pnr_aware ignored: the design is not placed, legalized and globally routed. Placement- and routing-aware optimization applies after global routing.
        9* |       4 |       1 |        0 |      0 |     0 |    -4.6% |    0.013 |        0.0 |      4 | r2/D
     final |       4 |       1 |        0 |      0 |     0 |    -4.6% |    0.013 |        0.0 |      0 | r2/D
 ------------------------------------------------------------------------------------------------------------------------------
