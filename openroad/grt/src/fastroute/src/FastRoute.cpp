@@ -710,17 +710,23 @@ void FastRouteCore::applyUsageUpdate(
   updateEdge3DUsage(x, y, layer, direction, delta_3d);
 }
 
+void FastRouteCore::rollbackMaze3DUpdates(
+    const std::span<const PendingGraphUpdate> updates)
+{
+  for (const PendingGraphUpdate& update : std::views::reverse(updates)) {
+    auto& edge = update.vertical
+                     ? v_edges_3D_[update.layer][update.y][update.x]
+                     : h_edges_3D_[update.layer][update.y][update.x];
+    edge.usage -= update.delta_3d;
+  }
+}
+
 void FastRouteCore::applyPendingGraphUpdates(
     const std::span<const PendingGraphUpdate> updates)
 {
   const bool track_overflow = overflow_3d_valid_;
   if (track_overflow) {
-    for (const PendingGraphUpdate& update : std::views::reverse(updates)) {
-      auto& edge = update.vertical
-                       ? v_edges_3D_[update.layer][update.y][update.x]
-                       : h_edges_3D_[update.layer][update.y][update.x];
-      edge.usage -= update.delta_3d;
-    }
+    rollbackMaze3DUpdates(updates);
   }
   for (const PendingGraphUpdate& update : updates) {
     if (update.vertical) {

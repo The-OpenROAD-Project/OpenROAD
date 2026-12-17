@@ -15,6 +15,7 @@
 #include "odb/geom.h"
 #include "options.h"
 #include "ruler.h"
+#include "web/core.h"
 
 namespace gui {
 
