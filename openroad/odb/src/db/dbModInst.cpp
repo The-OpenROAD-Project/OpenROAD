@@ -790,6 +790,30 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
     }
     return iterms;
   };
+  // Connect iterms to a flat net, each with the mod net it connects
+  // through.  All are disconnected before any is connected: an iterm still
+  // on a mod net is reached through the hierarchy when another iterm
+  // connects, and timing would get a wire edge to it a second time when
+  // it is connected itself.
+  auto connectITerms
+      = [&](const std::vector<std::pair<dbITerm*, dbModNet*>>& iterms,
+            dbNet* flat_net) {
+          for (const auto& [new_iterm, mod_net] : iterms) {
+            // e.g., the new_iterm on the new module might be connected to
+            // a mod net created when the new module was cloned.
+            new_iterm->disconnect();
+            debugRDPrint1("    disconnected all conns from iterm {}",
+                          new_iterm->getName());
+          }
+          for (const auto& [new_iterm, mod_net] : iterms) {
+            new_iterm->connect(flat_net, mod_net);
+            debugRDPrint1(
+                "    connected iterm '{}' to flat net '{}' and hier net '{}'",
+                new_iterm->getName(),
+                flat_net->getName(),
+                mod_net->getName());
+          }
+        };
   for (const auto& [bterm_name, flat_net] : modbterm_name_flat_net_map) {
     debugRDPrint1("  map_entry[modBTermName '{}'] = flat net '{}'",
                   bterm_name,
@@ -823,22 +847,7 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
       continue;
     }
 
-    for (const auto& [new_iterm, mod_net] : new_iterms) {
-      // Disconnect the old connection
-      // - e.g., the new_iterm on the new module might be connected to new
-      // modnet that is created when the new module is cloned.
-      new_iterm->disconnect();  // Disconnect both flat/hier nets on new_iterm
-      debugRDPrint1("    disconnected all conns from iterm {}",
-                    new_iterm->getName());
-
-      // Connect the flat and hier nets
-      new_iterm->connect(flat_net, mod_net);
-      debugRDPrint1(
-          "    connected iterm '{}' to flat net '{}' and hier net '{}'",
-          new_iterm->getName(),
-          flat_net->getName(),
-          mod_net->getName());
-    }
+    connectITerms(new_iterms, flat_net);
   }
 
   // - A port no flat net crosses, e.g., one left unconnected on this

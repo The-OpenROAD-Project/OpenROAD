@@ -1,4 +1,5 @@
-module top (clk, in1, in2, out1, out2, out3, out4, out5, out6, out7);
+module top (clk, in1, in2, out1, out2, out3, out4, out5, out6, out7, out8,
+    out9);
  input clk;
  input in1;
  input in2;
@@ -9,6 +10,8 @@ module top (clk, in1, in2, out1, out2, out3, out4, out5, out6, out7);
  output out5;
  output out6;
  output out7;
+ output out8;
+ output out9;
 
  wire r1q;
  wire rbq;
@@ -20,6 +23,8 @@ module top (clk, in1, in2, out1, out2, out3, out4, out5, out6, out7);
  wire lz;
  wire fo2;
  wire lz2;
+ wire oz;
+ wire oz2;
 
  DFF_X1 r1 (.CK(clk),
     .D(in1),
@@ -61,6 +66,16 @@ module top (clk, in1, in2, out1, out2, out3, out4, out5, out6, out7);
  DFF_X1 r8 (.CK(clk),
     .D(fo2),
     .Q(out7));
+
+ // Port O of NewO drives a pin inside it as well as r10.
+ OldO o (.I(r1q), .O(oz));
+ DFF_X1 r9 (.CK(clk),
+    .D(oz),
+    .Q(out8));
+ NewO o2 (.I(r1q), .O(oz2));
+ DFF_X1 r10 (.CK(clk),
+    .D(oz2),
+    .Q(out9));
 endmodule
 
 module OldT (I, O);
@@ -133,4 +148,21 @@ module NewL (I, FO, FI, O);
  OR2_X1 g (.A1(FI),
     .A2(I),
     .ZN(O));
+endmodule
+
+module OldO (I, O);
+ input I;
+ output O;
+
+ BUF_X1 d (.A(I),
+    .Z(O));
+endmodule
+
+module NewO (I, O);
+ input I;
+ output O;
+
+ INV_X1 d (.A(I),
+    .ZN(O));
+ BUF_X1 k (.A(O));
 endmodule

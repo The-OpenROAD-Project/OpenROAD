@@ -1,7 +1,9 @@
 # replace_hier_module where the hierarchical netlist ties pins together
 # that a port-by-port copy would leave apart: a port reaching a pin through
 # a feedthrough of a child module, and two ports sharing a net on the
-# instance a module is saved from.
+# instance a module is saved from.  Also a port whose driver drives a pin
+# inside the module too.  Timing is found between the swaps, so the swaps
+# update it.
 
 source "helpers.tcl"
 read_liberty Nangate45/Nangate45_typ.lib
@@ -71,6 +73,14 @@ check "q/g/A2 has a flat net of its own" { pin_net q/g A2 } q/B
 check "q/B connects q/g/A2 alone" {
   llength [[$block findNet q/B] getITerms]
 } 1
+
+# A port whose driver inside the module drives a pin there too; timing
+# was found before the swap, so the swap updates it.
+check "o becomes a copy of NewO, copied from o2" {
+  catch { replace_hier_module o NewO }
+} 0
+check "o/k reads o/d's output" { pin_net o/k A } oz
+check "the path to r9 starts at r1" { startpoint r9 } r1
 
 check "net names are unique" { net_names_unique } 1
 
