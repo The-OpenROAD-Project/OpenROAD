@@ -695,9 +695,8 @@ void io::Parser::convertLef58MinCutConstraints()
       continue;
     }
     for (auto con : layer->getLef58MinimumcutConstraints()) {
-      const auto& rule = con->getValues();
-      int num_cuts = rule.num_cuts;
-      if (rule.per_cut_class) {
+      int num_cuts = con->getNumCuts();
+      if (con->isPerCutClass()) {
         const frViaDef* viaDefBelow = nullptr;
         if (lNum > bottomLayerNum) {
           viaDefBelow = getTech()->getLayer(lNum - 1)->getDefaultViaDef();
@@ -707,14 +706,14 @@ void io::Parser::convertLef58MinCutConstraints()
           viaDefAbove = getTech()->getLayer(lNum + 1)->getDefaultViaDef();
         }
         bool found = false;
-        for (const auto& [cutclass, numcuts] : rule.cut_class_num_cuts) {
-          if (viaDefBelow && !rule.from_above
+        for (const auto& [cutclass, numcuts] : con->getCutClassNumCuts()) {
+          if (viaDefBelow && !con->isFromAbove()
               && viaDefBelow->getCutClass()->getName() == cutclass) {
             found = true;
             num_cuts = numcuts;
             break;
           }
-          if (viaDefAbove && !rule.from_below
+          if (viaDefAbove && !con->isFromBelow()
               && viaDefAbove->getCutClass()->getName() == cutclass) {
             found = true;
             num_cuts = numcuts;
@@ -734,17 +733,17 @@ void io::Parser::convertLef58MinCutConstraints()
           = std::make_unique<frMinimumcutConstraint>();
       auto rptr = static_cast<frMinimumcutConstraint*>(uCon.get());
       rptr->setNumCuts(num_cuts);
-      if (const auto length = rule.length) {
-        rptr->setLength(*length, rule.length_within);
+      if (const auto length = con->getLength()) {
+        rptr->setLength(*length, con->getLengthWithin());
       }
-      rptr->setWidth(rule.width);
-      if (const auto within = rule.within) {
+      rptr->setWidth(con->getWidth());
+      if (const auto within = con->getWithin()) {
         rptr->setWithin(*within);
       }
-      if (rule.from_above) {
+      if (con->isFromAbove()) {
         rptr->setConnection(frMinimumcutConnectionEnum::FROMABOVE);
       }
-      if (rule.from_below) {
+      if (con->isFromBelow()) {
         rptr->setConnection(frMinimumcutConnectionEnum::FROMBELOW);
       }
       getTech()->addUConstraint(std::move(uCon));

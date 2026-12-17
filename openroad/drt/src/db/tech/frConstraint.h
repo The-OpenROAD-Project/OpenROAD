@@ -358,8 +358,19 @@ class frLef58MinimumcutConstraint : public frConstraint
   explicit frLef58MinimumcutConstraint(const Values& values) : values_(values)
   {
   }
-  // getter
-  const Values& getValues() const { return values_; }
+  // getters
+  int getNumCuts() const { return values_.num_cuts; }
+  const std::map<std::string, int>& getCutClassNumCuts() const
+  {
+    return values_.cut_class_num_cuts;
+  }
+  bool isPerCutClass() const { return values_.per_cut_class; }
+  frCoord getWidth() const { return values_.width; }
+  std::optional<frCoord> getWithin() const { return values_.within; }
+  bool isFromAbove() const { return values_.from_above; }
+  bool isFromBelow() const { return values_.from_below; }
+  std::optional<frCoord> getLength() const { return values_.length; }
+  frCoord getLengthWithin() const { return values_.length_within; }
   // others
   frConstraintTypeEnum typeId() const override
   {
