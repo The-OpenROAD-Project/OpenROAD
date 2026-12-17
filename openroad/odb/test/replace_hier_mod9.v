@@ -1,5 +1,5 @@
 module top (clk, in1, in2, out1, out2, out3, out4, out5, out6, out7, out8,
-    out9);
+    out9, out10);
  input clk;
  input in1;
  input in2;
@@ -12,6 +12,7 @@ module top (clk, in1, in2, out1, out2, out3, out4, out5, out6, out7, out8,
  output out7;
  output out8;
  output out9;
+ output out10;
 
  wire r1q;
  wire rbq;
@@ -25,6 +26,7 @@ module top (clk, in1, in2, out1, out2, out3, out4, out5, out6, out7, out8,
  wire lz2;
  wire oz;
  wire oz2;
+ wire wz;
 
  DFF_X1 r1 (.CK(clk),
     .D(in1),
@@ -76,6 +78,12 @@ module top (clk, in1, in2, out1, out2, out3, out4, out5, out6, out7, out8,
  DFF_X1 r10 (.CK(clk),
     .D(oz2),
     .Q(out9));
+
+ // Wrap has a child of module Leaf.
+ Wrap w (.I(r1q), .O(wz));
+ DFF_X1 r11 (.CK(clk),
+    .D(wz),
+    .Q(out10));
 endmodule
 
 module OldT (I, O);
@@ -165,4 +173,23 @@ module NewO (I, O);
  INV_X1 d (.A(I),
     .ZN(O));
  BUF_X1 k (.A(O));
+endmodule
+
+module Wrap (I, O);
+ input I;
+ output O;
+
+ wire t;
+
+ Leaf leaf (.I(I), .O(t));
+ BUF_X1 b (.A(t),
+    .Z(O));
+endmodule
+
+module Leaf (I, O);
+ input I;
+ output O;
+
+ INV_X1 i (.A(I),
+    .ZN(O));
 endmodule

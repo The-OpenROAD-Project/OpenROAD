@@ -6,6 +6,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -579,7 +580,12 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
   //   step 11 copies it, so it is copied from a child block saved first,
   //   which is deleted after the swap.
   const std::string new_module_name = module->getName();
-  dbBlock* source_block = nullptr;
+  // Deleted when the swap returns, or when an error is thrown out of it.
+  struct BlockDestroyer
+  {
+    void operator()(dbBlock* block) const { dbBlock::destroy(block); }
+  };
+  std::unique_ptr<dbBlock, BlockDestroyer> source_block;
   for (dbModule* ancestor = module->getParentModule(); ancestor != nullptr;
        ancestor = ancestor->getParentModule()) {
     if (ancestor == old_module) {
@@ -593,7 +599,7 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
                       new_module_name,
                       block_name);
       }
-      source_block = module->getOwner();
+      source_block.reset(module->getOwner());
       debugRDPrint1("Saved module {} from inside instance {} to child block {}",
                     new_module_name,
                     getHierarchicalName(),
@@ -944,10 +950,6 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
   if (logger->debugCheck(utl::ODB, "replace_design_check_sanity", 1)) {
     dbSwapMasterSanityChecker checker(new_mod_inst, module, logger);
     checker.run();
-  }
-
-  if (source_block != nullptr) {
-    dbBlock::destroy(source_block);
   }
 
   return new_mod_inst;

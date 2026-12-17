@@ -102,6 +102,18 @@ check "o becomes a copy of NewO, copied from o2" {
 check "o/k reads o/d's output" { pin_net o/k A } oz
 check "the path to r9 starts at r1" { startpoint r9 } r1
 
+# A swap that fails after saving the module below the instance to a child
+# block deletes that block: here a pin of the old module cannot leave a
+# dont_touch net.
+[$block findNet r1q] setDoNotTouch 1
+check_error "w fails to become a copy of its child's module" {
+  replace_hier_module w Leaf
+} ODB-0372
+check "no child block is left behind for the copied module" {
+  llength [lsearch -all [lmap b [$block getChildren] { $b getName }] \
+    *_swap_source]
+} 0
+
 check "net names are unique" { net_names_unique } 1
 
 exit_summary
