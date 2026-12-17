@@ -700,6 +700,7 @@ bool IRSolver::checkShort(bool check_placed)
 
   // the trees are only needed while the objects are walked
   short_check_trees_.clear();
+  inst_pin_trees_.reset();
 
   return shorts_.empty();
 }
@@ -927,6 +928,114 @@ IRSolver::LayerPolygons IRSolver::getMasterObstructions(
   return filtered_obstructions;
 }
 
+bool IRSolver::isPinOfNet(odb::dbITerm* iterm) const
+{
+  if (iterm->getNet() == net_) {
+    return true;
+  }
+
+  // A supply pin with no net that lands on a supply of the same type is
+  // connected to it by abutment, the netlist just does not hold that
+  // connection. Tap and filler cells are placed this way. A pin of the other
+  // supply, or a signal pin, is still a short.
+  return iterm->getNet() == nullptr
+         && iterm->getSigType() == net_->getSigType();
+}
+
+odb::PtrMap<odb::dbTechLayer, IRSolver::InstPinTree>
+IRSolver::buildInstPinTrees() const
+{
+  odb::PtrMap<odb::dbMTerm, LayerPolygons> master_terms;
+  odb::PtrMap<odb::dbTechLayer, std::vector<std::pair<odb::Rect, InstPinShape>>>
+      pins;
+  for (odb::dbITerm* iterm : net_->getITerms()) {
+    odb::dbInst* inst = iterm->getInst();
+    if (!inst->isPlaced()) {
+      continue;
+    }
+
+    odb::dbMTerm* mterm = iterm->getMTerm();
+    if (!master_terms.contains(mterm)) {
+      master_terms[mterm] = getMasterTerms(mterm);
+    }
+
+    const odb::dbTransform xform = inst->getTransform();
+    for (const auto& [layer, polygons] : master_terms[mterm]) {
+      if (layer->getRoutingLevel() == 0) {
+        continue;
+      }
+      for (odb::Polygon polygon : polygons) {
+        xform.apply(polygon);
+        pins[layer].emplace_back(
+            polygon.getEnclosingRect(),
+            InstPinShape{.inst = inst, .polygon = polygon});
+      }
+    }
+  }
+
+  odb::PtrMap<odb::dbTechLayer, InstPinTree> trees;
+  for (const auto& [layer, layer_pins] : pins) {
+    trees[layer] = InstPinTree(layer_pins.begin(), layer_pins.end());
+  }
+  return trees;
+}
+
+std::vector<odb::Polygon> IRSolver::removeAbuttedPins(
+    odb::dbInst* inst,
+    odb::dbTechLayer* layer,
+    const odb::Polygon& overlap)
+{
+  using boost::polygon::operators::operator&=;
+  using boost::polygon::operators::operator-=;
+
+  if (!inst_pin_trees_) {
+    inst_pin_trees_ = buildInstPinTrees();
+  }
+  const auto find_tree = inst_pin_trees_->find(layer);
+  if (find_tree == inst_pin_trees_->end()) {
+    return {overlap};
+  }
+
+  odb::geom::BoostPolygonSet abutted;
+  const InstPinTree& tree = find_tree->second;
+  for (auto pin = tree.qbegin(
+           boost::geometry::index::intersects(overlap.getEnclosingRect()));
+       pin != tree.qend();
+       pin++) {
+    if (pin->second.inst != inst) {
+      abutted.insert(odb::geom::toPolygonSet(pin->second.polygon));
+    }
+  }
+  if (abutted.empty()) {
+    return {overlap};
+  }
+
+  // Wells are pins too and cover half of the cell, so only the metal of the
+  // pins shows where the rail of the instance is
+  odb::geom::BoostPolygonSet own_pins;
+  const odb::dbTransform xform = inst->getTransform();
+  for (odb::dbITerm* iterm : inst->getITerms()) {
+    if (!isPinOfNet(iterm)) {
+      continue;
+    }
+    for (const auto& [pin_layer, polygons] :
+         getMasterTerms(iterm->getMTerm())) {
+      if (pin_layer->getRoutingLevel() == 0) {
+        continue;
+      }
+      for (odb::Polygon polygon : polygons) {
+        xform.apply(polygon);
+        own_pins.insert(odb::geom::toPolygonSet(polygon));
+      }
+    }
+  }
+
+  abutted &= own_pins;
+  odb::geom::BoostPolygonSet shorted = odb::geom::toPolygonSet(overlap);
+  shorted -= abutted;
+  return odb::geom::extractPolygons(shorted);
+}
+
 bool IRSolver::findShorts(bool check_placed)
 {
   // Check nets
@@ -1005,16 +1114,7 @@ bool IRSolver::findShorts(bool check_placed)
     odb::dbMaster* master = inst->getMaster();
     const odb::dbTransform xform = inst->getTransform();
     for (odb::dbITerm* iterm : inst->getITerms()) {
-      if (iterm->getNet() == net_) {
-        continue;
-      }
-
-      if (iterm->getNet() == nullptr
-          && iterm->getSigType() == net_->getSigType()) {
-        // A supply pin with no net that lands on a supply of the same type
-        // is connected to it by abutment, the netlist just does not hold
-        // that connection. Tap and filler cells are placed this way. A pin
-        // of the other supply, or a signal pin, is still a short.
+      if (isPinOfNet(iterm)) {
         continue;
       }
 
@@ -1060,8 +1160,11 @@ bool IRSolver::findShorts(bool check_placed)
         xform.apply(transformed_obs);
         for (const auto& overlap :
              determineShortShapes(layer, transformed_obs, true)) {
-          if (!addShort(std::make_unique<IRShortInst>(layer, overlap, inst))) {
-            return false;
+          for (const auto& shorted : removeAbuttedPins(inst, layer, overlap)) {
+            if (!addShort(
+                    std::make_unique<IRShortInst>(layer, shorted, inst))) {
+              return false;
+            }
           }
         }
       }

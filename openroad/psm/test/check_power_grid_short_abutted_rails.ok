@@ -1,0 +1,21 @@
+[INFO ODB-0227] LEF file: sky130hd/sky130hd.tlef, created 13 layers, 25 vias
+[INFO ODB-0227] LEF file: short_rails.lef, created 3 library cells
+[INFO ODB-0128] Design: short_abutted_rails
+[INFO ODB-0131]     Created 8 components and 22 component-terminals.
+[INFO ODB-0132]     Created 2 special nets and 22 connections.
+[WARNING PSM-0038] Unconnected shape on net VDD at (9.200um, -0.240um) - (12.880um, 0.240um), layer: met1.
+[WARNING PSM-0039] Unconnected instance flip/VPWR at location (11.040um, 0.000um).
+[WARNING PSM-0043] Shorted shape on net VDD to net VSS at (9.200um, -0.240um) - (12.880um, 0.240um), layer: met1.
+[WARNING PSM-0043] Shorted shape on net VDD to instance wire at (4.600um, 2.635um) - (8.280um, 2.720um), layer: li1.
+[WARNING PSM-0043] Shorted shape on net VDD to terminal flip/VGND (net VSS) at (9.200um, 2.480um) - (12.880um, 2.960um), layer: met1.
+[WARNING PSM-0043] Shorted shape on net VDD to instance flip at (9.200um, 2.635um) - (12.880um, 2.720um), layer: li1.
+[WARNING PSM-0043] Shorted shape on net VDD to instance well at (13.800um, 2.635um) - (17.480um, 2.720um), layer: li1.
+[ERROR PSM-0069] Check connectivity failed on VDD.
+PSM-0069
+[WARNING PSM-0038] Unconnected shape on net VSS at (9.200um, 2.480um) - (12.880um, 2.960um), layer: met1.
+[WARNING PSM-0039] Unconnected instance flip/VGND at location (11.040um, 2.720um).
+[WARNING PSM-0043] Shorted shape on net VSS to net VDD at (9.200um, 2.480um) - (12.880um, 2.960um), layer: met1.
+[WARNING PSM-0043] Shorted shape on net VSS to terminal flip/VPWR (net VDD) at (9.200um, -0.240um) - (12.880um, 0.240um), layer: met1.
+[WARNING PSM-0043] Shorted shape on net VSS to terminal flip_pin/VPWR (net VDD) at (9.200um, 2.480um) - (12.880um, 2.960um), layer: met1.
+[ERROR PSM-0069] Check connectivity failed on VSS.
+PSM-0069

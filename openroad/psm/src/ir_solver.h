@@ -167,6 +167,16 @@ class IRSolver
   using LayerPolygons
       = odb::PtrMap<odb::dbTechLayer, std::vector<odb::Polygon>>;
 
+  // The metal one instance pin of the net holds on a layer
+  struct InstPinShape
+  {
+    odb::dbInst* inst;
+    odb::Polygon polygon;
+  };
+  using InstPinTree
+      = boost::geometry::index::rtree<std::pair<odb::Rect, InstPinShape>,
+                                      boost::geometry::index::quadratic<16>>;
+
   odb::dbBlock* getBlock() const;
   odb::dbTech* getTech() const;
 
@@ -189,6 +199,18 @@ class IRSolver
   // the master removed from them.
   LayerPolygons getMasterObstructions(odb::dbMaster* master) const;
   LayerPolygons getMasterTerms(odb::dbMTerm* mterm) const;
+  // True when the pin is on the net, or is a supply pin of the same type
+  // that the netlist leaves without a net.
+  bool isPinOfNet(odb::dbITerm* iterm) const;
+  // The pins of the net on each routing layer, for removeAbuttedPins.
+  odb::PtrMap<odb::dbTechLayer, InstPinTree> buildInstPinTrees() const;
+  // Takes the metal that is on the net out of an overlap between an
+  // obstruction of the instance and the net. An obstruction has no net, but
+  // a rail drawn as one is on the net when it is under the instance's own
+  // pin of the net and abuts into the pin of another instance.
+  std::vector<odb::Polygon> removeAbuttedPins(odb::dbInst* inst,
+                                              odb::dbTechLayer* layer,
+                                              const odb::Polygon& overlap);
   std::vector<odb::Polygon> determineShortShapes(odb::dbTechLayer* layer,
                                                  const odb::Polygon& polygon,
                                                  bool require_overlap
@@ -298,6 +320,9 @@ class IRSolver
 
   std::vector<std::unique_ptr<IRShort>> shorts_;
   odb::PtrMap<odb::dbTechLayer, IRNetwork::ShapeTree> short_check_trees_;
+  // Built by the first obstruction that overlaps the net, most designs have
+  // none
+  std::optional<odb::PtrMap<odb::dbTechLayer, InstPinTree>> inst_pin_trees_;
 
   static constexpr Current kSpiceFileMinCurrent = 1e-18;
   static constexpr size_t kMaxShortEntries = 10000;
