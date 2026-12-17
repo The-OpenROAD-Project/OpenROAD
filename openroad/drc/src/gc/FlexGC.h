@@ -19,7 +19,7 @@
 namespace drt {
 class drNet;
 class drPatchWire;
-class FlexDRWorker;
+class GCRouteContext;
 class gcNet;
 class gcPin;
 
@@ -30,7 +30,7 @@ class FlexGCWorker
   FlexGCWorker(frTechObject* techIn,
                utl::Logger* logger,
                RouterConfiguration* router_cfg,
-               FlexDRWorker* drWorkerIn = nullptr);
+               const GCRouteContext* route_ctx = nullptr);
   ~FlexGCWorker();
   // setters
   void setExtBox(const odb::Rect& in);
@@ -47,6 +47,7 @@ class FlexGCWorker
   void setTargetObjs(const std::set<frBlockObject*>& targetObjs);
   void setIgnoreDB();
   void setIgnoreMinArea();
+  void setIgnoreRectMinStep();
   void setIgnoreLongSideEOL();
   void setIgnoreCornerSpacing();
   void setEnableSurgicalFix(bool in);
