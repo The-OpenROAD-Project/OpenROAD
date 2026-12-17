@@ -17,7 +17,6 @@
 #include "db/obj/frInstTerm.h"
 #include "db/obj/frNet.h"
 #include "distributed/frArchive.h"
-#include "dr/FlexDR.h"
 #include "frBaseTypes.h"
 #include "serialization.h"
 

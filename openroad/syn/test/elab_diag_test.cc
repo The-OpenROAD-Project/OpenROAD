@@ -10,6 +10,7 @@
 // gave up. That part is deliberately not asserted on: it moves whenever the
 // sv-elab version does, and it is not what these tests are about.
 
+#include <exception>
 #include <string>
 #include <vector>
 

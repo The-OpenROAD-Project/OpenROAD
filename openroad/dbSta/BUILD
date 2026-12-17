@@ -53,6 +53,22 @@ cc_library(
 )
 
 cc_library(
+    name = "nldm_table_utils",
+    srcs = [
+        "src/levelized_timer/NldmTableUtils.cc",
+    ],
+    hdrs = [
+        "include/db_sta/NldmTableUtils.hh",
+    ],
+    includes = [
+        "include",
+    ],
+    deps = [
+        "//openroad/sta:opensta_lib",
+    ],
+)
+
+cc_library(
     name = "nldm_graph_builder",
     srcs = [
         "src/levelized_timer/NldmGraphBuilder.cc",
@@ -66,6 +82,7 @@ cc_library(
     visibility = ["//openroad/dbSta:__subpackages__"],
     deps = [
         ":dbSta",
+        ":nldm_table_utils",
         "//openroad/sta:opensta_lib",
     ],
 )

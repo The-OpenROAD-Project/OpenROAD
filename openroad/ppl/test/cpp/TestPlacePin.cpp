@@ -121,14 +121,26 @@ TEST_F(PlacePinTest, AvoidsPinPlacedBefore)
   // pin on the track at 5000.
   makeBTerm(block_,
             "placed",
-            {.bpins = {{.layer_name = "M1",
+            {
+                .bpins = {
+                    {
+                        .layer_name = "M1",
                         .rect = odb::Rect(1150, 0, 1250, 500),
-                        .status = odb::dbPlacementStatus::PLACED}}});
+                        .status = odb::dbPlacementStatus::PLACED,
+                    },
+                },
+            });
   makeBTerm(block_,
             "fixed",
-            {.bpins = {{.layer_name = "M1",
+            {
+                .bpins = {
+                    {
+                        .layer_name = "M1",
                         .rect = odb::Rect(4950, 0, 5050, 500),
-                        .status = odb::dbPlacementStatus::FIRM}}});
+                        .status = odb::dbPlacementStatus::FIRM,
+                    },
+                },
+            });
 
   // The placed pin is avoided. The free tracks on its two sides are as near,
   // so the higher one is used.

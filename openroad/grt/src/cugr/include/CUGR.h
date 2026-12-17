@@ -50,6 +50,7 @@ class GRNet;
 class GRTreeNode;
 class BoxT;
 class PointT;
+struct MazeRouteScratch;
 
 struct Constants
 {
@@ -329,6 +330,17 @@ class CUGR
   // Routed nets outside the candidates that use an edge, near its gcell.
   std::vector<int> findNetsOnCongestedEdges(
       const std::vector<EdgeId>& edges,
+      const std::vector<char>& is_candidate);
+  // Marks a net's routing tree for tile index refresh before the next
+  // findNetsOnCongestedEdges() lookup.
+  void markReliefIndexDirty(int net_index);
+  // Builds or incrementally refreshes the coarse-tile relief index.
+  void refreshReliefIndex();
+  // Inserts one net's routing tree into the coarse-tile relief index.
+  void indexNetIntoReliefTiles(int net_index);
+  // Brute-force reference for findNetsOnCongestedEdges (debug self-check).
+  std::vector<int> findNetsOnCongestedEdgesBruteForce(
+      const std::vector<EdgeId>& edges,
       const std::vector<char>& is_candidate) const;
   // Worst slack first, then smallest bounding box.
   void sortNetIndices(std::vector<int>& net_indices) const;
@@ -432,7 +444,14 @@ class CUGR
   // Per-edge overflow at the last captureOverflowBaseline; relief ignores it.
   std::vector<std::pair<EdgeId, double>> overflow_baseline_;
 
+  // Indexes routed net trees in 2x2 gcell tiles for findNetsOnCongestedEdges().
+  // Built lazily on the first overflow relief entry.
+  struct ReliefIndex;
+  std::unique_ptr<ReliefIndex> relief_index_;
+
   std::vector<int> nets_to_route_;
+  // Reusable sparse-graph and Dijkstra scratch buffers across mazeRoute calls.
+  std::unique_ptr<MazeRouteScratch> maze_scratch_;
 };
 
 }  // namespace grt

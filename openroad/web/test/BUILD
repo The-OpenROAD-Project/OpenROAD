@@ -79,9 +79,6 @@ py_test(
 # //openroad/web, so the dev-only lint repos stay out of //:openroad's packages.
 eslint_bin.eslint_binary(
     name = "eslint",
-    # The aspect runs eslint from the bin root; find each file's config from
-    # the file instead, as ESLint 10 does.
-    env = {"ESLINT_FLAGS": "v10_config_lookup_from_file"},
     visibility = ["//visibility:public"],
 )
 
@@ -573,9 +570,11 @@ cc_test(
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
         "//openroad/sta:opensta_lib",
+        "//openroad/tst:db_fixture",
         "//openroad/tst:nangate45_fixture",
         "//openroad/utl",
         "//openroad/web",
+        "//openroad/web:color",
         "//openroad/web:core",
         "@boost.asio",
         "@boost.beast",
@@ -701,6 +700,7 @@ cc_test(
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
         "//openroad/sta:opensta_lib",
+        "//openroad/tst:db_fixture",
         "//openroad/tst:nangate45_fixture",
         "//openroad/web",
         "//openroad/web:color",
@@ -742,6 +742,7 @@ cc_test(
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
         "//openroad/sta:opensta_lib",
+        "//openroad/tst:db_fixture",
         "//openroad/tst:nangate45_fixture",
         "//openroad/web",
         "//openroad/web:core",
