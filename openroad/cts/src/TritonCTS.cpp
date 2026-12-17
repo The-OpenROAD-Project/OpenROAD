@@ -1683,8 +1683,15 @@ TreeBuilder* TritonCTS::initClockTreeForMacrosAndRegs(
     options_->setNumSinks(totalSinks);
     incrementNumClocks();
     clockNet.setNetObj(firstNet);
-    return addBuilder(
+    TreeBuilder* builder = addBuilder(
         options_, clockNet, clkInputNet, parentBuilder, logger_, db_);
+    // A net with macros and no registers, such as a gated clock that drives
+    // only macros, is clustered and balanced as a macro tree.
+    if (options_->insertionDelayEnabled() && registerSinks.empty()
+        && !macroSinks.empty()) {
+      builder->setTreeType(TreeType::MacroTree);
+    }
+    return builder;
   }
 
   checkDontTouchSinks(firstNet, clockNet);

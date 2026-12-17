@@ -3,6 +3,7 @@
 
 #include "TreeBuilder.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <limits>
@@ -119,15 +120,14 @@ void TreeBuilder::initBlockages()
                 blockages_.size());
 }
 
-// Returns true if the tree has no sub-trees.
+// Returns true if the tree has no sub-trees. The register tree a macro tree
+// forks off is its child but not a sub-tree, and a macro tree that drives
+// no registers has none.
 bool TreeBuilder::isLeafTree()
 {
-  if (type_ == TreeType::MacroTree) {
-    // Because the register tree is a child of the macro tree
-    // but it is not a sub-tree ignore the first child.
-    return children_.size() == 1;
-  }
-  return children_.empty();
+  return std::ranges::all_of(children_, [](const TreeBuilder* child) {
+    return child->getTreeType() == TreeType::RegisterTree;
+  });
 }
 
 // Check if location (x, y) is legal by checking if
