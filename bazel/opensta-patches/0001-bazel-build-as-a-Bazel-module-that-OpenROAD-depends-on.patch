@@ -1,0 +1,285 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?=C3=98yvind=20Harboe?= <oyvind.harboe@zylin.com>
+Date: Thu, 17 Dec 2026 08:47:17 +0100
+Subject: [PATCH] bazel: build as a Bazel module that OpenROAD depends on
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+OpenROAD fetches OpenSTA as the opensta module. Make the targets
+OpenROAD uses public, and move the targets that need OpenROAD itself
+(the opensta shell links OpenROAD's readline setup; the Tcl
+regressions run in OpenROAD's regression harness; TestDmpAccuracy
+uses OpenROAD's googletest) out of this package. OpenROAD defines
+them in //test/opensta from the files exported here.
+
+Signed-off-by: Øyvind Harboe <oyvind.harboe@zylin.com>
+---
+ BUILD.bazel | 195 +++++++++++-----------------------------------------
+ 1 file changed, 39 insertions(+), 156 deletions(-)
+
+diff --git a/BUILD.bazel b/BUILD.bazel
+index 37cfe245..0e77bd1e 100644
+--- a/BUILD.bazel
++++ b/BUILD.bazel
+@@ -1,17 +1,16 @@
+ # SPDX-License-Identifier: BSD-3-Clause
+ # Copyright (c) 2025, The OpenROAD Authors
+ 
+-load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+ load("@rules_cc//cc:cc_library.bzl", "cc_library")
+-load("@rules_cc//cc:cc_test.bzl", "cc_test")
+ load("//bazel:bison.bzl", "genyacc")
+ load("//bazel:flex.bzl", "genlex")
+ load("//bazel:tcl_encode_sta.bzl", "tcl_encode_sta")
+ load("//bazel:tcl_wrap_cc.bzl", "swig_defs", "tcl_wrap_cc")
+-load("//test:regression.bzl", "regression_rule_test")
+ 
++# OpenROAD fetches OpenSTA as the opensta module, so its targets are
++# visible to other repositories.
+ package(
+-    default_visibility = ["//:__subpackages__"],
++    default_visibility = ["//visibility:public"],
+     #    features = ["layering_check"],
+ )
+ 
+@@ -146,6 +145,42 @@ exports_files([
+     "etc/TclEncode.tcl",
+ ])
+ 
++# The OpenSTA shell, its C++ unit test and its Tcl regressions link
++# OpenROAD's readline setup and run in OpenROAD's regression harness,
++# which this module cannot see, so OpenROAD defines them in
++# //test/opensta from these files.
++exports_files(
++    [
++        "app/Main.cc",
++        "dcalc/test/cpp/TestDmpAccuracy.cc",
++    ] + glob([
++        "examples/*.tcl",
++        "test/*.ok",
++        "test/*.tcl",
++        "*/test/*.ok",
++        "*/test/*.tcl",
++    ]),
++)
++
++# The data the Tcl regressions read. Tests reach across these
++# directories (../../test/helpers.tcl), so they share one data set.
++filegroup(
++    name = "regression_data",
++    srcs = glob(
++        [
++            "examples/**",
++            "test/**",
++            "*/test/**",
++        ],
++        exclude = [
++            "*/test/cpp/**",
++            "**/CMakeLists.txt",
++            # Output of local CMake runs; tests write here.
++            "**/results/**",
++        ],
++    ),
++)
++
+ # Files used only by the standalone OpenSTA shell. OpenROAD supplies its own
+ # equivalents (Init via ord, Link/Verilog via dbSta), so they are excluded from
+ # the set re-exported to dbSta.
+@@ -163,9 +198,6 @@ exported_tcl = [f for f in tcl_srcs if f not in sta_only_tcl]
+ filegroup(
+     name = "tcl_scripts",
+     srcs = exported_tcl,
+-    visibility = [
+-        "//:__subpackages__",
+-    ],
+ )
+ 
+ tcl_encode_sta(
+@@ -200,7 +232,6 @@ genrule(
+     # STA_GIT_SHA1 becomes "unknown", so the output is deterministic and
+     # the Bazel cache is not invalidated on every commit.
+     stamp = -1,
+-    visibility = ["//:__subpackages__"],
+ )
+ 
+ cc_library(
+@@ -236,7 +267,6 @@ filegroup(
+         "util/Util.i",
+         "verilog/Verilog.i",
+     ],
+-    visibility = ["//:__subpackages__"],
+ )
+ 
+ # OpenROAD fork: analysis_corner support. Declares the fork's swig
+@@ -300,44 +330,6 @@ parser_headers = [
+     ":power/SaifLocation.hh",
+ ]
+ 
+-cc_binary(
+-    name = "opensta",
+-    srcs = [
+-        "app/Main.cc",
+-        ":StaApp",
+-        ":StaTclInitVar",
+-    ],
+-    copts = [
+-        "-Wno-error",
+-        "-Wall",
+-        "-Wextra",
+-        "-pedantic",
+-        "-Wno-cast-qual",  # typically from TCL swigging
+-        "-Wno-missing-braces",  # typically from TCL swigging
+-        "-Wredundant-decls",
+-        "-Wformat-security",
+-        "-Wno-unused-parameter",
+-        "-Wno-sign-compare",
+-    ],
+-    defines = ["BAZEL_BUILD"],
+-    features = ["-use_header_modules"],
+-    includes = [
+-        "",
+-        "dcalc",
+-        "include/sta",
+-        "util",
+-    ],
+-    malloc = "@tcmalloc//tcmalloc",
+-    visibility = ["//visibility:public"],
+-    deps = [
+-        ":config",
+-        ":opensta_lib",
+-        "//:tcl_readline_setup",
+-        "//bazel:tcl_library_init",
+-        "@tcl_lang//:tcl",
+-    ],
+-)
+-
+ cc_library(
+     name = "opensta_lib",
+     srcs = parser_cc +
+@@ -440,7 +432,6 @@ cc_library(
+         "util",
+         "verilog",
+     ],
+-    visibility = ["//:__subpackages__"],
+     deps = [
+         ":config",
+         "@cudd",
+@@ -451,117 +442,9 @@ cc_library(
+     ],
+ )
+ 
+-cc_test(
+-    name = "TestDmpAccuracy",
+-    size = "small",
+-    srcs = ["dcalc/test/cpp/TestDmpAccuracy.cc"],
+-    features = ["-use_header_modules"],
+-    includes = [
+-        ".",
+-        "include/sta",
+-    ],
+-    deps = [
+-        ":config",
+-        ":opensta_lib",
+-        "@googletest//:gtest",
+-        "@googletest//:gtest_main",
+-        "@tcl_lang//:tcl",
+-    ],
+-)
+-
+ filegroup(
+     name = "tcl_util",
+     srcs = [
+         "tcl/Util.tcl",
+     ],
+-    visibility = ["//visibility:public"],
+ )
+-
+-# The Tcl regressions CMake registers, run on opensta with the same
+-# pass rule: test/ by exit code, except liberty_binary*, which also
+-# diffs its .ok; <module>/test by a diff against its .ok; examples/ by
+-# exit code. Tests reach across these directories
+-# (../../test/helpers.tcl), so they share one data set.
+-filegroup(
+-    name = "regression_data",
+-    srcs = glob(
+-        [
+-            "examples/**",
+-            "test/**",
+-            "*/test/**",
+-        ],
+-        exclude = [
+-            "*/test/cpp/**",
+-            "**/CMakeLists.txt",
+-            # Output of local CMake runs; tests write here.
+-            "**/results/**",
+-        ],
+-    ),
+-)
+-
+-STA_TEST_TCLS = glob(["test/*.tcl"])
+-
+-STA_TESTS = [
+-    # test/ registers each .ok that has a matching .tcl.
+-    (
+-        ok.removesuffix(".ok"),
+-        ok.startswith("test/liberty_binary"),
+-    )
+-    for ok in glob(["test/*.ok"])
+-    if ok.removesuffix(".ok") + ".tcl" in STA_TEST_TCLS
+-] + [
+-    # test/ tests that check their own result and pass by exit code
+-    # alone, with no .ok.
+-    (
+-        "test/check_setup_launch_edge",
+-        False,
+-    ),
+-    (
+-        "test/check_setup_launch_edge_modes",
+-        False,
+-    ),
+-    (
+-        "test/timing_model_clktree_macro",
+-        False,
+-    ),
+-    (
+-        "test/timing_model_mixed_output",
+-        False,
+-    ),
+-    (
+-        "test/write_timing_model_clk_edge_order",
+-        False,
+-    ),
+-    (
+-        "test/write_timing_model_template_order",
+-        False,
+-    ),
+-] + [
+-    (
+-        ok.removesuffix(".ok"),
+-        True,
+-    )
+-    for ok in glob(["*/test/*.ok"])
+-] + [
+-    (
+-        tcl.removesuffix(".tcl"),
+-        False,
+-    )
+-    for tcl in glob(["examples/*.tcl"])
+-]
+-
+-[
+-    regression_rule_test(
+-        name = test,
+-        size = "small",
+-        bazel_test_sh = "//test:bazel_test.sh",
+-        check_log = check_log,
+-        data = [":regression_data"],
+-        openroad = ":opensta",
+-        regression_test = "//test:regression_test.sh",
+-        tags = ["tcl"],
+-        test_file = test + ".tcl",
+-        test_name = test.rpartition("/")[2],
+-    )
+-    for test, check_log in STA_TESTS
+-]

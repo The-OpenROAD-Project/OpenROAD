@@ -171,7 +171,8 @@ bazel_dep(name = "kokkos_fft", version = "2.0.0")
 bazel_dep(name = "opensta", version = "3.2.0")
 
 # OpenSTA, at the commit of The-OpenROAD-Project/OpenSTA that OpenROAD
-# builds against.
+# builds against, with the changes OpenROAD needs on top of it carried as
+# patches in bazel/opensta-patches/.
 #
 # archive_override rather than git_override: a non-registry override is
 # fetched during resolution of every bazel command, so git_override makes
@@ -179,6 +180,10 @@ bazel_dep(name = "opensta", version = "3.2.0")
 archive_override(
     module_name = "opensta",
     integrity = "sha256-Ose9vPW5EBk9zisXF7fjfHtldR8KCL/7PrBikarmRqQ=",
+    patch_strip = 1,
+    patches = [
+        "//bazel/opensta-patches:0001-bazel-build-as-a-Bazel-module-that-OpenROAD-depends-on.patch",
+    ],
     strip_prefix = "OpenSTA-480a5f4e7f0c015f8930bbd5c3d1d7dada48d3ad",
     urls = ["https://github.com/The-OpenROAD-Project/OpenSTA/archive/480a5f4e7f0c015f8930bbd5c3d1d7dada48d3ad.tar.gz"],
 )
