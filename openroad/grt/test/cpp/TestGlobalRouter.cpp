@@ -4,8 +4,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <ctime>
 #include <memory>
 #include <optional>
+#include <regex>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -533,6 +536,38 @@ TEST_F(GlobalRouterTest, CugrImplicitMazeRouteAndCommitDeltaPreserveDemand)
   }
   EXPECT_GT(verified_lines, 0) << demand_log;
   EXPECT_FALSE(grt_.getRoutes().empty());
+}
+
+TEST_F(GlobalRouterTest, GlobalRouteVerboseLogsCpuTime)
+{
+  grt_.setVerbose(false);
+  logger_.redirectStringBegin();
+  ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/false));
+  const std::string quiet_log = logger_.redirectStringEnd();
+  EXPECT_EQ(quiet_log.find("GRT-0303"), std::string::npos);
+
+  grt_.setVerbose(true);
+  const std::clock_t before = std::clock();
+  logger_.redirectStringBegin();
+  ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/false));
+  const std::string verbose_log = logger_.redirectStringEnd();
+  const std::clock_t after = std::clock();
+
+  const std::regex pattern(
+      R"(\[INFO GRT-0303\] Global routing runtime = \d{2,}:\d{2}:\d{2}, )"
+      R"(cpu time = (\d{2,}):(\d{2}):(\d{2}))");
+  std::smatch match;
+  ASSERT_TRUE(std::regex_search(verbose_log, match, pattern)) << verbose_log;
+  const int64_t logged_cpu = (std::stoll(match[1]) * 3600)
+                             + (std::stoll(match[2]) * 60)
+                             + std::stoll(match[3]);
+  EXPECT_GE(logged_cpu, 0);
+  if (before != static_cast<std::clock_t>(-1)
+      && after != static_cast<std::clock_t>(-1) && after >= before) {
+    const int64_t max_cpu
+        = static_cast<int64_t>((after - before) / CLOCKS_PER_SEC) + 1;
+    EXPECT_LE(logged_cpu, max_cpu);
+  }
 }
 
 class RegionAdjustmentCase : public tst::IntegratedFixture

@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -720,6 +721,7 @@ void GlobalRouter::globalRoute(bool save_guides)
     }
   } congestion_only_reset{this};
   utl::Timer timer;
+  const std::clock_t cpu_start = std::clock();
   bool has_routable_nets = false;
 
   for (auto net : db_->getChip()->getBlock()->getNets()) {
@@ -788,8 +790,25 @@ void GlobalRouter::globalRoute(bool save_guides)
     const int hour = elapsed / 3600;
     const int min = (elapsed % 3600) / 60;
     const int sec = elapsed % 60;
-    logger_->info(
-        GRT, 303, "Global routing runtime = {:02}:{:02}:{:02}", hour, min, sec);
+    const std::clock_t cpu_end = std::clock();
+    constexpr auto kNoClock = static_cast<std::clock_t>(-1);
+    const int64_t cpu_elapsed
+        = (cpu_start != kNoClock && cpu_end != kNoClock && cpu_end >= cpu_start)
+              ? static_cast<int64_t>((cpu_end - cpu_start) / CLOCKS_PER_SEC)
+              : 0;
+    const int64_t cpu_hour = cpu_elapsed / 3600;
+    const int64_t cpu_min = (cpu_elapsed % 3600) / 60;
+    const int64_t cpu_sec = cpu_elapsed % 60;
+    logger_->info(GRT,
+                  303,
+                  "Global routing runtime = {:02}:{:02}:{:02}, "
+                  "cpu time = {:02}:{:02}:{:02}",
+                  hour,
+                  min,
+                  sec,
+                  cpu_hour,
+                  cpu_min,
+                  cpu_sec);
   }
 }
 
