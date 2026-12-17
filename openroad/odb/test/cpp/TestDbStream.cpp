@@ -7,6 +7,8 @@
 #include <cstring>
 #include <ios>
 #include <map>
+#include <memory>
+#include <numbers>
 #include <ostream>
 #include <sstream>
 #include <string>
@@ -41,7 +43,7 @@ TEST_F(DbStreamTest, BasicTypes)
 
   int32_t i32 = -12345;
   uint32_t u32 = 12345U;
-  double d = 3.14159;
+  double d = std::numbers::pi;
   bool b1 = true;
   bool b2 = false;
   std::string s = "hello";
@@ -160,6 +162,7 @@ TEST_F(DbStreamTest, DatabaseWriteReportsFinalFlushFailure)
 {
   class FailingSyncBuffer : public std::stringbuf
   {
+   protected:
     int sync() override { return -1; }
   } buffer;
   std::ostream output(&buffer);

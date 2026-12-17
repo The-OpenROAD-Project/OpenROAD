@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
@@ -3221,16 +3222,15 @@ void IOPlacer::placePin(odb::dbBTerm* bterm,
     movePinToTrack(pos, layer_level);
     Edge edge;
     odb::dbTrackGrid* track_grid = getBlock()->findTrackGrid(layer);
-    int min_spacing, init_track, num_track;
     bool horizontal = layer->getDirection() == odb::dbTechLayerDir::HORIZONTAL;
+    // the tracks of all the patterns, sorted
+    const std::vector<int>& tracks
+        = horizontal ? track_grid->getGridY() : track_grid->getGridX();
 
-    if (layer->getDirection() == odb::dbTechLayerDir::HORIZONTAL) {
-      track_grid->getGridPatternY(0, init_track, num_track, min_spacing);
-    } else {
-      track_grid->getGridPatternX(0, init_track, num_track, min_spacing);
-    }
-
+    // the corner avoidance of set_placer_config, when it is set
+    const int corner_avoidance = std::max(0, getSettings().corner_avoidance);
     const int half_span = (horizontal ? height : width) / 2;
+    const int end_keepout = half_span + corner_avoidance;
     // use the die edge nearest to the requested position, like
     // nearestFreeSlot, since a polygon die can be inside its bounding box
     const odb::Orientation2D along
@@ -3246,9 +3246,11 @@ void IOPlacer::placePin(odb::dbBTerm* bterm,
         continue;
       }
       const odb::Rect span(line.pt0(), line.pt1());
-      // the pin center stays half a pin away from the edge ends
+      // an edge shorter than the two keepouts shrinks to its middle
+      const int span_len = span.high(along) - span.low(along);
+      const int shrink = std::min(end_keepout, span_len / 2);
       const odb::Point nearest
-          = span.bloat(-half_span, along).closestPtInside(odb::Point(x, y));
+          = span.bloat(-shrink, along).closestPtInside(odb::Point(x, y));
       const int64_t dist
           = odb::Point::manhattanDistance(nearest, odb::Point(x, y));
       if (dist < best_dist) {
@@ -3276,15 +3278,18 @@ void IOPlacer::placePin(odb::dbBTerm* bterm,
     } else {
       edge = die_edge.pt0().y() == lb.y() ? Edge::bottom : Edge::top;
     }
-    // polygon die edges miss the intervals of earlier place_pin calls, so
-    // block the pins already on this edge, padded like getIntervalFromPin
+    // polygon die edges miss the intervals of earlier place_pin calls, and
+    // the edges of a rectangular die miss the pins placed by place_pins, so
+    // block those pins on this edge, padded like getIntervalFromPin
     const odb::Rect die_edge_rect(die_edge.pt0(), die_edge.pt1());
     for (odb::dbBTerm* placed_bterm : getBlock()->getBTerms()) {
       for (odb::dbBPin* bpin : placed_bterm->getBPins()) {
+        const odb::dbPlacementStatus status = bpin->getPlacementStatus();
+        const bool block_pin = edge == Edge::polygonEdge
+                                   ? status.isPlaced()
+                                   : status == odb::dbPlacementStatus::PLACED;
         for (odb::dbBox* box : bpin->getBoxes()) {
-          if (edge == Edge::polygonEdge && placed_bterm != bterm
-              && box->getTechLayer() == layer
-              && bpin->getPlacementStatus().isPlaced()
+          if (block_pin && placed_bterm != bterm && box->getTechLayer() == layer
               && die_edge_rect.intersects(box->getBox())) {
             const int pad = layer->getWidth();
             excludeInterval(Interval(edge,
@@ -3295,16 +3300,14 @@ void IOPlacer::placePin(odb::dbBTerm* bterm,
         }
       }
     }
-    // keep the search inside the die edge, so the pin is never pushed out of it
-    const int max_offset = horizontal ? edge_max - height / 2 - pos.y()
-                                      : edge_max - width / 2 - pos.x();
-    const int min_offset = horizontal ? edge_min + height / 2 - pos.y()
-                                      : edge_min + width / 2 - pos.x();
+    // keep the search inside the die edge and out of the corner avoidance
+    const int max_offset = edge_max - end_keepout - pos.get(along);
+    const int min_offset = edge_min + end_keepout - pos.get(along);
 
     // check the center and the extremities of the pin shape, so wide pins do
     // not straddle a blocked region
     auto is_blocked_at = [&](const int offset) {
-      // a track past the end of the edge is off the die
+      // no pin past the end of the edge or in the corner avoidance
       if (offset < min_offset || offset > max_offset) {
         return true;
       }
@@ -3319,15 +3322,26 @@ void IOPlacer::placePin(odb::dbBTerm* bterm,
       return false;
     };
     bool placed_at_blocked = is_blocked_at(0);
-    bool sum = true;
-    int offset_sum = 1;
+    // try the tracks on both sides of the pin, the nearest one first
+    const int base_coord = pos.get(along);
+    const int base_idx = static_cast<int>(
+        std::ranges::lower_bound(tracks, base_coord) - tracks.begin());
+    const int num_tracks = static_cast<int>(tracks.size());
+    // skip the track the pin is on; a pin that was not snapped may be on
+    // none
+    int offset_sum
+        = (base_idx < num_tracks && tracks[base_idx] == base_coord) ? 1 : 0;
     int offset_sub = 1;
     int offset = 0;
     while (placed_at_blocked) {
-      const int next_sum = offset_sum * min_spacing;
-      const int next_sub = -(offset_sub * min_spacing);
-      const bool sum_valid = next_sum <= max_offset;
-      const bool sub_valid = next_sub >= min_offset;
+      const bool sum_in_grid = base_idx + offset_sum < num_tracks;
+      const bool sub_in_grid = base_idx - offset_sub >= 0;
+      const int next_sum
+          = sum_in_grid ? tracks[base_idx + offset_sum] - base_coord : 0;
+      const int next_sub
+          = sub_in_grid ? tracks[base_idx - offset_sub] - base_coord : 0;
+      const bool sum_valid = sum_in_grid && next_sum <= max_offset;
+      const bool sub_valid = sub_in_grid && next_sub >= min_offset;
       if (!sum_valid && !sub_valid) {
         logger_->error(
             PPL,
@@ -3337,15 +3351,8 @@ void IOPlacer::placePin(odb::dbBTerm* bterm,
             bterm->getName(),
             getEdgeString(edge));
       }
-      if (sum && sum_valid) {
-        offset = next_sum;
-        offset_sum++;
-        sum = false;
-      } else if (!sum && sub_valid) {
-        offset = next_sub;
-        offset_sub++;
-        sum = true;
-      } else if (sum_valid) {
+      // a tie goes to the higher track
+      if (sum_valid && (!sub_valid || next_sum <= -next_sub)) {
         offset = next_sum;
         offset_sum++;
       } else {
@@ -3393,20 +3400,28 @@ void IOPlacer::movePinToTrack(odb::Point& pos, int layer)
 {
   odb::dbTechLayer* tech_layer = getTech()->findRoutingLayer(layer);
   odb::dbTrackGrid* track_grid = getBlock()->findTrackGrid(tech_layer);
-  int min_spacing, init_track, num_track;
 
   // pin is placed in the die boundaries
   if (top_grid_ == nullptr || layer != top_grid_->layer->getRoutingLevel()) {
+    // the nearest track of all the patterns; a tie goes to the higher track
+    const auto nearest_track = [](const std::vector<int>& tracks, int coord) {
+      if (tracks.empty()) {
+        return coord;
+      }
+      const auto high = std::ranges::lower_bound(tracks, coord);
+      if (high == tracks.begin()) {
+        return *high;
+      }
+      const auto low = std::prev(high);
+      if (high == tracks.end() || coord - *low < *high - coord) {
+        return *low;
+      }
+      return *high;
+    };
     if (tech_layer->getDirection() == odb::dbTechLayerDir::HORIZONTAL) {
-      track_grid->getGridPatternY(0, init_track, num_track, min_spacing);
-      pos.setY(round(static_cast<double>((pos.y() - init_track)) / min_spacing)
-                   * min_spacing
-               + init_track);
+      pos.setY(nearest_track(track_grid->getGridY(), pos.y()));
     } else if (tech_layer->getDirection() == odb::dbTechLayerDir::VERTICAL) {
-      track_grid->getGridPatternX(0, init_track, num_track, min_spacing);
-      pos.setX(round(static_cast<double>((pos.x() - init_track)) / min_spacing)
-                   * min_spacing
-               + init_track);
+      pos.setX(nearest_track(track_grid->getGridX(), pos.x()));
     }
   }
 }

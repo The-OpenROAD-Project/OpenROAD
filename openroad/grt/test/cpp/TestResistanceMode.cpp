@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "DataType.h"
 #include "FastRoute.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
@@ -48,7 +49,7 @@ class ResistanceModeTestPeer
   static void checkViaSweepAndLut(FastRouteCore& r)
   {
     constexpr int kBig = FastRouteCore::BIG_INT;
-    std::mt19937 rng(20261207);
+    std::mt19937 rng(20261207);  // NOLINT(bugprone-random-generator-seed)
     auto check = [&](int w, std::vector<int64_t> gd) {
       const int n = static_cast<int>(gd.size());
       auto rd = gd;
@@ -78,7 +79,13 @@ class ResistanceModeTestPeer
         for (int k = 0; k < 400; ++k) {
           for (int64_t& x : d) {
             const int v = rng() % 50;
-            x = v < 15 ? kBig : (v < 20 ? 2LL * kBig : v - 20);
+            if (v < 15) {
+              x = kBig;
+            } else if (v < 20) {
+              x = 2LL * kBig;
+            } else {
+              x = v - 20;
+            }
           }
           check(w, d);
         }
@@ -106,6 +113,20 @@ class ResistanceModeTestPeer
   static float mazeVia(FastRouteCore& router, int net_id)
   {
     return router.getMazeRouteCost3D(net_id, 0, 1, 0, 0, 0, 0, true);
+  }
+
+  static float mazeViaLayer(FastRouteCore& router,
+                            int net_id,
+                            int from_layer,
+                            int to_layer)
+  {
+    return router.getMazeRouteCost3D(
+        net_id, from_layer, to_layer, 0, 0, 0, 0, true);
+  }
+
+  static Maze3DViaCosts viaCosts(FastRouteCore& router)
+  {
+    return router.computeMaze3DViaCosts();
   }
 
   static void setTree(FastRouteCore& router, int net_id, StTree tree)
@@ -237,7 +258,8 @@ class ResistanceModeTest : public tst::Fixture
     edge.len = edge.route.routelen = length;
     edge.route.type = RouteType::MazeRoute;
     for (int x = min_x; x <= min_x + length; x++) {
-      edge.route.grids.push_back({static_cast<int16_t>(x), 0, 0});
+      edge.route.grids.push_back(
+          {.x = static_cast<int16_t>(x), .y = 0, .layer = 0});
     }
     tree.edges.push_back(std::move(edge));
     ResistanceModeTestPeer::setTree(*router_, netId(net), std::move(tree));
@@ -427,6 +449,51 @@ TEST_F(ResistanceModeTest, MazeUsesSelectedAndUnselectedScopesOnReuse)
   last->setIsResAware(true);
   ResistanceModeTestPeer::visitMazeScopes(*router_);
   EXPECT_TRUE(ResistanceModeTestPeer::active(*router_));
+}
+
+TEST_F(ResistanceModeTest, MazeViaCostsMatchGetMazeRouteCost3D)
+{
+  auto* net = addNet("selected", true);
+  const int id = netId(net);
+
+  router_->setResistanceAware(false);
+  const Maze3DViaCosts disabled = ResistanceModeTestPeer::viaCosts(*router_);
+  EXPECT_FALSE(ResistanceModeTestPeer::active(*router_));
+  EXPECT_DOUBLE_EQ(disabled.default_wire_res, 0.0);
+  ASSERT_EQ(disabled.down_default.size(), kNumLayers);
+  ASSERT_EQ(disabled.up_default.size(), kNumLayers);
+  EXPECT_FLOAT_EQ(disabled.down_default[0], 0.0f);
+  EXPECT_FLOAT_EQ(disabled.up_default[kNumLayers - 1], 0.0f);
+  for (int l = 0; l < kNumLayers; l++) {
+    if (l > 0) {
+      EXPECT_FLOAT_EQ(
+          disabled.down_default[l],
+          ResistanceModeTestPeer::mazeViaLayer(*router_, id, l, l - 1));
+    }
+    if (l < kNumLayers - 1) {
+      EXPECT_FLOAT_EQ(
+          disabled.up_default[l],
+          ResistanceModeTestPeer::mazeViaLayer(*router_, id, l, l + 1));
+    }
+  }
+
+  router_->setResistanceAware(true);
+  const Maze3DViaCosts enabled = ResistanceModeTestPeer::viaCosts(*router_);
+  EXPECT_FALSE(ResistanceModeTestPeer::active(*router_));
+  EXPECT_DOUBLE_EQ(enabled.default_wire_res, 10.0);
+  ResistanceModeTestPeer::leaveStaleScope(*router_);
+  for (int l = 0; l < kNumLayers; l++) {
+    if (l > 0) {
+      EXPECT_FLOAT_EQ(
+          enabled.down_res_aware[l],
+          ResistanceModeTestPeer::mazeViaLayer(*router_, id, l, l - 1));
+    }
+    if (l < kNumLayers - 1) {
+      EXPECT_FLOAT_EQ(
+          enabled.up_res_aware[l],
+          ResistanceModeTestPeer::mazeViaLayer(*router_, id, l, l + 1));
+    }
+  }
 }
 
 class ResistanceModeAssignmentTest : public ResistanceModeTest,

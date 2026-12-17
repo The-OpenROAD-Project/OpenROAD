@@ -3,7 +3,22 @@
 
 // RepairTargetCollector endpoint scans and chunked target collection.
 
+#include <cstddef>
+#include <functional>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+#include "OptimizerTypes.hh"
+#include "RepairTargetCollector.hh"
 #include "TestResizerMtFixture.hh"
+#include "gtest/gtest.h"
+#include "sta/Delay.hh"
+#include "sta/Fuzzy.hh"
+#include "sta/Graph.hh"
+#include "sta/MinMax.hh"
+#include "sta/NetworkClass.hh"
+#include "utl/ThreadPool.h"
 
 namespace rsz {
 

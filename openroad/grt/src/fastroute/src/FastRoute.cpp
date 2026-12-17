@@ -10,9 +10,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
+#include <queue>
+#include <ranges>
+#include <span>
 #include <string>
 #include <tuple>
 #include <unordered_set>
@@ -180,6 +184,7 @@ void FastRouteCore::clear()
   corr_edge_.resize(boost::extents[0][0]);
 
   in_region_.resize(boost::extents[0][0]);
+  pop_heap2_2D_.clear();
 
   v_capacity_3D_.clear();
   h_capacity_3D_.clear();
@@ -668,6 +673,74 @@ void FastRouteCore::updateEdge3DUsage(int x,
     auto& totals = horizontal ? h_overflow_3d_ : v_overflow_3d_;
     totals.remove(old_usage, edge.cap);
     totals.add(edge.usage, edge.cap);
+  }
+}
+
+void FastRouteCore::applyUsageUpdate(
+    const int x,
+    const int y,
+    const int layer,
+    const EdgeDirection direction,
+    FrNet* net,
+    const int sign,
+    std::vector<PendingGraphUpdate>* pending_updates)
+{
+  const int delta_3d = sign * net->getLayerEdgeCost(layer);
+  const int delta_2d = sign * net->getEdgeCost();
+  if (pending_updates != nullptr) {
+    const bool vertical = direction == EdgeDirection::Vertical;
+    auto& edge = vertical ? v_edges_3D_[layer][y][x] : h_edges_3D_[layer][y][x];
+    edge.usage += delta_3d;
+    pending_updates->push_back(PendingGraphUpdate{
+        .vertical = vertical,
+        .layer = static_cast<int16_t>(layer),
+        .delta_3d = static_cast<int16_t>(delta_3d),
+        .delta = static_cast<int16_t>(delta_2d),
+        .x = static_cast<int16_t>(x),
+        .y = static_cast<int16_t>(y),
+        .net = net,
+    });
+    return;
+  }
+  if (direction == EdgeDirection::Vertical) {
+    graph2d_.updateUsageV(x, y, net, delta_2d);
+  } else {
+    graph2d_.updateUsageH(x, y, net, delta_2d);
+  }
+  updateEdge3DUsage(x, y, layer, direction, delta_3d);
+}
+
+void FastRouteCore::rollbackMaze3DUpdates(
+    const std::span<const PendingGraphUpdate> updates)
+{
+  for (const PendingGraphUpdate& update : std::views::reverse(updates)) {
+    auto& edge = update.vertical
+                     ? v_edges_3D_[update.layer][update.y][update.x]
+                     : h_edges_3D_[update.layer][update.y][update.x];
+    edge.usage -= update.delta_3d;
+  }
+}
+
+void FastRouteCore::applyPendingGraphUpdates(
+    const std::span<const PendingGraphUpdate> updates)
+{
+  const bool track_overflow = overflow_3d_valid_;
+  if (track_overflow) {
+    rollbackMaze3DUpdates(updates);
+  }
+  for (const PendingGraphUpdate& update : updates) {
+    if (update.vertical) {
+      graph2d_.updateUsageV(update.x, update.y, update.net, update.delta);
+    } else {
+      graph2d_.updateUsageH(update.x, update.y, update.net, update.delta);
+    }
+    if (track_overflow) {
+      const EdgeDirection dir = update.vertical ? EdgeDirection::Vertical
+                                                : EdgeDirection::Horizontal;
+      updateEdge3DUsage(update.x, update.y, update.layer, dir, update.delta_3d);
+    } else {
+      markCongestionTile(update.x, update.y);
+    }
   }
 }
 
@@ -2030,10 +2103,9 @@ void FastRouteCore::updateDbCongestion(int min_routing_layer,
       int last_cell_cap_h = 0;
       for (int y = 0; y < y_grid_; y++) {
         for (int x = 0; x < x_grid_; x++) {
-          const uint8_t capH
-              = x == x_grid_ - 1
-                    ? last_cell_cap_h
-                    : h_edges_3D_[k][y][x].cap + h_edges_3D_[k][y][x].red;
+          const int capH = x == x_grid_ - 1 ? last_cell_cap_h
+                                            : h_edges_3D_[k][y][x].cap
+                                                  + h_edges_3D_[k][y][x].red;
           db_gcell->setCapacity(layer, x, y, capH);
           last_cell_cap_h = capH;
         }
@@ -2042,10 +2114,9 @@ void FastRouteCore::updateDbCongestion(int min_routing_layer,
       int last_cell_cap_v = 0;
       for (int x = 0; x < x_grid_; x++) {
         for (int y = 0; y < y_grid_; y++) {
-          const uint8_t capV
-              = y == y_grid_ - 1
-                    ? last_cell_cap_v
-                    : v_edges_3D_[k][y][x].cap + v_edges_3D_[k][y][x].red;
+          const int capV = y == y_grid_ - 1 ? last_cell_cap_v
+                                            : v_edges_3D_[k][y][x].cap
+                                                  + v_edges_3D_[k][y][x].red;
           db_gcell->setCapacity(layer, x, y, capV);
           last_cell_cap_v = capV;
         }
@@ -2156,16 +2227,16 @@ int FastRouteCore::gcellUsage(const int k, const int x, const int y) const
   // The top-right cell has no edge of its own and mirrors its diagonal
   // neighbour.
   if (x == x_grid_ - 1 && y == y_grid_ - 1 && x_grid_ > 1 && y_grid_ > 1) {
-    const uint8_t blockageH = h_edges_3D_[k][y][x - 1].red;
-    const uint8_t blockageV = v_edges_3D_[k][y - 1][x].red;
-    const uint8_t usageH = h_edges_3D_[k][y - 1][x - 1].usage + blockageH;
-    const uint8_t usageV = v_edges_3D_[k][y - 1][x - 1].usage + blockageV;
+    const int blockageH = h_edges_3D_[k][y][x - 1].red;
+    const int blockageV = v_edges_3D_[k][y - 1][x].red;
+    const int usageH = h_edges_3D_[k][y - 1][x - 1].usage + blockageH;
+    const int usageV = v_edges_3D_[k][y - 1][x - 1].usage + blockageV;
     return usageH + usageV;
   }
-  const uint8_t blockageH = h_edges_3D_[k][y][x].red;
-  const uint8_t blockageV = v_edges_3D_[k][y][x].red;
-  const uint8_t usageH = h_edges_3D_[k][y][x].usage + blockageH;
-  const uint8_t usageV = v_edges_3D_[k][y][x].usage + blockageV;
+  const int blockageH = h_edges_3D_[k][y][x].red;
+  const int blockageV = v_edges_3D_[k][y][x].red;
+  const int usageH = h_edges_3D_[k][y][x].usage + blockageH;
+  const int usageV = v_edges_3D_[k][y][x].usage + blockageV;
   return usageH + usageV;
 }
 
@@ -2435,6 +2506,10 @@ NetRouteMap FastRouteCore::run()
     enlarge_ += 5;
     newTH -= 5;
     newTH = std::max(newTH, 1);
+  }
+
+  if (routeAroundBlockedEdges()) {
+    past_cong = getOverflow2Dmaze(&maxOverflow, &tUsage);
   }
 
   graph2d_.InitEstUsage();
@@ -3529,6 +3604,251 @@ void FrNet::reset(odb::dbNet* db_net,
   pin_x_.clear();
   pin_y_.clear();
   pin_l_.clear();
+}
+
+std::vector<std::pair<int, int>> FastRouteCore::treeEdgesCrossingBlockedEdges()
+    const
+{
+  auto blocked = [&](const GPoint3D& a, const GPoint3D& b) {
+    if (a.x == b.x) {
+      return a.y != b.y && graph2d_.getCapV(a.x, std::min(a.y, b.y)) == 0;
+    }
+    return graph2d_.getCapH(std::min(a.x, b.x), a.y) == 0;
+  };
+  std::vector<std::pair<int, int>> jobs;
+  for (const int net_id : net_ids_) {
+    const auto& edges = sttrees_[net_id].edges;
+    for (int edge_id = 0; edge_id < sttrees_[net_id].num_edges(); edge_id++) {
+      const Route& route = edges[edge_id].route;
+      if (edges[edge_id].len == 0 || route.type != RouteType::MazeRoute) {
+        continue;
+      }
+      for (int k = 0; k < route.routelen; k++) {
+        if (blocked(route.grids[k], route.grids[k + 1])) {
+          jobs.emplace_back(net_id, edge_id);
+          break;
+        }
+      }
+    }
+  }
+  return jobs;
+}
+
+bool FastRouteCore::routeAroundBlockedEdges()
+{
+  const std::vector<std::pair<int, int>> jobs = treeEdgesCrossingBlockedEdges();
+  if (jobs.empty()) {
+    return false;
+  }
+  // A search between gcells in different components could only end by
+  // visiting every gcell it can reach, so those jobs keep their route.
+  const std::vector<int> component = labelOpenComponents();
+  auto label = [&](const GPoint3D& p) {
+    return component[static_cast<size_t>(p.y) * x_grid_ + p.x];
+  };
+  auto endpoints = [&](const std::pair<int, int>& job) {
+    const Route& route = sttrees_[job.first].edges[job.second].route;
+    return std::pair<const GPoint3D&, const GPoint3D&>(
+        route.grids[0], route.grids[route.routelen]);
+  };
+  std::vector<size_t> searches;
+  for (size_t j = 0; j < jobs.size(); j++) {
+    const auto [source, target] = endpoints(jobs[j]);
+    if (label(source) == label(target)) {
+      searches.push_back(j);
+    }
+  }
+  if (searches.empty()) {
+    return false;
+  }
+  std::vector<std::vector<GPoint3D>> paths(jobs.size());
+  const int num_searches = static_cast<int>(searches.size());
+#pragma omp parallel num_threads( \
+        std::clamp(num_threads_, 1, std::min(4, num_searches)))
+  {
+    const size_t states = 2 * static_cast<size_t>(x_grid_) * y_grid_;
+    OpenPathScratch scratch;
+    scratch.cost.resize(states);
+    scratch.seen.resize(states, 0);
+    scratch.from.resize(states);
+#pragma omp for schedule(dynamic)
+    for (int k = 0; k < num_searches; k++) {
+      const size_t j = searches[k];
+      const auto [source, target] = endpoints(jobs[j]);
+      paths[j] = findOpenPath(source, target, scratch);
+    }
+  }
+  int rerouted = 0;
+  for (size_t j = 0; j < jobs.size(); j++) {
+    std::vector<GPoint3D>& path = paths[j];
+    if (path.empty()) {
+      continue;
+    }
+    FrNet* net = nets_[jobs[j].first];
+    const int8_t edge_cost = net->getEdgeCost();
+    Route& route = sttrees_[jobs[j].first].edges[jobs[j].second].route;
+    auto use = [&](const std::vector<GPoint3D>& grids, int usage) {
+      for (size_t k = 0; k + 1 < grids.size(); k++) {
+        if (grids[k].x == grids[k + 1].x) {
+          if (grids[k].y != grids[k + 1].y) {
+            graph2d_.updateUsageV(
+                grids[k].x, std::min(grids[k].y, grids[k + 1].y), net, usage);
+          }
+        } else {
+          graph2d_.updateUsageH(
+              std::min(grids[k].x, grids[k + 1].x), grids[k].y, net, usage);
+        }
+      }
+    };
+    route.grids.resize(route.routelen + 1);
+    use(route.grids, -edge_cost);
+    use(path, edge_cost);
+    route.routelen = path.size() - 1;
+    route.grids = std::move(path);
+    rerouted++;
+  }
+  if (rerouted > 0 && verbose_) {
+    logger_->info(GRT,
+                  1300,
+                  "Rerouted {} of {} tree edges that crossed a fully blocked "
+                  "edge.",
+                  rerouted,
+                  jobs.size());
+  }
+  return rerouted > 0;
+}
+
+std::vector<int> FastRouteCore::labelOpenComponents() const
+{
+  const int nx = x_grid_;
+  std::vector<int> component(static_cast<size_t>(nx) * y_grid_, -1);
+  std::vector<int> stack;
+  int next_label = 0;
+  for (size_t start = 0; start < component.size(); start++) {
+    if (component[start] != -1) {
+      continue;
+    }
+    component[start] = next_label;
+    stack.push_back(static_cast<int>(start));
+    while (!stack.empty()) {
+      const int cell = stack.back();
+      stack.pop_back();
+      const int x = cell % nx;
+      const int y = cell / nx;
+      auto visit = [&](const int neighbor) {
+        if (component[neighbor] == -1) {
+          component[neighbor] = next_label;
+          stack.push_back(neighbor);
+        }
+      };
+      if (x > 0 && graph2d_.getCapH(x - 1, y) > 0) {
+        visit(cell - 1);
+      }
+      if (x < nx - 1 && graph2d_.getCapH(x, y) > 0) {
+        visit(cell + 1);
+      }
+      if (y > 0 && graph2d_.getCapV(x, y - 1) > 0) {
+        visit(cell - nx);
+      }
+      if (y < y_grid_ - 1 && graph2d_.getCapV(x, y) > 0) {
+        visit(cell + nx);
+      }
+    }
+    next_label++;
+  }
+  return component;
+}
+
+std::vector<GPoint3D> FastRouteCore::findOpenPath(
+    const GPoint3D& source,
+    const GPoint3D& target,
+    OpenPathScratch& scratch) const
+{
+  std::vector<int32_t>& cost = scratch.cost;
+  std::vector<uint32_t>& seen = scratch.seen;
+  std::vector<uint8_t>& from = scratch.from;
+  const uint32_t stamp = ++scratch.stamp;
+  constexpr int32_t kStep = 1 << 10;
+  const int nx = x_grid_;
+  auto state = [nx](int x, int y, int vertical) {
+    return 2 * (static_cast<size_t>(y) * nx + x) + vertical;
+  };
+  auto estimate = [&](int x, int y) {
+    return kStep * (std::abs(x - target.x) + std::abs(y - target.y));
+  };
+  // (f, -g, state): the lowest f, then the deepest, then the lowest state
+  using Entry = std::tuple<int64_t, int64_t, size_t>;
+  std::priority_queue<Entry, std::vector<Entry>, std::greater<>> frontier;
+  for (int vertical = 0; vertical < 2; vertical++) {
+    const size_t s = state(source.x, source.y, vertical);
+    seen[s] = stamp;
+    cost[s] = 0;
+    from[s] = 0xff;
+    frontier.emplace(estimate(source.x, source.y), 0, s);
+  }
+  constexpr int kDx[4] = {1, -1, 0, 0};
+  constexpr int kDy[4] = {0, 0, 1, -1};
+  size_t goal = std::numeric_limits<size_t>::max();
+  while (!frontier.empty()) {
+    const auto [f, neg_g, s] = frontier.top();
+    frontier.pop();
+    if (-neg_g != cost[s]) {
+      continue;
+    }
+    const int vertical = s & 1;
+    const int x = (s / 2) % nx;
+    const int y = (s / 2) / nx;
+    if (x == target.x && y == target.y) {
+      goal = s;
+      break;
+    }
+    for (int d = 0; d < 4; d++) {
+      const int qx = x + kDx[d];
+      const int qy = y + kDy[d];
+      if (qx < 0 || qy < 0 || qx >= x_grid_ || qy >= y_grid_) {
+        continue;
+      }
+      const int q_vertical = d >= 2;
+      const bool open_edge = q_vertical
+                                 ? graph2d_.getCapV(x, std::min(y, qy)) > 0
+                                 : graph2d_.getCapH(std::min(x, qx), y) > 0;
+      if (!open_edge) {
+        continue;
+      }
+      const int32_t g = cost[s] + kStep
+                        + (from[s] != 0xff && q_vertical != vertical ? 1 : 0);
+      const size_t q = state(qx, qy, q_vertical);
+      if (seen[q] == stamp && cost[q] <= g) {
+        continue;
+      }
+      seen[q] = stamp;
+      cost[q] = g;
+      from[q] = static_cast<uint8_t>(static_cast<unsigned>(d)
+                                     | (static_cast<unsigned>(vertical) << 2U));
+      frontier.emplace(g + estimate(qx, qy), -static_cast<int64_t>(g), q);
+    }
+  }
+  std::vector<GPoint3D> path;
+  if (goal == std::numeric_limits<size_t>::max()) {
+    return path;
+  }
+  for (size_t s = goal;;) {
+    const int x = (s / 2) % nx;
+    const int y = (s / 2) / nx;
+    path.push_back({
+        .x = static_cast<int16_t>(x),
+        .y = static_cast<int16_t>(y),
+        .layer = -1,
+    });
+    if (from[s] == 0xff) {
+      break;
+    }
+    const unsigned packed = from[s];
+    const int d = static_cast<int>(packed & 3U);
+    s = state(x - kDx[d], y - kDy[d], static_cast<int>((packed >> 2U) & 1U));
+  }
+  std::ranges::reverse(path);
+  return path;
 }
 
 }  // namespace grt

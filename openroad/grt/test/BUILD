@@ -250,6 +250,13 @@ regression_test(
 )
 
 regression_test(
+    name = "critical_nets_percentage_cugr_threads",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
     name = "thread_count_reports",
     check_log = False,
     check_passfail = True,
@@ -258,6 +265,20 @@ regression_test(
 
 regression_test(
     name = "congestion_acceptance_is_recorded",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
+    name = "route_around_cutout",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
+    name = "incremental_partial",
     check_log = False,
     check_passfail = True,
     data = [":test_resources"],
@@ -325,6 +346,7 @@ cc_test(
     srcs = ["cpp/TestOverflow.cpp"],
     deps = [
         "//openroad/grt",
+        "//openroad/grt:abstract-fastroute",
         "//openroad/grt:fastroute",
         "//openroad/odb/src/db",
         "//openroad/stt",
@@ -341,6 +363,7 @@ cc_test(
     srcs = ["cpp/TestGraph2D.cpp"],
     deps = [
         "//openroad/grt",
+        "//openroad/grt:abstract-fastroute",
         "//openroad/grt:fastroute",
         "//openroad/utl",
         "@googletest//:gtest",
@@ -352,6 +375,22 @@ cc_test(
     name = "TestCongestionNets",
     size = "small",
     srcs = ["cpp/TestCongestionNets.cpp"],
+    deps = [
+        "//openroad/grt",
+        "//openroad/grt:fastroute",
+        "//openroad/odb/src/db",
+        "//openroad/stt",
+        "//openroad/tst:db_fixture",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "TestGCellUsage",
+    size = "small",
+    srcs = ["cpp/TestGCellUsage.cpp"],
     deps = [
         "//openroad/grt",
         "//openroad/grt:fastroute",
@@ -395,6 +434,7 @@ cc_test(
     srcs = ["cpp/TestMaze3D.cpp"],
     deps = [
         "//openroad/grt",
+        "//openroad/grt:abstract-fastroute",
         "//openroad/grt:fastroute",
         "//openroad/grt:groute",
         "//openroad/odb/src/db",
@@ -413,6 +453,7 @@ cc_test(
     srcs = ["cpp/TestResistanceMode.cpp"],
     deps = [
         "//openroad/grt",
+        "//openroad/grt:abstract-fastroute",
         "//openroad/grt:fastroute",
         "//openroad/odb/src/db",
         "//openroad/stt",
@@ -453,6 +494,7 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/odb/src/defin",
         "//openroad/tst:integrated_fixture",
+        "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

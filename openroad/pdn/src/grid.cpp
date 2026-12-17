@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -19,11 +20,13 @@
 #include "boost/geometry/geometry.hpp"
 #include "connect.h"
 #include "domain.h"
+#include "grid_component.h"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "odb/dbShape.h"
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
+#include "odb/geom.h"
 #include "odb/geom_boost.h"
 #include "odb/isotropy.h"
 #include "power_cells.h"
@@ -37,6 +40,74 @@
 namespace pdn {
 
 namespace bgi = boost::geometry::index;
+
+namespace {
+
+bool hasRoutingOrCutObs(odb::dbMaster* master)
+{
+  return std::ranges::any_of(master->getObstructions(), [](odb::dbBox* ob) {
+    auto* lyr = ob->getTechLayer();
+    return lyr != nullptr
+           && (lyr->getType() == odb::dbTechLayerType::ROUTING
+               || lyr->getType() == odb::dbTechLayerType::CUT);
+  });
+}
+
+// Standard-cell libraries frequently declare boundary cells, tapcells, and
+// fillers as plain CLASS CORE (without WELLTAP or ENDCAP subtypes) carrying
+// only supply pins or no pins at all.  Combined with inst->isFixed(), this
+// identifies pre-placed row cells whose internal routing/cut OBS should
+// obstruct PDN outside their supply pins.
+bool isPhysicalOnlyStdCell(odb::dbMaster* master)
+{
+  if (!hasRoutingOrCutObs(master)) {
+    return false;
+  }
+  auto mterms = master->getMTerms();
+  return std::ranges::all_of(
+      mterms, [](odb::dbMTerm* m) { return m->getSigType().isSupply(); });
+}
+
+bool skipRowCell(odb::dbInst* inst)
+{
+  return !inst->isFixed() || !isPhysicalOnlyStdCell(inst->getMaster());
+}
+
+// Replaces each shape with its replacement and updates obstructions to match,
+// so later repairs, which may see the grid's own shapes only through
+// obstructions, see the new shapes and not the old ones. A replacement can
+// merge with the shapes of its component that it overlaps, so the obstructions
+// of all the component's shapes it overlaps are swapped.
+void replaceShapes(std::map<ShapePtr, std::unique_ptr<Shape>>& replacements,
+                   Shape::ObstructionTreeMap& obstructions)
+{
+  for (auto& [old_shape, new_shape] : replacements) {
+    GridComponent* component = old_shape->getGridComponent();
+    odb::dbTechLayer* layer = old_shape->getLayer();
+    const odb::Rect area = new_shape->getRect();
+    const auto overlapping_shapes = [component, layer, &area] {
+      std::vector<ShapePtr> overlapping;
+      const Shape::ShapeTreeMap& shapes = component->getShapes();
+      const auto it = shapes.find(layer);
+      if (it != shapes.end()) {
+        it->second.query(bgi::intersects(area),
+                         std::back_inserter(overlapping));
+      }
+      return overlapping;
+    };
+
+    Shape::ObstructionTree& layer_obstructions = obstructions[layer];
+    for (const ShapePtr& shape : overlapping_shapes()) {
+      layer_obstructions.remove(shape);
+    }
+    component->replaceShape(old_shape.get(), std::move(new_shape));
+    for (const ShapePtr& shape : overlapping_shapes()) {
+      layer_obstructions.insert(shape);
+    }
+  }
+}
+
+}  // namespace
 
 Grid::Grid(VoltageDomain* domain,
            const std::string& name,
@@ -414,7 +485,9 @@ bool Grid::repairVias(const Shape::ShapeTreeMap& global_shapes,
     return !shape->belongsTo(this);
   };
 
-  std::map<Shape*, std::unique_ptr<Shape>> replace_shapes;
+  // keyed by the shared pointer so an old shape stays alive until it is
+  // replaced, even after a merge has removed it from its component
+  std::map<ShapePtr, std::unique_ptr<Shape>> replace_shapes;
   for (const auto& via : vias_) {
     // ensure shapes belong to something
     const auto& lower_shape = via->getLowerShape();
@@ -436,7 +509,7 @@ bool Grid::repairVias(const Shape::ShapeTreeMap& global_shapes,
 
     if (lower_belongs_to_grid && lower_shape->isModifiable()) {
       Shape* extend_test = lower_shape.get();
-      auto find_replace = replace_shapes.find(extend_test);
+      auto find_replace = replace_shapes.find(lower_shape);
       if (find_replace != replace_shapes.end()) {
         extend_test = find_replace->second.get();
       }
@@ -447,12 +520,12 @@ bool Grid::repairVias(const Shape::ShapeTreeMap& global_shapes,
                                   lower_shape.get(),
                                   obs_filter);
       if (new_lower != nullptr) {
-        replace_shapes[lower_shape.get()] = std::move(new_lower);
+        replace_shapes[lower_shape] = std::move(new_lower);
       }
     }
     if (upper_belongs_to_grid && upper_shape->isModifiable()) {
       Shape* extend_test = upper_shape.get();
-      auto find_replace = replace_shapes.find(extend_test);
+      auto find_replace = replace_shapes.find(upper_shape);
       if (find_replace != replace_shapes.end()) {
         extend_test = find_replace->second.get();
       }
@@ -463,15 +536,12 @@ bool Grid::repairVias(const Shape::ShapeTreeMap& global_shapes,
                                   upper_shape.get(),
                                   obs_filter);
       if (new_upper != nullptr) {
-        replace_shapes[upper_shape.get()] = std::move(new_upper);
+        replace_shapes[upper_shape] = std::move(new_upper);
       }
     }
   }
 
-  for (auto& [old_shape, new_shape] : replace_shapes) {
-    auto* component = old_shape->getGridComponent();
-    component->replaceShape(old_shape, std::move(new_shape));
-  }
+  replaceShapes(replace_shapes, obstructions);
 
   debugPrint(getLogger(),
              utl::PDN,
@@ -1427,7 +1497,7 @@ void Grid::makeInitialObstructions(odb::dbBlock* block,
   for (auto* inst : block->getInsts()) {
     auto* master = inst->getMaster();
 
-    if (master->isCore()) {
+    if (master->isCore() && skipRowCell(inst)) {
       continue;
     }
     bool is_padframe = master->isPad();
@@ -1442,7 +1512,9 @@ void Grid::makeInitialObstructions(odb::dbBlock* block,
           break;
         default:
           // Master is a std cell endcap
-          continue;
+          if (skipRowCell(inst)) {
+            continue;
+          }
       }
     }
 
@@ -1466,13 +1538,16 @@ void Grid::makeInitialObstructions(odb::dbBlock* block,
                "Get instance {} obstructions",
                inst->getName());
 
-    // A pad is the one cell the grid is expected to reach into, so its
-    // obstructions are described honestly - real metal in the rect and the
-    // spacing in the obstruction box - and the metal that sits under one of the
-    // pad's own pins is attributed to that pin's net.
+    // A pad (and a FIXED supply-only cell's OBS) is a cell the grid is expected
+    // to reach into, so its obstructions are described honestly - real metal in
+    // the rect and the spacing in the obstruction box - and the metal that sits
+    // under one of the pad's own pins is attributed to that pin's net.
+    const bool is_row_cell
+        = !is_padframe && (master->isCore() || master->isEndCap());
     const ShapeVectorMap inst_obs
-        = is_padframe ? InstanceGrid::getPadObstructions(inst)
-                      : InstanceGrid::getInstanceObstructions(inst);
+        = (is_padframe || is_row_cell)
+              ? InstanceGrid::getDetailedInstanceObstructions(inst, is_padframe)
+              : InstanceGrid::getInstanceObstructions(inst);
     for (const auto& [layer, shapes] : inst_obs) {
       obs[layer].insert(obs[layer].end(), shapes.begin(), shapes.end());
     }
@@ -1900,7 +1975,8 @@ odb::Rect InstanceGrid::getGridBoundary() const
   return getDomainBoundary();
 }
 
-ShapeVectorMap InstanceGrid::getPadObstructions(odb::dbInst* inst)
+ShapeVectorMap InstanceGrid::getDetailedInstanceObstructions(odb::dbInst* inst,
+                                                             bool include_pins)
 {
   using boost::polygon::operators::operator&=;
   using boost::polygon::operators::operator-=;
@@ -1910,16 +1986,16 @@ ShapeVectorMap InstanceGrid::getPadObstructions(odb::dbInst* inst)
   const odb::dbTransform transform = inst->getTransform();
   auto* master = inst->getMaster();
 
-  // Pin metal of the pad, in master coordinates, kept per net and as a union.
-  // Only routing geometry is considered: an obstruction on a cut layer is never
-  // coincident with a pin in any useful sense.
+  // Pin metal of the instance, in master coordinates, kept per net and as a
+  // union. Only routing geometry is considered: an obstruction on a cut layer
+  // is never coincident with a pin in any useful sense.
   odb::PtrMap<odb::dbTechLayer,
               odb::PtrMap<odb::dbNet, odb::geom::BoostPolygon90Set>>
       pin_metal;
   odb::PtrMap<odb::dbTechLayer, odb::geom::BoostPolygon90Set> all_pin_metal;
   for (auto* iterm : inst->getITerms()) {
     auto* net = iterm->getNet();
-    if (net == nullptr) {
+    if (net == nullptr && include_pins) {
       // metal that belongs to nothing the grid can claim stays opaque
       continue;
     }
@@ -1930,7 +2006,9 @@ ShapeVectorMap InstanceGrid::getPadObstructions(odb::dbInst* inst)
               return;
             }
             const auto pin_poly = odb::geom::toPolygon90(rect);
-            pin_metal[pin_layer][net].insert(pin_poly);
+            if (net != nullptr) {
+              pin_metal[pin_layer][net].insert(pin_poly);
+            }
             all_pin_metal[pin_layer].insert(pin_poly);
           };
 
@@ -1976,6 +2054,10 @@ ShapeVectorMap InstanceGrid::getPadObstructions(odb::dbInst* inst)
     if (layer == nullptr) {
       continue;
     }
+    if (!include_pins && layer->getType() != odb::dbTechLayerType::ROUTING
+        && layer->getType() != odb::dbTechLayerType::CUT) {
+      continue;
+    }
     const odb::Rect obs_rect = ob->getBox();
 
     const auto pins = all_pin_metal.find(layer);
@@ -1990,6 +2072,9 @@ ShapeVectorMap InstanceGrid::getPadObstructions(odb::dbInst* inst)
     for (const odb::Rect& rect : odb::geom::extractRectangles(blocking)) {
       add_shape(layer, rect, nullptr);
     }
+    if (!include_pins) {
+      continue;
+    }
 
     // the part coincident with a pin is that net's own metal
     for (const auto& [net, net_pins] : pin_metal[layer]) {
@@ -2001,12 +2086,14 @@ ShapeVectorMap InstanceGrid::getPadObstructions(odb::dbInst* inst)
     }
   }
 
-  // the pins themselves obstruct every net but their own
-  for (const auto& [layer, pin_shapes] : getInstancePins(inst)) {
-    for (const auto& pin_shape : pin_shapes) {
-      pin_shape->setShapeType(Shape::kPadObs);
-      pin_shape->generateObstruction();
-      obs[layer].push_back(pin_shape);
+  if (include_pins) {
+    // the pins themselves obstruct every net but their own
+    for (const auto& [layer, pin_shapes] : getInstancePins(inst)) {
+      for (const auto& pin_shape : pin_shapes) {
+        pin_shape->setShapeType(Shape::kPadObs);
+        pin_shape->generateObstruction();
+        obs[layer].push_back(pin_shape);
+      }
     }
   }
 

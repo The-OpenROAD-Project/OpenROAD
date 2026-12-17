@@ -10,11 +10,15 @@
 // and the complex-stacked-via path they interact with.
 
 #include <algorithm>
+#include <cstdint>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "PdnTest.h"
@@ -25,14 +29,18 @@
 #include "gtest/gtest.h"
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "pdn/PdnGen.hh"
+#include "shape.h"
 #include "spdlog/sinks/ostream_sink.h"
 // Connect's via map holds unique_ptr<DbGenerateStackedVia>, which in turn
 // holds a unique_ptr<TechLayer>; both need to be complete here.
 #include "techlayer.h"
 #include "tst/logger_checks.h"
+#include "tst/physical_builder.h"
 #include "utl/Logger.h"
+#include "via.h"
 
 namespace pdn {
 namespace {
@@ -195,7 +203,7 @@ class TestConnect : public PdnTest
     addGenerateRule(2, "RULE23");
     Connect connect(grid_, m(1), m(3));
     odb::PtrMap<odb::dbTechLayer, Connect::SplitCut> splits;
-    splits[m(2)] = {pitch, /*stagger=*/false};
+    splits[m(2)] = {.pitch = pitch, .stagger = false};
     connect.setSplitCuts(splits);
     if (ongrid) {
       connect.setOnGrid({m(2)});
@@ -747,9 +755,9 @@ TEST_F(TestConnect, SplitCutsAreKeptOnlyForIntermediateLayers)
   TestableConnect connect(grid_, m(1), m(4));
 
   odb::PtrMap<odb::dbTechLayer, Connect::SplitCut> splits;
-  splits[m(1)] = {/*pitch=*/200, /*stagger=*/false};
-  splits[m(2)] = {/*pitch=*/300, /*stagger=*/true};
-  splits[m(4)] = {/*pitch=*/400, /*stagger=*/false};
+  splits[m(1)] = {.pitch = 200, .stagger = false};
+  splits[m(2)] = {.pitch = 300, .stagger = true};
+  splits[m(4)] = {.pitch = 400, .stagger = false};
   connect.setSplitCuts(splits);
 
   EXPECT_EQ(connect.getSplitCutPitch(m(1)), 0);
@@ -770,14 +778,14 @@ TEST_F(TestConnect, SplitCutPitchBelowTheLayerPitchIsRejected)
   TestableConnect connect(grid_, m(1), m(4));
 
   odb::PtrMap<odb::dbTechLayer, Connect::SplitCut> splits;
-  splits[m(2)] = {/*pitch=*/150, /*stagger=*/false};
+  splits[m(2)] = {.pitch = 150, .stagger = false};
   const std::string log = captureLog(
       [&] { EXPECT_LOGGER_ERROR(connect.setSplitCuts(splits), "PDN-0243"); });
   EXPECT_THAT(log,
               ::testing::HasSubstr("Split cut pitch 0.1500 um on M2 is less "
                                    "than the layer pitch 0.2000 um."));
 
-  splits[m(2)] = {/*pitch=*/200, /*stagger=*/false};
+  splits[m(2)] = {.pitch = 200, .stagger = false};
   EXPECT_NO_THROW(connect.setSplitCuts(splits));
   EXPECT_EQ(connect.getSplitCutPitch(m(2)), 200);
 }
@@ -792,8 +800,8 @@ TEST_F(TestConnect, SplitCutPitchIsCheckedAcrossTheRoutingDirection)
   m(3)->setPitchXY(/*pitch_x=*/400, /*pitch_y=*/200);
 
   odb::PtrMap<odb::dbTechLayer, Connect::SplitCut> splits;
-  splits[m(2)] = {/*pitch=*/300, /*stagger=*/false};
-  splits[m(3)] = {/*pitch=*/300, /*stagger=*/false};
+  splits[m(2)] = {.pitch = 300, .stagger = false};
+  splits[m(3)] = {.pitch = 300, .stagger = false};
   EXPECT_NO_THROW(connect.setSplitCuts(splits));
 }
 
@@ -926,7 +934,7 @@ TEST_F(TestConnect, ReportListsEveryOption)
   connect.setMaxRows(3);
   connect.setMaxColumns(5);
   odb::PtrMap<odb::dbTechLayer, Connect::SplitCut> splits;
-  splits[m(2)] = {/*pitch=*/300, /*stagger=*/true};
+  splits[m(2)] = {.pitch = 300, .stagger = true};
   connect.setSplitCuts(splits);
 
   const std::string report = captureReport(connect);
@@ -1175,7 +1183,7 @@ TEST_F(TestConnect, MakeViaPutsSplitCutRowsOnTheNextOngridTrack)
   odb::dbTrackGrid::create(block(), m(3))->addGridPatternY(0, 50, 200);
   Connect connect(grid_, m(2), m(4));
   odb::PtrMap<odb::dbTechLayer, Connect::SplitCut> splits;
-  splits[m(3)] = {/*pitch=*/250, /*stagger=*/false};
+  splits[m(3)] = {.pitch = 250, .stagger = false};
   connect.setSplitCuts(splits);
   connect.setOnGrid({m(3)});
   connect.setMaxRows(4);
@@ -1421,7 +1429,7 @@ TEST_F(TestConnect, MakeViaStaggersSplitCutsOnTheGroundNet)
   addGenerateRule(2, "RULE23");
   Connect connect(grid_, m(1), m(3));
   odb::PtrMap<odb::dbTechLayer, Connect::SplitCut> splits;
-  splits[m(2)] = {/*pitch=*/200, /*stagger=*/true};
+  splits[m(2)] = {.pitch = 200, .stagger = true};
   connect.setSplitCuts(splits);
 
   auto cut_positions = [&](odb::dbNet* net) {
@@ -1611,12 +1619,14 @@ TEST_F(TestConnect, RecordFailedViasFilesAMarkerPerReason)
 {
   Connect connect(grid_, m(1), m(2));
   const odb::Rect area(0, 0, 100, 100);
-  for (const FailedViaReason reason : {FailedViaReason::kObstructed,
-                                       FailedViaReason::kOverlapping,
-                                       FailedViaReason::kBuild,
-                                       FailedViaReason::kRipup,
-                                       FailedViaReason::kRecheck,
-                                       FailedViaReason::kOther}) {
+  for (const FailedViaReason reason : {
+           FailedViaReason::kObstructed,
+           FailedViaReason::kOverlapping,
+           FailedViaReason::kBuild,
+           FailedViaReason::kRipup,
+           FailedViaReason::kRecheck,
+           FailedViaReason::kOther,
+       }) {
     connect.addFailedVia(reason, area, power_);
   }
   connect.recordFailedVias();
@@ -2119,7 +2129,7 @@ TEST_F(TestConnect, ParallelOffsetEndStrapsOnlyMoveViasWhenTapered)
     std::vector<odb::dbSBox*> vias = placedVias(wire);
     ASSERT_EQ(vias.size(), 2);
     std::vector<int> ys{vias[0]->getViaXY().y(), vias[1]->getViaXY().y()};
-    std::sort(ys.begin(), ys.end());
+    std::ranges::sort(ys);
     EXPECT_EQ(ys, (std::vector<int>{1060, 1100}));
   }
 }

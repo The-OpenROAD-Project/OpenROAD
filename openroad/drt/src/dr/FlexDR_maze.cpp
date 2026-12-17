@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <iostream>
 #include <iterator>
@@ -1342,10 +1343,16 @@ void FlexDRWorker::modInterLayerCutSpacingCost(const odb::Rect& box,
                                                bool isUpperVia,
                                                bool isBlockage)
 {
-  auto cutLayerNum1 = gridGraph_.getLayerNum(z) + 1;
-  auto cutLayerNum2 = isUpperVia ? cutLayerNum1 + 2 : cutLayerNum1 - 2;
-  auto z2 = isUpperVia ? z + 1 : z - 1;
-  if (cutLayerNum2 > getTech()->getTopLayerNum()
+  const auto cutLayerNum1 = gridGraph_.getLayerNum(z) + 1;
+  const auto cutLayerNum2 = isUpperVia ? cutLayerNum1 + 2 : cutLayerNum1 - 2;
+  const frMIdx z2 = isUpperVia ? z + 1 : z - 1;
+  frMIdx xDim = 0;
+  frMIdx yDim = 0;
+  frMIdx zDim = 0;
+  gridGraph_.getDim(xDim, yDim, zDim);
+  // Grid may span fewer layers than the tech stack (e.g., TOP_ROUTING_LAYER
+  // trim), so guard the maze z-index as well as the tech layer number.
+  if (z2 < 0 || z2 >= zDim || cutLayerNum2 > getTech()->getTopLayerNum()
       || cutLayerNum2 < getTech()->getBottomLayerNum()) {
     return;
   }
@@ -3345,8 +3352,19 @@ bool FlexDRWorker::routeNet(drNet* net, std::vector<FlexMazeIdx>& paths)
       routeNet_postAstarPatchMinAreaVio(net, path, areaMap);
       routeNet_AddCutSpcCost(path);
       isFirstConn = false;
-      // Add current pin path point to drNet paths
-      paths.insert(paths.end(), path.begin(), path.end());
+      // Add current pin path points to drNet paths. A via stack is only two
+      // points, so add the layers it passes through as well.
+      for (size_t i = 0; i < path.size(); ++i) {
+        if (i > 0 && path[i].x() == path[i - 1].x()
+            && path[i].y() == path[i - 1].y()) {
+          const frMIdx z_lo = std::min(path[i - 1].z(), path[i].z());
+          const frMIdx z_hi = std::max(path[i - 1].z(), path[i].z());
+          for (frMIdx z = z_lo + 1; z < z_hi; ++z) {
+            paths.emplace_back(path[i].x(), path[i].y(), z);
+          }
+        }
+        paths.push_back(path[i]);
+      }
     } else {
       searchSuccess = false;
       logger_->report("Failed to find a path between pin " + nextPin->getName()
