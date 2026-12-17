@@ -231,6 +231,20 @@ struct LibraryAnalysisData
 
 class OdbCallBack;
 
+// Options for surgical hybrid row-height balancing.
+struct BalanceRowUsageOptions
+{
+  // Per-site local utilization threshold (0..1) above which an overloaded bin
+  // swaps movable cells to another base site with headroom.
+  double target_utilization = 0.85;
+  // Optional physical bin size in DBU (0 selects automatically from row cycle).
+  int bin_size_dbu = 0;
+  // Allow swapping to a higher-VT (lower-leakage) equivalent on the target
+  // site when timing is active and setup slack permits.
+  bool allow_higher_vt = true;
+  bool verbose = false;
+};
+
 // Owns timing-driven netlist repair and its OpenDB/STA services.
 class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
 {
@@ -418,6 +432,7 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
 
   // Balance the usage of hybrid rows
   void balanceRowUsage();
+  void balanceRowUsage(const BalanceRowUsageOptions& options);
 
   // Resize drvr_pin instance to target slew.
   void resizeDrvrToTargetSlew(const sta::Pin* drvr_pin);
@@ -773,8 +788,6 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   MoveType moveTypeFromString(const std::string& str) const;
   sta::LibertyCell* selectBufferCell(sta::LibertyCell* buffer_cell = nullptr);
   void findTargetLoads();
-  void balanceBin(const std::vector<odb::dbInst*>& bin,
-                  const odb::PtrSet<odb::dbSite>& base_sites);
 
  public:
   //==============================
@@ -1362,6 +1375,7 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
   // For Elmore slew modeling, see computeSlewShapeFactor()
   float slew_shape_factor_ = 0.0;
 
+  friend class BalanceRowUsage;
   friend class BufferedNet;
   friend class GateCloner;
   friend class PreChecks;

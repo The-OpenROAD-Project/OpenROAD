@@ -806,6 +806,32 @@ cc_test(
 )
 
 cc_test(
+    name = "TestBalanceRowUsage",
+    size = "small",
+    srcs = ["cpp/TestBalanceRowUsage.cc"],
+    data = [
+        "cpp/TestBalanceRowUsage.lef",
+        "cpp/TestBalanceRowUsage.lib",
+    ],
+    deps = [
+        "//openroad/ant",
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/dpl",
+        "//openroad/est",
+        "//openroad/grt",
+        "//openroad/odb/src/db",
+        "//openroad/rsz",
+        "//openroad/sta:opensta_lib",
+        "//openroad/stt",
+        "//openroad/tst",
+        "//openroad/utl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestRepairHoldRollback",
     srcs = ["cpp/TestRepairHoldRollback.cc"],
     copts = ["-Iopenroad/rsz/src"],
