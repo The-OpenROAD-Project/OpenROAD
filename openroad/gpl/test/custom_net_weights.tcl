@@ -40,7 +40,7 @@ set hpwl_default [net_hpwl]
 restore_input
 tee -quiet -variable log \
   [list global_placement -skip_initial_place \
-     -custom_net_weights [list $net_name 20]]
+    -custom_net_weights [list $net_name 20]]
 check "weighted net reported" {
   regexp {Custom wirelength weights on 1 of 1 listed nets} $log
 } 1
@@ -48,9 +48,9 @@ check "weighted net is shorter" { expr { [net_hpwl] < $hpwl_default } } 1
 
 check_error "unknown net" {
   global_placement -custom_net_weights {no_such_net 2}
-} GPL-0436
+} GPL-0439
 check_error "odd list" {
   global_placement -custom_net_weights [list $net_name]
-} GPL-0437
+} GPL-0440
 
 exit_summary

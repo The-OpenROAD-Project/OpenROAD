@@ -3,12 +3,14 @@
 
 #include <cmath>
 #include <cstdint>
+#include <optional>
 
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
 #include "endpoint_slack.h"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
 #include "sta/MinMax.hh"
 #include "sta/Mode.hh"
 #include "sta/NetworkClass.hh"
@@ -17,6 +19,7 @@
 #include "sta/Transition.hh"
 #include "sta/Units.hh"
 #include "timing_report.h"
+#include "tst/db_fixture.h"
 #include "tst/nangate45_fixture.h"
 
 namespace web {
@@ -242,16 +245,27 @@ class SlackHistogramGroupsTest : public tst::Nangate45Fixture
     ASSERT_NE(and2, nullptr);
 
     tst::InstOptions ff1;
-    ff1.iterms
-        = {{"clk", "CK"}, {"ff1_q", "Q"}, {"ff1_qn", "QN"}, {"ff1_qn", "D"}};
+    ff1.iterms = {
+        {.net_name = "clk", .term_name = "CK"},
+        {.net_name = "ff1_q", .term_name = "Q"},
+        {.net_name = "ff1_qn", .term_name = "QN"},
+        {.net_name = "ff1_qn", .term_name = "D"},
+    };
     makeInst(block_, dff, "ff1", ff1);
 
     tst::InstOptions ff2;
-    ff2.iterms = {{"clk", "CK"}, {"d2", "D"}};
+    ff2.iterms = {
+        {.net_name = "clk", .term_name = "CK"},
+        {.net_name = "d2", .term_name = "D"},
+    };
     makeInst(block_, dff, "ff2", ff2);
 
     tst::InstOptions a1;
-    a1.iterms = {{"ff1_q", "A1"}, {"in", "A2"}, {"d2", "ZN"}};
+    a1.iterms = {
+        {.net_name = "ff1_q", .term_name = "A1"},
+        {.net_name = "in", .term_name = "A2"},
+        {.net_name = "d2", .term_name = "ZN"},
+    };
     makeInst(block_, and2, "a1", a1);
 
     sta_->postReadDef(block_);
@@ -271,6 +285,17 @@ class SlackHistogramGroupsTest : public tst::Nangate45Fixture
                     sta_->cmdMode());
 
     // Late enough that in2reg is the worse path into ff2/D.
+    setInputDelay(0.8f);
+
+    groupPathFrom("r2r", iterm("ff1", "CK"));
+    groupPathFrom("i2r", bterm("in"));
+    groupPathTo("g1", iterm("ff2", "D"));
+    groupPathTo("g2", iterm("ff2", "D"));
+  }
+
+  // Input delay on `in` relative to clk, in ns.
+  void setInputDelay(const float delay)
+  {
     sta_->setInputDelay(bterm("in"),
                         sta::RiseFallBoth::riseFall(),
                         sdc_->findClock("clk"),
@@ -279,14 +304,9 @@ class SlackHistogramGroupsTest : public tst::Nangate45Fixture
                         false,
                         false,
                         sta::MinMaxAll::all(),
-                        true,
-                        0.8f * period,
+                        false,
+                        sta_->units()->timeUnit()->userToSta(delay),
                         sdc_);
-
-    groupPathFrom("r2r", iterm("ff1", "CK"));
-    groupPathFrom("i2r", bterm("in"));
-    groupPathTo("g1", iterm("ff2", "D"));
-    groupPathTo("g2", iterm("ff2", "D"));
   }
 
   sta::Pin* bterm(const char* name) const
@@ -337,6 +357,17 @@ class SlackHistogramGroupsTest : public tst::Nangate45Fixture
       sum += count;
     }
     return sum;
+  }
+
+  // Lower edge of the first non-empty bin; nullopt when there is none.
+  static std::optional<float> binLower(const SlackHistogramResult& h)
+  {
+    for (const SlackHistogramBin& bin : h.bins) {
+      if (bin.count > 0) {
+        return bin.lower;
+      }
+    }
+    return std::nullopt;
   }
 
   sta::dbNetwork* network_ = nullptr;
@@ -411,6 +442,34 @@ TEST_F(SlackHistogramGroupsTest, GroupFilterKeepsTheSetupOrHoldSide)
     }
     EXPECT_EQ(counted, 1) << "setup=" << is_setup;
   }
+}
+
+TEST_F(SlackHistogramGroupsTest, FilteredHistogramFollowsInputDelayChange)
+{
+  sta_->updateTiming(false);  // up to date before the change
+  TimingReport report(sta_.get());
+  const std::optional<float> before
+      = binLower(report.getSlackHistogram(true, "", {"i2r"}));
+  ASSERT_TRUE(before);
+
+  // Down from 0.8 ns, so the in2reg slack grows.
+  setInputDelay(0.1f);
+  const std::optional<float> after
+      = binLower(report.getSlackHistogram(true, "", {"i2r"}));
+  ASSERT_TRUE(after);
+  EXPECT_GT(*after, *before);
+}
+
+TEST_F(SlackHistogramGroupsTest, FilteredHistogramSeesNewGroupPath)
+{
+  sta_->updateTiming(false);  // up to date before the change
+  TimingReport report(sta_.get());
+  ASSERT_EQ(report.getSlackHistogram(true, "", {"i2r"}).total_endpoints, 1);
+
+  groupPathTo("late", iterm("ff1", "D"));
+
+  EXPECT_EQ(report.getSlackHistogram(true, "", {"late"}).total_endpoints, 1);
+  EXPECT_EQ(report.getSlackHistogram(true, "", {"i2r"}).total_endpoints, 1);
 }
 
 }  // namespace

@@ -1,0 +1,39 @@
+[INFO ODB-0388] unsupported LEF58_EOLENCLOSURE property for layer Via1 :"
+  	EOLENCLOSURE 0.34 0.06 ;"
+[INFO ODB-0388] unsupported LEF58_EOLENCLOSURE property for layer Via2 :" EOLENCLOSURE 0.34 0.06 ; "
+[INFO ODB-0388] unsupported LEF58_EOLENCLOSURE property for layer Via3 :" EOLENCLOSURE 0.34 0.06 ; "
+[INFO ODB-0388] unsupported LEF58_EOLENCLOSURE property for layer Via4 :" EOLENCLOSURE 0.34 0.06 ; "
+[INFO ODB-0388] unsupported LEF58_EOLENCLOSURE property for layer Via5 :" EOLENCLOSURE 0.34 0.06 ; "
+[INFO ODB-0227] LEF file: gf180/gf180mcu_6LM_1TM_9K_7t_tech.lef, created 15 layers, 74 vias
+[INFO ODB-0227] LEF file: gf180/gf180mcu_fd_sc_mcu7t5v0.lef, created 229 library cells
+[INFO ODB-0227] LEF file: pad_pin_edge.lef, created 1 library cells
+[INFO ODB-0128] Design: pad_pin_edge
+[INFO ODB-0130]     Created 4 pins.
+[INFO ODB-0131]     Created 10 components and 22 component-terminals.
+[INFO ODB-0133]     Created 4 nets and 8 connections.
+  Layer Via2
+    default via: Via2_VH
+  Layer Via3
+    default via: Via3_HV
+  Layer Via4
+    default via: Via4_VH
+  Layer Via5
+    default via: Via5_1_HV
+pad preferred AP: Metal2 (700000, 1040480)
+pad preferred AP: Metal2 (700000, 1016960)
+pad preferred AP: Metal2 (700000, 978880)
+pad preferred AP: Metal2 (700000, 956480)
+pad2 preferred AP: Metal2 (956480, 698880)
+pad2 preferred AP: Metal2 (978880, 698880)
+pad2 preferred AP: Metal2 (1016960, 698880)
+pad2 preferred AP: Metal2 (1039360, 698880)
+pad3 preferred AP: Metal2 (1039360, 1300320)
+pad3 preferred AP: Metal2 (1016960, 1300320)
+pad3 preferred AP: Metal2 (978880, 1300320)
+pad3 preferred AP: Metal2 (956480, 1300320)
+pad4 preferred AP: Metal2 (1300320, 956480)
+pad4 preferred AP: Metal2 (1300320, 978880)
+pad4 preferred AP: Metal2 (1300320, 1016960)
+pad4 preferred AP: Metal2 (1300320, 1040480)
+[WARNING GRT-0300] Timing is not available, setting critical nets percentage to 0.
+No differences found.

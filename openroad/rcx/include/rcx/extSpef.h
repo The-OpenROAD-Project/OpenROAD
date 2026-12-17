@@ -224,6 +224,7 @@ class extSpef
                    const char* ctype,
                    int ii,
                    int id = -1);
+  uint32_t addRefCCap();
   uint32_t diffCCap(odb::dbNet* srcNet,
                     uint32_t srcId,
                     odb::dbNet* tgtNet,

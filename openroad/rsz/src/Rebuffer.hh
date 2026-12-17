@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -432,6 +433,8 @@ class Rebuffer : public sta::dbStaState
     // reads.
     const Rebuffer* planner{nullptr};
     bool area_recovery_failed{false};
+    bool import_failed{false};
+    std::vector<const sta::Pin*> inner_import_failed_pins{};
   };
   // Claims drivers from jobs via next_job and computes buffer/sizing plans
   // without mutating ODB or STA.  Stored slacks at or below `critical_limit`
@@ -479,8 +482,12 @@ class Rebuffer : public sta::dbStaState
                          int wire_layer,
                          int level = -1);
 
-  BufferedNetPtr importBufferTree(const sta::Pin* drvr_pin,
-                                  const sta::Scene* corner);
+  BufferedNetPtr importBufferTree(
+      const sta::Pin* drvr_pin,
+      const sta::Scene* corner,
+      std::vector<const sta::Pin*>* failed_inner_pins = nullptr);
+  // Reports a failed bnet import (RSZ 2002 for inner buffers, else RSZ 2001).
+  void reportBnetFailure(const sta::Pin* pin, bool inner);
   BufferedNetPtr cloneBufferedNetTree(const BufferedNetPtr& tree);
   // Appends the stages from the root to every load of tree.
   void buildLoadPaths(const BufferedNetPtr& tree,
@@ -756,6 +763,9 @@ class Rebuffer : public sta::dbStaState
   sta::Pin* pin_ = nullptr;
   float fanout_limit_ = 0.0f;
   float drvr_pin_max_slew_ = 0.0f;
+  // The net's clock -data_path/-clock_path slew limit (INF if none), applied to
+  // every buffering load-slew check so inserted buffers honor it too.
+  float net_clk_slew_limit_ = std::numeric_limits<float>::infinity();
   float drvr_load_high_water_mark_ = 0.0f;
   const sta::Scene* corner_ = nullptr;
   sta::LibertyPort* drvr_port_ = nullptr;
