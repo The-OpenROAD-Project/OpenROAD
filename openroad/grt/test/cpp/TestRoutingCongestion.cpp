@@ -2,6 +2,7 @@
 // Copyright (c) 2026, The OpenROAD Authors
 
 #include <cstddef>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -14,6 +15,7 @@
 #include "odb/defin.h"
 #include "odb/geom.h"
 #include "tst/IntegratedFixture.h"
+#include "utl/Logger.h"
 
 namespace grt {
 namespace {
@@ -265,6 +267,32 @@ TEST_F(RoutingCongestionTest, RudyKeepsItsCapacitiesAfterACongestionOnlyPass)
 
   rudy->calculateRudy();
   EXPECT_EQ(blockages(), before);
+}
+
+// gpl asks for one net's demand in one tile rather than walking the net's
+// whole box; summed over the nets, that has to give back the grid.
+TEST_F(RoutingCongestionTest, RudyPerTileDemandSumsToTheGrid)
+{
+  Rudy* rudy = grt_.getRudy();
+  ASSERT_NE(rudy, nullptr);
+  rudy->calculateRudy();
+  std::vector<odb::Rect> net_rects;
+  for (odb::dbNet* net : block_->getNets()) {
+    if (!net->getSigType().isSupply()) {
+      net_rects.push_back(net->getTermBBox());
+    }
+  }
+  const auto [nx, ny] = rudy->getGridSize();
+  for (int x = 0; x < nx; x++) {
+    for (int y = 0; y < ny; y++) {
+      float demand = 0;
+      for (const odb::Rect& net_rect : net_rects) {
+        demand += rudy->getNetDemandInTile(net_rect, x, y);
+      }
+      EXPECT_FLOAT_EQ(demand, rudy->getTile(x, y).getDemand())
+          << "tile " << x << ", " << y;
+    }
+  }
 }
 
 TEST_F(RoutingCongestionTest, RankingIsOrderedAndStaysInsideTheRegion)
@@ -640,6 +668,77 @@ TEST_F(RoutingCongestionCugrTest, SaveCongestionEmitsMarkersWithSources)
     }
   }
   EXPECT_GT(marker_count, 0);
+}
+
+TEST_F(RoutingCongestionCugrTest,
+       FlatGridCongestedRrrAndIncrementalMatchRebuild)
+{
+  logger_.setDebugLevel(utl::GRT, "rrr", 1);
+  logger_.setDebugLevel(utl::GRT, "verify_view", 1);
+  logger_.setDebugLevel(utl::GRT, "verify_demand", 1);
+
+  grt_.setAdjustment(0.95f);
+  logger_.redirectStringBegin();
+  runGlobalRoute();
+  const std::string route_log = logger_.redirectStringEnd();
+
+  int rrr_lines = 0;
+  int verify_view_lines = 0;
+  std::istringstream route_stream(route_log);
+  std::string line;
+  while (std::getline(route_stream, line)) {
+    if (line.find("[DEBUG GRT-rrr]") != std::string::npos) {
+      rrr_lines++;
+    } else if (line.find("[DEBUG GRT-verify_view]") != std::string::npos) {
+      verify_view_lines++;
+      EXPECT_NE(line.find("0 view cells differ from a full extraction "
+                          "(max drift 0)."),
+                std::string::npos)
+          << line;
+    }
+  }
+  EXPECT_GT(rrr_lines, 0) << route_log;
+  EXPECT_GT(verify_view_lines, 0) << route_log;
+  ASSERT_NE(block_->findMarkerCategory("Global route"), nullptr);
+  EXPECT_FALSE(grt_.getRoutes().empty());
+
+  const float before = meanCongestion(core());
+  odb::dbInst* inst = mostConnectedInst();
+  ASSERT_NE(inst, nullptr);
+  const odb::Point dest = controlRegion().center();
+  logger_.redirectStringBegin();
+  {
+    IncrementalGRoute incr(&grt_, block_);
+    inst->setLocation(dest.x(), dest.y());
+    incr.updateRoutes(/*save_guides=*/false);
+  }
+  const std::string incr_log = logger_.redirectStringEnd();
+
+  int verify_demand_lines = 0;
+  std::istringstream incr_stream(incr_log);
+  while (std::getline(incr_stream, line)) {
+    if (line.find("[DEBUG GRT-verify_demand]") != std::string::npos) {
+      verify_demand_lines++;
+      EXPECT_EQ(line,
+                "[DEBUG GRT-verify_demand] demand round-trip [incremental]: "
+                "max_diff=0 mismatched_edges=0 max_residual_base=0 "
+                "leaked_edges=0");
+    }
+  }
+  EXPECT_GT(verify_demand_lines, 0) << incr_log;
+
+  const std::vector<RoutingCongestion::GCell> patched = coreMap();
+  EXPECT_NE(meanCongestion(core()), before);
+
+  congestion_->invalidate();
+  const std::vector<RoutingCongestion::GCell> rebuilt = coreMap();
+
+  ASSERT_EQ(patched.size(), rebuilt.size());
+  for (size_t i = 0; i < patched.size(); i++) {
+    EXPECT_FLOAT_EQ(patched[i].congestion, rebuilt[i].congestion)
+        << "gcell " << i;
+    EXPECT_EQ(patched[i].rect, rebuilt[i].rect) << "gcell " << i;
+  }
 }
 
 }  // namespace

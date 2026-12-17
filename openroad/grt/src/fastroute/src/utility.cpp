@@ -13,6 +13,7 @@
 #include <set>
 #include <string>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -3168,11 +3169,10 @@ int FastRouteCore::splitEdge(std::vector<TreeEdge>& treeedges,
   return new_node_id;
 }
 
-void FastRouteCore::setTreeNodesVariables(const int netID)
+void FastRouteCore::setTreeNodesVariables(
+    const int netID,
+    std::unordered_map<uint32_t, int>& coord_map)
 {
-  // Number of nodes without redundancy in their x and y positions
-  int numpoints = 0;
-
   const int num_terminals = sttrees_[netID].num_terminals;
   auto& treeedges = sttrees_[netID].edges;
   auto& treenodes = sttrees_[netID].nodes;
@@ -3186,9 +3186,7 @@ void FastRouteCore::setTreeNodesVariables(const int netID)
   // multi-pin nets this dominates global routing runtime. We replace the scan
   // with a hash-map keyed by the packed (x,y) position, mapping to the dcor
   // index of the FIRST node inserted at that position. This yields identical
-  // results (same first-match semantics, same xcor_/ycor_/dcor_ contents)
-  // with O(1) average lookups.
-  auto& coord_map = tree_node_coord_dedup_;
+  // results (same first-match semantics) with O(1) average lookups.
   coord_map.clear();
   for (int d = 0; d < sttrees_[netID].num_nodes(); d++) {
     treenodes[d].topL = -1;
@@ -3218,20 +3216,12 @@ void FastRouteCore::setTreeNodesVariables(const int netID)
       // later lookups resolve to the earliest insertion, as the linear scan
       // did.
       coord_map.try_emplace(key, d);
-      xcor_[numpoints] = treenodes[d].x;
-      ycor_[numpoints] = treenodes[d].y;
-      dcor_[numpoints] = d;
-      numpoints++;
     } else {
       const auto it = coord_map.find(key);
       if (it != coord_map.end()) {
         treenodes[d].stackAlias = it->second;
       } else {
         coord_map.emplace(key, d);
-        xcor_[numpoints] = treenodes[d].x;
-        ycor_[numpoints] = treenodes[d].y;
-        dcor_[numpoints] = d;
-        numpoints++;
       }
     }
   }  // loop nodes
