@@ -1553,6 +1553,31 @@ TEST_F(TestShape, CutAgainstSameNetPadObsOnlyCutsInsideItsSpacing)
   EXPECT_TRUE(cut_by_pad(odb::Rect(100, 60, 200, 110)));
 }
 
+// Pad metal that belongs to no net (e.g. the OBS of a fixed endcap) cuts the
+// shape only when it comes strictly within the spacing.  The two obstruction
+// boxes meet for any gap up to twice the spacing, which is legal.
+TEST_F(TestShape, CutAgainstNetlessPadObsAllowsExactSpacing)
+{
+  Shape s(metal1_, power_, odb::Rect(0, 0, 300, 50));
+  s.setObstruction(odb::Rect(-20, -20, 320, 70));
+
+  auto cut_by_pad = [&](const odb::Rect& pad_rect) {
+    auto pad = std::make_shared<Shape>(metal1_, pad_rect, Shape::kPadObs);
+    pad->setObstruction(pad_rect.bloat(20, odb::vertical));
+    Shape::ObstructionTree obstructions;
+    obstructions.insert(pad);
+    std::vector<std::unique_ptr<Shape>> replacements;
+    return s.cut(obstructions, nullptr, replacements);
+  };
+
+  // Exactly one spacing away.
+  EXPECT_FALSE(cut_by_pad(odb::Rect(100, 70, 200, 120)));
+  // Between one and two spacings away: the obstruction boxes overlap.
+  EXPECT_FALSE(cut_by_pad(odb::Rect(100, 80, 200, 130)));
+  // One unit inside the spacing.
+  EXPECT_TRUE(cut_by_pad(odb::Rect(100, 69, 200, 119)));
+}
+
 // A violation that spans the whole shape leaves only the obstruction's halo
 // on either end, which lies outside the shape and so yields no replacement.
 TEST_F(TestShape, CutDropsPiecesOutsideTheShape)
