@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "OptimizerTypes.hh"
+#include "RepairSetupContext.hh"
 #include "RepairTargetCollector.hh"
 #include "SetupLegacyPolicy.hh"
 #include "SetupParallelEvalPolicy.hh"
@@ -19,6 +20,7 @@
 #include "db_sta/dbSta.hh"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "sta/Clock.hh"
 #include "sta/Delay.hh"
 #include "sta/Fuzzy.hh"
 #include "sta/Graph.hh"
@@ -268,9 +270,9 @@ TEST_F(TestResizerMt, CollectorPathGroupParallelCritPathMatchesSerial)
     ASSERT_NE(overall_path, nullptr);
     EXPECT_NE(group_path, overall_path);
     EXPECT_TRUE(serial.critPathLoadPins().contains(
-        db_network_->findPin(("pg_reg_buf_" + suffix + "/A").c_str())));
+        db_network_->findPin("pg_reg_buf_" + suffix + "/A")));
     EXPECT_FALSE(serial.critPathLoadPins().contains(
-        db_network_->findPin(("pg_pi_buf_" + suffix + "/A").c_str())));
+        db_network_->findPin("pg_pi_buf_" + suffix + "/A")));
   }
 
   for (const int threads : {1, 3, 5, 7, 8, 16}) {
