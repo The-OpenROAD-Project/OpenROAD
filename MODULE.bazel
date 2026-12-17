@@ -172,7 +172,30 @@ bazel_dep(name = "opensta", version = "3.2.0")
 
 # OpenSTA, at the commit of The-OpenROAD-Project/OpenSTA that OpenROAD
 # builds against, with the changes OpenROAD needs on top of it carried as
-# patches in bazel/opensta-patches/.
+# patches in bazel/opensta-patches/. A pull request that changes OpenSTA
+# adds a patch there, so OpenROAD CI tests the OpenSTA change together
+# with the OpenROAD change that needs it before OpenSTA takes it.
+#
+# Bump: put the new commit in strip_prefix and urls, build once to get the
+# new integrity from the error message, and delete each patch the new
+# commit already contains. A patch that no longer applies is rebased in a
+# local checkout (below).
+#
+# Develop against a local OpenSTA checkout next to this one, without
+# committing it:
+#
+#   cd ../OpenSTA
+#   git checkout <the commit in strip_prefix>
+#   git am ../OpenROAD/bazel/opensta-patches/*.patch
+#
+# then replace this archive_override with the line below, and edit and
+# build as usual (the patches are already in the checkout):
+#
+#   local_path_override(module_name = "opensta", path = "../OpenSTA")
+#
+# Turn the result back into patches with
+# `git format-patch -o ../OpenROAD/bazel/opensta-patches <the commit>`,
+# list them in patches below, and restore the archive_override.
 #
 # archive_override rather than git_override: a non-registry override is
 # fetched during resolution of every bazel command, so git_override makes
