@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <fstream>
 #include <initializer_list>
 #include <iostream>
@@ -245,14 +246,10 @@ void FlexGridGraph::initNodes(const frDesign* design,
 
   nodes_.clear();
   nodes_.resize(capacity, Node());
-  prevDirs_.clear();
-  srcs_.clear();
-  dsts_.clear();
-  prevDirs_.resize(static_cast<std::size_t>(capacity) * 3, false);
-  srcs_.resize(capacity, false);
-  dsts_.resize(capacity, false);
-  guides_.clear();
-  guides_.resize(capacity, !followGuide);
+  dirtyPrevDirs_.clear();
+  dirtySrcs_.clear();
+  dirtyDsts_.clear();
+  defaultGuide_ = !followGuide;
 }
 
 bool FlexGridGraph::outOfDieVia(frMIdx x,
@@ -622,45 +619,11 @@ void FlexGridGraph::init(const frDesign* design,
 
 void FlexGridGraph::initPassThrough()
 {
-  const frMIdx z_dim = zCoords_.size();
-  for (frMIdx z = 0; z < z_dim; z++) {
-    const bool horz = getZDir(z) == dbTechLayerDir::HORIZONTAL;
-    const frMIdx line_lo = horz ? node_y_lo_ : node_x_lo_;
-    const frMIdx line_hi = horz ? node_y_hi_ : node_x_hi_;
-    const frMIdx pos_lo = horz ? node_x_lo_ : node_y_lo_;
-    const frMIdx pos_hi = horz ? node_x_hi_ : node_y_hi_;
-    for (frMIdx line = line_lo; line <= line_hi; line++) {
-      const frMIdx start = line_start_[line_base_[z] + line - line_lo];
-      if (start == spare_line_start_) {
-        continue;
-      }
-      const frMIdx prev_start
-          = line > line_lo ? line_start_[line_base_[z] + line - 1 - line_lo]
-                           : spare_line_start_;
-      for (frMIdx pos = pos_lo; pos <= pos_hi; pos++) {
-        const frMIdx offset = pos - pos_lo;
-        Node& node = nodes_[start + offset];
-        // Edges along the line and from the previous line.
-        const bool along_next = horz ? node.hasEastEdge : node.hasNorthEdge;
-        const bool cross_next = horz ? node.hasNorthEdge : node.hasEastEdge;
-        const bool along_prev
-            = pos > pos_lo
-              && (horz ? nodes_[start + offset - 1].hasEastEdge
-                       : nodes_[start + offset - 1].hasNorthEdge);
-        const bool cross_prev
-            = prev_start != spare_line_start_
-              && (horz ? nodes_[prev_start + offset].hasNorthEdge
-                       : nodes_[prev_start + offset].hasEastEdge);
-        const frMIdx x = horz ? pos : line;
-        const frMIdx y = horz ? line : pos;
-        const bool via = node.hasUpEdge
-                         || (z > 0 && nodes_[getIdx(x, y, z - 1)].hasUpEdge);
-        node.isPassThrough
-            = !via
-              && ((along_next && along_prev && !cross_next && !cross_prev)
-                  || (cross_next && cross_prev && !along_next && !along_prev));
-      }
-    }
+  constexpr uint8_t kHorzPair = kEdgeE | kEdgeW;
+  constexpr uint8_t kVertPair = kEdgeN | kEdgeS;
+  for (Node& node : nodes_) {
+    node.isPassThrough
+        = node.adjEdgeMask == kHorzPair || node.adjEdgeMask == kVertPair;
   }
 }
 
@@ -736,17 +699,26 @@ void FlexGridGraph::resetStatus()
 
 void FlexGridGraph::resetSrc()
 {
-  srcs_.assign(srcs_.size(), false);
+  for (const frMIdx idx : dirtySrcs_) {
+    nodes_[idx].isSrc = 0;
+  }
+  dirtySrcs_.clear();
 }
 
 void FlexGridGraph::resetDst()
 {
-  dsts_.assign(dsts_.size(), false);
+  for (const frMIdx idx : dirtyDsts_) {
+    nodes_[idx].isDst = 0;
+  }
+  dirtyDsts_.clear();
 }
 
 void FlexGridGraph::resetPrevNodeDir()
 {
-  prevDirs_.assign(prevDirs_.size(), false);
+  for (const frMIdx idx : dirtyPrevDirs_) {
+    nodes_[idx].prevDir = 0;
+  }
+  dirtyPrevDirs_.clear();
 }
 
 // print the grid graph with edge and vertex for debug purpose
