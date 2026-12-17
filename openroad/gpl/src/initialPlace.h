@@ -55,6 +55,7 @@ class InitialPlace
   std::unique_ptr<AbstractGraphics> graphics_;
   utl::Logger* log_ = nullptr;
   int gif_key_ = 0;
+  std::vector<bool> inst_needs_center_reg_;
 
   // Solve two SparseMatrix equations here;
   //
@@ -86,6 +87,7 @@ class InitialPlace
   Eigen::VectorXf instLocVecY_, fixedInstForceVecY_;
   SMatrix placeInstForceMatrixX_, placeInstForceMatrixY_;
 
+  void markUnanchoredComponents();
   void placeInstsInitialPositions();
   void setPlaceInstExtId();
   void updatePinInfo();

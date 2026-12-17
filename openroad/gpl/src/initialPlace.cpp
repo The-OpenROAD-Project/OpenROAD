@@ -12,11 +12,13 @@
 #include <cstdlib>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <utility>
 #include <vector>
 
 #include "AbstractGraphics.h"
 #include "kokkosRuntime.h"
+#include "odb/db.h"
 #include "odb/dbTypes.h"
 #include "placerBase.h"
 #include "solver.h"
@@ -25,6 +27,35 @@
 namespace gpl {
 
 using T = Eigen::Triplet<float>;
+
+// Only movable IO port pins are excluded from the initial B2B solve;
+// fixed ports (LOCKED/FIRM/COVER) keep anchoring cells here.
+static bool isMovableIoPin(const Pin* pin, bool place_ios_mode)
+{
+  return place_ios_mode && pin->isBTerm()
+         && !pin->getDbBTerm()->getFirstPinPlacementStatus().isFixed();
+}
+
+static std::pair<int, int> getRegionCenter(odb::dbRegion* region,
+                                           const int fallback_cx,
+                                           const int fallback_cy)
+{
+  auto boundaries = region->getBoundaries();
+  if (boundaries.empty()) {
+    return {fallback_cx, fallback_cy};
+  }
+  int x_min = std::numeric_limits<int>::max();
+  int y_min = std::numeric_limits<int>::max();
+  int x_max = std::numeric_limits<int>::min();
+  int y_max = std::numeric_limits<int>::min();
+  for (auto boundary : boundaries) {
+    x_min = std::min(x_min, boundary->xMin());
+    y_min = std::min(y_min, boundary->yMin());
+    x_max = std::max(x_max, boundary->xMax());
+    y_max = std::max(y_max, boundary->yMax());
+  }
+  return {x_max - (x_max - x_min) / 2, y_max - (y_max - y_min) / 2};
+}
 
 InitialPlaceVars::InitialPlaceVars(const PlaceOptions& options,
                                    const bool debug)
@@ -69,6 +100,11 @@ void InitialPlace::doConjugateGradientPlace(int threads)
 
   // set ExtId for idx reference // easy recovery
   setPlaceInstExtId();
+
+  // Regularize any connected component that has no fixed anchor on solved nets
+  // (e.g. under -place_ios on unanchored logic/clock islands), so its B2B
+  // Laplacian is SPD instead of drifting along the constant nullspace.
+  markUnanchoredComponents();
 
   if (graphics_enabled) {
     gif_key_ = graphics_->gifStart("initPlacement.gif");
@@ -129,7 +165,64 @@ void InitialPlace::doConjugateGradientPlace(int threads)
   }
 }
 
-// starting point of initial place is center.
+void InitialPlace::markUnanchoredComponents()
+{
+  const size_t place_cnt = pbc_->placeInsts().size();
+  inst_needs_center_reg_.assign(place_cnt, false);
+  if (!ipVars_.placeIosMode || place_cnt == 0) {
+    return;
+  }
+
+  std::vector<int> parent(place_cnt);
+  std::iota(parent.begin(), parent.end(), 0);
+  auto find_root = [&parent](int x) {
+    while (parent[x] != x) {
+      parent[x] = parent[parent[x]];
+      x = parent[x];
+    }
+    return x;
+  };
+
+  std::vector<bool> anchored(place_cnt, false);
+  for (const auto& net : pbc_->getNets()) {
+    const auto& pins = net->getPins();
+    if (pins.size() <= 1 || pins.size() >= ipVars_.maxFanout) {
+      continue;
+    }
+    bool has_fixed = false;
+    int first_mov = -1;
+    for (const Pin* pin : pins) {
+      if (isMovableIoPin(pin, ipVars_.placeIosMode)) {
+        continue;
+      }
+      if (pin->isPlaceInstConnected() && !pin->getInstance()->isLocked()) {
+        const int idx = pin->getInstance()->getExtId();
+        if (first_mov < 0) {
+          first_mov = idx;
+        } else {
+          const int ra = find_root(first_mov);
+          const int rb = find_root(idx);
+          if (ra != rb) {
+            parent[rb] = ra;
+            if (anchored[rb]) {
+              anchored[ra] = true;
+            }
+          }
+        }
+      } else {
+        has_fixed = true;
+      }
+    }
+    if (has_fixed && first_mov >= 0) {
+      anchored[find_root(first_mov)] = true;
+    }
+  }
+
+  for (size_t i = 0; i < place_cnt; ++i) {
+    inst_needs_center_reg_[i] = !anchored[find_root(static_cast<int>(i))];
+  }
+}
+
 void InitialPlace::placeInstsInitialPositions()
 {
   const int core_center_x = pbc_->getDie().coreCx();
@@ -148,21 +241,9 @@ void InitialPlace::placeInstsInitialPositions()
     const auto group = db_inst->getGroup();
 
     if (group && group->getRegion()) {
-      auto region = group->getRegion();
-      int region_x_min = std::numeric_limits<int>::max();
-      int region_y_min = std::numeric_limits<int>::max();
-      int region_x_max = std::numeric_limits<int>::min();
-      int region_y_max = std::numeric_limits<int>::min();
-
-      for (auto boundary : region->getBoundaries()) {
-        region_x_min = std::min(region_x_min, boundary->xMin());
-        region_y_min = std::min(region_y_min, boundary->yMin());
-        region_x_max = std::max(region_x_max, boundary->xMax());
-        region_y_max = std::max(region_y_max, boundary->yMax());
-      }
-
-      inst->setCenterLocation(region_x_max - (region_x_max - region_x_min) / 2,
-                              region_y_max - (region_y_max - region_y_min) / 2);
+      const auto [rx, ry]
+          = getRegionCenter(group->getRegion(), core_center_x, core_center_y);
+      inst->setCenterLocation(rx, ry);
       ++count_region_center;
     } else if (!ipVars_.forceCenter && db_inst->isPlaced()) {
       const auto bbox = db_inst->getBBox()->getBox();
@@ -195,14 +276,6 @@ void InitialPlace::setPlaceInstExtId()
   for (auto& inst : pbc_->placeInsts()) {
     inst->setExtId(&inst - pbc_->placeInsts().data());
   }
-}
-
-// Only movable IO port pins are excluded from the initial B2B solve;
-// fixed ports (LOCKED/FIRM/COVER) keep anchoring cells here.
-static bool isMovableIoPin(const Pin* pin, bool place_ios_mode)
-{
-  return place_ios_mode && pin->isBTerm()
-         && !pin->getDbBTerm()->getFirstPinPlacementStatus().isFixed();
 }
 
 namespace {
@@ -406,7 +479,11 @@ void InitialPlace::createSparseMatrix(const KokkosContext& kokkos_ctx)
 
   // listX/listY hold Eigen triplets (row, col, val) for SparseMatrix assembly.
   std::vector<T> listX, listY;
-  // Initialize coordinate/RHS vectors and pin locked instances.
+  const int core_cx = pbc_->getDie().coreCx();
+  const int core_cy = pbc_->getDie().coreCy();
+  constexpr float kCenterAnchorWeight = 1e-4f;
+
+  // Initialize coordinate/RHS vectors and pin locked/unanchored instances.
   for (auto& inst : pbc_->placeInsts()) {
     int idx = inst->getExtId();
     instLocVecX_(idx) = inst->cx();
@@ -417,6 +494,20 @@ void InitialPlace::createSparseMatrix(const KokkosContext& kokkos_ctx)
       listY.emplace_back(idx, idx, 1.0f);
       fixedInstForceVecX_(idx) = inst->cx();
       fixedInstForceVecY_(idx) = inst->cy();
+    } else if (inst_needs_center_reg_[idx]) {
+      int anchor_x = core_cx;
+      int anchor_y = core_cy;
+      const auto group = inst->dbInst()->getGroup();
+      if (group && group->getRegion()) {
+        const auto [rx, ry]
+            = getRegionCenter(group->getRegion(), core_cx, core_cy);
+        anchor_x = rx;
+        anchor_y = ry;
+      }
+      listX.emplace_back(idx, idx, kCenterAnchorWeight);
+      listY.emplace_back(idx, idx, kCenterAnchorWeight);
+      fixedInstForceVecX_(idx) = kCenterAnchorWeight * anchor_x;
+      fixedInstForceVecY_(idx) = kCenterAnchorWeight * anchor_y;
     }
   }
 
@@ -474,23 +565,25 @@ void InitialPlace::updateCoordi()
       const auto db_inst = inst->dbInst();
       const auto group = db_inst->getGroup();
       if (group && group->getRegion()) {
-        auto region = group->getRegion();
-        int region_x_min = std::numeric_limits<int>::max();
-        int region_y_min = std::numeric_limits<int>::max();
-        int region_x_max = std::numeric_limits<int>::min();
-        int region_y_max = std::numeric_limits<int>::min();
+        auto boundaries = group->getRegion()->getBoundaries();
+        if (!boundaries.empty()) {
+          int region_x_min = std::numeric_limits<int>::max();
+          int region_y_min = std::numeric_limits<int>::max();
+          int region_x_max = std::numeric_limits<int>::min();
+          int region_y_max = std::numeric_limits<int>::min();
 
-        for (auto boundary : region->getBoundaries()) {
-          region_x_min = std::min(region_x_min, boundary->xMin());
-          region_y_min = std::min(region_y_min, boundary->yMin());
-          region_x_max = std::max(region_x_max, boundary->xMax());
-          region_y_max = std::max(region_y_max, boundary->yMax());
+          for (auto boundary : boundaries) {
+            region_x_min = std::min(region_x_min, boundary->xMin());
+            region_y_min = std::min(region_y_min, boundary->yMin());
+            region_x_max = std::max(region_x_max, boundary->xMax());
+            region_y_max = std::max(region_y_max, boundary->yMax());
+          }
+
+          new_x = std::max(new_x, region_x_min);
+          new_x = std::min(new_x, region_x_max);
+          new_y = std::max(new_y, region_y_min);
+          new_y = std::min(new_y, region_y_max);
         }
-
-        new_x = std::max(new_x, region_x_min);
-        new_x = std::min(new_x, region_x_max);
-        new_y = std::max(new_y, region_y_min);
-        new_y = std::min(new_y, region_y_max);
       }
 
       inst->dbSetCenterLocation(new_x, new_y);
