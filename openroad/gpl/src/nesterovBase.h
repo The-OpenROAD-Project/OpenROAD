@@ -1176,6 +1176,9 @@ class NesterovBase
   {
     return iterate_overflow_.value_or(sum_overflow_);
   }
+  // The look-ahead's overflow, the series the iteration trace records. Once
+  // the region settles on its iterate, the look-ahead is the iterate.
+  float getLookAheadOverflow() const { return sum_overflow_; }
   // Overflow of the placement the bins hold now, normalized as
   // updateNextIter(iter) normalizes it.  Unlike getSumOverflow(),
   // this reflects a revert to the snapshot or a change in cell sizes since

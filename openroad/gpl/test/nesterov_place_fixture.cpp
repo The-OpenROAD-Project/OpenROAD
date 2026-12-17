@@ -182,8 +182,15 @@ void NesterovPlaceTest::expectConvergencePath(const PlaceResult& result)
 {
   const std::vector<PlaceIteration>& trace = result.trace;
   ASSERT_EQ(std::ssize(trace), result.final_iteration + 1);
+  // Rows are the look-ahead's overflow, except the last row of a converged
+  // run: that one is the iterate the run settled on and wrote, a different
+  // point from the look-ahead before it, so its step is not a rise in the
+  // descent.
+  const int64_t checked_rows = result.stop == PlaceStop::kConverged
+                                   ? std::ssize(trace) - 1
+                                   : std::ssize(trace);
   int upticks = 0;
-  for (int i = 1; i < std::ssize(trace); ++i) {
+  for (int i = 1; i < checked_rows; ++i) {
     const float rise = trace[i].overflow - trace[i - 1].overflow;
     if (rise > 0) {
       ++upticks;
