@@ -111,6 +111,8 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   // chips whose technology has no specific values.
   void addClkLayer(odb::dbTech* tech, odb::dbTechLayer* layer);
   void addSignalLayer(odb::dbTech* tech, odb::dbTechLayer* layer);
+  void clearClkLayers(odb::dbTech* tech);
+  void clearSignalLayers(odb::dbTech* tech);
   void sortClkAndSignalLayers();
   // Set the resistance and capacitance used for horizontal parasitics on signal
   // nets.
