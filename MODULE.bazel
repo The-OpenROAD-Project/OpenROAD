@@ -179,7 +179,9 @@ bazel_dep(name = "opensta", version = "3.2.0")
 # Bump: put the new commit in strip_prefix and urls, build once to get the
 # new integrity from the error message, and delete each patch the new
 # commit already contains. A patch that no longer applies is rebased in a
-# local checkout (below).
+# local checkout (below). test/downstream/MODULE.bazel repeats this
+# archive_override, since overrides apply only in the root module; keep it
+# in sync.
 #
 # Develop against a local OpenSTA checkout next to this one, without
 # committing it:

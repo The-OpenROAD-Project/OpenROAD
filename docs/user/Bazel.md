@@ -166,7 +166,6 @@ bazel_dep(name = "openroad")
 git_override(
     module_name = "openroad",
     commit = "<commit-hash>",
-    init_submodules = True,
     remote = "https://github.com/The-OpenROAD-Project/OpenROAD.git",
 )
 
@@ -177,6 +176,23 @@ git_override(
     module_name = "qt-bazel",
     commit = "df022f4ebaa4130713692fffd2f519d49e9d0b97",
     remote = "https://github.com/The-OpenROAD-Project/qt_bazel_prebuilts",
+)
+
+# opensta is not in BCR; archive_override is root-module-only, so
+# downstream consumers must repeat it. Bazel applies only patches from
+# the root module's own repository: copy OpenROAD's
+# bazel/opensta-patches/ into this repository. Keep the override and
+# the patches in sync with the OpenROAD commit above.
+bazel_dep(name = "opensta", version = "3.2.0")
+archive_override(
+    module_name = "opensta",
+    integrity = "<integrity from OpenROAD's MODULE.bazel>",
+    patch_strip = 1,
+    patches = [
+        "//opensta-patches:<each patch listed in OpenROAD's MODULE.bazel>",
+    ],
+    strip_prefix = "OpenSTA-<commit from OpenROAD's MODULE.bazel>",
+    urls = ["https://github.com/The-OpenROAD-Project/OpenSTA/archive/<commit>.tar.gz"],
 )
 ```
 

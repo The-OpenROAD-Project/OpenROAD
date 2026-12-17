@@ -20,6 +20,23 @@ git_override(
     remote = "https://github.com/The-OpenROAD-Project/qt_bazel_prebuilts",
 )
 
+# opensta is not in BCR and uses archive_override in OpenROAD's MODULE.bazel.
+# archive_override is root-module-only, so downstream consumers must repeat
+# it, with the patches OpenROAD carries. Bazel applies only patches from the
+# root module's own repository, so opensta-patches is a symlink to
+# ../../bazel/opensta-patches. Keep in sync with ../../MODULE.bazel.
+bazel_dep(name = "opensta", version = "3.2.0")
+archive_override(
+    module_name = "opensta",
+    integrity = "sha256-Ose9vPW5EBk9zisXF7fjfHtldR8KCL/7PrBikarmRqQ=",
+    patch_strip = 1,
+    patches = [
+        "//opensta-patches:0001-bazel-build-as-a-Bazel-module-that-OpenROAD-depends-on.patch",
+    ],
+    strip_prefix = "OpenSTA-480a5f4e7f0c015f8930bbd5c3d1d7dada48d3ad",
+    urls = ["https://github.com/The-OpenROAD-Project/OpenSTA/archive/480a5f4e7f0c015f8930bbd5c3d1d7dada48d3ad.tar.gz"],
+)
+
 # The C++ toolchain is a dev_dependency in OpenROAD, so the root module
 # must configure its own. hermetic-llvm provides a statically linked,
 # zero-sysroot LLVM toolchain.
