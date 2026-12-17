@@ -7,6 +7,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 
 #include "base/abc/abc.h"
 #include "base/main/abcapis.h"
@@ -17,6 +18,7 @@
 #include "db_sta/dbSta.hh"
 #include "delay_optimization_strategy.h"
 #include "gtest/gtest.h"
+#include "map/mio/mio.h"
 #include "odb/db.h"
 #include "odb/lefin.h"
 #include "sta/Graph.hh"
