@@ -1,9 +1,9 @@
 # replace_hier_module where the hierarchical netlist ties pins together
 # that a port-by-port copy would leave apart: a port reaching a pin through
-# a feedthrough of a child module, and two ports sharing a net on the
-# instance a module is saved from.  Also a port whose driver drives a pin
-# inside the module too.  Timing is found between the swaps, so the swaps
-# update it.
+# a feedthrough of a child module, two ports sharing a net on the instance
+# a module is saved from, and two ports of the instance tied by a net of
+# the parent alone.  Also a port whose driver drives a pin inside the
+# module too.  Timing is found between the swaps, so the swaps update it.
 
 source "helpers.tcl"
 read_liberty Nangate45/Nangate45_typ.lib
@@ -73,6 +73,26 @@ check "q/g/A2 has a flat net of its own" { pin_net q/g A2 } q/B
 check "q/B connects q/g/A2 alone" {
   llength [[$block findNet q/B] getITerms]
 } 1
+
+# Two ports tied by a net of the parent alone stay tied.
+check "l becomes a copy of NewL, copied from l2" {
+  catch { replace_hier_module l NewL }
+} 0
+check "l/a drives l/g on fb, the net tying FO to FI" {
+  list [pin_net l/a ZN] [pin_net l/g A1]
+} {fb fb}
+check "the path to r6 starts at r1" { startpoint r6 } r1
+check "l2 becomes a copy of OldL, saving NewL to a child block" {
+  catch { replace_hier_module l2 OldL }
+} 0
+check "l becomes a copy of NewL, copied from the child block" {
+  catch { replace_hier_module l NewL }
+} 0
+check "l/a drives l/g on the net it had in the child block" {
+  list [pin_net l/a ZN] [pin_net l/g A1]
+} {l/FO l/FO}
+check "l/FI is gone" { $block findNet l/FI } NULL
+check "the path to r6 starts at r1 again" { startpoint r6 } r1
 
 # A port whose driver inside the module drives a pin there too; timing
 # was found before the swap, so the swap updates it.

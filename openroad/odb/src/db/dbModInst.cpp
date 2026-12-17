@@ -28,6 +28,7 @@
 #include "dbTable.h"
 #include "odb/db.h"
 // User Code Begin Includes
+#include <cstddef>
 #include <cstdint>
 
 #include "dbCommon.h"
@@ -850,45 +851,80 @@ dbModInst* dbModInst::swapMaster(dbModule* module)
     connectITerms(new_iterms, flat_net);
   }
 
-  // - A port no flat net crosses, e.g., one left unconnected on this
-  //   instance, gets a flat net of its own for the iterms it reaches that
-  //   have none.  They were left for this step when the module was copied
-  //   from an instance where a net crosses the port.
+  // - Ports no flat net crosses, e.g., ones left unconnected on this
+  //   instance, get a flat net for the iterms they reach: one per mod net
+  //   of the parent the ports connect to, as a net of the parent alone can
+  //   tie ports together, e.g., .FO(fb), .FI(fb), named after it, and one
+  //   per port that connects to none, named after the port.  The iterms join
+  //   the net one of them has, if any, e.g., when the module was copied from a
+  //   child block; an iterm has none when the module was copied from an
+  //   instance where a net crosses the port.  A net the iterms leave empty goes
+  //   in step 13.
   dbBlock* block = parent->getOwner();
+  std::vector<std::vector<dbModBTerm*>> port_groups;
+  std::vector<dbModNet*> group_parent_mod_nets;
+  odb::PtrMap<dbModNet, size_t> parent_mod_net_group;
   for (dbModBTerm* new_modbterm : new_module_copy->getModBTerms()) {
-    dbModNet* new_mod_net = new_modbterm->getModNet();
-    if (new_mod_net == nullptr
+    if (new_modbterm->getModNet() == nullptr
         || modbterm_name_flat_net_map.contains(new_modbterm->getName())) {
       continue;
     }
-    dbNet* port_net = nullptr;
-    for (const auto& [new_iterm, mod_net] : portITerms(new_mod_net)) {
-      if (new_iterm->getNet() != nullptr) {
-        continue;
-      }
-      if (port_net == nullptr) {
-        const std::string net_name = new_mod_inst->getHierarchicalName()
-                                     + block->getHierarchyDelimiter()
-                                     + new_mod_net->getName();
-        port_net = dbNet::create(block, net_name.c_str());
-        if (port_net == nullptr) {
-          logger->error(utl::ODB,
-                        573,
-                        "Net {} cannot be created for port {} of module {} "
-                        "because a net of that name exists.",
-                        net_name,
-                        new_modbterm->getName(),
-                        new_module_copy->getName());
-        }
-      }
-      new_iterm->disconnect();
-      new_iterm->connect(port_net, mod_net);
-      debugRDPrint1(
-          "    connected iterm '{}' to port net '{}' and hier net '{}'",
-          new_iterm->getName(),
-          port_net->getName(),
-          mod_net->getName());
+    dbModNet* parent_mod_net = nullptr;
+    if (dbModITerm* mod_iterm = new_modbterm->getParentModITerm()) {
+      parent_mod_net = mod_iterm->getModNet();
     }
+    if (parent_mod_net == nullptr) {
+      port_groups.push_back({new_modbterm});
+      group_parent_mod_nets.push_back(nullptr);
+      continue;
+    }
+    auto [it, inserted]
+        = parent_mod_net_group.try_emplace(parent_mod_net, port_groups.size());
+    if (inserted) {
+      port_groups.emplace_back();
+      group_parent_mod_nets.push_back(parent_mod_net);
+    }
+    port_groups[it->second].push_back(new_modbterm);
+  }
+  for (size_t group = 0; group < port_groups.size(); ++group) {
+    const std::vector<dbModBTerm*>& ports = port_groups[group];
+    dbModNet* parent_mod_net = group_parent_mod_nets[group];
+    std::vector<std::pair<dbITerm*, dbModNet*>> iterms;
+    for (dbModBTerm* port : ports) {
+      for (const auto& iterm : portITerms(port->getModNet())) {
+        iterms.push_back(iterm);
+      }
+    }
+    dbNet* port_net = nullptr;
+    for (const auto& [new_iterm, mod_net] : iterms) {
+      if (new_iterm->getNet() != nullptr) {
+        port_net = new_iterm->getNet();
+        break;
+      }
+    }
+    if (port_net == nullptr && !iterms.empty()) {
+      // Named after the mod net of the parent, as the flat net it had
+      // before the old module's iterms went, else after the port.
+      const std::string net_name
+          = parent_mod_net ? parent_mod_net->getHierarchicalName()
+                           : new_mod_inst->getHierarchicalName()
+                                 + block->getHierarchyDelimiter()
+                                 + ports.front()->getModNet()->getName();
+      port_net = dbNet::create(block, net_name.c_str());
+      if (port_net == nullptr) {
+        logger->error(utl::ODB,
+                      573,
+                      "Net {} cannot be created for port {} of module {} "
+                      "because a net of that name exists.",
+                      net_name,
+                      ports.front()->getName(),
+                      new_module_copy->getName());
+      }
+    }
+    std::erase_if(iterms, [port_net](const auto& iterm_mod_net) {
+      return iterm_mod_net.first->getNet() == port_net;
+    });
+    connectITerms(iterms, port_net);
   }
 
   // 13. Final clean up
