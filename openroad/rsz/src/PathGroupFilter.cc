@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <memory>
+#include <memory
 #include <numeric>
 #include <optional>
 #include <string>

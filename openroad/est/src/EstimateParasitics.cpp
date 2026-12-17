@@ -16,6 +16,7 @@
 #include <memory>
 #include <ostream>
 #include <set>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 

@@ -39,6 +39,7 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "kokkosRuntime.h"
 #include "openroad/gpl/src/gpu/deviceState_kokkos.h"
 #include "openroad/gpl/src/gpu/gpuRuntime.h"
 #include "openroad/gpl/src/gpu/wirelengthOp.h"
