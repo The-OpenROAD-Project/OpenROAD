@@ -911,6 +911,43 @@ TEST_F(TestEstimateParasitics,
   ep_.setIncrementalParasiticsEnabled(false);
 }
 
+// Verifies that inside IncrementalParasiticsGuard, intermediate
+// updateParasitics() calls defer ideal clock re-estimation (avoiding repeated
+// Steiner/RC rebuilds on every DFF resize) while flushing deferred ideal clock
+// nets once when the guard exits so subsequent report_power still counts clock
+// wire cap.
+TEST_F(TestEstimateParasitics, IdealClocksDeferInGuardAndFlushOnGuardExit)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  placeDesign();
+
+  sta::Scene* scene = sta_->scenes().front();
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setHWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+  ep_.setVWireClkRC(nullptr, scene, 5.0e2, 2.0e-10);
+
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+
+  sta::Net* clk_net = flatNet(findTopPin("clk"));
+  sta::Net* d_net = flatNet(findTopPin("d"));
+  ASSERT_NE(clk_net, nullptr);
+  ASSERT_NE(d_net, nullptr);
+  ASSERT_TRUE(hasPi(clk_net));
+
+  {
+    IncrementalParasiticsGuard guard(&ep_);
+    resizeDff("reg0");
+    // Mid-pass update rebuilds signal nets immediately but defers clk_net.
+    guard.update();
+    EXPECT_TRUE(hasPi(d_net));
+    EXPECT_FALSE(hasPi(clk_net));
+  }
+  // Guard exit flushes deferred ideal clock nets once.
+  EXPECT_TRUE(hasPi(clk_net));
+}
+
 // Verifies that very high-fanout ideal clock nets (e.g., ungated pre-CTS clock
 // trunks) are skipped by estimateWireParasitics() to avoid Steiner/reduction
 // runtime blowups, while ordinary nets are still estimated.

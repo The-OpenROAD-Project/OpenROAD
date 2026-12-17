@@ -9,6 +9,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <limits>
 #include <map>
@@ -702,7 +703,14 @@ void EstimateParasitics::updatePlacementParasitics()
   std::vector<std::pair<const sta::Pin*, const sta::Net*>> work;
   work.reserve(parasitics_invalid_.size());
   for (const sta::Net* net : parasitics_invalid_) {
-    if (isSkipNet(net)) {
+    if (defer_ideal_clock_parasitics_) {
+      if (isSkipNet(net, /*skip_all_ideal_clocks=*/true)) {
+        if (!isSkipNet(net, /*skip_all_ideal_clocks=*/false)) {
+          deferred_ideal_clock_nets_.insert(net);
+        }
+        continue;
+      }
+    } else if (isSkipNet(net)) {
       continue;
     }
     //
@@ -807,6 +815,12 @@ void EstimateParasitics::updateParasitics()
   network_->sta::Network::clear();
   network_->setDefaultLibertyLibrary(default_lib);
 
+  if (!defer_ideal_clock_parasitics_ && !deferred_ideal_clock_nets_.empty()) {
+    parasitics_invalid_.insert(deferred_ideal_clock_nets_.begin(),
+                               deferred_ideal_clock_nets_.end());
+    deferred_ideal_clock_nets_.clear();
+  }
+
   switch (parasitics_src_) {
     case ParasiticsSrc::kPlacement:
       updatePlacementParasitics();
@@ -819,7 +833,14 @@ void EstimateParasitics::updateParasitics()
         parasiticsInvalid(db_net);
       }
       for (const sta::Net* net : parasitics_invalid_) {
-        if (isSkipNet(net)) {
+        if (defer_ideal_clock_parasitics_) {
+          if (isSkipNet(net, /*skip_all_ideal_clocks=*/true)) {
+            if (!isSkipNet(net, /*skip_all_ideal_clocks=*/false)) {
+              deferred_ideal_clock_nets_.insert(net);
+            }
+            continue;
+          }
+        } else if (isSkipNet(net)) {
           continue;
         }
         debugPrint(logger_,
@@ -914,13 +935,15 @@ bool EstimateParasitics::ensureWireParasitic(const sta::Pin* drvr_pin,
   // they are all made at the same time.
   const Scene* corner = sta_->scenes().front();
   Parasitics* parasitics = corner->parasitics(max_);
-  if (parasitics_invalid_.contains(net) || parasitics == nullptr
+  if (parasitics_invalid_.contains(net)
+      || deferred_ideal_clock_nets_.contains(net) || parasitics == nullptr
       || parasitics->findPiElmore(drvr_pin, sta::RiseFall::rise(), max_)
              == nullptr) {
     switch (parasitics_src_) {
       case ParasiticsSrc::kPlacement:
         estimateWireParasitic(drvr_pin, net);
         parasitics_invalid_.erase(net);
+        deferred_ideal_clock_nets_.erase(net);
         return true;
       case ParasiticsSrc::kGlobalRouting: {
         // Other rerouted nets stay invalid until the next updateParasitics.
@@ -929,6 +952,7 @@ bool EstimateParasitics::ensureWireParasitic(const sta::Pin* drvr_pin,
         }
         estimateGlobalRouteRC(db_network_->staToDb(net));
         parasitics_invalid_.erase(net);
+        deferred_ideal_clock_nets_.erase(net);
         return true;
       }
       case ParasiticsSrc::kDetailedRouting:
@@ -943,6 +967,7 @@ bool EstimateParasitics::ensureWireParasitic(const sta::Pin* drvr_pin,
 
 void EstimateParasitics::estimateGlobalRouteRC(sta::SpefWriter* spef_writer)
 {
+  deferred_ideal_clock_nets_.clear();
   sta_->deleteParasitics();
   for (Scene* scene : scenes_) {
     Parasitics* parasitics = sta_->makeConcreteParasitics(scene->name(), "");
@@ -1009,6 +1034,7 @@ void EstimateParasitics::estimateGlobalRouteParasitics(odb::dbNet* net,
 
 void EstimateParasitics::clearParasitics()
 {
+  deferred_ideal_clock_nets_.clear();
   initBlock();
   MakeWireParasitics builder(
       logger_, this, sta_, block_->getTech(), block_, global_router_);
@@ -1084,6 +1110,7 @@ void EstimateParasitics::estimateWireParasitics(sta::SpefWriter* spef_writer)
     parasitics_src_ = ParasiticsSrc::kPlacement;
     parasitics_invalid_.clear();
     observer_estimated_nets_.clear();
+    deferred_ideal_clock_nets_.clear();
   }
 }
 
@@ -1574,6 +1601,22 @@ bool EstimateParasitics::isPad(const sta::Instance* inst) const
   return false;
 }
 
+static bool exceedsTermCount(const odb::dbNet* db_net, const uint32_t limit)
+{
+  uint32_t count = 0;
+  for ([[maybe_unused]] odb::dbBTerm* bterm : db_net->getBTerms()) {
+    if (++count > limit) {
+      return true;
+    }
+  }
+  for ([[maybe_unused]] odb::dbITerm* iterm : db_net->getITerms()) {
+    if (++count > limit) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool EstimateParasitics::isSkipPin(const sta::Pin* pin,
                                    const bool skip_all_ideal_clocks) const
 {
@@ -1607,14 +1650,14 @@ bool EstimateParasitics::isSkipPin(const sta::Pin* pin,
     // Skip very large ideal clock nets (e.g., ungated pre-CTS clock trunks) to
     // avoid slow Steiner tree construction and parasitic reduction.
     odb::dbNet* db_net = db_network_->findFlatDbNet(pin);
-    if (db_net && db_net->getTermCount() > kMaxIdealClockTermCount) {
+    if (db_net && exceedsTermCount(db_net, kMaxIdealClockTermCount)) {
       debugPrint(logger_,
                  EST,
                  "estimate_parasitics",
                  1,
-                 "skip high-fanout ideal clock {} ({} terms)",
+                 "skip high-fanout ideal clock {} (> {} terms)",
                  sdc_network_->pathName(db_network_->dbToSta(db_net)),
-                 db_net->getTermCount());
+                 kMaxIdealClockTermCount);
       return true;
     }
   }
@@ -1720,6 +1763,7 @@ void EstimateParasitics::eraseParasitics(const sta::Net* net)
   }
   parasitics_invalid_.erase(net);
   observer_estimated_nets_.erase(net);
+  deferred_ideal_clock_nets_.erase(net);
 }
 
 static void connectedPins(const sta::Net* net,
@@ -1911,6 +1955,7 @@ IncrementalParasiticsGuard::IncrementalParasiticsGuard(
     }
 
     estimate_parasitics_->setIncrementalParasiticsEnabled(true);
+    estimate_parasitics_->setDeferIdealClockParasitics(true);
     estimate_parasitics_->setDbCbkOwner(estimate_parasitics_->getBlock());
     need_unregister_ = true;
   }
@@ -1935,6 +1980,7 @@ void IncrementalParasiticsGuard::update()
 IncrementalParasiticsGuard::~IncrementalParasiticsGuard()
 {
   if (need_unregister_) {
+    estimate_parasitics_->setDeferIdealClockParasitics(false);
     try {
       estimate_parasitics_->removeDbCbkOwner();
       estimate_parasitics_->finishIncrementalRoutes();
