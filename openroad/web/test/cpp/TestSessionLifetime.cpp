@@ -368,7 +368,7 @@ class ListenerFixture : public ::testing::Test
     beast::flat_buffer buffer;
     bool done = false;
     std::function<void()> read_next;
-    read_next = [&]() {
+    read_next = [&] {
       ws.async_read(buffer, [&](const beast::error_code& ec, std::size_t) {
         if (ec) {
           return;

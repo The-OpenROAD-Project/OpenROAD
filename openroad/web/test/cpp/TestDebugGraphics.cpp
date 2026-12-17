@@ -240,7 +240,7 @@ TEST(SessionRegistryTest, InterruptIsNeverLost)
   std::atomic<int> done{0};
   std::atomic<int> stalls{0};
 
-  std::thread waiter([&]() {
+  std::thread waiter([&] {
     for (int i = 1;; ++i) {
       int turn = 0;
       while ((turn = go.load()) != i && turn != kStop) {
@@ -250,7 +250,7 @@ TEST(SessionRegistryTest, InterruptIsNeverLost)
       }
       const auto start = std::chrono::steady_clock::now();
       registry.waitForClient(/*timeout_seconds=*/1,
-                             [&]() { return interrupted.load(); });
+                             [&] { return interrupted.load(); });
       if (std::chrono::steady_clock::now() - start >= std::chrono::seconds(1)) {
         ++stalls;
       }
@@ -258,7 +258,7 @@ TEST(SessionRegistryTest, InterruptIsNeverLost)
     }
   });
 
-  std::mt19937 rng(1);
+  std::mt19937 rng(1);  // NOLINT(bugprone-random-generator-seed)
   std::uniform_int_distribution<int> delay_ns(0, 2000);
   for (int i = 1; i <= kIterations && stalls.load() == 0; ++i) {
     interrupted.store(false);
