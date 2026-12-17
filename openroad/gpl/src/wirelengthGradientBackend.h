@@ -35,8 +35,8 @@ class WirelengthGradientBackend
   WirelengthGradientBackend(WirelengthGradientBackend&&) = delete;
   WirelengthGradientBackend& operator=(WirelengthGradientBackend&&) = delete;
 
-  // Refresh per-pin / per-net WA exponentials (CPU: clearWaVars + the OMP loop
-  // in updateWireLengthForceWA; GPU: K1 updateNetBBox, K2 computeAPosNeg,
+  // Refresh per-pin / per-net WA exponentials (CPU: Kokkos net loop in
+  // updateWireLengthForceWA_native; GPU: K1 updateNetBBox, K2 computeAPosNeg,
   // K3 computeBC, K4 computePinWAGrad). After this call, getCellGradient(s)
   // is valid for the same (wlCoefX, wlCoefY).
   virtual void updateForce(float wlCoefX, float wlCoefY) = 0;
