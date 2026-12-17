@@ -15,6 +15,7 @@
 #include "CloneGenerator.hh"
 #include "DelayEstimator.hh"
 #include "MoveCommitter.hh"
+#include "OptimizationPolicyConfig.hh"
 #include "OptimizerTypes.hh"
 #include "Rebuffer.hh"
 #include "RepairSetupContext.hh"

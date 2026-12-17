@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -720,6 +721,7 @@ void GlobalRouter::globalRoute(bool save_guides)
     }
   } congestion_only_reset{this};
   utl::Timer timer;
+  const std::clock_t cpu_start = std::clock();
   bool has_routable_nets = false;
 
   for (auto net : db_->getChip()->getBlock()->getNets()) {
@@ -788,8 +790,25 @@ void GlobalRouter::globalRoute(bool save_guides)
     const int hour = elapsed / 3600;
     const int min = (elapsed % 3600) / 60;
     const int sec = elapsed % 60;
-    logger_->info(
-        GRT, 303, "Global routing runtime = {:02}:{:02}:{:02}", hour, min, sec);
+    const std::clock_t cpu_end = std::clock();
+    constexpr auto kNoClock = static_cast<std::clock_t>(-1);
+    const int64_t cpu_elapsed
+        = (cpu_start != kNoClock && cpu_end != kNoClock && cpu_end >= cpu_start)
+              ? static_cast<int64_t>((cpu_end - cpu_start) / CLOCKS_PER_SEC)
+              : 0;
+    const int64_t cpu_hour = cpu_elapsed / 3600;
+    const int64_t cpu_min = (cpu_elapsed % 3600) / 60;
+    const int64_t cpu_sec = cpu_elapsed % 60;
+    logger_->info(GRT,
+                  303,
+                  "Global routing runtime = {:02}:{:02}:{:02}, "
+                  "cpu time = {:02}:{:02}:{:02}",
+                  hour,
+                  min,
+                  sec,
+                  cpu_hour,
+                  cpu_min,
+                  cpu_sec);
   }
 }
 
@@ -2926,21 +2945,28 @@ void GlobalRouter::computeRegionAdjustments(const odb::Rect& region,
   int last_tile_reduce = grid_->computeTileReduce(
       region, last_tile_box, track_space, false, routing_layer->getDirection());
 
+  const float reduction = std::clamp(reduction_percentage, 0.0f, 1.0f);
+  const int first_coord = vertical ? first_tile.getX() : first_tile.getY();
+  const int last_coord = vertical ? last_tile.getX() : last_tile.getY();
+
   for (int x = first_tile.getX(); x <= last_tile.getX(); x++) {
     for (int y = first_tile.getY(); y <= last_tile.getY(); y++) {
-      double edge_cap
+      const int edge_cap
           = vertical ? fastroute_->getEdgeCapacity(x, y, x, y + 1, layer)
                      : fastroute_->getEdgeCapacity(x, y, x + 1, y, layer);
-      int new_cap = std::floor(edge_cap * (1 - reduction_percentage));
-
-      if (x == first_tile.getX() || y == first_tile.getY()) {
-        new_cap = edge_cap - (first_tile_reduce * (1 - reduction_percentage));
-      } else if (x == last_tile.getX() || y == last_tile.getY()) {
-        new_cap = edge_cap - (last_tile_reduce * (1 - reduction_percentage));
+      const int coord = vertical ? x : y;
+      int covered_tracks = edge_cap;
+      if (coord == first_coord) {
+        covered_tracks = std::min(first_tile_reduce, edge_cap);
+      } else if (coord == last_coord) {
+        covered_tracks = std::min(last_tile_reduce, edge_cap);
       }
 
-      new_cap = edge_cap > 0 && reduction_percentage != 1 ? std::max(new_cap, 1)
-                                                          : new_cap;
+      int new_cap = static_cast<int>(
+          std::floor(static_cast<float>(edge_cap)
+                     - (static_cast<float>(covered_tracks) * reduction)));
+      const int min_cap = edge_cap > 0 && reduction < 1.0f ? 1 : 0;
+      new_cap = std::max(new_cap, min_cap);
       if (vertical) {
         fastroute_->addAdjustment(x, y, x, y + 1, layer, new_cap, true);
       } else {
