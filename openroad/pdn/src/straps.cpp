@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <cstdlib>
 #include <functional>
 #include <iterator>
@@ -563,6 +564,191 @@ std::string Straps::getNetString() const
 
 ////
 
+namespace {
+
+struct SiteSupplyRailSpec
+{
+  std::map<int, bool> rails;  // y_offset -> is_power
+  bool from_target_layer = false;
+};
+
+// Extract full-width supply rail y-offsets (relative to the cell's bottom
+// placement edge) and polarity (true = power) from a core master.  Power
+// switches and multi-rail cells carry narrower internal supply pins that do
+// not abut across the row, so only pins spanning the full placement width are
+// treated as followpin rails.  When a pin on the followpin layer encloses a
+// rail_width strap centered on the bottom or top placement edge (as in
+// asymmetric pins widened inward), keep the rail on that row boundary;
+// otherwise center the rail on the pin rectangle.
+std::map<int, bool> extractMasterSupplyRails(odb::dbMaster* master,
+                                             odb::dbTechLayer* filter_layer,
+                                             int rail_width)
+{
+  odb::Rect pb;
+  master->getPlacementBoundary(pb);
+  const int lo_half = rail_width / 2;
+  const int hi_half = rail_width - lo_half;
+  std::map<int, bool> rails_by_y;
+  bool has_power = false;
+  bool has_ground = false;
+  for (auto* mterm : master->getMTerms()) {
+    if (!mterm->getSigType().isSupply()) {
+      continue;
+    }
+    const bool is_power = mterm->getSigType() == odb::dbSigType::POWER;
+    for (auto* mpin : mterm->getMPins()) {
+      for (auto* box : mpin->getGeometry()) {
+        auto* layer = box->getTechLayer();
+        if (layer == nullptr
+            || layer->getType() != odb::dbTechLayerType::ROUTING
+            || (filter_layer != nullptr && layer != filter_layer)) {
+          continue;
+        }
+        const odb::Rect r = box->getBox();
+        if (r.xMin() > pb.xMin() || r.xMax() < pb.xMax() || r.dx() <= r.dy()) {
+          continue;
+        }
+        int y_off
+            = TechLayer::snapToManufacturingGrid(layer->getTech(), r.yCenter())
+              - pb.yMin();
+        if (filter_layer != nullptr) {
+          if (r.yMin() <= pb.yMin() - lo_half
+              && pb.yMin() + hi_half <= r.yMax()) {
+            y_off = 0;
+          } else if (r.yMin() <= pb.yMax() - lo_half
+                     && pb.yMax() + hi_half <= r.yMax()) {
+            y_off = pb.dy();
+          }
+        }
+        rails_by_y[y_off] = is_power;
+        has_power |= is_power;
+        has_ground |= !is_power;
+      }
+    }
+  }
+  return (has_power && has_ground) ? rails_by_y : std::map<int, bool>{};
+}
+
+// Pick the qualifying site-height core master with the fewest rails (and
+// lexicographically smallest offsets on ties) so library iteration order never
+// changes rail placement and multi-rail specialty cells do not add extra rails.
+std::map<int, bool> scanSiteMasters(odb::dbDatabase* db,
+                                    odb::dbSite* site,
+                                    odb::dbTechLayer* filter,
+                                    int rail_width)
+{
+  const uint32_t site_h = site->getHeight();
+  std::map<int, bool> best;
+  for (auto* lib : db->getLibs()) {
+    for (auto* master : lib->getMasters()) {
+      if (!master->isCore() || master->getSite() != site
+          || master->getHeight() != site_h) {
+        continue;
+      }
+      auto rails = extractMasterSupplyRails(master, filter, rail_width);
+      if (rails.empty()) {
+        continue;
+      }
+      if (best.empty() || rails.size() < best.size()
+          || (rails.size() == best.size() && rails < best)) {
+        best = std::move(rails);
+      }
+    }
+  }
+  return best;
+}
+
+SiteSupplyRailSpec findSiteSupplyRails(odb::dbDatabase* db,
+                                       odb::dbSite* site,
+                                       odb::dbTechLayer* target_layer,
+                                       int rail_width)
+{
+  if (auto rails = scanSiteMasters(db, site, target_layer, rail_width);
+      !rails.empty()) {
+    return {.rails = std::move(rails), .from_target_layer = true};
+  }
+  return {
+      .rails = scanSiteMasters(db, site, nullptr, rail_width),
+      .from_target_layer = false,
+  };
+}
+
+// Drop multi-height companion rows whose footprint is completely covered by
+// strictly shorter rows, while keeping partially-covered taller rows.  Rows
+// that only abut add nothing to the union, so the full bounding box can be
+// queried.
+std::vector<odb::dbRow*> selectFollowPinRows(std::vector<odb::dbRow*> rows)
+{
+  const auto height
+      = [](odb::dbRow* row) { return row->getSite()->getHeight(); };
+  std::vector<odb::dbRow*> candidates;
+  std::ranges::copy_if(
+      rows, std::back_inserter(candidates), [](odb::dbRow* row) {
+        return !row->getSite()->hasRowPattern();
+      });
+  std::ranges::stable_sort(candidates, {}, height);
+  if (candidates.empty()
+      || height(candidates.front()) == height(candidates.back())) {
+    return rows;
+  }
+
+  bgi::rtree<odb::Rect, bgi::quadratic<16>> kept;
+  odb::PtrSet<odb::dbRow> dropped;
+  std::vector<odb::Rect> pending;
+  uint32_t cur_height = height(candidates.front());
+  for (auto* row : candidates) {
+    const uint32_t row_height = height(row);
+    if (row_height != cur_height) {
+      kept.insert(pending.begin(), pending.end());
+      pending.clear();
+      cur_height = row_height;
+    }
+    const odb::Rect bbox = row->getBBox();
+    std::vector<odb::Rect> covering;
+    kept.query(bgi::intersects(bbox), std::back_inserter(covering));
+    if (Region(covering).contains(Region(bbox))) {
+      dropped.insert(row);
+    } else {
+      pending.push_back(bbox);
+    }
+  }
+  std::erase_if(rows, [&](odb::dbRow* row) { return dropped.contains(row); });
+  return rows;
+}
+
+std::vector<std::pair<int, bool>> computeRowRails(
+    odb::dbRow* row,
+    const SiteSupplyRailSpec& spec,
+    const TechLayer& tech_layer,
+    int rail_pitch,
+    bool start_with_power)
+{
+  const odb::Rect bbox = row->getBBox();
+  const odb::dbOrientType orient = row->getOrient();
+  const bool up
+      = orient == odb::dbOrientType::R0 || orient == odb::dbOrientType::MY;
+  std::vector<std::pair<int, bool>> rails;
+  if (!spec.rails.empty()) {
+    rails.reserve(spec.rails.size());
+    for (const auto& [y_off, is_power] : spec.rails) {
+      int y = up ? (bbox.yMin() + y_off) : (bbox.yMax() - y_off);
+      if (!spec.from_target_layer) {
+        y = tech_layer.snapToGrid(y);
+      }
+      rails.emplace_back(y, is_power);
+    }
+    return rails;
+  }
+  bool do_power = start_with_power;
+  for (int y = bbox.yMin(); y <= bbox.yMax(); y += rail_pitch) {
+    rails.emplace_back(y, do_power);
+    do_power = !do_power;
+  }
+  return rails;
+}
+
+}  // namespace
+
 FollowPins::FollowPins(Grid* grid, odb::dbTechLayer* layer, int width)
     : Straps(grid, layer, width, 0), row_height_(0)
 {
@@ -611,6 +797,88 @@ void FollowPins::determinePitch()
   }
 }
 
+std::vector<FollowPins::RowRails> FollowPins::collectRowRails() const
+{
+  auto* block = getBlock();
+  auto* db = block->getDb();
+  auto* layer = getLayer();
+  const int width = getWidth();
+  const int double_height = 2 * row_height_;
+  TechLayer tech_layer(layer);
+  if (layer->getDirection() == getDirection()
+      && layer->isRightWayOnGridOnly()) {
+    tech_layer.populateGrid(block, getDirection());
+  }
+
+  std::vector<RowRails> result;
+  odb::PtrMap<odb::dbSite, SiteSupplyRailSpec> site_specs;
+  for (auto* row : selectFollowPinRows(getDomain()->getRows())) {
+    auto* site = row->getSite();
+    if (site->hasRowPattern()) {
+      continue;
+    }
+    auto [it, inserted] = site_specs.try_emplace(site);
+    if (inserted) {
+      it->second = findSiteSupplyRails(db, site, layer, width);
+    }
+    const int site_height = site->getHeight();
+    // A row a whole number of standard cell rows tall has a rail at each of
+    // those internal boundaries as well as at its own two edges.  A row whose
+    // height is not a multiple of the standard cell row -- the 9-track row of
+    // a 9-track/7-track hybrid pattern, say -- has no internal boundary, so
+    // stepping through it would put rails over the cells and never reach its
+    // upper edge.
+    const int rail_pitch
+        = (site_height % row_height_ == 0) ? row_height_ : site_height;
+    // Only MX ("FS") and R180 ("S") invert the master's y-axis and therefore
+    // swap the power and ground rails; R0 ("N") and MY ("FN") leave them
+    // alone.  A row spanning an even number of standard cell rows carries the
+    // same net at both of its edges, so its orientation says nothing about
+    // which net that is.
+    const odb::dbOrientType orient = row->getOrient();
+    const bool is_right_side_up
+        = orient == odb::dbOrientType::R0 || orient == odb::dbOrientType::MY;
+    const bool start_with_power
+        = (site_height % double_height == 0) ? false : !is_right_side_up;
+    result.push_back({
+        .row = row,
+        .from_pins = !it->second.rails.empty(),
+        .rails = computeRowRails(
+            row, it->second, tech_layer, rail_pitch, start_with_power),
+    });
+  }
+  return result;
+}
+
+int FollowPins::getMaxBoundaryOverhang() const
+{
+  if (max_boundary_overhang_.has_value()) {
+    return *max_boundary_overhang_;
+  }
+  const int width = getWidth();
+  int max_overhang = width / 2;
+  const odb::Rect core = getDomain()->getDomainArea();
+  for (const auto& entry : collectRowRails()) {
+    if (!entry.from_pins) {
+      continue;
+    }
+    const odb::Rect bbox = entry.row->getBBox();
+    for (const auto& [y, _] : entry.rails) {
+      const int y_lo = y - width / 2;
+      const int y_hi = y_lo + width;
+      max_overhang = std::max({
+          max_overhang,
+          core.yMin() - y_lo,
+          y_hi - core.yMax(),
+          bbox.yMin() - y_lo,
+          y_hi - bbox.yMax(),
+      });
+    }
+  }
+  max_boundary_overhang_ = max_overhang;
+  return max_overhang;
+}
+
 void FollowPins::makeShapes(const Shape::ShapeTreeMap& other_shapes)
 {
   debugPrint(getLogger(),
@@ -620,6 +888,7 @@ void FollowPins::makeShapes(const Shape::ShapeTreeMap& other_shapes)
              "Follow pin start of make shapes on layer {}",
              getLayer()->getName());
   clearShapes();
+  max_boundary_overhang_.reset();
 
   const int width = getWidth();
 
@@ -674,59 +943,23 @@ void FollowPins::makeShapes(const Shape::ShapeTreeMap& other_shapes)
 
   odb::dbNet* power = getDomain()->getPower();
   odb::dbNet* ground = getDomain()->getGround();
-
-  const int double_height = 2 * row_height_;
-
   odb::dbTechLayer* layer = getLayer();
-  for (auto* row : getDomain()->getRows()) {
-    if (row->getSite()->hasRowPattern()) {
-      debugPrint(getLogger(),
-                 utl::PDN,
-                 "Followpin",
-                 1,
-                 "Skipping row {} of hybrid site {}, its row pattern holds the "
-                 "rails",
-                 row->getName(),
-                 row->getSite()->getName());
-      continue;
-    }
 
-    const int site_height = row->getSite()->getHeight();
-
-    // A row a whole number of standard cell rows tall has a rail at each of
-    // those internal boundaries as well as at its own two edges.  A row whose
-    // height is not a multiple of the standard cell row -- the 9-track row of
-    // a 9-track/7-track hybrid pattern, say -- has no internal boundary, so
-    // stepping through it would put rails over the cells and never reach its
-    // upper edge.
-    const bool spans_whole_rows = site_height % row_height_ == 0;
-    const int rail_pitch = spans_whole_rows ? row_height_ : site_height;
-
-    // Only MX ("FS") and R180 ("S") invert the master's y-axis and therefore
-    // swap the power and ground rails; R0 ("N") and MY ("FN") leave them
-    // alone.  A row spanning an even number of standard cell rows carries the
-    // same net at both of its edges, so its orientation says nothing about
-    // which net that is.
-    const odb::dbOrientType orient = row->getOrient();
-    const bool is_right_side_up
-        = orient == odb::dbOrientType::R0 || orient == odb::dbOrientType::MY;
-    const bool even_height_row = (site_height % double_height) == 0;
-    const bool start_with_power = even_height_row ? false : !is_right_side_up;
-
+  for (const auto& entry : collectRowRails()) {
+    auto* row = entry.row;
     const odb::Rect bbox = row->getBBox();
 
     debugPrint(getLogger(),
                utl::PDN,
                "Followpin",
                1,
-               "Row {} ({}): {:.3f} to {:.3f}um, rail pitch {:.3f}um, starting "
-               "with {}",
+               "Row {} ({}): {:.3f} to {:.3f}um, {} rail(s) ({})",
                row->getName(),
                row->getSite()->getName(),
                getBlock()->dbuToMicrons(bbox.yMin()),
                getBlock()->dbuToMicrons(bbox.yMax()),
-               getBlock()->dbuToMicrons(rail_pitch),
-               start_with_power ? "power" : "ground");
+               entry.rails.size(),
+               entry.from_pins ? "from pins" : "from row edges");
 
     // A rail is extended off the end of its row when that end is on the edge
     // of the core, which is where the ring or the boundary it is being
@@ -739,8 +972,7 @@ void FollowPins::makeShapes(const Shape::ShapeTreeMap& other_shapes)
     const bool extend_high
         = domain.getMarginBeyond(bbox, odb::Point(1, 0)) == 0;
 
-    bool do_power = start_with_power;
-    for (int y = bbox.yMin(); y <= bbox.yMax(); y += rail_pitch) {
+    for (const auto& [y, do_power] : entry.rails) {
       const int y_start = y - width / 2;
       const odb::Rect band(bbox.xMin(), y_start, bbox.xMax(), y_start + width);
 
@@ -759,7 +991,6 @@ void FollowPins::makeShapes(const Shape::ShapeTreeMap& other_shapes)
           odb::Rect(x0, y_start, x1, y_start + width));
       strap->addRow(row);
       addShape(std::move(strap));
-      do_power = !do_power;
     }
   }
 }

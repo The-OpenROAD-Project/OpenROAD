@@ -22,6 +22,7 @@
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
 #include "odb/geom_boost.h"
+#include "odb/isotropy.h"
 #include "polygon.h"
 #include "techlayer.h"
 #include "utl/Logger.h"
@@ -799,8 +800,12 @@ void FollowPinShape::updateTermConnections()
   const odb::Rect& rect = getRect();
   odb::PtrSet<odb::dbRow> remove_rows;
   for (auto* row : rows_) {
-    odb::Rect row_rect = row->getBBox();
-    if (!rect.intersects(row_rect)) {
+    const auto axis = row->getDirection() == odb::dbRowDir::HORIZONTAL
+                          ? odb::horizontal
+                          : odb::vertical;
+    const odb::Rect row_rect = row->getBBox();
+    if (rect.high(axis) < row_rect.low(axis)
+        || row_rect.high(axis) < rect.low(axis)) {
       remove_rows.insert(row);
     }
   }

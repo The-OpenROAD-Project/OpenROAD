@@ -1624,15 +1624,16 @@ CoreGrid::CoreGrid(VoltageDomain* domain,
 {
 }
 
-int CoreGrid::getFollowPinWidth() const
+int CoreGrid::getFollowPinOverhang() const
 {
-  int follow_pin_width = 0;
+  int overhang = 0;
   for (const auto& strap : getStraps()) {
     if (strap->type() == GridComponent::kFollowpin) {
-      follow_pin_width = std::max(follow_pin_width, strap->getWidth());
+      const auto* fp = static_cast<const FollowPins*>(strap.get());
+      overhang = std::max(overhang, fp->getMaxBoundaryOverhang());
     }
   }
-  return follow_pin_width;
+  return overhang;
 }
 
 Region CoreGrid::getDomainRegion() const
@@ -1642,15 +1643,15 @@ Region CoreGrid::getDomainRegion() const
 
 odb::Rect CoreGrid::getDomainBoundary() const
 {
-  // account for the width of the follow pins for straps
+  // account for the width/overhang of the follow pins for straps
   const odb::Rect core = Grid::getDomainBoundary();
 
-  return core.bloat(getFollowPinWidth() / 2, odb::Orientation2D::Vertical);
+  return core.bloat(getFollowPinOverhang(), odb::Orientation2D::Vertical);
 }
 
 Region CoreGrid::getDomainBoundaryRegion() const
 {
-  const int allowance = getFollowPinWidth() / 2;
+  const int allowance = getFollowPinOverhang();
   return Grid::getDomainBoundaryRegion().bloat({0, allowance, 0, allowance});
 }
 
