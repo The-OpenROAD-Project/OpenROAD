@@ -24,9 +24,12 @@ BAZEL_OPTS="${BAZEL_OPTS:--c opt ${BAZEL_REMOTE_MATERIALIZE}}"
 # so that they can be seen by the users of the compilation db.
 # (Note, we need to limit targets to everything below //openroad, otherwise
 # it requires docker)
+# @opensta//:StaConfig generates StaConfig.hh; OpenSTA is an external module,
+# so the //openroad filter below does not reach it.
 "${BAZEL}" fetch "${BAZEL_REMOTE_MATERIALIZE}" //openroad/...
 "${BAZEL}" build -k ${BAZEL_OPTS} \
   @openmp//:omp_header \
+  @opensta//:StaConfig \
   $("${BANT}" list-targets ... -g "genrule|tcl_encode|tcl_wrap_cc" -g "//openroad" -c3)
 
 # Create compilation DB. Command 'compilation-db' would create a huge *.json file,
