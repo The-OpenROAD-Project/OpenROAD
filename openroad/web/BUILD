@@ -3,6 +3,7 @@
 
 load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@npm_web//:defs.bzl", "npm_link_all_packages")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_python//python:defs.bzl", "py_binary")
@@ -48,13 +49,58 @@ _BUNDLED_PACKAGES = [":node_modules/" + p for p in [
     "three",
 ]]
 
+# What tsc reads besides the sources: the libraries' types (lit ships its
+# own).  Every test that runs the compiled modules gets these too.
+_TS_DEPS = [":node_modules/" + p for p in [
+    "@types/leaflet",
+    "@types/three",
+    "lit",
+]]
+
+_APP_SRCS = glob([
+    "src/*.js",
+    "src/*.ts",
+])
+
+# The viewer's modules, written to out/: tsc compiles the .ts (strict) and
+# copies the .js.
+ts_project(
+    name = "app_ts",
+    srcs = _APP_SRCS,
+    allow_js = True,
+    assets = ["src/openroad_skin.svg"],
+    out_dir = "out",
+    root_dir = "src",
+    transpiler = "tsc",
+    tsconfig = "tsconfig.json",
+    deps = _TS_DEPS,
+)
+
+# The .js still to convert, checked loosely; // @ts-nocheck skips a file.
+ts_project(
+    name = "checkjs",
+    srcs = _APP_SRCS,
+    allow_js = True,
+    extends = "tsconfig.json",
+    no_emit = True,
+    out_dir = "out",
+    root_dir = "src",
+    tsconfig = "tsconfig.checkjs.json",
+    deps = _TS_DEPS,
+)
+
+# On its own, so that linting it does not wait for tsc.
+js_library(
+    name = "esbuild_config",
+    srcs = ["esbuild.config.mjs"],
+)
+
 js_library(
     name = "app_js",
-    srcs = glob(["src/*.js"]) + [
-        "esbuild.config.mjs",
-        "src/openroad_skin.svg",
-    ],
-    deps = _BUNDLED_PACKAGES,
+    deps = [
+        ":app_ts",
+        ":esbuild_config",
+    ] + _BUNDLED_PACKAGES,
 )
 
 # The lint config and the packages it imports, for //openroad/web/test:eslint_test.
@@ -64,6 +110,7 @@ js_library(
     deps = [
         ":node_modules/@eslint/js",
         ":node_modules/globals",
+        ":node_modules/typescript-eslint",
     ],
 )
 
@@ -89,7 +136,7 @@ genrule(
 [esbuild(
     name = name,
     config = "esbuild.config.mjs",
-    entry_point = "src/%s" % entry,
+    entry_point = ("out/%s" if entry.endswith(".js") else "src/%s") % entry,
     # sax requires Node's stream inside a try, and falls back without it.
     external = ["stream"],
     minify = True,

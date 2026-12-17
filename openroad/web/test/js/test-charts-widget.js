@@ -4,12 +4,12 @@
 import './setup-dom.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { TimingWidget } from '../../src/timing-widget.js';
+import { TimingWidget } from '../../out/timing-widget.js';
 import {
     ChartsWidget,
     computeHistogramLayout, hitTestColumn, buildChartCsv, slackAxisTitle,
     kLeftMargin, kRightMargin, kTopMargin, kBottomMargin,
-} from '../../src/charts-widget.js';
+} from '../../out/charts-widget.js';
 
 function installCanvasStubs() {
     window.HTMLCanvasElement.prototype.getContext = function () {

@@ -4,7 +4,7 @@
 import { waitForMicrotasks } from './setup-dom.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { ClustersWidget } from '../../src/clusters-widget.js';
+import { ClustersWidget } from '../../out/clusters-widget.js';
 
 // A two-level MPL-style cluster tree: root → two child clusters, one of
 // which has a grandchild.
