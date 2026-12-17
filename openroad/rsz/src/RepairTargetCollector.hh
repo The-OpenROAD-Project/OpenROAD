@@ -11,6 +11,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -217,6 +218,9 @@ class RepairTargetCollector
   sta::Slack endpointSlack(sta::Vertex* endpoint) const;
   void worstSlack(sta::Slack& worst_slack, sta::Vertex*& worst_vertex) const;
   sta::Slack totalNegativeSlack() const;
+  void worstAndTotalNegativeSlack(sta::Slack& worst_slack,
+                                  sta::Vertex*& worst_vertex,
+                                  sta::Slack& tns) const;
 
   std::vector<Target> collectPathDriverTargets(sta::Path* path,
                                                sta::Slack path_slack) const;
@@ -352,6 +356,11 @@ class RepairTargetCollector
   // Endpoints violating within the selected path group, with their group
   // slack. Source of the group aware WNS/TNS; empty when unrestricted.
   PathGroupFilter::GroupSlacks group_slacks_;
+  // Graph-owned worst path in the selected path group for each endpoint from
+  // the latest init() scan. Valid until the next timing update or netlist
+  // mutation; only read by the scan and post-init target collection.
+  std::unordered_map<const sta::Pin*, sta::Path*> group_paths_;
+  sta::Path* collectedEndpointPath(sta::Vertex* endpoint) const;
 
   // === Pin data maintenance =================================================
   void updatePinData(const sta::Pin* pin, pinData& pd);

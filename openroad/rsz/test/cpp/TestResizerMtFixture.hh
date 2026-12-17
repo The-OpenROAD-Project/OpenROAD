@@ -329,6 +329,10 @@ class ResizerTestPeer
   }
 
   // === RepairTargetCollector ================================================
+  static std::string& pathGroup(Resizer& resizer)
+  {
+    return resizer.path_group_;
+  }
   static sta::Slack endpointPathSlack(const RepairTargetCollector& collector,
                                       sta::Vertex* endpoint)
   {

@@ -934,16 +934,27 @@ sta::Slack RepairTargetCollector::endpointPathSlack(sta::Vertex* endpoint) const
 void RepairTargetCollector::refreshGroupSlacks()
 {
   group_slacks_.clear();
+  group_paths_.clear();
   if (!restrictedToPathGroup()) {
     return;
   }
   const PathGroupFilter path_group_filter(resizer_);
-  // findPathEnds' slack_max is inclusive; repair counts an endpoint only
+  // groupEndpointPaths' slack_max is inclusive; repair counts an endpoint only
   // when it is strictly below the margin, so drop the ones sitting on it.
-  for (const auto& [pin, slack] :
-       path_group_filter.groupEndpointSlacks(max_, slack_margin_)) {
-    if (sta::fuzzyLess(slack, slack_margin_)) {
-      group_slacks_.emplace_back(pin, slack);
+  const PathGroupFilter::GroupEndpoints endpoints
+      = path_group_filter.groupEndpointPaths(max_,
+                                             slack_margin_,
+                                             /*max_endpoints=*/0,
+                                             scan_thread_pool_,
+                                             min_parallel_scan_endpoints_);
+  group_slacks_.reserve(endpoints.size());
+  group_paths_.reserve(endpoints.size());
+  for (const PathGroupFilter::GroupEndpoint& endpoint : endpoints) {
+    if (sta::fuzzyLess(endpoint.slack, slack_margin_)) {
+      group_slacks_.emplace_back(endpoint.pin, endpoint.slack);
+      if (endpoint.path != nullptr) {
+        group_paths_.emplace(endpoint.pin, endpoint.path);
+      }
     }
   }
   debugPrint(logger_,
@@ -953,6 +964,22 @@ void RepairTargetCollector::refreshGroupSlacks()
              "Path group '{}' has {} violating endpoints.",
              resizer_->pathGroup(),
              group_slacks_.size());
+}
+
+sta::Path* RepairTargetCollector::collectedEndpointPath(
+    sta::Vertex* endpoint) const
+{
+  if (endpoint == nullptr) {
+    return nullptr;
+  }
+  if (restrictedToPathGroup()) {
+    const auto it = group_paths_.find(endpoint->pin());
+    if (it != group_paths_.end()) {
+      return it->second;
+    }
+    return PathGroupFilter(resizer_).findWorstSlackPath(endpoint, max_);
+  }
+  return sta_->vertexWorstSlackPath(endpoint, max_);
 }
 
 void RepairTargetCollector::collectViolatingEndpoints()
@@ -971,11 +998,12 @@ void RepairTargetCollector::collectViolatingEndpoints()
 
   if (restrictedToPathGroup()) {
     // One query for the whole group, already carrying each endpoint's slack
-    // in it. Testing endpoints one at a time would repeat the same search
-    // setup per endpoint for the same answer.
+    // and graph-owned worst path in it. Testing endpoints one at a time would
+    // repeat the same search setup per endpoint for the same answer.
     refreshGroupSlacks();
     violating_endpoints_.assign(group_slacks_.begin(), group_slacks_.end());
   } else {
+    group_paths_.clear();
     const sta::VertexSet& endpoint_set = sta_->endpoints();
     std::vector<sta::Vertex*> endpoints(endpoint_set.begin(),
                                         endpoint_set.end());
@@ -1021,16 +1049,24 @@ void RepairTargetCollector::collectViolatingEndpoints()
     // Side loss weights a load fully only on a violating endpoint's worst path.
     // Record those pins for every violating endpoint, beyond the current chunk.
     const ProfileScope crit_profile("scan_crit_paths");
+    const bool use_group_paths = restrictedToPathGroup();
     utl::ThreadPool* pool
-        = !restrictedToPathGroup() && !violating_endpoints_.empty()
+        = !violating_endpoints_.empty()
                   && violating_endpoints_.size() >= min_parallel_scan_endpoints_
               ? scan_thread_pool_
               : nullptr;
+    auto path_for_endpoint = [&](const sta::Pin* pin) -> sta::Path* {
+      if (use_group_paths) {
+        const auto it = group_paths_.find(pin);
+        return it != group_paths_.end() ? it->second : nullptr;
+      }
+      sta::Vertex* endpoint = graph_->pinLoadVertex(pin);
+      return endpoint != nullptr ? sta_->vertexWorstSlackPath(endpoint, max_)
+                                 : nullptr;
+    };
     if (pool == nullptr) {
       for (const PinSlack& endpoint_data : violating_endpoints_) {
-        sta::Vertex* endpoint = graph_->pinLoadVertex(endpoint_data.first);
-        sta::Path* path
-            = endpoint != nullptr ? findWorstSlackPath(endpoint) : nullptr;
+        sta::Path* path = path_for_endpoint(endpoint_data.first);
         if (path == nullptr) {
           continue;
         }
@@ -1062,11 +1098,7 @@ void RepairTargetCollector::collectViolatingEndpoints()
         const size_t begin = block * block_size;
         const size_t end = std::min(begin + block_size, endpoint_count);
         for (size_t i = begin; i < end; ++i) {
-          sta::Vertex* endpoint
-              = graph_->pinLoadVertex(violating_endpoints_[i].first);
-          sta::Path* path = endpoint != nullptr
-                                ? sta_->vertexWorstSlackPath(endpoint, max_)
-                                : nullptr;
+          sta::Path* path = path_for_endpoint(violating_endpoints_[i].first);
           if (path == nullptr) {
             continue;
           }
@@ -1238,7 +1270,8 @@ void RepairTargetCollector::worstSlack(sta::Slack& worst_slack,
     return;
   }
   const std::optional<PathGroupFilter::GroupWorst> worst
-      = PathGroupFilter(resizer_).groupWorst(max_);
+      = PathGroupFilter(resizer_).groupWorst(
+          max_, scan_thread_pool_, min_parallel_scan_endpoints_);
   worst_slack = worst.has_value() ? worst->slack : sta::Slack(sta::INF);
   worst_vertex
       = worst.has_value() ? graph_->pinLoadVertex(worst->endpoint) : nullptr;
@@ -1253,10 +1286,54 @@ sta::Slack RepairTargetCollector::totalNegativeSlack() const
   // init() and never reads a stale cache.
   sta::Slack tns = 0.0;
   for (const auto& [endpoint_pin, slack] :
-       PathGroupFilter(resizer_).groupEndpointSlacks(max_, 0.0)) {
+       PathGroupFilter(resizer_).groupEndpointSlacks(
+           max_,
+           0.0,
+           /*max_endpoints=*/0,
+           scan_thread_pool_,
+           min_parallel_scan_endpoints_)) {
     tns = sta::delayAsFloat(tns) + sta::delayAsFloat(slack);
   }
   return tns;
+}
+
+void RepairTargetCollector::worstAndTotalNegativeSlack(
+    sta::Slack& worst_slack,
+    sta::Vertex*& worst_vertex,
+    sta::Slack& tns) const
+{
+  if (!restrictedToPathGroup()) {
+    sta_->worstSlack(max_, worst_slack, worst_vertex);
+    tns = sta_->totalNegativeSlack(max_);
+    return;
+  }
+  const PathGroupFilter path_group_filter(resizer_);
+  const PathGroupFilter::GroupSlacks slacks
+      = path_group_filter.groupEndpointSlacks(max_,
+                                              0.0,
+                                              /*max_endpoints=*/0,
+                                              scan_thread_pool_,
+                                              min_parallel_scan_endpoints_);
+  if (slacks.empty()) {
+    const PathGroupFilter::GroupEndpoints worst
+        = path_group_filter.groupEndpointPaths(max_,
+                                               sta::INF,
+                                               /*max_endpoints=*/1,
+                                               scan_thread_pool_,
+                                               min_parallel_scan_endpoints_);
+    worst_slack = !worst.empty() ? worst.front().slack : sta::Slack(sta::INF);
+    worst_vertex
+        = !worst.empty() ? graph_->pinLoadVertex(worst.front().pin) : nullptr;
+    tns = sta::Slack(0.0f);
+    return;
+  }
+  worst_slack = slacks.front().second;
+  worst_vertex = graph_->pinLoadVertex(slacks.front().first);
+  sta::Slack total = 0.0;
+  for (const auto& [endpoint_pin, slack] : slacks) {
+    total = sta::delayAsFloat(total) + sta::delayAsFloat(slack);
+  }
+  tns = total;
 }
 
 void RepairTargetCollector::collectExpandedPathDriverTargets(
@@ -1446,7 +1523,7 @@ std::vector<Target> RepairTargetCollector::collectCritPathDriverPinTargets(
     const VertexSlack& endpoint_data = violated_endpoints[index];
     sta::Vertex* endpoint = endpoint_data.first;
     const sta::Slack endpoint_slack = endpoint_data.second;
-    sta::Path* path = findWorstSlackPath(endpoint);
+    sta::Path* path = collectedEndpointPath(endpoint);
     if (path == nullptr) {
       continue;
     }
@@ -1485,7 +1562,7 @@ std::vector<Target> RepairTargetCollector::collectCaptureCellTargets(
         || !is_valid_cell(cell)) {
       continue;
     }
-    sta::Path* path = findWorstSlackPath(endpoint);
+    sta::Path* path = collectedEndpointPath(endpoint);
     if (path == nullptr) {
       continue;
     }
