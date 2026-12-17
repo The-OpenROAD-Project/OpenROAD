@@ -87,13 +87,15 @@ TEST(Cluster, BranchingPointIsDisabledIfNoBranchesAreProvided)
 TEST(Cluster, CostsNearIntMaxDoNotWrap)
 {
   utl::Logger logger;
-  CKMeans::Clustering clustering(/*sinks=*/{{6.0, -10.1},
-                                            {201.8, -25.1},
-                                            {-7.9, -18.5},
-                                            {22.5, -1.5},
-                                            {198.3, 4.3},
-                                            {202.4, 2.2}},
-                                 &logger);
+  const std::vector<std::pair<float, float>> sinks = {
+      {6.0, -10.1},
+      {201.8, -25.1},
+      {-7.9, -18.5},
+      {22.5, -1.5},
+      {198.3, 4.3},
+      {202.4, 2.2},
+  };
+  CKMeans::Clustering clustering(sinks, &logger);
   std::vector<std::pair<float, float>> means = {
       {0, 0},
       {188.4, 0},
