@@ -84,7 +84,7 @@ void replaceShapes(std::map<ShapePtr, std::unique_ptr<Shape>>& replacements,
     GridComponent* component = old_shape->getGridComponent();
     odb::dbTechLayer* layer = old_shape->getLayer();
     const odb::Rect area = new_shape->getRect();
-    const auto overlapping_shapes = [component, layer, &area]() {
+    const auto overlapping_shapes = [component, layer, &area] {
       std::vector<ShapePtr> overlapping;
       const Shape::ShapeTreeMap& shapes = component->getShapes();
       const auto it = shapes.find(layer);
