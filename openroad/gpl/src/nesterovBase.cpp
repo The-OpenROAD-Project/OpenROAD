@@ -3587,6 +3587,10 @@ void NesterovBase::updateGradients(std::vector<FloatPoint>& sumGrads,
     return;
   }
 
+  if (&sumGrads == &curSLPSumGrads_) {
+    cur_gradients_stale_ = false;
+  }
+
   wireLengthGradSum_ = 0;
   densityGradSum_ = 0;
 
@@ -4113,9 +4117,11 @@ void NesterovBase::settleOnIterate(const int iter)
     return;
   }
 
-  // No step is taken from here, so the gradients evaluated at the look-ahead
-  // are left as they are.
   curSLPCoordi_ = curCoordi_;
+  // The gradients are still the look-ahead's. A step taken from here, when
+  // convergence is held or a later call resumes the region, evaluates them
+  // at the iterate first.
+  cur_gradients_stale_ = true;
   // The look-ahead is now the iterate.
   sum_overflow_binormal_ = getOverflowAreaBinormal() / denominator;
   sum_overflow_ = *iterate_overflow_;
@@ -4306,6 +4312,7 @@ bool NesterovBase::revertToSnapshot()
   curCoordi_ = snapshotCoordi_;
   curSLPCoordi_ = snapshotSLPCoordi_;
   curSLPSumGrads_ = snapshotSLPSumGrads_;
+  cur_gradients_stale_ = false;
   prevSLPSumGrads_ = snapshotPrevSLPSumGrads_;
   densityPenalty_ = snapshotDensityPenalty_;
   stepLength_ = snapshotStepLength_;

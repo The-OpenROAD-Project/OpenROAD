@@ -250,6 +250,21 @@ class EndOfDescentTest : public tst::Fixture
     return stopped;
   }
 
+  // The largest distance, in DBU on either axis, between two placers'
+  // iterates.
+  static float worstIterateOffset(const Placer& a, const Placer& b)
+  {
+    float worst = 0;
+    for (size_t i = 0; i < iterate(a).size(); ++i) {
+      worst = std::max({
+          worst,
+          std::abs(iterate(a)[i].x - iterate(b)[i].x),
+          std::abs(iterate(a)[i].y - iterate(b)[i].y),
+      });
+    }
+    return worst;
+  }
+
   // Sets up a region for checkDivergence() as if its look-ahead were at its
   // lowest overflow, with the HPWL grown past the one recorded there, and its
   // iterate `rise` above the look-ahead. Returns whether it diverged.
@@ -262,6 +277,14 @@ class EndOfDescentTest : public tst::Fixture
     nb.prev_reported_overflow_ = 0;
     nb.iterate_overflow_ = nb.sum_overflow_ + rise;
     return nb.checkDivergence();
+  }
+
+  // Evaluates a converged placer's gradients again where it stands, as
+  // a descent resumed from there must.
+  static void refreshGradients(Placer& placer)
+  {
+    placer.nb().resetConverged();
+    placer.np->refreshCurGradients();
   }
 
   PlaceOptions options_;
@@ -368,6 +391,36 @@ TEST_F(EndOfDescentTest, DivergenceReadsTheLookAheadsOverflow)
   // The iterate trails the look-ahead by more than a divergence's rise.
   EXPECT_FALSE(divergesWithIterateAbove(stopped->nb(), 0.02f))
       << "the look-ahead's overflow has not risen from its minimum";
+}
+
+// A region that moved onto its iterate and is stepped again (its convergence
+// held for a routability step, or a later doNesterovPlace() call resuming it)
+// steps on the gradients evaluated at the iterate, not on those of the
+// look-ahead it left.
+TEST_F(EndOfDescentTest, ResumedDescentStepsOnTheIteratesGradients)
+{
+  const std::unique_ptr<Placer> run = makePlacer(options_);
+  const std::unique_ptr<Placer> twin = makePlacer(options_);
+  ASSERT_NE(run, nullptr);
+  ASSERT_NE(twin, nullptr);
+  const PlaceResult result = run->np->doNesterovPlace();
+  ASSERT_EQ(result.stop, PlaceStop::kConverged);
+  ASSERT_EQ(twin->np->doNesterovPlace().stop, PlaceStop::kConverged);
+  ASSERT_EQ(lookAheadsApart(*run), 0) << "the run must settle on its iterate";
+
+  // The twin's gradients are evaluated at the iterate by hand.
+  refreshGradients(*twin);
+
+  const int start = result.final_iteration + 1;
+  for (Placer* placer : {run.get(), twin.get()}) {
+    placer->np->setTargetOverflow(0);
+    placer->np->setMaxIters(start + 5);
+    ASSERT_EQ(placer->np->doNesterovPlace(start).stop,
+              PlaceStop::kIterationLimit);
+  }
+  EXPECT_EQ(worstIterateOffset(*run, *twin), 0.0f)
+      << "the resumed descent must step as the twin whose gradients were "
+         "evaluated at the iterate";
 }
 
 }  // namespace gpl

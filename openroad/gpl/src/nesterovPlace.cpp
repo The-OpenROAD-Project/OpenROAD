@@ -1303,6 +1303,15 @@ PlaceResult NesterovPlace::doNesterovPlace(int start_iter)
     // coeff is (a_k - 1) / ( a_(k+1) ) in paper.
     const float coeff = (prevA - 1.0) / curA;
 
+    // A region that settled on its iterate without stopping there (its
+    // convergence held for a routability step, or resumed by this call)
+    // steps from the iterate, on the gradients evaluated there.
+    if (std::ranges::any_of(nbVec_, [](const auto& nb) {
+          return nb->hasStaleCurGradients();
+        })) {
+      refreshCurGradients();
+    }
+
     doBackTracking(coeff);
 
     // Adjust Phi dynamically for larger designs

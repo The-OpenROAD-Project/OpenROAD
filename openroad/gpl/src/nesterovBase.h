@@ -1346,6 +1346,13 @@ class NesterovBase
   // region moves onto its iterate, with the HPWL measured there; above it,
   // the descent goes on from the look-ahead.
   void settleOnIterate(int iter);
+  // The region settled on its iterate, but its gradients are still those of
+  // the look-ahead it left, and it is not converged: a step from here must
+  // evaluate them at the iterate first.
+  bool hasStaleCurGradients() const
+  {
+    return cur_gradients_stale_ && !isConverged_;
+  }
   void resetConverged() { isConverged_ = false; }
 
   bool checkDivergence();
@@ -1579,6 +1586,9 @@ class NesterovBase
   // once the look-ahead reaches the target overflow; cleared when the
   // look-ahead's overflow is measured again.
   std::optional<float> iterate_overflow_;
+  // Set by settleOnIterate() when the look-ahead moves onto the iterate,
+  // cleared when curSLPSumGrads_ is evaluated again.
+  bool cur_gradients_stale_ = false;
   float prev_reported_overflow_ = 0;
 
   // half-parameter-wire-length
