@@ -1,5 +1,4 @@
 #pragma once
-#include <functional>
 #include <memory>
 #include <ostream>
 #include <utility>
@@ -53,9 +52,17 @@ class GRTreeNode : public GRPoint
     }
   }
 
-  static void preorder(
-      const std::shared_ptr<GRTreeNode>& node,
-      const std::function<void(const std::shared_ptr<GRTreeNode>&)>& visit);
+  template <typename Func>
+  static void preorder(const std::shared_ptr<GRTreeNode>& node, Func&& visit)
+  {
+    if (!node) {
+      return;
+    }
+    visit(node);
+    for (const auto& child : node->children_) {
+      preorder(child, visit);
+    }
+  }
   static void print(const std::shared_ptr<GRTreeNode>& node,
                     utl::Logger* logger);
 

@@ -972,7 +972,7 @@ void FlexGCWorker::Impl::checkMetalSpacing()
         for (auto& maxrect : pin->getMaxRectangles()) {
           checkMetalSpacing_main(
               maxrect.get(),
-              getDRWorker() || !router_cfg_->AUTO_TAPER_NDR_NETS);
+              getRouteContext() || !router_cfg_->AUTO_TAPER_NDR_NETS);
           if (currLayer->hasTwoWiresForbiddenSpacingConstraints()) {
             for (auto con :
                  currLayer->getTwoWiresForbiddenSpacingConstraints()) {
@@ -988,7 +988,9 @@ void FlexGCWorker::Impl::checkMetalSpacing()
       }
       for (auto& sr : targetNet_->getSpecialSpcRects()) {
         checkMetalSpacing_main(
-            sr.get(), getDRWorker() || !router_cfg_->AUTO_TAPER_NDR_NETS, true);
+            sr.get(),
+            getRouteContext() || !router_cfg_->AUTO_TAPER_NDR_NETS,
+            true);
       }
     }
   } else {
@@ -1009,7 +1011,7 @@ void FlexGCWorker::Impl::checkMetalSpacing()
             // Short, NSMetal, metSpc
             checkMetalSpacing_main(
                 maxrect.get(),
-                getDRWorker() || !router_cfg_->AUTO_TAPER_NDR_NETS);
+                getRouteContext() || !router_cfg_->AUTO_TAPER_NDR_NETS);
             if (currLayer->hasTwoWiresForbiddenSpacingConstraints()) {
               for (auto con :
                    currLayer->getTwoWiresForbiddenSpacingConstraints()) {
@@ -1026,7 +1028,7 @@ void FlexGCWorker::Impl::checkMetalSpacing()
         for (auto& sr : net->getSpecialSpcRects()) {
           checkMetalSpacing_main(
               sr.get(),
-              getDRWorker() || !router_cfg_->AUTO_TAPER_NDR_NETS,
+              getRouteContext() || !router_cfg_->AUTO_TAPER_NDR_NETS,
               true);
         }
       }
@@ -2541,9 +2543,9 @@ gcSegment* FlexGCWorker::Impl::checkMetalShape_addPatch_chooseEdge(
 {
   const frLayerNum layer_idx = pin->getPolygon()->getLayerNum();
   const bool pref_dir_is_vert
-      = drWorker_->getDesign()->isVerticalLayer(layer_idx);
+      = getRouteContext()->getDesign()->isVerticalLayer(layer_idx);
   const frCoord mfg_grid = getTech()->getManufacturingGrid();
-  const odb::Rect& route_box = getDRWorker()->getRouteBox();
+  const odb::Rect& route_box = getRouteContext()->getRouteBox();
   gcSegment* chosen = nullptr;
   // convex, valid, clear of other shapes, and edge length, compared in order
   std::tuple<bool, bool, bool, frCoord> chosen_rank;
@@ -2603,7 +2605,7 @@ void FlexGCWorker::Impl::checkMetalShape_addPatch(gcPin* pin, int min_area)
     logger_->error(DRT, 410, "frNet not found.");
   }
 
-  const std::vector<drNet*>* dr_nets = drWorker_->getDRNets(fr_net);
+  const std::vector<drNet*>* dr_nets = route_ctx_->getDRNets(fr_net);
   if (dr_nets == nullptr) {
     logger_->error(
         DRT, 411, "frNet {} does not have drNets.", fr_net->getName());
@@ -2618,7 +2620,7 @@ void FlexGCWorker::Impl::checkMetalShape_addPatch(gcPin* pin, int min_area)
     return;
   }
 
-  if (!gc_patch::isPatchValid(patch.get(), getDRWorker()->getRouteBox())) {
+  if (!gc_patch::isPatchValid(patch.get(), getRouteContext()->getRouteBox())) {
     return;
   }
   pwires_.push_back(std::move(patch));
@@ -3265,7 +3267,7 @@ bool FlexGCWorker::Impl::checkLef58CutSpacing_spc_hasTwoCuts_helper(
   return cnt >= reqNumCut;
 }
 
-// only works for GF14 syntax (i.e., TWOCUTS), not full rule support
+// only supports the TWOCUTS syntax, not full rule support
 void FlexGCWorker::Impl::checkLef58CutSpacing_spc_adjCut(
     gcRect* rect1,
     gcRect* rect2,
@@ -3336,7 +3338,7 @@ void FlexGCWorker::Impl::checkLef58CutSpacing_spc_adjCut(
   addMarker(std::move(marker));
 }
 
-// only works for GF14 syntax, not full rule support
+// only supports a subset of the rule syntax, not full rule support
 void FlexGCWorker::Impl::checkLef58CutSpacing_spc_layer(
     gcRect* rect1,
     gcRect* rect2,
@@ -3849,7 +3851,6 @@ void FlexGCWorker::Impl::patchMetalShape()
 void FlexGCWorker::Impl::patchMetalShape_cornerSpacing()
 {
   std::vector<drConnFig*> results;
-  auto& workerRegionQuery = getDRWorker()->getWorkerRegionQuery();
   for (auto& marker : markers_) {
     results.clear();
     if (!marker->getConstraint()
@@ -3864,9 +3865,9 @@ void FlexGCWorker::Impl::patchMetalShape_cornerSpacing()
     odb::Rect fig_bbox;
     drNet* net = nullptr;
     odb::Rect markerBBox = marker->getBBox();
-    workerRegionQuery.query(markerBBox, lNum, results);
+    getRouteContext()->queryRouteObjs(markerBBox, lNum, results);
     auto& sourceNets = marker->getSrcs();
-    const odb::Rect routeBox = getDRWorker()->getRouteBox();
+    const odb::Rect routeBox = getRouteContext()->getRouteBox();
     drConnFig* obj = nullptr;
     for (auto connFig : results) {
       net = connFig->getNet();
@@ -3945,7 +3946,8 @@ void FlexGCWorker::Impl::patchMetalShape_cornerSpacing()
     patch->setOrigin(origin);
     patch->setOffsetBox(markerBBox);
     patch->addToNet(net);
-    if (!gc_patch::isPatchValid(patch.get(), getDRWorker()->getRouteBox())) {
+    if (!gc_patch::isPatchValid(patch.get(),
+                                getRouteContext()->getRouteBox())) {
       continue;
     }
     pwires_.push_back(std::move(patch));
@@ -3976,12 +3978,11 @@ void FlexGCWorker::Impl::patchMetalShape_minStep()
 
     odb::Point origin;
     drNet* net = nullptr;
-    auto& workerRegionQuery = getDRWorker()->getWorkerRegionQuery();
     odb::Rect markerBBox = marker->getBBox();
     if (markerBBox.maxDXDY() < (frCoord) layer->getWidth()) {
       continue;
     }
-    workerRegionQuery.query(markerBBox, lNum, results);
+    getRouteContext()->queryRouteObjs(markerBBox, lNum, results);
     std::map<odb::Point, std::vector<drVia*>> vias;
     for (auto& connFig : results) {
       if (connFig->typeId() != drcVia) {
@@ -4015,8 +4016,8 @@ void FlexGCWorker::Impl::patchMetalShape_minStep()
           origin = tmpOrigin;
           break;
         }
-        if (obj->isLonely() && getDRWorker()
-            && getDRWorker()->getRipupMode() == RipUpMode::VIASWAP) {
+        if (obj->isLonely() && getRouteContext()
+            && getRouteContext()->getRipupMode() == RipUpMode::VIASWAP) {
           odb::Rect enc_box;
           if (obj->getViaDef()->getLayer1Num() == lNum) {
             enc_box = obj->getLayer1BBox();
@@ -4073,7 +4074,8 @@ void FlexGCWorker::Impl::patchMetalShape_minStep()
     patch->setOrigin(origin);
     patch->setOffsetBox(markerBBox);
     patch->addToNet(net);
-    if (!gc_patch::isPatchValid(patch.get(), getDRWorker()->getRouteBox())) {
+    if (!gc_patch::isPatchValid(patch.get(),
+                                getRouteContext()->getRouteBox())) {
       continue;
     }
     pwires_.push_back(std::move(patch));
@@ -4366,9 +4368,9 @@ int FlexGCWorker::Impl::main()
   if (!modifiedDRNets_.empty()) {
     updateGCWorker();
   }
-  if (surgicalFixEnabled_ && getDRWorker()) {
+  if (surgicalFixEnabled_ && getRouteContext()) {
     checkMetalShape(true);
-    //  minStep patching for GF14
+    // minStep patching
     if (tech_->hasVia2ViaMinStep() || tech_->hasMinStepConstraint()) {
       patchMetalShape();
     }
