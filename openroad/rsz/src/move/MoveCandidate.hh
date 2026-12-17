@@ -25,6 +25,14 @@ void appendUnique(std::vector<T>& values, const std::type_identity_t<T> value)
   }
 }
 
+// The boxes -pnr_aware judges a cell between `drvr_pin` and `loads` by; see
+// BufferSiteFinder::driverLoadBoxes().  Nothing with -pnr_aware off, or
+// without a load.
+std::optional<BufferSiteFinder::DriverLoadBoxes> pnrDriverLoadBoxes(
+    Resizer& resizer,
+    const sta::Pin* drvr_pin,
+    const sta::PinSeq& loads);
+
 // === Move candidate interface ==============================================
 
 // Base class for one concrete ECO proposal (swap this cell to LVT, insert a

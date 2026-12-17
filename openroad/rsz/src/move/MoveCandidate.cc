@@ -114,27 +114,36 @@ MoveResult MoveCandidate::rejectedMove() const
   };
 }
 
+std::optional<BufferSiteFinder::DriverLoadBoxes> pnrDriverLoadBoxes(
+    Resizer& resizer,
+    const sta::Pin* drvr_pin,
+    const sta::PinSeq& loads)
+{
+  if (!resizer.pnrAware()) {
+    return std::nullopt;
+  }
+  sta::dbNetwork* network = resizer.dbNetwork();
+  std::vector<odb::Point> load_locs;
+  load_locs.reserve(loads.size());
+  for (const sta::Pin* load : loads) {
+    load_locs.push_back(network->location(load));
+  }
+  return BufferSiteFinder::driverLoadBoxes(network->location(drvr_pin),
+                                           load_locs);
+}
+
 std::optional<BufferSiteFinder::Site> MoveCandidate::siteNewCell(
     const sta::Pin* drvr_pin,
     const odb::Point& desired,
     sta::LibertyCell* cell,
     const sta::PinSeq& loads) const
 {
-  sta::dbNetwork* network = resizer_.dbNetwork();
-  BufferSiteFinder& finder = resizer_.bufferSiteFinder();
   // The cell stays between the driver and the load nearest it, under a
   // ceiling set by the mean congestion between the driver and every load.
-  std::optional<BufferSiteFinder::DriverLoadBoxes> boxes;
-  if (resizer_.pnrAware()) {
-    std::vector<odb::Point> load_locs;
-    load_locs.reserve(loads.size());
-    for (const sta::Pin* load : loads) {
-      load_locs.push_back(network->location(load));
-    }
-    boxes = BufferSiteFinder::driverLoadBoxes(network->location(drvr_pin),
-                                              load_locs);
-  }
-  return finder.siteNewCell(desired, network->staToDb(cell), boxes);
+  return resizer_.bufferSiteFinder().siteNewCell(
+      desired,
+      resizer_.dbNetwork()->staToDb(cell),
+      pnrDriverLoadBoxes(resizer_, drvr_pin, loads));
 }
 
 void MoveCandidate::reportSitedCell(sta::Instance* inst,

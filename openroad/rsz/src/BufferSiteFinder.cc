@@ -615,20 +615,21 @@ std::optional<float> BufferSiteFinder::meanCongestion(
   return map->congestion(span, grt::RoutingCongestion::Aggregate::kMean);
 }
 
-std::optional<BufferSiteFinder::Site> BufferSiteFinder::siteInBox(
-    const odb::Point& desired,
-    odb::dbMaster* master,
-    const std::optional<DriverLoadBoxes>& boxes)
+float BufferSiteFinder::siteCeiling(const std::optional<DriverLoadBoxes>& boxes,
+                                    const bool tally)
 {
-  float ceiling = kMinCeiling;
-  std::optional<odb::Rect> bounds;
   std::optional<float> mean;
   if (boxes) {
-    bounds = boxes->nearest;
     mean = meanCongestion(boxes->span);
   }
-  if (mean) {
-    ceiling = std::clamp(*mean, kMinCeiling, kMaxCeiling);
+  if (!mean) {
+    if (tally) {
+      record([](Stats& s) { s.no_loads++; });
+    }
+    return kMinCeiling;
+  }
+  const float ceiling = std::clamp(*mean, kMinCeiling, kMaxCeiling);
+  if (tally) {
     record([&mean, ceiling](Stats& s) {
       s.mean_ceilings++;
       s.mean_ceiling_sum += ceiling;
@@ -638,9 +639,42 @@ std::optional<BufferSiteFinder::Site> BufferSiteFinder::siteInBox(
         s.capped++;
       }
     });
-  } else {
-    record([](Stats& s) { s.no_loads++; });
   }
+  return ceiling;
+}
+
+bool BufferSiteFinder::newCellAllowed(
+    const odb::Point& desired,
+    odb::dbMaster* master,
+    const std::optional<DriverLoadBoxes>& boxes)
+{
+  // A cell that stays where it is asked for is never declined.
+  if (!siting(master)) {
+    return true;
+  }
+  const std::optional<HomeCell> home = gcellAt(desired);
+  if (!home) {
+    return true;
+  }
+  std::optional<odb::Rect> bounds;
+  if (boxes) {
+    bounds = boxes->nearest;
+  }
+  return emptiestGCell(
+             *home, desired, master, bounds, siteCeiling(boxes, false))
+      .has_value();
+}
+
+std::optional<BufferSiteFinder::Site> BufferSiteFinder::siteInBox(
+    const odb::Point& desired,
+    odb::dbMaster* master,
+    const std::optional<DriverLoadBoxes>& boxes)
+{
+  std::optional<odb::Rect> bounds;
+  if (boxes) {
+    bounds = boxes->nearest;
+  }
+  const float ceiling = siteCeiling(boxes, true);
   std::optional<Site> site = siteEmptiest(desired, master, bounds, ceiling);
   if (!site) {
     debugPrint(logger_,

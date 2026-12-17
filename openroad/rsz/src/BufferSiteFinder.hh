@@ -89,6 +89,13 @@ class BufferSiteFinder
   std::optional<Site> siteNewCell(const odb::Point& desired,
                                   odb::dbMaster* master,
                                   const std::optional<DriverLoadBoxes>& boxes);
+  // Whether siteNewCell() would find a site for `master`, left out of the
+  // stats and the debug log: for a policy that screens candidates before they
+  // are applied.  Main thread only: it may build the congestion map and the
+  // density grid.  True with -pnr_aware off.
+  bool newCellAllowed(const odb::Point& desired,
+                      odb::dbMaster* master,
+                      const std::optional<DriverLoadBoxes>& boxes);
 
   // Whether `inst` may become `master` where it stands, which it never leaves:
   // its own GCell must be no more congested than the mean between it and its
@@ -268,6 +275,11 @@ class BufferSiteFinder
 
   // The mean congestion over `span`; nothing without a congestion map.
   std::optional<float> meanCongestion(const odb::Rect& span) const;
+
+  // The congestion a cell between a driver and its loads may not exceed: the
+  // mean over `boxes`' span, clamped to kMinCeiling and kMaxCeiling, or
+  // kMinCeiling without loads or a congestion map.  `tally` records the stats.
+  float siteCeiling(const std::optional<DriverLoadBoxes>& boxes, bool tally);
 
   // Placement density of a rectangle and the area standard cells can use in it.
   struct RectFill
