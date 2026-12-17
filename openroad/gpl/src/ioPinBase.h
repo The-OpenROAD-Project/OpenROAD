@@ -30,6 +30,7 @@ class Logger;
 
 namespace gpl {
 
+class GNet;
 class GPin;
 class NesterovBaseCommon;
 class PlacerBase;
@@ -43,8 +44,7 @@ class IoPinBase
   enum class Iterate : uint8_t
   {
     kPrev,
-    kCur,
-    kNext
+    kCur
   };
 
   IoPinBase(const std::vector<ppl::SlotPosition>& slots,
@@ -54,7 +54,9 @@ class IoPinBase
 
   void computeNext();
   void commitNext(int iter);
-  void placeGPins(Iterate iterate);
+  static float boundaryAlphaForOverflow(float overflow, float target_overflow);
+  bool placeGPins(Iterate iterate,
+                  std::vector<const GNet*>* moved_nets = nullptr);
   void saveSnapshot();
   void revertToSnapshot();
   // GPin addresses change when NesterovBaseCommon::fixPointers() runs.

@@ -21,6 +21,7 @@ PASSFAIL_TESTS = [
     "timing_options01",
     "place_ios_rd",
     "place_ios_td",
+    "place_ios_td_rd",
     "thread_count01",
 ]
 

@@ -133,9 +133,16 @@ IoPinBase::IoPinBase(const std::vector<ppl::SlotPosition>& slots,
 void IoPinBase::refreshGPins()
 {
   gpins_.resize(bterms_.size());
+  std::unordered_set<const GNet*> seen;
+  std::vector<const GNet*> io_nets;
   for (size_t i = 0; i < bterms_.size(); ++i) {
     gpins_[i] = nbc_->dbToNb(bterms_[i]);
+    if (gpins_[i] != nullptr && gpins_[i]->getGNet() != nullptr
+        && seen.insert(gpins_[i]->getGNet()).second) {
+      io_nets.push_back(gpins_[i]->getGNet());
+    }
   }
+  nbc_->setIoHomotopyNets(std::move(io_nets));
 }
 
 void IoPinBase::computeNext()
@@ -166,6 +173,18 @@ void IoPinBase::commitNext(const int iter)
   }
   std::swap(prev_, cur_);
   std::swap(cur_, next_);
+}
+
+float IoPinBase::boundaryAlphaForOverflow(const float overflow,
+                                          const float target_overflow)
+{
+  const float full_ov = std::max(0.50f, target_overflow);
+  if (full_ov >= 1.0f || overflow <= full_ov) {
+    return 1.0f;
+  }
+  const float spread
+      = std::clamp((1.0f - overflow) / (1.0f - full_ov), 0.0f, 1.0f);
+  return std::max(1e-4f, spread * spread);
 }
 
 void IoPinBase::reportMoves(const int iter) const
@@ -210,17 +229,33 @@ void IoPinBase::reportMoves(const int iter) const
              um(spacing_max));
 }
 
-void IoPinBase::placeGPins(const Iterate iterate)
+bool IoPinBase::placeGPins(const Iterate iterate,
+                           std::vector<const GNet*>* moved_nets)
 {
-  const std::vector<FloatPoint>& at = iterate == Iterate::kPrev   ? prev_
-                                      : iterate == Iterate::kNext ? next_
-                                                                  : cur_;
+  bool changed = false;
+  if (moved_nets != nullptr) {
+    moved_nets->clear();
+  }
+  const std::vector<FloatPoint>& at = iterate == Iterate::kPrev ? prev_ : cur_;
   for (size_t i = 0; i < gpins_.size(); ++i) {
     if (gpins_[i] != nullptr) {
-      gpins_[i]->setCenterLocation(static_cast<int>(at[i].x),
-                                   static_cast<int>(at[i].y));
+      const int nx = static_cast<int>(at[i].x);
+      const int ny = static_cast<int>(at[i].y);
+      if (gpins_[i]->cx() != nx || gpins_[i]->cy() != ny) {
+        gpins_[i]->setCenterLocation(nx, ny);
+        changed = true;
+        if (moved_nets != nullptr && gpins_[i]->getGNet() != nullptr) {
+          moved_nets->push_back(gpins_[i]->getGNet());
+        }
+      }
     }
   }
+  if (moved_nets != nullptr && moved_nets->size() > 1) {
+    std::ranges::sort(*moved_nets);
+    moved_nets->erase(std::ranges::unique(*moved_nets).begin(),
+                      moved_nets->end());
+  }
+  return changed;
 }
 
 void IoPinBase::saveSnapshot()
