@@ -777,6 +777,90 @@ TEST_F(TestEstimateParasitics, DriverOnlyNetSerialMatchesParallelPrima)
   ep_.setIncrementalParasiticsEnabled(false);
 }
 
+TEST_F(TestEstimateParasitics, ClearLayersReplacesAndPreservesFallback)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v");
+  placeDesign();
+  sta_->setArcDelayCalc("prima");
+  ep_.setParasiticsSrc(ParasiticsSrc::kPlacement);
+
+  odb::dbTech* tech = block_->getTech();
+  odb::dbTechLayer* m1 = tech->findLayer("metal1");
+  odb::dbTechLayer* m2 = tech->findLayer("metal2");
+  odb::dbTechLayer* m3 = tech->findLayer("metal3");
+  odb::dbTechLayer* m4 = tech->findLayer("metal4");
+  ASSERT_NE(m1, nullptr);
+  ASSERT_NE(m2, nullptr);
+  ASSERT_NE(m3, nullptr);
+  ASSERT_NE(m4, nullptr);
+
+  sta::Scene* scene = sta_->scenes().front();
+  ep_.setLayerRC(m1, scene, 1.0e3, 1.0e-10);
+  ep_.setLayerRC(tech->findLayer("via1"), scene, 10.0, 0.0);
+  ep_.setLayerRC(tech->findLayer("via2"), scene, 100.0, 0.0);
+  ep_.setLayerRC(tech->findLayer("via3"), scene, 1000.0, 0.0);
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setHWireClkRC(nullptr, scene, 1.0e3, 1.0e-10);
+  ep_.setVWireClkRC(nullptr, scene, 1.0e3, 1.0e-10);
+
+  odb::dbNet* sig_db_net = block_->findNet("q0");
+  odb::dbNet* clk_db_net = block_->findNet("q1");
+  ASSERT_NE(sig_db_net, nullptr);
+  ASSERT_NE(clk_db_net, nullptr);
+  clk_db_net->setSigType(odb::dbSigType::CLOCK);
+  sta::Net* sig_net = db_network_->dbToSta(sig_db_net);
+  sta::Net* clk_net = db_network_->dbToSta(clk_db_net);
+  sta::Pin* sig_pin = findTopPin("q0");
+  sta::Pin* clk_pin = findTopPin("q1");
+
+  auto pin_via_res = [&](sta::Net* net, const sta::Pin* pin) {
+    ep_.estimateWireParasitics();
+    sta::Parasitics* par = scene->parasitics(sta::MinMax::max());
+    const sta::Parasitic* network = par->findParasiticNetwork(net);
+    EXPECT_NE(network, nullptr);
+    const sta::ParasiticNode* pin_node = par->findParasiticNode(network, pin);
+    EXPECT_NE(pin_node, nullptr);
+    for (const sta::ParasiticResistor* res : par->resistors(network)) {
+      if (par->node1(res) == pin_node || par->node2(res) == pin_node) {
+        return static_cast<double>(par->value(res));
+      }
+    }
+    return -1.0;
+  };
+
+  ep_.clearSignalLayers(nullptr);
+  ep_.clearClkLayers(nullptr);
+  ep_.clearSignalLayers(tech);
+  ep_.clearClkLayers(tech);
+
+  ep_.addSignalLayer(nullptr, m2);
+  ep_.addClkLayer(nullptr, m2);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 10.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 10.0);
+
+  ep_.clearSignalLayers(nullptr);
+  ep_.addSignalLayer(nullptr, m4);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 1110.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 10.0);
+
+  ep_.clearClkLayers(nullptr);
+  ep_.addClkLayer(nullptr, m3);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 1110.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 110.0);
+
+  ep_.addSignalLayer(tech, m2);
+  ep_.addClkLayer(tech, m2);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 10.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 10.0);
+  ep_.clearSignalLayers(tech);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 1110.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 10.0);
+  ep_.clearClkLayers(tech);
+  EXPECT_DOUBLE_EQ(pin_via_res(sig_net, sig_pin), 1110.0);
+  EXPECT_DOUBLE_EQ(pin_via_res(clk_net, clk_pin), 110.0);
+}
+
 // Verifies that estimateWireParasitics() estimates Steiner wire RC on ideal
 // clock nets (up to the high-fanout term cap) using the same isNonLeafClock()
 // RC selection as post-CTS (signal RC on leaf clock nets, clock RC on non-leaf

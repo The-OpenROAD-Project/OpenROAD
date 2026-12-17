@@ -360,6 +360,7 @@ void CUGR::clear()
   incremental_routing_ = false;
   full_slack_update_done_ = false;
   parasitics_dirty_nets_.clear();
+  maze_scratch_.reset();
 }
 
 void CUGR::init(const int min_routing_layer,
@@ -719,25 +720,31 @@ void CUGR::updateCongestedNets(std::vector<int>& net_indices,
                                const double threshold)
 {
   net_indices.clear();
-  auto add_if_congested = [&](int index) {
-    const auto& net = gr_nets_[index];
-    if (net == nullptr || !net->getRoutingTree()) {
-      return;
-    }
-    if (grid_graph_->reliefScore(*net, threshold) > 0.0) {
-      net_indices.push_back(index);
-    }
-  };
   // Incremental scopes to the dirty nets; a global scan would pull in the rest.
-  if (incremental_routing_) {
-    for (const int index : incremental_candidates_) {
-      add_if_congested(index);
-    }
-  } else {
-    for (const auto& net : gr_nets_) {
-      if (net != nullptr) {
-        add_if_congested(net->getIndex());
+  const size_t count
+      = incremental_routing_ ? incremental_candidates_.size() : gr_nets_.size();
+  auto net_index = [&](const size_t i) {
+    return incremental_routing_ ? incremental_candidates_[i]
+                                : static_cast<int>(i);
+  };
+  constexpr size_t kMinParallelNets = 512;
+  std::vector<uint8_t> congested(count, 0);
+#pragma omp parallel num_threads( \
+        num_threads_) if (num_threads_ > 1 && count >= kMinParallelNets)
+  {
+    std::vector<const GRTreeNode*> stack;
+#pragma omp for schedule(guided, 64)
+    for (size_t i = 0; i < count; i++) {
+      const GRNet* net = gr_nets_[net_index(i)].get();
+      if (net != nullptr && net->getRoutingTree()
+          && grid_graph_->hasRelief(*net, threshold, stack)) {
+        congested[i] = 1;
       }
+    }
+  }
+  for (size_t i = 0; i < count; i++) {
+    if (congested[i]) {
+      net_indices.push_back(net_index(i));
     }
   }
   debugPrint(
@@ -895,8 +902,9 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
   accepted.reserve(net_indices.size());
   // Hoisted to reuse storage across NDR nets.
   GridGraphView<CostT> ndr_wire_cost_view;
-  // Edges of the tree being measured, reused across nets.
-  std::vector<std::array<int, 3>> touched_edges;
+  if (!maze_scratch_) {
+    maze_scratch_ = std::make_unique<MazeRouteScratch>();
+  }
   for (const int net_index : net_indices) {
     if (gr_nets_[net_index] == nullptr) {
       continue;
@@ -908,10 +916,7 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     // A rollback restores the route and the access points the maze re-selects.
     GRNet::SavedRoute old_route = net->saveRoute();
     // Overflow change of the transaction, measured on the touched edges.
-    grid_graph_->collectTreeEdges(*net, touched_edges);
-    double delta = -grid_graph_->sumOverflow(touched_edges);
-    grid_graph_->removeTreeUsage(*net);
-    delta += grid_graph_->sumOverflow(touched_edges);
+    double delta = grid_graph_->removeTreeUsageWithDelta(*net);
     grid_graph_->updateWireCostView(wire_cost_view, *net);
     // Checked where the maze reads the view, after every refresh so far.
     if (verify_view) {
@@ -937,7 +942,7 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     }
     const GridGraphView<CostT>& view_for_net
         = net->hasNdr() ? ndr_wire_cost_view : wire_cost_view;
-    MazeRoute maze_route(net, grid_graph_.get(), logger_);
+    MazeRoute maze_route(net, grid_graph_.get(), logger_, maze_scratch_.get());
     maze_route.constructSparsifiedGraph(view_for_net, grid);
     maze_route.run();
     std::shared_ptr<SteinerTreeNode> tree = maze_route.getSteinerTree();
@@ -954,10 +959,7 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     pattern_route.constructRoutingDAG();
     pattern_route.run();
 
-    grid_graph_->collectTreeEdges(*net, touched_edges);
-    delta -= grid_graph_->sumOverflow(touched_edges);
-    grid_graph_->addTreeUsage(*net);
-    delta += grid_graph_->sumOverflow(touched_edges);
+    delta += grid_graph_->addTreeUsageWithDelta(*net);
     // Relief neighbors move only if overflow drops and the route stays within
     // their length limit; others may move sideways.
     const double max_length = options.relief_max_length.empty()
@@ -1976,7 +1978,7 @@ void CUGR::printStatistics() const
   }
 
   // Overflow is computed from edge.demand (which includes via-stub
-  // demand). This is the same metric used by GridGraph::reliefScore,
+  // demand). This is the same metric used by GridGraph::hasRelief,
   // updateCongestedNets, and extractCongestionView.
   CapacityT total_overflow = 0;
   CapacityT min_resource = std::numeric_limits<CapacityT>::max();

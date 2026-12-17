@@ -55,6 +55,11 @@ struct GraphEdge
 
   CapacityT capacity{0};
   CapacityT demand{0};
+  // Caches logistic(scaledResource(layer, capacity - demand),
+  // slope * cost_multiplier), or 1.0 when capacity < 1. It is kept fresh on
+  // initialization, commit, restore, and setCostMultiplier so read-only cost
+  // queries never call exp().
+  double logistic_val{1.0};
 };
 
 class GridGraph
@@ -89,9 +94,11 @@ class GridGraph
   }
   BoxT getCellBox(PointT point) const;
   BoxT rangeSearchCells(const BoxT& box) const;
-  GraphEdge getEdge(const int layer_index, const int x, const int y) const
+  const GraphEdge& getEdge(const int layer_index,
+                           const int x,
+                           const int y) const
   {
-    return graph_edges_[layer_index][x][y];
+    return graph_edges_[edgeSlot(layer_index, x, y)];
   }
 
   CapacityT getInitialEdgeCapacity(int layer_index, int x, int y) const
@@ -206,7 +213,7 @@ class GridGraph
    *
    * @param m New multiplier value. Must be > 0.
    */
-  void setCostMultiplier(double m) { cost_multiplier_ = m; }
+  void setCostMultiplier(double m);
   double getCostMultiplier() const { return cost_multiplier_; }
 
   // Misc
@@ -232,6 +239,10 @@ class GridGraph
   // travel with the net, so adopt/release sites cannot disagree.
   void addTreeUsage(const GRNet& net);
   void removeTreeUsage(const GRNet& net);
+  // Adds or removes the net in one pass and returns the net overflow change on
+  // its touched edges at or above min_routing_layer.
+  double addTreeUsageWithDelta(const GRNet& net);
+  double removeTreeUsageWithDelta(const GRNet& net);
 
   /**
    * @brief Removes the demand previously added for a routing tree.
@@ -246,8 +257,12 @@ class GridGraph
                        const std::vector<double>& net_costs = {},
                        bool adopted = false);
 
-  // Overflow the net's removal alone would relieve, pin-access pads excluded.
-  double reliefScore(const GRNet& net, double threshold) const;
+  // Returns true if and only if removing the net relieves an edge above
+  // threshold outside pin access. Callers reuse stack as scratch to avoid
+  // allocations.
+  bool hasRelief(const GRNet& net,
+                 double threshold,
+                 std::vector<const GRTreeNode*>& stack) const;
   // The (layer, x, y) edges the net's tree occupies, each once and sorted.
   void collectTreeEdges(const GRNet& net,
                         std::vector<std::array<int, 3>>& edges) const;
@@ -414,6 +429,7 @@ class GridGraph
                   bool rip_up = false,
                   const std::vector<double>& net_costs = {},
                   bool adopted = false);
+  double commitTreeWithDelta(const GRNet& net, bool rip_up);
   // Track length of the pad a via stack spanning [low, high] puts on
   // `layer`: the end pads on `low` and `high`, and on intermediate layers
   // the larger of the overlapping pads of the vias below and above.
@@ -474,6 +490,7 @@ class GridGraph
     DemandKind kind;
     PointT source;  // the gcell of the wire or the via stack
   };
+  void checkWireMinLayer(const TreeDemand& charge) const;
   // Visits each edge charge commitTree deposits for a tree, in its order:
   // the wires, the wrong-way pads, then the via pads.
   template <typename F>
@@ -481,16 +498,6 @@ class GridGraph
                              bool adopted,
                              const std::vector<double>& net_costs,
                              F&& fn) const;
-  // A pin gcell and its top pin-access layer; vias above it are climbs.
-  struct PinAccessTop
-  {
-    std::pair<int, int> gcell;
-    int top;
-  };
-  // The net's pin-access tops, one per pin gcell, sorted by gcell.
-  std::vector<PinAccessTop> pinAccessTops(const GRNet& net) const;
-  // The top at gcell `loc` in pinAccessTops' result, or -1 off the pins.
-  static int pinAccessTop(const std::vector<PinAccessTop>& tops, PointT loc);
 
   utl::Logger* logger_;
   const std::vector<std::vector<int>> gridlines_;
@@ -514,9 +521,25 @@ class GridGraph
   // The NDR-blind context of the shared 2D view; fixed once the grid exists.
   WireCostViewContext default_view_context_;
 
-  // gridEdges[l][x][y] stores the edge {(l, x, y), (l, x+1, y)} or {(l, x, y),
-  // (l, x, y+1)} depending on the routing direction of the layer
-  std::vector<std::vector<std::vector<GraphEdge>>> graph_edges_;
+  size_t edgeSlot(const int layer, const int x, const int y) const
+  {
+    const size_t base
+        = static_cast<size_t>(layer) * static_cast<size_t>(x_size_) * y_size_;
+    if (layer_directions_[layer] == MetalLayer::H) {
+      return base + static_cast<size_t>(y) * x_size_ + x;
+    }
+    return base + static_cast<size_t>(x) * y_size_ + y;
+  }
+  GraphEdge& edgeRef(const int layer, const int x, const int y)
+  {
+    return graph_edges_[edgeSlot(layer, x, y)];
+  }
+  void refreshEdgeLogistic(int layer_index, GraphEdge& edge) const;
+  void refreshAllEdgeLogistics();
+
+  // Flat storage keeps consecutive edges along a layer's preferred routing
+  // direction (x for horizontal, y for vertical) contiguous in memory.
+  std::vector<GraphEdge> graph_edges_;
   // Per-layer initial track count keyed by perpendicular index
   // (row for H layers, column for V layers). Used to recover the
   // pre-blockage / pre-adjustment capacity of each edge.
@@ -536,6 +559,9 @@ class GridGraph
   std::vector<int> max_h_overflow_;
   std::vector<int> max_v_overflow_;
   bool congestion_info_dirty_ = true;
+  // Reusable scratch buffers for single-pass commitTreeWithDelta().
+  std::vector<TreeDemand> commit_charges_;
+  std::vector<std::array<int, 3>> commit_touched_edges_;
   const Constants constants_;
   // RRR slope multiplier. 1.0 leaves the cost surface unchanged.
   double cost_multiplier_ = 1.0;

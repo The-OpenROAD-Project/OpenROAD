@@ -328,6 +328,20 @@ void EstimateParasitics::addSignalLayer(odb::dbTech* tech,
   wire_rc.signal_layers.push_back(layer);
 }
 
+void EstimateParasitics::clearClkLayers(odb::dbTech* tech)
+{
+  if (auto it = wire_rc_.find(tech); it != wire_rc_.end()) {
+    it->second.clk_layers.clear();
+  }
+}
+
+void EstimateParasitics::clearSignalLayers(odb::dbTech* tech)
+{
+  if (auto it = wire_rc_.find(tech); it != wire_rc_.end()) {
+    it->second.signal_layers.clear();
+  }
+}
+
 void EstimateParasitics::sortClkAndSignalLayers()
 {
   auto sort_layers = [](const odb::dbTechLayer* a, const odb::dbTechLayer* b) {
