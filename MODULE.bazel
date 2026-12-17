@@ -168,6 +168,21 @@ bazel_dep(name = "libdeflate", version = "1.26")
 bazel_dep(name = "openmp", version = "21.1.5.bcr.2")
 bazel_dep(name = "kokkos", version = "5.2.2")
 bazel_dep(name = "kokkos_fft", version = "2.0.0")
+bazel_dep(name = "opensta", version = "3.2.0")
+
+# OpenSTA, at the commit of The-OpenROAD-Project/OpenSTA that OpenROAD
+# builds against.
+#
+# archive_override rather than git_override: a non-registry override is
+# fetched during resolution of every bazel command, so git_override makes
+# every build need git access to github.com.
+archive_override(
+    module_name = "opensta",
+    integrity = "sha256-Ose9vPW5EBk9zisXF7fjfHtldR8KCL/7PrBikarmRqQ=",
+    strip_prefix = "OpenSTA-480a5f4e7f0c015f8930bbd5c3d1d7dada48d3ad",
+    urls = ["https://github.com/The-OpenROAD-Project/OpenSTA/archive/480a5f4e7f0c015f8930bbd5c3d1d7dada48d3ad.tar.gz"],
+)
+
 bazel_dep(name = "or-tools", version = "9.15")
 
 # spdlog < 1.16.0.bcr.2's BUILD.bazel calls the native cc_test rule, which
