@@ -621,8 +621,11 @@ NegotiationLegalizer::SearchWindow NegotiationLegalizer::buildSearchWindow(
 // wavefronts of increasing displacement, with branch-and-bound pruning
 // ===========================================================================
 
-std::pair<int, int> NegotiationLegalizer::findBestLocation(int cell_idx,
-                                                           int iter) const
+std::pair<int, int> NegotiationLegalizer::findBestLocation(
+    int cell_idx,
+    int iter,
+    ReadBounds* read_bounds,
+    const bool ignore_self) const
 {
   const NegCell& cell = cells_[cell_idx];
 
@@ -685,7 +688,16 @@ std::pair<int, int> NegotiationLegalizer::findBestLocation(int cell_idx,
       return;
     }
 
-    double cost = negotiationCost(cell_idx, target_x, target_y, best_cost);
+    if (read_bounds != nullptr) {
+      read_bounds->x_min = std::min(read_bounds->x_min, target_x);
+      read_bounds->x_max
+          = std::max(read_bounds->x_max, target_x + cell.width - 1);
+      read_bounds->y_min = std::min(read_bounds->y_min, target_y);
+      read_bounds->y_max
+          = std::max(read_bounds->y_max, target_y + cell.height - 1);
+    }
+    double cost
+        = negotiationCost(cell_idx, target_x, target_y, best_cost, ignore_self);
     if (cost > best_cost || (cost == best_cost && rank >= best_rank)) {
       // Already loses on displacement + congestion, or ties the incumbent
       // with a losing rank — the DRC term below only adds cost, so neither
@@ -959,7 +971,8 @@ std::pair<int, int> NegotiationLegalizer::findBestLocation(int cell_idx,
 double NegotiationLegalizer::negotiationCost(int cell_idx,
                                              int x,
                                              int y,
-                                             double abort_bound) const
+                                             double abort_bound,
+                                             const bool ignore_self) const
 {
   const NegCell& cell = cells_[cell_idx];
   double cost = targetCost(cell_idx, x, y);
@@ -978,8 +991,11 @@ double NegotiationLegalizer::negotiationCost(int cell_idx,
         return cost + kInfCost;  // blockage
       }
       // Congestion term: h * p  (Eq. 10).
-      // Usage is incremented by 1 to account for this cell being placed.
-      const auto usageWithCell = static_cast<double>(g.usage + 1);
+      const bool in_self = ignore_self && gx >= cell.x
+                           && gx < cell.x + cell.width && gy >= cell.y
+                           && gy < cell.y + cell.height;
+      const auto usageWithCell
+          = static_cast<double>(g.usage + (in_self ? 0 : 1));
       const auto cap = static_cast<double>(g.capacity);
       const double penalty = usageWithCell / cap;
       cost += g.hist_cost * penalty;
