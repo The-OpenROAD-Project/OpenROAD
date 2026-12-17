@@ -871,10 +871,11 @@ bool BufferSiteFinder::judgeUpsize(odb::dbInst* inst,
   // With no usable area both shares read 1 and cancel, so a cell that grows
   // takes a whole window's worth and one that does not takes nothing.
   const bool grows = footprintArea(master) > footprintArea(inst->getMaster());
-  const float growth
-      = fill.usable > 0.0 ? footprintShare(master, fill.usable)
-                                - footprintShare(inst->getMaster(), fill.usable)
-                          : (grows ? 1.0f : 0.0f);
+  float growth = grows ? 1.0f : 0.0f;
+  if (fill.usable > 0.0) {
+    growth = footprintShare(master, fill.usable)
+             - footprintShare(inst->getMaster(), fill.usable);
+  }
   // Refused in a GCell more congested than the mean between the instance and
   // its loads, clamped to kMinCeiling and kMaxCeiling, or than kMinCeiling
   // without loads.
