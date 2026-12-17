@@ -628,7 +628,12 @@ proc set_cts_latency_offset { args } {
   sta::check_float "-offset" $offset
   set seconds [sta::time_ui_sta $offset]
   set prop [odb::dbDoubleProperty_find $inst cts_latency_offset]
-  if { $prop == "NULL" } {
+  if { $seconds == 0.0 } {
+    # No offset is no property: the sink is balanced as if never set.
+    if { $prop != "NULL" } {
+      odb::dbProperty_destroy $prop
+    }
+  } elseif { $prop == "NULL" } {
     odb::dbDoubleProperty_create $inst cts_latency_offset $seconds
   } else {
     $prop setValue $seconds

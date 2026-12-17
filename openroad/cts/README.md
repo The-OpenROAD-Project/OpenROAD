@@ -121,7 +121,7 @@ macro with, the `max_clock_tree_path` of its clock pin, also when the
 macro sits behind a clock gate, inverter, or buffer, or its clock drives
 only macros. The offset is stored on the instance as the
 `cts_latency_offset` double property, in seconds, and must be set before
-`clock_tree_synthesis`. If CTS does
+`clock_tree_synthesis`; an offset of 0 removes the property. If CTS does
 not apply an offset, because the instance is not a sink of a clock CTS
 builds or `-no_insertion_delay` is set, `clock_tree_synthesis` stops with
 an error. Only the latency balancer reads the property: STA, the H-tree,

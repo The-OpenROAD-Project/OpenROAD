@@ -53,3 +53,11 @@ foreach bad {{-offset 0.01 no_such_inst} {inst_0} {-offset 0.01 ff0}} {
   puts $err
 }
 
+# An offset of 0 removes the property, so the macro is balanced as if
+# never set.
+set_cts_latency_offset -offset 0 inst_0
+puts "Offset 0 removes the property:\
+  [expr {
+  [odb::dbDoubleProperty_find [[ord::get_db_block] findInst inst_0] \
+    cts_latency_offset] eq "NULL"
+}]"

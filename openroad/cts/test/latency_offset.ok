@@ -83,3 +83,4 @@ CTS-0609
 CTS-0607
 [ERROR CTS-0612] set_cts_latency_offset: ff0 is not a block (hard macro).
 CTS-0612
+Offset 0 removes the property: 1
