@@ -11,6 +11,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -179,6 +180,12 @@ class RepairTargetCollector
   // Re-run the one group query behind the WNS/TNS numbers. Cheap enough to
   // call per reported row, and keeps them live as repair edits the netlist.
   void refreshGroupSlacks();
+  // Drop cached path pointers for the path group before timing or netlist
+  // edits invalidate them.
+  void clearGroupWorstPaths();
+  // Off by default so legacy phases do not keep path pointers across edits.
+  // This setting takes effect during refreshGroupSlacks().
+  void setCacheGroupWorstPaths(bool cache);
   sta::Slack getPathSlackByIndex(const sta::Pin* endpoint_pin, int path_index);
   const vector<std::pair<const sta::Pin*, sta::Slack>>& getViolatingEndpoints()
       const
@@ -352,6 +359,13 @@ class RepairTargetCollector
   // Endpoints violating within the selected path group, with their group
   // slack. Source of the group aware WNS/TNS; empty when unrestricted.
   PathGroupFilter::GroupSlacks group_slacks_;
+  // Graph-owned worst path pointer per violating endpoint in the selected
+  // group. Filled by refreshGroupSlacks() when enabled and cleared before
+  // netlist edits.
+  std::unordered_map<const sta::Vertex*, sta::Path*> group_worst_paths_;
+  bool cache_group_worst_paths_{false};
+
+  sta::Path* cachedWorstSlackPath(sta::Vertex* endpoint) const;
 
   // === Pin data maintenance =================================================
   void updatePinData(const sta::Pin* pin, pinData& pd);
