@@ -125,29 +125,33 @@ class PathGroupFilter
 
   using GroupSlacks = std::vector<std::pair<const sta::Pin*, sta::Slack>>;
 
-  // One endpoint's worst slack and graph-owned path within the selected group.
-  struct GroupEndpoint
+  // One endpoint's vertex, worst slack, and graph-owned path within the
+  // selected group. The graph owns the paths, and pointers stay valid until
+  // timing or netlist edits.
+  struct GroupEndpointEnd
   {
+    sta::Vertex* vertex;
     const sta::Pin* pin;
     sta::Slack slack;
     sta::Path* path;
   };
-  using GroupEndpoints = std::vector<GroupEndpoint>;
 
   // Every endpoint at or below `slack_max` in the selected group, worst first,
-  // carrying each endpoint's graph-owned worst path in the group.  Runs on
-  // `pool` when non-null with worker threads and the endpoint count is at least
-  // `min_parallel_endpoints`; otherwise runs on the caller thread.  Empty when
-  // no group is selected.
-  GroupEndpoints groupEndpointPaths(const sta::MinMax* min_max,
-                                    sta::Slack slack_max,
-                                    size_t max_endpoints = 0,
-                                    utl::ThreadPool* pool = nullptr,
-                                    size_t min_parallel_endpoints = 0) const;
+  // carrying each endpoint's vertex and graph-owned worst path in the group.
+  // Runs on `pool` when non-null with worker threads and the endpoint count is
+  // at least `min_parallel_endpoints`; otherwise runs on the caller thread.
+  // Empty when no group is selected.
+  std::vector<GroupEndpointEnd> groupEndpointEnds(const sta::MinMax* min_max,
+                                                  sta::Slack slack_max,
+                                                  size_t max_endpoints = 0,
+                                                  utl::ThreadPool* pool
+                                                  = nullptr,
+                                                  size_t min_parallel_endpoints
+                                                  = 0) const;
 
   // Every endpoint at or below `slack_max` in the selected group, worst first,
   // from one bulk scan.  Uses `pool` and `min_parallel_endpoints` like
-  // groupEndpointPaths().  Empty when no group is selected.
+  // groupEndpointEnds().  Empty when no group is selected.
   GroupSlacks groupEndpointSlacks(const sta::MinMax* min_max,
                                   sta::Slack slack_max,
                                   size_t max_endpoints = 0,
@@ -179,8 +183,9 @@ class PathGroupFilter
  private:
   // Worst path end at `endpoint` within the group, nullopt when none.  Shared
   // by groupSlack() and findWorstSlackPath() so both answer from one query.
-  std::optional<GroupEndpoint> worstGroupEnd(sta::Vertex* endpoint,
-                                             const sta::MinMax* min_max) const;
+  std::optional<GroupEndpointEnd> worstGroupEnd(
+      sta::Vertex* endpoint,
+      const sta::MinMax* min_max) const;
   bool isPrimaryInput(const sta::Pin* pin) const;
   bool isPrimaryOutput(const sta::Pin* pin) const;
   bool isGatedClockEnable(const sta::Vertex* vertex) const;

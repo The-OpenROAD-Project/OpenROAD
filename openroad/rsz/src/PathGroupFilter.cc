@@ -300,20 +300,23 @@ class GroupEndVisitor final : public sta::PathEndVisitor
     if (!sta::PathGroups::inPathGroupNamed(path_end, group_name_, sta_)) {
       return;
     }
-    const sta::Slack slack_no_crpr = path_end->slackNoCrpr(sta_);
-    if (sta::delayIsInitValue(slack_no_crpr, sta::MinMax::min())
-        || !sta::delayLessEqual(slack_no_crpr, slack_max_, sta_)) {
-      return;
-    }
     // PathEndLatchCheck overrides requiredTime() via Latches::latchRequired()
     // without overriding requiredTimeNoCrpr(), so slackNoCrpr() is not a valid
     // lower bound on its true slack.
-    if (best_end_ != nullptr && !path_end->isLatchCheck()
-        && !sta::delayLessEqual(slack_no_crpr, best_slack_, sta_)) {
-      return;
+    if (!path_end->isLatchCheck()) {
+      const sta::Slack slack_no_crpr = path_end->slackNoCrpr(sta_);
+      if (sta::delayIsInitValue(slack_no_crpr, sta::MinMax::min())
+          || !sta::delayLessEqual(slack_no_crpr, slack_max_, sta_)) {
+        return;
+      }
+      if (best_end_ != nullptr
+          && !sta::delayLessEqual(slack_no_crpr, best_slack_, sta_)) {
+        return;
+      }
     }
     const sta::Slack slack = path_end->slack(sta_);
-    if (!sta::delayLessEqual(slack, slack_max_, sta_)) {
+    if (sta::delayIsInitValue(slack, sta::MinMax::min())
+        || !sta::delayLessEqual(slack, slack_max_, sta_)) {
       return;
     }
     if (best_end_ == nullptr
@@ -324,14 +327,15 @@ class GroupEndVisitor final : public sta::PathEndVisitor
     }
   }
 
-  std::optional<PathGroupFilter::GroupEndpoint> result(
-      const sta::Pin* pin) const
+  std::optional<PathGroupFilter::GroupEndpointEnd> result(
+      sta::Vertex* vertex) const
   {
     if (best_end_ == nullptr) {
       return std::nullopt;
     }
-    return PathGroupFilter::GroupEndpoint{
-        .pin = pin,
+    return PathGroupFilter::GroupEndpointEnd{
+        .vertex = vertex,
+        .pin = vertex->pin(),
         .slack = best_slack_,
         .path = best_end_->path(),
     };
@@ -539,7 +543,7 @@ std::optional<sta::Slack> PathGroupFilter::groupSlack(
   if (endpoint == nullptr) {
     return std::nullopt;
   }
-  const std::optional<GroupEndpoint> end = worstGroupEnd(endpoint, min_max);
+  const std::optional<GroupEndpointEnd> end = worstGroupEnd(endpoint, min_max);
   return end.has_value() ? std::optional<sta::Slack>(end->slack) : std::nullopt;
 }
 
@@ -550,7 +554,7 @@ sta::Path* PathGroupFilter::findWorstSlackPath(sta::Vertex* endpoint,
     return nullptr;
   }
   if (enabled()) {
-    if (const std::optional<GroupEndpoint> end
+    if (const std::optional<GroupEndpointEnd> end
         = worstGroupEnd(endpoint, min_max)) {
       return end->path;
     }
@@ -558,14 +562,14 @@ sta::Path* PathGroupFilter::findWorstSlackPath(sta::Vertex* endpoint,
   return sta_->vertexWorstSlackPath(endpoint, min_max);
 }
 
-PathGroupFilter::GroupEndpoints PathGroupFilter::groupEndpointPaths(
-    const sta::MinMax* min_max,
-    const sta::Slack slack_max,
-    const size_t max_endpoints,
-    utl::ThreadPool* pool,
-    const size_t min_parallel_endpoints) const
+std::vector<PathGroupFilter::GroupEndpointEnd>
+PathGroupFilter::groupEndpointEnds(const sta::MinMax* min_max,
+                                   const sta::Slack slack_max,
+                                   const size_t max_endpoints,
+                                   utl::ThreadPool* pool,
+                                   const size_t min_parallel_endpoints) const
 {
-  GroupEndpoints results;
+  std::vector<GroupEndpointEnd> results;
   if (!enabled()) {
     return results;
   }
@@ -593,7 +597,7 @@ PathGroupFilter::GroupEndpoints PathGroupFilter::groupEndpointPaths(
 
   auto scan_slice = [&](const size_t begin,
                         const size_t end,
-                        GroupEndpoints& local) {
+                        std::vector<GroupEndpointEnd>& local) {
     sta::VisitPathEnds visit_ends(sta_);
     GroupEndVisitor visitor(name, slack_max, sta_);
     for (size_t i = begin; i < end; ++i) {
@@ -606,7 +610,7 @@ PathGroupFilter::GroupEndpoints PathGroupFilter::groupEndpointPaths(
       visitor.reset(slack_max);
       visit_ends.visitPathEnds(
           vertex, scenes, min_max_all, /*filtered=*/false, &visitor);
-      if (std::optional<GroupEndpoint> ep = visitor.result(vertex->pin())) {
+      if (std::optional<GroupEndpointEnd> ep = visitor.result(vertex)) {
         local.push_back(*ep);
       }
     }
@@ -619,7 +623,7 @@ PathGroupFilter::GroupEndpoints PathGroupFilter::groupEndpointPaths(
         endpoints.size(), active_pool->threadCount() * kScanBlocksPerWorker);
     const size_t block_size
         = (endpoints.size() + block_count - 1) / block_count;
-    std::vector<GroupEndpoints> block_results(block_count);
+    std::vector<std::vector<GroupEndpointEnd>> block_results(block_count);
     std::vector<size_t> blocks(block_count);
     std::iota(blocks.begin(), blocks.end(), size_t{0});
     active_pool->parallelFor(blocks, [&](const size_t& block) {
@@ -628,19 +632,19 @@ PathGroupFilter::GroupEndpoints PathGroupFilter::groupEndpointPaths(
       scan_slice(begin, end, block_results[block]);
     });
     size_t total_size = 0;
-    for (const GroupEndpoints& local : block_results) {
+    for (const std::vector<GroupEndpointEnd>& local : block_results) {
       total_size += local.size();
     }
     results.reserve(total_size);
-    for (const GroupEndpoints& local : block_results) {
+    for (const std::vector<GroupEndpointEnd>& local : block_results) {
       results.insert(results.end(), local.begin(), local.end());
     }
   }
 
-  std::ranges::stable_sort(results,
-                           [&](const GroupEndpoint& a, const GroupEndpoint& b) {
-                             return sta::delayLess(a.slack, b.slack, sta_);
-                           });
+  std::ranges::stable_sort(
+      results, [&](const GroupEndpointEnd& a, const GroupEndpointEnd& b) {
+        return sta::delayLess(a.slack, b.slack, sta_);
+      });
   if (max_endpoints != 0 && results.size() > max_endpoints) {
     results.resize(max_endpoints);
   }
@@ -654,12 +658,12 @@ PathGroupFilter::GroupSlacks PathGroupFilter::groupEndpointSlacks(
     utl::ThreadPool* pool,
     const size_t min_parallel_endpoints) const
 {
-  const GroupEndpoints endpoints = groupEndpointPaths(
+  const std::vector<GroupEndpointEnd> ends = groupEndpointEnds(
       min_max, slack_max, max_endpoints, pool, min_parallel_endpoints);
   GroupSlacks slacks;
-  slacks.reserve(endpoints.size());
-  for (const GroupEndpoint& endpoint : endpoints) {
-    slacks.emplace_back(endpoint.pin, endpoint.slack);
+  slacks.reserve(ends.size());
+  for (const GroupEndpointEnd& end : ends) {
+    slacks.emplace_back(end.pin, end.slack);
   }
   return slacks;
 }
@@ -671,10 +675,10 @@ std::optional<PathGroupFilter::GroupWorst> PathGroupFilter::groupWorst(
 {
   // Try violating (and zero-slack) endpoints first so vertexMinSlack skips
   // positive-slack endpoints; fall back to INF only when violation-free.
-  GroupEndpoints worst = groupEndpointPaths(
+  std::vector<GroupEndpointEnd> worst = groupEndpointEnds(
       min_max, 0.0, /*max_endpoints=*/1, pool, min_parallel_endpoints);
   if (worst.empty()) {
-    worst = groupEndpointPaths(
+    worst = groupEndpointEnds(
         min_max, sta::INF, /*max_endpoints=*/1, pool, min_parallel_endpoints);
   }
   if (worst.empty()) {
@@ -686,7 +690,7 @@ std::optional<PathGroupFilter::GroupWorst> PathGroupFilter::groupWorst(
   };
 }
 
-std::optional<PathGroupFilter::GroupEndpoint> PathGroupFilter::worstGroupEnd(
+std::optional<PathGroupFilter::GroupEndpointEnd> PathGroupFilter::worstGroupEnd(
     sta::Vertex* endpoint,
     const sta::MinMax* min_max) const
 {
@@ -703,7 +707,7 @@ std::optional<PathGroupFilter::GroupEndpoint> PathGroupFilter::worstGroupEnd(
   GroupEndVisitor visitor(groupName(), sta::Slack(sta::INF), sta_);
   visit_ends.visitPathEnds(
       endpoint, scenes, min_max_all, /*filtered=*/false, &visitor);
-  return visitor.result(endpoint->pin());
+  return visitor.result(endpoint);
 }
 
 std::string_view PathGroupFilter::groupName() const
