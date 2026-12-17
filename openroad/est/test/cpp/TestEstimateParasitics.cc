@@ -14,6 +14,7 @@
 #include "odb/db.h"
 #include "odb/geom.h"
 #include "rsz/Resizer.hh"
+#include "sta/Delay.hh"
 #include "sta/Liberty.hh"
 #include "sta/MinMax.hh"
 #include "sta/Mode.hh"
@@ -1064,6 +1065,75 @@ TEST_F(TestEstimateParasitics, IdealClocksSkipHighFanout)
   ASSERT_NE(d_net, nullptr);
   EXPECT_FALSE(hasPi(clk_net));
   EXPECT_TRUE(hasPi(d_net));
+}
+
+TEST_F(TestEstimateParasitics,
+       EnsureWireParasiticInvalidatesDelaysForNonSkipNet)
+{
+  readVerilogAndSetup("TestEstimateParasitics.v", false);
+
+  sta::Pin* clk_pin = findTopPin("clk");
+  ASSERT_NE(clk_pin, nullptr);
+  makeClock("clk", clk_pin);
+
+  sta_->ensureGraph();
+  sta_->ensureLevelized();
+  resizer_.initBlock();
+  placeDesign();
+
+  const int dbu = block_->getTech()->getDbUnitsPerMicron();
+  odb::dbInst* reg0 = block_->findInst("reg0");
+  ASSERT_NE(reg0, nullptr);
+  reg0->setLocation(50 * dbu, 50 * dbu);
+
+  sta::Scene* scene = sta_->scenes().front();
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e5, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, scene, 1.0e5, 1.0e-10);
+  ep_.estimateWireParasitics();
+  sta_->updateTiming(true);
+  ASSERT_TRUE(sta_->search()->arrivalsValid());
+
+  sta::Pin* q0_drvr = db_network_->findPin("reg0/Q");
+  sta::Pin* q0_load = findTopPin("q0");
+  ASSERT_NE(q0_drvr, nullptr);
+  ASSERT_NE(q0_load, nullptr);
+  sta::Net* q0_net = flatNet(q0_load);
+  sta::Net* clk_net = flatNet(clk_pin);
+  ASSERT_NE(q0_net, nullptr);
+  ASSERT_NE(clk_net, nullptr);
+
+  const float initial_arrival = sta::delayAsFloat(
+      sta_->arrival(q0_load, sta::RiseFallBoth::rise(), sta::MinMax::max()));
+  ASSERT_GT(initial_arrival, 0.0f);
+  ASSERT_LT(initial_arrival, 1.0e-3f);
+
+  // Raise wire RC and re-estimate q0 via ensureWireParasitic() without an STA
+  // network edit so updateParasitics() will not revisit q0 once erased.
+  ep_.setHWireSignalRC(nullptr, scene, 1.0e7, 1.0e-9);
+  ep_.setVWireSignalRC(nullptr, scene, 1.0e7, 1.0e-9);
+  ASSERT_TRUE(sta_->search()->arrivalsValid());
+
+  ep_.setParasiticsSrc(ParasiticsSrc::kPlacement);
+  ep_.setIncrementalParasiticsEnabled(true);
+  ep_.parasiticsInvalid(q0_net);
+  ASSERT_TRUE(ep_.ensureWireParasitic(q0_drvr, q0_net));
+  EXPECT_FALSE(ep_.hasParasiticsInvalid());
+  EXPECT_FALSE(sta_->search()->arrivalsValid());
+
+  ep_.updateParasitics();
+  sta_->updateTiming(false);
+  const float updated_arrival = sta::delayAsFloat(
+      sta_->arrival(q0_load, sta::RiseFallBoth::rise(), sta::MinMax::max()));
+  EXPECT_GT(updated_arrival, initial_arrival);
+
+  // ensureWireParasitic() skips ideal clocks to match updateParasitics().
+  ASSERT_TRUE(sta_->isIdealClock(clk_pin, sta_->cmdMode()));
+  ASSERT_TRUE(sta_->search()->arrivalsValid());
+  ep_.parasiticsInvalid(clk_net);
+  ASSERT_TRUE(ep_.ensureWireParasitic(clk_pin, clk_net));
+  EXPECT_TRUE(sta_->search()->arrivalsValid());
+
+  ep_.setIncrementalParasiticsEnabled(false);
 }
 
 }  // namespace
