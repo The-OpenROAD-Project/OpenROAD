@@ -360,6 +360,7 @@ void CUGR::clear()
   incremental_routing_ = false;
   full_slack_update_done_ = false;
   parasitics_dirty_nets_.clear();
+  maze_scratch_.reset();
 }
 
 void CUGR::init(const int min_routing_layer,
@@ -895,8 +896,9 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
   accepted.reserve(net_indices.size());
   // Hoisted to reuse storage across NDR nets.
   GridGraphView<CostT> ndr_wire_cost_view;
-  // Edges of the tree being measured, reused across nets.
-  std::vector<std::array<int, 3>> touched_edges;
+  if (!maze_scratch_) {
+    maze_scratch_ = std::make_unique<MazeRouteScratch>();
+  }
   for (const int net_index : net_indices) {
     if (gr_nets_[net_index] == nullptr) {
       continue;
@@ -908,10 +910,7 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     // A rollback restores the route and the access points the maze re-selects.
     GRNet::SavedRoute old_route = net->saveRoute();
     // Overflow change of the transaction, measured on the touched edges.
-    grid_graph_->collectTreeEdges(*net, touched_edges);
-    double delta = -grid_graph_->sumOverflow(touched_edges);
-    grid_graph_->removeTreeUsage(*net);
-    delta += grid_graph_->sumOverflow(touched_edges);
+    double delta = grid_graph_->removeTreeUsageWithDelta(*net);
     grid_graph_->updateWireCostView(wire_cost_view, *net);
     // Checked where the maze reads the view, after every refresh so far.
     if (verify_view) {
@@ -937,7 +936,7 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     }
     const GridGraphView<CostT>& view_for_net
         = net->hasNdr() ? ndr_wire_cost_view : wire_cost_view;
-    MazeRoute maze_route(net, grid_graph_.get(), logger_);
+    MazeRoute maze_route(net, grid_graph_.get(), logger_, maze_scratch_.get());
     maze_route.constructSparsifiedGraph(view_for_net, grid);
     maze_route.run();
     std::shared_ptr<SteinerTreeNode> tree = maze_route.getSteinerTree();
@@ -954,10 +953,7 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     pattern_route.constructRoutingDAG();
     pattern_route.run();
 
-    grid_graph_->collectTreeEdges(*net, touched_edges);
-    delta -= grid_graph_->sumOverflow(touched_edges);
-    grid_graph_->addTreeUsage(*net);
-    delta += grid_graph_->sumOverflow(touched_edges);
+    delta += grid_graph_->addTreeUsageWithDelta(*net);
     // Relief neighbors move only if overflow drops and the route stays within
     // their length limit; others may move sideways.
     const double max_length = options.relief_max_length.empty()
