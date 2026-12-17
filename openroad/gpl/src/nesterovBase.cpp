@@ -2682,8 +2682,6 @@ void NesterovBase::initFillerGCells()
 
     fillerStor_.push_back(filler_gcell);
   }
-  // totalFillerArea_ = fillerStor_.size() * getFillerCellArea();
-  initial_filler_area_ = totalFillerArea_;
 }
 
 void NesterovBase::setIoPins(std::unique_ptr<IoPinBase> io_pins)
@@ -3343,13 +3341,10 @@ void NesterovBase::initDensity1()
   curCoordi_.resize(gCellSize, FloatPoint());
   nextCoordi_.resize(gCellSize, FloatPoint());
 
-  initCoordi_.resize(gCellSize, FloatPoint());
-
   snapshot_saved_ = false;
   snapshotCoordi_.clear();
   snapshotSLPCoordi_.clear();
   snapshotSLPSumGrads_.clear();
-  snapshotPrevSLPSumGrads_.clear();
 
   const auto& kokkos_ctx = nbc_->getKokkosContext();
   Kokkos::parallel_for(
@@ -3361,7 +3356,7 @@ void NesterovBase::initDensity1()
         updateDensityCoordiLayoutInside(gCell);
         int idx = it - nb_gcells_.begin();
         curSLPCoordi_[idx] = prevSLPCoordi_[idx] = curCoordi_[idx]
-            = initCoordi_[idx] = FloatPoint(gCell->dCx(), gCell->dCy());
+            = FloatPoint(gCell->dCx(), gCell->dCy());
       });
 
   // bin
@@ -3768,10 +3763,6 @@ void NesterovBase::updateInitialPrevSLPCoordi()
       });
 }
 
-void NesterovBase::updateDensityCenterCur()
-{
-  updateGCellDensityCenterLocation(curCoordi_);
-}
 void NesterovBase::updateDensityCenterCurSLP()
 {
   updateGCellDensityCenterLocation(curSLPCoordi_);
@@ -3779,10 +3770,6 @@ void NesterovBase::updateDensityCenterCurSLP()
 void NesterovBase::updateDensityCenterPrevSLP()
 {
   updateGCellDensityCenterLocation(prevSLPCoordi_);
-}
-void NesterovBase::updateDensityCenterNextSLP()
-{
-  updateGCellDensityCenterLocation(nextSLPCoordi_);
 }
 
 void NesterovBase::resetMinSumOverflow()
@@ -4088,7 +4075,6 @@ void NesterovBase::saveSnapshot()
   snapshotCoordi_ = curCoordi_;
   snapshotSLPCoordi_ = curSLPCoordi_;
   snapshotSLPSumGrads_ = curSLPSumGrads_;
-  snapshotPrevSLPSumGrads_ = prevSLPSumGrads_;
   snapshotDensityPenalty_ = densityPenalty_;
   snapshotStepLength_ = stepLength_;
   snapshot_saved_ = true;
@@ -4299,21 +4285,20 @@ bool NesterovBase::checkDivergence()
   return isDiverged_;
 }
 
-bool NesterovBase::revertToSnapshot()
+void NesterovBase::revertToSnapshot()
 {
   if (isConverged_ || !snapshot_saved_) {
-    return true;
+    return;
   }
-  // CPU semantics keep the pre-revert prevSLP coords (they are NOT part of
-  // the snapshot) and push them back to device below. With the
+  // CPU semantics keep the pre-revert prevSLP coords and grads (they are NOT
+  // part of the snapshot) and push them back to device below. With the
   // device-resident pipeline the host copies are stale — refresh first.
-  pullCoordsFromDevice();
+  pullSlpFromDevice();
   // revert back the current density penality
   curCoordi_ = snapshotCoordi_;
   curSLPCoordi_ = snapshotSLPCoordi_;
   curSLPSumGrads_ = snapshotSLPSumGrads_;
   cur_gradients_stale_ = false;
-  prevSLPSumGrads_ = snapshotPrevSLPSumGrads_;
   densityPenalty_ = snapshotDensityPenalty_;
   stepLength_ = snapshotStepLength_;
   if (io_) {
@@ -4344,8 +4329,6 @@ bool NesterovBase::revertToSnapshot()
   // landed.
   prev_reported_hpwl_ = 0;
   prev_reported_overflow_ = 0;
-
-  return true;
 }
 
 void NesterovBaseCommon::moveGCell(odb::dbInst* db_inst)
@@ -4482,7 +4465,7 @@ void NesterovBase::updateGCellState()
       updateDensityCoordiLayoutInside(gcell);
       const FloatPoint pt(gcell->dCx(), gcell->dCy());
       curSLPCoordi_[gcells_index] = prevSLPCoordi_[gcells_index]
-          = curCoordi_[gcells_index] = initCoordi_[gcells_index] = pt;
+          = curCoordi_[gcells_index] = pt;
       if (snapshot_saved_) {
         snapshotCoordi_[gcells_index] = snapshotSLPCoordi_[gcells_index] = pt;
       }
@@ -4998,7 +4981,6 @@ void NesterovBase::redistributeFillerCells()
     prevSLPCoordi_[i] = pos;
     nextCoordi_[i] = pos;
     nextSLPCoordi_[i] = pos;
-    initCoordi_[i] = pos;
     if (snapshot_saved_) {
       snapshotCoordi_[i] = pos;
       snapshotSLPCoordi_[i] = pos;
@@ -5152,7 +5134,6 @@ void NesterovBase::swapAndPopParallelVectors(size_t remove_index,
     swapAndPop(snapshotCoordi_, remove_index, last_index);
     swapAndPop(snapshotSLPCoordi_, remove_index, last_index);
     swapAndPop(snapshotSLPSumGrads_, remove_index, last_index);
-    swapAndPop(snapshotPrevSLPSumGrads_, remove_index, last_index);
   }
   swapAndPop(curSLPCoordi_, remove_index, last_index);
   swapAndPop(curSLPSumGrads_, remove_index, last_index);
@@ -5164,7 +5145,6 @@ void NesterovBase::swapAndPopParallelVectors(size_t remove_index,
   swapAndPop(densityGrads_, remove_index, last_index);
   swapAndPop(curCoordi_, remove_index, last_index);
   swapAndPop(nextCoordi_, remove_index, last_index);
-  swapAndPop(initCoordi_, remove_index, last_index);
 }
 
 void NesterovBase::rebindHandleIndex(size_t nb_index)
@@ -5215,7 +5195,6 @@ void NesterovBase::appendParallelVectors()
     snapshotCoordi_.emplace_back();
     snapshotSLPCoordi_.emplace_back();
     snapshotSLPSumGrads_.emplace_back();
-    snapshotPrevSLPSumGrads_.emplace_back();
   }
   curSLPCoordi_.emplace_back();
   curSLPSumGrads_.emplace_back();
@@ -5227,7 +5206,6 @@ void NesterovBase::appendParallelVectors()
   densityGrads_.emplace_back();
   curCoordi_.emplace_back();
   nextCoordi_.emplace_back();
-  initCoordi_.emplace_back();
 }
 
 void NesterovBaseCommon::printGCells()
@@ -5306,12 +5284,10 @@ void NesterovBase::writeGCellVectorsToCSV(const std::string& filename,
 
     add_header("curCoordi");
     add_header("nextCoordi");
-    add_header("initCoordi");
 
     add_header("snapshotCoordi");
     add_header("snapshotSLPCoordi");
     add_header("snapshotSLPSumGrads");
-    add_header("snapshotPrevSLPSumGrads");
 
     file << "\n";
   }
@@ -5342,17 +5318,15 @@ void NesterovBase::writeGCellVectorsToCSV(const std::string& filename,
 
     add_value(curCoordi_);
     add_value(nextCoordi_);
-    add_value(initCoordi_);
 
     if (snapshot_saved_) {
       add_value(snapshotCoordi_);
       add_value(snapshotSLPCoordi_);
       add_value(snapshotSLPSumGrads_);
-      add_value(snapshotPrevSLPSumGrads_);
     } else {
       // Snapshot vectors are allocated on the first snapshot; write zeros
       // until then so every row matches the header.
-      for (int k = 0; k < 4; ++k) {
+      for (int k = 0; k < 3; ++k) {
         file << ",0,0";
       }
     }

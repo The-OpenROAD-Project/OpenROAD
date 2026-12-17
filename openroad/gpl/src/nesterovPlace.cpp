@@ -265,13 +265,8 @@ void NesterovPlace::reset()
 {
   log_ = nullptr;
 
-  densityPenaltyStor_.clear();
-
-  densityPenaltyStor_.shrink_to_fit();
-
   baseWireLengthCoef_ = 0;
   wireLengthCoefX_ = wireLengthCoefY_ = 0;
-  prevHpwl_ = 0;
   num_region_diverged_ = 0;
   diverge_revert_count_ = 0;
   is_diverge_snapshot_saved_ = false;
@@ -1253,7 +1248,6 @@ PlaceResult NesterovPlace::doNesterovPlace(int start_iter)
   }
 
   for (auto& nb : nbVec_) {
-    nb->setIter(start_iter);
     nb->setMaxPhiCoefChanged(false);
     nb->resetMinSumOverflow();
     nb->resetConverged();
