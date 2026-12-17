@@ -531,6 +531,7 @@ struct TileVisibility
   // Leaves *this unchanged when a value in json has the wrong type.
   void parseFromJson(const boost::json::object& json);
 
+  // True for a null net: a pin with no net has no net type to hide.
   bool isNetVisible(odb::dbNet* net) const;
   bool isInstVisible(odb::dbInst* inst, sta::dbSta* sta) const;
   // Pin names show only together with the pins they name.
@@ -546,6 +547,7 @@ struct TileVisibility
   // computed the category (e.g. the tile render loop) avoid reclassifying.
   bool isCategoryVisible(InstCategory cat) const;
 
+  // False for a null net: a pin with no net has no net to select.
   bool isNetSelectable(odb::dbNet* net) const;
   bool isInstSelectable(odb::dbInst* inst, sta::dbSta* sta) const;
   bool isSiteSelectable(const std::string& site_name) const;
