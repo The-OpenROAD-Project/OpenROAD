@@ -8,6 +8,7 @@
 // definition of these.
 
 #include <algorithm>
+#include <cstdint>
 #include <iterator>
 #include <map>
 #include <string>

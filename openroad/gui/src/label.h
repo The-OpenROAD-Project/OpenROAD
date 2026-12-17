@@ -13,6 +13,7 @@
 #include "gui/gui.h"
 #include "odb/db.h"
 #include "odb/geom.h"
+#include "web/core.h"
 
 namespace odb {
 class Point;

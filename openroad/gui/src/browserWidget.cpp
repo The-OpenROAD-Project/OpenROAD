@@ -32,6 +32,7 @@
 #include "odb/PtrSetMap.h"
 #include "odb/db.h"
 #include "utl/Logger.h"
+#include "web/core.h"
 
 Q_DECLARE_METATYPE(odb::dbInst*);
 Q_DECLARE_METATYPE(odb::dbModule*);

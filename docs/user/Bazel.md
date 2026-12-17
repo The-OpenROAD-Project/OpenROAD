@@ -638,6 +638,10 @@ At this point, use your favorite preformance tool, such as the Linx Perf tool:
 
     perf top
 
+or VTune, which needs a `--config=profile` build on Linux:
+
+    OPENROAD_EXE=$(pwd)/bazel-bin/openroad/openroad vtune -collect hotspots make --dir ~/OpenROAD-flow-scripts/flow/ DESIGN_CONFIG=designs/asap7/gcd/config.mk clean_floorplan floorplan
+
 Perhaps attach gdb and use ctrl-c from the command line? Use gdb with an IDE, emacs, or vim?
 
     $ gdb bazel-bin/openroad/openroad

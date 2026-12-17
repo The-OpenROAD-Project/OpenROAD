@@ -21,6 +21,7 @@
 #include "odb/db.h"
 #include "odb/dbChipCallBackObj.h"
 #include "odb/geom.h"
+#include "web/core.h"
 
 namespace utl {
 class Logger;
