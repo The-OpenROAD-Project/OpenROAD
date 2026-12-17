@@ -229,7 +229,7 @@ void FlexGridGraph::initNodes(const frDesign* design,
     const frMIdx line_size = horz ? x_size : y_size;
     for (frMIdx line = 0; line < num_lines; line++) {
       frMIdx& start = line_start_[line_base_[z] + line];
-      if (start == 0) {
+      if (start == 0 || kStoreAllLines) {
         start = capacity;
         capacity += line_size;
       }

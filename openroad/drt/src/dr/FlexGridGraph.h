@@ -1188,8 +1188,12 @@ class FlexGridGraph
 
 #ifdef DEBUG_DRT_UNDERFLOW
   static constexpr int cost_bits = 16;
+  // Unstored lines share one spare line, which pools their cost counts, so
+  // the underflow checks need every line stored.
+  static constexpr bool kStoreAllLines = true;
 #else
   static constexpr int cost_bits = 8;
+  static constexpr bool kStoreAllLines = false;
 #endif
 
   struct Node
@@ -1249,9 +1253,10 @@ class FlexGridGraph
   frVector<Node> nodes_;
   // The nodes of a layer lie on lines along its preferred direction: rows on a
   // horizontal layer and columns on a vertical one. Only lines that have an
-  // edge store state. line_start_[line_base_[z] + line] is the index of the
-  // line's first node. Every unstored line shares the spare line at
-  // spare_line_start_, whose state is never read for a node with an edge.
+  // edge store state, unless kStoreAllLines. line_start_[line_base_[z] + line]
+  // is the index of the line's first node. Every unstored line shares the spare
+  // line at spare_line_start_, whose state is never read for a node with an
+  // edge.
   std::vector<frMIdx> line_base_;
   std::vector<frMIdx> line_start_;
   frMIdx spare_line_start_ = 0;
