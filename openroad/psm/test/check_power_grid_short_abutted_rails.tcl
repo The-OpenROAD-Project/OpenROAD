@@ -4,12 +4,12 @@
 # so it has to be matched to the rail through the pins around it.
 #
 # The cells on the left (lo, pin, and hi) must never be reported.  The ones
-# to the right of them are controls that must be, see the DEF.
+# to the right of them are controls that must be, see short_rails.def.
 source helpers.tcl
 
 read_lef sky130hd/sky130hd.tlef
 read_lef short_rails.lef
-read_def check_power_grid_short_abutted_rails.def
+read_def short_rails.def
 
 foreach net {VDD VSS} {
   catch { check_power_grid -net $net -dont_require_terminals } err

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -928,29 +929,16 @@ IRSolver::LayerPolygons IRSolver::getMasterObstructions(
   return filtered_obstructions;
 }
 
-bool IRSolver::isPinOfNet(odb::dbITerm* iterm) const
-{
-  if (iterm->getNet() == net_) {
-    return true;
-  }
-
-  // A supply pin with no net that lands on a supply of the same type is
-  // connected to it by abutment, the netlist just does not hold that
-  // connection. Tap and filler cells are placed this way. A pin of the other
-  // supply, or a signal pin, is still a short.
-  return iterm->getNet() == nullptr
-         && iterm->getSigType() == net_->getSigType();
-}
-
 odb::PtrMap<odb::dbTechLayer, IRSolver::InstPinTree>
-IRSolver::buildInstPinTrees() const
+IRSolver::buildInstPinTrees(const bool check_placed) const
 {
   odb::PtrMap<odb::dbMTerm, LayerPolygons> master_terms;
   odb::PtrMap<odb::dbTechLayer, std::vector<std::pair<odb::Rect, InstPinShape>>>
       pins;
   for (odb::dbITerm* iterm : net_->getITerms()) {
     odb::dbInst* inst = iterm->getInst();
-    if (!inst->isPlaced()) {
+    const odb::dbPlacementStatus status = inst->getPlacementStatus();
+    if (check_placed ? !status.isPlaced() : !status.isFixed()) {
       continue;
     }
 
@@ -983,13 +971,14 @@ IRSolver::buildInstPinTrees() const
 std::vector<odb::Polygon> IRSolver::removeAbuttedPins(
     odb::dbInst* inst,
     odb::dbTechLayer* layer,
-    const odb::Polygon& overlap)
+    const odb::Polygon& overlap,
+    const bool check_placed)
 {
   using boost::polygon::operators::operator&=;
   using boost::polygon::operators::operator-=;
 
   if (!inst_pin_trees_) {
-    inst_pin_trees_ = buildInstPinTrees();
+    inst_pin_trees_ = buildInstPinTrees(check_placed);
   }
   const auto find_tree = inst_pin_trees_->find(layer);
   if (find_tree == inst_pin_trees_->end()) {
@@ -1010,17 +999,22 @@ std::vector<odb::Polygon> IRSolver::removeAbuttedPins(
     return {overlap};
   }
 
-  // Wells are pins too and cover half of the cell, so only the metal of the
-  // pins shows where the rail of the instance is
+  // Only a pin on the next routing layer shows where the rail of the instance
+  // is. Wells are pins too and cover half of the cell, and a pin further up
+  // can cover metal that has nothing to do with it. A pin without a net does
+  // not count, it has to be connected for the rail to be on the net.
   odb::geom::BoostPolygonSet own_pins;
   const odb::dbTransform xform = inst->getTransform();
   for (odb::dbITerm* iterm : inst->getITerms()) {
-    if (!isPinOfNet(iterm)) {
+    if (iterm->getNet() != net_) {
       continue;
     }
     for (const auto& [pin_layer, polygons] :
          getMasterTerms(iterm->getMTerm())) {
-      if (pin_layer->getRoutingLevel() == 0) {
+      if (pin_layer->getRoutingLevel() == 0
+          || pin_layer->isBackside() != layer->isBackside()
+          || std::abs(pin_layer->getRoutingLevel() - layer->getRoutingLevel())
+                 != 1) {
         continue;
       }
       for (odb::Polygon polygon : polygons) {
@@ -1114,7 +1108,16 @@ bool IRSolver::findShorts(bool check_placed)
     odb::dbMaster* master = inst->getMaster();
     const odb::dbTransform xform = inst->getTransform();
     for (odb::dbITerm* iterm : inst->getITerms()) {
-      if (isPinOfNet(iterm)) {
+      if (iterm->getNet() == net_) {
+        continue;
+      }
+
+      if (iterm->getNet() == nullptr
+          && iterm->getSigType() == net_->getSigType()) {
+        // A supply pin with no net that lands on a supply of the same type
+        // is connected to it by abutment, the netlist just does not hold
+        // that connection. Tap and filler cells are placed this way. A pin
+        // of the other supply, or a signal pin, is still a short.
         continue;
       }
 
@@ -1160,7 +1163,8 @@ bool IRSolver::findShorts(bool check_placed)
         xform.apply(transformed_obs);
         for (const auto& overlap :
              determineShortShapes(layer, transformed_obs, true)) {
-          for (const auto& shorted : removeAbuttedPins(inst, layer, overlap)) {
+          for (const auto& shorted :
+               removeAbuttedPins(inst, layer, overlap, check_placed)) {
             if (!addShort(
                     std::make_unique<IRShortInst>(layer, shorted, inst))) {
               return false;

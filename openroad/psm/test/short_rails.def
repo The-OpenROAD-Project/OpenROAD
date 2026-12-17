@@ -1,0 +1,100 @@
+# Three abutted rows with a met1 rail on each row edge: VSS at y = 0um and
+# y = 5.440um, VDD at y = 2.720um and y = 8.160um.
+#
+# The li1 VDD pin of pin reaches into the li1 obstruction of lo, and its li1
+# VSS pin into the one of hi.  Each is one rail of one net, not a short.
+#
+# The controls are, all on li1 at the VDD rail at y = 2.720um:
+#   a VDD wire, and not a pin, over the obstruction of wire
+#   flip, upside down, so its obstruction there is under its VSS pin.  Its
+#   met1 pins short both nets as well.
+#   well, which has no metal pin over its obstruction
+#   open, whose supply pins have no net
+#   far, whose supply pin is on met2 and not on the layer over li1
+#   fixed, the only fixed cell, with a VDD wire over its obstruction.  The
+#   pin of fixed_pin covers the wire, but is not there when floorplanning.
+VERSION 5.8 ;
+DIVIDERCHAR "/" ;
+BUSBITCHARS "[]" ;
+DESIGN short_abutted_rails ;
+UNITS DISTANCE MICRONS 1000 ;
+DIEAREA ( 0 0 ) ( 34040 8160 ) ;
+ROW ROW_0 unithd 0 0 N DO 74 BY 1 STEP 460 0 ;
+ROW ROW_1 unithd 0 2720 FS DO 74 BY 1 STEP 460 0 ;
+ROW ROW_2 unithd 0 5440 N DO 74 BY 1 STEP 460 0 ;
+COMPONENTS 14 ;
+    - lo RAIL_OBS + PLACED ( 0 0 ) N ;
+    - pin RAIL_PIN + PLACED ( 0 2720 ) FS ;
+    - hi RAIL_OBS + PLACED ( 0 5440 ) N ;
+    - wire RAIL_OBS + PLACED ( 4600 0 ) N ;
+    - flip RAIL_OBS + PLACED ( 9200 0 ) FS ;
+    - flip_pin RAIL_PIN + PLACED ( 9200 2720 ) FS ;
+    - well RAIL_NO_PIN + PLACED ( 13800 0 ) N ;
+    - well_pin RAIL_PIN + PLACED ( 13800 2720 ) FS ;
+    - open RAIL_OBS + PLACED ( 18400 0 ) N ;
+    - open_pin RAIL_PIN + PLACED ( 18400 2720 ) FS ;
+    - far RAIL_MET2 + PLACED ( 23000 0 ) N ;
+    - far_pin RAIL_PIN + PLACED ( 23000 2720 ) FS ;
+    - fixed RAIL_OBS + FIXED ( 27600 0 ) N ;
+    - fixed_pin RAIL_PIN + PLACED ( 27600 2720 ) FS ;
+END COMPONENTS
+SPECIALNETS 2 ;
+    - VDD
+      ( lo VPWR )
+      ( pin VPWR )
+      ( hi VPWR )
+      ( wire VPWR )
+      ( flip VPWR )
+      ( flip_pin VPWR )
+      ( well_pin VPWR )
+      ( open_pin VPWR )
+      ( far VPWR )
+      ( far_pin VPWR )
+      ( fixed VPWR )
+      ( fixed_pin VPWR )
+      ( lo VPB )
+      ( pin VPB )
+      ( hi VPB )
+      ( wire VPB )
+      ( flip VPB )
+      ( flip_pin VPB )
+      ( well VPB )
+      ( well_pin VPB )
+      ( open_pin VPB )
+      ( far VPB )
+      ( far_pin VPB )
+      ( fixed VPB )
+      ( fixed_pin VPB )
+      + USE POWER
+      + ROUTED met1 480 + SHAPE FOLLOWPIN ( 0 2720 ) ( 34040 2720 )
+      NEW met1 480 + SHAPE FOLLOWPIN ( 0 8160 ) ( 34040 8160 )
+      NEW met2 480 + SHAPE STRIPE ( 33350 2720 ) ( 33350 8160 )
+      NEW met1 0 + SHAPE STRIPE ( 33350 2720 ) M1M2_PR
+      NEW met1 0 + SHAPE STRIPE ( 33350 8160 ) M1M2_PR
+      NEW met1 0 + SHAPE STRIPE ( 24840 2720 ) M1M2_PR
+      NEW li1 170 + SHAPE STRIPE ( 4600 2720 ) ( 8280 2720 )
+      NEW li1 0 + SHAPE STRIPE ( 6440 2720 ) L1M1_PR
+      NEW li1 170 + SHAPE STRIPE ( 27600 2720 ) ( 31280 2720 )
+      NEW li1 0 + SHAPE STRIPE ( 29440 2720 ) L1M1_PR ;
+    - VSS
+      ( lo VGND )
+      ( pin VGND )
+      ( hi VGND )
+      ( wire VGND )
+      ( flip VGND )
+      ( flip_pin VGND )
+      ( well_pin VGND )
+      ( open_pin VGND )
+      ( far VGND )
+      ( far_pin VGND )
+      ( fixed VGND )
+      ( fixed_pin VGND )
+      + USE GROUND
+      + ROUTED met1 480 + SHAPE FOLLOWPIN ( 0 0 ) ( 34040 0 )
+      NEW met1 480 + SHAPE FOLLOWPIN ( 0 5440 ) ( 34040 5440 )
+      NEW met1 0 + SHAPE STRIPE ( 24840 0 ) M1M2_PR
+      NEW met2 480 + SHAPE STRIPE ( 32200 0 ) ( 32200 5440 )
+      NEW met1 0 + SHAPE STRIPE ( 32200 0 ) M1M2_PR
+      NEW met1 0 + SHAPE STRIPE ( 32200 5440 ) M1M2_PR ;
+END SPECIALNETS
+END DESIGN

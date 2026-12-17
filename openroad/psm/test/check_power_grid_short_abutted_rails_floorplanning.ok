@@ -1,0 +1,8 @@
+[INFO ODB-0227] LEF file: sky130hd/sky130hd.tlef, created 13 layers, 25 vias
+[INFO ODB-0227] LEF file: short_rails.lef, created 4 library cells
+[INFO ODB-0128] Design: short_abutted_rails
+[INFO ODB-0131]     Created 14 components and 40 component-terminals.
+[INFO ODB-0132]     Created 2 special nets and 34 connections.
+[WARNING PSM-0043] Shorted shape on net VDD to instance fixed at (27.600um, 2.635um) - (31.280um, 2.720um), layer: li1.
+[ERROR PSM-0069] Check connectivity failed on VDD.
+PSM-0069

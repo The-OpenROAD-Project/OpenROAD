@@ -1,4 +1,4 @@
-# Masters used by check_power_grid_short_abutted_rails, which draw the li1
+# Masters used by the check_power_grid_short_abutted_rails tests, which draw the li1
 # half of a li1/met1 supply rail in different ways.
 VERSION 5.8 ;
 BUSBITCHARS "[]" ;
@@ -80,6 +80,46 @@ MACRO RAIL_OBS
       RECT 0 2.635 3.68 2.805 ;
   END
 END RAIL_OBS
+
+# The li1 rails are obstructions and the supply pins are on met2, so there
+# is a layer between them
+MACRO RAIL_MET2
+  CLASS CORE ;
+  ORIGIN 0 0 ;
+  FOREIGN RAIL_MET2 0 0 ;
+  SIZE 3.68 BY 2.72 ;
+  SYMMETRY X Y ;
+  SITE unithd ;
+  PIN VGND
+    DIRECTION INOUT ;
+    USE GROUND ;
+    PORT
+      LAYER met2 ;
+        RECT 0 -0.240 3.68 0.240 ;
+    END
+  END VGND
+  PIN VPWR
+    DIRECTION INOUT ;
+    USE POWER ;
+    PORT
+      LAYER met2 ;
+        RECT 0 2.480 3.68 2.960 ;
+    END
+  END VPWR
+  PIN VPB
+    DIRECTION INOUT ;
+    USE POWER ;
+    PORT
+      LAYER nwell ;
+        RECT -0.19 1.305 3.87 2.91 ;
+    END
+  END VPB
+  OBS
+    LAYER li1 ;
+      RECT 0 -0.085 3.68 0.085 ;
+      RECT 0 2.635 3.68 2.805 ;
+  END
+END RAIL_MET2
 
 # The li1 rails are obstructions and the only supply pin is a well, which
 # says nothing about what net the li1 is on

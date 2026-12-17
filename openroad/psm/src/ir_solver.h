@@ -199,18 +199,20 @@ class IRSolver
   // the master removed from them.
   LayerPolygons getMasterObstructions(odb::dbMaster* master) const;
   LayerPolygons getMasterTerms(odb::dbMTerm* mterm) const;
-  // True when the pin is on the net, or is a supply pin of the same type
-  // that the netlist leaves without a net.
-  bool isPinOfNet(odb::dbITerm* iterm) const;
-  // The pins of the net on each routing layer, for removeAbuttedPins.
-  odb::PtrMap<odb::dbTechLayer, InstPinTree> buildInstPinTrees() const;
+  // The pins of the net on each routing layer, for removeAbuttedPins. Holds
+  // the instances the check looks at, only the fixed ones unless
+  // check_placed.
+  odb::PtrMap<odb::dbTechLayer, InstPinTree> buildInstPinTrees(
+      bool check_placed) const;
   // Takes the metal that is on the net out of an overlap between an
   // obstruction of the instance and the net. An obstruction has no net, but
-  // a rail drawn as one is on the net when it is under the instance's own
-  // pin of the net and abuts into the pin of another instance.
+  // a rail drawn as one is on the net when the instance's own pin of the net
+  // covers it on the next routing layer and it abuts into the pin of another
+  // instance.
   std::vector<odb::Polygon> removeAbuttedPins(odb::dbInst* inst,
                                               odb::dbTechLayer* layer,
-                                              const odb::Polygon& overlap);
+                                              const odb::Polygon& overlap,
+                                              bool check_placed);
   std::vector<odb::Polygon> determineShortShapes(odb::dbTechLayer* layer,
                                                  const odb::Polygon& polygon,
                                                  bool require_overlap
