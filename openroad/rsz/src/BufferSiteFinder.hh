@@ -306,7 +306,8 @@ class BufferSiteFinder
   bool onSites(const odb::Point& at, odb::dbMaster* master);
 
   // Nearest aligned spot to `desired` inside `bounds` whose `master`-sized
-  // footprint `accept` takes, a footprint at a time for `max_rings` rings.
+  // footprint `accept` takes, trying every site within `max_rings` footprints
+  // in x and rows in y.
   std::optional<odb::Point> searchSpot(
       const odb::Rect& bounds,
       const odb::Point& desired,

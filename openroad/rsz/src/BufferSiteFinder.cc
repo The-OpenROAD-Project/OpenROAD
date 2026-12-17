@@ -365,33 +365,46 @@ std::optional<odb::Point> BufferSiteFinder::searchSpot(
   const auto anchor_row
       = std::ranges::lower_bound(grid->row_y, anchor.y()) - grid->row_y.begin();
 
-  // Walk outwards a footprint at a time, so the footprints tile the rows
-  // without overlapping and the first one taken is the nearest.
-  for (int ring = 0; ring <= max_rings; ring++) {
-    for (int dy = -ring; dy <= ring; dy++) {
-      for (int dx = -ring; dx <= ring; dx++) {
-        if (std::max(std::abs(dx), std::abs(dy)) != ring) {
-          continue;  // walked by an earlier, closer ring
-        }
-        const int row = static_cast<int>(anchor_row) + dy;
-        if (row < 0 || std::cmp_greater_equal(row, grid->row_y.size())) {
-          continue;
-        }
-        const int x = anchor.x() + (dx * width);
-        if (x < grid->x_min || x + width > grid->x_max) {
-          continue;
-        }
-        const odb::Rect footprint(
-            x, grid->row_y[row], x + width, grid->row_y[row] + height);
-        // The origin, not the whole footprint: a cell wider than the bounds
-        // belongs to the area holding its lower-left corner.
-        if (!holds(bounds, odb::Point(footprint.xMin(), footprint.yMin()))) {
-          continue;
-        }
-        if (accept(footprint)) {
-          return odb::Point(footprint.xMin(), footprint.yMin());
-        }
-      }
+  // Every row origin and site within `max_rings` footprints of the anchor
+  // whose origin is inside the bounds: a cell wider than the bounds belongs to
+  // the area holding its lower-left corner. Stepping a site at a time finds a
+  // gap that is not a whole number of footprints from the anchor.
+  const int row_lo = std::max(0, static_cast<int>(anchor_row) - max_rings);
+  const int row_hi = std::min(static_cast<int>(grid->row_y.size()) - 1,
+                              static_cast<int>(anchor_row) + max_rings);
+  const int reach = max_rings * width;
+  const int x_lo = std::max({bounds.xMin(), anchor.x() - reach, grid->x_min});
+  const int x_hi
+      = std::min({bounds.xMax() - 1, anchor.x() + reach, grid->x_max - width});
+  if (x_lo > x_hi) {
+    return std::nullopt;
+  }
+  const int site = grid->site_width;
+  const int first_x
+      = grid->x_min + ((x_lo - grid->x_min + site - 1) / site) * site;
+
+  // Nearest first, by Manhattan distance, then by position.
+  std::vector<std::pair<int64_t, odb::Point>> spots;
+  for (int row = row_lo; row <= row_hi; row++) {
+    const int y = grid->row_y[row];
+    if (y < bounds.yMin() || y >= bounds.yMax()) {
+      continue;
+    }
+    for (int x = first_x; x <= x_hi; x += site) {
+      const odb::Point at(x, y);
+      spots.emplace_back(odb::Point::manhattanDistance(at, anchor), at);
+    }
+  }
+  std::ranges::sort(spots, [](const auto& a, const auto& b) {
+    if (a.first != b.first) {
+      return a.first < b.first;
+    }
+    return std::pair(a.second.y(), a.second.x())
+           < std::pair(b.second.y(), b.second.x());
+  });
+  for (const auto& [distance, at] : spots) {
+    if (accept(odb::Rect(at.x(), at.y(), at.x() + width, at.y() + height))) {
+      return at;
     }
   }
   return std::nullopt;
@@ -425,8 +438,8 @@ std::optional<odb::Point> BufferSiteFinder::findFreeSite(const Site& site,
     return std::nullopt;
   }
 
-  // Just enough rings to cover the GCell: searchSpot() steps a footprint in x
-  // and a row in y, and clips to `bounds`.
+  // Just enough rings to cover the GCell: a ring is a footprint in x and a row
+  // in y, and searchSpot() clips to `bounds`.
   const int width = static_cast<int>(master->getWidth());
   const int rings_x = width > 0 ? site.region.dx() / width + 1 : 1;
   const int rings_y
