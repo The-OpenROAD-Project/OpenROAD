@@ -5,6 +5,7 @@
 #include <bitset>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <iterator>
 #include <limits>
@@ -804,8 +805,13 @@ bool FlexGridGraph::isExpandable(const FlexWavefrontGrid& currGrid,
     frCoord halfWidth
         = (frCoord) getTech()->getLayer(getLayerNum(currGrid.z()))->getWidth()
           / 2;
+    // A step that crosses pass-through nodes leaves the source on the same
+    // track, so it gets the same check as a step from a non-source node.
+    const bool crossed
+        = std::abs(next.x() - currGrid.x()) + std::abs(next.y() - currGrid.y())
+          > 1;
     if (ndr_->getWidth(currGrid.z()) > 2 * halfWidth
-        && !isSrc(currGrid.x(), currGrid.y(), currGrid.z())) {
+        && (crossed || !isSrc(currGrid.x(), currGrid.y(), currGrid.z()))) {
       halfWidth = ndr_->getWidth(currGrid.z()) / 2;
       // if the expansion goes parallel to a die border and the wire goes out of
       // the die box, forbid expansion
