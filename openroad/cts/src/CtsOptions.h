@@ -142,6 +142,8 @@ class CtsOptions : public odb::dbBlockCallBackObj
     return skip_nets_names.str();
   }
   void resetSkipNets() { skipNets_.clear(); }
+  // A clock net CTS must not change: dont_touch, special, or in -skip_nets.
+  bool isFrozenClockNet(odb::dbNet* net) const;
   void setMetricsFile(const std::string& metricFile)
   {
     metricFile_ = metricFile;

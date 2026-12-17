@@ -133,6 +133,12 @@ class LatencyBalancer
       const std::vector<odb::dbITerm*>& sinksInput);
   bool propagateClock(odb::dbITerm* input);
   bool isSink(odb::dbITerm* iterm);
+  // The arrival of a propagating cell whose output net CTS must not change
+  // (CtsOptions::isFrozenClockNet): no delay buffers go on that net, so the
+  // cell is balanced as one sink at the average arrival of the sinks below
+  // it. Empty when there are none.
+  std::optional<float> frozenNetArrival(odb::dbNet* topNet,
+                                        odb::dbITerm* input);
 
   void showGraph();
 

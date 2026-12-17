@@ -256,6 +256,14 @@ void LatencyBalancer::buildGraph(odb::dbNet* clkInputNet)
         graph_.push_back(std::move(sinkNode));
         graph_[driverId].childrenIds.push_back(sinkId);
 
+        // No delay buffers go on a net CTS must not change.
+        if (!sink
+            && options_->isFrozenClockNet(
+                sinkInst->getFirstOutput()->getNet())) {
+          graph_[sinkId].arrival = frozenNetArrival(clkInputNet, sinkIterm);
+          continue;
+        }
+
         if (!useful_skew_
             && inst2builder_.find(sinkName) != inst2builder_.end()) {
           auto builder = inst2builder_[sinkName];
@@ -994,6 +1002,29 @@ bool LatencyBalancer::propagateClock(odb::dbITerm* input)
   }
 
   return false;
+}
+
+std::optional<float> LatencyBalancer::frozenNetArrival(odb::dbNet* topNet,
+                                                       odb::dbITerm* input)
+{
+  debugPrint(logger_,
+             CTS,
+             "insertion delay",
+             2,
+             "{}: output net is not changed, balanced as one sink",
+             input->getInst()->getName());
+  if (useful_skew_) {
+    return 0.0f;
+  }
+  float sumArrivals = 0.0;
+  unsigned numSinks = 0;
+  computeSinkArrivalRecur(topNet, input, sumArrivals, numSinks);
+  if (numSinks == 0) {
+    return std::nullopt;
+  }
+  const float aveArrival = sumArrivals / numSinks;
+  worseDelay_ = std::max(worseDelay_, aveArrival);
+  return aveArrival;
 }
 
 bool LatencyBalancer::isSink(odb::dbITerm* iterm)

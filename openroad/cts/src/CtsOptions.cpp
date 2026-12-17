@@ -24,6 +24,12 @@ void CtsOptions::inDbInstCreate(odb::dbInst* inst)
   recordBuffer(inst->getMaster(), getType(inst));
 }
 
+bool CtsOptions::isFrozenClockNet(odb::dbNet* net) const
+{
+  return net->isDoNotTouch() || net->isSpecial()
+         || std::ranges::find(skipNets_, net) != skipNets_.end();
+}
+
 void CtsOptions::limitSinkClusteringSizes(unsigned limit)
 {
   unsigned new_size = limit;
