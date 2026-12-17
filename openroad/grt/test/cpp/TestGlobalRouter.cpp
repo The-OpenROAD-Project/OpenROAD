@@ -538,6 +538,107 @@ TEST_F(GlobalRouterTest, CugrImplicitMazeRouteAndCommitDeltaPreserveDemand)
   EXPECT_FALSE(grt_.getRoutes().empty());
 }
 
+TEST_F(GlobalRouterTest, CugrReliefIndexMatchesBruteForce)
+{
+  grt_.setUseCUGR(true);
+  grt_.setAllowCongestion(true);
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(4);
+  grt_.addLayerAdjustment(2, 0.85f);
+  grt_.addLayerAdjustment(3, 0.85f);
+  grt_.addLayerAdjustment(4, 0.85f);
+  logger_.setDebugLevel(utl::GRT, "verify_relief_index", 1);
+
+  auto finish_and_count_checks = [&](const char* pass_name) {
+    logger_.redirectStringBegin();
+    EXPECT_NO_THROW(grt_.endIncremental(/*save_guides=*/true)) << pass_name;
+    const std::string log = logger_.redirectStringEnd();
+    int checks = 0;
+    std::istringstream stream(log);
+    std::string line;
+    while (std::getline(stream, line)) {
+      if (line.find("[DEBUG GRT-verify_relief_index] verified ")
+          != std::string::npos) {
+        ++checks;
+      }
+    }
+    return checks;
+  };
+
+  ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/true));
+  grt_.startIncremental();
+
+  // Move cells to force incremental overflow relief on existing routed nets.
+  int moved_insts = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (inst->getPlacementStatus() == odb::dbPlacementStatus::PLACED) {
+      int x = 0;
+      int y = 0;
+      inst->getLocation(x, y);
+      inst->setLocation(x + 8000, y + 6000);
+      if (++moved_insts == 12) {
+        break;
+      }
+    }
+  }
+  ASSERT_GT(moved_insts, 0);
+  EXPECT_GT(finish_and_count_checks("initial relief"), 0);
+
+  // Add nets across the congested core so dirty refresh inserts them into tiles
+  // before a later pass queries them as non-candidate relief neighbors.
+  grt_.startIncremental();
+  const odb::Rect die = block_->getDieArea();
+  std::vector<odb::dbNet*> extra_nets;
+  for (int i = 0; i < 6; ++i) {
+    const int offset = (i - 2) * 4000;
+    odb::dbNet* net = makeTwoPinNet(
+        "cugr_relief_extra_" + std::to_string(i),
+        {die.xMin() + die.dx() / 4, die.yMin() + die.dy() / 2 + offset},
+        {die.xMin() + 3 * die.dx() / 4, die.yMin() + die.dy() / 2 + offset});
+    ASSERT_NE(net, nullptr);
+    extra_nets.push_back(net);
+  }
+  EXPECT_GT(finish_and_count_checks("add extra nets"), 0);
+
+  // Move other cells while leaving extra_nets untouched so they must be found
+  // via incremental dirty refresh, not the initial index build.
+  grt_.startIncremental();
+  moved_insts = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (inst->getPlacementStatus() == odb::dbPlacementStatus::PLACED) {
+      int x = 0;
+      int y = 0;
+      inst->getLocation(x, y);
+      inst->setLocation(x - 4000, y - 3000);
+      if (++moved_insts == 20) {
+        break;
+      }
+    }
+  }
+  EXPECT_GT(finish_and_count_checks("dirty refresh"), 0);
+
+  // Destroy the newly indexed nets and move cells again to exercise stale
+  // entries left in tile buckets for deleted nets.
+  grt_.startIncremental();
+  for (odb::dbNet* net : extra_nets) {
+    odb::dbNet::destroy(net);
+  }
+  moved_insts = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (inst->getPlacementStatus() == odb::dbPlacementStatus::PLACED) {
+      int x = 0;
+      int y = 0;
+      inst->getLocation(x, y);
+      inst->setLocation(x + 6000, y - 4000);
+      if (++moved_insts == 20) {
+        break;
+      }
+    }
+  }
+  EXPECT_GT(finish_and_count_checks("deleted nets"), 0);
+  EXPECT_FALSE(grt_.getRoutes().empty());
+}
+
 TEST_F(GlobalRouterTest, GlobalRouteVerboseLogsCpuTime)
 {
   grt_.setVerbose(false);

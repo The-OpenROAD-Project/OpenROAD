@@ -4052,9 +4052,11 @@ void RepairChannelStraps::repairGridChannels(
     areas_repaired.insert(channel.area);
   }
 
-  // make the vias
+  // make the vias, repairing them as Grid::makeShapes() does: a repair strap
+  // cut short by an obstruction can end partway across the shape it connects
+  // to, where the via cannot be built until the strap is extended over it
   if (!areas_repaired.empty()) {
-    grid->makeVias(global_shapes, obstructions);
+    grid->makeVias(global_shapes, obstructions, obstructions);
   }
 
   if (!areas_repaired.empty()) {
