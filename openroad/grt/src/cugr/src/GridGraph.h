@@ -148,6 +148,9 @@ class GridGraph
    * @param net_factor  Per-net, per-layer demand multiplier.
    *                    Default 1.0 = no NDR.
    *
+   * Must be called serially when `getCostMultiplier() != 1.0` because it
+   * populates a mutable logistic cache.
+   *
    * @returns Wire cost in the same units as the maze's cost view.
    */
   CostT getWireCost(int layer_index,
@@ -163,6 +166,8 @@ class GridGraph
 
   // Congestion cost of the pad a via stack spanning [low, high] at `loc`
   // puts on `layer`'s flanking edges (see forEachStackFlankEdgeImpl).
+  // Must be called serially when `getCostMultiplier() != 1.0` because
+  // `getWireCost` populates a mutable logistic cache.
   CostT getStackPadCost(int layer,
                         int low,
                         int high,
@@ -208,6 +213,8 @@ class GridGraph
    * in `congestionCost`, shared by `getWireCost` and the wire-cost views.
    * Used by CUGR's iterative RRR loop to raise the congestion cost between
    * iterations. The default value 1.0 leaves the cost surface unchanged.
+   * While the multiplier is not 1.0, `getWireCost` and `getStackPadCost`
+   * populate a mutable cache and must be called serially.
    *
    * @param m New multiplier value. Must be > 0.
    */
@@ -537,10 +544,13 @@ class GridGraph
                              double multiplier) const;
   void refreshEdgeLogistic(int layer_index, GraphEdge& edge) const;
   void refreshAllEdgeLogistics();
+  // Must run serially. Lazily caches logistics when `cost_multiplier_ != 1.0`.
   double rrrEdgeLogistic(int layer_index,
                          size_t slot,
                          const GraphEdge& edge) const;
+  // Advances the generation counter to invalidate the cache in constant time.
   void invalidateRrrLogistics();
+  // Verifies cached default and RRR logistics match direct evaluation.
   void verifyLogisticCache() const;
 
   // Flat storage keeps consecutive edges along a layer's preferred routing

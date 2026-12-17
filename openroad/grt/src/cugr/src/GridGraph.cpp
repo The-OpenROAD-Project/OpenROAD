@@ -1,7 +1,12 @@
 #include "GridGraph.h"
 
+#ifndef NDEBUG
+#include <omp.h>
+#endif
+
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -514,6 +519,7 @@ double GridGraph::rrrEdgeLogistic(const int layer_index,
                                   const size_t slot,
                                   const GraphEdge& edge) const
 {
+  assert(!omp_in_parallel());
   if (rrr_logistic_gen_.empty()) {
     rrr_logistic_val_.resize(graph_edges_.size());
     rrr_logistic_gen_.assign(graph_edges_.size(), 0);
