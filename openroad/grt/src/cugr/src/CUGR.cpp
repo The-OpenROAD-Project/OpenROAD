@@ -169,8 +169,7 @@ void stableSortNets(std::vector<int>& net_indices,
   });
 }
 
-// Per-3D-edge key used by saveCongestion() to attribute wires and via
-// stubs to specific edges.
+// Per-3D-edge key used to attribute wires and via stubs to specific edges.
 using EdgeKey = std::tuple<int, int, int>;  // (layer, x, y)
 struct EdgeKeyHash
 {
@@ -361,6 +360,7 @@ void CUGR::clear()
   incremental_routing_ = false;
   full_slack_update_done_ = false;
   parasitics_dirty_nets_.clear();
+  maze_scratch_.reset();
 }
 
 void CUGR::init(const int min_routing_layer,
@@ -896,8 +896,9 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
   accepted.reserve(net_indices.size());
   // Hoisted to reuse storage across NDR nets.
   GridGraphView<CostT> ndr_wire_cost_view;
-  // Edges of the tree being measured, reused across nets.
-  std::vector<std::array<int, 3>> touched_edges;
+  if (!maze_scratch_) {
+    maze_scratch_ = std::make_unique<MazeRouteScratch>();
+  }
   for (const int net_index : net_indices) {
     if (gr_nets_[net_index] == nullptr) {
       continue;
@@ -909,10 +910,7 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     // A rollback restores the route and the access points the maze re-selects.
     GRNet::SavedRoute old_route = net->saveRoute();
     // Overflow change of the transaction, measured on the touched edges.
-    grid_graph_->collectTreeEdges(*net, touched_edges);
-    double delta = -grid_graph_->sumOverflow(touched_edges);
-    grid_graph_->removeTreeUsage(*net);
-    delta += grid_graph_->sumOverflow(touched_edges);
+    double delta = grid_graph_->removeTreeUsageWithDelta(*net);
     grid_graph_->updateWireCostView(wire_cost_view, *net);
     // Checked where the maze reads the view, after every refresh so far.
     if (verify_view) {
@@ -938,7 +936,7 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     }
     const GridGraphView<CostT>& view_for_net
         = net->hasNdr() ? ndr_wire_cost_view : wire_cost_view;
-    MazeRoute maze_route(net, grid_graph_.get(), logger_);
+    MazeRoute maze_route(net, grid_graph_.get(), logger_, maze_scratch_.get());
     maze_route.constructSparsifiedGraph(view_for_net, grid);
     maze_route.run();
     std::shared_ptr<SteinerTreeNode> tree = maze_route.getSteinerTree();
@@ -955,10 +953,7 @@ double CUGR::mazeRoute(std::vector<int>& net_indices,
     pattern_route.constructRoutingDAG();
     pattern_route.run();
 
-    grid_graph_->collectTreeEdges(*net, touched_edges);
-    delta -= grid_graph_->sumOverflow(touched_edges);
-    grid_graph_->addTreeUsage(*net);
-    delta += grid_graph_->sumOverflow(touched_edges);
+    delta += grid_graph_->addTreeUsageWithDelta(*net);
     // Relief neighbors move only if overflow drops and the route stays within
     // their length limit; others may move sideways.
     const double max_length = options.relief_max_length.empty()
@@ -2708,68 +2703,119 @@ void CUGR::saveCongestion()
   const int y_size = grid_graph_->getYSize();
   const int num_layers = grid_graph_->getNumLayers();
 
-  // Walk every routed net's tree to gather per 3D edge (layer, x, y):
-  //   - wire_count: number of same-layer wire segments crossing the edge
-  //   - wire_nets:  the nets that own those wires
-  //   - via_nets:   the nets that own vias whose stub demand commitTree()
-  //                 attributes to this edge (the same neighbours commitTree
-  //                 itself touches)
-  std::unordered_map<EdgeKey, int, EdgeKeyHash> wire_count;
-  std::unordered_map<EdgeKey, odb::PtrSet<odb::dbNet>, EdgeKeyHash> wire_nets;
-  std::unordered_map<EdgeKey, odb::PtrSet<odb::dbNet>, EdgeKeyHash> via_nets;
-
-  auto attribute_via = [&](int low,
-                           int high,
-                           int vx,
-                           int vy,
-                           odb::dbNet* db_net) {
-    // Same edges commitTree() deposits stub demand on.
-    grid_graph_->forEachStackFlankEdge(
-        low,
-        high,
-        {vx, vy},
-        {},
-        [&](int l, PointT edge_loc, CapacityT /*demand*/, double /*factor*/) {
-          via_nets[{l, edge_loc.x(), edge_loc.y()}].insert(db_net);
-        });
+  // Pre-collect overflowed edges so the net walk only attributes nets that
+  // cross one. Skip layers below min_routing_layer: their 0-capacity edges
+  // only carry pin-access via demand.
+  struct OverflowEdge
+  {
+    int layer;
+    int x;
+    int y;
+    double cap;
+    double demand;
   };
+  std::vector<OverflowEdge> overflow_edges;
+  std::vector<int> overflow_slot(
+      static_cast<size_t>(num_layers) * x_size * y_size, -1);
+  std::vector<uint8_t> has_overflow_xy(static_cast<size_t>(x_size) * y_size, 0);
+  for (int l = constants_.min_routing_layer; l < num_layers; l++) {
+    const int direction = grid_graph_->getLayerDirection(l);
+    const int x_max = (direction == MetalLayer::H) ? x_size - 1 : x_size;
+    const int y_max = (direction == MetalLayer::H) ? y_size : y_size - 1;
+    for (int x = 0; x < x_max; x++) {
+      for (int y = 0; y < y_max; y++) {
+        const GraphEdge& e = grid_graph_->getEdge(l, x, y);
+        const double cap = std::max(e.capacity, 0.0);
+        if (e.demand <= cap) {
+          continue;
+        }
+        const int slot = static_cast<int>(overflow_edges.size());
+        overflow_edges.push_back({
+            .layer = l,
+            .x = x,
+            .y = y,
+            .cap = cap,
+            .demand = e.demand,
+        });
+        overflow_slot[grid_graph_->edgeFlatIndex(l, x, y)] = slot;
+        has_overflow_xy[static_cast<size_t>(x) * y_size + y] = 1;
+        const int x2 = x + (direction == MetalLayer::H ? 1 : 0);
+        const int y2 = y + (direction == MetalLayer::V ? 1 : 0);
+        has_overflow_xy[static_cast<size_t>(x2) * y_size + y2] = 1;
+      }
+    }
+  }
+  if (overflow_edges.empty()) {
+    return;
+  }
+
+  std::vector<int> wire_count(overflow_edges.size(), 0);
+  std::vector<odb::PtrSet<odb::dbNet>> edge_sources(overflow_edges.size());
+  std::vector<const GRTreeNode*> stack;
 
   for (const auto& gr_net : gr_nets_) {
-    if (gr_net == nullptr) {
-      continue;
-    }
-    if (!gr_net->getRoutingTree()) {
+    if (gr_net == nullptr || !gr_net->getRoutingTree()) {
       continue;
     }
     odb::dbNet* db_net = gr_net->getDbNet();
-    GRTreeNode::preorder(
-        gr_net->getRoutingTree(), [&](const std::shared_ptr<GRTreeNode>& node) {
-          for (const auto& child : node->getChildren()) {
-            if (node->getLayerIdx() == child->getLayerIdx()) {
-              const int l = node->getLayerIdx();
-              const int dir = grid_graph_->getLayerDirection(l);
-              if (dir == MetalLayer::H) {
-                const int y = node->y();
-                const auto [lx, hx] = std::minmax({node->x(), child->x()});
-                for (int x = lx; x < hx; x++) {
-                  wire_count[{l, x, y}]++;
-                  wire_nets[{l, x, y}].insert(db_net);
-                }
-              } else {
-                const int x = node->x();
-                const auto [ly, hy] = std::minmax({node->y(), child->y()});
-                for (int y = ly; y < hy; y++) {
-                  wire_count[{l, x, y}]++;
-                  wire_nets[{l, x, y}].insert(db_net);
-                }
+    stack.clear();
+    stack.push_back(gr_net->getRoutingTree().get());
+    while (!stack.empty()) {
+      const GRTreeNode* node = stack.back();
+      stack.pop_back();
+      for (const auto& child : node->getChildren()) {
+        stack.push_back(child.get());
+        if (node->getLayerIdx() == child->getLayerIdx()) {
+          const int l = node->getLayerIdx();
+          if (l < constants_.min_routing_layer) {
+            continue;
+          }
+          const int dir = grid_graph_->getLayerDirection(l);
+          if (dir == MetalLayer::H) {
+            const int y = node->y();
+            const auto [lx, hx] = std::minmax({node->x(), child->x()});
+            for (int x = lx; x < hx; x++) {
+              const int slot
+                  = overflow_slot[grid_graph_->edgeFlatIndex(l, x, y)];
+              if (slot >= 0) {
+                wire_count[slot]++;
+                edge_sources[slot].insert(db_net);
               }
-            } else {
-              const auto [min_l, max_l]
-                  = std::minmax({node->getLayerIdx(), child->getLayerIdx()});
-              attribute_via(min_l, max_l, node->x(), node->y(), db_net);
+            }
+          } else {
+            const int x = node->x();
+            const auto [ly, hy] = std::minmax({node->y(), child->y()});
+            for (int y = ly; y < hy; y++) {
+              const int slot
+                  = overflow_slot[grid_graph_->edgeFlatIndex(l, x, y)];
+              if (slot >= 0) {
+                wire_count[slot]++;
+                edge_sources[slot].insert(db_net);
+              }
             }
           }
-        });
+        } else if (has_overflow_xy[static_cast<size_t>(node->x()) * y_size
+                                   + node->y()]) {
+          const auto [min_l, max_l]
+              = std::minmax({node->getLayerIdx(), child->getLayerIdx()});
+          grid_graph_->forEachStackFlankEdge(
+              min_l,
+              max_l,
+              {node->x(), node->y()},
+              {},
+              [&](int l,
+                  PointT edge_loc,
+                  CapacityT /*demand*/,
+                  double /*factor*/) {
+                const int slot = overflow_slot[grid_graph_->edgeFlatIndex(
+                    l, edge_loc.x(), edge_loc.y())];
+                if (slot >= 0) {
+                  edge_sources[slot].insert(db_net);
+                }
+              });
+        }
+      }
+    }
   }
 
   odb::dbMarkerCategory* h_subcat = nullptr;
@@ -2783,79 +2829,45 @@ void CUGR::saveCongestion()
     return {lx, ly, lx + gridline_size, ly + gridline_size};
   };
 
-  // Emit one marker per congested 3D edge, tagged with its routing
-  // layer. Comment carries capacity/usage/congestion and the source of
-  // the congestion (wire segments, via stubs, or both). Skip sub-min
-  // layers: their 0-capacity edges carry only pin-access via demand and
-  // would otherwise emit false congestion markers.
-  for (int l = constants_.min_routing_layer; l < num_layers; l++) {
-    const int direction = grid_graph_->getLayerDirection(l);
-    odb::dbTechLayer* db_layer = tech->findRoutingLayer(l + 1);
-    const int x_max = (direction == MetalLayer::H) ? x_size - 1 : x_size;
-    const int y_max = (direction == MetalLayer::H) ? y_size : y_size - 1;
-    for (int x = 0; x < x_max; x++) {
-      for (int y = 0; y < y_max; y++) {
-        const GraphEdge& e = grid_graph_->getEdge(l, x, y);
-        const double cap = std::max(e.capacity, 0.0);
-        const double demand = e.demand;
-        if (demand <= cap) {
-          continue;
-        }
-        const int cap_int = static_cast<int>(std::round(cap));
-        const int demand_int = static_cast<int>(std::round(demand));
-        // Compute overflow on the unrounded values so a fractional
-        // demand > capacity excess (common after the floor-to-1
-        // adjustment when via-stub demand pushes an integer-capacity
-        // edge slightly over) still produces a marker. Display value
-        // is rounded up to the nearest integer so the comment never
-        // shows "overflow:0" on a tile we just flagged.
-        // TODO: update congestion report and ODB markers with double
-        // for capacities and usages.
-        const int overflow_int
-            = std::max(1, static_cast<int>(std::ceil(demand - cap)));
+  for (size_t slot = 0; slot < overflow_edges.size(); slot++) {
+    const OverflowEdge& oe = overflow_edges[slot];
+    const int direction = grid_graph_->getLayerDirection(oe.layer);
+    odb::dbTechLayer* db_layer = tech->findRoutingLayer(oe.layer + 1);
+    const int cap_int = static_cast<int>(std::round(oe.cap));
+    const int demand_int = static_cast<int>(std::round(oe.demand));
+    const int overflow_int
+        = std::max(1, static_cast<int>(std::ceil(oe.demand - oe.cap)));
 
-        const auto wc_it = wire_count.find({l, x, y});
-        const int wires = wc_it != wire_count.end() ? wc_it->second : 0;
-        const bool wires_overflow = static_cast<double>(wires) > cap;
-        const bool vias_contribute = (demand - wires) > 0;
-        std::string kind = "vias";
-        if (wires_overflow) {
-          kind = vias_contribute ? "wires + vias" : "wires";
-        }
+    const int wires = wire_count[slot];
+    const bool wires_overflow = static_cast<double>(wires) > oe.cap;
+    const bool vias_contribute = (oe.demand - wires) > 0;
+    std::string kind = "vias";
+    if (wires_overflow) {
+      kind = vias_contribute ? "wires + vias" : "wires";
+    }
 
-        odb::dbMarkerCategory*& subcat
-            = direction == MetalLayer::H ? h_subcat : v_subcat;
-        if (subcat == nullptr) {
-          subcat = odb::dbMarkerCategory::create(tool_category,
-                                                 direction == MetalLayer::H
-                                                     ? "Horizontal congestion"
-                                                     : "Vertical congestion");
-        }
-        odb::dbMarker* marker = odb::dbMarker::create(subcat);
-        if (marker == nullptr) {
-          continue;
-        }
-        marker->addShape(cell_box(x, y));
-        if (db_layer != nullptr) {
-          marker->setTechLayer(db_layer);
-        }
-        marker->setComment("capacity:" + std::to_string(cap_int) + " usage:"
-                           + std::to_string(demand_int) + " congestion:"
-                           + std::to_string(overflow_int) + " (" + kind + ")");
+    odb::dbMarkerCategory*& subcat
+        = direction == MetalLayer::H ? h_subcat : v_subcat;
+    if (subcat == nullptr) {
+      subcat = odb::dbMarkerCategory::create(tool_category,
+                                             direction == MetalLayer::H
+                                                 ? "Horizontal congestion"
+                                                 : "Vertical congestion");
+    }
+    odb::dbMarker* marker = odb::dbMarker::create(subcat);
+    if (marker == nullptr) {
+      continue;
+    }
+    marker->addShape(cell_box(oe.x, oe.y));
+    if (db_layer != nullptr) {
+      marker->setTechLayer(db_layer);
+    }
+    marker->setComment("capacity:" + std::to_string(cap_int)
+                       + " usage:" + std::to_string(demand_int) + " congestion:"
+                       + std::to_string(overflow_int) + " (" + kind + ")");
 
-        odb::PtrSet<odb::dbNet> sources;
-        auto wn_it = wire_nets.find({l, x, y});
-        if (wn_it != wire_nets.end()) {
-          sources.insert(wn_it->second.begin(), wn_it->second.end());
-        }
-        auto vn_it = via_nets.find({l, x, y});
-        if (vn_it != via_nets.end()) {
-          sources.insert(vn_it->second.begin(), vn_it->second.end());
-        }
-        for (odb::dbNet* net : sources) {
-          marker->addSource(net);
-        }
-      }
+    for (odb::dbNet* net : edge_sources[slot]) {
+      marker->addSource(net);
     }
   }
 }

@@ -52,6 +52,7 @@ static double lineSegment(double X, double x1, double x2, double y1, double y2)
 
 void extDistRC::interpolate(uint32_t d, extDistRC* rc1, extDistRC* rc2)
 {
+  Reset();
   sep_ = d;
   coupling_
       = lineSegment(d, rc1->sep_, rc2->sep_, rc1->coupling_, rc2->coupling_);
@@ -66,6 +67,7 @@ double extDistRC::interpolate_res(uint32_t d, extDistRC* rc2)
 
 void extDistRC::set(uint32_t d, double cc, double fr, double a, double r)
 {
+  Reset();
   sep_ = d;
   coupling_ = cc;
   fringe_ = fr;
@@ -75,6 +77,7 @@ void extDistRC::set(uint32_t d, double cc, double fr, double a, double r)
 
 void extDistRC::readRC(Parser* parser, double dbFactor)
 {
+  Reset();
   sep_ = lround(dbFactor * 1000 * parser->getDouble(0));
   coupling_ = parser->getDouble(1) / dbFactor;
   fringe_ = parser->getDouble(2) / dbFactor;
@@ -83,6 +86,7 @@ void extDistRC::readRC(Parser* parser, double dbFactor)
 
 void extDistRC::readRC_res2(Parser* parser, double dbFactor)
 {
+  Reset();
   sep_ = lround(dbFactor * 1000 * parser->getDouble(1));
   coupling_ = lround(dbFactor * 1000 * parser->getDouble(0));
   fringe_ = parser->getDouble(2) / dbFactor;
@@ -224,6 +228,7 @@ uint32_t extDistRCTable::mapExtrapolate(uint32_t loDist,
 
   for (uint32_t d = d1; d <= d2; d += distUnit) {
     extDistRC* rc = rcPool->alloc();
+    rc->Reset();
 
     rc->sep_ = d;
     rc->coupling_ = rc2->coupling_;
@@ -798,6 +803,7 @@ extDistWidthRCTable::extDistWidthRCTable(bool over,
     _diagDistTable[jj] = nullptr;
   }
   _rc31 = rcPool->alloc();
+  _rc31->Reset();
 }
 
 void extDistWidthRCTable::createWidthMap()
@@ -965,6 +971,7 @@ extDistWidthRCTable::extDistWidthRCTable(bool over,
   _rcPoolPtr = rcPool;
 
   _rc31 = rcPool->alloc();
+  _rc31->Reset();
 }
 
 extDistWidthRCTable::extDistWidthRCTable(bool over,
@@ -1055,6 +1062,7 @@ extDistWidthRCTable::extDistWidthRCTable(bool over,
   }
 
   _rc31 = rcPool->alloc();
+  _rc31->Reset();
 }
 
 void extDistWidthRCTable::setDiagUnderTables(uint32_t met,

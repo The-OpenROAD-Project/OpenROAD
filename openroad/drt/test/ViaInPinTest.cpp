@@ -4,13 +4,18 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "boost/polygon/polygon.hpp"
+#include "db/obj/frAccess.h"
 #include "db/obj/frBPin.h"
 #include "db/obj/frBTerm.h"
+#include "db/obj/frShape.h"
 #include "fixture.h"
+#include "frBaseTypes.h"
 #include "gtest/gtest.h"
+#include "odb/geom.h"
 #include "pa/FlexPA.h"
 
 namespace drt {
@@ -96,6 +101,8 @@ class ViaInPinTest : public Fixture
 
   std::unique_ptr<FlexPA> pa_;
 };
+
+namespace {
 
 struct ContactCase
 {
@@ -188,4 +195,5 @@ TEST_F(ViaInPinTest, SideBoundaryIgnoresOnlyYExtension)
             std::numeric_limits<frCoord>::max());
 }
 
+}  // namespace
 }  // namespace drt

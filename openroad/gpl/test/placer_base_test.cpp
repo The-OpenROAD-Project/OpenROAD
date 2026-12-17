@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <ios>
 #include <iterator>
 #include <memory>
 #include <set>
@@ -33,48 +35,78 @@ struct MasterTypeCase
 // endcaps take up a site; the pad ring (pads, bumps, rings and the pre-LEF58
 // ENDCAP corner classes, which sit outside the core) does not.
 constexpr MasterTypeCase kMasterTypes[] = {
-    {odb::dbMasterType::COVER, false},
-    {odb::dbMasterType::COVER_BUMP, false},
-    {odb::dbMasterType::RING, false},
-    {odb::dbMasterType::BLOCK, true},
-    {odb::dbMasterType::BLOCK_BLACKBOX, true},
-    {odb::dbMasterType::BLOCK_SOFT, true},
-    {odb::dbMasterType::PAD, false},
-    {odb::dbMasterType::PAD_INPUT, false},
-    {odb::dbMasterType::PAD_OUTPUT, false},
-    {odb::dbMasterType::PAD_INOUT, false},
-    {odb::dbMasterType::PAD_POWER, false},
-    {odb::dbMasterType::PAD_SPACER, false},
-    {odb::dbMasterType::PAD_AREAIO, false},
-    {odb::dbMasterType::CORE, true},
-    {odb::dbMasterType::CORE_FEEDTHRU, true},
-    {odb::dbMasterType::CORE_TIEHIGH, true},
-    {odb::dbMasterType::CORE_TIELOW, true},
-    {odb::dbMasterType::CORE_SPACER, true},
-    {odb::dbMasterType::CORE_ANTENNACELL, true},
+    {.type = odb::dbMasterType::COVER, .occupies_a_site = false},
+    {.type = odb::dbMasterType::COVER_BUMP, .occupies_a_site = false},
+    {.type = odb::dbMasterType::RING, .occupies_a_site = false},
+    {.type = odb::dbMasterType::BLOCK, .occupies_a_site = true},
+    {.type = odb::dbMasterType::BLOCK_BLACKBOX, .occupies_a_site = true},
+    {.type = odb::dbMasterType::BLOCK_SOFT, .occupies_a_site = true},
+    {.type = odb::dbMasterType::PAD, .occupies_a_site = false},
+    {.type = odb::dbMasterType::PAD_INPUT, .occupies_a_site = false},
+    {.type = odb::dbMasterType::PAD_OUTPUT, .occupies_a_site = false},
+    {.type = odb::dbMasterType::PAD_INOUT, .occupies_a_site = false},
+    {.type = odb::dbMasterType::PAD_POWER, .occupies_a_site = false},
+    {.type = odb::dbMasterType::PAD_SPACER, .occupies_a_site = false},
+    {.type = odb::dbMasterType::PAD_AREAIO, .occupies_a_site = false},
+    {.type = odb::dbMasterType::CORE, .occupies_a_site = true},
+    {.type = odb::dbMasterType::CORE_FEEDTHRU, .occupies_a_site = true},
+    {.type = odb::dbMasterType::CORE_TIEHIGH, .occupies_a_site = true},
+    {.type = odb::dbMasterType::CORE_TIELOW, .occupies_a_site = true},
+    {.type = odb::dbMasterType::CORE_SPACER, .occupies_a_site = true},
+    {.type = odb::dbMasterType::CORE_ANTENNACELL, .occupies_a_site = true},
     // gf180's TAP_TAPCELL_ROW_* cells (__filltie).
-    {odb::dbMasterType::CORE_WELLTAP, true},
-    {odb::dbMasterType::ENDCAP, true},
+    {.type = odb::dbMasterType::CORE_WELLTAP, .occupies_a_site = true},
+    {.type = odb::dbMasterType::ENDCAP, .occupies_a_site = true},
     // gf180's PHY_EDGE_ROW_* cells (__endcap).
-    {odb::dbMasterType::ENDCAP_PRE, true},
-    {odb::dbMasterType::ENDCAP_POST, true},
-    {odb::dbMasterType::ENDCAP_TOPLEFT, false},
-    {odb::dbMasterType::ENDCAP_TOPRIGHT, false},
-    {odb::dbMasterType::ENDCAP_BOTTOMLEFT, false},
-    {odb::dbMasterType::ENDCAP_BOTTOMRIGHT, false},
+    {.type = odb::dbMasterType::ENDCAP_PRE, .occupies_a_site = true},
+    {.type = odb::dbMasterType::ENDCAP_POST, .occupies_a_site = true},
+    {.type = odb::dbMasterType::ENDCAP_TOPLEFT, .occupies_a_site = false},
+    {.type = odb::dbMasterType::ENDCAP_TOPRIGHT, .occupies_a_site = false},
+    {.type = odb::dbMasterType::ENDCAP_BOTTOMLEFT, .occupies_a_site = false},
+    {.type = odb::dbMasterType::ENDCAP_BOTTOMRIGHT, .occupies_a_site = false},
     // The LEF58 endcaps, as emitted by tap's place_endcaps.
-    {odb::dbMasterType::ENDCAP_LEF58_BOTTOMEDGE, true},
-    {odb::dbMasterType::ENDCAP_LEF58_TOPEDGE, true},
-    {odb::dbMasterType::ENDCAP_LEF58_LEFTEDGE, true},
-    {odb::dbMasterType::ENDCAP_LEF58_RIGHTEDGE, true},
-    {odb::dbMasterType::ENDCAP_LEF58_RIGHTBOTTOMEDGE, true},
-    {odb::dbMasterType::ENDCAP_LEF58_LEFTBOTTOMEDGE, true},
-    {odb::dbMasterType::ENDCAP_LEF58_RIGHTTOPEDGE, true},
-    {odb::dbMasterType::ENDCAP_LEF58_LEFTTOPEDGE, true},
-    {odb::dbMasterType::ENDCAP_LEF58_RIGHTBOTTOMCORNER, true},
-    {odb::dbMasterType::ENDCAP_LEF58_LEFTBOTTOMCORNER, true},
-    {odb::dbMasterType::ENDCAP_LEF58_RIGHTTOPCORNER, true},
-    {odb::dbMasterType::ENDCAP_LEF58_LEFTTOPCORNER, true},
+    {
+        .type = odb::dbMasterType::ENDCAP_LEF58_BOTTOMEDGE,
+        .occupies_a_site = true,
+    },
+    {.type = odb::dbMasterType::ENDCAP_LEF58_TOPEDGE, .occupies_a_site = true},
+    {.type = odb::dbMasterType::ENDCAP_LEF58_LEFTEDGE, .occupies_a_site = true},
+    {
+        .type = odb::dbMasterType::ENDCAP_LEF58_RIGHTEDGE,
+        .occupies_a_site = true,
+    },
+    {
+        .type = odb::dbMasterType::ENDCAP_LEF58_RIGHTBOTTOMEDGE,
+        .occupies_a_site = true,
+    },
+    {
+        .type = odb::dbMasterType::ENDCAP_LEF58_LEFTBOTTOMEDGE,
+        .occupies_a_site = true,
+    },
+    {
+        .type = odb::dbMasterType::ENDCAP_LEF58_RIGHTTOPEDGE,
+        .occupies_a_site = true,
+    },
+    {
+        .type = odb::dbMasterType::ENDCAP_LEF58_LEFTTOPEDGE,
+        .occupies_a_site = true,
+    },
+    {
+        .type = odb::dbMasterType::ENDCAP_LEF58_RIGHTBOTTOMCORNER,
+        .occupies_a_site = true,
+    },
+    {
+        .type = odb::dbMasterType::ENDCAP_LEF58_LEFTBOTTOMCORNER,
+        .occupies_a_site = true,
+    },
+    {
+        .type = odb::dbMasterType::ENDCAP_LEF58_RIGHTTOPCORNER,
+        .occupies_a_site = true,
+    },
+    {
+        .type = odb::dbMasterType::ENDCAP_LEF58_LEFTTOPCORNER,
+        .occupies_a_site = true,
+    },
 };
 
 // dbMasterType::getString() with the spaces gtest does not allow in a test
