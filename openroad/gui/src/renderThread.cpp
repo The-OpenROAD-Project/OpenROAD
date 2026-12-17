@@ -38,6 +38,7 @@
 #include "ruler.h"
 #include "utl/Logger.h"
 #include "utl/timer.h"
+#include "web/core.h"
 
 namespace gui {
 

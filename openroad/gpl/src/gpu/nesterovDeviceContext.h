@@ -82,8 +82,8 @@ class NesterovDeviceContext
   void syncCurSumGradsToHost(std::vector<FloatPoint>& curSumGrads);
 
   // Pull prevSLP sum-grads from device to host. Parallel to
-  // syncCurSumGradsToHost; saveSnapshot uses both so revertToSnapshot can
-  // push real values back instead of zombie host data.
+  // syncCurSumGradsToHost; pullSlpFromDevice uses both so getSlpState sees
+  // real values instead of zombie host data.
   void syncPrevSumGradsToHost(std::vector<FloatPoint>& prevSumGrads);
 
   // GPU kernel: updateGradients loop body.
