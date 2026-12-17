@@ -4,6 +4,7 @@
 #include "BatchSelector.hh"
 
 #include <algorithm>
+#include <cstddef>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
@@ -184,16 +185,18 @@ void BatchSelector::fillByScore(std::vector<const BatchCandidate*> ranked,
                                 const int batch_cap,
                                 Admission& admission) const
 {
-  // Capture-cell moves take only the slots the path-driver moves leave: they
-  // follow the path-driver moves in score order, and the score floor comes
-  // from the first tier, the path-driver moves when there are any.
-  std::ranges::stable_partition(ranked, [](const BatchCandidate* candidate) {
-    return !candidate->is_capture_cell;
-  });
+  // Capture-cell moves compete directly by priority score alongside path-driver
+  // moves.  Anchor the score floor on the best path-driver move when any are
+  // present so a high-scoring capture-cell move does not filter out valid
+  // path-driver moves.
+  const bool has_path_drivers
+      = std::ranges::any_of(ranked, [](const BatchCandidate* candidate) {
+          return !candidate->is_capture_cell;
+        });
   float best_local_score = 0.0f;
   bool local_score_ordered = true;
   for (size_t index = 0; index < ranked.size(); ++index) {
-    if (ranked[index]->is_capture_cell == ranked.front()->is_capture_cell) {
+    if (!has_path_drivers || !ranked[index]->is_capture_cell) {
       best_local_score = std::max(best_local_score, ranked[index]->local_score);
     }
     if (index > 0

@@ -11,6 +11,7 @@
 #include <iterator>
 #include <limits>  // IWYU pragma: keep (used in asserts)
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -24,33 +25,213 @@
 #include "sta/LibertyClass.hh"
 #include "sta/PortDirection.hh"
 #include "sta/Sequential.hh"
+#include "syn/lir/BitRange.h"
 #include "syn/lir/Ids.h"
+#include "syn/lir/TriTypes.h"
 #include "syn/utils/Checksum.h"
 
 namespace syn::lir {
 namespace {
 
-// Appends the bit ports of top-level port `port`. A bus expands to its bits,
-// LSB-first. A bundle adds nothing: OpenSTA lists its members as top-level
-// ports too, in declaration order.
-void appendPortBits(sta::LibertyPort* port, std::vector<sta::LibertyPort*>& out)
+enum class PortScanStatus : uint8_t
 {
-  if (port->isBundle()) {
-    return;
+  kSkip,
+  kPort,
+  kUnknownDir,
+  kUnsupportedBus,
+};
+
+struct ScannedPort
+{
+  PortScanStatus status = PortScanStatus::kSkip;
+  LibCellPortDecl decl;
+};
+
+enum class BitKind : uint8_t
+{
+  kPg,
+  kInternal,
+  kUnknown,
+  kInput,
+  kOutput,
+  kInout,
+  kTristateOutput,
+};
+
+BitKind classifyBit(const sta::LibertyPort* port,
+                    bool parent_has_tristate_en = false)
+{
+  const sta::PortDirection* d = port->direction();
+  if (port->isPwrGnd() || d->isPowerGround()) {
+    return BitKind::kPg;
   }
+  if (d->isInternal()) {
+    return BitKind::kInternal;
+  }
+  if (d->isUnknown()) {
+    return BitKind::kUnknown;
+  }
+  if (d->isBidirect()) {
+    return BitKind::kInout;
+  }
+  if (d->isTristate()
+      || (d->isOutput()
+          && (parent_has_tristate_en || port->tristateEnable() != nullptr))) {
+    return BitKind::kTristateOutput;
+  }
+  if (d->isInput()) {
+    return BitKind::kInput;
+  }
+  if (d->isOutput()) {
+    return BitKind::kOutput;
+  }
+  assert(false && "unhandled sta::PortDirection");
+  return BitKind::kUnknown;
+}
+
+LibCellPortDir toPortDir(BitKind kind)
+{
+  switch (kind) {
+    case BitKind::kInput:
+      return LibCellPortDir::kInput;
+    case BitKind::kOutput:
+      return LibCellPortDir::kOutput;
+    case BitKind::kInout:
+      return LibCellPortDir::kInout;
+    case BitKind::kTristateOutput:
+      return LibCellPortDir::kTristateOutput;
+    case BitKind::kPg:
+    case BitKind::kInternal:
+    case BitKind::kUnknown:
+      break;
+  }
+  assert(false && "non-signal BitKind");
+  return LibCellPortDir::kInput;
+}
+
+ScannedPort scanBusPort(sta::LibertyPort* port)
+{
+  const bool parent_tri = port->tristateEnable() != nullptr;
+  std::optional<BitKind> uniform;
+  bool any_unknown = false;
+  int64_t count = 0;
+
+  sta::LibertyPortMemberIterator members(port);
+  while (members.hasNext()) {
+    const BitKind kind = classifyBit(members.next(), parent_tri);
+    ++count;
+    if (kind == BitKind::kUnknown) {
+      any_unknown = true;
+      continue;
+    }
+    if (!uniform.has_value()) {
+      uniform = kind;
+    } else if (*uniform != kind) {
+      return {.status = PortScanStatus::kUnsupportedBus, .decl = {}};
+    }
+  }
+  if (count == 0) {
+    return {.status = PortScanStatus::kUnsupportedBus, .decl = {}};
+  }
+  if (any_unknown || !uniform.has_value()) {
+    return {.status = PortScanStatus::kUnknownDir, .decl = {}};
+  }
+  // Skip all-PG and all-internal buses (including OpenSTA ff_bank's internal
+  // IQ/IQN state buses) before treating the cell as having bus pins.
+  if (*uniform == BitKind::kPg || *uniform == BitKind::kInternal) {
+    return {};
+  }
+  const int from = port->fromIndex();
+  const int to = port->toIndex();
+  if (from < 0 || to < 0) {
+    return {.status = PortScanStatus::kUnsupportedBus, .decl = {}};
+  }
+  const BitRange range(static_cast<int32_t>(from), static_cast<int32_t>(to));
+  if (range.width() != count
+      || range.width() > std::numeric_limits<int>::max()) {
+    return {.status = PortScanStatus::kUnsupportedBus, .decl = {}};
+  }
+  return {
+      .status = PortScanStatus::kPort,
+      .decl = LibCellPortDecl{
+          .port = port,
+          .dir = toPortDir(*uniform),
+          .bus_range = range,
+      },
+  };
+}
+
+// Classifies one top-level Liberty port from `LibertyCellPortIterator`.
+// Shared by `collectPins()` and `declaredPorts()` so pin expansion, black-box
+// ports, and importer stubs stay consistent.
+ScannedPort scanPort(sta::LibertyPort* port)
+{
+  // OpenSTA visits both a bundle container and its scalar members as top-level
+  // ports. Skip the container before direction checks so a bundle without a
+  // group-level direction does not falsely flag unknown-direction pins.
+  if (port->isPwrGnd() || port->isBundle()) {
+    return {};
+  }
+  if (port->isBus()) {
+    return scanBusPort(port);
+  }
+  const BitKind kind = classifyBit(port);
+  if (kind == BitKind::kPg || kind == BitKind::kInternal) {
+    return {};
+  }
+  if (kind == BitKind::kUnknown) {
+    return {.status = PortScanStatus::kUnknownDir, .decl = {}};
+  }
+  return {
+      .status = PortScanStatus::kPort,
+      .decl = LibCellPortDecl{
+          .port = port,
+          .dir = toPortDir(kind),
+          .bus_range = std::nullopt,
+      },
+  };
+}
+
+// Appends `make(bit)` for each bit of non-bundle `port`. A bus expands
+// bit-0-first (rightmost `toIndex` first), matching BitRange.
+template <typename Out, typename Make>
+void appendPortBits(sta::LibertyPort* port, Out& out, Make make)
+{
   if (!port->isBus()) {
-    out.push_back(port);
+    out.push_back(make(port));
     return;
   }
   const std::ptrdiff_t begin = std::ssize(out);
   sta::LibertyPortMemberIterator members(port);
   while (members.hasNext()) {
-    out.push_back(members.next());
+    out.push_back(make(members.next()));
   }
-  // Buses are expanded LSB-first.
-  if (port->fromIndex() > port->toIndex()) {
-    std::reverse(out.begin() + begin, out.end());
+  // LibertyPortMemberIterator always yields [fromIndex .. toIndex] (MSB..LSB),
+  // whereas L-IR bit 0 is always the rightmost (`toIndex`) bit.
+  std::reverse(out.begin() + begin, out.end());
+}
+
+int findTriPinByPtr(std::span<const LibTriPin> pins,
+                    const sta::LibertyPort* target)
+{
+  const int n = static_cast<int>(pins.size());
+  for (int i = 0; i < n; ++i) {
+    if (pins[i].port == target) {
+      return i;
+    }
   }
+  return -1;
+}
+
+int findTriPinByName(std::span<const LibTriPin> pins, std::string_view name)
+{
+  const int n = static_cast<int>(pins.size());
+  for (int i = 0; i < n; ++i) {
+    if (pins[i].port->name() == name) {
+      return i;
+    }
+  }
+  return -1;
 }
 
 int findPortByPtr(std::span<sta::LibertyPort* const> ports,
@@ -175,10 +356,13 @@ bool hasOnlyTestCellState(const sta::LibertyCell* cell)
 }
 
 LibCellKind classify(const sta::LibertyCell* cell,
+                     bool has_bus_pins,
                      std::span<sta::LibertyPort* const> inputs,
-                     std::span<sta::LibertyPort* const> outputs)
+                     std::span<sta::LibertyPort* const> outputs,
+                     std::span<const LibTriPin> tri_pins)
 {
-  if (outputs.empty() || isOpaqueBlock(cell)) {
+  if (has_bus_pins || !tri_pins.empty() || outputs.empty()
+      || isOpaqueBlock(cell)) {
     return LibCellKind::kBlackBox;
   }
   if (cell->isClockGate()) {
@@ -350,59 +534,84 @@ LibCellInfo::LibCellInfo(sta::LibertyCell* cell) : cell_(cell)
 {
   assert(cell != nullptr);
   collectPins();
-  kind_ = classify(cell_, inputs_, outputs_);
+  kind_ = classify(cell_, has_bus_pins_, inputs_, outputs_, tri_pins_);
   is_power_sensitive_ = isPowerSensitiveCell(cell_);
   is_modeled_register_ = isModeledRegisterCell(*this);
 }
 
 void LibCellInfo::collectPins()
 {
+  auto identity = [](sta::LibertyPort* bit) { return bit; };
+  auto makeTriPin = [](TriPortDir dir) {
+    return [dir](sta::LibertyPort* bit) {
+      return LibTriPin{.port = bit, .dir = dir};
+    };
+  };
   sta::LibertyCellPortIterator ports(cell_);
   while (ports.hasNext()) {
     sta::LibertyPort* port = ports.next();
-    if (port->isPwrGnd()) {
+    const ScannedPort scanned = scanPort(port);
+    if (scanned.status == PortScanStatus::kSkip) {
       continue;
     }
-    const sta::PortDirection* direction = port->direction();
-    if (direction->isInternal()) {
-      continue;
+    if (port->isBus()) {
+      has_bus_pins_ = true;
     }
-    if (direction->isBidirect()) {
-      has_bidirectional_pins_ = true;
-      continue;
-    }
-    if (direction->isUnknown()) {
+    if (scanned.status == PortScanStatus::kUnknownDir) {
       has_unknown_direction_pins_ = true;
       continue;
     }
-    has_bus_pins_ |= port->hasMembers();  // bus or bundle
-    if (direction->isInput()) {
-      appendPortBits(port, inputs_);
-    } else if (direction->isOutput() || direction->isTristate()) {
-      has_tristate_outputs_
-          |= direction->isTristate() || port->tristateEnable() != nullptr;
-      appendPortBits(port, outputs_);
+    if (scanned.status == PortScanStatus::kUnsupportedBus) {
+      has_unsupported_bus_pins_ = true;
+      continue;
+    }
+    switch (scanned.decl.dir) {
+      case LibCellPortDir::kInput:
+        appendPortBits(port, inputs_, identity);
+        break;
+      case LibCellPortDir::kOutput:
+        appendPortBits(port, outputs_, identity);
+        break;
+      case LibCellPortDir::kInout:
+        has_bidirectional_pins_ = true;
+        appendPortBits(port, tri_pins_, makeTriPin(TriPortDir::kInout));
+        break;
+      case LibCellPortDir::kTristateOutput:
+        has_tristate_outputs_ = true;
+        appendPortBits(
+            port, tri_pins_, makeTriPin(TriPortDir::kTristateOutput));
+        break;
     }
   }
   assert(inputs_.size()
          <= static_cast<size_t>(std::numeric_limits<int>::max()));
   assert(outputs_.size()
          <= static_cast<size_t>(std::numeric_limits<int>::max()));
+  assert(tri_pins_.size()
+         <= static_cast<size_t>(std::numeric_limits<int>::max()));
+}
+
+std::vector<LibCellPortDecl> LibCellInfo::declaredPorts() const
+{
+  std::vector<LibCellPortDecl> result;
+  sta::LibertyCellPortIterator ports(cell_);
+  while (ports.hasNext()) {
+    const ScannedPort scanned = scanPort(ports.next());
+    if (scanned.status == PortScanStatus::kPort) {
+      result.push_back(scanned.decl);
+    }
+  }
+  return result;
 }
 
 absl::Status LibCellInfo::checkSupported() const
 {
-  if (has_bus_pins_) {
+  if (has_unsupported_bus_pins_) {
     return absl::UnimplementedError(
         absl::StrCat("Liberty cell ",
                      name(),
-                     " has bus or bundle pins, which are not supported yet"));
-  }
-  if (has_bidirectional_pins_) {
-    return absl::UnimplementedError(
-        absl::StrCat("Liberty cell ",
-                     name(),
-                     " has bidirectional pins, which are not supported yet"));
+                     " has unsupported bus pins (negative bounds or mixed "
+                     "member directions)"));
   }
   if (has_unknown_direction_pins_) {
     return absl::UnimplementedError(
@@ -410,14 +619,6 @@ absl::Status LibCellInfo::checkSupported() const
                      name(),
                      " has pins without a direction, which are not supported "
                      "yet"));
-  }
-  if (has_tristate_outputs_
-      && (kind_ == LibCellKind::kCombinational
-          || kind_ == LibCellKind::kClockGate)) {
-    return absl::UnimplementedError(
-        absl::StrCat("Liberty cell ",
-                     name(),
-                     " has a tristate output, which is not supported yet"));
   }
   return absl::OkStatus();
 }
@@ -430,6 +631,12 @@ std::string_view LibCellInfo::name() const
 bool LibCellInfo::isSequential() const
 {
   return cell_->isSequential() || hasOnlyTestCellState(cell_);
+}
+
+LibTriPin LibCellInfo::triPin(int k) const
+{
+  assert(k >= 0 && k < numTriPins());
+  return tri_pins_[k];
 }
 
 int LibCellInfo::findInput(const sta::LibertyPort* port) const
@@ -452,6 +659,22 @@ int LibCellInfo::findOutput(std::string_view name) const
   return findPortByName(outputs_, name);
 }
 
+int LibCellInfo::findTriPin(const sta::LibertyPort* port) const
+{
+  return findTriPinByPtr(tri_pins_, port);
+}
+
+int LibCellInfo::findTriPin(std::string_view name) const
+{
+  return findTriPinByName(tri_pins_, name);
+}
+
+size_t LibCellInfo::memoryBytes() const
+{
+  return (inputs_.capacity() + outputs_.capacity()) * sizeof(sta::LibertyPort*)
+         + tri_pins_.capacity() * sizeof(LibTriPin);
+}
+
 uint64_t LibCellInfo::checksum() const
 {
   uint64_t h = checksumBytes(kChecksumSeed, name());
@@ -463,6 +686,11 @@ uint64_t LibCellInfo::checksum() const
   h = checksumCombine(h, outputs_.size());
   for (const sta::LibertyPort* port : outputs_) {
     h = checksumBytes(h, port->name());
+  }
+  h = checksumCombine(h, tri_pins_.size());
+  for (const LibTriPin& pin : tri_pins_) {
+    h = checksumBytes(h, pin.port->name());
+    h = checksumCombine(h, static_cast<uint64_t>(pin.dir));
   }
   return h;
 }

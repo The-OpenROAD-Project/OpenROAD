@@ -17,6 +17,7 @@
 
 #include "OptimizerTypes.hh"
 #include "odb/dbBlockCallBackObj.h"
+#include "rsz/Resizer.hh"
 
 namespace rsz {
 

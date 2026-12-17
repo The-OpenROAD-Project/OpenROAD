@@ -180,18 +180,8 @@ class Writer
   void updateTrackAssignment(odb::dbBlock* block);
 
  private:
-  void fillConnFigs(bool isTA, int verbose);
-  void fillConnFigs_net(frNet* net, bool isTA);
-  void mergeSplitConnFigs(std::list<std::shared_ptr<frConnFig>>& connFigs);
-  void splitVia_helper(
-      frLayerNum layerNum,
-      int isH,
-      frCoord trackLoc,
-      frCoord x,
-      frCoord y,
-      std::vector<std::vector<
-          std::map<frCoord, std::vector<std::shared_ptr<frPathSeg>>>>>&
-          mergedPathSegs);
+  void fillConnFigs(int verbose);
+  void fillConnFigs_net(frNet* net);
   void updateDbConn(odb::dbBlock* block, odb::dbTech* db_tech, bool snapshot);
   void writeViaDefToODB(odb::dbBlock* block,
                         odb::dbTech* db_tech,

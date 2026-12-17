@@ -121,6 +121,7 @@ struct NegotiationOptions
   // Suppresses the configuration and per-iteration progress output.  Warnings
   // (stalls, non-convergence) are always reported.
   bool quiet{false};
+  int num_threads{1};
 
   // Debug-observer pauses: every debug_interval iterations from debug_start
   // when iterative_debug is set, and per cell when deep_iterative_debug is.
@@ -224,6 +225,10 @@ class NegotiationLegalizer
   // so DRC checks see every overlapping cell on the DPL grid; prefer calling
   // resyncAndRefreshLegality().
   void refreshDirtyCellLegality();
+  [[nodiscard]] int effectiveThreads() const
+  {
+    return std::max(1, options_.num_threads);
+  }
   // Full DPL grid re-sync followed by dirty-cell legality refresh.
   void resyncAndRefreshLegality();
 
