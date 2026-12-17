@@ -494,6 +494,7 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/odb/src/defin",
         "//openroad/tst:integrated_fixture",
+        "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

@@ -12,13 +12,13 @@
 #include <utility>
 #include <vector>
 
+#include "db/drObj/drNet.h"
 #include "db/drObj/drShape.h"
 #include "db/gcObj/gcNet.h"
 #include "db/gcObj/gcPin.h"
 #include "db/obj/frBlockObject.h"
 #include "db/obj/frMarker.h"
 #include "db/tech/frTechObject.h"
-#include "dr/FlexDR.h"
 #include "drt-global.h"
 #include "frBaseTypes.h"
 #include "frDesign.h"
@@ -71,9 +71,8 @@ std::vector<std::string> getMarkerSourceKey(const frMarker* marker)
 FlexGCWorker::FlexGCWorker(frTechObject* techIn,
                            utl::Logger* logger,
                            RouterConfiguration* router_cfg,
-                           FlexDRWorker* drWorkerIn)
-    : impl_(
-          std::make_unique<Impl>(techIn, logger, router_cfg, drWorkerIn, this))
+                           const GCRouteContext* route_ctx)
+    : impl_(std::make_unique<Impl>(techIn, logger, router_cfg, route_ctx, this))
 {
 }
 
@@ -86,12 +85,12 @@ FlexGCWorker::Impl::Impl() : Impl(nullptr, nullptr, nullptr, nullptr, nullptr)
 FlexGCWorker::Impl::Impl(frTechObject* techIn,
                          utl::Logger* logger,
                          RouterConfiguration* router_cfg,
-                         FlexDRWorker* drWorkerIn,
+                         const GCRouteContext* route_ctx,
                          FlexGCWorker* gcWorkerIn)
     : tech_(techIn),
       logger_(logger),
       router_cfg_(router_cfg),
-      drWorker_(drWorkerIn),
+      route_ctx_(route_ctx),
       rq_(gcWorkerIn),
       printMarker_(false),
       targetNet_(nullptr),

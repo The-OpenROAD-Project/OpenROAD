@@ -8,6 +8,7 @@
 
 #include "db/obj/frBlock.h"
 #include "db/obj/frBoundary.h"
+#include "db/obj/frMarker.h"
 #include "db/obj/frTrackPattern.h"
 #include "db/tech/frConstraint.h"
 #include "db/tech/frLayer.h"
@@ -255,6 +256,77 @@ TEST_F(InterLayerCutSpacingTest, LowerCutBelowBottomGridLayerDoesNotUnderflow)
   worker.getGridGraph().getMazeIdx(far_idx, {800, 800}, 4);
   EXPECT_FALSE(worker.getGridGraph().hasFixedShapeCostAdj(
       far_idx.x(), far_idx.y(), far_idx.z(), frDirEnum::U));
+}
+
+TEST_F(Fixture, CleanupClearsGridStorageAndAccessPointLocations)
+{
+  router_cfg->BOTTOM_ROUTING_LAYER = 2;
+  router_cfg->TOP_ROUTING_LAYER = 2;
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(false, 900, 1, 100, 2));
+  FlexDRViaData via_data;
+  FlexDRWorker worker(&via_data, design.get(), logger.get(), router_cfg.get());
+  const odb::Rect box(0, 0, 1000, 1000);
+  worker.setRouteBox(box);
+  worker.setExtBox(box);
+  FlexGridGraph graph(
+      design->getTech(), logger.get(), &worker, router_cfg.get());
+  frLayerCoordTrackPatternMap x, y;
+  x[2][100] = nullptr;
+  x[2][200] = nullptr;
+  y[2][100] = nullptr;
+  graph.init(design.get(), box, box, x, y, true, false);
+  frMIdx x_dim = -1;
+  frMIdx y_dim = -1;
+  frMIdx z_dim = -1;
+  graph.getDim(x_dim, y_dim, z_dim);
+  ASSERT_GT(x_dim, 0);
+  ASSERT_GT(y_dim, 0);
+  ASSERT_GT(z_dim, 0);
+
+  graph.cleanup();
+  graph.getDim(x_dim, y_dim, z_dim);
+  EXPECT_EQ(x_dim, 0);
+  EXPECT_EQ(y_dim, 0);
+  EXPECT_EQ(z_dim, 0);
+
+  // Verify cleanup() also clears access-point locations if init() did not run.
+  FlexGridGraph ap_graph(
+      design->getTech(), logger.get(), &worker, router_cfg.get());
+  ap_graph.addAccessPointLocation(2, 100, 100);
+  ASSERT_TRUE(ap_graph.isAccessPointLocation(2, 100, 100));
+  ap_graph.cleanup();
+  EXPECT_FALSE(ap_graph.isAccessPointLocation(2, 100, 100));
+}
+
+TEST_F(Fixture, MainCleanupReleasesGCWorker)
+{
+  router_cfg->BOTTOM_ROUTING_LAYER = 2;
+  router_cfg->TOP_ROUTING_LAYER = 2;
+  design->getTopBlock()->addTrackPattern(
+      std::make_unique<frTrackPattern>(false, 200, 4, 200, 2));
+  initRegionQuery();
+  auto marker = std::make_unique<frMarker>();
+  marker->setBBox(odb::Rect(0, 0, 100, 100));
+  marker->setLayerNum(2);
+  marker->setConstraint(design->getTech()->getLayer(2)->getShortConstraint());
+  design->getRegionQuery()->addMarker(marker.get());
+  design->getTopBlock()->addMarker(std::move(marker));
+  frDebugSettings debug;
+  FlexDRViaData via_data;
+  FlexDRWorker worker(&via_data, design.get(), logger.get(), router_cfg.get());
+  const odb::Rect box(0, 0, 1000, 1000);
+  worker.setDebugSettings(&debug);
+  worker.setDRIter(2);
+  worker.setRipupMode(RipUpMode::DRC);
+  worker.setRouteBox(box);
+  worker.setExtBox(box);
+  worker.setDrcBox(box);
+  worker.main(design.get());
+  EXPECT_EQ(worker.getInitNumMarkers(), 1);
+  EXPECT_EQ(worker.getGCWorker(), nullptr);
+  EXPECT_TRUE(worker.end(design.get()));
+  EXPECT_TRUE(design->getTopBlock()->getMarkers().empty());
 }
 
 TEST(FlexDRSchedulingTest, BuildLptOrderIsDescendingAndStable)

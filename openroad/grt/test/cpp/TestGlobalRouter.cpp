@@ -4,8 +4,10 @@
 #include <algorithm>
 #include <cstddef>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "db_sta/dbSta.hh"
@@ -18,6 +20,7 @@
 #include "odb/defin.h"
 #include "odb/geom.h"
 #include "tst/IntegratedFixture.h"
+#include "utl/Logger.h"
 
 namespace grt {
 namespace {
@@ -415,7 +418,7 @@ TEST_F(GlobalRouterTest, RudyParallelMatchesExactDepositModel)
       makeTwoPinNet("par_edge", {die.xMax(), 20000}, {die.xMax(), 80000}),
   };
   bool has_partial_ends = false;
-  decltype(rudy->getNetDemandInTiles({})) ref_net;
+  std::vector<std::pair<odb::dbNet*, float>> ref_net;
   auto verify = [&](std::optional<odb::PtrSet<odb::dbNet>*> sel, auto&& nets) {
     std::vector<float> ref(num_tiles, 0.0f);
     for (odb::dbNet* net : nets) {
@@ -463,8 +466,71 @@ TEST_F(GlobalRouterTest, RudyParallelMatchesExactDepositModel)
   };
   verify(std::nullopt, block_->getNets());
   EXPECT_TRUE(has_partial_ends);
-  EXPECT_EQ(rudy->getNetDemandInTiles(std::vector(num_tiles, true)), ref_net);
+  std::vector<std::pair<odb::dbNet*, float>> net_demand;
+  for (odb::dbNet* net : block_->getNets()) {
+    if (net->getSigType().isSupply()) {
+      continue;
+    }
+    float sum = 0;
+    for (int x = 0; x < nx; ++x) {
+      for (int y = 0; y < ny; ++y) {
+        sum += rudy->getNetDemandInTile(net->getTermBBox(), x, y);
+      }
+    }
+    if (sum > 0) {
+      net_demand.emplace_back(net, sum);
+    }
+  }
+  EXPECT_EQ(net_demand, ref_net);
   verify(&sub, sub);
+}
+
+TEST_F(GlobalRouterTest, CugrImplicitMazeRouteAndCommitDeltaPreserveDemand)
+{
+  grt_.setUseCUGR(true);
+  grt_.setAllowCongestion(true);
+  grt_.setMinRoutingLayer(2);
+  grt_.setMaxRoutingLayer(4);
+  grt_.addLayerAdjustment(2, 0.85f);
+  grt_.addLayerAdjustment(3, 0.85f);
+  grt_.addLayerAdjustment(4, 0.85f);
+  logger_.setDebugLevel(utl::GRT, "verify_demand", 1);
+
+  ASSERT_NO_THROW(grt_.globalRoute(/*save_guides=*/true));
+  const auto initial_routes = grt_.getRoutes();
+  ASSERT_FALSE(initial_routes.empty());
+
+  grt_.startIncremental();
+  int moved_insts = 0;
+  for (odb::dbInst* inst : block_->getInsts()) {
+    if (inst->getPlacementStatus() == odb::dbPlacementStatus::PLACED) {
+      int x = 0;
+      int y = 0;
+      inst->getLocation(x, y);
+      inst->setLocation(x + 8000, y + 6000);
+      if (++moved_insts == 12) {
+        break;
+      }
+    }
+  }
+  ASSERT_GT(moved_insts, 0);
+  logger_.redirectStringBegin();
+  EXPECT_NO_THROW(grt_.endIncremental(/*save_guides=*/true));
+  const std::string demand_log = logger_.redirectStringEnd();
+  constexpr const char* kExpectedDemandLine
+      = "[DEBUG GRT-verify_demand] demand round-trip [incremental]: "
+        "max_diff=0 mismatched_edges=0 max_residual_base=0 leaked_edges=0";
+  int verified_lines = 0;
+  std::istringstream stream(demand_log);
+  std::string line;
+  while (std::getline(stream, line)) {
+    if (line.find("[DEBUG GRT-verify_demand]") != std::string::npos) {
+      EXPECT_EQ(line, kExpectedDemandLine);
+      ++verified_lines;
+    }
+  }
+  EXPECT_GT(verified_lines, 0) << demand_log;
+  EXPECT_FALSE(grt_.getRoutes().empty());
 }
 
 }  // namespace
