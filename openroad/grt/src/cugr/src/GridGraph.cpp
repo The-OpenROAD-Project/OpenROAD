@@ -9,6 +9,7 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <tuple>
@@ -1383,22 +1384,11 @@ bool GridGraph::hasRelief(const GRNet& net,
     return edge.demand - edge.capacity * threshold > 0.0;
   };
   auto flank_overflows = [&](const int layer, const PointT loc) {
-    const int dir = layer_directions_[layer];
-    const int coord = loc[dir];
-    const int lower_len = coord > 0 ? getEdgeLength(dir, coord - 1) : 0;
-    const int higher_len
-        = coord < getSize(dir) - 1 ? getEdgeLength(dir, coord) : 0;
-    if (lower_len + higher_len == 0) {
-      return false;
-    }
-    if (lower_len > 0) {
-      const int lx = dir == MetalLayer::H ? loc.x() - 1 : loc.x();
-      const int ly = dir == MetalLayer::V ? loc.y() - 1 : loc.y();
-      if (edge_overflows(layer, lx, ly)) {
-        return true;
-      }
-    }
-    return higher_len > 0 && edge_overflows(layer, loc.x(), loc.y());
+    bool hit = false;
+    forEachFlankEdge(layer, loc, [&](const PointT edge_loc, const int) {
+      hit = hit || edge_overflows(layer, edge_loc.x(), edge_loc.y());
+    });
+    return hit;
   };
   constexpr std::size_t kPinAccessMapThreshold = 32;
   robin_hood::unordered_map<PointT, int, PointTHash> pin_access_map;
@@ -1434,61 +1424,54 @@ bool GridGraph::hasRelief(const GRNet& net,
     stack.pop_back();
     for (const auto& child : node->getChildren()) {
       stack.push_back(child.get());
-      const int l1 = node->getLayerIdx();
-      const int l2 = child->getLayerIdx();
-      if (l1 == l2) {
-        if (l1 < constants_.min_routing_layer) {
+      const int node_layer = node->getLayerIdx();
+      const int child_layer = child->getLayerIdx();
+      if (node_layer == child_layer) {
+        if (node_layer < constants_.min_routing_layer) {
           continue;
         }
-        const int dir = layer_directions_[l1];
+        const int dir = layer_directions_[node_layer];
         const int perp = 1 - dir;
         if ((*node)[perp] != (*child)[perp]) {
-          if (adopted && design_->getWrongWayDemandLength(l1) > 0.0) {
+          if (adopted && design_->getWrongWayDemandLength(node_layer) > 0.0) {
             const auto [lo, hi] = std::minmax((*node)[perp], (*child)[perp]);
             for (int c = lo; c < hi; c++) {
               PointT cell;
               cell[dir] = (*node)[dir];
               cell[perp] = c;
-              if (flank_overflows(l1, cell)) {
+              if (flank_overflows(node_layer, cell)) {
                 return true;
               }
             }
           }
         } else {
           const auto [lo, hi] = std::minmax((*node)[dir], (*child)[dir]);
-          if (dir == MetalLayer::H) {
-            const int y = node->y();
-            for (int x = lo; x < hi; x++) {
-              if (edge_overflows(l1, x, y)) {
-                return true;
-              }
-            }
-          } else {
-            const int x = node->x();
-            for (int y = lo; y < hi; y++) {
-              if (edge_overflows(l1, x, y)) {
-                return true;
-              }
+          PointT cell;
+          cell[perp] = (*node)[perp];
+          for (int c = lo; c < hi; c++) {
+            cell[dir] = c;
+            if (edge_overflows(node_layer, cell.x(), cell.y())) {
+              return true;
             }
           }
         }
       } else if (constants_.via_demand_enabled) {
-        const auto [low, high] = std::minmax(l1, l2);
+        const auto [low, high] = std::minmax(node_layer, child_layer);
         const int l_end = std::min(high, num_layers_ - 1);
         const int l_start = std::max(low, constants_.min_routing_layer);
         if (l_start > l_end) {
           continue;
         }
         const PointT loc(node->x(), node->y());
-        int pin_top = -2;
+        std::optional<int> pin_top;
         for (int l = l_start; l <= l_end; l++) {
           if (stackPadLength(l, low, high) <= 0.0 || !flank_overflows(l, loc)) {
             continue;
           }
-          if (pin_top == -2) {
+          if (!pin_top.has_value()) {
             pin_top = pin_access_top(loc);
           }
-          if (l > pin_top) {
+          if (l > *pin_top) {
             return true;
           }
         }
