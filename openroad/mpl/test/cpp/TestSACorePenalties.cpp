@@ -89,11 +89,13 @@ TEST_F(TestSACorePenalties, AllZeroWeightsYieldZeroCost)
 // must not perturb the cost it already reported.
 TEST_F(TestSACorePenalties, ReapplyingSameWeightsLeavesCostUnchanged)
 {
-  const SACoreWeights weights{.area = 1.0f,
-                              .outline = 1.0f,
-                              .wirelength = 1.0f,
-                              .guidance = 1.0f,
-                              .fence = 1.0f};
+  const SACoreWeights weights{
+      .area = 1.0f,
+      .outline = 1.0f,
+      .wirelength = 1.0f,
+      .guidance = 1.0f,
+      .fence = 1.0f,
+  };
   const std::unique_ptr<SACoreHardMacro> core = makeCore(weights);
   core->initialize();
 
