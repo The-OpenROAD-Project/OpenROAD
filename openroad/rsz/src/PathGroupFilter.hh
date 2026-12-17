@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -122,6 +123,22 @@ class PathGroupFilter
                                 const sta::MinMax* min_max) const;
 
   using GroupSlacks = std::vector<std::pair<const sta::Pin*, sta::Slack>>;
+
+  struct GroupEndpointEnd
+  {
+    sta::Vertex* vertex;
+    const sta::Pin* pin;
+    sta::Slack slack;
+    sta::Path* path;
+  };
+
+  // Matches groupEndpointSlacks() and returns each endpoint's vertex and worst
+  // path pointer. The graph owns the paths, and pointers stay valid until
+  // timing or netlist edits.
+  std::vector<GroupEndpointEnd> groupEndpointEnds(const sta::MinMax* min_max,
+                                                  sta::Slack slack_max,
+                                                  size_t max_endpoints
+                                                  = 0) const;
 
   // Every endpoint below `slack_max` in the selected group, worst first, from
   // one OpenSTA query. Far cheaper than asking endpoint by endpoint: each

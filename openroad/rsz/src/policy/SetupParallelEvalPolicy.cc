@@ -318,6 +318,7 @@ void SetupParallelEvalPolicy::iterate()
   // lie on any group's paths.
   const sta::Slack pre_batch_wns = sta_->worstSlack(max_);
   BatchPool pool = evaluateTargets(scope);
+  target_collector_->clearGroupWorstPaths();
   if (pool.targets.empty()) {
     finishWithoutTargets();
     return;
@@ -1280,6 +1281,7 @@ void SetupParallelEvalPolicy::printTrackerBatchSummary() const
 
 void SetupParallelEvalPolicy::finish()
 {
+  target_collector_->clearGroupWorstPaths();
   // Only this policy reads the crit-path load pins of every endpoint.
   target_collector_->setRecordCritPathLoadPins(false);
   // The worker threads and the generators' state for them end with the phase.

@@ -420,14 +420,14 @@ sta::Path* PathGroupFilter::findWorstSlackPath(sta::Vertex* endpoint,
   return sta_->vertexWorstSlackPath(endpoint, min_max);
 }
 
-PathGroupFilter::GroupSlacks PathGroupFilter::groupEndpointSlacks(
-    const sta::MinMax* min_max,
-    const sta::Slack slack_max,
-    const size_t max_endpoints) const
+std::vector<PathGroupFilter::GroupEndpointEnd>
+PathGroupFilter::groupEndpointEnds(const sta::MinMax* min_max,
+                                   const sta::Slack slack_max,
+                                   const size_t max_endpoints) const
 {
-  GroupSlacks slacks;
+  std::vector<GroupEndpointEnd> result;
   if (!enabled()) {
-    return slacks;
+    return result;
   }
 
   const bool setup = min_max == sta::MinMax::max();
@@ -457,12 +457,32 @@ PathGroupFilter::GroupSlacks PathGroupFilter::groupEndpointSlacks(
       /*clk_gating_setup=*/setup,
       /*clk_gating_hold=*/!setup);
 
-  slacks.reserve(ends.size());
+  result.reserve(ends.size());
   for (sta::PathEnd* end : ends) {
     sta::Vertex* vertex = end->vertex(sta_);
     if (vertex != nullptr) {
-      slacks.emplace_back(vertex->pin(), end->slack(sta_));
+      result.push_back({
+          .vertex = vertex,
+          .pin = vertex->pin(),
+          .slack = end->slack(sta_),
+          .path = end->path(),
+      });
     }
+  }
+  return result;
+}
+
+PathGroupFilter::GroupSlacks PathGroupFilter::groupEndpointSlacks(
+    const sta::MinMax* min_max,
+    const sta::Slack slack_max,
+    const size_t max_endpoints) const
+{
+  const std::vector<GroupEndpointEnd> ends
+      = groupEndpointEnds(min_max, slack_max, max_endpoints);
+  GroupSlacks slacks;
+  slacks.reserve(ends.size());
+  for (const GroupEndpointEnd& end : ends) {
+    slacks.emplace_back(end.pin, end.slack);
   }
   return slacks;
 }
