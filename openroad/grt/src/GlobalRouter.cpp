@@ -522,6 +522,12 @@ bool GlobalRouter::haveDetailedRoutes(const std::vector<odb::dbNet*>& db_nets)
 
 void GlobalRouter::attachDbCallback(odb::dbBlock* block)
 {
+  if (grouter_cbk_ != nullptr && !grouter_cbk_->hasOwner()) {
+    // A previously owned block was destroyed while a callback reference was
+    // still open (e.g. read_db after an unclosed startIncremental()).
+    cbk_ref_count_ = 0;
+    incremental_depth_ = 0;
+  }
   if (cbk_ref_count_ == 0) {
     if (grouter_cbk_ == nullptr) {
       grouter_cbk_ = new GRouteDbCbk(this);
@@ -561,12 +567,18 @@ void GlobalRouter::startIncremental()
   } else if (!initialized_ || haveDetailedRoutes()) {
     initEngineWithExistingRouting();
   }
-  ++incremental_depth_;
   attachDbCallback(block_);
+  ++incremental_depth_;
 }
 
 void GlobalRouter::endIncremental(bool save_guides)
 {
+  if (grouter_cbk_ != nullptr && !grouter_cbk_->hasOwner()) {
+    delete grouter_cbk_;
+    grouter_cbk_ = nullptr;
+    cbk_ref_count_ = 0;
+    incremental_depth_ = 0;
+  }
   if (incremental_depth_ == 0) {
     logger_->error(GRT,
                    1255,
@@ -574,29 +586,35 @@ void GlobalRouter::endIncremental(bool save_guides)
                    "global_route -start_incremental.");
   }
   is_incremental_ = true;
-  // The partial mode holds for this bracket only, also when routing fails.
-  struct PartialReset
-  {
-    GlobalRouter* router;
-    ~PartialReset() { router->resetIncrementalPartial(); }
-  } partial_reset{this};
   const bool partial = incremental_partial_;
-  if (partial) {
-    // Their pins did not move, so they are routed only because they are in
-    // partial_unrouted_nets_ (updateDirtyNets).
-    for (odb::dbNet* db_net : partial_unrouted_nets_) {
-      addDirtyNet(db_net);
+  {
+    // Leave the incremental bracket (partial mode, depth, and DB callback)
+    // even if routing fails.
+    struct IncrementalExit
+    {
+      GlobalRouter* router;
+      ~IncrementalExit()
+      {
+        router->resetIncrementalPartial();
+        --router->incremental_depth_;
+        router->detachDbCallback();
+      }
+    } exit_guard{this};
+    if (partial) {
+      // Their pins did not move, so they are routed only because they are in
+      // partial_unrouted_nets_ (updateDirtyNets).
+      for (odb::dbNet* db_net : partial_unrouted_nets_) {
+        addDirtyNet(db_net);
+      }
     }
+    updateDirtyRoutes(save_guides);
+    if (partial) {
+      // With nothing to route there is no run to count the overflow of the
+      // fixed routes.
+      fastroute_->updateTotalOverflow();
+    }
+    reportIncrementalCongestion();
   }
-  updateDirtyRoutes(save_guides);
-  if (partial) {
-    // With nothing to route there is no run to count the overflow of the
-    // fixed routes.
-    fastroute_->updateTotalOverflow();
-  }
-  reportIncrementalCongestion();
-  --incremental_depth_;
-  detachDbCallback();
   // A partial bracket saved the guides of the nets it routed; the fixed
   // nets keep theirs as they were read.
   finishGlobalRouting(save_guides && !partial);

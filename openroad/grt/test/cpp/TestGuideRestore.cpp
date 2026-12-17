@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -312,6 +313,130 @@ TEST_P(GuideRestoreTest, InnerStartEndIncrementalPreservesOuterCallback)
   EXPECT_TRUE(router_.getDirtyNets().contains(in1));
   outer.updateRoutes();
   EXPECT_FALSE(router_.hasCongestion());
+}
+
+TEST_F(GuideRestoreFixture, EndIncrementalThrowReleasesCallbackAndDepth)
+{
+  ASSERT_NO_FATAL_FAILURE(readNangate45Design("remove_buffers1.def"));
+  router_.setMinRoutingLayer(2);
+  router_.setMaxRoutingLayer(3);
+  router_.setAdjustment(1.0);
+  router_.setAllowCongestion(true);
+  router_.globalRoute(/*save_guides=*/true);
+  ASSERT_TRUE(router_.isCongested());
+
+  // Disallow congestion so updateDirtyRoutes() throws GRT-0232 inside
+  // endIncremental().
+  router_.setAllowCongestion(false);
+
+  auto move_inst = [](odb::dbInst* inst, int dx, int dy) {
+    int x = 0;
+    int y = 0;
+    inst->getLocation(x, y);
+    inst->setLocation(x + dx, y + dy);
+  };
+  auto expect_grt_error = [](const auto& fn, const char* expected_code) {
+    try {
+      fn();
+      FAIL() << "Expected " << expected_code;
+    } catch (const std::runtime_error& error) {
+      EXPECT_STREQ(error.what(), expected_code);
+    }
+  };
+
+  odb::dbInst* b1 = block_->findInst("b1");
+  odb::dbInst* b2 = block_->findInst("b2");
+  odb::dbInst* b3 = block_->findInst("b3");
+  ASSERT_NE(b1, nullptr);
+  ASSERT_NE(b2, nullptr);
+  ASSERT_NE(b3, nullptr);
+
+  // Standalone startIncremental() / endIncremental() throwing GRT-0232 must
+  // still decrement incremental_depth_ and detach the DB callback.
+  router_.startIncremental();
+  move_inst(b2, 4200, 0);
+  ASSERT_FALSE(router_.getDirtyNets().empty());
+  expect_grt_error([&] { router_.endIncremental(/*save_guides=*/true); },
+                   "GRT-0232");
+
+  expect_grt_error([&] { router_.endIncremental(/*save_guides=*/true); },
+                   "GRT-1255");
+  ASSERT_TRUE(router_.getDirtyNets().empty());
+  move_inst(b1, 4200, 0);
+  EXPECT_TRUE(router_.getDirtyNets().empty());
+
+  // Nested inside an outer IncrementalGRoute: a throwing inner
+  // endIncremental() must release only its own refcount so the outer callback
+  // remains attached while alive and detaches cleanly when destroyed.
+  {
+    IncrementalGRoute outer(&router_, block_);
+    router_.startIncremental();
+    move_inst(b2, -4200, 0);
+    ASSERT_FALSE(router_.getDirtyNets().empty());
+    expect_grt_error([&] { router_.endIncremental(/*save_guides=*/true); },
+                     "GRT-0232");
+
+    expect_grt_error([&] { router_.endIncremental(/*save_guides=*/true); },
+                     "GRT-1255");
+    ASSERT_TRUE(router_.getDirtyNets().empty());
+    move_inst(b1, -4200, 0);
+    EXPECT_FALSE(router_.getDirtyNets().empty());
+  }
+
+  odb::dbNet* in1 = block_->findNet("in1");
+  odb::dbNet* n1 = block_->findNet("n1");
+  ASSERT_NE(in1, nullptr);
+  ASSERT_NE(n1, nullptr);
+  ASSERT_FALSE(router_.getDirtyNets().contains(in1));
+  ASSERT_FALSE(router_.getDirtyNets().contains(n1));
+  move_inst(b3, 4200, 0);
+  EXPECT_FALSE(router_.getDirtyNets().contains(in1));
+  EXPECT_FALSE(router_.getDirtyNets().contains(n1));
+}
+
+TEST_F(GuideRestoreFixture, AttachCallbackRecoversAfterBlockDestroyed)
+{
+  ASSERT_NO_FATAL_FAILURE(readNangate45Design("remove_buffers1.def"));
+  router_.setMinRoutingLayer(2);
+  router_.setMaxRoutingLayer(8);
+  router_.globalRoute(/*save_guides=*/true);
+
+  // Simulate an unclosed incremental bracket before loading a new block.
+  router_.startIncremental();
+
+  odb::dbChip::destroy(db_->getChip());
+  odb::dbLib* lib = db_->findLib("nangate45");
+  ASSERT_NE(lib, nullptr);
+  odb::dbChip* chip = odb::dbChip::create(db_.get(), lib->getTech());
+  std::vector<odb::dbLib*> libs{lib};
+  odb::defin reader(db_.get(), &logger_);
+  const std::string def
+      = getFilePath("_main/openroad/grt/test/remove_buffers1.def");
+  ASSERT_TRUE(reader.readChip(libs, def.c_str(), chip));
+  block_ = chip->getBlock();
+  sta_->postReadDef(block_);
+
+  router_.globalRoute(/*save_guides=*/true);
+
+  // Stale incremental depth from the destroyed block must not carry over.
+  try {
+    router_.endIncremental(/*save_guides=*/true);
+    FAIL() << "Expected GRT-1255";
+  } catch (const std::runtime_error& error) {
+    EXPECT_STREQ(error.what(), "GRT-1255");
+  }
+
+  // Subsequent incremental session on the new block must attach the callback
+  // and observe DB edits.
+  router_.startIncremental();
+  odb::dbInst* b2 = block_->findInst("b2");
+  ASSERT_NE(b2, nullptr);
+  int x = 0;
+  int y = 0;
+  b2->getLocation(x, y);
+  b2->setLocation(x + 4200, y);
+  EXPECT_FALSE(router_.getDirtyNets().empty());
+  router_.endIncremental(/*save_guides=*/true);
 }
 
 INSTANTIATE_TEST_SUITE_P(RoutingEngines,
