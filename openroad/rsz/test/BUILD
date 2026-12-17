@@ -2,6 +2,7 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_python//python:defs.bzl", "py_library", "py_test")
 load("//bazel:man_tcl_checker.bzl", "man_tcl_check_test")
 load("//bazel:readme_msgs_checker.bzl", "readme_msgs_check_test")
+load("//bazel/gpu:defs.bzl", "GPU_ENV_OFF", "GPU_ONLY")
 load("//test:regression.bzl", "regression_test")
 
 package(features = ["layering_check"])
@@ -55,6 +56,7 @@ TESTS = [
     "pin_swap1",
     "rebuffer1",
     "rebuffer1_hier",
+    "rebuffer_clk_data_path_slew",
     "rebuffer_size_driver",
     "rebuffer_size_driver_cap_guard_downsize",
     "rebuffer_size_driver_cap_guard_multidriver",
@@ -251,6 +253,7 @@ TESTS = [
     "repair_slew16",
     "repair_slew17",
     "repair_slew_no_progress",
+    "repair_slew_post_repeater_driver_resize",
     "repair_slew_port_big_load",
     "repair_slew_port_clk_limit",
     "repair_slew_port_limit",
@@ -380,13 +383,17 @@ PASSFAIL_TESTS = [
     "repair_setup_crit_vt_capture",
     "repair_slew_clk_data_path_vt",
     "repair_slew_clk_load_wire",
+    "repair_slew_driver_no_downsize_vt",
+    "repair_slew_driver_sizing_limit_no_crash",
     "repair_timing_fixed",
     "repair_design_fixed_driver",
     "repair_design_polygon_core",
     "repair_design_polygon_core_narrow",
     "repair_design_progress_area",
+    "repair_design_unplaced",
     "repair_slew_clk_data_path",
     "repair_slew_corner",
+    "repair_slew_input_drive_mode",
     "gain_buffering_top_port_hier",
     "repair_setup_crit_vt_clock_gate",
     "report_vt_usage",
@@ -400,7 +407,9 @@ SELF_CHECKING_TESTS = [
     "repair_design_polygon_core",
     "repair_design_polygon_core_narrow",
     "repair_design_progress_area",
+    "repair_design_unplaced",
     "repair_slew_corner",
+    "repair_slew_input_drive_mode",
     "gain_buffering_top_port_hier",
     "repair_setup_crit_vt_clock_gate",
     "report_vt_usage",
@@ -824,6 +833,17 @@ cc_test(
 )
 
 cc_test(
+    name = "TestRepairHoldPrintInterval",
+    size = "small",
+    srcs = ["cpp/TestRepairHoldPrintInterval.cc"],
+    deps = [
+        "//openroad/rsz:rsz_impl",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "TestRepairHold",
     srcs = ["cpp/TestRepairHold.cc"],
     copts = ["-Iopenroad/rsz/src"],
@@ -863,6 +883,67 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/odb/src/defin",
         "//openroad/rsz",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:integrated_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "primal_dual_solver_test",
+    size = "small",
+    srcs = ["cpp/TestPrimalDualSolver.cc"],
+    data = [
+        "Nangate45/Nangate45.lef",
+        "Nangate45/Nangate45_typ.lib",
+        "buffer_ports1.def",
+        "repair_setup2.def",
+    ],
+    env = GPU_ENV_OFF,
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/est",
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/defin",
+        "//openroad/rsz",
+        "//openroad/rsz:primal_dual_graph",
+        "//openroad/rsz:primal_dual_graph_builder",
+        "//openroad/rsz:primal_dual_solver",
+        "//openroad/sta:opensta_lib",
+        "//openroad/tst:integrated_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "primal_dual_solver_gpu_test",
+    size = "small",
+    srcs = ["cpp/TestPrimalDualSolver.cc"],
+    data = [
+        "Nangate45/Nangate45.lef",
+        "Nangate45/Nangate45_typ.lib",
+        "buffer_ports1.def",
+        "repair_setup2.def",
+    ],
+    env = {
+        "ENABLE_GPU": "1",
+        "PRIMAL_DUAL_REQUIRE_GPU": "1",
+    },
+    tags = ["gpu"],
+    target_compatible_with = GPU_ONLY,
+    deps = [
+        "//openroad/dbSta",
+        "//openroad/dbSta:dbNetwork",
+        "//openroad/est",
+        "//openroad/odb/src/db",
+        "//openroad/odb/src/defin",
+        "//openroad/rsz",
+        "//openroad/rsz:primal_dual_graph",
+        "//openroad/rsz:primal_dual_graph_builder",
+        "//openroad/rsz:primal_dual_solver",
         "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "@googletest//:gtest",

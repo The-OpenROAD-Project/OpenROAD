@@ -20,6 +20,8 @@ int main(int argc, char** argv)
 
 namespace syn {
 
+namespace {
+
 class AbcTest : public tst::Fixture
 {
  protected:
@@ -225,5 +227,7 @@ TEST_F(AbcTest, NamingThreshold)
   // name should survive
   EXPECT_NE(g.findOne<Name>(), nullptr);
 }
+
+}  // namespace
 
 }  // namespace syn
