@@ -23,8 +23,53 @@ namespace grt {
 
 using CapacityT = double;
 class GRNet;
+
 template <typename Type>
-class GridGraphView;
+class GridGraphView : public std::vector<std::vector<std::vector<Type>>>
+{
+ public:
+  bool check(const PointT& u, const PointT& v) const
+  {
+    static_assert(std::is_same_v<Type, bool>, "Template argument must be bool");
+    assert(u.x() == v.x() || u.y() == v.y());
+    if (u.y() == v.y()) {
+      const auto [l, h] = std::minmax({u.x(), v.x()});
+      for (int x = l; x < h; x++) {
+        if ((*this)[MetalLayer::H][x][u.y()]) {
+          return true;
+        }
+      }
+    } else {
+      const auto [l, h] = std::minmax({u.y(), v.y()});
+      for (int y = l; y < h; y++) {
+        if ((*this)[MetalLayer::V][u.x()][y]) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  Type sum(const PointT& u, const PointT& v) const
+  {
+    static_assert(std::is_integral_v<Type> || std::is_floating_point_v<Type>,
+                  "Template argument must be integral or floating point");
+    assert(u.x() == v.x() || u.y() == v.y());
+    Type res = 0;
+    if (u.y() == v.y()) {
+      const auto [l, h] = std::minmax({u.x(), v.x()});
+      for (int x = l; x < h; x++) {
+        res += (*this)[MetalLayer::H][x][u.y()];
+      }
+    } else {
+      const auto [l, h] = std::minmax({u.y(), v.y()});
+      for (int y = l; y < h; y++) {
+        res += (*this)[MetalLayer::V][u.x()][y];
+      }
+    }
+    return res;
+  }
+};
 
 struct AccessPoint
 {
@@ -350,8 +395,10 @@ class GridGraph
    */
   void extractWireCostView(GridGraphView<CostT>& view,
                            const std::vector<double>& net_costs) const;
-  // Refreshes `view` on the 2D edges the net's tree charges (commitTree).
-  void updateWireCostView(GridGraphView<CostT>& view, const GRNet& net) const;
+  // Returns the persistent NDR-blind 2D wire-cost view for the current
+  // cost_multiplier_, building a slot lazily on first use and refreshing only
+  // cells whose demand changed since that slot's last call.
+  const GridGraphView<CostT>& defaultWireCostView();
 
   // For visualization
   void write(const std::string& heatmap_file = "heatmap.txt") const;
@@ -372,6 +419,12 @@ class GridGraph
   };
   WireCostViewContext makeWireCostViewContext(
       const std::vector<double>& net_costs) const;
+  // Record a 2D wire-cost cell to refresh on the next defaultWireCostView().
+  void markWireCostCell(int layer_index, int x, int y);
+  size_t wireCostCellIndex(int direction, int x, int y) const
+  {
+    return (static_cast<size_t>(direction) * x_size_ + x) * y_size_ + y;
+  }
   // Cost of one 2D edge, shared by the full and incremental extraction.
   CostT wireCostViewCell(const WireCostViewContext& context,
                          int direction,
@@ -525,6 +578,20 @@ class GridGraph
   std::vector<CostT> unit_length_short_costs_;
   // The NDR-blind context of the shared 2D view; fixed once the grid exists.
   WireCostViewContext default_view_context_;
+  // One cached NDR-blind 2D wire-cost view for a single cost_multiplier_.
+  static constexpr int kMaxCachedWireCostViews = 8;
+  struct CachedWireCostView
+  {
+    double cost_multiplier = 0.0;
+    GridGraphView<CostT> view;
+    std::vector<std::array<int, 3>> dirty_cells;
+  };
+  // Lazily populated per-multiplier views (up to 8 slots, indexed by the bit
+  // positions in wire_cost_dirty_mask_ and active_wire_cost_mask_).
+  std::vector<CachedWireCostView> wire_cost_views_;
+  std::vector<uint8_t> wire_cost_dirty_mask_;
+  uint8_t active_wire_cost_mask_ = 0;
+  int next_wire_cost_evict_slot_ = 0;
 
   size_t edgeSlot(const int layer, const int x, const int y) const
   {
@@ -601,53 +668,6 @@ class GridGraph
   // Converts a delay (s) to cost: delay_weight over the RC delay of one gcell
   // of reference-layer wire driving another; 0 when there is no RC data.
   double delay_norm_ = 0.0;
-};
-
-template <typename Type>
-class GridGraphView : public std::vector<std::vector<std::vector<Type>>>
-{
- public:
-  bool check(const PointT& u, const PointT& v) const
-  {
-    static_assert(std::is_same_v<Type, bool>, "Template argument must be bool");
-    assert(u.x() == v.x() || u.y() == v.y());
-    if (u.y() == v.y()) {
-      const auto [l, h] = std::minmax({u.x(), v.x()});
-      for (int x = l; x < h; x++) {
-        if ((*this)[MetalLayer::H][x][u.y()]) {
-          return true;
-        }
-      }
-    } else {
-      const auto [l, h] = std::minmax({u.y(), v.y()});
-      for (int y = l; y < h; y++) {
-        if ((*this)[MetalLayer::V][u.x()][y]) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  Type sum(const PointT& u, const PointT& v) const
-  {
-    static_assert(std::is_integral_v<Type> || std::is_floating_point_v<Type>,
-                  "Template argument must be integral or floating point");
-    assert(u.x() == v.x() || u.y() == v.y());
-    Type res = 0;
-    if (u.y() == v.y()) {
-      const auto [l, h] = std::minmax({u.x(), v.x()});
-      for (int x = l; x < h; x++) {
-        res += (*this)[MetalLayer::H][x][u.y()];
-      }
-    } else {
-      const auto [l, h] = std::minmax({u.y(), v.y()});
-      for (int y = l; y < h; y++) {
-        res += (*this)[MetalLayer::V][u.x()][y];
-      }
-    }
-    return res;
-  }
 };
 
 }  // namespace grt

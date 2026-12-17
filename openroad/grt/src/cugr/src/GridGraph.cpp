@@ -6,9 +6,11 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <fstream>
 #include <iostream>
@@ -1050,6 +1052,36 @@ void GridGraph::commit(const int layer_index,
   }
   congestion_info_dirty_ = true;
   markCongestionTile(layer_index, lower.x(), lower.y());
+  if (active_wire_cost_mask_ != 0) {
+    markWireCostCell(layer_index, lower.x(), lower.y());
+  }
+}
+
+void GridGraph::markWireCostCell(const int layer_index,
+                                 const int x,
+                                 const int y)
+{
+  if (layer_index < constants_.min_routing_layer || x < 0 || y < 0
+      || x >= x_size_ || y >= y_size_) {
+    return;
+  }
+  const int direction = getLayerDirection(layer_index);
+  const int edge_index = direction == MetalLayer::H ? x : y;
+  if (edge_index >= getSize(direction) - 1) {
+    return;
+  }
+  const size_t flat = wireCostCellIndex(direction, x, y);
+  const unsigned int missing
+      = static_cast<unsigned int>(active_wire_cost_mask_)
+        & ~static_cast<unsigned int>(wire_cost_dirty_mask_[flat]);
+  if (missing == 0U) {
+    return;
+  }
+  wire_cost_dirty_mask_[flat] |= static_cast<uint8_t>(missing);
+  for (unsigned int bits = missing; bits != 0U; bits &= (bits - 1U)) {
+    wire_cost_views_[std::countr_zero(bits)].dirty_cells.push_back(
+        {direction, x, y});
+  }
 }
 
 // Every demand change funnels through commit(), so marking the tile here
@@ -1295,6 +1327,9 @@ void GridGraph::restoreDemand(
   }
   invalidateRrrLogistics();
   markAllCongestionTiles();
+  wire_cost_views_.clear();
+  active_wire_cost_mask_ = 0;
+  next_wire_cost_evict_slot_ = 0;
 }
 
 template <typename F>
@@ -1780,23 +1815,65 @@ void GridGraph::extractWireCostView(GridGraphView<CostT>& view,
   }
 }
 
-void GridGraph::updateWireCostView(GridGraphView<CostT>& view,
-                                   const GRNet& net) const
+const GridGraphView<CostT>& GridGraph::defaultWireCostView()
 {
-  // The shared view is NDR-blind, like the full extraction without costs.
-  const auto& tree = net.getRoutingTree();
-  forEachTreeDemandImpl(
-      tree, net.isAdopted(), net.getNdrCosts(), [&](const TreeDemand& charge) {
-        // Layers below the minimum routing layer are not part of the view.
-        if (charge.layer < constants_.min_routing_layer) {
-          return;
-        }
-        const int direction = getLayerDirection(charge.layer);
-        const int x = charge.edge.x();
-        const int y = charge.edge.y();
-        view[direction][x][y]
-            = wireCostViewCell(default_view_context_, direction, x, y);
-      });
+  for (size_t slot = 0; slot < wire_cost_views_.size(); ++slot) {
+    CachedWireCostView& entry = wire_cost_views_[slot];
+    if (entry.cost_multiplier != cost_multiplier_) {
+      continue;
+    }
+    const uint8_t clear_mask = static_cast<uint8_t>(~(1U << slot));
+    const size_t dirty_count = entry.dirty_cells.size();
+    for (const std::array<int, 3>& cell : entry.dirty_cells) {
+      const int direction = cell[0];
+      const int x = cell[1];
+      const int y = cell[2];
+      wire_cost_dirty_mask_[wireCostCellIndex(direction, x, y)] &= clear_mask;
+      entry.view[direction][x][y]
+          = wireCostViewCell(default_view_context_, direction, x, y);
+    }
+    entry.dirty_cells.clear();
+    debugPrint(logger_,
+               utl::GRT,
+               "wire_cost_view",
+               1,
+               "refreshed {} dirty cells.",
+               dirty_count);
+    return entry.view;
+  }
+
+  int slot = static_cast<int>(wire_cost_views_.size());
+  if (slot < kMaxCachedWireCostViews) {
+    if (wire_cost_views_.empty()) {
+      wire_cost_views_.reserve(kMaxCachedWireCostViews);
+      wire_cost_dirty_mask_.assign(static_cast<size_t>(2) * x_size_ * y_size_,
+                                   0);
+    }
+    wire_cost_views_.emplace_back();
+    active_wire_cost_mask_
+        |= static_cast<uint8_t>(1U << static_cast<unsigned int>(slot));
+  } else {
+    slot = next_wire_cost_evict_slot_;
+    next_wire_cost_evict_slot_ = (slot + 1) % kMaxCachedWireCostViews;
+    const uint8_t clear_mask
+        = static_cast<uint8_t>(~(1U << static_cast<unsigned int>(slot)));
+    CachedWireCostView& evicted = wire_cost_views_[slot];
+    for (const std::array<int, 3>& cell : evicted.dirty_cells) {
+      wire_cost_dirty_mask_[wireCostCellIndex(cell[0], cell[1], cell[2])]
+          &= clear_mask;
+    }
+    evicted.dirty_cells.clear();
+  }
+  CachedWireCostView& entry = wire_cost_views_[slot];
+  entry.cost_multiplier = cost_multiplier_;
+  extractWireCostView(entry.view);
+  debugPrint(logger_,
+             utl::GRT,
+             "wire_cost_view",
+             1,
+             "rebuilt view for multiplier {:.6g}.",
+             cost_multiplier_);
+  return entry.view;
 }
 
 void GridGraph::collectTreeEdges(const GRNet& net,
