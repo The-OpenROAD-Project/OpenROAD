@@ -3489,11 +3489,10 @@ int TritonCTS::runLatencyBalancers(double capPerDBU,
   return totalDelayBuff;
 }
 
-std::pair<double, double> TritonCTS::getDelayBufferDelayRange(
+TritonCTS::DelayBufferRange TritonCTS::getDelayBufferDelayRange(
     double extra_out_cap)
 {
-  double min_delay = 0.0;
-  double max_delay = 0.0;
+  DelayBufferRange range;
   for (const std::string& buffer : options_->getDlyBufferList()) {
     if (db_->findMaster(buffer.c_str()) == nullptr) {
       continue;  // liberty-only cell, cannot be instantiated
@@ -3503,10 +3502,12 @@ std::pair<double, double> TritonCTS::getDelayBufferDelayRange(
     if (std::llround(delay * 1e12) <= 0) {
       continue;  // skip cells with no usable delay (matches LatencyBalancer)
     }
-    min_delay = (min_delay == 0.0) ? delay : std::min(min_delay, delay);
-    max_delay = std::max(max_delay, delay);
+    range.min_delay
+        = (range.usable_count == 0) ? delay : std::min(range.min_delay, delay);
+    range.max_delay = std::max(range.max_delay, delay);
+    ++range.usable_count;
   }
-  return {min_delay, max_delay};
+  return range;
 }
 
 // Balance macro cell latencies with register latencies.
@@ -3536,15 +3537,20 @@ void TritonCTS::balanceMacroRegisterLatencies()
 
   if (useful_skew) {
     // Calculate useful skew for all registers on RSZ
-    const auto [min_buf_delay, max_buf_delay] = getDelayBufferDelayRange(0.0);
-    if (max_buf_delay <= 0.0) {
+    const DelayBufferRange buf_range = getDelayBufferDelayRange(0.0);
+    if (buf_range.usable_count == 0) {
       logger_->warn(CTS, 300, "No usable delay buffer; skipping useful skew.");
     } else {
       rsz::Resizer::SkewBudgetOptions budget_opts;
       budget_opts.one_sided = true;
       budget_opts.paths_per_endpoint = 200;
-      budget_opts.quantum = static_cast<float>(min_buf_delay);
-      budget_opts.max_skew = 8.0f * max_buf_delay;
+      // Only snap LP targets to a fixed quantum when CTS has a single usable
+      // delay buffer. With multiple buffers, computeNumberOfDelayBuffers mixes
+      // them via DP, so snapping to multiples of min_delay can worsen error.
+      budget_opts.quantum = (buf_range.usable_count == 1)
+                                ? static_cast<float>(buf_range.min_delay)
+                                : 0.0f;
+      budget_opts.max_skew = 8.0f * buf_range.max_delay;
       resizer_->computeSkewBudget(budget_opts);
 
       // Pass 2: realize the useful-skew schedule.

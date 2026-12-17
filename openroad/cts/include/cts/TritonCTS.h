@@ -247,10 +247,16 @@ class TritonCTS
   // total number of delay buffers inserted. useful_skew selects classic vs.
   // useful-skew balancing.
   int runLatencyBalancers(double capPerDBU, double resPerDBU, bool useful_skew);
-  // Returns {min, max} usable delay across the delay-buffer list, used to size
-  // useful-skew quantum and max_skew before computeSkewBudget. Both are 0 when
-  // no buffer has a usable delay.
-  std::pair<double, double> getDelayBufferDelayRange(double extra_out_cap);
+  struct DelayBufferRange
+  {
+    double min_delay = 0.0;
+    double max_delay = 0.0;
+    int usable_count = 0;
+  };
+  // Returns the min/max usable delay and count of usable buffers across the
+  // delay-buffer list, used to size useful-skew quantum and max_skew before
+  // computeSkewBudget. All fields are 0 when no buffer has a usable delay.
+  DelayBufferRange getDelayBufferDelayRange(double extra_out_cap);
 
   // ---- clock gate sinks ----
   using ClockPins = std::vector<std::pair<odb::Point, odb::dbITerm*>>;
