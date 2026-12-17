@@ -1554,8 +1554,8 @@ TEST_F(TestShape, CutAgainstSameNetPadObsOnlyCutsInsideItsSpacing)
 }
 
 // Pad metal that belongs to no net (e.g. the OBS of a fixed endcap) cuts the
-// shape only when it comes strictly within the spacing: metal exactly one
-// spacing away, whose spacing box just touches the shape, is legal.
+// shape only when it comes strictly within the spacing.  The two obstruction
+// boxes meet for any gap up to twice the spacing, which is legal.
 TEST_F(TestShape, CutAgainstNetlessPadObsAllowsExactSpacing)
 {
   Shape s(metal1_, power_, odb::Rect(0, 0, 300, 50));
@@ -1572,6 +1572,8 @@ TEST_F(TestShape, CutAgainstNetlessPadObsAllowsExactSpacing)
 
   // Exactly one spacing away.
   EXPECT_FALSE(cut_by_pad(odb::Rect(100, 70, 200, 120)));
+  // Between one and two spacings away: the obstruction boxes overlap.
+  EXPECT_FALSE(cut_by_pad(odb::Rect(100, 80, 200, 130)));
   // One unit inside the spacing.
   EXPECT_TRUE(cut_by_pad(odb::Rect(100, 69, 200, 119)));
 }

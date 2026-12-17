@@ -304,9 +304,10 @@ bool Shape::cut(const ObstructionTree& obstructions,
     if (other_shape->shapeType() == ShapeType::kPadObs
         && !rect_.overlaps(vio_rect)) {
       // A pad obstruction's rect is its real metal, so this shape is clear of
-      // it unless the two come strictly closer than the spacing.  The query
-      // above also matches boxes that merely touch, i.e. shapes exactly one
-      // spacing apart, which is legal.
+      // it unless the two come strictly closer than the larger spacing.  The
+      // query above compares both obstruction boxes, so it also reaches pairs
+      // up to the sum of both spacings apart, and the stretch below would turn
+      // any of them into a full cut.
       continue;
     }
     // ensure the violation overlap fully with the shape to make cut correctly
