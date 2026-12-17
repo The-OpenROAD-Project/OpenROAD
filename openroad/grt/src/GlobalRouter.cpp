@@ -6112,6 +6112,9 @@ void GlobalRouter::removeNet(odb::dbNet* db_net)
   if (db_net == nullptr) {
     return;
   }
+  if (db_net == last_merge_.second) {
+    last_merge_ = {nullptr, nullptr};
+  }
 
   // Drop the destroyed net from the dirty set for both routers so
   // updateDirtyRoutes never dereferences a dangling dbNet.
@@ -6876,6 +6879,10 @@ std::vector<odb::dbNet*> GlobalRouter::getNetsToRoute()
 
 void GlobalRouter::mergeNetsRouting(odb::dbNet* db_net1, odb::dbNet* db_net2)
 {
+  if (last_merge_ == std::pair{db_net1, db_net2}) {
+    return;
+  }
+  last_merge_ = {db_net1, db_net2};
   Net* net1 = db_net_map_[db_net1];
   Net* net2 = db_net_map_[db_net2];
   // FastRoute records the resources an NDR net takes per net, so they cannot

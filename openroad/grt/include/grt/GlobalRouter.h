@@ -735,6 +735,11 @@ class GlobalRouter
   // Nets without guides (or with guides that miss a pin) that the partial
   // bracket routes in endIncremental().
   odb::PtrSet<odb::dbNet> partial_unrouted_nets_;
+  // The merge mergeNetsRouting() last handled, until its removed net is
+  // destroyed. A merge reaches the router once per open incremental user (a
+  // -start_incremental bracket and a resizer command on routing parasitics),
+  // and handling it twice duplicates the removed net's route.
+  std::pair<odb::dbNet*, odb::dbNet*> last_merge_{nullptr, nullptr};
 
   friend class IncrementalGRoute;
   friend class GRouteDbCbk;

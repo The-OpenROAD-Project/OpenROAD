@@ -285,6 +285,27 @@ regression_test(
 )
 
 regression_test(
+    name = "incremental_resizer_merge",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
+    name = "incremental_resizer_merge_cugr",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
+    name = "incremental_restart",
+    check_log = False,
+    check_passfail = True,
+    data = [":test_resources"],
+)
+
+regression_test(
     name = "congested_routes_are_reported",
     check_log = False,
     check_passfail = True,
