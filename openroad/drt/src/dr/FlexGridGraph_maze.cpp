@@ -685,7 +685,6 @@ frCost FlexGridGraph::getCostsImpl(frMIdx gridX,
                 && (edge_node.fixedShapeCostVia
                     || (considerNDR && edge_node.fixedShapeCostViaNDR));
   }
-  const bool blockCost = isValid(edge_x, edge_y, edge_z) && blocked;
   const bool guideCost = guides_[end_idx];
 
   // increase cost when a net has jumper
@@ -698,8 +697,7 @@ frCost FlexGridGraph::getCostsImpl(frMIdx gridX,
            + (drcCost ? ggDRCCost_ * edgeLength : 0)
            + (markerCost ? ggMarkerCost_ * edgeLength : 0)
            + (shapeCost ? ggFixedShapeCost_ * edgeLength : 0)
-           + (blockCost ? router_cfg_->BLOCKCOST * layer->getMinWidth() * 20
-                        : 0)
+           + (blocked ? router_cfg_->BLOCKCOST * layer->getMinWidth() * 20 : 0)
            + (!guideCost ? (router_cfg_->GUIDECOST * jumper_cost) * edgeLength
                          : 0);
   } else {
@@ -725,7 +723,7 @@ frCost FlexGridGraph::getCostsImpl(frMIdx gridX,
           + (drcCost ? uint64_t{ggDRCCost_} * edgeLength : 0)
           + (markerCost ? uint64_t{ggMarkerCost_} * edgeLength : 0)
           + (shapeCost ? uint64_t{ggFixedShapeCost_} * edgeLength : 0)
-          + (blockCost
+          + (blocked
                  ? uint64_t{router_cfg_->BLOCKCOST} * layer->getMinWidth() * 20
                  : 0)
           + (!guideCost
