@@ -663,8 +663,10 @@ void Fixture::makeMetalWidthViaMap(
     const frMetalWidthViaConstraint::Values& values)
 {
   auto con = std::make_unique<frMetalWidthViaConstraint>(values);
-  frVia required_via(design->getTech()->getVia(values.via_name));
-  con->setRequiredCutBox(required_via.getCutBBox());
+  if (!values.via_is_cut_class) {
+    const frVia required_via(design->getTech()->getVia(values.via_name));
+    con->setRequiredCutBox(required_via.getCutBBox());
+  }
   auto layer = design->getTech()->getLayer(layer_num);
   layer->addMetalWidthViaConstraint(con.get());
   design->getTech()->addUConstraint(std::move(con));

@@ -554,5 +554,23 @@ TEST_F(RuleLoadTest, MetalWidthVia)
   EXPECT_FALSE(cons[0]->isAboveWidth(401));
 }
 
+// These rules stay loaded, but have no via to take the cut box from.
+TEST_F(RuleLoadTest, MetalWidthViaWithoutVia)
+{
+  auto* cut_class = odb::dbMetalWidthViaMap::create(db_tech);
+  cut_class->setCutLayer(cut_);
+  cut_class->setViaName("v1_bar");
+  cut_class->setViaCutClass(true);
+  auto* unknown_via = odb::dbMetalWidthViaMap::create(db_tech);
+  unknown_via->setCutLayer(cut_);
+  unknown_via->setViaName("unknown");
+
+  const auto& cons = load()->getLayer("v1")->getMetalWidthViaConstraints();
+  ASSERT_EQ(cons.size(), 2);
+  for (const auto* con : cons) {
+    EXPECT_FALSE(con->getRequiredCutBox().has_value());
+  }
+}
+
 }  // namespace
 }  // namespace drt

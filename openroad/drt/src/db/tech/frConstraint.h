@@ -2173,7 +2173,9 @@ class frMetalWidthViaConstraint : public frConstraint
  public:
   struct Values
   {
+    // The name of the required via, or of a cut class if via_is_cut_class
     std::string via_name;
+    bool via_is_cut_class{false};
     frCoord above_width_low{0};
     frCoord above_width_high{0};
     frCoord below_width_low{0};
@@ -2184,11 +2186,12 @@ class frMetalWidthViaConstraint : public frConstraint
   void setRequiredCutBox(const odb::Rect& box) { required_cut_box_ = box; }
   // getters
   const std::string& getViaName() const { return values_.via_name; }
+  bool isViaCutClass() const { return values_.via_is_cut_class; }
   // The bounding box of the cuts of the required via. It is unset when the
-  // tech has no via of that name, and reading it then throws.
-  const odb::Rect& getRequiredCutBox() const
+  // rule names a cut class or a via that the tech does not have.
+  const std::optional<odb::Rect>& getRequiredCutBox() const
   {
-    return required_cut_box_.value();
+    return required_cut_box_;
   }
   // others
   bool isAboveWidth(frCoord width) const

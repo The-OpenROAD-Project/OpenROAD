@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -551,9 +552,13 @@ void FlexGCWorker::Impl::checkMetalWidthViaTable_main(gcRect* rect)
   for (auto con : getTech()
                       ->getLayer(rect->getLayerNum())
                       ->getMetalWidthViaConstraints()) {
-    const odb::Rect& required_cut = con->getRequiredCutBox();
-    if (rect->width() == required_cut.minDXDY()
-        && rect->length() == required_cut.maxDXDY()) {
+    // A rule that names a cut class or an unknown via has no cut box.
+    const std::optional<odb::Rect>& required_cut = con->getRequiredCutBox();
+    if (!required_cut) {
+      continue;
+    }
+    if (rect->width() == required_cut->minDXDY()
+        && rect->length() == required_cut->maxDXDY()) {
       continue;
     }
     auto checkEnclosure = [this, con](gcRect* rect, bool above) {

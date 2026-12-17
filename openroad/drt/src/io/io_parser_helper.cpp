@@ -349,6 +349,9 @@ void io::Parser::initMetalWidthViaCutBoxes()
   const auto& name2via = getTech()->name2via_;
   for (const auto& layer : getTech()->getLayers()) {
     for (const auto con : layer->getMetalWidthViaConstraints()) {
+      if (con->isViaCutClass()) {
+        continue;
+      }
       const auto it = name2via.find(con->getViaName());
       if (it != name2via.end()) {
         con->setRequiredCutBox(frVia(it->second).getCutBBox());

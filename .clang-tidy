@@ -65,7 +65,7 @@ CheckOptions:
   - key:             google-runtime-int.TypeSuffix
     value:           _t
   - key:             misc-include-cleaner.IgnoreHeaders
-    value:           '.*/QtCore/.*;.*/QtGui/.*;.*/QtWidgets/.*;.*/spdlog/fmt/bundled/.*;boost/.*;.*/tclDecls\.h;.*/bits/.*'
+    value:           '.*/QtCore/.*;.*/QtGui/.*;.*/QtWidgets/.*;.*/spdlog/fmt/bundled/.*;boost/.*;.*/tclDecls\.h;.*/bits/.*;.*/Kokkos_[^/]*\.hpp'
   - key:             bugprone-signed-bitwise.IgnorePositiveIntegerLiterals
     value:           true
   

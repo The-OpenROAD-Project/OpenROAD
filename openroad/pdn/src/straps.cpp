@@ -25,6 +25,7 @@
 #include "odb/db.h"
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
+#include "odb/geom.h"
 #include "odb/geom_boost.h"
 #include "odb/isotropy.h"
 #include "pdn/PdnGen.hh"
@@ -2670,10 +2671,11 @@ void MacroEdgeConnectionStraps::connectUnreachedPins(
         };
 
   // The macro's own metal, built once for every pin of it.
-  // getPadObstructions attributes the metal coincident with a pin to that
-  // pin's net, so a pin being grown does not block itself.
+  // getDetailedInstanceObstructions attributes the metal coincident with a pin
+  // to that pin's net, so a pin being grown does not block itself.
   auto macro_obstructions = std::make_shared<Shape::ObstructionTreeMap>();
-  for (const auto& [layer, shapes] : InstanceGrid::getPadObstructions(inst)) {
+  for (const auto& [layer, shapes] :
+       InstanceGrid::getDetailedInstanceObstructions(inst)) {
     (*macro_obstructions)[layer]
         = Shape::ObstructionTree(shapes.begin(), shapes.end());
   }

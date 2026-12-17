@@ -2967,6 +2967,7 @@ void io::Parser::setLayers(odb::dbTech* db_tech)
     auto uCon = std::make_unique<frMetalWidthViaConstraint>(
         frMetalWidthViaConstraint::Values{
             .via_name = rule->getViaName(),
+            .via_is_cut_class = rule->isViaCutClass(),
             .above_width_low = rule->getAboveLayerWidthLow(),
             .above_width_high = rule->getAboveLayerWidthHigh(),
             .below_width_low = rule->getBelowLayerWidthLow(),

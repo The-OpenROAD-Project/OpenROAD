@@ -3,6 +3,7 @@
 
 #include "mbff.h"
 
+#include <Kokkos_Core.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -20,6 +21,7 @@
 #include "absl/container/inlined_vector.h"
 #include "db_sta/dbNetwork.hh"
 #include "db_sta/dbSta.hh"
+#include "kokkosRuntime.h"
 #include "lemon/core.h"
 #include "lemon/list_graph.h"
 #include "lemon/network_simplex.h"
@@ -28,7 +30,6 @@
 #include "odb/dbTransform.h"
 #include "odb/dbTypes.h"
 #include "odb/geom.h"
-#include "omp.h"
 #include "ortools/linear_solver/linear_solver.h"
 #include "ortools/sat/cp_model.h"
 #include "ortools/util/sorted_interval_list.h"
@@ -1681,18 +1682,19 @@ void MBFF::KMeansDecomp(const std::vector<Flop>& flops,
     }
   }
 
-#pragma omp parallel for
-  for (int k = 2; k <= max_k; k++) {
-    std::vector<std::vector<Flop>> k_clust;
-    KMeans(flops, k, k_clust, rand_nums[k - 2]);
-    std::vector<Point> centers;
-    for (int i = 0; i < k; i++) {
-      centers.push_back(k_clust[i].back().pt);
-      k_clust[i].pop_back();
-    }
-    float cur_silh = GetKSilh(k_clust, centers);
-    all_silhs[k] = cur_silh;
-  }
+  const auto& space = kokkos_context_->space;
+  Kokkos::parallel_for(
+      "gpl::clusterSilhouettes", HostRange(space, 2, max_k + 1), [&](int k) {
+        std::vector<std::vector<Flop>> k_clust;
+        KMeans(flops, k, k_clust, rand_nums[k - 2]);
+        std::vector<Point> centers;
+        for (int i = 0; i < k; i++) {
+          centers.push_back(k_clust[i].back().pt);
+          k_clust[i].pop_back();
+        }
+        float cur_silh = GetKSilh(k_clust, centers);
+        all_silhs[k] = cur_silh;
+      });
 
   for (int i = 2; i <= max_k; i++) {
     if (all_silhs[i] > best_silh) {
@@ -1704,21 +1706,21 @@ void MBFF::KMeansDecomp(const std::vector<Flop>& flops,
   std::vector<std::vector<std::vector<Flop>>> tmp_clusters(multistart_);
   std::vector<float> tmp_costs(multistart_);
 
-#pragma omp parallel for
-  for (int i = 0; i < multistart_; i++) {
-    KMeans(flops, best_k, tmp_clusters[i], rand_nums[i + 7]);
+  Kokkos::parallel_for(
+      "gpl::clusterMultistart", HostRange(space, 0, multistart_), [&](int i) {
+        KMeans(flops, best_k, tmp_clusters[i], rand_nums[i + 7]);
 
-    /* cur_cost = sum of distances between flops and its
-    matching cluster's center */
-    float cur_cost = 0;
-    for (int j = 0; j < best_k; j++) {
-      for (size_t k = 0; k + 1 < tmp_clusters[i][j].size(); k++) {
-        cur_cost
-            += GetDist(tmp_clusters[i][j][k].pt, tmp_clusters[i][j].back().pt);
-      }
-    }
-    tmp_costs[i] = cur_cost;
-  }
+        /* cur_cost = sum of distances between flops and its
+        matching cluster's center */
+        float cur_cost = 0;
+        for (int j = 0; j < best_k; j++) {
+          for (size_t k = 0; k + 1 < tmp_clusters[i][j].size(); k++) {
+            cur_cost += GetDist(tmp_clusters[i][j][k].pt,
+                                tmp_clusters[i][j].back().pt);
+          }
+        }
+        tmp_costs[i] = cur_cost;
+      });
 
   float best_cost = std::numeric_limits<float>::max();
   std::vector<std::vector<Flop>> k_means_ret;
@@ -2265,7 +2267,6 @@ void MBFF::Run(const int mx_sz,
   }
   clock_power_weight_ = clock_power_weight;
   std::srand(1);
-  omp_set_num_threads(num_threads_);
 
   ReadFFs();
   ReadPaths();
@@ -2330,11 +2331,18 @@ void MBFF::Run(const int mx_sz,
     SetRatios(array_mask);
 
     const auto& tasks = batch.second;
-    const size_t num_tasks = tasks.size();
-#pragma omp parallel for num_threads(num_threads_) schedule(dynamic)
-    for (size_t ti = 0; ti < num_tasks; ++ti) {
-      SolvePointsetTask(*tasks[ti], alpha, beta, array_mask, masters);
-    }
+    // Dynamic with chunk size 1: per-task cost is dominated by an ILP solve
+    // whose size varies widely between pointsets.
+    Kokkos::parallel_for("gpl::solvePointsetTasks",
+                         Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace,
+                                             Kokkos::IndexType<std::size_t>,
+                                             Kokkos::Schedule<Kokkos::Dynamic>>(
+                             kokkos_context_->space, 0, tasks.size())
+                             .set_chunk_size(1),
+                         [&](const std::size_t ti) {
+                           SolvePointsetTask(
+                               *tasks[ti], alpha, beta, array_mask, masters);
+                         });
   }
 
   for (const ChunkWork& work : works) {
@@ -2755,7 +2763,8 @@ MBFF::MBFF(odb::dbDatabase* db,
       graphics_(std::move(graphics)),
       log_(log),
       resizer_(resizer),
-      num_threads_(threads),
+      kokkos_context_(
+          std::make_unique<KokkosContext>(hostExecutionSpace(log, threads))),
       multistart_(multistart),
       num_paths_(num_paths),
       multiplier_(block_->getDbUnitsPerMicron()),

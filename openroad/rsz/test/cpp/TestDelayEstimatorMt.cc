@@ -27,6 +27,7 @@
 #include "VtSwapMtCandidate.hh"
 #include "gtest/gtest.h"
 #include "odb/db.h"
+#include "odb/dbTypes.h"
 #include "rsz/Resizer.hh"
 #include "sta/Delay.hh"
 #include "sta/Graph.hh"
@@ -156,6 +157,58 @@ TEST_F(TestResizerMt, FaninSideLoadsChargeSiblingSlackLoss)
   for (const SideLoad& side : unweighted->fanin_side_nets.front().loads) {
     EXPECT_FLOAT_EQ(side.weight, 1.0f);
   }
+}
+
+TEST_F(TestResizerMt, FaninSideLoadsCapHighFanoutLoss)
+{
+  // A fanin net's siblings all see the same driver slowdown.  Up to the fanout
+  // cap the charge is their summed slack loss; beyond it the charge is capped
+  // at the cap times the worst single load, so a high-fanout sibling net cannot
+  // dominate the penalty by load count.  The cap is kSideLoadFanoutCap (4).
+  prepareUniqueViolatingEndpoint();
+  const Target target = makeTarget("out0", "load0", "Z");
+
+  FailReason fail_reason = FailReason::kNone;
+  const FaninSideLoadOptions all_critical{};
+  std::optional<EstimatorContext> context = DelayEstimator::buildContext(
+      resizer_, target, 1, &fail_reason, false, false, nullptr, &all_critical);
+  ASSERT_TRUE(context.has_value()) << failReasonName(fail_reason);
+  ASSERT_EQ(context->fanin_side_nets.size(), 1u);
+
+  // Take the sibling at negative slack; all_critical gives it full weight.
+  FaninSideNet& net = context->fanin_side_nets.front();
+  std::optional<SideLoad> negative;
+  for (const SideLoad& side : net.loads) {
+    if (side.slack < 0.0f) {
+      negative = side;
+      break;
+    }
+  }
+  ASSERT_TRUE(negative.has_value());
+  EXPECT_FLOAT_EQ(negative->weight, 1.0f);
+
+  sta::LibertyCell* bigger = sta_->network()->findLibertyCell("BUF_X32");
+  ASSERT_NE(bigger, nullptr);
+
+  // One negative sibling charges one load's slack drop.
+  net.loads.assign(1, *negative);
+  const DelayEstimate one = DelayEstimator::estimate(*context, bigger);
+  EXPECT_EQ(one.side_paths_evaluated, 1);
+  EXPECT_GT(one.side_loss, 0.0f);
+
+  // Two identical siblings are under the cap, so the charge is their full sum.
+  net.loads.assign(2, *negative);
+  const DelayEstimate two = DelayEstimator::estimate(*context, bigger);
+  EXPECT_EQ(two.side_paths_evaluated, 2);
+  EXPECT_FLOAT_EQ(two.side_loss, 2.0f * one.side_loss);
+
+  // Sixteen identical siblings are above the cap, so the charge is capped at
+  // the cap (4) times the worst load, not their full sum, so fanout cannot
+  // dominate.
+  net.loads.assign(16, *negative);
+  const DelayEstimate many = DelayEstimator::estimate(*context, bigger);
+  EXPECT_EQ(many.side_paths_evaluated, 16);
+  EXPECT_FLOAT_EQ(many.side_loss, 4.0f * one.side_loss);
 }
 
 TEST_F(TestResizerMt, FaninSideLoadsCoverEveryTargetInput)
@@ -848,6 +901,85 @@ TEST_F(TestResizerMtBankCapture, BankSwapKeepsItsInputNetLoadsAboveTheFloor)
 }
 
 TEST_F(TestResizerMtBankCapture,
+       CaptureVtSwapRejectsSlowerOutputOnViolatingBank)
+{
+  // MBFF_X1 -> MBFF_X1_L shortens D0 setup by 20 ps but slows Q1 clk->Q by
+  // 40 ps.  CAPTURE_VT_SWAP must reject the swap while Q1 violates setup, and
+  // accept it once Q1 has enough positive slack to absorb the 40 ps delay.
+  // VT categories are discovered from buffer masters; attach the MBFF implant
+  // layers to two buffers as repair_setup_parallel_eval_mbff.tcl does.
+  odb::dbTech* tech = db_->getTech();
+  odb::dbBox::create(
+      db_->findMaster("BUF_X1"), tech->findLayer("MBFF_SVT"), 0, 0, 100, 100);
+  odb::dbBox::create(
+      db_->findMaster("BUF_X2"), tech->findLayer("MBFF_LVT"), 0, 0, 100, 100);
+  odb::dbInst* bank
+      = odb::dbInst::create(block_, db_->findMaster("MBFF_X1"), "bank");
+  ASSERT_NE(bank, nullptr);
+  odb::dbNet* q1_net = odb::dbNet::create(block_, "bank_q1_out");
+  odb::dbBTerm* q1_port = odb::dbBTerm::create(q1_net, "bank_q1_out");
+  q1_port->setIoType(odb::dbIoType::OUTPUT);
+  bank->findITerm("D0")->connect(block_->findNet("n1"));
+  bank->findITerm("CK")->connect(block_->findNet("clk"));
+  bank->findITerm("Q1")->connect(q1_net);
+
+  prepareUniqueViolatingEndpoint();
+  ASSERT_FALSE(HasFatalFailure());
+  ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
+  ep_.setVWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
+  setDataInputDelay(0.95e-9, sta::MinMaxAll::all());
+
+  sta::Sdc* sdc = sta_->cmdMode()->sdc();
+  auto set_q1_output_delay = [&](const float delay) {
+    sta_->setOutputDelay(db_network_->findPin("bank_q1_out"),
+                         sta::RiseFallBoth::riseFall(),
+                         sdc->findClock("clk"),
+                         sta::RiseFall::rise(),
+                         nullptr,
+                         false,
+                         false,
+                         sta::MinMaxAll::max(),
+                         false,
+                         delay,
+                         sdc);
+  };
+
+  set_q1_output_delay(1.05e-9f);
+  resizer_.updateParasiticsAndTiming();
+
+  auto run_capture_vt_swap = [&] {
+    resizer_.repairSetup(/*setup_margin=*/0.0,
+                         /*repair_tns_end_percent=*/1.0,
+                         /*max_passes=*/100,
+                         /*max_iterations=*/100,
+                         /*max_repairs_per_pass=*/1,
+                         /*match_cell_footprint=*/false,
+                         /*verbose=*/false,
+                         /*sequence=*/{},
+                         /*phases=*/"CAPTURE_VT_SWAP",
+                         /*path_group=*/"",
+                         /*skip_pin_swap=*/false,
+                         /*skip_gate_cloning=*/false,
+                         /*skip_size_down_fanout=*/false,
+                         /*skip_buffering=*/false,
+                         /*skip_buffer_removal=*/false,
+                         /*skip_buffer_to_inverters=*/false,
+                         /*skip_last_gasp=*/false,
+                         /*skip_vt_swap=*/false,
+                         /*skip_crit_vt_swap=*/false);
+  };
+  run_capture_vt_swap();
+  EXPECT_EQ(bank->getMaster()->getName(), "MBFF_X1");
+
+  // Once Q1 has ample positive slack, CAPTURE_VT_SWAP swaps the bank to
+  // shorten D0's violating setup check.
+  set_q1_output_delay(0.0f);
+  resizer_.updateParasiticsAndTiming();
+  run_capture_vt_swap();
+  EXPECT_EQ(bank->getMaster()->getName(), "MBFF_X1_L");
+}
+
+TEST_F(TestResizerMtBankCapture,
        BankLaunchTargetKeepsItsInputNetLoadsAboveTheFloor)
 {
   // bank/Q0 drives the path to path_out through path_side_buf, and bank/D0
@@ -942,11 +1074,10 @@ TEST_F(TestResizerMtSequential, CaptureCellTargetsComeOncePerConstrainedCell)
       db_network_->findPin(d_slack < si_slack ? "dq_seq/D" : "dq_seq/SI"));
 }
 
-TEST_F(TestResizerMtSequential, ParallelEvalPreparesCaptureCellsForOpenSlots)
+TEST_F(TestResizerMtSequential, ParallelEvalAlwaysPreparesCaptureCells)
 {
-  // One violating endpoint, the flip-flop's data input.  A path-driver move
-  // fills a one-move batch, so its cell is not even prepared; a larger batch
-  // has a slot for the cell's move.
+  // One violating endpoint, the flip-flop's data input.  Capture cells are
+  // prepared even when path-driver moves alone can fill the batch cap.
   prepareFlipFlop("DFF_X1");
   ASSERT_FALSE(HasFatalFailure());
   ep_.setHWireSignalRC(nullptr, sta_->cmdScene(), 1.0e3, 1.0e-10);
@@ -963,8 +1094,8 @@ TEST_F(TestResizerMtSequential, ParallelEvalPreparesCaptureCellsForOpenSlots)
   // Each result is {prepared capture cells, selected capture-cell moves}.
   const std::pair<int, int> full
       = ResizerTestPeer::evaluateCaptureCells(policy, 1);
-  EXPECT_EQ(full.first, 0);
-  EXPECT_EQ(full.second, 0);
+  EXPECT_EQ(full.first, 1);
+  EXPECT_LE(full.second, 1);
   const std::pair<int, int> roomy
       = ResizerTestPeer::evaluateCaptureCells(policy, 64);
   EXPECT_EQ(roomy.first, 1);
