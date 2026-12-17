@@ -328,6 +328,7 @@ class GNet
   int uy_ = 0;
 
   float timingWeight_ = 1;
+  // Set by global_placement -custom_net_weights.
   float customWeight_ = 1;
   float powerWeight_ = 0;
 
