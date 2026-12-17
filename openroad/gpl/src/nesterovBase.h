@@ -514,6 +514,7 @@ class GPin
   bool hasMaxExpSumY() const { return hasMaxExpSumY_; }
   bool hasMinExpSumX() const { return hasMinExpSumX_; }
   bool hasMinExpSumY() const { return hasMinExpSumY_; }
+  bool isMovableIo() const;
 
   void setCenterLocation(int cx, int cy);
   void updateLocation(const GCell* gCell);

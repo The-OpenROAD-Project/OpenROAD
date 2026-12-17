@@ -15,6 +15,7 @@
 #include "point.h"
 
 namespace odb {
+class dbBlock;
 class dbBTerm;
 class dbTechLayer;
 }  // namespace odb
@@ -71,36 +72,31 @@ class IoPinBase
   void report(size_t io_index) const;
 
  private:
-  enum class DieEdge : uint8_t
+  // One axis-aligned edge of the rectilinear die perimeter in CCW order.
+  // For a rectangular die the 4 edges are always {bottom, right, top, left}.
+  struct PolyEdge
   {
-    kLeft,
-    kRight,
-    kBottom,
-    kTop
+    bool horizontal;    // true: y == fixed_coord, x in [lo, hi]
+    float fixed_coord;  // y for horizontal edges, x for vertical edges
+    float lo;
+    float hi;
+    bool ring_ascends;  // true if CCW traversal advances from lo to hi
   };
-  static bool isHorizontalEdge(DieEdge edge)
-  {
-    return edge == DieEdge::kBottom || edge == DieEdge::kTop;
-  }
+  bool isHorizontalEdge(size_t edge) const { return edges_[edge].horizontal; }
+  bool ringAscends(size_t edge) const { return edges_[edge].ring_ascends; }
 
   struct PerimSegment
   {
-    DieEdge edge;
+    size_t edge;
     float lo;
     float hi;
   };
 
   struct RingSlot
   {
-    DieEdge edge;
+    size_t edge;
     float pos;
   };
-  static constexpr std::array<DieEdge, 4> kRingOrder
-      = {DieEdge::kBottom, DieEdge::kRight, DieEdge::kTop, DieEdge::kLeft};
-  static bool ringAscends(DieEdge edge)
-  {
-    return edge == DieEdge::kBottom || edge == DieEdge::kRight;
-  }
 
   struct NetBox
   {
@@ -111,19 +107,23 @@ class IoPinBase
   static constexpr size_t kNoMirrorPartner = std::numeric_limits<size_t>::max();
 
   // Init
+  odb::dbBlock* block() const;
+  void initDieEdges();
   void pickTopLayerGrid();
   void initMirrorPairs();
+  std::optional<size_t> matchPolygonEdge(const odb::Point& pos,
+                                         const odb::dbTechLayer* layer) const;
   void initSlots(const std::vector<ppl::SlotPosition>& slots);
   void initConstraints();
   FloatPoint seed(size_t io_index) const;
 
   // Locus: where each pin may go
-  static std::vector<PerimSegment> mirrorSegments(
-      const std::vector<PerimSegment>& segs);
+  std::vector<PerimSegment> mirrorSegments(
+      const std::vector<PerimSegment>& segs) const;
   static std::vector<PerimSegment> intersectSegments(
       const std::vector<PerimSegment>& a,
       const std::vector<PerimSegment>& b);
-  bool rectToPerimSegment(const odb::Rect& r, PerimSegment& seg) const;
+  std::vector<PerimSegment> rectToPerimSegments(const odb::Rect& r) const;
   FloatPoint projectOntoSegment(const PerimSegment& seg,
                                 float x,
                                 float y) const;
@@ -133,7 +133,7 @@ class IoPinBase
                                      FloatPoint* projection) const;
   const std::vector<PerimSegment>& locus(size_t io_index) const;
   FloatPoint project(size_t io_index, float x, float y) const;
-  DieEdge edgeOnLocus(size_t io_index, float x, float y) const;
+  size_t edgeOnLocus(size_t io_index, float x, float y) const;
   bool isBoxConstrained(size_t io_index) const
   {
     return box_constraints_[io_index].has_value();
@@ -159,13 +159,13 @@ class IoPinBase
   }
 
   // Spacing on the slots
-  float ringIndexAt(DieEdge edge, float pos) const;
+  float ringIndexAt(size_t edge, float pos) const;
   FloatPoint ringPointAt(const std::vector<RingSlot>& ring, float r) const;
   void separate(std::vector<FloatPoint>& coordi) const;
   void separateMirrored(std::vector<FloatPoint>& coordi) const;
 
   // Db write
-  odb::dbTechLayer* pinLayer(DieEdge edge, float pos, int nth) const;
+  odb::dbTechLayer* pinLayer(size_t edge, float pos, int nth) const;
   std::pair<int, int> halfSize(size_t io_index) const;
 
   // For debug
@@ -181,7 +181,7 @@ class IoPinBase
   std::vector<GPin*> gpins_;
   std::vector<odb::Point> pin_size_;
 
-  // Positions at the Nesterov iterates
+  // Positions at the Nesterov iterates (always on legal perimeter/box locus)
   std::vector<FloatPoint> prev_;
   std::vector<FloatPoint> cur_;
   std::vector<FloatPoint> next_;
@@ -199,12 +199,14 @@ class IoPinBase
   std::vector<size_t> master_to_follower_;
   std::vector<size_t> follower_to_master_;
 
-  // Slots
-  std::array<std::vector<float>, 4> edge_slots_;
-  std::array<std::vector<odb::dbTechLayer*>, 4> edge_slot_layers_;
+  // Die perimeter edges and slots
+  std::vector<PolyEdge> edges_;
+  bool is_rect_die_ = true;
+  std::vector<std::vector<float>> edge_slots_;
+  std::vector<std::vector<odb::dbTechLayer*>> edge_slot_layers_;
   std::array<std::vector<float>, 2> axis_slots_;
   std::vector<RingSlot> slot_ring_;
-  std::array<size_t, 4> ring_begin_{};
+  std::vector<size_t> ring_begin_;
 
   // Db write
   std::vector<odb::Point> last_written_pos_;

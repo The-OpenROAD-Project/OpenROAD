@@ -536,6 +536,13 @@ void GPin::updateDensityLocation(const GCell* gCell)
   cy_ = gCell->dCy() + offsetCy_;
 }
 
+bool GPin::isMovableIo() const
+{
+  const Pin* pb_pin = getPbPin();
+  return pb_pin != nullptr && pb_pin->isBTerm()
+         && !pb_pin->getDbBTerm()->getFirstPinPlacementStatus().isFixed();
+}
+
 void GPin::updateCoordi()
 {
   Pin* pb_pin = pins_[0];

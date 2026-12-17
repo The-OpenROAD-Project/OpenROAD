@@ -5,10 +5,12 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "AbstractGraphics.h"
 #include "clockBase.h"
@@ -21,6 +23,7 @@
 #include "nesterovBase.h"
 #include "nesterovPlace.h"
 #include "odb/db.h"
+#include "odb/geom.h"
 #include "odb/util.h"
 #include "placerBase.h"
 #include "powerBase.h"
@@ -140,11 +143,21 @@ void Replace::checkPlaceIosSupported(const PlaceOptions& options)
   if (!options.placeIosMode) {
     return;
   }
-  if (db_->getChip()->getBlock()->getDieAreaPolygon().getPoints().size() > 5) {
+  const std::vector<odb::Point> die_pts
+      = db_->getChip()->getBlock()->getDieAreaPolygon().getPoints();
+  bool rectilinear = die_pts.size() >= 4;
+  for (size_t i = 0; rectilinear && i < die_pts.size(); ++i) {
+    const odb::Point& a = die_pts[i];
+    const odb::Point& b = die_pts[(i + 1) % die_pts.size()];
+    if (a.x() != b.x() && a.y() != b.y()) {
+      rectilinear = false;
+    }
+  }
+  if (!rectilinear) {
     log_->error(GPL,
                 173,
-                "Concurrent IO placement does not support non-rectangular die. "
-                "Please drop -place_ios or use a rectangular die.");
+                "Concurrent IO placement does not support non-rectilinear "
+                "die. Please drop -place_ios or use a rectilinear die.");
   }
   const ppl::PinPlacementSettings settings = pin_placer_->getSettings();
   if (settings.hor_layers.empty() || settings.ver_layers.empty()) {
@@ -342,12 +355,11 @@ void Replace::runMBFF(const int max_sz,
 
 void Replace::initIoPinPlace()
 {
-  // IO pins are only created for top-level placement, not for subregions.
+  // Attach IO pins to the first region (top-level when present, or the first
+  // group region if top-level had no placeable instances and was removed).
   NesterovBase* nb = getTopLevelNB();
-  if (nb->getGroup() == nullptr) {
-    nb->setIoPins(std::make_unique<IoPinBase>(
-        pin_placer_->buildSlotGrid(), nb->getPb().get(), nbc_.get(), log_));
-  }
+  nb->setIoPins(std::make_unique<IoPinBase>(
+      pin_placer_->buildSlotGrid(), nb->getPb().get(), nbc_.get(), log_));
 }
 
 bool Replace::initNesterovPlace(const PlaceOptions& options,
@@ -481,6 +493,9 @@ PlaceResult Replace::doNesterovPlace(const int threads,
   }
 
   if (!initNesterovPlace(options, threads, true)) {
+    if (options.placeIosMode) {
+      pin_placer_->runHungarianMatching(false);
+    }
     return {};
   }
 
