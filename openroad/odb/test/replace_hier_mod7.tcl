@@ -3,7 +3,8 @@
 # undone swap, and Outer_new again.  The child modules have instance and
 # net names (_1_, _013_) that their parents also have.  Outer_new is copied
 # from instance outer2 in the top block, Outer from the child block the
-# first swap saved it to.  The result survives write_db and read_db.
+# first swap saved it to.  The result survives write_db and read_db,
+# mod iterms of child blocks included.
 
 source "helpers.tcl"
 read_liberty Nangate45/Nangate45_typ.lib
@@ -186,6 +187,28 @@ proc design_contents { block } {
   return [lsort $contents]
 }
 
+# The mod iterms findModITerm does not find by name, in a block and its
+# child blocks.
+proc lost_mod_iterms { block } {
+  set lost {}
+  foreach module [$block getModules] {
+    foreach mod_inst [$module getChildren] {
+      foreach mod_iterm [$mod_inst getModITerms] {
+        set name [$mod_iterm getName]
+        if { [$mod_inst findModITerm $name] ne $mod_iterm } {
+          lappend lost [$block getName]:[$mod_inst getName]/$name
+        }
+      }
+    }
+  }
+  foreach child [$block getChildren] {
+    lappend lost {*}[lost_mod_iterms $child]
+  }
+  return $lost
+}
+
+check "every mod iterm is found by name" { lost_mod_iterms $block } {}
+
 # The swapped design survives write_db and read_db.
 set db_file [make_result_file replace_hier_mod7.odb]
 odb::write_db [ord::get_db] $db_file
@@ -195,5 +218,8 @@ check "the design read back is the design written" {
   expr { [design_contents [[$db_read getChip] getBlock]]
          eq [design_contents $block] }
 } 1
+check "every mod iterm read back is found by name" {
+  lost_mod_iterms [[$db_read getChip] getBlock]
+} {}
 
 exit_summary

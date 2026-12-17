@@ -102,8 +102,9 @@ dbIStream& operator>>(dbIStream& stream, _dbModITerm& obj)
   }
   // User Code Begin >>
   if (obj.getDatabase()->isSchema(kSchemaDbRemoveHash)) {
-    dbDatabase* db = reinterpret_cast<dbDatabase*>(obj.getDatabase());
-    _dbBlock* block = reinterpret_cast<_dbBlock*>(db->getChip()->getBlock());
+    // The mod inst is in the block that owns this mod iterm, which can be a
+    // child block, not the chip's top block.
+    _dbBlock* block = static_cast<_dbBlock*>(obj.getOwner());
     _dbModInst* mod_inst = block->modinst_tbl_->getPtr(obj.parent_);
     if (obj.name_) {
       mod_inst->moditerm_hash_[obj.name_] = dbId<_dbModITerm>(obj.getId());
