@@ -36,7 +36,6 @@
 /openroad/rcx/       @The-OpenROAD-Project/openroad-rcx
 /openroad/rmp/       @The-OpenROAD-Project/openroad-rmp
 /openroad/rsz/       @The-OpenROAD-Project/openroad-rsz
-/openroad/sta/       @The-OpenROAD-Project/openroad-sta
 /openroad/stt/       @The-OpenROAD-Project/openroad-stt
 /openroad/syn/       @The-OpenROAD-Project/openroad-syn
 /openroad/tap/       @The-OpenROAD-Project/openroad-tap
@@ -72,8 +71,11 @@
 /CMakeLists.txt                   @The-OpenROAD-Project/openroad-devops @The-OpenROAD-Project/openroad-maintainers
 
 # Dependency pins and vendored code
-/.gitmodules                      @The-OpenROAD-Project/openroad-devops @The-OpenROAD-Project/openroad-maintainers
 /third-party/                     @The-OpenROAD-Project/openroad-devops @The-OpenROAD-Project/openroad-maintainers
+# OpenSTA: the changes OpenROAD carries on the pinned commit, and the tests
+# of OpenSTA's own shell
+/bazel/opensta-patches/           @The-OpenROAD-Project/openroad-sta
+/test/opensta/                    @The-OpenROAD-Project/openroad-sta
 /pyproject.toml                   @The-OpenROAD-Project/openroad-devops @The-OpenROAD-Project/openroad-maintainers
 
 # Documentation build

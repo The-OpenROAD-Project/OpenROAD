@@ -39,9 +39,9 @@ cc_library(
         "//openroad/odb/src/db",
         "//openroad/pdn",
         "//openroad/ppl",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
         "@fmt",
+        "@opensta//:opensta_lib",
         "@tcl_lang//:tcl",
     ],
 )

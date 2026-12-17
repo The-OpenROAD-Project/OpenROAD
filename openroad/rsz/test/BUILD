@@ -511,13 +511,13 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/odb/src/lefin",
         "//openroad/rsz",
-        "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/tst",
         "//openroad/tst:nangate45_fixture",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -539,13 +539,13 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/odb/src/lefin",
         "//openroad/rsz",
-        "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/tst",
         "//openroad/tst:nangate45_fixture",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -567,12 +567,12 @@ cc_test(
         "//openroad/grt",
         "//openroad/odb/src/db",
         "//openroad/rsz",
-        "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/tst:nangate45_fixture",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -594,12 +594,12 @@ cc_test(
         "//openroad/grt",
         "//openroad/odb/src/db",
         "//openroad/rsz",
-        "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/tst:nangate45_fixture",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -613,11 +613,11 @@ cc_test(
     deps = [
         "//openroad/dbSta",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -631,11 +631,11 @@ cc_test(
     deps = [
         "//openroad/dbSta",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -664,10 +664,10 @@ cc_test(
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
         "//openroad/rsz:rsz_impl",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -689,10 +689,10 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/odb/src/defin",
         "//openroad/rsz:rsz_impl",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -801,11 +801,11 @@ cc_test(
         "//openroad/est",
         "//openroad/odb/src/db",
         "//openroad/rsz:rsz_impl",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -825,10 +825,10 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/odb/src/defin",
         "//openroad/rsz",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -859,10 +859,10 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/odb/src/defin",
         "//openroad/rsz",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -883,10 +883,10 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/odb/src/defin",
         "//openroad/rsz",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -911,10 +911,10 @@ cc_test(
         "//openroad/rsz:primal_dual_graph",
         "//openroad/rsz:primal_dual_graph_builder",
         "//openroad/rsz:primal_dual_solver",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -944,10 +944,10 @@ cc_test(
         "//openroad/rsz:primal_dual_graph",
         "//openroad/rsz:primal_dual_graph_builder",
         "//openroad/rsz:primal_dual_solver",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 

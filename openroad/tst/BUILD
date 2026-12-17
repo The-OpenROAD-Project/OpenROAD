@@ -94,8 +94,8 @@ cc_library(
         "//openroad/dbSta",
         "//openroad/odb/src/db",
         "//openroad/odb/src/lefin",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
+        "@opensta//:opensta_lib",
         "@tcl_lang//:tcl",
     ],
 )
@@ -121,8 +121,8 @@ cc_library(
         "//openroad/dbSta:dbReadVerilog",
         "//openroad/odb/src/db",
         "//openroad/odb/src/lefin",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
+        "@opensta//:opensta_lib",
         "@tcl_lang//:tcl",
     ],
 )
@@ -150,10 +150,10 @@ cc_library(
         "//openroad/grt",
         "//openroad/odb/src/db",
         "//openroad/rsz",
-        "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/utl",
         "@googletest//:gtest",
+        "@opensta//:opensta_lib",
     ],
 )
 

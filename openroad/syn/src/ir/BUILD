@@ -33,9 +33,9 @@ cc_library(
     strip_include_prefix = "//openroad/syn/src/ir",
     visibility = ["//visibility:public"],
     deps = [
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
         "@abc",
+        "@opensta//:opensta_lib",
     ],
 )
 

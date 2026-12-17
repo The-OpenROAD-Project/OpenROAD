@@ -272,7 +272,6 @@ cc_test(
         "//openroad/grt",
         "//openroad/odb/src/db",
         "//openroad/rsz",
-        "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/tst",
         "//openroad/tst:loaded_design",
@@ -280,6 +279,7 @@ cc_test(
         "@abseil-cpp//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -311,11 +311,11 @@ cc_test(
         "//openroad/est",
         "//openroad/gpl",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -340,12 +340,12 @@ cc_test(
         "//openroad/odb/src/db",
         "//openroad/odb/src/defin",
         "//openroad/rsz",
-        "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/tst",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -376,11 +376,11 @@ cc_test(
         "//openroad/grt",
         "//openroad/odb/src/db",
         "//openroad/rsz",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -426,11 +426,11 @@ cc_test(
         "//openroad/grt",
         "//openroad/odb/src/db",
         "//openroad/rsz",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 

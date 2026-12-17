@@ -219,7 +219,7 @@ cc_library(
     srcs = ["openroad/tcl_readline_setup.cc"],
     hdrs = ["openroad/tcl_readline_setup.h"],
     includes = ["openroad"],
-    visibility = ["//openroad/sta:__pkg__"],
+    visibility = ["//test/opensta:__pkg__"],
     deps = [
         ":cli_completer",
         "//third-party/linenoise",
@@ -238,7 +238,7 @@ OPENROAD_MAIN_DEPS = [
     ":tcl_readline_setup",
     "//bazel:tcl_library_init",
     "//openroad/cut",
-    "//openroad/sta:opensta_lib",
+    "@opensta//:opensta_lib",
     "//openroad/utl",
     "//openroad/web",
     "@abseil-cpp//absl/base:no_destructor",
@@ -358,9 +358,9 @@ cc_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//openroad/gui",
-        "//openroad/sta:opensta_lib",
         "@abseil-cpp//absl/base:core_headers",
         "@abseil-cpp//absl/synchronization",
+        "@opensta//:opensta_lib",
         "@tcl_lang//:tcl",
     ] + OPENROAD_LIBRARY_DEPS,
 )
@@ -387,9 +387,9 @@ cc_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//openroad/gui:gui_qt",
-        "//openroad/sta:opensta_lib",
         "@abseil-cpp//absl/base:core_headers",
         "@abseil-cpp//absl/synchronization",
+        "@opensta//:opensta_lib",
         "@tcl_lang//:tcl",
     ] + OPENROAD_LIBRARY_DEPS,
 )
@@ -408,15 +408,15 @@ cc_library(
     ],
     visibility = ["//:__subpackages__"],
     deps = [
-        "//openroad/sta:opensta_lib",
         "@abseil-cpp//absl/synchronization",
+        "@opensta//:opensta_lib",
         "@tcl_lang//:tcl",
     ],
 )
 
 tcl_encode(
     name = "openroad_tcl",
-    srcs = ["//openroad/sta:tcl_util"] + [
+    srcs = ["@opensta//:tcl_util"] + [
         "openroad/Metrics.tcl",
         "openroad/OpenRoad.tcl",
     ],

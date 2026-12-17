@@ -22,8 +22,8 @@ cc_library(
     # OpenSTA keeps dcalc/DmpCeff.hh private to its own target.
     features = ["-layering_check"],
     deps = [
-        "//openroad/sta:opensta_lib",
         "@boost.math",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -44,9 +44,9 @@ cc_library(
         ":dbSdcNetwork",
         ":lambertw_delay_calc",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
         "@boost.json",
+        "@opensta//:opensta_lib",
         "@spdlog",
         "@tcl_lang//:tcl",
     ],
@@ -64,7 +64,7 @@ cc_library(
         "include",
     ],
     deps = [
-        "//openroad/sta:opensta_lib",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -83,7 +83,7 @@ cc_library(
     deps = [
         ":dbSta",
         ":nldm_table_utils",
-        "//openroad/sta:opensta_lib",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -116,9 +116,9 @@ cc_library(
     visibility = ["//openroad/dbSta:__subpackages__"],
     deps = [
         ":nldm_graph_builder",
-        "//openroad/sta:opensta_lib",
         "@kokkos",
         "@openmp",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -152,9 +152,9 @@ cc_library(
     visibility = ["//openroad/dbSta:__subpackages__"],
     deps = [
         ":nldm_graph_builder",
-        "//openroad/sta:opensta_lib",
         "@kokkos",
         "@openmp",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -181,8 +181,8 @@ cc_library(
         ":dbNetwork",
         ":dbSta",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -201,8 +201,8 @@ cc_library(
         ":dbNetwork",
         ":dbSta",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -219,7 +219,7 @@ cc_library(
     ],
     visibility = ["//openroad/dbSta/test:__pkg__"],
     deps = [
-        "//openroad/sta:opensta_lib",
+        "@opensta//:opensta_lib",
         "@spdlog",
     ],
 )
@@ -239,8 +239,8 @@ cc_library(
         ":dbNetwork",
         ":dbSta",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -259,8 +259,8 @@ cc_library(
     ],
     deps = [
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -287,10 +287,10 @@ cc_library(
         ":dbSta",
         "//:ord",
         "//openroad/odb/src/db",
-        "//openroad/sta:config",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
         "@boost.json",
+        "@opensta//:config",
+        "@opensta//:opensta_lib",
         "@tcl_lang//:tcl",
     ],
 )
@@ -299,7 +299,7 @@ tcl_encode(
     name = "tcl",
     # Encode sta:tcl_scripts before dbSta.tcl, as dbSta.tcl will
     # override sta_error and sta_warn.
-    srcs = ["//openroad/sta:tcl_scripts"] + [
+    srcs = ["@opensta//:tcl_scripts"] + [
         "src/dbReadVerilog.tcl",
         "src/dbSta.tcl",
     ],
@@ -312,20 +312,19 @@ tcl_wrap_cc(
     srcs = [
         "src/dbSta.i",
         "//:error_swig",
-        "//openroad/sta:sta_swig_files",
+        "@opensta//:sta_swig_files",
     ],
     module = "dbSta",
     namespace_prefix = "sta",
     root_swig_src = "src/dbSta.i",
     swig_includes = [
-        "../../openroad/sta",
         "src",
     ],
     deps = [
         "//openroad/odb:swig",
-        # The OpenSTA submodule declares its own swig options (the fork's
+        # OpenSTA declares its own swig options (the fork's
         # STA_OPENROAD_FORK define; stock OpenSTA would declare none).
-        "//openroad/sta:sta_swig_defs",
+        "@opensta//:sta_swig_defs",
     ],
 )
 
@@ -342,7 +341,7 @@ cc_binary(
     # OpenSTA keeps dcalc/DmpCeff.hh private to its own target.
     features = ["-layering_check"],
     deps = [
-        "//openroad/sta:opensta_lib",
+        "@opensta//:opensta_lib",
     ],
 )
 

@@ -308,8 +308,9 @@ Bazel sources third-party code in this order of preference:
    `git_override` (pinned by commit) or `archive_override` (pinned
    by URL + SHA256) can be used. Bring a BUILD overlay only when
    upstream does not ship one.
-3. A real fork (with OpenROAD-specific patches) stays as a git
-   submodule; Bazel then references it via its local path.
+3. A fork with OpenROAD-specific changes (OpenSTA) is pinned with
+   `archive_override`, and the changes OpenROAD needs on top of it are
+   carried as patches in `bazel/<module>-patches/`.
 
 The rule of thumb: if Bazel can get it from BCR or directly from the
 upstream repo, do not add a submodule for it.

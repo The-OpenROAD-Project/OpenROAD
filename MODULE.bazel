@@ -168,6 +168,56 @@ bazel_dep(name = "libdeflate", version = "1.26")
 bazel_dep(name = "openmp", version = "21.1.5.bcr.2")
 bazel_dep(name = "kokkos", version = "5.2.2")
 bazel_dep(name = "kokkos_fft", version = "2.0.0")
+bazel_dep(name = "opensta", version = "3.2.0")
+
+# OpenSTA, at the commit of The-OpenROAD-Project/OpenSTA that OpenROAD
+# builds against, with the changes OpenROAD needs on top of it carried as
+# patches in bazel/opensta-patches/. A pull request that changes OpenSTA
+# adds a patch there, so OpenROAD CI tests the OpenSTA change together
+# with the OpenROAD change that needs it before OpenSTA takes it.
+#
+# Bump: put the new commit in strip_prefix and urls, build once to get the
+# new integrity from the error message, and delete each patch the new
+# commit already contains. A patch that no longer applies is rebased in a
+# local checkout (below). test/downstream/MODULE.bazel repeats this
+# archive_override, since overrides apply only in the root module; keep it
+# in sync.
+#
+# Develop against a local OpenSTA checkout next to this one, without
+# committing it:
+#
+#   cd ../OpenSTA
+#   git checkout <the commit in strip_prefix>
+#   git am ../OpenROAD/bazel/opensta-patches/*.patch
+#
+# then replace this archive_override with the line below, and edit and
+# build as usual (the patches are already in the checkout):
+#
+#   local_path_override(module_name = "opensta", path = "../OpenSTA")
+#
+# Turn the result back into patches with
+# `git format-patch -o ../OpenROAD/bazel/opensta-patches <the commit>`,
+# list them in patches below, and restore the archive_override.
+#
+# archive_override rather than git_override: a non-registry override is
+# fetched during resolution of every bazel command, so git_override makes
+# every build need git access to github.com.
+archive_override(
+    module_name = "opensta",
+    integrity = "sha256-Ose9vPW5EBk9zisXF7fjfHtldR8KCL/7PrBikarmRqQ=",
+    patch_strip = 1,
+    patches = [
+        "//bazel/opensta-patches:0001-bazel-build-as-a-Bazel-module-that-OpenROAD-depends-on.patch",
+    ],
+    strip_prefix = "OpenSTA-480a5f4e7f0c015f8930bbd5c3d1d7dada48d3ad",
+    urls = ["https://github.com/The-OpenROAD-Project/OpenSTA/archive/480a5f4e7f0c015f8930bbd5c3d1d7dada48d3ad.tar.gz"],
+)
+
+# OpenSTA's Tcl regressions, for //test/opensta.
+opensta_tests = use_repo_rule("//test/opensta:opensta_tests.bzl", "opensta_tests")
+
+opensta_tests(name = "opensta_tests")
+
 bazel_dep(name = "or-tools", version = "9.15")
 
 # spdlog < 1.16.0.bcr.2's BUILD.bazel calls the native cc_test rule, which

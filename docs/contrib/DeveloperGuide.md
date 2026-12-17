@@ -46,14 +46,15 @@ and headers together.
 | `openroad/OpenRoad.tcl` | basic read/write lef/def/db commands |
 | `include/ord/OpenRoad.hh` | OpenROAD top-level class, has instances of tools |
 
-Some tools such as OpenSTA are submodules, which are simply
-subdirectories in `openroad/` that are pointers to the git submodule. They are
-intentionally not segregated into a separate module.
+OpenSTA is the `opensta` Bazel module, pinned in `MODULE.bazel`. OpenROAD
+carries its changes to OpenSTA as patches in `bazel/opensta-patches/`, so an
+OpenSTA change is tested in OpenROAD CI in the same pull request as the
+OpenROAD change that needs it. The comment at the `opensta` override in
+`MODULE.bazel` says how to bump it and how to work on a local OpenSTA
+checkout.
 
-The use of submodules for new code integrated into OpenROAD is strongly
-discouraged. Submodules make changes to the underlying infrastructure
-(e.g., OpenSTA) difficult to propagate across the dependent submodule
-repositories.
+Do not add git submodules; see "Where external/third-party code that a tool
+depends on should be placed" below.
 
 Where external/third-party code that a tool depends on should be placed
 depends on the nature of the dependency.
@@ -679,8 +680,8 @@ required, and the toolchain matches what CI will use:
 # Single module:
 bazelisk build --config=lint //openroad/<module>/...
 
-# Full lint scope (excludes the upstream OpenSTA submodule):
-bazelisk build --config=lint -- //openroad/... //third-party/... -//openroad/sta/...
+# Full lint scope:
+bazelisk build --config=lint -- //openroad/... //third-party/...
 ```
 
 Reports land under `bazel-bin/<pkg>/<target>_rules_lint/` as

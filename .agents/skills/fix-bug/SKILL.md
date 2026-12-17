@@ -43,10 +43,11 @@ often in a different function or file, wherever the offending value is
 set.
 
 Prefer a fix in OpenROAD code (e.g., `openroad/dbSta/`, `openroad/rsz/`) over one
-in `openroad/sta/`. OpenSTA is a separate submodule: changing it takes a PR
-in the OpenSTA repo and then a submodule update here, so ask before
-modifying it, and do so only when the root cause is there and a fix on
-the OpenROAD side would be a workaround.
+in OpenSTA. OpenSTA is the `opensta` Bazel module: a change to it is
+carried as a patch in `bazel/opensta-patches/` (see the `opensta`
+override in `MODULE.bazel`), so ask before changing it, and do so only
+when the root cause is there and a fix on the OpenROAD side would be a
+workaround.
 
 ## 3. Implement the fix
 
@@ -67,7 +68,7 @@ registering in Bazel.
 ## 5. Format and commit
 
 ```bash
-# Format C++ with CI's pinned clang-format (skips openroad/sta and *.i)
+# Format C++ with CI's pinned clang-format (skips *.i)
 bazelisk run //:tidy_cc
 
 # Stage and commit with DCO sign-off
@@ -82,6 +83,6 @@ Fixes #ISSUE_NUMBER"
 - [ ] Test passes: `bazelisk test --test_output=errors //openroad/MODULE/test:TEST_NAME-tcl_test`
 - [ ] No unintended changes: `git diff HEAD`
 - [ ] Test registered in Bazel `BUILD`
-- [ ] No `openroad/sta/` changes, unless agreed with the user
+- [ ] No `bazel/opensta-patches/` changes, unless agreed with the user
 - [ ] C++ files formatted with `bazelisk run //:tidy_cc`
 - [ ] Commit is signed off (`-s`)

@@ -1,5 +1,4 @@
 exclude = [
-    "openroad/sta/",
     "tmp/",
     "third-party/",
 ]

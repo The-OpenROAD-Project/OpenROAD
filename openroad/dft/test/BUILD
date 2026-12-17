@@ -129,10 +129,10 @@ cc_test(
         "//openroad/dft/src/architect",
         "//openroad/dft/src/config",
         "//openroad/dft/src/replace",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -144,10 +144,10 @@ cc_test(
         "//openroad/dft/src/architect",
         "//openroad/dft/src/config",
         "//openroad/dft/src/replace",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -185,11 +185,11 @@ cc_test(
         "//openroad/dft",
         "//openroad/dft/src/config",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst",
         "//openroad/tst:loaded_design",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 

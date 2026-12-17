@@ -66,9 +66,9 @@ cc_test(
         "//openroad/grt",
         "//openroad/odb/src/db",
         "//openroad/rsz",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )

@@ -282,7 +282,7 @@ pointed the right way:
   should go through an interface looked up in `utl::ServiceRegistry`,
   not a direct link to the other module's implementation library. Say
   so in the finding.
-- **OpenSTA (`openroad/sta`):** never propose changes there. Put fixes
+- **OpenSTA (the `opensta` module):** never propose changes there. Put fixes
   in `dbSta`, `rsz`, or the caller.
 - **Hot loops** (gpl Nesterov, drt maze, grt): a move must not add
   indirection or virtual calls in the inner loop. Flag the performance

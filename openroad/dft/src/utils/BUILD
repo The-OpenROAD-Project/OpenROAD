@@ -27,8 +27,8 @@ cc_library(
         "//openroad/dbSta",
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
+        "@opensta//:opensta_lib",
         "@spdlog",
     ],
 )

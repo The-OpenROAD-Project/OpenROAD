@@ -79,7 +79,6 @@ jobs:
           source venv-tclint/bin/activate
           echo "$changed" \
             | grep -E '\.tcl$' \
-            | grep -v '^openroad/sta/' \
             | xargs --no-run-if-empty tclfmt --in-place
           deactivate
 

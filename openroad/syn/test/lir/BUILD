@@ -91,11 +91,11 @@ cc_test(
     tags = ["tsan"],
     deps = [
         ":test_liberty",
-        "//openroad/sta:opensta_lib",
         "//openroad/syn/src/lir",
         "@abseil-cpp//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -133,7 +133,7 @@ cc_library(
     srcs = ["helpers/TestLiberty.cc"],
     hdrs = ["helpers/TestLiberty.h"],
     includes = ["."],
-    deps = ["//openroad/sta:opensta_lib"],
+    deps = ["@opensta//:opensta_lib"],
 )
 
 cc_test(
@@ -164,12 +164,12 @@ cc_test(
     srcs = ["TestLibCellTable.cc"],
     deps = [
         ":test_liberty",
-        "//openroad/sta:opensta_lib",
         "//openroad/syn/src/lir",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -180,7 +180,6 @@ cc_test(
     deps = [
         ":lir_test_utils",
         ":test_liberty",
-        "//openroad/sta:opensta_lib",
         "//openroad/syn/src/lir",
         "//openroad/utl",
         "@abseil-cpp//absl/status",
@@ -188,6 +187,7 @@ cc_test(
         "@abseil-cpp//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -266,13 +266,13 @@ cc_test(
     deps = [
         ":lir_test_utils",
         ":test_liberty",
-        "//openroad/sta:opensta_lib",
         "//openroad/syn/src/lir",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -285,12 +285,12 @@ cc_library(
     deps = [
         ":lir_test_utils",
         ":test_liberty",
-        "//openroad/sta:opensta_lib",
         "//openroad/syn/src/lir",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@googletest//:gtest",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -301,13 +301,13 @@ cc_test(
         ":lir_test_utils",
         ":test_liberty",
         ":well_formed_fixtures",
-        "//openroad/sta:opensta_lib",
         "//openroad/syn/src/lir",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 

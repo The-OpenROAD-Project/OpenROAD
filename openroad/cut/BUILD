@@ -35,7 +35,6 @@ cc_library(
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
         "//openroad/rsz",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
         "@abc",
         "@boost.bind",
@@ -46,6 +45,7 @@ cc_library(
         "@boost.phoenix",
         "@boost.spirit",
         "@fmt",
+        "@opensta//:opensta_lib",
     ],
 )
 

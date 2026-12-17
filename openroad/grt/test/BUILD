@@ -438,12 +438,12 @@ cc_test(
         "//openroad/grt:fastroute",
         "//openroad/grt:groute",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/stt",
         "//openroad/tst",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -475,11 +475,11 @@ cc_test(
         "//openroad/grt",
         "//openroad/odb/src/db",
         "//openroad/odb/src/defin",
-        "//openroad/sta:opensta_lib",
         "//openroad/tst:integrated_fixture",
         "//openroad/utl",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@opensta//:opensta_lib",
     ],
 )
 

@@ -240,7 +240,7 @@ See `docs/agents/testing.md` for the `./regression` options.
 ## 7. Format and commit
 
 ```bash
-# Format C++ with CI's pinned clang-format (skips openroad/sta and *.i)
+# Format C++ with CI's pinned clang-format (skips *.i)
 bazelisk run //:tidy_cc
 
 git add openroad/MODULE/test/TEST_NAME.tcl \

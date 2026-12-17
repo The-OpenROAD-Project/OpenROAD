@@ -57,7 +57,7 @@ cc_library(
     includes = ["src"],
     deps = [
         "//openroad/dbSta",
-        "//openroad/sta:opensta_lib",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -69,7 +69,7 @@ cc_library(
     deps = [
         "//openroad/dbSta:dbNetwork",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
+        "@opensta//:opensta_lib",
     ],
 )
 
@@ -115,7 +115,7 @@ cc_library(
         "//openroad/dpl",
         "//openroad/est",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
+        "@opensta//:opensta_lib",
         "//openroad/utl",
     ],
 )

@@ -125,8 +125,7 @@ the PR: a failure is a regression if the base handles the same input
 correctly, or fails it in a better way. Skip the base build when it
 could not prove anything (for example, the PR adds a command the base
 does not have). Copy each binary out of `bazel-bin` before switching
-revisions, and run `git submodule update --init --recursive` after each
-switch.
+revisions.
 
 - If the base fails the same way, it is not a regression. Find out
   whether the input is invalid or the bug predates the PR.

@@ -173,10 +173,10 @@ cc_test(
     data = ["cm_test_cells.lib"],
     deps = [
         "//openroad/dbSta",
-        "//openroad/sta:opensta_lib",
         "//openroad/syn",
         "//openroad/tst",
         "@googletest//:gtest",
+        "@opensta//:opensta_lib",
     ],
 )
 

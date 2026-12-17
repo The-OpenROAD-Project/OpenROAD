@@ -10,12 +10,7 @@ cc_library(srcs=[":tcl_foo"])
 tcl_wrap_cc(name = "tcl_foo", srcs=["exception.i"],...)
 """
 
-load(
-    "//bazel:swig_common.bzl",
-    "get_transitive_includes",
-    "get_transitive_options",
-    "get_transitive_srcs",
-)
+load("@opensta//bazel:tcl_wrap_cc.bzl", OpenStaTclSwigInfo = "TclSwigInfo")
 
 TclSwigInfo = provider(
     "TclSwigInfo for taking dependencies on other swig info rules",
@@ -25,6 +20,16 @@ TclSwigInfo = provider(
         "swig_options",
     ],
 )
+
+def _swig_info(dep):
+    """Returns a tcl_wrap_cc dep's TclSwigInfo.
+
+    OpenSTA's sta_swig_defs returns OpenSTA's own copy of this provider,
+    from @opensta//bazel:tcl_wrap_cc.bzl; the two have the same fields.
+    """
+    if TclSwigInfo in dep:
+        return dep[TclSwigInfo]
+    return dep[OpenStaTclSwigInfo]
 
 def _tcl_wrap_cc_impl(ctx):
     """Generates a single C++ file from the provided srcs in a DefaultInfo.
@@ -44,17 +49,30 @@ def _tcl_wrap_cc_impl(ctx):
     if ctx.label.package:
         include_root_directory += ctx.label.package + "/"
 
-    src_inputs = get_transitive_srcs(
-        TclSwigInfo,
-        ctx.files.srcs + ctx.files.root_swig_src,
-        ctx.attr.deps,
+    dep_infos = [_swig_info(dep) for dep in ctx.attr.deps]
+    src_files = ctx.files.srcs + ctx.files.root_swig_src
+    src_inputs = depset(
+        src_files,
+        transitive = [info.transitive_srcs for info in dep_infos],
     )
-    includes_paths = get_transitive_includes(
-        TclSwigInfo,
-        ["{}{}".format(include_root_directory, include) for include in ctx.attr.swig_includes],
-        ctx.attr.deps,
+
+    # A swig file from another repository (OpenSTA's .i files) is
+    # included relative to that repository's root, as Bazel does for C++
+    # quote includes.
+    external_roots = {
+        f.owner.workspace_root: None
+        for f in src_files
+        if f.owner.workspace_root and f.owner.workspace_root != ctx.label.workspace_root
+    }
+    includes_paths = depset(
+        ["{}{}".format(include_root_directory, include) for include in ctx.attr.swig_includes] +
+        external_roots.keys(),
+        transitive = [info.includes for info in dep_infos],
     )
-    swig_options = get_transitive_options(TclSwigInfo, ctx.attr.swig_options, ctx.attr.deps)
+    swig_options = depset(
+        ctx.attr.swig_options,
+        transitive = [info.swig_options for info in dep_infos],
+    )
 
     args = ctx.actions.args()
     args.add("-tcl8")
@@ -116,7 +134,7 @@ tcl_wrap_cc = rule(
         "deps": attr.label_list(
             allow_empty = True,
             doc = "tcl_wrap_cc dependencies",
-            providers = [TclSwigInfo],
+            providers = [[TclSwigInfo], [OpenStaTclSwigInfo]],
         ),
         "module": attr.string(
             mandatory = False,

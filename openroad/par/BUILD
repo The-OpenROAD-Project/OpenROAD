@@ -59,10 +59,10 @@ cc_library(
         "//openroad/dbSta:dbNetwork",
         "//openroad/dbSta:dbReadVerilog",
         "//openroad/odb/src/db",
-        "//openroad/sta:opensta_lib",
         "//openroad/utl",
         "@boost.range",
         "@openmp",  # buildcleaner: keep as we use pragma omp and -fopenmp
+        "@opensta//:opensta_lib",
         "@or-tools//ortools/linear_solver",
         "@or-tools//ortools/linear_solver:linear_solver_base",
     ],

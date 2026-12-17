@@ -53,7 +53,7 @@ jobs:
           set -x
           bazel build \
             --config=lint \
-            -- //openroad/... //third-party/... -//openroad/sta/...
+            -- //openroad/... //third-party/...
 
       - name: Collect clang-tidy diagnostics
         run: |
