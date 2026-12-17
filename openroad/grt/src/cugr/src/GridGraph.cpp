@@ -1110,6 +1110,16 @@ void GridGraph::removeTreeUsage(const GRNet& net)
   removeTreeUsage(net.getRoutingTree(), net.getNdrCosts(), net.isAdopted());
 }
 
+double GridGraph::addTreeUsageWithDelta(const GRNet& net)
+{
+  return commitTreeWithDelta(net, /*rip_up=*/false);
+}
+
+double GridGraph::removeTreeUsageWithDelta(const GRNet& net)
+{
+  return commitTreeWithDelta(net, /*rip_up=*/true);
+}
+
 std::vector<std::vector<std::vector<CapacityT>>> GridGraph::snapshotDemand()
     const
 {
@@ -1249,6 +1259,19 @@ void GridGraph::forEachTreeDemandImpl(const std::shared_ptr<GRTreeNode>& tree,
       });
 }
 
+void GridGraph::checkWireMinLayer(const TreeDemand& charge) const
+{
+  // Wire must never land below min_routing_layer.
+  if (charge.kind == DemandKind::kWire
+      && charge.layer < constants_.min_routing_layer) {
+    logger_->error(utl::GRT,
+                   307,
+                   "Wire committed on layer {} below min routing layer {}.",
+                   layer_names_[charge.layer],
+                   layer_names_[constants_.min_routing_layer]);
+  }
+}
+
 void GridGraph::commitTree(const std::shared_ptr<GRTreeNode>& tree,
                            const bool rip_up,
                            const std::vector<double>& net_costs,
@@ -1256,21 +1279,41 @@ void GridGraph::commitTree(const std::shared_ptr<GRTreeNode>& tree,
 {
   forEachTreeDemandImpl(
       tree, adopted, net_costs, [&](const TreeDemand& charge) {
-        // Wire must never land below min_routing_layer.
-        if (charge.kind == DemandKind::kWire
-            && charge.layer < constants_.min_routing_layer) {
-          logger_->error(
-              utl::GRT,
-              307,
-              "Wire committed on layer {} below min routing layer {}.",
-              layer_names_[charge.layer],
-              layer_names_[constants_.min_routing_layer]);
-        }
+        checkWireMinLayer(charge);
         commit(charge.layer,
                charge.edge,
                rip_up ? -charge.demand : charge.demand,
                charge.factor);
       });
+}
+
+double GridGraph::commitTreeWithDelta(const GRNet& net, const bool rip_up)
+{
+  const auto& tree = net.getRoutingTree();
+  if (!tree) {
+    return 0.0;
+  }
+  commit_charges_.clear();
+  commit_touched_edges_.clear();
+  forEachTreeDemandImpl(
+      tree, net.isAdopted(), net.getNdrCosts(), [&](const TreeDemand& charge) {
+        checkWireMinLayer(charge);
+        commit_charges_.push_back(charge);
+        if (charge.layer >= constants_.min_routing_layer) {
+          commit_touched_edges_.push_back(
+              {charge.layer, charge.edge.x(), charge.edge.y()});
+        }
+      });
+  utl::sort_and_unique(commit_touched_edges_);
+  double delta = -sumOverflow(commit_touched_edges_);
+  for (const TreeDemand& charge : commit_charges_) {
+    commit(charge.layer,
+           charge.edge,
+           rip_up ? -charge.demand : charge.demand,
+           charge.factor);
+  }
+  delta += sumOverflow(commit_touched_edges_);
+  return delta;
 }
 
 bool GridGraph::hasRelief(const GRNet& net,

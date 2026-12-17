@@ -3,21 +3,20 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <unordered_map>
-#include <utility>
 #include <vector>
 
 namespace odb {
 class dbDatabase;
-class dbNet;
 }  // namespace odb
 
 namespace grt {
 class GlobalRouter;
-}
+class Rudy;
+}  // namespace grt
 
 namespace utl {
 class Logger;
@@ -149,8 +148,6 @@ struct RouteBaseVars
   const float ignoreEdgeRatio;
   const float minCongestionForInflation;
   const float maxInflationTotal;
-  const float netWeightMax;
-  const float congestedNetsPercentage;
 
   // targetRC metric coefficients.
   const float rcK1, rcK2, rcK3, rcK4;
@@ -182,10 +179,9 @@ class RouteBase
   void updateRudyAverage(bool verbose = true);
 
   // Refresh RUDY after retained timing repair and inflate only its surviving
-  // new standard cells. Does not restart or revert the routability search.
-  // Consumes whole filler cells to fund inflation without raising density.
-  // Only call after ordinary routability has completed: live accounting here
-  // must not alter its historical budget or min-RC restoration policy.
+  // new standard cells. Consumes whole filler cells to fund inflation without
+  // raising density. Only call after routability refinement has completed: live
+  // accounting here must not alter its historical budget.
   // The caller must subsequently update region areas and density sizes.
   int64_t inflateNewCells();
 
@@ -194,21 +190,26 @@ class RouteBase
   int getTotalTilesCount() const { return tg_->tiles().size(); }
   double getTotalRudyOverflow() const { return total_route_overflow_; }
 
-  bool isMinRc() const { return is_min_rc_; }
-
-  // first: is Routability Need
-  // second: reverting procedure need in NesterovPlace
-  //         (e.g. calling NesterovPlace's init())
-  std::pair<bool, bool> routability(int routability_driven_revert_count);
+  // One step of the monotone schedule, run inside the Nesterov descent:
+  // measure congestion (RUDY, or FastRoute when -routability_use_grt is set)
+  // on the current placement and, unless it already meets the target, inflate
+  // the standard cells in congested tiles by at most step_fraction of the
+  // original movable area, paid for by fillers. On the RUDY path each tile's
+  // area goes to its cells by the RUDY demand their pins put there; on the GRT
+  // path it is split in proportion to cell area. Nothing is reverted and no
+  // cell shrinks. Returns the area added; the caller refreshes the optimizer
+  // state when it is not 0.
+  int64_t inflateInDescent(float step_fraction, float overflow);
+  // True once the budget or the density cap leaves no room to inflate.
+  bool isInflationExhausted() const { return inflation_exhausted_; }
+  const std::vector<int64_t>& originalRegionMovableArea() const
+  {
+    return original_region_movable_area_;
+  }
 
   std::vector<int64_t> inflatedAreaDelta() const;
   int64_t getTotalInflation() const;
-  int getRevertCount() const;
-
-  // Roll cell sizes, target density, fillers, accumulated inflation and net
-  // weights back to the pass that saw the least congestion. Does nothing before
-  // the first pass.
-  void revertToMinCongestion();
+  int getStepCount() const { return step_count_; }
 
   void printGCellInflation() const;
 
@@ -226,39 +227,43 @@ class RouteBase
   std::unique_ptr<TileGrid> tg_;
 
   std::vector<int64_t> inflatedAreaDelta_;
-  std::vector<int64_t> minRcInflatedAreaDelta_;
   std::vector<int64_t> accumulatedInflatedAreaDelta_;
 
-  int revert_count_ = 0;
+  int step_count_ = 0;
   float final_average_rc_ = 0.0;
   int overflowed_tiles_count_ = 0;
   int actionable_tiles_count_ = 0;
   double total_route_overflow_ = 0.0;
-  bool is_min_rc_ = false;
-
-  // if solutions are not improved at all,
-  // needs to revert back to have the minimized RC values.
-  // minRcInflationSize_ will store
-  // GCell's width and height
-  // Relative improvement in the congestion metric that counts as progress.
-  static constexpr float kMinRcImprovement = 0.005f;
-
-  // Passes the inflation budget is rationed across, so the loop keeps its
-  // feedback instead of spending the whole allowance on its first reading.
-  static constexpr int kBudgetPasses = 6;
 
   // Movable area before any routability inflation, the base for the budget.
   int64_t original_movable_area_ = 0;
+  std::vector<int64_t> original_region_movable_area_;
+  bool inflation_exhausted_ = false;
+  // This step's inflation ratio per GCell, indexed like the
+  // NesterovBaseCommon GCell storage; 1 for cells that do not grow.
+  std::vector<float> cellInflatedRatio_;
 
-  float minRc_ = 1e30;
-  std::vector<float> minRcTargetDensity_;
-  // Wirelength weight of the nets feeding congested tiles; nets absent from
-  // the map are at 1.0. minRcNetWeights_ holds the set in effect at minRc_.
-  std::unordered_map<odb::dbNet*, float> netWeights_;
-  std::unordered_map<odb::dbNet*, float> minRcNetWeights_;
-  int min_RC_violated_cnt_ = 0;
-  int max_routability_no_improvement_ = 3;
-  int max_routability_revert_ = 50;
+  // A standard cell centered in a tile that gets area this step.
+  struct HotCell
+  {
+    int tile;
+    size_t c;
+    double area;
+    double physical;
+    double max_ratio;
+    double max_add;
+  };
+  // A region's cells in one tile, [first, last) of its HotCells.
+  struct TileGroup
+  {
+    int tile;
+    size_t first;
+    size_t last;
+    // Area the tile's ratio asks for, capped by the cells' headroom.
+    double wanted;
+    // The cells' headroom under the caps.
+    double max_add;
+  };
 
   void init();
   void resetRoutabilityResources();
@@ -277,23 +282,38 @@ class RouteBase
 
   void updateTileInflationRatio(Tile* tile, float ratio) const;
 
-  // Trim the tiles' inflated ratios so this iteration's added area fits its
-  // ration of the inflation budget. True when the budget is now spent.
-  bool scaleInflationToBudget();
+  // Each tile's inflated ratio from its inflation ratio, 1 where it is not
+  // above 1.
+  void setInflatedRatios();
 
-  // Recompute netWeights_ from the congested tiles and push it onto the GNets.
-  void weightCongestedNets();
-
-  // Push netWeights_ onto the GNets, resetting every net absent from it.
-  // Returns how many nets ended up weighted above 1.
-  int applyNetWeights();
+  // Budget the hot tiles' wanted inflation for a step against step_ration, the
+  // remaining budget, and each region's headroom, then split each hot tile's
+  // share across its cells into cellInflatedRatio_. region_wanted gets the area
+  // each region asked for. True once the budget or the headroom is exhausted.
+  bool attributeAndBudgetInflation(double step_ration,
+                                   std::vector<double>& region_wanted);
+  std::vector<std::vector<HotCell>> collectHotCells(
+      std::vector<int>& cell_tile) const;
+  std::vector<std::vector<TileGroup>> groupByTile(
+      std::vector<std::vector<HotCell>>& region_hot_cells) const;
+  std::vector<double> pinDemand(const std::vector<int>& cell_tile,
+                                const grt::Rudy& rudy) const;
+  std::vector<double> regionScales(double allowed,
+                                   const std::vector<double>& region_wanted,
+                                   double& total_alloc,
+                                   double& remaining_headroom) const;
+  // Log how much of the hot tiles' RUDY demand sits on pins in them, and how
+  // many of their cells grew.
+  void reportAttribution(const grt::Rudy& rudy,
+                         const std::vector<int>& cell_tile,
+                         const std::vector<double>& carried,
+                         int hot_cells,
+                         int grown_cells,
+                         int capped_cells) const;
 
   // debug reports on the tiles' inflation ratios
   void debugInflationRatioStats() const;
   void debugInflatedTiles() const;
-
-  // update revert_count_
-  void increaseCounter();
 };
 
 }  // namespace gpl

@@ -10,6 +10,7 @@
 #include <span>
 #include <string>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -158,6 +159,31 @@ class Maze3DTestPeer
             router.in_region_.data() + router.in_region_.num_elements(),
             marked),
     };
+  }
+
+  static void fillCorArrays(FastRouteCore& router,
+                            int value,
+                            std::size_t size = 8)
+  {
+    router.xcor_.assign(size, value);
+    router.ycor_.assign(size, value);
+    router.dcor_.assign(size, value);
+  }
+
+  static bool allCorEqual(const FastRouteCore& router, int value)
+  {
+    auto eq = [value](int v) { return v == value; };
+    return !router.xcor_.empty() && !router.ycor_.empty()
+           && !router.dcor_.empty() && std::ranges::all_of(router.xcor_, eq)
+           && std::ranges::all_of(router.ycor_, eq)
+           && std::ranges::all_of(router.dcor_, eq);
+  }
+
+  static void setTreeNodesVariables(FastRouteCore& router,
+                                    int net_id,
+                                    std::unordered_map<uint32_t, int>& map)
+  {
+    router.setTreeNodesVariables(net_id, map);
   }
 };
 
@@ -962,6 +988,34 @@ TEST_F(Maze3DTest, DeferredUsageUpdatesMatchImmediate)
     EXPECT_EQ(Maze3DTestPeer::dirtyTiles(*router_), imm_dirty);
     EXPECT_EQ(router_->totalOverflow(), imm_overflow);
   }
+}
+
+TEST_F(Maze3DTest, SetTreeNodesVariablesUsesCallerCoordMap)
+{
+  const GPoint3D p0{.x = 0, .y = 0, .layer = 0};
+  const GPoint3D p1{.x = 1, .y = 0, .layer = 0};
+  const GPoint3D p2{.x = 2, .y = 0, .layer = 0};
+  const int net_id
+      = addTreeNet("dup_steiner",
+                   {p0, p2},
+                   {p1, p0, p1},
+                   {
+                       RoutedEdge{.n1 = 0, .n2 = 2, .grids = {p0, p1}},
+                       RoutedEdge{.n1 = 2, .n2 = 1, .grids = {p1, p2}},
+                   });
+  Maze3DTestPeer::fillCorArrays(*router_, -1);
+  std::unordered_map<uint32_t, int> coord_map;
+  Maze3DTestPeer::setTreeNodesVariables(*router_, net_id, coord_map);
+
+  const StTree updated = tree(net_id);
+  ASSERT_EQ(updated.nodes.size(), 5);
+  EXPECT_EQ(updated.nodes[0].stackAlias, 0);
+  EXPECT_EQ(updated.nodes[1].stackAlias, 1);
+  EXPECT_EQ(updated.nodes[2].stackAlias, 2);
+  EXPECT_EQ(updated.nodes[3].stackAlias, 0);
+  EXPECT_EQ(updated.nodes[4].stackAlias, 2);
+  EXPECT_EQ(coord_map.size(), 3);
+  EXPECT_TRUE(Maze3DTestPeer::allCorEqual(*router_, -1));
 }
 
 }  // namespace
