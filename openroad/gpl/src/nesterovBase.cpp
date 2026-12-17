@@ -4237,7 +4237,7 @@ void NesterovBase::revertToSnapshot()
   // CPU semantics keep the pre-revert prevSLP coords and grads (they are NOT
   // part of the snapshot) and push them back to device below. With the
   // device-resident pipeline the host copies are stale — refresh first.
-  pullCoordsFromDevice();
+  pullSlpFromDevice();
   // revert back the current density penality
   curCoordi_ = snapshotCoordi_;
   curSLPCoordi_ = snapshotSLPCoordi_;
