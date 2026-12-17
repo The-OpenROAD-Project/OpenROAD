@@ -482,14 +482,21 @@ CostT GridGraph::congestionCost(const CostT base,
                            : logistic(resource, slope * cost_multiplier_));
 }
 
+double GridGraph::computeEdgeLogistic(const int layer_index,
+                                      const GraphEdge& edge,
+                                      const double multiplier) const
+{
+  return edge.capacity < 1.0
+             ? 1.0
+             : logistic(
+                   scaledResource(layer_index, edge.capacity - edge.demand),
+                   constants_.cost_logistic_slope * multiplier);
+}
+
 void GridGraph::refreshEdgeLogistic(const int layer_index,
                                     GraphEdge& edge) const
 {
-  edge.logistic_val
-      = edge.capacity < 1.0
-            ? 1.0
-            : logistic(scaledResource(layer_index, edge.capacity - edge.demand),
-                       constants_.cost_logistic_slope * cost_multiplier_);
+  edge.logistic_val = computeEdgeLogistic(layer_index, edge, 1.0);
 }
 
 void GridGraph::refreshAllEdgeLogistics()
@@ -503,11 +510,80 @@ void GridGraph::refreshAllEdgeLogistics()
   }
 }
 
+double GridGraph::rrrEdgeLogistic(const int layer_index,
+                                  const size_t slot,
+                                  const GraphEdge& edge) const
+{
+  if (rrr_logistic_gen_.empty()) {
+    rrr_logistic_val_.resize(graph_edges_.size());
+    rrr_logistic_gen_.assign(graph_edges_.size(), 0);
+    rrr_logistic_current_gen_ = 1;
+  }
+  if (rrr_logistic_gen_[slot] != rrr_logistic_current_gen_) {
+    rrr_logistic_val_[slot]
+        = computeEdgeLogistic(layer_index, edge, cost_multiplier_);
+    rrr_logistic_gen_[slot] = rrr_logistic_current_gen_;
+  }
+  return rrr_logistic_val_[slot];
+}
+
+void GridGraph::invalidateRrrLogistics()
+{
+  if (rrr_logistic_gen_.empty()) {
+    return;
+  }
+  if (++rrr_logistic_current_gen_ == 0) {
+    std::ranges::fill(rrr_logistic_gen_, 0);
+    rrr_logistic_current_gen_ = 1;
+  }
+}
+
+void GridGraph::verifyLogisticCache() const
+{
+  const size_t plane = static_cast<size_t>(x_size_) * y_size_;
+  size_t default_mismatches = 0;
+  size_t cached = 0;
+  size_t rrr_mismatches = 0;
+  const bool check_rrr = cost_multiplier_ != 1.0 && !rrr_logistic_gen_.empty();
+  for (int l = 0; l < num_layers_; l++) {
+    const size_t base = static_cast<size_t>(l) * plane;
+    for (size_t idx = base; idx < base + plane; idx++) {
+      const GraphEdge& edge = graph_edges_[idx];
+      auto expected = [&](const double mult) {
+        return edge.capacity < 1.0
+                   ? 1.0
+                   : logistic(scaledResource(l, edge.capacity - edge.demand),
+                              constants_.cost_logistic_slope * mult);
+      };
+      default_mismatches += edge.logistic_val != expected(1.0) ? 1 : 0;
+      if (check_rrr && rrr_logistic_gen_[idx] == rrr_logistic_current_gen_) {
+        cached++;
+        rrr_mismatches
+            += rrr_logistic_val_[idx] != expected(cost_multiplier_) ? 1 : 0;
+      }
+    }
+  }
+  debugPrint(logger_,
+             utl::GRT,
+             "verify_logistic",
+             1,
+             "mult={} default_mismatches={} cached={} rrr_mismatches={}",
+             cost_multiplier_,
+             default_mismatches,
+             cached,
+             rrr_mismatches);
+}
+
 void GridGraph::setCostMultiplier(const double m)
 {
   if (m != cost_multiplier_) {
+    if (logger_->debugCheck(utl::GRT, "verify_logistic", 1)) {
+      verifyLogisticCache();
+    }
     cost_multiplier_ = m;
-    refreshAllEdgeLogistics();
+    if (m != 1.0) {
+      invalidateRrrLogistics();
+    }
   }
 }
 
@@ -519,10 +595,14 @@ CostT GridGraph::getWireCost(const int layer_index,
   const int direction = layer_directions_[layer_index];
   const int edge_length = getEdgeLength(direction, lower[direction]);
   const CapacityT demand_length = demand * net_factor * edge_length;
-  const auto& edge = getEdge(layer_index, lower.x(), lower.y());
+  const size_t slot = edgeSlot(layer_index, lower.x(), lower.y());
+  const auto& edge = graph_edges_[slot];
+  const double logistic_val = cost_multiplier_ == 1.0
+                                  ? edge.logistic_val
+                                  : rrrEdgeLogistic(layer_index, slot, edge);
   CostT cost = demand_length * unit_length_wire_cost_;
   cost += (demand_length * unit_length_short_costs_[layer_index])
-          * cost_multiplier_ * edge.logistic_val;
+          * cost_multiplier_ * logistic_val;
   // Resource gate (like FastRoute assignEdge): penalise wires that don't fit an
   // edge so the router climbs via. Wire segments only (demand >= 1.0); finite,
   // so a full layer range still falls back to min-via.
@@ -554,23 +634,28 @@ CostT GridGraph::getWireCost(const int layer_index,
   if (lo == hi) {
     return 0;
   }
-  const GraphEdge* edges
-      = direction == MetalLayer::H
-            ? &graph_edges_[edgeSlot(layer_index, lo, u.y())]
-            : &graph_edges_[edgeSlot(layer_index, u.x(), lo)];
+  const size_t base_slot = direction == MetalLayer::H
+                               ? edgeSlot(layer_index, lo, u.y())
+                               : edgeSlot(layer_index, u.x(), lo);
+  const GraphEdge* edges = &graph_edges_[base_slot];
   const int* centers = grid_centers_[direction].data();
   const double unit_wire = unit_length_wire_cost_;
   const double unit_short = unit_length_short_costs_[layer_index];
   const double mult = cost_multiplier_;
+  const bool use_default = mult == 1.0;
   const double gate_penalty = constants_.congestion_gate_penalty;
   const bool check_gate = gate_penalty > 0.0;
   CostT cost = 0;
   for (int i = lo; i < hi; i++) {
+    const size_t offset = static_cast<size_t>(i - lo);
     const int edge_length = centers[i + 1] - centers[i];
     const CapacityT demand_length = net_factor * edge_length;
-    const GraphEdge& edge = edges[i - lo];
+    const GraphEdge& edge = edges[offset];
+    const double logistic_val
+        = use_default ? edge.logistic_val
+                      : rrrEdgeLogistic(layer_index, base_slot + offset, edge);
     CostT edge_cost = demand_length * unit_wire;
-    edge_cost += (demand_length * unit_short) * mult * edge.logistic_val;
+    edge_cost += (demand_length * unit_short) * mult * logistic_val;
     if (check_gate && edge.capacity >= 1.0
         && edge.capacity - edge.demand < net_factor) {
       edge_cost += demand_length * unit_wire * gate_penalty;
@@ -950,9 +1035,13 @@ void GridGraph::commit(const int layer_index,
                        const CapacityT demand,
                        const double net_factor)
 {
-  GraphEdge& edge = edgeRef(layer_index, lower.x(), lower.y());
+  const size_t slot = edgeSlot(layer_index, lower.x(), lower.y());
+  GraphEdge& edge = graph_edges_[slot];
   edge.demand += demand * net_factor;
   refreshEdgeLogistic(layer_index, edge);
+  if (cost_multiplier_ != 1.0 && !rrr_logistic_gen_.empty()) {
+    rrr_logistic_gen_[slot] = 0;
+  }
   congestion_info_dirty_ = true;
   markCongestionTile(layer_index, lower.x(), lower.y());
 }
@@ -1198,6 +1287,7 @@ void GridGraph::restoreDemand(
       }
     }
   }
+  invalidateRrrLogistics();
   markAllCongestionTiles();
 }
 

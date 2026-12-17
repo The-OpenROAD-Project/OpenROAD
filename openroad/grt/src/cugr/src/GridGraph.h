@@ -55,10 +55,8 @@ struct GraphEdge
 
   CapacityT capacity{0};
   CapacityT demand{0};
-  // Caches logistic(scaledResource(layer, capacity - demand),
-  // slope * cost_multiplier), or 1.0 when capacity < 1. It is kept fresh on
-  // initialization, commit, restore, and setCostMultiplier so read-only cost
-  // queries never call exp().
+  // Always holds the multiplier 1.0 logistic (1.0 when capacity < 1) so
+  // queries at multiplier 1.0 never call exp().
   double logistic_val{1.0};
 };
 
@@ -534,8 +532,16 @@ class GridGraph
   {
     return graph_edges_[edgeSlot(layer, x, y)];
   }
+  double computeEdgeLogistic(int layer_index,
+                             const GraphEdge& edge,
+                             double multiplier) const;
   void refreshEdgeLogistic(int layer_index, GraphEdge& edge) const;
   void refreshAllEdgeLogistics();
+  double rrrEdgeLogistic(int layer_index,
+                         size_t slot,
+                         const GraphEdge& edge) const;
+  void invalidateRrrLogistics();
+  void verifyLogisticCache() const;
 
   // Flat storage keeps consecutive edges along a layer's preferred routing
   // direction (x for horizontal, y for vertical) contiguous in memory.
@@ -565,6 +571,11 @@ class GridGraph
   const Constants constants_;
   // RRR slope multiplier. 1.0 leaves the cost surface unchanged.
   double cost_multiplier_ = 1.0;
+  // Allocated lazily and stamped by generation for cost_multiplier_ != 1.0
+  // on the serial RRR path only. GraphEdge::logistic_val stays at 1.0.
+  mutable std::vector<double> rrr_logistic_val_;
+  mutable std::vector<uint32_t> rrr_logistic_gen_;
+  mutable uint32_t rrr_logistic_current_gen_ = 0;
   // Per-layer free-track scale for the congestion logistic: pitch over the
   // reference pitch, so a free track counts by its share of the layer; see
   // scaledResource.
