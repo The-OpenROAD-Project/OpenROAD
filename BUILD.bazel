@@ -219,10 +219,7 @@ cc_library(
     srcs = ["openroad/tcl_readline_setup.cc"],
     hdrs = ["openroad/tcl_readline_setup.h"],
     includes = ["openroad"],
-    visibility = [
-        "//openroad/sta:__pkg__",
-        "//test/opensta:__pkg__",
-    ],
+    visibility = ["//test/opensta:__pkg__"],
     deps = [
         ":cli_completer",
         "//third-party/linenoise",

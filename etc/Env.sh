@@ -28,10 +28,10 @@ else
         echo "If problem persists, file a github issue with the re-producible test case."
     fi
     echo "Git commit: ${currentGitCommit}"
-    echo "OpenSTA commit: $(git -C openroad/sta rev-parse HEAD 2>/dev/null || echo unknown)"
+    echo "OpenSTA commit: $(sed -n 's/^ *strip_prefix = "OpenSTA-\([0-9a-f]*\)",$/\1/p' MODULE.bazel)"
     # The commit pins the toolchain and all dependencies (MODULE.bazel.lock),
     # so local modifications are what remains to report.
-    localChanges="$(git status --short --ignore-submodules=none)"
+    localChanges="$(git status --short)"
     if [[ -n "${localChanges}" ]]; then
         echo "Local changes:"
         echo "${localChanges}"

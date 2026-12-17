@@ -1,3 +1,0 @@
-[submodule "module/OpenSTA"]
-	path = openroad/sta
-	url = ../../The-OpenROAD-Project/OpenSTA.git

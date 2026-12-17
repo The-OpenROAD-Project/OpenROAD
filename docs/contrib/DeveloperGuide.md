@@ -679,7 +679,7 @@ required, and the toolchain matches what CI will use:
 # Single module:
 bazelisk build --config=lint //openroad/<module>/...
 
-# Full lint scope (excludes the upstream OpenSTA submodule):
+# Full lint scope:
 bazelisk build --config=lint -- //openroad/... //third-party/... -//openroad/sta/...
 ```
 

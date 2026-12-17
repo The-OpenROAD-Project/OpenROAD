@@ -78,7 +78,7 @@ entries:
         title: VSRC Description
   - file: main/openroad/gpl/README
     title: Global Placement
-  - file: main/openroad/sta/README
+  - url: https://github.com/The-OpenROAD-Project/OpenSTA/blob/master/README.md
     title: Static Timing Analyzer (external)
   - file: main/openroad/est/README
     title: Parasitics Estimation

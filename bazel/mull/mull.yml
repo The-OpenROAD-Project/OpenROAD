@@ -17,7 +17,6 @@ excludePaths:
   - external/.*
   - bazel-out/.*
   - third-party/.*
-  - openroad/sta/.*
   - openroad/tst/.*
   - .*_test\.cc$
   - .*_test\.cpp$

@@ -142,8 +142,7 @@ static constexpr ConfigValues kConfig = {
     // updated run-clang-tidy-cached.cc: only need to transfer this block.
     .start_dir = "openroad/",
     .file_exclude_re
-    = "openroad/sta/"  // Don't check 3rd-party submodule
-      "|codeGenerator/templates/"
+    = "codeGenerator/templates/"
       "|build/"                             // Don't check generated code
       "|def/(cdef|defrw|defwrite|defdiff)"  // unused code
       "|lef/(clef|lefrw|lefwrite|lefdiff)",
