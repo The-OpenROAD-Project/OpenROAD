@@ -47,6 +47,7 @@ class PlacementDRC
   ~PlacementDRC();
   void initFixedSupplyVias(odb::dbBlock* block);
   void clearFixedSupplyVias();
+  void setDeferSupplyWarnings(bool defer);
   bool checkEdgeSpacing(const Node* cell) const;
   // Check edge spacing for a cell at a given location and orientation
   bool checkEdgeSpacing(const Node* cell,

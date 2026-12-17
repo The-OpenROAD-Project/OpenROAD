@@ -19,7 +19,6 @@ cc_library(
         "src/DecapPlacement.cpp",
         "src/FillerPlacement.cpp",
         "src/LegalSiteFinder.cpp",
-        "src/LegalSiteFinder.h",
         "src/NegotiationLegalizer.cpp",
         "src/NegotiationLegalizer.h",
         "src/NegotiationLegalizerPass.cpp",
@@ -53,7 +52,6 @@ cc_library(
         "src/optimization/detailed_global_legacy.cxx",
         "src/optimization/detailed_global_legacy.h",
         "src/optimization/detailed_manager.cxx",
-        "src/optimization/detailed_manager.h",
         "src/optimization/detailed_mis.cxx",
         "src/optimization/detailed_mis.h",
         "src/optimization/detailed_orient.cxx",
@@ -67,14 +65,13 @@ cc_library(
         "src/util/color.cxx",
         "src/util/color.h",
         "src/util/journal.cxx",
-        "src/util/journal.h",
         "src/util/symmetry.h",
         "src/util/utility.cxx",
-        "src/util/utility.h",
     ],
     hdrs = [
         "include/dpl/Opendp.h",
         "include/dpl/OptMirror.h",
+        "src/LegalSiteFinder.h",
         "src/PlacementDRC.h",
         "src/graphics/DplObserver.h",
         "src/infrastructure/Coordinates.h",
@@ -83,6 +80,12 @@ cc_library(
         "src/infrastructure/Padding.h",
         "src/infrastructure/architecture.h",
         "src/infrastructure/network.h",
+        "src/optimization/detailed_manager.h",
+        "src/util/journal.h",
+        "src/util/utility.h",
+    ],
+    copts = [
+        "-fopenmp",
     ],
     includes = [
         "include",
@@ -103,6 +106,8 @@ cc_library(
         "@boost.tokenizer",
         "@boost.utility",
         "@coin-or-lemon//:lemon",
+        "@fmt",
+        "@openmp",
     ],
 )
 

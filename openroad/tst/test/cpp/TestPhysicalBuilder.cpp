@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <cstdint>
 #include <fstream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -101,7 +103,7 @@ TEST_F(PhysicalBuilderTest, AntennaRuleRoundTrip)
   AntennaRuleSpec spec;
   spec.par = 400;
   spec.psr = 100;
-  spec.diff_psr = Pwl{{0, 0.1, 1}, {10, 15, 20}};
+  spec.diff_psr = Pwl{.indices = {0, 0.1, 1}, .ratios = {10, 15, 20}};
   spec.diff_par = constantPwl(3);
   spec.area_factor = 3;
   spec.area_factor_diffuse_only = true;
@@ -144,7 +146,8 @@ TEST_F(PhysicalBuilderTest, AntennaRuleUpdatesExistingRule)
 
 TEST_F(PhysicalBuilderTest, AntennaRuleKeepsExistingTables)
 {
-  applyAntennaRule(stack_.metal(1), {.diff_psr = Pwl{{0, 1}, {10, 20}}});
+  applyAntennaRule(stack_.metal(1),
+                   {.diff_psr = Pwl{.indices = {0, 1}, .ratios = {10, 20}}});
   applyAntennaRule(stack_.metal(1), {.psr = 50});
   const auto diff_psr = stack_.metal(1)->getDefaultAntennaRule()->getDiffPSR();
   EXPECT_EQ(diff_psr.ratios, (std::vector<double>{10, 20}));
@@ -157,7 +160,8 @@ TEST_F(PhysicalBuilderTest, AntennaRuleRejectsReplacingTable)
                std::invalid_argument);
   // A different table that is still unset can be added.
   EXPECT_NO_THROW(applyAntennaRule(
-      stack_.metal(1), {.area_diff_reduce = Pwl{{0, 1}, {1, 0.5}}}));
+      stack_.metal(1),
+      {.area_diff_reduce = Pwl{.indices = {0, 1}, .ratios = {1, 0.5}}}));
 }
 
 TEST_F(PhysicalBuilderTest, MasterPinsAndAntennaAreas)
@@ -166,15 +170,21 @@ TEST_F(PhysicalBuilderTest, MasterPinsAndAntennaAreas)
                                   "BUF",
                                   1000,
                                   2000,
-                                  {{.name = "A",
-                                    .layer = stack_.metal(1),
-                                    .rect = {100, 100, 200, 300},
-                                    .gate_area = 0.25},
-                                   {.name = "X",
-                                    .io_type = odb::dbIoType::OUTPUT,
-                                    .layer = stack_.metal(1),
-                                    .rect = {800, 100, 900, 300},
-                                    .diff_area = 0.5}});
+                                  {
+                                      {
+                                          .name = "A",
+                                          .layer = stack_.metal(1),
+                                          .rect = {100, 100, 200, 300},
+                                          .gate_area = 0.25,
+                                      },
+                                      {
+                                          .name = "X",
+                                          .io_type = odb::dbIoType::OUTPUT,
+                                          .layer = stack_.metal(1),
+                                          .rect = {800, 100, 900, 300},
+                                          .diff_area = 0.5,
+                                      },
+                                  });
 
   EXPECT_TRUE(buf->isFrozen());
   EXPECT_EQ(buf->getWidth(), 1000);
@@ -216,10 +226,17 @@ std::vector<WireShape> wireShapes(odb::dbWire* wire)
   odb::dbShape shape;
   for (itr.begin(wire); itr.next(shape);) {
     if (shape.isVia()) {
-      shapes.push_back(
-          {shape.getTechVia()->getBottomLayer(), true, shape.getBox()});
+      shapes.push_back({
+          .layer = shape.getTechVia()->getBottomLayer(),
+          .is_via = true,
+          .box = shape.getBox(),
+      });
     } else {
-      shapes.push_back({shape.getTechLayer(), false, shape.getBox()});
+      shapes.push_back({
+          .layer = shape.getTechLayer(),
+          .is_via = false,
+          .box = shape.getBox(),
+      });
     }
   }
   return shapes;

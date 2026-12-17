@@ -197,9 +197,9 @@ pixels; larger requests are clamped automatically.
 
 With no Qt window open, `-web` draws what the `gui::set_display_controls`
 calls have chosen, with the same paths and defaults as the Qt display controls,
-and over it the selection and highlight groups from `select`, as the Qt GUI
-does. That is how one script, such as ORFS's `save_images.tcl`, can save the
-same views with either renderer.
+and over it the DRC markers of `gui::select_marker_category` and the selection
+and highlight groups from `select`, as the Qt GUI does. That is how one script,
+such as ORFS's `save_images.tcl`, can save the same views with either renderer.
 
 The image is opaque: it is painted on the `Misc/Background` color a script has
 set, else on the Background color of the browser that last synced its display
@@ -489,10 +489,11 @@ This command is not `gui::save_display_controls`. With no Qt window open,
 `gui::set_display_controls`, `gui::check_display_controls`,
 `gui::save_display_controls`, `gui::restore_display_controls` and `gui::fit`
 act on a copy of the Qt display-control tree kept on the server, with the
-same paths and defaults; `select`, `gui::clear_selections` and
-`gui::clear_highlights` act on a selection kept there too. That copy works in
-a build without Qt and needs no running server, but it is separate from what a
-browser shows. Of the colors, only `Misc/Background` is kept there.
+same paths and defaults; `select`, `gui::clear_selections`,
+`gui::clear_highlights` and `gui::select_marker_category` act on a selection
+kept there too. That copy works in a build without Qt and needs no running
+server, but it is separate from what a browser shows. Of the colors, only
+`Misc/Background` is kept there.
 
 ### Restore Display Controls
 
@@ -746,6 +747,9 @@ A saved report inlines a second bundle, `//openroad/web:report_bundle`, built fr
 browser bundle. `package.json` drops its command-line dependencies through
 `pnpm.overrides`, and `esbuild.config.mjs` hands it `elkjs`'s browser build.
 
+Bazel's ESLint formatter loads Chalk from ESLint's dependencies.
+ESLint 10 dropped Chalk, so `pnpm.packageExtensions` keeps Chalk 4 available to the formatter.
+
 To add or upgrade a library:
 
 ```sh
@@ -777,6 +781,11 @@ There are a set of regression tests in `./test`.
 ```shell
 bazelisk test //openroad/web/test/...
 ```
+
+`//openroad/web/test:eslint_test` lints the viewer's sources, the tests, and
+`esbuild.config.mjs` with the rules in `eslint.config.mjs`, and is also part of
+`bazelisk test //:lint_test`. ESLint is a `devDependency` in `package.json`, so
+the bundle leaves it out.
 
 ## License
 

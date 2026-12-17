@@ -1,7 +1,12 @@
 #include "GridGraph.h"
 
+#ifndef NDEBUG
+#include <omp.h>
+#endif
+
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -9,6 +14,7 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <tuple>
@@ -94,9 +100,9 @@ GridGraph::GridGraph(const Design* design,
 
   // Init grid graph edges
   grid_tracks_.assign(num_layers_, std::vector<int>());
-  graph_edges_.assign(num_layers_,
-                      std::vector<std::vector<GraphEdge>>(
-                          x_size_, std::vector<GraphEdge>(y_size_)));
+  graph_edges_.assign(
+      static_cast<size_t>(num_layers_) * static_cast<size_t>(x_size_) * y_size_,
+      GraphEdge{});
   for (int layer_index = 0; layer_index < num_layers_; layer_index++) {
     const MetalLayer& layer = design->getLayer(layer_index);
     const int direction = layer.getDirection();
@@ -129,14 +135,14 @@ GridGraph::GridGraph(const Design* design,
       for (size_t x = 0; x < x_size_; x++) {
         const CapacityT n_tracks = grid_tracks_[layer_index][x];
         for (size_t y = 0; y + 1 < y_size_; y++) {
-          graph_edges_[layer_index][x][y].capacity = n_tracks;
+          edgeRef(layer_index, x, y).capacity = n_tracks;
         }
       }
     } else {
       for (size_t y = 0; y < y_size_; y++) {
         const CapacityT n_tracks = grid_tracks_[layer_index][y];
         for (size_t x = 0; x + 1 < x_size_; x++) {
-          graph_edges_[layer_index][x][y].capacity = n_tracks;
+          edgeRef(layer_index, x, y).capacity = n_tracks;
         }
       }
     }
@@ -255,9 +261,9 @@ GridGraph::GridGraph(const Design* design,
               += (CapacityT) usable_interval.range() / edge_interval.range();
         }
         if (direction == MetalLayer::V) {
-          graph_edges_[layer_index][grid_index][edge_index].capacity = capacity;
+          edgeRef(layer_index, grid_index, edge_index).capacity = capacity;
         } else {
-          graph_edges_[layer_index][edge_index][grid_index].capacity = capacity;
+          edgeRef(layer_index, edge_index, grid_index).capacity = capacity;
         }
       }
     }
@@ -270,13 +276,13 @@ GridGraph::GridGraph(const Design* design,
     if (direction == MetalLayer::H) {
       for (int y = 0; y < y_size_; y++) {
         for (int x = 0; x + 1 < x_size_; x++) {
-          sum += graph_edges_[layer_index][x][y].capacity;
+          sum += getEdge(layer_index, x, y).capacity;
         }
       }
     } else {
       for (int x = 0; x < x_size_; x++) {
         for (int y = 0; y + 1 < y_size_; y++) {
-          sum += graph_edges_[layer_index][x][y].capacity;
+          sum += getEdge(layer_index, x, y).capacity;
         }
       }
     }
@@ -296,9 +302,9 @@ GridGraph::GridGraph(const Design* design,
     if (adjustment == 0.0) {
       continue;
     }
-    for (size_t x = 0; x < x_size_; x++) {
-      for (size_t y = 0; y < y_size_; y++) {
-        auto& edge = graph_edges_[layer_index][x][y];
+    for (int x = 0; x < x_size_; x++) {
+      for (int y = 0; y < y_size_; y++) {
+        auto& edge = edgeRef(layer_index, x, y);
         const CapacityT orig_cap = edge.capacity;
         edge.capacity *= (1.0 - adjustment);
         if (orig_cap > 0.0 && adjustment != 1.0f) {
@@ -307,6 +313,7 @@ GridGraph::GridGraph(const Design* design,
       }
     }
   }
+  refreshAllEdgeLogistics();
   default_view_context_ = makeWireCostViewContext({});
 }
 
@@ -367,7 +374,7 @@ void GridGraph::computeCongestionInformation()
     }
 
     auto accumulate = [&](int x, int y) {
-      const auto& edge = graph_edges_[layer_index][x][y];
+      const auto& edge = getEdge(layer_index, x, y);
       cap_sum += edge.capacity;
       usage_sum += edge.demand;
       const CapacityT overflow = edge.demand - edge.capacity;
@@ -480,6 +487,112 @@ CostT GridGraph::congestionCost(const CostT base,
                            : logistic(resource, slope * cost_multiplier_));
 }
 
+double GridGraph::computeEdgeLogistic(const int layer_index,
+                                      const GraphEdge& edge,
+                                      const double multiplier) const
+{
+  return edge.capacity < 1.0
+             ? 1.0
+             : logistic(
+                   scaledResource(layer_index, edge.capacity - edge.demand),
+                   constants_.cost_logistic_slope * multiplier);
+}
+
+void GridGraph::refreshEdgeLogistic(const int layer_index,
+                                    GraphEdge& edge) const
+{
+  edge.logistic_val = computeEdgeLogistic(layer_index, edge, 1.0);
+}
+
+void GridGraph::refreshAllEdgeLogistics()
+{
+  const size_t plane = static_cast<size_t>(x_size_) * y_size_;
+  for (int layer_index = 0; layer_index < num_layers_; layer_index++) {
+    const size_t base = static_cast<size_t>(layer_index) * plane;
+    for (size_t idx = base; idx < base + plane; idx++) {
+      refreshEdgeLogistic(layer_index, graph_edges_[idx]);
+    }
+  }
+}
+
+double GridGraph::rrrEdgeLogistic(const int layer_index,
+                                  const size_t slot,
+                                  const GraphEdge& edge) const
+{
+  assert(!omp_in_parallel());
+  if (rrr_logistic_gen_.empty()) {
+    rrr_logistic_val_.resize(graph_edges_.size());
+    rrr_logistic_gen_.assign(graph_edges_.size(), 0);
+    rrr_logistic_current_gen_ = 1;
+  }
+  if (rrr_logistic_gen_[slot] != rrr_logistic_current_gen_) {
+    rrr_logistic_val_[slot]
+        = computeEdgeLogistic(layer_index, edge, cost_multiplier_);
+    rrr_logistic_gen_[slot] = rrr_logistic_current_gen_;
+  }
+  return rrr_logistic_val_[slot];
+}
+
+void GridGraph::invalidateRrrLogistics()
+{
+  if (rrr_logistic_gen_.empty()) {
+    return;
+  }
+  if (++rrr_logistic_current_gen_ == 0) {
+    std::ranges::fill(rrr_logistic_gen_, 0);
+    rrr_logistic_current_gen_ = 1;
+  }
+}
+
+void GridGraph::verifyLogisticCache() const
+{
+  const size_t plane = static_cast<size_t>(x_size_) * y_size_;
+  size_t default_mismatches = 0;
+  size_t cached = 0;
+  size_t rrr_mismatches = 0;
+  const bool check_rrr = cost_multiplier_ != 1.0 && !rrr_logistic_gen_.empty();
+  for (int l = 0; l < num_layers_; l++) {
+    const size_t base = static_cast<size_t>(l) * plane;
+    for (size_t idx = base; idx < base + plane; idx++) {
+      const GraphEdge& edge = graph_edges_[idx];
+      auto expected = [&](const double mult) {
+        return edge.capacity < 1.0
+                   ? 1.0
+                   : logistic(scaledResource(l, edge.capacity - edge.demand),
+                              constants_.cost_logistic_slope * mult);
+      };
+      default_mismatches += edge.logistic_val != expected(1.0) ? 1 : 0;
+      if (check_rrr && rrr_logistic_gen_[idx] == rrr_logistic_current_gen_) {
+        cached++;
+        rrr_mismatches
+            += rrr_logistic_val_[idx] != expected(cost_multiplier_) ? 1 : 0;
+      }
+    }
+  }
+  debugPrint(logger_,
+             utl::GRT,
+             "verify_logistic",
+             1,
+             "mult={} default_mismatches={} cached={} rrr_mismatches={}",
+             cost_multiplier_,
+             default_mismatches,
+             cached,
+             rrr_mismatches);
+}
+
+void GridGraph::setCostMultiplier(const double m)
+{
+  if (m != cost_multiplier_) {
+    if (logger_->debugCheck(utl::GRT, "verify_logistic", 1)) {
+      verifyLogisticCache();
+    }
+    cost_multiplier_ = m;
+    if (m != 1.0) {
+      invalidateRrrLogistics();
+    }
+  }
+}
+
 CostT GridGraph::getWireCost(const int layer_index,
                              const PointT lower,
                              const CapacityT demand,
@@ -488,13 +601,14 @@ CostT GridGraph::getWireCost(const int layer_index,
   const int direction = layer_directions_[layer_index];
   const int edge_length = getEdgeLength(direction, lower[direction]);
   const CapacityT demand_length = demand * net_factor * edge_length;
-  const auto& edge = graph_edges_[layer_index][lower.x()][lower.y()];
+  const size_t slot = edgeSlot(layer_index, lower.x(), lower.y());
+  const auto& edge = graph_edges_[slot];
+  const double logistic_val = cost_multiplier_ == 1.0
+                                  ? edge.logistic_val
+                                  : rrrEdgeLogistic(layer_index, slot, edge);
   CostT cost = demand_length * unit_length_wire_cost_;
-  cost += congestionCost(
-      demand_length * unit_length_short_costs_[layer_index],
-      edge.capacity,
-      scaledResource(layer_index, edge.capacity - edge.demand),
-      constants_.cost_logistic_slope);
+  cost += (demand_length * unit_length_short_costs_[layer_index])
+          * cost_multiplier_ * logistic_val;
   // Resource gate (like FastRoute assignEdge): penalise wires that don't fit an
   // edge so the router climbs via. Wire segments only (demand >= 1.0); finite,
   // so a full layer range still falls back to min-via.
@@ -522,17 +636,37 @@ CostT GridGraph::getWireCost(const int layer_index,
         u[1 - direction],
         v[1 - direction]);
   }
+  const auto [lo, hi] = std::minmax(u[direction], v[direction]);
+  if (lo == hi) {
+    return 0;
+  }
+  const size_t base_slot = direction == MetalLayer::H
+                               ? edgeSlot(layer_index, lo, u.y())
+                               : edgeSlot(layer_index, u.x(), lo);
+  const GraphEdge* edges = &graph_edges_[base_slot];
+  const int* centers = grid_centers_[direction].data();
+  const double unit_wire = unit_length_wire_cost_;
+  const double unit_short = unit_length_short_costs_[layer_index];
+  const double mult = cost_multiplier_;
+  const bool use_default = mult == 1.0;
+  const double gate_penalty = constants_.congestion_gate_penalty;
+  const bool check_gate = gate_penalty > 0.0;
   CostT cost = 0;
-  if (direction == MetalLayer::H) {
-    const auto [l, h] = std::minmax({u.x(), v.x()});
-    for (int x = l; x < h; x++) {
-      cost += getWireCost(layer_index, {x, u.y()}, 1.0, net_factor);
+  for (int i = lo; i < hi; i++) {
+    const size_t offset = static_cast<size_t>(i - lo);
+    const int edge_length = centers[i + 1] - centers[i];
+    const CapacityT demand_length = net_factor * edge_length;
+    const GraphEdge& edge = edges[offset];
+    const double logistic_val
+        = use_default ? edge.logistic_val
+                      : rrrEdgeLogistic(layer_index, base_slot + offset, edge);
+    CostT edge_cost = demand_length * unit_wire;
+    edge_cost += (demand_length * unit_short) * mult * logistic_val;
+    if (check_gate && edge.capacity >= 1.0
+        && edge.capacity - edge.demand < net_factor) {
+      edge_cost += demand_length * unit_wire * gate_penalty;
     }
-  } else {
-    const auto [l, h] = std::minmax({u.y(), v.y()});
-    for (int y = l; y < h; y++) {
-      cost += getWireCost(layer_index, {u.x(), y}, 1.0, net_factor);
-    }
+    cost += edge_cost;
   }
   return cost;
 }
@@ -620,18 +754,23 @@ CostT GridGraph::getWireDelayCost(const int layer_index,
   const int hi = std::max(u[direction], v[direction]);
   double fit_length = 0;
   double total_length = 0;
-  for (int i = lo; i < hi; i++) {
-    const GraphEdge& edge = direction == MetalLayer::H
-                                ? graph_edges_[layer_index][i][u.y()]
-                                : graph_edges_[layer_index][u.x()][i];
-    const int edge_length = getEdgeLength(direction, i);
-    total_length += edge_length;
-    // One track of headroom: on a coarse layer with a few tracks per gcell,
-    // filling the last one invites overflow the delay cost would not see.
-    // An edge with less capacity than that never qualifies, even when empty,
-    // so a layer with under two tracks per gcell earns no delay benefit.
-    if (edge.capacity - edge.demand >= net_factor + 1.0) {
-      fit_length += edge_length;
+  if (lo < hi) {
+    const GraphEdge* edges
+        = direction == MetalLayer::H
+              ? &graph_edges_[edgeSlot(layer_index, lo, u.y())]
+              : &graph_edges_[edgeSlot(layer_index, u.x(), lo)];
+    const int* centers = grid_centers_[direction].data();
+    for (int i = lo; i < hi; i++) {
+      const GraphEdge& edge = edges[i - lo];
+      const int edge_length = centers[i + 1] - centers[i];
+      total_length += edge_length;
+      // One track of headroom: on a coarse layer with a few tracks per gcell,
+      // filling the last one invites overflow the delay cost would not see.
+      // An edge with less capacity than that never qualifies, even when empty,
+      // so a layer with under two tracks per gcell earns no delay benefit.
+      if (edge.capacity - edge.demand >= net_factor + 1.0) {
+        fit_length += edge_length;
+      }
     }
   }
   double res = res_per_dbu_[layer_index];
@@ -902,7 +1041,13 @@ void GridGraph::commit(const int layer_index,
                        const CapacityT demand,
                        const double net_factor)
 {
-  graph_edges_[layer_index][lower.x()][lower.y()].demand += demand * net_factor;
+  const size_t slot = edgeSlot(layer_index, lower.x(), lower.y());
+  GraphEdge& edge = graph_edges_[slot];
+  edge.demand += demand * net_factor;
+  refreshEdgeLogistic(layer_index, edge);
+  if (cost_multiplier_ != 1.0 && !rrr_logistic_gen_.empty()) {
+    rrr_logistic_gen_[slot] = 0;
+  }
   congestion_info_dirty_ = true;
   markCongestionTile(layer_index, lower.x(), lower.y());
 }
@@ -1110,16 +1255,26 @@ void GridGraph::removeTreeUsage(const GRNet& net)
   removeTreeUsage(net.getRoutingTree(), net.getNdrCosts(), net.isAdopted());
 }
 
+double GridGraph::addTreeUsageWithDelta(const GRNet& net)
+{
+  return commitTreeWithDelta(net, /*rip_up=*/false);
+}
+
+double GridGraph::removeTreeUsageWithDelta(const GRNet& net)
+{
+  return commitTreeWithDelta(net, /*rip_up=*/true);
+}
+
 std::vector<std::vector<std::vector<CapacityT>>> GridGraph::snapshotDemand()
     const
 {
-  std::vector<std::vector<std::vector<CapacityT>>> snap(graph_edges_.size());
-  for (size_t l = 0; l < graph_edges_.size(); l++) {
-    snap[l].resize(graph_edges_[l].size());
-    for (size_t x = 0; x < graph_edges_[l].size(); x++) {
-      snap[l][x].reserve(graph_edges_[l][x].size());
-      for (const GraphEdge& edge : graph_edges_[l][x]) {
-        snap[l][x].push_back(edge.demand);
+  std::vector<std::vector<std::vector<CapacityT>>> snap(num_layers_);
+  for (int l = 0; l < num_layers_; l++) {
+    snap[l].resize(x_size_);
+    for (int x = 0; x < x_size_; x++) {
+      snap[l][x].reserve(y_size_);
+      for (int y = 0; y < y_size_; y++) {
+        snap[l][x].push_back(getEdge(l, x, y).demand);
       }
     }
   }
@@ -1129,13 +1284,16 @@ std::vector<std::vector<std::vector<CapacityT>>> GridGraph::snapshotDemand()
 void GridGraph::restoreDemand(
     const std::vector<std::vector<std::vector<CapacityT>>>& snap)
 {
-  for (size_t l = 0; l < graph_edges_.size(); l++) {
-    for (size_t x = 0; x < graph_edges_[l].size(); x++) {
-      for (size_t y = 0; y < graph_edges_[l][x].size(); y++) {
-        graph_edges_[l][x][y].demand = snap[l][x][y];
+  for (int l = 0; l < num_layers_; l++) {
+    for (int x = 0; x < x_size_; x++) {
+      for (int y = 0; y < y_size_; y++) {
+        GraphEdge& edge = edgeRef(l, x, y);
+        edge.demand = snap[l][x][y];
+        refreshEdgeLogistic(l, edge);
       }
     }
   }
+  invalidateRrrLogistics();
   markAllCongestionTiles();
 }
 
@@ -1249,6 +1407,19 @@ void GridGraph::forEachTreeDemandImpl(const std::shared_ptr<GRTreeNode>& tree,
       });
 }
 
+void GridGraph::checkWireMinLayer(const TreeDemand& charge) const
+{
+  // Wire must never land below min_routing_layer.
+  if (charge.kind == DemandKind::kWire
+      && charge.layer < constants_.min_routing_layer) {
+    logger_->error(utl::GRT,
+                   307,
+                   "Wire committed on layer {} below min routing layer {}.",
+                   layer_names_[charge.layer],
+                   layer_names_[constants_.min_routing_layer]);
+  }
+}
+
 void GridGraph::commitTree(const std::shared_ptr<GRTreeNode>& tree,
                            const bool rip_up,
                            const std::vector<double>& net_costs,
@@ -1256,16 +1427,7 @@ void GridGraph::commitTree(const std::shared_ptr<GRTreeNode>& tree,
 {
   forEachTreeDemandImpl(
       tree, adopted, net_costs, [&](const TreeDemand& charge) {
-        // Wire must never land below min_routing_layer.
-        if (charge.kind == DemandKind::kWire
-            && charge.layer < constants_.min_routing_layer) {
-          logger_->error(
-              utl::GRT,
-              307,
-              "Wire committed on layer {} below min routing layer {}.",
-              layer_names_[charge.layer],
-              layer_names_[constants_.min_routing_layer]);
-        }
+        checkWireMinLayer(charge);
         commit(charge.layer,
                charge.edge,
                rip_up ? -charge.demand : charge.demand,
@@ -1273,59 +1435,146 @@ void GridGraph::commitTree(const std::shared_ptr<GRTreeNode>& tree,
       });
 }
 
-std::vector<GridGraph::PinAccessTop> GridGraph::pinAccessTops(
-    const GRNet& net) const
-{
-  const int net_min_layer
-      = std::max(constants_.min_routing_layer, net.getLayerRange().min_layer);
-  std::vector<PinAccessTop> tops;
-  tops.reserve(net.getPreferredAccessPoints().size());
-  for (const auto& [index, ap] : net.getPreferredAccessPoints()) {
-    tops.push_back({.gcell = {ap.point.x(), ap.point.y()},
-                    .top = std::max(ap.layers.high(), net_min_layer)});
-  }
-  // One entry per gcell, at its highest top: sort it first, keep the first.
-  std::ranges::sort(tops, [](const PinAccessTop& a, const PinAccessTop& b) {
-    return std::tie(a.gcell, b.top) < std::tie(b.gcell, a.top);
-  });
-  const auto duplicates = std::ranges::unique(tops, {}, &PinAccessTop::gcell);
-  tops.erase(duplicates.begin(), duplicates.end());
-  return tops;
-}
-
-int GridGraph::pinAccessTop(const std::vector<PinAccessTop>& tops,
-                            const PointT loc)
-{
-  const std::pair<int, int> gcell(loc.x(), loc.y());
-  const auto it
-      = std::ranges::lower_bound(tops, gcell, {}, &PinAccessTop::gcell);
-  return (it != tops.end() && it->gcell == gcell) ? it->top : -1;
-}
-
-double GridGraph::reliefScore(const GRNet& net, const double threshold) const
+double GridGraph::commitTreeWithDelta(const GRNet& net, const bool rip_up)
 {
   const auto& tree = net.getRoutingTree();
   if (!tree) {
     return 0.0;
   }
-  const auto pin_tops = pinAccessTops(net);
-  double score = 0.0;
+  commit_charges_.clear();
+  commit_touched_edges_.clear();
   forEachTreeDemandImpl(
       tree, net.isAdopted(), net.getNdrCosts(), [&](const TreeDemand& charge) {
-        // No reroute moves pin-access pads; lower layers hold no capacity.
-        if (charge.layer < constants_.min_routing_layer
-            || (charge.kind == DemandKind::kViaPad
-                && charge.layer <= pinAccessTop(pin_tops, charge.source))) {
-          return;
-        }
-        const GraphEdge& edge
-            = graph_edges_[charge.layer][charge.edge.x()][charge.edge.y()];
-        const double overflow = edge.demand - edge.capacity * threshold;
-        if (overflow > 0.0) {
-          score += std::min(charge.demand * charge.factor, overflow);
+        checkWireMinLayer(charge);
+        commit_charges_.push_back(charge);
+        if (charge.layer >= constants_.min_routing_layer) {
+          commit_touched_edges_.push_back(
+              {charge.layer, charge.edge.x(), charge.edge.y()});
         }
       });
-  return score;
+  utl::sort_and_unique(commit_touched_edges_);
+  double delta = -sumOverflow(commit_touched_edges_);
+  for (const TreeDemand& charge : commit_charges_) {
+    commit(charge.layer,
+           charge.edge,
+           rip_up ? -charge.demand : charge.demand,
+           charge.factor);
+  }
+  delta += sumOverflow(commit_touched_edges_);
+  return delta;
+}
+
+bool GridGraph::hasRelief(const GRNet& net,
+                          const double threshold,
+                          std::vector<const GRTreeNode*>& stack) const
+{
+  const auto& tree = net.getRoutingTree();
+  if (!tree) {
+    return false;
+  }
+  const bool adopted = net.isAdopted();
+  const int net_min_layer
+      = std::max(constants_.min_routing_layer, net.getLayerRange().min_layer);
+  auto edge_overflows = [&](const int layer, const int x, const int y) {
+    const GraphEdge& edge = getEdge(layer, x, y);
+    return edge.demand - edge.capacity * threshold > 0.0;
+  };
+  auto flank_overflows = [&](const int layer, const PointT loc) {
+    bool hit = false;
+    forEachFlankEdge(layer, loc, [&](const PointT edge_loc, const int) {
+      hit = hit || edge_overflows(layer, edge_loc.x(), edge_loc.y());
+    });
+    return hit;
+  };
+  constexpr std::size_t kPinAccessMapThreshold = 32;
+  robin_hood::unordered_map<PointT, int, PointTHash> pin_access_map;
+  auto pin_access_top = [&](const PointT loc) {
+    const auto& aps = net.getPreferredAccessPoints();
+    if (aps.size() <= kPinAccessMapThreshold) {
+      int top = -1;
+      for (const auto& [index, ap] : aps) {
+        if (ap.point == loc) {
+          top = std::max({top, ap.layers.high(), net_min_layer});
+        }
+      }
+      return top;
+    }
+    if (pin_access_map.empty()) {
+      pin_access_map.reserve(aps.size());
+      for (const auto& [index, ap] : aps) {
+        const int ap_top = std::max({-1, ap.layers.high(), net_min_layer});
+        auto [it, inserted] = pin_access_map.emplace(ap.point, ap_top);
+        if (!inserted) {
+          it->second = std::max(it->second, ap_top);
+        }
+      }
+    }
+    const auto it = pin_access_map.find(loc);
+    return it != pin_access_map.end() ? it->second : -1;
+  };
+
+  stack.clear();
+  stack.push_back(tree.get());
+  while (!stack.empty()) {
+    const GRTreeNode* node = stack.back();
+    stack.pop_back();
+    for (const auto& child : node->getChildren()) {
+      stack.push_back(child.get());
+      const int node_layer = node->getLayerIdx();
+      const int child_layer = child->getLayerIdx();
+      if (node_layer == child_layer) {
+        if (node_layer < constants_.min_routing_layer) {
+          continue;
+        }
+        const int dir = layer_directions_[node_layer];
+        const int perp = 1 - dir;
+        if ((*node)[perp] != (*child)[perp]) {
+          if (adopted && design_->getWrongWayDemandLength(node_layer) > 0.0) {
+            const auto [lo, hi] = std::minmax((*node)[perp], (*child)[perp]);
+            for (int c = lo; c < hi; c++) {
+              PointT cell;
+              cell[dir] = (*node)[dir];
+              cell[perp] = c;
+              if (flank_overflows(node_layer, cell)) {
+                return true;
+              }
+            }
+          }
+        } else {
+          const auto [lo, hi] = std::minmax((*node)[dir], (*child)[dir]);
+          PointT cell;
+          cell[perp] = (*node)[perp];
+          for (int c = lo; c < hi; c++) {
+            cell[dir] = c;
+            if (edge_overflows(node_layer, cell.x(), cell.y())) {
+              return true;
+            }
+          }
+        }
+      } else if (constants_.via_demand_enabled) {
+        const auto [low, high] = std::minmax(node_layer, child_layer);
+        const int l_end = std::min(high, num_layers_ - 1);
+        const int l_start = std::max(low, constants_.min_routing_layer);
+        if (l_start > l_end) {
+          continue;
+        }
+        const PointT loc(node->x(), node->y());
+        std::optional<int> pin_top;
+        for (int l = l_start; l <= l_end; l++) {
+          if (stackPadLength(l, low, high) <= 0.0 || !flank_overflows(l, loc)) {
+            continue;
+          }
+          if (!pin_top.has_value()) {
+            pin_top = pin_access_top(loc);
+          }
+          if (l > *pin_top) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
 }
 
 void GridGraph::accumulateViaDemand(const std::shared_ptr<GRTreeNode>& tree,
@@ -1569,7 +1818,7 @@ void GridGraph::collectTreeEdges(const GRNet& net,
 
 CapacityT GridGraph::edgeOverflow(const std::array<int, 3>& edge) const
 {
-  const GraphEdge& graph_edge = graph_edges_[edge[0]][edge[1]][edge[2]];
+  const GraphEdge& graph_edge = getEdge(edge[0], edge[1], edge[2]);
   return std::max<CapacityT>(0.0, graph_edge.demand - graph_edge.capacity);
 }
 
@@ -1581,6 +1830,27 @@ double GridGraph::sumOverflow(
     overflow += edgeOverflow(edge);
   }
   return overflow;
+}
+
+bool GridGraph::treeUsesStampedEdge(const GRNet& net,
+                                    const std::vector<int>& edge_stamp,
+                                    const int stamp) const
+{
+  const auto& tree = net.getRoutingTree();
+  if (!tree) {
+    return false;
+  }
+  bool hit = false;
+  forEachTreeDemandImpl(
+      tree, net.isAdopted(), net.getNdrCosts(), [&](const TreeDemand& charge) {
+        if (!hit && charge.layer >= constants_.min_routing_layer
+            && edge_stamp[edgeFlatIndex(
+                   charge.layer, charge.edge.x(), charge.edge.y())]
+                   == stamp) {
+          hit = true;
+        }
+      });
+  return hit;
 }
 
 std::vector<std::pair<std::array<int, 3>, CapacityT>>
@@ -1610,9 +1880,8 @@ void GridGraph::write(const std::string& heatmap_file) const
     ss << layer_names_[layer_index] << '\n';
     for (int y = 0; y < y_size_; y++) {
       for (int x = 0; x < x_size_; x++) {
-        ss << (graph_edges_[layer_index][x][y].capacity
-               - graph_edges_[layer_index][x][y].demand)
-           << (x == x_size_ - 1 ? "" : " ");
+        const GraphEdge& edge = getEdge(layer_index, x, y);
+        ss << (edge.capacity - edge.demand) << (x == x_size_ - 1 ? "" : " ");
       }
       ss << '\n';
     }

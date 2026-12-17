@@ -56,6 +56,7 @@ cc_library(
         "@boost.polygon",
         "@boost.unordered",
         "@coin-or-lemon//:lemon",
+        "@fmt",
     ],
 )
 
@@ -158,5 +159,8 @@ messages_txt(
 python_wrap_library(
     name = "py_wrap",
     includes = ["src"],
-    deps = [":cts"],
+    deps = [
+        ":cts",
+        ":cts_impl",
+    ],
 )

@@ -183,7 +183,7 @@ class RouteBaseTest : public tst::IntegratedFixture
 
   static float weightedCongestion(std::vector<float> samples)
   {
-    std::sort(samples.begin(), samples.end(), std::greater<float>());
+    std::ranges::sort(samples, std::greater<float>());
     const auto half_percent
         = static_cast<size_t>(std::ceil(0.005 * samples.size()));
     const auto one_percent
